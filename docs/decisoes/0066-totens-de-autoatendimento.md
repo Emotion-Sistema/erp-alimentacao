@@ -1004,3 +1004,56 @@ pessoa numa TV da loja é dado pessoal exposto a quem passa; por isso só com o 
   depois deste PR, corrija para a frente; voltar a versão no ar para uma anterior a ele não deve ser feito (skill `publicar`).
 - Na anonimização (0137) o nome vira "Cliente" e o sim fica como estava; o pedido anonimizado já terminou e não aparece na TV.
 
+
+## Adendo (26/12/2026): o adaptador da Mercado Pago Point (H250 a H259, HIPÓTESES para o "ok")
+
+Decisão do responsável (26/12/2026): a maquininha do totem será a **Mercado Pago Point**, e tudo se constrói para ela. As respostas
+por escrito do Mercado Pago chegam depois do fim de semana. Por isso o adaptador segue **só** a documentação oficial
+(`docs/integracoes/mercado-pago-point-perguntas.md`, PR 628, e as páginas que ele cita), e o que ela não confirma virou hipótese,
+sempre com o comportamento mais seguro. Isso ajusta a **H80**: o adaptador fica pronto antes das respostas. **Ligar de verdade**
+continua dependendo das respostas por escrito e do teste do aparelho na loja (RC-04). Branch `feat/cartao-mercado-pago-point`,
+migração **0165**, sobre a porta da T5-2a (H240 a H249). A API de verdade **nunca** foi chamada (não há credencial). Os testes usam
+um servidor da Mercado Pago **falso**, local, no formato exato dos exemplos da documentação, e o adaptador passa no **mesmo
+contrato** da porta que o simulador (H87).
+
+O que entrou:
+- `packages/dominio/src/cartao-presencial-mercado-pago.ts`: o adaptador `ProvedorCartaoPresencialMercadoPago`, que faz:
+  - criar a ordem: `POST /v1/orders`, `type: point`, com `X-Idempotency-Key`. 409 do terminal ocupado → `TerminalOcupado`. 423 → espera e repete;
+  - consultar a ordem: `GET /v1/orders/{id}`, com o mapa da porta;
+  - cancelar: `POST /cancel`. Com a ordem `at_terminal`, manda o cabeçalho `x-allow-cancelable-status: at_terminal`. O 202 não é "cancelado";
+  - devolver o valor inteiro: `POST /refund`, com o corpo `{}`;
+  - conferir a assinatura do aviso.
+- Migração 0165: a ligação da nossa referência ao número da ordem da Mercado Pago (`order_id`); cada envio da criação e cada
+  recusa certa; as devoluções aceitas. Só inserção (RC-17). A loja, o site e o totem não têm permissão nenhuma.
+- A rota pública do aviso, `/api/cartao-presencial/aviso/[provedor]`, na **gestão** (onde já fica o aviso do Pix), no mesmo padrão:
+  - só o provedor ligado;
+  - limite por endereço e no total;
+  - corpo de até 16 KB;
+  - resposta sem nada interno.
+
+  Ela passa adiante os parâmetros da URL (`data.id`) e responde em até 12 s (a Mercado Pago espera 22 s). Chama o tratador do motor,
+  `tratarAvisoCartaoPresencial` (T5-2a). Até ele chegar, a rota só confere o aviso.
+- A escolha pela configuração: `ERP_CARTAO_PRESENCIAL_PROVEDOR=mercado_pago_point`. O simulador continua o padrão nos testes e no
+  desenvolvimento. Declarada sem a credencial ou sem o segredo do aviso, a **gestão não sobe** e a mensagem diz o que falta.
+
+| Assunto | Veio da documentação | Hipótese (lado seguro) |
+|---|---|---|
+| Criar | `POST /v1/orders`, `type: point`, `config.point.terminal_id`, valor em texto ("Pode conter duas casas decimais ou nenhuma"), `external_reference` (até 64; letras, números, - e _), descrição até 150, `X-Idempotency-Key` obrigatório (até 128), resposta 201 com `id` "ORD" + 26 | **H255**: a chave é calculada só da nossa referência (`erp-cp-criar-<referência>`), e o corpo mandado é sempre o primeiro que gravamos (mesma chave, mesmo corpo). **H257**: o prazo vai na forma `PT2M30S`; sem `print_on_terminal` nem `payment_method` (o aparelho usa o padrão dele, que aceita todos os meios) |
+| 409 e 423 | 409 `already_queued_order_for_terminal`; 423 `resource_locked` ("retry after some time"); 409 `idempotency_key_already_used` (24 h) | 423: até 4 tentativas, com espera crescente. 409 do terminal: `TerminalOcupado`, registrado como recusa certa |
+| Consultar | `GET /v1/orders/{id}`, só pelo número da ordem e por 3 meses; as situações e os detalhes da página "Situações" | **H254**: a consulta pela nossa referência NÃO existe na documentação. Por isso o número da ordem fica gravado (0165). Sem o número (resposta perdida), a consulta dá erro, sem adivinhar. Só diz "não conhece" quando todo envio foi recusado com certeza |
+| Mapa | created / at_terminal / processed / failed / canceled / expired / refunded / action_required (o mapa está na porta, T5-2a) | **H250**: "aprovado" só com a ordem `processed`, o pagamento `processed` e o valor igual ao pedido; qualquer diferença vira "conferir". Uma ordem que volta com outra referência, outro número ou outro terminal é erro, nunca situação |
+| Cancelar | `POST /cancel`. `created` dá 200 síncrono. `at_terminal` precisa do cabeçalho `x-allow-cancelable-status: at_terminal` (só Point Smart 1 e 2), e o 202 "confirma apenas que a solicitação foi aceita". Sem o cabeçalho, 409 `cannot_cancel_order` | **H253**: consulta antes e manda o cabeçalho só em `at_terminal`. Depois de 202 ou 409, vale a consulta: "aguardando" até o aviso. O corpo do 202 não está na documentação e não é usado |
+| Aviso | `x-signature` `ts=…,v1=…`; texto assinado `id:[data.id];request-id:[x-request-id];ts:[ts];`, com o `data.id` da URL em minúsculas; HMAC SHA-256 em hexadecimal; 200 em até 22 s; reenvio a cada 15 min | **H251**: a assinatura não cobre o corpo, então o corpo **nem é lido**: depois de conferir, consulta a ordem. **H252**: `ts` de 13 dígitos (ms, como diz a página da Point) ou de 10 (s, como no exemplo da página geral), com a mesma janela de 5 min, e outro tamanho é recusado. **H257**: sem `x-request-id` o aviso é recusado (a documentação manda tirá-lo do texto assinado; recusar é o lado seguro, e a consulta do worker cobre o aviso perdido) |
+| Erros | Dois formatos: `{"errors":[{"code","message"}]}` e `{"errorKey"}` | **H257**: lê os dois; o log leva só o status e o código, nunca o corpo ou o token |
+| Estorno | `POST /refund` sem valor ("sempre uma devolução total"), com chave; 201 com `refunds[].status` `processing`; 409 `order_already_refunded`, `cannot_refund_order`, `refund_period_exceeded`… | **H256**: o número do pagamento para o sistema é o número da **ordem** (o estorno é pela ordem); a hora do pagamento é a hora de criação da ordem (a doc não traz a hora do pagamento); "devolvida" só com `processed` na consulta, senão "em processamento"; a hora da devolução é a última atualização da ordem |
+| Prazo | `expiration_time` de PT30S a PT3H (sem ele, 15 min) | o prazo é igual ao da nossa cobrança. A idempotência dura 24 h (H244): depois disso, a mesma referência é recusada sem chamar a Mercado Pago |
+| Configuração | credenciais no painel "Suas integrações"; segredo do aviso em "Webhooks > Configurar notificação" | **H258**: os NOMES `ERP_MP_POINT_TOKEN` e `ERP_MP_POINT_SEGREDO_AVISO`, só do cofre. O endereço da API é fixo (`https://api.mercadopago.com`), e só os testes trocam, pelo código. Os limites da rota (120 por minuto por endereço, 600 no total, 16 KB) seguem os do Pix |
+| Contrato | — | **H259**: o contrato da porta (T5-2a) aceita, para a Mercado Pago, o corpo mexido como "autêntico e igual à consulta". Os controles do falso (`liberarTerminal`, `passarDoPrazo`, `chegarAoTerminal`, `deixarParaConferir`) imitam o aparelho e a simulação da documentação (`POST /v1/orders/{id}/events`) |
+
+Sabotagens feitas, uma por vez, e desfeitas. Com cada uma os testes ficaram vermelhos:
+- sem conferir a assinatura;
+- `action_required` liberando como aprovado;
+- chave de idempotência aleatória.
+
+O que fica para o responsável: o "ok" nas H250 a H259; as respostas por escrito do Mercado Pago, que confirmam ou corrigem as
+hipóteses (perguntas 3, 4, 6, 7 e 9 da mensagem pronta); a credencial e o segredo **no cofre**, só quando for ligar.
