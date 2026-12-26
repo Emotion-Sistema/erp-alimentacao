@@ -14,8 +14,8 @@ Atualizado em: 26/12/2026
   `apps/totem/servidor/formato.ts`. Branch de totem aberto antes de 26/12, 23h30 UTC: juntar a `main` e levar a mudança para a parte certa.
 - Uma linha para quem mexer em `packages/banco/src/papeis-regras.ts`: o comentário do começo cita um teste que não existe (`papeis-permissoes.teste.ts`).
 - Notado e não mexido: a prévia do desconto do Clube na gestão (`momentoDe`, `clube/contas.ts`) usa a hora do aparelho; o valor cobrado é o do servidor.
-- **Totem (T3a):** o defeito que impedia ligar a fonte real foi corrigido (PR 562). Antes de ligar, cumprir a lista que está no fim da decisão 0066 ("Para o T3a, da faxina").
-- **Totem com desconto e pontos:** seis defeitos no encontro do 562 com o 567 corrigidos (fim da decisão 0066). Regra: nunca cobrar valor diferente do último total visto.
+- **Totem (T3a):** o defeito que impedia ligar a fonte real foi corrigido (PR 562). Antes de ligar, cumprir a lista "Para o T3a, da faxina", na decisão 0066.
+- **Totem com desconto e pontos:** seis defeitos no encontro do 562 com o 567 corrigidos (decisão 0066, adendo "quando a internet cai ou o preço muda"). Regra: nunca cobrar valor diferente do último total visto.
 - Migrações da faxina: 0138, 0139, 0140, 0148, 0149. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
