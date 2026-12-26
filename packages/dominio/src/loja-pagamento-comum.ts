@@ -44,7 +44,7 @@ export type PedidoOnlinePublico = {
   /**
    * A senha do dia ("047"; decisão 0066, H130 a H137): o pedido do app para RETIRAR ganha a senha na confirmação do pagamento
    * pelo provedor, na mesma sequência do totem, e é chamado por ela no balcão e na TV. Nula no delivery, antes de confirmar,
-   * no pedido todo pago pela empresa do convênio (H133) e no pedido sem senha (pago antes da 0145, ou passado o teto do dia).
+   * no pedido todo pago pela empresa do convênio (H133) e no pedido sem senha (pago antes da 0147, ou passado o teto do dia).
    */
   senha: string | null;
   /**

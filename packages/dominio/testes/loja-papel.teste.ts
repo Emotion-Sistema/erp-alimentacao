@@ -243,7 +243,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       // Migração 0110 (revisão do PR 414, M2): se a conta está suspensa para pagar na entrega (só sim ou não).
       "loja_na_entrega_da_conta(integer)",
       "loja_na_entrega_suspensa(integer,text)",
-      // Migração 0145 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
+      // Migração 0147 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
       "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
       // Migração 0124 (PR T3b): a conta do app no totem, pelo segredo da sessão da conta: a prévia, conectar (uso único, só
@@ -314,7 +314,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_funcionario_da_conta(integer)",
       "loja_na_entrega_da_conta(integer)",
       "loja_na_entrega_suspensa(integer,text)",
-      // Migração 0145 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
+      // Migração 0147 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
       "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).

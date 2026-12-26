@@ -207,7 +207,7 @@ ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, 
 # suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
 # Migração 0123 (senha do dia, PR T2b): dar a senha é só do gatilho (ninguém executa pedido_senha_dar); ler a senha do
 # próprio pedido é só do totem (totem_senha_do_pedido); o totem não lê as tabelas da senha.
-# Migração 0145 (senha do dia no pedido do app, H130 a H137 da 0066): ler a senha do pedido do link é só da loja
+# Migração 0147 (senha do dia no pedido do app, H130 a H137 da 0066): ler a senha do pedido do link é só da loja
 # (loja_senha_do_pedido); a gestão e o worker leem a tabela e não executam a função.
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"

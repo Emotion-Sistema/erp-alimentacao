@@ -1,5 +1,5 @@
 /**
- * Senha do dia no pedido do APP (decisão 0066, H130 a H137; migração 0145), contra PostgreSQL real, com os papéis de verdade
+ * Senha do dia no pedido do APP (decisão 0066, H130 a H137; migração 0147), contra PostgreSQL real, com os papéis de verdade
  * (a loja online pelo `erp_loja`, o totem pelo `erp_totem`, o aviso do Pix pela gestão no `erp_app` e a conferência pelo
  * `erp_worker`), só dados fictícios:
  *  - o pedido do app para RETIRAR ganha a senha na confirmação do pagamento pelo provedor, na MESMA sequência do totem;
@@ -84,7 +84,7 @@ type Cobrado = { pedidoId: number; cobrancaId: number; txid: string; acompanhar?
 async function novoTotem(): Promise<TotemNoServidor> {
   await zerarJanelaDoTotem(db);
   await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
-  const c = await cadastrarTotem(db, gerente, { nome: nome("Totem App0145") });
+  const c = await cadastrarTotem(db, gerente, { nome: nome("Totem App0147") });
   const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: ip() });
   return { ...r.totem, tokenResumo: hashToken(r.token) };
 }
@@ -99,11 +99,11 @@ beforeAll(async () => {
   for (let i = 0; i < 5; i++) gestao.push(await bancoDoPapel(db, "erp_app"));
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
-  cat = (await salvarCategoria(db, gerente, { nome: nome("Categoria App0145") })).id;
-  chapa = (await salvarTipoDeProducao(db, gerente, { nome: nome("Chapa App0145"), area: "cozinha" })).id;
-  semFicha = (await salvarProduto(db, gerente, { nome: nome("Café App0145"), categoriaId: cat, precoCentavos: 800, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
+  cat = (await salvarCategoria(db, gerente, { nome: nome("Categoria App0147") })).id;
+  chapa = (await salvarTipoDeProducao(db, gerente, { nome: nome("Chapa App0147"), area: "cozinha" })).id;
+  semFicha = (await salvarProduto(db, gerente, { nome: nome("Café App0147"), categoriaId: cat, precoCentavos: 800, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
-  const nomeDoBairro = nome("Bairro App0145");
+  const nomeDoBairro = nome("Bairro App0147");
   bairro = (await salvarBairroDaLojaOnline(db, gerente, { nome: nomeDoBairro, taxaCentavos: 500, minutosEntrega: 15 })).bairros.find((x) => x.nome === nomeDoBairro)!.id;
   pix = new ProvedorPixSimulado(db);
   pixDaLoja = new ProvedorPixSimulado(lojaDb);
@@ -127,9 +127,9 @@ afterAll(async () => {
 
 /** Um prato com ficha e um ingrediente só dele (nas rajadas, a trava do saldo de um ingrediente comum enfileiraria tudo). */
 async function pratoComFicha(): Promise<number> {
-  const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne App0145"), unidadeBase: "g", area: "cozinha" })).id;
+  const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne App0147"), unidadeBase: "g", area: "cozinha" })).id;
   await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "1000", local: "em_uso", valorCentavos: 1000 }] });
-  const id = (await salvarProduto(db, gerente, { nome: nome("Burger App0145"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+  const id = (await salvarProduto(db, gerente, { nome: nome("Burger App0147"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
   await salvarFicha(db, gerente, { tipo: "produto", produtoId: id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
   return id;
 }

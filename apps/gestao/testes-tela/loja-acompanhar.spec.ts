@@ -147,7 +147,7 @@ for (const t of [
         : ["Recebido (agora)", "Na fila", "Em preparo", "Pronto", "Pronto para retirada", "Entregue"],
     );
     await expect(page.getByTestId("link-do-pedido")).toHaveValue(page.url());
-    // A senha do dia (decisão 0066, H130 a H137; migração 0145): na retirada, a do banco, grande e lida inteira pelo leitor
+    // A senha do dia (decisão 0066, H130 a H137; migração 0147): na retirada, a do banco, grande e lida inteira pelo leitor
     // de tela; na entrega, nenhuma.
     if (t.receber === "retirada") {
       const numero = Number(consultar(`SELECT numero FROM pedido_senha WHERE pedido_id = ${pedidoId}`));

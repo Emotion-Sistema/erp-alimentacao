@@ -1,5 +1,5 @@
 /**
- * Migração 0145 (a senha do dia também no pedido do app para retirar; decisão 0066, H130 a H137), com o executor de verdade,
+ * Migração 0147 (a senha do dia também no pedido do app para retirar; decisão 0066, H130 a H137), com o executor de verdade,
  * num banco só deste arquivo, apagado no fim: as migrações de depois voltam antes; ida (o gatilho dá a senha ao totem e ao app
  * para retirar; a função estreita da loja, SECURITY DEFINER com caminho de busca fixo, só para a loja); volta (o gatilho de
  * antes, só do totem; a função da loja sai; as senhas já dadas ficam, RC-17); ida de novo. O comportamento com pedidos de
@@ -12,7 +12,7 @@ import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
   const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0145_teste";
+  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0147_teste";
   return u.href;
 })();
 const calado = () => undefined;
@@ -36,8 +36,8 @@ beforeAll(async () => {
     await base.end();
   }
   await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0145"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0145").toBe(true);
+  for (let v = await reverterUltima(URL, calado); v !== "0147"; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v > "0147").toBe(true);
     depois.push(v!);
   }
   c = new pg.Client({ connectionString: URL });
@@ -59,7 +59,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0145", ...[...depois].reverse()]);
+  expect(await migrar(URL, calado)).toEqual(["0147", ...[...depois].reverse()]);
   for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
 };
 /** O corpo do gatilho da senha, sem espaços repetidos. */
@@ -77,7 +77,7 @@ const funcaoDaLoja = async () =>
 const gatilho = async () =>
   (await q<{ adiado: boolean; deferivel: boolean }>("SELECT tginitdeferred AS adiado, tgdeferrable AS deferivel FROM pg_trigger WHERE tgname = 'loja_pagamento_senha_do_dia' AND tgrelid = 'loja_pagamento'::regclass"))[0];
 
-describe("migração 0145: a senha do dia no pedido do app", () => {
+describe("migração 0147: a senha do dia no pedido do app", () => {
   it("ida, volta (as senhas dadas ficam) e ida de novo", { timeout: 120_000 }, async () => {
     // Antes: só o totem ganha; a loja não tem função de senha.
     expect(await corpoDoGatilho()).toContain("o.ponto_de_venda = 'totem';");
@@ -92,17 +92,17 @@ describe("migração 0145: a senha do dia no pedido do app", () => {
 
     // Uma senha dada (dados fictícios, pelo miolo): a volta não apaga.
     const u = (
-      await q<{ id: number }>(`WITH e AS (INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa Fictícia 0145', 'Fictícia') RETURNING id)
-        INSERT INTO unidade (empresa_id, nome) SELECT e.id, 'Unidade Fictícia 0145' FROM e RETURNING id`)
+      await q<{ id: number }>(`WITH e AS (INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa Fictícia 0147', 'Fictícia') RETURNING id)
+        INSERT INTO unidade (empresa_id, nome) SELECT e.id, 'Unidade Fictícia 0147' FROM e RETURNING id`)
     )[0]!.id;
-    const pessoa = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia.0145', 'x') RETURNING id"))[0]!.id;
+    const pessoa = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia.0147', 'x') RETURNING id"))[0]!.id;
     const p = (await q<{ id: number }>("INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por) VALUES ($1, 'retirada', 'Cliente', 'delivery', $2) RETURNING id", [u, pessoa]))[0]!.id;
     await q("INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por, enviada_por, enviada_em) VALUES ($1, 1, 'enviada', $2, $2, now())", [p, pessoa]);
     await q("SELECT pedido_senha_dar($1, now())", [p]);
     expect(await q("SELECT numero FROM pedido_senha WHERE pedido_id = $1", [p])).toEqual([{ numero: 1 }]);
 
     // 2. Volta: o gatilho de antes (só o totem), a função da loja sai, a senha dada fica.
-    expect(await reverterUltima(URL, calado)).toBe("0145");
+    expect(await reverterUltima(URL, calado)).toBe("0147");
     expect(await corpoDoGatilho()).toContain("o.ponto_de_venda = 'totem';");
     expect(await corpoDoGatilho()).not.toContain("receber");
     expect(await gatilho()).toEqual({ adiado: true, deferivel: true });

@@ -1,6 +1,6 @@
 /**
  * Senha do dia por unidade (decisão 0066, item 9; migração 0123; PR T2b; H60 a H64), contra PostgreSQL real, só dados
- * fictícios. O pedido do TOTEM ganha senha na confirmação do pagamento pelo provedor (H60); desde a 0145 (H130 a H137), também o
+ * fictícios. O pedido do TOTEM ganha senha na confirmação do pagamento pelo provedor (H60); desde a 0147 (H130 a H137), também o
  * do app para RETIRAR, na mesma sequência (os testes dele estão em senha-do-app.teste.ts). Aqui, o "delivery" é o pedido online
  * para ENTREGAR, que continua sem senha:
  *  - 50 pedidos de 50 totens pagos ao mesmo tempo (o aviso autêntico do banco simulado, em 10 conexões): 50 senhas
@@ -167,7 +167,7 @@ async function pedidoDoTotem(t: TotemNoServidor = totem): Promise<Cobrado> {
 const avisoDe = async (c: { txid: string }): Promise<Aviso> => (await pix.pagar(c.txid)).aviso;
 
 /**
- * Um pedido online de DELIVERY (entregar no endereço) por Pix, com a cobrança aguardando. Desde a 0145 o pedido online para
+ * Um pedido online de DELIVERY (entregar no endereço) por Pix, com a cobrança aguardando. Desde a 0147 o pedido online para
  * retirar ganha senha (senha-do-app.teste.ts); o de entrega, não: é ele que fica de fora aqui.
  */
 async function pedidoOnline(): Promise<{ pedidoId: number; aviso: Aviso }> {

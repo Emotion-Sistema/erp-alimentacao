@@ -844,7 +844,7 @@ describe("LGPD (decisão do responsável, 26/12/2026; Portão 3, M3): o contato 
         JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${p.pedidoId}`.execute(db)
     ).rows[0];
     expect(aviso).toBeDefined();
-    // No lugar do nome, a senha do dia (desde a 0145 o pedido do app para retirar tem senha; sem ela, o número do pedido).
+    // No lugar do nome, a senha do dia (desde a 0147 o pedido do app para retirar tem senha; sem ela, o número do pedido).
     const senha = (await sql<{ numero: number }>`SELECT numero FROM pedido_senha WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.numero;
     expect(aviso!.texto).toContain(`Retirada: senha ${textoDaSenha(senha)}`);
     expect(JSON.stringify(aviso)).not.toMatch(/Zuleica|Avisada/);
