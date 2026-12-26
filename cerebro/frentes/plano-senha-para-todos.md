@@ -1,0 +1,28 @@
+# Plano: ideia 28, senha para todo pedido e fila visível (26/12/2026)
+
+Aprovado pelo responsável em 26/12/2026 (S1 a S6). Plano do planejador sobre a origin/main f2049bd4.
+
+## O que já existe
+- Senha do dia: 0123 (contador, `pedido_senha_dar` idempotente por pedido, gatilho adiado) e 0147 (app de retirada e convênio). Cozinha e Histórico já leem a senha.
+- App: "Acompanhe" com `pedidosAFrente` e previsão (`loja-acompanhar.ts`), por tipo de produção (decisão 0065).
+- TV: tela Preparando/Pronto pronta, mas com dados de exemplo (`apps/totem/fonte/index.ts` sempre devolve a de exemplo); 5 min no Pronto.
+- Web Push por pedido (0071).
+
+## PRs, na ordem
+0. Documentos (este plano e a ideia 28).
+1. Senha no balcão (banco; concorrência; revisor; migração): gatilho adiado quando a rodada vira 'enviada', só `canal='loja'`, `tipo IN ('balcao','retirada')`, sem `loja_pedido`, criado depois da migração; último gatilho adiado. Depois do PR 600.
+2. Senha visível no balcão (telas da gestão: NovoPedido, MeusPedidos, caixa, Histórico).
+3. Nome na TV só por escolha (S3; LGPD; revisor; migração): `pedido.nome_na_tv` padrão falso, gravado só ao nascer.
+4. Porta da TV (T4 real 1; permissão; revisor; migração): pareamento da TV, função estreita `painel_fila`, rota com limite.
+5a. TV ligada (T4 real 2): fonte real. 5b. Som e símbolo do balcão na TV (só tela; pode já).
+6. "Mesa 12" no Pronto (S2; revisor leve).
+7. "Acompanhe" público sem conta (S4; superfície pública; revisor; migração): link com segredo, mesma resposta para errado/vencido, nada de nome/itens/valores, limite por IP. Depois do PR 574.
+8. QR e posição no totem (revisor). Antes da T2c (mesmo `totem-pedido.ts`).
+9. Ticket da senha impresso no balcão (80 mm pelo navegador).
+10. Avisos no celular com a senha (S6; revisor).
+
+## Paralelo
+Já: 0 e 5b. Depois do 600: 1, depois 2 e 3. Depois do 574: 4 e 7. Depois: 5a, 6, 8, 9, 10.
+
+## Hipóteses para o responsável (recomendações)
+Senha do balcão nasce no 1º envio à cozinha; vale para 'balcao' e 'retirada' (inclui comer aqui do balcão); mais de uma rodada = mesma senha. "Quantos na frente" por tipo de produção. Textos "Você é o 4º" / "Você é o próximo". Mesa na TV só no Pronto, sem nome. Som curto com toque para liberar. Nome: padrão só senha; só o primeiro nome; marcado pela pessoa (totem/app) ou pelo atendente. QR vale até 2 h depois do fim e no máximo até o fim do dia. Impressão pelo navegador no caixa; no totem quando a impressora for definida. Aviso no celular só para quem tocou "Avisar no celular".
