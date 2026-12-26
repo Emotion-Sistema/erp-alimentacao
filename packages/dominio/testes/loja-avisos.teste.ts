@@ -37,7 +37,6 @@ import {
   entrarComCodigo,
   enviadorSimulado,
   entregarRetirada,
-  ErroDeRegra,
   inscreverParaAvisos,
   LINK_NAO_ENCONTRADO,
   pagarPedidoOnline,
@@ -69,6 +68,7 @@ import {
 import { consultaDaProva, conteudoDoAviso, enviarAvisosPendentes, montarAviso, rodarAvisosDaLoja, TENTATIVAS } from "../src/loja-avisos-envio";
 import { avisoAindaVale, prepararAvisos, servicoDePush, SERVICO_DO_SERVIDOR, SERVIDORES_DE_PUSH, type PassoDoAviso } from "../src/loja-avisos";
 import { entrarNaEstacao } from "../src/estacao";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados } from "./apoio";
 import { aparelhoFalso, decifrar, ServidorDePushFalso, type AparelhoFalso } from "./servidor-de-push-falso";
 
@@ -201,16 +201,6 @@ afterAll(async () => {
   await sql.raw(`DROP OWNED BY ${PAPEL_SO_AVISOS}; DROP ROLE ${PAPEL_SO_AVISOS};`).execute(db);
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 type Itens = { produtoId: number; quantidade: number }[];
 /** O "Pagar" pela loja (papel erp_loja), como a tela faz. */

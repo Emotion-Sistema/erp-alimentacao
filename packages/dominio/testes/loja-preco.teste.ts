@@ -43,6 +43,7 @@ import {
   type EscolhaDoItem,
   type Produto,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
@@ -159,15 +160,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 /** O erro cru do banco (para conferir a mensagem e o código). */
 async function falhaDe(p: Promise<unknown>): Promise<Error & { code?: string }> {
   try {

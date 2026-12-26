@@ -17,7 +17,6 @@ import {
   contaDaSessao,
   entrarComCodigo,
   enviadorSimulado,
-  ErroDeRegra,
   FORA_DO_CARDAPIO,
   marcarAcabou,
   marcarVoltou,
@@ -44,6 +43,7 @@ import {
   type Ator,
   type ItemParaPedirDeNovo,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, chaveDe, encerrarOsAbertos, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -122,16 +122,6 @@ afterAll(async () => {
   await conferente.destroy();
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 type Itens = { produtoId: number; quantidade: number; escolha?: object; observacao?: string }[];
 const itensDoPedido = (): Itens => [

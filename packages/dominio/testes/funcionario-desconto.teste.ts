@@ -65,6 +65,7 @@ import {
   type Ator,
   type Cargo,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, cargoDeDadoAntigo, codigoAgora, prepararDados, segredoDoTeste, zerarJanelaDoCodigoDaLoja } from "./apoio";
 
 let db: Banco;
@@ -91,16 +92,6 @@ const negado = /permission denied|permissão negada/;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const origem = { ip: null };
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Um funcionário novo deste arquivo (o dono cria qualquer cargo); devolve o id e o login. */
 async function funcionario(cargo: Cargo = "atendente") {
