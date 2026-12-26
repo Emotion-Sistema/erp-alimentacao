@@ -5,7 +5,9 @@
  * Clube não conta, H230) (outra conta, conta desligada, sem "Sou eu" e totem
  * errado: recusado ou só o da própria conta), sem pedido pago anterior, o último PAGO (o que espera o Pix não conta), sem
  * observação, sem valor e sem dado da conta na resposta, o item que saiu de venda (fora do cardápio e acabado), o preço que é
- * o de hoje no "Revisar", e quem pode chamar a função do banco. Só dados fictícios.
+ * o de hoje no "Revisar", e quem pode chamar a função do banco. E o que conta como pago e quais itens voltam (revisão): estorno
+ * do caixa, loja_pagamento estornado, pedido cancelado, item cancelado em parte e por inteiro, pedido com tudo cancelado (pulado),
+ * prêmio do Clube, envio por partes, o pedido do app com a conta e o produto fora do cardápio sem nome. Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -187,8 +189,8 @@ describe("repetir o último pedido: só a conta conectada e confirmada neste tot
     // O próprio banco (o papel do totem chamando a função direto) só devolve produto, nome, quantidade e escolha.
     const doBanco = (await sql<{ r: Record<string, unknown>[] }>`SELECT totem_conta_ultimo_pedido(${t.tokenResumo}) AS r`.execute(totemDb)).rows[0]!.r;
     expect(doBanco.map((x) => Object.keys(x).sort())).toEqual([
-      ["escolha", "nome", "produtoId", "quantidade"],
-      ["escolha", "nome", "produtoId", "quantidade"],
+      ["escolha", "produtoId", "quantidade"],
+      ["escolha", "produtoId", "quantidade"],
     ]);
   });
 
@@ -252,6 +254,153 @@ describe("repetir o último pedido: só o que a pessoa pediu com a conta (H230)"
   });
 });
 
+/** Os números do pedido pago no totem (lidos como dono: o papel do totem não lê). */
+async function doPedido(cobrancaId: number) {
+  const o = (
+    await sql<{ pedido_id: number; loja_pagamento_id: number; pagamento_id: number; usuario: number }>`
+      SELECT o.pedido_id, lp.id AS loja_pagamento_id, g.id AS pagamento_id, (SELECT id FROM usuario ORDER BY id LIMIT 1) AS usuario
+      FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido_pagamento g ON g.loja_pagamento_id = lp.id
+      WHERE lp.id = ${cobrancaId}`.execute(db)
+  ).rows[0]!;
+  const itens = (
+    await sql<{ id: number; produto_id: number; rodada_id: number }>`
+      SELECT i.id, i.produto_id, i.rodada_id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${o.pedido_id} ORDER BY i.id`.execute(db)
+  ).rows;
+  return { ...o, item: (produtoId: number) => itens.find((i) => i.produto_id === produtoId)! };
+}
+/** Muda o histórico como dono e sem os gatilhos (só no banco de teste), para montar o caso que o caminho normal não monta. */
+const semGatilhos = (fn: (trx: Banco) => Promise<unknown>) =>
+  db.transaction().execute(async (trx) => {
+    if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await fn(trx);
+  });
+const cancelarItem = (itemId: number, quantidade: number, usuario: number) =>
+  semGatilhos((trx) =>
+    sql`INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, chave, por)
+      VALUES (${itemId}, ${quantidade}, false, 'Teste do repetir', ${`cancela-${randomUUID()}`}, ${usuario})`.execute(trx),
+  );
+const produtos = (r: Awaited<ReturnType<typeof ultimoPedidoNoTotem>>) => r.itens.map((i) => (i.situacao === "entra" ? [i.produtoId, i.quantidade] : [i.nome, i.quantidade]));
+
+describe("repetir o último pedido: o que conta como pago e quais itens voltam (H231, H232)", () => {
+  it("o estorno do caixa e o loja_pagamento estornado tiram o pedido: vale o anterior", async () => {
+    const t = await novoTotem();
+    await conectar(t, await novaConta());
+    const a = await prato();
+    const b = await prato();
+    const c = await prato();
+    await pedidoPago(t, [{ produtoId: a, quantidade: 1 }]);
+    const pb = await doPedido((await pedidoPago(t, [{ produtoId: b, quantidade: 1 }])).cobrancaId);
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[b, 1]]);
+    await semGatilhos((trx) =>
+      sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, motivo, autorizado_por, por) VALUES (${pb.pagamento_id}, 'Teste do repetir', ${pb.usuario}, ${pb.usuario})`.execute(trx),
+    );
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[a, 1]]);
+    const pc = await doPedido((await pedidoPago(t, [{ produtoId: c, quantidade: 1 }])).cobrancaId);
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[c, 1]]);
+    await semGatilhos((trx) =>
+      sql`UPDATE loja_pagamento SET estado = 'estornado', encerrado_em = coalesce(encerrado_em, now()), motivo = coalesce(motivo, 'Teste do repetir')
+        WHERE id = ${pc.loja_pagamento_id}`.execute(trx),
+    );
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[a, 1]]);
+  });
+
+  it("o pedido cancelado não conta: volta o anterior", async () => {
+    const t = await novoTotem();
+    await conectar(t, await novaConta());
+    const a = await prato();
+    const b = await prato();
+    await pedidoPago(t, [{ produtoId: a, quantidade: 1 }]);
+    const pb = await doPedido((await pedidoPago(t, [{ produtoId: b, quantidade: 1 }])).cobrancaId);
+    await semGatilhos((trx) =>
+      sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pb.pedido_id}, 'cancelado', ${pb.usuario})
+        ON CONFLICT (pedido_id) DO UPDATE SET situacao = 'cancelado'`.execute(trx),
+    );
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[a, 1]]);
+  });
+
+  it("item cancelado em parte volta só o que sobrou; por inteiro não volta; pedido com tudo cancelado é pulado (L2)", async () => {
+    const t = await novoTotem();
+    await conectar(t, await novaConta());
+    const a = await prato();
+    const b = await prato();
+    const c = await prato();
+    const pa = await doPedido((await pedidoPago(t, [{ produtoId: a, quantidade: 3 }, { produtoId: b, quantidade: 2 }])).cobrancaId);
+    await cancelarItem(pa.item(a).id, 2, pa.usuario);
+    await cancelarItem(pa.item(b).id, 1, pa.usuario);
+    await cancelarItem(pa.item(b).id, 1, pa.usuario);
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[a, 1]]);
+    // Um pedido mais novo com tudo cancelado: é pulado, vale o de antes.
+    const pc = await doPedido((await pedidoPago(t, [{ produtoId: c, quantidade: 1 }])).cobrancaId);
+    await cancelarItem(pc.item(c).id, 1, pc.usuario);
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[a, 1]]);
+  });
+
+  it("o item do prêmio do Clube não volta, e o envio por partes conta uma vez", async () => {
+    const t = await novoTotem();
+    await conectar(t, await novaConta());
+    const a = await prato();
+    const b = await prato();
+    const p = await doPedido((await pedidoPago(t, [{ produtoId: a, quantidade: 2 }, { produtoId: b, quantidade: 1 }])).cobrancaId);
+    // O item b vira o prêmio trocado por pontos (o caminho de verdade está no teste do desconto e da troca).
+    await semGatilhos((trx) =>
+      sql`INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos)
+        VALUES (${p.item(b).id}, ${p.pedido_id}, 999999, 999999, 100, 2590)`.execute(trx),
+    );
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[a, 2]]);
+    // Envio por partes: o item a seguiu numa segunda rodada (a cópia aponta para ele): uma linha só.
+    await semGatilhos(async (trx) => {
+      const r = (
+        await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por, enviada_por, enviada_em)
+          VALUES (${p.pedido_id}, 2, 'enviada', ${p.usuario}, ${p.usuario}, clock_timestamp()) RETURNING id`.execute(trx)
+      ).rows[0]!.id;
+      await sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por, veio_de) VALUES (${r}, ${a}, 2, ${p.usuario}, ${p.item(a).id})`.execute(trx);
+    });
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[a, 2]]);
+  });
+
+  it("o pedido do app (retirada) com a conta também conta (H230)", async () => {
+    const t = await novoTotem();
+    const c = await novaConta();
+    await conectar(t, c);
+    const a = await prato();
+    const b = await prato();
+    await pedidoPago(t, [{ produtoId: a, quantidade: 1 }]);
+    // Um pedido do app, pago depois do pedido do totem (o pagamento de caixa de teste, com a hora de agora + 1 minuto).
+    const pedidoId = await pedidoPagoDeTeste(db, c.contaId, { tirada: true });
+    await semGatilhos(async (trx) => {
+      const u = (await sql<{ u: number }>`SELECT aberto_por AS u FROM pedido WHERE id = ${pedidoId}`.execute(trx)).rows[0]!.u;
+      await sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, conta_id, ponto_de_venda)
+        VALUES (${pedidoId}, ${`app-${randomUUID()}`}, 'retirada', 1000, 0, 0, 1000, ${c.contaId}, 'online')`.execute(trx);
+      const r = (
+        await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por, enviada_por, enviada_em)
+          VALUES (${pedidoId}, 1, 'enviada', ${u}, ${u}, clock_timestamp()) RETURNING id`.execute(trx)
+      ).rows[0]!.id;
+      await sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por) VALUES (${r}, ${b}, 2, ${u})`.execute(trx);
+      await sql`UPDATE pedido_pagamento SET em = clock_timestamp() + interval '1 minute' WHERE pedido_id = ${pedidoId}`.execute(trx);
+    });
+    expect(produtos(await ultimoPedidoNoTotem(totemDb, t))).toEqual([[b, 2]]);
+  });
+
+  it("produto fora do cardápio (desativado ou de categoria escondida) volta sem o nome do cadastro (L1)", async () => {
+    const t = await novoTotem();
+    await conectar(t, await novaConta());
+    const a = await prato();
+    const outraCat = (await salvarCategoria(db, socio, { nome: `Totem repetir escondida ${s}` })).id;
+    const b = await prato();
+    await sql`UPDATE produto SET categoria_id = ${outraCat} WHERE id = ${b}`.execute(db);
+    await pedidoPago(t, [{ produtoId: a, quantidade: 1 }, { produtoId: b, quantidade: 1 }], { total: 2590 * 2 });
+    await sql`UPDATE produto SET ativo = false WHERE id = ${a}`.execute(db);
+    await sql`UPDATE categoria SET ativo = false WHERE id = ${outraCat}`.execute(db);
+    const r = await ultimoPedidoNoTotem(totemDb, t);
+    expect(r.itens).toEqual([
+      { situacao: "nao_entra", nome: "Produto fora do cardápio", quantidade: 1, aviso: "Este produto não está mais no cardápio." },
+      { situacao: "nao_entra", nome: "Produto fora do cardápio", quantidade: 1, aviso: "Este produto não está mais no cardápio." },
+    ]);
+    expect(JSON.stringify(r)).not.toMatch(/Burger/);
+  });
+});
+
 describe("repetir o último pedido: o servidor confere o que está à venda agora e o preço é o de hoje", () => {
   it("o que saiu do cardápio ou acabou não entra, com o motivo; o resto entra", async () => {
     const t = await novoTotem();
@@ -270,7 +419,7 @@ describe("repetir o último pedido: o servidor confere o que está à venda agor
     const r = await ultimoPedidoNoTotem(totemDb, t);
     expect(r.itens.map((i) => i.situacao)).toEqual(["entra", "nao_entra", "nao_entra"]);
     expect(r.itens[1]).toMatchObject({ situacao: "nao_entra", quantidade: 1, aviso: "Este produto não está mais no cardápio." });
-    expect(r.itens[1]!.nome).toMatch(/^Burger /);
+    expect(r.itens[1]!.nome).toBe("Produto fora do cardápio");
     expect(r.itens[2]).toMatchObject({ situacao: "nao_entra", aviso: "Acabou por hoje." });
     // Não vende no totem: também não entra.
     await sql`UPDATE produto SET vende_no_totem = false WHERE id = ${fica}`.execute(db);

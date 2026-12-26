@@ -16,3 +16,12 @@ o coordenador pediu para esperar a faxina em `apps/totem` e fazer o merge da mai
   pagamento, observação na resposta do banco, sem conferir o que está à venda, sem o limite da rota.
 - Ajuste antes do revisor (pedido do coordenador): a H230 passou a valer só para o pedido que a pessoa fez com a conta (app e
   totem); a comanda de mesa com a conta do Clube saiu da função da 0160. Teste: a comanda mais recente não é repetida.
+- 2ª rodada (revisão reprovou só por falta de testes): testes novos de estorno do caixa, loja_pagamento estornado, pedido
+  cancelado, item cancelado em parte e por inteiro, pedido com tudo cancelado (pulado, L2), prêmio do Clube, envio por partes,
+  pedido do app com a conta e produto fora do cardápio sem nome (L1). Sabotagem de cada linha da 0160: 8 de 8 vermelhas.
+  L3 (pagamento parcial conta) na H231; L4 (`vezDaConta` no contexto); L5 (adicional sem grupo não entra); L6 (comentários da
+  regra das 3: "quando o 622 entrar"); L7 (tela: depois de Sair e da inatividade a lista some).
+- `telas.teste.ts` no PADRÃO ÚNICO (cópia da referência da vitrine, só a linha `rotas-repetir.ts`, porta `exigirTotem(`).
+  `rotas.ts` voltou a ser igual ao da main: a rota do repetir confere o totem sozinha (como a da vitrine).
+- `infra/homologacao/ensaio-local.sh`: as duas funções novas nas listas exatas (totem; gestão e worker sem elas).
+

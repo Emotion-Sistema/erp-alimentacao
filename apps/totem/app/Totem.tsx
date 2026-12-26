@@ -143,6 +143,8 @@ export function Totem() {
   const [confirmacao, setConfirmacao] = useState<ConfirmacaoNaTela | null>(null);
   /** "Repetir o último pedido" (PR T3b parte 2c): já repetiu neste pedido. */
   const [repetido, setRepetido] = useState(false);
+  /** Conta cada conta que entra ou sai da tela: a resposta pedida por uma conta não vale para a seguinte (nem se for "Ana" também). */
+  const [vezDaConta, setVezDaConta] = useState(0);
   const chave = useRef(0);
   const telaRef = useRef<Tela>("descanso");
   telaRef.current = tela;
@@ -246,6 +248,7 @@ export function Totem() {
       setConfirmacao(null);
       // Outra conta que entrar depois pode repetir o pedido dela (o que já está no carrinho fica: o pedido é do totem, H12).
       setRepetido(false);
+      setVezDaConta((v) => v + 1);
       if (havia && fonte) void fonte.desconectarConta(motivo).catch(() => undefined);
     },
     [fonte],
@@ -617,6 +620,7 @@ export function Totem() {
           porConfirmarRef.current = null;
           setConta(null);
           setPorConfirmar(null);
+          setVezDaConta((v) => v + 1);
           if (eraConta) setToast("Sua conta saiu deste totem. O pedido continua aqui.");
         }
       } catch {
@@ -654,6 +658,7 @@ export function Totem() {
     setPorConfirmar(null);
     contaRef.current = s.conta;
     setConta(s.conta);
+    setVezDaConta((v) => v + 1);
     setToast(`Olá${s.conta.primeiroNome ? `, ${s.conta.primeiroNome}` : ""}! Agora escolha onde vai comer`);
   }
 
@@ -905,6 +910,7 @@ export function Totem() {
     },
     cancelarConfirmacao: () => setConfirmacao(null),
     jaRepetiu: repetido,
+    vezDaConta,
     repetirItens: (itens) => {
       setRepetido(true);
       if (!itens.length) return;

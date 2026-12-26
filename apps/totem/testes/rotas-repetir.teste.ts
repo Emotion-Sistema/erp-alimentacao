@@ -23,7 +23,7 @@ import {
 } from "@erp/dominio";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import * as api from "../servidor/rotas";
-import { contaRepetir, LIMITES_DO_REPETIR, zerarLimitesDoRepetir } from "../servidor/rotas-repetir";
+import { contaRepetir, LIMITES_DO_REPETIR, usarBancoDoRepetir, zerarLimitesDoRepetir } from "../servidor/rotas-repetir";
 
 let db: Banco;
 let totemDb: Banco;
@@ -40,6 +40,7 @@ beforeAll(async () => {
   totemDb = await bancoDoTotem(db);
   loja = await bancoDaLoja(db);
   api.usarBanco(() => totemDb);
+  usarBancoDoRepetir(() => totemDb);
   gerente = await atorDoCargo(db, "gerente_geral");
   process.env.CONFIAR_PROXY = "1";
 });
@@ -123,7 +124,7 @@ describe("POST /api/totem/conta/repetir", () => {
   it("limite por aparelho: o 21º no minuto é 429; outro totem segue", async () => {
     const t = await parearPelaRota();
     const outro = await parearPelaRota();
-    for (let i = 0; i < LIMITES_DO_REPETIR.porChave; i++) expect((await contaRepetir(req({ token: t.token }))).status).toBe(409);
+    for (let i = 0; i < LIMITES_DO_REPETIR.repetir.porChave; i++) expect((await contaRepetir(req({ token: t.token }))).status).toBe(409);
     expect((await contaRepetir(req({ token: t.token }))).status).toBe(429);
     expect((await contaRepetir(req({ token: outro.token }))).status).toBe(409);
   });

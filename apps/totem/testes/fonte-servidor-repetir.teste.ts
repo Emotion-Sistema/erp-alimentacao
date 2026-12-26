@@ -4,7 +4,7 @@ import { criarFonteDoServidor } from "../fonte/servidor";
 /**
  * A fonte REAL e "repetir o último pedido" (PR T3b parte 2c): a pergunta vai a POST /api/totem/conta/repetir (corpo `{}`), e a
  * escolha do servidor volta para os ids das telas (`t<tamanho>`, `a<grupo>-<adicional>` uma vez por unidade, `c<parte>-<opção>`),
- * sem observação; o que não entra chega sem item, com o motivo. O `fetch` é de mentira.
+ * sem observação; o que não entra chega sem item, com o motivo; o adicional que o cardápio não tem mais também não entra. O `fetch` é de mentira.
  */
 function fonteCom(respostas: Record<string, unknown>) {
   const chamadas: { caminho: string; metodo: string; corpo: unknown }[] = [];
@@ -46,16 +46,18 @@ describe("fonte real: repetir o último pedido (PR T3b parte 2c)", () => {
           { situacao: "entra", produtoId: 7, nome: "Burger", quantidade: 2, escolha: { tamanhoId: 3, adicionais: [{ id: 41, quantidade: 2 }], combo: [{ parteId: 5, opcaoId: 6 }] }, detalhe: ["Duplo"] },
           { situacao: "entra", produtoId: 8, nome: "Suco", quantidade: 1, detalhe: [] },
           { situacao: "nao_entra", nome: "Pudim", quantidade: 1, aviso: "Acabou por hoje." },
+          // Um adicional que o cardápio de agora não tem (sem o grupo): não entra, nunca vai como "a0-99".
+          { situacao: "entra", produtoId: 7, nome: "Burger", quantidade: 1, escolha: { adicionais: [{ id: 99, quantidade: 1 }] }, detalhe: [] },
         ],
       },
     });
-    await f.cardapio("almoco");
     expect(await f.ultimoPedido()).toEqual([
       { nome: "Burger", quantidade: 2, item: { produtoId: 7, quantidade: 2, opcoes: ["t3", "a9-41", "a9-41", "c5-6"], sem: [], observacao: "" }, aviso: null },
       { nome: "Suco", quantidade: 1, item: { produtoId: 8, quantidade: 1, opcoes: [], sem: [], observacao: "" }, aviso: null },
       { nome: "Pudim", quantidade: 1, item: null, aviso: "Acabou por hoje." },
+      { nome: "Burger", quantidade: 1, item: null, aviso: "Esta escolha não existe mais. Escolha de novo no cardápio." },
     ]);
-    expect(chamadas.at(-1)).toEqual({ caminho: "conta/repetir", metodo: "POST", corpo: {} });
+    expect(chamadas.find((c) => c.caminho === "conta/repetir")).toEqual({ caminho: "conta/repetir", metodo: "POST", corpo: {} });
   });
 
   it("sem a conta confirmada, o erro do servidor chega com a frase dele", async () => {

@@ -158,6 +158,8 @@ export type ContextoDoTotem = {
   cancelarConfirmacao: () => void;
   /** "Repetir o último pedido" (PR T3b parte 2c): já repetiu neste pedido (o cartão some). */
   jaRepetiu: boolean;
+  /** Muda a cada conta que entra ou sai: a resposta pedida por uma conta não vale para a seguinte. */
+  vezDaConta: number;
   /** Põe no carrinho os itens do último pedido que o servidor deixou entrar (o "Revisar" confere de novo e dá o preço). */
   repetirItens: (itens: ItemDoPedido[]) => void;
 };

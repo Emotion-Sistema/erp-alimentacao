@@ -12,34 +12,29 @@ import { Icone } from "../icones";
  * deixou e diz o que não pôde entrar, com o motivo. Sem nenhum item que dê para pôr agora, o cartão não aparece.
  */
 export function RepetirUltimo() {
-  const { fonte, conta, jaRepetiu, repetirItens, avisar } = useTotem();
+  const { fonte, conta, jaRepetiu, vezDaConta, repetirItens, avisar } = useTotem();
   const [lista, setLista] = useState<ItemParaRepetir[] | null>(null);
   const [resultado, setResultado] = useState<{ entrou: number; ficou: ItemParaRepetir[] } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [falhou, setFalhou] = useState(false);
-  // A conta da tela agora: a resposta que chega depois de a conta sair (ou trocar) não vale para quem está ali.
-  const contaRef = useRef(conta);
-  contaRef.current = conta;
-  const nome = conta?.primeiroNome ?? null;
+  // A vez da conta na tela (muda a cada conta que entra ou sai, como o `vezRef` do "Sou eu"): a resposta pedida por uma conta
+  // não vale para a seguinte, nem se ela também se chamar Ana.
+  const vezRef = useRef(vezDaConta);
+  vezRef.current = vezDaConta;
+  const temConta = conta !== null;
 
   useEffect(() => {
     setLista(null);
     setFalhou(false);
-    if (nome === null || jaRepetiu) return;
-    let valendo = true;
+    if (!temConta || jaRepetiu) return;
+    const vez = vezDaConta;
     fonte
       .ultimoPedido()
-      .then((l) => valendo && setLista(l))
-      .catch(() => valendo && setLista(null));
-    return () => {
-      valendo = false;
-    };
-  }, [fonte, nome, jaRepetiu]);
-
-  // A conta saiu: o resultado de antes também some.
-  useEffect(() => {
-    if (nome === null) setResultado(null);
-  }, [nome]);
+      .then((l) => vezRef.current === vez && setLista(l))
+      .catch(() => vezRef.current === vez && setLista(null));
+  }, [fonte, temConta, vezDaConta, jaRepetiu]);
+  // Outra conta (ou nenhuma): o aviso do que não entrou, da conta de antes, também some.
+  useEffect(() => setResultado(null), [vezDaConta]);
 
   if (resultado && resultado.ficou.length)
     return (
@@ -63,13 +58,13 @@ export function RepetirUltimo() {
 
   const repetir = () => {
     if (ocupado) return;
-    const quem = contaRef.current;
+    const vez = vezRef.current;
     setOcupado(true);
     setFalhou(false);
     fonte
       .ultimoPedido()
       .then((agora) => {
-        if (contaRef.current !== quem) return;
+        if (vezRef.current !== vez) return;
         const entram = agora.flatMap((i) => (i.item ? [i.item] : []));
         const ficou = agora.filter((i) => !i.item);
         repetirItens(entram);
@@ -77,7 +72,7 @@ export function RepetirUltimo() {
         if (entram.length && !ficou.length) avisar("Seu último pedido foi para o pedido");
       })
       .catch(() => {
-        if (contaRef.current === quem) setFalhou(true);
+        if (vezRef.current === vez) setFalhou(true);
       })
       .finally(() => setOcupado(false));
   };

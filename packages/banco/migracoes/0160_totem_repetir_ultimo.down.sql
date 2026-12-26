@@ -6,3 +6,4 @@ BEGIN
   END IF;
 END $$;
 DROP FUNCTION totem_conta_ultimo_pedido(text);
+DROP FUNCTION totem_repetir_itens(integer);

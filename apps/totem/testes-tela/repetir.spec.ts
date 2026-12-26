@@ -62,3 +62,35 @@ test("a conta que espera o \"Sou eu\" não vê o último pedido", async ({ page 
   await expect(pergunta).toBeVisible();
   await expect(page.locator(".repetir")).toHaveCount(0);
 });
+
+test("depois de \"Sair\", a lista da conta anterior some (e o aviso do que não entrou também)", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await conectar(page);
+  await comerAqui(page);
+  await expect(page.locator(".repetir")).toContainText("Ana, repetir seu último pedido?");
+  await page.locator(".repetir").getByRole("button", { name: "Repetir" }).click();
+  await expect(page.locator(".repetir--aviso")).toContainText("Bolinho de feijoada");
+  await page.getByRole("button", { name: "Conta de Ana: toque para sair" }).click();
+  await page.getByRole("dialog", { name: "Sair da sua conta?" }).getByRole("button", { name: "Sair", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Você saiu da sua conta" })).toBeVisible();
+  await expect(page.locator(".repetir")).toHaveCount(0);
+});
+
+test("depois da inatividade, quem vem depois não vê a lista da conta anterior", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await conectar(page);
+  await comerAqui(page);
+  await page.locator(".repetir").getByRole("button", { name: "Repetir" }).click();
+  await expect(page.locator(".repetir--aviso")).toContainText("Bolinho de feijoada");
+  await page.clock.fastForward(76_000);
+  await expect(page.getByRole("alertdialog", { name: "Ainda está aí?" })).toBeVisible();
+  await page.clock.runFor(16_000);
+  await expect(page.getByRole("button", { name: "Toque para começar o seu pedido" })).toBeVisible();
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await comerAqui(page);
+  await expect(page.locator(".repetir")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Conta de / })).toHaveCount(0);
+  await expect(page.getByText("repetir seu último pedido")).toHaveCount(0);
+});

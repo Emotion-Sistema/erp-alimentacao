@@ -290,7 +290,7 @@ export const PERMISSOES_DAS_TABELAS = `
       totem_conta_confirmacao_do_celular(text), totem_conta_autorizar(text, uuid, text) FROM erp_app, erp_worker;
     -- Migração 0160 (PR T3b parte 2c): o último pedido pago da conta conectada e confirmada é só do papel do totem
     -- (FUNCOES_DO_TOTEM). A gestão e o worker não executam.
-    REVOKE EXECUTE ON FUNCTION totem_conta_ultimo_pedido(text) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION totem_conta_ultimo_pedido(text), totem_repetir_itens(integer) FROM erp_app, erp_worker;
     -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
     -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
     REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;

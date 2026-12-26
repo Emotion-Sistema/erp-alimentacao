@@ -610,7 +610,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       return (await chamar<{ estado: EstadoDaConfirmacao }>(`conta/confirmacao/${encodeURIComponent(autorizacaoId)}`)).estado;
     },
     // "Repetir o último pedido" (PR T3b parte 2c): o servidor confere a conta (pelo token do aparelho) e o que está à venda; a
-    // resposta não tem valor nenhum. A escolha do servidor volta para os ids das telas (`t`, `a<grupo>-`, `c`).
+    // resposta não tem valor nenhum. A escolha do servidor volta para os ids das telas (`t`, `a<grupo>-`, `c`), com o grupo de
+    // cada adicional tirado do cardápio; adicional que o cardápio não tem mais: o item não entra (nunca vai sem o grupo).
     async ultimoPedido(): Promise<ItemParaRepetir[]> {
       await acertarConta();
       type EscolhaNoServidor = { tamanhoId?: number | null; adicionais?: { id: number; quantidade: number }[]; combo?: { parteId: number; opcaoId: number }[] };
@@ -618,14 +619,17 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         | { situacao: "entra"; produtoId: number; nome: string; quantidade: number; escolha?: EscolhaNoServidor }
         | { situacao: "nao_entra"; nome: string; quantidade: number; aviso: string };
       const r = await chamar<{ itens: ItemNoServidor[] }>("conta/repetir", {});
+      const cardapio = await cardapioDoServidor();
       const grupoDoAdicional = (produtoId: number, adicional: number) =>
-        ultimoCardapio?.dados.itens.find((i) => i.id === produtoId)?.escolhas?.grupos.find((g) => g.itens.some((x) => x.id === adicional))?.id ?? 0;
-      return r.itens.map((i) => {
+        cardapio.itens.find((i) => i.id === produtoId)?.escolhas?.grupos.find((g) => g.itens.some((x) => x.id === adicional))?.id ?? null;
+      return r.itens.map((i): ItemParaRepetir => {
         if (i.situacao !== "entra") return { nome: i.nome, quantidade: i.quantidade, item: null, aviso: i.aviso };
         const e = i.escolha ?? {};
+        const adicionais = (e.adicionais ?? []).map((a) => ({ ...a, grupo: grupoDoAdicional(i.produtoId, a.id) }));
+        if (adicionais.some((a) => a.grupo === null)) return { nome: i.nome, quantidade: i.quantidade, item: null, aviso: "Esta escolha não existe mais. Escolha de novo no cardápio." };
         const opcoes = [
           ...(e.tamanhoId ? [`t${e.tamanhoId}`] : []),
-          ...(e.adicionais ?? []).flatMap((a) => Array.from({ length: a.quantidade }, () => `a${grupoDoAdicional(i.produtoId, a.id)}-${a.id}`)),
+          ...adicionais.flatMap((a) => Array.from({ length: a.quantidade }, () => `a${a.grupo}-${a.id}`)),
           ...(e.combo ?? []).map((c) => `c${c.parteId}-${c.opcaoId}`),
         ];
         return { nome: i.nome, quantidade: i.quantidade, item: { produtoId: i.produtoId, quantidade: i.quantidade, opcoes, sem: [], observacao: "" }, aviso: null };
