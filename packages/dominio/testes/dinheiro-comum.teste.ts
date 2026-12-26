@@ -4,7 +4,7 @@
  * continuar igual, centavo por centavo.
  */
 import { describe, expect, it } from "vitest";
-import { descontoDoConvenio, parteEmCentavos, reais, textoDoDesconto, textoDoLimite, textoDoPagarNaEntrega, textoDosCentavos, type PagarNaEntregaDoPedido } from "../src/index";
+import { contasDaComanda, descontoDoConvenio, parteEmCentavos, reais, textoDoDesconto, textoDoLimite, textoDoPagarNaEntrega, textoDosCentavos, type PagarNaEntregaDoPedido } from "../src/index";
 
 const ANTES = {
   caixaEProdutos: (centavos: number) => {
@@ -15,6 +15,7 @@ const ANTES = {
   convenio: (c: number) => `R$ ${Math.floor(c / 100).toLocaleString("pt-BR")},${String(c % 100).padStart(2, "0")}`,
   pagarNaEntrega: (c: number) => `R$ ${(c / 100).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`,
   parte: (centavos: number, porcento: number) => Math.floor((centavos * porcento + 50) / 100),
+  servicoDaComanda: (centavos: number, porcento: number) => Math.round((centavos * porcento) / 100),
 };
 
 /** De 0 a R$ 1.200,00 um por um, depois saltos (primo, para passar por todos os finais) até a casa dos bilhões. */
@@ -57,5 +58,21 @@ describe("porcentagem em centavos (metade para cima)", () => {
         `${porcento}%`,
       ).toBeNull();
     }
+  });
+
+  it("a taxa de serviço da comanda é a mesma conta de antes, em todas as porcentagens", () => {
+    const valores = VALORES.slice(0, 20_000).concat(VALORES.slice(120_001));
+    for (let porcento = 0; porcento <= 100; porcento++)
+      expect(
+        primeiroDiferente(valores, (v) => {
+          const c = contasDaComanda([{ precoCentavos: v, quantidade: 1 }], porcento);
+          return c.servico === ANTES.servicoDaComanda(v, porcento) && c.total === v + c.servico;
+        }),
+        `${porcento}%`,
+      ).toBeNull();
+  });
+
+  it("a comanda continua recusando taxa fora de 0 a 100 ou quebrada", () => {
+    for (const ruim of [-1, 101, 10.5, Number.NaN]) expect(() => contasDaComanda([{ precoCentavos: 1000, quantidade: 1 }], ruim), String(ruim)).toThrow("A taxa de serviço precisa ser uma porcentagem inteira de 0 a 100.");
   });
 });
