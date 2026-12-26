@@ -30,7 +30,7 @@ import {
   type ItemDoCardapio,
 } from "@erp/dominio";
 import { lerCookieDoCliente } from "./conta";
-import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
+import { conferirOrigem, corpoJson, ipDe, json, lerCookie, respostaDeErro } from "./http";
 
 const PREFIXO = process.env.NODE_ENV === "production" ? "__Host-" : "";
 export const COOKIE_MESA = `${PREFIXO}erp_mesa`;
@@ -77,14 +77,6 @@ const cardapioGuardado: CardapioDaMesa = (db, unidadeId) => {
   });
   return dados;
 };
-
-function lerCookie(req: Request): string | null {
-  for (const parte of (req.headers.get("cookie") ?? "").split(";")) {
-    const [nome, ...valor] = parte.trim().split("=");
-    if (nome === COOKIE_MESA) return valor.join("=") || null;
-  }
-  return null;
-}
 
 const corpo = (req: Request) => corpoJson(req, CORPO_MAXIMO);
 const ip = ipDe;
@@ -163,7 +155,7 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
       const { codigo } = await params;
       // Código fora do formato: 404 sem tocar no banco (B1), nem no contador do limite.
       exigirFormatoDoQr(codigo);
-      const segredo = lerCookie(req);
+      const segredo = lerCookie(req, COOKIE_MESA);
       const db = obterBanco();
       const quem = ip(req);
       const agora = relogioDoLimite();
