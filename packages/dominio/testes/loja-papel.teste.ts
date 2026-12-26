@@ -244,6 +244,8 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_na_entrega_da_conta(integer)",
       "loja_na_entrega_suspensa(integer,text)",
       "loja_sessao_da_conta(text)",
+      // Revisão do PR 567, L2 (migração 0144): o gatilho do pedido pergunta se o autor é o técnico do totem (só sim ou não).
+      "pedido_autor_e_do_totem(integer)",
       // Migração 0124 (PR T3b): a conta do app no totem, pelo segredo da sessão da conta: a prévia, conectar (uso único, só
       // daquele totem), a conexão aberta da própria conta e "Desconectar".
       // Migração 0144 (PR T3b parte 2b): a confirmação que o totem pediu (sem os 2 números) e "Usar" com os 2 números.
@@ -316,6 +318,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_na_entrega_da_conta(integer)",
       "loja_na_entrega_suspensa(integer,text)",
       "loja_sessao_da_conta(text)",
+      "pedido_autor_e_do_totem(integer)",
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
       "site_slug(text)",
       "situacao_de_venda(integer,text,integer,timestamp with time zone)",

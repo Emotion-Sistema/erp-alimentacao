@@ -236,6 +236,43 @@ BEGIN
   RETURN NEW;
 END $$;
 
+-- 6c. Revisão do PR 567, B1: o papel do totem só grava a linha da troca (clube_resgate_item) em pedido do PRÓPRIO totem (o canal
+--     da loja, aberto pelo autor técnico do totem; o resto, o ramo do totem do item do prêmio confere). Nunca na comanda de uma
+--     mesa ou do balcão, nem no pedido online: lá a troca não passa pela autorização do celular nem tira os pontos do saldo no
+--     INSERT do pedido do totem. Sem SECURITY DEFINER de propósito: `current_user` é o papel de quem grava.
+CREATE FUNCTION clube_resgate_item_do_totem() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF current_user <> 'erp_totem' THEN
+    RETURN NEW;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pedido p WHERE p.id = NEW.pedido_id AND p.canal = 'loja' AND p.aberto_por IS NOT DISTINCT FROM (SELECT a.id FROM totem_autor_tecnico() a)) THEN
+    RAISE EXCEPTION 'O totem só grava troca de pontos no pedido do próprio totem.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER clube_resgate_item_do_totem BEFORE INSERT ON clube_resgate_item FOR EACH ROW EXECUTE FUNCTION clube_resgate_item_do_totem();
+
+-- 6d. Revisão do PR 567, L2: o pedido aberto pelo autor técnico do totem é a marca que dispensa a "troca só pelo app" (6b) e
+--     escolhe o ramo do totem no item do prêmio (6). Só o papel do totem abre (ou passa a ter) esse autor; a gestão, o worker, a
+--     loja e o site, nunca. O dono das tabelas (as migrações e os testes) continua podendo. Sem SECURITY DEFINER de propósito.
+--     O "é o autor do totem?" por uma função estreita (só sim ou não; quem abre pedido não precisa ler o cadastro da equipe).
+CREATE FUNCTION pedido_autor_e_do_totem(p_usuario integer) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM usuario u WHERE u.id = p_usuario AND u.login = 'sistema.totem')
+$$;
+CREATE FUNCTION pedido_autor_do_totem_so_pelo_totem() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NEW.aberto_por IS NULL OR current_user = 'erp_totem'
+     OR pg_has_role(current_user, (SELECT c.relowner FROM pg_class c WHERE c.oid = 'pedido'::regclass), 'MEMBER') THEN
+    RETURN NEW;
+  END IF;
+  IF pedido_autor_e_do_totem(NEW.aberto_por) THEN
+    RAISE EXCEPTION 'Só o totem abre pedido com o autor técnico do totem.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pedido_autor_do_totem_so_pelo_totem BEFORE INSERT OR UPDATE OF aberto_por ON pedido FOR EACH ROW EXECUTE FUNCTION pedido_autor_do_totem_so_pelo_totem();
+
 -- 7. Ajudante: a conexão aberta e confirmada deste totem que vale agora, e a unidade do totem (sem travar). Só para as funções
 --    abaixo (nenhum papel executa).
 CREATE FUNCTION totem_conta_conexao_do_totem(p_token_resumo text)
@@ -480,7 +517,7 @@ END $$;
 --     FUNCOES_DA_LOJA). A tabela da autorização: nenhum papel lê nem grava direto. O papel do totem grava no loja_pedido o
 --     desconto (tipo, valor e a versão do Clube), a troca (pontos e valor) e o número da autorização, e insere o item do prêmio;
 --     continua sem ler a conta, o Clube, as conexões e as autorizações.
-REVOKE ALL ON FUNCTION totem_conta_autorizacao_guardar(), totem_conta_conexao_do_totem(text), totem_conta_premios(text), totem_conta_saldo_para_trocar(integer),
+REVOKE ALL ON FUNCTION totem_conta_autorizacao_guardar(), clube_resgate_item_do_totem(), pedido_autor_do_totem_so_pelo_totem(), pedido_autor_e_do_totem(integer), totem_conta_conexao_do_totem(text), totem_conta_premios(text), totem_conta_saldo_para_trocar(integer),
   totem_conta_pedir_confirmacao(text, text, integer, integer, integer[]), totem_conta_autorizacao_situacao(text, bigint),
   totem_conta_confirmacao_do_celular(text), totem_conta_autorizar(text, uuid, text) FROM PUBLIC;
 DO $$
@@ -504,4 +541,10 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
     GRANT EXECUTE ON FUNCTION totem_conta_confirmacao_do_celular(text), totem_conta_autorizar(text, uuid, text) TO erp_loja;
   END IF;
+  -- L2 (revisão do PR 567): quem abre pedido (a gestão, o worker e a loja) responde "é o autor do totem?" (só sim ou não).
+  FOREACH r IN ARRAY ARRAY['erp_app', 'erp_worker', 'erp_loja'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION pedido_autor_e_do_totem(integer) TO %I', r);
+    END IF;
+  END LOOP;
 END $$;

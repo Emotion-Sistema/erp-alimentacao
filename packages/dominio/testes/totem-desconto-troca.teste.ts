@@ -744,6 +744,38 @@ describe("o banco recusa o servidor do totem adulterado (gravando como erp_totem
     expect(await gravarDireto(t, b.prato, { conexao: null, autorizacao: pedida.autorizacaoId, desconto: { tipo: "clube", centavos: 129 } })).toMatch(/conexão|loja_pedido_autorizacao_com_conexao|loja_pedido_do_totem/);
   });
 
+  it("revisão do PR 567, L1: gravando direto, um prêmio trocado por outro de mesmos pontos e a autorização vencida: o banco recusa", async () => {
+    const b = await base("20");
+    const outroPremio = (await salvarPremio(db, socio, { nome: nome("Outro café do Clube"), pontos: 100, produtoId: b.cafe })).id;
+    const t = await novoTotem();
+    const c = await novaConta();
+    await darPontos(c.contaId, 300);
+    await conectar(t, c);
+    const pedida = await pedir(t, pedido(b.prato, 1, [b.premio]));
+    await usarNoCelular(c, pedida.digitos);
+    const cx = await conexaoAberta(t);
+    const comPremio = (premioId: number) => ({ conexao: cx, autorizacao: pedida.autorizacaoId, desconto: { tipo: "clube" as const, centavos: 129 }, premio: { premioId, produtoId: b.cafe, pontos: 100 }, pontos: 24 });
+    // O certo passa; o outro prêmio (os mesmos pontos, o mesmo valor, o mesmo desconto): só a lista dos prêmios muda, e recusa.
+    expect(await gravarDireto(t, b.prato, comPremio(b.premio))).toBe("aceito");
+    expect(await gravarDireto(t, b.prato, comPremio(outroPremio))).toMatch(SEM_AUTORIZACAO);
+    // Vencida (os 10 minutos), com tudo o mais certo: recusa.
+    await semGatilhos(sql`UPDATE totem_conta_autorizacao SET pedida_em = now() - interval '11 minutes', expira_em = now() - interval '1 minute' WHERE id = ${pedida.autorizacaoId}::bigint`);
+    expect(await gravarDireto(t, b.prato, comPremio(b.premio))).toMatch(SEM_AUTORIZACAO);
+    expect(await saldo(c.contaId)).toBe(300);
+  });
+
+  it("revisão do PR 567, L2: só o papel do totem abre pedido com o autor técnico do totem (nem a gestão, nem a loja, nem mudando depois)", async () => {
+    const t = await novoTotem();
+    const autor = (await sql<{ id: number }>`SELECT id FROM totem_autor_tecnico()`.execute(db)).rows[0]!.id;
+    const abrir = (b: Banco) => sql`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${t.unidadeId}, 'balcao', 'loja', ${autor})`.execute(b);
+    const SO_O_TOTEM = /Só o totem abre pedido com o autor técnico do totem|permission denied|permissão negada/;
+    expect(await erroDoBanco(abrir(app))).toMatch(/Só o totem abre pedido com o autor técnico do totem/);
+    expect(await erroDoBanco(abrir(worker))).toMatch(SO_O_TOTEM);
+    expect(await erroDoBanco(abrir(loja))).toMatch(SO_O_TOTEM);
+    const outro = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${t.unidadeId}, 'balcao', 'loja', ${socio.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+    expect(await erroDoBanco(sql`UPDATE pedido SET aberto_por = ${autor} WHERE id = ${outro}`.execute(app))).toMatch(/Só o totem abre pedido com o autor técnico do totem/);
+  });
+
   it("autorizado fora do serviço, a pessoa entra no turno: o Clube e a troca não entram (o Pagar recusa; direto no banco, também); nada sai do saldo", async () => {
     const b = await base("10");
     const t = await novoTotem();

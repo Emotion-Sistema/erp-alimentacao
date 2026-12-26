@@ -20,11 +20,12 @@ const FUNCOES = [
 ];
 const estado = async () =>
   (
-    await q<{ tabela: boolean; coluna: boolean; pedir: boolean; autorizar: boolean; regra: string; corpos: string[] }>(`SELECT
+    await q<{ tabela: boolean; coluna: boolean; pedir: boolean; autorizar: boolean; gatilhos: number; regra: string; corpos: string[] }>(`SELECT
       to_regclass('totem_conta_autorizacao') IS NOT NULL AS tabela,
       EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'loja_pedido' AND column_name = 'totem_autorizacao_id') AS coluna,
       to_regprocedure('totem_conta_pedir_confirmacao(text, text, integer, integer, integer[])') IS NOT NULL AS pedir,
       to_regprocedure('totem_conta_autorizar(text, uuid, text)') IS NOT NULL AS autorizar,
+      (SELECT count(*)::int FROM pg_trigger WHERE tgname IN ('clube_resgate_item_do_totem', 'pedido_autor_do_totem_so_pelo_totem') AND NOT tgisinternal) AS gatilhos,
       (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'loja_pedido_do_totem') AS regra,
       ARRAY[${FUNCOES.map((f) => `pg_get_functiondef('${f}'::regprocedure)`).join(", ")}] AS corpos`)
   )[0]!;
@@ -49,14 +50,14 @@ describe("migração 0144: o desconto e a troca de pontos no totem, com a confir
     await q("REVOKE INSERT (desconto_tipo, clube_versao_id, resgate_pontos, resgate_centavos) ON loja_pedido FROM erp_totem");
     await q("REVOKE INSERT ON clube_resgate_item FROM erp_totem");
     const antes = await estado();
-    expect(antes).toMatchObject({ tabela: false, coluna: false, pedir: false, autorizar: false });
+    expect(antes).toMatchObject({ tabela: false, coluna: false, pedir: false, autorizar: false, gatilhos: 0 });
     // A regra da 0141: sem desconto nem troca no pedido do totem.
     expect(antes.regra).toMatch(/desconto_centavos = 0/);
     expect(antes.regra).not.toMatch(/totem_autorizacao_id/);
     expect(await permissoes()).toEqual({ desconto: false, autorizacao: false, premio: false, pedir: false, autorizar: false });
     await ida();
     const com = await estado();
-    expect(com).toMatchObject({ tabela: true, coluna: true, pedir: true, autorizar: true });
+    expect(com).toMatchObject({ tabela: true, coluna: true, pedir: true, autorizar: true, gatilhos: 2 });
     expect(com.regra).toMatch(/totem_autorizacao_id/);
     expect(com.corpos[0]).toMatch(/totem_sem_autorizacao/);
     expect(com.corpos[1]).toMatch(/resgate_centavos/);
@@ -71,6 +72,9 @@ describe("migração 0144: o desconto e a troca de pontos no totem, com a confir
       "totem_conta_conexao_do_totem(text)",
       "totem_conta_saldo_para_trocar(integer)",
       "totem_conta_autorizacao_guardar()",
+      "clube_resgate_item_do_totem()",
+      "pedido_autor_do_totem_so_pelo_totem()",
+      "pedido_autor_e_do_totem(integer)",
     ])
       expect((await q<{ p: boolean }>(`SELECT has_function_privilege('public', '${f}', 'EXECUTE') AS p`))[0]!.p, f).toBe(false);
     expect(await permissoes()).toEqual({ desconto: true, autorizacao: true, premio: true, pedir: true, autorizar: true });

@@ -568,6 +568,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // para a própria conta (sem os 2 dígitos) e "Usar" com os 2 dígitos que o totem mostra. Pelo segredo da sessão da conta.
   "totem_conta_confirmacao_do_celular(text)",
   "totem_conta_autorizar(text, uuid, text)",
+  // Revisão do PR 567, L2 (migração 0144; SECURITY DEFINER, estreita): o gatilho do pedido pergunta se o autor é o técnico do
+  // totem (só sim ou não): só o papel do totem abre pedido com ele.
+  "pedido_autor_e_do_totem(integer)",
   "turno_em(integer, timestamp with time zone)",
   // Portão 3, M1 (migração 0133; SECURITY DEFINER, estreitas): os dados pessoais da conta e do Clube só pela sessão do
   // aparelho (FUNCOES_DA_SESSAO_DA_LOJA, acima).

@@ -847,7 +847,13 @@ Hipóteses (para o "ok" do responsável):
 - **H114** **A troca no totem** usa os prêmios do Clube que valem agora (a versão vigente, ativa, com produto) cujo produto **vende no
   totem**, 1 unidade sem escolha (combo e produto com tamanho ou adicional não servem, como no online), no **preço da loja** (o do
   totem, H1). Os pontos saem **uma vez**, no "Pagar" (a mesma máquina da loja online, 0095/0098), e voltam sozinhos se o Pix vencer,
-  falhar ou for cancelado; o prêmio vai para a cozinha com o pedido e aparece na nota como desconto no item (como no online).
+  falhar ou for cancelado; o prêmio vai para a cozinha com o pedido. **O que existe na parte fiscal (conferido no código, revisão
+  do PR 567):** no Pago, o banco pede a nota (`fiscal.emissao_pedida`, se a emissão estiver ligada na loja, 0065) como em todo
+  pedido pago; a nota é montada pela conta do pedido, e o desconto da conta vai item por item (`descontoDaContaNosItens`): o
+  valor do prêmio na linha do prêmio e o desconto do Clube nos itens do Clube (o de funcionário, na conta inteira), a mesma
+  regra do pedido online (resposta do contador de 25/12/2026, decisão 0048, H10). Um teste confere que a soma fecha. Hoje só
+  existe o emissor de SIMULAÇÃO: como esse desconto vai no XML do emissor real (o campo de desconto do item) fica para conferir
+  com o contador na integração. Nenhuma regra fiscal nova foi criada aqui.
 - **H115** **O celular não recalcula o desconto** (ele não tem o carrinho, que está no totem): mostra o que o totem pediu, e quem
   confere é o banco, duas vezes: ao pedir (a conta tem direito agora, dentro do teto da regra; o saldo cobre os prêmios) e no
   "Pagar" (a autorização bate exatamente com o pedido e as regras de sempre do desconto valem). Muda o item 5 do plano ("a página
@@ -873,3 +879,9 @@ Hipóteses (para o "ok" do responsável):
   não batem): "Confirmar no celular" de novo.
 - **H124** A página `/totem` da loja pergunta ao servidor a cada 3 s enquanto a conta está conectada (para mostrar o "Sou eu" e a
   confirmação pedida), dentro do limite que já existia (60 por minuto por aparelho).
+
+Revisão do PR 567 (28/12/2026): **B1** o papel do totem só grava a linha da troca em pedido do PRÓPRIO totem (gatilho que olha o
+papel que grava e o autor técnico do pedido; a regra geral "toda troca com a saída dos pontos na mesma transação", para todo
+papel, vem num PR próprio na main). **L1** testes que gravam direto como `erp_totem` com outro prêmio de mesmos pontos e com a
+autorização vencida. **L2** só o papel do totem abre pedido com o autor técnico do totem. **L3** a volta da 0144 apaga as
+autorizações (registrado no diário). H114 reescrita com o que existe na parte fiscal.

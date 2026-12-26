@@ -1,5 +1,6 @@
 -- Reverte a 0144 (só em desenvolvimento). Com algum pedido do totem com desconto, troca ou autorização, a reversão é RECUSADA:
--- a regra da 0141 não aceitaria o pedido e apagar a coluna perderia qual autorização do celular ele usou (RC-17).
+-- a regra da 0141 não aceitaria o pedido e apagar a coluna perderia qual autorização do celular ele usou (RC-17). Sem esse
+-- pedido, a tabela das autorizações sai inteira: as pedidas e não usadas se perdem (revisão do PR 567, L3).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM loja_pedido WHERE totem_autorizacao_id IS NOT NULL
@@ -25,6 +26,11 @@ DROP FUNCTION totem_conta_pedir_confirmacao(text, text, integer, integer, intege
 DROP FUNCTION totem_conta_saldo_para_trocar(integer);
 DROP FUNCTION totem_conta_premios(text);
 DROP FUNCTION totem_conta_conexao_do_totem(text);
+DROP TRIGGER pedido_autor_do_totem_so_pelo_totem ON pedido;
+DROP FUNCTION pedido_autor_do_totem_so_pelo_totem();
+DROP FUNCTION pedido_autor_e_do_totem(integer);
+DROP TRIGGER clube_resgate_item_do_totem ON clube_resgate_item;
+DROP FUNCTION clube_resgate_item_do_totem();
 
 -- "A troca é só pelo app", a da 0112, letra por letra.
 CREATE OR REPLACE FUNCTION clube_resgate_item_comanda_pelo_app() RETURNS trigger

@@ -140,11 +140,17 @@ export const TOTEM_NO_LIMITE = "Este totem fez muitos pedidos nesta hora. Chame 
 export const SEM_ESTOQUE_NO_TOTEM = "Enquanto você escolhia, um item acabou. Confira o pedido e tente de novo. Nada foi cobrado.";
 export const PIX_JA_PAGO = "O Pix deste pedido já foi pago: o pedido vai para a cozinha. Aguarde a confirmação na tela.";
 export const COBRANCA_NAO_ENCONTRADA = "Pedido não encontrado neste totem.";
-/** H102: a tela pagou achando que havia conta conectada, mas a conexão já tinha acabado (Sair, 90 s parado, 30 minutos). */
+/**
+ * H102: a tela pagou achando que havia conta conectada, mas a conexão já tinha acabado (Sair, 90 s parado, 30 minutos); também
+ * quando a sessão da conta acaba no meio do "Pagar" (B4, H111) e ao pedir a confirmação no celular sem a conta (parte 2b).
+ */
 export const CONTA_SAIU_DO_TOTEM = "Sua conta do app saiu do totem. Conecte de novo pelo \"Tenho o app\" ou pague sem a conta.";
-/** B4 (revisão do PR 538): no meio do "Pagar", os pontos da conta mudaram (por exemplo, a pessoa entrou no turno). */
+/**
+ * B4 (revisão do PR 538): no meio do "Pagar", os pontos da conta mudaram (por exemplo, a pessoa entrou no turno); na parte 2b,
+ * também quando o banco recusa o Clube ou a troca porque a pessoa entrou em serviço.
+ */
 export const CONTA_MUDOU_NO_TOTEM = "Os pontos da sua conta mudaram agora. Confira o pedido e toque em Pagar de novo. Nada foi cobrado.";
-/** H102: a tela pagou sem conta, mas uma conta acabou de ser confirmada neste totem. */
+/** H102: a tela pagou sem conta, mas uma conta acabou de ser confirmada ("Sou eu") neste totem. */
 export const CONTA_ENTROU_NO_TOTEM = "Sua conta do app acabou de entrar neste totem. Confira o pedido e toque em Pagar de novo.";
 /** PR T3b parte 2b: pediu a confirmação sem nada para confirmar (sem desconto e sem prêmio). */
 export const NADA_PARA_CONFIRMAR = "Este pedido não tem desconto nem troca de pontos para confirmar.";
