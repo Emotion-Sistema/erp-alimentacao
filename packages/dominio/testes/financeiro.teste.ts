@@ -356,6 +356,21 @@ describe("casos do caixa que entram no lançamento", () => {
     const deHoje = await faturamentoDoPeriodo(db, financeiro, { de: hoje, ate: hoje });
     expect(deHoje.fechamentos.find((x) => x.sessaoId === sessaoId)).toMatchObject({ faturamentoCentavos: 900, diferencaCentavos: 100 });
     expect((await origemDoFaturamento(db, financeiro, { de: ontem, ate: hoje, grupo: "recebido", sessaoId })).totalCentavos).toBe(1800);
+    // Cada dia traz só o que é dele: o mesmo caixa entra nos dois dias, com itens diferentes. (Com o caixa escolhido: a
+    // lista do dia inteiro corta em 500 itens, e a suíte divide o banco.)
+    const doCaixa = async (de: string, ate: string, grupo = "recebido", dia?: string) => {
+      const o = await origemDoFaturamento(db, financeiro, { de, ate, grupo, sessaoId, ...(dia ? { dia } : {}) });
+      return o.itens.map((i) => [i.competencia, i.tipo, i.pedidoId, i.valorCentavos]);
+    };
+    const doOntem = [ontem, "venda", antigo, 800];
+    const doHoje = [[hoje, "venda", novo, 900], [hoje, "diferenca_caixa", null, 100]];
+    expect(await doCaixa(ontem, ontem)).toEqual([doOntem]);
+    expect(await doCaixa(hoje, hoje)).toEqual(doHoje);
+    expect(await doCaixa(ontem, hoje)).toEqual([doOntem, ...doHoje]);
+    expect(await doCaixa(ontem, hoje, "recebido", ontem)).toEqual([doOntem]);
+    expect(await doCaixa(ontem, hoje, "diferenca")).toEqual([doHoje[1]]);
+    const anteontem = (await sql<{ d: string }>`SELECT to_char(${hoje}::date - 2, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+    expect(await doCaixa(anteontem, anteontem)).toEqual([]);
   });
 });
 
