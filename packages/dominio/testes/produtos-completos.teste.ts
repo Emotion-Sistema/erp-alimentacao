@@ -21,6 +21,7 @@ import {
   type Produto,
 } from "../src/index";
 import { sql } from "@erp/banco";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -43,16 +44,6 @@ beforeAll(async () => {
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa PC ${sufixo}`, area: "cozinha" })).id;
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 const novoProduto = (extra: Record<string, unknown> = {}) =>
   salvarProduto(db, gerente, { nome: nomeNovo("Lanche"), categoriaId: cat, precoCentavos: 2000, tipoProducaoId: tipo, tempoPreparoMin: 10, ...extra });

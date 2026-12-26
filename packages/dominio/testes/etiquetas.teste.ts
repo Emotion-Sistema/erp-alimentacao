@@ -17,7 +17,6 @@ import { sql, type Banco } from "@erp/banco";
 import {
   acharPelaEtiqueta,
   avisarValidades,
-  ErroDeRegra,
   estoqueDoItem,
   listarIngredientes,
   mudarCodigoDaEtiqueta,
@@ -37,6 +36,7 @@ import {
   TIPOS_DE_AVISO_DE_VALIDADE,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -59,16 +59,6 @@ function raiz(): string {
   }
 }
 const mais = (iso: string, dias: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10);
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 beforeAll(async () => {
   db = bancoDeTeste();

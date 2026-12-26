@@ -39,7 +39,6 @@ import {
   dinheiroEsperado,
   entrar,
   entregarRetirada,
-  ErroDeRegra,
   fecharPrestacao,
   liberarCodigo,
   decidirPagarNaEntrega,
@@ -79,6 +78,7 @@ import {
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
 import { resumoDoTelefoneNaEntrega } from "../src/loja-na-entrega-telefone";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, sessaoDeTeste, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
@@ -178,15 +178,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
   try {
     await p;

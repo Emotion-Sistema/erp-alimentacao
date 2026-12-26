@@ -12,7 +12,6 @@ import {
   configDaLojaOnline,
   conferirEstoque,
   contasDoPedidoOnline,
-  ErroDeRegra,
   marcarAcabou,
   pausarVenda,
   pagarPedidoOnline,
@@ -31,6 +30,7 @@ import {
   type Ator,
   type RevisaoDoPedidoOnline,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -49,16 +49,6 @@ const sufixo = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (base: string) => `${base} ${sufixo} ${++n}`;
 const chave = () => `t-${randomUUID()}`;
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** As regras padrão desta suíte (sem mínimo, sem frete grátis, sem limite). */
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };

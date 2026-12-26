@@ -7,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { semear, SENHA_DE_TESTE } from "@erp/dominio";
 import { entrarNaSessao, mudarMeuMenu, quemSouEu, usarBanco, verMeuMenu } from "../src/servidor/rotas";
+import { BASE, req } from "./ajudas-da-api";
 
-const BASE = "http://gestao.teste";
 let db: Banco;
 
 beforeAll(async () => {
@@ -17,13 +17,6 @@ beforeAll(async () => {
   await semear(db);
 });
 afterAll(() => db.destroy());
-
-function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) {
-  const headers = new Headers();
-  if (cookie) headers.set("cookie", cookie);
-  if (corpo !== undefined) headers.set("content-type", "application/json");
-  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
-}
 
 async function entrarComo(login: string): Promise<{ cookie: string; id: number }> {
   const r = await entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));

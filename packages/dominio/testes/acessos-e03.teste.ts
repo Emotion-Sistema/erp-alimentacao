@@ -7,9 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   atorDaEstacao, atorDaSessao, ativarNaEstacao, avisosDoCargo, cadastrarEstacao, CODIGO_DE_TESTE, confirmarSegundoFator, consultarAuditoria,
-  cpfFicticio, criarUsuario, darCargo, definirCodigo, desbloquearCodigo, desligarUsuario, entrar, entrarNaEstacao, ErroDeRegra, exigir, iniciarSegundoFator,
+  cpfFicticio, criarUsuario, darCargo, definirCodigo, desbloquearCodigo, desligarUsuario, entrar, entrarNaEstacao, exigir, iniciarSegundoFator,
   listarEstacoes, listarUsuarios, reiniciarSegundoFator, revogarEstacao, sairDaEstacao, SENHA_DE_TESTE, telaDaEstacao, tirarCargo, trocarCargoAtivo,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, codigoAgora, ninguemNosTablets, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -27,16 +28,6 @@ afterAll(async () => {
   for (const u of (await sql<{ id: number }>`SELECT id FROM unidade`.execute(db)).rows) await ninguemNosTablets(db, u.id);
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 let contador = 0;
 async function novaPessoa(cargo: string, extra: { codigo?: string } = {}) {

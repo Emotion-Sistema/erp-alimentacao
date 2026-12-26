@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   cancelarDataEspecial,
-  ErroDeRegra,
   listarCategorias,
   pausarVenda,
   retomarVenda,
@@ -21,6 +20,7 @@ import {
   verHorarios,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -39,16 +39,6 @@ beforeAll(async () => {
   dono = await atorDoCargo(db, "dono");
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 // ---------- apoio para a regra no banco ----------
 async function novaUnidade(): Promise<number> {

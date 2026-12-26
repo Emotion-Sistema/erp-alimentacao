@@ -66,6 +66,7 @@ import {
 } from "../src/index";
 import { rodarAvisosDaEquipe } from "../src/equipe-avisos-envio";
 import { entrarNaEstacao } from "../src/estacao";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 import { aparelhoFalso, ServidorDePushFalso } from "./servidor-de-push-falso";
 
@@ -164,16 +165,6 @@ afterAll(async () => {
   await conferente.destroy();
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** O "Pagar" pela loja (erp_loja), a confirmação simulada, a cozinha e o "Levei ao caixa": o pedido fica "Para sair". */
 async function pedidoNoCaixa(b: keyof typeof bairro = "perto", cliente = "Rita Parada Fictícia") {

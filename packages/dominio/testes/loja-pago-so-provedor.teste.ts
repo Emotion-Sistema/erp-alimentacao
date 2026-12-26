@@ -41,7 +41,7 @@ import {
   verPedidoOnline,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -54,7 +54,6 @@ const sufixo = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${sufixo} ${++n}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const token = () => `SIMTOKA${randomUUID().replace(/-/g, "").slice(0, 24)}`;
 const RECUSA_DA_LOJA = /A loja pública (não grava o pagamento do provedor|não confirma pagamento online|só cria a cobrança online em "criando")/;
 const SEM_PERMISSAO = /permission denied|permissão negada/;
@@ -112,7 +111,7 @@ const retirada = (extra: Record<string, unknown> = {}) => ({
   chave: `p3pago-${randomUUID()}`,
   receber: "retirada",
   itens: [{ produtoId: prato, quantidade: 1 }],
-  cliente: { nome: "Cliente Pago Teste", telefone: telefone() },
+  cliente: { nome: "Cliente Pago Teste", telefone: telefoneDeTeste() },
   forma: "pix",
   totalVistoCentavos: 2500,
   ...extra,
@@ -376,7 +375,7 @@ describe("M5: a chave do carrinho não é a senha do pedido", () => {
       bairroId,
       endereco: { rua: "Rua da Vitima", numero: "77", complemento: "Apto 3" },
       itens: [{ produtoId: prato, quantidade: 1 }],
-      cliente: { nome: "Maria Vitima", telefone: telefone() },
+      cliente: { nome: "Maria Vitima", telefone: telefoneDeTeste() },
       forma: "pix",
       totalVistoCentavos: 3000,
     };
@@ -387,7 +386,7 @@ describe("M5: a chave do carrinho não é a senha do pedido", () => {
       chave: vitima.chave,
       receber: "retirada",
       itens: [{ produtoId: prato, quantidade: 5 }],
-      cliente: { nome: "Atacante Teste", telefone: telefone() },
+      cliente: { nome: "Atacante Teste", telefone: telefoneDeTeste() },
       forma: "pix",
       totalVistoCentavos: 1,
     };

@@ -25,7 +25,6 @@ import {
   entrarComCodigo,
   entrarNoClube,
   enviadorSimulado,
-  ErroDeRegra,
   fichaDoMembro,
   guardarNaContaDoCliente,
   listaDeMembrosDoClube,
@@ -53,6 +52,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, chaveDe, encerrarOsAbertos, prepararDados, telefoneDeTeste, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
@@ -81,15 +81,6 @@ function bancoDoPapel(papel: "erp_app" | "erp_worker"): Banco {
   const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel}`);
   return criarBanco(u.href, 3);
-}
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
 }
 async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
   try {

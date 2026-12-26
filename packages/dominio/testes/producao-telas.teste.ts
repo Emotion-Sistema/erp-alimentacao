@@ -16,7 +16,6 @@ import {
   desfazerToque,
   enviarPeloElevador,
   enviarRodada,
-  ErroDeRegra,
   escolherTelaDaEstacao,
   filaDaTela,
   lancarItem,
@@ -32,6 +31,7 @@ import {
   verPedido,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, ninguemNosTablets, prepararDados } from "./apoio";
 import { entrarNaEstacao } from "../src/estacao";
 import { hashToken } from "../src/sessao";
@@ -70,16 +70,6 @@ afterAll(async () => {
   for (const u of (await sql<{ id: number }>`SELECT id FROM unidade`.execute(db)).rows) await ninguemNosTablets(db, u.id);
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Um tablet novo com a tela escolhida e uma pessoa ativa (a cozinheira, salvo outra). */
 async function tablet(tela: "tudo" | "geral" | "tipos" | "elevador", tipos: number[] = [], quem: number | null = coz) {
