@@ -13,7 +13,8 @@
  * "Sou eu" no totem (H78; sem ele em 2 minutos, acaba sozinha). Para revisar:
  * `appvence` (ninguém aponta a câmera: o QR vence em 2 min), `semclube` (a conta não é do Clube: sem pontos) e
  * `celularsai` (a pessoa toca "Desconectar" no celular 20 s depois de conectar) e `qrperdido` (o celular conecta, mas a tela
- * não fica sabendo: para ver o totem assumir a conta quando pede outro QR, B4 da revisão do PR 442).
+ * não fica sabendo: para ver o totem assumir a conta quando pede outro QR, B4 da revisão do PR 442) e `soueulento` (o "Sou eu"
+ * demora 5 s para responder).
  */
 import {
   CATEGORIAS_FICTICIAS,
@@ -66,6 +67,7 @@ export type OpcoesDaFonteFicticia = {
   semClube?: boolean;
   celularSai?: boolean;
   qrPerdido?: boolean;
+  souEuLento?: boolean;
   /** Segundos até o QR de exemplo "conectar". */
   segundosAteConectar?: number;
   /** Relógio (os testes de tela controlam o do navegador). */
@@ -91,6 +93,7 @@ export function opcoesDoEndereco(busca: string): OpcoesDaFonteFicticia {
     semClube: simular.has("semclube"),
     celularSai: simular.has("celularsai"),
     qrPerdido: simular.has("qrperdido"),
+    souEuLento: simular.has("soueulento"),
   };
 }
 
@@ -324,7 +327,9 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
 
     async confirmarConta(): Promise<SituacaoDaConta> {
       if (conectada) conectada.confirmada = true;
-      return this.situacaoDaConta(null);
+      const resposta = await this.situacaoDaConta(null);
+      if (o.souEuLento) await new Promise((ok) => setTimeout(ok, 5_000));
+      return resposta;
     },
 
     async desconectarConta(motivo: MotivoParaDesconectar): Promise<void> {
