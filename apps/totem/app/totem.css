@@ -1490,6 +1490,12 @@ body {
   font-weight: 400;
   font-size: 44px;
 }
+/* D7: "Mostrar meu primeiro nome na TV" (padrão: não). */
+.opcao.nome-na-tv {
+  width: 100%;
+  min-height: 96px;
+  margin-top: 20px;
+}
 .nome-acoes {
   display: flex;
   justify-content: space-between;
