@@ -77,7 +77,7 @@ import {
   comNotaFiscal,
   complementoDeTeste,
   descontoDaNotaFecha,
-  encerrarOsAbertos,
+  chaveDe, conferenciaDoWorker, encerrarOsAbertos,
   notaEnviadaDoPedido,
   prepararDados,
   telefoneDeTeste,
@@ -197,7 +197,7 @@ async function membro() {
   await entrarNoClube(loja, c.segredo, { cpf: cpfFicticio(), nascimento: "1990-05-10", cep: "36010-010", endereco: { ...ENDERECO, complemento: complementoDeTeste() }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } }, { ip: ip() });
   return c;
 }
-const chaveNova = () => `presentes-${s}-${randomUUID()}`;
+const chaveNova = () => chaveDe(`presentes-${s}`);
 type Item = { produtoId: number; quantidade: number };
 const revisar = (c: Conta | null, itens: Item[], extra: Record<string, unknown> = {}, banco: Banco = loja) =>
   revisarPedidoOnline(banco, { chave: chaveNova(), receber: "retirada", itens, ...extra }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
@@ -205,7 +205,7 @@ type Gravado = { id: number; pedido_id: number; desconto_centavos: number; desco
 const doPedido = async (chave: string) =>
   (
     await sql<Gravado>`SELECT o.id, o.pedido_id, o.desconto_centavos, o.desconto_tipo, o.clube_presente_id, o.total_centavos, lp.txid, lp.id AS pagamento_id
-      FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+      FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
   ).rows[0];
 /** Revisa e paga (o "Pagar" pela loja) com o presente; não confirma o pagamento. */
 async function pagar(c: Conta, itens: Item[], presenteId: number | null, banco: Banco = loja, extra: Record<string, unknown> = {}) {
@@ -779,7 +779,7 @@ describe("revisão do PR 411", () => {
       const rev = await revisar(m, itens, { presente: { presenteId } });
       const chave = chaveNova();
       const corpo = { chave, receber: "retirada", itens, forma: "cartao", cartaoToken: `SIMTOK${r}${randomBytes(12).toString("hex")}`, totalVistoCentavos: rev.totalCentavos, presente: { presenteId } };
-      await pagarPedidoOnline(loja, corpo, { contaId: m.contaId, segredoDaConta: m.segredo }, pix, provedor).catch(() => undefined);
+      await pagarPedidoOnline(loja, corpo, { contaId: m.contaId, segredoDaConta: m.segredo, conferencia: conferenciaDoWorker(worker, { pix, cartao: provedor }) }, pix, provedor).catch(() => undefined);
       return (await doPedido(chave))!;
     };
     const cartao = new ProvedorCartaoSimulado(db);

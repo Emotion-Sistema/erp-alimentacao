@@ -51,8 +51,9 @@ services:
       ERP_SENHA_SITE_ORCAMENTO: ${ERP_SENHA_SITE_ORCAMENTO:-}
       # Papel da loja pública (E27 parte 3, decisão 0059): só o que a loja online e a mesa usam. O atualizar.sh gera.
       ERP_SENHA_LOJA: ${ERP_SENHA_LOJA:?}
-      # Papel do totem de autoatendimento (decisão 0066, migração 0118): só as funções do aparelho, nenhuma tabela. O
-      # atualizar.sh gera num servidor antigo; o preparar-servidor.sh, num novo.
+      # Papel do totem de autoatendimento (decisão 0066, migrações 0118 e 0120): as funções do aparelho e do próprio pedido, o
+      # cardápio e as tabelas do pedido por coluna, sem dado de outras pessoas (papeis-regras.ts). O atualizar.sh gera num
+      # servidor antigo; o preparar-servidor.sh, num novo.
       ERP_SENHA_TOTEM: ${ERP_SENHA_TOTEM:?}
 
   # Primeiro acesso (cria o dono) e outras tarefas de terminal. Papel do aplicativo, sem DDL.
@@ -147,11 +148,13 @@ services:
       DATABASE_URL_SITE: postgres://erp_site:${ERP_SENHA_SITE:-}@banco:5432/erp
       # Formulário Para empresas (E25.3, migração 0053): grava só pela função registrar_orcamento.
       DATABASE_URL_SITE_ORCAMENTO: postgres://erp_site_orcamento:${ERP_SENHA_SITE_ORCAMENTO:-}@banco:5432/erp
+      # O Caddy sobrescreve o X-Forwarded-For; só por isso o IP dele é confiável (limites por endereço do site e do formulário).
+      CONFIAR_PROXY: "1"
 
-  # Totem de autoatendimento (decisão 0066): a tela do aparelho da loja, em totem.<domínio>. Hoje só tela, com a fonte de
-  # dados FICTÍCIA (a tela mostra "Dados de exemplo"; nada real, nenhum Pix de verdade). O endereço do banco já vem com o
-  # papel restrito do totem (erp_totem: só as quatro funções do aparelho, nenhuma tabela; papeis-regras.ts), para quando a
-  # fonte real chegar (T2a); nunca o papel do aplicativo.
+  # Totem de autoatendimento (decisão 0066): a tela do aparelho da loja, em totem.<domínio>. A tela abre com a fonte de dados
+  # FICTÍCIA (a tela mostra "Dados de exemplo"); as rotas do servidor do totem (PR T2a: /parear, cardápio, pagar com Pix) já
+  # respondem, com o papel restrito do totem (erp_totem: as funções do aparelho e do próprio pedido, o cardápio e o pedido por
+  # coluna; papeis-regras.ts); nunca o papel do aplicativo.
   totem:
     <<: *app
     working_dir: /app/apps/totem
@@ -159,6 +162,16 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgres://erp_totem:${ERP_SENHA_TOTEM:?}@banco:5432/erp
+      # Atrás do nosso proxy (Caddy): o IP de quem pareia (o limite por IP do pareamento, H37).
+      CONFIAR_PROXY: "1"
+      ERP_AMBIENTE: homologacao
+      # O Pix do totem pelo provedor de SIMULAÇÃO, só nesta homologação (como a loja; trava: conferir-sem-simulador.sh). O
+      # totem não assina avisos nem simula pagamento: só gera a cobrança e pergunta se foi paga (o aviso vai para a gestão).
+      ERP_PIX_PROVEDOR: simulador
+      # A unidade deste servidor do totem: totem de outra unidade é recusado. O atualizar.sh a deriva (a do erp.env, ou a única
+      # unidade da casa; com mais de uma, ele para); vazia antes do primeiro acesso. O totem confere na partida que ela existe
+      # (instrumentation.ts). Na produção é obrigatória (rotas.ts, unidadeDoServidor).
+      ERP_TOTEM_UNIDADE: ${ERP_TOTEM_UNIDADE:-}
     # Saúde do contêiner (docker ps mostra "healthy"); o atualizar.sh e o ensaio também conferem a página.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]

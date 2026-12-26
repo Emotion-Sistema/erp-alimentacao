@@ -65,10 +65,12 @@ import {
   type Ator,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
+/** O worker (papel erp_worker) na conferência pedida pelo "Simular pagamento" (Portão 3, M2). */
+let conferente: Banco;
 let gerente: Ator;
 let atendente: Ator;
 let caixa: Ator;
@@ -111,6 +113,7 @@ beforeAll(async () => {
   await prepararDados(db);
   await abrirSempre(db);
   loja = await bancoDaLoja(db);
+  conferente = await bancoDoPapel(db, "erp_worker");
   gerente = await atorDoCargo(db, "gerente_geral");
   unidadeId = gerente.unidadeId!;
   atendente = await pessoa("atendente");
@@ -150,6 +153,7 @@ afterAll(async () => {
     SELECT s.id, 0, '{}', 0, '{}', 'fim-entatend-' || s.id, s.operador_id FROM caixa_sessao s WHERE s.fechada_em IS NULL AND s.operador_id = ${caixa.usuarioId}`.execute(db);
   await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = ${caixa.usuarioId}`.execute(db);
   await loja.destroy();
+  await conferente.destroy();
   await db.destroy();
 });
 
@@ -184,8 +188,8 @@ async function pedidoOnlinePago(receber: "retirada" | "entrega" = "retirada", it
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
   const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null }, pix);
-  await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE);
-  return (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
+  await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE, null, { conferencia: conferenciaDoWorker(conferente, { pix: new ProvedorPixSimulado(conferente) }) });
+  return (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.pedido_id;
 }
 
 /** Pedido de balcão da loja (o atendente lança e envia). */
@@ -502,7 +506,7 @@ describe("o Entregue da comanda, o pedido cancelado, o convênio e a entrega em 
     expect(rev.impedimentos).toEqual([]);
     expect(rev.aPagarCentavos).toBe(0);
     await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos, aPagarVistoCentavos: 0 }, { contaId, segredoDaConta: entrou.segredo }, pix);
-    const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
+    const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.pedido_id;
     // Sem cobrança online: nenhuma linha de pagamento online (o "estado" que o cancelamento lê é nulo).
     expect((await sql`SELECT 1 FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${pedidoId}`.execute(db)).rows).toHaveLength(0);
     const retiradaId = await pegueiNoBalcao(pedidoId);

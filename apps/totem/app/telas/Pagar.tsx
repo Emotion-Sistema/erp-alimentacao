@@ -7,7 +7,7 @@ import { DesenhoCartao, DesenhoPix, Icone } from "../icones";
 
 /** Como pagar. H10: a 1ª versão é só Pix; o cartão aparece "Em breve" até haver maquininha integrada (T5). */
 export function TelaPagamento() {
-  const { revisao, situacao, pagarComPix, erro, ir } = useTotem();
+  const { revisao, situacao, pagarComPix, erro, voltarDoPagamento } = useTotem();
   const [gerando, setGerando] = useState(false);
   const temCartao = !!situacao?.formasDePagar.includes("cartao");
   return (
@@ -61,7 +61,7 @@ export function TelaPagamento() {
           </div>
         )}
         <div className="rodape-tela">
-          <button type="button" className="link" onClick={() => ir("nome")}>
+          <button type="button" className="link" onClick={voltarDoPagamento}>
             ‹ Voltar
           </button>
           <span className="suave">Pagamento protegido. O totem não guarda dados do cartão.</span>

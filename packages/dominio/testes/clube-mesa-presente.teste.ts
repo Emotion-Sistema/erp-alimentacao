@@ -85,6 +85,7 @@ import {
   notaEnviadaDoPedido,
   prepararDados,
   telefoneDeTeste,
+  chaveDe,
 } from "./apoio";
 
 let db: Banco;
@@ -106,7 +107,7 @@ let outroSemFicha: number;
 const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
-const ch = () => `mesa-presente-${s}-${++n}-${randomUUID().slice(0, 8)}`;
+const ch = () => chaveDe(`mesa-presente-${s}`);
 const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
 let REGRAS: Record<string, unknown>;
 const REGRAS_DA_LOJA = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };

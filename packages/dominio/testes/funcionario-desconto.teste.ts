@@ -670,7 +670,7 @@ describe("loja online: a mesma chave", () => {
       const e = await pagando;
       expect(e.codigo).toBe("conflito");
       expect(e.message).toBe(TOTAL_MUDOU_AGORA);
-      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(0);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows[0]!.n).toBe(0);
       // Com o total novo (10% de R$ 50,00), passa.
       expect(await revisar(f.contaId)).toMatchObject({ descontoCentavos: 500, totalCentavos: 4500 });
     } finally {
@@ -756,7 +756,7 @@ describe("corrida: a chave desligada no meio de um \"Pagar\" da loja online", ()
     soltar();
     await desligando;
     expect((await pagando).message).toMatch(/total mudou/);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows[0]!.n).toBe(0);
     expect(await historico(f.id)).toEqual([{ antes: true, depois: false, por: dono.usuarioId }]);
   });
 });
@@ -1030,7 +1030,7 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
     }
     await desligando;
     expect((await pagando!).message).toMatch(/total mudou/);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows[0]!.n).toBe(0);
     expect(await vale(f.id)).toBe(false);
   });
 

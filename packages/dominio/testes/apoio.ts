@@ -2,6 +2,7 @@ import { criarBanco, nomeDoBancoNaUrl, recriarBancoDeTeste, sql, urlDoBancoDeTes
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
+  conferirPagamentoPedido,
   confirmarSegundoFator,
   DINHEIRO,
   EmissorFiscalSimulado,
@@ -11,11 +12,13 @@ import {
   iniciarSegundoFator,
   pedidosNaFaixa,
   recontarEnvelope,
+  resumoDaChaveDoCarrinho,
   rodarFiscal,
   semear,
   SENHA_DE_TESTE,
   type Ator,
   type NotaParaEmitir,
+  type ProvedorDePagamento,
 } from "../src/index";
 import { turnosDoDiaTodo } from "../src/semente";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
@@ -166,6 +169,30 @@ export async function bancoDaLoja(db: Banco): Promise<Banco> {
 }
 
 /**
+ * Uma conexão no papel do worker (`erp_worker`) ou do aplicativo da gestão (`erp_app`), com as MESMAS permissões que a
+ * implantação aplica (PERMISSOES_DAS_TABELAS), como `bancoDaLoja`.
+ */
+export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app"): Promise<Banco> {
+  const { PERMISSOES_DAS_TABELAS } = await import("../../banco/src/papeis-regras");
+  await sql`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
+    END $$`.execute(db);
+  await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+  const u = new URL(urlDoBancoDeTeste());
+  u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
+  return criarBanco(u.href, 4);
+}
+
+/**
+ * O worker na conferência pedida pela loja (Portão 3, M2): a loja pede a conferência e quem consulta o provedor e confirma
+ * é o worker, pela conexão do papel dele. Nos testes, a ConferenciaPedida do "Pagar" e do "Simular pagamento".
+ */
+export function conferenciaDoWorker(worker: Banco, provedores: { pix?: ProvedorDePagamento | null; cartao?: ProvedorDePagamento | null }) {
+  return (pagamentoId: number, esperaDoProvedorMs?: number) => conferirPagamentoPedido(worker, pagamentoId, provedores, esperaDoProvedorMs);
+}
+
+/**
  * Uma conexão no papel do totem de autoatendimento (`erp_totem`, decisão 0066, migração 0118), com as MESMAS permissões
  * que a implantação aplica (permissoesDoTotem), como `bancoDaLoja`.
  */
@@ -242,15 +269,27 @@ export async function recontarEnvelopesDoCaixa(db: Banco, quem: Ator, sessaoId: 
   for (const e of envs) await recontarEnvelope(db, quem, { envelopeId: e.id, encontrado: true, contado: emCedulas(e.valor) });
 }
 
+/** As chaves de carrinho sorteadas por `chaveDe`, por prefixo (no banco fica só o resumo delas; Portão 3, M5). */
+const chavesSorteadas = new Map<string, string[]>();
+/** Uma chave de carrinho `<prefixo>-<sorteio>`, guardada para `encerrarOsAbertos` achar o pedido dela pelo resumo. */
+export function chaveDe(prefixo: string): string {
+  const chave = `${prefixo}-${randomUUID()}`;
+  chavesSorteadas.set(prefixo, [...(chavesSorteadas.get(prefixo) ?? []), chave]);
+  return chave;
+}
+
 /**
- * Encerra (vencido, como o worker faria) os pagamentos online ainda abertos dos pedidos cujo carrinho começa com `prefixo`.
- * Para o arquivo de teste que deixa pedidos esperando o Pix de propósito: um Pix aberto para sempre ocuparia a volta da
- * conferência do worker em outro arquivo (ela trata no máximo 20 por vez, do mais antigo para o mais novo).
+ * Encerra (vencido, como o worker faria) os pagamentos online ainda abertos dos pedidos cujo carrinho foi sorteado por
+ * `chaveDe(prefixo)`. Para o arquivo de teste que deixa pedidos esperando o Pix de propósito: um Pix aberto para sempre
+ * ocuparia a volta da conferência do worker em outro arquivo (ela trata no máximo 20 por vez, do mais antigo para o mais
+ * novo). No banco, só o resumo da chave (migração 0132): por isso as chaves ficam guardadas aqui.
  */
 export async function encerrarOsAbertos(db: Banco, prefixo: string): Promise<void> {
+  const resumos = (chavesSorteadas.get(prefixo) ?? []).map(resumoDaChaveDoCarrinho);
+  if (!resumos.length) return;
   const abertos = await sql<{ id: number }>`
     SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
-    WHERE o.chave LIKE ${`${prefixo.replace(/[%_\\]/g, (c) => `\\${c}`)}%`} AND lp.estado IN ('criando', 'aguardando')`.execute(db);
+    WHERE o.chave = ANY(${resumos}::text[]) AND lp.estado IN ('criando', 'aguardando')`.execute(db);
   for (const x of abertos.rows) await encerrarSemPagamento(db, x.id, "expirado");
 }
 
@@ -377,6 +416,8 @@ const CHAVE_PESSOAL = /cpf|e-?mail|telefone|whatsapp|nascimento|^cep$|endereco|^
 const PARECE_EMAIL = /[^\s@"<>]+@[^\s@"<>]+\.[a-z]{2,}/i;
 /** Um valor com cara de CPF: 11 dígitos seguidos ou no formato 000.000.000-00 (pega também o celular de 11 dígitos). */
 const PARECE_CPF = /(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)/;
+/** Um pedaço de hash: só hexadecimal, 16 ou mais caracteres (ex.: a versão da foto, os 16 primeiros do sha256). */
+const PARECE_HASH = /^[0-9a-f]{16,}$/i;
 
 /**
  * Procura dado pessoal numa resposta pública percorrendo o JSON chave por chave e valor por valor. NÃO procura texto na
@@ -389,24 +430,35 @@ const PARECE_CPF = /(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)/;
  * conta escrito como texto; um número solto não, porque um id do cardápio pode ser igual por acaso).
  * `chavesPermitidas`: numa tela INTERNA (ex.: "Comandas do Clube" dos sócios), as chaves que ela mostra de propósito e que a
  * regra (1) recusaria (ex.: "contaId"); só o nome exato da chave, o resto continua conferido.
+ * `chavesDeHash`: as chaves cujo valor é um pedaço de hash sorteado (ex.: "versao" da foto, os 16 primeiros caracteres do
+ * sha256). Um hash tem 10 dígitos em 16 caracteres, e às vezes sorteia 11 dígitos seguidos, que a regra (2) leria como CPF
+ * (CI do PR 465). Nessas chaves, e só quando o valor é mesmo um hash (16 ou mais caracteres hexadecimais), a cara de CPF não
+ * é conferida; o resto (as regras 1, 3 e 4 e a cara de e-mail) continua. Um CPF solto (11 dígitos) ou formatado não tem cara
+ * de hash e continua recusado na mesma chave.
  * Devolve a lista do que achou, "caminho: motivo"; vazia quando nada vazou.
  */
 export function dadosPessoaisNaResposta(
   resposta: unknown,
-  plantados: { contem?: readonly string[]; iguais?: readonly (string | number)[]; chavesPermitidas?: readonly string[] } = {},
+  plantados: {
+    contem?: readonly string[];
+    iguais?: readonly (string | number)[];
+    chavesPermitidas?: readonly string[];
+    chavesDeHash?: readonly string[];
+  } = {},
 ): string[] {
   const permitidas = new Set(plantados.chavesPermitidas ?? []);
+  const deHash = new Set(plantados.chavesDeHash ?? []);
   const contem = (plantados.contem ?? []).map(String);
   for (const c of contem) if (c.length < 6) throw new Error(`dado plantado curto demais para procurar dentro do texto: "${c}" (use "iguais")`);
   const soDigitos = (t: string) => t.replace(/[.\-\s/()]/g, "");
   const iguais = new Set((plantados.iguais ?? []).map(String));
   const achados: string[] = [];
-  const andar = (x: unknown, caminho: string): void => {
-    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`));
+  const andar = (x: unknown, caminho: string, chave: string): void => {
+    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`, chave));
     if (x && typeof x === "object") {
       for (const [k, y] of Object.entries(x)) {
         if (CHAVE_PESSOAL.test(k) && !permitidas.has(k)) achados.push(`${caminho}.${k}: chave de dado pessoal`);
-        andar(y, `${caminho}.${k}`);
+        andar(y, `${caminho}.${k}`, k);
       }
       return;
     }
@@ -419,11 +471,12 @@ export function dadosPessoaisNaResposta(
     }
     if (iguais.has(t)) achados.push(`${caminho}: igual a um dado plantado ("${t}")`);
     if (PARECE_EMAIL.test(t)) achados.push(`${caminho}: valor com cara de e-mail`);
-    if (PARECE_CPF.test(t)) achados.push(`${caminho}: valor com cara de CPF`);
+    const hashSorteado = deHash.has(chave) && PARECE_HASH.test(t);
+    if (PARECE_CPF.test(t) && !hashSorteado) achados.push(`${caminho}: valor com cara de CPF`);
     for (const c of contem) if (t.toLowerCase().includes(c.toLowerCase()) || (/^\d+$/.test(soDigitos(c)) && soDigitos(t).includes(soDigitos(c))))
       achados.push(`${caminho}: contém um dado plantado`);
   };
-  andar(resposta, "$");
+  andar(resposta, "$", "");
   return achados;
 }
 

@@ -67,7 +67,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, naMesmaJanela, prepararDados, versaoDoClubeDaquiA, zerarJanelaDoCodigoDaLoja, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, chaveDe, encerrarOsAbertos, naMesmaJanela, prepararDados, versaoDoClubeDaquiA, zerarJanelaDoCodigoDaLoja, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let outroDb: Banco;
@@ -186,9 +186,9 @@ async function haAnos(anos: number, dias = 0): Promise<string> {
   return (await sql<{ d: string }>`SELECT to_char(hoje_na_loja() - make_interval(years => ${anos}) + make_interval(days => ${dias}), 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
 }
 const revisar = (c: Conta | null, itens: { produtoId: number; quantidade: number }[], extra: Record<string, unknown> = {}, banco: Banco = loja) =>
-  revisarPedidoOnline(banco, { chave: `clube-${s}-${randomUUID()}`, receber: "retirada", itens, ...extra }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
+  revisarPedidoOnline(banco, { chave: chaveDe(`clube-${s}`), receber: "retirada", itens, ...extra }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
 const corpo = (itens: { produtoId: number; quantidade: number }[], total: number, extra: Record<string, unknown> = {}) => ({
-  chave: `clube-${s}-${randomUUID()}`,
+  chave: chaveDe(`clube-${s}`),
   receber: "retirada",
   itens,
   forma: "pix",
@@ -199,7 +199,7 @@ const pagar = (c: Conta, b: Record<string, unknown>, banco: Banco = loja) => pag
 const doPedido = async (chave: string) =>
   (
     await sql<{ desconto_centavos: number; desconto_tipo: string | null; clube_versao_id: number | null; total_centavos: number; subtotal_centavos: number }>`
-      SELECT desconto_centavos, desconto_tipo, clube_versao_id, total_centavos, subtotal_centavos FROM loja_pedido WHERE chave = ${chave}`.execute(db)
+      SELECT desconto_centavos, desconto_tipo, clube_versao_id, total_centavos, subtotal_centavos FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)
   ).rows[0];
 const vigente = async () => (await sql<{ id: number }>`SELECT clube_versao_vigente() AS id`.execute(db)).rows[0]!.id;
 const DOIS_PRATOS_E_SUCO = () => [

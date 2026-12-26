@@ -269,9 +269,23 @@ describe("fotos no cardápio da loja online (ideia 27)", () => {
     const cab = [...r.headers.entries()].map(([k, v]) => `${k}: ${v}`).join("\n");
     expect(cab).not.toMatch(/enviad|usuario|gerente|sha256|\/home|\/tmp|produto_foto/i);
     const nome = (await sql<{ nome: string }>`SELECT u.nome FROM usuario u JOIN produto_foto f ON f.enviada_por = u.id WHERE f.produto_id = ${ids.comFoto} AND f.ativa`.execute(db)).rows[0]!.nome;
-    // Quem enviou a foto: valor por valor, não texto na resposta inteira (o cardápio traz nomes de outros arquivos).
-    expect(dadosPessoaisNaResposta(c, { iguais: [nome] })).toEqual([]);
+    // Quem enviou a foto: valor por valor, não texto na resposta inteira (o cardápio traz nomes de outros arquivos). A versão
+    // é um pedaço do sha256 e às vezes sorteia 11 dígitos seguidos, com cara de CPF (CI do PR 465): ela é um hash.
+    expect(dadosPessoaisNaResposta(c, { iguais: [nome], chavesDeHash: ["versao"] })).toEqual([]);
     expect(idsDasFotos.length).toBeGreaterThan(0);
+  });
+
+  it("a versão da foto com 11 dígitos seguidos não é CPF, e o detector continua achando CPF de verdade", () => {
+    const foto = (versao: string) => ({ itens: [{ id: 1, nome: "Pão", foto: { versao, largura: 4, altura: 3 } }] });
+    const hashComOnzeDigitos = "0a12345678901bcd";
+    // Sem dizer que "versao" é hash, o detector lê CPF (era a falha por acaso); dizendo, não.
+    expect(dadosPessoaisNaResposta(foto(hashComOnzeDigitos))).toEqual(["$.itens[0].foto.versao: valor com cara de CPF"]);
+    expect(dadosPessoaisNaResposta(foto(hashComOnzeDigitos), { chavesDeHash: ["versao"] })).toEqual([]);
+    // Na mesma chave, o que não tem cara de hash continua recusado: CPF solto, formatado, e-mail.
+    for (const vazado of ["12345678901", "123.456.789-01", "0a12345678901bc", "abc 12345678901", "x@exemplo.com.br"])
+      expect(dadosPessoaisNaResposta(foto(vazado), { chavesDeHash: ["versao"] }), vazado).not.toEqual([]);
+    // E o hash só vale na chave dita: o mesmo valor em outra chave continua com cara de CPF.
+    expect(dadosPessoaisNaResposta({ nome: hashComOnzeDigitos }, { chavesDeHash: ["versao"] })).toEqual(["$.nome: valor com cara de CPF"]);
   });
 
   it("o papel da loja só lê a visão das fotos: nem o arquivo, nem quem enviou, nem as fotos antigas na tabela", async () => {

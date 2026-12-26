@@ -44,13 +44,22 @@ for v in ERP_WEB_PUSH_CHAVE_PRIVADA:43 ERP_WEB_PUSH_CHAVE_PUBLICA:87; do
 done
 grep -q 'chaves_web_push >> "$RAIZ/segredos/erp.env"' "$AQUI/preparar-servidor.sh" || falta "ERP_WEB_PUSH_CHAVE_*: o preparar-servidor.sh não cria"
 
-# 1b. O kit de recuperação (revisão do PR 363, item 3): leva a chave dos segredos e o par do Web Push; colado num servidor
-#     novo (que o preparo criou com chaves novas), deixa as três iguais às do original e não mexe em mais nada.
+# 1b. O kit de recuperação (revisão do PR 363, item 3; Portão 3, M3): leva as chaves dos segredos, do Clube e da entrega e o
+#     par do Web Push; colado num servidor novo (que o preparo criou com chaves novas), deixa todas iguais às do original e
+#     não mexe em mais nada. Toda variável do erp.env que o atualizar.sh e o preparar-servidor.sh criam está no kit ou na
+#     lista do que fica de fora de propósito (VARIAVEIS_FORA_DO_KIT): chave nova esquecida no kit para a CI.
 # shellcheck source=infra/backup/kit.sh
 . "$PWD/infra/backup/kit.sh"
 original="$TEMP/homologacao/segredos/erp.env"
-for v in ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA; do
+for v in ERP_CHAVE_SEGREDOS ERP_CHAVE_CLUBE ERP_CHAVE_ENTREGA ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA; do
   linhas_do_kit "$original" | grep -q "^$v=" || falta "$v: não vai no kit de recuperação (infra/backup/kit.sh)"
+done
+# Do servidor antigo (atualizar.sh) e do novo (preparar-servidor.sh): cada nome do erp.env está no kit ou fora de propósito.
+nomes_do_erp_env="$( { sed -n 's/^\(ERP_[A-Z0-9_]*\)=.*/\1/p' "$original"; grep -oE '^ERP_[A-Z0-9_]+=' "$AQUI/preparar-servidor.sh" | tr -d =; grep -oE "\^ERP_[A-Z0-9_]+=" "$AQUI/preparar-servidor.sh" | tr -d '^='; } | sort -u)"
+[ "$(wc -l <<<"$nomes_do_erp_env")" -ge 15 ] || falta "a lista de nomes do erp.env saiu curta demais: $(tr '\n' ' ' <<<"$nomes_do_erp_env")"
+for v in $nomes_do_erp_env; do
+  # shellcheck disable=SC2086
+  case " $VARIAVEIS_DO_KIT $VARIAVEIS_FORA_DO_KIT " in *" $v "*) ;; *) falta "$v: está no erp.env e não está no kit nem na lista do que fica de fora (infra/backup/kit.sh)" ;; esac
 done
 grep -q 'linhas_do_kit "$RAIZ/segredos/erp.env"' "$AQUI/erp" || falta "o 'erp backup kit' não mostra as linhas do kit (infra/backup/kit.sh)"
 novo="$TEMP/novo.env"
@@ -66,7 +75,7 @@ for ruim in "ERP_SENHA_POSTGRES=trocada" "ERP_WEB_PUSH_CHAVE_PRIVADA=$(linhas_do
   printf '%s\n' "$ruim" | colar_kit "$novo" 2>/dev/null && falta "colar_kit aceitou uma linha que não devia: ${ruim%%=*}"
 done
 [ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no arquivo ao recusar"
-# Revisão do PR 363, rodada 2, item 1: o nome tem de ser EXATAMENTE um dos três. Um nome com espaço feito de nomes do kit
+# Revisão do PR 363, rodada 2, item 1: o nome tem de ser EXATAMENTE um dos do kit. Um nome com espaço feito de nomes do kit
 # (antes passava, dizia "kit colado" e não gravava nada), espaço antes ou depois, o mesmo nome duas vezes, ou uma linha
 # ruim depois de uma boa: falha, diz qual linha, e o arquivo não muda.
 privada_do_kit="$(linhas_do_kit "$original" | sed -n 's/^ERP_WEB_PUSH_CHAVE_PRIVADA=//p')"
@@ -82,9 +91,21 @@ done
 [ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no arquivo ao recusar um nome que não é exatamente do kit"
 # A confirmação lista só o que foi gravado (conferido no arquivo).
 saida="$({ echo "----- só estas linhas -----"; linhas_do_kit "$original"; echo "-----"; } | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou o kit inteiro"
-[ "$saida" = "kit colado em $novo: ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA" ] || falta "colar_kit: confirmação errada: $saida"
+[ "$saida" = "kit colado em $novo: ERP_CHAVE_SEGREDOS ERP_CHAVE_CLUBE ERP_CHAVE_ENTREGA ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA" ] || falta "colar_kit: confirmação errada: $saida"
 saida="$(echo "ERP_CHAVE_SEGREDOS=c2VncmVkby1kby1raXQ=" | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou só a chave dos segredos"
-[ "$saida" = "kit colado em $novo: ERP_CHAVE_SEGREDOS" ] || falta "colar_kit: a confirmação listou o que não foi colado: $saida"
+[ "$(head -1 <<<"$saida")" = "kit colado em $novo: ERP_CHAVE_SEGREDOS" ] || falta "colar_kit: a confirmação listou o que não foi colado: $saida"
+# Revisão do PR 465, M1: kit pela metade é aceito, mas AVISA cada linha que faltou e o efeito (o Clube e a entrega também).
+grep -q "AVISO: o kit não trouxe ERP_CHAVE_CLUBE: os CPFs dos membros antigos do Clube aparecem mascarados e a mesma pessoa consegue se inscrever de novo" <<<"$saida" || falta "colar_kit: sem ERP_CHAVE_CLUBE, não avisou o efeito: $saida"
+grep -q "AVISO: o kit não trouxe ERP_CHAVE_ENTREGA: os códigos das entregas que estão na rua mudam" <<<"$saida" || falta "colar_kit: sem ERP_CHAVE_ENTREGA, não avisou o efeito: $saida"
+grep -q "AVISO: o kit não trouxe o par do Web Push" <<<"$saida" || falta "colar_kit: sem o par do Web Push, não avisou: $saida"
+! grep -q "não trouxe ERP_CHAVE_SEGREDOS" <<<"$saida" || falta "colar_kit avisou da chave dos segredos, que veio"
+# Um kit antigo, de 3 linhas (segredos e o par do Web Push): aceito, com o aviso do Clube e da entrega, e nada do resto.
+saida="$({ echo "----- só estas linhas -----"; linhas_do_kit "$original" | grep -E '^(ERP_CHAVE_SEGREDOS|ERP_WEB_PUSH_CHAVE_)'; echo "-----"; } | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou o kit antigo de 3 linhas"
+[ "$(grep -c '^AVISO: ' <<<"$saida")" = 2 ] && grep -q "ERP_CHAVE_CLUBE" <<<"$saida" && grep -q "ERP_CHAVE_ENTREGA" <<<"$saida" || falta "colar_kit: o kit antigo de 3 linhas não avisou só do Clube e da entrega: $saida"
+# O kit inteiro: nenhum aviso.
+saida="$({ echo "----- só estas linhas -----"; linhas_do_kit "$original"; echo "-----"; } | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou o kit inteiro"
+! grep -q '^AVISO: ' <<<"$saida" || falta "colar_kit avisou com o kit inteiro: $saida"
+echo "ERP_CHAVE_SEGREDOS=c2VncmVkby1kby1raXQ=" | colar_kit "$novo" 2>/dev/null || falta "colar_kit recusou só a chave dos segredos (2)"
 grep -qx 'ERP_CHAVE_SEGREDOS=c2VncmVkby1kby1raXQ=' "$novo" || falta "colar_kit não gravou a chave dos segredos"
 # Item 3: o temporário ao lado do erp.env sai em qualquer saída antes da troca (o "mv" falhou; um kill no meio).
 antes="$(sha256sum "$novo")"

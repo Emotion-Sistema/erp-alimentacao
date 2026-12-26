@@ -20,7 +20,7 @@ import {
   VERSAO_DO_ACEITE,
   type Ator,
 } from "@erp/dominio";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, encerrarOsAbertos, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, chaveDe, encerrarOsAbertos, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 import * as api from "../src/servidor/loja-online";
 
@@ -55,7 +55,7 @@ beforeAll(async () => {
 afterAll(async () => {
   // Os pedidos deste arquivo ficaram esperando o Pix: encerrados como o worker faria (um Pix aberto para sempre ocuparia a
   // volta da conferência de outro arquivo, que trata no máximo 20 por vez).
-  await encerrarOsAbertos(db, "de-novo-api-");
+  await encerrarOsAbertos(db, "de-novo-api");
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false });
   await lojaDb.destroy();
   await db.destroy();
@@ -93,7 +93,7 @@ async function comLimites<T>(l: Partial<(typeof api.LIMITES)["pedirDeNovo"]>, fn
 }
 /** O "Pagar" pela API (o pedido fica aguardando o Pix: para pedir de novo, não precisa estar pago). */
 async function pedido(cookie?: string): Promise<string> {
-  const corpo = { chave: `de-novo-api-${randomUUID()}`, receber: "retirada", itens: [{ produtoId, quantidade: 2, observacao: "bem passado" }], cliente: { nome: "Olga Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 6000 };
+  const corpo = { chave: chaveDe("de-novo-api"), receber: "retirada", itens: [{ produtoId, quantidade: 2, observacao: "bem passado" }], cliente: { nome: "Olga Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 6000 };
   const r = await atrasDoProxy(() =>
     api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo(), ...(cookie ? { cookie } : {}) }, body: JSON.stringify(corpo) })),
   );

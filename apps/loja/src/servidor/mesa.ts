@@ -1,8 +1,8 @@
 /**
  * API pública da comanda pela mesa (E13 parte 3; RC-20; decisão 0034). Sem login: o código do QR no
  * endereço e o segredo do celular num cookie HttpOnly. Toda regra fica no domínio (mesa-qr.ts); aqui só
- * HTTP: limite de requisições (por celular, por mesa e por IP), origem do POST, corpo pequeno, cookie
- * e erros sem detalhe interno.
+ * HTTP: limite de requisições (por celular, por IP e por mesa, um contador para cada grupo de rota), origem do
+ * POST, corpo pequeno, cookie, erros sem detalhe interno e o cardápio da unidade guardado alguns segundos.
  *
  * O Clube E-MOTION na mesa (decisão 0072, parte 5e): o cookie da conta do cliente (o mesmo da loja online, `erp_cliente`)
  * também vai para o domínio: com a conta logada, o celular fica ligado ao Clube (desconto, pontos, troca e alergias).
@@ -10,6 +10,8 @@
 import { type Banco } from "@erp/banco";
 import { bancoDaLoja } from "./banco";
 import {
+  cardapioDaUnidade,
+  celularEstaNaMesa,
   chamarPelaMesa,
   ligarClubePelaMesa,
   paraOutraPessoaPelaMesa,
@@ -23,6 +25,8 @@ import {
   mudarPelaMesa,
   tirarPelaMesa,
   verMesaPublica,
+  type CardapioDaMesa,
+  type ItemDoCardapio,
 } from "@erp/dominio";
 import { lerCookieDoCliente } from "./conta";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
@@ -37,7 +41,41 @@ const CORPO_MAXIMO = 8 * 1024;
 let obterBanco: () => Banco = bancoDaLoja;
 export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
+  cardapios.clear();
 }
+
+/**
+ * O cardápio da unidade na memória (Portão 3, gargalo G2; decisão 0034): a página da mesa lê a cada 2 s em cada celular,
+ * e calcular o cardápio com a disponibilidade (RC-09) a cada leitura levou a leitura a p95 12,6 s no 5x da hipótese. O
+ * mesmo prazo e a mesma variável da loja online (LOJA_CACHE_SEGUNDOS, padrão 5 s; 0 = sem memória, como nos testes de
+ * tela): a página pode mostrar por até esse tempo um item que acabou de esgotar, mas lançar e enviar conferem a venda de
+ * novo no banco, na transação. Um por unidade (poucas); quem chega enquanto o cálculo anda espera o mesmo cálculo.
+ */
+const cacheMs = () => {
+  const s = Number(process.env.LOJA_CACHE_SEGUNDOS ?? 5);
+  return Number.isFinite(s) && s >= 0 ? Math.min(s, 60) * 1000 : 5000;
+};
+const cardapios = new Map<number, { em: number; dados: Promise<ItemDoCardapio[]> }>();
+let calcularCardapio: CardapioDaMesa = (db, unidadeId) => cardapioDaUnidade(db, unidadeId);
+/** Os testes trocam o cálculo (por exemplo, por um que conta quantas vezes calculou). */
+export function usarCalculoDoCardapio(fn: CardapioDaMesa) {
+  calcularCardapio = fn;
+  cardapios.clear();
+}
+const cardapioGuardado: CardapioDaMesa = (db, unidadeId) => {
+  const prazo = cacheMs();
+  if (prazo === 0) return calcularCardapio(db, unidadeId);
+  const agora = Date.now();
+  const guardado = cardapios.get(unidadeId);
+  if (guardado && agora - guardado.em < prazo) return guardado.dados;
+  const dados = calcularCardapio(db, unidadeId);
+  cardapios.set(unidadeId, { em: agora, dados });
+  // Cálculo que falhou não fica guardado: a próxima leitura tenta de novo.
+  dados.catch(() => {
+    if (cardapios.get(unidadeId)?.dados === dados) cardapios.delete(unidadeId);
+  });
+  return dados;
+};
 
 function lerCookie(req: Request): string | null {
   for (const parte of (req.headers.get("cookie") ?? "").split(";")) {
@@ -53,10 +91,61 @@ const ip = ipDe;
 type Acao = (db: Banco, codigo: string, segredo: string | null, req: Request) => Promise<Response>;
 
 /**
- * Embrulha cada rota: confere a origem do POST e o limite (por IP: uma rede de Wi-Fi tem várias
- * pessoas; por mesa; por celular) antes de qualquer regra.
+ * Limites por minuto, um contador para cada grupo de rota (Portão 3, gargalo G1, decisão 0034): antes todas as rotas
+ * somavam no mesmo contador, e a leitura a cada 2 s gastava o limite do "Chamar o atendente" (em ~20 s) e o do entrar da
+ * mesa (em 1 minuto). Hipóteses (carga de 25/12/2026): 47 lugares, ~26 celulares no almoço cheio, a página lê a cada 2 s
+ * (30 por minuto por celular), ~4 comandas novas no pior minuto; a rede Wi-Fi da loja pode pôr o salão inteiro num IP só.
+ * "Mesa" conta só os celulares com sessão valendo nela, salvo no entrar (todos) e sem IP conhecido (todos): ver
+ * MESA_CONTA_TODOS abaixo.
+ *
+ * A mesa acima do IP em todo grupo (revisão do PR 464, B4): o IP é conferido antes da mesa e quem passa dele para ali, então
+ * num minuto um IP sozinho conta na mesa no máximo o limite do IP, por mais vezes que tenha entrado (cada entrada é um
+ * celular novo, com o próprio limite de celular). Antes, chamar era 20 por IP e 20 por mesa: quem entrava 2 vezes
+ * (2 × 10 chamados) fechava o "Chamar o atendente" da mesa. Agora a mesa é o dobro do IP (ler, marcar, chamar): um IP
+ * sozinho nunca fecha a mesa. Dois IPs no máximo já bastam (no chamar e no marcar, 2 × o IP = exatamente o máximo da
+ * mesa, e o pedido seguinte de qualquer um é barrado): fechar a mesa exige 2 redes diferentes e várias entradas na mesa,
+ * que o atendente vê na lista como "Cliente N". Fica aceito como risco que sobra (decisão 0034). No ler: 20 entradas × 90
+ * = 1800 e a comanda cheia (30 celulares) × 90 = 2700, os dois abaixo dos 3600 do IP e dos 7200 da mesa.
  */
-function rota(acao: Acao, limites: { ip: number; mesa: number; celular: number }) {
+export const LIMITES_DA_MESA = {
+  // 30 leituras por minuto por celular; 90 = a página aberta em até 3 abas. Por IP: o salão inteiro no Wi-Fi da loja
+  // (26 × 30 = 780 no 1x) e folga até ~4,5x. Por mesa: o dobro do IP (uma leitura agora é barata: cardápio na memória).
+  ler: { celular: 90, ip: 3600, mesa: 7200 },
+  // Entrar cria uma linha no banco. Por celular: 10 tentativas (nome recusado, toque repetido). Por IP: ~4 comandas
+  // novas × 2 a 3 celulares no pior minuto, no mesmo Wi-Fi (até 12), com folga: 20. Por mesa: 30 (a mesa cheia e quem
+  // tenta de novo). O IP TEM que ficar abaixo da mesa: no entrar a mesa conta todos, e um IP sozinho não pode fechá-la.
+  entrar: { celular: 10, ip: 20, mesa: 30 },
+  // Marcar, mudar, tirar, "Encerrei" e o Clube: um toque por segundo por celular; por IP 300; por mesa, o dobro.
+  marcar: { celular: 60, ip: 300, mesa: 600 },
+  // Chamar o atendente: toque raro (o domínio ainda junta os repetidos em um aviso por motivo até alguém tocar "Atendi").
+  // 10 por celular, 20 por IP; por mesa, o dobro.
+  chamar: { celular: 10, ip: 20, mesa: 40 },
+} satisfies Record<string, { celular: number; ip: number; mesa: number }>;
+type GrupoDaRota = keyof typeof LIMITES_DA_MESA;
+
+/**
+ * O contador da mesa inteira só conta quem está nela (revisão do PR 464, M2): pedido sem sessão valendo nesta mesa (sem
+ * cookie, cookie inventado, de outra mesa ou de comanda fechada) conta só por celular e por IP. Exceções:
+ * - entrar: ainda não há sessão, então a mesa conta todos; por isso lá o limite por IP (20) é menor que o da mesa (30), e
+ *   um IP sozinho não fecha a entrada da mesa;
+ * - sem IP conhecido (fora do nosso proxy, CONFIAR_PROXY diferente de 1: só desenvolvimento e testes), a mesa conta todos,
+ *   como antes, para o pedido sem sessão nunca ficar sem limite nenhum.
+ */
+const MESA_CONTA_TODOS: ReadonlySet<GrupoDaRota> = new Set(["entrar"]);
+
+/** Só nos testes: um relógio fixo para a janela do minuto do limite (sem ele, o relógio do banco). */
+let relogioDoLimite: () => Date | undefined = () => undefined;
+export function usarRelogioDoLimite(fn: () => Date | undefined) {
+  relogioDoLimite = fn;
+}
+
+/**
+ * Embrulha cada rota: confere a origem do POST e o limite do grupo antes de qualquer regra. Do mais particular ao mais
+ * geral (celular, IP, mesa): quem passou do próprio limite para ali e não gasta o contador seguinte, como a loja online
+ * faz com o teto geral. O contador da mesa vem por último e só para quem está nela (acima).
+ */
+function rota(acao: Acao, grupo: GrupoDaRota) {
+  const limites = LIMITES_DA_MESA[grupo];
   return async (req: Request, { params }: { params: Promise<{ codigo: string }> }): Promise<Response> => {
     try {
       if (req.method !== "GET") conferirOrigem(req);
@@ -64,11 +153,17 @@ function rota(acao: Acao, limites: { ip: number; mesa: number; celular: number }
       const segredo = lerCookie(req);
       const db = obterBanco();
       const quem = ip(req);
-      await limitarRequisicoes(db, [
-        ...(quem ? [{ chave: chaveDoLimite("ip", quem), maximo: limites.ip }] : []),
-        { chave: chaveDoLimite("mesa", codigo), maximo: limites.mesa },
-        ...(segredo ? [{ chave: chaveDoLimite("cel", segredo), maximo: limites.celular }] : []),
-      ]);
+      const agora = relogioDoLimite();
+      await limitarRequisicoes(
+        db,
+        [
+          ...(segredo ? [{ chave: chaveDoLimite(`mesa:${grupo}:cel`, segredo), maximo: limites.celular }] : []),
+          ...(quem ? [{ chave: chaveDoLimite(`mesa:${grupo}:ip`, quem), maximo: limites.ip }] : []),
+        ],
+        agora,
+      );
+      if (MESA_CONTA_TODOS.has(grupo) || !quem || (await celularEstaNaMesa(db, codigo, segredo)))
+        await limitarRequisicoes(db, [{ chave: chaveDoLimite(`mesa:${grupo}:mesa`, codigo), maximo: limites.mesa }], agora);
       return await acao(db, codigo, segredo, req);
     } catch (e) {
       return respostaDeErro(e);
@@ -76,11 +171,7 @@ function rota(acao: Acao, limites: { ip: number; mesa: number; celular: number }
   };
 }
 
-// Leitura a cada 2 s por celular = 30/min; mesa cheia (30 celulares) = 900/min: o dobro de folga.
-const LER = { ip: 1800, mesa: 1800, celular: 90 };
-const MEXER = { ip: 300, mesa: 300, celular: 60 };
-
-export const verMesa = rota(async (db, codigo, segredo, req) => json(await verMesaPublica(db, codigo, segredo, lerCookieDoCliente(req))), LER);
+export const verMesa = rota(async (db, codigo, segredo, req) => json(await verMesaPublica(db, codigo, segredo, lerCookieDoCliente(req), cardapioGuardado)), "ler");
 
 export const entrar = rota(
   async (db, codigo, segredo, req) => {
@@ -88,15 +179,14 @@ export const entrar = rota(
     const seguro = process.env.NODE_ENV === "production" ? "; Secure" : "";
     return json({ numero: r.numero, ...(r.clube ? { clube: r.clube } : {}) }, 200, { "set-cookie": `${COOKIE_MESA}=${r.segredo}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DURACAO_S}${seguro}` });
   },
-  // Entrar cria uma linha no banco: bem menos vezes.
-  { ip: 5, mesa: 30, celular: 10 },
+  "entrar",
 );
 
-export const lancar = rota(async (db, codigo, segredo, req) => json(await lancarPelaMesa(db, codigo, segredo, await corpo(req))), MEXER);
-export const mudar = rota(async (db, codigo, segredo, req) => json(await mudarPelaMesa(db, codigo, segredo, await corpo(req))), MEXER);
-export const tirar = rota(async (db, codigo, segredo, req) => json(await tirarPelaMesa(db, codigo, segredo, await corpo(req))), MEXER);
-export const encerrei = rota(async (db, codigo, segredo) => json(await encerrarPelaMesa(db, codigo, segredo)), MEXER);
-export const chamar = rota(async (db, codigo, segredo, req) => json(await chamarPelaMesa(db, codigo, segredo, await corpo(req))), { ip: 20, mesa: 20, celular: 10 });
+export const lancar = rota(async (db, codigo, segredo, req) => json(await lancarPelaMesa(db, codigo, segredo, await corpo(req))), "marcar");
+export const mudar = rota(async (db, codigo, segredo, req) => json(await mudarPelaMesa(db, codigo, segredo, await corpo(req))), "marcar");
+export const tirar = rota(async (db, codigo, segredo, req) => json(await tirarPelaMesa(db, codigo, segredo, await corpo(req))), "marcar");
+export const encerrei = rota(async (db, codigo, segredo) => json(await encerrarPelaMesa(db, codigo, segredo)), "marcar");
+export const chamar = rota(async (db, codigo, segredo, req) => json(await chamarPelaMesa(db, codigo, segredo, await corpo(req))), "chamar");
 
 /** O Clube E-MOTION na mesa (parte 5e da 0072): ligar o celular à conta logada, trocar pontos por prêmio, "para outra pessoa". */
 type AcaoDoClube = (db: Banco, codigo: string, segredo: string | null, req: Request) => Promise<unknown>;
@@ -108,7 +198,7 @@ const ACOES_DO_CLUBE: Record<"ligar" | "trocar" | "para-outra" | "presente", Aca
   presente: async (db, codigo, segredo, req) => presenteDoClubePelaMesa(db, codigo, segredo, lerCookieDoCliente(req), await corpo(req)),
 };
 
-const agirNoClube = (acao: keyof typeof ACOES_DO_CLUBE) => rota(async (db, codigo, segredo, req) => json(await ACOES_DO_CLUBE[acao](db, codigo, segredo, req)), MEXER);
+const agirNoClube = (acao: keyof typeof ACOES_DO_CLUBE) => rota(async (db, codigo, segredo, req) => json(await ACOES_DO_CLUBE[acao](db, codigo, segredo, req)), "marcar");
 export const clubeLigar = agirNoClube("ligar");
 export const clubeTrocar = agirNoClube("trocar");
 export const clubeParaOutra = agirNoClube("para-outra");

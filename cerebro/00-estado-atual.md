@@ -3,6 +3,45 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **27/12, manhã (vale sobre os itens abaixo):**
+  - **Pesquisa de compra do totem entregue** (PDF e HTML): `cerebro/frentes/totens-pesquisa/compra-do-totem/` e
+    `reports/Qual totem comprar para a loja.md`. Principal: Elgin MK 21.5 Windows (46TKW2100200, R$ 10.284,78 KaBuM);
+    alternativa: TAS PTB200 Windows (orçamento); piloto ~R$ 3.100 (Tab A11+, pedestal Ajsom, Point Pro 3 + Smart 2).
+    Maquininha: Mercado Pago Point (empresas da casa: Itaú, Mercado Pago, Unicred — só essas). Pendências por escrito:
+    modo autoatendimento da Point no Brasil (só PDV hoje); imprimir do site sem janela; taxas/aceite dos vales.
+  - **Decisão do responsável:** contador é empresa terceirizada (sem desconto, sem conta de funcionário, não pode ser
+    funcionário); financeiro com desconto e conta de funcionário usando senha + 6 números do celular (PR separado depois
+    do 473 e do 467).
+  - JUNTADO 480 (main estava vermelha: build do totem sem `@aws-sdk/client-s3`, `exceljs` externo no totem).
+  - PR 478 (0135) APROVADO, juntando main. PR 468 em 2ª rodada do revisor + juntando main. PR 470 pronto (espera 468).
+    PR 469 APROVADO, faltam 2 REVOKE. PR 477 (testes frágeis + clube-comanda:836). PR 475 (telas mesa/bancada/ícone).
+- **26/12, noite 3 (vale sobre os itens abaixo):**
+  - JUNTADO 458 (T5 porta do cartão presencial + simulador, 0125); H80-H87 APROVADAS (PR 471).
+  - **PR 464 (mesa do QR):** revisor APROVADO na 3ª rodada; falta só texto B7 ("2 IPs bastam") e anotar Wi-Fi aberto
+    (confirmado pelo responsável) na 0034; juntar com CI verde.
+  - **Decisões do responsável:** "Comer aqui" = o atendente leva até a mesa (nunca "retire no balcão"); "Levar" = retire
+    no caixa. **Número da mesa no totem:** o cliente escolhe ao tocar "Comer aqui" e confirma antes de pagar; TV e
+    acompanhe mostram "leva até a mesa 12". Telas + fonte fictícia em `fix/totem-texto-pronto-por-modo` (construtor,
+    hipóteses H90+ na 0066); banco (coluna no pedido + validação) depois do PR 443.
+  - PR 443 (T2a): construtor corrigindo a 2ª rodada em `/home/user/wt-t2a`; depois 3ª rodada curta.
+  - Rodando também: P3 gestão, P3 reforços, P3 pago só pelo provedor, P3 papel da loja.
+- **26/12, noite 2 (vale sobre os itens abaixo):**
+  - JUNTADOS: 448 (devoluções), 459 (testes frágeis, inclusive estoque-recebimento:548), 461 (filas sem fome, revisor
+    APROVADO; baixos 2-4 anotados no PR), 462 (teste de carga), 463 (cérebro).
+  - **PR 458 (T5 porta do cartão + simulador, 0125):** revisor APROVADO com ressalvas; construtor corrige M1 (prazo
+    vencido sem consulta), B2, B3; B1 (comparar valor) e B4 (papel que chama iniciarCobranca) anotados na H86.
+    H80-H87 esperam o "ok" (pendência na página).
+  - **PR 464 (mesa: limite por grupo + cache 5 s):** revisor REPROVADO: M1 teste depende do relógio; M2 sem sessão
+    esgota o contador da mesa (já existia; decisão: contador da mesa só conta sessão válida da mesa); M3 teste de 2
+    unidades. Construtor corrigindo. Pergunta ao responsável: a loja tem Wi-Fi aberto aos clientes? (página).
+  - **PR 443 (T2a):** 2ª rodada REPROVADO sem ALTO (achados em scratchpad `rev443-rodada2.md`: testes de preço por
+    variação, reter estoque, 2 Pix em REPEATABLE READ, + baixos). Construtor novo em `/home/user/wt-t2a` juntando main e
+    corrigindo; depois 3ª rodada curta.
+  - **Disco encheu** (Docker build cache 38 GB): liberado com `docker builder prune --filter until=3h` e remoção de
+    worktrees antigas. Vigiar `df -h /` e apagar worktrees ao fechar cada PR.
+  - Falhas sem relação vistas: `operacao.teste.ts` "alerta cada sócio..." (tempo esgotado com carga 15) e
+    `pedidos-liberacao.teste.ts` ("out of shared memory"): investigar; reiniciar o PG quando houver poucos agentes.
+  - G3 (trava estoque_item no 5x) e G4 (painelDeContas) da carga: sem dono ainda.
 - **26/12, noite (vale sobre os itens abaixo):**
   - **Teste de carga (PR 462, auto-merge):** 1x/2x/5x, 31 mil requisições, tudo consistente (estoque, uma vez só,
     nada negativo, disputa exata). Relatório `docs/portao3/carga-2026-12-25.md`. Gargalos: **G1 bug** limite da mesa do

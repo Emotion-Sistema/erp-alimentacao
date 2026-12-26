@@ -96,3 +96,12 @@ export const DESCANSO_FICTICIO: Record<Turno, { titulo: string; ids: number[] }>
   tarde: { titulo: "Tarde – Conheça nossos cafés e doces", ids: [40, 30, 41, 50] },
   noite: { titulo: "Noite – Conheça nossos hambúrgueres e porções", ids: [1, 2, 20] },
 };
+
+/**
+ * Mesas de EXEMPLO (H90): os números padrão do mapa da loja (`packages/dominio/src/mesas.ts`, 1 a 11, a 9 é o Mesão). Na
+ * fonte real, a lista vem do cadastro de mesas da unidade, com os números que a gestão escolheu.
+ */
+export const MESAS_FICTICIAS: readonly { numero: number; apelido: string | null }[] = Array.from({ length: 11 }, (_, i) => ({
+  numero: i + 1,
+  apelido: i + 1 === 9 ? "Mesão" : null,
+}));

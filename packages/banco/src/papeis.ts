@@ -13,8 +13,10 @@
  *               funções que elas usam (PERMISSOES_DA_LOJA em papeis-regras.ts), sem TRUNCATE e sem função SECURITY
  *               DEFINER; DELETE só nos contadores e na exclusão a pedido da conta do cliente; sem tabela temporária
  *               (2ª rodada da 0083).
- *   erp_totem:  o totem de autoatendimento (decisão 0066, migrações 0118 e 0124): só as funções do aparelho, da
- *               conta do app e da batida (FUNCOES_DO_TOTEM), nenhuma tabela (permissoesDoTotem em papeis-regras.ts). A senha
+ *   erp_totem:  o totem de autoatendimento (decisão 0066, migrações 0118, 0120, 0121 e 0124): as funções do aparelho, do
+ *               próprio pedido, da conta do app e da batida (FUNCOES_DO_TOTEM), o cardápio e as tabelas do pedido por coluna,
+ *               sem dado de outras pessoas; os gatilhos da 0120 só deixam gravar no próprio pedido (permissoesDoTotem em
+ *               papeis-regras.ts). A senha
  *               ERP_SENHA_TOTEM é gerada no servidor (preparar-servidor.sh e atualizar.sh) desde que o app do totem
  *               entrou na homologação.
  * As senhas vêm do servidor (/opt/erp/segredos/erp.env) por variável; nunca do Git.
@@ -124,7 +126,7 @@ await comoAdmin(async (c) => {
     REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_site_orcamento;
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_site_orcamento;
     GRANT USAGE ON SCHEMA public TO erp_site_orcamento;
-    GRANT EXECUTE ON FUNCTION registrar_orcamento(uuid, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer) TO erp_site_orcamento;
+    GRANT EXECUTE ON FUNCTION registrar_orcamento(text, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer) TO erp_site_orcamento;
     -- Medição própria do site (migração 0075): o mesmo papel de gravação do site soma as contagens do dia (só somas).
     GRANT EXECUTE ON FUNCTION site_contar(jsonb) TO erp_site_orcamento;
     ALTER ROLE erp_site_orcamento CONNECTION LIMIT 5;

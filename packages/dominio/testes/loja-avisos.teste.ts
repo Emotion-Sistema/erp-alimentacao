@@ -69,12 +69,14 @@ import {
 import { consultaDaProva, conteudoDoAviso, enviarAvisosPendentes, montarAviso, rodarAvisosDaLoja, TENTATIVAS } from "../src/loja-avisos-envio";
 import { avisoAindaVale, prepararAvisos, servicoDePush, SERVICO_DO_SERVIDOR, SERVIDORES_DE_PUSH, type PassoDoAviso } from "../src/loja-avisos";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados } from "./apoio";
 import { aparelhoFalso, decifrar, ServidorDePushFalso, type AparelhoFalso } from "./servidor-de-push-falso";
 
 const URL_TESTE = urlDoBancoDeTeste();
 let db: Banco;
 let loja: Banco;
+/** O worker (papel erp_worker) na conferência pedida pelo "Simular pagamento" (Portão 3, M2). */
+let conferente: Banco;
 let worker: Banco;
 let soAvisos: Banco;
 let gerente: Ator;
@@ -122,6 +124,7 @@ beforeAll(async () => {
   await prepararDados(db);
   await abrirSempre(db);
   loja = await bancoDaLoja(db);
+  conferente = await bancoDoPapel(db, "erp_worker");
   // O worker com as mesmas permissões da implantação (papeis.ts), sem login (só SET ROLE do usuário do teste).
   await sql`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
@@ -192,6 +195,7 @@ afterAll(async () => {
   await revogarEstacao(db, gerente, cozinha.id);
   await push.desligar();
   await loja.destroy();
+  await conferente.destroy();
   await worker.destroy();
   await soAvisos.destroy();
   await sql.raw(`DROP OWNED BY ${PAPEL_SO_AVISOS}; DROP ROLE ${PAPEL_SO_AVISOS};`).execute(db);
@@ -220,11 +224,11 @@ async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaI
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
-  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null, segredoDaConta: o.segredoDaConta ?? null }, pix);
-  const x = (await sql<{ pedido_id: number; id: number }>`SELECT pedido_id, id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!;
+  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId, segredoDaConta: o.segredo ?? null }, pix);
+  const x = (await sql<{ pedido_id: number; id: number }>`SELECT pedido_id, id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!;
   return { segredo: r.acompanhar, pedidoId: x.pedido_id, lojaPedidoId: x.id, total: rev.totalCentavos };
 }
-const confirmar = (segredo: string) => simularPagamentoOnline(loja, segredo, pix, null, DURANTE);
+const confirmar = (segredo: string) => simularPagamentoOnline(loja, segredo, pix, null, DURANTE, null, { conferencia: conferenciaDoWorker(conferente, { pix: new ProvedorPixSimulado(conferente) }) });
 async function ticketItens(pedidoId: number): Promise<number[]> {
   return (
     await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id

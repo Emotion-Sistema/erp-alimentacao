@@ -18,17 +18,40 @@ describe("dinheiro na tela do totem", () => {
   });
 });
 
-/** O totem é só tela (decisão 0066): não fala com banco, provedor de pagamento nem cria rota que grave. */
-describe("o app do totem não toca em banco nem em pagamento real", () => {
+/**
+ * As telas do totem só mostram (decisão 0066): não falam com banco, provedor de pagamento nem com a rede; tudo passa pela
+ * fonte (`fonte/`). As únicas rotas são as do servidor do totem (`app/api/totem`, PR T2a), e cada uma vai para
+ * `servidor/rotas.ts`, onde toda função (menos o pareamento) começa por exigirTotem.
+ */
+describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", () => {
   const arquivos = (pasta: string): string[] =>
     readdirSync(pasta, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? arquivos(join(pasta, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [join(pasta, e.name)] : []));
-  const telas = arquivos(join(APP, "app"));
+  const doApp = arquivos(join(APP, "app"));
+  const rotas = doApp.filter((f) => /[/\\]app[/\\]api[/\\]/.test(f));
+  const telas = doApp.filter((f) => !rotas.includes(f));
   const codigo = [...telas, ...arquivos(join(APP, "fonte"))];
 
-  it("nenhuma rota de API no app (nada grava)", () => {
-    expect(codigo.filter((f) => /[/\\](route|api)[/\\.]/.test(f))).toEqual([]);
+  it("as rotas ficam só em app/api/totem e cada uma chama o servidor do totem", () => {
+    expect(rotas.length).toBeGreaterThan(0);
+    for (const r of rotas) {
+      expect(r, r).toMatch(/[/\\]app[/\\]api[/\\]totem[/\\].*route\.ts$/);
+      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas"/);
+    }
   });
-  it("não importa banco nem domínio", () => {
+  it("toda rota do servidor do totem, menos o pareamento, começa por exigirTotem (doTotem)", () => {
+    const fonte = readFileSync(join(APP, "servidor", "rotas.ts"), "utf8");
+    expect(fonte).toMatch(/async function doTotem[^]*?exigirTotem\(/);
+    const funcoes = [...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)];
+    expect(funcoes.map((f) => f[1]).sort()).toEqual(["cancelar", "cardapio", "pagamento", "pagar", "parear", "revisar"]);
+    for (const [, nome, corpo] of funcoes) {
+      if (nome === "parear") continue;
+      // O totem do cookie vem antes de qualquer leitura do corpo ou do banco.
+      const antes = corpo!.slice(0, corpo!.indexOf("doTotem("));
+      expect(corpo, nome).toContain("doTotem(");
+      expect(antes, nome).not.toMatch(/corpoJson|NoTotem\(|cardapioDoTotem/);
+    }
+  });
+  it("telas e fonte não importam banco nem domínio", () => {
     expect(codigo.filter((f) => /@erp\/(banco|dominio)|from "pg"/.test(readFileSync(f, "utf8")))).toEqual([]);
   });
   it("as telas só falam com a fonte, nunca direto com a rede", () => {

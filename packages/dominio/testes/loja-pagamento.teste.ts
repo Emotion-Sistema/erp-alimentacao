@@ -55,7 +55,7 @@ import {
   type SituacaoNoProvedor,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados, sessaoDeTeste, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, comBancoSoDoTeste, conferenciaDoWorker, longeDaViradaDaFaixa, prepararDados, sessaoDeTeste, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -65,6 +65,9 @@ let atendente: Ator;
 let cat: number;
 let chapa: number;
 let pix: ProvedorPixSimulado;
+/** O worker (papel erp_worker): quem confirma a conferência pedida pelo "Simular pagamento" (Portão 3, M2). */
+let conferente: Banco;
+const peloWorker = () => ({ conferencia: conferenciaDoWorker(conferente, { pix: new ProvedorPixSimulado(conferente) }) });
 const sufixo = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const nome = (b: string) => `${b} ${sufixo} ${++n}`;
@@ -91,6 +94,7 @@ beforeAll(async () => {
   chapa = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa Pix ${sufixo}`, area: "cozinha" })).id;
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true });
   pix = new ProvedorPixSimulado(db);
+  conferente = await bancoDoPapel(db, "erp_worker");
 });
 afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
@@ -100,6 +104,7 @@ afterAll(async () => {
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false });
   await abrirSempre(db);
   await outroDb.destroy();
+  await conferente.destroy();
   await db.destroy();
 });
 
@@ -147,7 +152,7 @@ async function doCarrinho(chave: string) {
   return (
     await sql<{ pagamento: number; pedido: number; estado: string; txid: string | null; motivo: string | null }>`
       SELECT lp.id AS pagamento, o.pedido_id AS pedido, lp.estado, lp.txid, lp.motivo FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-      WHERE o.chave = ${chave}`.execute(db)
+      WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
   ).rows[0]!;
 }
 /** O que o pedido gravou: rodadas enviadas (a baixa), tickets, Pagos, "quitada" e o evento do pago. */
@@ -259,7 +264,7 @@ describe("idempotência e disputa no Pagar (RC-08 critérios 2 e 3)", () => {
     // Recarregar a página e tocar de novo: cada resposta traz um link sorteado, e todos levam ao MESMO pedido.
     const de2 = await pagar(c);
     for (const s of [...ok.map((x) => x.value.acompanhar), de2.acompanhar]) expect((await verPedidoOnline(db, s))?.totalCentavos).toBe(5000);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows[0]!.n).toBe(1);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_simulador_cobranca`.execute(db)).rows[0]!.n - antes).toBe(1);
     expect(await saldos(b)).toEqual({ F: 10, R: 2, L: 8 });
   });
@@ -296,7 +301,7 @@ describe("idempotência e disputa no Pagar (RC-08 critérios 2 e 3)", () => {
     expect((await erroDe(pagar(c))).message).toBe("O total mudou para R$ 50,00. Confira o pedido e toque em Pagar de novo.");
     expect((await erroDe(pagar({ ...corpo(b.prato, 1), precoCentavos: 1 }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(pagar({ ...corpo(b.prato, 1), itens: [{ produtoId: b.prato, quantidade: 1, unitarioCentavos: 1 }] }))).codigo).toBe("dados_invalidos");
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c.chave})`.execute(db)).rows[0]!.n).toBe(0);
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
   });
 });
@@ -434,7 +439,7 @@ describe("expirou ou o provedor falhou: nada cobrado, a reserva solta e o carrin
     for (let i = 0; i < 100 && !z; i++) {
       z = (await sql<{ pagamento: number; pedido: number; estado: string; txid: string | null; motivo: string | null }>`
         SELECT lp.id AS pagamento, o.pedido_id AS pedido, lp.estado, lp.txid, lp.motivo FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-        WHERE o.chave = ${c3.chave}`.execute(db)).rows[0];
+        WHERE o.chave = loja_chave_resumo(${c3.chave})`.execute(db)).rows[0];
       if (!z) await new Promise((r) => setTimeout(r, 20));
     }
     expect(z?.estado).toBe("criando");
@@ -453,8 +458,8 @@ describe("o simulador nunca em produção", () => {
     expect((await erroDe(simularPagamentoOnline(db, r.acompanhar, null))).codigo).toBe("nao_encontrado");
     expect(() => new ProvedorPixSimulado(db, { env: { ERP_AMBIENTE: "producao" } })).toThrow(/nunca liga em produção/);
     expect(provedorPixDoAmbiente(db, { ERP_AMBIENTE: "producao", ERP_PIX_PROVEDOR: "simulador" }).provedor).toBeNull();
-    // Com o simulador (homologação): o banco simulado paga e o aviso assinado passa pelo caminho de verdade.
-    const pago = await simularPagamentoOnline(db, r.acompanhar, pix);
+    // Com o simulador (homologação): o banco simulado recebe e o worker confirma pela consulta (o caminho de verdade).
+    const pago = await simularPagamentoOnline(db, r.acompanhar, pix, null, undefined, null, peloWorker());
     expect(pago.situacao).toBe("pago");
     expect(await verPedidoOnline(db, "x".repeat(43))).toBeNull();
   });
@@ -543,7 +548,7 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
     await pagar(corpo(b.prato, 1, { cliente: tel }));
     const c3 = corpo(b.prato, 1, { cliente: tel });
     expect((await erroDe(pagar(c3))).message).toMatch(/já tem pedido esperando o pagamento/);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c3.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${c3.chave})`.execute(db)).rows[0]!.n).toBe(0);
     // Por IP (telefones diferentes).
     const ip = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
     for (let i = 0; i < 2; i++) await pagarPedidoOnline(db, corpo(b.prato, 1), { contaId: null, ip }, pix);
@@ -607,13 +612,13 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
         // Quem só espera o pagamento ocupa a vaga; vencido, ela volta.
         const aceito = cs[r.findIndex((x) => x.status === "fulfilled")]!;
         expect((await erroDe(pagarAqui(corpo(prato, 1)))).message).toMatch(/A cozinha está cheia agora/);
-        const pagamento = (await sql<{ id: number }>`SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.chave = ${aceito.chave}`.execute(bd)).rows[0]!.id;
+        const pagamento = (await sql<{ id: number }>`SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.chave = loja_chave_resumo(${aceito.chave})`.execute(bd)).rows[0]!.id;
         expect(await encerrarSemPagamento(bd, pagamento, "expirado")).toBe(true);
         expect(await naFaixa()).toBe(0);
         const segundo = corpo(prato, 1);
         expect((await pagarAqui(segundo)).pedido.situacao).toBe("aguardando_pagamento");
         // O pago também ocupa: pago pelo banco (aviso assinado), a faixa continua cheia.
-        const txid = (await sql<{ txid: string }>`SELECT lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.chave = ${segundo.chave}`.execute(bd)).rows[0]!.txid;
+        const txid = (await sql<{ txid: string }>`SELECT lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.chave = loja_chave_resumo(${segundo.chave})`.execute(bd)).rows[0]!.txid;
         const { aviso } = await provedor.pagar(txid);
         expect((await tratarAvisoPix(bd, provedor, aviso)).resultados).toEqual(["pago"]);
         expect(await naFaixa()).toBe(1);
@@ -679,7 +684,7 @@ describe("revisão: concorrência e o gatilho da cobrança", () => {
     expect((await verPedidoOnline(db, a.acompanhar))?.totalCentavos).toBe(2500);
     expect((await verPedidoOnline(db, d.acompanhar))?.totalCentavos).toBe(2500);
     // Nada no banco liga a chave do carrinho ao link em texto.
-    const banco = JSON.stringify((await sql`SELECT * FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = ${c.chave}`.execute(db)).rows);
+    const banco = JSON.stringify((await sql`SELECT * FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = loja_chave_resumo(${c.chave})`.execute(db)).rows);
     expect(banco).not.toContain(a.acompanhar);
   });
 
@@ -691,7 +696,7 @@ describe("revisão: concorrência e o gatilho da cobrança", () => {
     expect((await erroDe(simularPagamentoOnline(db, r.acompanhar, pix, "errado", homolog))).codigo).toBe("sem_permissao");
     expect((await erroDe(simularPagamentoOnline(db, r.acompanhar, pix, "qualquer", { ERP_AMBIENTE: "homologacao" }))).codigo).toBe("sem_permissao");
     expect((await verPedidoOnline(db, r.acompanhar, { simulacao: true, env: homolog }))?.simulacaoPedeCodigo).toBe(true);
-    expect((await simularPagamentoOnline(db, r.acompanhar, pix, "codigo-de-teste-123", homolog)).situacao).toBe("pago");
+    expect((await simularPagamentoOnline(db, r.acompanhar, pix, "codigo-de-teste-123", homolog, null, peloWorker())).situacao).toBe("pago");
   });
 });
 
@@ -771,7 +776,7 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
   /** Espera a linha do pagamento existir e devolve o estado dela. */
   const criando = async (chave: string) => {
     for (let i = 0; i < 200; i++) {
-      const x = (await sql<{ estado: string }>`SELECT lp.estado FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)).rows[0];
+      const x = (await sql<{ estado: string }>`SELECT lp.estado FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)).rows[0];
       if (x) return x.estado;
       await new Promise((r) => setTimeout(r, 20));
     }
@@ -792,7 +797,7 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
       consultarDevolucao: (c) => simulado.consultarDevolucao(c),
     };
     const cc = { ...corpo(prato, 1, { forma: "cartao" }), cartaoToken: `SIMTOKA${randomBytes(12).toString("hex")}` };
-    const pagando = pagarPedidoOnline(db, cc, { contaId: null, esperaDoProvedorMs: 30_000 }, pix, travado).catch((e: unknown) => e);
+    const pagando = pagarPedidoOnline(db, cc, { contaId: null, esperaDoProvedorMs: 30_000, conferencia: conferenciaDoWorker(conferente, { pix, cartao: travado }) }, pix, travado).catch((e: unknown) => e);
     expect(await criando(cc.chave)).toBe("criando");
     return { cc, soltar: (e: Error) => soltar(e), pagando };
   }

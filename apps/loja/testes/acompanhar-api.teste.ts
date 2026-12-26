@@ -7,8 +7,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { CARRINHO_JA_VIROU_PEDIDO, enviadorSimulado, salvarBairroDaLojaOnline, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { CARRINHO_JA_VIROU_PEDIDO, PAGAR_REPETIDO_DIFERENTE, enviadorSimulado, salvarBairroDaLojaOnline, ProvedorCartaoSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, naMesmaJanela, prepararDados } from "../../../packages/dominio/testes/apoio";
 import { ErroDeRegra } from "@erp/dominio";
 import * as conta from "../src/servidor/conta";
 import { respostaDeErro } from "../src/servidor/http";
@@ -16,6 +16,8 @@ import * as api from "../src/servidor/loja-online";
 
 let db: Banco;
 let lojaDb: Banco;
+/** O worker (papel erp_worker): quem confirma a conferência pedida pelo cartão e pelo "Simular pagamento" (Portão 3, M2). */
+let workerDb: Banco;
 let gerente: Ator;
 let produtoId: number;
 const BASE = "http://localhost:3001";
@@ -30,6 +32,8 @@ beforeAll(async () => {
   await abrirSempre(db);
   lojaDb = await bancoDaLoja(db);
   api.usarBanco(() => lojaDb);
+  workerDb = await bancoDoPapel(db, "erp_worker");
+  api.usarConferencia(() => conferenciaDoWorker(workerDb, { pix: new ProvedorPixSimulado(workerDb), cartao: new ProvedorCartaoSimulado(workerDb) }));
   api.usarPix(() => new ProvedorPixSimulado(lojaDb));
   conta.usarBanco(() => lojaDb);
   conta.usarEnviador(() => enviadorSimulado);
@@ -44,6 +48,8 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false });
+  api.usarConferencia(null);
+  await workerDb.destroy();
   await lojaDb.destroy();
   await db.destroy();
 });
@@ -82,8 +88,11 @@ async function comLimites<T>(l: Partial<(typeof api.LIMITES)["pedido"]>, fn: () 
 }
 
 /** O "Pagar" pela API (com a chave do carrinho dada, para repetir). */
+/** Um telefone por carrinho: o "Pagar" repetido da mesma chave manda o MESMO corpo (Portão 3, M5). */
+const telefones = new Map<string, string>();
 const pedirPelaApi = (chave: string, cookie?: string) => {
-  const corpo = { chave, receber: "retirada", itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3000 };
+  if (!telefones.has(chave)) telefones.set(chave, telefone());
+  const corpo = { chave, receber: "retirada", itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefones.get(chave)! }, forma: "pix", totalVistoCentavos: 3000 };
   return atrasDoProxy(() => api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo(), ...(cookie ? { cookie } : {}) }, body: JSON.stringify(corpo) })));
 };
 /** Paga pela API e o banco simulado confirma: o segredo do link. */
@@ -177,7 +186,7 @@ describe("o link de acompanhamento pela API (E28, decisão 0068)", () => {
     const chave = `acomp-api-repetido-${randomUUID()}`;
     await pedidoPago(cookie, chave);
     expect((await agir("apagar", { corpo: { confirmar: true }, cookie })).status).toBe(200);
-    const links = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = ${chave}`.execute(db)).rows[0]!.n;
+    const links = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.n;
     const antes = await links();
     const r = await pedirPelaApi(chave);
     expect(r.status).toBe(409);
@@ -284,9 +293,14 @@ describe("o 'Pagar' e o link dizem se o pedido é de uma conta (3ª rodada do PR
     const cookie = await entrarPelaApi();
     const daConta = await (await pedirPelaApi(chave, cookie)).json();
     expect([daConta.logado, daConta.pedido.logado]).toEqual([true, true]);
-    // Repetir a mesma chave sem o cookie: o pedido continua da conta (o link sai com ela), mas este Pagar não marca o aparelho.
-    const repetido = await (await pedirPelaApi(chave)).json();
-    expect([repetido.logado, repetido.pedido.logado]).toEqual([false, true]);
+    // Repetir a mesma chave e o mesmo corpo COM o cookie: o mesmo pedido da conta.
+    const repetido = await (await pedirPelaApi(chave, cookie)).json();
+    expect([repetido.logado, repetido.pedido.logado]).toEqual([true, true]);
+    // Sem o cookie (outro aparelho com a chave, ou depois do "Sair"), a mesma chave e o mesmo corpo não bastam (Portão 3, M5):
+    // 409 sem nenhum dado do pedido (nem o link, nem o nome, nem que é de uma conta).
+    const semCookie = await pedirPelaApi(chave);
+    expect(semCookie.status).toBe(409);
+    expect(await semCookie.json()).toEqual({ erro: "conflito", mensagem: PAGAR_REPETIDO_DIFERENTE });
     // O link (sem cookie) também diz: o pedido é de uma conta.
     expect((await (await ver(daConta.acompanhar)).json()).logado).toBe(true);
     expect((await (await ver(convidado.acompanhar)).json()).logado).toBe(false);
