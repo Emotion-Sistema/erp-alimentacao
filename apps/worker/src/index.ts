@@ -154,7 +154,7 @@ await agendarTarefas(boss, fuso, [
       if (r.avisos > 0) log("info", "avisos dos potes de sorvete enviados", r);
     },
   },
-]);
+], log);
 
 // Entrega à produção: laço próprio de 1 s (o agendador do pg-boss vai de minuto em minuto e a meta do
 // RC-01 é o ticket chegar em 3 s). Uma volta por vez; erro numa volta não para o laço.

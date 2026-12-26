@@ -2,6 +2,8 @@
  * As tarefas agendadas do worker (pg-boss `schedule`, que também mora no PostgreSQL): cada uma é uma linha da lista passada
  * a `agendarTarefas`. A fila "stately" evita acumular; duas execuções juntas não repetem aviso (cada tarefa se protege no
  * banco, dito na lista).
+ * A tarefa que falha vai ao log e o erro segue para o pg-boss, que tenta de novo (3 vezes ao todo) e depois só marca
+ * "failed" na tabela dele, sem avisar ninguém: sem o registro aqui, uma tarefa podia parar por semanas em silêncio.
  */
 import type { PgBoss } from "pg-boss";
 
@@ -16,10 +18,25 @@ export type TarefaAgendada = {
   recuperarPerdida?: true;
 };
 
-export async function agendarTarefas(boss: PgBoss, fuso: string, tarefas: readonly TarefaAgendada[]): Promise<void> {
+type Registrar = (nivel: string, mensagem: string, extra: Record<string, unknown>) => void;
+
+export async function agendarTarefas(boss: PgBoss, fuso: string, tarefas: readonly TarefaAgendada[], registrar: Registrar): Promise<void> {
   for (const t of tarefas) {
+    // O mesmo erro (as novas tentativas vêm em seguida) vai ao log no máximo uma vez por minuto.
+    let ultimo = { texto: "", em: 0 };
     await boss.createQueue(t.fila, { policy: "stately" });
-    await boss.work(t.fila, () => t.fazer());
+    await boss.work(t.fila, async () => {
+      try {
+        await t.fazer();
+      } catch (erro) {
+        const texto = erro instanceof Error ? erro.message : String(erro);
+        if (texto !== ultimo.texto || Date.now() - ultimo.em > 60_000) {
+          registrar("erro", "falha na tarefa agendada", { tarefa: t.fila, erro: texto });
+          ultimo = { texto, em: Date.now() };
+        }
+        throw erro;
+      }
+    });
     await boss.schedule(t.fila, t.horario, null, { tz: fuso, ...(t.recuperarPerdida ? { missed: "once" as const } : {}) });
     if (t.aoSubir) await boss.send(t.fila, null);
   }
