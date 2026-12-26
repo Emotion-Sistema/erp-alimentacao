@@ -5,7 +5,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { CARGOS, ErroDeRegra, pode, verMedicaoDoSite, type Ator } from "../src/index";
+import { CARGOS, pode, verMedicaoDoSite, type Ator } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -19,16 +20,6 @@ beforeAll(async () => {
   hoje = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE u.fuso_horario)::date, 'YYYY-MM-DD') AS d FROM site_unidade u`.execute(db)).rows[0]!.d;
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Soma direto na tabela (como o site soma pela função), num dia relativo a hoje. */
 const somar = (diasAtras: number, tipo: "visita" | "clique", caminho: string, origem: string, alvo: string, n: number) =>

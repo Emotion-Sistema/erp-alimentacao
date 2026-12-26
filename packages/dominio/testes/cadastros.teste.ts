@@ -10,7 +10,6 @@ import {
   converterParaBase,
   decimalLimpo,
   documentoValido,
-  ErroDeRegra,
   listarFornecedores,
   listarIngredientes,
   salvarConversao,
@@ -18,6 +17,7 @@ import {
   salvarIngrediente,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -31,16 +31,6 @@ beforeAll(async () => {
   gerente = await atorDoCargo(db, "gerente_geral");
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function ingrediente(nome: string, unidadeBase: "g" | "ml" | "un", area = "cozinha"): Promise<number> {
   return (await salvarIngrediente(db, gerente, { nome: n(nome), unidadeBase, area })).id;

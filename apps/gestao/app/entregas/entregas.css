@@ -1,5 +1,5 @@
 /* Minhas entregas, do motoboy (E29 parte 1, decisão 0073). Celular primeiro; alvos de 48 px (o botão do tema). */
-.casca .en-tela { display: grid; gap: var(--espaco-4); }
+.casca .en-tela { display: grid; gap: var(--espaco-3); }
 .casca .en-saida, .casca .en-feitas {
   border: 1px solid var(--cor-linha);
   border-radius: var(--raio-pequeno);

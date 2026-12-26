@@ -579,6 +579,10 @@ async function consumoELivre(db: Banco, pares: readonly { itemId: number; area: 
       LEFT JOIN estoque_movimento o ON o.id = m.estorno_de
       WHERE (m.tipo IN ('consumo', 'producao', 'devolucao') OR (m.tipo = 'estorno' AND o.tipo IN ('consumo', 'producao')))
         AND (m.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date BETWEEN ${de}::date AND ${ate}::date
+        -- A mesma faixa com um dia de folga de cada lado, escrita de um jeito que usa o índice da hora: sem ela o banco lia a
+        -- história inteira do estoque para somar os últimos dias. Quem decide o que entra é a linha de cima.
+        AND m.criado_em >= (${de}::date - 1)::timestamp AT TIME ZONE ${FUSO_DA_LOJA}
+        AND m.criado_em < (${ate}::date + 2)::timestamp AT TIME ZONE ${FUSO_DA_LOJA}
       GROUP BY l.item_id, l.area, m.id, m.tipo
     ),
     consumo AS (

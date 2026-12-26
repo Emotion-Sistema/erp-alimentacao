@@ -1,4 +1,4 @@
-# Faxina, letra G: TESTES (levantamento, só leitura; main e1098b4, 26/12/2026)
+# Faxina, letra G: TESTES (levantamento, só leitura; main e1098b4, 25/12/2026)
 
 ## Os números de hoje (média das 4 últimas rodadas verdes do CI da main: 51838684518, 51844908120, 51854330398, 51872323902)
 - Rodada inteira do CI: cerca de 22 min (51872323902: 00:41 a 01:03). Quem segura é a **tela parte 2: 19,3 min**; tela parte 1: 16,6 min; ensaio Docker 8,7; testes 4,7 a 6,1; base 3,4; treino 3,2; totem 2,8.
@@ -45,11 +45,11 @@ Regra crítica: não. Tamanho: G em linhas mexidas, em 3 ou 4 PRs. Conflito: 467
 
 ### G5. Consertar os testes que procuram um número solto no texto (falham por acaso)
 Onde e prova:
-- packages/dominio/testes/entregas-prestacao.teste.ts:264 procura 700 (valor da regra) na resposta inteira. Falhou no CI de 26/12 (PR só de texto, 51878244443): saiu `"pedidoId":699` e, na mesma resposta, o pedido de número 700. O conserto de antes só tratou a hora.
+- packages/dominio/testes/entregas-prestacao.teste.ts:264 procura 700 (valor da regra) na resposta inteira. Falhou no CI de 25/12 (PR só de texto, 51878244443): saiu `"pedidoId":699` e, na mesma resposta, o pedido de número 700. O conserto de antes só tratou a hora.
 - packages/dominio/testes/totem-conta.teste.ts:384 procura o número da conta em `{"primeiroNome":"Joana","pontos":150}`. Falhou em 25/12 (51860888073) quando a conta era a 50. Falha também com 1, 5, 15 e 150. **Continua igual na main.**
 - packages/dominio/testes/clube-alteracoes.teste.ts:290 procura o número da casa (sorteado de 1000 a 8999) num texto que tem data: falha se sair 2026. Só li, não vi falhar.
 Hoje: procura no texto. Ficaria: conferir campo por campo (chaves exatas e valores), como já faz a ajuda da resposta pública em apoio.ts.
-Melhora: menos erro. Este tipo aparece em 8 das falhas de CI que abri (22 a 26/12: 700, 50, VAZOU, atendente, contaId/cpf, 925, 777 e as fotos); a maioria já foi corrigida, estes três não.
+Melhora: menos erro. Este tipo aparece em 8 das falhas de CI que abri (22 a 25/12: 700, 50, VAZOU, atendente, contaId/cpf, 925, 777 e as fotos); a maioria já foi corrigida, estes três não.
 Risco: baixo, desde que o novo teste continue pegando o vazamento (sabotar: pôr o valor na resposta e ver falhar).
 Regra crítica: permissões e dados pessoais (só teste). Tamanho: P. Conflito: totem-conta livre; entregas-prestacao **473**; clube-alteracoes **470**. Muda comportamento: não. **FAZER** já o totem-conta; os outros dois depois.
 

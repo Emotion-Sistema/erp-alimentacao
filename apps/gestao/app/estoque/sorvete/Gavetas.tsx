@@ -12,7 +12,7 @@ import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { DIAS_DO_RECEBIMENTO_ATRASADO, DIAS_MAXIMOS_DA_VALIDADE, MOTIVOS_DE_PERDA_DO_POTE, NOME_DA_SOBRA, NOME_DO_MOTIVO_DO_POTE, NOME_DO_MOVIMENTO_DO_POTE, SOBRAS, type MovimentoDoSabor, type PainelDosPotes, type SaborNoPainel } from "@erp/dominio/potes";
 import { AjudaRecolhida, AreaDeTexto, Campo, Marcador, Selecao } from "../../Campo";
 import { chamar } from "../../chamar";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { formatarDataHora } from "../../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { hojeNaLoja, somarDias } from "../comum";

@@ -4,7 +4,7 @@
  * teste falhar com o passo e o texto do documento, para o roteiro nunca ficar desatualizado.
  */
 import { execFileSync } from "node:child_process";
-import { expect, type Locator, type Page, type Request } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { Secret, TOTP } from "otpauth";
 import { textoDoPasso, type Passo, type Tarefa } from "../../../packages/dominio/src/treino-roteiros";
 import { BANCO_TREINO } from "./playwright.config";
@@ -51,14 +51,25 @@ async function achar<T>(procurar: () => Promise<T | null>, oQue: string): Promis
   }
 }
 
-/** Botão, link ou aba com esse nome: primeiro o nome exato; se não houver, o nome que contém o texto. */
+/**
+ * O nome procurado como palavra(s) inteira(s) dentro de um nome maior (sem diferença de maiúscula): "Recontar o envelope"
+ * acha "Recontar o envelope TR12", mas "Saí" não acha "Aceitar a saída". Com o pedaço de palavra, logo depois de
+ * "Aceitar a saída" (antes de o "Saí" aparecer, quando a tela relê a saída) o passo "Saí" tocava de novo em "Aceitar a
+ * saída" e o "Saí" nunca era tocado (CI do PR 567, 26/12/2026: motoboy-saida sem "Boa entrega!").
+ */
+function nomeComPalavrasInteiras(nome: string): RegExp {
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escapar(nome)}(?![\\p{L}\\p{N}])`, "iu");
+}
+
+/** Botão, link ou aba com esse nome: primeiro o nome exato; se não houver, o nome que o contém em palavras inteiras. */
 async function alvoTocavel(onde: () => Promise<Locator>, nome: string): Promise<Locator> {
   const papeis = ["button", "link", "tab"] as const;
   return achar(async () => {
     const base = await onde();
-    for (const exato of [true, false]) {
-      let l = base.getByRole(papeis[0], { name: nome, exact: exato });
-      for (const p of papeis.slice(1)) l = l.or(base.getByRole(p, { name: nome, exact: exato }));
+    for (const procurado of [nome, nomeComPalavrasInteiras(nome)]) {
+      const opcoes = { name: procurado, exact: true };
+      let l = base.getByRole(papeis[0], opcoes);
+      for (const p of papeis.slice(1)) l = l.or(base.getByRole(p, opcoes));
       const visiveis = l.filter({ visible: true });
       if ((await visiveis.count()) > 0) return visiveis.first();
     }
@@ -80,39 +91,65 @@ async function primeiroVisivel(candidatos: () => Promise<Locator[]>, oQue: strin
 export type Executor = (page: Page) => Promise<void>;
 
 /**
- * O que cada aparelho ainda está ENVIANDO (POST, PUT, PATCH, DELETE), da primeira vez que um passo roda nele.
+ * O que a tela de cada aparelho ainda está ENVIANDO (fetch com POST, PUT, PATCH ou DELETE sem resposta).
  * O `abrir` carrega a tela do zero (page.goto) e isso cancela o envio que ainda não terminou. A pessoa troca de tela pelo
  * menu (navegação dentro do app, que não cancela nada) e depois de ver a gaveta fechar. Sem esperar, o "Gravar a
  * recontagem" seguido de "abrir Fechamentos do caixa" às vezes era cortado no meio (CI de 26/12/2026: "aborted" no
  * servidor, envelope sem recontagem e o fechamento sem a diferença).
+ * A conta é feita DENTRO da página (o fetch embrulhado), não pelos eventos de rede do Playwright: um envio que estava no
+ * ar quando a página trocou nunca recebe "terminou" nem "falhou" dele e ficava pendente para sempre (o "abrir" seguinte
+ * esperava 10 s e reprovava, ex.: o POST /api/eu/menu, que segue sozinho depois da troca por ser keepalive). Cada página
+ * nova começa do zero: o que era da anterior ou já foi cortado ou segue sozinho.
  */
-const enviando = new WeakMap<Page, Set<Request>>();
-function vigiarEnvios(page: Page): Set<Request> {
-  let pendentes = enviando.get(page);
-  if (!pendentes) {
-    const s = new Set<Request>();
-    pendentes = s;
-    enviando.set(page, s);
-    page.on("request", (r) => {
-      if (!["GET", "HEAD", "OPTIONS"].includes(r.method())) s.add(r);
-    });
-    page.on("requestfinished", (r) => s.delete(r));
-    page.on("requestfailed", (r) => s.delete(r));
-  }
-  return pendentes;
+const vigiadas = new WeakSet<Page>();
+function contarEnviosNaPagina() {
+  const w = window as unknown as { __enviosDoTreino?: Set<string> };
+  if (w.__enviosDoTreino) return;
+  const pendentes = new Set<string>();
+  w.__enviosDoTreino = pendentes;
+  const original = window.fetch.bind(window);
+  window.fetch = (entrada: RequestInfo | URL, opcoes?: RequestInit) => {
+    const metodo = (opcoes?.method ?? (entrada instanceof Request ? entrada.method : "GET")).toUpperCase();
+    if (["GET", "HEAD", "OPTIONS"].includes(metodo)) return original(entrada, opcoes);
+    const url = entrada instanceof Request ? entrada.url : String(entrada);
+    const id = `${metodo} ${new URL(url, location.href).pathname} #${Math.random().toString(36).slice(2)}`;
+    pendentes.add(id);
+    const resposta = original(entrada, opcoes);
+    resposta.then(
+      () => pendentes.delete(id),
+      () => pendentes.delete(id),
+    );
+    return resposta;
+  };
+}
+async function vigiarEnvios(page: Page) {
+  if (vigiadas.has(page)) return;
+  vigiadas.add(page);
+  await page.addInitScript(contarEnviosNaPagina);
+  // A página que já está aberta (o login veio antes do primeiro passo); se ela estiver trocando agora, a nova já nasce
+  // com a conta (addInitScript).
+  await page.evaluate(contarEnviosNaPagina).catch(() => {});
 }
 
 /** Antes de carregar outra tela: espera terminar o que a tela atual ainda envia (até 10 s, como em `achar`). */
 async function esperarEnvios(page: Page) {
-  const pendentes = vigiarEnvios(page);
-  // Uma ida e volta à página: os avisos de requisição que ela já começou chegam antes desta resposta.
-  await page.evaluate(() => 0);
-  await achar(async () => (pendentes.size === 0 ? true : null), `o fim do envio de ${[...pendentes].map((r) => `${r.method()} ${new URL(r.url()).pathname}`).join(", ")} antes de trocar de tela`);
+  await vigiarEnvios(page);
+  let ultimos: string[] = [];
+  await achar(async () => {
+    const agora = await page
+      .evaluate(() => [...((window as unknown as { __enviosDoTreino?: Set<string> }).__enviosDoTreino ?? [])])
+      .catch(() => null);
+    if (agora === null) return null; // a página está trocando: pergunta de novo
+    ultimos = agora;
+    return agora.length === 0 ? true : null;
+  }, "o fim do que a tela ainda envia antes de trocar de tela").catch((e: Error) => {
+    throw new Error(`${e.message}: ${ultimos.map((x) => x.replace(/ #\w+$/, "")).join(", ")}`);
+  });
 }
 
 /** Executa UM passo. `fazer` usa o executor do id (sem executor: o teste reprova). */
 export async function executarPasso(page: Page, passo: Passo, executores: Record<string, Executor>) {
-  vigiarEnvios(page);
+  await vigiarEnvios(page);
   const onde = () => escopo(page);
   if ("abrir" in passo) {
     await esperarEnvios(page);
@@ -127,7 +164,7 @@ export async function executarPasso(page: Page, passo: Passo, executores: Record
       return o
         .locator('tr, li, article, [role="row"], [role="listitem"]')
         .filter({ hasText: passo.linha })
-        .filter({ has: page.getByRole("button", { name: new RegExp(escapar(passo.tocar)) }) })
+        .filter({ has: page.getByRole("button", { name: nomeComPalavrasInteiras(passo.tocar) }) })
         .last();
     };
     await (await alvoTocavel(base, passo.tocar)).click();

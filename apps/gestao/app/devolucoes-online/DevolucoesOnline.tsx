@@ -25,7 +25,7 @@ import {
   type PedidoOnlineParaCancelar,
 } from "@erp/dominio/loja-estorno";
 import { textoDosCentavos } from "@erp/dominio/produtos";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo, Grupo, OpcaoDoGrupo } from "../Campo";
 import { formatarDataHora } from "../formatar";
@@ -50,11 +50,12 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
+  usarPagina,
 } from "../lista-padrao";
 import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 const ID_DA_LISTA = "lista-de-devolucoes";
-const POR_PAGINA = 50;
 const VISOES = ["a_devolver", "falhou", "devolvidas", "todas"] as const;
 type VisaoDasDevolucoes = (typeof VISOES)[number];
 const NOME_DA_VISAO: Record<VisaoDasDevolucoes, string> = { a_devolver: "Para devolver", falhou: "Com falha ou a conferir", devolvidas: "Devolvidas", todas: "Todas" };
@@ -97,7 +98,6 @@ export function DevolucoesOnline({ usuarioId }: { usuarioId: number }) {
   const [aviso, setAviso] = useState("");
   const [busca, setBusca] = useState("");
   const [forma, setForma] = useState("");
-  const [pagina, setPagina] = useState(1);
   const [aberta, setAberta] = useState<number | null>(null);
   const [cancelando, setCancelando] = useState(false);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`devolucoes-online.${usuarioId}`, PADRAO, validar);
@@ -150,17 +150,10 @@ export function DevolucoesOnline({ usuarioId }: { usuarioId: number }) {
     { id: "falhas", titulo: "Falhas", alinhar: "fim", celula: (d) => <span className="lp-numero" title={nomeDoErroDaDevolucao(d.erro) ?? undefined}>{d.falhas}</span>, ordenar: (d) => d.falhas },
     { id: "criada", titulo: "Desde", celula: (d) => formatarDataHora(d.criadaEm), ordenar: (d) => d.criadaEm },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const chaveDoFiltro = JSON.stringify([busca, forma, periodo, visao, prefs.ordem]);
-  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
-  if (filtroAnterior !== chaveDoFiltro) {
-    setFiltroAnterior(chaveDoFiltro);
-    setPagina(1);
-  }
-  const paginaValida = Math.min(pagina, Math.max(1, Math.ceil(linhas.length / POR_PAGINA)));
-  const daPagina = linhas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const { daPagina, paginacao } = usarPagina(linhas, chaveDoFiltro);
   const propsDaLinha = (d: DevolucaoOnline) => ({ "data-testid": `devolucao-${d.id}` });
   const filtrando = !!(busca.trim() || forma);
   const vazio = !lista
@@ -200,10 +193,7 @@ export function DevolucoesOnline({ usuarioId }: { usuarioId: number }) {
       <BarraDaLista
         direita={
           !celular && (
-            <BotaoColunas
-              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-            />
+            <BotaoColunas {...botaoColunas} />
           )
         }
       >
@@ -283,7 +273,7 @@ export function DevolucoesOnline({ usuarioId }: { usuarioId: number }) {
               linhaAberta={aberta}
               propsDaLinha={propsDaLinha}
             />
-            <Paginacao pagina={paginaValida} total={linhas.length} porPagina={POR_PAGINA} nome={["devolução", "devoluções"]} aoMudar={setPagina} />
+            <Paginacao {...paginacao} nome={["devolução", "devoluções"]} />
           </div>
         )}
       </EstadoDaLista>

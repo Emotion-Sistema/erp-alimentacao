@@ -222,6 +222,8 @@ type LinhaAberta = { id: number; tipo: PedidoAbertoDaLista["tipo"]; mesa: string
 
 /**
  * Contagens de um conjunto de pedidos abertos da unidade (enviados, esperando, total enviado).
+ * Os abertos vêm da lista curta que o banco mantém (pedido_aberto, migração 0149), sem percorrer o histórico; quem diz se o
+ * pedido terminou continua sendo o pedido_fim.
  * Primeiro os abertos (poucos), depois o filtro de quem pede: numa consulta só, o "abriu ou lançou item" fazia o banco
  * juntar os itens de todos os pedidos já feitos. O limite de 300 fica DEPOIS do filtro: antes dele, com mais de 300
  * abertos, a pessoa perdia os seus (o teste pedidos-abertos-limite fotografa).
@@ -230,7 +232,7 @@ async function abertosDaUnidade(db: Banco, unidadeId: number, filtro: ReturnType
   return (
     await sql<LinhaAberta>`
       WITH abertos AS MATERIALIZED (
-        SELECT a.id, a.tipo, a.mesa, a.nome, a.aberto_em, a.aberto_por FROM pedido a
+        SELECT a.id, a.tipo, a.mesa, a.nome, a.aberto_em, a.aberto_por FROM pedido_aberto l JOIN pedido a ON a.id = l.pedido_id
         WHERE a.unidade_id = ${unidadeId} AND a.canal = 'loja' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = a.id)
       )
       SELECT p.id, p.tipo, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por,

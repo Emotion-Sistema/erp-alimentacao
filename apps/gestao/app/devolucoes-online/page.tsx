@@ -3,7 +3,6 @@ import { carregarAtor } from "../sessao-servidor";
 import { DevolucoesOnline } from "./DevolucoesOnline";
 // A janela (gaveta) e a base visual dos cadastros (decisão 0012); a lista de passos usa o histórico das notas.
 import "../cadastros/ingredientes.css";
-import "../cadastros/horarios/horarios.css";
 import "../cadastros/cadastros-lista.css";
 import "../notas-fiscais/notas-fiscais.css";
 

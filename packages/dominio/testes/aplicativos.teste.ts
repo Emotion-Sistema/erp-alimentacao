@@ -3,7 +3,7 @@
  * propósito: mudar o que um cargo vê exige mudar o código e este teste no mesmo PR.
  */
 import { describe, expect, it } from "vitest";
-import { ACOES, ACOES_FINANCEIRAS, APLICATIVOS, CARGOS, aplicativosDoCargo, itensDaBarra, itensVisiveis, pode, type Cargo } from "../src/index";
+import { ACOES, ACOES_FINANCEIRAS, APLICATIVOS, CARGOS, ITENS_DO_MENU_AGRUPADO, aplicativosDoCargo, itensDaBarra, itensVisiveis, pode, temAcaoDoItem, usaMenuAgrupado, type Cargo } from "../src/index";
 
 const ESPERADO: Record<Cargo, string[]> = {
   dono: ["caixa", "atendimento", "producao", "estoque", "gestao", "cadastros", "financeiro"],
@@ -77,6 +77,48 @@ describe("aplicativos por cargo", () => {
     expect(cadastros.indexOf("/cadastros/fichas")).toBe(cadastros.indexOf("/cadastros/produtos") + 1);
     for (const c of ["dono", "gerente_geral", "supervisor", "financeiro", "cozinheira"] as const) expect(itens("cadastros", c)).toContain("/cadastros/fichas");
     for (const c of ["atendente", "caixa", "auxiliar_cozinha", "motoboy", "contador"] as const) expect(itensVisiveis(APLICATIVOS.find((a) => a.codigo === "cadastros")!, c)).toEqual([]);
+  });
+
+  // Faxina, item 63: um catálogo só. As telas da Gestão vêm do menu agrupado; os aplicativos de função são escritos à mão.
+  const CADASTROS = ["/cadastros", "/cadastros/embalagens", "/cadastros/fornecedores", "/cadastros/produtos", "/cadastros/fichas", "/cadastros/adicionais", "/cadastros/categorias", "/configuracoes"];
+  const MENU_DE_FUNCAO: Partial<Record<Cargo, Record<string, string[]>>> = {
+    financeiro: {
+      estoque: ["/estoque/materiais", "/estoque/custos"],
+      cadastros: CADASTROS,
+      financeiro: ["/financeiro", "/financeiro/faturas", "/financeiro/motoboys", "/financeiro/faturamento", "/relatorios/vendas", "/consumo-funcionarios", "/fechamentos-do-caixa", "/cofre", "/financeiro/contabil", "/notas-fiscais", "/devolucoes-online"],
+    },
+    atendente: { atendimento: ["/atendimento", "/atendimento/novo-pedido", "/atendimento/pedidos", "/historico"] },
+    caixa: { caixa: ["/caixa", "/caixa/mesas", "/historico", "/caixa/receber", "/caixa/funcionario", "/caixa/motoboys", "/notas-fiscais"] },
+    cozinheira: { producao: ["/producao"], estoque: ["/estoque"], cadastros: CADASTROS },
+    auxiliar_cozinha: { producao: ["/producao"] },
+    motoboy: { entregas: ["/entregas"] },
+    contador: { financeiro: ["/financeiro/contabil", "/notas-fiscais"] },
+  };
+
+  it("menu inteiro de cada cargo sem menu agrupado (tabela escrita à mão)", () => {
+    expect(Object.keys(MENU_DE_FUNCAO)).toEqual(CARGOS.filter((c) => !usaMenuAgrupado(c)));
+    for (const [cargo, menu] of Object.entries(MENU_DE_FUNCAO))
+      expect(Object.fromEntries(aplicativosDoCargo(cargo).map((a) => [a.codigo, itensVisiveis(a, cargo).map((i) => i.caminho)])), cargo).toEqual(menu);
+  });
+
+  it("nenhum cargo sem menu agrupado tem a ação de uma tela que não aparece para ele", () => {
+    // Hoje e Alertas são de todos: abrem pela marca e pelo sino do topo.
+    for (const cargo of CARGOS.filter((c) => !usaMenuAgrupado(c))) {
+      const noMenu = new Set(aplicativosDoCargo(cargo).flatMap((a) => itensVisiveis(a, cargo).map((i) => i.caminho)));
+      expect(ITENS_DO_MENU_AGRUPADO.filter((i) => temAcaoDoItem(cargo, i.acao) && !noMenu.has(i.caminho)).map((i) => i.caminho), cargo).toEqual(["/", "/avisos"]);
+    }
+  });
+
+  it("a Gestão tem o Resumo e as telas do menu agrupado que nenhum aplicativo de função tem, com o mesmo nome e a mesma ação", () => {
+    const gestao = APLICATIVOS.find((a) => a.codigo === "gestao")!;
+    expect(gestao.itens.map((i) => i.caminho)).toEqual([
+      "/gestao", "/empresas", "/convenios", "/clube", "/clube/entradas", "/clube/membros", "/site", "/site/almoco", "/site/equipe", "/site/visitas",
+      "/funcionarios", "/comunicados", "/alteracoes", "/auditoria",
+    ]);
+    for (const i of gestao.itens.slice(1)) expect(ITENS_DO_MENU_AGRUPADO).toContainEqual(i);
+    // Tela do menu agrupado que pede uma de várias ações não cabe no aplicativo sozinha: precisa estar num de função.
+    const nosApps = new Set(APLICATIVOS.flatMap((a) => a.itens.map((i) => i.caminho)));
+    expect(ITENS_DO_MENU_AGRUPADO.filter((i) => !nosApps.has(i.caminho)).map((i) => i.caminho)).toEqual(["/", "/avisos"]);
   });
 
   it("Atendimento: Novo pedido no menu e no botão grande do celular, sem repetir na barra", () => {

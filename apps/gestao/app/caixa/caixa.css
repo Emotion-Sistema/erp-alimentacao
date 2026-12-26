@@ -51,7 +51,7 @@
  * (decisão 0012); a identidade é a da parte 1: um laranja só por área, situações com a palavra, gaveta à direita (no
  * celular, folha de baixo), carregando, vazio e erro com "Tentar de novo". Só variáveis do tema.
  * ========================================================================================== */
-.cx-tela { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-4); min-width: 0; }
+.cx-tela { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-3); min-width: 0; }
 .cx-tela > * { margin: 0; min-width: 0; }
 .cx-nota { margin: 0; color: var(--cor-texto-suave); font-size: 0.8125rem; }
 .cx-tela .ajuda__todos { margin: 0; }
@@ -61,7 +61,7 @@
 .casca .cx-acoes .erp-botao { display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); }
 
 /* ---------- Caixa fechado: os 3 passos à esquerda e o resumo fixo à direita ---------- */
-.cx-abrir { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); gap: var(--espaco-4); align-items: start; min-width: 0; }
+.cx-abrir { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); gap: var(--espaco-3); align-items: start; min-width: 0; }
 .cx-abrir__passos { display: grid; gap: var(--espaco-3); min-width: 0; }
 .cx-abrir__passos > * { margin: 0; min-width: 0; }
 .casca .cx-passo { display: grid; gap: var(--espaco-3); }

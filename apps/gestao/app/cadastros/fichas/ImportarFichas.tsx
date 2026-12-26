@@ -19,7 +19,7 @@ import type { FichaDaPlanilha, ResultadoDaImportacao } from "@erp/dominio";
 import { letraDaColuna } from "@erp/dominio/importar";
 import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo, Marcador } from "../../Campo";
-import { JanelaModal, usarPedirFechar } from "../JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { BotaoCorrigir, CorrecoesFeitas, CorrigirLinha, baixarCsv, juntarCorrecoes, nomeDaCorrigida, paraEnviar, type ColunaParaCorrigir, type CorrecaoFeita } from "../importar/CorrigirNoPainel";
 import { TC } from "../importar/textos";
 import { TF } from "./textos";

@@ -19,7 +19,7 @@ import Link from "next/link";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { arrumarConteudo, MODELOS, NOTA_MAX, secoesDoModelo, type Campos, type ConteudoQualquer, type ConferenciaDoSite } from "@erp/dominio/site-cms";
 import type { CatalogoDoCardapio, FotoDaBiblioteca, PaginaDoSiteAberta, PedidoDePublicacao, PublicacaoDoSite, VersaoDoSite } from "@erp/dominio";
-import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, AreaDeTexto, Campo, Marcador } from "../../Campo";
 import { formatarDataHora } from "../../formatar";

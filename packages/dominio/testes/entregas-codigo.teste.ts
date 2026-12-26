@@ -57,6 +57,7 @@ import {
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, conferenciaDoWorker, bancoDeTeste, passarSegundoFator, prepararDados, telefoneDeTeste } from "./apoio";
 import { exigeSegundoFator } from "../src/permissoes";
 
@@ -146,16 +147,6 @@ afterAll(async () => {
   await Promise.all([loja.destroy(), app.destroy(), worker.destroy()]);
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** O pedido de entrega pago pela loja, pronto na cozinha e levado ao caixa pelo atendente. */
 async function pedidoNoCaixa() {

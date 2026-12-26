@@ -21,7 +21,7 @@ import { NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA } from "@erp/dominio
 import { chamar } from "../../chamar";
 import { AjudaRecolhida } from "../../Campo";
 import { horaNaLoja } from "../../formatar";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { PainelDoPix } from "./PainelDoPix";
 import { ClubeNaComanda } from "../../atendimento/novo-pedido/ClubeNaComanda";
 import { ContextoDoRodape } from "./rodape-da-gaveta";

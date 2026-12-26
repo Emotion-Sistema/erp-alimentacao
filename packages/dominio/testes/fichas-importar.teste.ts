@@ -5,7 +5,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Banco } from "@erp/banco";
-import { ErroDeRegra, importarFichas, salvarCategoria, salvarIngrediente, salvarProduto, verFicha, type Ator } from "../src/index";
+import { importarFichas, salvarCategoria, salvarIngrediente, salvarProduto, verFicha, type Ator } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -27,16 +28,6 @@ const CAB = "ficha;tipo;rende;unidade do rendimento;porcao;unidade da porcao;tem
 const csv = (linhas: string[]) => ({ nome: `fichas-${s}.csv`, conteudo: Buffer.from([CAB, ...linhas].join("\n"), "utf8").toString("base64") });
 const importar = (linhas: string[], aplicar: boolean, criarIngredientes = false, quem: Ator = gerente) =>
   importarFichas(db, quem, { arquivo: csv(linhas), aplicar, criarIngredientes });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 describe("importar fichas", () => {
   it("confere sem gravar; grava tudo; o mesmo arquivo de novo não cria versão", async () => {
