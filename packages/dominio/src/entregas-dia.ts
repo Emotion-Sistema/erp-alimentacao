@@ -20,14 +20,10 @@ import { MOTIVOS_DO_PROBLEMA, NOME_DO_PROBLEMA, PROBLEMA_REPETIDO_MIN, type MeuD
 import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar" | "entregas.proprias") {
   const quem = await exigir(db, ator, acao, { tipo: "entrega" });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");

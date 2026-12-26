@@ -443,7 +443,49 @@ export function exigeSegundoFator(cargos: readonly string[]): boolean {
  * Quem entra com o código do aplicativo autenticador, para as mensagens da tela ("sócio investidor, administrador, ... e
  * contador externo"): sai de CARGOS_COM_SEGUNDO_FATOR, nunca escrito à mão (revisão do PR 473, B1).
  */
-export const QUEM_TEM_SEGUNDO_FATOR: string = (() => {
-  const nomes = CARGOS_COM_SEGUNDO_FATOR.map((c) => NOME_DO_CARGO[c].charAt(0).toLowerCase() + NOME_DO_CARGO[c].slice(1));
+export const QUEM_TEM_SEGUNDO_FATOR: string = nomesDosCargos(CARGOS_COM_SEGUNDO_FATOR);
+
+/** "sócio investidor, administrador e financeiro": os nomes dos cargos, em minúscula, para uma frase. */
+function nomesDosCargos(cargos: readonly Cargo[]): string {
+  const nomes = cargos.map((c) => NOME_DO_CARGO[c].charAt(0).toLowerCase() + NOME_DO_CARGO[c].slice(1));
   return nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : (nomes[0] ?? "");
-})();
+}
+
+/**
+ * O contador é de uma empresa terceirizada contratada, não é funcionário (responsável, 26/12/2026; decisão 0041, item 9):
+ * não tem desconto nem conta de funcionário, e o cargo de contador não fica junto com outro cargo (quem tem outro cargo é
+ * funcionário). O cadastro dele é só o acesso ao sistema, com o cargo de contador.
+ */
+export const CARGO_DO_CONTADOR_EXTERNO = "contador" satisfies Cargo;
+
+/** A pessoa tem o cargo de contador (com ou sem outro cargo, de dado antigo): não é funcionário. */
+export function ehContadorExterno(cargos: readonly string[]): boolean {
+  return cargos.includes(CARGO_DO_CONTADOR_EXTERNO);
+}
+
+/**
+ * Dar `cargo` a quem tem `atuais` juntaria o cargo de contador com outro cargo (recusado: o contador não é funcionário,
+ * decisão 0041, item 9). Vale para os dois lados: o contador não ganha outro cargo, e quem tem outro cargo não ganha o de
+ * contador. Usado no cadastro (`darCargo`) e nas pessoas de teste.
+ */
+export function juntaCargoComContador(atuais: readonly string[], cargo: string): boolean {
+  return cargo === CARGO_DO_CONTADOR_EXTERNO ? atuais.some((c) => c !== CARGO_DO_CONTADOR_EXTERNO) : ehContadorExterno(atuais);
+}
+
+/**
+ * Dos cargos com segundo fator, quem usa a conta de funcionário (comprar e pagar depois) com a senha e os 6 números do
+ * celular: só o financeiro (decisão 0041, item 9). Sócios, administrador e programador continuam sem a conta (decisões
+ * 0061 e 0062, H5); o contador não é funcionário.
+ */
+export const CARGOS_DA_CONTA_COM_CODIGO: readonly Cargo[] = ["financeiro"];
+
+/** Quem digita o código do celular no desconto de funcionário: os cargos com segundo fator, menos o contador (sem desconto). */
+export const QUEM_DIGITA_O_CODIGO_NO_DESCONTO: string = nomesDosCargos(CARGOS_COM_SEGUNDO_FATOR.filter((c) => c !== CARGO_DO_CONTADOR_EXTERNO));
+
+/** Quem digita o código do celular na conta de funcionário (CARGOS_DA_CONTA_COM_CODIGO). */
+export const QUEM_DIGITA_O_CODIGO_NA_CONTA: string = nomesDosCargos(CARGOS_DA_CONTA_COM_CODIGO);
+
+/** Quem tem segundo fator e ainda não usa a conta de funcionário (para a mensagem da recusa). */
+export const QUEM_NAO_USA_A_CONTA: string = nomesDosCargos(
+  CARGOS_COM_SEGUNDO_FATOR.filter((c) => c !== CARGO_DO_CONTADOR_EXTERNO && !CARGOS_DA_CONTA_COM_CODIGO.includes(c)),
+);

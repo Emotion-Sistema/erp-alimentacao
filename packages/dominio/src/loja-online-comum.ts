@@ -3,8 +3,8 @@
  * gestão e pelo servidor (`@erp/dominio/loja-online`). Dinheiro sempre em centavos inteiros.
  *
  * O que vale é sempre a conta do SERVIDOR (`revisarPedidoOnline`): a loja do cliente só mostra o que o servidor devolve.
- * Nesta etapa não há pagamento: o pedido online não vai para a cozinha nem baixa estoque (isso é da E27, depois da
- * confirmação autenticada do provedor de pagamento).
+ * O pagamento é da E27 (loja-pagamento-comum.ts): o pedido pago online só vai para a cozinha, com a baixa do estoque,
+ * depois da confirmação autenticada do provedor.
  */
 import type { ItemDoCardapio } from "./cardapio-comum";
 import type { PremioNoPedido } from "./clube-premios-comum";
@@ -174,17 +174,6 @@ export type ItemNoCarrinho = {
   para?: "titular" | "outra";
 };
 export type EnderecoDeEntrega = { bairroId: number; rua: string; numero: string; complemento?: string; referencia?: string; cep?: string };
-export type PedidoOnlineParaRevisar = {
-  chave: string;
-  receber: FormaDeReceber;
-  itens: ItemNoCarrinho[];
-  bairroId?: number;
-  endereco?: Omit<EnderecoDeEntrega, "bairroId">;
-  /** Quem pede sem conta (identificação leve, RC-08). Com a conta logada, não precisa. */
-  cliente?: { nome: string; telefone: string };
-  /** Prêmios do Clube trocados por pontos (parte 4 da 0072): só o id; 1 unidade cada. */
-  premios?: { premioId: number }[];
-};
 
 export type ItemRevisado = {
   /** Posição no carrinho (a loja do cliente casa a linha dela com esta). */

@@ -6,6 +6,7 @@
  * nome na lista), quem paga (a pessoa na hora ou a empresa na fatura do mês), o limite (por dia ou mês, em valor ou
  * quantidade, ou sem limite) e os canais. Cada mudança é uma versão nova; o pedido guarda a versão que valeu.
  */
+import { parteEmCentavos, reais } from "./dinheiro-comum";
 import { cnpjValido } from "./empresas-comum";
 
 export const IDENTIFICACOES = ["cpf", "codigo", "lista"] as const;
@@ -171,13 +172,10 @@ export function normalizarNome(v: string): string {
     .trim();
 }
 
-/** Percentual com arredondamento de meio centavo para cima (a mesma conta do desconto do caixa). */
-const parte = (centavos: number, porcento: number) => Math.floor((centavos * porcento + 50) / 100);
-
 /** O desconto do convênio sobre o valor dos itens que valem (nunca mais do que eles). */
 export function descontoDoConvenio(elegivelCentavos: number, d: DescontoDoConvenio): number {
   if (elegivelCentavos <= 0) return 0;
-  return Math.min(elegivelCentavos, d.tipo === "porcento" ? parte(elegivelCentavos, d.porcento) : d.valorCentavos);
+  return Math.min(elegivelCentavos, d.tipo === "porcento" ? parteEmCentavos(elegivelCentavos, d.porcento) : d.valorCentavos);
 }
 
 /** O canal do convênio a partir do pedido (mesa vira salão; pedido de delivery vira delivery). */
@@ -219,15 +217,16 @@ export function textoDosDias(dias: readonly number[]): string {
   return ord.map((d) => DIAS_CURTOS[d]).join(", ");
 }
 
-const reaisSimples = (c: number) => `R$ ${Math.floor(c / 100).toLocaleString("pt-BR")},${String(c % 100).padStart(2, "0")}`;
-
-export const textoDoDesconto = (d: DescontoDoConvenio) => (d.tipo === "porcento" ? `${d.porcento}% de desconto` : `${reaisSimples(d.valorCentavos)} de desconto por compra`);
+export const textoDoDesconto = (d: DescontoDoConvenio) => (d.tipo === "porcento" ? `${d.porcento}% de desconto` : `${reais(d.valorCentavos)} de desconto por compra`);
 
 export function textoDoLimite(l: LimiteDoConvenio | null): string {
   if (!l) return "Sem limite";
   const quando = l.periodo === "dia" ? "por dia" : "por mês";
-  return l.tipo === "valor" ? `Até ${reaisSimples(l.valor)} ${quando}, por pessoa` : `Até ${l.valor} ${l.valor === 1 ? "compra" : "compras"} ${quando}, por pessoa`;
+  return l.tipo === "valor" ? `Até ${reais(l.valor)} ${quando}, por pessoa` : `Até ${l.valor} ${l.valor === 1 ? "compra" : "compras"} ${quando}, por pessoa`;
 }
+
+/** Só a primeira letra: no texto inteiro, o "R$" do valor virava "r$". */
+const comMinuscula = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 
 /** Resumo de uma versão em uma linha (histórico). */
 export function resumoDasRegras(r: RegrasDoConvenio, nomesDasCategorias: string[] = []): string {
@@ -238,7 +237,7 @@ export function resumoDasRegras(r: RegrasDoConvenio, nomesDasCategorias: string[
     `${oque}, ${textoDosDias(r.dias)}${hora}`,
     `identificação: ${NOME_DA_IDENTIFICACAO[r.identificacao].toLowerCase()}`,
     r.quemPaga === "empresa" ? "a empresa paga na fatura" : "a pessoa paga na hora",
-    textoDoLimite(r.limite).toLowerCase(),
+    comMinuscula(textoDoLimite(r.limite)),
     r.canais.map((c) => NOME_DO_CANAL_DO_CONVENIO[c].toLowerCase()).join(", "),
     r.canais.includes("delivery") ? `loja online: ${r.unidadesOnline} ${r.unidadesOnline === 1 ? "unidade" : "unidades"} por pedido` : "",
     r.ativo ? "" : "suspenso",

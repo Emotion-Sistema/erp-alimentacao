@@ -269,6 +269,40 @@
 .balcao-lista__cab > :first-child { flex: 1; }
 @media (max-width: 40rem) { .balcao-lista__cab { display: none; } }
 
+/* ---------- Aviso rápido, com Desfazer (AvisoComDesfazer.tsx) ----------
+ * Aqui, e não no estilo de uma tela, porque telas de várias áreas o usam: em Comunicados, aberta direto, ele saía sem estilo
+ * no fim da página. */
+.emb-toast__regiao { position: fixed; left: 0; right: 0; bottom: var(--espaco-4); z-index: 30; display: flex; justify-content: center; padding: 0 var(--espaco-4); pointer-events: none; }
+.emb-toast {
+  pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); width: min(34rem, 100%);
+  padding: var(--espaco-3) var(--espaco-3) var(--espaco-3) var(--espaco-4); background: var(--cor-cartao); color: var(--cor-texto);
+  border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-sucesso); border-radius: var(--raio); box-shadow: var(--sombra-3);
+  animation: emb-subir 0.2s ease-out;
+}
+.emb-toast > .erp-icone { color: var(--cor-sucesso); }
+.emb-toast--perigo { border-left-color: var(--cor-perigo); }
+.emb-toast--perigo > .erp-icone { color: var(--cor-perigo); }
+.emb-toast__texto { flex: 1 1 12rem; font-weight: var(--peso-forte); overflow-wrap: anywhere; }
+/* "Desfazer" e o fechar do aviso rápido: botões claros, sem borda grossa nem letra laranja (conferência final). */
+.emb-toast__botao, .emb-toast__fechar {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); min-height: 44px; min-width: 44px;
+  padding: 0 var(--espaco-3); background: var(--cor-superficie); border: 0; border-radius: var(--raio-controle, 10px);
+  color: var(--cor-texto); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
+  transition: background-color var(--transicao);
+}
+.emb-toast__botao:hover { background: var(--cor-superficie-forte, var(--cor-superficie)); }
+.emb-toast__botao:focus-visible, .emb-toast__fechar:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.emb-toast__fechar { background: transparent; color: var(--cor-texto-suave); padding: 0; }
+.emb-toast__fechar:hover { background: var(--cor-superficie); }
+@media (min-width: 64rem) {
+  .emb-toast__regiao { justify-content: flex-end; padding-right: var(--espaco-5); }
+  .emb-toast { width: min(26rem, 100%); }
+}
+@keyframes emb-subir {
+  from { transform: translateY(1rem); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .emb-toast { animation: none; } }
 /* Aviso rápido ("Desfazer"): embaixo, no meio da tela, para não cobrir as ações das linhas (à direita). */
 .casca .emb-toast__regiao { justify-content: center; padding-right: var(--espaco-4); }
 .casca .emb-toast { border: 0; border-left: 3px solid var(--cor-sucesso); border-radius: var(--raio-controle); box-shadow: var(--sombra-3); font-size: 0.875rem; }
@@ -288,19 +322,9 @@
   html:has(.barra) { scroll-padding-bottom: 120px; }
 }
 
-/* Itens (ItemDeLista) dentro da lista viram linhas, como no protótipo (ex.: Ingredientes). */
+/* Itens dentro da lista viram linhas, como no protótipo (ex.: Ingredientes). */
 .casca .balcao-lista > .lista-simples > li { margin: 0; border-bottom: 1px solid var(--cor-linha); }
 .casca .balcao-lista > .lista-simples > li:last-child { border-bottom: 0; }
-.casca .balcao-lista .erp-item { gap: var(--espaco-2); padding: var(--espaco-3) 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
-.casca .balcao-lista .erp-item__titulo { font-family: inherit; font-size: 0.9375rem; }
-.casca .balcao-lista .erp-item__cabeca { justify-content: flex-start; }
-.casca .balcao-lista .erp-item__corpo { gap: var(--espaco-2); padding-top: 0; border-top: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
-.casca .balcao-lista .erp-item__acoes { padding-top: 0; border-top: 0; }
-@media (min-width: 64rem) {
-  .casca .balcao-lista .erp-item { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--espaco-4); }
-  .casca .balcao-lista .erp-item > :not(.erp-item__acoes) { grid-column: 1; }
-  .casca .balcao-lista .erp-item__acoes { grid-column: 2; grid-row: 1 / span 2; }
-}
 /* Resumo dentro da linha: dados numa linha só, rótulos e título da seção só para o leitor de tela. */
 .casca .balcao-lista .erp-ficha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-4); }
 .casca .balcao-lista .erp-dado { display: flex; align-items: center; gap: var(--espaco-1); }
@@ -308,5 +332,3 @@
 .casca .balcao-lista .erp-dado__rotulo,
 .casca .balcao-lista .erp-secao__titulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .casca .balcao-lista .erp-secao { gap: 0; margin: 0; padding: 0; border: 0; }
-.casca .balcao-lista .erp-item__acoes { flex-wrap: wrap; }
-.casca .balcao-lista .erp-item__acoes > * { flex: 0 0 auto; width: auto; }

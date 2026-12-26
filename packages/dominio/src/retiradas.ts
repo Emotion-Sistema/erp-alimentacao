@@ -24,6 +24,7 @@ import { recusarPedidoOnline } from "./pedidos";
 import { JANELA_HORAS } from "./producao-entrega";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 /** Cargos que tocam Peguei e Entregue (ação exclusiva da matriz: atendente e motoboy). */
@@ -35,12 +36,6 @@ export const SUBIR_DEPOIS_S = 60;
 
 export const MODOS_DE_RECEBER = ["junto", "partes"] as const;
 export type ModoDeReceber = (typeof MODOS_DE_RECEBER)[number];
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 async function daUnidade(db: Banco, ator: Ator | null, acao: "pedidos.lancar" | "pedidos.marcar_entregue") {
   const quem = await exigir(db, ator, acao, { tipo: "pedido" });

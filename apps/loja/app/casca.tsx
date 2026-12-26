@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CascaPublica, EmConstrucao } from "@erp/interface";
+import { CascaPublica } from "@erp/interface";
 
 export const LINKS = [
   { href: "/cardapio", texto: "Cardápio" },
@@ -18,23 +18,5 @@ export function Casca({
     <CascaPublica nome="E-MOTION" links={LINKS} atual={atual}>
       {children}
     </CascaPublica>
-  );
-}
-
-export function Provisoria({
-  caminho,
-  titulo,
-  etapa,
-  oQueVem,
-}: {
-  caminho: string;
-  titulo: string;
-  etapa: string;
-  oQueVem: string;
-}) {
-  return (
-    <Casca atual={caminho}>
-      <EmConstrucao titulo={titulo} etapa={etapa} oQueVem={oQueVem} />
-    </Casca>
   );
 }

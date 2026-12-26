@@ -18,6 +18,7 @@ import { ErroDeRegra } from "./erros";
 import { areasDoAtor, exigirEntradaVisivel, registrarSaldoInicialDaPlanilha } from "./estoque";
 import { q4, textoQ4 } from "./estoque-comum";
 import { Fracao } from "./fichas-comum";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { LIMITE_DE_BYTES, letraDaColuna } from "./importar-comum";
 import { aplicarCorrecoes, assinaturaDasCorrecoes, correcoesQueValem, esquemaCorrecoes, limitadorDeCelulas, tabelaParaDevolver, type CelulasDevolvidas } from "./planilha-corrigir";
 import { lerArquivoDePlanilha } from "./planilha-ler";
@@ -321,7 +322,7 @@ export async function importarSaldoInicial(db: Banco, ator: Ator | null, dados: 
   const anterior = await db
     .selectFrom("estoque_movimento as m")
     .innerJoin("usuario as u", "u.id", "m.autor_id")
-    .select([sql<string>`to_char(m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'), 'DD/MM/YYYY')`.as("dia"), "u.nome"])
+    .select([sql<string>`to_char(m.criado_em AT TIME ZONE ${FUSO_DA_LOJA}, 'DD/MM/YYYY')`.as("dia"), "u.nome"])
     .where("m.tipo", "=", "saldo_inicial")
     .orderBy("m.id", "desc")
     .limit(1)

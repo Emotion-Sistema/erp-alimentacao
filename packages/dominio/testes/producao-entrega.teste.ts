@@ -204,6 +204,32 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     expect((await alertas()).rows).toEqual(linhas);
   });
 
+  it("o alerta e a fila da tela dizem o nome da mesa como na comanda (o número escolhido pela casa), nunca o código guardado", async () => {
+    const u = await outraUnidade("Filial M");
+    // A casa trocou o número da mesa m7 para 21; a m9 (o Mesão) continua com o número de fábrica.
+    await sql`INSERT INTO mesa_numero (unidade_id, codigo, numero, atualizado_por) VALUES (${u}, 'm7', 21, ${gerente.usuarioId})`.execute(db);
+    const tickets: number[] = [];
+    const pedidos: number[] = [];
+    for (const [tipo, mesa] of [["mesa", "m7"], ["mesa", "m9"], ["balcao", null], ["retirada", null]] as const) {
+      const pedido = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, mesa, aberto_por) VALUES (${u}, ${tipo}, ${mesa}, ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+      const rodada = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pedido}, 1, ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+      pedidos.push(pedido);
+      tickets.push((await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodada}, ${chapa}) RETURNING id`.execute(db)).rows[0]!.id);
+    }
+    await repetirEAlertar(db, { agora: mais(await criadoEm(tickets.at(-1)!), ALERTAR_DEPOIS_S + 1) });
+    const aviso = await db.selectFrom("aviso").select("texto").where("unidade_id", "=", u).where("tipo", "=", TIPO_DO_ALERTA).executeTakeFirstOrThrow();
+    const [mesa21, mesao, balcao, retirada] = pedidos;
+    const t = `Chapa E ${sufixo}`;
+    expect(aviso.texto).toBe(
+      `4 pedidos não chegaram à tela da produção em ${ALERTAR_DEPOIS_S} segundos: Mesa 21 (pedido ${mesa21}), ${t}; Mesa 9 (Mesão) (pedido ${mesao}), ${t}; ` +
+        `Balcão (pedido ${balcao}), ${t}; Retirada (pedido ${retirada}), ${t}. Confira se o tablet está ligado e conectado; o sistema continua tentando.`,
+    );
+    // A tela da mesma unidade: o mesmo nome.
+    const tela = await cadastrarEstacao(db, gerente, { nome: `Tela M ${sufixo}` });
+    await sql`UPDATE estacao SET unidade_id = ${u} WHERE id = ${tela.id}`.execute(db);
+    expect((await filaDaEstacao(db, tela.token)).map((x) => x.rotulo)).toEqual(["Mesa 21", "Mesa 9 (Mesão)", "Balcão", "Retirada"]);
+  });
+
   it("ticket que nunca foi oferecido (worker parado) também alerta; alertas novos da unidade em 5 min entram no mesmo aviso", async () => {
     const u = await outraUnidade("Filial A");
     const [t1] = await ticketsNaUnidade(u, 1, false);
