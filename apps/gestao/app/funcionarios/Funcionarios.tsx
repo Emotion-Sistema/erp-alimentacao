@@ -46,10 +46,12 @@ import {
   Paginacao,
   TabelaPadrao,
   TopoDaLista,
+  semAcento,
   usarCelular,
   usarPreferenciaDaLista,
+  validadorDePreferencias,
   type ColunaDaLista,
-  type Ordem,
+  type PreferenciasDaLista,
 } from "../lista-padrao";
 import { TabelaDosCargos } from "./TabelaDosCargos";
 import { ChaveDoDesconto, SeloDoDesconto, type ChaveDoDescontoNaTela } from "./ChaveDoDesconto";
@@ -102,20 +104,9 @@ type Props = {
 };
 
 /** O que fica guardado neste aparelho, por pessoa. */
-type Preferencias = { visao: VisaoDeFuncionarios; escondidas: string[]; ordem: Ordem };
-const PADRAO: Preferencias = { visao: "todos", escondidas: ["codigo", "segundoFator"], ordem: null };
-function validarPreferencias(v: unknown): Preferencias | null {
-  if (!v || typeof v !== "object") return null;
-  const x = v as Partial<Preferencias>;
-  const visao = VISOES.includes(x.visao as VisaoDeFuncionarios) ? (x.visao as VisaoDeFuncionarios) : "todos";
-  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
-  const o = x.ordem as Ordem;
-  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
-  return { visao, escondidas, ordem };
-}
+const PADRAO: PreferenciasDaLista<VisaoDeFuncionarios> = { visao: "todos", escondidas: ["codigo", "segundoFator"], ordem: null };
+const validarPreferencias = validadorDePreferencias(VISOES, PADRAO);
 
-// Busca sem acento e sem maiúscula ("joao" acha "João").
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
 // ---------------------------------------------------------------- último acesso (no fuso da loja)
 
@@ -190,7 +181,7 @@ export function Funcionarios(props: Props) {
   const [pagina, setPagina] = useState(1);
   // Gaveta: "novo" (cadastro) ou o id da pessoa aberta.
   const [gaveta, setGaveta] = useState<"novo" | number | null>(null);
-  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`funcionarios.${usuarioId}`, PADRAO, validarPreferencias);
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`funcionarios.${usuarioId}`, PADRAO, validarPreferencias);
   const celular = usarCelular();
   const nomeDoCargo = useCallback((c: string) => cargos.find((x) => x.valor === c)?.texto ?? c, [cargos]);
 

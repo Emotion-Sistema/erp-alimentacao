@@ -59,10 +59,12 @@ import {
   Paginacao,
   TabelaPadrao,
   TopoDaLista,
+  semAcento,
   usarCelular,
   usarPreferenciaDaLista,
+  validadorDePreferencias,
   type ColunaDaLista,
-  type Ordem,
+  type PreferenciasDaLista,
 } from "../../lista-padrao";
 import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
 import type { Categoria } from "../horarios/contas";
@@ -78,20 +80,9 @@ type Dados = { lista: ListaDeProdutosDaGestao; categorias: Categoria[]; tipos: T
 type Linha = LinhaDaListaDeProdutos;
 
 /** O que fica guardado neste aparelho, por pessoa. */
-type Preferencias = { visao: VisaoDeProdutos; escondidas: string[]; ordem: Ordem };
-const PADRAO: Preferencias = { visao: "todos", escondidas: ["setor"], ordem: null };
-function validarPreferencias(v: unknown): Preferencias | null {
-  if (!v || typeof v !== "object") return null;
-  const x = v as Partial<Preferencias>;
-  const visao = VISOES_DE_PRODUTOS.includes(x.visao as VisaoDeProdutos) ? (x.visao as VisaoDeProdutos) : "todos";
-  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
-  const o = x.ordem as Ordem;
-  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
-  return { visao, escondidas, ordem };
-}
+const PADRAO: PreferenciasDaLista<VisaoDeProdutos> = { visao: "todos", escondidas: ["setor"], ordem: null };
+const validarPreferencias = validadorDePreferencias(VISOES_DE_PRODUTOS, PADRAO);
 
-// Busca sem acento e sem maiúscula ("pao" acha "Pão").
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const setorDe = (p: Produto) => (p.combo ? "combo" : p.tipoProducaoId === null ? "sem" : `t:${p.tipoProducaoId}`);
 
 /** Linha discreta embaixo do preço: delivery diferente, tamanhos e grupos (o mesmo texto do cartão de antes). */
@@ -131,7 +122,7 @@ export function ListaDeProdutos({ podeGerenciar, podeFiscal = false, usuarioId }
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set());
   const [emMassa, setEmMassa] = useState<{ lote: string | null; mensagem: string; ocupado: boolean } | null>(null);
   const [mudandoVende, setMudandoVende] = useState<number | null>(null);
-  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`produtos.${usuarioId}`, PADRAO, validarPreferencias);
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`produtos.${usuarioId}`, PADRAO, validarPreferencias);
   const celular = usarCelular();
   const avisar = useCallback((texto: string, extra: Partial<AvisoRapido> = {}) => setAviso({ id: ++numeroDoAviso, texto, ...extra }), []);
 
