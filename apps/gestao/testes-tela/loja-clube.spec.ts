@@ -249,6 +249,15 @@ test("cortesia de aniversário (H73): o botão só na retirada e na semana; pedi
     const hoje = consultar(`SELECT to_char(hoje_na_loja(), 'MM-DD')`);
     await pedirParaEntrar(page, cpfFicticio(), `1990-${hoje === "02-29" ? "02-28" : hoje}`, `Casa cortesia ${Date.now()}`);
     await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
+    // Sem nenhum pedido pago ainda (decisão do responsável de 26/12/2026, migração 0137): a conta não oferece a cortesia.
+    await expect(page.getByTestId("cortesia-na-conta")).toHaveCount(0);
+    // Um pedido pago e encerrado da conta (a comanda em que ela estava identificada), gravado direto no banco de teste de tela.
+    sql(`SET LOCAL session_replication_role = replica;
+      WITH c AS (SELECT conta_id FROM cliente_dados WHERE email = '${email}'), u AS (SELECT (SELECT id FROM unidade ORDER BY id LIMIT 1) AS unidade, (SELECT id FROM usuario ORDER BY id LIMIT 1) AS usuario),
+        p AS (INSERT INTO pedido (unidade_id, tipo, aberto_por) SELECT unidade, 'balcao', usuario FROM u RETURNING id),
+        k AS (INSERT INTO pedido_clube (pedido_id, conta_id, por, origem, ganha_pontos) SELECT p.id, c.conta_id, u.usuario, 'app', false FROM p, c, u RETURNING pedido_id)
+      INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT k.pedido_id, 'fechado', u.usuario FROM k, u`);
+    await page.reload();
     // A conta avisa da cortesia (pedir é no carrinho).
     await expect(page.getByTestId("cortesia-na-conta")).toContainText("Feliz aniversário! Você pode pedir 35 pontos de cortesia até");
     expect(consultar(`SELECT count(*) FROM clube_ponto_movimento m JOIN cliente_dados d ON d.conta_id = m.conta_id WHERE d.email = '${email}'`)).toBe("0");
