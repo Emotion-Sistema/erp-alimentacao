@@ -14,22 +14,11 @@
  * O comportamento (quem reconta, quando a conferência sai) está em packages/dominio/testes/sangria-cega.teste.ts.
  * As migrações que vieram depois da 0085 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
-import { copiarDoMolde } from "../src/molde-de-teste";
+import { describe, expect, it } from "vitest";
+import { bancoDaMigracao } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0085_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
+const { q, ida, volta } = bancoDaMigracao("0085");
 
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const REGRAS = ["caixa_envelope_recontagem_regra()", "caixa_conferencia_outro()"];
 const NOVAS = [
   "caixa_sessao_anterior(integer)",
@@ -51,47 +40,6 @@ const NOVAS = [
 const regras = async () => q<{ f: string; def: string }>("SELECT f::text AS f, pg_get_functiondef(f) AS def FROM unnest($1::regprocedure[]) AS f ORDER BY 1", [REGRAS]);
 const INDICES = ["caixa_sessao_terminal_abertura", "caixa_envelope_sessao"];
 const existe = async (nome: string) => (await q<{ t: string | null }>("SELECT to_regclass($1)::text AS t", [nome]))[0]!.t !== null;
-
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0085", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0085");
-};
-
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await copiarDoMolde(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0085"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0085").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
 
 describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", () => {
   it("cria o que é novo, a volta devolve as regras de antes letra por letra e guarda quem viu, a ida de novo refaz", { timeout: 120_000 }, async () => {
