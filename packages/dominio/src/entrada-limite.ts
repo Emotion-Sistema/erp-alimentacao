@@ -77,6 +77,58 @@ export function aparelhoConhecido(token: string | null | undefined, agora = Date
 
 /** Resumo do aparelho para compor uma chave (o cookie em si nunca vai para o banco). */
 export const resumoDoAparelho = (token: string) => createHash("sha256").update(`aparelho:${token}`, "utf8").digest("hex").slice(0, 32);
+/** O resumo completo, guardado em `aparelho_conhecido` (migração 0130). */
+const resumoGuardado = (token: string) => createHash("sha256").update(`aparelho-conhecido:${token}`, "utf8").digest("hex");
+
+/**
+ * O aparelho é conhecido PARA ESTA PESSOA (revisão do PR 467, MÉDIO 2): a assinatura do cookie confere E a pessoa já entrou
+ * com sucesso nele (com o segundo fator concluído, quando o cargo pede), nos últimos DIAS_DO_APARELHO, sem revogação do
+ * aparelho nem da ligação (desligar a pessoa revoga). Um cookie de outra pessoa não vale.
+ */
+export async function aparelhoConhecidoDaPessoa(db: Banco, token: string | null | undefined, usuarioId: number): Promise<boolean> {
+  if (!aparelhoConhecido(token)) return false;
+  const r = await sql<{ ok: number }>`
+    SELECT 1 AS ok FROM aparelho_conhecido a JOIN aparelho_conhecido_pessoa p ON p.aparelho_id = a.id
+    WHERE a.resumo = ${resumoGuardado(token!)} AND p.usuario_id = ${usuarioId} AND a.revogado_em IS NULL AND p.revogado_em IS NULL
+      AND p.ultima_em > now() - make_interval(days => ${DIAS_DO_APARELHO})`.execute(db);
+  return r.rows.length > 0;
+}
+
+/**
+ * Liga o aparelho à pessoa depois de uma entrada certa (e do segundo fator, quando o cargo pede) e devolve o cookie a gravar:
+ * o que veio, se a assinatura confere e nem o aparelho nem a ligação desta pessoa foram revogados; senão, um novo. Renova a
+ * última entrada (o prazo de DIAS_DO_APARELHO conta dela).
+ */
+export async function registrarAparelhoConhecido(db: Banco, usuarioId: number, tokenVindo: string | null | undefined): Promise<string> {
+  return db.transaction().execute(async (trx) => {
+    let token = aparelhoConhecido(tokenVindo) ? tokenVindo! : null;
+    if (token) {
+      const r = await sql<{ revogado: boolean }>`
+        SELECT (a.revogado_em IS NOT NULL OR coalesce(p.revogado_em IS NOT NULL, false)) AS revogado
+        FROM aparelho_conhecido a LEFT JOIN aparelho_conhecido_pessoa p ON p.aparelho_id = a.id AND p.usuario_id = ${usuarioId}
+        WHERE a.resumo = ${resumoGuardado(token)}`.execute(trx);
+      if (r.rows[0]?.revogado) token = null;
+    }
+    token ??= emitirAparelho();
+    const aparelho = (
+      await sql<{ id: string }>`
+        INSERT INTO aparelho_conhecido (resumo) VALUES (${resumoGuardado(token)})
+        ON CONFLICT (resumo) DO UPDATE SET resumo = EXCLUDED.resumo
+        RETURNING id::text AS id`.execute(trx)
+    ).rows[0]!.id;
+    await sql`
+      INSERT INTO aparelho_conhecido_pessoa (aparelho_id, usuario_id) VALUES (${aparelho}::bigint, ${usuarioId})
+      ON CONFLICT (aparelho_id, usuario_id) DO UPDATE SET ultima_em = now() WHERE aparelho_conhecido_pessoa.revogado_em IS NULL`.execute(trx);
+    return token;
+  });
+}
+
+/** Revoga todos os aparelhos conhecidos da pessoa (desligar). Dentro da transação de quem chama. */
+export async function revogarAparelhosDaPessoa(trx: Banco, usuarioId: number, porId: number | null, motivo: string): Promise<void> {
+  await sql`
+    UPDATE aparelho_conhecido_pessoa SET revogado_em = now(), revogado_por = ${porId}, motivo = ${motivo.slice(0, 200)}
+    WHERE usuario_id = ${usuarioId} AND revogado_em IS NULL`.execute(trx);
+}
 
 // ---------------------------------------------------------------- contadores
 
@@ -144,4 +196,57 @@ export const AUDITORIA_SEM_QUEM_POR_JANELA = 20;
 export function auditarSemQuem(db: Banco, registro: RegistroAuditoria & { usuarioId: null }): Promise<boolean> {
   const motivo = String(registro.detalhes?.motivo ?? "");
   return auditarUmaVezNaJanela(db, `sem-quem:${registro.acao}:${motivo}`, registro, { maximo: AUDITORIA_SEM_QUEM_POR_JANELA });
+}
+
+// ---------------------------------------------------------------- quem pede (o fusível geral da gestão)
+
+const hashDoToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/**
+ * Quem está pedindo, para o fusível geral da gestão (revisão do PR 467, ALTO): uma sessão válida, uma estação válida ou um
+ * aparelho conhecido (cookie assinado e não revogado). Quem entrou conta pela sessão ou pela estação, NUNCA pelo endereço:
+ * toda a loja sai pelo mesmo endereço, com o wi-fi aberto dos clientes, e uma rajada sem login de um cliente não pode
+ * derrubar o caixa, a cozinha e o atendimento. Cookie inventado ou vencido: null (conta pelo endereço).
+ */
+export async function quemPedeNaGestao(
+  db: Banco,
+  tokens: { sessao: string | null; estacao: string | null; aparelho: string | null },
+): Promise<{ tipo: "sessao" | "estacao" | "aparelho"; chave: string } | null> {
+  if (tokens.sessao && tokens.sessao.length <= 200) {
+    const h = hashDoToken(tokens.sessao);
+    const r = await sql`SELECT 1 FROM sessao WHERE id = ${h} AND revogada_em IS NULL AND expira_em > now()`.execute(db);
+    if (r.rows.length > 0) return { tipo: "sessao", chave: h.slice(0, 32) };
+  }
+  if (tokens.estacao && tokens.estacao.length <= 200) {
+    const h = hashDoToken(tokens.estacao);
+    const r = await sql`SELECT 1 FROM estacao WHERE token_hash = ${h} AND revogada_em IS NULL`.execute(db);
+    if (r.rows.length > 0) return { tipo: "estacao", chave: h.slice(0, 32) };
+  }
+  if (aparelhoConhecido(tokens.aparelho)) {
+    const r = await sql`SELECT 1 FROM aparelho_conhecido WHERE resumo = ${resumoGuardado(tokens.aparelho!)} AND revogado_em IS NULL`.execute(db);
+    if (r.rows.length > 0) return { tipo: "aparelho", chave: resumoDoAparelho(tokens.aparelho!) };
+  }
+  return null;
+}
+
+/**
+ * Produção sem o endereço de quem pede (revisão do PR 467, MÉDIO 4): sem `CONFIAR_PROXY=1` atrás do Caddy, os limites por
+ * endereço somem sem ninguém perceber. Avisa os sócios investidores e o programador (urgente, uma vez por dia e unidade).
+ * Quem chama registra o erro no log (uma vez por processo).
+ */
+export async function avisarGestaoSemEndereco(db: Banco): Promise<void> {
+  const { criarAlerta } = await import("./avisos");
+  const unidades = await sql<{ id: number }>`
+    SELECT u.id FROM unidade u WHERE NOT EXISTS (
+      SELECT 1 FROM aviso a WHERE a.unidade_id = u.id AND a.tipo = 'gestao_sem_endereco' AND a.criado_em > now() - interval '1 day')`.execute(db);
+  for (const u of unidades.rows)
+    await criarAlerta(db, {
+      unidadeId: u.id,
+      paraCargos: ["dono", "programador"],
+      tipo: "gestao_sem_endereco",
+      prioridade: "urgente",
+      texto:
+        "A gestão no ar não está recebendo o endereço de quem acessa (falta CONFIAR_PROXY=1 no servidor). Sem ele, os limites " +
+        "contra quem tenta senhas pela internet ficam desligados. Avise o programador para conferir a configuração do servidor.",
+    });
 }

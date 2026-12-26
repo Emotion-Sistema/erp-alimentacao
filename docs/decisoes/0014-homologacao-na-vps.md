@@ -150,9 +150,12 @@ Status: **aceita**; H-P3-1 a H-P3-8 **APROVADAS pelo responsável em 26/12/2026*
 
 **O que foi feito** (o desenho do bloqueio segue a ideia do "aparelho que pediu o código" da conta da loja, decisão 0053,
 item 12):
-1. **Aparelho conhecido.** Toda entrada certa grava no aparelho um cookie (`erp_aparelho`, HttpOnly, 400 dias, renovado a
-   cada entrada) ASSINADO pelo servidor com a chave dos segredos. Só tem esse cookie quem já entrou com sucesso naquele
-   aparelho. Os tablets e celulares da loja passam a ser conhecidos na primeira entrada de qualquer pessoa.
+1. **Aparelho conhecido.** Toda entrada COMPLETA (com o segundo fator concluído, quando o cargo pede) grava no aparelho um
+   cookie (`erp_aparelho`, HttpOnly, 400 dias, renovado a cada entrada) ASSINADO pelo servidor com a chave dos segredos, e
+   liga o aparelho à pessoa na tabela `aparelho_conhecido_pessoa` (migração 0130). O aparelho é conhecido **só para as
+   pessoas que já entraram com sucesso nele** (revisão do PR 467, MÉDIO 2): o cookie de outra pessoa vale como de fora.
+   Desligar a pessoa revoga as ligações dela. A tabela guarda quem liberou, quando e a revogação (quem, quando, por quê),
+   para a ideia aprovada do "aparelho liberado pelo QR do sócio" (`cerebro/ideias-do-cliente.md`), ainda não construída.
    - **No aparelho conhecido**, vale o bloqueio de sempre: 5 senhas erradas travam a pessoa por 15 minutos (em todo lugar)
      e avisam os sócios investidores, se for sócio ou programador.
    - **De fora** (sem o cookie: outro aparelho, outro navegador, um estranho), as tentativas contam à parte e NUNCA travam
@@ -163,19 +166,26 @@ item 12):
      - para a mesma pessoa, somando todos os endereços: 20 por hora e 50 por dia. Chegou: a porta de fora fica trancada para
        ela; nos aparelhos conhecidos, ela entra normalmente. Sócio e programador: os sócios investidores recebem o aviso
        ("tentativas de fora trancadas"), com chave própria de agrupamento.
-     - O login que não existe tem os mesmos tetos (pelo que foi digitado, resumido): a resposta não revela quem existe.
+     - O login que não existe tem os mesmos tetos (pelo que foi digitado, resumido): a resposta não revela quem existe. Só
+       para ele há também um teto geral de todos os endereços: 1.000 em 10 minutos (revisão do PR 467, MÉDIO 3: um teto
+       geral para todos travaria o primeiro acesso e o sócio fora da loja).
    - Sem o endereço confiável (fora do nosso proxy, sem `CONFIAR_PROXY=1`), tudo segue o bloqueio de sempre.
    - Os caminhos de quem já está dentro (a liberação na hora, o desbloqueio da tela do caixa, o "continuar no turno")
      seguem o bloqueio de sempre.
-2. **Limite por endereço, antes de tudo** (`apps/gestao/src/servidor/limites.ts`, no banco, tabela `limite_publico`):
-   contado ANTES de ler o corpo, de conferir a senha e de gravar qualquer recusa (H-P3-2):
-   - entrar: 30 por minuto por endereço e 600 por minuto de fora no total (contado por último). Do aparelho conhecido,
-     30 por minuto por aparelho, sem o limite do endereço: quem divide a internet da loja (um cliente no wi-fi, por
-     exemplo) não tira a vez dos aparelhos da loja;
-   - código do segundo fator: 20 por minuto por endereço;
-   - entrar, ativar e sair na estação da cozinha: 60 por minuto por estação e 20 por minuto por endereço sem estação;
-   - **fusível geral** de todas as rotas: 3.000 por minuto por endereço. Toda a loja sai pelo mesmo endereço; as telas que
-     mais consultam pedem a cada 2 segundos, e uma loja cheia fica bem abaixo de 600 por minuto.
+2. **Limites por minuto, antes de tudo** (`apps/gestao/src/servidor/limites.ts`, no banco, tabela `limite_publico`):
+   contados ANTES de ler o corpo, de conferir a senha e de gravar qualquer recusa (H-P3-2). **Quem entrou conta por quem
+   é, nunca pelo endereço** (revisão do PR 467, ALTO): toda a loja sai pelo mesmo endereço, com wi-fi aberto para os
+   clientes, e uma rajada sem login de um cliente não pode derrubar o caixa, a cozinha e o atendimento.
+   - **fusível geral** de todas as rotas: 1.200 por minuto por sessão válida ou por estação válida; 600 por aparelho
+     conhecido (com 3.000 por endereço para quem tem o cookie); quem não entrou, 600 por endereço. Uma tela que consulta a
+     cada 2 segundos faz 30 por minuto. Cookie inventado conta pelo endereço;
+   - entrar: 30 por minuto por endereço (sem teto geral de todos os endereços). Do aparelho conhecido, 30 por minuto por
+     aparelho e 120 por endereço para quem tem o cookie: quem divide a internet da loja não tira a vez dos aparelhos;
+   - código do segundo fator: 20 por minuto **por pessoa** (depois da senha certa); sem sessão, 20 por endereço;
+   - entrar, ativar e sair na estação da cozinha: 60 por minuto por estação válida; cookie inválido ou sem cookie, 20 por
+     endereço (sortear tokens não abre baldes novos).
+   - Em produção sem o endereço confiável (sem `CONFIAR_PROXY=1`), o servidor registra um erro no log e manda um aviso
+     urgente aos sócios investidores e ao programador (uma vez por dia); a skill `publicar` confere isso antes de publicar.
 3. **A auditoria não cresce sem fim com recusas** (H-P3-3). Vão uma vez a cada 10 minutos: a recusa por limite (por
    endereço ou aparelho) e a recusa de entrada bloqueada (por pessoa e origem). A recusa sem autor (sem sessão, por ação;
    sem estação, por motivo) vai até 20 vezes a cada 10 minutos: o uso normal (uma sessão que venceu) fica todo registrado,
@@ -197,8 +207,11 @@ item 12):
 **Regras aprovadas pelo responsável em 26/12/2026** ("Aceito as regras"; eram as hipóteses H-P3-1 a H-P3-8)
 - **H-P3-1.** O bloqueio duro (15 minutos para a pessoa) só vale para erros feitos num aparelho conhecido. Quem está de
   fora tranca só a porta de fora.
-- **H-P3-2.** Os números do item 2 (30 entradas por minuto por endereço, 600 de fora no total, fusível de 3.000 por
-  minuto). Se a loja crescer muito, sobem.
+- **H-P3-2.** Os números do item 2. Texto aprovado em 26/12: "30 entradas por minuto por endereço, 600 de fora no total,
+  fusível de 3.000 por minuto". **Mudou na revisão do PR 467 (para levar ao responsável):** quem já entrou conta pela
+  própria sessão, estação ou aparelho (1.200 por minuto), não pelo endereço da loja; quem não entrou, 600 por minuto por
+  endereço; o teto geral de 600 entradas de fora saiu (fica só para login que não existe, 1.000 em 10 minutos); o código
+  do segundo fator conta por pessoa.
 - **H-P3-3.** Recusa por limite registrada uma vez a cada 10 minutos; recusa sem autor (sem sessão, sem estação) até 20
   vezes a cada 10 minutos por ação; o login que não existe no máximo 200 vezes por hora. O resto fica só nos contadores
   (dois dias).
@@ -206,7 +219,8 @@ item 12):
 - **H-P3-5.** Segundo fator: 20 erros por dia; depois, só amanhã ou com o "zerar segundo fator" de um sócio.
 - **H-P3-6.** Aviso aos sócios investidores (e à pessoa) a cada bloqueio do segundo fator, de qualquer cargo.
 - **H-P3-7.** O aparelho conhecido vale 400 dias e é renovado a cada entrada. Ele não dá acesso a nada (a senha continua
-  pedida); só muda qual contagem vale.
+  pedida); só muda qual contagem vale. **Mudou na revisão do PR 467 (para levar ao responsável):** vale só para quem já
+  entrou com sucesso naquele aparelho, o cookie só sai depois do segundo fator, e desligar a pessoa revoga.
 - **H-P3-8.** Sem o endereço confiável (`CONFIAR_PROXY` desligado), os limites por endereço não contam e vale o bloqueio
   de sempre. Na homologação e na produção o compose liga `CONFIAR_PROXY=1`.
 
@@ -214,10 +228,18 @@ item 12):
 - Quem entra de um aparelho novo (ou de um navegador anônimo) durante um ataque de muitos endereços contra ele pode
   esperar até uma hora (ou até o dia seguinte, se o teto do dia de fora acabar). Ele entra em qualquer aparelho onde já
   entrou (os da loja, por exemplo).
-- Quem já entrou num aparelho conhecido (um funcionário, ou alguém com o aparelho de um funcionário na mão) consegue
-  bloquear outra pessoa por 15 minutos, como antes. Fica registrado na auditoria, com o endereço.
-- Fusível geral: alguém dentro da rede da loja que faça mais de 3.000 pedidos por minuto atrapalha as telas da loja por
-  até um minuto. Recomendação: o wi-fi de clientes numa rede separada.
+- No aparelho conhecido de uma pessoa, quem está com ele na mão (outra pessoa da equipe) consegue travar AQUELA pessoa
+  por 15 minutos, como antes; as outras pessoas, não (revisão do PR 467). Fica registrado na auditoria, com o endereço.
+- Quem não entrou divide o limite do endereço: um cliente no wi-fi aberto que faça mais de 600 pedidos por minuto atrapalha,
+  por até um minuto, só quem ainda não entrou nem tem aparelho conhecido (um aparelho novo na loja). Quem entrou, as
+  estações e os aparelhos conhecidos seguem. Recomendação: o wi-fi de clientes numa rede separada.
+- Uma enxurrada de logins inexistentes de muitos endereços esgota o teto geral deles (1.000 em 10 minutos): quem digitar
+  um login errado nesse tempo recebe "muitas tentativas" em vez de "usuário ou senha incorretos". Quem existe não é afetado.
+- **Baixo (anotado na revisão do PR 467):** de fora, quando a pessoa está travada (bloqueio do aparelho conhecido), a
+  resposta é 429 "muitas tentativas" já na primeira tentativa, e para um login que não existe seria 401: isso revela que o
+  login existe e está travado. Aceito: só aparece depois de 5 erros num aparelho da pessoa.
+- **Baixo (anotado na revisão do PR 467):** o teto de 200 registros por hora de logins inexistentes na auditoria é geral;
+  numa enxurrada, os de quem digitou errado de verdade nessa hora podem não aparecer (o contador fica).
 - Os contadores ficam no PostgreSQL: cada pedido grava uma linha a mais (um minuto por endereço). É o mesmo da loja.
 
 ## Alternativas descartadas

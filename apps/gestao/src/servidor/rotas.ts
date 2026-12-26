@@ -255,8 +255,8 @@ import {
   conferirPixAntesDeFechar,
   gerarCobrancaPix,
   limitarRequisicoes,
-  aparelhoConhecido,
   DIAS_DO_APARELHO,
+  registrarAparelhoConhecido,
   pixNoCaixa,
   provedorPixDoAmbiente,
   simularPagamentoPix,
@@ -316,7 +316,8 @@ async function protegido(req: Request, fn: () => Promise<Response>): Promise<Res
   try {
     if (req.method !== "GET") conferirOrigem(req);
     // Fusível largo por endereço em todas as rotas (Portão 3, A1), antes de qualquer trabalho.
-    await fusivelGeral(obterBanco(), ipDaRequisicao(req));
+    // Quem entrou conta pela sessão, estação ou aparelho; só quem não entrou conta pelo endereço (revisão do PR 467, ALTO).
+    await fusivelGeral(obterBanco(), ipDaRequisicao(req), { sessao: tokenDaRequisicao(req), estacao: tokenDaEstacao(req), aparelho: tokenDoAparelho(req) });
     return await fn();
   } catch (e) {
     return respostaDeErro(e);
@@ -363,18 +364,19 @@ function resumo(a: Ator) {
 export const CORPO_DA_ENTRADA_BYTES = 4 * 1024;
 /**
  * Entrar (a porta pública da gestão; Portão 3, A1 e A2): o limite por endereço (ou por aparelho conhecido) é contado ANTES
- * de ler o corpo e de conferir a senha; o corpo tem teto pequeno. A entrada certa grava (ou renova) o cookie do aparelho
- * conhecido: nele, um estranho de fora não tranca a pessoa.
+ * de ler o corpo e de conferir a senha; o corpo tem teto pequeno. A entrada COMPLETA (sem segundo fator pendente) liga o
+ * aparelho à pessoa e grava (ou renova) o cookie do aparelho conhecido: nele, um estranho de fora não tranca a pessoa. Com
+ * segundo fator, o cookie só sai depois do código certo (revisão do PR 467, MÉDIO 2).
  */
 export const entrarNaSessao = seguro(async (req) => {
   const db = obterBanco();
   const ip = ipDaRequisicao(req);
   const aparelho = tokenDoAparelho(req);
-  await limitarEntrada(db, ip, aparelhoConhecido(aparelho) ? aparelho : null);
+  await limitarEntrada(db, ip, aparelho);
   const r = await entrar(db, await corpoJson(req, CORPO_DA_ENTRADA_BYTES), { ip, agente: req.headers.get("user-agent"), aparelho, portaPublica: true });
   const resposta = json(resumo(r.ator), 200);
   resposta.headers.append("set-cookie", cookieSessao(r.token, r.expiraEm));
-  resposta.headers.append("set-cookie", cookieAparelho(r.aparelho, DIAS_DO_APARELHO));
+  if (r.ator.segundoFator !== "pendente") resposta.headers.append("set-cookie", cookieAparelho(await registrarAparelhoConhecido(db, r.ator.usuarioId, aparelho), DIAS_DO_APARELHO));
   return resposta;
 });
 
@@ -433,12 +435,19 @@ export const novoSegundoFator = seguro(async (req) => {
   return json({ segredo: r.segredo, qrSvg: qr });
 });
 
-/** O código do segundo fator: limite por endereço antes de tudo (o domínio conta por pessoa); corpo pequeno (6 números). */
+/**
+ * O código do segundo fator: limite por PESSOA (a sessão já passou da senha certa; sem sessão, por endereço) antes de tudo;
+ * o domínio ainda conta os erros por pessoa. Corpo pequeno (6 números). O código certo conclui a entrada: o aparelho fica
+ * conhecido para a pessoa (revisão do PR 467, MÉDIO 2).
+ */
 export const confirmarSegundo = seguro(async (req) => {
   const db = obterBanco();
-  await limitarSegundoFator(db, ipDaRequisicao(req));
   const a = await ator(req);
-  return json(resumo(await confirmarSegundoFator(db, a, await corpoJson(req, 1024))));
+  await limitarSegundoFator(db, ipDaRequisicao(req), a?.usuarioId ?? null);
+  const ok = await confirmarSegundoFator(db, a, await corpoJson(req, 1024));
+  const resposta = json(resumo(ok));
+  resposta.headers.append("set-cookie", cookieAparelho(await registrarAparelhoConhecido(db, ok.usuarioId, tokenDoAparelho(req)), DIAS_DO_APARELHO));
+  return resposta;
 });
 
 // ---------- funcionários ----------

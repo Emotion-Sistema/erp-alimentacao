@@ -1,34 +1,44 @@
 /**
- * Limites de requisições da gestão por endereço (Portão 3, revisão de segurança B, A1; decisão 0014, "Limites da gestão
- * na internet"). Contados no banco (`limite_publico`, por minuto, a mesma tabela da loja e do aviso do Pix), ANTES de
+ * Limites de requisições da gestão (Portão 3, revisão de segurança B, A1; revisão do PR 467; decisão 0014, "Limites da
+ * gestão na internet"). Contados no banco (`limite_publico`, por minuto, a mesma tabela da loja e do aviso do Pix), ANTES de
  * qualquer trabalho caro (o argon2 da senha) e antes de gravar qualquer recusa na auditoria.
  *
- * O endereço só é confiável atrás do nosso proxy (CONFIAR_PROXY=1, que sobrescreve o X-Forwarded-For). Sem ele
- * (desenvolvimento, testes sem proxy), não há endereço e estes limites não contam: valem os limites por pessoa do domínio.
- * Na homologação e na produção o compose liga CONFIAR_PROXY=1.
+ * **Quem entrou conta por quem é, nunca pelo endereço** (revisão do PR 467, ALTO): toda a loja sai pelo MESMO endereço, e
+ * há wi-fi aberto para os clientes. Uma sessão válida conta pela sessão; uma estação válida, pela estação; um aparelho
+ * conhecido, pelo aparelho (com um teto do endereço para quem tem o cookie). Só quem não entrou conta pelo endereço.
  *
- * A recusa por limite vai para a auditoria uma vez por endereço (ou aparelho) a cada 10 minutos.
+ * O endereço só é confiável atrás do nosso proxy (CONFIAR_PROXY=1, que sobrescreve o X-Forwarded-For). Sem ele
+ * (desenvolvimento, testes sem proxy), os limites por endereço não contam: valem os limites por pessoa do domínio. Em
+ * produção, isso é um erro de configuração: o log registra uma vez e os sócios e o programador recebem um aviso.
+ *
+ * A recusa por limite vai para a auditoria uma vez por quem (endereço, sessão, estação ou aparelho) a cada 10 minutos.
  */
-import { auditarUmaVezNaJanela, ErroDeRegra, limitarRequisicoes, resumoDoAparelho, resumoDoEndereco } from "@erp/dominio";
+import { auditarUmaVezNaJanela, avisarGestaoSemEndereco, ErroDeRegra, limitarRequisicoes, quemPedeNaGestao, resumoDoEndereco } from "@erp/dominio";
 import type { Banco } from "@erp/banco";
 
 export const LIMITES_PADRAO_DA_GESTAO = {
   /**
-   * Fusível largo de todas as rotas, por endereço e por minuto. Todos os aparelhos da loja saem pelo MESMO endereço (a
-   * internet da loja): as telas que mais consultam pedem a cada 2 segundos (30 por minuto por tela), e uma loja cheia fica
-   * bem abaixo de 600 por minuto. 3.000 por minuto (50 por segundo) só segura a enxurrada.
+   * Fusível de todas as rotas, por minuto. Uma tela que consulta a cada 2 segundos faz 30 por minuto; 1.200 por sessão ou
+   * estação cobre um aparelho com várias telas abertas e ainda segura um script descontrolado.
    */
-  geralPorEndereco: 3000,
-  /** Entrar (login), de fora dos aparelhos conhecidos: por endereço e no total de todos os endereços (contado por último). */
+  geralPorSessao: 1200,
+  geralPorEstacao: 1200,
+  geralPorAparelho: 600,
+  /** Teto do endereço para os pedidos com cookie de aparelho conhecido (a loja inteira divide um endereço). */
+  geralAparelhoPorEndereco: 3000,
+  /** Quem não entrou (nem sessão, nem estação, nem aparelho conhecido), por endereço. */
+  geralSemEntrarPorEndereco: 600,
+  /** Entrar (login) sem aparelho conhecido, por endereço. Sem teto geral (revisão do PR 467, MÉDIO 3). */
   entrarPorEndereco: 30,
-  entrarTotalDeFora: 600,
-  /** Entrar de um aparelho conhecido (o cookie assinado): por aparelho, sem o limite do endereço (a loja inteira divide um). */
+  /** Entrar de um aparelho conhecido: por aparelho, e um teto do endereço para quem tem o cookie. */
   entrarPorAparelho: 30,
-  /** Código do segundo fator: por endereço (o domínio ainda conta por pessoa: 5 em 15 minutos e o teto do dia). */
-  segundoFatorPorEndereco: 20,
-  /** Estação da cozinha (entrar, ativar, sair): por estação (o cookie) e, sem o cookie, por endereço. */
-  estacaoPorAparelho: 60,
-  estacaoSemAparelhoPorEndereco: 20,
+  entrarAparelhoPorEndereco: 120,
+  /** Código do segundo fator: por PESSOA, depois da senha certa (sem sessão, por endereço). */
+  segundoFatorPorPessoa: 20,
+  segundoFatorSemSessaoPorEndereco: 20,
+  /** Estação da cozinha (entrar, ativar, sair): por estação válida; cookie inválido ou sem cookie, por endereço. */
+  estacaoPorEstacao: 60,
+  estacaoSemEstacaoPorEndereco: 20,
 } as const;
 
 type Limites = { -readonly [K in keyof typeof LIMITES_PADRAO_DA_GESTAO]: number };
@@ -38,7 +48,7 @@ export function usarLimitesDaGestao(trocar: Partial<Limites> = {}): void {
   LIMITES_DA_GESTAO = { ...LIMITES_PADRAO_DA_GESTAO, ...trocar };
 }
 
-const MENSAGEM = "Muitos pedidos seguidos deste endereço. Espere um minuto e tente de novo.";
+const MENSAGEM = "Muitos pedidos seguidos. Espere um minuto e tente de novo.";
 
 /**
  * Conta nas chaves dadas (na ordem; a mais geral por último: quem passou do próprio limite não gasta o dos outros) e
@@ -60,53 +70,91 @@ async function limitar(db: Banco, chaves: { chave: string; maximo: number }[], r
   }
 }
 
+let semEnderecoAvisado = false;
+/** Só para os testes: esquece que já avisou. */
+export function esquecerAvisoSemEndereco(): void {
+  semEnderecoAvisado = false;
+}
+/**
+ * Em produção, sem o endereço de quem pede, os limites por endereço não contam (revisão do PR 467, MÉDIO 4): erro no log
+ * (uma vez por processo) e aviso aos sócios e ao programador (uma vez por dia e unidade). `producao` vem do NODE_ENV.
+ */
+export async function conferirEnderecoConfiavel(db: Banco, ip: string | null, producao = process.env.NODE_ENV === "production"): Promise<void> {
+  if (ip !== null || !producao || semEnderecoAvisado) return;
+  semEnderecoAvisado = true;
+  console.error(
+    JSON.stringify({
+      nivel: "erro",
+      mensagem: "gestão em produção sem o endereço de quem pede (confira CONFIAR_PROXY=1 atrás do Caddy): os limites por endereço estão desligados",
+    }),
+  );
+  await avisarGestaoSemEndereco(db).catch((e: unknown) => console.error(JSON.stringify({ nivel: "erro", mensagem: "aviso sem endereço falhou", erro: (e as Error)?.message })));
+}
+
+export type Tokens = { sessao: string | null; estacao: string | null; aparelho: string | null };
+
 /** O fusível de todas as rotas da gestão (no `protegido`). */
-export async function fusivelGeral(db: Banco, ip: string | null): Promise<void> {
-  if (ip === null) return;
-  const e = resumoDoEndereco(ip);
-  await limitar(db, [{ chave: `g:geral:${e}`, maximo: LIMITES_DA_GESTAO.geralPorEndereco }], { acao: "gestao.limite", quem: e, ip });
+export async function fusivelGeral(db: Banco, ip: string | null, tokens: Tokens): Promise<void> {
+  await conferirEnderecoConfiavel(db, ip);
+  const quem = await quemPedeNaGestao(db, tokens);
+  const e = ip === null ? null : resumoDoEndereco(ip);
+  if (quem?.tipo === "sessao") return limitar(db, [{ chave: `g:geral-s:${quem.chave}`, maximo: LIMITES_DA_GESTAO.geralPorSessao }], { acao: "gestao.limite", quem: `s:${quem.chave}`, ip });
+  if (quem?.tipo === "estacao") return limitar(db, [{ chave: `g:geral-e:${quem.chave}`, maximo: LIMITES_DA_GESTAO.geralPorEstacao }], { acao: "gestao.limite", quem: `t:${quem.chave}`, ip });
+  if (quem?.tipo === "aparelho")
+    return limitar(
+      db,
+      [{ chave: `g:geral-a:${quem.chave}`, maximo: LIMITES_DA_GESTAO.geralPorAparelho }, ...(e ? [{ chave: `g:geral-ai:${e}`, maximo: LIMITES_DA_GESTAO.geralAparelhoPorEndereco }] : [])],
+      { acao: "gestao.limite", quem: `a:${quem.chave}`, ip },
+    );
+  if (e === null) return;
+  await limitar(db, [{ chave: `g:geral:${e}`, maximo: LIMITES_DA_GESTAO.geralSemEntrarPorEndereco }], { acao: "gestao.limite", quem: e, ip });
 }
 
 /**
- * A porta de entrada (login), antes de ler o corpo e de conferir a senha. Aparelho conhecido: conta por aparelho (um
- * estranho na internet, ou na mesma rede da loja, não gasta o limite dele). De fora: por endereço e um teto geral.
+ * A porta de entrada (login), antes de ler o corpo e de conferir a senha. Aparelho conhecido (cookie assinado e não
+ * revogado): por aparelho, com um teto do endereço para quem tem o cookie (um estranho na rede da loja não gasta o limite
+ * dos aparelhos). Sem ele: por endereço. Sem teto geral de todos os endereços (revisão do PR 467, MÉDIO 3).
  */
-export async function limitarEntrada(db: Banco, ip: string | null, aparelhoConhecido: string | null): Promise<void> {
+export async function limitarEntrada(db: Banco, ip: string | null, aparelho: string | null): Promise<void> {
   if (ip === null) return;
-  if (aparelhoConhecido) {
-    const a = resumoDoAparelho(aparelhoConhecido);
-    await limitar(db, [{ chave: `g:entrar-ap:${a}`, maximo: LIMITES_DA_GESTAO.entrarPorAparelho }], { acao: "sessao.entrar", quem: `a:${a}`, ip });
+  const e = resumoDoEndereco(ip);
+  const quem = aparelho ? await quemPedeNaGestao(db, { sessao: null, estacao: null, aparelho }) : null;
+  if (quem) {
+    await limitar(
+      db,
+      [
+        { chave: `g:entrar-ap:${quem.chave}`, maximo: LIMITES_DA_GESTAO.entrarPorAparelho },
+        { chave: `g:entrar-ap-ip:${e}`, maximo: LIMITES_DA_GESTAO.entrarAparelhoPorEndereco },
+      ],
+      { acao: "sessao.entrar", quem: `a:${quem.chave}`, ip },
+    );
     return;
   }
-  const e = resumoDoEndereco(ip);
-  await limitar(
-    db,
-    [
-      { chave: `g:entrar-ip:${e}`, maximo: LIMITES_DA_GESTAO.entrarPorEndereco },
-      { chave: "g:entrar-fora", maximo: LIMITES_DA_GESTAO.entrarTotalDeFora },
-    ],
-    { acao: "sessao.entrar", quem: `e:${e}`, ip },
-  );
+  await limitar(db, [{ chave: `g:entrar-ip:${e}`, maximo: LIMITES_DA_GESTAO.entrarPorEndereco }], { acao: "sessao.entrar", quem: `e:${e}`, ip });
 }
 
-/** O código do segundo fator, por endereço. */
-export async function limitarSegundoFator(db: Banco, ip: string | null): Promise<void> {
+/** O código do segundo fator: por PESSOA (a sessão já passou da senha certa); sem sessão, por endereço. */
+export async function limitarSegundoFator(db: Banco, ip: string | null, usuarioId: number | null): Promise<void> {
+  if (usuarioId !== null) {
+    await limitar(db, [{ chave: `g:2f-pessoa:${usuarioId}`, maximo: LIMITES_DA_GESTAO.segundoFatorPorPessoa }], { acao: "segundo_fator.confirmar", quem: `u:${usuarioId}`, ip });
+    return;
+  }
   if (ip === null) return;
   const e = resumoDoEndereco(ip);
-  await limitar(db, [{ chave: `g:2f-ip:${e}`, maximo: LIMITES_DA_GESTAO.segundoFatorPorEndereco }], { acao: "segundo_fator.confirmar", quem: e, ip });
+  await limitar(db, [{ chave: `g:2f-ip:${e}`, maximo: LIMITES_DA_GESTAO.segundoFatorSemSessaoPorEndereco }], { acao: "segundo_fator.confirmar", quem: e, ip });
 }
 
 /**
- * Entrar, ativar e sair na estação da cozinha: por estação (o cookie que veio; o domínio confere se vale) e, sem o cookie,
- * por endereço (um estranho sem estação não gasta o limite da cozinha).
+ * Entrar, ativar e sair na estação da cozinha: por estação VÁLIDA; cookie inválido (um token sorteado) ou sem cookie, por
+ * endereço (revisão do PR 467: sortear tokens não abre baldes novos).
  */
 export async function limitarEstacao(db: Banco, ip: string | null, tokenDaEstacao: string | null): Promise<void> {
-  if (ip === null) return;
-  if (tokenDaEstacao) {
-    const a = resumoDoAparelho(`estacao:${tokenDaEstacao.slice(0, 200)}`);
-    await limitar(db, [{ chave: `g:estacao:${a}`, maximo: LIMITES_DA_GESTAO.estacaoPorAparelho }], { acao: "estacao.acesso", quem: `a:${a}`, ip });
+  const quem = tokenDaEstacao ? await quemPedeNaGestao(db, { sessao: null, estacao: tokenDaEstacao, aparelho: null }) : null;
+  if (quem) {
+    await limitar(db, [{ chave: `g:estacao:${quem.chave}`, maximo: LIMITES_DA_GESTAO.estacaoPorEstacao }], { acao: "estacao.acesso", quem: `t:${quem.chave}`, ip });
     return;
   }
+  if (ip === null) return;
   const e = resumoDoEndereco(ip);
-  await limitar(db, [{ chave: `g:estacao-ip:${e}`, maximo: LIMITES_DA_GESTAO.estacaoSemAparelhoPorEndereco }], { acao: "estacao.acesso", quem: `e:${e}`, ip });
+  await limitar(db, [{ chave: `g:estacao-ip:${e}`, maximo: LIMITES_DA_GESTAO.estacaoSemEstacaoPorEndereco }], { acao: "estacao.acesso", quem: `e:${e}`, ip });
 }

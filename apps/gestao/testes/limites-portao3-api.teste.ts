@@ -13,10 +13,21 @@
 import { randomInt } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
-import { AUDITORIA_SEM_QUEM_POR_JANELA, cpfFicticio, criarUsuario, emitirAparelho, formatarMatricula, semear, TIPO_DO_AVISO_DO_SOCIO } from "@erp/dominio";
+import { Secret, TOTP } from "otpauth";
+import {
+  aparelhoConhecidoDaPessoa,
+  AUDITORIA_SEM_QUEM_POR_JANELA,
+  cpfFicticio,
+  criarUsuario,
+  desligarUsuario,
+  emitirAparelho,
+  formatarMatricula,
+  semear,
+  TIPO_DO_AVISO_DO_SOCIO,
+} from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 import { CORPO_PADRAO_BYTES } from "../src/servidor/http";
-import { LIMITES_PADRAO_DA_GESTAO, usarLimitesDaGestao } from "../src/servidor/limites";
+import { conferirEnderecoConfiavel, esquecerAvisoSemEndereco, LIMITES_PADRAO_DA_GESTAO, usarLimitesDaGestao } from "../src/servidor/limites";
 import { atorDoCargo, noMesmoMinutoDoRelogio } from "../../../packages/dominio/testes/apoio";
 
 const BASE = "http://gestao.teste";
@@ -197,6 +208,103 @@ describe("A1: entrar (login) com limite por endereço, contado antes da senha", 
     });
   });
 
+  it("MÉDIO 2: o aparelho conhecido vale só para quem já entrou nele; o cookie de outra pessoa vale como de fora", async () => {
+    const a = await novaPessoa("caixa");
+    const b = await novaPessoa("caixa");
+    const ip = novoIp();
+    const aparelhoDeA = aparelhoDe(await entrarPor(a.login, SENHA, { ip }));
+    // B, com o cookie de A (o aparelho de outra pessoa): 5 erros trancam só aquele endereço para B; a trava de B não muda.
+    const st = [];
+    for (let i = 0; i < 5; i++) st.push((await entrarPor(b.login, "senha-errada", { ip, cookie: aparelhoDeA })).status);
+    expect(st).toEqual([401, 401, 401, 401, 429]);
+    expect(await travaDaPessoa(b.id)).toEqual({ senha_erros: 0, senha_bloqueada_ate: null });
+    // B entra de outro endereço; e A, com o cookie dele, continua no bloqueio de sempre (conta na trava de A).
+    expect((await entrarPor(b.login, SENHA, { ip: novoIp() })).status).toBe(200);
+    expect((await entrarPor(a.login, "senha-errada", { ip, cookie: aparelhoDeA })).status).toBe(401);
+    expect((await travaDaPessoa(a.id)).senha_erros).toBe(1);
+  });
+
+  it("MÉDIO 2: com segundo fator, o cookie do aparelho só sai depois do código certo", async () => {
+    const p = await novaPessoa("administrador");
+    const entrada = await entrarPor(p.login, SENHA, { ip: novoIp() });
+    expect(entrada.status).toBe(200);
+    expect(entrada.headers.getSetCookie().some((c) => c.startsWith("erp_aparelho="))).toBe(false);
+    const sessao = (entrada.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const { segredo } = (await (await r.novoSegundoFator(pedido("/api/segundo-fator", { corpo: {}, cookie: sessao, ip: novoIp() }))).json()) as { segredo: string };
+    const ok = await r.confirmarSegundo(pedido("/api/sessao/segundo-fator", { corpo: { codigo: TOTP.generate({ secret: Secret.fromBase32(segredo) }) }, cookie: sessao, ip: novoIp() }));
+    expect(ok.status).toBe(200);
+    expect(aparelhoDe(ok)).toMatch(/^erp_aparelho=a1\./);
+    const ligacoes = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aparelho_conhecido_pessoa WHERE usuario_id = ${p.id} AND revogado_em IS NULL`.execute(db);
+    expect(ligacoes.rows[0]!.n).toBe(1);
+  });
+
+  it("MÉDIO 2: desligar a pessoa revoga os aparelhos dela (o cookie volta a valer como de fora)", async () => {
+    const p = await novaPessoa("caixa");
+    const ip = novoIp();
+    const aparelho = aparelhoDe(await entrarPor(p.login, SENHA, { ip }));
+    await desligarUsuario(db, await atorDoCargo(db, "administrador"), p.id);
+    const r0 = await sql<{ revogado: boolean; motivo: string | null }>`
+      SELECT revogado_em IS NOT NULL AS revogado, motivo FROM aparelho_conhecido_pessoa WHERE usuario_id = ${p.id}`.execute(db);
+    expect(r0.rows).toEqual([{ revogado: true, motivo: "desligada" }]);
+    expect(await aparelhoConhecidoDaPessoa(db, aparelho.split("=")[1]!, p.id)).toBe(false);
+  });
+
+  it("MÉDIO 2: teto do endereço também para quem tem cookie (vários cookies não somam chances)", async () => {
+    await noMesmoMinutoDoRelogio(async () => {
+      const ip = novoIp();
+      const cookies = [];
+      for (let i = 0; i < 4; i++) {
+        const p = await novaPessoa("caixa");
+        cookies.push({ login: p.login, cookie: aparelhoDe(await entrarPor(p.login, SENHA, { ip: novoIp() })) });
+      }
+      usarLimitesDaGestao({ entrarAparelhoPorEndereco: 3 });
+      try {
+        const st = [];
+        for (const c of cookies) st.push((await entrarPor(c.login, SENHA, { ip, cookie: c.cookie })).status);
+        expect(st).toEqual([200, 200, 200, 429]);
+      } finally {
+        usarLimitesDaGestao();
+      }
+    });
+  });
+
+  it("MÉDIO 3: o teto geral de fora vale só para login que não existe; o primeiro acesso e o sócio fora da loja entram", async () => {
+    // O teto geral dos logins inexistentes esgotado (como depois de uma enxurrada de muitos endereços).
+    await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES ('ent:inexistente', date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00'), 1000000)
+      ON CONFLICT (chave, janela) DO UPDATE SET contagem = 1000000`.execute(db);
+    try {
+      expect((await entrarPor(`ninguem.${Date.now()}`, "qualquer-senha", { ip: novoIp() })).status).toBe(429);
+      const p = await novaPessoa("caixa");
+      expect((await entrarPor(p.login, SENHA, { ip: novoIp() })).status).toBe(200);
+      expect((await entrarPor(p.login, "senha-errada", { ip: novoIp() })).status).toBe(401);
+    } finally {
+      await sql`DELETE FROM limite_tentativa WHERE chave = 'ent:inexistente'`.execute(db);
+    }
+  });
+
+  it("MÉDIO 4: em produção, sem o endereço de quem pede, erro no log uma vez e aviso aos sócios e ao programador", async () => {
+    esquecerAvisoSemEndereco();
+    const desde = (await sql<{ id: string }>`SELECT coalesce(max(id), 0)::text AS id FROM aviso`.execute(db)).rows[0]!.id;
+    const erros: string[] = [];
+    const original = console.error;
+    console.error = (m: unknown) => void erros.push(String(m));
+    try {
+      await conferirEnderecoConfiavel(db, null, true);
+      await conferirEnderecoConfiavel(db, null, true);
+      await conferirEnderecoConfiavel(db, "203.0.113.9", true);
+      await conferirEnderecoConfiavel(db, null, false);
+    } finally {
+      console.error = original;
+      esquecerAvisoSemEndereco();
+    }
+    expect(erros.filter((e) => e.includes("CONFIAR_PROXY"))).toHaveLength(1);
+    const avisos = await sql<{ para_cargos: string[]; prioridade: string }>`
+      SELECT para_cargos, prioridade FROM aviso WHERE id > ${desde}::bigint AND tipo = 'gestao_sem_endereco'`.execute(db);
+    expect(avisos.rows.length).toBeGreaterThan(0);
+    expect(avisos.rows[0]!.para_cargos.sort()).toEqual(["dono", "programador"]);
+    expect(avisos.rows[0]!.prioridade).toBe("urgente");
+  });
+
   it("de fora, a pessoa sócia: os sócios investidores recebem o aviso (com outra chave que o do bloqueio no aparelho)", async () => {
     const p = await novaPessoa("dono", "dono");
     const desde = (await sql<{ id: string }>`SELECT coalesce(max(id), 0)::text AS id FROM aviso`.execute(db)).rows[0]!.id;
@@ -212,7 +320,7 @@ describe("A1: entrar (login) com limite por endereço, contado antes da senha", 
 });
 
 describe("A1: segundo fator, estação e fusível geral", () => {
-  it("segundo fator: limite por endereço antes de tudo; a recusa sem sessão tem teto por janela na auditoria", async () => {
+  it("segundo fator sem sessão: limite por endereço antes de tudo; a recusa sem sessão tem teto por janela na auditoria", async () => {
     await noMesmoMinutoDoRelogio(async () => {
       const antes = await auditoriaSemQuem("segundo_fator.confirmar", "sem_sessao");
       for (let vez = 0; vez < 3; vez++) {
@@ -242,9 +350,9 @@ describe("A1: segundo fator, estação e fusível geral", () => {
     });
   });
 
-  it("fusível geral: toda rota conta por endereço (com o limite baixado para o teste)", async () => {
+  it("fusível geral: quem não entrou conta por endereço (com o limite baixado para o teste)", async () => {
     await noMesmoMinutoDoRelogio(async () => {
-      usarLimitesDaGestao({ geralPorEndereco: 15 });
+      usarLimitesDaGestao({ geralSemEntrarPorEndereco: 15 });
       try {
         const ip = novoIp();
         const st = [];
@@ -259,10 +367,66 @@ describe("A1: segundo fator, estação e fusível geral", () => {
     });
   });
 
+  it("ALTO da revisão: rajada sem login no endereço da loja (wi-fi aberto) não derruba o caixa logado no mesmo endereço", async () => {
+    await noMesmoMinutoDoRelogio(async () => {
+      const loja = novoIp();
+      const caixa = await novaPessoa("caixa");
+      const entrada = await entrarPor(caixa.login, SENHA, { ip: loja });
+      const sessao = (entrada.headers.get("set-cookie") ?? "").split(";")[0]!;
+      usarLimitesDaGestao({ geralSemEntrarPorEndereco: 10 });
+      try {
+        // O cliente no wi-fi: sem login, do mesmo endereço.
+        const st = [];
+        for (let i = 0; i < 15; i++) st.push((await r.quemSouEu(pedido("/api/eu", { ip: loja, metodo: "GET" }))).status);
+        expect(st.slice(10)).toEqual(Array(5).fill(429));
+        // O caixa, no mesmo endereço, continua: conta pela sessão dele.
+        for (let i = 0; i < 5; i++) expect((await r.quemSouEu(pedido("/api/eu", { ip: loja, metodo: "GET", cookie: sessao }))).status).toBe(200);
+        // Um cookie de sessão inventado conta pelo endereço (não abre um balde novo).
+        expect((await r.quemSouEu(pedido("/api/eu", { ip: loja, metodo: "GET", cookie: "erp_sessao=inventado" }))).status).toBe(429);
+      } finally {
+        usarLimitesDaGestao();
+      }
+    });
+  });
+
+  it("ALTO da revisão: o segundo fator conta por pessoa, depois da senha certa (não pelo endereço)", async () => {
+    await noMesmoMinutoDoRelogio(async () => {
+      const p = await novaPessoa("administrador");
+      const entrada = await entrarPor(p.login, SENHA, { ip: novoIp() });
+      const sessao = (entrada.headers.get("set-cookie") ?? "").split(";")[0]!;
+      usarLimitesDaGestao({ segundoFatorPorPessoa: 3 });
+      try {
+        // Cada tentativa de um endereço diferente: trocar de endereço não dá mais chances.
+        const st = [];
+        for (let i = 0; i < 4; i++) st.push(await r.confirmarSegundo(pedido("/api/sessao/segundo-fator", { corpo: { codigo: "000000" }, ip: novoIp(), cookie: sessao })));
+        expect(st.slice(0, 3).map((x) => x.status)).not.toContain(429);
+        expect(st[3]!.status).toBe(429);
+        expect(((await st[3]!.json()) as { mensagem: string }).mensagem).toMatch(/Muitos pedidos seguidos/);
+        // Outra pessoa, no mesmo endereço, não é afetada.
+        const q = await novaPessoa("administrador");
+        const outra = (await entrarPor(q.login, SENHA, { ip: novoIp() })).headers.get("set-cookie")!.split(";")[0]!;
+        expect((await r.confirmarSegundo(pedido("/api/sessao/segundo-fator", { corpo: { codigo: "000000" }, ip: novoIp(), cookie: outra }))).status).not.toBe(429);
+      } finally {
+        usarLimitesDaGestao();
+      }
+    });
+  });
+
+  it("estação: um cookie erp_estacao sorteado a cada pedido conta pelo endereço (não abre baldes novos)", async () => {
+    await noMesmoMinutoDoRelogio(async () => {
+      const ip = novoIp();
+      const st = [];
+      for (let i = 0; i < 25; i++)
+        st.push((await r.entrarEstacao(pedido("/api/estacao/entrar", { corpo: { usuarioId: 1, codigo: "1234" }, ip, cookie: `erp_estacao=sorteado-${i}-${randomInt(1e9)}` }))).status);
+      expect(st.slice(0, 20)).toEqual(Array(20).fill(401));
+      expect(st.slice(20)).toEqual(Array(5).fill(429));
+    });
+  });
+
   it("sem o endereço do proxy (CONFIAR_PROXY desligado) os limites por endereço não contam: valem os por pessoa", async () => {
     process.env.CONFIAR_PROXY = "0";
     try {
-      usarLimitesDaGestao({ geralPorEndereco: 1, entrarPorEndereco: 1 });
+      usarLimitesDaGestao({ geralSemEntrarPorEndereco: 1, entrarPorEndereco: 1 });
       for (let i = 0; i < 3; i++) expect((await r.quemSouEu(pedido("/api/eu", { ip: "203.0.113.1", metodo: "GET" }))).status).toBe(401);
     } finally {
       usarLimitesDaGestao();
