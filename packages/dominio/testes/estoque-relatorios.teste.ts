@@ -5,7 +5,6 @@ import { sql, type Banco } from "@erp/banco";
 import {
   abrirContagem,
   desfazerMovimento,
-  ErroDeRegra,
   fecharContagem,
   registrarContagem,
   registrarEntrada,
@@ -18,6 +17,7 @@ import {
   type Ator,
 } from "../src/index";
 import { linhasParaCsv } from "../src/importar-comum";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -38,16 +38,6 @@ beforeAll(async () => {
   hoje = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 describe("relatórios do estoque", () => {
   it("perdas por motivo, sem as desfeitas; valor só para quem vê custos de todas as áreas", async () => {

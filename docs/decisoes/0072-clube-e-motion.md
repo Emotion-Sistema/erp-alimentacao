@@ -16,9 +16,9 @@
   em produto) construída em 24/12/2026, noite, migração 0107; H120 a H128 aprovadas pela autorização de 24/12, noite (seção
   "Parte 6a em detalhe"). Parte 6b (as campanhas por notificação) construída em seguida, migração 0108; H129 a H139
   aprovadas pela autorização de 24/12, noite (seção "Parte 6b em detalhe"); nenhuma campanha é enviada sem a chave geral, que
-  nasce desligada, e o toque de um sócio. Ajuste 5c (H109 aprovada pelo responsável em 25/12/2026 com o teto de 2 comandas
+  nasce desligada, e o toque de um sócio. Ajuste 5c (H109 aprovada pelo responsável em 24/12/2026 com o teto de 2 comandas
   com pontos por dia e o registro para os sócios; migração 0111, branch `feat/s12-clube-p5c-limite-registro`; hipóteses H150
-  a H156, a regra da 3ª comanda confirmada pelo responsável em 25/12). Decisão do responsável de 25/12/2026 sobre o pedido
+  a H156, a regra da 3ª comanda confirmada pelo responsável em 24/12). Decisão do responsável de 25/12/2026 sobre o pedido
   com o atendente ("Plano da mesa ok"): o código do Clube na comanda serve só para o alerta de alergia e a cortesia; pontos,
   troca e desconto só nos pedidos pelo app (inclusive pelo QR Code da mesa); substitui a parte da H99/H100 sobre pontos e
   troca pelo atendente; hipóteses H160 a H167 (seção "Pedido com o atendente"). Parte 5e (o Clube no QR da mesa; migração
@@ -1093,7 +1093,7 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   recusada, com o número da conta e do pedido, sem o nome; (3) a ficha do membro, na aba "Clube: membros", mostra quantas
   comandas cada pessoa da equipe identificou com aquela conta (total, de hoje e a última). **Alternativa:** sem teto, só a
   ficha; ou o teto menor (3). **Recomendação:** as três, com o teto de 5. *Aprovada pela autorização de 24/12, noite
-  (decisão do coordenador, revisão do PR 408).* **Aprovada pelo responsável em 25/12/2026 com o teto 2** ("H109 ok, somente
+  (decisão do coordenador, revisão do PR 408).* **Aprovada pelo responsável em 24/12/2026 com o teto 2** ("H109 ok, somente
   duas comandas ganha pontos e mesmo assim deve-se haver um registro para os sócios saberem qual horário foi, se usou
   desconto de funcionário, valor pago, e quantidade de pontos recebido. Crie uma aba para ou insira em algum local do
   sistema dos sócios."): o teto passa a ser de **2 comandas por dia que ganham pontos**, e a 3ª em diante não é mais
@@ -1152,11 +1152,11 @@ cópia dos dados) e **5b** (o Clube na mesa e no balcão, pelo atendente e pelo 
   por cargo), `packages/dominio/testes/matriz.teste.ts`, os textos presos às versões novas (`clube-pontos`, `clube-premios`),
   o ensaio da homologação (funções e recusas novas). Tela: `apps/gestao/testes-tela/clube-comanda.spec.ts`.
 
-## Ajuste 5c em detalhe (25/12/2026; branch `feat/s12-clube-p5c-limite-registro`, migração 0111)
-Decisão do responsável (25/12/2026, resposta à H109): "H109 ok, somente duas comandas ganha pontos e mesmo assim deve-se
+## Ajuste 5c em detalhe (24/12/2026; branch `feat/s12-clube-p5c-limite-registro`, migração 0111)
+Decisão do responsável (24/12/2026, resposta à H109): "H109 ok, somente duas comandas ganha pontos e mesmo assim deve-se
 haver um registro para os sócios saberem qual horário foi, se usou desconto de funcionário, valor pago, e quantidade de
 pontos recebido. Crie uma aba para ou insira em algum local do sistema dos sócios." Sobre a 3ª comanda, o responsável
-confirmou em 25/12 ("ok, pode seguir assim"): o membro continua identificado, a comanda não ganha pontos e os sócios são
+confirmou em 24/12 ("ok, pode seguir assim"): o membro continua identificado, a comanda não ganha pontos e os sócios são
 avisados (H150).
 
 - **Banco (migração 0111, reversível; a volta é recusada com comanda identificada sem pontos):** `pedido_clube` ganha a marca
@@ -1191,7 +1191,7 @@ avisados (H150).
 ### Hipóteses do ajuste 5c (todas reversíveis)
 - **H150. A 3ª comanda do dia em diante: identificada sem pontos.** O membro continua na comanda (o alerta de alergia, a
   troca de pontos por prêmio e a cortesia de aniversário), a comanda não ganha pontos e os sócios são avisados; nada é
-  recusado pelo número do dia. *Confirmada pelo responsável em 25/12/2026 ("ok, pode seguir assim").* **Atenção:** na
+  recusado pelo número do dia. *Confirmada pelo responsável em 24/12/2026 ("ok, pode seguir assim").* **Atenção:** na
   comanda não existe desconto do Clube (H99, aprovada em 24/12: o desconto do Clube é o do aplicativo); a 3ª comanda tem
   tudo o que as outras têm, menos os pontos. Se o responsável quis o desconto do Clube na comanda, é uma mudança da H99, a
   perguntar.
@@ -2118,7 +2118,7 @@ Da revisão do PR 412 (H141 a H147, **aprovadas pela autorização de 24/12, noi
   estrito, o texto do aceite mudado sem a versão, a loja podendo apagar a marca do membro, o CEP simulado na produção, a
   BrasilAPI aceitando outro CEP; e na tela, "Entrar no Clube" liberado sem o aceite das alergias.
 
-## A cortesia de aniversário só com pelo menos 1 pedido pago (decisão do responsável, 26/12/2026; migração 0137)
+## A cortesia de aniversário só com pelo menos 1 pedido pago (decisão do responsável, 25/12/2026; migração 0137)
 
 **Problema (Portão 3, revisão A, M4).** Com um CPF inventado (válido no cálculo, que nunca bate com ninguém) e um e-mail,
 qualquer pessoa entrava no Clube na semana do "aniversário" e pegava os pontos da cortesia na hora (H71), conta após conta.

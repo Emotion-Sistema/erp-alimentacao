@@ -25,6 +25,7 @@ import { recusarPedidoOnline } from "./pedidos";
 import { JANELA_HORAS } from "./producao-entrega";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
+import { naoDesfeito } from "./toque-que-vale";
 import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
@@ -106,7 +107,7 @@ async function areasDasRodadas(db: Banco, filtro: { pedidoIds?: number[]; comRet
       LEFT JOIN LATERAL (
         SELECT x.situacao FROM producao_item_evento x
         WHERE x.ticket_item_id = i.id AND x.situacao <> 'desfeito'
-          AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = x.id)
+          AND ${naoDesfeito("x")}
         ORDER BY x.id DESC LIMIT 1) v ON true
       WHERE t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)

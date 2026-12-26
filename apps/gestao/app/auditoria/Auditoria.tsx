@@ -13,7 +13,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { formatarMatricula } from "@erp/dominio/matricula";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
 import {
@@ -34,6 +34,7 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../lista-padrao";
 
 type Resultado = "permitido" | "recusado" | "falhou";
@@ -159,8 +160,7 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
     { id: "alvo", titulo: "Alvo", celula: (r) => alvoDe(r) || <span className="lp-suave">Nenhum</span>, ordenar: (r) => alvoDe(r) || null },
     { id: "detalhes", titulo: "Detalhes", celula: (r) => <ResumoDosDetalhes d={r.detalhes} /> },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(achados, todasAsColunas, prefs.ordem);
   const propsDaLinha = (r: Registro) => ({ "data-testid": `registro-${r.id}`, "data-resultado": r.resultado });
 
@@ -188,10 +188,7 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
       <BarraDaLista
         direita={
           !celular && (
-            <BotaoColunas
-              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-            />
+            <BotaoColunas {...botaoColunas} />
           )
         }
       >

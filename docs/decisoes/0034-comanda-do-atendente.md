@@ -89,7 +89,7 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
 3. **Cada celular é um cliente** ("Ana" ou "Cliente 2"), com segredo próprio num cookie HttpOnly (12 h);
    o banco guarda só o resumo (o IP não é guardado). Entrar de novo com o mesmo celular não cria outro
    cliente. No máximo 30 celulares ativos por comanda (o atendente libera vaga com "Tirar da mesa"); os
-   tirados não contam desde 27/12/2026 (B2 do Portão 3, parte A, abaixo), com no máximo 12 entradas por minuto.
+   tirados não contam desde 26/12/2026 (B2 do Portão 3, parte A, abaixo), com no máximo 12 entradas por minuto.
 4. **O cliente marca, muda e tira só o que ELE marcou**, na rodada aberta, até tocar Encerrei. Vê os
    itens dos outros (rotulados "Ana", "Atendente"), sem botões. Nunca vê nome de funcionário, custo,
    estoque nem outra mesa. **Só o atendente envia** (RC-01 igual: baixa e ticket só no envio).
@@ -128,7 +128,7 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
    de passar pelos limites de celular e IP. Limites por minuto (`LIMITES_DA_MESA` em
    `apps/loja/src/servidor/mesa.ts`), com as hipóteses da carga (47 lugares, ~26 celulares no almoço cheio, leitura a
    cada 2 s = 30 por minuto por celular, ~4 comandas novas no pior minuto, o salão inteiro podendo estar num IP só pelo
-   Wi-Fi da loja). **Confirmado: a loja tem Wi-Fi aberto aos clientes (responsável, 26/12/2026)**, então todo o salão pode
+   Wi-Fi da loja). **Confirmado: a loja tem Wi-Fi aberto aos clientes (responsável, 25/12/2026)**, então todo o salão pode
    chegar por um IP só; os números abaixo já partem disso e ficam como estão:
 
    | Grupo (rotas) | Celular | IP | Mesa | Hipótese |
@@ -148,7 +148,7 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
    exatamente o máximo da mesa, e o pedido seguinte, de qualquer celular, é barrado por até 1 minuto). Para isso é preciso
    estar em 2 redes diferentes e entrar várias vezes na mesa (cada celular conta só o próprio limite), e cada entrada
    aparece para o atendente na lista de celulares como "Cliente N", que ele pode tirar da mesa.
-   **Feito em 27/12/2026 (B1 do Portão 3, parte A, abaixo):** o fusível geral de cada grupo, `mesa:<grupo>:todos`.
+   **Feito em 26/12/2026 (B1 do Portão 3, parte A, abaixo):** o fusível geral de cada grupo, `mesa:<grupo>:todos`.
 
 2. **G2, cardápio:** cada leitura recalculava o cardápio inteiro com a disponibilidade (p95 298 ms no 1x, 12,6 s no 5x).
    **Agora o servidor da loja guarda o cardápio de cada unidade na memória pelo mesmo prazo da loja online
@@ -160,7 +160,7 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
    mesa de outra loja nunca vê o cardápio da primeira.
 
 3. **Riscos aceitos, anotados na revisão do PR 464 (baixos):**
-   - **B1:** a loja tem Wi-Fi aberto aos clientes (confirmado pelo responsável em 26/12/2026: o salão inteiro pode chegar
+   - **B1:** a loja tem Wi-Fi aberto aos clientes (confirmado pelo responsável em 25/12/2026: o salão inteiro pode chegar
      por um IP só). Um aparelho nessa rede que insista no entrar (20 por minuto) barra a entrada de todo o salão por até
      1 minuto. Continua como risco aceito. **Sugestão para depois:** contar os códigos inválidos (QR que não existe ou não
      vale mais) num contador separado, para quem erra o código não gastar o limite de entrar do salão.
@@ -177,15 +177,15 @@ Testes: `apps/loja/testes/mesa-api.teste.ts` (PostgreSQL real), com sabotagem de
 relógio fixo para a janela do minuto (`usarRelogioDoLimite`, só nos testes), então não dependem do segundo em que começam, e
 usam uma loja (unidade) só do arquivo, então não dependem da ordem dos arquivos (revisão do PR 464, N1).
 
-## Atualização: Portão 3, parte A, achados baixos da loja (27/12/2026)
+## Atualização: Portão 3, parte A, achados baixos da loja (26/12/2026)
 A revisão de segurança da área pública (Portão 3, parte A) deixou 6 achados baixos. O B6 (CSP) entrou no PR 469. Os
-outros cinco ficam assim (H-B2 APROVADA pelo responsável em 27/12/2026; H-B1, refeita depois da revisão do PR 486, APROVADA pelo responsável em 28/12/2026, "ok"):
+outros cinco ficam assim (H-B2 APROVADA pelo responsável em 25/12/2026; H-B1, refeita depois da revisão do PR 486, APROVADA pelo responsável em 26/12/2026, "ok"):
 
 1. **B1, código inventado e fusível geral:** a rota da mesa recusa o código fora do formato (32 letras, números, "-" ou
    "_") com o mesmo 404 do QR que não existe, **antes** de contar o limite, sem tocar no banco (`exigirFormatoDoQr`). Antes,
    50 GETs com códigos inventados gravavam 50 linhas novas no contador. E cada grupo de rota ganhou um **fusível geral**,
    `mesa:<grupo>:todos`, somando todas as mesas de todas as lojas, contado por último (quem foi barrado antes não gasta o
-   fusível), como o `loja:<rota>:todos` da loja online. **H-B1 (APROVADO pelo responsável em 28/12/2026):** dezenas de vezes acima do pico de uma loja cheia (carga
+   fusível), como o `loja:<rota>:todos` da loja online. **H-B1 (APROVADO pelo responsável em 26/12/2026):** dezenas de vezes acima do pico de uma loja cheia (carga
    de 25/12/2026, 1x):
 
    | Grupo | Pico de uma loja (1x, por minuto) | Fusível (por minuto) | Redes para disparar |
@@ -203,7 +203,7 @@ outros cinco ficam assim (H-B2 APROVADA pelo responsável em 27/12/2026; H-B1, r
      com o IP já barrado. O celular com sessão continua contando o celular antes do IP, para quem abusa no próprio celular
      não gastar o IP do Wi-Fi da loja. Para saber se a sessão vale, a rota faz uma leitura pelo índice antes dos contadores,
      mais barata que as gravações deles.
-   **Risco que sobra, aceito (APROVADO pelo responsável em 28/12/2026 junto com a H-B1):**
+   **Risco que sobra, aceito (APROVADO pelo responsável em 26/12/2026 junto com a H-B1):**
    - com 17 redes (ler) ou de 100 a 150 redes (marcar, entrar, chamar), um ataque barra por até 1 minuto, de cada vez, quem
      **ainda não está** em uma mesa: a pessoa que acabou de mirar o QR não vê o cardápio nem entra. Quem já está sentado
      segue lendo, marcando e chamando, e o atendente continua lançando pelo aparelho dele;
@@ -214,7 +214,7 @@ outros cinco ficam assim (H-B2 APROVADA pelo responsável em 27/12/2026; H-B1, r
    - continuam no máximo **30 celulares ativos** (o atendente libera vaga com "Tirar da mesa");
    - os tirados **não contam** no teto. O número "Cliente N" continua na ordem de chegada e vai até 9999 (migração 0136;
      antes 50);
-   - **teto novo de entradas por minuto na comanda: 12 (H-B2, APROVADO pelo responsável em 27/12/2026).** Conta só as entradas que deram certo, na mesma transação
+   - **teto novo de entradas por minuto na comanda: 12 (H-B2, APROVADO pelo responsável em 25/12/2026).** Conta só as entradas que deram certo, na mesma transação
      (a recusada desfaz a conta), no minuto do relógio do banco (`limite_publico`, chave `mesa:entrou:<pedido>`). Quem já
      está na mesa e entra de novo com o mesmo celular não conta nem é barrado. Hipótese: uma mesa de até 12 pessoas
      entrando no mesmo minuto ainda cabe (a maior mesa tem 6 lugares; a carga viu ~4 comandas novas × 2 a 3 celulares no

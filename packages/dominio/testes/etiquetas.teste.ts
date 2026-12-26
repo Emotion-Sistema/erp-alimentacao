@@ -17,7 +17,6 @@ import { sql, type Banco } from "@erp/banco";
 import {
   acharPelaEtiqueta,
   avisarValidades,
-  ErroDeRegra,
   estoqueDoItem,
   listarIngredientes,
   mudarCodigoDaEtiqueta,
@@ -37,6 +36,7 @@ import {
   TIPOS_DE_AVISO_DE_VALIDADE,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -59,16 +59,6 @@ function raiz(): string {
   }
 }
 const mais = (iso: string, dias: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10);
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -460,6 +450,23 @@ describe("achar pela etiqueta", () => {
     expect((await erroDe(acharPelaEtiqueta(db, cozinheira, `${cod}-001`))).codigo).toBe("conflito");
     await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
     expect(await acharPelaEtiqueta(db, cozinheira, `${cod}-001`)).toMatchObject({ ingredienteId: x });
+  });
+
+  it("a etiqueta que não existe responde 'em contagem' na área da pessoa OU na área do item; fora das duas, 'nenhum lote'", async () => {
+    const x = await ingrediente(raiz());
+    const cod = await codigoDe(x);
+    await entrada(x);
+    // Só quem cuida do salão (o item é da cozinha) e só quem cuida da cozinha.
+    const supervisor = await atorDoCargo(db, "supervisor");
+    const busca = async (quem: Ator) => (await erroDe(acharPelaEtiqueta(db, quem, `${cod}-050`))).codigo;
+    expect([await busca(supervisor), await busca(cozinheira)]).toEqual(["nao_encontrado", "nao_encontrado"]);
+    const noSalao = await abrirContagem(db, gerente, { tipo: "item", area: "cafeteria", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    expect([await busca(supervisor), await busca(cozinheira)]).toEqual(["conflito", "nao_encontrado"]);
+    await cancelarContagem(db, gerente, { contagemId: noSalao.id, observacao: "teste" });
+    const naCozinha = await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    expect([await busca(supervisor), await busca(cozinheira)]).toEqual(["conflito", "conflito"]);
+    await cancelarContagem(db, gerente, { contagemId: naCozinha.id, observacao: "teste" });
+    expect([await busca(supervisor), await busca(cozinheira)]).toEqual(["nao_encontrado", "nao_encontrado"]);
   });
 });
 

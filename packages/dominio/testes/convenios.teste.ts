@@ -54,6 +54,7 @@ import {
   type Ator,
   type RegrasDoConvenio,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -84,16 +85,6 @@ const criados: number[] = [];
 const CPF_MARIA = "529.982.247-25";
 const CPF_JOAO = "111.444.777-35";
 const CPF_LIA = "390.533.447-05";
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function produto(preco: number, categoriaId: number) {
   return (await salvarProduto(db, gerente, { nome: `Conv ${s} ${++n}`, categoriaId, precoCentavos: preco, tipoProducaoId: tipo, tempoPreparoMin: 5 })).id;
@@ -674,6 +665,8 @@ describe("fatura da empresa", () => {
     const k = ch();
     await quitarFatura(db, financeiro, { faturaId, forma: "pix", valorCentavos: 2000, recebidoEm: hoje.data, chave: k });
     const parte = await quitarFatura(db, financeiro, { faturaId, forma: "pix", valorCentavos: 2000, recebidoEm: hoje.data, chave: k });
+    // A mesma chave, de outra pessoa: recusada (não responde como se fosse o toque duplo dela).
+    expect(await erroDe(quitarFatura(db, dono, { faturaId, forma: "pix", valorCentavos: 2000, recebidoEm: hoje.data, chave: k }))).toMatchObject({ codigo: "conflito", message: "Chave já usada." });
     expect(parte).toMatchObject({ situacao: "paga_em_parte", quitadoCentavos: 2000, emAbertoCentavos: 2500 });
     expect((await erroDe(quitarFatura(db, financeiro, { faturaId, forma: "boleto", valorCentavos: 2600, recebidoEm: hoje.data, chave: ch() }))).message).toMatch(/maior do que falta receber \(R\$ 25,00\)/);
     await expect(sql`INSERT INTO convenio_fatura_quitacao (fatura_id, forma, valor_centavos, recebido_em, chave, por) VALUES (${faturaId}, 'pix', 2600, ${hoje.data}::date, ${ch()}, ${financeiro.usuarioId})`.execute(db)).rejects.toThrow(

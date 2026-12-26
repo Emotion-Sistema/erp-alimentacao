@@ -1,8 +1,9 @@
 /**
  * Totem de autoatendimento, PR T3b (primeira parte): a conta do app ligada ao totem (decisão 0066, adendo H11 a H16;
  * hipóteses H70 a H77; migração 0124). Parte 2a (migração 0141, H100 a H109): as entradas da conta conectada e confirmada
- * (`entradasDaContaNoTotem`) e os pontos do pedido (`pontosNoTotem`); o desconto, a troca de pontos e o carrinho único vêm
- * nas partes 2b e 2c.
+ * (`entradasDaContaNoTotem`) e os pontos do pedido (`pontosNoTotem`). Parte 2b (migração 0151, H113 a H124): a confirmação do
+ * desconto e da troca no celular da própria conta (`confirmacaoDoTotemNoCelular` e `autorizarNoCelular`, com os 2 dígitos que o
+ * totem mostra; o lado do totem fica em totem-pedido.ts). O carrinho único vem na parte 2c.
  *
  * Lado do totem (papel de banco `erp_totem`; o token do aparelho vem do cookie `COOKIE_DO_TOTEM`; toda função começa por
  * `exigirTotem`, que recusa totem revogado, token inventado e de outra unidade e registra a recusa):
@@ -287,4 +288,99 @@ export async function desconectarDoTotemPeloCelular(db: Banco, segredo: unknown)
   if (!(await contaDaSessao(db, segredo))) throw new ErroDeRegra("nao_autenticado", ENTRE_PARA_CONECTAR);
   const r = await semImpasse(async () => (await sql<{ ok: boolean }>`SELECT totem_conta_sair_celular(${segredo as string}) AS ok`.execute(db)).rows[0]!);
   return { desconectou: r.ok };
+}
+
+// ---------------------------------------------------------------- a confirmação no celular (PR T3b parte 2b, migração 0151)
+
+/** A MESMA mensagem para a confirmação que não serve (vencida, encerrada, usada, de outra conta, de conexão que acabou). */
+export const CONFIRMACAO_NAO_SERVE_NO_CELULAR = "Esta confirmação não vale mais. No totem, toque em \"Confirmar no celular\" de novo.";
+export const DIGITOS_DO_TOTEM = "Digite os 2 números que aparecem na tela do totem.";
+export const digitosErrados = (restam: number) =>
+  `Esse não é o número do totem. Confira na tela do totem e digite de novo (${restam === 1 ? "resta 1 tentativa" : `restam ${restam} tentativas`}).`;
+export const SEM_TENTATIVAS_NO_CELULAR = "Número errado 3 vezes. No totem, toque em \"Confirmar no celular\" de novo.";
+
+/**
+ * O que o totem pediu para a própria conta usar (a página /totem da loja mostra e pede os 2 dígitos): o tipo de verdade do
+ * desconto (só aqui, no celular da própria pessoa; a tela do totem não diz "funcionário", H118), o valor, o subtotal e o total,
+ * os prêmios e os pontos que saem. Nunca os 2 dígitos.
+ */
+export type ConfirmacaoNoCelular = {
+  ref: string;
+  totem: { nome: string };
+  desconto: { tipo: "funcionario" | "clube"; texto: string; centavos: number } | null;
+  subtotalCentavos: number;
+  totalCentavos: number;
+  premios: string[];
+  resgatePontos: number;
+  venceEm: string;
+  autorizada: boolean;
+  tentativasRestantes: number;
+};
+
+const TEXTO_DO_DESCONTO_NO_CELULAR = { funcionario: "Desconto de funcionário", clube: "Desconto do Clube E-MOTION" } as const;
+
+/** A confirmação que o totem pediu para a conta desta sessão (só a da conexão aberta e confirmada, dentro do prazo), ou nula. */
+export async function confirmacaoDoTotemNoCelular(db: Banco, segredo: unknown): Promise<ConfirmacaoNoCelular | null> {
+  if (typeof segredo !== "string") return null;
+  const r = (
+    await sql<{
+      ref: string;
+      totem_nome: string;
+      desconto_tipo: "funcionario" | "clube" | null;
+      desconto_centavos: number;
+      subtotal_centavos: number;
+      resgate_pontos: number;
+      premios: string[];
+      expira_em: Date;
+      autorizada: boolean;
+      erros: number;
+    }>`SELECT ref, totem_nome, desconto_tipo, desconto_centavos, subtotal_centavos, resgate_pontos, premios, expira_em, autorizada, erros
+      FROM totem_conta_confirmacao_do_celular(${segredo})`.execute(db)
+  ).rows[0];
+  if (!r) return null;
+  return {
+    ref: r.ref,
+    totem: { nome: r.totem_nome },
+    desconto: r.desconto_tipo ? { tipo: r.desconto_tipo, texto: TEXTO_DO_DESCONTO_NO_CELULAR[r.desconto_tipo], centavos: r.desconto_centavos } : null,
+    subtotalCentavos: r.subtotal_centavos,
+    totalCentavos: r.subtotal_centavos - r.desconto_centavos,
+    premios: r.premios,
+    resgatePontos: r.resgate_pontos,
+    venceEm: iso(r.expira_em),
+    autorizada: r.autorizada,
+    tentativasRestantes: Math.max(0, 3 - r.erros),
+  };
+}
+
+const esquemaAutorizar = z
+  .object(
+    {
+      ref: z.uuid({ error: CONFIRMACAO_NAO_SERVE_NO_CELULAR }),
+      digitos: z.string({ error: DIGITOS_DO_TOTEM }).regex(/^[0-9]{2}$/, DIGITOS_DO_TOTEM),
+    },
+    { error: CONFIRMACAO_NAO_SERVE_NO_CELULAR },
+  )
+  .strict();
+
+/**
+ * "Usar" no celular, com os 2 dígitos que o totem mostra (H113). O banco trava a conta (o "Pagar" do totem e duas confirmações ao
+ * mesmo tempo passam uma de cada vez), confere que a confirmação é da conexão da PRÓPRIA conta, aberta e confirmada, e conta os
+ * erros (3 encerram). Repetir depois de autorizada não muda nada. Os erros ficam gravados: por isso `db` tem de ser o banco,
+ * nunca uma transação.
+ */
+export async function autorizarNoCelular(db: Banco, segredo: unknown, dados: unknown): Promise<{ autorizada: true }> {
+  if (db.isTransaction) throw new Error("autorizarNoCelular não roda dentro de transação: os erros dos 2 dígitos precisam ficar contados.");
+  const d = validar(esquemaAutorizar, dados);
+  if (typeof segredo !== "string") throw new ErroDeRegra("nao_autenticado", ENTRE_PARA_CONECTAR);
+  const r = await semImpasse(async () =>
+    (
+      await sql<{ resultado: "autorizada" | "digitos_errados" | "sem_tentativas" | "nao_serve" | "sem_conta"; restam: number | null }>`
+        SELECT resultado, restam FROM totem_conta_autorizar(${segredo}, ${d.ref}::uuid, ${d.digitos})`.execute(db)
+    ).rows[0]!,
+  );
+  if (r.resultado === "autorizada") return { autorizada: true };
+  if (r.resultado === "sem_conta") throw new ErroDeRegra("nao_autenticado", ENTRE_PARA_CONECTAR);
+  if (r.resultado === "digitos_errados") throw new ErroDeRegra("conflito", digitosErrados(r.restam ?? 0));
+  if (r.resultado === "sem_tentativas") throw new ErroDeRegra("conflito", SEM_TENTATIVAS_NO_CELULAR);
+  throw new ErroDeRegra("conflito", CONFIRMACAO_NAO_SERVE_NO_CELULAR);
 }

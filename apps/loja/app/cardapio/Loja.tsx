@@ -18,21 +18,19 @@
  *   do que mudou de preço e do que não entrou.
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { precoDaEscolha, type EscolhaNaTela, type SituacaoDoProduto } from "@erp/dominio/cardapio";
+import type { EscolhaNaTela, SituacaoDoProduto } from "@erp/dominio/cardapio";
 import {
   avisoDeAlergiaNoCardapio,
-  enderecoDaFotoNaLoja,
   LINHAS_NO_CARRINHO,
   NOME_DA_FORMA_DE_RECEBER,
   QUANTIDADE_POR_LINHA,
   type CardapioOnline,
-  type FormaDeReceber,
   type ItemDoCardapioOnline,
   type RevisaoDoPedidoOnline,
 } from "@erp/dominio/loja-online";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
-import { CORTESIA_DADA, PREMIOS_POR_PEDIDO, PREMIOS_SO_NA_LOJA, TEXTO_DA_CORTESIA, type CortesiaDeAniversario, type PremiosDaConta } from "@erp/dominio/clube-premios";
-import { PRESENTE_SO_NA_LOJA, type PresenteDeDescontoNaConta } from "@erp/dominio/clube-presentes";
+import { CORTESIA_DADA, PREMIOS_SO_NA_LOJA } from "@erp/dominio/clube-premios";
+import { PRESENTE_SO_NA_LOJA } from "@erp/dominio/clube-presentes";
 import type { ClubeDaConta } from "@erp/dominio/clube-membro";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
@@ -43,51 +41,30 @@ import { chamar } from "../entrar/chamar";
 import {
   anotarNoPagar,
   CARRINHO,
-  chaveDoPedidoComEstesItens,
   contaSaiuDoAparelho,
   enderecoDoConvidado,
   esquecerEnderecoDoConvidado,
-  geracaoAtual,
-  geracaoDaAba,
   guardarEnderecoDoConvidado,
   guardarPedido,
   haviaContaNoAparelho,
   itensParaEnviar,
   marcarContaNoAparelho,
-  mesmoCarrinho,
   pegarPedidoDeNovo,
-  podeGravar,
   precisaDeOutraChave,
   vigiarAparelho,
   vigiarCarrinho,
   type EnderecoGuardado,
 } from "../meu-pedido/guardados";
 import { marcarCardapioDoAparelho, PAGAR_SEM_INTERNET, useSemInternet } from "../rede";
+import { carrinhoNovo, clienteParaEnviar, comEndereco, deOutraAba, enderecoParaEnviar, guardar, lerGuardado, novaChave, semDadosPessoais, sorteio, type Carrinho, type Linha } from "./carrinho";
+import { diaEMes, PedirCortesia, TrocarPontos, UsarPresente } from "./ClubeNoCarrinho";
+import { detalheDaEscolha, Escolher } from "./Escolher";
+import { FotoDoProduto } from "./FotoDoProduto";
 
 const ESPERA_REVISAO_MS = 400;
 
-/** `para`: para quem é a linha quando a conta tem alergia (Clube, parte 5 da 0072, H32); sem ele, "para mim". */
-type Linha = { id: string; produtoId: number; nome: string; quantidade: number; escolha?: EscolhaNaTela; detalhe: string[]; observacao?: string; para?: "titular" | "outra" };
-type Endereco = { rua: string; numero: string; complemento: string; referencia: string; cep: string };
-type Cliente = { nome: string; telefone: string };
-/**
- * `pagoCom`: os itens (como foram à revisão) do último "Pagar" que deu certo com este carrinho, que continua no aparelho com
- * uma chave nova (revisão do PR 401, item 1). Guardado junto, para valer também depois de voltar ao cardápio ou recarregar.
- * `montagem`: o número deste carrinho, sorteado. Muda quando começa outro (`mudarCarrinho`: esvaziou, "Pedir de novo"), e é por
- * ele que a página do pedido confirmado sabe se este é o carrinho que virou aquele pedido (`carrinhoDoPedidoSai`).
- */
-type Carrinho = { chave: string; montagem: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente; pagoCom?: string | null };
 type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean };
 
-const ENDERECO_VAZIO: Endereco = { rua: "", numero: "", complemento: "", referencia: "", cep: "" };
-/** A chave do carrinho é o segredo do pedido neste aparelho: sempre sorteada pelo gerador seguro do navegador. */
-const sorteio = () => {
-  // randomUUID só existe em página segura (HTTPS ou localhost); o gerador de valores existe sempre.
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const b: Uint8Array = crypto.getRandomValues(new Uint8Array(24));
-  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-};
-const novaChave = () => `c-${sorteio()}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
 /**
  * Cartão de TESTE (só com o provedor de simulação; E27 parte 2, decisão 0058): o formulário fictício não tem campo de
  * número; ele sorteia aqui, no navegador, um token falso ("A" aprovado, "R" recusado). No provedor real, os dados do
@@ -98,7 +75,6 @@ const tokenDeTeste = (resultado: "A" | "R") => {
   const b: Uint8Array = crypto.getRandomValues(new Uint8Array(24));
   return `SIMTOK${resultado}${Array.from(b, (x) => letras[x % letras.length]).join("")}`;
 };
-const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), montagem: sorteio(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
 /**
  * "Troco para quanto" em reais ("50", "100,00") para centavos inteiros (nunca número com vírgula). Vazio: nulo (sem troco).
  * Fora do formato: indefinido (a tela pede de novo). O servidor confere o resto (maior que o total, até R$ 200,00 de troco).
@@ -111,103 +87,11 @@ function centavosDoTexto(t: string): number | null | undefined {
   return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
 }
 
-/** Nome e telefone do convidado no formato que o servidor aceita (ele confere de novo). */
-const clienteParaEnviar = (c: Cliente) => {
-  const nome = c.nome.trim().replace(/\s+/g, " ");
-  const telefone = c.telefone.replace(/\D/g, "");
-  return nome.length >= 2 && nome.length <= 80 && /^[1-9][0-9]{9,10}$/.test(telefone) ? { nome, telefone } : undefined;
-};
 const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-/** O carrinho guardado neste aparelho (só o formato esperado; o resto é descartado). Sem memória: começa vazio. */
-function lerGuardado(): Carrinho {
-  try {
-    const bruto = JSON.parse(localStorage.getItem(CARRINHO) ?? "null") as (Partial<Carrinho> & { geracao?: unknown }) | null;
-    if (!bruto || typeof bruto !== "object" || typeof bruto.chave !== "string" || !Array.isArray(bruto.linhas)) return carrinhoNovo();
-    // Gravado numa geração antiga (uma aba de antes da saída da conta gravou junto com ela): descartado (PR 353, 2ª rodada)
-    // e APAGADO do aparelho, porque traz o endereço, o nome e o telefone de quem saiu. A aba de antes grava assim quando a
-    // subida da geração, feita em outra aba, ainda não tinha chegado a ela; logo depois a subida chega, ela recarrega e
-    // esta leitura, ao abrir, tira o que ficou (teste de tela "a corrida do 'Sair'", que às vezes achava a rua no aparelho).
-    if ((typeof bruto.geracao === "string" ? bruto.geracao : "0") !== geracaoAtual()) {
-      localStorage.removeItem(CARRINHO);
-      return carrinhoNovo();
-    }
-    const linhas = bruto.linhas
-      .filter((l): l is Linha => !!l && typeof l.id === "string" && Number.isSafeInteger(l.produtoId) && Number.isSafeInteger(l.quantidade) && typeof l.nome === "string")
-      .slice(0, LINHAS_NO_CARRINHO)
-      .map((l) => ({
-        ...l,
-        quantidade: Math.min(Math.max(1, l.quantidade), QUANTIDADE_POR_LINHA),
-        detalhe: Array.isArray(l.detalhe) ? l.detalhe.filter((d) => typeof d === "string") : [],
-        // "Para quem" não volta do aparelho (revisão do PR 404, item 1): a conta pode ter mudado; reabrir volta a "para mim"
-        // (na dúvida, a cozinha é avisada).
-        para: undefined,
-      }));
-    const e = (bruto.endereco ?? {}) as Partial<Endereco>;
-    const texto = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : "");
-    const cl = (bruto.cliente ?? {}) as Partial<Cliente>;
-    return {
-      chave: /^[A-Za-z0-9_-]{8,100}$/.test(bruto.chave) ? bruto.chave : novaChave(),
-      montagem: typeof bruto.montagem === "string" && /^[A-Za-z0-9-]{8,64}$/.test(bruto.montagem) ? bruto.montagem : sorteio(),
-      linhas,
-      receber: bruto.receber === "retirada" ? "retirada" : "entrega",
-      bairroId: Number.isSafeInteger(bruto.bairroId) ? (bruto.bairroId as number) : null,
-      endereco: { rua: texto(e.rua), numero: texto(e.numero), complemento: texto(e.complemento), referencia: texto(e.referencia), cep: texto(e.cep) },
-      cliente: { nome: texto(cl.nome).slice(0, 80), telefone: texto(cl.telefone).slice(0, 20) },
-      pagoCom: typeof bruto.pagoCom === "string" && bruto.pagoCom.length <= 20_000 ? bruto.pagoCom : null,
-    };
-  } catch {
-    return carrinhoNovo();
-  }
-}
-function guardar(c: Carrinho) {
-  // Aba de antes da saída da conta (outra aba tocou "Sair", ou voltou pelo "Voltar"): não regrava o carrinho de quem saiu
-  // e recarrega (revisão do PR 353, item 2).
-  if (!podeGravar()) return;
-  try {
-    // Com a geração desta aba: se outra aba subiu a geração entre a conferência e esta gravação, a leitura descarta.
-    localStorage.setItem(CARRINHO, JSON.stringify({ ...c, geracao: geracaoDaAba() }));
-  } catch {
-    /* navegador sem memória (aba anônima): o carrinho vale só nesta visita */
-  }
-}
-
-/**
- * O carrinho que outra aba gravou passa a ser o desta. Só a chave desta fica, se o carrinho é o mesmo e foi com estes itens que ela
- * virou pedido: tocar em Pagar aqui devolve o pedido feito na outra aba, em vez de fazer um segundo. A chave de um pedido com
- * outros itens não fica: esconderia a do pedido que a outra aba está fazendo agora.
- */
-const deOutraAba = (daqui: Carrinho, guardado: Carrinho): Carrinho =>
-  mesmoCarrinho(daqui, guardado) && chaveDoPedidoComEstesItens(daqui.chave, JSON.stringify(itensParaEnviar(daqui.linhas))) ? { ...guardado, chave: daqui.chave } : guardado;
-
-/** O carrinho sem os dados pessoais (endereço, nome, telefone): os itens e a chave ficam. */
-const semDadosPessoais = (c: Carrinho): Carrinho => ({ ...c, bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
-
-/** O carrinho com o último endereço do convidado (só depois do toque em "Usar o último endereço"; E28 parte 2, H5). */
-const comEndereco = (c: Carrinho, e: EnderecoGuardado): Carrinho => ({
-  ...c,
-  bairroId: e.bairroId,
-  endereco: { rua: e.rua, numero: e.numero, complemento: e.complemento, referencia: e.referencia, cep: e.cep },
-});
-
 /** O que o "Pedir de novo" mostra no carrinho: o que mudou de preço e o que não entrou (o servidor disse). */
 type AvisoDoPedirDeNovo = { entraram: number; mudou: { nome: string; aviso: string }[]; fora: { nome: string; quantidade: number; aviso: string }[] };
-
-/** O endereço só vai ao servidor quando está no formato certo (o servidor confere de novo). */
-function enderecoParaEnviar(e: Endereco) {
-  const rua = e.rua.trim().replace(/\s+/g, " ");
-  const numero = e.numero.trim();
-  if (rua.length < 2 || !numero || !/^[0-9A-Za-z /-]{1,10}$/.test(numero)) return undefined;
-  const cep = e.cep.trim();
-  return {
-    rua: rua.slice(0, 120),
-    numero,
-    ...(e.complemento.trim() ? { complemento: e.complemento.trim().slice(0, 60) } : {}),
-    ...(e.referencia.trim() ? { referencia: e.referencia.trim().slice(0, 120) } : {}),
-    ...(/^\d{5}-?\d{3}$/.test(cep) ? { cep } : {}),
-  };
-}
 
 /** O produto tem tamanho, adicional ou combo: o aviso de alergia pode variar conforme a escolha (revisão do PR 404, item 4). */
 const temEscolhas = (p: ItemDoCardapioOnline) => !!p.escolhas && (p.escolhas.tamanhos.length > 0 || p.escolhas.grupos.length > 0 || (p.escolhas.combo?.length ?? 0) > 0);
@@ -1197,285 +1081,5 @@ export function Loja() {
         />
       )}
     </div>
-  );
-}
-
-/**
- * A foto do produto no cardápio (ideia 27; decisão 0051 H13 revista), pequena e com o selo "Imagem ilustrativa", como no
- * site. Só a que o servidor mandou (a foto ativa de um produto que o site mostra, ligada pelo id). Sem foto, ou se a foto não carregar (sem internet, foto
- * tirada há pouco): nada no lugar, a linha fica como era. Tamanho fixo (não pula a tela) e só carrega perto de aparecer.
- */
-function FotoDoProduto({ produto }: { produto: ItemDoCardapioOnline }) {
-  const [falhou, setFalhou] = useState(false);
-  if (!produto.foto || falhou) return null;
-  return (
-    <span className="lo-produto__foto" data-testid="foto-do-produto">
-      <img
-        src={enderecoDaFotoNaLoja(produto.id, produto.foto)}
-        alt={produto.nome}
-        width={TAMANHO_DA_FOTO}
-        height={TAMANHO_DA_FOTO}
-        loading="lazy"
-        decoding="async"
-        onError={() => setFalhou(true)}
-      />
-      <span className="lo-produto__selo-foto">Imagem ilustrativa</span>
-    </span>
-  );
-}
-/** Lado da foto no cardápio, em pixels de tela (o CSS usa o mesmo). */
-const TAMANHO_DA_FOTO = 96;
-
-/** Texto curto da escolha (tamanho, partes do combo, adicionais), só para a tela; o servidor devolve o dele. */
-function detalheDaEscolha(p: ItemDoCardapioOnline, e?: EscolhaNaTela): string[] {
-  const x = p.escolhas;
-  if (!x || !e) return [];
-  const saida: string[] = [];
-  const t = x.tamanhos.find((t) => t.id === e.tamanhoId);
-  if (t) saida.push(t.nome);
-  for (const c of e.combo ?? []) {
-    const parte = x.combo?.find((pt) => pt.id === c.parteId);
-    const o = parte?.opcoes.find((o) => o.id === c.opcaoId);
-    if (parte && o) saida.push(`${parte.nome}: ${o.nome}`);
-  }
-  for (const a of e.adicionais ?? []) {
-    const item = x.grupos.flatMap((g) => g.itens).find((i) => i.id === a.id);
-    if (item) saida.push(`+ ${a.quantidade > 1 ? `${a.quantidade}x ` : ""}${item.nome}`);
-  }
-  return saida;
-}
-
-/** Escolher tamanho, combo e adicionais (o obrigatório trava o botão). O preço aqui é estimativa: vale o do servidor. */
-function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioOnline; aoFechar: () => void; aoConfirmar: (e: EscolhaNaTela, obs: string) => void }) {
-  const x = produto.escolhas!;
-  const [tamanhoId, setTamanhoId] = useState<number | null>(null);
-  const [combo, setCombo] = useState<Record<number, number>>({});
-  const [adicionais, setAdicionais] = useState<Record<number, number>>({});
-  const [obs, setObs] = useState("");
-  const titulo = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    titulo.current?.focus();
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && aoFechar();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [aoFechar]);
-  const escolha: EscolhaNaTela = {
-    ...(x.tamanhos.length ? { tamanhoId } : {}),
-    ...(x.combo?.length ? { combo: Object.entries(combo).map(([parteId, opcaoId]) => ({ parteId: Number(parteId), opcaoId })) } : {}),
-    ...(Object.keys(adicionais).length ? { adicionais: Object.entries(adicionais).map(([id, quantidade]) => ({ id: Number(id), quantidade })) } : {}),
-  };
-  const { unitarioCentavos, falta } = precoDaEscolha({ precoCentavos: produto.precoCentavos, escolhas: x }, escolha);
-  return (
-    <div className="lo-janela" role="dialog" aria-modal="true" aria-labelledby="lo-escolher-titulo">
-      <form
-        className="lo-cartao"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!falta) aoConfirmar(escolha, obs.trim());
-        }}
-      >
-        <h2 id="lo-escolher-titulo" ref={titulo} tabIndex={-1}>
-          {produto.nome}
-        </h2>
-        {x.tamanhos.length > 0 && (
-          <fieldset className="lo-grupo">
-            <legend>Tamanho</legend>
-            {x.tamanhos.map((t) => (
-              <label key={t.id} className="lo-opcao">
-                <input type="radio" name="tamanho" checked={tamanhoId === t.id} disabled={t.esgotado} onChange={() => setTamanhoId(t.id)} />
-                {t.nome}
-                {t.acrescimoCentavos ? ` (+ ${textoDosCentavos(t.acrescimoCentavos)})` : ""}
-                {t.esgotado ? ", acabou" : ""}
-              </label>
-            ))}
-          </fieldset>
-        )}
-        {x.combo?.map((parte) => (
-          <fieldset key={parte.id} className="lo-grupo">
-            <legend>{parte.nome}</legend>
-            {parte.opcoes.map((o) => (
-              <label key={o.id} className="lo-opcao">
-                <input type="radio" name={`parte-${parte.id}`} checked={combo[parte.id] === o.id} disabled={!o.vendavel} onChange={() => setCombo((c) => ({ ...c, [parte.id]: o.id }))} />
-                {o.nome}
-                {o.acrescimoCentavos ? ` (+ ${textoDosCentavos(o.acrescimoCentavos)})` : ""}
-                {o.vendavel ? "" : ", indisponível"}
-              </label>
-            ))}
-          </fieldset>
-        ))}
-        {x.grupos.map((g) => {
-          const marcados = g.itens.filter((a) => adicionais[a.id]).length;
-          return (
-            <fieldset key={g.id} className="lo-grupo">
-              <legend>
-                {g.nome}
-                {g.minimo > 0 ? " (obrigatório)" : ""} · até {g.maximo}
-              </legend>
-              {g.itens.map((a) => (
-                <label key={a.id} className="lo-opcao">
-                  <input
-                    type="checkbox"
-                    checked={!!adicionais[a.id]}
-                    disabled={a.esgotado || (!adicionais[a.id] && marcados >= g.maximo)}
-                    onChange={(e) =>
-                      setAdicionais((s) => {
-                        const n = { ...s };
-                        if (e.target.checked) n[a.id] = 1;
-                        else delete n[a.id];
-                        return n;
-                      })
-                    }
-                  />
-                  {a.nome}
-                  {a.precoCentavos ? ` (+ ${textoDosCentavos(a.precoCentavos)})` : ""}
-                  {a.esgotado ? ", acabou" : ""}
-                </label>
-              ))}
-            </fieldset>
-          );
-        })}
-        <label className="lo-campo">
-          Observação para a cozinha (opcional)
-          <input className="lo-entrada" value={obs} maxLength={140} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: sem cebola" />
-        </label>
-        {falta && <p className="lo-suave">{falta}</p>}
-        <div className="lo-acoes">
-          <button type="button" className="lo-botao lo-botao--secundario" onClick={aoFechar}>
-            Voltar
-          </button>
-          <button type="submit" className="lo-botao" disabled={!!falta}>
-            Adicionar {textoDosCentavos(unitarioCentavos)}
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-/** "2026-12-30" -> "30/12". */
-const diaEMes = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
-
-/**
- * "Quero minha cortesia de aniversário" (H73 da 0072; responsável, 24/12/2026): só na semana do aniversário, num pedido para
- * retirar na loja, uma vez por ano. O servidor e o banco conferem tudo; aqui só o botão e a resposta.
- */
-function PedirCortesia({
-  cortesia,
-  resultado,
-  pedindo,
-  aoPedir,
-}: {
-  cortesia: CortesiaDeAniversario | null;
-  resultado: { ok: boolean; texto: string } | null;
-  pedindo: boolean;
-  aoPedir: () => void;
-}) {
-  if (!cortesia && !resultado) return null;
-  return (
-    <fieldset className="lo-grupo" data-testid="cortesia-de-aniversario">
-      <legend>Cortesia de aniversário</legend>
-      {cortesia && <p className="lo-suave">{TEXTO_DA_CORTESIA(textoDosPontos(cortesia.pontos), diaEMes(cortesia.ate))}</p>}
-      {resultado && (
-        <p className={resultado.ok ? "lo-aviso" : "lo-erro"} role={resultado.ok ? "status" : "alert"} data-testid="cortesia-resposta">
-          {resultado.texto}
-        </p>
-      )}
-      {cortesia && (
-        <button type="button" className="lo-botao lo-botao--secundario" disabled={pedindo} onClick={aoPedir} data-testid="pedir-cortesia">
-          {pedindo ? "Pedindo…" : "Quero minha cortesia de aniversário"}
-        </button>
-      )}
-    </fieldset>
-  );
-}
-
-/**
- * "Trocar pontos" no carrinho (parte 4 da 0072): só para membro do Clube com a troca disponível e prêmios cadastrados, e só no
- * pedido para retirar na loja (responsável, 24/12/2026: a troca nunca vai na entrega). Cada
- * toque põe 1 unidade do prêmio no pedido (no máximo PREMIOS_POR_PEDIDO); a revisão do servidor diz os pontos, o preço e se
- * o saldo cobre. A tela só escolhe.
- */
-function TrocarPontos({
-  premios,
-  saldo,
-  escolhidos,
-  aoMudar,
-}: {
-  premios: PremiosDaConta | null;
-  saldo: number;
-  escolhidos: number[];
-  aoMudar: (ids: number[]) => void;
-}) {
-  if (!premios?.podeTrocar || premios.premios.length === 0) return null;
-  const cheio = escolhidos.length >= PREMIOS_POR_PEDIDO;
-  return (
-    <fieldset className="lo-grupo" data-testid="trocar-pontos">
-      <legend>Trocar pontos por prêmio</legend>
-      <p className="lo-suave">
-        Seu saldo: {textoDosPontos(saldo)}. O prêmio entra no pedido sem custo, junto com os itens pagos.
-      </p>
-      <ul className="lo-premios">
-        {premios.premios.map((p) => {
-          const quantos = escolhidos.filter((x) => x === p.id).length;
-          return (
-            <li key={p.id} data-testid={`trocar-${p.id}`}>
-              <span>
-                <strong>{p.nome}</strong> {textoDosPontos(p.pontos)}
-                {!p.disponivel && <span className="lo-suave"> ({p.motivo ?? "indisponível agora"})</span>}
-              </span>
-              {quantos > 0 && (
-                <button
-                  type="button"
-                  className="lo-botao lo-botao--secundario"
-                  onClick={() => {
-                    const i = escolhidos.indexOf(p.id);
-                    aoMudar(escolhidos.filter((_, k) => k !== i));
-                  }}
-                >
-                  Tirar {quantos > 1 ? `(${quantos})` : ""}
-                </button>
-              )}
-              <button type="button" className="lo-botao lo-botao--secundario" disabled={!p.disponivel || cheio} onClick={() => aoMudar([...escolhidos, p.id])}>
-                Trocar
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {cheio && <p className="lo-suave">No máximo {PREMIOS_POR_PEDIDO} prêmios por pedido.</p>}
-    </fieldset>
-  );
-}
-
-/**
- * "Usar um presente do Clube" (parte 6a da 0072): os presentes de desconto em produto que a conta pode usar agora, só no
- * carrinho de retirada, um por pedido. A tela só escolhe: o desconto, se ele vale e se é o maior (não soma com o do Clube)
- * são do servidor, que diz no resumo e nos avisos.
- */
-function UsarPresente({ presentes, escolhido, aoMudar }: { presentes: PresenteDeDescontoNaConta[]; escolhido: number | null; aoMudar: (id: number | null) => void }) {
-  if (presentes.length === 0) return null;
-  return (
-    <fieldset className="lo-grupo" data-testid="usar-presente">
-      <legend>Usar um presente do Clube</legend>
-      <p className="lo-suave">Um por pedido. Não soma com o desconto do Clube: vale o maior, e o presente que não entrar fica guardado.</p>
-      <ul className="lo-premios">
-        {presentes.map((p) => (
-          <li key={p.id} data-testid={`presente-${p.id}`}>
-            <span>
-              <strong>{p.nome}</strong> {p.texto}, até {diaEMes(p.ate)}
-            </span>
-            {escolhido === p.id ? (
-              <button type="button" className="lo-botao lo-botao--secundario" onClick={() => aoMudar(null)}>
-                Não usar
-              </button>
-            ) : (
-              <button type="button" className="lo-botao lo-botao--secundario" onClick={() => aoMudar(p.id)}>
-                Usar
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </fieldset>
   );
 }

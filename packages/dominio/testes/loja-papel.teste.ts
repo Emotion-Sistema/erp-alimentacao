@@ -240,13 +240,20 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
       "loja_funcionario_da_conta(integer)",
-      // Migração 0110 (revisão do PR 414, M2): se a conta está suspensa para pagar na entrega (só sim ou não).
-      "loja_na_entrega_da_conta(integer)",
-      "loja_na_entrega_suspensa(integer,text)",
+      // Migração 0110 (revisão do PR 414, M2): se a conta está suspensa para pagar na entrega (só sim ou não). Desde a 0143, com o
+      // resumo do telefone, e a loja não executa mais a função da suspensão direto.
+      "loja_na_entrega_da_conta(integer,bytea)",
+      // Migração 0147 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
+      "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
+      // Revisão do PR 567, L2 (migração 0151): o gatilho do pedido pergunta se o autor é o técnico do totem (só sim ou não).
+      "pedido_autor_e_do_totem(integer)",
       // Migração 0124 (PR T3b): a conta do app no totem, pelo segredo da sessão da conta: a prévia, conectar (uso único, só
       // daquele totem), a conexão aberta da própria conta e "Desconectar".
+      // Migração 0151 (PR T3b parte 2b): a confirmação que o totem pediu (sem os 2 números) e "Usar" com os 2 números.
+      "totem_conta_autorizar(text,uuid,text)",
       "totem_conta_conectar(text,text,uuid)",
+      "totem_conta_confirmacao_do_celular(text)",
       "totem_conta_do_celular(text)",
       "totem_conta_previa(text,text)",
       "totem_conta_sair_celular(text)",
@@ -310,14 +317,18 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
       "loja_funcionario_da_conta(integer)",
-      "loja_na_entrega_da_conta(integer)",
-      "loja_na_entrega_suspensa(integer,text)",
+      "loja_na_entrega_da_conta(integer,bytea)",
+      // Migração 0147 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
+      "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
+      "pedido_autor_e_do_totem(integer)",
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
       "site_slug(text)",
       "situacao_de_venda(integer,text,integer,timestamp with time zone)",
-      // Migração 0124: a conta do app no totem (acima).
+      // Migração 0124: a conta do app no totem (acima); 0151: a confirmação no celular (acima).
+      "totem_conta_autorizar(text,uuid,text)",
       "totem_conta_conectar(text,text,uuid)",
+      "totem_conta_confirmacao_do_celular(text)",
       "totem_conta_do_celular(text)",
       "totem_conta_previa(text,text)",
       "totem_conta_sair_celular(text)",

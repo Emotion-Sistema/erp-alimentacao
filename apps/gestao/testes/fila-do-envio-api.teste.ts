@@ -3,18 +3,21 @@
  * da gestão (erp_app), só dados fictícios:
  * - o "Enviar para a cozinha" pela rota usa a fila do envio: cheia, responde 409 "Muitos pedidos ao mesmo tempo. Toque em
  *   Enviar de novo.", sem gravar nada; o mesmo toque depois envia, com uma baixa só;
+ * - a trava do estoque presa além da espera máxima (ERP_ESPERA_ESTOQUE_MS; plano G3, PR 3): 409 "Muitos pedidos ao mesmo
+ *   tempo com este item. Toque em Enviar de novo.", motivo `estoque_ocupado`, nada gravado; o mesmo toque depois envia;
  * - a confirmação do Pix (o aviso do provedor) NÃO passa pela fila do envio: com ela cheia, o aviso confirma e o pedido vai
  *   para a cozinha (uma recusa ali viraria devolução do dinheiro de um pedido já pago).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TOTP } from "otpauth";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  ESTOQUE_OCUPADO,
   estoqueDoItem,
   FILA_DO_ENVIO_CHEIA,
   lancarItem,
+  MOTIVO_ESTOQUE_OCUPADO,
   MOTIVO_FILA_DO_ENVIO,
   pagarPedidoOnline,
   ProvedorPixSimulado,
@@ -25,13 +28,12 @@ import {
   salvarIngrediente,
   salvarProduto,
   salvarTipoDeProducao,
-  SENHA_DE_TESTE,
   type Ator,
 } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { BASE, entrarPelaApi, req } from "./ajudas-da-api";
 
-const BASE = "http://gestao.teste";
 let db: Banco;
 let appDb: Banco;
 let fila: Banco;
@@ -45,25 +47,7 @@ const s = randomUUID().slice(0, 6);
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const criados: number[] = [];
 
-function req(caminho: string, metodo: string, comCookie?: string, corpo?: unknown) {
-  const headers = new Headers();
-  if (comCookie) headers.set("cookie", comCookie);
-  if (corpo !== undefined) headers.set("content-type", "application/json");
-  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
-}
-
-async function entrarComo(login: string): Promise<string> {
-  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));
-  expect(e.status, login).toBe(200);
-  const c = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
-  const corpo = (await e.json()) as { segundoFator: string; id: number };
-  if (corpo.segundoFator !== "pendente") return c;
-  await db.updateTable("usuario").set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null }).where("id", "=", corpo.id).execute();
-  const { segredo } = (await (await r.novoSegundoFator(req("/api/segundo-fator", "POST", c, {}))).json()) as { segredo: string };
-  const codigo = TOTP.generate({ secret: new TOTP({ secret: segredo }).secret });
-  expect((await r.confirmarSegundo(req("/api/sessao/segundo-fator", "POST", c, { codigo }))).status).toBe(200);
-  return c;
-}
+const entrarComo = async (login: string) => (await entrarPelaApi(db, login)).cookie;
 
 /** Ocupa a única conexão da fila do envio até `soltar()`. */
 async function ocuparAFila(): Promise<() => Promise<void>> {
@@ -145,6 +129,79 @@ describe("Enviar para a cozinha (POST /api/pedidos/enviar)", () => {
     expect(((await de_novo.json()) as { repetido: boolean }).repetido).toBe(true);
     expect(await movimentos(pedidoId)).toBe(1);
     expect(Number(await total())).toBe(Number(antes) - 200);
+  });
+});
+
+describe("Enviar para a cozinha com a trava do estoque presa além da espera máxima (plano G3, PR 3)", () => {
+  it("409 \"Muitos pedidos ao mesmo tempo com este item\", motivo estoque_ocupado, nada gravado; o mesmo toque depois envia, uma baixa só", async () => {
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "300");
+    try {
+      const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+      criados.push(pedidoId);
+      const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: prato, quantidade: 1 });
+      const antes = await total();
+      const item = (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${carne}`.execute(db)).rows[0]!.id;
+      // Outra conexão prende a linha do item (como outro envio no meio da transação) até a resposta chegar.
+      let soltar!: () => void;
+      const solto = new Promise<void>((ok) => (soltar = ok));
+      let pronto!: () => void;
+      const presa = new Promise<void>((ok) => (pronto = ok));
+      const trava = db.transaction().execute(async (trx) => {
+        await sql`SELECT id FROM estoque_item WHERE id = ${item} FOR UPDATE`.execute(trx);
+        pronto();
+        await solto;
+      });
+      await presa;
+      try {
+        const resp = await r.enviarParaAProducao(req("/api/pedidos/enviar", "POST", cookie, { pedidoId, rodadaId }));
+        expect(resp.status).toBe(409);
+        expect(await resp.json()).toEqual({ erro: "conflito", mensagem: ESTOQUE_OCUPADO, dados: { motivo: MOTIVO_ESTOQUE_OCUPADO } });
+        expect(await movimentos(pedidoId)).toBe(0);
+        expect((await sql<{ estado: string }>`SELECT estado FROM pedido_rodada WHERE id = ${rodadaId}`.execute(db)).rows[0]!.estado).not.toBe("enviada");
+      } finally {
+        soltar();
+        await trava;
+      }
+      expect(await total()).toBe(antes);
+      const ok = await r.enviarParaAProducao(req("/api/pedidos/enviar", "POST", cookie, { pedidoId, rodadaId }));
+      expect(ok.status).toBe(200);
+      expect(((await ok.json()) as { repetido: boolean }).repetido).toBe(false);
+      expect(await movimentos(pedidoId)).toBe(1);
+      expect(Number(await total())).toBe(Number(antes) - 100);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("ERP_ESPERA_ESTOQUE_MS ao ligar (instrumentation.ts da gestão)", () => {
+  it("valor errado: o servidor não sobe, dizendo o que pôr; valor certo (ou sem ela): sobe", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const antes = { ...process.env };
+    try {
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_ESPERA_ESTOQUE_MS: "3s" });
+      delete process.env.ERP_AMBIENTE;
+      delete process.env.ERP_BANCO_CONEXOES;
+      delete process.env.ERP_BANCO_CONEXOES_ENVIO;
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls[0]?.[0])).toMatch(/gestão: o servidor não sobe\. ERP_ESPERA_ESTOQUE_MS inválida .*de 100 a 10000/);
+      process.env.ERP_ESPERA_ESTOQUE_MS = "2500";
+      await register();
+      delete process.env.ERP_ESPERA_ESTOQUE_MS;
+      await register();
+      expect(saidas).toEqual([1]);
+    } finally {
+      process.env = antes;
+      sair.mockRestore();
+      erros.mockRestore();
+    }
   });
 });
 

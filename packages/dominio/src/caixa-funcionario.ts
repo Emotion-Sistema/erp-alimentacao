@@ -15,6 +15,7 @@ import { auditar } from "./auditoria";
 import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
 import { consumirAutorizacao } from "./caixa-autorizacao";
 import { reais, type ConsumoDoFuncionario, type ExtratoDoFuncionario, type LancamentoDaContaDoFuncionario } from "./caixa-comum";
+import { chaveRepetida } from "./caixa-conferencias";
 import { porcentoDoFuncionario } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { pode } from "./permissoes";
@@ -48,12 +49,18 @@ export async function mudarDescontoDoFuncionario(db: Banco, ator: Ator | null, d
 
 /** O que o funcionário deve: compras na conta (não estornadas) menos quitações (não estornadas, E18). */
 export async function saldoDoFuncionario(db: Banco, funcionarioId: number): Promise<number> {
-  const r = await sql<{ saldo: string }>`
-    SELECT (coalesce((SELECT sum(p.valor_centavos) FROM pedido_pagamento p WHERE p.funcionario_id = ${funcionarioId}
+  return (await saldosDosFuncionarios(db, [funcionarioId])).get(funcionarioId)!;
+}
+
+/** O saldo de vários, numa leitura só (cada um pelo índice dele). A conta é uma, para um ou para todos. */
+async function saldosDosFuncionarios(db: Banco, ids: readonly number[]): Promise<Map<number, number>> {
+  const r = await sql<{ id: number; saldo: string }>`
+    SELECT f.id, (coalesce((SELECT sum(p.valor_centavos) FROM pedido_pagamento p WHERE p.funcionario_id = f.id
                        AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)), 0)
-          - coalesce((SELECT sum(q.valor_centavos) FROM funcionario_conta_quitacao q WHERE q.funcionario_id = ${funcionarioId}
-                       AND NOT EXISTS (SELECT 1 FROM funcionario_quitacao_estorno e WHERE e.quitacao_id = q.id)), 0))::text AS saldo`.execute(db);
-  return Number(r.rows[0]!.saldo);
+          - coalesce((SELECT sum(q.valor_centavos) FROM funcionario_conta_quitacao q WHERE q.funcionario_id = f.id
+                       AND NOT EXISTS (SELECT 1 FROM funcionario_quitacao_estorno e WHERE e.quitacao_id = q.id)), 0))::text AS saldo
+    FROM unnest(${ids}::int[]) AS f(id)`.execute(db);
+  return new Map(r.rows.map((x) => [x.id, Number(x.saldo)]));
 }
 
 async function montarExtrato(db: Banco, funcionarioId: number): Promise<ExtratoDoFuncionario> {
@@ -142,22 +149,15 @@ const esquemaQuitar = z
 export async function quitarContaDoFuncionario(db: Banco, ator: Ator | null, dados: unknown): Promise<ExtratoDoFuncionario> {
   const quem = await exigir(db, ator, "pagamento.marcar_pago", { tipo: "funcionario_conta" });
   const d = validar(esquemaQuitar, dados);
-  const repetido = (await sql<{ por: number; funcionario_id: number }>`SELECT por, funcionario_id FROM funcionario_conta_quitacao WHERE chave = ${d.chave}`.execute(db)).rows[0];
-  if (repetido) {
-    if (repetido.por !== quem.usuarioId || repetido.funcionario_id !== d.funcionarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    return montarExtrato(db, d.funcionarioId);
-  }
+  const dono = { por: quem.usuarioId, alvo: d.funcionarioId };
+  if (await chaveRepetida(db, "funcionario_conta_quitacao", d.chave, dono)) return montarExtrato(db, d.funcionarioId);
   if (d.funcionarioId === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "A própria conta é quitada com outro caixa.");
   const sessao = await sessaoAbertaDe(db, quem.usuarioId);
   if (!sessao || sessao.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes de receber (Início do turno).");
   await db.transaction().execute(async (trx) => {
     // Uma quitação por vez para o mesmo funcionário (trava consultiva pelo id dele).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${d.funcionarioId}`}))`.execute(trx);
-    const junto = (await sql<{ por: number; funcionario_id: number }>`SELECT por, funcionario_id FROM funcionario_conta_quitacao WHERE chave = ${d.chave}`.execute(trx)).rows[0];
-    if (junto) {
-      if (junto.por !== quem.usuarioId || junto.funcionario_id !== d.funcionarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
-      return;
-    }
+    if (await chaveRepetida(trx, "funcionario_conta_quitacao", d.chave, dono)) return;
     if ((await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessao.id} AND fechada_em IS NULL FOR SHARE`.execute(trx)).rows.length === 0)
       throw new ErroDeRegra("conflito", "Abra o caixa antes de receber (Início do turno).");
     const saldo = await saldoDoFuncionario(trx, d.funcionarioId);
@@ -261,17 +261,15 @@ export async function relatorioDeConsumo(db: Banco, ator: Ator | null, dados: un
       SELECT (${`${d.mes}-01`}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo' AS ini,
              ((${`${d.mes}-01`}::date + interval '1 month')::timestamp) AT TIME ZONE 'America/Sao_Paulo' AS fim
     ),
-    descontos AS (
-      SELECT DISTINCT ON (x.pedido_id) x.pedido_id, x.funcionario_id, x.porcento, x.em
-      FROM pedido_desconto x ORDER BY x.pedido_id, x.id DESC
-    ),
     consumo AS (
       SELECT ds.funcionario_id, ds.pedido_id,
         (SELECT coalesce(sum(i.unitario_centavos * (i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0))), 0)
            FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada' WHERE r.pedido_id = ds.pedido_id AND i.unitario_centavos IS NOT NULL) AS itens,
         ds.porcento
-      FROM descontos ds, periodo pe
+      FROM pedido_desconto ds, periodo pe
       WHERE ds.funcionario_id IS NOT NULL AND ds.em >= pe.ini AND ds.em < pe.fim
+        -- Vale o último desconto do pedido (o de depois, de qualquer mês e tipo, tira este).
+        AND NOT EXISTS (SELECT 1 FROM pedido_desconto x WHERE x.pedido_id = ds.pedido_id AND x.id > ds.id)
     )
     SELECT u.id, u.nome,
       (SELECT count(*)::int FROM consumo c WHERE c.funcionario_id = u.id) AS compras,
@@ -285,6 +283,7 @@ export async function relatorioDeConsumo(db: Banco, ator: Ator | null, dados: un
     WHERE EXISTS (SELECT 1 FROM consumo c WHERE c.funcionario_id = u.id)
        OR EXISTS (SELECT 1 FROM pedido_pagamento p WHERE p.funcionario_id = u.id)
     ORDER BY u.nome`.execute(db);
+  const saldos = await saldosDosFuncionarios(db, r.rows.map((x) => x.id));
   const saida: ConsumoDoFuncionario[] = [];
   for (const x of r.rows)
     saida.push({
@@ -295,7 +294,7 @@ export async function relatorioDeConsumo(db: Banco, ator: Ator | null, dados: un
       descontoCentavos: Number(x.desconto),
       naContaCentavos: Number(x.conta),
       quitadoCentavos: Number(x.quitado),
-      saldoCentavos: await saldoDoFuncionario(db, x.id),
+      saldoCentavos: saldos.get(x.id)!,
     });
   return saida.filter((x) => x.compras > 0 || x.naContaCentavos > 0 || x.quitadoCentavos > 0 || x.saldoCentavos !== 0);
 }

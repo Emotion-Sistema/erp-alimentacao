@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MedicaoDoSite } from "@erp/dominio";
 import { chamar } from "../../chamar";
-import { Abas } from "../../estoque/Abas";
+import { Abas } from "../../pecas/Abas";
 import { EstadoDaLista, TabelaPadrao, TopoDaLista, type ColunaDaLista } from "../../lista-padrao";
 
 type Periodo = "7" | "30" | "90";

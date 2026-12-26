@@ -5,6 +5,7 @@
  * Isto só decide o que APARECE. Quem decide se a ação acontece é sempre o servidor,
  * em cada rota, com `exigir(acao)`. Um item de menu nunca dá permissão.
  */
+import { ITENS_DO_MENU_AGRUPADO } from "./menu-da-gestao";
 import { pode, type Acao } from "./permissoes";
 
 export type ItemDoMenu = {
@@ -92,7 +93,8 @@ export type Aplicativo = {
   principal?: AcaoPrincipal;
 };
 
-export const APLICATIVOS: readonly Aplicativo[] = [
+/** Os aplicativos de função, escritos à mão. A Gestão tem aqui só o Resumo. */
+const ESCRITOS: readonly Aplicativo[] = [
   {
     codigo: "caixa",
     nome: "Caixa",
@@ -301,139 +303,7 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         acao: "usuarios.ver",
         icone: "painel",
       },
-      {
-        caminho: "/funcionarios",
-        texto: "Funcionários",
-        acao: "usuarios.ver",
-        icone: "pessoas",
-      },
-      {
-        caminho: "/auditoria",
-        texto: "Auditoria",
-        acao: "auditoria.ver",
-        icone: "escudo",
-      },
-      {
-        // Busca de pedidos e linha do tempo (E15, RC-17): quem supervisiona o salão (supervisor, gerente,
-        // dono). O caixa também vê todos, mas acha o Histórico no aplicativo dele (não abre a Gestão).
-        caminho: "/historico",
-        texto: "Histórico de pedidos",
-        curto: "Histórico",
-        acao: "pedidos.cancelar",
-        icone: "relogio",
-      },
-      {
-        // Itens tirados depois de enviados (decisão 0011): lançado errado ou o cliente trocou.
-        caminho: "/alteracoes",
-        texto: "Alterações de pedidos",
-        curto: "Alterações",
-        acao: "auditoria.ver",
-        icone: "recibo",
-      },
-      {
-        caminho: "/comunicados",
-        texto: "Comunicados",
-        acao: "comunicados.enviar",
-        icone: "megafone",
-      },
-      {
-        // Para empresas (E25.3, RC-07 §3.3): pedidos de orçamento que chegam pelo site, com situação.
-        caminho: "/empresas",
-        texto: "Empresas",
-        acao: "empresas.ver",
-        icone: "maleta",
-      },
-      {
-        // Painel do site (E25.4, decisão 0052): textos, fotos e páginas do site, com rascunho, prévia e publicar.
-        caminho: "/site",
-        texto: "Conteúdo do site",
-        curto: "Site",
-        acao: "site.editar",
-        icone: "documento",
-      },
-      {
-        // Almoço da semana (E25.5, S2 e P11, decisão 0054): os pratos do almoço de cada dia, que o site mostra na hora.
-        caminho: "/site/almoco",
-        texto: "Almoço da semana",
-        curto: "Almoço",
-        acao: "almoco.escolher",
-        icone: "calendario",
-      },
-      {
-        // Equipe no site (E25.6, decisão 0055): a autorização de imagem de cada funcionário; só com ela a pessoa vai ao site.
-        caminho: "/site/equipe",
-        texto: "Equipe no site",
-        curto: "Equipe",
-        acao: "equipe.site",
-        icone: "pessoas",
-      },
-      {
-        // Visitas do site (E25.7, decisão 0056): medição própria, sem cookies e sem dado pessoal (só contagens).
-        caminho: "/site/visitas",
-        texto: "Visitas do site",
-        curto: "Visitas",
-        acao: "site.editar",
-        icone: "grafico",
-      },
-      {
-        // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): as regras de cada acordo e a lista de pessoas.
-        // Sócios e administrador (convenios.gerenciar; hipótese). A fatura mensal fica no aplicativo Financeiro.
-        caminho: "/convenios",
-        texto: "Convênios de empresas",
-        curto: "Convênios",
-        acao: "convenios.gerenciar",
-        icone: "cracha",
-      },
-      {
-        // Na Gestão o item aparece para quem tem auditoria.ver E funcionarios.consumo (sócios e administrador; o
-        // gerente não sócio não vê, decisão 0044; o financeiro vê pelo aplicativo Financeiro). A página confere
-        // funcionarios.consumo.
-        caminho: "/consumo-funcionarios",
-        texto: "Consumo dos funcionários",
-        curto: "Consumo",
-        acao: "auditoria.ver",
-        exigeUmaDe: ["funcionarios.consumo"],
-        icone: "recibo",
-      },
-      {
-        // Fechamentos do caixa (E18, decisão 0039): na Gestão para dono, administrador e gerente geral
-        // (auditoria.ver); o financeiro vê pelo aplicativo Financeiro. A página confere caixa.fechamentos_ver.
-        caminho: "/fechamentos-do-caixa",
-        texto: "Fechamentos do caixa",
-        curto: "Fechamentos",
-        acao: "auditoria.ver",
-        icone: "dinheiro",
-      },
-      {
-        // Cofre (E18 parte 2): envelopes das sangrias e dos fechamentos para o gerente recontar às cegas.
-        caminho: "/cofre",
-        texto: "Cofre",
-        acao: "auditoria.ver",
-        icone: "dinheiro",
-      },
-      {
-        caminho: "/clube",
-        texto: "Clube E-MOTION",
-        acao: "clube.ver",
-        icone: "estrela",
-        curto: "Clube",
-      },
-      {
-        // Clube: para conferir (decisão 0072, H44 e a reconferência de 24/12/2026): sócios, gerente e programador.
-        caminho: "/clube/entradas",
-        texto: "Clube: para conferir",
-        acao: "clube.conferir_entradas",
-        icone: "escudo",
-        curto: "Conferir",
-      },
-      {
-        // Clube: membros (decisão 0072, parte 7): a aba dos sócios, só consulta. Sócios e programador.
-        caminho: "/clube/membros",
-        texto: "Clube: membros",
-        acao: "clube.ver_membros",
-        icone: "pessoas",
-        curto: "Membros",
-      },
+      // O resto vem sozinho do menu agrupado (`APLICATIVOS`, no fim da lista): é onde se escreve uma aba nova da Gestão.
     ],
     // Turnos, Preços no site, Estações e Ajustes do caixa viraram seções de Configurações (decisão 0042, parte 8),
     // que fica no menu agrupado (quem tem essas ações usa o menu agrupado).
@@ -632,6 +502,18 @@ export const APLICATIVOS: readonly Aplicativo[] = [
     ],
   },
 ];
+
+/**
+ * Um catálogo só para as telas da Gestão (faxina, item 63): quem abre a Gestão (sócios, administrador, gerente, supervisor e
+ * programador) usa o menu agrupado, então os itens dela são os de `menu-da-gestao.ts` que nenhum aplicativo de função tem.
+ * Antes cada aba nova era escrita nos dois arquivos. Hoje e Alertas ficam de fora: são telas de todos, não da Gestão.
+ * Se um cargo SEM menu agrupado ganhar a ação de um destes itens, ele passa a ver o aplicativo Gestão no lançador (a tela
+ * nunca some), e a tabela por cargo de `aplicativos.teste.ts` quebra para a escolha ser consciente.
+ */
+const DE_FUNCAO = new Set(ESCRITOS.flatMap((a) => a.itens.map((i) => i.caminho)));
+const SO_DA_GESTAO: readonly ItemDoMenu[] = ITENS_DO_MENU_AGRUPADO.flatMap(({ acao, ...i }) => (typeof acao === "string" && !DE_FUNCAO.has(i.caminho) ? [{ ...i, acao }] : []));
+
+export const APLICATIVOS: readonly Aplicativo[] = ESCRITOS.map((a) => (a.codigo === "gestao" ? { ...a, itens: [...a.itens, ...SO_DA_GESTAO] } : a));
 
 /** Itens do aplicativo que o cargo ativo pode ver. */
 export function itensVisiveis(

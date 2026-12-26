@@ -81,7 +81,8 @@ export function aparelhoConhecido(token: string | null | undefined, agora = Date
 /** Resumo do aparelho para compor uma chave (o cookie em si nunca vai para o banco). */
 export const resumoDoAparelho = (token: string) => createHash("sha256").update(`aparelho:${token}`, "utf8").digest("hex").slice(0, 32);
 /** O resumo completo, guardado em `aparelho_conhecido` (migração 0130). */
-const resumoGuardado = (token: string) => createHash("sha256").update(`aparelho-conhecido:${token}`, "utf8").digest("hex");
+export const resumoGuardadoDoAparelho = (token: string) => createHash("sha256").update(`aparelho-conhecido:${token}`, "utf8").digest("hex");
+const resumoGuardado = resumoGuardadoDoAparelho;
 
 /**
  * O aparelho é conhecido PARA ESTA PESSOA (revisão do PR 467, MÉDIO 2): a assinatura do cookie confere E a pessoa já entrou
@@ -116,12 +117,15 @@ export async function registrarAparelhoConhecido(db: Banco, usuarioId: number, t
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`aparelho-conhecido:${usuarioId}`}))`.execute(trx);
     let token = aparelhoConhecido(tokenVindo) ? tokenVindo! : null;
     if (token) {
-      const r = await sql<{ revogado: boolean }>`
-        SELECT (a.revogado_em IS NOT NULL OR coalesce(p.revogado_em IS NOT NULL, false)) AS revogado
+      const r = await sql<{ revogado: boolean; liberado: boolean }>`
+        SELECT (a.revogado_em IS NOT NULL OR coalesce(p.revogado_em IS NOT NULL, false)) AS revogado,
+          (a.liberado_em IS NOT NULL AND a.revogado_em IS NULL) AS liberado
         FROM aparelho_conhecido a LEFT JOIN aparelho_conhecido_pessoa p ON p.aparelho_id = a.id AND p.usuario_id = ${usuarioId}
         WHERE a.resumo = ${resumoGuardado(token)}`.execute(trx);
-      // Um cookie assinado que o banco não conhece (ou revogado) não vira aparelho: vale como sem cookie.
-      if (r.rows.length === 0 || r.rows[0]!.revogado) token = null;
+      // Um cookie assinado que o banco não conhece (ou revogado) não vira aparelho: vale como sem cookie. O aparelho LIBERADO
+      // pelo QR (decisão 0075) fica com o cookie dele mesmo quando a ligação desta pessoa foi revogada (ela foi desligada e
+      // readmitida): trocar o cookie tiraria a liberação do aparelho para todos.
+      if (r.rows.length === 0 || (r.rows[0]!.revogado && !r.rows[0]!.liberado)) token = null;
     }
     if (!token) {
       const novos = (
@@ -153,10 +157,12 @@ export async function registrarAparelhoConhecido(db: Banco, usuarioId: number, t
  */
 export async function aparelhoDaLoja(db: Banco, token: string | null | undefined): Promise<boolean> {
   if (!aparelhoConhecido(token)) return false;
+  // O aparelho liberado pelo QR (decisão 0075) é da loja desde a liberação, antes de alguém entrar nele.
   const r = await sql`
     SELECT 1 FROM aparelho_conhecido a WHERE a.resumo = ${resumoGuardado(token!)} AND a.revogado_em IS NULL
-      AND EXISTS (SELECT 1 FROM aparelho_conhecido_pessoa p WHERE p.aparelho_id = a.id AND p.revogado_em IS NULL
-                    AND p.ultima_em > now() - make_interval(days => ${DIAS_DO_APARELHO}))`.execute(db);
+      AND (a.liberado_em IS NOT NULL
+           OR EXISTS (SELECT 1 FROM aparelho_conhecido_pessoa p WHERE p.aparelho_id = a.id AND p.revogado_em IS NULL
+                        AND p.ultima_em > now() - make_interval(days => ${DIAS_DO_APARELHO})))`.execute(db);
   return r.rows.length > 0;
 }
 

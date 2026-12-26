@@ -157,7 +157,7 @@ hoje no fuso da loja.
    dia cancelada não abre outra no mesmo dia (hipótese). `motorDoEstoque` é exportado para os
    outros arquivos do domínio; os apps não o usam (as rotas chamam só as ações com permissão).
 
-### Nota de 27/12/2026: recusa cedo do estoque (plano G3, PR 1)
+### Nota de 26/12/2026: recusa cedo do estoque (plano G3, PR 1)
 Na hora do pico, muitos envios do mesmo item esperam na fila da trava da linha do item (`FOR UPDATE`), e quem não tem
 saldo esperava a fila inteira só para ouvir "sem saldo". Agora, **sem saldo, recusa antes de entrar na fila**:
 - `consumirNaTransacao` aceita `recusarSemTravar`. Logo antes da trava, lê os itens sem `FOR UPDATE` e faz a mesma conta
@@ -188,7 +188,7 @@ saldo esperava a fila inteira só para ouvir "sem saldo". Agora, **sem saldo, re
   recusam cedo; margem do delivery; corrida; Pagar online sem pedido gravado; Pix confirmado e transferência do guardado
   durante a leitura cedo, com uma pausa que só existe nos testes), com sabotagens.
 
-### Nota de 28/12/2026: fila própria do envio (plano G3, PR 2)
+### Nota de 26/12/2026: fila própria do envio (plano G3, PR 2)
 Na disputa pelo mesmo item, cada envio espera a trava do estoque segurando uma conexão. Com uma fila só, de 10 conexões
 fixas, os envios parados ocupavam todas, e o caixa, a cozinha e "Meus pedidos" esperavam junto (carga de 25/12, G3).
 Agora:
@@ -235,6 +235,87 @@ Agora:
   fila; espera curta com a trava presa; o "Pagar" com a fila cheia e com ela ocupada depois da transação),
   `apps/gestao/testes/fila-do-envio-api.teste.ts` (a rota e o aviso do Pix com a fila cheia),
   `apps/loja/testes/fila-do-envio-api.teste.ts` e `packages/banco/testes/conexoes-do-banco.teste.ts`, com sabotagens.
+
+### Nota de 26/12/2026: espera máxima do estoque (plano G3, PR 3)
+Continua a nota "recusa cedo" (PR 1): esta é a segunda metade da decisão "recusa cedo e espera máxima do estoque". Com
+saldo, o envio ainda esperava a trava da linha do item (`estoque_item ... FOR UPDATE`) o quanto fosse preciso, e no pico
+o atendente ficava olhando a tela girar. Agora:
+- **No envio da comanda, cada espera por uma trava de linha de item dura no máximo ERP_ESPERA_ESTOQUE_MS** (padrão 3000
+  ms). O limite é **por trava, não pelo envio inteiro** (revisão do PR 573, L1): o PostgreSQL conta o `lock_timeout` a
+  cada linha que espera, e a trava dos itens pega as linhas uma por uma (em ordem de id). Um envio com N itens disputados,
+  cada um preso por outra transação que solta um depois do outro, pode esperar até N x 3 s, mais até 5 s pela conexão da
+  fila do envio (PR 2). O que é garantido: nenhuma espera por UMA linha passa da espera máxima, e quem passa recusa sem
+  gravar nada. O total no pico é o que o cenário f da carga mede. O `lock_timeout`
+  vale SÓ na instrução que trava os itens (`travarItensComEspera`, dentro de `consumirNaTransacao`, opção `esperaMaximaMs`):
+  guarda o valor de antes, liga com `set_config('lock_timeout', ..., true)` (o mesmo que SET LOCAL: some no fim da
+  transação e nunca passa para a próxima transação da conexão do pool) e devolve o de antes logo depois da trava. As
+  outras travas da mesma transação (reposição, gatilhos do Clube) esperam como sempre.
+- **Passou da espera:** o PostgreSQL desiste com o erro 55P03 e a transação inteira volta (nenhuma baixa, ticket, outbox ou
+  auditoria). O erro sai cru de dentro (`consumirNaTransacao`, `enviarRodadaNaTrx`); **só a função de fora**
+  (`enviarRodada`) o traduz em "Muitos pedidos ao mesmo tempo com este item. Toque em Enviar de novo." (conflito, 409,
+  motivo `estoque_ocupado`, com uma linha de aviso no log). O toque de novo é seguro: a rodada não foi enviada; enviada,
+  o envio repetido devolve o já enviado (uma baixa só, RC-01).
+- **Onde vale:** só no envio da comanda (`enviarRodada`, rota `POST /api/pedidos/enviar` da gestão), também com a
+  liberação do supervisor e com reserva própria da rodada (quem envia é o atendente, que toca de novo).
+- **Onde NUNCA vale:** a confirmação do pagamento online (`tratarPagamentoOnlineNaTrx`: aviso do Pix ou do cartão,
+  conferência do worker), onde qualquer recusa vira devolução do dinheiro de um pedido já pago; o "Pagar" da loja online e
+  do totem (`reservarRodadaNaTrx`, e o `enviarRodadaNaTrx` do "pagar na entrega" e do convênio), que é o PR 5 do plano.
+  Nenhuma rota pública da loja mudou: o motivo `estoque_ocupado` não aparece nela.
+- **Valor errado na variável: a gestão não sobe** (decidido, como as filas do PR 2): `esperaDoEstoqueMs` aceita só número
+  inteiro de 100 a 10000 (milissegundos); vazia ou ausente, 3000. O `instrumentation.ts` da gestão confere ao ligar e para
+  com a frase do que fazer. Um padrão silencioso esconderia o erro de quem configurou; recusar cada envio depois pararia a
+  loja no pico. A conta também roda antes de abrir a transação do envio (nada gravado se, por algum caminho, faltasse a
+  conferência ao ligar). No compose da homologação a variável não está ligada: vale o padrão.
+- **Hipóteses (o plano não decidia):** `reservarRodada` (sem rota) fica sem espera máxima (a reserva é do "Pagar", PR 5); o
+  "Toque em Enviar de novo" não guarda a senha da liberação: o supervisor digita de novo (cada tentativa já vai para a
+  auditoria). 3 s é o valor do plano; medir no cenário f da carga e ajustar pela variável.
+  Na tela do novo pedido, qualquer recusa com a liberação aberta (senha errada, estoque ocupado, fila do envio cheia, sem
+  saldo) mantém o login e apaga a senha do supervisor (revisão do PR 573, L2; `liberar-sem-saldo.spec.ts`).
+- **Carga:** o cenário f toca em "Enviar" de novo (até 5 vezes, 300 ms entre os toques) quando recebe `estoque_ocupado` ou
+  `fila_do_envio`, e o relatório conta os toques. A medida (CARGA_CENARIOS=a,f CARGA_NIVEIS=1,5, main e branch no mesmo
+  dia) fica para uma sessão sozinha na máquina.
+- Não muda o RC-01, a ordem das travas (nada novo depois do estoque) nem a conta do livre para venda. Evidência:
+  `packages/dominio/testes/estoque-espera-maxima.teste.ts` (a trava presa por uma baixa de verdade de outra transação:
+  recusa sem gravar nada, a outra conclui com uma baixa, o toque de novo envia uma vez; presa menos que a espera: passa;
+  dois toques de novo juntos: uma baixa; o `lock_timeout` volta ao de antes na mesma transação, com a trava seguinte
+  esperando além da espera, e não passa para a próxima transação da mesma conexão; a variável; o Pix e o "Pagar" da loja
+  esperando além da espera), `packages/dominio/testes/totem-pedido.teste.ts` (o "Pagar" e a confirmação do totem) e
+  `apps/gestao/testes/fila-do-envio-api.teste.ts` (a rota com 409 `estoque_ocupado` e a partida da gestão), com sabotagens.
+
+### Nota de 26/12/2026: trava do estoque mais curta (plano G3, PR 4)
+A trava da linha do item (`estoque_item ... FOR UPDATE`) só solta no COMMIT: tudo o que a transação do envio faz depois
+dela é tempo com o item preso para os outros envios do mesmo item. Antes, o detalhamento do consumo
+(`pedido_item_consumo`), os tickets (`producao_ticket` e os itens) e o evento `producao.ticket_criado` da outbox eram
+gravados depois da baixa, com a trava presa: 3 instruções a mais por ticket. Agora:
+- **Gravados ANTES da trava, na MESMA transação.** `consumirNaTransacao` aceita `antesDaTrava`, que roda depois da recusa
+  cedo e logo antes de `travarItens` (e, na baixa já gravada com a mesma chave, antes de devolver o gravado). O envio
+  (`enviarRodadaNaTrx`) grava ali o detalhamento, os tickets e o evento de cada ticket, uma vez só. Sem baixa (nada com
+  ficha), grava no mesmo ponto do envio, sem trava do estoque.
+- **Não muda o RC-01:** a baixa continua uma vez só, na mesma transação do pedido e dos eventos da outbox. Recusou (sem
+  saldo na conferência travada, trava ocupada, qualquer erro), a transação volta inteira: nenhum ticket, detalhamento ou
+  evento fica. Sem saldo na recusa cedo, nada disso nem chega ao banco (a recusa cedo vem antes da gravação).
+- **Ordem das travas:** nada novo depois do estoque; o que saiu de depois foi para antes. Os inserts movidos travam só as
+  linhas que as chaves estrangeiras apontam (`FOR KEY SHARE`: a rodada e o pedido, já travados pelo envio, os itens da
+  rodada, o produto, o tipo de produção, a ficha e a versão, o ingrediente, o adicional). Quem trava essas linhas em outro
+  lugar usa quase sempre `FOR NO KEY UPDATE` ou `FOR SHARE` (disponibilidade, estimativa, produtos, fichas, combos), que
+  não brigam com `FOR KEY SHARE`. As exceções são edições do ingrediente com `FOR UPDATE` (cadastro, custo, alergênicos):
+  essas transações não travam o estoque, o pedido nem a rodada (nem por gatilho), então não fecham ciclo com o envio; no
+  máximo o envio espera a edição terminar, agora ANTES de pegar a trava do estoque (antes esperava com ela presa). O
+  gatilho `pedido_so_no_envio` trava a própria rodada (`FOR SHARE`), que o envio já tem. Sem impasse novo.
+- **O horário do ticket mudou de lugar** (revisão do PR 600, L1): `producao_ticket.criado_em` (`DEFAULT clock_timestamp()`)
+  agora é marcado ANTES da espera pela trava do estoque, então pode incluir até ~3 s dessa espera (a espera máxima do PR 3,
+  por trava). Afeta o temporizador da cozinha, a ordem entre dois envios disputados e as medidas de preparo; efeito de
+  segundos, aceito.
+- **Fica com a trava presa** o que depende da baixa: o movimento e as linhas dele, a reposição e os avisos do estoque, a
+  liberação do supervisor, a reserva convertida, o evento `pedido.rodada_enviada` (leva o movimento), a rodada enviada
+  (com os gatilhos do Clube), a rodada seguinte do envio por partes e o "enviado" da mesa.
+- **Medida (sem carga real, PostgreSQL local, na sessão):** instruções com a trava presa, 1 ticket de 1 item: 24 -> 20;
+  4 tickets de 3 itens: 33 -> 20 (não cresce mais com os tickets). Tempo com a trava presa, medido de fora por outra
+  conexão (mediana de 15 envios, 3 rodadas antes e 3 depois): 1 ticket, cerca de 18 ms -> 14 a 16 ms; 4 tickets, 19 a 22 ms
+  -> 12 a 13 ms. O cenário f da carga mede o efeito no pico.
+- Evidência: `packages/dominio/testes/envio-trava-curta.teste.ts` (a contagem, a medida, quem perde a corrida no trecho
+  travado sem deixar nada, a recusa cedo antes da gravação, reenvio, entrega e confirmação repetidas à estação, aviso do
+  Pix repetido e ao mesmo tempo) e `pedidos-envio-lote.teste.ts` (a ordem dos inserts na transação), com sabotagens.
 
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com

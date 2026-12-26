@@ -1,4 +1,4 @@
-/* Tela de Produtos: o resto do estilo vem de ../horarios/horarios.css (hor-tela, hor-secao, hor-cat). */
+/* Tela de Produtos: o resto do estilo vem de ../../base-das-telas.css (hor-tela, hor-secao, hor-cat). */
 /* Preço sempre no caramelo, em letra forte, com números de largura igual (regra 4 da marca). */
 .prod-preco {
   margin: 0; font-family: var(--fonte-destaque); font-size: var(--texto-grande); font-weight: var(--peso-forte);

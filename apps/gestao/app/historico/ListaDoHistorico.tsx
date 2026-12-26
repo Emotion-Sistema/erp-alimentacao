@@ -50,6 +50,7 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../lista-padrao";
 import { dataBr, FILTROS_DO_HISTORICO, quando, SITUACAO_DO_PEDIDO, type FiltroDaGaveta, type ListaLida, type PedidoLido } from "./comum";
 import { FiltrosDoHistorico } from "./FiltrosDoHistorico";
@@ -195,8 +196,7 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
     { id: "situacao", titulo: "Situação", celula: selo, ordenar: (p) => NOME_DA_SITUACAO_DO_HISTORICO[p.situacao] },
     { id: "valor", titulo: "Valor", alinhar: "fim", celula: (p) => <strong className="lp-numero">{textoDosCentavos(p.totalCentavos)}</strong>, ordenar: (p) => p.totalCentavos },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(daVisao, todasAsColunas, prefs.ordem);
   const propsDaLinha = (p: PedidoDoHistorico) => ({ "data-testid": `historico-${p.id}`, "data-situacao": p.situacao });
 
@@ -259,10 +259,7 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
       <BarraDaLista
         direita={
           !celular && (
-            <BotaoColunas
-              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-            />
+            <BotaoColunas {...botaoColunas} />
           )
         }
       >

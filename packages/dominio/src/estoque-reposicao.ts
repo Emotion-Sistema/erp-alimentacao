@@ -14,6 +14,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { AREAS_ESTOQUE, type AreaEstoque } from "./cadastros";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque } from "./estoque";
 import { acaoDaArea, estimarValor, q4, q4DoBanco, QUANTIDADE_MAXIMA, textoQ4, type CustoPorQuantidade } from "./estoque-comum";
@@ -143,7 +144,7 @@ const nuloQ4 = (t: string | null) => (t === null ? null : q4DoBanco(t));
 async function areasEmContagem(db: Banco, itemId: number): Promise<Set<AreaEstoque>> {
   const r = await sql<{ area: AreaEstoque }>`
     SELECT DISTINCT c.area FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-    WHERE ci.item_id = ${itemId} AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)`.execute(db);
+    WHERE ci.item_id = ${itemId} AND ${CONTAGEM_ABERTA}`.execute(db);
   return new Set(r.rows.map((x) => x.area));
 }
 
@@ -578,6 +579,10 @@ async function consumoELivre(db: Banco, pares: readonly { itemId: number; area: 
       LEFT JOIN estoque_movimento o ON o.id = m.estorno_de
       WHERE (m.tipo IN ('consumo', 'producao', 'devolucao') OR (m.tipo = 'estorno' AND o.tipo IN ('consumo', 'producao')))
         AND (m.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date BETWEEN ${de}::date AND ${ate}::date
+        -- A mesma faixa com um dia de folga de cada lado, escrita de um jeito que usa o índice da hora: sem ela o banco lia a
+        -- história inteira do estoque para somar os últimos dias. Quem decide o que entra é a linha de cima.
+        AND m.criado_em >= (${de}::date - 1)::timestamp AT TIME ZONE ${FUSO_DA_LOJA}
+        AND m.criado_em < (${ate}::date + 2)::timestamp AT TIME ZONE ${FUSO_DA_LOJA}
       GROUP BY l.item_id, l.area, m.id, m.tipo
     ),
     consumo AS (

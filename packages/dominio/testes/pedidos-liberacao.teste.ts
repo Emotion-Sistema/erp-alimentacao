@@ -27,6 +27,7 @@ import {
   SENHA_DE_TESTE,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -58,16 +59,6 @@ afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Pedido de balcão com 2 pratos que gastam 150 g de carne cada; há `temCarne` g em uso. */
 async function pedidoSemSaldo(temCarne: string, ator: Ator = atendente) {
