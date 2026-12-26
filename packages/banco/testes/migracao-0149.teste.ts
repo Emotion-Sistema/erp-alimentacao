@@ -88,18 +88,20 @@ describe("migração 0149", () => {
       // A venda parada continua valendo, e uma nova entra sem esperar.
       await outra.query("COMMIT");
       const nova = await abrir();
-      await ida();
+      // As migrações de depois voltam ANTES de a venda parar (as que também têm o limite, como a 0161, desistiriam antes de
+      // chegar à 0149): só a volta da 0149 é testada com a trava.
+      await idaSoDela();
       expect(await lista()).toEqual(expect.arrayContaining([parado, nova]));
       // O limite é só da migração: a conexão que migrou volta ao normal (SET LOCAL), e a volta também o tem.
       await outra.query("BEGIN");
       await abrir(async (texto, valores = []) => (await outra.query<{ id: number }>(texto, valores)).rows);
-      await expect(volta()).rejects.toThrow(/lock timeout/);
+      await expect(reverterUltima(url, calado)).rejects.toThrow(/0149.*lock timeout|lock timeout/);
       expect((await criados()).tabela).toBe("pedido_aberto");
       await outra.query("ROLLBACK");
     } finally {
       await outra.end();
     }
-    await volta();
+    await voltaSoDela();
     expect(await criados()).toEqual(SEM);
   });
 

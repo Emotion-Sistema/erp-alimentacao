@@ -298,6 +298,9 @@ describe("a ordem das travas (revisão do PR T2b)", () => {
       ORDER BY 1, 2`.execute(db);
     // Os da cobrança, em ordem alfabética (a ordem em que o PostgreSQL dispara os gatilhos do mesmo evento): a senha por último.
     expect(r.rows).toEqual([
+      // A cobrança do cartão presencial precisa da maquininha (0161): só no INSERT da cobrança (no "Pagar"), nunca na
+      // confirmação; e só lê a ordem da maquininha (nenhuma trava).
+      { tabela: "loja_pagamento", nome: "loja_pagamento_cartao_com_terminal" },
       { tabela: "loja_pagamento", nome: "loja_pagamento_ganha_pontos" },
       { tabela: "loja_pagamento", nome: "loja_pagamento_presente_boas_vindas" },
       { tabela: "loja_pagamento", nome: "loja_pagamento_senha_do_dia" },
