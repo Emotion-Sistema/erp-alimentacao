@@ -1,6 +1,4 @@
 import { createECDH, randomBytes } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import {
   AVISO_SEM_LIGACAO,
@@ -12,7 +10,8 @@ import {
   AVISOS_PARADOS,
   ETIQUETA_SEM_LIGACAO,
 } from "../../../packages/dominio/src/loja-avisos-comum";
-import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { lerDados } from "./rodar-dados";
 import { abrirLojaParaOTeste, consultar, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
@@ -158,12 +157,7 @@ async function prepararNavegador(context: BrowserContext, aparelho: Aparelho | n
 
 /** Uma volta do worker dos avisos (de verdade), com o servidor de push falso. O que chegou ao aparelho. */
 function voltaDoWorker(aparelho: Aparelho): { recebidos: { conteudo: Record<string, unknown>; vapidOk: boolean }[]; erros: string[] } {
-  const saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-avisos-dados.ts"], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO, AVISO_APARELHO: JSON.stringify({ endpoint: aparelho.endpoint, privada: aparelho.privada, auth: aparelho.auth }) },
-    encoding: "utf8",
-  });
-  return JSON.parse(saida.trim().split("\n").at(-1)!) as ReturnType<typeof voltaDoWorker>;
+  return lerDados("loja-avisos-dados.ts", [], { AVISO_APARELHO: JSON.stringify({ endpoint: aparelho.endpoint, privada: aparelho.privada, auth: aparelho.auth }) });
 }
 const inscricaoDoBanco = (endpoint: string) =>
   consultar(`SELECT coalesce(f.motivo, 'ativa') || '|' || (i.endpoint IS NULL) FROM loja_aviso_inscricao i LEFT JOIN loja_aviso_inscricao_fim f ON f.inscricao_id = i.id

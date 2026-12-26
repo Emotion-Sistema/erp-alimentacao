@@ -4,7 +4,6 @@ import { carregarAtor } from "../sessao-servidor";
 import { Comunicados } from "./Comunicados";
 // A janela (gaveta) e a base visual dos cadastros (decisão 0012).
 import "../cadastros/ingredientes.css";
-import "../cadastros/horarios/horarios.css";
 import "../cadastros/cadastros-lista.css";
 import "./comunicados.css";
 

@@ -1970,3 +1970,9 @@ permissão, ação da matriz ou migração mudou.
   passo 1 sem repetição; uma frase no Rápido; o botão do vazio centrado).
 - Fotos antes e depois (1440 e 390, claro e escuro): `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-acabamentos.spec.ts` na main e
   na branch, e a página `scripts/comparar-telas.ts`.
+
+## Fotos de antes e depois: o que ficou (26/12/2026)
+Os arquivos `fotos-*.spec.ts` das partes e conferências citados acima e o `capturas.spec.ts` só tiravam foto quando pedidos (não
+conferiam regra) e o CI sempre os pulava. Com o layout entregue, saíram do código com o ok do responsável (faxina, item 69);
+quem precisar refazer uma comparação antiga os encontra no histórico do Git. **Ficou o `fotos-do-layout.spec.ts`**, que a skill
+`tela-da-gestao` e o `docs/visual-balcao.md` usam em toda tela nova, junto com `scripts/comparar-telas.ts`.

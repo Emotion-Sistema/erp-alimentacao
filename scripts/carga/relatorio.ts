@@ -86,6 +86,10 @@ if (disputa.length) {
     l(`| ${c.nivel}x | ${k.estoqueInicial} | ${k.tentativas} (${k.tentativasAtendente} / ${k.tentativasCelular} / ${k.tentativasOnline}) | ${k.respostasOk} / ${k.respostasRecusado} / ${k.respostasErro} | ${k.unidadesEnviadas} | ${k.saldoDepois} (${k.esperadoSaldoDepois}) ${ok ? "✅" : "❌"} |`);
   }
   l();
+  l(
+    `"Toque em Enviar de novo" (o "Enviar" toca de novo, até 5 vezes): ${disputa.map((c) => `${c.nivel}x: ${c.contagem.toquesDeNovoEstoqueOcupado ?? 0} pela trava do estoque ocupada, ${c.contagem.toquesDeNovoFilaDoEnvio ?? 0} pela fila do envio cheia, ${c.contagem.desistiuDeTocarDeNovo ?? 0} desistências`).join("; ")}.`,
+  );
+  l();
   l("Uma resposta \"ok\" do celular conta a rodada da mesa inteira (vários celulares na mesma rodada): por isso o número que vale é o de unidades enviadas, contado no banco.");
   l();
 }

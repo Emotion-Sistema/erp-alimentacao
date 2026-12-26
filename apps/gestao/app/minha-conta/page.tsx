@@ -9,7 +9,6 @@ import { carregarAtor } from "../sessao-servidor";
 import { MeuCodigo } from "./MeuCodigo";
 import { MinhaContaNaLoja } from "./MinhaContaNaLoja";
 import { BotaoLiberarAparelhoNovo } from "../LiberarAparelhoNovo";
-import "../cadastros/horarios/horarios.css";
 import "../configuracoes/configuracoes.css";
 import "./minha-conta.css";
 

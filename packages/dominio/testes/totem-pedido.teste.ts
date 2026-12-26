@@ -9,7 +9,7 @@
  * aparelho, o caixa sem o pedido do totem, o Pago do provedor sem caixa, o papel do totem só com o mínimo. Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
@@ -1370,6 +1370,44 @@ describe("a batida do T1b (FOR SHARE no totem) e o Pagar ao mesmo tempo (PR 440 
       }
       expect(String(pagou.status === "rejected" ? pagou.reason : "")).not.toMatch(/deadlock|impasse/);
       expect((await sql`SELECT * FROM totem_batimento(${t.tokenResumo})`.execute(totemDb)).rows).toEqual([]);
+    }
+  });
+});
+
+describe("espera máxima do estoque (plano G3, PR 3; decisão 0027): o totem NÃO tem (é o PR 5)", () => {
+  it("com ERP_ESPERA_ESTOQUE_MS curta e a linha do item presa bem além dela, o Pagar e a confirmação do Pix esperam e passam", async () => {
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "200");
+    try {
+      const b = await base("10");
+      /** Outra conexão prende a linha do item por 1,2 s (6x a espera curta). */
+      const prender = async () => {
+        let pronto!: () => void;
+        const presa = new Promise<void>((ok) => (pronto = ok));
+        const fim = db.transaction().execute(async (trx) => {
+          await sql`SELECT id FROM estoque_item WHERE id = ${b.item} FOR UPDATE`.execute(trx);
+          pronto();
+          await new Promise((ok) => setTimeout(ok, 1200));
+        });
+        await presa;
+        // Num objeto: devolver a promessa direto faria o `await prender()` esperar a trava acabar.
+        return { fim };
+      };
+      let presa = await prender();
+      let t0 = performance.now();
+      const x = await daCobranca((await pagar(corpo(b.prato, 1))).cobrancaId);
+      expect(performance.now() - t0).toBeGreaterThan(600);
+      await presa.fim;
+      expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
+      const { tratar } = await bancoPaga(x.txid!);
+      presa = await prender();
+      t0 = performance.now();
+      expect((await tratar()).resultados).toEqual(["pago"]);
+      expect(performance.now() - t0).toBeGreaterThan(600);
+      await presa.fim;
+      expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, movimentos: 1, tickets: 1 });
+      expect(await saldos(b)).toEqual({ F: 9, R: 0, L: 9 });
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

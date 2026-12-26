@@ -18,7 +18,7 @@
  *   do que mudou de preço e do que não entrou.
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { precoDaEscolha, type EscolhaNaTela, type SituacaoDoProduto } from "@erp/dominio/cardapio";
+import type { EscolhaNaTela, SituacaoDoProduto } from "@erp/dominio/cardapio";
 import {
   avisoDeAlergiaNoCardapio,
   enderecoDaFotoNaLoja,
@@ -63,6 +63,7 @@ import {
   type EnderecoGuardado,
 } from "../meu-pedido/guardados";
 import { marcarCardapioDoAparelho, PAGAR_SEM_INTERNET, useSemInternet } from "../rede";
+import { usarEscolhaDoItem } from "../usar-escolha-do-item";
 
 const ESPERA_REVISAO_MS = 400;
 
@@ -1247,10 +1248,7 @@ function detalheDaEscolha(p: ItemDoCardapioOnline, e?: EscolhaNaTela): string[] 
 
 /** Escolher tamanho, combo e adicionais (o obrigatório trava o botão). O preço aqui é estimativa: vale o do servidor. */
 function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioOnline; aoFechar: () => void; aoConfirmar: (e: EscolhaNaTela, obs: string) => void }) {
-  const x = produto.escolhas!;
-  const [tamanhoId, setTamanhoId] = useState<number | null>(null);
-  const [combo, setCombo] = useState<Record<number, number>>({});
-  const [adicionais, setAdicionais] = useState<Record<number, number>>({});
+  const { x, tamanhoId, escolherTamanho, combo, escolherNoCombo, marcado, cheio, marcar, escolha, unitarioCentavos, falta } = usarEscolhaDoItem(produto);
   const [obs, setObs] = useState("");
   const titulo = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -1259,12 +1257,6 @@ function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioO
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [aoFechar]);
-  const escolha: EscolhaNaTela = {
-    ...(x.tamanhos.length ? { tamanhoId } : {}),
-    ...(x.combo?.length ? { combo: Object.entries(combo).map(([parteId, opcaoId]) => ({ parteId: Number(parteId), opcaoId })) } : {}),
-    ...(Object.keys(adicionais).length ? { adicionais: Object.entries(adicionais).map(([id, quantidade]) => ({ id: Number(id), quantidade })) } : {}),
-  };
-  const { unitarioCentavos, falta } = precoDaEscolha({ precoCentavos: produto.precoCentavos, escolhas: x }, escolha);
   return (
     <div className="lo-janela" role="dialog" aria-modal="true" aria-labelledby="lo-escolher-titulo">
       <form
@@ -1282,7 +1274,7 @@ function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioO
             <legend>Tamanho</legend>
             {x.tamanhos.map((t) => (
               <label key={t.id} className="lo-opcao">
-                <input type="radio" name="tamanho" checked={tamanhoId === t.id} disabled={t.esgotado} onChange={() => setTamanhoId(t.id)} />
+                <input type="radio" name="tamanho" checked={tamanhoId === t.id} disabled={t.esgotado} onChange={() => escolherTamanho(t.id)} />
                 {t.nome}
                 {t.acrescimoCentavos ? ` (+ ${textoDosCentavos(t.acrescimoCentavos)})` : ""}
                 {t.esgotado ? ", acabou" : ""}
@@ -1295,7 +1287,7 @@ function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioO
             <legend>{parte.nome}</legend>
             {parte.opcoes.map((o) => (
               <label key={o.id} className="lo-opcao">
-                <input type="radio" name={`parte-${parte.id}`} checked={combo[parte.id] === o.id} disabled={!o.vendavel} onChange={() => setCombo((c) => ({ ...c, [parte.id]: o.id }))} />
+                <input type="radio" name={`parte-${parte.id}`} checked={combo[parte.id] === o.id} disabled={!o.vendavel} onChange={() => escolherNoCombo(parte.id, o.id)} />
                 {o.nome}
                 {o.acrescimoCentavos ? ` (+ ${textoDosCentavos(o.acrescimoCentavos)})` : ""}
                 {o.vendavel ? "" : ", indisponível"}
@@ -1304,7 +1296,7 @@ function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioO
           </fieldset>
         ))}
         {x.grupos.map((g) => {
-          const marcados = g.itens.filter((a) => adicionais[a.id]).length;
+          const grupoCheio = cheio(g);
           return (
             <fieldset key={g.id} className="lo-grupo">
               <legend>
@@ -1315,16 +1307,9 @@ function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioO
                 <label key={a.id} className="lo-opcao">
                   <input
                     type="checkbox"
-                    checked={!!adicionais[a.id]}
-                    disabled={a.esgotado || (!adicionais[a.id] && marcados >= g.maximo)}
-                    onChange={(e) =>
-                      setAdicionais((s) => {
-                        const n = { ...s };
-                        if (e.target.checked) n[a.id] = 1;
-                        else delete n[a.id];
-                        return n;
-                      })
-                    }
+                    checked={marcado(a.id)}
+                    disabled={a.esgotado || (!marcado(a.id) && grupoCheio)}
+                    onChange={(e) => marcar(a.id, e.target.checked)}
                   />
                   {a.nome}
                   {a.precoCentavos ? ` (+ ${textoDosCentavos(a.precoCentavos)})` : ""}

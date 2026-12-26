@@ -1,5 +1,5 @@
 /*
- * Fichas técnicas (E08). O resto vem de ../horarios/horarios.css (hor-tela, hor-secao, hor-cat, abas)
+ * Fichas técnicas (E08). O resto vem de ../../base-das-telas.css (hor-tela, hor-secao, hor-cat, abas)
  * e ../adicionais/adicionais.css (linha-editavel). Só variáveis do tema: nenhuma cor escrita aqui.
  * No celular (até 40rem) tudo empilha e nada passa da largura da tela.
  */
@@ -201,7 +201,7 @@
 
 /* ---------- edição: topo, passos, grade com o resumo à direita e o rodapé ---------- */
 /* Coluna que ocupa a altura da tela: com pouco conteúdo, o rodapé fica embaixo mesmo assim. */
-.ficha-ed { display: flex; flex-direction: column; gap: var(--espaco-4); min-width: 0; min-height: calc(100dvh - 9rem); }
+.ficha-ed { display: flex; flex-direction: column; gap: var(--espaco-3); min-width: 0; min-height: calc(100dvh - 9rem); }
 .ficha-ed > * { min-width: 0; margin: 0; }
 .ficha-ed__topo { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--espaco-3); }
 .ficha-ed__titulos { min-width: 0; display: grid; gap: 2px; }
@@ -224,8 +224,8 @@
 .ficha-ed__avisos .erp-aviso { margin: 0; }
 .ficha-ed__botoes-aviso { display: inline-flex; flex-wrap: wrap; gap: var(--espaco-2); margin-top: var(--espaco-2); }
 
-.ficha-ed__grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem); gap: var(--espaco-4); align-items: start; }
-.ficha-ed__principal { display: grid; gap: var(--espaco-4); min-width: 0; }
+.ficha-ed__grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem); gap: var(--espaco-3); align-items: start; }
+.ficha-ed__principal { display: grid; gap: var(--espaco-3); min-width: 0; }
 .ficha-ed__principal > * { min-width: 0; margin: 0; }
 
 /* Blocos (cartões) da esquerda */

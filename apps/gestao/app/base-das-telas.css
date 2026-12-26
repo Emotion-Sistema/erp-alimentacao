@@ -1,0 +1,76 @@
+/*
+ * Estilo BASE das telas: o que várias telas usam (a grade da tela, seção, abas, formulário, linha de cadastro, "vazio").
+ * Carregado no layout raiz, para TODA tela: antes morava no arquivo da tela de Horários e cada página tinha de lembrar de
+ * importar; quem esquecia ficava com um espaço ao abrir direto e outro ao chegar pelo menu. O teste estilos-das-telas.teste.ts
+ * falha se uma tela usar uma classe cujo arquivo ela não carrega.
+ * O espaço entre os blocos de uma tela é UM só, 12 px (--espaco-3), igual ao da lista padrão (.lp-tela).
+ * Só variáveis do tema. O que é de uma tela só fica no arquivo dela, que vem depois deste e por isso vence.
+ */
+
+/* ---------- tela ---------- */
+.hor-tela { display: grid; gap: var(--espaco-3); min-width: 0; }
+.hor-tela > :not(dialog) { min-width: 0; margin: 0; }
+.hor-tela__cabeca h1 { margin: 0 0 var(--espaco-2); }
+.hor-tela__intro { margin: 0; color: var(--cor-texto-suave); max-width: 48rem; }
+.hor-tela__cabeca--com-botao { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--espaco-3); }
+.hor-tela__cabeca--com-botao > div { flex: 1 1 24rem; min-width: 0; }
+.hor-tela .erp-aviso { margin: 0; }
+
+/* ---------- seções ---------- */
+/* Seção = faixa de nata; os cartões e linhas dentro dela ficam em leite fresco, com sombra. */
+.hor-secao { display: grid; gap: var(--espaco-3); min-width: 0; padding: var(--espaco-5); background: var(--cor-superficie); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio-grande); }
+.hor-secao > :not(dialog) { min-width: 0; margin: 0; }
+.hor-secao h2 { margin: 0; }
+.hor-secao__cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-3); }
+.hor-secao__intro { margin: 0; color: var(--cor-texto-suave); }
+.hor-secao__acao { display: inline-flex; align-items: center; gap: var(--espaco-2); }
+.hor-secao__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.hor-vazio { margin: 0; padding: var(--espaco-4); background: color-mix(in srgb, var(--cor-cartao) 55%, transparent); border: 1px dashed color-mix(in srgb, var(--cor-borda) 45%, var(--cor-borda-suave)); border-radius: var(--raio); color: var(--cor-texto-suave); font-style: italic; text-align: center; }
+@media (max-width: 40rem) {
+  .hor-secao { padding: var(--espaco-4) var(--espaco-3); }
+  .hor-secao__acao, .hor-secao__botoes > * { width: 100%; justify-content: center; }
+}
+
+/* ---------- abas em pílula de dentro da tela ---------- */
+.hor-abas { display: grid; gap: var(--espaco-3); min-width: 0; }
+/* Pílulas: cores e estados em gestao.css (Abas em pílula). */
+.hor-abas__aba { padding: 0 var(--espaco-5); }
+.hor-abas__painel { min-width: 0; }
+@media (max-width: 40rem) { .hor-abas__lista { width: 100%; flex-wrap: nowrap; } .hor-abas__aba { flex: 1 1 0; padding: 0 var(--espaco-2); } }
+/* O conteúdo da aba (estoque/Abas.tsx: estoque, Funcionários e o site): o mesmo espaço da tela. */
+.est-painel { display: grid; gap: var(--espaco-3); min-width: 0; }
+.est-painel > * { min-width: 0; margin: 0; }
+
+/* Pergunta antes de uma ação séria (cancelar a data, tirar a foto, deixar de ser combo, cancelar a campanha): o fundo de
+   urgente, sem moldura e sem filete grosso. */
+.hor-confirmar { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-controle, 10px); background: var(--situacao-urgente-fundo); }
+.hor-confirmar p { margin: 0; font-weight: var(--peso-forte); color: var(--situacao-urgente-texto); }
+
+/* ---------- formulário (nas janelas e nas telas) ---------- */
+.hor-form { display: grid; gap: var(--espaco-3); min-width: 0; }
+.hor-form > * { min-width: 0; margin: 0; }
+.hor-form .erp-aviso { margin: 0; }
+/* Campo dentro de uma grade (Campo.tsx). */
+.erp-campo--grade { margin: 0; gap: var(--espaco-1); }
+
+/* ---------- categorias ---------- */
+.hor-cats { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-3); }
+.hor-cats__item { min-width: 0; }
+.hor-cat {
+  display: grid; gap: var(--espaco-3); min-width: 0; padding: var(--espaco-4);
+  background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio-grande); box-shadow: var(--sombra-1);
+  transition: box-shadow var(--transicao), border-color var(--transicao);
+}
+.hor-cat:hover { box-shadow: var(--sombra-2); }
+.hor-cat--inativa, .hor-cat--inativa:hover { background: color-mix(in srgb, var(--cor-cartao) 55%, var(--cor-superficie)); box-shadow: none; border-style: dashed; border-color: color-mix(in srgb, var(--cor-borda) 45%, var(--cor-borda-suave)); }
+.hor-cat__cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); min-width: 0; }
+.hor-cat__nome { margin: 0; font-size: var(--texto-grande); font-weight: var(--peso-forte); overflow-wrap: anywhere; }
+.hor-cat--inativa .hor-cat__nome { color: var(--cor-texto-suave); }
+.hor-cat__descricao { margin: 0; overflow-wrap: anywhere; }
+.hor-cat__selos { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.hor-cat__acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); padding-top: var(--espaco-3); border-top: 1px solid var(--cor-borda-suave); }
+@media (max-width: 40rem) {
+  .hor-cat { padding: var(--espaco-4) var(--espaco-3); }
+  .hor-cat__acoes > * { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) { .hor-tela * { transition: none !important; animation: none !important; } }

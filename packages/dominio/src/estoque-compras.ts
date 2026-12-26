@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
 import { areasDoAtor, exigirEntradaVisivel } from "./estoque";
 import { pode } from "./permissoes";
@@ -86,7 +87,7 @@ export async function arquivoDaFotoDaNota(db: Banco, ator: Ator | null, idDaFoto
         WHERE mi.movimento_id = ${String(f.movimento_id)}::bigint AND c.area = ANY(${areasDoAtor(ator)}::text[])
           -- Como a lista: só o item que entrou numa área da pessoa.
           AND EXISTS (SELECT 1 FROM estoque_movimento_linha l WHERE l.movimento_id = mi.movimento_id AND l.item_id = mi.item_id AND l.area = ANY(${areasDoAtor(ator)}::text[]))
-          AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim x WHERE x.contagem_id = c.id)) AS ok`.execute(db);
+          AND ${CONTAGEM_ABERTA}) AS ok`.execute(db);
     if (r.rows[0]!.ok) throw new ErroDeRegra("conflito", "Um item desta nota está em contagem agora. A foto aparece de novo quando a contagem fechar.");
   }
   return { conteudo: f.conteudo, tipo: f.tipo, sha256: f.sha256 };
