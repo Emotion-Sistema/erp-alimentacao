@@ -643,12 +643,13 @@ r="$(curlk gestao.localhost -D - -o "$TEMP/resp" -H 'content-type: application/j
 cookie="$(grep -i '^set-cookie: __Host-erp_sessao=' <<<"$r" || true)"
 grep -q 'Secure' <<<"$cookie" || falha "cookie de sessão sem Secure ou sem o prefixo __Host-"
 grep -q '"segundoFator":"pendente"' "$TEMP/resp" || falha "dono entrou sem pedir o segundo fator"
-# Portão 3 (A1): a entrada certa grava o aparelho conhecido (__Host-, HttpOnly, Secure).
+# Portão 3 (revisão do PR 467): com o segundo fator pendente, o aparelho ainda não fica conhecido (o cookie só sai depois
+# do código certo).
 aparelho="$(grep -i '^set-cookie: __Host-erp_aparelho=' <<<"$r" || true)"
-grep -q 'HttpOnly' <<<"$aparelho" && grep -q 'Secure' <<<"$aparelho" || falha "a entrada certa não gravou o aparelho conhecido (__Host-, HttpOnly, Secure)"
+[ -z "$aparelho" ] || falha "o aparelho ficou conhecido antes do segundo fator"
 r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://outro-site.exemplo' -d "$corpo" https://gestao.localhost/api/sessao)"
 [ "$r" = 403 ] || falha "login de outra origem não foi recusado ($r)"
-ok "login pelo HTTPS: cookie Secure, segundo fator pedido, aparelho conhecido gravado, outra origem recusada"
+ok "login pelo HTTPS: cookie Secure, segundo fator pedido (sem aparelho conhecido antes dele), outra origem recusada"
 # Portão 3 (A2): corpo grande demais recebe 413 (o Caddy corta acima de 12 MB, o request_body do bloco comum; a gestão
 # recusa antes pelo tamanho declarado), e o login acima de 4 KB é recusado pela gestão.
 head -c $((13 * 1024 * 1024)) /dev/zero > "$TEMP/grande"
