@@ -157,6 +157,8 @@ export function Totem() {
   cartaoRef.current = cartaoDoApp;
   const porConfirmarRef = useRef<string | null>(null);
   porConfirmarRef.current = porConfirmar;
+  /** Qual pergunta "Você é Ana?" está valendo: a resposta de uma anterior não serve para a de agora. */
+  const perguntaRef = useRef(0);
 
   // A fonte só existe no navegador (a fictícia lê o endereço da página).
   useEffect(() => setFonte(escolherFonte(window.location.search)), []);
@@ -246,6 +248,12 @@ export function Totem() {
       guardarCobranca(null);
       setErro("");
       if (s.estado === "vencido") return;
+      // O servidor ficou muito tempo fora com o Pix aberto: quem está aqui pode ser outro. Só o aviso, sem a senha.
+      if (s.antiga) {
+        voltarAoDescanso("reinicio");
+        // (O aviso não usa o modo.)
+        return mostrarFimDeAntes({ modo: "aqui", fim: s, antiga: true });
+      }
       setJanela(null);
       setFolha(null);
       fimNaTelaRef.current = true;
@@ -258,7 +266,7 @@ export function Totem() {
         setTela("devolucao");
       }
     },
-    [guardarCobranca, desconectar],
+    [guardarCobranca, desconectar, voltarAoDescanso, mostrarFimDeAntes],
   );
 
   /**
@@ -356,9 +364,11 @@ export function Totem() {
   }, [fonte, mostrarFimDeAntes]);
   useEffect(() => {
     if (!fimDeAntes) return;
-    const t = window.setTimeout(fecharFimDeAntes, VOLTA_AO_DESCANSO_MS);
+    // Saiu sozinho no descanso: pode ser que ninguém tenha lido. O aparelho não esquece, e o próximo Pagar avisa de novo.
+    const semNinguem = () => fimDeAntes.antiga === true && telaRef.current === "descanso";
+    const t = window.setTimeout(() => (semNinguem() ? mostrarFimDeAntes(null) : fecharFimDeAntes()), VOLTA_AO_DESCANSO_MS);
     return () => window.clearTimeout(t);
-  }, [fimDeAntes, fecharFimDeAntes]);
+  }, [fimDeAntes, fecharFimDeAntes, mostrarFimDeAntes]);
 
   // Pagando, com a cobrança de antes por confirmar: tenta de novo sozinho, enquanto o cliente fica na tela de pagar.
   const pagarRef = useRef<() => Promise<void>>(async () => undefined);
@@ -590,6 +600,7 @@ export function Totem() {
     setFolha(null);
     setTela("inicio");
     if (s.estado === "confirmar") {
+      perguntaRef.current += 1;
       porConfirmarRef.current = s.primeiroNome;
       setPorConfirmar(s.primeiroNome);
       return;
@@ -807,8 +818,9 @@ export function Totem() {
     porConfirmar,
     souEu: () => {
       const vez = vezRef.current;
-      // O pedido foi zerado (ou a conta saiu) antes da resposta: ela não vale mais para quem estiver na tela agora.
-      const passou = () => vezRef.current !== vez || porConfirmarRef.current === null;
+      const pergunta = perguntaRef.current;
+      // O pedido foi zerado (ou a conta saiu, ou já é outra) antes da resposta: ela não vale para quem estiver na tela agora.
+      const passou = () => vezRef.current !== vez || perguntaRef.current !== pergunta || porConfirmarRef.current === null;
       fonte
         .confirmarConta()
         .then((s) => {

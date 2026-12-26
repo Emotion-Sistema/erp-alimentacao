@@ -508,7 +508,13 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento> {
-      return pagamentoNaTela(await perguntar(cobrancaId));
+      const s = await perguntar(cobrancaId);
+      const r = pagamentoNaTela(s);
+      const g = naTela.atual;
+      if ((r.estado !== "pago" && r.estado !== "devolvido") || g?.cobrancaId !== cobrancaId || !fimAntigo(g, s)) return r;
+      // A página ficou aberta, mas quem pagou já foi (como no retomar): a senha não aparece, e o próximo Pagar avisa.
+      avisarNaPorta = g;
+      return { ...r, antiga: true };
     },
 
     mostrada({ id }, modo) {

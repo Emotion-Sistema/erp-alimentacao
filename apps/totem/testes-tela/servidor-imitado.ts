@@ -28,6 +28,8 @@ export class ServidorImitado {
   perderPagar = false;
   /** Segura a resposta do "pagar" até soltar. */
   segurarPagar: Promise<void> | null = null;
+  /** Segura a resposta do próximo "Sou eu" até soltar (a resposta é a de quem tocou). */
+  segurarSouEu: Promise<void> | null = null;
   cobrancas: Cobranca[] = [];
   pedidos: { rota: string; corpo: Record<string, unknown> | null }[] = [];
 
@@ -102,7 +104,16 @@ export class ServidorImitado {
       this.conta = null;
       return ok({ desconectou: true });
     }
-    if (rota === "conta/confirmar" && this.conta) this.conta.confirmada = true;
+    if (rota === "conta/confirmar" && this.conta) {
+      this.conta.confirmada = true;
+      const { primeiroNome, pontos } = this.conta;
+      const espera = this.segurarSouEu;
+      this.segurarSouEu = null;
+      if (espera) {
+        await espera;
+        return ok({ estado: "conectado", conta: { primeiroNome, pontos } });
+      }
+    }
     if (rota === "conta" || rota === "conta/confirmar") {
       const c = this.conta;
       if (!c) return ok(new URL(r.request().url()).searchParams.get("codigo") ? { estado: "aguardando", expiraEm: VENCE_EM } : { estado: "livre", fim: null });

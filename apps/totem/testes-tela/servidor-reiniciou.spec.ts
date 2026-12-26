@@ -198,6 +198,73 @@ for (const [estado, minutos, titulo] of [
     expect(s.cobrancas.map((c) => c.estado)).toEqual([estado, "aguardando"]);
   });
 
+for (const [estado, minutos, titulo] of [
+  ["pago", 180, "Alguém pagou e não viu a senha"],
+  ["devolvido", 180, "Um pedido pago não pôde ser feito"],
+] as const)
+  test(`${estado} com o Pix aberto e o servidor fora por 3 horas: só o aviso, sem a senha; sem ninguém ler, o próximo Pagar avisa de novo`, async ({ page }) => {
+    const s = new ServidorImitado(page);
+    await s.abrir();
+    await s.irAoPix();
+    s.foraDoAr = true;
+    await s.passar(4_000);
+    s.cobrancas[0]!.estado = estado;
+    s.agora += minutos * 60_000;
+    s.foraDoAr = false;
+    await s.passar(4_000);
+    await expect(antiga(page, titulo)).toContainText("É seu? Procure o caixa");
+    await expect(page.locator("body")).not.toContainText(/047|701/);
+    // Sai sozinho, e o descanso não mostra nada.
+    await s.passar(22_000);
+    await expect(antiga(page, titulo)).toHaveCount(0);
+    await s.irAoPagamento();
+    await page.getByRole("button", { name: /^Pix/ }).click();
+    await expect(antiga(page, titulo)).toBeVisible();
+    expect(s.cobrancas).toHaveLength(1);
+    await page.getByRole("button", { name: "Continuar o pedido" }).click();
+    await page.getByRole("button", { name: /^Pix/ }).click();
+    await expect(s.tela("Pague com Pix")).toBeVisible();
+    expect(s.cobrancas.map((c) => c.estado)).toEqual([estado, "aguardando"]);
+  });
+
+test("servidor fora por 20 minutos com o Pix pago: quem espera ainda vê a senha", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  s.foraDoAr = true;
+  await s.passar(4_000);
+  s.pagarNoBanco();
+  s.agora += 20 * 60_000;
+  s.foraDoAr = false;
+  await s.passar(4_000);
+  await expect(page.getByText("047").first()).toBeVisible();
+});
+
+test("\"Sou eu\" da Ana responde depois que ela saiu e a Bia chegou: a tela continua perguntando \"Você é Bia?\"", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await page.getByRole("button", { name: /Tenho o app/ }).click();
+  s.conta = { primeiroNome: "Ana", pontos: 320, confirmada: false };
+  await s.passar(4_000);
+  let soltar = () => {};
+  s.segurarSouEu = new Promise((ok) => (soltar = ok));
+  const ana = page.getByRole("alertdialog", { name: "Você é Ana?" });
+  await ana.getByRole("button", { name: "Sou eu", exact: true }).click();
+  await ana.getByRole("button", { name: "Não sou eu" }).click();
+  await expect.poll(() => s.conta).toBeNull();
+  s.conta = { primeiroNome: "Bia", pontos: 10, confirmada: false };
+  await s.passar(4_000);
+  const bia = page.getByRole("alertdialog", { name: "Você é Bia?" });
+  await expect(bia).toBeVisible();
+  soltar();
+  await s.passar(2_000);
+  await expect(bia).toBeVisible();
+  await expect(page.getByText("Ana")).toHaveCount(0);
+  await bia.getByRole("button", { name: "Sou eu", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Conta do app conectada" })).toContainText("Olá, Bia!");
+});
+
 test("devolvido e reiniciou logo depois: a devolução aparece, e o aparelho esquece quando ela sai", async ({ page }) => {
   const s = new ServidorImitado(page);
   await s.abrir();
