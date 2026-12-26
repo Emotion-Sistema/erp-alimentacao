@@ -4,7 +4,7 @@
  * teste falhar com o passo e o texto do documento, para o roteiro nunca ficar desatualizado.
  */
 import { execFileSync } from "node:child_process";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page, type Request } from "@playwright/test";
 import { Secret, TOTP } from "otpauth";
 import { textoDoPasso, type Passo, type Tarefa } from "../../../packages/dominio/src/treino-roteiros";
 import { BANCO_TREINO } from "./playwright.config";
@@ -79,10 +79,43 @@ async function primeiroVisivel(candidatos: () => Promise<Locator[]>, oQue: strin
 
 export type Executor = (page: Page) => Promise<void>;
 
+/**
+ * O que cada aparelho ainda está ENVIANDO (POST, PUT, PATCH, DELETE), da primeira vez que um passo roda nele.
+ * O `abrir` carrega a tela do zero (page.goto) e isso cancela o envio que ainda não terminou. A pessoa troca de tela pelo
+ * menu (navegação dentro do app, que não cancela nada) e depois de ver a gaveta fechar. Sem esperar, o "Gravar a
+ * recontagem" seguido de "abrir Fechamentos do caixa" às vezes era cortado no meio (CI de 26/12/2026: "aborted" no
+ * servidor, envelope sem recontagem e o fechamento sem a diferença).
+ */
+const enviando = new WeakMap<Page, Set<Request>>();
+function vigiarEnvios(page: Page): Set<Request> {
+  let pendentes = enviando.get(page);
+  if (!pendentes) {
+    const s = new Set<Request>();
+    pendentes = s;
+    enviando.set(page, s);
+    page.on("request", (r) => {
+      if (!["GET", "HEAD", "OPTIONS"].includes(r.method())) s.add(r);
+    });
+    page.on("requestfinished", (r) => s.delete(r));
+    page.on("requestfailed", (r) => s.delete(r));
+  }
+  return pendentes;
+}
+
+/** Antes de carregar outra tela: espera terminar o que a tela atual ainda envia (até 10 s, como em `achar`). */
+async function esperarEnvios(page: Page) {
+  const pendentes = vigiarEnvios(page);
+  // Uma ida e volta à página: os avisos de requisição que ela já começou chegam antes desta resposta.
+  await page.evaluate(() => 0);
+  await achar(async () => (pendentes.size === 0 ? true : null), `o fim do envio de ${[...pendentes].map((r) => `${r.method()} ${new URL(r.url()).pathname}`).join(", ")} antes de trocar de tela`);
+}
+
 /** Executa UM passo. `fazer` usa o executor do id (sem executor: o teste reprova). */
 export async function executarPasso(page: Page, passo: Passo, executores: Record<string, Executor>) {
+  vigiarEnvios(page);
   const onde = () => escopo(page);
   if ("abrir" in passo) {
+    await esperarEnvios(page);
     await page.goto(passo.caminho);
     await expect(page.getByRole("heading", { level: 1, name: passo.abrir, exact: true })).toBeVisible();
     return;
