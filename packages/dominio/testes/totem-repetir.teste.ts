@@ -399,6 +399,23 @@ describe("repetir o último pedido: o que conta como pago e quais itens voltam (
     ]);
     expect(JSON.stringify(r)).not.toMatch(/Burger/);
   });
+
+  it("escolha antiga que não serve mais (\"tortos\"): no produto desativado volta sem nome; no ativo, com o nome do cardápio (L1)", async () => {
+    const t = await novoTotem();
+    await conectar(t, await novaConta());
+    const a = await prato();
+    const b = await prato();
+    const p = await doPedido((await pedidoPago(t, [{ produtoId: a, quantidade: 1 }, { produtoId: b, quantidade: 2 }], { total: 2590 * 3 })).cobrancaId);
+    // A escolha gravada num formato que não existe mais (o esquema de hoje recusa).
+    await semGatilhos((trx) => sql`UPDATE pedido_item SET escolha = '{"formatoAntigo": 1}'::jsonb WHERE id IN (${p.item(a).id}, ${p.item(b).id})`.execute(trx));
+    await sql`UPDATE produto SET ativo = false WHERE id = ${a}`.execute(db);
+    const nomeDeB = (await sql<{ nome: string }>`SELECT nome FROM produto WHERE id = ${b}`.execute(db)).rows[0]!.nome;
+    const r = await ultimoPedidoNoTotem(totemDb, t);
+    expect(r.itens).toEqual([
+      { situacao: "nao_entra", nome: "Produto fora do cardápio", quantidade: 1, aviso: "Esta escolha não existe mais. Escolha de novo no cardápio." },
+      { situacao: "nao_entra", nome: nomeDeB, quantidade: 2, aviso: "Esta escolha não existe mais. Escolha de novo no cardápio." },
+    ]);
+  });
 });
 
 describe("repetir o último pedido: o servidor confere o que está à venda agora e o preço é o de hoje", () => {

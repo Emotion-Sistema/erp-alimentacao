@@ -26,4 +26,6 @@ o coordenador pediu para esperar a faxina em `apps/totem` e fazer o merge da mai
 - `infra/homologacao/ensaio-local.sh`: as duas funções novas nas listas exatas (totem; gestão e worker sem elas).
 - 3ª rodada: o limite "sem cookie" é o mesmo das outras rotas (`limitarSemTotem`, exportada de `rotas.ts` igual à branch
   `feat/totem-chamar-atendente` b2a78885); teste: o cardápio e o repetir somam no mesmo limite por IP (sabotagem vermelha).
+- Aprovado no 116f51e3; depois, o teste do L1 para a escolha antiga inválida ("tortos") no produto desativado (sabotagem do
+  filtro `p.ativo AND c.ativo` de `nomesDoCardapio`: vermelha).
 
