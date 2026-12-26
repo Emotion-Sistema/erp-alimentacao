@@ -61,6 +61,10 @@ Sem juntar com os PRs 3 a 5 (espera máxima na trava, trava mais curta, Pagar do
 - PRs 3 a 6 do plano G3.
 
 ## O que deu errado ou surpreendeu
+- O 1º CI ficou vermelho em `apps/gestao/testes/limites-portao3-api.teste.ts` (A2, "varre todas as rotas exportadas"): o
+  teste chama toda função exportada de `rotas.ts` como rota, e a nova `usarBancoDoEnvio` (troca de banco dos testes, como a
+  `usarBanco`) não devolve resposta. Causa minha, não instabilidade: ela entrou na lista das que não são rota. Rodados de
+  novo todos os testes da gestão, do totem e do worker: 45 arquivos, 593 testes, verdes.
 - O teste "outros erros não" pegou na primeira rodada: um ErroDeRegra com o mesmo texto do pg-pool contava como falta de
   conexão. Agora só Error simples, sem código do PostgreSQL.
 
