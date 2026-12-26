@@ -8,18 +8,27 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { sql, type Banco } from "@erp/banco";
 import {
   cadastrarTotem,
+  conectarContaAoTotem,
   conferirPagamentosOnline,
+  cpfFicticio,
+  entrarComCodigo,
+  entrarNoClube,
+  enviadorSimulado,
+  pedirCodigoDeEntrada,
   ProvedorPixSimulado,
   registrarEntrada,
   salvarCategoria,
   salvarFicha,
   salvarIngrediente,
   salvarProduto,
+  salvarRegrasDoClube,
   salvarTipoDeProducao,
+  VERSAO_DO_ACEITE,
+  VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
   type ProvedorPix,
 } from "@erp/dominio";
-import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, telefoneDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import { criarFonteDoServidor, ErroDoServidor } from "../fonte/servidor";
 import { EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes, type Gaveta } from "../fonte/retomada";
 import type { PedidoDoTotem } from "../fonte/tipos";
@@ -61,7 +70,8 @@ const buscar: typeof fetch = async (caminho, o) => {
     headers: { ...(o?.headers as Record<string, string>), host: "totem.local", origin: BASE, cookie, "x-forwarded-for": "10.77.0.1" },
   });
   const [, rota, id, acao] = /^\/api\/totem\/(\w+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(String(caminho).split("?")[0]!)!;
-  const r = await (rota === "pagar" ? api.pagar(req) : rota === "pagamento" && id === "procurar" ? api.procurar(req) : rota === "pagamento" && acao === "cancelar" ? api.cancelar(req, id!) : rota === "pagamento" ? api.pagamento(req, id!) : rota === "revisar" ? api.revisar(req) : api.cardapio(req));
+  const daConta = { qr: api.contaQr, confirmar: api.contaConfirmar, sair: api.contaSair }[id ?? ""];
+  const r = await (rota === "conta" ? (daConta ?? api.conta)(req) : rota === "pagar" ? api.pagar(req) : rota === "pagamento" && id === "procurar" ? api.procurar(req) : rota === "pagamento" && acao === "cancelar" ? api.cancelar(req, id!) : rota === "pagamento" ? api.pagamento(req, id!) : rota === "revisar" ? api.revisar(req) : api.cardapio(req));
   if (falhou || rede === "resposta se perde" || (rede === "o pagar se perde" && rota === "pagar")) throw new TypeError("Failed to fetch");
   return r;
 };
@@ -474,5 +484,163 @@ describe("o relógio do aparelho está errado", () => {
     passarNoServidor(46 * 60_000);
     expect(await erroDe(reiniciar().pagarComPix(novoPedido(), 2500))).toMatchObject({ antiga: true, fim: { estado: "devolvido" } });
     expect(await cobrancas()).toHaveLength(1);
+  });
+});
+
+/**
+ * A conta do app e os pontos do Clube junto com a porta do Pagar (junção com o PR 538): os pontos entram uma vez só, no pedido
+ * pago; a conta de um cliente nunca passa para o próximo. (No totem ainda não se GASTA ponto nem se usa desconto: parte 2b.)
+ */
+describe("a conta do app, os pontos e a porta do Pagar", () => {
+  const REGRAS = {
+    ligado: true,
+    descontoPb: 500,
+    todasAsCategorias: true,
+    categorias: [] as number[],
+    tetoDescontoCentavos: null,
+    pontosPorReal: 1,
+    pontosValidadeMeses: 12,
+    horarios: [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null })),
+  };
+  let loja: Banco;
+  let n = 0;
+  beforeAll(async () => {
+    loja = await bancoDaLoja(db);
+    await salvarRegrasDoClube(db, gerente, REGRAS);
+  });
+  beforeEach(() => sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_conta:%'`.execute(db));
+  afterAll(async () => {
+    await salvarRegrasDoClube(db, gerente, { ...REGRAS, ligado: false, pontosPorReal: 0 });
+    await loja.destroy();
+  });
+
+  /** Uma pessoa com conta e Clube, logada no celular (dados fictícios). */
+  async function pessoa(nome: string) {
+    const email = `fonte.totem.${sufixo}.${++n}@exemplo.com`;
+    const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
+    const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `${nome} Teste ${sufixo}`, telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+    if (!r.entrou) throw new Error("não entrou");
+    const endereco = { rua: "Rua do Totem", numero: "5", bairro: "Centro", cidade: "Juiz de Fora", uf: "MG", complemento: complementoDeTeste() };
+    await entrarNoClube(loja, r.segredo, { cpf: cpfFicticio(), nascimento: "1991-04-12", cep: "36010-010", endereco, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE } }, { ip: `198.51.100.${n}` });
+    return r.segredo;
+  }
+  /** "Tenho o app" no totem, conectar no celular e "Sou eu". */
+  async function conectar(segredo: string, { souEu = true } = {}) {
+    const q = await fonte.qrDaConta();
+    const ref = (await sql<{ ref: string }>`SELECT ref FROM totem WHERE id = ${totemId}`.execute(db)).rows[0]!.ref;
+    await conectarContaAoTotem(loja, segredo, { codigo: q.endereco.split("#")[1], totemRef: ref }, { ip: "203.0.113.9" });
+    return souEu ? fonte.confirmarConta() : fonte.situacaoDaConta(null);
+  }
+  /** Os pedidos deste totem: estado da cobrança, se tem conta, os pontos gravados e os ganhos de verdade. */
+  const pontos = async () =>
+    (
+      await sql<{ estado: string; com_conta: boolean; gravados: number; ganhos: number }>`
+        SELECT lp.estado, o.conta_id IS NOT NULL AS com_conta, o.clube_pontos AS gravados,
+          coalesce((SELECT sum(m.pontos) FROM clube_ponto_movimento m WHERE m.loja_pedido_id = o.id AND m.tipo IN ('ganho', 'estorno')), 0)::int AS ganhos
+        FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.totem_id = ${totemId} ORDER BY lp.id`.execute(db)
+    ).rows.map((x) => [x.estado, x.com_conta, x.gravados, x.ganhos]);
+  const pagarNoBanco = async () => new ProvedorPixSimulado(db).pagar((await cobrancas()).at(-1)!.txid!);
+
+  it("trocar a forma, cancelar e recarregar: os pontos entram uma vez só, no pedido pago", async () => {
+    await conectar(await pessoa("Ana"));
+    const p = novoPedido();
+    expect((await fonte.revisar(p)).pontos).toBe(25);
+    const a = await fonte.pagarComPix(p, 2500, true);
+    fonte.mostrada(a, "aqui");
+    await fonte.cancelar(a.id);
+    const b = await fonte.pagarComPix(p, 2500, true);
+    fonte.mostrada(b, "aqui");
+    // Reinicia com o Pix aberto: a conta sai do totem, e o pedido continua sendo dela.
+    reiniciar();
+    await fonte.desconectarConta("reinicio");
+    expect(await fonte.retomar()).toMatchObject({ cobranca: { id: b.id } });
+    await pagarNoBanco();
+    await Promise.all([conferirNoWorker(), conferirNoWorker()]);
+    await conferirNoWorker();
+    expect(await fonte.retomar()).toMatchObject({ fim: { estado: "pago" } });
+    expect(await pontos()).toEqual([
+      ["falhou", true, 25, 0],
+      ["pago", true, 25, 25],
+    ]);
+  });
+
+  it("paga sem ninguém ver, e a mesma conta tenta de novo: a porta vale igual com a conta, sem outro Pix nem outros pontos", async () => {
+    const ana = await pessoa("Ana");
+    await conectar(ana);
+    fonte.mostrada(await fonte.pagarComPix(novoPedido(), 2500, true), "aqui");
+    await pagarNoBanco();
+    reiniciar();
+    await fonte.desconectarConta("reinicio");
+    await conectar(ana);
+    const p = novoPedido();
+    expect(await erroDe(fonte.pagarComPix(p, 2500, true))).toBeInstanceOf(EsperandoACobrancaDeAntes);
+    await conferirNoWorker();
+    expect(await erroDe(fonte.pagarComPix(p, 2500, true))).toBeInstanceOf(FimDaCobrancaDeAntes);
+    expect(await pontos()).toEqual([["pago", true, 25, 25]]);
+  });
+
+  it("devolvida: os pontos não ficam", async () => {
+    await conectar(await pessoa("Ana"));
+    const c = await fonte.pagarComPix(novoPedido(), 2500, true);
+    fonte.mostrada(c, "aqui");
+    await devolver(c.id);
+    expect((await pontos()).map((x) => x[3])).toEqual([0]);
+  });
+
+  it("a conta entra ou sai depois de um Pagar sem resposta: a cobrança de antes acaba, e o Pix que fica é o da conta que a tela mostra", async () => {
+    const p = novoPedido();
+    rede = "o pagar se perde";
+    await erroDe(fonte.pagarComPix(p, 2500, false));
+    rede = "boa";
+    await conectar(await pessoa("Ana"));
+    await fonte.pagarComPix(p, 2500, true);
+    expect((await pontos()).map((x) => x.slice(0, 3))).toEqual([
+      ["falhou", false, 0],
+      ["aguardando", true, 25],
+    ]);
+    await fonte.desconectarConta("sair");
+    await fonte.pagarComPix(p, 2500, false);
+    expect((await pontos()).map((x) => x.slice(0, 3))).toEqual([
+      ["falhou", false, 0],
+      ["falhou", true, 25],
+      ["aguardando", false, 0],
+    ]);
+  });
+
+  it.each([1, 2, 5])("o 'sair' da conta falha %i vez(es): o próximo cliente nunca vê nem paga com a conta do anterior", async (vezes) => {
+    await conectar(await pessoa("Ana"));
+    falhas = vezes;
+    comoFalha = "cai antes";
+    await erroDe(fonte.desconectarConta("inatividade"));
+    const vistos: unknown[] = [];
+    let pagou = false;
+    for (let i = 0; i < 12 && !pagou; i++) {
+      const s = await fonte.situacaoDaConta(null).catch(() => null);
+      if (s) vistos.push(s);
+      const r = await fonte.revisar(novoPedido()).catch(() => null);
+      if (r) vistos.push(r.pontos);
+      pagou = (await erroDe(fonte.pagarComPix(novoPedido(), 2500, false))) === null;
+    }
+    expect(pagou).toBe(true);
+    expect(JSON.stringify(vistos)).not.toMatch(/Ana|conectado|confirmar|25/);
+    expect((await pontos()).map((x) => x.slice(0, 3))).toEqual([["aguardando", false, 0]]);
+  });
+
+  it("reiniciou com 'Você é Ana?' na tela e a rede falhando: o próximo pede o QR dele e só a conta dele aparece", async () => {
+    await conectar(await pessoa("Ana"), { souEu: false });
+    reiniciar();
+    falhas = 1;
+    comoFalha = "cai antes";
+    await erroDe(fonte.desconectarConta("reinicio"));
+    expect(await conectar(await pessoa("Bia"), { souEu: false })).toEqual({ estado: "confirmar", primeiroNome: "Bia" });
+    expect(await fonte.confirmarConta()).toMatchObject({ estado: "conectado", conta: { primeiroNome: "Bia" } });
+  });
+
+  it("'Não sou eu' e outro QR na mesma hora: o sair atrasado não derruba o QR novo", async () => {
+    await conectar(await pessoa("Ana"), { souEu: false });
+    const saindo = fonte.desconectarConta("nao_sou_eu");
+    const q = await fonte.qrDaConta();
+    await saindo;
+    expect(await fonte.situacaoDaConta(q.codigoId)).toMatchObject({ estado: "aguardando" });
   });
 });

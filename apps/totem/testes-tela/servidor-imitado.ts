@@ -16,6 +16,8 @@ export class ServidorImitado {
   agora = Date.parse(QUANDO.noite);
   /** O totem foi revogado: toda rota recusa. */
   revogado = false;
+  /** A conta do app no servidor: o celular "conecta" quando o teste muda aqui; o "Sou eu" confirma e o sair apaga. */
+  conta: { primeiroNome: string; pontos: number; confirmada: boolean } | null = null;
   /** Erros que o próximo "revisar" devolve, um por vez. */
   errosDaRevisao: { status: number; mensagem: string }[] = [];
   /** O cancelar não chega ao servidor. */
@@ -77,7 +79,15 @@ export class ServidorImitado {
       if (e) return erro(e.status, e.mensagem);
       const itens = (corpo!.itens as { quantidade: number }[]).map((i) => ({ nome: "Cheddar", detalhe: [], quantidade: i.quantidade, totalCentavos: 3000 * i.quantidade, problema: null }));
       const totalCentavos = itens.reduce((s, i) => s + i.totalCentavos, 0);
-      return ok({ itens, totalCentavos, unidades: itens.length, previsao: null, impedimentos: [], podePagar: true });
+      return ok({
+        itens,
+        totalCentavos,
+        unidades: itens.length,
+        previsao: { texto: "15 a 20 min", previstoPara: new Date(this.agora + 20 * 60_000).toISOString() },
+        impedimentos: [],
+        podePagar: true,
+        conta: this.conta?.confirmada ? { pontos: Math.floor(totalCentavos / 100) } : null,
+      });
     }
     if (rota === "pagar") {
       let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
@@ -86,6 +96,17 @@ export class ServidorImitado {
       await this.segurarPagar;
       if (this.perderPagar) return r.abort();
       return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: VENCE_EM, qrImagem: QR });
+    }
+    if (rota === "conta/qr") return ok({ codigoId: "7", endereco: "https://loja.exemplo/totem#x", expiraEm: VENCE_EM, qrImagem: QR });
+    if (rota === "conta/sair") {
+      this.conta = null;
+      return ok({ desconectou: true });
+    }
+    if (rota === "conta/confirmar" && this.conta) this.conta.confirmada = true;
+    if (rota === "conta" || rota === "conta/confirmar") {
+      const c = this.conta;
+      if (!c) return ok(new URL(r.request().url()).searchParams.get("codigo") ? { estado: "aguardando", expiraEm: VENCE_EM } : { estado: "livre", fim: null });
+      return ok(c.confirmada ? { estado: "conectado", conta: { primeiroNome: c.primeiroNome, pontos: c.pontos } } : { estado: "confirmar", primeiroNome: c.primeiroNome });
     }
     if (rota === "pagamento/procurar") return ok({ cobrancaId: this.cobrancas.find((x) => x.chave === corpo!.chave)?.id ?? null });
     const [, id, acao] = /^pagamento\/(\d+)(\/cancelar)?$/.exec(rota)!;

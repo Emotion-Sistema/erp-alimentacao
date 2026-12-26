@@ -231,3 +231,49 @@ for (const [nome, erroDoRelogio] of [
     await expect(page.getByLabel("Senha 047")).toBeVisible();
     expect(s.cobrancas).toHaveLength(1);
   });
+
+for (const erroDoRelogio of [HORA + 7 * 60_000, -HORA])
+  test(`relógio do aparelho ${erroDoRelogio / 60_000} min errado: "previsto para" é a hora do servidor`, async ({ page }) => {
+    const s = new ServidorImitado(page);
+    await s.abrir({ erroDoRelogio });
+    await s.irAoProduto();
+    await page.getByRole("button", { name: /^Adicionar · / }).click();
+    await page.getByRole("button", { name: /Ver pedido/ }).click();
+    await expect(page.locator(".previsao")).toContainText("previsto para 19:50");
+  });
+
+test("a senha de antes chega com a conta do próximo cliente ligada: aparece por cima, e a conta dele continua, com os pontos", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  s.pagarNoBanco();
+  s.falhasDaSituacao = 1;
+  await s.reiniciar();
+  await descanso(page).click();
+  await page.getByRole("region", { name: "Tem o app?" }).getByRole("button", { name: "Tenho o app" }).click();
+  s.conta = { primeiroNome: "Bia", pontos: 90, confirmada: false };
+  await s.passar(3_000);
+  await page.getByRole("alertdialog", { name: "Você é Bia?" }).getByRole("button", { name: "Sou eu", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Conta do app conectada" })).toBeVisible();
+  await s.passar(6_000);
+  await expect(deAntes(page)).toContainText("047");
+  await page.getByRole("button", { name: "Continuar o pedido" }).click();
+  await expect(page.getByRole("region", { name: "Conta do app conectada" })).toContainText("Olá, Bia!");
+  await page.getByRole("button", { name: /^Levar/ }).click();
+  await page.locator(".produto", { hasText: "Cheddar" }).first().click();
+  await page.getByRole("button", { name: /^Adicionar · / }).click();
+  await page.getByRole("button", { name: /Ver pedido/ }).click();
+  await expect(page.locator(".pontos-do-pedido")).toHaveText("Você ganha 30 pontos quando o pedido for pago.");
+});
+
+test("reiniciou com a conta ligada: a conta sai, e o Pix de antes volta sem o nome de ninguém", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  s.conta = { primeiroNome: "Ana", pontos: 320, confirmada: true };
+  await s.irAoPix();
+  await s.reiniciar();
+  await expect(s.tela("Pague com Pix")).toBeVisible();
+  await s.passar(6_000);
+  await expect(page.getByText("Ana")).toHaveCount(0);
+  expect(s.conta).toBeNull();
+});
