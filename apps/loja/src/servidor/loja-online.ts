@@ -21,7 +21,7 @@ import { createHash } from "node:crypto";
 import { type Banco } from "@erp/banco";
 import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import { MemoriaDeFotos } from "@erp/dominio/memoria-de-fotos";
-import { bancoDaLoja, bancoDasFotosDaLoja } from "./banco";
+import { bancoDaLoja, bancoDasFotosDaLoja, bancoDoEnvioDaLoja } from "./banco";
 import {
   cardapioOnline,
   chaveDoLimite,
@@ -72,6 +72,15 @@ export function usarBanco(fn: () => Banco) {
   revisoes.clear();
   cenarios.limpar();
   usarBancoDasFotos(fn);
+  obterBancoDoEnvio = fn;
+}
+/**
+ * A fila própria do envio (plano G3, PR 2): só a transação do "Pagar" passa por ela. `usarBanco` troca junto (o mesmo
+ * banco); os testes trocam à parte, por exemplo por uma fila de 1 conexão já ocupada.
+ */
+let obterBancoDoEnvio: () => Banco = bancoDoEnvioDaLoja;
+export function usarBancoDoEnvio(fn: () => Banco) {
+  obterBancoDoEnvio = fn;
 }
 /** A fila própria das fotos (1 conexão; os testes trocam, por exemplo por uma que conta as consultas). */
 let obterBancoDasFotos: () => Banco = bancoDasFotosDaLoja;
@@ -308,7 +317,13 @@ export async function pedir(req: Request): Promise<Response> {
       await pagarPedidoOnline(
         db,
         corpo,
-        { contaId: await contaDoAparelho(db, req), segredoDaConta: typeof segredoDaConta === "string" ? segredoDaConta : null, ip, conferencia: obterConferencia() },
+        {
+          contaId: await contaDoAparelho(db, req),
+          segredoDaConta: typeof segredoDaConta === "string" ? segredoDaConta : null,
+          ip,
+          conferencia: obterConferencia(),
+          filaDoEnvio: obterBancoDoEnvio(),
+        },
         obterPix(db),
         obterCartao(db),
       ),

@@ -1,0 +1,120 @@
+/**
+ * A cobrança que está na tela, guardada no aparelho: se a página recarregar ou o totem reiniciar com o Pix aberto, quem pagou
+ * ainda vê a senha (faxina, defeito 11). Só a referência da cobrança e se é comer aqui ou levar; nada da pessoa nem do pedido.
+ * Some quando a cobrança acaba e o cliente já viu o fim dela. É só da fonte real (fora de `tipos.ts`, que é comum às duas).
+ */
+import type { CobrancaPix, ModoDeComer, SituacaoDoPagamento } from "./tipos";
+
+export type FimDaCobranca = Extract<SituacaoDoPagamento, { estado: "pago" | "devolvido" }>;
+export type Retomada = { modo: ModoDeComer; cobranca: CobrancaPix } | { modo: ModoDeComer; fim: FimDaCobranca };
+
+/** O Pagar achou uma cobrança de antes que já acabou e ninguém viu: em vez de gerar outra, a tela mostra o fim dela. */
+export class FimDaCobrancaDeAntes extends Error {
+  constructor(
+    readonly modo: ModoDeComer,
+    readonly fim: FimDaCobranca,
+    /** Aconteceu há muito tempo: a tela só avisa quem está ali para procurar o caixa, sem mostrar a senha. */
+    readonly antiga = false,
+  ) {
+    super("Um pedido de antes já foi pago neste totem.");
+  }
+}
+/** O Pagar achou uma cobrança de antes já paga, faltando a confirmação chegar: espera (quem lê pode ser outro cliente). */
+export class EsperandoACobrancaDeAntes extends Error {
+  constructor() {
+    super("O totem está conferindo o pagamento de um pedido anterior. Espere um instante ou peça no caixa.");
+  }
+}
+
+export interface RetomaCobranca {
+  /** O QR desta cobrança apareceu na tela: guarda a referência no aparelho. */
+  mostrada(cobranca: Pick<CobrancaPix, "id">, modo: ModoDeComer): void;
+  /**
+   * A cobrança que ficou de antes: aberta (volta para a tela do Pix), paga ou devolvida (mostra o fim), ou nenhuma. Antes disso
+   * acerta o "Pagar" cuja resposta se perdeu: acha a cobrança pela chave e a cancela (o QR dela nunca apareceu). `soNaTela`: não
+   * mexe nele, porque alguém está com um pedido aberto e pode estar pagando agora. Sem resposta do servidor: erro.
+   */
+  retomar(o?: { soNaTela?: boolean }): Promise<Retomada | null>;
+  /** Há cobrança guardada (ou um "Pagar" sem resposta) por resolver agora. O fim antigo não: espera calado o próximo Pagar. */
+  pendente(): boolean;
+  /** A senha ou a devolução já esteve na tela e saiu: esquece. Só a tela sabe disso; saber o fim não basta. */
+  fimVisto(): void;
+}
+
+/**
+ * O que fica no aparelho: a cobrança na tela, com a hora em que o Pix dela vence (a do servidor), e, à parte, a chave do "Pagar"
+ * que ainda não teve resposta.
+ */
+export type Guardada = { cobrancaId: string; modo: ModoDeComer; venceEm: string | null };
+
+/** Por quanto tempo o fim de uma cobrança espera por quem pagou. Depois, ele já foi: a senha não aparece para o próximo cliente. */
+const FIM_VALE_MS = 30 * 60_000;
+/**
+ * O fim é antigo? Só com horas do SERVIDOR, as três da mesma origem: o relógio do aparelho pode estar errado, e um pagamento de
+ * agora não pode parecer antigo. O pago conta da hora do pagamento; a devolução não diz a hora, e conta do vencimento do Pix (o
+ * último instante em que podia ser pago). Sem saber a hora: não é antigo (na dúvida, quem pagou vê).
+ */
+export function fimAntigo(g: Pick<Guardada, "venceEm">, s: { agora?: string; pagoEm?: string }): boolean {
+  const desde = s.pagoEm ?? g.venceEm;
+  return !!desde && !!s.agora && Date.parse(s.agora) - Date.parse(desde) > FIM_VALE_MS;
+}
+export type Gaveta = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const NOME = "erp_totem_cobranca";
+const NOME_DA_CHAVE = "erp_totem_pagando";
+
+/** O armazenamento do navegador do totem (nulo fora dele, ou bloqueado). */
+export function gavetaDoNavegador(): Gaveta | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Lê e grava no aparelho; sem armazenamento (ou com ele cheio ou bloqueado), vale só a memória. */
+export function criarGaveta(gaveta: Gaveta | null) {
+  let atual: Guardada | null = ler();
+  let pagando: string | null = lerChave();
+  function gravar(nome: string, valor: string | null) {
+    try {
+      if (valor) gaveta?.setItem(nome, valor);
+      else gaveta?.removeItem(nome);
+    } catch {
+      // Sem armazenamento: vale a memória.
+    }
+  }
+  function lerChave(): string | null {
+    try {
+      const c = gaveta?.getItem(NOME_DA_CHAVE);
+      return c && /^[A-Za-z0-9_-]{20,100}$/.test(c) ? c : null;
+    } catch {
+      return null;
+    }
+  }
+  function ler(): Guardada | null {
+    try {
+      const g = JSON.parse(gaveta?.getItem(NOME) ?? "null") as Partial<Guardada> | null;
+      return g && /^\d{1,10}$/.test(g.cobrancaId ?? "") && (g.modo === "aqui" || g.modo === "levar")
+        ? { cobrancaId: g.cobrancaId!, modo: g.modo, venceEm: typeof g.venceEm === "string" && Number.isFinite(Date.parse(g.venceEm)) ? g.venceEm : null }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  return {
+    get atual() {
+      return atual;
+    },
+    guardar(g: Guardada | null) {
+      atual = g;
+      gravar(NOME, g && JSON.stringify(g));
+    },
+    get pagando() {
+      return pagando;
+    },
+    guardarPagando(chave: string | null) {
+      pagando = chave;
+      gravar(NOME_DA_CHAVE, chave);
+    },
+  };
+}
