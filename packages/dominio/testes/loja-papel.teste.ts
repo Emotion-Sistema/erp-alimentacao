@@ -240,9 +240,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
       "loja_funcionario_da_conta(integer)",
-      // Migração 0110 (revisão do PR 414, M2): se a conta está suspensa para pagar na entrega (só sim ou não).
-      "loja_na_entrega_da_conta(integer)",
-      "loja_na_entrega_suspensa(integer,text)",
+      // Migração 0110 (revisão do PR 414, M2): se a conta está suspensa para pagar na entrega (só sim ou não). Desde a 0143, com o
+      // resumo do telefone, e a loja não executa mais a função da suspensão direto.
+      "loja_na_entrega_da_conta(integer,bytea)",
       "loja_sessao_da_conta(text)",
       // Revisão do PR 567, L2 (migração 0144): o gatilho do pedido pergunta se o autor é o técnico do totem (só sim ou não).
       "pedido_autor_e_do_totem(integer)",
@@ -315,8 +315,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
       "loja_funcionario_da_conta(integer)",
-      "loja_na_entrega_da_conta(integer)",
-      "loja_na_entrega_suspensa(integer,text)",
+      "loja_na_entrega_da_conta(integer,bytea)",
       "loja_sessao_da_conta(text)",
       "pedido_autor_e_do_totem(integer)",
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
