@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { Secret, TOTP } from "otpauth";
 import {
+  APARELHOS_NOVOS_POR_DIA,
   aparelhoConhecidoDaPessoa,
   AUDITORIA_SEM_QUEM_POR_JANELA,
   cpfFicticio,
@@ -321,6 +322,48 @@ describe("A1: entrar (login) com limite por endereço, contado antes da senha", 
     expect(r0.status).toBe(200);
     // Agora o aparelho também é dela.
     expect(await aparelhoConhecidoDaPessoa(db, aparelhoDaLoja.split("=")[1]!, nova.id)).toBe(true);
+  });
+
+  it("3ª rodada (prova X2): vários cookies de aparelho contra a mesma pessoa só passam o teto da pessoa (20 por hora)", async () => {
+    // Um atendente junta cookies: cada entrada sem cookie geraria um aparelho novo; só 3 por dia viram aparelho.
+    const atendente = await novaPessoa("atendente");
+    const cookies: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const resp = await entrarPor(atendente.login, SENHA, { ip: novoIp() });
+      expect(resp.status).toBe(200);
+      const c = resp.headers.getSetCookie().find((x) => x.startsWith("erp_aparelho="));
+      if (c) cookies.push(c.split(";")[0]!);
+    }
+    expect(cookies).toHaveLength(APARELHOS_NOVOS_POR_DIA);
+    // Mais cookies, de outras pessoas (até 12 aparelhos, como na prova do revisor).
+    while (cookies.length < 12) {
+      const outra = await novaPessoa("atendente");
+      for (let i = 0; i < 3 && cookies.length < 12; i++) cookies.push(aparelhoDe(await entrarPor(outra.login, SENHA, { ip: novoIp() })));
+    }
+    expect(new Set(cookies).size).toBe(12);
+    // 60 senhas contra um gerente (sem segundo fator), de 12 endereços, revezando os 12 aparelhos: só o teto da pessoa passa.
+    const gerente = await novaPessoa("gerente");
+    const ips = Array.from({ length: 12 }, novoIp);
+    const st: number[] = [];
+    for (let i = 0; i < 60; i++) st.push((await entrarPor(gerente.login, `chute-${i}`, { ip: ips[i % 12]!, cookie: cookies[i % 12]! })).status);
+    expect(st.filter((x) => x === 401)).toHaveLength(20);
+    expect(st.slice(20).every((x) => x === 429)).toBe(true);
+    // O gerente entra no aparelho dele, e a trava dele (a do aparelho conhecido) não mudou.
+    expect(await travaDaPessoa(gerente.id)).toEqual({ senha_erros: 0, senha_bloqueada_ate: null });
+  }, 120_000);
+
+  it("3ª rodada: acima de 3 aparelhos novos por dia a entrada funciona, mas não grava aparelho; ligar a um aparelho que já existe continua", async () => {
+    const p = await novaPessoa("caixa");
+    for (let i = 0; i < APARELHOS_NOVOS_POR_DIA; i++) aparelhoDe(await entrarPor(p.login, SENHA, { ip: novoIp() }));
+    const quarta = await entrarPor(p.login, SENHA, { ip: novoIp() });
+    expect(quarta.status).toBe(200);
+    expect(quarta.headers.getSetCookie().some((c) => c.startsWith("erp_aparelho="))).toBe(false);
+    // O computador da loja (aparelho que já existe, de outra pessoa): liga normalmente.
+    const outra = await novaPessoa("caixa");
+    const daLoja = aparelhoDe(await entrarPor(outra.login, SENHA, { ip: novoIp() }));
+    const naLoja = await entrarPor(p.login, SENHA, { ip: novoIp(), cookie: daLoja });
+    expect(aparelhoDe(naLoja)).toBe(daLoja);
+    expect(await aparelhoConhecidoDaPessoa(db, daLoja.split("=")[1]!, p.id)).toBe(true);
   });
 
   it("BAIXO: o prazo do aparelho conta da última entrada (400 dias sem entrar: deixa de valer; entrar de novo renova)", async () => {

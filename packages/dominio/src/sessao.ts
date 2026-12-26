@@ -29,6 +29,12 @@ export const LIMITE_DE_FORA = {
   alvoHora: 20,
   alvoDia: 50,
   /**
+   * Num aparelho da loja (revisão do PR 467, 3ª rodada): a mesma pessoa, somando TODOS os aparelhos, 20 por hora e 50 por
+   * dia. Quem junta cookies de vários aparelhos não ganha cotas novas contra a mesma pessoa.
+   */
+  alvoNaLojaHora: 20,
+  alvoNaLojaDia: 50,
+  /**
    * Login que NÃO existe, somando todos os endereços: 1.000 em 10 minutos (o processador do argon2 de mentira). Só para quem
    * não existe (revisão do PR 467, MÉDIO 3): um teto geral para todos travaria o primeiro acesso e o sócio fora da loja.
    */
@@ -136,8 +142,8 @@ const CHAVE_DOS_INEXISTENTES = "ent:inexistente";
 /**
  * As chaves das tentativas de fora (veja LIMITE_DE_FORA), da mais específica para a mais geral. `fonte`: o endereço (`e:`)
  * ou, num aparelho da loja ainda não ligado à pessoa, o aparelho (`a:`; revisão do PR 467, 2ª rodada, MÉDIO B): um
- * estranho no wi-fi aberto, no mesmo endereço, não fecha o login dos aparelhos da loja. Os totais da pessoa (somando as
- * fontes) valem só para quem vem pelo endereço.
+ * estranho no wi-fi aberto, no mesmo endereço, não fecha o login dos aparelhos da loja. Os totais da pessoa contam à parte:
+ * pelos endereços (`ent:a`) ou pelos aparelhos da loja (`ent:al`, somando todos; revisão do PR 467, 3ª rodada).
  */
 const chavesDeFora = (alvo: string, fonte: string, totaisDaPessoa: boolean): ChaveDaEntrada[] => [
   { rotulo: "alvo_endereco", chave: `ent:ae:${alvo}:${fonte}`, maximo: LIMITE_DE_FORA.alvoEndereco10min, janela: "10min" },
@@ -149,7 +155,11 @@ const chavesDeFora = (alvo: string, fonte: string, totaisDaPessoa: boolean): Cha
         { rotulo: "alvo", chave: `ent:a:${alvo}`, maximo: LIMITE_DE_FORA.alvoHora, janela: "hora" as const },
         { rotulo: "alvo_dia", chave: `ent:ad:${alvo}`, maximo: LIMITE_DE_FORA.alvoDia, janela: "dia" as const },
       ]
-    : []),
+    : [
+        // Aparelho da loja: o teto da pessoa somando todos os aparelhos, numa chave própria (o wi-fi da loja não o gasta).
+        { rotulo: "alvo_loja", chave: `ent:al:${alvo}`, maximo: LIMITE_DE_FORA.alvoNaLojaHora, janela: "hora" as const },
+        { rotulo: "alvo_loja_dia", chave: `ent:ald:${alvo}`, maximo: LIMITE_DE_FORA.alvoNaLojaDia, janela: "dia" as const },
+      ]),
 ];
 
 /**
@@ -276,7 +286,7 @@ export async function conferirLoginESenha(
       // pessoa somando os endereços tranca a porta de fora para ela. Os aparelhos conhecidos continuam entrando.
       const chegou = (rotulo: string) => deForaReserva!.feitas.some((f) => f.rotulo === rotulo && f.contagem >= f.maximo);
       bloqueou = chegou("alvo_endereco") || chegou("alvo_endereco_dia");
-      if (usuario && (bloqueou || chegou("alvo") || chegou("alvo_dia"))) avisar = "fora";
+      if (usuario && (bloqueou || chegou("alvo") || chegou("alvo_dia") || chegou("alvo_loja") || chegou("alvo_loja_dia"))) avisar = "fora";
     } else if (contavel) {
       // Chegou ao limite: bloqueia por 15 minutos (uma vez só, mesmo com rajada).
       const r = await sql<{ id: number }>`

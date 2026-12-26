@@ -98,21 +98,41 @@ export async function aparelhoConhecidoDaPessoa(db: Banco, token: string | null 
 }
 
 /**
+ * Quantos aparelhos NOVOS cada pessoa gera por dia (revisão do PR 467, 3ª rodada): acima disso a entrada funciona, mas o
+ * aparelho não vira conhecido (sem cookie novo). Sem isso, entrar várias vezes sem cookie juntava cookies, cada um com
+ * cotas próprias. Ligar a pessoa a um aparelho que já existe (o computador da loja) não conta.
+ */
+export const APARELHOS_NOVOS_POR_DIA = 3;
+
+/**
  * Liga o aparelho à pessoa depois de uma entrada certa (e do segundo fator, quando o cargo pede) e devolve o cookie a gravar:
- * o que veio, se a assinatura confere e nem o aparelho nem a ligação desta pessoa foram revogados; senão, um novo. Renova a
+ * o que veio, se a assinatura confere e nem o aparelho nem a ligação desta pessoa foram revogados; senão, um novo, se a
+ * pessoa ainda não gerou APARELHOS_NOVOS_POR_DIA aparelhos nas últimas 24 horas (senão, null: nada é gravado). Renova a
  * última entrada (o prazo de DIAS_DO_APARELHO conta dela).
  */
-export async function registrarAparelhoConhecido(db: Banco, usuarioId: number, tokenVindo: string | null | undefined): Promise<string> {
+export async function registrarAparelhoConhecido(db: Banco, usuarioId: number, tokenVindo: string | null | undefined): Promise<string | null> {
   return db.transaction().execute(async (trx) => {
+    // Uma pessoa por vez (a contagem de aparelhos novos não fura com pedidos ao mesmo tempo).
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`aparelho-conhecido:${usuarioId}`}))`.execute(trx);
     let token = aparelhoConhecido(tokenVindo) ? tokenVindo! : null;
     if (token) {
       const r = await sql<{ revogado: boolean }>`
         SELECT (a.revogado_em IS NOT NULL OR coalesce(p.revogado_em IS NOT NULL, false)) AS revogado
         FROM aparelho_conhecido a LEFT JOIN aparelho_conhecido_pessoa p ON p.aparelho_id = a.id AND p.usuario_id = ${usuarioId}
         WHERE a.resumo = ${resumoGuardado(token)}`.execute(trx);
-      if (r.rows[0]?.revogado) token = null;
+      // Um cookie assinado que o banco não conhece (ou revogado) não vira aparelho: vale como sem cookie.
+      if (r.rows.length === 0 || r.rows[0]!.revogado) token = null;
     }
-    token ??= emitirAparelho();
+    if (!token) {
+      const novos = (
+        await sql<{ n: number }>`
+          SELECT count(*)::int AS n FROM aparelho_conhecido a
+          WHERE a.criado_em > now() - interval '1 day'
+            AND (SELECT p.usuario_id FROM aparelho_conhecido_pessoa p WHERE p.aparelho_id = a.id ORDER BY p.primeira_em, p.usuario_id LIMIT 1) = ${usuarioId}`.execute(trx)
+      ).rows[0]!.n;
+      if (novos >= APARELHOS_NOVOS_POR_DIA) return null;
+      token = emitirAparelho();
+    }
     const aparelho = (
       await sql<{ id: string }>`
         INSERT INTO aparelho_conhecido (resumo) VALUES (${resumoGuardado(token)})

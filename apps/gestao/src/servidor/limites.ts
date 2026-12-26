@@ -143,11 +143,13 @@ export async function limitarEntrada(db: Banco, ip: string | null, aparelho: str
 
 /** O código do segundo fator: por PESSOA (a sessão já passou da senha certa); sem sessão, por endereço. */
 export async function limitarSegundoFator(db: Banco, ip: string | null, usuarioId: number | null): Promise<void> {
+  // Como os outros limites da rota: sem o endereço confiável (sem o nosso proxy), vale só o controle por pessoa do domínio
+  // (5 erros em 15 minutos e o teto do dia; H-P3-8).
+  if (ip === null) return;
   if (usuarioId !== null) {
     await limitar(db, [{ chave: `g:2f-pessoa:${usuarioId}`, maximo: LIMITES_DA_GESTAO.segundoFatorPorPessoa }], { acao: "segundo_fator.confirmar", quem: `u:${usuarioId}`, ip });
     return;
   }
-  if (ip === null) return;
   const e = resumoDoEndereco(ip);
   await limitar(db, [{ chave: `g:2f-ip:${e}`, maximo: LIMITES_DA_GESTAO.segundoFatorSemSessaoPorEndereco }], { acao: "segundo_fator.confirmar", quem: e, ip });
 }

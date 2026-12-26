@@ -360,6 +360,15 @@ function resumo(a: Ator) {
 
 // ---------- sessão ----------
 
+/**
+ * Liga o aparelho à pessoa e grava (ou renova) o cookie. Acima do teto de aparelhos novos por dia (revisão do PR 467, 3ª
+ * rodada), nada é gravado: a entrada funciona, e o cookie que veio (se veio) continua como estava.
+ */
+async function gravarAparelho(resposta: Response, db: Banco, usuarioId: number, aparelhoVindo: string | null): Promise<void> {
+  const token = await registrarAparelhoConhecido(db, usuarioId, aparelhoVindo);
+  if (token) resposta.headers.append("set-cookie", cookieAparelho(token, DIAS_DO_APARELHO));
+}
+
 /** Corpo da entrada: login (100), senha (200) e, na troca da provisória, a senha nova (200), com folga para acentos. */
 export const CORPO_DA_ENTRADA_BYTES = 4 * 1024;
 /**
@@ -376,7 +385,7 @@ export const entrarNaSessao = seguro(async (req) => {
   const r = await entrar(db, await corpoJson(req, CORPO_DA_ENTRADA_BYTES), { ip, agente: req.headers.get("user-agent"), aparelho, portaPublica: true });
   const resposta = json(resumo(r.ator), 200);
   resposta.headers.append("set-cookie", cookieSessao(r.token, r.expiraEm));
-  if (r.ator.segundoFator !== "pendente") resposta.headers.append("set-cookie", cookieAparelho(await registrarAparelhoConhecido(db, r.ator.usuarioId, aparelho), DIAS_DO_APARELHO));
+  if (r.ator.segundoFator !== "pendente") await gravarAparelho(resposta, db, r.ator.usuarioId, aparelho);
   return resposta;
 });
 
@@ -446,7 +455,7 @@ export const confirmarSegundo = seguro(async (req) => {
   await limitarSegundoFator(db, ipDaRequisicao(req), a?.usuarioId ?? null);
   const ok = await confirmarSegundoFator(db, a, await corpoJson(req, 1024));
   const resposta = json(resumo(ok));
-  resposta.headers.append("set-cookie", cookieAparelho(await registrarAparelhoConhecido(db, ok.usuarioId, tokenDoAparelho(req)), DIAS_DO_APARELHO));
+  await gravarAparelho(resposta, db, ok.usuarioId, tokenDoAparelho(req));
   return resposta;
 });
 

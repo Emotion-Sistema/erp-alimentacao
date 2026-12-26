@@ -172,8 +172,13 @@ item 12):
        exista o login ou não, sem conferir a senha (mesmo código, mesmo tempo; revisão do PR 467, 2ª rodada, MÉDIO A).
      - **Aparelho da loja** (cookie válido de qualquer pessoa, ainda não ligado a quem está entrando; revisão do PR 467, 2ª
        rodada, MÉDIO B): as tentativas contam pelo APARELHO, não pelo endereço (que a loja divide com o wi-fi aberto), com
-       os mesmos números (5 em 10 minutos por pessoa e aparelho; 20 em 10 minutos e 100 por dia por aparelho), sem os
-       totais da pessoa somando os endereços e sem o teto geral dos inexistentes. A entrada certa liga o aparelho à pessoa.
+       os mesmos números (5 em 10 minutos por pessoa e aparelho; 20 em 10 minutos e 100 por dia por aparelho) e sem o teto
+       geral dos inexistentes. A entrada certa liga o aparelho à pessoa. A mesma pessoa, **somando todos os aparelhos da
+       loja**, tem o seu teto à parte: 20 por hora e 50 por dia (revisão do PR 467, 3ª rodada: quem juntasse cookies de vários
+       aparelhos ganharia cotas novas contra a mesma pessoa).
+     - **No máximo 3 aparelhos novos por pessoa por dia** (revisão do PR 467, 3ª rodada). Acima disso a entrada funciona,
+       mas não vira aparelho conhecido novo (sem cookie novo). Ligar a pessoa a um aparelho que já existe (o computador da
+       loja) não conta.
      - O prazo de 400 dias do aparelho conta da última entrada certa (o cookie é renovado a cada entrada).
    - Sem o endereço confiável (fora do nosso proxy, sem `CONFIAR_PROXY=1`), tudo segue o bloqueio de sempre.
    - Os caminhos de quem já está dentro (a liberação na hora, o desbloqueio da tela do caixa, o "continuar no turno")
@@ -215,6 +220,8 @@ item 12):
   fora tranca só a porta de fora. **Texto revisto em 27/12/2026, aguardando o ok do responsável** (revisão do PR 467, 2ª
   rodada, MÉDIO B): "Nos computadores e tablets da loja, mesmo antes de a pessoa entrar neles, as tentativas contam pelo
   aparelho e não pelo endereço da internet da loja. Assim, um cliente no wi-fi aberto não fecha o login dos funcionários."
+  **Acréscimo da 3ª rodada (aguardando o ok):** "Somando todos os aparelhos da loja, cada pessoa tem um teto de 20 tentativas
+  erradas por hora e 50 por dia; juntar cookies de vários aparelhos não dá mais chances contra a mesma pessoa."
 - **H-P3-2.** Os números do item 2. Texto aprovado em 26/12: "30 entradas por minuto por endereço, 600 de fora no total,
   fusível de 3.000 por minuto". **Mudou na revisão do PR 467; APROVADO pelo responsável em 27/12/2026 ("ok"):** quem já entrou conta pela
   própria sessão, estação ou aparelho (1.200 por minuto), não pelo endereço da loja; quem não entrou, 600 por minuto por
@@ -222,7 +229,9 @@ item 12):
   do segundo fator conta por pessoa. **Texto revisto em 27/12/2026, aguardando o ok do responsável** (revisão do PR 467, 2ª
   rodada, MÉDIO A): "Quando alguém enche o teto de logins que não existem (1.000 em 10 minutos, vindos de muitos
   endereços), por até 10 minutos ninguém entra pela internet de um aparelho novo, exista o login ou não. É assim para não
-  revelar quem existe. Os aparelhos da loja e os aparelhos onde cada pessoa já entrou continuam funcionando."
+  revelar quem existe. Os aparelhos da loja e os aparelhos onde cada pessoa já entrou continuam funcionando." **Acréscimo da
+  3ª rodada (aguardando o ok):** "Enquanto o ataque durar, esse fechamento de 10 minutos pode ser repetido sem parar por
+  quem tem uns 50 endereços ou um bloco IPv6; os aparelhos da loja e os já ligados a cada pessoa continuam entrando."
 - **H-P3-3.** Recusa por limite registrada uma vez a cada 10 minutos; recusa sem autor (sem sessão, sem estação) até 20
   vezes a cada 10 minutos por ação; o login que não existe no máximo 200 vezes por hora. O resto fica só nos contadores
   (dois dias).
@@ -231,7 +240,10 @@ item 12):
 - **H-P3-6.** Aviso aos sócios investidores (e à pessoa) a cada bloqueio do segundo fator, de qualquer cargo.
 - **H-P3-7.** O aparelho conhecido vale 400 dias e é renovado a cada entrada. Ele não dá acesso a nada (a senha continua
   pedida); só muda qual contagem vale. **Mudou na revisão do PR 467; APROVADO pelo responsável em 27/12/2026 ("ok"):** vale só para quem já
-  entrou com sucesso naquele aparelho, o cookie só sai depois do segundo fator, e desligar a pessoa revoga.
+  entrou com sucesso naquele aparelho, o cookie só sai depois do segundo fator, e desligar a pessoa revoga. **Texto revisto
+  em 27/12/2026, aguardando o ok do responsável** (revisão do PR 467, 3ª rodada): "Cada pessoa cria no máximo 3 aparelhos
+  conhecidos novos por dia. Passou disso, ela entra normalmente, mas aquele aparelho não fica conhecido. Entrar num aparelho
+  que já é conhecido (o computador da loja) continua valendo."
 - **H-P3-8.** Sem o endereço confiável (`CONFIAR_PROXY` desligado), os limites por endereço não contam e vale o bloqueio
   de sempre. Na homologação e na produção o compose liga `CONFIAR_PROXY=1`.
 
@@ -247,8 +259,9 @@ item 12):
   sessões não somarem os tetos). Recomendação: o wi-fi de clientes numa rede separada.
 - Uma enxurrada de logins inexistentes de muitos endereços (1.000 em 10 minutos) fecha, por até 10 minutos, a entrada pelo
   endereço de quem não tem aparelho ligado (um aparelho novo, o primeiro acesso de casa): para não revelar quem existe, a
-  recusa é igual para todos (revisão do PR 467, 2ª rodada, MÉDIO A). Os aparelhos da loja e os aparelhos de cada pessoa
-  continuam entrando. Quem enche esse teto precisa de muitos endereços (cerca de 50, ou um bloco IPv6).
+  recusa é igual para todos (revisão do PR 467, 2ª rodada, MÉDIO A). **O fechamento pode ser repetido sem parar enquanto
+  o ataque durar**, por quem tem uns 50 endereços ou um bloco IPv6 (a cada 10 minutos ele enche o teto de novo). Os
+  aparelhos da loja e os aparelhos já ligados a cada pessoa continuam entrando.
 - Quem tem o cookie de um aparelho da loja na mão (o tablet ou o computador da loja) pode errar senhas por ele: 20 em 10
   minutos e 100 por dia no aparelho, 5 em 10 minutos por pessoa; trancar esse aparelho para alguém não tranca a pessoa nos
   aparelhos dela. Fica na auditoria, com o endereço.
