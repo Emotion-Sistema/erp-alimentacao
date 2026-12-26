@@ -48,7 +48,7 @@ import {
   type TotemNoServidor,
 } from "../src/index";
 import { textoDaSenha } from "../src/pedidos-comum";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, zerarJanelaDoTotem, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let lojaDb: Banco;
@@ -75,7 +75,6 @@ const nome = (b: string) => `${b} ${sufixo} ${++n}`;
 let ips = 0;
 const ip = () => `10.89.${(ips >> 8) & 255}.${ips++ & 255}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const TODAS = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10_000 } };
 /** Pedidos de balcão deste arquivo (encerrados no fim: as telas leem os abertos da loja). */
@@ -149,7 +148,7 @@ async function pedidoDoTotem(t: TotemNoServidor = totem, quem = "Ana Souza"): Pr
 
 /** Um pedido do APP (a loja online, pelo papel dela) por Pix, com a cobrança aguardando: para retirar ou para entregar. */
 async function pedidoDoApp(receber: "retirada" | "entrega" = "retirada", quem = "Bruno Lima"): Promise<Cobrado> {
-  const tel = telefone();
+  const tel = telefoneDeTeste();
   const entrega = receber === "entrega" ? { bairroId: bairro, endereco: { rua: "Rua do App", numero: "12" } } : {};
   const r = await pagarPedidoOnline(
     lojaDb,

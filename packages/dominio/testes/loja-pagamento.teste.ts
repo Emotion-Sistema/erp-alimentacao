@@ -56,7 +56,8 @@ import {
   type SituacaoNoProvedor,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, comBancoSoDoTeste, conferenciaDoWorker, longeDaViradaDaFaixa, prepararDados, sessaoDeTeste, TODA_A_FILA } from "./apoio";
+import { erroDe } from "./ajudas";
+import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, comBancoSoDoTeste, conferenciaDoWorker, longeDaViradaDaFaixa, prepararDados, sessaoDeTeste, TODA_A_FILA, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -74,8 +75,7 @@ let n = 0;
 const nome = (b: string) => `${b} ${sufixo} ${++n}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 /** Um telefone por pedido (o teto de pedidos esperando o pagamento é por telefone; os testes não se atrapalham). */
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
-const CLIENTE = () => ({ nome: "Cliente Pix Teste", telefone: telefone() });
+const CLIENTE = () => ({ nome: "Cliente Pix Teste", telefone: telefoneDeTeste() });
 /** A conferência do worker "no futuro" (sem mexer nos registros, que o gatilho não deixa voltar). */
 /**
  * A conferência "uma hora no futuro". A volta trata no máximo 20 pagamentos (do mais antigo para o mais novo); no banco de
@@ -108,16 +108,6 @@ afterAll(async () => {
   await conferente.destroy();
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Ingrediente com `emUso` g e um prato de R$ 25,00 que gasta 1 g. */
 async function base(emUso: string) {
@@ -578,7 +568,7 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
 
   it("pedidos esperando o pagamento: 2 por telefone, por IP e por conta; o terceiro é recusado sem gravar", async () => {
     const b = await base("50");
-    const tel = { nome: "Cliente Teto", telefone: telefone() };
+    const tel = { nome: "Cliente Teto", telefone: telefoneDeTeste() };
     await pagar(corpo(b.prato, 1, { cliente: tel }));
     await pagar(corpo(b.prato, 1, { cliente: tel }));
     const c3 = corpo(b.prato, 1, { cliente: tel });
@@ -590,7 +580,7 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
     expect((await erroDe(pagarPedidoOnline(db, corpo(b.prato, 1), { contaId: null, ip }, pix))).message).toMatch(/já tem pedido esperando/);
     // Por conta.
     const conta = (await sql<{ id: number }>`INSERT INTO cliente_conta DEFAULT VALUES RETURNING id`.execute(db)).rows[0]!.id;
-    await sql`INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES (${conta}, 'Conta Teto', ${`teto.${randomUUID()}@exemplo.com`}, ${telefone()})`.execute(db);
+    await sql`INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES (${conta}, 'Conta Teto', ${`teto.${randomUUID()}@exemplo.com`}, ${telefoneDeTeste()})`.execute(db);
     const daConta = (x: Record<string, unknown>) => { const { cliente: _c, ...sem } = x; void _c; return sem; };
     const segredoDaConta = await sessaoDeTeste(db, conta);
     for (let i = 0; i < 2; i++) await pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta, segredoDaConta }, pix);

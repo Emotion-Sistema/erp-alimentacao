@@ -10,7 +10,6 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { TOTP } from "otpauth";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirPedido,
@@ -29,13 +28,12 @@ import {
   salvarIngrediente,
   salvarProduto,
   salvarTipoDeProducao,
-  SENHA_DE_TESTE,
   type Ator,
 } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { BASE, entrarPelaApi, req } from "./ajudas-da-api";
 
-const BASE = "http://gestao.teste";
 let db: Banco;
 let appDb: Banco;
 let fila: Banco;
@@ -49,25 +47,7 @@ const s = randomUUID().slice(0, 6);
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const criados: number[] = [];
 
-function req(caminho: string, metodo: string, comCookie?: string, corpo?: unknown) {
-  const headers = new Headers();
-  if (comCookie) headers.set("cookie", comCookie);
-  if (corpo !== undefined) headers.set("content-type", "application/json");
-  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
-}
-
-async function entrarComo(login: string): Promise<string> {
-  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));
-  expect(e.status, login).toBe(200);
-  const c = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
-  const corpo = (await e.json()) as { segundoFator: string; id: number };
-  if (corpo.segundoFator !== "pendente") return c;
-  await db.updateTable("usuario").set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null }).where("id", "=", corpo.id).execute();
-  const { segredo } = (await (await r.novoSegundoFator(req("/api/segundo-fator", "POST", c, {}))).json()) as { segredo: string };
-  const codigo = TOTP.generate({ secret: new TOTP({ secret: segredo }).secret });
-  expect((await r.confirmarSegundo(req("/api/sessao/segundo-fator", "POST", c, { codigo }))).status).toBe(200);
-  return c;
-}
+const entrarComo = async (login: string) => (await entrarPelaApi(db, login)).cookie;
 
 /** Ocupa a única conexão da fila do envio até `soltar()`. */
 async function ocuparAFila(): Promise<() => Promise<void>> {
