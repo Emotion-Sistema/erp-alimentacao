@@ -6,3 +6,6 @@
 .np-clube__alerta { margin: 0; font-weight: var(--peso-forte); color: var(--cor-perigo); }
 .np-clube__para, .np-clube__premios ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-1); }
 .np-clube__para li, .np-clube__premios li, .np-clube__cortesia { display: flex; justify-content: space-between; align-items: center; gap: var(--espaco-2); flex-wrap: wrap; }
+/* A frase de apoio da comanda. Mora aqui porque este pedaço também aparece na conta do caixa (Receber), que não carrega
+   novo-pedido.css. */
+.np-aviso { margin: 0; font-size: 0.78125rem; color: var(--cor-texto-suave); }

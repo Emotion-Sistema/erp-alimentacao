@@ -1,9 +1,10 @@
 /*
  * Importar planilha (E07 parte 3, decisão 0020). Só variáveis do tema (packages/interface/src/tema.css);
- * nenhuma cor escrita aqui. Prefixo "imp-". A base (seções, escolhas em pílula) vem de ../horarios/horarios.css.
+ * nenhuma cor escrita aqui. Prefixo "imp-". As seções vêm de ../../base-das-telas.css e as escolhas em pílula de
+ * ../horarios/horarios.css.
  */
 /* Layout (decisão 0042, parte 11a): os passos à esquerda e o resumo fixo à direita, com o "Gravar" (o forte). */
-.imp-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); gap: var(--espaco-4); align-items: start; min-width: 0; }
+.imp-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); gap: var(--espaco-3); align-items: start; min-width: 0; }
 .imp-principal { display: grid; gap: var(--espaco-3); min-width: 0; }
 .imp-principal > * { margin: 0; min-width: 0; }
 .imp-lado {

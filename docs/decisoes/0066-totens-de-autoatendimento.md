@@ -837,3 +837,62 @@ passados 30 minutos do pagamento, não aparece mais: só o aviso para procurar o
 3. Não criar outro caminho de "gerar Pix" fora da regra única.
 4. No PR do desconto e da troca de pontos (567), refazer os cenários de queda e retomada com ponto gasto.
 5. Sair da conta não fecha o Pix já aberto: se outra pessoa pagar aquele QR, os pontos vão para a conta que fez o pedido.
+
+## Adendo (26/12/2026): a senha do dia também no pedido do app (H130 a H137, HIPÓTESES para o "ok")
+Pedido aprovado pelo responsável em 26/12/2026: "Pedidos feitos pelo app ou loja online para retirar ou comer aqui ganham
+senha, na mesma sequência do totem; os números não se repetem no dia; aparecem na TV com o símbolo do app; a senha também
+aparece no Acompanhe do celular; delivery não ganha senha." Construído na branch `feat/senha-pedido-app` (migração **0147**),
+pelas regras de sempre. Muda a H60 (antes, só o totem ganhava). O que entrou:
+- **O banco dá a senha** pelo MESMO gatilho do totem (`loja_pagamento_senha_do_dia`, 0123), agora também para o pedido da
+  loja online com `receber = 'retirada'`. Mesmo contador, mesma trava, mesma regra do dia, mesma ordem das travas (o gatilho
+  continua o último a travar). Só a condição de quem ganha mudou; as tabelas e os dados não mudam. A volta da 0147 devolve
+  o gatilho de antes e não apaga senha nenhuma.
+- **O "Acompanhe" do celular** (a página do link do pedido, `apps/loja`) mostra "Sua senha 047" no alto, só depois do
+  pagamento confirmado e só na retirada. A loja lê só a senha do pedido do link, pela função nova `loja_senha_do_pedido`
+  (SECURITY DEFINER, estreita, só o número; o papel `erp_loja` continua sem ler `pedido_senha`).
+- **A TV**: o símbolo do app já existia (PR 475, conferido no teste de tela `painel.spec.ts`). Como a TV ainda usa a fonte de
+  exemplo (a T4 real não foi construída), entrou a leitura do banco que a fonte real vai usar, `senhasDoDiaNoPainel`
+  (`packages/dominio/src/pedido-origem.ts`): as senhas do dia em andamento, com a origem ("totem" ou "app"), o modo e o
+  primeiro nome; o delivery fica de fora.
+- A cozinha, o elevador e o Histórico já leem a tabela das senhas: passam a mostrar a senha do pedido do app sem mudança.
+
+Hipóteses (para o "ok" do responsável):
+- **H130** Ganha senha o pedido do app (loja online: site ou aplicativo) para **retirar na loja**. Hoje a loja online só tem
+  "Retirar na loja" e "Entrega": **não existe "comer aqui" pelo app**. Se um dia existir, ganha senha pela mesma regra (será
+  outra migração). O pedido pelo QR da mesa continua sem senha (o atendente leva à mesa). O **delivery não ganha**.
+- **H131** A senha do app é da **mesma sequência** do totem (o mesmo contador por unidade e dia, no fuso da unidade, pelo
+  envio à cozinha), sem letra nem prefixo. Quem diferencia é o símbolo do app na TV. Dois pedidos (totem e app) nunca têm
+  o mesmo número no dia, e não há número pulado. Com a trava do contador, a confirmação de um pedido do app para retirar
+  espera o fim (milissegundos) de outra confirmação com senha da mesma unidade; o delivery, o balcão e a mesa não esperam.
+- **H132** A senha nasce **no mesmo momento do totem**: na confirmação autenticada do pagamento pelo provedor (o aviso
+  assinado ou a conferência do worker), na mesma transação da liberação para a cozinha; nunca pelo retorno da tela. Uma vez
+  por pedido: aviso repetido, o worker junto com o aviso, o reenvio da outbox e do ticket não geram outra. Pago que não foi
+  à cozinha (a loja fechou, faltou insumo: devolução) não gasta número; a senha de pedido cancelado depois não volta. Uma
+  cobrança gravada "pago" à mão, sem o pedido liberado, não ganha senha e não falha (até a 0147, o gatilho recusava e o
+  "pago" à mão do totem falhava inteiro; agora ele só não dá senha, como os pontos do Clube).
+- **H133** (DECIDIDA pela sessão principal em 26/12/2026, reversível; era pergunta ao responsável) O pedido do app para
+  retirar **todo pago pela empresa do convênio** também ganha a senha do dia, na mesma sequência e uma vez só, no momento em
+  que é liberado para a cozinha (no próprio "Pagar", sem cobrança online: a liberação faz as vezes da confirmação). O banco
+  dá a senha por um gatilho adiado no "quitada" desse pedido (`pedido_conta_evento_senha_do_dia`, na 0147), a penúltima
+  instrução da transação, e a trava do contador continua a última. O pedido com parte da empresa e o resto no Pix ganha a
+  senha só na confirmação do provedor, como os outros. O "pagar na entrega" e a entrega paga pelo convênio: sem senha.
+- **H134** No "Acompanhe", a senha aparece grande no alto da página, com "Quando o pedido ficar pronto, chamamos por esta
+  senha. Retire no caixa." O leitor de tela lê os algarismos um a um ("Sua senha: 0 4 7"). Antes de pagar, nada.
+- **H135** Na TV, o pedido do app aparece com a senha, o primeiro nome, o símbolo do app e o texto do **Levar** ("retire no
+  caixa"). A etapa (Preparando ou Pronto), o tempo no Pronto e a porta da TV ao servidor ficam para a **T4 real**.
+- **H136** O Histórico continua chamando o pedido online de "Delivery 123" (o canal dele), com a coluna Senha preenchida
+  na retirada; a cozinha mostra "Senha 047" no cartão, como no totem.
+- **H137** Os avisos no celular (o "Pronto" do Web Push) e a lista "Seus pedidos" da conta ainda **não** mostram a senha (só
+  a página do pedido). O teto do dia (H62) vale igual para o app; o alerta do teto continua com o texto do totem.
+
+Revisão do PR 575 (26/12/2026, aprovado com ressalvas baixas):
+- **L1** (feito): testes da guarda do "Acompanhe": pedido pago e depois cancelado pela gerência (e o da fatura cancelado) não
+  mostra mais a senha; ela continua no banco (RC-17).
+- **L2** (feito): a cobrança do **totem** gravada "pago" sem o pedido na cozinha volta a ser **recusada**, como desde a 0123
+  (a proteção "totem pago implica pedido na cozinha"); a do app continua passando sem senha.
+- **L3** (feito): o gatilho do convênio só dá senha na **primeira quitação** do pedido criado **depois da 0147** (a hora vem
+  de `migracao_aplicada`); pedido reaberto e quitado de novo, ou de antes da 0147, não ganha senha atrasada.
+- **L4** (registrada, sem mudança de código neste PR).
+- **L5** (registrada): a TV ainda **não mostra** a senha do app de verdade: ela usa a fonte de exemplo; a leitura do banco
+  (`senhasDoDiaNoPainel`) está pronta e a ligação fica para a **T4 real**.
+- **L6** (feito): o teste da ordem das travas cobre também o registro do aviso do Pix (`pix_aviso`) e o alerta (`aviso`).

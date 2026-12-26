@@ -42,6 +42,13 @@ export type PedidoOnlinePublico = {
   /** Etapas, itens, fila e previsão (E28): só depois de confirmado (pago, ou na fatura do convênio). */
   acompanhamento: AcompanhamentoDoPedido | null;
   /**
+   * A senha do dia ("047"; decisão 0066, H130 a H137): o pedido do app para RETIRAR ganha a senha na confirmação do pagamento
+   * pelo provedor (ou, pago inteiro pela empresa do convênio, na liberação no "Pagar": H133), na mesma sequência do totem, e é
+   * chamado por ela no balcão e na TV. Nula no delivery, antes de confirmar e no pedido sem senha (pago antes da 0147, ou
+   * passado o teto do dia).
+   */
+  senha: string | null;
+  /**
    * O pedido ficou ligado a uma conta. A página do link só guarda no aparelho o link de pedido de CONVIDADO; o da conta é
    * guardado pelo "Pagar" (com a conta) ou pela lista da conta, e sai com ela (revisão do PR 353, item 1).
    */

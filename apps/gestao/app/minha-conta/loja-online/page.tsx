@@ -2,7 +2,6 @@ import { Casca } from "../../Casca";
 import { TopoDaLista } from "../../lista-padrao";
 import { carregarAtor } from "../../sessao-servidor";
 import { LigarContaDaLoja } from "./LigarContaDaLoja";
-import "../../cadastros/horarios/horarios.css";
 import "../../configuracoes/configuracoes.css";
 import "../minha-conta.css";
 import "./loja-online.css";
