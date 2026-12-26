@@ -318,6 +318,11 @@ describe("o mesmo carrinho na loja online e no totem", () => {
 
   it("a previsão conta a quantidade de cada linha, no item simples e em cada parte do combo", async () => {
     // Um lugar só na chapa e 20 minutos cada: 5 unidades levam 80 minutos a mais que 1.
+    // O "um lugar só" é o do cadastro. Com gente entrada num tablet da cozinha, a capacidade passa a ser quem entrou
+    // (decisão 0065), e outro arquivo, que roda antes numa ordem sorteada, pode ter deixado pessoas entradas nesta unidade
+    // (o acessos-e03 deixa 3: 5 unidades em 2 rodadas, 20 minutos a mais em vez de 80). Aqui ninguém fica entrado.
+    await sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL
+      WHERE saiu_em IS NULL AND estacao_id IN (SELECT id FROM estacao WHERE unidade_id = ${gerente.unidadeId!})`.execute(db);
     const umPorVez = (await salvarTipoDeProducao(db, gerente, { nome: `Um por vez ${sufixo}`, area: "cozinha", capacidade: 1 })).id;
     const item = await produto("Um por vez", { tipoProducaoId: umPorVez, tempoPreparoMin: 20 });
     const combo = await produto("Combo um por vez", { tipoProducaoId: null, tempoPreparoMin: null, combo: { partes: [{ nome: "Prato", opcoes: [{ produtoId: item.id, tamanhoId: null, acrescimoCentavos: 0 }] }] } });

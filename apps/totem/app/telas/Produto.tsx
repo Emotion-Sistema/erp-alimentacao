@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cabeNaObservacao } from "../../fonte/observacao";
 import type { GrupoDeOpcoes } from "../../fonte/tipos";
 import { AjudaNoCanto, Alergenos, Foto, Quantidade, SeloDemora, reais } from "../comum";
 import { useTotem, type Montagem } from "../contexto";
@@ -25,10 +26,11 @@ export function precoDaMontagem(m: Montagem): number {
 
 const grupoQueFalta = (m: Montagem) => m.produto.grupos.find((g) => (m.escolhas[g.id] ?? []).length < g.minimo);
 
-function escolher(m: Montagem, g: GrupoDeOpcoes, id: string): Montagem {
+/** Tocar numa opção: marca ou desmarca. Só não desmarca a única escolha de um grupo obrigatório de 1 (tamanho, proteína). */
+export function escolher(m: Montagem, g: GrupoDeOpcoes, id: string): Montagem {
   const sel = m.escolhas[g.id] ?? [];
   let novo: string[];
-  if (g.maximo === 1) novo = [id];
+  if (g.maximo === 1) novo = sel.includes(id) && g.minimo === 0 ? [] : [id];
   else if (sel.includes(id)) novo = sel.filter((x) => x !== id);
   else if (sel.length < g.maximo) novo = [...sel, id];
   else novo = sel;
@@ -76,7 +78,7 @@ function Grupo({ g, m, mudar }: { g: GrupoDeOpcoes; m: Montagem; mudar: (m: Mont
  * uma opção leve) abre uma folha por cima, sem tirar o cliente do produto.
  */
 export function TelaProduto() {
-  const { montagem: m, setMontagem, adicionarMontagem, ir, fonte, situacao, cardapio, carrinho, abrirFolha } = useTotem();
+  const { montagem: m, setMontagem, adicionarMontagem, ir, fonte, situacao, cardapio, carrinho, abrirFolha, avisar } = useTotem();
   const [combina, setCombina] = useState<number[]>([]);
   const id = m?.produto.id;
   const turno = situacao?.turno;
@@ -97,6 +99,12 @@ export function TelaProduto() {
   const p = m.produto;
   const falta = grupoQueFalta(m);
   const sugestoes = combina.flatMap((i) => cardapio?.produtos.find((x) => x.id === i && x.situacao === "a_venda") ?? []);
+  /** Marcar ou desmarcar "Sem ...": só marca se ainda cabe, junto com a observação escrita. */
+  const tirar = (t: string) => {
+    const novo = { ...m, sem: m.sem.includes(t) ? m.sem.filter((x) => x !== t) : [...m.sem, t] };
+    if (novo.sem.length > m.sem.length && !cabeNaObservacao(novo)) return avisar("Não cabe junto com a sua observação. Diminua o texto.");
+    setMontagem(novo);
+  };
   const noPedido = (pid: number) => carrinho.filter((l) => l.produtoId === pid).reduce((s, l) => s + l.quantidade, 0);
 
   return (
@@ -141,7 +149,7 @@ export function TelaProduto() {
                   key={t}
                   className="opcao quadrada"
                   aria-pressed={m.sem.includes(t)}
-                  onClick={() => setMontagem({ ...m, sem: m.sem.includes(t) ? m.sem.filter((x) => x !== t) : [...m.sem, t] })}
+                  onClick={() => tirar(t)}
                 >
                   <span className="marca">
                     <Icone nome="check" traco={3} />

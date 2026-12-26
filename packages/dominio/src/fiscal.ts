@@ -62,6 +62,7 @@ import { CARGOS, pode, type Cargo } from "./permissoes";
 import { nomesDasMesas, nomesParaTextoGravado, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 import { alertarRegistroInvalido } from "./operacao";
+import { validar } from "./validar";
 
 export * from "./fiscal-comum";
 
@@ -107,11 +108,6 @@ export const HORA_DO_EMISSOR_A_FRENTE_MS = 5 * 60_000;
  */
 export const CARGOS_DO_FISCAL: readonly Cargo[] = CARGOS.filter((c) => pode(c, "fiscal.cancelar"));
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 const id = (rotulo: string) => z.coerce.number({ error: `${rotulo} inválido.` }).int(`${rotulo} inválido.`).positive(`${rotulo} inválido.`).max(MAIOR_ID, `${rotulo} inválido.`);
 /** Texto para gravar: sem caractere de controle e sem segredo (o que vem do emissor pode trazer token ou credencial). */
 const texto = (v: string | null | undefined, max = 1000) => (v ? semSegredos(v.replace(/\p{Cc}+/gu, " ")).trim().slice(0, max) || null : null);

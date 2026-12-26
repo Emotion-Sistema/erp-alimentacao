@@ -190,7 +190,7 @@ test("sem internet: o totem não vende e manda ao caixa", async ({ page, context
   await page.clock.install({ time: new Date("2026-12-21T19:30:00-03:00") });
   await page.goto("/?simular=semrede");
   await expect(page.getByRole("heading", { name: "Este totem está fora do ar agora" })).toBeVisible();
-  await expect(page.getByText("Faça seu pedido no caixa. Já avisamos a equipe.")).toBeVisible();
+  await expect(page.getByText("Faça seu pedido no caixa, por favor.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Chamar atendente" })).toHaveCount(0);
 
   // A rede cai no meio do pedido e volta.

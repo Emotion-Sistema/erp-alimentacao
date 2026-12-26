@@ -45,15 +45,23 @@ export function Foto({ src, alt, selo = true }: { src: string | null; alt: strin
  * acessibilidade (H27), chamar atendente (H25) e recomeçar. No início, sem conta, o QR já está no cartão "Tem o app?".
  */
 export function Topo({ comModo = true }: { comModo?: boolean }) {
-  const { modo, trocarModo, abrirJanela, chamarAtendente, recomecar, conta, pedirQrDaConta } = useTotem();
+  const { modo, trocarModo, cobranca, abrirJanela, chamarAtendente, cancelarPedido, conta, pedirQrDaConta } = useTotem();
   return (
     <header className="topo">
       <img src="/marca/logo-horizontal.webp" alt="E-MOTION" />
       <span className="espaco" />
       {comModo && (
-        <button type="button" className="tecla-topo tecla-topo--ouro" onClick={trocarModo} aria-label={`${modo === "aqui" ? "Comer aqui" : "Levar"}: toque para trocar`}>
+        // Com um Pix aberto, só mostra: o pedido já foi gravado assim.
+        <button
+          type="button"
+          className="tecla-topo tecla-topo--ouro"
+          disabled={cobranca !== null}
+          onClick={trocarModo}
+          aria-label={`${modo === "aqui" ? "Comer aqui" : "Levar"}${cobranca ? "" : ": toque para trocar"}`}
+        >
           <Icone nome={modo === "aqui" ? "aqui" : "levar"} />
-          {modo === "aqui" ? "Comer aqui" : "Levar"} ▾
+          {modo === "aqui" ? "Comer aqui" : "Levar"}
+          {cobranca ? "" : " ▾"}
         </button>
       )}
       {conta ? (
@@ -78,7 +86,7 @@ export function Topo({ comModo = true }: { comModo?: boolean }) {
         <Icone nome="chamar" />
         Chamar atendente
       </button>
-      <button type="button" className="tecla-topo" onClick={recomecar}>
+      <button type="button" className="tecla-topo" onClick={cancelarPedido}>
         <Icone nome="recomecar" />
         Recomeçar
       </button>
@@ -137,6 +145,19 @@ export function FaixaCozinhaCheia() {
   );
 }
 
+/**
+ * Os alérgenos que dependem da escolha: "Contém glúten se pedir nhoque." quando a fonte diz qual; senão, "Pode conter leite
+ * ou glúten, conforme a escolha."
+ */
+export function textoDosOpcionais(opcionais: AlergenosDoProduto["opcionais"]): string {
+  const semDizerQual = opcionais.filter((o) => !o.itens.length).map((o) => o.nome.toLocaleLowerCase("pt-BR"));
+  const ultimo = semDizerQual.at(-1);
+  return [
+    ...opcionais.filter((o) => o.itens.length).map((o) => `Contém ${o.nome} se pedir ${o.itens.join(" ou ").toLowerCase()}.`),
+    ...(ultimo ? [`Pode conter ${semDizerQual.length > 1 ? `${semDizerQual.slice(0, -1).join(", ")} ou ` : ""}${ultimo}, conforme a escolha.`] : []),
+  ].join(" ");
+}
+
 /** Alérgenos (H34): logo abaixo da descrição, antes de adicionar. Mesma regra do site: na dúvida, "em conferência". */
 export function Alergenos({ a, curto = false }: { a: AlergenosDoProduto; curto?: boolean }) {
   const selos: ReactNode[] = [];
@@ -171,6 +192,13 @@ export function Alergenos({ a, curto = false }: { a: AlergenosDoProduto; curto?:
           Varia com o que você escolher
         </li>,
       );
+    // Na folha "Combina com" não há a frase de baixo: os que dependem da escolha vão aqui, para ninguém ficar sem saber.
+    if (curto && a.opcionais.length)
+      selos.push(
+        <li key="opcionais" className="alergeno">
+          {textoDosOpcionais(a.opcionais).replace(/\.$/, "")}
+        </li>,
+      );
   }
   if (a.vegetariano)
     selos.push(
@@ -179,7 +207,7 @@ export function Alergenos({ a, curto = false }: { a: AlergenosDoProduto; curto?:
       </li>,
     );
   const nota = a.conferido
-    ? a.opcionais.map((o) => `Contém ${o.nome} se pedir ${o.itens.join(" ou ").toLowerCase()}.`).join(" ")
+    ? textoDosOpcionais(a.opcionais)
     : "A cozinha ainda está conferindo os alérgenos deste prato.";
   return (
     <>
@@ -192,6 +220,18 @@ export function Alergenos({ a, curto = false }: { a: AlergenosDoProduto; curto?:
         </p>
       )}
     </>
+  );
+}
+
+/** A revisão falhou: o cliente sabe que o pedido está guardado e o que esperar. */
+export function AvisoDaRevisao() {
+  const { avisoDaRevisao } = useTotem();
+  if (!avisoDaRevisao) return null;
+  return (
+    <div className="aviso aviso--alerta" role="alert">
+      <Icone nome="alerta" />
+      <span>{avisoDaRevisao}</span>
+    </div>
   );
 }
 

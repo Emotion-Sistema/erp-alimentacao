@@ -2,20 +2,19 @@
 
 Atualizado em: 24/12/2026
 
-## Faxina do código (chat próprio; atualizado em 26/12/2026, 06h de Brasília)
-- **Fase 2 quase no fim.** Aprovadas pelo responsável: 44 melhorias e 16 defeitos (`cerebro/frentes/faxina/levantamento.md`).
-- **Na `main`:** 34 das 44 melhorias e os defeitos 2, 3, 4, 6, 7, 8, 9, 15 e quase todo o 16. Itens 4 e 33 em PR. Lista por item no diário
-  `diario/2026-12-26-faxina-fase-2.md`.
-- **Prontos, aprovados pelo revisor, esperando PR de vocês:**
-  - depois do **486** (parado desde 26/12, 01h: o ensaio falhou por "site não abriu", já corrigido na main pelo 518; basta trazer a main):
-    auditoria do totem sem limite (defeito 1, **vale hoje na internet**) + IPv6 + rede comum (`fix/faxina-20-rede-loja-e-totem`); venda
-    liberada (defeito 5), envio em lote (35) e sinal no lugar de texto (37) (`fix/faxina-37-sinal-em-vez-de-texto`, em cadeia).
-  - depois do **538**: conferência única do carrinho (`fix/faxina-40-pix-sem-circulo`), worker parte 2 (`fix/faxina-worker-parte-2`) e a
-    **correção do pagamento do totem** (`fix/faxina-defeito-11-senha-nunca-some`, defeitos 10 a 14), que terá conflito em 6 arquivos com o 538.
-- **TOTEM, NÃO LIGAR A FONTE REAL (T3a) antes dessa corrente.** Não corrigir o "Gerar novo Pix" em separado: cria cobrança em dobro. Anotar no T3a:
-  (1) o modo quiosque não pode apagar os dados do navegador, ou o servidor informa a última cobrança do totem (dinheiro em risco); (2) avisar a
-  equipe quando uma cobrança paga demora a ser confirmada; (3) a senha do pedido anterior some em 20 s mesmo que ninguém veja.
+## Faxina do código (chat próprio; terminada em 26/12/2026)
+- **Fase 2 terminada.** As 44 melhorias e os 16 defeitos aprovados estão na `main`; nada foi publicado. Lista por item, decisões e lições no
+  diário `diario/2026-12-26-faxina-fase-2.md`. As "talvez" (45 a 73) não foram aprovadas nem feitas.
+- **Espera o "Publique tudo":** a correção da auditoria do totem sem limite (defeito 1, PR 558) só chega ao ar com ele.
+- **Sobra de uma linha, com o outro chat:** o comentário no começo de `packages/banco/src/papeis-regras.ts` cita um teste que não existe
+  (`papeis-permissoes.teste.ts`); o arquivo está nos PRs 567 e 569.
+- Notado e não mexido: a prévia do desconto do Clube na gestão (`momentoDe`, `clube/contas.ts`) usa a hora do aparelho; o valor cobrado é o do servidor.
+- **Totem (T3a):** o defeito que impedia ligar a fonte real foi corrigido (PR 562). Antes de ligar, cumprir a lista que está no fim da decisão 0066 ("Para o T3a, da faxina").
+- **PR 567 (desconto e pontos no totem) conflita com o 562 em 5 arquivos.** Ao juntar, todo caminho de cobrar passa pela regra única
+  (`apps/totem/fonte/porta-do-pagar.ts`), e os cenários de queda e retomada têm de ser refeitos com ponto GASTO e desconto (a faxina só testou
+  pontos ganhos).
 - Migrações da faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
+- Esperam o responsável: quatro perguntas em `para-voce-fazer.md`.
 
 ## Em que pé estamos
 - **28/12, tarde (vale sobre os itens abaixo):**
