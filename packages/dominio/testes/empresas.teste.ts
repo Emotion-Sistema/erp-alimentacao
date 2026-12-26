@@ -21,6 +21,7 @@ import {
   type Ator,
 } from "../src/index";
 import { hojeNoFuso, somarDias } from "../src/empresas-comum";
+import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -391,7 +392,7 @@ describe("registro do pedido", () => {
   it("mudar os tetos deixa autor e horário (RC-17), e o histórico não se apaga", async () => {
     await emTransacaoDesfeita({ porOrigem: 7, janela: 15 }, async (_r, trx) => {
       const linha = (await sql<{ por: string; em: string }>`SELECT mudado_por AS por, mudado_em::text AS em FROM empresa_orcamento_teto`.execute(trx)).rows[0]!;
-      expect(linha.por).toBe((await sql<{ u: string }>`SELECT session_user AS u`.execute(trx)).rows[0]!.u);
+      expect(linha.por).toBe((await sql<{ u: string }>`SELECT current_user AS u`.execute(trx)).rows[0]!.u);
       const ultima = (await sql<{ por: string; depois: { por_origem_hora: number; janela_aviso_min: number } }>`
         SELECT por, depois FROM empresa_orcamento_teto_mudanca ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0]!;
       expect(ultima.por).toBe(linha.por);
@@ -399,6 +400,67 @@ describe("registro do pedido", () => {
       await expect(sql`UPDATE empresa_orcamento_teto_mudanca SET por = 'outro' WHERE true`.execute(trx)).rejects.toThrow();
     });
     await expect(sql`DELETE FROM empresa_orcamento_teto_mudanca WHERE true`.execute(db)).rejects.toThrow();
+  });
+
+  describe("o aplicativo e o worker nos papéis reais (revisão do PR 469, B1 e B2)", () => {
+    beforeAll(async () => {
+      await sql`DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
+        END $$`.execute(db);
+      // As mesmas permissões da implantação (papeis.ts aplica PERMISSOES_DAS_TABELAS).
+      await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+    });
+    /** Roda como o papel, numa transação desfeita no fim; devolve o erro (ou null). */
+    const como = async (papel: "erp_app" | "erp_worker", consulta: string | string[]): Promise<{ erro: string | null; linhas: unknown[] }> => {
+      let saida: { erro: string | null; linhas: unknown[] } = { erro: null, linhas: [] };
+      await expect(
+        db.transaction().execute(async (trx) => {
+          await sql.raw(`SET LOCAL ROLE ${papel}`).execute(trx);
+          try {
+            let linhas: unknown[] = [];
+            for (const c of Array.isArray(consulta) ? consulta : [consulta]) linhas = (await sql.raw(c).execute(trx)).rows;
+            saida = { erro: null, linhas };
+          } catch (e) {
+            saida = { erro: e instanceof Error ? e.message : String(e), linhas: [] };
+          }
+          throw DESFEITA;
+        }),
+      ).rejects.toBe(DESFEITA);
+      return saida;
+    };
+
+    it("B1: a gestão e o worker não leem nem mexem no sal da hora nem nos apelidos; a limpeza do worker continua", async () => {
+      expect(await registrar(pedido())).toBe("novo");
+      for (const papel of ["erp_app", "erp_worker"] as const) {
+        for (const consulta of [
+          "SELECT encode(sal, 'hex') FROM empresa_orcamento_sal",
+          "SELECT resumo FROM empresa_orcamento_origem",
+          "DELETE FROM empresa_orcamento_sal",
+          "UPDATE empresa_orcamento_origem SET contagem = 0",
+          "INSERT INTO empresa_orcamento_sal (hora, sal) VALUES (now(), decode(repeat('00', 32), 'hex'))",
+        ])
+          expect((await como(papel, consulta)).erro, `${papel}: ${consulta}`).toMatch(NEGADO);
+        // A limpeza (a do worker) continua, pela função SECURITY DEFINER.
+        expect((await como(papel, "SELECT empresa_orcamento_limpar() AS n")).erro, papel).toBeNull();
+      }
+    });
+
+    it("B2: ninguém inventa uma mudança no histórico dos tetos; a mudança verdadeira pela gestão fica registrada com o autor", async () => {
+      for (const papel of ["erp_app", "erp_worker"] as const) {
+        const forjada = await como(papel, `INSERT INTO empresa_orcamento_teto_mudanca (por, antes, depois) VALUES ('erp_dono', '{}', '{"geral_hora": 1}')`);
+        expect(forjada.erro, papel).toMatch(NEGADO);
+      }
+      // A gestão muda os tetos de verdade: passa, e o gatilho grava o histórico em nome dela (não de quem ela disser).
+      const mudou = await como("erp_app", [
+        "UPDATE empresa_orcamento_teto SET por_origem_hora = 99, mudado_por = 'erp_dono' WHERE true",
+        `SELECT (SELECT mudado_por FROM empresa_orcamento_teto) AS na_linha,
+                (SELECT por FROM empresa_orcamento_teto_mudanca ORDER BY id DESC LIMIT 1) AS no_historico,
+                (SELECT depois->>'por_origem_hora' FROM empresa_orcamento_teto_mudanca ORDER BY id DESC LIMIT 1) AS depois`,
+      ]);
+      expect(mudou.erro).toBeNull();
+      expect(mudou.linhas).toEqual([{ na_linha: "erp_app", no_historico: "erp_app", depois: "99" }]);
+    });
   });
 
   describe("envios ao mesmo tempo (a trava da função)", () => {

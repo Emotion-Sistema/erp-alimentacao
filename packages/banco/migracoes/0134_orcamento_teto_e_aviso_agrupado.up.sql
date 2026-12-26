@@ -46,7 +46,11 @@ CREATE TRIGGER empresa_orcamento_teto_sem_apagar BEFORE DELETE ON empresa_orcame
 CREATE TRIGGER empresa_orcamento_teto_sem_truncate BEFORE TRUNCATE ON empresa_orcamento_teto FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- 1b. Histórico das mudanças dos tetos (RC-17: nada se apaga; cada mudança com autor e hora). O autor é o papel do banco
---     que mudou (session_user: o dono do banco, à mão, ou o aplicativo); não há tela que mude os tetos.
+--     que mudou (current_user: o dono do banco, à mão, ou o aplicativo); não há tela que mude os tetos.
+--     Só o gatilho grava o histórico: o aplicativo e o worker não têm INSERT nele (papeis-regras.ts; revisão do PR 469,
+--     B2), então ninguém inventa uma mudança em nome de outro. Dois gatilhos: o de ANTES roda como quem muda e carimba
+--     autor e hora na própria linha (quem muda não escolhe o autor); o de DEPOIS é SECURITY DEFINER e copia para o
+--     histórico o que o de antes carimbou.
 CREATE TABLE empresa_orcamento_teto_mudanca (
   id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   em        timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -56,19 +60,26 @@ CREATE TABLE empresa_orcamento_teto_mudanca (
 );
 CREATE TRIGGER empresa_orcamento_teto_mudanca_imutavel BEFORE UPDATE OR DELETE ON empresa_orcamento_teto_mudanca FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER empresa_orcamento_teto_mudanca_sem_truncate BEFORE TRUNCATE ON empresa_orcamento_teto_mudanca FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
-CREATE FUNCTION empresa_orcamento_teto_registrar() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+CREATE FUNCTION empresa_orcamento_teto_carimbar() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   NEW.id := OLD.id;
   NEW.mudado_em := clock_timestamp();
-  NEW.mudado_por := session_user;
-  INSERT INTO public.empresa_orcamento_teto_mudanca (por, antes, depois)
-  VALUES (session_user,
-    jsonb_build_object('por_origem_hora', OLD.por_origem_hora, 'geral_hora', OLD.geral_hora, 'janela_aviso_min', OLD.janela_aviso_min),
-    jsonb_build_object('por_origem_hora', NEW.por_origem_hora, 'geral_hora', NEW.geral_hora, 'janela_aviso_min', NEW.janela_aviso_min));
+  NEW.mudado_por := current_user;
   RETURN NEW;
 END $$;
+REVOKE ALL ON FUNCTION empresa_orcamento_teto_carimbar() FROM PUBLIC;
+CREATE TRIGGER empresa_orcamento_teto_carimbar BEFORE UPDATE ON empresa_orcamento_teto FOR EACH ROW EXECUTE FUNCTION empresa_orcamento_teto_carimbar();
+CREATE FUNCTION empresa_orcamento_teto_registrar() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  INSERT INTO public.empresa_orcamento_teto_mudanca (em, por, antes, depois)
+  VALUES (NEW.mudado_em, NEW.mudado_por,
+    jsonb_build_object('por_origem_hora', OLD.por_origem_hora, 'geral_hora', OLD.geral_hora, 'janela_aviso_min', OLD.janela_aviso_min),
+    jsonb_build_object('por_origem_hora', NEW.por_origem_hora, 'geral_hora', NEW.geral_hora, 'janela_aviso_min', NEW.janela_aviso_min));
+  RETURN NULL;
+END $$;
 REVOKE ALL ON FUNCTION empresa_orcamento_teto_registrar() FROM PUBLIC;
-CREATE TRIGGER empresa_orcamento_teto_registrar BEFORE UPDATE ON empresa_orcamento_teto FOR EACH ROW EXECUTE FUNCTION empresa_orcamento_teto_registrar();
+CREATE TRIGGER empresa_orcamento_teto_registrar AFTER UPDATE ON empresa_orcamento_teto FOR EACH ROW EXECUTE FUNCTION empresa_orcamento_teto_registrar();
 
 -- 2. Contagem por endereço e hora: o apelido do IP (SHA-256 com o sal da hora, abaixo; o IP em si não é gravado).
 --    Contador técnico, não é histórico do negócio: as horas passadas se apagam (como limite_publico), com o sal, em no
@@ -318,6 +329,14 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
       EXECUTE format('REVOKE ALL ON empresa_orcamento_teto, empresa_orcamento_teto_mudanca, empresa_orcamento_origem, empresa_orcamento_sal FROM %I', r);
       EXECUTE format('REVOKE ALL ON FUNCTION empresa_orcamento_limpar() FROM %I', r);
+    END IF;
+  END LOOP;
+  -- O aplicativo e o worker (revisão do PR 469, B1 e B2; o papeis.ts repete a cada implantação, em papeis-regras.ts): sem
+  -- acesso ao sal e aos apelidos (com o sal, dava para desfazer os apelidos); o histórico dos tetos, só lido.
+  FOREACH r IN ARRAY ARRAY['erp_app', 'erp_worker'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      EXECUTE format('REVOKE ALL ON empresa_orcamento_sal, empresa_orcamento_origem FROM %I', r);
+      EXECUTE format('REVOKE INSERT, UPDATE ON empresa_orcamento_teto_mudanca FROM %I', r);
     END IF;
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site_orcamento') THEN

@@ -10,6 +10,7 @@ DROP TABLE empresa_orcamento_origem;
 DROP TABLE empresa_orcamento_sal;
 DROP TABLE empresa_orcamento_teto;
 DROP FUNCTION empresa_orcamento_teto_registrar();
+DROP FUNCTION empresa_orcamento_teto_carimbar();
 DROP TABLE empresa_orcamento_teto_mudanca;
 
 CREATE FUNCTION registrar_orcamento(
