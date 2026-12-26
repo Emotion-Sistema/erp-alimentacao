@@ -79,8 +79,20 @@ export const PRAZO_DA_DUVIDA_MINUTOS = 60;
 export const FOLGA_DA_RESERVA_MINUTOS = 5;
 /** "Gerando" há mais que isto: o servidor caiu entre a transação e o provedor (o worker encerra como "falhou"). */
 export const GERANDO_NO_MAXIMO_SEGUNDOS = 120;
-/** Conferência do worker (aviso perdido e vencimento). */
-export const CONFERENCIA_ONLINE = { porVolta: 20, intervaloSegundos: 30, esperaInicialSegundos: 20, margemDeExpiracaoSegundos: 60 } as const;
+/**
+ * Conferência do worker (aviso perdido e vencimento). As encerradas sem pagamento (vencidas, ou canceladas no totem) têm a
+ * mesma janela do Pix do caixa (decisão 0043, hipótese 11): até 30 minutos depois da validade, cada uma no máximo a cada
+ * 60 s. As vagas delas são só delas (5 por volta): não tiram a vez das abertas nem ficam sem vez quando há muitas abertas.
+ */
+export const CONFERENCIA_ONLINE = {
+  porVolta: 20,
+  intervaloSegundos: 30,
+  esperaInicialSegundos: 20,
+  margemDeExpiracaoSegundos: 60,
+  encerradasMinutos: 30,
+  encerradasPorVolta: 5,
+  encerradasIntervaloSegundos: 60,
+} as const;
 /** Quem recebe o alerta de pagamento online a devolver (os mesmos do Pix do caixa). */
 const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
 export const LOGIN_DO_SISTEMA_DA_LOJA: (typeof LOGINS_TECNICOS)[number] = "sistema.loja_online";
@@ -1169,8 +1181,12 @@ const mensagemDoErro = (erro: unknown) => (erro instanceof Error ? erro.message 
 
 /**
  * Conferência do worker (a cada 30 s): o Pix "gerando" há tempo demais vira "falhou"; o que está aguardando é consultado
- * no provedor (aviso perdido ou vencido). Pago no provedor: trata como confirmação (o mesmo caminho do aviso). Pix vencido
- * e não pago: encerra (a reserva é solta). Sem resposta do provedor: tenta na próxima volta.
+ * no provedor (aviso perdido ou vencido). Pago no provedor: trata como confirmação (o mesmo caminho do aviso). Sem resposta
+ * do provedor e dentro da validade: tenta na próxima volta. Pix vencido sem o provedor dizer que foi pago (mesmo sem
+ * resposta dele): encerra e solta a reserva.
+ * Pix ENCERRADO sem pagamento (vencido, ou cancelado no totem): continua consultado até 30 minutos depois da validade, por
+ * último na volta (faxina, defeito 8). O cliente pode ter pago no prazo com o aviso perdido e o provedor fora do ar, e o QR
+ * cancelado continua pagável. Achado pago: vai para a devolução, uma vez; o pedido nunca reabre nem baixa estoque.
  * Cartão (revisão da parte 2): nunca vira falha sem o provedor dizer. Preso em "gerando", ou vencido sem a operadora dizer
  * que pagou ou recusou: fica INCERTO (o pedido não é feito) e continua consultado até o prazo; cobrado, vai para a
  * devolução; recusado, falha; o prazo acabou sem resposta: falha, com alerta para a gerência conferir no painel.
@@ -1192,6 +1208,18 @@ export async function conferirPagamentosOnline(
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   const cartao = opcoes.cartao ?? null;
+  // As encerradas desta volta são escolhidas ANTES das abertas e consultadas por último: a que vencer nesta volta (já
+  // consultada nela) só volta a ser perguntada na próxima. Só Pix: o cartão tem o caminho do "incerto", mais abaixo.
+  const encerradas = pix
+    ? (
+        await sql<{ id: number }>`
+          SELECT id FROM loja_pagamento
+          WHERE estado IN ('expirado', 'falhou') AND forma = 'pix' AND txid IS NOT NULL AND provedor = ${pix.nome}
+            AND expira_em >= now() - make_interval(mins => ${C.encerradasMinutos})
+            AND coalesce(conferida_em, encerrado_em) <= now() - make_interval(secs => ${C.encerradasIntervaloSegundos})
+          ORDER BY coalesce(conferida_em, encerrado_em), id LIMIT ${C.encerradasPorVolta}`.execute(db)
+      ).rows
+    : [];
   // Cartão preso em "gerando" sem o provedor dele ligado neste worker: fica de fora da busca (revisão das filas, PR 461).
   // Antes ele entrava, não mudava nada e, por ser o mais antigo, voltava primeiro em toda volta: com `porVolta` deles, o Pix
   // preso em "gerando" nunca era encerrado e a reserva do estoque nunca era solta.
@@ -1262,6 +1290,13 @@ export async function conferirPagamentosOnline(
         else if (s === "sem_resposta") r.semResposta++;
       });
   }
+  if (pix)
+    for (const x of encerradas)
+      await umDeCadaVez(x.id, r, async () => {
+        const s = await conferirUmPagamentoOnline(db, x.id, pix, espera);
+        if (s === "paga") r.pagos++;
+        else if (s === "sem_resposta") r.semResposta++;
+      });
   return r;
 }
 
