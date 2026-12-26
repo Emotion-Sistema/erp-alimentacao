@@ -21,6 +21,9 @@ import { BotaoLiberarAparelhoNovo } from "../LiberarAparelhoNovo";
 import { Bloco, ErroDaLeitura } from "./contexto";
 import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
+/** A lista é lida de novo a cada minuto. */
+const RELER_A_CADA_MS = 60_000;
+
 type Lista = { portao: PortaoDosAparelhos; aparelhos: AparelhoDaLista[] };
 type Mensagem = { tipo: "sucesso" | "perigo" | "atencao"; texto: string } | null;
 
@@ -44,8 +47,11 @@ export function Aparelhos() {
     if (r.ok && r.dados) setLista(r.dados);
     else setErroLeitura(r.mensagem);
   }, [novaLeitura]);
+  // Lida de novo a cada minuto (a última entrada e as sessões abertas andam sem recarregar a página), como os Totens.
   useEffect(() => {
     void carregar();
+    const t = window.setInterval(() => void carregar(), RELER_A_CADA_MS);
+    return () => window.clearInterval(t);
   }, [carregar]);
 
   const valendo = lista?.aparelhos.filter((a) => !a.revogadoEm) ?? [];
