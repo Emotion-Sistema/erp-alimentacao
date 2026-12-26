@@ -230,6 +230,26 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     if (!t || (s.estado !== "vencido" && s.estado !== "cancelado" && s.estado !== "devolvido")) return;
     t.acabou = true;
     porCobranca.delete(cobrancaId);
+    if (naTela.pagando === t.chave) naTela.guardarPagando(null);
+  }
+  /**
+   * O "Pagar" que ficou sem resposta (ou chegou tarde e não apareceu): acha a cobrança pela chave e a cancela, senão ela
+   * prende o estoque e uma das vagas do totem por 15 minutos. Sem conseguir, fica para a próxima (e ninguém paga antes).
+   */
+  async function acertarSemResposta(menos?: string): Promise<void> {
+    const chave = naTela.pagando;
+    if (!chave || chave === menos) return;
+    const { cobrancaId } = await chamar<{ cobrancaId: number | null }>("pagamento/procurar", { chave });
+    if (cobrancaId !== null) {
+      const id = String(cobrancaId);
+      await chamar(`pagamento/${id}/cancelar`, {}).catch((e) => {
+        // Recusado por já estar paga (não deveria: o QR nunca apareceu): a situação, abaixo, diz como ficou.
+        if (!(e instanceof ErroDoServidor && e.status === 409)) throw e;
+      });
+      const s = await perguntar(id);
+      if (s.estado === "aguardando") throw new ErroDoServidor("sem_resposta", "Sem resposta agora. Tente de novo.", 0);
+    }
+    if (naTela.pagando === chave) naTela.guardarPagando(null);
   }
   let ultimoCardapio: { em: number; dados: CardapioNoServidor } | null = null;
   let ultimaPrevisao: PrevisaoDaCozinha = { faixa: "", minutos: 0 };
@@ -350,6 +370,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       if (antes?.cobrancaId && !antes.acabou) await perguntar(antes.cobrancaId);
       let t = tentativas.get(pedido);
       if (!t || t.acabou) tentativas.set(pedido, (t = { chave: novaChave(), cobrancaId: null, acabou: false }));
+      await acertarSemResposta(t.chave);
+      naTela.guardarPagando(t.chave);
       let c: CobrancaNoServidor;
       try {
         c = await chamar<CobrancaNoServidor>("pagar", { ...pedidoParaOServidor(pedido), chave: t.chave, totalVistoCentavos });
@@ -371,6 +393,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     mostrada(cobrancaId, modo) {
       vistoOFim = false;
       naTela.guardar({ cobrancaId, modo });
+      naTela.guardarPagando(null);
     },
 
     terminou() {
@@ -378,6 +401,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async retomar(): Promise<Retomada | null> {
+      await acertarSemResposta();
       const g = naTela.atual;
       if (!g) return null;
       let s: SituacaoNoServidorDoPix;

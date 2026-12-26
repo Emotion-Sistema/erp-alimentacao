@@ -184,3 +184,22 @@ test("a senha na tela e a internet não volta: acabou o tempo da senha, fora do 
   await context.setOffline(false);
   await expect(page.getByRole("button", { name: "Toque para começar o seu pedido" })).toBeVisible();
 });
+
+test("a resposta do Pagar se perde e o cliente recomeça, duas vezes: as cobranças são canceladas e o próximo paga", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  for (let i = 1; i <= 2; i++) {
+    s.perderPagar = true;
+    s.segurarPagar = Promise.resolve();
+    await s.irAoPix();
+    await expect(page.locator(".aviso[role=alert]")).toHaveText("Sem resposta agora. Tente de novo.");
+    s.perderPagar = false;
+    s.segurarPagar = null;
+    await page.getByRole("button", { name: "Recomeçar" }).click();
+    await page.getByRole("button", { name: "Voltar ao início" }).click();
+    await expect.poll(() => s.cobrancas.map((c) => c.estado)).toEqual(Array(i).fill("cancelado"));
+  }
+  await s.irAoPix();
+  expect(s.abertas()).toHaveLength(1);
+  expect(s.cobrancas).toHaveLength(3);
+});

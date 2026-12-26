@@ -18,6 +18,8 @@ export class ServidorImitado {
   errosDaRevisao: { status: number; mensagem: string }[] = [];
   /** O cancelar não chega ao servidor. */
   cancelarSemRede = false;
+  /** O "pagar" chega e grava, mas a resposta se perde. */
+  perderPagar = false;
   /** Segura a resposta do "pagar" até soltar. */
   segurarPagar: Promise<void> | null = null;
   cobrancas: Cobranca[] = [];
@@ -77,8 +79,10 @@ export class ServidorImitado {
       if (c && c.estado !== "aguardando") return erro(409, "Este pedido já foi feito. Recomece o pedido.");
       if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos) }));
       await this.segurarPagar;
+      if (this.perderPagar) return r.abort();
       return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: VENCE_EM, qrImagem: QR });
     }
+    if (rota === "pagamento/procurar") return ok({ cobrancaId: this.cobrancas.find((x) => x.chave === corpo!.chave)?.id ?? null });
     const [, id, acao] = /^pagamento\/(\d+)(\/cancelar)?$/.exec(rota)!;
     const c = this.cobrancas.find((x) => x.id === Number(id))!;
     if (acao) {

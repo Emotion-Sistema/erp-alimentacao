@@ -13,6 +13,7 @@ import QRCode from "qrcode";
 import { sql, type Banco } from "@erp/banco";
 import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import {
+  acharCobrancaDoTotem,
   cancelarNoTotem,
   cardapioDoTotem,
   ErroDeRegra,
@@ -56,6 +57,7 @@ export const LIMITES = {
   pagar: { porChave: 10, todos: 1_200 },
   pagamento: { porChave: 60, todos: 12_000 },
   cancelar: { porChave: 20, todos: 2_400 },
+  procurar: { porChave: 20, todos: 2_400 },
 } satisfies Record<string, { porChave: number; todos: number }>;
 type Rota = keyof typeof LIMITES;
 const limites = new Map<Rota, { porChave: LimitePorMinuto; todos: LimitePorMinuto }>();
@@ -180,6 +182,18 @@ export async function pagamento(req: Request, id: string): Promise<Response> {
     const s = await situacaoNoTotem(db, totem, idDaRota(id));
     const comQr = s.estado === "aguardando" && s.copiaECola && new URL(req.url).searchParams.get("qr") === "1";
     return json(comQr ? { ...s, qrImagem: await imagemDoQr(s.copiaECola!) } : s);
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** POST /api/totem/pagamento/procurar `{ "chave": "totem-..." }`: o número da cobrança do "Pagar" cuja resposta se perdeu. */
+export async function procurar(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const db = banco();
+    const totem = await doTotem(req, db, "procurar");
+    return json(await acharCobrancaDoTotem(db, totem, await corpoJson(req, 1024)));
   } catch (e) {
     return respostaDeErro(e);
   }

@@ -42,7 +42,7 @@ const sufixo = randomUUID().slice(0, 6);
 const ambiente = { ...process.env };
 const BASE = "http://totem.local";
 /** A rede do totem nos testes: "cai" antes de chegar ao servidor, ou depois de o servidor já ter feito (a resposta se perde). */
-let rede: "boa" | "cai antes" | "resposta se perde" = "boa";
+let rede: "boa" | "cai antes" | "resposta se perde" | "o pagar se perde" = "boa";
 /** O gerador do Pix no banco simulado sem responder. */
 let bancoMudo = false;
 
@@ -55,8 +55,8 @@ const buscar: typeof fetch = async (caminho, o) => {
     headers: { ...(o?.headers as Record<string, string>), host: "totem.local", origin: BASE, cookie, "x-forwarded-for": "10.77.0.1" },
   });
   const [, rota, id, acao] = /^\/api\/totem\/(\w+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(String(caminho).split("?")[0]!)!;
-  const r = await (rota === "pagar" ? api.pagar(req) : rota === "pagamento" && acao === "cancelar" ? api.cancelar(req, id!) : rota === "pagamento" ? api.pagamento(req, id!) : rota === "revisar" ? api.revisar(req) : api.cardapio(req));
-  if (rede === "resposta se perde") throw new TypeError("Failed to fetch");
+  const r = await (rota === "pagar" ? api.pagar(req) : rota === "pagamento" && id === "procurar" ? api.procurar(req) : rota === "pagamento" && acao === "cancelar" ? api.cancelar(req, id!) : rota === "pagamento" ? api.pagamento(req, id!) : rota === "revisar" ? api.revisar(req) : api.cardapio(req));
+  if (rede === "resposta se perde" || (rede === "o pagar se perde" && rota === "pagar")) throw new TypeError("Failed to fetch");
   return r;
 };
 
@@ -267,5 +267,43 @@ describe("o totem reinicia com o Pix aberto (retomar)", () => {
     fonte.mostrada("2000000000", "levar");
     expect(await erroDe(reiniciar().retomar())).toMatchObject({ status: 404 });
     expect(aparelho.size).toBe(0);
+  });
+});
+
+describe("a resposta do 'Pagar' se perdeu e o cliente foi embora", () => {
+  const perdido = async () => {
+    rede = "o pagar se perde";
+    expect(await erroDe(fonte.pagarComPix(novoPedido(), 2500))).toMatchObject({ codigo: "sem_resposta" });
+    rede = "boa";
+  };
+
+  it("três seguidos não prendem o totem: cada um é achado e cancelado antes do próximo; no fim, uma aberta só", async () => {
+    await perdido();
+    await perdido();
+    await perdido();
+    const b = await fonte.pagarComPix(novoPedido(), 2500);
+    expect(await estados()).toEqual(["falhou", "falhou", "falhou", "aguardando"]);
+    fonte.mostrada(b.id, "levar");
+    // A que está na tela não é cancelada ao voltar.
+    expect(await fonte.retomar()).toMatchObject({ cobranca: { id: b.id } });
+    expect((await estados()).at(-1)).toBe("aguardando");
+  });
+
+  it("no descanso, ou depois de reiniciar: cancela sozinho, sem esperar o próximo cliente", async () => {
+    await perdido();
+    expect(aparelho.size).toBe(1);
+    expect(await reiniciar().retomar()).toBeNull();
+    expect(await estados()).toEqual(["falhou"]);
+    expect(aparelho.size).toBe(0);
+  });
+
+  it("o 'Pagar' nem chegou ao servidor: nada a cancelar, e o próximo paga", async () => {
+    rede = "cai antes";
+    expect(await erroDe(fonte.pagarComPix(novoPedido(), 2500))).toMatchObject({ codigo: "sem_resposta" });
+    expect(await erroDe(fonte.retomar())).toMatchObject({ codigo: "sem_resposta" });
+    expect(aparelho.size).toBe(1);
+    rede = "boa";
+    await fonte.pagarComPix(novoPedido(), 2500);
+    expect(await estados()).toEqual(["aguardando"]);
   });
 });

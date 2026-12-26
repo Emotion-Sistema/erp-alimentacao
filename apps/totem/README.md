@@ -20,7 +20,8 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `GET /api/totem/cardapio` | Cardápio da loja que vende no totem, a loja agora e se há Pix |
 | `POST /api/totem/revisar` | O servidor confere o pedido (preço e horário da loja) |
 | `POST /api/totem/pagar` | Grava o pedido aguardando o Pix (reserva) e gera o Pix de 15 min, com o QR pronto |
-| `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma) |
+| `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma). `?qr=1`: com o QR, para o totem que reiniciou |
+| `POST /api/totem/pagamento/procurar` | `{ "chave": "totem-..." }`: a cobrança do "Pagar" cuja resposta se perdeu (para cancelar) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
 
 Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_TOTEM` (desenvolvimento) ou o `DATABASE_URL` do contêiner (homologação), sempre no papel `erp_totem` (senha em
@@ -29,6 +30,9 @@ Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_T
 `CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
 `NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas): fotos,
 "Combina com", atalhos do almoço, cozinha cheia, chamar atendente, comprovante e os ingredientes para tirar.
+
+No aparelho (`fonte/retomada.ts`) ficam só a referência da cobrança que está na tela e a chave do "Pagar" sem resposta: ao
+reiniciar, o totem volta para o Pix ou para a senha, e a cobrança que ninguém viu é cancelada. Somem quando ela acaba.
 
 ## Fonte de dados (`fonte/tipos.ts`)
 Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):

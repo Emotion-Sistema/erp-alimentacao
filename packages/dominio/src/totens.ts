@@ -55,6 +55,7 @@ import {
 } from "./totens-comum";
 
 export * from "./totens-comum";
+export * from "./totem-cobranca";
 
 const ACAO = "totens.gerenciar" as const;
 const iso = (d: Date | string) => new Date(d).toISOString();

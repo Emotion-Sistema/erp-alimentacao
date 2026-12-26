@@ -10,16 +10,20 @@ export type Retomada = { modo: ModoDeComer; cobranca: CobrancaPix } | { modo: Mo
 export interface RetomaCobranca {
   /** O QR desta cobrança apareceu na tela: guarda a referência no aparelho. */
   mostrada(cobrancaId: string, modo: ModoDeComer): void;
-  /** A cobrança que ficou de antes: aberta (volta para a tela do Pix), paga ou devolvida (mostra o fim), ou nenhuma. */
+  /**
+   * Primeiro acerta o "Pagar" cuja resposta se perdeu: acha a cobrança pela chave e a cancela (o QR dela nunca apareceu). Depois,
+   * a cobrança que ficou de antes: aberta (volta para a tela do Pix), paga ou devolvida (mostra o fim), ou nenhuma.
+   */
   retomar(): Promise<Retomada | null>;
   /** O cliente já viu a senha ou a devolução: esquece. */
   terminou(): void;
 }
 
-/** O que fica no aparelho. */
+/** O que fica no aparelho: a cobrança na tela e, à parte, a chave do "Pagar" que ainda não teve resposta. */
 export type Guardada = { cobrancaId: string; modo: ModoDeComer };
 export type Gaveta = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const NOME = "erp_totem_cobranca";
+const NOME_DA_CHAVE = "erp_totem_pagando";
 
 /** O armazenamento do navegador do totem (nulo fora dele, ou bloqueado). */
 export function gavetaDoNavegador(): Gaveta | null {
@@ -33,6 +37,23 @@ export function gavetaDoNavegador(): Gaveta | null {
 /** Lê e grava no aparelho; sem armazenamento (ou com ele cheio ou bloqueado), vale só a memória. */
 export function criarGaveta(gaveta: Gaveta | null) {
   let atual: Guardada | null = ler();
+  let pagando: string | null = lerChave();
+  function gravar(nome: string, valor: string | null) {
+    try {
+      if (valor) gaveta?.setItem(nome, valor);
+      else gaveta?.removeItem(nome);
+    } catch {
+      // Sem armazenamento: vale a memória.
+    }
+  }
+  function lerChave(): string | null {
+    try {
+      const c = gaveta?.getItem(NOME_DA_CHAVE);
+      return c && /^[A-Za-z0-9_-]{20,100}$/.test(c) ? c : null;
+    } catch {
+      return null;
+    }
+  }
   function ler(): Guardada | null {
     try {
       const g = JSON.parse(gaveta?.getItem(NOME) ?? "null") as Partial<Guardada> | null;
@@ -47,12 +68,14 @@ export function criarGaveta(gaveta: Gaveta | null) {
     },
     guardar(g: Guardada | null) {
       atual = g;
-      try {
-        if (g) gaveta?.setItem(NOME, JSON.stringify(g));
-        else gaveta?.removeItem(NOME);
-      } catch {
-        // Sem armazenamento: vale a memória.
-      }
+      gravar(NOME, g && JSON.stringify(g));
+    },
+    get pagando() {
+      return pagando;
+    },
+    guardarPagando(chave: string | null) {
+      pagando = chave;
+      gravar(NOME_DA_CHAVE, chave);
     },
   };
 }
