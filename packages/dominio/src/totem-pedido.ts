@@ -311,20 +311,17 @@ async function revisar(
   const impedimentos: string[] = [];
   const [loja, config, fuso] = await Promise.all([lojaAgora(db, unidadeId), tetosDaLoja(db, unidadeId), fusoDa(db, unidadeId)]);
   if (!loja.aberta) impedimentos.push(`${TOTEM_FECHADO} (${loja.texto.toLocaleLowerCase("pt-BR")})`);
-  const { itens, categoriaDe, paraEstimar: estimarTudo } = await conferirItensDoCarrinho(db, { ponto: "totem", unidadeId, fuso }, pedido);
+  const { itens, categoriaDe, paraEstimarPorItem, categoriasParaDepois } = await conferirItensDoCarrinho(db, { ponto: "totem", unidadeId, fuso }, pedido);
   if (itens.some((i) => i.problema)) impedimentos.push("Tire do pedido o que não está disponível (ou troque a escolha).");
   // A sobremesa no fim do pedido (PR T2c; H17 e H18): só com a conta do app conectada e confirmada, no Comer aqui, e só o que é
   // de categoria marcada na gestão. A rodada para depois precisa de uma principal (algo para agora, ou um prêmio).
   const podeGuardar = modo === "aqui" && conta !== null;
-  const marcadas = podeGuardar ? await categoriasParaDepois(db, [...new Set(categoriaDe.values())]) : new Set<number>();
-  const podeDepois = pedido.map((i) => podeGuardar && marcadas.has(categoriaDe.get(i.produtoId) ?? 0));
+  const podeDepois = pedido.map((i) => podeGuardar && categoriasParaDepois.has(categoriaDe.get(i.produtoId) ?? 0));
   const depois = pedido.map((i, n) => i.depois === true && podeDepois[n]!);
   if (pedido.some((i, n) => i.depois === true && !podeDepois[n])) impedimentos.push(podeGuardar ? DEPOIS_SO_DA_SOBREMESA : DEPOIS_SO_COM_A_CONTA);
   else if (depois.some(Boolean) && depois.every(Boolean) && !extra.premios.length) impedimentos.push(DEPOIS_COM_ALGO_AGORA);
   // A previsão é do que vai agora (a sobremesa guardada tem a dela, quando for para a cozinha).
-  const paraEstimar = depois.some(Boolean)
-    ? (await conferirItensDoCarrinho(db, { ponto: "totem", unidadeId, fuso }, pedido.filter((_, n) => !depois[n]))).paraEstimar
-    : estimarTudo;
+  const paraEstimar = paraEstimarPorItem.flatMap((x, n) => (depois[n] ? [] : x));
   // O mesmo teto de unidades do pedido online (Configurações, Loja online; H40): um pedido grande vai ao caixa. Os prêmios contam.
   const unidades = pedido.reduce((t, i) => t + i.quantidade, 0) + extra.premios.length;
   if (unidades > config.unidadesPorPedido) impedimentos.push(`No máximo ${config.unidadesPorPedido} unidades por pedido no totem. Para um pedido maior, peça no caixa.`);
@@ -425,11 +422,6 @@ async function revisar(
   };
 }
 
-/** As categorias marcadas na gestão como "pode ficar para depois" (H18), entre as dadas. */
-async function categoriasParaDepois(db: Banco, ids: number[]): Promise<Set<number>> {
-  if (!ids.length) return new Set();
-  return new Set((await sql<{ id: number }>`SELECT id FROM categoria WHERE id = ANY(${ids}::int[]) AND pode_ficar_para_depois`.execute(db)).rows.map((x) => x.id));
-}
 
 /** A revisão como a tela recebe (sem o que só o servidor usa para gravar). */
 const semGravar = ({ gravar: _g, escolhidos: _e, ...r }: RevisaoNoTotem & { gravar: unknown; escolhidos: unknown }): RevisaoNoTotem => r;

@@ -37,6 +37,10 @@ type ItensConferidos = {
   categoriaDe: Map<number, number>;
   /** O que entra na previsão: só o que pode ser vendido, e o combo pelas partes. */
   paraEstimar: { produtoId: number; quantidade: number }[];
+  /** O mesmo, separado por linha do carrinho (a sobremesa guardada para depois, PR T2c, fica fora da previsão de agora). */
+  paraEstimarPorItem: { produtoId: number; quantidade: number }[][];
+  /** As categorias marcadas "pode ficar para depois" (PR T2c, H18), entre as do carrinho: lidas na mesma consulta. */
+  categoriasParaDepois: Set<number>;
 };
 
 export const horaLocal = (d: Date, fuso: string) => new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: fuso }).format(d);
@@ -47,8 +51,8 @@ export async function conferirItensDoCarrinho(db: Banco, onde: { ponto: keyof ty
   // mensagem única, sem nome: o cliente não descobre o cadastro (produto desativado, categoria escondida) passando ids.
   const ids = [...new Set(carrinho.map((i) => i.produtoId))];
   const doCardapio = (
-    await sql<{ id: number; nome: string; categoria_id: number; no_totem: boolean }>`
-      SELECT p.id, p.nome, p.categoria_id, p.vende_no_totem AS no_totem FROM produto p JOIN categoria c ON c.id = p.categoria_id
+    await sql<{ id: number; nome: string; categoria_id: number; no_totem: boolean; depois: boolean }>`
+      SELECT p.id, p.nome, p.categoria_id, p.vende_no_totem AS no_totem, c.pode_ficar_para_depois AS depois FROM produto p JOIN categoria c ON c.id = p.categoria_id
       WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo`.execute(db)
   ).rows;
   const noCardapio = new Map(doCardapio.map((x) => [x.id, x]));
@@ -74,7 +78,7 @@ export async function conferirItensDoCarrinho(db: Banco, onde: { ponto: keyof ty
   const partes = precos.flatMap((p) => (p.ok ? p.preco.combo.map((c) => c.produtoId) : []));
   const disp = await calcularDisponibilidade(db, { unidadeId: onde.unidadeId, canal, produtoIds: [...new Set([...noCardapio.keys(), ...partes])], publico: true });
 
-  const paraEstimar: ItensConferidos["paraEstimar"] = [];
+  const paraEstimarPorItem: ItensConferidos["paraEstimarPorItem"] = carrinho.map(() => []);
   // A regra das 3 (migração 0154): do produto que guarda as últimas porções para o balcão e a mesa, o app e o totem vendem só o que
   // passa delas, somado no carrinho todo. Sem garantia sob concorrência (dois carrinhos ao mesmo tempo): a garantia de não vender o
   // que não há é a reserva; esta é a folga do balcão.
@@ -90,11 +94,17 @@ export async function conferirItensDoCarrinho(db: Banco, onde: { ponto: keyof ty
     const base = { indice, produtoId: i.produtoId, nome: noCardapio.get(i.produtoId)?.nome ?? "Produto fora do cardápio", quantidade: i.quantidade, observacao: i.observacao ?? null };
     const problema = p.ok ? (oQueImpede(i.produtoId, p.preco, disp, onde.fuso) ?? passaDoQueSobra(i.produtoId)) : p.motivo;
     if (!p.ok || problema) return { ...base, detalhe: p.ok ? detalheDoPreco(p.preco) : [], unitarioCentavos: null, totalCentavos: 0, problema };
-    if (p.preco.combo.length) paraEstimar.push(...p.preco.combo.map((c) => ({ produtoId: c.produtoId, quantidade: i.quantidade })));
-    else paraEstimar.push({ produtoId: i.produtoId, quantidade: i.quantidade });
+    if (p.preco.combo.length) paraEstimarPorItem[indice]!.push(...p.preco.combo.map((c) => ({ produtoId: c.produtoId, quantidade: i.quantidade })));
+    else paraEstimarPorItem[indice]!.push({ produtoId: i.produtoId, quantidade: i.quantidade });
     return { ...base, detalhe: detalheDoPreco(p.preco), unitarioCentavos: p.preco.unitarioCentavos, totalCentavos: p.preco.unitarioCentavos * i.quantidade, problema: null };
   });
-  return { itens, categoriaDe: new Map(doCardapio.map((x) => [x.id, x.categoria_id])), paraEstimar };
+  return {
+    itens,
+    categoriaDe: new Map(doCardapio.map((x) => [x.id, x.categoria_id])),
+    paraEstimar: paraEstimarPorItem.flat(),
+    paraEstimarPorItem,
+    categoriasParaDepois: new Set(doCardapio.filter((x) => x.depois).map((x) => x.categoria_id)),
+  };
 }
 
 /** O que impede vender o item agora, na ordem em que é dito: o produto, o tamanho, os adicionais, a parte do combo. */
