@@ -10,22 +10,11 @@
  *   - ida de novo: o mesmo da primeira ida.
  * As migrações que vieram depois da 0084 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { describe, expect, it } from "vitest";
+import { bancoDaMigracao } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0084_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-/** As migrações depois da 0084 (da mais nova para a mais antiga), desfeitas no começo. */
-const depois: string[] = [];
+const { q, ida, volta } = bancoDaMigracao("0084");
 
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const vale = async (id: number) => (await q<{ v: boolean }>("SELECT funcionario_tem_desconto($1) AS v", [id]))[0]!.v;
 /** A chave e o histórico inteiros (o que a migração não pode mudar). */
 const dados = async () => ({
@@ -43,51 +32,6 @@ const funcoes = async () =>
      FROM unnest($1::regprocedure[]) AS f JOIN pg_proc p ON p.oid = f ORDER BY 1`,
     [FUNCOES],
   );
-
-/** Ida: aplica a 0084 e as que vieram depois dela. */
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0084", ...[...depois].reverse()]);
-/** Desfaz as que vieram depois da 0084 e a 0084. */
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0084");
-};
-
-beforeAll(async () => {
-  // Os papéis de sempre (como em papeis.teste.ts), para as permissões da 0080 e da 0084 entrarem.
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  // Banco novo com TODAS as migrações e, logo, a volta até antes da 0084: fica como um banco que ainda não tinha a 0084.
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0084"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0084").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
 
 describe("migração 0084: o contador externo sem desconto, ida, volta e ida", () => {
   it("fecha o furo sem mexer em dado; a volta devolve o texto da 0080; a ida de novo fecha outra vez", { timeout: 120_000 }, async () => {

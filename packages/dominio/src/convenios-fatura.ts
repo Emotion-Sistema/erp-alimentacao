@@ -34,14 +34,10 @@ import { agoraNaLoja } from "./convenios";
 import { ErroDeRegra } from "./erros";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 const id = (rotulo: string) => z.coerce.number({ error: `${rotulo} inválido.` }).int(`${rotulo} inválido.`).positive(`${rotulo} inválido.`).max(MAIOR_ID, `${rotulo} inválido.`);
 const mes = z.string({ error: "Mês inválido." }).regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mês no formato 2026-12.").refine((v) => v >= "2020-01", "Mês inválido.");
 

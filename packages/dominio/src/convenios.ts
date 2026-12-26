@@ -21,7 +21,7 @@ import { randomBytes, randomInt, scrypt } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { pagouAMais, reais, type ContaNoCaixa } from "./caixa-comum";
+import { pagouAMais, parteEmCentavos, reais, type ContaNoCaixa } from "./caixa-comum";
 import { calcularConta, semPagamentoNaFatura, travar } from "./caixa-conta";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import {
@@ -56,6 +56,7 @@ import {
 import { PREMIO_NA_COMANDA, premiosValendoNaComanda } from "./clube-comanda";
 import { ErroDeRegra } from "./erros";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./convenios-comum";
 
@@ -63,11 +64,6 @@ const MAIOR_ID = 2_147_483_647;
 /** Identificações erradas seguidas do mesmo caixa, em 10 minutos, antes de bloquear (protege a lista de tentativa e erro). */
 export const TENTATIVAS_DE_IDENTIFICACAO = 5;
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 const semControle = (v: string) => !/\p{Cc}/u.test(v);
 const id = (rotulo: string) => z.number({ error: `${rotulo} inválido.` }).int(`${rotulo} inválido.`).positive(`${rotulo} inválido.`).max(MAIOR_ID, `${rotulo} inválido.`);
 const chave = z.string({ error: "Chave inválida." }).min(8, "Chave inválida.").max(100, "Chave inválida.").regex(/^[\x20-\x7e]+$/, "Chave inválida.");
@@ -809,7 +805,7 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
     if (c.desconto && c.desconto.centavos >= desconto && !(regras.quemPaga === "empresa" && soOClubeDaMesa))
       throw new ErroDeRegra("conflito", `O desconto que já está na conta (${reais(c.desconto.centavos)}) é maior ou igual ao do convênio (${reais(desconto)}): vale o maior, fica o atual.`);
     const base = c.itensCentavos - desconto;
-    if (base + Math.floor((base * c.servicoPorcento + 50) / 100) < c.pagoCentavos)
+    if (base + parteEmCentavos(base, c.servicoPorcento) < c.pagoCentavos)
       throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
     // Limite por pessoa: uma aplicação por vez para a mesma pessoa (trava), lendo o que já foi usado depois da trava.
     if (regras.limite) {

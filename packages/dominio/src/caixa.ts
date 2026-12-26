@@ -30,16 +30,11 @@ import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 import { exigeSegundoFator, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { caixaCego, PARA_A_GERENCIA, paraQuemNaoVeTudo, paraQuemVeTudo } from "./caixa-cego";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 const MAX_CENTAVOS = 100_000_000;
 const NOME_TERMINAL_PADRAO = "Caixa 1";
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 const chave = z
   .string({ error: "Chave inválida." })
@@ -87,7 +82,8 @@ async function daUnidade(db: Banco, ator: Ator | null, acao: "caixa.operar" | "c
 
 // ---------------------------------------------------------------- ajustes
 
-async function configDaUnidade(db: Banco, unidadeId: number): Promise<{ limiteGavetaCentavos: number; toleranciaCentavos: number; checklist: string[] }> {
+/** Os ajustes do caixa em vigor na loja (o último salvo; sem nenhum, os padrões). A mesma tolerância no fechamento e na contagem surpresa. */
+export async function configDaUnidade(db: Banco, unidadeId: number): Promise<{ limiteGavetaCentavos: number; toleranciaCentavos: number; checklist: string[] }> {
   const r = await sql<{ limite: number; tolerancia: number; checklist: string[] }>`
     SELECT limite_gaveta_centavos AS limite, tolerancia_centavos AS tolerancia, checklist FROM caixa_config
     WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1`.execute(db);
@@ -504,7 +500,7 @@ async function alertarSangriaAlem(trx: Banco, sessaoId: number, unidadeId: numbe
   ).rows[0]!;
   await criarAlerta(trx, {
     unidadeId,
-    paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
+    paraCargos: PARA_A_GERENCIA,
     tipo: "caixa.sangria_alem",
     prioridade: "urgente",
     // Sem o valor: quem vai recontar o envelope não deve saber quanto foi declarado.
@@ -735,7 +731,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
       await sql`INSERT INTO caixa_fechamento_pendencia (sessao_id, pedidos, motivo) VALUES (${aberta.id}, ${sql.val(metade)}::int[], ${d.pendencia})`.execute(trx);
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
-        paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
+        paraCargos: PARA_A_GERENCIA,
         tipo: "caixa.pendencia",
         prioridade: "normal",
         texto: `${quem.nome} fechou o caixa com ${metade.length} conta(s) pela metade (comanda ${metade.slice(0, 5).join(", ")}). Pendência: ${d.pendencia}`,
@@ -761,7 +757,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
       if (abertas > 0)
         await criarAlerta(trx, {
           unidadeId: quem.unidadeId,
-          paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
+          paraCargos: PARA_A_GERENCIA,
           tipo: "caixa.sem_caixa_aberto",
           prioridade: "normal",
           texto: `A loja ficou sem caixa aberto com ${abertas} comanda(s) aberta(s). Confira em Caixa, Receber, quando abrir o próximo.`,

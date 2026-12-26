@@ -27,6 +27,7 @@ import { AREAS_ESTOQUE, NOME_DA_AREA, type AreaEstoque } from "./cadastros";
 import { q4DoBanco, textoQ4, valorDaSaida } from "./estoque-comum";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { areasDoAtor } from "./estoque";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { pode, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
@@ -201,7 +202,7 @@ export async function avisarValidades(db: Banco, opcoes: { dia?: string; agora?:
     // (vencido há N dias ou mais), com qualquer saldo. E ainda sem o aviso do tipo.
     const r = await sql<Candidato>`
       WITH d AS (SELECT coalesce(${opcoes.dia ?? null}::date, hoje_na_loja()) AS dia,
-                        coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo') AS fuso),
+                        ${FUSO_DA_LOJA} AS fuso),
       c AS (
         SELECT s.lote_id, s.area, l.item_id, l.validade, l.codigo, l.etiqueta, l.criado_em, bool_or(NOT s.bloqueado) AS tem_livre
         FROM estoque_saldo s JOIN estoque_lote l ON l.id = s.lote_id, d

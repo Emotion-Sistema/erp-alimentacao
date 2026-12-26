@@ -16,6 +16,7 @@ import { pode } from "./permissoes";
 import { posicaoDaGravacao, reposicionar, travarLista } from "./posicao";
 import { dataBrasileira, lembrarDoGoogle, textoDaSemana } from "./site-google";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./horarios-comum";
 
@@ -66,11 +67,6 @@ export type Horarios = {
 };
 
 // ---------- validação ----------
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
 
 const hora = (rotulo: string, podeSer24 = false) =>
   z.string({ error: `Informe ${rotulo}.` }).trim().refine((v) => horaValida(v, podeSer24), `${rotulo[0]!.toUpperCase()}${rotulo.slice(1)}: use o formato 11:00.`);

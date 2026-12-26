@@ -17,8 +17,8 @@ import { chaveDoClube } from "./clube-membro";
 import { saldoDePontos } from "./clube-pontos";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa } from "./limite-tentativa";
-import { validar } from "./loja-online-esquemas";
 import { decifrarCom } from "./segredos";
+import { validar } from "./validar";
 
 /** Versão do formato do arquivo (muda quando o conteúdo muda). */
 export const VERSAO_DA_COPIA = "2026-12-24";

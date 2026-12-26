@@ -1,17 +1,18 @@
 import { randomInt } from "node:crypto";
+import { revogarAparelhosDaPessoa } from "./entrada-limite";
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
-import { CARGOS, CARGOS_COM_SEGUNDO_FATOR, pode, podeAtribuir } from "./permissoes";
+import { CARGO_DO_CONTADOR_EXTERNO, CARGOS, CARGOS_COM_SEGUNDO_FATOR, ehContadorExterno, pode, podeAtribuir } from "./permissoes";
 import { hashSenha, SENHA_MINIMO } from "./senha";
 import { ajustarAtivas, naOrdemDosTablets } from "./estacao";
 import { cpfDoCadastro, cpfsVigentes, decifrarCpf, donoDoCpf, gravarCpf, resumoDoCpf } from "./funcionario-cpf";
 import { cpfFormatado, cpfMascarado, formatarMatricula } from "./matricula-comum";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
-import { chaveDoDesconto, chavesDoDesconto, travarChaveDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
-import { avisarSociosInvestidores, cargosQueJaTeve, conferirQuarentenaDeQuemAge, conferirQuarentenaSobreProtegido, conferirQuemDaProgramador, conferirSocioInvestidor, foiSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { chaveDoDesconto, chavesDoDesconto, CONTADOR_SEM_OUTRO_CARGO, travarChaveDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
+import { avisarSociosInvestidores, cargosQueJaTeve, conferirQuarentenaDeQuemAge, conferirQuarentenaSobreProtegido, conferirQuemDaProgramador, conferirSocioInvestidor, foiSocioInvestidor, RecusaNaTransacao, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 /** Unidade do cargo ATIVO de quem age: só mexe em gente dessa unidade. */
 function unidadesDe(quem: Ator): Set<number> {
@@ -466,6 +467,11 @@ export async function darCargo(db: Banco, ator: Ator | null, usuarioId: number, 
       await conferirQuarentenaSobreProtegido(trx, quem, "dar_cargo", usuarioId, atuais, cargo);
       await conferirSocioInvestidor(trx, quem, "dar_cargo", usuarioId, ehSocio, false, cargo);
       if (cargo === "programador") await conferirQuemDaProgramador(trx, quem, "dar_cargo", usuarioId);
+      // O contador é de empresa terceirizada, não é funcionário (decisão 0041, item 9): o cargo de contador não fica junto
+      // com outro cargo, para nenhum dos dois lados. Conferido com os cargos de agora (a pessoa travada).
+      const juntaComContador = cargo === CARGO_DO_CONTADOR_EXTERNO ? atuais.some((c) => c !== CARGO_DO_CONTADOR_EXTERNO) : ehContadorExterno(atuais);
+      if (juntaComContador)
+        throw new RecusaNaTransacao("dar_cargo", usuarioId, "contador_externo", CONTADOR_SEM_OUTRO_CARGO);
       await trx.insertInto("usuario_perfil").values({ usuario_id: usuarioId, perfil_codigo: cargo, unidade_id: unidadeId, criado_por: quem.usuarioId }).execute();
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "dar_cargo", cargo }, ip: quem.ip });
       if (ehSocio || cargo === "dono" || cargo === "programador") await avisarSociosInvestidores(trx, quem, { operacao: "dar_cargo", alvoId: usuarioId, cargo });
@@ -550,6 +556,8 @@ export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: n
       const r = await trx.updateTable("usuario").set({ ativo: false, desligado_em: agora }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();
       if (r.numUpdatedRows === 0n) throw new ErroDeRegra("conflito", "Este usuário já está desligado.");
       await trx.updateTable("sessao").set({ revogada_em: agora }).where("usuario_id", "=", usuarioId).where("revogada_em", "is", null).execute();
+      // Os aparelhos conhecidos dela deixam de valer (revisão do PR 467, MÉDIO 2; migração 0130).
+      await revogarAparelhosDaPessoa(trx, usuarioId, quem.usuarioId, "desligada");
       const saidas = await trx
         .updateTable("estacao_presenca")
         .set({ saiu_em: agora, motivo_saida: "desligado", ativa_desde: null })

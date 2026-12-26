@@ -98,6 +98,8 @@
 .producao-cartao__cab { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); }
 .producao-cartao__rotulo { font-size: 1.5rem; line-height: 1.2; }
 .producao-cartao__tipo { font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+/* Senha do dia (migração 0123): o número que chama o cliente, em algarismos de largura igual. */
+.producao-cartao__senha { font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
 .producao-cartao__hora { margin-left: auto; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
 .producao-cartao__selos { display: flex; flex-wrap: wrap; gap: var(--espaco-1); }
 .producao-cartao__selos:empty { display: none; }

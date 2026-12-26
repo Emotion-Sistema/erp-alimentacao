@@ -10,20 +10,16 @@ import { AREAS_ESTOQUE, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque as m } from "./estoque";
 import { q4DoBanco, textoQ4 } from "./estoque-comum";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const data = z.iso.date({ error: "Data em formato inválido (use AAAA-MM-DD)." });
 const esquemaPeriodo = z
   .object({ desde: data, ate: data, area: z.enum(AREAS_ESTOQUE, { error: "Área de estoque inválida." }).optional() }, { error: "Período em formato inválido." })
   .refine((p) => p.desde <= p.ate, "A data inicial vem antes da final.")
   .refine((p) => (Date.parse(p.ate) - Date.parse(p.desde)) / 86_400_000 <= 366, "Período de no máximo 1 ano.");
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
 
 async function areasDoPedido(db: Banco, ator: Ator | null, area?: AreaEstoque) {
   const { ator: a, areas } = await m.exigirAreasDosCustos(db, ator);
@@ -33,7 +29,7 @@ async function areasDoPedido(db: Banco, ator: Ator | null, area?: AreaEstoque) {
 }
 
 /** Dia local da loja de um instante (para o filtro do período). */
-const DIA_LOCAL = sql`(m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date`;
+const DIA_LOCAL = sql`(m.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date`;
 
 export type LinhaDePerda = { motivo: string; itemId: number; nome: string; unidade: string; vezes: number; quantidade: string; valorCentavos: string | null };
 export type RelatorioDePerdas = { porMotivo: { motivo: string; vezes: number; valorCentavos: string | null }[]; itens: LinhaDePerda[]; totalCentavos: string | null };
@@ -126,7 +122,7 @@ export async function relatorioDeContagens(
   const filtro = sql`
     WHERE c.area = ANY(${areas}::text[]) AND r.contado <> r.esperado
       AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = fi.movimento_id)
-      AND (fi.em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date BETWEEN ${d.desde}::date AND ${d.ate}::date`;
+      AND (fi.em AT TIME ZONE ${FUSO_DA_LOJA})::date BETWEEN ${d.desde}::date AND ${d.ate}::date`;
   const r = await sql<{ contagem_id: number; tipo: string; area: AreaEstoque; em: string; item_id: number; nome: string; unidade: string; local: string; esperado: string; contado: string; aplicado: string | null; v: string | null }>`
     SELECT c.id AS contagem_id, c.tipo, c.area, to_char(fi.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em,
       ci.item_id, coalesce(i.nome, f.nome) AS nome, coalesce(i.unidade_base, f.unidade_rendimento) AS unidade, ci.local,
