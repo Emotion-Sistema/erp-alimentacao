@@ -6,7 +6,6 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TOTP } from "otpauth";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirCaixa,
@@ -27,8 +26,8 @@ import {
 } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 import { abrirSempre, atorDoCargo } from "../../../packages/dominio/testes/apoio";
+import { BASE, entrarPelaApi, req } from "./ajudas-da-api";
 
-const BASE = "http://gestao.teste";
 let db: Banco;
 let provedor: ProvedorPixSimulado;
 let gerente: Ator;
@@ -41,30 +40,12 @@ const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const ch = () => `pix-api-${sufixo}-${++n}`;
 
-function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) {
-  const headers = new Headers();
-  if (cookie) headers.set("cookie", cookie);
-  if (corpo !== undefined) headers.set("content-type", "application/json");
-  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
-}
-
 /** O que o banco mandaria: o corpo exatamente como foi assinado e os cabeçalhos dele. */
 function avisoPelaRede(aviso: { corpo: string; cabecalhos: Record<string, string> }, provedorNome = "simulador", extra: Record<string, string> = {}) {
   return r.receberAvisoPix(new Request(`${BASE}/api/pix/aviso/${provedorNome}`, { method: "POST", headers: { ...aviso.cabecalhos, ...extra }, body: aviso.corpo }), { provedor: provedorNome });
 }
 
-async function entrarComo(login: string): Promise<string> {
-  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));
-  expect(e.status, login).toBe(200);
-  const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
-  const corpo = (await e.json()) as { segundoFator: string; id: number };
-  if (corpo.segundoFator !== "pendente") return cookie;
-  await db.updateTable("usuario").set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null }).where("id", "=", corpo.id).execute();
-  const { segredo } = (await (await r.novoSegundoFator(req("/api/segundo-fator", "POST", cookie, {}))).json()) as { segredo: string };
-  const codigo = TOTP.generate({ secret: new TOTP({ secret: segredo }).secret });
-  expect((await r.confirmarSegundo(req("/api/sessao/segundo-fator", "POST", cookie, { codigo }))).status).toBe(200);
-  return cookie;
-}
+const entrarComo = async (login: string) => (await entrarPelaApi(db, login)).cookie;
 
 /** Pedidos deste arquivo (encerrados no fim, para não poluir os outros arquivos). */
 const criados: number[] = [];

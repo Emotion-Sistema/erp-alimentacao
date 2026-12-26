@@ -36,6 +36,7 @@ import {
   situacaoDoCaixa,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -49,16 +50,6 @@ const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const ch = () => `teste-conta-${sufixo}-${++n}`;
 const sup = { login: `conta.sup.${sufixo}`, senha: SENHA_DE_TESTE };
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function novoCaixaAberto(): Promise<{ ator: Ator; sessaoId: number }> {
   const login = `conta.cx.${sufixo}.${++n}`;

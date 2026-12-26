@@ -29,7 +29,6 @@ import {
   salvarProduto,
   salvarTipoDeProducao,
   semear,
-  SENHA_DE_TESTE,
   tirarCargo,
   type Ator,
   type Cargo,
@@ -37,34 +36,15 @@ import {
 import { abrirSempre, atorDoCargo } from "../../../packages/dominio/testes/apoio";
 import { COOKIE_ESTACAO } from "../src/servidor/http";
 import * as r from "../src/servidor/rotas";
+import { entrarPelaApi, req } from "./ajudas-da-api";
 
-const BASE = "http://gestao.teste";
 const S = randomUUID().slice(0, 6);
 let db: Banco;
 let gerente: Ator;
 let atendente: Ator;
 
-function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) {
-  const headers = new Headers();
-  if (cookie) headers.set("cookie", cookie);
-  if (corpo !== undefined) headers.set("content-type", "application/json");
-  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
-}
-
 /** Entra pela API; quem exige segundo fator passa por ele como a pessoa faria (o segredo é zerado só aqui, em teste). */
-async function entrarComo(login: string): Promise<string> {
-  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));
-  expect(e.status, login).toBe(200);
-  const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
-  const corpo = (await e.json()) as { segundoFator: string; id: number };
-  if (corpo.segundoFator !== "pendente") return cookie;
-  await db.updateTable("usuario").set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null }).where("id", "=", corpo.id).execute();
-  const { segredo } = (await (await r.novoSegundoFator(req("/api/segundo-fator", "POST", cookie, {}))).json()) as { segredo: string };
-  const { TOTP } = await import("otpauth");
-  const codigo = TOTP.generate({ secret: new TOTP({ secret: segredo }).secret });
-  expect((await r.confirmarSegundo(req("/api/sessao/segundo-fator", "POST", cookie, { codigo }))).status).toBe(200);
-  return cookie;
-}
+const entrarComo = async (login: string) => (await entrarPelaApi(db, login)).cookie;
 const loginDo = (cargo: string) => cargo.replace("_", ".");
 const doTablet = (token: string) => `${COOKIE_ESTACAO}=${encodeURIComponent(token)}`;
 

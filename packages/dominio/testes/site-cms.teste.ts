@@ -39,6 +39,7 @@ import {
   verVersaoDoSite,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -56,16 +57,6 @@ beforeAll(async () => {
   adm = await atorDoCargo(db, "administrador");
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Uma página livre nova, só deste teste. */
 async function paginaLivre(quem: Ator = gerente): Promise<string> {

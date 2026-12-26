@@ -37,7 +37,6 @@ import {
   entrarComCodigo,
   enviadorSimulado,
   entregarRetirada,
-  ErroDeRegra,
   inscreverParaAvisos,
   LINK_NAO_ENCONTRADO,
   pagarPedidoOnline,
@@ -69,7 +68,8 @@ import {
 import { consultaDaProva, conteudoDoAviso, enviarAvisosPendentes, montarAviso, rodarAvisosDaLoja, TENTATIVAS } from "../src/loja-avisos-envio";
 import { avisoAindaVale, prepararAvisos, servicoDePush, SERVICO_DO_SERVIDOR, SERVIDORES_DE_PUSH, type PassoDoAviso } from "../src/loja-avisos";
 import { entrarNaEstacao } from "../src/estacao";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados } from "./apoio";
+import { erroDe } from "./ajudas";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 import { aparelhoFalso, decifrar, ServidorDePushFalso, type AparelhoFalso } from "./servidor-de-push-falso";
 
 const URL_TESTE = urlDoBancoDeTeste();
@@ -94,7 +94,6 @@ let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
 const NOME_DO_BAIRRO = `Bairro Avisos ${s}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const email = () => `avisos.${s}.${++n}@exemplo.com`;
 const DURANTE = { ERP_AMBIENTE: "desenvolvimento" } as const;
 /** O conteúdo do aviso sem os campos sorteados (`ref` e `etiqueta`): o que se procura de dado pessoal não pode bater por acaso no UUID. */
@@ -202,16 +201,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
-
 type Itens = { produtoId: number; quantidade: number }[];
 /** O "Pagar" pela loja (papel erp_loja), como a tela faz. */
 async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; segredoDaConta?: string; nomeDoCliente?: string; tel?: string }) {
@@ -220,7 +209,7 @@ async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaI
     receber: o.receber,
     ...(o.receber === "entrega" ? { bairroId, endereco: ENDERECO } : {}),
     itens: o.itens ?? [{ produtoId: burger, quantidade: 1 }],
-    cliente: { nome: o.nomeDoCliente ?? "Ana Maria Souza", telefone: o.tel ?? telefone() },
+    cliente: { nome: o.nomeDoCliente ?? "Ana Maria Souza", telefone: o.tel ?? telefoneDeTeste() },
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
@@ -287,7 +276,7 @@ const efeitos = async (pedidoId: number) =>
 async function novaConta() {
   const e = email();
   const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-  const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: "Bruna Cliente Sobrenome", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: "Bruna Cliente Sobrenome", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   const c = (await contaDaSessao(db, r.segredo))!;
   return { segredo: r.segredo, contaId: c.contaId, sessaoId: c.sessaoId };
@@ -488,7 +477,7 @@ describe("a inscrição (só com o toque e o link certo; a loja no papel restrit
 
 describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
   it("retirada: pago, em preparo e pronto para retirada, cifrados para o aparelho e assinados; conteúdo mínimo; depois a inscrição termina e os dados saem", async () => {
-    const tel = telefone();
+    const tel = telefoneDeTeste();
     const p = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 2 }, { produtoId: refri, quantidade: 1 }], tel });
     const { ref, aparelho } = await inscrever(p.segredo);
     // Antes de pagar, nada.
