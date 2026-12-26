@@ -310,7 +310,7 @@ export async function anotarNoPagar(c: CarrinhoNoPagar): Promise<(r: { link: str
 }
 
 const daChave = (chave: string) => gerados().find((x) => x.link !== null && x.chave === resumoCurto(chave));
-/** Esta chave já virou um pedido: não vai mais para o carrinho guardado (outra aba pode ainda estar com ela). */
+/** Esta chave já virou um pedido (outra aba pode ainda estar com ela). */
 export const chaveJaVirouPedido = (chave: string) => daChave(chave) !== undefined;
 /**
  * Esta chave já virou um pedido e o que está no carrinho mudou: o servidor recusaria ("já virou um pedido com outros dados"), e

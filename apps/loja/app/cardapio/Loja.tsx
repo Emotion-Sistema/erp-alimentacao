@@ -177,8 +177,7 @@ function guardar(c: Carrinho) {
   if (!podeGravar()) return;
   try {
     // Com a geração desta aba: se outra aba subiu a geração entre a conferência e esta gravação, a leitura descarta.
-    // A chave que já virou pedido não é guardada (esta aba pode estar com a de antes do "Pagar" feito em outra).
-    localStorage.setItem(GUARDADO, JSON.stringify({ ...c, chave: chaveJaVirouPedido(c.chave) ? novaChave() : c.chave, geracao: geracaoDaAba() }));
+    localStorage.setItem(GUARDADO, JSON.stringify({ ...c, geracao: geracaoDaAba() }));
   } catch {
     /* navegador sem memória (aba anônima): o carrinho vale só nesta visita */
   }

@@ -14,7 +14,7 @@ test.describe.configure({ mode: "serial" });
 // O IP de quem pede (atrás do proxy, como no servidor): sem ele, em produção, o "Pagar" fica indisponível.
 // Cada teste no seu (o "Pagar" e o "Simular pagamento" têm limite por minuto por IP).
 let ip = 0;
-test.beforeEach(({ context }) => context.setExtraHTTPHeaders({ "x-forwarded-for": `198.51.100.${120 + (++ip % 60)}` }));
+test.beforeEach(({ context }) => context.setExtraHTTPHeaders({ "x-forwarded-for": `198.51.100.${120 + ((test.info().workerIndex * 15 + ++ip) % 100)}` }));
 
 const desligarPagamento = () =>
   sql(`INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos, limite_por_faixa,
@@ -186,6 +186,9 @@ const porNoCarrinho = async (page: Page, nome: string) => {
   await produto(page, nome).getByRole("button", { name: `Adicionar ${nome}` }).click();
   await expect.poll(() => noCarrinho(page)).toContain(nome);
 };
+/** Um telefone por pedido: a loja limita os pedidos abertos de cada cliente, e estes testes deixam alguns sem pagar. */
+let telefones = 0;
+const telefoneDoTeste = () => `(32) 9${String((Date.now() % 9_000) + 1_000)}-${String((test.info().workerIndex * 100 + ++telefones) % 10_000).padStart(4, "0")}`;
 /** Paga (gera o Pix) o que está no carrinho, para retirar na loja, e devolve o link do pedido. */
 const gerarPix = async (page: Page) => {
   await page.goto(URL_LOJA + "/cardapio");
@@ -194,7 +197,7 @@ const gerarPix = async (page: Page) => {
   const nome = page.getByLabel("Seu nome");
   if (await nome.count()) {
     await nome.fill("Rute Carrinho");
-    await page.getByLabel("Telefone com DDD").fill("(32) 99999-0003");
+    await page.getByLabel("Telefone com DDD").fill(telefoneDoTeste());
   }
   await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
   await page.getByTestId("botao-pagar").click();
@@ -365,6 +368,32 @@ test("a resposta do Pagar se perde e a pessoa paga por Seus pedidos: o carrinho 
   const antes = quantosPedidos();
   await gerarPix(page);
   expect(quantosPedidos()).toBe(antes + 1);
+});
+
+test("um Pagar recusado e, com outro item, um Pagar sem resposta: o carrinho que virou pedido é o segundo, e sai", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrarComContaNova(page);
+  await porNoCarrinho(page, "Refrigerante lata");
+  await page.getByTestId("barra-do-carrinho").click();
+  await page.getByLabel("Retirar na loja").check();
+  await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  await page.route("**/api/loja/pedir", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ erro: "conflito", mensagem: "O preço mudou." }) }));
+  await page.getByTestId("botao-pagar").click();
+  await expect(page.getByTestId("aviso-pagar")).toContainText("O preço mudou.");
+  await page.unroute("**/api/loja/pedir");
+  await page.getByRole("button", { name: "Aumentar Refrigerante lata" }).click();
+  await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  let link = "";
+  await page.route("**/api/loja/pedir", async (r) => {
+    link = ((await (await r.fetch()).json()) as { acompanhar: string }).acompanhar;
+    await r.abort("internetdisconnected");
+  });
+  await page.getByTestId("botao-pagar").click();
+  await expect(page.getByTestId("aviso-pagar")).toContainText("Sem conexão");
+  await page.unroute("**/api/loja/pedir");
+  await pagarPorFora(page, link);
+  await abrirPorSeusPedidos(page);
+  await expect.poll(() => noCarrinho(page)).toBeNull();
 });
 
 test("Pedir de novo, ou esvaziar e montar igual, é outro carrinho: abrir o pedido já pago não o apaga", async ({ page }) => {
