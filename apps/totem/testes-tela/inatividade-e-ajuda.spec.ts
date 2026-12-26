@@ -61,7 +61,7 @@ async function confereChamar(page: Page, ondeEsta: string) {
   const b = page.getByRole("button", { name: "Chamar atendente" });
   await expect(b, `Chamar atendente em: ${ondeEsta}`).toBeVisible();
   await b.click();
-  // O primeiro toque avisa; os seguintes, com o chamado aberto (5 minutos), mostram "já chamamos" (migração 0159).
+  // O primeiro toque avisa; os seguintes, com o chamado aberto (5 minutos), mostram "já chamamos" (migração 0163).
   const j = page.getByRole("dialog", { name: /^(Já avisamos a equipe|A equipe já foi chamada)$/ });
   await expect(j).toBeVisible();
   await j.getByRole("button", { name: "Ok" }).click();

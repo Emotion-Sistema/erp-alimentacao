@@ -1,5 +1,5 @@
 /**
- * "Chamar atendente" do totem (decisão 0066, H25; migração 0159), contra o PostgreSQL de verdade e com os papéis de verdade:
+ * "Chamar atendente" do totem (decisão 0066, H25; migração 0163), contra o PostgreSQL de verdade e com os papéis de verdade:
  * o aparelho como `erp_totem` (permissoesDoTotem) e a gestão como `erp_app` (PERMISSOES_DAS_TABELAS). Cobre: o totem só cria
  * chamado (não lê nem grava a tabela nem os avisos; não marca "atendido"); o aviso vai ao atendente e ao supervisor da unidade
  * do totem, com o nome do totem, o horário e a tela, sem dado pessoal; um chamado aberto por totem (toque repetido e toques ao

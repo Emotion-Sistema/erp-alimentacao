@@ -974,7 +974,7 @@ os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo
 
 
 ## Adendo (26/12/2026): "Chamar atendente" avisa a equipe de verdade (H220 a H226, HIPÓTESES para o "ok")
-Construído na branch `feat/totem-chamar-atendente` (tarefa A5, migração **0159**), pelas regras de sempre. Antes, o botão só mostrava
+Construído na branch `feat/totem-chamar-atendente` (tarefa A5, migração **0163**), pelas regras de sempre. Antes, o botão só mostrava
 "Já avisamos a equipe" e a fonte real não mandava nada. Agora o toque vai ao servidor do totem (`POST /api/totem/chamar`, arquivo
 próprio `apps/totem/servidor/rotas-chamado.ts`: exigirTotem, origem conferida, corpo pequeno e limite por aparelho), que chama uma
 função estreita do banco (`totem_chamado_abrir`, SECURITY DEFINER, só do papel `erp_totem`, pelo resumo do token). A regra fica em
@@ -1004,5 +1004,5 @@ na central de alertas. Nenhum canal novo.
   travado; o "sem resposta" só fecha o que ainda está aberto, senão "já chamamos"); "Resolver" só enquanto o aviso vale (depois, a
   frase "Este chamado do totem já venceu (o turno acabou)..."); "sem resposta" só pelo sistema (o gatilho recusa da gestão); o
   horário do aviso no fuso da unidade.
-- **H226** Os chamados ficam para sempre (tabela `totem_chamado`, só encerra uma vez; a volta da 0159 é recusada com dados). A gestão
+- **H226** Os chamados ficam para sempre (tabela `totem_chamado`, só encerra uma vez; a volta da 0163 é recusada com dados). A gestão
   lê e só marca o atendido; o papel do totem não lê nem grava a tabela nem os avisos; o worker e a loja não leem.

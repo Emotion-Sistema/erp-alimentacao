@@ -280,7 +280,7 @@ export const RESOLVIDO_EM = sql`(CASE
 /**
  * Alerta que o próprio sistema resolveu (revisão do PR 440, B3): o "Totem sem sinal" (o alerta e os lembretes) cujo episódio
  * acabou, porque o totem voltou ou foi revogado. Devolve quando o episódio acabou (ou nulo). Também o "Chamar atendente" do
- * totem (migração 0159) encerrado: atendido por alguém da equipe ou fechado como "sem resposta" pelo chamado seguinte. O fato fica no episódio
+ * totem (migração 0163) encerrado: atendido por alguém da equipe ou fechado como "sem resposta" pelo chamado seguinte. O fato fica no episódio
  * (totem_sem_sinal, gravado uma vez pela vigia; nada se apaga, RC-17); o autor é o sistema. Usa o apelido `a` para aviso.
  */
 export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 'totem.sem_sinal'
@@ -374,7 +374,7 @@ export async function resolverAviso(db: Banco, ator: Ator | null, avisoId: numbe
         como === "acao" ? "Este alerta só sai da lista quando a ação for feita (conferir, recontar ou responder)." : "Este alerta de dinheiro sai com \"Dar ciência\", com a justificativa.",
       );
     if (linha.resolvido_em) return;
-    // "Chamar atendente" do totem (migração 0159): resolver o aviso é marcar o chamado como atendido (quem e quando), se o
+    // "Chamar atendente" do totem (migração 0163): resolver o aviso é marcar o chamado como atendido (quem e quando), se o
     // cargo pode atender e o chamado ainda está aberto. O aviso aparece resolvido para todos que o receberam.
     // Só enquanto o aviso vale (até o fim do turno em que nasceu): depois, ninguém marca "atendido" num chamado velho.
     if (linha.tipo === TIPO_DO_CHAMADO_DO_TOTEM) {

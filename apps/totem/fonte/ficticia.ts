@@ -134,7 +134,7 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
   let senha = 46;
   let qr: { id: string; criadoEm: number } | null = null;
   let conectada: { em: number; confirmada: boolean } | null = null;
-  /** O "Chamar atendente" aberto (como o do servidor, migração 0159). */
+  /** O "Chamar atendente" aberto (como o do servidor, migração 0163). */
   let chamadoEm: number | null = null;
   let fimDaConta: "vencido" | "desconectado" | null = null;
   let confirmacoes = 0;
@@ -317,7 +317,7 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
     },
 
     async chamarAtendente(): Promise<"chamado" | "ja_chamado"> {
-      // Como o servidor (migração 0159): um chamado vale 5 minutos; tocar de novo nesse tempo é "já chamamos".
+      // Como o servidor (migração 0163): um chamado vale 5 minutos; tocar de novo nesse tempo é "já chamamos".
       if (chamadoEm !== null && agora() - chamadoEm < 5 * 60_000) return "ja_chamado";
       chamadoEm = agora();
       return "chamado";

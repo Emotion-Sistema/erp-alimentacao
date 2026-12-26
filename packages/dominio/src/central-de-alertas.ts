@@ -179,7 +179,7 @@ async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDo
     ciencias(db, linhas.filter((l) => comoSaiDoAviso(l.tipo, l.natureza) === "ciencia").map((l) => l.id)),
   ]);
   const podeConferir = pode(cargo, "caixa.conferir");
-  // "Chamar atendente" do totem (migração 0159): quem atendeu (o nome), no lugar de "o sistema".
+  // "Chamar atendente" do totem (migração 0163): quem atendeu (o nome), no lugar de "o sistema".
   const chamados = await encerramentoDosChamados(
     db,
     unidadeId,

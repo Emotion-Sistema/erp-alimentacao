@@ -1,5 +1,5 @@
 /**
- * "Chamar atendente" do totem (decisão 0066, H25 e H27; migração 0159; hipóteses H220 a H226). Usa os avisos que já existem
+ * "Chamar atendente" do totem (decisão 0066, H25 e H27; migração 0163; hipóteses H220 a H226). Usa os avisos que já existem
  * (E05, decisão 0013): o aviso vai para os cargos de atendimento da unidade do totem, atendente e supervisor, por cargo
  * ativo, unidade e turno, e aparece no sino.
  *
@@ -25,7 +25,7 @@ import { validar } from "./validar";
 /** O tipo do aviso do chamado (catálogo da central de alertas). */
 export const TIPO_DO_CHAMADO_DO_TOTEM = "totem.chamado";
 
-/** As telas que a tela do totem pode mandar (as mesmas do CHECK da 0159). Outra coisa vira "sem tela", sem recusar o chamado. */
+/** As telas que a tela do totem pode mandar (as mesmas do CHECK da 0163). Outra coisa vira "sem tela", sem recusar o chamado. */
 export const TELAS_DO_CHAMADO = [
   "inicio", "mesa", "cardapio", "produto", "observacao", "pedido", "confirmarMesa", "nome",
   "pagamento", "pix", "pronto", "vencido", "devolucao", "cancelado", "semrede",

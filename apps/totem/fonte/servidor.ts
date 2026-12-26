@@ -579,7 +579,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async chamarAtendente(tela: string): Promise<"chamado" | "ja_chamado"> {
-      // H25 (migração 0159): avisa a equipe (atendente e supervisor da unidade, pelo sino). Com o chamado aberto, "já chamamos".
+      // H25 (migração 0163): avisa a equipe (atendente e supervisor da unidade, pelo sino). Com o chamado aberto, "já chamamos".
       return (await chamar<{ situacao: "chamado" | "ja_chamado" }>("chamar", { tela })).situacao === "ja_chamado" ? "ja_chamado" : "chamado";
     },
 

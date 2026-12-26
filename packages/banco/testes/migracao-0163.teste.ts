@@ -1,5 +1,5 @@
 /**
- * Migração 0159 ("Chamar atendente" do totem; decisão 0066, H25), com o executor de verdade, num banco só deste arquivo,
+ * Migração 0163 ("Chamar atendente" do totem; decisão 0066, H25), com o executor de verdade, num banco só deste arquivo,
  * apagado no fim: a ida cria a tabela dos chamados (nasce aberto, só é encerrado uma vez, com a hora do banco; nada se
  * apaga) e a função estreita do totem (SECURITY DEFINER, caminho de busca fixo, só para o erp_totem); a gestão lê e só marca
  * o "atendido"; o worker e a loja não leem; a volta sem dados tira tudo; ida de novo; com um chamado gravado, a volta é
@@ -9,22 +9,22 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, idaSoDela: ida } = bancoDaMigracao("0159");
+const { URL, q, idaSoDela: ida } = bancoDaMigracao("0163");
 
 const tabelas = async () => (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name = 'totem_chamado'")).map((x) => x.t);
 const funcoes = async () =>
   (await q<{ f: string }>("SELECT proname AS f FROM pg_proc WHERE proname IN ('totem_chamado_abrir', 'totem_chamado_so_encerra') ORDER BY 1")).map((x) => x.f);
 
-describe("migração 0159: chamar atendente pelo totem", () => {
+describe("migração 0163: chamar atendente pelo totem", () => {
   it("ida, volta sem dados, ida de novo, permissões e volta recusada com um chamado", { timeout: 120_000 }, async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     const unidade = (
-      await q<{ id: number }>(`WITH e AS (INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa Fictícia 0159', 'Fictícia') RETURNING id)
-        INSERT INTO unidade (empresa_id, nome) SELECT e.id, 'Unidade Fictícia 0159' FROM e RETURNING id`)
+      await q<{ id: number }>(`WITH e AS (INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa Fictícia 0163', 'Fictícia') RETURNING id)
+        INSERT INTO unidade (empresa_id, nome) SELECT e.id, 'Unidade Fictícia 0163' FROM e RETURNING id`)
     )[0]!.id;
-    const pessoa = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia.0159', 'x') RETURNING id"))[0]!.id;
-    const totem = (await q<{ id: number }>("INSERT INTO totem (unidade_id, nome, criado_por) VALUES ($1, 'Totem 0159', $2) RETURNING id", [unidade, pessoa]))[0]!.id;
+    const pessoa = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia.0163', 'x') RETURNING id"))[0]!.id;
+    const totem = (await q<{ id: number }>("INSERT INTO totem (unidade_id, nome, criado_por) VALUES ($1, 'Totem 0163', $2) RETURNING id", [unidade, pessoa]))[0]!.id;
     const codigo = (await q<{ id: string }>("INSERT INTO totem_codigo (totem_id, sal, resumo, criado_por) VALUES ($1, $2, $3, $4) RETURNING id", [totem, Buffer.alloc(16, 1), Buffer.alloc(32, 2), pessoa]))[0]!.id;
     const resumo = "cd".repeat(32);
     await q("UPDATE totem SET pareado_em = now(), pareado_por = $2, token_resumo = $3, codigo_id = $4 WHERE id = $1", [totem, pessoa, resumo, codigo]);
@@ -32,7 +32,7 @@ describe("migração 0159: chamar atendente pelo totem", () => {
     // 1. Ida, volta sem dados, ida de novo.
     await ida();
     expect(await tabelas()).toEqual(["totem_chamado"]);
-    expect(await reverterUltima(URL, calado)).toBe("0159");
+    expect(await reverterUltima(URL, calado)).toBe("0163");
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     await ida();
@@ -67,8 +67,8 @@ describe("migração 0159: chamar atendente pelo totem", () => {
     await expect(q("DELETE FROM totem_chamado")).rejects.toThrow(/só de inserção/);
     await expect(q("TRUNCATE totem_chamado")).rejects.toThrow();
 
-    // 4. Volta com um chamado: recusada; a 0159 continua aplicada.
-    await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0159 não volta/);
+    // 4. Volta com um chamado: recusada; a 0163 continua aplicada.
+    await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0163 não volta/);
     expect(await tabelas()).toEqual(["totem_chamado"]);
   });
 });

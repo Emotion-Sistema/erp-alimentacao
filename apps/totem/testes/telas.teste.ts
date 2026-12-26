@@ -34,7 +34,7 @@ const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
     rotas: ["cancelar", "cardapio", "conta", "contaConfirmacao", "contaConfirmacaoSituacao", "contaConfirmar", "contaQr", "contaSair", "pagamento", "pagar", "parear", "procurar", "revisar"],
     porta: "doTotem(",
   },
-  // "Chamar atendente" (PR A5, migração 0159). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco).
+  // "Chamar atendente" (PR A5, migração 0163). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco).
   "rotas-chamado.ts": { rotas: ["chamar"], porta: "exigirTotem(" },
 };
 /** Rotas sem a porta, com o motivo escrito no próprio arquivo (`noArquivo`) e na 0066. */

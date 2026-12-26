@@ -1,5 +1,5 @@
 /**
- * A rota do "Chamar atendente" (decisão 0066, H25; migração 0159). A regra fica no domínio (totem-chamado.ts); aqui só HTTP,
+ * A rota do "Chamar atendente" (decisão 0066, H25; migração 0163). A regra fica no domínio (totem-chamado.ts); aqui só HTTP,
  * como as outras rotas do totem (rotas.ts):
  *   - começa por `exigirTotem` com o token do cookie `__Host-erp_totem` (revogado, inventado ou de outra unidade: recusado e
  *     registrado); sem cookie nenhum, o limite por IP (o mesmo das outras rotas, `limitarSemTotem`) vem ANTES do banco e da
