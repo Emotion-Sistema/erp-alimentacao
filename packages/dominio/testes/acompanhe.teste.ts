@@ -22,6 +22,7 @@ import {
   cadastrarEstacao,
   chaveDoAcompanhe,
   CODIGO_DE_TESTE,
+  conferirChaveDoAcompanhe,
   conferirEstoque,
   enviarRodada,
   entregarRetirada,
@@ -166,7 +167,7 @@ describe("o link do Acompanhe (um por pedido, só o resumo no banco)", () => {
     expect(linhas[0]!.texto).not.toContain(Buffer.from(segredo, "base64url").toString("hex"));
     // O segredo sai do sal e da chave: outra chave (o cofre trocado) não refaz o mesmo link e não devolve um que não abre.
     expect(segredoDoAcompanhe(k, pedidoId, linhas[0]!.sal)).toBe(segredo);
-    expect(await linkDoAcompanhe(app, pedidoId, chaveDoAcompanhe(randomBytes(32)))).toBeNull();
+    expect(await linkDoAcompanhe(app, pedidoId, chaveDoAcompanhe({ ERP_CHAVE_ACOMPANHE: randomBytes(32).toString("base64") }))).toBeNull();
     expect(await linkDoAcompanhe(app, pedidoId)).toBe(segredo);
   });
 
@@ -321,6 +322,31 @@ describe("o vencimento (D8): 2 h depois do fim e no máximo até o fim do dia da
     for (const errado of [vencido.segredo, randomBytes(32).toString("base64url"), segredoCerto.slice(0, -2) + "zz", "curto", "", "x".repeat(500), "%00", null, 42, { a: 1 }])
       expect(await acompanhePublico(loja, errado)).toBeNull();
     expect(await ver(segredoCerto)).not.toBeNull();
+  });
+});
+
+describe("a chave do link (ERP_CHAVE_ACOMPANHE, só no cofre)", () => {
+  it("de mentira só nos testes e no desenvolvimento; fora deles, sem a chave ou com uma torta, nula e a partida recusa com erro claro", () => {
+    const valor = randomBytes(32).toString("base64");
+    expect(chaveDoAcompanhe({ NODE_ENV: "test" })).not.toBeNull();
+    expect(chaveDoAcompanhe({ ERP_AMBIENTE: "desenvolvimento" })).not.toBeNull();
+    for (const env of [{ NODE_ENV: "production" }, { ERP_AMBIENTE: "homologacao" }, { ERP_AMBIENTE: "treino" }, { ERP_AMBIENTE: "producao", NODE_ENV: "test" }]) {
+      expect(chaveDoAcompanhe(env), JSON.stringify(env)).toBeNull();
+      expect(() => conferirChaveDoAcompanhe(env)).toThrow(/ERP_CHAVE_ACOMPANHE vazia/);
+      expect(() => conferirChaveDoAcompanhe({ ...env, ERP_CHAVE_ACOMPANHE: "curta" })).toThrow(/32 bytes em base64/);
+      expect(() => conferirChaveDoAcompanhe({ ...env, ERP_CHAVE_ACOMPANHE: valor })).not.toThrow();
+    }
+    // A mensagem nunca leva o valor da chave.
+    try {
+      conferirChaveDoAcompanhe({ NODE_ENV: "production", ERP_CHAVE_ACOMPANHE: valor.slice(0, 20) });
+    } catch (e) {
+      expect((e as Error).message).not.toContain(valor.slice(0, 20));
+    }
+    // A mesma chave dá o mesmo link; outra chave, outro (e a chave das entregas não entra mais na conta).
+    const sal = randomBytes(16);
+    const k1 = chaveDoAcompanhe({ ERP_CHAVE_ACOMPANHE: valor, NODE_ENV: "production" })!;
+    expect(segredoDoAcompanhe(k1, 7, sal)).toBe(segredoDoAcompanhe(chaveDoAcompanhe({ ERP_CHAVE_ACOMPANHE: valor })!, 7, sal));
+    expect(segredoDoAcompanhe(k1, 7, sal)).not.toBe(segredoDoAcompanhe(k, 7, sal));
   });
 });
 

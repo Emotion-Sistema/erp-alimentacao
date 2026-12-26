@@ -37,6 +37,9 @@ process.env.ERP_CHAVE_SEGREDOS ||= CHAVE_DE_TESTE;
 // Código da entrega (E29 parte 2, decisão 0073): a chave própria das entregas, de mentira, a MESMA na gestão, na loja e nos
 // testes que gravam pelo domínio (o Saí feito por loja-acompanhar-dados.ts cria o código com ela).
 process.env.ERP_CHAVE_ENTREGA ||= Buffer.alloc(32, 4).toString("base64");
+// O link do "Acompanhe" (decisão 0076): a chave própria, de mentira, a MESMA na gestão (que dá o link) e nos programas de dados
+// que dão o link pelo domínio. A loja não a recebe (ela só confere o resumo do segredo).
+process.env.ERP_CHAVE_ACOMPANHE ||= Buffer.alloc(32, 6).toString("base64");
 // Avisos no celular (E28 parte 3, decisão 0071): um par de chaves do Web Push gerado NA HORA, a cada rodada (nunca o de um
 // servidor). Fica no ambiente do processo: os testes (outro processo, que herda o ambiente) usam o mesmo par. A loja recebe só
 // a pública; a privada fica com o teste, que faz o papel do worker (o worker não roda nos testes de tela).
@@ -100,6 +103,7 @@ export default defineConfig({
         ERP_SENHA_TOTEM: process.env.ERP_SENHA_TOTEM!,
         ERP_CHAVE_SEGREDOS: process.env.ERP_CHAVE_SEGREDOS! /* chave de mentira, só para teste */,
         ERP_CHAVE_ENTREGA: process.env.ERP_CHAVE_ENTREGA! /* chave de mentira, só para teste */,
+        ERP_CHAVE_ACOMPANHE: process.env.ERP_CHAVE_ACOMPANHE! /* chave de mentira, só para teste */,
         // Pix integrado (decisão 0043): o servidor de teste roda como a homologação, com o provedor de simulação.
         ERP_AMBIENTE: "homologacao",
         ERP_PIX_PROVEDOR: "simulador",

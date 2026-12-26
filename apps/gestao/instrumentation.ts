@@ -4,16 +4,19 @@
  *   do estoque no envio (ERP_ESPERA_ESTOQUE_MS; plano G3, PR 3): valor inválido e o servidor NÃO sobe (a mensagem diz o
  *   que fazer), em vez de cair na primeira rota que abrir o banco ou recusar todo envio.
  * - O endereço da gestão (ENDERECO_DA_GESTAO, decisão 0075): torto, o servidor NÃO sobe; sem ele, vale o Host pedido.
+ * - A chave do link do Acompanhe (ERP_CHAVE_ACOMPANHE, decisão 0076): a gestão dá o link do comprovante; sem a chave (ou
+ *   com uma torta), fora dos testes e do desenvolvimento, o servidor NÃO sobe.
  * - Ambiente de treino (E24, decisão 0050): com ERP_AMBIENTE=treino, confere que o banco é o de treino (nome e marca) e, se
  *   não for, para o servidor antes de atender alguém.
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { conexoesDoBanco, criarBanco, urlDoBanco } = await import("@erp/banco");
-  const { esperaDoEstoqueMs } = await import("@erp/dominio");
+  const { conferirChaveDoAcompanhe, esperaDoEstoqueMs } = await import("@erp/dominio");
   try {
     conexoesDoBanco();
     esperaDoEstoqueMs();
+    conferirChaveDoAcompanhe();
     // O endereço que o QR de liberação abre (decisão 0075, L-c): torto, a gestão não sobe.
     (await import("./src/servidor/endereco-da-gestao")).enderecoConfiguradoDaGestao();
   } catch (e) {

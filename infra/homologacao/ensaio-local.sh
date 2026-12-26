@@ -38,6 +38,7 @@ ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
 $(chaves_web_push)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
+ERP_CHAVE_ACOMPANHE=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
@@ -747,6 +748,9 @@ compose exec -T loja printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && falh
 # O aviso no celular do motoboy (E29 parte 4, decisão 0073): a gestão recebe só a pública (a mesma), nunca a privada.
 [ "$(compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PUBLICA 2>/dev/null)" = "$publica" ] || falha "a gestão não recebeu a chave pública do Web Push"
 compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && falha "a chave privada do Web Push chegou à gestão"
+# O link do "Acompanhe" (decisão 0076): a chave própria só na gestão (quem dá o link); a loja só confere o resumo e não a recebe.
+[ "$(compose exec -T gestao printenv ERP_CHAVE_ACOMPANHE 2>/dev/null)" = "$(grep '^ERP_CHAVE_ACOMPANHE=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "a gestão não recebeu a chave do Acompanhe"
+compose exec -T loja printenv ERP_CHAVE_ACOMPANHE >/dev/null 2>&1 && falha "a chave do Acompanhe chegou à loja"
 for _ in $(seq 1 30); do
   compose logs worker 2>/dev/null | grep -q "avisos no celular ligados" && break
   sleep 2

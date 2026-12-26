@@ -29,8 +29,18 @@ Fatos (lidos no código antes de construir):
 3. **O segredo do link.** Um por pedido, para sempre (`pedido_acompanhe`, chave = o pedido, só de inserção). Na primeira
    vez, o servidor sorteia um **sal** de 16 bytes; o segredo é o HMAC-SHA256 do pedido e do sal com uma chave do cofre (32
    bytes em base64url, 43 letras). O banco guarda **só o sal e o resumo SHA-256 do segredo**; o link não tem id.
-   - A chave do uso sai da chave das entregas (`ERP_CHAVE_ENTREGA`, que a loja e a gestão já têm no cofre) com um rótulo só
-     deste uso (`erp:acompanhe-link`), como o resumo do telefone da 0143. Sem chave nova no servidor.
+   - **Chave própria** (decisão do coordenador na revisão do PR 627, 26/12/2026): `ERP_CHAVE_ACOMPANHE` (32 bytes em
+     base64), só no cofre (na homologação e no treino, `segredos/erp.env` e `treino.env`, criadas pelo `atualizar.sh`, pelo
+     `preparar-servidor.sh` e pelo `treino.sh`; na produção, antes do ar, pela skill `publicar`). A chave do uso sai dela com
+     o rótulo `erp:acompanhe-link`. Fica **só com quem dá o link**: a gestão agora e o totem no PR 8. A loja só confere o
+     resumo do segredo (SHA-256, sem chave) e **não a recebe** (o ensaio da homologação confere). Motivo: o totem vai precisar
+     gerar o link, e a chave das entregas (que a loja e a gestão usam no código da entrega) não deve ir para o contêiner
+     público do totem.
+   - **Partida:** a gestão confere a chave ao ligar (`conferirChaveDoAcompanhe`, em `instrumentation.ts`); sem ela, ou com
+     uma que não tem 32 bytes, fora dos testes e do desenvolvimento, a gestão não sobe e o registro diz qual falta (nunca o
+     valor). O compose exige a variável (`:?`). Nos testes e no desenvolvimento, uma chave de mentira do código; nos testes
+     de tela e do treino, um valor de teste no próprio arquivo de configuração.
+   - Fora do kit de recuperação, de propósito: o servidor restaurado cria outra e só os links do dia deixam de abrir.
    - Quem tem a chave refaz o **mesmo** link a partir do sal: reimpressão do comprovante, reenvio à cozinha, a tela do totem
      perguntando de novo, dez pedidos de link ao mesmo tempo: sempre o mesmo, nunca dois. Uma cópia do banco sozinha não
      abre link nenhum.
@@ -65,15 +75,16 @@ Fatos (lidos no código antes de construir):
 - **Um link novo a cada pedido de link, com teto** (como o "Pagar" do app, `loja_pedido_link`): vários links para o mesmo
   pedido, contra o pedido de "não gerar dois em reenvio".
 - **Guardar o segredo no banco** (cifrado ou não): fica no banco e nos backups; a regra é guardar só o resumo.
-- **Chave nova no cofre** (`ERP_CHAVE_ACOMPANHE`): mais um segredo para cadastrar na homologação, no treino e na produção,
-  sem ganho real (o rótulo próprio já separa os usos).
+- **Reaproveitar a chave das entregas** (`ERP_CHAVE_ENTREGA`, com rótulo próprio; a primeira versão do PR 627): o totem
+  precisaria dela para dar o link, e ela abriria o código das entregas no contêiner público do totem.
 - **Mostrar o mesmo link do app** para o balcão e o totem: ele mostra nome, itens e valores (decisão 0068), e o QR vai num
   papel que fica na mesa.
 
 ## Consequências
 - O balcão, o totem e o app ganham um link curto e público, só com a senha e a situação. O QR (PRs 8 e 9) só precisa
   chamar `linkDoAcompanhe` e montar `<endereço da loja>/acompanhe/<segredo>`.
-- Trocar a `ERP_CHAVE_ENTREGA` também invalida os links do Acompanhe do dia (e os códigos de entrega na rua). Registrado.
+- Um segredo a mais no cofre (homologação, treino e produção). Trocar a `ERP_CHAVE_ACOMPANHE` só faz os links do dia
+  deixarem de abrir (o servidor não devolve um link que não abre).
 - Quem tem o link vê a senha e a situação do pedido (é como ter o comprovante na mão). Nada mais.
 - Reverter: volte o código; a tabela e as funções podem ficar. O `.down.sql` só volta em desenvolvimento e é recusado com
   algum link dado (RC-17).

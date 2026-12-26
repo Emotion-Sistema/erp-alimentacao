@@ -4,9 +4,9 @@
  * quantos estão na frente.
  *
  * - O segredo do link: o servidor sorteia um SAL (16 bytes) para o pedido e tira o segredo do sal e de uma chave do cofre
- *   (HMAC-SHA256, 32 bytes em base64url, 43 letras; a chave do uso sai da chave das entregas, ERP_CHAVE_ENTREGA, com um
- *   rótulo só deste uso, como o resumo do telefone da 0143). O banco guarda só o sal e o RESUMO SHA-256 do segredo
- *   (pedido_acompanhe); nenhum id no link. Uma cópia do banco sozinha não abre link nenhum.
+ *   (HMAC-SHA256, 32 bytes em base64url, 43 letras; a chave PRÓPRIA do Acompanhe, ERP_CHAVE_ACOMPANHE, só no cofre e só de
+ *   quem DÁ o link: a gestão e, no PR 8, o totem; a loja só confere o resumo e não a recebe). O banco guarda só o sal e o
+ *   RESUMO SHA-256 do segredo (pedido_acompanhe); nenhum id no link. Uma cópia do banco sozinha não abre link nenhum.
  * - UM link por pedido, para sempre: a primeira vez grava o sal (a chave é o pedido; dois pedidos de link ao mesmo tempo
  *   ficam com o mesmo); as outras refazem o MESMO segredo a partir do sal guardado. Reimpressão, reenvio à cozinha, a tela
  *   do totem perguntando de novo: o mesmo link, nunca dois.
@@ -21,7 +21,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
 import { ErroDeRegra } from "./erros";
-import { chaveDaEntrega } from "./entregas-codigo";
+import { permiteChaveDeMentira } from "./entregas-codigo";
 import { filaDoPedidoNaCozinha, lerEtapaDoPedido, type EtapaDoPedido, type FornecedorDeCenario } from "./loja-acompanhar";
 import { lerCenario } from "./estimativa";
 import { textoDaSenha } from "./pedidos-comum";
@@ -29,12 +29,38 @@ import type { AcompanhePublico, SituacaoDoAcompanhe } from "./acompanhe-comum";
 
 export * from "./acompanhe-comum";
 
-/** O rótulo da chave deste uso (nunca o mesmo do código da entrega nem do resumo do telefone). */
+/** O rótulo da chave do uso (a chave do cofre nunca assina nada direto). */
 const ROTULO = "erp:acompanhe-link";
 
-/** A chave do uso, tirada da chave das entregas (nula sem ela: aí não há link; o registro da chave já diz por quê). */
-export function chaveDoAcompanhe(k: Buffer | null = chaveDaEntrega()): Buffer | null {
+type AmbienteDaChave = Partial<Record<"ERP_CHAVE_ACOMPANHE" | "ERP_AMBIENTE" | "NODE_ENV", string>>;
+
+/**
+ * A chave do uso, tirada da chave própria do Acompanhe (ERP_CHAVE_ACOMPANHE: 32 bytes em base64, no cofre). Sem ela, só nos
+ * testes e no desenvolvimento, uma chave fixa de mentira (a mesma regra da chave das entregas). Em qualquer outro ambiente
+ * sem a chave, ou com uma que não tem 32 bytes: nula (não há link). Quem dá o link confere na partida
+ * (`conferirChaveDoAcompanhe`): sem ela, o servidor não sobe.
+ */
+export function chaveDoAcompanhe(env: AmbienteDaChave = process.env): Buffer | null {
+  const t = env.ERP_CHAVE_ACOMPANHE?.trim();
+  let k: Buffer | null = null;
+  if (t) {
+    const lida = Buffer.from(t, "base64");
+    k = lida.length === 32 ? lida : null;
+  } else if (permiteChaveDeMentira(env)) k = createHash("sha256").update("chave-do-acompanhe-de-desenvolvimento-nao-usar-em-producao").digest();
   return k ? createHmac("sha256", k).update(ROTULO, "utf8").digest() : null;
+}
+
+/**
+ * Na partida de quem DÁ o link (a gestão; no PR 8, o totem): sem a chave, ou com uma chave torta, erro claro e o servidor
+ * não sobe (nunca o valor da chave na mensagem).
+ */
+export function conferirChaveDoAcompanhe(env: AmbienteDaChave = process.env): void {
+  if (chaveDoAcompanhe(env)) return;
+  throw new Error(
+    env.ERP_CHAVE_ACOMPANHE?.trim()
+      ? "ERP_CHAVE_ACOMPANHE precisa ter 32 bytes em base64 (a chave do link do Acompanhe, decisão 0076)."
+      : "ERP_CHAVE_ACOMPANHE vazia: a chave do link do Acompanhe (decisão 0076) vem do cofre (na homologação, segredos/erp.env, criada pelo atualizar.sh).",
+  );
 }
 
 /** O segredo do link do pedido: HMAC da chave do uso sobre o pedido e o sal, em base64url (43 letras). */
@@ -75,7 +101,7 @@ export async function linkDoAcompanhe(db: Banco, pedidoId: number, chaveDoUso: B
   if (!timingSafeEqual(resumoDoAcompanhe(segredo), r.resumo)) {
     if (!avisou) {
       avisou = true;
-      console.error(JSON.stringify({ nivel: "erro", mensagem: "Acompanhe: a chave das entregas mudou depois de um link dado; os links de antes não abrem mais." }));
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "Acompanhe: a ERP_CHAVE_ACOMPANHE mudou depois de um link dado; os links de antes não abrem mais." }));
     }
     return null;
   }
