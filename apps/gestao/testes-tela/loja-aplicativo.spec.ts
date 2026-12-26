@@ -282,7 +282,7 @@ test("celular: o último endereço do convidado fica no aparelho, NÃO preenche 
   await adicionarXBacon(page);
   await verOPedido(page);
   await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-  await page.getByLabel("Rua").fill("Rua do Convidado Lembrado");
+  await page.getByLabel("Rua", { exact: true }).fill("Rua do Convidado Lembrado");
   await page.getByLabel("Número (ou S/N)").fill("808");
   await page.getByLabel("Complemento (opcional)").fill("Fundos");
   await page.getByLabel("Seu nome").fill("Lia Convidada");
@@ -299,7 +299,7 @@ test("celular: o último endereço do convidado fica no aparelho, NÃO preenche 
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await verOPedido(page);
   await expect(usarUltimo(page)).toHaveText("Usar o último endereço (bairro Centro (exemplo))");
-  await expect(page.getByLabel("Rua")).toHaveValue("");
+  await expect(page.getByLabel("Rua", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Número (ou S/N)")).toHaveValue("");
   await expect(page.getByLabel("Complemento (opcional)")).toHaveValue("");
   await expect(page.getByLabel("Bairro")).toHaveValue("");
@@ -309,7 +309,7 @@ test("celular: o último endereço do convidado fica no aparelho, NÃO preenche 
   await semEstouroDeLargura(page);
   // A pessoa toca: agora sim a rua aparece (e o botão sai).
   await usarUltimo(page).click();
-  await expect(page.getByLabel("Rua")).toHaveValue("Rua do Convidado Lembrado");
+  await expect(page.getByLabel("Rua", { exact: true })).toHaveValue("Rua do Convidado Lembrado");
   await expect(page.getByLabel("Número (ou S/N)")).toHaveValue("808");
   await expect(page.getByLabel("Complemento (opcional)")).toHaveValue("Fundos");
   await expect(page.getByLabel("Bairro")).toHaveValue(/\d+/);
@@ -335,7 +335,7 @@ test("celular: o último endereço do convidado fica no aparelho, NÃO preenche 
   await verOPedido(page);
   await expect(page.getByLabel("Bairro")).toBeVisible();
   await expect(usarUltimo(page)).toHaveCount(0);
-  await expect(page.getByLabel("Rua")).toHaveValue("");
+  await expect(page.getByLabel("Rua", { exact: true })).toHaveValue("");
 
   // Endereço de uma geração antiga (gravado junto com a saída de uma conta em outra aba): nem botão.
   await enderecoComIdade(page, "Rua de Antes da Saida", 0, "99");
@@ -343,7 +343,7 @@ test("celular: o último endereço do convidado fica no aparelho, NÃO preenche 
   await verOPedido(page);
   await expect(page.getByLabel("Bairro")).toBeVisible();
   await expect(usarUltimo(page)).toHaveCount(0);
-  await expect(page.getByLabel("Rua")).toHaveValue("");
+  await expect(page.getByLabel("Rua", { exact: true })).toHaveValue("");
 
   // De novo um endereço do convidado; uma conta entra neste aparelho e sai: o endereço sai junto (a geração sobe).
   await enderecoComIdade(page, "Rua Que Sai Com A Conta", 0);
@@ -355,7 +355,7 @@ test("celular: o último endereço do convidado fica no aparelho, NÃO preenche 
   await expect(page.getByTestId("quem-pede")).toContainText("pela sua conta");
   await expect(usarUltimo(page)).toHaveCount(0);
   await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-  await page.getByLabel("Rua").fill("Rua Da Conta No Servidor");
+  await page.getByLabel("Rua", { exact: true }).fill("Rua Da Conta No Servidor");
   await page.getByLabel("Número (ou S/N)").fill("909");
   await pagarNaTela(page);
   expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "null")?.rua, ENDERECO_DO_APARELHO)).toBe("Rua Que Sai Com A Conta");
@@ -363,7 +363,7 @@ test("celular: o último endereço do convidado fica no aparelho, NÃO preenche 
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await verOPedido(page);
   // A conta (logada, no aparelho dela) continua com o endereço preenchido pelo servidor.
-  await expect(page.getByLabel("Rua")).toHaveValue("Rua Da Conta No Servidor");
+  await expect(page.getByLabel("Rua", { exact: true })).toHaveValue("Rua Da Conta No Servidor");
   await page.goto(URL_LOJA + "/entrar");
   await page.getByRole("button", { name: "Sair deste aparelho" }).click();
   await expect(page.getByRole("heading", { name: "Entrar ou criar conta" })).toBeVisible();
@@ -371,7 +371,7 @@ test("celular: o último endereço do convidado fica no aparelho, NÃO preenche 
   await page.goto(URL_LOJA + "/cardapio");
   await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
   await verOPedido(page);
-  await expect(page.getByLabel("Rua")).toHaveValue("");
+  await expect(page.getByLabel("Rua", { exact: true })).toHaveValue("");
   await expect(usarUltimo(page)).toHaveCount(0);
 });
 
