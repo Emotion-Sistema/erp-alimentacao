@@ -274,4 +274,51 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
       expect(await total(carne)).toBe("0");
     }
   });
+
+  // Defeito 5 da faxina: sem tipo de produção a linha sai da área do item do estoque, e o preparo que nunca foi produzido ainda
+  // não tem item no estoque. A área ia vazia e o banco recusava o detalhamento (23514): a liberação não passava.
+  it("produto sem tipo de produção com preparo nunca produzido: sem liberar recusa; liberado, envia pela cozinha e registra a falta", async () => {
+    const sup = await pessoa("supervisor");
+    const insumo = (await salvarIngrediente(db, gerente, { nome: nome("Insumo do molho"), unidadeBase: "g", area: "cozinha" })).id;
+    const preparo = async () =>
+      (await salvarFicha(db, gerente, { tipo: "preparo", nome: nome("Molho nunca feito"), unidadeRendimento: "g", receita: { rende: "100", itens: [{ ingredienteId: insumo, quantidade: "100" }] } })).resumo.id;
+    const pronto = async (preparoId: number, quantidade: string) => {
+      const p = await salvarProduto(db, gerente, { nome: nome("Pronto"), categoriaId: cat, precoCentavos: 1000 });
+      await salvarFicha(db, gerente, { tipo: "produto", produtoId: p.id, receita: { rende: "1", itens: [{ preparoId, quantidade }] } });
+      return p.id;
+    };
+    const temItemNoEstoque = (preparoId: number) => conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_item WHERE preparo_id = ${preparoId}`);
+    const detalhamento = async (rodadaId: number) =>
+      (await sql`SELECT c.preparo_id, c.area, c.quantidade::text AS quantidade, c.exata, c.sem_baixa FROM pedido_item_consumo c JOIN pedido_item i ON i.id = c.pedido_item_id
+        WHERE i.rodada_id = ${rodadaId} ORDER BY c.id`.execute(db)).rows;
+
+    const molho = await preparo();
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: await pronto(molho, "10"), quantidade: 3 });
+    expect(await temItemNoEstoque(molho)).toBe(0);
+    const recusa = await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId }));
+    expect(recusa.message).toMatch(/^Não dá para enviar: sem saldo: ".*" \(precisa 30 g em Alimentos da cozinha\)\. O supervisor ou o gerente pode liberar com a senha\.$/);
+    // A recusa desfez tudo: o preparo continua sem item no estoque.
+    expect(await temItemNoEstoque(molho)).toBe(0);
+    const r = await enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: sup.login, senha: SENHA_DE_TESTE } });
+    expect(r.liberacao).toMatchObject({ usuarioId: sup.id });
+    expect(r.tickets).toEqual([]);
+    expect(await detalhamento(rodadaId)).toEqual([{ preparo_id: molho, area: "cozinha", quantidade: "30.0000", exata: "30/1", sem_baixa: null }]);
+    // Uma baixa só, sem saldo negativo: faltaram os 30 g, na área da cozinha. Reenviar não baixa de novo.
+    const mov = await sql<{ faltou: string }>`SELECT mi.faltou::text AS faltou FROM estoque_movimento_item mi JOIN estoque_item e ON e.id = mi.item_id
+      WHERE mi.movimento_id = ${r.movimentoId}::bigint AND e.preparo_id = ${molho}`.execute(db);
+    expect(mov.rows.map((x) => Number(x.faltou))).toEqual([30]);
+    expect((await sql<{ faltas: { area: string }[] }>`SELECT faltas FROM pedido_rodada_liberacao WHERE rodada_id = ${rodadaId}`.execute(db)).rows[0]!.faltas.map((f) => f.area)).toEqual(["cozinha"]);
+    expect((await estoqueDoItem(db, gerente, { preparoId: molho })).total).toBe("0");
+    expect(await enviarRodada(db, atendente, { pedidoId, rodadaId })).toMatchObject({ repetido: true, movimentoId: r.movimentoId });
+
+    // Quantidade que arredonda para zero (só detalhamento, nada a baixar): passa sem liberação, pelo mesmo motivo.
+    const tempero = await preparo();
+    const b = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const p2 = await salvarProduto(db, gerente, { nome: nome("Pronto"), categoriaId: cat, precoCentavos: 1000 });
+    await salvarFicha(db, gerente, { tipo: "produto", produtoId: p2.id, receita: { rende: "1000", itens: [{ preparoId: tempero, quantidade: "0.001" }] } });
+    const lb = await lancarItem(db, atendente, { pedidoId: b.pedidoId, produtoId: p2.id, quantidade: 1 });
+    expect((await enviarRodada(db, atendente, { pedidoId: b.pedidoId, rodadaId: lb.rodadaId })).movimentoId).toBeNull();
+    expect(await detalhamento(lb.rodadaId)).toEqual([{ preparo_id: tempero, area: "cozinha", quantidade: "0.0000", exata: "1/1000000", sem_baixa: null }]);
+  });
 });

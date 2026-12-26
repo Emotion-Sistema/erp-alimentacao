@@ -1024,11 +1024,14 @@ export async function soltarReserva(db: Banco, ator: Ator | null, dados: unknown
 
 const chaveDaRef = (r: { ingredienteId?: number; preparoId?: number }) => (r.ingredienteId !== undefined ? `i${r.ingredienteId}` : `p${r.preparoId}`);
 
-/** A área de cada item do estoque (a do ingrediente, ou a de preparo da ficha). */
+/**
+ * A área de cada item do estoque (a do ingrediente, ou a do preparo). Preparo que nunca foi produzido ainda não tem linha no
+ * estoque: "cozinha", a área em que ela nasce (como `areasPadrao` do estoque).
+ */
 async function areasDosItens(trx: Banco, refs: ItemDoConsumo[]): Promise<Map<string, AreaEstoque>> {
   const ings = refs.flatMap((r) => (r.ingredienteId !== undefined ? [r.ingredienteId] : []));
   const preps = refs.flatMap((r) => (r.preparoId !== undefined ? [r.preparoId] : []));
-  const m = new Map<string, AreaEstoque>();
+  const m = new Map<string, AreaEstoque>(preps.map((p) => [`p${p}`, "cozinha"]));
   if (ings.length) {
     const r = await sql<{ id: number; area: AreaEstoque }>`SELECT id, area_estoque AS area FROM ingrediente WHERE id = ANY(${ings}::int[])`.execute(trx);
     for (const x of r.rows) m.set(`i${x.id}`, x.area);
