@@ -89,30 +89,32 @@ type Atual = {
 };
 
 /**
- * Saldo livre do item na área (em uso e guardado; sem bloqueado, vencido nem "a receber"), as linhas e o estado.
+ * De cada item e área (sem repetir), numa leitura só: o saldo livre (em uso e guardado; sem bloqueado, vencido nem "a receber"),
+ * as linhas e o estado. Na ordem dos pares; nulo = o item não existe.
  * `dia` = o dia da loja em que o vencido é contado (nulo = hoje). O `s.quantidade > 0` deixa o banco usar o
  * índice parcial `estoque_saldo_item` (sem ele, percorre a tabela inteira com o item travado).
  */
-async function lerAtual(trx: Trx, itemId: number, area: AreaEstoque, dia: string | null): Promise<Atual | null> {
-  const r = await sql<Atual>`
-    SELECT coalesce(i.nome, f.nome) AS nome, coalesce(i.unidade_base, f.unidade_rendimento) AS unidade,
+async function lerAtuais(trx: Trx, pares: readonly ParParaReavaliar[], dia: string | null): Promise<(Atual | null)[]> {
+  const r = await sql<Atual & { ordem: number }>`
+    SELECT p.ordem::int AS ordem, coalesce(i.nome, f.nome) AS nome, coalesce(i.unidade_base, f.unidade_rendimento) AS unidade,
       coalesce(i.area_estoque, e.area_preparo) AS area_padrao, e.ingrediente_id, e.preparo_id,
       ln.saudavel::text AS saudavel, ln.emergencia::text AS emergencia, ln.abastecimento::text AS abastecimento,
       ln.aviso_guardado, (ln.item_id IS NOT NULL) AS tem_linha,
       st.situacao, st.usando_guardado, st.abastecer,
       coalesce((SELECT sum(s.quantidade) FROM estoque_saldo s JOIN estoque_lote l ON l.id = s.lote_id
-        WHERE s.item_id = e.id AND s.area = ${area} AND s.local = 'em_uso' AND s.quantidade > 0 AND NOT s.bloqueado
+        WHERE s.item_id = e.id AND s.area = p.area AND s.local = 'em_uso' AND s.quantidade > 0 AND NOT s.bloqueado
           AND coalesce(l.validade >= d.dia, true)), 0)::text AS em_uso,
       coalesce((SELECT sum(s.quantidade) FROM estoque_saldo s JOIN estoque_lote l ON l.id = s.lote_id
-        WHERE s.item_id = e.id AND s.area = ${area} AND s.local = 'guardado' AND s.quantidade > 0 AND NOT s.bloqueado
+        WHERE s.item_id = e.id AND s.area = p.area AND s.local = 'guardado' AND s.quantidade > 0 AND NOT s.bloqueado
           AND coalesce(l.validade >= d.dia, true)), 0)::text AS guardado,
       to_char(d.dia, 'YYYY-MM-DD') AS dia
-    FROM estoque_item e CROSS JOIN (SELECT coalesce(${dia}::date, hoje_na_loja()) AS dia) d
+    FROM unnest(${pares.map((p) => p.itemId)}::int[], ${pares.map((p) => p.area)}::text[]) WITH ORDINALITY AS p(item_id, area, ordem)
+    JOIN estoque_item e ON e.id = p.item_id CROSS JOIN (SELECT coalesce(${dia}::date, hoje_na_loja()) AS dia) d
     LEFT JOIN ingrediente i ON i.id = e.ingrediente_id LEFT JOIN ficha f ON f.id = e.preparo_id
-    LEFT JOIN estoque_linha ln ON ln.item_id = e.id AND ln.area = ${area}
-    LEFT JOIN estoque_reposicao_estado st ON st.item_id = e.id AND st.area = ${area}
-    WHERE e.id = ${itemId}`.execute(trx);
-  return r.rows[0] ?? null;
+    LEFT JOIN estoque_linha ln ON ln.item_id = e.id AND ln.area = p.area
+    LEFT JOIN estoque_reposicao_estado st ON st.item_id = e.id AND st.area = p.area`.execute(trx);
+  const achados = new Map(r.rows.map((x) => [x.ordem, x]));
+  return pares.map((_, k) => achados.get(k + 1) ?? null);
 }
 
 const nulo = (t: string | null) => (t === null ? null : q4DoBanco(t));
@@ -151,8 +153,10 @@ export async function avaliarReposicao(trx: Trx, pares: readonly ParParaReavalia
     }
     return unidadeId;
   };
-  for (const p of ordem) {
-    const a = await lerAtual(trx, p.itemId, p.area, dia);
+  const atuais = await lerAtuais(trx, ordem, dia);
+  const estados: { itemId: number; area: AreaEstoque; situacao: SituacaoDeReposicao; usando: boolean; abastecer: boolean; total: bigint; emUso: bigint; guardado: bigint; dia: string }[] = [];
+  for (const [k, p] of ordem.entries()) {
+    const a = atuais[k];
     if (!a) continue;
     if (!a.tem_linha && a.area_padrao !== p.area && a.situacao === null) continue;
     const linhas: Linhas = { saudavel: nulo(a.saudavel), emergencia: nulo(a.emergencia), abastecimento: nulo(a.abastecimento) };
@@ -271,14 +275,18 @@ export async function avaliarReposicao(trx: Trx, pares: readonly ParParaReavalia
       await evento("abastecer", antes.abastecer ? "sim" : "nao", abastecer ? "sim" : "nao", avisoId);
     }
 
-    await sql`
-      INSERT INTO estoque_reposicao_estado (item_id, area, situacao, usando_guardado, abastecer, quantidade, em_uso, guardado, dia, movimento_id, atualizado_em)
-      VALUES (${p.itemId}, ${p.area}, ${situacao}, ${usando}, ${abastecer}, ${textoQ4(total)}::numeric, ${textoQ4(emUso)}::numeric, ${textoQ4(guardado)}::numeric,
-        ${a.dia}::date, ${movimentoId}::bigint, clock_timestamp())
-      ON CONFLICT (item_id, area) DO UPDATE SET situacao = EXCLUDED.situacao, usando_guardado = EXCLUDED.usando_guardado, abastecer = EXCLUDED.abastecer,
-        quantidade = EXCLUDED.quantidade, em_uso = EXCLUDED.em_uso, guardado = EXCLUDED.guardado, dia = EXCLUDED.dia,
-        movimento_id = coalesce(EXCLUDED.movimento_id, estoque_reposicao_estado.movimento_id), atualizado_em = EXCLUDED.atualizado_em`.execute(trx);
+    estados.push({ itemId: p.itemId, area: p.area, situacao, usando, abastecer, total, emUso, guardado, dia: a.dia });
   }
+  if (!estados.length) return;
+  const coluna = <T>(valor: (e: (typeof estados)[number]) => T) => estados.map(valor);
+  await sql`
+    INSERT INTO estoque_reposicao_estado (item_id, area, situacao, usando_guardado, abastecer, quantidade, em_uso, guardado, dia, movimento_id, atualizado_em)
+    SELECT x.*, ${movimentoId}::bigint, clock_timestamp()
+    FROM unnest(${coluna((e) => e.itemId)}::int[], ${coluna((e) => e.area)}::text[], ${coluna((e) => e.situacao)}::text[], ${coluna((e) => e.usando)}::boolean[], ${coluna((e) => e.abastecer)}::boolean[],
+      ${coluna((e) => textoQ4(e.total))}::numeric[], ${coluna((e) => textoQ4(e.emUso))}::numeric[], ${coluna((e) => textoQ4(e.guardado))}::numeric[], ${coluna((e) => e.dia)}::date[]) AS x
+    ON CONFLICT (item_id, area) DO UPDATE SET situacao = EXCLUDED.situacao, usando_guardado = EXCLUDED.usando_guardado, abastecer = EXCLUDED.abastecer,
+      quantidade = EXCLUDED.quantidade, em_uso = EXCLUDED.em_uso, guardado = EXCLUDED.guardado, dia = EXCLUDED.dia,
+      movimento_id = coalesce(EXCLUDED.movimento_id, estoque_reposicao_estado.movimento_id), atualizado_em = EXCLUDED.atualizado_em`.execute(trx);
 }
 
 /**

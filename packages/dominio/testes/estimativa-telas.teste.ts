@@ -8,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  ErroDeRegra,
   abrirPedido,
   acompanharEstimativas,
   cadastrarEstacao,
@@ -28,6 +27,7 @@ import {
   verPedido,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -52,16 +52,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Uma loja só deste teste: os mesmos funcionários fictícios, trabalhando nela. */
 async function loja() {

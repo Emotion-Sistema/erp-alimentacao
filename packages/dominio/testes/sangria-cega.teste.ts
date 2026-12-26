@@ -15,7 +15,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  ErroDeRegra,
   SENHA_DE_TESTE,
   abrirCaixa,
   caixaDeAvisos,
@@ -61,6 +60,7 @@ import {
   type Ator,
 } from "../src/index";
 import { turnosDoDiaTodo } from "../src/semente";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, emCedulas, prepararDados, recontarEnvelopesDoCaixa } from "./apoio";
 
 let db: Banco;
@@ -78,15 +78,6 @@ const ch = () => `teste-cega-${sufixo}-${++n}`;
 const env = () => `C${Date.now().toString(36)}${++n}`.slice(-20);
 const sup = { login: `cega.sup.${sufixo}`, senha: SENHA_DE_TESTE };
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function novoCaixa(): Promise<Ator> {
   const login = `cega.cx.${sufixo}.${++n}`;

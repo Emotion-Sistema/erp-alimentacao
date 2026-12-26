@@ -9,7 +9,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  ErroDeRegra,
   ProvedorPixSimulado,
   SENHA_DE_TESTE,
   abrirCaixa,
@@ -55,6 +54,7 @@ import {
   type Ator,
   type LinhaDoLancamento,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, recontarEnvelopesDoCaixa, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -76,16 +76,6 @@ const ana = { login: `fin.ana.${sufixo}`, senha: SENHA_DE_TESTE };
 let anaId: number;
 /** Pedidos criados aqui: encerrados no fim, para não pesar nos outros arquivos (a produção lê os abertos em lotes de 200). */
 const criados: number[] = [];
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Caixa novo com o caixa aberto num terminal novo (fundo de R$ 100,00). */
 async function caixaAberto(): Promise<{ ator: Ator; sessaoId: number }> {

@@ -6,7 +6,7 @@ import { QUANDO } from "./ajudas";
  * verdade no que a tela depende: a mesma chave devolve a mesma cobrança aberta e é recusada depois que ela acaba; cancelar
  * uma cobrança já paga é recusado. (As regras de verdade estão nos testes com o PostgreSQL.)
  */
-type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido"; noBanco: "aberta" | "paga"; valor: number };
+type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido"; noBanco: "aberta" | "paga"; valor: number; pontos: number };
 const QR = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 const VENCE_EM = new Date(Date.parse(QUANDO.noite) + 15 * 60_000).toISOString();
 const pedidoDe = (corpo: Record<string, unknown>) => JSON.stringify([corpo.modo, corpo.itens, corpo.premios ?? []]);
@@ -20,6 +20,10 @@ export class ServidorImitado {
   /** A conta do app no servidor: o celular "conecta" quando o teste muda aqui; o "Sou eu" confirma e o sair apaga. */
   /** O banco não gera o Pix: o pedido foi gravado e cancelado, e a confirmação do celular já foi usada. */
   semPix = false;
+  /** O estoque ocupado além da espera: recusado sem gastar nada, uma vez. */
+  estoqueOcupado = false;
+  /** Segura o "pagar" antes de o servidor conferir, até soltar. */
+  segurarChegada: Promise<void> | null = null;
   /** O preço do Cheddar agora (o cardápio que a tela já leu não muda). */
   preco = 3000;
   conta: { primeiroNome: string; pontos: number; confirmada: boolean } | null = null;
@@ -72,7 +76,8 @@ export class ServidorImitado {
     return {
       total: subtotal - (autorizada ? 150 : 0),
       impedimentos: semConta ? ["Para trocar pontos, conecte a sua conta do Clube pelo \"Tenho o app\"."] : premios.length && !autorizada ? ["Para trocar pontos, confirme no seu celular (ou tire o prêmio do pedido)."] : [],
-      conta: { saldo: 300, desconto: { tipo: "clube", texto: "Clube (5% no app)", centavos: 150 }, premios, disponiveis: [PREMIO], resgatePontos: premios.length * 100, autorizada, precisaConfirmar: !autorizada },
+      // Os pontos da troca saem no Pagar e voltam se a cobrança acabar sem pagamento.
+      conta: { saldo: 300 - this.cobrancas.reduce((t, c) => t + (c.estado === "aguardando" || c.estado === "pago" ? c.pontos : 0), 0), desconto: { tipo: "clube", texto: "Clube (5% no app)", centavos: 150 }, premios, disponiveis: [PREMIO], resgatePontos: premios.length * 100, autorizada, precisaConfirmar: !autorizada },
     };
   }
 
@@ -122,6 +127,11 @@ export class ServidorImitado {
       });
     }
     if (rota === "pagar") {
+      await this.segurarChegada;
+      if (this.estoqueOcupado) {
+        this.estoqueOcupado = false;
+        return erro(409, "Muitos pedidos ao mesmo tempo com este item. Toque em Pagar de novo.");
+      }
       let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
       if (c && c.estado !== "aguardando") return erro(409, "Este pedido já foi feito. Recomece o pedido.");
       const conf = this.confirmacoes.find((x) => x.id === corpo!.autorizacaoId);
@@ -133,7 +143,7 @@ export class ServidorImitado {
       if (!c && total !== corpo!.totalVistoCentavos) return erro(409, `O total mudou para R$ ${(total / 100).toFixed(2).replace(".", ",")}. Confira o pedido e toque em Pagar de novo.`);
       if (!c && conf) conf.estado = "usada";
       if (!c && this.semPix) return erro(409, "Não deu para gerar o Pix agora e nada foi cobrado. Tente de novo em instantes.");
-      if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos) }));
+      if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos), pontos: 100 * ((corpo!.premios as unknown[] | undefined) ?? []).length }));
       await this.segurarPagar;
       if (this.perderPagar) return r.abort();
       return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: VENCE_EM, qrImagem: QR });

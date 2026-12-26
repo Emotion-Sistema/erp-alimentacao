@@ -47,6 +47,32 @@ test.describe("painel (TV)", () => {
       await expect(page.getByRole("region", { name: "Pronto", exact: true }).locator(".senha-tv").first()).toBeVisible();
       await foto(page, `t4-06-painel-ajuste-${nome}`);
     });
+  // Ideia 28 (PR 5b): o símbolo do balcão (051 e 052) e o botão "Ligar som", antes e depois do toque.
+  test("painel: balcão e som", async ({ page }) => {
+    await page.clock.install({ time: new Date(QUANDO.noite) });
+    await page.goto("/painel");
+    await expect(page.getByRole("button", { name: "Ligar som" })).toBeVisible();
+    await page.clock.fastForward(31_000);
+    await expect(page.getByRole("region", { name: "Preparando" }).locator('[data-senha="052"]')).toBeVisible();
+    await foto(page, "t4-07-painel-balcao-preparando");
+    await page.getByRole("button", { name: "Ligar som" }).click();
+    await expect(page.getByRole("button", { name: "Ligar som" })).toHaveCount(0);
+    await page.clock.fastForward(87_000);
+    await page.clock.fastForward(3_000);
+    await expect(page.getByRole("region", { name: "Pronto", exact: true }).locator('[data-senha="052"]')).toBeVisible();
+    await foto(page, "t4-08-painel-balcao-pronto-som-ligado");
+  });
+  // Outros tamanhos de TV (a tela é desenhada em 1920 x 1080 e encaixa por escala): HD e 4K.
+  for (const [nome, width, height] of [["hd-1280x720", 1280, 720], ["4k-3840x2160", 3840, 2160]] as const)
+    test(`painel: balcão na TV ${nome}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.clock.install({ time: new Date(QUANDO.noite) });
+      await page.goto("/painel");
+      await page.clock.fastForward(118_000);
+      await page.clock.fastForward(3_000);
+      await expect(page.getByRole("region", { name: "Pronto", exact: true }).locator('[data-senha="052"]')).toBeVisible();
+      await foto(page, `t4-09-painel-balcao-${nome}`);
+    });
   test("painel cheio", async ({ page }) => {
     await page.clock.install({ time: new Date(QUANDO.noite) });
     await page.goto("/painel?simular=cheio");

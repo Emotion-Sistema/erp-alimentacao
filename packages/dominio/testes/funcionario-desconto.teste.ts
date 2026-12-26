@@ -65,7 +65,8 @@ import {
   type Ator,
   type Cargo,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, cargoDeDadoAntigo, codigoAgora, prepararDados, segredoDoTeste, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import { erroDe } from "./ajudas";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, cargoDeDadoAntigo, codigoAgora, prepararDados, segredoDoTeste, zerarJanelaDoCodigoDaLoja, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 /** Outra conexão: quem desliga a chave enquanto o "Pagar" está no meio. */
@@ -89,18 +90,7 @@ const nome = (b: string) => `${b} ${s} ${++n}`;
 const ch = () => `desc-func-${s}-${++n}`;
 const negado = /permission denied|permissão negada/;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const origem = { ip: null };
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Um funcionário novo deste arquivo (o dono cria qualquer cargo); devolve o id e o login. */
 async function funcionario(cargo: Cargo = "atendente") {
@@ -118,7 +108,7 @@ const historico = async (usuarioId: number) =>
 async function novaConta() {
   const email = `desc.${s}.${++n}@exemplo.com`;
   const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
-  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `Cliente desconto ${s}`, telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: `Cliente desconto ${s}`, telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   return { segredo: r.segredo, contaId: (await contaDaSessao(loja, r.segredo))!.contaId };
 }

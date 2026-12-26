@@ -24,6 +24,7 @@ import {
   type ResultadoDaSorveteria,
 } from "../src/index";
 import { hojeDaLoja } from "../src/sorveteria-leitura";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -59,16 +60,6 @@ const corpo = (dia: string, f: Formas, atendimentos: number, extra: Record<strin
   versaoVista: 0,
   ...extra,
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 const origemId = (dia: string) => `${unidadeId}-${dia}`;
 const versoes = async (dia: string) =>

@@ -1273,19 +1273,35 @@ export async function salvarLimiteDeCusto(db: Banco, ator: Ator | null, dados: u
  * arredondar depois de multiplicar pela quantidade vendida). Recusa ficha desligada, alvo fora do
  * cardápio e ficha com pendência. Quem chama já conferiu a permissão.
  */
-export async function consumoDaFicha(
-  db: Banco,
-  fichaId: number,
-): Promise<{ fichaId: number; versaoId: number; consumo: AnaliseDaFicha["consumoDireto"] }> {
-  const { fichas, ingredientes, linhas } = await carregarParaConta(db, [fichaId]);
-  const l = linhas.get(fichaId);
-  if (!l) throw new ErroDeRegra("nao_encontrado", "Ficha não encontrada.");
-  if (!l.ativo) throw new ErroDeRegra("conflito", "A ficha está desligada.");
-  if (l.tipo !== "preparo" && (await precosDosAlvos(db, [l])).fora.has(l.id))
-    throw new ErroDeRegra("conflito", "O item desta ficha saiu do cardápio.");
-  const a = analisarFichas(fichas, ingredientes, [fichaId]).get(fichaId)!;
-  if (!a.completa || !l.versaoAtualId) throw new ErroDeRegra("conflito", `A ficha tem pendências: ${a.pendencias.map((p) => p.texto).join(" ")}`);
-  return { fichaId, versaoId: l.versaoAtualId, consumo: a.consumoDireto };
+export async function consumoDaFicha(db: Banco, fichaId: number): Promise<ConsumoDaFicha> {
+  const r = (await consumosDasFichas(db, [fichaId])).get(fichaId)!;
+  if (r instanceof ErroDeRegra) throw r;
+  return r;
+}
+
+export type ConsumoDaFicha = { fichaId: number; versaoId: number; consumo: AnaliseDaFicha["consumoDireto"] };
+
+/**
+ * `consumoDaFicha` de várias fichas, lendo o banco uma vez só (o envio à cozinha). A ficha recusada vem com o erro dela (o mesmo
+ * de `consumoDaFicha`) e não derruba as outras: quem chama decide.
+ */
+export async function consumosDasFichas(db: Banco, ids: readonly number[]): Promise<Map<number, ConsumoDaFicha | ErroDeRegra>> {
+  const unicos = [...new Set(ids)];
+  if (!unicos.length) return new Map();
+  const { fichas, ingredientes, linhas } = await carregarParaConta(db, unicos);
+  const doCardapio = unicos.flatMap((id) => linhas.get(id) ?? []).filter((l) => l.ativo && l.tipo !== "preparo");
+  const { fora } = await precosDosAlvos(db, doCardapio);
+  const analises = analisarFichas(fichas, ingredientes, unicos);
+  const conferir = (fichaId: number): ConsumoDaFicha | ErroDeRegra => {
+    const l = linhas.get(fichaId);
+    if (!l) return new ErroDeRegra("nao_encontrado", "Ficha não encontrada.");
+    if (!l.ativo) return new ErroDeRegra("conflito", "A ficha está desligada.");
+    if (fora.has(l.id)) return new ErroDeRegra("conflito", "O item desta ficha saiu do cardápio.");
+    const a = analises.get(fichaId)!;
+    if (!a.completa || !l.versaoAtualId) return new ErroDeRegra("conflito", `A ficha tem pendências: ${a.pendencias.map((p) => p.texto).join(" ")}`);
+    return { fichaId, versaoId: l.versaoAtualId, consumo: a.consumoDireto };
+  };
+  return new Map(unicos.map((id) => [id, conferir(id)]));
 }
 
 /**

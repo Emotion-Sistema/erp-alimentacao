@@ -16,7 +16,6 @@ import {
   desfazerToque,
   enviarPeloElevador,
   enviarRodada,
-  ErroDeRegra,
   escolherTelaDaEstacao,
   filaDaTela,
   lancarItem,
@@ -32,6 +31,7 @@ import {
   verPedido,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, ninguemNosTablets, prepararDados } from "./apoio";
 import { entrarNaEstacao } from "../src/estacao";
 import { hashToken } from "../src/sessao";
@@ -70,16 +70,6 @@ afterAll(async () => {
   for (const u of (await sql<{ id: number }>`SELECT id FROM unidade`.execute(db)).rows) await ninguemNosTablets(db, u.id);
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Um tablet novo com a tela escolhida e uma pessoa ativa (a cozinheira, salvo outra). */
 async function tablet(tela: "tudo" | "geral" | "tipos" | "elevador", tipos: number[] = [], quem: number | null = coz) {
@@ -172,6 +162,27 @@ describe("situações do item (critérios 2, 3 e 10)", () => {
       { situacao: "preparo", por: coz, estacao_id: t.id, prazo_s: 600 },
       { situacao: "pronto", por: coz, estacao_id: t.id, prazo_s: null },
     ]);
+  });
+
+  it("o cartão diz a mesa pelo número que a loja deu (e o apelido); balcão e retirada, pelo nome", async () => {
+    // Uma unidade só deste teste: as mesas da loja podem estar ocupadas por outros arquivos.
+    const empresa = await db.selectFrom("empresa").select("id").executeTakeFirstOrThrow();
+    const unidade = (await db.insertInto("unidade").values({ empresa_id: empresa.id, nome: `Mesas ${sufixo}` }).returning("id").executeTakeFirstOrThrow()).id;
+    const token = `token-mesas-${sufixo}-${randomUUID()}`;
+    await db.insertInto("estacao").values({ unidade_id: unidade, nome: nome("Tablet M"), token_hash: hashToken(token), criada_por: gerente.usuarioId }).execute();
+    await db.insertInto("mesa_numero").values({ unidade_id: unidade, codigo: "m7", numero: 42, atualizado_por: gerente.usuarioId }).execute();
+    const produto = (await salvarProduto(db, gerente, { nome: nome("Burger"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+    // Direto no banco: a abertura pela tela é da unidade de quem está dentro.
+    for (const [tipo, mesa, quem] of [["mesa", "m7", null], ["mesa", "m9", null], ["balcao", null, "Ana Teste"], ["retirada", null, null]] as const) {
+      const pedido = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, mesa, nome, aberto_por) VALUES (${unidade}, ${tipo}, ${mesa}, ${quem}, ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+      const rodada = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pedido}, 1, ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+      const item = (await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por) VALUES (${rodada}, ${produto}, 1, ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+      const ticket = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodada}, ${chapa}) RETURNING id`.execute(db)).rows[0]!.id;
+      await sql`INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao) VALUES (${ticket}, ${item}, ${produto}, 1, 'Burger')`.execute(db);
+    }
+    const cartoes = (await filaDaTela(db, token)).cartoes;
+    const retirada = cartoes.at(-1)!.pedidoId;
+    expect(cartoes.map((c) => c.rotulo)).toEqual(["Mesa 42", "Mesa 9 (Mesão)", "Balcão: Ana Teste", `Retirada ${retirada}`]);
   });
 
   it("tablet que desliga e volta: o relógio do preparo continua de onde estava (hora e prazo do banco)", async () => {

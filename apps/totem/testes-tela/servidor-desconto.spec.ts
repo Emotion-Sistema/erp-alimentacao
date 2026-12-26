@@ -40,6 +40,10 @@ async function seguir(page: Page) {
   await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByRole("button", { name: "Pular, só a senha" }).click();
 }
+const aoSeuPedido = async (page: Page) => {
+  await page.getByRole("button", { name: "‹ Voltar", exact: true }).click();
+  await page.getByRole("button", { name: "‹ Voltar ao pedido" }).click();
+};
 async function confirmar(s: ServidorImitado, comDesconto = "R$ 28,50") {
   await bloco(s.page).getByRole("button", { name: "Confirmar no celular" }).click();
   await expect(s.page.getByTestId("digitos-do-totem")).toHaveText("47");
@@ -172,6 +176,102 @@ test("o Pix não sai com a confirmação já usada: volta ao pedido para confirm
   s.semPix = false;
   await confirmar(s);
   await seguir(page);
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(page.locator(".pix-valor")).toHaveText("R$ 28,50");
+});
+
+test("o Pix com desconto vence, a conta sai pelo celular e a pessoa toca em Gerar novo Pix: vê o preço cheio e o motivo antes de cobrar", async ({ page }) => {
+  const s = await comAna(page);
+  await confirmar(s);
+  await seguir(page);
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(page.locator(".pix-valor")).toHaveText("R$ 28,50");
+  s.cobrancas[0]!.estado = "vencido";
+  await s.passar(3_000);
+  await expect(s.tela("O tempo do Pix acabou")).toBeVisible();
+  s.conta = null;
+  await s.passar(6_000);
+  await page.getByRole("button", { name: "Gerar novo Pix" }).click();
+  await expect(s.tela("Seu pedido")).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Sua conta do app saiu deste totem, e o total mudou para R$ 30,00. Confira o pedido antes de pagar." })).toBeVisible();
+  await expect(total(page)).toHaveText("R$ 30,00");
+  expect(s.cobrancas).toHaveLength(1);
+  await seguir(page);
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(page.locator(".pix-valor")).toHaveText("R$ 30,00");
+});
+
+test("esperando a cobrança de antes, a conta sai e o total muda: não cobra sozinho o valor novo", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  s.clube = true;
+  await s.abrir();
+  await s.irAoPix();
+  s.pagarNoBanco({ confirmar: false });
+  s.falhasDaSituacao = 1;
+  await s.reiniciar();
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await entrar(s, "Ana");
+  await page.getByRole("button", { name: /^Levar/ }).click();
+  await page.locator(".produto", { hasText: "Cheddar" }).first().click();
+  await page.getByRole("button", { name: /^Adicionar · / }).click();
+  await page.getByRole("button", { name: /Ver pedido/ }).click();
+  await confirmar(s);
+  await seguir(page);
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "conferindo o pagamento de um pedido anterior" })).toBeVisible();
+  s.conta = null;
+  await s.passar(6_000);
+  s.cobrancas[0]!.estado = "vencido";
+  await s.passar(6_000);
+  await expect(s.tela("Seu pedido")).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "o total mudou para R$ 30,00" })).toBeVisible();
+  expect(s.cobrancas).toHaveLength(1);
+});
+
+test("o pedido muda com o Pagar no caminho: a cobrança velha é cancelada, e o saldo volta na tela", async ({ page }) => {
+  const s = await comAna(page);
+  await premio(page).click();
+  await confirmar(s);
+  await seguir(page);
+  let soltar = () => {};
+  s.segurarPagar = new Promise<void>((ok) => (soltar = ok));
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect.poll(() => s.abertas().length).toBe(1);
+  await aoSeuPedido(page);
+  await page.getByRole("button", { name: "Mais", exact: true }).click();
+  await expect(bloco(page)).toContainText("você tem 200 pontos");
+  soltar();
+  await expect.poll(() => s.cobrancas[0]!.estado).toBe("cancelado");
+  await expect(bloco(page)).toContainText("você tem 300 pontos");
+});
+
+test("a recusa atrasada do Pagar velho não apaga a confirmação já feita do pedido novo", async ({ page }) => {
+  const s = await comAna(page);
+  await confirmar(s);
+  await seguir(page);
+  let soltar = () => {};
+  s.segurarChegada = new Promise<void>((ok) => (soltar = ok));
+  s.preco = 4000;
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await aoSeuPedido(page);
+  await page.getByRole("button", { name: "Mais", exact: true }).click();
+  await expect(total(page)).toHaveText("R$ 80,00");
+  await confirmar(s, "R$ 78,50");
+  soltar();
+  await page.waitForTimeout(500);
+  await expect(bloco(page)).toContainText("Confirmado no seu celular");
+  await expect(total(page)).toHaveText("R$ 78,50");
+  await expect(page.locator(".aviso[role=alert]")).toHaveCount(0);
+});
+
+test("estoque ocupado no Pagar: nada foi gasto, a confirmação continua valendo e o toque seguinte cobra o mesmo valor", async ({ page }) => {
+  const s = await comAna(page);
+  await confirmar(s);
+  await seguir(page);
+  s.estoqueOcupado = true;
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Toque em Pagar de novo" })).toBeVisible();
+  await expect(s.tela("Como você quer pagar?")).toBeVisible();
   await page.getByRole("button", { name: /^Pix/ }).click();
   await expect(page.locator(".pix-valor")).toHaveText("R$ 28,50");
 });

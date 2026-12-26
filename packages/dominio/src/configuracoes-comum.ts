@@ -9,10 +9,10 @@
 import type { IconeDoMenu } from "./aplicativos";
 import { CARGOS, NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes";
 
-export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "motoboys", "totens", "fiscal"] as const;
+export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "motoboys", "totens", "aparelhos", "fiscal"] as const;
 export type CodigoDaSecao = (typeof CODIGOS_DAS_SECOES)[number];
 
-export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "fiscal"] as const;
+export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "aparelhos", "fiscal"] as const;
 export type CodigoDaTela = (typeof CODIGOS_DAS_TELAS)[number];
 
 export type TelaDeConfiguracao = {
@@ -87,6 +87,15 @@ export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
     nome: "Totens",
     icone: "tablet",
     telas: [{ codigo: "totens", nome: "Totens de autoatendimento", caminhoAntigo: null, acao: "totens.gerenciar" }],
+  },
+  {
+    // Aparelho liberado pelo QR do sócio (decisão 0075): a lista dos aparelhos que entram na gestão, revogar, a chave "Exigir
+    // aparelho liberado" e o QR para liberar um aparelho novo. Nasceu aqui, sem endereço antigo. Só quem gerencia os
+    // aparelhos (aparelhos.gerenciar: sócios, administrador e programador; H2 aprovada em 26/12/2026) vê a seção.
+    codigo: "aparelhos",
+    nome: "Aparelhos",
+    icone: "escudo",
+    telas: [{ codigo: "aparelhos", nome: "Aparelhos liberados", caminhoAntigo: null, acao: "aparelhos.gerenciar" }],
   },
   {
     // Configuração fiscal da loja (E20 parte 1, decisão 0048): nasceu aqui, sem endereço antigo. Só quem muda

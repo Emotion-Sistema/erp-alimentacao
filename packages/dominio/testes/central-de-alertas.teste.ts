@@ -44,6 +44,7 @@ import {
   type CartaoDeAlerta,
 } from "../src/index";
 import { turnosDoDiaTodo } from "../src/semente";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -69,16 +70,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("Era para dar erro.");
-}
 
 /** Uma loja só deste teste, com turnos o dia todo. */
 async function loja(): Promise<number> {

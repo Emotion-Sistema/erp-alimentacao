@@ -12,10 +12,10 @@ Hoje, barra de baixo fixa no celular, situações com palavra e **4 modelos de t
 ## Receita
 1. **Escolha o modelo** da tela (o inventário da decisão 0042 diz qual): lista padrão, gaveta,
    configurações num lugar só ou painel. Abra a imagem aprovada mais parecida e copie a disposição.
-2. **Item de menu, nos dois catálogos quando valer:**
-   - menu agrupado: `packages/dominio/src/menu-da-gestao.ts`, no grupo certo, com a **mesma ação** que a
+2. **Item de menu, num catálogo só:** aba nova da Gestão se escreve apenas no menu agrupado.
+   - menu agrupado (o aplicativo Gestão vem dele sozinho): `packages/dominio/src/menu-da-gestao.ts`, no grupo certo, com a **mesma ação** que a
      página confere, `icone` e, se o nome for longo, `curto`;
-   - aplicativo de função (caixa, atendente, cozinha, motoboy, financeiro, contador):
+   - só se um aplicativo de função também usa a tela (caixa, atendente, cozinha, motoboy, financeiro, contador):
      `packages/dominio/src/aplicativos.ts`.
    Nunca menu próprio na tela. Nenhum endereço novo para tela que já existe.
 3. **Inventário:** tela nova (page.tsx) ganha linha na tabela da decisão 0042, com parte e modelo
@@ -28,10 +28,10 @@ Hoje, barra de baixo fixa no celular, situações com palavra e **4 modelos de t
    `TabelaPadrao` (colunas `ColunaDaLista`, ordem com `ordenarLinhas`, `selecao`, `aoAbrir`) dentro de
    `<div className="lp-lista">` + `Paginacao`, `BarraDeSelecao` para a ação em massa, `EstadoDaLista` e, no
    celular (`usarCelular`), `CartoesDaLista` + `BotaoFlutuante`. Preferências por pessoa com
-   `usarPreferenciaDaLista`. A regra das visões mora no domínio (`*-comum.ts`, testada contra o banco); custo
+   `usarPreferenciaDaLista`; colunas com `colunasDaLista` e página com `usarPagina` (não repita essas contas na tela). A regra das visões mora no domínio (`*-comum.ts`, testada contra o banco); custo
    e dado sensível o servidor nem manda para quem não pode. Ação em massa: rota com zod e limite de itens,
    a função do domínio de um item numa transação, auditoria por item, "Desfazer" como gravação nova.
-6. **Gaveta:** `JanelaModal` com `className="lp-gaveta"` (à direita; no celular, folha de baixo),
+6. **Gaveta:** `JanelaModal` (de `app/pecas/`, como `AvisoComDesfazer` e `Abas`) com `className="lp-gaveta"` (à direita; no celular, folha de baixo),
    `tituloVisivel`, `topo={<AbasDaGaveta …/>}` com `PainelDaAba`, e `rodape` com Cancelar e o Salvar (o forte;
    com a gaveta aberta o botão principal da tela vira secundário). Campos do `Campo.tsx` dentro de
    `<AjudaRecolhida>` (a ajuda vira o "?"). O que é sério tem revisar antes de salvar.
@@ -39,7 +39,8 @@ Hoje, barra de baixo fixa no celular, situações com palavra e **4 modelos de t
    sempre com a palavra. Nada de cor sem palavra.
 8. Estados: carregando, vazio (`hor-vazio` com o próximo passo) e erro (`Aviso tipo="perigo"`).
 9. Um só laranja forte por tela (o botão principal). Nada de cor escrita, borda de 2 px, cartão dentro de
-   cartão, letra grande ou sombra forte. Estilo próprio da tela só para o que é dela, no CSS da pasta,
+   cartão, letra grande ou sombra forte. Blocos da tela a 12 px (`hor-tela` ou `lp-tela`;
+   a base está em `app/base-das-telas.css`, sempre carregada). Estilo próprio da tela só para o que é dela, no CSS da pasta,
    usando as variáveis do tema. Alvos de 44 px no computador e 48 px no celular.
 
 ## Antes do PR

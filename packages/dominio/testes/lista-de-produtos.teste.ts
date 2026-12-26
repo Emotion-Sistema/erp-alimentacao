@@ -29,6 +29,7 @@ import {
   type Ator,
   type LinhaDaListaDeProdutos,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, nomesDoCadastro, prepararDados, procurarNaResposta } from "./apoio";
 
 let db: Banco;
@@ -42,16 +43,6 @@ let catB: number;
 let chapa: number;
 const sufixo = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 const ids: Record<string, number> = {};
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** As linhas só dos produtos deste arquivo (outros arquivos usam o mesmo banco). */
 async function minhas(ator: Ator) {

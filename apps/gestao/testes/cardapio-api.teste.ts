@@ -4,35 +4,16 @@
  * Chama as mesmas funções que o Next usa.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TOTP } from "otpauth";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
-import { contasDaComanda, semear, SENHA_DE_TESTE, type ItemDoCardapio } from "@erp/dominio";
+import { contasDaComanda, semear, type ItemDoCardapio } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 import { abrirSempre } from "../../../packages/dominio/testes/apoio";
+import { entrarPelaApi, req } from "./ajudas-da-api";
 
-const BASE = "http://gestao.teste";
 let db: Banco;
 const S = Math.random().toString(36).slice(2, 8).replace(/[0-9]/g, "k");
 
-function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) {
-  const headers = new Headers();
-  if (cookie) headers.set("cookie", cookie);
-  if (corpo !== undefined) headers.set("content-type", "application/json");
-  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
-}
-
-async function entrarComo(login: string): Promise<string> {
-  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));
-  expect(e.status, login).toBe(200);
-  const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
-  const corpo = (await e.json()) as { segundoFator: string; id: number };
-  if (corpo.segundoFator !== "pendente") return cookie;
-  await db.updateTable("usuario").set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null }).where("id", "=", corpo.id).execute();
-  const { segredo } = (await (await r.novoSegundoFator(req("/api/segundo-fator", "POST", cookie, {}))).json()) as { segredo: string };
-  const codigo = TOTP.generate({ secret: new TOTP({ secret: segredo }).secret });
-  expect((await r.confirmarSegundo(req("/api/sessao/segundo-fator", "POST", cookie, { codigo }))).status).toBe(200);
-  return cookie;
-}
+const entrarComo = async (login: string) => (await entrarPelaApi(db, login)).cookie;
 
 let categoriaAtiva: number;
 let unidadeDaSemente: number;

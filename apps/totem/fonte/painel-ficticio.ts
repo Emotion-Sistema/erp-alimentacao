@@ -5,10 +5,12 @@
  * O painel segue um roteiro fixo contado a partir do momento em que a tela abre (os testes controlam o relógio):
  *  - 10 s: a 047 (Ana) fica pronta;   25 s: a 050 (Davi) entra na cozinha;   40 s: a 046 é retirada;
  *  - 50 s: a 048 fica pronta;   100 s: a 045 (Carla) sai do "Pronto" porque passaram `MINUTOS_NO_PRONTO`;
- *  - 120 s: a 049 (Bruno) fica pronta;   200 s: a 050 fica pronta.
+ *  - 30 s: a 051 (Elisa) e a 052 entram na cozinha (pedidos do balcão);
+ *  - 120 s: a 049 (Bruno), a 051 e a 052 ficam prontas JUNTAS (a TV toca um som só);   200 s: a 050 fica pronta.
  * Os dois modos (H3) se misturam: 045 (mesa 7), 047 (mesa 3) e 049 (mesa 10) são "Comer aqui" (o atendente leva até a
  * mesa, H90); 046, 048 e 050 são "Levar" (retire no caixa). A 048 e a 050 vieram do app (loja online, retirada): a TV
- * mostra o símbolo do app (H96).
+ * mostra o símbolo do app (H96). A 051 (Comer aqui, sem mesa) e a 052 (Levar) foram feitas com a equipe (atendente ou
+ * caixa): a TV mostra o símbolo do balcão (ideia 28, PR 5b).
  * O acompanhamento anda sozinho: Recebido até 10 s, Preparando até 40 s, Pronto até 3 min e, depois, entregue. O modo
  * e a mesa saem do código (sempre os mesmos para o mesmo código; o de exemplo do README é "Comer aqui", mesa 5).
  *
@@ -77,7 +79,7 @@ type SenhaDoRoteiro = {
   modo: ModoDeComer;
   /** Só no Comer aqui (H90/H97). */
   mesa: LugarNaLoja | null;
-  /** H96: "app" quando veio da loja online. */
+  /** H96: "app" quando veio da loja online; "balcao" quando foi feito com a equipe (atendente ou caixa). */
   origem: OrigemDaSenha;
   entra: number;
   pronto: number | null;
@@ -91,6 +93,8 @@ const ROTEIRO: SenhaDoRoteiro[] = [
   { senha: "048", nome: null, modo: "levar", mesa: null, origem: "app", entra: -300, pronto: 50, retira: null },
   { senha: "049", nome: "Bruno", modo: "aqui", mesa: 10, origem: "totem", entra: -120, pronto: 120, retira: null },
   { senha: "050", nome: "Davi", modo: "levar", mesa: null, origem: "app", entra: 25, pronto: 200, retira: null },
+  { senha: "051", nome: "Elisa", modo: "aqui", mesa: null, origem: "balcao", entra: 30, pronto: 120, retira: null },
+  { senha: "052", nome: null, modo: "levar", mesa: null, origem: "balcao", entra: 30, pronto: 120, retira: null },
 ];
 
 /**
@@ -109,8 +113,8 @@ function roteiroCheio(): SenhaDoRoteiro[] {
     // A cada três, uma é "Levar".
     modo: i % 3 === 1 ? "levar" : "aqui",
     mesa: i % 3 === 1 ? null : (MESAS_DO_CHEIO[i % MESAS_DO_CHEIO.length] ?? null),
-    // H96: algumas vieram do app (prontas e em preparo), para ver o símbolo nas duas colunas.
-    origem: i % 5 === 2 ? "app" : "totem",
+    // H96: algumas vieram do app; outras, do balcão (prontas e em preparo), para ver os símbolos nas duas colunas.
+    origem: i % 5 === 2 ? "app" : i % 5 === 4 ? "balcao" : "totem",
     entra: -2000 + i * 60,
     pronto: i < 10 ? -280 + i * 20 : null,
     retira: null,
@@ -119,7 +123,7 @@ function roteiroCheio(): SenhaDoRoteiro[] {
 
 /**
  * `?senhas=N`: N prontas (ficaram prontas nos últimos 4 minutos, a mais nova primeiro) e N em preparo. Misturam modos, lugares
- * (mesa, bancada, sem lugar), origem (totem e app) e nomes (curtos, longos e sem nome).
+ * (mesa, bancada, sem lugar), origem (totem, app e balcão) e nomes (curtos, longos e sem nome).
  */
 function roteiroComQuantidade(n: number): SenhaDoRoteiro[] {
   const nomes = ["Ana", null, "Maximiliano", "Bruno", null, "Iara", "Heitor", null];
@@ -132,7 +136,7 @@ function roteiroComQuantidade(n: number): SenhaDoRoteiro[] {
       nome: nomes[i % nomes.length] ?? null,
       modo,
       mesa: modo === "aqui" ? (lugares[i % lugares.length] ?? null) : null,
-      origem: i % 4 === 2 ? "app" : "totem",
+      origem: i % 4 === 2 ? "app" : i % 4 === 3 ? "balcao" : "totem",
       entra: -1000 + i,
       pronto: pronta ? -240 + Math.floor((i * 230) / n) : null,
       retira: null,

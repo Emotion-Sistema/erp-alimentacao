@@ -40,6 +40,7 @@ import {
   type Ator,
 } from "../src/index";
 import { pausaDeTesteNaLeituraCedo, reservadoAtivo } from "../src/estoque-reserva-saldo";
+import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -91,16 +92,6 @@ afterAll(async () => {
   await terceiroDb.destroy();
   await db.destroy();
 });
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 /** Ingrediente com `emUso` g em uso e um prato que gasta `porPrato` g. */
 async function base(emUso: string, porPrato = "150") {

@@ -80,7 +80,8 @@ import {
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
 import { textoDaSenha } from "../src/pedidos-comum";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, complementoDeTeste, conferenciaDoWorker, bancoDeTeste, prepararDados, soEstesParados, TODA_A_FILA } from "./apoio";
+import { erroDe } from "./ajudas";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, complementoDeTeste, conferenciaDoWorker, bancoDeTeste, prepararDados, soEstesParados, TODA_A_FILA, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -104,7 +105,6 @@ const MINUTOS_DO_BAIRRO = 25;
 // Grande de propósito (revisão do PR 344, M3): tirar o prazo a mais da conta muda a previsão bem além do arredondamento.
 const PRAZO_EXTRA = 30;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: PRAZO_EXTRA };
-const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 /** Nada de outro arquivo de teste (o banco é dividido): pedir código de entrada sem esbarrar no limite por e-mail. */
 const email = () => `acompanhar.${s}.${++n}@exemplo.com`;
 const DURANTE = { ERP_AMBIENTE: "desenvolvimento" } as const;
@@ -165,16 +165,6 @@ afterAll(async () => {
   await db.destroy();
 });
 
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
-
 const ENDERECO = { rua: "Rua das Acácias Secretas", numero: "987", complemento: "Apto 654", referencia: "Ao lado da padaria escondida", cep: "36099123" };
 type Itens = { produtoId: number; quantidade: number }[];
 
@@ -185,7 +175,7 @@ async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaI
     receber: o.receber,
     ...(o.receber === "entrega" ? { bairroId, endereco: ENDERECO } : {}),
     itens: o.itens ?? [{ produtoId: burger, quantidade: 2 }],
-    cliente: { nome: o.nomeDoCliente ?? "Ana Maria Souza", telefone: o.tel ?? telefone() },
+    cliente: { nome: o.nomeDoCliente ?? "Ana Maria Souza", telefone: o.tel ?? telefoneDeTeste() },
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
@@ -257,14 +247,14 @@ const CHAVES_PERMITIDAS = [
 async function novaConta() {
   const e = email();
   const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-  const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: "Bruna Cliente", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: "Bruna Cliente", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   return { segredo: r.segredo, contaId: (await contaDaSessao(db, r.segredo))!.contaId };
 }
 
 describe("o link de acompanhamento (E28, decisão 0068)", () => {
   it("o link certo mostra o pedido, só o necessário: primeiro nome, endereço da entrega, itens, etapas e previsão; antes de pagar, sem etapas", async () => {
-    const tel = telefone();
+    const tel = telefoneDeTeste();
     const p = await pagar({ receber: "entrega", itens: [{ produtoId: burger, quantidade: 2 }, { produtoId: refri, quantidade: 1 }], tel });
     const antes = (await ver(p.segredo))!;
     expect(antes).toMatchObject({ situacao: "aguardando_pagamento", nome: "Ana", bairro: NOME_DO_BAIRRO, acompanhamento: null });
@@ -470,7 +460,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     const linksDe = async (chave: string) =>
       (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.n;
     const repetir = (chave: string, contaId: number | null = null) =>
-      pagarPedidoOnline(loja, { chave, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], cliente: { nome: "Igor", telefone: telefone() }, forma: "pix", totalVistoCentavos: 2500 }, { contaId }, pix);
+      pagarPedidoOnline(loja, { chave, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], cliente: { nome: "Igor", telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: 2500 }, { contaId }, pix);
     // 1. Um pedido de 8 dias atrás (passou do teto de 7 dias). Só no banco de teste: a data recua sem os gatilhos.
     const velho = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
     await db.transaction().execute(async (trx) => {
@@ -543,7 +533,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
       chave: `acomp-cartao-${randomUUID()}`,
       receber: "retirada",
       itens: [{ produtoId: burger, quantidade: 1 }],
-      cliente: { nome: "Júlia Cartão", telefone: telefone() },
+      cliente: { nome: "Júlia Cartão", telefone: telefoneDeTeste() },
       forma: "cartao",
       cartaoToken: `SIMTOKA${randomBytes(12).toString("hex")}`,
       totalVistoCentavos: 2500,
