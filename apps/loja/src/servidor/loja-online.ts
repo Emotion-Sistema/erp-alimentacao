@@ -39,6 +39,7 @@ import {
   LINK_NAO_ENCONTRADO,
   limitarRequisicoes,
   pagarPedidoOnline,
+  pedidoEDoCarrinho,
   pedirDeNovoPeloLink,
   provedorCartaoDoAmbiente,
   provedorPixDoAmbiente,
@@ -148,6 +149,8 @@ export const LIMITES = {
   // "Os avisos estão ligados aqui?" (revisão do PR 363, rodada 2, item 7): uma vez a cada página aberta com os avisos
   // ligados. Separado do ligar e parar (abrir a página várias vezes não tira o "Avisar no celular").
   conferirAvisos: { ip: 60, carrinho: 0, link: 30, todos: 30_000 },
+  // "Este pedido é o do meu carrinho?": uma vez por abertura do pedido confirmado.
+  carrinhoDoPedido: { ip: 60, carrinho: 0, link: 30, todos: 30_000 },
   // "Não quero mais ofertas" na notificação do Clube (decisão 0072, parte 6b): um toque raro, sem login (o código do aviso).
   pararOfertas: { ip: 30, carrinho: 0, todos: 3_000 },
 } satisfies Record<string, Limites>;
@@ -330,6 +333,22 @@ export async function verPedido(req: Request, segredo: string): Promise<Response
     // A conta logada deste aparelho (pelo cookie): só a conta dona de um pedido da conta vê rua e número (decisão 0068).
     const p = await verPedidoOnline(db, segredo, { simulacao: pix?.simulacao === true, cenario: cenarioGuardado(db), contaId: await contaDoAparelho(db, req) });
     return p ? json(p) : json({ erro: "nao_encontrado", mensagem: PEDIDO_NAO_ENCONTRADO }, 404);
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/**
+ * POST /api/loja/pedido/<segredo>/carrinho (`{ carrinhos }`, resumos das chaves): qual dos carrinhos deste aparelho virou este
+ * pedido (faxina, defeito 3). Só leitura; link que não vale: 404.
+ */
+export async function carrinhoDoPedido(req: Request, segredo: string): Promise<Response> {
+  try {
+    conferirOrigem(req, { exigir: true });
+    const db = obterBanco();
+    await limitar(db, "carrinhoDoPedido", req, null, segredo);
+    const r = await pedidoEDoCarrinho(db, segredo, await corpoJson(req, 2_000));
+    return r ? json(r) : json({ erro: "nao_encontrado", mensagem: PEDIDO_NAO_ENCONTRADO }, 404);
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }
