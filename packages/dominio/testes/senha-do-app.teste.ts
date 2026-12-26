@@ -265,7 +265,10 @@ describe("concorrência entre o totem e o app (H131)", () => {
       expect((await tratarPagamentoOnlineNaTrx(trx, a.cobrancaId, pagoA)).desfecho).toBe("pago");
       await sql`SET CONSTRAINTS ALL IMMEDIATE`.execute(trx);
       const t = Date.now();
-      expect((await tratar(avisoDoDelivery, 1)).resultados).toEqual(["pago"]);
+      // O delivery não espera a trava: se esperasse (preso até o COMMIT desta transação), o teste falha em 5 s em vez de
+      // ficar parado; a falha desfaz esta transação e solta o delivery.
+      const doDelivery = tratar(avisoDoDelivery, 1);
+      expect(await Promise.race([doDelivery.then((x) => x.resultados), esperar(5000).then(() => "esperou a trava")])).toEqual(["pago"]);
       tempos.deliveryMs = Date.now() - t;
       doApp = tratar(avisoDoApp, 2).then((x) => {
         tempos.appFim = Date.now();
