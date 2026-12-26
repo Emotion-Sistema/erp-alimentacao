@@ -144,6 +144,21 @@ test("a senha de antes chega com o próximo cliente montando o pedido: aparece p
   expect(await guardado(page)).toEqual({});
 });
 
+test("o próximo cliente desiste sem que a senha de antes tenha aparecido: ela não é esquecida, e aparece", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  s.pagarNoBanco();
+  s.falhasDaSituacao = 1;
+  await s.reiniciar();
+  await s.irAoProduto();
+  await page.getByRole("button", { name: /^Adicionar · / }).click();
+  await page.getByRole("button", { name: "Recomeçar" }).click();
+  await page.getByRole("button", { name: "Voltar ao início" }).click();
+  await s.passar(6_000);
+  await expect(page.getByLabel("Senha 047")).toBeVisible();
+});
+
 test("de antes pago e sem confirmar: o próximo não lê que o Pix dele foi pago; espera, vê a senha de antes e paga o seu", async ({ page }) => {
   const s = new ServidorImitado(page);
   await s.abrir();
