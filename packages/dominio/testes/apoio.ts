@@ -68,25 +68,54 @@ export async function ninguemNosTablets(db: Banco, unidadeId: number) {
 }
 
 /**
+ * Os nomes que a gestão cadastrou (produto, categoria, tamanho, adicional, grupo de adicionais e parte do combo), lidos do
+ * banco do teste na hora: o que `procurarNaResposta` aceita sob a chave `nome`, venha de que arquivo vier.
+ */
+export async function nomesDoCadastro(db: Banco): Promise<ReadonlySet<string>> {
+  const r = await sql<{ nome: string }>`
+    SELECT nome FROM produto UNION SELECT nome FROM categoria UNION SELECT nome FROM produto_tamanho
+    UNION SELECT nome FROM adicional UNION SELECT nome FROM grupo_adicional UNION SELECT nome FROM combo_parte`.execute(db);
+  return new Set(r.rows.map((x) => x.nome));
+}
+
+/** Nome e login de todas as pessoas da equipe no banco do teste (as dos outros arquivos também). */
+export async function nomesELoginsDaEquipe(db: Banco): Promise<string[]> {
+  const r = await sql<{ nome: string; login: string }>`SELECT nome, login FROM usuario`.execute(db);
+  return r.rows.flatMap((x) => [x.nome, x.login]);
+}
+
+/**
  * Procura palavras proibidas (custo, estoque, margem...) numa resposta, chave por chave e, com `textos`, valor por valor.
  * NÃO procura no texto inteiro da resposta: o cardápio e as listas de produtos trazem os nomes criados por outros arquivos
  * de teste no mesmo banco, como os produtos fictícios "Sem estoque" e "Na margem" do carrinho-nos-dois-canais (CI e suíte
- * local de 26/12/2026, com ele rodando antes). Chave: recusada em qualquer nível. Texto: só com `textos`, e fora das chaves
- * `nome` (o que a gestão cadastrou: produto, categoria, tamanho, adicional, parte e opção do combo). Devolve "caminho:
- * motivo"; vazia quando nada casou.
+ * local de 26/12/2026, com ele rodando antes).
+ * - Chave: recusada em qualquer nível.
+ * - Texto (só com `textos`): recusado em qualquer chave. Sob a chave `nome`, só passa o que é igual a um nome do cadastro
+ *   (`nomesDoCadastro`), ou "produto (tamanho)" com as duas partes no cadastro (a opção do combo; cardapio.ts). Um nome
+ *   montado pelo código com outra coisa dentro ("X (3 em estoque)") continua recusado (revisão do PR 568).
+ * A procura usa `search`, que sempre começa do início: uma expressão com /g não guarda posição entre uma chamada e outra
+ * (com `.test`, a segunda procura começaria de onde a primeira parou e deixaria passar).
+ * Devolve "caminho: motivo"; vazia quando nada casou.
  */
-export function procurarNaResposta(resposta: unknown, palavras: RegExp, opcoes: { textos?: boolean } = {}): string[] {
+export function procurarNaResposta(resposta: unknown, palavras: RegExp, opcoes: { textos?: boolean; nomesDoCadastro?: ReadonlySet<string> } = {}): string[] {
+  const cadastro = opcoes.nomesDoCadastro ?? new Set<string>();
+  const casa = (t: string) => t.search(palavras) >= 0;
+  const doCadastro = (t: string) => {
+    if (cadastro.has(t)) return true;
+    const m = /^(.+) \(([^()]+)\)$/.exec(t);
+    return !!m && cadastro.has(m[1]!) && cadastro.has(m[2]!);
+  };
   const achados: string[] = [];
   const andar = (x: unknown, caminho: string, chave: string): void => {
     if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`, chave));
     if (x && typeof x === "object") {
       for (const [k, y] of Object.entries(x)) {
-        if (palavras.test(k)) achados.push(`${caminho}.${k}: chave proibida`);
+        if (casa(k)) achados.push(`${caminho}.${k}: chave proibida`);
         andar(y, `${caminho}.${k}`, k);
       }
       return;
     }
-    if (opcoes.textos && typeof x === "string" && chave !== "nome" && palavras.test(x)) achados.push(`${caminho}: texto proibido ("${x}")`);
+    if (opcoes.textos && typeof x === "string" && casa(x) && !(chave === "nome" && doCadastro(x))) achados.push(`${caminho}: texto proibido ("${x}")`);
   };
   andar(resposta, "$", "");
   return achados;

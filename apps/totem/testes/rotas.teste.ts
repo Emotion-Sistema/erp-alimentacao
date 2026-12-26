@@ -28,7 +28,7 @@ import {
   zerarRecusasDoTotem,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, dadosPessoaisNaResposta, prepararDados, procurarNaResposta, telefoneDeTeste, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, dadosPessoaisNaResposta, nomesDoCadastro, nomesELoginsDaEquipe, prepararDados, procurarNaResposta, telefoneDeTeste, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import * as api from "../servidor/rotas";
 
 let db: Banco;
@@ -233,9 +233,11 @@ describe("o caminho inteiro pelas rotas", () => {
     const item = (card.itens as { id: number; precoCentavos: number }[]).find((i) => i.id === prato);
     // O preço da loja, não o do delivery.
     expect(item?.precoCentavos).toBe(2500);
-    // Nada interno (chave por chave e texto por texto, fora os nomes cadastrados) nem nome ou login de funcionário.
-    expect(procurarNaResposta(card, /custo|estoque|login|senha/i, { textos: true })).toEqual([]);
-    expect(dadosPessoaisNaResposta(card, { iguais: [gerente.nome, gerente.login] })).toEqual([]);
+    // Nada interno (chave por chave e texto por texto, fora os nomes do cadastro) nem nome ou login de ninguém da equipe
+    // (todas as pessoas do banco de teste; um nome que também é de produto ou categoria não dá para distinguir e fica de fora).
+    const cadastro = await nomesDoCadastro(db);
+    expect(procurarNaResposta(card, /custo|estoque|login|senha/i, { textos: true, nomesDoCadastro: cadastro })).toEqual([]);
+    expect(dadosPessoaisNaResposta(card, { iguais: (await nomesELoginsDaEquipe(db)).filter((t) => !cadastro.has(t)) })).toEqual([]);
     const rev = await dados(await api.revisar(req("revisar", { metodo: "POST", corpo: pedido(2), token: t.token })));
     expect(rev).toMatchObject({ totalCentavos: 5000, podePagar: true });
     // Sem origem, de outra origem e com corpo grande: recusados antes de gravar.
