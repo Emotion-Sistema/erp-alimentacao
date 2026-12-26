@@ -514,12 +514,6 @@ function voltaDosAvisos() {
         // Sem a prova de que a chave funciona, nenhuma inscrição é encerrada e a operação recebe o alerta.
         log(r.desistiu + r.chaveRecusada + r.chaveEmEspera + r.chaveSemProva > 0 ? "erro" : "info", "avisos no celular", r);
     })
-    // As ofertas do Clube (decisão 0072, parte 6b): as campanhas que um sócio enviou (com a chave geral ligada) e o aviso
-    // antes de vencer (travado até o jurídico). Só números no registro; nada do aparelho, do código ou do texto.
-    .then(() => rodarOfertasDoClube(db, webPush.chaves))
-    .then((o) => {
-      if (o && o.enviados + o.falhas + o.recusados + o.desistiu + o.canceladas + o.vencimento > 0) log(o.desistiu > 0 ? "erro" : "info", "ofertas do Clube no celular", o);
-    })
     .catch((erro: unknown) => {
       const texto = erro instanceof Error ? erro.message : String(erro);
       if (texto !== erroDosAvisos.texto || Date.now() - erroDosAvisos.em > 60_000) {
@@ -533,6 +527,30 @@ function voltaDosAvisos() {
 }
 voltaDosAvisos();
 const relogioDosAvisos = setInterval(voltaDosAvisos, AVISOS_A_CADA_MS);
+// As ofertas do Clube (decisão 0072, parte 6b): as campanhas que um sócio enviou (com a chave geral ligada) e o aviso antes
+// de vencer (travado até o jurídico). A cada 5 s (e ao subir), num temporizador próprio: uma campanha são até 100 envios, um
+// por vez, e na mesma volta ela segurava o "pedido pronto" e a saída do motoboy. Nunca duas voltas juntas (o mesmo aviso não
+// sai duas vezes). Só números no registro; nada do aparelho, do código ou do texto.
+const OFERTAS_A_CADA_MS = 5_000;
+let ofertasEmAndamento: Promise<void> | null = null;
+let erroDasOfertas = { texto: "", em: 0 };
+function voltaDasOfertas() {
+  if (saindo || ofertasEmAndamento) return;
+  ofertasEmAndamento = rodarOfertasDoClube(db, webPush.chaves)
+    .then((o) => {
+      if (o.enviados + o.falhas + o.recusados + o.desistiu + o.canceladas + o.vencimento > 0) log(o.desistiu > 0 ? "erro" : "info", "ofertas do Clube no celular", o);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDasOfertas.texto || Date.now() - erroDasOfertas.em > 60_000) {
+        log("erro", "falha nas ofertas do Clube no celular", { erro: texto });
+        erroDasOfertas = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (ofertasEmAndamento = null));
+}
+voltaDasOfertas();
+const relogioDasOfertas = setInterval(voltaDasOfertas, OFERTAS_A_CADA_MS);
 // Pontos do Clube (decisão 0072, parte 3): de hora em hora (e ao subir), cada lote vencido ganha o movimento de vencimento
 // (o banco confere e grava; a conta da pessoa também confere ao abrir). Erro não para o worker.
 const PONTOS_A_CADA_MS = 60 * 60 * 1000;
@@ -567,6 +585,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDosCodigosDaLoja);
     clearInterval(relogioDosTotens);
     clearInterval(relogioDosAvisos);
+    clearInterval(relogioDasOfertas);
     clearInterval(relogioDosPontos);
     await Promise.all([
       boss.stop({ graceful: true, timeout: 20000 }),
@@ -584,6 +603,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       codigosEmAndamento,
       totensEmAndamento,
       avisosEmAndamento,
+      ofertasEmAndamento,
       pontosEmAndamento,
     ]);
     await db.destroy();
