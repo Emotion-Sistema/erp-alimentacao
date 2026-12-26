@@ -1,0 +1,41 @@
+/**
+ * O formato das respostas das rotas do totem (faxina, item 57), num lugar só. SÓ TIPOS: nada daqui vai para o navegador. Quem manda é
+ * o domínio, com o que cada rota acrescenta; `rotas.ts` responde com estes tipos e a fonte real (`fonte/servidor.ts`) os lê. Se um
+ * campo mudar no servidor, `pnpm tipos` acusa na rota ou na tela.
+ *
+ * As telas e a fonte continuam sem importar o domínio: elas leem daqui, só com `import type` (testes/telas.teste.ts confere).
+ */
+import type {
+  CardapioDoTotemNoServidor,
+  CobrancaDoTotem,
+  ConfirmacaoPedidaNoTotem,
+  QrDaContaGerado,
+  RevisaoNoTotem,
+  SituacaoDaConfirmacaoNoTotem,
+  SituacaoDaContaNoTotem,
+  SituacaoNoTotem,
+} from "@erp/dominio";
+
+export type { EscolhasDoCardapio, ItemDoCardapioDoTotem, PrevisaoNoTotem } from "@erp/dominio";
+export type { EstadoDoAparelhoDoTotem } from "@erp/dominio/totens";
+
+/** A hora do servidor quando ele respondeu. As horas que ele manda só se comparam com ela, nunca com o relógio do aparelho. */
+export type ComHora = { agora: string };
+/** A imagem do QR pronta (a tela só mostra). */
+type ComQr = { qrImagem: string };
+
+export type ErroNaResposta = { erro: string; mensagem: string };
+export type PareadoNaResposta = { id: number; nome: string };
+export type CardapioNaResposta = CardapioDoTotemNoServidor & ComHora;
+export type RevisaoNaResposta = RevisaoNoTotem & ComHora;
+export type CobrancaNaResposta = CobrancaDoTotem & ComQr & ComHora;
+/** Com `?qr=1` e o Pix ainda esperando, vem também o QR. */
+export type PagamentoNaResposta = SituacaoNoTotem & Partial<ComQr> & ComHora;
+/** O cancelar responde a situação, sem a hora. */
+export type CancelamentoNaResposta = SituacaoNoTotem;
+export type ProcuraNaResposta = { cobrancaId: number | null };
+/** O código do QR não volta: vai só dentro do endereço e da imagem (H70). */
+export type QrDaContaNaResposta = Pick<QrDaContaGerado, "codigoId" | "expiraEm" | "agora"> & { endereco: string } & ComQr;
+export type ContaNaResposta = SituacaoDaContaNoTotem;
+export type ConfirmacaoNaResposta = ConfirmacaoPedidaNoTotem;
+export type SituacaoDaConfirmacaoNaResposta = SituacaoDaConfirmacaoNoTotem;

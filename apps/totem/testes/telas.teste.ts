@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { horaDaqui, reais } from "../app/comum";
 
@@ -57,6 +58,17 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
   });
   it("telas e fonte não importam banco nem domínio", () => {
     expect(codigo.filter((f) => /@erp\/(banco|dominio)|from "pg"/.test(readFileSync(f, "utf8")))).toEqual([]);
+  });
+  it("do servidor do totem, a fonte só lê o formato das respostas, e só os tipos: nada dele vai para o navegador", () => {
+    const montar = (texto: string) => ts.transpileModule(texto, { compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve, verbatimModuleSyntax: true, removeComments: true } }).outputText;
+    /** O que o arquivo importa do servidor do totem, pelo caminho a partir da pasta do app. */
+    const doServidor = (f: string, texto: string) =>
+      ts.preProcessFile(texto, true, true).importedFiles.flatMap(({ fileName }) => (fileName.startsWith(".") ? [relative(APP, join(dirname(f), fileName))] : [])).filter((c) => c.split(sep)[0] === "servidor");
+    const lidos = codigo.flatMap((f) => doServidor(f, readFileSync(f, "utf8")));
+    expect(new Set(lidos)).toEqual(new Set([join("servidor", "formato")]));
+    expect(codigo.filter((f) => doServidor(f, montar(readFileSync(f, "utf8"))).length)).toEqual([]);
+    // O arquivo do formato, montado, fica vazio: só tem tipos.
+    expect(montar(readFileSync(join(APP, "servidor", "formato.ts"), "utf8")).trim()).toBe("export {};");
   });
   it("as telas só falam com a fonte, nunca direto com a rede", () => {
     expect(telas.filter((f) => /\bfetch\(|XMLHttpRequest|WebSocket/.test(readFileSync(f, "utf8")))).toEqual([]);
