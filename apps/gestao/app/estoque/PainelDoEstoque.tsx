@@ -40,7 +40,7 @@ import {
   type PreferenciasDaLista,
   colunasDaLista,
 } from "../lista-padrao";
-import { Abas } from "./Abas";
+import { Abas } from "../pecas/Abas";
 import { consulta, custoMedio, podeTentarDeNovo, dia, hojeNaLoja, leiturasDaBusca, q4, qtd, reais, somarDias, textoQ4 } from "./comum";
 import type { ContextoDoEstoque } from "./contexto";
 import { Contagens } from "./Contagens";

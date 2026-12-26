@@ -22,7 +22,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DA_FORMA, reais, type FormaDePagamento } from "@erp/dominio/caixa";
 import { AVISO_DA_SIMULACAO, FORMA_ESCONDIDA, NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA, textoDaSituacaoDaNota, type DetalheDaNota, type NotaNaLista, type SituacaoDaNota } from "@erp/dominio/fiscal";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, Campo, Marcador } from "../Campo";
 import { formatarDataHora } from "../formatar";

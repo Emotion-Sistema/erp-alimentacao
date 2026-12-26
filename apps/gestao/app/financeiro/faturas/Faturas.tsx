@@ -26,7 +26,7 @@ import { nomeDoMes } from "@erp/dominio/financeiro";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { novaChave } from "../../atendimento/acoes-do-pedido";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
-import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { chamar } from "../../chamar";
 import { formatarDataHora, hojeNaLoja, mesNaLoja, reaisNoCampo } from "../../formatar";
 import {

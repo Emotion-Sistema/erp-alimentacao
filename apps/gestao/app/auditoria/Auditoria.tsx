@@ -13,7 +13,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { formatarMatricula } from "@erp/dominio/matricula";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
 import {

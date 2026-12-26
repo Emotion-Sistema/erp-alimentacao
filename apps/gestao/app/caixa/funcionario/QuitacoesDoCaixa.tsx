@@ -15,7 +15,7 @@ import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo } from "../../Campo";
-import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { formatarDataHora } from "../../formatar";
 
 type Quitacao = { id: number; funcionario: string; forma: string; valorCentavos: number; em: string; estornada: boolean };

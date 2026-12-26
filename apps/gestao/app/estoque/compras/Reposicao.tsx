@@ -29,7 +29,7 @@ import {
   type Reposicao as DadosDaReposicao,
 } from "@erp/dominio/reposicao";
 import { chamar } from "../../chamar";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { formatarDataHora } from "../../formatar";
 import {
   AbasDeVisoes,

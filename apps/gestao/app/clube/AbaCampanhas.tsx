@@ -14,7 +14,7 @@ import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { NOME_DO_PUBLICO, PUBLICOS, type Campanha } from "@erp/dominio/clube";
 import { chamar } from "../chamar";
 import { Campo } from "../Campo";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import {
   AbasDeVisoes,
   achaNaBusca,

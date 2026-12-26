@@ -26,7 +26,7 @@ import {
   type SituacaoDaAlteracao,
   type SituacaoDaEntrada,
 } from "@erp/dominio/clube-entradas";
-import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../../Campo";
 import { formatarDataHora } from "../../formatar";

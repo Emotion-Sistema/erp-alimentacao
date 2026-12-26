@@ -11,7 +11,7 @@ import { Botao, Icone } from "@erp/interface";
 import { NOME_DO_MOTIVO, TIPOS_DE_MOTIVO, type ItemDaComanda, type TipoDeMotivo } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { AreaDeTexto, Grupo, OpcaoDoGrupo } from "../../Campo";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { RodapeDaJanela } from "./RodapeDaJanela";
 
 export type Alteracao = { quantidade: number; motivoTipo: TipoDeMotivo; motivo: string; materialServe: boolean };

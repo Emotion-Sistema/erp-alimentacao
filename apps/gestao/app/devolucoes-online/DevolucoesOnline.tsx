@@ -25,7 +25,7 @@ import {
   type PedidoOnlineParaCancelar,
 } from "@erp/dominio/loja-estorno";
 import { textoDosCentavos } from "@erp/dominio/produtos";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo, Grupo, OpcaoDoGrupo } from "../Campo";
 import { formatarDataHora } from "../formatar";

@@ -28,9 +28,9 @@ import { quemPode } from "@erp/dominio/configuracoes";
 import { formatarMatricula } from "@erp/dominio/matricula";
 import { QUEM_TEM_SEGUNDO_FATOR } from "@erp/dominio/permissoes";
 import { Campo, AjudaRecolhida, Selecao } from "../Campo";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
-import { Abas } from "../estoque/Abas";
+import { Abas } from "../pecas/Abas";
 import {
   AbasDaGaveta,
   AbasDeVisoes,

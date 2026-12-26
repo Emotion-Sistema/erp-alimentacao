@@ -58,7 +58,7 @@ import { OPCOES_DA_UNIDADE, EXEMPLO_DA_UNIDADE, EXPLICACAO_DA_UNIDADE, opcoesDaF
 import { ajustarLinhasParaBase } from "./embalagens/contas";
 import { EmbalagensDoIngrediente } from "./embalagens/EmbalagensDoIngrediente";
 import { ProvedorDoCatalogo, usarCatalogo } from "./embalagens/usarCatalogo";
-import { JanelaModal, usarPedirFechar } from "./JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { AlergenicosDoIngrediente } from "./AlergenicosDoIngrediente";
 import { CamposDaEtiqueta, gravarEtiqueta, mudancasDaEtiqueta, type EtiquetaDoCadastro } from "./CodigoDaEtiqueta";
 import { TEXTOS_DA_ETIQUETA } from "./textos-da-etiqueta";

@@ -37,8 +37,8 @@ import {
   type PreferenciasDaLista,
   colunasDaLista,
 } from "../../lista-padrao";
-import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
-import { JanelaModal, usarPedirFechar } from "../JanelaModal";
+import { AvisoComDesfazer, type AvisoRapido } from "../../pecas/AvisoComDesfazer";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { cnpjValido, digitarComMascara, mascararDocumento, mascararTelefone, soDigitos } from "../auxiliares";
 
 type Fornecedor = {
