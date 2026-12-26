@@ -213,20 +213,7 @@ export async function atorDaLojaOnline(db: Banco, unidadeId: number): Promise<At
   // Pela função do banco (a loja pública não lê o login da equipe; segunda revisão da 0059).
   const u = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM loja_autor_tecnico()`.execute(db)).rows[0];
   if (!u) throw new Error("Usuário técnico da loja online não encontrado (migração 0074).");
-  return {
-    usuarioId: u.id,
-    nome: u.nome,
-    login: LOGIN_DO_SISTEMA_DA_LOJA,
-    cargos: ["atendente"],
-    cargoAtivo: "atendente",
-    unidadeId,
-    sessaoId: null,
-    estacaoId: null,
-    segundoFator: "nao_exige",
-    segundoFatorConfigurado: false,
-    codigoConfirmado: false,
-    ip: null,
-  };
+  return { ...atorTecnicoBase(u, LOGIN_DO_SISTEMA_DA_LOJA), unidadeId };
 }
 
 /** O ponto de venda do pedido do motor "pagar antes do preparo" (decisão 0066): o online (delivery) ou o totem (loja). */
@@ -243,6 +230,7 @@ export async function atorDoTotemTecnico(db: Banco, unidadeId: number): Promise<
   return { ...atorTecnicoBase(u, LOGIN_DO_SISTEMA_DO_TOTEM), unidadeId };
 }
 
+/** Os campos de todo autor técnico, num lugar só (campo novo na sessão entra aqui). */
 function atorTecnicoBase(u: { id: number; nome: string }, login: (typeof LOGINS_TECNICOS)[number]): Ator {
   return {
     usuarioId: u.id,
@@ -1389,7 +1377,7 @@ export async function conferirPagamentosPedidos(
   db: Banco,
   pix: ProvedorPix | null,
   opcoes: { cartao?: ProvedorCartao | null; esperaDoProvedorMs?: number; porVolta?: number } = {},
-): Promise<{ conferidas: number; pagas: number; semProvedor: number; provedoresSemLigar: string[] }> {
+): Promise<{ conferidas: number; pagas: number; falhas: number; semProvedor: number; provedoresSemLigar: string[] }> {
   const nomes = [pix?.nome, opcoes.cartao?.nome].filter((n): n is string => typeof n === "string");
   await sql`UPDATE loja_pagamento SET conferir_pedido_em = NULL WHERE conferir_pedido_em IS NOT NULL
     AND (estado NOT IN ('criando', 'aguardando') OR conferir_pedido_em < now() - make_interval(mins => ${CONFERENCIA_PEDIDA_VALE_MINUTOS}))`.execute(db);
@@ -1397,20 +1385,23 @@ export async function conferirPagamentosPedidos(
     await sql<{ provedor: string }>`UPDATE loja_pagamento SET conferir_pedido_em = NULL WHERE conferir_pedido_em IS NOT NULL
       AND provedor <> ALL(${nomes}::text[]) RETURNING provedor`.execute(db)
   ).rows;
-  const r = { conferidas: 0, pagas: 0, semProvedor: semLigar.length, provedoresSemLigar: [...new Set(semLigar.map((x) => x.provedor))].sort() };
+  const r = { conferidas: 0, pagas: 0, falhas: 0, semProvedor: semLigar.length, provedoresSemLigar: [...new Set(semLigar.map((x) => x.provedor))].sort() };
   if (!nomes.length) return r;
   const lista = (
     await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE conferir_pedido_em IS NOT NULL AND provedor = ANY(${nomes}::text[])
       AND (conferida_em IS NULL OR conferida_em < now() - interval '2 seconds') ORDER BY conferir_pedido_em LIMIT ${opcoes.porVolta ?? CONFERENCIA_ONLINE.porVolta}`.execute(db)
   ).rows;
-  for (const x of lista) {
-    const s = await conferirPagamentoPedido(db, x.id, { pix, cartao: opcoes.cartao ?? null }, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
-    if (s === null) r.semProvedor++;
-    else {
-      r.conferidas++;
-      if (s === "paga") r.pagas++;
-    }
-  }
+  // O erro de uma não derruba a volta, como na conferência normal (faxina, defeito 16): antes as pedidas depois dela
+  // esperavam a volta seguinte, com o cliente olhando a tela.
+  for (const x of lista)
+    await umDeCadaVez(x.id, r, async () => {
+      const s = await conferirPagamentoPedido(db, x.id, { pix, cartao: opcoes.cartao ?? null }, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
+      if (s === null) r.semProvedor++;
+      else {
+        r.conferidas++;
+        if (s === "paga") r.pagas++;
+      }
+    });
   return r;
 }
 

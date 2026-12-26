@@ -3,8 +3,8 @@
  * gestão e pelo servidor (`@erp/dominio/loja-online`). Dinheiro sempre em centavos inteiros.
  *
  * O que vale é sempre a conta do SERVIDOR (`revisarPedidoOnline`): a loja do cliente só mostra o que o servidor devolve.
- * Nesta etapa não há pagamento: o pedido online não vai para a cozinha nem baixa estoque (isso é da E27, depois da
- * confirmação autenticada do provedor de pagamento).
+ * O pagamento é da E27 (loja-pagamento-comum.ts): o pedido pago online só vai para a cozinha, com a baixa do estoque,
+ * depois da confirmação autenticada do provedor.
  */
 import type { ItemDoCardapio } from "./cardapio-comum";
 import type { PremioNoPedido } from "./clube-premios-comum";
