@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   ErroDeRegra,
   SENHA_DE_TESTE,
@@ -304,6 +304,31 @@ describe("concorrência, chaves e outra loja", () => {
     await abrir(caixa, await novoTerminal(), { "5000": 1 });
     const e = await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 100, motivo: "Cofre", autorizacao: { login, senha: SENHA_DE_TESTE }, envelope: env(), chave: ch() }));
     expect(e.message).toMatch(/Só o supervisor ou o gerente desta loja/);
+  });
+});
+
+describe("o primeiro terminal da loja", () => {
+  // Duas telas do caixa abertas juntas pela primeira vez (loja sem terminal): uma criava o "Caixa 1" e a outra devolvia a
+  // lista vazia que tinha lido antes ("nenhum terminal"). Visto no teste de tela clube-comanda (CI do PR 516); numa
+  // repetição, 2 em 60. Várias telas ao mesmo tempo, em lojas novas: todas veem o mesmo Caixa 1, criado uma vez só.
+  it("várias telas do caixa ao mesmo tempo, numa loja sem terminal: todas veem o Caixa 1, criado uma vez só", async () => {
+    const bancos = [criarBanco(urlDoBancoDeTeste(), 4), criarBanco(urlDoBancoDeTeste(), 4)];
+    try {
+      const empresa = (await sql<{ id: number }>`SELECT id FROM empresa LIMIT 1`.execute(db)).rows[0]!.id;
+      for (let volta = 0; volta < 5; volta++) {
+        const loja = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) VALUES (${empresa}, ${`Loja sem terminal ${sufixo} ${volta}`}) RETURNING id`.execute(db)).rows[0]!.id;
+        const login = `cx.primeiro.${sufixo}.${volta}`;
+        const u = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa primeiro ${sufixo} ${volta}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+        await sql`UPDATE usuario_perfil SET unidade_id = ${loja} WHERE usuario_id = ${u.id}`.execute(db);
+        const quem = await atorDoCargo(db, "caixa", login);
+        expect(quem.unidadeId).toBe(loja);
+        const telas = await Promise.all(Array.from({ length: 16 }, (_, i) => situacaoDoCaixa(bancos[i % bancos.length]!, quem)));
+        expect(telas.map((t) => t.terminais.map((x) => x.nome)), `volta ${volta}`).toEqual(telas.map(() => ["Caixa 1"]));
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM caixa_terminal WHERE unidade_id = ${loja}`.execute(db)).rows[0]!.n).toBe(1);
+      }
+    } finally {
+      for (const b of bancos) await b.destroy();
+    }
   });
 });
 

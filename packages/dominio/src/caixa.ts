@@ -105,8 +105,11 @@ async function terminaisDaUnidade(db: Banco, quem: Ator & { unidadeId: number })
         AND coalesce((SELECT NOT e.ativo FROM caixa_terminal_estado e WHERE e.terminal_id = t.id ORDER BY e.id DESC LIMIT 1), false) = false ORDER BY t.id`.execute(db)
     ).rows;
   const r = await lista();
-  // Só cria o primeiro: se a loja desativou todos, a lista fica vazia até o gerente criar outro.
-  if (r.length || (await sql`SELECT 1 FROM caixa_terminal WHERE unidade_id = ${quem.unidadeId} LIMIT 1`.execute(db)).rows.length) return r;
+  if (r.length) return r;
+  // Só cria o primeiro: se a loja desativou todos, a lista fica vazia até o gerente criar outro. Já há terminal (outra aba
+  // pode tê-lo criado agora, entre a leitura acima e esta): lê de novo, não devolve a lista vazia de antes (duas telas do
+  // caixa abertas juntas pela primeira vez: uma via "nenhum terminal"; teste de tela clube-comanda, CI do PR 516).
+  if ((await sql`SELECT 1 FROM caixa_terminal WHERE unidade_id = ${quem.unidadeId} LIMIT 1`.execute(db)).rows.length) return lista();
   const novo = await sql<{ id: number }>`INSERT INTO caixa_terminal (unidade_id, nome, por) VALUES (${quem.unidadeId}, ${NOME_TERMINAL_PADRAO}, ${quem.usuarioId})
     ON CONFLICT (unidade_id, lower(btrim(nome))) DO NOTHING RETURNING id`.execute(db);
   if (novo.rows[0])
