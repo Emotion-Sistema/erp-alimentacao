@@ -3,6 +3,8 @@
  * como na homologação). A conta (LimitePorMinuto) mora em packages/dominio/src/limite-por-minuto.ts, para a loja online usar
  * a mesma (fotos do cardápio); testada em apps/site/testes/limite.teste.ts.
  */
+import { blocoV6 } from "@erp/dominio/limite-por-minuto";
+
 export { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 
 /**
@@ -27,13 +29,4 @@ function avisarSemProxy() {
   if (avisado || process.env.NODE_ENV !== "production") return;
   avisado = true;
   console.error(JSON.stringify({ processo: "site", nivel: "erro", mensagem: "sem CONFIAR_PROXY=1: os limites por endereço contam todos juntos (confira o compose)" }));
-}
-
-/** Os 4 primeiros grupos (/64) de um IPv6, já expandindo o "::". */
-export function blocoV6(ip: string): string {
-  const [esq = "", dir] = ip.toLowerCase().split("::");
-  const a = esq ? esq.split(":") : [];
-  const b = dir !== undefined && dir !== "" ? dir.split(":") : [];
-  const meio = dir !== undefined ? Array(Math.max(0, 8 - a.length - b.length)).fill("0") : [];
-  return [...a, ...meio, ...b].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
