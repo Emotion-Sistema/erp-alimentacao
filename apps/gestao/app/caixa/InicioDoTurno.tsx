@@ -31,9 +31,9 @@ const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: 
 /**
  * O lançamento que ficou sem resposta (a internet caiu, ou o servidor deu erro depois de receber): pode ter entrado. Se a
  * pessoa fecha a janela, abre de novo e lança o MESMO (valor, motivo e envelope iguais), vai com a mesma chave; qualquer
- * diferença é outro lançamento, com chave própria.
+ * diferença é outro lançamento, com chave própria. Vale só no mesmo turno. `repetida`: já é a segunda janela com ela.
  */
-type SemResposta = { chave: string; conteudo: string };
+type SemResposta = { chave: string; conteudo: string; repetida?: true };
 
 type Movimento = NonNullable<SituacaoDoCaixa["sessao"]>["movimentos"][number];
 
@@ -68,6 +68,11 @@ export function InicioDoTurno() {
   };
 
   const s = dados?.sessao ?? null;
+  // Outro turno (abriu ou fechou o caixa, com ou sem resposta): o que ficou sem resposta era do anterior.
+  const sessaoId = s?.id ?? null;
+  useEffect(() => {
+    semResposta.current = null;
+  }, [sessaoId]);
   const abrirJanela = (j: "sangria" | "suprimento" | "fechar") => (setOk(""), setJanela(j));
   return (
     <div className="cx-tela cx-turno">
@@ -161,7 +166,6 @@ export function InicioDoTurno() {
           pixAguardando={s?.pixAguardando ?? 0}
           aoFechar={fecharJanela}
           aoFechado={(r) => {
-            semResposta.current = null;
             setJanela(null);
             const pix = [
               r.pixPagos > 0 ? `${r.pixPagos} Pix ${r.pixPagos === 1 ? "pago entrou" : "pagos entraram"} na conta` : "",
@@ -406,8 +410,9 @@ function JanelaDoMovimento({
     if (!centavos) return setErro("Digite o valor em reais, como 50,00.");
     const conteudo = JSON.stringify([tipo, centavos, motivo.trim(), tipo === "sangria" ? envelope.trim().toUpperCase() : ""]);
     // O mesmo lançamento que ficou sem resposta numa janela já fechada: a mesma chave (se entrou, não entra de novo).
-    const deAntes = semResposta.current !== null && semResposta.current.chave !== chave && semResposta.current.conteudo === conteudo ? semResposta.current.chave : null;
-    const chaveUsada = deAntes ?? chave;
+    const guardada = semResposta.current?.conteudo === conteudo ? semResposta.current : null;
+    const deAntes = guardada !== null && (guardada.chave !== chave || guardada.repetida === true);
+    const chaveUsada = guardada?.chave ?? chave;
     setGravando(true);
     const r = await chamarComRepeticao<RespostaDoMovimento>("/api/caixa/movimento", {
       tipo,
@@ -422,7 +427,7 @@ function JanelaDoMovimento({
       if (semResposta.current?.chave === chaveUsada) semResposta.current = null;
       setChave(novaChave(`caixa-${tipo}`));
     } else {
-      semResposta.current = { chave: chaveUsada, conteudo };
+      semResposta.current = { chave: chaveUsada, conteudo, ...(deAntes ? { repetida: true } : {}) };
       setChave(chaveUsada);
     }
     if (!r.ok || !r.dados) {

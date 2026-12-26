@@ -17,6 +17,7 @@ test.beforeEach(fecharOCaixaAberto);
 test.afterEach(fecharOCaixaAberto);
 
 test("a resposta que se perde depois de gravar não lança o suprimento duas vezes nem atrapalha abrir e fechar o caixa", async ({ page }) => {
+  test.setTimeout(120_000);
   const doCaixa = "(SELECT id FROM caixa_sessao WHERE operador_id = (SELECT id FROM usuario WHERE login = 'caixa') ORDER BY id DESC LIMIT 1)";
   const suprimentos = () => consultar(`SELECT count(*) || ':' || coalesce(sum(valor_centavos), 0) FROM caixa_movimento WHERE tipo = 'suprimento' AND sessao_id = ${doCaixa}`);
   /**
@@ -191,4 +192,31 @@ test("a resposta que se perde depois de gravar não lança o suprimento duas vez
   await fechar.getByTestId("confirmar-fechar").click();
   await expect(page.getByText("Caixa fechado.")).toBeVisible();
   expect(consultar(`SELECT count(*) FROM caixa_fechamento WHERE sessao_id = ${outra}`)).toBe("1");
+
+  // Turno novo na mesma tela, com o suprimento e o fechamento do anterior sem resposta: o suprimento igual, agora de verdade, entra.
+  await abrirPerdendoAResposta("4");
+  await page.getByTestId("abrir").click();
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+  await perderEFechar();
+  expect(suprimentos()).toBe("1:7000");
+  await fecharPerdendoAResposta("4");
+  await fecharAJanela(fechar);
+  await abrirPerdendoAResposta("4");
+  await page.getByTestId("abrir").click();
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+  expect(suprimentos()).toBe("0:0");
+  await lancar("70,00", "Moedas");
+  await expect(page.getByText("Suprimento de R$ 70,00 lançada.")).toBeVisible();
+  expect(suprimentos()).toBe("1:7000");
+
+  // A repetição, na segunda janela, também perde a resposta: a terceira tentativa continua dizendo que a de antes já tinha entrado.
+  await perderEFechar();
+  await perderAResposta("/api/caixa/movimento", "erro");
+  await lancar("70,00", "Moedas");
+  await expect(janela.getByText(NAO_CONCLUIU)).toBeVisible();
+  await page.unroute("**/api/caixa/movimento");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(page.getByText("a tentativa anterior já tinha entrado, e nada foi lançado de novo")).toBeVisible();
+  expect(suprimentos()).toBe("2:14000");
 });

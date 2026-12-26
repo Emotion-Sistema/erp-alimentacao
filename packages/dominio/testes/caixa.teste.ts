@@ -320,6 +320,19 @@ describe("concorrência, chaves e outra loja", () => {
     expect((await sql<{ contado: unknown }>`SELECT contado_detalhe AS contado FROM caixa_fechamento WHERE sessao_id = ${sessao!.id}`.execute(db)).rows).toEqual([{ contado: { "1000": 3, "500": 2 } }]);
   });
 
+  it("a chave de um lançamento não vale no turno seguinte: o suprimento de verdade não some", async () => {
+    const caixa = await novoCaixa();
+    const t = await novoTerminal();
+    await abrir(caixa, t, { "1000": 3 });
+    const d = { tipo: "suprimento", valorCentavos: 7000, motivo: "Moedas", autorizacao: sup, chave: ch() };
+    await lancarMovimentoDoCaixa(db, caixa, d);
+    await fecharCaixa(db, caixa, { contado: { "1000": 3 }, deixado: { "1000": 3 }, chave: ch() });
+    await abrir(caixa, t, { "1000": 3 });
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, d))).message).toMatch(/turno passado.*nada foi lançado neste/);
+    expect((await situacaoDoCaixa(db, caixa)).sessao!.movimentos).toHaveLength(0);
+    expect((await lancarMovimentoDoCaixa(db, caixa, { ...d, chave: ch() })).sessao!.movimentos).toHaveLength(1);
+  });
+
   it("duas contagens diferentes com a mesma chave, ao mesmo tempo: uma fecha e a outra é recusada", async () => {
     const caixa = await novoCaixa();
     await abrir(caixa, await novoTerminal(), { "1000": 3 });

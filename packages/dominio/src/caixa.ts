@@ -426,14 +426,16 @@ export async function conferirQuemAutoriza(
   return { id: u.id, nome: u.nome };
 }
 
-type LancadoComAChave = { por: number; tipo: string; valor: number; motivo: string; numero: string | null };
+type LancadoComAChave = { sessao: number; por: number; tipo: string; valor: number; motivo: string; numero: string | null };
 /**
  * A chave já lançou um movimento: é a repetição do MESMO lançamento (devolve o que está gravado) ou outro pedido (recusa). Com
  * outro valor ou motivo, a tela diria "lançado" para o que não foi gravado: a resposta anterior se perdeu e a pessoa mudou o que ia lançar.
  */
-function conferirRepeticaoDoMovimento(ja: LancadoComAChave, quem: Ator, d: z.infer<typeof esquemaMovimento>) {
+function conferirRepeticaoDoMovimento(ja: LancadoComAChave, quem: Ator, sessaoId: number, d: z.infer<typeof esquemaMovimento>) {
   // A mesma chave com outro envelope não é repetição: é outro pedido.
   if (ja.por !== quem.usuarioId || ja.tipo !== d.tipo || (ja.numero ?? "").toUpperCase() !== (d.envelope ?? "").toUpperCase()) throw new ErroDeRegra("conflito", "Chave já usada.");
+  // De outro turno (ou de outro terminal): a repetição não conta como lançada neste.
+  if (ja.sessao !== sessaoId) throw new ErroDeRegra("conflito", "A tentativa anterior tinha entrado no turno passado deste operador, e nada foi lançado neste. Lance de novo.");
   if (ja.valor !== d.valorCentavos || ja.motivo !== d.motivo)
     throw new ErroDeRegra("conflito", "O lançamento anterior já tinha entrado, com outro valor ou motivo. Feche esta janela, atualize a tela e confira a lista antes de lançar de novo.");
 }
@@ -445,11 +447,11 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
   if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes.");
   const repetido = (
-    await sql<LancadoComAChave>`SELECT m.por, m.tipo, m.valor_centavos AS valor, m.motivo, e.numero FROM caixa_movimento m LEFT JOIN caixa_envelope e ON e.movimento_id = m.id
+    await sql<LancadoComAChave>`SELECT m.sessao_id AS sessao, m.por, m.tipo, m.valor_centavos AS valor, m.motivo, e.numero FROM caixa_movimento m LEFT JOIN caixa_envelope e ON e.movimento_id = m.id
       WHERE m.chave = ${d.chave}`.execute(db)
   ).rows[0];
   if (repetido) {
-    conferirRepeticaoDoMovimento(repetido, quem, d);
+    conferirRepeticaoDoMovimento(repetido, quem, aberta.id, d);
     return { ...(await situacaoDoCaixa(db, ator)), repetido: true };
   }
   // Teto que não depende do esperado (não conta ao operador quanto há): 10 vezes o limite da gaveta.
@@ -461,11 +463,11 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
     // Trava a sessão: uma sangria não cruza com outra nem com o fechamento.
     const s = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${aberta.id} FOR UPDATE`.execute(trx)).rows[0]!;
     const junto = (
-      await sql<LancadoComAChave>`SELECT m.por, m.tipo, m.valor_centavos AS valor, m.motivo, e.numero FROM caixa_movimento m LEFT JOIN caixa_envelope e ON e.movimento_id = m.id
+      await sql<LancadoComAChave>`SELECT m.sessao_id AS sessao, m.por, m.tipo, m.valor_centavos AS valor, m.motivo, e.numero FROM caixa_movimento m LEFT JOIN caixa_envelope e ON e.movimento_id = m.id
         WHERE m.chave = ${d.chave}`.execute(trx)
     ).rows[0];
     if (junto) {
-      conferirRepeticaoDoMovimento(junto, quem, d);
+      conferirRepeticaoDoMovimento(junto, quem, aberta.id, d);
       return true;
     }
     if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
