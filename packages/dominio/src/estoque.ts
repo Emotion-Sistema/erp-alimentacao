@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { AREAS_ESTOQUE, converterParaBase, NOME_DA_AREA, type AreaEstoque } from "./cadastros";
+import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
 import {
   acaoDaArea,
@@ -561,7 +562,7 @@ async function quantoHa(trx: Trx, ator: Ator, item: ItemTravado, area: AreaEstoq
   if (!pode(ator.cargoAtivo, "estoque.desfazer")) {
     const r = await sql<{ ok: boolean }>`
       SELECT EXISTS (SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-        WHERE ci.item_id = ${item.id} AND c.area = ${area} AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)) AS ok`.execute(trx);
+        WHERE ci.item_id = ${item.id} AND c.area = ${area} AND ${CONTAGEM_ABERTA}) AS ok`.execute(trx);
     if (r.rows[0]!.ok) return prefixo === ": há " ? " (o item está em contagem)" : "; o item está em contagem;";
   }
   return `${prefixo}${comUnidade(q, item)}`;
@@ -1503,7 +1504,7 @@ async function esconderEmContagem<T extends ItemDoPainel>(db: Banco, ator: Ator,
   if (!ids.length) return itens;
   const abertas = await sql<{ item_id: number; area: AreaEstoque }>`
     SELECT DISTINCT ci.item_id, c.area FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-    WHERE ci.item_id = ANY(${ids}::int[]) AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)`.execute(db);
+    WHERE ci.item_id = ANY(${ids}::int[]) AND ${CONTAGEM_ABERTA}`.execute(db);
   if (!abertas.rows.length) return itens;
   const chaves = new Set(abertas.rows.map((x) => `${x.item_id}:${x.area}`));
   return itens.map((i) => {
@@ -1987,7 +1988,7 @@ export async function listarEntradas(db: Banco, ator: Ator | null, filtro: unkno
     const abertas = await sql<{ item_id: number }>`
       SELECT DISTINCT ci.item_id FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
       WHERE c.area = ANY(${areas}::text[]) AND ci.item_id = ANY(${[...new Set(itens.rows.map((x) => x.item_id))]}::int[])
-        AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)`.execute(db);
+        AND ${CONTAGEM_ABERTA}`.execute(db);
     for (const x of abertas.rows) emContagem.add(x.item_id);
   }
   return movs.rows.map((m) => ({
