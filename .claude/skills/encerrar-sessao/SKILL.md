@@ -1,6 +1,6 @@
 ---
 name: encerrar-sessao
-description: Gravar a síntese da conversa no cérebro do projeto e gerar o bloco para continuar em um novo chat. Use SEMPRE que um assunto terminar, quando aparecer o aviso automático de contexto (a cada 10%), quando a conversa estiver longa, ou quando o responsável disser "encerrar", "resumir", "compactar", "passar o bastão", "novo chat" ou "salva isso".
+description: Gravar a síntese da conversa no cérebro do projeto e gerar o bloco para continuar em um novo chat. Use SEMPRE que um assunto terminar, quando aparecer o aviso automático de contexto (a partir de 60%, a cada 10%), quando a conversa estiver longa, ou quando o responsável disser "encerrar", "resumir", "compactar", "passar o bastão", "novo chat" ou "salva isso".
 ---
 
 # Encerrar sessão (síntese para o cérebro e passagem)

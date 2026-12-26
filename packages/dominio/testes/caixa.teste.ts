@@ -57,8 +57,35 @@ const novoTerminal = async () => {
   return id;
 };
 const lista = async (quem: Ator) => (await situacaoDoCaixa(db, quem)).checklist;
+/** Uma loja nova, só deste arquivo; no fim do arquivo ela é apagada (com os terminais e os horários dela). */
+const lojasDoTeste: number[] = [];
+async function novaLoja(nome: string): Promise<number> {
+  const empresa = (await sql<{ id: number }>`SELECT id FROM empresa LIMIT 1`.execute(db)).rows[0]!.id;
+  const id = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) VALUES (${empresa}, ${nome}) RETURNING id`.execute(db)).rows[0]!.id;
+  lojasDoTeste.push(id);
+  return id;
+}
 async function abrir(quem: Ator, terminalId: number, fundo: Record<string, number> = { "5000": 2, "1000": 5 }, extra: Record<string, unknown> = {}) {
   return abrirCaixa(db, quem, { terminalId, fundo, checklist: await lista(quem), chave: ch(), ...extra });
+}
+
+/**
+ * Apaga só as lojas que este arquivo criou (nenhuma outra). Terminal e estado do terminal não se apagam no sistema
+ * (RC-17): aqui, só no banco de teste, os gatilhos ficam desligados na transação para apagá-los. Depois os gatilhos
+ * voltam, e a loja só se apaga se nada mais apontar para ela (uma sessão de caixa, por exemplo, faz a limpeza falhar).
+ */
+async function apagarLojasDoTeste() {
+  if (!lojasDoTeste.length) return;
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`DELETE FROM caixa_terminal_estado WHERE terminal_id IN (SELECT id FROM caixa_terminal WHERE unidade_id = ANY(${lojasDoTeste}::int[]))`.execute(trx);
+    await sql`DELETE FROM caixa_terminal WHERE unidade_id = ANY(${lojasDoTeste}::int[])`.execute(trx);
+    await sql`SET LOCAL session_replication_role = origin`.execute(trx);
+    await sql`DELETE FROM usuario_perfil WHERE unidade_id = ANY(${lojasDoTeste}::int[])`.execute(trx);
+    await sql`DELETE FROM horario_unidade WHERE unidade_id = ANY(${lojasDoTeste}::int[])`.execute(trx);
+    const apagadas = await sql`DELETE FROM unidade WHERE id = ANY(${lojasDoTeste}::int[])`.execute(trx);
+    if (Number(apagadas.numAffectedRows) !== lojasDoTeste.length) throw new Error("A limpeza não achou todas as lojas do teste.");
+  });
 }
 
 beforeAll(async () => {
@@ -74,6 +101,7 @@ afterAll(async () => {
     SELECT s.id, 0, '{}', 0, '{}', 'fim-teste-' || s.id, s.operador_id FROM caixa_sessao s WHERE s.fechada_em IS NULL AND s.terminal_id = ANY(${criados}::int[])`.execute(db);
   await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND terminal_id = ANY(${criados}::int[])`.execute(db);
   for (const t of criados) await ativarTerminal(db, gerente, { terminalId: t, ativo: false });
+  await apagarLojasDoTeste();
   await db.destroy();
 });
 
@@ -357,8 +385,7 @@ describe("concorrência, chaves e outra loja", () => {
   });
 
   it("supervisor de outra loja não autoriza", async () => {
-    const empresa = (await sql<{ id: number }>`SELECT id FROM empresa LIMIT 1`.execute(db)).rows[0]!.id;
-    const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) VALUES (${empresa}, ${`Outra cx ${sufixo}`}) RETURNING id`.execute(db)).rows[0]!.id;
+    const outra = await novaLoja(`Outra cx ${sufixo}`);
     const login = `cx.supout.${sufixo}`;
     const u = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup outra ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     await sql`UPDATE usuario_perfil SET unidade_id = ${outra} WHERE usuario_id = ${u.id}`.execute(db);
@@ -376,9 +403,8 @@ describe("o primeiro terminal da loja", () => {
   it("várias telas do caixa ao mesmo tempo, numa loja sem terminal: todas veem o Caixa 1, criado uma vez só", async () => {
     const bancos = [criarBanco(urlDoBancoDeTeste(), 4), criarBanco(urlDoBancoDeTeste(), 4)];
     try {
-      const empresa = (await sql<{ id: number }>`SELECT id FROM empresa LIMIT 1`.execute(db)).rows[0]!.id;
       for (let volta = 0; volta < 5; volta++) {
-        const loja = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) VALUES (${empresa}, ${`Loja sem terminal ${sufixo} ${volta}`}) RETURNING id`.execute(db)).rows[0]!.id;
+        const loja = await novaLoja(`Loja sem terminal ${sufixo} ${volta}`);
         const login = `cx.primeiro.${sufixo}.${volta}`;
         const u = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa primeiro ${sufixo} ${volta}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
         await sql`UPDATE usuario_perfil SET unidade_id = ${loja} WHERE usuario_id = ${u.id}`.execute(db);
@@ -387,6 +413,88 @@ describe("o primeiro terminal da loja", () => {
         const telas = await Promise.all(Array.from({ length: 16 }, (_, i) => situacaoDoCaixa(bancos[i % bancos.length]!, quem)));
         expect(telas.map((t) => t.terminais.map((x) => x.nome)), `volta ${volta}`).toEqual(telas.map(() => ["Caixa 1"]));
         expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM caixa_terminal WHERE unidade_id = ${loja}`.execute(db)).rows[0]!.n).toBe(1);
+      }
+    } finally {
+      for (const b of bancos) await b.destroy();
+    }
+  });
+});
+
+describe("a loja desativou todos os terminais", () => {
+  // Se a loja desativou todos, a tela do caixa mostra a lista vazia até o gerente criar ou reativar um. Ela não pode
+  // criar o "Caixa 1" de novo, nem reativá-lo (revisão do PR 516: apagar a conferência "já existe terminal" passava).
+  /** Um caixa novo, numa loja nova deste arquivo. */
+  async function caixaDaLoja(loja: number, rotulo: string): Promise<Ator> {
+    const login = `cx.desat.${sufixo}.${rotulo}`;
+    const u = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa desat ${sufixo} ${rotulo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await sql`UPDATE usuario_perfil SET unidade_id = ${loja} WHERE usuario_id = ${u.id}`.execute(db);
+    const quem = await atorDoCargo(db, "caixa", login);
+    expect(quem.unidadeId).toBe(loja);
+    return quem;
+  }
+  /** Desliga o terminal, como o gerente faz em Ajustes (vale o último evento). */
+  const desligar = (terminalId: number) =>
+    sql`INSERT INTO caixa_terminal_estado (terminal_id, ativo, por) VALUES (${terminalId}, false, ${gerente.usuarioId})`.execute(db);
+  /** Os terminais da loja, ativos ou não, com o último estado de cada um; e quantos eventos de estado ela tem. */
+  async function retrato(loja: number) {
+    const terminais = (
+      await sql<{ id: number; nome: string; ativo: boolean | null }>`SELECT t.id, t.nome,
+        (SELECT e.ativo FROM caixa_terminal_estado e WHERE e.terminal_id = t.id ORDER BY e.id DESC LIMIT 1) AS ativo
+        FROM caixa_terminal t WHERE t.unidade_id = ${loja} ORDER BY t.id`.execute(db)
+    ).rows;
+    const eventos = (
+      await sql<{ n: number }>`SELECT count(*)::int AS n FROM caixa_terminal_estado e JOIN caixa_terminal t ON t.id = e.terminal_id WHERE t.unidade_id = ${loja}`.execute(db)
+    ).rows[0]!.n;
+    return { terminais, eventos };
+  }
+  /** Loja com dois terminais de outros nomes (nenhum "Caixa 1"), os dois desativados. */
+  async function lojaSemCaixa1(rotulo: string) {
+    const loja = await novaLoja(`Loja desativada ${sufixo} ${rotulo}`);
+    for (const nome of ["Balcão", "Varanda"]) {
+      const t = (await sql<{ id: number }>`INSERT INTO caixa_terminal (unidade_id, nome, por) VALUES (${loja}, ${nome}, ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+      await desligar(t);
+    }
+    const quem = await caixaDaLoja(loja, rotulo);
+    const antes = await retrato(loja);
+    expect(antes.terminais.map((t) => [t.nome, t.ativo])).toEqual([["Balcão", false], ["Varanda", false]]);
+    return { loja, quem, antes };
+  }
+  /** Loja em que a tela criou o "Caixa 1" e o gerente o desativou depois. */
+  async function lojaComCaixa1Desativado(rotulo: string) {
+    const loja = await novaLoja(`Loja Caixa 1 desligado ${sufixo} ${rotulo}`);
+    const quem = await caixaDaLoja(loja, rotulo);
+    const [c1] = (await situacaoDoCaixa(db, quem)).terminais;
+    expect(c1?.nome).toBe("Caixa 1");
+    await desligar(c1!.id);
+    const antes = await retrato(loja);
+    expect(antes.terminais.map((t) => [t.nome, t.ativo])).toEqual([["Caixa 1", false]]);
+    return { loja, quem, antes };
+  }
+
+  it("só com terminais de outros nomes, todos desativados: a tela não cria nenhum e mostra a lista vazia", async () => {
+    const { loja, quem, antes } = await lojaSemCaixa1("a");
+    expect((await situacaoDoCaixa(db, quem)).terminais).toEqual([]);
+    expect((await situacaoDoCaixa(db, quem)).terminais).toEqual([]);
+    expect(await retrato(loja)).toEqual(antes);
+  });
+
+  it("com o Caixa 1 desativado: a tela não o recria nem o reativa", async () => {
+    const { loja, quem, antes } = await lojaComCaixa1Desativado("b");
+    expect((await situacaoDoCaixa(db, quem)).terminais).toEqual([]);
+    expect((await situacaoDoCaixa(db, quem)).terminais).toEqual([]);
+    expect(await retrato(loja)).toEqual(antes);
+  });
+
+  it("várias telas ao mesmo tempo, nos dois casos: nenhuma cria terminal", async () => {
+    const bancos = [criarBanco(urlDoBancoDeTeste(), 4), criarBanco(urlDoBancoDeTeste(), 4)];
+    try {
+      for (let volta = 0; volta < 3; volta++) {
+        const lojas = [await lojaSemCaixa1(`c${volta}`), await lojaComCaixa1Desativado(`d${volta}`)];
+        const telas = await Promise.all(
+          lojas.flatMap(({ quem }) => Array.from({ length: 16 }, (_, i) => situacaoDoCaixa(bancos[i % bancos.length]!, quem))),
+        );
+        expect(telas.map((t) => t.terminais), `volta ${volta}`).toEqual(telas.map(() => []));
+        for (const { loja, antes } of lojas) expect(await retrato(loja), `volta ${volta}, loja ${loja}`).toEqual(antes);
       }
     } finally {
       for (const b of bancos) await b.destroy();

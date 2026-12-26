@@ -39,8 +39,8 @@ Aparelhos internos: Android da empresa, um login por funcionário, permissões p
 3. **Cérebro.** `cerebro/` guarda a síntese de todas as sessões e tudo sobre a empresa.
    Ao encerrar um assunto use a skill `encerrar-sessao`. Uma sessão só sabe o que a outra
    fez pelo cérebro: se não foi escrito lá, não aconteceu.
-4. **Contexto.** A cada 10% de contexto usado aparece um aviso automático: atualize o
-   cérebro em silêncio (skill `encerrar-sessao`, modo compactar). Peça `/compact` só junto
+4. **Contexto.** A partir de 60% de contexto usado aparece um aviso automático (60%, 70%, 80%,
+   90%; abaixo de 60% não há aviso nem pedido de `/compact`): atualize o cérebro em silêncio (skill `encerrar-sessao`, modo compactar). Peça `/compact` só junto
    da próxima mensagem que já iria a ele (entrega pronta ou decisão), nunca numa mensagem
    só para isso; a conversa continua no mesmo chat (decisão 0009). Só quando ele pedir novo
    chat, termine a resposta com o bloco `📋 COPIE E COLE EM UM NOVO CHAT` da mesma skill.
