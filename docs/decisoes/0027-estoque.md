@@ -302,6 +302,10 @@ gravados depois da baixa, com a trava presa: 3 instruções a mais por ticket. A
   essas transações não travam o estoque, o pedido nem a rodada (nem por gatilho), então não fecham ciclo com o envio; no
   máximo o envio espera a edição terminar, agora ANTES de pegar a trava do estoque (antes esperava com ela presa). O
   gatilho `pedido_so_no_envio` trava a própria rodada (`FOR SHARE`), que o envio já tem. Sem impasse novo.
+- **O horário do ticket mudou de lugar** (revisão do PR 600, L1): `producao_ticket.criado_em` (`DEFAULT clock_timestamp()`)
+  agora é marcado ANTES da espera pela trava do estoque, então pode incluir até ~3 s dessa espera (a espera máxima do PR 3,
+  por trava). Afeta o temporizador da cozinha, a ordem entre dois envios disputados e as medidas de preparo; efeito de
+  segundos, aceito.
 - **Fica com a trava presa** o que depende da baixa: o movimento e as linhas dele, a reposição e os avisos do estoque, a
   liberação do supervisor, a reserva convertida, o evento `pedido.rodada_enviada` (leva o movimento), a rodada enviada
   (com os gatilhos do Clube), a rodada seguinte do envio por partes e o "enviado" da mesa.

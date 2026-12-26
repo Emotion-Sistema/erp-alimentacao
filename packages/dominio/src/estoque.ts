@@ -1104,6 +1104,9 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
   });
   const ja = await jaLancado(trx, d.chave, assinatura);
   if (ja) {
+    // Aqui não há trava (a baixa já existe). Para o envio é redundante: a gravação de reserva no fim do envio
+    // (`gravarAntesDaTrava` em pedidos.ts, logo depois da baixa) cobriria este caso; fica para o gancho cumprir o que
+    // promete a qualquer quem chame (roda uma vez, antes de devolver) e não muda trava nem ordem (revisão do PR 600, L2).
     await dados.antesDaTrava?.();
     return { ...ja, ...(await resumoDoConsumo(trx, ja.movimentoId)) };
   }
