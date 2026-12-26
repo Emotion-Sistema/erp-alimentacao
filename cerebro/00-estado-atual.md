@@ -3,6 +3,14 @@
 Atualizado em: 24/12/2026
 
 ## Em que pé estamos
+- **27/12, noite (vale sobre os itens abaixo):**
+  - **Decisão 0074:** Opus 5.6 onde a sessão principal julgar necessário ("Vale para tudo que você julgar
+    necessário"). Verificado: subagente com apelido `opus` herda o 5.5 desta sessão; o `revisor` passou a declarar
+    `claude-opus-5-6` (conferir no próximo revisor qual modelo rodou). Sessões novas críticas: abrir no Opus 5.6.
+  - **Faxina do código vai para OUTRO chat** (pedido do responsável em 27/12; bloco entregue). Só levantamento primeiro,
+    lista para aprovação, depois PRs pequenos sem mudar comportamento. NÃO tocar nos arquivos dos PRs abertos daqui.
+  - Responsável aprovou o texto novo de H-P3-2 e H-P3-7 (login da gestão, PR 467). PR 467 e 473 na 2ª rodada do revisor.
+    Depois do 473: PR novo `fix/funcionario-financeiro-contador` (financeiro com código; contador sem benefícios).
 - **27/12, manhã (vale sobre os itens abaixo):**
   - **Pesquisa de compra do totem entregue** (PDF e HTML): `cerebro/frentes/totens-pesquisa/compra-do-totem/` e
     `reports/Qual totem comprar para a loja.md`. Principal: Elgin MK 21.5 Windows (46TKW2100200, R$ 10.284,78 KaBuM);
