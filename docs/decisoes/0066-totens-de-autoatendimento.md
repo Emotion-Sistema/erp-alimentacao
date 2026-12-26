@@ -62,6 +62,8 @@ Hipóteses: H1 a H10, abaixo.
 - **H3** O totem oferece "Comer aqui" (`tipo='balcao'`) e "Levar" (`tipo='retirada'`).
 - **H4** Pede só o nome para chamar, opcional; sem conta, sem histórico e sem cadastro no totem (aparelho compartilhado).
   **Revista em 16/12/2026 pelo pedido do responsável (ideia nº 21): veja o adendo "Totem ligado à conta do app".**
+  **Ajustada em 26/12/2026 (decisão D7 do responsável): o nome vai para a equipe; na TV, só se a pessoa escolher. Veja o adendo
+  "Nome na TV só por escolha".**
 - **H5** Sem desconto de funcionário e sem convênio no totem na primeira versão (ficam para depois, pelo código de uso
   único da 0061). **Revista em 16/12/2026 (ideia nº 21): descontos e pontos da conta valem no totem; só o convênio fica
   fora.**
@@ -973,6 +975,7 @@ pontos uma vez) e o pago depois de vencer (sem ganho e sem devolver de novo).
 confere; o presente de desconto fica fora do totem por enquanto; o desconto do Clube também pede os 2 números; Pix que falha devolve
 os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo seguem para o "ok".
 
+
 ## Adendo (26/12/2026): o "Combina com" nunca sugere sobremesa (decisão do responsável)
 Pedido do responsável: "Não recomendar complemento de sobremesas quando o cliente estiver fazendo pedido no app ou totem.
 Senão a pessoa vai querer na hora e pode dar confusão." No mesmo dia ele decidiu que a sobremesa só é pedida na hora de
@@ -994,3 +997,34 @@ Hipóteses (escolhas da construção; confirmadas por quem coordena em 26/12/202
   salgadas" também sairia das sugestões; quando o cadastro tiver uma marca de "sobremesa", só a regra muda.
 - **H167** **Sorvete fica fora das palavras**: o sorvete é da 60 Sabores, franquia com sistema próprio (RC-11).
 - **H168** **Na dúvida, não sugerir**: sugestão sem categoria conhecida também sai da lista.
+
+## Adendo (26/12/2026): nome na TV só por escolha (ajuste da H4 e da H15; decisão D7, APROVADA pelo responsável em 26/12/2026)
+
+Plano "senha para todo pedido" (ideia 28), PR 3. Branch `feat/nome-na-tv-por-escolha`, migração **0156**. LGPD: o nome de uma
+pessoa numa TV da loja é dado pessoal exposto a quem passa; por isso só com o sim dela.
+
+- **Padrão: só a senha na TV.** O nome para chamar continua opcional (H4) e vai para a equipe (cozinha, caixa, Histórico); a TV da
+  retirada mostra o primeiro nome **só** quando a pessoa marcou "Mostrar meu primeiro nome na TV".
+- **Onde se marca** (sempre desmarcado ao começar):
+  - **totem**: na tela do nome, a opção "Mostrar meu primeiro nome na TV" (desligada sem o nome; apagar o nome todo desmarca;
+    "Pular, só a senha" também);
+  - **app (loja online)**: a caixinha "Mostrar meu primeiro nome na TV da loja" no "Pagar", **só na retirada** (a entrega não
+    passa pela TV; mesmo que chegue o sim numa entrega, o servidor grava "não");
+  - **balcão (gestão)**: a caixinha "Mostrar o primeiro nome na TV" no novo pedido de balcão ou retirada; o atendente pergunta ao
+    cliente. Desligada sem o nome; o servidor recusa o sim sem nome.
+- **Só o primeiro nome, nunca o sobrenome** (H15): a fonte da TV (`senhasDoDiaNoPainel`) só lê o nome do pedido com o sim e
+  devolve a primeira palavra (até 20 caracteres, contados por letra ou símbolo inteiro: um emoji nunca sai partido); a tela da
+  TV corta de novo (`primeiroNomeParaMostrar`, 12 letras). "Primeira palavra" é o que vem antes do primeiro espaço: um nome
+  escrito sem espaço (ex.: "Maria.Silva" ou "Maria_Silva") aparece inteiro, até 20 caracteres. Quem marca o sim vê o nome que
+  escreveu.
+- **Nada novo guardado** além do sim ou não: a coluna `pedido.nome_na_tv` (padrão "não"; os pedidos de antes ficam "não").
+- **Gravado só quando o pedido nasce** (RC-17): depois, ninguém liga nem desliga (um gatilho recusa, para qualquer papel, até o
+  dono do banco); o sim só vale com o nome (regra do banco). O papel do totem ganha **só a inserção** da coluna, no pedido que ele
+  cria (não muda nem lê o de outro pedido); a loja e a gestão também só gravam ao criar. O "Pagar" repetido com a mesma chave não
+  muda a escolha (o totem devolve a mesma cobrança; a loja recusa o corpo diferente).
+- A volta da 0156 é recusada se algum pedido já tem o sim (a escolha registrada não se apaga).
+- **Não voltar o código para antes deste PR em produção.** O código de antes mostra na TV o primeiro nome de TODO pedido que
+  tem nome, sem olhar a escolha: os nomes de quem não marcou o sim voltariam para a TV (LGPD). Se precisar desfazer algo
+  depois deste PR, corrija para a frente; voltar a versão no ar para uma anterior a ele não deve ser feito (skill `publicar`).
+- Na anonimização (0137) o nome vira "Cliente" e o sim fica como estava; o pedido anonimizado já terminou e não aparece na TV.
+

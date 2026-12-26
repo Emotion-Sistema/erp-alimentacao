@@ -345,6 +345,11 @@ const esquemaPagar = z
        * e tem de bater com o calculado agora ("preço do dia"; senão recusa sem cobrar nem tirar pontos).
        */
       pontosVistos: z.number({ error: "Pontos inválidos." }).int("Pontos inválidos.").min(0, "Pontos inválidos.").max(10_000_000, "Pontos inválidos.").optional(),
+      /**
+       * D7 (migração 0156): "Mostrar meu primeiro nome na TV da loja", só na retirada (a entrega não passa pela TV). Sem o
+       * campo: só a senha na TV.
+       */
+      nomeNaTv: z.boolean({ error: "Pedido em formato inválido." }).optional(),
     },
     { error: "Pedido em formato inválido." },
   )
@@ -420,10 +425,11 @@ export async function pagarPedidoOnline(
     if (cartao!.simulacao) conferirCodigoDeTeste(d.codigoDeTeste ?? null, opcoes.env);
   }
   const acompanhar = segredoNovo();
-  const { forma, totalVistoCentavos, aPagarVistoCentavos, pontosVistos, cartaoToken: _token, codigoDeTeste: _codigo, naEntrega: _naEntrega, ...paraRevisar } = d;
+  const { forma, totalVistoCentavos, aPagarVistoCentavos, pontosVistos, cartaoToken: _token, codigoDeTeste: _codigo, naEntrega: _naEntrega, nomeNaTv: _nomeNaTv, ...paraRevisar } = d;
   void _token;
   void _codigo;
   void _naEntrega;
+  void _nomeNaTv;
   const simulacao = provedor?.simulacao ?? false;
   const unidadeId = await unidadeDaLoja(db);
   const ator = await atorDaLojaOnline(db, unidadeId);
@@ -528,7 +534,8 @@ export async function pagarPedidoOnline(
     // 5. O pedido (canal delivery), os itens pelo caminho do atendente, com o preço do "Pagar" gravado.
     const pedidoId = (
       await sql<{ id: number }>`
-        INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidadeId}, 'retirada', 'delivery', ${contato.nome.slice(0, 40).trim()}, ${ator.usuarioId})
+        INSERT INTO pedido (unidade_id, tipo, canal, nome, nome_na_tv, aberto_por)
+        VALUES (${unidadeId}, 'retirada', 'delivery', ${contato.nome.slice(0, 40).trim()}, ${d.nomeNaTv === true && rev.receber === "retirada"}, ${ator.usuarioId})
         RETURNING id`.execute(trx)
     ).rows[0]!.id;
     const p = await travarPedido(trx, ator, pedidoId);
