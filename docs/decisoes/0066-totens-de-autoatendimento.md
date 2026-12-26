@@ -845,7 +845,9 @@ Hipóteses (para o "ok" do responsável):
 - **H132** A senha nasce **no mesmo momento do totem**: na confirmação autenticada do pagamento pelo provedor (o aviso
   assinado ou a conferência do worker), na mesma transação da liberação para a cozinha; nunca pelo retorno da tela. Uma vez
   por pedido: aviso repetido, o worker junto com o aviso, o reenvio da outbox e do ticket não geram outra. Pago que não foi
-  à cozinha (a loja fechou, faltou insumo: devolução) não gasta número; a senha de pedido cancelado depois não volta.
+  à cozinha (a loja fechou, faltou insumo: devolução) não gasta número; a senha de pedido cancelado depois não volta. Uma
+  cobrança gravada "pago" à mão, sem o pedido liberado, não ganha senha e não falha (até a 0142, o gatilho recusava e o
+  "pago" à mão do totem falhava inteiro; agora ele só não dá senha, como os pontos do Clube).
 - **H133** O pedido do app **todo pago pela empresa do convênio** vai à cozinha no "Pagar", sem cobrança online: por
   enquanto fica **sem senha** (a regra pede o pagamento confirmado pelo provedor). A cozinha e o caixa o chamam pelo nome,
   como hoje. **Pergunta ao responsável:** dar a senha também a esse pedido? (Recomendação: sim, num PR pequeno.) O "pagar na

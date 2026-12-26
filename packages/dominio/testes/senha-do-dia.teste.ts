@@ -178,7 +178,7 @@ async function pedidoOnline(): Promise<{ pedidoId: number; aviso: Aviso }> {
       chave: `t2b-on-${randomUUID()}`,
       receber: "entrega",
       bairroId: bairro,
-      endereco: { rua: "Rua das Senhas", numero: "10" },
+      endereco: { rua: "Rua do Delivery", numero: "10" },
       itens: [{ produtoId: await pratoComFicha(), quantidade: 1 }],
       cliente: { nome: "Cliente T2b Teste", telefone: tel },
       forma: "pix",

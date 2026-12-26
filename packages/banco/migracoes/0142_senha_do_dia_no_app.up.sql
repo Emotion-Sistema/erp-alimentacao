@@ -23,7 +23,8 @@
 --   - nada muda nas tabelas nem nos dados: só a função do gatilho (CREATE OR REPLACE) e uma função nova de leitura.
 
 -- 1. O gatilho: a cobrança do TOTEM, ou a do APP para retirar, vira 'pago'. Mesma assinatura, mesmo gatilho (adiado, com o
---    nome depois dos do Clube); só a condição de quem ganha.
+--    nome depois dos do Clube); muda a condição de quem ganha e, sem o pedido liberado para a cozinha, o gatilho só não dá
+--    senha (antes, o miolo recusava).
 CREATE OR REPLACE FUNCTION loja_pagamento_senha_do_dia() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   v_pedido integer;
@@ -39,7 +40,13 @@ BEGIN
   IF NOT FOUND THEN
     RETURN NULL;
   END IF;
+  -- A senha nasce na liberação para a cozinha (H132). Cobrança 'pago' sem o pedido liberado (nunca pelo caminho de verdade:
+  -- a confirmação libera na mesma transação; só um 'pago' gravado à mão, que os outros gatilhos também não premiam) não ganha
+  -- senha nem gasta número, e não derruba quem gravou (até a 0142, o miolo recusava, e o 'pago' à mão falhava inteiro).
   SELECT r.enviada_em INTO v_em FROM pedido_rodada r WHERE r.pedido_id = v_pedido AND r.estado = 'enviada' ORDER BY r.numero LIMIT 1;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
   PERFORM pedido_senha_dar(v_pedido, v_em);
   RETURN NULL;
 END $$;

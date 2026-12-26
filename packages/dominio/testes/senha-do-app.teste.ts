@@ -84,7 +84,7 @@ type Cobrado = { pedidoId: number; cobrancaId: number; txid: string; acompanhar?
 async function novoTotem(): Promise<TotemNoServidor> {
   await zerarJanelaDoTotem(db);
   await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
-  const c = await cadastrarTotem(db, gerente, { nome: nome("Totem senha app") });
+  const c = await cadastrarTotem(db, gerente, { nome: nome("Totem App0142") });
   const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: ip() });
   return { ...r.totem, tokenResumo: hashToken(r.token) };
 }
@@ -99,11 +99,11 @@ beforeAll(async () => {
   for (let i = 0; i < 5; i++) gestao.push(await bancoDoPapel(db, "erp_app"));
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
-  cat = (await salvarCategoria(db, gerente, { nome: nome("Categoria senha app") })).id;
-  chapa = (await salvarTipoDeProducao(db, gerente, { nome: nome("Chapa senha app"), area: "cozinha" })).id;
-  semFicha = (await salvarProduto(db, gerente, { nome: nome("Café senha app"), categoriaId: cat, precoCentavos: 800, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
+  cat = (await salvarCategoria(db, gerente, { nome: nome("Categoria App0142") })).id;
+  chapa = (await salvarTipoDeProducao(db, gerente, { nome: nome("Chapa App0142"), area: "cozinha" })).id;
+  semFicha = (await salvarProduto(db, gerente, { nome: nome("Café App0142"), categoriaId: cat, precoCentavos: 800, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
-  const nomeDoBairro = nome("Bairro senha app");
+  const nomeDoBairro = nome("Bairro App0142");
   bairro = (await salvarBairroDaLojaOnline(db, gerente, { nome: nomeDoBairro, taxaCentavos: 500, minutosEntrega: 15 })).bairros.find((x) => x.nome === nomeDoBairro)!.id;
   pix = new ProvedorPixSimulado(db);
   pixDaLoja = new ProvedorPixSimulado(lojaDb);
@@ -127,9 +127,9 @@ afterAll(async () => {
 
 /** Um prato com ficha e um ingrediente só dele (nas rajadas, a trava do saldo de um ingrediente comum enfileiraria tudo). */
 async function pratoComFicha(): Promise<number> {
-  const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne senha app"), unidadeBase: "g", area: "cozinha" })).id;
+  const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne App0142"), unidadeBase: "g", area: "cozinha" })).id;
   await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "1000", local: "em_uso", valorCentavos: 1000 }] });
-  const id = (await salvarProduto(db, gerente, { nome: nome("Burger senha app"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+  const id = (await salvarProduto(db, gerente, { nome: nome("Burger App0142"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
   await salvarFicha(db, gerente, { tipo: "produto", produtoId: id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
   return id;
 }
@@ -146,7 +146,7 @@ async function pedidoDoTotem(t: TotemNoServidor = totem, quem = "Ana Souza"): Pr
 /** Um pedido do APP (a loja online, pelo papel dela) por Pix, com a cobrança aguardando: para retirar ou para entregar. */
 async function pedidoDoApp(receber: "retirada" | "entrega" = "retirada", quem = "Bruno Lima"): Promise<Cobrado> {
   const tel = telefone();
-  const entrega = receber === "entrega" ? { bairroId: bairro, endereco: { rua: "Rua da Senha", numero: "12" } } : {};
+  const entrega = receber === "entrega" ? { bairroId: bairro, endereco: { rua: "Rua do App", numero: "12" } } : {};
   const r = await pagarPedidoOnline(
     lojaDb,
     {
@@ -348,6 +348,23 @@ describe("quem não ganha (H133)", () => {
     expect(await contadorDeHoje(totem.unidadeId)).toBe(antes);
     // O próximo (do totem) pega o número seguinte, sem buraco.
     const depois = await pedidoDoTotem();
+    expect((await tratar(await avisoDe(depois))).resultados).toEqual(["pago"]);
+    expect((await senhas([depois.pedidoId]))[0]!.numero).toBe(antes + 1);
+  }, 120_000);
+});
+
+describe("sem a liberação para a cozinha, sem senha (H132)", () => {
+  it("a cobrança gravada 'pago' à mão pela gestão, sem o pedido liberado: nada falha, nenhuma senha, nenhum número gasto", async () => {
+    const x = await pedidoDoApp();
+    const antes = await contadorDeHoje(totem.unidadeId);
+    // A gestão consegue gravar o "pago" na cobrança (a loja, não: 0132); o pedido não foi para a cozinha.
+    await sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${`FORJADO${x.cobrancaId}`}, valor_pago_centavos = valor_centavos,
+      pago_em = clock_timestamp(), encerrado_em = clock_timestamp() WHERE id = ${x.cobrancaId}`.execute(gestao[0]!);
+    expect((await sql<{ e: string }>`SELECT estado AS e FROM loja_pagamento WHERE id = ${x.cobrancaId}`.execute(db)).rows[0]!.e).toBe("pago");
+    expect(await senhas([x.pedidoId])).toEqual([]);
+    expect(await contadorDeHoje(totem.unidadeId)).toBe(antes);
+    // O próximo de verdade pega o número seguinte.
+    const depois = await pedidoDoApp();
     expect((await tratar(await avisoDe(depois))).resultados).toEqual(["pago"]);
     expect((await senhas([depois.pedidoId]))[0]!.numero).toBe(antes + 1);
   }, 120_000);

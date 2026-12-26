@@ -281,9 +281,9 @@ describe("a senha do dia no Acompanhe (decisão 0066, H130 a H137; migração 01
     expect(pago.senha).toBe(texto);
     expect(await (await ver(acompanhar)).json()).toMatchObject({ situacao: "pago", senha: texto, receber: "retirada" });
     // Entrega: paga e na cozinha, sem senha (o delivery não entra na TV nem é chamado por senha).
-    const bairro = `Bairro API senha ${s}`;
+    const bairro = `Bairro API app0142 ${s}`;
     const bairroId = (await salvarBairroDaLojaOnline(db, gerente, { nome: bairro, taxaCentavos: 500, minutosEntrega: 20 })).bairros.find((b) => b.nome === bairro)!.id;
-    const corpo = { chave: `acomp-api-senha-e-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua da Senha", numero: "7" }, itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3500 };
+    const corpo = { chave: `acomp-api-senha-e-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua do App", numero: "7" }, itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3500 };
     const e = await atrasDoProxy(() =>
       api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo() }, body: JSON.stringify(corpo) })),
     );
