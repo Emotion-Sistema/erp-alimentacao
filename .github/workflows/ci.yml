@@ -76,6 +76,10 @@ jobs:
       DATABASE_URL_TESTE: postgres://erp:erp@localhost:5432/erp_teste
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # O histórico inteiro (34 MB): o teste migracoes-em-qualquer-ordem precisa saber em que ordem as migrações
+          # entraram na main.
+          fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
