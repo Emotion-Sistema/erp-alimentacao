@@ -13,7 +13,7 @@ import { textoDecimos, variacaoEmDecimos } from "@erp/dominio/relatorio-vendas";
 import { chamar } from "../chamar";
 import { BotaoExemplos, Campo } from "../Campo";
 import { mesNaLoja } from "../formatar";
-import { JanelaModal } from "../cadastros/JanelaModal";
+import { JanelaModal } from "../pecas/JanelaModal";
 import { EstadoDaLista } from "../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../painel/Painel";
 

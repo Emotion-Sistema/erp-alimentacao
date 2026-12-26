@@ -13,8 +13,8 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Grupo, OpcaoDoGrupo, Selecao } from "../Campo";
-import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { AvisoComDesfazer, type AvisoRapido } from "../pecas/AvisoComDesfazer";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
 import {

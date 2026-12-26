@@ -15,7 +15,7 @@ import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { reais, type ExtratoDoFuncionario } from "@erp/dominio/caixa";
 import { nomeDoMes, type ContaAReceber, type ContasAReceber as Dados } from "@erp/dominio/financeiro";
 import { ExtratoDaConta } from "../caixa/funcionario/ExtratoDaConta";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { formatarDataHora, mesNaLoja } from "../formatar";
 import {

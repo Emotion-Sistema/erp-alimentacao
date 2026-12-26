@@ -11,10 +11,10 @@ import { useRouter } from "next/navigation";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { enderecoSugerido, NOME_DA_SITUACAO_DA_PAGINA, SITUACOES_DA_PAGINA, type SituacaoDaPagina } from "@erp/dominio/site-cms";
 import type { PaginaDoSiteNaLista } from "@erp/dominio";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, Campo } from "../Campo";
-import { Abas } from "../estoque/Abas";
+import { Abas } from "../pecas/Abas";
 import { formatarDataHora } from "../formatar";
 import {
   AbasDeVisoes,

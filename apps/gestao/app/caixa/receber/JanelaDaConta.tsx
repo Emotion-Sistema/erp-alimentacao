@@ -34,7 +34,7 @@ import { comMinuscula, NOME_DA_IDENTIFICACAO, type ConvenioNoCaixa } from "@erp/
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
 import { horaNaLoja, reaisNoCampo } from "../../formatar";
-import { JanelaModal } from "../../cadastros/JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../../atendimento/acoes-do-pedido";
 import { PedirAoGerente } from "../PedirAoGerente";
 import { PainelDoPix } from "./PainelDoPix";

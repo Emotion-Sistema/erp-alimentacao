@@ -55,7 +55,7 @@ import {
   type Medida,
   type ModeloDeEmbalagem,
 } from "./contas";
-import { AvisoComDesfazer, type AvisoRapido } from "./AvisoComDesfazer";
+import { AvisoComDesfazer, type AvisoRapido } from "../../pecas/AvisoComDesfazer";
 import type { UsoDoModelo } from "./CartaoDoModelo";
 import { PainelDoModelo, type InicioDoPainel } from "./PainelDoModelo";
 import { Realce } from "./Realce";

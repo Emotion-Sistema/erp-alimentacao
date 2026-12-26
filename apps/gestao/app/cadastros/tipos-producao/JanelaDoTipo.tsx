@@ -7,7 +7,7 @@ import { AREAS_DE_PRODUCAO, CAPACIDADE_MAXIMA, NOME_DA_AREA_DE_PRODUCAO, SAIDA_D
 import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo, Grupo, OpcaoDoGrupo } from "../../Campo";
 import { PosicaoNaLista, type ItemDaLista } from "../PosicaoNaLista";
-import { JanelaModal, usarPedirFechar } from "../JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { TT } from "./textos";
 
 function BotaoCancelar() {

@@ -25,7 +25,7 @@ import {
   type SituacaoDoOrcamento,
 } from "@erp/dominio/empresas";
 import type { DetalheDoOrcamento, OrcamentoNaLista } from "@erp/dominio";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../Campo";
 import { formatarDataHora } from "../formatar";

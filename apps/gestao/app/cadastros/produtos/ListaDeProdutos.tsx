@@ -69,7 +69,7 @@ import {
   usarMudancaDeFiltro,
   usarPagina,
 } from "../../lista-padrao";
-import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
+import { AvisoComDesfazer, type AvisoRapido } from "../../pecas/AvisoComDesfazer";
 import type { Categoria } from "../horarios/contas";
 import { enderecoDaFoto } from "./FotoDoProduto";
 import { JanelaDoProduto } from "./JanelaDoProduto";

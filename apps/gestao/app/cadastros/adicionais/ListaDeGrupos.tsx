@@ -39,7 +39,7 @@ import {
   type PreferenciasDaLista,
   colunasDaLista,
 } from "../../lista-padrao";
-import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
+import { AvisoComDesfazer, type AvisoRapido } from "../../pecas/AvisoComDesfazer";
 import { JanelaDoGrupo } from "./JanelaDoGrupo";
 import { precoDoAdicional, regraDoGrupo, TA } from "./textos";
 

@@ -10,7 +10,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { chamar } from "../chamar";
 import { BotaoExemplos, Campo } from "../Campo";
-import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
+import { AvisoComDesfazer, type AvisoRapido } from "../pecas/AvisoComDesfazer";
 import { AbaCampanhas } from "./AbaCampanhas";
 import { AbaDesconto } from "./AbaDesconto";
 import { AbaPontos } from "./AbaPontos";

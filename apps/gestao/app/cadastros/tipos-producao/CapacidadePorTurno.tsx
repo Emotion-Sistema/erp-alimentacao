@@ -14,7 +14,7 @@ import type { CapacidadesPorTurno } from "@erp/dominio/estimativa";
 import { NOME_DA_AREA_DE_PRODUCAO } from "@erp/dominio/tipos-producao";
 import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo } from "../../Campo";
-import { JanelaModal } from "../JanelaModal";
+import { JanelaModal } from "../../pecas/JanelaModal";
 
 type Tipo = CapacidadesPorTurno["tipos"][number];
 

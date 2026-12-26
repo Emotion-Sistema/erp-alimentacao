@@ -9,7 +9,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Botao } from "@erp/interface";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
-import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../pecas/JanelaModal";
 import { FILTROS_DA_GAVETA, type FiltroDaGaveta } from "./comum";
 
 type Valores = Record<FiltroDaGaveta, string>;

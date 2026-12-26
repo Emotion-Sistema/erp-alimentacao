@@ -20,7 +20,7 @@ import { reais } from "@erp/dominio/caixa";
 import { NOME_DO_RESULTADO, type ModoDaPrestacao, type MotoboyParaPrestar, type PreviaDaPrestacao, type ResultadoDoFechamento, type TelaDaPrestacao } from "@erp/dominio/entregas-prestacao";
 import { chamar } from "../../chamar";
 import { diaEHoraNaLoja, horaNaLoja } from "../../formatar";
-import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { DinheiroDosClientes, LinhaDoRecebimento } from "./DinheiroDosClientes";
 import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
