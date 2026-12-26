@@ -216,10 +216,11 @@ export async function conferirCodigoDoAutenticador(
   db: Banco,
   usuarioId: number,
   codigo: unknown,
-  registro: { contexto: Record<string, unknown>; ip: string | null; pedidoPor: number },
+  /** `quem`: quem digita o código ali, para a frase de "falta o código" (sem ele, todos os cargos com segundo fator). */
+  registro: { contexto: Record<string, unknown>; ip: string | null; pedidoPor: number; quem?: string },
 ): Promise<void> {
   const parse = z.string().trim().regex(/^[0-9]{6}$/).safeParse(codigo);
-  if (!parse.success) throw new ErroDeRegra("dados_invalidos", `Quem entra com o código do celular (${QUEM_TEM_SEGUNDO_FATOR}): digite também os 6 números do aplicativo autenticador.`);
+  if (!parse.success) throw new ErroDeRegra("dados_invalidos", `Quem entra com o código do celular (${registro.quem ?? QUEM_TEM_SEGUNDO_FATOR}): digite também os 6 números do aplicativo autenticador.`);
   const audit = (resultado: "permitido" | "falhou" | "recusado", detalhes: Record<string, unknown>) =>
     auditar(db, { usuarioId, acao: "segundo_fator.confirmar", resultado, detalhes: { ...registro.contexto, pedidoPor: registro.pedidoPor, ...detalhes }, ip: registro.ip });
   const mensagemBloqueio = `Muitos códigos errados. Espere ${SEGUNDO_FATOR_BLOQUEIO_MIN} minutos e tente de novo.`;

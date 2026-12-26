@@ -136,7 +136,8 @@ describe("financeiro: desconto e conta de funcionário com a senha e os 6 númer
     const f = await pessoa("financeiro");
     const pedidoId = await pedidoEnviado();
     const sem = await erroDe(desconto(pedidoId, f));
-    expect([sem.codigo, sem.message]).toEqual(["dados_invalidos", expect.stringMatching(/digite também os 6 números do aplicativo autenticador/)]);
+    // A frase cita só quem digita o código no desconto (sem o contador; revisão do PR 504, B1).
+    expect([sem.codigo, sem.message]).toEqual(["dados_invalidos", `Quem entra com o código do celular (${QUEM_DIGITA_O_CODIGO_NO_DESCONTO}): digite também os 6 números do aplicativo autenticador.`]);
     expect((await erroDe(desconto(pedidoId, f, "000000"))).codigo).toBe("sem_permissao");
     await nadaGravado(pedidoId);
     const c = await desconto(pedidoId, f, await codigoDe(f.id));
@@ -147,7 +148,8 @@ describe("financeiro: desconto e conta de funcionário com a senha e os 6 númer
     const f = await pessoa("financeiro");
     const pedidoId = await pedidoEnviado();
     const sem = await erroDe(naConta(pedidoId, f));
-    expect([sem.codigo, sem.message]).toEqual(["dados_invalidos", expect.stringMatching(/digite também os 6 números do aplicativo autenticador/)]);
+    // A frase cita só quem usa o código na conta: o financeiro (revisão do PR 504, B1).
+    expect([sem.codigo, sem.message]).toEqual(["dados_invalidos", "Quem entra com o código do celular (financeiro): digite também os 6 números do aplicativo autenticador."]);
     const errado = await erroDe(naConta(pedidoId, f, "000000"));
     expect([errado.codigo, errado.message]).toEqual(["sem_permissao", expect.stringMatching(/errado ou já usado/)]);
     await nadaGravado(pedidoId);
@@ -226,7 +228,8 @@ describe("contador: empresa terceirizada, não é funcionário", () => {
 
 describe("sócios e administrador: como antes", () => {
   it("desconto com a senha e o código; conta de funcionário recusada, mesmo com o código", async () => {
-    for (const cargo of ["administrador", "gerente_geral"] as const) {
+    // Todos os cargos com segundo fator que não são o financeiro nem o contador (revisão do PR 504, M1).
+    for (const cargo of ["dono", "gerente_geral", "administrador", "programador"] as const) {
       const s = await pessoa(cargo);
       const pedidoId = await pedidoEnviado();
       expect((await erroDe(desconto(pedidoId, s))).codigo, cargo).toBe("dados_invalidos");

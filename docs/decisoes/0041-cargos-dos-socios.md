@@ -83,6 +83,16 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
      ao contador, e serve para entrar; tirar do contador exigiria migração: fica como pergunta, se o responsável quiser);
      o convênio (é de pessoas de empresas clientes, sem ligação com o cadastro de funcionários); não existe "ficha de
      funcionário" além do cadastro. Sem migração. Testes: `packages/dominio/testes/funcionario-financeiro-contador.teste.ts`.
+   - Ajustes da revisão do PR 504: a frase de "falta o código" cita só quem digita o código ali (na conta, o
+     financeiro; no desconto, os cargos com segundo fator menos o contador); a recusa da conta é testada para sócio
+     investidor, sócio gerente, administrador e programador; o comando das pessoas de teste também não junta o cargo de
+     contador com outro cargo (pula a pessoa, com o motivo); a regra está num lugar só (`juntaCargoComContador`).
+   - **Pendência (revisão do PR 504, B2):** o código do celular é conferido ANTES da transação do pagamento, então um
+     pagamento recusado depois (valor maior do que falta, conta já paga) gasta o código e a pessoa espera o próximo (30 s).
+     Não foi mudado porque não há jeito sem risco agora: dentro da transação, um código errado desfaria junto a contagem
+     de erros (o bloqueio depois de 5 erros deixaria de valer); por outra conexão dentro da transação, foge da regra do
+     projeto ("nada por `db` dentro da transação"); e uma conferência prévia repetiria as regras do pagamento, que o Pix
+     também usa. O desconto de funcionário já era assim. O efeito é só esperar o próximo código.
 
 ## Adendo (08/12/2026, decisão 0044): a conta do funcionário é do financeiro
 Decidido pelo responsável: "A conta do funcionário é dado do financeiro. O gerente (não sócio) não vê nada de
