@@ -296,6 +296,9 @@ describe("a ordem das travas (revisão do PR T2b)", () => {
       { tabela: "loja_pagamento", nome: "loja_pagamento_ganha_pontos" },
       { tabela: "loja_pagamento", nome: "loja_pagamento_presente_boas_vindas" },
       { tabela: "loja_pagamento", nome: "loja_pagamento_senha_do_dia" },
+      // A própria senha do pedido do app pago inteiro pelo convênio (0147, H133): no "quitada", a penúltima instrução da
+      // liberação. No pago pelo provedor ele sai sem travar nada (quem dá a senha é o gatilho da cobrança, logo acima).
+      { tabela: "pedido_conta_evento", nome: "pedido_conta_evento_senha_do_dia" },
     ]);
   });
 

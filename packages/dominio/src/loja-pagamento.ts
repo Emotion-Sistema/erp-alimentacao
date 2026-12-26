@@ -991,10 +991,11 @@ export async function verPedidoOnline(
   // Rua, número e complemento: no pedido de convidado, para quem tem o link; no pedido da conta, só para a conta dona
   // (decisão 0068, resposta de 18/12/2026). Os outros veem o bairro.
   const mostraEndereco = o.conta_id === null || (typeof opcoes.contaId === "number" && opcoes.contaId === o.conta_id);
-  // A senha do dia (migração 0147, H130 a H137): só o pedido para retirar, já pago pelo provedor (antes, ele não tem senha e
-  // nem pergunta). A loja não lê a tabela das senhas: só a deste link, pela função estreita.
+  // A senha do dia (migração 0147, H130 a H137): só o pedido para retirar, já pago pelo provedor ou liberado na fatura da
+  // empresa do convênio (H133); antes disso, ele não tem senha e nem pergunta. A loja não lê a tabela das senhas: só a deste
+  // link, pela função estreita.
   const numeroDaSenha =
-    situacao === "pago" && o.receber === "retirada"
+    (situacao === "pago" || situacao === "na_fatura") && o.receber === "retirada"
       ? (await sql<{ n: number | null }>`SELECT loja_senha_do_pedido(${resumoDoSegredo(segredo)}) AS n`.execute(db)).rows[0]!.n
       : null;
   // O acompanhamento só depois de confirmado: antes disso o pedido não está na cozinha (decisão 0057).

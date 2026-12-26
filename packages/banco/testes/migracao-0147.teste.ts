@@ -74,6 +74,14 @@ const funcaoDaLoja = async () =>
        FROM pg_proc WHERE proname = 'loja_senha_do_pedido'`,
     )
   )[0];
+/** O gatilho do pedido do convênio (H133): adiado, no "quitada". */
+const gatilhoDoConvenio = async () =>
+  (
+    await q<{ adiado: boolean; publico: boolean; config: string[] }>(
+      `SELECT t.tginitdeferred AS adiado, has_function_privilege('public', t.tgfoid, 'EXECUTE') AS publico, p.proconfig AS config
+       FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE t.tgname = 'pedido_conta_evento_senha_do_dia' AND t.tgrelid = 'pedido_conta_evento'::regclass`,
+    )
+  )[0];
 const gatilho = async () =>
   (await q<{ adiado: boolean; deferivel: boolean }>("SELECT tginitdeferred AS adiado, tgdeferrable AS deferivel FROM pg_trigger WHERE tgname = 'loja_pagamento_senha_do_dia' AND tgrelid = 'loja_pagamento'::regclass"))[0];
 
@@ -83,11 +91,13 @@ describe("migração 0147: a senha do dia no pedido do app", () => {
     expect(await corpoDoGatilho()).toContain("o.ponto_de_venda = 'totem';");
     expect(await corpoDoGatilho()).not.toContain("receber");
     expect(await funcaoDaLoja()).toBeUndefined();
+    expect(await gatilhoDoConvenio()).toBeUndefined();
 
     // 1. Ida: o totem e o app para retirar (o delivery, não); o mesmo gatilho, adiado; a função estreita só para a loja.
     await ida();
     expect(await corpoDoGatilho()).toContain("(o.ponto_de_venda = 'totem' OR (o.ponto_de_venda = 'online' AND o.receber = 'retirada'))");
     expect(await gatilho()).toEqual({ adiado: true, deferivel: true });
+    expect(await gatilhoDoConvenio()).toEqual({ adiado: true, publico: false, config: ["search_path=pg_catalog, public, pg_temp"] });
     expect(await funcaoDaLoja()).toEqual({ definidora: true, config: ["search_path=pg_catalog, public, pg_temp"], publico: false, loja: true, app: false, worker: false, totem: false });
 
     // Uma senha dada (dados fictícios, pelo miolo): a volta não apaga.
@@ -107,6 +117,7 @@ describe("migração 0147: a senha do dia no pedido do app", () => {
     expect(await corpoDoGatilho()).not.toContain("receber");
     expect(await gatilho()).toEqual({ adiado: true, deferivel: true });
     expect(await funcaoDaLoja()).toBeUndefined();
+    expect(await gatilhoDoConvenio()).toBeUndefined();
     expect(await q("SELECT numero FROM pedido_senha WHERE pedido_id = $1", [p])).toEqual([{ numero: 1 }]);
     const publico = await q<{ publico: boolean }>("SELECT has_function_privilege('public', 'loja_pagamento_senha_do_dia()'::regprocedure, 'EXECUTE') AS publico");
     expect(publico).toEqual([{ publico: false }]);
@@ -115,5 +126,6 @@ describe("migração 0147: a senha do dia no pedido do app", () => {
     await ida();
     expect(await corpoDoGatilho()).toContain("o.receber = 'retirada'");
     expect((await funcaoDaLoja())?.loja).toBe(true);
+    expect((await gatilhoDoConvenio())?.adiado).toBe(true);
   });
 });

@@ -15,8 +15,9 @@
 --   - a ORDEM DAS TRAVAS não muda: é o mesmo gatilho, no mesmo evento, depois dos do Clube (o cabeçalho da 0123). Com o
 --     contador preso, agora também espera o COMMIT o pedido do app para retirar da mesma unidade (como o do totem); o
 --     balcão, a mesa e o delivery continuam sem esperar;
---   - quem NÃO ganha: o delivery (receber = 'entrega'), o pedido todo pago pela empresa do convênio (vai à cozinha no
---     "Pagar", sem cobrança online: não passa por aqui; H133), e os pedidos da equipe (mesa, balcão e retirada no caixa);
+--   - o pedido para retirar pago inteiro pela empresa do convênio (vai à cozinha no "Pagar", sem cobrança online) também
+--     ganha, na liberação, pelo gatilho do "quitada" (item 1b; H133, decisão da sessão principal em 26/12/2026);
+--   - quem NÃO ganha: o delivery (receber = 'entrega') e os pedidos da equipe (mesa, balcão e retirada no caixa);
 --   - o "Acompanhe" do celular (a página do link do pedido, apps/loja) mostra a senha: a loja lê SÓ a senha do pedido do
 --     link que ela já achou, pela função estreita loja_senha_do_pedido (pelo resumo do link; nem a tabela, nem o volume do
 --     dia). A loja continua sem ler pedido_senha;
@@ -51,6 +52,35 @@ BEGIN
   RETURN NULL;
 END $$;
 REVOKE ALL ON FUNCTION loja_pagamento_senha_do_dia() FROM PUBLIC;
+
+-- 1b. O pedido do app para RETIRAR pago inteiro pela empresa do convênio (H133, decisão da sessão principal em 26/12/2026):
+--     ele vai para a cozinha no próprio "Pagar", sem cobrança online (loja-pagamento.ts, passo 7c: o envio da rodada, o
+--     "quitada" e a outbox, na mesma transação). A senha nasce nessa liberação, que faz as vezes da confirmação: um gatilho
+--     ADIADO no "quitada" desse pedido, que é a penúltima instrução da transação (depois só vem a outbox, sem gatilho adiado),
+--     então a trava do contador continua a última. Uma vez só: pedido_senha_dar devolve a senha que o pedido já tem, e o
+--     "Pagar" repetido não grava outro "quitada". Só o pedido online para retirar, SEM cobrança online e com a parte da
+--     empresa; no pago pelo provedor (que também grava "quitada") ele sai na hora, sem travar nada: quem dá a senha é o
+--     gatilho da cobrança. O delivery (entrega) não ganha. Sem rodada enviada, nada.
+CREATE FUNCTION pedido_conta_evento_senha_do_dia() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_em timestamptz;
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM loja_pedido o
+    WHERE o.pedido_id = NEW.pedido_id AND o.ponto_de_venda = 'online' AND o.receber = 'retirada' AND o.fatura_centavos > 0
+      AND NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id)) THEN
+    RETURN NULL;
+  END IF;
+  SELECT r.enviada_em INTO v_em FROM pedido_rodada r WHERE r.pedido_id = NEW.pedido_id AND r.estado = 'enviada' ORDER BY r.numero LIMIT 1;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  PERFORM pedido_senha_dar(NEW.pedido_id, v_em);
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION pedido_conta_evento_senha_do_dia() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER pedido_conta_evento_senha_do_dia AFTER INSERT ON pedido_conta_evento DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (NEW.tipo = 'quitada') EXECUTE FUNCTION pedido_conta_evento_senha_do_dia();
 
 -- 2. A loja lê só a senha do pedido do LINK (o "Acompanhe" do celular): achado pelo resumo do segredo do link (o mesmo que a
 --    página já usa para achar o pedido; a validade do link a loja confere antes, em verPedidoOnline). Só o número; só o

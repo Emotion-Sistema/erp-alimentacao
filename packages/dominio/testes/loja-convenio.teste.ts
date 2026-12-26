@@ -15,6 +15,7 @@ import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirPedido,
   aplicarConvenio,
+  entregarOutbox,
   enviarRodada,
   lancarItem,
   cancelarPedidoOnlinePago,
@@ -41,6 +42,7 @@ import {
   ProvedorPixSimulado,
   registrarEntrada,
   revisarPedidoOnline,
+  salvarBairroDaLojaOnline,
   salvarCategoria,
   salvarConfigDaLojaOnline,
   salvarConvenio,
@@ -338,6 +340,75 @@ describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)"
     const rev = await revisarPedidoOnline(db, { chave: `rev-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }] }, { contaId: soSalao.contaId, pagamentoNoAmbiente: true });
     expect(rev).toMatchObject({ descontoCentavos: 0, faturaEmpresaCentavos: 0 });
     expect(rev.avisos.join(" ")).toMatch(/não vale em delivery/);
+  });
+});
+
+describe("a senha do dia no pedido pago inteiro pela empresa (decisão 0066, H133; migração 0147)", () => {
+  /** O contador de hoje da unidade do pedido (no fuso dela). */
+  const contadorDeHoje = async (pedidoId: number) =>
+    (
+      await sql<{ ultima: number | null }>`SELECT (SELECT c.ultima FROM pedido_senha_dia c WHERE c.unidade_id = u.id AND c.dia = (now() AT TIME ZONE u.fuso_horario)::date) AS ultima
+        FROM pedido p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = ${pedidoId}`.execute(db)
+    ).rows[0]!.ultima ?? 0;
+  const senhasDe = async (pedidoId: number) => (await sql<{ numero: number }>`SELECT numero FROM pedido_senha WHERE pedido_id = ${pedidoId}`.execute(db)).rows.map((x) => x.numero);
+  const texto = (n: number) => (n < 1000 ? String(n).padStart(3, "0") : String(n));
+  /** Sem nenhum provedor chamado: um Pix que explode se for usado. */
+  const semUso = () => ({ ...pix, nome: pix.nome, simulacao: true, criarCobranca: () => Promise.reject(new Error("não devia cobrar")) }) as unknown as ProvedorPix;
+
+  it("retirada: uma senha na liberação no próprio Pagar (a seguinte do contador); Pagar repetido, outro 'quitada' e a outbox não dão outra", async () => {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    // O número de antes, na unidade da loja online.
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade LIMIT 1`.execute(db)).rows[0]!.id;
+    const antes = (
+      await sql<{ ultima: number | null }>`SELECT (SELECT c.ultima FROM pedido_senha_dia c WHERE c.unidade_id = u.id AND c.dia = (now() AT TIME ZONE u.fuso_horario)::date) AS ultima
+        FROM unidade u WHERE u.id = ${unidade}`.execute(db)
+    ).rows[0]!.ultima ?? 0;
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+    const r = await pagar(c, pedir, semUso());
+    const x = await doCarrinho(pedir.chave);
+    expect(x).toMatchObject({ pagamento: null, fatura: 4000 });
+    expect(await senhasDe(x.pedido)).toEqual([antes + 1]);
+    expect(await contadorDeHoje(x.pedido)).toBe(antes + 1);
+    // A resposta do Pagar e o Acompanhe (papel da loja) mostram a senha.
+    expect(r.pedido).toMatchObject({ situacao: "na_fatura", senha: texto(antes + 1) });
+    expect(await verPedidoOnline(loja, r.acompanhar)).toMatchObject({ situacao: "na_fatura", senha: texto(antes + 1) });
+    // O Pagar repetido (clique duplo), a conta reaberta e quitada de novo (outro "quitada") e a outbox: a mesma senha.
+    expect((await pagar(c, pedir, semUso())).pedido).toMatchObject({ senha: texto(antes + 1) });
+    const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${x.pedido}, 'reaberta', 4000, ${autor}), (${x.pedido}, 'quitada', 4000, ${autor})`.execute(db);
+    await entregarOutbox(db);
+    expect(await senhasDe(x.pedido)).toEqual([antes + 1]);
+    expect(await contadorDeHoje(x.pedido)).toBe(antes + 1);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
+  });
+
+  it("parte da empresa e o resto no Pix: a senha nasce só na confirmação do provedor, uma vez; a entrega paga inteira pela empresa: nenhuma", async () => {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    // O prato com 20% da empresa e o suco (fora das categorias do acordo) pago no Pix.
+    const misto = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    const r = await pagar(c, misto);
+    const x = await doCarrinho(misto.chave);
+    expect(x.fatura).toBeGreaterThan(0);
+    expect(x.estado).toBe("aguardando");
+    expect(r.pedido.senha).toBeNull();
+    expect(await senhasDe(x.pedido)).toEqual([]);
+    await pagarNoBanco(misto.chave);
+    await pagarNoBanco(misto.chave);
+    expect(await senhasDe(x.pedido)).toHaveLength(1);
+    expect(await verPedidoOnline(loja, r.acompanhar)).toMatchObject({ situacao: "pago", senha: texto((await senhasDe(x.pedido))[0]!) });
+    // Entrega com frete grátis, paga inteira pela empresa: vai para a cozinha no Pagar, sem senha.
+    const nomeDoBairro = nome("Bairro Conv");
+    const bairro = (await salvarBairroDaLojaOnline(db, socio, { nome: nomeDoBairro, taxaCentavos: 0, minutosEntrega: 15 })).bairros.find((y) => y.nome === nomeDoBairro)!.id;
+    const entrega = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0, { receber: "entrega", bairroId: bairro, endereco: { rua: "Rua do Convênio", numero: "5" } });
+    const e = await pagar(c, entrega, semUso());
+    const y = await doCarrinho(entrega.chave);
+    expect(e.pedido).toMatchObject({ situacao: "na_fatura", receber: "entrega", senha: null });
+    expect(await efeitos(y.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
+    expect(await senhasDe(y.pedido)).toEqual([]);
   });
 });
 
