@@ -28,6 +28,7 @@ import { criarAlerta } from "./avisos";
 import { CARGOS_AVISADOS_DA_TOLERANCIA, reais, type ExtratoDoFuncionario, type FormaDePagamento } from "./caixa-comum";
 import { extratoDoFuncionario } from "./caixa-funcionario";
 import { ErroDeRegra } from "./erros";
+import { alertarOperacaoAvulsa } from "./operacao";
 import { ItensComErro } from "./itens-com-erro";
 import {
   DATA_MINIMA_DO_FATURAMENTO,
@@ -219,14 +220,15 @@ export async function lancarFechamento(db: Banco, sessaoId: number, eventoId: st
  * Worker: lança os fechamentos conferidos que ainda não estão no financeiro (todos, de qualquer data: o financeiro não
  * pode perder nenhum), do mais antigo para o mais novo, um por transação. Dois workers juntos: cada evento fica travado
  * por quem o pegou (SKIP LOCKED) e o lançamento confere de novo, sob a trava da origem. Evento com erro volta depois de
- * 2, 4, 8, 16 s; no 5º erro, desiste e alerta os sócios, o administrador e o financeiro.
+ * 2, 4, 8, 16 s; no 5º erro, desiste e alerta os sócios, o administrador e o financeiro. O evento com o número do fechamento
+ * inválido também conta tentativa (`sessaoId` nulo): não fica para sempre na frente da fila, segurando os outros.
  */
 export async function lancarFechamentosConferidos(db: Banco, opcoes: { limite?: number } = {}): Promise<{ lancados: number; falhas: number; desistidos: number }> {
   const limite = Math.min(opcoes.limite ?? LOTE, LOTE);
   const r = { lancados: 0, falhas: 0, desistidos: 0 };
   const pular: string[] = [];
   for (let i = 0; i < limite; i++) {
-    let evento = null as { id: string; sessaoId: number } | null;
+    let evento = null as { id: string; sessaoId: number | null } | null;
     let achou = false as boolean;
     try {
       await db.transaction().execute(async (trx) => {
@@ -244,9 +246,10 @@ export async function lancarFechamentosConferidos(db: Banco, opcoes: { limite?: 
         ).rows[0];
         if (!e) return;
         achou = true;
-        if (!/^\d{1,10}$/.test(e.agregado_id)) throw new Error(`Evento ${e.id} com fechamento inválido.`);
-        evento = { id: e.id, sessaoId: Number(e.agregado_id) };
-        const feito = await lancarFechamentoNa(trx, evento.sessaoId, e.id);
+        const sessaoId = /^\d{1,10}$/.test(e.agregado_id) && Number(e.agregado_id) <= MAIOR_ID ? Number(e.agregado_id) : null;
+        evento = { id: e.id, sessaoId };
+        if (sessaoId === null) throw new Error(`Evento ${e.id} com fechamento inválido.`);
+        const feito = await lancarFechamentoNa(trx, sessaoId, e.id);
         await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado) VALUES (${CONSUMIDOR}, ${e.id}::bigint, 'entregue')
           ON CONFLICT (consumidor, evento_id) DO NOTHING`.execute(trx);
         if (feito.criado) r.lancados++;
@@ -263,7 +266,7 @@ export async function lancarFechamentosConferidos(db: Banco, opcoes: { limite?: 
   return r;
 }
 
-async function registrarFalha(db: Banco, evento: { id: string; sessaoId: number }, erro: unknown): Promise<boolean> {
+async function registrarFalha(db: Banco, evento: { id: string; sessaoId: number | null }, erro: unknown): Promise<boolean> {
   const texto = (erro instanceof Error ? erro.message : String(erro)).slice(0, 500);
   return db.transaction().execute(async (trx) => {
     await sql`INSERT INTO outbox_falha (consumidor, evento_id, erro) VALUES (${CONSUMIDOR}, ${evento.id}::bigint, ${texto})`.execute(trx);
@@ -272,6 +275,15 @@ async function registrarFalha(db: Banco, evento: { id: string; sessaoId: number 
     const desistiu = await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado) VALUES (${CONSUMIDOR}, ${evento.id}::bigint, 'falhou')
       ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
     if (desistiu.rows.length === 0) return false;
+    if (evento.sessaoId === null) {
+      await alertarOperacaoAvulsa(trx, {
+        tipo: "operacao.evento_invalido",
+        prioridade: "urgente",
+        texto: `Um fechamento de caixa conferido não entrou no financeiro: o registro interno ${evento.id} veio com dados inválidos. Chame o suporte.`,
+        dados: { eventoId: evento.id },
+      });
+      return true;
+    }
     const u = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_sessao WHERE id = ${evento.sessaoId}`.execute(trx)).rows[0];
     if (u)
       await criarAlerta(trx, {
