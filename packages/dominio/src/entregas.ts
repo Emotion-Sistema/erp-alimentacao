@@ -45,6 +45,7 @@ import {
 } from "./entregas-comum";
 import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
+import { pedidoNoTextoGravado } from "./producao-telas";
 import { preverSaida, temposDosBairros } from "./entregas-rota";
 import { entregasDoPedido } from "./retiradas";
 import { AVISADOS_DO_OUTRO_MOTIVO, conferirRecebimento, esquemaRecebimento, gravarRecebimento, pagarNaEntregaDosPedidos, recebimentosDasEntregas } from "./entregas-na-entrega";
@@ -667,13 +668,14 @@ async function tentarCodigo(trx: Banco, e: LinhaDaEntrega, d: { codigo?: string;
   }
   // O 3º erro seguido (não o reenvio dele): avisa o caixa e o supervisor, uma vez.
   if (!t.acertou && !t.repetida && t.erros_seguidos === TENTATIVAS_DO_CODIGO) {
-    const cliente = primeiroNome((await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null) ?? `pedido ${e.pedido_id}`;
+    // O aviso fica gravado: o pedido, nunca o nome de quem pediu online (LGPD; revisão do PR 493, 2ª rodada).
+    const pedido = await pedidoNoTextoGravado(trx, e.pedido_id, (await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null);
     await criarAviso(trx, {
       unidadeId: quem.unidadeId,
       paraCargos: ["caixa", "supervisor"],
       tipo: "entrega.codigo_travado",
       prioridade: "urgente",
-      texto: `Entrega de ${cliente} com ${e.motoboy}: 3 códigos errados seguidos, a entrega travou. Ligue para o cliente e libere em Motoboys.`,
+      texto: `Entrega do ${pedido} com ${e.motoboy}: 3 códigos errados seguidos, a entrega travou. Ligue para o cliente e libere em Motoboys.`,
       dados: { pedidoId: e.pedido_id, entregaId: e.id },
     });
   }
@@ -739,12 +741,13 @@ export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknow
     // Pagar na entrega (E29 parte 5, H79): o Não entregue com "Outro motivo" não suspende sozinho; avisa a gerência, e os sócios
     // decidem na Loja online se suspendem a conta e o telefone.
     if (d.passo === "nao_entregue" && d.motivo === "outro" && (await pagarNaEntregaDosPedidos(trx, [e.pedido_id])).has(e.pedido_id)) {
-      const cliente = primeiroNome((await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null) ?? `pedido ${e.pedido_id}`;
+      // O alerta fica gravado: o pedido, nunca o nome de quem pediu online (LGPD; revisão do PR 493, 2ª rodada).
+      const pedido = await pedidoNoTextoGravado(trx, e.pedido_id, (await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null);
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
         paraCargos: AVISADOS_DO_OUTRO_MOTIVO,
         tipo: "entrega.na_entrega_outro_motivo",
-        texto: `Pedido para pagar na entrega de ${cliente} não entregue por ${e.motoboy}: "${d.observacao ?? "outro motivo"}". Os sócios decidem em Configurações, Loja online, se suspendem o pagar na entrega desta conta.`,
+        texto: `O ${pedido}, para pagar na entrega, não foi entregue por ${e.motoboy}: "${d.observacao ?? "outro motivo"}". Os sócios decidem em Configurações, Loja online, se suspendem o pagar na entrega desta conta.`,
         dados: { pedidoId: e.pedido_id, entregaId: e.id },
       });
     }

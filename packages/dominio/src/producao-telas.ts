@@ -26,6 +26,7 @@ import type { Acao } from "./permissoes";
 import { travarListaParaLer } from "./posicao";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
+import { primeiroNome } from "./loja-acompanhar-comum";
 import { textoDaSenha } from "./pedidos-comum";
 import { JANELA_HORAS } from "./producao-entrega";
 import {
@@ -235,6 +236,16 @@ export async function nomesParaTextoGravado(db: Banco, pedidos: readonly { pedid
     ).rows)
       online.set(x.pedido_id, x.senha);
   return new Map(pedidos.map((p) => [p.pedido_id, online.has(p.pedido_id) ? (online.get(p.pedido_id) != null ? `senha ${textoDaSenha(online.get(p.pedido_id)!)}` : null) : p.nome]));
+}
+
+/**
+ * O pedido nos textos GRAVADOS das entregas (avisos e alertas; revisão do PR 493, 2ª rodada): o pedido online vira "pedido 123"
+ * (ou "pedido da senha 012"), nunca o nome de quem pediu; outro pedido (não online), "pedido de Ana" (o primeiro nome).
+ */
+export async function pedidoNoTextoGravado(db: Banco, pedidoId: number, nome: string | null): Promise<string> {
+  const n = (await nomesParaTextoGravado(db, [{ pedido_id: pedidoId, nome }])).get(pedidoId) ?? null;
+  if (n !== null && n === nome) return `pedido de ${primeiroNome(nome) ?? pedidoId}`;
+  return n ? `pedido da ${n}` : `pedido ${pedidoId}`;
 }
 
 export async function nomesDasMesas(db: Banco, unidadeId: number): Promise<Map<string, string>> {

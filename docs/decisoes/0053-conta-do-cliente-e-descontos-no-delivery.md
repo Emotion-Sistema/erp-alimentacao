@@ -417,7 +417,12 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
 - **Os avisos e alertas** (a tabela `aviso`, só de inserção) não levam mais o nome de quem pediu online (revisão do PR 493,
   M1): nos pedidos da loja online e do totem, o texto novo traz a senha do dia ("Balcão: senha 012"), quando houver, ou o
   número do pedido ("Retirada 123"). Vale para o pedido parado na cozinha, a previsão que piorou, a área atrasada e os
-  alertas da nota fiscal. **Os avisos gravados antes desta mudança guardam o nome** (não podem ser alterados, RC-17).
+  alertas da nota fiscal; e, nas entregas (2ª rodada da revisão), para o "Problema na entrega", o código travado (3 erros),
+  o pagar na entrega não entregue, a forma diferente da do motoboy e a falta no recebimento ("Problema na entrega do pedido
+  123 com João"). **Os avisos gravados antes desta mudança guardam o nome** (não podem ser alterados, RC-17).
+  Na varredura dos textos gravados, ficam com nome só pedidos que não são online: o nome digitado na mesa pelo QR
+  (`mesa_sessao.nome`, no "chamou o atendente" e no "confirmar com o atendente") e o rótulo da comanda no alerta do Pix do
+  caixa (e na descrição da cobrança mandada ao provedor). Eles entram com a pendência do nome da mesa e do pagador, abaixo.
 
 **Riscos e o que fica para depois.**
 - **Pagar na entrega:** a suspensão também vale pelo telefone (revisão do PR 414). Quem apaga a conta depois de um pedido

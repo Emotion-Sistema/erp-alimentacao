@@ -356,10 +356,12 @@ describe("Problema na entrega (RC-14): avisa o caixa e o supervisor na hora, uma
     // Outro problema: avisa.
     expect((await problemaNaEntrega(db, motoboy, { entregaId, motivo: "outro", observacao: "A rua está fechada", chave: randomUUID() })).avisou).toBe(true);
     const avisos = await avisosDe("entrega.problema", antes);
+    // O aviso fica gravado (só inserção): o número do pedido, nunca o nome de quem pediu online (LGPD; revisão do PR 493).
     expect(avisos.map((a) => a.texto)).toEqual([
-      `Problema na entrega de Sara com ${motoboy.nome}: Não acho o endereço. Ligue para o motoboy (veja em Motoboys).`,
-      `Problema na entrega de Sara com ${motoboy.nome}: A rua está fechada. Ligue para o motoboy (veja em Motoboys).`,
+      `Problema na entrega do pedido ${p.pedidoId} com ${motoboy.nome}: Não acho o endereço. Ligue para o motoboy (veja em Motoboys).`,
+      `Problema na entrega do pedido ${p.pedidoId} com ${motoboy.nome}: A rua está fechada. Ligue para o motoboy (veja em Motoboys).`,
     ]);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE criado_em >= ${antes} AND (texto LIKE '%Sara%' OR dados::text LIKE '%Sara%')`.execute(db)).rows[0]!.n).toBe(0);
     expect(avisos.every((a) => a.prioridade === "urgente" && a.para_cargos.join() === "caixa,supervisor")).toBe(true);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM entrega_problema WHERE entrega_id = ${entregaId}`.execute(db)).rows[0]!.n).toBe(2);
     // Outro motoboy: "não encontrada"; o caixa não tem a ação; "Outro" sem texto: recusado.
