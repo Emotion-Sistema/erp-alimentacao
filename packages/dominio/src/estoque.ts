@@ -1020,6 +1020,13 @@ export type DadosDoConsumo = {
    */
   esperaMaximaMs?: number;
   /**
+   * Roda na MESMA transação, logo antes da trava dos itens (decisão 0027, "trava do estoque mais curta"; plano G3, PR 4),
+   * depois da recusa cedo: o que quem chama grava e não depende da baixa (o envio: detalhamento do consumo, tickets e o
+   * evento do ticket na outbox). Na baixa já gravada (a mesma chave), roda antes de devolver o gravado. Roda uma vez.
+   * Um erro aqui desfaz a transação inteira, como antes.
+   */
+  antesDaTrava?: () => Promise<void>;
+  /**
    * A mensagem de "sem saldo" diz quanto há (padrão). Falso para quem não é da gestão (contagem
    * cega): diz só o que falta e quanto precisa.
    */
@@ -1096,9 +1103,15 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
     origem: [d.origemTipo ?? null, d.origemId ?? null],
   });
   const ja = await jaLancado(trx, d.chave, assinatura);
-  if (ja) return { ...ja, ...(await resumoDoConsumo(trx, ja.movimentoId)) };
+  if (ja) {
+    await dados.antesDaTrava?.();
+    return { ...ja, ...(await resumoDoConsumo(trx, ja.movimentoId)) };
+  }
   const ids = await garantirItens(trx, d.itens);
   if (d.recusarSemTravar && !d.permitirFalta) await recusarSemTravar(trx, d, ids, exatas);
+  // O que quem chama grava na mesma transação e não depende da baixa (o envio: detalhamento, tickets e outbox) vai AQUI,
+  // antes da trava: a linha do item fica presa só até o COMMIT, e tudo o que vem depois dela é espera para os outros.
+  await dados.antesDaTrava?.();
   const itens = d.esperaMaximaMs === undefined ? await travarItens(trx, ids) : await travarItensComEspera(trx, ids, d.esperaMaximaMs);
   const mov = await novoMovimento(trx, {
     tipo: "consumo",
