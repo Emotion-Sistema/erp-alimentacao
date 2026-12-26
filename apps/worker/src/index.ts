@@ -1,54 +1,54 @@
 /**
- * Worker: processo separado das telas (decisão 0003). Usa fila durável dentro do
- * PostgreSQL (pg-boss), sem Redis.
- * Tarefa agendada (pg-boss `schedule`, que também mora no PostgreSQL): a reavaliação
- * da reposição na virada do dia (E10; decisão 0029), de hora em hora no fuso da loja,
- * com a primeira logo depois da meia-noite dela; e, a cada 5 minutos, o aviso urgente do
- * estoque que ninguém viu sobe para o superior (E10 parte 2, migração 0028); e, de hora em hora, os
- * avisos de validade por lote: "perto do vencimento" e "vencido sem perda" (ideia nº 15, migração 0029); e, de hora
- * em hora, os potes de sorvete da 60 Sabores (reavaliação e validade; E21 parte 2, migração 0061).
- * Entrega à produção (E11 parte 2, decisão 0031): a cada segundo, trata a outbox (oferece os tickets
- * novos às telas) e repete ou alerta os que nenhuma tela confirmou. Ao subir, entrega o que ficou
- * pendente enquanto ele estava fora (RC-01 critério 5).
- * Estimativa de tempo (E16, decisão 0037): a cada 5 s grava o prometido de cada rodada enviada, avisa a
- * piora, a parte pronta esperando a outra e a fila longa; a cada minuto confere se é hora de recalcular
- * os tempos medidos de cada produto (no máximo a cada 6 horas).
- * Vitrine do site (E25.2, migração 0052): a cada 15 s (e ao subir), num temporizador próprio, recalcula
- * o "acabou" pelo estoque, os alergênicos e os ingredientes que o site mostra. Fica fora do laço da
- * entrega: nunca atrasa ticket.
- * Financeiro (E21 parte 1, decisão 0044): a cada 10 s (e ao subir), num temporizador próprio, lança no financeiro os
- * fechamentos de caixa conferidos (evento `caixa.fechamento_conferido` da outbox), um lançamento só por fechamento. A
- * cada 5 minutos, avisa a gerência e o financeiro quando a conta de um funcionário passa do limite.
- * Pix integrado (E19, decisão 0043): a cada 30 s, num temporizador próprio, a conferência de segurança consulta
- * no provedor as cobranças aguardando (aviso perdido) e expira as vencidas. Sem provedor ligado, não roda.
- * Núcleo fiscal (E20 parte 1, decisão 0048): a cada 5 s, num temporizador próprio, cria as notas pedidas pelo Pago
- * (evento `fiscal.emissao_pedida` da outbox, uma vez só), envia as pendentes ao emissor, consulta as sem resposta e as em
- * contingência e pede os cancelamentos. Sem emissor ligado, só cria as notas (ficam pendentes).
- * Batimento (E22, decisão 0049, migração 0066): a cada 15 s, DENTRO do laço da entrega à produção, grava que o laço está
- * girando. A saúde (/api/saude) e o vigia do servidor avisam os sócios se a batida ficar velha (worker parado ou travado).
- * Loja online (E26 parte 2, decisão 0053): a cada hora (e ao subir), a limpeza curta dos códigos de entrada e das
- * contagens de tentativas (LGPD), mesmo sem movimento na loja.
- * Avisos no celular da loja online (E28 parte 3, decisão 0071): a cada 5 s, num temporizador próprio (fora do laço da
- * entrega: nunca atrasa ticket), lê a etapa dos pedidos com aparelho inscrito, cria um aviso por etapa e por inscrição
- * (chave única: reinício e duas voltas juntas não repetem), manda pelo Web Push (cifrado para o aparelho, assinado com a
- * chave do servidor) e limpa as inscrições que terminaram. Sem as chaves, só limpa. RC-01: só as tabelas dos avisos.
- * Na mesma volta, o aviso no celular da equipe (E29 parte 4, decisão 0073): a saída nova chega ao celular do motoboy que
- * ligou "Avisar neste celular", mesmo com a tela apagada (um por aviso e por aparelho; sai com a sessão).
- * Totem sem sinal (decisão 0066, PR T1b, migração 0121): a cada minuto (e ao subir), num temporizador próprio, a vigia do
- * sinal dos totens: sem batida há 3 minutos com a loja aberta, UM alerta por episódio aos gerentes e a quem gerencia os
- * totens; a batida de volta encerra o episódio com o aviso "voltou". Só pela função do banco (nenhuma tabela do totem).
+ * Worker: processo separado das telas (decisão 0003). Usa fila durável dentro do PostgreSQL (pg-boss), sem Redis. Três jeitos
+ * de rodar, nesta ordem no arquivo (o porquê de cada tarefa está junto dela):
+ * 1. As tarefas agendadas (agendadas.ts): com hora marcada no fuso da loja, como a reposição na virada e o resumo do caixa.
+ * 2. O laço da entrega à produção (E11 parte 2, decisão 0031; RC-01): a cada segundo, oferece os tickets novos às telas e
+ *    repete ou alerta os que nenhuma confirmou; ao subir, entrega o que ficou pendente. Nada lento entra nele. É dele também o
+ *    batimento (E22, decisão 0049): /api/saude e o vigia do servidor avisam os sócios se a batida ficar velha.
+ * 3. Os temporizadores (temporizador.ts): as outras tarefas repetidas, cada uma no seu, para nunca atrasar ticket.
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarPotes, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine, lancarFechamentosConferidos, avisarContasDosFuncionarios, lembrarDoGoogleDasAgendadas } from "@erp/dominio";
-import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
-import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
-import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
-import { diaDoResumoDevido } from "@erp/dominio";
-import { conferirTreinoAoLigar } from "@erp/dominio";
-import { vigiarSinalDosTotens } from "@erp/dominio";
-import { conferirPagamentosOnline, conferirPagamentosPedidos, limparDadosCurtosDaLoja, limparTetoDoOrcamento, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
-import { chavesDoWebPush } from "@erp/dominio";
+import {
+  abrirRetiradas,
+  acompanharEstimativas,
+  atualizarVitrine,
+  avisarContasDosFuncionarios,
+  avisarParados,
+  avisarPotes,
+  avisarValidades,
+  baterCoracao,
+  BATIDA_A_CADA_MS,
+  calcularTemposMedidos,
+  chavesDoWebPush,
+  conferirCobrancasPix,
+  conferirPagamentosOnline,
+  conferirPagamentosPedidos,
+  conferirTreinoAoLigar,
+  diaDoResumoDevido,
+  emissorFiscalDoAmbiente,
+  entregarOutbox,
+  enviarResumosDoDia,
+  lancarFechamentosConferidos,
+  lembrarDoGoogleDasAgendadas,
+  limparDadosCurtosDaLoja,
+  limparTetoDoOrcamento,
+  marcarCodigosDaLojaVencidos,
+  processarDevolucoesOnline,
+  PROCESSO_WORKER,
+  provedorCartaoDoAmbiente,
+  provedorPixDoAmbiente,
+  reavaliarReposicao,
+  repetirEAlertar,
+  revisarRetiradas,
+  rodarCadaTarefa,
+  rodarFiscal,
+  subirAvisosNaoVistos,
+  subirRetiradas,
+  tarefasDoClubeNoWorker,
+  vigiarCaixa,
+  vigiarSinalDosTotens,
+} from "@erp/dominio";
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 import { rodarAvisosDaEquipe } from "@erp/dominio/equipe-avisos-envio";
@@ -221,8 +221,8 @@ async function voltaDaEntrega() {
 }
 voltaEmAndamento = voltaDaEntrega();
 
-// As outras tarefas repetidas, cada uma no seu temporizador (temporizador.ts): nunca duas voltas juntas, erro não para o
-// worker, e o encerramento espera a volta em andamento de todas.
+// As outras tarefas repetidas, cada uma no seu temporizador (temporizador.ts): fora do laço da entrega, nunca duas voltas
+// juntas, erro não para o worker, e o encerramento espera a volta em andamento de todas.
 const { repetir, encerrar: encerrarTemporizadores } = criarTemporizadores(log);
 
 // Vitrine do site (E25.2): temporizador próprio, fora do laço da entrega à produção (RC-01). A cada 15 s
@@ -243,26 +243,15 @@ repetir({
 
 // Financeiro (E21): temporizador próprio, fora do laço da entrega (RC-01). A cada 10 s e ao subir; se a volta anterior
 // ainda não terminou, pula a vez. Dois workers juntos não duplicam (trava do evento e chave única do lançamento).
-const FINANCEIRO_A_CADA_MS = 10_000;
-let financeiroEmAndamento: Promise<void> | null = null;
-let erroDoFinanceiro = { texto: "", em: 0 };
-function voltaDoFinanceiro() {
-  if (saindo || financeiroEmAndamento) return;
-  financeiroEmAndamento = lancarFechamentosConferidos(db)
-    .then((r) => {
-      if (r.lancados + r.falhas > 0) log(r.falhas > 0 ? "erro" : "info", "fechamentos lançados no financeiro", r);
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDoFinanceiro.texto || Date.now() - erroDoFinanceiro.em > 60_000) {
-        log("erro", "falha ao lançar os fechamentos no financeiro", { erro: texto });
-        erroDoFinanceiro = { texto, em: Date.now() };
-      }
-    })
-    .finally(() => (financeiroEmAndamento = null));
-}
-voltaDoFinanceiro();
-const relogioDoFinanceiro = setInterval(voltaDoFinanceiro, FINANCEIRO_A_CADA_MS);
+repetir({
+  aCadaMs: 10_000,
+  aoSubir: true,
+  aoFalhar: "falha ao lançar os fechamentos no financeiro",
+  fazer: async () => {
+    const r = await lancarFechamentosConferidos(db);
+    if (r.lancados + r.falhas > 0) log(r.falhas > 0 ? "erro" : "info", "fechamentos lançados no financeiro", r);
+  },
+});
 
 // Pix integrado (E19, decisão 0043): conferência de segurança a cada 30 s (no máximo 20 cobranças por volta,
 // cada uma no máximo a cada 60 s). Temporizador próprio, nunca duas voltas juntas; erro não para o worker.
@@ -271,127 +260,78 @@ log("info", pix.provedor ? "Pix integrado ligado" : "Pix integrado desligado", {
 // Cartão da loja online (E27 parte 2, decisão 0058): a conferência e a devolução usam o provedor do ambiente (nenhum em produção ainda).
 const cartao = provedorCartaoDoAmbiente(db);
 log("info", cartao.provedor ? "cartão online ligado" : "cartão online desligado", { provedor: cartao.provedor?.nome ?? null, motivo: cartao.motivo });
-const PIX_A_CADA_MS = 30_000;
-let pixEmAndamento: Promise<void> | null = null;
-let erroDoPix = { texto: "", em: 0 };
-function voltaDoPix() {
-  if (saindo || pixEmAndamento || !pix.provedor) return;
-  pixEmAndamento = conferirCobrancasPix(db, pix.provedor, { parar })
-    .then((r) => {
+const provedorPix = pix.provedor;
+if (provedorPix)
+  repetir({
+    aCadaMs: 30_000,
+    aoSubir: false,
+    aoFalhar: "falha na conferência do Pix",
+    fazer: async () => {
+      const r = await conferirCobrancasPix(db, provedorPix, { parar });
       if (r.pagas + r.alertas + r.expiradas + r.falhas > 0) log(r.falhas > 0 ? "erro" : "info", "conferência do Pix", r);
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDoPix.texto || Date.now() - erroDoPix.em > 60_000) {
-        log("erro", "falha na conferência do Pix", { erro: texto });
-        erroDoPix = { texto, em: Date.now() };
-      }
-    })
-    .finally(() => (pixEmAndamento = null));
-}
-const relogioDoPix = setInterval(voltaDoPix, PIX_A_CADA_MS);
+    },
+  });
 
 // Pagamento online da loja (E27, decisão 0057): a cada 30 s, num temporizador próprio, a conferência dos pedidos online
 // (aviso perdido: consulta o provedor; vencido: solta a reserva; "gerando" preso: encerra). Nunca duas voltas juntas.
-const ONLINE_A_CADA_MS = 30_000;
-let onlineEmAndamento: Promise<void> | null = null;
-let erroDoOnline = { texto: "", em: 0 };
-function voltaDoOnline() {
-  if (saindo || onlineEmAndamento) return;
-  onlineEmAndamento = conferirPagamentosOnline(db, pix.provedor, { cartao: cartao.provedor })
-    .then((r) => {
-      if (r.pagos + r.expirados + r.falhas > 0) log("info", "conferência dos pagamentos online", r);
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDoOnline.texto || Date.now() - erroDoOnline.em > 60_000) {
-        log("erro", "falha na conferência dos pagamentos online", { erro: texto });
-        erroDoOnline = { texto, em: Date.now() };
-      }
-    })
-    .finally(() => (onlineEmAndamento = null));
-}
-const relogioDoOnline = setInterval(voltaDoOnline, ONLINE_A_CADA_MS);
+repetir({
+  aCadaMs: 30_000,
+  aoSubir: false,
+  aoFalhar: "falha na conferência dos pagamentos online",
+  fazer: async () => {
+    const r = await conferirPagamentosOnline(db, pix.provedor, { cartao: cartao.provedor });
+    if (r.pagos + r.expirados + r.falhas > 0) log("info", "conferência dos pagamentos online", r);
+  },
+});
 
 // A conferência PEDIDA pela loja (Portão 3, M2): o cartão logo depois de cobrar e o "Simular pagamento" da homologação. A
 // loja não confirma pagamento (o banco recusa o "pago" gravado por ela): ela pede, e o worker consulta o provedor e confirma
 // pelo mesmo caminho da conferência de cima. A cada segundo (a loja espera a resposta para mostrar o pedido pago), num
 // temporizador próprio; nunca duas voltas juntas.
-const PEDIDAS_A_CADA_MS = 1_000;
-let pedidasEmAndamento: Promise<void> | null = null;
-let erroDasPedidas = { texto: "", em: 0 };
 /** Os provedores sem ligar neste worker já avisados (um aviso por nome, não um a cada segundo; revisão do PR 468). */
 const provedoresJaAvisados = new Set<string>();
-function voltaDasPedidas() {
-  if (saindo || pedidasEmAndamento) return;
-  pedidasEmAndamento = conferirPagamentosPedidos(db, pix.provedor, { cartao: cartao.provedor })
-    .then((r) => {
-      for (const nome of r.provedoresSemLigar)
-        if (!provedoresJaAvisados.has(nome)) {
-          provedoresJaAvisados.add(nome);
-          log("aviso", "conferência pedida de um provedor que este worker não tem: limpa sem consultar (a conferência normal não a confirma)", { provedor: nome });
-        }
-      if (r.pagas > 0) log("info", "conferências pedidas pela loja", { conferidas: r.conferidas, pagas: r.pagas });
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDasPedidas.texto || Date.now() - erroDasPedidas.em > 60_000) {
-        log("erro", "falha nas conferências pedidas pela loja", { erro: texto });
-        erroDasPedidas = { texto, em: Date.now() };
+repetir({
+  aCadaMs: 1_000,
+  aoSubir: false,
+  aoFalhar: "falha nas conferências pedidas pela loja",
+  fazer: async () => {
+    const r = await conferirPagamentosPedidos(db, pix.provedor, { cartao: cartao.provedor });
+    for (const nome of r.provedoresSemLigar)
+      if (!provedoresJaAvisados.has(nome)) {
+        provedoresJaAvisados.add(nome);
+        log("aviso", "conferência pedida de um provedor que este worker não tem: limpa sem consultar (a conferência normal não a confirma)", { provedor: nome });
       }
-    })
-    .finally(() => (pedidasEmAndamento = null));
-}
-const relogioDasPedidas = setInterval(voltaDasPedidas, PEDIDAS_A_CADA_MS);
+    if (r.pagas > 0) log("info", "conferências pedidas pela loja", { conferidas: r.conferidas, pagas: r.pagas });
+  },
+});
 
 // Devolução automática dos pagamentos online (E27 parte 2, decisão 0058): a cada 30 s, num temporizador próprio, as
 // devoluções na hora marcada são pedidas ao provedor (Pix e cartão), uma de cada vez. Nunca duas voltas juntas neste
 // worker; dois workers juntos não devolvem duas vezes (a devolução fica "ocupada" e a chave de idempotência do provedor).
-const DEVOLUCOES_A_CADA_MS = 30_000;
-let devolucoesEmAndamento: Promise<void> | null = null;
-let erroDasDevolucoes = { texto: "", em: 0 };
-function voltaDasDevolucoes() {
-  if (saindo || devolucoesEmAndamento) return;
-  devolucoesEmAndamento = processarDevolucoesOnline(db, { pix: pix.provedor, cartao: cartao.provedor }, { parar })
-    .then((r) => {
-      if (r.devolvidas + r.emProcessamento + r.falhas + r.paradas > 0) log(r.paradas > 0 ? "erro" : "info", "devoluções dos pagamentos online", r);
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDasDevolucoes.texto || Date.now() - erroDasDevolucoes.em > 60_000) {
-        log("erro", "falha nas devoluções dos pagamentos online", { erro: texto });
-        erroDasDevolucoes = { texto, em: Date.now() };
-      }
-    })
-    .finally(() => (devolucoesEmAndamento = null));
-}
-const relogioDasDevolucoes = setInterval(voltaDasDevolucoes, DEVOLUCOES_A_CADA_MS);
+repetir({
+  aCadaMs: 30_000,
+  aoSubir: false,
+  aoFalhar: "falha nas devoluções dos pagamentos online",
+  fazer: async () => {
+    const r = await processarDevolucoesOnline(db, { pix: pix.provedor, cartao: cartao.provedor }, { parar });
+    if (r.devolvidas + r.emProcessamento + r.falhas + r.paradas > 0) log(r.paradas > 0 ? "erro" : "info", "devoluções dos pagamentos online", r);
+  },
+});
 
 // Núcleo fiscal (E20 parte 1, decisão 0048): a cada 5 s, num temporizador próprio, fora do laço da entrega (RC-01); nunca
 // duas voltas juntas neste worker. Dois workers juntos não duplicam nota (trava do documento e referência única).
 const fiscal = emissorFiscalDoAmbiente(db);
 log("info", fiscal.emissor ? "emissor fiscal ligado" : "emissor fiscal desligado", { emissor: fiscal.emissor?.nome ?? null, motivo: fiscal.motivo });
-const FISCAL_A_CADA_MS = 5_000;
-let fiscalEmAndamento: Promise<void> | null = null;
-let erroDoFiscal = { texto: "", em: 0 };
-function voltaDoFiscal() {
-  if (saindo || fiscalEmAndamento) return;
-  fiscalEmAndamento = rodarFiscal(db, fiscal.emissor, { parar })
-    .then((r) => {
-      const n = r.pedidos.criados + r.pedidos.falhas + r.envio.autorizadas + r.envio.rejeitadas + r.envio.semResposta + r.consulta.autorizadas + r.consulta.rejeitadas + r.cancelamento.canceladas + r.cancelamento.recusados;
-      if (n > 0) log(r.pedidos.falhas > 0 ? "erro" : "info", "notas fiscais", r);
-    })
-    .catch((erro: unknown) => {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDoFiscal.texto || Date.now() - erroDoFiscal.em > 60_000) {
-        log("erro", "falha nas notas fiscais", { erro: texto });
-        erroDoFiscal = { texto, em: Date.now() };
-      }
-    })
-    .finally(() => (fiscalEmAndamento = null));
-}
-voltaDoFiscal();
-const relogioDoFiscal = setInterval(voltaDoFiscal, FISCAL_A_CADA_MS);
+repetir({
+  aCadaMs: 5_000,
+  aoSubir: true,
+  aoFalhar: "falha nas notas fiscais",
+  fazer: async () => {
+    const r = await rodarFiscal(db, fiscal.emissor, { parar });
+    const n = r.pedidos.criados + r.pedidos.falhas + r.envio.autorizadas + r.envio.rejeitadas + r.envio.semResposta + r.consulta.autorizadas + r.consulta.rejeitadas + r.cancelamento.canceladas + r.cancelamento.recusados;
+    if (n > 0) log(r.pedidos.falhas > 0 ? "erro" : "info", "notas fiscais", r);
+  },
+});
 
 // Loja online (E26 parte 2, decisão 0053, LGPD): limpeza curta a cada hora (e ao subir), mesmo sem movimento na loja:
 // códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias. Erro não para o worker.
@@ -504,22 +444,10 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     if (saindo) return;
     saindo = true;
     log("info", `encerrando (${sinal}); terminando o que está em andamento`);
-    clearInterval(relogioDoFinanceiro);
-    clearInterval(relogioDoPix);
-    clearInterval(relogioDoOnline);
-    clearInterval(relogioDasPedidas);
-    clearInterval(relogioDasDevolucoes);
-    clearInterval(relogioDoFiscal);
     await Promise.all([
       boss.stop({ graceful: true, timeout: 20000 }),
       encerrarTemporizadores(),
       voltaEmAndamento,
-      financeiroEmAndamento,
-      pixEmAndamento,
-      onlineEmAndamento,
-      pedidasEmAndamento,
-      devolucoesEmAndamento,
-      fiscalEmAndamento,
     ]);
     await db.destroy();
     process.exit(0);
