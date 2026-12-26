@@ -16,7 +16,9 @@ import {
   ErroDeRegra,
   estoqueDoItem,
   lancarItem,
+  marcarAcabou,
   registrarEntrada,
+  reservarRodada,
   salvarCategoria,
   salvarFicha,
   salvarIngrediente,
@@ -320,5 +322,64 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     const lb = await lancarItem(db, atendente, { pedidoId: b.pedidoId, produtoId: p2.id, quantidade: 1 });
     expect((await enviarRodada(db, atendente, { pedidoId: b.pedidoId, rodadaId: lb.rodadaId })).movimentoId).toBeNull();
     expect(await detalhamento(lb.rodadaId)).toEqual([{ preparo_id: tempero, area: "cozinha", quantidade: "0.0000", exata: "1/1000000", sem_baixa: null }]);
+  });
+
+  // A recusa por falta (de saldo ou "acabou") fica na auditoria de quem lança; as outras recusas do envio, não.
+  it("o que vai para a auditoria do envio: sem saldo, reservado para outro e acabou; as outras recusas não", async () => {
+    const sup = await pessoa("supervisor");
+    const recusas = async (rodadaId: number) =>
+      (await sql<{ usuario_id: number; detalhes: Record<string, unknown> }>`SELECT usuario_id, detalhes FROM auditoria
+        WHERE acao = 'pedidos.lancar' AND resultado = 'recusado' AND alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(rodadaId)} ORDER BY id`.execute(db)).rows;
+    const auditada = async (p: { pedidoId: number; rodadaId: number }, extra: Record<string, unknown> = {}) => {
+      const e = await erroDe(enviarRodada(db, atendente, { pedidoId: p.pedidoId, rodadaId: p.rodadaId, ...extra }));
+      expect(await recusas(p.rodadaId)).toEqual([{ usuario_id: atendente.usuarioId, detalhes: { motivo: "sem_saldo", pedidoId: p.pedidoId, mensagem: e.message } }]);
+      return e;
+    };
+    const liberacao = { login: sup.login, senha: SENHA_DE_TESTE };
+
+    const semSaldo = await auditada(await pedidoSemSaldo("100"));
+    expect(semSaldo.message).toMatch(/^Não dá para enviar: sem saldo: ".*" \(precisa 300 g em Alimentos da cozinha\)\. O supervisor ou o gerente pode liberar com a senha\.$/);
+
+    // Há 1000 g, mas 900 g são de outro pedido que espera o pagamento: nem a liberação passa, e a mensagem não sugere liberar.
+    const reservado = await pedidoSemSaldo("1000");
+    const outro = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const produtoId = (await sql<{ p: number }>`SELECT produto_id AS p FROM pedido_item WHERE rodada_id = ${reservado.rodadaId}`.execute(db)).rows[0]!.p;
+    const doOutro = await lancarItem(db, atendente, { pedidoId: outro.pedidoId, produtoId, quantidade: 6 });
+    await reservarRodada(db, atendente, { pedidoId: outro.pedidoId, rodadaId: doOutro.rodadaId });
+    const daReserva = await auditada(reservado, { liberacao });
+    expect(daReserva.message).toMatch(/^Não dá para enviar: sem saldo: ".*" \(o que há está reservado para pedido aguardando pagamento\)\.$/);
+
+    const acabou = await pedidoSemSaldo("1000");
+    const doAcabou = (await sql<{ p: number }>`SELECT produto_id AS p FROM pedido_item WHERE rodada_id = ${acabou.rodadaId}`.execute(db)).rows[0]!.p;
+    await marcarAcabou(db, await atorDoCargo(db, "cozinheira"), { produtoId: doAcabou });
+    const doBotao = await auditada(acabou);
+    expect(doBotao.message).toMatch(/^Não dá para enviar: .* Tire o item da rodada\.$/);
+    expect(doBotao.message).not.toMatch(/liberar/);
+
+    // Item de outra rodada, rodada que não existe e senha errada: recusas que não são falta.
+    const comum = await pedidoSemSaldo("1000");
+    await erroDe(enviarRodada(db, atendente, { pedidoId: comum.pedidoId, rodadaId: comum.rodadaId, itens: [doOutro.itemId] }));
+    await erroDe(enviarRodada(db, atendente, { pedidoId: outro.pedidoId, rodadaId: comum.rodadaId }));
+    await erroDe(enviarRodada(db, atendente, { pedidoId: comum.pedidoId, rodadaId: comum.rodadaId, liberacao: { login: sup.login, senha: "senha-errada-123" } }));
+    expect(await recusas(comum.rodadaId)).toEqual([]);
+  });
+
+  it("a recusa por falta leva o sinal em `dados`: a tela só oferece liberar quando a senha resolve", async () => {
+    const sinal = async (canal: "loja" | "delivery", acabou: boolean) => {
+      const p = await pedidoSemSaldo("0");
+      const produtoId = (await sql<{ p: number }>`SELECT produto_id AS p FROM pedido_item WHERE rodada_id = ${p.rodadaId}`.execute(db)).rows[0]!.p;
+      let alvo = { pedidoId: p.pedidoId, rodadaId: p.rodadaId };
+      if (canal === "delivery") {
+        const pedidoId = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${atendente.unidadeId}, 'retirada', 'delivery', ${atendente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+        alvo = { pedidoId, rodadaId: (await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 })).rodadaId };
+      }
+      if (acabou) await marcarAcabou(db, await atorDoCargo(db, "cozinheira"), { produtoId });
+      const e = await erroDe(enviarRodada(db, atendente, alvo));
+      expect(e.message.endsWith("pode liberar com a senha.")).toBe(e.dados?.podeLiberar);
+      return e.dados;
+    };
+    expect(await sinal("loja", false)).toEqual({ recusaPorFalta: true, podeLiberar: true });
+    expect(await sinal("delivery", false)).toEqual({ recusaPorFalta: true, podeLiberar: false });
+    expect(await sinal("loja", true)).toEqual({ recusaPorFalta: true, podeLiberar: false });
   });
 });

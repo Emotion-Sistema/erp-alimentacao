@@ -23,6 +23,7 @@ import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
 import { consumoDaFicha } from "./fichas";
+import type { RecusaPorFalta } from "./pedidos-comum";
 import { CARGOS, exigeSegundoFator, pode, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
@@ -429,7 +430,7 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
     return await enviarNaTransacao(db, quem, d, liberadoPor);
   } catch (e) {
     // Falta de insumo fica rastreável (RC-01 critério 7): a recusa vai para a auditoria.
-    if (e instanceof ErroDeRegra && e.message.startsWith("Não dá para enviar"))
+    if (e instanceof ErroDeRegra && e.dados?.recusaPorFalta === true)
       // Se a auditoria falhar, quem lança ainda vê o motivo da recusa.
       await auditar(db, {
         usuarioId: quem.usuarioId,
@@ -442,6 +443,12 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
       }).catch(() => undefined);
     throw e;
   }
+}
+
+/** Faltou saldo ou o produto acabou: o sinal em `dados` decide a auditoria e, na tela, se dá para liberar com a senha. */
+function recusaPorFalta(texto: string, podeLiberar: boolean): ErroDeRegra {
+  const dados: RecusaPorFalta = { recusaPorFalta: true, podeLiberar };
+  return new ErroDeRegra("conflito", `Não dá para enviar: ${texto}`, dados);
 }
 
 async function jaEnviada(db: Banco, quem: Ator & { unidadeId: number }, d: z.infer<typeof esquemaEnviar>): Promise<boolean> {
@@ -597,7 +604,7 @@ export async function enviarRodadaNaTrx(
     // O próprio item (o combo também pode ser marcado) e cada parte que vai para a produção.
     const produtosDaRodada = [...itens.map((i) => i.produto_id), ...[...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId))];
     const acabou = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, produtosDaRodada, { soAcabou: true });
-    if (acabou) throw new ErroDeRegra("conflito", `Não dá para enviar: ${acabou} Tire o item da rodada.`);
+    if (acabou) throw recusaPorFalta(`${acabou} Tire o item da rodada.`, false);
     // A reserva da rodada (pagamento online aguardando): convertida nesta baixa, não disputa com ela mesma.
     const reserva = await reservaAtiva(trx, rodada.id);
     let movimentoId: string | null = null;
@@ -655,11 +662,10 @@ export async function enviarRodadaNaTrx(
             });
         }
       } catch (e) {
-        if (e instanceof ErroDeRegra && e.message.startsWith("Sem saldo"))
-          throw new ErroDeRegra(
-            "conflito",
-            `Não dá para enviar: ${e.message.charAt(0).toLowerCase()}${e.message.slice(1)}${p.canal === "loja" && !liberadoPor ? " O supervisor ou o gerente pode liberar com a senha." : ""}`,
-          );
+        if (e instanceof ErroDeRegra && e.dados?.semSaldo === true) {
+          const podeLiberar = p.canal === "loja" && !liberadoPor;
+          throw recusaPorFalta(`${e.message.charAt(0).toLowerCase()}${e.message.slice(1)}${podeLiberar ? " O supervisor ou o gerente pode liberar com a senha." : ""}`, podeLiberar);
+        }
         throw e;
       }
     }

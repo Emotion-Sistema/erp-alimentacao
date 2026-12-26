@@ -1162,7 +1162,7 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
     }
     l.saida(item.id, p.q - falta);
   }
-  if (semSaldo.length) throw new ErroDeRegra("conflito", `Sem saldo: ${semSaldo.join("; ")}.`);
+  if (semSaldo.length) throw recusaSemSaldo(semSaldo);
   if (pedidos.every((p) => p.q === 0n)) throw new ErroDeRegra("dados_invalidos", "Nada para consumir (as quantidades deram zero).");
   await l.fechar();
   return { movimentoId: mov, repetido: false, faltas, usouGuardado };
@@ -1224,6 +1224,9 @@ async function foraDaVenda(trx: Trx, itemId: number, area: AreaEstoque, reservas
   return { reservado, margem };
 }
 
+/** A recusa da baixa por falta: o sinal em `dados` diz a quem chama que foi falta de saldo, sem ler o texto. */
+const recusaSemSaldo = (itens: readonly string[]) => new ErroDeRegra("conflito", `Sem saldo: ${itens.join("; ")}.`, { semSaldo: true });
+
 /** Um item do "Sem saldo: ...": o mesmo texto na conferência cedo e na travada. */
 function textoDaFalta(item: ItemTravado, area: AreaEstoque, precisa: bigint, ha: bigint, mostrarSaldo: boolean | undefined): string {
   return mostrarSaldo === false
@@ -1249,7 +1252,7 @@ async function recusarSemTravar(trx: Trx, d: { itens: readonly ItemDoConsumo[]; 
     const ha = d.reservas ? quantoHaParaVenda(f.livre, f.reservado, f.margem) : quantoHaParaVenda(f.livre, 0n, 0n);
     if (ha < p.q) semSaldo.push(textoDaFalta(item, p.area, p.q, ha, d.mostrarSaldo));
   }
-  if (semSaldo.length) throw new ErroDeRegra("conflito", `Sem saldo: ${semSaldo.join("; ")}.`);
+  if (semSaldo.length) throw recusaSemSaldo(semSaldo);
 }
 
 /**

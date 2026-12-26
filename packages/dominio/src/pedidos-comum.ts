@@ -8,6 +8,9 @@ export type EstadoDaRodada = "aberta" | "cliente_encerrou" | "em_conferencia" | 
 /** Um item da comanda como a tela mostra. */
 import type { SituacaoNaProducao } from "./producao-comum";
 
+/** Vai em `dados` da recusa do envio por falta (sem saldo ou "acabou"): `podeLiberar`, se a senha do supervisor ou do gerente resolve. */
+export type RecusaPorFalta = { recusaPorFalta: true; podeLiberar: boolean };
+
 export type ItemDaComanda = {
   id: number;
   produtoId: number;
