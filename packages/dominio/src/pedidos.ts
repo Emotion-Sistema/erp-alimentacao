@@ -24,6 +24,7 @@ import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
 import { consumoDaFicha } from "./fichas";
+import type { RecusaPorFalta } from "./pedidos-comum";
 import { CARGOS, exigeSegundoFator, pode, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
@@ -440,7 +441,7 @@ export async function enviarRodada(
     return await enviarNaTransacao(opcoes.filaDoEnvio ?? db, quem, d, liberadoPor);
   } catch (e) {
     // Falta de insumo fica rastreável (RC-01 critério 7): a recusa vai para a auditoria.
-    if (e instanceof ErroDeRegra && e.message.startsWith("Não dá para enviar"))
+    if (e instanceof ErroDeRegra && e.dados?.recusaPorFalta === true)
       // Se a auditoria falhar, quem lança ainda vê o motivo da recusa.
       await auditar(db, {
         usuarioId: quem.usuarioId,
@@ -453,6 +454,12 @@ export async function enviarRodada(
       }).catch(() => undefined);
     throw e;
   }
+}
+
+/** Faltou saldo ou o produto acabou: o sinal em `dados` decide a auditoria e, na tela, se dá para liberar com a senha. */
+function recusaPorFalta(texto: string, podeLiberar: boolean): ErroDeRegra {
+  const dados: RecusaPorFalta = { recusaPorFalta: true, podeLiberar };
+  return new ErroDeRegra("conflito", `Não dá para enviar: ${texto}`, dados);
 }
 
 async function jaEnviada(db: Banco, quem: Ator & { unidadeId: number }, d: z.infer<typeof esquemaEnviar>): Promise<boolean> {
@@ -609,7 +616,7 @@ export async function enviarRodadaNaTrx(
     // O próprio item (o combo também pode ser marcado) e cada parte que vai para a produção.
     const produtosDaRodada = [...itens.map((i) => i.produto_id), ...[...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId))];
     const acabou = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, produtosDaRodada, { soAcabou: true });
-    if (acabou) throw new ErroDeRegra("conflito", `Não dá para enviar: ${acabou} Tire o item da rodada.`);
+    if (acabou) throw recusaPorFalta(`${acabou} Tire o item da rodada.`, false);
     // A reserva da rodada (pagamento online aguardando): convertida nesta baixa, não disputa com ela mesma.
     const reserva = await reservaAtiva(trx, rodada.id);
     let movimentoId: string | null = null;
@@ -667,22 +674,14 @@ export async function enviarRodadaNaTrx(
             });
         }
       } catch (e) {
-        if (e instanceof ErroDeRegra && e.message.startsWith("Sem saldo"))
-          throw new ErroDeRegra(
-            "conflito",
-            `Não dá para enviar: ${e.message.charAt(0).toLowerCase()}${e.message.slice(1)}${p.canal === "loja" && !liberadoPor ? " O supervisor ou o gerente pode liberar com a senha." : ""}`,
-          );
+        if (e instanceof ErroDeRegra && e.dados?.semSaldo === true) {
+          const podeLiberar = p.canal === "loja" && !liberadoPor;
+          throw recusaPorFalta(`${e.message.charAt(0).toLowerCase()}${e.message.slice(1)}${podeLiberar ? " O supervisor ou o gerente pode liberar com a senha." : ""}`, podeLiberar);
+        }
         throw e;
       }
     }
-    for (const l of linhas) {
-      const ref = l.ref;
-      await sql`
-        INSERT INTO pedido_item_consumo (pedido_item_id, produto_id, adicional_id, ficha_id, ficha_versao_id, ingrediente_id, preparo_id, area, quantidade, exata, sem_baixa, motivo)
-        VALUES (${l.pedidoItemId}, ${l.produtoId}, ${l.adicionalId}, ${l.fichaId}, ${l.versaoId}, ${ref?.ingredienteId ?? null}, ${ref?.preparoId ?? null},
-                ${ref ? (ref.area ?? areaPadrao.get(chaveDaRef(ref))!) : null},
-                ${l.f ? l.f.texto(4) : null}, ${l.f ? `${l.f.n}/${l.f.d}` : null}, ${l.semBaixa}, ${l.motivo})`.execute(trx);
-    }
+    await gravarConsumo(trx, linhas, areaPadrao);
 
     // A reserva vira a baixa (na mesma transação): o livre para venda não cai de novo.
     if (reserva)
@@ -709,8 +708,12 @@ export async function enviarRodadaNaTrx(
     }
     for (const [tipoId, lista] of [...porTipo.entries()].sort((a, b) => a[0] - b[0])) {
       const t = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodada.id}, ${tipoId}) RETURNING id`.execute(trx)).rows[0]!;
-      for (const it of lista)
-        await sql`INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao) VALUES (${t.id}, ${it.pedidoItemId}, ${it.produtoId}, ${it.quantidade}, ${it.descricao})`.execute(trx);
+      // Num comando só, na ordem da lista (o id segue o ordinal). A lista nunca é vazia: o tipo só entra no mapa com um item.
+      await sql`
+        INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao)
+        SELECT ${t.id}::int, x.pedido_item_id, x.produto_id, x.quantidade, x.descricao
+        FROM unnest(${lista.map((it) => it.pedidoItemId)}::int[], ${lista.map((it) => it.produtoId)}::int[], ${lista.map((it) => it.quantidade)}::int[], ${lista.map((it) => it.descricao)}::text[])
+          WITH ORDINALITY AS x(pedido_item_id, produto_id, quantidade, descricao, ordem) ORDER BY x.ordem`.execute(trx);
       await sql`
         INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
         VALUES ('producao.ticket_criado', 'producao_ticket', ${String(t.id)}, ${JSON.stringify({ ticketId: t.id, rodadaId: rodada.id, pedidoId: p.id, tipoProducaoId: tipoId })}::jsonb)`.execute(trx);
@@ -767,6 +770,27 @@ export async function enviarRodadaNaTrx(
 }
 
 type LinhaDeConsumo = { pedidoItemId: number; produtoId: number; adicionalId: number | null; fichaId: number | null; versaoId: number | null; ref: ItemDoConsumo | null; f: Fracao | null; semBaixa: "sem_ficha" | "ficha_pendente" | null; motivo: string | null };
+
+/**
+ * Grava o detalhamento do consumo num comando só, na ordem das linhas (o id segue o ordinal), na transação do envio. Os gatilhos
+ * e as conferências do banco continuam por linha: uma linha recusada desfaz o envio inteiro.
+ */
+async function gravarConsumo(trx: Banco, linhas: LinhaDeConsumo[], areaPadrao: Map<string, AreaEstoque>): Promise<void> {
+  if (!linhas.length) return;
+  const coluna = <T>(valor: (l: LinhaDeConsumo) => T) => linhas.map(valor);
+  await sql`
+    INSERT INTO pedido_item_consumo (pedido_item_id, produto_id, adicional_id, ficha_id, ficha_versao_id, ingrediente_id, preparo_id, area, quantidade, exata, sem_baixa, motivo)
+    SELECT x.pedido_item_id, x.produto_id, x.adicional_id, x.ficha_id, x.ficha_versao_id, x.ingrediente_id, x.preparo_id, x.area, x.quantidade, x.exata, x.sem_baixa, x.motivo
+    FROM unnest(
+      ${coluna((l) => l.pedidoItemId)}::int[], ${coluna((l) => l.produtoId)}::int[], ${coluna((l) => l.adicionalId)}::int[],
+      ${coluna((l) => l.fichaId)}::int[], ${coluna((l) => l.versaoId)}::int[],
+      ${coluna((l) => l.ref?.ingredienteId ?? null)}::int[], ${coluna((l) => l.ref?.preparoId ?? null)}::int[],
+      ${coluna((l) => (l.ref ? (l.ref.area ?? areaPadrao.get(chaveDaRef(l.ref))!) : null))}::text[],
+      ${coluna((l) => (l.f ? l.f.texto(4) : null))}::numeric[], ${coluna((l) => (l.f ? `${l.f.n}/${l.f.d}` : null))}::text[],
+      ${coluna((l) => l.semBaixa)}::text[], ${coluna((l) => l.motivo)}::text[]
+    ) WITH ORDINALITY AS x(pedido_item_id, produto_id, adicional_id, ficha_id, ficha_versao_id, ingrediente_id, preparo_id, area, quantidade, exata, sem_baixa, motivo, ordem)
+    ORDER BY x.ordem`.execute(trx);
+}
 
 /**
  * O que a rodada vai consumir (o mesmo para enviar e para reservar): preço relido no servidor (gravado
@@ -1036,11 +1060,14 @@ export async function soltarReserva(db: Banco, ator: Ator | null, dados: unknown
 
 const chaveDaRef = (r: { ingredienteId?: number; preparoId?: number }) => (r.ingredienteId !== undefined ? `i${r.ingredienteId}` : `p${r.preparoId}`);
 
-/** A área de cada item do estoque (a do ingrediente, ou a de preparo da ficha). */
+/**
+ * A área de cada item do estoque (a do ingrediente, ou a do preparo). Preparo que nunca foi produzido ainda não tem linha no
+ * estoque: "cozinha", a área em que ela nasce (como `areasPadrao` do estoque).
+ */
 async function areasDosItens(trx: Banco, refs: ItemDoConsumo[]): Promise<Map<string, AreaEstoque>> {
   const ings = refs.flatMap((r) => (r.ingredienteId !== undefined ? [r.ingredienteId] : []));
   const preps = refs.flatMap((r) => (r.preparoId !== undefined ? [r.preparoId] : []));
-  const m = new Map<string, AreaEstoque>();
+  const m = new Map<string, AreaEstoque>(preps.map((p) => [`p${p}`, "cozinha"]));
   if (ings.length) {
     const r = await sql<{ id: number; area: AreaEstoque }>`SELECT id, area_estoque AS area FROM ingrediente WHERE id = ANY(${ings}::int[])`.execute(trx);
     for (const x of r.rows) m.set(`i${x.id}`, x.area);
