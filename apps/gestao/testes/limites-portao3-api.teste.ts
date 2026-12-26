@@ -52,7 +52,14 @@ afterAll(async () => {
 });
 
 /** Um endereço novo por chamada (os contadores ficam no banco entre os testes). */
-const novoIp = () => `198.${randomInt(18, 20)}.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+// Em sequência, a partir de um ponto sorteado, e não um sorteio por vez: sorteado, o endereço "novo" às vezes repetia um que
+// outro teste usou no mesmo minuto, e o limite contava um pedido a mais (CI de 26/12/2026). 198.18.0.0/15 tem 130 mil.
+const TOTAL_DE_IPS = 2 * 256 * 254;
+let proximoIp = randomInt(0, TOTAL_DE_IPS);
+const novoIp = () => {
+  const n = proximoIp++ % TOTAL_DE_IPS;
+  return `198.${18 + Math.floor(n / (256 * 254))}.${Math.floor(n / 254) % 256}.${(n % 254) + 1}`;
+};
 
 function pedido(caminho: string, o: { corpo?: unknown; ip?: string; cookie?: string; metodo?: string } = {}) {
   const headers = new Headers();

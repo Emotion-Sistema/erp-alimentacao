@@ -18,6 +18,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { fecharPedidoNaTransacao } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
+import { ItensComErro } from "./itens-com-erro";
 import { CARGOS, pode } from "./permissoes";
 import type { LocalDeRetirada, MinhasRetiradas, ParteDaRetirada, RetiradaNaTela } from "./producao-comum";
 import { recusarPedidoOnline } from "./pedidos";
@@ -128,7 +129,8 @@ const localDaArea = (a: AreaDaRodada): LocalDeRetirada => (a.area === "cafeteria
 
 /**
  * Cria as retiradas que ficaram prontas (o worker chama a cada segundo; tocar e enviar também chamam,
- * para o aviso sair na hora). Repetir não cria de novo. Quem enviou não está no turno: já sobe.
+ * para o aviso sair na hora). Repetir não cria de novo. Quem enviou não está no turno: já sobe. O erro de um aviso não
+ * segura os seguintes: sobe no fim, e a próxima volta tenta de novo.
  */
 export async function abrirRetiradas(db: Banco, filtro: { pedidoIds?: number[] } = {}): Promise<{ abertas: number }> {
   if (filtro.pedidoIds?.length === 0) return { abertas: 0 };
@@ -136,13 +138,14 @@ export async function abrirRetiradas(db: Banco, filtro: { pedidoIds?: number[] }
   const porRodada = new Map<number, AreaDaRodada[]>();
   for (const a of areas) porRodada.set(a.rodada_id, [...(porRodada.get(a.rodada_id) ?? []), a]);
   let abertas = 0;
+  const erros = new ItensComErro();
   for (const lista of porRodada.values()) {
     const r = lista[0]!;
     const novas: { parte: ParteDaRetirada; locais: LocalDeRetirada[] }[] = [];
     if (r.modo === "junto") {
       if (lista.every((a) => a.pronta)) novas.push({ parte: "tudo", locais: lista.map(localDaArea) });
     } else for (const a of lista.filter((x) => x.pronta)) novas.push({ parte: a.area, locais: [localDaArea(a)] });
-    for (const n of novas) {
+    const abrirUma = async (n: (typeof novas)[number]) => {
       const criada = await db.transaction().execute(async (trx) => {
         const id = (
           await sql<{ id: number }>`
@@ -158,8 +161,10 @@ export async function abrirRetiradas(db: Banco, filtro: { pedidoIds?: number[] }
         return true;
       });
       if (criada) abertas++;
-    }
+    };
+    for (const n of novas) await erros.tentar(`rodada ${r.rodada_id}`, () => abrirUma(n));
   }
+  erros.conferir();
   return { abertas };
 }
 
@@ -188,7 +193,8 @@ export async function pedidosDosToques(db: Banco, de: { ticketItemIds?: number[]
  * Depois de um Desfazer na produção: o aviso que deixou de estar pronto (e que ninguém entregou) ganha
  * "desfeito" e sai da faixa. Quando ficar pronto de novo, abrirRetiradas cria a vez seguinte (para quem
  * enviou, mesmo que alguém já tivesse pegado: o aviso é outro). Só olha avisos cuja rodada teve um
- * Desfazer depois do aviso: ligar um Elevador ou o ticket passar de 12 h não desfaz nada.
+ * Desfazer depois do aviso: ligar um Elevador ou o ticket passar de 12 h não desfaz nada. O erro de um aviso não segura os
+ * seguintes: sobe no fim, e a próxima volta tenta de novo.
  */
 export async function revisarRetiradas(db: Banco, filtro: { pedidoIds?: number[] } = {}): Promise<{ desfeitas: number }> {
   if (filtro.pedidoIds?.length === 0) return { desfeitas: 0 };
@@ -211,8 +217,9 @@ export async function revisarRetiradas(db: Banco, filtro: { pedidoIds?: number[]
   };
   const areas = await areasDasRodadas(db, { pedidoIds: [...new Set(valendo.map((v) => v.pedido_id))], comRetirada: true });
   let desfeitas = 0;
-  for (const v of valendo) {
-    if (pronta(areas, v)) continue;
+  const erros = new ItensComErro();
+  const revisarUma = async (v: (typeof valendo)[number]) => {
+    if (pronta(areas, v)) return;
     const feito = await db.transaction().execute(async (trx) => {
       // Mesma trava do Peguei e do Entregue: não cruza com quem está marcando.
       await sql`SELECT id FROM retirada WHERE id = ${v.id} FOR UPDATE`.execute(trx);
@@ -224,7 +231,9 @@ export async function revisarRetiradas(db: Banco, filtro: { pedidoIds?: number[]
       return r.rows.length > 0;
     });
     if (feito) desfeitas++;
-  }
+  };
+  for (const v of valendo) await erros.tentar(`retirada ${v.id}`, () => revisarUma(v));
+  erros.conferir();
   return { desfeitas };
 }
 

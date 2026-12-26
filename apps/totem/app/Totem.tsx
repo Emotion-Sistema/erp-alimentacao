@@ -222,6 +222,8 @@ export function Totem() {
     }),
     [modo, nome, talheres, carrinho, mesa],
   );
+  // A conta que entra ou sai muda os pontos do pedido (PR T3b parte 2a): revisa de novo.
+  const temConta = conta !== null;
   useEffect(() => {
     if (!fonte || !pedido.itens.length) return setRevisao(null);
     let valendo = true;
@@ -232,7 +234,7 @@ export function Totem() {
     return () => {
       valendo = false;
     };
-  }, [fonte, pedido]);
+  }, [fonte, pedido, temConta]);
 
   // H8: inatividade. Qualquer toque recomeça a conta.
   useEffect(() => {
@@ -489,7 +491,7 @@ export function Totem() {
       if (!revisao?.podePagar) return;
       setErro("");
       try {
-        const c = await fonte.pagarComPix(pedido, revisao.totalCentavos);
+        const c = await fonte.pagarComPix(pedido, revisao.totalCentavos, contaRef.current !== null);
         setCobranca(c);
         setPedidoPago(revisao);
         setTela("pix");

@@ -4,37 +4,7 @@
  * Prefixo "emb-" em tudo, para não colidir com o resto. Fundo sempre claro.
  */
 
-/* ---------- aba ---------- */
-.emb-aba { display: grid; gap: var(--espaco-3); min-width: 0; }
-.emb-aba > * { min-width: 0; }
-.emb-aba__cabeca { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--espaco-3) var(--espaco-5); }
-.emb-aba__texto { flex: 1 1 24rem; min-width: 0; }
-.emb-aba__texto h1 { margin-bottom: var(--espaco-2); }
-.emb-aba__intro { color: var(--cor-texto-suave); max-width: 46rem; margin: 0; }
-.emb-aba__nova { gap: var(--espaco-2); }
-.emb-aba .ajuda__todos { margin: 0; }
-.emb-aba .erp-cartao { margin: 0; display: grid; gap: var(--espaco-3); }
-.emb-busca .erp-campo { margin: 0; }
-.emb-busca .erp-campo__entrada { min-height: 56px; font-size: var(--texto-grande); }
-.emb-aba__barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2) var(--espaco-3); }
-.emb-aba__contagem { margin: 0; font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
-.emb-aba__barra-botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
-.emb-aba__atalhos { margin: 0; font-size: var(--texto-pequeno); color: var(--cor-texto-suave); }
-@media (hover: none) { .emb-aba__atalhos { display: none; } }
-@media (max-width: 40rem) {
-  .emb-aba__nova { width: 100%; }
-  .emb-aba__barra-botoes, .emb-aba__barra-botoes > * { width: 100%; }
-}
-
 /* ---------- filtros em chips ---------- */
-.emb-filtros { display: grid; gap: var(--espaco-3); min-width: 0; }
-.emb-filtros__linha { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: start; gap: var(--espaco-2) var(--espaco-3); min-width: 0; }
-.emb-filtros__titulo { font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-texto-suave); padding-top: 0.85rem; }
-.emb-filtros__chips { display: flex; flex-wrap: wrap; gap: var(--espaco-2); min-width: 0; }
-@media (max-width: 40rem) {
-  .emb-filtros__linha { grid-template-columns: minmax(0, 1fr); }
-  .emb-filtros__titulo { padding-top: 0; }
-}
 .emb-chip {
   display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: 44px; max-width: 100%;
   padding: 0 var(--espaco-2) 0 var(--espaco-4); border: 1px solid var(--cor-borda-suave); border-radius: 999px;
@@ -42,46 +12,17 @@
   transition: background-color var(--transicao), border-color var(--transicao), color var(--transicao), box-shadow var(--transicao);
 }
 .emb-chip > span:first-child { overflow-wrap: anywhere; text-align: left; }
-.emb-chip__conta {
-  display: inline-grid; place-items: center; min-width: 1.75rem; height: 1.75rem; padding: 0 var(--espaco-2); border-radius: 999px;
-  background: var(--selo-neutro-fundo); color: var(--selo-neutro-texto); font-weight: var(--peso-forte); font-variant-numeric: tabular-nums;
-}
 /* Layout novo (conferência final da decisão 0042): pílula de 1 px e a escolhida em marrom suave, nunca laranja cheio. */
 .emb-chip:hover:not(:disabled) { background: var(--cor-superficie); }
 .emb-chip[aria-pressed="true"], .emb-chip[aria-pressed="true"]:hover:not(:disabled) { background: var(--menu-ativo-fundo); border-color: transparent; color: var(--menu-ativo-texto); }
-.emb-chip[aria-pressed="true"] .emb-chip__conta { background: var(--cor-cartao); color: var(--cor-texto); }
 .emb-chip:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* ---------- corredores ---------- */
-.emb-corredores { display: grid; gap: var(--espaco-3); min-width: 0; }
-.emb-corredor { border: 1px solid var(--cor-borda-suave); border-radius: var(--raio-grande); background: var(--cor-superficie); min-width: 0; }
-.emb-corredor__titulo { margin: 0; font-size: var(--texto-grande); }
-.emb-corredor__botao {
-  display: flex; align-items: center; gap: var(--espaco-3); width: 100%; min-height: var(--alvo-toque-grande);
-  padding: var(--espaco-2) var(--espaco-4); background: transparent; border: 0; border-radius: var(--raio-grande);
-  font: inherit; font-weight: var(--peso-forte); color: var(--cor-texto); cursor: pointer; text-align: left;
-  transition: background-color var(--transicao);
-}
-.emb-corredor__botao:hover { background: var(--cor-superficie-forte); }
-.emb-corredor__botao[aria-expanded="true"] { border-radius: var(--raio-grande) var(--raio-grande) 0 0; }
-.emb-corredor__conteudo { padding: var(--espaco-4); border-top: 1px solid var(--cor-borda-suave); }
-.emb-corredor__conteudo[hidden] { display: none; }
-.emb-corredor__nota { margin: 0 0 var(--espaco-3); color: var(--cor-texto-suave); font-size: var(--texto-pequeno); }
-.emb-corredor--discreto { background: transparent; border-style: dashed; border-color: color-mix(in srgb, var(--cor-borda) 45%, var(--cor-borda-suave)); }
-.emb-corredor--discreto .emb-corredor__botao { color: var(--cor-texto-suave); font-size: var(--tamanho-texto); }
+/* ---------- seta de abrir e fechar ---------- */
 .emb-seta {
   width: 0.6rem; height: 0.6rem; flex: none; border-right: 3px solid currentColor; border-bottom: 3px solid currentColor;
   transform: rotate(-45deg); transition: transform var(--transicao);
 }
 [aria-expanded="true"] > .emb-seta { transform: rotate(45deg); }
-
-.emb-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr)); gap: var(--espaco-3); list-style: none; margin: 0; padding: 0; }
-.emb-grade__item { min-width: 0; margin: 0; border-radius: var(--raio-grande); }
-.emb-grade__item--destaque { animation: emb-brilho 1.2s ease-out 2; }
-@keyframes emb-brilho {
-  0% { box-shadow: 0 0 0 0 var(--cor-primaria); }
-  100% { box-shadow: 0 0 0 10px transparent; }
-}
 
 /* ---------- cartão do modelo ---------- */
 .emb-cartao {
@@ -118,18 +59,6 @@
 .emb-uso__lista[hidden] { display: none; }
 .emb-uso__inativo { color: var(--cor-texto-suave); font-style: italic; }
 .emb-realce { background: var(--cor-ouro); color: var(--cor-ouro-texto); border-radius: 3px; padding: 0 1px; }
-
-/* ---------- estado vazio ---------- */
-.emb-vazio {
-  display: grid; justify-items: center; gap: var(--espaco-3); text-align: center; padding: var(--espaco-5) var(--espaco-4);
-  border: 1px dashed color-mix(in srgb, var(--cor-borda) 45%, var(--cor-borda-suave)); border-radius: var(--raio-grande); background: var(--cor-superficie);
-}
-.emb-vazio > .erp-icone { width: 2.5rem; height: 2.5rem; color: var(--cor-texto-suave); }
-.emb-vazio p { margin: 0; }
-.emb-vazio .cadastros__botoes { justify-content: center; }
-.emb-vazio .erp-botao { gap: var(--espaco-2); }
-
-.emb-aba { padding-bottom: 6rem; }
 
 /* ---------- painel lateral / folha de baixo ----------
  * Desde a conferência final da decisão 0042, a mesma cara da gaveta da lista padrão (lista-padrao.css, `.lp-gaveta`): à
@@ -304,6 +233,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .emb-seta { transition: none; }
-  .emb-painel, .emb-grade__item--destaque { animation: none; }
-  .emb-grade__item--destaque { outline: 3px solid var(--cor-primaria); outline-offset: 2px; }
+  .emb-painel { animation: none; }
 }

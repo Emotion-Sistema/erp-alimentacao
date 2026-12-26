@@ -9,7 +9,9 @@ import { z } from "zod";
 import {
   abrirContagem,
   cadastrarEmLote,
+  dividirConta,
   ErroDeRegra,
+  montarSaida,
   receberPotes,
   registrarEntrada,
   salvarFornecedor,
@@ -77,6 +79,13 @@ describe("o texto que a pessoa lê quando dois campos têm o mesmo erro", () => 
     ["horários", salvarSemanaDaUnidade, { dias: [{ dia: 1 }, { dia: 2 }] }, "Diga se abre ou não. Mande os 7 dias da semana."],
     ["contagem do estoque", abrirContagem, { area: "cozinha", itens: [{}, {}] }, "Tipo de contagem: de itens ou inventário. Escolha um ingrediente ou um preparo."],
     ["produtos", salvarProduto, { gruposAdicionais: ["x", "x"] }, "Grupo de adicionais não encontrado."],
+    ["saída do motoboy", montarSaida, { motoboyId: 1, pedidoIds: ["x", "x"] }, "Pedido inválido."],
+    [
+      "dividir a conta",
+      dividirConta,
+      { pedidoId: 1, chave: "divisao-de-teste", regras: [1, 2].map((itemId) => ({ itemId, modo: "valor", pagadores: ["Ana"], pesos: null })) },
+      "Divisão incompleta: diga a parte de cada um.",
+    ],
   ])("%s: cada mensagem uma vez só", async (_, fn, dados, texto) => {
     expect(await recusa(fn, dados)).toBe(texto);
   });

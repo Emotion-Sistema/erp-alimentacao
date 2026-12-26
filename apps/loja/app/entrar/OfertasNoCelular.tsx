@@ -10,22 +10,11 @@
 import { useEffect, useState } from "react";
 import { OFERTAS_NAVEGADOR } from "@erp/dominio/clube-campanhas";
 import { AVISOS_BLOQUEADOS, AVISOS_NAO_PERMITIDOS, AVISOS_NO_IPHONE } from "@erp/dominio/loja-avisos";
+import { inscrever, inscricaoDaChave, inscricaoDoNavegador, pedirPermissao, suporteDosAvisos } from "@erp/interface/avisos-do-navegador";
+import { chaveDosAvisos } from "../chave-dos-avisos";
 
 type Estado = "carregando" | "escondido" | "iphone" | "desligado" | "ligando" | "ligado";
 
-const deBase64url = (s: string) => {
-  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
-  return Uint8Array.from(b, (c) => c.charCodeAt(0));
-};
-const mesmaChave = (a: ArrayBuffer | null | undefined, b: Uint8Array) => {
-  if (!a) return false;
-  const x = new Uint8Array(a);
-  return x.length === b.length && x.every((v, i) => v === b[i]);
-};
-async function servicoPronto(): Promise<ServiceWorkerRegistration> {
-  await navigator.serviceWorker.register("/sw.js");
-  return Promise.race([navigator.serviceWorker.ready, new Promise<never>((_, nao) => setTimeout(() => nao(new Error("service worker sem resposta")), 10_000))]);
-}
 const postar = (acao: string, corpo: unknown) => fetch(`/api/loja/conta/${acao}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
 
 export function OfertasNoCelular() {
@@ -36,22 +25,16 @@ export function OfertasNoCelular() {
   useEffect(() => {
     let parado = false;
     void (async () => {
-      const suporta = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-      if (!suporta) {
-        const instalado = window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-        setEstado(/iPhone|iPad|iPod/.test(navigator.userAgent) && !instalado ? "iphone" : "escondido");
-        return;
-      }
+      const suporte = suporteDosAvisos();
+      if (suporte !== "tem") return setEstado(suporte === "iphone" ? "iphone" : "escondido");
       try {
-        const r = await fetch("/api/loja/avisos", { cache: "no-store" });
-        const j = (await r.json().catch(() => ({}))) as { chave?: unknown };
+        const k = await chaveDosAvisos();
         if (parado) return;
-        if (!r.ok || typeof j.chave !== "string") return setEstado("escondido");
-        setChave(j.chave);
-        const reg = await navigator.serviceWorker.getRegistration();
-        const inscricao = await reg?.pushManager.getSubscription();
+        if (k === null) return setEstado("escondido");
+        setChave(k);
+        const inscricao = await inscricaoDaChave(k);
         let ligado = false;
-        if (inscricao && mesmaChave(inscricao.options.applicationServerKey, deBase64url(j.chave))) {
+        if (inscricao) {
           const c = await postar("clube-ofertas-conferir", { endpoint: inscricao.endpoint });
           const x = (await c.json().catch(() => ({}))) as { ligadas?: unknown };
           ligado = c.ok && x.ligadas === true;
@@ -72,20 +55,12 @@ export function OfertasNoCelular() {
     if (Notification.permission === "denied") return setMensagem(AVISOS_BLOQUEADOS);
     setEstado("ligando");
     try {
-      const permissao = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+      const permissao = await pedirPermissao();
       if (permissao !== "granted") {
         setEstado("desligado");
         return setMensagem(permissao === "denied" ? AVISOS_BLOQUEADOS : AVISOS_NAO_PERMITIDOS);
       }
-      const reg = await servicoPronto();
-      const bytes = deBase64url(chave);
-      let inscricao = await reg.pushManager.getSubscription();
-      if (inscricao && !mesmaChave(inscricao.options.applicationServerKey, bytes)) {
-        await inscricao.unsubscribe().catch(() => undefined);
-        inscricao = null;
-      }
-      inscricao ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
-      const r = await postar("clube-ofertas-ligar", inscricao.toJSON());
+      const r = await postar("clube-ofertas-ligar", (await inscrever(chave)).toJSON());
       const j = (await r.json().catch(() => ({}))) as { ref?: unknown; mensagem?: unknown };
       if (!r.ok || typeof j.ref !== "string") {
         setEstado("desligado");
@@ -102,8 +77,7 @@ export function OfertasNoCelular() {
   async function parar() {
     setMensagem("");
     try {
-      const reg = await navigator.serviceWorker.getRegistration();
-      const inscricao = await reg?.pushManager.getSubscription();
+      const inscricao = await inscricaoDoNavegador();
       if (inscricao) {
         const r = await postar("clube-ofertas-parar", { endpoint: inscricao.endpoint });
         if (!r.ok) return setMensagem("Não deu para parar agora. Tente de novo.");

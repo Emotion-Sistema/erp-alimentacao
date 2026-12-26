@@ -101,6 +101,18 @@ describe("produção de preparo", () => {
     expect([c.custoCentavos, c.custoPorUnidade]).toEqual([null, null]);
   });
 
+  it("receita que não fecha em decimal gasta a fração exata; a validade da ficha passa de um mês para o outro; lote e observação em branco ficam sem texto", async () => {
+    const acucar = await ingrediente("Açúcar");
+    await entrada(acucar, "10");
+    const f = await salvarFicha(db, gerente, { tipo: "preparo", nome: nome("Calda"), unidadeRendimento: "g", receita: { rende: "3", validadeDias: 45, itens: [{ ingredienteId: acucar, quantidade: "1" }] } });
+    // 1/3 g por grama: 6 g de calda levam 2 g certos (com a fração cortada em decimal, faltaria ou sobraria um pouco).
+    const r = await produzirPreparo(db, gerente, { preparoId: f.resumo.id, previsto: "6", rendimento: "6", lote: "  ", observacao: "" });
+    expect((await total({ ingredienteId: acucar })).q).toBe("8");
+    const lote = (await sql<{ certa: boolean; codigo: string | null; observacao: string | null }>`
+      SELECT l.validade = hoje_na_loja() + 45 AS certa, l.codigo, m.observacao FROM estoque_lote l JOIN estoque_movimento m ON m.id = l.movimento_id WHERE m.id = ${r.movimentoId}::bigint`.execute(db)).rows;
+    expect(lote).toEqual([{ certa: true, codigo: null, observacao: null }]);
+  });
+
   it("sem saldo: recusa e diz o que falta; o supervisor não produz na cozinha", async () => {
     const { tomate, molhoId } = await molho();
     await entrada(tomate, "100");

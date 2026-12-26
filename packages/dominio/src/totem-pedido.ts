@@ -37,10 +37,14 @@ import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { textoDaSenha } from "./pedidos-comum";
 import { codigoDoErro, comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, type ProvedorPix } from "./pix-provedor";
 import { calcularPrecoDoItem } from "./preco-do-item";
+import { entradasDaContaNoTotem, pontosNoTotem, type EntradasDaContaNoTotem } from "./totem-conta";
 import type { EscolhaDoItem } from "./produtos-comum";
 import {
   ABERTOS_POR_TOTEM,
   COBRANCA_NAO_ENCONTRADA,
+  CONTA_ENTROU_NO_TOTEM,
+  CONTA_MUDOU_NO_TOTEM,
+  CONTA_SAIU_DO_TOTEM,
   PEDIDOS_POR_HORA_POR_TOTEM,
   PIX_DO_TOTEM_INDISPONIVEL,
   PIX_DO_TOTEM_MINUTOS,
@@ -92,6 +96,11 @@ const esquemaPagar = z
       chave: z.string({ error: "Chave inválida." }).regex(/^[A-Za-z0-9_-]{20,100}$/, "Chave inválida."),
       /** O total que a tela mostrou: nunca é usado para cobrar; diferente do calculado, recusa sem cobrar. */
       totalVistoCentavos: z.number({ error: "Total inválido." }).int("Total inválido.").min(1, "Total inválido.").max(100_000_000, "Total inválido."),
+      /**
+       * A tela mostrava a conta do app conectada (PR T3b parte 2a, H102)? Tem de bater com o servidor: a pessoa nunca paga com
+       * uma conta diferente da que viu (nem sem a que viu). Sem o campo: sem conta.
+       */
+      comConta: z.boolean({ error: "Pedido em formato inválido." }).optional(),
     },
     { error: "Pedido em formato inválido." },
   )
@@ -170,7 +179,14 @@ type ItemDoPedido = z.output<typeof esquemaItemDoTotem>;
  * Revisa o pedido do totem: tudo calculado aqui (preço da LOJA, H1; disponibilidade da loja, RC-09; só "vende no totem",
  * H7), nada confiado à tela. Não grava nada. A quantidade exata contra o estoque é conferida no "Pagar", pela reserva.
  */
-async function revisar(db: Banco, totem: TotemDoAparelho, modo: ModoNoTotem, pedido: ItemDoPedido[], pix: ProvedorPix | null): Promise<RevisaoNoTotem> {
+async function revisar(
+  db: Banco,
+  totem: TotemDoAparelho,
+  modo: ModoNoTotem,
+  pedido: ItemDoPedido[],
+  pix: ProvedorPix | null,
+  conta: EntradasDaContaNoTotem | null,
+): Promise<RevisaoNoTotem> {
   const unidadeId = totem.unidadeId;
   const impedimentos: string[] = [];
   const [loja, config, fuso] = await Promise.all([lojaAgora(db, unidadeId), tetosDaLoja(db, unidadeId), fusoDa(db, unidadeId)]);
@@ -189,13 +205,18 @@ async function revisar(db: Banco, totem: TotemDoAparelho, modo: ModoNoTotem, ped
     const f = faixaEHorario(cenario.agora, preverNoCenario(cenario, us, modo === "levar").prontoS);
     previsao = { texto: f.texto, previstoPara: f.previstoPara };
   }
-  return { modo, itens, totalCentavos, unidades, previsao, impedimentos, podePagar: impedimentos.length === 0 && totalCentavos > 0 };
+  // A conta conectada e confirmada (PR T3b parte 2a): só os pontos que o pedido dá (o desconto entra na parte 2b).
+  const daConta = conta ? { pontos: pontosNoTotem(conta, totalCentavos)?.pontos ?? 0 } : null;
+  return { modo, itens, totalCentavos, unidades, previsao, impedimentos, podePagar: impedimentos.length === 0 && totalCentavos > 0, conta: daConta };
 }
 
-/** "Revisar" (tela Seu pedido): o servidor confere e devolve linhas, total, previsão e se pode pagar. */
-export async function revisarNoTotem(db: Banco, totem: TotemDoAparelho, dados: unknown, opcoes: { pix: ProvedorPix | null }): Promise<RevisaoNoTotem> {
+/**
+ * "Revisar" (tela Seu pedido): o servidor confere e devolve linhas, total, previsão, se pode pagar e, com a conta do app
+ * conectada e confirmada, os pontos que o pedido dá (sem travar nada: o "Pagar" confere de novo, sob as travas).
+ */
+export async function revisarNoTotem(db: Banco, totem: TotemNoServidor, dados: unknown, opcoes: { pix: ProvedorPix | null }): Promise<RevisaoNoTotem> {
   const d = validar(esquemaRevisar, dados);
-  return revisar(db, totem, d.modo, d.itens, opcoes.pix);
+  return revisar(db, totem, d.modo, d.itens, opcoes.pix, await entradasDaContaNoTotem(db, totem.tokenResumo, { travar: false }));
 }
 
 // ---------------------------------------------------------------- pagar
@@ -225,6 +246,22 @@ const paraTela = (c: { id: number; pedido_id: number; valor_centavos: number; co
   if (!c.copia_e_cola || !c.expira_em) throw new ErroDeRegra("conflito", PIX_NAO_GERADO);
   return { cobrancaId: c.id, pedidoId: c.pedido_id, valorCentavos: c.valor_centavos, copiaECola: c.copia_e_cola, venceEm: new Date(c.expira_em).toISOString() };
 };
+
+/**
+ * Revisão do PR 538, B4: entre as travas e o INSERT a sessão da conta pode acabar (a pessoa saiu da conta no celular, a sessão
+ * venceu) ou a pessoa pode entrar no turno (os pontos que o código calculou deixam de ser os do banco). O banco recusa o pedido
+ * (gatilhos da 0141); aqui a recusa vira a frase do que fazer, sem nada cobrado (a transação volta inteira).
+ */
+async function comAContaTraduzida<T>(gravar: Promise<T>, comConta: boolean): Promise<T> {
+  try {
+    return await gravar;
+  } catch (e) {
+    const m = e instanceof Error ? e.message : "";
+    if (comConta && /só entra no pedido do totem/.test(m)) throw new ErroDeRegra("conflito", CONTA_SAIU_DO_TOTEM);
+    if (comConta && /Pontos do Clube que não conferem/.test(m)) throw new ErroDeRegra("conflito", CONTA_MUDOU_NO_TOTEM);
+    throw e;
+  }
+}
 
 /**
  * "Pagar com Pix" no totem. Uma transação grava o pedido aguardando o pagamento, a reserva de estoque e a cobrança em
@@ -259,8 +296,15 @@ export async function pagarNoTotem(
     const conta = (await sql<{ abertos: number; na_hora: number }>`SELECT abertos, na_hora FROM totem_pedidos_na_hora(${totem.id})`.execute(trx)).rows[0]!;
     if (conta.abertos >= ABERTOS_POR_TOTEM) throw new ErroDeRegra("conflito", TOTEM_COM_PIX_ABERTO);
     if (conta.na_hora >= PEDIDOS_POR_HORA_POR_TOTEM) throw new ErroDeRegra("bloqueado", TOTEM_NO_LIMITE);
+    // 2b. A conta do app (PR T3b parte 2a), na ordem das travas do plano: a da conta (a mesma da 0124: conectar e "Desconectar"
+    // no celular esperam este "Pagar"), a linha do totem FOR SHARE (o totem não desconecta, não troca de conta e não é revogado
+    // até o fim) e as regras do Clube (compartilhada); depois, a conexão relida. Tudo isso ANTES do pedido e do estoque. A tela
+    // e o servidor têm de concordar sobre haver conta (H102).
+    const daConta = d.comConta ? await entradasDaContaNoTotem(trx, totem.tokenResumo, { travar: true }) : null;
+    if (d.comConta && !daConta) throw new ErroDeRegra("conflito", CONTA_SAIU_DO_TOTEM);
+    if (!d.comConta && (await entradasDaContaNoTotem(trx, totem.tokenResumo, { travar: false }))) throw new ErroDeRegra("conflito", CONTA_ENTROU_NO_TOTEM);
     // 3. Tudo de novo, dentro da transação e sem a memória da revisão.
-    const rev = await revisar(trx, totem, d.modo, d.itens, pix);
+    const rev = await revisar(trx, totem, d.modo, d.itens, pix, daConta);
     if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? "O pedido não pode ser pago agora.");
     if (rev.totalCentavos !== d.totalVistoCentavos)
       throw new ErroDeRegra("conflito", `O total mudou para ${reais(rev.totalCentavos)}. Confira o pedido e toque em Pagar de novo.`);
@@ -289,11 +333,16 @@ export async function pagarNoTotem(
       porcentoGeralDoLivre: config.porcentoGeralDoLivre,
     });
     if ("faltam" in reserva) throw new ErroDeRegra("conflito", SEM_ESTOQUE_NO_TOTEM);
-    // 6. O pedido do totem (o banco confere o totem, o pedido, os itens e o preço da loja) e a cobrança em "criando".
+    // 6. O pedido do totem (o banco confere o totem, o pedido, os itens e o preço da loja) e a cobrança em "criando". Com a conta:
+    // só o número da conexão (o banco confere que ela vale e grava a conta dela) e os pontos, calculados aqui e conferidos pelo
+    // banco com a mesma conta (exatos; zero para quem está em serviço). Ganhos só no Pago com a cozinha (0094), uma vez.
+    const pontos = daConta ? pontosNoTotem(daConta, rev.totalCentavos) : null;
     const lojaPedidoId = (
-      await sql<{ id: number }>`
-        INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
-        VALUES (${pedidoId}, ${chaveNoBanco}, 'retirada', ${rev.totalCentavos}, 0, 0, ${rev.totalCentavos}, 'totem', ${totem.id}) RETURNING id`.execute(trx)
+      await comAContaTraduzida(sql<{ id: number }>`
+        INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id,
+          totem_conexao_id, clube_pontos, clube_pontos_versao_id)
+        VALUES (${pedidoId}, ${chaveNoBanco}, 'retirada', ${rev.totalCentavos}, 0, 0, ${rev.totalCentavos}, 'totem', ${totem.id},
+          ${daConta?.conexaoId ?? null}::bigint, ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}::int) RETURNING id`.execute(trx), daConta !== null)
     ).rows[0]!.id;
     const pagamentoId = (
       await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix.nome}, ${rev.totalCentavos}) RETURNING id`.execute(trx)

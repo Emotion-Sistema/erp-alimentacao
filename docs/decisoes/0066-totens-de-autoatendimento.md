@@ -734,3 +734,84 @@ Hipóteses (para o "ok" do responsável):
   T6 (item 10).
 - **H64** O pedido do totem no Histórico se chama **"Totem: Ana"** (com o nome para chamar) ou **"Totem, senha 047"** (sem
   nome). Na cozinha o rótulo continua o do tipo (Balcão ou Retirada, que diz comer aqui ou levar), com a senha ao lado.
+
+## Adendo (28/12/2026): PR T3b parte 2a, a conta do app no pedido do totem e os pontos (H100 a H109, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-t3b2a-conta-pontos` (migração **0141**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
+(seção A, parte 2a) e pelas 6 decisões do responsável de 26/12/2026. **Só a conta e os pontos**: o desconto (funcionário e Clube),
+a confirmação de 2 dígitos no celular, a troca de pontos, o carrinho ligado à conta e "repetir o último pedido" ficam para as
+partes 2b e 2c (a porta fica aberta: a regra única do desconto já existe e o pedido já guarda a conexão). O que entrou:
+- **Regra única, duas leituras** (plano, item 1): `escolherDescontoDaConta` e `pontosDoPagamentoDaConta` são funções puras sobre
+  as "entradas" da conta (funcionário e a chave dele, membro do Clube, em serviço, a versão das regras do Clube, o momento da
+  unidade); `entradasDaConta` lê com acesso ao cadastro e `entradasDaContaNoTotem` lê as MESMAS entradas pela função do banco
+  `totem_conta_entradas`, que só responde para a conexão aberta e confirmada ("Sou eu") daquele totem e nunca devolve o número da
+  conta, o nome, o contato ou o saldo. O papel `erp_totem` continua sem ler conta, Clube, funcionário ou conexões. Um teste
+  compara as duas leituras e a escolha pura com `descontoDaConta` (a da loja online), em vários casos.
+- **A conta no pedido do totem** só pela conexão: o servidor do totem grava o número da conexão e o banco confere (deste totem,
+  aberta, confirmada, dentro dos 30 minutos, com o totem perguntando, sessão da conta valendo), trava a conexão até o fim do
+  "Pagar" e preenche a conta. Desconto, convênio, troca e presente continuam recusados no pedido do totem (parte 2b).
+- **Pontos** (H14): calculados no "Pagar" e gravados no pedido (imutável), ganhos UMA vez no Pago com o pedido liberado para a
+  cozinha e estornados quando a gerência cancela o pedido pago, pela mesma máquina dos pontos do online (0094). Aviso do Pix
+  repetido, a conferência do worker e os dois ao mesmo tempo dão um ganho só (teste).
+- **Travas do "Pagar"** na ordem do plano: chave do pedido → `totem_pedido:<totem>` → a trava da conta (a da 0124) → a linha do
+  totem FOR SHARE → a conexão relida → as regras do Clube → pedido → estoque → `loja_pedido`. Um teste mexe na conexão durante o
+  "Pagar" (desconectar no celular, sair no totem, a conta indo para outro totem, a situação, a confirmação de outro pedido da
+  mesma conta) e não há impasse (40P01); sem essas travas, o mesmo teste falha.
+- **App do totem**: as rotas `/api/totem/conta/qr`, `/api/totem/conta`, `/conta/confirmar` e `/conta/sair` (com `exigirTotem`,
+  origem conferida, corpo pequeno e limite por aparelho) e a fonte real ligada a elas; o "Revisar" mostra "Você ganha N pontos
+  quando o pedido for pago"; o "Pagar" manda se a tela mostrava a conta.
+
+Hipóteses (para o "ok" do responsável):
+- **H100** O totem nunca escreve nem lê o número da conta: grava só o número da conexão confirmada e o banco preenche a conta.
+  Assim nem um servidor do totem adulterado põe a conta de outra pessoa no pedido (o banco recusa conexão de outro totem, sem o
+  "Sou eu", encerrada, vencida ou com outra conta).
+- **H101** No totem os pontos são exatos (o banco recusa a mais, a menos e o zero quando a conta tem pontos a ganhar): são os
+  reais inteiros do total vezes os pontos por real, como no online. O pedido pago que não foi para a cozinha (devolução
+  automática) não ganha; o Pix vencido ou cancelado no totem também não.
+- **H102** No "Pagar", a tela diz se mostrava a conta conectada; se o servidor vê outra coisa (a conta saiu, ou acabou de entrar),
+  o pedido é recusado sem cobrar nada, com a frase do que fazer ("Sua conta do app saiu do totem..." ou "...acabou de entrar...").
+  A pessoa nunca paga com uma conta diferente da que viu. A conexão que chegou e ainda espera o "Sou eu" não conta (o pedido
+  sai sem conta).
+- **H103** A conexão continua aberta enquanto o Pix espera; quem desconecta ao pagar é o totem, numa chamada separada, quando vê o
+  "pago" (H16). A confirmação do Pix (gestão e worker) nunca mexe na conexão (cruzaria a trava do estoque com a da conta). Os
+  pontos já estão gravados no pedido: desconectar antes do Pago não os perde.
+- **H104** "Em serviço" é a regra que já existe para o Clube na mesa (0112): conta ligada a alguém da equipe com a sessão da gestão
+  valendo, de turno e com cargo na unidade do totem. Em serviço, o pedido do totem leva a conta mas dá 0 pontos (decisão de 26/12,
+  item 2); o desconto de funcionário entra na parte 2b. Saindo da gestão, o próximo pedido ganha.
+- **H105** Sem teto diário de pontos no totem (decisão de 26/12, item 3). Acima de 3 pedidos do totem que ganharam pontos na
+  mesma unidade e no mesmo dia (no fuso da unidade), sai **um** alerta por conta e por dia para quem vê os membros do Clube (os
+  dois sócios e o programador), com o número da conta e do pedido, sem nome. Pedido sem pontos (sem Clube, em serviço) não conta.
+- **H106** O presente de boas-vindas do Clube (0095) também vale no primeiro pedido pago do totem com a conta, MENOS no pedido
+  feito em serviço (revisão do PR 538, M1; decisão de 26/12, item 2: em serviço, sem Clube nem pontos): esse pedido não dá o
+  presente e **não conta como o primeiro pedido pago**, então a pessoa ainda ganha o presente depois, no primeiro pedido pago fora
+  do serviço. Quem estava em serviço fica gravado no pedido pelo próprio banco, na hora do "Pagar" (`totem_em_servico`; o totem
+  não escolhe), e vale para os pontos (0) e para o presente (o gatilho do Pago e a conferência do movimento).
+- **H107** A loja online continua com `descontoDaConta` neste PR (o arquivo `cliente-conta.ts` está em outro PR aberto, o 493);
+  trocar o miolo dela por `escolherDescontoDaConta` é um passo pequeno depois. Até lá, o teste garante que as duas escolhem igual.
+- **H108** "Tenho o app" leva o celular a `ENDERECO_DA_LOJA` (na homologação, `https://loja.<domínio>`); sem ela, ao endereço do
+  totem com `loja.` no lugar de `totem.`; sem os dois, "Tenho o app" fica indisponível e o pedido sem o app segue normal. **Na
+  produção ela é obrigatória** (com `https`), como a `ERP_TOTEM_UNIDADE`: sem ela, ou inválida, o servidor do totem não sobe, e o
+  QR nunca usa o `Host` do pedido (revisão do PR 538, B5).
+- **H109** A tela do pedido mostra os pontos só com a conta confirmada e pontos acima de zero ("Você ganha 25 pontos quando o
+  pedido for pago"); sem Clube ou em serviço, nada aparece (sem explicar o porquê na tela do totem, que é pública).
+- **H110** Com a conta do app no pedido do totem, o alerta de alergia do Clube (0102) também chega à cozinha: a pessoa membro com
+  alergia registrada tem o aviso em todos os itens do pedido do totem (no totem não há "para outra pessoa"; na dúvida, a cozinha
+  é avisada, H32 da 0072). O totem não mostra a alergia na tela.
+- **H111** Se no meio do "Pagar" a sessão da conta acaba (a pessoa saiu da conta no celular) ou a pessoa entra no turno, o banco
+  recusa o pedido e o totem mostra a frase do que fazer ("Sua conta do app saiu do totem..." ou "Os pontos da sua conta mudaram
+  agora... Nada foi cobrado."), nunca um erro técnico (revisão do PR 538, B4).
+
+- **H112** Pela mesma regra do M1, o pedido do totem feito em serviço também não conta como "pedido pago" para nada do Clube que
+  dependa dessa condição (a função da 0137, `clube_conta_tem_pedido_pago`, que entrou na main com o PR 493): o presente de
+  aniversário (`clube_presente_aniversario`) e a cortesia do Clube (`clube_cortesia_disponivel` e `clube_cortesia_pedir`).
+
+Revisão do PR 538 (28/12/2026): **M1** corrigido (H106 acima). Baixos: B1 (testes da sessão da conta encerrada e da conexão de
+mais de 30 minutos), B3 (a volta da 0141 tira do papel do totem o que ela deu), B4 (H111) e B5 (H108) feitos.
+**B2, risco aceito junto com a H57:** o `totem_id` do pedido do totem é o que o servidor do totem diz; o banco confere que a
+conexão é do MESMO totem do pedido, aberta e confirmada, mas não prova qual aparelho está falando, porque o servidor do totem tem
+os tokens de todos os aparelhos (H57) e qualquer ligação "pelo token" seria só tão forte quanto ele. O que um servidor do totem
+adulterado conseguiria: pôr num pedido "do Totem 2" a conta que está conectada e confirmada AGORA no Totem 2 (nunca a de uma
+conexão de outro totem, encerrada, vencida ou sem "Sou eu"), ganhando os pontos desse pedido para essa conta. Não tira dinheiro
+nem pontos de ninguém. **Regra para a parte 2b:** a autorização do desconto e da troca de pontos tem de ser confirmada no
+celular da própria conta (com os 2 dígitos) e amarrada à conexão e ao valor, NUNCA ao `totem_id` que o servidor do totem diz.
+Os testes de servidor adulterado gravam como `erp_totem` (o papel de verdade), e conferem também, como dono, o que o papel do
+totem nem consegue mandar (a conta).

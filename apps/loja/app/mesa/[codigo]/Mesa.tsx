@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MesaPublica } from "@erp/dominio";
-import { precoDaEscolha, vendavel, type EscolhaNaTela, type ItemDoCardapio } from "@erp/dominio/cardapio";
+import { precoDaEscolha, vendavel, type EscolhaNaTela, type ItemDoCardapioNaMesa } from "@erp/dominio/cardapio";
 import { NOME_DO_CHAMADO, type MotivoDoChamado } from "@erp/dominio/pedidos";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
@@ -50,7 +50,7 @@ export function Mesa({ codigo }: { codigo: string }) {
   const [nome, setNome] = useState("");
   const [categoria, setCategoria] = useState<number | "todas">("todas");
   const [busca, setBusca] = useState("");
-  const [escolhendo, setEscolhendo] = useState<ItemDoCardapio | null>(null);
+  const [escolhendo, setEscolhendo] = useState<ItemDoCardapioNaMesa | null>(null);
   const [chamando, setChamando] = useState(false);
   const vivo = useRef(true);
 
@@ -494,7 +494,7 @@ export function Mesa({ codigo }: { codigo: string }) {
 }
 
 /** Escolher tamanho, combo e adicionais (o obrigatório trava o botão). O preço é estimativa. */
-function Escolher({ produto, ocupado, aoFechar, aoConfirmar }: { produto: ItemDoCardapio; ocupado: boolean; aoFechar: () => void; aoConfirmar: (e: EscolhaNaTela, obs: string) => void }) {
+function Escolher({ produto, ocupado, aoFechar, aoConfirmar }: { produto: ItemDoCardapioNaMesa; ocupado: boolean; aoFechar: () => void; aoConfirmar: (e: EscolhaNaTela, obs: string) => void }) {
   const x = produto.escolhas!;
   const [tamanhoId, setTamanhoId] = useState<number | null>(null);
   const [combo, setCombo] = useState<Record<number, number>>({});

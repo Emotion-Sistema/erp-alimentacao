@@ -36,6 +36,7 @@ import {
   type Ordem,
 } from "../../lista-padrao";
 import { JanelaDaConta } from "./JanelaDaConta";
+import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
 
 const NOME: Record<SituacaoNoPainel, string> = {
   conta_pedida: "Conta pedida",
@@ -82,14 +83,17 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
   const [agora, setAgora] = useState(() => Date.now());
   const celular = usarCelular();
 
+  const novaLeitura = usarOrdemDasLeituras();
   const recarregar = useCallback(async () => {
+    const vale = novaLeitura();
     const r = await chamar<ContaNoPainel[]>("/api/caixa/contas");
+    if (!vale()) return;
     if (r.ok && r.dados) {
       setContas(r.dados);
       setErro("");
     } else setErro(r.mensagem);
     setAgora(Date.now());
-  }, []);
+  }, [novaLeitura]);
   useEffect(() => {
     void recarregar();
     const t = setInterval(() => void recarregar(), 15000);

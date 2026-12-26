@@ -19,6 +19,7 @@ import { reais, type RespostaDoMovimento, type SituacaoDoCaixa } from "@erp/domi
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Marcador } from "../Campo";
+import { horaNaLoja } from "../formatar";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../atendimento/acoes-do-pedido";
 import { CartoesDaLista, EstadoDaLista, TabelaPadrao, usarCelular, type ColunaDaLista } from "../lista-padrao";
@@ -26,7 +27,6 @@ import { NumeroDoPainel, NumerosDoPainel } from "../painel/Painel";
 import { ContagemDeDinheiro, contagemParaEnviar, somaDaTela, type Quantidades } from "./ContagemDeDinheiro";
 import { PedirAoGerente } from "./PedirAoGerente";
 
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 /**
  * O lançamento que ficou sem resposta (a internet caiu, ou o servidor deu erro depois de receber): pode ter entrado. Se a
@@ -140,7 +140,7 @@ export function InicioDoTurno() {
               {/* Só o que não é dinheiro: o operador não vê o fundo nem o valor das sangrias (E18). */}
               <NumerosDoPainel rotulo="Este turno">
                 <NumeroDoPainel id="terminal" rotulo="Terminal" icone="caixa" valor={s.terminal.nome} />
-                <NumeroDoPainel id="aberto" rotulo="Aberto às" icone="relogio" valor={hora(s.abertaEm)} />
+                <NumeroDoPainel id="aberto" rotulo="Aberto às" icone="relogio" valor={horaNaLoja(s.abertaEm)} />
                 <NumeroDoPainel id="sangrias" rotulo="Sangrias" icone="cofre" valor={String(s.movimentos.filter((m) => m.tipo === "sangria").length)} />
                 <NumeroDoPainel id="suprimentos" rotulo="Suprimentos" icone="moeda" valor={String(s.movimentos.filter((m) => m.tipo !== "sangria").length)} />
               </NumerosDoPainel>
@@ -188,7 +188,7 @@ function Movimentos({ movimentos }: { movimentos: Movimento[] }) {
     { id: "tipo", titulo: "O quê", celula: (m) => <strong>{nome(m)}</strong> },
     { id: "motivo", titulo: "Motivo", celula: (m) => m.motivo },
     { id: "autorizou", titulo: "Autorizada por", celula: (m) => m.autorizadoPor },
-    { id: "hora", titulo: "Quando", alinhar: "fim", celula: (m) => <span className="lp-numero">Às {hora(m.em)}</span> },
+    { id: "hora", titulo: "Quando", alinhar: "fim", celula: (m) => <span className="lp-numero">Às {horaNaLoja(m.em)}</span> },
   ];
   return (
     <section className="cx-secao" aria-labelledby="cx-mov">
@@ -208,7 +208,7 @@ function Movimentos({ movimentos }: { movimentos: Movimento[] }) {
                     <strong>
                       {nome(m)}: {m.motivo}
                     </strong>
-                    <span className="lp-numero lp-suave">Às {hora(m.em)}</span>
+                    <span className="lp-numero lp-suave">Às {horaNaLoja(m.em)}</span>
                   </div>
                   <span className="lp-suave">Autorizada por {m.autorizadoPor}</span>
                 </div>

@@ -1239,8 +1239,8 @@ O que mudou (migração 0111, a mesma deste ajuste, ampliada):
 - **Para o pedido pelo app na mesa (próxima parte, outro agente):** na mesma transação em que grava o pedido do membro na
   mesa, a função dele (SECURITY DEFINER) chama `clube_comanda_ganha_pontos_hoje(conta, pedido)` e grava
   `pedido_clube (pedido_id, conta_id, codigo_id = NULL, por, origem = 'app', ganha_pontos = <o resultado>)`; com `false`, chama
-  o aviso dos sócios do domínio (`avisarSociosDaComandaSemPontos`, tipo `clube_comanda_sem_pontos`, já no catálogo da central
-  com o botão "Ver comandas"). A partir daí, os pontos na conta paga, a troca (`clube_comanda_trocar`), o "Tirar" e o registro
+  o aviso dos sócios do domínio (tipo `clube_comanda_sem_pontos`, já no catálogo da central com o botão "Ver comandas"; na
+  parte 5e o aviso ficou no envio da rodada, em `pedidos.ts`). A partir daí, os pontos na conta paga, a troca (`clube_comanda_trocar`), o "Tirar" e o registro
   dos sócios já funcionam (testados com esse caminho simulado no banco de teste).
 - **Na comanda (gestão):** o bloco do Clube mostra ao atendente (e ao caixa): "Pedido com o atendente: o código do Clube vale
   para o alerta de alergia e a cortesia de aniversário. Pontos, troca de pontos por prêmios e desconto do Clube são só nos
@@ -2117,3 +2117,28 @@ Da revisão do PR 412 (H141 a H147, **aprovadas pela autorização de 24/12, noi
   com o Clube desligado, sem os tetos de tentativas, o CPF inteiro na resposta, o CEP sem conta, o cadastro sem formato
   estrito, o texto do aceite mudado sem a versão, a loja podendo apagar a marca do membro, o CEP simulado na produção, a
   BrasilAPI aceitando outro CEP; e na tela, "Entrar no Clube" liberado sem o aceite das alergias.
+
+## A cortesia de aniversário só com pelo menos 1 pedido pago (decisão do responsável, 26/12/2026; migração 0137)
+
+**Problema (Portão 3, revisão A, M4).** Com um CPF inventado (válido no cálculo, que nunca bate com ninguém) e um e-mail,
+qualquer pessoa entrava no Clube na semana do "aniversário" e pegava os pontos da cortesia na hora (H71), conta após conta.
+
+**Decisão do responsável.** O presente de aniversário só vale para quem tem **pelo menos 1 pedido pago**.
+
+**Como ficou.**
+- **Hipótese H2 revista (revisão do PR 493, M4; reversível):** "pedido pago" = um pedido da conta encerrado como **fechado**
+  (pago e entregue) **com pelo menos um pagamento recebido** (sempre maior que zero) **que não foi devolvido** (nem o estorno
+  do caixa, nem a devolução do pagamento online). O pedido de R$ 0 (desconto de 100% ou troca de pontos) não tem pagamento e
+  não conta. Contam o pedido online da conta e a comanda em que ela estava identificada (e não foi tirada). Pago mas ainda
+  não entregue não conta; cancelado também não. A parte paga pela empresa do convênio (fatura) conta como pagamento.
+- O banco confere onde o presente é gravado (`clube_presente_aniversario`): vale para o app, para a comanda e para qualquer
+  caminho futuro. As funções que dizem se a cortesia está à disposição (`clube_cortesia_disponivel`, e por ela a da comanda)
+  respondem "não", e o botão não aparece. Pedir sem o pedido pago responde "A cortesia de aniversário vale a partir do
+  primeiro pedido pago." (na loja e na comanda).
+- As outras regras continuam: na semana, uma vez por ano, o Clube e a cortesia ligados.
+
+**Testes.** `loja-acompanhar.teste.ts`: sem pedido não aparece nem entra (pela loja e direto no banco); pago e ainda aberto,
+também não; com o pedido fechado, aparece e entra uma vez; o pedido de outra conta não serve. `clube-comanda.teste.ts`
+(revisão do PR 493, M2 e M4): não contam o cancelado, a comanda de onde a conta foi tirada, o de R$ 0 e o devolvido; a
+comanda e a loja respondem "a partir do primeiro pedido pago"; o fechado e pago conta. Os testes antigos do
+aniversário ganharam um pedido pago de teste (`pedidoPagoDeTeste`, em `apoio.ts`).

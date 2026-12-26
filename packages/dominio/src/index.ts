@@ -62,6 +62,7 @@ export * from "./fichas-importar";
 export * from "./site-precos";
 export * from "./loja-online";
 export * from "./cliente-conta";
+export * from "./desconto-da-conta";
 export * from "./cliente-copia";
 export * from "./clube-comanda";
 export * from "./clube-mesa";
@@ -159,3 +160,7 @@ export * from "./operacao";
 export * from "./treino";
 export * from "./pessoas-de-teste";
 export * from "./treino-roteiros";
+// Caracteres invisíveis e de direção no que o público escreve (Portão 3, parte A, B3).
+export * from "./texto-invisivel";
+// Os tetos do envio do código da loja, contados só quando o e-mail sai (Portão 3, parte A, B5).
+export * from "./cliente-codigo-tetos";

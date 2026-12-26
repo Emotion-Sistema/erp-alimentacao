@@ -261,6 +261,48 @@ Fatos:
     (código, CPF) esbarra nos tetos por hora e por dia, e o fusível geral protege o banco. Trocar por janela deslizante
     vale para todos os limites públicos e pede decisão nova. Os testes de limite rodam a rajada numa janela só
     (`naMesmaJanela`): a falha do CI do PR 431 (CEP, 12:40:00 UTC) era a rajada atravessando a virada.
+  - **H-B5, os tetos do "mandar código" (Portão 3, parte A, B5; registrado em 27/12/2026, refeito depois da revisão do PR
+    486; aguarda o "ok"):** o código manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja
+    mandar até cerca de 4 milhões de e-mails por dia para endereços quaisquer (custo e reputação do domínio, quando houver
+    serviço de e-mail contratado). A 1ª correção (120 por minuto e 600 por hora, contados na rota) foi reprovada na
+    revisão do PR 486: o teto era contado ANTES de validar o corpo, então um corpo `{}` gastava o teto de todos sem mandar
+    e-mail nenhum, e uma pessoa só, com o bloco IPv6 de casa, travava a entrada por código de todo mundo de forma contínua.
+    Agora (`packages/dominio/src/cliente-codigo-tetos.ts`, ligado em `apps/loja/src/servidor/conta.ts`):
+    - **os tetos de todos e da rede só contam quando o e-mail vai sair de fato**: o servidor da loja embrulha o enviador, e
+      o envio só acontece depois de validar o corpo e de passar pelos tetos de cada e-mail. Corpo inválido, e-mail repetido
+      além do teto dele ou loja sem envio não gastam nada. A rota não tem mais fusível geral para o código;
+    - **janela de 10 minutos** (do relógio do banco, `limite_tentativa`), no lugar da hora cheia: um bloqueio dura no
+      máximo até o fim dela;
+    - **por rede: 10 por janela**, com o IPv6 contado pela faixa /56 (a de uma casa; antes /64, e uma casa tem 256 delas);
+    - **de todos: 100 por janela** (600 por hora, 14.400 por dia), contado DEPOIS do da rede: quem já passou do teto da
+      própria rede não gasta o de todos;
+    - quando o de todos dispara, os gestores (dono, administrador, gerente geral e gerente) recebem um **alerta urgente,
+      um por janela**;
+    - continuam os limites por minuto da rota (10 por IP e 3 por e-mail, que só barram a própria origem) e os de cada
+      e-mail no domínio (5 por hora e 10 por dia).
+    Hipótese: no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas);
+    100 por 10 minutos dá folga de 3 vezes no ritmo da hora e cabe a rajada de um minuto cheio.
+    **Risco que sobra, aceito até o "ok":**
+    - quem quiser travar a entrada por código de todos precisa fazer a loja MANDAR 100 e-mails de verdade em 10 minutos, de
+      pelo menos 10 redes diferentes. Isso não é difícil: um túnel IPv6 gratuito costuma dar um /48, que tem 256 faixas /56.
+      Então uma pessoa sozinha ainda consegue parar a entrada por código por até 10 minutos, várias vezes seguidas, desde
+      que faça a loja mandar 100 e-mails de verdade a cada vez (o que custa e-mails à loja, mas não ao atacante). O gestor
+      recebe o alerta a cada janela em que isso acontece. Quem já entrou continua (a sessão dura 90 dias) e o pedido sem
+      conta não usa código. Fica como risco aceito até o "ok";
+    - **Wi-Fi aberto da loja e IP de operadora móvel:** muita gente sai pelo mesmo endereço. Um cliente mal-intencionado
+      nessa rede pode esgotar os 10 da rede, e os outros clientes da mesma rede ficam sem código por até 10 minutos (a
+      janela limita o efeito). No celular, trocar do Wi-Fi para os dados móveis resolve na hora;
+    - **o pedido barrado nos tetos da loja (ou com falha no envio) não atrapalha o código que a pessoa já recebeu**
+      (revisão do PR 486, 2ª rodada): o código desse pedido fica gravado, mas vence na hora (muda só o prazo, nada é apagado)
+      e não ocupa uma das 2 vagas de códigos aceitos; os tetos do e-mail (5 por hora e 10 por dia) voltam. Só o limite por
+      minuto do e-mail na rota (3 por minuto) continua gasto, porque ele é contado antes do envio.
+    **Fica para depois:** um desafio (captcha) depois de um patamar, se o ataque aparecer de verdade. Teste:
+    `apps/loja/testes/conta-api.teste.ts` ("B5"), com a sonda do revisor (30 corpos inválidos não gastam nada) e
+    sabotagens.
+- **B3 do Portão 3, parte A (caracteres invisíveis):** os textos que o público escreve na loja online (nome, endereço,
+  observação, e-mail) e no totem (nome para chamar) recusam também os caracteres invisíveis e de direção, pela mesma
+  função da mesa. Os espaços estranhos (como o separador de linha U+2028) a loja e o totem já trocavam por um espaço
+  comum. Ver a decisão 0034, "Atualização: Portão 3, parte A".
 - **H7.** (Substituída pela decisão 0061: código de uso único gerado na gestão.) Funcionário liga a conta com o usuário e a senha do sistema, com os limites próprios da loja do item 6. O RC-08
   fala em "código pessoal": no sistema, é o login de cada um, como no caixa (decisão 0038).
 - **H8.** Desconto de funcionário no delivery sobre produtos + entrega; convênio só sobre os produtos do convênio; vale
@@ -384,3 +426,68 @@ Fatos:
   - o cardápio sem conexão (o cache só com o cardápio e os arquivos, numa versão só).
 - `apps/gestao/testes-tela/convenios.spec.ts`: pedidos de vínculo (aguardando com o e-mail mascarado; aprovar só com o
   código informado; recusar; desfazer com autor).
+
+## O contato dos pedidos online depois da exclusão e do prazo (decisão do responsável, 26/12/2026; migração 0137)
+
+**Problema (Portão 3, revisão A, M3).** "Apagar a conta" apagava os dados da conta, mas o nome, o telefone e o endereço
+continuavam em cada pedido online dela (`loja_pedido_contato` e `pedido.nome`). O texto do aceite promete "os dados e os
+vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
+
+**Decisão do responsável ("já fazer").** Os pedidos ficam com o nome **"Cliente"**, sem telefone e sem endereço:
+- **ao excluir a conta**: os pedidos da conta já concluídos, na hora (na mesma transação da exclusão);
+- **pedido sem conta**: 90 dias depois de concluído. Vale para o convidado da loja online e para o pedido do totem (o "nome
+  para chamar", que fica só no pedido; revisão do PR 493, M3).
+
+**Como ficou.**
+- "Concluído" = o pedido tem o fim (fechado ou cancelado). **Hipótese H1 (reversível):** o pedido da conta apagada que ainda
+  está em andamento (a cozinha, o atendente e o motoboy precisam do nome e do endereço) fica com o contato até concluir; a
+  volta do worker (de hora em hora) tira o contato assim que ele concluir. Um pedido que nunca recebe o fim (parado) não é
+  tocado.
+- Sai só o contato: o nome vira "Cliente", o telefone e o endereço ficam vazios, e fica a hora (`anonimizado_em`). Os
+  itens, os valores, os pagamentos e os eventos ficam (histórico, RC-17, e fiscal).
+- O banco garante: os gatilhos que recusam mudança no contato e no pedido aceitam só essa troca, uma vez, e só num pedido
+  que pode ser anonimizado (conta apagada a pedido, ou sem conta e concluído há 90 dias). Vale para qualquer papel. Apagar
+  o contato continua recusado.
+- Quem faz: a loja, na exclusão (`loja_conta_anonimizar_pedidos`, só com a conta já apagada); o worker, de hora em hora
+  (`loja_pedidos_anonimizar`, até 500 por volta). A gestão não executa nenhuma das duas.
+- A volta da 0137 é recusada se algum contato já foi anonimizado.
+- O contato nasce inteiro: ninguém insere um contato já "anonimizado" (sem telefone; gatilho no INSERT, revisão do PR 493,
+  B2).
+- O worker roda a anonimização numa volta própria, separada da limpeza curta (revisão do PR 493, B3): uma falha numa não
+  para a outra. O contato em uso por outra transação é pulado (fica para a próxima volta); a linha do pedido, não: o nome
+  do pedido pode esperar quem segura o pedido naquele momento (o caixa, a cozinha), como qualquer gravação no pedido.
+- **Os avisos e alertas** (a tabela `aviso`, só de inserção) não levam mais o nome de quem pediu online (revisão do PR 493,
+  M1): nos pedidos da loja online e do totem, o texto novo traz a senha do dia ("Balcão: senha 012"), quando houver, ou o
+  número do pedido ("Retirada 123"). Vale para o pedido parado na cozinha, a previsão que piorou, a área atrasada e os
+  alertas da nota fiscal; e, nas entregas (2ª rodada da revisão), para o "Problema na entrega", o código travado (3 erros),
+  o pagar na entrega não entregue, a forma diferente da do motoboy e a falta no recebimento ("Problema na entrega do pedido
+  123 com João"). **Os avisos gravados antes desta mudança guardam o nome** (não podem ser alterados, RC-17).
+  Na varredura dos textos gravados, ficam com nome só pedidos que não são online: o nome digitado na mesa pelo QR
+  (`mesa_sessao.nome`, no "chamou o atendente" e no "confirmar com o atendente") e o rótulo da comanda no alerta do Pix do
+  caixa (e na descrição da cobrança mandada ao provedor). Eles entram com a pendência do nome da mesa e do pagador, abaixo.
+
+**Riscos e o que fica para depois.**
+- **Pagar na entrega:** a suspensão também vale pelo telefone (revisão do PR 414). Quem apaga a conta depois de um pedido
+  não entregue perde o telefone dos pedidos, e uma conta nova com o mesmo telefone não fica suspensa. 👉 Decisão do
+  responsável: aceitar, ou guardar só o resumo do telefone dos pedidos com incidente não liberado.
+- O nome digitado na mesa (`mesa_sessao.nome`), o pagador do caixa (`pedido_pagamento.pagador`, `pix_cobranca.pagador`) e a
+  divisão da conta (`pedido_divisao_regra.pagadores`) não são do pedido online e não entram aqui. Prazo deles: pendente.
+- Pendências da revisão do PR 493 (anotadas, sem correção agora):
+  - **B1:** o prazo conta do `pedido_fim.em`. Quem tem acesso de escrita à gestão (o papel `erp_app`) pode pôr esse fim no
+    passado e adiantar a anonimização de um pedido sem conta (estraga o contato antes do prazo; não expõe dado).
+  - **B4:** `pedido_item.observacao` (texto livre do cliente, pode ter nome ou telefone) não é anonimizada, e o
+    `loja_pedido.ip_resumo` é um resumo sem sal (um IP conhecido se confere contra ele).
+  - **B5:** o pedido parado (sem fim) nunca é anonimizado; falta uma regra para ele (por exemplo, 90 dias depois de criado).
+  - **B6:** os backups guardam os dados de antes da anonimização por cerca de 4 semanas (o tempo de retenção dos backups).
+
+**Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/loja-acompanhar.teste.ts` e
+`packages/banco/testes/migracao-0137.teste.ts`):
+- excluir a conta: o pedido entregue fica sem o contato na hora, com os itens e o valor iguais; o em andamento só quando
+  conclui; o pedido de outra pessoa não muda;
+- sem conta: nada com 89 dias, sim com 91; a conta que existe, nunca; o pedido parado (sem fim), nunca; uma vez só; o do
+  totem (`totem-pedido.teste.ts`): o nome para chamar vira "Cliente" com 91 dias, não com 89;
+- o aviso gravado do pedido parado não leva o nome (loja online e totem); ninguém insere contato já anonimizado;
+- o banco recusa, para o dono e para a gestão, anonimizar antes do prazo, trocar por outro nome ou telefone, anonimizar sem
+  a hora, mudar outra coluna do pedido, anonimizar de novo e apagar; a loja não tem a permissão; a função da exclusão
+  recusa conta viva;
+- a migração: ida, volta, ida; a volta é recusada com um contato anonimizado.

@@ -206,6 +206,26 @@ describe("API pública da loja online", () => {
     for (const k of chavesDe(v)) expect(k).not.toMatch(/custo|estoque|porcoes|usuario|login|^por$|unidade/i);
   });
 
+  it("B3 (Portão 3, parte A): nome, endereço ou observação com caractere invisível ou de direção é recusado (400); emoji e acento passam", async () => {
+    const ruins = [
+      pedido({ cliente: { nome: "Ana \u202Eodigep\u202C \u200Bx", telefone: "32999990000" } }),
+      pedido({ endereco: { rua: "Rua \u2066A\u2069", numero: "1" } }),
+      pedido({ itens: [{ produtoId, quantidade: 2, observacao: "sem\u200Bcebola" }] }),
+      pedido({ itens: [{ produtoId, quantidade: 2, observacao: "\uFEFFok\u00ADx" }] }),
+    ];
+    for (const corpo of ruins) {
+      const r = await chamar(api.revisar, "/api/loja/revisar", { corpo });
+      expect(r.status, corpo).toBe(400);
+      expect((await r.json()).mensagem).toMatch(/caractere inválido/);
+    }
+    const bom = pedido({
+      cliente: { nome: "José Conceição 👨‍👩‍👧", telefone: "32999990000" },
+      endereco: { rua: "Rua São João", numero: "1", referencia: "Perto da 🏴󠁧󠁢󠁥󠁮󠁧󠁿 bandeira" },
+      itens: [{ produtoId, quantidade: 2, observacao: "Sem cebola ❤️‍🔥 e\u0301" }],
+    });
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: bom })).status).toBe(200);
+  });
+
   it("valor adulterado no corpo é recusado (400), sem detalhe interno", async () => {
     for (const corpo of [pedido({ totalCentavos: 1 }), pedido({ itens: [{ produtoId, quantidade: 1, precoCentavos: 1 }] }), pedido({ taxaEntregaCentavos: 0 })]) {
       const r = await chamar(api.revisar, "/api/loja/revisar", { corpo });

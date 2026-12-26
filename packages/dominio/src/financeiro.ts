@@ -28,6 +28,7 @@ import { criarAlerta } from "./avisos";
 import { CARGOS_AVISADOS_DA_TOLERANCIA, reais, type ExtratoDoFuncionario, type FormaDePagamento } from "./caixa-comum";
 import { extratoDoFuncionario } from "./caixa-funcionario";
 import { ErroDeRegra } from "./erros";
+import { ItensComErro } from "./itens-com-erro";
 import {
   DATA_MINIMA_DO_FATURAMENTO,
   DIAS_MAXIMOS_DO_FATURAMENTO,
@@ -705,7 +706,7 @@ export const CARGOS_DO_AVISO_DA_CONTA = ["dono", "gerente_geral", "administrador
 /**
  * Worker: avisa quando a conta de um funcionário passa do limite. Uma vez só por funcionário até a próxima quitação
  * (se ele pagar uma parte e continuar acima, avisa de novo). A chave primária de `funcionario_conta_aviso`, sob uma trava
- * por funcionário, garante um aviso só, também com dois workers.
+ * por funcionário, garante um aviso só, também com dois workers. O erro de um não segura os seguintes: sobe no fim.
  */
 export async function avisarContasDosFuncionarios(db: Banco): Promise<{ avisados: number }> {
   const limite = await limiteDoAvisoDaConta(db);
@@ -717,7 +718,8 @@ export async function avisarContasDosFuncionarios(db: Banco): Promise<{ avisados
       FROM m GROUP BY m.f HAVING sum(m.v) > ${limite}`.execute(db)
   ).rows;
   let avisados = 0;
-  for (const a of acima) {
+  const erros = new ItensComErro();
+  const avisarUm = async (a: (typeof acima)[number]) => {
     const feito = await db.transaction().execute(async (trx) => {
       // A mesma trava da quitação (E17): o saldo e a última quitação são lidos de novo depois dela, sem corrida.
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${a.f}`}))`.execute(trx);
@@ -749,6 +751,8 @@ export async function avisarContasDosFuncionarios(db: Banco): Promise<{ avisados
       return true;
     });
     if (feito) avisados++;
-  }
+  };
+  for (const a of acima) await erros.tentar(`funcionário ${a.f}`, () => avisarUm(a));
+  erros.conferir();
   return { avisados };
 }

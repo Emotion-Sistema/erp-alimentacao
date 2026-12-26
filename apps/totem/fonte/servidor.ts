@@ -17,6 +17,7 @@ import type {
   FonteDoTotem,
   GrupoDeOpcoes,
   LugaresDaUnidade,
+  MotivoParaDesconectar,
   NomeDoIconeDeCategoria,
   PedidoDoTotem,
   PrevisaoDaCozinha,
@@ -57,6 +58,8 @@ type RevisaoNoServidor = {
   previsao: PrevisaoNoServidor | null;
   impedimentos: string[];
   podePagar: boolean;
+  /** A conta conectada e confirmada (PR T3b parte 2a): só os pontos que o pedido dá. Nula sem conta. */
+  conta: { pontos: number } | null;
 };
 type CobrancaNoServidor = { cobrancaId: number; valorCentavos: number; venceEm: string; qrImagem: string };
 type SituacaoNoServidorDoPix =
@@ -65,6 +68,28 @@ type SituacaoNoServidorDoPix =
   | { estado: "vencido" }
   | { estado: "cancelado" }
   | { estado: "devolvido"; pedidoId: number };
+
+/** A conta do app no totem (totem-conta.ts): o QR e a situação, como o servidor responde. */
+type QrDaContaNoServidor = { codigoId: string; endereco: string; qrImagem: string; expiraEm: string; agora: string };
+type SituacaoDaContaNoServidor =
+  | { estado: "livre"; fim: "vencido" | "desconectado" | null }
+  | { estado: "aguardando"; expiraEm: string }
+  | { estado: "confirmar"; primeiroNome: string }
+  | { estado: "conectado"; conta: { primeiroNome: string; pontos: number | null } };
+
+/** A situação da conta para a tela (o servidor diz `expiraEm`; a tela, `venceEm`). */
+export function situacaoDaContaNaTela(s: SituacaoDaContaNoServidor): SituacaoDaConta {
+  switch (s.estado) {
+    case "aguardando":
+      return { estado: "aguardando", venceEm: s.expiraEm };
+    case "confirmar":
+      return { estado: "confirmar", primeiroNome: s.primeiroNome };
+    case "conectado":
+      return { estado: "conectado", conta: { primeiroNome: s.conta.primeiroNome, pontos: s.conta.pontos } };
+    default:
+      return { estado: "livre", fim: s.fim ?? null };
+  }
+}
 
 /** O erro do servidor, com a frase pronta para a tela. */
 export class ErroDoServidor extends Error {
@@ -287,13 +312,14 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         quantidadeDeItens: r.unidades,
         previsao: ultimaPrevisao,
         podePagar: r.podePagar,
+        pontos: r.conta ? r.conta.pontos : null,
       };
     },
 
-    async pagarComPix(pedido: PedidoDoTotem, totalVistoCentavos: number): Promise<CobrancaPix> {
+    async pagarComPix(pedido: PedidoDoTotem, totalVistoCentavos: number, comConta = false): Promise<CobrancaPix> {
       let chave = chaves.get(pedido);
       if (!chave) chaves.set(pedido, (chave = novaChave()));
-      const c = await chamar<CobrancaNoServidor>("pagar", { ...pedidoParaOServidor(pedido), chave, totalVistoCentavos });
+      const c = await chamar<CobrancaNoServidor>("pagar", { ...pedidoParaOServidor(pedido), chave, totalVistoCentavos, comConta });
       return { id: String(c.cobrancaId), valorCentavos: c.valorCentavos, venceEm: c.venceEm, qrImagem: c.qrImagem };
     },
 
@@ -319,17 +345,20 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       // H25: a rota que avisa a equipe entra no PR que liga as telas (T3a).
     },
 
-    // A conta do app no totem (PR T3b): as rotas entram no PR que liga a conta à fonte real. Até lá, sem conta ligada.
+    // A conta do app no totem (PR T3b; rotas ligadas na parte 2a): o QR de uso único, a situação, o "Sou eu" e desconectar.
     async qrDaConta(): Promise<QrDaConta> {
-      throw new ErroDoServidor("conflito", "Entrar com o app ainda não está disponível neste totem. Peça sem o app, por favor.", 409);
+      const q = await chamar<QrDaContaNoServidor>("conta/qr", {});
+      return { codigoId: q.codigoId, endereco: q.endereco, qrImagem: q.qrImagem, venceEm: q.expiraEm };
     },
-    async situacaoDaConta(): Promise<SituacaoDaConta> {
-      return { estado: "livre", fim: null };
+    async situacaoDaConta(codigoId: string | null): Promise<SituacaoDaConta> {
+      return situacaoDaContaNaTela(await chamar<SituacaoDaContaNoServidor>(`conta${codigoId ? `?codigo=${encodeURIComponent(codigoId)}` : ""}`));
     },
     async confirmarConta(): Promise<SituacaoDaConta> {
-      return { estado: "livre", fim: null };
+      return situacaoDaContaNaTela(await chamar<SituacaoDaContaNoServidor>("conta/confirmar", {}));
     },
-    async desconectarConta(): Promise<void> {},
+    async desconectarConta(motivo: MotivoParaDesconectar): Promise<void> {
+      await chamar("conta/sair", { motivo });
+    },
   };
 }
 

@@ -36,6 +36,7 @@
  */
 import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
+import { ItensComErro } from "./itens-com-erro";
 import { linkVale, type EstadoDoPagamentoOnline } from "./loja-acompanhar";
 import { primeiroNome } from "./loja-acompanhar-comum";
 import { avisoAindaVale, encerrarELimparAvisos, endpointPermitido, passoDoPedido, prepararAvisos, servicoDePush, type ChavesDoWebPush, type ServicoDePush } from "./loja-avisos";
@@ -134,7 +135,7 @@ export async function enviarAvisosPendentes(
   opcoes: { enviar?: Enviar; limite?: number } = {},
 ): Promise<ResultadoDoEnvio> {
   const enviar = opcoes.enviar ?? enviarDeVerdade;
-  const r: ResultadoDoEnvio = { enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0 };
+  const r: ResultadoDoEnvio = { enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0, comErro: 0, erro: null };
   const chaveRecusada: { a: Pego; status: number }[] = [];
   // Pega: mais uma tentativa, e a próxima vez daqui a PEGO_POR_S (se este worker cair, outro tenta depois). Só o que tem
   // inscrição ativa, com o link valendo e, no pedido da conta, a sessão valendo (sai com a conta).
@@ -160,7 +161,7 @@ export async function enviarAvisosPendentes(
         LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
       ORDER BY pg.id`.execute(db)
   ).rows;
-  for (const a of pegos) {
+  const enviarUm = async (a: Pego): Promise<void> => {
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
       sql`UPDATE loja_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, resposta_em = clock_timestamp(), servico = ${servicoDePush(a.endpoint)}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
     // Defesa: um endereço fora da lista (gravado por fora da loja) nunca recebe nada.
@@ -168,7 +169,7 @@ export async function enviarAvisosPendentes(
       await sql`INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo) VALUES (${a.inscricao_id}, 'servidor_recusou') ON CONFLICT DO NOTHING`.execute(db);
       await terminar("desistiu", 0);
       r.desistiu++;
-      continue;
+      return;
     }
     // O pedido voltou (a cozinha desfez a etapa do aviso) ou não anda mais: o aviso não sai (item 2 da revisão do PR 363).
     // E29 parte 4: o "saiu" de uma saída que já voltou (o pedido está na rua de novo, em outra saída) também não sai.
@@ -176,7 +177,7 @@ export async function enviarAvisosPendentes(
     if (!avisoAindaVale(passoAgora, a.etapa) || (a.etapa === "saiu_para_entrega" && passoAgora.passo === "saiu_para_entrega" && (passoAgora.saida ?? 1) !== a.saida)) {
       await sql`UPDATE loja_aviso_envio SET situacao = 'superado', terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
       r.voltaram++;
-      continue;
+      return;
     }
     // Sem resposta (rede, tempo esgotado, erro ao montar): 0.
     let status: number;
@@ -207,7 +208,10 @@ export async function enviarAvisosPendentes(
       await sql`UPDATE loja_aviso_envio SET resposta = ${status}, resposta_em = clock_timestamp(), proxima_em = clock_timestamp() + make_interval(secs => ${espera}) WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
       r.falhas++;
     }
-  }
+  };
+  // O aviso que dá erro (no banco) não segura os outros da volta: continua pendente e sai depois do prazo de quem o pegou.
+  const erros = new ItensComErro();
+  for (const a of pegos) await erros.tentar(`aviso ${a.id}`, () => enviarUm(a));
   if (chaveRecusada.length) await decidirChaveRecusada(db, chaveRecusada, r);
   // No teto do contador (o worker caiu no meio do envio muitas vezes): a consulta acima não pega mais; desiste. Só o que
   // NÃO está em envio agora (revisão do PR 363, rodada 2, item 6): o aviso que outro worker acabou de pegar (de 19 para
@@ -217,6 +221,8 @@ export async function enviarAvisosPendentes(
     UPDATE loja_aviso_envio SET situacao = 'desistiu', terminado_em = clock_timestamp()
     WHERE situacao = 'pendente' AND tentativas >= ${TETO_DAS_TENTATIVAS} AND proxima_em <= clock_timestamp()`.execute(db);
   r.desistiu += Number(noTeto.numAffectedRows ?? 0);
+  r.comErro = erros.total;
+  r.erro = erros.primeiro;
   return r;
 }
 
@@ -233,6 +239,9 @@ export type ResultadoDoEnvio = {
   chaveSemProva: number;
   voltaram: number;
   desistiu: number;
+  /** Quantos deram erro no banco (os outros seguiram) e o primeiro deles, com a mensagem. */
+  comErro: number;
+  erro: string | null;
 };
 
 /**
@@ -299,10 +308,10 @@ async function decidirChaveRecusada(db: Banco, lista: { a: Pego; status: number 
 export async function rodarAvisosDaLoja(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar } = {}) {
   const limpeza = await encerrarELimparAvisos(db);
   if (!chaves)
-    return { ...limpeza, criados: 0, superados: 0, terminadas: 0, enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0 };
+    return { ...limpeza, criados: 0, superados: 0, terminadas: 0, enviados: 0, falhas: 0, recusados: 0, chaveRecusada: 0, chaveEmEspera: 0, chaveSemProva: 0, voltaram: 0, desistiu: 0, comErro: 0, erro: null };
   const preparo = await prepararAvisos(db);
   const envio = await enviarAvisosPendentes(db, chaves, opcoes);
   // As que terminaram nesta volta (o servidor recusou, o pedido terminou) já saem limpas.
   const depois = await encerrarELimparAvisos(db);
-  return { encerradas: limpeza.encerradas + depois.encerradas, limpas: limpeza.limpas + depois.limpas, ...preparo, ...envio };
+  return { encerradas: limpeza.encerradas + depois.encerradas, limpas: limpeza.limpas + depois.limpas, ...preparo, ...envio, comErro: preparo.comErro + envio.comErro, erro: preparo.erro ?? envio.erro };
 }
