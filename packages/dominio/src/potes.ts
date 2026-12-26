@@ -21,6 +21,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { criarAviso, type Prioridade } from "./avisos";
 import { ErroDeRegra } from "./erros";
+import { chave, data, id, textoCurto, textoLivre, validar } from "./estoque-esquemas";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { pode, type Cargo } from "./permissoes";
 import {
@@ -52,7 +53,6 @@ import {
 import { exigir, type Ator } from "./sessao";
 
 type Trx = Banco;
-const MAIOR_ID = 2_147_483_647;
 const ALVO = { tipo: "estoque_area", id: "sorvete" } as const;
 
 /** Tipos dos avisos dos potes na central (cada um com a tela de destino em central-de-alertas-comum.ts). */
@@ -81,13 +81,6 @@ export type LancamentoDoPote = {
 
 // ---------------------------------------------------------------- validação
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", p.error.issues.map((i) => i.message).join(" "));
-  return p.data;
-}
-
-const idDe = (msg: string) => z.number({ error: msg }).int(msg).positive(msg).max(MAIOR_ID, msg);
 const poteId = z
   .union([z.string(), z.number()], { error: "Pote não encontrado." })
   .transform((v, ctx) => {
@@ -98,27 +91,7 @@ const poteId = z
     }
     return t;
   });
-const saborId = idDe("Sabor não encontrado.");
-const chave = z
-  .string({ error: "Chave do lançamento em formato inválido." })
-  .min(8, "Chave do lançamento em formato inválido.")
-  .max(200, "Chave do lançamento em formato inválido.")
-  .refine((v) => !/\p{Cc}/u.test(v), "Chave do lançamento em formato inválido.");
-const textoLivre = (rotulo: string, max: number) =>
-  z
-    .string({ error: `${rotulo} em formato inválido.` })
-    .trim()
-    .max(max, `${rotulo} com no máximo ${max} letras.`)
-    .refine((v) => !/[^\P{Cc}\n\r\t]/u.test(v), `${rotulo} com caractere inválido.`)
-    .transform((v) => (v === "" ? null : v));
-const textoCurto = (rotulo: string, max: number) =>
-  z
-    .string({ error: `${rotulo} em formato inválido.` })
-    .trim()
-    .max(max, `${rotulo} com no máximo ${max} letras.`)
-    .refine((v) => !/\p{Cc}/u.test(v), `${rotulo} com caractere inválido.`)
-    .transform((v) => (v === "" ? null : v));
-const data = z.iso.date({ error: "Data em formato inválido (use AAAA-MM-DD)." });
+const saborId = id("Sabor não encontrado.");
 const sobra = z.number({ error: "Sobra inválida." }).int("Sobra inválida.").min(0, "Sobra inválida.").max(3, "Sobra inválida.");
 const linha = z.number({ error: "Linha: um número inteiro de potes, de 0 a 999." }).int("Linha: um número inteiro de potes, de 0 a 999.").min(0, "Linha: um número inteiro de potes, de 0 a 999.").max(999, "Linha: um número inteiro de potes, de 0 a 999.");
 
