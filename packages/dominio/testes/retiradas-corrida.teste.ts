@@ -505,7 +505,7 @@ describe("o Entregue da comanda, o pedido cancelado, o convênio e a entrega em 
     const rev = await revisarPedidoOnline(loja, corpo, { contaId, pagamentoNoAmbiente: true, simulacao: true });
     expect(rev.impedimentos).toEqual([]);
     expect(rev.aPagarCentavos).toBe(0);
-    await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos, aPagarVistoCentavos: 0 }, { contaId }, pix);
+    await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos, aPagarVistoCentavos: 0 }, { contaId, segredoDaConta: entrou.segredo }, pix);
     const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.pedido_id;
     // Sem cobrança online: nenhuma linha de pagamento online (o "estado" que o cancelamento lê é nulo).
     expect((await sql`SELECT 1 FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${pedidoId}`.execute(db)).rows).toHaveLength(0);

@@ -257,12 +257,19 @@ async function unidadeDaLoja(db: Banco): Promise<number> {
   return u.id;
 }
 
-/** A conta é membro ativo do Clube com alergia registrada (a loja lê as alergias da própria conta; a gestão não). */
-async function contaComAlergia(trx: Banco, contaId: number): Promise<boolean> {
-  return (
-    await sql<{ x: boolean }>`SELECT EXISTS (SELECT 1 FROM clube_membro_alergia a WHERE a.conta_id = ${contaId}) AND clube_membro_ativo(${contaId}) IS NOT NULL AS x`.execute(trx)
-  ).rows[0]!.x;
+/**
+ * A conta da sessão é membro ativo do Clube com alergia registrada. Pela função do banco que recebe o segredo da sessão
+ * (Portão 3, M1): a loja não lê as alergias (dado de saúde) de nenhuma conta; a gestão também não.
+ */
+async function contaComAlergia(trx: Banco, segredoDaConta: string | null): Promise<boolean> {
+  const x = (await sql<{ x: boolean | null }>`SELECT loja_clube_tem_alergia(${segredoDaConta}::text) AS x`.execute(trx)).rows[0]!.x;
+  // Nulo: a sessão acabou no meio do "Pagar" (revisão do PR 470, BAIXO 2). Recusa (a transação inteira volta: nem pedido, nem
+  // cobrança), em vez de seguir sem o alerta de alergia da cozinha.
+  if (x === null) throw new ErroDeRegra("nao_autenticado", SESSAO_TERMINOU);
+  return x;
 }
+/** A sessão da conta acabou no meio do "Pagar" (saiu em outro aparelho, venceu, apagou a conta). */
+export const SESSAO_TERMINOU = "Sua sessão terminou. Entre na sua conta de novo e toque em Pagar.";
 
 // ---------------------------------------------------------------- "Pagar"
 
@@ -345,6 +352,8 @@ export async function pagarPedidoOnline(
   dados: unknown,
   opcoes: {
     contaId: number | null;
+    /** O cookie da sessão da conta (o mesmo de onde veio `contaId`): os dados pessoais da conta (nome, telefone, alergia) só vêm por ele (Portão 3, M1). */
+    segredoDaConta?: string | null;
     ip?: string | null;
     esperaDoProvedorMs?: number;
     env?: AmbienteDoSimulador;
@@ -443,8 +452,13 @@ export async function pagarPedidoOnline(
       throw new ErroDeRegra("conflito", `A troca agora pede ${textoDosPontos(troca.pontos)}. Confira o pedido e toque em Pagar de novo.`);
     // 4. Quem pediu (os únicos dados pessoais): a conta, ou o convidado.
     const contato = opcoes.contaId
-      ? (await sql<{ nome: string; telefone: string }>`SELECT nome, telefone FROM cliente_dados WHERE conta_id = ${opcoes.contaId}`.execute(trx)).rows[0]
+      ? (
+          await sql<{ nome: string; telefone: string }>`
+            SELECT nome, telefone FROM loja_conta_dados(${opcoes.segredoDaConta ?? null}::text) WHERE conta_id = ${opcoes.contaId}`.execute(trx)
+        ).rows[0]
       : d.cliente;
+    // Com conta e sem o contato: a sessão acabou antes do "Pagar" (revisão do PR 470, BAIXO 2: a mesma resposta da alergia).
+    if (!contato && opcoes.contaId) throw new ErroDeRegra("nao_autenticado", SESSAO_TERMINOU);
     if (!contato) throw new ErroDeRegra("conflito", "Informe seu nome e telefone (ou entre na sua conta).");
     // 4b. Pedidos esperando o pagamento por cliente (telefone, conta e IP; decisão 0057): ninguém segura o estoque com
     // muitos pedidos sem pagar. Travas em ordem (depois da chave e da faixa): dois "Pagar" do mesmo cliente não passam.
@@ -515,7 +529,8 @@ export async function pagarPedidoOnline(
     // Sem a escolha, o titular (na dúvida, a cozinha é avisada). Gravada com a hora do banco, antes de a rodada ir para a
     // cozinha; depois não muda. Nada da outra pessoa: só "outra". Depois do loja_pedido: o banco só aceita da loja a escolha
     // dos itens de um pedido da loja online (revisão do PR 419, 3ª rodada).
-    if (opcoes.contaId && (await contaComAlergia(trx, opcoes.contaId)))
+    // Toda conta passa pela conferência (com ou sem Clube): a sessão tem de valer até aqui.
+    if (opcoes.contaId && (await contaComAlergia(trx, opcoes.segredoDaConta ?? null)))
       for (const [n, i] of d.itens.entries())
         await sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (${itemIds[n]!}, ${i.para ?? "titular"})`.execute(trx);
     await sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco)
