@@ -8,9 +8,9 @@ import { useCallback, useEffect, useState } from "react";
 import { SeloDeSituacao } from "@erp/interface";
 import type { MeuDia as Dados } from "@erp/dominio/entregas";
 import { chamar } from "../chamar";
+import { horaNaLoja } from "../formatar";
 
 const A_CADA_MS = 60_000;
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 /** `versao` muda a cada toque do motoboy (lê de novo na hora). */
 export function MeuDia({ versao }: { versao: number }) {
@@ -60,7 +60,7 @@ export function MeuDia({ versao }: { versao: number }) {
               {dados.entregas.map((e) => (
                 <li key={e.entregaId}>
                   <span>
-                    {hora(e.fimEm)}, {e.bairro}
+                    {horaNaLoja(e.fimEm)}, {e.bairro}
                   </span>
                   <span className="en-dia__fim">
                     {e.minutos !== null && <span className="en-suave">{e.minutos} min</span>}

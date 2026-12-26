@@ -21,9 +21,9 @@ import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbert
 import { consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
-import { exigeSegundoFator, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
+import { CARGOS_DA_CONTA_COM_CODIGO, ehContadorExterno, exigeSegundoFator, QUEM_DIGITA_O_CODIGO_NA_CONTA, QUEM_DIGITA_O_CODIGO_NO_DESCONTO, QUEM_NAO_USA_A_CONTA } from "./permissoes";
 import { saldoDoFuncionario } from "./caixa-funcionario";
-import { temDescontoDeFuncionario } from "./funcionario-desconto";
+import { CONTADOR_NAO_E_FUNCIONARIO, temDescontoDeFuncionario } from "./funcionario-desconto";
 import { conferirCodigoDoAutenticador } from "./segundo-fator";
 import {
   clubeDaMesaEhMaior,
@@ -127,6 +127,19 @@ export async function calcularConta(
    */
   opcoes: { comNota?: boolean; semPessoaDoConvenio?: boolean } = {},
 ): Promise<ContaNoCaixa> {
+  const { conta } = await contaEProdutos(db, pedidoId, opcoes);
+  return opcoes.comNota ? { ...conta, notaFiscal: await notaDoPedidoNoCaixa(db, pedidoId) } : conta;
+}
+
+/**
+ * A conta (a de `calcularConta`) e o produto de cada linha, lidos juntos: a nota fiscal usa as próprias linhas da conta e nunca
+ * desencontra dela. O número do produto vem à parte de propósito: a conta vai inteira para a tela do caixa e não ganha campo.
+ */
+export async function contaEProdutos(
+  db: Banco,
+  pedidoId: number,
+  opcoes: { semPessoaDoConvenio?: boolean } = {},
+): Promise<{ conta: ContaNoCaixa; produtoDoItem: Map<number, number> }> {
   const p = (
     await sql<PedidoDaConta>`
       SELECT p.id, p.unidade_id, p.tipo, p.mesa, p.nome, p.servico_porcento,
@@ -134,9 +147,9 @@ export async function calcularConta(
       FROM pedido p WHERE p.id = ${pedidoId}`.execute(db)
   ).rows[0];
   if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  const linhas: LinhaDaConta[] = (
+  const lidas = (
     await sql<LinhaLida>`SELECT ${COLUNAS_DAS_LINHAS} FROM ${ORIGEM_DAS_LINHAS} WHERE r.pedido_id = ${pedidoId} AND ${LINHA_VALE} ORDER BY r.numero, i.id`.execute(db)
-  ).rows.map(linhaDaConta);
+  ).rows;
   const online = (
     await sql<OnlineDaConta>`
       SELECT desconto_centavos AS desconto, desconto_tipo AS tipo, taxa_entrega_centavos AS entrega, resgate_centavos AS resgate FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)
@@ -145,7 +158,7 @@ export async function calcularConta(
   const descontoGravado = online ? undefined : await descontoGravadoDoPedido(db, pedidoId);
   const conta = montarConta({
     pedido: p,
-    linhas,
+    linhas: lidas.map(linhaDaConta),
     online,
     premios: online ? [] : await premiosDoPedido(db, pedidoId),
     clubeDaMesa: online ? [] : await clubeDaMesaDoPedido(db, pedidoId),
@@ -164,11 +177,11 @@ export async function calcularConta(
     quitada: await contaQuitada(db, pedidoId),
     entregue: await tudoEntregue(db, pedidoId),
   });
-  return opcoes.comNota ? { ...conta, notaFiscal: await notaDoPedidoNoCaixa(db, pedidoId) } : conta;
+  return { conta, produtoDoItem: new Map(lidas.map((l) => [l.id, l.produto_id])) };
 }
 
 type PedidoDaConta = { id: number; unidade_id: number; tipo: "mesa" | "balcao" | "retirada"; mesa: string | null; nome: string | null; servico_porcento: number; fechado: boolean };
-type LinhaLida = { id: number; produto: string; qtd: number; unitario: number; cliente: string | null; categoria: number | null };
+type LinhaLida = { id: number; produto_id: number; produto: string; qtd: number; unitario: number; cliente: string | null; categoria: number | null };
 type OnlineDaConta = { desconto: number; tipo: string | null; entrega: number; resgate: number };
 /** O último desconto gravado no pedido (pedido_desconto), com quem autorizou e a versão do convênio. */
 type DescontoGravado = {
@@ -210,15 +223,17 @@ type LidoDaConta = {
 
 /**
  * As linhas da conta: os itens enviados (rodada enviada, com o preço gravado no envio), menos o que foi cancelado depois.
- * O mesmo SELECT para um pedido e para vários (só o filtro dos pedidos muda).
+ * O mesmo SELECT para um pedido e para vários (só o filtro dos pedidos muda). Os cancelamentos são somados item por item
+ * (LATERAL, pelo índice), nunca a tabela inteira da história da loja.
  */
-const COLUNAS_DAS_LINHAS = sql`i.id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente, pr.categoria_id AS categoria`;
+const COLUNAS_DAS_LINHAS = sql`i.id, i.produto_id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente, pr.categoria_id AS categoria`;
 const ORIGEM_DAS_LINHAS = sql`pedido_item i
   JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
   JOIN produto pr ON pr.id = i.produto_id
-  LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id`;
+  LEFT JOIN LATERAL (SELECT sum(x.quantidade) AS q FROM pedido_item_cancelamento x WHERE x.pedido_item_id = i.id) c ON true`;
 const LINHA_VALE = sql`i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0`;
 
+/** A linha como a conta mostra (o número do produto fica de fora: `contaEProdutos`). */
 const linhaDaConta = (l: LinhaLida): LinhaDaConta => ({
   itemId: l.id,
   produto: l.produto,
@@ -251,8 +266,8 @@ function montarConta(l: LidoDaConta): ContaNoCaixa {
   // (H100: o banco recusa um e outro).
   const premioCentavos = online ? 0 : marcarPremios(linhas, l.premios);
   // O desconto do Clube pelo app na mesa (parte 5e da 0072): item por item, só nos itens de cada membro, calculado pelo banco
-  // (clube_mesa_descontos, a regra única) e só quando o caixa não lançou outro desconto (H173: o do caixa, maior ou igual,
-  // substitui). Soma com o prêmio, como na loja online. Na divisão, cada linha vai já com o desconto dela (RC-20 §5b).
+  // (clube_mesa_descontos, a regra única) e só quando o caixa não lançou outro desconto (H173: o do caixa só entra se for
+  // maior, e então substitui). Soma com o prêmio, como na loja online. Na divisão, cada linha vai já com o desconto dela (RC-20 §5b).
   const clubeDaMesaCentavos = online ? 0 : marcarClubeDaMesa(linhas, l.clubeDaMesa);
   // M1 da revisão do PR 408: a linha do prêmio fica marcada; na divisão ela e o desconto dela saem da partilha.
   const desconto: DescontoDaConta | null = online
@@ -863,7 +878,11 @@ const esquemaReceber = z
       .transform((s) => s.trim())
       .pipe(z.string().regex(/^[0-9A-Za-z-]{4,40}$/, "Número do comprovante: de 4 a 40 letras ou números."))
       .optional(),
-    funcionario: z.object({ login: z.string(), senha: z.string() }, { error: "Identificação do funcionário inválida." }).strict().optional(),
+    // O financeiro digita também o código do celular (decisão 0041, item 9).
+    funcionario: z
+      .object({ login: z.string(), senha: z.string(), codigo: z.string().max(20, "Código do autenticador inválido.").optional() }, { error: "Identificação do funcionário inválida." })
+      .strict()
+      .optional(),
     pagador: z
       .string()
       .transform((v) => v.trim())
@@ -909,7 +928,9 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     return calcularConta(db, d.pedidoId);
   }
   const sessaoId = await sessaoDoCaixa(db, quem);
-  const funcionario = d.funcionario ? await identificarFuncionario(db, quem, d.funcionario, { operacao: "conta_funcionario", pedidoId: d.pedidoId }) : null;
+  const funcionario = d.funcionario
+    ? await identificarFuncionario(db, quem, { login: d.funcionario.login, senha: d.funcionario.senha }, { operacao: "conta_funcionario", pedidoId: d.pedidoId }, { codigo: d.funcionario.codigo })
+    : null;
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
     const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
@@ -1164,7 +1185,11 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: `desconto_${d.tipo}`, pedidoId: d.pedidoId, porcento: d.porcento, valorCentavos: d.valorCentavos, itens: d.itens }, { tipo: "pedido", id: d.pedidoId });
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
-    if ((await sql`SELECT 1 FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;
+    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    if (junto) {
+      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      return;
+    }
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery: desconto é pelo próprio pedido online.");
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
@@ -1185,8 +1210,8 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     // tirar, "Tirar o desconto" com motivo).
     if ((c.desconto?.tipo === "funcionario" || c.desconto?.tipo === "convenio") && d.tipo !== "nenhum" && novo < c.desconto.centavos)
       throw new ErroDeRegra("conflito", `O desconto ${c.desconto.tipo === "funcionario" ? "de funcionário" : "do convênio"} (${reais(c.desconto.centavos)}) é maior: vale o maior, fica o atual.`);
-    // O desconto do Clube pelo app na mesa (parte 5e da 0072, H173): não soma; o do caixa só entra se for maior ou igual (e
-    // então substitui o do Clube na conta inteira; "Tirar o desconto" devolve o do Clube).
+    // O desconto do Clube pelo app na mesa (parte 5e da 0072, H173): não soma; o do caixa só entra se for maior (no
+    // empate, recusa) e então substitui o do Clube na conta inteira; "Tirar o desconto" devolve o do Clube.
     if ((c.clubeDaMesaCentavos ?? 0) > 0 && d.tipo !== "nenhum" && novo <= c.clubeDaMesaCentavos!)
       throw new ErroDeRegra("conflito", clubeDaMesaEhMaior(c.clubeDaMesaCentavos!));
     const base = c.itensCentavos - novo;
@@ -1279,15 +1304,18 @@ export const FUNCIONARIO_SEM_DESCONTO = (nome: string) =>
  * controle de tentativas). Precisa estar ativo, com cargo vigente na empresa, e não ser o operador do
  * caixa (ninguém aplica na própria compra: outro caixa lança).
  * Desconto de funcionário (decisão 0062): quem decide é a chave "Desconto de funcionário" do cadastro, para todos os
- * cargos (a regra única do banco). Sócios e administrador têm segundo fator: a senha sozinha não basta (decisão 0041,
- * item 6), então digitam também o código do aplicativo autenticador. A conta de funcionário continua sem eles.
+ * cargos (a regra única do banco). Quem tem segundo fator digita também o código do aplicativo autenticador: a senha
+ * sozinha não basta (decisão 0041, item 6).
+ * Conta de funcionário: o financeiro usa com a senha e o código (decisão 0041, item 9); sócios, administrador e
+ * programador continuam sem ela.
+ * O contador (mesmo com outro cargo junto, de dado antigo) não tem nem um nem outro: é de empresa terceirizada (item 9).
  */
 export async function identificarFuncionario(
   db: Banco,
   quem: Ator & { unidadeId: number },
   dados: unknown,
   contexto: Record<string, unknown>,
-  opcoes: { desconto?: { codigo: string | undefined } } = {},
+  opcoes: { desconto?: { codigo: string | undefined }; codigo?: string | undefined } = {},
 ): Promise<{ id: number; nome: string }> {
   let u: { id: number; nome: string };
   try {
@@ -1299,20 +1327,28 @@ export async function identificarFuncionario(
   if (u.id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "Ninguém aplica na própria compra: chame outro caixa para lançar.");
   const cargos = await cargosVigentes(db, u.id);
   if (cargos.length === 0) throw new ErroDeRegra("sem_permissao", "Funcionário sem cargo ativo: o desconto e a conta não valem.");
+  const cods = cargos.map((c) => c.cargo);
+  if (ehContadorExterno(cods)) {
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.operar", resultado: "recusado", alvoTipo: "usuario", alvoId: u.id, detalhes: { ...contexto, motivo: "contador_externo" }, ip: quem.ip });
+    throw new ErroDeRegra("sem_permissao", CONTADOR_NAO_E_FUNCIONARIO(u.nome));
+  }
   if (opcoes.desconto) {
     if (!(await temDescontoDeFuncionario(db, u.id))) {
       await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.operar", resultado: "recusado", alvoTipo: "usuario", alvoId: u.id, detalhes: { ...contexto, motivo: "sem_desconto" }, ip: quem.ip });
       throw new ErroDeRegra("sem_permissao", FUNCIONARIO_SEM_DESCONTO(u.nome));
     }
     if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-      await conferirCodigoDoAutenticador(db, u.id, opcoes.desconto.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId });
+      await conferirCodigoDoAutenticador(db, u.id, opcoes.desconto.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId, quem: QUEM_DIGITA_O_CODIGO_NO_DESCONTO });
     return u;
   }
-  // Na conta de funcionário (não no desconto), quem entra com o código do celular (CARGOS_COM_SEGUNDO_FATOR) continua fora:
-  // a senha sozinha não basta para eles (decisão 0041, item 6). Desde 26/12/2026 isso inclui o financeiro e o contador
-  // (item 9); se eles devem usar a conta, é pergunta ao responsável (revisão do PR 473, M1): o comportamento não mudou.
-  if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-    throw new ErroDeRegra("sem_permissao", `Quem entra com segundo fator, o código do celular (${QUEM_TEM_SEGUNDO_FATOR}), ainda não usa a conta de funcionário (a senha sozinha não basta).`);
+  // Na conta de funcionário, quem entra com o código do celular: o financeiro usa com a senha e o código (decisão 0041,
+  // item 9: "Ok quanto a 6 números do celular além da senha"); os outros cargos com segundo fator (sócios, administrador,
+  // programador) continuam sem a conta, mesmo se tiverem também o de financeiro.
+  if (exigeSegundoFator(cods)) {
+    if (cods.some((c) => exigeSegundoFator([c]) && !(CARGOS_DA_CONTA_COM_CODIGO as readonly string[]).includes(c)))
+      throw new ErroDeRegra("sem_permissao", `Quem entra com o código do celular como ${QUEM_NAO_USA_A_CONTA} ainda não usa a conta de funcionário.`);
+    await conferirCodigoDoAutenticador(db, u.id, opcoes.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId, quem: QUEM_DIGITA_O_CODIGO_NA_CONTA });
+  }
   return u;
 }
 

@@ -22,9 +22,9 @@ import {
   type CodigoDaLojaGerado,
   type SituacaoDoCodigoDaLoja,
 } from "./loja-codigo-comum";
-import { validar } from "./loja-online-esquemas";
 import { temDescontoDeFuncionario } from "./funcionario-desconto";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./loja-codigo-comum";
 

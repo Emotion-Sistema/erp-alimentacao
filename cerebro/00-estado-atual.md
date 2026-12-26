@@ -2,16 +2,43 @@
 
 Atualizado em: 24/12/2026
 
-## Faxina do código (chat próprio; atualizado em 26/12/2026)
-- **Fase 1 (levantamento) PRONTA**, nada do sistema mudou: `cerebro/frentes/faxina/levantamento.md` (44 fazer, 29 talvez, 15
-  defeitos), com relatório em HTML e PDF e as provas em `areas/`. **Fase 2 espera a aprovação do responsável, item por item.**
-- **Para o chat que coordena, defeitos que ninguém está corrigindo** (o responsável decide quem faz): já valem na homologação:
-  auditoria do totem sem limite pela internet (DF9a), suprimento em dobro (a-D1), pedido antigo apaga o carrinho novo (c-D3), tarefa
-  agendada que falha em silêncio (h-D1). **Antes do 1º Pix de verdade:** Pix online pago que some (c-D1) e o mesmo ao cancelar no
-  totem (c-D2). **Antes do T3a:** DF1 a DF8 em `areas/d.md`; **DF1 e DF3 no mesmo PR**, senão nasce cobrança em dobro.
-- A faxina não mexe em arquivo de PR aberto. O painel do caixa em lote ficou com o PR 485.
+## Faxina do código (chat próprio; atualizado em 26/12/2026, 06h de Brasília)
+- **Fase 2 quase no fim.** Aprovadas pelo responsável: 44 melhorias e 16 defeitos (`cerebro/frentes/faxina/levantamento.md`).
+- **Na `main`:** 34 das 44 melhorias e os defeitos 2, 3, 4, 6, 7, 8, 9, 15 e quase todo o 16. Itens 4 e 33 em PR. Lista por item no diário
+  `diario/2026-12-26-faxina-fase-2.md`.
+- **Prontos, aprovados pelo revisor, esperando PR de vocês:**
+  - depois do **486** (parado desde 26/12, 01h: o ensaio falhou por "site não abriu", já corrigido na main pelo 518; basta trazer a main):
+    auditoria do totem sem limite (defeito 1, **vale hoje na internet**) + IPv6 + rede comum (`fix/faxina-20-rede-loja-e-totem`); venda
+    liberada (defeito 5), envio em lote (35) e sinal no lugar de texto (37) (`fix/faxina-37-sinal-em-vez-de-texto`, em cadeia).
+  - depois do **538**: conferência única do carrinho (`fix/faxina-40-pix-sem-circulo`), worker parte 2 (`fix/faxina-worker-parte-2`) e a
+    **correção do pagamento do totem** (`fix/faxina-defeito-11-senha-nunca-some`, defeitos 10 a 14), que terá conflito em 6 arquivos com o 538.
+- **TOTEM, NÃO LIGAR A FONTE REAL (T3a) antes dessa corrente.** Não corrigir o "Gerar novo Pix" em separado: cria cobrança em dobro. Anotar no T3a:
+  (1) o modo quiosque não pode apagar os dados do navegador, ou o servidor informa a última cobrança do totem (dinheiro em risco); (2) avisar a
+  equipe quando uma cobrança paga demora a ser confirmada; (3) a senha do pedido anterior some em 20 s mesmo que ninguém veja.
+- Migrações da faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
+- **28/12, manhã (vale sobre os itens abaixo):**
+  - JUNTADO 470. Auto-merge ligado: 481 (T2b, aprovado), 486 (baixos da loja, aprovado), 490 (G3 PR1, aprovado).
+  - **467:** 4ª rodada do revisor (teto por pessoa no aparelho da loja; máx. 3 aparelhos novos/dia). Texto revisto
+    H-P3-1/2/7 na página.
+  - **493 (LGPD+aniversário, 0137):** REPROVADO (nome nos avisos; testes de cancelado/comanda tirada; nome do totem;
+    pedido de R$ 0 não conta como pago) → corrigindo.
+  - **Perguntas abertas na página (4):** login da gestão (3 pontos), limites da loja/mesa (H-B1/H-B5), senha para
+    pedidos do app, telefone embaralhado de calote no "pagar na entrega".
+  - Em construção: financeiro/contador no caixa; ensaio espera cada app (`fix/ensaio-espera-cada-app`); PR 516 testes
+    frágeis (+ terminal ocupado). Depois do 481: T3b-2a (conta do app no totem). G3 PR2-PR5 a seguir.
+- **28/12, madrugada (vale sobre os itens abaixo):**
+  - JUNTADOS: 485 (painel do caixa em lote, 17 consultas, foto única REPEATABLE READ). 470 com auto-merge.
+  - **467 (login gestão):** 3ª rodada REPROVADO só por 1 MÉDIO (cookies de "aparelho da loja" fabricados escapam do
+    teto por pessoa) → corrigindo: teto por pessoa também no aparelho da loja + no máx. 3 aparelhos novos/dia/pessoa.
+    Textos H-P3-1/H-P3-2 revistos na página aguardando "ok".
+  - **486 (baixos da loja, 0136):** corrigido (tetos do código só quando o e-mail sai; janela 10 min; IPv6 /56; alerta;
+    sentado na mesa não passa no fusível) → 2ª rodada do revisor. H-B1/H-B5: texto novo a levar ao responsável depois
+    da aprovação (está nas decisões 0034/0053 da branch).
+  - **481 (T2b senha):** corrigido → 2ª rodada do revisor. Pergunta na página: pedidos do app ganham senha (H96 × H60)?
+  - **490 (G3 PR1 recusa cedo):** REPROVADO (leitura sem trava em 3 consultas mistura antes/depois) → corrigindo
+    (uma leitura só). LGPD/aniversário (0137) e financeiro/contador no caixa em construção.
 - **27/12, fim da noite (vale sobre os itens abaixo):**
   - JUNTADOS: 468 (pago só pelo provedor), 473 (2º fator financeiro/contador), 487 (testes frágeis "Rua"), 484 (0074).
     Auto-merge ligado: 470 (dados pessoais, juntando main), 485 (painel do caixa em lote, revisor APROVADO + B1-B3).

@@ -39,8 +39,12 @@ import {
 import { reais } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { FORMAS_NA_ENTREGA, NOME_DA_FORMA_NA_ENTREGA, textoDoReceber, type FormaNaEntrega } from "@erp/dominio/entregas-na-entrega";
+import { avisarComDoisBipes, conhecidosNaAba } from "../aviso-sonoro";
 import { chamar } from "../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
+import { horaNaLoja, reaisNoCampo } from "../formatar";
+import { usarConsultaPeriodica } from "../usar-consulta-periodica";
+import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
 import { AvisosNoCelular } from "./AvisosNoCelular";
 import { MeuDia } from "./MeuDia";
 import { ProblemaNaEntrega } from "./ProblemaNaEntrega";
@@ -48,7 +52,7 @@ import "./entregas.css";
 
 const A_CADA_MS = 5_000;
 const A_CADA_ESCONDIDA_MS = 15_000;
-const CHAVE_CONHECIDAS = "erp-saidas-conhecidas";
+const naAba = conhecidosNaAba<number>("erp-saidas-conhecidas");
 /**
  * Os toques guardados sem sinal (localStorage: sobrevivem a fechar o aplicativo e a desligar o celular), SEPARADOS por pessoa
  * (revisão do PR 403): o toque de um motoboy nunca vai com a sessão de outro que entrar no mesmo aparelho.
@@ -130,59 +134,6 @@ const COR: Record<SituacaoDaEntrega, Situacao> = {
 };
 const NOME_DA_SAIDA: Record<SaidaDoMotoboy["situacao"], string> = { recebida: "Nova", aceita: "Aceita", na_rua: "Na rua", terminada: "Terminada" };
 const COR_DA_SAIDA: Record<SaidaDoMotoboy["situacao"], Situacao> = { recebida: "atencao", aceita: "info", na_rua: "info", terminada: "inativo" };
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-
-declare global {
-  interface Window {
-    __sons?: string[];
-  }
-}
-
-function lerConhecidas(): Set<number> | null {
-  try {
-    const v = sessionStorage.getItem(CHAVE_CONHECIDAS);
-    return v ? new Set(JSON.parse(v) as number[]) : null;
-  } catch {
-    return null;
-  }
-}
-function gravarConhecidas(ids: Set<number>) {
-  try {
-    sessionStorage.setItem(CHAVE_CONHECIDAS, JSON.stringify([...ids]));
-  } catch {
-    /* sem armazenamento: só perde o bipe ao trocar de página */
-  }
-}
-
-/** Dois bipes e vibração (como o aviso do atendente). Nada aqui pode quebrar a tela. */
-async function tocarAviso(audio: { current: AudioContext | null }) {
-  window.__sons = [...(window.__sons ?? []), "saida"];
-  try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (Ctx) {
-      audio.current ??= new Ctx();
-      const ctx = audio.current;
-      if (ctx.state === "suspended") await ctx.resume();
-      for (let i = 0; i < 2; i++) {
-        const osc = ctx.createOscillator();
-        const ganho = ctx.createGain();
-        osc.frequency.value = i === 0 ? 660 : 990;
-        ganho.gain.value = 0.18;
-        osc.connect(ganho).connect(ctx.destination);
-        const ini = ctx.currentTime + i * 0.22;
-        osc.start(ini);
-        osc.stop(ini + 0.18);
-      }
-    }
-  } catch {
-    /* sem som */
-  }
-  try {
-    navigator.vibrate?.([250, 120, 250]);
-  } catch {
-    /* sem vibração */
-  }
-}
 
 export function MinhasEntregas() {
   const [dados, setDados] = useState<Dados | null>(null);
@@ -211,14 +162,17 @@ export function MinhasEntregas() {
   /** Muda a cada toque que deu certo: o "Meu dia" lê de novo. */
   const [versao, setVersao] = useState(0);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const consultar = useCallback(async () => {
     if (parou.current) return;
+    const vale = novaLeitura();
     const r = await chamar<Dados>("/api/entregas");
     if (r.status === 401 || r.status === 403) {
       parou.current = true;
       setErro(r.mensagem);
       return;
     }
+    if (!vale()) return;
     if (!r.ok || !r.dados) {
       erroDaConsulta.current = true;
       setErro(r.mensagem);
@@ -229,43 +183,21 @@ export function MinhasEntregas() {
       dono.current = d.usuarioId;
       setPendentes(lerPendentes(d.usuarioId));
     }
-    const antes = conhecidas.current ?? lerConhecidas();
+    const antes = conhecidas.current ?? naAba.ler();
     const novas = d.saidas.filter((x) => x.situacao === "recebida");
     conhecidas.current = new Set([...(antes ?? []), ...d.saidas.map((x) => x.saidaId)]);
-    gravarConhecidas(conhecidas.current);
-    if (antes && novas.some((x) => !antes.has(x.saidaId))) void tocarAviso(audio);
+    naAba.gravar(conhecidas.current);
+    if (antes && novas.some((x) => !antes.has(x.saidaId))) void avisarComDoisBipes(audio, "saida");
     // A primeira leitura (abrir o aplicativo com uma saída esperando) também avisa.
-    if (!antes && novas.length) void tocarAviso(audio);
+    if (!antes && novas.length) void avisarComDoisBipes(audio, "saida");
     setDados(d);
     if (erroDaConsulta.current) {
       erroDaConsulta.current = false;
       setErro("");
     }
-  }, []);
+  }, [novaLeitura]);
 
-  useEffect(() => {
-    let tempo: ReturnType<typeof setTimeout>;
-    let vivo = true;
-    const agendar = () => {
-      tempo = setTimeout(
-        async () => {
-          await consultar();
-          if (vivo && !parou.current) agendar();
-        },
-        document.hidden ? A_CADA_ESCONDIDA_MS : A_CADA_MS,
-      );
-    };
-    void consultar().then(() => vivo && !parou.current && agendar());
-    const aoVoltar = () => {
-      if (!document.hidden) void consultar();
-    };
-    document.addEventListener("visibilitychange", aoVoltar);
-    return () => {
-      vivo = false;
-      clearTimeout(tempo);
-      document.removeEventListener("visibilitychange", aoVoltar);
-    };
-  }, [consultar]);
+  usarConsultaPeriodica(consultar, parou, { aCadaMs: A_CADA_MS, aCadaEscondidaMs: A_CADA_ESCONDIDA_MS });
 
   async function enviar(caminho: string, corpo: Record<string, unknown>, feito: string) {
     setErro("");
@@ -393,7 +325,7 @@ export function MinhasEntregas() {
         </div>
         {!terminou && e.situacao !== "cheguei" && (
           <p className="en-suave" data-testid={`previsao-${e.entregaId}`}>
-            {e.previstaEm ? `Previsão de chegada: ${hora(e.previstaEm)}` : "Sem previsão (bairro sem tempo cadastrado)"}
+            {e.previstaEm ? `Previsão de chegada: ${horaNaLoja(e.previstaEm)}` : "Sem previsão (bairro sem tempo cadastrado)"}
           </p>
         )}
         {e.situacao === "cancelada" && <Aviso tipo="perigo">A loja cancelou este pedido: traga de volta.</Aviso>}
@@ -442,7 +374,7 @@ export function MinhasEntregas() {
         {terminou && (
           <p className="en-suave">
             {e.endereco.bairro}
-            {e.em.fim ? `, às ${hora(e.em.fim)}` : ""}
+            {e.em.fim ? `, às ${horaNaLoja(e.em.fim)}` : ""}
             {e.motivo ? `. ${e.motivo}` : ""}
           </p>
         )}
@@ -483,7 +415,7 @@ export function MinhasEntregas() {
                     setCodigoAberto(e.entregaId),
                     setCodigo(""),
                     setFormaRecebida(ne?.forma ?? "dinheiro"),
-                    setRecebidoTexto(ne?.trocoParaCentavos ? reais(ne.trocoParaCentavos).replace("R$ ", "") : ne ? reais(ne.valorCentavos).replace("R$ ", "") : ""),
+                    setRecebidoTexto(ne?.trocoParaCentavos ? reaisNoCampo(ne.trocoParaCentavos) : ne ? reaisNoCampo(ne.valorCentavos) : ""),
                     setErro(""),
                     setOk("")
                   )}
@@ -642,13 +574,13 @@ export function MinhasEntregas() {
       {andando.map((s) => {
         const proximaEntrega = s.entregas.find((e) => e.situacao === "saiu" || e.situacao === "cheguei")?.entregaId ?? null;
         return (
-          <section key={s.saidaId} className="en-saida" aria-label={`Saída das ${hora(s.criadaEm)}`} data-testid={`saida-${s.saidaId}`}>
+          <section key={s.saidaId} className="en-saida" aria-label={`Saída das ${horaNaLoja(s.criadaEm)}`} data-testid={`saida-${s.saidaId}`}>
             <div className="en-saida__topo">
-              <h2>Saída das {hora(s.criadaEm)}</h2>
+              <h2>Saída das {horaNaLoja(s.criadaEm)}</h2>
               <SeloDeSituacao situacao={COR_DA_SAIDA[s.situacao]}>{NOME_DA_SAIDA[s.situacao]}</SeloDeSituacao>
             </div>
             <p className="en-suave" data-testid={`volta-${s.saidaId}`}>
-              {s.voltaEm ? `Volta prevista à loja: ${hora(s.voltaEm)}${s.situacao === "na_rua" ? "" : " (contando a partir de agora)"}` : "Sem previsão da volta (um bairro sem tempo cadastrado)"}
+              {s.voltaEm ? `Volta prevista à loja: ${horaNaLoja(s.voltaEm)}${s.situacao === "na_rua" ? "" : " (contando a partir de agora)"}` : "Sem previsão da volta (um bairro sem tempo cadastrado)"}
             </p>
             <ol className="en-lista">
               {s.entregas.map((e) => (

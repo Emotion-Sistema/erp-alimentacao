@@ -57,6 +57,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- CPF do funcionário (migração 0081, decisão 0063): só a gestão (quem cadastra funcionários) lê e grava. O worker não
     -- precisa do CPF para nada: sem nenhuma permissão na tabela (revisão do PR 320).
     REVOKE ALL ON usuario_cpf FROM erp_worker;
+    -- Aparelho conhecido da gestão (migração 0130, decisão 0014): só a gestão lê e grava; o worker não precisa.
+    REVOKE ALL ON aparelho_conhecido, aparelho_conhecido_pessoa FROM erp_worker;
     -- Histórico da chave do desconto de funcionário (migração 0080, decisão 0062): só o gatilho da chave grava (SECURITY
     -- DEFINER); o aplicativo e o worker só leem. Fica AQUI porque o GRANT geral acima devolveria o INSERT a cada implantação.
     REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app, erp_worker;
@@ -206,6 +208,9 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE ALL ON totem_conexao, totem_sem_sinal, totem_sem_sinal_lembrete FROM erp_app, erp_worker;
     GRANT SELECT (totem_id, ultima_em) ON totem_conexao TO erp_app;
     GRANT SELECT (id, fim_em) ON totem_sem_sinal TO erp_app;
+    -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho da confirmação do totem grava (SECURITY DEFINER); a
+    -- gestão e o worker só leem (a senha e o contador do dia, sem dado pessoal).
+    REVOKE INSERT, UPDATE ON pedido_senha, pedido_senha_dia FROM erp_app, erp_worker;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -251,6 +256,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
+    -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
+    REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
     REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
@@ -265,6 +272,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
     -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
     REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;
+    -- Migração 0137 (LGPD e aniversário, decisões do responsável de 26/12/2026): tirar o contato dos pedidos de uma conta apagada
+    -- é da loja (na exclusão); a volta de hora em hora, do worker; os ajudantes (pode anonimizar? tem pedido pago?), de ninguém
+    -- (só as funções do banco).
+    REVOKE EXECUTE ON FUNCTION loja_pedido_anonimizavel(integer), loja_pedido_anonimizar(integer), loja_conta_anonimizar_pedidos(integer),
+      clube_conta_tem_pedido_pago(integer) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION loja_pedidos_anonimizar(integer) FROM erp_app;
 `;
 
 /**
@@ -514,6 +527,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "loja_codigo_usar(bigint, integer)",
   // A exclusão a pedido (LGPD): o cadastro do Clube e as alergias da conta já apagada (decisão 0072; revisão do PR 365).
   "loja_conta_apagar_clube(integer)",
+  // A exclusão a pedido (LGPD, migração 0137): os pedidos já concluídos da conta já apagada ficam sem o contato (SECURITY
+  // DEFINER, estreita: só com a conta apagada; só o nome "Cliente", sem telefone nem endereço).
+  "loja_conta_anonimizar_pedidos(integer)",
   // A exclusão a pedido (LGPD): os vínculos da conta já apagada (revisão da 0061).
   "loja_conta_apagar_vinculos(integer)",
   "loja_convenio_para_conferir(integer, text)",
@@ -678,6 +694,8 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
+  // A senha do dia do próprio pedido (migração 0123), pelo token do aparelho e pela cobrança: nem a tabela, nem o volume do dia.
+  "totem_senha_do_pedido(text, integer)",
   "totem_batimento(text)",
   // A conta do app no totem (migração 0124, PR T3b): o QR de uso único, a situação (só o primeiro nome e os pontos, H15) e
   // desconectar (H16). Pelo resumo do token do aparelho, como as de cima.

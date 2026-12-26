@@ -26,8 +26,6 @@ export const MAXIMO_DA_DIFERENCA_CENTAVOS = 1_000_000;
 /** Justificativa da diferença: ao menos 10 letras (espaços, invisíveis, números e pontuação não contam), até 300 caracteres. */
 export const JUSTIFICATIVA_MINIMA = 10;
 export const JUSTIFICATIVA_MAXIMA = 300;
-/** Entregas para prestar de saídas com mais de 30 dias aparecem em destaque ("antigas"); nada some (revisão do PR 409, M4). */
-export const DIAS_PARA_PRESTAR = 30;
 /** No máximo 200 entregas numa prestação. */
 export const ENTREGAS_POR_PRESTACAO = 200;
 

@@ -15,8 +15,8 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
-import { decidirConferencia, dinheiroEsperado, registrarConferido } from "./caixa";
-import { caixaCego, CEGO_SO_PELO_SEGUINTE, leitorDoCaixa, paraQuemNaoVeTudo, paraQuemVeTudo, type LeitorDoCaixa } from "./caixa-cego";
+import { configDaUnidade, decidirConferencia, dinheiroEsperado, registrarConferido } from "./caixa";
+import { caixaCego, CEGO_SO_PELO_SEGUINTE, leitorDoCaixa, PARA_A_GERENCIA, paraQuemNaoVeTudo, paraQuemVeTudo, type LeitorDoCaixa } from "./caixa-cego";
 import { DINHEIRO, MAX_POR_CEDULA, MOTIVO_DO_CAIXA_CEGO, NOME_DA_FORMA, reais, somarContagem, type MotivoDoCaixaCego, type CaixaAberto, type EnvelopeDoCofre, type ResumoDoDia, type RecontagemDoEnvelope, type ResultadoDaSurpresa } from "./caixa-comum";
 import type { FechamentoNaLista, FormaDePagamento, RelatorioDoFechamento, SituacaoDoFechamento, TotalPorForma } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
@@ -569,7 +569,7 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
     if (diferenca !== 0)
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
-        paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
+        paraCargos: PARA_A_GERENCIA,
         tipo: "caixa.envelope",
         prioridade: "urgente",
         texto: d.encontrado
@@ -634,9 +634,6 @@ const esquemaSurpresa = z
   })
   .strict();
 
-const tolerancia = async (db: Banco, unidadeId: number) =>
-  (await sql<{ t: number }>`SELECT coalesce((SELECT tolerancia_centavos FROM caixa_config WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1), 200) AS t`.execute(db)).rows[0]!.t;
-
 /**
  * Conferência surpresa (RC-13, sugestão 5): o gerente conta a gaveta de um caixa aberto. O sistema compara com
  * o esperado do instante em que a contagem foi aberta (gravado pelo servidor), com a sessão travada, e mostra a
@@ -664,7 +661,7 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
       await sql<{ contado: number; esperado: number; diferenca: number }>`
         SELECT contado_centavos AS contado, esperado_centavos AS esperado, diferenca_centavos AS diferenca FROM caixa_contagem_surpresa WHERE inicio_id = ${d.inicioId}`.execute(trx)
     ).rows[0];
-    const t = await tolerancia(trx, quem.unidadeId);
+    const t = (await configDaUnidade(trx, quem.unidadeId)).toleranciaCentavos;
     if (ja) return { sessaoId: ini.sessao_id, contadoCentavos: ja.contado, esperadoCentavos: ja.esperado, diferencaCentavos: ja.diferenca, toleranciaCentavos: t };
     if (ini.vencido) throw new ErroDeRegra("dados_invalidos", `A contagem ficou aberta mais de ${MINUTOS_DA_SURPRESA} minutos. Feche e comece de novo.`);
     // O esperado do instante em que a contagem foi aberta: o que o caixa recebeu ou devolveu depois não entra.
@@ -693,7 +690,7 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
  * funcionário, que é fiado) mais as quitações da conta do funcionário não estornadas.
  */
 export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: string, opcoes: { esconder?: boolean } = {}): Promise<ResumoDoDia> {
-  // Intervalo do dia (usa os índices por data): da meia-noite à meia-noite seguinte, no fuso da loja.
+  // Intervalo do dia (não há índice por data em pedido_pagamento: lê os pagamentos da unidade): da meia-noite à meia-noite seguinte, no fuso da loja.
   const ini = sql`(${dia}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
   const fim = sql`(${dia}::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
   const noDia = (coluna: ReturnType<typeof sql>) => sql`${coluna} >= ${ini} AND ${coluna} < ${fim}`;
@@ -754,7 +751,8 @@ export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: strin
   };
 }
 
-const hojeNaLoja = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const diaNaLoja = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+const hojeNaLoja = () => diaNaLoja(new Date());
 
 /** Resumo do dia na tela dos fechamentos (gerente para cima e financeiro). */
 export async function resumoDoDia(db: Banco, ator: Ator | null, dados: unknown): Promise<ResumoDoDia> {
@@ -776,29 +774,40 @@ export async function resumoDoDia(db: Banco, ator: Ator | null, dados: unknown):
 
 const DEPOIS_DA_RECONTAGEM = "depois da recontagem dos envelopes";
 const valorOu = (c: number | null) => (c === null ? DEPOIS_DA_RECONTAGEM : reais(c));
-function textoDoResumo(r: ResumoDoDia): string {
+function textoDoResumo(r: ResumoDoDia, hoje: boolean): string {
   const formas = r.recebido.map((x) => `${NOME_DA_FORMA[x.forma]} ${valorOu(x.centavos)}`).join(", ") || "nada recebido";
-  return `Resumo do caixa de hoje: recebido ${valorOu(r.recebidoCentavos)} (${formas}); na conta do funcionário ${reais(r.naContaDoFuncionarioCentavos)}; ${r.descontos} desconto(s); ${r.estornos} estorno(s); ${r.fechamentos} fechamento(s), diferença somada ${valorOu(r.diferencaCentavos)}; ${r.paraConferir} para conferir; ${r.envelopesParaRecontar} envelope(s) para recontar.`;
+  const quando = hoje ? "hoje" : `${r.dia.slice(8)}/${r.dia.slice(5, 7)}`;
+  return `Resumo do caixa de ${quando}: recebido ${valorOu(r.recebidoCentavos)} (${formas}); na conta do funcionário ${reais(r.naContaDoFuncionarioCentavos)}; ${r.descontos} desconto(s); ${r.estornos} estorno(s); ${r.fechamentos} fechamento(s), diferença somada ${valorOu(r.diferencaCentavos)}; ${r.paraConferir} para conferir; ${r.envelopesParaRecontar} envelope(s) para recontar.`;
 }
 
-/** Worker, no fim do dia: o resumo vai como alerta informativo à gerência (sócio gerente e gerente), ao sócio investidor e ao administrador (uma vez). */
-export async function enviarResumosDoDia(db: Banco): Promise<number> {
-  const dia = hojeNaLoja();
+/**
+ * O dia do resumo que o worker deve agora: o da última 23h40 (o horário da tarefa). Às 23h40 é o próprio dia; se o worker
+ * estava fora e a tarefa só rodou depois da meia-noite, é o dia anterior, e não o que acabou de começar. Os 5 minutos de
+ * folga cobrem o relógio deste processo um pouco atrás do relógio do banco, que dispara a tarefa.
+ */
+export const diaDoResumoDevido = (agora = new Date()): string => diaNaLoja(new Date(agora.getTime() - (23 * 60 + 35) * 60_000));
+
+/**
+ * Worker, no fim do dia: o resumo vai como alerta informativo à gerência (sócio gerente e gerente), ao sócio investidor e ao
+ * administrador (uma vez por dia e loja). `dia`: o do resumo (padrão: hoje); entra a loja com algum caixa aberto nele.
+ */
+export async function enviarResumosDoDia(db: Banco, dia: string = hojeNaLoja()): Promise<number> {
+  const hoje = dia === hojeNaLoja();
   const unidades = (
-    await sql<{ unidade_id: number }>`SELECT DISTINCT unidade_id FROM caixa_sessao WHERE fechada_em IS NULL
-      OR fechada_em >= (${dia}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'`.execute(db)
+    await sql<{ unidade_id: number }>`SELECT DISTINCT unidade_id FROM caixa_sessao WHERE aberta_em < (${dia}::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo'
+      AND (fechada_em IS NULL OR fechada_em >= (${dia}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo')`.execute(db)
   ).rows;
   let enviados = 0;
   for (const { unidade_id } of unidades) {
     // Decisão 0069: os sócios recebem tudo; a gerência e o administrador, sem o dinheiro em espécie enquanto algum caixa
     // do dia espera a recontagem dos envelopes (H8).
-    const completo = textoDoResumo(await montarResumoDoDia(db, unidade_id, dia));
-    const semEspecie = textoDoResumo(await montarResumoDoDia(db, unidade_id, dia, { esconder: true }));
+    const completo = textoDoResumo(await montarResumoDoDia(db, unidade_id, dia), hoje);
+    const semEspecie = textoDoResumo(await montarResumoDoDia(db, unidade_id, dia, { esconder: true }), hoje);
     const ok = await db.transaction().execute(async (trx) => {
       const v = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES ('resumo_do_dia', ${`${unidade_id}:${dia}`}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
       if (!v.rows.length) return false;
       const alerta = { unidadeId: unidade_id, tipo: "caixa.resumo_do_dia", prioridade: "informativo" as const, dados: { dia } };
-      if (completo === semEspecie) await criarAlerta(trx, { ...alerta, paraCargos: ["gerente_geral", "gerente", "dono", "administrador"], texto: completo });
+      if (completo === semEspecie) await criarAlerta(trx, { ...alerta, paraCargos: PARA_A_GERENCIA, texto: completo });
       else {
         await criarAlerta(trx, { ...alerta, paraCargos: paraQuemVeTudo, texto: completo });
         await criarAlerta(trx, { ...alerta, paraCargos: paraQuemNaoVeTudo, texto: semEspecie });

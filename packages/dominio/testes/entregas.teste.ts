@@ -452,6 +452,76 @@ describe("expedição no caixa e aplicativo do motoboy (E29 parte 1, decisão 00
     expect((await erroDe(passoNaEntrega(db, motoboy, { entregaId: e.entregas[0]!.entregaId, passo: "entregue", ...TOQUE() }))).message).toMatch(/cancelou/);
     expect(await naFila(p.pedidoId)).toBeUndefined();
   });
+
+  it("Minhas entregas: a janela de 12 h é pela hora em que a saída foi criada; fora dela só a entrega em andamento; endereço e telefone só do que falta entregar", { timeout: 60_000 }, async () => {
+    const m = await pessoa("motoboy");
+    const saida = async (quantos: number, ate: "recebida" | "aceita" | "na_rua" = "na_rua") => {
+      const pedidos = [];
+      for (let i = 0; i < quantos; i++) pedidos.push(await pedidoNoCaixa());
+      const { saidaId } = await montarSaida(db, caixa, { motoboyId: m.usuarioId, pedidoIds: pedidos.map((p) => p.pedidoId) });
+      if (ate !== "recebida") await aceitarSaida(db, m, { saidaId });
+      if (ate === "na_rua") await sairComASaida(db, m, { saidaId });
+      const entregas = [];
+      for (const p of pedidos) entregas.push({ ...p, entregaId: await entregaDe(p.pedidoId) });
+      return { saidaId, entregas };
+    };
+    /** A saída "de ontem": só o teste muda a hora dela (o gatilho de só inserção fica desligado o mínimo, nesta transação). */
+    const envelhecer = (saidaId: number, horas: number) =>
+      db.transaction().execute(async (trx) => {
+        await sql`ALTER TABLE entrega_saida DISABLE TRIGGER entrega_saida_imutavel`.execute(trx);
+        await sql`UPDATE entrega_saida SET criada_em = criada_em - make_interval(hours => ${horas}) WHERE id = ${saidaId}`.execute(trx);
+        await sql`ALTER TABLE entrega_saida ENABLE TRIGGER entrega_saida_imutavel`.execute(trx);
+      });
+    const cancelar = (pedidoId: number) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+
+    const velhaNaRua = await saida(2); // uma entregue e a outra ainda na rua
+    await entregar(m, velhaNaRua.entregas[0]!.entregaId);
+    const velhaRecebida = await saida(1, "recebida");
+    const velhaEntregueAgora = await saida(1);
+    await entregar(m, velhaEntregueAgora.entregas[0]!.entregaId);
+    const velhaCancelada = await saida(1);
+    await cancelar(velhaCancelada.entregas[0]!.pedidoId);
+    const velhaNaoEntregue = await saida(1); // o pedido continua aberto (volta ao caixa), a entrega terminou
+    await passoNaEntrega(db, m, { entregaId: velhaNaoEntregue.entregas[0]!.entregaId, passo: "nao_entregue", motivo: "ausente", chave: randomUUID() });
+    for (const x of [velhaNaRua, velhaRecebida, velhaEntregueAgora, velhaCancelada, velhaNaoEntregue]) await envelhecer(x.saidaId, 13);
+
+    const novaCancelada = await saida(1);
+    await cancelar(novaCancelada.entregas[0]!.pedidoId);
+    const novaTirada = await saida(1, "aceita");
+    await tirarDoMotoboy(db, caixa, { entregaId: novaTirada.entregas[0]!.entregaId });
+    const novaEntregue = await saida(1);
+    await entregar(m, novaEntregue.entregas[0]!.entregaId);
+    await envelhecer(novaEntregue.saidaId, 11); // quase no fim da janela: ainda aparece
+
+    const retrato = async (banco: Banco = db) =>
+      (await minhasEntregas(banco, m)).saidas.map((x) => [x.saidaId, x.situacao, x.entregas.map((e) => [e.entregaId, e.ordem, e.situacao, e.telefone, ...Object.values(e.endereco)])]);
+    const COMPLETO = [ENDERECO.rua, ENDERECO.numero, ENDERECO.complemento, ENDERECO.referencia, NOME_DO_BAIRRO];
+    const MINIMO = [null, "", "", null, null, NOME_DO_BAIRRO];
+    const esperado = [
+      [velhaNaRua.saidaId, "na_rua", [[velhaNaRua.entregas[1]!.entregaId, 2, "saiu", velhaNaRua.entregas[1]!.telefone, ...COMPLETO]]],
+      [velhaRecebida.saidaId, "recebida", [[velhaRecebida.entregas[0]!.entregaId, 1, "recebida", null, ...COMPLETO]]],
+      [novaEntregue.saidaId, "terminada", [[novaEntregue.entregas[0]!.entregaId, 1, "entregue", ...MINIMO]]],
+      [novaTirada.saidaId, "terminada", [[novaTirada.entregas[0]!.entregaId, 1, "tirada", ...MINIMO]]],
+      [novaCancelada.saidaId, "terminada", [[novaCancelada.entregas[0]!.entregaId, 1, "cancelada", ...MINIMO]]],
+    ];
+    expect(await retrato()).toEqual(esperado);
+
+    // A saída de outra loja (a mesma pessoa pode ser motoboy das duas) não aparece: nem a nova, nem a velha em andamento.
+    await expect(
+      db.transaction().execute(async (trx) => {
+        const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Outra loja")} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(trx)).rows[0]!.id;
+        await sql`ALTER TABLE entrega_saida DISABLE TRIGGER entrega_saida_imutavel`.execute(trx);
+        await sql`UPDATE entrega_saida SET unidade_id = ${outra} WHERE id IN (${novaEntregue.saidaId}, ${velhaRecebida.saidaId})`.execute(trx);
+        expect(await retrato(trx)).toEqual(esperado.filter((x) => x[0] !== novaEntregue.saidaId && x[0] !== velhaRecebida.saidaId));
+        throw new Error("desfazer o teste");
+      }),
+    ).rejects.toThrow("desfazer o teste");
+
+    // Nada fica na fila dos outros testes.
+    await entregar(m, velhaNaRua.entregas[1]!.entregaId);
+    await tirarDoMotoboy(db, caixa, { entregaId: velhaRecebida.entregas[0]!.entregaId });
+    for (const x of [velhaRecebida, velhaNaoEntregue, novaTirada]) await terminar(x.entregas[0]!.pedidoId);
+  });
 });
 
 describe("o banco confere sozinho (migração 0099), mesmo sem passar pelo domínio", () => {

@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Banco } from "@erp/banco";
 import { atorDaSessao, CARGOS_COM_SEGUNDO_FATOR, confirmarSegundoFator, cpfFicticio, criarUsuario, darCargo, entrar, ErroDeRegra, exigeSegundoFator, exigir, iniciarSegundoFator, NOME_DO_CARGO, QUEM_TEM_SEGUNDO_FATOR } from "../src/index";
-import { atorDoCargo, bancoDeTeste, codigoAgora, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, cargoDeDadoAntigo, codigoAgora, prepararDados } from "./apoio";
 
 let db: Banco;
 let unidadeId: number;
@@ -68,7 +68,9 @@ describe("segundo fator do financeiro e do contador (decisão 0041, item 9)", ()
   for (const [primeiro, comCodigo] of [["caixa", "contador"], ["motoboy", "contador"], ["gerente", "financeiro"]] as const) {
     it(`vale mesmo agindo com outro cargo: ${primeiro} que também é ${comCodigo} entra como ${primeiro} e precisa do código`, async () => {
       const p = await novaPessoa(primeiro);
-      await darCargo(db, await atorDoCargo(db, "administrador"), p.id, { cargo: comCodigo });
+      // O contador com outro cargo é dado antigo: desde 26/12/2026 o darCargo recusa (decisão 0041, item 9).
+      if (comCodigo === "contador") await cargoDeDadoAntigo(db, p.id, comCodigo, (await atorDoCargo(db, "administrador")).usuarioId);
+      else await darCargo(db, await atorDoCargo(db, "administrador"), p.id, { cargo: comCodigo });
       const a = (await entrar(db, { login: p.login, senha: SENHA }, origem)).ator;
       expect(a.cargoAtivo).toBe(primeiro);
       expect(exigeSegundoFator([a.cargoAtivo!])).toBe(false);

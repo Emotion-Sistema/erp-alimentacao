@@ -8,10 +8,6 @@
 /** As chaves do Clube (só de inserção no banco; sem linha, desligada). */
 export const CHAVES_DO_CLUBE = ["campanhas", "aviso_vencimento"] as const;
 export type ChaveDoClube = (typeof CHAVES_DO_CLUBE)[number];
-export const NOME_DA_CHAVE: Readonly<Record<ChaveDoClube, string>> = {
-  campanhas: "Campanhas do Clube",
-  aviso_vencimento: "Aviso antes de vencer os pontos",
-};
 
 /**
  * H39 (aviso antes de vencer): depende da pergunta 15 ao jurídico. Enquanto `false`, a gestão nem tenta ligar (e o banco

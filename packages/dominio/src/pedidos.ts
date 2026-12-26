@@ -14,10 +14,10 @@ import { sql, type Banco } from "@erp/banco";
 import { type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { auditar } from "./auditoria";
-import { consumirNaTransacao, motorDoEstoque, type ItemDoConsumo } from "./estoque";
-import { q4DaFracao, q4DoBanco, textoQ4 } from "./estoque-comum";
-import { reservadoAtivo, reservadoPelaLojaOnline } from "./estoque-reserva-saldo";
-import { impedimentoDeVenda, margemOnlineDoItem } from "./disponibilidade";
+import { consumirNaTransacao, motorDoEstoque, quantoHaParaVenda, type ItemDoConsumo } from "./estoque";
+import { q4DaFracao, textoQ4 } from "./estoque-comum";
+import { fotoParaVenda } from "./estoque-reserva-saldo";
+import { impedimentoDeVenda } from "./disponibilidade";
 import { criarAlerta, criarAviso } from "./avisos";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
@@ -527,7 +527,8 @@ async function enviarNaTransacao(
   d: z.infer<typeof esquemaEnviar>,
   liberadoPor: { id: number; nome: string; cargo: string } | null,
 ): Promise<ResultadoDoEnvio> {
-  return db.transaction().execute((trx) => enviarRodadaNaTrx(trx, quem, d, liberadoPor));
+  // Só o envio da comanda recusa cedo, sem travar, quando não há saldo (decisão 0027, "recusa cedo do estoque").
+  return db.transaction().execute((trx) => enviarRodadaNaTrx(trx, quem, d, liberadoPor, { recusarSemTravar: true }));
 }
 
 export type DadosDoEnvio = z.infer<typeof esquemaEnviar>;
@@ -535,12 +536,16 @@ export type DadosDoEnvio = z.infer<typeof esquemaEnviar>;
 /**
  * O envio da rodada dentro de uma transação já aberta: a confirmação do pagamento online (decisão 0057) libera o pedido
  * na MESMA transação do Pago. Quem chama trava o que precisar antes (na mesma ordem: pedido primeiro).
+ * `recusarSemTravar` (só o envio da comanda liga): sem saldo, recusa antes de esperar a trava do estoque. Nunca vale
+ * com liberação do supervisor nem com reserva própria da rodada; a confirmação do pagamento online NÃO liga (ali uma
+ * recusa vira devolução do dinheiro de um pedido já pago).
  */
 export async function enviarRodadaNaTrx(
   trx: Banco,
   quem: Ator & { unidadeId: number },
   d: DadosDoEnvio,
   liberadoPor: { id: number; nome: string; cargo: string } | null,
+  opcoes: { recusarSemTravar?: boolean } = {},
 ): Promise<ResultadoDoEnvio> {
   {
     const p = await travarPedido(trx, quem, d.pedidoId).catch(async (e: unknown) => {
@@ -610,6 +615,8 @@ export async function enviarRodadaNaTrx(
           motivo: "venda",
           mostrarSaldo: pode(quem.cargoAtivo, "estoque.desfazer"),
           permitirFalta: liberadoPor !== null,
+          // Recusa cedo só sem liberação e sem reserva própria (a reserva já segura o saldo desta rodada).
+          recusarSemTravar: opcoes.recusarSemTravar === true && liberadoPor === null && !reserva,
           // Delivery sem reserva própria (expirou, ou pagamento na entrega): a margem vale aqui também.
           reservas: { exceto: reserva?.id ?? null, margemOnline: p.canal === "delivery" && !reserva },
         });
@@ -937,37 +944,50 @@ export async function reservarRodadaNaTrx(
   if (impede) throw new ErroDeRegra("conflito", `Não dá para reservar: ${impede}`);
   const m = motorDoEstoque;
   const ids = await m.garantirItens(trx, paraBaixar);
-  // Mesma ordem de travas da baixa (pedido, rodada, itens do estoque por id): sem impasse.
-  const travados = await m.travarItens(trx, ids);
-  const somas = new Map<string, { itemId: number; area: AreaEstoque; q: bigint }>();
-  paraBaixar.forEach((x, k) => {
-    const area = x.area ?? travados.get(ids[k]!)!.areaPadrao;
-    const ch = `${ids[k]}:${area}`;
-    const q = q4DaFracao(x.quantidade as Fracao);
-    const atual = somas.get(ch);
-    if (atual) atual.q += q;
-    else somas.set(ch, { itemId: ids[k]!, area, q });
-  });
   const mostrar = pode(quem.cargoAtivo, "estoque.desfazer");
-  const faltam: string[] = [];
-  const linhas = [...somas.values()].filter((x) => x.q > 0n).sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
-  for (const x of linhas) {
-    // Delivery segura a margem de segurança do item (RC-09; decisão 0033).
-    const margem = p.canal === "delivery" ? await margemOnlineDoItem(trx, x.itemId) : 0n;
-    const bruto = await livreParaVenda(trx, x.itemId, x.area);
-    const livre = bruto > margem ? bruto - margem : 0n;
-    let teto = opcoes.porcentoDoLivre !== undefined ? (livre * BigInt(opcoes.porcentoDoLivre)) / 100n : livre;
-    if (opcoes.porcentoGeralDoLivre !== undefined) {
-      const online = await reservadoPelaLojaOnline(trx, x.itemId, x.area);
-      const semOnline = bruto + online > margem ? bruto + online - margem : 0n;
-      const geral = (semOnline * BigInt(opcoes.porcentoGeralDoLivre)) / 100n - online;
-      if (geral < teto) teto = geral > 0n ? geral : 0n;
+  // O que falta, com os itens lidos (sem trava) ou travados: a MESMA conta nas duas vezes.
+  const conferir = async (itensDoEstoque: Map<number, { areaPadrao: AreaEstoque; nome: string; unidade: string }>, cedo: boolean) => {
+    const somas = new Map<string, { itemId: number; area: AreaEstoque; q: bigint }>();
+    paraBaixar.forEach((x, k) => {
+      const area = x.area ?? itensDoEstoque.get(ids[k]!)!.areaPadrao;
+      const ch = `${ids[k]}:${area}`;
+      const q = q4DaFracao(x.quantidade as Fracao);
+      const atual = somas.get(ch);
+      if (atual) atual.q += q;
+      else somas.set(ch, { itemId: ids[k]!, area, q });
+    });
+    const faltam: string[] = [];
+    const linhas = [...somas.values()].filter((x) => x.q > 0n).sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
+    for (const x of linhas) {
+      // Uma leitura só por item e área (o livre, o reservado, a margem e o reservado online no mesmo instante): sem a
+      // trava, leituras separadas podiam juntar o antes e o depois de uma gravação de outra conexão.
+      // Delivery segura a margem de segurança do item (RC-09; decisão 0033).
+      const f = await fotoParaVenda(trx, x.itemId, x.area, { margem: p.canal === "delivery", online: opcoes.porcentoGeralDoLivre !== undefined, cedo });
+      const margem = f.margem;
+      // Livre para venda (L = F - B - R): em uso + guardado sem bloqueio nem vencido, menos o reservado ativo.
+      const bruto = quantoHaParaVenda(f.livre, f.reservado, 0n);
+      const livre = quantoHaParaVenda(bruto, 0n, margem);
+      let teto = opcoes.porcentoDoLivre !== undefined ? (livre * BigInt(opcoes.porcentoDoLivre)) / 100n : livre;
+      if (opcoes.porcentoGeralDoLivre !== undefined) {
+        const online = f.reservadoOnline;
+        const semOnline = quantoHaParaVenda(bruto + online, 0n, margem);
+        const geral = (semOnline * BigInt(opcoes.porcentoGeralDoLivre)) / 100n - online;
+        if (geral < teto) teto = geral > 0n ? geral : 0n;
+      }
+      if (teto < x.q) {
+        const it = itensDoEstoque.get(x.itemId)!;
+        faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(teto)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);
+      }
     }
-    if (teto < x.q) {
-      const it = travados.get(x.itemId)!;
-      faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(teto)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);
-    }
-  }
+    return { linhas, faltam };
+  };
+  // Recusa cedo, sem travar (decisão 0027, "recusa cedo do estoque"): sem saldo, não entra na fila da trava dos itens.
+  // A reserva nunca roda na confirmação do pagamento online, e quem chama já conferiu que a rodada não tem reserva ativa.
+  const cedo = await conferir(await m.lerItens(trx, ids), true);
+  if (cedo.faltam.length) return { faltam: cedo.faltam };
+  // Mesma ordem de travas da baixa (pedido, rodada, itens do estoque por id): sem impasse. Com a trava, confere de novo
+  // (a que vale: outro pedido pode ter levado o saldo entre a leitura e a trava).
+  const { linhas, faltam } = await conferir(await m.travarItens(trx, ids), false);
   if (faltam.length) return { faltam };
   const r = (
     await sql<{ id: number; expira_em: Date }>`
@@ -977,16 +997,6 @@ export async function reservarRodadaNaTrx(
   for (const x of linhas)
     await sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${r.id}, ${x.itemId}, ${x.area}, ${textoQ4(x.q)}::numeric)`.execute(trx);
   return { reservaId: r.id, expiraEm: r.expira_em };
-}
-
-/** Livre para venda (L = F - B - R): em uso + guardado sem bloqueio nem vencido, menos o reservado ativo. */
-async function livreParaVenda(trx: Banco, itemId: number, area: AreaEstoque): Promise<bigint> {
-  const r = await sql<{ q: string }>`
-    SELECT coalesce(sum(s.quantidade), 0)::text AS q FROM estoque_saldo s JOIN estoque_lote l ON l.id = s.lote_id
-    WHERE s.item_id = ${itemId} AND s.area = ${area} AND s.local IN ('em_uso', 'guardado') AND NOT s.bloqueado AND s.quantidade > 0
-      AND NOT coalesce(l.validade < hoje_na_loja(), false)`.execute(trx);
-  const livre = q4DoBanco(r.rows[0]!.q) - (await reservadoAtivo(trx, itemId, area));
-  return livre > 0n ? livre : 0n;
 }
 
 /** Solta a reserva ativa da rodada (desistiu, pagamento recusado). Sem reserva ativa: nada muda. */

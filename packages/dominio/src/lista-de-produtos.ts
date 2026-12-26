@@ -36,6 +36,7 @@ import {
 import { pode } from "./permissoes";
 import { gravarProdutoNaTransacao, listarProdutos, traduzirErroDoProduto, validarDadosDoProduto, type Produto } from "./produtos";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./lista-de-produtos-comum";
 
@@ -134,12 +135,6 @@ const esquemaEmMassa = z
   .refine((d) => (d.acao === "mudar_categoria") === (d.categoriaId !== undefined), "Escolha a categoria (só para mudar de categoria).");
 
 const esquemaDesfazer = z.object({ lote: z.uuid({ error: "Ação não encontrada." }) }, { error: "Ação não encontrada." }).strict();
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 /** Lugar (1 = primeiro) de cada produto ATIVO na categoria dele, na ordem do cardápio (a de `reposicionar`). */
 async function lugaresNaCategoria(trx: Banco, ids: number[]): Promise<Map<number, number>> {

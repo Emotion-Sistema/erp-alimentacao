@@ -37,6 +37,7 @@ import {
   tratarAvisoPix,
   verPedidoOnline,
   atorDaLojaOnline,
+  atorDoTotemTecnico,
   cancelarItemEnviado,
   escolherComoReceber,
   pedidosNaFaixa,
@@ -243,6 +244,12 @@ describe("entrega com taxa e a nota fiscal (decisão 0048, ponto do delivery onl
       const nota = (await sql<{ total: number; entrega: number }>`
         SELECT total_centavos AS total, (venda ->> 'entregaCentavos')::int AS entrega FROM fiscal_documento WHERE pedido_id = ${x.pedido}`.execute(db)).rows;
       expect(nota).toEqual([{ total: 5500, entrega: 500 }]);
+      const venda = (await sql<{ v: unknown }>`SELECT venda AS v FROM fiscal_documento WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.v;
+      expect(venda).toEqual({
+        itens: [{ produtoId: b.prato, produto: conta.linhas[0]!.produto, quantidade: 2, unitarioCentavos: 2500, totalCentavos: 5000, descontoCentavos: 0 }],
+        itensCentavos: 5000, descontoCentavos: 0, descontoTipo: null, descontoForaDosItensCentavos: 0, servicoCentavos: 0, entregaCentavos: 500, totalCentavos: 5500,
+        pagamentos: [{ forma: "pix", valorCentavos: 5500 }],
+      });
       // O contato do pedido (o único dado pessoal), com o endereço da entrega.
       const contato = (await sql<{ telefone: string; endereco: { rua: string } }>`
         SELECT k.telefone, k.endereco FROM loja_pedido_contato k JOIN loja_pedido o ON o.id = k.loja_pedido_id WHERE o.pedido_id = ${x.pedido}`.execute(db)).rows[0]!;
@@ -448,6 +455,29 @@ describe("expirou ou o provedor falhou: nada cobrado, a reserva solta e o carrin
     expect((await doCarrinho(c3.chave)).estado).toBe("falhou");
     expect(await efeitos(z!.pedido)).toMatchObject({ baixas: 0, cancelado: 1 });
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+});
+
+describe("o autor técnico (o pedido online e o do totem): sem sessão, só o cargo de atendente e a unidade do pedido", () => {
+  it.each([
+    ["sistema.loja_online", atorDaLojaOnline],
+    ["sistema.totem", atorDoTotemTecnico],
+  ] as const)("%s: campo a campo", async (login, montar) => {
+    const u = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM usuario WHERE login = ${login}`.execute(db)).rows[0]!;
+    expect(await montar(db, gerente.unidadeId!)).toStrictEqual({
+      usuarioId: u.id,
+      nome: u.nome,
+      login,
+      cargos: ["atendente"],
+      cargoAtivo: "atendente",
+      unidadeId: gerente.unidadeId,
+      sessaoId: null,
+      estacaoId: null,
+      segundoFator: "nao_exige",
+      segundoFatorConfigurado: false,
+      codigoConfirmado: false,
+      ip: null,
+    });
   });
 });
 

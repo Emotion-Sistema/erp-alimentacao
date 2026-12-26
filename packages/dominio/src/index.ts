@@ -3,12 +3,17 @@ export * from "./erros";
 export * from "./auditoria";
 export * from "./senha";
 export * from "./sessao";
+export * from "./entrada-limite";
 export * from "./segundo-fator";
 export * from "./estacao";
 export * from "./usuarios";
 export {
   horasDaQuarentenaDoSocio,
   avisarBloqueioDoLogin,
+  avisarBloqueioDoSegundoFator,
+  OPERACAO_SEGUNDO_FATOR_BLOQUEADO,
+  OPERACAO_SEGUNDO_FATOR_TETO_DO_DIA,
+  OPERACAO_LOGIN_BLOQUEADO_DE_FORA,
   MINUTOS_DO_AGRUPAMENTO_DA_RECUSA,
   MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO,
   OPERACAO_LOGIN_BLOQUEADO,
@@ -116,6 +121,7 @@ export * from "./mesa-qr";
 export * from "./producao-telas";
 export * from "./retiradas";
 export * from "./pedidos-historico";
+export * from "./pedido-origem";
 export * from "./estimativa";
 export * from "./caixa-comum";
 export * from "./caixa";

@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   ErroDeRegra,
   SENHA_DE_TESTE,
@@ -159,9 +159,19 @@ describe("sangria e suprimento", () => {
     // Suprimento não tem envelope.
     await lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 10000, motivo: "Troco", autorizacao: sup, chave: ch() });
     const d = { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() };
-    await Promise.all([lancarMovimentoDoCaixa(db, caixa, d), lancarMovimentoDoCaixa(db, caixa, d)]);
+    const juntos = await Promise.all([lancarMovimentoDoCaixa(db, caixa, d), lancarMovimentoDoCaixa(db, caixa, d)]);
+    // Um lançou, o outro diz que já estava lançado (e depois também).
+    expect(juntos.filter((x) => x.repetido)).toHaveLength(1);
+    expect((await lancarMovimentoDoCaixa(db, caixa, d)).repetido).toBe(true);
     const s = await situacaoDoCaixa(db, caixa);
     expect(s.sessao!.movimentos).toHaveLength(3);
+    // A mesma chave com outro valor não diz "lançado" para o que não entrou (a resposta se perdeu e a pessoa mudou o valor).
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { ...d, valorCentavos: 3001 }))).message).toMatch(/já tinha entrado, com outro valor ou motivo/);
+    // Nem com outro motivo.
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { ...d, motivo: "Outro motivo" }))).message).toMatch(/já tinha entrado, com outro valor ou motivo/);
+    // Nem com outro tipo.
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, chave: d.chave }))).message).toMatch(/Chave já usada/);
+    expect((await situacaoDoCaixa(db, caixa)).sessao!.movimentos).toHaveLength(3);
     // Sem caixa aberto não lança.
     expect((await erroDe(lancarMovimentoDoCaixa(db, await novoCaixa(), { ...d, chave: ch() }))).message).toMatch(/Abra o caixa/);
   });
@@ -280,6 +290,58 @@ describe("concorrência, chaves e outra loja", () => {
     expect(a.rows[0]!.n).toBe("1");
   });
 
+  it("repetir a chave com outro conteúdo não responde feito: abertura (terminal, troco) e fechamento (contagem, troco, envelope)", async () => {
+    const caixa = await novoCaixa();
+    const t = await novoTerminal();
+    const abertura = { terminalId: t, fundo: { "1000": 3 }, checklist: await lista(caixa), chave: ch() };
+    const { sessao } = await abrirCaixa(db, caixa, abertura);
+    for (const mudou of [{ fundo: { "1000": 4 } }, { fundo: { "5000": 1 } }, { fundo: { "500": 6 } }, { terminalId: await novoTerminal() }])
+      expect((await erroDe(abrirCaixa(db, caixa, { ...abertura, ...mudou }))).message, JSON.stringify(mudou)).toMatch(/já tinha sido aberto na primeira tentativa/);
+    // Igual (com a cédula zerada escrita): a mesma sessão.
+    expect((await abrirCaixa(db, caixa, { ...abertura, fundo: { "1000": 3, "500": 0 } })).sessao!.id).toBe(sessao!.id);
+
+    const num = env();
+    const fechamento = { contado: { "1000": 3, "500": 2 }, deixado: { "1000": 1 }, envelope: num, chave: ch() };
+    const mudancas = [
+      { contado: { "1000": 4, "500": 2 } }, // recontou
+      { contado: { "1000": 4 } }, // o mesmo total, em outras cédulas
+      { deixado: { "1000": 2 } },
+      { envelope: env() },
+    ];
+    await fecharCaixa(db, caixa, fechamento);
+    for (const m of mudancas) {
+      const erro = await erroDe(fecharCaixa(db, caixa, { ...fechamento, ...m }));
+      expect(erro.message, JSON.stringify(m)).toMatch(/já tinha sido fechado na primeira tentativa/);
+      // Contagem cega: nenhum valor na recusa.
+      expect(erro.message).not.toMatch(/R\$|\d/);
+    }
+    // Igual (o envelope em minúsculas é o mesmo): o mesmo fechamento.
+    expect((await fecharCaixa(db, caixa, { ...fechamento, envelope: num.toLowerCase() })).sessaoId).toBe(sessao!.id);
+    expect((await sql<{ contado: unknown }>`SELECT contado_detalhe AS contado FROM caixa_fechamento WHERE sessao_id = ${sessao!.id}`.execute(db)).rows).toEqual([{ contado: { "1000": 3, "500": 2 } }]);
+  });
+
+  it("a chave de um lançamento não vale no turno seguinte: o suprimento de verdade não some", async () => {
+    const caixa = await novoCaixa();
+    const t = await novoTerminal();
+    await abrir(caixa, t, { "1000": 3 });
+    const d = { tipo: "suprimento", valorCentavos: 7000, motivo: "Moedas", autorizacao: sup, chave: ch() };
+    await lancarMovimentoDoCaixa(db, caixa, d);
+    await fecharCaixa(db, caixa, { contado: { "1000": 3 }, deixado: { "1000": 3 }, chave: ch() });
+    await abrir(caixa, t, { "1000": 3 });
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, d))).message).toMatch(/turno passado.*nada foi lançado neste/);
+    expect((await situacaoDoCaixa(db, caixa)).sessao!.movimentos).toHaveLength(0);
+    expect((await lancarMovimentoDoCaixa(db, caixa, { ...d, chave: ch() })).sessao!.movimentos).toHaveLength(1);
+  });
+
+  it("duas contagens diferentes com a mesma chave, ao mesmo tempo: uma fecha e a outra é recusada", async () => {
+    const caixa = await novoCaixa();
+    await abrir(caixa, await novoTerminal(), { "1000": 3 });
+    const chave = ch();
+    const r = await Promise.allSettled([3, 4].map((n) => fecharCaixa(db, caixa, { contado: { "1000": n }, deixado: { "1000": n }, chave })));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect((r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason.message).toMatch(/já tinha sido fechado na primeira tentativa/);
+  });
+
   it("a chave de outra pessoa não vale para abrir, lançar nem fechar", async () => {
     const [c1, c2] = [await novoCaixa(), await novoCaixa()];
     const k = ch();
@@ -304,6 +366,31 @@ describe("concorrência, chaves e outra loja", () => {
     await abrir(caixa, await novoTerminal(), { "5000": 1 });
     const e = await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 100, motivo: "Cofre", autorizacao: { login, senha: SENHA_DE_TESTE }, envelope: env(), chave: ch() }));
     expect(e.message).toMatch(/Só o supervisor ou o gerente desta loja/);
+  });
+});
+
+describe("o primeiro terminal da loja", () => {
+  // Duas telas do caixa abertas juntas pela primeira vez (loja sem terminal): uma criava o "Caixa 1" e a outra devolvia a
+  // lista vazia que tinha lido antes ("nenhum terminal"). Visto no teste de tela clube-comanda (CI do PR 516); numa
+  // repetição, 2 em 60. Várias telas ao mesmo tempo, em lojas novas: todas veem o mesmo Caixa 1, criado uma vez só.
+  it("várias telas do caixa ao mesmo tempo, numa loja sem terminal: todas veem o Caixa 1, criado uma vez só", async () => {
+    const bancos = [criarBanco(urlDoBancoDeTeste(), 4), criarBanco(urlDoBancoDeTeste(), 4)];
+    try {
+      const empresa = (await sql<{ id: number }>`SELECT id FROM empresa LIMIT 1`.execute(db)).rows[0]!.id;
+      for (let volta = 0; volta < 5; volta++) {
+        const loja = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) VALUES (${empresa}, ${`Loja sem terminal ${sufixo} ${volta}`}) RETURNING id`.execute(db)).rows[0]!.id;
+        const login = `cx.primeiro.${sufixo}.${volta}`;
+        const u = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa primeiro ${sufixo} ${volta}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+        await sql`UPDATE usuario_perfil SET unidade_id = ${loja} WHERE usuario_id = ${u.id}`.execute(db);
+        const quem = await atorDoCargo(db, "caixa", login);
+        expect(quem.unidadeId).toBe(loja);
+        const telas = await Promise.all(Array.from({ length: 16 }, (_, i) => situacaoDoCaixa(bancos[i % bancos.length]!, quem)));
+        expect(telas.map((t) => t.terminais.map((x) => x.nome)), `volta ${volta}`).toEqual(telas.map(() => ["Caixa 1"]));
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM caixa_terminal WHERE unidade_id = ${loja}`.execute(db)).rows[0]!.n).toBe(1);
+      }
+    } finally {
+      for (const b of bancos) await b.destroy();
+    }
   });
 });
 

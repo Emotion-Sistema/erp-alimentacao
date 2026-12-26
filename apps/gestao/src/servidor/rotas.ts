@@ -255,6 +255,8 @@ import {
   conferirPixAntesDeFechar,
   gerarCobrancaPix,
   limitarRequisicoes,
+  DIAS_DO_APARELHO,
+  registrarAparelhoConhecido,
   pixNoCaixa,
   provedorPixDoAmbiente,
   simularPagamentoPix,
@@ -274,14 +276,15 @@ import {
   type ProvedorCartao,
 } from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
-import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
+import { relatorioDosTempos, filaDaTelaComGargalo, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { aceitarSaida, liberarCodigo, minhasEntregas, montarSaida, passoNaEntrega, sairComASaida, tirarDoMotoboy, verExpedicao } from "@erp/dominio";
 import { aPagarAosMotoboys, fecharPrestacao, previaDaPrestacao, registrarAjusteDaPrestacao, salvarRegraDoMotoboy, verPrestacoes, verRegraDoMotoboy } from "@erp/dominio";
 import { decidirPagarNaEntrega, dinheiroDosClientes, liberarPagarNaEntrega, paraDecidirDoPagarNaEntrega, receberDoMotoboy, registrarFaltaDoMotoboy, suspensoesDoPagarNaEntrega } from "@erp/dominio";
-import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
+import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
   cookieApagado,
+  cookieAparelho,
   cookieEstacao,
   cookieSessao,
   corpoJson,
@@ -293,7 +296,9 @@ import {
   respostaDeErro,
   tokenDaEstacao,
   tokenDaRequisicao,
+  tokenDoAparelho,
 } from "./http";
+import { fusivelGeral, limitarEntrada, limitarEstacao, limitarSegundoFator } from "./limites";
 
 export type Parametros = Record<string, string>;
 type Manipulador = (req: Request) => Promise<Response>;
@@ -310,6 +315,9 @@ const ator = (req: Request) => atorDaSessao(obterBanco(), tokenDaRequisicao(req)
 async function protegido(req: Request, fn: () => Promise<Response>): Promise<Response> {
   try {
     if (req.method !== "GET") conferirOrigem(req);
+    // Fusível largo por endereço em todas as rotas (Portão 3, A1), antes de qualquer trabalho.
+    // Quem entrou conta pela sessão, estação ou aparelho; só quem não entrou conta pelo endereço (revisão do PR 467, ALTO).
+    await fusivelGeral(obterBanco(), ipDaRequisicao(req), { sessao: tokenDaRequisicao(req), estacao: tokenDaEstacao(req), aparelho: tokenDoAparelho(req) });
     return await fn();
   } catch (e) {
     return respostaDeErro(e);
@@ -333,6 +341,34 @@ function idDe(p: Parametros): number {
   return n;
 }
 
+/** Id que vem no endereço (?id=). Ausente ou torto vira -1, que o domínio recusa depois de conferir quem pede. */
+function idDaUrl(req: Request, nome: string): number {
+  const v = new URL(req.url).searchParams.get(nome) ?? "";
+  return /^[0-9]{1,10}$/.test(v) ? Number(v) : -1;
+}
+
+/** Consulta que também grava (ou conta num limite): só vale vinda do próprio aplicativo, nunca aberta por outro site. */
+function recusarOutroSite(req: Request): void {
+  if (req.headers.get("sec-fetch-site") === "cross-site") throw new ErroDeRegra("sem_permissao", "Origem não permitida.");
+}
+
+/** Uma foto guardada pelo sistema: só imagem, sem o navegador adivinhar o tipo nem executar nada. */
+function respostaDeFoto(conteudo: Uint8Array, tipo: string, guardar: { "cache-control": string; etag?: string }): Response {
+  return new Response(new Uint8Array(conteudo), {
+    status: 200,
+    headers: {
+      "content-type": tipo,
+      "content-length": String(conteudo.length),
+      ...guardar,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "content-disposition": "inline",
+    },
+  });
+}
+/** Foto que nunca muda (trocar cria outra): fica guardada no aparelho da pessoa, nunca em cache compartilhado. */
+const fotoQueNaoMuda = (marca: string) => ({ "cache-control": "private, max-age=31536000, immutable", etag: `"${marca}"` });
+
 /** O que a tela precisa saber de quem entrou (nunca hash nem segredo). */
 function resumo(a: Ator) {
   return {
@@ -352,12 +388,33 @@ function resumo(a: Ator) {
 
 // ---------- sessão ----------
 
+/**
+ * Liga o aparelho à pessoa e grava (ou renova) o cookie. Acima do teto de aparelhos novos por dia (revisão do PR 467, 3ª
+ * rodada), nada é gravado: a entrada funciona, e o cookie que veio (se veio) continua como estava.
+ */
+async function gravarAparelho(resposta: Response, db: Banco, usuarioId: number, aparelhoVindo: string | null): Promise<void> {
+  const token = await registrarAparelhoConhecido(db, usuarioId, aparelhoVindo);
+  if (token) resposta.headers.append("set-cookie", cookieAparelho(token, DIAS_DO_APARELHO));
+}
+
+/** Corpo da entrada: login (100), senha (200) e, na troca da provisória, a senha nova (200), com folga para acentos. */
+export const CORPO_DA_ENTRADA_BYTES = 4 * 1024;
+/**
+ * Entrar (a porta pública da gestão; Portão 3, A1 e A2): o limite por endereço (ou por aparelho conhecido) é contado ANTES
+ * de ler o corpo e de conferir a senha; o corpo tem teto pequeno. A entrada COMPLETA (sem segundo fator pendente) liga o
+ * aparelho à pessoa e grava (ou renova) o cookie do aparelho conhecido: nele, um estranho de fora não tranca a pessoa. Com
+ * segundo fator, o cookie só sai depois do código certo (revisão do PR 467, MÉDIO 2).
+ */
 export const entrarNaSessao = seguro(async (req) => {
-  const r = await entrar(obterBanco(), await corpoJson(req), {
-    ip: ipDaRequisicao(req),
-    agente: req.headers.get("user-agent"),
-  });
-  return json(resumo(r.ator), 200, { "set-cookie": cookieSessao(r.token, r.expiraEm) });
+  const db = obterBanco();
+  const ip = ipDaRequisicao(req);
+  const aparelho = tokenDoAparelho(req);
+  await limitarEntrada(db, ip, aparelho);
+  const r = await entrar(db, await corpoJson(req, CORPO_DA_ENTRADA_BYTES), { ip, agente: req.headers.get("user-agent"), aparelho, portaPublica: true });
+  const resposta = json(resumo(r.ator), 200);
+  resposta.headers.append("set-cookie", cookieSessao(r.token, r.expiraEm));
+  if (r.ator.segundoFator !== "pendente") await gravarAparelho(resposta, db, r.ator.usuarioId, aparelho);
+  return resposta;
 });
 
 export const sairDaSessao = seguro(async (req) => {
@@ -415,7 +472,20 @@ export const novoSegundoFator = seguro(async (req) => {
   return json({ segredo: r.segredo, qrSvg: qr });
 });
 
-export const confirmarSegundo = seguro(async (req) => json(resumo(await confirmarSegundoFator(obterBanco(), await ator(req), await corpoJson(req)))));
+/**
+ * O código do segundo fator: limite por PESSOA (a sessão já passou da senha certa; sem sessão, por endereço) antes de tudo;
+ * o domínio ainda conta os erros por pessoa. Corpo pequeno (6 números). O código certo conclui a entrada: o aparelho fica
+ * conhecido para a pessoa (revisão do PR 467, MÉDIO 2).
+ */
+export const confirmarSegundo = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await limitarSegundoFator(db, ipDaRequisicao(req), a?.usuarioId ?? null);
+  const ok = await confirmarSegundoFator(db, a, await corpoJson(req, 1024));
+  const resposta = json(resumo(ok));
+  await gravarAparelho(resposta, db, ok.usuarioId, tokenDoAparelho(req));
+  return resposta;
+});
 
 // ---------- funcionários ----------
 
@@ -487,7 +557,7 @@ export const verAuditoria = seguro(async (req) => {
 
 // A consulta também entrega os avisos novos (grava "recebeu"): só vale vinda do próprio aplicativo.
 export const verAvisos = seguro(async (req) => {
-  if (req.headers.get("sec-fetch-site") === "cross-site") throw new ErroDeRegra("sem_permissao", "Origem não permitida.");
+  recusarOutroSite(req);
   const filtro = Object.fromEntries(new URL(req.url).searchParams);
   return json(await caixaDeAvisos(obterBanco(), await ator(req), filtro));
 });
@@ -504,7 +574,7 @@ export const resolverUmAviso = seguroComId(async (req, p) => {
  * cargo abre. Também entrega os avisos novos (grava "recebeu"): só vale vinda do próprio aplicativo.
  */
 export const verCentralDeAlertas = seguro(async (req) => {
-  if (req.headers.get("sec-fetch-site") === "cross-site") throw new ErroDeRegra("sem_permissao", "Origem não permitida.");
+  recusarOutroSite(req);
   // ?antesDe=<id>: "Ver mais antigos" (os 100 avisos anteriores).
   return json(await centralDeAlertas(obterBanco(), await ator(req), Object.fromEntries(new URL(req.url).searchParams)));
 });
@@ -528,7 +598,7 @@ export const desfazerUmAviso = seguroComId(async (req, p) => {
 /** Busca geral (Ctrl+K): ?q=termo. Cada grupo de resultado com a permissão dele, no domínio. */
 export const buscarGeral = seguro(async (req) => {
   // Conta no limite de buscas por minuto: só vale vinda do próprio aplicativo.
-  if (req.headers.get("sec-fetch-site") === "cross-site") throw new ErroDeRegra("sem_permissao", "Origem não permitida.");
+  recusarOutroSite(req);
   const q = new URL(req.url).searchParams.get("q");
   return json(await buscarNaGestao(obterBanco(), await ator(req), { q: q ?? "" }));
 });
@@ -596,13 +666,19 @@ export const telaEstacao = seguro(async (req) => {
   return json({ ...tela, podeOperar });
 });
 
+/** Entrar, ativar e sair na estação: limite por estação (ou, sem ela, por endereço) antes de tudo; corpo pequeno. */
+const CORPO_DA_ESTACAO_BYTES = 1024;
 export const entrarEstacao = seguro(async (req) => {
-  await entrarNaEstacao(obterBanco(), tokenDaEstacao(req), await corpoJson(req));
+  const db = obterBanco();
+  await limitarEstacao(db, ipDaRequisicao(req), tokenDaEstacao(req));
+  await entrarNaEstacao(db, tokenDaEstacao(req), await corpoJson(req, CORPO_DA_ESTACAO_BYTES));
   return json({ ok: true });
 });
 
 export const ativarEstacao = seguro(async (req) => {
-  await ativarNaEstacao(obterBanco(), tokenDaEstacao(req), await corpoJson(req));
+  const db = obterBanco();
+  await limitarEstacao(db, ipDaRequisicao(req), tokenDaEstacao(req));
+  await ativarNaEstacao(db, tokenDaEstacao(req), await corpoJson(req, CORPO_DA_ESTACAO_BYTES));
   return json({ ok: true });
 });
 
@@ -619,12 +695,7 @@ export const ticketsRecebidosEstacao = seguro(async (req) =>
 // ---------- telas da produção (E14, decisão 0035) ----------
 
 /** O que este tablet mostra: cartões, situação de cada item e o relógio do servidor. */
-export const producaoDaEstacao = seguro(async (req) => {
-  const f = await filaDaTela(obterBanco(), tokenDaEstacao(req));
-  // Tela Geral: a fila de cada tipo (gargalo à vista, E16).
-  if (f.tela === "geral" || f.tela === "tudo") f.gargalo = await gargaloDaEstacao(obterBanco(), tokenDaEstacao(req));
-  return json(f);
-});
+export const producaoDaEstacao = seguro(async (req) => json(await filaDaTelaComGargalo(obterBanco(), tokenDaEstacao(req))));
 /** Fila, Iniciar ou Pronto (um item ou "tudo pronto"), em nome de quem está ativo no tablet. */
 export const tocarNaProducao = seguro(async (req) => {
   const r = await tocarItens(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Itens inválidos."), { ip: ipDaRequisicao(req) });
@@ -708,7 +779,9 @@ export const desfazerNaProducao = seguro(async (req) => {
 });
 
 export const sairEstacao = seguro(async (req) => {
-  await sairDaEstacao(obterBanco(), tokenDaEstacao(req), await corpoJson(req));
+  const db = obterBanco();
+  await limitarEstacao(db, ipDaRequisicao(req), tokenDaEstacao(req));
+  await sairDaEstacao(db, tokenDaEstacao(req), await corpoJson(req, CORPO_DA_ESTACAO_BYTES));
   return json({ ok: true });
 });
 
@@ -781,7 +854,13 @@ export const gravarGrupoDeAdicionais = seguro(async (req) => json(await salvarGr
 export const verPainelDeFichas = seguro(async (req) => json(await painelDeFichas(obterBanco(), await ator(req))));
 export const verUmaFicha = seguroComId(async (req, p) => json(await verFicha(obterBanco(), await ator(req), p.id)));
 export const verUmaVersaoDaFicha = seguroComId(async (req, p) => json(await verVersaoDaFicha(obterBanco(), await ator(req), p.id)));
-export const gravarFicha = seguro(async (req) => json(await salvarFicha(obterBanco(), await ator(req), await corpoJson(req))));
+/** A ficha inteira cabe no mesmo teto da prévia (abaixo); a permissão é conferida ANTES de ler (Portão 3, A2). */
+export const gravarFicha = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await exigir(db, a, "cadastros.gerenciar", { tipo: "ficha" });
+  return json(await salvarFicha(db, a, await corpoJsonLimitado(req, LIMITE_DA_PREVIA_DA_FICHA, "Receita grande demais. Confira o número de itens e o tamanho dos textos.")));
+});
 // Revisar antes de salvar (decisão 0042, parte 5): a mesma conta da gravação, sem gravar.
 /**
  * Corpo da prévia: a receita inteira no pior caso cabe com folga. 80 itens x ~400 bytes (ids, quantidade, medida caseira de
@@ -789,9 +868,13 @@ export const gravarFicha = seguro(async (req) => json(await salvarFicha(obterBan
  * 12 KB; 20 equipamentos x ~120 = 2,4 KB; observações (2000 letras) ~4 KB; nome e motivo ~1 KB. Total ~92 KB: limite de 128 KB.
  */
 export const LIMITE_DA_PREVIA_DA_FICHA = 128 * 1024;
-export const verPreviaDaFicha = seguro(async (req) =>
-  json(await previaDaFicha(obterBanco(), await ator(req), await corpoJsonLimitado(req, LIMITE_DA_PREVIA_DA_FICHA, "Receita grande demais para conferir. Confira o número de itens e o tamanho dos textos."))),
-);
+export const verPreviaDaFicha = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  // A permissão ANTES de ler os 128 KB (Portão 3, A2); o domínio confere de novo.
+  await exigir(db, a, "cadastros.gerenciar", { tipo: "ficha" });
+  return json(await previaDaFicha(db, a, await corpoJsonLimitado(req, LIMITE_DA_PREVIA_DA_FICHA, "Receita grande demais para conferir. Confira o número de itens e o tamanho dos textos.")));
+});
 export const gravarCustoDeReferencia = seguro(async (req) => json(await salvarCustoDeReferencia(obterBanco(), await ator(req), await corpoJson(req))));
 export const gravarLimiteDeCusto = seguro(async (req) => json(await salvarLimiteDeCusto(obterBanco(), await ator(req), await corpoJson(req))));
 
@@ -845,18 +928,7 @@ export const tirarFotoDoProduto = seguro(async (req) => json(await removerFotoDo
 /** O arquivo da foto. A foto de um id nunca muda (trocar cria outra), então pode ficar no cache do aparelho. */
 export const verFotoDoProduto = seguroComId(async (req, p) => {
   const f = await arquivoDaFoto(obterBanco(), await ator(req), p.id);
-  return new Response(new Uint8Array(f.conteudo), {
-    status: 200,
-    headers: {
-      "content-type": f.tipo,
-      "content-length": String(f.conteudo.length),
-      "cache-control": "private, max-age=31536000, immutable",
-      etag: `"${f.sha256}"`,
-      "x-content-type-options": "nosniff",
-      "content-security-policy": "default-src 'none'; sandbox",
-      "content-disposition": "inline",
-    },
-  });
+  return respostaDeFoto(f.conteudo, f.tipo, fotoQueNaoMuda(f.sha256));
 });
 
 // ---------- cardápio para lançar pedido (tela Novo pedido; só leitura, pedidos.lancar) ----------
@@ -883,10 +955,7 @@ async function gravarPrometidoSemFalhar(rodadaId: number) {
   }
 }
 // ---------- estimativa de tempo (E16, decisão 0037) ----------
-export const verEstimativa = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  return json(await verEstimativaDoPedido(obterBanco(), await ator(req), { pedidoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
-});
+export const verEstimativa = seguro(async (req) => json(await verEstimativaDoPedido(obterBanco(), await ator(req), { pedidoId: idDaUrl(req, "id") })));
 export const verRelatorioDosTempos = seguro(async (req) => {
   const dias = new URL(req.url).searchParams.get("dias") ?? "7";
   return json(await relatorioDosTempos(obterBanco(), await ator(req), { dias: /^[0-9]{1,3}$/.test(dias) ? Number(dias) : -1 }));
@@ -899,10 +968,7 @@ export const verCapacidades = seguro(async (req) => json(await verCapacidadesPor
 export const gravarCapacidadeDoTurno = seguro(async (req) => json(await definirCapacidadeDoTurno(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const verAjustesDaEstimativa = seguro(async (req) => json(await verConfigDaEstimativa(obterBanco(), await ator(req))));
 export const gravarAjustesDaEstimativa = seguro(async (req) => json(await salvarConfigDaEstimativa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
-export const verComanda = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  return json(await verPedido(obterBanco(), await ator(req), /^[0-9]{1,10}$/.test(id) ? Number(id) : -1));
-});
+export const verComanda = seguro(async (req) => json(await verPedido(obterBanco(), await ator(req), idDaUrl(req, "id"))));
 export const verPedidoDaMesa = seguro(async (req) => json(await pedidoDaMesa(obterBanco(), await ator(req), new URL(req.url).searchParams.get("codigo"))));
 export const verPedidosAbertos = seguro(async (req) => json(await listarPedidosAbertos(obterBanco(), await ator(req))));
 export const verMesasOcupadas = seguro(async (req) => json(await mesasOcupadas(obterBanco(), await ator(req))));
@@ -1008,15 +1074,24 @@ export const gravarAlergenicosDoIngrediente = seguroComId(async (req, p) => {
 // ---------- cadastro rápido (ideia nº 4) ----------
 
 export const verCatalogo = seguro(async (req) => json(await catalogoParaCadastrar(obterBanco(), await ator(req))));
+/**
+ * O lote tem até 300 ingredientes, cada um com até 10 embalagens: cabe em 512 KB com folga. A lista colada tem até 60 mil
+ * letras (com acentos e quebras de linha, até ~180 KB no JSON): 256 KB. A permissão é conferida ANTES de ler (Portão 3, A2).
+ */
+const LIMITE_DO_LOTE = 512 * 1024;
+const LIMITE_DA_LISTA_COLADA = 256 * 1024;
 export const gravarLote = seguro(async (req) => {
   const db = obterBanco();
-  return json(await cadastrarEmLote(db, await ator(req), await corpoJson(req)), 201);
+  const a = await ator(req);
+  await exigir(db, a, "cadastros.gerenciar", { tipo: "ingrediente" });
+  return json(await cadastrarEmLote(db, a, await corpoJsonLimitado(req, LIMITE_DO_LOTE, "Lista grande demais: no máximo 300 itens por vez.")), 201);
 });
 /** Lê a lista colada e devolve a prévia (não grava). */
 export const lerLista = seguro(async (req) => {
   const db = obterBanco();
-  const corpo = (await corpoJson(req)) as { texto?: unknown };
-  const cat = await catalogoParaCadastrar(db, await ator(req));
+  const a = await ator(req);
+  const cat = await catalogoParaCadastrar(db, a);
+  const corpo = (await corpoJsonLimitado(req, LIMITE_DA_LISTA_COLADA, "Cole a lista (até 300 linhas).")) as { texto?: unknown };
   if (typeof corpo?.texto !== "string" || corpo.texto.length > 60000)
     throw new ErroDeRegra("dados_invalidos", "Cole a lista (até 300 linhas).");
   return json({ linhas: lerListaColada(corpo.texto, cat.jaCadastrados) });
@@ -1175,18 +1250,7 @@ export const enviarFotoDaNota = seguro(async (req) => {
 export const verFotoDaNota = seguroComId(async (req, p) => {
   const { db, a } = await comAlgumaArea(req);
   const f = await arquivoDaFotoDaNota(db, a, p.id);
-  return new Response(new Uint8Array(f.conteudo), {
-    status: 200,
-    headers: {
-      "content-type": f.tipo,
-      "content-length": String(f.conteudo.length),
-      "cache-control": "private, max-age=31536000, immutable",
-      etag: `"${f.sha256}"`,
-      "x-content-type-options": "nosniff",
-      "content-security-policy": "default-src 'none'; sandbox",
-      "content-disposition": "inline",
-    },
-  });
+  return respostaDeFoto(f.conteudo, f.tipo, fotoQueNaoMuda(f.sha256));
 });
 
 /** Saldo inicial por planilha: conferir (aplicar falso) ou gravar. A área é conferida ANTES de ler o arquivo. */
@@ -1292,24 +1356,15 @@ export const ativarTerminalDoCaixa = seguro(async (req) => json(await ativarTerm
 
 // ---------- caixa: conta e recebimento (E17 parte 2, decisão 0038) ----------
 export const verContasDoCaixa = seguro(async (req) => json(await painelDeContas(obterBanco(), await ator(req))));
-export const verContaDoPedido = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  return json(await verConta(obterBanco(), await ator(req), { pedidoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
-});
+export const verContaDoPedido = seguro(async (req) => json(await verConta(obterBanco(), await ator(req), { pedidoId: idDaUrl(req, "id") })));
 export const receberNoCaixa = seguro(async (req) => json(await receberPagamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const quitarContaZerada = seguro(async (req) => json(await quitarSemValor(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const estornarNoCaixa = seguro(async (req) => json(await estornarPagamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const descontoNoCaixa = seguro(async (req) => json(await aplicarDesconto(obterBanco(), await ator(req), await corpoJsonLimitado(req, 16384, "Dados inválidos."))));
 // ---------- o Clube na comanda (decisão 0072, parte 5b) ----------
-export const verClubeDaComanda = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  return json(await verClubeNaComanda(obterBanco(), await ator(req), /^[0-9]{1,10}$/.test(id) ? Number(id) : -1));
-});
+export const verClubeDaComanda = seguro(async (req) => json(await verClubeNaComanda(obterBanco(), await ator(req), idDaUrl(req, "id"))));
 // O Clube pelo QR da mesa (decisão 0072, parte 5e): o membro de cada celular da comanda (nome, alerta, pontos de hoje).
-export const verClubeDosCelularesDaMesa = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  return json(await membrosDoClubeNaMesa(obterBanco(), await ator(req), /^[0-9]{1,10}$/.test(id) ? Number(id) : -1));
-});
+export const verClubeDosCelularesDaMesa = seguro(async (req) => json(await membrosDoClubeNaMesa(obterBanco(), await ator(req), idDaUrl(req, "id"))));
 export const identificarClubeNaComanda = seguro(async (req) => json(await identificarNaComanda(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const tirarClubeDaComanda = seguro(async (req) => json(await tirarDaComanda(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const marcarItemParaOutraPessoa = seguro(async (req) => json(await marcarParaOutraPessoa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
@@ -1331,9 +1386,8 @@ async function comQr(c: CobrancaPix): Promise<CobrancaPix> {
 }
 /** GET sem nada: o Pix integrado está ligado? Com ?id=: a situação da cobrança (a tela consulta a cada 2 s). */
 export const verPixDoCaixa = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id");
-  if (id === null) return json(await pixNoCaixa(obterBanco(), await ator(req), obterProvedorPix()));
-  return json(await comQr(await verCobrancaPix(obterBanco(), await ator(req), { id: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 })));
+  if (!new URL(req.url).searchParams.has("id")) return json(await pixNoCaixa(obterBanco(), await ator(req), obterProvedorPix()));
+  return json(await comQr(await verCobrancaPix(obterBanco(), await ator(req), { id: idDaUrl(req, "id") })));
 });
 export const gerarPixNoCaixa = seguro(async (req) =>
   json(await comQr(await gerarCobrancaPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix()))),
@@ -1360,10 +1414,7 @@ export const verDevolucoesOnline = seguro(async (req) => {
   return json(await listarDevolucoesOnline(obterBanco(), await ator(req), dias === null ? {} : { dias: /^[0-9]{1,3}$/.test(dias) ? Number(dias) : -1 }));
 });
 /** GET ?id=: uma devolução, com os passos. */
-export const verUmaDevolucaoOnline = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  return json(await verDevolucaoOnline(obterBanco(), await ator(req), { id: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
-});
+export const verUmaDevolucaoOnline = seguro(async (req) => json(await verDevolucaoOnline(obterBanco(), await ator(req), { id: idDaUrl(req, "id") })));
 /** POST: "Tentar de novo" (pagamento_online.devolver): pede ao provedor na hora. */
 export const tentarDeNovoDevolucaoOnline = seguro(async (req) =>
   json(await tentarDeNovoDevolucao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), provedoresOnline())),
@@ -1371,10 +1422,7 @@ export const tentarDeNovoDevolucaoOnline = seguro(async (req) =>
 /** POST: encerrar à mão ("Já devolvido à mão" / "Resolvido no painel do provedor"), com motivo (pagamento_online.devolver). */
 export const resolverDevolucaoOnlineAMao = seguro(async (req) => json(await resolverDevolucaoAMao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 /** GET ?pedido=: o pedido online pago, para conferir antes de cancelar (pagamento_online.devolver). */
-export const verPedidoOnlineDaDevolucao = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("pedido") ?? "";
-  return json(await verPedidoOnlineParaCancelar(obterBanco(), await ator(req), { pedidoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
-});
+export const verPedidoOnlineDaDevolucao = seguro(async (req) => json(await verPedidoOnlineParaCancelar(obterBanco(), await ator(req), { pedidoId: idDaUrl(req, "pedido") })));
 /** POST: cancelar o pedido online pago e devolver pelo provedor (pagamento_online.devolver). */
 export const cancelarPedidoOnline = seguro(async (req) =>
   json(await cancelarPedidoOnlinePago(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), provedoresOnline())),
@@ -1435,10 +1483,7 @@ export const verFechamentosDoCaixa = seguro(async (req) => {
   const q = new URL(req.url).searchParams;
   return json(await listarFechamentos(obterBanco(), await ator(req), { situacao: q.get("situacao") ?? "todos", ...(q.get("dia") ? { dia: q.get("dia") } : {}) }));
 });
-export const verRelatorioDoFechamento = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  return json(await relatorioDoFechamento(obterBanco(), await ator(req), { sessaoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
-});
+export const verRelatorioDoFechamento = seguro(async (req) => json(await relatorioDoFechamento(obterBanco(), await ator(req), { sessaoId: idDaUrl(req, "id") })));
 export const conferirOFechamento = seguro(async (req) => json(await conferirFechamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const verEnvelopesDoCofre = seguro(async (req) =>
   json(await listarEnvelopes(obterBanco(), await ator(req), { situacao: new URL(req.url).searchParams.get("situacao") ?? "para_recontar" })),
@@ -1446,10 +1491,7 @@ export const verEnvelopesDoCofre = seguro(async (req) =>
 export const recontarOEnvelope = seguro(async (req) => json(await recontarEnvelope(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4096, "Dados inválidos."))));
 // ---------- caixa: autorização pelo celular do gerente (E18 parte 3, decisão 0039) ----------
 export const pedirAutorizacaoDoCaixa = seguro(async (req) => json(await pedirAutorizacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
-export const verAutorizacaoDoCaixa = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  return json(await verMinhaAutorizacao(obterBanco(), await ator(req), { id: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
-});
+export const verAutorizacaoDoCaixa = seguro(async (req) => json(await verMinhaAutorizacao(obterBanco(), await ator(req), { id: idDaUrl(req, "id") })));
 export const verAutorizacoesPendentes = seguro(async (req) => json(await listarAutorizacoes(obterBanco(), await ator(req))));
 export const responderAutorizacaoDoCaixa = seguro(async (req) => json(await responderAutorizacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 // "Ver o valor" de uma sangria para aprovar (decisão 0069): fica gravado quem viu, e essa pessoa não reconta o envelope.
@@ -1499,7 +1541,7 @@ function parametros(req: Request, nomes: readonly string[]): Record<string, stri
 export const verFaturamento = seguro(async (req) => json(await faturamentoDoPeriodo(obterBanco(), await ator(req), parametros(req, ["de", "ate"]))));
 export const verOrigemDoFaturamento = seguro(async (req) => {
   const { sessao, ...resto } = parametros(req, ["de", "ate", "grupo", "dia", "forma", "bandeira", "canal", "sessao"]);
-  return json(await origemDoFaturamento(obterBanco(), await ator(req), { ...resto, ...(sessao !== undefined ? { sessaoId: /^[0-9]{1,10}$/.test(sessao) ? Number(sessao) : -1 } : {}) }));
+  return json(await origemDoFaturamento(obterBanco(), await ator(req), { ...resto, ...(sessao !== undefined ? { sessaoId: idDaUrl(req, "sessao") } : {}) }));
 });
 /** A pagar aos motoboys (E29 parte 3, decisão 0073): as prestações fechadas e o devido de cada motoboy, só para o financeiro. */
 export const verAPagarAosMotoboys = seguro(async (req) => {
@@ -1509,10 +1551,7 @@ export const verAPagarAosMotoboys = seguro(async (req) => {
 /** A diferença em dinheiro de uma prestação do motoboy (E29 parte 3; revisão do PR 409, M1): quem cuida do financeiro. */
 export const ajustarPrestacaoDoMotoboy = seguro(async (req) => json(await registrarAjusteDaPrestacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Diferença inválida."))));
 export const verContasAReceber = seguro(async (req) => json(await contasAReceberDosFuncionarios(obterBanco(), await ator(req), parametros(req, ["mes"]))));
-export const verExtratoParaOFinanceiro = seguro(async (req) => {
-  const id = new URL(req.url).searchParams.get("id") ?? "";
-  return json(await extratoParaOFinanceiro(obterBanco(), await ator(req), { funcionarioId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
-});
+export const verExtratoParaOFinanceiro = seguro(async (req) => json(await extratoParaOFinanceiro(obterBanco(), await ator(req), { funcionarioId: idDaUrl(req, "id") })));
 export const verAvisoDaContaDoFuncionario = seguro(async (req) => json(await verAvisoDaConta(obterBanco(), await ator(req))));
 export const gravarAvisoDaContaDoFuncionario = seguro(async (req) => json(await mudarAvisoDaConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 // ---------- sorveteria 60 Sabores: o fechamento do dia (E21 parte 3, decisão 0046) ----------
@@ -1527,15 +1566,17 @@ export const lancarODiaDaSorveteria = seguro(async (req) => {
   return json(await lancarDiaDaSorveteria(db, a, await corpoJsonLimitado(req, 4096, "Dados inválidos.")));
 });
 // ---------- convênio de almoço para empresas (E21 parte 4, S9, decisão 0047) ----------
-const idDaUrl = (req: Request, nome: string) => {
-  const v = new URL(req.url).searchParams.get(nome) ?? "";
-  return /^[0-9]{1,10}$/.test(v) ? Number(v) : -1;
-};
 export const verConvenios = seguro(async (req) => json(await listarConvenios(obterBanco(), await ator(req))));
 export const gravarConvenio = seguro(async (req) => json(await salvarConvenio(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
 export const verUmConvenio = seguro(async (req) => json(await verConvenio(obterBanco(), await ator(req), { id: idDaUrl(req, "id") })));
 export const gravarPessoaDoConvenio = seguro(async (req) => json(await salvarPessoaDoConvenio(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
-export const gravarPessoasDoConvenio = seguro(async (req) => json(await acrescentarPessoasEmLote(obterBanco(), await ator(req), await corpoJsonLimitado(req, 131072, "Lista grande demais."))));
+/** A lista colada vai até 128 KB: a permissão é conferida ANTES de ler (Portão 3, A2); o domínio confere de novo, com a unidade. */
+export const gravarPessoasDoConvenio = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await exigir(db, a, "convenios.gerenciar", { tipo: "convenio" });
+  return json(await acrescentarPessoasEmLote(db, a, await corpoJsonLimitado(req, 131072, "Lista grande demais.")));
+});
 export const verConveniosNoCaixa = seguro(async (req) => json(await conveniosNoCaixa(obterBanco(), await ator(req))));
 export const aplicarConvenioNoCaixa = seguro(async (req) => json(await aplicarConvenio(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const verFaturasDasEmpresas = seguro(async (req) => json(await faturasDoMes(obterBanco(), await ator(req), parametros(req, ["mes"]))));
@@ -1623,17 +1664,7 @@ export const salvarModeloDaAutorizacaoNoSite = seguro(async (req) => json(await 
 /** Miniatura de um cartão da equipe (só para quem cuida da equipe no site; nunca em cache compartilhado). */
 export const verFotoDaEquipe = seguro(async (req) => {
   const conteudo = await fotoDaEquipe(obterBanco(), await ator(req), new URL(req.url).searchParams.get("codigo"));
-  return new Response(new Uint8Array(conteudo), {
-    status: 200,
-    headers: {
-      "content-type": "image/webp",
-      "content-length": String(conteudo.length),
-      "cache-control": "private, no-store",
-      "x-content-type-options": "nosniff",
-      "content-security-policy": "default-src 'none'; sandbox",
-      "content-disposition": "inline",
-    },
-  });
+  return respostaDeFoto(conteudo, "image/webp", { "cache-control": "private, no-store" });
 });
 
 /** Endereço do site para o link da prévia: ENDERECO_DO_SITE ou, sem ele, o da gestão com "site." / porta + 2. */
@@ -1682,16 +1713,5 @@ export const verFotoDoSite = seguro(async (req) => {
     conteudo = pasta && /^[a-z0-9-]+$/.test(f.arquivo) ? await readFile(join(pasta, `${f.arquivo}.webp`)).catch(() => null) : null;
   }
   if (!conteudo) throw new ErroDeRegra("nao_encontrado", "Foto não encontrada.");
-  return new Response(new Uint8Array(conteudo), {
-    status: 200,
-    headers: {
-      "content-type": "image/webp",
-      "content-length": String(conteudo.length),
-      "cache-control": "private, max-age=31536000, immutable",
-      etag: `"${f.codigo}"`,
-      "x-content-type-options": "nosniff",
-      "content-security-policy": "default-src 'none'; sandbox",
-      "content-disposition": "inline",
-    },
-  });
+  return respostaDeFoto(conteudo, "image/webp", fotoQueNaoMuda(f.codigo));
 });

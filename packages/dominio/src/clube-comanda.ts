@@ -22,7 +22,7 @@ import { contaDaSessao } from "./cliente-conta";
 import { textoDoAlertaDeAlergia } from "./clube-membro-comum";
 import { COMANDAS_COM_PONTOS_POR_DIA, TEXTO_DO_CLUBE_COM_O_ATENDENTE } from "./clube-membros-comum";
 import { premiosVigentes } from "./clube-premios";
-import { CORTESIA_FORA_DA_SEMANA, CORTESIA_INDISPONIVEL, CORTESIA_JA_PEDIDA } from "./clube-premios-comum";
+import { CORTESIA_FORA_DA_SEMANA, CORTESIA_INDISPONIVEL, CORTESIA_JA_PEDIDA, CORTESIA_SEM_PEDIDO_PAGO } from "./clube-premios-comum";
 import { ErroDeRegra } from "./erros";
 import { criarAlerta } from "./avisos";
 import { reservarParaDevolver, reservarTentativa } from "./limite-tentativa";
@@ -305,6 +305,7 @@ export async function pedirCortesiaNaComanda(db: Banco, ator: Ator | null, dados
   });
   if (r === "sem_membro") throw new ErroDeRegra("conflito", SEM_MEMBRO_NA_COMANDA);
   if (r === "fora_da_semana") throw new ErroDeRegra("conflito", CORTESIA_FORA_DA_SEMANA);
+  if (r === "sem_pedido_pago") throw new ErroDeRegra("conflito", CORTESIA_SEM_PEDIDO_PAGO);
   if (r === "ja_pediu") throw new ErroDeRegra("conflito", CORTESIA_JA_PEDIDA);
   if (r !== "dada") throw new ErroDeRegra("conflito", CORTESIA_INDISPONIVEL);
   return verClubeNaComanda(db, ator, d.pedidoId);

@@ -302,8 +302,8 @@ pelo worker. O processo da loja (papel `erp_loja`), o único exposto à internet
 - ~~Parte 3: convênio (limite e fatura) e o papel restrito do banco para a loja pública, o gatilho da rodada enviada só com
   o pagamento pago e o teto geral do que os pedidos online reservam juntos.~~ Feito na decisão 0059 (migração 0077).
 - O recebido online no financeiro (E21): conciliação com o extrato do provedor.
-- A exclusão da conta (0053) e o contato dos pedidos online: por quanto tempo o nome, o telefone e o endereço do
-  pedido ficam depois da entrega.
+- ~~A exclusão da conta (0053) e o contato dos pedidos online: por quanto tempo o nome, o telefone e o endereço do
+  pedido ficam depois da entrega.~~ Decidido pelo responsável em 26/12/2026 (migração 0137, seção nova da decisão 0053).
 - O acompanhamento completo (E28) e a entrega (E29).
 - **O pedido online pago ainda não fecha** (Pago e Entregue, decisão 0031). Falta o "Entregue", que vem com a entrega e a
   retirada do delivery (E28 e E29).
@@ -366,3 +366,9 @@ Parte 1:
   - o segredo errado não mostra nada.
 - O que **não** é desta parte: o estorno automático pela porta e o cartão (parte 2); o convênio e o papel restrito
   (parte 3).
+
+## Atualização de 26/12/2026 (faxina, defeitos 8 e 9; PR 515, migração 0139)
+A conferência do worker também pergunta pelo Pix online (e do totem) já encerrado, por 30 minutos contados da validade ou do encerramento, o que
+vier por último. Achou pago: uma devolução, pelo caminho que já existe; o pedido não reabre. Se o provedor ficar mudo até o fim, a gerência
+recebe um alerta por cobrança ("Pix não conferido: confira no banco"). O alerta é regra nova, decidida pela coordenação com a autorização dada
+pelo responsável em 26/12/2026 ("Pode aprovar tudo que julgar necessário").

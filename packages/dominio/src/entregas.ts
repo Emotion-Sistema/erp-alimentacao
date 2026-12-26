@@ -45,6 +45,7 @@ import {
 } from "./entregas-comum";
 import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
+import { pedidoNoTextoGravado } from "./producao-telas";
 import { preverSaida, temposDosBairros } from "./entregas-rota";
 import { entregasDoPedido } from "./retiradas";
 import { AVISADOS_DO_OUTRO_MOTIVO, conferirRecebimento, esquemaRecebimento, gravarRecebimento, pagarNaEntregaDosPedidos, recebimentosDasEntregas } from "./entregas-na-entrega";
@@ -482,9 +483,18 @@ async function travarEntrega(trx: Banco, entregaId: number, dono: { unidadeId: n
 export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<MinhasEntregas> {
   const quem = await daUnidade(db, ator, "entregas.proprias");
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
+  // Primeiro a escolha pelos índices (as saídas criadas nas últimas 12 h e o que está na lista dos pedidos de entrega
+  // abertos), depois a montagem: sem ela, a tela (que pergunta a cada 5 s) montava todas as entregas que a pessoa já fez. A
+  // escolha só tira da frente o que o filtro de baixo tiraria: quem decide o que aparece continua sendo ele.
   const linhas = (
     await sql<LinhaDaEntrega & { saida_criada_em: Date }>`
-      SELECT q.*, s2.criada_em AS saida_criada_em FROM (${LER_ENTREGA} WHERE s.motoboy_id = ${quem.usuarioId} AND s.unidade_id = ${quem.unidadeId}) q
+      SELECT q.*, s2.criada_em AS saida_criada_em FROM (${LER_ENTREGA} WHERE s.motoboy_id = ${quem.usuarioId} AND s.unidade_id = ${quem.unidadeId}
+        AND e.id IN (
+          SELECT n.id FROM entrega_saida sn JOIN entrega n ON n.saida_id = sn.id
+          WHERE sn.motoboy_id = ${quem.usuarioId} AND sn.criada_em > now() - make_interval(hours => ${JANELA_DO_MOTOBOY_H})
+          UNION
+          SELECT n.id FROM entrega_pedido_aberto a JOIN entrega n ON n.pedido_id = a.pedido_id
+        )) q
       JOIN entrega_saida s2 ON s2.id = q.saida_id
       WHERE s2.criada_em > now() - make_interval(hours => ${JANELA_DO_MOTOBOY_H})
          OR (q.fim_tipo IS NULL AND q.pedido_fim IS NULL)
@@ -495,7 +505,7 @@ export async function minhasEntregas(db: Banco, ator: Ator | null): Promise<Minh
   const [itens, contatos, confirmacoes, naEntrega, recebidos] = await Promise.all([
     itensDosPedidos(db, ids),
     ids.length
-      ? sql<{ pedido_id: number; nome: string; telefone: string; endereco: Record<string, string | undefined> | null; bairro: string }>`
+      ? sql<{ pedido_id: number; nome: string; telefone: string | null; endereco: Record<string, string | undefined> | null; bairro: string }>`
           SELECT o.pedido_id, c.nome, c.telefone, c.endereco,
             coalesce((SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1),
                      (SELECT v.nome FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id ORDER BY v.id DESC LIMIT 1)) AS bairro
@@ -667,13 +677,14 @@ async function tentarCodigo(trx: Banco, e: LinhaDaEntrega, d: { codigo?: string;
   }
   // O 3º erro seguido (não o reenvio dele): avisa o caixa e o supervisor, uma vez.
   if (!t.acertou && !t.repetida && t.erros_seguidos === TENTATIVAS_DO_CODIGO) {
-    const cliente = primeiroNome((await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null) ?? `pedido ${e.pedido_id}`;
+    // O aviso fica gravado: o pedido, nunca o nome de quem pediu online (LGPD; revisão do PR 493, 2ª rodada).
+    const pedido = await pedidoNoTextoGravado(trx, e.pedido_id, (await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null);
     await criarAviso(trx, {
       unidadeId: quem.unidadeId,
       paraCargos: ["caixa", "supervisor"],
       tipo: "entrega.codigo_travado",
       prioridade: "urgente",
-      texto: `Entrega de ${cliente} com ${e.motoboy}: 3 códigos errados seguidos, a entrega travou. Ligue para o cliente e libere em Motoboys.`,
+      texto: `Entrega do ${pedido} com ${e.motoboy}: 3 códigos errados seguidos, a entrega travou. Ligue para o cliente e libere em Motoboys.`,
       dados: { pedidoId: e.pedido_id, entregaId: e.id },
     });
   }
@@ -739,12 +750,13 @@ export async function passoNaEntrega(db: Banco, ator: Ator | null, dados: unknow
     // Pagar na entrega (E29 parte 5, H79): o Não entregue com "Outro motivo" não suspende sozinho; avisa a gerência, e os sócios
     // decidem na Loja online se suspendem a conta e o telefone.
     if (d.passo === "nao_entregue" && d.motivo === "outro" && (await pagarNaEntregaDosPedidos(trx, [e.pedido_id])).has(e.pedido_id)) {
-      const cliente = primeiroNome((await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null) ?? `pedido ${e.pedido_id}`;
+      // O alerta fica gravado: o pedido, nunca o nome de quem pediu online (LGPD; revisão do PR 493, 2ª rodada).
+      const pedido = await pedidoNoTextoGravado(trx, e.pedido_id, (await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null);
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
         paraCargos: AVISADOS_DO_OUTRO_MOTIVO,
         tipo: "entrega.na_entrega_outro_motivo",
-        texto: `Pedido para pagar na entrega de ${cliente} não entregue por ${e.motoboy}: "${d.observacao ?? "outro motivo"}". Os sócios decidem em Configurações, Loja online, se suspendem o pagar na entrega desta conta.`,
+        texto: `O ${pedido}, para pagar na entrega, não foi entregue por ${e.motoboy}: "${d.observacao ?? "outro motivo"}". Os sócios decidem em Configurações, Loja online, se suspendem o pagar na entrega desta conta.`,
         dados: { pedidoId: e.pedido_id, entregaId: e.id },
       });
     }

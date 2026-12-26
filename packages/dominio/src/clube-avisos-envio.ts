@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
 import { PROCESSO_DAS_OFERTAS, textoDoVencimento, TITULO_DAS_OFERTAS, type ConteudoDaOferta } from "./clube-campanhas-comum";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { endpointPermitido, type ChavesDoWebPush } from "./loja-avisos";
 import type { Enviar } from "./loja-avisos-envio";
 
@@ -95,7 +96,7 @@ type Pego = {
 export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush, opcoes: { enviar?: Enviar; limite?: number } = {}) {
   const enviar = opcoes.enviar ?? enviarDeVerdade;
   const r = { enviados: 0, falhas: 0, recusados: 0, desistiu: 0 };
-  const fuso = (await sql<{ f: string }>`SELECT coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo') AS f`.execute(db)).rows[0]!.f;
+  const fuso = (await sql<{ f: string }>`SELECT ${FUSO_DA_LOJA} AS f`.execute(db)).rows[0]!.f;
   // Pega (mais uma tentativa e a próxima vez daqui a 2 min): só o que vale agora (o aparelho ativo, quem recebe ofertas, a
   // chave do tipo ligada). Dois workers não pegam o mesmo (SKIP LOCKED).
   const pegos = (
@@ -170,7 +171,7 @@ export async function enviarOfertasPendentes(db: Banco, chaves: ChavesDoWebPush,
 }
 
 /**
- * Uma volta do worker para o Clube (junto dos avisos do pedido, a cada 5 s): limpa, cria os avisos de vencimento (só com a
+ * Uma volta do worker para o Clube (a cada 5 s, num temporizador só dela): limpa, cria os avisos de vencimento (só com a
  * chave, travada até o jurídico) e manda os pendentes. Sem as chaves do Web Push, só limpa.
  */
 export async function rodarOfertasDoClube(db: Banco, chaves: ChavesDoWebPush | null, opcoes: { enviar?: Enviar } = {}) {

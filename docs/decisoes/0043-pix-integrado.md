@@ -221,3 +221,7 @@ O que se sabe de cada um:
   recusas limitadas (`pix.teste.ts`); concorrência trazida pela revisão (`pix-concorrencia.teste.ts`: 20 avisos juntos,
   aviso e Pago manual, dois pagamentos no mesmo txid, três "Gerar Pix" juntos, aviso e fechamento do caixa, dois workers
   e o aviso, valores e assinaturas estranhas); a trava da produção (`pix-producao.teste.ts`).
+
+## Atualização de 26/12/2026 (faxina)
+A proteção do item 11 (consultar as encerradas por mais 30 minutos) passou a valer também para o Pix online e o do totem (decisão 0057, PR 515).
+No Pix do caixa nada mudou: ele continua sem alerta quando o provedor fica mudo depois da janela.

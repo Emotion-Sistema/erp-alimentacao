@@ -71,18 +71,26 @@ export function achaNaBusca(termo: string, ...textos: (string | null | undefined
 /** O que a lista guarda neste aparelho, por pessoa: a visão, as colunas escondidas e a ordem. */
 export type PreferenciasDaLista<V extends string> = { visao: V; escondidas: string[]; ordem: { coluna: string; sentido: "asc" | "desc" } | null };
 
+/** A parte que toda lista guarda: as colunas escondidas (só texto, até 20) e a ordem (coluna e sentido). Estragado: o padrão. */
+export type ColunasEOrdem = Pick<PreferenciasDaLista<string>, "escondidas" | "ordem">;
+export function conferirColunasEOrdem(v: unknown, escondidasDoPadrao: string[]): ColunasEOrdem | null {
+  if (!v || typeof v !== "object") return null;
+  const x = v as Partial<ColunasEOrdem>;
+  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : escondidasDoPadrao;
+  const o = x.ordem;
+  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
+  return { escondidas, ordem };
+}
+
 /**
  * Confere o valor guardado (pode vir estragado ou de uma versão antiga): visão que não existe volta à padrão,
  * colunas só texto, ordem só com coluna e sentido. Para usar com `usarPreferenciaDaLista`.
  */
 export function validadorDePreferencias<V extends string>(visoes: readonly V[], padrao: PreferenciasDaLista<V>) {
   return (v: unknown): PreferenciasDaLista<V> | null => {
-    if (!v || typeof v !== "object") return null;
-    const x = v as Partial<PreferenciasDaLista<V>>;
-    const visao = visoes.includes(x.visao as V) ? (x.visao as V) : padrao.visao;
-    const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : padrao.escondidas;
-    const o = x.ordem;
-    const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
-    return { visao, escondidas, ordem };
+    const comum = conferirColunasEOrdem(v, padrao.escondidas);
+    if (!comum) return null;
+    const { visao } = v as Partial<PreferenciasDaLista<V>>;
+    return { visao: visoes.includes(visao as V) ? (visao as V) : padrao.visao, ...comum };
   };
 }

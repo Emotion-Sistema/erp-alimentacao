@@ -141,6 +141,18 @@ export async function pedirCodigoDeEntrada(
   return { enviado: true, valeMinutos: CODIGO_VALE_MINUTOS, ...(enviador.simulacao ? { codigoDeTeste: codigo } : {}), aparelho };
 }
 
+/** Quantos pedidos o worker anonimiza por volta (o resto fica para a próxima). */
+export const PEDIDOS_ANONIMIZADOS_POR_VOLTA = 500;
+
+/**
+ * Os pedidos online que já podem perder o contato (decisão do responsável, 26/12/2026; Portão 3, M3): os da conta apagada
+ * que concluíram depois da exclusão e os SEM conta concluídos há 90 dias ficam com o nome "Cliente", sem telefone e sem
+ * endereço. Roda no worker de hora em hora; o banco decide quais (loja_pedidos_anonimizar). Devolve quantos.
+ */
+export async function anonimizarPedidosDaLoja(db: Banco, limite = PEDIDOS_ANONIMIZADOS_POR_VOLTA): Promise<number> {
+  return (await sql<{ n: number }>`SELECT loja_pedidos_anonimizar(${limite}) AS n`.execute(db)).rows[0]!.n;
+}
+
 /**
  * Limpeza curta (decisão 0053, LGPD): códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias.
  * Roda no worker de tempos em tempos (mesmo sem movimento na loja) e também quando alguém tenta algo.
@@ -438,6 +450,10 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     // O cadastro do Clube (CPF, nascimento, endereço) e as alergias (decisão 0072): apagados pela função do banco, que só
     // age com a conta já apagada; o membro ganha o fim "conta_apagada".
     await sql`SELECT loja_conta_apagar_clube(${contaId})`.execute(trx);
+    // Os pedidos da conta (decisão do responsável, 26/12/2026; Portão 3, M3): os já concluídos ficam na hora com o nome
+    // "Cliente", sem telefone e sem endereço; os em andamento (a cozinha e o motoboy precisam do contato), quando concluírem
+    // (o worker, anonimizarPedidosDaLoja). Pela função do banco, que só age com a conta já apagada.
+    await sql`SELECT loja_conta_anonimizar_pedidos(${contaId})`.execute(trx);
     await evento(trx, contaId, "apagada");
   });
   return { apagada: true };

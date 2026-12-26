@@ -14,9 +14,6 @@ export type MotivoDoFimPix = "paga" | "expirada" | "substituida" | "receber_de_o
 export const AVISO_SEM_RESPOSTA_DO_BANCO =
   "Não deu para confirmar com o banco se o cliente já pagou; pergunte ao cliente. Se o pagamento aparecer depois, o sistema avisa o gerente.";
 
-/** Validade padrão da cobrança (hipótese 1 da decisão 0043; ERP_PIX_VALIDADE_MINUTOS muda, de 1 a 60). */
-export const VALIDADE_PIX_PADRAO_MINUTOS = 15;
-
 /** Quem aparece como autor do Pago que veio do provedor (não é uma pessoa). */
 export const AUTOR_DO_PROVEDOR_PIX = "Pix confirmado pelo banco";
 /** O Pago do pedido da loja online (E27, decisão 0057): confirmado pelo provedor, sem caixa. */

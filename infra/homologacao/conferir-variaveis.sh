@@ -196,8 +196,21 @@ grep -q "a leitura foi cortada (código 138)" "$TEMP/cortada.txt" || falta "cola
 # processo morre pelo MESMO sinal (não segue como se nada fosse) e o erp.env não muda.
 antes="$(sha256sum "$novo")"
 python3 - "$PWD/infra/backup/kit.sh" "$novo" "$(linhas_do_kit "$original" | head -1)" <<'PY' || falta "colar_kit: Ctrl+C ou kill no meio não devolveram o terminal, pularam o trap de quem chamou ou não morreram pelo sinal"
-import os, pty, re, select, signal, sys, termios, time
+import os, platform, pty, re, select, signal, sys, termios, time
 kit, arq, linha = sys.argv[1:4]
+LER = {"x86_64": "0", "aarch64": "63"}.get(platform.machine())
+# O sinal só vai com o bash PARADO na leitura da próxima linha (/proc/<pid>/syscall). Logo depois do "recebida" ele ainda
+# pode estar entre a escrita e a leitura: o bash guarda o sinal, entra na leitura e só o trata na tecla seguinte (quem usa
+# aperta Ctrl+C de novo). Era 1 falha em 50 com a máquina ocupada (CI de 26/12/2026).
+def parado_lendo(pid):
+    if LER is None:
+        time.sleep(1)
+        return True
+    try:
+        return open(f"/proc/{pid}/syscall").read().split()[:2] == [LER, "0x0"]
+    except (OSError, IndexError):
+        time.sleep(1)
+        return True
 def caso(como):
     status_final = [None]
     pid, fd = pty.fork()
@@ -213,6 +226,8 @@ def caso(como):
     while time.time() < ate and b"recebida" not in saida:
         if select.select([fd], [], [], 0.05)[0]:
             saida += os.read(fd, 4096)
+    while time.time() < ate and not parado_lendo(pid):
+        time.sleep(0.01)
     if como == "ctrl-c":
         os.write(fd, b"\x03")
         sinal = signal.SIGINT

@@ -211,11 +211,6 @@ async function gravado(trx: Banco, chave: string): Promise<Omit<ResultadoDoCance
   return x ? { cancelamentoId: x.id, pedidoItemId: x.pedido_item_id, quantidade: x.quantidade, materialServe: x.material_serve, movimentoId: x.movimento_id } : null;
 }
 
-const fracao = (exata: string) => {
-  const [n, d] = exata.split("/");
-  return new Fracao(BigInt(n!), BigInt(d!));
-};
-
 /**
  * Devolve ao estoque a parte do consumo do item, pela ficha gravada no envio (`pedido_item_consumo`,
  * fração exata). Regras (decisão 0031 item 21):
@@ -251,7 +246,7 @@ async function devolver(
   const pares = new Map<string, { itemId: number; area: AreaEstoque; rodada: Fracao; doItem: Fracao }>();
   consumo.rows.forEach((c, k) => {
     const ch = `${ids[k]}:${c.area}`;
-    const f = fracao(c.exata);
+    const f = Fracao.deTexto(c.exata);
     const x = pares.get(ch) ?? { itemId: ids[k]!, area: c.area, rodada: Fracao.ZERO, doItem: Fracao.ZERO };
     x.rodada = x.rodada.mais(f);
     if (c.pedido_item_id === item.id) x.doItem = x.doItem.mais(f);
