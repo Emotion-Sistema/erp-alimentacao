@@ -18,6 +18,7 @@ import { NOME_DO_CHAMADO, type MotivoDoChamado } from "@erp/dominio/pedidos";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { PRESENTE_NA_MESA_COMO, PRESENTE_NA_MESA_SEM_VALER } from "@erp/dominio/clube-presentes";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 const ATUALIZAR_MS = 2_000;
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
@@ -54,14 +55,19 @@ export function Mesa({ codigo }: { codigo: string }) {
   const [chamando, setChamando] = useState(false);
   const vivo = useRef(true);
 
+  const novaLeitura = usarOrdemDasLeituras();
   const carregar = useCallback(async () => {
+    const vale = novaLeitura();
     const r = await chamar<MesaPublica>(base);
-    if (!vivo.current) return;
+    // Sem conexão não é resposta: não muda a tela nem invalida uma leitura anterior que ainda chegue.
+    if (!vivo.current || r.status === 0) return;
+    // A leitura feita antes de um toque pode chegar depois dele: apagaria o que o cliente marcou, e ele marcaria de novo.
+    if (!vale()) return;
     if (r.ok && r.dados) {
       setMesa(r.dados);
       setErroGeral("");
-    } else if (r.status !== 0) setErroGeral(r.mensagem);
-  }, [base]);
+    } else setErroGeral(r.mensagem);
+  }, [base, novaLeitura]);
 
   useEffect(() => {
     vivo.current = true;

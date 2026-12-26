@@ -7,7 +7,7 @@ import { CIENCIA_MAXIMO, CIENCIA_MINIMO, PALAVRA_DA_SITUACAO, type CartaoDeAlert
 import { chamar } from "../chamar";
 import { EVENTO_AVISOS_MUDARAM } from "../CentralDeAvisos";
 import { ICONES_DO_MENU } from "../icones-do-menu";
-import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 import "./alertas.css";
 
 type Aba = "urgentes" | "todos" | "resolvidos";

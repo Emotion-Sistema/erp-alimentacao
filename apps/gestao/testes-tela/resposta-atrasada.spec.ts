@@ -79,6 +79,72 @@ test("Novo pedido: a comanda lida antes de lançar o 1º item chega atrasada e n
   ).toBe("1:2");
 });
 
+test("Mesa pelo QR: a comanda lida antes de o cliente marcar chega atrasada e não apaga o que ele acabou de marcar", async ({ page, browser }) => {
+  await entrar(page, "supervisor");
+  await page.goto("/atendimento");
+  await page.getByTestId("mesa-8").click();
+  await page.getByRole("button", { name: "Gerar QR Code da mesa" }).click();
+  const link = (await page.getByTestId("mesa-qr-link").textContent())!.trim();
+  await page.goto("/atendimento/novo-pedido?mesa=8");
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  await expect(page.getByLabel("Quantidade de Café expresso")).toHaveText("1");
+
+  const celular = await browser.newContext({ viewport: { width: 360, height: 740 }, locale: "pt-BR" });
+  const cliente = await celular.newPage();
+  await cliente.goto(link);
+  await cliente.getByRole("button", { name: "Entrar na comanda" }).click();
+  const adicionar = cliente.getByRole("button", { name: "Adicionar Café expresso" });
+  await expect(adicionar).toBeEnabled();
+
+  const primeiraLida = porta();
+  const segurada = porta();
+  const conferido = porta();
+  let leituras = 0;
+  let marcado = false;
+  const caminho = new URL(link).pathname.replace("/mesa/", "/api/mesa/");
+  await cliente.route(
+    (u) => u.pathname === caminho,
+    async (rota: Route) => {
+      if (++leituras > 1) {
+        // Com o item já na tela, as leituras de 2 em 2 segundos esperam a conferência: elas trariam o item de volta.
+        if (marcado) await conferido.aberta;
+        return rota.continue();
+      }
+      // A 1ª leitura é feita na hora (o cliente ainda não marcou nada), mas só chega à tela quando o teste solta.
+      const resposta = await rota.fetch();
+      expect(((await resposta.json()) as { naComanda: { meu: boolean }[] }).naComanda.filter((i) => i.meu)).toEqual([]);
+      primeiraLida.abrir();
+      await segurada.aberta;
+      await rota.fulfill({ response: resposta, headers: { ...resposta.headers(), "x-atrasada": "sim" } });
+    },
+  );
+  // O item só é gravado depois da 1ª leitura: ela volta sem ele sempre.
+  await cliente.route(
+    (u) => u.pathname === `${caminho}/itens`,
+    async (rota) => {
+      await primeiraLida.aberta;
+      await rota.continue();
+    },
+  );
+  const tirar = cliente.getByRole("button", { name: "Tirar um Café expresso" });
+  await adicionar.click();
+  await expect(tirar).toHaveCount(1);
+  marcado = true;
+
+  await soltar(cliente, segurada.abrir, cliente.waitForResponse((r) => !!r.headers()["x-atrasada"]));
+  await expect(tirar, "a comanda de antes do toque não vale mais").toHaveCount(1, { timeout: 1 });
+  conferido.abrir();
+
+  // O próximo toque soma na mesma linha (antes, com o item apagado da tela, o cliente marcava de novo).
+  await cliente.getByRole("button", { name: "Mais um Café expresso" }).click();
+  await expect(cliente.getByTestId("mq-na-comanda").filter({ hasText: "2x Café expresso" })).toHaveCount(1);
+  expect(
+    consultar(`SELECT count(*) || ':' || sum(i.quantidade) FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN pedido p ON p.id = r.pedido_id
+      WHERE p.mesa = 'm8' AND i.sessao_id IS NOT NULL AND i.removido_em IS NULL AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`),
+  ).toBe("1:2");
+  await celular.close();
+});
+
 const LISTAS: { nome: string; login: string; tela: string; leitura: string; quantas?: number; doisFatores?: true }[] = [
   { nome: "Receber do caixa", login: "caixa", tela: "/caixa/receber", leitura: "/api/caixa/contas" },
   { nome: "Expedição", login: "caixa", tela: "/caixa/motoboys", leitura: "/api/caixa/expedicao" },

@@ -51,7 +51,7 @@ import {
   type ColunaDaLista,
   type PreferenciasDaLista,
 } from "../lista-padrao";
-import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
+import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 const ID_DA_LISTA = "lista-de-devolucoes";
 const POR_PAGINA = 50;
