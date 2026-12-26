@@ -8,7 +8,7 @@
  * carrinho) e do Clube (CPF cifrado, nascimento, endereço, alergias) por elas. Recebem o SEGREDO da sessão do aparelho (o
  * cookie), calculam o resumo dentro do banco e mexem só na conta daquela sessão; um segredo inventado não acha nada. Entrar
  * (a conta nova e a sessão) também só por aqui. A exceção é loja_na_entrega_da_conta, pelo número da conta e pelo resumo do
- * telefone (0142), que devolve só dois sim ou não (o pedido para pagar na entrega em aberto e a suspensão), sem o telefone.
+ * telefone (0143), que devolve só dois sim ou não (o pedido para pagar na entrega em aberto e a suspensão), sem o telefone.
  */
 export const FUNCOES_DA_SESSAO_DA_LOJA: string[] = [
   "loja_sessao_da_conta(text)",
@@ -18,7 +18,7 @@ export const FUNCOES_DA_SESSAO_DA_LOJA: string[] = [
   "loja_conta_guardar_endereco(text, jsonb)",
   "loja_conta_guardar_carrinho(text, jsonb)",
   "loja_conta_apagar_dados(text)",
-  // Migração 0142: com o resumo do telefone da conta (a loja calcula pelo telefone da sessão; nunca recebe o resumo de volta).
+  // Migração 0143: com o resumo do telefone da conta (a loja calcula pelo telefone da sessão; nunca recebe o resumo de volta).
   "loja_na_entrega_da_conta(integer, bytea)",
   "loja_clube_cadastro(text)",
   "loja_clube_tem_alergia(text)",
@@ -282,7 +282,7 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION loja_pedido_anonimizavel(integer), loja_pedido_anonimizar(integer), loja_conta_anonimizar_pedidos(integer),
       clube_conta_tem_pedido_pago(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION loja_pedidos_anonimizar(integer) FROM erp_app;
-    -- Migração 0142 (LGPD, o telefone de quem não recebeu o pagar na entrega; decisão do responsável de 28/12/2026): o resumo
+    -- Migração 0143 (LGPD, o telefone de quem não recebeu o pagar na entrega; decisão do responsável de 28/12/2026): o resumo
     -- do telefone ninguém lê, nem a gestão nem o worker (só as funções do banco); a loja só grava (TABELAS_DA_LOJA). As
     -- funções novas também não são deles.
     REVOKE ALL ON loja_na_entrega_telefone FROM erp_app, erp_worker;
@@ -397,7 +397,7 @@ export const TABELAS_DA_LOJA = {
     // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o
     // worker).
     "loja_aviso_inscricao", "loja_aviso_inscricao_fim",
-    // O resumo do telefone de quem paga na entrega (migração 0142, decisão do responsável de 28/12/2026): a loja grava no
+    // O resumo do telefone de quem paga na entrega (migração 0143, decisão do responsável de 28/12/2026): a loja grava no
     // "Pagar" e nunca lê, muda nem apaga (só as funções do banco leem; sai quando o problema é resolvido).
     "loja_na_entrega_telefone",
     // Os aparelhos que recebem as ofertas do Clube (migração 0108, parte 6b): a loja liga e para (o banco confere o membro, a
@@ -552,7 +552,7 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O desconto de funcionário da conta (decisão 0062): o vínculo ativo e se vale agora (a chave do cadastro), sem a loja
   // ler a chave nem a tabela dela.
   "loja_funcionario_da_conta(integer)",
-  // Pagar na entrega (migração 0110, revisão do PR 414, M2): a suspensão, desde a 0142, só pela função da revisão do carrinho
+  // Pagar na entrega (migração 0110, revisão do PR 414, M2): a suspensão, desde a 0143, só pela função da revisão do carrinho
   // (loja_na_entrega_da_conta, acima) e pelo gatilho do "Pagar". A loja não executa a função da suspensão direto: com ela,
   // perguntava "este telefone está suspenso?" para qualquer número.
   // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),

@@ -1,6 +1,6 @@
 /**
- * Migração 0142 (LGPD: só o resumo do telefone de quem não recebeu o pagar na entrega; decisão do responsável, opção B, de
- * 28/12/2026), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0142
+ * Migração 0143 (LGPD: só o resumo do telefone de quem não recebeu o pagar na entrega; decisão do responsável, opção B, de
+ * 28/12/2026), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0143
  * voltam antes; os pedidos de antes (um em andamento, um resolvido) entram sem o resumo; a ida cria a tabela, as regras e as
  * funções (SECURITY DEFINER, caminho de busca fixo, nenhuma para PUBLIC, nenhuma para a gestão e o worker; a loja só insere);
  * o pedido em andamento de antes ganha a linha sem resumo, o resolvido não; a volta tira tudo e devolve as funções da 0110 e
@@ -13,7 +13,7 @@ import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
   const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0142_teste";
+  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0143_teste";
   return u.href;
 })();
 const calado = () => undefined;
@@ -34,8 +34,8 @@ beforeAll(async () => {
     await base.end();
   }
   await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0142"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0142").toBe(true);
+  for (let v = await reverterUltima(URL, calado); v !== "0143"; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v > "0143").toBe(true);
     depois.push(v!);
   }
   c = new pg.Client({ connectionString: URL });
@@ -57,7 +57,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0142", ...[...depois].reverse()]);
+  expect(await migrar(URL, calado)).toEqual(["0143", ...[...depois].reverse()]);
   for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
 };
 const NOVAS = [
@@ -85,18 +85,18 @@ const gatilhos = async () =>
     )
   ).map((x) => x.t);
 
-/** Os pedidos de antes da 0142 (os gatilhos desligados nesta transação, como uma cópia de dados): um em andamento, um pago. */
+/** Os pedidos de antes da 0143 (os gatilhos desligados nesta transação, como uma cópia de dados): um em andamento, um pago. */
 async function pedidosDeAntes(): Promise<{ andando: number; pago: number }> {
   await q("BEGIN");
   try {
     await q("SET LOCAL session_replication_role = replica");
-    const u = (await q<{ id: number }>(`WITH e AS (INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa Fictícia 0142', 'Fictícia') RETURNING id)
-      INSERT INTO unidade (empresa_id, nome) SELECT e.id, 'Unidade Fictícia 0142' FROM e RETURNING id`))[0]!.id;
+    const u = (await q<{ id: number }>(`WITH e AS (INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa Fictícia 0143', 'Fictícia') RETURNING id)
+      INSERT INTO unidade (empresa_id, nome) SELECT e.id, 'Unidade Fictícia 0143' FROM e RETURNING id`))[0]!.id;
     const um = async (letra: string, fim: boolean) => {
       const p = (await q<{ id: number }>("INSERT INTO pedido (unidade_id, tipo, canal, aberto_por, nome) VALUES ($1, 'retirada', 'delivery', 1, 'Rui') RETURNING id", [u]))[0]!.id;
       const o = (await q<{ id: number }>(`INSERT INTO loja_pedido (pedido_id, chave, receber, bairro_id, conta_id, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos)
         VALUES ($1, repeat($2, 64), 'entrega', 1, 1, 2500, 500, 0, 3000) RETURNING id`, [p, letra]))[0]!.id;
-      await q("INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone) VALUES ($1, 'Rui', '37999990142')", [o]);
+      await q("INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone) VALUES ($1, 'Rui', '37999990143')", [o]);
       await q("INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) VALUES ($1, 'dinheiro', 3000, 1)", [o]);
       if (fim) await q("INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES ($1, 'fechado', 1)", [p]);
       return o;
@@ -110,7 +110,7 @@ async function pedidosDeAntes(): Promise<{ andando: number; pago: number }> {
   }
 }
 
-describe("migração 0142: só o resumo do telefone do problema do pagar na entrega; ida, volta, ida e volta recusada", () => {
+describe("migração 0143: só o resumo do telefone do problema do pagar na entrega; ida, volta, ida e volta recusada", () => {
   it("ida (os pedidos de antes sem resumo), as permissões, volta letra por letra, ida de novo e volta recusada com resumo de pedido anonimizado", { timeout: 120_000 }, async () => {
     const antes = await definicoes();
     expect(Object.keys(antes).sort()).toEqual([...TROCADAS].sort());
@@ -161,13 +161,13 @@ describe("migração 0142: só o resumo do telefone do problema do pagar na entr
     expect(await tab("erp_worker", "INSERT")).toBe(false);
 
     // 2. Volta (sem resumo de pedido anonimizado): tudo como antes, letra por letra.
-    expect(await reverterUltima(URL, calado)).toBe("0142");
+    expect(await reverterUltima(URL, calado)).toBe("0143");
     expect(await tabela()).toBe(false);
     expect(await existentes(NOVAS)).toEqual([]);
     expect(await definicoes()).toEqual(antes);
     expect(await gatilhos()).toEqual([]);
 
-    // 3. Ida de novo; um resumo guardado de um pedido já sem o telefone: a volta é recusada e a 0142 fica.
+    // 3. Ida de novo; um resumo guardado de um pedido já sem o telefone: a volta é recusada e a 0143 fica.
     await ida();
     await q("BEGIN");
     try {
@@ -180,7 +180,7 @@ describe("migração 0142: só o resumo do telefone do problema do pagar na entr
       await q("ROLLBACK");
       throw e;
     }
-    await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0142 não volta/);
+    await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0143 não volta/);
     expect(await tabela()).toBe(true);
   });
 });

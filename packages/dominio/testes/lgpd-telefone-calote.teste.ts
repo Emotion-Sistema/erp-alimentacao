@@ -1,6 +1,6 @@
 /**
  * LGPD, o telefone de quem não recebeu um pedido "pagar na entrega" (decisão do responsável, opção B, 28/12/2026; decisão
- * 0053; migração 0142), contra PostgreSQL real, com os papéis reais (a loja `erp_loja`, a gestão `erp_app` e o worker
+ * 0053; migração 0143), contra PostgreSQL real, com os papéis reais (a loja `erp_loja`, a gestão `erp_app` e o worker
  * `erp_worker`) e só com dados fictícios.
  * Cobre: o calote, a conta apagada e a conta nova com o mesmo telefone (em outro formato) continua suspensa (na hora e pelo
  * worker); o problema resolvido (perdoado, pago, cancelado sem culpa, decidido pelos sócios) tira o resumo e a pessoa volta a
@@ -247,7 +247,7 @@ beforeAll(async () => {
 }, 180_000);
 afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
-  // A regra de sempre (0142): pedido para pagar na entrega sem o problema resolvido tem a linha do resumo; resolvido, não tem.
+  // A regra de sempre (0143): pedido para pagar na entrega sem o problema resolvido tem a linha do resumo; resolvido, não tem.
   // Só os deste arquivo: outros arquivos montam casos com os gatilhos desligados (session_replication_role = replica).
   const quebrados = (
     await sql<{ id: number; resolvido: boolean; linha: boolean }>`

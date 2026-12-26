@@ -730,7 +730,7 @@ describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa
     expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/suspenso para esta conta/);
     expect((await erroDe(pedirNaEntrega(await contaNova(tel)))).message).toMatch(/suspenso para esta conta/);
     expect((await revisarPedidoOnline(loja, corpoDe(), { contaId: conta, pagamentoNoAmbiente: true, simulacao: true })).naEntrega).toMatchObject({ pode: false, motivo: expect.stringMatching(/suspenso/) });
-    // Desde a 0142, a suspensão pelo telefone é pelo resumo (a loja só pergunta pela função da revisão do carrinho).
+    // Desde a 0143, a suspensão pelo telefone é pelo resumo (a loja só pergunta pela função da revisão do carrinho).
     expect((await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(${conta}, NULL, NULL) AS s`.execute(db)).rows[0]!.s).toBe(true);
     expect((await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(NULL, ${resumoDoTelefoneNaEntrega(tel)}, NULL) AS s`.execute(db)).rows[0]!.s).toBe(true);
     expect((await sql<{ s: boolean }>`SELECT suspensa AS s FROM loja_na_entrega_da_conta(${conta}, NULL)`.execute(loja)).rows[0]!.s).toBe(true);

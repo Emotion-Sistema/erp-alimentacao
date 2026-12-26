@@ -1,5 +1,5 @@
 /**
- * O resumo do telefone de quem paga na entrega (decisão do responsável, opção B, 28/12/2026; decisão 0053; migração 0142).
+ * O resumo do telefone de quem paga na entrega (decisão do responsável, opção B, 28/12/2026; decisão 0053; migração 0143).
  *
  * Quem não recebe um pedido "pagar na entrega" fica suspenso pela conta e pelo telefone. Para a suspensão pelo telefone
  * continuar depois que a conta é apagada (e o telefone sai dos pedidos, 0137), o banco guarda só um RESUMO do telefone,

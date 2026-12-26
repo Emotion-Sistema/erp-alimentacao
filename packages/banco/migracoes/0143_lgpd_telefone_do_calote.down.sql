@@ -1,11 +1,11 @@
--- Volta da 0142 (só em desenvolvimento). RECUSADA se algum resumo guardado é de um pedido já sem o telefone (anonimizado): sem
+-- Volta da 0143 (só em desenvolvimento). RECUSADA se algum resumo guardado é de um pedido já sem o telefone (anonimizado): sem
 -- o resumo, a regra antiga (o telefone em claro) não acha mais quem está suspenso, e a suspensão sumiria em silêncio. Sem isso,
 -- tira a tabela, os gatilhos e as funções, e devolve as funções da 0110 e da 0133 letra por letra.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM loja_na_entrega_telefone r JOIN loja_pedido_contato k ON k.loja_pedido_id = r.loja_pedido_id
              WHERE r.resumo IS NOT NULL AND k.anonimizado_em IS NOT NULL) THEN
-    RAISE EXCEPTION 'A 0142 não volta: há resumo de telefone de pedido anonimizado com o problema do pagar na entrega em aberto (LGPD).';
+    RAISE EXCEPTION 'A 0143 não volta: há resumo de telefone de pedido anonimizado com o problema do pagar na entrega em aberto (LGPD).';
   END IF;
 END $$;
 

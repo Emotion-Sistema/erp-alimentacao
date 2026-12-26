@@ -470,7 +470,7 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
 - **Pagar na entrega:** a suspensão também vale pelo telefone (revisão do PR 414). Quem apaga a conta depois de um pedido
   não entregue perdia o telefone dos pedidos, e uma conta nova com o mesmo telefone não ficava suspensa. **Decidido pelo
   responsável (opção B, 28/12/2026):** guardar só o resumo do telefone enquanto o problema não for resolvido. Ver a seção
-  "O telefone de quem não recebeu o pagar na entrega", abaixo (migração 0142).
+  "O telefone de quem não recebeu o pagar na entrega", abaixo (migração 0143).
 - O nome digitado na mesa (`mesa_sessao.nome`), o pagador do caixa (`pedido_pagamento.pagador`, `pix_cobranca.pagador`) e a
   divisão da conta (`pedido_divisao_regra.pagadores`) não são do pedido online e não entram aqui. Prazo deles: pendente.
 - Pendências da revisão do PR 493 (anotadas, sem correção agora):
@@ -493,7 +493,7 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
   recusa conta viva;
 - a migração: ida, volta, ida; a volta é recusada com um contato anonimizado.
 
-## O telefone de quem não recebeu o pagar na entrega (decisão do responsável, opção B, 28/12/2026; migração 0142)
+## O telefone de quem não recebeu o pagar na entrega (decisão do responsável, opção B, 28/12/2026; migração 0143)
 
 **Problema.** Quem não recebe um pedido "pagar na entrega" (o cliente ausente, que recusou, o endereço errado, o
 cancelamento a pedido dele ou a decisão dos sócios de suspender) fica suspenso pela conta e pelo telefone, até um sócio
@@ -537,10 +537,10 @@ resumo sai. O número em claro nunca fica guardado depois da anonimização.
   números): sem espaços, traços e parênteses, sem o "+55" e sem o "0" da operadora. O celular antigo de 8 números (começa
   com 6, 7, 8 ou 9) ganha o 9 da frente: "(32) 9987-0011" e "(32) 99987-0011" dão o mesmo resumo. O fixo (começa com 2 a 5)
   fica como está.
-- **H30. Os pedidos de antes da 0142.** Não têm resumo (a chave não está no banco para calcular). Os ainda não resolvidos
+- **H30. Os pedidos de antes da 0143.** Não têm resumo (a chave não está no banco para calcular). Os ainda não resolvidos
   ganharam uma linha sem resumo: para eles vale o telefone em claro, como antes, enquanto ele existir. Depois da anonimização,
   só a conta (o mesmo risco de antes, só para esses pedidos).
-- **H31. A volta da 0142** é recusada se algum resumo guardado for de um pedido já sem o telefone: sem o resumo, a
+- **H31. A volta da 0143** é recusada se algum resumo guardado for de um pedido já sem o telefone: sem o resumo, a
   suspensão sumiria em silêncio.
 
 **Riscos e o que fica para depois.**
@@ -549,7 +549,7 @@ resumo sai. O número em claro nunca fica guardado depois da anonimização.
 - O "outro motivo" que os sócios nunca decidem guarda o resumo para sempre. Aparece na tela "Para decidir" dos sócios.
 
 **Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/lgpd-telefone-calote.teste.ts` e
-`packages/banco/testes/migracao-0142.teste.ts`):
+`packages/banco/testes/migracao-0143.teste.ts`):
 - calote, a conta apagada (na hora e pelo worker) e a conta nova com o mesmo telefone, escrito em outro formato: continua
   suspensa na revisão do carrinho, no "Pagar" e no banco; o sócio libera e ela volta a poder;
 - resolvido (pago na 2ª tentativa, cancelado sem culpa, entregue de primeira, decidido "não suspende"): o resumo sai; em

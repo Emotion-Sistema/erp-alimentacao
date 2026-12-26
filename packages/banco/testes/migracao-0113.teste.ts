@@ -32,7 +32,7 @@ describe("migração 0113: os ajustes finais do pagar na entrega; ida, volta rec
     expect(await funcoes()).toEqual(FUNCOES);
     expect(await doIncidente()).toMatch(/loja_na_entrega_decisao d WHERE d\.loja_pedido_id = o\.id AND d\.suspende/);
     const g = (await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid = 'loja_na_entrega_decisao'::regclass ORDER BY 1")).map((r) => r.g);
-    // A ida aplica também as de depois: a 0142 acrescenta a conferência do resumo do telefone (loja_na_entrega_decisao_telefone).
+    // A ida aplica também as de depois: a 0143 acrescenta a conferência do resumo do telefone (loja_na_entrega_decisao_telefone).
     expect(g).toEqual(["loja_na_entrega_decisao_confere", "loja_na_entrega_decisao_imutavel", "loja_na_entrega_decisao_sem_truncate", "loja_na_entrega_decisao_telefone"]);
     // O gatilho de quem pediu o cancelamento é adiado (no fim da transação, junto do fim "cancelado").
     expect(await q("SELECT tgdeferrable AS a, tginitdeferred AS b FROM pg_trigger WHERE tgname = 'loja_na_entrega_cancelamento_confere'")).toEqual([{ a: true, b: true }]);

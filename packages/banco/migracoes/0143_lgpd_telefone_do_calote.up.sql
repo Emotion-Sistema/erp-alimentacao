@@ -1,4 +1,4 @@
--- 0142: LGPD, o telefone de quem não recebeu um pedido "pagar na entrega" (decisão do responsável, opção B, 28/12/2026;
+-- 0143: LGPD, o telefone de quem não recebeu um pedido "pagar na entrega" (decisão do responsável, opção B, 28/12/2026;
 -- decisão 0053, risco "Pagar na entrega" da seção da 0137).
 --
 -- O problema: quem não recebe um pedido para pagar na entrega (o incidente da 0110/0113) fica suspenso pela conta E pelo
@@ -27,7 +27,7 @@
 
 CREATE TABLE loja_na_entrega_telefone (
   loja_pedido_id integer PRIMARY KEY REFERENCES loja_pedido (id),
-  -- 32 bytes (HMAC-SHA256). Nulo só nas linhas dos pedidos de antes da 0142 (sem a chave no banco, não há como calcular).
+  -- 32 bytes (HMAC-SHA256). Nulo só nas linhas dos pedidos de antes da 0143 (sem a chave no banco, não há como calcular).
   resumo         bytea CONSTRAINT loja_na_entrega_telefone_resumo CHECK (resumo IS NULL OR octet_length(resumo) = 32),
   criado_em      timestamptz NOT NULL DEFAULT clock_timestamp()
 );
@@ -48,7 +48,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 
 -- A conta ou o telefone tem incidente sem liberação? Agora pelo RESUMO do telefone (a loja calcula; o banco não tem a chave).
--- O telefone em claro só vale para os pedidos de antes da 0142 (linha sem resumo) e enquanto ele existir no pedido.
+-- O telefone em claro só vale para os pedidos de antes da 0143 (linha sem resumo) e enquanto ele existir no pedido.
 DROP FUNCTION loja_na_entrega_suspensa(integer, text);
 CREATE FUNCTION loja_na_entrega_suspensa(p_conta integer, p_resumo bytea, p_telefone text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -205,13 +205,13 @@ BEGIN
   IF v_tel IS NULL THEN
     RAISE EXCEPTION 'loja_pedido_na_entrega_contato: o contato do pedido vem antes' USING ERRCODE = 'check_violation';
   END IF;
-  -- 0142: o resumo do telefone (a loja calcula com a chave das entregas) vem antes.
+  -- 0143: o resumo do telefone (a loja calcula com a chave das entregas) vem antes.
   SELECT r.resumo INTO v_resumo FROM loja_na_entrega_telefone r WHERE r.loja_pedido_id = o.id;
   IF v_resumo IS NULL THEN
     RAISE EXCEPTION 'loja_pedido_na_entrega_resumo: o resumo do telefone do pedido vem antes' USING ERRCODE = 'check_violation';
   END IF;
   -- As travas do cliente do "Pagar" (as mesmas chaves, na mesma ordem: conta antes do telefone): dois pedidos juntos da mesma
-  -- conta ou do mesmo telefone passam um de cada vez. Por último, a do resumo (0142).
+  -- conta ou do mesmo telefone passam um de cada vez. Por último, a do resumo (0143).
   PERFORM pg_advisory_xact_lock(hashtext('loja_cliente:conta:' || o.conta_id));
   PERFORM pg_advisory_xact_lock(hashtext('loja_cliente:tel:' || v_tel));
   PERFORM pg_advisory_xact_lock(hashtext('loja_cliente:resumo:' || encode(v_resumo, 'hex')));
@@ -229,7 +229,7 @@ BEGIN
     RAISE EXCEPTION 'loja_pedido_na_entrega_aberto: já há um pedido para pagar na entrega em aberto desta conta ou deste telefone' USING ERRCODE = 'check_violation';
   END IF;
   -- Revisão do PR 414, M2 (H74): um pedido para pagar na entrega não entregue ou cancelado suspende a conta e o telefone até um
-  -- sócio liberar. Desde a 0142, o telefone pelo resumo (vale também depois que a conta foi apagada).
+  -- sócio liberar. Desde a 0143, o telefone pelo resumo (vale também depois que a conta foi apagada).
   IF loja_na_entrega_suspensa(o.conta_id, v_resumo, v_tel) THEN
     RAISE EXCEPTION 'loja_pedido_na_entrega_suspensa: a conta ou o telefone está suspenso para pagar na entrega' USING ERRCODE = 'check_violation';
   END IF;
