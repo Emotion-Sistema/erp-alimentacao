@@ -5,6 +5,7 @@
  * no endereço abre as telas com a real (os testes de tela imitam as respostas); quem não é totem pareado vê "fora do ar".
  */
 import { criarFonteFicticia, opcoesDoEndereco } from "./ficticia";
+import { fonteDaMontagem } from "./montagem";
 import type { FonteDoPainel } from "./painel";
 import { criarFontePainelFicticia, opcoesDoPainelPeloEndereco } from "./painel-ficticio";
 import { criarFonteDoServidor } from "./servidor";
@@ -17,11 +18,14 @@ export type * from "./tipos";
 export type FonteDaTela = FonteDoTotem & Partial<RetomaCobranca>;
 
 export function escolherFonte(busca: string): FonteDaTela {
-  if (process.env.NEXT_PUBLIC_TOTEM_FONTE === "servidor" || new URLSearchParams(busca).get("fonte") === "servidor") return criarFonteDoServidor();
+  if (fonteDaMontagem() === "servidor" || new URLSearchParams(busca).get("fonte") === "servidor") return criarFonteDoServidor();
   return criarFonteFicticia(opcoesDoEndereco(busca));
 }
 
-/** Senha pronta (T4): painel de retirada e "Acompanhe pelo celular". Hoje: a FICTÍCIA; a real vem depois da T2a e da T2b. */
+/**
+ * Senha pronta (T4): painel de retirada e "Acompanhe pelo celular". Hoje: SEMPRE a FICTÍCIA, em qualquer montagem (não lê
+ * NEXT_PUBLIC_TOTEM_FONTE): a real vem no PR da TV ligada ao sistema. Por isso a homologação mostra a TV de exemplo (H202).
+ */
 export function escolherFonteDoPainel(busca: string): FonteDoPainel {
   return criarFontePainelFicticia(opcoesDoPainelPeloEndereco(busca));
 }

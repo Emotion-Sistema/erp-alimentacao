@@ -972,3 +972,35 @@ pontos uma vez) e o pago depois de vencer (sem ganho e sem devolver de novo).
 confere; o presente de desconto fica fora do totem por enquanto; o desconto do Clube também pede os 2 números; Pix que falha devolve
 os pontos da troca, mas não a confirmação). As outras hipóteses deste adendo seguem para o "ok".
 
+
+## Adendo (26/12/2026): o totem da homologação com a fonte REAL e a tela final sem o que ainda não funciona (H200 a H204, HIPÓTESES para o "ok")
+Branch `feat/totem-homologacao-fonte-real`. Sem regra de dinheiro, estoque nem migração: montagem da imagem e tela final.
+- **H200** (decisão do coordenador, 26/12/2026) **Tela final com a fonte real, até haver contador, impressora e canal de mensagem:
+  ficam a senha, a previsão, onde retirar (ou a mesa) e o QR "Acompanhe pelo celular" QUANDO o servidor mandar a imagem. Somem os
+  botões "Receber por WhatsApp", "Receber por e-mail" e "Imprimir comprovante" e o QR da nota.** Nulo é nada na tela: nunca o
+  desenho de QR de exemplo (`Qr` de `comum.tsx` só é usado na tela final quando há imagem ou a fonte é a fictícia). Se um dia o
+  servidor mandar o QR da nota, ele aparece sozinho (sem os botões). A fonte fictícia continua mostrando tudo, com os QR de exemplo
+  (como o protótipo). Hoje o servidor manda os dois nulos (`fonte/servidor.ts`), então na homologação a tela final mostra só senha,
+  previsão e retirada. Isto suspende, só na fonte real, a parte "WhatsApp/e-mail e impressão" da H26 até o contador e o
+  equipamento; a H26 volta inteira quando existirem.
+- **H201** **Quem escolhe a fonte é a montagem da imagem.** `NEXT_PUBLIC_TOTEM_FONTE` é escrita na página pelo `next build`; pôr a
+  variável no `compose.yml` (na hora de rodar) não muda nada. Por isso o `infra/homologacao/Dockerfile` ganhou o argumento de
+  montagem **`TOTEM_FONTE`, padrão `servidor`**, e monta com `NEXT_PUBLIC_TOTEM_FONTE="$TOTEM_FONTE" pnpm build` (só o totem lê
+  a variável; gestão, loja, site e worker não mudam). O `atualizar.sh` monta sem argumento: a homologação passa a ter a fonte real.
+  `--build-arg TOTEM_FONTE=ficticia` monta a de exemplo. O cabeçalho da página diz a fonte da montagem
+  (`<meta name="erp-totem-fonte" content="servidor|ficticia">`; não é dado interno), e o ensaio da homologação (`ensaio-local.sh`)
+  falha se a imagem não vier com `servidor`, e confere que a rota real recusa quem não é totem pareado (401). Na montagem real, o
+  `?fonte=` do endereço não volta para a de exemplo (só liga a real na montagem de exemplo, para os testes de tela).
+- **H202** **O painel da TV (`/painel`) e o "Acompanhe pelo celular" (`/acompanhe/...`) NÃO leem essa chave**:
+  `escolherFonteDoPainel` usa sempre a fictícia. Ficam de exemplo na homologação até o PR da TV ligada ao sistema (a porta da TV
+  está em construção); este PR não liga a TV real.
+- **H203** Na homologação, o aparelho que não foi pareado abre "Este totem está fora do ar agora" (a fonte real recusa sem o cookie
+  do aparelho). Para testar: a gestão gera o código do totem e o aparelho abre `https://totem.<domínio>/parear` e digita o código.
+- **H204** As outras telas da fonte real que ainda dependem de PR próprio (fotos, "Combina com", cozinha cheia, chamar atendente,
+  ingredientes para tirar; README do app) seguem como estão: este PR só troca a fonte da montagem e limpa a tela final.
+
+Evidência: `apps/totem/testes-tela/servidor-pronto.spec.ts` (1080 x 1920, fonte real com os QR nulos: senha e previsão, nenhum QR,
+nenhum desenho de exemplo, nenhum WhatsApp, e-mail nem imprimir; a montagem de exemplo diz `ficticia` no cabeçalho);
+`fluxo.spec.ts` (a fictícia segue com os exemplos); `NEXT_PUBLIC_TOTEM_FONTE=servidor pnpm --filter @erp/totem build` com o
+cabeçalho `servidor` e a página, aberta sem `?fonte=`, pedindo `/api/totem/cardapio` e mostrando "fora do ar" (sem banco); o
+`ensaio-local.sh` no CI (a imagem Docker não foi montada na sessão).

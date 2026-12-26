@@ -686,6 +686,10 @@ grep -qi '^x-robots-tag: noindex' <<<"$pagina_totem" || falha "o totem sem X-Rob
 grep -qi '^strict-transport-security' <<<"$pagina_totem" || falha "o totem sem HSTS"
 grep -qi '^x-powered-by' <<<"$pagina_totem" && falha "o totem mostra X-Powered-By"
 grep -qF 'E-MOTION: autoatendimento' <<<"$pagina_totem" || falha "o endereço do totem não mostrou a página do totem"
+# Montado com a fonte REAL (decisão 0066, H201: argumento TOTEM_FONTE do Dockerfile, padrão servidor), nunca a de exemplo; e a
+# rota real responde, recusando quem não é totem pareado (sem o cookie do aparelho: 401).
+grep -qF '<meta name="erp-totem-fonte" content="servidor"' <<<"$pagina_totem" || falha "o totem da homologação não foi montado com a fonte real"
+[ "$(curlk totem.localhost -o /dev/null -w '%{http_code}' https://totem.localhost/api/totem/cardapio)" = 401 ] || falha "a rota do totem não recusou quem não é totem pareado"
 for _ in $(seq 1 60); do
   [ "$(docker inspect -f '{{.State.Health.Status}}' "$(compose ps -q totem)" 2>/dev/null || true)" = healthy ] && break
   sleep 2
@@ -696,7 +700,7 @@ compose exec -T totem sh -c 'case "$DATABASE_URL" in postgres://erp_totem:?*@ban
 [ "$(curl -s -o /dev/null -w '%{http_code}' --connect-to "gestao.localhost:80:127.0.0.1:$PORTA_HTTP" http://gestao.localhost/)" = 308 ] || falha "HTTP não manda para HTTPS"
 # A loja lê o banco pelo papel dela (decisão 0059): o cardápio da loja online responde.
 [ "$(curlk loja.localhost -o /dev/null -w '%{http_code}' https://loja.localhost/api/loja/cardapio)" = 200 ] || falha "a loja não leu o cardápio pelo papel erp_loja"
-ok "cabeçalhos de segurança, loja, site e totem no ar (totem healthy, com o papel erp_totem), HTTP vai para HTTPS; a loja lê pelo papel erp_loja"
+ok "cabeçalhos de segurança, loja, site e totem no ar (totem healthy, com o papel erp_totem e a fonte real), HTTP vai para HTTPS; a loja lê pelo papel erp_loja"
 
 corpo='{"login":"dono.ensaio","senha":"senha-do-ensaio-123"}'
 r="$(curlk gestao.localhost -D - -o "$TEMP/resp" -H 'content-type: application/json' -H 'origin: https://gestao.localhost' -d "$corpo" https://gestao.localhost/api/sessao)"

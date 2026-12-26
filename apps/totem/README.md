@@ -28,7 +28,9 @@ Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_T
 `ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor
 (na partida, `instrumentation.ts` confere que ela existe no banco; se não existe, o servidor não sobe; na homologação o `atualizar.sh` a deriva).
 `CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
-`NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas): fotos,
+`NEXT_PUBLIC_TOTEM_FONTE=servidor` (fixada pelo `next build`; `fonte/montagem.ts`); sem isso vale a fictícia. A homologação monta com a
+real (Dockerfile, argumento `TOTEM_FONTE`, padrão `servidor`; H201). O painel da TV e o "Acompanhe" seguem de exemplo (H202). Na tela
+final da real, sem o QR do servidor não aparece QR, e WhatsApp, e-mail e imprimir ficam escondidos (H200). Ainda não vêm do servidor (PR que liga as telas): fotos,
 "Combina com", atalhos do almoço, cozinha cheia, chamar atendente, comprovante e os ingredientes para tirar.
 
 No aparelho (`fonte/retomada.ts`) ficam só a referência da cobrança que está na tela e a chave do "Pagar" sem resposta: ao

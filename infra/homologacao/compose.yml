@@ -153,10 +153,12 @@ services:
       # O Caddy sobrescreve o X-Forwarded-For; só por isso o IP dele é confiável (limites por endereço do site e do formulário).
       CONFIAR_PROXY: "1"
 
-  # Totem de autoatendimento (decisão 0066): a tela do aparelho da loja, em totem.<domínio>. A tela abre com a fonte de dados
-  # FICTÍCIA (a tela mostra "Dados de exemplo"); as rotas do servidor do totem (PR T2a: /parear, cardápio, pagar com Pix) já
-  # respondem, com o papel restrito do totem (erp_totem: as funções do aparelho e do próprio pedido, o cardápio e o pedido por
-  # coluna; papeis-regras.ts); nunca o papel do aplicativo.
+  # Totem de autoatendimento (decisão 0066): a tela do aparelho da loja, em totem.<domínio>. A tela usa a fonte de dados REAL
+  # (H201): as rotas do servidor do totem (/parear, cardápio, pagar com Pix), com o papel restrito do totem (erp_totem: as
+  # funções do aparelho e do próprio pedido, o cardápio e o pedido por coluna; papeis-regras.ts); nunca o papel do aplicativo.
+  # Quem escolhe a fonte é a MONTAGEM da imagem (Dockerfile, argumento TOTEM_FONTE, padrão servidor): NEXT_PUBLIC_TOTEM_FONTE
+  # fica escrita na página pelo next build, por isso não aparece aqui. Aparelho não pareado vê "fora do ar"; parear em /parear
+  # com o código que a gestão dá. O painel da TV e o "Acompanhe" seguem de exemplo até o PR da TV (H202).
   totem:
     <<: *app
     working_dir: /app/apps/totem
