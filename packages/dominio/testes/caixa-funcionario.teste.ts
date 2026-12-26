@@ -215,8 +215,8 @@ describe("revisão da parte 4", () => {
     expect((await calcularConta(db, p2)).totalCentavos).toBe(3400);
     // Sócios: só a senha não basta (o sócio gerente também, decisão 0041).
     const p3 = await pedidoEnviado(1000);
-    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: "dono", senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/Sócios e administrador/);
-    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: "gerente.geral", senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/Sócios e administrador/);
+    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: "dono", senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/digite também os 6 números do aplicativo autenticador/);
+    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: "gerente.geral", senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/digite também os 6 números do aplicativo autenticador/);
     // Ativo sem cargo: não vale.
     const semCargo = `func.semcargo.${sufixo}`;
     const u = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sem cargo ${sufixo}`, login: semCargo, senha: SENHA_DE_TESTE, cargo: "atendente" });

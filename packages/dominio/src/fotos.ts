@@ -14,6 +14,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 /** Maior arquivo aceito, antes de refazer (a tela já reduz antes de enviar). */
 export const FOTO_BYTES_MAXIMO = 8 * 1024 * 1024;
@@ -68,12 +69,6 @@ const esquemaEnvio = z.object(
 const esquemaRemover = z.object({ produtoId: id("Produto não encontrado.") }, { error: "Dados da foto em formato inválido." });
 
 export type FotoDoProduto = { id: number; produtoId: number; largura: number; altura: number; bytes: number; sha256: string };
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
 
 const RECUSA = "Envie uma foto em JPG, PNG ou WebP.";
 

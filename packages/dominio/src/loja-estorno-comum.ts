@@ -36,6 +36,7 @@ export const NOME_DO_MOTIVO_DA_DEVOLUCAO: Record<string, string> = {
   valor_diferente: "Pago com valor diferente",
   pago_depois_de_vencer: "Pago depois de vencer",
   confirmado_apos_encerrar: "Confirmação chegou depois de vencer",
+  cobranca_encerrada: "Cancelado no totem antes da confirmação",
   conta_mudou: "A conta não bateu com o pago",
   cobranca_ja_paga: "Cobrança já estava paga",
   cancelado_pela_equipe: "Cancelado pela gerência",

@@ -21,7 +21,9 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { criarAviso, type Prioridade } from "./avisos";
 import { ErroDeRegra } from "./erros";
+import { chave, data, id, textoCurto, textoLivre, validar } from "./estoque-esquemas";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { pode, type Cargo } from "./permissoes";
 import {
   DIAS_DO_RECEBIMENTO_ATRASADO,
@@ -34,7 +36,6 @@ import {
   NOME_DO_MOTIVO_DO_POTE,
   POTES_POR_LANCAMENTO,
   potesParaRepor,
-  quartosEmPotes,
   SABORES_POR_LANCAMENTO,
   situacaoDoSabor,
   type HistoricoDeConsumo,
@@ -52,7 +53,6 @@ import {
 import { exigir, type Ator } from "./sessao";
 
 type Trx = Banco;
-const MAIOR_ID = 2_147_483_647;
 const ALVO = { tipo: "estoque_area", id: "sorvete" } as const;
 
 /** Tipos dos avisos dos potes na central (cada um com a tela de destino em central-de-alertas-comum.ts). */
@@ -81,13 +81,6 @@ export type LancamentoDoPote = {
 
 // ---------------------------------------------------------------- validação
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", p.error.issues.map((i) => i.message).join(" "));
-  return p.data;
-}
-
-const idDe = (msg: string) => z.number({ error: msg }).int(msg).positive(msg).max(MAIOR_ID, msg);
 const poteId = z
   .union([z.string(), z.number()], { error: "Pote não encontrado." })
   .transform((v, ctx) => {
@@ -98,27 +91,7 @@ const poteId = z
     }
     return t;
   });
-const saborId = idDe("Sabor não encontrado.");
-const chave = z
-  .string({ error: "Chave do lançamento em formato inválido." })
-  .min(8, "Chave do lançamento em formato inválido.")
-  .max(200, "Chave do lançamento em formato inválido.")
-  .refine((v) => !/\p{Cc}/u.test(v), "Chave do lançamento em formato inválido.");
-const textoLivre = (rotulo: string, max: number) =>
-  z
-    .string({ error: `${rotulo} em formato inválido.` })
-    .trim()
-    .max(max, `${rotulo} com no máximo ${max} letras.`)
-    .refine((v) => !/[^\P{Cc}\n\r\t]/u.test(v), `${rotulo} com caractere inválido.`)
-    .transform((v) => (v === "" ? null : v));
-const textoCurto = (rotulo: string, max: number) =>
-  z
-    .string({ error: `${rotulo} em formato inválido.` })
-    .trim()
-    .max(max, `${rotulo} com no máximo ${max} letras.`)
-    .refine((v) => !/\p{Cc}/u.test(v), `${rotulo} com caractere inválido.`)
-    .transform((v) => (v === "" ? null : v));
-const data = z.iso.date({ error: "Data em formato inválido (use AAAA-MM-DD)." });
+const saborId = id("Sabor não encontrado.");
 const sobra = z.number({ error: "Sobra inválida." }).int("Sobra inválida.").min(0, "Sobra inválida.").max(3, "Sobra inválida.");
 const linha = z.number({ error: "Linha: um número inteiro de potes, de 0 a 999." }).int("Linha: um número inteiro de potes, de 0 a 999.").min(0, "Linha: um número inteiro de potes, de 0 a 999.").max(999, "Linha: um número inteiro de potes, de 0 a 999.");
 
@@ -481,7 +454,7 @@ async function conferirEmUso(trx: Trx, s: SaborTravado, esperado: string | null)
   const atual = await emUsoDo(trx, s.id);
   if ((atual?.id ?? null) !== esperado) {
     const quem = await sql<{ nome: string; hora: string }>`
-      SELECT u.nome, to_char(m.em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'), 'HH24:MI') AS hora
+      SELECT u.nome, to_char(m.em AT TIME ZONE ${FUSO_DA_LOJA}, 'HH24:MI') AS hora
       FROM sorvete_movimento m JOIN usuario u ON u.id = m.autor_id
       WHERE m.sabor_id = ${s.id} AND m.tipo IN ('abertura', 'troca', 'fim', 'perda') ORDER BY m.id DESC LIMIT 1`.execute(trx);
     const q = quem.rows[0];
@@ -820,7 +793,7 @@ export async function historicoDeConsumo(db: Banco, ator: Ator | null, filtro: u
   const r = await sql<{ inicio: string; fim: string; fuso: string }>`
     WITH d AS (SELECT coalesce(${f.ate ?? null}::date, hoje_na_loja()) AS ate)
     SELECT to_char(CASE WHEN ${periodo} = 'dia' THEN d.ate - ${quantos - 1}::int ELSE date_trunc('week', d.ate)::date - ${(quantos - 1) * 7}::int END, 'YYYY-MM-DD') AS inicio,
-      to_char(d.ate, 'YYYY-MM-DD') AS fim, coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo') AS fuso
+      to_char(d.ate, 'YYYY-MM-DD') AS fim, ${FUSO_DA_LOJA} AS fuso
     FROM d`.execute(db);
   const { inicio, fim, fuso } = r.rows[0]!;
   const passo = periodo === "dia" ? 1 : 7;
@@ -992,6 +965,3 @@ export async function conferirPotes(db: Banco): Promise<string[]> {
   }
   return problemas;
 }
-
-/** Texto do consumo (para quem lê o histórico): 11 quartos = "2,75 potes". */
-export const potesEmTexto = (quartos: number) => `${quartosEmPotes(quartos)} ${quartos === 4 ? "pote" : "potes"}`;

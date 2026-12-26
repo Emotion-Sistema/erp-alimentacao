@@ -6,10 +6,42 @@ import { ErroDeRegra } from "./erros";
 import { conferirSenha, hashParaTempoConstante, hashSenha, SENHA_MINIMO } from "./senha";
 import { CARGOS, exigeSegundoFator, pode, type Acao } from "./permissoes";
 import { matriculaDigitada } from "./matricula-comum";
+import { aparelhoConhecidoDaPessoa, aparelhoDaLoja, auditarSemQuem, contagemNaJanela, auditarUmaVezNaJanela, reservarNaEntrada, resumoDoAparelho, resumoDoEndereco, zerarChaves, type ChaveDaEntrada } from "./entrada-limite";
+import { resumoCurto } from "./limite-tentativa";
 
 export const DURACAO_SESSAO_MS = 12 * 60 * 60 * 1000; // um turno longo
 export const SENHA_MAX_ERROS = 5;
 export const SENHA_BLOQUEIO_MIN = 15;
+
+/**
+ * Tetos das tentativas DE FORA (sem o cookie de aparelho conhecido), pela porta pública da gestão (Portão 3, A1; decisão
+ * 0014, H-P3-1 a H-P3-6). Só erros contam (a entrada certa devolve a reserva dela). `alvo` é a pessoa achada ou, se não
+ * existe, o que foi digitado (resumido): o comportamento é o mesmo e não revela quem existe.
+ */
+export const LIMITE_DE_FORA = {
+  /** Do mesmo endereço para a mesma pessoa: 5 em 10 minutos (o mesmo do bloqueio de sempre) e 20 por dia. */
+  alvoEndereco10min: SENHA_MAX_ERROS,
+  alvoEnderecoDia: 20,
+  /** Do mesmo endereço, somando todas as pessoas (uma senha comum testada em muitas contas): 20 em 10 minutos e 100 por dia. */
+  endereco10min: 20,
+  enderecoDia: 100,
+  /** De fora, para a mesma pessoa, somando todos os endereços: 20 por hora e 50 por dia. */
+  alvoHora: 20,
+  alvoDia: 50,
+  /**
+   * Num aparelho da loja (revisão do PR 467, 3ª rodada): a mesma pessoa, somando TODOS os aparelhos, 20 por hora e 50 por
+   * dia. Quem junta cookies de vários aparelhos não ganha cotas novas contra a mesma pessoa.
+   */
+  alvoNaLojaHora: 20,
+  alvoNaLojaDia: 50,
+  /**
+   * Login que NÃO existe, somando todos os endereços: 1.000 em 10 minutos (o processador do argon2 de mentira). Só para quem
+   * não existe (revisão do PR 467, MÉDIO 3): um teto geral para todos travaria o primeiro acesso e o sócio fora da loja.
+   */
+  inexistente10min: 1000,
+} as const;
+/** Login que não existe: no máximo 200 registros por hora na auditoria (o resto fica só no contador). */
+export const AUDITORIA_DE_LOGIN_INEXISTENTE_POR_HORA = 200;
 
 /** Ações que, feitas na estação da cozinha, pedem o código pessoal de novo (RC-12, item 7). */
 export const ACOES_QUE_PEDEM_CODIGO: readonly Acao[] = ["producao.sensivel"];
@@ -84,22 +116,70 @@ async function acharParaEntrar(db: Banco, digitado: string) {
 /**
  * O login acaba de ser bloqueado por senhas erradas: se é de um sócio investidor ou de um programador, os sócios
  * investidores ficam sabendo (4ª rodada da revisão do PR 357; H6 da decisão 0011). Chamado por quem marcou o bloqueio
- * (só um pedido marca cada bloqueio). Import tardio: socio-investidor.ts importa este arquivo.
+ * (só um pedido marca cada bloqueio). `de`: "fora" quando quem errou estava fora dos aparelhos conhecidos (Portão 3): a
+ * pessoa continua entrando nos aparelhos dela. Import tardio: socio-investidor.ts importa este arquivo.
  */
-async function avisarDoBloqueio(db: Banco, usuarioId: number): Promise<void> {
+async function avisarDoBloqueio(db: Banco, usuarioId: number, de: "aparelho" | "fora" = "aparelho"): Promise<void> {
   const { avisarBloqueioDoLogin } = await import("./socio-investidor");
-  await avisarBloqueioDoLogin(db, usuarioId, SENHA_BLOQUEIO_MIN);
+  await avisarBloqueioDoLogin(db, usuarioId, SENHA_BLOQUEIO_MIN, de);
 }
 
+/** De onde veio a conferência da senha. */
+export type OrigemDaEntrada = {
+  ip: string | null;
+  /** O cookie de aparelho conhecido que veio no pedido (o servidor confere a assinatura), ou nada. */
+  aparelho?: string | null;
+  /**
+   * Pedido pela porta pública (a tela de entrada da gestão, que está na internet). Sem isso: um caminho de quem já está
+   * dentro (a liberação na hora, o desbloqueio da tela do caixa, o "continuar no turno"), com o controle de sempre.
+   */
+  portaPublica?: boolean;
+};
+
+/** O teto geral dos logins que não existem (veja LIMITE_DE_FORA.inexistente10min). */
+const CHAVE_DOS_INEXISTENTES = "ent:inexistente";
+
 /**
- * Confere login (ou matrícula) e senha com o mesmo controle de tentativas do login (5 erros bloqueiam 15 minutos;
- * a contagem é a mesma do login, por pessoa, pelos dois caminhos). Usada para entrar e para a liberação na hora (supervisor
- * ou gerente digita a própria senha no aparelho de outra pessoa). A auditoria vai com `acao`.
+ * As chaves das tentativas de fora (veja LIMITE_DE_FORA), da mais específica para a mais geral. `fonte`: o endereço (`e:`)
+ * ou, num aparelho da loja ainda não ligado à pessoa, o aparelho (`a:`; revisão do PR 467, 2ª rodada, MÉDIO B): um
+ * estranho no wi-fi aberto, no mesmo endereço, não fecha o login dos aparelhos da loja. Os totais da pessoa contam à parte:
+ * pelos endereços (`ent:a`) ou pelos aparelhos da loja (`ent:al`, somando todos; revisão do PR 467, 3ª rodada).
+ */
+const chavesDeFora = (alvo: string, fonte: string, totaisDaPessoa: boolean): ChaveDaEntrada[] => [
+  { rotulo: "alvo_endereco", chave: `ent:ae:${alvo}:${fonte}`, maximo: LIMITE_DE_FORA.alvoEndereco10min, janela: "10min" },
+  { rotulo: "alvo_endereco_dia", chave: `ent:aed:${alvo}:${fonte}`, maximo: LIMITE_DE_FORA.alvoEnderecoDia, janela: "dia" },
+  { rotulo: "endereco", chave: `ent:e:${fonte}`, maximo: LIMITE_DE_FORA.endereco10min, janela: "10min" },
+  { rotulo: "endereco_dia", chave: `ent:ed:${fonte}`, maximo: LIMITE_DE_FORA.enderecoDia, janela: "dia" },
+  ...(totaisDaPessoa
+    ? [
+        { rotulo: "alvo", chave: `ent:a:${alvo}`, maximo: LIMITE_DE_FORA.alvoHora, janela: "hora" as const },
+        { rotulo: "alvo_dia", chave: `ent:ad:${alvo}`, maximo: LIMITE_DE_FORA.alvoDia, janela: "dia" as const },
+      ]
+    : [
+        // Aparelho da loja: o teto da pessoa somando todos os aparelhos, numa chave própria (o wi-fi da loja não o gasta).
+        { rotulo: "alvo_loja", chave: `ent:al:${alvo}`, maximo: LIMITE_DE_FORA.alvoNaLojaHora, janela: "hora" as const },
+        { rotulo: "alvo_loja_dia", chave: `ent:ald:${alvo}`, maximo: LIMITE_DE_FORA.alvoNaLojaDia, janela: "dia" as const },
+      ]),
+];
+
+/**
+ * Confere login (ou matrícula) e senha com o controle de tentativas do login. Usada para entrar e para a liberação na hora
+ * (supervisor ou gerente digita a própria senha no aparelho de outra pessoa). A auditoria vai com `acao`.
+ *
+ * - **Aparelho conhecido** (o cookie assinado de uma entrada certa), os caminhos de quem já está dentro e, sem o endereço
+ *   de quem pede (fora do nosso proxy), o controle de sempre: 5 erros bloqueiam a PESSOA por 15 minutos; a contagem é por
+ *   pessoa, pelos dois caminhos (usuário e matrícula).
+ * - **De fora** pela porta pública (sem o cookie; Portão 3, A1): as tentativas contam por pessoa e endereço, por endereço e
+ *   por pessoa somando os endereços (LIMITE_DE_FORA), reservadas antes de conferir a senha. Esgotar essas contas tranca só
+ *   a porta de fora: a pessoa continua entrando nos aparelhos conhecidos. O bloqueio da pessoa (de um aparelho conhecido)
+ *   vale também de fora.
+ * - Pela porta pública, a recusa repetida (bloqueado, limite) vai para a auditoria uma vez por janela de 10 minutos, por
+ *   pessoa (ou login digitado), por origem e por motivo; o login que não existe, de fora, no máximo 200 por hora.
  */
 export async function conferirLoginESenha(
   db: Banco,
   dados: unknown,
-  origem: { ip: string | null },
+  origem: OrigemDaEntrada,
   acao: "sessao.entrar" | "caixa.autorizar",
   /** Vai junto em toda auditoria desta conferência (ex.: quem pediu a liberação e qual pedido). */
   contexto: Record<string, unknown> = {},
@@ -126,10 +206,59 @@ export async function conferirLoginESenha(
 
   const mensagemBloqueio = `Muitas tentativas erradas. Tente de novo em ${SENHA_BLOQUEIO_MIN} minutos ou peça ajuda ao gerente.`;
   const contavel = !!(usuario?.ativo && usuario.senha_hash);
+  // Revisão do PR 467 (MÉDIO 2): conhecido só para quem já entrou com sucesso naquele aparelho (não basta a assinatura).
+  const conhecido = usuario ? await aparelhoConhecidoDaPessoa(db, origem.aparelho, usuario.id) : false;
+  const deFora = !!origem.portaPublica && origem.ip !== null && !conhecido;
+  // De fora, num aparelho da loja (cookie válido de qualquer pessoa, não revogado): conta pelo aparelho, não pelo endereço.
+  const daLoja = deFora && (await aparelhoDaLoja(db, origem.aparelho));
+  const fonteDeFora = !deFora ? "" : daLoja ? `a:${resumoDoAparelho(origem.aparelho!)}` : `e:${resumoDoEndereco(origem.ip!)}`;
+  // A pessoa achada ou, sem ela, o que foi digitado (resumido: pode ser uma senha no campo errado).
+  const alvoDaConta = usuario
+    ? `u:${usuario.id}`
+    : `d:${resumoCurto("login-digitado", via === "matricula" ? `m:${matriculaDigitada(login) ?? 0}` : login.trim().toLowerCase())}`;
+  const fonte = deFora ? fonteDeFora : conhecido ? `a:${resumoDoAparelho(origem.aparelho!)}` : `i:${origem.ip ?? "-"}`;
 
-  // Reserva a tentativa ANTES de conferir a senha, de forma atômica: com rajada de pedidos
-  // simultâneos, no máximo SENHA_MAX_ERROS conferências acontecem até o bloqueio.
-  if (contavel) {
+  /**
+   * A recusa sem conferir a senha: pela porta pública, uma por janela na auditoria (a chave segue o que foi esgotado: o
+   * endereço, a pessoa ou os dois); pelos caminhos de dentro, todas.
+   */
+  const recusarSemConferir = async (motivo: string, chave: "alvo_fonte" | "fonte" | "alvo" | "global" = "alvo_fonte"): Promise<never> => {
+    const registro = {
+      usuarioId: usuario?.id ?? null,
+      acao,
+      resultado: "recusado" as const,
+      alvoTipo: alvo?.tipo,
+      alvoId: alvo?.id,
+      detalhes: usuario ? { ...contexto, login: usuario.login, via, motivo } : { ...contexto, via, motivo },
+      ip: origem.ip,
+    };
+    const quem = chave === "global" ? "todos" : chave === "fonte" ? fonte : chave === "alvo" ? alvoDaConta : `${alvoDaConta}:${fonte}`;
+    if (origem.portaPublica) await auditarUmaVezNaJanela(db, `entrada-recusa:${acao}:${quem}:${motivo}`, registro);
+    else await auditar(db, registro);
+    throw new ErroDeRegra("bloqueado", mensagemBloqueio);
+  };
+
+  let deForaReserva: Awaited<ReturnType<typeof reservarNaEntrada>> | null = null;
+  if (deFora) {
+    // O bloqueio da pessoa (marcado por erros num aparelho conhecido) vale também de fora.
+    if (contavel) {
+      const travada = await sql<{ id: number }>`SELECT id FROM usuario WHERE id = ${usuario!.id} AND senha_bloqueada_ate > now()`.execute(db);
+      if (travada.rows.length > 0) await recusarSemConferir("bloqueado");
+    }
+    // Revisão do PR 467, 2ª rodada (MÉDIO A): com o teto geral dos logins inexistentes cheio, TODA tentativa pelo endereço
+    // (exista o login ou não) recebe a mesma recusa, sem conferir a senha: o código e o tempo não revelam quem existe. Quem
+    // tem aparelho ligado à pessoa, ou está num aparelho da loja, continua.
+    if (!daLoja && (await contagemNaJanela(db, CHAVE_DOS_INEXISTENTES, "10min")) >= LIMITE_DE_FORA.inexistente10min) await recusarSemConferir("limite_inexistente", "global");
+    const chaves = chavesDeFora(alvoDaConta, fonteDeFora, !daLoja);
+    if (!usuario && !daLoja) chaves.push({ rotulo: "inexistente", chave: CHAVE_DOS_INEXISTENTES, maximo: LIMITE_DE_FORA.inexistente10min, janela: "10min" });
+    deForaReserva = await reservarNaEntrada(db, chaves);
+    if (deForaReserva.recusada) {
+      const rotulo = deForaReserva.recusada.rotulo;
+      await recusarSemConferir(`limite_${rotulo}`, rotulo === "inexistente" ? "global" : rotulo.startsWith("alvo_endereco") ? "alvo_fonte" : rotulo.startsWith("endereco") ? "fonte" : "alvo");
+    }
+  } else if (contavel) {
+    // Reserva a tentativa ANTES de conferir a senha, de forma atômica: com rajada de pedidos
+    // simultâneos, no máximo SENHA_MAX_ERROS conferências acontecem até o bloqueio.
     // Contagem presa no limite sem bloqueio marcado (pedido que caiu no meio, ou o 5º erro de uma rajada que ainda não
     // marcou o bloqueio): bloqueia agora, e avisa como o bloqueio do fim (um dos dois marca; nunca os dois).
     const presa = await sql<{ id: number }>`
@@ -143,10 +272,7 @@ export async function conferirLoginESenha(
       WHERE id = ${usuario!.id} AND senha_erros < ${SENHA_MAX_ERROS}
         AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())
       RETURNING id`.execute(db);
-    if (reserva.rows.length === 0) {
-      await auditar(db, { usuarioId: usuario!.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario!.login, via, motivo: "bloqueado" }, ip: origem.ip });
-      throw new ErroDeRegra("bloqueado", mensagemBloqueio);
-    }
+    if (reserva.rows.length === 0) await recusarSemConferir("bloqueado");
   }
 
   const hashGravado = usuario?.senha_hash ?? (await hashParaTempoConstante());
@@ -154,32 +280,48 @@ export async function conferirLoginESenha(
 
   if (!usuario || !usuario.senha_hash || !usuario.ativo || !senhaCerta) {
     let bloqueou = false;
-    if (contavel) {
+    let avisar: "aparelho" | "fora" | null = null;
+    if (deForaReserva) {
+      // O erro que chegou ao teto do endereço para esta pessoa tranca este endereço (como o 5º erro de sempre); o teto da
+      // pessoa somando os endereços tranca a porta de fora para ela. Os aparelhos conhecidos continuam entrando.
+      const chegou = (rotulo: string) => deForaReserva!.feitas.some((f) => f.rotulo === rotulo && f.contagem >= f.maximo);
+      bloqueou = chegou("alvo_endereco") || chegou("alvo_endereco_dia");
+      if (usuario && (bloqueou || chegou("alvo") || chegou("alvo_dia") || chegou("alvo_loja") || chegou("alvo_loja_dia"))) avisar = "fora";
+    } else if (contavel) {
       // Chegou ao limite: bloqueia por 15 minutos (uma vez só, mesmo com rajada).
       const r = await sql<{ id: number }>`
         UPDATE usuario SET senha_erros = 0, senha_bloqueada_ate = now() + make_interval(mins => ${SENHA_BLOQUEIO_MIN})
         WHERE id = ${usuario!.id} AND senha_erros >= ${SENHA_MAX_ERROS}
         RETURNING id`.execute(db);
       bloqueou = r.rows.length > 0;
+      if (bloqueou) avisar = "aparelho";
     }
-    await auditar(db, {
+    const registro = {
       usuarioId: usuario?.id ?? null,
       acao,
-      resultado: "falhou",
+      resultado: "falhou" as const,
       alvoTipo: alvo?.tipo,
       alvoId: alvo?.id,
       // Login inexistente: não grava o texto digitado (pode ser uma senha no campo errado).
       detalhes: usuario
-        ? { ...contexto, login: usuario.login, via, motivo: !usuario.ativo ? "desligado" : "senha", bloqueou }
-        : { ...contexto, via, motivo: "login_inexistente", tamanho: login.length },
+        ? { ...contexto, login: usuario.login, via, motivo: !usuario.ativo ? "desligado" : "senha", bloqueou, ...(deFora ? { de: "fora" } : {}) }
+        : { ...contexto, via, motivo: "login_inexistente", tamanho: login.length, ...(deFora ? { de: "fora" } : {}) },
       ip: origem.ip,
-    });
-    if (bloqueou) {
-      await avisarDoBloqueio(db, usuario!.id);
-      throw new ErroDeRegra("bloqueado", mensagemBloqueio);
-    }
+    };
+    // De fora, o login que não existe fica na auditoria até 200 vezes por hora (somando tudo); o resto, só no contador.
+    if (deFora && !usuario) await auditarUmaVezNaJanela(db, "entrada-login-inexistente", registro, { janela: "hora", maximo: AUDITORIA_DE_LOGIN_INEXISTENTE_POR_HORA });
+    else await auditar(db, registro);
+    if (avisar) await avisarDoBloqueio(db, usuario!.id, avisar);
+    if (bloqueou) throw new ErroDeRegra("bloqueado", mensagemBloqueio);
     // Mesma mensagem nos outros casos: não revela se o usuário existe.
     throw new ErroDeRegra("nao_autenticado", "Usuário ou senha incorretos.");
+  }
+
+  if (deForaReserva) {
+    // Senha certa de fora: esta tentativa não conta, e os erros deste endereço para esta pessoa somem (ela acertou daqui).
+    // O que outros endereços erraram contra ela continua contando.
+    await deForaReserva.devolver();
+    await zerarChaves(db, chavesDeFora(alvoDaConta, fonteDeFora, false).filter((c) => c.rotulo.startsWith("alvo_endereco")).map((c) => c.chave));
   }
 
   // Senha certa: zera a contagem, mas só se ninguém bloqueou no meio do caminho.
@@ -187,10 +329,7 @@ export async function conferirLoginESenha(
     UPDATE usuario SET senha_erros = 0
     WHERE id = ${usuario.id} AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())
     RETURNING id`.execute(db);
-  if (liberado.rows.length === 0) {
-    await auditar(db, { usuarioId: usuario.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario.login, via, motivo: "bloqueado" }, ip: origem.ip });
-    throw new ErroDeRegra("bloqueado", mensagemBloqueio);
-  }
+  if (liberado.rows.length === 0) await recusarSemConferir("bloqueado");
   if (usuario.senha_provisoria && !opcoes.aceitarSenhaProvisoria) {
     await auditar(db, { usuarioId: usuario.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario.login, via, motivo: "senha_provisoria" }, ip: origem.ip });
     throw new ErroDeRegra("sem_permissao", "Esta pessoa está com uma senha provisória. Ela entra no sistema, cria a senha dela e então pode autorizar.");
@@ -254,7 +393,7 @@ async function trocarSenhaProvisoria(db: Banco, usuario: { id: number; login: st
 export async function entrar(
   db: Banco,
   dados: unknown,
-  origem: { ip: string | null; agente: string | null },
+  origem: OrigemDaEntrada & { agente: string | null },
 ): Promise<{ token: string; expiraEm: Date; ator: Ator }> {
   const usuario = await conferirLoginESenha(db, dados, origem, "sessao.entrar", {}, undefined, { aceitarSenhaProvisoria: true });
   // O hash que tem de estar gravado na hora de abrir a sessão: o que a senha conferiu, ou o da senha nova que a pessoa
@@ -383,8 +522,9 @@ export async function exigir(db: Banco, ator: Ator | null, acao: Acao, alvo?: { 
       ip: ator?.ip ?? null,
     });
   if (!ator) {
-    // Limite de requisições (E06) impede que isso vire enchente de registros.
-    await recusar("sem_sessao");
+    // Sem sessão não há autor nem endereço: até 20 recusas por ação a cada 10 minutos (auditarSemQuem) (Portão 3; antes, cada pedido de um
+    // estranho na internet virava uma linha da auditoria, que nunca se apaga).
+    await auditarSemQuem(db, { usuarioId: null, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { motivo: "sem_sessao" }, ip: null });
     throw new ErroDeRegra("nao_autenticado", "Entre com seu usuário para continuar.");
   }
   if (ator.segundoFator === "pendente") {

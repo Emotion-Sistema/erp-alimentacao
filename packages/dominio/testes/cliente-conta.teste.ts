@@ -14,6 +14,7 @@ import {
   CODIGOS_POR_HORA,
   contaDaSessao,
   CONTADOR_SEM_DESCONTO,
+  CONTADOR_SEM_OUTRO_CARGO,
   cpfFicticio, criarUsuario,
   darCargo,
   decidirPedidoDeVinculo,
@@ -63,7 +64,7 @@ import {
   verLojaOnline,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDeTeste, naMesmaJanela, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, cargoDeDadoAntigo, naMesmaJanela, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
 // O scrypt e o banco de verdade, só observados: o teste do cálculo que falha (convênio no delivery) anota cada convênio
@@ -422,8 +423,10 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
         // Ninguém liga a chave dele, e ele continua sem gerar o código.
         expect((await erroDe(mudarChaveDoDesconto(db, dono, u.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
         expect((await erroDe(codigoDe(login, cargo))).codigo).toBe("sem_permissao");
-        // Com outro cargo (atendente), ele tem a ação pelo atendente, mas a regra estrita (0084) recusa o código.
-        await darCargo(db, dono, u.id, { cargo: "atendente" });
+        // Desde 26/12/2026 o contador não ganha outro cargo (decisão 0041, item 9). Com outro cargo de dado antigo
+        // (atendente), ele tem a ação pelo atendente, mas a regra estrita (0084) recusa o código.
+        expect((await erroDe(darCargo(db, dono, u.id, { cargo: "atendente" }))).message).toBe(CONTADOR_SEM_OUTRO_CARGO);
+        await cargoDeDadoAntigo(db, u.id, "atendente", dono.usuarioId);
         expect((await erroDe(codigoDe(login, "atendente"))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
         continue;
       }

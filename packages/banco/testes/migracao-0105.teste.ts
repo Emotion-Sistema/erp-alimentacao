@@ -4,47 +4,11 @@
  * (tudo some, nada mais muda); e ida de novo. As regras (soma, diferença com justificativa, idempotência, concorrência) estão em
  * packages/dominio/testes/entregas-prestacao.teste.ts. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0105_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0105", ...[...depois].reverse()]);
-
-beforeAll(async () => {
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0105"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0105").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
-
+const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0105");
 
 const TABELAS = ["entrega_prestacao", "entrega_prestacao_ajuste", "entrega_prestacao_diaria", "entrega_prestacao_item", "entrega_regra_bairro", "entrega_regra_versao"];
 const FUNCOES = [
@@ -66,13 +30,6 @@ const tabelas = async () =>
 const funcoes = async () => (await q<{ f: string }>("SELECT proname::text AS f FROM pg_proc WHERE proname = ANY($1::text[]) ORDER BY 1", [FUNCOES])).map((r) => r.f);
 const gatilhos = async () =>
   (await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text = ANY($1::text[]) ORDER BY 1", [TABELAS])).map((r) => r.g);
-/** Só no banco de teste, com os gatilhos desligados: tira as linhas fictícias para a volta passar. */
-const semGatilhos = async (texto: string) => {
-  await c.query("BEGIN");
-  await c.query("SET LOCAL session_replication_role = replica");
-  await c.query(texto);
-  await c.query("COMMIT");
-};
 
 describe("migração 0105: regra do motoboy, prestação de contas e ajustes; ida, volta recusada com dados, volta e ida", () => {
   it("a ida cria as tabelas, só de inserção, com o dinheiro em inteiros; nada nasce cadastrado; a volta é recusada com linhas; sem linhas tira tudo", { timeout: 120_000 }, async () => {

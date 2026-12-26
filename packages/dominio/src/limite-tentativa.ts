@@ -13,7 +13,8 @@ export type ChaveDaTentativa = { chave: string; maximo: number; janela: JanelaDa
 /** Resumo curto (32 caracteres) para compor uma chave: nunca o texto em claro. */
 export const resumoCurto = (rotulo: string, texto: string) => createHash("sha256").update(`${rotulo}:${texto}`, "utf8").digest("hex").slice(0, 32);
 
-const inicio = (j: JanelaDaTentativa) =>
+/** O começo da janela atual (10 minutos, hora ou dia), no relógio do banco. */
+export const inicioDaJanela = (j: JanelaDaTentativa) =>
   j === "dia" ? sql`date_trunc('day', now())` : j === "hora" ? sql`date_trunc('hour', now())` : sql`date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00')`;
 
 /**
@@ -24,7 +25,7 @@ export async function reservarTentativa(db: Banco, chaves: ChaveDaTentativa[]): 
   await sql`DELETE FROM limite_tentativa WHERE janela < now() - interval '2 days'`.execute(db);
   for (const c of chaves) {
     const r = await sql<{ contagem: number }>`
-      INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${c.chave}, ${inicio(c.janela)}, 1)
+      INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${c.chave}, ${inicioDaJanela(c.janela)}, 1)
       ON CONFLICT (chave, janela) DO UPDATE SET contagem = limite_tentativa.contagem + 1
       RETURNING contagem`.execute(db);
     if (r.rows[0]!.contagem > c.maximo) return false;
@@ -46,7 +47,7 @@ export async function reservarParaDevolver(db: Banco, chaves: ChaveDaTentativa[]
   };
   for (const c of chaves) {
     const r = await sql<{ contagem: number; janela: Date }>`
-      INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${c.chave}, ${inicio(c.janela)}, 1)
+      INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${c.chave}, ${inicioDaJanela(c.janela)}, 1)
       ON CONFLICT (chave, janela) DO UPDATE SET contagem = limite_tentativa.contagem + 1
       RETURNING contagem, janela`.execute(db);
     feitas.push({ chave: c.chave, janela: r.rows[0]!.janela });
