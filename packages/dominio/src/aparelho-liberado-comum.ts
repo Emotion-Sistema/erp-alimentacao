@@ -57,6 +57,13 @@ export interface QrDoAparelhoGerado {
   valeSegundos: number;
 }
 
+/** A situação de um QR, para a gaveta de quem gerou (nunca o código). */
+export interface SituacaoDoQr {
+  situacao: "aberto" | "usado" | "vencido" | "substituido" | "cancelado";
+  /** O nome do aparelho que nasceu do QR, quando ele foi usado. */
+  aparelho: string | null;
+}
+
 /** A situação do aparelho que pergunta (a tela de entrada): nada interno, só o que ele já sabe de si. */
 export interface SituacaoDoAparelho {
   liberado: boolean;

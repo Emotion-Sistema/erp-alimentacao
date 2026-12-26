@@ -14,11 +14,20 @@ import "./liberar-aparelho.css";
 
 type Resultado = { liberado: boolean; nome: string; jaEstava: boolean };
 
-/** O código depois do # do endereço (ABCDE-FGHJK), ou nada. Tira-o do endereço logo, para não ficar no histórico. */
+/**
+ * O código depois do # do endereço (ABCDE-FGHJK), ou nada. Tira o # do endereço ANTES de ler (não fica no histórico, nem
+ * quando o que veio está torto), e um # torto (ex.: "%E0") só vira "sem código", sem quebrar a página.
+ */
 function codigoDoEndereco(): string | null {
-  const bruto = decodeURIComponent(window.location.hash.replace(/^#/, ""));
-  if (!bruto) return null;
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  const cru = window.location.hash.replace(/^#/, "");
+  if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (!cru) return null;
+  let bruto: string;
+  try {
+    bruto = decodeURIComponent(cru);
+  } catch {
+    return null;
+  }
   return normalizarCodigoDoAparelho(bruto) ? bruto : null;
 }
 
@@ -74,7 +83,7 @@ export function CodigoDeLiberacao({ lerDoEndereco = false, aoLiberar }: { lerDoE
       )}
       <Campo
         rotulo="Código de liberação"
-        explicacao="O código que aparece embaixo do QR, na conta de um sócio (ou do administrador). Ele vale 2 minutos e serve uma vez só."
+        explicacao="O código que aparece embaixo do QR, na conta de um sócio, do administrador ou do programador (ou pelo código do servidor). Ele vale 2 minutos e serve uma vez só."
         exemplo="ABCDE-FGHJK (o hífen não precisa)."
         name="codigo"
         autoComplete="off"

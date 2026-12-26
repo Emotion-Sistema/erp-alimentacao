@@ -8,7 +8,7 @@
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
-import type { QrDoAparelhoGerado } from "@erp/dominio/aparelhos";
+import type { QrDoAparelhoGerado, SituacaoDoQr } from "@erp/dominio/aparelhos";
 import { JanelaModal, usarPedirFechar } from "./pecas/JanelaModal";
 import { chamar } from "./chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "./Campo";
@@ -71,13 +71,35 @@ function GavetaDoQr({ aoFechar }: { aoFechar: () => void }) {
   const [gerando, setGerando] = useState(false);
   const [qr, setQr] = useState<QrComDesenho | null>(null);
   const [cancelado, setCancelado] = useState(false);
+  // O aparelho que leu o QR (revisão do PR 616, L2): a gaveta pergunta ao servidor e mostra "Lido".
+  const [lidoPor, setLidoPor] = useState<string | null>(null);
   const faltam = usarSegundosQueFaltam(qr);
+  const aberto = !!qr && !cancelado && !lidoPor && faltam !== 0;
+
+  // Enquanto o QR vale, pergunta a cada 2 segundos se o aparelho já leu.
+  useEffect(() => {
+    if (!qr || !aberto) return;
+    const t = window.setInterval(async () => {
+      const r = await chamar<SituacaoDoQr>(`/api/aparelhos/qr/${qr.id}`);
+      if (!r.ok || !r.dados) return;
+      if (r.dados.situacao === "usado") setLidoPor(r.dados.aparelho ?? qr.nome);
+      else if (r.dados.situacao === "cancelado" || r.dados.situacao === "substituido") setCancelado(true);
+    }, 2000);
+    return () => window.clearInterval(t);
+  }, [qr, aberto]);
+
+  /** Fechar a gaveta com o QR aberto e não lido cancela o QR no servidor (ele não fica valendo sem ninguém olhando). */
+  function fechar() {
+    if (qr && aberto) void chamar(`/api/aparelhos/qr/${qr.id}/cancelar`, "POST", {}, { manterAoSair: true });
+    aoFechar();
+  }
 
   async function gerar() {
     if (nome.trim().length < 2) return setErro("Dê um nome ao aparelho, com pelo menos 2 letras (ex.: Tablet do caixa).");
     setErro("");
     setGerando(true);
     setCancelado(false);
+    setLidoPor(null);
     const r = await chamar<QrComDesenho>("/api/aparelhos/qr", "POST", { nome: nome.trim() });
     setGerando(false);
     if (r.ok && r.dados) setQr(r.dados);
@@ -99,7 +121,7 @@ function GavetaDoQr({ aoFechar }: { aoFechar: () => void }) {
       className="lp-gaveta"
       sujo={!qr && nome.trim().length > 0}
       aoMexer={() => undefined}
-      aoFechar={aoFechar}
+      aoFechar={fechar}
       data-testid="gaveta-qr"
       tituloVisivel={
         <>
@@ -117,7 +139,7 @@ function GavetaDoQr({ aoFechar }: { aoFechar: () => void }) {
           </div>
           {qr ? (
             <>
-              {!cancelado && !vencido && (
+              {aberto && (
                 <Botao type="button" variante="secundario" onClick={() => void cancelar()} data-testid="cancelar-qr">
                   Cancelar QR
                 </Botao>
@@ -170,7 +192,11 @@ function GavetaDoQr({ aoFechar }: { aoFechar: () => void }) {
       )}
       {qr && (
         <section className="cad-gaveta__bloco apl-qr" aria-label="QR de liberação" data-testid="qr-de-liberacao">
-          {cancelado ? (
+          {lidoPor ? (
+            <Aviso tipo="sucesso" data-testid="qr-lido">
+              Lido: aparelho liberado como &quot;{lidoPor}&quot;. Já pode entrar nele com o usuário e a senha de cada pessoa.
+            </Aviso>
+          ) : cancelado ? (
             <Aviso tipo="info">Este QR foi cancelado e não serve mais. Toque em Gerar outro se precisar.</Aviso>
           ) : vencido ? (
             <Aviso tipo="atencao">Este QR venceu (vale 2 minutos). Toque em Gerar outro.</Aviso>

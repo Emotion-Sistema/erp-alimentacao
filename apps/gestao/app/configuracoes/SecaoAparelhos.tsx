@@ -265,6 +265,8 @@ function LiberarEste({ aoLiberar }: { aoLiberar: (m: Mensagem) => void }) {
 
 function LinhaDoAparelho({ a, aoRevogar }: { a: AparelhoDaLista; aoRevogar: (m: Mensagem) => void }) {
   const [revogando, setRevogando] = useState(false);
+  // O servidor pediu confirmação (é o aparelho desta sessão; revisão do PR 616, L3): o aviso dele e o botão de confirmar.
+  const [confirmar, setConfirmar] = useState<string | null>(null);
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
@@ -274,10 +276,20 @@ function LinhaDoAparelho({ a, aoRevogar }: { a: AparelhoDaLista; aoRevogar: (m: 
     setErro("");
     if (motivo.trim().length < 3) return setErro("Diga por que está revogando (ex.: celular perdido).");
     setGravando(true);
-    // O próprio aparelho: a confirmação é esta mesma (o aviso acima do botão diz que a sessão acaba).
-    const r = await chamar<{ sessoesEncerradas: number }>(`/api/aparelhos/${a.id}/revogar`, "POST", { motivo: motivo.trim(), ...(a.esteAparelho ? { confirmado: true } : {}) });
+    // O próprio aparelho: a confirmação é esta mesma (o aviso acima do botão diz que a sessão acaba). Se o servidor ainda pedir
+    // confirmação (a sessão é deste aparelho por outro caminho), o aviso dele aparece e o botão reenvia com a confirmação.
+    const confirmado = a.esteAparelho || confirmar !== null;
+    const r = await chamar<{ sessoesEncerradas: number; dados?: { confirmar?: boolean } }>(`/api/aparelhos/${a.id}/revogar`, "POST", {
+      motivo: motivo.trim(),
+      ...(confirmado ? { confirmado: true } : {}),
+    });
     setGravando(false);
-    if (!r.ok) return setErro(r.mensagem);
+    if (!r.ok) {
+      if (r.dados?.dados?.confirmar && !confirmado) return setConfirmar(r.mensagem);
+      return setErro(r.mensagem);
+    }
+    // O aparelho desta tela: volta para a entrada. Os outros (mesmo o confirmado pelo aviso do servidor): a mensagem, e a
+    // próxima leitura leva à entrada se a sessão desta tela tiver caído junto.
     if (a.esteAparelho) {
       window.location.assign("/entrar");
       return;
@@ -309,6 +321,11 @@ function LinhaDoAparelho({ a, aoRevogar }: { a: AparelhoDaLista; aoRevogar: (m: 
               ? `Este é o aparelho em que você está. Revogar encerra a sua sessão agora, e ${a.nome} não entra mais. Para usá-lo de novo, será preciso um QR novo.`
               : `Revogar ${a.nome} tira o acesso na hora: quem estiver nele sai, e ele não entra mais. Para usá-lo de novo, será preciso um QR novo.`}
           </Aviso>
+          {confirmar && (
+            <Aviso tipo="atencao" data-testid={`confirmar-proprio-${a.id}`}>
+              {confirmar}
+            </Aviso>
+          )}
           {erro && <Aviso tipo="perigo">{erro}</Aviso>}
           <Campo
             rotulo="Por que revogar"
@@ -323,9 +340,9 @@ function LinhaDoAparelho({ a, aoRevogar }: { a: AparelhoDaLista; aoRevogar: (m: 
           />
           <div className="cfg-botoes">
             <Botao type="submit" variante="perigo" disabled={gravando} data-testid={`confirmar-revogar-${a.id}`}>
-              {gravando ? "Revogando..." : `Sim, revogar ${a.nome}`}
+              {gravando ? "Revogando..." : confirmar ? `Confirmo: revogar ${a.nome}` : `Sim, revogar ${a.nome}`}
             </Botao>
-            <Botao type="button" variante="secundario" onClick={() => (setRevogando(false), setErro(""))}>
+            <Botao type="button" variante="secundario" onClick={() => (setRevogando(false), setErro(""), setConfirmar(null))}>
               Cancelar
             </Botao>
           </div>

@@ -105,6 +105,9 @@ test("em preparação: o sócio libera o próprio aparelho e gera o QR; o aparel
   // O código sai do endereço (não fica no histórico do aparelho).
   expect(new URL(novo.page.url()).hash).toBe("");
   await foto(novo.page, "celular-aparelho-liberado");
+  // A gaveta do sócio percebe que o QR foi lido (em vez de seguir contando o prazo).
+  await expect(gaveta.getByTestId("qr-lido")).toContainText(`Tablet do caixa ${s}`);
+  await expect(gaveta.getByTestId("qr-prazo")).toHaveCount(0);
   await gaveta.getByTestId("fechar-gaveta-qr").click();
   await page.reload();
   await expect(bloco(page).getByTestId(`aparelho-Tablet do caixa ${s}`)).toBeVisible();
@@ -167,6 +170,16 @@ test("ligado: o caixa num aparelho não liberado não entra só com a senha; com
   await aguardarInicio(caixa.page);
   await gaveta.getByTestId("fechar-gaveta-qr").click();
 
+  // Fechar a gaveta com o QR aberto e não lido cancela o QR no servidor.
+  await page.getByTestId("liberar-aparelho-novo").click();
+  await page.getByTestId("gaveta-qr").getByTestId("nome-do-aparelho").fill(`Não lido ${s}`);
+  await page.getByTestId("gaveta-qr").getByTestId("gerar-qr").click();
+  await expect(page.getByTestId("gaveta-qr").getByTestId("qr-codigo-texto")).toHaveText(FORMATO);
+  await page.getByTestId("gaveta-qr").getByTestId("fechar-gaveta-qr").click();
+  await expect
+    .poll(() => consultar(`SELECT encerramento FROM aparelho_qr WHERE nome = 'Não lido ${s}'`))
+    .toBe("cancelado");
+
   // Revogar o computador do caixa: pede o motivo; a sessão do caixa cai.
   await page.reload();
   const linha = bloco(page).getByTestId(`aparelho-Computador do caixa ${s}`);
@@ -176,7 +189,19 @@ test("ligado: o caixa num aparelho não liberado não entra só com a senha; com
   await expect(linha.getByRole("alert")).toContainText("Diga por que está revogando");
   await linha.getByLabel("Por que revogar").fill("Computador trocado");
   await foto(page, "computador-revogar");
+  // Se o servidor pedir confirmação (a sessão é deste aparelho), a tela mostra o aviso dele e reenvia com a confirmação.
+  let pedidos = 0;
+  await page.route("**/api/aparelhos/*/revogar", async (rota) => {
+    if (++pedidos === 1)
+      return rota.fulfill({ status: 409, json: { erro: "conflito", mensagem: "Este é o aparelho em que você está agora. Confirme para revogar.", dados: { confirmar: true } } });
+    return rota.continue();
+  });
   await linha.getByRole("button", { name: /Sim, revogar/ }).click();
+  await expect(linha.locator('[data-testid^="confirmar-proprio-"]')).toContainText("Confirme para revogar");
+  const segundo = page.waitForRequest((r) => r.url().endsWith("/revogar") && r.method() === "POST");
+  await linha.getByRole("button", { name: /Confirmo: revogar/ }).click();
+  expect((await segundo).postDataJSON()).toMatchObject({ motivo: "Computador trocado", confirmado: true });
+  await page.unroute("**/api/aparelhos/*/revogar");
   await expect(page.getByText(`Computador do caixa ${s} foi revogado. 1 sessão aberta nele foi encerrada.`)).toBeVisible();
   await expect(page.getByTestId("aparelhos-revogados")).toContainText(`Computador do caixa ${s}`);
   await caixa.page.goto("/");
@@ -215,8 +240,11 @@ test("Minha conta: o sócio tem \"Liberar um aparelho novo\"; o caixa, não; Apa
     await expect(page.getByTestId("portao-dos-aparelhos")).toBeVisible();
     await semEstouroDeLargura(page);
     await foto(page, `${t.nome}-aparelhos`);
-    await page.goto("/liberar-aparelho");
+    // Um # torto não quebra a página e sai do endereço (revisão do PR 616, L1).
+    await page.goto("/liberar-aparelho#%E0");
     await expect(page.getByRole("heading", { name: "Liberar este aparelho", level: 1 })).toBeVisible();
+    await expect.poll(() => new URL(page.url()).hash).toBe("");
+    await expect(page.getByTestId("erro-codigo-de-liberacao")).toHaveCount(0);
     await semEstouroDeLargura(page);
     await foto(page, `${t.nome}-liberar-aparelho`);
   }

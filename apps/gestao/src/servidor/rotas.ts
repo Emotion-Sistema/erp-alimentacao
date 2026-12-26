@@ -255,6 +255,7 @@ import {
   mudarPortaoDosAparelhos,
   revogarAparelho,
   situacaoDoAparelho,
+  situacaoDoQrDoAparelho,
 } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
@@ -725,6 +726,9 @@ export const novoQrDeAparelho = seguro(async (req) => {
   const qrSvg = await QRCode.toString(endereco, { type: "svg", margin: 1, width: 260, errorCorrectionLevel: "M" });
   return json({ ...qr, endereco, qrSvg }, 201);
 });
+
+/** A gaveta pergunta se o QR já foi lido (aparelhos.liberar; só o QR da própria pessoa). */
+export const verOQrDeAparelho = seguroComId(async (req, p) => json(await situacaoDoQrDoAparelho(obterBanco(), await ator(req), idDe(p))));
 
 export const cancelarOQrDeAparelho = seguroComId(async (req, p) => json(await cancelarQrDoAparelho(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
