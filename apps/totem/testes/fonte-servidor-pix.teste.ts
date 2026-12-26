@@ -268,6 +268,23 @@ describe("o totem reinicia com o Pix aberto (retomar)", () => {
     expect(await erroDe(reiniciar().retomar())).toMatchObject({ status: 404 });
     expect(aparelho.size).toBe(0);
   });
+
+  it("não conseguiu retomar e o próximo cliente paga: a de antes acaba primeiro; se já está paga sem confirmar, ele espera", async () => {
+    const a = await fonte.pagarComPix(novoPedido(), 2500);
+    fonte.mostrada(a.id, "levar");
+    reiniciar();
+    const b = await fonte.pagarComPix(novoPedido(), 2500);
+    expect(await estados()).toEqual(["falhou", "aguardando"]);
+    fonte.mostrada(b.id, "levar");
+    reiniciar();
+    await new ProvedorPixSimulado(db).pagar((await cobrancas()).at(-1)!.txid!);
+    const p = novoPedido();
+    expect(await erroDe(fonte.pagarComPix(p, 2500))).toMatchObject({ status: 409, message: expect.stringContaining("já foi pago") });
+    expect(await estados()).toEqual(["falhou", "aguardando"]);
+    await conferir();
+    await fonte.pagarComPix(p, 2500);
+    expect(await estados()).toEqual(["falhou", "pago", "aguardando"]);
+  });
 });
 
 describe("a resposta do 'Pagar' se perdeu e o cliente foi embora", () => {

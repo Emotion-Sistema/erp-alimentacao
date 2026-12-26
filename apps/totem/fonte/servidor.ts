@@ -216,9 +216,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   /**
    * Uma chave por pedido da tela: o toque duplo e o "Pagar" repetido devolvem a mesma cobrança. A chave só é trocada
    * (`acabou`) depois de o SERVIDOR dizer que a cobrança dela não cobra mais (acabou sem pagamento: "vencido" ou "cancelado";
-   * ou o valor voltou: "devolvido"), ou recusar o
-   * "Pagar" (409) sem que esta tela tenha recebido cobrança nenhuma: nada foi gravado, ou o Pix não foi gerado; sem QR na
-   * tela, ninguém pagou. Sem resposta (rede, erro interno) ou já paga: a chave continua a mesma, e o servidor não cobra de novo.
+   * ou o valor voltou: "devolvido"), ou recusar o "Pagar" (409) sem que esta tela tenha recebido cobrança nenhuma: nada foi
+   * gravado, ou o Pix não foi gerado; sem QR na tela, ninguém pagou. Sem resposta (rede, erro interno) ou já paga: a chave
+   * continua a mesma, e o servidor não cobra de novo.
    */
   type Tentativa = { chave: string; cobrancaId: string | null; acabou: boolean };
   const tentativas = new WeakMap<PedidoDoTotem, Tentativa>();
@@ -237,6 +237,16 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     porCobranca.delete(cobrancaId);
     if (naTela.pagando === t.chave) naTela.guardarPagando(null);
   }
+  /** Cancela a cobrança e confere como ficou: volta só quando ela não espera mais o Pix; senão, erro (ninguém paga antes). */
+  async function encerrar(id: string): Promise<void> {
+    let porque: unknown = null;
+    await chamar(`pagamento/${id}/cancelar`, {}).catch((e) => {
+      // Recusado por já estar paga: a situação, abaixo, diz se a confirmação chegou.
+      if (!(e instanceof ErroDoServidor && e.status === 409)) throw e;
+      porque = e;
+    });
+    if ((await perguntar(id)).estado === "aguardando") throw porque ?? new ErroDoServidor("sem_resposta", "Sem resposta agora. Tente de novo.", 0);
+  }
   /**
    * O "Pagar" que ficou sem resposta (ou chegou tarde e não apareceu): acha a cobrança pela chave e a cancela, senão ela
    * prende o estoque e uma das vagas do totem por 15 minutos. Sem conseguir, fica para a próxima (e ninguém paga antes).
@@ -245,15 +255,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     const chave = naTela.pagando;
     if (!chave || chave === menos) return;
     const { cobrancaId } = await chamar<{ cobrancaId: number | null }>("pagamento/procurar", { chave });
-    if (cobrancaId !== null) {
-      const id = String(cobrancaId);
-      await chamar(`pagamento/${id}/cancelar`, {}).catch((e) => {
-        // Recusado por já estar paga (não deveria: o QR nunca apareceu): a situação, abaixo, diz como ficou.
-        if (!(e instanceof ErroDoServidor && e.status === 409)) throw e;
-      });
-      const s = await perguntar(id);
-      if (s.estado === "aguardando") throw new ErroDoServidor("sem_resposta", "Sem resposta agora. Tente de novo.", 0);
-    }
+    if (cobrancaId !== null) await encerrar(String(cobrancaId));
     if (naTela.pagando === chave) naTela.guardarPagando(null);
   }
   let ultimoCardapio: { em: number; dados: CardapioNoServidor } | null = null;
@@ -383,6 +385,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       let t = tentativas.get(pedido);
       if (!t || t.acabou) tentativas.set(pedido, (t = { chave: novaChave(), cobrancaId: null, acabou: false }));
       await acertarSemResposta(t.chave);
+      // A cobrança de antes de reiniciar que a tela não conseguiu retomar: acaba antes de este pedido gerar a dele.
+      const deAntes = naTela.atual;
+      if (deAntes && !vistoOFim && deAntes.cobrancaId !== t.cobrancaId) await encerrar(deAntes.cobrancaId);
       naTela.guardarPagando(t.chave);
       let c: CobrancaNoServidor;
       try {
