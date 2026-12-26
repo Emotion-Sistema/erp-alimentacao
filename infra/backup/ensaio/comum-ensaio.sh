@@ -93,6 +93,7 @@ ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
 $(chaves_web_push)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
+ERP_CHAVE_ACOMPANHE=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$(porta_livre)
 ERP_PORTA_HTTPS=$PORTA_HTTPS
