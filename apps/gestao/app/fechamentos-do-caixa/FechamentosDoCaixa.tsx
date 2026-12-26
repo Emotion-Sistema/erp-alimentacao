@@ -26,13 +26,15 @@ import {
   BotaoColunas,
   BuscaDaLista,
   CartoesDaLista,
+  conferirColunasEOrdem,
   EstadoDaLista,
   ordenarLinhas,
   TabelaPadrao,
+  semAcento,
   usarCelular,
   usarPreferenciaDaLista,
   type ColunaDaLista,
-  type Ordem,
+  type ColunasEOrdem,
 } from "../lista-padrao";
 import { CaixasAbertos } from "./CaixasAbertos";
 import { DEPOIS_DA_RECONTAGEM, diaDe, horaDe, quandoDe, reaisOu, Selo, seloDaDiferenca, seloDaRecontagem, seloDoFechamento, somarOu } from "./comum";
@@ -42,18 +44,9 @@ type Visao = "para_conferir" | "todos";
 const ID_DA_LISTA = "lista-de-fechamentos";
 
 /** Colunas e ordem ficam neste aparelho, por pessoa. A aba não: a tela sempre abre em "Para conferir". */
-type Preferencias = { escondidas: string[]; ordem: Ordem };
-const PADRAO: Preferencias = { escondidas: ["aberto"], ordem: null };
-function validarPreferencias(v: unknown): Preferencias | null {
-  if (!v || typeof v !== "object") return null;
-  const x = v as Partial<Preferencias>;
-  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
-  const o = x.ordem as Ordem;
-  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
-  return { escondidas, ordem };
-}
+const PADRAO: ColunasEOrdem = { escondidas: ["aberto"], ordem: null };
+const validarPreferencias = (v: unknown) => conferirColunasEOrdem(v, PADRAO.escondidas);
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const rotuloDaLinha = (f: FechamentoNaLista) => `Ver o fechamento do ${f.terminal}, ${f.operador}`;
 
 export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeConferir?: boolean; usuarioId: number }) {
@@ -64,7 +57,7 @@ export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeCo
   const [busca, setBusca] = useState("");
   const [aberto, setAberto] = useState<FechamentoNaLista | null>(null);
   const [ok, setOk] = useState("");
-  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`fechamentos.${usuarioId}`, PADRAO, validarPreferencias);
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`fechamentos.${usuarioId}`, PADRAO, validarPreferencias);
   const celular = usarCelular();
 
   const carregar = useCallback(async (vivo: () => boolean = () => true) => {

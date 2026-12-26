@@ -430,6 +430,44 @@ describe("correções da revisão", () => {
     expect(await eventosDe(r[1]!.id)).toEqual([]);
   });
 
+  it("um aviso com erro não segura os seguintes, ao abrir e ao desfazer; o erro sobe no fim e a próxima volta tenta de novo", async () => {
+    // Três pedidos prontos e o do MEIO com erro: em qualquer ordem que a volta os trate, há um depois dele.
+    const pedidos = [await enviarPedido({ areas: ["cozinha"] }), await enviarPedido({ areas: ["cozinha"] }), await enviarPedido({ areas: ["cozinha"] })];
+    const doMeio = pedidos[1]!;
+    const filtro = { pedidoIds: pedidos.map((p) => p.pedidoId) };
+    const comErro = async (tabela: "retirada" | "retirada_evento", quando: string, fazer: () => Promise<void>) => {
+      await sql.raw(`CREATE FUNCTION teste_erro_retirada() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF ${quando} THEN RAISE EXCEPTION 'erro do teste'; END IF; RETURN NEW; END $$;
+        CREATE TRIGGER zz_teste_erro BEFORE INSERT ON ${tabela} FOR EACH ROW EXECUTE FUNCTION teste_erro_retirada();`).execute(db);
+      try {
+        await fazer();
+      } finally {
+        await sql.raw(`DROP TRIGGER zz_teste_erro ON ${tabela}; DROP FUNCTION teste_erro_retirada();`).execute(db);
+      }
+    };
+    const quantos = () => Promise.all(pedidos.map(async (p) => (await retiradasDe(p.pedidoId)).length));
+
+    for (const p of pedidos) await pronto(p.burgerItem);
+    await comErro("retirada", `NEW.pedido_id = ${doMeio.pedidoId}`, async () => {
+      await expect(abrirRetiradas(db, filtro)).rejects.toThrow(`1 item com erro (os outros seguiram). O primeiro, rodada ${doMeio.rodadaId}: erro do teste`);
+      expect(await quantos()).toEqual([1, 0, 1]);
+      // Enquanto o erro continuar, a volta diz de novo e não repete os outros.
+      await expect(abrirRetiradas(db, filtro)).rejects.toThrow("erro do teste");
+      expect(await quantos()).toEqual([1, 0, 1]);
+    });
+    expect(await abrirRetiradas(db, filtro)).toEqual({ abertas: 1 });
+    expect(await quantos()).toEqual([1, 1, 1]);
+
+    for (const p of pedidos) await desfazerToque(db, cozinha.token, { eventoId: await ultimoToque(p.burgerItem) });
+    const retiradas = await Promise.all(pedidos.map(async (p) => (await retiradasDe(p.pedidoId))[0]!.id));
+    const desfeitas = async () => (await Promise.all(retiradas.map(eventosDe))).map((e) => e.filter((x) => x.tipo === "desfeito").length);
+    await comErro("retirada_evento", `NEW.tipo = 'desfeito' AND NEW.retirada_id = ${retiradas[1]!}`, async () => {
+      await expect(revisarRetiradas(db, filtro)).rejects.toThrow(`1 item com erro (os outros seguiram). O primeiro, retirada ${retiradas[1]!}: erro do teste`);
+      expect(await desfeitas()).toEqual([1, 0, 1]);
+    });
+    expect(await revisarRetiradas(db, filtro)).toEqual({ desfeitas: 1 });
+    expect(await desfeitas()).toEqual([1, 1, 1]);
+  });
+
   it("enviado por quem não pega (supervisor): o aviso já nasce para todos", async () => {
     const p = await enviarPedido({ quem: supervisor, areas: ["cafeteria"] });
     await pronto(p.cafeItem);

@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./avisos-do-navegador": "./src/avisos-do-navegador.ts",
     "./tema.css": "./src/tema.css",
     "./publico.css": "./src/publico.css"
   },
@@ -14,7 +15,6 @@
     "react": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0"
+    "@types/react": "^19.2.0"
   }
 }

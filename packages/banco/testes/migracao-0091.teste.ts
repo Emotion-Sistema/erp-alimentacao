@@ -4,61 +4,11 @@
  * ponto por real); volta (as duas funções voltam ao texto da 0090, letra por letra, e o padrão de 1 ponto); a volta é
  * RECUSADA com um cancelamento gravado; e ida de novo. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { describe, expect, it } from "vitest";
+import { migrar, reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0091_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0091", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0091");
-};
-
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0091"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0091").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
+const { URL, q, depois, ida, volta } = bancoDaMigracao("0091");
 
 const FUNCOES = ["clube_versao_vigente()", "loja_pedido_confere_desconto_clube()"];
 const funcoes = async () => q<{ f: string; def: string }>("SELECT f::text AS f, pg_get_functiondef(f) AS def FROM unnest($1::regprocedure[]) AS f ORDER BY 1", [FUNCOES]);

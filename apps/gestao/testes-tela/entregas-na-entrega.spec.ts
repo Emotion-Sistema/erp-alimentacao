@@ -85,7 +85,7 @@ async function pedirNaEntrega(browser: Browser): Promise<{ cliente: Page; pedido
   await expect(janela).toBeHidden();
   await page.getByTestId("barra-do-carrinho").click();
   await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-  await page.getByLabel("Rua").fill("Rua Fictícia do Pagar na Entrega");
+  await page.getByLabel("Rua", { exact: true }).fill("Rua Fictícia do Pagar na Entrega");
   await page.getByLabel("Número (ou S/N)").fill("12");
   await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
   await page.getByTestId("pagar-com-na_entrega").check();
@@ -103,6 +103,8 @@ async function pedirNaEntrega(browser: Browser): Promise<{ cliente: Page; pedido
   await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
   await expect(page.getByText(/Você paga R\$ [\d.,]+ na entrega, em dinheiro \(troco para R\$ 100,00/)).toBeVisible();
   await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
+  // O carrinho que virou o pedido sai do aparelho (confirmado sem cobrança online).
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("emotion-loja-carrinho-v1"))).toBeNull();
   const segredo = page.url().split("/").at(-1)!;
   const pedidoId = Number(
     consultar(`SELECT o.pedido_id FROM loja_pedido o JOIN loja_pedido_link l ON l.loja_pedido_id = o.id

@@ -3,6 +3,31 @@
  * implantação.
  * Ficam aqui para o teste aplicar exatamente as mesmas (packages/banco/testes/papeis-permissoes.teste.ts).
  */
+/**
+ * As funções estreitas da 0133 (Portão 3, M1): a loja só chega aos dados pessoais da conta (nome, e-mail, telefone, endereço,
+ * carrinho) e do Clube (CPF cifrado, nascimento, endereço, alergias) por elas. Recebem o SEGREDO da sessão do aparelho (o
+ * cookie), calculam o resumo dentro do banco e mexem só na conta daquela sessão; um segredo inventado não acha nada. Entrar
+ * (a conta nova e a sessão) também só por aqui. A exceção é loja_na_entrega_da_conta, pelo número da conta, que devolve só
+ * dois sim ou não (o pedido para pagar na entrega em aberto e a suspensão), sem o telefone.
+ */
+export const FUNCOES_DA_SESSAO_DA_LOJA: string[] = [
+  "loja_sessao_da_conta(text)",
+  "loja_conta_entrar(text, bigint, text, integer, text, text, text)",
+  "loja_conta_dados(text)",
+  "loja_conta_mudar_dados(text, text, text)",
+  "loja_conta_guardar_endereco(text, jsonb)",
+  "loja_conta_guardar_carrinho(text, jsonb)",
+  "loja_conta_apagar_dados(text)",
+  "loja_na_entrega_da_conta(integer)",
+  "loja_clube_cadastro(text)",
+  "loja_clube_tem_alergia(text)",
+  "loja_clube_mudar_endereco(text, text, jsonb)",
+  "loja_clube_mudar_ofertas(text, boolean)",
+  "loja_clube_guardar_alergias(text, text[], boolean)",
+  "loja_clube_tirar_alergias(text)",
+  "loja_clube_apagar_cadastro(text)",
+];
+
 export const PERMISSOES_DAS_TABELAS = `
     GRANT USAGE ON SCHEMA public TO erp_app, erp_worker;
     GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO erp_app, erp_worker;
@@ -32,6 +57,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- CPF do funcionário (migração 0081, decisão 0063): só a gestão (quem cadastra funcionários) lê e grava. O worker não
     -- precisa do CPF para nada: sem nenhuma permissão na tabela (revisão do PR 320).
     REVOKE ALL ON usuario_cpf FROM erp_worker;
+    -- Aparelho conhecido da gestão (migração 0130, decisão 0014): só a gestão lê e grava; o worker não precisa.
+    REVOKE ALL ON aparelho_conhecido, aparelho_conhecido_pessoa FROM erp_worker;
     -- Histórico da chave do desconto de funcionário (migração 0080, decisão 0062): só o gatilho da chave grava (SECURITY
     -- DEFINER); o aplicativo e o worker só leem. Fica AQUI porque o GRANT geral acima devolveria o INSERT a cada implantação.
     REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app, erp_worker;
@@ -181,6 +208,9 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE ALL ON totem_conexao, totem_sem_sinal, totem_sem_sinal_lembrete FROM erp_app, erp_worker;
     GRANT SELECT (totem_id, ultima_em) ON totem_conexao TO erp_app;
     GRANT SELECT (id, fim_em) ON totem_sem_sinal TO erp_app;
+    -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho da confirmação do totem grava (SECURITY DEFINER); a
+    -- gestão e o worker só leem (a senha e o contador do dia, sem dado pessoal).
+    REVOKE INSERT, UPDATE ON pedido_senha, pedido_senha_dia FROM erp_app, erp_worker;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -226,6 +256,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
+    -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
+    REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
     REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
@@ -237,6 +269,15 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION totem_conta_sessao(text), totem_conta_arrumar(integer, timestamptz), totem_conta_codigo_novo(text, bytea),
       totem_conta_situacao(text, bigint), totem_conta_encerrar(text, text), totem_conta_previa(text, text), totem_conta_conectar(text, text, uuid),
       totem_conta_do_celular(text), totem_conta_sair_celular(text), totem_conta_confirmar(text) FROM erp_app, erp_worker;
+    -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
+    -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
+    REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;
+    -- Migração 0137 (LGPD e aniversário, decisões do responsável de 26/12/2026): tirar o contato dos pedidos de uma conta apagada
+    -- é da loja (na exclusão); a volta de hora em hora, do worker; os ajudantes (pode anonimizar? tem pedido pago?), de ninguém
+    -- (só as funções do banco).
+    REVOKE EXECUTE ON FUNCTION loja_pedido_anonimizavel(integer), loja_pedido_anonimizar(integer), loja_conta_anonimizar_pedidos(integer),
+      clube_conta_tem_pedido_pago(integer) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION loja_pedidos_anonimizar(integer) FROM erp_app;
 `;
 
 /**
@@ -258,8 +299,12 @@ export function nomeDoBancoDosPapeis(url: string): string {
  * link do pedido, a conta do cliente, o simulador da homologação e a confirmação do cartão logo depois de cobrar) e a
  * comanda pela mesa (QR). No lugar de `erp_app`: só as tabelas que esses caminhos usam, cada uma com o mínimo (ler,
  * inserir, mudar ou apagar), nenhuma tabela do caixa, do financeiro, da auditoria (só registra), dos segredos, das
- * sessões da gestão ou das telas internas. Sem TRUNCATE. DELETE só nos contadores de limite e na exclusão a pedido da
- * conta (LGPD, decisão 0053), como o `erp_app`. Funções: só as que a loja chama; nenhuma SECURITY DEFINER.
+ * sessões da gestão ou das telas internas. Sem TRUNCATE. DELETE só nos contadores de limite e nos códigos de entrada.
+ * Funções: só as que a loja chama; SECURITY DEFINER, só as estreitas.
+ * Portão 3, M1 (migração 0133): os dados pessoais da conta (cliente_dados) e do Clube (clube_membro_dados, com o CPF
+ * cifrado, e clube_membro_alergia, dado de saúde) a loja NÃO lê, NÃO muda e NÃO apaga direto: só pelas funções da sessão
+ * (FUNCOES_DA_SESSAO_DA_LOJA), que mexem só na conta do segredo do cookie. A sessão e a conta nascem só pela função de
+ * entrar; da sessão, a loja só grava o fim.
  * Tabela nova que a loja precise usar entra AQUI (e no teste `papel-da-loja.teste.ts`); o resto continua fechado.
  */
 export const TABELAS_DA_LOJA = {
@@ -269,7 +314,7 @@ export const TABELAS_DA_LOJA = {
    * marca do banco de treino (a loja do treino confere ao ligar).
    */
   ler: [
-    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "clube_regras_versao", "clube_regras_versao_cancelada", "combo_opcao", "combo_parte",
+    "adicional", "alergenico", "categoria", "cliente_conta", "cliente_convenio_decisao", "clube_regras_versao", "clube_regras_versao_cancelada", "combo_opcao", "combo_parte",
     "cliente_funcionario", "clube_membro", "clube_ponto_movimento", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
@@ -295,7 +340,7 @@ export const TABELAS_DA_LOJA = {
    * itens: o gatilho pedido_desconto_confere_loja (migração 0080) recusa o resto quando quem grava é o `erp_loja`.
    */
   inserir: [
-    "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim", "clube_membro_fim",
+    "cartao_simulador_cobranca", "cliente_conta_fim", "cliente_convenio_fim", "clube_membro_fim",
     // Os itens de prêmio do Clube no "Pagar" (migração 0095, parte 4): o banco confere cada um (versão, pontos, preço).
     "clube_resgate_item",
     "cliente_convenio_pedido", "cliente_funcionario_fim", "estoque_movimento",
@@ -321,16 +366,16 @@ export const TABELAS_DA_LOJA = {
    * UPDATE"): `pedido`, `estoque_reserva` e `pix_simulador_cobranca` têm gatilho que recusa qualquer mudança.
    */
   mudar: [
-    "cliente_codigo", "cliente_dados", "cliente_sessao", "clube_membro_alergia", "estoque_item", "estoque_reposicao_estado",
+    "cliente_codigo", "estoque_item", "estoque_reposicao_estado",
     "estoque_reserva", "estoque_saldo", "limite_publico", "limite_tentativa", "loja_pagamento", "pedido",
     "pedido_item", "pedido_rodada", "pix_simulador_cobranca",
   ],
   /**
-   * Leitura e mudança, SEM inserção: o cadastro do membro do Clube (corrigir o endereço e as ofertas). Ele nasce só pela
-   * função clube_entrada_conferir (ou pela liberação do gerente), que confere o cadastro repetido (decisão 0072, H44;
-   * revisão do PR 396, item 2). O membro (`clube_membro`) a loja só lê.
+   * Leitura e mudança, SEM inserção. Vazia desde a 0133 (Portão 3, M1): o cadastro do membro do Clube (corrigir o endereço e
+   * as ofertas) só pelas funções da sessão. Ele nasce só pela função clube_entrada_conferir (ou pela liberação do gerente).
+   * O membro (`clube_membro`) a loja só lê.
    */
-  soMudar: ["clube_membro_dados"],
+  soMudar: [] as string[],
   /**
    * Só inserir, sem ler o que já existe (o RETURNING lê só o id): a auditoria (a tentativa de ligar o funcionário pela
    * loja fica registrada, decisão 0053), os avisos e alertas internos, a outbox e os históricos que a loja só acrescenta.
@@ -347,11 +392,16 @@ export const TABELAS_DA_LOJA = {
     "clube_ofertas_inscricao", "clube_ofertas_inscricao_fim",
   ],
   /**
-   * Apagar: os contadores de limite e os dados pessoais na exclusão a pedido da conta do cliente (LGPD, decisão 0053). Os
-   * vínculos (funcionário e convênio) não: só pela função loja_conta_apagar_vinculos, com a conta já apagada (revisão
-   * da decisão 0061).
+   * Apagar: os contadores de limite e os códigos de entrada. Os dados pessoais na exclusão a pedido (LGPD, decisão 0053) e ao
+   * sair do Clube, só pelas funções da sessão (0133, Portão 3, M1). Os vínculos (funcionário e convênio) só pela função
+   * loja_conta_apagar_vinculos, com a conta já apagada (revisão da decisão 0061).
    */
-  apagar: ["cliente_codigo", "cliente_dados", "clube_membro_alergia", "clube_membro_dados", "limite_publico", "limite_tentativa"],
+  apagar: ["cliente_codigo", "limite_publico", "limite_tentativa"],
+  /**
+   * Colunas que a loja lê e só MUDA (0133, Portão 3, M1): a sessão da conta, só o fim ("Sair", "Sair de todos", a exclusão).
+   * Nascer, trocar de conta ou de resumo, nunca (a sessão nasce só pela função de entrar; um gatilho recusa o resto).
+   */
+  mudarColunas: { cliente_sessao: ["encerrada_em"] } as Record<string, string[]>,
   /**
    * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca a senha, o segundo fator nem os bloqueios; do aviso
    * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min); e
@@ -477,6 +527,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "loja_codigo_usar(bigint, integer)",
   // A exclusão a pedido (LGPD): o cadastro do Clube e as alergias da conta já apagada (decisão 0072; revisão do PR 365).
   "loja_conta_apagar_clube(integer)",
+  // A exclusão a pedido (LGPD, migração 0137): os pedidos já concluídos da conta já apagada ficam sem o contato (SECURITY
+  // DEFINER, estreita: só com a conta apagada; só o nome "Cliente", sem telefone nem endereço).
+  "loja_conta_anonimizar_pedidos(integer)",
   // A exclusão a pedido (LGPD): os vínculos da conta já apagada (revisão da 0061).
   "loja_conta_apagar_vinculos(integer)",
   "loja_convenio_para_conferir(integer, text)",
@@ -502,6 +555,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "totem_conta_do_celular(text)",
   "totem_conta_sair_celular(text)",
   "turno_em(integer, timestamp with time zone)",
+  // Portão 3, M1 (migração 0133; SECURITY DEFINER, estreitas): os dados pessoais da conta e do Clube só pela sessão do
+  // aparelho (FUNCOES_DA_SESSAO_DA_LOJA, acima).
+  ...FUNCOES_DA_SESSAO_DA_LOJA,
 ];
 
 /** O SQL das permissões do papel da loja (o papeis.ts aplica a cada implantação; os testes e o desenvolvimento também). */
@@ -522,7 +578,7 @@ export function permissoesDaLoja(): string {
     // A matrícula da equipe (decisão 0063): a loja não lê nem gasta números (quem dá é o gatilho do cadastro).
     "REVOKE ALL ON SEQUENCE usuario_matricula_seq FROM erp_loja;",
   ];
-  const todas = [...new Set([...t.ler, ...t.inserir, ...t.mudar, ...t.soMudar, ...t.apagar])];
+  const todas = [...new Set([...t.ler, ...t.inserir, ...t.mudar, ...t.soMudar, ...t.apagar, ...Object.keys(t.mudarColunas)])];
   if (t.soInserir.length) partes.push(`GRANT INSERT ON ${lista(t.soInserir)} TO erp_loja;`);
   if (todas.length) partes.push(`GRANT SELECT ON ${lista(todas)} TO erp_loja;`);
   const inserir = [...new Set([...t.inserir, ...t.mudar])];
@@ -531,6 +587,7 @@ export function permissoesDaLoja(): string {
   if (mudar.length) partes.push(`GRANT UPDATE ON ${lista(mudar)} TO erp_loja;`);
   if (t.apagar.length) partes.push(`GRANT DELETE ON ${lista(t.apagar)} TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.colunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
+  for (const [tabela, cols] of Object.entries(t.mudarColunas)) partes.push(`GRANT UPDATE (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const f of FUNCOES_DA_LOJA) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_loja;`);
   return partes.join("\n");
 }
@@ -637,6 +694,8 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
+  // A senha do dia do próprio pedido (migração 0123), pelo token do aparelho e pela cobrança: nem a tabela, nem o volume do dia.
+  "totem_senha_do_pedido(text, integer)",
   "totem_batimento(text)",
   // A conta do app no totem (migração 0124, PR T3b): o QR de uso único, a situação (só o primeiro nome e os pontos, H15) e
   // desconectar (H16). Pelo resumo do token do aparelho, como as de cima.

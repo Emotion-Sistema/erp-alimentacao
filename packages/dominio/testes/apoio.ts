@@ -1,5 +1,5 @@
 import { criarBanco, nomeDoBancoNaUrl, recriarBancoDeTeste, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
   conferirPagamentoPedido,
@@ -131,6 +131,16 @@ export function segredoDoTeste(usuarioId: number): string | undefined {
 export async function atorDoCargo(db: Banco, cargo: string, login = cargo.replace("_", ".")): Promise<Ator> {
   const r = await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" });
   return exigeSegundoFator(r.ator.cargos) ? passarSegundoFator(db, r.ator) : r.ator;
+}
+
+/**
+ * Dá mais um cargo direto no banco, por fora do `darCargo`: o DADO ANTIGO de antes de 26/12/2026, quando o contador ainda
+ * podia ter outro cargo junto (hoje o `darCargo` recusa; decisão 0041, item 9). Os gatilhos do banco rodam (a chave do
+ * desconto). Mesma unidade do primeiro cargo da pessoa; `por` é o autor gravado.
+ */
+export async function cargoDeDadoAntigo(db: Banco, usuarioId: number, cargo: string, por: number): Promise<void> {
+  await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
+    SELECT ${usuarioId}, ${cargo}, unidade_id, ${por} FROM usuario_perfil WHERE usuario_id = ${usuarioId} ORDER BY criado_em LIMIT 1`.execute(db);
 }
 
 /**
@@ -577,3 +587,78 @@ export function descontoDaNotaFecha(nota: NotaParaEmitir): boolean {
  * máximo ... por volta").
  */
 export const TODA_A_FILA = 10_000;
+
+/**
+ * Uma sessão de conta da loja só para o teste (o segredo do cookie), para a conta que o teste criou direto no banco. Pelo
+ * usuário dos testes (dono das tabelas), só no banco de teste. Desde a 0133 (Portão 3, M1) os dados pessoais da conta só saem
+ * do banco com o segredo da sessão: o "Pagar" da conta precisa dele.
+ */
+export async function sessaoDeTeste(db: Banco, contaId: number): Promise<string> {
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
+  const segredo = randomBytes(32).toString("base64url");
+  await sql`INSERT INTO cliente_sessao (conta_id, resumo, expira_em) VALUES (${contaId}, ${createHash("sha256").update(segredo, "utf8").digest()}, now() + interval '1 day')`.execute(db);
+  return segredo;
+}
+
+/**
+ * Um pedido da conta, só para o teste: a comanda em que ela estava identificada, gravada direto no banco (sem os gatilhos,
+ * como os outros ajustes de relógio daqui). Por padrão, PAGO (um pagamento de R$ 10,00 que não foi devolvido) e encerrado
+ * (fechado). Desde a 0137 (decisão do responsável de 26/12/2026; revisão do PR 493, M4) o presente de aniversário do Clube só
+ * vale com pelo menos 1 pedido pago; os testes do aniversário que não são sobre essa regra usam isto para cumprir a condição.
+ * As opções montam os casos que NÃO contam (cancelado, sem pagamento, pagamento devolvido, conta tirada da comanda), para os
+ * testes da regra; o caminho de verdade (o pedido online pago e entregue) está em loja-acompanhar.teste.ts.
+ */
+export async function pedidoPagoDeTeste(
+  db: Banco,
+  contaId: number,
+  opcoes: { situacao?: "fechado" | "cancelado"; pagamentoCentavos?: number | null; devolvido?: boolean; tirada?: boolean } = {},
+): Promise<number> {
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
+  const { situacao = "fechado", pagamentoCentavos = 1000, devolvido = false, tirada = false } = opcoes;
+  return db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    const u = (await sql<{ unidade: number; usuario: number }>`SELECT (SELECT id FROM unidade ORDER BY id LIMIT 1) AS unidade, (SELECT id FROM usuario ORDER BY id LIMIT 1) AS usuario`.execute(trx)).rows[0]!;
+    const pedidoId = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${u.unidade}, 'balcao', ${u.usuario}) RETURNING id`.execute(trx)).rows[0]!.id;
+    const pc = (
+      await sql<{ id: number }>`INSERT INTO pedido_clube (pedido_id, conta_id, por, origem, ganha_pontos) VALUES (${pedidoId}, ${contaId}, ${u.usuario}, 'app', false) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    if (tirada) await sql`INSERT INTO pedido_clube_fim (pedido_clube_id, por) VALUES (${pc}, ${u.usuario})`.execute(trx);
+    if (pagamentoCentavos !== null) {
+      const g = (
+        await sql<{ id: number }>`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por)
+          VALUES (${pedidoId}, 1, 'pix', ${pagamentoCentavos}, ${`teste-pago-${pedidoId}`}, ${u.usuario}) RETURNING id`.execute(trx)
+      ).rows[0]!.id;
+      if (devolvido) await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, motivo, autorizado_por, por) VALUES (${g}, 'Teste: devolvido', ${u.usuario}, ${u.usuario})`.execute(trx);
+    }
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, ${situacao}, ${u.usuario})`.execute(trx);
+    return pedidoId;
+  });
+}
+
+/** Conta as consultas que passam por este Banco (um plugin do Kysely vê cada consulta antes de ir ao PostgreSQL). */
+export function contadorDeConsultas(db: Banco): { banco: Banco; zerar: () => void; total: () => number } {
+  let n = 0;
+  const banco = db.withPlugin({
+    transformQuery: (a) => {
+      n++;
+      return a.node;
+    },
+    transformResult: async (a) => a.result,
+  });
+  return { banco, zerar: () => void (n = 0), total: () => n };
+}
+
+/**
+ * Só no banco de teste: marca como "já avisados" todos os tickets parados que não são destes pedidos (sem os gatilhos), para o
+ * próximo `avisarParados` gravar um aviso só com os destes (o aviso mostra no máximo 5 pedidos; os de outros arquivos de teste,
+ * que ficaram parados no banco compartilhado, empurrariam os do teste para fora do texto).
+ */
+export async function soEstesParados(db: Banco, pedidoIds: number[]): Promise<void> {
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`INSERT INTO producao_ticket_parado (ticket_id, aviso_id)
+      SELECT t.id, 0 FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id
+      WHERE r.pedido_id <> ALL(${pedidoIds}::int[]) AND NOT EXISTS (SELECT 1 FROM producao_ticket_parado x WHERE x.ticket_id = t.id)`.execute(trx);
+  });
+}

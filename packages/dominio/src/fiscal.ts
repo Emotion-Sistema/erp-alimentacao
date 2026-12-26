@@ -29,7 +29,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
-import { calcularConta, descontoDaContaNosItens } from "./caixa-conta";
+import { contaEProdutos, descontoDaContaNosItens } from "./caixa-conta";
 import { descontoNosItens, reais } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import {
@@ -59,7 +59,7 @@ import {
 } from "./fiscal-comum";
 import { respostaInvalida, type EmissorFiscal, type NotaParaEmitir, type RespostaDoCancelamento, type RespostaDoEmissor } from "./fiscal-emissor";
 import { CARGOS, pode, type Cargo } from "./permissoes";
-import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
+import { nomesDasMesas, nomesParaTextoGravado, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./fiscal-comum";
@@ -394,24 +394,16 @@ async function evento(
  * vai na nota no item a que pertence; `descontoDaContaNosItens`).
  */
 async function vendaDoPedido(trx: Banco, pedidoId: number): Promise<VendaDaNota & { quitada: boolean }> {
-  const conta = await calcularConta(trx, pedidoId);
+  const { conta, produtoDoItem } = await contaEProdutos(trx, pedidoId);
   const nosItens = await descontoDaContaNosItens(trx, pedidoId, conta);
-  const itens: ItemDaNota[] = (
-    await sql<{ id: number; produto_id: number; produto: string; qtd: number; unitario: number }>`
-      SELECT i.id, i.produto_id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario
-      FROM pedido_item i
-      JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
-      JOIN produto pr ON pr.id = i.produto_id
-      LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id
-      WHERE r.pedido_id = ${pedidoId} AND i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0
-      ORDER BY r.numero, i.id`.execute(trx)
-  ).rows.map((l) => ({
-    produtoId: l.produto_id,
+  // As linhas da conta, na ordem dela: a nota tem os mesmos itens que a pessoa pagou.
+  const itens: ItemDaNota[] = conta.linhas.map((l) => ({
+    produtoId: produtoDoItem.get(l.itemId)!,
     produto: l.produto,
-    quantidade: l.qtd,
-    unitarioCentavos: l.unitario,
-    totalCentavos: l.unitario * l.qtd,
-    descontoCentavos: nosItens.porItem.get(l.id) ?? 0,
+    quantidade: l.quantidade,
+    unitarioCentavos: l.unitarioCentavos,
+    totalCentavos: l.totalCentavos,
+    descontoCentavos: nosItens.porItem.get(l.itemId) ?? 0,
   }));
   const porForma = new Map<string, number>();
   for (const p of conta.pagamentos) if (!p.estorno) porForma.set(p.forma, (porForma.get(p.forma) ?? 0) + p.valorCentavos);
@@ -468,7 +460,9 @@ async function rotuloDe(trx: Banco, pedidoId: number): Promise<string> {
       FROM pedido p WHERE id = ${pedidoId}`.execute(trx)
   ).rows[0];
   if (!p || p.de_funcionario) return `Pedido ${pedidoId}`;
-  return rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome: p.nome, pedido_id: pedidoId }, await nomesDasMesas(trx, p.unidade_id));
+  // O alerta fica gravado: sem o nome de quem pediu online (LGPD; revisão do PR 493, M1).
+  const nome = (await nomesParaTextoGravado(trx, [{ pedido_id: pedidoId, nome: p.nome }])).get(pedidoId) ?? null;
+  return rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome, pedido_id: pedidoId }, await nomesDasMesas(trx, p.unidade_id));
 }
 
 async function alertaDaNota(trx: Banco, documentoId: number, tipo: string, montar: (rotulo: string) => string, dados: Record<string, unknown> = {}) {

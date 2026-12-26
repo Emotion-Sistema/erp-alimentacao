@@ -60,7 +60,10 @@ import {
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, TODA_A_FILA } from "./apoio";
+import { anotarConvenios } from "./apoio-convenios";
 
+/** Desliga os convênios que o teste criou (apoio-convenios). */
+let desligarConvenios: () => Promise<void>;
 let db: Banco;
 /** Outra conexão para as disputas em paralelo. */
 let outroDb: Banco;
@@ -105,6 +108,7 @@ beforeAll(async () => {
   await abrirSempre(db);
   socio = await atorDoCargo(db, "gerente_geral");
   dono = await atorDoCargo(db, "dono");
+  desligarConvenios = await anotarConvenios(db, dono);
   gerente = await atorDoCargo(db, "gerente");
   almoco = (await salvarCategoria(db, socio, { nome: `Almoço Conv ${s}` })).id;
   bebidas = (await salvarCategoria(db, socio, { nome: `Bebidas Conv ${s}` })).id;
@@ -117,6 +121,7 @@ beforeAll(async () => {
   outraLoja = await bancoDaLoja(db);
 });
 afterEach(async () => {
+  await desligarConvenios();
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(async () => {
@@ -203,7 +208,7 @@ const corpo = (itens: { produtoId: number; quantidade: number }[], total: number
   ...extra,
 });
 const pagar = (c: Conta, b: Record<string, unknown>, provedor: ProvedorPix | null = pix, banco: Banco = loja, cartaoP: ProvedorCartao | null = null) =>
-  pagarPedidoOnline(banco, b, { contaId: c.contaId, ...(cartaoP ? { conferencia: conferenciaDoWorker(conferente, { pix: provedor, cartao: cartaoP }) } : {}) }, provedor, cartaoP);
+  pagarPedidoOnline(banco, b, { contaId: c.contaId, segredoDaConta: c.segredo, ...(cartaoP ? { conferencia: conferenciaDoWorker(conferente, { pix: provedor, cartao: cartaoP }) } : {}) }, provedor, cartaoP);
 async function doCarrinho(chave: string) {
   return (
     await sql<{ loja: number; pedido: number; fatura: number; pagamento: number | null; estado: string | null; txid: string | null; valor: number | null }>`

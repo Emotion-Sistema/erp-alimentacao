@@ -19,9 +19,9 @@ import { nomesDosCargos, quemPode } from "@erp/dominio/configuracoes";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { Campo, CampoDoGrupo, Grupo } from "../Campo";
+import { reaisNoCampo } from "../formatar";
 import { Bloco, emFrase, ErroDaLeitura, usarPendencia } from "./contexto";
 
-const emTexto = (c: number) => reais(c).replace("R$ ", "");
 type Item = { chave: number; texto: string };
 type Desconto = { porcento: number; podeMudar: boolean };
 let proximaChave = 0;
@@ -38,8 +38,8 @@ export function SecaoCaixa() {
 
   const aplicar = useCallback((d: Ajustes) => {
     setDados(d);
-    setLimite(emTexto(d.limiteGavetaCentavos));
-    setTolerancia(emTexto(d.toleranciaCentavos));
+    setLimite(reaisNoCampo(d.limiteGavetaCentavos));
+    setTolerancia(reaisNoCampo(d.toleranciaCentavos));
     setItens(comChave(d.checklist));
     setErros({});
   }, []);
@@ -414,7 +414,7 @@ function AvisoDaConta() {
     if (!vivo()) return;
     if (r.ok && r.dados) {
       setDados(r.dados);
-      setValor(emTexto(r.dados.limiteCentavos));
+      setValor(reaisNoCampo(r.dados.limiteCentavos));
     } else setErroLeitura(r.mensagem);
   }, []);
   useEffect(() => {
@@ -440,11 +440,11 @@ function AvisoDaConta() {
       return false;
     }
     setDados(r.dados);
-    setValor(emTexto(r.dados.limiteCentavos));
+    setValor(reaisNoCampo(r.dados.limiteCentavos));
     return true;
   }
   usarPendencia("aviso-conta-funcionario", "Aviso da conta do funcionário", mudou, salvar, () => {
-    if (dados) setValor(emTexto(dados.limiteCentavos));
+    if (dados) setValor(reaisNoCampo(dados.limiteCentavos));
     setErro("");
   });
 

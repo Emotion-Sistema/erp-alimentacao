@@ -28,6 +28,7 @@ import { createECDH, createHash, ECDH } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { ErroDeRegra } from "./erros";
+import { ItensComErro } from "./itens-com-erro";
 import { FORMATO_DO_SEGREDO, lerEtapaDoPedido, linkVale, resumoDoSegredo, situacaoDoPedidoOnline, type EstadoDoPagamentoOnline } from "./loja-acompanhar";
 import { LINK_NAO_ENCONTRADO, type EtapaDoPedido } from "./loja-acompanhar-comum";
 import {
@@ -351,14 +352,15 @@ const semFim = sql`NOT EXISTS (SELECT 1 FROM loja_aviso_inscricao_fim f WHERE f.
 
 /**
  * Encerra as inscrições cujo link venceu ou cuja sessão da conta terminou, marca os avisos pendentes delas como "sem
- * inscrição" e apaga o endereço e as chaves do aparelho de toda inscrição terminada. `agora` só nos testes.
+ * inscrição" e apaga o endereço e as chaves do aparelho de toda inscrição terminada. Roda a cada 5 s: só olha as que ainda
+ * têm os dados do aparelho (o índice parcial `limpa_em IS NULL`); a já limpa sempre tem fim. `agora` só nos testes.
  */
 export async function encerrarELimparAvisos(db: Banco, agora: Date | null = null): Promise<{ encerradas: number; limpas: number }> {
   const venceu = await sql`
     INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo)
     SELECT i.id, CASE WHEN ${sessaoVale} THEN 'link_vencido' ELSE 'saiu_da_conta' END
     FROM loja_aviso_inscricao i JOIN loja_pedido o ON o.id = i.loja_pedido_id
-    WHERE ${semFim} AND (NOT ${linkVale(agora)} OR NOT ${sessaoVale})
+    WHERE i.limpa_em IS NULL AND ${semFim} AND (NOT ${linkVale(agora)} OR NOT ${sessaoVale})
     ON CONFLICT DO NOTHING`.execute(db);
   await sql`
     UPDATE loja_aviso_envio e SET situacao = 'sem_inscricao', terminado_em = clock_timestamp()
@@ -391,8 +393,11 @@ const etapasAntesDe = (passo: PassoDoAviso) => ETAPAS_COM_AVISO.filter((e) => OR
  * Revisão do PR 363, item 2: o aviso "superado" porque o pedido VOLTOU (a cozinha desfez o "pronto" que esperava nova
  * tentativa; `enviarAvisosPendentes` confere na hora de enviar) não conta como etapa avisada: quando o pedido chega de
  * novo à etapa, nasce outro aviso dela (a chave única vale só para os avisos que não foram superados).
+ *
+ * A inscrição que dá erro não segura as seguintes: conta em `comErro` (e a primeira, com a mensagem, em `erro`) e a próxima
+ * volta tenta de novo.
  */
-export async function prepararAvisos(db: Banco, limite = 200): Promise<{ criados: number; superados: number; terminadas: number }> {
+export async function prepararAvisos(db: Banco, limite = 200): Promise<{ criados: number; superados: number; terminadas: number; comErro: number; erro: string | null }> {
   const inscricoes = (
     await sql<{ id: number; loja_pedido_id: number; etapa_inicial: PassoDoAviso } & LinhaDoPedido>`
       SELECT i.id, i.loja_pedido_id, i.etapa_inicial, ${DADOS_DO_PEDIDO}
@@ -407,17 +412,19 @@ export async function prepararAvisos(db: Banco, limite = 200): Promise<{ criados
   let criados = 0;
   let superados = 0;
   let terminadas = 0;
-  for (const i of inscricoes) {
-    let agora = passos.get(i.loja_pedido_id);
-    // O passo é lido FORA da transação (o pool do worker é pequeno: a transação usa só a conexão dela).
-    if (!agora) passos.set(i.loja_pedido_id, (agora = await passoDoPedido(db, i)));
-    const passo = agora;
-    const r = await db.transaction().execute((trx) => prepararUmaInscricao(trx, i, passo));
-    criados += r.criados;
-    superados += r.superados;
-    terminadas += r.terminadas;
-  }
-  return { criados, superados, terminadas };
+  const erros = new ItensComErro();
+  for (const i of inscricoes)
+    await erros.tentar(`inscrição ${i.id}`, async () => {
+      let agora = passos.get(i.loja_pedido_id);
+      // O passo é lido FORA da transação (o pool do worker é pequeno: a transação usa só a conexão dela).
+      if (!agora) passos.set(i.loja_pedido_id, (agora = await passoDoPedido(db, i)));
+      const passo = agora;
+      const r = await db.transaction().execute((trx) => prepararUmaInscricao(trx, i, passo));
+      criados += r.criados;
+      superados += r.superados;
+      terminadas += r.terminadas;
+    });
+  return { criados, superados, terminadas, comErro: erros.total, erro: erros.primeiro };
 }
 
 /** Uma inscrição, dentro da transação, com a linha dela travada (item 1 da revisão do PR 363). */

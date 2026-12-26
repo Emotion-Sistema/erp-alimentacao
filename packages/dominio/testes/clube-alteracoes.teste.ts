@@ -45,7 +45,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, telefoneDeTeste, pedidoPagoDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -171,6 +171,7 @@ describe("a troca que colide entra na lista (responsável, 24/12/2026)", () => {
     await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 40, validadeDias: 30 });
     const a = await membro({ ...cadastroUnico(), nascimento: await nascidoHoje() });
     const b = await membro({ ...cadastroUnico(), nascimento: a.cad.nascimento });
+    await pedidoPagoDeTeste(db, b.contaId);
     await pedirCortesiaDeAniversario(loja, b.segredo, {});
     expect(await saldo(b.contaId)).toBe(40);
     const antes = await movimentos(b.contaId);
@@ -284,10 +285,21 @@ describe("a conferência na gestão", () => {
   it("a lista mostra o que mudou, o critério e a conta, só com o nome e o e-mail mascarado", async () => {
     const { a, b, alteracao } = await parQueColide();
     const item = (await alteracoesDoClube(app, gerente)).find((x) => x.id === alteracao.id)!;
-    expect(item).toMatchObject({ mudou: "endereco", situacao: "para_conferir", noClube: true, quem: { contaId: b.contaId, nome: b.nome }, decisao: null });
-    expect(item.batidas).toEqual([{ contaId: a.contaId, nome: a.nome, emailMascarado: expect.stringMatching(/\*\*\*/), criterios: ["nascimento", "endereco"], aindaNoClube: true }]);
+    // Campo por campo: qualquer dado a mais (o endereço, o número da casa) já falha. O número da casa não é procurado solto no
+    // texto: sorteado de 1000 a 8999, podia ser igual ao ano da data (2026) ou a um pedaço de outro número.
+    const mascarado = expect.stringMatching(/\*\*\*/);
+    expect(item).toStrictEqual({
+      id: alteracao.id,
+      em: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+      mudou: "endereco",
+      situacao: "para_conferir",
+      noClube: true,
+      quem: { contaId: b.contaId, nome: b.nome, emailMascarado: mascarado },
+      batidas: [{ contaId: a.contaId, nome: a.nome, emailMascarado: mascarado, criterios: ["nascimento", "endereco"], aindaNoClube: true }],
+      decisao: null,
+    });
     const texto = JSON.stringify(item);
-    for (const dado of [a.email, b.email, a.cad.nascimento, a.cad.endereco.numero, a.cad.endereco.complemento, a.telefone, a.cad.cpf]) expect(texto).not.toContain(dado);
+    for (const dado of [a.email, b.email, a.cad.nascimento, a.cad.endereco.complemento, a.telefone, a.cad.cpf]) expect(texto).not.toContain(dado);
   });
 
   it("\"Está certo\": a pessoa continua no Clube; decisão com autor, horário e motivo; auditoria; uma vez só; só inserção", async () => {
@@ -314,6 +326,7 @@ describe("a conferência na gestão", () => {
     try {
       const a = await membro({ ...cadastroUnico(), nascimento: await nascidoHoje() });
       const b = await membro({ ...cadastroUnico(), nascimento: a.cad.nascimento });
+      await pedidoPagoDeTeste(db, b.contaId);
       await pedirCortesiaDeAniversario(loja, b.segredo, {});
       await mudarEndereco(b, a.cad.endereco);
       await mudarTelefone(b, a.telefone);
@@ -334,7 +347,7 @@ describe("a conferência na gestão", () => {
         { decisao: "tirada", por: socio.usuarioId, motivo: null },
       ]);
       // A conta vê só que não está no Clube (os pontos parados), como quem saiu; pode pedir para entrar de novo.
-      const vista = await clubeDaConta(loja, b.contaId);
+      const vista = await clubeDaConta(loja, b);
       expect([vista.membro, vista.conferencia, vista.pontos!.saldo]).toEqual([null, false, 25]);
     } finally {
       await salvarPresente(db, socio, { tipo: "aniversario", ligado: false, beneficio: "pontos", valor: 1, validadeDias: 30 });

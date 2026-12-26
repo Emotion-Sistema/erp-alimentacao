@@ -205,17 +205,19 @@ ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, 
 # gestão (as telas da produção); a limpeza do "para quem", só o worker; a entrada no Clube da conta, só a loja. Migração 0104: a tentativa do código da entrega, só a gestão. Cada papel do
 # site, só as
 # suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
+# Migração 0123 (senha do dia, PR T2b): dar a senha é só do gatilho (ninguém executa pedido_senha_dar); ler a senha do
+# próprio pedido é só do totem (totem_senha_do_pedido); o totem não lê as tabelas da senha.
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
-[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_avisos_de_vencimento,clube_campanha_resumo,clube_carrinho_guardar,clube_carrinhos_vencer,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_codigos_comanda_limpar,clube_comanda_ganha_pontos_hoje,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entradas_vencer,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_presente_aniversario,pedido_item_para_quem_limpar,totem_acesso_recusado,totem_batimento,totem_conta_arrumar,totem_conta_codigo_novo,totem_conta_conectar,totem_conta_confirmar,totem_conta_do_celular,totem_conta_encerrar,totem_conta_previa,totem_conta_sair_celular,totem_conta_sessao,totem_conta_situacao,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_sinal_vigiar,totem_sinal_vigiar_em" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
-[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_campanha_enviar,clube_campanha_previa,clube_campanha_resumo,clube_carrinho_guardar,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_comanda_alerta,clube_comanda_cortesia,clube_comanda_cortesia_disponivel,clube_comanda_ganha_pontos_hoje,clube_comanda_identificar,clube_comanda_para_outra,clube_comanda_tirar,clube_comanda_trocar,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entrada_liberar,clube_entrada_recusar,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_membros,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pode_enviar_campanhas,clube_presente_aniversario,entrega_codigo_tentar,producao_alertas_de_alergia,totem_acesso_recusado,totem_batimento,totem_conta_arrumar,totem_conta_codigo_novo,totem_conta_conectar,totem_conta_confirmar,totem_conta_do_celular,totem_conta_encerrar,totem_conta_previa,totem_conta_sair_celular,totem_conta_sessao,totem_conta_situacao,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_sinal_vigiar_em" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
+[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "clube_alteracao_reconferir,clube_avisos_de_vencimento,clube_campanha_resumo,clube_carrinho_guardar,clube_carrinhos_vencer,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_codigos_comanda_limpar,clube_comanda_ganha_pontos_hoje,clube_conta_tem_pedido_pago,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entradas_vencer,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_presente_aniversario,loja_clube_apagar_cadastro,loja_clube_cadastro,loja_clube_guardar_alergias,loja_clube_mudar_endereco,loja_clube_mudar_ofertas,loja_clube_tem_alergia,loja_clube_tirar_alergias,loja_conta_anonimizar_pedidos,loja_conta_apagar_dados,loja_conta_dados,loja_conta_entrar,loja_conta_guardar_carrinho,loja_conta_guardar_endereco,loja_conta_mudar_dados,loja_na_entrega_da_conta,loja_pedido_anonimizar,loja_pedido_anonimizavel,loja_pedidos_anonimizar,loja_sessao_da_conta,pedido_item_para_quem_limpar,pedido_senha_dar,totem_acesso_recusado,totem_batimento,totem_conta_arrumar,totem_conta_codigo_novo,totem_conta_conectar,totem_conta_confirmar,totem_conta_do_celular,totem_conta_encerrar,totem_conta_previa,totem_conta_sair_celular,totem_conta_sessao,totem_conta_situacao,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_senha_do_pedido,totem_sinal_vigiar,totem_sinal_vigiar_em" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_campanha_enviar,clube_campanha_previa,clube_campanha_resumo,clube_carrinho_guardar,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_comanda_alerta,clube_comanda_cortesia,clube_comanda_cortesia_disponivel,clube_comanda_ganha_pontos_hoje,clube_comanda_identificar,clube_comanda_para_outra,clube_comanda_tirar,clube_comanda_trocar,clube_conta_tem_pedido_pago,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entrada_liberar,clube_entrada_recusar,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_membros,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pode_enviar_campanhas,clube_presente_aniversario,entrega_codigo_tentar,loja_clube_apagar_cadastro,loja_clube_cadastro,loja_clube_guardar_alergias,loja_clube_mudar_endereco,loja_clube_mudar_ofertas,loja_clube_tem_alergia,loja_clube_tirar_alergias,loja_conta_anonimizar_pedidos,loja_conta_apagar_dados,loja_conta_dados,loja_conta_entrar,loja_conta_guardar_carrinho,loja_conta_guardar_endereco,loja_conta_mudar_dados,loja_na_entrega_da_conta,loja_pedido_anonimizar,loja_pedido_anonimizavel,loja_sessao_da_conta,pedido_senha_dar,producao_alertas_de_alergia,totem_acesso_recusado,totem_batimento,totem_conta_arrumar,totem_conta_codigo_novo,totem_conta_conectar,totem_conta_confirmar,totem_conta_do_celular,totem_conta_encerrar,totem_conta_previa,totem_conta_sair_celular,totem_conta_sessao,totem_conta_situacao,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_senha_do_pedido,totem_sinal_vigiar_em" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
 # devolução nem as do site; nenhuma devolve dado de senha da equipe).
 # Decisão 0065 (migração 0082): capacidade_por_quem_entrou, só números (quantas pessoas em cada tipo), para a previsão.
-# Decisão 0072 (migração 0090, Clube): clube_membro_ativo e clube_versao_vigente (o desconto do app; só leem o que a loja
-# já lê) e loja_conta_apagar_clube (SECURITY DEFINER: a exclusão a pedido apaga o cadastro do Clube da conta já apagada).
+# Decisão 0072 (migração 0090, Clube): clube_membro_ativo e clube_versao_vigente (o desconto do app; desde a 0133,
+# clube_membro_ativo é SECURITY DEFINER e só devolve o número do membro) e loja_conta_apagar_clube (SECURITY DEFINER: a exclusão a pedido apaga o cadastro do Clube da conta já apagada).
 # Migração 0094 (pontos do Clube): clube_pontos_lotes (só lê o extrato) e clube_pontos_vencer (SECURITY DEFINER: grava só o
 # vencimento devido da conta, conferido pelo banco).
 # Migração 0097 (H44 e H55 da 0072): clube_entrada_conferir (SECURITY DEFINER: a única porta de entrada no Clube; compara
@@ -234,10 +236,13 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 # (só os números e as unidades dos itens do membro no próprio celular, 3ª rodada), clube_mesa_presente e
 # clube_mesa_presente_da_sessao (0115, H198: escolher o presente e ler o do próprio celular, amarradas aos segredos) e
 # clube_mesa_descontos (o desconto de cada item, sem dizer de quem é).
+# Migração 0133 (Portão 3, M1): as funções da sessão da loja (loja_sessao_da_conta, loja_conta_*, loja_clube_*), SECURITY
+# DEFINER: recebem o segredo da sessão do aparelho, calculam o resumo no banco e mexem só na conta daquela sessão; e
+# loja_na_entrega_da_conta (só dois sim ou não, sem o telefone). A gestão e o worker não executam nenhuma.
 # Migração 0096 (fotos do cardápio): site_slug, porque a visão loja_foto lê a do site e o PostgreSQL confere as funções de uma
 # visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER).
-[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_membro_ativo,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_lotes,clube_pontos_vencer,clube_recebe_ofertas,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_suspensa,site_slug,situacao_de_venda,totem_conta_conectar,totem_conta_do_celular,totem_conta_previa,totem_conta_sair_celular,turno_em" ] || falha "papel da loja executa outra função"
-[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_vencer,clube_recebe_ofertas,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_clube,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_suspensa,totem_conta_conectar,totem_conta_do_celular,totem_conta_previa,totem_conta_sair_celular" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
+[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_membro_ativo,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_lotes,clube_pontos_vencer,clube_recebe_ofertas,clube_versao_vigente,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_clube_apagar_cadastro,loja_clube_cadastro,loja_clube_guardar_alergias,loja_clube_mudar_endereco,loja_clube_mudar_ofertas,loja_clube_tem_alergia,loja_clube_tirar_alergias,loja_codigo_tentar,loja_codigo_usar,loja_conta_anonimizar_pedidos,loja_conta_apagar_clube,loja_conta_apagar_dados,loja_conta_apagar_vinculos,loja_conta_dados,loja_conta_entrar,loja_conta_guardar_carrinho,loja_conta_guardar_endereco,loja_conta_mudar_dados,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_da_conta,loja_na_entrega_suspensa,loja_sessao_da_conta,site_slug,situacao_de_venda,totem_conta_conectar,totem_conta_do_celular,totem_conta_previa,totem_conta_sair_celular,turno_em" ] || falha "papel da loja executa outra função"
+[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,clube_carrinho_guardar,clube_codigo_comanda_novo,clube_conta_em_conferencia,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_membro_ativo,clube_mesa_da_sessao,clube_mesa_descontos,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pontos_vencer,clube_recebe_ofertas,loja_autor_tecnico,loja_clube_apagar_cadastro,loja_clube_cadastro,loja_clube_guardar_alergias,loja_clube_mudar_endereco,loja_clube_mudar_ofertas,loja_clube_tem_alergia,loja_clube_tirar_alergias,loja_codigo_tentar,loja_codigo_usar,loja_conta_anonimizar_pedidos,loja_conta_apagar_clube,loja_conta_apagar_dados,loja_conta_apagar_vinculos,loja_conta_dados,loja_conta_entrar,loja_conta_guardar_carrinho,loja_conta_guardar_endereco,loja_conta_mudar_dados,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_da_conta,loja_na_entrega_suspensa,loja_sessao_da_conta,totem_conta_conectar,totem_conta_do_celular,totem_conta_previa,totem_conta_sair_celular" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
 # Totem de autoatendimento (decisão 0066): o papel erp_totem entra com a senha do servidor (ERP_SENHA_TOTEM, a do erp.env;
 # desde o PR do totem na homologação). O aparelho (migração 0118, PR T1a): as quatro funções estreitas (SECURITY DEFINER). O
@@ -261,14 +266,14 @@ for consulta in "SELECT count(*) FROM totem" "SELECT count(*) FROM totem_codigo"
   if saida="$(como_totem "$consulta" 2>&1)"; then falha "o totem conseguiu: $consulta"; fi
   grep -qE "permission denied|permissão negada" <<<"$saida" || falha "o totem foi recusado por outro motivo ($saida): $consulta"
 done
-[ "$(funcoes "has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,hoje_na_loja,loja_autor_tecnico,situacao_de_venda,totem_acesso_recusado,totem_alvo_proprio,totem_autor_tecnico,totem_batimento,totem_chave_usada,totem_cobranca,totem_conta_codigo_novo,totem_conta_confirmar,totem_conta_encerrar,totem_conta_situacao,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_pedido_confere,totem_pedidos_na_hora,turno_em" ] || falha "papel do totem executa outra função"
-[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,loja_autor_tecnico,totem_acesso_recusado,totem_alvo_proprio,totem_autor_tecnico,totem_batimento,totem_chave_usada,totem_cobranca,totem_conta_codigo_novo,totem_conta_confirmar,totem_conta_encerrar,totem_conta_situacao,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_pedido_confere,totem_pedidos_na_hora" ] || falha "papel do totem executa outra função do sistema (SECURITY DEFINER)"
+[ "$(funcoes "has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,hoje_na_loja,loja_autor_tecnico,situacao_de_venda,totem_acesso_recusado,totem_alvo_proprio,totem_autor_tecnico,totem_batimento,totem_chave_usada,totem_cobranca,totem_conta_codigo_novo,totem_conta_confirmar,totem_conta_encerrar,totem_conta_situacao,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_pedido_confere,totem_pedidos_na_hora,totem_senha_do_pedido,turno_em" ] || falha "papel do totem executa outra função"
+[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,loja_autor_tecnico,totem_acesso_recusado,totem_alvo_proprio,totem_autor_tecnico,totem_batimento,totem_chave_usada,totem_cobranca,totem_conta_codigo_novo,totem_conta_confirmar,totem_conta_encerrar,totem_conta_situacao,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_pedido_confere,totem_pedidos_na_hora,totem_senha_do_pedido" ] || falha "papel do totem executa outra função do sistema (SECURITY DEFINER)"
 [ "$(tabelas_do_totem INSERT)" = "estoque_reserva_linha" ] || falha "o totem insere em outra tabela inteira"
 [ "$(tabelas_do_totem UPDATE)" = "" ] || falha "o totem muda outra tabela inteira"
 for privilegio in DELETE TRUNCATE; do
   [ "$(tabelas_do_totem $privilegio)" = "" ] || falha "o totem tem $privilegio em alguma tabela"
 done
-for t in totem totem_codigo totem_tentativa pedido_pagamento pedido_pagamento_estorno estoque_movimento outbox_evento producao_ticket_item auditoria sessao cliente_dados loja_pedido_contato loja_pedido_link; do
+for t in totem totem_codigo totem_tentativa pedido_senha pedido_senha_dia pedido_pagamento pedido_pagamento_estorno estoque_movimento outbox_evento producao_ticket_item auditoria sessao cliente_dados loja_pedido_contato loja_pedido_link; do
   [ "$(sql "SELECT has_table_privilege('erp_totem', '$t', 'SELECT') OR has_table_privilege('erp_totem', '$t', 'INSERT')")" = f ] || falha "o totem lê ou grava $t inteira"
 done
 [ "$(sql "SELECT has_column_privilege('erp_totem', 'loja_pedido', 'chave', 'SELECT') OR has_column_privilege('erp_totem', 'pedido', 'nome', 'SELECT') OR has_column_privilege('erp_totem', 'pedido_item', 'observacao', 'SELECT') OR has_column_privilege('erp_totem', 'producao_ticket_item', 'descricao', 'SELECT') OR has_column_privilege('erp_totem', 'loja_pagamento', 'copia_e_cola', 'SELECT') OR has_column_privilege('erp_totem', 'loja_pagamento', 'txid', 'SELECT') OR has_column_privilege('erp_totem', 'usuario', 'login', 'SELECT') OR has_column_privilege('erp_totem', 'usuario', 'senha_hash', 'SELECT') OR has_column_privilege('erp_totem', 'pausa_venda', 'motivo', 'SELECT') OR has_column_privilege('erp_totem', 'estoque_linha', 'observacao', 'SELECT') OR has_column_privilege('erp_totem', 'estoque_contagem_fim', 'valores', 'SELECT') OR has_column_privilege('erp_totem', 'estoque_item', 'quantidade', 'INSERT') OR has_column_privilege('erp_totem', 'estoque_item', 'valor_centavos', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_item', 'chave', 'SELECT') OR has_column_privilege('erp_totem', 'estoque_reserva', 'em', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_rodada_evento', 'em', 'INSERT') OR has_column_privilege('erp_totem', 'estoque_reserva_fim', 'em', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_rodada', 'criada_em', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_item', 'lancado_em', 'INSERT') OR has_column_privilege('erp_totem', 'pedido_item', 'lancado_em', 'UPDATE')")" = f ] || falha "o totem lê dado dos outros (chave, nome, observação, Pix, login, senha, motivo da pausa, observação do estoque, valores da contagem) ou cria estoque com quantidade, lê a chave dos lançamentos ou grava o horário da reserva e do histórico"
@@ -401,7 +406,28 @@ sem_permissao como_loja "SELECT count(*) FROM clube_entrada_conferencia_conta" "
 # A entrada no Clube só pela função (revisão do PR 396, item 2): ninguém insere o membro nem o cadastro do Clube direto.
 sem_permissao como_loja "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" "a loja inseriu direto um membro do Clube"
 sem_permissao como_loja "INSERT INTO clube_membro_dados (conta_id, cpf_resumo, cpf_cifrado, nascimento, cep, endereco) SELECT 0, '', '', current_date, '', '{}' WHERE false" "a loja inseriu direto o cadastro do Clube"
-como_loja "UPDATE clube_membro_dados SET ofertas = ofertas WHERE false" >/dev/null || falha "a loja não corrige o cadastro do Clube"
+# Portão 3, M1 (migração 0133): os dados pessoais da conta e do Clube (o CPF cifrado, as alergias) a loja não lê, não muda e
+# não apaga direto: só pelas funções que recebem o segredo da sessão e mexem só na conta dela. A sessão nasce só pela função
+# de entrar; da sessão, a loja só grava o fim. Um segredo inventado não acha conta nenhuma.
+for t in cliente_dados clube_membro_dados clube_membro_alergia; do
+  sem_permissao como_loja "SELECT count(*) FROM $t" "a loja leu $t (dados pessoais de todas as contas)"
+  sem_permissao como_loja "DELETE FROM $t WHERE false" "a loja apagou direto em $t"
+done
+sem_permissao como_loja "SELECT min(email), min(telefone) FROM cliente_dados" "a loja leu o e-mail e o telefone das contas (sonda S1)"
+sem_permissao como_loja "UPDATE cliente_dados SET email = email WHERE false" "a loja trocou direto o e-mail de uma conta"
+sem_permissao como_loja "UPDATE clube_membro_dados SET ofertas = ofertas WHERE false" "a loja mudou direto o cadastro do Clube"
+sem_permissao como_loja "UPDATE clube_membro_alergia SET outra = outra WHERE false" "a loja mudou direto as alergias"
+sem_permissao como_loja "INSERT INTO cliente_sessao (conta_id, resumo, expira_em) SELECT 0, sha256('x'), now() WHERE false" "a loja criou sessão de conta direto"
+sem_permissao como_loja "UPDATE cliente_sessao SET conta_id = conta_id WHERE false" "a loja apontou uma sessão para outra conta"
+sem_permissao como_loja "INSERT INTO cliente_conta DEFAULT VALUES" "a loja criou conta direto"
+como_loja "UPDATE cliente_sessao SET encerrada_em = now() WHERE false" >/dev/null || falha "a loja não encerra a sessão da conta"
+[ "$(como_loja "SELECT count(*) FROM loja_conta_dados('$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | cut -c1-43)')")" = 0 ] || falha "a loja achou uma conta com um segredo inventado"
+[ "$(como_loja "SELECT count(*) FROM loja_clube_cadastro('$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | cut -c1-43)')")" = 0 ] || falha "a loja achou um cadastro do Clube com um segredo inventado"
+for f in "loja_conta_dados('x')" "loja_clube_cadastro('x')" "loja_sessao_da_conta('x')"; do
+  sem_permissao como_app "SELECT * FROM $f" "a gestão executa a função da sessão da loja $f"
+  sem_permissao como_worker "SELECT * FROM $f" "o worker executa a função da sessão da loja $f"
+done
+ok "Portão 3, M1: a loja não lê, não muda e não apaga os dados pessoais das contas nem do Clube direto; não cria nem desvia sessão; com segredo inventado, nada"
 sem_permissao como_app "INSERT INTO clube_membro (conta_id) SELECT 0 WHERE false" "a gestão inseriu direto um membro do Clube"
 # Migração 0098 (decisões do responsável, 24/12/2026): as alterações do Clube para conferir, só os gatilhos gravam; a gestão
 # lê e decide pelas funções; o worker e a loja não leem; a cortesia de aniversário só a loja pede, e o presente de
@@ -615,8 +641,21 @@ cab="$(curlk gestao.localhost -D - -o /dev/null https://gestao.localhost/)"
 grep -qi '^x-robots-tag: noindex' <<<"$cab" || falha "sem X-Robots-Tag"
 grep -qi '^strict-transport-security' <<<"$cab" || falha "sem HSTS"
 grep -qi '^x-powered-by' <<<"$cab" && falha "mostra X-Powered-By"
+# Cada app pelo HTTPS com novas tentativas, como a saúde da gestão acima (CI do PR 486, 26/12/2026: "site não abriu"). A
+# gestão responder não quer dizer que os outros endereços já respondem: num volume novo, o Caddy ainda pode estar criando
+# (ou recriando) o certificado local de um deles, e antes cada app era testado uma vez só.
+esperar_https() {
+  local codigo=""
+  for _ in $(seq 1 60); do
+    codigo="$(curlk "$1" -o /dev/null -w '%{http_code}' "https://$1/" || true)"
+    [ "$codigo" = 200 ] && return 0
+    sleep 2
+  done
+  echo "$1 respondeu ${codigo:-nada} depois de 2 minutos" >&2
+  return 1
+}
 for app in loja site totem; do
-  [ "$(curlk "$app.localhost" -o /dev/null -w '%{http_code}' "https://$app.localhost/")" = 200 ] || falha "$app não abriu"
+  esperar_https "$app.localhost" || falha "$app não abriu"
 done
 # Totem (decisão 0066): a tela pelo HTTPS, com os cabeçalhos do Caddy e a página do totem (o título dela); o contêiner fica
 # "healthy" (a saúde do compose) e recebeu o papel restrito, nunca o do aplicativo (conferido lá dentro: a senha não sai).
@@ -643,9 +682,23 @@ r="$(curlk gestao.localhost -D - -o "$TEMP/resp" -H 'content-type: application/j
 cookie="$(grep -i '^set-cookie: __Host-erp_sessao=' <<<"$r" || true)"
 grep -q 'Secure' <<<"$cookie" || falha "cookie de sessão sem Secure ou sem o prefixo __Host-"
 grep -q '"segundoFator":"pendente"' "$TEMP/resp" || falha "dono entrou sem pedir o segundo fator"
+# Portão 3 (revisão do PR 467): com o segundo fator pendente, o aparelho ainda não fica conhecido (o cookie só sai depois
+# do código certo).
+aparelho="$(grep -i '^set-cookie: __Host-erp_aparelho=' <<<"$r" || true)"
+[ -z "$aparelho" ] || falha "o aparelho ficou conhecido antes do segundo fator"
 r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://outro-site.exemplo' -d "$corpo" https://gestao.localhost/api/sessao)"
 [ "$r" = 403 ] || falha "login de outra origem não foi recusado ($r)"
-ok "login pelo HTTPS: cookie Secure, segundo fator pedido, outra origem recusada"
+ok "login pelo HTTPS: cookie Secure, segundo fator pedido (sem aparelho conhecido antes dele), outra origem recusada"
+# Portão 3 (A2): corpo grande demais recebe 413 (o Caddy corta acima de 12 MB, o request_body do bloco comum; a gestão
+# recusa antes pelo tamanho declarado), e o login acima de 4 KB é recusado pela gestão.
+head -c $((13 * 1024 * 1024)) /dev/zero > "$TEMP/grande"
+r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' --data-binary @"$TEMP/grande" https://gestao.localhost/api/sessao)"
+[ "$r" = 413 ] || falha "corpo de 13 MB não foi recusado ($r)"
+head -c $((64 * 1024)) /dev/zero > "$TEMP/medio"
+r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' --data-binary @"$TEMP/medio" https://gestao.localhost/api/sessao)"
+[ "$r" = 413 ] || falha "corpo de 64 KB no login não foi recusado pela gestão ($r)"
+rm -f "$TEMP/grande" "$TEMP/medio"
+ok "corpo grande demais: 413 (13 MB, e o login acima de 4 KB)"
 
 ip="$(sql "SELECT ip FROM sessao ORDER BY criada_em DESC LIMIT 1")"
 [ -n "$ip" ] || falha "IP de quem entrou não chegou pelo proxy"

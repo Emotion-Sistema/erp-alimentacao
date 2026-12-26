@@ -11,6 +11,7 @@
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
+import { auditarSemQuem } from "./entrada-limite";
 import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_COM_CODIGO, CARGOS_DA_CAFETERIA, CARGOS_DA_ESTACAO, pode, podeAtribuir, type Acao, type Cargo } from "./permissoes";
@@ -280,8 +281,10 @@ async function estacaoDoToken(db: Banco, token: string | null | undefined) {
 export async function exigirEstacao(db: Banco, token: string | null | undefined) {
   const e = await estacaoDoToken(db, token);
   if (!e) {
-    // Limite de requisições (E06) impede que isso vire enchente de registros.
-    await auditar(db, { usuarioId: null, acao: "estacao.acesso", resultado: "recusado", detalhes: { motivo: token ? "token_invalido" : "sem_token" } });
+    // Até 20 recusas por motivo a cada 10 minutos (Portão 3): sem estação não há autor nem endereço, e cada pedido de um estranho
+    // virava uma linha da auditoria. O limite por endereço fica na rota.
+    const motivo = token ? "token_invalido" : "sem_token";
+    await auditarSemQuem(db, { usuarioId: null, acao: "estacao.acesso", resultado: "recusado", detalhes: { motivo }, ip: null });
     throw new ErroDeRegra("nao_autenticado", "Este aparelho não está cadastrado como estação.");
   }
   return e;

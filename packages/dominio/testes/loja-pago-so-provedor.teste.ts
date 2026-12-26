@@ -327,6 +327,33 @@ describe("as conferências pedidas: um provedor que o worker não tem não trava
     // Os de mentira saem (vencidos, pelo papel do worker): nenhum Pix fica aberto para os outros arquivos.
     for (const id of outros) expect(await encerrarSemPagamento(worker, id, "expirado")).toBe(true);
   });
+
+  it("o erro numa conferência pedida (o provedor devolveu dados inválidos) não derruba a volta: a seguinte é confirmada nela (faxina, defeito 16)", async () => {
+    const pedidas: { chave: string; id: number; pedido: number; txid: string }[] = [];
+    for (let i = 0; i < 2; i++) {
+      const c = retirada();
+      await pagarPedidoOnline(loja, c, { contaId: null }, pixDe(loja));
+      const x = await doCarrinho(c.chave);
+      await pixDe(loja).pagarNoBanco(x.txid!);
+      await pedirConferencia(loja, x.pagamento);
+      pedidas.push({ chave: c.chave, id: x.pagamento, pedido: x.pedido, txid: x.txid! });
+    }
+    const [ruim, boa] = pedidas as [(typeof pedidas)[number], (typeof pedidas)[number]];
+    // Valor 0: tratarPagamentoPix recusa ("dados inválidos") e lança erro. A ruim foi pedida antes: vem primeiro na volta.
+    const pix = pixDe(worker);
+    const comErro = Object.assign(comNome(pix, PIX_DESTE), {
+      consultarCobranca: async (txid: string) =>
+        txid === ruim.txid ? { situacao: "paga" as const, pagamento: { idPagamento: `RUIM${sufixo}`, txid, valorCentavos: 0, pagoEm: new Date() } } : pix.consultarCobranca(txid),
+    });
+    expect(await conferirPagamentosPedidos(worker, comErro, { cartao: cartaoDe(worker) })).toMatchObject({ conferidas: 1, pagas: 1, falhas: 1 });
+    expect(await doCarrinho(boa.chave)).toMatchObject({ estado: "pago", pedida: false });
+    expect(await efeitos(boa.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: 1 });
+    // A ruim: respondida (a loja para de esperar), sem nenhum efeito; a conferência seguinte, com a resposta certa, confirma.
+    expect(await doCarrinho(ruim.chave)).toMatchObject({ estado: "aguardando", pedida: false });
+    expect(await efeitos(ruim.pedido)).toEqual({ baixas: 0, tickets: 0, pagos: 0 });
+    expect(await conferirPagamentoPedido(worker, ruim.id, { pix })).toBe("paga");
+    expect(await efeitos(ruim.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: 1 });
+  });
 });
 
 describe("M5: a chave do carrinho não é a senha do pedido", () => {

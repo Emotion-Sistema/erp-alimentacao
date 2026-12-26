@@ -5,57 +5,18 @@
  * do orçamento (assinatura e retorno novos, nada para PUBLIC, EXECUTE ao papel do formulário); a volta tira tudo e devolve
  * a função antiga com as mesmas permissões; ida de novo. Revisão de segurança do Portão 3, parte B (B1 e M1).
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { beforeAll, describe, expect, it } from "vitest";
+import { migrar, reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0134_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
+const { URL, q, depois } = bancoDaMigracao("0131");
+
 /** As migrações da 0131 em diante (as duas deste teste e as de outros PRs no meio ou depois), em ordem. */
 const daqui: string[] = [];
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site_orcamento') THEN CREATE ROLE erp_site_orcamento NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); ; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v >= "0131").toBe(true);
-    daqui.unshift(v!);
-    if (v === "0131") break;
-  }
+beforeAll(() => {
+  daqui.push("0131", ...[...depois].reverse());
   expect(daqui).toContain("0134");
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
 });
 
 const DO_SITE = [

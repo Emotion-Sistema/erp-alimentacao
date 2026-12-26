@@ -64,6 +64,35 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
    autenticador (sem isso o sistema não deixa fazer nada); daí em diante, cada entrada pede o código. Vale mesmo agindo com
    outro cargo, e no aparelho de outra pessoa a senha deles sozinha não autoriza nada (item 6). Lista em
    `CARGOS_COM_SEGUNDO_FATOR` (`packages/dominio/src/permissoes.ts`). Sem migração.
+   **Desconto, conta e cadastro de funcionário** (resposta do responsável de 26/12/2026 à revisão do PR 473, M1:
+   "Contador não pode ser funcionário pois é uma empresa terceirizada contratada. Ok quanto a 6 números do celular além
+   da senha. Contador não tem desconto de nada."). Tudo conferido no servidor:
+   - **Financeiro** (é funcionário): desconto de funcionário E conta de funcionário (comprar e pagar depois) no caixa,
+     com a senha e os 6 números do celular. Sem o código ou com o código errado, recusa e nada é gravado; o mesmo código
+     não vale duas vezes. Lista em `CARGOS_DA_CONTA_COM_CODIGO`.
+   - **Contador** (empresa terceirizada): sem desconto e sem conta de funcionário, mesmo com outro cargo junto (dado
+     antigo) e mesmo com a senha e o código certos; a recusa vem antes de conferir o código e fica na auditoria
+     (`motivo: contador_externo`). No cadastro, o cargo de contador não fica junto com outro cargo: o contador não ganha
+     outro cargo, e quem já tem outro cargo não ganha o de contador (recusa na auditoria). O contador se cadastra só com
+     o cargo de contador, que é o acesso dele ao sistema. A chave do desconto dele já não ligava (migração 0084).
+   - **Sócios, administrador e programador:** como antes (desconto com a senha e o código; conta de funcionário, não,
+     mesmo se tiverem também o cargo de financeiro).
+   - As frases da tela e do servidor saem das listas (`QUEM_TEM_SEGUNDO_FATOR`, `QUEM_DIGITA_O_CODIGO_NO_DESCONTO`,
+     `QUEM_DIGITA_O_CODIGO_NA_CONTA`, `QUEM_NAO_USA_A_CONTA`), nunca escritas à mão.
+   - Conferidos e sem mudança: a matrícula (é o número da pessoa no sistema, dado pelo banco a todo usuário, inclusive
+     ao contador, e serve para entrar; tirar do contador exigiria migração: fica como pergunta, se o responsável quiser);
+     o convênio (é de pessoas de empresas clientes, sem ligação com o cadastro de funcionários); não existe "ficha de
+     funcionário" além do cadastro. Sem migração. Testes: `packages/dominio/testes/funcionario-financeiro-contador.teste.ts`.
+   - Ajustes da revisão do PR 504: a frase de "falta o código" cita só quem digita o código ali (na conta, o
+     financeiro; no desconto, os cargos com segundo fator menos o contador); a recusa da conta é testada para sócio
+     investidor, sócio gerente, administrador e programador; o comando das pessoas de teste também não junta o cargo de
+     contador com outro cargo (pula a pessoa, com o motivo); a regra está num lugar só (`juntaCargoComContador`).
+   - **Pendência (revisão do PR 504, B2):** o código do celular é conferido ANTES da transação do pagamento, então um
+     pagamento recusado depois (valor maior do que falta, conta já paga) gasta o código e a pessoa espera o próximo (30 s).
+     Não foi mudado porque não há jeito sem risco agora: dentro da transação, um código errado desfaria junto a contagem
+     de erros (o bloqueio depois de 5 erros deixaria de valer); por outra conexão dentro da transação, foge da regra do
+     projeto ("nada por `db` dentro da transação"); e uma conferência prévia repetiria as regras do pagamento, que o Pix
+     também usa. O desconto de funcionário já era assim. O efeito é só esperar o próximo código.
 
 ## Adendo (08/12/2026, decisão 0044): a conta do funcionário é do financeiro
 Decidido pelo responsável: "A conta do funcionário é dado do financeiro. O gerente (não sócio) não vê nada de
@@ -102,8 +131,8 @@ financeiro de funcionários" e "quem define o limite do aviso são os sócios".
 - **Conta e desconto de funcionário (revisão do PR 473, M1), resposta do responsável de 26/12/2026:** "Contador não pode
   ser funcionário pois é uma empresa terceirizada contratada. Ok quanto a 6 números do celular além da senha. Contador não
   tem desconto de nada." Ou seja: o financeiro (funcionário) usa o desconto e a conta de funcionário com a senha e os 6
-  números do celular; o contador não tem desconto, conta nem cadastro de funcionário. Isso é construído num PR próprio
-  (branch `fix/funcionario-financeiro-contador`); até ele, o comportamento é o de antes deste item.
+  números do celular; o contador não tem desconto, conta nem cadastro de funcionário. Construído no PR da branch
+  `fix/funcionario-financeiro-contador` (detalhes no item 9).
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/matriz.teste.ts`: tabela ESPERADO com sócio gerente = sócio investidor,

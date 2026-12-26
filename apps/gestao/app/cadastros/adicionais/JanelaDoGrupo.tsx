@@ -18,12 +18,12 @@ import {
   ITENS_POR_GRUPO,
   MAXIMO_POR_ITEM,
   PRECO_MAXIMO_CENTAVOS,
-  textoDosCentavos,
   type GrupoDeAdicionais,
   type Produto,
 } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, CampoDoGrupo, Grupo, Marcador, OpcaoDoGrupo } from "../../Campo";
+import { reaisNoCampo } from "../../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { BotoesDaLinha, mover } from "../BotoesDaLinha";
 import { JanelaModal, usarPedirFechar } from "../JanelaModal";
@@ -32,7 +32,6 @@ import { regraDoGrupo, TA } from "./textos";
 type LinhaDoItem = { chave: number; id?: number; nome: string; preco: string; delivery: string; vezes: string };
 
 let proximaChave = 0;
-const reais = (centavos: number) => textoDosCentavos(centavos).replace("R$ ", "");
 
 function BotaoCancelar() {
   const pedirFechar = usarPedirFechar();
@@ -70,8 +69,8 @@ export function JanelaDoGrupo({
       chave: ++proximaChave,
       id: i.id,
       nome: i.nome,
-      preco: reais(i.precoCentavos),
-      delivery: i.precoDeliveryCentavos === null ? "" : reais(i.precoDeliveryCentavos),
+      preco: reaisNoCampo(i.precoCentavos),
+      delivery: i.precoDeliveryCentavos === null ? "" : reaisNoCampo(i.precoDeliveryCentavos),
       vezes: String(i.maximoPorItem),
     })),
   );

@@ -275,6 +275,9 @@ test.describe("Comunicados", () => {
     await novo.getByRole("button", { name: "Enviar comunicado" }).click();
     await expect(novo).toHaveCount(0);
     await expect(page.getByTestId("aviso-rapido")).toContainText("Comunicado enviado.");
+    // O aviso flutua embaixo da tela também com a página aberta direto (antes, sem estilo, saía no fim da página).
+    await expect(page.getByTestId("aviso-rapido")).toHaveCSS("position", "fixed");
+    await expect(page.getByTestId("aviso-rapido")).toBeInViewport();
     expect(consultar(`SELECT count(*) FROM aviso WHERE texto = 'Teste sem cargo ${SUFIXO}'`)).toBe("1");
     await semEstouroDeLargura(page);
   });
@@ -596,13 +599,13 @@ test.describe("Minha conta", () => {
 
 test("Pacote contábil e Compras de materiais continuam em construção, com a mesma permissão (Contas é da E21: financeiro.spec.ts)", async ({ page }) => {
   await entrar(page, loginDoCargo("financeiro"));
-  for (const [caminho, titulo] of [
-    ["/financeiro/contabil", "Pacote contábil"],
-    ["/estoque/materiais", "Compras de materiais"],
+  for (const [caminho, titulo, etapa] of [
+    ["/financeiro/contabil", "Pacote contábil", "E21"],
+    ["/estoque/materiais", "Compras de materiais", "E10"],
   ] as const) {
     await page.goto(caminho);
     await expect(page.getByRole("heading", { level: 1, name: titulo })).toBeAttached();
-    await expect(page.getByText(/Esta tela chega na etapa/)).toBeVisible();
+    await expect(page.getByText(`Esta tela chega na etapa ${etapa}.`)).toBeVisible();
   }
   // O gerente (não sócio) não abre o financeiro (decisão 0041).
   await page.context().clearCookies();

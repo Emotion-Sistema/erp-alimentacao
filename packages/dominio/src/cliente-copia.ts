@@ -17,8 +17,8 @@ import { chaveDoClube } from "./clube-membro";
 import { saldoDePontos } from "./clube-pontos";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa } from "./limite-tentativa";
-import { validar } from "./loja-online-esquemas";
 import { decifrarCom } from "./segredos";
+import { validar } from "./validar";
 
 /** Versão do formato do arquivo (muda quando o conteúdo muda). */
 export const VERSAO_DA_COPIA = "2026-12-24";
@@ -98,10 +98,11 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
 
   return db.transaction().execute(async (trx) => {
     // Tudo num retrato só (a mesma transação, só leitura até o registro no fim).
+    // Os dados da conta e o cadastro do Clube vêm só pelas funções do banco que recebem o segredo da sessão (Portão 3, M1):
+    // a loja não lê as tabelas dos dados pessoais.
     const c = (
       await sql<{ criada_em: Date; nome: string; email: string; telefone: string; endereco: unknown; carrinho: unknown }>`
-        SELECT k.criada_em, d.nome, d.email, d.telefone, d.endereco, d.carrinho
-        FROM cliente_conta k JOIN cliente_dados d ON d.conta_id = k.id WHERE k.id = ${contaId}`.execute(trx)
+        SELECT criada_em, nome, email, telefone, endereco, carrinho FROM loja_conta_dados(${segredo as string}) WHERE conta_id = ${contaId}`.execute(trx)
     ).rows[0];
     if (!c) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
     const funcionario = (await sql<{ vinculo_id: number }>`SELECT vinculo_id FROM loja_funcionario_da_conta(${contaId})`.execute(trx)).rows.length > 0;
@@ -117,11 +118,10 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
     ).rows.map((p) => ({ entrouEm: iso(p.entrou_em), saiuEm: p.saiu_em ? iso(p.saiu_em) : null, motivoDaSaida: p.motivo }));
     const d = (
       await sql<{ cpf_cifrado: string; nascimento: string; cep: string; endereco: unknown; ofertas: boolean; nomes: string[] | null; outra: boolean | null }>`
-        SELECT d.cpf_cifrado, to_char(d.nascimento, 'YYYY-MM-DD') AS nascimento, d.cep, d.endereco, d.ofertas, a.outra,
+        SELECT d.cpf_cifrado, to_char(d.nascimento, 'YYYY-MM-DD') AS nascimento, d.cep, d.endereco, d.ofertas, d.outra,
           (SELECT array_agg(coalesce(x.nome, c.codigo) ORDER BY coalesce(x.ordem, 99999), c.codigo)
-             FROM unnest(a.alergenicos) AS c(codigo) LEFT JOIN alergenico x ON x.codigo = c.codigo) AS nomes
-        FROM clube_membro_dados d LEFT JOIN clube_membro_alergia a ON a.conta_id = d.conta_id
-        WHERE d.conta_id = ${contaId} AND clube_membro_ativo(${contaId}) IS NOT NULL`.execute(trx)
+             FROM unnest(d.alergenicos) AS c(codigo) LEFT JOIN alergenico x ON x.codigo = c.codigo) AS nomes
+        FROM loja_clube_cadastro(${segredo as string}) d`.execute(trx)
     ).rows[0];
     const k = chaveDoClube();
     // O CPF completo, só aqui e só para o titular logado (decifrado com a chave do Clube, que só a loja tem).

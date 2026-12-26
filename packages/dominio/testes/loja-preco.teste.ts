@@ -44,7 +44,10 @@ import {
   type Produto,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { anotarConvenios } from "./apoio-convenios";
 
+/** Desliga os convênios que o teste criou (apoio-convenios). */
+let desligarConvenios: () => Promise<void>;
 let db: Banco;
 /** A loja pública no papel restrito dela (erp_loja): o "Pagar" e as provas do revisor rodam com o que ela pode fazer. */
 let loja: Banco;
@@ -85,6 +88,7 @@ beforeAll(async () => {
   await abrirSempre(db);
   socio = await atorDoCargo(db, "gerente_geral");
   dono = await atorDoCargo(db, "dono");
+  desligarConvenios = await anotarConvenios(db, dono);
   almoco = (await salvarCategoria(db, socio, { nome: `Almoço Preço ${s}` })).id;
   bebidas = (await salvarCategoria(db, socio, { nome: `Bebidas Preço ${s}` })).id;
   chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Preço ${s}`, area: "cozinha" })).id;
@@ -144,6 +148,7 @@ beforeAll(async () => {
   });
 });
 afterEach(async () => {
+  await desligarConvenios();
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(async () => {
@@ -205,7 +210,7 @@ async function convenioComConta(mudar: Record<string, unknown> = {}) {
   await ligarContaAoConvenio(db, r.segredo, { cpf });
   const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
   await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
-  return { convenioId, pessoaId, contaId };
+  return { convenioId, pessoaId, contaId, segredo: r.segredo };
 }
 type Conta = Awaited<ReturnType<typeof convenioComConta>>;
 
@@ -495,7 +500,7 @@ describe("revisão da 0060 (achado 5): o banco recusa o preço com o cardápio p
       await sql.raw(original.replace(/^\s*RETURN preco \+ n\.soma::bigint;/m, "  RETURN preco + n.soma::bigint + 1;").replace(/^(\s*)RETURN preco;/m, "$1RETURN preco + 1;")).execute(db);
       expect(await doBanco(prato.id, {})).toBe(2501);
       const e = await erroDe(
-        pagarPedidoOnline(loja, { chave, receber: "retirada", itens: [{ produtoId: prato.id, quantidade: 1 }], forma: "pix", totalVistoCentavos: 2000, aPagarVistoCentavos: 0 }, { contaId: c.contaId }, pix),
+        pagarPedidoOnline(loja, { chave, receber: "retirada", itens: [{ produtoId: prato.id, quantidade: 1 }], forma: "pix", totalVistoCentavos: 2000, aPagarVistoCentavos: 0 }, { contaId: c.contaId, segredoDaConta: c.segredo }, pix),
       );
       expect(e.message).toBe(PRECO_NAO_CONFERIU);
     } finally {
@@ -552,7 +557,7 @@ describe("a fatura da empresa só com o preço do cardápio (terceira revisão; 
     const antes = await faturaDaEmpresa(c.convenioId);
     const chave = `preco-${randomUUID()}`;
     const semUso = { ...pix, nome: pix.nome, simulacao: true, criarCobranca: () => Promise.reject(new Error("não devia cobrar")) } as unknown as ProvedorPixSimulado;
-    const r = await pagarPedidoOnline(loja, { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: 6000, aPagarVistoCentavos: 0 }, { contaId: c.contaId }, semUso);
+    const r = await pagarPedidoOnline(loja, { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: 6000, aPagarVistoCentavos: 0 }, { contaId: c.contaId, segredoDaConta: c.segredo }, semUso);
     expect(r.pedido).toMatchObject({ situacao: "na_fatura", totalCentavos: 6000, faturaEmpresaCentavos: 6000, aPagarCentavos: 0 });
     const pedidoId = (await sql<{ id: number }>`SELECT pedido_id AS id FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!.id;
     const gravados = (
@@ -593,12 +598,12 @@ describe("a fatura da empresa só com o preço do cardápio (terceira revisão; 
     await salvarProduto(db, socio, { id: meuPrato.id, precoDeliveryCentavos: 3000 });
     const antes = await faturaDaEmpresa(c.convenioId);
     const velho = { chave: `preco-${randomUUID()}`, receber: "retirada", itens, forma: "pix", totalVistoCentavos: 3000, aPagarVistoCentavos: 1000 };
-    expect((await erroDe(pagarPedidoOnline(loja, velho, { contaId: c.contaId }, pix))).message).toMatch(/O total mudou para R\$ 34,00/);
+    expect((await erroDe(pagarPedidoOnline(loja, velho, { contaId: c.contaId, segredoDaConta: c.segredo }, pix))).message).toMatch(/O total mudou para R\$ 34,00/);
     expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = loja_chave_resumo(${velho.chave})`.execute(db)).rows).toEqual([]);
     expect(await faturaDaEmpresa(c.convenioId)).toBe(antes);
     // Conferido: 30,00 - 20% = 24,00 na fatura; o cliente paga o suco.
     const novo = { ...velho, chave: `preco-${randomUUID()}`, totalVistoCentavos: 3400, aPagarVistoCentavos: 1000 };
-    await pagarPedidoOnline(loja, novo, { contaId: c.contaId }, pix);
+    await pagarPedidoOnline(loja, novo, { contaId: c.contaId, segredoDaConta: c.segredo }, pix);
     const x = (await sql<{ pedido: number; txid: string }>`SELECT o.pedido_id AS pedido, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${novo.chave})`.execute(db)).rows[0]!;
     const precoDoPrato = async () =>
       (

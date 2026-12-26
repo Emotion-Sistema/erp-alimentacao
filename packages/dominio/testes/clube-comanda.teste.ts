@@ -31,6 +31,7 @@ import {
   contaDaSessao,
   CORTESIA_FORA_DA_SEMANA,
   CORTESIA_JA_PEDIDA,
+  CORTESIA_SEM_PEDIDO_PAGO,
   cpfFicticio,
   criarTerminal,
   criarUsuario,
@@ -79,7 +80,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, naMesmaJanela, prepararDados, telefoneDeTeste, pedidoPagoDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -772,6 +773,7 @@ describe("a cortesia de aniversário na comanda (H73)", () => {
     const fora = await membro();
     await nascimento(m.contaId, -2);
     await nascimento(fora.contaId, 20);
+    for (const c of [m, fora]) await pedidoPagoDeTeste(db, c.contaId);
     const pedidoId = await identificada(m);
     expect((await verClubeNaComanda(app, atendente, pedidoId))?.cortesia).toEqual({ pontos: 50, ate: await diaDaLoja(4) });
     await pedirCortesiaNaComanda(app, atendente, { pedidoId });
@@ -789,6 +791,38 @@ describe("a cortesia de aniversário na comanda (H73)", () => {
     expect(await saldo(m.contaId)).toBe(50);
     // "Só o caixa marca Pago": nada disso criou pagamento.
     expect(await pagamentos(pedidoId)).toBe(0);
+  });
+  it("revisão do PR 493 (M2 e M4): o pedido cancelado, a comanda de onde a conta foi tirada, o de R$ 0 e o devolvido não contam; pela comanda, a resposta certa", async () => {
+    await salvarPresente(db, socio, { tipo: "aniversario", ligado: true, beneficio: "pontos", valor: 45, validadeDias: 10 });
+    try {
+      const casos: { nome: string; opcoes: Parameters<typeof pedidoPagoDeTeste>[2] | null }[] = [
+        { nome: "sem pedido nenhum", opcoes: null },
+        { nome: "cancelado (com o pagamento)", opcoes: { situacao: "cancelado" } },
+        { nome: "a comanda de onde a conta foi tirada", opcoes: { tirada: true } },
+        { nome: "R$ 0 (desconto de 100% ou troca de pontos: nenhum pagamento)", opcoes: { pagamentoCentavos: null } },
+        { nome: "o pagamento devolvido", opcoes: { devolvido: true } },
+      ];
+      for (const caso of casos) {
+        const m = await membro();
+        await nascimento(m.contaId, 0);
+        if (caso.opcoes) await pedidoPagoDeTeste(db, m.contaId, caso.opcoes);
+        const pedidoId = await identificada(m);
+        expect((await verClubeNaComanda(app, atendente, pedidoId))?.cortesia, caso.nome).toBeNull();
+        expect((await erroDe(pedirCortesiaNaComanda(app, atendente, { pedidoId }))).message, caso.nome).toBe(CORTESIA_SEM_PEDIDO_PAGO);
+        expect((await erroDe(pedirCortesiaDeAniversario(loja, m.segredo, {}))).message, caso.nome).toBe(CORTESIA_SEM_PEDIDO_PAGO);
+        expect(await saldo(m.contaId), caso.nome).toBe(0);
+      }
+      // O que conta: fechado, com um pagamento que ficou.
+      const ok = await membro();
+      await nascimento(ok.contaId, 0);
+      await pedidoPagoDeTeste(db, ok.contaId);
+      const pedidoId = await identificada(ok);
+      expect((await verClubeNaComanda(app, atendente, pedidoId))?.cortesia).toEqual({ pontos: 45, ate: await diaDaLoja(6) });
+      await pedirCortesiaNaComanda(app, atendente, { pedidoId });
+      expect(await saldo(ok.contaId)).toBe(45);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "aniversario", ligado: false, beneficio: "pontos", valor: 1, validadeDias: 30 });
+    }
   });
 });
 
@@ -1000,6 +1034,7 @@ describe("revisão do PR 408", () => {
           await sql`SET LOCAL session_replication_role = replica`.execute(trx);
           await sql`UPDATE clube_membro_dados SET nascimento = ${`1988-${(await diaDaLoja(-1)).slice(5)}`}::date WHERE conta_id = ${m.contaId}`.execute(trx);
         });
+        await pedidoPagoDeTeste(db, m.contaId);
         const pedidoId = await identificada(m);
         const r = await Promise.allSettled([pedirCortesiaDeAniversario(loja, m.segredo, {}), pedirCortesiaNaComanda(app, atendente, { pedidoId })]);
         expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);

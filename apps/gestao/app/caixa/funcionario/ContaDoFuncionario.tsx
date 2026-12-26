@@ -13,6 +13,7 @@ import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { BANDEIRAS, reais, type ExtratoDoFuncionario } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
+import { reaisNoCampo } from "../../formatar";
 import { BotaoExemplos, Campo, Selecao } from "../../Campo";
 import { novaChave } from "../../atendimento/acoes-do-pedido";
 import { ExtratoDaConta } from "./ExtratoDaConta";
@@ -46,7 +47,7 @@ export function ContaDoFuncionario() {
     const r = await chamar<ExtratoDoFuncionario>(`/api/caixa/funcionario?login=${encodeURIComponent(login.trim())}`);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     setExtrato(r.dados);
-    setValor(reais(r.dados.saldoCentavos).replace("R$ ", ""));
+    setValor(reaisNoCampo(r.dados.saldoCentavos));
   }
 
   async function receber(e: FormEvent) {
@@ -71,7 +72,7 @@ export function ContaDoFuncionario() {
     if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-conta-funcionario"));
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     setExtrato(r.dados);
-    setValor(reais(r.dados.saldoCentavos).replace("R$ ", ""));
+    setValor(reaisNoCampo(r.dados.saldoCentavos));
     setRecebido("");
     setComprovante("");
     setOk(`Recebido ${reais(v)}${forma === "dinheiro" && rec && rec > v ? `. Troco: ${reais(rec - v)}` : ""}.`);

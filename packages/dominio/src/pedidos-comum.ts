@@ -188,20 +188,34 @@ export const NOME_DA_SITUACAO_DO_HISTORICO: Readonly<Record<SituacaoDoHistorico,
   fechado: "Fechado",
   cancelado: "Cancelado",
 };
-/** Canal na busca: os tipos da loja e o delivery. */
-export const CANAIS_DO_HISTORICO = ["mesa", "balcao", "retirada", "delivery"] as const;
+/**
+ * Canal (origem) na busca: os tipos da loja (mesa, balcão e retirada, feitos pela equipe), o totem (autoatendimento,
+ * decisão 0066: canal `loja`, ponto de venda `totem`, separado do balcão) e o delivery (a loja online).
+ */
+export const CANAIS_DO_HISTORICO = ["mesa", "balcao", "retirada", "totem", "delivery"] as const;
 export type CanalDoHistorico = (typeof CANAIS_DO_HISTORICO)[number];
 export const NOME_DO_CANAL_DO_HISTORICO: Readonly<Record<CanalDoHistorico, string>> = {
   mesa: "Mesa",
   balcao: "Balcão",
   retirada: "Retirada",
+  totem: "Totem",
   delivery: "Delivery",
 };
+
+/**
+ * Senha do dia para chamar o cliente (decisão 0066, item 9; migração 0123): três algarismos ("007", "047"); de 1000 em
+ * diante, o número inteiro. Recomeça a cada dia na unidade.
+ */
+export function textoDaSenha(numero: number): string {
+  return String(numero).padStart(3, "0");
+}
 
 export type PedidoDoHistorico = {
   id: number;
   rotulo: string;
   canal: CanalDoHistorico;
+  /** Senha do dia ("047"; migração 0123): por enquanto só no pedido do totem, dada na confirmação do pagamento; senão nula. */
+  senha: string | null;
   abertoEm: string;
   abertoPor: string;
   itens: number;
@@ -242,6 +256,8 @@ export type LinhaDoTempo = {
   id: number;
   rotulo: string;
   canal: CanalDoHistorico;
+  /** Senha do dia ("047"; migração 0123): por enquanto só no pedido do totem; senão nula. */
+  senha: string | null;
   situacao: SituacaoDoHistorico;
   abertoEm: string;
   abertoPor: string;

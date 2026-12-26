@@ -30,6 +30,7 @@ import {
 import {
   CORTESIA_FORA_DA_SEMANA,
   CORTESIA_INDISPONIVEL,
+  CORTESIA_SEM_PEDIDO_PAGO,
   CORTESIA_JA_PEDIDA,
   premiosDaConta,
   type CortesiaDeAniversario,
@@ -197,10 +198,16 @@ const travarConta = (trx: Banco, contaId: number) => sql`SELECT pg_advisory_xact
 const membroAtivo = async (db: Banco, contaId: number) =>
   (await sql<{ id: number | null }>`SELECT clube_membro_ativo(${contaId}) AS id`.execute(db)).rows[0]?.id ?? null;
 
-async function exigirConta(db: Banco, segredo: unknown): Promise<number> {
+/**
+ * A conta logada no aparelho: o número e o segredo da sessão. O cadastro do Clube e as alergias (Portão 3, M1) a loja só lê e
+ * muda pelas funções do banco que recebem o segredo e mexem só na conta daquela sessão.
+ */
+export type SessaoDaConta = { contaId: number; segredo: string };
+const SAIU_DA_CONTA = "Entre na sua conta de novo (o código chega no e-mail).";
+async function exigirConta(db: Banco, segredo: unknown): Promise<SessaoDaConta> {
   const c = await contaDaSessao(db, segredo);
-  if (!c) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
-  return c.contaId;
+  if (!c) throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
+  return { contaId: c.contaId, segredo: segredo as string };
 }
 async function exigirMembro(db: Banco, contaId: number): Promise<number> {
   const m = await membroAtivo(db, contaId);
@@ -297,7 +304,8 @@ export function avisoDoClube(r: ResultadoDoDesconto): string | null {
 // ---------------------------------------------------------------- o Clube na conta
 
 /** O Clube como a própria pessoa vê (só ela). O CPF só mascarado. */
-export async function clubeDaConta(db: Banco, contaId: number, buscaDeCep = false): Promise<ClubeDaConta> {
+export async function clubeDaConta(db: Banco, sessao: SessaoDaConta, buscaDeCep = false): Promise<ClubeDaConta> {
+  const contaId = sessao.contaId;
   const [v, casa] = await Promise.all([versaoDoClubeAgora(db), alergenicosDaCasa(db)]);
   const m = await membroAtivo(db, contaId);
   const pontos = await pontosDaConta(db, contaId, m !== null);
@@ -316,12 +324,13 @@ export async function clubeDaConta(db: Banco, contaId: number, buscaDeCep = fals
     conferencia: false,
   };
   if (!m) return { ...base, conferencia: await entradaEsperando(db, contaId), membro: null };
+  // O cadastro e as alergias só da conta desta sessão (função do banco, Portão 3, M1). A sessão acabou no meio: sem membro.
   const d = (
     await sql<{ entrou_em: Date; cpf_cifrado: string; nascimento: string; cep: string; endereco: EnderecoDoMembro; ofertas: boolean; alergenicos: string[] | null; outra: boolean | null }>`
-      SELECT m.entrou_em, d.cpf_cifrado, to_char(d.nascimento, 'YYYY-MM-DD') AS nascimento, d.cep, d.endereco, d.ofertas, a.alergenicos, a.outra
-      FROM clube_membro m JOIN clube_membro_dados d ON d.conta_id = m.conta_id LEFT JOIN clube_membro_alergia a ON a.conta_id = m.conta_id
-      WHERE m.id = ${m}`.execute(db)
-  ).rows[0]!;
+      SELECT entrou_em, cpf_cifrado, to_char(nascimento, 'YYYY-MM-DD') AS nascimento, cep, endereco, ofertas, alergenicos, outra
+      FROM loja_clube_cadastro(${sessao.segredo})`.execute(db)
+  ).rows[0];
+  if (!d) return { ...base, membro: null };
   const k = chaveDoClube();
   let cpf = "***.***.***-**";
   if (k)
@@ -376,7 +385,8 @@ const hojeNaLoja = async (db: Banco) => (await sql<{ d: string }>`SELECT to_char
 export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown, origem: { ip: string | null } = { ip: null }): Promise<ClubeDaConta> {
   const inicio = performance.now();
   const d = validar(esquemaEntrar, dados);
-  const contaId = await exigirConta(db, segredo);
+  const sessao = await exigirConta(db, segredo);
+  const contaId = sessao.contaId;
   const L = LIMITES_DO_CLUBE;
   if (
     !(await reservarTentativa(db, [
@@ -425,7 +435,7 @@ export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown,
     await esperarOPiso(inicio);
     throw new ErroDeRegra("conflito", ENTRADA_PARA_CONFERIR);
   }
-  return clubeDaConta(db, contaId);
+  return clubeDaConta(db, sessao);
 }
 
 const esquemaEndereco = z.object({ cep: esquemaCep, endereco: esquemaEnderecoDoMembro }, { error: "Endereço em formato inválido." }).strict();
@@ -433,15 +443,18 @@ const esquemaEndereco = z.object({ cep: esquemaCep, endereco: esquemaEnderecoDoM
 /** Corrige o CEP e o endereço do membro (o CPF e o nascimento não mudam, H7). O evento fica sem o dado. */
 export async function mudarEnderecoDoClube(db: Banco, segredo: unknown, dados: unknown): Promise<ClubeDaConta> {
   const d = validar(esquemaEndereco, dados);
-  const contaId = await exigirConta(db, segredo);
+  const sessao = await exigirConta(db, segredo);
+  const contaId = sessao.contaId;
   await db.transaction().execute(async (trx) => {
     await travarConta(trx, contaId);
     await exigirMembro(trx, contaId);
-    const r = await sql`UPDATE clube_membro_dados SET cep = ${d.cep}, endereco = ${JSON.stringify(d.endereco)}::jsonb, atualizado_em = clock_timestamp()
-      WHERE conta_id = ${contaId} AND (cep <> ${d.cep} OR endereco <> ${JSON.stringify(d.endereco)}::jsonb)`.execute(trx);
-    if (Number(r.numAffectedRows ?? 0) > 0) await evento(trx, contaId, "clube_endereco_mudou");
+    const mudou = (
+      await sql<{ m: boolean | null }>`SELECT loja_clube_mudar_endereco(${sessao.segredo}, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb) AS m`.execute(trx)
+    ).rows[0]!.m;
+    if (mudou === null) throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
+    if (mudou) await evento(trx, contaId, "clube_endereco_mudou");
   });
-  return clubeDaConta(db, contaId);
+  return clubeDaConta(db, sessao);
 }
 
 const esquemaOfertas = z
@@ -453,16 +466,18 @@ const esquemaOfertas = z
 /** Liga (com o aceite, versão e hora) ou desliga as ofertas por notificação, em um toque. */
 export async function mudarOfertasDoClube(db: Banco, segredo: unknown, dados: unknown): Promise<ClubeDaConta> {
   const d = validar(esquemaOfertas, dados);
-  const contaId = await exigirConta(db, segredo);
+  const sessao = await exigirConta(db, segredo);
+  const contaId = sessao.contaId;
   await db.transaction().execute(async (trx) => {
     await travarConta(trx, contaId);
     await exigirMembro(trx, contaId);
-    const r = await sql`UPDATE clube_membro_dados SET ofertas = ${d.ofertas}, atualizado_em = clock_timestamp() WHERE conta_id = ${contaId} AND ofertas <> ${d.ofertas}`.execute(trx);
-    if (Number(r.numAffectedRows ?? 0) === 0) return;
+    const mudou = (await sql<{ m: boolean | null }>`SELECT loja_clube_mudar_ofertas(${sessao.segredo}, ${d.ofertas}) AS m`.execute(trx)).rows[0]!.m;
+    if (mudou === null) throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
+    if (!mudou) return;
     if (d.ofertas) await aceite(trx, contaId, "ofertas", d.versao);
     await evento(trx, contaId, "clube_ofertas_mudaram");
   });
-  return clubeDaConta(db, contaId);
+  return clubeDaConta(db, sessao);
 }
 
 const esquemaMudarAlergias = z.union(
@@ -479,35 +494,42 @@ const esquemaMudarAlergias = z.union(
  */
 export async function mudarAlergiasDoClube(db: Banco, segredo: unknown, dados: unknown): Promise<ClubeDaConta> {
   const d = validar(esquemaMudarAlergias, dados);
-  const contaId = await exigirConta(db, segredo);
+  const sessao = await exigirConta(db, segredo);
+  const contaId = sessao.contaId;
   if (d.alergias) await conferirAlergias(db, d.alergias);
   await db.transaction().execute(async (trx) => {
     await travarConta(trx, contaId);
     await exigirMembro(trx, contaId);
+    // As alergias (dado de saúde) só da conta desta sessão, pelas funções do banco (Portão 3, M1).
     if (!d.alergias) {
-      const r = await sql`DELETE FROM clube_membro_alergia WHERE conta_id = ${contaId}`.execute(trx);
-      if (Number(r.numAffectedRows ?? 0) > 0) await evento(trx, contaId, "alergias_retiradas");
+      const tirou = (await sql<{ m: boolean | null }>`SELECT loja_clube_tirar_alergias(${sessao.segredo}) AS m`.execute(trx)).rows[0]!.m;
+      if (tirou === null) throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
+      if (tirou) await evento(trx, contaId, "alergias_retiradas");
       return;
     }
     await aceite(trx, contaId, "alergias", d.versao);
-    await sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos, outra) VALUES (${contaId}, ${d.alergias.alergenicos}::text[], ${d.alergias.outra})
-      ON CONFLICT (conta_id) DO UPDATE SET alergenicos = excluded.alergenicos, outra = excluded.outra, atualizado_em = clock_timestamp()`.execute(trx);
+    const guardou = (
+      await sql<{ m: boolean | null }>`SELECT loja_clube_guardar_alergias(${sessao.segredo}, ${d.alergias.alergenicos}::text[], ${d.alergias.outra}) AS m`.execute(trx)
+    ).rows[0]!.m;
+    if (guardou === null) throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
     await evento(trx, contaId, "alergias_mudaram");
   });
-  return clubeDaConta(db, contaId);
+  return clubeDaConta(db, sessao);
 }
 
 /**
  * Sai do Clube (dentro da transação de quem chama): apaga as alergias, o CPF, o nascimento e o endereço e grava o fim do
  * membro. Sem membro ativo: nada. Na exclusão da conta, quem apaga é a função do banco loja_conta_apagar_clube.
  */
-async function apagarClubeDaConta(trx: Banco, contaId: number, motivo: "cliente"): Promise<boolean> {
+async function apagarClubeDaConta(trx: Banco, sessao: SessaoDaConta, motivo: "cliente"): Promise<boolean> {
+  const contaId = sessao.contaId;
   await travarConta(trx, contaId);
   const ativo = (
     await sql<{ id: number }>`SELECT m.id FROM clube_membro m WHERE m.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM clube_membro_fim x WHERE x.membro_id = m.id)`.execute(trx)
   ).rows[0];
-  await sql`DELETE FROM clube_membro_alergia WHERE conta_id = ${contaId}`.execute(trx);
-  await sql`DELETE FROM clube_membro_dados WHERE conta_id = ${contaId}`.execute(trx);
+  // O cadastro e as alergias só da conta desta sessão, pela função do banco (Portão 3, M1).
+  if (!(await sql<{ ok: boolean }>`SELECT loja_clube_apagar_cadastro(${sessao.segredo}) AS ok`.execute(trx)).rows[0]!.ok)
+    throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
   if (!ativo) return false;
   await sql`INSERT INTO clube_membro_fim (membro_id, motivo) VALUES (${ativo.id}, ${motivo})`.execute(trx);
   return true;
@@ -518,12 +540,13 @@ const esquemaSair = z.object({ confirmar: z.literal(true, { error: "Confirme que
 /** Sai do Clube: o cadastro do Clube e as alergias são apagados; fica só a marca (quando entrou e saiu). */
 export async function sairDoClube(db: Banco, segredo: unknown, dados: unknown): Promise<ClubeDaConta> {
   validar(esquemaSair, dados);
-  const contaId = await exigirConta(db, segredo);
+  const sessao = await exigirConta(db, segredo);
+  const contaId = sessao.contaId;
   await db.transaction().execute(async (trx) => {
-    if (!(await apagarClubeDaConta(trx, contaId, "cliente"))) throw new ErroDeRegra("conflito", "Você não está no Clube.");
+    if (!(await apagarClubeDaConta(trx, sessao, "cliente"))) throw new ErroDeRegra("conflito", "Você não está no Clube.");
     await evento(trx, contaId, "clube_saiu");
   });
-  return clubeDaConta(db, contaId);
+  return clubeDaConta(db, sessao);
 }
 
 // ---------------------------------------------------------------- cortesia de aniversário
@@ -540,14 +563,17 @@ const esquemaCortesia = z.object({}, { error: "Dados inválidos." }).strict();
  */
 export async function pedirCortesiaDeAniversario(db: Banco, segredo: unknown, dados: unknown): Promise<ClubeDaConta> {
   validar(esquemaCortesia, dados ?? {});
-  const contaId = await exigirConta(db, segredo);
+  const sessao = await exigirConta(db, segredo);
+  const contaId = sessao.contaId;
   const r = await db.transaction().execute(
-    async (trx) => (await sql<{ r: "dada" | "fora_da_semana" | "ja_pediu" | "indisponivel" }>`SELECT clube_cortesia_pedir(${contaId}) AS r`.execute(trx)).rows[0]!.r,
+    async (trx) =>
+      (await sql<{ r: "dada" | "fora_da_semana" | "sem_pedido_pago" | "ja_pediu" | "indisponivel" }>`SELECT clube_cortesia_pedir(${contaId}) AS r`.execute(trx)).rows[0]!.r,
   );
   if (r === "fora_da_semana") throw new ErroDeRegra("conflito", CORTESIA_FORA_DA_SEMANA);
+  if (r === "sem_pedido_pago") throw new ErroDeRegra("conflito", CORTESIA_SEM_PEDIDO_PAGO);
   if (r === "ja_pediu") throw new ErroDeRegra("conflito", CORTESIA_JA_PEDIDA);
   if (r !== "dada") throw new ErroDeRegra("conflito", CORTESIA_INDISPONIVEL);
-  return clubeDaConta(db, contaId);
+  return clubeDaConta(db, sessao);
 }
 
 // ---------------------------------------------------------------- CEP
@@ -562,7 +588,7 @@ export const CEP_SEM_RESPOSTA = "A busca do CEP não respondeu agora. Digite o e
  */
 export async function buscarCepDaConta(db: Banco, segredo: unknown, dados: unknown, buscador: BuscadorDeCep | null): Promise<EnderecoDoCep> {
   const d = validar(esquemaBuscarCep, dados);
-  const contaId = await exigirConta(db, segredo);
+  const { contaId } = await exigirConta(db, segredo);
   if (!(await reservarTentativa(db, [{ chave: `cep:hora:conta:${contaId}`, maximo: LIMITES_DO_CLUBE.cepContaHora, janela: "hora" }])))
     throw new ErroDeRegra("bloqueado", BLOQUEADO);
   if (!buscador) throw new ErroDeRegra("conflito", CEP_SEM_RESPOSTA);

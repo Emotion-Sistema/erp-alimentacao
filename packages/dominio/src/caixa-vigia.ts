@@ -16,7 +16,8 @@ import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
 import { calcularConta } from "./caixa-conta";
 import { reais } from "./caixa-comum";
-import { paraQuemNaoVeTudo, paraQuemVeTudo } from "./caixa-cego";
+import { PARA_A_GERENCIA, paraQuemNaoVeTudo, paraQuemVeTudo } from "./caixa-cego";
+import { ItensComErro } from "./itens-com-erro";
 
 export const LIMITES_DA_VIGIA = {
   diferencasEm30Dias: 3,
@@ -27,7 +28,6 @@ export const LIMITES_DA_VIGIA = {
   minutosContaSemPagar: 30,
 } as const;
 
-const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
 /** As contas pedidas e não pagas são lidas em páginas deste tamanho, até este número de páginas por volta. */
 const CONTAS_POR_PAGINA = 100;
 const PAGINAS_NO_MAXIMO = 20;
@@ -36,11 +36,16 @@ const PAGINAS_NO_MAXIMO = 20;
 async function alertarUmaVez(trx: Banco, unidadeId: number, tipo: string, chave: string, texto: string, dados: Record<string, unknown>): Promise<boolean> {
   const r = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES (${tipo}, ${chave}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
   if (!r.rows.length) return false;
-  await criarAlerta(trx, { unidadeId, paraCargos: PARA, tipo: `caixa.${tipo}`, prioridade: "normal", texto, dados });
+  await criarAlerta(trx, { unidadeId, paraCargos: PARA_A_GERENCIA, tipo: `caixa.${tipo}`, prioridade: "normal", texto, dados });
   return true;
 }
 
 const hojeNaLoja = sql`(clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date`;
+/**
+ * O lançamento é de hoje, no dia da loja. A folga de 2 dias não decide nada: é ela que deixa o banco usar o índice por
+ * operador e hora (migração 0138), em vez de ler todos os lançamentos já feitos.
+ */
+const deHoje = (em: string) => sql`(${sql.ref(em)} >= now() - interval '2 days' AND (${sql.ref(em)} AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja})`;
 
 /** Depois de uma apuração acima da tolerância (já com os envelopes recontados, decisão 0069): o mesmo operador de novo? */
 export async function vigiarDiferenca(trx: Banco, sessaoId: number): Promise<void> {
@@ -92,8 +97,8 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   }
   const n = (
     await sql<{ n: number }>`
-      SELECT ((SELECT count(*) FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo IN ('porcento', 'valor', 'cortesia') AND (d.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja})
-        + (SELECT count(*) FROM pedido_pagamento_estorno e WHERE e.por = ${operadorId} AND (e.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja}))::int AS n`.execute(trx)
+      SELECT ((SELECT count(*) FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo IN ('porcento', 'valor', 'cortesia') AND ${deHoje("d.em")})
+        + (SELECT count(*) FROM pedido_pagamento_estorno e WHERE e.por = ${operadorId} AND ${deHoje("e.em")}))::int AS n`.execute(trx)
   ).rows[0]!.n;
   if (n >= LIMITES_DA_VIGIA.descontosEEstornosNoDia) {
     const dia = (await sql<{ dia: string }>`SELECT ${hojeNaLoja}::text AS dia`.execute(trx)).rows[0]!.dia;
@@ -101,7 +106,7 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   }
   // Convênio de empresa (decisão 0047), contado à parte. O texto não diz a empresa nem a pessoa (o gerente recebe).
   const conv = (
-    await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo = 'convenio' AND (d.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja}`.execute(trx)
+    await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo = 'convenio' AND ${deHoje("d.em")}`.execute(trx)
   ).rows[0]!.n;
   if (conv >= LIMITES_DA_VIGIA.conveniosNoDia) {
     const dia = (await sql<{ dia: string }>`SELECT ${hojeNaLoja}::text AS dia`.execute(trx)).rows[0]!.dia;
@@ -109,12 +114,16 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   }
 }
 
-/** Volta do worker: caixa aberto há horas demais, fechamento esperando o seguinte e conta pedida e não paga. */
+/**
+ * Volta do worker: caixa aberto há horas demais, fechamento esperando o seguinte e conta pedida e não paga. O erro de um
+ * item não segura os outros nem as outras duas buscas: sobe no fim (o que saiu fica gravado e não alerta de novo).
+ */
 export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: number; contasPorPagina?: number } = {}): Promise<{ caixas: number; contas: number; esperando: number }> {
   const minutosConta = limites.minutosContaSemPagar ?? LIMITES_DA_VIGIA.minutosContaSemPagar;
   const porPagina = limites.contasPorPagina ?? CONTAS_POR_PAGINA;
   let caixas = 0;
   let contas = 0;
+  const erros = new ItensComErro();
   const abertos = (
     await sql<{ id: number; unidade_id: number; terminal: string; nome: string; horas: number }>`
       SELECT s.id, s.unidade_id, t.nome AS terminal, u.nome, extract(epoch FROM clock_timestamp() - s.aberta_em) / 3600 AS horas
@@ -122,15 +131,11 @@ export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: n
       WHERE s.fechada_em IS NULL AND s.aberta_em < clock_timestamp() - make_interval(hours => ${LIMITES_DA_VIGIA.horasCaixaAberto})`.execute(db)
   ).rows;
   for (const s of abertos)
-    if (
-      await db
-        .transaction()
-        .execute((trx) =>
-          alertarUmaVez(trx, s.unidade_id, "caixa_aberto_demais", String(s.id), `O ${s.terminal} (${s.nome}) está aberto há ${Math.floor(Number(s.horas))} horas. O fechamento foi esquecido?`, { sessaoId: s.id }),
-        )
-    )
-      caixas++;
-  const esperando = await avisarFechamentosParados(db);
+    await erros.tentar(`caixa ${s.id}`, async () => {
+      const texto = `O ${s.terminal} (${s.nome}) está aberto há ${Math.floor(Number(s.horas))} horas. O fechamento foi esquecido?`;
+      if (await db.transaction().execute((trx) => alertarUmaVez(trx, s.unidade_id, "caixa_aberto_demais", String(s.id), texto, { sessaoId: s.id }))) caixas++;
+    });
+  const esperando = await avisarFechamentosParados(db, erros);
   // Só a partir de "conta pedida" (na mesa, comer depois de entregue é o normal; decisão 0039). O SQL já
   // filtra: conta pedida há mais de 30 minutos, pedido aberto, ainda sem alerta; os mais recentes primeiro.
   // Em páginas (revisão das filas, PR 461): o pedido que a conta mostra que não precisa de alerta (pago e ainda não
@@ -151,16 +156,18 @@ export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: n
           AND NOT EXISTS (SELECT 1 FROM caixa_vigia_alerta v WHERE v.tipo = 'conta_sem_pagar' AND v.chave = p.id::text)
         ORDER BY p.id DESC LIMIT ${porPagina}`.execute(db)
     ).rows;
-    for (const p of pedidos) {
+    const alertarConta = async (p: { id: number; unidade_id: number }) => {
       const c = await calcularConta(db, p.id);
-      if (c.quitada || c.totalCentavos === 0 || !c.contaPedidaEm) continue;
-      if (Date.now() - new Date(c.contaPedidaEm).getTime() < minutosConta * 60_000) continue;
+      if (c.quitada || c.totalCentavos === 0 || !c.contaPedidaEm) return;
+      if (Date.now() - new Date(c.contaPedidaEm).getTime() < minutosConta * 60_000) return;
       const texto = `${c.rotulo}: conta pedida há mais de ${minutosConta} minutos e ainda sem pagar (${reais(c.saldoCentavos)}).`;
       if (await db.transaction().execute((trx) => alertarUmaVez(trx, p.unidade_id, "conta_sem_pagar", String(p.id), texto, { pedidoId: p.id }))) contas++;
-    }
+    };
+    for (const p of pedidos) await erros.tentar(`pedido ${p.id}`, () => alertarConta(p));
     if (pedidos.length < porPagina) break;
     antesDe = pedidos.at(-1)!.id;
   }
+  erros.conferir();
   return { caixas, contas, esperando };
 }
 
@@ -170,7 +177,7 @@ export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: n
  * sistema e o alerta à gerência esperam esse caixa fechar; os sócios recebem um aviso (uma vez por fechamento) e podem
  * conferir já. Devolve quantos avisos saíram agora.
  */
-async function avisarFechamentosParados(db: Banco): Promise<number> {
+async function avisarFechamentosParados(db: Banco, erros: ItensComErro): Promise<number> {
   const parados = (
     await sql<{ id: number; unidade_id: number; terminal: string; operador: string; fechado: string; seguinte: number; horas: number }>`
       SELECT x.id, x.unidade_id, t.nome AS terminal, u.nome AS operador,
@@ -187,7 +194,7 @@ async function avisarFechamentosParados(db: Banco): Promise<number> {
       ORDER BY x.id LIMIT 100`.execute(db)
   ).rows;
   let n = 0;
-  for (const x of parados) {
+  const avisarUm = async (x: (typeof parados)[number]) => {
     const saiu = await db.transaction().execute(async (trx) => {
       const r = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES ('esperando_seguinte', ${String(x.id)}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
       if (!r.rows.length) return false;
@@ -202,6 +209,7 @@ async function avisarFechamentosParados(db: Banco): Promise<number> {
       return true;
     });
     if (saiu) n++;
-  }
+  };
+  for (const x of parados) await erros.tentar(`fechamento ${x.id}`, () => avisarUm(x));
   return n;
 }

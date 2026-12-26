@@ -37,6 +37,7 @@ import {
   tratarAvisoPix,
   verPedidoOnline,
   atorDaLojaOnline,
+  atorDoTotemTecnico,
   cancelarItemEnviado,
   escolherComoReceber,
   pedidosNaFaixa,
@@ -55,7 +56,7 @@ import {
   type SituacaoNoProvedor,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, comBancoSoDoTeste, conferenciaDoWorker, longeDaViradaDaFaixa, prepararDados, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, comBancoSoDoTeste, conferenciaDoWorker, longeDaViradaDaFaixa, prepararDados, sessaoDeTeste, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -243,6 +244,12 @@ describe("entrega com taxa e a nota fiscal (decisão 0048, ponto do delivery onl
       const nota = (await sql<{ total: number; entrega: number }>`
         SELECT total_centavos AS total, (venda ->> 'entregaCentavos')::int AS entrega FROM fiscal_documento WHERE pedido_id = ${x.pedido}`.execute(db)).rows;
       expect(nota).toEqual([{ total: 5500, entrega: 500 }]);
+      const venda = (await sql<{ v: unknown }>`SELECT venda AS v FROM fiscal_documento WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.v;
+      expect(venda).toEqual({
+        itens: [{ produtoId: b.prato, produto: conta.linhas[0]!.produto, quantidade: 2, unitarioCentavos: 2500, totalCentavos: 5000, descontoCentavos: 0 }],
+        itensCentavos: 5000, descontoCentavos: 0, descontoTipo: null, descontoForaDosItensCentavos: 0, servicoCentavos: 0, entregaCentavos: 500, totalCentavos: 5500,
+        pagamentos: [{ forma: "pix", valorCentavos: 5500 }],
+      });
       // O contato do pedido (o único dado pessoal), com o endereço da entrega.
       const contato = (await sql<{ telefone: string; endereco: { rua: string } }>`
         SELECT k.telefone, k.endereco FROM loja_pedido_contato k JOIN loja_pedido o ON o.id = k.loja_pedido_id WHERE o.pedido_id = ${x.pedido}`.execute(db)).rows[0]!;
@@ -451,6 +458,29 @@ describe("expirou ou o provedor falhou: nada cobrado, a reserva solta e o carrin
   });
 });
 
+describe("o autor técnico (o pedido online e o do totem): sem sessão, só o cargo de atendente e a unidade do pedido", () => {
+  it.each([
+    ["sistema.loja_online", atorDaLojaOnline],
+    ["sistema.totem", atorDoTotemTecnico],
+  ] as const)("%s: campo a campo", async (login, montar) => {
+    const u = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM usuario WHERE login = ${login}`.execute(db)).rows[0]!;
+    expect(await montar(db, gerente.unidadeId!)).toStrictEqual({
+      usuarioId: u.id,
+      nome: u.nome,
+      login,
+      cargos: ["atendente"],
+      cargoAtivo: "atendente",
+      unidadeId: gerente.unidadeId,
+      sessaoId: null,
+      estacaoId: null,
+      segundoFator: "nao_exige",
+      segundoFatorConfigurado: false,
+      codigoConfirmado: false,
+      ip: null,
+    });
+  });
+});
+
 describe("o simulador nunca em produção", () => {
   it("sem o simulador, não há 'Simular pagamento'; em produção o simulador não liga", async () => {
     const b = await base("10");
@@ -557,12 +587,13 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
     const conta = (await sql<{ id: number }>`INSERT INTO cliente_conta DEFAULT VALUES RETURNING id`.execute(db)).rows[0]!.id;
     await sql`INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES (${conta}, 'Conta Teto', ${`teto.${randomUUID()}@exemplo.com`}, ${telefone()})`.execute(db);
     const daConta = (x: Record<string, unknown>) => { const { cliente: _c, ...sem } = x; void _c; return sem; };
-    for (let i = 0; i < 2; i++) await pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta }, pix);
-    expect((await erroDe(pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta }, pix))).message).toMatch(/já tem pedido esperando/);
+    const segredoDaConta = await sessaoDeTeste(db, conta);
+    for (let i = 0; i < 2; i++) await pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta, segredoDaConta }, pix);
+    expect((await erroDe(pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta, segredoDaConta }, pix))).message).toMatch(/já tem pedido esperando/);
     // Pagou um: libera a vaga.
     const um = (await sql<{ txid: string }>`SELECT lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.conta_id = ${conta} ORDER BY lp.id LIMIT 1`.execute(db)).rows[0]!.txid;
     await (await bancoPaga(um)).tratar();
-    expect((await pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta }, pix)).pedido.situacao).toBe("aguardando_pagamento");
+    expect((await pagarPedidoOnline(db, daConta(corpo(b.prato, 1)), { contaId: conta, segredoDaConta }, pix)).pedido.situacao).toBe("aguardando_pagamento");
   });
 
   it("unidades por pedido e a parte do estoque livre que um pedido pode reservar", async () => {

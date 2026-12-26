@@ -9,6 +9,28 @@ const PREFIXO = process.env.NODE_ENV === "production" ? "__Host-" : "";
 export const COOKIE_SESSAO = `${PREFIXO}erp_sessao`;
 /** Cookie do aparelho cadastrado como estação da cozinha (dura até a estação ser desligada). */
 export const COOKIE_ESTACAO = `${PREFIXO}erp_estacao`;
+/**
+ * Cookie do aparelho conhecido (Portão 3, A1): gravado a cada entrada certa, assinado pelo servidor. Nele vale o bloqueio
+ * de sempre; sem ele (de fora), as tentativas contam à parte e um estranho não tranca a pessoa (dominio/entrada-limite.ts).
+ */
+export const COOKIE_APARELHO = `${PREFIXO}erp_aparelho`;
+
+/**
+ * Corpo maior que o teto da rota: 413 (Portão 3, A2). Continua sendo um "dados_invalidos" para quem trata o erro pelo
+ * código; a borda responde 413.
+ */
+export class CorpoGrandeDemais extends ErroDeRegra {
+  constructor(mensagem: string) {
+    super("dados_invalidos", mensagem);
+  }
+}
+
+/**
+ * Teto padrão do corpo JSON de toda rota da gestão (Portão 3, A2): 64 KB cabem com folga em qualquer formulário. As rotas
+ * que recebem mais (fotos, planilhas, ficha técnica, lote, página do site) têm o teto próprio, sempre conferindo a
+ * permissão ANTES de ler.
+ */
+export const CORPO_PADRAO_BYTES = 64 * 1024;
 
 const STATUS: Record<ErroDeRegra["codigo"], number> = {
   nao_autenticado: 401,
@@ -31,6 +53,7 @@ export function json(dados: unknown, status = 200, cabecalhos: HeadersInit = {})
 
 /** Converte erro em resposta. Erro inesperado não vaza detalhe interno. */
 export function respostaDeErro(e: unknown): Response {
+  if (e instanceof CorpoGrandeDemais) return json({ erro: e.codigo, mensagem: e.message }, 413);
   if (e instanceof ErroDeRegra) return json({ erro: e.codigo, mensagem: e.message, ...(e.dados ? { dados: e.dados } : {}) }, STATUS[e.codigo]);
   console.error(JSON.stringify({ nivel: "erro", mensagem: (e as Error)?.message, pilha: (e as Error)?.stack }));
   return json({ erro: "interno", mensagem: "Algo deu errado. Tente de novo; se continuar, avise o responsável." }, 500);
@@ -42,6 +65,10 @@ export function tokenDaRequisicao(req: Request): string | null {
 
 export function tokenDaEstacao(req: Request): string | null {
   return lerCookie(req, COOKIE_ESTACAO);
+}
+
+export function tokenDoAparelho(req: Request): string | null {
+  return lerCookie(req, COOKIE_APARELHO);
 }
 
 function lerCookie(req: Request, procurado: string): string | null {
@@ -92,17 +119,23 @@ export function cookieEstacao(token: string): string {
   return `${COOKIE_ESTACAO}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${400 * 24 * 3600}${seguro}`;
 }
 
+/** O aparelho conhecido (Portão 3): HttpOnly, dura DIAS_DO_APARELHO e é renovado a cada entrada certa. Sair não apaga. */
+export function cookieAparelho(token: string, dias: number): string {
+  const seguro = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${COOKIE_APARELHO}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${dias * 24 * 3600}${seguro}`;
+}
+
 export function cookieApagado(): string {
   const seguro = process.env.NODE_ENV === "production" ? "; Secure" : "";
   return `${COOKIE_SESSAO}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${seguro}`;
 }
 
-export async function corpoJson(req: Request): Promise<unknown> {
-  try {
-    return await req.json();
-  } catch {
-    throw new ErroDeRegra("dados_invalidos", "Corpo da requisição inválido.");
-  }
+/**
+ * Corpo JSON com o teto padrão (CORPO_PADRAO_BYTES; Portão 3, A2). Antes era `req.json()` sem limite: 300 MB mandados ao
+ * login eram lidos inteiros, sem sessão. `maximo` só para as rotas que precisam de mais (ou de menos).
+ */
+export function corpoJson(req: Request, maximo = CORPO_PADRAO_BYTES): Promise<unknown> {
+  return corpoJsonLimitado(req, maximo, "Pedido grande demais.");
 }
 
 /**
@@ -113,7 +146,7 @@ export async function corpoJson(req: Request): Promise<unknown> {
  */
 export async function corpoJsonLimitado(req: Request, maximo: number, mensagem: string | ((lido: Uint8Array) => string)): Promise<unknown> {
   const declarado = Number(req.headers.get("content-length") ?? "0");
-  if (typeof mensagem === "string" && Number.isFinite(declarado) && declarado > maximo) throw new ErroDeRegra("dados_invalidos", mensagem);
+  if (typeof mensagem === "string" && Number.isFinite(declarado) && declarado > maximo) throw new CorpoGrandeDemais(mensagem);
   if (!req.body) throw new ErroDeRegra("dados_invalidos", "Corpo da requisição inválido.");
   const leitor = req.body.getReader();
   const pedacos: Uint8Array[] = [];
@@ -124,7 +157,7 @@ export async function corpoJsonLimitado(req: Request, maximo: number, mensagem: 
     total += value.byteLength;
     if (total > maximo) {
       await leitor.cancel().catch(() => undefined);
-      throw new ErroDeRegra("dados_invalidos", typeof mensagem === "string" ? mensagem : mensagem(Buffer.concat([...pedacos, value]).subarray(0, maximo)));
+      throw new CorpoGrandeDemais(typeof mensagem === "string" ? mensagem : mensagem(Buffer.concat([...pedacos, value]).subarray(0, maximo)));
     }
     pedacos.push(value);
   }
@@ -142,7 +175,7 @@ export async function corpoJsonLimitado(req: Request, maximo: number, mensagem: 
 export const CORPO_GRANDE_DEMAIS = "Corpo grande demais.";
 export async function corpoTextoLimitado(req: Request, maximo: number): Promise<string> {
   const declarado = Number(req.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declarado) && declarado > maximo) throw new ErroDeRegra("dados_invalidos", CORPO_GRANDE_DEMAIS);
+  if (Number.isFinite(declarado) && declarado > maximo) throw new CorpoGrandeDemais(CORPO_GRANDE_DEMAIS);
   if (!req.body) return "";
   const leitor = req.body.getReader();
   const pedacos: Uint8Array[] = [];
@@ -153,7 +186,7 @@ export async function corpoTextoLimitado(req: Request, maximo: number): Promise<
     total += value.byteLength;
     if (total > maximo) {
       await leitor.cancel().catch(() => undefined);
-      throw new ErroDeRegra("dados_invalidos", CORPO_GRANDE_DEMAIS);
+      throw new CorpoGrandeDemais(CORPO_GRANDE_DEMAIS);
     }
     pedacos.push(value);
   }

@@ -23,6 +23,6 @@ export {
   proximaOrdem,
 } from "./TabelaPadrao";
 export type { ColunaDaLista, Ordem, SelecaoDaLista, AbaDaGaveta } from "./TabelaPadrao";
-export { usarPreferenciaDaLista, usarCelular, semAcento, achaNaBusca, validadorDePreferencias } from "./preferencias";
-export type { PreferenciasDaLista } from "./preferencias";
+export { usarPreferenciaDaLista, usarCelular, semAcento, achaNaBusca, conferirColunasEOrdem, validadorDePreferencias } from "./preferencias";
+export type { ColunasEOrdem, PreferenciasDaLista } from "./preferencias";
 export { atalhoLivre } from "./atalhos";

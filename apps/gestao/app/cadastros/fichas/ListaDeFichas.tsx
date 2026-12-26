@@ -39,10 +39,12 @@ import {
   ordenarLinhas,
   Paginacao,
   TabelaPadrao,
+  semAcento,
   usarCelular,
   usarPreferenciaDaLista,
+  validadorDePreferencias,
   type ColunaDaLista,
-  type Ordem,
+  type PreferenciasDaLista,
 } from "../../lista-padrao";
 import { SelosDeAlergenicos } from "./AlergenicosDaFicha";
 import { quando, textoDoCusto } from "./contas";
@@ -52,19 +54,9 @@ const L = TF.lista;
 const POR_PAGINA = 50;
 const ID_DA_LISTA = "lista-de-fichas";
 
-type Preferencias = { visao: VisaoDeFichas; escondidas: string[]; ordem: Ordem };
-const PADRAO: Preferencias = { visao: "todas", escondidas: ["alergenicos", "margemDelivery", "atualizada"], ordem: null };
-function validarPreferencias(v: unknown): Preferencias | null {
-  if (!v || typeof v !== "object") return null;
-  const x = v as Partial<Preferencias>;
-  const visao = VISOES_DE_FICHAS.includes(x.visao as VisaoDeFichas) ? (x.visao as VisaoDeFichas) : "todas";
-  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
-  const o = x.ordem as Ordem;
-  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
-  return { visao, escondidas, ordem };
-}
+const PADRAO: PreferenciasDaLista<VisaoDeFichas> = { visao: "todas", escondidas: ["alergenicos", "margemDelivery", "atualizada"], ordem: null };
+const validarPreferencias = validadorDePreferencias(VISOES_DE_FICHAS, PADRAO);
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
 /** Situação com a palavra (decisão 0042): Completa, Incompleta (n pendências), Desativada ou Fora do cardápio. */
 export function SituacaoDaFicha({ f }: { f: ResumoDaFicha }) {
@@ -129,7 +121,7 @@ export function ListaDeFichas({
 }) {
   const router = useRouter();
   const celular = usarCelular();
-  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`fichas.${usuarioId}`, PADRAO, validarPreferencias);
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`fichas.${usuarioId}`, PADRAO, validarPreferencias);
   const [visaoDoEndereco, setVisaoDoEndereco] = useState(visaoInicial);
   const [busca, setBusca] = useState("");
   const [tipo, setTipo] = useState("");

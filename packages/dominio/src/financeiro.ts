@@ -28,6 +28,7 @@ import { criarAlerta } from "./avisos";
 import { CARGOS_AVISADOS_DA_TOLERANCIA, reais, type ExtratoDoFuncionario, type FormaDePagamento } from "./caixa-comum";
 import { extratoDoFuncionario } from "./caixa-funcionario";
 import { ErroDeRegra } from "./erros";
+import { ItensComErro } from "./itens-com-erro";
 import {
   DATA_MINIMA_DO_FATURAMENTO,
   DIAS_MAXIMOS_DO_FATURAMENTO,
@@ -52,6 +53,7 @@ import {
 import { pode } from "./permissoes";
 import { resultadoDaSorveteria } from "./sorveteria-leitura";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./financeiro-comum";
 
@@ -60,12 +62,6 @@ const CONSUMIDOR = "financeiro";
 /** Erros seguidos de um evento antes de desistir e alertar. */
 export const FALHAS_DO_FINANCEIRO_NO_MAXIMO = 5;
 const LOTE = 200;
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 const chaveDaLinha = (l: Pick<LinhaDoLancamento, "competencia" | "tipo" | "forma" | "bandeira" | "canal">) => [l.competencia, l.tipo, l.forma, l.bandeira ?? "", l.canal ?? ""].join("|");
 
@@ -504,7 +500,10 @@ export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: u
       SELECT cs.id, cs.fechada_em, t.nome AS terminal, un.fuso_horario AS fuso
       FROM caixa_sessao cs JOIN caixa_terminal t ON t.id = cs.terminal_id JOIN unidade un ON un.id = cs.unidade_id
       WHERE cs.unidade_id = ${quem.unidadeId}
-        AND EXISTS (SELECT 1 FROM fin_lancamento l WHERE l.origem_tipo = 'caixa_fechamento' AND l.origem_id = cs.id::text)
+        -- Só os fechamentos lançados que têm linha no período (o dia da linha é a mesma conta do dia daqui): sem isto, um dia
+        -- só lia os pagamentos de todos os caixas da história.
+        AND EXISTS (SELECT 1 FROM fin_lancamento l JOIN fin_lancamento_linha li ON li.lancamento_id = l.id
+                    WHERE l.origem_tipo = 'caixa_fechamento' AND l.origem_id = cs.id::text AND li.competencia BETWEEN ${de}::date AND ${ate}::date)
         ${d.sessaoId ? sql`AND cs.id = ${d.sessaoId}` : sql``}
     ), itens AS (
       SELECT 'venda' AS tipo, p.em, s.id AS sessao_id, s.terminal, s.fuso, p.pedido_id, NULL::text AS funcionario, p.forma, p.bandeira,
@@ -707,7 +706,7 @@ export const CARGOS_DO_AVISO_DA_CONTA = ["dono", "gerente_geral", "administrador
 /**
  * Worker: avisa quando a conta de um funcionário passa do limite. Uma vez só por funcionário até a próxima quitação
  * (se ele pagar uma parte e continuar acima, avisa de novo). A chave primária de `funcionario_conta_aviso`, sob uma trava
- * por funcionário, garante um aviso só, também com dois workers.
+ * por funcionário, garante um aviso só, também com dois workers. O erro de um não segura os seguintes: sobe no fim.
  */
 export async function avisarContasDosFuncionarios(db: Banco): Promise<{ avisados: number }> {
   const limite = await limiteDoAvisoDaConta(db);
@@ -719,7 +718,8 @@ export async function avisarContasDosFuncionarios(db: Banco): Promise<{ avisados
       FROM m GROUP BY m.f HAVING sum(m.v) > ${limite}`.execute(db)
   ).rows;
   let avisados = 0;
-  for (const a of acima) {
+  const erros = new ItensComErro();
+  const avisarUm = async (a: (typeof acima)[number]) => {
     const feito = await db.transaction().execute(async (trx) => {
       // A mesma trava da quitação (E17): o saldo e a última quitação são lidos de novo depois dela, sem corrida.
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${a.f}`}))`.execute(trx);
@@ -751,6 +751,8 @@ export async function avisarContasDosFuncionarios(db: Banco): Promise<{ avisados
       return true;
     });
     if (feito) avisados++;
-  }
+  };
+  for (const a of acima) await erros.tentar(`funcionário ${a.f}`, () => avisarUm(a));
+  erros.conferir();
   return { avisados };
 }

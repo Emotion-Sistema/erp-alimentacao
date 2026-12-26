@@ -23,7 +23,9 @@ import {
   calcularConta,
   CARGOS,
   contaDaSessao,
+  CONTADOR_NAO_E_FUNCIONARIO,
   CONTADOR_SEM_DESCONTO,
+  CONTADOR_SEM_OUTRO_CARGO,
   cpfFicticio,
   criarTerminal,
   criarUsuario,
@@ -63,7 +65,7 @@ import {
   type Ator,
   type Cargo,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, codigoAgora, prepararDados, segredoDoTeste, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, cargoDeDadoAntigo, codigoAgora, prepararDados, segredoDoTeste, zerarJanelaDoCodigoDaLoja } from "./apoio";
 
 let db: Banco;
 /** Outra conexão: quem desliga a chave enquanto o "Pagar" está no meio. */
@@ -552,7 +554,7 @@ describe("loja online: a mesma chave", () => {
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_funcionario x JOIN cliente_funcionario_fim y ON y.vinculo_id = x.id WHERE x.conta_id = ${f.contaId}`.execute(db)).rows[0]!.n).toBe(0);
     expect((await situacaoDoMeuCodigoDaLoja(db, f.ator)).semDesconto).toBe(true);
     // O "Pagar" com o total de antes (com desconto) é recusado: o total mudou.
-    expect((await erroDe(pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId }, pix))).message).toMatch(/total mudou/);
+    expect((await erroDe(pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId, segredoDaConta: f.segredo }, pix))).message).toMatch(/total mudou/);
     await mudarChaveDoDesconto(db, dono, f.id, { ligado: true });
     expect(await revisar(f.contaId)).toMatchObject({ descontoCentavos: 750, totalCentavos: 4250 });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_codigo_funcionario WHERE usuario_id = ${f.id}`.execute(db)).rows[0]!.n).toBe(1);
@@ -660,7 +662,7 @@ describe("loja online: a mesma chave", () => {
     });
     await pegouTrava;
     const c = corpoDoPagar(4250);
-    const pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId }, pix));
+    const pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId, segredoDaConta: f.segredo }, pix));
     try {
       await esperarAlguemTravado();
       // A gerência baixa o percentual da casa para 10% enquanto o "Pagar" está no meio.
@@ -715,7 +717,7 @@ describe("corrida: a chave desligada no meio de um \"Pagar\" da loja online", ()
       await sql`SELECT pg_advisory_unlock(hashtext(${trava}))`.execute(c);
     });
     await pegouTrava;
-    const pagando = pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId }, pix);
+    const pagando = pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId, segredoDaConta: f.segredo }, pix);
     await esperarAlguemTravado();
     // A gerência desliga agora: espera o "Pagar" (a conferência travou a chave para leitura até o fim da transação).
     const desligando = mudarChaveDoDesconto(db, dono, f.id, { ligado: false });
@@ -750,7 +752,7 @@ describe("corrida: a chave desligada no meio de um \"Pagar\" da loja online", ()
     });
     await pegouTrava;
     const c = corpoDoPagar(4250);
-    const pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId }, pix));
+    const pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId, segredoDaConta: f.segredo }, pix));
     await esperarAlguemTravado();
     expect(await resolvido(pagando)).toBe(false);
     soltar();
@@ -789,7 +791,7 @@ describe("o contador externo nunca tem o desconto (migração 0084; responsável
     const f = await funcionarioLigadoNaLoja("atendente");
     expect(await revisar(f.contaId)).toMatchObject({ descontoCentavos: 750, totalCentavos: 4250 });
     const { codigo } = await gerarMeuCodigoDaLoja(db, f.ator, {});
-    await darCargo(db, dono, f.id, { cargo: "contador" });
+    await cargoDeDadoAntigo(db, f.id, "contador", dono.usuarioId); // dado antigo: hoje o darCargo recusa (decisão 0041, item 9)
     await tirarCargo(db, dono, f.id, { cargo: "atendente" });
     expect(await chave(f.id)).toMatchObject({ ligado: true, origem: "cadastro" });
     expect(await historico(f.id)).toEqual([]);
@@ -799,7 +801,7 @@ describe("o contador externo nunca tem o desconto (migração 0084; responsável
     const sem = await revisar(f.contaId);
     expect(sem).toMatchObject({ descontoCentavos: 0, totalCentavos: 5000, desconto: null });
     expect(sem.avisos).toContain(DESCONTO_DE_FUNCIONARIO_NAO_VALE);
-    expect((await erroDe(pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId }, pix))).message).toMatch(/total mudou/);
+    expect((await erroDe(pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId, segredoDaConta: f.segredo }, pix))).message).toMatch(/total mudou/);
     // Loja comprometida: o banco recusa gravar o pedido online com o desconto de funcionário dele.
     const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(loja)).rows[0]!.id;
     const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
@@ -818,14 +820,14 @@ describe("o contador externo nunca tem o desconto (migração 0084; responsável
     expect((await sql<{ resultado: string }>`SELECT resultado FROM loja_codigo_tentativa WHERE conta_id = ${c.contaId}`.execute(db)).rows).toEqual([{ resultado: "sem_desconto" }]);
     expect((await erroDe(gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "contador", f.login), {}))).codigo).toBe("sem_permissao");
     // Caixa: recusa, nada gravado.
-    expect(((await descontoNoCaixa(f)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(f.nome));
+    expect(((await descontoNoCaixa(f)) as ErroDeRegra).message).toBe(CONTADOR_NAO_E_FUNCIONARIO(f.nome));
 
     // O contador cadastrado agora (chave "não") com a chave "sim" gravada direto, por cima dos gatilhos: também nada.
     const novo = await funcionario("contador");
     await gravarDireto(novo.id, true);
     expect(await vale(novo.id)).toBe(false);
     expect(await naLista(novo.id)).toMatchObject({ ligado: false, contadorExterno: true });
-    expect(((await descontoNoCaixa(novo)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(novo.nome));
+    expect(((await descontoNoCaixa(novo)) as ErroDeRegra).message).toBe(CONTADOR_NAO_E_FUNCIONARIO(novo.nome));
     // A loja pergunta pela mesma regra (loja_funcionario_da_conta): o vínculo dele, gravado direto, vale "não".
     const conta = await novaConta();
     await sql`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${conta.contaId}, ${novo.id})`.execute(db);
@@ -872,11 +874,11 @@ describe("o contador externo nunca tem o desconto (migração 0084; responsável
     expect(await vale(f.id)).toBe(true);
     expect(await descontoNoCaixa(f)).toBe(3400);
     // Ganhar o cargo de contador tira o desconto na hora; a chave "sim" gravada fica como está (nada se apaga).
-    await darCargo(db, dono, f.id, { cargo: "contador" });
+    await cargoDeDadoAntigo(db, f.id, "contador", dono.usuarioId); // dado antigo: hoje o darCargo recusa
     expect((await chave(f.id))!.ligado).toBe(true);
     expect(await vale(f.id)).toBe(false);
     expect(await naLista(f.id)).toMatchObject({ ligado: false, contadorExterno: true });
-    expect(((await descontoNoCaixa(f)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(f.nome));
+    expect(((await descontoNoCaixa(f)) as ErroDeRegra).message).toBe(CONTADOR_NAO_E_FUNCIONARIO(f.nome));
     // Desligar pode; ligar de novo, não: nem a gerência (com a recusa na auditoria), nem direto no banco pelo aplicativo.
     await mudarChaveDoDesconto(db, socio, f.id, { ligado: false });
     for (const ator of [dono, admin, socio]) {
@@ -907,10 +909,12 @@ describe("o contador externo nunca tem o desconto (migração 0084; responsável
     expect((await erroDe(mudarChaveDoDesconto(db, socio, c.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
     // Antes (a exceção "contador com outro cargo segue a chave"): com o cargo temporário, a chave ligava e o caixa dava
     // R$ 34,00; ao tirar o cargo, o "sim" ficava esperando o próximo cargo.
-    await darCargo(db, dono, c.id, { cargo: "motoboy" });
+    // Desde 26/12/2026 o darCargo nem dá o cargo temporário (decisão 0041, item 9); o dado antigo, direto no banco.
+    expect((await erroDe(darCargo(db, dono, c.id, { cargo: "motoboy" }))).message).toBe(CONTADOR_SEM_OUTRO_CARGO);
+    await cargoDeDadoAntigo(db, c.id, "motoboy", dono.usuarioId);
     expect((await erroDe(mudarChaveDoDesconto(db, socio, c.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
     expect(await vale(c.id)).toBe(false);
-    expect(((await descontoNoCaixa(c)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(c.nome));
+    expect(((await descontoNoCaixa(c)) as ErroDeRegra).message).toBe(CONTADOR_NAO_E_FUNCIONARIO(c.nome));
     await tirarCargo(db, dono, c.id, { cargo: "motoboy" });
     expect(await chave(c.id)).toMatchObject({ ligado: false, origem: "cadastro" });
     expect(await historico(c.id)).toEqual([]);
@@ -959,25 +963,25 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
   }
 
   /** Um "Pagar" de verdade parado logo DEPOIS da conferência da chave (na trava do cliente, passo 4b do "Pagar"). */
-  async function pagarParadoDepoisDaConferencia(contaId: number) {
+  async function pagarParadoDepoisDaConferencia(contaId: number, segredoDaConta: string) {
     const trava = `loja_cliente:conta:${contaId}`;
     const soltar = await segurar(
       (c) => sql`SELECT pg_advisory_lock(hashtext(${trava}))`.execute(c),
       (c) => sql`SELECT pg_advisory_unlock(hashtext(${trava}))`.execute(c),
     );
-    const pagando = pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId }, pix);
+    const pagando = pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId, segredoDaConta }, pix);
     await esperarAlguemTravado();
     return { pagando, soltar };
   }
 
-  it("desligar e dar o cargo de contador DEPOIS da conferência do \"Pagar\": esperam o pedido, que sai com o desconto conferido; o próximo já sai sem", async () => {
+  it("desligar DEPOIS da conferência do \"Pagar\": esperam o pedido, que sai com o desconto conferido; o próximo já sai sem", async () => {
     for (const mudar of [
       { nome: "desligar", fazer: (id: number) => desligarUsuario(db, dono, id) },
-      { nome: "dar o cargo de contador", fazer: (id: number) => darCargo(db, dono, id, { cargo: "contador" }) },
+      // "Dar o cargo de contador" saiu daqui: desde 26/12/2026 ele não vai a quem já tem outro cargo (decisão 0041, item 9).
     ]) {
       await zerarJanelaDoCodigoDaLoja(db);
       const f = await funcionarioLigadoNaLoja();
-      const pagar = await pagarParadoDepoisDaConferencia(f.contaId);
+      const pagar = await pagarParadoDepoisDaConferencia(f.contaId, f.segredo);
       const mudando = mudar.fazer(f.id);
       try {
         // A sonda S1 do revisor: antes, a mudança terminava na hora e o pedido gravava o desconto depois dela.
@@ -998,7 +1002,7 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
     await zerarJanelaDoCodigoDaLoja(db);
     const f = await funcionarioLigadoNaLoja();
     await darCargo(db, dono, f.id, { cargo: "motoboy" });
-    const pagar = await pagarParadoDepoisDaConferencia(f.contaId);
+    const pagar = await pagarParadoDepoisDaConferencia(f.contaId, f.segredo);
     const tirando = tirarCargo(db, dono, f.id, { cargo: "motoboy" });
     try {
       expect(await resolvido(tirando)).toBe(false);
@@ -1023,7 +1027,7 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
     try {
       desligando = desligarUsuario(db, dono, f.id);
       await esperarAlguemTravado();
-      pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId }, pix));
+      pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId, segredoDaConta: f.segredo }, pix));
       expect(await resolvido(pagando)).toBe(false);
     } finally {
       await soltarPessoa();
@@ -1034,10 +1038,10 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
     expect(await vale(f.id)).toBe(false);
   });
 
-  it("sem impasse com o caixa: desligar e dar o cargo de contador no meio do desconto do caixa; os dois terminam, o desconto em andamento vale", async () => {
+  it("sem impasse com o caixa: desligar no meio do desconto do caixa; os dois terminam, o desconto em andamento vale", async () => {
     for (const mudar of [
       { nome: "desligar", fazer: (id: number) => desligarUsuario(db, dono, id) },
-      { nome: "dar o cargo de contador", fazer: (id: number) => darCargo(db, dono, id, { cargo: "contador" }) },
+      // "Dar o cargo de contador" saiu daqui: desde 26/12/2026 ele não vai a quem já tem outro cargo (decisão 0041, item 9).
     ]) {
       const f = await funcionario("atendente");
       const pedidoId = await pedidoNoCaixa();
@@ -1072,7 +1076,7 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
     }
   });
 
-  it("ligar a chave enquanto a pessoa ganha o cargo de contador: o banco recusa e sai a mesma recusa (403, na auditoria), não um erro genérico", async () => {
+  it("ligar a chave enquanto a pessoa ganha o cargo de contador (dado antigo, direto no banco): o banco recusa e sai a mesma recusa (403, na auditoria), não um erro genérico", async () => {
     const f = await funcionario("atendente");
     await mudarChaveDoDesconto(db, socio, f.id, { ligado: false });
     // Para a mudança da chave depois da conferência do domínio, na trava "uma mudança por pessoa de cada vez".
@@ -1085,7 +1089,7 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
     try {
       ligando = erroDe(mudarChaveDoDesconto(db, socio, f.id, { ligado: true }));
       await esperarAlguemTravado();
-      await darCargo(db, dono, f.id, { cargo: "contador" });
+      await cargoDeDadoAntigo(db, f.id, "contador", dono.usuarioId); // dado antigo (hoje o darCargo recusa): o gatilho da chave confere
     } finally {
       await soltar();
     }

@@ -7,7 +7,7 @@
  *   não era o total menos a fatura).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   contaDaSessao,
@@ -31,7 +31,10 @@ import {
   type Produto,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { anotarConvenios } from "./apoio-convenios";
 
+/** Desliga os convênios que o teste criou (apoio-convenios). */
+let desligarConvenios: () => Promise<void>;
 let db: Banco;
 let loja: Banco;
 let socio: Ator;
@@ -64,6 +67,7 @@ beforeAll(async () => {
   await abrirSempre(db);
   socio = await atorDoCargo(db, "gerente_geral");
   dono = await atorDoCargo(db, "dono");
+  desligarConvenios = await anotarConvenios(db, dono);
   almoco = (await salvarCategoria(db, socio, { nome: `Almoço Rev ${s}` })).id;
   bebidas = (await salvarCategoria(db, socio, { nome: `Bebidas Rev ${s}` })).id;
   const chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Rev ${s}`, area: "cozinha" })).id;
@@ -74,6 +78,7 @@ beforeAll(async () => {
   cerveja = await salvarProduto(db, socio, { nome: nome("Cerveja"), categoriaId: bebidas, precoCentavos: 1250 });
   suco = await salvarProduto(db, socio, { nome: nome("Suco"), categoriaId: bebidas, precoCentavos: 1000 });
 });
+afterEach(() => desligarConvenios());
 afterAll(async () => {
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: false, porcentoDoLivre: 50, porcentoGeralDoLivre: 80 });
   await abrirSempre(db);
@@ -113,7 +118,7 @@ async function convenioComConta(mudar: Record<string, unknown> = {}) {
   await ligarContaAoConvenio(db, r.segredo, { cpf });
   const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
   await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
-  return { convenioId, pessoaId, contaId };
+  return { convenioId, pessoaId, contaId, segredo: r.segredo };
 }
 type Conta = Awaited<ReturnType<typeof convenioComConta>>;
 const precoJson = (u: number) => JSON.stringify({ ok: true, canal: "delivery", unitarioCentavos: u, baseCentavos: u, tamanho: null, adicionais: [], combo: [] });
@@ -209,7 +214,7 @@ describe("revisão da 0060, achado 1: a loja não troca os itens depois da fatur
     await pagarPedidoOnline(
       loja,
       { chave, receber: "retirada", itens: [{ produtoId: prato.id, quantidade: 1 }, { produtoId: suco.id, quantidade: 1 }], forma: "pix", totalVistoCentavos: 3000, aPagarVistoCentavos: 1000 },
-      { contaId: c.contaId },
+      { contaId: c.contaId, segredoDaConta: c.segredo },
       pix,
     );
     const x = (

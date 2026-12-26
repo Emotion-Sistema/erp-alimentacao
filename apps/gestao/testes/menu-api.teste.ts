@@ -80,10 +80,10 @@ describe("menu da pessoa pela API (decisão 0042)", () => {
     expect(r.status).toBe(400);
   });
 
-  it("corpo grande demais: 400 sem gravar; sem sessão: 401 antes de ler o corpo", async () => {
+  it("corpo grande demais: 413 sem gravar; sem sessão: 401 antes de ler o corpo", async () => {
     const { cookie } = await entrarComo("gerente");
     const grande = { visitou: "/cofre", sobra: "x".repeat(10 * 1024) };
-    expect((await mudarMeuMenu(req("/api/eu/menu", "POST", cookie, grande))).status).toBe(400);
+    expect((await mudarMeuMenu(req("/api/eu/menu", "POST", cookie, grande))).status).toBe(413);
     // Sem o cabeçalho de tamanho, a leitura para no limite.
     const semTamanho = new Request(BASE + "/api/eu/menu", {
       method: "POST",
@@ -96,7 +96,7 @@ describe("menu da pessoa pela API (decisão 0042)", () => {
       }),
       duplex: "half",
     } as RequestInit);
-    expect((await mudarMeuMenu(semTamanho)).status).toBe(400);
+    expect((await mudarMeuMenu(semTamanho)).status).toBe(413);
     expect((await mudarMeuMenu(req("/api/eu/menu", "POST", undefined, grande))).status).toBe(401);
     expect((await menuDe(cookie)).visitados).not.toContain("/cofre");
   });

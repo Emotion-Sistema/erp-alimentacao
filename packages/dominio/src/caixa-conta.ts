@@ -21,9 +21,9 @@ import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbert
 import { consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
-import { exigeSegundoFator, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
+import { CARGOS_DA_CONTA_COM_CODIGO, ehContadorExterno, exigeSegundoFator, QUEM_DIGITA_O_CODIGO_NA_CONTA, QUEM_DIGITA_O_CODIGO_NO_DESCONTO, QUEM_NAO_USA_A_CONTA } from "./permissoes";
 import { saldoDoFuncionario } from "./caixa-funcionario";
-import { temDescontoDeFuncionario } from "./funcionario-desconto";
+import { CONTADOR_NAO_E_FUNCIONARIO, temDescontoDeFuncionario } from "./funcionario-desconto";
 import { conferirCodigoDoAutenticador } from "./segundo-fator";
 import {
   clubeDaMesaEhMaior,
@@ -54,7 +54,7 @@ import { descontoDoConvenio } from "./convenios-comum";
 import { notaDoPedidoNoCaixa } from "./fiscal-caixa";
 import { contaQuitada, recusarPedidoOnline } from "./pedidos";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
-import { entregasDoPedido } from "./retiradas";
+import { entregasDoPedido, entregasDosPedidos, type EntregaDaRodada } from "./retiradas";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -115,6 +115,8 @@ function caixaFechadoNoMeio(e: unknown, para: "receber" | "estornar"): unknown {
 /**
  * A conta do pedido, calculada agora pelo servidor (sem trava; com trava quando dentro da transação). `comNota`: junta a
  * situação da nota fiscal (só a tela da conta pede; o vigia, o painel e as regras não fazem essa consulta a mais).
+ * Lê o pedido aqui, consulta por consulta; a regra da conta (Clube, prêmio, desconto, taxa, total, pago, divisão) é a de
+ * `montarConta`, a mesma do painel do caixa em lote (`calcularContas`, G4 do teste de carga).
  */
 export async function calcularConta(
   db: Banco,
@@ -125,33 +127,136 @@ export async function calcularConta(
    */
   opcoes: { comNota?: boolean; semPessoaDoConvenio?: boolean } = {},
 ): Promise<ContaNoCaixa> {
+  const { conta } = await contaEProdutos(db, pedidoId, opcoes);
+  return opcoes.comNota ? { ...conta, notaFiscal: await notaDoPedidoNoCaixa(db, pedidoId) } : conta;
+}
+
+/**
+ * A conta (a de `calcularConta`) e o produto de cada linha, lidos juntos: a nota fiscal usa as próprias linhas da conta e nunca
+ * desencontra dela. O número do produto vem à parte de propósito: a conta vai inteira para a tela do caixa e não ganha campo.
+ */
+export async function contaEProdutos(
+  db: Banco,
+  pedidoId: number,
+  opcoes: { semPessoaDoConvenio?: boolean } = {},
+): Promise<{ conta: ContaNoCaixa; produtoDoItem: Map<number, number> }> {
   const p = (
-    await sql<{ id: number; unidade_id: number; tipo: "mesa" | "balcao" | "retirada"; mesa: string | null; nome: string | null; servico_porcento: number; fechado: boolean }>`
+    await sql<PedidoDaConta>`
       SELECT p.id, p.unidade_id, p.tipo, p.mesa, p.nome, p.servico_porcento,
         EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AS fechado
       FROM pedido p WHERE p.id = ${pedidoId}`.execute(db)
   ).rows[0];
   if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  const linhas: LinhaDaConta[] = (
-    await sql<{ id: number; produto: string; qtd: number; unitario: number; cliente: string | null; categoria: number | null }>`
-      SELECT i.id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente, pr.categoria_id AS categoria
-      FROM pedido_item i
-      JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
-      JOIN produto pr ON pr.id = i.produto_id
-      LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id
-      WHERE r.pedido_id = ${pedidoId} AND i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0
-      ORDER BY r.numero, i.id`.execute(db)
-  ).rows.map((l) => ({ itemId: l.id, produto: l.produto, quantidade: l.qtd, unitarioCentavos: l.unitario, totalCentavos: l.unitario * l.qtd, cliente: l.cliente, categoriaId: l.categoria }));
-  const itensCentavos = linhas.reduce((t, l) => t + l.totalCentavos, 0);
-  // Pedido online (E27, decisão 0057): o desconto e a taxa de entrega são os gravados no "Pagar" (os do valor pago). Antes
-  // da liberação (nada enviado), a conta é zero.
+  const lidas = (
+    await sql<LinhaLida>`SELECT ${COLUNAS_DAS_LINHAS} FROM ${ORIGEM_DAS_LINHAS} WHERE r.pedido_id = ${pedidoId} AND ${LINHA_VALE} ORDER BY r.numero, i.id`.execute(db)
+  ).rows;
   const online = (
-    await sql<{ desconto: number; tipo: string | null; entrega: number; resgate: number }>`
+    await sql<OnlineDaConta>`
       SELECT desconto_centavos AS desconto, desconto_tipo AS tipo, taxa_entrega_centavos AS entrega, resgate_centavos AS resgate FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)
   ).rows[0];
+  // O Clube na comanda e na mesa e o desconto do caixa: só fora do pedido online (que traz os seus, gravados no "Pagar").
+  const descontoGravado = online ? undefined : await descontoGravadoDoPedido(db, pedidoId);
+  const conta = montarConta({
+    pedido: p,
+    linhas: lidas.map(linhaDaConta),
+    online,
+    premios: online ? [] : await premiosDoPedido(db, pedidoId),
+    clubeDaMesa: online ? [] : await clubeDaMesaDoPedido(db, pedidoId),
+    descontoGravado,
+    pessoaDoConvenio: descontoGravado?.tipo === "convenio" && opcoes.semPessoaDoConvenio !== true ? await pessoaDoConvenio(db, descontoGravado) : null,
+    pagamentos: await pagamentosDoPedido(db, pedidoId),
+    naoEnviados: Number(
+      (
+        await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+          WHERE r.pedido_id = ${pedidoId} AND r.estado <> 'enviada' AND i.removido_em IS NULL`.execute(db)
+      ).rows[0]!.n,
+    ),
+    contaPedidaEm: (await sql<{ em: Date }>`SELECT em FROM pedido_conta_pedida WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]?.em ?? null,
+    divisao: await divisaoGravada(db, pedidoId),
+    mesas: await nomesDasMesas(db, p.unidade_id),
+    quitada: await contaQuitada(db, pedidoId),
+    entregue: await tudoEntregue(db, pedidoId),
+  });
+  return { conta, produtoDoItem: new Map(lidas.map((l) => [l.id, l.produto_id])) };
+}
+
+type PedidoDaConta = { id: number; unidade_id: number; tipo: "mesa" | "balcao" | "retirada"; mesa: string | null; nome: string | null; servico_porcento: number; fechado: boolean };
+type LinhaLida = { id: number; produto_id: number; produto: string; qtd: number; unitario: number; cliente: string | null; categoria: number | null };
+type OnlineDaConta = { desconto: number; tipo: string | null; entrega: number; resgate: number };
+/** O último desconto gravado no pedido (pedido_desconto), com quem autorizou e a versão do convênio. */
+type DescontoGravado = {
+  tipo: string;
+  porcento: number | null;
+  valor: number | null;
+  itens: { itemId: number; quantidade: number }[] | null;
+  motivo: string;
+  autorizou: string;
+  convenio_id: number | null;
+  versao: number | null;
+  empresa: string | null;
+  quem_paga: "pessoa" | "empresa" | null;
+  pessoa_id: number | null;
+  em: Date;
+};
+type ClubeDaMesaNoItem = { item: number; centavos: number };
+
+/** Tudo o que a conta lê do banco. A conta sai disto pela regra única (`montarConta`), lido um a um ou em lote. */
+type LidoDaConta = {
+  pedido: PedidoDaConta;
+  /** Linhas recém-lidas: `montarConta` marca nelas o prêmio e o desconto do Clube. */
+  linhas: LinhaDaConta[];
+  online: OnlineDaConta | undefined;
+  /** Os itens dos prêmios do Clube trocados na comanda que valem (sem os desfeitos). */
+  premios: number[];
+  /** O desconto do Clube pelo app na mesa, item por item, calculado pelo banco (clube_mesa_descontos). */
+  clubeDaMesa: ClubeDaMesaNoItem[];
+  descontoGravado: DescontoGravado | undefined;
+  pessoaDoConvenio: string | null;
+  pagamentos: PagamentoDaConta[];
+  naoEnviados: number;
+  contaPedidaEm: Date | null;
+  divisao: RegraDeDivisao[] | null;
+  mesas: Map<string, string>;
+  quitada: boolean;
+  entregue: boolean;
+};
+
+/**
+ * As linhas da conta: os itens enviados (rodada enviada, com o preço gravado no envio), menos o que foi cancelado depois.
+ * O mesmo SELECT para um pedido e para vários (só o filtro dos pedidos muda). Os cancelamentos são somados item por item
+ * (LATERAL, pelo índice), nunca a tabela inteira da história da loja.
+ */
+const COLUNAS_DAS_LINHAS = sql`i.id, i.produto_id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente, pr.categoria_id AS categoria`;
+const ORIGEM_DAS_LINHAS = sql`pedido_item i
+  JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
+  JOIN produto pr ON pr.id = i.produto_id
+  LEFT JOIN LATERAL (SELECT sum(x.quantidade) AS q FROM pedido_item_cancelamento x WHERE x.pedido_item_id = i.id) c ON true`;
+const LINHA_VALE = sql`i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0`;
+
+/** A linha como a conta mostra (o número do produto fica de fora: `contaEProdutos`). */
+const linhaDaConta = (l: LinhaLida): LinhaDaConta => ({
+  itemId: l.id,
+  produto: l.produto,
+  quantidade: l.qtd,
+  unitarioCentavos: l.unitario,
+  totalCentavos: l.unitario * l.qtd,
+  cliente: l.cliente,
+  categoriaId: l.categoria,
+});
+
+/**
+ * A regra da conta, num lugar só (a conta de um pedido e o painel do caixa em lote usam esta): em centavos, os itens
+ * enviados, menos o desconto, mais a taxa de serviço sobre o que sobra e a taxa de entrega do pedido online; o que foi pago
+ * (sem os estornados) e quem paga quanto.
+ */
+function montarConta(l: LidoDaConta): ContaNoCaixa {
+  const { pedido: p, linhas, online, pagamentos } = l;
+  const itensCentavos = linhas.reduce((t, x) => t + x.totalCentavos, 0);
+  // Pedido online (E27, decisão 0057): o desconto e a taxa de entrega são os gravados no "Pagar" (os do valor pago). Antes
+  // da liberação (nada enviado), a conta é zero.
   // A troca por prêmio do Clube (parte 4 da 0072): o prêmio é item da conta, no preço do cardápio, e os pontos o cobrem
   // inteiro; na conta (e na nota, como os outros descontos da loja online, H19) entra como desconto junto do outro.
-  const motivoOnline = (o: { desconto: number; tipo: string | null; resgate: number }) =>
+  const motivoOnline = (o: OnlineDaConta) =>
     [
       ...(o.desconto > 0 ? [o.tipo === "convenio" ? "Convênio de empresa (loja online)" : o.tipo === "clube" ? "Clube E-MOTION (loja online)" : o.tipo === "presente" ? "Presente do Clube E-MOTION (loja online)" : "Desconto de funcionário (loja online)"] : []),
       ...(o.resgate > 0 ? ["Prêmio do Clube E-MOTION (pontos)"] : []),
@@ -159,11 +264,11 @@ export async function calcularConta(
   // A troca de pontos na comanda (Clube, parte 5b da 0072): o prêmio é item da conta, no preço do cardápio do envio, e os
   // pontos o cobrem inteiro; na conta (e na nota, como na loja online, H19) entra como desconto. Não soma com outro desconto
   // (H100: o banco recusa um e outro).
-  const premioCentavos = online ? 0 : await premiosNaConta(db, pedidoId, linhas);
+  const premioCentavos = online ? 0 : marcarPremios(linhas, l.premios);
   // O desconto do Clube pelo app na mesa (parte 5e da 0072): item por item, só nos itens de cada membro, calculado pelo banco
-  // (clube_mesa_descontos, a regra única) e só quando o caixa não lançou outro desconto (H173: o do caixa, maior ou igual,
-  // substitui). Soma com o prêmio, como na loja online. Na divisão, cada linha vai já com o desconto dela (RC-20 §5b).
-  const clubeDaMesaCentavos = online ? 0 : await descontoDoClubeDaMesaNaConta(db, pedidoId, linhas);
+  // (clube_mesa_descontos, a regra única) e só quando o caixa não lançou outro desconto (H173: o do caixa só entra se for
+  // maior, e então substitui). Soma com o prêmio, como na loja online. Na divisão, cada linha vai já com o desconto dela (RC-20 §5b).
+  const clubeDaMesaCentavos = online ? 0 : marcarClubeDaMesa(linhas, l.clubeDaMesa);
   // M1 da revisão do PR 408: a linha do prêmio fica marcada; na divisão ela e o desconto dela saem da partilha.
   const desconto: DescontoDaConta | null = online
     ? itensCentavos > 0 && online.desconto + online.resgate > 0
@@ -176,12 +281,11 @@ export async function calcularConta(
           motivo: [...(clubeDaMesaCentavos > 0 ? [MOTIVO_DO_CLUBE_NA_MESA] : []), ...(premioCentavos > 0 ? ["Prêmio do Clube E-MOTION (pontos)"] : [])].join(" e "),
           autorizadoPor: "Clube E-MOTION",
         }
-      : await descontoAtual(db, pedidoId, linhas, itensCentavos, opcoes.semPessoaDoConvenio === true);
+      : descontoDoGravado(l.descontoGravado, l.pessoaDoConvenio, linhas, itensCentavos);
   const entregaCentavos = online && itensCentavos > 0 ? online.entrega : 0;
   const base = itensCentavos - (desconto?.centavos ?? 0);
   const servicoCentavos = parteEmCentavos(base, p.servico_porcento);
   const totalCentavos = base + servicoCentavos + entregaCentavos;
-  const pagamentos = await pagamentosDoPedido(db, pedidoId);
   const pagoCentavos = pagamentos.filter((x) => !x.estorno).reduce((t, x) => t + x.valorCentavos, 0);
   if (desconto?.tipo === "convenio") {
     // O que ainda pode ir para a fatura da empresa: os itens do convênio com o desconto, menos o que já foi na fatura.
@@ -189,18 +293,10 @@ export async function calcularConta(
     desconto.convenio.faturaDisponivelCentavos =
       desconto.convenio.quemPaga === "empresa" ? Math.max(0, Math.min(desconto.convenio.elegivelCentavos - desconto.centavos - naFatura, totalCentavos - pagoCentavos)) : 0;
   }
-  const naoEnviados = Number(
-    (
-      await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
-        WHERE r.pedido_id = ${pedidoId} AND r.estado <> 'enviada' AND i.removido_em IS NULL`.execute(db)
-    ).rows[0]!.n,
-  );
-  const pedida = (await sql<{ em: Date }>`SELECT em FROM pedido_conta_pedida WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]?.em ?? null;
-  const divisao = await divisaoGravada(db, pedidoId);
-  const porPagador = partesPorPagador(linhas, divisao, desconto?.centavos ?? 0, servicoCentavos, pagamentos);
+  const porPagador = partesPorPagador(linhas, l.divisao, desconto?.centavos ?? 0, servicoCentavos, pagamentos);
   return {
-    pedidoId,
-    rotulo: rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome: p.nome, pedido_id: p.id }, await nomesDasMesas(db, p.unidade_id)),
+    pedidoId: p.id,
+    rotulo: rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome: p.nome, pedido_id: p.id }, l.mesas),
     linhas,
     itensCentavos,
     desconto,
@@ -212,16 +308,15 @@ export async function calcularConta(
     pagoCentavos,
     saldoCentavos: totalCentavos - pagoCentavos,
     pagamentos,
-    quitada: await contaQuitada(db, pedidoId),
-    entregue: await tudoEntregue(db, pedidoId),
-    naoEnviados,
+    quitada: l.quitada,
+    entregue: l.entregue,
+    naoEnviados: l.naoEnviados,
     fechado: p.fechado,
-    contaPedidaEm: pedida?.toISOString() ?? null,
+    contaPedidaEm: l.contaPedidaEm?.toISOString() ?? null,
     pagadores: porPagador.pagadores,
-    divisao,
+    divisao: l.divisao,
     pagoSemDonoCentavos: porPagador.semDono,
     divisaoParaRevisar: porPagador.revisar,
-    ...(opcoes.comNota ? { notaFiscal: await notaDoPedidoNoCaixa(db, pedidoId) } : {}),
   };
 }
 
@@ -234,21 +329,28 @@ async function divisaoGravada(db: Banco, pedidoId: number): Promise<RegraDeDivis
 }
 
 
-/** O valor dos prêmios do Clube trocados na comanda que estão na conta (o item enviado, menos o que foi cancelado). */
-async function premiosNaConta(db: Banco, pedidoId: number, linhas: LinhaDaConta[]): Promise<number> {
-  const itens = (
+/** Os itens dos prêmios do Clube trocados na comanda que valem (sem os desfeitos). */
+async function premiosDoPedido(db: Banco, pedidoId: number): Promise<number[]> {
+  return (
     await sql<{ id: number }>`SELECT ri.pedido_item_id AS id FROM clube_resgate_item ri WHERE ri.pedido_id = ${pedidoId}
       AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento m WHERE m.pedido_item_id = ri.pedido_item_id AND m.tipo = 'resgate_desfeito')`.execute(db)
   ).rows.map((x) => x.id);
+}
+
+/** O valor dos prêmios do Clube trocados na comanda que estão na conta (o item enviado, menos o que foi cancelado); marca cada linha. */
+function marcarPremios(linhas: LinhaDaConta[], itens: readonly number[]): number {
   for (const l of linhas) if (itens.includes(l.itemId)) l.premioDoClube = true;
   return linhas.filter((l) => l.premioDoClube).reduce((t, l) => t + l.totalCentavos, 0);
 }
 
+async function clubeDaMesaDoPedido(db: Banco, pedidoId: number): Promise<ClubeDaMesaNoItem[]> {
+  return (await sql<ClubeDaMesaNoItem>`SELECT pedido_item_id AS item, desconto_centavos AS centavos FROM clube_mesa_descontos(${pedidoId})`.execute(db)).rows;
+}
+
 /** O desconto do Clube pelo app na mesa nas linhas da conta (parte 5e da 0072): o do banco, item por item; marca cada linha. */
-async function descontoDoClubeDaMesaNaConta(db: Banco, pedidoId: number, linhas: LinhaDaConta[]): Promise<number> {
-  const r = await sql<{ item: number; centavos: number }>`SELECT pedido_item_id AS item, desconto_centavos AS centavos FROM clube_mesa_descontos(${pedidoId})`.execute(db);
-  if (!r.rows.length) return 0;
-  const porItem = new Map(r.rows.map((x) => [x.item, x.centavos]));
+function marcarClubeDaMesa(linhas: LinhaDaConta[], rows: readonly ClubeDaMesaNoItem[]): number {
+  if (!rows.length) return 0;
+  const porItem = new Map(rows.map((x) => [x.item, x.centavos]));
   let total = 0;
   for (const l of linhas) {
     const c = porItem.get(l.itemId);
@@ -358,37 +460,27 @@ async function itensDoConvenioNaNota(db: Banco, pedidoId: number, linhas: LinhaD
   });
 }
 
-async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number, semPessoa = false): Promise<DescontoDaConta | null> {
-  const d = (
-    await sql<{
-      tipo: string;
-      porcento: number | null;
-      valor: number | null;
-      itens: { itemId: number; quantidade: number }[] | null;
-      motivo: string;
-      autorizou: string;
-      convenio_id: number | null;
-      versao: number | null;
-      empresa: string | null;
-      quem_paga: "pessoa" | "empresa" | null;
-      pessoa_id: number | null;
-      em: Date;
-    }>`
-      SELECT d.tipo, d.porcento, d.valor_centavos AS valor, d.itens, d.motivo, u.nome AS autorizou,
-        cv.convenio_id, cv.versao, cv.empresa, cv.quem_paga, d.convenio_pessoa_id AS pessoa_id, d.em
-      FROM pedido_desconto d JOIN usuario u ON u.id = d.autorizado_por
-      LEFT JOIN convenio_versao cv ON cv.id = d.convenio_versao_id
-      WHERE d.pedido_id = ${pedidoId} ORDER BY d.id DESC LIMIT 1`.execute(db)
-  ).rows[0];
+/** O SELECT do desconto gravado (o mesmo para um pedido e, com DISTINCT ON, para vários). */
+const COLUNAS_DO_DESCONTO = sql`d.tipo, d.porcento, d.valor_centavos AS valor, d.itens, d.motivo, u.nome AS autorizou,
+  cv.convenio_id, cv.versao, cv.empresa, cv.quem_paga, d.convenio_pessoa_id AS pessoa_id, d.em`;
+const ORIGEM_DO_DESCONTO = sql`pedido_desconto d JOIN usuario u ON u.id = d.autorizado_por LEFT JOIN convenio_versao cv ON cv.id = d.convenio_versao_id`;
+
+async function descontoGravadoDoPedido(db: Banco, pedidoId: number): Promise<DescontoGravado | undefined> {
+  return (await sql<DescontoGravado>`SELECT ${COLUNAS_DO_DESCONTO} FROM ${ORIGEM_DO_DESCONTO} WHERE d.pedido_id = ${pedidoId} ORDER BY d.id DESC LIMIT 1`.execute(db)).rows[0];
+}
+
+/** O nome da pessoa do convênio quando ele entrou na conta (numa consulta à parte: a mesa, no papel da loja, não lê a lista). */
+async function pessoaDoConvenio(db: Banco, d: DescontoGravado): Promise<string | null> {
+  return (
+    (await sql<{ nome: string }>`SELECT pv.nome FROM convenio_pessoa_versao pv WHERE pv.pessoa_id = ${d.pessoa_id} AND pv.em <= ${d.em} ORDER BY pv.id DESC LIMIT 1`.execute(db)).rows[0]
+      ?.nome ?? null
+  );
+}
+
+/** O desconto do caixa (ou de funcionário, ou o convênio) gravado, sobre a conta de agora; "nenhum" ou nada: sem desconto. */
+function descontoDoGravado(d: DescontoGravado | undefined, pessoa: string | null, linhas: LinhaDaConta[], itens: number): DescontoDaConta | null {
   if (!d || d.tipo === "nenhum") return null;
   if (d.tipo === "convenio") {
-    // O nome da pessoa numa consulta à parte (a mesa, no papel da loja, não lê a lista do convênio).
-    const pessoa = semPessoa
-      ? null
-      : ((
-          await sql<{ nome: string }>`
-            SELECT pv.nome FROM convenio_pessoa_versao pv WHERE pv.pessoa_id = ${d.pessoa_id} AND pv.em <= ${d.em} ORDER BY pv.id DESC LIMIT 1`.execute(db)
-        ).rows[0]?.nome ?? null);
     // Convênio (decisão 0047): só sobre os itens que valiam quando entrou (item cancelado depois deixa de contar).
     let elegivel = 0;
     for (const x of d.itens ?? []) {
@@ -438,48 +530,51 @@ function montarDesconto(
   return { tipo, itens: v.itens ?? [], centavos: Math.min(itens, c), motivo: motivoTexto, autorizadoPor };
 }
 
+type PagamentoLido = {
+  id: number;
+  forma: FormaDePagamento;
+  bandeira: string | null;
+  comprovante: string | null;
+  valor: number;
+  recebido: number | null;
+  por: string;
+  em: Date;
+  e_motivo: string | null;
+  e_autorizou: string | null;
+  e_por: string | null;
+  e_em: Date | null;
+  pagador: string | null;
+  pix_cobranca_id: number | null;
+  loja_pagamento_id: number | null;
+};
+/** Os pagamentos da conta, com o estorno de cada um (o mesmo SELECT para um pedido e para vários). */
+const COLUNAS_DOS_PAGAMENTOS = sql`p.id, p.forma, p.pix_cobranca_id, p.loja_pagamento_id, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
+  coalesce(u.nome, CASE WHEN p.loja_pagamento_id IS NOT NULL THEN ${AUTOR_DO_PAGAMENTO_ONLINE}
+    WHEN p.loja_pedido_id IS NOT NULL THEN ${AUTOR_DA_FATURA_ONLINE} ELSE ${AUTOR_DO_PROVEDOR_PIX} END) AS por, p.em, p.pagador,
+  e.motivo AS e_motivo, ua.nome AS e_autorizou, ue.nome AS e_por, e.em AS e_em`;
+// Sem pessoa: o Pago veio do provedor Pix (decisão 0043), da loja online (0057) ou é a fatura da empresa lançada pela loja
+// online (0059).
+const ORIGEM_DOS_PAGAMENTOS = sql`pedido_pagamento p LEFT JOIN usuario u ON u.id = p.por
+  LEFT JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id
+  LEFT JOIN usuario ua ON ua.id = e.autorizado_por
+  LEFT JOIN usuario ue ON ue.id = e.por`;
+
+const pagamentoDaConta = (x: PagamentoLido): PagamentoDaConta => ({
+  id: x.id,
+  forma: x.forma,
+  bandeira: x.bandeira,
+  comprovante: x.comprovante,
+  valorCentavos: x.valor,
+  trocoCentavos: x.recebido === null ? 0 : x.recebido - x.valor,
+  por: x.por,
+  em: x.em.toISOString(),
+  estorno: x.e_em ? { motivo: x.e_motivo!, autorizadoPor: x.e_autorizou!, por: x.e_por!, em: x.e_em.toISOString() } : null,
+  pagador: x.pagador,
+  ...(x.pix_cobranca_id === null && x.loja_pagamento_id === null ? {} : { doBanco: true }),
+});
+
 async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<PagamentoDaConta[]> {
-  const r = await sql<{
-    id: number;
-    forma: FormaDePagamento;
-    bandeira: string | null;
-    comprovante: string | null;
-    valor: number;
-    recebido: number | null;
-    por: string;
-    em: Date;
-    e_motivo: string | null;
-    e_autorizou: string | null;
-    e_por: string | null;
-    e_em: Date | null;
-    pagador: string | null;
-    pix_cobranca_id: number | null;
-    loja_pagamento_id: number | null;
-  }>`
-    SELECT p.id, p.forma, p.pix_cobranca_id, p.loja_pagamento_id, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
-      coalesce(u.nome, CASE WHEN p.loja_pagamento_id IS NOT NULL THEN ${AUTOR_DO_PAGAMENTO_ONLINE}
-        WHEN p.loja_pedido_id IS NOT NULL THEN ${AUTOR_DA_FATURA_ONLINE} ELSE ${AUTOR_DO_PROVEDOR_PIX} END) AS por, p.em, p.pagador,
-      e.motivo AS e_motivo, ua.nome AS e_autorizou, ue.nome AS e_por, e.em AS e_em
-    -- Sem pessoa: o Pago veio do provedor Pix (decisão 0043), da loja online (0057) ou é a fatura da empresa lançada pela loja
-    -- online (0059).
-    FROM pedido_pagamento p LEFT JOIN usuario u ON u.id = p.por
-    LEFT JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id
-    LEFT JOIN usuario ua ON ua.id = e.autorizado_por
-    LEFT JOIN usuario ue ON ue.id = e.por
-    WHERE p.pedido_id = ${pedidoId} ORDER BY p.id`.execute(db);
-  return r.rows.map((x) => ({
-    id: x.id,
-    forma: x.forma,
-    bandeira: x.bandeira,
-    comprovante: x.comprovante,
-    valorCentavos: x.valor,
-    trocoCentavos: x.recebido === null ? 0 : x.recebido - x.valor,
-    por: x.por,
-    em: x.em.toISOString(),
-    estorno: x.e_em ? { motivo: x.e_motivo!, autorizadoPor: x.e_autorizou!, por: x.e_por!, em: x.e_em.toISOString() } : null,
-    pagador: x.pagador,
-    ...(x.pix_cobranca_id === null && x.loja_pagamento_id === null ? {} : { doBanco: true }),
-  }));
+  return (await sql<PagamentoLido>`SELECT ${COLUNAS_DOS_PAGAMENTOS} FROM ${ORIGEM_DOS_PAGAMENTOS} WHERE p.pedido_id = ${pedidoId} ORDER BY p.id`.execute(db)).rows.map(pagamentoDaConta);
 }
 
 /** Toda parte enviada que ainda tem item valendo já foi entregue (marcada ou pelas retiradas). */
@@ -487,19 +582,25 @@ async function tudoEntregue(db: Banco, pedidoId: number): Promise<boolean> {
   // Pedido de entrega da loja online (E29, decisão 0073, H3): o Entregue é o do motoboy, na porta do cliente. O Entregue do
   // atendente nesse pedido quer dizer "levei ao caixa" e não fecha nada.
   const entrega = (
-    await sql<{ entrega: boolean; entregue: boolean }>`
+    await sql<EntregaOnline>`
       SELECT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = ${pedidoId} AND o.receber = 'entrega') AS entrega,
         EXISTS (SELECT 1 FROM entrega e JOIN entrega_evento x ON x.entrega_id = e.id AND x.tipo = 'entregue' WHERE e.pedido_id = ${pedidoId}) AS entregue`.execute(db)
   ).rows[0]!;
   if (entrega.entrega) return entrega.entregue;
-  const comItem = (
-    await sql<{ id: number }>`
-      SELECT DISTINCT r.id FROM pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id
-      WHERE r.pedido_id = ${pedidoId} AND r.estado = 'enviada' AND i.unitario_centavos IS NOT NULL
-        AND i.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)`.execute(db)
-  ).rows.map((x) => x.id);
+  const comItem = (await sql<{ id: number }>`SELECT DISTINCT r.id FROM ${RODADAS_COM_ITEM} WHERE r.pedido_id = ${pedidoId} AND ${RODADA_COM_ITEM}`.execute(db)).rows.map((x) => x.id);
+  return entregueDe(entrega, comItem, comItem.length === 0 ? new Map() : await entregasDoPedido(db, pedidoId));
+}
+
+type EntregaOnline = { entrega: boolean; entregue: boolean };
+/** As rodadas enviadas que ainda têm item valendo (o mesmo para um pedido e para vários). */
+const RODADAS_COM_ITEM = sql`pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id`;
+const RODADA_COM_ITEM = sql`r.estado = 'enviada' AND i.unitario_centavos IS NOT NULL
+  AND i.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)`;
+
+/** A regra do Entregue: o pedido de entrega, pelo motoboy; os outros, toda rodada com item valendo entregue (nenhuma: sim). */
+function entregueDe(entrega: EntregaOnline, comItem: readonly number[], entregas: ReadonlyMap<number, EntregaDaRodada>): boolean {
+  if (entrega.entrega) return entrega.entregue;
   if (comItem.length === 0) return true;
-  const entregas = await entregasDoPedido(db, pedidoId);
   return comItem.every((r) => entregas.get(r)?.entregue === true);
 }
 
@@ -513,28 +614,204 @@ export async function verConta(db: Banco, ator: Ator | null, dados: unknown): Pr
 }
 
 /**
+ * As contas de vários pedidos de uma vez (o painel do caixa; G4 do teste de carga de 25/12/2026): as mesmas de
+ * `calcularConta`, campo a campo e centavo a centavo (a mesma regra, `montarConta`, e os mesmos SELECTs, só que para a lista),
+ * em umas 16 consultas, quantos forem os pedidos. Sem a nota fiscal e sempre com o nome da pessoa do convênio (o caixa, na
+ * gestão). Pedido que não existe fica fora do resultado. O teste caixa-painel-lote confere contra `calcularConta`.
+ */
+export async function calcularContas(db: Banco, pedidoIds: readonly number[]): Promise<Map<number, ContaNoCaixa>> {
+  if (pedidoIds.length === 0) return new Map();
+  return numaFotoSo(db, async (foto) => (await contasEmLote(foto, pedidoIds)).contas);
+}
+
+/**
+ * Lê tudo numa foto só do banco (REPEATABLE READ, só leitura): as ~16 consultas do lote veem o mesmo momento, e um
+ * pagamento gravado no meio não aparece numa consulta e falta na outra. Dentro de uma transação de quem chama, usa a dela.
+ */
+function numaFotoSo<T>(db: Banco, fn: (foto: Banco) => Promise<T>): Promise<T> {
+  if (db.isTransaction) return fn(db);
+  return db.transaction().setIsolationLevel("repeatable read").setAccessMode("read only").execute(fn);
+}
+
+/** Agrupa as linhas lidas pelo pedido, na ordem em que vieram. */
+function porPedido<T extends { pedido: number }>(rows: readonly T[]): Map<number, T[]> {
+  const m = new Map<number, T[]>();
+  for (const r of rows) {
+    const l = m.get(r.pedido);
+    if (l) l.push(r);
+    else m.set(r.pedido, [r]);
+  }
+  return m;
+}
+
+async function contasEmLote(db: Banco, pedidoIds: readonly number[]): Promise<{ contas: Map<number, ContaNoCaixa>; entregas: Map<number, Map<number, EntregaDaRodada>> }> {
+  const ids = [...new Set(pedidoIds)];
+  if (ids.length === 0) return { contas: new Map(), entregas: new Map() };
+  const lista = sql`ANY(${ids}::int[])`;
+  const pedidos = (
+    await sql<PedidoDaConta>`
+      SELECT p.id, p.unidade_id, p.tipo, p.mesa, p.nome, p.servico_porcento,
+        EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AS fechado
+      FROM pedido p WHERE p.id = ${lista}`.execute(db)
+  ).rows;
+  const linhas = porPedido(
+    (await sql<LinhaLida & { pedido: number }>`SELECT r.pedido_id AS pedido, ${COLUNAS_DAS_LINHAS} FROM ${ORIGEM_DAS_LINHAS}
+      WHERE r.pedido_id = ${lista} AND ${LINHA_VALE} ORDER BY r.pedido_id, r.numero, i.id`.execute(db)).rows,
+  );
+  const online = new Map(
+    (
+      await sql<OnlineDaConta & { pedido: number }>`
+        SELECT pedido_id AS pedido, desconto_centavos AS desconto, desconto_tipo AS tipo, taxa_entrega_centavos AS entrega, resgate_centavos AS resgate
+        FROM loja_pedido WHERE pedido_id = ${lista}`.execute(db)
+    ).rows.map((o) => [o.pedido, o]),
+  );
+  // O Clube e o desconto do caixa: só os pedidos que não são online (como em calcularConta).
+  const daLoja = ids.filter((x) => !online.has(x));
+  const premios = porPedido(
+    daLoja.length === 0
+      ? []
+      : (
+          await sql<{ pedido: number; id: number }>`SELECT ri.pedido_id AS pedido, ri.pedido_item_id AS id FROM clube_resgate_item ri WHERE ri.pedido_id = ANY(${daLoja}::int[])
+            AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento m WHERE m.pedido_item_id = ri.pedido_item_id AND m.tipo = 'resgate_desfeito')`.execute(db)
+        ).rows,
+  );
+  // A regra do Clube na mesa é a do banco (clube_mesa_descontos), pedido por pedido, numa consulta só.
+  const clubeDaMesa = porPedido(
+    daLoja.length === 0
+      ? []
+      : (
+          await sql<ClubeDaMesaNoItem & { pedido: number }>`SELECT x.id AS pedido, d.pedido_item_id AS item, d.desconto_centavos AS centavos
+            FROM unnest(${daLoja}::int[]) AS x(id) CROSS JOIN LATERAL clube_mesa_descontos(x.id) d`.execute(db)
+        ).rows,
+  );
+  const descontos = new Map(
+    (daLoja.length === 0
+      ? []
+      : (
+          await sql<DescontoGravado & { pedido: number }>`SELECT DISTINCT ON (d.pedido_id) d.pedido_id AS pedido, ${COLUNAS_DO_DESCONTO} FROM ${ORIGEM_DO_DESCONTO}
+            WHERE d.pedido_id = ANY(${daLoja}::int[]) ORDER BY d.pedido_id, d.id DESC`.execute(db)
+        ).rows
+    ).map((d) => [d.pedido, d]),
+  );
+  // O nome da pessoa de cada convênio, com a mesma comparação de horário de pessoaDoConvenio (o horário do desconto vai
+  // como parâmetro, igual ao de um pedido só).
+  const convenios = [...descontos.values()].filter((d) => d.tipo === "convenio");
+  const pessoas = new Map<number, string | null>();
+  if (convenios.length > 0) {
+    const r = await sql<{ ordem: string; nome: string | null }>`
+      SELECT x.ordem::text AS ordem,
+        (SELECT pv.nome FROM convenio_pessoa_versao pv WHERE pv.pessoa_id = x.pessoa AND pv.em <= x.em ORDER BY pv.id DESC LIMIT 1) AS nome
+      FROM unnest(${convenios.map((d) => d.pessoa_id)}::int[], ${convenios.map((d) => d.em)}::timestamptz[]) WITH ORDINALITY AS x(pessoa, em, ordem)`.execute(db);
+    for (const x of r.rows) pessoas.set(convenios[Number(x.ordem) - 1]!.pedido, x.nome);
+  }
+  const pagamentos = porPedido(
+    (await sql<PagamentoLido & { pedido: number }>`SELECT p.pedido_id AS pedido, ${COLUNAS_DOS_PAGAMENTOS} FROM ${ORIGEM_DOS_PAGAMENTOS}
+      WHERE p.pedido_id = ${lista} ORDER BY p.pedido_id, p.id`.execute(db)).rows,
+  );
+  const naoEnviados = new Map(
+    (
+      await sql<{ pedido: number; n: string }>`SELECT r.pedido_id AS pedido, count(*)::text AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+        WHERE r.pedido_id = ${lista} AND r.estado <> 'enviada' AND i.removido_em IS NULL GROUP BY r.pedido_id`.execute(db)
+    ).rows.map((x) => [x.pedido, Number(x.n)]),
+  );
+  const pedidas = new Map(
+    (await sql<{ pedido: number; em: Date }>`SELECT DISTINCT ON (pedido_id) pedido_id AS pedido, em FROM pedido_conta_pedida WHERE pedido_id = ${lista} ORDER BY pedido_id, id DESC`.execute(db)).rows.map(
+      (x) => [x.pedido, x.em],
+    ),
+  );
+  const divisoes = (await sql<{ pedido: number; id: number }>`SELECT DISTINCT ON (pedido_id) pedido_id AS pedido, id FROM pedido_divisao WHERE pedido_id = ${lista} ORDER BY pedido_id, id DESC`.execute(db)).rows;
+  const regras = new Map<number, RegraDeDivisao[]>(divisoes.map((d) => [d.pedido, []]));
+  if (divisoes.length > 0) {
+    const pedidoDaDivisao = new Map(divisoes.map((d) => [d.id, d.pedido]));
+    const r = await sql<{ divisao: number; item: number | null; modo: RegraDeDivisao["modo"]; pagadores: string[]; pesos: number[] | null }>`
+      SELECT divisao_id AS divisao, pedido_item_id AS item, modo, pagadores, pesos FROM pedido_divisao_regra WHERE divisao_id = ANY(${divisoes.map((d) => d.id)}::int[]) ORDER BY id`.execute(db);
+    for (const x of r.rows) regras.get(pedidoDaDivisao.get(x.divisao)!)!.push({ itemId: x.item, modo: x.modo, pagadores: x.pagadores, pesos: x.pesos });
+  }
+  const mesas = new Map<number, Map<string, string>>();
+  for (const u of new Set(pedidos.map((p) => p.unidade_id))) mesas.set(u, await nomesDasMesas(db, u));
+  const quitadas = new Set(
+    (
+      await sql<{ pedido: number; tipo: string }>`SELECT DISTINCT ON (pedido_id) pedido_id AS pedido, tipo FROM pedido_conta_evento WHERE pedido_id = ${lista} ORDER BY pedido_id, id DESC`.execute(db)
+    ).rows
+      .filter((x) => x.tipo === "quitada")
+      .map((x) => x.pedido),
+  );
+  const entregaOnline = new Map(
+    (
+      await sql<EntregaOnline & { pedido: number }>`
+        SELECT x.id AS pedido, EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = x.id AND o.receber = 'entrega') AS entrega,
+          EXISTS (SELECT 1 FROM entrega e JOIN entrega_evento ev ON ev.entrega_id = e.id AND ev.tipo = 'entregue' WHERE e.pedido_id = x.id) AS entregue
+        FROM unnest(${ids}::int[]) AS x(id)`.execute(db)
+    ).rows.map((x) => [x.pedido, x]),
+  );
+  const comItem = porPedido((await sql<{ pedido: number; id: number }>`SELECT DISTINCT r.pedido_id AS pedido, r.id FROM ${RODADAS_COM_ITEM} WHERE r.pedido_id = ${lista} AND ${RODADA_COM_ITEM}`.execute(db)).rows);
+  const entregas = await entregasDosPedidos(db, ids);
+  const contas = new Map<number, ContaNoCaixa>();
+  for (const p of pedidos) {
+    const sem = new Map<number, EntregaDaRodada>();
+    contas.set(
+      p.id,
+      montarConta({
+        pedido: p,
+        linhas: (linhas.get(p.id) ?? []).map(linhaDaConta),
+        online: online.get(p.id),
+        premios: (premios.get(p.id) ?? []).map((x) => x.id),
+        clubeDaMesa: clubeDaMesa.get(p.id) ?? [],
+        descontoGravado: descontos.get(p.id),
+        pessoaDoConvenio: pessoas.get(p.id) ?? null,
+        pagamentos: (pagamentos.get(p.id) ?? []).map(pagamentoDaConta),
+        naoEnviados: naoEnviados.get(p.id) ?? 0,
+        contaPedidaEm: pedidas.get(p.id) ?? null,
+        divisao: regras.get(p.id) ?? null,
+        mesas: mesas.get(p.unidade_id)!,
+        quitada: quitadas.has(p.id),
+        entregue: entregueDe(entregaOnline.get(p.id)!, (comItem.get(p.id) ?? []).map((x) => x.id), entregas.get(p.id) ?? sem),
+      }),
+    );
+  }
+  return { contas, entregas };
+}
+
+/**
  * Painel de contas do caixa (RC-13 §2): pedidos abertos da loja com a situação. Os que esperam
  * pagamento há mais tempo vêm primeiro; depois os em atendimento.
+ * As contas vêm todas de uma vez (`contasEmLote`, G4): umas 16 consultas, com 1 ou com 300 contas abertas, numa foto só do
+ * banco (REPEATABLE READ, só leitura).
  */
 export async function painelDeContas(db: Banco, ator: Ator | null): Promise<ContaNoPainel[]> {
   const quem = await daUnidade(db, ator, "caixa.operar");
-  const abertos = (
-    await sql<{ id: number; tipo: "mesa" | "balcao" | "retirada"; aberto_em: Date }>`
-      SELECT p.id, p.tipo, p.aberto_em FROM pedido p
-      WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
-        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
-        AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
-        -- O pedido do totem (canal loja, decisão 0066) é pago antes, pelo provedor: o caixa não o recebe, como o online.
-        AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
-      ORDER BY p.id LIMIT 300`.execute(db)
-  ).rows;
+  // Os pedidos abertos e as contas deles na mesma foto do banco; o fechamento (abaixo) fica fora, na transação dele.
+  const { abertos, lote } = await numaFotoSo(db, async (foto) => {
+    const abertos = (
+      await sql<{ id: number; tipo: "mesa" | "balcao" | "retirada"; aberto_em: Date }>`
+        SELECT p.id, p.tipo, p.aberto_em FROM pedido p
+        WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
+          AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
+          AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
+          -- O pedido do totem (canal loja, decisão 0066) é pago antes, pelo provedor: o caixa não o recebe, como o online.
+          AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
+        ORDER BY p.id LIMIT 300`.execute(foto)
+    ).rows;
+    return {
+      abertos,
+      lote: await contasEmLote(
+        foto,
+        abertos.map((a) => a.id),
+      ),
+    };
+  });
   const saida: ContaNoPainel[] = [];
   for (const a of abertos) {
-    let c = await calcularConta(db, a.id);
-    // Pago e entregue que ficou aberto (queda entre gravar e fechar): fecha agora.
-    if (c.quitada && c.entregue && (await tentarFecharPedido(db, a.id, quem.usuarioId, "pagamento.marcar_pago"))) continue;
-    if (c.quitada && c.entregue) c = await calcularConta(db, a.id);
-    const entregueEm = c.entregue ? await ultimaEntrega(db, a.id) : null;
+    let c = lote.contas.get(a.id);
+    if (!c) continue;
+    let entregueEm = c.entregue ? ultimaDasEntregas(lote.entregas.get(a.id)) : null;
+    if (c.quitada && c.entregue) {
+      // Pago e entregue que ficou aberto (queda entre gravar e fechar): fecha agora.
+      if (await tentarFecharPedido(db, a.id, quem.usuarioId, "pagamento.marcar_pago")) continue;
+      // Não fechou (mudou entre a leitura e o fechamento): a conta e a entrega lidas de novo, como antes.
+      c = await calcularConta(db, a.id);
+      entregueEm = c.entregue ? await ultimaEntrega(db, a.id) : null;
+    }
     const situacao = c.quitada ? "pago_aguardando_entrega" : c.contaPedidaEm ? "conta_pedida" : c.entregue ? "aguardando_pagamento" : "em_atendimento";
     const desde = situacao === "conta_pedida" ? c.contaPedidaEm : situacao === "aguardando_pagamento" ? entregueEm : null;
     saida.push({ pedidoId: a.id, rotulo: c.rotulo, tipo: a.tipo, situacao, totalCentavos: c.totalCentavos, saldoCentavos: c.saldoCentavos, abertoEm: a.aberto_em.toISOString(), esperandoDesde: desde });
@@ -546,8 +823,13 @@ export async function painelDeContas(db: Banco, ator: Ator | null): Promise<Cont
 }
 
 export async function ultimaEntrega(db: Banco, pedidoId: number): Promise<string | null> {
+  return ultimaDasEntregas(await entregasDoPedido(db, pedidoId));
+}
+
+/** A hora da última rodada entregue (nula: nenhuma). */
+function ultimaDasEntregas(entregas: ReadonlyMap<number, EntregaDaRodada> | undefined): string | null {
   let ultima: string | null = null;
-  for (const e of (await entregasDoPedido(db, pedidoId)).values()) if (e.entregueEm && (!ultima || e.entregueEm > ultima)) ultima = e.entregueEm;
+  for (const e of entregas?.values() ?? []) if (e.entregueEm && (!ultima || e.entregueEm > ultima)) ultima = e.entregueEm;
   return ultima;
 }
 
@@ -596,7 +878,11 @@ const esquemaReceber = z
       .transform((s) => s.trim())
       .pipe(z.string().regex(/^[0-9A-Za-z-]{4,40}$/, "Número do comprovante: de 4 a 40 letras ou números."))
       .optional(),
-    funcionario: z.object({ login: z.string(), senha: z.string() }, { error: "Identificação do funcionário inválida." }).strict().optional(),
+    // O financeiro digita também o código do celular (decisão 0041, item 9).
+    funcionario: z
+      .object({ login: z.string(), senha: z.string(), codigo: z.string().max(20, "Código do autenticador inválido.").optional() }, { error: "Identificação do funcionário inválida." })
+      .strict()
+      .optional(),
     pagador: z
       .string()
       .transform((v) => v.trim())
@@ -642,7 +928,9 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     return calcularConta(db, d.pedidoId);
   }
   const sessaoId = await sessaoDoCaixa(db, quem);
-  const funcionario = d.funcionario ? await identificarFuncionario(db, quem, d.funcionario, { operacao: "conta_funcionario", pedidoId: d.pedidoId }) : null;
+  const funcionario = d.funcionario
+    ? await identificarFuncionario(db, quem, { login: d.funcionario.login, senha: d.funcionario.senha }, { operacao: "conta_funcionario", pedidoId: d.pedidoId }, { codigo: d.funcionario.codigo })
+    : null;
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
     const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
@@ -897,7 +1185,11 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: `desconto_${d.tipo}`, pedidoId: d.pedidoId, porcento: d.porcento, valorCentavos: d.valorCentavos, itens: d.itens }, { tipo: "pedido", id: d.pedidoId });
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
-    if ((await sql`SELECT 1 FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;
+    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    if (junto) {
+      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      return;
+    }
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery: desconto é pelo próprio pedido online.");
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
@@ -918,8 +1210,8 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     // tirar, "Tirar o desconto" com motivo).
     if ((c.desconto?.tipo === "funcionario" || c.desconto?.tipo === "convenio") && d.tipo !== "nenhum" && novo < c.desconto.centavos)
       throw new ErroDeRegra("conflito", `O desconto ${c.desconto.tipo === "funcionario" ? "de funcionário" : "do convênio"} (${reais(c.desconto.centavos)}) é maior: vale o maior, fica o atual.`);
-    // O desconto do Clube pelo app na mesa (parte 5e da 0072, H173): não soma; o do caixa só entra se for maior ou igual (e
-    // então substitui o do Clube na conta inteira; "Tirar o desconto" devolve o do Clube).
+    // O desconto do Clube pelo app na mesa (parte 5e da 0072, H173): não soma; o do caixa só entra se for maior (no
+    // empate, recusa) e então substitui o do Clube na conta inteira; "Tirar o desconto" devolve o do Clube.
     if ((c.clubeDaMesaCentavos ?? 0) > 0 && d.tipo !== "nenhum" && novo <= c.clubeDaMesaCentavos!)
       throw new ErroDeRegra("conflito", clubeDaMesaEhMaior(c.clubeDaMesaCentavos!));
     const base = c.itensCentavos - novo;
@@ -1012,15 +1304,18 @@ export const FUNCIONARIO_SEM_DESCONTO = (nome: string) =>
  * controle de tentativas). Precisa estar ativo, com cargo vigente na empresa, e não ser o operador do
  * caixa (ninguém aplica na própria compra: outro caixa lança).
  * Desconto de funcionário (decisão 0062): quem decide é a chave "Desconto de funcionário" do cadastro, para todos os
- * cargos (a regra única do banco). Sócios e administrador têm segundo fator: a senha sozinha não basta (decisão 0041,
- * item 6), então digitam também o código do aplicativo autenticador. A conta de funcionário continua sem eles.
+ * cargos (a regra única do banco). Quem tem segundo fator digita também o código do aplicativo autenticador: a senha
+ * sozinha não basta (decisão 0041, item 6).
+ * Conta de funcionário: o financeiro usa com a senha e o código (decisão 0041, item 9); sócios, administrador e
+ * programador continuam sem ela.
+ * O contador (mesmo com outro cargo junto, de dado antigo) não tem nem um nem outro: é de empresa terceirizada (item 9).
  */
 export async function identificarFuncionario(
   db: Banco,
   quem: Ator & { unidadeId: number },
   dados: unknown,
   contexto: Record<string, unknown>,
-  opcoes: { desconto?: { codigo: string | undefined } } = {},
+  opcoes: { desconto?: { codigo: string | undefined }; codigo?: string | undefined } = {},
 ): Promise<{ id: number; nome: string }> {
   let u: { id: number; nome: string };
   try {
@@ -1032,20 +1327,28 @@ export async function identificarFuncionario(
   if (u.id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "Ninguém aplica na própria compra: chame outro caixa para lançar.");
   const cargos = await cargosVigentes(db, u.id);
   if (cargos.length === 0) throw new ErroDeRegra("sem_permissao", "Funcionário sem cargo ativo: o desconto e a conta não valem.");
+  const cods = cargos.map((c) => c.cargo);
+  if (ehContadorExterno(cods)) {
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.operar", resultado: "recusado", alvoTipo: "usuario", alvoId: u.id, detalhes: { ...contexto, motivo: "contador_externo" }, ip: quem.ip });
+    throw new ErroDeRegra("sem_permissao", CONTADOR_NAO_E_FUNCIONARIO(u.nome));
+  }
   if (opcoes.desconto) {
     if (!(await temDescontoDeFuncionario(db, u.id))) {
       await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.operar", resultado: "recusado", alvoTipo: "usuario", alvoId: u.id, detalhes: { ...contexto, motivo: "sem_desconto" }, ip: quem.ip });
       throw new ErroDeRegra("sem_permissao", FUNCIONARIO_SEM_DESCONTO(u.nome));
     }
     if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-      await conferirCodigoDoAutenticador(db, u.id, opcoes.desconto.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId });
+      await conferirCodigoDoAutenticador(db, u.id, opcoes.desconto.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId, quem: QUEM_DIGITA_O_CODIGO_NO_DESCONTO });
     return u;
   }
-  // Na conta de funcionário (não no desconto), quem entra com o código do celular (CARGOS_COM_SEGUNDO_FATOR) continua fora:
-  // a senha sozinha não basta para eles (decisão 0041, item 6). Desde 26/12/2026 isso inclui o financeiro e o contador
-  // (item 9); se eles devem usar a conta, é pergunta ao responsável (revisão do PR 473, M1): o comportamento não mudou.
-  if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-    throw new ErroDeRegra("sem_permissao", `Quem entra com segundo fator, o código do celular (${QUEM_TEM_SEGUNDO_FATOR}), ainda não usa a conta de funcionário (a senha sozinha não basta).`);
+  // Na conta de funcionário, quem entra com o código do celular: o financeiro usa com a senha e o código (decisão 0041,
+  // item 9: "Ok quanto a 6 números do celular além da senha"); os outros cargos com segundo fator (sócios, administrador,
+  // programador) continuam sem a conta, mesmo se tiverem também o de financeiro.
+  if (exigeSegundoFator(cods)) {
+    if (cods.some((c) => exigeSegundoFator([c]) && !(CARGOS_DA_CONTA_COM_CODIGO as readonly string[]).includes(c)))
+      throw new ErroDeRegra("sem_permissao", `Quem entra com o código do celular como ${QUEM_NAO_USA_A_CONTA} ainda não usa a conta de funcionário.`);
+    await conferirCodigoDoAutenticador(db, u.id, opcoes.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId, quem: QUEM_DIGITA_O_CODIGO_NA_CONTA });
+  }
   return u;
 }
 

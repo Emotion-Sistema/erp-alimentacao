@@ -17,7 +17,7 @@ import { nomeDoMes, type ContaAReceber, type ContasAReceber as Dados } from "@er
 import { ExtratoDaConta } from "../caixa/funcionario/ExtratoDaConta";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
-import { formatarDataHora } from "../formatar";
+import { formatarDataHora, mesNaLoja } from "../formatar";
 import {
   AbasDeVisoes,
   achaNaBusca,
@@ -49,13 +49,12 @@ const validar = validadorDePreferencias(VISOES, PADRAO);
 const naVisao = (c: ContaAReceber, v: VisaoDasContas) =>
   v === "todos" || (v === "devem" && c.saldoCentavos > 0) || (v === "desligados" && c.desligado && c.saldoCentavos > 0) || (v === "acima" && c.acimaDoAviso);
 
-const mesAtual = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 function somarMeses(mes: string, n: number): string {
   const [a, m] = mes.split("-").map(Number) as [number, number];
   return new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 7);
 }
 /** Os últimos 12 meses para o chip (o atual é o "todos" do chip). */
-const MESES = () => Array.from({ length: 11 }, (_, i) => somarMeses(mesAtual(), -(i + 1)));
+const MESES = () => Array.from({ length: 11 }, (_, i) => somarMeses(mesNaLoja(), -(i + 1)));
 
 function Selos({ c }: { c: ContaAReceber }) {
   return (
@@ -181,7 +180,7 @@ export function ContasAReceber({ usuarioId }: { usuarioId: number }) {
             }
           >
             <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar funcionário" exemplo="Buscar, ex.: Ana" />
-            <ChipDeFiltro rotulo="Mês" todosTexto={`Este mês (${nomeDoMes(mesAtual())})`} opcoes={MESES().map((m) => ({ valor: m, texto: nomeDoMes(m) }))} valor={mes} aoMudar={setMes} />
+            <ChipDeFiltro rotulo="Mês" todosTexto={`Este mês (${nomeDoMes(mesNaLoja())})`} opcoes={MESES().map((m) => ({ valor: m, texto: nomeDoMes(m) }))} valor={mes} aoMudar={setMes} />
           </BarraDaLista>
           <AbasDeVisoes
             rotulo="Visões das contas"

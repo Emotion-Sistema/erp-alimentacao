@@ -7,9 +7,8 @@
  * - A revisão recebe só o que o cliente escolheu (produto, tamanho, adicionais, combo, quantidade, observação, forma de
  *   receber e endereço) e faz TODA a conta aqui: preço, adicionais, taxa do bairro, frete grátis, mínimo, horário,
  *   pausa, limite por faixa e previsão pela fila real (E16). Preço vindo do navegador é recusado (formato estrito).
- * - Nenhuma função daqui grava pedido, ticket, reserva ou estoque: o pedido online só entra no fluxo do RC-01 na E27,
- *   depois da confirmação autenticada do provedor de pagamento. "Pedir" é recusado enquanto o pagamento estiver
- *   desligado.
+ * - Nenhuma função daqui grava pedido, ticket, reserva ou estoque: quem grava é o "Pagar" (loja-pagamento.ts, E27), e o
+ *   pedido pago online só vai para a cozinha depois da confirmação autenticada do provedor (RC-01).
  * - A gestão (`delivery.configurar`) muda as regras e a área (bairros). Nada se apaga (RC-17): cada mudança é uma linha
  *   nova, com quem e quando, e vai para a auditoria. A pausa e os horários do delivery são os de sempre (decisão 0016).
  */
@@ -47,7 +46,7 @@ import {
   type LojaOnlineNaGestao,
   type RevisaoDoPedidoOnline,
 } from "./loja-online-comum";
-import { esquemaCliente, esquemaEndereco, esquemaItem, id, texto, validar } from "./loja-online-esquemas";
+import { esquemaCliente, esquemaEndereco, esquemaItem, id, texto } from "./loja-online-esquemas";
 import { detalheDoPreco } from "./pedidos-consulta";
 import { pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
@@ -55,6 +54,7 @@ import { contasDeClientes, descontoDaConta, type ConvenioNaCompra } from "./clie
 import { textoDosCentavos, type EscolhaDoItem } from "./produtos-comum";
 import { NA_ENTREGA_LIMITES } from "./entregas-na-entrega-comum";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./loja-online-comum";
 
@@ -176,8 +176,8 @@ async function situacaoDoDelivery(db: Banco, u: Unidade): Promise<{ aberta: bool
 }
 
 /**
- * Pedidos do delivery na faixa de horário de agora (os não cancelados): o que conta para o limite. Nesta etapa só o
- * atendente abre pedido do delivery; na E27 o pedido online pago também conta aqui.
+ * Pedidos do delivery na faixa de horário de agora (os não cancelados), do atendente e da loja online: o que conta
+ * para o limite.
  */
 export async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos: FaixaDeMinutos): Promise<{ pedidos: number; comecou: Date; acaba: Date }> {
   const r = (
@@ -714,10 +714,9 @@ export async function motivoSemPagarNaEntrega(
   const r = (
     await sql<{ feitos: number; aberto: boolean; suspensa: boolean }>`
       SELECT (SELECT count(*)::int FROM loja_pedido o JOIN pedido_fim f ON f.pedido_id = o.pedido_id AND f.situacao = 'fechado' WHERE o.conta_id = ${x.contaId}) AS feitos,
-        EXISTS (SELECT 1 FROM loja_pedido_na_entrega n JOIN loja_pedido o ON o.id = n.loja_pedido_id LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
-                WHERE (o.conta_id = ${x.contaId} OR k.telefone = (SELECT d.telefone FROM cliente_dados d WHERE d.conta_id = ${x.contaId}))
-                  AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id)) AS aberto,
-        loja_na_entrega_suspensa(${x.contaId}, (SELECT d.telefone FROM cliente_dados d WHERE d.conta_id = ${x.contaId})) AS suspensa`.execute(db)
+        -- O pedido aberto e a suspensão (pela conta e pelo telefone dela) vêm da função do banco, só como sim ou não: a loja não
+        -- lê o telefone da conta (Portão 3, M1).
+        e.aberto, e.suspensa FROM loja_na_entrega_da_conta(${x.contaId}) e`.execute(db)
   ).rows[0]!;
   // Um pedido para pagar na entrega não entregue ou cancelado suspende a conta e o telefone até um sócio liberar (revisão do PR
   // 414, M2, H74).

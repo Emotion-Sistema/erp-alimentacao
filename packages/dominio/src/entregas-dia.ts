@@ -18,16 +18,12 @@ import { sql, type Banco } from "@erp/banco";
 import { criarAviso } from "./avisos";
 import { MOTIVOS_DO_PROBLEMA, NOME_DO_PROBLEMA, PROBLEMA_REPETIDO_MIN, type MeuDia, type MotivoDoProblema, type RetiradaDoIfood } from "./entregas-comum";
 import { ErroDeRegra } from "./erros";
-import { primeiroNome } from "./loja-acompanhar-comum";
+import { pedidoNoTextoGravado } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar" | "entregas.proprias") {
   const quem = await exigir(db, ator, acao, { tipo: "entrega" });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
@@ -105,7 +101,8 @@ export async function problemaNaEntrega(db: Banco, ator: Ator | null, dados: unk
           INSERT INTO entrega_problema (entrega_id, motivo, observacao, chave, por)
           VALUES (${d.entregaId}, ${d.motivo}, ${d.observacao ?? null}, ${d.chave}::uuid, ${quem.usuarioId}) RETURNING id`.execute(trx)
       ).rows[0]!.id;
-      const cliente = primeiroNome((await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null) ?? `pedido ${e.pedido_id}`;
+      // O aviso fica gravado: o pedido, nunca o nome de quem pediu online (LGPD; revisão do PR 493, 2ª rodada).
+      const pedido = await pedidoNoTextoGravado(trx, e.pedido_id, (await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${e.pedido_id}`.execute(trx)).rows[0]?.nome ?? null);
       const motoboy = (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE id = ${quem.usuarioId}`.execute(trx)).rows[0]!.nome;
       const oQue = d.motivo === "outro" ? (d.observacao ?? NOME_DO_PROBLEMA.outro) : NOME_DO_PROBLEMA[d.motivo as MotivoDoProblema];
       await criarAviso(trx, {
@@ -113,7 +110,7 @@ export async function problemaNaEntrega(db: Banco, ator: Ator | null, dados: unk
         paraCargos: ["caixa", "supervisor"],
         tipo: "entrega.problema",
         prioridade: "urgente",
-        texto: `Problema na entrega de ${cliente} com ${motoboy}: ${oQue}. Ligue para o motoboy (veja em Motoboys).`,
+        texto: `Problema na entrega do ${pedido} com ${motoboy}: ${oQue}. Ligue para o motoboy (veja em Motoboys).`,
         dados: { pedidoId: e.pedido_id, entregaId: d.entregaId, problemaId: Number(id) },
       });
       return { problemaId: Number(id), avisou: true };

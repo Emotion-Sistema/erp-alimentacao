@@ -21,7 +21,8 @@ import type { PresenteDeDesconto } from "@erp/dominio/clube-presentes";
 import type { ChavesNaGestao, DisparoDaCampanha } from "@erp/dominio/clube-campanhas";
 import { horaValida } from "@erp/dominio/horarios";
 import { centavosDoTexto, textoDosCentavos } from "@erp/dominio/produtos";
-import { reaisDoCampo, TC } from "./textos";
+import { reaisNoCampo } from "../formatar";
+import { TC } from "./textos";
 
 export type PainelDoClube = {
   regras: RegrasDoClube;
@@ -74,7 +75,7 @@ export function formDoDesconto(r: RegrasDoClube): FormDoDesconto {
     teto:
       r.tetoDescontoCentavos === null
         ? ""
-        : reaisDoCampo(r.tetoDescontoCentavos),
+        : reaisNoCampo(r.tetoDescontoCentavos),
     dias: [1, 2, 3, 4, 5, 6, 7].map((dia) => {
       const h = r.horarios.find((x) => x.dia === dia);
       return {

@@ -220,6 +220,35 @@ describe("alertas de padrão", () => {
     await fecharCaixa(db, ator, { contado: {}, deixado: {}, chave: ch() });
   });
 
+  it("um item com erro não segura os outros da vigia: o erro sobe no fim, e o que falhou alerta na volta seguinte (uma vez)", async () => {
+    const { ator, terminalId } = await novoCaixa();
+    const sessao = (
+      await sql<{ id: number }>`INSERT INTO caixa_sessao (unidade_id, terminal_id, operador_id, aberta_em, fundo_centavos, fundo_detalhe, checklist, chave)
+        VALUES (${ator.unidadeId}, ${terminalId}, ${ator.usuarioId}, clock_timestamp() - interval '13 hours', 0, '{}', '[]', ${ch()}) RETURNING id`.execute(db)
+    ).rows[0]!.id;
+    const contas = [await pedidoEnviado(2100), await pedidoEnviado(2200), await pedidoEnviado(2300)];
+    for (const p of contas) await sql`INSERT INTO pedido_conta_pedida (pedido_id, por) VALUES (${p}, ${atendente.usuarioId})`.execute(db);
+    const doTeste = async () => [
+      (await alertas("caixa.caixa_aberto_demais", "sessaoId", String(sessao))).length,
+      ...(await Promise.all(contas.map(async (p) => (await alertas("caixa.conta_sem_pagar", "pedidoId", String(p))).length))),
+    ];
+    // Um gatilho só deste teste recusa o alerta do caixa (a 1ª busca) e o da conta mais nova (a 1ª da última busca).
+    await sql.raw(`CREATE FUNCTION teste_vigia_falha() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF (NEW.tipo, NEW.chave) IN (('caixa_aberto_demais', '${sessao}'), ('conta_sem_pagar', '${contas[2]}')) THEN RAISE EXCEPTION 'erro do teste'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER teste_vigia_falha BEFORE INSERT ON caixa_vigia_alerta FOR EACH ROW EXECUTE FUNCTION teste_vigia_falha();`).execute(db);
+    try {
+      await expect(vigiarCaixa(db, { minutosContaSemPagar: 0 })).rejects.toThrow(`2 itens com erro (os outros seguiram). O primeiro, caixa ${sessao}: erro do teste`);
+    } finally {
+      await sql`DROP FUNCTION teste_vigia_falha CASCADE`.execute(db);
+    }
+    expect(await doTeste()).toEqual([0, 1, 1, 0]);
+    await vigiarCaixa(db, { minutosContaSemPagar: 0 });
+    await vigiarCaixa(db, { minutosContaSemPagar: 0 });
+    expect(await doTeste()).toEqual([1, 1, 1, 1]);
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${contas}::int[]), 'cancelado', ${gerente.usuarioId} ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
+    await fecharCaixa(db, ator, { contado: {}, deixado: {}, chave: ch() });
+  });
+
   it("revisão das filas (PR 461): contas pedidas já pagas (esperando o Entregue) não tiram a vez da conta sem pagar mais antiga", async () => {
     const { ator } = await caixaAberto();
     const semPagar = await pedidoEnviado(1800);

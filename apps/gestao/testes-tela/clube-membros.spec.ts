@@ -153,9 +153,12 @@ test("Comandas do Clube: a hora, quem digitou, o desconto de funcionário, o val
   // Filtro por quem digitou: o caixa (só a sem pontos).
   await page.locator("button.lp-chip", { hasText: "Quem digitou" }).click();
   await page.getByRole("menuitemradio", { name: consultar("SELECT nome FROM usuario WHERE login = 'caixa'") }).click();
+  // Espera a consulta com o filtro chegar ao servidor: a lista some enquanto carrega, e "a paga sumiu" passa antes disso.
+  await expect
+    .poll(() => consultar("SELECT detalhes ->> 'porUsuarioId' FROM auditoria WHERE acao = 'clube.ver_membros' AND alvo_tipo = 'clube_comandas' ORDER BY id DESC LIMIT 1"))
+    .toBe(consultar("SELECT id FROM usuario WHERE login = 'caixa'"));
   await expect(semPontos).toBeVisible();
   await expect(paga).toHaveCount(0);
-  expect(consultar("SELECT detalhes ->> 'porUsuarioId' FROM auditoria WHERE acao = 'clube.ver_membros' AND alvo_tipo = 'clube_comandas' ORDER BY id DESC LIMIT 1")).toBe(consultar("SELECT id FROM usuario WHERE login = 'caixa'"));
   // A ficha do membro: a aba Comandas com o mesmo registro.
   await semPontos.getByRole("button", { name: `Abrir a ficha de Gil Tela ${S}` }).click();
   const ficha = page.getByTestId("ficha-do-membro");
@@ -167,7 +170,7 @@ test("Comandas do Clube: a hora, quem digitou, o desconto de funcionário, o val
   await expect(ficha.getByTestId("ficha-comandas")).toContainText("até 2 comandas por dia ganham pontos");
   await page.keyboard.press("Escape");
   // Outro dia: nada.
-  await page.getByLabel("Dia").fill("2001-02-03");
+  await page.getByLabel("Dia", { exact: true }).fill("2001-02-03");
   await expect(lista).toContainText("Nenhuma comanda com membro do Clube neste dia.");
 });
 

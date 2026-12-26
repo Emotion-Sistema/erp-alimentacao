@@ -6,61 +6,10 @@
  * entrada para conferir (ou um evento dela); e ida de novo.
  * Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { describe, expect, it } from "vitest";
+import { bancoDaMigracao } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0097_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
-const ida = async () => expect(await migrar(URL, calado)).toEqual(["0097", ...[...depois].reverse()]);
-const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
-  expect(await reverterUltima(URL, calado)).toBe("0097");
-};
-
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0097"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0097").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
+const { q, ida, volta } = bancoDaMigracao("0097");
 
 const NOVAS = [
   "clube_aniversario_inicio(date,date)",
@@ -128,8 +77,9 @@ describe("migração 0097: entradas no Clube para conferir e o aniversário na s
     expect(await tabelas()).toEqual([...TABELAS].sort());
     expect(await funcoesNovas()).toEqual([...NOVAS].sort());
     expect(await gatilhoSemReais()).toBe(1);
-    // Depois da ida, ninguém insere o membro nem o cadastro direto (só a função da entrada); a loja ainda corrige o cadastro.
-    expect((await permissoes()).filter((p) => p.endsWith("=true"))).toEqual(["erp_loja:clube_membro_dados:UPDATE=true"]);
+    // Depois da ida, ninguém insere o membro nem o cadastro direto (só a função da entrada). A ida passa também pela 0133
+    // (Portão 3, M1): a loja nem corrige o cadastro direto (só pelas funções da sessão).
+    expect((await permissoes()).filter((p) => p.endsWith("=true"))).toEqual([]);
     const ida1 = await definicoes();
     for (const f of TROCADAS) expect(ida1[f]).not.toBe(antes[f]);
     expect(await eventos()).toContain("clube_conferencia");

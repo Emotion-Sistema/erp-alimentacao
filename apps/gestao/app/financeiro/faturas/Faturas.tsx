@@ -28,7 +28,7 @@ import { novaChave } from "../../atendimento/acoes-do-pedido";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
 import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
 import { chamar } from "../../chamar";
-import { formatarDataHora } from "../../formatar";
+import { formatarDataHora, hojeNaLoja, mesNaLoja, reaisNoCampo } from "../../formatar";
 import {
   AbasDeVisoes,
   achaNaBusca,
@@ -67,13 +67,11 @@ const SELO: Record<SituacaoDaFatura, "ok" | "atencao" | "urgente" | "info" | "in
   paga: "ok",
   sem_valor: "inativo",
 };
-const hoje = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const mesAtual = () => hoje().slice(0, 7);
 function somarMeses(mes: string, n: number): string {
   const [a, m] = mes.split("-").map(Number) as [number, number];
   return new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 7);
 }
-const MESES = () => Array.from({ length: 11 }, (_, i) => somarMeses(mesAtual(), -(i + 1)));
+const MESES = () => Array.from({ length: 11 }, (_, i) => somarMeses(mesNaLoja(), -(i + 1)));
 const dataCurta = (d: string) => d.split("-").reverse().join("/");
 
 function Selo({ s }: { s: SituacaoDaFatura }) {
@@ -160,7 +158,7 @@ export function Faturas({ usuarioId }: { usuarioId: number }) {
         }
       >
         <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar empresa" exemplo="Buscar, ex.: Construtora" />
-        <ChipDeFiltro rotulo="Mês" todosTexto={`Este mês (${nomeDoMes(mesAtual())})`} opcoes={MESES().map((m) => ({ valor: m, texto: nomeDoMes(m) }))} valor={mes} aoMudar={setMes} />
+        <ChipDeFiltro rotulo="Mês" todosTexto={`Este mês (${nomeDoMes(mesNaLoja())})`} opcoes={MESES().map((m) => ({ valor: m, texto: nomeDoMes(m) }))} valor={mes} aoMudar={setMes} />
       </BarraDaLista>
       {dados && todas.length > 0 && (
         <AbasDeVisoes
@@ -230,7 +228,7 @@ function GavetaDaFatura({ fatura, aoFechar, aoMudar }: { fatura: FaturaNaLista; 
   const [ocupado, setOcupado] = useState(false);
   const [forma, setForma] = useState<FormaDaQuitacaoDaFatura>("pix");
   const [valor, setValor] = useState("");
-  const [recebidoEm, setRecebidoEm] = useState(hoje());
+  const [recebidoEm, setRecebidoEm] = useState(hojeNaLoja());
   const [observacao, setObservacao] = useState("");
   const [chave, setChave] = useState(() => novaChave("fatura-quitar"));
   const [estornando, setEstornando] = useState<number | null>(null);
@@ -243,7 +241,7 @@ function GavetaDaFatura({ fatura, aoFechar, aoMudar }: { fatura: FaturaNaLista; 
     const r = await chamar<ExtratoDaFatura>(`/api/financeiro/faturas/extrato?convenio=${fatura.convenioId}&mes=${fatura.mes}&pagina=${pagina}`);
     if (r.ok && r.dados) {
       setE(r.dados);
-      setValor(r.dados.emAbertoCentavos > 0 ? reais(r.dados.emAbertoCentavos).replace("R$ ", "") : "");
+      setValor(r.dados.emAbertoCentavos > 0 ? reaisNoCampo(r.dados.emAbertoCentavos) : "");
     } else setErro(r.mensagem);
   }, [fatura.convenioId, fatura.mes, pagina]);
   useEffect(() => {
@@ -261,7 +259,7 @@ function GavetaDaFatura({ fatura, aoFechar, aoMudar }: { fatura: FaturaNaLista; 
       return false;
     }
     setE(r.dados);
-    setValor(r.dados.emAbertoCentavos > 0 ? reais(r.dados.emAbertoCentavos).replace("R$ ", "") : "");
+    setValor(r.dados.emAbertoCentavos > 0 ? reaisNoCampo(r.dados.emAbertoCentavos) : "");
     setAviso(texto);
     aoMudar();
     return true;
@@ -377,7 +375,7 @@ function GavetaDaFatura({ fatura, aoFechar, aoMudar }: { fatura: FaturaNaLista; 
                     <Campo rotulo="Valor recebido (R$)" explicacao="Inteiro ou parte; nunca mais do que falta." exemplo="1.250,00" inputMode="decimal" value={valor} onChange={(ev) => setValor(ev.target.value)} data-testid="valor-quitacao" />
                   </div>
                   <div className="cv-dupla">
-                    <Campo rotulo="Recebido em" explicacao="O dia em que o dinheiro entrou." exemplo="05/01/2027" type="date" max={hoje()} value={recebidoEm} onChange={(ev) => setRecebidoEm(ev.target.value)} />
+                    <Campo rotulo="Recebido em" explicacao="O dia em que o dinheiro entrou." exemplo="05/01/2027" type="date" max={hojeNaLoja()} value={recebidoEm} onChange={(ev) => setRecebidoEm(ev.target.value)} />
                     <Campo rotulo="Observação (opcional)" explicacao="O número do comprovante ou do boleto." exemplo="TED 123456" maxLength={200} value={observacao} onChange={(ev) => setObservacao(ev.target.value)} />
                   </div>
                 </AjudaRecolhida>

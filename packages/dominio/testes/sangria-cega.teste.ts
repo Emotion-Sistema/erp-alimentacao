@@ -1124,6 +1124,16 @@ describe("rodada 4 da revisão do PR 352 (H12, cadeia do terminal, ordem das tra
     expect((await sql<{ m: string | null }>`SELECT caixa_motivo_cego(${p}) AS m`.execute(db)).rows[0]!.m).toBe("seguinte_aberto");
     const avisos = async () =>
       (await sql<{ para_cargos: string[]; texto: string }>`SELECT para_cargos, texto FROM aviso WHERE tipo = 'caixa.esperando_seguinte' AND dados->>'sessaoId' = ${String(p)}`.execute(db)).rows;
+    // Com erro ao avisar deste fechamento (um gatilho só do teste), a vigia segue, o erro sobe no fim e ele avisa na volta seguinte.
+    await sql.raw(`CREATE FUNCTION teste_esperando_falha() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.tipo = 'esperando_seguinte' AND NEW.chave = '${p}' THEN RAISE EXCEPTION 'erro do teste'; END IF; RETURN NEW; END $$;
+      CREATE TRIGGER teste_esperando_falha BEFORE INSERT ON caixa_vigia_alerta FOR EACH ROW EXECUTE FUNCTION teste_esperando_falha();`).execute(db);
+    try {
+      await expect(vigiarCaixa(db)).rejects.toThrow(`1 item com erro (os outros seguiram). O primeiro, fechamento ${p}: erro do teste`);
+    } finally {
+      await sql`DROP FUNCTION teste_esperando_falha CASCADE`.execute(db);
+    }
+    expect(await avisos()).toEqual([]);
     const r = await vigiarCaixa(db);
     expect(r.esperando).toBeGreaterThanOrEqual(1);
     expect(await avisos()).toEqual([{ para_cargos: ["gerente_geral", "dono"], texto: expect.stringMatching(/^Fechamento do caixa .* esperando o caixa seguinte fechar/) }]);
