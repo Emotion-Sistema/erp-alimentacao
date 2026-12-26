@@ -22,6 +22,7 @@ import {
   filaDaTv,
   lancarItem,
   parearTv,
+  revogarEstacao,
   salvarCategoria,
   salvarProduto,
   salvarTipoDeProducao,
@@ -345,7 +346,8 @@ describe("a fila da TV (painel_fila)", () => {
       return p;
     };
     // Situação.
-    await tocar((await novo([chapa])).itens[0]!, "pronto", 30);
+    const naChapa = await novo([chapa]);
+    await tocar(naChapa.itens[0]!, "pronto", 30);
     await tocar((await novo([chapa])).itens[0]!, "enviado", 30);
     await tocar((await novo([cafe])).itens[0]!, "pronto", 30);
     const doisProntos = await novo([chapa, cafe]);
@@ -406,15 +408,29 @@ describe("a fila da TV (painel_fila)", () => {
       }
       return esperados;
     };
+    // Sem depender do que outro teste deixou: a estação do Elevador passa por "elevador" e volta para "tudo" (vale a última).
+    await elevador(true);
+    await elevador(false);
     const sem = await conferir("sem Elevador");
     // O teste exercita os três resultados.
     expect(new Set(sem)).toEqual(new Set([null, "pronto", "preparando"]));
+    let com: (string | null)[];
     await elevador(true);
     try {
-      const com = await conferir("com Elevador");
+      com = await conferir("com Elevador");
       expect(com).not.toEqual(sem);
     } finally {
       await elevador(false);
     }
+
+    // Uma estação na tela Elevador e depois revogada: deixa de contar (a regra de areasDasRodadas olha só as que valem). O
+    // "pronto" da chapa volta a valer, e a paridade continua batendo.
+    const outra = (await cadastrarEstacao(db, gerente, { nome: `Elevador revogado da TV ${randomUUID().slice(0, 6)}` })).id;
+    await sql`INSERT INTO estacao_tela (estacao_id, tela, por) VALUES (${outra}, 'elevador', ${gerente.usuarioId})`.execute(db);
+    expect(await conferir("Elevador valendo")).toEqual(com);
+    expect(naFila(await filaDaTv(tvDb, token), naChapa.senha)).toBe("preparando");
+    await revogarEstacao(db, gerente, outra);
+    expect(naFila(await filaDaTv(tvDb, token), naChapa.senha)).toBe("pronto");
+    expect(await conferir("Elevador revogado")).toEqual(sem);
   });
 });
