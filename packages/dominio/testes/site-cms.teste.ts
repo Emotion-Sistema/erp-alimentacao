@@ -36,7 +36,6 @@ import {
   salvarRascunhoDoSite,
   tirarPaginaDoSiteDoAr,
   verPaginaDoSite,
-  verVersaoDoSite,
   type Ator,
 } from "../src/index";
 import { erroDe } from "./ajudas";
@@ -197,7 +196,7 @@ describe("versões e conflito (duas pessoas editando)", () => {
     expect(e.message).toContain(gerente.nome);
     expect(e.message).toContain("versão 2");
     // Nada se perdeu: a versão 2 é a do gerente.
-    expect((await verVersaoDoSite(db, socio, { chave, versao: 2 })).conteudo).toMatchObject({ blocos: [{ texto: "Texto do gerente." }] });
+    expect((await verPaginaDoSite(db, socio, { chave })).atual).toMatchObject({ versao: 2, conteudo: { blocos: [{ texto: "Texto do gerente." }] } });
     expect((await verPaginaDoSite(db, socio, { chave })).versoes.map((v) => v.versao)).toEqual([2, 1]);
   });
 

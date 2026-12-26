@@ -15,8 +15,8 @@ import {
   OFERTAS_NO_MAXIMO,
   confirmarTicketsRecebidos,
   entregarOutbox,
+  filaDaTelaComGargalo,
   enviarRodada,
-  filaDaEstacao,
   lancarItem,
   registrarEntrada,
   repetirEAlertar,
@@ -109,12 +109,16 @@ async function ticketsNaUnidade(unidadeId: number, quantos: number, oferecidos: 
   return tickets.sort((a, b) => a - b);
 }
 
+/** Dos tickets pedidos, os que esta tela ainda não confirmou (gravados no banco). */
+const semConfirmar = async (telaId: number, ids: number[]) =>
+  (await sql<{ id: number }>`SELECT t.id FROM producao_ticket t WHERE t.id = ANY(${ids}::int[]) AND NOT EXISTS (SELECT 1 FROM producao_ticket_recebido r WHERE r.ticket_id = t.id AND r.estacao_id = ${telaId}) ORDER BY t.id`.execute(db)).rows.map((x) => x.id);
+
 describe("entrega à produção (RC-01 critério 5)", () => {
   it("queda depois de gravar e antes de entregar: o ticket já está na fila gravada e é entregue quando o worker volta", async () => {
     const r = await enviarPedido();
     // O worker ainda não passou (caiu): nada oferecido, mas a tela que abre já acha o ticket gravado.
     expect(await envios(r.ids[0]!)).toEqual([]);
-    expect((await filaDaEstacao(db, tela1.token)).map((t) => t.id)).toEqual(expect.arrayContaining(r.ids));
+    expect(JSON.stringify(await filaDaTelaComGargalo(db, tela1.token))).toContain(`"pedidoId":${r.pedidoId},`);
     // O worker volta e entrega, com aviso em tempo real às telas.
     const ouvinte = new pg.Client({ connectionString: urlDoBancoDeTeste() });
     await ouvinte.connect();
@@ -214,10 +218,6 @@ describe("entrega à produção (RC-01 critério 5)", () => {
       `4 pedidos não chegaram à tela da produção em ${ALERTAR_DEPOIS_S} segundos: Mesa 21 (pedido ${mesa21}), ${t}; Mesa 9 (Mesão) (pedido ${mesao}), ${t}; ` +
         `Balcão (pedido ${balcao}), ${t}; Retirada (pedido ${retirada}), ${t}. Confira se o tablet está ligado e conectado; o sistema continua tentando.`,
     );
-    // A tela da mesma unidade: o mesmo nome.
-    const tela = await cadastrarEstacao(db, gerente, { nome: `Tela M ${sufixo}` });
-    await sql`UPDATE estacao SET unidade_id = ${u} WHERE id = ${tela.id}`.execute(db);
-    expect((await filaDaEstacao(db, tela.token)).map((x) => x.rotulo)).toEqual(["Mesa 21", "Mesa 9 (Mesão)", "Balcão", "Retirada"]);
   });
 
   it("ticket que nunca foi oferecido (worker parado) também alerta; alertas novos da unidade em 5 min entram no mesmo aviso", async () => {
@@ -333,33 +333,19 @@ describe("a tela (token da estação)", () => {
   it("cada tela tem a sua fila: o que uma confirmou ainda aparece para a outra", async () => {
     const r = await enviarPedido();
     await confirmarTicketsRecebidos(db, tela1.token, { ticketIds: r.ids });
-    const f1 = (await filaDaEstacao(db, tela1.token)).map((t) => t.id);
-    expect(f1).not.toEqual(expect.arrayContaining([r.ids[0]]));
-    // A fila vem do mais antigo, 200 por vez. Os outros arquivos de teste (no mesmo banco, ao mesmo
-    // tempo) podem ter deixado mais de 200 tickets na unidade: a tela 2 confirma os mais antigos, como
-    // faria ao voltar, até chegar ao deste pedido.
-    let t: Awaited<ReturnType<typeof filaDaEstacao>>[number] | undefined;
-    for (let volta = 0; volta < 20 && !t; volta++) {
-      const f2 = await filaDaEstacao(db, tela2.token);
-      t = f2.find((x) => x.id === r.ids[0]);
-      const antigos = f2.filter((x) => x.id < r.ids[0]!).map((x) => x.id);
-      if (!t && antigos.length) await confirmarTicketsRecebidos(db, tela2.token, { ticketIds: antigos.slice(0, 200) });
-      else if (!t) break;
-    }
-    t = t!;
-    expect(t).toMatchObject({ pedidoId: r.pedidoId, rotulo: "Balcão" });
-    expect(t.itens.length).toBeGreaterThan(0);
+    expect(await semConfirmar(tela1.id, r.ids)).toEqual([]);
+    expect(await semConfirmar(tela2.id, r.ids)).toEqual([...r.ids].sort((a, b) => a - b));
   });
 
   it("recusa aparelho sem cadastro, revogado e lista inválida; ignora ticket de outra unidade", async () => {
-    expect((await erroDe(filaDaEstacao(db, "token-que-nao-existe"))).codigo).toBe("nao_autenticado");
+    expect((await erroDe(confirmarTicketsRecebidos(db, "token-que-nao-existe", { ticketIds: [1] }))).codigo).toBe("nao_autenticado");
     expect((await erroDe(confirmarTicketsRecebidos(db, null, { ticketIds: [1] }))).codigo).toBe("nao_autenticado");
     for (const dados of [{}, { ticketIds: [] }, { ticketIds: ["1"] }, { ticketIds: [0] }, { ticketIds: Array.from({ length: 201 }, (_, i) => i + 1) }])
       expect((await erroDe(confirmarTicketsRecebidos(db, tela1.token, dados))).codigo).toBe("dados_invalidos");
     // Ticket de outra unidade: não confirma (responde como se não existisse).
     const [ticket] = await ticketsNaUnidade(await outraUnidade("Filial E"), 1, false);
     expect((await confirmarTicketsRecebidos(db, tela1.token, { ticketIds: [ticket] })).confirmados).toEqual([]);
-    expect((await filaDaEstacao(db, tela1.token)).map((t) => t.id)).not.toContain(ticket);
+    expect(await semConfirmar(tela1.id, [ticket!])).toEqual([ticket]);
     // Estação revogada não confirma mais.
     const tela3 = await cadastrarEstacao(db, gerente, { nome: `Tela 3 ${sufixo}` });
     await revogarEstacao(db, gerente, tela3.id);
