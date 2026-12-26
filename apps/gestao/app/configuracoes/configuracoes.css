@@ -207,3 +207,8 @@
 .cfg-totem-codigo__codigo { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.375rem; font-weight: var(--peso-forte); letter-spacing: 0.12em; color: var(--cor-texto); }
 .cfg-totens-revogados { margin-top: var(--espaco-3); }
 .cfg-totens-revogados > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--cor-texto-suave); }
+
+/* Aparelhos liberados (decisão 0075). */
+.apl-portao { display: grid; gap: var(--espaco-2); }
+.apl-portao > p { margin: 0; }
+.apl-este { margin-bottom: var(--espaco-3); }

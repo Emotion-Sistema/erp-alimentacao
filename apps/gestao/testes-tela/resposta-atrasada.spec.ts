@@ -155,6 +155,8 @@ const LISTAS: { nome: string; login: string; tela: string; leitura: string; quan
   { nome: "Central de alertas", login: "gerente", tela: "/avisos", leitura: "/api/avisos/central" },
   { nome: "Devoluções online", login: "gerente", tela: "/devolucoes-online", leitura: "/api/devolucoes-online" },
   { nome: "Totens", login: "gerente.geral", doisFatores: true, tela: "/configuracoes?secao=totens", leitura: "/api/totens" },
+  // Aparelhos liberados (decisão 0075): a mesma proteção da leitura atrasada.
+  { nome: "Aparelhos", login: "gerente.geral", doisFatores: true, tela: "/configuracoes?secao=aparelhos", leitura: "/api/aparelhos" },
   // Ao abrir, a fila de toques sem internet também pergunta: três leituras de uma vez.
   { nome: "Minhas entregas", login: "motoboy", tela: "/entregas", leitura: "/api/entregas", quantas: 3 },
 ];

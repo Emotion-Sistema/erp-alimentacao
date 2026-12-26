@@ -5,8 +5,9 @@ import { Aviso, Botao } from "@erp/interface";
 import { BotaoExemplos, Campo } from "../Campo";
 import { chamar } from "../chamar";
 import { ConfirmarCodigoDoAplicativo } from "../CampoCodigo6";
+import { CodigoDeLiberacao } from "../liberar-aparelho/CodigoDeLiberacao";
 
-type RespostaEntrada = { segundoFator?: string; segundoFatorConfigurado?: boolean; erro?: string };
+type RespostaEntrada = { segundoFator?: string; segundoFatorConfigurado?: boolean; erro?: string; dados?: { aparelhoNaoLiberado?: boolean } };
 
 export function FormularioEntrada() {
   const [erro, setErro] = useState<string | null>(null);
@@ -15,6 +16,9 @@ export function FormularioEntrada() {
   // Senha provisória ("Definir nova senha", decisão 0011): o servidor não abre a sessão e pede a senha nova; o usuário e a
   // provisória ficam só na memória da página, para o segundo envio.
   const [provisoria, setProvisoria] = useState<{ login: string; senha: string } | null>(null);
+  // Aparelho liberado pelo QR (decisão 0075): o campo do código de liberação, aberto pela pessoa ou pela recusa do servidor.
+  const [liberar, setLiberar] = useState(false);
+  const [liberado, setLiberado] = useState<string | null>(null);
 
   async function entrarCom(corpo: { login: unknown; senha: unknown; novaSenha?: string }) {
     setErro(null);
@@ -26,7 +30,8 @@ export function FormularioEntrada() {
         setProvisoria({ login: corpo.login, senha: corpo.senha });
         return;
       }
-      setErro(r.mensagem); // inclui o bloqueio por tentativas (429)
+      if (r.dados?.dados?.aparelhoNaoLiberado) setLiberar(true);
+      setErro(r.mensagem); // inclui o bloqueio por tentativas (429) e o aparelho não liberado (403)
       return;
     }
     setProvisoria(null);
@@ -91,12 +96,35 @@ export function FormularioEntrada() {
     );
   }
 
+  if (liberar) {
+    return (
+      <>
+        {erro && <Aviso tipo="atencao">{erro}</Aviso>}
+        <CodigoDeLiberacao
+          aoLiberar={(r) => {
+            setLiberado(r.nome);
+            setLiberar(false);
+            setErro(null);
+          }}
+        />
+        <Botao type="button" variante="secundario" onClick={() => (setLiberar(false), setErro(null))} data-testid="voltar-para-entrar">
+          Voltar para a entrada
+        </Botao>
+      </>
+    );
+  }
+
   // POST e um destino próprio: antes de a página carregar (ou sem JavaScript), o Enter mandaria o formulário pelo jeito
   // padrão do navegador, um GET com o usuário e a SENHA no endereço (que fica no histórico do aparelho). Assim vão no corpo,
   // e a página só avisa para tentar de novo; quem entra é sempre o `enviar` (a API de sessão, com o limite de tentativas).
   return (
     <form method="post" action="/entrar?sem-js=1" onSubmit={enviar} noValidate>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      {liberado && (
+        <Aviso tipo="sucesso" data-testid="aparelho-liberado">
+          Este aparelho foi liberado como &quot;{liberado}&quot;. Agora entre com a sua matrícula (ou usuário) e a senha.
+        </Aviso>
+      )}
       <BotaoExemplos />
       {/* Matrícula OU usuário (decisão 0063): só números é a matrícula. A senha continua obrigatória. */}
       <Campo
@@ -120,6 +148,9 @@ export function FormularioEntrada() {
       />
       <Botao type="submit" variante="primario" disabled={enviando}>
         {enviando ? "Entrando..." : "Entrar"}
+      </Botao>
+      <Botao type="button" variante="secundario" onClick={() => (setLiberar(true), setErro(null))} data-testid="tenho-codigo-de-liberacao">
+        Tenho um código de liberação
       </Botao>
     </form>
   );
