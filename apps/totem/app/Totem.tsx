@@ -8,9 +8,7 @@ import { ErroDoServidor } from "../fonte/servidor";
 import type {
   CardapioDoTotem,
   CobrancaPix,
-  ContaNoTotem,
   Descanso as DadosDoDescanso,
-  SituacaoDaConta,
   SituacaoDoPagamento,
   LugarNaLoja,
   MesaDoTotem,
@@ -22,10 +20,7 @@ import type {
 } from "../fonte/tipos";
 import {
   Contexto,
-  PREMIOS_POR_PEDIDO,
   type Acessibilidade,
-  type CartaoDoApp,
-  type ConfirmacaoNaTela,
   type ContextoDoTotem,
   type Janela,
   type LinhaDoCarrinho,
@@ -37,10 +32,12 @@ import {
 } from "./contexto";
 import { useEscala } from "./escala";
 import { Icone } from "./icones";
+import { acoesDaConta, criarAssumirConta, useContaDoApp, useVigiaDaConta } from "./partes/conta";
+import { acoesDoDesconto, useBeneficios, useConfirmacaoNoCelular } from "./partes/desconto";
 import { useInatividade } from "./partes/inatividade";
 import { useRede } from "./partes/rede";
 import { useRevisao } from "./partes/revisao";
-import { CONSULTA_DO_PAGAMENTO_MS, CONSULTA_DO_QR_MS, ESPERAR_A_DE_ANTES_MS, FIM_DO_PAGAMENTO, RETOMAR_DE_NOVO_MS, semRede, VIGIA_DA_CONFIRMACAO_MS, VIGIA_DA_CONTA_MS, VOLTA_AO_DESCANSO_MS } from "./partes/tempos";
+import { CONSULTA_DO_PAGAMENTO_MS, ESPERAR_A_DE_ANTES_MS, FIM_DO_PAGAMENTO, RETOMAR_DE_NOVO_MS, semRede, VOLTA_AO_DESCANSO_MS } from "./partes/tempos";
 import { TelaCardapio } from "./telas/Cardapio";
 import { TelaDescanso } from "./telas/Descanso";
 import { TelaInicio } from "./telas/Inicio";
@@ -53,7 +50,6 @@ import { TelaCancelado, TelaDevolucao, TelaSemRede } from "./telas/Problemas";
 import { TelaProduto } from "./telas/Produto";
 import { TelaPronto } from "./telas/Pronto";
 
-const QR_FECHADO: CartaoDoApp = { estado: "fechado" };
 const ACESS_DESLIGADA: Acessibilidade = { letra: false, contraste: false, alcance: false };
 
 const montagemInicial = (produto: Montagem["produto"]): Montagem => ({
@@ -105,24 +101,6 @@ export function Totem() {
   const [toast, setToast] = useState<string | null>(null);
   const [erro, setErro] = useState("");
   const escala = useEscala(1080, 1920);
-  const [conta, setConta] = useState<ContaNoTotem | null>(null);
-  const [cartaoDoApp, setCartaoDoApp] = useState<CartaoDoApp>(QR_FECHADO);
-  /** H78: a conta que chegou pelo QR e espera o "Sou eu" (só o primeiro nome). Até lá, não vale. */
-  const [porConfirmar, setPorConfirmar] = useState<string | null>(null);
-  /** PR T3b parte 2b: os prêmios do Clube escolhidos e a confirmação no celular (os 2 números na tela). */
-  const [premios, setPremios] = useState<number[]>([]);
-  const [confirmacao, setConfirmacao] = useState<ConfirmacaoNaTela | null>(null);
-  /** Muda quando a confirmação deixa de valer: os 2 números pedidos antes disso, se chegarem depois, não aparecem. */
-  const pedidaRef = useRef(0);
-  const esquecerConfirmacao = useCallback(() => {
-    pedidaRef.current += 1;
-    setConfirmacao(null);
-  }, []);
-  /** Sem a conta (ou com outra), nada de desconto nem troca (PR T3b parte 2b). */
-  const esquecerBeneficios = useCallback(() => {
-    setPremios([]);
-    esquecerConfirmacao();
-  }, [esquecerConfirmacao]);
   const chave = useRef(0);
   const telaRef = useRef<Tela>("descanso");
   telaRef.current = tela;
@@ -140,14 +118,10 @@ export function Totem() {
   const pagandoRef = useRef(0);
   /** O cancelamento de uma cobrança que chegou tarde (o cliente já tinha saído do pagamento). */
   const descarteRef = useRef<Promise<void>>(Promise.resolve());
-  const contaRef = useRef<ContaNoTotem | null>(null);
-  contaRef.current = conta;
-  const cartaoRef = useRef<CartaoDoApp>(QR_FECHADO);
-  cartaoRef.current = cartaoDoApp;
-  const porConfirmarRef = useRef<string | null>(null);
-  porConfirmarRef.current = porConfirmar;
-  /** Qual pergunta "Você é Ana?" está valendo: a resposta de uma anterior não serve para a de agora. */
-  const perguntaRef = useRef(0);
+  const beneficios = useBeneficios();
+  const { premios, confirmacao, esquecerBeneficios, esquecerConfirmacao } = beneficios;
+  const daConta = useContaDoApp({ fonte, esquecerBeneficios });
+  const { conta, contaRef, cartaoRef, porConfirmarRef, desconectar } = daConta;
 
   // A fonte só existe no navegador (a fictícia lê o endereço da página).
   useEffect(() => setFonte(escolherFonte(window.location.search)), []);
@@ -205,25 +179,6 @@ export function Totem() {
     setErro("");
     esquecerBeneficios();
   }, [esquecerOFimVisto, guardarCobranca, esquecerBeneficios]);
-
-  /**
-   * H16: a conta sai do totem (e o QR aberto deixa de valer) ao tocar "Sair", por inatividade, ao cancelar e ao pagar. A
-   * tela esquece na hora; a fonte avisa o servidor (sem rede, o servidor desconecta sozinho quando o totem para de perguntar).
-   */
-  const desconectar = useCallback(
-    (motivo: MotivoParaDesconectar) => {
-      const havia = contaRef.current !== null || porConfirmarRef.current !== null || cartaoRef.current.estado === "qr";
-      contaRef.current = null;
-      porConfirmarRef.current = null;
-      cartaoRef.current = QR_FECHADO;
-      setConta(null);
-      setPorConfirmar(null);
-      setCartaoDoApp(QR_FECHADO);
-      esquecerBeneficios();
-      if (havia && fonte) void fonte.desconectarConta(motivo).catch(() => undefined);
-    },
-    [fonte, esquecerBeneficios],
-  );
 
   const voltarAoDescanso = useCallback((motivo: MotivoParaDesconectar = "cancelar") => {
     desconectar(motivo);
@@ -387,31 +342,7 @@ export function Totem() {
     }),
     [modo, nome, talheres, carrinho, mesa, premios, confirmacao],
   );
-  // O pedido mudou (itens, modo, prêmios) depois de pedir a confirmação: ela não vale mais (o valor é outro); pede de novo.
-  const pedidoDaConfirmacao = JSON.stringify([modo, carrinho.map(({ chave: _c, ...it }) => it), premios]);
-  const pedidoDaConfirmacaoRef = useRef(pedidoDaConfirmacao);
-  useEffect(() => {
-    if (pedidoDaConfirmacaoRef.current !== pedidoDaConfirmacao) esquecerConfirmacao();
-    pedidoDaConfirmacaoRef.current = pedidoDaConfirmacao;
-  }, [pedidoDaConfirmacao, esquecerConfirmacao]);
-  // Esperando o celular: pergunta a cada 2 s. Autorizada: o pedido revisa de novo com ela (o total cai). Vencida ou encerrada
-  // (3 números errados, a conta saiu): a tela avisa e oferece pedir de novo.
-  const esperandoCelular = confirmacao?.estado === "aguardando" ? confirmacao.autorizacaoId : null;
-  useEffect(() => {
-    if (!fonte || !esperandoCelular) return;
-    const id = window.setInterval(() => {
-      fonte
-        .situacaoDaConfirmacao(esperandoCelular)
-        .then((estado) => {
-          if (estado === "aguardando") return;
-          setConfirmacao((c) => (c && c.autorizacaoId === esperandoCelular ? (estado === "autorizada" ? { ...c, estado } : null) : c));
-          if (estado === "autorizada") setToast("Confirmado no seu celular");
-          else setToast("A confirmação não vale mais. Toque em Confirmar no celular de novo.");
-        })
-        .catch(() => undefined);
-    }, VIGIA_DA_CONFIRMACAO_MS);
-    return () => window.clearInterval(id);
-  }, [fonte, esperandoCelular]);
+  useConfirmacaoNoCelular({ fonte, modo, carrinho, beneficios, setToast });
   const pedidoRef = useRef(pedido);
   pedidoRef.current = pedido;
   useRevisao({ fonte, pedido, temConta: conta !== null, setRevisao, setAvisoDaRevisao, setTela });
@@ -453,92 +384,14 @@ export function Totem() {
     };
   }, [cobranca, fonte, concluirCobranca, voltarAoDescanso]);
 
-  // O QR da conta na tela: o celular conectou? Conectou: volta para "Onde você vai comer?" (H11), nunca pula a escolha.
-  useEffect(() => {
-    if (!fonte || cartaoDoApp.estado !== "qr") return;
-    const id = cartaoDoApp.qr.codigoId;
-    let parar = false;
-    const t = window.setInterval(async () => {
-      try {
-        const s = await fonte.situacaoDaConta(id);
-        if (parar) return;
-        if (s.estado === "confirmar" || s.estado === "conectado") {
-          parar = true;
-          assumirConta(s);
-        } else if (s.estado === "livre") {
-          parar = true;
-          setCartaoDoApp({ estado: "vencido" });
-        }
-      } catch {
-        // Sem resposta agora: tenta de novo na próxima volta.
-      }
-    }, CONSULTA_DO_QR_MS);
-    return () => {
-      parar = true;
-      window.clearInterval(t);
-    };
-  }, [fonte, cartaoDoApp]);
-
-  // Conta conectada (ou esperando o "Sou eu"): continua? (o celular pode ter desconectado; o totem pode ter sido revogado; sem
-  // o "Sou eu" em 2 minutos, ela acaba sozinha)
-  const conectada = conta !== null || porConfirmar !== null;
-  useEffect(() => {
-    if (!fonte || !conectada) return;
-    let parar = false;
-    const t = window.setInterval(async () => {
-      try {
-        const s = await fonte.situacaoDaConta(null);
-        if (parar) return;
-        if (s.estado === "conectado") {
-          if (porConfirmarRef.current === null)
-            setConta((c) => (c && c.primeiroNome === s.conta.primeiroNome && c.pontos === s.conta.pontos ? c : s.conta));
-        } else if (s.estado !== "confirmar") {
-          const eraConta = contaRef.current !== null;
-          contaRef.current = null;
-          porConfirmarRef.current = null;
-          setConta(null);
-          setPorConfirmar(null);
-          // O que era da conta que saiu não fica no pedido: sem conta, o prêmio nem aparece para tirar, e seria da próxima.
-          esquecerBeneficios();
-          if (eraConta) setToast("Sua conta saiu deste totem. O pedido continua aqui.");
-        }
-      } catch {
-        // Sem resposta agora: tenta de novo na próxima volta.
-      }
-    }, VIGIA_DA_CONTA_MS);
-    return () => {
-      parar = true;
-      window.clearInterval(t);
-    };
-  }, [fonte, conectada, esquecerBeneficios]);
+  const assumirConta = criarAssumirConta({ daConta, setTela, setJanela, setFolha, setToast });
+  useVigiaDaConta({ fonte, daConta, assumirConta, esquecerBeneficios, setToast });
 
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 2_200);
     return () => window.clearTimeout(t);
   }, [toast]);
-
-  /**
-   * A conta chegou (pelo QR ou já estava ligada, B4 da revisão do PR 442). H78: se ainda não confirmou, o totem pergunta
-   * "Você é Ana?" e nada mais muda; confirmada, aparece no topo. Sempre em "Onde você vai comer?" (H11): nunca pula a escolha.
-   */
-  function assumirConta(s: Extract<SituacaoDaConta, { estado: "confirmar" | "conectado" }>) {
-    setCartaoDoApp(QR_FECHADO);
-    setJanela(null);
-    setFolha(null);
-    setTela("inicio");
-    if (s.estado === "confirmar") {
-      perguntaRef.current += 1;
-      porConfirmarRef.current = s.primeiroNome;
-      setPorConfirmar(s.primeiroNome);
-      return;
-    }
-    porConfirmarRef.current = null;
-    setPorConfirmar(null);
-    contaRef.current = s.conta;
-    setConta(s.conta);
-    setToast(`Olá${s.conta.primeiroNome ? `, ${s.conta.primeiroNome}` : ""}! Agora escolha onde vai comer`);
-  }
 
   const ir = useCallback(
     (t: Tela) => {
@@ -732,72 +585,8 @@ export function Totem() {
     },
     avisar: setToast,
     erro,
-    conta,
-    cartaoDoApp,
-    pedirQrDaConta: () => {
-      if (contaRef.current || porConfirmarRef.current) return;
-      setJanela(null);
-      setFolha(null);
-      setTela("inicio");
-      fonte
-        .qrDaConta()
-        .then((qr) => setCartaoDoApp({ estado: "qr", qr }))
-        .catch(async (e) => {
-          // B4: o servidor diz que já há conta ligada (o celular conectou enquanto a tela não via): assume, com o "Sou eu".
-          const s = await fonte.situacaoDaConta(null).catch(() => null);
-          if (s && (s.estado === "confirmar" || s.estado === "conectado")) return assumirConta(s);
-          setCartaoDoApp({ estado: "erro", mensagem: e instanceof Error ? e.message : "Não deu para mostrar o código agora. Peça sem a conta ou tente de novo." });
-        });
-    },
-    porConfirmar,
-    souEu: () => {
-      const vez = vezRef.current;
-      const pergunta = perguntaRef.current;
-      // O pedido foi zerado (ou a conta saiu, ou já é outra) antes da resposta: ela não vale para quem estiver na tela agora.
-      const passou = () => vezRef.current !== vez || perguntaRef.current !== pergunta || porConfirmarRef.current === null;
-      fonte
-        .confirmarConta()
-        .then((s) => {
-          if (passou()) return;
-          if (s.estado === "conectado") assumirConta(s);
-          else {
-            desconectar("nao_sou_eu");
-            setToast("A conexão não vale mais. Toque em Tenho o app de novo.");
-          }
-        })
-        .catch(() => {
-          if (!passou()) setToast("Não conseguimos confirmar agora. Tente de novo.");
-        });
-    },
-    naoSouEu: () => {
-      desconectar("nao_sou_eu");
-      setToast("Pronto: essa conta saiu. Se você tem o app, aponte a câmera para o código novo.");
-      // Um QR novo na hora (o anterior já foi usado pela outra pessoa).
-      fonte
-        .qrDaConta()
-        .then((qr) => setCartaoDoApp({ estado: "qr", qr }))
-        .catch(() => undefined);
-    },
-    fecharQrDaConta: () => desconectar("cancelar"),
-    premios,
-    alternarPremio: (premioId) =>
-      setPremios((p) => (p.includes(premioId) ? p.filter((x) => x !== premioId) : p.length >= PREMIOS_POR_PEDIDO ? p : [...p, premioId])),
-    confirmacao,
-    pedirConfirmacao: () => {
-      setErro("");
-      const pedida = (pedidaRef.current += 1);
-      const vale = () => pedidaRef.current === pedida;
-      fonte
-        .pedirConfirmacao({ ...pedido, autorizacaoId: null })
-        .then((c) => vale() && setConfirmacao({ ...c, estado: "aguardando" }))
-        .catch((e) => vale() && setErro(e instanceof Error ? e.message : "Não deu para pedir a confirmação agora. Tente de novo."));
-    },
-    cancelarConfirmacao: esquecerConfirmacao,
-    sairDaConta: () => {
-      desconectar("sair");
-      setJanela(null);
-      setToast("Você saiu da sua conta");
-    },
+    ...acoesDaConta({ fonte, daConta, vezRef, assumirConta, setTela, setJanela, setFolha, setToast }),
+    ...acoesDoDesconto({ fonte, pedido, beneficios, setErro }),
   };
 
   pagarRef.current = ctx.pagarComPix;
