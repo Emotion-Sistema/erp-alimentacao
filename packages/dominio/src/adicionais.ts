@@ -20,6 +20,7 @@ import {
   type GrupoDeAdicionais,
 } from "./produtos-comum";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 const MAIOR_ID = 2_147_483_647;
 const id = (msg: string) => z.number({ error: msg }).int(msg).positive(msg).max(MAIOR_ID, msg);
@@ -79,13 +80,6 @@ const esquemaGrupo = z.object(
   },
   { error: "Dados do grupo de adicionais em formato inválido." },
 );
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success)
-    throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
-  return p.data;
-}
 
 const colunasDoItem = [
   "id",

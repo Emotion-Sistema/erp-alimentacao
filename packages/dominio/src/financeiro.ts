@@ -52,6 +52,7 @@ import {
 import { pode } from "./permissoes";
 import { resultadoDaSorveteria } from "./sorveteria-leitura";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./financeiro-comum";
 
@@ -60,12 +61,6 @@ const CONSUMIDOR = "financeiro";
 /** Erros seguidos de um evento antes de desistir e alertar. */
 export const FALHAS_DO_FINANCEIRO_NO_MAXIMO = 5;
 const LOTE = 200;
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 const chaveDaLinha = (l: Pick<LinhaDoLancamento, "competencia" | "tipo" | "forma" | "bandeira" | "canal">) => [l.competencia, l.tipo, l.forma, l.bandeira ?? "", l.canal ?? ""].join("|");
 

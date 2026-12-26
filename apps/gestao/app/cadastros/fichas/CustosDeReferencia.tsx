@@ -13,6 +13,7 @@ import { Aviso, Botao, Selo } from "@erp/interface";
 import type { PainelDeFichas } from "@erp/dominio";
 import { centavosDoTexto, PRECO_MAXIMO_CENTAVOS, textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
+import { reaisNoCampo } from "../../formatar";
 import { Campo, Selecao } from "../../Campo";
 import { pbDoTexto, quantidadeAmigavel, quantidadeNaBase, quantidadeParaCampo, textoDoPb, unidadesParaDigitar, type UnidadeDigitada } from "./contas";
 import { TF } from "./textos";
@@ -23,7 +24,7 @@ type Ingrediente = PainelDeFichas["ingredientes"][number];
 function EditarPreco({ ingrediente, aoFechar, aoSalvo }: { ingrediente: Ingrediente; aoFechar: () => void; aoSalvo: (texto: string) => void }) {
   const g = ingrediente;
   const unidades = unidadesParaDigitar(g.unidade);
-  const [preco, setPreco] = useState(g.custoCentavos === null ? "" : textoDosCentavos(g.custoCentavos).replace("R$ ", ""));
+  const [preco, setPreco] = useState(g.custoCentavos === null ? "" : reaisNoCampo(g.custoCentavos));
   // Novo: "1" na unidade maior (kg, L); já com preço: a quantidade gravada, na unidade do ingrediente.
   const [quantidade, setQuantidade] = useState(g.custoQuantidade === null ? "1" : quantidadeParaCampo(g.custoQuantidade));
   const [unidade, setUnidade] = useState<UnidadeDigitada>(g.custoQuantidade === null ? unidades[unidades.length - 1]! : g.unidade);

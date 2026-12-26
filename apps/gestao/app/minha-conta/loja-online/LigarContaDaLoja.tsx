@@ -12,10 +12,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { codigoDaLojaNaTela, SEM_DESCONTO_DE_FUNCIONARIO, type CodigoDaLojaGerado, type SituacaoDoCodigoDaLoja } from "@erp/dominio/loja-codigo";
 import { chamar } from "../../chamar";
+import { horaNaLoja } from "../../formatar";
 import { Bloco } from "../../configuracoes/contexto";
 
 const dataCurta = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 const minutosESegundos = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -134,7 +134,7 @@ export function LigarContaDaLoja() {
               </p>
               <p className="lol-codigo__tempo" data-testid="tempo-que-falta">
                 <SeloDeSituacao situacao={resta < 60_000 ? "atencao" : "info"}>Vale por {minutosESegundos(resta)}</SeloDeSituacao> até{" "}
-                {hora(new Date(mostrado.expiraEm - mostrado.diferenca).toISOString())}
+                {horaNaLoja(new Date(mostrado.expiraEm - mostrado.diferenca).toISOString())}
               </p>
               <Botao variante="secundario" disabled={gerando} onClick={() => void gerar()}>
                 Gerar outro
@@ -149,7 +149,7 @@ export function LigarContaDaLoja() {
               )}
               {!mostrado && situacao.abertoAte && (
                 <Aviso tipo="info" data-testid="codigo-aberto">
-                  Você gerou um código que vale até {hora(situacao.abertoAte)}. Por segurança ele só aparece uma vez: se não anotou, gere outro (o de
+                  Você gerou um código que vale até {horaNaLoja(situacao.abertoAte)}. Por segurança ele só aparece uma vez: se não anotou, gere outro (o de
                   antes deixa de valer).
                 </Aviso>
               )}

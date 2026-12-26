@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { chamar, type Resposta } from "../../chamar";
+import { horaNaLoja } from "../../formatar";
 import type { Categoria, Horarios } from "./contas";
 
 export type Gravar = (caminho: string, corpo: unknown) => Promise<Resposta<Horarios>>;
@@ -22,7 +23,7 @@ export type DadosDeHorarios = {
   erroDasCategorias: string;
   /** As categorias já foram lidas uma vez (lista vazia de verdade, não "ainda carregando"). */
   categoriasLidas: boolean;
-  /** Hora local (deste aparelho) da última leitura, "14h05". */
+  /** Hora da última leitura, na loja, "14h05". */
   lidoAs: string;
   gravar: Gravar;
   /** Busca tudo de novo (ex.: depois de criar ou desativar uma categoria). */
@@ -30,10 +31,8 @@ export type DadosDeHorarios = {
 };
 
 const INTERVALO_MS = 60_000;
-const agoraCurto = () => {
-  const d = new Date();
-  return `${d.getHours()}h${String(d.getMinutes()).padStart(2, "0")}`;
-};
+/** "9h05" (a hora sem o zero da frente). */
+const agoraCurto = () => horaNaLoja(new Date()).replace(/^0/, "").replace(":", "h");
 
 export function usarHorarios(): DadosDeHorarios {
   const [horarios, setHorarios] = useState<Horarios | null>(null);

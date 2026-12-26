@@ -38,6 +38,7 @@ import {
 import { NOME_DA_AREA_DE_PRODUCAO, type TipoDeProducao } from "@erp/dominio/tipos-producao";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, AreaDeTexto, Campo, Grupo, Marcador, OpcaoDoGrupo, Selecao } from "../../Campo";
+import { reaisNoCampo } from "../../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { PosicaoNaLista } from "../PosicaoNaLista";
 import { JanelaModal, usarPedirFechar } from "../JanelaModal";
@@ -53,7 +54,6 @@ import { TP } from "./textos";
 /** Valor da opção "não passa pela produção" (o tipo vai nulo). */
 const SEM_PRODUCAO = "sem";
 
-const reais = (centavos: number) => textoDosCentavos(centavos).replace("R$ ", "");
 
 /** Reais digitados -> centavos de 0 (ou `minimo`) até o máximo; null se inválido. */
 function dinheiro(texto: string, minimo = 0): number | null {
@@ -118,20 +118,20 @@ export function JanelaDoProduto({
   };
   const [nome, setNome] = useState(produto?.nome ?? "");
   const [categoriaId, setCategoriaId] = useState<number | null>(produto?.categoriaId ?? null);
-  const [preco, setPreco] = useState(produto ? textoDosCentavos(produto.precoCentavos).replace("R$ ", "") : "");
+  const [preco, setPreco] = useState(produto ? reaisNoCampo(produto.precoCentavos) : "");
   const [tipo, setTipo] = useState(produto ? (produto.tipoProducaoId === null ? SEM_PRODUCAO : String(produto.tipoProducaoId)) : "");
   const [tempo, setTempo] = useState(produto?.tempoPreparoMin != null ? String(produto.tempoPreparoMin) : "");
   const [descricao, setDescricao] = useState(produto?.descricao ?? "");
   const [mesmoPreco, setMesmoPreco] = useState(produto?.precoDeliveryCentavos == null);
-  const [precoDelivery, setPrecoDelivery] = useState(produto?.precoDeliveryCentavos != null ? reais(produto.precoDeliveryCentavos) : "");
+  const [precoDelivery, setPrecoDelivery] = useState(produto?.precoDeliveryCentavos != null ? reaisNoCampo(produto.precoDeliveryCentavos) : "");
   const [vendeNoTotem, setVendeNoTotem] = useState(produto?.vendeNoTotem ?? true);
   const [tamanhos, setTamanhos] = useState<LinhaDoTamanho[]>(() =>
     (produto?.tamanhos ?? []).map((t) => ({
       chave: novaChaveDeTamanho(),
       id: t.id,
       nome: t.nome,
-      acrescimo: reais(t.acrescimoCentavos),
-      delivery: t.acrescimoDeliveryCentavos === null ? "" : reais(t.acrescimoDeliveryCentavos),
+      acrescimo: reaisNoCampo(t.acrescimoCentavos),
+      delivery: t.acrescimoDeliveryCentavos === null ? "" : reaisNoCampo(t.acrescimoDeliveryCentavos),
     })),
   );
   const [acrescimoDiferente, setAcrescimoDiferente] = useState((produto?.tamanhos ?? []).some((t) => t.acrescimoDeliveryCentavos !== null));
@@ -148,8 +148,8 @@ export function JanelaDoProduto({
         id: o.id,
         produtoId: String(o.produtoId),
         tamanhoId: o.tamanhoId === null ? "" : String(o.tamanhoId),
-        acrescimo: reais(o.acrescimoCentavos),
-        delivery: o.acrescimoDeliveryCentavos === null ? "" : reais(o.acrescimoDeliveryCentavos),
+        acrescimo: reaisNoCampo(o.acrescimoCentavos),
+        delivery: o.acrescimoDeliveryCentavos === null ? "" : reaisNoCampo(o.acrescimoDeliveryCentavos),
       })),
     })),
   );

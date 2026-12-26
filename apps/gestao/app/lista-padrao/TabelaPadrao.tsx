@@ -11,6 +11,7 @@
  */
 import { type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
+import { semAcento } from "./preferencias";
 
 // ---------------------------------------------------------------- colunas e ordem
 
@@ -34,7 +35,6 @@ export type ColunaDaLista<T> = {
 
 export type Ordem = { coluna: string; sentido: "asc" | "desc" } | null;
 
-const comparavel = (v: string) => v.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
 /** Ordena pela coluna (estável: o empate fica na ordem que veio). Sem ordem, a lista como veio. */
 export function ordenarLinhas<T>(linhas: readonly T[], colunas: readonly ColunaDaLista<T>[], ordem: Ordem): T[] {
@@ -45,7 +45,7 @@ export function ordenarLinhas<T>(linhas: readonly T[], colunas: readonly ColunaD
     .map((l, i) => ({ l, i, v: col.ordenar!(l) }))
     .sort((a, b) => {
       if (a.v === null || b.v === null) return a.v === b.v ? a.i - b.i : a.v === null ? 1 : -1;
-      const c = typeof a.v === "number" && typeof b.v === "number" ? a.v - b.v : comparavel(String(a.v)).localeCompare(comparavel(String(b.v)), "pt-BR");
+      const c = typeof a.v === "number" && typeof b.v === "number" ? a.v - b.v : semAcento(String(a.v)).localeCompare(semAcento(String(b.v)), "pt-BR");
       return c * sinal || a.i - b.i;
     })
     .map((x) => x.l);

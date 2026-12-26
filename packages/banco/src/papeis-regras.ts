@@ -57,6 +57,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- CPF do funcionário (migração 0081, decisão 0063): só a gestão (quem cadastra funcionários) lê e grava. O worker não
     -- precisa do CPF para nada: sem nenhuma permissão na tabela (revisão do PR 320).
     REVOKE ALL ON usuario_cpf FROM erp_worker;
+    -- Aparelho conhecido da gestão (migração 0130, decisão 0014): só a gestão lê e grava; o worker não precisa.
+    REVOKE ALL ON aparelho_conhecido, aparelho_conhecido_pessoa FROM erp_worker;
     -- Histórico da chave do desconto de funcionário (migração 0080, decisão 0062): só o gatilho da chave grava (SECURITY
     -- DEFINER); o aplicativo e o worker só leem. Fica AQUI porque o GRANT geral acima devolveria o INSERT a cada implantação.
     REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app, erp_worker;
@@ -270,6 +272,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
     -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
     REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;
+    -- Migração 0137 (LGPD e aniversário, decisões do responsável de 26/12/2026): tirar o contato dos pedidos de uma conta apagada
+    -- é da loja (na exclusão); a volta de hora em hora, do worker; os ajudantes (pode anonimizar? tem pedido pago?), de ninguém
+    -- (só as funções do banco).
+    REVOKE EXECUTE ON FUNCTION loja_pedido_anonimizavel(integer), loja_pedido_anonimizar(integer), loja_conta_anonimizar_pedidos(integer),
+      clube_conta_tem_pedido_pago(integer) FROM erp_app, erp_worker;
+    REVOKE EXECUTE ON FUNCTION loja_pedidos_anonimizar(integer) FROM erp_app;
 `;
 
 /**
@@ -519,6 +527,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "loja_codigo_usar(bigint, integer)",
   // A exclusão a pedido (LGPD): o cadastro do Clube e as alergias da conta já apagada (decisão 0072; revisão do PR 365).
   "loja_conta_apagar_clube(integer)",
+  // A exclusão a pedido (LGPD, migração 0137): os pedidos já concluídos da conta já apagada ficam sem o contato (SECURITY
+  // DEFINER, estreita: só com a conta apagada; só o nome "Cliente", sem telefone nem endereço).
+  "loja_conta_anonimizar_pedidos(integer)",
   // A exclusão a pedido (LGPD): os vínculos da conta já apagada (revisão da 0061).
   "loja_conta_apagar_vinculos(integer)",
   "loja_convenio_para_conferir(integer, text)",

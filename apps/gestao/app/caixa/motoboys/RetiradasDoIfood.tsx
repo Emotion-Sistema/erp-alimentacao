@@ -10,8 +10,8 @@ import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import type { RetiradaDoIfood } from "@erp/dominio/entregas";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
+import { horaNaLoja } from "../../formatar";
 
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const chaveNova = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "00000000-0000-4000-8000-" + Date.now().toString(16).padStart(12, "0").slice(-12));
 
 export function RetiradasDoIfood() {
@@ -92,7 +92,7 @@ export function RetiradasDoIfood() {
           {lista.map((x) => (
             <li key={x.id} className="mb-ifood__item" data-testid={`ifood-${x.id}`}>
               <span>
-                <strong>{x.codigo}</strong>, {x.entregador}, às {hora(x.em)} <span className="lp-suave">(por {x.por})</span>
+                <strong>{x.codigo}</strong>, {x.entregador}, às {horaNaLoja(x.em)} <span className="lp-suave">(por {x.por})</span>
                 {x.anulada && <span className="lp-suave">. Anulado: {x.anulada.motivo}</span>}
               </span>
               {x.anulada ? (

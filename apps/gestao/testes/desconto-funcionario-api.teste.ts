@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TOTP } from "otpauth";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
-import { CARGOS, cpfFicticio, pode, semear, SENHA_DE_TESTE } from "@erp/dominio";
+import { CARGOS, CONTADOR_SEM_OUTRO_CARGO, cpfFicticio, pode, semear, SENHA_DE_TESTE } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 
 const BASE = "http://gestao.teste";
@@ -115,7 +115,14 @@ describe("POST /api/usuarios/[id]/desconto, cada cargo", () => {
     const criado = await r.novoUsuario(req("/api/usuarios", "POST", socio, { cpf: cpfFicticio(), nome: `Atendente e contador ${s}`, login: `alvo.desc.atendente.e.contador.${s}`, senha: SENHA_DE_TESTE, cargo: "atendente" }));
     expect(criado.status).toBe(201);
     const id = ((await criado.json()) as { id: number }).id;
-    expect((await r.darCargoAoUsuario(req(`/api/usuarios/${id}/cargos`, "POST", socio, { cargo: "contador" }), { id: String(id) })).status).toBe(200);
+    // Desde 26/12/2026 quem tem outro cargo não ganha o de contador (decisão 0041, item 9): 403 com a frase, nada gravado.
+    const dar = await r.darCargoAoUsuario(req(`/api/usuarios/${id}/cargos`, "POST", socio, { cargo: "contador" }), { id: String(id) });
+    expect(dar.status).toBe(403);
+    expect(await dar.json()).toMatchObject({ erro: "sem_permissao", mensagem: CONTADOR_SEM_OUTRO_CARGO });
+    expect((await sql<{ c: string }>`SELECT perfil_codigo AS c FROM usuario_perfil WHERE usuario_id = ${id} AND removido_em IS NULL`.execute(db)).rows).toEqual([{ c: "atendente" }]);
+    // O dado antigo (de antes da regra), direto no banco: a regra estrita do desconto continua valendo para ele.
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
+      SELECT ${id}, 'contador', unidade_id, criado_por FROM usuario_perfil WHERE usuario_id = ${id}`.execute(db);
     expect((await mudar(socio, false, id)).status).toBe(200);
     const resposta = await mudar(socio, true, id);
     expect(resposta.status).toBe(403);

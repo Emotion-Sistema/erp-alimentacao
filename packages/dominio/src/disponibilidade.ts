@@ -31,6 +31,7 @@ import { type Produto } from "./produtos-comum";
 import { produtosPorIds } from "./produtos";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 /** Até quantas porções o atendente vê o selo "últimas unidades" (hipótese da decisão 0033). */
 export const ULTIMAS_UNIDADES = 3;
@@ -371,12 +372,6 @@ const esquemaAcabou = z
     { error: "Dados em formato inválido." },
   )
   .strict();
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 export type Acabado = { acabouId: number; produtoId: number; produto: string; motivo: string | null; por: string; em: string };
 

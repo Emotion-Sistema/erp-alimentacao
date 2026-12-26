@@ -198,11 +198,6 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 }
 .acoes[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
 .acoes > summary:hover { color: var(--cor-primaria-hover); background: var(--cor-superficie); border-color: var(--cor-borda-suave); }
-.acoes__corpo {
-  display: grid; gap: var(--espaco-3); min-width: 14rem; margin-top: var(--espaco-2); padding: var(--espaco-3);
-  background: var(--cor-superficie); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio);
-}
-.acoes__linha { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); }
 .pessoa-ativa { font-weight: var(--peso-forte); }
 
 /* Tablet da estação, telas da produção no tablet, teclado do código e aviso de desligamento: estacao/estacao.css
@@ -210,14 +205,14 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 
 /* ---------- Central de avisos ---------- */
 .avisos { position: relative; }
-.avisos__sino, .avisos__ativar {
+.avisos__sino {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); min-height: var(--alvo-toque);
   padding: 0 var(--espaco-4); border: 2px solid var(--cor-borda); border-radius: var(--raio);
   background: var(--cor-cartao); color: var(--cor-texto); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
   box-shadow: var(--sombra-1);
   transition: background-color var(--transicao), border-color var(--transicao), box-shadow var(--transicao);
 }
-.avisos__sino:hover, .avisos__ativar:hover { background: var(--cor-superficie); border-color: var(--cor-texto-suave); }
+.avisos__sino:hover { background: var(--cor-superficie); border-color: var(--cor-texto-suave); }
 .avisos__sino[aria-current="page"] { border-color: var(--cor-primaria); }
 .avisos__contador {
   min-width: 1.6rem; padding: 0 var(--espaco-2); text-align: center; border-radius: 999px; line-height: 1.6;
@@ -242,12 +237,10 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 /* ---------- Cadastros (ingredientes e fornecedores) ---------- */
 .cadastros__filtros { display: grid; gap: var(--espaco-3); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); align-items: end; }
 .cadastros__dica { color: var(--cor-texto-suave); font-size: 0.95em; }
-.cadastros__conversoes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-1); }
 .cadastros__form-linha { display: grid; gap: var(--espaco-3); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
 .cadastros__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
 .cadastros__opcao { display: flex; align-items: center; gap: var(--espaco-3); min-height: var(--alvo-toque); }
 .cadastros__opcao input { width: 1.5rem; height: 1.5rem; flex: 0 0 auto; }
-.cadastros__travado { margin: 0 0 var(--espaco-3); }
 
 /* Ajuda em cada campo (decisão 0012, 15/11/2026): explicação sempre visível + exemplo que abre e fecha. */
 .ajuda { display: grid; gap: var(--espaco-1); }
@@ -274,25 +267,23 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 
 /* ---------- Abas em pílula (mesma linguagem do menu da casca) ----------
  * Inativa: transparente. Ao passar o dedo/mouse: cartão com borda suave. Selecionada: brasa com brilho. */
-.rapido__abas, .hor-abas__lista, .janela__abas {
+.rapido__abas, .hor-abas__lista {
   display: flex; flex-wrap: wrap; gap: var(--espaco-1); width: fit-content; max-width: 100%; padding: var(--espaco-1);
   background: var(--cor-superficie-forte); border: 1px solid var(--cor-borda-suave); border-radius: calc(var(--raio) + var(--espaco-1));
   box-shadow: inset 0 1px 2px color-mix(in srgb, var(--cor-texto) 6%, transparent);
 }
-.rapido__aba, .hor-abas__aba, .janela__aba {
+.rapido__aba, .hor-abas__aba {
   min-height: var(--alvo-toque); padding: 0 var(--espaco-4); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
   background: transparent; color: var(--cor-texto); border: 2px solid transparent; border-radius: var(--raio);
   transition: background-color var(--transicao), border-color var(--transicao), color var(--transicao), box-shadow var(--transicao);
 }
-.rapido__aba:hover, .hor-abas__aba:hover, .janela__aba:hover { background: var(--cor-cartao); border-color: var(--cor-borda-suave); }
-.rapido__aba[aria-selected="true"], .hor-abas__aba[aria-selected="true"], .janela__aba[aria-selected="true"] {
+.rapido__aba:hover, .hor-abas__aba:hover { background: var(--cor-cartao); border-color: var(--cor-borda-suave); }
+.rapido__aba[aria-selected="true"], .hor-abas__aba[aria-selected="true"] {
   background: var(--cor-primaria); color: var(--cor-primaria-texto); border-color: var(--cor-primaria);
   box-shadow: var(--brilho-botao), 0 2px 8px -3px color-mix(in srgb, var(--cor-primaria) 70%, transparent);
 }
 
 /* ---------- Cadastro rápido, embalagem de um toque e sugestões (ideia nº 4) ---------- */
-.rapido__topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-3); }
-.rapido__topo h2 { margin: 0; }
 .rapido__abas { margin: var(--espaco-3) 0; }
 .rapido__painel { display: grid; gap: var(--espaco-3); min-width: 0; }
 .rapido__painel[hidden], [role="tabpanel"][hidden] { display: none; }
@@ -300,10 +291,6 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 .rapido__grupo { border: 0; padding: 0; margin: 0; min-width: 0; }
 .rapido__grupo legend { font-weight: var(--peso-forte); padding: 0; }
 .rapido__item { border-bottom: 1px solid var(--cor-borda-suave); padding-bottom: var(--espaco-2); min-width: 0; }
-.rapido__detalhe { display: grid; gap: var(--espaco-2); padding-left: var(--espaco-4); justify-items: start; min-width: 0; max-width: 100%; }
-.rapido__detalhe > * { max-width: 100%; }
-.rapido__detalhe .editor-item { justify-self: stretch; }
-.rapido__detalhe p { margin: 0; overflow-wrap: anywhere; }
 /* Barra fixa embaixo: vidro claro sobre o conteúdo, com sombra para cima. */
 .rapido__barra {
   position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-3);
@@ -316,8 +303,6 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 .rapido__linha { display: grid; gap: var(--espaco-2); min-width: 0; justify-items: start; padding: var(--espaco-3) 0; border-bottom: 1px solid var(--cor-linha); }
 .rapido__linha > * { max-width: 100%; margin: 0; overflow-wrap: anywhere; }
 .rapido__linha .editor-item { justify-self: stretch; width: 100%; }
-.rapido__problemas { margin: 0; padding-left: var(--espaco-5); }
-.rapido__problemas--erro { color: var(--cor-perigo); font-weight: var(--peso-forte); }
 
 .editor-item {
   display: grid; gap: var(--espaco-3); min-width: 0; padding: var(--espaco-3);
@@ -328,37 +313,6 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
   background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio-grande); box-shadow: var(--sombra-1);
 }
 .embalagem h3, .embalagem h4, .editor-item h4 { margin: 0; }
-.embalagem__tipos { display: flex; flex-wrap: wrap; gap: var(--espaco-2); border: 0; margin: 0; padding: 0; min-width: 0; }
-.embalagem__tipos legend { font-weight: var(--peso-forte); margin-bottom: var(--espaco-2); padding: 0; }
-.embalagem__tipo {
-  min-height: var(--alvo-toque); min-width: var(--alvo-toque); padding: 0 var(--espaco-4); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
-  background: var(--cor-cartao); color: var(--cor-texto); border: 2px solid var(--cor-borda); border-radius: var(--raio); box-shadow: var(--sombra-1);
-  transition: background-color var(--transicao), border-color var(--transicao), box-shadow var(--transicao);
-}
-.embalagem__tipo:hover { background: var(--cor-superficie); border-color: var(--cor-texto-suave); }
-.embalagem__tipo[aria-pressed="true"] { background: var(--cor-primaria); color: var(--cor-primaria-texto); border-color: var(--cor-primaria); box-shadow: var(--brilho-botao); }
-.embalagem__fluxo { display: grid; gap: var(--espaco-3); min-width: 0; }
-.embalagem__lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); }
-.embalagem__cartao {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); min-width: 0;
-  padding: var(--espaco-3); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio); background: var(--cor-superficie);
-}
-.embalagem__cartao--editando { border-color: var(--cor-primaria); box-shadow: 0 0 0 1px var(--cor-primaria); }
-.embalagem__nome { font-weight: var(--peso-forte); font-size: var(--texto-grande); overflow-wrap: anywhere; min-width: 0; }
-.embalagem__nome::first-letter { text-transform: uppercase; }
-.embalagem__equivalencia { font-weight: var(--peso-forte); color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
-.embalagem__acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); margin-left: auto; }
-@media (max-width: 40rem) { .embalagem__acoes { margin-left: 0; width: 100%; } .embalagem__acoes > * { flex: 1 1 0; } }
-.embalagem--editando { border-color: var(--cor-primaria); box-shadow: 0 0 0 1px var(--cor-primaria), var(--sombra-1); }
-.embalagem__titulo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
-.embalagem__passo {
-  display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 999px; font-size: var(--texto-pequeno);
-  font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; background: var(--cor-primaria); color: var(--cor-primaria-texto); box-shadow: var(--brilho-botao);
-}
-.embalagem__frase { margin: 0; font-weight: var(--peso-forte); grid-column: 1 / -1; }
-.embalagem__opcional { font-weight: 400; color: var(--cor-texto-suave); }
-.embalagem__medida { display: grid; gap: var(--espaco-2) var(--espaco-3); grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; }
-.embalagem__medida select { min-width: 0; max-width: 100%; }
 .embalagem__bloqueio {
   margin: 0; display: flex; align-items: flex-start; gap: var(--espaco-2); padding: var(--espaco-2) var(--espaco-3);
   color: var(--selo-alerta-texto); background: var(--selo-alerta-fundo); border: 1px solid color-mix(in srgb, var(--cor-atencao) 30%, transparent);
@@ -388,10 +342,6 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 .sugestao__opcao--ativa, .sugestao__opcao--ativa:hover { background: var(--cor-superficie-forte); box-shadow: inset 4px 0 0 var(--cor-primaria); }
 .sugestao__opcao[aria-disabled="true"] { cursor: not-allowed; opacity: 0.85; }
 
-.cnpj__dados { display: grid; grid-template-columns: minmax(7rem, max-content) 1fr; gap: var(--espaco-1) var(--espaco-3); margin: 0 0 var(--espaco-3); }
-.cnpj__dados dt { font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
-.cnpj__dados dd { margin: 0; overflow-wrap: anywhere; }
-
 /* ---------- Resumos visuais do cadastro (mini-cartão, faixa de situação, contadores) ---------- */
 .rapido__mini { display: grid; gap: var(--espaco-2); width: 100%; padding: var(--espaco-2) 0; }
 .rapido__faixa { justify-self: stretch; }
@@ -400,10 +350,8 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 .rapido__linha .erp-ficha, .rapido__linha .erp-secao, .rapido__linha .erp-problemas, .rapido__linha .erp-citacao { justify-self: stretch; }
 
 /* ---------- Avisos, comunicados e fornecedores ---------- */
-.aviso__meta { margin-bottom: var(--espaco-2); }
 .comunicado { display: grid; gap: var(--espaco-3); }
 .comunicado__texto { margin: 0; font-size: var(--tamanho-texto); }
-.cnpj__cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
 
 /* ---------- Catálogo pronto: corredores recolhíveis e cartões selecionáveis ---------- */
 .catalogo { display: grid; gap: 0; }

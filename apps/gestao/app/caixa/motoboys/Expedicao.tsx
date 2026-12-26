@@ -31,8 +31,10 @@ import {
 } from "@erp/dominio/entregas";
 import { chamar } from "../../chamar";
 import { AreaDeTexto, BotaoExemplos, Selecao } from "../../Campo";
+import { horaNaLoja } from "../../formatar";
 import { AbasDeVisoes, CartaoQueAbre, CartoesDaLista, EstadoDaLista, ordenarLinhas, TabelaPadrao, usarCelular, type ColunaDaLista, type Ordem } from "../../lista-padrao";
 import { PrestacaoDeContas } from "./PrestacaoDeContas";
+import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
 import "./motoboys.css";
 
 const A_CADA_MS = 5_000;
@@ -60,7 +62,6 @@ const COR: Record<SituacaoNaExpedicao, Situacao> = {
 };
 const TEXTO_DO_CODIGO = { pedir: "", travado: "Código travado", sem_codigo: "Liberado sem código", indisponivel: "Saiu sem código" } as const;
 const minutos = (desde: string, agora: number) => Math.max(0, Math.floor((agora - Date.parse(desde)) / 60_000));
-const horaDe = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const textoDosItens = (p: PedidoNaExpedicao) => p.itens.map((i) => `${i.quantidade}x ${i.descricao}`).join(", ");
 
 export function Expedicao() {
@@ -81,8 +82,11 @@ export function Expedicao() {
   const [agora, setAgora] = useState(() => Date.now());
   const celular = usarCelular();
 
+  const novaLeitura = usarOrdemDasLeituras();
   const recarregar = useCallback(async () => {
+    const vale = novaLeitura();
     const r = await chamar<DadosDaExpedicao>("/api/caixa/expedicao");
+    if (!vale()) return;
     if (r.ok && r.dados) {
       const d = r.dados;
       setDados(d);
@@ -92,7 +96,7 @@ export function Expedicao() {
       setMotoboyId((atual) => (atual && !d.motoboys.some((x) => String(x.usuarioId) === atual) ? "" : atual));
     } else setErro(r.mensagem);
     setAgora(Date.now());
-  }, []);
+  }, [novaLeitura]);
   useEffect(() => {
     void recarregar();
     const t = setInterval(() => void recarregar(), A_CADA_MS);
@@ -288,7 +292,7 @@ export function Expedicao() {
               <span>{m.nome}</span>
               {(m.voltaEm || m.voltaSemPrevisao) && (
                 <span className="lp-suave" data-testid={`volta-${m.usuarioId}`}>
-                  {m.voltaEm ? `Volta por volta das ${horaDe(m.voltaEm)}` : "Volta sem previsão (bairro sem tempo)"}
+                  {m.voltaEm ? `Volta por volta das ${horaNaLoja(m.voltaEm)}` : "Volta sem previsão (bairro sem tempo)"}
                 </span>
               )}
               {m.naRuaDesde ? (

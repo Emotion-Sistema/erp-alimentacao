@@ -2,16 +2,30 @@
 
 Atualizado em: 24/12/2026
 
-## Faxina do código (chat próprio; atualizado em 26/12/2026)
-- **Fase 1 (levantamento) PRONTA**, nada do sistema mudou: `cerebro/frentes/faxina/levantamento.md` (44 fazer, 29 talvez, 15
-  defeitos), com relatório em HTML e PDF e as provas em `areas/`. **Fase 2 espera a aprovação do responsável, item por item.**
-- **Para o chat que coordena, defeitos que ninguém está corrigindo** (o responsável decide quem faz): já valem na homologação:
-  auditoria do totem sem limite pela internet (DF9a), suprimento em dobro (a-D1), pedido antigo apaga o carrinho novo (c-D3), tarefa
-  agendada que falha em silêncio (h-D1). **Antes do 1º Pix de verdade:** Pix online pago que some (c-D1) e o mesmo ao cancelar no
-  totem (c-D2). **Antes do T3a:** DF1 a DF8 em `areas/d.md`; **DF1 e DF3 no mesmo PR**, senão nasce cobrança em dobro.
-- A faxina não mexe em arquivo de PR aberto. O painel do caixa em lote ficou com o PR 485.
+## Faxina do código (chat próprio; atualizado em 26/12/2026, 04h de Brasília)
+- **Fase 2 em andamento.** O responsável aprovou as 44 melhorias e os 16 defeitos (`cerebro/frentes/faxina/levantamento.md`).
+- **Já na `main`:** itens 1, 2, 3, 5 (nota), 7, 8, 9, 10, 11, 13, 14, 19, 22 (site), 24, 25, 28, 30, 31, 32, 38, 41, 43; defeitos 2, 6, 7, 8 e
+  9 (Pix online pago que sumia, migração 0139) e parte do 16. O resto está no CI ou esperando PR deste outro chat.
+- **ATENÇÃO, TOTEM (PR 538 e T3a):** a faxina tem pronta e em última revisão a correção do pagamento do totem: branch
+  `fix/faxina-defeito-11-senha-nunca-some` (defeitos 10 a 14: Pix trocado ou vencido, "nada foi cobrado" para quem pagou, internet que cai,
+  recarregar, alergia, observação). Mexe em `apps/totem/app/Totem.tsx`, `apps/totem/fonte/servidor.ts` e `apps/totem/servidor/rotas.ts`, os
+  mesmos do 538. Entra depois do 538 e do 486, com a faxina resolvendo o conflito. **Não corrigir esses defeitos em separado: corrigir o "Gerar
+  novo Pix" sem a porta única cria cobrança em dobro. Não ligar a fonte real antes disso.**
+- **Esperando PR de vocês:** 493 (pilha do worker, nota usa os itens da conta, tablet), 486 (auditoria do totem sem limite, defeito 1; venda
+  liberada, defeito 5) e 538 (carrinho e totem). Se puderem, juntem 486 e 493 primeiro.
+- Migrações usadas pela faxina: 0138, 0139, 0140. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
+- **28/12, manhã (vale sobre os itens abaixo):**
+  - JUNTADO 470. Auto-merge ligado: 481 (T2b, aprovado), 486 (baixos da loja, aprovado), 490 (G3 PR1, aprovado).
+  - **467:** 4ª rodada do revisor (teto por pessoa no aparelho da loja; máx. 3 aparelhos novos/dia). Texto revisto
+    H-P3-1/2/7 na página.
+  - **493 (LGPD+aniversário, 0137):** REPROVADO (nome nos avisos; testes de cancelado/comanda tirada; nome do totem;
+    pedido de R$ 0 não conta como pago) → corrigindo.
+  - **Perguntas abertas na página (4):** login da gestão (3 pontos), limites da loja/mesa (H-B1/H-B5), senha para
+    pedidos do app, telefone embaralhado de calote no "pagar na entrega".
+  - Em construção: financeiro/contador no caixa; ensaio espera cada app (`fix/ensaio-espera-cada-app`); PR 516 testes
+    frágeis (+ terminal ocupado). Depois do 481: T3b-2a (conta do app no totem). G3 PR2-PR5 a seguir.
 - **28/12, madrugada (vale sobre os itens abaixo):**
   - JUNTADOS: 485 (painel do caixa em lote, 17 consultas, foto única REPEATABLE READ). 470 com auto-merge.
   - **467 (login gestão):** 3ª rodada REPROVADO só por 1 MÉDIO (cookies de "aparelho da loja" fabricados escapam do

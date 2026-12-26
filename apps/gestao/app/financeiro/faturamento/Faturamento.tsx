@@ -17,6 +17,7 @@ import { diaCurto, diaLongo } from "@erp/dominio/relatorio-vendas";
 import { DIAS_PARA_LANCAR, textoDoPeso, type DiaDaSorveteria, type ResultadoDaSorveteria } from "@erp/dominio/sorveteria";
 import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo } from "../../Campo";
+import { diaEHoraNaLoja, hojeNaLoja } from "../../formatar";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { EstadoDaLista } from "../../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Painel";
@@ -25,7 +26,6 @@ type Grupo = "faturamento" | "conta" | "fatura" | "quitacoes" | "diferenca" | "r
 /** O que a gaveta abre: um número (grupo) e, se for o caso, só um dia, uma forma, um canal ou um fechamento. */
 type Detalhe = { titulo: string; grupo: Grupo; dia?: string; forma?: string; bandeira?: string; canal?: string; sessaoId?: number; valor: number };
 
-const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const somarDias = (dia: string, n: number) => {
   const d = new Date(`${dia}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -34,7 +34,6 @@ const somarDias = (dia: string, n: number) => {
 const inicioDoMes = (dia: string) => `${dia.slice(0, 7)}-01`;
 const fimDoMesAnterior = (dia: string) => somarDias(inicioDoMes(dia), -1);
 const intervalo = (de: string, ate: string) => (de === ate ? diaLongo(de) : de.slice(0, 4) === ate.slice(0, 4) ? `${diaCurto(de)} a ${diaLongo(ate)}` : `${diaLongo(de)} a ${diaLongo(ate)}`);
-const hora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const nomeDaForma = (f: Pick<FormaDoFaturamento, "forma" | "bandeira">) => `${NOME_DA_FORMA[f.forma]}${f.bandeira ? ` ${f.bandeira}` : ""}`;
 
 type Periodo = "mes" | "passado" | "7dias" | "outro";
@@ -87,8 +86,8 @@ const NUMEROS: { id: Grupo; rotulo: string; icone: "recibo" | "dinheiro" | "pess
 
 export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
   const [periodo, setPeriodo] = useState<Periodo>("mes");
-  const [de, setDe] = useState(() => inicioDoMes(hojeSP()));
-  const [ate, setAte] = useState(hojeSP);
+  const [de, setDe] = useState(() => inicioDoMes(hojeNaLoja()));
+  const [ate, setAte] = useState(hojeNaLoja);
   const [dados, setDados] = useState<DadosDoFaturamento | null>(null);
   const [erro, setErro] = useState("");
   const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
@@ -138,9 +137,9 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
         <PeriodosDoPainel
           atual={periodo}
           opcoes={[
-            { id: "mes", texto: "Este mês", aoEscolher: () => escolher("mes", inicioDoMes(hojeSP()), hojeSP()) },
-            { id: "passado", texto: "Mês passado", aoEscolher: () => escolher("passado", inicioDoMes(fimDoMesAnterior(hojeSP())), fimDoMesAnterior(hojeSP())) },
-            { id: "7dias", texto: "7 dias", aoEscolher: () => escolher("7dias", somarDias(hojeSP(), -6), hojeSP()) },
+            { id: "mes", texto: "Este mês", aoEscolher: () => escolher("mes", inicioDoMes(hojeNaLoja()), hojeNaLoja()) },
+            { id: "passado", texto: "Mês passado", aoEscolher: () => escolher("passado", inicioDoMes(fimDoMesAnterior(hojeNaLoja())), fimDoMesAnterior(hojeNaLoja())) },
+            { id: "7dias", texto: "7 dias", aoEscolher: () => escolher("7dias", somarDias(hojeNaLoja(), -6), hojeNaLoja()) },
             { id: "outro", texto: "Outro período", icone: "calendario", aoEscolher: () => setOutro(true) },
           ]}
         />
@@ -158,7 +157,7 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
             <Aviso tipo="atencao">
               <span>
                 {paraConferir.length === 1 ? "1 fechamento deste período espera" : `${paraConferir.length} fechamentos deste período esperam`} a conferência do gerente e
-                ainda não {paraConferir.length === 1 ? "entrou" : "entraram"} no faturamento ({paraConferir.map((x) => `${x.terminal}, ${x.operador}, ${hora(x.fechadaEm)}`).join("; ")}).{" "}
+                ainda não {paraConferir.length === 1 ? "entrou" : "entraram"} no faturamento ({paraConferir.map((x) => `${x.terminal}, ${x.operador}, ${diaEHoraNaLoja(x.fechadaEm)}`).join("; ")}).{" "}
                 <Link href="/fechamentos-do-caixa">Ver em Fechamentos do caixa</Link>
               </span>
             </Aviso>
@@ -299,7 +298,7 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
                         >
                           {f.terminal}, {f.operador}
                         </button>
-                        <span className="fat-apoio">Fechou {hora(f.fechadaEm)}</span>
+                        <span className="fat-apoio">Fechou {diaEHoraNaLoja(f.fechadaEm)}</span>
                       </th>
                       <td data-rotulo="Conferido">
                         <SeloDeSituacao situacao="ok">{f.conferidoPeloGerente ? "Pelo gerente" : "Pelo sistema"}</SeloDeSituacao>
@@ -413,7 +412,7 @@ function GavetaDaOrigem({ de, ate, detalhe, podeVerPedidos, aoFechar }: { de: st
                           {i.funcionario ? `, ${i.funcionario}` : ""}
                         </span>
                         <span className="fat-apoio">
-                          {hora(i.em)}. {NOME_DA_FORMA[i.forma]}
+                          {diaEHoraNaLoja(i.em)}. {NOME_DA_FORMA[i.forma]}
                           {i.bandeira ? ` ${i.bandeira}` : ""}
                           {i.canal ? `. ${NOME_DO_CANAL_DO_LANCAMENTO[i.canal]}` : ""}. <Link href={`/fechamentos-do-caixa?sessao=${i.sessaoId}`}>{i.terminal}</Link>
                         </span>
@@ -583,7 +582,7 @@ function GavetaDoPeriodo({ de, ate, aoFechar, aoEscolher }: { de: string; ate: s
   const ver = () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d{4}-\d{2}-\d{2}$/.test(a)) return setErro("Escolha a data inicial e a final.");
     if (d > a) return setErro("A data inicial vem antes da final.");
-    if (a > hojeSP()) return setErro("A data final é no máximo hoje.");
+    if (a > hojeNaLoja()) return setErro("A data final é no máximo hoje.");
     aoEscolher(d, a);
   };
   return (
@@ -599,8 +598,8 @@ function GavetaDoPeriodo({ de, ate, aoFechar, aoEscolher }: { de: string; ate: s
     >
       <div className="pn-detalhe">
         <BotaoExemplos />
-        <Campo rotulo="De" explicacao="O primeiro dia do período." exemplo="2026-12-01" type="date" value={d} max={hojeSP()} onChange={(e) => setD(e.target.value)} />
-        <Campo rotulo="Até" explicacao="O último dia do período (no máximo hoje; até 366 dias)." exemplo="2026-12-31" type="date" value={a} max={hojeSP()} onChange={(e) => setA(e.target.value)} />
+        <Campo rotulo="De" explicacao="O primeiro dia do período." exemplo="2026-12-01" type="date" value={d} max={hojeNaLoja()} onChange={(e) => setD(e.target.value)} />
+        <Campo rotulo="Até" explicacao="O último dia do período (no máximo hoje; até 366 dias)." exemplo="2026-12-31" type="date" value={a} max={hojeNaLoja()} onChange={(e) => setA(e.target.value)} />
         {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       </div>
     </JanelaModal>
