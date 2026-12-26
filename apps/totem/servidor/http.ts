@@ -4,6 +4,7 @@
  * do aparelho. Nenhuma regra aqui: as regras ficam no domínio.
  */
 import { COOKIE_DO_TOTEM, ErroDeRegra } from "@erp/dominio";
+import { enderecoDoLimite } from "@erp/dominio/limite-por-minuto";
 
 const STATUS: Record<ErroDeRegra["codigo"], number> = {
   nao_autenticado: 401,
@@ -30,10 +31,14 @@ export function respostaDeErro(e: unknown): Response {
   return json({ erro: "interno", mensagem: "Algo deu errado. Chame o atendente, por favor." }, 500);
 }
 
-/** O IP de quem pediu: só atrás do nosso proxy (que sobrescreve o cabeçalho) ele é confiável. */
+/**
+ * O IP de quem pediu: só atrás do nosso proxy (que sobrescreve o cabeçalho) ele é confiável. IPv6 conta pela faixa /64, como
+ * na loja: uma pessoa recebe a faixa inteira e, trocando de endereço, esgotaria sozinha as tentativas de pareamento de todos.
+ */
 export function ipDe(req: Request): string | null {
   if (process.env.CONFIAR_PROXY !== "1") return null;
-  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  return ip ? enderecoDoLimite(ip) : null;
 }
 
 /** POST de outra origem é recusado; sem o cabeçalho Origin também (todo navegador atual manda num POST da página). */
