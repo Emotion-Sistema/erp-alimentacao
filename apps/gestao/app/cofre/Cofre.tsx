@@ -32,6 +32,7 @@ import {
   usarPreferenciaDaLista,
   type ColunaDaLista,
   type ColunasEOrdem,
+  colunasDaLista,
 } from "../lista-padrao";
 
 type Visao = "para_recontar" | "todos";
@@ -107,8 +108,7 @@ export function Cofre({ podeRecontar, usuarioId }: { podeRecontar: boolean; usua
     { id: "recontagem", titulo: "Recontagem", fixa: true, celula: (e) => <Selo s={seloDaRecontagem(e.recontagem)} />, ordenar: (e) => (e.recontagem ? (e.recontagem.encontrado ? e.recontagem.diferencaCentavos : -Infinity) : null) },
     { id: "recontou", titulo: "Recontado por", escondidaPorPadrao: true, celula: (e) => <span className="fc-suave">{e.recontagem ? `${e.recontagem.por}, ${quandoDe(e.recontagem.em)}` : "—"}</span>, ordenar: (e) => e.recontagem?.por ?? null },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const ordenadas = ordenarLinhas(linhas, todasAsColunas, prefs.ordem);
   const carregando = pendentes === null || todos === null;
   const vazio = carregando
@@ -141,10 +141,7 @@ export function Cofre({ podeRecontar, usuarioId }: { podeRecontar: boolean; usua
       <BarraDaLista
         direita={
           !celular && (
-            <BotaoColunas
-              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-            />
+            <BotaoColunas {...botaoColunas} />
           )
         }
       >

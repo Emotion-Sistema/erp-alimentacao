@@ -37,6 +37,7 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../../lista-padrao";
 import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
 import { JanelaDoGrupo } from "./JanelaDoGrupo";
@@ -154,8 +155,7 @@ export function ListaDeGrupos({ podeGerenciar, usuarioId }: { podeGerenciar: boo
     { id: "situacao", titulo: TA.lista.colSituacao, celula: situacao, ordenar: (g) => (g.ativo ? 0 : 1) },
     ...(podeGerenciar ? [{ id: "ativo", titulo: TA.lista.colAtivo, fixa: true, alinhar: "centro", largura: "5.5rem", celula: interruptor } satisfies ColunaDaLista<GrupoDeAdicionais>] : []),
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const propsDaLinha = (g: GrupoDeAdicionais) => ({ "data-testid": `grupo-${g.nome}`, className: g.ativo ? undefined : "lp-linha--desligada" });
 
@@ -199,10 +199,7 @@ export function ListaDeGrupos({ podeGerenciar, usuarioId }: { podeGerenciar: boo
           <BarraDaLista
             direita={
               !celular && (
-                <BotaoColunas
-                  colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                  aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                />
+                <BotaoColunas {...botaoColunas} />
               )
             }
           >

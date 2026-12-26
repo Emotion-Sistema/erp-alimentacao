@@ -33,6 +33,7 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
 } from "../lista-padrao";
 import { inteiroDoTexto, ordenarCampanhas } from "./contas";
 import type { DisparoDaCampanha } from "@erp/dominio/clube-campanhas";
@@ -125,8 +126,7 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuari
     { id: "desfecho", titulo: "Envio", celula: (c) => <Desfecho c={c} disparo={painel.disparos?.[c.id]} /> },
     { id: "criada", titulo: "Criada por", celula: (c) => c.criadaPor, ordenar: (c) => c.criadaPor },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const propsDaLinha = (c: Campanha) => ({ "data-testid": `campanha-${c.titulo}`, className: c.situacao === "agendada" ? undefined : "lp-linha--desligada" });
   const filtrando = !!(busca.trim() || publico);
@@ -190,10 +190,7 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuari
             <BarraDaLista
               direita={
                 !celular && (
-                  <BotaoColunas
-                    colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                    aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                  />
+                  <BotaoColunas {...botaoColunas} />
                 )
               }
             >

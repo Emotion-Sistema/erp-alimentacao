@@ -49,10 +49,11 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
+  usarPagina,
 } from "../lista-padrao";
 
 const LIMITE_DA_ROTA = 500;
-const POR_PAGINA = 50;
 const ID_DA_LISTA = "orcamentos";
 const VISOES = ["todos", ...SITUACOES_DO_ORCAMENTO] as const;
 type VisaoDeEmpresas = (typeof VISOES)[number];
@@ -92,7 +93,6 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
   const [busca, setBusca] = useState("");
   const [servico, setServico] = useState("");
   const [prazo, setPrazo] = useState("");
-  const [pagina, setPagina] = useState(1);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`empresas.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
   const visao = prefs.visao;
@@ -155,18 +155,11 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
     { id: "chegou", titulo: "Chegou em", celula: (o) => <span className="lp-numero lp-suave">{formatarDataHora(o.recebidoEm)}</span>, ordenar: (o) => o.recebidoEm },
     { id: "situacao", titulo: "Situação", celula: (o) => <SeloDoPedido o={o} />, ordenar: (o) => SITUACOES_DO_ORCAMENTO.indexOf(o.situacao) },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   // Mudou a busca, um filtro, a visão ou a ordem: volta à página 1.
   const chaveDoFiltro = JSON.stringify([busca, servico, prazo, visao, prefs.ordem]);
-  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
-  if (filtroAnterior !== chaveDoFiltro) {
-    setFiltroAnterior(chaveDoFiltro);
-    setPagina(1);
-  }
-  const paginaValida = Math.min(pagina, Math.max(1, Math.ceil(linhas.length / POR_PAGINA)));
-  const daPagina = linhas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const { daPagina, paginacao } = usarPagina(linhas, chaveDoFiltro);
   const propsDaLinha = (o: OrcamentoNaLista) => ({ "data-testid": `orcamento-${o.id}` });
 
   const filtrando = !!(busca.trim() || servico || prazo);
@@ -190,10 +183,7 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
           <BarraDaLista
             direita={
               !celular && (
-                <BotaoColunas
-                  colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                  aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                />
+                <BotaoColunas {...botaoColunas} />
               )
             }
           >
@@ -294,7 +284,7 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
               linhaAberta={aberto}
               propsDaLinha={propsDaLinha}
             />
-            <Paginacao pagina={paginaValida} total={linhas.length} porPagina={POR_PAGINA} nome={["pedido", "pedidos"]} aoMudar={setPagina} />
+            <Paginacao {...paginacao} nome={["pedido", "pedidos"]} />
           </div>
         )}
       </EstadoDaLista>

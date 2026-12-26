@@ -50,10 +50,11 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
+  usarPagina,
 } from "../../lista-padrao";
 
 const ID_DA_LISTA = "lista-de-membros-do-clube";
-const POR_PAGINA = 50;
 const VISOES = ["no_clube", "saiu", "todos", "comandas"] as const;
 type Visao = (typeof VISOES)[number];
 const NOME_DA_VISAO: Record<Visao, string> = { no_clube: "No Clube", saiu: "Saíram", todos: "Todos", comandas: "Comandas do Clube" };
@@ -76,7 +77,6 @@ export function MembrosDoClube({ usuarioId, abrirComandas = false }: { usuarioId
   const [cortada, setCortada] = useState(false);
   const [erro, setErro] = useState("");
   const [busca, setBusca] = useState("");
-  const [pagina, setPagina] = useState(1);
   const [aberta, setAberta] = useState<number | null>(null);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`clube-membros.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
@@ -121,17 +121,10 @@ export function MembrosDoClube({ usuarioId, abrirComandas = false }: { usuarioId
     { id: "carrinhos", titulo: "Carrinhos sem compra", celula: (m) => m.carrinhosSemCompra, ordenar: (m) => m.carrinhosSemCompra },
     { id: "pontos", titulo: "Pontos", celula: (m) => m.saldoDePontos.toLocaleString("pt-BR"), ordenar: (m) => m.saldoDePontos },
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const chaveDoFiltro = JSON.stringify([busca, visao, prefs.ordem]);
-  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
-  if (filtroAnterior !== chaveDoFiltro) {
-    setFiltroAnterior(chaveDoFiltro);
-    setPagina(1);
-  }
-  const paginaValida = Math.min(pagina, Math.max(1, Math.ceil(linhas.length / POR_PAGINA)));
-  const daPagina = linhas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const { daPagina, paginacao } = usarPagina(linhas, chaveDoFiltro);
   const propsDaLinha = (m: MembroNaLista) => ({ "data-testid": `membro-${m.contaId}` });
   const vazio = !lista
     ? null
@@ -155,10 +148,7 @@ export function MembrosDoClube({ usuarioId, abrirComandas = false }: { usuarioId
         <BarraDaLista
           direita={
             !celular && (
-              <BotaoColunas
-                colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-              />
+              <BotaoColunas {...botaoColunas} />
             )
           }
         >
@@ -228,7 +218,7 @@ export function MembrosDoClube({ usuarioId, abrirComandas = false }: { usuarioId
                 linhaAberta={aberta === null ? null : String(aberta)}
                 propsDaLinha={propsDaLinha}
               />
-              <Paginacao pagina={paginaValida} total={linhas.length} porPagina={POR_PAGINA} nome={["membro", "membros"]} aoMudar={setPagina} />
+              <Paginacao {...paginacao} nome={["membro", "membros"]} />
             </div>
           )}
         </EstadoDaLista>

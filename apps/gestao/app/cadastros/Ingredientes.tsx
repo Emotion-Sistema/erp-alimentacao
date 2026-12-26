@@ -46,6 +46,10 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
+  usarMudancaDeFiltro,
+  usarPagina,
+  POR_PAGINA,
 } from "../lista-padrao";
 import { equivalenciaNaUnidade, unidadePorExtenso, type UnidadeBase, type UnidadePadrao } from "./auxiliares";
 import { CadastroRapido } from "./CadastroRapido";
@@ -103,7 +107,6 @@ const ABAS: { id: Aba; nome: string; texto: string }[] = [
   { id: "comum", nome: "Comum", texto: "Um ingrediente por vez, digitando cada campo." },
 ];
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
-const POR_PAGINA = 50;
 const ID_DA_LISTA = "lista-ingredientes";
 const VISOES = ["todos", "ativos", "sem-embalagem", "desativados"] as const;
 type VisaoDeIngredientes = (typeof VISOES)[number];
@@ -165,7 +168,6 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
   const [busca, setBusca] = useState("");
   const [areaFiltro, setAreaFiltro] = useState("");
   const [fornecedorFiltro, setFornecedorFiltro] = useState("");
-  const [pagina, setPagina] = useState(1);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`ingredientes.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
   const [mensagem, setMensagem] = useState<Mensagem>(null);
@@ -299,12 +301,7 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
   // Mudou filtro, busca ou visão: volta à página 1 e o destaque do que acabou de ser salvo sai (senão a lista pularia
   // de volta para a página dele).
   const chaveDoFiltro = `${visao}|${areaFiltro}|${fornecedorFiltro}|${busca.trim()}`;
-  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
-  if (filtroAnterior !== chaveDoFiltro) {
-    setFiltroAnterior(chaveDoFiltro);
-    setPagina(1);
-    setRealce(new Set());
-  }
+  usarMudancaDeFiltro(chaveDoFiltro, () => setRealce(new Set()));
 
   const dica = (dados?.unidades ?? [])
     .filter((u) => u.fator !== "1")
@@ -371,14 +368,11 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
     { id: "situacao", titulo: "Situação", celula: situacao, ordenar: (i) => (i.ativo ? 0 : 1) },
     ...(podeGerenciar ? [{ id: "acoes", titulo: "Ações", tituloOculto: true, fixa: true, alinhar: "fim", celula: botaoDuplicar } satisfies ColunaDaLista<Ingrediente>] : []),
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const ordenadas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
-  const paginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
-  // O destacado aparece mesmo se estiver em outra página.
+  // Acabou de salvar: a lista fica na página de quem está em destaque, até a pessoa mudar de página ou de filtro.
   const paginaDoRealce = realce.size ? Math.floor(ordenadas.findIndex((i) => realce.has(i.id)) / POR_PAGINA) + 1 : 0;
-  const paginaValida = Math.min(paginaDoRealce > 0 && !janela ? paginaDoRealce : pagina, paginas);
-  const daPagina = celular ? ordenadas : ordenadas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const { daPagina, paginacao } = usarPagina(ordenadas, chaveDoFiltro, { inteira: celular, naPagina: paginaDoRealce > 0 && !janela ? paginaDoRealce : undefined });
   const propsDaLinha = (i: Ingrediente) => ({
     "data-testid": `ingrediente-${i.nome}`,
     "data-realce": realce.has(i.id) ? "sim" : undefined,
@@ -466,10 +460,7 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
             <BarraDaLista
               direita={
                 !celular && (
-                  <BotaoColunas
-                    colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                    aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                  />
+                  <BotaoColunas {...botaoColunas} />
                 )
               }
             >
@@ -554,9 +545,9 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
                 linhaAberta={janela?.modo === "editar" ? janela.id : null}
                 propsDaLinha={propsDaLinha}
               />
-              <Paginacao pagina={paginaValida} total={ordenadas.length} porPagina={POR_PAGINA} nome={["ingrediente", "ingredientes"]} aoMudar={(p) => {
+              <Paginacao {...paginacao} nome={["ingrediente", "ingredientes"]} aoMudar={(p) => {
                 setRealce(new Set());
-                setPagina(p);
+                paginacao.aoMudar(p);
               }} />
             </div>
           )}

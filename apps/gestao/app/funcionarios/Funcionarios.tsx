@@ -52,6 +52,8 @@ import {
   validadorDePreferencias,
   type ColunaDaLista,
   type PreferenciasDaLista,
+  colunasDaLista,
+  usarPagina,
 } from "../lista-padrao";
 import { TabelaDosCargos } from "./TabelaDosCargos";
 import { ChaveDoDesconto, SeloDoDesconto, type ChaveDoDescontoNaTela } from "./ChaveDoDesconto";
@@ -82,7 +84,6 @@ type VisaoDeFuncionarios = (typeof VISOES)[number];
 const NOME_DA_VISAO: Record<VisaoDeFuncionarios, string> = { todos: "Todos", ativos: "Ativos", desligados: "Desligados" };
 const naVisao = (u: Usuario, v: VisaoDeFuncionarios) => v === "todos" || (v === "ativos" ? u.ativo : !u.ativo);
 
-const POR_PAGINA = 50;
 const ID_DA_LISTA = "lista-de-funcionarios";
 
 type Props = {
@@ -178,7 +179,6 @@ export function Funcionarios(props: Props) {
   const [mensagem, setMensagem] = useState<Mensagem>(null);
   const [busca, setBusca] = useState("");
   const [cargo, setCargo] = useState("");
-  const [pagina, setPagina] = useState(1);
   // Gaveta: "novo" (cadastro) ou o id da pessoa aberta.
   const [gaveta, setGaveta] = useState<"novo" | number | null>(null);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`funcionarios.${usuarioId}`, PADRAO, validarPreferencias);
@@ -239,11 +239,6 @@ export function Funcionarios(props: Props) {
   const semCpf = todos.filter((u) => u.ativo && cpfPendente(u)).length;
   const naAba = filtrados.filter((u) => naVisao(u, visao));
   const chaveDoFiltro = `${visao}|${cargo}|${termo}`;
-  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
-  if (filtroAnterior !== chaveDoFiltro) {
-    setFiltroAnterior(chaveDoFiltro);
-    setPagina(1);
-  }
 
   const abrir = (u: Usuario) => setGaveta(u.id);
   const cargosDe = (u: Usuario) =>
@@ -318,12 +313,9 @@ export function Funcionarios(props: Props) {
       ? ([{ id: "segundoFator", titulo: "Segundo fator", escondidaPorPadrao: true, celula: segundoFatorDe }] satisfies ColunaDaLista<Usuario>[])
       : []),
   ];
-  const escondidas = new Set(prefs.escondidas);
-  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const { colunas, botaoColunas } = colunasDaLista(todasAsColunas, prefs, setPrefs);
   const ordenadas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
-  const paginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
-  const paginaValida = Math.min(pagina, paginas);
-  const daPagina = celular ? ordenadas : ordenadas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const { daPagina, paginacao } = usarPagina(ordenadas, chaveDoFiltro, { inteira: celular });
   const propsDaLinha = (u: Usuario) => ({ "data-testid": `linha-${u.login}`, className: u.ativo ? undefined : "fun-linha--desligada" });
 
   const opcoesDeCargo = cargos.filter((c) => todos.some((u) => u.cargos.includes(c.valor)));
@@ -379,10 +371,7 @@ export function Funcionarios(props: Props) {
                 <BarraDaLista
                   direita={
                     !celular && (
-                      <BotaoColunas
-                        colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
-                        aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
-                      />
+                      <BotaoColunas {...botaoColunas} />
                     )
                   }
                 >
@@ -471,7 +460,7 @@ export function Funcionarios(props: Props) {
                     linhaAberta={typeof gaveta === "number" ? gaveta : null}
                     propsDaLinha={propsDaLinha}
                   />
-                  <Paginacao pagina={paginaValida} total={ordenadas.length} porPagina={POR_PAGINA} nome={["funcionário", "funcionários"]} aoMudar={setPagina} />
+                  <Paginacao {...paginacao} nome={["funcionário", "funcionários"]} />
                 </div>
               )}
             </EstadoDaLista>
