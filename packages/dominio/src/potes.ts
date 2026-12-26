@@ -34,7 +34,6 @@ import {
   NOME_DO_MOTIVO_DO_POTE,
   POTES_POR_LANCAMENTO,
   potesParaRepor,
-  quartosEmPotes,
   SABORES_POR_LANCAMENTO,
   situacaoDoSabor,
   type HistoricoDeConsumo,
@@ -992,6 +991,3 @@ export async function conferirPotes(db: Banco): Promise<string[]> {
   }
   return problemas;
 }
-
-/** Texto do consumo (para quem lê o histórico): 11 quartos = "2,75 potes". */
-export const potesEmTexto = (quartos: number) => `${quartosEmPotes(quartos)} ${quartos === 4 ? "pote" : "potes"}`;

@@ -7,13 +7,6 @@
 /** Onde o pote está. Só anda para a frente: guardado -> em uso -> consumido; ou perdido; ou baixado na contagem. */
 export const LUGARES_DO_POTE = ["guardado", "em_uso", "consumido", "perdido", "baixado"] as const;
 export type LugarDoPote = (typeof LUGARES_DO_POTE)[number];
-export const NOME_DO_LUGAR_DO_POTE: Readonly<Record<LugarDoPote, string>> = {
-  guardado: "Guardado",
-  em_uso: "Em uso",
-  consumido: "Consumido",
-  perdido: "Perdido",
-  baixado: "Baixado na contagem",
-};
 
 /** Perda (RC-11): descarte por validade, derretimento ou contaminação, com motivo. */
 export const MOTIVOS_DE_PERDA_DO_POTE = ["venceu", "derreteu", "contaminou", "caiu", "outro"] as const;
