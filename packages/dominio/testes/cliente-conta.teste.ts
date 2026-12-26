@@ -64,6 +64,7 @@ import {
   type Ator,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDeTeste, naMesmaJanela, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import { anotarConvenios } from "./apoio-convenios";
 
 // O scrypt e o banco de verdade, só observados: o teste do cálculo que falha (convênio no delivery) anota cada convênio
 // pego, cada resumo que começa e a falha, na ordem (revisão do PR 374). Fora daquele teste, nada é anotado.
@@ -91,6 +92,8 @@ vi.mock("@erp/banco", async (original) => {
   return { ...m, sql };
 });
 
+/** Desliga os convênios que o teste criou (apoio-convenios). */
+let desligarConvenios: () => Promise<void>;
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
 let outroDb: Banco;
@@ -153,6 +156,7 @@ beforeAll(async () => {
   await abrirSempre(db);
   gerente = await atorDoCargo(db, "gerente_geral");
   dono = await atorDoCargo(db, "dono");
+  desligarConvenios = await anotarConvenios(db, dono);
   almoco = (await salvarCategoria(db, gerente, { nome: `Almoço CC ${s}` })).id;
   bebidas = (await salvarCategoria(db, gerente, { nome: `Bebidas CC ${s}` })).id;
   const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa CC ${s}`, area: "cozinha" })).id;
@@ -163,6 +167,7 @@ beforeAll(async () => {
   await salvarConfigDaLojaOnline(db, gerente, REGRAS);
 });
 afterAll(async () => {
+  await desligarConvenios();
   await outroDb.destroy();
   await db.destroy();
 });
