@@ -1140,7 +1140,7 @@ describe("os papéis: ninguém grava o Clube da mesa direto", () => {
   });
 });
 
-describe("a linha da troca só com a saída dos pontos na mesma transação (0147; revisão de segurança de 28/12/2026)", () => {
+describe("a linha da troca só com a saída dos pontos na mesma transação (0146; revisão de segurança de 28/12/2026)", () => {
   const SEM_PONTOS = /sem a saída dos pontos na mesma transação/;
   const linhaDireta = (b: Banco, item: number, pedidoId: number, versao: number) =>
     sql`INSERT INTO clube_resgate_item (pedido_item_id, pedido_id, premio_id, premio_versao_id, pontos, valor_centavos) VALUES (${item}, ${pedidoId}, ${premioSuco}, ${versao}, 40, 1000)`.execute(b);

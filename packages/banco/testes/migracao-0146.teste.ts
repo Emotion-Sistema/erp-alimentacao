@@ -1,7 +1,7 @@
 /**
- * Migração 0147 (Clube E-MOTION: a linha da troca só com a saída dos pontos na mesma transação; revisão de segurança de
+ * Migração 0146 (Clube E-MOTION: a linha da troca só com a saída dos pontos na mesma transação; revisão de segurança de
  * 28/12/2026), com o executor de verdade, num banco só deste arquivo, apagado no fim: ida (a conferência adiada para o fim
- * da transação, de inserção, por linha; a função com o caminho de busca fixo, do dono e sem PUBLIC), volta (nada da 0147 fica;
+ * da transação, de inserção, por linha; a função com o caminho de busca fixo, do dono e sem PUBLIC), volta (nada da 0146 fica;
  * os outros gatilhos da tabela iguais) e ida de novo. A regra em si tem teste nos papéis de verdade
  * (packages/dominio/testes/clube-mesa.teste.ts e clube-premios.teste.ts). Só dados fictícios.
  */
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, idaSoDela: ida } = bancoDaMigracao("0147");
+const { URL, q, idaSoDela: ida } = bancoDaMigracao("0146");
 
 type Estado = {
   funcao: boolean;
@@ -68,7 +68,7 @@ const estado = async (): Promise<Estado> => {
   };
 };
 
-describe("migração 0147: a linha da troca exige a saída dos pontos", () => {
+describe("migração 0146: a linha da troca exige a saída dos pontos", () => {
   it("ida, volta e ida: a conferência adiada (de inserção, por linha) entra e sai; os outros gatilhos da tabela ficam", async () => {
     const sem = await estado();
     expect(sem).toMatchObject({ funcao: false, gatilho: null });
@@ -96,7 +96,7 @@ describe("migração 0147: a linha da troca exige a saída dos pontos", () => {
       publico: false,
     });
     expect(com.outros).toEqual(sem.outros);
-    expect(await reverterUltima(URL, calado)).toBe("0147");
+    expect(await reverterUltima(URL, calado)).toBe("0146");
     expect(await estado()).toEqual(sem);
     await ida();
     expect(await estado()).toEqual(com);

@@ -760,7 +760,7 @@ describe("disputas e o banco recusando o forjado", () => {
     const m = await comPontos();
     const por = await autorTecnico();
     // Um pedido em andamento só para montar os itens (pelo superusuário, como faria a loja, sem o "Pagar").
-    // `confirmar`: chega ao COMMIT (a conferência do fim da transação, 0147, roda); sem ele, a transação volta no fim.
+    // `confirmar`: chega ao COMMIT (a conferência do fim da transação, 0146, roda); sem ele, a transação volta no fim.
     const montar = async (fn: (trx: Banco, pedido: number, item: number) => Promise<unknown>, quantidade = 1, produto = cafe, unitario = 600, confirmar = false) =>
       erroDoBanco(
         db.transaction().execute(async (trx) => {
@@ -844,7 +844,7 @@ describe("disputas e o banco recusando o forjado", () => {
         })
       ).message,
     ).toMatch(/Desconto do Clube acima do percentual/);
-    // 0147 (revisão de segurança de 28/12/2026): a linha certa do prêmio sem o pedido online (os pontos não saem) é recusada
+    // 0146 (revisão de segurança de 28/12/2026): a linha certa do prêmio sem o pedido online (os pontos não saem) é recusada
     // no fim da transação, pelo dono do banco e pela loja; com a conferência pedida na hora, logo no INSERT.
     const semPontos = /sem a saída dos pontos na mesma transação/;
     expect((await montar((trx, p, i) => item(trx, p, i), 1, cafe, 600, true)).message).toMatch(semPontos);
