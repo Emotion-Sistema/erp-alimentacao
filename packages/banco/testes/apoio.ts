@@ -38,6 +38,11 @@ export function bancoDaMigracao(versao: string) {
   };
   /** Aplica a migração e as que vieram depois dela; confere que foram exatamente essas, em ordem. */
   const ida = async () => expect(await migrar(url, calado)).toEqual([versao, ...[...depois].reverse()]);
+  /** Como `ida`, e depois volta as de depois: o banco fica com a migração e sem as que vieram depois dela. */
+  const idaSoDela = async () => {
+    await ida();
+    await voltarAsDeDepois();
+  };
   /** Volta as que vieram depois e a própria migração; confere cada uma. */
   const volta = async () => {
     await voltarAsDeDepois();
@@ -80,5 +85,5 @@ export function bancoDaMigracao(versao: string) {
     }
   });
 
-  return { URL: url, c, q, depois, ida, volta, recomecar, semGatilhos };
+  return { URL: url, c, q, depois, ida, idaSoDela, volta, recomecar, semGatilhos };
 }

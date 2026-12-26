@@ -7,64 +7,15 @@
  * fictícios.
  */
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
-import { copiarDoMolde } from "../src/molde-de-teste";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0132_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
+const { URL, q, idaSoDela: ida } = bancoDaMigracao("0132");
+
 /** O mesmo resumo que o código grava (resumoDaChaveDoCarrinho, em @erp/dominio). */
 const resumo = (chave: string) => createHash("sha256").update(`loja_pedido_chave:${chave}`, "utf8").digest("base64url");
 
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN CREATE ROLE erp_totem NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await copiarDoMolde(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0132"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0132").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
-
-const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0132", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
-};
 const coluna = async (tabela: string, nome: string) =>
   (await q<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = $1 AND column_name = $2", [tabela, nome]))[0]!.n === 1;
 const gatilho = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'loja_pagamento_a_loja_nao_confirma'"))[0]!.n;
