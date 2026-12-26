@@ -16,6 +16,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
+import { auditarSemQuem } from "./entrada-limite";
 import { caixaDeAvisos } from "./avisos";
 import { listarAutorizacoes } from "./caixa-autorizacao";
 import { CEGO_SO_PELO_SEGUINTE } from "./caixa-cego";
@@ -363,7 +364,8 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
     await auditar(db, { usuarioId: ator?.usuarioId ?? null, acao: "painel.hoje", resultado: "recusado", detalhes: { motivo, cargoAtivo: ator?.cargoAtivo ?? null }, ip: ator?.ip ?? null });
   };
   if (!ator) {
-    await recusar("sem_sessao");
+    // Sem sessão: até 20 recusas a cada 10 minutos (Portão 3).
+    await auditarSemQuem(db, { usuarioId: null, acao: "painel.hoje", resultado: "recusado", detalhes: { motivo: "sem_sessao", cargoAtivo: null }, ip: null });
     throw new ErroDeRegra("nao_autenticado", "Entre com seu usuário para continuar.");
   }
   if (ator.segundoFator === "pendente") {

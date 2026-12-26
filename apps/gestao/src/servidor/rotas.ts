@@ -255,6 +255,8 @@ import {
   conferirPixAntesDeFechar,
   gerarCobrancaPix,
   limitarRequisicoes,
+  DIAS_DO_APARELHO,
+  registrarAparelhoConhecido,
   pixNoCaixa,
   provedorPixDoAmbiente,
   simularPagamentoPix,
@@ -282,6 +284,7 @@ import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, de
 import {
   conferirOrigem,
   cookieApagado,
+  cookieAparelho,
   cookieEstacao,
   cookieSessao,
   corpoJson,
@@ -293,7 +296,9 @@ import {
   respostaDeErro,
   tokenDaEstacao,
   tokenDaRequisicao,
+  tokenDoAparelho,
 } from "./http";
+import { fusivelGeral, limitarEntrada, limitarEstacao, limitarSegundoFator } from "./limites";
 
 export type Parametros = Record<string, string>;
 type Manipulador = (req: Request) => Promise<Response>;
@@ -310,6 +315,9 @@ const ator = (req: Request) => atorDaSessao(obterBanco(), tokenDaRequisicao(req)
 async function protegido(req: Request, fn: () => Promise<Response>): Promise<Response> {
   try {
     if (req.method !== "GET") conferirOrigem(req);
+    // Fusível largo por endereço em todas as rotas (Portão 3, A1), antes de qualquer trabalho.
+    // Quem entrou conta pela sessão, estação ou aparelho; só quem não entrou conta pelo endereço (revisão do PR 467, ALTO).
+    await fusivelGeral(obterBanco(), ipDaRequisicao(req), { sessao: tokenDaRequisicao(req), estacao: tokenDaEstacao(req), aparelho: tokenDoAparelho(req) });
     return await fn();
   } catch (e) {
     return respostaDeErro(e);
@@ -352,12 +360,33 @@ function resumo(a: Ator) {
 
 // ---------- sessão ----------
 
+/**
+ * Liga o aparelho à pessoa e grava (ou renova) o cookie. Acima do teto de aparelhos novos por dia (revisão do PR 467, 3ª
+ * rodada), nada é gravado: a entrada funciona, e o cookie que veio (se veio) continua como estava.
+ */
+async function gravarAparelho(resposta: Response, db: Banco, usuarioId: number, aparelhoVindo: string | null): Promise<void> {
+  const token = await registrarAparelhoConhecido(db, usuarioId, aparelhoVindo);
+  if (token) resposta.headers.append("set-cookie", cookieAparelho(token, DIAS_DO_APARELHO));
+}
+
+/** Corpo da entrada: login (100), senha (200) e, na troca da provisória, a senha nova (200), com folga para acentos. */
+export const CORPO_DA_ENTRADA_BYTES = 4 * 1024;
+/**
+ * Entrar (a porta pública da gestão; Portão 3, A1 e A2): o limite por endereço (ou por aparelho conhecido) é contado ANTES
+ * de ler o corpo e de conferir a senha; o corpo tem teto pequeno. A entrada COMPLETA (sem segundo fator pendente) liga o
+ * aparelho à pessoa e grava (ou renova) o cookie do aparelho conhecido: nele, um estranho de fora não tranca a pessoa. Com
+ * segundo fator, o cookie só sai depois do código certo (revisão do PR 467, MÉDIO 2).
+ */
 export const entrarNaSessao = seguro(async (req) => {
-  const r = await entrar(obterBanco(), await corpoJson(req), {
-    ip: ipDaRequisicao(req),
-    agente: req.headers.get("user-agent"),
-  });
-  return json(resumo(r.ator), 200, { "set-cookie": cookieSessao(r.token, r.expiraEm) });
+  const db = obterBanco();
+  const ip = ipDaRequisicao(req);
+  const aparelho = tokenDoAparelho(req);
+  await limitarEntrada(db, ip, aparelho);
+  const r = await entrar(db, await corpoJson(req, CORPO_DA_ENTRADA_BYTES), { ip, agente: req.headers.get("user-agent"), aparelho, portaPublica: true });
+  const resposta = json(resumo(r.ator), 200);
+  resposta.headers.append("set-cookie", cookieSessao(r.token, r.expiraEm));
+  if (r.ator.segundoFator !== "pendente") await gravarAparelho(resposta, db, r.ator.usuarioId, aparelho);
+  return resposta;
 });
 
 export const sairDaSessao = seguro(async (req) => {
@@ -415,7 +444,20 @@ export const novoSegundoFator = seguro(async (req) => {
   return json({ segredo: r.segredo, qrSvg: qr });
 });
 
-export const confirmarSegundo = seguro(async (req) => json(resumo(await confirmarSegundoFator(obterBanco(), await ator(req), await corpoJson(req)))));
+/**
+ * O código do segundo fator: limite por PESSOA (a sessão já passou da senha certa; sem sessão, por endereço) antes de tudo;
+ * o domínio ainda conta os erros por pessoa. Corpo pequeno (6 números). O código certo conclui a entrada: o aparelho fica
+ * conhecido para a pessoa (revisão do PR 467, MÉDIO 2).
+ */
+export const confirmarSegundo = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await limitarSegundoFator(db, ipDaRequisicao(req), a?.usuarioId ?? null);
+  const ok = await confirmarSegundoFator(db, a, await corpoJson(req, 1024));
+  const resposta = json(resumo(ok));
+  await gravarAparelho(resposta, db, ok.usuarioId, tokenDoAparelho(req));
+  return resposta;
+});
 
 // ---------- funcionários ----------
 
@@ -596,13 +638,19 @@ export const telaEstacao = seguro(async (req) => {
   return json({ ...tela, podeOperar });
 });
 
+/** Entrar, ativar e sair na estação: limite por estação (ou, sem ela, por endereço) antes de tudo; corpo pequeno. */
+const CORPO_DA_ESTACAO_BYTES = 1024;
 export const entrarEstacao = seguro(async (req) => {
-  await entrarNaEstacao(obterBanco(), tokenDaEstacao(req), await corpoJson(req));
+  const db = obterBanco();
+  await limitarEstacao(db, ipDaRequisicao(req), tokenDaEstacao(req));
+  await entrarNaEstacao(db, tokenDaEstacao(req), await corpoJson(req, CORPO_DA_ESTACAO_BYTES));
   return json({ ok: true });
 });
 
 export const ativarEstacao = seguro(async (req) => {
-  await ativarNaEstacao(obterBanco(), tokenDaEstacao(req), await corpoJson(req));
+  const db = obterBanco();
+  await limitarEstacao(db, ipDaRequisicao(req), tokenDaEstacao(req));
+  await ativarNaEstacao(db, tokenDaEstacao(req), await corpoJson(req, CORPO_DA_ESTACAO_BYTES));
   return json({ ok: true });
 });
 
@@ -708,7 +756,9 @@ export const desfazerNaProducao = seguro(async (req) => {
 });
 
 export const sairEstacao = seguro(async (req) => {
-  await sairDaEstacao(obterBanco(), tokenDaEstacao(req), await corpoJson(req));
+  const db = obterBanco();
+  await limitarEstacao(db, ipDaRequisicao(req), tokenDaEstacao(req));
+  await sairDaEstacao(db, tokenDaEstacao(req), await corpoJson(req, CORPO_DA_ESTACAO_BYTES));
   return json({ ok: true });
 });
 
@@ -781,7 +831,13 @@ export const gravarGrupoDeAdicionais = seguro(async (req) => json(await salvarGr
 export const verPainelDeFichas = seguro(async (req) => json(await painelDeFichas(obterBanco(), await ator(req))));
 export const verUmaFicha = seguroComId(async (req, p) => json(await verFicha(obterBanco(), await ator(req), p.id)));
 export const verUmaVersaoDaFicha = seguroComId(async (req, p) => json(await verVersaoDaFicha(obterBanco(), await ator(req), p.id)));
-export const gravarFicha = seguro(async (req) => json(await salvarFicha(obterBanco(), await ator(req), await corpoJson(req))));
+/** A ficha inteira cabe no mesmo teto da prévia (abaixo); a permissão é conferida ANTES de ler (Portão 3, A2). */
+export const gravarFicha = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await exigir(db, a, "cadastros.gerenciar", { tipo: "ficha" });
+  return json(await salvarFicha(db, a, await corpoJsonLimitado(req, LIMITE_DA_PREVIA_DA_FICHA, "Receita grande demais. Confira o número de itens e o tamanho dos textos.")));
+});
 // Revisar antes de salvar (decisão 0042, parte 5): a mesma conta da gravação, sem gravar.
 /**
  * Corpo da prévia: a receita inteira no pior caso cabe com folga. 80 itens x ~400 bytes (ids, quantidade, medida caseira de
@@ -789,9 +845,13 @@ export const gravarFicha = seguro(async (req) => json(await salvarFicha(obterBan
  * 12 KB; 20 equipamentos x ~120 = 2,4 KB; observações (2000 letras) ~4 KB; nome e motivo ~1 KB. Total ~92 KB: limite de 128 KB.
  */
 export const LIMITE_DA_PREVIA_DA_FICHA = 128 * 1024;
-export const verPreviaDaFicha = seguro(async (req) =>
-  json(await previaDaFicha(obterBanco(), await ator(req), await corpoJsonLimitado(req, LIMITE_DA_PREVIA_DA_FICHA, "Receita grande demais para conferir. Confira o número de itens e o tamanho dos textos."))),
-);
+export const verPreviaDaFicha = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  // A permissão ANTES de ler os 128 KB (Portão 3, A2); o domínio confere de novo.
+  await exigir(db, a, "cadastros.gerenciar", { tipo: "ficha" });
+  return json(await previaDaFicha(db, a, await corpoJsonLimitado(req, LIMITE_DA_PREVIA_DA_FICHA, "Receita grande demais para conferir. Confira o número de itens e o tamanho dos textos.")));
+});
 export const gravarCustoDeReferencia = seguro(async (req) => json(await salvarCustoDeReferencia(obterBanco(), await ator(req), await corpoJson(req))));
 export const gravarLimiteDeCusto = seguro(async (req) => json(await salvarLimiteDeCusto(obterBanco(), await ator(req), await corpoJson(req))));
 
@@ -1008,15 +1068,24 @@ export const gravarAlergenicosDoIngrediente = seguroComId(async (req, p) => {
 // ---------- cadastro rápido (ideia nº 4) ----------
 
 export const verCatalogo = seguro(async (req) => json(await catalogoParaCadastrar(obterBanco(), await ator(req))));
+/**
+ * O lote tem até 300 ingredientes, cada um com até 10 embalagens: cabe em 512 KB com folga. A lista colada tem até 60 mil
+ * letras (com acentos e quebras de linha, até ~180 KB no JSON): 256 KB. A permissão é conferida ANTES de ler (Portão 3, A2).
+ */
+const LIMITE_DO_LOTE = 512 * 1024;
+const LIMITE_DA_LISTA_COLADA = 256 * 1024;
 export const gravarLote = seguro(async (req) => {
   const db = obterBanco();
-  return json(await cadastrarEmLote(db, await ator(req), await corpoJson(req)), 201);
+  const a = await ator(req);
+  await exigir(db, a, "cadastros.gerenciar", { tipo: "ingrediente" });
+  return json(await cadastrarEmLote(db, a, await corpoJsonLimitado(req, LIMITE_DO_LOTE, "Lista grande demais: no máximo 300 itens por vez.")), 201);
 });
 /** Lê a lista colada e devolve a prévia (não grava). */
 export const lerLista = seguro(async (req) => {
   const db = obterBanco();
-  const corpo = (await corpoJson(req)) as { texto?: unknown };
-  const cat = await catalogoParaCadastrar(db, await ator(req));
+  const a = await ator(req);
+  const cat = await catalogoParaCadastrar(db, a);
+  const corpo = (await corpoJsonLimitado(req, LIMITE_DA_LISTA_COLADA, "Cole a lista (até 300 linhas).")) as { texto?: unknown };
   if (typeof corpo?.texto !== "string" || corpo.texto.length > 60000)
     throw new ErroDeRegra("dados_invalidos", "Cole a lista (até 300 linhas).");
   return json({ linhas: lerListaColada(corpo.texto, cat.jaCadastrados) });
@@ -1535,7 +1604,13 @@ export const verConvenios = seguro(async (req) => json(await listarConvenios(obt
 export const gravarConvenio = seguro(async (req) => json(await salvarConvenio(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
 export const verUmConvenio = seguro(async (req) => json(await verConvenio(obterBanco(), await ator(req), { id: idDaUrl(req, "id") })));
 export const gravarPessoaDoConvenio = seguro(async (req) => json(await salvarPessoaDoConvenio(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
-export const gravarPessoasDoConvenio = seguro(async (req) => json(await acrescentarPessoasEmLote(obterBanco(), await ator(req), await corpoJsonLimitado(req, 131072, "Lista grande demais."))));
+/** A lista colada vai até 128 KB: a permissão é conferida ANTES de ler (Portão 3, A2); o domínio confere de novo, com a unidade. */
+export const gravarPessoasDoConvenio = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await exigir(db, a, "convenios.gerenciar", { tipo: "convenio" });
+  return json(await acrescentarPessoasEmLote(db, a, await corpoJsonLimitado(req, 131072, "Lista grande demais.")));
+});
 export const verConveniosNoCaixa = seguro(async (req) => json(await conveniosNoCaixa(obterBanco(), await ator(req))));
 export const aplicarConvenioNoCaixa = seguro(async (req) => json(await aplicarConvenio(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const verFaturasDasEmpresas = seguro(async (req) => json(await faturasDoMes(obterBanco(), await ator(req), parametros(req, ["mes"]))));
