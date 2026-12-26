@@ -18,7 +18,27 @@ permissions:
 #  - "tela": os testes de tela divididos em partes, cada uma com o próprio banco e servidores;
 #  - "Lint, tipos, testes e build": o teste OBRIGATÓRIO da regra da main. Só fica verde se a base, as 3 partes
 #    dos testes e as partes da tela passarem (o nome não muda, para a regra "main protegida" continuar valendo).
+#
+# PR só de texto (aprovado pelo responsável em 26/12/2026): se o PR mexe SÓ em textos de cerebro/ ou docs/ que nenhum teste
+# lê, roda só o básico: a base inteira e as conferências rápidas dos scripts do servidor. Os dois testes obrigatórios da main
+# continuam aparecendo com o mesmo nome. A regra é scripts/ci/so-texto.sh (casos provados em so-texto.teste.sh, na base):
+# texto misturado com código, qualquer dúvida e todo push na main rodam TUDO.
 jobs:
+  mudou:
+    name: O que mudou
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      so_texto: ${{ steps.regra.outputs.so_texto }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # A junção do PR com a main e os dois lados dela.
+          fetch-depth: 2
+      - name: Só texto?
+        id: regra
+        run: echo "so_texto=$(bash scripts/ci/so-texto.sh)" >> "$GITHUB_OUTPUT"
+
   # Antes (até 25/12/2026) a base fazia também os testes, um arquivo por vez: com 3.150 testes em 222 arquivos ela
   # levava 24 min (testes 20 min, lint 0,5, tipos 1,5, build 2) e o PR 440 foi cancelado pelo limite de 25 min sem
   # nenhum teste falhando. Agora os testes ficam no trabalho "testes" (abaixo) e a base leva uns 4 min.
@@ -28,6 +48,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Regra do PR só de texto
+        run: bash scripts/ci/so-texto.teste.sh
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -52,6 +74,9 @@ jobs:
   # Quando uma parte passar de uns 10 min, aumente para 4: acrescente "4" na lista e troque o "/3" por "/4".
   testes:
     name: Testes (parte ${{ matrix.parte }} de 3)
+    # Só é pulado com a resposta "sim": se "O que mudou" falhar, os testes rodam.
+    needs: mudou
+    if: ${{ !cancelled() && needs.mudou.outputs.so_texto != 'sim' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -97,6 +122,9 @@ jobs:
 
   tela:
     name: Testes de tela (${{ matrix.parte }})
+    # Só é pulado com a resposta "sim": se "O que mudou" falhar, os testes rodam.
+    needs: mudou
+    if: ${{ !cancelled() && needs.mudou.outputs.so_texto != 'sim' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -205,15 +233,26 @@ jobs:
     runs-on: ubuntu-latest
     # Depende de TODAS as partes: "needs.testes.result" só é "success" quando as 3 partes passam (uma parte que falha,
     # é cancelada ou pulada deixa o resultado diferente de "success").
-    needs: [base, testes, tela]
+    needs: [mudou, base, testes, tela]
     if: always()
     steps:
       - name: Tudo passou?
+        env:
+          MUDOU: ${{ needs.mudou.result }}
+          SO_TEXTO: ${{ needs.mudou.outputs.so_texto }}
+          EVENTO: ${{ github.event_name }}
+          BASE: ${{ needs.base.result }}
+          TESTES: ${{ needs.testes.result }}
+          TELA: ${{ needs.tela.result }}
         run: |
-          echo "base: ${{ needs.base.result }} | testes: ${{ needs.testes.result }} | tela: ${{ needs.tela.result }}"
-          test "${{ needs.base.result }}" = "success"
-          test "${{ needs.testes.result }}" = "success"
-          test "${{ needs.tela.result }}" = "success"
+          echo "o que mudou: $MUDOU (só texto: ${SO_TEXTO:-sem resposta}) | base: $BASE | testes: $TESTES | tela: $TELA"
+          test "$MUDOU" = "success"
+          test "$BASE" = "success"
+          # PR só de texto: os testes e a tela foram pulados de propósito. Em todo o resto, têm de ter passado.
+          esperado=success
+          if [ "$SO_TEXTO" = "sim" ] && [ "$EVENTO" = "pull_request" ]; then esperado=skipped; fi
+          test "$TESTES" = "$esperado"
+          test "$TELA" = "$esperado"
 
   homologacao:
     name: Ensaio da homologação (Docker)
@@ -228,6 +267,10 @@ jobs:
         with:
           # O ensaio do atualizador precisa da versão anterior (o commit antes deste, ou a main antes do PR).
           fetch-depth: 0
+      # PR só de texto: este teste é obrigatório, então aparece e passa sempre, só com as conferências rápidas dos scripts.
+      - name: Só texto?
+        id: mudou
+        run: echo "so_texto=$(bash scripts/ci/so-texto.sh)" >> "$GITHUB_OUTPUT"
       # Decisão 0067: toda variável ":?" dos compose é criada pelo atualizador (servidor antigo), pelo preparar (novo) e
       # pelo treino.sh (treino.env antigo).
       - name: Scripts do servidor sem erro
@@ -240,14 +283,17 @@ jobs:
           bash infra/homologacao/conferir-liberar-aparelho.sh
           bash infra/homologacao/conferir-pessoas-de-teste.sh
       - name: Imagem, migrações com papéis separados, HTTPS, login pelo proxy
+        if: steps.mudou.outputs.so_texto != 'sim'
         run: bash infra/homologacao/ensaio-local.sh
       # A mesma imagem do ensaio acima (o "commit" de mentira dele): o erp treino zerar de verdade (E24, decisão 0050).
       - name: Ambiente de treino (banco próprio, faixa, trava do banco)
+        if: steps.mudou.outputs.so_texto != 'sim'
         run: ERP_VERSAO_ENSAIO="$(printf '%040d' 0 | tr 0 e)" bash infra/homologacao/treino/ensaio-treino.sh
       # Decisão 0067 (homologação presa de 10/12 a 16/12): o atualizador da versão anterior sobe esta; o desta passa a
       # vez ao da seguinte antes de implantar (variável nova; no meio, tentativa 1 e trava segura), não instala um
       # atualizar.sh quebrado e volta a versão no ar se o novo quebrar no meio. Mesma imagem acima.
       - name: Atualizador (versão anterior sobe esta; esta sobe a seguinte com variável nova; volta se o novo quebrar)
+        if: steps.mudou.outputs.so_texto != 'sim'
         run: bash infra/homologacao/ensaio-atualizador.sh
 
   # Backup e recuperação (E22, decisão 0049). Sempre: os scripts sem erro. Só quando o PR mexe no backup, nas
