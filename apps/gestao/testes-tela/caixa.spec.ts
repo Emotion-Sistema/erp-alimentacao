@@ -557,3 +557,115 @@ test("o caixa parado bloqueia e só volta com a senha do operador", async ({ pag
   await page.getByRole("button", { name: "Desbloquear" }).click();
   await expect(page.getByTestId("caixa-bloqueado")).toHaveCount(0);
 });
+
+test("a resposta que se perde depois de gravar não lança o suprimento duas vezes nem atrapalha abrir e fechar o caixa", async ({ page }) => {
+  const doCaixa = "(SELECT id FROM caixa_sessao WHERE operador_id = (SELECT id FROM usuario WHERE login = 'caixa') ORDER BY id DESC LIMIT 1)";
+  const suprimentos = () => consultar(`SELECT count(*) || ':' || coalesce(sum(valor_centavos), 0) FROM caixa_movimento WHERE tipo = 'suprimento' AND sessao_id = ${doCaixa}`);
+  /**
+   * O servidor recebe e grava, mas a resposta não chega ao aparelho: `erro` = chega um 502 (o proxy caiu); `nada` = a
+   * internet cai (a chamada e as 3 repetições automáticas ficam sem resposta). Devolve as chaves que a tela mandou.
+   */
+  const perderAResposta = async (rota: string, como: "erro" | "nada") => {
+    const chaves: string[] = [];
+    await page.route(`**${rota}`, async (r) => {
+      chaves.push((r.request().postDataJSON() as { chave: string }).chave);
+      expect((await r.fetch()).ok()).toBe(true);
+      if (como === "erro") await r.fulfill({ status: 502, contentType: "text/html", body: "<h1>502</h1>" });
+      else await r.abort("internetdisconnected");
+    });
+    return chaves;
+  };
+  const NAO_CONCLUIU = "Não foi possível concluir. Tente de novo.";
+
+  await entrar(page, "caixa");
+  await page.goto("/caixa");
+  await expect(page.getByTestId("abrir-caixa").or(page.getByTestId("caixa-aberto"))).toBeVisible();
+  if (await page.getByTestId("caixa-aberto").isVisible()) {
+    await page.getByRole("button", { name: "Fechar o caixa" }).click();
+    await page.getByTestId("passagem").check();
+    await page.getByTestId("confirmar-fechar").click();
+  }
+
+  // Abrir: gravou e veio 502. Tocar de novo abre (a mesma abertura), em vez de "Você já tem um caixa aberto".
+  await expect(page.getByTestId("abrir-caixa")).toBeVisible();
+  const chips = page.getByTestId("abrir-caixa").getByRole("group", { name: "Terminal" }).getByRole("button");
+  if ((await chips.count()) > 1) await chips.first().click();
+  for (const caixa of await page.getByTestId("checklist").getByRole("checkbox").all()) await caixa.check();
+  await page.getByTestId("fundo-5000").fill("3");
+  const pediuMotivo = page.waitForResponse("**/api/caixa/abrir");
+  await page.route("**/api/caixa/abrir", async (r) => {
+    const resposta = await r.fetch();
+    await r.fulfill(resposta.ok() ? { status: 502, contentType: "text/html", body: "<h1>502</h1>" } : { response: resposta });
+  });
+  await page.getByTestId("abrir").click();
+  if ((await pediuMotivo).status() === 400) {
+    await page.getByTestId("motivo-fundo").fill("Teste de tela");
+    await page.getByTestId("abrir").click();
+  }
+  await expect(page.getByText(NAO_CONCLUIU)).toBeVisible();
+  await page.unroute("**/api/caixa/abrir");
+  const sessao = consultar(`SELECT ${doCaixa}`);
+  await page.getByTestId("abrir").click();
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+  expect(consultar(`SELECT ${doCaixa}`)).toBe(sessao);
+
+  // Suprimento: nas duas formas de perder a resposta, a segunda tentativa vai com a MESMA chave e nada entra de novo.
+  for (const [i, como] of (["erro", "nada"] as const).entries()) {
+    await page.getByRole("button", { name: "Suprimento" }).click();
+    const janela = page.getByTestId("janela-movimento");
+    await janela.getByTestId("valor").fill("50,00");
+    await janela.getByTestId("motivo").fill("Troco miúdo");
+    await janela.getByTestId("login-autoriza").fill("supervisor");
+    // A recusa pela regra (senha errada) foi respondida: a próxima tentativa é outro pedido, com outra chave.
+    await janela.getByTestId("senha-autoriza").fill("senha-errada-1234");
+    const [recusado] = await Promise.all([page.waitForRequest("**/api/caixa/movimento"), janela.getByRole("button", { name: "Lançar suprimento" }).click()]);
+    await expect(janela.getByTestId("senha-autoriza")).toHaveValue("");
+    const chaves = await perderAResposta("/api/caixa/movimento", como);
+    await janela.getByTestId("senha-autoriza").fill(SENHA);
+    await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+    await expect(janela.getByText(como === "erro" ? NAO_CONCLUIU : "Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+    expect(new Set(chaves).size).toBe(1);
+    expect(chaves).toHaveLength(como === "erro" ? 1 : 4);
+    expect(chaves[0]).not.toBe((recusado.postDataJSON() as { chave: string }).chave);
+    expect(suprimentos()).toBe(`${i + 1}:${(i + 1) * 5000}`);
+    await page.unroute("**/api/caixa/movimento");
+    await janela.getByTestId("senha-autoriza").fill(SENHA);
+    const [denovo] = await Promise.all([page.waitForRequest("**/api/caixa/movimento"), janela.getByRole("button", { name: "Lançar suprimento" }).click()]);
+    expect((denovo.postDataJSON() as { chave: string }).chave).toBe(chaves[0]);
+    await expect(page.getByText("Suprimento de R$ 50,00 lançada.")).toBeVisible();
+    expect(suprimentos()).toBe(`${i + 1}:${(i + 1) * 5000}`);
+    await expect(page.getByTestId("numero-suprimentos")).toContainText(String(i + 1));
+  }
+
+  // Mudou o valor depois da resposta perdida: a tela não diz "lançado" para um valor que não entrou.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  const janela = page.getByTestId("janela-movimento");
+  await janela.getByTestId("valor").fill("50,00");
+  await janela.getByTestId("motivo").fill("Troco miúdo");
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await perderAResposta("/api/caixa/movimento", "erro");
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText(NAO_CONCLUIU)).toBeVisible();
+  await page.unroute("**/api/caixa/movimento");
+  await janela.getByTestId("valor").fill("60,00");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText("O lançamento anterior já tinha entrado, com outro valor.")).toBeVisible();
+  expect(suprimentos()).toBe("3:15000");
+  await page.reload();
+  await expect(page.getByTestId("numero-suprimentos")).toContainText("3");
+
+  // Fechar: gravou e veio 502. Tocar de novo confirma, em vez de "Não há caixa aberto para fechar".
+  await page.getByRole("button", { name: "Fechar o caixa" }).click();
+  const fechar = page.getByTestId("janela-fechar");
+  await fechar.getByTestId("contado-5000").fill("6");
+  await fechar.getByTestId("passagem").check();
+  await perderAResposta("/api/caixa/fechar", "erro");
+  await fechar.getByTestId("confirmar-fechar").click();
+  await expect(fechar.getByText(NAO_CONCLUIU)).toBeVisible();
+  await page.unroute("**/api/caixa/fechar");
+  await fechar.getByTestId("confirmar-fechar").click();
+  await expect(page.getByText("Caixa fechado.")).toBeVisible();
+  expect(consultar(`SELECT count(*) FROM caixa_fechamento WHERE sessao_id = ${sessao}`)).toBe("1");
+});

@@ -202,6 +202,12 @@ function Movimentos({ movimentos }: { movimentos: Movimento[] }) {
   );
 }
 
+/**
+ * Chave nova só quando o servidor respondeu (gravou ou recusou pela regra), como em Receber (JanelaDaConta.tsx). Sem resposta
+ * ou com erro do servidor, a próxima tentativa usa a mesma chave: se ele tinha gravado, o suprimento não entra duas vezes.
+ */
+const servidorRespondeu = (r: { ok: boolean; status: number }) => r.ok || (r.status >= 400 && r.status < 500);
+
 function AbrirCaixa({ dados, aoAbrir }: { dados: SituacaoDoCaixa; aoAbrir: (d: SituacaoDoCaixa) => void }) {
   const livres = dados.terminais.filter((t) => !t.ocupadoPor);
   const [terminal, setTerminal] = useState<number | null>(livres.length === 1 ? livres[0]!.id : null);
@@ -229,10 +235,9 @@ function AbrirCaixa({ dados, aoAbrir }: { dados: SituacaoDoCaixa; aoAbrir: (d: S
       chave,
     });
     setGravando(false);
+    if (servidorRespondeu(r)) setChave(novaChave("caixa-abrir"));
     if (!r.ok || !r.dados) {
       if (/Escreva o motivo/.test(r.mensagem)) setPedeMotivo(true);
-      // Recusado: a próxima tentativa é outro pedido (a chave só protege a mesma tentativa).
-      setChave(novaChave("caixa-abrir"));
       return setErro(r.mensagem);
     }
     aoAbrir(r.dados);
@@ -390,8 +395,8 @@ function JanelaDoMovimento({
       chave,
     });
     setGravando(false);
+    if (servidorRespondeu(r)) setChave(novaChave(`caixa-${tipo}`));
     if (!r.ok || !r.dados) {
-      setChave(novaChave(`caixa-${tipo}`));
       setSenha("");
       return setErro(r.mensagem);
     }
@@ -536,8 +541,8 @@ function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando:
       chave,
     });
     setGravando(false);
+    if (servidorRespondeu(r)) setChave(novaChave("caixa-fechar"));
     if (!r.ok) {
-      setChave(novaChave("caixa-fechar"));
       if (/pela metade/.test(r.mensagem)) setPedePendencia(true);
       return setErro(r.mensagem);
     }
