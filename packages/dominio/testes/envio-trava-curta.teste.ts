@@ -238,6 +238,27 @@ describe("RC-01 com a gravação antes da trava (a baixa continua uma vez só, n
     expect((await estoqueDoItem(db, gerente, { ingredienteId: c.carne })).total).toBe("0");
   });
 
+  it("sem saldo, a recusa cedo vem ANTES da gravação: nenhuma instrução de detalhamento, ticket ou outbox chega ao banco", async () => {
+    const c = await cardapio("0", 4, 1);
+    const x = await comanda(c.pratos);
+    const gravacoes: string[] = [];
+    const contado = db.withPlugin({
+      transformQuery: (a) => {
+        const texto = JSON.stringify(a.node);
+        for (const tabela of ["pedido_item_consumo", "producao_ticket", "outbox_evento"]) if (texto.includes(`INSERT INTO ${tabela}`)) gravacoes.push(tabela);
+        return a.node;
+      },
+      transformResult: async (a) => a.result,
+    });
+    const e = await enviarRodada(contado, atendente, x).then(
+      () => null,
+      (erro: unknown) => erro,
+    );
+    expect((e as ErroDeRegra).message).toMatch(/^Não dá para enviar: sem saldo/);
+    expect(gravacoes).toEqual([]);
+    expect(await gravado(x.pedidoId, x.rodadaId)).toMatchObject({ movimentos: 0, consumo: 0, tickets: 0, itens: 0, outbox: 0 });
+  });
+
   it("reenvio, entrega repetida à estação e confirmação repetida: os mesmos tickets, nenhuma baixa nova", async () => {
     const c = await cardapio("100", 2, 2);
     const x = await comanda(c.pratos);
