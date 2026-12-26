@@ -299,6 +299,7 @@ export function acoesDoPix({
   daConta: { contaRef, desconectar },
   encerrarCobranca,
   esquecerConfirmacao,
+  setRecusas,
   zerarPedido,
   revisao,
   pedido,
@@ -311,6 +312,8 @@ export function acoesDoPix({
   daConta: DaConta;
   encerrarCobranca: () => Promise<boolean>;
   esquecerConfirmacao: () => void;
+  /** O servidor recusou o Pagar: a revisão (revisao.ts) vai de novo. */
+  setRecusas: (f: (n: number) => number) => void;
   zerarPedido: () => void;
   revisao: RevisaoDoPedido | null;
   pedido: PedidoDoTotem;
@@ -344,11 +347,13 @@ export function acoesDoPix({
         if (telaRef.current !== "semrede") setTela("pix");
       } catch (e) {
         if (vezRef.current !== vez) return;
-        // A confirmação do celular não vale mais (o pedido mudou, venceu, já foi usada num Pix que não foi pago): a tela esquece e
-        // volta ao pedido, onde está o botão e o total certo. Daqui, o próximo toque cobraria o preço cheio, ou não faria nada.
-        if (e instanceof Error && /Confirmar no celular/.test(e.message)) {
-          esquecerConfirmacao();
-          if (["pagamento", "vencido"].includes(telaRef.current)) setTela("pedido");
+        // Recusado: o servidor viu outra coisa (o preço mudou, um item acabou). Sem revisar de novo, a recusa se repetiria.
+        if (e instanceof ErroDoServidor && e.status === 409) {
+          setRecusas((n) => n + 1);
+          // A confirmação do celular não vale mais (o pedido mudou, venceu, já foi usada num Pix que não foi pago): a tela esquece.
+          if (/Confirmar no celular/.test(e.message)) esquecerConfirmacao();
+          // "Confira o pedido" (e o botão de confirmar) é em "Seu pedido", com o total certo: a pessoa vê antes de pagar de novo.
+          if (/Confirmar no celular|Confira o pedido/.test(e.message) && ["pagamento", "vencido"].includes(telaRef.current)) setTela("pedido");
         }
         setEsperandoADeAntes(e instanceof EsperandoACobrancaDeAntes);
         if (e instanceof FimDaCobrancaDeAntes) {

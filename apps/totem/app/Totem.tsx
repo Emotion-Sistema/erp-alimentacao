@@ -71,6 +71,8 @@ export function Totem() {
   const [revisao, setRevisao] = useState<RevisaoDoPedido | null>(null);
   /** A revisão ainda não respondeu (vai de novo sozinha) ou foi recusada: o que dizer ao cliente. */
   const [avisoDaRevisao, setAvisoDaRevisao] = useState<string | null>(null);
+  /** Muda quando o servidor recusa o Pagar: o que ele mostrou na revisão (o preço, por exemplo) já não vale, e revisa de novo. */
+  const [recusas, setRecusas] = useState(0);
   const [nome, setNome] = useState("");
   const [talheres, setTalheres] = useState(false);
   const [montagem, setMontagem] = useState<Montagem | null>(null);
@@ -174,7 +176,7 @@ export function Totem() {
   const { fecharFimDeAntes } = useRetomada({ fonte, daCobranca, daConta, concluirCobranca, pedidoRef, tela, telaRef, setTela, setJanela, setModo });
   useRede({ fonte, tela, telaRef, setTela, cobrancaRef, carregar, voltarAoDescanso });
   useConfirmacaoNoCelular({ fonte, modo, carrinho, beneficios, setToast });
-  useRevisao({ fonte, pedido, temConta: conta !== null, setRevisao, setAvisoDaRevisao, setTela });
+  useRevisao({ fonte, pedido, temConta: conta !== null, recusas, setRevisao, setAvisoDaRevisao, setTela });
   useInatividade({ fonte, tela, janela, setJanela, voltarAoDescanso });
   useConsultaDoPix({ fonte, daCobranca, concluirCobranca, voltarAoDescanso, pedidoRef, telaRef, setTela });
   const assumirConta = criarAssumirConta({ daConta, setTela, setJanela, setFolha, setToast });
@@ -307,7 +309,7 @@ export function Totem() {
     fecharFolha: () => setFolha(null),
     cobranca,
     encerrando: daCobranca.encerrando,
-    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, esquecerConfirmacao, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
+    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, esquecerConfirmacao, setRecusas, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
     pago: daCobranca.pago,
     pedidoPago: daCobranca.pedidoPago,
     feito: daCobranca.feito,

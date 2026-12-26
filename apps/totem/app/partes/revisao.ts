@@ -10,6 +10,7 @@ export function useRevisao({
   fonte,
   pedido,
   temConta,
+  recusas,
   setRevisao,
   setAvisoDaRevisao,
   setTela,
@@ -18,6 +19,8 @@ export function useRevisao({
   pedido: PedidoDoTotem;
   /** A conta que entra ou sai muda os pontos do pedido (PR T3b parte 2a): revisa de novo. */
   temConta: boolean;
+  /** Quantas vezes o servidor recusou o Pagar: a cada uma, o que ele mostrou antes já não vale. */
+  recusas: number;
   setRevisao: (r: RevisaoDoPedido | null) => void;
   setAvisoDaRevisao: (texto: string | null) => void;
   setTela: (t: (t: Tela) => Tela) => void;
@@ -53,5 +56,5 @@ export function useRevisao({
       valendo = false;
       window.clearTimeout(espera);
     };
-  }, [fonte, pedido, temConta]);
+  }, [fonte, pedido, temConta, recusas]);
 }
