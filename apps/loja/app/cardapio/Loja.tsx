@@ -48,6 +48,7 @@ import {
   guardarEnderecoDoConvidado,
   guardarPedido,
   haviaContaNoAparelho,
+  itensParaEnviar,
   marcarContaNoAparelho,
   pegarPedidoDeNovo,
   podeGravar,
@@ -66,8 +67,9 @@ type Cliente = { nome: string; telefone: string };
 /**
  * `pagoCom`: os itens (como foram à revisão) do último "Pagar" que deu certo com este carrinho, que continua no aparelho com
  * uma chave nova (revisão do PR 401, item 1). Guardado junto, para valer também depois de voltar ao cardápio ou recarregar.
+ * `pagoNoPedido`: o link desse pedido; confirmado, a página dele apaga este carrinho (`apagarCarrinhoPago`), e só este.
  */
-type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente; pagoCom?: string | null };
+type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente; pagoCom?: string | null; pagoNoPedido?: string | null };
 type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean };
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string; motivo?: string };
 
@@ -157,6 +159,7 @@ function lerGuardado(): Carrinho {
       endereco: { rua: texto(e.rua), numero: texto(e.numero), complemento: texto(e.complemento), referencia: texto(e.referencia), cep: texto(e.cep) },
       cliente: { nome: texto(cl.nome).slice(0, 80), telefone: texto(cl.telefone).slice(0, 20) },
       pagoCom: typeof bruto.pagoCom === "string" && bruto.pagoCom.length <= 20_000 ? bruto.pagoCom : null,
+      pagoNoPedido: typeof bruto.pagoNoPedido === "string" && /^[A-Za-z0-9_-]{43}$/.test(bruto.pagoNoPedido) ? bruto.pagoNoPedido : null,
     };
   } catch {
     return carrinhoNovo();
@@ -437,7 +440,7 @@ export function Loja() {
     return {
       chave: carrinho.chave,
       receber: carrinho.receber,
-      itens: carrinho.linhas.map((l) => ({ produtoId: l.produtoId, quantidade: l.quantidade, ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.observacao ? { observacao: l.observacao } : {}) })),
+      itens: itensParaEnviar(carrinho.linhas),
       ...(carrinho.receber === "entrega" && carrinho.bairroId !== null ? { bairroId: carrinho.bairroId } : {}),
       ...(carrinho.receber === "entrega" ? { endereco: enderecoParaEnviar(carrinho.endereco) } : {}),
       ...(!logado ? { cliente: clienteParaEnviar(carrinho.cliente) } : {}),
@@ -534,8 +537,9 @@ export function Loja() {
       return;
     }
     const pago = JSON.stringify(corpoDaRevisao.itens);
+    const pagoNoPedido = r.dados.acompanhar;
     pagoCom.current = pago;
-    mudarCarrinho((c) => ({ ...c, chave: novaChave(), pagoCom: pago }));
+    mudarCarrinho((c) => ({ ...c, chave: novaChave(), pagoCom: pago, pagoNoPedido }));
     setPremiosEscolhidos([]);
     setPresenteEscolhido(null);
     setCortesia(null);
