@@ -29,6 +29,7 @@ import { reais } from "./caixa-comum";
 import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { transacaoNaFilaDoEnvio } from "./fila-do-envio";
+import { esperaDoEstoqueEstourou, esperaDoEstoqueMs, traduzirEsperaDoEstoque } from "./estoque-espera";
 import {
   configDaLojaOnline,
   esquemaRevisar,
@@ -433,6 +434,8 @@ export async function pagarPedidoOnline(
   // No banco, só os resumos da chave e do corpo (Portão 3, M5).
   const chaveNoBanco = resumoDaChaveDoCarrinho(d.chave);
   const corpoResumo = resumoDoCorpoDoPagar(d.chave, opcoes.contaId, d);
+  // A espera máxima pela trava do estoque na reserva (plano G3, PR 5; decisão 0027): lida antes de abrir a transação.
+  const esperaMaximaMs = esperaDoEstoqueMs();
   const criado = await transacaoNaFilaDoEnvio(opcoes.filaDoEnvio ?? db, "pagar", async (trx) => {
     // 1. A chave do carrinho: a mesma chave com o MESMO corpo devolve o mesmo pedido (nada novo gravado além do link).
     // A trava é pelo RESUMO da chave, a mesma do link novo da conta, do carrinho do Clube e do totem (revisão do PR 468): o
@@ -555,6 +558,7 @@ export async function pagarPedidoOnline(
     const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, validadeMin + FOLGA_DA_RESERVA_MINUTOS, {
       porcentoDoLivre: config.porcentoDoLivre,
       porcentoGeralDoLivre: config.porcentoGeralDoLivre,
+      esperaMaximaMs,
     });
     if ("faltam" in reserva) throw new ErroDeRegra("conflito", SEM_ESTOQUE_PARA_O_CARRINHO);
     // 7. O pedido online, o contato e a cobrança em "criando".
@@ -652,6 +656,9 @@ export async function pagarPedidoOnline(
     ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.aPagarCentavos, referencia };
   }).catch(async (e: unknown) => {
+    // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido,
+    // reserva, cobrança nem ponto). Só aqui, fora da transação, vira "Toque em Pagar de novo".
+    if (esperaDoEstoqueEstourou(e)) throw traduzirEsperaDoEstoque(e, "pagar");
     // O pagar na entrega recusado com a resposta genérica (revisão do PR 569, L1): o motivo exato fica na auditoria interna
     // (fora da transação, que já voltou); a pessoa recebe só a mensagem genérica. Nunca o telefone nem o resumo.
     const interno = e instanceof RecusaDoNaEntrega ? e.interno : naEntregaRecusadoPeloTelefone(e);

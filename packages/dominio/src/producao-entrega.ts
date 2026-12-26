@@ -14,7 +14,7 @@
  *   aviso por unidade a cada 5 minutos; cada ticket alerta uma vez só.
  * - `confirmarTicketsRecebidos` (tela, pelo token da estação): "entregue ao terminal". Confirmar de novo
  *   (a tela recebeu a repetição) não muda nada.
- * - `filaDaEstacao` (tela): o que ela ainda não confirmou; é o que a tela busca ao voltar a conectar.
+ * - A tela que abre ou volta a conectar busca a fila gravada com `filaDaTelaComGargalo` (estimativa.ts).
  *
  * Hipótese (reversível, decisão 0031): enquanto a E14 não define quais tipos cada tela mostra, toda
  * estação da unidade recebe todos os tickets da unidade e a confirmação de qualquer uma vale.
@@ -270,53 +270,4 @@ export async function confirmarTicketsRecebidos(db: Banco, token: string | null 
     )
     SELECT id FROM daqui ORDER BY id`.execute(db);
   return { confirmados: r.rows.map((x) => x.id) };
-}
-
-export type TicketDaFila = {
-  id: number;
-  pedidoId: number;
-  rotulo: string;
-  tipoProducaoId: number;
-  tipoProducao: string;
-  criadoEm: Date;
-  itens: { produtoId: number; quantidade: number; descricao: string }[];
-};
-
-/**
- * O que a tela ainda não confirmou, dos tickets recentes da unidade, do mais antigo para o mais novo.
- * É o que a tela busca ao abrir e ao voltar a conectar (a fila completa, com estados, é da E14).
- */
-export async function filaDaEstacao(db: Banco, token: string | null | undefined): Promise<TicketDaFila[]> {
-  const e = await exigirEstacao(db, token);
-  const rotulo = await rotulador(db, e.unidade_id);
-  const r = await sql<PedidoDoTicket & {
-    id: number;
-    pedido_id: number;
-    tipo_producao_id: number;
-    tipo_producao: string;
-    criado_em: Date;
-    itens: { produtoId: number; quantidade: number; descricao: string }[];
-  }>`
-    SELECT t.id, p.id AS pedido_id, t.tipo_producao_id, tp.nome AS tipo_producao, t.criado_em,
-      p.tipo AS tipo_pedido, p.mesa,
-      (SELECT coalesce(jsonb_agg(jsonb_build_object('produtoId', i.produto_id, 'quantidade', i.quantidade, 'descricao', i.descricao) ORDER BY i.id), '[]')
-         FROM producao_ticket_item i WHERE i.ticket_id = t.id) AS itens
-    FROM producao_ticket t
-    JOIN pedido_rodada ro ON ro.id = t.rodada_id
-    JOIN pedido p ON p.id = ro.pedido_id
-    JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
-    WHERE p.unidade_id = ${e.unidade_id}
-      AND t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
-      AND NOT EXISTS (SELECT 1 FROM producao_ticket_recebido rc WHERE rc.ticket_id = t.id AND rc.estacao_id = ${e.id})
-    ORDER BY t.id
-    LIMIT ${LOTE}`.execute(db);
-  return r.rows.map((t) => ({
-    id: t.id,
-    pedidoId: t.pedido_id,
-    rotulo: rotulo(t),
-    tipoProducaoId: t.tipo_producao_id,
-    tipoProducao: t.tipo_producao,
-    criadoEm: t.criado_em,
-    itens: t.itens,
-  }));
 }

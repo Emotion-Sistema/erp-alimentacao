@@ -67,6 +67,18 @@ banco guarda só o resumo dele. Ele não dá acesso a nada: só decide qual cont
    abertas, "este aparelho"), "Revogar" com o motivo, os revogados embaixo e a chave "Exigir aparelho liberado".
    Em preparação, há também o botão "Liberar este aparelho".
 
+Como ficou no PR 2 (telas):
+- "Liberar um aparelho novo" está em Minha conta (só para quem tem `aparelhos.liberar`) e no alto da lista de
+  Configurações, Aparelhos. Os dois abrem a mesma gaveta (`apps/gestao/app/LiberarAparelhoNovo.tsx`).
+- A tela de entrada tem o botão "Tenho um código de liberação", sempre visível: a situação pública não diz a um estranho
+  se o portão está ligado. Quando a entrada é recusada porque o aparelho não está liberado, o campo do código abre
+  sozinho. O mesmo campo (`liberar-aparelho/CodigoDeLiberacao.tsx`) serve à página `/liberar-aparelho` (sem casca; linha
+  71 do inventário da decisão 0042), que tira o código do endereço logo que o lê.
+- Configurações, Aparelhos é uma seção nova de Configurações (não é uma página nova). Desligar o portão pede, no próprio
+  bloco, o motivo e o código do aplicativo autenticador. Revogar pede o motivo; no próprio aparelho, o aviso diz que a
+  sessão acaba, e a tela volta para a entrada.
+- Teste de tela: `apps/gestao/testes-tela/aparelhos.spec.ts`, com fotos nos 3 tamanhos.
+
 ### 5. Primeira instalação (H4, H5)
 O portão nasce **desligado** ("em preparação"): até um sócio ligar, nada muda para ninguém. A ordem é:
 1. O sócio entra no celular dele (senha e segundo fator) e toca em "Liberar este aparelho". Só funciona em preparação: o

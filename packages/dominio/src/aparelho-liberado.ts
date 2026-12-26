@@ -58,6 +58,7 @@ import {
   type PortaoDosAparelhos,
   type QrDoAparelhoGerado,
   type SituacaoDoAparelho,
+  type SituacaoDoQr,
 } from "./aparelho-liberado-comum";
 
 export * from "./aparelho-liberado-comum";
@@ -297,6 +298,24 @@ export async function gerarQrDoAparelho(db: Banco, ator: Ator | null, dados: unk
     });
     return qr;
   });
+}
+
+/**
+ * A situação do QR que a própria pessoa gerou, para a gaveta perceber que o aparelho leu (revisão do PR 616, L2): "aberto",
+ * "usado" (com o nome do aparelho que nasceu dele), "vencido" ou encerrado ("substituido", "cancelado"). Nunca o código.
+ */
+export async function situacaoDoQrDoAparelho(db: Banco, ator: Ator | null, qrId: number): Promise<SituacaoDoQr> {
+  const a = await exigirNaConta(db, ator, LIBERAR, { tipo: "aparelho_qr", id: qrId });
+  const q = (
+    await sql<{ usado: boolean; encerramento: string | null; vencido: boolean; aparelho: string | null }>`
+      SELECT q.usado_em IS NOT NULL AS usado, q.encerramento, q.expira_em <= clock_timestamp() AS vencido, x.nome AS aparelho
+      FROM aparelho_qr q LEFT JOIN aparelho_conhecido x ON x.id = q.aparelho_id
+      WHERE q.id = ${qrId} AND q.criado_por = ${a.usuarioId}`.execute(db)
+  ).rows[0];
+  if (!q) throw new ErroDeRegra("nao_encontrado", "QR não encontrado.");
+  if (q.usado) return { situacao: "usado", aparelho: q.aparelho };
+  if (q.encerramento) return { situacao: q.encerramento as SituacaoDoQr["situacao"], aparelho: null };
+  return { situacao: q.vencido ? "vencido" : "aberto", aparelho: null };
 }
 
 /** "Cancelar" o QR que a própria pessoa gerou e ainda não foi usado. */
