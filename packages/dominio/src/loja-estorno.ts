@@ -57,9 +57,14 @@ export const DEVOLUCOES_POR_VOLTA = 20;
 const MAIOR_ID = 2_147_483_647;
 
 /** Os provedores do servidor (pela configuração; nunca o que a tela diz). */
-export type ProvedoresOnline = { pix: ProvedorDePagamento | null; cartao: ProvedorDePagamento | null };
-const provedorDe = (p: ProvedoresOnline, nome: string) => [p.pix, p.cartao].find((x) => x?.nome === nome) ?? null;
-const ehSimulador = (nome: string) => nome === "simulador" || nome === "simulador_cartao";
+export type ProvedoresOnline = {
+  pix: ProvedorDePagamento | null;
+  cartao: ProvedorDePagamento | null;
+  /** O cartão presencial do totem (Totem T5-2a): só a devolução e a consulta dela. */
+  cartaoPresencial?: Pick<ProvedorDePagamento, "nome" | "simulacao" | "devolver" | "consultarDevolucao"> | null;
+};
+const provedorDe = (p: ProvedoresOnline, nome: string) => [p.pix, p.cartao, p.cartaoPresencial ?? null].find((x) => x?.nome === nome) ?? null;
+const ehSimulador = (nome: string) => nome === "simulador" || nome === "simulador_cartao" || nome === "simulador_cartao_presencial";
 
 /** A chave de idempotência da devolução no provedor: uma por rodada (letras e números, como o Pix pede). */
 export const chaveDaDevolucao = (id: number, rodada: number) => `DEV${id}R${rodada}`;
@@ -72,7 +77,7 @@ type LinhaDoEstorno = {
   id: number;
   loja_pagamento_id: number;
   provedor: string;
-  forma: "pix" | "cartao";
+  forma: "pix" | "cartao" | "cartao_presencial";
   id_pagamento: string;
   valor_centavos: number;
   estado: SituacaoDaDevolucao;
@@ -539,7 +544,7 @@ type LinhaDoOnline = {
   loja_pedido_id: number;
   unidade_id: number;
   estado: string | null;
-  forma: "pix" | "cartao" | null;
+  forma: "pix" | "cartao" | "cartao_presencial" | null;
   valor_centavos: number;
   fatura_centavos: number;
   pago_em: Date | null;

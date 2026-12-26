@@ -270,6 +270,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
     REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
+    -- Migração 0161 (Totem T5-2a): o terminal do totem pelo token é só do papel do totem (FUNCOES_DO_TOTEM).
+    REVOKE EXECUTE ON FUNCTION totem_cartao_terminal(text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION totem_sinal_vigiar() FROM erp_app;
     -- Migração 0124 (PR T3b, a conta do app no totem): ninguém lê nem grava os códigos do QR e as conexões direto. O totem
     -- pede o QR, a situação e desconecta (FUNCOES_DO_TOTEM); o celular, pela loja, vê a prévia, conecta, vê a própria conexão e
@@ -660,6 +662,8 @@ export function permissoesDaLoja(): string {
  *     prêmio (clube_resgate_item, só inserção).
  *   - A batida (migração 0121, PR T1b): `totem_batimento`, pelo resumo do token; grava só a última conexão do próprio totem,
  *     no máximo uma vez a cada 20 s.
+ *   - O cartão presencial (migração 0161, Totem T5-2a): o próprio terminal pelo token, a referência na cobrança do cartão, a
+ *     ordem para a maquininha e o simulador por três funções estreitas (iniciar, consultar e cancelar; nunca aprovar).
  * Nada de tabela temporária. Tabela nova que o totem precise usar entra AQUI (e no teste `totem-pedido.teste.ts`).
  */
 export const TABELAS_DO_TOTEM = {
@@ -747,7 +751,10 @@ export const TABELAS_DO_TOTEM = {
     },
     // O item do prêmio trocado por pontos (migração 0151): a linha da troca, que o gatilho confere (só inserção; sem ler).
     clube_resgate_item: { inserir: ["pedido_item_id", "pedido_id", "premio_id", "premio_versao_id", "pontos", "valor_centavos"] },
-    loja_pagamento: { inserir: ["loja_pedido_id", "forma", "provedor", "valor_centavos"], mudar: ["estado", "txid", "copia_e_cola", "expira_em", "motivo", "encerrado_em"] },
+    // A referência (txid) só na cobrança do cartão presencial (migração 0161: no Pix, o gatilho recusa; o prazo do cartão é do banco).
+    loja_pagamento: { inserir: ["loja_pedido_id", "forma", "provedor", "valor_centavos", "txid"], mudar: ["estado", "txid", "copia_e_cola", "expira_em", "motivo", "encerrado_em"] },
+    // A ordem para a maquininha do próprio totem (migração 0161, Totem T5-2a): o gatilho confere o terminal, o totem e a vaga.
+    totem_cartao_cobranca: { inserir: ["loja_pagamento_id", "terminal_id"] },
     pix_simulador_cobranca: { inserir: ["txid", "valor_centavos", "expira_em"], ler: true },
   } as Record<string, { inserir?: string[] | null; mudar?: string[] | null; ler?: boolean }>,
 };
@@ -786,6 +793,12 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_cobranca(text, integer)",
   "totem_chave_usada(text)",
   "totem_pedidos_na_hora(integer)",
+  // O cartão presencial (migração 0161, Totem T5-2a): o próprio terminal pelo token, e iniciar, consultar e cancelar no
+  // simulador (só homologação e testes; nota B4 da revisão do PR 458). Nunca aprovar nem recusar.
+  "totem_cartao_terminal(text)",
+  "cartao_presencial_simulador_iniciar(text, text, integer, integer)",
+  "cartao_presencial_simulador_consultar(text)",
+  "cartao_presencial_simulador_cancelar(text)",
   // A reserva e o envio conferem o autor técnico da loja (o gatilho do fim do pedido e o recusarPedidoOnline): só o id e o nome.
   "loja_autor_tecnico()",
   // A previsão (a capacidade da cozinha pelos tablets, só números), o dia da loja (validade dos lotes) e a venda agora.
