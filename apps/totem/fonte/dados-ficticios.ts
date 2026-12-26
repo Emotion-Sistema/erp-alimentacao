@@ -5,6 +5,7 @@
  * Quando a fonte real entrar (T2a), este arquivo deixa de ser usado pela tela.
  */
 import type { CategoriaDoTotem, GrupoDeOpcoes, NomeDoIconeDeCategoria, Turno } from "./tipos";
+import { TITULO_DO_TURNO } from "./turno";
 
 export type ProdutoFicticio = {
   id: number;
@@ -91,10 +92,10 @@ export const ORDEM_POR_TURNO: Record<Turno, string[]> = {
 
 /** Descanso por horário: textos dos turnos do site e só produtos do momento. */
 export const DESCANSO_FICTICIO: Record<Turno, { titulo: string; ids: number[] }> = {
-  manha: { titulo: "Manhã – Conheça nossos cafés e salgados", ids: [30, 31, 51, 32] },
-  almoco: { titulo: "Almoço – Conheça nossos pratos do dia", ids: [10, 11, 50] },
-  tarde: { titulo: "Tarde – Conheça nossos cafés e doces", ids: [40, 30, 41, 50] },
-  noite: { titulo: "Noite – Conheça nossos hambúrgueres e porções", ids: [1, 2, 20] },
+  manha: { titulo: TITULO_DO_TURNO.manha, ids: [30, 31, 51, 32] },
+  almoco: { titulo: TITULO_DO_TURNO.almoco, ids: [10, 11, 50] },
+  tarde: { titulo: TITULO_DO_TURNO.tarde, ids: [40, 30, 41, 50] },
+  noite: { titulo: TITULO_DO_TURNO.noite, ids: [1, 2, 20] },
 };
 
 /**

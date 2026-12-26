@@ -14,15 +14,14 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { contasDaComanda } from "./cardapio-comum";
-import { impedimentoDeVenda } from "./disponibilidade";
+import { impedimentosDeVenda, primeiroImpedimento } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
 import { rotuloDoCliente, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type MesaOcupada, type MotivoDoChamado, type PedidoAbertoDaLista, type PrevisaoNaTela, type RodadaDaComanda } from "./pedidos-comum";
 import { servicoPorcentoDaUnidade } from "./pedidos";
 import { pode, type Acao } from "./permissoes";
-import { calcularPrecoDoItem } from "./preco-do-item";
-import type { PrecoDoItem } from "./produtos-comum";
+import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
 import { exigir, type Ator } from "./sessao";
 
 /** Exige a primeira ação da lista que o cargo tem (sem nenhuma, recusa e registra pela primeira). */
@@ -38,10 +37,8 @@ async function mesasPorCodigo(db: Banco, unidadeId: number) {
   return new Map(mesas.map((m) => [m.codigo, { codigo: m.codigo, numero: m.numero, nome: nomeDaMesa(m) }]));
 }
 
-type PrecoOk = Extract<PrecoDoItem, { ok: true }>;
-
 /** Tamanho, partes do combo e adicionais em texto, na ordem em que a cozinha lê. */
-export function detalheDoPreco(p: Pick<PrecoOk, "tamanho" | "adicionais" | "combo">): string[] {
+export function detalheDoPreco(p: Pick<PrecoCalculado, "tamanho" | "adicionais" | "combo">): string[] {
   return [
     ...(p.tamanho ? [p.tamanho.nome] : []),
     ...p.combo.map((c) => `${c.parte}: ${c.produto}${c.tamanho ? ` (${c.tamanho})` : ""}`),
@@ -63,7 +60,7 @@ type LinhaDoItem = {
   sessao_id: number | null;
   unitario_centavos: number | null;
   total_centavos: number | null;
-  preco: PrecoOk | null;
+  preco: PrecoCalculado | null;
   cancelados: number;
 };
 
@@ -108,9 +105,21 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
   const saida: RodadaDaComanda[] = [];
   const naProducao = rodadas.some((r) => r.estado === "enviada") ? await situacoesDoPedido(db, p.unidade_id, p.id) : new Map();
   const entregas = rodadas.some((r) => r.estado === "enviada") ? await entregasDoPedido(db, p.id) : new Map();
-  const areaDoProduto = await areasDosProdutos(db, itens.map((i) => i.produto_id));
+  // Estimativa de preço do que ainda não foi (o preço que vale é o do envio) e o que impediria o envio agora: tudo lido de
+  // uma vez, e cada item com a sua resposta (o item recusado não derruba os outros).
+  const enviadas = new Set(rodadas.filter((r) => r.estado === "enviada").map((r) => r.id));
+  const abertos = itens.filter((i) => !enviadas.has(i.rodada_id));
+  const calculados = await calcularPrecosDosItens(db, p.canal, abertos.map((i) => ({ produtoId: i.produto_id, escolha: i.escolha })));
+  const precos = new Map(abertos.map((i, k) => [i.id, calculados[k]!]));
+  const produtosDo = (produtoId: number, preco: PrecoCalculado) => [produtoId, ...preco.combo.map((c) => c.produtoId)];
+  const aConferir = abertos.flatMap((i) => {
+    const preco = precos.get(i.id)!;
+    return preco instanceof ErroDeRegra ? [] : produtosDo(i.produto_id, preco);
+  });
+  const impedimentos = await impedimentosDeVenda(db, p.unidade_id, p.canal, aConferir);
+  const areaDoProduto = await areasDosProdutos(db, [...itens.map((i) => i.produto_id), ...aConferir]);
   // Previsão de tempo (E16): de cada rodada na produção e de enviar a aberta agora.
-  const estimativas = p.fechado ? null : await estimativasDoPedido(db, p.unidade_id, p.id, opcoes);
+  const estimativas = p.fechado ? null : await estimativasDoPedido(db, p.unidade_id, p.id, { ...opcoes, precos });
   for (const r of rodadas) {
     const lista: ItemDaComanda[] = [];
     for (const i of itens.filter((x) => x.rodada_id === r.id)) {
@@ -120,19 +129,16 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
       const areas = new Set<"cozinha" | "cafeteria">();
       const area = areaDoProduto.get(i.produto_id);
       if (area) areas.add(area);
-      if (r.estado !== "enviada") {
-        // Estimativa (o preço que vale é o do envio) e o que impediria o envio agora.
-        try {
-          const preco = await calcularPrecoDoItem(db, i.produto_id, p.canal, i.escolha);
-          unitario = preco.unitarioCentavos;
-          detalhe = detalheDoPreco(preco);
-          problema = await impedimentoDeVenda(db, p.unidade_id, p.canal, [i.produto_id, ...preco.combo.map((c) => c.produtoId)]);
-          for (const a of (await areasDosProdutos(db, preco.combo.map((c) => c.produtoId))).values()) areas.add(a);
-        } catch (e) {
-          if (!(e instanceof ErroDeRegra)) throw e;
-          unitario = null;
-          problema = e.message;
-        }
+      const preco = precos.get(i.id);
+      if (preco instanceof ErroDeRegra) {
+        unitario = null;
+        problema = preco.message;
+      } else if (preco) {
+        const produtos = produtosDo(i.produto_id, preco);
+        unitario = preco.unitarioCentavos;
+        detalhe = detalheDoPreco(preco);
+        problema = primeiroImpedimento(impedimentos, produtos);
+        for (const id of produtos) if (areaDoProduto.has(id)) areas.add(areaDoProduto.get(id)!);
       }
       const vale = i.quantidade - i.cancelados;
       if (unitario !== null && vale > 0) linhasDaConta.push({ precoCentavos: unitario, quantidade: vale });
@@ -214,10 +220,19 @@ export async function pedidoDaMesa(db: Banco, ator: Ator | null, codigo: unknown
 
 type LinhaAberta = { id: number; tipo: PedidoAbertoDaLista["tipo"]; mesa: string | null; nome: string | null; aberto_em: Date; aberto_por: string; enviados: number; esperando: number; enviado_centavos: number };
 
-/** Contagens de um conjunto de pedidos abertos da unidade (enviados, esperando, total enviado). */
+/**
+ * Contagens de um conjunto de pedidos abertos da unidade (enviados, esperando, total enviado).
+ * Primeiro os abertos (poucos), depois o filtro de quem pede: numa consulta só, o "abriu ou lançou item" fazia o banco
+ * juntar os itens de todos os pedidos já feitos. O limite de 300 fica DEPOIS do filtro: antes dele, com mais de 300
+ * abertos, a pessoa perdia os seus (o teste pedidos-abertos-limite fotografa).
+ */
 async function abertosDaUnidade(db: Banco, unidadeId: number, filtro: ReturnType<typeof sql>) {
   return (
     await sql<LinhaAberta>`
+      WITH abertos AS MATERIALIZED (
+        SELECT a.id, a.tipo, a.mesa, a.nome, a.aberto_em, a.aberto_por FROM pedido a
+        WHERE a.unidade_id = ${unidadeId} AND a.canal = 'loja' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = a.id)
+      )
       SELECT p.id, p.tipo, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por,
         coalesce((SELECT sum(i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0))
                   FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
@@ -227,8 +242,8 @@ async function abertosDaUnidade(db: Banco, unidadeId: number, filtro: ReturnType
         coalesce((SELECT sum(i.unitario_centavos * (i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)))
                   FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
                   WHERE r.pedido_id = p.id AND r.estado = 'enviada' AND i.removido_em IS NULL), 0)::int AS enviado_centavos
-      FROM pedido p JOIN usuario u ON u.id = p.aberto_por
-      WHERE p.unidade_id = ${unidadeId} AND p.canal = 'loja' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AND ${filtro}
+      FROM abertos p JOIN usuario u ON u.id = p.aberto_por
+      WHERE ${filtro}
         -- O pedido do totem esperando o Pix não é da equipe (revisão do PR T2a, L1): só aparece depois de pago (na cozinha).
         AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id AND o.ponto_de_venda = 'totem'
                           AND NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada'))

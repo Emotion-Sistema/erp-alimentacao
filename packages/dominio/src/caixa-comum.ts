@@ -2,7 +2,10 @@
  * Partes do caixa (E17; RC-13; decisão 0038) que a tela também usa: cédulas e moedas, a soma da
  * contagem e o valor em reais. Tudo em centavos inteiros (nunca número com vírgula).
  */
+import { parteEmCentavos, reais } from "./dinheiro-comum";
 import type { NotaNoCaixa } from "./fiscal-comum";
+
+export { parteEmCentavos, reais };
 
 /** Cédulas e moedas do real, em centavos, da maior para a menor. */
 export const CEDULAS = [20000, 10000, 5000, 2000, 1000, 500, 200] as const;
@@ -25,14 +28,6 @@ export function somarContagem(c: Contagem): number {
     total += valor * q;
   }
   return total;
-}
-
-/** "R$ 1.234,56" a partir de centavos inteiros (negativo com sinal). */
-export function reais(centavos: number): string {
-  const neg = centavos < 0;
-  const c = Math.abs(Math.trunc(centavos));
-  const inteiro = String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return `${neg ? "-" : ""}R$ ${inteiro},${String(c % 100).padStart(2, "0")}`;
 }
 
 /** Nome da cédula ou moeda: "R$ 200", "R$ 0,25". */
@@ -239,9 +234,6 @@ export type ContaNoPainel = {
   /** Desde quando espera o pagamento (entregue ou conta pedida); nulo se ainda em atendimento. */
   esperandoDesde: string | null;
 };
-
-/** Parte de um valor em centavos por porcentagem, arredondada (metade para cima). */
-export const parteEmCentavos = (centavos: number, porcento: number): number => Math.floor((centavos * porcento + 50) / 100);
 
 // ---------------------------------------------------------------- dividir a conta (parte 3; RC-20 §5b)
 
