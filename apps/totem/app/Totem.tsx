@@ -35,6 +35,7 @@ import {
   type PedidoFeito,
   type Tela,
 } from "./contexto";
+import { reais } from "./comum";
 import { useEscala } from "./escala";
 import { Icone } from "./icones";
 import { TelaCardapio } from "./telas/Cardapio";
@@ -110,8 +111,10 @@ export function Totem() {
   const [revisao, setRevisao] = useState<RevisaoDoPedido | null>(null);
   /** A revisão ainda não respondeu (vai de novo sozinha) ou foi recusada: o que dizer ao cliente. */
   const [avisoDaRevisao, setAvisoDaRevisao] = useState<string | null>(null);
-  /** Muda quando o servidor recusa o Pagar: o que ele mostrou na revisão (o preço, por exemplo) já não vale, e revisa de novo. */
+  /** Muda quando o servidor recusa o Pagar, ou o Pagar velho é cancelado: o que a revisão mostrou (preço, saldo) já não vale. */
   const [recusas, setRecusas] = useState(0);
+  /** O último total que apareceu numa tela, e se era com a conta do app: é o único que o Pagar pode cobrar. */
+  const totalVistoRef = useRef<{ centavos: number; comConta: boolean } | null>(null);
   const [nome, setNome] = useState("");
   const [talheres, setTalheres] = useState(false);
   const [montagem, setMontagem] = useState<Montagem | null>(null);
@@ -216,6 +219,7 @@ export function Totem() {
 
   const zerarPedido = useCallback(() => {
     vezRef.current += 1;
+    totalVistoRef.current = null;
     esquecerOFimVisto();
     setEsperandoADeAntes(false);
     setCarrinho([]);
@@ -636,6 +640,12 @@ export function Totem() {
     };
   }, [fonte, conectada, esquecerBeneficios]);
 
+  // Quem espera a cobrança de antes já tocou em Pagar: vale o total daquele toque.
+  const comConta = conta !== null;
+  useEffect(() => {
+    if (revisao && !esperandoADeAntes && (tela === "pedido" || tela === "pagamento")) totalVistoRef.current = { centavos: revisao.totalCentavos, comConta };
+  }, [revisao, tela, esperandoADeAntes, comConta]);
+
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), 2_200);
@@ -788,6 +798,16 @@ export function Totem() {
     pagarComPix: async () => {
       const vez = vezRef.current;
       if (!revisao?.podePagar || pagandoRef.current === vez) return;
+      // Nunca cobrar um valor diferente do último total que a pessoa viu ("O tempo do Pix acabou" não mostra total, e quem espera
+      // a cobrança de antes não toca de novo): se mudou, volta ao pedido com o valor novo e o motivo, e ela decide.
+      const visto = totalVistoRef.current;
+      if (visto && visto.centavos !== revisao.totalCentavos) {
+        setEsperandoADeAntes(false);
+        // A confirmação já usada (num Pix que não foi pago) sai junto.
+        if (pedido.autorizacaoId && !revisao.beneficios?.autorizada) esquecerConfirmacao();
+        setErro(`${visto.comConta && !contaRef.current ? "Sua conta do app saiu deste totem, e o" : "O"} total mudou para ${reais(revisao.totalCentavos)}. Confira o pedido antes de pagar. Nada foi cobrado.`);
+        return setTela("pedido");
+      }
       pagandoRef.current = vez;
       // Esperando a cobrança de antes, a frase fica na tela entre uma tentativa e outra.
       if (!esperandoADeAntes) setErro("");
@@ -800,7 +820,8 @@ export function Totem() {
         // O Pix demorou e o cliente recomeçou, voltou ou mudou o pedido (DF10): não aparece, e a cobrança é cancelada (ninguém
         // viu o QR). A rede caiu nesse meio-tempo: a cobrança fica guardada e a tela volta com ela.
         if (vezRef.current !== vez || pedidoRef.current !== pedido || !["pagamento", "vencido", "semrede"].includes(telaRef.current)) {
-          descarteRef.current = fonte.cancelar(c.id).catch(() => undefined);
+          // Cancelada, o ponto da troca volta: revisa de novo, para a tela mostrar o saldo certo.
+          descarteRef.current = fonte.cancelar(c.id).then(() => undefined, () => undefined).finally(() => setRecusas((n) => n + 1));
           return;
         }
         setEsperandoADeAntes(false);
@@ -811,20 +832,36 @@ export function Totem() {
         if (telaRef.current !== "semrede") setTela("pix");
       } catch (e) {
         if (vezRef.current !== vez) return;
-        // Recusado: o servidor viu outra coisa (o preço mudou, um item acabou). Sem revisar de novo, a recusa se repetiria.
-        if (e instanceof ErroDoServidor && e.status === 409) {
-          setRecusas((n) => n + 1);
-          // Com a confirmação do celular, ela não vale mais (o pedido mudou, venceu, já foi usada num Pix que não saiu ou não foi
-          // pago): a tela esquece, e a pessoa confirma de novo em vez de pagar o preço cheio sem perceber.
-          if (pedido.autorizacaoId) esquecerConfirmacao();
-          // "Confira o pedido" (e o botão de confirmar) é em "Seu pedido", com o total certo: a pessoa vê antes de pagar de novo.
-          if ((pedido.autorizacaoId || /Confira o pedido/.test(e.message)) && ["pagamento", "vencido"].includes(telaRef.current)) setTela("pedido");
-        }
-        setEsperandoADeAntes(e instanceof EsperandoACobrancaDeAntes);
         if (e instanceof FimDaCobrancaDeAntes) {
+          setEsperandoADeAntes(false);
           setErro("");
           return mostrarFimDeAntes(e);
         }
+        const naTelaDePagar = () => ["pagamento", "vencido"].includes(telaRef.current);
+        // O pedido mudou enquanto o Pagar ia: esta resposta é do pedido velho. Não mexe na confirmação nem na tela do novo; só
+        // revisa de novo (o ponto que o Pagar velho segurava pode ter voltado).
+        const doPedidoVelho = () => {
+          if (pedidoRef.current === pedido) return false;
+          setEsperandoADeAntes(false);
+          setRecusas((n) => n + 1);
+          if (naTelaDePagar()) setErro((e as Error).message);
+          return true;
+        };
+        if (doPedidoVelho()) return;
+        // Recusado: o servidor viu outra coisa (o preço mudou, um item acabou). Sem revisar de novo, a recusa se repetiria.
+        if (e instanceof ErroDoServidor && e.status === 409) {
+          // A confirmação do celular ainda serve? (Não: o pedido mudou, venceu, já foi usada num Pix que não saiu ou não foi pago.
+          // Sim: o estoque estava ocupado, por exemplo, e nada foi gasto.) Sem servir, a tela esquece, e a pessoa confirma de novo
+          // em vez de pagar o preço cheio sem perceber.
+          const id = pedido.autorizacaoId;
+          const perdeu = !!id && (/Confirmar no celular/.test(e.message) || (await fonte.situacaoDaConfirmacao(id).catch(() => null)) !== "autorizada");
+          if (vezRef.current !== vez || doPedidoVelho()) return;
+          setRecusas((n) => n + 1);
+          if (perdeu) esquecerConfirmacao();
+          // "Confira o pedido" (e o botão de confirmar) é em "Seu pedido", com o total certo: a pessoa vê antes de pagar de novo.
+          if ((perdeu || /Confira o pedido/.test(e.message)) && naTelaDePagar()) setTela("pedido");
+        }
+        setEsperandoADeAntes(e instanceof EsperandoACobrancaDeAntes);
         setErro(e instanceof Error ? e.message : "Não deu para gerar o Pix agora. Tente de novo ou pague no caixa.");
       } finally {
         if (pagandoRef.current === vez) pagandoRef.current = 0;

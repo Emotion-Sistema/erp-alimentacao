@@ -742,6 +742,14 @@ describe("a conta do app, os pontos e a porta do Pagar", () => {
     expect(await ana.saldo()).toBe(0);
   });
 
+  it("o Pagar SEM conta que ficou sem resposta não segura ponto: revisar outro pedido não gasta chamada com ele", async () => {
+    rede = "o pagar se perde";
+    await erroDe(fonte.pagarComPix(novoPedido(), 2500, false));
+    rede = "boa";
+    await fonte.revisar({ ...novoPedido(), modo: "levar" });
+    expect(await estados()).toEqual(["aguardando"]);
+  });
+
   it("com o Pagar ainda no caminho, revisar outro pedido não mexe na cobrança dele", async () => {
     const ana = await comCemPontos("Ana");
     const p = await confirmado(ana.segredo, comPremio());
