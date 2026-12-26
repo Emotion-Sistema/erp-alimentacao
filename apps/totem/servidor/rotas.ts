@@ -81,7 +81,7 @@ export const LIMITES = {
   // tela mostra os 2 dígitos (30 por minuto, com folga).
   contaConfirmacao: { porChave: 20, todos: 2_400 },
   contaConfirmacaoSituacao: { porChave: 60, todos: 12_000 },
-  // A TV de retirada (decisão 0076). O pareamento, como o do totem: por IP (o banco tem o limite de verdade). A fila: a TV
+  // A TV de retirada (decisão 0077). O pareamento, como o do totem: por IP (o banco tem o limite de verdade). A fila: a TV
   // pergunta a cada 5 s (12 por minuto; PAINEL_PERGUNTA_A_CADA_SEGUNDOS); 30 por minuto por TV dão folga para recarregar a
   // página e para a rede que segura e depois manda junto, sem deixar uma TV com defeito martelar o banco. O fusível de todas
   // as TVs somadas (1.500 por minuto: 50 TVs no ritmo normal, mais que qualquer loja) protege o banco de uma enxurrada.
@@ -165,7 +165,7 @@ export async function parear(req: Request): Promise<Response> {
   }
 }
 
-/** POST /api/painel/parear `{ "codigo": "ABCDE-FGHJK" }` (decisão 0076): a TV troca o código por um token, no cookie da TV. */
+/** POST /api/painel/parear `{ "codigo": "ABCDE-FGHJK" }` (decisão 0077): a TV troca o código por um token, no cookie da TV. */
 export async function parearPainel(req: Request): Promise<Response> {
   try {
     conferirOrigem(req);
@@ -180,7 +180,7 @@ export async function parearPainel(req: Request): Promise<Response> {
 }
 
 /**
- * GET /api/painel/fila (decisão 0076): a fila de senhas da unidade DA TV (Preparando e Pronto), com a hora do servidor. Sem o
+ * GET /api/painel/fila (decisão 0077): a fila de senhas da unidade DA TV (Preparando e Pronto), com a hora do servidor. Sem o
  * cookie da TV, o limite por IP vem antes do banco; com ele, a TV é conferida (revogada, inventada ou de outra unidade:
  * recusada e registrada) e o limite é por TV. Só GET, sem corpo: nada a conferir de origem. A resposta tem só a senha, a hora
  * do pronto, o modo e a origem de cada cartão.

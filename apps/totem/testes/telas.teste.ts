@@ -21,7 +21,7 @@ describe("dinheiro na tela do totem", () => {
 /**
  * As telas do totem só mostram (decisão 0066): não falam com banco, provedor de pagamento nem com a rede; tudo passa pela
  * fonte (`fonte/`). As únicas rotas são as do servidor do totem (`app/api/totem`, PR T2a) e as da TV de retirada
- * (`app/api/painel`, decisão 0076), e cada uma vai para `servidor/rotas.ts`, onde toda função do totem (menos o pareamento)
+ * (`app/api/painel`, decisão 0077), e cada uma vai para `servidor/rotas.ts`, onde toda função do totem (menos o pareamento)
  * começa por exigirTotem, e a da fila da TV, por exigirTv.
  */
 describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", () => {
@@ -50,7 +50,7 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
     ]);
     for (const [, nome, corpo] of funcoes) {
       if (nome === "parear" || nome === "parearPainel") continue;
-      // A TV de retirada (decisão 0076): a TV do cookie dela vem antes da leitura da fila.
+      // A TV de retirada (decisão 0077): a TV do cookie dela vem antes da leitura da fila.
       if (nome === "filaDoPainel") {
         expect(corpo!.indexOf("exigirTv("), nome).toBeGreaterThan(0);
         expect(corpo!.indexOf("exigirTv("), nome).toBeLessThan(corpo!.indexOf("filaDaTvConferida("));

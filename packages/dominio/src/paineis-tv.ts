@@ -1,9 +1,9 @@
 /**
- * A TV de retirada: a porta (decisão 0076; ideia 28, "senha para todos", PR 4; T4 real, parte 1). No MESMO molde do totem
+ * A TV de retirada: a porta (decisão 0077; ideia 28, "senha para todos", PR 4; T4 real, parte 1). No MESMO molde do totem
  * pareado (totens.ts, migração 0118): cadastro e código de uso único pela gestão, pareamento em duas etapas no banco, token
  * só pelo resumo, revogação que vale na hora. Tabelas e cookie próprios (migração 0157): o token da TV só abre a fila.
  *
- * Lado da gestão (ação `tvs.gerenciar`, hipótese H1 da 0076: sócios, administrador e programador), por enquanto só pela API
+ * Lado da gestão (ação `tvs.gerenciar`, hipótese H1 da 0077: sócios, administrador e programador), por enquanto só pela API
  * (`/api/tvs`); a tela entra com a TV ligada (PR 5a):
  *   - cadastrarTv: dá o nome e recebe o código de pareamento (10 caracteres, 10 minutos, uma vez só);
  *   - gerarCodigoDaTv: "Gerar outro código" para uma TV ainda não pareada (o anterior é encerrado);

@@ -66,7 +66,7 @@ export const novoCodigoDoTotem = seguroComId(async (req, p) => json(await gerarC
 
 export const revogarOTotem = seguroComId(async (req, p) => json(await revogarTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
-// ---------- TVs de retirada (gestor; decisão 0076, ideia 28 PR 4) ----------
+// ---------- TVs de retirada (gestor; decisão 0077, ideia 28 PR 4) ----------
 // O mesmo molde do totem: o código vai só na resposta de quem gerou (sem cache); o pareamento é do app do totem
 // (POST /api/painel/parear, cookie próprio da TV).
 

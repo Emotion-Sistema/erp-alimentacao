@@ -1,5 +1,5 @@
 /**
- * A fila da TV de retirada (`painel_fila`, migração 0157; decisão 0076), contra o PostgreSQL de verdade, num banco só deste
+ * A fila da TV de retirada (`painel_fila`, migração 0157; decisão 0077), contra o PostgreSQL de verdade, num banco só deste
  * arquivo (a fila é da unidade inteira: na suíte, os outros arquivos deixam pedidos com senha abertos). A TV lê pelo papel de
  * verdade (`erp_totem`). Cobre: quem entra (as senhas do dia, da unidade da TV, de balcão e retirada) e quem sai (encerrado,
  * entregue pela casa, pronto há mais de 5 minutos, a entrega da loja online); a situação pela cozinha (o último toque que

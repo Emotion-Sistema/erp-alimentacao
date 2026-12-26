@@ -1,4 +1,4 @@
--- A porta da TV (ideia 28, "senha para todos", PR 4; T4 real, parte 1; decisão 0076). A TV de retirada (a tela Preparando e
+-- A porta da TV (ideia 28, "senha para todos", PR 4; T4 real, parte 1; decisão 0077). A TV de retirada (a tela Preparando e
 -- Pronto do app do totem, `apps/totem/app/painel`) passa a ter identidade própria, no MESMO molde do totem pareado (0118):
 --   - quem pode (ação `tvs.gerenciar`), logado na gestão, cadastra a TV pelo nome e recebe um código de 10 caracteres (sem 0,
 --     O, 1, I nem L) que vale 10 minutos e serve uma vez só; "Gerar outro código" encerra o anterior. A gestão guarda só o

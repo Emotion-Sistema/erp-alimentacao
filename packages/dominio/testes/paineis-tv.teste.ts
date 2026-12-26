@@ -1,5 +1,5 @@
 /**
- * A porta da TV de retirada (decisão 0076; migração 0157), contra o PostgreSQL de verdade e com os papéis de verdade: a gestão
+ * A porta da TV de retirada (decisão 0077; migração 0157), contra o PostgreSQL de verdade e com os papéis de verdade: a gestão
  * como `erp_app` e a TV como `erp_totem` (o app da TV é o do totem). Cobre: o pareamento uma vez só (o mesmo código de novo e
  * cinco TVs ao mesmo tempo com o mesmo código: só uma pareia), quem pode (cada cargo da matriz), a TV revogada (também no meio
  * do caminho), a TV de outra unidade, o token do totem que não abre a TV e o da TV que não abre o totem, os limites do
@@ -199,7 +199,7 @@ describe("pareamento da TV (molde do totem)", () => {
   });
 });
 
-describe("quem pode: tvs.gerenciar (sócios, administrador e programador; H1 da 0076)", () => {
+describe("quem pode: tvs.gerenciar (sócios, administrador e programador; H1 da 0077)", () => {
   it("cada cargo: quem tem a ação cadastra e lista; quem não tem é recusado e fica na auditoria", { timeout: 60_000 }, async () => {
     const g = await cadastrarTv(app, socio, { nome: nome() });
     const podem: string[] = [];

@@ -1,5 +1,5 @@
 /**
- * As rotas da TV de retirada no app do totem (decisão 0076; migração 0157), contra o PostgreSQL de verdade e no papel de
+ * As rotas da TV de retirada no app do totem (decisão 0077; migração 0157), contra o PostgreSQL de verdade e no papel de
  * verdade (`erp_totem`). Cobre: o pareamento pela rota (o cookie `__Host-erp_tv`, HttpOnly, Secure, SameSite=Strict; a
  * resposta só com o nome; sem IP, sem origem ou de outra origem, recusado), a fila (sem cookie, com o cookie do totem, com
  * token inventado, com a TV revogada: 401; de outra unidade: 403), o limite por TV (30 por minuto) e sem cookie por IP (antes

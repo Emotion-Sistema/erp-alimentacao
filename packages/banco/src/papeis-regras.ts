@@ -208,7 +208,7 @@ export const PERMISSOES_DAS_TABELAS = `
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
-    -- A TV de retirada (migração 0157, decisão 0076; ideia 28, PR 4), no molde do totem: a gestão cadastra a TV, gera e encerra
+    -- A TV de retirada (migração 0157, decisão 0077; ideia 28, PR 4), no molde do totem: a gestão cadastra a TV, gera e encerra
     -- os códigos e revoga, só nas colunas dela; nunca lê o sal, o resumo do código nem o do token, nem as tentativas. O worker,
     -- nenhuma delas.
     REVOKE ALL ON painel_tv, painel_tv_codigo, painel_tv_tentativa FROM erp_app, erp_worker;
@@ -770,7 +770,7 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
-  // A TV de retirada (migração 0157, decisão 0076): parear em duas etapas, achar a TV pelo token, registrar a recusa e a fila
+  // A TV de retirada (migração 0157, decisão 0077): parear em duas etapas, achar a TV pelo token, registrar a recusa e a fila
   // (só a senha, a situação, a hora do pronto, o modo e a origem; nunca nome, itens, valores ou números internos).
   "painel_pareamento_tentar(text, text, text)",
   "painel_pareamento_usar(bigint, text)",

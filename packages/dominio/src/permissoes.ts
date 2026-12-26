@@ -61,7 +61,7 @@ export const ACOES = [
   // Totens de autoatendimento (decisão 0066, PR T1a; HIPÓTESE H35): cadastrar, gerar o código de pareamento, ver e revogar
   // os totens da unidade (Configurações, Totens). Os sócios, o administrador e o programador; o gerente (não sócio), não.
   "totens.gerenciar",
-  // A TV de retirada (decisão 0076; ideia 28, PR 4; HIPÓTESE H1 da 0076): cadastrar, gerar o código de pareamento, ver e
+  // A TV de retirada (decisão 0077; ideia 28, PR 4; HIPÓTESE H1 da 0077): cadastrar, gerar o código de pareamento, ver e
   // revogar as TVs da unidade (a tela Preparando e Pronto). Os mesmos do totem: os sócios, o administrador e o programador.
   "tvs.gerenciar",
   // Aparelho liberado pelo QR do sócio (ideia aprovada em 25/12/2026; decisão 0075, H2 aprovada em 26/12/2026): gerar o QR de liberação
@@ -317,7 +317,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica.
   // Decisão 0062 (15/12/2026): a chave do desconto de funcionário é só dos sócios e do administrador.
   // Decisão 0064: opera a tela da cafeteria.
-  // Decisão 0066 (H35, hipótese): não gerencia os totens. Decisão 0076 (H1, hipótese): nem as TVs de retirada.
+  // Decisão 0066 (H35, hipótese): não gerencia os totens. Decisão 0077 (H1, hipótese): nem as TVs de retirada.
   // Decisão 0075 (H2, aprovada em 26/12/2026): não gera o QR de liberação de aparelho nem revoga aparelhos.
   gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto", "totens.gerenciar", "tvs.gerenciar", "aparelhos.liberar", "aparelhos.gerenciar"), "producao.cafeteria", "clube.conferir_entradas"],
   financeiro: [

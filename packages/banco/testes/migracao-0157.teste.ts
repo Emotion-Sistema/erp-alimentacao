@@ -1,5 +1,5 @@
 /**
- * Migração 0157 (a porta da TV de retirada; decisão 0076), com o executor de verdade, num banco só deste arquivo, apagado no
+ * Migração 0157 (a porta da TV de retirada; decisão 0077), com o executor de verdade, num banco só deste arquivo, apagado no
  * fim: a ida cria as três tabelas da TV e as cinco funções estreitas; a volta sem dados tira tudo e deixa o resto como estava
  * (as funções do totem não mudam: a 0157 não mexe em nada que já existia); ida de novo. O banco põe a hora e o prazo do
  * código, deixa parear uma vez, revogar uma vez, e nada se apaga. Com dados, a volta é recusada (RC-17). As permissões dos

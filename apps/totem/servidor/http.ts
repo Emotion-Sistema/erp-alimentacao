@@ -45,7 +45,7 @@ function cookie(req: Request, nome: string): string | null {
 /** O token do aparelho, do cookie `__Host-erp_totem` (nulo: sem cookie). */
 export const tokenDoTotem = (req: Request): string | null => cookie(req, COOKIE_DO_TOTEM);
 
-/** O token da TV de retirada, do cookie `__Host-erp_tv` (decisão 0076; nulo: sem cookie). Nunca o do totem. */
+/** O token da TV de retirada, do cookie `__Host-erp_tv` (decisão 0077; nulo: sem cookie). Nunca o do totem. */
 export const tokenDaTv = (req: Request): string | null => cookie(req, COOKIE_DA_TV);
 
 /**
@@ -54,5 +54,5 @@ export const tokenDaTv = (req: Request): string | null => cookie(req, COOKIE_DA_
  */
 export const cookieDoTotem = (token: string) => `${COOKIE_DO_TOTEM}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${365 * 24 * 60 * 60}`;
 
-/** O cookie da TV (decisão 0076): as mesmas regras do cookie do totem, com outro nome. Vale um ano; revogada, vale nada na hora. */
+/** O cookie da TV (decisão 0077): as mesmas regras do cookie do totem, com outro nome. Vale um ano; revogada, vale nada na hora. */
 export const cookieDaTv = (token: string) => `${COOKIE_DA_TV}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${365 * 24 * 60 * 60}`;

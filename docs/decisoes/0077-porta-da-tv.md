@@ -1,4 +1,4 @@
-# 0076: A porta da TV de retirada (pareamento, fila estreita e limite)
+# 0077: A porta da TV de retirada (pareamento, fila estreita e limite)
 
 - Data: 26/12/2026
 - Status: aceita em parte. O plano "senha para todos" (S1 a S6, D1 a D8) foi aprovado pelo responsável em 26/12/2026. As

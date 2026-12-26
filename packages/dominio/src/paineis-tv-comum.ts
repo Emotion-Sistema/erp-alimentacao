@@ -1,5 +1,5 @@
 /**
- * A TV de retirada (decisão 0076; ideia 28, "senha para todos", PR 4: a porta da TV). Comum à gestão, ao app do totem (onde
+ * A TV de retirada (decisão 0077; ideia 28, "senha para todos", PR 4: a porta da TV). Comum à gestão, ao app do totem (onde
  * a TV roda, em `/painel`) e às telas. Sem banco. A regra no banco (migração 0157) usa os mesmos números do totem (0118).
  *
  * O código de pareamento é o do totem: 10 caracteres sem 0, O, 1, I nem L, vale 10 minutos, serve uma vez só (as funções
@@ -58,7 +58,7 @@ export type TvDoAparelho = { id: number; nome: string; unidadeId: number };
 export type OrigemDaSenhaNaTv = "totem" | "app" | "balcao";
 
 /**
- * Uma senha na TV: SÓ isto. Nada de nome, itens, valores, telefone, mesa nem número de pedido (decisão 0076). O número da
+ * Uma senha na TV: SÓ isto. Nada de nome, itens, valores, telefone, mesa nem número de pedido (decisão 0077). O número da
  * senha é a própria chave do cartão na tela (não se repete no dia da unidade).
  */
 export type SenhaNaTv = {
