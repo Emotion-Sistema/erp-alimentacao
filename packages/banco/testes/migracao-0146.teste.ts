@@ -1,6 +1,6 @@
 /**
  * Migração 0146 (Clube E-MOTION: a linha da troca só com a saída dos pontos na mesma transação; revisão de segurança de
- * 28/12/2026), com o executor de verdade, num banco só deste arquivo, apagado no fim: ida (a conferência adiada para o fim
+ * 26/12/2026), com o executor de verdade, num banco só deste arquivo, apagado no fim: ida (a conferência adiada para o fim
  * da transação, de inserção, por linha; a função com o caminho de busca fixo, do dono e sem PUBLIC), volta (nada da 0146 fica;
  * os outros gatilhos da tabela iguais) e ida de novo. A regra em si tem teste nos papéis de verdade
  * (packages/dominio/testes/clube-mesa.teste.ts e clube-premios.teste.ts). Só dados fictícios.

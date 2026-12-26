@@ -1,4 +1,4 @@
-# 2026-12-28: a troca do Clube só com a saída dos pontos (brecha de segurança)
+# 2026-12-26: a troca do Clube só com a saída dos pontos (brecha de segurança)
 
 - Assunto da sessão: corrigir a brecha confirmada pelo revisor: a loja (erp_loja) gravava direto a linha da troca
   (clube_resgate_item) sem tirar os pontos.

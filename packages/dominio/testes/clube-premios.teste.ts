@@ -844,7 +844,7 @@ describe("disputas e o banco recusando o forjado", () => {
         })
       ).message,
     ).toMatch(/Desconto do Clube acima do percentual/);
-    // 0146 (revisão de segurança de 28/12/2026): a linha certa do prêmio sem o pedido online (os pontos não saem) é recusada
+    // 0146 (revisão de segurança de 26/12/2026): a linha certa do prêmio sem o pedido online (os pontos não saem) é recusada
     // no fim da transação, pelo dono do banco e pela loja; com a conferência pedida na hora, logo no INSERT.
     const semPontos = /sem a saída dos pontos na mesma transação/;
     expect((await montar((trx, p, i) => item(trx, p, i), 1, cafe, 600, true)).message).toMatch(semPontos);

@@ -1,5 +1,5 @@
 -- 0146: Clube E-MOTION: a linha da troca (clube_resgate_item) só fica gravada com a saída dos pontos na MESMA transação
--- (revisão de segurança de 28/12/2026; decisão 0072, parte 4 e parte 5e). Reversível (0146 down: só tira o gatilho e a função;
+-- (revisão de segurança de 26/12/2026; decisão 0072, parte 4 e parte 5e). Reversível (0146 down: só tira o gatilho e a função;
 -- nenhum dado muda).
 --
 -- A brecha: o papel da loja (erp_loja) grava direto em clube_resgate_item (precisa, no "Pagar" do pedido online). A
