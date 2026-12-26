@@ -553,6 +553,15 @@ describe("confirmação do Pix: a conferência cedo nunca roda (uma recusa ali d
 });
 
 describe("a conferência cedo lê tudo no mesmo instante (revisão do PR 490, MÉDIO 1)", () => {
+  /**
+   * A janela: 5 s de pausa dentro da leitura única. A gravação começa no meio de uma das metades (1 s ou 3,25 s depois do
+   * começo) e tem mais de 1,5 s de folga para terminar antes do fim da metade, mesmo com a máquina carregada. As metades
+   * importam só para a sabotagem (leituras separadas com a pausa dividida entre elas): na 1ª metade cai a gravação que
+   * mexe no reservado e no físico (o Pix), na 2ª a que mexe só entre o em uso e o guardado (a transferência).
+   */
+  const PAUSA_MS = 5000;
+  const NA_1A_METADE_MS = 1000;
+  const NA_2A_METADE_MS = 3250;
   /** A pausa de teste (só NODE_ENV=test) fica no MEIO da leitura única do item; a gravação de outra conexão termina durante ela. */
   async function comPausaNaLeituraCedo<T>(itemId: number, ms: number, envio: () => Promise<T>, gravacaoNoMeio: () => Promise<unknown>, depoisDeMs: number) {
     let comecou!: () => void;
@@ -595,10 +604,10 @@ describe("a conferência cedo lê tudo no mesmo instante (revisão do PR 490, M�
     // Leituras separadas juntariam R = 4 (antes) com F = 6 (depois) e recusariam com 2 de livre.
     const r = await comPausaNaLeituraCedo(
       b.item,
-      2000,
+      PAUSA_MS,
       () => enviarRodada(db, atendente, c),
       async () => expect((await tratarAvisoPix(terceiroDb, pix, aviso)).resultados).toEqual(["pago"]),
-      100,
+      NA_1A_METADE_MS,
     );
     expect(r.repetido).toBe(false);
     expect(await recusasNaAuditoria(c.rodadaId)).toEqual([]);
@@ -614,14 +623,36 @@ describe("a conferência cedo lê tudo no mesmo instante (revisão do PR 490, M�
     // Leituras separadas juntariam o em uso de antes (2) com o guardado de depois (0) e recusariam com 2 de livre.
     const r = await comPausaNaLeituraCedo(
       b.item,
-      2000,
+      PAUSA_MS,
       () => enviarRodada(db, atendente, c),
       () => transferir(terceiroDb, gerente, { ingredienteId: b.carne, quantidade: "8", de: { area: "cozinha", local: "guardado" }, para: { area: "cozinha", local: "em_uso" } }),
-      1100,
+      NA_2A_METADE_MS,
     );
     expect(r.repetido).toBe(false);
     expect(await recusasNaAuditoria(c.rodadaId)).toEqual([]);
     expect(await total(b.carne)).toBe("0");
     expect((await contagens(c.pedidoId)).movimentos).toBe(1);
+  });
+
+  it("8c. reserva (Pagar online): um Pix confirmado no meio da conferência cedo; o Pagar de 6 reserva", async () => {
+    // F = 10; o pedido online A reserva 4 e espera o Pix (L = 6, e o teto geral também deixa 6). O pedido B pede 6.
+    const a = await pagoEsperando("10", 4);
+    const { aviso } = await pix.pagar(a.txid);
+    const chave = `rc-${randomUUID()}`;
+    const corpo = { chave, receber: "retirada", itens: [{ produtoId: a.prato, quantidade: 6 }], cliente: { nome: "Cliente RC Teste", telefone: `3293${String(Date.now()).slice(-7)}` }, forma: "pix", totalVistoCentavos: 15000 };
+    // Leituras separadas juntariam R = 4 e o reservado online = 4 (antes) com F = 6 (depois) e recusariam o carrinho.
+    await comPausaNaLeituraCedo(
+      a.item,
+      PAUSA_MS,
+      () => pagarPedidoOnline(db, corpo, { contaId: null }, pix),
+      async () => expect((await tratarAvisoPix(terceiroDb, pix, aviso)).resultados).toEqual(["pago"]),
+      NA_1A_METADE_MS,
+    );
+    const b = (await sql<{ pedido: number }>`SELECT pedido_id AS pedido FROM loja_pedido WHERE chave = loja_chave_resumo(${chave})`.execute(db)).rows[0]!;
+    criados.push(b.pedido);
+    // A reservou e converteu 4 (F = 6); B reservou os 6 que sobraram.
+    expect(await total(a.carne)).toBe("6");
+    expect(await reservadoAtivo(db, a.item, "cozinha")).toBe(6n * 10_000n);
+    expect((await contagens(a.pedido)).movimentos).toBe(1);
   });
 });

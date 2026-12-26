@@ -87,3 +87,10 @@ Os PRs seguintes do plano (a fila de conexões do envio, a espera máxima, a tra
   no `travarItens`), e não só por "ainda não terminou em 500 ms".
 - Observação do `statement_timeout` de 15 s do `erp_loja` na mesa do QR anotada no plano G3.
 - Nota da 0027 reescrita com o que vale exatamente (um retrato só por item e área; o que ela não vê: gravação em andamento).
+
+## Revisão 2 (aprovado; ajustes finais B1 e B2)
+- B1: a pausa dos testes 8a, 8b e 8c passou a 5 s; a gravação começa no meio de uma das metades (1 s ou 3,25 s), com mais
+  de 1,5 s de folga para terminar. Com a sabotagem "leituras separadas", 8a, 8b e 8c continuam vermelhos.
+- B2: teste 8c no caminho da reserva (Pagar online de 6 com um Pix confirmado durante a leitura cedo: reserva os 6).
+  Sabotagem só na reserva (a passagem cedo do `reservarRodadaNaTrx` com leituras separadas): só o 8c fica vermelho.
+- Main nova juntada por merge (com o PR 499, que corrigiu o teste frágil da prestação de contas, o do "700").
