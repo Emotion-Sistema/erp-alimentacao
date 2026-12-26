@@ -9,7 +9,10 @@
  *  - pago que não foi à cozinha (a loja fechou antes da confirmação: devolução) e transação desfeita não gastam número;
  *  - meia-noite no fuso da loja, os horários de verão antigos e o fuso da sessão; duas unidades não dividem senhas; senha de
  *    pedido cancelado depois não volta;
- *  - aviso repetido não muda a senha; o teto de 99.999 dá um erro claro;
+ *  - o caminho inteiro perto da meia-noite: "Pagar" às 23h59 e o aviso do Pix depois da meia-noite da loja; o dia da senha é o
+ *    do envio à cozinha, no fuso da unidade;
+ *  - aviso repetido não muda a senha; passado o teto de 99.999 o pagamento segue, sem senha, e a tela do totem mostra o número
+ *    do pedido;
  *  - onde aparece: a tela final do totem (só a do próprio pedido), a cozinha, o histórico (canal "Totem"), o relatório de
  *    vendas (linha "Totem") e a tela Hoje ("Por origem"; o salão sem o totem);
  *  - só o banco grava; a loja e o totem não leem a tabela.
@@ -425,10 +428,11 @@ describe("recomeça a cada dia, por unidade, no fuso da loja", () => {
     expect(await contador(u2, "2026-12-22")).toBe(10);
   });
 
-  it("o teto de 99.999 num dia dá um erro claro (e nada é gravado)", async () => {
+  it("passado o teto de 99.999 num dia, o miolo não falha: o pedido fica sem senha e o contador não passa do teto", async () => {
     const u = await loja();
     await sql`INSERT INTO pedido_senha_dia (unidade_id, dia, ultima) VALUES (${u}, '2026-12-24', 99999)`.execute(db);
-    await expect(comSenhaEm(u, "2026-12-24T16:00:00Z")).rejects.toThrow(/passou de 99999/);
+    const p = await comSenhaEm(u, "2026-12-24T16:00:00Z");
+    expect(await senhas([p])).toEqual([]);
     expect(await contador(u, "2026-12-24")).toBe(99999);
   });
 });
@@ -574,5 +578,72 @@ describe("só o banco grava; a loja não lê", () => {
         has_function_privilege('erp_app', 'totem_senha_do_pedido(text, integer)', 'EXECUTE') AS app_le_do_totem`.execute(db)
     ).rows[0]!;
     expect(papeis).toEqual({ app_le: true, app_grava: false, worker_grava: false, app_da: false, totem_da: false, totem_le: true, app_le_do_totem: false });
+  });
+});
+
+// ---------------------------------------------------------------- o caminho inteiro, com o relógio da loja escolhido
+
+/**
+ * Só no teste: a unidade do totem num fuso POSIX escolhido na hora (o PostgreSQL aceita "TBB+hh:mm:ss", oeste positivo), para
+ * o relógio da loja marcar o instante que o teste quer, com o relógio de verdade do banco. Só o banco usa o fuso no caminho do
+ * aviso; o fuso de verdade volta antes de qualquer tela (o Intl do Node não conhece fuso POSIX).
+ */
+async function fusoParaMarcar(segundosLocais: number, oeste: boolean): Promise<string> {
+  const s = Number((await sql<{ s: number }>`SELECT extract(epoch FROM clock_timestamp())::float8 AS s`.execute(db)).rows[0]!.s) % 86400;
+  // Quanto somar ao UTC para o relógio da loja marcar `segundosLocais` agora: a oeste (negativo) ou a leste (positivo).
+  let k = Math.round((((segundosLocais - s) % 86400) + 86400) % 86400);
+  if (oeste) k -= 86400;
+  const p = Math.abs(k);
+  const dois = (x: number) => String(x).padStart(2, "0");
+  return `TBB${k > 0 ? "-" : "+"}${dois(Math.floor(p / 3600))}:${dois(Math.floor((p % 3600) / 60))}:${dois(p % 60)}`;
+}
+async function comFusoDaUnidade<T>(fuso: string, fn: () => Promise<T>): Promise<T> {
+  const antes = (await sql<{ f: string }>`SELECT fuso_horario AS f FROM unidade WHERE id = ${totem.unidadeId}`.execute(db)).rows[0]!.f;
+  await sql`UPDATE unidade SET fuso_horario = ${fuso} WHERE id = ${totem.unidadeId}`.execute(db);
+  try {
+    return await fn();
+  } finally {
+    await sql`UPDATE unidade SET fuso_horario = ${antes} WHERE id = ${totem.unidadeId}`.execute(db);
+  }
+}
+
+describe("o caminho inteiro, perto da meia-noite e no teto", () => {
+  it("\"Pagar\" às 23h59 e o aviso do Pix depois da meia-noite da loja: o dia da senha é o do envio à cozinha, no fuso da unidade", async () => {
+    const x = await pedidoDoTotem();
+    const aviso = await avisoDe(x);
+    // A loja marca 23h59min58s agora (o "Pagar" acabou de acontecer, antes da meia-noite); o aviso chega depois da meia-noite.
+    const fuso = await fusoParaMarcar(86398, true);
+    const r = await comFusoDaUnidade(fuso, async () => {
+      const pagar = (await sql<{ dia: string; hora: string }>`SELECT to_char(p.aberto_em AT TIME ZONE ${fuso}, 'YYYY-MM-DD') AS dia, to_char(p.aberto_em AT TIME ZONE ${fuso}, 'HH24:MI') AS hora
+        FROM pedido p WHERE p.id = ${x.pedidoId}`.execute(db)).rows[0]!;
+      await esperar(2500);
+      expect((await tratarAvisoPix(db, pix, aviso)).resultados).toEqual(["pago"]);
+      const envio = (await sql<{ dia: string; hora: string }>`SELECT to_char(r.enviada_em AT TIME ZONE ${fuso}, 'YYYY-MM-DD') AS dia, to_char(r.enviada_em AT TIME ZONE ${fuso}, 'HH24:MI') AS hora
+        FROM pedido_rodada r WHERE r.pedido_id = ${x.pedidoId} AND r.estado = 'enviada'`.execute(db)).rows[0]!;
+      return { pagar, envio };
+    });
+    expect(r.pagar.hora).toBe("23:59");
+    expect(r.envio.hora).toBe("00:00");
+    expect(r.envio.dia > r.pagar.dia).toBe(true);
+    const s = (await senhas([x.pedidoId]))[0]!;
+    expect(s.dia).toBe(r.envio.dia);
+  });
+
+  it("passado o teto do dia, o aviso confirma o pagamento (vai à cozinha, sem senha) e a tela do totem mostra o número do pedido", async () => {
+    const x = await pedidoDoTotem();
+    const aviso = await avisoDe(x);
+    // Um dia que ninguém usou nesta unidade (00h30 do dia seguinte ao do UTC), com o contador já no teto.
+    const fuso = await fusoParaMarcar(1800, false);
+    await comFusoDaUnidade(fuso, async () => {
+      const dia = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE ${fuso}, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+      await sql`INSERT INTO pedido_senha_dia (unidade_id, dia, ultima) VALUES (${totem.unidadeId}, ${dia}::date, 99999)`.execute(db);
+      expect((await tratarAvisoPix(db, pix, aviso)).resultados).toEqual(["pago"]);
+      expect(await contador(totem.unidadeId, dia)).toBe(99999);
+    });
+    expect(await senhas([x.pedidoId])).toEqual([]);
+    const baixa = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${x.pedidoId} AND estado = 'enviada' AND movimento_id IS NOT NULL`.execute(db)).rows[0]!.n;
+    expect(baixa).toBe(1);
+    // Pedido pago sem senha (o mesmo dos pagos antes da 0123): o número do pedido no lugar, sem erro.
+    expect(await situacaoNoTotem(totemDb, totem, x.cobrancaId)).toMatchObject({ estado: "pago", pedidoId: x.pedidoId, senha: String(x.pedidoId) });
   });
 });

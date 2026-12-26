@@ -723,8 +723,9 @@ Hipóteses (para o "ok" do responsável):
   senha do dia que acabava; o de 00h00, com a 001 do dia novo. Senha de pedido cancelado ou devolvido depois **não volta**
   (o próximo pega o número seguinte).
 - **H62** Formato: **três algarismos** ("001" a "999"); de 1000 em diante, o número inteiro ("1000"). Sem letra nem prefixo.
-  Teto técnico de 99.999 por unidade e dia (mais de uma por segundo, 24 horas): se um dia passar, a confirmação falha com um
-  erro claro ("a senha do dia da unidade passou de 99999") e o pagamento cai na conferência e na devolução de sempre.
+  Teto técnico de 99.999 por unidade e dia (mais de uma por segundo, 24 horas): se um dia passar, o pedido fica **sem senha**
+  e as telas mostram o **número do pedido** no lugar (como nos pedidos pagos antes da 0123); o pagamento e a liberação para a
+  cozinha seguem normalmente (o banco só registra um aviso no log).
 - **H63** A origem "Totem" fica **separada** do balcão e da retirada da equipe e do delivery no Histórico, no Relatório de
   vendas e na Hoje. Na Hoje, mesa, balcão e retirada da equipe aparecem juntos como **"Caixa e mesas"**; o número "Pedidos do
   salão" do supervisor não conta o totem (que aparece à parte em "Por origem"); o supervisor não vê o delivery. O

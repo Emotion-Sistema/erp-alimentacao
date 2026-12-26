@@ -423,9 +423,9 @@ export async function situacaoNoTotem(db: Banco, totem: TotemNoServidor, cobranc
     case "pago": {
       // A senha do dia (T2b, migração 0123): o banco a deu na confirmação, na mesma transação da liberação. O totem lê só a
       // do próprio pedido, pelo token do aparelho e pela cobrança (como totem_cobranca).
+      // Sem senha (pago antes da 0123, ou passado o teto do dia, H62): o número do pedido no lugar.
       const numero = (await sql<{ n: number | null }>`SELECT totem_senha_do_pedido(${totem.tokenResumo}, ${c.id}) AS n`.execute(db)).rows[0]!.n;
-      if (numero === null) throw new Error(`Pedido ${c.pedido_id} do totem pago e sem a senha do dia.`);
-      return { estado: "pago", pedidoId: c.pedido_id, senha: textoDaSenha(numero), pagoEm: new Date(c.pago_em!).toISOString(), previsao: c.fim ? null : await previsaoDoPedido(db, totem, c.pedido_id) };
+      return { estado: "pago", pedidoId: c.pedido_id, senha: numero === null ? String(c.pedido_id) : textoDaSenha(numero), pagoEm: new Date(c.pago_em!).toISOString(), previsao: c.fim ? null : await previsaoDoPedido(db, totem, c.pedido_id) };
     }
     case "estorno_pendente":
     case "estornado":

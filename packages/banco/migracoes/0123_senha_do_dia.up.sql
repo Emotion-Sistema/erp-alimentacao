@@ -68,7 +68,8 @@ CREATE TRIGGER pedido_senha_dia_so_avanca BEFORE UPDATE OR DELETE ON pedido_senh
 CREATE TRIGGER pedido_senha_dia_sem_truncate BEFORE TRUNCATE ON pedido_senha_dia FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- 3. Dar a senha a um pedido (o miolo; só o gatilho chama: nenhum papel do sistema executa). Devolve o número: o que o pedido
---    já tinha, ou o próximo do dia da unidade no instante `p_em` (o envio à cozinha), no fuso da unidade.
+--    já tinha, ou o próximo do dia da unidade no instante `p_em` (o envio à cozinha), no fuso da unidade. Nulo passado o teto
+--    do dia (H62): o pedido fica sem senha e as telas mostram o número do pedido; o pagamento NÃO falha.
 CREATE FUNCTION pedido_senha_dar(p_pedido integer, p_em timestamptz) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -98,10 +99,12 @@ BEGIN
   INSERT INTO pedido_senha_dia AS c (unidade_id, dia, ultima) VALUES (v_unidade, v_dia, 1)
     ON CONFLICT (unidade_id, dia) DO UPDATE SET ultima = c.ultima + 1 WHERE c.ultima < 99999
     RETURNING c.ultima INTO v_numero;
-  -- Teto técnico (H62): 99.999 senhas num dia numa unidade (mais de uma por segundo, 24 horas) não acontece num totem; se
-  -- acontecer, a confirmação falha com este texto claro (o pagamento fica para a conferência do worker e a devolução).
+  -- Teto técnico (H62): 99.999 senhas num dia numa unidade (mais de uma por segundo, 24 horas) não acontece num totem. Se
+  -- acontecer, o pedido fica SEM senha (a tela do totem, a cozinha e o histórico mostram o número do pedido, como nos pagos
+  -- antes da 0123) e a confirmação segue: falhar aqui faria o aviso do provedor falhar inteiro e se repetir para sempre.
   IF v_numero IS NULL THEN
-    RAISE EXCEPTION 'a senha do dia da unidade % passou de 99999 em %', v_unidade, v_dia USING ERRCODE = 'check_violation';
+    RAISE WARNING 'a senha do dia da unidade % passou de 99999 em %: o pedido % fica com o número do pedido', v_unidade, v_dia, p_pedido;
+    RETURN NULL;
   END IF;
   INSERT INTO pedido_senha (pedido_id, unidade_id, dia, numero, rodada_id) VALUES (p_pedido, v_unidade, v_dia, v_numero, v_rodada);
   RETURN v_numero;
