@@ -36,6 +36,7 @@ import {
   type LocalDoSaldo,
 } from "./estoque-comum";
 import { Fracao } from "./fichas-comum";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { consumoDaFicha } from "./fichas";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -533,7 +534,7 @@ export type EtiquetaDoLote = {
 export async function etiquetasDoMovimento(db: Banco | Trx, movimentoId: string): Promise<EtiquetaDoLote[]> {
   const r = await sql<{ item_id: number; nome: string; etiqueta: string; dia: string; validade: string | null }>`
     SELECT l.item_id, coalesce(i.nome, f.nome) AS nome, l.etiqueta,
-      to_char((l.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date, 'YYYY-MM-DD') AS dia,
+      to_char((l.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date, 'YYYY-MM-DD') AS dia,
       to_char(l.validade, 'YYYY-MM-DD') AS validade
     FROM estoque_lote l
     JOIN estoque_item e ON e.id = l.item_id
@@ -1971,8 +1972,8 @@ export async function listarEntradas(db: Banco, ator: Ator | null, filtro: unkno
     FROM estoque_movimento m JOIN usuario u ON u.id = m.autor_id LEFT JOIN fornecedor fo ON fo.id = m.fornecedor_id
     WHERE m.tipo IN ('entrada', 'saldo_inicial')
       AND EXISTS (SELECT 1 FROM estoque_movimento_linha l WHERE l.movimento_id = m.id AND l.area = ANY(${areas}::text[]))
-      AND (${f.desde ?? null}::date IS NULL OR (m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date >= ${f.desde ?? null}::date)
-      AND (${f.ate ?? null}::date IS NULL OR (m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date <= ${f.ate ?? null}::date)
+      AND (${f.desde ?? null}::date IS NULL OR (m.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date >= ${f.desde ?? null}::date)
+      AND (${f.ate ?? null}::date IS NULL OR (m.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date <= ${f.ate ?? null}::date)
       AND (${f.fornecedorId ?? null}::int IS NULL OR m.fornecedor_id = ${f.fornecedorId ?? null}::int)
       AND (${f.antesDe ?? null}::bigint IS NULL OR m.id < ${f.antesDe ?? null}::bigint)
       AND (NOT ${f.soEstimadas ?? false} OR EXISTS (
