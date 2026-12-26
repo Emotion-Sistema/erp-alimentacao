@@ -207,9 +207,17 @@ Agora:
   chave do carrinho devolve o mesmo pedido.
 - **Tamanho das filas por variável**, conferido ao ligar (instrumentation.ts da gestão e da loja: valor errado, o servidor
   não sobe e diz o que fazer): `ERP_BANCO_CONEXOES` (a geral, padrão 10, de 1 a 50) e `ERP_BANCO_CONEXOES_ENVIO` (a do
-  envio, padrão 4, de 1 a 20). Na loja, a geral, a das fotos (1) e a do envio somadas cabem no limite do papel erp_loja
-  (`LIMITE_DE_CONEXOES_DA_LOJA`, 20; o padrão soma 15). No compose da homologação as variáveis não estão ligadas: vale o
-  padrão até alguém medir e mudar.
+  envio, padrão 4, de 1 a 20). As duas juntas não passam de 40 por aplicativo (`TETO_DE_CONEXOES_POR_APLICATIVO`; revisão
+  do PR 559): o PostgreSQL aceita 100 (`max_connections`, o padrão) para o sistema inteiro (gestão, loja, totem, site,
+  worker, migrações e o terminal). Na loja, a geral, a das fotos (1) e a do envio somadas cabem no limite do papel
+  erp_loja (`LIMITE_DE_CONEXOES_DA_LOJA`, 20; o padrão soma 15). No compose da homologação as variáveis não estão ligadas:
+  vale o padrão até alguém medir e mudar.
+- **O "toque de novo" no "Pagar" conta no limite por minuto** (revisão do PR 559, B3): a rota `pedir` da loja conta cada
+  toque antes de fazer qualquer coisa (10 por minuto por IP e 10 por carrinho, `LIMITES.pedir`), inclusive o recusado por
+  fila cheia. No pico (cenário f da carga), quem repete o toque muitas vezes pode chegar a "Muitos toques seguidos" antes de
+  conseguir. Não foi mudado aqui: o limite é contado no banco antes do trabalho, e descontar a recusa depois pediria uma
+  gravação a mais justamente no pico e uma conta nova com a janela do minuto (a recusa pode cair na janela seguinte e
+  descontar o que não contou). Medir no cenário f e decidir junto do PR 3 do plano (o "tente de novo" da carga).
 - **Hipóteses (o plano não decidia; foi a opção mais segura):**
   - A confirmação do pagamento online (aviso do Pix ou do cartão na gestão, conferência do worker) **não** usa a fila do
     envio: ali uma recusa por fila cheia viraria devolução do dinheiro de um pedido já pago, como na recusa cedo. Ela

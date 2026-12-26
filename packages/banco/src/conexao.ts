@@ -76,15 +76,27 @@ export function criarBanco(url = urlDoBanco(), max = CONEXOES_PADRAO, opcoes: { 
  * - `envio` (ERP_BANCO_CONEXOES_ENVIO, padrão 4): uma fila PEQUENA e separada só para a transação que trava o estoque no
  *   envio da comanda (gestão) e no "Pagar" da loja online. Na disputa pelo mesmo item, quem espera a trava do estoque
  *   ocupa só esta fila; as outras telas (caixa, cozinha, "Meus pedidos") continuam com as conexões da fila geral.
- * Valor fora de 1 a 50 (geral) ou de 1 a 20 (envio), ou que não é número inteiro: erro com a frase do que fazer (o
- * aplicativo não sobe; instrumentation.ts de cada um confere ao ligar).
+ * Valor fora de 1 a 50 (geral) ou de 1 a 20 (envio), ou que não é número inteiro, ou as duas somando mais que
+ * TETO_DE_CONEXOES_POR_APLICATIVO: erro com a frase do que fazer (o aplicativo não sobe; instrumentation.ts de cada um
+ * confere ao ligar).
  */
 export function conexoesDoBanco(env: Record<string, string | undefined> = process.env): { geral: number; envio: number } {
-  return {
-    geral: numeroDeConexoes(env, "ERP_BANCO_CONEXOES", CONEXOES_PADRAO, 50),
-    envio: numeroDeConexoes(env, "ERP_BANCO_CONEXOES_ENVIO", CONEXOES_DO_ENVIO_PADRAO, 20),
-  };
+  const geral = numeroDeConexoes(env, "ERP_BANCO_CONEXOES", CONEXOES_PADRAO, 50);
+  const envio = numeroDeConexoes(env, "ERP_BANCO_CONEXOES_ENVIO", CONEXOES_DO_ENVIO_PADRAO, 20);
+  if (geral + envio > TETO_DE_CONEXOES_POR_APLICATIVO)
+    throw new Error(
+      `As conexões somam ${geral + envio} (ERP_BANCO_CONEXOES ${geral} + ERP_BANCO_CONEXOES_ENVIO ${envio}), acima de ${TETO_DE_CONEXOES_POR_APLICATIVO} por aplicativo: o PostgreSQL aceita ${MAXIMO_DO_POSTGRESQL} no total, para a gestão, a loja, o totem, o site, o worker e as tarefas juntos. Diminua uma delas.`,
+    );
+  return { geral, envio };
 }
+
+/**
+ * Teto de conexões de UM aplicativo (a fila geral mais a do envio; revisão do PR 559, B1). O PostgreSQL aceita 100
+ * (`max_connections`, o padrão, também na homologação), divididas entre a gestão, a loja (até 20, o limite do erp_loja), o
+ * totem (até 10), o site (até 15), o worker, as migrações e o terminal de quem cuida do servidor. 40 deixa folga para o resto.
+ */
+export const TETO_DE_CONEXOES_POR_APLICATIVO = 40;
+const MAXIMO_DO_POSTGRESQL = 100;
 
 /** A fila geral de cada aplicativo (ERP_BANCO_CONEXOES). */
 export const CONEXOES_PADRAO = 10;

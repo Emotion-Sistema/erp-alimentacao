@@ -7,6 +7,7 @@ export {
   CONEXOES_DO_ENVIO_PADRAO,
   CONEXOES_PADRAO,
   ESPERA_DA_FILA_DO_ENVIO_MS,
+  TETO_DE_CONEXOES_POR_APLICATIVO,
   type Banco,
 } from "./conexao";
 export { migrar, reverterUltima, listarMigracoes, recriarBancoDeTeste, recriarBancoDeTreino, bancoDeTreinoExiste } from "./migrar";

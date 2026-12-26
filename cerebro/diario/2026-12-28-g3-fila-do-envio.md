@@ -53,6 +53,20 @@ Sem juntar com os PRs 3 a 5 (espera máxima na trava, trava mais curta, Pagar do
 - Só a transação na fila do envio (e não a função inteira): uma falta de conexão depois do COMMIT deixaria o Pix gerado no
   provedor com a cobrança em "criando".
 
+## Revisão do PR 559 (código aprovado; 4 ajustes)
+- B1: teto de 40 conexões por aplicativo (geral + envio), conferido ao ligar, com a frase da soma (`conexao.ts`,
+  `TETO_DE_CONEXOES_POR_APLICATIVO`); antes a gestão aceitava 70, e o PostgreSQL aceita 100 para tudo. Teste novo. Sabotagem
+  (sem o teto): o teste da soma fica vermelho.
+- B2: dois testes novos no `fila-do-envio.teste.ts`: (7) as conferências de antes do envio (quem lança, a senha do
+  supervisor) rodam na fila geral, com a fila do envio cheia; (8) a auditoria do "sem saldo" vai pela fila geral e não se
+  perde com a fila do envio cheia no instante dela (alguém já esperava na fila; ela pega a conexão quando o envio solta).
+  Sabotagens (os nomes s4 e s8 do revisor, refeitas aqui pelo que descrevem): s4 "as conferências na fila do envio" deixa
+  o 7 vermelho (sai o erro cru do pg-pool); s8 "a auditoria na fila do envio" deixa o 8 vermelho (a auditoria some, porque
+  o `.catch(() => undefined)` engole a falta de conexão).
+- B3: o toque de novo do "Pagar" conta no limite por minuto da rota; anotado na nota da 0027 (não mudado: o limite é
+  contado no banco antes do trabalho; descontar depois é gravação a mais no pico e conta nova com a janela do minuto).
+- B4: o comentário do `apps/loja/src/servidor/banco.ts` diz as três filas (e não "uma conexão por processo").
+
 ## O que ficou pendente
 - Revisão do `revisor` (estoque e concorrência) e o CI.
 - Medida da carga (cenário f, 1x e 5x, main e branch): não rodada nesta sessão, porque o `scripts/carga/rodar.sh` usa

@@ -4,7 +4,7 @@
  * em vez de virar um pool de tamanho estranho. E o pool de verdade respeita o tamanho e a espera máxima.
  */
 import { describe, expect, it } from "vitest";
-import { CONEXOES_DO_ENVIO_PADRAO, CONEXOES_PADRAO, conexoesDoBanco, criarBanco, ESPERA_DA_FILA_DO_ENVIO_MS, sql, urlDoBancoDeTeste } from "../src/index";
+import { CONEXOES_DO_ENVIO_PADRAO, CONEXOES_PADRAO, conexoesDoBanco, criarBanco, ESPERA_DA_FILA_DO_ENVIO_MS, sql, TETO_DE_CONEXOES_POR_APLICATIVO, urlDoBancoDeTeste } from "../src/index";
 
 describe("conexoesDoBanco", () => {
   it("sem as variáveis (ou vazias): 10 na geral e 4 na do envio; a espera da fila do envio é 5 s", () => {
@@ -13,10 +13,20 @@ describe("conexoesDoBanco", () => {
     expect(ESPERA_DA_FILA_DO_ENVIO_MS).toBe(5000);
   });
 
-  it("aceita números inteiros de 1 a 50 (geral) e de 1 a 20 (envio)", () => {
+  it("aceita números inteiros de 1 a 50 (geral) e de 1 a 20 (envio), somando até 40", () => {
     expect(conexoesDoBanco({ ERP_BANCO_CONEXOES: "1", ERP_BANCO_CONEXOES_ENVIO: "1" })).toEqual({ geral: 1, envio: 1 });
-    expect(conexoesDoBanco({ ERP_BANCO_CONEXOES: "50", ERP_BANCO_CONEXOES_ENVIO: "20" })).toEqual({ geral: 50, envio: 20 });
+    expect(conexoesDoBanco({ ERP_BANCO_CONEXOES: "20", ERP_BANCO_CONEXOES_ENVIO: "20" })).toEqual({ geral: 20, envio: 20 });
+    expect(conexoesDoBanco({ ERP_BANCO_CONEXOES: "36" })).toEqual({ geral: 36, envio: 4 });
     expect(conexoesDoBanco({ ERP_BANCO_CONEXOES: " 15 " })).toEqual({ geral: 15, envio: 4 });
+  });
+
+  it("recusa a soma acima de 40 por aplicativo (o PostgreSQL aceita 100 para o sistema inteiro), dizendo a soma e o que fazer", () => {
+    expect(TETO_DE_CONEXOES_POR_APLICATIVO).toBe(40);
+    expect(() => conexoesDoBanco({ ERP_BANCO_CONEXOES: "50", ERP_BANCO_CONEXOES_ENVIO: "20" })).toThrow(
+      "As conexões somam 70 (ERP_BANCO_CONEXOES 50 + ERP_BANCO_CONEXOES_ENVIO 20), acima de 40 por aplicativo: o PostgreSQL aceita 100 no total, para a gestão, a loja, o totem, o site, o worker e as tarefas juntos. Diminua uma delas.",
+    );
+    expect(() => conexoesDoBanco({ ERP_BANCO_CONEXOES: "37" })).toThrow(/^As conexões somam 41 /);
+    expect(() => conexoesDoBanco({ ERP_BANCO_CONEXOES: "21", ERP_BANCO_CONEXOES_ENVIO: "20" })).toThrow(/^As conexões somam 41 /);
   });
 
   it("recusa zero, negativo, decimal, texto, acima do máximo, dizendo qual variável e o que pôr", () => {

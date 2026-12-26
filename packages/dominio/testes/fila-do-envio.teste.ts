@@ -18,6 +18,8 @@ import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   conferirEstoque,
+  cpfFicticio,
+  criarUsuario,
   enviarRodada,
   ErroDeRegra,
   estoqueDoItem,
@@ -34,6 +36,7 @@ import {
   salvarProduto,
   salvarTipoDeProducao,
   semConexaoATempo,
+  SENHA_DE_TESTE,
   transacaoNaFilaDoEnvio,
   verPedido,
   type Ator,
@@ -472,6 +475,77 @@ describe("envio da comanda pela fila do envio (gestão, erp_app)", () => {
     for (const p of pedidos) {
       const g = await gravado(p.pedidoId, p.rodadaId);
       expect(g.movimentos).toBe(g.estado === "enviada" ? 1 : 0);
+    }
+  });
+});
+
+describe("o que fica na fila geral, mesmo com a fila do envio cheia (revisão do PR 559, B2)", () => {
+  it("7. as conferências de antes do envio (quem lança, a liberação do supervisor) rodam na fila geral", async () => {
+    const login = `fe.sup.${sufixo}.${++n}`;
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup FE ${n}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    const b = await base("0");
+    const { pedidoId, rodadaId } = await comanda(b.prato, 1);
+    const fila = filaDoPapel("erp_app", 1, 800);
+    const soltar = await ocupar(fila);
+    try {
+      // Senha errada de quem libera: a conferência responde (na fila geral), sem esperar a fila do envio, que está cheia.
+      // Se ela rodasse na fila do envio, sairia o erro cru do pg-pool depois da espera.
+      const errada = await terminaEm(erroDe(enviarRodada(appDb, atendente, { pedidoId, rodadaId, liberacao: { login, senha: "senha-errada-123" } }, { filaDoEnvio: fila })));
+      expect(errada.valor, String(errada.valor)).toBeInstanceOf(ErroDeRegra);
+      expect([(errada.valor as ErroDeRegra).codigo, (errada.valor as ErroDeRegra).message]).toEqual(["sem_permissao", "Login ou senha de quem libera incorretos."]);
+      // Senha certa: as conferências passam (na fila geral) e só a transação espera a fila do envio: a recusa de fila cheia.
+      const certa = await terminaEm(erroDe(enviarRodada(appDb, atendente, { pedidoId, rodadaId, liberacao: { login, senha: SENHA_DE_TESTE } }, { filaDoEnvio: fila })));
+      expect(certa.valor, String(certa.valor)).toBeInstanceOf(ErroDeRegra);
+      expect((certa.valor as ErroDeRegra).message).toBe(FILA_DO_ENVIO_CHEIA.enviar);
+      expect(await gravado(pedidoId, rodadaId)).toMatchObject({ movimentos: 0, tickets: 0, outbox: 0, recusas: 0 });
+    } finally {
+      await soltar();
+    }
+  });
+
+  it("8. a auditoria da recusa por falta de saldo vai pela fila geral: com a fila do envio cheia no instante dela, não se perde", async () => {
+    const b = await base("150");
+    const primeiro = await comanda(b.prato, 1);
+    const segundo = await comanda(b.prato, 1);
+    const fila = filaDoPapel("erp_app", 1, 3000);
+    const quartoDb = bancoDeTeste();
+    const trava = await travarNaOutraConexao(b.item);
+    let soltarFila: (() => Promise<void>) | null = null;
+    try {
+      // O 1º envio (fora da fila do envio) chega antes à trava; o 2º, pela fila do envio, segura a única conexão dela.
+      const c = enviarRodada(quartoDb, atendente, primeiro);
+      await naFilaDaTrava(1);
+      let terminouEm = 0;
+      const a = enviarRodada(appDb, atendente, segundo, { filaDoEnvio: fila }).then(
+        (r) => ((terminouEm = performance.now()), r),
+        (e: unknown) => ((terminouEm = performance.now()), e),
+      );
+      await naFilaDaTrava(2);
+      // Alguém já espera na fila do envio: quando o 2º soltar a conexão (depois do "sem saldo"), ela vai para esse alguém,
+      // e a fila do envio fica cheia no instante em que a auditoria da recusa é gravada.
+      let ocupadaEm = 0;
+      const ocupando = ocupar(fila).then((soltar) => ((ocupadaEm = performance.now()), (soltarFila = soltar)));
+      await new Promise((ok) => setTimeout(ok, 300));
+      await trava.soltar();
+      expect((await c).repetido).toBe(false);
+      const recusa = await a;
+      await ocupando;
+      expect(recusa, String(recusa)).toBeInstanceOf(ErroDeRegra);
+      expect((recusa as ErroDeRegra).message).toMatch(/^Não dá para enviar: sem saldo/);
+      // A fila do envio já estava ocupada antes de o envio terminar (a auditoria vem antes da resposta).
+      expect(ocupadaEm).toBeGreaterThan(0);
+      expect(ocupadaEm).toBeLessThanOrEqual(terminouEm);
+      const auditoria = (
+        await sql<{ motivo: string; mensagem: string }>`SELECT detalhes ->> 'motivo' AS motivo, detalhes ->> 'mensagem' AS mensagem FROM auditoria
+          WHERE acao = 'pedidos.lancar' AND resultado = 'recusado' AND alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(segundo.rodadaId)}`.execute(db)
+      ).rows;
+      expect(auditoria).toEqual([{ motivo: "sem_saldo", mensagem: (recusa as ErroDeRegra).message }]);
+      expect(await total(b.carne)).toBe("0");
+      expect((await gravado(segundo.pedidoId, segundo.rodadaId)).movimentos).toBe(0);
+    } finally {
+      if (soltarFila) await (soltarFila as () => Promise<void>)();
+      await trava.soltar().catch(() => undefined);
+      await quartoDb.destroy();
     }
   });
 });
