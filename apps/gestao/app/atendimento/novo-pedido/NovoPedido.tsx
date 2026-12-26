@@ -467,7 +467,10 @@ export function NovoPedido({
         setConferindo(null);
         return null;
       }
-      if (r.dados?.dados?.podeLiberar) setLiberar((l) => l ?? { login: "", senha: "" });
+      // Recusou (qualquer motivo: senha errada, estoque ocupado, fila do envio cheia, sem saldo): com a liberação aberta, o
+      // login fica e a SENHA do supervisor sai, para ele digitar de novo (decisão 0027, "espera máxima do estoque"). A
+      // liberação abre só com o sinal do servidor.
+      setLiberar((l) => (l ? { ...l, senha: "" } : r.dados?.dados?.podeLiberar ? { login: "", senha: "" } : null));
       return r.mensagem;
     });
   }

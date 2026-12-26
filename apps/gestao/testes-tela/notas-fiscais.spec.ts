@@ -1,8 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
-import { BANCO } from "./playwright.config";
+import { rodarDados } from "./rodar-dados";
 
 // Notas fiscais (E20 parte 1, decisão 0048), com o emissor de simulação: a lista padrão com gaveta, a rejeição local por
 // falta do NCM, a correção na aba Fiscal do produto, o reenvio, o cancelamento dentro do prazo, a seção Nota fiscal das
@@ -14,11 +12,7 @@ type Dados = { caixa: string; rejeitada: Nota; autorizada: Nota; descartavel: No
 let d: Dados;
 
 function dados(modo: "preparar" | "rodar" | "desligar"): string {
-  return execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/notas-fiscais-dados.ts", modo], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO },
-    encoding: "utf8",
-  });
+  return rodarDados("notas-fiscais-dados.ts", [modo]);
 }
 /** Uma volta do worker fiscal (nenhum worker fica de pé nos testes de tela). */
 const worker = () => dados("rodar");

@@ -25,8 +25,9 @@ export async function calcularPrecoDoItem(
 export type PrecoCalculado = Extract<PrecoDoItem, { ok: true }>;
 
 /**
- * O preço de vários itens lendo o banco uma vez só (a comanda do atendente, que relê a cada poucos segundos). Na ordem dos
- * itens; o item recusado vem com o erro dele (a mesma mensagem de `calcularPrecoDoItem`) e não derruba os outros.
+ * O preço de vários itens lendo o banco uma vez só (a comanda do atendente, que relê a cada poucos segundos, e a revisão do
+ * carrinho na loja online e no totem). Na ordem dos itens; o item recusado vem com o erro dele (a mesma mensagem de
+ * `calcularPrecoDoItem`) e não derruba os outros.
  */
 export async function calcularPrecosDosItens(
   trx: Banco,

@@ -435,10 +435,37 @@ export async function site(ctx: Contexto): Promise<Contagem> {
 
 // ------------------------------------------------------------------------------------------- (f) disputa pelo insumo escasso
 
+/** Quantas vezes o atendente toca em "Enviar" de novo depois de "Toque em Enviar de novo", e a pausa entre os toques. */
+const TOQUES_DE_NOVO = 5;
+const PAUSA_ENTRE_TOQUES_MS = 300;
+/** As recusas que pedem "Toque em Enviar de novo" (nada gravado): a trava do estoque ocupada (PR 3) e a fila do envio cheia (PR 2). */
+const MOTIVOS_DE_TOCAR_DE_NOVO = ["estoque_ocupado", "fila_do_envio"];
+
+/**
+ * O "Enviar" da disputa como a pessoa faz (plano G3, PR 3): recebeu "Muitos pedidos ao mesmo tempo... Toque em Enviar de
+ * novo." (409 com o motivo `estoque_ocupado` ou `fila_do_envio`), toca de novo depois de uma pausa curta, até
+ * TOQUES_DE_NOVO vezes. Outro 409 (sem saldo, a comanda mudou) é a resposta final. Conta os toques de novo por motivo.
+ */
+async function enviarTocandoDeNovo(a: Aparelho, corpo: { pedidoId: number; rodadaId: number }, c: Contagem): Promise<number> {
+  for (let toque = 0; ; toque++) {
+    const r = await a.pedir<{ dados?: { motivo?: string } }>("gestao POST /api/pedidos/enviar (disputa)", "/api/pedidos/enviar", { corpo, esperados: [200, 409] });
+    const motivo = r.status === 409 ? r.dados?.dados?.motivo : undefined;
+    if (motivo === undefined || !MOTIVOS_DE_TOCAR_DE_NOVO.includes(motivo)) return r.status;
+    const chaveDoMotivo = motivo === "estoque_ocupado" ? "toquesDeNovoEstoqueOcupado" : "toquesDeNovoFilaDoEnvio";
+    if (toque >= TOQUES_DE_NOVO) {
+      c.desistiuDeTocarDeNovo = (c.desistiuDeTocarDeNovo ?? 0) + 1;
+      return r.status;
+    }
+    c[chaveDoMotivo] = (c[chaveDoMotivo] ?? 0) + 1;
+    await esperar(PAUSA_ENTRE_TOQUES_MS);
+  }
+}
+
 /**
  * Muitos pedidos do mesmo produto (o "Lanche do molho especial", 1 molho por unidade) ao MESMO TEMPO, por todos os canais:
  * atendente (mesa e balcão), celular da mesa e loja online. O estoque tem N unidades (metade em uso, metade guardada):
- * no máximo N saem; o resto é recusado com 409 (nunca 500), e nada fica negativo.
+ * no máximo N saem; o resto é recusado com 409 (nunca 500), e nada fica negativo. O "Enviar" recusado com "Toque em
+ * Enviar de novo" (trava do estoque ocupada ou fila do envio cheia) é tocado de novo, como a pessoa faria.
  */
 export async function disputa(ctx: Contexto): Promise<Contagem> {
   const c: Contagem = {};
@@ -498,8 +525,8 @@ export async function disputa(ctx: Contexto): Promise<Contagem> {
         const rodadaId = it.dados.rodadaId;
         porCanal.atendente++;
         lista.push(async () => {
-          const r = await a.pedir("gestao POST /api/pedidos/enviar (disputa)", "/api/pedidos/enviar", { corpo: { pedidoId, rodadaId }, esperados: [200, 409] });
-          return r.status === 200 ? "ok" : r.status === 409 ? "recusado" : "erro";
+          const status = await enviarTocandoDeNovo(a, { pedidoId, rodadaId }, c);
+          return status === 200 ? "ok" : status === 409 ? "recusado" : "erro";
         });
       } else if (canal === "celular") {
         // Celular da mesa: a mesa já tem comanda; no disparo o celular marca e o atendente envia na hora.
@@ -517,8 +544,8 @@ export async function disputa(ctx: Contexto): Promise<Contagem> {
         lista.push(async () => {
           const it = await cel.pedir<{ rodadaId: number }>("loja POST /api/mesa/[codigo]/itens (disputa)", `/api/mesa/${codigo}/itens`, { corpo: { chave: chave("carga-qr"), produtoId: e.escasso.produtoId, quantidade: 1 }, esperados: [200, 409] });
           if (!it.dados) return it.status === 409 ? "recusado" : "erro";
-          const r = await dono.pedir("gestao POST /api/pedidos/enviar (disputa)", "/api/pedidos/enviar", { corpo: { pedidoId, rodadaId: it.dados.rodadaId }, esperados: [200, 409] });
-          return r.status === 200 ? "ok" : r.status === 409 ? "recusado" : "erro";
+          const status = await enviarTocandoDeNovo(dono, { pedidoId, rodadaId: it.dados.rodadaId }, c);
+          return status === 200 ? "ok" : status === 409 ? "recusado" : "erro";
         });
       } else {
         // Loja online: cardápio e revisão já feitos; no disparo, só o "Pagar" (que reserva o estoque) e o pagamento.
