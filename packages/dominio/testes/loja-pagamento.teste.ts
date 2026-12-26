@@ -243,6 +243,12 @@ describe("entrega com taxa e a nota fiscal (decisão 0048, ponto do delivery onl
       const nota = (await sql<{ total: number; entrega: number }>`
         SELECT total_centavos AS total, (venda ->> 'entregaCentavos')::int AS entrega FROM fiscal_documento WHERE pedido_id = ${x.pedido}`.execute(db)).rows;
       expect(nota).toEqual([{ total: 5500, entrega: 500 }]);
+      const venda = (await sql<{ v: unknown }>`SELECT venda AS v FROM fiscal_documento WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.v;
+      expect(venda).toEqual({
+        itens: [{ produtoId: b.prato, produto: conta.linhas[0]!.produto, quantidade: 2, unitarioCentavos: 2500, totalCentavos: 5000, descontoCentavos: 0 }],
+        itensCentavos: 5000, descontoCentavos: 0, descontoTipo: null, descontoForaDosItensCentavos: 0, servicoCentavos: 0, entregaCentavos: 500, totalCentavos: 5500,
+        pagamentos: [{ forma: "pix", valorCentavos: 5500 }],
+      });
       // O contato do pedido (o único dado pessoal), com o endereço da entrega.
       const contato = (await sql<{ telefone: string; endereco: { rua: string } }>`
         SELECT k.telefone, k.endereco FROM loja_pedido_contato k JOIN loja_pedido o ON o.id = k.loja_pedido_id WHERE o.pedido_id = ${x.pedido}`.execute(db)).rows[0]!;

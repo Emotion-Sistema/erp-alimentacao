@@ -1112,6 +1112,8 @@ describe("a nota fiscal: o desconto do Clube e o prêmio no item (contador, 25/1
       // O suco do prêmio (1000, todo desconto), o prato (10%: 455) e o suco pago (10%: 100).
       expect(r.nota.itens.map((i) => i.totalCentavos)).toEqual([1000, 4550, 1000]);
       expect(descontos(r.nota)).toEqual([1000, 455, 100]);
+      // Campo a campo: o suco em duas linhas (a do prêmio e a paga), cada uma com o desconto dela.
+      expect(r.nota.itens.map((i) => [i.produtoId, i.quantidade, i.unitarioCentavos])).toEqual([[suco, 1, 1000], [prato, 1, 4550], [suco, 1, 1000]]);
       expect(r.nota).toMatchObject({ descontoCentavos: 1555, totalCentavos: 6550 - 1555 });
       expect(descontoDaNotaFecha(r.nota)).toBe(true);
     });
