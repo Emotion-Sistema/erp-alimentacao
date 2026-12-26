@@ -31,7 +31,7 @@ import { textoDaSituacao, type MotivoFechado } from "./horarios-comum";
 import { previsaoParaOCliente } from "./loja-acompanhar-comum";
 import { alergenicosNoCardapio, FORA_DO_CARDAPIO } from "./loja-online";
 import { CONFIG_PADRAO_DA_LOJA_ONLINE, LINHAS_NO_CARRINHO, type ItemRevisado } from "./loja-online-comum";
-import { esquemaItem, textoOpcional, validar } from "./loja-online-esquemas";
+import { esquemaItem, textoOpcional } from "./loja-online-esquemas";
 import { atorDoTotemTecnico, encerrarSemPagamento, FOLGA_DA_RESERVA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import { PIX_NAO_GERADO } from "./loja-pagamento-comum";
 import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
@@ -60,6 +60,7 @@ import {
   type SituacaoNoTotem,
 } from "./totem-pedido-comum";
 import type { TotemDoAparelho } from "./totens-comum";
+import { validar } from "./validar";
 
 /**
  * O totem conferido por `exigirTotem`, com o resumo do token do cookie: as leituras da cobrança vão ao banco com ele (revisão
