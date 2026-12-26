@@ -329,10 +329,12 @@ export function Totem() {
     if (!cobranca || !fonte) return;
     let parar = false;
     const consultar = async () => {
-      if (telaRef.current === "semrede" && navigator.onLine === false) return;
+      // Sem internet, a tela não volta (nem com a resposta de uma pergunta feita antes de cair).
+      const semInternet = () => telaRef.current === "semrede" && navigator.onLine === false;
+      if (semInternet()) return;
       try {
         const s = await fonte.situacaoDoPagamento(cobranca.id);
-        if (parar) return;
+        if (parar || semInternet()) return;
         const estavaSemRede = telaRef.current === "semrede";
         if (s.estado === "aguardando") {
           if (estavaSemRede) setTela("pix");
