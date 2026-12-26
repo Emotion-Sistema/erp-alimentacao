@@ -227,6 +227,29 @@ for (const [estado, minutos, titulo] of [
     expect(s.cobrancas.map((c) => c.estado)).toEqual([estado, "aguardando"]);
   });
 
+test("servidor fora por 3 horas e a loja já fechou na volta: o aviso sai sozinho e o próximo Pagar, com a loja aberta, avisa de novo", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  s.foraDoAr = true;
+  await s.passar(4_000);
+  s.pagarNoBanco();
+  s.agora += 180 * 60_000;
+  s.aberta = false;
+  s.foraDoAr = false;
+  await s.passar(4_000);
+  const aviso = antiga(page, "Alguém pagou e não viu a senha");
+  await expect(aviso).toBeVisible();
+  await s.passar(22_000);
+  await expect(aviso).toHaveCount(0);
+  s.aberta = true;
+  await s.reiniciar();
+  await s.irAoPagamento();
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(aviso).toBeVisible();
+  expect(s.cobrancas).toHaveLength(1);
+});
+
 test("servidor fora por 20 minutos com o Pix pago: quem espera ainda vê a senha", async ({ page }) => {
   const s = new ServidorImitado(page);
   await s.abrir();

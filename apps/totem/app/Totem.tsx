@@ -364,8 +364,8 @@ export function Totem() {
   }, [fonte, mostrarFimDeAntes]);
   useEffect(() => {
     if (!fimDeAntes) return;
-    // Saiu sozinho no descanso: pode ser que ninguém tenha lido. O aparelho não esquece, e o próximo Pagar avisa de novo.
-    const semNinguem = () => fimDeAntes.antiga === true && telaRef.current === "descanso";
+    // Saiu sozinho no descanso (ou fora do ar, ou com a loja fechada): pode ser que ninguém tenha lido. O aparelho não esquece, e o próximo Pagar avisa de novo.
+    const semNinguem = () => fimDeAntes.antiga === true && ["descanso", "semrede"].includes(telaRef.current);
     const t = window.setTimeout(() => (semNinguem() ? mostrarFimDeAntes(null) : fecharFimDeAntes()), VOLTA_AO_DESCANSO_MS);
     return () => window.clearTimeout(t);
   }, [fimDeAntes, fecharFimDeAntes, mostrarFimDeAntes]);
