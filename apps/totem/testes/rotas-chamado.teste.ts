@@ -30,6 +30,7 @@ beforeAll(async () => {
   process.env.CONFIAR_PROXY = "1";
 });
 beforeEach(() => {
+  api.usarBanco(() => totemDb); // recomeça também o limite por IP de quem não é totem (o mesmo das outras rotas)
   chamado.usarBancoDoChamado(() => totemDb);
   zerarRecusasDoTotem();
 });
@@ -117,10 +118,13 @@ describe("POST /api/totem/chamar", () => {
     expect(await avisosDo(t.id)).toBe(1);
   });
 
-  it("quem não é totem, do mesmo IP: passou do limite, 429 antes do banco", async () => {
+  it("quem não é totem, do mesmo IP: o MESMO limite das outras rotas (somadas); passou dele, 429 antes do banco", async () => {
+    const limite = api.LIMITES.semTotem.porChave;
+    // Metade gasta no cardápio, o resto no chamar: a cota é uma só por IP.
+    for (let i = 0; i < limite / 2; i++) expect((await api.cardapio(new Request(`${BASE}/api/totem/cardapio`, { headers: { host: "totem.local", "x-forwarded-for": "10.84.0.9" } }))).status).toBe(401);
     const status: number[] = [];
-    for (let i = 0; i < chamado.LIMITES_DO_CHAMADO.semTotem.porChave + 5; i++) status.push((await chamado.chamar(req({ ip: "10.84.0.9" }))).status);
-    expect(status.filter((s) => s === 401)).toHaveLength(chamado.LIMITES_DO_CHAMADO.semTotem.porChave);
+    for (let i = 0; i < limite / 2 + 5; i++) status.push((await chamado.chamar(req({ ip: "10.84.0.9" }))).status);
+    expect(status.filter((s) => s === 401)).toHaveLength(limite / 2);
     expect(status.filter((s) => s === 429)).toHaveLength(5);
   });
 

@@ -2,7 +2,8 @@
  * A rota do "Chamar atendente" (decisão 0066, H25; migração 0159). A regra fica no domínio (totem-chamado.ts); aqui só HTTP,
  * como as outras rotas do totem (rotas.ts):
  *   - começa por `exigirTotem` com o token do cookie `__Host-erp_totem` (revogado, inventado ou de outra unidade: recusado e
- *     registrado); sem cookie nenhum, o limite por IP vem ANTES do banco e da auditoria;
+ *     registrado); sem cookie nenhum, o limite por IP (o mesmo das outras rotas, `limitarSemTotem`) vem ANTES do banco e da
+ *     auditoria;
  *   - limite POR APARELHO, por minuto, em memória, e um fusível geral (todos os totens saem pelo mesmo IP). No banco: um
  *     chamado aberto por totem e um novo por minuto (a tela mostra "já chamamos");
  *   - origem conferida e corpo pequeno; resposta sem cache e fora da busca; erro sem detalhe interno.
@@ -12,7 +13,7 @@ import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import { chamarAtendenteNoTotem, ErroDeRegra, exigirTotem, hashToken } from "@erp/dominio";
 import { bancoDoTotem } from "./banco";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
-import { unidadeDoServidor } from "./rotas";
+import { limitarSemTotem, unidadeDoServidor } from "./rotas";
 
 /** `{ "tela": "pagamento" }` e nada mais. */
 const CORPO_MAXIMO = 256;
@@ -20,11 +21,11 @@ const FORA_DO_AR = "O totem está fora do ar agora. Peça no caixa, por favor.";
 
 /**
  * Por minuto: o toque repetido responde "já chamamos" sem mandar outro aviso, mas também tem teto (o cliente aflito toca
- * várias vezes; 10 por minuto por aparelho dão folga). Quem chama sem o cookie do totem conta por IP.
+ * várias vezes; 10 por minuto por aparelho dão folga). Quem chama sem o cookie do totem conta no MESMO limite por IP das outras
+ * rotas do aparelho (`limitarSemTotem`, de rotas.ts).
  */
 export const LIMITES_DO_CHAMADO = {
   chamar: { porChave: 10, todos: 1_200 },
-  semTotem: { porChave: 20, todos: 2_000 },
 } satisfies Record<string, { porChave: number; todos: number }>;
 type Rota = keyof typeof LIMITES_DO_CHAMADO;
 const limites = new Map<Rota, { porChave: LimitePorMinuto; todos: LimitePorMinuto }>();
@@ -54,7 +55,7 @@ export async function chamar(req: Request): Promise<Response> {
     if (!db) throw new ErroDeRegra("conflito", FORA_DO_AR);
     const unidade = unidadeDoServidor();
     const token = tokenDoTotem(req);
-    if (!token) limitar("semTotem", `ip:${ipDe(req) ?? "desconhecido"}`);
+    if (!token) limitarSemTotem(req);
     const totem = await exigirTotem(db, token, { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) });
     limitar("chamar", `totem:${totem.id}`);
     const corpo = await corpoJson(req, CORPO_MAXIMO);

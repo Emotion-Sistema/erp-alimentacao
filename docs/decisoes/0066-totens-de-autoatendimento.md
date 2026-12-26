@@ -997,9 +997,9 @@ na central de alertas. Nenhum canal novo.
   `pedidos.lancar`, a mesma do "atendido" da mesa; sem ação nova na matriz). Fica gravado **quem e quando** (hora do banco; RC-17),
   uma vez. Para os outros que receberam, o aviso aparece resolvido, com o nome de quem atendeu. O "Desfazer" da central desfaz só a
   resolução da pessoa; o chamado continua atendido (o fato não se apaga).
-- **Limites da rota, de propósito no próprio arquivo** (`LIMITES_DO_CHAMADO` em `rotas-chamado.ts`, com o seu `limitar` e a contagem
-  por IP de quem chega sem o cookie): é a regra das rotas novas do totem (um arquivo por assunto, sem crescer o `LIMITES` de
-  `rotas.ts`). Quem toca nas duas listas ajusta as duas.
+- **Limites da rota:** o do aparelho fica no próprio arquivo, de propósito (`LIMITES_DO_CHAMADO` em `rotas-chamado.ts`: a regra das
+  rotas novas do totem é um arquivo por assunto, sem crescer o `LIMITES` de `rotas.ts`). O de quem chega **sem o cookie** do totem é
+  o MESMO das outras rotas (`limitarSemTotem`, exportado de `rotas.ts`, `LIMITES.semTotem`): um estranho não ganha outra cota por IP.
 - **Revisão (26/12/2026, sem bloqueio; pontos leves):** o toque e o "atendido" ao mesmo tempo não dão erro (o chamado aberto é lido
   travado; o "sem resposta" só fecha o que ainda está aberto, senão "já chamamos"); "Resolver" só enquanto o aviso vale (depois, a
   frase "Este chamado do totem já venceu (o turno acabou)..."); "sem resposta" só pelo sistema (o gatilho recusa da gestão); o
