@@ -487,3 +487,66 @@ describe("a unidade do servidor do totem na partida (3ª revisão do PR T2a, BAI
     }
   });
 });
+
+describe("o Pagar com a trava do estoque presa além da espera máxima (plano G3, PR 5)", () => {
+  it("409 só com o erro e a frase \"Toque em Pagar de novo\", nada gravado; a mesma chave depois cobra", async () => {
+    const t = await parearPelaRota();
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "300");
+    const item = (
+      await sql<{ id: number }>`SELECT e.id FROM estoque_item e JOIN ingrediente i ON i.id = e.ingrediente_id WHERE i.nome = ${`Carne rotas totem ${sufixo}`}`.execute(db)
+    ).rows[0]!.id;
+    let soltar!: () => void;
+    const solto = new Promise<void>((ok) => (soltar = ok));
+    let pronto!: () => void;
+    const presa = new Promise<void>((ok) => (pronto = ok));
+    const trava = db.transaction().execute(async (trx) => {
+      await sql`SELECT id FROM estoque_item WHERE id = ${item} FOR UPDATE`.execute(trx);
+      pronto();
+      await solto;
+    });
+    await presa;
+    const chave = `totem-${randomUUID()}`;
+    const corpoPagar = { ...pedido(), chave, totalVistoCentavos: 2500 };
+    const cobrancas = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pagamento`.execute(db)).rows[0]!.n;
+    const antes = await cobrancas();
+    try {
+      const r = await api.pagar(req("pagar", { metodo: "POST", corpo: corpoPagar, token: t.token }));
+      expect(r.status).toBe(409);
+      expect(await dados(r)).toEqual({ erro: "conflito", mensagem: "Muitos pedidos ao mesmo tempo com este item. Toque em Pagar de novo." });
+      expect(await cobrancas()).toBe(antes);
+    } finally {
+      soltar();
+      await trava;
+      vi.unstubAllEnvs();
+    }
+    const ok = await api.pagar(req("pagar", { metodo: "POST", corpo: corpoPagar, token: t.token }));
+    expect(ok.status).toBe(200);
+    expect(await cobrancas()).toBe(antes + 1);
+  });
+});
+
+describe("ERP_ESPERA_ESTOQUE_MS ao ligar (instrumentation.ts do totem; plano G3, PR 5)", () => {
+  it("valor errado: o totem não sobe, dizendo o que pôr", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const antes = { ...process.env };
+    try {
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_ESPERA_ESTOQUE_MS: "abc" });
+      delete process.env.ERP_AMBIENTE;
+      delete process.env.DATABASE_URL_TOTEM;
+      delete process.env.ERP_TOTEM_UNIDADE;
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls[0]?.[0])).toMatch(/totem: o servidor não sobe\. ERP_ESPERA_ESTOQUE_MS inválida .*de 100 a 10000/);
+    } finally {
+      process.env = antes;
+      sair.mockRestore();
+      erros.mockRestore();
+    }
+  });
+});

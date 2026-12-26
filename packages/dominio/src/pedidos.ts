@@ -986,8 +986,11 @@ export async function reservarRodadaNaTrx(
    * `porcentoGeralDoLivre`: somados, os pedidos online esperando o pagamento nunca reservam mais do que esta parte do livre
    * (o livre contado como se nenhum pedido online reservasse; decisão 0059). Conferido sob a trava dos itens do estoque:
    * dois "Pagar" ao mesmo tempo nunca passam do teto.
+   * `esperaMaximaMs` (só o "Pagar" da loja online e do totem liga; plano G3, PR 5): cada espera pela trava de uma linha de
+   * item do estoque dura no máximo isso; passou, sai o erro 55P03 cru (a transação inteira volta) e só a função de fora o
+   * traduz. A confirmação do pagamento online nunca reserva.
    */
-  opcoes: { porcentoDoLivre?: number; porcentoGeralDoLivre?: number } = {},
+  opcoes: { porcentoDoLivre?: number; porcentoGeralDoLivre?: number; esperaMaximaMs?: number } = {},
 ): Promise<ReservaNaTrx> {
   const itens = (
     // A reserva só precisa do produto, da escolha e da quantidade (o papel do totem não lê observação nem cliente; PR T2a).
@@ -1042,7 +1045,8 @@ export async function reservarRodadaNaTrx(
   if (cedo.faltam.length) return { faltam: cedo.faltam };
   // Mesma ordem de travas da baixa (pedido, rodada, itens do estoque por id): sem impasse. Com a trava, confere de novo
   // (a que vale: outro pedido pode ter levado o saldo entre a leitura e a trava).
-  const { linhas, faltam } = await conferir(await m.travarItens(trx, ids), false);
+  const travados = opcoes.esperaMaximaMs === undefined ? await m.travarItens(trx, ids) : await m.travarItensComEspera(trx, ids, opcoes.esperaMaximaMs);
+  const { linhas, faltam } = await conferir(travados, false);
   if (faltam.length) return { faltam };
   const r = (
     await sql<{ id: number; expira_em: Date }>`

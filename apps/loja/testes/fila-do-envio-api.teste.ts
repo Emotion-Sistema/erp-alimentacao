@@ -3,12 +3,15 @@
  * da loja (erp_loja), só dados fictícios:
  * - as filas da loja somadas (geral, fotos, envio) cabem no limite do papel erp_loja, ou a loja não sobe;
  * - o "Pagar" pela rota usa a fila do envio: cheia, responde 409 "Muitos pedidos ao mesmo tempo. Toque em Pagar de novo.",
- *   sem gravar nada; o mesmo carrinho depois faz o pedido.
+ *   sem gravar nada; o mesmo carrinho depois faz o pedido;
+ * - a trava do estoque presa além da espera máxima (ERP_ESPERA_ESTOQUE_MS; plano G3, PR 5): 409 "Muitos pedidos ao mesmo tempo
+ *   com este item. Toque em Pagar de novo.", só o erro e a frase (nenhum motivo interno na resposta pública), nada gravado.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { criarBanco, LIMITE_DE_CONEXOES_DA_LOJA, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
+  ESTOQUE_OCUPADO_NO_PAGAR,
   FILA_DO_ENVIO_CHEIA,
   ProvedorCartaoSimulado,
   ProvedorPixSimulado,
@@ -131,5 +134,70 @@ describe("o \"Pagar\" pela rota usa a fila do envio", () => {
     const chave = `fila-api-${randomUUID()}`;
     expect((await pedirPelaApi(chave)).status).toBe(200);
     expect(await doCarrinho(chave)).toBe(1);
+  });
+});
+
+describe("o \"Pagar\" pela rota com a trava do estoque presa além da espera máxima (plano G3, PR 5)", () => {
+  it("409 só com o erro e a frase \"Toque em Pagar de novo\" (sem motivo nem dados), nada gravado; o mesmo carrinho depois faz o pedido", async () => {
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "300");
+    api.usarBanco(() => lojaDb);
+    const item = (
+      await sql<{ id: number }>`SELECT e.id FROM estoque_item e JOIN ingrediente i ON i.id = e.ingrediente_id WHERE i.nome = ${`Carne fila API ${s}`}`.execute(db)
+    ).rows[0]!.id;
+    let soltar!: () => void;
+    const solto = new Promise<void>((ok) => (soltar = ok));
+    let pronto!: () => void;
+    const presa = new Promise<void>((ok) => (pronto = ok));
+    const trava = db.transaction().execute(async (trx) => {
+      await sql`SELECT id FROM estoque_item WHERE id = ${item} FOR UPDATE`.execute(trx);
+      pronto();
+      await solto;
+    });
+    await presa;
+    const chave = `espera-api-${randomUUID()}`;
+    try {
+      const r = await pedirPelaApi(chave);
+      expect(r.status).toBe(409);
+      expect(await r.json()).toEqual({ erro: "conflito", mensagem: ESTOQUE_OCUPADO_NO_PAGAR });
+      expect(await doCarrinho(chave)).toBe(0);
+    } finally {
+      soltar();
+      await trava;
+      vi.unstubAllEnvs();
+    }
+    const ok = await pedirPelaApi(chave);
+    expect(ok.status).toBe(200);
+    expect(await doCarrinho(chave)).toBe(1);
+  });
+});
+
+describe("ERP_ESPERA_ESTOQUE_MS ao ligar (instrumentation.ts da loja; plano G3, PR 5)", () => {
+  it("valor errado: a loja não sobe, dizendo o que pôr; valor certo (ou sem ela): sobe", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const antes = { ...process.env };
+    try {
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_ESPERA_ESTOQUE_MS: "3s" });
+      delete process.env.ERP_AMBIENTE;
+      delete process.env.ERP_BANCO_CONEXOES;
+      delete process.env.ERP_BANCO_CONEXOES_ENVIO;
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls[0]?.[0])).toMatch(/loja: o servidor não sobe\. ERP_ESPERA_ESTOQUE_MS inválida .*de 100 a 10000/);
+      process.env.ERP_ESPERA_ESTOQUE_MS = "2500";
+      await register();
+      delete process.env.ERP_ESPERA_ESTOQUE_MS;
+      await register();
+      expect(saidas).toEqual([1]);
+    } finally {
+      process.env = antes;
+      sair.mockRestore();
+      erros.mockRestore();
+    }
   });
 });
