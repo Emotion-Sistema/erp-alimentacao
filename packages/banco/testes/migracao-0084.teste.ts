@@ -12,7 +12,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrar, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { copiarDoMolde } from "../src/molde-de-teste";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -66,7 +67,7 @@ beforeAll(async () => {
     await base.end();
   }
   // Banco novo com TODAS as migrações e, logo, a volta até antes da 0084: fica como um banco que ainda não tinha a 0084.
-  await recriarBancoDeTeste(URL);
+  await copiarDoMolde(URL);
   for (let v = await reverterUltima(URL, calado); v !== "0084"; v = await reverterUltima(URL, calado)) {
     expect(v !== null && v > "0084").toBe(true);
     depois.push(v!);
