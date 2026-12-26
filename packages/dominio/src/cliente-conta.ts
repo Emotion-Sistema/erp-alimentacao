@@ -42,7 +42,7 @@ import {
 import { codigoDoPedidoDeVinculo, convenioNoDeliveryAgora, passaDoLimiteDoConvenio, PEDIDO_DE_VINCULO_VALE_DIAS, pessoasDoConvenioNoDelivery } from "./convenios";
 import { convenioForaDaLojaOnline, descontoDoConvenio, type RegrasDoConvenio } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
-import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
+import { reservarParaDevolver, reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
 import { novoLinkDoPedidoDaConta, pedidosDaConta } from "./loja-acompanhar";
 import { encerrarAvisosDaConta } from "./loja-avisos";
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
@@ -91,6 +91,12 @@ async function exigirTentativa(db: Banco, chaves: ChaveDaTentativa[], mensagem =
 
 // ---------------------------------------------------------------- código de entrada
 
+/**
+ * O código cujo e-mail saiu (revisão do PR 486): o que não saiu vence 1 ms depois de criado (o prazo normal é de minutos) e
+ * fica fora das CODIGOS_ACEITOS vagas, para dois pedidos barrados não tirarem da lista o código que a pessoa recebeu.
+ */
+const CODIGO_QUE_SAIU = sql`expira_em > criado_em + interval '1 second'`;
+
 const esquemaPedirCodigo = z.object({ email: esquemaEmail }, { error: "E-mail inválido." }).strict();
 
 /**
@@ -108,22 +114,30 @@ export async function pedirCodigoDeEntrada(
   const d = validar(esquemaPedirCodigo, dados);
   if (!enviador) throw new ErroDeRegra("conflito", "A conta do cliente ainda não está disponível. Você pode pedir sem conta, só com nome e telefone.");
   const h = resumoCurtoDoEmail(d.email);
-  await exigirTentativa(
-    db,
-    [
-      { chave: `codigo:em:${h}`, maximo: CODIGOS_POR_HORA, janela: "hora" },
-      { chave: `codigo:em-dia:${h}`, maximo: CODIGOS_POR_DIA, janela: "dia" },
-    ],
-    "Muitos códigos pedidos para este e-mail. Use o último código que chegou ou espere um pouco.",
-  );
+  // Os tetos do e-mail, devolvidos se o envio não sair (barrado pelos tetos da loja ou com falha; Portão 3, B5).
+  const doEmail = await reservarParaDevolver(db, [
+    { chave: `codigo:em:${h}`, maximo: CODIGOS_POR_HORA, janela: "hora" },
+    { chave: `codigo:em-dia:${h}`, maximo: CODIGOS_POR_DIA, janela: "dia" },
+  ]);
+  if (!doEmail.ok) throw new ErroDeRegra("bloqueado", "Muitos códigos pedidos para este e-mail. Use o último código que chegou ou espere um pouco.");
   const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
   // O aparelho que pede: o mesmo segredo curto se já tinha (pedir dois códigos no mesmo aparelho), ou um novo.
   const aparelho = typeof aparelhoAtual === "string" && FORMATO_DO_SEGREDO.test(aparelhoAtual) ? aparelhoAtual : randomBytes(32).toString("base64url");
   // Limpeza certa também aqui (o worker garante a mesma limpeza sem movimento): código com mais de um dia não serve.
   await sql`DELETE FROM cliente_codigo WHERE criado_em < now() - interval '1 day'`.execute(db);
-  await sql`INSERT INTO cliente_codigo (email_resumo, codigo_resumo, aparelho_resumo, expira_em)
-    VALUES (${resumoDoEmail(d.email)}, ${resumoDoCodigo(d.email, codigo)}, ${sha(`aparelho:${aparelho}`)}, now() + make_interval(mins => ${CODIGO_VALE_MINUTOS}))`.execute(db);
-  await enviador.enviar(d.email, codigo);
+  const gravado = await sql<{ id: string }>`INSERT INTO cliente_codigo (email_resumo, codigo_resumo, aparelho_resumo, expira_em)
+    VALUES (${resumoDoEmail(d.email)}, ${resumoDoCodigo(d.email, codigo)}, ${sha(`aparelho:${aparelho}`)}, now() + make_interval(mins => ${CODIGO_VALE_MINUTOS}))
+    RETURNING id`.execute(db);
+  try {
+    await enviador.enviar(d.email, codigo);
+  } catch (e) {
+    // O e-mail não saiu (Portão 3, B5, revisão do PR 486): o código vence na hora (UPDATE, sem apagar) e não ocupa uma das
+    // CODIGOS_ACEITOS vagas (ver CODIGO_QUE_NAO_SAIU); os tetos do e-mail voltam. Assim o código de verdade que a pessoa
+    // recebeu antes continua valendo.
+    await sql`UPDATE cliente_codigo SET expira_em = criado_em + interval '1 millisecond' WHERE id = ${gravado.rows[0]!.id}`.execute(db);
+    await doEmail.devolver();
+    throw e;
+  }
   return { enviado: true, valeMinutos: CODIGO_VALE_MINUTOS, ...(enviador.simulacao ? { codigoDeTeste: codigo } : {}), aparelho };
 }
 
@@ -222,12 +236,12 @@ export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem 
         ? await sql<{ id: string; codigo_resumo: Buffer }>`
             SELECT id, codigo_resumo FROM (
               SELECT id, codigo_resumo, usado_em, expira_em FROM cliente_codigo
-              WHERE email_resumo = ${er} AND aparelho_resumo = ${aparelho} ORDER BY id DESC LIMIT ${CODIGOS_ACEITOS}) c
+              WHERE email_resumo = ${er} AND aparelho_resumo = ${aparelho} AND ${CODIGO_QUE_SAIU} ORDER BY id DESC LIMIT ${CODIGOS_ACEITOS}) c
             WHERE usado_em IS NULL AND expira_em > now()`.execute(trx)
         : await sql<{ id: string; codigo_resumo: Buffer }>`
             SELECT id, codigo_resumo FROM (
               SELECT id, codigo_resumo, usado_em, expira_em FROM cliente_codigo
-              WHERE email_resumo = ${er} ORDER BY id DESC LIMIT ${CODIGOS_ACEITOS}) c
+              WHERE email_resumo = ${er} AND ${CODIGO_QUE_SAIU} ORDER BY id DESC LIMIT ${CODIGOS_ACEITOS}) c
             WHERE usado_em IS NULL AND expira_em > now()`.execute(trx)
     ).rows;
     const esperado = resumoDoCodigo(d.email, d.codigo);

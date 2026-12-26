@@ -20,7 +20,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta, criarAviso } from "./avisos";
 import { CARGOS, pode } from "./permissoes";
 import { cardapioDaUnidade } from "./cardapio";
-import type { ItemDoCardapio } from "./cardapio-comum";
+import type { ItemDoCardapio, ItemDoCardapioNaMesa } from "./cardapio-comum";
 import { impedimentoDeVenda } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
@@ -48,12 +48,20 @@ import { NOME_DO_CHAMADO, MOTIVOS_DO_CHAMADO, rotuloDoCliente, type MotivoDoCham
 import { montarComanda } from "./pedidos-consulta";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { exigir, type Ator } from "./sessao";
+import { semInvisiveis } from "./texto-invisivel";
 
 const MAIOR_ID = 2_147_483_647;
-/** Celulares por comanda (inclui os tirados): uma mesa grande cabe; uma foto do QR espalhada, não. */
-const CELULARES_POR_COMANDA = 30;
-/** Contando os tirados pelo atendente (o banco aceita "Cliente" 1 a 50). */
-const CELULARES_NO_TOTAL = 50;
+/** Celulares ATIVOS por comanda: uma mesa grande cabe; uma foto do QR espalhada, não. O atendente libera vaga com "Tirar". */
+export const CELULARES_POR_COMANDA = 30;
+/**
+ * Entradas por minuto na mesma comanda (Portão 3, parte A, B2; hipótese H-B2 da decisão 0034): uma mesa de 12 pessoas
+ * entrando no mesmo minuto ainda cabe; quem tem a foto do QR entra no máximo 12 vezes por minuto, e o atendente vê cada
+ * uma na lista ("Cliente N") e tira. Os tirados não contam no teto (antes contavam até 50, e a foto do QR fechava a
+ * comanda para sempre).
+ */
+export const ENTRADAS_POR_MINUTO_NA_COMANDA = 12;
+/** O teto do número "Cliente N" no banco (migração 0136): 12 por minuto levam mais de 13 horas para chegar lá. */
+const CELULARES_NO_TOTAL = 9999;
 const FORMATO_DO_CODIGO = /^[A-Za-z0-9_-]{32}$/;
 
 const resumo = (texto: string) => createHash("sha256").update(texto, "utf8").digest();
@@ -119,8 +127,17 @@ export async function cuidarDoCelular(db: Banco, ator: Ator | null, acao: "volto
 // ---------------------------------------------------------------- página pública
 
 /** A mesa do código (o QR vigente), ou erro com o que fazer. */
-async function mesaDoCodigo(db: Banco, codigo: unknown): Promise<{ qrId: number; unidadeId: number; mesa: string; nome: string }> {
+/**
+ * Recusa o código do QR fora do formato (32 letras, números, "-" ou "_") sem tocar no banco (Portão 3, parte A, B1): a rota
+ * da mesa chama isto antes de contar o limite, para um código inventado não gravar linha nova no contador. A mesma
+ * resposta do QR que não existe.
+ */
+export function exigirFormatoDoQr(codigo: unknown): asserts codigo is string {
   if (typeof codigo !== "string" || !FORMATO_DO_CODIGO.test(codigo)) throw new ErroDeRegra("nao_encontrado", QR_INVALIDO);
+}
+
+async function mesaDoCodigo(db: Banco, codigo: unknown): Promise<{ qrId: number; unidadeId: number; mesa: string; nome: string }> {
+  exigirFormatoDoQr(codigo);
   const q = (
     await sql<{ id: number; unidade_id: number; mesa: string; vigente: boolean }>`
       SELECT q.id, q.unidade_id, q.mesa,
@@ -200,7 +217,7 @@ export type MesaPublica = {
   contaPaga?: boolean;
   /** Este celular na comanda (nulo: ainda não entrou). */
   eu: { numero: number; rotulo: string; encerrou: boolean; chamou: MotivoDoChamado | null } | null;
-  cardapio: ItemDoCardapio[];
+  cardapio: ItemDoCardapioNaMesa[];
   /** Rodada aberta (o que ainda não foi para a cozinha). */
   naComanda: ItemNaMesa[];
   /** Já na cozinha: o cliente não muda (chama o atendente). */
@@ -234,7 +251,16 @@ export async function verMesaPublica(
   cardapioDe: CardapioDaMesa = (d, unidadeId) => cardapioDaUnidade(d, unidadeId),
 ): Promise<MesaPublica> {
   const m = await mesaDoCodigo(db, codigo);
-  const cardapio = (await cardapioDe(db, m.unidadeId)).map((i) => ({ ...i, fotoId: null }));
+  // Só os campos públicos, um por um, como a loja online (B4): nada do cadastro (tempo de preparo, foto) vai junto.
+  const cardapio: ItemDoCardapioNaMesa[] = (await cardapioDe(db, m.unidadeId)).map((i) => ({
+    id: i.id,
+    nome: i.nome,
+    categoria: i.categoria,
+    precoCentavos: i.precoCentavos,
+    situacao: i.situacao,
+    voltaAs: i.voltaAs,
+    escolhas: i.escolhas,
+  }));
   const pedidoId = await comandaAbertaDaMesa(db, m.unidadeId, m.mesa);
   const vazio = { mesa: m.nome, aberta: pedidoId !== null, eu: null, cardapio, naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0, clube: null };
   if (pedidoId === null) return vazio;
@@ -361,11 +387,12 @@ const textoDoNome = z
   .trim()
   .min(1, "Nome inválido.")
   .max(30, "Nome com no máximo 30 letras.")
-  .refine((v) => !/\p{Cc}/u.test(v), "Nome com caractere inválido.");
+  .refine(semInvisiveis, "Nome com caractere inválido.");
 
 /**
  * O celular entra na comanda aberta da mesa. Devolve o segredo (vai para o cookie; o banco guarda o
  * resumo). Celular que já está na comanda (cookie válido) continua o mesmo: repetir não cria outro.
+ * `agora`: só nos testes, o minuto do relógio das entradas por minuto (sem ele, o relógio do banco).
  */
 export async function entrarNaMesa(
   db: Banco,
@@ -373,8 +400,9 @@ export async function entrarNaMesa(
   dados: unknown,
   segredoAtual: unknown = null,
   segredoConta: unknown = null,
+  agora?: Date,
 ): Promise<{ segredo: string; numero: number; clube?: ResultadoDoClubeNaMesa }> {
-  const r = await entrarNaMesaSemClube(db, codigo, dados, segredoAtual);
+  const r = await entrarNaMesaSemClube(db, codigo, dados, segredoAtual, agora);
   // Com a conta do cliente logada neste celular (parte 5e da 0072): o celular fica ligado ao Clube na hora (membro ativo). Sem
   // conta, ou não membro, entra como sempre; o celular pode ligar depois ("Usar meu Clube nesta mesa").
   if (typeof segredoConta !== "string" || !(await contaDaSessao(db, segredoConta))) return r;
@@ -382,7 +410,7 @@ export async function entrarNaMesa(
   return clube ? { ...r, clube } : r;
 }
 
-async function entrarNaMesaSemClube(db: Banco, codigo: unknown, dados: unknown, segredoAtual: unknown): Promise<{ segredo: string; numero: number }> {
+async function entrarNaMesaSemClube(db: Banco, codigo: unknown, dados: unknown, segredoAtual: unknown, agora?: Date): Promise<{ segredo: string; numero: number }> {
   const m = await mesaDoCodigo(db, codigo);
   const d = validar(z.object({ nome: textoDoNome.optional() }).strict(), dados ?? {});
   const segredo = segredoNovo();
@@ -400,8 +428,17 @@ async function entrarNaMesaSemClube(db: Banco, codigo: unknown, dados: unknown, 
           count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo = 'removida'))::int AS ativos
         FROM mesa_sessao s WHERE s.pedido_id = ${pedidoId}`.execute(trx)
     ).rows[0]!;
-    // Ativos: o atendente libera vaga com "Tirar da mesa". Total (com os tirados): teto da comanda.
+    // Ativos: o atendente libera vaga com "Tirar da mesa" (os tirados não contam, B2). O total só bate no teto do número.
     if (c.ativos >= CELULARES_POR_COMANDA || c.total >= CELULARES_NO_TOTAL) throw new ErroDeRegra("conflito", "Muitos celulares nesta mesa. Peça ao atendente.");
+    // Entradas no minuto do relógio nesta comanda (B2). Conta na MESMA transação: entrada recusada desfaz a conta, então só
+    // as que deram certo contam. A foto do QR espalhada espera um minuto; quem já está na mesa continua.
+    const noMinuto = await sql<{ contagem: number }>`
+      INSERT INTO limite_publico (chave, janela, contagem)
+      VALUES (${`mesa:entrou:${pedidoId}`}, date_trunc('minute', coalesce(${agora ?? null}::timestamptz, now())), 1)
+      ON CONFLICT (chave, janela) DO UPDATE SET contagem = limite_publico.contagem + 1
+      RETURNING contagem`.execute(trx);
+    if (noMinuto.rows[0]!.contagem > ENTRADAS_POR_MINUTO_NA_COMANDA)
+      throw new ErroDeRegra("bloqueado", "Muitas entradas seguidas nesta mesa. Espere um minuto e tente de novo.");
     const r = await sql<{ numero: number }>`
       INSERT INTO mesa_sessao (pedido_id, mesa_qr_id, resumo, numero, nome)
       VALUES (${pedidoId}, ${m.qrId}, ${resumo(segredo)}, ${c.total + 1}, ${d.nome ?? null}) RETURNING numero`.execute(trx);
@@ -462,7 +499,7 @@ export async function mudarPelaMesa(db: Banco, codigo: unknown, segredo: unknown
         itemId: z.number({ error: "Item não encontrado." }),
         quantidade: z.number({ error: "Quantidade inválida." }).int().min(1, "Quantidade de 1 a 99.").max(99, "Quantidade de 1 a 99.").optional(),
         de: z.number().int().min(1).max(99).optional(),
-        observacao: z.string().trim().min(1).max(200).refine((v) => !/\p{Cc}/u.test(v), "Observação com caractere inválido.").nullable().optional(),
+        observacao: z.string().trim().min(1).max(200).refine(semInvisiveis, "Observação com caractere inválido.").nullable().optional(),
       })
       .strict()
       .refine((x) => x.quantidade !== undefined || x.observacao !== undefined, "Diga o que muda no item."),
