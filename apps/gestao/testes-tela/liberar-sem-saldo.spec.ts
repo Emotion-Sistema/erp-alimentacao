@@ -53,12 +53,13 @@ test("sem saldo: abre Liberar, o supervisor libera e o pedido vai; produto que a
   await expect(erro).toContainText("O supervisor ou o gerente pode liberar com a senha.");
   await expect(liberar).toBeVisible();
 
-  // Senha errada: a janela fica, com o que foi digitado, e a mensagem é a da senha.
+  // Senha errada: a janela fica, com o login digitado e a senha apagada, e a mensagem é a da senha.
   await liberar.getByLabel("Login de quem libera").fill("supervisor");
   await liberar.getByLabel("Senha de quem libera").fill("senha-errada-123");
   await liberar.getByRole("button", { name: "Liberar e enviar" }).click();
   await expect(erro).toHaveText("Login ou senha de quem libera incorretos.");
   await expect(liberar.getByLabel("Login de quem libera")).toHaveValue("supervisor");
+  await expect(liberar.getByLabel("Senha de quem libera")).toHaveValue("");
   await liberar.getByLabel("Senha de quem libera").fill(SENHA);
   await liberar.getByRole("button", { name: "Liberar e enviar" }).click();
   await expect(page.getByText(/Enviado para a cozinha .* Liberado sem saldo por /)).toBeVisible();
@@ -85,4 +86,44 @@ test("quem decide abrir Liberar é o sinal do servidor, não o texto da mensagem
   await page.getByTestId("enviar-cozinha").click();
   await expect(page.locator(".np-erro")).toHaveText(resposta.mensagem);
   await expect(liberar).toBeVisible();
+});
+
+test("recusa com a liberação aberta (estoque ocupado, fila do envio cheia): o login fica, a senha do supervisor sai", async ({ page }) => {
+  await entrar(page, "atendente");
+  await page.goto("/atendimento/novo-pedido");
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  await expect(page.getByLabel("Quantidade de Café expresso")).toHaveText("1");
+  // Respostas do servidor de mentira (só a tela está em teste): 1º sem saldo com liberação; depois as recusas do pico.
+  const respostas = [
+    { mensagem: "Não dá para enviar: sem saldo. O supervisor ou o gerente pode liberar com a senha.", dados: { recusaPorFalta: true, podeLiberar: true } },
+    { mensagem: "Muitos pedidos ao mesmo tempo com este item. Toque em Enviar de novo.", dados: { motivo: "estoque_ocupado" } },
+    { mensagem: "Muitos pedidos ao mesmo tempo. Toque em Enviar de novo.", dados: { motivo: "fila_do_envio" } },
+  ];
+  const corpos: unknown[] = [];
+  let vez = 0;
+  await page.route("**/api/pedidos/enviar", (rota) => {
+    corpos.push(rota.request().postDataJSON());
+    const r = respostas[Math.min(vez++, respostas.length - 1)]!;
+    return rota.fulfill({ status: 409, json: { erro: "conflito", mensagem: r.mensagem, dados: r.dados } });
+  });
+  const liberar = page.getByRole("form", { name: "Liberar venda sem saldo" });
+  const login = liberar.getByLabel("Login de quem libera");
+  const senha = liberar.getByLabel("Senha de quem libera");
+  await page.getByTestId("enviar-cozinha").click();
+  await expect(liberar).toBeVisible();
+  for (const r of respostas.slice(1)) {
+    await login.fill("supervisor");
+    await senha.fill("senha-do-supervisor-123");
+    await liberar.getByRole("button", { name: "Liberar e enviar" }).click();
+    await expect(page.locator(".np-erro")).toHaveText(r.mensagem);
+    await expect(liberar).toBeVisible();
+    await expect(login).toHaveValue("supervisor");
+    await expect(senha).toHaveValue("");
+    await expect(liberar.getByRole("button", { name: "Liberar e enviar" })).toBeDisabled();
+  }
+  // As tentativas levaram a senha digitada (a tela não a guarda depois da recusa).
+  expect(corpos.slice(1)).toEqual([
+    expect.objectContaining({ liberacao: { login: "supervisor", senha: "senha-do-supervisor-123" } }),
+    expect.objectContaining({ liberacao: { login: "supervisor", senha: "senha-do-supervisor-123" } }),
+  ]);
 });

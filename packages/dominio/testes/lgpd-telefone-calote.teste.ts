@@ -576,6 +576,8 @@ describe("a resposta pública não conta o que é do telefone (revisão do PR 56
     for (const r of revisoes) expect(r).toEqual({ pode: false, motivo: NA_ENTREGA_INDISPONIVEL });
     for (const r of recusas) expect(r).toEqual({ codigo: "conflito", mensagem: NA_ENTREGA_INDISPONIVEL, dados: undefined });
     expect(NA_ENTREGA_INDISPONIVEL).not.toMatch(/suspens|telefone|a caminho|aberto|calote/i);
+    // O que fazer (revisão do PR 569, L3): Pix, cartão ou falar com a loja.
+    expect(NA_ENTREGA_INDISPONIVEL).toBe("Pagar na entrega não está disponível para esta conta agora. Pague com Pix ou cartão, ou fale com a loja.");
     // A recusa do banco (o gatilho do "Pagar", quando duas contas se cruzam): as duas pelo telefone dão a mesma frase.
     const doBanco = (m: string) => naEntregaRecusadoPeloBanco(Object.assign(new Error(m), { code: "23514" }));
     expect(doBanco("loja_pedido_na_entrega_suspensa_telefone: o telefone está suspenso")).toBe(NA_ENTREGA_INDISPONIVEL);

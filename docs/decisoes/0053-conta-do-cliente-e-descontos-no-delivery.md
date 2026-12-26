@@ -261,8 +261,8 @@ Fatos:
     (código, CPF) esbarra nos tetos por hora e por dia, e o fusível geral protege o banco. Trocar por janela deslizante
     vale para todos os limites públicos e pede decisão nova. Os testes de limite rodam a rajada numa janela só
     (`naMesmaJanela`): a falha do CI do PR 431 (CEP, 12:40:00 UTC) era a rajada atravessando a virada.
-  - **H-B5, os tetos do "mandar código" (Portão 3, parte A, B5; registrado em 27/12/2026, refeito depois da revisão do PR
-    486; APROVADO pelo responsável em 28/12/2026, "ok"):** o código manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja
+  - **H-B5, os tetos do "mandar código" (Portão 3, parte A, B5; registrado em 26/12/2026, refeito depois da revisão do PR
+    486; APROVADO pelo responsável em 26/12/2026, "ok"):** o código manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja
     mandar até cerca de 4 milhões de e-mails por dia para endereços quaisquer (custo e reputação do domínio, quando houver
     serviço de e-mail contratado). A 1ª correção (120 por minuto e 600 por hora, contados na rota) foi reprovada na
     revisão do PR 486: o teto era contado ANTES de validar o corpo, então um corpo `{}` gastava o teto de todos sem mandar
@@ -282,13 +282,13 @@ Fatos:
       e-mail no domínio (5 por hora e 10 por dia).
     Hipótese: no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas);
     100 por 10 minutos dá folga de 3 vezes no ritmo da hora e cabe a rajada de um minuto cheio.
-    **Risco que sobra, aceito (APROVADO pelo responsável em 28/12/2026 junto com a H-B5):**
+    **Risco que sobra, aceito (APROVADO pelo responsável em 26/12/2026 junto com a H-B5):**
     - quem quiser travar a entrada por código de todos precisa fazer a loja MANDAR 100 e-mails de verdade em 10 minutos, de
       pelo menos 10 redes diferentes. Isso não é difícil: um túnel IPv6 gratuito costuma dar um /48, que tem 256 faixas /56.
       Então uma pessoa sozinha ainda consegue parar a entrada por código por até 10 minutos, várias vezes seguidas, desde
       que faça a loja mandar 100 e-mails de verdade a cada vez (o que custa e-mails à loja, mas não ao atacante). O gestor
       recebe o alerta a cada janela em que isso acontece. Quem já entrou continua (a sessão dura 90 dias) e o pedido sem
-      conta não usa código. Risco aceito (APROVADO pelo responsável em 28/12/2026);
+      conta não usa código. Risco aceito (APROVADO pelo responsável em 26/12/2026);
     - **Wi-Fi aberto da loja e IP de operadora móvel:** muita gente sai pelo mesmo endereço. Um cliente mal-intencionado
       nessa rede pode esgotar os 10 da rede, e os outros clientes da mesma rede ficam sem código por até 10 minutos (a
       janela limita o efeito). No celular, trocar do Wi-Fi para os dados móveis resolve na hora;
@@ -535,8 +535,15 @@ resumo sai. O número em claro nunca fica guardado depois da anonimização.
 - A resposta ao cliente não conta o que é do telefone (revisão do PR 569, L1). "Suspenso pelo telefone" e "há um pedido
   para pagar na entrega em aberto com este telefone" podem ser de outra pessoa. Os dois casos dão a mesma resposta genérica
   que já sai quando a loja está sem a chave: "Pagar na entrega não está disponível para esta conta agora. Pague com Pix ou
-  cartão." Pela própria conta, a pessoa continua vendo o motivo (é dela). O motivo exato fica só na auditoria interna
+  cartão, ou fale com a loja." (o "ou fale com a loja" entrou depois da revisão do PR 569, L3: a pessoa sabe o que fazer).
+  Pela própria conta, a pessoa continua vendo o motivo (é dela). O motivo exato fica só na auditoria interna
   (`loja_online.na_entrega_recusado`, no "Pagar"; a revisão do carrinho não grava nada), sem o telefone e sem o resumo.
+  **Risco que sobra (revisão do PR 569, L1):** o telefone da conta não é verificado. Uma conta que já tem os pedidos
+  concluídos que a loja pede pode trocar o próprio telefone pelo de outra pessoa e, pela resposta genérica, saber que
+  aquele número tem um calote não resolvido ou um pagar na entrega em andamento. A resposta genérica deixou isso mais caro
+  (a conta precisa de pedidos de verdade, pagos e entregues) e menos detalhado (não diz qual dos dois), mas não fecha de
+  vez. Só fecha com o telefone verificado por código. **Pendência futura, sem construir agora:** verificar o telefone da
+  conta por SMS quando houver um provedor de SMS contratado (serviço pago: precisa da confirmação do responsável).
 
 **Hipóteses (reversíveis).**
 - **H25. A chave.** O resumo usa uma chave tirada da chave própria das entregas (`ERP_CHAVE_ENTREGA`, no cofre, fora do Git
@@ -545,7 +552,7 @@ resumo sai. O número em claro nunca fica guardado depois da anonimização.
   banco sozinha não permite testar os telefones um a um. A troca da chave está descrita abaixo.
 - **H26. Sem a chave, sem pagar na entrega.** Se a loja estiver sem a chave das entregas, o pagar na entrega fica
   indisponível (a resposta genérica: "Pagar na entrega não está disponível para esta conta agora. Pague com Pix ou
-  cartão."); o banco também exige o resumo.
+  cartão, ou fale com a loja."); o banco também exige o resumo.
 - **H27. Quando o resumo nasce.** No "Pagar" do pedido para pagar na entrega: é o único momento em que o sistema tem o
   telefone e a chave juntos sem dar à gestão ou ao worker a leitura do telefone. Enquanto o pedido está em andamento, o
   telefone em claro já está no pedido (o motoboy usa), então o resumo não expõe nada a mais. Quando o pedido conclui sem

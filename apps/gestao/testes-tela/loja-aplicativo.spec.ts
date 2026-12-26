@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { textoDosCentavos } from "@erp/dominio/produtos";
-import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { rodarDados } from "./rodar-dados";
 import { abrirLojaParaOTeste, consultar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
@@ -47,12 +46,7 @@ test.afterAll(() => {
 });
 
 /** O gerente e a cozinha agem pelo caminho de verdade (o domínio), fora da tela do cliente. */
-const dados = (...args: string[]) =>
-  execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-aplicativo-dados.ts", ...args], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO },
-    encoding: "utf8",
-  });
+const dados = (...args: string[]) => rodarDados("loja-aplicativo-dados.ts", args);
 const produto = (page: Page, nome: string) => page.locator(".lo-produto", { has: page.getByText(nome, { exact: true }) });
 const celular = (page: Page) => (page.viewportSize()?.width ?? 1440) < 1000;
 async function verOPedido(page: Page) {

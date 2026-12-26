@@ -1,8 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
-import { BANCO, URL_GESTAO, URL_LOJA } from "./playwright.config";
+import { URL_GESTAO, URL_LOJA } from "./playwright.config";
+import { rodarDados } from "./rodar-dados";
 
 /**
  * Pagar na entrega (E29 parte 5, decisão 0073, H60 a H72; RC-14), pela tela e pelo caminho de verdade: o sócio liga a chave nas
@@ -47,12 +46,7 @@ test.afterAll(() => {
   voltarHorarioDaLoja();
 });
 
-const dados = (...args: string[]) =>
-  execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-acompanhar-dados.ts", ...args], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO },
-    encoding: "utf8",
-  });
+const dados = (...args: string[]) => rodarDados("loja-acompanhar-dados.ts", args);
 
 async function entrarNaConta(page: Page, email: string) {
   await page.goto(URL_LOJA + "/entrar");

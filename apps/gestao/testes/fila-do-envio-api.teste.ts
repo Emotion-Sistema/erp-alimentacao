@@ -3,18 +3,22 @@
  * da gestão (erp_app), só dados fictícios:
  * - o "Enviar para a cozinha" pela rota usa a fila do envio: cheia, responde 409 "Muitos pedidos ao mesmo tempo. Toque em
  *   Enviar de novo.", sem gravar nada; o mesmo toque depois envia, com uma baixa só;
+ * - a trava do estoque presa além da espera máxima (ERP_ESPERA_ESTOQUE_MS; plano G3, PR 3): 409 "Muitos pedidos ao mesmo
+ *   tempo com este item. Toque em Enviar de novo.", motivo `estoque_ocupado`, nada gravado; o mesmo toque depois envia;
  * - a confirmação do Pix (o aviso do provedor) NÃO passa pela fila do envio: com ela cheia, o aviso confirma e o pedido vai
  *   para a cozinha (uma recusa ali viraria devolução do dinheiro de um pedido já pago).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TOTP } from "otpauth";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  ESTOQUE_OCUPADO,
   estoqueDoItem,
   FILA_DO_ENVIO_CHEIA,
   lancarItem,
+  MOTIVO_ESTOQUE_OCUPADO,
   MOTIVO_FILA_DO_ENVIO,
   pagarPedidoOnline,
   ProvedorPixSimulado,
@@ -145,6 +149,79 @@ describe("Enviar para a cozinha (POST /api/pedidos/enviar)", () => {
     expect(((await de_novo.json()) as { repetido: boolean }).repetido).toBe(true);
     expect(await movimentos(pedidoId)).toBe(1);
     expect(Number(await total())).toBe(Number(antes) - 200);
+  });
+});
+
+describe("Enviar para a cozinha com a trava do estoque presa além da espera máxima (plano G3, PR 3)", () => {
+  it("409 \"Muitos pedidos ao mesmo tempo com este item\", motivo estoque_ocupado, nada gravado; o mesmo toque depois envia, uma baixa só", async () => {
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "300");
+    try {
+      const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+      criados.push(pedidoId);
+      const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: prato, quantidade: 1 });
+      const antes = await total();
+      const item = (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${carne}`.execute(db)).rows[0]!.id;
+      // Outra conexão prende a linha do item (como outro envio no meio da transação) até a resposta chegar.
+      let soltar!: () => void;
+      const solto = new Promise<void>((ok) => (soltar = ok));
+      let pronto!: () => void;
+      const presa = new Promise<void>((ok) => (pronto = ok));
+      const trava = db.transaction().execute(async (trx) => {
+        await sql`SELECT id FROM estoque_item WHERE id = ${item} FOR UPDATE`.execute(trx);
+        pronto();
+        await solto;
+      });
+      await presa;
+      try {
+        const resp = await r.enviarParaAProducao(req("/api/pedidos/enviar", "POST", cookie, { pedidoId, rodadaId }));
+        expect(resp.status).toBe(409);
+        expect(await resp.json()).toEqual({ erro: "conflito", mensagem: ESTOQUE_OCUPADO, dados: { motivo: MOTIVO_ESTOQUE_OCUPADO } });
+        expect(await movimentos(pedidoId)).toBe(0);
+        expect((await sql<{ estado: string }>`SELECT estado FROM pedido_rodada WHERE id = ${rodadaId}`.execute(db)).rows[0]!.estado).not.toBe("enviada");
+      } finally {
+        soltar();
+        await trava;
+      }
+      expect(await total()).toBe(antes);
+      const ok = await r.enviarParaAProducao(req("/api/pedidos/enviar", "POST", cookie, { pedidoId, rodadaId }));
+      expect(ok.status).toBe(200);
+      expect(((await ok.json()) as { repetido: boolean }).repetido).toBe(false);
+      expect(await movimentos(pedidoId)).toBe(1);
+      expect(Number(await total())).toBe(Number(antes) - 100);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("ERP_ESPERA_ESTOQUE_MS ao ligar (instrumentation.ts da gestão)", () => {
+  it("valor errado: o servidor não sobe, dizendo o que pôr; valor certo (ou sem ela): sobe", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const antes = { ...process.env };
+    try {
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_ESPERA_ESTOQUE_MS: "3s" });
+      delete process.env.ERP_AMBIENTE;
+      delete process.env.ERP_BANCO_CONEXOES;
+      delete process.env.ERP_BANCO_CONEXOES_ENVIO;
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls[0]?.[0])).toMatch(/gestão: o servidor não sobe\. ERP_ESPERA_ESTOQUE_MS inválida .*de 100 a 10000/);
+      process.env.ERP_ESPERA_ESTOQUE_MS = "2500";
+      await register();
+      delete process.env.ERP_ESPERA_ESTOQUE_MS;
+      await register();
+      expect(saidas).toEqual([1]);
+    } finally {
+      process.env = antes;
+      sair.mockRestore();
+      erros.mockRestore();
+    }
   });
 });
 

@@ -1,9 +1,8 @@
 import { createECDH, randomBytes } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
-import { BANCO, CODIGO_DO_SIMULADOR, URL_GESTAO, URL_LOJA } from "./playwright.config";
+import { CODIGO_DO_SIMULADOR, URL_GESTAO, URL_LOJA } from "./playwright.config";
+import { lerDados, rodarDados } from "./rodar-dados";
 
 /**
  * Entregas, parte 4 (E29, decisão 0073; RC-14, RC-18; ideia nº 23), pela tela e pelo caminho de verdade: o caixa vê a ordem
@@ -41,8 +40,7 @@ test.afterAll(() => {
   voltarHorarioDaLoja();
 });
 
-const raiz = join(import.meta.dirname, "..", "..", "..");
-const dados = (...args: string[]) => execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-acompanhar-dados.ts", ...args], { cwd: raiz, env: { ...process.env, DATABASE_URL: BANCO }, encoding: "utf8" });
+const dados = (...args: string[]) => rodarDados("loja-acompanhar-dados.ts", args);
 
 /** O cliente pede um X-Bacon para entrega no bairro dado e paga com o Pix de simulação. */
 async function pedirParaEntrega(browser: Browser, nome: string, bairro: string): Promise<{ cliente: Page; pedidoId: number }> {
@@ -264,12 +262,7 @@ async function prepararNavegador(context: BrowserContext, a: Aparelho) {
 }
 
 function voltaDoWorker(a: Aparelho): { recebidos: { conteudo: Record<string, unknown>; vapidOk: boolean }[]; erros: string[] } {
-  const saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/equipe-avisos-dados.ts"], {
-    cwd: raiz,
-    env: { ...process.env, DATABASE_URL: BANCO, AVISO_APARELHO: JSON.stringify({ endpoint: a.endpoint, privada: a.privada, auth: a.auth }) },
-    encoding: "utf8",
-  });
-  return JSON.parse(saida.trim().split("\n").at(-1)!) as ReturnType<typeof voltaDoWorker>;
+  return lerDados("equipe-avisos-dados.ts", [], { AVISO_APARELHO: JSON.stringify({ endpoint: a.endpoint, privada: a.privada, auth: a.auth }) });
 }
 
 type EventoDoPush = { backgroundServiceEvent: { serviceWorkerRegistrationId: string; eventName: string; eventMetadata: { key: string; value: string }[] } };

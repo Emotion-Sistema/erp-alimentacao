@@ -13,11 +13,14 @@ for (const fuso of ["America/Sao_Paulo", "Asia/Tokyo"]) {
       await entrar(page, "caixa");
       await page.goto("/caixa/motoboys");
 
-      // O relógio do topo: a hora de São Paulo de agora (ou a do minuto seguinte, se virar no meio da conferência).
-      const naLoja = (soma: number) => consultar(`SELECT to_char((now() + interval '${soma} minutes') AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI')`);
-      const antes = [naLoja(-1), naLoja(0)];
+      // O relógio do topo: a hora de São Paulo, em qualquer minuto entre um antes da leitura e um depois. O intervalo sai de duas
+      // leituras só, sem buraco se o minuto virar no meio.
+      const agora = () => consultar("SELECT now()");
+      const antes = agora();
       const relogio = await page.locator(".relogio b").textContent();
-      expect([...antes, naLoja(0), naLoja(1)]).toContain(relogio);
+      const aceitas = consultar(`SELECT string_agg(to_char(m AT TIME ZONE 'America/Sao_Paulo', 'HH24:MI'), ' ')
+        FROM generate_series(date_trunc('minute', '${antes}'::timestamptz) - interval '1 minute', '${agora()}'::timestamptz + interval '1 minute', interval '1 minute') m`);
+      expect(aceitas.split(" ")).toContain(relogio);
 
       // Um registro gravado agora: a hora da lista é a do banco, no fuso da loja.
       const caixa = page.getByTestId("retiradas-ifood");
