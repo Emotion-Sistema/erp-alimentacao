@@ -66,40 +66,33 @@ ERP_SENHA_POSTGRES=$(openssl rand -hex 24)
 ERP_SENHA_DONO=$(openssl rand -hex 24)
 ERP_SENHA_APP=$(openssl rand -hex 24)
 ERP_SENHA_WORKER=$(openssl rand -hex 24)
+ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
+FIM
+  umask 022
+fi
+# As que vieram depois do primeiro servidor: cada uma é criada se falta, no servidor novo e no antigo, sem trocar as outras.
+# O atualizador também as cria (atualizar.sh), mas não com uma restauração pendente (ele para antes): sem estas linhas, faltando
+# uma, nada do compose subiria, nem o "erp backup proteger" que tira a pendência. O restaurar.sh manda rodar este preparo.
+while IFS= read -r linha; do
+  [ -n "${linha#*=}" ] || { echo "Não consegui gerar ${linha%%=*} (openssl)."; exit 1; }
+  grep -q "^${linha%%=*}=" "$RAIZ/segredos/erp.env" || echo "$linha" >> "$RAIZ/segredos/erp.env"
+done <<FIM
 ERP_SENHA_SITE=$(openssl rand -hex 24)
 ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
 ERP_SENHA_LOJA=$(openssl rand -hex 24)
 ERP_SENHA_TOTEM=$(openssl rand -hex 24)
-ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
 FIM
-  umask 022
-fi
-# Senha do papel do site (E25.2): servidor preparado antes dela ganha a que falta, sem trocar as outras.
-grep -q '^ERP_SENHA_SITE=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_SITE=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
-# Senha do papel do formulário Para empresas (E25.3, migração 0053): o mesmo, para servidor mais antigo.
-grep -q '^ERP_SENHA_SITE_ORCAMENTO=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
-# Papel da loja pública (E27 parte 3, decisão 0059): o mesmo, para servidor mais antigo.
-grep -q '^ERP_SENHA_LOJA=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_LOJA=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
-# Papel do totem de autoatendimento (decisão 0066, migração 0118): o mesmo, para servidor mais antigo.
-grep -q '^ERP_SENHA_TOTEM=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_TOTEM=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
-# Simulador do Pix da loja online (E27): o mesmo, para servidor mais antigo.
-grep -q '^ERP_PIX_SIMULADOR_SEGREDO=' "$RAIZ/segredos/erp.env" || echo "ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)" >> "$RAIZ/segredos/erp.env"
-grep -q '^ERP_PIX_SIMULADOR_CODIGO=' "$RAIZ/segredos/erp.env" || echo "ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)" >> "$RAIZ/segredos/erp.env"
-# Avisos no celular da loja online (E28 parte 3, decisão 0071): o par de chaves do Web Push, para servidor novo ou antigo.
+# Avisos no celular da loja online (E28 parte 3, decisão 0071): o par de chaves do Web Push. Uma pública sozinha não serve.
 # shellcheck source=infra/homologacao/chaves-web-push.sh
 . "$AQUI/chaves-web-push.sh"
 if ! grep -q '^ERP_WEB_PUSH_CHAVE_PRIVADA=' "$RAIZ/segredos/erp.env"; then
   sed -i '/^ERP_WEB_PUSH_CHAVE_PUBLICA=/d' "$RAIZ/segredos/erp.env"
   chaves_web_push >> "$RAIZ/segredos/erp.env" || echo "AVISO: não consegui gerar as chaves do Web Push; o atualizador tenta de novo"
 fi
-# Chave própria do Clube E-MOTION (decisão 0072): o mesmo, para servidor mais antigo.
-grep -q '^ERP_CHAVE_CLUBE=' "$RAIZ/segredos/erp.env" || echo "ERP_CHAVE_CLUBE=$(openssl rand -base64 32)" >> "$RAIZ/segredos/erp.env"
-# Chave própria do código da entrega (E29 parte 2, decisão 0073): o mesmo, para servidor mais antigo.
-grep -q '^ERP_CHAVE_ENTREGA=' "$RAIZ/segredos/erp.env" || echo "ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)" >> "$RAIZ/segredos/erp.env"
 chmod 600 "$RAIZ/segredos/erp.env"
 dominio="$(grep '^ERP_DOMINIO=' "$RAIZ/segredos/erp.env" | cut -d= -f2)"
 
