@@ -4,8 +4,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
-import { reservarNaEntrada } from "../src/index";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { APARELHOS_NOVOS_POR_DIA, registrarAparelhoConhecido, reservarNaEntrada } from "../src/index";
 import { bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -51,5 +51,24 @@ describe("reservarNaEntrada", () => {
     expect([await contagem(chaves[0]!.chave), await contagem(chaves[1]!.chave)]).toEqual([1, 1]);
     await primeira.devolver();
     expect([await contagem(chaves[0]!.chave), await contagem(chaves[1]!.chave)]).toEqual([0, 0]);
+  });
+});
+
+describe("registrarAparelhoConhecido", () => {
+  it("12 entradas ao mesmo tempo da mesma pessoa geram no máximo 3 aparelhos (a contagem não fura na corrida)", async () => {
+    // Uma conexão por entrada, para as 12 correrem de verdade ao mesmo tempo.
+    const muitas = criarBanco(urlDoBancoDeTeste(), 12);
+    try {
+      const login = `corrida.aparelho.${randomUUID().slice(0, 8)}`;
+      const id = (await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa da corrida', ${login}, 'x') RETURNING id`.execute(db)).rows[0]!.id;
+      const tokens = await Promise.all(Array.from({ length: 12 }, () => registrarAparelhoConhecido(muitas, id, null)));
+      const gravados = tokens.filter((t): t is string => t !== null);
+      expect(gravados.length).toBe(APARELHOS_NOVOS_POR_DIA);
+      expect(new Set(gravados).size).toBe(APARELHOS_NOVOS_POR_DIA);
+      const ligacoes = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aparelho_conhecido_pessoa WHERE usuario_id = ${id}`.execute(db);
+      expect(ligacoes.rows[0]!.n).toBe(APARELHOS_NOVOS_POR_DIA);
+    } finally {
+      await muitas.destroy();
+    }
   });
 });
