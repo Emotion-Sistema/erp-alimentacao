@@ -345,7 +345,10 @@ A mesma espera máxima do PR 3 (por trava de linha, ERP_ESPERA_ESTOQUE_MS, padr�
   tabelas do Pagar, a mesma chave depois faz um pedido e tocada de novo não grava mais nada; presa menos que a espera, espera
   e reserva; corrida pela última porção; o `lock_timeout` não fica na conexão), `totem-pedido.teste.ts` (o Pagar do totem
   recusa sem nada gravado, a mesma chave cobra uma vez, a confirmação do Pix espera e passa), `estoque-espera-maxima.teste.ts`
-  caso 6 (a confirmação do Pix espera), as rotas (`apps/loja/testes/fila-do-envio-api.teste.ts`,
+  caso 6 (a confirmação do Pix espera), o pagar na entrega (`entregas-na-entrega.teste.ts`) e "a empresa paga tudo"
+  (`loja-convenio.teste.ts`) com a trava presa menos e mais que a espera (revisão do PR 612: passa com uma baixa, um ticket e
+  um evento; recusa sem pedido, desconto, fatura, reserva, baixa, ticket nem outbox, e o limite do convênio não muda), as
+  rotas (`apps/loja/testes/fila-do-envio-api.teste.ts`,
   `apps/totem/testes/rotas.teste.ts`: 409 só com o erro e a frase; a partida com a variável errada), com sabotagens.
 
 ## Alternativas descartadas

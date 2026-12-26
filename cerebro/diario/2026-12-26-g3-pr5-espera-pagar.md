@@ -25,6 +25,15 @@ frase simples para tocar de novo; idempotência e corridas; rota pública só co
 5. A espera na confirmação do Pix (caso 6 e o do totem). 6. A loja mostrando o motivo na rota. 7. Loja sem conferir ao
 ligar. 8. Totem sem conferir ao ligar.
 
+## Revisão do PR 612 (aprovado; 3 ajustes)
+- L1: pagar na entrega (`entregas-na-entrega.teste.ts`) e "a empresa paga tudo" (`loja-convenio.teste.ts`) com a trava presa
+  menos que a espera (passa: uma baixa, um ticket, um evento do ticket) e mais (recusa sem pedido, reserva, baixa, ticket nem
+  outbox; no convênio, sem desconto nem fatura, e o limite do convênio não muda; a mesma chave depois vai uma vez).
+  Sabotagens "loja sem a espera" e "loja sem a tradução": os dois de "mais" ficam vermelhos.
+- L2: o cenário do convênio grava desconto e fatura no Pagar, então a contagem dessas tabelas na recusa não fica trivial.
+  Clube e troca de pontos não entraram (o cenário pede muita montagem; a contagem do teste 1 já confere as tabelas da troca).
+- L3: merge da origin/main.
+
 ## O que ficou pendente
 - Revisão do `revisor` e o CI.
 - Medida da carga (CARGA_CENARIOS=a,f CARGA_NIVEIS=1,5): precisa da máquina sozinha.
