@@ -581,19 +581,17 @@ test.describe("Para empresas", () => {
     expect(pedidosDa(empresa)).toBe(0);
   });
 
-  test("Fazer outro pedido: formulário do zero, com chave nova (o segundo pedido não se confunde com o primeiro)", async ({ page }) => {
+  test("Fazer outro pedido: formulário do zero (o segundo pedido não se confunde com o primeiro)", async ({ page }) => {
     await page.goto(URL_SITE + "/para-empresas");
     const primeira = empresaDeTeste();
     await preencherComJs(page, { servico: "coffee_break", data: diaDaLoja(15), empresa: primeira });
-    const chave1 = await page.locator('input[name="chave"]').inputValue();
     await page.getByTestId("enviar-orcamento").click();
     await expect(page.getByTestId("orcamento-recebido")).toBeVisible();
     await page.getByTestId("outro-pedido").click();
     const f = page.getByTestId("formulario-orcamento");
     await expect(f.locator('fieldset[data-etapa="1"]')).toBeVisible();
-    const chave2 = await page.locator('input[name="chave"]').inputValue();
-    expect(chave2).toMatch(/^[0-9a-f-]{36}$/);
-    expect(chave2).not.toBe(chave1);
+    // O navegador não manda chave nenhuma: quem reconhece o mesmo pedido é o banco (migração 0134).
+    await expect(page.locator('input[name="chave"]')).toHaveCount(0);
     const segunda = empresaDeTeste();
     await preencherComJs(page, { servico: "almoco", data: diaDaLoja(16), empresa: segunda });
     await expect(f.locator('input[name="empresa"]')).toHaveValue(segunda);
@@ -602,7 +600,7 @@ test.describe("Para empresas", () => {
     expect(pedidosDa(primeira)).toBe(1);
     expect(pedidosDa(segunda)).toBe(1);
 
-    // Sem JavaScript: o link recarrega com ?novo=1 e uma chave nova do servidor.
+    // Sem JavaScript: o link recarrega a página com ?novo=1 (formulário do zero).
     expect(await page.getByTestId("outro-pedido").getAttribute("href")).toBe("/para-empresas?novo=1#orcamento");
   });
 
@@ -614,7 +612,6 @@ test.describe("Para empresas", () => {
     expect(Object.keys(ocultos).some((k) => k.startsWith("$ACTION"))).toBe(true);
     const formulario = (empresa: string) => ({
       ...ocultos,
-      chave: crypto.randomUUID(),
       servico: "coffee_break",
       data: diaDaLoja(20),
       horario: "09:00",

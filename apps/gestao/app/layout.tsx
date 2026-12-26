@@ -16,7 +16,12 @@ import { minhasPreferencias } from "./preferencias-servidor";
 
 /** No ambiente de treino (decisão 0050) o título de toda aba começa com "TREINO". */
 export async function generateMetadata(): Promise<Metadata> {
-  const base: Metadata = { description: "Aplicativos internos da E-MOTION", icons: { icon: "/marca/favicon.ico", apple: "/marca/apple-touch-icon.png" } };
+  // Sistema interno: nunca em busca (revisão do Portão 3, B9). O cabeçalho X-Robots-Tag também vai (next.config.ts).
+  const base: Metadata = {
+    description: "Aplicativos internos da E-MOTION",
+    icons: { icon: "/marca/favicon.ico", apple: "/marca/apple-touch-icon.png" },
+    robots: { index: false, follow: false },
+  };
   return ehTreino() ? { ...base, title: { template: "TREINO: %s", default: "TREINO: Gestão" } } : { ...base, title: "Gestão" };
 }
 

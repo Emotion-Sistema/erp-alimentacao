@@ -159,6 +159,8 @@ export default defineConfig({
         VITRINE_CACHE_SEGUNDOS: "0",
         SITE_LIMITE_POR_MINUTO: "100000",
         ORCAMENTO_LIMITE_POR_MINUTO: "100000",
+        // Como no servidor (atrás do Caddy): o site lê o endereço do X-Forwarded-For só com esta trava (Portão 3, B6).
+        CONFIAR_PROXY: "1",
         // Medição própria (E25.7): grava as somas a cada 2 s (no ar, a cada minuto) para a tela conferir na hora.
         MEDICAO_A_CADA_SEGUNDOS: "2",
       },
