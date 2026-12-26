@@ -54,6 +54,7 @@ import {
   type Ator,
   type RegrasDoConvenio,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -84,16 +85,6 @@ const criados: number[] = [];
 const CPF_MARIA = "529.982.247-25";
 const CPF_JOAO = "111.444.777-35";
 const CPF_LIA = "390.533.447-05";
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 async function produto(preco: number, categoriaId: number) {
   return (await salvarProduto(db, gerente, { nome: `Conv ${s} ${++n}`, categoriaId, precoCentavos: preco, tipoProducaoId: tipo, tempoPreparoMin: 5 })).id;

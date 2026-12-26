@@ -18,7 +18,6 @@ import {
   conferirAntesDePublicar,
   conferirVersaoDoSite,
   CONTEUDO_INICIAL,
-  ErroDeRegra,
   escolherAlmocoDoDia,
   cancelarAgendamentoDoSite,
   lembrarDoGoogleDasAgendadas,
@@ -33,6 +32,7 @@ import {
   type Ator,
   type ConteudoDe,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -61,16 +61,6 @@ beforeAll(async () => {
   pratoInativo = await produto(`Prato inativo ${marca}`, false);
 });
 afterAll(() => db.destroy());
-
-async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof ErroDeRegra) return e;
-    throw e;
-  }
-  throw new Error("era esperado um erro e a ação foi aceita");
-}
 
 const somarDias = (data: string, n: number) => {
   const d = new Date(`${data}T12:00:00Z`);

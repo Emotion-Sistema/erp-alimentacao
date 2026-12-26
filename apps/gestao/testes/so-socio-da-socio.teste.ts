@@ -43,39 +43,19 @@ import {
   painelDeHoje,
   reiniciarSegundoFator,
   semear,
-  SENHA_DE_TESTE,
   zerarSegundoFatorPeloServidor,
   type Ator,
 } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
+import { entrarPelaApi, req } from "./ajudas-da-api";
 
-const BASE = "http://gestao.teste";
 let db: Banco;
 let unidadeId: number;
 const s = randomUUID().slice(0, 6);
 let n = 0;
 
-function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) {
-  const headers = new Headers();
-  if (cookie) headers.set("cookie", cookie);
-  if (corpo !== undefined) headers.set("content-type", "application/json");
-  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
-}
-
 /** Entra pela API (com o segundo fator, para quem exige). */
-async function entrarComo(login: string, senha = SENHA_DE_TESTE): Promise<{ cookie: string; id: number }> {
-  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha }));
-  expect(e.status, login).toBe(200);
-  const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
-  const corpo = (await e.json()) as { segundoFator: string; id: number };
-  if (corpo.segundoFator === "pendente") {
-    await db.updateTable("usuario").set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null }).where("id", "=", corpo.id).execute();
-    const { segredo } = (await (await r.novoSegundoFator(req("/api/segundo-fator", "POST", cookie, {}))).json()) as { segredo: string };
-    const ok = await r.confirmarSegundo(req("/api/sessao/segundo-fator", "POST", cookie, { codigo: TOTP.generate({ secret: new TOTP({ secret: segredo }).secret }) }));
-    expect(ok.status).toBe(200);
-  }
-  return { cookie, id: corpo.id };
-}
+const entrarComo = (login: string, senha?: string) => entrarPelaApi(db, login, senha);
 
 async function criar(cookie: string, cargo: string, extra: Record<string, unknown> = {}) {
   const login = `socio.${s}.${++n}`;
