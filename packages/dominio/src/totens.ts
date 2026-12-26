@@ -287,10 +287,11 @@ export async function parearTotem(db: Banco, dados: unknown, origem: { ip: strin
 }
 
 /**
- * As recusas de acesso do totem que vão para a auditoria: as 20 primeiras de cada motivo (e de cada totem) a cada 10
- * minutos, como na gestão (Portão 3). A auditoria não se apaga (RC-17): sem isso, um estranho na internet a encheria só
- * chamando as rotas sem ser um totem. O uso normal (um aparelho despareado, um totem revogado) fica todo registrado; numa
- * enxurrada, fica o começo dela em cada janela. A conta é na memória do servidor do totem (um processo só).
+ * As recusas de acesso do totem que vão para a auditoria: as 20 primeiras de cada motivo a cada 10 minutos, como na
+ * gestão (Portão 3). A auditoria não se apaga (RC-17): sem isso, um estranho na internet a encheria só chamando as rotas sem
+ * ser um totem. O uso normal (um aparelho despareado, um totem revogado) aparece; numa enxurrada, fica o começo dela em cada
+ * janela. O totem revogado divide a conta com os tokens inventados (os dois são "token_invalido"): no meio de uma enxurrada, a
+ * tentativa dele pode não ser gravada. A conta é na memória do servidor do totem (um processo só).
  */
 export const RECUSAS_DO_TOTEM_NA_AUDITORIA = { porJanela: 20, janelaMinutos: 10 } as const;
 const novaContaDasRecusas = () => new LimitePorMinuto(RECUSAS_DO_TOTEM_NA_AUDITORIA.porJanela, 1_000, RECUSAS_DO_TOTEM_NA_AUDITORIA.janelaMinutos * 60_000);
