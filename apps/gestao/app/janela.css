@@ -32,16 +32,6 @@ dialog.janela { margin: auto; }
 .janela__corpo > * { min-width: 0; }
 .janela__corpo .rapido__barra { margin-inline: calc(-1 * var(--espaco-5)); margin-bottom: calc(-1 * var(--espaco-5)); bottom: calc(-1 * var(--espaco-5)); padding-inline: var(--espaco-5); }
 
-/* Abas Rápido e Comum: pílulas (cores em gestao.css), nome forte e uma linha que explica. */
-.janela__abas { width: 100%; flex-wrap: nowrap; }
-.janela__aba {
-  flex: 1 1 0; min-width: 0; display: grid; gap: 2px; align-content: center; text-align: left;
-  padding: var(--espaco-2) var(--espaco-4);
-}
-.janela__aba-nome { font-weight: var(--peso-forte); }
-.janela__aba-texto { font-size: var(--texto-pequeno); font-weight: 400; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
-.janela__aba[aria-selected="true"] .janela__aba-texto { color: var(--cor-primaria-texto); }
-
 /* "Descartar o que foi digitado?": o fundo de atenção, sem moldura e sem filete grosso. */
 .janela__pergunta { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-controle, 10px); background: var(--situacao-atencao-fundo); }
 .janela__pergunta p { margin: 0; }
@@ -56,8 +46,6 @@ dialog.janela { margin: auto; }
   .janela__cabeca { padding-inline: var(--espaco-3); }
   .janela__corpo { padding: var(--espaco-3); }
   .janela__corpo .rapido__barra { margin-inline: calc(-1 * var(--espaco-3)); margin-bottom: calc(-1 * var(--espaco-3)); bottom: calc(-1 * var(--espaco-3)); padding-inline: var(--espaco-3); }
-  .janela__aba { padding-inline: var(--espaco-3); }
-  .janela__aba-texto { display: none; }
 }
 @keyframes janela-entra {
   from { transform: translateY(1rem); opacity: 0; }

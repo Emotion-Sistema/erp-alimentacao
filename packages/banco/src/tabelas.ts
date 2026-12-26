@@ -28,11 +28,6 @@ export interface SetorTabela {
   criado_em: Instante;
 }
 
-export interface PerfilTabela {
-  codigo: string;
-  nome: string;
-}
-
 export interface UsuarioTabela {
   id: Generated<number>;
   nome: string;
@@ -159,31 +154,6 @@ export interface AvisoDestinoTabela {
   entregue_em: Instante;
   visto_em: Instante | null;
   resolvido_em: Instante | null;
-}
-
-/** Repetições de um aviso (migração 0088): as tentativas recusadas agrupadas num aviso só; só inserção. */
-export interface AvisoRepeticaoTabela {
-  id: Generated<string>;
-  aviso_id: string;
-  em: Instante;
-  dados: ColumnType<Record<string, unknown>, string | undefined, never>;
-}
-
-/** "Resolver" e "Desfazer" da central de alertas (migração 0057): só inserção; vale a última linha da pessoa. */
-export interface AvisoResolucaoTabela {
-  id: Generated<string>;
-  aviso_id: string;
-  usuario_id: number;
-  resolvido: boolean;
-  em: Generated<Instante>;
-}
-
-/** "Dar ciência" num alerta de dinheiro sem ação no sistema (migração 0058): uma por alerta, só inserção. */
-export interface AvisoCienciaTabela {
-  aviso_id: string;
-  por: number;
-  justificativa: string;
-  em: Generated<Instante>;
 }
 
 /** Aviso urgente do estoque que subiu para o superior (migração 0028). */
@@ -730,12 +700,6 @@ export interface EtiquetaProdutoTabela {
   atualizado_por: number | null;
 }
 
-/** Último número de etiqueta usado por código (nunca volta). */
-export interface EtiquetaSequenciaTabela {
-  codigo: string;
-  ultimo: number;
-}
-
 /** Aviso de validade de um lote numa área, um por tipo (migração 0029; D1 e D7). */
 export interface EstoqueLoteAvisoTabela {
   lote_id: number;
@@ -851,34 +815,7 @@ export interface EstoqueLinhaTabela {
   observacao: string | null;
 }
 
-export interface EstoqueLinhaMudancaTabela {
-  id: Generated<string>;
-  item_id: number;
-  area: Area;
-  saudavel: string | null;
-  emergencia: string | null;
-  abastecimento: string | null;
-  aviso_guardado: "urgente" | "normal" | "desligado";
-  observacao: string | null;
-  por: number;
-  em: Date;
-}
-
 export type SituacaoDeReposicao = "saudavel" | "repor" | "emergencia" | "esgotado";
-
-export interface EstoqueReposicaoEstadoTabela {
-  item_id: number;
-  area: Area;
-  situacao: SituacaoDeReposicao;
-  usando_guardado: ColumnType<boolean, boolean | undefined, boolean>;
-  abastecer: ColumnType<boolean, boolean | undefined, boolean>;
-  quantidade: DecimalDoEstoque;
-  em_uso: DecimalDoEstoque;
-  guardado: DecimalDoEstoque;
-  dia: ColumnType<string, string, string>;
-  movimento_id: Inteirao | null;
-  atualizado_em: Instante;
-}
 
 export interface EstoqueReposicaoEventoTabela {
   id: Generated<string>;
@@ -908,17 +845,6 @@ export interface SorveteSaborTabela {
   criado_em: Instante;
   alterado_por: number;
   alterado_em: Instante;
-}
-
-export interface SorveteSaborMudancaTabela {
-  id: Generated<string>;
-  sabor_id: number;
-  nome: string;
-  ativo: boolean;
-  saudavel: number | null;
-  emergencia: number | null;
-  por: number;
-  em: Instante;
 }
 
 export interface SorveteMovimentoTabela {
@@ -959,17 +885,6 @@ export interface SorveteContagemLinhaTabela {
   esperado: number;
   contado: number;
   justificativa: string | null;
-}
-
-export interface SorveteEstadoTabela {
-  sabor_id: number;
-  situacao: "saudavel" | "repor" | "emergencia" | "esgotado";
-  sem_reposicao: Generated<boolean>;
-  guardado: number;
-  em_uso: number;
-  dia: Dia;
-  movimento_id: Inteirao | null;
-  atualizado_em: Instante;
 }
 
 export interface SorveteEstadoEventoTabela {
@@ -1017,7 +932,6 @@ export interface BancoTabelas {
   empresa: EmpresaTabela;
   unidade: UnidadeTabela;
   setor: SetorTabela;
-  perfil: PerfilTabela;
   usuario: UsuarioTabela;
   usuario_cpf: UsuarioCpfTabela;
   menu_preferencia: MenuPreferenciaTabela;
@@ -1029,10 +943,7 @@ export interface BancoTabelas {
   estacao_presenca: EstacaoPresencaTabela;
   aviso: AvisoTabela;
   aviso_destino: AvisoDestinoTabela;
-  aviso_repeticao: AvisoRepeticaoTabela;
   aviso_subida: AvisoSubidaTabela;
-  aviso_resolucao: AvisoResolucaoTabela;
-  aviso_ciencia: AvisoCienciaTabela;
   turno: TurnoTabela;
   unidade_medida: UnidadeMedidaTabela;
   fornecedor: FornecedorTabela;
@@ -1074,7 +985,6 @@ export interface BancoTabelas {
   estoque_saldo: EstoqueSaldoTabela;
   estoque_lote_aviso: EstoqueLoteAvisoTabela;
   etiqueta_produto: EtiquetaProdutoTabela;
-  etiqueta_sequencia: EtiquetaSequenciaTabela;
   estoque_movimento_item: EstoqueMovimentoItemTabela;
   estoque_movimento_linha: EstoqueMovimentoLinhaTabela;
   estoque_nota_foto: EstoqueNotaFotoTabela;
@@ -1085,16 +995,12 @@ export interface BancoTabelas {
   estoque_recebimento: EstoqueRecebimentoTabela;
   estoque_recebimento_fim: EstoqueRecebimentoFimTabela;
   estoque_linha: EstoqueLinhaTabela;
-  estoque_linha_mudanca: EstoqueLinhaMudancaTabela;
-  estoque_reposicao_estado: EstoqueReposicaoEstadoTabela;
   estoque_reposicao_evento: EstoqueReposicaoEventoTabela;
   sorvete_sabor: SorveteSaborTabela;
-  sorvete_sabor_mudanca: SorveteSaborMudancaTabela;
   sorvete_movimento: SorveteMovimentoTabela;
   sorvete_pote: SorvetePoteTabela;
   sorvete_movimento_pote: SorveteMovimentoPoteTabela;
   sorvete_contagem_linha: SorveteContagemLinhaTabela;
-  sorvete_estado: SorveteEstadoTabela;
   sorvete_estado_evento: SorveteEstadoEventoTabela;
   sorvete_pote_aviso: SorvetePoteAvisoTabela;
 }

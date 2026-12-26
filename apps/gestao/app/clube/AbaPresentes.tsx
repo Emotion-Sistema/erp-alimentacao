@@ -28,7 +28,8 @@ import { inteiroDoTexto, type PainelDoClube } from "./contas";
 import { opcoesDeProduto } from "./JanelaDoPremio";
 import { PresentesDeDesconto } from "./PresentesDeDesconto";
 import type { PropsDaAba } from "./TelaDoClube";
-import { reaisDoCampo, TC } from "./textos";
+import { reaisNoCampo } from "../formatar";
+import { TC } from "./textos";
 
 const MENSAGEM_MAXIMA = 140;
 
@@ -65,7 +66,7 @@ function CartaoDoPresente({
   const [ligado, setLigado] = useState(p.ligado);
   const [beneficio, setBeneficio] = useState<Beneficio>(p.beneficio);
   const [pct, setPct] = useState(p.beneficio === "desconto_percentual" && p.valor ? textoDoPercentual(p.valor).replace("%", "") : "");
-  const [reais, setReais] = useState(p.beneficio === "desconto_valor" && p.valor ? reaisDoCampo(p.valor) : "");
+  const [reais, setReais] = useState(p.beneficio === "desconto_valor" && p.valor ? reaisNoCampo(p.valor) : "");
   const [pontos, setPontos] = useState(p.beneficio === "pontos" && p.valor ? String(p.valor) : "");
   const [produto, setProduto] = useState(p.produtoId ? String(p.produtoId) : "");
   const [validade, setValidade] = useState(String(p.validadeDias));

@@ -5,61 +5,13 @@
  * fim da sessão, passa clube_membro_ativo a SECURITY DEFINER e tira da loja o acesso direto às tabelas; a volta (que não
  * apaga dado nenhum) tira tudo e devolve à loja EXATAMENTE as permissões de antes; ida de novo. Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { describe, expect, it } from "vitest";
+import { reverterUltima } from "../src/index";
 import { FUNCOES_DA_SESSAO_DA_LOJA } from "../src/papeis-regras";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0133_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
+const { URL, q, idaSoDela: ida } = bancoDaMigracao("0133");
 
-beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0133"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0133").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
-}, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
-
-const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0133", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
-};
 const TABELAS = ["cliente_conta", "cliente_dados", "cliente_sessao", "clube_membro_alergia", "clube_membro_dados"];
 /** O que a loja pode em cada tabela (e na coluna do fim da sessão). */
 const daLoja = async () =>

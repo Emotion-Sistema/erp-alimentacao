@@ -59,7 +59,7 @@ import {
 } from "./fiscal-comum";
 import { respostaInvalida, type EmissorFiscal, type NotaParaEmitir, type RespostaDoCancelamento, type RespostaDoEmissor } from "./fiscal-emissor";
 import { CARGOS, pode, type Cargo } from "./permissoes";
-import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
+import { nomesDasMesas, nomesParaTextoGravado, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./fiscal-comum";
@@ -402,7 +402,7 @@ async function vendaDoPedido(trx: Banco, pedidoId: number): Promise<VendaDaNota 
       FROM pedido_item i
       JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
       JOIN produto pr ON pr.id = i.produto_id
-      LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id
+      LEFT JOIN LATERAL (SELECT sum(x.quantidade) AS q FROM pedido_item_cancelamento x WHERE x.pedido_item_id = i.id) c ON true
       WHERE r.pedido_id = ${pedidoId} AND i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0
       ORDER BY r.numero, i.id`.execute(trx)
   ).rows.map((l) => ({
@@ -468,7 +468,9 @@ async function rotuloDe(trx: Banco, pedidoId: number): Promise<string> {
       FROM pedido p WHERE id = ${pedidoId}`.execute(trx)
   ).rows[0];
   if (!p || p.de_funcionario) return `Pedido ${pedidoId}`;
-  return rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome: p.nome, pedido_id: pedidoId }, await nomesDasMesas(trx, p.unidade_id));
+  // O alerta fica gravado: sem o nome de quem pediu online (LGPD; revisão do PR 493, M1).
+  const nome = (await nomesParaTextoGravado(trx, [{ pedido_id: pedidoId, nome: p.nome }])).get(pedidoId) ?? null;
+  return rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome, pedido_id: pedidoId }, await nomesDasMesas(trx, p.unidade_id));
 }
 
 async function alertaDaNota(trx: Banco, documentoId: number, tipo: string, montar: (rotulo: string) => string, dados: Record<string, unknown> = {}) {

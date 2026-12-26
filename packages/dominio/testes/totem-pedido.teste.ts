@@ -25,6 +25,8 @@ import {
   estoqueDoItem,
   exigirTotem,
   marcarRodadaEntregue,
+  anonimizarPedidosDaLoja,
+  avisarParados,
   painelDeContas,
   comandasAbertasNoFechamento,
   enviarRodadaNaTrx,
@@ -68,7 +70,7 @@ import {
   resumoDaChaveDoCarrinho,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem, soEstesParados } from "./apoio";
 
 let db: Banco;
 /** Os papéis de produção: a gestão (erp_app, a rota do aviso do Pix) e o worker (erp_worker, a conferência). */
@@ -230,6 +232,49 @@ const bancoPaga = async (txid: string) => {
   return { aviso, tratar: (banco: Banco = app) => tratarAvisoPix(banco, pix, aviso) };
 };
 
+describe("LGPD (migração 0137; revisão do PR 493, M3): o nome para chamar do totem", () => {
+  it("vira 'Cliente' 90 dias depois do pedido concluído (não antes); o aviso gravado leva a senha, nunca o nome", async () => {
+    const b = await base("10");
+    const c = corpo(b.prato, 1, { nome: "Teodoro" });
+    const x = await daCobranca((await pagar(c)).cobrancaId);
+    expect((await (await bancoPaga(x.txid!)).tratar()).resultados).toEqual(["pago"]);
+    // Pedido parado na cozinha: o aviso gravado (só inserção) leva a senha do dia, nunca o nome.
+    await soEstesParados(db, [x.pedido]);
+    await avisarParados(db, { agora: new Date(Date.now() + 6 * 60_000) });
+    const senha = (await sql<{ numero: number }>`SELECT numero FROM pedido_senha WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.numero;
+    const aviso = (
+      await sql<{ texto: string }>`SELECT a.texto FROM producao_ticket_parado q JOIN aviso a ON a.id = q.aviso_id JOIN producao_ticket t ON t.id = q.ticket_id
+        JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${x.pedido}`.execute(db)
+    ).rows[0];
+    expect(aviso?.texto).not.toMatch(/Teodoro/);
+    // No lugar do nome, a senha do dia.
+    expect(aviso!.texto).toContain(`Balcão: senha ${String(senha).padStart(3, "0")}`);
+    const rodada = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.id;
+    await marcarRodadaEntregue(db, atendente, { pedidoId: x.pedido, rodadaId: rodada });
+    expect((await sql<{ situacao: string }>`SELECT situacao FROM pedido_fim WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]?.situacao).toBe("fechado");
+    const nome = async () => (await sql<{ nome: string | null }>`SELECT nome FROM pedido WHERE id = ${x.pedido}`.execute(db)).rows[0]!.nome;
+    const recuar = (dias: number) =>
+      db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`UPDATE pedido_fim SET em = now() - make_interval(days => ${dias}) WHERE pedido_id = ${x.pedido}`.execute(trx);
+      });
+    await anonimizarPedidosDaLoja(worker);
+    expect(await nome()).toBe("Teodoro");
+    await recuar(89);
+    await anonimizarPedidosDaLoja(worker);
+    expect(await nome()).toBe("Teodoro");
+    await recuar(91);
+    expect(await anonimizarPedidosDaLoja(worker)).toBeGreaterThanOrEqual(1);
+    expect(await nome()).toBe("Cliente");
+    // O totem não tem contato (nada a apagar além do nome); os itens e o valor ficam.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_contato k JOIN loja_pedido o ON o.id = k.loja_pedido_id WHERE o.pedido_id = ${x.pedido}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await calcularConta(db, x.pedido)).totalCentavos).toBe(2500);
+    // Uma vez só: a próxima volta não muda mais nada nele.
+    await anonimizarPedidosDaLoja(worker);
+    expect(await nome()).toBe("Cliente");
+  });
+});
+
 describe("o fluxo inteiro (decisão 0066, itens 1 a 3; RC-01)", () => {
   it("Pagar reserva e gera o Pix de 15 min; só o aviso autêntico libera: uma baixa, um ticket, o Pago sem caixa; canal loja, autor do totem", async () => {
     const b = await base("10");
@@ -263,7 +308,9 @@ describe("o fluxo inteiro (decisão 0066, itens 1 a 3; RC-01)", () => {
     const o = (await sql<{ ponto: string; totem_id: number }>`SELECT ponto_de_venda AS ponto, totem_id FROM loja_pedido WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!;
     expect(o).toEqual({ ponto: "totem", totem_id: totem.id });
     const s = await situacaoNoTotem(totemDb, totem, cob.cobrancaId);
-    expect(s).toMatchObject({ estado: "pago", pedidoId: x.pedido, senha: String(x.pedido) });
+    // A senha do dia (T2b, migração 0123): a que o banco deu na confirmação, lida pelo papel do totem.
+    const senhaDoDia = (await sql<{ numero: number }>`SELECT numero FROM pedido_senha WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.numero;
+    expect(s).toMatchObject({ estado: "pago", pedidoId: x.pedido, senha: String(senhaDoDia).padStart(3, "0") });
     // O caixa não vê o pedido do totem como conta aberta e não marca Pago nele (nem pela tela, nem direto no banco).
     expect((await painelDeContas(db, caixa)).some((p) => p.pedidoId === x.pedido)).toBe(false);
     await expect(receberPagamento(db, caixa, { pedidoId: x.pedido, forma: "dinheiro", valorCentavos: 7500, recebidoCentavos: 7500, chave: `rec-${randomUUID()}` })).rejects.toBeInstanceOf(ErroDeRegra);

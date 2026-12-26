@@ -59,6 +59,7 @@ import { ErroDeRegra } from "./erros";
 import { primeiroNome } from "./loja-acompanhar-comum";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./entregas-prestacao-comum";
 
@@ -68,12 +69,6 @@ const DIAS_DO_FINANCEIRO = 90;
 const LIMITE_DA_LISTA = 200;
 /** Os sócios (e o programador) cadastram a regra: o aviso de bairro sem valor vai para eles. */
 const QUEM_CADASTRA_A_REGRA = ["dono", "gerente_geral", "programador"] as const;
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 async function daUnidade(db: Banco, ator: Ator | null, acao: "motoboys.organizar" | "motoboys.regra_pagamento" | "financeiro.ver" | "financeiro.gerenciar", tipo: string) {
   const quem = await exigir(db, ator, acao, { tipo });

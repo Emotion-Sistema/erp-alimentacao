@@ -71,7 +71,6 @@
   background: var(--cor-cartao); border: 0; border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao);
 }
 .casca .hor-secao h2 { font-size: 0.9375rem; }
-.casca .hor-secao--discreta { background: transparent; box-shadow: 0 0 0 1px var(--cor-linha); }
 .casca .hor-vazio { padding: var(--espaco-4); background: transparent; border: 1px dashed var(--cor-linha); font-size: 0.875rem; font-style: normal; }
 
 /* Itens de uma seção (produtos, categorias, tipos, adicionais, fichas): linhas de lista com uma
@@ -93,7 +92,6 @@
 .casca .hor-cat__nome { font-size: 0.9375rem; }
 .casca .hor-cat__descricao { font-size: 0.875rem; color: var(--cor-texto-suave); }
 .casca .hor-cat__acoes { grid-column: 2; grid-row: 1 / span 20; align-self: center; padding-top: 0; border-top: 0; justify-content: flex-end; }
-.casca .hor-cat__grade { grid-column: 1 / -1; border-top-color: var(--cor-linha); }
 
 /* ---------- Selos (pílulas): pequenos e leves ---------- */
 .casca .erp-selo { font-size: 0.75rem; padding: 2px var(--espaco-2); line-height: 1.5; box-shadow: none; border: 0; }
@@ -105,18 +103,17 @@
 .casca .erp-etiqueta { font-size: 0.75rem; }
 
 /* ---------- Abas: controle segmentado (fundo de nata, aba aberta em leite com sombra) ---------- */
-.casca .rapido__abas, .casca .hor-abas__lista, .casca .janela__abas {
+.casca .rapido__abas, .casca .hor-abas__lista {
   gap: 2px; padding: 3px; background: var(--cor-superficie); border: 0; border-radius: 12px; box-shadow: none;
 }
-.casca .rapido__aba, .casca .hor-abas__aba, .casca .janela__aba {
+.casca .rapido__aba, .casca .hor-abas__aba {
   min-height: var(--alvo-controle); padding: 0 var(--espaco-4); border: 0; border-radius: 9px;
   font-size: var(--letra-controle); color: var(--cor-texto-suave);
 }
-.casca .rapido__aba:hover, .casca .hor-abas__aba:hover, .casca .janela__aba:hover { background: color-mix(in srgb, var(--cor-cartao) 60%, transparent); color: var(--cor-texto); }
-.casca .rapido__aba[aria-selected="true"], .casca .hor-abas__aba[aria-selected="true"], .casca .janela__aba[aria-selected="true"] {
+.casca .rapido__aba:hover, .casca .hor-abas__aba:hover { background: color-mix(in srgb, var(--cor-cartao) 60%, transparent); color: var(--cor-texto); }
+.casca .rapido__aba[aria-selected="true"], .casca .hor-abas__aba[aria-selected="true"] {
   background: var(--cor-cartao); color: var(--cor-texto); box-shadow: var(--sombra-cartao);
 }
-.casca .janela__aba[aria-selected="true"] .janela__aba-texto { color: var(--cor-texto-suave); }
 
 /* ---------- Tabelas: cabeçalho em versalete pequeno, linhas finas ---------- */
 .casca .erp-tabela { font-size: 0.875rem; }
@@ -127,12 +124,6 @@
 .casca .erp-tabela td { padding: 9px 10px; border-bottom: 1px solid var(--cor-linha); }
 .casca .erp-tabela tbody tr:hover td { background: color-mix(in srgb, var(--cor-superficie) 45%, transparent); }
 .casca .erp-tabela td { vertical-align: middle; }
-/* Tabela dentro da lista (ex.: Funcionários): o cartão é a lista; a tabela não desenha outro. */
-.casca .balcao-lista .erp-tabela-rolagem { border: 0; border-radius: 0; box-shadow: none; background: none; }
-/* No celular cada linha da tabela já vira um cartão: a lista some como moldura. */
-@media (max-width: 40rem) {
-  .casca .balcao-lista:has(> .erp-tabela-rolagem) { background: none; box-shadow: none; padding: 0; }
-}
 
 /* ---------- Avisos: filete fino, sem moldura ---------- */
 .casca .erp-aviso { border: 0; border-left: 3px solid var(--cor-info); border-radius: var(--raio-controle); font-size: 0.875rem; }
@@ -193,17 +184,6 @@
   .balcao-acoes > .erp-botao { flex: 1 1 auto; }
 }
 
-/* ---------- Lista em um cartão só (como a tabela do protótipo) ----------
- * Grupos (ex.: categorias) viram um subtítulo em versalete dentro do mesmo cartão. */
-.casca .balcao-lista { display: grid; background: var(--cor-cartao); border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao); padding: var(--espaco-2) calc(var(--espaco-4) + 2px) var(--espaco-3); }
-.casca .balcao-lista > .hor-secao { gap: 0; padding: 0; background: transparent; border-radius: 0; box-shadow: none; }
-.casca .balcao-lista > .hor-secao > h2 {
-  padding: var(--espaco-4) var(--espaco-1) var(--espaco-2); font-size: var(--letra-rotulo); letter-spacing: 0.07em; text-transform: uppercase;
-  color: var(--cor-texto-suave); border-bottom: 1px solid var(--cor-linha);
-}
-.casca .balcao-lista > .hor-secao > .hor-secao__intro { padding: var(--espaco-2) var(--espaco-1) 0; font-size: 0.8125rem; }
-.casca .balcao-lista > .hor-secao > .hor-vazio { margin: var(--espaco-2) 0; }
-
 /* Ações da linha: discretas (texto), para a lista não ficar cheia de botões. */
 .casca .hor-cat__acoes { gap: 2px; }
 .casca .hor-cat__acoes > .erp-botao--secundario { background: transparent; box-shadow: none; color: var(--cor-texto-suave); padding: 0 var(--espaco-3); }
@@ -216,7 +196,6 @@
 @media (max-width: 40rem) {
   .casca .casca__conteudo { padding: var(--espaco-4) var(--espaco-4) calc(var(--espaco-6) + env(safe-area-inset-bottom)); }
   .casca:has(.barra) .casca__conteudo { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
-  .casca .balcao-lista { padding-inline: var(--espaco-3); }
 }
 
 /* ---------- Topo: nome da tela, aplicativo · pessoa e o cargo em pílula; relógio à direita ---------- */
@@ -261,14 +240,40 @@
 .casca .casca__recusa p { color: var(--cor-texto-suave); font-size: 0.9375rem; }
 .casca .casca__recusa-voltar { justify-self: start; }
 
-/* Cabeçalho de colunas da lista (versalete pequeno), como o da tabela do protótipo. */
-.balcao-lista__cab {
-  display: flex; gap: var(--espaco-3); padding: var(--espaco-2) var(--espaco-1); font-size: var(--letra-rotulo);
-  letter-spacing: 0.07em; text-transform: uppercase; font-weight: var(--peso-forte); color: var(--cor-texto-suave);
+/* ---------- Aviso rápido, com Desfazer (AvisoComDesfazer.tsx) ----------
+ * Aqui, e não no estilo de uma tela, porque telas de várias áreas o usam: em Comunicados, aberta direto, ele saía sem estilo
+ * no fim da página. */
+.emb-toast__regiao { position: fixed; left: 0; right: 0; bottom: var(--espaco-4); z-index: 30; display: flex; justify-content: center; padding: 0 var(--espaco-4); pointer-events: none; }
+.emb-toast {
+  pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); width: min(34rem, 100%);
+  padding: var(--espaco-3) var(--espaco-3) var(--espaco-3) var(--espaco-4); background: var(--cor-cartao); color: var(--cor-texto);
+  border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-sucesso); border-radius: var(--raio); box-shadow: var(--sombra-3);
+  animation: emb-subir 0.2s ease-out;
 }
-.balcao-lista__cab > :first-child { flex: 1; }
-@media (max-width: 40rem) { .balcao-lista__cab { display: none; } }
-
+.emb-toast > .erp-icone { color: var(--cor-sucesso); }
+.emb-toast--perigo { border-left-color: var(--cor-perigo); }
+.emb-toast--perigo > .erp-icone { color: var(--cor-perigo); }
+.emb-toast__texto { flex: 1 1 12rem; font-weight: var(--peso-forte); overflow-wrap: anywhere; }
+/* "Desfazer" e o fechar do aviso rápido: botões claros, sem borda grossa nem letra laranja (conferência final). */
+.emb-toast__botao, .emb-toast__fechar {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); min-height: 44px; min-width: 44px;
+  padding: 0 var(--espaco-3); background: var(--cor-superficie); border: 0; border-radius: var(--raio-controle, 10px);
+  color: var(--cor-texto); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
+  transition: background-color var(--transicao);
+}
+.emb-toast__botao:hover { background: var(--cor-superficie-forte, var(--cor-superficie)); }
+.emb-toast__botao:focus-visible, .emb-toast__fechar:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.emb-toast__fechar { background: transparent; color: var(--cor-texto-suave); padding: 0; }
+.emb-toast__fechar:hover { background: var(--cor-superficie); }
+@media (min-width: 64rem) {
+  .emb-toast__regiao { justify-content: flex-end; padding-right: var(--espaco-5); }
+  .emb-toast { width: min(26rem, 100%); }
+}
+@keyframes emb-subir {
+  from { transform: translateY(1rem); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .emb-toast { animation: none; } }
 /* Aviso rápido ("Desfazer"): embaixo, no meio da tela, para não cobrir as ações das linhas (à direita). */
 .casca .emb-toast__regiao { justify-content: center; padding-right: var(--espaco-4); }
 .casca .emb-toast { border: 0; border-left: 3px solid var(--cor-sucesso); border-radius: var(--raio-controle); box-shadow: var(--sombra-3); font-size: 0.875rem; }
@@ -288,25 +293,3 @@
   html:has(.barra) { scroll-padding-bottom: 120px; }
 }
 
-/* Itens (ItemDeLista) dentro da lista viram linhas, como no protótipo (ex.: Ingredientes). */
-.casca .balcao-lista > .lista-simples > li { margin: 0; border-bottom: 1px solid var(--cor-linha); }
-.casca .balcao-lista > .lista-simples > li:last-child { border-bottom: 0; }
-.casca .balcao-lista .erp-item { gap: var(--espaco-2); padding: var(--espaco-3) 0; background: none; border: 0; border-radius: 0; box-shadow: none; }
-.casca .balcao-lista .erp-item__titulo { font-family: inherit; font-size: 0.9375rem; }
-.casca .balcao-lista .erp-item__cabeca { justify-content: flex-start; }
-.casca .balcao-lista .erp-item__corpo { gap: var(--espaco-2); padding-top: 0; border-top: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
-.casca .balcao-lista .erp-item__acoes { padding-top: 0; border-top: 0; }
-@media (min-width: 64rem) {
-  .casca .balcao-lista .erp-item { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--espaco-4); }
-  .casca .balcao-lista .erp-item > :not(.erp-item__acoes) { grid-column: 1; }
-  .casca .balcao-lista .erp-item__acoes { grid-column: 2; grid-row: 1 / span 2; }
-}
-/* Resumo dentro da linha: dados numa linha só, rótulos e título da seção só para o leitor de tela. */
-.casca .balcao-lista .erp-ficha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-4); }
-.casca .balcao-lista .erp-dado { display: flex; align-items: center; gap: var(--espaco-1); }
-.casca .balcao-lista .erp-dado__valor { font-weight: 400; }
-.casca .balcao-lista .erp-dado__rotulo,
-.casca .balcao-lista .erp-secao__titulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.casca .balcao-lista .erp-secao { gap: 0; margin: 0; padding: 0; border: 0; }
-.casca .balcao-lista .erp-item__acoes { flex-wrap: wrap; }
-.casca .balcao-lista .erp-item__acoes > * { flex: 0 0 auto; width: auto; }

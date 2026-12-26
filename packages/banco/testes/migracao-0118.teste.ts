@@ -7,21 +7,13 @@
  * As travas "de antes" vêm de um SEGUNDO banco, que nunca recebeu a 0118 (revisão do PR 430, B2): comparar a volta com o
  * banco depois da própria volta não pegaria um erro no arquivo de volta.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { listarMigracoes, migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { listarMigracoes, migrar, reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const URL_TESTE = urlDoBancoDeTeste();
-const URL = (() => {
-  const u = new globalThis.URL(URL_TESTE);
-  u.pathname = "/" + decodeURIComponent(u.pathname.slice(1)).replace(/_teste$/, "") + "_m0118_teste";
-  return u.href;
-})();
-const calado = () => undefined;
-let c: pg.Client;
-const depois: string[] = [];
+const { URL, c, q, idaSoDela: ida } = bancoDaMigracao("0118");
 
-const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 /** As travas de um banco que nunca recebeu a 0118 (nem as de depois): o executor de verdade, com elas marcadas como feitas. */
 let semA0118: Awaited<ReturnType<typeof travas>>;
 const URL_REF = (() => {
@@ -42,18 +34,6 @@ async function comoAdmin(fn: (a: pg.Client) => Promise<void>) {
 }
 
 beforeAll(async () => {
-  const base = new pg.Client({ connectionString: URL_TESTE });
-  await base.connect();
-  try {
-    await base.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN CREATE ROLE erp_totem NOLOGIN; END IF;
-    END $$`);
-  } finally {
-    await base.end();
-  }
   // O banco de referência: as migrações até a de antes da 0118, pelo executor (a 0118 e as de depois marcadas como feitas).
   const nomeRef = decodeURIComponent(new globalThis.URL(URL_REF).pathname.slice(1));
   await comoAdmin(async (a) => {
@@ -71,40 +51,14 @@ beforeAll(async () => {
     await ref.end();
     await comoAdmin((a) => a.query(`DROP DATABASE IF EXISTS "${nomeRef}" WITH (FORCE)`).then(() => undefined));
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0118"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0118").toBe(true);
-    depois.push(v!);
-  }
-  c = new pg.Client({ connectionString: URL });
-  await c.connect();
 }, 120_000);
-
-afterAll(async () => {
-  await c?.end();
-  const admin = new globalThis.URL(URL);
-  const nome = decodeURIComponent(admin.pathname.slice(1));
-  admin.pathname = "/postgres";
-  const a = new pg.Client({ connectionString: admin.href });
-  await a.connect();
-  try {
-    await a.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
-  } finally {
-    await a.end();
-  }
-});
-
-const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0118", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
-};
 
 const TRAVAS = ["usuario_matricula_guardar()", "usuario_tecnico_guardar()", "usuario_tecnico_sem_pessoa()"];
 const FUNCOES = ["totem_pareamento_tentar(text, text, text)", "totem_pareamento_usar(bigint, text)", "totem_do_token(text)", "totem_acesso_recusado(text, integer, text)"];
 const TABELAS = ["totem", "totem_codigo", "totem_tentativa"];
 
 /** As travas do autor técnico (0081): o texto das funções, com dono e permissões, e as duas regras da tabela de usuários. */
-async function travas(cliente: pg.Client = c) {
+async function travas(cliente: Pick<pg.Client, "query"> = c) {
   const r = async <T extends pg.QueryResultRow>(texto: string, valores: unknown[] = []) => (await cliente.query<T>(texto, valores)).rows;
   return {
     funcoes: await r<{ d: string; acl: string | null; definer: boolean }>(

@@ -369,3 +369,33 @@ describe("o Programador de teste e a quarentena (revisão do PR 389)", () => {
     expect(await conferirSenha(await hash(), SENHA)).toBe(true);
   });
 });
+
+describe("o contador de teste não fica junto com outro cargo (decisão 0041, item 9; revisão do PR 504, B3)", () => {
+  const cargosDe = async (id: number) =>
+    (await sql<{ c: string }>`SELECT perfil_codigo AS c FROM usuario_perfil WHERE usuario_id = ${id} AND removido_em IS NULL ORDER BY perfil_codigo`.execute(db)).rows.map((x) => x.c);
+  /** Troca, direto no banco, todos os cargos vigentes da pessoa por um só (o histórico fica). */
+  const soComOCargo = async (id: number, cargo: string) => {
+    await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${id} WHERE usuario_id = ${id} AND removido_em IS NULL`.execute(db);
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) SELECT ${id}, ${cargo}, min(id), ${id} FROM unidade`.execute(db);
+  };
+
+  it("teste.contador com outro cargo não ganha o de contador, e teste.atendente que é contador não ganha o de atendente: os dois pulados, nada gravado", async () => {
+    const contador = await idDe("teste.contador");
+    const atendente = await idDe("teste.atendente");
+    await soComOCargo(contador, "caixa");
+    await soComOCargo(atendente, "contador");
+    const r = await prepararPessoasDeTeste(db, SENHA, HOMOLOGACAO);
+    const por = new Map(r.pessoas.map((p) => [p.login, p]));
+    expect(por.get("teste.contador")!.situacao).toBe("pulado");
+    expect(situacaoEscrita(por.get("teste.contador")!)).toMatch(/NÃO MEXIDO: já tem outro cargo, e o cargo de contador não fica junto com outro cargo/);
+    expect(por.get("teste.atendente")!.situacao).toBe("pulado");
+    expect(situacaoEscrita(por.get("teste.atendente")!)).toMatch(/NÃO MEXIDO: tem o cargo de contador, e o cargo de contador não fica junto com outro cargo/);
+    expect(await cargosDe(contador)).toEqual(["caixa"]);
+    expect(await cargosDe(atendente)).toEqual(["contador"]);
+    // Acertado pela tela (aqui, direto no banco), o comando volta a cuidar das duas pessoas.
+    await soComOCargo(contador, "contador");
+    await soComOCargo(atendente, "atendente");
+    const r2 = await prepararPessoasDeTeste(db, SENHA, HOMOLOGACAO);
+    for (const login of ["teste.contador", "teste.atendente"]) expect(r2.pessoas.find((p) => p.login === login)!.situacao, login).not.toBe("pulado");
+  });
+});

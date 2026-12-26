@@ -17,6 +17,7 @@ import { AREAS_ESTOQUE, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque } from "./estoque";
 import { acaoDaArea, estimarValor, q4, q4DoBanco, QUANTIDADE_MAXIMA, textoQ4, type CustoPorQuantidade } from "./estoque-comum";
+import { area, data, MSG_UM_ITEM, referencia, somarDias, textoLivre, umItem, validar, type Referencia } from "./estoque-esquemas";
 import {
   AVISOS_DO_GUARDADO,
   avaliarReposicao,
@@ -26,28 +27,12 @@ import {
   type SituacaoDeReposicao,
 } from "./estoque-reposicao-estado";
 import { Fracao } from "./fichas-comum";
+import { FUSO_DA_LOJA } from "./fuso-da-loja";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 import { respostaDaReposicao, type ItemDaReposicao, type Reposicao } from "./reposicao-comum";
 
 const { garantirItens, travarItens, exigirAreas, exigirAlgumaArea, quantidadeNaBase, areasPadrao, hoje } = motorDoEstoque;
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const p = esquema.safeParse(dados);
-  if (!p.success) throw new ErroDeRegra("dados_invalidos", p.error.issues.map((i) => i.message).join(" "));
-  return p.data;
-}
-
-const MAIOR_ID = 2_147_483_647;
-const id = (msg: string) => z.number({ error: msg }).int(msg).positive(msg).max(MAIOR_ID, msg);
-const area = z.enum(AREAS_ESTOQUE, { error: "Área de estoque inválida." });
-const referencia = {
-  ingredienteId: id("Ingrediente não encontrado.").optional(),
-  preparoId: id("Preparo não encontrado.").optional(),
-};
-type Referencia = { ingredienteId?: number; preparoId?: number };
-const umItem = (r: Referencia) => (r.ingredienteId === undefined) !== (r.preparoId === undefined);
-const MSG_UM_ITEM = "Escolha um ingrediente ou um preparo.";
 
 /** Quantidade de uma linha: zero ou mais, até 4 casas; nulo (ou ausente) = sem esta linha. */
 const valorDaLinha = (rotulo: string) =>
@@ -76,13 +61,7 @@ const esquemaLinhas = z
       /** Unidade em que as linhas foram informadas (sem ela, a do estoque). */
       unidade: z.string({ error: "Unidade em formato inválido." }).trim().min(1, "Unidade em formato inválido.").max(40, "Unidade em formato inválido.").optional(),
       avisoGuardado: z.enum(AVISOS_DO_GUARDADO, { error: "Aviso do guardado: urgente, normal ou desligado." }).optional(),
-      observacao: z
-        .string({ error: "Observação em formato inválido." })
-        .trim()
-        .max(500, "Observação com no máximo 500 letras.")
-        .refine((v) => !/[^\P{Cc}\n\r\t]/u.test(v), "Observação com caractere inválido.")
-        .transform((v) => (v === "" ? null : v))
-        .optional(),
+      observacao: textoLivre("Observação", 500).optional(),
     },
     { error: "Linhas em formato inválido." },
   )
@@ -422,7 +401,7 @@ export async function reavaliarReposicao(db: Banco, opcoes: { agora?: Date } = {
   const dia = (
     await sql<{ d: string }>`
       SELECT to_char(CASE WHEN ${agora}::timestamptz IS NULL THEN hoje_na_loja()
-        ELSE (${agora}::timestamptz AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date END, 'YYYY-MM-DD') AS d`.execute(db)
+        ELSE (${agora}::timestamptz AT TIME ZONE ${FUSO_DA_LOJA})::date END, 'YYYY-MM-DD') AS d`.execute(db)
   ).rows[0]!.d;
   // Lote com saldo livre que venceu depois da última avaliação (ou item ainda sem estado na área
   // dele ou numa área com linha). O resto não muda com o dia.
@@ -485,7 +464,7 @@ const esquemaSugestao = z
       /** Quantos dias de consumo olhar (até `ate`, inclusive). */
       dias: z.number({ error: "Dias: um número inteiro." }).int("Dias: um número inteiro.").min(1, "Dias: de 1 a 365.").max(365, "Dias: de 1 a 365.").optional(),
       /** Último dia do período (AAAA-MM-DD); sem ele, hoje. */
-      ate: z.iso.date({ error: "Data em formato inválido (use AAAA-MM-DD)." }).optional(),
+      ate: data.optional(),
       /** Prazo de entrega, se o cadastro do fornecedor não tiver. */
       prazoDias: z.number({ error: "Prazo: um número inteiro de dias." }).int("Prazo: um número inteiro de dias.").min(0, "Prazo: de 0 a 90 dias.").max(90, "Prazo: de 0 a 90 dias.").optional(),
       folgaDias: z.number({ error: "Folga: um número inteiro de dias." }).int("Folga: um número inteiro de dias.").min(0, "Folga: de 0 a 90 dias.").max(90, "Folga: de 0 a 90 dias.").optional(),
@@ -598,7 +577,7 @@ async function consumoELivre(db: Banco, pares: readonly { itemId: number; area: 
       JOIN estoque_movimento m ON m.id = l.movimento_id
       LEFT JOIN estoque_movimento o ON o.id = m.estorno_de
       WHERE (m.tipo IN ('consumo', 'producao', 'devolucao') OR (m.tipo = 'estorno' AND o.tipo IN ('consumo', 'producao')))
-        AND (m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date BETWEEN ${de}::date AND ${ate}::date
+        AND (m.criado_em AT TIME ZONE ${FUSO_DA_LOJA})::date BETWEEN ${de}::date AND ${ate}::date
       GROUP BY l.item_id, l.area, m.id, m.tipo
     ),
     consumo AS (
@@ -616,9 +595,4 @@ async function consumoELivre(db: Banco, pares: readonly { itemId: number; area: 
     r.set(`${x.item_id}:${x.area}`, { consumo: c < 0n ? 0n : c, total: q4DoBanco(x.total) });
   }
   return r;
-}
-
-function somarDias(dia: string, n: number): string {
-  const [a, m, d] = dia.split("-").map(Number);
-  return new Date(Date.UTC(a!, m! - 1, d! + n)).toISOString().slice(0, 10);
 }

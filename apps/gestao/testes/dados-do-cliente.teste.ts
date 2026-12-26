@@ -24,6 +24,7 @@ import {
   VERSAO_DO_ACEITE,
 } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
+import { anotarConvenios } from "../../../packages/dominio/testes/apoio-convenios";
 import * as r from "../src/servidor/rotas";
 
 const BASE = "http://gestao.teste";
@@ -56,6 +57,8 @@ async function entrarComo(login: string): Promise<string> {
   return cookie;
 }
 
+/** Desliga os convênios que o teste criou (apoio-convenios). */
+let desligarConvenios: () => Promise<void>;
 beforeAll(async () => {
   db = criarBanco(urlDoBancoDeTeste(), 5);
   r.usarBanco(() => db);
@@ -67,6 +70,7 @@ beforeAll(async () => {
   // O endereço guardado num bairro da área de entrega, e um pedido de vínculo com um convênio (a gestão vê esse pedido).
   const gerente = await atorDoCargo(db, "gerente_geral");
   const dono = await atorDoCargo(db, "dono");
+  desligarConvenios = await anotarConvenios(db, dono);
   const v = await salvarBairroDaLojaOnline(db, gerente, { nome: `Bairro Gestão ${s}`, taxaCentavos: 500, minutosEntrega: 10 });
   const bairroId = v.bairros.find((b) => b.nome === `Bairro Gestão ${s}`)!.id;
   await guardarNaContaDoCliente(db, e.segredo, { endereco: { bairroId, rua: RUA, numero: "10" } });
@@ -76,7 +80,10 @@ beforeAll(async () => {
   await salvarPessoaDoConvenio(db, dono, { convenioId: convenio.id, nome: `Pessoa da Lista ${s}`, codigo: `GES${s}` });
   await ligarContaAoConvenio(db, e.segredo, { codigo: `GES${s}` });
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  await desligarConvenios();
+  await db.destroy();
+});
 
 /** Todas as leituras da gestão: as rotas exportadas que começam com "ver" (GET). */
 const LEITURAS = Object.entries(r).filter(([nome, f]) => /^ver[A-Z]/.test(nome) && typeof f === "function") as [string, (req: Request, ctx?: unknown) => Promise<Response>][];

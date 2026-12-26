@@ -44,7 +44,10 @@ import {
   type Produto,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+import { anotarConvenios } from "./apoio-convenios";
 
+/** Desliga os convênios que o teste criou (apoio-convenios). */
+let desligarConvenios: () => Promise<void>;
 let db: Banco;
 /** A loja pública no papel restrito dela (erp_loja): o "Pagar" e as provas do revisor rodam com o que ela pode fazer. */
 let loja: Banco;
@@ -85,6 +88,7 @@ beforeAll(async () => {
   await abrirSempre(db);
   socio = await atorDoCargo(db, "gerente_geral");
   dono = await atorDoCargo(db, "dono");
+  desligarConvenios = await anotarConvenios(db, dono);
   almoco = (await salvarCategoria(db, socio, { nome: `Almoço Preço ${s}` })).id;
   bebidas = (await salvarCategoria(db, socio, { nome: `Bebidas Preço ${s}` })).id;
   chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Preço ${s}`, area: "cozinha" })).id;
@@ -144,6 +148,7 @@ beforeAll(async () => {
   });
 });
 afterEach(async () => {
+  await desligarConvenios();
   expect(await conferirEstoque(db)).toEqual([]);
 });
 afterAll(async () => {

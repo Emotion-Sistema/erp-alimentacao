@@ -5,11 +5,8 @@
 .est-tela { gap: var(--espaco-4); }
 .est-painel { display: grid; gap: var(--espaco-4); min-width: 0; }
 .est-painel > * { min-width: 0; margin: 0; }
-.est-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--espaco-3); align-items: start; }
 
 /* ---------- cartões dos itens ---------- */
-.est-itens { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: var(--espaco-3); }
-.est-item { min-width: 0; }
 .est-item__botao {
   display: grid; gap: var(--espaco-2); width: 100%; min-height: var(--alvo-toque); text-align: left; cursor: pointer; font: inherit; color: var(--cor-texto);
   padding: var(--espaco-3) var(--espaco-4); background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-primaria);
@@ -72,30 +69,8 @@
   .est-acoes > *, .est-mov__desfazer { width: 100%; }
 }
 
-/* Visual Balcão (decisão 0028): itens em linhas dentro de um cartão só, como no protótipo. */
-.casca .balcao-lista .est-itens { grid-template-columns: 1fr; gap: 0; }
-.casca .balcao-lista .est-item + .est-item { border-top: 1px solid var(--cor-linha); }
-.casca .balcao-lista .est-item__botao { border: 0; border-radius: var(--raio-controle); box-shadow: none; background: none; padding: var(--espaco-3) var(--espaco-2); }
-.casca .balcao-lista .est-item__botao:hover { background: var(--cor-superficie); }
-.casca .balcao-lista .est-item__nome,
-.casca .balcao-lista .est-item__livre { font-size: 0.9375rem; }
-@media (min-width: 64rem) {
-  .casca .balcao-lista .est-item__botao { grid-template-columns: minmax(12rem, 1.2fr) minmax(0, 1fr) auto; align-items: center; column-gap: var(--espaco-4); }
-  .casca .balcao-lista .est-item__rodape { grid-column: 1 / -1; }
-}
-
 /* Linhas de reposição (E10): subtítulo das mudanças dentro do bloco. */
 .est-linhas__subtitulo { margin: 0; font-size: var(--texto-pequeno); font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
-
-/* Para repor (compras, E10): quanto comprar à direita, em destaque discreto. */
-.est-repor__apoio { font-size: var(--texto-pequeno); color: var(--cor-texto-suave); }
-.est-repor__comprar { font-variant-numeric: tabular-nums; text-align: right; }
-/* Três linhas à esquerda (nome, números, fornecedor): o "Comprar" fica no meio delas, à direita. */
-.casca .hor-cat.est-repor > .hor-cat__acoes { grid-row: 1 / span 3; }
-@media (max-width: 40rem) {
-  .est-repor__comprar { text-align: left; }
-  .casca .hor-cat.est-repor > .hor-cat__acoes { grid-row: auto; }
-}
 
 /* ---------- etiqueta do lote (ideia nº 16) ----------
  * "Escreva na etiqueta": faixa de destaque (Creme Dourado com a letra dele), uma linha por lote, em

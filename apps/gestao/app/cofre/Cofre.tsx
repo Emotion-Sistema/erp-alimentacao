@@ -23,31 +23,24 @@ import {
   BotaoColunas,
   BuscaDaLista,
   CartoesDaLista,
+  conferirColunasEOrdem,
   EstadoDaLista,
   ordenarLinhas,
   TabelaPadrao,
+  semAcento,
   usarCelular,
   usarPreferenciaDaLista,
   type ColunaDaLista,
-  type Ordem,
+  type ColunasEOrdem,
 } from "../lista-padrao";
 
 type Visao = "para_recontar" | "todos";
 const ID_DA_LISTA = "lista-do-cofre";
 
 /** Colunas e ordem neste aparelho, por pessoa. A visão não: a tela sempre abre em "Para recontar". */
-type Preferencias = { escondidas: string[]; ordem: Ordem };
-const PADRAO: Preferencias = { escondidas: ["recontou"], ordem: null };
-function validarPreferencias(v: unknown): Preferencias | null {
-  if (!v || typeof v !== "object") return null;
-  const x = v as Partial<Preferencias>;
-  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
-  const o = x.ordem as Ordem;
-  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
-  return { escondidas, ordem };
-}
+const PADRAO: ColunasEOrdem = { escondidas: ["recontou"], ordem: null };
+const validarPreferencias = (v: unknown) => conferirColunasEOrdem(v, PADRAO.escondidas);
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const origemDe = (e: EnvelopeDoCofre) => (e.origem === "sangria" ? "Sangria" : "Fechamento");
 
 export function Cofre({ podeRecontar, usuarioId }: { podeRecontar: boolean; usuarioId: number }) {
@@ -58,7 +51,7 @@ export function Cofre({ podeRecontar, usuarioId }: { podeRecontar: boolean; usua
   const [busca, setBusca] = useState("");
   const [aberto, setAberto] = useState<EnvelopeDoCofre | null>(null);
   const [ok, setOk] = useState("");
-  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`cofre.${usuarioId}`, PADRAO, validarPreferencias);
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`cofre.${usuarioId}`, PADRAO, validarPreferencias);
   const celular = usarCelular();
 
   const carregar = useCallback(async (vivo: () => boolean = () => true) => {

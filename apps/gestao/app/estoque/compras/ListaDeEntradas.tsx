@@ -25,10 +25,12 @@ import {
   EstadoDaLista,
   ordenarLinhas,
   TabelaPadrao,
+  semAcento,
   usarCelular,
   usarPreferenciaDaLista,
+  validadorDePreferencias,
   type ColunaDaLista,
-  type Ordem,
+  type PreferenciasDaLista,
 } from "../../lista-padrao";
 import { consulta, dia, novaChave, qtd, reais } from "../comum";
 import type { ContextoDoEstoque } from "../contexto";
@@ -40,19 +42,9 @@ const POR_VEZ = 20;
 const ID_DA_LISTA = "lista-de-entradas";
 
 type Visao = "todas" | "estimadas";
-type Preferencias = { visao: Visao; escondidas: string[]; ordem: Ordem };
-const PADRAO: Preferencias = { visao: "todas", escondidas: ["autor"], ordem: null };
-function validarPreferencias(v: unknown): Preferencias | null {
-  if (!v || typeof v !== "object") return null;
-  const x = v as Partial<Preferencias>;
-  const visao = x.visao === "estimadas" ? "estimadas" : "todas";
-  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
-  const o = x.ordem as Ordem;
-  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
-  return { visao, escondidas, ordem };
-}
+const PADRAO: PreferenciasDaLista<Visao> = { visao: "todas", escondidas: ["autor"], ordem: null };
+const validarPreferencias = validadorDePreferencias(["todas", "estimadas"], PADRAO);
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const tipoDe = (e: EntradaDaLista) => (e.tipo === "saldo_inicial" ? T.saldoInicial : T.compra);
 /** "Tomate, Alface e mais 2" (os nomes dos itens da entrada). */
 function resumoDosItens(e: EntradaDaLista): string {
@@ -75,7 +67,7 @@ export function ListaDeEntradas({ contexto, usuarioId, versao }: { contexto: Con
   const [tipo, setTipo] = useState("");
   const [fornecedor, setFornecedor] = useState("");
   const [aberta, setAberta] = useState<string | null>(null);
-  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`entradas.${usuarioId}`, PADRAO, validarPreferencias);
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`entradas.${usuarioId}`, PADRAO, validarPreferencias);
   const celular = usarCelular();
   const soEstimadas = prefs.visao === "estimadas";
 

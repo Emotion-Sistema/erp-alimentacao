@@ -52,6 +52,7 @@ import {
 import { pode } from "./permissoes";
 import { resultadoDaSorveteria } from "./sorveteria-leitura";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./financeiro-comum";
 
@@ -60,12 +61,6 @@ const CONSUMIDOR = "financeiro";
 /** Erros seguidos de um evento antes de desistir e alertar. */
 export const FALHAS_DO_FINANCEIRO_NO_MAXIMO = 5;
 const LOTE = 200;
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 const chaveDaLinha = (l: Pick<LinhaDoLancamento, "competencia" | "tipo" | "forma" | "bandeira" | "canal">) => [l.competencia, l.tipo, l.forma, l.bandeira ?? "", l.canal ?? ""].join("|");
 
@@ -504,7 +499,10 @@ export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: u
       SELECT cs.id, cs.fechada_em, t.nome AS terminal, un.fuso_horario AS fuso
       FROM caixa_sessao cs JOIN caixa_terminal t ON t.id = cs.terminal_id JOIN unidade un ON un.id = cs.unidade_id
       WHERE cs.unidade_id = ${quem.unidadeId}
-        AND EXISTS (SELECT 1 FROM fin_lancamento l WHERE l.origem_tipo = 'caixa_fechamento' AND l.origem_id = cs.id::text)
+        -- Só os fechamentos lançados que têm linha no período (o dia da linha é a mesma conta do dia daqui): sem isto, um dia
+        -- só lia os pagamentos de todos os caixas da história.
+        AND EXISTS (SELECT 1 FROM fin_lancamento l JOIN fin_lancamento_linha li ON li.lancamento_id = l.id
+                    WHERE l.origem_tipo = 'caixa_fechamento' AND l.origem_id = cs.id::text AND li.competencia BETWEEN ${de}::date AND ${ate}::date)
         ${d.sessaoId ? sql`AND cs.id = ${d.sessaoId}` : sql``}
     ), itens AS (
       SELECT 'venda' AS tipo, p.em, s.id AS sessao_id, s.terminal, s.fuso, p.pedido_id, NULL::text AS funcionario, p.forma, p.bandeira,

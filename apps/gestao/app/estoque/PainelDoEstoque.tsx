@@ -35,8 +35,9 @@ import {
   TabelaPadrao,
   usarCelular,
   usarPreferenciaDaLista,
+  validadorDePreferencias,
   type ColunaDaLista,
-  type Ordem,
+  type PreferenciasDaLista,
 } from "../lista-padrao";
 import { Abas } from "./Abas";
 import { consulta, custoMedio, podeTentarDeNovo, dia, hojeNaLoja, leiturasDaBusca, q4, qtd, reais, somarDias, textoQ4 } from "./comum";
@@ -92,17 +93,8 @@ export const chaveDoItem = (i: Pick<ItemDoPainel, "ingredienteId" | "preparoId">
 
 type VisaoDoEstoque = "todos" | "repor" | "vence";
 const VISOES: VisaoDoEstoque[] = ["todos", "repor", "vence"];
-type Preferencias = { visao: VisaoDoEstoque; escondidas: string[]; ordem: Ordem };
-const PADRAO: Preferencias = { visao: "todos", escondidas: ["bloqueado", "vencido", "aReceber", "custoMedio"], ordem: null };
-function validarPreferencias(v: unknown): Preferencias | null {
-  if (!v || typeof v !== "object") return null;
-  const x = v as Partial<Preferencias>;
-  const visao = VISOES.includes(x.visao as VisaoDoEstoque) ? (x.visao as VisaoDoEstoque) : "todos";
-  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
-  const o = x.ordem as Ordem;
-  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
-  return { visao, escondidas, ordem };
-}
+const PADRAO: PreferenciasDaLista<VisaoDoEstoque> = { visao: "todos", escondidas: ["bloqueado", "vencido", "aReceber", "custoMedio"], ordem: null };
+const validarPreferencias = validadorDePreferencias(VISOES, PADRAO);
 
 export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: { contexto: ContextoDoEstoque; areasDaPagina: readonly string[]; titulo: string; usuarioId: number }) {
   const minhas = useMemo(() => contexto.areas.filter((a) => areasDaPagina.includes(a.valor)), [contexto.areas, areasDaPagina]);
@@ -115,8 +107,8 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
   const [busca, setBusca] = useState("");
   const [area, setArea] = useState("");
   // Na cozinha (uma área só) a coluna Área começa escondida; no salão (bebidas, cafeteria e sorvete), à vista.
-  const padrao = useMemo<Preferencias>(() => ({ ...PADRAO, escondidas: areasDaPagina.length <= 1 ? [...PADRAO.escondidas, "area"] : PADRAO.escondidas }), [areasDaPagina]);
-  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`estoque.${areasDaPagina.join("-")}.${usuarioId}`, padrao, validarPreferencias);
+  const padrao = useMemo<PreferenciasDaLista<VisaoDoEstoque>>(() => ({ ...PADRAO, escondidas: areasDaPagina.length <= 1 ? [...PADRAO.escondidas, "area"] : PADRAO.escondidas }), [areasDaPagina]);
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`estoque.${areasDaPagina.join("-")}.${usuarioId}`, padrao, validarPreferencias);
   const celular = usarCelular();
   const [aberto, setAberto] = useState<string | null>(null);
   /** Lote achado pela etiqueta (marcado na gaveta). */

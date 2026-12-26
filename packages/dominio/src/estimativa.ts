@@ -43,10 +43,11 @@ import {
 export type { CapacidadesPorTurno, FilaAgora, RelatorioDosTempos } from "./estimativa-comum";
 import { pode, type Acao } from "./permissoes";
 import type { FilaDaTela } from "./producao-comum";
-import { calcularPrecoDoItem } from "./preco-do-item";
+import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
 import { JANELA_HORAS } from "./producao-entrega";
-import { itensDaUnidade, nomesDasMesas, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
+import { itensDaUnidade, nomesDasMesas, nomesParaTextoGravado, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./estimativa-comum";
 
@@ -65,12 +66,6 @@ export const PROMETIDO_ATE_S = 180;
 export const PIORAS_POR_RODADA = 3;
 /** Fila longa: no máximo um aviso por área a cada 30 minutos. */
 export const FILA_ALERTA_A_CADA_MIN = 30;
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
 
 async function exigirUma(db: Banco, ator: Ator | null, acoes: Acao[], alvo: { tipo: string; id?: number }): Promise<Ator & { unidadeId: number }> {
   const acao = acoes.find((a) => pode(ator?.cargoAtivo, a)) ?? acoes[0]!;
@@ -290,27 +285,32 @@ export function filaNoCenario(c: Cenario): FilaAgora {
 }
 
 
-/** As unidades da rodada aberta do pedido (o combo, cada parte no seu tipo). */
-async function unidadesDaRodadaAberta(db: Banco, pedidoId: number, canal: "loja" | "delivery", unidadeId: number): Promise<UnidadeDoPedido[]> {
+/** O preço já calculado de cada item da rodada aberta (o erro, no item recusado), pelo id do item. */
+type PrecosProntos = ReadonlyMap<number, PrecoCalculado | ErroDeRegra>;
+
+/**
+ * As unidades da rodada aberta do pedido (o combo, cada parte no seu tipo). `precos`: os que quem chama já calculou (a
+ * comanda); o item que não estiver ali é calculado aqui.
+ */
+async function unidadesDaRodadaAberta(db: Banco, pedidoId: number, canal: "loja" | "delivery", unidadeId: number, precos: PrecosProntos = new Map()): Promise<UnidadeDoPedido[]> {
   const itens = (
-    await sql<{ produto_id: number; quantidade: number; escolha: Record<string, unknown>; cancelados: number }>`
-      SELECT i.produto_id, i.quantidade, i.escolha,
+    await sql<{ id: number; produto_id: number; quantidade: number; escolha: Record<string, unknown>; cancelados: number }>`
+      SELECT i.id, i.produto_id, i.quantidade, i.escolha,
         coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)::int AS cancelados
       FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
       WHERE r.pedido_id = ${pedidoId} AND r.estado <> 'enviada' AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
+  const faltam = itens.filter((i) => !precos.has(i.id));
+  const calculados = await calcularPrecosDosItens(db, canal, faltam.map((i) => ({ produtoId: i.produto_id, escolha: i.escolha })));
+  const todos = new Map([...precos, ...faltam.map((i, k) => [i.id, calculados[k]!] as const)]);
   const partes: { produtoId: number; quantidade: number }[] = [];
   for (const i of itens) {
     const q = i.quantidade - i.cancelados;
-    if (q <= 0) continue;
-    try {
-      const preco = await calcularPrecoDoItem(db, i.produto_id, canal, i.escolha);
-      if (preco.combo.length) for (const c of preco.combo) partes.push({ produtoId: c.produtoId, quantidade: q });
-      else partes.push({ produtoId: i.produto_id, quantidade: q });
-    } catch (e) {
-      // Item que não dá para enviar agora (fora de venda, escolha que mudou): não entra na previsão.
-      if (!(e instanceof ErroDeRegra)) throw e;
-    }
+    const preco = todos.get(i.id)!;
+    // Item que não dá para enviar agora (fora de venda, escolha que mudou): não entra na previsão.
+    if (q <= 0 || preco instanceof ErroDeRegra) continue;
+    if (preco.combo.length) for (const c of preco.combo) partes.push({ produtoId: c.produtoId, quantidade: q });
+    else partes.push({ produtoId: i.produto_id, quantidade: q });
   }
   return unidadesDasPartes(db, unidadeId, partes);
 }
@@ -348,7 +348,7 @@ export type EstimativasDoPedido = {
 };
 
 /** As estimativas de um pedido. Sem conferir permissão: quem chama já conferiu (comanda, página da mesa). */
-export async function estimativasDoPedido(db: Banco, unidadeId: number, pedidoId: number, opcoes: { semAberta?: boolean } = {}): Promise<EstimativasDoPedido> {
+export async function estimativasDoPedido(db: Banco, unidadeId: number, pedidoId: number, opcoes: { semAberta?: boolean; precos?: PrecosProntos } = {}): Promise<EstimativasDoPedido> {
   const p = (await sql<{ tipo: string; canal: "loja" | "delivery" }>`SELECT tipo, canal FROM pedido WHERE id = ${pedidoId} AND unidade_id = ${unidadeId}`.execute(db)).rows[0];
   if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const c = await lerCenario(db, unidadeId);
@@ -359,7 +359,7 @@ export async function estimativasDoPedido(db: Banco, unidadeId: number, pedidoId
     if (e) rodadas[id] = e;
   }
   // A página da mesa não mostra o "se enviar agora": não calcula.
-  const unidades = opcoes.semAberta ? [] : await unidadesDaRodadaAberta(db, pedidoId, p.canal, unidadeId);
+  const unidades = opcoes.semAberta ? [] : await unidadesDaRodadaAberta(db, pedidoId, p.canal, unidadeId, opcoes.precos);
   const seEnviarAgora = unidades.length ? preverNoCenario(c, unidades, retirada) : null;
   return { rodadas, seEnviarAgora, prometido: await prometidosDoPedido(db, pedidoId), pioraS: c.config.pioraS };
 }
@@ -665,10 +665,12 @@ export async function acompanharEstimativas(
   for (const [unidadeId, lista] of porUnidade) {
     const c = await lerCenario(db, unidadeId);
     const mesas = await nomesDasMesas(db, unidadeId);
+    // O rótulo vai para os avisos (gravados): sem o nome de quem pediu online (LGPD; revisão do PR 493, M1).
+    const nomeNoTexto = await nomesParaTextoGravado(db, lista);
     for (const ro of lista) {
       const e = estimarRodadaNoCenario(c, ro.rodada_id, ro.tipo === "retirada");
       if (!e) continue;
-      const rotulo = rotuloDoPedido({ tipo_pedido: ro.tipo as LinhaDoItem["tipo_pedido"], mesa: ro.mesa, nome: ro.nome, pedido_id: ro.pedido_id }, mesas);
+      const rotulo = rotuloDoPedido({ tipo_pedido: ro.tipo as LinhaDoItem["tipo_pedido"], mesa: ro.mesa, nome: nomeNoTexto.get(ro.pedido_id) ?? null, pedido_id: ro.pedido_id }, mesas);
       const gravada = gravadas.get(ro.rodada_id);
       if (!gravada && ro.recente && !e.pronta) {
         // 1. Prometido no envio (o índice único garante um só, mesmo com dois workers). Só logo depois do

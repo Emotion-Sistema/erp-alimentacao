@@ -101,10 +101,6 @@
 .np-item__detalhe { grid-column: 1 / -1; font-size: 0.75rem; color: var(--cor-texto-suave); }
 .np-item__aviso { grid-column: 1 / -1; font-size: 0.75rem; }
 .np-item__acoes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
-.np-item__link {
-  min-height: var(--alvo-controle); padding: 0; border: 0; background: none; font: inherit; font-size: 0.78125rem;
-  color: var(--cor-primaria-hover); text-decoration: underline; cursor: pointer;
-}
 .np-item__agora { display: inline-flex; align-items: center; gap: 6px; min-height: var(--alvo-controle); font-size: 0.78125rem; color: var(--cor-texto-suave); cursor: pointer; }
 .np-item__agora input { width: 18px; height: 18px; accent-color: var(--cor-primaria); }
 .np-erro { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--cor-perigo); }

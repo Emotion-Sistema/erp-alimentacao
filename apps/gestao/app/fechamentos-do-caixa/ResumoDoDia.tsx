@@ -10,11 +10,11 @@ import { NOME_DA_FORMA, reais, type ResumoDoDia as Resumo } from "@erp/dominio/c
 import { reaisOu } from "./comum";
 import { chamar } from "../chamar";
 import { Campo } from "../Campo";
+import { hojeNaLoja } from "../formatar";
 
-const hoje = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
 export function ResumoDoDia() {
-  const [dia, setDia] = useState(hoje);
+  const [dia, setDia] = useState(hojeNaLoja);
   const [r, setR] = useState<Resumo | null>(null);
   const [erro, setErro] = useState("");
   const carregar = useCallback(async (d: string) => {
