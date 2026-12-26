@@ -66,24 +66,33 @@ ERP_SENHA_POSTGRES=$(openssl rand -hex 24)
 ERP_SENHA_DONO=$(openssl rand -hex 24)
 ERP_SENHA_APP=$(openssl rand -hex 24)
 ERP_SENHA_WORKER=$(openssl rand -hex 24)
+ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
+FIM
+  umask 022
+fi
+# As que vieram depois do primeiro servidor: cada uma é criada se falta, no servidor novo e no antigo, sem trocar as outras.
+# O atualizador também as cria (atualizar.sh), mas não com uma restauração pendente (ele para antes): sem estas linhas, faltando
+# uma, nada do compose subiria, nem o "erp backup proteger" que tira a pendência. O restaurar.sh manda rodar este preparo.
+while IFS= read -r linha; do
+  [ -n "${linha#*=}" ] || { echo "Não consegui gerar ${linha%%=*} (openssl)."; exit 1; }
+  grep -q "^${linha%%=*}=" "$RAIZ/segredos/erp.env" || echo "$linha" >> "$RAIZ/segredos/erp.env"
+done <<FIM
 ERP_SENHA_SITE=$(openssl rand -hex 24)
 ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
 ERP_SENHA_LOJA=$(openssl rand -hex 24)
 ERP_SENHA_TOTEM=$(openssl rand -hex 24)
-ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
 FIM
-  # Avisos no celular da loja online (E28 parte 3, decisão 0071): o par de chaves do Web Push.
-  # shellcheck source=infra/homologacao/chaves-web-push.sh
-  . "$AQUI/chaves-web-push.sh"
+# Avisos no celular da loja online (E28 parte 3, decisão 0071): o par de chaves do Web Push. Uma pública sozinha não serve.
+# shellcheck source=infra/homologacao/chaves-web-push.sh
+. "$AQUI/chaves-web-push.sh"
+if ! grep -q '^ERP_WEB_PUSH_CHAVE_PRIVADA=' "$RAIZ/segredos/erp.env"; then
+  sed -i '/^ERP_WEB_PUSH_CHAVE_PUBLICA=/d' "$RAIZ/segredos/erp.env"
   chaves_web_push >> "$RAIZ/segredos/erp.env" || echo "AVISO: não consegui gerar as chaves do Web Push; o atualizador tenta de novo"
-  umask 022
 fi
-# Servidor preparado antes: o que falta no erp.env quem cria é o atualizador (atualizar.sh), que roda logo abaixo, na primeira
-# montagem, e de novo a cada minuto. Nada do que já existe é trocado.
 chmod 600 "$RAIZ/segredos/erp.env"
 dominio="$(grep '^ERP_DOMINIO=' "$RAIZ/segredos/erp.env" | cut -d= -f2)"
 

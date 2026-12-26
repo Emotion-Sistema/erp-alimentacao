@@ -46,18 +46,40 @@ grep -q 'chaves_web_push >> "$RAIZ/segredos/erp.env"' "$AQUI/preparar-servidor.s
 
 # 1a. Servidor novo: roda de verdade o pedaço dos segredos do preparar-servidor.sh numa pasta vazia (só escreve o erp.env). Tudo
 #     o que os compose exigem e o par do Web Push já saem no arquivo inicial. De novo, num servidor já preparado: não troca nada.
-sed -n '/^passo "Segredos do servidor/,/^dominio=/p' "$AQUI/preparar-servidor.sh" > "$TEMP/segredos-do-preparo.sh"
+{
+  echo 'set -euo pipefail; passo() { :; }'
+  sed -n '/^passo "Segredos do servidor/,/^dominio=/p' "$AQUI/preparar-servidor.sh"
+} > "$TEMP/segredos-do-preparo.sh"
+# Num bash próprio: com "|| falta" na frente, o "set -e" de um subshell não valeria e um erro no meio passaria.
+preparo() { RAIZ="$TEMP/$1" AQUI="$AQUI" ERP_IP=203.0.113.9 bash "$TEMP/segredos-do-preparo.sh"; }
 mkdir -p "$TEMP/servidor-novo"
-preparo() { (set -euo pipefail; passo() { :; }; export RAIZ="$TEMP/servidor-novo" ERP_IP=203.0.113.9; . "$TEMP/segredos-do-preparo.sh"); }
-preparo || falta "o pedaço dos segredos do preparar-servidor.sh parou num servidor novo"
+preparo servidor-novo || falta "o pedaço dos segredos do preparar-servidor.sh parou num servidor novo"
 do_novo="$TEMP/servidor-novo/segredos/erp.env"
 for v in $(exigidas "$AQUI/compose.yml") ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA; do
   [ "$(grep -cE "^$v=.+" "$do_novo")" = 1 ] || falta "$v: o preparar-servidor.sh não cria (ou cria mais de uma vez) num servidor novo"
 done
 [ "$(stat -c %a "$do_novo")" = 600 ] || falta "o erp.env do servidor novo ficou sem a permissão 600"
 antes_do_segundo="$(sha256sum "$do_novo")"
-preparo || falta "o pedaço dos segredos do preparar-servidor.sh parou num servidor já preparado"
+preparo servidor-novo || falta "o pedaço dos segredos do preparar-servidor.sh parou num servidor já preparado"
 [ "$(sha256sum "$do_novo")" = "$antes_do_segundo" ] || falta "o preparar-servidor.sh trocou segredo de um servidor já preparado"
+
+# 1a-2. Servidor ANTIGO com restauração pendente (estado/restauracao-pendente): o atualizar.sh para antes de criar qualquer chave,
+#     então o preparo tem de criar as que faltam; senão o compose recusa tudo, até o "erp backup proteger", que tira a pendência.
+#     O que já existia não muda. As senhas que o restaurar.sh exige (e manda buscar no preparo) ficam lá.
+pendente="$TEMP/pendente"
+mkdir -p "$pendente/segredos" "$pendente/estado"
+# shellcheck disable=SC2086
+antigo $ORIGINAIS_HOMOLOGACAO ERP_SENHA_SITE > "$pendente/segredos/erp.env"
+cp "$pendente/segredos/erp.env" "$TEMP/pendente-antes.env"
+echo "restauração de teste" > "$pendente/estado/restauracao-pendente"
+PATH="$TEMP/docker-recusa:$PATH" ERP_RAIZ="$pendente" ERP_BIN="$TEMP/bin" bash "$AQUI/atualizar.sh" >/dev/null 2>&1 || falta "o atualizar.sh não parou limpo com a restauração pendente"
+preparo pendente || falta "o pedaço dos segredos do preparar-servidor.sh parou num servidor com restauração pendente"
+exigidas_ao_restaurar="$(sed -n 's/^for v in \(ERP_SENHA_[A-Z_ ]*\); do$/\1/p' "$PWD/infra/backup/restaurar.sh")"
+[ -n "$exigidas_ao_restaurar" ] || falta "não achei no restaurar.sh as senhas que ele exige (mudou a forma do for?)"
+for v in $(exigidas "$AQUI/compose.yml") $exigidas_ao_restaurar ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA; do
+  [ "$(grep -cE "^$v=.+" "$pendente/segredos/erp.env")" = 1 ] || falta "$v: com a restauração pendente, o preparar-servidor.sh não cria (ou cria mais de uma vez) num servidor antigo"
+done
+[ "$(head -n "$(wc -l < "$TEMP/pendente-antes.env")" "$pendente/segredos/erp.env")" = "$(cat "$TEMP/pendente-antes.env")" ] || falta "o preparar-servidor.sh trocou o que o servidor com restauração pendente já tinha"
 
 # 1b. O kit de recuperação (revisão do PR 363, item 3; Portão 3, M3): leva as chaves dos segredos, do Clube e da entrega e o
 #     par do Web Push; colado num servidor novo (que o preparo criou com chaves novas), deixa todas iguais às do original e
