@@ -20,14 +20,13 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { contaDaSessao } from "./cliente-conta";
 import { textoDoAlertaDeAlergia } from "./clube-membro-comum";
-import { COMANDAS_COM_PONTOS_POR_DIA, TEXTO_DO_CLUBE_COM_O_ATENDENTE } from "./clube-membros-comum";
+import { TEXTO_DO_CLUBE_COM_O_ATENDENTE } from "./clube-membros-comum";
 import { premiosVigentes } from "./clube-premios";
 import { CORTESIA_FORA_DA_SEMANA, CORTESIA_INDISPONIVEL, CORTESIA_JA_PEDIDA, CORTESIA_SEM_PEDIDO_PAGO } from "./clube-premios-comum";
 import { ErroDeRegra } from "./erros";
-import { criarAlerta } from "./avisos";
 import { reservarParaDevolver, reservarTentativa } from "./limite-tentativa";
 import { inserirItem, travarPedido } from "./pedidos";
-import { CARGOS, pode, type Acao } from "./permissoes";
+import { pode, type Acao } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
 
@@ -46,10 +45,8 @@ export const CLUBE_DESLIGADO_NA_COMANDA = "O Clube E-MOTION está desligado agor
 export const ERROS_DEMAIS = "Muitos códigos errados seguidos. Espere alguns minutos e tente de novo.";
 export const SEM_MEMBRO_NA_COMANDA = "Esta comanda não tem membro do Clube.";
 export const PREMIO_NA_COMANDA = "Esta comanda tem prêmio do Clube: outro desconto não entra junto. Para dar o desconto, tire o prêmio antes.";
-export const DESCONTO_NA_COMANDA = "Esta comanda já tem desconto: o prêmio do Clube não entra junto. Tire o desconto antes (no caixa).";
 /** Decisão do responsável (25/12/2026): a troca de pontos por prêmio é só no pedido pelo app (o atendente não troca). */
 export const TROCA_SO_PELO_APP = "A troca de pontos por prêmio é só nos pedidos pelo app da Emotion (inclusive pelo QR Code da mesa). Com o atendente, o código do Clube vale para o alerta de alergia e a cortesia de aniversário.";
-export const PREMIO_FICA_NA_RODADA = "O prêmio do Clube vai na rodada em que foi trocado: envie com ele.";
 /** H109 (revisão do PR 408, M4): quem da equipe é ligado à conta não identifica a própria conta. */
 export const PROPRIA_CONTA_DO_FUNCIONARIO = "Esta conta do Clube é sua (ligada ao seu usuário): peça a outra pessoa da equipe para digitar o código.";
 
@@ -219,30 +216,6 @@ export async function identificarNaComanda(db: Banco, ator: Ator | null, dados: 
   return verClubeNaComanda(db, ator, d.pedidoId);
 }
 
-/**
- * H109 (teto 2) e H154: a conta já ganha pontos em 2 comandas hoje e foi identificada em mais uma, sem pontos. Pronto para o
- * pedido pelo app na mesa (H161; o pedido com o atendente não ganha pontos e não chama isto). Os sócios
- * (quem vê a aba dos sócios) recebem um alerta por comanda, uma vez por comanda, com o número da conta e do pedido (sem nome:
- * a visão "Comandas do Clube", na aba dos sócios, mostra quem identificou, a hora, o desconto, o valor pago e os pontos).
- */
-export async function avisarSociosDaComandaSemPontos(db: Banco, unidadeId: number, pedidoId: number, contaId: number, origem: "app" | "mesa" = "app"): Promise<void> {
-  // Uma vez por comanda e conta (na mesa pelo QR, vários membros podem estar na mesma comanda; parte 5e).
-  const ja = await sql`SELECT 1 FROM aviso WHERE tipo = 'clube_comanda_sem_pontos' AND dados ->> 'pedidoId' = ${String(pedidoId)}
-    AND dados ->> 'contaId' = ${String(contaId)} AND criado_em > now() - interval '1 day'`.execute(db);
-  if (ja.rows.length > 0) return;
-  await criarAlerta(db, {
-    unidadeId,
-    paraCargos: CARGOS.filter((c) => pode(c, "clube.ver_membros")),
-    tipo: "clube_comanda_sem_pontos",
-    texto:
-      origem === "mesa"
-        ? `Clube E-MOTION: a conta nº ${contaId} já ganha pontos em ${COMANDAS_COM_PONTOS_POR_DIA} comandas hoje e usou o Clube pelo QR Code da mesa em mais uma (pedido ${pedidoId}), sem pontos. Veja em "Clube: membros" a ficha da conta.`
-        : `Clube E-MOTION: a conta nº ${contaId} já ganha pontos em ${COMANDAS_COM_PONTOS_POR_DIA} comandas hoje e foi identificada em mais uma (pedido ${pedidoId}), sem pontos. Veja em "Clube: membros", na visão "Comandas do Clube", quem digitou o código, a hora, o desconto e o valor pago.`,
-    prioridade: "normal",
-    dados: { pedidoId: String(pedidoId), contaId, origem },
-  });
-}
-
 const esquemaPedido = z.object({ pedidoId: id("Pedido") }, { error: "Dados inválidos." }).strict();
 
 /** Erro do banco com a dica (HINT) da 0106. */
@@ -371,11 +344,6 @@ export async function trocarPontosNaComanda(db: Banco, ator: Ator | null, dados:
       ip: quem.ip,
     });
   return verClubeNaComanda(db, ator, d.pedidoId);
-}
-
-/** Itens de prêmio do Clube da comanda (para o envio por partes recusar deixar um para depois). */
-export async function itensDePremioDaComanda(trx: Banco, pedidoId: number): Promise<number[]> {
-  return (await sql<{ id: number }>`SELECT pedido_item_id AS id FROM clube_resgate_item WHERE pedido_id = ${pedidoId}`.execute(trx)).rows.map((x) => x.id);
 }
 
 /** Quantos prêmios do Clube valem na comanda (a troca não soma com outro desconto, H102). */

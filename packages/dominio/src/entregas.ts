@@ -603,7 +603,6 @@ export async function sairComASaida(db: Banco, ator: Ator | null, dados: unknown
 }
 
 export const PASSOS_DO_MOTOBOY = ["cheguei", "entregue", "nao_entregue"] as const;
-export type PassoDoMotoboy = (typeof PASSOS_DO_MOTOBOY)[number];
 
 const esquemaPasso = z
   .object({
