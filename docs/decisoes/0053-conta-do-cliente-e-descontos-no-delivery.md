@@ -261,7 +261,7 @@ Fatos:
     (código, CPF) esbarra nos tetos por hora e por dia, e o fusível geral protege o banco. Trocar por janela deslizante
     vale para todos os limites públicos e pede decisão nova. Os testes de limite rodam a rajada numa janela só
     (`naMesmaJanela`): a falha do CI do PR 431 (CEP, 12:40:00 UTC) era a rajada atravessando a virada.
-  - **H-B5, o fusível do "mandar código" (Portão 3, parte A, B5; registrado em 27/12/2026, aguarda o "ok"):** o código
+  - **H-B5, o fusível do "mandar código" (Portão 3, parte A, B5; registrado em 27/12/2026; APROVADO pelo responsável em 27/12/2026):** o código
     manda e-mail, e o fusível geral de 3.000 por minuto deixava muitas redes fazerem a loja mandar até cerca de 4 milhões
     de e-mails por dia para endereços quaisquer (custo e reputação do domínio, quando houver serviço de e-mail contratado).
     Agora (`apps/loja/src/servidor/conta.ts`, `LIMITES_DA_CONTA.codigo` e `LIMITES_POR_HORA`):
@@ -272,7 +272,7 @@ Fatos:
     Hipótese: no pior caso esperado, ~20 códigos por minuto e ~200 por hora (todas as lojas, numa campanha de ofertas),
     com folga de 3 a 6 vezes; 30 por hora por IP cobre o Wi-Fi da loja com muita gente entrando. O máximo de e-mails cai
     para 600 por hora (14.400 por dia).
-    **Risco que sobra, aceito até o "ok":** um ataque com 20 redes ou mais barra a entrada por código de todos por até 1
+    **Risco que sobra, aceito:** um ataque com 20 redes ou mais barra a entrada por código de todos por até 1
     hora (12 redes por até 1 minuto). Quem já entrou continua (a sessão dura 90 dias) e o pedido sem conta não usa código.
     **Fica para depois:** um desafio (captcha) depois de um patamar, se o ataque aparecer de verdade. Teste:
     `apps/loja/testes/conta-api.teste.ts` ("B5"), com sabotagem.

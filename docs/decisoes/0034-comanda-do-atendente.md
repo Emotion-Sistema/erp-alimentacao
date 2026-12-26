@@ -179,13 +179,13 @@ usam uma loja (unidade) só do arquivo, então não dependem da ordem dos arquiv
 
 ## Atualização: Portão 3, parte A, achados baixos da loja (27/12/2026)
 A revisão de segurança da área pública (Portão 3, parte A) deixou 6 achados baixos. O B6 (CSP) entrou no PR 469. Os
-outros cinco ficam assim (hipóteses H-B1 e H-B2 aguardam o "ok" do responsável):
+outros cinco ficam assim (hipóteses H-B1 e H-B2 APROVADAS pelo responsável em 27/12/2026):
 
 1. **B1, código inventado e fusível geral:** a rota da mesa recusa o código fora do formato (32 letras, números, "-" ou
    "_") com o mesmo 404 do QR que não existe, **antes** de contar o limite, sem tocar no banco (`exigirFormatoDoQr`). Antes,
    50 GETs com códigos inventados gravavam 50 linhas novas no contador. E cada grupo de rota ganhou um **fusível geral**,
    `mesa:<grupo>:todos`, somando todas as mesas de todas as lojas, contado por último (quem foi barrado antes não gasta o
-   fusível), como o `loja:<rota>:todos` da loja online. **H-B1:** dezenas de vezes acima do pico de uma loja cheia (carga
+   fusível), como o `loja:<rota>:todos` da loja online. **H-B1 (APROVADO pelo responsável em 27/12/2026):** dezenas de vezes acima do pico de uma loja cheia (carga
    de 25/12/2026, 1x):
 
    | Grupo | Pico de uma loja (1x, por minuto) | Fusível (por minuto) | Redes para disparar |
@@ -203,7 +203,7 @@ outros cinco ficam assim (hipóteses H-B1 e H-B2 aguardam o "ok" do responsável
    - continuam no máximo **30 celulares ativos** (o atendente libera vaga com "Tirar da mesa");
    - os tirados **não contam** no teto. O número "Cliente N" continua na ordem de chegada e vai até 9999 (migração 0136;
      antes 50);
-   - **teto novo de entradas por minuto na comanda: 12 (H-B2).** Conta só as entradas que deram certo, na mesma transação
+   - **teto novo de entradas por minuto na comanda: 12 (H-B2, APROVADO pelo responsável em 27/12/2026).** Conta só as entradas que deram certo, na mesma transação
      (a recusada desfaz a conta), no minuto do relógio do banco (`limite_publico`, chave `mesa:entrou:<pedido>`). Quem já
      está na mesa e entra de novo com o mesmo celular não conta nem é barrado. Hipótese: uma mesa de até 12 pessoas
      entrando no mesmo minuto ainda cabe (a maior mesa tem 6 lugares; a carga viu ~4 comandas novas × 2 a 3 celulares no
