@@ -34,6 +34,7 @@ import { AreaDeTexto, BotaoExemplos, Selecao } from "../../Campo";
 import { horaNaLoja } from "../../formatar";
 import { AbasDeVisoes, CartaoQueAbre, CartoesDaLista, EstadoDaLista, ordenarLinhas, TabelaPadrao, usarCelular, type ColunaDaLista, type Ordem } from "../../lista-padrao";
 import { PrestacaoDeContas } from "./PrestacaoDeContas";
+import { usarOrdemDasLeituras } from "../../usar-ordem-das-leituras";
 import "./motoboys.css";
 
 const A_CADA_MS = 5_000;
@@ -81,8 +82,11 @@ export function Expedicao() {
   const [agora, setAgora] = useState(() => Date.now());
   const celular = usarCelular();
 
+  const novaLeitura = usarOrdemDasLeituras();
   const recarregar = useCallback(async () => {
+    const vale = novaLeitura();
     const r = await chamar<DadosDaExpedicao>("/api/caixa/expedicao");
+    if (!vale()) return;
     if (r.ok && r.dados) {
       const d = r.dados;
       setDados(d);
@@ -92,7 +96,7 @@ export function Expedicao() {
       setMotoboyId((atual) => (atual && !d.motoboys.some((x) => String(x.usuarioId) === atual) ? "" : atual));
     } else setErro(r.mensagem);
     setAgora(Date.now());
-  }, []);
+  }, [novaLeitura]);
   useEffect(() => {
     void recarregar();
     const t = setInterval(() => void recarregar(), A_CADA_MS);

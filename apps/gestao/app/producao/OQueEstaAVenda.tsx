@@ -28,6 +28,7 @@ import {
   type ColunaDaLista,
 } from "../lista-padrao";
 import { BlocoDoPainel } from "../painel/Painel";
+import { usarOrdemDasLeituras } from "../usar-ordem-das-leituras";
 
 const ATUALIZAR_A_CADA_MS = 30_000;
 const ID_DA_LISTA = "lista-a-venda";
@@ -49,13 +50,16 @@ export function OQueEstaAVenda({ podeMarcar }: { podeMarcar: boolean }) {
   const [ocupado, setOcupado] = useState<number | null>(null);
   const celular = usarCelular();
 
+  const novaLeitura = usarOrdemDasLeituras();
   const carregar = useCallback(async () => {
+    const vale = novaLeitura();
     const r = await chamar<LinhaDoPainelDeVenda[]>("/api/producao/venda");
+    if (!vale()) return;
     if (r.ok && r.dados) {
       setLista(r.dados);
       setErro("");
     } else setErro(r.mensagem);
-  }, []);
+  }, [novaLeitura]);
 
   useEffect(() => {
     void carregar();
