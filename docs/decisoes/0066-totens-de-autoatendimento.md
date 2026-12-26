@@ -884,3 +884,15 @@ Hipóteses (para o "ok" do responsável):
   na retirada; a cozinha mostra "Senha 047" no cartão, como no totem.
 - **H137** Os avisos no celular (o "Pronto" do Web Push) e a lista "Seus pedidos" da conta ainda **não** mostram a senha (só
   a página do pedido). O teto do dia (H62) vale igual para o app; o alerta do teto continua com o texto do totem.
+
+Revisão do PR 575 (26/12/2026, aprovado com ressalvas baixas):
+- **L1** (feito): testes da guarda do "Acompanhe": pedido pago e depois cancelado pela gerência (e o da fatura cancelado) não
+  mostra mais a senha; ela continua no banco (RC-17).
+- **L2** (feito): a cobrança do **totem** gravada "pago" sem o pedido na cozinha volta a ser **recusada**, como desde a 0123
+  (a proteção "totem pago implica pedido na cozinha"); a do app continua passando sem senha.
+- **L3** (feito): o gatilho do convênio só dá senha na **primeira quitação** do pedido criado **depois da 0147** (a hora vem
+  de `migracao_aplicada`); pedido reaberto e quitado de novo, ou de antes da 0147, não ganha senha atrasada.
+- **L4** (registrada, sem mudança de código neste PR).
+- **L5** (registrada): a TV ainda **não mostra** a senha do app de verdade: ela usa a fonte de exemplo; a leitura do banco
+  (`senhasDoDiaNoPainel`) está pronta e a ligação fica para a **T4 real**.
+- **L6** (feito): o teste da ordem das travas cobre também o registro do aviso do Pix (`pix_aviso`) e o alerta (`aviso`).
