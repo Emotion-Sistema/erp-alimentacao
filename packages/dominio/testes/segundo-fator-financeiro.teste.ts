@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Banco } from "@erp/banco";
-import { confirmarSegundoFator, cpfFicticio, criarUsuario, darCargo, entrar, ErroDeRegra, exigir, iniciarSegundoFator } from "../src/index";
+import { atorDaSessao, CARGOS_COM_SEGUNDO_FATOR, confirmarSegundoFator, cpfFicticio, criarUsuario, darCargo, entrar, ErroDeRegra, exigeSegundoFator, exigir, iniciarSegundoFator, NOME_DO_CARGO, QUEM_TEM_SEGUNDO_FATOR } from "../src/index";
 import { atorDoCargo, bancoDeTeste, codigoAgora, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -63,13 +63,38 @@ describe("segundo fator do financeiro e do contador (decisão 0041, item 9)", ()
     });
   }
 
-  it("vale mesmo agindo com outro cargo: o caixa que também é financeiro precisa do código", async () => {
+  // Revisão do PR 473, M2: o cargo que exige o código vem DEPOIS do cargo ativo na ordem dos cargos (a pessoa entra com o
+  // outro como cargo ativo). Assim, olhar só o cargo ativo deixaria a sessão sem pedir o código, e o teste fica vermelho.
+  for (const [primeiro, comCodigo] of [["caixa", "contador"], ["motoboy", "contador"], ["gerente", "financeiro"]] as const) {
+    it(`vale mesmo agindo com outro cargo: ${primeiro} que também é ${comCodigo} entra como ${primeiro} e precisa do código`, async () => {
+      const p = await novaPessoa(primeiro);
+      await darCargo(db, await atorDoCargo(db, "administrador"), p.id, { cargo: comCodigo });
+      const a = (await entrar(db, { login: p.login, senha: SENHA }, origem)).ator;
+      expect(a.cargoAtivo).toBe(primeiro);
+      expect(exigeSegundoFator([a.cargoAtivo!])).toBe(false);
+      expect(a.segundoFator).toBe("pendente");
+      expect((await erroDe(exigir(db, a, "caixa.operar"))).codigo).toBe("segundo_fator");
+    });
+  }
+
+  it("sessão aberta antes de ganhar o cargo: no pedido seguinte, a sessão fica pendente do código", async () => {
     const p = await novaPessoa("caixa");
-    const semFinanceiro = (await entrar(db, { login: p.login, senha: SENHA }, origem)).ator;
-    expect(semFinanceiro.segundoFator).toBe("nao_exige");
+    const { token, ator } = await entrar(db, { login: p.login, senha: SENHA }, origem);
+    expect(ator.segundoFator).toBe("nao_exige");
+    await exigir(db, ator, "caixa.operar");
     await darCargo(db, await atorDoCargo(db, "administrador"), p.id, { cargo: "financeiro" });
-    const comFinanceiro = (await entrar(db, { login: p.login, senha: SENHA }, origem)).ator;
-    expect(comFinanceiro.segundoFator).toBe("pendente");
+    // A mesma sessão (o mesmo cookie), lida de novo no pedido seguinte: o cargo ativo continua caixa, mas falta o código.
+    const depois = (await atorDaSessao(db, token))!;
+    expect(depois.cargoAtivo).toBe("caixa");
+    expect(depois.segundoFator).toBe("pendente");
+    expect((await erroDe(exigir(db, depois, "caixa.operar"))).codigo).toBe("segundo_fator");
+  });
+
+  it("as mensagens citam quem usa o código do celular a partir da lista (revisão do PR 473, B1)", () => {
+    for (const c of CARGOS_COM_SEGUNDO_FATOR) expect(QUEM_TEM_SEGUNDO_FATOR.toLowerCase()).toContain(NOME_DO_CARGO[c].toLowerCase());
+    expect(QUEM_TEM_SEGUNDO_FATOR).toContain("financeiro");
+    expect(QUEM_TEM_SEGUNDO_FATOR).toContain("contador externo");
+    for (const c of ["caixa", "supervisor", "motoboy"] as const) expect(QUEM_TEM_SEGUNDO_FATOR.toLowerCase()).not.toContain(NOME_DO_CARGO[c].toLowerCase());
   });
 
   it("os cargos da operação continuam entrando só com a senha", async () => {

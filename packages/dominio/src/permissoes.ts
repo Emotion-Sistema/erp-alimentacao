@@ -438,3 +438,12 @@ export function podeAtribuir(quem: string | null | undefined, cargosAlvo: readon
 export function exigeSegundoFator(cargos: readonly string[]): boolean {
   return cargos.some((c) => (CARGOS_COM_SEGUNDO_FATOR as readonly string[]).includes(c));
 }
+
+/**
+ * Quem entra com o código do aplicativo autenticador, para as mensagens da tela ("sócio investidor, administrador, ... e
+ * contador externo"): sai de CARGOS_COM_SEGUNDO_FATOR, nunca escrito à mão (revisão do PR 473, B1).
+ */
+export const QUEM_TEM_SEGUNDO_FATOR: string = (() => {
+  const nomes = CARGOS_COM_SEGUNDO_FATOR.map((c) => NOME_DO_CARGO[c].charAt(0).toLowerCase() + NOME_DO_CARGO[c].slice(1));
+  return nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : (nomes[0] ?? "");
+})();

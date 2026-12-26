@@ -21,7 +21,7 @@ import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbert
 import { consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
-import { exigeSegundoFator } from "./permissoes";
+import { exigeSegundoFator, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { saldoDoFuncionario } from "./caixa-funcionario";
 import { temDescontoDeFuncionario } from "./funcionario-desconto";
 import { conferirCodigoDoAutenticador } from "./segundo-fator";
@@ -1039,10 +1039,11 @@ export async function identificarFuncionario(
       await conferirCodigoDoAutenticador(db, u.id, opcoes.desconto.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId });
     return u;
   }
-  // Na conta de funcionário (não no desconto), sócios e administrador continuam fora: a senha sozinha não basta para eles
-  // (decisão 0041, item 6).
+  // Na conta de funcionário (não no desconto), quem entra com o código do celular (CARGOS_COM_SEGUNDO_FATOR) continua fora:
+  // a senha sozinha não basta para eles (decisão 0041, item 6). Desde 26/12/2026 isso inclui o financeiro e o contador
+  // (item 9); se eles devem usar a conta, é pergunta ao responsável (revisão do PR 473, M1): o comportamento não mudou.
   if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-    throw new ErroDeRegra("sem_permissao", "Sócios e administrador ainda não usam a conta de funcionário (a senha sozinha não basta para eles).");
+    throw new ErroDeRegra("sem_permissao", `Quem entra com segundo fator, o código do celular (${QUEM_TEM_SEGUNDO_FATOR}), ainda não usa a conta de funcionário (a senha sozinha não basta).`);
   return u;
 }
 

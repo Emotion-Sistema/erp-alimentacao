@@ -97,7 +97,13 @@ financeiro de funcionários" e "quem define o limite do aviso são os sócios".
   passaram a entrar como `gerente` (as mesmas permissões que eles testavam).
 - **Aviso de implantação do item 9:** depois de publicar, quem tem o cargo de financeiro ou de contador configura o
   segundo fator na próxima entrada (precisa do celular com o aplicativo autenticador na mão). Quem perder o celular pede
-  a um sócio para zerar o segundo fator.
+  a um sócio, ao administrador ou ao programador para zerar o segundo fator (em Funcionários, "Reiniciar segundo fator").
+  As mensagens da tela que citam quem usa o código do celular saem da lista `CARGOS_COM_SEGUNDO_FATOR`.
+- **Conta e desconto de funcionário (revisão do PR 473, M1), resposta do responsável de 26/12/2026:** "Contador não pode
+  ser funcionário pois é uma empresa terceirizada contratada. Ok quanto a 6 números do celular além da senha. Contador não
+  tem desconto de nada." Ou seja: o financeiro (funcionário) usa o desconto e a conta de funcionário com a senha e os 6
+  números do celular; o contador não tem desconto, conta nem cadastro de funcionário. Isso é construído num PR próprio
+  (branch `fix/funcionario-financeiro-contador`); até ele, o comportamento é o de antes deste item.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/matriz.teste.ts`: tabela ESPERADO com sócio gerente = sócio investidor,
