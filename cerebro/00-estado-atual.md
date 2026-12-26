@@ -12,6 +12,17 @@ Atualizado em: 24/12/2026
 - A faxina não mexe em arquivo de PR aberto. O painel do caixa em lote ficou com o PR 485.
 
 ## Em que pé estamos
+- **28/12, madrugada (vale sobre os itens abaixo):**
+  - JUNTADOS: 485 (painel do caixa em lote, 17 consultas, foto única REPEATABLE READ). 470 com auto-merge.
+  - **467 (login gestão):** 3ª rodada REPROVADO só por 1 MÉDIO (cookies de "aparelho da loja" fabricados escapam do
+    teto por pessoa) → corrigindo: teto por pessoa também no aparelho da loja + no máx. 3 aparelhos novos/dia/pessoa.
+    Textos H-P3-1/H-P3-2 revistos na página aguardando "ok".
+  - **486 (baixos da loja, 0136):** corrigido (tetos do código só quando o e-mail sai; janela 10 min; IPv6 /56; alerta;
+    sentado na mesa não passa no fusível) → 2ª rodada do revisor. H-B1/H-B5: texto novo a levar ao responsável depois
+    da aprovação (está nas decisões 0034/0053 da branch).
+  - **481 (T2b senha):** corrigido → 2ª rodada do revisor. Pergunta na página: pedidos do app ganham senha (H96 × H60)?
+  - **490 (G3 PR1 recusa cedo):** REPROVADO (leitura sem trava em 3 consultas mistura antes/depois) → corrigindo
+    (uma leitura só). LGPD/aniversário (0137) e financeiro/contador no caixa em construção.
 - **27/12, fim da noite (vale sobre os itens abaixo):**
   - JUNTADOS: 468 (pago só pelo provedor), 473 (2º fator financeiro/contador), 487 (testes frágeis "Rua"), 484 (0074).
     Auto-merge ligado: 470 (dados pessoais, juntando main), 485 (painel do caixa em lote, revisor APROVADO + B1-B3).
