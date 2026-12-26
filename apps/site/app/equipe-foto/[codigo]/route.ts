@@ -22,7 +22,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ codigo: 
   }
   if (!conteudo) return SEM_FOTO();
   const etag = `"${codigo}"`;
-  const cabecalhos = { ETag: etag, "Cache-Control": "public, max-age=3600" };
+  // private: só o navegador da pessoa guarda (revisão do Portão 3, B7). Com um CDN na frente, "public" deixaria a foto de
+  // quem retirou a autorização num cache compartilhado por até 1 hora.
+  const cabecalhos = { ETag: etag, "Cache-Control": "private, max-age=3600" };
   if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: cabecalhos });
   return new Response(new Uint8Array(conteudo), { headers: { ...cabecalhos, "Content-Type": "image/webp", "X-Content-Type-Options": "nosniff" } });
 }

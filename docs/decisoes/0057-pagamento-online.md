@@ -308,6 +308,12 @@ pelo worker. O processo da loja (papel `erp_loja`), o único exposto à internet
 - **O pedido online pago ainda não fecha** (Pago e Entregue, decisão 0031). Falta o "Entregue", que vem com a entrega e a
   retirada do delivery (E28 e E29).
 - O QR do Pix na tela do pedido (para pagar com outro aparelho), desenhado no próprio navegador.
+- **Portão 3 (revisão do PR 468, BAIXO, para um PR futuro):** um teste da corrida entre o "Pagar" do totem e o da loja
+  online com a mesma chave (hoje os dois travam pelo mesmo resumo e o totem é recusado no "Pagar" online, mas a corrida
+  em si não tem teste).
+- **Portão 3 (revisão do PR 468, BAIXO, para um PR futuro):** com dois workers de provedores diferentes, um limpa as
+  conferências pedidas do provedor que ele não tem antes de o outro consultar. Hoje roda um worker só, com todos os
+  provedores do ambiente; com mais de um, a limpeza deve deixar o pedido para o worker que tem o provedor.
 
 ## Alternativas descartadas
 - **Confirmar o pedido pelo retorno da tela do cliente:** proibido (regra inegociável).

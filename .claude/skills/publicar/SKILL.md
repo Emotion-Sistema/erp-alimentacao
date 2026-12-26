@@ -38,6 +38,12 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.
    A mesa pelo QR roda no mesmo serviço e também depende disso (decisão 0034, Portão 3, B5): sem o IP, o limite da mesa
    volta a contar os pedidos de quem não está nela, e alguém de fora consegue fechar a mesa.
+   **Site (revisão do PR 469, Portão 3):** o serviço do site no ar também tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem
+   ele, o site não lê o IP de quem visita e conta todo mundo como um endereço só: o site inteiro divide UM balde de 300
+   pedidos por minuto (páginas lentas ou recusadas para todos com pouco movimento) e o formulário Para empresas trava com
+   5 envios por hora NO TOTAL (o teto por endereço do banco vira o teto da cidade inteira). O log do site diz "sem
+   CONFIAR_PROXY=1" uma vez. Confira no compose da produção e, depois de publicar, que dois pedidos de orçamento de teste
+   de aparelhos diferentes chegam ao sino.
 2. **Listar** em linguagem simples o que vai entrar no ar (diferença entre `producao` e `main`).
 3. **Publicar:** atualizar a branch `producao` com a `main` e enviar. O GitHub Actions
    faz a implantação no servidor com as credenciais guardadas no GitHub. Você nunca usa
