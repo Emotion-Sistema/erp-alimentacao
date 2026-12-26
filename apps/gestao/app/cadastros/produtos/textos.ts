@@ -146,6 +146,11 @@ export const TP = {
     precoDeliveryExemplo: "28,90 (vinte e oito reais e noventa centavos).",
     precoDeliveryInvalido: "Preço no delivery inválido. Escreva em reais, com vírgula nos centavos, por exemplo 28,90.",
     precoDeliveryForaDoLimite: (max: string) => `O preço no delivery precisa ser de R$ 0,01 até ${max}.`,
+    // Totem de autoatendimento (decisão 0066, H7).
+    vendeNoTotem: "Vende no totem",
+    vendeNoTotemAjuda:
+      "Marcado, o produto aparece no totem de autoatendimento, com o preço e o horário da loja, sempre que estiver à venda na loja. Desmarque o que só a equipe deve vender.",
+    vendeNoTotemExemplo: "Desmarcado num prato que precisa de conversa com o cliente, como um bolo de encomenda.",
     // Tamanhos.
     tamanhos: "Tamanhos (opcional)",
     tamanhosAjuda: "Ex.: P, M, G ou 300 ml, 500 ml. O tamanho soma um acréscimo ao preço do produto (0 no menor).",

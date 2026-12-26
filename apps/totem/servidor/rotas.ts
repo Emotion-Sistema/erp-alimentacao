@@ -1,0 +1,192 @@
+/**
+ * As rotas do totem (decisão 0066, PR T2a; skill pagina-publica). Toda regra fica no domínio (totens.ts, totem-pedido.ts);
+ * aqui só HTTP:
+ *   - TODA rota (menos o pareamento) começa por `exigirTotem` com o token do cookie `__Host-erp_totem`: totem revogado,
+ *     token inventado ou de outra unidade é recusado e registrado;
+ *   - limite de requisições POR APARELHO (o totem do token), em memória, e um fusível geral por rota (todos os totens saem
+ *     pelo mesmo IP; decisão 0066, item 5). No "Pagar", os limites do aparelho também ficam no banco (H40);
+ *   - origem conferida e corpo pequeno no POST; resposta sem cache e fora da busca; erro sem detalhe interno;
+ *   - o banco pelo papel `erp_totem` (DATABASE_URL_TOTEM); o Pix pelo provedor do AMBIENTE (nunca o que a tela diz).
+ * A confirmação do pagamento NÃO passa por aqui: só pelo aviso autenticado do provedor (gestão) e pela conferência do worker.
+ */
+import QRCode from "qrcode";
+import { sql, type Banco } from "@erp/banco";
+import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
+import {
+  cancelarNoTotem,
+  cardapioDoTotem,
+  ErroDeRegra,
+  exigirTotem,
+  hashToken,
+  pagarNoTotem,
+  parearTotem,
+  provedorPixDoAmbiente,
+  revisarNoTotem,
+  situacaoNoTotem,
+  type ProvedorPix,
+  type TotemNoServidor,
+} from "@erp/dominio";
+import { bancoDoTotem } from "./banco";
+import { conferirOrigem, cookieDoTotem, corpoJson, ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
+
+/** Um pedido com 30 linhas, cada uma com escolhas e observação, cabe com folga. */
+const CORPO_MAXIMO = 16 * 1024;
+const FORA_DO_AR = "O totem está fora do ar agora. Peça no caixa, por favor.";
+
+let obterBanco: () => Banco | null = bancoDoTotem;
+/** Os testes trocam o banco. */
+export function usarBanco(fn: () => Banco | null) {
+  obterBanco = fn;
+  limites.clear();
+}
+let obterPix: (db: Banco) => ProvedorPix | null = (db) => provedorPixDoAmbiente(db).provedor;
+/** Os testes trocam o provedor. */
+export function usarPix(fn: (db: Banco) => ProvedorPix | null) {
+  obterPix = fn;
+}
+
+/**
+ * Por minuto, por aparelho, e o fusível geral (todos os totens somados). A tela do Pix pergunta a situação a cada 3 s (20 por
+ * minuto). O pareamento conta por IP (antes de parear não existe aparelho; o banco tem o limite de verdade, H37).
+ */
+export const LIMITES = {
+  parear: { porChave: 10, todos: 600 },
+  cardapio: { porChave: 60, todos: 6_000 },
+  revisar: { porChave: 60, todos: 6_000 },
+  pagar: { porChave: 10, todos: 1_200 },
+  pagamento: { porChave: 60, todos: 12_000 },
+  cancelar: { porChave: 20, todos: 2_400 },
+} satisfies Record<string, { porChave: number; todos: number }>;
+type Rota = keyof typeof LIMITES;
+const limites = new Map<Rota, { porChave: LimitePorMinuto; todos: LimitePorMinuto }>();
+
+function limitar(rota: Rota, chave: string) {
+  let l = limites.get(rota);
+  if (!l) limites.set(rota, (l = { porChave: new LimitePorMinuto(LIMITES[rota].porChave), todos: new LimitePorMinuto(LIMITES[rota].todos) }));
+  // Primeiro o do aparelho: quem passou do próprio não gasta o fusível de todos.
+  if (!l.porChave.permitir(chave) || !l.todos.permitir("todos")) throw new ErroDeRegra("bloqueado", "Muitos toques seguidos. Espere um minuto e tente de novo.");
+}
+
+function banco(): Banco {
+  const db = obterBanco();
+  if (!db) throw new ErroDeRegra("conflito", FORA_DO_AR);
+  return db;
+}
+
+/** O totem do cookie (recusa e registra se não valer) e o limite da rota por aparelho. */
+/**
+ * A unidade deste servidor do totem (ERP_TOTEM_UNIDADE): totem de outra unidade é recusado. Valor inválido derruba o servidor
+ * (nenhuma rota responde); na produção (ERP_AMBIENTE=producao) ela é obrigatória (revisão do PR T2a, BAIXO 6). Fora da
+ * produção, sem ela, vale a unidade do próprio totem.
+ */
+export function unidadeDoServidor(env: Record<string, string | undefined> = process.env): number | undefined {
+  const v = env.ERP_TOTEM_UNIDADE;
+  if (v === undefined || v === "") {
+    if (env.ERP_AMBIENTE === "producao") throw new Error("ERP_TOTEM_UNIDADE é obrigatória na produção (a unidade deste servidor do totem).");
+    return undefined;
+  }
+  if (!/^[1-9][0-9]{0,9}$/.test(v) || Number(v) > 2_147_483_647) throw new Error("ERP_TOTEM_UNIDADE inválida: use o número da unidade (ex.: 1).");
+  return Number(v);
+}
+
+/**
+ * Na partida do servidor do totem (instrumentation.ts; 3ª revisão do PR T2a, BAIXO 7): com ERP_TOTEM_UNIDADE, a unidade tem
+ * de existir no banco. Não existe (ou o banco não responde): erro com a frase do que fazer, e o servidor não sobe. Sem a
+ * variável fora da produção, nada a conferir (vale a unidade do próprio totem).
+ */
+export async function conferirUnidadeAoLigar(db: Banco, env: Record<string, string | undefined> = process.env): Promise<number | undefined> {
+  const unidade = unidadeDoServidor(env);
+  if (unidade === undefined) return undefined;
+  const achou = (await sql<{ id: number }>`SELECT id FROM unidade WHERE id = ${unidade}`.execute(db)).rows.length > 0;
+  if (!achou)
+    throw new Error(
+      `ERP_TOTEM_UNIDADE=${unidade}: essa unidade não existe no banco. Confira o número da unidade (ou faça o primeiro acesso, que cria a unidade) e suba o totem de novo.`,
+    );
+  return unidade;
+}
+
+/** O totem do cookie (recusa e registra se não valer) e o limite da rota por aparelho. */
+async function doTotem(req: Request, db: Banco, rota: Rota): Promise<TotemNoServidor> {
+  const unidade = unidadeDoServidor();
+  const token = tokenDoTotem(req);
+  const totem = await exigirTotem(db, token, { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) });
+  limitar(rota, `totem:${totem.id}`);
+  return { ...totem, tokenResumo: hashToken(token!) };
+}
+
+const idDaRota = (texto: string) => (/^[1-9][0-9]{0,9}$/.test(texto) ? Number(texto) : 0);
+
+/** POST /api/totem/parear `{ "codigo": "ABCDE-FGHJK" }`: troca o código por um token novo, gravado no cookie do aparelho. */
+export async function parear(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const quem = ipDe(req);
+    limitar("parear", `ip:${quem ?? "desconhecido"}`);
+    const db = banco();
+    const r = await parearTotem(db, await corpoJson(req, 1024), { ip: quem });
+    return json({ id: r.totem.id, nome: r.totem.nome }, 200, { "set-cookie": cookieDoTotem(r.token) });
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** GET /api/totem/cardapio: o cardápio da loja que vende no totem, com a situação da loja e se há Pix. */
+export async function cardapio(req: Request): Promise<Response> {
+  try {
+    const db = banco();
+    const totem = await doTotem(req, db, "cardapio");
+    return json(await cardapioDoTotem(db, totem, { pix: obterPix(db) }));
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** POST /api/totem/revisar: o servidor confere o pedido (preço e horário da loja) e devolve total e previsão. */
+export async function revisar(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const db = banco();
+    const totem = await doTotem(req, db, "revisar");
+    return json(await revisarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) }));
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** POST /api/totem/pagar: grava o pedido aguardando o Pix, com a reserva, e gera o Pix de 15 minutos. */
+export async function pagar(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const db = banco();
+    const totem = await doTotem(req, db, "pagar");
+    const cobranca = await pagarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), obterPix(db));
+    // O QR do Pix pronto (a tela só mostra a imagem): o "copia e cola" do provedor.
+    return json({ ...cobranca, qrImagem: await QRCode.toDataURL(cobranca.copiaECola, { margin: 1, width: 480, errorCorrectionLevel: "M" }) });
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** GET /api/totem/pagamento/[id]: a situação do pagamento (só lê; só o provedor confirma). */
+export async function pagamento(req: Request, id: string): Promise<Response> {
+  try {
+    const db = banco();
+    const totem = await doTotem(req, db, "pagamento");
+    return json(await situacaoNoTotem(db, totem, idDaRota(id)));
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** POST /api/totem/pagamento/[id]/cancelar: cancela o pedido que ainda não foi pago (Recomeçar, Cancelar, inatividade). */
+export async function cancelar(req: Request, id: string): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const db = banco();
+    const totem = await doTotem(req, db, "cancelar");
+    await corpoJson(req, 256);
+    return json(await cancelarNoTotem(db, totem, idDaRota(id), obterPix(db)));
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}

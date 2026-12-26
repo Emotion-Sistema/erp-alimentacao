@@ -175,6 +175,40 @@ export async function atorDaLojaOnline(db: Banco, unidadeId: number): Promise<At
   };
 }
 
+/** O ponto de venda do pedido do motor "pagar antes do preparo" (decisão 0066): o online (delivery) ou o totem (loja). */
+export type PontoDeVenda = "online" | "totem";
+export const LOGIN_DO_SISTEMA_DO_TOTEM: (typeof LOGINS_TECNICOS)[number] = "sistema.totem";
+
+/**
+ * O ator do sistema do totem (H39): o autor técnico `sistema.totem` (migração 0118), pela função do banco (o papel do totem
+ * não lê o cadastro da equipe). Montado só aqui no servidor.
+ */
+export async function atorDoTotemTecnico(db: Banco, unidadeId: number): Promise<Ator & { unidadeId: number }> {
+  const u = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM totem_autor_tecnico()`.execute(db)).rows[0];
+  if (!u) throw new Error("Usuário técnico do totem não encontrado (migração 0118).");
+  return { ...atorTecnicoBase(u, LOGIN_DO_SISTEMA_DO_TOTEM), unidadeId };
+}
+
+function atorTecnicoBase(u: { id: number; nome: string }, login: (typeof LOGINS_TECNICOS)[number]): Ator {
+  return {
+    usuarioId: u.id,
+    nome: u.nome,
+    login,
+    cargos: ["atendente"],
+    cargoAtivo: "atendente",
+    unidadeId: null,
+    sessaoId: null,
+    estacaoId: null,
+    segundoFator: "nao_exige",
+    segundoFatorConfigurado: false,
+    codigoConfirmado: false,
+    ip: null,
+  };
+}
+
+/** O autor técnico de cada ponto de venda: o da loja online no pedido online, o do totem no pedido do totem. */
+export const atorDoMotor = (db: Banco, ponto: PontoDeVenda, unidadeId: number) => (ponto === "totem" ? atorDoTotemTecnico(db, unidadeId) : atorDaLojaOnline(db, unidadeId));
+
 async function unidadeDaLoja(db: Banco): Promise<number> {
   const u = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0];
   if (!u) throw new ErroDeRegra("nao_encontrado", "A loja online ainda não está pronta.");
@@ -252,6 +286,9 @@ type LinhaDoPagamento = {
   criado_em: Date;
   /** A parte da empresa na fatura (convênio; decisão 0059). */
   fatura_centavos: number;
+  /** O canal do pedido (delivery no online, loja no totem) e o ponto de venda (decisão 0066). */
+  canal: "loja" | "delivery";
+  ponto: PontoDeVenda;
 };
 
 /**
@@ -297,9 +334,11 @@ export async function pagarPedidoOnline(
   const criado = await db.transaction().execute(async (trx) => {
     // 1. A chave do carrinho: a mesma chave devolve o mesmo pedido (nada novo gravado).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${d.chave}`}))`.execute(trx);
-    const ja = (await sql<{ id: number; links: number; vale: boolean }>`
-      SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links, ${linkVale()} AS vale
+    const ja = (await sql<{ id: number; links: number; vale: boolean; ponto: PontoDeVenda }>`
+      SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links, ${linkVale()} AS vale, o.ponto_de_venda AS ponto
       FROM loja_pedido o WHERE o.chave = ${d.chave}`.execute(trx)).rows[0];
+    // A chave de um pedido do totem (revisão do PR T2a, M1): nada de link para ele; a loja troca a chave, como no carrinho encerrado.
+    if (ja && ja.ponto !== "online") throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
     if (ja) {
       // O link desse pedido já não vale (revisão do PR 344, M1): nada de link novo que não abre; a loja troca a chave.
       if (!ja.vale) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
@@ -588,6 +627,10 @@ async function cobrarNoCartao(
  */
 async function conferirUmPagamentoOnline(db: Banco, pagamentoId: number, provedor: ProvedorDePagamento, espera: number): Promise<"paga" | "recusada" | "ativa" | "expirada" | "desconhecida" | "sem_resposta"> {
   const lp = (await sql<{ txid: string | null; estado: string; forma: string }>`SELECT txid, estado, forma FROM loja_pagamento WHERE id = ${pagamentoId}`.execute(db)).rows[0];
+  // Consultado (ou tentado): vai para o fim da fila, com ou sem resposta (revisão das filas, PR 461). Antes só a resposta
+  // marcava a hora; o pagamento cujo provedor não respondia ficava com a hora velha, era o primeiro de toda volta e, com
+  // `porVolta` deles assim, os outros nunca eram conferidos (o Pix pago com o aviso perdido não ia para a cozinha).
+  await sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(db);
   if (!lp?.txid) return "desconhecida";
   let s;
   try {
@@ -595,7 +638,6 @@ async function conferirUmPagamentoOnline(db: Banco, pagamentoId: number, provedo
   } catch {
     return "sem_resposta";
   }
-  await sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(db);
   if (!s) return "desconhecida";
   if (s.situacao === "recusada") {
     if (lp.estado === "incerto") await encerrarIncerto(db, pagamentoId, false);
@@ -653,18 +695,22 @@ export async function encerrarSemPagamento(
   db: Banco,
   pagamentoId: number,
   estado: "falhou" | "expirado" | "incerto",
-  motivo: "falhou" | "expirado" | "cartao_recusado" | "sem_confirmacao" = estado === "incerto" ? "sem_confirmacao" : estado,
+  /** `cobranca_encerrada`: o cliente cancelou no totem antes de pagar (decisão 0066, H42). */
+  motivo: "falhou" | "expirado" | "cartao_recusado" | "sem_confirmacao" | "cobranca_encerrada" = estado === "incerto" ? "sem_confirmacao" : estado,
+  /** Só a cobrança deste totem (o cancelamento pelo próprio aparelho). */
+  doTotem?: number,
 ): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
     const lp = (
-      await sql<{ pedido_id: number; unidade_id: number }>`
-        SELECT o.pedido_id, p.unidade_id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
-        WHERE lp.id = ${pagamentoId} AND lp.estado IN ('criando', 'aguardando') FOR UPDATE OF lp`.execute(trx)
+      await sql<{ pedido_id: number; unidade_id: number; ponto: PontoDeVenda }>`
+        SELECT o.pedido_id, p.unidade_id, o.ponto_de_venda AS ponto FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
+        WHERE lp.id = ${pagamentoId} AND lp.estado IN ('criando', 'aguardando') AND (${doTotem ?? null}::int IS NULL OR o.totem_id = ${doTotem ?? null}::int)
+        FOR UPDATE OF lp`.execute(trx)
     ).rows[0];
     if (!lp) return false;
-    const ator = await atorDaLojaOnline(trx, lp.unidade_id);
+    const ator = await atorDoMotor(trx, lp.ponto, lp.unidade_id);
     await sql`UPDATE loja_pagamento SET estado = ${estado}, motivo = ${motivo}, encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(trx);
-    await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId);
+    await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId, lp.ponto);
     return true;
   });
 }
@@ -674,7 +720,7 @@ export async function encerrarSemPagamento(
  * 0059), a parte da empresa sai da fatura por estorno (movimento compensatório; nada se apaga) e o limite da pessoa volta
  * (o pedido cancelado não conta).
  */
-async function soltarEEncerrarPedido(trx: Banco, pedidoId: number, por: number) {
+async function soltarEEncerrarPedido(trx: Banco, pedidoId: number, por: number, ponto: PontoDeVenda) {
   await sql`SELECT id FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx);
   await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por)
     SELECT r.id, 'solta', ${por}::int FROM estoque_reserva r JOIN pedido_rodada d ON d.id = r.rodada_id
@@ -682,7 +728,8 @@ async function soltarEEncerrarPedido(trx: Banco, pedidoId: number, por: number) 
   const enviada = (await sql`SELECT 1 FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(trx)).rows.length > 0;
   if (enviada) return;
   await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${por}) ON CONFLICT (pedido_id) DO NOTHING`.execute(trx);
-  await desfazerFaturaDoPedidoOnline(trx, pedidoId, por, FATURA_DESFEITA);
+  // O pedido do totem não tem fatura de empresa (o banco recusa; H45) e o papel do totem não lê os pagamentos.
+  if (ponto === "online") await desfazerFaturaDoPedidoOnline(trx, pedidoId, por, FATURA_DESFEITA);
 }
 
 /** O motivo gravado no estorno da fatura quando o pedido online não foi feito (venceu, falhou ou ficou para devolver). */
@@ -865,11 +912,11 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   const lp = (
     await sql<LinhaDoPagamento>`
       SELECT lp.id, lp.loja_pedido_id, o.pedido_id, p.unidade_id, lp.estado, lp.forma, lp.motivo, lp.valor_centavos, lp.provedor, lp.txid, lp.expira_em, lp.id_pagamento, lp.criado_em,
-        o.fatura_centavos
+        o.fatura_centavos, p.canal, o.ponto_de_venda AS ponto
       FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
       WHERE lp.id = ${pagamentoId} FOR UPDATE OF lp`.execute(trx)
   ).rows[0]!;
-  const ator = await atorDaLojaOnline(trx, lp.unidade_id);
+  const ator = await atorDoMotor(trx, lp.ponto, lp.unidade_id);
   // Cartão: o aviso (ou a consulta) chegou antes da resposta do "cobrar" (revisão da parte 2). A validade é a nossa,
   // gravada no "Pagar": passa a "aguardando" aqui, com a cobrança travada, e confirma como sempre.
   if (lp.estado === "criando" && lp.forma === "cartao" && lp.expira_em) {
@@ -889,7 +936,8 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   }
   else if (pg.valorCentavos !== lp.valor_centavos) desfecho = "valor_diferente";
   else {
-    const aberta = (await sql<{ aberta: boolean }>`SELECT s.aberta FROM situacao_de_venda(${lp.unidade_id}, 'delivery', NULL, now()) s`.execute(trx)).rows[0]!.aberta;
+    // O horário do canal do pedido: o do delivery no online, o da loja no totem (H2).
+    const aberta = (await sql<{ aberta: boolean }>`SELECT s.aberta FROM situacao_de_venda(${lp.unidade_id}, ${lp.canal}, NULL, now()) s`.execute(trx)).rows[0]!.aberta;
     if (!aberta) desfecho = "loja_fechada";
     else {
       // O envio da rodada (a reserva vira consumo: uma baixa, os tickets e a outbox). Falhou por regra (faltou insumo, um
@@ -936,7 +984,7 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
     await sql`UPDATE loja_pagamento SET estado = 'estorno_pendente',
       motivo = ${aposConferencia ? "cobrado_apos_conferencia" : noPrazo ? "confirmado_apos_encerrar" : MOTIVO_DO_DESFECHO[desfecho]}, id_pagamento = ${pg.idPagamento},
       valor_pago_centavos = ${pg.valorCentavos}, pago_em = ${pg.pagoEm}, encerrado_em = coalesce(encerrado_em, clock_timestamp()) WHERE id = ${lp.id}`.execute(trx);
-    await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId);
+    await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId, lp.ponto);
   }
   const alertaId = await criarAlerta(trx, {
     unidadeId: lp.unidade_id,
@@ -944,20 +992,29 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
     tipo: "loja_online.a_devolver",
     texto: aposConferencia
       ? `Cartão de ${reais(pg.valorCentavos)} do pedido online ${lp.pedido_id} cobrado depois do prazo de conferência (o pedido não foi feito). O valor será devolvido sozinho pelo provedor (acompanhe em Devoluções online).`
-      : textoDoAlerta(desfecho, lp.pedido_id, pg.valorCentavos, lp.valor_centavos, noPrazo, lp.forma, lp.estado === "incerto"),
+      : textoDoAlerta(desfecho, lp.pedido_id, pg.valorCentavos, lp.valor_centavos, noPrazo, lp.forma, lp.estado === "incerto", lp.ponto),
     dados: { resultado: desfecho, lojaPagamentoId: lp.id, pedidoId: lp.pedido_id, idPagamento: pg.idPagamento, valorCentavos: pg.valorCentavos },
   });
   return { desfecho, alertaId };
 }
 
-function textoDoAlerta(d: Exclude<DesfechoOnline, "pago">, pedidoId: number, pago: number, cobrado: number, noPrazo = false, forma: "pix" | "cartao" = "pix", incerto = false): string {
-  const base = `${forma === "cartao" ? "Cartão" : "Pix"} de ${reais(pago)} recebido no pedido online ${pedidoId}`;
+function textoDoAlerta(
+  d: Exclude<DesfechoOnline, "pago">,
+  pedidoId: number,
+  pago: number,
+  cobrado: number,
+  noPrazo = false,
+  forma: "pix" | "cartao" = "pix",
+  incerto = false,
+  ponto: PontoDeVenda = "online",
+): string {
+  const base = `${forma === "cartao" ? "Cartão" : "Pix"} de ${reais(pago)} recebido no pedido ${ponto === "totem" ? "do totem" : "online"} ${pedidoId}`;
   const devolver = "O pedido não foi para a cozinha. O valor volta sozinho ao cliente pelo provedor (acompanhe em Devoluções online).";
   switch (d) {
     case "sem_estoque":
       return `${base}, mas faltou insumo para fazer o pedido. ${devolver}`;
     case "loja_fechada":
-      return `${base}, mas a loja online fechou ou pausou antes de o banco confirmar. ${devolver}`;
+      return `${base}, mas a ${ponto === "totem" ? "loja" : "loja online"} fechou ou pausou antes de o banco confirmar. ${devolver}`;
     case "valor_diferente":
       return `${base}, mas a cobrança era de ${reais(cobrado)}. ${devolver}`;
     case "cobranca_expirada":
@@ -973,6 +1030,23 @@ function textoDoAlerta(d: Exclude<DesfechoOnline, "pago">, pedidoId: number, pag
 }
 
 // ---------------------------------------------------------------- conferência (worker)
+
+/**
+ * Um pagamento por vez, cada um com o seu tratamento de erro (revisão das filas, PR 461): o erro de um (ex.: o provedor
+ * devolveu um pagamento com dados inválidos) conta como falha, vai para o registro (só o número do pagamento e a mensagem)
+ * e a volta segue. Antes o erro derrubava a volta inteira: os pagamentos depois dele, e o cartão inteiro (que vem depois
+ * do Pix), ficavam sem conferência enquanto ele estivesse na volta. O pagamento com erro já foi para o fim da fila (a hora
+ * da conferência é marcada antes da consulta).
+ */
+async function umDeCadaVez(pagamentoId: number, r: { falhas: number }, fazer: () => Promise<void>): Promise<void> {
+  try {
+    await fazer();
+  } catch (erro) {
+    r.falhas++;
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "falha na conferência de um pagamento online", lojaPagamentoId: pagamentoId, erro: mensagemDoErro(erro) }));
+  }
+}
+const mensagemDoErro = (erro: unknown) => (erro instanceof Error ? erro.message : String(erro)).slice(0, 300);
 
 /**
  * Conferência do worker (a cada 30 s): o Pix "gerando" há tempo demais vira "falhou"; o que está aguardando é consultado
@@ -999,26 +1073,33 @@ export async function conferirPagamentosOnline(
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   const cartao = opcoes.cartao ?? null;
+  // Cartão preso em "gerando" sem o provedor dele ligado neste worker: fica de fora da busca (revisão das filas, PR 461).
+  // Antes ele entrava, não mudava nada e, por ser o mais antigo, voltava primeiro em toda volta: com `porVolta` deles, o Pix
+  // preso em "gerando" nunca era encerrado e a reserva do estoque nunca era solta.
   const presos = (
     await sql<{ id: number; forma: string; provedor: string }>`SELECT id, forma, provedor FROM loja_pagamento WHERE estado = 'criando'
-      AND criado_em < now() - make_interval(secs => ${opcoes.gerandoNoMaximoSegundos ?? GERANDO_NO_MAXIMO_SEGUNDOS}) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
+      AND criado_em < now() - make_interval(secs => ${opcoes.gerandoNoMaximoSegundos ?? GERANDO_NO_MAXIMO_SEGUNDOS})
+      AND (forma <> 'cartao' OR provedor = ${cartao?.nome ?? null}) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
   ).rows;
-  for (const x of presos) {
-    // Cartão preso em "gerando": a cobrança pode ter passado. Pergunta pela nossa referência; sem o provedor ligado aqui,
-    // espera a próxima volta. Sem confirmação nem recusa: incerto (o pedido não é feito; o dinheiro continua vigiado).
-    if (x.forma === "cartao") {
-      if (!cartao || cartao.nome !== x.provedor) {
-        r.semResposta++;
-        continue;
+  for (const x of presos)
+    await umDeCadaVez(x.id, r, async () => {
+      // Cartão preso em "gerando": a cobrança pode ter passado. Pergunta pela nossa referência. Sem confirmação nem recusa:
+      // incerto (o pedido não é feito; o dinheiro continua vigiado).
+      if (x.forma === "cartao") {
+        // Defesa em dobro (revisão do PR 461, BAIXO 1): o filtro acima já tira o cartão sem o provedor dele; se o filtro
+        // mudar, o cartão continua pulado aqui, nunca vira "falhou" sem a operadora dizer.
+        if (!cartao || cartao.nome !== x.provedor) {
+          r.semResposta++;
+          return;
+        }
+        const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
+        if (s === "paga") r.pagos++;
+        else if (s === "recusada") r.falhas++;
+        else if (s !== "ativa" && (await encerrarSemPagamento(db, x.id, "incerto"))) r.incertos++;
+        return;
       }
-      const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
-      if (s === "paga") r.pagos++;
-      else if (s === "recusada") r.falhas++;
-      else if (s !== "ativa" && (await encerrarSemPagamento(db, x.id, "incerto"))) r.incertos++;
-      continue;
-    }
-    if (await encerrarSemPagamento(db, x.id, "falhou")) r.falhas++;
-  }
+      if (await encerrarSemPagamento(db, x.id, "falhou")) r.falhas++;
+    });
   for (const prov of [pix, cartao]) {
     if (!prov) continue;
     const lista = (
@@ -1028,19 +1109,20 @@ export async function conferirPagamentosOnline(
           AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
         ORDER BY coalesce(conferida_em, criado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
-    for (const x of lista) {
-      const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
-      if (s === "paga") r.pagos++;
-      else if (s === "recusada") r.falhas++;
-      else if (!x.vencida) {
-        if (s === "sem_resposta") r.semResposta++;
-      }
-      // Venceu (com a margem) e o provedor não diz que foi paga. Pix: encerra (se o pagamento chegar depois, vira
-      // devolução). Cartão: incerto, até o provedor dizer (nunca "nada cobrado" sem ele).
-      else if (x.forma === "cartao") {
-        if (await encerrarSemPagamento(db, x.id, "incerto")) r.incertos++;
-      } else if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
-    }
+    for (const x of lista)
+      await umDeCadaVez(x.id, r, async () => {
+        const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
+        if (s === "paga") r.pagos++;
+        else if (s === "recusada") r.falhas++;
+        else if (!x.vencida) {
+          if (s === "sem_resposta") r.semResposta++;
+        }
+        // Venceu (com a margem) e o provedor não diz que foi paga. Pix: encerra (se o pagamento chegar depois, vira
+        // devolução). Cartão: incerto, até o provedor dizer (nunca "nada cobrado" sem ele).
+        else if (x.forma === "cartao") {
+          if (await encerrarSemPagamento(db, x.id, "incerto")) r.incertos++;
+        } else if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
+      });
   }
   // O cartão incerto: consulta de tempos em tempos até o prazo; acabou o prazo sem resposta, falha com alerta.
   if (cartao) {
@@ -1052,13 +1134,14 @@ export async function conferirPagamentosOnline(
           AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
         ORDER BY coalesce(conferida_em, encerrado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
-    for (const x of incertos) {
-      const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
-      if (s === "paga") r.pagos++;
-      else if (s === "recusada") r.falhas++;
-      else if (x.acabou && (await encerrarIncerto(db, x.id, true))) r.falhas++;
-      else if (s === "sem_resposta") r.semResposta++;
-    }
+    for (const x of incertos)
+      await umDeCadaVez(x.id, r, async () => {
+        const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
+        if (s === "paga") r.pagos++;
+        else if (s === "recusada") r.falhas++;
+        else if (x.acabou && (await encerrarIncerto(db, x.id, true))) r.falhas++;
+        else if (s === "sem_resposta") r.semResposta++;
+      });
   }
   return r;
 }

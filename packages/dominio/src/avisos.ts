@@ -221,7 +221,7 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
       "a.natureza",
       "autor.nome as autorNome",
       "d.visto_em as vistoEm",
-      sql<Date | null>`${RESOLVIDO_EM}`.as("resolvidoEm"),
+      sql<Date | null>`coalesce(${RESOLVIDO_EM}, ${RESOLVIDO_PELO_SISTEMA_EM})`.as("resolvidoEm"),
       sql<string | null>`a.dados->>'area'`.as("area"),
       sql<string | null>`a.dados->>'sessaoId'`.as("sessaoDoAviso"),
     ])
@@ -274,6 +274,14 @@ export const RESOLVIDO_EM = sql`(CASE
   THEN (SELECT CASE WHEN r.resolvido THEN r.em END FROM aviso_resolucao r
         WHERE r.aviso_id = d.aviso_id AND r.usuario_id = d.usuario_id ORDER BY r.id DESC LIMIT 1)
   ELSE d.resolvido_em END)`;
+
+/**
+ * Alerta que o próprio sistema resolveu (revisão do PR 440, B3): o "Totem sem sinal" (o alerta e os lembretes) cujo episódio
+ * acabou, porque o totem voltou ou foi revogado. Devolve quando o episódio acabou (ou nulo). O fato fica no episódio
+ * (totem_sem_sinal, gravado uma vez pela vigia; nada se apaga, RC-17); o autor é o sistema. Usa o apelido `a` para aviso.
+ */
+export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 'totem.sem_sinal'
+  THEN (SELECT e.fim_em FROM totem_sem_sinal e WHERE e.id::text = a.dados->>'episodio') END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins

@@ -1,4 +1,4 @@
-import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { criarBanco, nomeDoBancoNaUrl, recriarBancoDeTeste, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
@@ -9,6 +9,7 @@ import {
   entrar,
   exigeSegundoFator,
   iniciarSegundoFator,
+  pedidosNaFaixa,
   recontarEnvelope,
   rodarFiscal,
   semear,
@@ -16,6 +17,7 @@ import {
   type Ator,
   type NotaParaEmitir,
 } from "../src/index";
+import { turnosDoDiaTodo } from "../src/semente";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 export function bancoDeTeste(): Banco {
@@ -52,6 +54,49 @@ export async function abrirSempre(db: Banco) {
 
 /** Segredos do segundo fator dos usuários de teste (configurados na primeira entrada). */
 const segredos = new Map<number, string>();
+
+/**
+ * Um banco de teste NOVO, só de um teste: migrado, com a semente, turnos do dia todo e a loja aberta (o mesmo que o
+ * globalSetup faz), e apagado no fim. `fn` recebe a conexão e a URL dele (para abrir uma segunda conexão).
+ *
+ * Para o teste que mede uma contagem do banco INTEIRO que nenhum filtro do teste separa. Exemplo: o limite de pedidos por
+ * faixa conta todos os pedidos do delivery da loja online (a primeira unidade) na faixa de agora; no banco de teste
+ * compartilhado pelos arquivos, em ordem sorteada, os outros deixam ali quantos quiserem (com mais de 499, o "limite =
+ * ocupados + 1" passava do máximo de 500 e o teste caía). Aqui a faixa começa vazia, sempre.
+ *
+ * O nome vem do banco de teste da sessão (erp_x_teste -> erp_x_isolado_<rotulo>_teste): cada sessão e cada parte do CI têm
+ * o seu. O "_isolado_" no meio é para não cair no banco de teste de outra sessão (sem ele, o erp_teste compartilhado daria
+ * erp_faixa_teste, que pode ser o banco próprio de alguém). Não dê a um banco seu um nome com "_isolado_".
+ * Os segredos do segundo fator guardados aqui voltam como estavam (os usuários do banco novo têm os mesmos ids da semente).
+ */
+export async function comBancoSoDoTeste<T>(db: Banco, rotulo: string, fn: (isolado: Banco, url: string) => Promise<T>): Promise<T> {
+  if (!/^[a-z0-9]{1,16}$/.test(rotulo)) throw new Error(`Rótulo do banco só do teste: até 16 letras minúsculas ou números (veio "${rotulo}").`);
+  const url = new URL(urlDoBancoDeTeste());
+  const nome = `${nomeDoBancoNaUrl(url.href).replace(/_teste$/, "")}_isolado_${rotulo}_teste`;
+  if (!/^[a-z0-9_]{1,63}$/.test(nome)) throw new Error(`Nome do banco só do teste inválido: "${nome}".`);
+  url.pathname = `/${nome}`;
+  await recriarBancoDeTeste(url.href);
+  const isolado = criarBanco(url.href, 5);
+  const segredosAntes = new Map(segredos);
+  try {
+    const { unidadeId } = await semear(isolado);
+    await turnosDoDiaTodo(isolado, unidadeId);
+    await abrirSempre(isolado);
+    return await fn(isolado, url.href);
+  } finally {
+    segredos.clear();
+    for (const [id, segredo] of segredosAntes) segredos.set(id, segredo);
+    await isolado.destroy();
+    // Sem FORCE: derrubar uma conexão que ainda está fechando vira um erro solto no vitest ("terminating connection due to
+    // administrator command"). Espera as conexões do banco novo terminarem (até 10 s) e só então apaga.
+    for (let i = 0; i < 100; i++) {
+      const abertas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = ${nome}`.execute(db)).rows[0]!.n;
+      if (abertas === 0) break;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    await sql`DROP DATABASE IF EXISTS ${sql.id(nome)}`.execute(db);
+  }
+}
 
 export const codigoAgora = (segredo: string) => TOTP.generate({ secret: segredoDe(segredo) });
 const segredoDe = (base32: string) => new TOTP({ secret: base32 }).secret;
@@ -230,6 +275,16 @@ export async function versaoDoClubeDaquiA(
   });
 }
 
+/**
+ * O limite de pedidos por faixa recomeça a contagem na virada da faixa (15, 30 ou 60 minutos, pelo relógio do banco). Se
+ * faltam menos de `margemS` segundos para a virada, espera a faixa nova: o teste que enche a faixa e confere "cheia" leva
+ * poucos segundos e não pode atravessar a virada. Espera no máximo `margemS` + 1 s (o teste precisa de tempo para isso).
+ */
+export async function longeDaViradaDaFaixa(db: Banco, unidadeId: number, faixaMinutos: 15 | 30 | 60, margemS = 15): Promise<void> {
+  const faltamMs = (await pedidosNaFaixa(db, unidadeId, faixaMinutos)).acaba.getTime() - Date.now();
+  if (faltamMs < margemS * 1000) await new Promise((ok) => setTimeout(ok, Math.max(faltamMs, 0) + 1000));
+}
+
 /** As janelas fixas dos limites: `limite_publico` (minuto) e `limite_tentativa` (10 minutos, hora, dia). */
 export type JanelaDoLimite = "minuto" | "10min" | "hora" | "dia";
 
@@ -332,9 +387,15 @@ const PARECE_CPF = /(?<!\d)(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)/;
  * `contem` (os dados únicos plantados no teste: o e-mail, o CPF, o telefone, o complemento do cliente fictício; no mínimo
  * 6 caracteres, para não bater por acaso); (4) texto igual a um dos `iguais` (nome ou login de funcionário, o número da
  * conta escrito como texto; um número solto não, porque um id do cardápio pode ser igual por acaso).
+ * `chavesPermitidas`: numa tela INTERNA (ex.: "Comandas do Clube" dos sócios), as chaves que ela mostra de propósito e que a
+ * regra (1) recusaria (ex.: "contaId"); só o nome exato da chave, o resto continua conferido.
  * Devolve a lista do que achou, "caminho: motivo"; vazia quando nada vazou.
  */
-export function dadosPessoaisNaResposta(resposta: unknown, plantados: { contem?: readonly string[]; iguais?: readonly (string | number)[] } = {}): string[] {
+export function dadosPessoaisNaResposta(
+  resposta: unknown,
+  plantados: { contem?: readonly string[]; iguais?: readonly (string | number)[]; chavesPermitidas?: readonly string[] } = {},
+): string[] {
+  const permitidas = new Set(plantados.chavesPermitidas ?? []);
   const contem = (plantados.contem ?? []).map(String);
   for (const c of contem) if (c.length < 6) throw new Error(`dado plantado curto demais para procurar dentro do texto: "${c}" (use "iguais")`);
   const soDigitos = (t: string) => t.replace(/[.\-\s/()]/g, "");
@@ -344,7 +405,7 @@ export function dadosPessoaisNaResposta(resposta: unknown, plantados: { contem?:
     if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`));
     if (x && typeof x === "object") {
       for (const [k, y] of Object.entries(x)) {
-        if (CHAVE_PESSOAL.test(k)) achados.push(`${caminho}.${k}: chave de dado pessoal`);
+        if (CHAVE_PESSOAL.test(k) && !permitidas.has(k)) achados.push(`${caminho}.${k}: chave de dado pessoal`);
         andar(y, `${caminho}.${k}`);
       }
       return;
@@ -363,6 +424,45 @@ export function dadosPessoaisNaResposta(resposta: unknown, plantados: { contem?:
       achados.push(`${caminho}: contém um dado plantado`);
   };
   andar(resposta, "$");
+  return achados;
+}
+
+// ---------------------------------------------------------------- valor em dinheiro numa resposta "às cegas"
+
+/** Chaves de id (do envelope, da sessão, do movimento, de usuário) e o número do envelope: nunca são dinheiro. */
+const CHAVE_DE_ID = /^id$|Id$|^numero$/;
+
+/**
+ * Procura VALORES em dinheiro (centavos) numa resposta que deve vir sem eles (a recontagem cega do caixa), campo por campo.
+ * NÃO procura o número no texto inteiro: os ids (do envelope, da sessão, do movimento, do caixa que operou) crescem com os
+ * outros arquivos de teste no mesmo banco, e um deles pode ser 3000 ou 13000 por acaso, conforme a ordem sorteada.
+ *
+ * Recusa: (1) número igual a um dos `centavos` fora das chaves de id ("id", "...Id", "numero"); (2) texto igual ao número
+ * ("3000"), com o número solto entre espaços ou pontuação ("de 3000.") ou o valor em reais ("30,00", "30.00", "R$ 30"); (3) com
+ * `semChaveCentavos`, qualquer chave com "Centavos" no nome (nem nula: a tela às cegas não tem o campo).
+ * Devolve a lista do que achou, "caminho: motivo"; vazia quando nada vazou.
+ */
+export function valoresNaResposta(resposta: unknown, centavos: readonly number[], opcoes: { semChaveCentavos?: boolean } = {}): string[] {
+  const textos = centavos.map((c) => {
+    const reais = Math.trunc(c / 100);
+    const resto = String(c % 100).padStart(2, "0");
+    return new RegExp(`(?<![\\p{L}\\d])${c}(?![\\p{L}\\d])|(?<![\\d.,])${reais}[.,]${resto}(?!\\d)|R\\$\\s?${reais}(?![\\d])`, "u");
+  });
+  const achados: string[] = [];
+  const andar = (x: unknown, caminho: string, chave: string): void => {
+    if (Array.isArray(x)) return x.forEach((y, i) => andar(y, `${caminho}[${i}]`, chave));
+    if (x && typeof x === "object") {
+      for (const [k, y] of Object.entries(x)) {
+        if (opcoes.semChaveCentavos && /Centavos/.test(k)) achados.push(`${caminho}.${k}: chave de valor`);
+        andar(y, `${caminho}.${k}`, k);
+      }
+      return;
+    }
+    if (CHAVE_DE_ID.test(chave)) return;
+    if (typeof x === "number" && centavos.includes(x)) achados.push(`${caminho}: o valor ${x}`);
+    if (typeof x === "string" && textos.some((r) => r.test(x))) achados.push(`${caminho}: texto com o valor ("${x}")`);
+  };
+  andar(resposta, "$", "");
   return achados;
 }
 
@@ -411,3 +511,16 @@ export function descontoDaNotaFecha(nota: NotaParaEmitir): boolean {
   const soma = nota.itens.reduce((t, i) => t + i.descontoCentavos, 0) + nota.descontoForaDosItensCentavos;
   return soma === nota.descontoCentavos && nota.itens.every((i) => Number.isSafeInteger(i.descontoCentavos) && i.descontoCentavos >= 0 && i.descontoCentavos <= i.totalCentavos);
 }
+
+// ---------------------------------------------------------------- os workers com lote, no banco dividido pela suíte
+
+/**
+ * "A fila toda" para os workers que trabalham em lote (`porVolta` das devoluções online e das conferências do Pix e dos
+ * pagamentos online). O banco de teste é um só para a suíte inteira (um arquivo de cada vez, em ordem sorteada): o que os
+ * arquivos de antes deixaram na fila (Pix aguardando, cartão incerto, devolução pendente) vem ANTES do item do teste, que é
+ * o mais novo. Com o lote do servidor (20), o item do teste podia ficar para a próxima volta e o teste falhava conforme a
+ * ordem dos arquivos (CI dos PRs 414, 436 e 442). Com a fila toda numa volta só, o item do teste sempre é visto. O lote
+ * do servidor e a ordem da fila têm os próprios testes (loja-estorno, "fila" e "fila cheia"; loja-pagamento e pix, "no
+ * máximo ... por volta").
+ */
+export const TODA_A_FILA = 10_000;

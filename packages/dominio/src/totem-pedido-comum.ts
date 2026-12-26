@@ -1,0 +1,76 @@
+/**
+ * O pedido do totem de autoatendimento (decisão 0066, PR T2a): os formatos e os textos que o app do totem também usa (sem
+ * banco). Dinheiro sempre em centavos inteiros. A tela não calcula nada: o servidor confere tudo.
+ */
+import type { AlergenicosNoCardapio, ItemRevisado } from "./loja-online-comum";
+import type { EscolhasDoCardapio, SituacaoDoProduto } from "./cardapio-comum";
+
+/** H36/H41: o Pix do totem vale sempre 15 minutos (a tela do Pix espera os 15 minutos inteiros). */
+export const PIX_DO_TOTEM_MINUTOS = 15;
+/** H40: pedidos esperando o Pix ao mesmo tempo, por totem (um cliente no Pix e um que recomeçou sem cancelar). */
+export const ABERTOS_POR_TOTEM = 2;
+/** H40: "Pagar" por totem por hora (um pedido a cada minuto, com folga; um totem com defeito não enche a cozinha). */
+export const PEDIDOS_POR_HORA_POR_TOTEM = 60;
+
+/** H3: comer aqui (`balcao`) ou levar (`retirada`). */
+export type ModoNoTotem = "aqui" | "levar";
+
+export type ItemDoCardapioDoTotem = {
+  id: number;
+  nome: string;
+  categoria: { id: number; nome: string; ordem: number };
+  /** Preço da loja (H1), em centavos. */
+  precoCentavos: number;
+  situacao: SituacaoDoProduto;
+  voltaAs: string | null;
+  escolhas: EscolhasDoCardapio | null;
+  /** H34: os alérgenos da ficha (na dúvida, "em conferência"). */
+  alergenicos: AlergenicosNoCardapio;
+};
+
+export type CardapioDoTotemNoServidor = {
+  /** A loja agora (horário e pausa da loja, H2). Fechada: o totem não vende. */
+  loja: { aberta: boolean; texto: string; pagamento: boolean };
+  itens: ItemDoCardapioDoTotem[];
+  /** O nome de cada código de alérgeno da lista da casa (a tela mostra o nome). */
+  nomesDosAlergenicos: Record<string, string>;
+};
+
+export type PrevisaoNoTotem = { texto: string; previstoPara: string | null };
+
+export type RevisaoNoTotem = {
+  modo: ModoNoTotem;
+  itens: ItemRevisado[];
+  totalCentavos: number;
+  unidades: number;
+  previsao: PrevisaoNoTotem | null;
+  impedimentos: string[];
+  podePagar: boolean;
+};
+
+/** A cobrança Pix do pedido do totem: o "copia e cola" vira o QR na tela. */
+export type CobrancaDoTotem = {
+  cobrancaId: number;
+  pedidoId: number;
+  valorCentavos: number;
+  copiaECola: string;
+  venceEm: string;
+};
+
+/** Só o provedor confirma (a tela só lê). */
+export type SituacaoNoTotem =
+  | { estado: "aguardando"; valorCentavos: number; copiaECola: string | null; venceEm: string | null }
+  /** `senha`: provisória (o número do pedido) até a senha diária da T2b (H44). */
+  | { estado: "pago"; pedidoId: number; senha: string; pagoEm: string; previsao: PrevisaoNoTotem | null }
+  | { estado: "vencido" }
+  | { estado: "cancelado" }
+  /** Pago, mas não deu para fazer (acabou um item, a loja fechou): o valor inteiro volta sozinho pelo provedor. */
+  | { estado: "devolvido"; pedidoId: number };
+
+export const TOTEM_FECHADO = "O totem não está vendendo agora. Peça no caixa, por favor.";
+export const PIX_DO_TOTEM_INDISPONIVEL = "O Pix não está disponível agora. Peça no caixa, por favor.";
+export const TOTEM_COM_PIX_ABERTO = "Já há um pedido esperando o Pix neste totem. Pague ou cancele o pedido anterior.";
+export const TOTEM_NO_LIMITE = "Este totem fez muitos pedidos nesta hora. Chame o atendente, por favor.";
+export const SEM_ESTOQUE_NO_TOTEM = "Enquanto você escolhia, um item acabou. Confira o pedido e tente de novo. Nada foi cobrado.";
+export const PIX_JA_PAGO = "O Pix deste pedido já foi pago: o pedido vai para a cozinha. Aguarde a confirmação na tela.";
+export const COBRANCA_NAO_ENCONTRADA = "Pedido não encontrado neste totem.";

@@ -53,7 +53,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -408,7 +408,7 @@ describe("os carrinhos que não viraram compra", () => {
     const k = chave();
     await guardar(m, k, [{ produtoId: suco, quantidade: 1 }]);
     const p = await pagar(m, k, [{ produtoId: suco, quantidade: 1 }]);
-    const conf = await conferirPagamentosOnline(db, pix, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } });
+    const conf = await conferirPagamentosOnline(db, pix, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: TODA_A_FILA } });
     expect(conf.expirados).toBeGreaterThanOrEqual(1);
     const aviso = (await pix.pagar(p.txid)).aviso;
     expect((await tratarAvisoPix(app, pix, aviso)).resultados).toEqual(["cobranca_expirada"]);

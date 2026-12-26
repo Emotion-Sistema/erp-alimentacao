@@ -446,8 +446,10 @@ describe("as duas etapas no banco e as travas", () => {
 });
 
 describe("papel do totem (erp_totem): só o mínimo", () => {
-  it("não lê, não grava e não apaga tabela nenhuma; só as quatro funções do aparelho", async () => {
-    for (const t of ["totem", "totem_codigo", "totem_tentativa", "usuario", "sessao", "pedido", "produto", "auditoria", "aviso", "estacao", "loja_pagamento", "fin_lancamento", "limite_tentativa"])
+  it("não lê, não grava e não apaga as tabelas do aparelho nem as da gestão; o pedido do totem (PR T2a) tem o teste dele", async () => {
+    // O cardápio, o pedido e a cobrança do totem entraram no PR T2a (migração 0120; totem-pedido.teste.ts). O cadastro dos
+    // totens, os códigos, as tentativas, as sessões, a auditoria e os avisos continuam fechados.
+    for (const t of ["totem", "totem_codigo", "totem_tentativa", "sessao", "auditoria", "aviso", "estacao", "fin_lancamento", "limite_tentativa"])
       await expect(sql.raw(`SELECT 1 FROM ${t} LIMIT 1`).execute(totemDb), t).rejects.toThrow(negado);
     await expect(sql`UPDATE totem SET revogado_em = now()`.execute(totemDb)).rejects.toThrow(negado);
     await expect(sql`INSERT INTO totem (unidade_id, nome, criado_por) VALUES (${unidadeId}, 'Invasor', 1)`.execute(totemDb)).rejects.toThrow(negado);
@@ -456,7 +458,7 @@ describe("papel do totem (erp_totem): só o mínimo", () => {
     await expect(sql`DELETE FROM limite_tentativa WHERE chave LIKE 'entrar:%'`.execute(totemDb)).rejects.toThrow(negado);
     await expect(sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES ('entrar:x', now(), 1)`.execute(totemDb)).rejects.toThrow(negado);
     await expect(sql`SELECT loja_codigo_tentar(1, 'ABCDEFGHJK')`.execute(totemDb)).rejects.toThrow(negado);
-    await expect(sql`SELECT hoje_na_loja()`.execute(totemDb)).rejects.toThrow(negado);
+    await expect(sql`SELECT login, senha_hash FROM usuario LIMIT 1`.execute(totemDb)).rejects.toThrow(negado);
     await expect(sql`CREATE TEMP TABLE x (a int)`.execute(totemDb)).rejects.toThrow(negado);
     // A recusa de acesso: só pela função, sempre com o autor técnico, só os motivos conhecidos e só totem que existe.
     await expect(sql`SELECT totem_acesso_recusado('qualquer', NULL, NULL)`.execute(totemDb)).rejects.toThrow(/Motivo de recusa/);

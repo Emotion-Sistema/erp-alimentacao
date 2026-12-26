@@ -79,9 +79,72 @@ export type TotemDaLista = {
   revogadoPor: string | null;
   /** Com um código valendo: até quando (o código não aparece de novo; só ao gerar). */
   codigoAte: string | null;
+  /** Só do totem pareado (não revogado); nulo nos outros (PR T1b). */
+  sinal: SinalDoTotem | null;
+  /** A última batida (nula: nunca bateu) e há quantos minutos inteiros, pelo relógio do banco. */
+  ultimaConexaoEm: string | null;
+  ultimaConexaoHaMinutos: number | null;
 };
 
 export type CodigoDoTotemGerado = { totemId: number; codigo: string; expiraEm: string; agora: string; valeMinutos: number };
 
 /** O que o app do totem recebe ao parear e ao conferir o aparelho. Nunca o resumo do token. */
 export type TotemDoAparelho = { id: number; nome: string; unidadeId: number };
+
+// ---------------------------------------------------------------- batimento e "sem sinal" (PR T1b, migração 0121)
+
+/**
+ * O batimento do totem (H50 da 0066): o app do totem manda "estou vivo" a cada 30 segundos (só com a fonte de verdade); o
+ * banco grava no máximo uma batida a cada 20 segundos por totem (a mais cedo não grava nada). Sem batida há 3 minutos, com a
+ * loja aberta há pelo menos 3 minutos (H52), o worker abre um episódio "sem sinal" e manda UM alerta (H51); a batida de volta
+ * encerra o episódio e manda o aviso "voltou". A regra está no banco (totem_batimento e totem_sinal_vigiar, migração 0121), com
+ * os mesmos números.
+ */
+export const BATIMENTO_DO_TOTEM_A_CADA_SEGUNDOS = 30;
+export const BATIMENTO_DO_TOTEM_MINIMO_SEGUNDOS = 20;
+export const TOTEM_SEM_SINAL_MINUTOS = 3;
+
+/**
+ * H53 (H29 da 0066): papel, impressora e maquininha. O batimento já aceita este estado, OPCIONAL, mas ele é IGNORADO (não se
+ * grava nem avisa) até existir o aparelho escolhido e testado na loja (RC-04). Nenhuma compatibilidade com equipamento é
+ * presumida: os nomes só dizem o que a H29 pede para avisar.
+ */
+export type EstadoDoAparelhoDoTotem = {
+  papel?: "ok" | "acabando" | "acabou";
+  impressora?: "ok" | "parada";
+  maquininha?: "ok" | "desligada";
+};
+
+/** O que o app do totem recebe da batida. */
+export type BatimentoDoTotem = {
+  /** Falso quando a batida veio cedo demais (menos de 20 s depois da última gravada): nada foi gravado. */
+  gravado: boolean;
+  ultimaEm: string;
+  /** Daqui a quanto o app manda a próxima. */
+  proximaEmSegundos: number;
+};
+
+/**
+ * O sinal do totem pareado na lista da gestão (sempre com a palavra, decisão 0042), pela regra dos 3 minutos, a qualquer hora
+ * (é um fato; o alerta é que só sai com a loja aberta):
+ * - conectado: bateu nos últimos 3 minutos;
+ * - sem_sinal: sem batida há 3 minutos ou mais (o totem que nunca bateu conta do pareamento);
+ * - esperando: pareado há menos de 3 minutos e ainda sem a primeira batida.
+ */
+export type SinalDoTotem = "conectado" | "sem_sinal" | "esperando";
+
+export const NOME_DO_SINAL_DO_TOTEM: Readonly<Record<SinalDoTotem, string>> = {
+  conectado: "Com sinal",
+  sem_sinal: "Sem sinal",
+  esperando: "Esperando a primeira conexão",
+};
+
+/** "Última conexão: há X min" (minutos inteiros desde a última batida; nulo: nunca bateu). */
+export function textoDaUltimaConexao(minutos: number | null): string {
+  if (minutos === null) return "Ainda não se conectou.";
+  if (minutos < 1) return "Última conexão: há menos de 1 min.";
+  if (minutos < 60) return `Última conexão: há ${minutos} min.`;
+  const horas = Math.floor(minutos / 60);
+  if (horas < 48) return `Última conexão: há ${horas} h.`;
+  return `Última conexão: há ${Math.floor(horas / 24)} dias.`;
+}
