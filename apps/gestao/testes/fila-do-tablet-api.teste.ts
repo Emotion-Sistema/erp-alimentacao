@@ -19,8 +19,8 @@ import {
   semear,
   verFilaAgora,
   type Ator,
-  type FilaDaTela,
 } from "@erp/dominio";
+import type { FilaDaTela } from "@erp/dominio/producao";
 import { abrirSempre, atorDoCargo } from "../../../packages/dominio/testes/apoio";
 import { COOKIE_ESTACAO } from "../src/servidor/http";
 import * as r from "../src/servidor/rotas";
@@ -182,6 +182,28 @@ describe("a fila do tablet da produção", () => {
     expect(noTablet).toBeLessThanOrEqual(antes);
     expect(noTablet).toBeGreaterThanOrEqual(depois);
     await tocar(item.id, "pronto", 0);
+  });
+
+  it("a fila é lida uma vez só em cada atualização, em qualquer tela", async () => {
+    let leituras = 0;
+    const contando = db.withPlugin({
+      transformQuery: (a) => {
+        // A consulta da fila é a que parte dos itens dos tickets.
+        if (JSON.stringify(a.node).includes("FROM producao_ticket_item i")) leituras++;
+        return a.node;
+      },
+      transformResult: async (a) => a.result,
+    });
+    r.usarBanco(() => contando);
+    try {
+      for (const [tela, quais] of [["geral", []], ["tudo", []], ["tipos", [tipos.chapa]], ["elevador", []]] as const) {
+        leituras = 0;
+        await verNaTela(tela, [...quais]);
+        expect(leituras, tela).toBe(1);
+      }
+    } finally {
+      r.usarBanco(() => db);
+    }
   });
 
   it("aparelho desconhecido, sem cadastro ou desligado: recusado, sem fila nenhuma", async () => {
