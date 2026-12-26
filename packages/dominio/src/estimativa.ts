@@ -43,9 +43,10 @@ import {
 export type { CapacidadesPorTurno, FilaAgora, RelatorioDosTempos } from "./estimativa-comum";
 import { pode, type Acao } from "./permissoes";
 import type { FilaDaTela } from "./producao-comum";
+import { lerFilaDaTela } from "./producao-telas";
 import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
 import { JANELA_HORAS } from "./producao-entrega";
-import { itensDaUnidade, lerFilaDaTela, nomesDasMesas, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
+import { itensDaUnidade, nomesDasMesas, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
 
