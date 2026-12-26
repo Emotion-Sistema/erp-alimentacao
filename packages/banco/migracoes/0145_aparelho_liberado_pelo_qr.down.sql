@@ -1,10 +1,10 @@
--- Reverte a 0143 (só em desenvolvimento). Com algum QR gerado, algum aparelho liberado ou alguma mudança do portão, a
+-- Reverte a 0145 (só em desenvolvimento). Com algum QR gerado, algum aparelho liberado ou alguma mudança do portão, a
 -- reversão é RECUSADA: apagaria o histórico de quem liberou o quê (RC-17).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM aparelho_qr) OR EXISTS (SELECT 1 FROM aparelho_conhecido WHERE liberado_em IS NOT NULL)
      OR (SELECT count(*) FROM aparelho_portao) > 1 THEN
-    RAISE EXCEPTION 'A 0143 não volta: há QR de liberação, aparelho liberado ou mudança do portão registrados (o histórico não se apaga).';
+    RAISE EXCEPTION 'A 0145 não volta: há QR de liberação, aparelho liberado ou mudança do portão registrados (o histórico não se apaga).';
   END IF;
 END $$;
 
