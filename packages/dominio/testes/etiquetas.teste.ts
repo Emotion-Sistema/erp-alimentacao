@@ -461,6 +461,23 @@ describe("achar pela etiqueta", () => {
     await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
     expect(await acharPelaEtiqueta(db, cozinheira, `${cod}-001`)).toMatchObject({ ingredienteId: x });
   });
+
+  it("a etiqueta que não existe responde 'em contagem' na área da pessoa OU na área do item; fora das duas, 'nenhum lote'", async () => {
+    const x = await ingrediente(raiz());
+    const cod = await codigoDe(x);
+    await entrada(x);
+    // Só quem cuida do salão (o item é da cozinha) e só quem cuida da cozinha.
+    const supervisor = await atorDoCargo(db, "supervisor");
+    const busca = async (quem: Ator) => (await erroDe(acharPelaEtiqueta(db, quem, `${cod}-050`))).codigo;
+    expect([await busca(supervisor), await busca(cozinheira)]).toEqual(["nao_encontrado", "nao_encontrado"]);
+    const noSalao = await abrirContagem(db, gerente, { tipo: "item", area: "cafeteria", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    expect([await busca(supervisor), await busca(cozinheira)]).toEqual(["conflito", "nao_encontrado"]);
+    await cancelarContagem(db, gerente, { contagemId: noSalao.id, observacao: "teste" });
+    const naCozinha = await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    expect([await busca(supervisor), await busca(cozinheira)]).toEqual(["conflito", "conflito"]);
+    await cancelarContagem(db, gerente, { contagemId: naCozinha.id, observacao: "teste" });
+    expect([await busca(supervisor), await busca(cozinheira)]).toEqual(["nao_encontrado", "nao_encontrado"]);
+  });
 });
 
 describe("aviso de validade durante a contagem cega", () => {
