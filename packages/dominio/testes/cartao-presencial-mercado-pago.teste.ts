@@ -133,8 +133,12 @@ describe("o adaptador da Mercado Pago Point", () => {
       },
     });
     await expect(perdeAResposta.iniciarCobranca({ terminal: OUTRO_TERMINAL, referencia: ref, valorCentavos: 1_000, validadeSegundos: 60, descricao: "x" })).rejects.toMatchObject({ codigo: "sem_conexao" });
-    // Sem o número da ordem, a consulta não adivinha (e não cria nada).
+    // Sem o número da ordem, a consulta e o cancelamento não adivinham, não criam nada e NUNCA dizem "não conheço" (nula):
+    // a ordem pode existir na Mercado Pago (o motor deixa a cobrança incerta e o worker consulta de novo).
+    const pedidosAntes = mp.pedidos.length;
     await expect(provedor.consultarCobranca(ref)).rejects.toMatchObject({ codigo: "ordem_sem_numero" });
+    await expect(provedor.cancelarCobranca(ref)).rejects.toMatchObject({ codigo: "ordem_sem_numero" });
+    expect(mp.pedidos.length).toBe(pedidosAntes);
     const s = await perdeAResposta.iniciarCobranca({ terminal: OUTRO_TERMINAL, referencia: ref, valorCentavos: 1_000, validadeSegundos: 60, descricao: "outra descrição" });
     expect(s.situacao).toBe("aguardando");
     expect([...mp.ordens.values()].filter((o) => o.external_reference === ref)).toHaveLength(1);
