@@ -28,7 +28,7 @@ export const envelopeEsperando = (sessao: ReturnType<typeof sql>) => sql`caixa_e
  */
 export const CARGOS_QUE_VEEM_TUDO = ["dono", "gerente_geral", "programador"] as const;
 
-/** Alertas de dinheiro do caixa (a gerência inteira); `paraQuemVeTudo` e `paraQuemNaoVeTudo` são as duas metades. */
+/** Alertas de dinheiro do caixa, do Pix e do pagamento online (a gerência inteira); `paraQuemVeTudo` e `paraQuemNaoVeTudo` são as duas metades. */
 export const PARA_A_GERENCIA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
 export const paraQuemVeTudo = PARA_A_GERENCIA.filter((c) => (CARGOS_QUE_VEEM_TUDO as readonly string[]).includes(c));
 export const paraQuemNaoVeTudo = PARA_A_GERENCIA.filter((c) => !(CARGOS_QUE_VEEM_TUDO as readonly string[]).includes(c));
