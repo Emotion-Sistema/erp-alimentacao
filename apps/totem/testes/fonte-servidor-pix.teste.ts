@@ -186,3 +186,37 @@ describe("já paga: não cancela e não cobra de novo (DF3)", () => {
     expect(await estados()).toEqual(["pago"]);
   });
 });
+
+describe("a cobrança acabou de outro jeito, e o mesmo pedido paga de novo", () => {
+  const conferir = () => conferirPagamentosOnline(worker, new ProvedorPixSimulado(worker), { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10_000 } });
+
+  it("paga e devolvida (a reserva acabou e a loja fechou): 'Fazer outro pedido' com o mesmo carrinho gera outra", async () => {
+    const p = novoPedido();
+    const a = await fonte.pagarComPix(p, 2500);
+    await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) SELECT r.id, 'solta', ${gerente.usuarioId}::int FROM estoque_reserva r
+      JOIN pedido_rodada d ON d.id = r.rodada_id JOIN loja_pedido o ON o.pedido_id = d.pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE lp.id = ${Number(a.id)}`.execute(db);
+    await sql`UPDATE horario_unidade SET aberta = false, abre = NULL, ultimo_pedido = NULL, fecha = NULL`.execute(db);
+    await new ProvedorPixSimulado(db).pagar((await cobrancas())[0]!.txid!);
+    await conferir();
+    await abrirSempre(db);
+    expect(await fonte.situacaoDoPagamento(a.id)).toMatchObject({ estado: "devolvido" });
+    const b = await fonte.pagarComPix(p, 2500);
+    expect(b.id).not.toBe(a.id);
+    expect(await fonte.situacaoDoPagamento(b.id)).toEqual({ estado: "aguardando" });
+    expect((await estados()).at(-1)).toBe("aguardando");
+    expect((await estados())[0]).toMatch(/^estorn/);
+  });
+
+  it("cancelada no servidor, mas a resposta se perdeu: a tela pergunta e gera outra", async () => {
+    const p = novoPedido();
+    const a = await fonte.pagarComPix(p, 2500);
+    rede = "resposta se perde";
+    expect(await erroDe(fonte.cancelar(a.id))).toMatchObject({ codigo: "sem_resposta" });
+    // Ainda sem saber como ficou, não gera outra.
+    expect(await erroDe(fonte.pagarComPix(p, 2500))).toMatchObject({ codigo: "sem_resposta" });
+    rede = "boa";
+    const b = await fonte.pagarComPix(p, 2500);
+    expect(b.id).not.toBe(a.id);
+    expect(await estados()).toEqual(["falhou", "aguardando"]);
+  });
+});

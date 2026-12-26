@@ -204,7 +204,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   const novaChave = o.chave ?? chaveSorteada;
   /**
    * Uma chave por pedido da tela: o toque duplo e o "Pagar" repetido devolvem a mesma cobrança. A chave só é trocada
-   * (`acabou`) depois de o SERVIDOR dizer que a cobrança dela acabou sem pagamento ("vencido" ou "cancelado"), ou recusar o
+   * (`acabou`) depois de o SERVIDOR dizer que a cobrança dela não cobra mais (acabou sem pagamento: "vencido" ou "cancelado";
+   * ou o valor voltou: "devolvido"), ou recusar o
    * "Pagar" (409) sem que esta tela tenha recebido cobrança nenhuma: nada foi gravado, ou o Pix não foi gerado; sem QR na
    * tela, ninguém pagou. Sem resposta (rede, erro interno) ou já paga: a chave continua a mesma, e o servidor não cobra de novo.
    */
@@ -213,7 +214,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   const porCobranca = new Map<string, Tentativa>();
   function anotar(cobrancaId: string, s: SituacaoNoServidorDoPix) {
     const t = porCobranca.get(cobrancaId);
-    if (!t || (s.estado !== "vencido" && s.estado !== "cancelado")) return;
+    if (!t || (s.estado !== "vencido" && s.estado !== "cancelado" && s.estado !== "devolvido")) return;
     t.acabou = true;
     porCobranca.delete(cobrancaId);
   }
@@ -234,6 +235,12 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     const dados = (await r.json().catch(() => null)) as (T & { erro?: string; mensagem?: string }) | null;
     if (!r.ok || !dados) throw new ErroDoServidor(dados?.erro ?? "interno", dados?.mensagem ?? "Algo deu errado. Chame o atendente, por favor.", r.status);
     return dados;
+  }
+
+  async function perguntar(cobrancaId: string): Promise<SituacaoNoServidorDoPix> {
+    const s = await chamar<SituacaoNoServidorDoPix>(`pagamento/${encodeURIComponent(cobrancaId)}`);
+    anotar(cobrancaId, s);
+    return s;
   }
 
   async function cardapioDoServidor(): Promise<CardapioNoServidor> {
@@ -312,6 +319,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async pagarComPix(pedido: PedidoDoTotem, totalVistoCentavos: number): Promise<CobrancaPix> {
+      // A cobrança deste pedido ficou aberta para a tela (a resposta do cancelar pode ter se perdido): pergunta como ela está.
+      const antes = tentativas.get(pedido);
+      if (antes?.cobrancaId && !antes.acabou) await perguntar(antes.cobrancaId);
       let t = tentativas.get(pedido);
       if (!t || t.acabou) tentativas.set(pedido, (t = { chave: novaChave(), cobrancaId: null, acabou: false }));
       let c: CobrancaNoServidor;
@@ -329,8 +339,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento> {
-      const s = await chamar<SituacaoNoServidorDoPix>(`pagamento/${encodeURIComponent(cobrancaId)}`);
-      anotar(cobrancaId, s);
+      const s = await perguntar(cobrancaId);
       switch (s.estado) {
         case "pago":
           return { estado: "pago", senha: s.senha, previsao: previsaoNaTela(s.previsao, agora()), pagoEm: s.pagoEm, comprovante: { notaQr: null, acompanharQr: null }, mesa: null };
