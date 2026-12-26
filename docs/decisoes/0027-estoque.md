@@ -236,6 +236,45 @@ Agora:
   `apps/gestao/testes/fila-do-envio-api.teste.ts` (a rota e o aviso do Pix com a fila cheia),
   `apps/loja/testes/fila-do-envio-api.teste.ts` e `packages/banco/testes/conexoes-do-banco.teste.ts`, com sabotagens.
 
+### Nota de 28/12/2026: espera máxima do estoque (plano G3, PR 3)
+Continua a nota "recusa cedo" (PR 1): esta é a segunda metade da decisão "recusa cedo e espera máxima do estoque". Com
+saldo, o envio ainda esperava a trava da linha do item (`estoque_item ... FOR UPDATE`) o quanto fosse preciso, e no pico
+o atendente ficava olhando a tela girar. Agora:
+- **O envio da comanda espera a trava do estoque no máximo ERP_ESPERA_ESTOQUE_MS** (padrão 3000 ms). O `lock_timeout`
+  vale SÓ na instrução que trava os itens (`travarItensComEspera`, dentro de `consumirNaTransacao`, opção `esperaMaximaMs`):
+  guarda o valor de antes, liga com `set_config('lock_timeout', ..., true)` (o mesmo que SET LOCAL: some no fim da
+  transação e nunca passa para a próxima transação da conexão do pool) e devolve o de antes logo depois da trava. As
+  outras travas da mesma transação (reposição, gatilhos do Clube) esperam como sempre.
+- **Passou da espera:** o PostgreSQL desiste com o erro 55P03 e a transação inteira volta (nenhuma baixa, ticket, outbox ou
+  auditoria). O erro sai cru de dentro (`consumirNaTransacao`, `enviarRodadaNaTrx`); **só a função de fora**
+  (`enviarRodada`) o traduz em "Muitos pedidos ao mesmo tempo com este item. Toque em Enviar de novo." (conflito, 409,
+  motivo `estoque_ocupado`, com uma linha de aviso no log). O toque de novo é seguro: a rodada não foi enviada; enviada,
+  o envio repetido devolve o já enviado (uma baixa só, RC-01).
+- **Onde vale:** só no envio da comanda (`enviarRodada`, rota `POST /api/pedidos/enviar` da gestão), também com a
+  liberação do supervisor e com reserva própria da rodada (quem envia é o atendente, que toca de novo).
+- **Onde NUNCA vale:** a confirmação do pagamento online (`tratarPagamentoOnlineNaTrx`: aviso do Pix ou do cartão,
+  conferência do worker), onde qualquer recusa vira devolução do dinheiro de um pedido já pago; o "Pagar" da loja online e
+  do totem (`reservarRodadaNaTrx`, e o `enviarRodadaNaTrx` do "pagar na entrega" e do convênio), que é o PR 5 do plano.
+  Nenhuma rota pública da loja mudou: o motivo `estoque_ocupado` não aparece nela.
+- **Valor errado na variável: a gestão não sobe** (decidido, como as filas do PR 2): `esperaDoEstoqueMs` aceita só número
+  inteiro de 100 a 10000 (milissegundos); vazia ou ausente, 3000. O `instrumentation.ts` da gestão confere ao ligar e para
+  com a frase do que fazer. Um padrão silencioso esconderia o erro de quem configurou; recusar cada envio depois pararia a
+  loja no pico. A conta também roda antes de abrir a transação do envio (nada gravado se, por algum caminho, faltasse a
+  conferência ao ligar). No compose da homologação a variável não está ligada: vale o padrão.
+- **Hipóteses (o plano não decidia):** `reservarRodada` (sem rota) fica sem espera máxima (a reserva é do "Pagar", PR 5); o
+  "Toque em Enviar de novo" não guarda a senha da liberação: o supervisor digita de novo (cada tentativa já vai para a
+  auditoria). 3 s é o valor do plano; medir no cenário f da carga e ajustar pela variável.
+- **Carga:** o cenário f toca em "Enviar" de novo (até 5 vezes, 300 ms entre os toques) quando recebe `estoque_ocupado` ou
+  `fila_do_envio`, e o relatório conta os toques. A medida (CARGA_CENARIOS=a,f CARGA_NIVEIS=1,5, main e branch no mesmo
+  dia) fica para uma sessão sozinha na máquina.
+- Não muda o RC-01, a ordem das travas (nada novo depois do estoque) nem a conta do livre para venda. Evidência:
+  `packages/dominio/testes/estoque-espera-maxima.teste.ts` (a trava presa por uma baixa de verdade de outra transação:
+  recusa sem gravar nada, a outra conclui com uma baixa, o toque de novo envia uma vez; presa menos que a espera: passa;
+  dois toques de novo juntos: uma baixa; o `lock_timeout` volta ao de antes na mesma transação, com a trava seguinte
+  esperando além da espera, e não passa para a próxima transação da mesma conexão; a variável; o Pix e o "Pagar" da loja
+  esperando além da espera), `packages/dominio/testes/totem-pedido.teste.ts` (o "Pagar" e a confirmação do totem) e
+  `apps/gestao/testes/fila-do-envio-api.teste.ts` (a rota com 409 `estoque_ocupado` e a partida da gestão), com sabotagens.
+
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com
   a linha ao lado dá as duas coisas.

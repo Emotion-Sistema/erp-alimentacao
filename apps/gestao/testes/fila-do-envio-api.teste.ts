@@ -194,6 +194,37 @@ describe("Enviar para a cozinha com a trava do estoque presa além da espera má
   });
 });
 
+describe("ERP_ESPERA_ESTOQUE_MS ao ligar (instrumentation.ts da gestão)", () => {
+  it("valor errado: o servidor não sobe, dizendo o que pôr; valor certo (ou sem ela): sobe", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const antes = { ...process.env };
+    try {
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_ESPERA_ESTOQUE_MS: "3s" });
+      delete process.env.ERP_AMBIENTE;
+      delete process.env.ERP_BANCO_CONEXOES;
+      delete process.env.ERP_BANCO_CONEXOES_ENVIO;
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls[0]?.[0])).toMatch(/gestão: o servidor não sobe\. ERP_ESPERA_ESTOQUE_MS inválida .*de 100 a 10000/);
+      process.env.ERP_ESPERA_ESTOQUE_MS = "2500";
+      await register();
+      delete process.env.ERP_ESPERA_ESTOQUE_MS;
+      await register();
+      expect(saidas).toEqual([1]);
+    } finally {
+      process.env = antes;
+      sair.mockRestore();
+      erros.mockRestore();
+    }
+  });
+});
+
 describe("a confirmação do Pix não passa pela fila do envio", () => {
   it("com a fila do envio cheia, o aviso do provedor confirma: o pedido sai pago e baixa uma vez", async () => {
     await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
