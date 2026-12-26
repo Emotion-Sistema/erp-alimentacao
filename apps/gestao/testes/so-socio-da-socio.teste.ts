@@ -1988,6 +1988,9 @@ describe("revisão do PR 366, rodada 3: trocar o código do tablet de um sócio 
     expect(resumo(await avisosDoSocioDesde(desdeAviso, ss.id))).toEqual([["definir_codigo", false, prog.id, ss.id]]);
     expect(resumo(await avisosDoSocioDesde(desdeAviso, p.id))).toEqual([["definir_codigo", false, prog.id, p.id]]);
     expect(await avisosDoSocioDesde(desdeAviso, coz.id)).toEqual([]);
-    for (const a of await avisosDoSocioDesde(desdeAviso, dono.id)) expect(a.texto).not.toContain("4827");
+    // O código fica fora do texto. Procurado como número solto e fora da matrícula: o texto traz a matrícula da pessoa (da
+    // sequência do banco, 4 algarismos: pode ser 4827 numa suíte grande) e o nome dela, com um sufixo sorteado ("a4827b").
+    for (const a of await avisosDoSocioDesde(desdeAviso, dono.id))
+      expect(a.texto.replace(/\(matrícula \d+\)/g, "(matrícula)")).not.toMatch(/(?<![\p{L}\d])4827(?![\p{L}\d])/u);
   });
 });
