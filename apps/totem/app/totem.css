@@ -1427,6 +1427,13 @@ body {
   padding-top: 12px;
   border-top: 3px solid var(--texto);
 }
+/* PR T3b parte 2a: os pontos que o pedido dá (só com a conta do app confirmada). */
+.pontos-do-pedido {
+  margin-top: 20px;
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--marca);
+}
 .previsao {
   display: flex;
   gap: 18px;

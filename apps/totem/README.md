@@ -108,16 +108,22 @@ da loja. Chegando a conta, o totem pergunta "Você é Ana?" (H78: só vale depoi
 um QR novo). Confirmada, a tela fica em "Onde você vai comer?" e mostra só o primeiro nome e os pontos; "Sair", 90 s sem toque,
 cancelar e pagar desconectam (H16). Regras e hipóteses (H70 a H77) no último adendo da decisão 0066.
 
-**Fonte real (quando o app do totem falar com o servidor)**: as três operações são as funções do domínio
-`qrDaContaNoTotem`, `situacaoDaContaNoTotem` e `desconectarContaDoTotem` (`packages/dominio/src/totem-conta.ts`), no papel
-`erp_totem`, com o token do cookie do aparelho. Rotas previstas, todas com `conferirOrigem`, corpo pequeno, sem cache e limite
-de requisições **por aparelho** (os totens saem pelo mesmo IP):
-- `POST /api/totem/conta/qr` → `{ codigoId, endereco, qrImagem, venceEm }`, com `endereco = enderecoDoQrDaConta(<endereço
-  público da loja>, codigo)` e o QR desenhado no servidor (o código não volta de novo);
+**Fonte real (rotas ligadas no PR T3b parte 2a)**: `apps/totem/servidor/rotas.ts`, sobre `qrDaContaNoTotem`,
+`situacaoDaContaNoTotem`, `confirmarContaNoTotem` e `desconectarContaDoTotem` (`packages/dominio/src/totem-conta.ts`), no papel
+`erp_totem`, com o token do cookie do aparelho; todas com `exigirTotem`, `conferirOrigem` no POST, corpo pequeno, sem cache e
+limite de requisições **por aparelho** (os totens saem pelo mesmo IP):
+- `POST /api/totem/conta/qr` → `{ codigoId, endereco, qrImagem, expiraEm, agora }`, com `endereco = enderecoDoQrDaConta(<loja>,
+  codigo)` e o QR desenhado no servidor (o código não volta de novo). `<loja>` = `ENDERECO_DA_LOJA` ou, sem ela, o endereço do
+  totem com `loja.` no lugar de `totem.` (só fora da produção: na produção `ENDERECO_DA_LOJA` é obrigatória e o servidor não sobe
+  sem ela); sem os dois, "Tenho o app" fica indisponível;
 - `GET /api/totem/conta?codigo=<codigoId>` → `situacaoDaContaNoTotem`;
 - `POST /api/totem/conta/confirmar` → `confirmarContaNoTotem` ("Sou eu", H78);
-- `POST /api/totem/conta/sair` com `{ "motivo": "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" }`.
-Com o motor da T2a, o pagamento confirmado pelo provedor também deve desconectar no servidor (hoje a tela pede ao ver "pago").
+- `POST /api/totem/conta/sair` com `{ "motivo": "sair" | "inatividade" | "cancelar" | "pagar" | "reinicio" | "nao_sou_eu" }`.
+A desconexão ao pagar fica com a tela (ao ver "pago"), numa chamada separada: a confirmação do Pix nunca mexe na conexão (H103).
+
+**Pontos (parte 2a, H100 a H109)**: com a conta confirmada, o "Revisar" devolve `conta: { pontos }` (a tela mostra "Você ganha N
+pontos quando o pedido for pago") e o "Pagar" manda `comConta` (o que a tela mostra; tem de bater com o servidor, H102). Os pontos
+ficam gravados no pedido e entram na conta só no Pago com o pedido na cozinha (uma vez). O desconto vem na parte 2b.
 
 ## Mesa no Comer aqui (H90 a H95, adendo de 26/12/2026 da 0066)
 Ao tocar "Comer aqui": **"Em qual mesa você está?"** (grade de números grandes e, no fim, **"Bancada"**, H97; um toque escolhe e
