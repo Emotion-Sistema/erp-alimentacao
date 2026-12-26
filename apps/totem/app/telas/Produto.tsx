@@ -26,10 +26,11 @@ export function precoDaMontagem(m: Montagem): number {
 
 const grupoQueFalta = (m: Montagem) => m.produto.grupos.find((g) => (m.escolhas[g.id] ?? []).length < g.minimo);
 
-function escolher(m: Montagem, g: GrupoDeOpcoes, id: string): Montagem {
+/** Tocar numa opção: marca ou desmarca. Só não desmarca a única escolha de um grupo obrigatório de 1 (tamanho, proteína). */
+export function escolher(m: Montagem, g: GrupoDeOpcoes, id: string): Montagem {
   const sel = m.escolhas[g.id] ?? [];
   let novo: string[];
-  if (g.maximo === 1) novo = [id];
+  if (g.maximo === 1) novo = sel.includes(id) && g.minimo === 0 ? [] : [id];
   else if (sel.includes(id)) novo = sel.filter((x) => x !== id);
   else if (sel.length < g.maximo) novo = [...sel, id];
   else novo = sel;
