@@ -191,7 +191,7 @@ um aviso urgente. A CI confere o comando (`infra/homologacao/conferir-liberar-ap
 - Custo: uma consulta a mais em cada entrada e uma coluna a mais na sessão.
 
 ## Critério de aceite e evidência
-- `packages/banco/testes/migracao-0145.teste.ts`: ida, volta e ida; os gatilhos (hora e prazo do banco, uso uma vez,
+- `packages/banco/testes/migracao-0150.teste.ts`: ida, volta e ida; os gatilhos (hora e prazo do banco, uso uma vez,
   vencido, nada se apaga); as permissões dos papéis; a volta recusada com dados.
 - `packages/dominio/testes/aparelho-liberado.teste.ts` (papel `erp_app`): QR vencido, trocado e cancelado; QR lido ao
   mesmo tempo por 5 aparelhos (só 1 libera); leitura repetida; cargo sem permissão (todos os cargos); tablet da cozinha;

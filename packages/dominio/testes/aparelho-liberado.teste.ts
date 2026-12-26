@@ -1,5 +1,5 @@
 /**
- * Aparelho liberado pelo QR do sócio (decisão 0075; migração 0145), contra o PostgreSQL de verdade e com os papéis de
+ * Aparelho liberado pelo QR do sócio (decisão 0075; migração 0150), contra o PostgreSQL de verdade e com os papéis de
  * verdade: a gestão como `erp_app` (as permissões de cada implantação). O QR de 2 minutos, uma vez só, guardado só pelo
  * HMAC; a leitura (vencido, trocado, cancelado, errado, de quem perdeu o cargo, o limite de erros), a corrida de vários
  * aparelhos lendo o mesmo QR, a leitura repetida pelo mesmo aparelho (idempotente), o cargo sem permissão e o tablet da

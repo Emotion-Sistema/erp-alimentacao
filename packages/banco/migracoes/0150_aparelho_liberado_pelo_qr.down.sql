@@ -1,10 +1,13 @@
--- Reverte a 0145 (só em desenvolvimento). Com algum QR gerado, algum aparelho liberado ou alguma mudança do portão, a
+-- Reverte a 0150 (só em desenvolvimento). Com algum QR gerado, algum aparelho liberado ou alguma mudança do portão, a
 -- reversão é RECUSADA: apagaria o histórico de quem liberou o quê (RC-17).
+-- Com uma transação parada na frente (uma venda aberta segura a linha da pessoa, e tirar as chaves estrangeiras pede a tabela
+-- usuario só para si), desiste em 5 segundos em vez de esperar para sempre, como a 0149.
+SET LOCAL lock_timeout = '5s';
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM aparelho_qr) OR EXISTS (SELECT 1 FROM aparelho_conhecido WHERE liberado_em IS NOT NULL)
      OR (SELECT count(*) FROM aparelho_portao) > 1 THEN
-    RAISE EXCEPTION 'A 0145 não volta: há QR de liberação, aparelho liberado ou mudança do portão registrados (o histórico não se apaga).';
+    RAISE EXCEPTION 'A 0150 não volta: há QR de liberação, aparelho liberado ou mudança do portão registrados (o histórico não se apaga).';
   END IF;
 END $$;
 
