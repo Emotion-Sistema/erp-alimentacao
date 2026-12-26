@@ -1,0 +1,93 @@
+# 0076: "Acompanhe" público sem conta
+
+- Data: 26/12/2026
+- Status: aceita (D1 a D8 da ideia 28 aprovadas pelo responsável em 26/12/2026, "tudo ok"; S4 aprovada em 26/12/2026,
+  "Ok para tudo!"). Branch `feat/acompanhe-sem-conta`, migração **0158**. Revisor: superfície pública.
+- Assunto da sessão: ideia 28 (senha para todo pedido), plano `cerebro/frentes/plano-senha-para-todos.md`, PR 7.
+
+## Contexto
+Fatos (lidos no código antes de construir):
+- A senha do dia existe para o totem (0123) e para o app para retirar (0147); a do balcão está no PR 1 do plano (0155).
+  A senha nasce no banco, por gatilho adiado, no COMMIT da liberação para a cozinha. Quem pediu nem sempre está na
+  requisição que dá a senha (no totem e no app, é o aviso do provedor de pagamento).
+- O link do pedido online (`/pedido/<segredo>`, decisões 0057 e 0068) mostra tudo do pedido (nome, itens, valores,
+  endereço) e só existe para o pedido online. O balcão e o totem não tinham link nenhum.
+- A posição na fila e a previsão já são calculadas pela estimativa da cozinha (`estimarRodadaNoCenario`, capacidade por
+  quem entrou nos tablets, decisão 0065), por tipo de produção, no `loja-acompanhar.ts`.
+- O QR no comprovante e no totem são os PRs 8 e 9 do plano (fora daqui).
+
+## Decisão
+1. **Página pública** `/acompanhe/<segredo>` na loja (o app que já serve o "Acompanhe" do pedido online), com a API
+   `GET /api/loja/acompanhe/<segredo>`. Mostra **só**: a senha, a situação (Na fila, Preparando, Pronto, Entregue ou
+   Cancelado), a posição ("Você é o próximo", "Você é o 4º", só na fila; D4: pela fila da cozinha por tipo de produção), o
+   horário previsto de pronto e a hora da leitura. Nada de nome, itens, valores, telefone, mesa ou id interno: a resposta é
+   uma lista fechada de campos (`CAMPOS_DO_ACOMPANHE`) e um teste confere.
+2. **A conta é a mesma do link do app.** A posição e a previsão saem de `filaDoPedidoNaCozinha`, tirada de
+   `acompanhamentoDoPedido` (sem mudar o resultado dele) e usada pelos dois. A situação vem de `lerEtapaDoPedido` (a mesma
+   leitura das telas da cozinha, das retiradas e do fim do pedido). No pedido da loja (app ou totem), a previsão soma o prazo
+   a mais da casa, como o link do app; no balcão, não. Nenhum estado novo; nada mexe em estoque, ticket, pagamento ou senha.
+3. **O segredo do link.** Um por pedido, para sempre (`pedido_acompanhe`, chave = o pedido, só de inserção). Na primeira
+   vez, o servidor sorteia um **sal** de 16 bytes; o segredo é o HMAC-SHA256 do pedido e do sal com uma chave do cofre (32
+   bytes em base64url, 43 letras). O banco guarda **só o sal e o resumo SHA-256 do segredo**; o link não tem id.
+   - A chave do uso sai da chave das entregas (`ERP_CHAVE_ENTREGA`, que a loja e a gestão já têm no cofre) com um rótulo só
+     deste uso (`erp:acompanhe-link`), como o resumo do telefone da 0143. Sem chave nova no servidor.
+   - Quem tem a chave refaz o **mesmo** link a partir do sal: reimpressão do comprovante, reenvio à cozinha, a tela do totem
+     perguntando de novo, dez pedidos de link ao mesmo tempo: sempre o mesmo, nunca dois. Uma cópia do banco sozinha não
+     abre link nenhum.
+   - **Onde nasce:** na primeira vez que o servidor pede o link do pedido (`linkDoAcompanhe`), depois que a senha existe.
+     Não dá para nascer dentro do gatilho da senha: o banco não tem a chave (e não pode ter), e o segredo puro não fica
+     guardado em lugar nenhum. Como o link é sempre o mesmo, a hora em que nasce não muda nada para o cliente. Quem chama
+     (gestão no comprovante, totem na tela final) vem nos PRs 8 e 9 e confere quem pede.
+   - Chave do cofre trocada depois de um link dado: o segredo refeito não abre; o servidor não devolve esse link (nulo, com
+     um aviso no registro, uma vez). Os links de antes vencem no mesmo dia.
+4. **Validade (D8)**, numa regra só no banco (`pedido_acompanhe_vale`), usada por quem dá e por quem lê: o pedido tem senha
+   do dia; ainda é o dia da senha no **fuso da unidade** (a meia-noite seguinte; o fuso da sessão não conta); e, se o pedido
+   acabou (fechado ou cancelado), faz menos de **2 h**. O que vier primeiro. Um pedido das 23h50 vale só até a meia-noite.
+5. **"Não achei" é um só.** Segredo errado, fora do formato, vencido ou de pedido inexistente: 404 com o mesmo corpo e os
+   mesmos cabeçalhos. Qualquer texto (cortado em 200 letras) vira resumo e passa pela **mesma** consulta no banco (a
+   função estreita `acompanhe_do_link`), então o tempo do "não achei" não depende do formato nem de o pedido existir.
+6. **Banco e permissões.** A loja não lê `pedido_acompanhe` nem `pedido_senha`: só a função `acompanhe_do_link(resumo)`
+   (SECURITY DEFINER, caminho de busca fixo), que devolve o pedido, a unidade, a senha e o fim, e só com o link valendo. A
+   versão com o instante (`acompanhe_do_link_em`) não é de nenhum papel (só os testes, como dono). A gestão grava o link
+   (as permissões de sempre). O worker não tem acesso à tabela.
+7. **Limite de requisições** (`LIMITES.acompanhe`, por minuto): **30 por segredo**, **600 por IP**, fusível geral de
+   60.000. A página pergunta a cada **10 s** na fila ou preparando e a cada **15 s** no Pronto; para no Entregue e no
+   Cancelado; aba escondida não pergunta; "muitas atualizações" espera 1 minuto; link que não vale para de perguntar.
+   Dimensionamento: um aparelho faz no máximo 6 leituras por minuto; 30 por segredo = o mesmo link aberto em uns 5
+   aparelhos (o QR lido por mais de uma pessoa). 600 por IP = uns 100 aparelhos atrás do mesmo IP (o Wi-Fi da loja e a rede
+   do celular juntam muitos clientes num IP só). O segredo tem 256 bits: o limite não é contra adivinhar (impossível), é
+   para o banco não virar alvo. A fila da cozinha (a leitura pesada) fica alguns segundos na memória da loja e serve todos
+   os links juntos, como no link do app.
+
+## Alternativas descartadas
+- **Segredo sorteado e devolvido uma vez só** (sem chave): a reimpressão do comprovante e a tela do totem perguntando de
+  novo ficariam sem o link, ou teriam de gerar outro link para o mesmo pedido.
+- **Um link novo a cada pedido de link, com teto** (como o "Pagar" do app, `loja_pedido_link`): vários links para o mesmo
+  pedido, contra o pedido de "não gerar dois em reenvio".
+- **Guardar o segredo no banco** (cifrado ou não): fica no banco e nos backups; a regra é guardar só o resumo.
+- **Chave nova no cofre** (`ERP_CHAVE_ACOMPANHE`): mais um segredo para cadastrar na homologação, no treino e na produção,
+  sem ganho real (o rótulo próprio já separa os usos).
+- **Mostrar o mesmo link do app** para o balcão e o totem: ele mostra nome, itens e valores (decisão 0068), e o QR vai num
+  papel que fica na mesa.
+
+## Consequências
+- O balcão, o totem e o app ganham um link curto e público, só com a senha e a situação. O QR (PRs 8 e 9) só precisa
+  chamar `linkDoAcompanhe` e montar `<endereço da loja>/acompanhe/<segredo>`.
+- Trocar a `ERP_CHAVE_ENTREGA` também invalida os links do Acompanhe do dia (e os códigos de entrega na rua). Registrado.
+- Quem tem o link vê a senha e a situação do pedido (é como ter o comprovante na mão). Nada mais.
+- Reverter: volte o código; a tabela e as funções podem ficar. O `.down.sql` só volta em desenvolvimento e é recusado com
+  algum link dado (RC-17).
+
+## Critério de aceite e evidência
+- `packages/dominio/testes/acompanhe.teste.ts` (PostgreSQL real, papel da loja): o mesmo segredo em dez chamadas ao mesmo
+  tempo e depois de um reenvio; só sal e resumo no banco; sem senha, sem link; a lista fechada de campos; na fila,
+  preparando, pronto, entregue e cancelado; "Você é o próximo" e "Você é o 2º" pela fila do tipo; a previsão do app igual à
+  do link do app (com o prazo a mais); 2 h depois do fim e a meia-noite no fuso da unidade (não no da sessão); errado,
+  vencido e inexistente dão o mesmo nulo; nada de baixa, ticket ou senha nova; as permissões.
+- `apps/loja/testes/acompanhe-api.teste.ts`: a mesma resposta (status, corpo e cabeçalhos) para errado, fora do formato,
+  vencido e inexistente; limite por segredo e por IP; o segredo fora da tabela dos limites; os limites contra a leitura da
+  página.
+- `packages/banco/testes/migracao-0158.teste.ts`: ida, volta e ida de novo; a volta recusada com link dado; as funções e as
+  permissões; a validade direto na regra do banco.
+- `apps/gestao/testes-tela/loja-acompanhe.spec.ts`: no celular e no computador, a página se atualiza sozinha da fila até o
+  Entregue e para; link errado; leitor de tela.

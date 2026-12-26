@@ -23,6 +23,8 @@ import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import { MemoriaDeFotos } from "@erp/dominio/memoria-de-fotos";
 import { bancoDaLoja, bancoDasFotosDaLoja, bancoDoEnvioDaLoja } from "./banco";
 import {
+  ACOMPANHE_NAO_ENCONTRADO,
+  acompanhePublico,
   cardapioOnline,
   chaveDoLimite,
   chavePublicaDoWebPush,
@@ -160,6 +162,11 @@ export const LIMITES = {
   conferirAvisos: { ip: 60, carrinho: 0, link: 30, todos: 30_000 },
   // "Este pedido é o do meu carrinho?": uma vez por abertura do pedido confirmado.
   carrinhoDoPedido: { ip: 60, carrinho: 0, link: 30, todos: 30_000 },
+  // O "Acompanhe" público sem conta (decisão 0076): a página pergunta a cada 10 s (15 s no Pronto) e para no Entregue; aba
+  // escondida não pergunta. Por código: 30 por minuto (o mesmo link aberto em uns 5 aparelhos, ou o QR lido várias vezes).
+  // Por IP: 600, porque o Wi-Fi da loja (e a rede do celular) junta muitos clientes num IP só: uns 100 aparelhos acompanhando
+  // juntos. O segredo tem 256 bits: o limite não é contra adivinhar (impossível), é para o banco não virar alvo.
+  acompanhe: { ip: 600, carrinho: 0, link: 30, todos: 60_000 },
   // "Não quero mais ofertas" na notificação do Clube (decisão 0072, parte 6b): um toque raro, sem login (o código do aviso).
   pararOfertas: { ip: 30, carrinho: 0, todos: 3_000 },
 } satisfies Record<string, Limites>;
@@ -340,6 +347,21 @@ const cenarioGuardado = (db: Banco) => (unidadeId: number, fresco: boolean) => c
 
 /** A resposta de "não achei" é UMA só: código errado, de outro formato, vencido ou da conta apagada (decisão 0068). */
 export const PEDIDO_NAO_ENCONTRADO = LINK_NAO_ENCONTRADO;
+
+/**
+ * GET /api/loja/acompanhe/<segredo>: o "Acompanhe" público sem conta (decisão 0076). Só leitura; só a senha, a situação, a
+ * posição e a previsão. Errado, vencido ou inexistente: a MESMA resposta 404 (o mesmo corpo).
+ */
+export async function verAcompanhe(req: Request, segredo: string): Promise<Response> {
+  try {
+    const db = obterBanco();
+    await limitar(db, "acompanhe", req, null, segredo);
+    const p = await acompanhePublico(db, segredo, { cenario: cenarioGuardado(db) });
+    return p ? json(p) : json({ erro: "nao_encontrado", mensagem: ACOMPANHE_NAO_ENCONTRADO }, 404);
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
 
 /** GET /api/loja/pedido/<segredo>: o pedido pelo link de acompanhamento (só leitura). Sem o segredo certo: 404. */
 export async function verPedido(req: Request, segredo: string): Promise<Response> {
