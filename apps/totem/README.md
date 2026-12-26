@@ -32,7 +32,9 @@ Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_T
 "Combina com", atalhos do almoço, cozinha cheia, chamar atendente, comprovante e os ingredientes para tirar.
 
 No aparelho (`fonte/retomada.ts`) ficam só a referência da cobrança que está na tela e a chave do "Pagar" sem resposta: ao
-reiniciar, o totem volta para o Pix ou para a senha, e a cobrança que ninguém viu é cancelada. Somem quando ela acaba.
+reiniciar, o totem volta para o Pix ou para a senha, e a cobrança que ninguém viu é cancelada. Somem depois que o fim dela
+apareceu na tela (ou 30 minutos depois, se ninguém veio ver). Todo "Pagar" passa por `fonte/porta-do-pagar.ts`: com uma
+cobrança sem fim conhecido, o totem não gera outra.
 
 ## Fonte de dados (`fonte/tipos.ts`)
 Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
