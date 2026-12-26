@@ -176,6 +176,10 @@ let volta = 0;
 const iniciadoEm = new Date();
 let ultimaBatida = 0;
 let erroDaBatida = { texto: "", em: 0 };
+const falhaDosParados = registradorDeErro(log, "falha ao avisar os pedidos parados");
+const falhaAoRever = registradorDeErro(log, "falha ao rever os avisos de retirada");
+const falhaAoAbrir = registradorDeErro(log, "falha ao abrir os avisos de retirada");
+const falhaAoSubir = registradorDeErro(log, "falha ao subir os avisos de retirada");
 async function voltaDaEntrega() {
   // Batimento: no próprio laço, para que um laço travado pare de bater. Erro aqui não atrapalha a entrega.
   if (Date.now() - ultimaBatida >= BATIDA_A_CADA_MS) {
@@ -195,13 +199,6 @@ async function voltaDaEntrega() {
     if (e.entregues + e.falhas > 0) log(e.falhas > 0 ? "erro" : "info", "outbox tratada", e);
     const r = await repetirEAlertar(db);
     if (r.repetidos + r.alertados > 0) log("info", "tickets sem confirmação da tela", r);
-    const p = await avisarParados(db);
-    if (p.avisados > 0) log("info", "pedidos parados avisados ao supervisor", p);
-    // Desfeito na produção sai da faixa; pronto vira aviso; sem Peguei em 60 s sobe para todos.
-    const re = await revisarRetiradas(db);
-    const ab = await abrirRetiradas(db);
-    const su = await subirRetiradas(db);
-    if (re.desfeitas + ab.abertas + su.subiram > 0) log("info", "avisos de retirada", { ...re, ...ab, ...su });
   } catch (erro) {
     const texto = erro instanceof Error ? erro.message : String(erro);
     if (texto !== ultimoErro.texto || Date.now() - ultimoErro.em > 60_000) {
@@ -209,6 +206,14 @@ async function voltaDaEntrega() {
       ultimoErro = { texto, em: Date.now() };
     }
   }
+  // Os avisos do salão, depois dos tickets e cada um com o seu tratamento de erro: o erro de um não pula os seguintes.
+  const p = await avisarParados(db).catch(falhaDosParados);
+  if (p && p.avisados > 0) log("info", "pedidos parados avisados ao supervisor", p);
+  // Desfeito na produção sai da faixa; pronto vira aviso; sem Peguei em 60 s sobe para todos.
+  const re = await revisarRetiradas(db).catch(falhaAoRever);
+  const ab = await abrirRetiradas(db).catch(falhaAoAbrir);
+  const su = await subirRetiradas(db).catch(falhaAoSubir);
+  if ((re?.desfeitas ?? 0) + (ab?.abertas ?? 0) + (su?.subiram ?? 0) > 0) log("info", "avisos de retirada", { ...re, ...ab, ...su });
   // Estimativa (E16) fora do caminho da entrega: um erro aqui não atrasa ticket nem se confunde com ele.
   if (++volta % 5 === 0) {
     try {

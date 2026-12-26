@@ -23,6 +23,11 @@ afterAll(async () => {
 const AO_SUBIR = [
   "falha ao gravar o batimento",
   "falha na entrega à produção",
+  // Os passos seguintes do laço: o erro de um não pula os outros.
+  "falha ao avisar os pedidos parados",
+  "falha ao rever os avisos de retirada",
+  "falha ao abrir os avisos de retirada",
+  "falha ao subir os avisos de retirada",
   "falha ao atualizar a vitrine do site",
   "falha nos lembretes do Google do site",
   "falha ao lançar os fechamentos no financeiro",
