@@ -74,7 +74,7 @@ for (const t of TAMANHOS) {
       await page.getByLabel("Telefone com DDD").fill("(32) 99999-0000");
       // Entrega: bairro e endereço. O resumo é o do servidor.
       await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
-      await page.getByLabel("Rua").fill("Rua das Flores");
+      await page.getByLabel("Rua", { exact: true }).fill("Rua das Flores");
       await page.getByLabel("Número (ou S/N)").fill("10");
       await expect(page.getByTestId("resumo-produtos")).toHaveText("R$ 44,40");
       await expect(page.getByTestId("resumo-taxa")).toHaveText("R$ 5,00");

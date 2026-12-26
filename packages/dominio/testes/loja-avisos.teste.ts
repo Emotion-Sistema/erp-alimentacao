@@ -214,7 +214,7 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 
 type Itens = { produtoId: number; quantidade: number }[];
 /** O "Pagar" pela loja (papel erp_loja), como a tela faz. */
-async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; nomeDoCliente?: string; tel?: string }) {
+async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; segredoDaConta?: string; nomeDoCliente?: string; tel?: string }) {
   const corpo = {
     chave: `avisos-${randomUUID()}`,
     receber: o.receber,
@@ -224,7 +224,7 @@ async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaI
   };
   const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
   expect(rev.impedimentos).toEqual([]);
-  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null }, pix);
+  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null, segredoDaConta: o.segredoDaConta ?? null }, pix);
   const x = (await sql<{ pedido_id: number; id: number }>`SELECT pedido_id, id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!;
   return { segredo: r.acompanhar, pedidoId: x.pedido_id, lojaPedidoId: x.id, total: rev.totalCentavos };
 }
@@ -381,7 +381,7 @@ describe("a inscrição (só com o toque e o link certo; a loja no papel restrit
     }
     // Link que deixou de valer (a conta foi apagada a pedido: LGPD): igual a inexistente.
     const c = await novaConta();
-    const daConta = await pagar({ receber: "retirada", contaId: c.contaId });
+    const daConta = await pagar({ receber: "retirada", contaId: c.contaId, segredoDaConta: c.segredo });
     await apagarContaDoCliente(db, c.segredo, { confirmar: true });
     const e = await erroDe(inscreverParaAvisos(loja, daConta.segredo, aparelhoFalso().inscricao, { contaId: c.contaId, sessaoId: c.sessaoId }));
     expect([e.codigo, e.message]).toEqual(["nao_encontrado", LINK_NAO_ENCONTRADO]);
@@ -421,7 +421,7 @@ describe("a inscrição (só com o toque e o link certo; a loja no papel restrit
   it("pedido da conta: só a conta dona logada liga (a inscrição leva a sessão); sem conta, outra conta: recusado", async () => {
     const dona = await novaConta();
     const outra = await novaConta();
-    const p = await pagar({ receber: "retirada", contaId: dona.contaId, nomeDoCliente: "Bruna Cliente Sobrenome" });
+    const p = await pagar({ receber: "retirada", contaId: dona.contaId, segredoDaConta: dona.segredo, nomeDoCliente: "Bruna Cliente Sobrenome" });
     for (const quem of [
       { contaId: null, sessaoId: null },
       { contaId: outra.contaId, sessaoId: outra.sessaoId },
@@ -441,7 +441,7 @@ describe("a inscrição (só com o toque e o link certo; a loja no papel restrit
   it("o banco recusa a inscrição incoerente (uma loja comprometida não liga o pedido da conta a outra pessoa) e a loja não lê o endereço nem as chaves", async () => {
     const dona = await novaConta();
     const outra = await novaConta();
-    const p = await pagar({ receber: "retirada", contaId: dona.contaId });
+    const p = await pagar({ receber: "retirada", contaId: dona.contaId, segredoDaConta: dona.segredo });
     const g = await pagar({ receber: "retirada" });
     const a = aparelhoFalso().inscricao;
     const gravar = (lojaPedidoId: number, sessaoId: string | null) =>
@@ -1103,11 +1103,19 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
       { nome: "sair", sair: (c) => sairDaContaDoCliente(loja, c.segredo) },
       { nome: "sair de todos", sair: (c) => sairDeTodosOsAparelhos(loja, c.segredo) },
       { nome: "apagar", sair: (c) => apagarContaDoCliente(loja, c.segredo, { confirmar: true }) },
-      { nome: "sessão vencida", sair: (c) => sql`UPDATE cliente_sessao SET criada_em = now() - interval '2 seconds', expira_em = now() - interval '1 second' WHERE id = ${c.sessaoId}`.execute(db) },
+      // A sessão vencida: só no banco de teste, o prazo recua sem os gatilhos (desde a 0133 a sessão só recebe o fim).
+      {
+        nome: "sessão vencida",
+        sair: (c) =>
+          db.transaction().execute(async (trx) => {
+            await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+            await sql`UPDATE cliente_sessao SET criada_em = now() - interval '2 seconds', expira_em = now() - interval '1 second' WHERE id = ${c.sessaoId}`.execute(trx);
+          }),
+      },
     ];
     for (const caso of casos) {
       const c = await novaConta();
-      const p = await pagar({ receber: "entrega", contaId: c.contaId, nomeDoCliente: "Bruna Cliente Sobrenome" });
+      const p = await pagar({ receber: "entrega", contaId: c.contaId, segredoDaConta: c.segredo, nomeDoCliente: "Bruna Cliente Sobrenome" });
       const { ref, aparelho } = await inscrever(p.segredo, { contaId: c.contaId, sessaoId: c.sessaoId });
       await confirmar(p.segredo);
       await volta();
@@ -1123,7 +1131,7 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
 
   it("aviso pendente de uma sessão que acabou de sair não sai (a sessão é conferida no envio)", async () => {
     const c = await novaConta();
-    const p = await pagar({ receber: "retirada", contaId: c.contaId });
+    const p = await pagar({ receber: "retirada", contaId: c.contaId, segredoDaConta: c.segredo });
     const { ref, aparelho } = await inscrever(p.segredo, { contaId: c.contaId, sessaoId: c.sessaoId });
     await confirmar(p.segredo);
     await prepararSomente();

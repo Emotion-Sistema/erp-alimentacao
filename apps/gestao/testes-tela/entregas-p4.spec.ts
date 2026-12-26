@@ -57,7 +57,7 @@ async function pedirParaEntrega(browser: Browser, nome: string, bairro: string):
   await expect(janela).toBeHidden();
   await page.getByTestId("barra-do-carrinho").click();
   await page.getByLabel("Bairro").selectOption({ label: bairro });
-  await page.getByLabel("Rua").fill("Rua Fictícia da Parte Quatro");
+  await page.getByLabel("Rua", { exact: true }).fill("Rua Fictícia da Parte Quatro");
   await page.getByLabel("Número (ou S/N)").fill("44");
   await page.getByLabel("Seu nome").fill(`${nome} Sobrenome`);
   await page.getByLabel("Telefone com DDD").fill(telefoneNovo());

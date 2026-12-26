@@ -2,6 +2,11 @@
 
 Lista viva do que depende do responsável. O Claude acrescenta e marca como feito.
 
+## Faxina do código (26/12)
+
+- [ ] 👉 Ler `cerebro/frentes/faxina/relatorio.pdf` e dizer os números que aprova: melhorias (1 a 44, e as "talvez" 45 a 73) e, à parte,
+  os defeitos (1 a 16).
+
 ## Agora (para começar)
 
 - [ ] 👉 (25/12, GUARDADO PARA O FIM DO SISTEMA, decisão do responsável: "quando terminarmos tudo que está programado
@@ -312,6 +317,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Testar na homologação (depois que o PR da decisão 0062 entrar): 1) entre como sócio gerente, abra Pessoas → Funcionários e veja a coluna "Desconto" (o contador aparece "Sem desconto"); 2) abra um atendente de teste, aba Dados, e desligue "Desconto de funcionário"; 3) no caixa, tente dar o desconto de funcionário a ele: o sistema recusa; 4) ligue de novo e o desconto passa.
 - [ ] 👉 E20 (08/12/2026; guia C1): mandar ao dono a mensagem pronta (dados da empresa; contato do contador; sistema que emite nota hoje, série e último número; CNPJ da sorveteria; certificado A1 — nunca por e-mail/WhatsApp/chat) e o pedido ao contador (regime e tipo de nota por venda; emissor de notas por API; cadastro fiscal dos produtos: NCM, CFOP, situação tributária; habilitação NFC-e e CSC de homologação e produção; cancelamento e contingência; formato do XML e relatórios para o escritório). Nada contratado sem comparar custos. Lista única: `docs/contador/pendencias-consolidadas.md`.
 - [x] E21 (09/12/2026, "ok para as duas"): dar o "ok" (ou corrigir) nas escolhas do lançamento do dia da sorveteria (decisão 0046, H1 a H9: formas de pagamento da franquia, até 31 dias para trás, quem lança) e do convênio de almoço (decisão 0047, H1 a H11: cadastro separado de Empresas, limite por pessoa, fatura cobre só os itens da pessoa, 5 erros bloqueiam o caixa, alerta a partir de 20 convênios no dia por caixa).
+- [ ] **Refazer o kit de recuperação (depois do PR 465 chegar à homologação; eu aviso o dia):** rodar `erp backup kit` e trocar o kit guardado. O novo tem 5 linhas (agora com a chave do Clube e a da entrega); com o kit antigo, uma restauração perderia os CPFs do Clube e os códigos das entregas.
 - [x] ✔ 23/12/2026: E22, backup contínuo LIGADO na homologação (Backblaze B2, US East), kit guardado pelo responsável. Era: escolher o destino, criar o balde com chave só dele, `erp backup ligar` e `erp backup kit`.
 - [ ] 👉 E22: responder H1-H12 da decisão 0049 ("ok" ou o número que quer mudar).
 - [x] (respondidas em 18/12: 1, 3 e 4 "ok"; a 2 mudou, caixa e supervisor emitem, PR 350; H12 "ok") 👉 E20 (09/12/2026): dar o "ok" (ou corrigir) nas hipóteses da decisão 0048 (nota nasce no Pago; quem opera; estorno não cancela sozinho; números "a inutilizar" com o contador).
