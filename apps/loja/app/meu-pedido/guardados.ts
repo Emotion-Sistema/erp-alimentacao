@@ -196,6 +196,41 @@ export function esquecerPedido(segredo: string) {
   regravar(ler().filter((x) => x.segredo !== segredo));
 }
 
+// ---------------------------------------------------------------- o carrinho que virou pedido
+
+type LinhaDoCarrinho = { produtoId: number; quantidade: number; escolha?: unknown; observacao?: string };
+/** Os itens do carrinho como vão ao servidor (na revisão, no "Pagar" e na comparação com o que já foi pago). */
+export const itensParaEnviar = <L extends LinhaDoCarrinho>(linhas: L[]) =>
+  linhas.map((l) => ({ produtoId: l.produtoId, quantidade: l.quantidade, ...(l.escolha ? { escolha: l.escolha as L["escolha"] } : {}), ...(l.observacao ? { observacao: l.observacao } : {}) }));
+
+/**
+ * O link do pedido em que o carrinho guardado se transformou (`pagoNoPedido`), se os itens ainda são os do "Pagar"
+ * (`pagoCom`). Nulo: o carrinho é outro (montado ou mudado depois) e nenhum pedido o apaga. Vazio: virou pedido numa versão
+ * anterior da loja, que não guardava o link.
+ */
+function pedidoDoCarrinho(): string | null {
+  try {
+    const c = JSON.parse(lerTexto(CARRINHO) ?? "null") as { linhas?: LinhaDoCarrinho[]; pagoCom?: unknown; pagoNoPedido?: unknown } | null;
+    if (!c || typeof c.pagoCom !== "string" || !Array.isArray(c.linhas) || JSON.stringify(itensParaEnviar(c.linhas)) !== c.pagoCom) return null;
+    return typeof c.pagoNoPedido === "string" ? c.pagoNoPedido : "";
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * O pedido deste link está confirmado: se o carrinho guardado é o que virou ESTE pedido, ele sai do aparelho; o carrinho novo
+ * de quem só voltou para ver um pedido antigo fica. O mesmo pedido pode ter outro link (o de "Seus pedidos", da conta): então
+ * quem diz se o carrinho já foi pago é o pedido dele, lido uma vez (`confirmado`).
+ */
+export async function apagarCarrinhoPago(segredo: string, confirmado: (segredo: string) => Promise<boolean>) {
+  const doCarrinho = pedidoDoCarrinho();
+  if (doCarrinho === null) return;
+  if (doCarrinho !== "" && doCarrinho !== segredo && !(await confirmado(doCarrinho))) return;
+  // Enquanto o servidor respondia, a pessoa pode ter mudado o carrinho em outra aba, ou a conta ter saído do aparelho.
+  if (pedidoDoCarrinho() === doCarrinho && podeGravar()) apagar(CARRINHO);
+}
+
 // ---------------------------------------------------------------- a conta no aparelho
 
 /** O aparelho viu a conta logada (cardápio, Meu pedido, Sua conta) ou o "Pagar" veio com ela. */

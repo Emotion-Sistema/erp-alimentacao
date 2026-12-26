@@ -18,14 +18,24 @@ import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
 import { LINK_NAO_ENCONTRADO, NOME_DA_ETAPA, proximaLeituraEmMs, NOME_DA_SITUACAO_DO_ITEM, TEXTO_DA_ETAPA, type EtapaDoPedido } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
-import { esquecerPedido, guardarPedido, pedidoGuardado, podeGravar, vigiarAparelho } from "../../meu-pedido/guardados";
+import { apagarCarrinhoPago, esquecerPedido, guardarPedido, pedidoGuardado, vigiarAparelho } from "../../meu-pedido/guardados";
 import { AvisarNoCelular } from "./AvisarNoCelular";
 
-const CARRINHO = "emotion-loja-carrinho-v1";
 const ESPERA_DO_LIMITE_MS = 60_000;
 const ESPERA_DO_ERRO_MS = 10_000;
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const horaComSegundos = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/** O pedido de outro link deste aparelho já foi confirmado? Sem resposta: não (o carrinho fica). */
+const pedidoConfirmado = async (segredo: string) => {
+  try {
+    const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}`, { cache: "no-store" });
+    const situacao = r.ok ? ((await r.json()) as PedidoOnlinePublico).situacao : null;
+    return situacao === "pago" || situacao === "na_fatura";
+  } catch {
+    return false;
+  }
+};
 
 export function Acompanhar({ segredo }: { segredo: string }) {
   const [pedido, setPedido] = useState<PedidoOnlinePublico | null>(null);
@@ -99,20 +109,15 @@ export function Acompanhar({ segredo }: { segredo: string }) {
     jaGuardou.current = true;
     if (!pedido.logado && !pedidoGuardado(segredo)) guardarPedido(segredo);
   }, [pedido, segredo]);
-  // Confirmado: o carrinho deste aparelho já virou pedido. Uma vez (antes, a cada leitura: apagava o carrinho NOVO que a
-  // pessoa montasse em outra aba enquanto acompanhava o pedido).
+  // Confirmado: o carrinho que virou ESTE pedido sai do aparelho, uma vez. O carrinho novo de quem só voltou para acompanhar
+  // um pedido antigo fica (`apagarCarrinhoPago` confere).
   const confirmado = pedido?.situacao === "pago" || pedido?.situacao === "na_fatura";
   const jaLimpouCarrinho = useRef(false);
   useEffect(() => {
     if (!confirmado || jaLimpouCarrinho.current) return;
     jaLimpouCarrinho.current = true;
-    if (!podeGravar()) return;
-    try {
-      localStorage.removeItem(CARRINHO);
-    } catch {
-      /* sem memória: nada guardado */
-    }
-  }, [confirmado]);
+    void apagarCarrinhoPago(segredo, pedidoConfirmado);
+  }, [confirmado, segredo]);
 
   async function copiar(texto: string, ok: string) {
     try {
