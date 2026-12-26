@@ -82,7 +82,8 @@ export const GERANDO_NO_MAXIMO_SEGUNDOS = 120;
 /**
  * Conferência do worker (aviso perdido e vencimento). As encerradas sem pagamento (vencidas, ou canceladas no totem) têm a
  * mesma janela do Pix do caixa (decisão 0043, hipótese 11): 30 minutos, cada uma no máximo a cada 60 s. Aqui a janela conta da
- * validade ou do encerramento, o que vier por último (o worker pode ter ficado parado e encerrado bem depois da validade). As vagas delas são só delas (5 por volta): não tiram a vez das abertas nem ficam sem vez quando há muitas abertas.
+ * validade ou do encerramento, o que vier por último (o worker pode ter ficado parado e encerrado bem depois da validade).
+ * As vagas delas são só delas (5 por volta): não tiram a vez das abertas nem ficam sem vez quando há muitas abertas.
  */
 export const CONFERENCIA_ONLINE = {
   porVolta: 20,

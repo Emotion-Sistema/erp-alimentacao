@@ -303,6 +303,22 @@ describe("Pix online pago com o aviso perdido e o provedor fora do ar no vencime
     expect(await naoConferidos(x.id)).toEqual([]);
   });
 
+  it("a última pergunta, depois da janela: respondeu que não foi pago, não alerta nem pergunta mais", async () => {
+    const x = await pagarNaLoja();
+    fora = true;
+    await vencer(x.id);
+    await volta();
+    await mudoAteOFim(x.id);
+    fora = false;
+    await volta();
+    const vezes = consultados.length;
+    await passar(x.id, 5);
+    await volta();
+    expect(consultados).toHaveLength(vezes);
+    expect(await naoConferidos(x.id)).toEqual([]);
+    expect(await situacao(x.id)).toEqual({ ...PARADO, estado: "expirado", motivo: "expirado" });
+  });
+
   it("não pago e respondido depois da validade, uma vez que seja: não alerta, mesmo com o provedor mudo no resto da janela", async () => {
     const x = await pagarNaLoja();
     fora = true;
@@ -333,13 +349,19 @@ describe("Pix online pago com o aviso perdido e o provedor fora do ar no vencime
     expect(await naoConferidos(x.id)).toHaveLength(1);
   });
 
-  it("o worker ficou parado 35 minutos depois da validade e o provedor não respondeu à primeira pergunta: continua perguntando e devolve", async () => {
+  it("o worker ficou parado 35 minutos depois da validade e o provedor não respondeu às primeiras perguntas: continua perguntando e devolve", async () => {
     const x = await pagarNaLoja();
     await banco.pagar(x.txid);
     await vencer(x.id);
     await passar(x.id, 35);
     fora = true;
     expect(await volta()).toMatchObject({ expirados: 1 });
+    // A janela conta do encerramento: mais 10 minutos sem resposta, e ainda não é hora de avisar a gerência.
+    for (let i = 0; i < 5; i++) {
+      await passar(x.id, 2);
+      expect((await volta()).semResposta).toBe(1);
+      expect(await naoConferidos(x.id)).toEqual([]);
+    }
     fora = false;
     await passar(x.id, 2);
     await volta();
