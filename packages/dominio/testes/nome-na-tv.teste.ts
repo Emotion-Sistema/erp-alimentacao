@@ -30,6 +30,7 @@ import {
   type Ator,
   type TotemNoServidor,
 } from "../src/index";
+import { primeiroNome } from "../src/loja-acompanhar-comum";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "./apoio";
 
 let db: Banco;
@@ -187,6 +188,19 @@ describe("com o sim: só o primeiro nome", () => {
       for (const sobrenome of x.sobrenomes) expect(JSON.stringify(s)).not.toContain(sobrenome);
     }
   }, 120_000);
+
+  it("o corte em 20 conta letra ou símbolo inteiro: um emoji nunca sai partido ao meio (revisão do PR 625, L3)", () => {
+    const meioEmoji = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    // "a" e 12 emojis: 13 símbolos (25 unidades de texto); cabe inteiro.
+    const doze = `a${"😀".repeat(12)}`;
+    expect(primeiroNome(`${doze} Souza`)).toBe(doze);
+    // 30 emojis: ficam 20, todos inteiros.
+    const corte = primeiroNome("🍔".repeat(30))!;
+    expect(Array.from(corte)).toEqual(Array(20).fill("🍔"));
+    expect(corte).not.toMatch(meioEmoji);
+    // Nome sem espaço (Maria.Silva) aparece inteiro, até 20 caracteres (adendo da 0066).
+    expect(primeiroNome("Maria.Silva")).toBe("Maria.Silva");
+  });
 
   it("o sim sem nome (totem) e o sim na entrega (app, sem TV): gravados como 'não'", async () => {
     const t = await pedidoDoTotem({ nomeNaTv: true });

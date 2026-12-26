@@ -82,8 +82,17 @@ for (const t of [
     await expect(caixinha).not.toBeChecked();
     await expect(caixinha).toBeDisabled();
     const quem = `Vitor Hugo TV ${t.nome}`;
-    await page.getByLabel("Nome para chamar (opcional)").fill(quem);
+    const campoDoNome = page.getByLabel("Nome para chamar (opcional)");
+    await campoDoNome.fill(quem);
     await expect(caixinha).toBeEnabled();
+    // Marcou e apagou o nome todo: desmarca (como no totem); escrito de novo, continua desmarcada (revisão do PR 625, L4b).
+    await caixinha.check();
+    await campoDoNome.fill("");
+    await expect(caixinha).toBeDisabled();
+    await expect(caixinha).not.toBeChecked();
+    await campoDoNome.fill(quem);
+    await expect(caixinha).toBeEnabled();
+    await expect(caixinha).not.toBeChecked();
     if (t.marcar) await caixinha.check();
     await semEstouroDeLargura(page);
     const corpo = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/pedidos" && r.method() === "POST");

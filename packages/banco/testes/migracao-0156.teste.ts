@@ -66,12 +66,29 @@ describe("migração 0156: nome na TV só por escolha", () => {
     expect([await naTv(sim), await naTv(nao)]).toEqual([true, false]);
   });
 
-  it("permissões: o totem só INSERE a coluna (nunca muda); a gestão e a loja inserem; o worker não grava", async () => {
+  it("permissões: o totem só INSERE a coluna (nunca muda); o worker, com a permissão geral de mudar, não muda a escolha depois", async () => {
     const priv = async (papel: string, acao: string) =>
       (await q<{ ok: boolean }>("SELECT has_column_privilege($1, 'pedido', 'nome_na_tv', $2) AS ok", [papel, acao]))[0]!.ok;
     expect(await priv("erp_totem", "INSERT")).toBe(true);
     expect(await priv("erp_totem", "UPDATE")).toBe(false);
     expect(await priv("erp_totem", "SELECT")).toBe(false);
+    // O worker tem SELECT, INSERT e UPDATE em todas as tabelas pela permissão geral (papeis-regras.ts, "GRANT SELECT, INSERT,
+    // UPDATE ON ALL TABLES ... TO erp_app, erp_worker"): a mesma aqui. Quem impede a mudança é o gatilho, não a permissão.
+    await q("GRANT USAGE ON SCHEMA public TO erp_worker");
+    await q("GRANT SELECT, INSERT, UPDATE ON pedido TO erp_worker");
+    expect(await priv("erp_worker", "UPDATE")).toBe(true);
+    const sim = await abrir("Fábio Nunes", true);
+    const nao = await abrir("Gil Souza");
+    for (const [id, valor] of [[sim, false], [nao, true]] as const) {
+      await q("BEGIN");
+      try {
+        await q("SET LOCAL ROLE erp_worker");
+        await expect(q("UPDATE pedido SET nome_na_tv = $2 WHERE id = $1", [id, valor])).rejects.toThrow(/só quando o pedido nasce/);
+      } finally {
+        await q("ROLLBACK");
+      }
+    }
+    expect([await naTv(sim), await naTv(nao)]).toEqual([true, false]);
   });
 
   it("com um sim gravado, a volta é recusada (a escolha registrada não se apaga); sem ele, volta", { timeout: 120_000 }, async () => {

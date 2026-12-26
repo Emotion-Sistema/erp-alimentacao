@@ -635,7 +635,12 @@ export function NovoPedido({
               exemplo="Ana"
               value={nome}
               maxLength={40}
-              onChange={(e) => setNome(e.target.value)}
+              onChange={(e) => {
+                const valor = e.target.value;
+                setNome(valor);
+                // Apagou o nome todo: a escolha da TV volta para "não" (como no totem; com outro nome, pergunte de novo).
+                if (!valor.trim()) setNomeNaTv(false);
+              }}
             />
             <Marcador
               className="np-nome-na-tv"
