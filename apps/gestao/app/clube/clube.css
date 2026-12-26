@@ -1,5 +1,5 @@
 /*
- * Clube E-MOTION: o pouco que é só desta tela (o resto vem de horarios.css, adicionais.css e
+ * Clube E-MOTION: o pouco que é só desta tela (o resto vem de base-das-telas.css, horarios.css, adicionais.css e
  * ingredientes.css, a mesma base visual de Cadastros, decisão 0012). Só variáveis do tema
  * (packages/interface/src/tema.css); nenhuma cor escrita aqui. Âmbar e ouro só em fundo e borda.
  */
@@ -14,7 +14,7 @@
 .clube__versao { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
 .clube__agendada { display: grid; gap: var(--espaco-2); max-width: 60rem; min-width: 0; }
 .clube__agendada-cancelar { display: grid; gap: var(--espaco-2); justify-items: start; min-width: 0; }
-.clube__painel { display: grid; gap: var(--espaco-4); min-width: 0; }
+.clube__painel { display: grid; gap: var(--espaco-3); min-width: 0; }
 .clube__painel > * { min-width: 0; margin: 0; }
 .clube__lista { grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
 .clube__presente--desligado { border-style: dashed; }

@@ -19,6 +19,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
 import { consumirAutorizacao } from "./caixa-autorizacao";
+import { chaveRepetida, contaAceitaDesconto, descontoCabeNoJaPago, ninguemPagouAMais } from "./caixa-conferencias";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
 import { CARGOS_DA_CONTA_COM_CODIGO, ehContadorExterno, exigeSegundoFator, QUEM_DIGITA_O_CODIGO_NA_CONTA, QUEM_DIGITA_O_CODIGO_NO_DESCONTO, QUEM_NAO_USA_A_CONTA } from "./permissoes";
@@ -780,7 +781,7 @@ export async function painelDeContas(db: Banco, ator: Ator | null): Promise<Cont
   const { abertos, lote } = await numaFotoSo(db, async (foto) => {
     const abertos = (
       await sql<{ id: number; tipo: "mesa" | "balcao" | "retirada"; aberto_em: Date }>`
-        SELECT p.id, p.tipo, p.aberto_em FROM pedido p
+        SELECT p.id, p.tipo, p.aberto_em FROM pedido_aberto l JOIN pedido p ON p.id = l.pedido_id
         WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
           AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
           AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
@@ -916,9 +917,8 @@ export async function sessaoDoCaixa(db: Banco, quem: Ator & { unidadeId: number 
 export async function receberPagamento(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaReceber, dados);
-  const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(db)).rows[0];
-  if (repetido) {
-    if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+  const dono = { por: quem.usuarioId, alvo: d.pedidoId };
+  if (await chaveRepetida(db, "pedido_pagamento", d.chave, dono)) {
     // O primeiro envio pode ter gravado e caído antes de tentar fechar o pedido: tenta de novo.
     await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
     return calcularConta(db, d.pedidoId);
@@ -929,9 +929,7 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     : null;
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
-    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
-    if (junto) {
-      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    if (await chaveRepetida(trx, "pedido_pagamento", d.chave, dono)) {
       // O mesmo toque ao mesmo tempo: o primeiro já gravou (e fechou, se era o caso). Um dado antigo, aberto, fecha agora.
       await fecharPedidoNaTransacao(trx, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
       return;
@@ -1171,26 +1169,17 @@ const esquemaDesconto = z
 export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaDesconto, dados);
-  const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(db)).rows[0];
-  if (repetido) {
-    if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    return calcularConta(db, d.pedidoId);
-  }
+  const dono = { por: quem.usuarioId, alvo: d.pedidoId };
+  if (await chaveRepetida(db, "pedido_desconto", d.chave, dono)) return calcularConta(db, d.pedidoId);
   const p0 = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
   if (!p0 || p0.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: `desconto_${d.tipo}`, pedidoId: d.pedidoId, porcento: d.porcento, valorCentavos: d.valorCentavos, itens: d.itens }, { tipo: "pedido", id: d.pedidoId });
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
-    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows[0];
-    if (junto) {
-      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-      return;
-    }
+    if (await chaveRepetida(trx, "pedido_desconto", d.chave, dono)) return;
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery: desconto é pelo próprio pedido online.");
     const c = await calcularConta(trx, d.pedidoId);
-    if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
-    if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
-    if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda.");
+    contaAceitaDesconto(c);
     // Prêmio do Clube na comanda (parte 5b da 0072, H100): outro desconto não entra junto (o banco também recusa).
     if (d.tipo !== "nenhum" && (await premiosValendoNaComanda(trx, d.pedidoId)) > 0) throw new ErroDeRegra("conflito", PREMIO_NA_COMANDA);
     semPagamentoNaFatura(c);
@@ -1210,16 +1199,13 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     // empate, recusa) e então substitui o do Clube na conta inteira; "Tirar o desconto" devolve o do Clube.
     if ((c.clubeDaMesaCentavos ?? 0) > 0 && d.tipo !== "nenhum" && novo <= c.clubeDaMesaCentavos!)
       throw new ErroDeRegra("conflito", clubeDaMesaEhMaior(c.clubeDaMesaCentavos!));
-    const base = c.itensCentavos - novo;
-    const novoTotal = base + parteEmCentavos(base, c.servicoPorcento);
-    if (novoTotal < c.pagoCentavos) throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
+    descontoCabeNoJaPago(c, novo);
     const desc = await sql<{ id: number }>`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, valor_centavos, itens, motivo, autorizado_por, chave, por)
       VALUES (${d.pedidoId}, ${d.tipo}, ${d.porcento ?? null}, ${d.valorCentavos ?? null}, ${d.itens ? JSON.stringify(d.itens) : null}::jsonb,
         ${d.motivo}, ${autorizou.id}, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx);
     await consumirAutorizacao(trx, autorizou.autorizacaoId, { tipo: "pedido_desconto", id: desc.rows[0]!.id });
     // Conta dividida: o desconto não pode deixar quem já pagou com parte menor do que pagou.
-    const aMais = pagouAMais((await calcularConta(trx, d.pedidoId)).pagadores);
-    if (aMais) throw new ErroDeRegra("conflito", `${aMais.pagador} já pagou ${reais(aMais.pagoCentavos)}: com este desconto a parte dele ficaria menor. Estorne antes.`);
+    ninguemPagouAMais(await calcularConta(trx, d.pedidoId));
     await vigiarDescontoOuEstorno(trx, quem.unidadeId, quem.usuarioId);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
@@ -1367,11 +1353,8 @@ const esquemaDescontoFuncionario = z.object({ pedidoId: id("Pedido"), identifica
 export async function aplicarDescontoFuncionario(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaDescontoFuncionario, dados);
-  const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(db)).rows[0];
-  if (repetido) {
-    if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    return calcularConta(db, d.pedidoId);
-  }
+  const dono = { por: quem.usuarioId, alvo: d.pedidoId };
+  if (await chaveRepetida(db, "pedido_desconto", d.chave, dono)) return calcularConta(db, d.pedidoId);
   const p0 = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
   if (!p0 || p0.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const { codigo, ...loginESenha } = d.identificacao;
@@ -1379,19 +1362,13 @@ export async function aplicarDescontoFuncionario(db: Banco, ator: Ator | null, d
   const porcento = await porcentoDoFuncionario(db);
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
-    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows[0];
-    if (junto) {
-      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-      return;
-    }
+    if (await chaveRepetida(trx, "pedido_desconto", d.chave, dono)) return;
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery: desconto é pelo próprio pedido online.");
     // Decisão 0062: a chave conferida de novo, travada para leitura até o fim desta transação (desligar ao mesmo tempo
     // espera; este desconto usa o valor lido aqui).
     if (!(await temDescontoDeFuncionario(trx, f.id, { travar: true }))) throw new ErroDeRegra("sem_permissao", FUNCIONARIO_SEM_DESCONTO(f.nome));
     const c = await calcularConta(trx, d.pedidoId);
-    if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
-    if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
-    if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda.");
+    contaAceitaDesconto(c);
     // Prêmio do Clube na comanda (parte 5b da 0072, H100): o desconto de funcionário não entra junto (o banco também recusa).
     if ((await premiosValendoNaComanda(trx, d.pedidoId)) > 0) throw new ErroDeRegra("conflito", PREMIO_NA_COMANDA);
     semPagamentoNaFatura(c);
@@ -1399,14 +1376,11 @@ export async function aplicarDescontoFuncionario(db: Banco, ator: Ator | null, d
     // Não acumula: vale o maior (o pedido guarda qual venceu e por quê).
     if (c.desconto && c.desconto.centavos >= valor)
       throw new ErroDeRegra("conflito", `O desconto que já está na conta (${reais(c.desconto.centavos)}) é maior ou igual ao de funcionário (${reais(valor)}): vale o maior, fica o atual.`);
-    const base = c.itensCentavos - valor;
-    if (base + parteEmCentavos(base, c.servicoPorcento) < c.pagoCentavos)
-      throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
+    descontoCabeNoJaPago(c, valor);
     const motivo = c.desconto ? `Funcionário ${f.nome}, ${porcento}% (maior que o desconto anterior de ${reais(c.desconto.centavos)})` : `Funcionário ${f.nome}, ${porcento}%`;
     await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, funcionario_id, chave, por)
       VALUES (${d.pedidoId}, 'funcionario', ${porcento}, ${motivo.slice(0, 200)}, ${f.id}, ${f.id}, ${d.chave}, ${quem.usuarioId})`.execute(trx);
-    const aMais = pagouAMais((await calcularConta(trx, d.pedidoId)).pagadores);
-    if (aMais) throw new ErroDeRegra("conflito", `${aMais.pagador} já pagou ${reais(aMais.pagoCentavos)}: com este desconto a parte dele ficaria menor. Estorne antes.`);
+    ninguemPagouAMais(await calcularConta(trx, d.pedidoId));
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "caixa.operar",
@@ -1470,18 +1444,11 @@ export async function dividirConta(db: Banco, ator: Ator | null, dados: unknown)
   const acao = "caixa.operar" as const;
   const quem = await daUnidade(db, ator, acao);
   const d = validar(esquemaDividir, dados);
-  const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_divisao WHERE chave = ${d.chave}`.execute(db)).rows[0];
-  if (repetido) {
-    if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    return calcularConta(db, d.pedidoId);
-  }
+  const dono = { por: quem.usuarioId, alvo: d.pedidoId };
+  if (await chaveRepetida(db, "pedido_divisao", d.chave, dono)) return calcularConta(db, d.pedidoId);
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
-    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_divisao WHERE chave = ${d.chave}`.execute(trx)).rows[0];
-    if (junto) {
-      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-      return;
-    }
+    if (await chaveRepetida(trx, "pedido_divisao", d.chave, dono)) return;
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery não se divide aqui.");
     if (d.regras.some((r) => r.pagadores.some((q) => q.toLowerCase() === PAGADOR_DA_MESA.toLowerCase())))
       throw new ErroDeRegra("dados_invalidos", `"${PAGADOR_DA_MESA}" é reservado para o que não tem dono: use outro nome.`);

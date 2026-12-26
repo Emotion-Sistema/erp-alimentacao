@@ -79,6 +79,7 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
+import { textoDaSenha } from "../src/pedidos-comum";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, complementoDeTeste, conferenciaDoWorker, bancoDeTeste, prepararDados, soEstesParados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
@@ -239,6 +240,8 @@ const CHAVES_PERMITIDAS = [
   "situacao", "nome", "bairro", "acompanhamento", "logado", "forma", "texto", "receber", "itens", "quantidade", "totalCentavos",
   "subtotalCentavos", "taxaEntregaCentavos", "descontoCentavos", "faturaEmpresaCentavos", "aPagarCentavos", "pix",
   "copiaECola", "expiraEm", "simulacao", "simulacaoPedeCodigo",
+  // a senha do dia do pedido para retirar (decisão 0066, H130 a H137): só o número, depois de pago
+  "senha",
   // a troca por prêmios do Clube (parte 4 da 0072): o item marcado como prêmio, os pontos usados e o valor dos prêmios
   "premio", "resgatePontos", "resgateCentavos",
   // endereço da entrega (H3 respondida em 17/12/2026: o fundamental)
@@ -841,8 +844,9 @@ describe("LGPD (decisão do responsável, 26/12/2026; Portão 3, M3): o contato 
         JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${p.pedidoId}`.execute(db)
     ).rows[0];
     expect(aviso).toBeDefined();
-    // No lugar do nome, o número do pedido.
-    expect(aviso!.texto).toContain(`Retirada ${p.pedidoId}`);
+    // No lugar do nome, a senha do dia (desde a 0147 o pedido do app para retirar tem senha; sem ela, o número do pedido).
+    const senha = (await sql<{ numero: number }>`SELECT numero FROM pedido_senha WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.numero;
+    expect(aviso!.texto).toContain(`Retirada: senha ${textoDaSenha(senha)}`);
     expect(JSON.stringify(aviso)).not.toMatch(/Zuleica|Avisada/);
     // Nenhum aviso gravado da casa tem o nome.
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE texto LIKE '%Zuleica%' OR dados::text LIKE '%Zuleica%'`.execute(db)).rows[0]!.n).toBe(0);

@@ -535,8 +535,15 @@ resumo sai. O número em claro nunca fica guardado depois da anonimização.
 - A resposta ao cliente não conta o que é do telefone (revisão do PR 569, L1). "Suspenso pelo telefone" e "há um pedido
   para pagar na entrega em aberto com este telefone" podem ser de outra pessoa. Os dois casos dão a mesma resposta genérica
   que já sai quando a loja está sem a chave: "Pagar na entrega não está disponível para esta conta agora. Pague com Pix ou
-  cartão." Pela própria conta, a pessoa continua vendo o motivo (é dela). O motivo exato fica só na auditoria interna
+  cartão, ou fale com a loja." (o "ou fale com a loja" entrou depois da revisão do PR 569, L3: a pessoa sabe o que fazer).
+  Pela própria conta, a pessoa continua vendo o motivo (é dela). O motivo exato fica só na auditoria interna
   (`loja_online.na_entrega_recusado`, no "Pagar"; a revisão do carrinho não grava nada), sem o telefone e sem o resumo.
+  **Risco que sobra (revisão do PR 569, L1):** o telefone da conta não é verificado. Uma conta que já tem os pedidos
+  concluídos que a loja pede pode trocar o próprio telefone pelo de outra pessoa e, pela resposta genérica, saber que
+  aquele número tem um calote não resolvido ou um pagar na entrega em andamento. A resposta genérica deixou isso mais caro
+  (a conta precisa de pedidos de verdade, pagos e entregues) e menos detalhado (não diz qual dos dois), mas não fecha de
+  vez. Só fecha com o telefone verificado por código. **Pendência futura, sem construir agora:** verificar o telefone da
+  conta por SMS quando houver um provedor de SMS contratado (serviço pago: precisa da confirmação do responsável).
 
 **Hipóteses (reversíveis).**
 - **H25. A chave.** O resumo usa uma chave tirada da chave própria das entregas (`ERP_CHAVE_ENTREGA`, no cofre, fora do Git
@@ -545,7 +552,7 @@ resumo sai. O número em claro nunca fica guardado depois da anonimização.
   banco sozinha não permite testar os telefones um a um. A troca da chave está descrita abaixo.
 - **H26. Sem a chave, sem pagar na entrega.** Se a loja estiver sem a chave das entregas, o pagar na entrega fica
   indisponível (a resposta genérica: "Pagar na entrega não está disponível para esta conta agora. Pague com Pix ou
-  cartão."); o banco também exige o resumo.
+  cartão, ou fale com a loja."); o banco também exige o resumo.
 - **H27. Quando o resumo nasce.** No "Pagar" do pedido para pagar na entrega: é o único momento em que o sistema tem o
   telefone e a chave juntos sem dar à gestão ou ao worker a leitura do telefone. Enquanto o pedido está em andamento, o
   telefone em claro já está no pedido (o motoboy usa), então o resumo não expõe nada a mais. Quando o pedido conclui sem
