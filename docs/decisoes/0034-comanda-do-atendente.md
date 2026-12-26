@@ -179,13 +179,13 @@ usam uma loja (unidade) só do arquivo, então não dependem da ordem dos arquiv
 
 ## Atualização: Portão 3, parte A, achados baixos da loja (27/12/2026)
 A revisão de segurança da área pública (Portão 3, parte A) deixou 6 achados baixos. O B6 (CSP) entrou no PR 469. Os
-outros cinco ficam assim (H-B2 APROVADA pelo responsável em 27/12/2026; H-B1, refeita depois da revisão do PR 486, aguarda o "ok"):
+outros cinco ficam assim (H-B2 APROVADA pelo responsável em 27/12/2026; H-B1, refeita depois da revisão do PR 486, APROVADA pelo responsável em 28/12/2026, "ok"):
 
 1. **B1, código inventado e fusível geral:** a rota da mesa recusa o código fora do formato (32 letras, números, "-" ou
    "_") com o mesmo 404 do QR que não existe, **antes** de contar o limite, sem tocar no banco (`exigirFormatoDoQr`). Antes,
    50 GETs com códigos inventados gravavam 50 linhas novas no contador. E cada grupo de rota ganhou um **fusível geral**,
    `mesa:<grupo>:todos`, somando todas as mesas de todas as lojas, contado por último (quem foi barrado antes não gasta o
-   fusível), como o `loja:<rota>:todos` da loja online. **H-B1 (aguarda o "ok"):** dezenas de vezes acima do pico de uma loja cheia (carga
+   fusível), como o `loja:<rota>:todos` da loja online. **H-B1 (APROVADO pelo responsável em 28/12/2026):** dezenas de vezes acima do pico de uma loja cheia (carga
    de 25/12/2026, 1x):
 
    | Grupo | Pico de uma loja (1x, por minuto) | Fusível (por minuto) | Redes para disparar |
@@ -203,7 +203,7 @@ outros cinco ficam assim (H-B2 APROVADA pelo responsável em 27/12/2026; H-B1, r
      com o IP já barrado. O celular com sessão continua contando o celular antes do IP, para quem abusa no próprio celular
      não gastar o IP do Wi-Fi da loja. Para saber se a sessão vale, a rota faz uma leitura pelo índice antes dos contadores,
      mais barata que as gravações deles.
-   **Risco que sobra, aceito até o "ok":**
+   **Risco que sobra, aceito (APROVADO pelo responsável em 28/12/2026 junto com a H-B1):**
    - com 17 redes (ler) ou de 100 a 150 redes (marcar, entrar, chamar), um ataque barra por até 1 minuto, de cada vez, quem
      **ainda não está** em uma mesa: a pessoa que acabou de mirar o QR não vê o cardápio nem entra. Quem já está sentado
      segue lendo, marcando e chamando, e o atendente continua lançando pelo aparelho dele;

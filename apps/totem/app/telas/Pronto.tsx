@@ -3,7 +3,7 @@
 import { AjudaNoCanto, Qr, ResumoMini, horaDaqui } from "../comum";
 import { useTotem } from "../contexto";
 import { Icone } from "../icones";
-import { nomeDoLugar } from "../senha-pronta";
+import { horaCurta, nomeDoLugar } from "../senha-pronta";
 
 /**
  * Pedido confirmado: senha grande, previsão e o que acontece quando ficar pronto (H3/H9, pedido do responsável em
@@ -13,9 +13,9 @@ import { nomeDoLugar } from "../senha-pronta";
  * contador). QR "acompanhe pelo celular", sem app. Volta sozinho ao descanso em 20 s.
  */
 export function TelaPronto() {
-  const { pago, pedidoPago, nome, modo, talheres, avisar, ir } = useTotem();
-  if (!pago) return null;
-  const hora = new Date(pago.pagoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const { pago, pedidoPago, feito, avisar, ir } = useTotem();
+  if (!pago || !feito) return null;
+  const { modo, nome, talheres } = feito;
   const semente = Number(pago.senha) || 47;
   return (
     <section className="tela tela--pronto" aria-label="Pedido confirmado">
@@ -34,7 +34,7 @@ export function TelaPronto() {
         <div className="pronto-info">
           <div>
             <small>Fica pronto por volta de</small>
-            <b>{horaDaqui(pago.previsao.minutos, Date.parse(pago.pagoEm))}</b>
+            <b>{horaDaqui(pago.previsao.minutos, Date.parse(pago.previsao.agora ?? pago.pagoEm))}</b>
           </div>
           <div>
             <small>{modo === "aqui" ? "Comer aqui" : "Para levar"}</small>
@@ -47,11 +47,11 @@ export function TelaPronto() {
           <ResumoMini
             revisao={pedidoPago}
             max={3}
-            talheres={modo === "levar" && talheres}
+            talheres={talheres}
             extra={
               <div className="pago-com">
                 <span>Pago com Pix</span>
-                <span>{hora}</span>
+                <span>{horaCurta(pago.pagoEm)}</span>
               </div>
             }
           />
