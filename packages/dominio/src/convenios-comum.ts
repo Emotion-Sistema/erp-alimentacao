@@ -229,6 +229,9 @@ export function textoDoLimite(l: LimiteDoConvenio | null): string {
   return l.tipo === "valor" ? `Até ${reaisSimples(l.valor)} ${quando}, por pessoa` : `Até ${l.valor} ${l.valor === 1 ? "compra" : "compras"} ${quando}, por pessoa`;
 }
 
+/** Só a primeira letra: no texto inteiro, o "R$" do valor virava "r$". */
+const comMinuscula = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
 /** Resumo de uma versão em uma linha (histórico). */
 export function resumoDasRegras(r: RegrasDoConvenio, nomesDasCategorias: string[] = []): string {
   const oque = r.categorias === null ? "todos os produtos" : `categorias: ${nomesDasCategorias.join(", ") || r.categorias.length}`;
@@ -238,7 +241,7 @@ export function resumoDasRegras(r: RegrasDoConvenio, nomesDasCategorias: string[
     `${oque}, ${textoDosDias(r.dias)}${hora}`,
     `identificação: ${NOME_DA_IDENTIFICACAO[r.identificacao].toLowerCase()}`,
     r.quemPaga === "empresa" ? "a empresa paga na fatura" : "a pessoa paga na hora",
-    textoDoLimite(r.limite).toLowerCase(),
+    comMinuscula(textoDoLimite(r.limite)),
     r.canais.map((c) => NOME_DO_CANAL_DO_CONVENIO[c].toLowerCase()).join(", "),
     r.canais.includes("delivery") ? `loja online: ${r.unidadesOnline} ${r.unidadesOnline === 1 ? "unidade" : "unidades"} por pedido` : "",
     r.ativo ? "" : "suspenso",

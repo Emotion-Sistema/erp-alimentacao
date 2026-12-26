@@ -21,7 +21,7 @@ import { randomBytes, randomInt, scrypt } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { reais, type ContaNoCaixa } from "./caixa-comum";
+import { pagouAMais, reais, type ContaNoCaixa } from "./caixa-comum";
 import { calcularConta, semPagamentoNaFatura, travar } from "./caixa-conta";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import {
@@ -839,6 +839,10 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
       VALUES (${d.pedidoId}, 'convenio', ${regras.desconto.tipo === "porcento" ? regras.desconto.porcento : null}, ${regras.desconto.tipo === "valor" ? regras.desconto.valorCentavos : null},
         ${JSON.stringify(daPessoa)}::jsonb, ${motivoGravado}, ${quem.usuarioId}, ${d.chave}, ${quem.usuarioId},
         ${versao.id}, ${pessoa.id}, ${noConvenio}, ${agora.data}::date)`.execute(trx);
+    // Conta separada por cliente: o desconto entra na conta inteira e não pode deixar quem já pagou com parte menor do que
+    // pagou (a mesma regra e a mesma frase do desconto do caixa e do de funcionário).
+    const aMais = pagouAMais((await calcularConta(trx, d.pedidoId)).pagadores);
+    if (aMais) throw new ErroDeRegra("conflito", `${aMais.pagador} já pagou ${reais(aMais.pagoCentavos)}: com este desconto a parte dele ficaria menor. Estorne antes.`);
     await vigiarDescontoOuEstorno(trx, quem.unidadeId, quem.usuarioId);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
