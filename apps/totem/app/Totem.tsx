@@ -737,7 +737,7 @@ export function Totem() {
         }
         setEsperandoADeAntes(false);
         guardarCobranca(c);
-        fonte.mostrada?.(c.id, pedido.modo);
+        fonte.mostrada?.(c, pedido.modo);
         setPedidoPago(revisao);
         setFeito({ modo: pedido.modo, nome: pedido.nome, talheres: pedido.talheres });
         if (telaRef.current !== "semrede") setTela("pix");

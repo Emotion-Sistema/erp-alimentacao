@@ -33,7 +33,9 @@ Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_T
 
 No aparelho (`fonte/retomada.ts`) ficam só a referência da cobrança que está na tela e a chave do "Pagar" sem resposta: ao
 reiniciar, o totem volta para o Pix ou para a senha, e a cobrança que ninguém viu é cancelada. Somem depois que o fim dela
-apareceu na tela (ou 30 minutos depois, se ninguém veio ver). Todo "Pagar" passa por `fonte/porta-do-pagar.ts`: com uma
+apareceu na tela. Depois de 30 minutos a senha não aparece mais, e o próximo "Pagar" avisa ("procure o caixa") antes de gerar
+outra. As horas do servidor (vencimento, pagamento, previsão) só se comparam com a hora dele, que vem em cada resposta
+(`agora`): o relógio do aparelho pode estar errado. Todo "Pagar" passa por `fonte/porta-do-pagar.ts`: com uma
 cobrança sem fim conhecido, o totem não gera outra.
 
 ## Fonte de dados (`fonte/tipos.ts`)

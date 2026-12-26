@@ -50,13 +50,21 @@ function Inatividade({ aoAcabarOTempo }: { aoAcabarOTempo: () => void }) {
 /**
  * A senha (ou a devolução) de um pedido pago antes de o totem reiniciar, por cima do pedido que alguém já está montando. Quem
  * está ali quase sempre é quem pagou; se for outro, vê só o número e segue. Sai sozinha em 20 s, e o pedido continua embaixo.
+ * Antiga (mais de 30 minutos): só avisa, sem a senha, antes de deixar pagar outro.
  */
-function PedidoDeAntes({ antes: { modo, fim } }: { antes: FimDeAntes }) {
+function PedidoDeAntes({ antes: { modo, fim, antiga } }: { antes: FimDeAntes }) {
   const { fecharFimDeAntes } = useTotem();
   return (
     <div className="veu">
       <div className="janela" role="alertdialog" aria-modal="true" aria-labelledby="antes-titulo" aria-describedby="antes-texto">
-        {fim.estado === "pago" ? (
+        {antiga ? (
+          <>
+            <h2 id="antes-titulo">{fim.estado === "pago" ? "Alguém pagou e não viu a senha" : "Um pedido pago não pôde ser feito"}</h2>
+            <p id="antes-texto">
+              Foi neste totem, há mais de 30 minutos{fim.estado === "pago" ? "" : ", e o valor volta sozinho"}. <b>É seu? Procure o caixa</b> antes de pagar outro.
+            </p>
+          </>
+        ) : fim.estado === "pago" ? (
           <>
             <h2 id="antes-titulo">Senha do pedido anterior</h2>
             <div className="contagem" aria-label={`Senha ${fim.senha}`}>

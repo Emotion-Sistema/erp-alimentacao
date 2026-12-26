@@ -12,6 +12,8 @@ const VENCE_EM = new Date(Date.parse(QUANDO.noite) + 15 * 60_000).toISOString();
 export class ServidorImitado {
   aberta = true;
   foraDoAr = false;
+  /** O relógio do servidor (o do aparelho é o da página e pode estar errado). */
+  agora = Date.parse(QUANDO.noite);
   /** O totem foi revogado: toda rota recusa. */
   revogado = false;
   /** Erros que o próximo "revisar" devolve, um por vez. */
@@ -53,9 +55,10 @@ export class ServidorImitado {
     if (confirmar) c.estado = "pago";
   }
 
-  async abrir() {
+  /** `erroDoRelogio`: quanto o relógio do aparelho está à frente do servidor, em milissegundos. */
+  async abrir({ erroDoRelogio = 0 } = {}) {
     await this.page.route("**/api/totem/**", (r) => this.responder(r));
-    await this.page.clock.install({ time: new Date(QUANDO.noite) });
+    await this.page.clock.install({ time: new Date(this.agora + erroDoRelogio) });
     await this.page.goto("/?fonte=servidor");
   }
 
@@ -63,7 +66,7 @@ export class ServidorImitado {
     const rota = new URL(r.request().url()).pathname.replace("/api/totem/", "");
     const corpo = r.request().postData() ? (r.request().postDataJSON() as Record<string, unknown>) : null;
     this.pedidos.push({ rota: rota.replace(/\d+/, "N"), corpo });
-    const ok = (json: unknown) => r.fulfill({ json });
+    const ok = (json: object) => r.fulfill({ json: { ...json, agora: new Date(this.agora).toISOString() } });
     const erro = (status: number, mensagem: string) => r.fulfill({ status, json: { erro: status === 429 ? "bloqueado" : "conflito", mensagem } });
     if (this.revogado) return r.fulfill({ status: 401, json: { erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." } });
     if (this.foraDoAr) return erro(500, "Algo deu errado. Chame o atendente, por favor.");

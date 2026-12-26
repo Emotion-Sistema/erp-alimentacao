@@ -34,6 +34,7 @@ test("descanso parado: o turno, o cardápio e a loja são lidos de novo sozinhos
   await expect(page.getByText("Noite – Conheça nossos hambúrgueres e porções")).toBeVisible();
   s.item.nome = "Cheddar da manhã";
   await page.clock.setSystemTime(new Date("2026-12-22T09:00:00-03:00"));
+  s.agora = Date.parse("2026-12-22T09:00:00-03:00");
   await s.passar(121_000);
   await expect(page.getByText("Manhã – Conheça nossos cafés e salgados")).toBeVisible();
   await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();

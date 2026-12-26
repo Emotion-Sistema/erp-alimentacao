@@ -145,6 +145,8 @@ describe("o caminho inteiro pelas rotas", () => {
     const t = await parearPelaRota();
     const card = await dados(await api.cardapio(req("cardapio", { token: t.token })));
     const item = (card.itens as { id: number; precoCentavos: number }[]).find((i) => i.id === prato);
+    // A hora do servidor vai junto (o relógio do aparelho pode estar errado).
+    expect(Math.abs(Date.parse(card.agora as string) - Date.now())).toBeLessThan(60_000);
     // O preço da loja, não o do delivery.
     expect(item?.precoCentavos).toBe(2500);
     expect(JSON.stringify(card)).not.toMatch(/custo|estoque|login|senha/i);
@@ -191,7 +193,7 @@ describe("o caminho inteiro pelas rotas", () => {
     expect(await dados(await api.pagamento(req(`pagamento/${id}`, { token: t.token }), id))).not.toHaveProperty("qrImagem");
     expect(await dados(await api.pagamento(req(`pagamento/${id}?qr=1`, { token: t.token }), id))).toMatchObject({ estado: "aguardando", qrImagem: cob.qrImagem });
     await api.cancelar(req(`pagamento/${id}/cancelar`, { metodo: "POST", corpo: {}, token: t.token }), id);
-    expect(await dados(await api.pagamento(req(`pagamento/${id}?qr=1`, { token: t.token }), id))).toEqual({ estado: "cancelado" });
+    expect(await dados(await api.pagamento(req(`pagamento/${id}?qr=1`, { token: t.token }), id))).toEqual({ estado: "cancelado", agora: expect.any(String) });
   });
 
   it("limite por aparelho (a situação do Pix: 60 por minuto); outro totem segue", async () => {

@@ -10,7 +10,7 @@ test("reiniciou com o Pix aberto: volta ao mesmo Pix; paga, aparece a senha; e o
   await s.abrir();
   await s.irAoPix();
   // No aparelho, só a referência da cobrança.
-  expect(await guardado(page)).toEqual({ erp_totem_cobranca: expect.stringMatching(/^\{"cobrancaId":"1","modo":"levar","em":\d+\}$/) });
+  expect(await guardado(page)).toEqual({ erp_totem_cobranca: expect.stringMatching(/^\{"cobrancaId":"1","modo":"levar","venceEm":"[^"]+"\}$/) });
   await s.reiniciar();
   await expect(s.tela("Pague com Pix")).toBeVisible();
   await expect(page.locator(".pix-valor")).toHaveText("R$ 30,00");
@@ -69,18 +69,6 @@ test("reiniciou e o Pix venceu ou o cliente cancela: nada cobrado, e o próximo 
   await expect(s.tela("Pedido cancelado")).toBeVisible();
   expect(s.cobrancas.map((c) => c.estado)).toEqual(["vencido", "cancelado"]);
   expect(await guardado(page)).toEqual({});
-});
-
-test("a senha de horas atrás não aparece para o próximo cliente", async ({ page }) => {
-  const s = new ServidorImitado(page);
-  await s.abrir();
-  await s.irAoPix();
-  s.pagarNoBanco();
-  await page.goto("about:blank");
-  await page.clock.setSystemTime(new Date("2026-12-21T20:01:00-03:00"));
-  await s.reiniciar();
-  await expect(descanso(page)).toBeVisible();
-  await expect.poll(() => guardado(page)).toEqual({});
 });
 
 const deAntes = (page: Page) => page.getByRole("alertdialog", { name: "Senha do pedido anterior" });
@@ -184,24 +172,62 @@ test("de antes pago e sem confirmar: o próximo não lê que o Pix dele foi pago
   expect(s.cobrancas.map((c) => c.estado)).toEqual(["pago", "aguardando"]);
 });
 
-for (const [quando, hora, aparece] of [
-  ["logo depois", "2026-12-21T19:50:00-03:00", true],
-  ["horas depois", "2026-12-22T00:30:00-03:00", false],
+const antiga = (page: Page, titulo: string) => page.getByRole("alertdialog", { name: titulo });
+for (const [estado, minutos, titulo] of [
+  ["pago", 31, "Alguém pagou e não viu a senha"],
+  ["devolvido", 46, "Um pedido pago não pôde ser feito"],
 ] as const)
-  test(`devolvido e reiniciou ${quando}: a devolução ${aparece ? "aparece" : "não aparece para o próximo cliente"}`, async ({ page }) => {
+  test(`${estado} e o totem só volta muito depois: não aparece no descanso, e quem vai pagar é avisado antes de gerar outro Pix`, async ({ page }) => {
     const s = new ServidorImitado(page);
     await s.abrir();
     await s.irAoPix();
-    s.cobrancas[0]!.estado = "devolvido";
-    await page.goto("about:blank");
-    await page.clock.setSystemTime(new Date(hora));
+    s.cobrancas[0]!.estado = estado;
+    s.agora += minutos * 60_000;
     await s.reiniciar();
-    if (aparece) {
-      await expect(s.tela("Não conseguimos fazer seu pedido")).toBeVisible();
-      await page.getByRole("button", { name: "Encerrar" }).click();
-    } else {
-      await expect.poll(() => guardado(page)).toEqual({});
-    }
-    await expect(descanso(page)).toBeVisible();
-    await expect.poll(() => guardado(page)).toEqual({});
+    await expect.poll(() => s.pedidos.at(-1)!.rota).not.toBe("pagar");
+    await s.irAoPagamento();
+    await expect(page.getByText("047")).toHaveCount(0);
+    await page.getByRole("button", { name: /^Pix/ }).click();
+    await expect(antiga(page, titulo)).toContainText("É seu? Procure o caixa antes de pagar outro.");
+    // Sem a senha nem o número: quem está ali pode ser outro.
+    await expect(antiga(page, titulo)).not.toContainText(/047|701/);
+    expect(s.cobrancas).toHaveLength(1);
+    await page.getByRole("button", { name: "Continuar o pedido" }).click();
+    await page.getByRole("button", { name: /^Pix/ }).click();
+    await expect(s.tela("Pague com Pix")).toBeVisible();
+    expect(s.cobrancas.map((c) => c.estado)).toEqual([estado, "aguardando"]);
+  });
+
+test("devolvido e reiniciou logo depois: a devolução aparece, e o aparelho esquece quando ela sai", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  await s.abrir();
+  await s.irAoPix();
+  s.cobrancas[0]!.estado = "devolvido";
+  await s.reiniciar();
+  await expect(s.tela("Não conseguimos fazer seu pedido")).toBeVisible();
+  await page.getByRole("button", { name: "Encerrar" }).click();
+  await expect(descanso(page)).toBeVisible();
+  await expect.poll(() => guardado(page)).toEqual({});
+});
+
+const HORA = 60 * 60_000;
+for (const [nome, erroDoRelogio] of [
+  ["1 h adiantado", HORA],
+  ["1 dia adiantado", 24 * HORA],
+  ["1 h atrasado", -HORA],
+  ["1 dia atrasado", -24 * HORA],
+] as const)
+  test(`relógio do aparelho ${nome}: o Pix conta 15 minutos, e quem pagou vê a senha depois de reiniciar`, async ({ page }) => {
+    const s = new ServidorImitado(page);
+    await s.abrir({ erroDoRelogio });
+    // O turno do descanso é o da hora do servidor.
+    await expect(page.getByText("Noite – Conheça nossos hambúrgueres e porções")).toBeVisible();
+    await s.irAoPix();
+    await expect(page.getByText(/^Vence em 1(5:00|4:5\d)$/)).toBeVisible();
+    await s.reiniciar();
+    await expect(page.getByText(/^Vence em 1(5:00|4:[45]\d)$/)).toBeVisible();
+    s.pagarNoBanco();
+    await s.reiniciar();
+    await expect(page.getByLabel("Senha 047")).toBeVisible();
+    expect(s.cobrancas).toHaveLength(1);
   });

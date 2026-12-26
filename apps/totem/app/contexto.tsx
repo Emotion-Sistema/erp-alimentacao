@@ -62,7 +62,7 @@ export type Acessibilidade = { letra: boolean; contraste: boolean; alcance: bool
 export type PedidoFeito = { modo: ModoDeComer; nome: string; talheres: boolean };
 
 /** A cobrança de um pedido de antes que acabou sem ninguém ver (o totem reiniciou no meio). */
-export type FimDeAntes = { modo: ModoDeComer; fim: FimDaCobranca };
+export type FimDeAntes = { modo: ModoDeComer; fim: FimDaCobranca; antiga?: boolean };
 
 export type Pago = Extract<SituacaoDoPagamento, { estado: "pago" }>;
 

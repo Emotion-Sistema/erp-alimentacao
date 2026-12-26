@@ -31,4 +31,13 @@ describe("o servidor não reconhece o aparelho", () => {
       expect(r.chamadas).toBe(3);
     }
   });
+
+  it("o relógio do aparelho foi acertado para trás no meio: a espera acaba, em vez de durar horas", async () => {
+    const { r, fonte } = montar(401);
+    await fonte.situacao();
+    r.agora -= 3 * 60 * 60_000;
+    r.status = 200;
+    expect((await fonte.situacao()).noAr).toBe(true);
+    expect(r.chamadas).toBe(2);
+  });
 });

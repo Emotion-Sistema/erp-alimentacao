@@ -132,12 +132,18 @@ export async function parear(req: Request): Promise<Response> {
   }
 }
 
+/**
+ * A hora do servidor junto da resposta: as horas que vão nela (vencimento do Pix, hora do pagamento, previsão) só se comparam com
+ * esta, porque o relógio do aparelho pode estar errado.
+ */
+const comHora = <T extends object>(dados: T) => ({ ...dados, agora: new Date().toISOString() });
+
 /** GET /api/totem/cardapio: o cardápio da loja que vende no totem, com a situação da loja e se há Pix. */
 export async function cardapio(req: Request): Promise<Response> {
   try {
     const db = banco();
     const totem = await doTotem(req, db, "cardapio");
-    return json(await cardapioDoTotem(db, totem, { pix: obterPix(db) }));
+    return json(comHora(await cardapioDoTotem(db, totem, { pix: obterPix(db) })));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -149,7 +155,7 @@ export async function revisar(req: Request): Promise<Response> {
     conferirOrigem(req);
     const db = banco();
     const totem = await doTotem(req, db, "revisar");
-    return json(await revisarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) }));
+    return json(comHora(await revisarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) })));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -165,7 +171,7 @@ export async function pagar(req: Request): Promise<Response> {
     const totem = await doTotem(req, db, "pagar");
     const cobranca = await pagarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), obterPix(db));
     // O QR do Pix pronto (a tela só mostra a imagem): o "copia e cola" do provedor.
-    return json({ ...cobranca, qrImagem: await imagemDoQr(cobranca.copiaECola) });
+    return json(comHora({ ...cobranca, qrImagem: await imagemDoQr(cobranca.copiaECola) }));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -181,7 +187,7 @@ export async function pagamento(req: Request, id: string): Promise<Response> {
     const totem = await doTotem(req, db, "pagamento");
     const s = await situacaoNoTotem(db, totem, idDaRota(id));
     const comQr = s.estado === "aguardando" && s.copiaECola && new URL(req.url).searchParams.get("qr") === "1";
-    return json(comQr ? { ...s, qrImagem: await imagemDoQr(s.copiaECola!) } : s);
+    return json(comHora(comQr ? { ...s, qrImagem: await imagemDoQr(s.copiaECola!) } : s));
   } catch (e) {
     return respostaDeErro(e);
   }

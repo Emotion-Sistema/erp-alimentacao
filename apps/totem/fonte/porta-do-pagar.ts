@@ -9,11 +9,11 @@
  * | esperando o Pix, de antes                         | cancelar e perguntar de novo                             |
  * | esperando o Pix, e o cancelar não a encerrou      | esperar (já paga, falta a confirmação chegar)            |
  * | paga ou devolvida, e ninguém viu                  | mostrar esse fim; não gerar                              |
- * | paga ou devolvida há muito tempo                  | gerar (quem pagou já foi)                                |
+ * | paga ou devolvida há muito tempo, e ninguém viu   | avisar (procure o caixa) e só depois gerar               |
  * | sem resposta do servidor                          | não gerar                                                |
  */
 export type CobrancaGuardada = "nenhuma" | "aguardando" | "pago" | "devolvido" | "vencido" | "cancelado" | "sem_resposta";
-export type Decisao = "gerar" | "cancelar" | "esperar" | "mostrar_o_fim" | "nao_gerar";
+export type Decisao = "gerar" | "cancelar" | "esperar" | "mostrar_o_fim" | "avisar" | "nao_gerar";
 
 export function portaDoPagar(c: {
   situacao: CobrancaGuardada;
@@ -21,7 +21,7 @@ export function portaDoPagar(c: {
   doMesmoPedido: boolean;
   /** O cancelar já foi tentado agora, e o servidor respondeu. */
   jaTentouCancelar: boolean;
-  /** O fim aconteceu há mais tempo do que a senha fica disponível (retomada.ts). */
+  /** O fim aconteceu há mais tempo do que a senha fica disponível, pela hora do SERVIDOR (retomada.ts). */
   antiga: boolean;
 }): Decisao {
   switch (c.situacao) {
@@ -33,7 +33,7 @@ export function portaDoPagar(c: {
       return c.doMesmoPedido ? "gerar" : c.jaTentouCancelar ? "esperar" : "cancelar";
     case "pago":
     case "devolvido":
-      return c.antiga ? "gerar" : "mostrar_o_fim";
+      return c.antiga ? "avisar" : "mostrar_o_fim";
     case "sem_resposta":
       return "nao_gerar";
   }

@@ -4,7 +4,7 @@
  * fictícios; o banco do Pix é o simulado.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   cadastrarTotem,
@@ -245,9 +245,12 @@ describe("o totem reinicia com o Pix aberto (retomar)", () => {
 
   it("volta com a mesma cobrança e o mesmo QR; paga, volta com a senha; vista, esquece", async () => {
     const a = await fonte.pagarComPix(novoPedido(), 2500);
-    fonte.mostrada(a.id, "aqui");
-    expect([...aparelho.values()].map((v) => JSON.parse(v))).toEqual([{ cobrancaId: a.id, modo: "aqui", em: expect.any(Number) }]);
-    expect(await reiniciar().retomar()).toEqual({ modo: "aqui", cobranca: a });
+    fonte.mostrada(a, "aqui");
+    expect([...aparelho.values()].map((v) => JSON.parse(v))).toEqual([{ cobrancaId: a.id, modo: "aqui", venceEm: expect.stringMatching(/Z$/) }]);
+    const volta = await reiniciar().retomar();
+    // O vencimento vem no relógio do aparelho: muda alguns milésimos de uma resposta para a outra.
+    expect(volta).toEqual({ modo: "aqui", cobranca: { ...a, venceEm: expect.any(String) } });
+    expect(Math.abs(Date.parse((volta as { cobranca: typeof a }).cobranca.venceEm) - Date.parse(a.venceEm))).toBeLessThan(2_000);
     await new ProvedorPixSimulado(db).pagar((await cobrancas())[0]!.txid!);
     await conferir();
     const fim = await reiniciar().retomar();
@@ -260,9 +263,9 @@ describe("o totem reinicia com o Pix aberto (retomar)", () => {
     expect(await estados()).toEqual(["pago"]);
   });
 
-  it("sem resposta fica guardada; cancelada, vencida, paga há mais de 30 minutos ou de outro totem, esquece", async () => {
+  it("sem resposta fica guardada; cancelada ou de outro totem, esquece", async () => {
     const a = await fonte.pagarComPix(novoPedido(), 2500);
-    fonte.mostrada(a.id, "levar");
+    fonte.mostrada(a, "levar");
     rede = "cai antes";
     expect(await erroDe(reiniciar().retomar())).toMatchObject({ codigo: "sem_resposta" });
     expect(aparelho.size).toBe(1);
@@ -270,24 +273,18 @@ describe("o totem reinicia com o Pix aberto (retomar)", () => {
     rede = "boa";
     await fonte.cancelar(a.id);
     expect(aparelho.size).toBe(0);
-    const b = await fonte.pagarComPix(novoPedido(), 2500);
-    fonte.mostrada(b.id, "levar");
-    await new ProvedorPixSimulado(db).pagar((await cobrancas()).at(-1)!.txid!);
-    await conferir();
-    expect(await reiniciar(() => Date.now() + 31 * 60_000).retomar()).toBeNull();
-    expect(aparelho.size).toBe(0);
-    fonte.mostrada("2000000000", "levar");
+    fonte.mostrada({ id: "2000000000" }, "levar");
     expect(await reiniciar().retomar()).toBeNull();
     expect(aparelho.size).toBe(0);
   });
 
   it("não conseguiu retomar e o próximo cliente paga: a de antes acaba primeiro; se já está paga sem confirmar, ele espera", async () => {
     const a = await fonte.pagarComPix(novoPedido(), 2500);
-    fonte.mostrada(a.id, "levar");
+    fonte.mostrada(a, "levar");
     reiniciar();
     const b = await fonte.pagarComPix(novoPedido(), 2500);
     expect(await estados()).toEqual(["falhou", "aguardando"]);
-    fonte.mostrada(b.id, "levar");
+    fonte.mostrada(b, "levar");
     reiniciar();
     await new ProvedorPixSimulado(db).pagar((await cobrancas()).at(-1)!.txid!);
     const p = novoPedido();
@@ -319,7 +316,7 @@ describe("a resposta do 'Pagar' se perdeu e o cliente foi embora", () => {
     await perdido();
     const b = await fonte.pagarComPix(novoPedido(), 2500);
     expect(await estados()).toEqual(["falhou", "falhou", "falhou", "aguardando"]);
-    fonte.mostrada(b.id, "levar");
+    fonte.mostrada(b, "levar");
     // A que está na tela não é cancelada ao voltar.
     expect(await fonte.retomar()).toMatchObject({ cobranca: { id: b.id } });
     expect((await estados()).at(-1)).toBe("aguardando");
@@ -352,7 +349,7 @@ describe("recarregar em qualquer instante, com a rede falhando", () => {
   type Instante = { nome: string; ate: () => Promise<void>; final: string[]; fim: "pago" | "devolvido" | null };
   const abrirPix = async () => {
     const c = await fonte.pagarComPix(novoPedido(), 2500);
-    fonte.mostrada(c.id, "levar");
+    fonte.mostrada(c, "levar");
     return c.id;
   };
   const pagarNoBanco = async () => new ProvedorPixSimulado(db).pagar((await cobrancas()).at(-1)!.txid!);
@@ -391,5 +388,90 @@ describe("recarregar em qualquer instante, com a rede falhando", () => {
     expect(gerou).toBe(true);
     expect(visto).toBe(fim);
     expect(await estados()).toEqual(final);
+  });
+});
+
+/** O relógio do aparelho errado não some com a senha, não gera outro Pix e não estraga a contagem (parecer 5c). */
+describe("o relógio do aparelho está errado", () => {
+  afterEach(() => void vi.useRealTimers());
+  const HORA = 60 * 60_000;
+  const RELOGIOS = [
+    ["1 h adiantado", HORA],
+    ["1 dia adiantado", 24 * HORA],
+    ["1 h atrasado", -HORA],
+    ["1 dia atrasado", -24 * HORA],
+  ] as const;
+  const ligar = (erro: number) => reiniciar(() => Date.now() + erro);
+  const abrirPix = async () => {
+    const c = await fonte.pagarComPix(novoPedido(), 2500);
+    fonte.mostrada(c, "levar");
+    return c;
+  };
+  const pagarEConfirmar = async () => {
+    await new ProvedorPixSimulado(db).pagar((await cobrancas()).at(-1)!.txid!);
+    await conferirNoWorker();
+  };
+  /** O servidor (e só ele) está `ms` à frente: o tempo passou de verdade, com o relógio do aparelho no erro dele. */
+  const passarNoServidor = (ms: number) => vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+
+  it.each(RELOGIOS)("%s: pago agora, reinicia: a senha aparece, e o Pagar não gera outro", async (_nome, erro) => {
+    ligar(erro);
+    await abrirPix();
+    await pagarEConfirmar();
+    ligar(erro);
+    expect(await erroDe(fonte.pagarComPix(novoPedido(), 2500))).toMatchObject({ antiga: false, fim: { estado: "pago" } });
+    expect(await fonte.retomar()).toMatchObject({ fim: { estado: "pago", senha: expect.stringMatching(/\d/) } });
+    expect(await estados()).toEqual(["pago"]);
+  });
+
+  it.each(RELOGIOS)("%s: devolvido agora, reinicia: a devolução aparece, e o Pagar não gera outro", async (_nome, erro) => {
+    ligar(erro);
+    await devolver((await abrirPix()).id);
+    ligar(erro);
+    expect(await erroDe(fonte.pagarComPix(novoPedido(), 2500))).toMatchObject({ antiga: false, fim: { estado: "devolvido" } });
+    expect(await fonte.retomar()).toMatchObject({ fim: { estado: "devolvido" } });
+    expect(await cobrancas()).toHaveLength(1);
+  });
+
+  it.each(RELOGIOS)("%s: o Pix mostra 15 minutos, também depois de reiniciar, e a previsão não muda", async (_nome, erro) => {
+    ligar(erro);
+    const falta = (venceEm: string) => (Date.parse(venceEm) - (Date.now() + erro)) / 60_000;
+    const certa = (await reiniciar().revisar(novoPedido())).previsao.minutos;
+    ligar(erro);
+    expect(Math.abs((await fonte.revisar(novoPedido())).previsao.minutos - certa)).toBeLessThanOrEqual(1);
+    const c = await abrirPix();
+    expect(falta(c.venceEm)).toBeGreaterThan(14.8);
+    expect(falta(c.venceEm)).toBeLessThanOrEqual(15.05);
+    const volta = (await ligar(erro).retomar()) as { cobranca: typeof c };
+    expect(falta(volta.cobranca.venceEm)).toBeGreaterThan(14.7);
+    expect(falta(volta.cobranca.venceEm)).toBeLessThanOrEqual(15.05);
+  });
+
+  it.each([["certo", 0] as const, ...RELOGIOS])("relógio %s, e passou mesmo do prazo no servidor: não mostra no descanso, mas avisa antes de gerar outra", async (_nome, erro) => {
+    ligar(erro);
+    await abrirPix();
+    await pagarEConfirmar();
+    passarNoServidor(31 * 60_000);
+    ligar(erro);
+    expect(await fonte.retomar()).toBeNull();
+    // Não some do aparelho, e não fica perguntando à toa.
+    expect(aparelho.size).toBe(1);
+    expect(fonte.pendente()).toBe(false);
+    const p = novoPedido();
+    for (let i = 0; i < 2; i++) expect(await erroDe(fonte.pagarComPix(p, 2500))).toMatchObject({ antiga: true, fim: { estado: "pago" } });
+    expect(await estados()).toEqual(["pago"]);
+    fonte.fimVisto();
+    await fonte.pagarComPix(p, 2500);
+    expect(await estados()).toEqual(["pago", "aguardando"]);
+  });
+
+  it("devolvido e passou do prazo (30 min depois de o Pix vencer): avisa antes de gerar outra", async () => {
+    await devolver((await abrirPix()).id);
+    passarNoServidor(40 * 60_000);
+    expect(await erroDe(reiniciar().pagarComPix(novoPedido(), 2500))).toMatchObject({ antiga: false, fim: { estado: "devolvido" } });
+    vi.useRealTimers();
+    passarNoServidor(46 * 60_000);
+    expect(await erroDe(reiniciar().pagarComPix(novoPedido(), 2500))).toMatchObject({ antiga: true, fim: { estado: "devolvido" } });
+    expect(await cobrancas()).toHaveLength(1);
   });
 });
