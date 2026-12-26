@@ -276,7 +276,9 @@ export async function revisar(req: Request): Promise<Response> {
     const agora = Date.now();
     const guardada = conteudo ? revisoes.get(conteudo) : undefined;
     if (guardada && agora - guardada.em < cacheMs() && typeof chave === "string" && /^[A-Za-z0-9_-]{8,100}$/.test(chave)) return json({ ...guardada.dados, chave });
-    const dados = await revisarPedidoOnline(db, corpo, { contaId, ...noAmbiente(obterPix(db)) });
+    // O segredo da sessão: o telefone da conta, para a suspensão do pagar na entrega pelo resumo (migração 0142).
+    const segredoDaConta = contaId ? lerCookieDoCliente(req) : null;
+    const dados = await revisarPedidoOnline(db, corpo, { contaId, segredoDaConta: typeof segredoDaConta === "string" ? segredoDaConta : null, ...noAmbiente(obterPix(db)) });
     if (conteudo && cacheMs() > 0) {
       if (revisoes.size >= REVISOES_GUARDADAS) for (const [k, v] of revisoes) if (agora - v.em >= cacheMs() || revisoes.size >= REVISOES_GUARDADAS) revisoes.delete(k);
       revisoes.set(conteudo, { em: agora, dados });

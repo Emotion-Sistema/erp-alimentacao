@@ -130,6 +130,7 @@ export * from "./caixa-cego";
 export * from "./caixa-conta";
 export * from "./entregas";
 export * from "./entregas-codigo";
+export * from "./loja-na-entrega-telefone";
 export * from "./entregas-dia";
 export * from "./entregas-rota";
 export * from "./equipe-avisos";

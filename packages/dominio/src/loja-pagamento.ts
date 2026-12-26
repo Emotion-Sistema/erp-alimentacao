@@ -34,6 +34,7 @@ import { gravarItensDePremio, premioNaEntregaRecusado, PREMIOS_SO_NA_LOJA, TROCA
 import { PRESENTE_MUDOU_AGORA, PRESENTE_SO_NA_LOJA, presenteNaEntregaRecusado, presenteRecusado } from "./clube-presentes";
 import { textoDosPontos } from "./clube-pontos-comum";
 import { resumoCurto } from "./limite-tentativa";
+import { resumoDoTelefoneNaEntrega } from "./loja-na-entrega-telefone";
 import {
   acompanhamentoDoPedido,
   CARRINHO_JA_VIROU_PEDIDO,
@@ -430,7 +431,12 @@ export async function pagarPedidoOnline(
     // espera este "Pagar" terminar, ou este "Pagar" espera a troca e já revisa com a versão nova.
     if (opcoes.contaId) await sql`SELECT pg_advisory_xact_lock_shared(hashtext('clube_regras'))`.execute(trx);
     // 3. Tudo de novo, dentro da transação e sem a memória da revisão (o limite do convênio também, sob a trava).
-    const { revisao: rev, convenio, clube, pontos, troca, presente } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao });
+    const { revisao: rev, convenio, clube, pontos, troca, presente } = await revisarComConvenio(trx, paraRevisar, {
+      contaId: opcoes.contaId,
+      segredoDaConta: opcoes.segredoDaConta ?? null,
+      pagamentoNoAmbiente: true,
+      simulacao,
+    });
     if (naEntrega) {
       // Pagar na entrega: pronto (nada impede) e dentro das regras contra pedido falso (H62), conferidas de novo aqui, sob as
       // travas; o banco confere tudo outra vez ao gravar.
@@ -565,6 +571,11 @@ export async function pagarPedidoOnline(
       if (troco !== null && troco <= rev.totalCentavos) throw new ErroDeRegra("dados_invalidos", `O troco é para um valor maior que o total (${reais(rev.totalCentavos)}). Sem troco, deixe em branco.`);
       if (troco !== null && troco - rev.totalCentavos > TROCO_MAXIMO_CENTAVOS)
         throw new ErroDeRegra("dados_invalidos", `O motoboy leva no máximo ${reais(TROCO_MAXIMO_CENTAVOS)} de troco. Escolha uma nota menor ou pague com Pix ou cartão.`);
+      // O resumo do telefone (decisão do responsável, opção B, 28/12/2026; migração 0142): a suspensão pelo telefone compara o
+      // resumo, e continua valendo depois que a conta for apagada. Sem a chave das entregas, não há pagar na entrega.
+      const resumo = resumoDoTelefoneNaEntrega(contato.telefone);
+      if (!resumo) throw new ErroDeRegra("conflito", NA_ENTREGA_DESLIGADO);
+      await sql`INSERT INTO loja_na_entrega_telefone (loja_pedido_id, resumo) VALUES (${lojaPedidoId}, ${resumo})`.execute(trx);
       await sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, troco_para_centavos, config_id)
         VALUES (${lojaPedidoId}, ${naEntrega.forma}, ${rev.totalCentavos}, ${troco}, ${configId}::bigint)`.execute(trx);
       await enviarRodadaNaTrx(trx, ator, { pedidoId, rodadaId }, null);

@@ -77,6 +77,7 @@ import {
   type PreviaDaPrestacao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
+import { resumoDoTelefoneNaEntrega } from "../src/loja-na-entrega-telefone";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, sessaoDeTeste, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
@@ -729,8 +730,10 @@ describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa
     expect((await erroDe(pedirNaEntrega(conta))).message).toMatch(/suspenso para esta conta/);
     expect((await erroDe(pedirNaEntrega(await contaNova(tel)))).message).toMatch(/suspenso para esta conta/);
     expect((await revisarPedidoOnline(loja, corpoDe(), { contaId: conta, pagamentoNoAmbiente: true, simulacao: true })).naEntrega).toMatchObject({ pode: false, motivo: expect.stringMatching(/suspenso/) });
-    expect((await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(${conta}, NULL) AS s`.execute(loja)).rows[0]!.s).toBe(true);
-    expect((await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(NULL, ${tel}) AS s`.execute(loja)).rows[0]!.s).toBe(true);
+    // Desde a 0142, a suspensão pelo telefone é pelo resumo (a loja só pergunta pela função da revisão do carrinho).
+    expect((await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(${conta}, NULL, NULL) AS s`.execute(db)).rows[0]!.s).toBe(true);
+    expect((await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(NULL, ${resumoDoTelefoneNaEntrega(tel)}, NULL) AS s`.execute(db)).rows[0]!.s).toBe(true);
+    expect((await sql<{ s: boolean }>`SELECT suspensa AS s FROM loja_na_entrega_da_conta(${conta}, NULL)`.execute(loja)).rows[0]!.s).toBe(true);
     // O banco recusa sozinho: um pedido online da conta gravado direto (sem o domínio) não vira pagar na entrega.
     const configId = (await configDaLojaOnline(db, unidadeId)).id!;
     expect(
@@ -743,6 +746,7 @@ describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa
                 VALUES (${ped}, ${`direto-${randomUUID()}`}, ${conta}, 'entrega', ${bairroId}, 2500, 500, 0, ${TOTAL}) RETURNING id`.execute(trx)
             ).rows[0]!.id;
             await sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone) VALUES (${o}, 'Lia Na Entrega Fictícia', ${tel})`.execute(trx);
+            await sql`INSERT INTO loja_na_entrega_telefone (loja_pedido_id, resumo) VALUES (${o}, ${resumoDoTelefoneNaEntrega(tel)})`.execute(trx);
             await sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) VALUES (${o}, 'dinheiro', ${TOTAL}, ${configId}::bigint)`.execute(trx);
           }),
         )
@@ -799,7 +803,7 @@ describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa
 });
 
 describe("2ª rodada da revisão do PR 414: sem culpa do cliente, não suspende (H78); os pontos do membro (H75)", () => {
-  const suspensa = async (contaId: number) => (await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(${contaId}, NULL) AS s`.execute(loja)).rows[0]!.s;
+  const suspensa = async (contaId: number) => (await sql<{ s: boolean }>`SELECT suspensa AS s FROM loja_na_entrega_da_conta(${contaId}, NULL)`.execute(loja)).rows[0]!.s;
 
   it("cancelado por motivo da loja não suspende; a pedido do cliente suspende; o cancelamento sem dizer quem pediu é recusado (servidor e banco)", async () => {
     await ligar();
@@ -901,7 +905,7 @@ describe("2ª rodada da revisão do PR 414: sem culpa do cliente, não suspende 
 });
 
 describe("3ª rodada da revisão do PR 414: o Outro motivo para os sócios decidirem (H79), a auditoria e o banco no cancelamento (H80)", () => {
-  const suspensa = async (contaId: number) => (await sql<{ s: boolean }>`SELECT loja_na_entrega_suspensa(${contaId}, NULL) AS s`.execute(loja)).rows[0]!.s;
+  const suspensa = async (contaId: number) => (await sql<{ s: boolean }>`SELECT suspensa AS s FROM loja_na_entrega_da_conta(${contaId}, NULL)`.execute(loja)).rows[0]!.s;
   const lojaPedidoDe = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
 
   it("o Não entregue com Outro motivo avisa a gerência e espera os sócios: suspender suspende (até liberar); não suspender, não; só os sócios decidem", async () => {

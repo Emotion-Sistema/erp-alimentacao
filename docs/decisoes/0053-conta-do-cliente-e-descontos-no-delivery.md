@@ -468,8 +468,9 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
 
 **Riscos e o que fica para depois.**
 - **Pagar na entrega:** a suspensão também vale pelo telefone (revisão do PR 414). Quem apaga a conta depois de um pedido
-  não entregue perde o telefone dos pedidos, e uma conta nova com o mesmo telefone não fica suspensa. 👉 Decisão do
-  responsável: aceitar, ou guardar só o resumo do telefone dos pedidos com incidente não liberado.
+  não entregue perdia o telefone dos pedidos, e uma conta nova com o mesmo telefone não ficava suspensa. **Decidido pelo
+  responsável (opção B, 28/12/2026):** guardar só o resumo do telefone enquanto o problema não for resolvido. Ver a seção
+  "O telefone de quem não recebeu o pagar na entrega", abaixo (migração 0142).
 - O nome digitado na mesa (`mesa_sessao.nome`), o pagador do caixa (`pedido_pagamento.pagador`, `pix_cobranca.pagador`) e a
   divisão da conta (`pedido_divisao_regra.pagadores`) não são do pedido online e não entram aqui. Prazo deles: pendente.
 - Pendências da revisão do PR 493 (anotadas, sem correção agora):
@@ -491,3 +492,75 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
   a hora, mudar outra coluna do pedido, anonimizar de novo e apagar; a loja não tem a permissão; a função da exclusão
   recusa conta viva;
 - a migração: ida, volta, ida; a volta é recusada com um contato anonimizado.
+
+## O telefone de quem não recebeu o pagar na entrega (decisão do responsável, opção B, 28/12/2026; migração 0142)
+
+**Problema.** Quem não recebe um pedido "pagar na entrega" (o cliente ausente, que recusou, o endereço errado, o
+cancelamento a pedido dele ou a decisão dos sócios de suspender) fica suspenso pela conta e pelo telefone, até um sócio
+liberar. Com a anonimização da 0137, quem apaga a conta perde o telefone dos pedidos. Uma conta nova com o mesmo telefone
+deixava de ficar suspensa.
+
+**Decisão do responsável (opção B).** Guardar só uma versão embaralhada do telefone (um resumo que não volta ao número), e
+só dos pedidos com o problema do pagar na entrega ainda não resolvido. Assim a suspensão continua. Resolvido o problema, o
+resumo sai. O número em claro nunca fica guardado depois da anonimização.
+
+**Como ficou.**
+- A tabela `loja_na_entrega_telefone` guarda, por pedido, o resumo (HMAC-SHA256, 32 bytes) do telefone normalizado.
+- A regra da suspensão (`loja_na_entrega_suspensa`) compara a conta **ou o resumo**. Funciona igual com e sem conta apagada.
+  O "um pedido para pagar na entrega em aberto por telefone" também compara o resumo.
+- O resumo sai na mesma transação em que o problema fica resolvido: o pedido pago (fechado), o perdão de um sócio, o
+  cancelamento sem culpa do cliente, ou a decisão dos sócios de não suspender.
+- O banco garante, para qualquer papel: o resumo não muda; só sai com o problema resolvido; um problema em aberto nunca fica
+  sem o resumo (se duas transações se cruzam, a segunda é recusada e a pessoa tenta de novo).
+- Quem vê o resumo: ninguém. A gestão e o worker não têm acesso à tabela; a loja só grava. Só as funções do banco leem. Não
+  vai para tela, registro, aviso, outbox, auditoria nem exportação (coberto por teste).
+- A loja não pergunta mais "este telefone está suspenso?" para um número qualquer: só pela função da revisão do carrinho,
+  com a conta e o resumo do telefone da própria sessão.
+
+**Hipóteses (reversíveis).**
+- **H25. A chave.** O resumo usa uma chave tirada da chave própria das entregas (`ERP_CHAVE_ENTREGA`, no cofre, fora do Git
+  e fora do banco), com um rótulo só deste uso (`erp:na-entrega-telefone`), como o projeto já faz com o CPF e o código da
+  entrega. É a chave que a loja já recebe (a chave geral do cofre ela não recebe, decisão 0059). Sem a chave, uma cópia do
+  banco não permite testar os telefones um a um. Trocar a chave das entregas apaga, na prática, as suspensões pelo
+  telefone (a da conta continua): não trocar sem necessidade.
+- **H26. Sem a chave, sem pagar na entrega.** Se a loja estiver sem a chave das entregas, o pagar na entrega fica
+  indisponível ("A loja não está aceitando pagar na entrega agora"); o banco também exige o resumo.
+- **H27. Quando o resumo nasce.** No "Pagar" do pedido para pagar na entrega: é o único momento em que o sistema tem o
+  telefone e a chave juntos sem dar à gestão ou ao worker a leitura do telefone. Enquanto o pedido está em andamento, o
+  telefone em claro já está no pedido (o motoboy usa), então o resumo não expõe nada a mais. Quando o pedido conclui sem
+  problema, o resumo sai.
+- **H28. O que é "resolvido".** Com o pedido concluído (fechado ou cancelado) e: um sócio liberou; ou não há incidente (as
+  regras de hoje, 0110 e 0113) nem um "Não entregue por outro motivo" esperando a decisão dos sócios. O "outro motivo" que
+  espera a decisão guarda o resumo até os sócios decidirem (se decidirem suspender e o resumo já tivesse saído, a suspensão
+  pelo telefone não funcionaria).
+- **H29. A normalização.** Antes do resumo, o telefone vira só os números, no formato do projeto (o DDD e o número, 10 ou 11
+  números): sem espaços, traços e parênteses, sem o "+55" e sem o "0" da operadora. O celular antigo de 8 números (começa
+  com 6, 7, 8 ou 9) ganha o 9 da frente: "(32) 9987-0011" e "(32) 99987-0011" dão o mesmo resumo. O fixo (começa com 2 a 5)
+  fica como está.
+- **H30. Os pedidos de antes da 0142.** Não têm resumo (a chave não está no banco para calcular). Os ainda não resolvidos
+  ganharam uma linha sem resumo: para eles vale o telefone em claro, como antes, enquanto ele existir. Depois da anonimização,
+  só a conta (o mesmo risco de antes, só para esses pedidos).
+- **H31. A volta da 0142** é recusada se algum resumo guardado for de um pedido já sem o telefone: sem o resumo, a
+  suspensão sumiria em silêncio.
+
+**Riscos e o que fica para depois.**
+- Os backups guardam os resumos (e, por cerca de 4 semanas, o telefone de antes da anonimização: B6, acima). Sem a chave
+  das entregas, o resumo sozinho não revela o número.
+- O "outro motivo" que os sócios nunca decidem guarda o resumo para sempre. Aparece na tela "Para decidir" dos sócios.
+
+**Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/lgpd-telefone-calote.teste.ts` e
+`packages/banco/testes/migracao-0142.teste.ts`):
+- calote, a conta apagada (na hora e pelo worker) e a conta nova com o mesmo telefone, escrito em outro formato: continua
+  suspensa na revisão do carrinho, no "Pagar" e no banco; o sócio libera e ela volta a poder;
+- resolvido (pago na 2ª tentativa, cancelado sem culpa, entregue de primeira, decidido "não suspende"): o resumo sai; em
+  aberto (cancelado a pedido do cliente, "outro motivo" sem decisão, decidido "suspende"): o resumo fica até o perdão;
+- o mesmo telefone em formatos diferentes dá o mesmo resumo; números e chaves diferentes, não;
+- nenhum telefone em claro sobra depois da anonimização (varredura de todas as colunas de texto, JSON e bytea do banco);
+- o resumo não aparece nas respostas da loja e da gestão, no banco (fora da própria coluna) nem no console;
+- as corridas: o perdão com a transação aberta e a exclusão da conta; o worker com a transação aberta e o perdão; os dois
+  ao mesmo tempo, várias vezes; o Pago e a decisão "suspender" cruzados (a decisão é recusada);
+- o banco recusa: apagar o resumo de um problema em aberto, mudar, esvaziar a tabela, gravar sem resumo, com o tamanho
+  errado, fora do "Pagar" ou sem o pedido para pagar na entrega, e o pedido para pagar na entrega sem o resumo; a loja não
+  lê, não muda, não apaga e não pergunta a suspensão de um telefone qualquer; a gestão e o worker não têm nada;
+- a migração: ida (os pedidos de antes sem resumo), volta letra por letra, ida, volta recusada com resumo de pedido
+  anonimizado.

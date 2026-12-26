@@ -45,6 +45,7 @@ import {
   type RevisaoDoPedidoOnline,
 } from "./loja-online-comum";
 import { esquemaCliente, esquemaEndereco, esquemaItem, id, texto } from "./loja-online-esquemas";
+import { resumoDoTelefoneNaEntrega } from "./loja-na-entrega-telefone";
 import { pode } from "./permissoes";
 import { contasDeClientes, descontoDaConta, type ConvenioNaCompra } from "./cliente-conta";
 import { textoDosCentavos } from "./produtos-comum";
@@ -287,7 +288,7 @@ export const esquemaRevisar = z
  * Revisa o carrinho: tudo calculado aqui, nada confiado ao navegador. Devolve o que pode entrar, o total e o que
  * impede fechar o pedido agora. Não grava nada.
  */
-export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { contaId?: number | null } & PagamentoNoAmbiente = {}): Promise<RevisaoDoPedidoOnline> {
+export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { contaId?: number | null; segredoDaConta?: string | null } & PagamentoNoAmbiente = {}): Promise<RevisaoDoPedidoOnline> {
   return (await revisarComConvenio(db, dados, opcoes)).revisao;
 }
 
@@ -298,7 +299,7 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { c
 export async function revisarComConvenio(
   db: Banco,
   dados: unknown,
-  opcoes: { contaId?: number | null } & PagamentoNoAmbiente = {},
+  opcoes: { contaId?: number | null; segredoDaConta?: string | null } & PagamentoNoAmbiente = {},
 ): Promise<{
   revisao: RevisaoDoPedidoOnline;
   convenio: ConvenioNaCompra | null;
@@ -416,6 +417,7 @@ export async function revisarComConvenio(
       : await motivoSemPagarNaEntrega(db, {
           config,
           contaId,
+          segredoDaConta: opcoes.segredoDaConta ?? null,
           totalCentavos: contas.totalCentavos,
           faturaCentavos: faturaEmpresaCentavos,
           resgatePontos: troca.pontos,
@@ -625,7 +627,16 @@ export async function salvarPagarNaEntrega(db: Banco, ator: Ator | null, dados: 
 /** Por que a conta não pode pagar na entrega este pedido (nulo: pode). As regras contra pedido falso (H62 da 0073). */
 export async function motivoSemPagarNaEntrega(
   db: Banco,
-  x: { config: ConfigDaLojaOnline; contaId: number | null; totalCentavos: number; faturaCentavos: number; resgatePontos: number; unidades: number },
+  x: {
+    config: ConfigDaLojaOnline;
+    contaId: number | null;
+    /** O segredo da sessão do aparelho: o telefone da conta para o resumo (migração 0142). Sem ele, a suspensão só pela conta. */
+    segredoDaConta?: string | null;
+    totalCentavos: number;
+    faturaCentavos: number;
+    resgatePontos: number;
+    unidades: number;
+  },
 ): Promise<string | null> {
   if (!x.config.pagarNaEntrega || !x.config.aceitaEntrega) return NA_ENTREGA_DESLIGADO;
   if (!x.contaId) return "Para pagar na entrega, entre na sua conta.";
@@ -634,12 +645,19 @@ export async function motivoSemPagarNaEntrega(
   if (x.unidades > x.config.unidadesPorPedido) return `No máximo ${x.config.unidadesPorPedido} unidades por pedido online. Para um pedido maior, fale com a loja.`;
   if (x.totalCentavos > x.config.naEntregaMaximoCentavos)
     return `Pagar na entrega vale para pedidos de até ${textoDosCentavos(x.config.naEntregaMaximoCentavos)}. Pague com Pix ou cartão.`;
+  // O resumo do telefone da conta (decisão do responsável, opção B, 28/12/2026; migração 0142): o telefone só pela sessão do
+  // aparelho (Portão 3, M1), e só o resumo vai ao banco. Sem a chave das entregas, não há pagar na entrega.
+  const telefone = x.segredoDaConta
+    ? (await sql<{ telefone: string }>`SELECT telefone FROM loja_conta_dados(${x.segredoDaConta}::text) WHERE conta_id = ${x.contaId}`.execute(db)).rows[0]?.telefone
+    : undefined;
+  const resumo = telefone ? resumoDoTelefoneNaEntrega(telefone) : null;
+  if (telefone && !resumo) return NA_ENTREGA_DESLIGADO;
   const r = (
     await sql<{ feitos: number; aberto: boolean; suspensa: boolean }>`
       SELECT (SELECT count(*)::int FROM loja_pedido o JOIN pedido_fim f ON f.pedido_id = o.pedido_id AND f.situacao = 'fechado' WHERE o.conta_id = ${x.contaId}) AS feitos,
-        -- O pedido aberto e a suspensão (pela conta e pelo telefone dela) vêm da função do banco, só como sim ou não: a loja não
-        -- lê o telefone da conta (Portão 3, M1).
-        e.aberto, e.suspensa FROM loja_na_entrega_da_conta(${x.contaId}) e`.execute(db)
+        -- O pedido aberto e a suspensão (pela conta e pelo resumo do telefone dela) vêm da função do banco, só como sim ou não: a
+        -- loja não lê o telefone de outras contas nem os pedidos delas (Portão 3, M1).
+        e.aberto, e.suspensa FROM loja_na_entrega_da_conta(${x.contaId}, ${resumo}::bytea) e`.execute(db)
   ).rows[0]!;
   // Um pedido para pagar na entrega não entregue ou cancelado suspende a conta e o telefone até um sócio liberar (revisão do PR
   // 414, M2, H74).
