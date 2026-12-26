@@ -27,6 +27,16 @@ comandas abertas.
 - Teste de tempo `caixa-painel-tempo.teste.ts` (desligado; liga com `ERP_MEDIR_PAINEL=1`).
 - Uma linha de situação no G4 do relatório de carga.
 
+## Revisão (PR 485): aprovado, sem ALTO nem MÉDIO; três ajustes pequenos feitos
+- B1: pedido dividido duas vezes no teste (vale a última divisão). Sabotagem `pedido_divisao` em ordem crescente: vermelho.
+- B2: pedido que pediu a conta duas vezes (com uma rodada enviada entre as duas). Sabotagem `pedido_conta_pedida` em ordem
+  crescente: vermelho.
+- B3: o lote (e, no painel, a lista dos pedidos abertos) numa transação REPEATABLE READ READ ONLY, uma foto só do banco;
+  dentro de uma transação de quem chama, usa a dela. Teste: outra conexão grava um pagamento logo depois da 1ª consulta do
+  lote, e o lote mostra a conta inteira de antes. Sabotagem (transação comum, sem a foto): vermelho. O papel `erp_loja` (mesa
+  do QR) não chama o lote; os testes dele (Clube na mesa, mesa-qr, totem) passaram.
+- Merge da origin/main (conflito só em `testes/apoio.ts`: duas funções novas no fim, ficaram as duas).
+
 ## Números (o mesmo teste de tempo, na mesma máquina)
 | | antes | depois |
 |---|---|---|
