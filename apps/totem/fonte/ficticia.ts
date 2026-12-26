@@ -41,6 +41,7 @@ import type {
   Descanso,
   FonteDoTotem,
   GrupoDeOpcoes,
+  ItemParaRepetir,
   LugaresDaUnidade,
   MesaDoTotem,
   PedidoDoTotem,
@@ -392,5 +393,26 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       // A fictícia não chama nada (nem o relógio da batida liga com ela: fonte/batimento.ts). Na fonte de verdade, o "estou
       // vivo" vai ao servidor (registrarBatimentoDoTotem, PR T1b).
     },
+
+    // "Repetir o último pedido" de exemplo (PR T3b parte 2c; o do protótipo, mais o bolinho esgotado, para mostrar o que não
+    // entra): só com a conta confirmada.
+    async ultimoPedido(): Promise<ItemParaRepetir[]> {
+      if (!conectada?.confirmada) throw new Error("Para repetir o seu último pedido, conecte a sua conta do app pelo \"Tenho o app\".");
+      const turno = turnoAgora();
+      return ULTIMO_PEDIDO_DE_EXEMPLO.flatMap(([id, quantidade]): ItemParaRepetir[] => {
+        const p = achar(id);
+        if (!p) return [];
+        const x = produto(p, turno);
+        if (x.situacao === "a_venda") return [{ nome: p.nome, quantidade, item: { produtoId: id, quantidade, opcoes: [], sem: [], observacao: "" }, aviso: null }];
+        return [{ nome: p.nome, quantidade, item: null, aviso: x.avisoDeHorario ?? "Acabou por hoje." }];
+      });
+    },
   };
 }
+
+/** O último pedido da conta de exemplo: o do protótipo (o burger e a limonada) e o bolinho de feijoada, que está esgotado. */
+const ULTIMO_PEDIDO_DE_EXEMPLO: [number, number][] = [
+  [1, 1],
+  [50, 1],
+  [23, 2],
+];

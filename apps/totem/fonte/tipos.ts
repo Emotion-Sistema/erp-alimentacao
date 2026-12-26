@@ -357,4 +357,16 @@ export interface FonteDoTotem {
    * fictícia não chama nada. Sem batida há 3 minutos, com a loja aberta, a gestão recebe o alerta "totem sem sinal".
    */
   batimento(estado?: EstadoDoAparelho): Promise<void>;
+  /**
+   * "Repetir o último pedido" (PR T3b parte 2c): os itens do último pedido pago da conta conectada e CONFIRMADA ("Sou eu"),
+   * conferidos agora pelo servidor (RC-09, horário, a regra das 3). Sem valor nenhum: o preço é o de hoje, no "Revisar". Sem
+   * observação nem prêmio do Clube. Lista vazia: a conta não tem pedido pago. Sem a conta confirmada: erro.
+   */
+  ultimoPedido(): Promise<ItemParaRepetir[]>;
 }
+
+/**
+ * Um item do último pedido da conta (PR T3b parte 2c). `item`: pronto para o carrinho (sem observação; o "Revisar" confere de
+ * novo e dá o preço de hoje); nulo quando não pode entrar agora, com o motivo em `aviso` (ex.: "Acabou por hoje.").
+ */
+export type ItemParaRepetir = { nome: string; quantidade: number; item: ItemDoPedido | null; aviso: string | null };

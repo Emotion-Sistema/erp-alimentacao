@@ -1,0 +1,64 @@
+import { expect, test, type Page } from "@playwright/test";
+import { abrir, comerAqui } from "./ajudas";
+
+/**
+ * "Repetir o último pedido" (PR T3b parte 2c), com a fonte fictícia, na tela de 1080 x 1920: só depois do "Sou eu"; a lista sem
+ * valor nenhum; ao tocar, o que está à venda vai para o pedido (o preço aparece no "Seu pedido", o de hoje) e a tela diz o que
+ * não entrou. A conta de exemplo (Ana) repete o Cheddar, a limonada e 2 bolinhos de feijoada (esgotados). Nenhum dado real.
+ */
+const FOTOS = process.env.FOTOS_TOTEM;
+
+async function conectar(page: Page, { souEu = true } = {}) {
+  await page.getByRole("region", { name: "Tem o app?" }).getByRole("button", { name: "Tenho o app" }).click();
+  await page.clock.fastForward(7_000);
+  const pergunta = page.getByRole("alertdialog", { name: "Você é Ana?" });
+  await expect(pergunta).toBeVisible();
+  if (souEu) {
+    await pergunta.getByRole("button", { name: "Sou eu", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Conta do app conectada" })).toBeVisible();
+  }
+  return pergunta;
+}
+
+test("sem o app, ou antes do \"Sou eu\", o cardápio não mostra o cartão de repetir", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await comerAqui(page);
+  await expect(page.locator(".repetir")).toHaveCount(0);
+});
+
+test("com a conta confirmada: a lista sem valores; Repetir põe no pedido o que está à venda e diz o que não entrou", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await conectar(page);
+  await comerAqui(page);
+  const cartao = page.locator(".repetir");
+  await expect(cartao).toContainText("Ana, repetir seu último pedido?");
+  await expect(cartao).toContainText("1× Cheddar E-MOTION Bacon");
+  await expect(cartao).toContainText("1× Limonada suíça");
+  await expect(cartao).toContainText("2× Bolinho de feijoada · Acabou por hoje.");
+  // Sem valor nenhum na lista (o preço é o de hoje, no pedido).
+  await expect(cartao).not.toContainText("R$");
+  if (FOTOS) await page.screenshot({ path: `${FOTOS}/repetir-cartao.png` });
+  await cartao.getByRole("button", { name: "Repetir" }).click();
+  const aviso = page.locator(".repetir--aviso");
+  await expect(aviso).toContainText("Seu último pedido foi para o pedido, menos:");
+  await expect(aviso).toContainText("2× Bolinho de feijoada · Acabou por hoje.");
+  if (FOTOS) await page.screenshot({ path: `${FOTOS}/repetir-aviso.png` });
+  await expect(page.locator(".barra")).toContainText("2 itens");
+  await aviso.getByRole("button", { name: "Entendi" }).click();
+  // Uma vez por pedido: o cartão não volta.
+  await expect(page.locator(".repetir")).toHaveCount(0);
+  await page.getByRole("button", { name: /Ver pedido/ }).click();
+  await expect(page.locator(".linhas")).toContainText("Cheddar E-MOTION Bacon");
+  await expect(page.locator(".linhas")).toContainText("Limonada suíça");
+  await expect(page.locator(".linhas")).not.toContainText("Bolinho de feijoada");
+});
+
+test("a conta que espera o \"Sou eu\" não vê o último pedido", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  const pergunta = await conectar(page, { souEu: false });
+  await expect(pergunta).toBeVisible();
+  await expect(page.locator(".repetir")).toHaveCount(0);
+});

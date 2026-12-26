@@ -288,6 +288,9 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION totem_conta_conexao_do_totem(text), totem_conta_premios(text), totem_conta_saldo_para_trocar(integer),
       totem_conta_pedir_confirmacao(text, text, integer, integer, integer[]), totem_conta_autorizacao_situacao(text, bigint),
       totem_conta_confirmacao_do_celular(text), totem_conta_autorizar(text, uuid, text) FROM erp_app, erp_worker;
+    -- Migração 0160 (PR T3b parte 2c): o último pedido pago da conta conectada e confirmada é só do papel do totem
+    -- (FUNCOES_DO_TOTEM). A gestão e o worker não executam.
+    REVOKE EXECUTE ON FUNCTION totem_conta_ultimo_pedido(text) FROM erp_app, erp_worker;
     -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
     -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
     REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;
@@ -775,6 +778,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_conta_premios(text)",
   "totem_conta_pedir_confirmacao(text, text, integer, integer, integer[])",
   "totem_conta_autorizacao_situacao(text, bigint)",
+  // "Repetir o último pedido" (migração 0160, PR T3b parte 2c): os itens do último pedido pago da conta conectada e confirmada,
+  // só produto, nome, quantidade e escolha (sem preço, observação, prêmio, conta, pedido ou data).
+  "totem_conta_ultimo_pedido(text)",
   // O pedido (migração 0120): o autor técnico do totem (sem ler o cadastro da equipe) e a conferência do pedido do totem,
   // que o gatilho do loja_pedido chama (SECURITY DEFINER: lê o cadastro dos totens, que o papel não lê).
   "totem_autor_tecnico()",

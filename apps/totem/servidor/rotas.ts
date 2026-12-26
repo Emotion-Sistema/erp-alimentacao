@@ -89,7 +89,8 @@ function limitar(rota: Rota, chave: string) {
   if (!l.porChave.permitir(chave) || !l.todos.permitir("todos")) throw new ErroDeRegra("bloqueado", "Muitos toques seguidos. Espere um minuto e tente de novo.");
 }
 
-function banco(): Banco {
+/** O banco do totem (o dos testes, quando trocado); sem ele, fora do ar. Também para as rotas em arquivo próprio. */
+export function banco(): Banco {
   const db = obterBanco();
   if (!db) throw new ErroDeRegra("conflito", FORA_DO_AR);
   return db;
@@ -126,16 +127,25 @@ export async function conferirUnidadeAoLigar(db: Banco, env: Record<string, stri
   return unidade;
 }
 
-/** O totem do cookie (recusa e registra se não valer) e o limite da rota por aparelho. */
-async function doTotem(req: Request, db: Banco, rota: Rota): Promise<TotemNoServidor> {
+/**
+ * O totem do cookie (recusa e registra se não valer), sem o limite de nenhuma rota. As rotas em arquivo próprio
+ * (`rotas-<assunto>.ts`) chamam esta e aplicam o próprio limite por aparelho logo depois.
+ */
+export async function totemDoCookie(req: Request, db: Banco): Promise<TotemNoServidor> {
   const unidade = unidadeDoServidor();
   const token = tokenDoTotem(req);
   // Sem cookie não é totem: conta por IP antes de tocar no banco. Com cookie, não: os totens saem pelo mesmo IP da loja (e do
   // wi-fi dos clientes), e um estranho ali não pode travar o totem de verdade.
   if (!token) limitar("semTotem", `ip:${ipDe(req) ?? "desconhecido"}`);
   const totem = await exigirTotem(db, token, { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) });
-  limitar(rota, `totem:${totem.id}`);
   return { ...totem, tokenResumo: hashToken(token!) };
+}
+
+/** O totem do cookie e o limite da rota por aparelho. */
+async function doTotem(req: Request, db: Banco, rota: Rota): Promise<TotemNoServidor> {
+  const totem = await totemDoCookie(req, db);
+  limitar(rota, `totem:${totem.id}`);
+  return totem;
 }
 
 const idDaRota = (texto: string) => (/^[1-9][0-9]{0,9}$/.test(texto) ? Number(texto) : 0);

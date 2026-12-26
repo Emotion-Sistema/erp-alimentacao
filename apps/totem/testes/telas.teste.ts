@@ -35,12 +35,14 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
     expect(rotas.length).toBeGreaterThan(0);
     for (const r of rotas) {
       expect(r, r).toMatch(/[/\\]app[/\\]api[/\\]totem[/\\].*route\.ts$/);
-      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas"/);
+      // `rotas.ts` ou uma rota em arquivo próprio (`rotas-<assunto>.ts`, ex.: repetir o último pedido).
+      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas(-[a-z]+)?"/);
     }
   });
   it("toda rota do servidor do totem, menos o pareamento, começa por exigirTotem (doTotem)", () => {
     const fonte = readFileSync(join(APP, "servidor", "rotas.ts"), "utf8");
-    expect(fonte).toMatch(/async function doTotem[^]*?exigirTotem\(/);
+    expect(fonte).toMatch(/async function totemDoCookie[^]*?exigirTotem\(/);
+    expect(fonte).toMatch(/async function doTotem[^]*?totemDoCookie\(/);
     const funcoes = [...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)];
     // A conta do app (PR T3b; ligadas na parte 2a): conta, contaConfirmar, contaQr e contaSair; a confirmação no celular (parte 2b):
     // contaConfirmacao e contaConfirmacaoSituacao.
@@ -53,6 +55,20 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
       const antes = corpo!.slice(0, corpo!.indexOf("doTotem("));
       expect(corpo, nome).toContain("doTotem(");
       expect(antes, nome).not.toMatch(/corpoJson|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem/);
+    }
+  });
+  it("as rotas em arquivo próprio (rotas-<assunto>.ts) também começam pelo totem do cookie, antes do corpo e do domínio", () => {
+    const proprias = readdirSync(join(APP, "servidor")).filter((f) => /^rotas-[a-z]+\.ts$/.test(f));
+    expect(proprias).toContain("rotas-repetir.ts");
+    for (const arquivo of proprias) {
+      const fonte = readFileSync(join(APP, "servidor", arquivo), "utf8");
+      const funcoes = [...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)];
+      expect(funcoes.length, arquivo).toBeGreaterThan(0);
+      for (const [, nome, corpo] of funcoes) {
+        const antes = corpo!.slice(0, corpo!.indexOf("totemDoCookie("));
+        expect(corpo, `${arquivo} ${nome}`).toContain("totemDoCookie(");
+        expect(antes, `${arquivo} ${nome}`).not.toMatch(/corpoJson|NoTotem\(/);
+      }
     }
   });
   it("telas e fonte não importam banco nem domínio", () => {

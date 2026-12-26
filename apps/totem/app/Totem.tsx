@@ -141,6 +141,8 @@ export function Totem() {
   /** PR T3b parte 2b: os prêmios do Clube escolhidos e a confirmação no celular (os 2 números na tela). */
   const [premios, setPremios] = useState<number[]>([]);
   const [confirmacao, setConfirmacao] = useState<ConfirmacaoNaTela | null>(null);
+  /** "Repetir o último pedido" (PR T3b parte 2c): já repetiu neste pedido. */
+  const [repetido, setRepetido] = useState(false);
   const chave = useRef(0);
   const telaRef = useRef<Tela>("descanso");
   telaRef.current = tela;
@@ -223,6 +225,7 @@ export function Totem() {
     setErro("");
     setPremios([]);
     setConfirmacao(null);
+    setRepetido(false);
   }, [esquecerOFimVisto, guardarCobranca]);
 
   /**
@@ -241,6 +244,8 @@ export function Totem() {
       // Sem a conta, nada de desconto nem troca (PR T3b parte 2b).
       setPremios([]);
       setConfirmacao(null);
+      // Outra conta que entrar depois pode repetir o pedido dela (o que já está no carrinho fica: o pedido é do totem, H12).
+      setRepetido(false);
       if (havia && fonte) void fonte.desconectarConta(motivo).catch(() => undefined);
     },
     [fonte],
@@ -899,6 +904,13 @@ export function Totem() {
         .catch((e) => setErro(e instanceof Error ? e.message : "Não deu para pedir a confirmação agora. Tente de novo."));
     },
     cancelarConfirmacao: () => setConfirmacao(null),
+    jaRepetiu: repetido,
+    repetirItens: (itens) => {
+      setRepetido(true);
+      if (!itens.length) return;
+      const linhas: LinhaDoCarrinho[] = itens.map((i) => ({ ...i, chave: (chave.current += 1) }));
+      setCarrinho((lista) => [...lista, ...linhas]);
+    },
     sairDaConta: () => {
       desconectar("sair");
       setJanela(null);
