@@ -870,10 +870,12 @@ Hipóteses (para o "ok" do responsável):
   à cozinha (a loja fechou, faltou insumo: devolução) não gasta número; a senha de pedido cancelado depois não volta. Uma
   cobrança gravada "pago" à mão, sem o pedido liberado, não ganha senha e não falha (até a 0147, o gatilho recusava e o
   "pago" à mão do totem falhava inteiro; agora ele só não dá senha, como os pontos do Clube).
-- **H133** O pedido do app **todo pago pela empresa do convênio** vai à cozinha no "Pagar", sem cobrança online: por
-  enquanto fica **sem senha** (a regra pede o pagamento confirmado pelo provedor). A cozinha e o caixa o chamam pelo nome,
-  como hoje. **Pergunta ao responsável:** dar a senha também a esse pedido? (Recomendação: sim, num PR pequeno.) O "pagar na
-  entrega" só existe no delivery: sem senha.
+- **H133** (DECIDIDA pela sessão principal em 26/12/2026, reversível; era pergunta ao responsável) O pedido do app para
+  retirar **todo pago pela empresa do convênio** também ganha a senha do dia, na mesma sequência e uma vez só, no momento em
+  que é liberado para a cozinha (no próprio "Pagar", sem cobrança online: a liberação faz as vezes da confirmação). O banco
+  dá a senha por um gatilho adiado no "quitada" desse pedido (`pedido_conta_evento_senha_do_dia`, na 0147), a penúltima
+  instrução da transação, e a trava do contador continua a última. O pedido com parte da empresa e o resto no Pix ganha a
+  senha só na confirmação do provedor, como os outros. O "pagar na entrega" e a entrega paga pelo convênio: sem senha.
 - **H134** No "Acompanhe", a senha aparece grande no alto da página, com "Quando o pedido ficar pronto, chamamos por esta
   senha. Retire no caixa." O leitor de tela lê os algarismos um a um ("Sua senha: 0 4 7"). Antes de pagar, nada.
 - **H135** Na TV, o pedido do app aparece com a senha, o primeiro nome, o símbolo do app e o texto do **Levar** ("retire no

@@ -14,8 +14,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Senha do dia no pedido do app (26/12)
 
-- [ ] 👉 Dar o "ok" (ou corrigir) nas hipóteses H130 a H137 da decisão 0066 (PR `feat/senha-pedido-app`, migração 0147). E
-  responder a H133: o pedido do app todo pago pela empresa do convênio também ganha senha? Recomendação: sim.
+- [ ] 👉 Dar o "ok" (ou corrigir) nas hipóteses H130 a H137 da decisão 0066 (PR `feat/senha-pedido-app`, migração 0147). A
+  H133 (o pedido pago inteiro pela empresa do convênio também ganha senha) já foi decidida pela sessão principal em 26/12,
+  como recomendado; dá para voltar atrás se quiser.
 
 ## Agora (para começar)
 
