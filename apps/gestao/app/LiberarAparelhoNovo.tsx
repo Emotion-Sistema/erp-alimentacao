@@ -9,7 +9,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
 import type { QrDoAparelhoGerado } from "@erp/dominio/aparelhos";
-import { JanelaModal, usarPedirFechar } from "./cadastros/JanelaModal";
+import { JanelaModal, usarPedirFechar } from "./pecas/JanelaModal";
 import { chamar } from "./chamar";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "./Campo";
 import "./liberar-aparelho/liberar-aparelho.css";
