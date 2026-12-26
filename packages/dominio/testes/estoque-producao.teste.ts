@@ -60,6 +60,8 @@ const total = async (ref: { ingredienteId?: number; preparoId?: number }) => {
   const i = await estoqueDoItem(db, gerente, ref);
   return { q: i.total, v: i.valorCentavos };
 };
+const PEDIDO_DE_MENTIRA = "2000000077";
+const OUTRO_PEDIDO_DE_MENTIRA = "2000000078";
 const consumir = (ingredienteId: number, quantidade: string, origem?: string) =>
   db.transaction().execute((trx) =>
     consumirNaTransacao(trx, { autorId: gerente.usuarioId, chave: `teste-${randomUUID()}`, itens: [{ ingredienteId, quantidade }], ...(origem ? { origemTipo: "pedido", origemId: origem } : {}) }),
@@ -178,9 +180,11 @@ describe("desfazer movimento", () => {
   it("entrada já usada não se desfaz; consumo de pedido também não; quem pode desfazer", async () => {
     const x = await ingrediente("Pão", "un");
     const e = await entrada(x, "10");
-    await consumir(x, "3", "77");
+    // Pedidos de mentira com números que nenhum pedido do banco de teste alcança: com "77" e "78", o consumo de mentira
+    // caía no pedido 77 de verdade de outro arquivo (o totem conta os movimentos do pedido; CI do PR 481, semente 1798244851498).
+    await consumir(x, "3", PEDIDO_DE_MENTIRA);
     expect((await erroDe(desfazerMovimento(db, gerente, { movimentoId: e.movimentoId, ...obs }))).message).toMatch(/precisa 10 un, há 7 un/);
-    const c = await consumir(x, "1", "78");
+    const c = await consumir(x, "1", OUTRO_PEDIDO_DE_MENTIRA);
     expect((await erroDe(desfazerMovimento(db, gerente, { movimentoId: c.movimentoId, ...obs }))).message).toMatch(/cancele o pedido/);
     expect((await erroDe(desfazerMovimento(db, cozinheira, { movimentoId: e.movimentoId, ...obs }))).codigo).toBe("sem_permissao");
     expect((await erroDe(desfazerMovimento(db, gerente, { movimentoId: e.movimentoId, observacao: "" }))).codigo).toBe("dados_invalidos");

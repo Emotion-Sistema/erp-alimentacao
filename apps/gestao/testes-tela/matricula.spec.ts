@@ -242,7 +242,7 @@ test("readmissão como contador de quem tinha \"sim\": fica sem o desconto (o co
   await expect(bloco.getByTestId("desconto-do-contador")).toContainText("O contador externo não tem desconto de funcionário");
 });
 
-test("contador com outro cargo (revisão do PR 343): ganhar o cargo de contador tira o desconto, e ninguém liga a chave", async ({ page }) => {
+test("contador com outro cargo (revisão do PR 343): o cargo de contador não vai a quem tem outro; o dado antigo fica sem desconto, e ninguém liga a chave", async ({ page }) => {
   // Responsável, 17/12/2026: o contador é terceirizado e não tem desconto, mesmo com outro cargo (decisão 0062, item 9).
   await entrar(page, "gerente.geral", true);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -251,7 +251,13 @@ test("contador com outro cargo (revisão do PR 343): ganhar o cargo de contador 
   expect(r.status()).toBe(201);
   const { id } = (await r.json()) as { id: number };
   expect(consultar(`SELECT funcionario_tem_desconto(${id})::text`)).toBe("true");
-  expect((await page.request.post(`/api/usuarios/${id}/cargos`, { data: { cargo: "contador" } })).status()).toBe(200);
+  // Desde 26/12/2026 (decisão 0041, item 9) quem tem outro cargo não ganha o de contador: 403 com a frase, nada gravado.
+  const dar = await page.request.post(`/api/usuarios/${id}/cargos`, { data: { cargo: "contador" } });
+  expect(dar.status()).toBe(403);
+  expect(await dar.json()).toMatchObject({ erro: "sem_permissao", mensagem: expect.stringContaining("o cargo de contador não fica junto com outro cargo") });
+  expect(consultar(`SELECT string_agg(perfil_codigo, ',') FROM usuario_perfil WHERE usuario_id = ${id} AND removido_em IS NULL`)).toBe("atendente");
+  // O dado antigo (de antes da regra), direto no banco: a regra estrita do desconto continua valendo para ele.
+  sql(`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) SELECT ${id}, 'contador', unidade_id, criado_por FROM usuario_perfil WHERE usuario_id = ${id}`);
   // A chave gravada fica "sim" (nada se apaga); a regra do banco diz "não".
   expect(consultar(`SELECT ligado::text FROM funcionario_desconto_chave WHERE usuario_id = ${id}`)).toBe("true");
   expect(consultar(`SELECT funcionario_tem_desconto(${id})::text`)).toBe("false");

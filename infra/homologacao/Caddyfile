@@ -8,6 +8,12 @@
 
 (comum) {
 	encode zstd gzip
+	# Teto do corpo de qualquer pedido (Portão 3, A2): acima disso o Caddy responde 413 sem passar ao aplicativo. O maior
+	# pedido legítimo é uma foto de 8 MB em base64 dentro do JSON (cerca de 10,7 MB; LIMITE_DA_FOTO em
+	# apps/gestao/src/servidor/rotas.ts). Cada rota ainda tem o teto dela (o padrão da gestão é 64 KB).
+	request_body {
+		max_size 12MB
+	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"

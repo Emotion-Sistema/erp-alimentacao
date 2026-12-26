@@ -34,15 +34,12 @@ import {
 import { ErroDeRegra } from "./erros";
 import { lerInscricao, resumoDoEndpoint } from "./loja-avisos";
 import { exigir, type Ator } from "./sessao";
+import { validar } from "./validar";
 
 export * from "./clube-campanhas-comum";
 
 const id = (mensagem: string) => z.number({ error: mensagem }).int(mensagem).positive(mensagem).max(2_147_483_647, mensagem);
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
+
 const motivo = z
   .string({ error: "Motivo inválido." })
   .trim()
