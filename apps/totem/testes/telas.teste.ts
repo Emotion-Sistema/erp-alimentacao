@@ -20,9 +20,30 @@ describe("dinheiro na tela do totem", () => {
 
 /**
  * As telas do totem só mostram (decisão 0066): não falam com banco, provedor de pagamento nem com a rede; tudo passa pela
- * fonte (`fonte/`). As únicas rotas são as do servidor do totem (`app/api/totem`, PR T2a), e cada uma vai para
- * `servidor/rotas.ts`, onde toda função (menos o pareamento) começa por exigirTotem.
+ * fonte (`fonte/`). As únicas rotas são as do servidor do totem (`app/api/totem`, PR T2a), e cada uma vai para um arquivo da
+ * lista FECHADA `ROTAS_DO_SERVIDOR` (`servidor/rotas.ts` ou `servidor/rotas-<assunto>.ts`): arquivo novo sem entrada deixa o
+ * teste vermelho. Em cada rota: `conferirOrigem` antes da porta (o aparelho), a porta antes de ler o corpo ou o banco, salvo
+ * exceção escrita no próprio arquivo e na 0066 (`EXCECOES_DA_PORTA`), e um limite de requisições.
  */
+/**
+ * Uma entrada por arquivo do servidor do totem que as rotas podem chamar. `rotas`: exatamente as funções que recebem o Request.
+ * `porta`: a chamada que confere o aparelho (em rotas.ts, `doTotem`, que chama exigirTotem e o limite do aparelho).
+ */
+const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
+  "rotas.ts": {
+    rotas: ["cancelar", "cardapio", "conta", "contaConfirmacao", "contaConfirmacaoSituacao", "contaConfirmar", "contaQr", "contaSair", "pagamento", "pagar", "parear", "procurar", "revisar"],
+    porta: "doTotem(",
+  },
+  // A batida (A2). O corpo pequeno é lido antes da porta, de propósito (escrito no arquivo e na 0066, H208).
+  "rotas-batimento.ts": { rotas: ["batimento"], porta: "registrarBatimentoDoTotem(" },
+};
+/** Rotas sem a porta, com o motivo escrito no próprio arquivo (`noArquivo`) e na 0066. */
+const EXCECOES_DA_PORTA: Record<string, { noArquivo: string }> = {
+  // Antes de parear não existe aparelho: o limite é por IP e o banco tem o limite de verdade (H37).
+  "rotas.ts:parear": { noArquivo: "O pareamento conta por IP (antes de parear não existe aparelho" },
+  // A batida lê o corpo pequeno (256 bytes) antes do banco, depois dos limites: o corpo grande ou quebrado não chega ao banco (H208).
+  "rotas-batimento.ts:batimento": { noArquivo: "EXCEÇÃO (H208): o corpo é lido ANTES da porta (registrarBatimentoDoTotem), de propósito" },
+};
 describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", () => {
   const arquivos = (pasta: string): string[] =>
     readdirSync(pasta, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? arquivos(join(pasta, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [join(pasta, e.name)] : []));
@@ -31,29 +52,60 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
   const telas = doApp.filter((f) => !rotas.includes(f));
   const codigo = [...telas, ...arquivos(join(APP, "fonte"))];
 
-  it("as rotas ficam só em app/api/totem e cada uma chama o servidor do totem", () => {
+  it("as rotas ficam só em app/api/totem e cada uma chama um arquivo da lista fechada do servidor do totem", () => {
     expect(rotas.length).toBeGreaterThan(0);
     for (const r of rotas) {
       expect(r, r).toMatch(/[/\\]app[/\\]api[/\\]totem[/\\].*route\.ts$/);
-      // servidor/rotas.ts ou o arquivo próprio de um assunto (servidor/rotas-<assunto>.ts, ex.: rotas-batimento.ts).
-      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas(-[a-z-]+)?"/);
+      const importados = [...readFileSync(r, "utf8").matchAll(/from "(?:\.\.\/)+servidor\/([\w-]+)"/g)].map((m) => `${m[1]}.ts`);
+      expect(importados.length, r).toBeGreaterThan(0);
+      for (const f of importados) expect(Object.keys(ROTAS_DO_SERVIDOR), `${r} importa servidor/${f}`).toContain(f);
     }
   });
-  it("toda rota do servidor do totem, menos o pareamento, começa por exigirTotem (doTotem)", () => {
-    const fonte = readFileSync(join(APP, "servidor", "rotas.ts"), "utf8");
-    expect(fonte).toMatch(/async function doTotem[^]*?exigirTotem\(/);
-    const funcoes = [...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)];
-    // A conta do app (PR T3b; ligadas na parte 2a): conta, contaConfirmar, contaQr e contaSair; a confirmação no celular (parte 2b):
-    // contaConfirmacao e contaConfirmacaoSituacao.
-    expect(funcoes.map((f) => f[1]).sort()).toEqual([
-      "cancelar", "cardapio", "conta", "contaConfirmacao", "contaConfirmacaoSituacao", "contaConfirmar", "contaQr", "contaSair", "pagamento", "pagar", "parear", "procurar", "revisar",
-    ]);
-    for (const [, nome, corpo] of funcoes) {
-      if (nome === "parear") continue;
-      // O totem do cookie vem antes de qualquer leitura do corpo ou do banco.
-      const antes = corpo!.slice(0, corpo!.indexOf("doTotem("));
-      expect(corpo, nome).toContain("doTotem(");
-      expect(antes, nome).not.toMatch(/corpoJson|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem/);
+  it("a lista é fechada: todo servidor/rotas*.ts tem entrada, e as rotas de cada um são exatamente as da lista", () => {
+    const noServidor = readdirSync(join(APP, "servidor")).filter((f) => /^rotas.*\.ts$/.test(f));
+    expect(noServidor.sort()).toEqual(Object.keys(ROTAS_DO_SERVIDOR).sort());
+    for (const [arquivo, { rotas: lista }] of Object.entries(ROTAS_DO_SERVIDOR)) {
+      const fonte = readFileSync(join(APP, "servidor", arquivo), "utf8");
+      // Todo export que responde a um Request (função, função assíncrona ou constante que devolve Response) é uma rota: tem de
+      // estar na lista. (Ajudantes que só leem o Request, como enderecoDaLojaParaOTotem, devolvem outra coisa.)
+      const recebemRequest = [
+        ...fonte.matchAll(/export (?:async )?function (\w+)\(req: Request[^)]*\): (?:Promise<)?Response\b/g),
+        ...fonte.matchAll(/export const (\w+)\s*=\s*(?:async\s*)?\(req: Request[^)]*\)(?::\s*(?:Promise<)?Response\b|\s*=>)/g),
+      ].map((m) => m[1]);
+      expect(recebemRequest.sort(), arquivo).toEqual([...lista].sort());
+    }
+  });
+  it("cada rota: a origem antes da porta, a porta antes de ler o corpo ou o banco, e o limite de requisições", () => {
+    for (const [arquivo, { rotas: lista, porta }] of Object.entries(ROTAS_DO_SERVIDOR)) {
+      const fonte = readFileSync(join(APP, "servidor", arquivo), "utf8");
+      // A porta própria do arquivo (ex.: doTotem em rotas.ts) confere o aparelho e o limite dele.
+      const propria = porta.slice(0, -1);
+      if (new RegExp(`async function ${propria}\\(`).test(fonte)) {
+        const corpoDaPorta = new RegExp(`async function ${propria}\\([^]*?\\n\\}`).exec(fonte)![0];
+        expect(corpoDaPorta, `${arquivo}: ${porta}`).toMatch(/exigirTotem\(/);
+        expect(corpoDaPorta, `${arquivo}: ${porta}`).toMatch(/limitar\(|permitir\(/);
+      }
+      const funcoes = new Map([...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)].map((m) => [m[1]!, m[2]!]));
+      for (const nome of lista) {
+        const corpo = funcoes.get(nome);
+        expect(corpo, `${arquivo}: ${nome}`).toBeDefined();
+        expect(corpo, `${arquivo}: ${nome} sem limite`).toMatch(/limitar\(|permitir\(|doTotem\(/);
+        const excecao = EXCECOES_DA_PORTA[`${arquivo}:${nome}`];
+        if (excecao) {
+          // A exceção tem de estar escrita no próprio arquivo, junto da rota.
+          expect(fonte, `${arquivo}: ${nome}`).toContain(excecao.noArquivo);
+          continue;
+        }
+        const i = corpo!.indexOf(porta);
+        expect(i, `${arquivo}: ${nome} sem a porta ${porta}`).toBeGreaterThan(-1);
+        const antes = corpo!.slice(0, i);
+        // O aparelho vem antes de qualquer leitura do corpo ou do banco (pegar a conexão, `banco()`, não lê nada).
+        expect(antes, `${arquivo}: ${nome}`).not.toMatch(/corpoJson|\.execute\(|sql`|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem|fotosDoTotem|versoesDasFotos|fotoDoCardapioOnline/);
+        // POST: a origem conferida antes da porta.
+        if (/corpoJson/.test(corpo!)) expect(antes, `${arquivo}: ${nome} sem conferirOrigem antes da porta`).toContain("conferirOrigem(");
+        const origem = corpo!.indexOf("conferirOrigem(");
+        if (origem > -1) expect(origem, `${arquivo}: ${nome}`).toBeLessThan(i);
+      }
     }
   });
   it("telas e fonte não importam banco nem domínio", () => {

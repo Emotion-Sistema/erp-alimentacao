@@ -12,3 +12,15 @@ Branch `feat/totem-batimento-rota`, sem migração. A batida do T1b chega ao ser
 - Sabotagens (todas ficaram vermelhas e foram desfeitas): sem limite por IP; conhecido contando no IP; sem limite por totem; o
   revogado continuando "conhecido".
 - Hipóteses H205 a H209 na 0066. PR não aberto: o coordenador pediu para esperar a faxina em `apps/totem`.
+
+## 2ª rodada (revisão do head d3a47ce6)
+- B1: fusíveis separados (o comum de quem não é totem; um só dos conhecidos, 6.000): o conhecido nunca gasta nem é barrado pelo dos
+  desconhecidos. Teste com enxurrada de 100 IPs; sabotagem (conhecido no fusível dos desconhecidos) ficou vermelha.
+- B2: `telas.teste.ts` no padrão único (cópia da referência da vitrine, head 750c96d0; só a linha do batimento e a exceção H208).
+  Sabotagens: arquivo `rotas-xyz.ts` sem entrada, rota de rotas.ts sem a porta, texto da exceção tirado do arquivo: vermelhas.
+- Limite dos desconhecidos: o MESMO `semTotem` de rotas.ts (exportado como `limitarSemTotem`; pedido da revisão de outro PR do
+  totem). Saiu a cota à parte para o token no formato (L2): o risco depois de reiniciar ficou só registrado na H206. Teste: o
+  cardápio sem cookie gasta o limite e a batida desconhecida leva 429; o conhecido, não. Sabotagens (contador próprio; conhecido
+  gastando o comum): vermelhas.
+- L3: testes do teto de conhecidos (teto ajustável só no teste) e do conhecido que leva 403. L4: batidas numa lista à parte no
+  servidor imitado (o "uma pergunta por minuto" do revogado conta as duas listas).

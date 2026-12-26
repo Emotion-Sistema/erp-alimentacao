@@ -6,13 +6,13 @@
  * o limite por totem; a batida repetida (o banco grava uma a cada 20 s); a "Última conexão" da gestão andando e o "voltou"
  * depois de um "sem sinal". Só dados fictícios.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { cadastrarTotem, listarTotens, revogarTotem, TOTEM_NAO_PAREADO, vigiarSinalDosTotens, zerarRecusasDoTotem, type Ator } from "@erp/dominio";
 import { atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import * as api from "../servidor/rotas";
-import { batimento, CORPO_MAXIMO_DA_BATIDA, LIMITES_DA_BATIDA, usarBancoDaBatida } from "../servidor/rotas-batimento";
+import { batimento, CORPO_MAXIMO_DA_BATIDA, LIMITES_DA_BATIDA, totensConhecidos, usarBancoDaBatida } from "../servidor/rotas-batimento";
 
 let db: Banco;
 let totemDb: Banco;
@@ -32,7 +32,10 @@ beforeAll(async () => {
   gerente = await atorDoCargo(db, "gerente_geral");
   process.env.CONFIAR_PROXY = "1";
 });
+/** O limite comum de quem não é totem (o `semTotem` de rotas.ts), que a batida usa para os desconhecidos. */
+const SEM_TOTEM = api.LIMITES.semTotem;
 beforeEach(() => {
+  api.usarBanco(() => totemDb);
   usarBancoDaBatida(() => totemDb);
   zerarRecusasDoTotem();
   delete process.env.ERP_TOTEM_UNIDADE;
@@ -52,6 +55,8 @@ function bater(o: Opcoes = {}): Promise<Response> {
   return batimento(new Request(`${BASE}/api/totem/batimento`, { method: "POST", headers: h, body: o.corpo ?? "{}" }));
 }
 const dados = async (r: Response) => (await r.json()) as Record<string, unknown>;
+/** Um token inventado no MESMO formato do token do aparelho (32 bytes em base64url). */
+const comFormato = () => randomBytes(32).toString("base64url");
 
 /** Cadastra pela gestão e pareia pela rota do aparelho: o token sai do cookie da resposta. */
 async function parear(): Promise<{ token: string; id: number; nome: string }> {
@@ -112,9 +117,27 @@ describe("a batida pela rota: quem pode", () => {
     expect(await recusasNaAuditoria(ip)).toBe(1);
     // Deixou de ser conhecido: volta a contar no limite do IP (cada recusa ainda passa pelo banco, até o limite do IP; depois,
     // nem o token revogado nem outro desconhecido do mesmo IP chegam ao banco).
-    for (let i = 0; i < LIMITES_DA_BATIDA.porIpDesconhecido; i++) expect((await bater({ token: t.token, ip })).status).toBe(401);
+    expect(totensConhecidos()).toBe(0);
+    for (let i = 0; i < SEM_TOTEM.porChave; i++) expect((await bater({ token: t.token, ip })).status).toBe(401);
     expect((await bater({ token: t.token, ip })).status).toBe(429);
-    expect((await bater({ token: `inventado-${sufixo}-rev`, ip })).status).toBe(429);
+    expect((await bater({ token: comFormato(), ip })).status).toBe(429);
+  });
+
+  it("o conhecido que passa a levar 403 (outra unidade) deixa de ser conhecido e volta a contar no IP", async () => {
+    const t = await parear();
+    const ip = novoIp();
+    expect((await bater({ token: t.token, ip })).status).toBe(200);
+    expect(totensConhecidos()).toBe(1);
+    process.env.ERP_TOTEM_UNIDADE = String(gerente.unidadeId! + 100_000);
+    expect((await bater({ token: t.token, ip })).status).toBe(403);
+    expect(totensConhecidos()).toBe(0);
+    delete process.env.ERP_TOTEM_UNIDADE;
+    // Já não é conhecido: com a cota do IP gasta, ele também leva 429 naquele IP.
+    for (let i = 0; i < SEM_TOTEM.porChave; i++) await bater({ token: comFormato(), ip });
+    expect((await bater({ token: t.token, ip })).status).toBe(429);
+    // De outro IP, volta a ser aceito (e conhecido).
+    expect((await bater({ token: t.token })).status).toBe(200);
+    expect(totensConhecidos()).toBe(1);
   });
 
   it("totem de outra unidade (ERP_TOTEM_UNIDADE do servidor): 403", async () => {
@@ -149,7 +172,7 @@ describe("a batida pela rota: quem pode", () => {
 describe("a batida pela rota: limites", () => {
   it("por IP, quem o servidor não conhece: passado o limite, 429 ANTES do banco (não chega à auditoria)", async () => {
     const ip = novoIp();
-    for (let i = 0; i < LIMITES_DA_BATIDA.porIpDesconhecido; i++) expect((await bater({ token: `inventado-${sufixo}-${i}`, ip })).status).toBe(401);
+    for (let i = 0; i < SEM_TOTEM.porChave; i++) expect((await bater({ token: `inventado-${sufixo}-${i}`, ip })).status).toBe(401);
     const depois = await recusasNaAuditoria(ip);
     const r = await bater({ token: `inventado-${sufixo}-mais`, ip });
     expect(r.status).toBe(429);
@@ -164,9 +187,48 @@ describe("a batida pela rota: limites", () => {
     const ip = novoIp();
     const t = await parear();
     expect((await bater({ token: t.token, ip })).status).toBe(200);
-    for (let i = 0; i <= LIMITES_DA_BATIDA.porIpDesconhecido; i++) await bater({ token: `inventado-${sufixo}-${i}`, ip });
+    for (let i = 0; i <= SEM_TOTEM.porChave; i++) await bater({ token: `inventado-${sufixo}-${i}`, ip });
     expect((await bater({ token: `inventado-${sufixo}-x`, ip })).status).toBe(429);
     expect((await bater({ token: t.token, ip })).status).toBe(200);
+  });
+
+  it("revisão B1: uma enxurrada de muitos IPs gasta o fusível dos desconhecidos; o desconhecido leva 429 e o conhecido continua com 200", async () => {
+    const t = await parear();
+    expect((await bater({ token: t.token })).status).toBe(200);
+    // Sem cookie (não toca no banco além da recusa, que tem teto na auditoria), de muitos IPs, até o fusível dos desconhecidos
+    // (a primeira batida do totem, quando ainda não era conhecido, já gastou uma).
+    let ip = novoIp();
+    for (let i = 1; i < SEM_TOTEM.todos; i++) {
+      if (i % SEM_TOTEM.porChave === 0) ip = novoIp();
+      expect((await bater({ ip })).status).toBe(401);
+    }
+    expect((await bater({})).status).toBe(429);
+    expect((await bater({ token: comFormato() })).status).toBe(429);
+    // O totem conhecido não gasta nem é barrado pelo fusível dos desconhecidos.
+    for (let i = 0; i < 3; i++) expect((await bater({ token: t.token })).status).toBe(200);
+  });
+
+  it("o limite dos desconhecidos é o MESMO das outras rotas (semTotem): gasto pelo cardápio sem cookie, a batida desconhecida leva 429; o conhecido, não", async () => {
+    const t = await parear();
+    const ip = novoIp();
+    expect((await bater({ token: t.token, ip })).status).toBe(200);
+    for (let i = 0; i < SEM_TOTEM.porChave; i++) await api.cardapio(new Request(`${BASE}/api/totem/cardapio`, { headers: { host: "totem.local", "x-forwarded-for": ip } }));
+    expect((await bater({ ip })).status).toBe(429);
+    expect((await bater({ token: comFormato(), ip })).status).toBe(429);
+    expect((await bater({ token: t.token, ip })).status).toBe(200);
+  });
+
+  it("o teto de conhecidos: passado dele, o mais antigo é esquecido e volta a contar no IP; os outros seguem conhecidos", async () => {
+    usarBancoDaBatida(() => totemDb, { teto: 2 });
+    const [a, b, c] = [await parear(), await parear(), await parear()];
+    for (const t of [a, b, c]) expect((await bater({ token: t.token })).status).toBe(200);
+    expect(totensConhecidos()).toBe(2);
+    const ip = novoIp();
+    for (let i = 0; i < SEM_TOTEM.porChave; i++) await bater({ token: comFormato(), ip });
+    // O "a" foi esquecido: conta no IP gasto. O "b" e o "c" continuam conhecidos: não contam no IP.
+    expect((await bater({ token: a.token, ip })).status).toBe(429);
+    expect((await bater({ token: b.token, ip })).status).toBe(200);
+    expect((await bater({ token: c.token, ip })).status).toBe(200);
   });
 
   it("por totem: passado o limite do minuto, 429 só para ele; outro totem segue", async () => {
