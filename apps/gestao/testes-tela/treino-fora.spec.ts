@@ -9,7 +9,7 @@ test("fora do treino, /treino e /api/treino respondem 404 por HTTP, mesmo com a 
   await entrar(page, loginDoCargo("gerente"));
   const tela = await page.request.get("/treino");
   expect(tela.status()).toBe(404);
-  for (const rota of ["/api/treino", "/api/treino/acompanhamento"]) expect((await page.request.get(rota)).status(), rota).toBe(404);
+  expect((await page.request.get("/api/treino")).status()).toBe(404);
   const marcar = await page.request.post("/api/treino", { data: { tarefa: "gerente-hoje", feita: true }, headers: { origin: new URL(page.url()).origin } });
   expect(marcar.status()).toBe(404);
   await page.goto("/treino");

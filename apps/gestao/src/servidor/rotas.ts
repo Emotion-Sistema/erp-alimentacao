@@ -32,7 +32,6 @@ import {
   salvarRascunhoDoSite,
   tirarPaginaDoSiteDoAr,
   verPaginaDoSite,
-  verVersaoDoSite,
 } from "@erp/dominio";
 import {
   ACOES,
@@ -173,7 +172,6 @@ import {
   sair,
   sairDaEstacao,
   telaDaEstacao,
-  filaDaEstacao,
   confirmarTicketsRecebidos,
   tirarCargo,
   trocarCargoAtivo,
@@ -217,7 +215,6 @@ import {
   valorDoEstoquePorArea,
   quemRecebeNaArea,
   definirLinhas,
-  itensParaRepor,
   reposicao,
   linhasDoItem,
   sugerirLinhas,
@@ -236,7 +233,7 @@ import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, ped
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
 import { lancarDiaDaSorveteria, telaDoDiaDaSorveteria } from "@erp/dominio";
 import { mudarChaveDoDesconto } from "@erp/dominio";
-import { acompanhamentoDoTreino, marcarTarefaDoTreino, meuTreino } from "@erp/dominio";
+import { marcarTarefaDoTreino, meuTreino } from "@erp/dominio";
 import { descartarConferidoNoPortal, descartarNota, emissorFiscalDoAmbiente, emitirNotaDeNovo, listarNotas, pedirCancelamentoDaNota, reenviarNota, salvarConfigFiscal, salvarFiscalDoProduto, verConfigFiscal, verFiscalDoProduto, verNota, type EmissorFiscal } from "@erp/dominio";
 import { acrescentarPessoasEmLote, aplicarConvenio, conveniosNoCaixa, listarConvenios, salvarConvenio, salvarPessoaDoConvenio, verConvenio } from "@erp/dominio";
 import { estornarQuitacaoDaFatura, extratoDaFatura, faturasDoMes, fecharFatura, quitarFatura } from "@erp/dominio";
@@ -287,7 +284,7 @@ import {
   type ProvedorCartao,
 } from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
-import { relatorioDosTempos, filaDaTelaComGargalo, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
+import { relatorioDosTempos, filaDaTelaComGargalo, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verFilaAgora } from "@erp/dominio";
 import { aceitarSaida, liberarCodigo, minhasEntregas, montarSaida, passoNaEntrega, sairComASaida, tirarDoMotoboy, verExpedicao } from "@erp/dominio";
 import { aPagarAosMotoboys, fecharPrestacao, previaDaPrestacao, registrarAjusteDaPrestacao, salvarRegraDoMotoboy, verPrestacoes, verRegraDoMotoboy } from "@erp/dominio";
 import { decidirPagarNaEntrega, dinheiroDosClientes, liberarPagarNaEntrega, paraDecidirDoPagarNaEntrega, receberDoMotoboy, registrarFaltaDoMotoboy, suspensoesDoPagarNaEntrega } from "@erp/dominio";
@@ -475,8 +472,6 @@ export const marcarMeuTreino = seguro(async (req) => {
   const a = await ator(req);
   return json(await marcarTarefaDoTreino(obterBanco(), a, await corpoJsonLimitado(req, 512, "Escolha uma tarefa do seu roteiro.")));
 });
-/** Quem já fez o roteiro de cada cargo (usuarios.ver). */
-export const verAcompanhamentoDoTreino = seguro(async (req) => json(await acompanhamentoDoTreino(obterBanco(), await ator(req))));
 
 export const meuCodigo = seguro(async (req) => {
   const a = await ator(req);
@@ -767,7 +762,6 @@ export const ativarEstacao = seguro(async (req) => {
 export const estenderTurnoEstacao = seguro(async (req) => json({ fimEm: await estenderTurno(obterBanco(), tokenDaEstacao(req)) }));
 
 /** Tickets que esta tela ainda não confirmou (ao abrir e ao voltar a conectar). E11 parte 2. */
-export const filaEstacao = seguro(async (req) => json({ tickets: await filaDaEstacao(obterBanco(), tokenDaEstacao(req)) }));
 
 /** A tela confirma que recebeu ("entregue ao terminal"); confirmar de novo não muda nada. */
 export const ticketsRecebidosEstacao = seguro(async (req) =>
@@ -1037,7 +1031,6 @@ async function gravarPrometidoSemFalhar(rodadaId: number) {
   }
 }
 // ---------- estimativa de tempo (E16, decisão 0037) ----------
-export const verEstimativa = seguro(async (req) => json(await verEstimativaDoPedido(obterBanco(), await ator(req), { pedidoId: idDaUrl(req, "id") })));
 export const verRelatorioDosTempos = seguro(async (req) => {
   const dias = new URL(req.url).searchParams.get("dias") ?? "7";
   return json(await relatorioDosTempos(obterBanco(), await ator(req), { dias: /^[0-9]{1,3}$/.test(dias) ? Number(dias) : -1 }));
@@ -1389,7 +1382,6 @@ export const verSugestaoDeLinhas = seguro(async (req) => {
   const { db, a } = await comAlgumaArea(req);
   return json(await sugerirLinhas(db, a, filtroDaUrl(req, [...ITEM_DA_URL, "dias", "prazoDias", "folgaDias"])));
 });
-export const verItensParaRepor = seguro(async (req) => json(await itensParaRepor(obterBanco(), await ator(req), filtroDaUrl(req))));
 /** Tela Reposição (decisão 0042, parte 6): os mesmos itens, com em uso, guardado, dias até acabar e (só com custos.ver) o valor sugerido. */
 export const verReposicao = seguro(async (req) => json(await reposicao(obterBanco(), await ator(req), filtroDaUrl(req))));
 
@@ -1702,10 +1694,6 @@ const LIMITE_DO_RASCUNHO = 300 * 1024;
 export const verPaginasDoSite = seguro(async (req) => json(await listarPaginasDoSite(obterBanco(), await ator(req))));
 export const criarPaginaNoSite = seguro(async (req) => json(await criarPaginaDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos.")), 201));
 export const verUmaPaginaDoSite = seguro(async (req) => json(await verPaginaDoSite(obterBanco(), await ator(req), { chave: chaveDaUrl(req) })));
-export const verUmaVersaoDoSite = seguro(async (req) => {
-  const v = new URL(req.url).searchParams.get("versao") ?? "";
-  return json(await verVersaoDoSite(obterBanco(), await ator(req), { chave: chaveDaUrl(req), versao: /^[0-9]{1,9}$/.test(v) ? Number(v) : -1 }));
-});
 export const salvarRascunhoNoSite = seguro(async (req) => {
   const db = obterBanco();
   const a = await ator(req);

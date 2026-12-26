@@ -81,6 +81,8 @@ linhas e avisos e só "avisa a lista". Migração livre: 0025 (a última era a 0
    acusado ("sem a reavaliação da virada do dia": o worker não rodou).
 12. **API** (sem tela): `GET/POST /api/estoque/linhas`, `GET /api/estoque/linhas/sugestao`,
    `GET /api/estoque/repor`, na matriz da API.
+   **Nota (26/12/2026, faxina, item 52):** `GET /api/estoque/repor` saiu: a tela Reposição usa `GET /api/estoque/reposicao`, com a
+   mesma regra e a mesma permissão. `itensParaRepor` continua por dentro (Reposição e tela Hoje).
 13. **Virada do dia** (`reavaliarReposicao(db, { agora? })`): reavalia os itens e áreas com lote
    de saldo livre que venceu depois da última avaliação (e os ainda sem estado, na área do item ou
    numa área com linha). Mesma avaliação e mesma trava dos movimentos: itens por id, 10 por

@@ -145,7 +145,6 @@ type Rota = {
 const PEDIDO_INVALIDO: [number, string, string] = [400, "dados_invalidos", "Pedido inválido."];
 const SEM_PEDIDO: [number, string, string] = [404, "nao_encontrado", "Pedido não encontrado."];
 const ROTAS: Rota[] = [
-  { nome: "pedidos/estimativa", chamar: r.verEstimativa, parametro: "id", pode: "atendente", naoPode: "motoboy", existe: () => pedidoId, torto: PEDIDO_INVALIDO, naoExiste: SEM_PEDIDO },
   { nome: "pedidos/comanda", chamar: r.verComanda, parametro: "id", pode: "atendente", naoPode: "motoboy", existe: () => pedidoId, achou: () => ({ id: pedidoId }), torto: SEM_PEDIDO, naoExiste: SEM_PEDIDO },
   { nome: "pedidos/clube", chamar: r.verClubeDaComanda, parametro: "id", pode: "atendente", naoPode: "motoboy", existe: () => pedidoId, torto: SEM_PEDIDO, naoExiste: SEM_PEDIDO },
   { nome: "pedidos/clube/mesa", chamar: r.verClubeDosCelularesDaMesa, parametro: "id", pode: "atendente", naoPode: "motoboy", existe: () => pedidoId, torto: SEM_PEDIDO, naoExiste: SEM_PEDIDO },

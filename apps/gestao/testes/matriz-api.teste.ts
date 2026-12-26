@@ -4,7 +4,7 @@
  * Toda rota de app/api precisa estar em ROTAS (o último teste confere), então rota nova
  * sem entrada aqui quebra o CI.
  */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TOTP } from "otpauth";
@@ -66,7 +66,6 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/treino", acao: "sessao" },
   { metodo: "POST", caminho: "/api/treino", acao: "sessao" },
   // Quem já fez o roteiro: a permissão é conferida antes (403 registrado); com permissão, fora do treino, 404.
-  { metodo: "GET", caminho: "/api/treino/acompanhamento", acao: "usuarios.ver", chamar: (c) => r.verAcompanhamentoDoTreino(req("/api/treino/acompanhamento", "GET", c)) },
   { metodo: "GET", caminho: "/api/avisos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/vistos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/[id]/resolver", acao: "sessao" },
@@ -158,7 +157,6 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/producao/painel", acao: "producao.ver", chamar: (c) => r.verPainelDaProducao(req("/api/producao/painel", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/tempos", acao: "producao.ver", chamar: (c) => r.verRelatorioDosTempos(req("/api/producao/tempos?dias=7", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/fila", acao: "pedidos.lancar", ou: ["producao.ver", "pedidos.ver_todos"], chamar: (c) => r.verFila(req("/api/producao/fila", "GET", c)) },
-  { metodo: "GET", caminho: "/api/pedidos/estimativa", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verEstimativa(req(`/api/pedidos/estimativa?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "GET", caminho: "/api/estacoes/telas", acao: "estacoes.ver", chamar: (c) => r.verTelasDasEstacoes(req("/api/estacoes/telas", "GET", c)) },
   { metodo: "POST", caminho: "/api/estacoes/telas", acao: "estacoes.gerenciar", chamar: (c) => r.escolherTela(req("/api/estacoes/telas", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/producao/acabou", acao: "producao.sensivel", chamar: (c) => r.marcarProdutoAcabou(req("/api/producao/acabou", "POST", c, {})) },
@@ -234,7 +232,6 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/site/paginas", acao: "site.editar", chamar: (c) => r.verPaginasDoSite(req("/api/site/paginas", "GET", c)) },
   { metodo: "POST", caminho: "/api/site/paginas", acao: "site.editar", chamar: (c) => r.criarPaginaNoSite(req("/api/site/paginas", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/site/pagina", acao: "site.editar", chamar: (c) => r.verUmaPaginaDoSite(req("/api/site/pagina?chave=nao-existe", "GET", c)) },
-  { metodo: "GET", caminho: "/api/site/pagina/versao", acao: "site.editar", chamar: (c) => r.verUmaVersaoDoSite(req("/api/site/pagina/versao?chave=nao-existe&versao=1", "GET", c)) },
   { metodo: "POST", caminho: "/api/site/pagina/rascunho", acao: "site.editar", chamar: (c) => r.salvarRascunhoNoSite(req("/api/site/pagina/rascunho", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/site/pagina/restaurar", acao: "site.editar", chamar: (c) => r.restaurarVersaoNoSite(req("/api/site/pagina/restaurar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/site/pagina/conferir", acao: "site.editar", chamar: (c) => r.conferirVersaoNoSite(req("/api/site/pagina/conferir", "POST", c, {})) },
@@ -461,7 +458,6 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/estoque/margem", acao: "compras.gerenciar", chamar: (c) => r.verMargemDoDelivery(req(`/api/estoque/margem?ingredienteId=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/estoque/margem", acao: "compras.gerenciar", chamar: (c) => r.gravarMargemDoDelivery(req("/api/estoque/margem", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/estoque/linhas/sugestao", ...AREA, chamar: (c) => r.verSugestaoDeLinhas(req(`/api/estoque/linhas/sugestao?ingredienteId=${INEXISTENTE}`, "GET", c)) },
-  { metodo: "GET", caminho: "/api/estoque/repor", acao: "compras.gerenciar", chamar: (c) => r.verItensParaRepor(req("/api/estoque/repor?area=inventada", "GET", c)) },
   // Tela Reposição (decisão 0042, parte 6): a mesma permissão das compras; o valor sugerido só com custos.ver (reposicao.teste.ts).
   { metodo: "GET", caminho: "/api/estoque/reposicao", acao: "compras.gerenciar", chamar: (c) => r.verReposicao(req("/api/estoque/reposicao?area=inventada", "GET", c)) },
   // Potes de sorvete da 60 Sabores (E21 parte 2, decisão 0045): quem cuida dos potes (estoque.salao) opera; o pedido à
@@ -486,7 +482,6 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/estacao/sair", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/estender", acao: "estacao" },
   // Entrega à produção (E11 parte 2): a tela busca a fila e confirma o recebimento pelo token dela.
-  { metodo: "GET", caminho: "/api/estacao/tickets", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/tickets/recebidos", acao: "estacao" },
   // Telas da produção (E14): o tablet pelo token; tocar exige producao.operar de quem está ativo.
   { metodo: "GET", caminho: "/api/estacao/producao", acao: "estacao" },
@@ -710,6 +705,13 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     andar(raiz);
     expect(achadas.sort()).toEqual(ROTAS.map((x) => `${x.metodo} ${x.caminho}`).sort());
   });
+
+  it("os endereços que nenhuma tela chamava não existem mais (faxina, item 52)", () => {
+    const raiz = join(import.meta.dirname, "..", "app", "api");
+    for (const c of ["estoque/repor", "pedidos/estimativa", "treino/acompanhamento", "site/pagina/versao", "estacao/tickets"]) expect(existsSync(join(raiz, c, "route.ts")), c).toBe(false);
+    // O recebimento dos tickets é outro endereço, e o tablet usa.
+    expect(existsSync(join(raiz, "estacao/tickets/recebidos/route.ts"))).toBe(true);
+  });
 });
 
 describe("estação pela API (cookie do tablet)", () => {
@@ -737,11 +739,7 @@ describe("estação pela API (cookie do tablet)", () => {
     expect(JSON.stringify(depois)).not.toMatch(/usuarios\.ver|producao\.operar/);
 
     expect((await r.telaEstacao(req("/api/estacao", "GET", await entrarComo("gerente.geral")))).status).toBe(401);
-    // Fila e recebimento dos tickets: só com o cookie do tablet.
-    const fila = await r.filaEstacao(req("/api/estacao/tickets", "GET", tablet));
-    expect(fila.status).toBe(200);
-    expect(Array.isArray(((await fila.json()) as { tickets: unknown[] }).tickets)).toBe(true);
-    expect((await r.filaEstacao(req("/api/estacao/tickets", "GET", await entrarComo("gerente.geral")))).status).toBe(401);
+    // Recebimento dos tickets: só com o cookie do tablet.
     expect((await r.ticketsRecebidosEstacao(req("/api/estacao/tickets/recebidos", "POST", "erp_estacao=inventado", { ticketIds: [1] }))).status).toBe(401);
     expect((await r.ticketsRecebidosEstacao(req("/api/estacao/tickets/recebidos", "POST", tablet, { ticketIds: [] }))).status).toBe(400);
     const nenhum = await r.ticketsRecebidosEstacao(req("/api/estacao/tickets/recebidos", "POST", tablet, { ticketIds: [2147483647] }));

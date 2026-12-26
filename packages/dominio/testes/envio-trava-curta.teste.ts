@@ -22,7 +22,6 @@ import {
   entregarOutbox,
   ErroDeRegra,
   estoqueDoItem,
-  filaDaEstacao,
   lancarItem,
   pagarPedidoOnline,
   ProvedorPixSimulado,
@@ -272,7 +271,9 @@ describe("RC-01 com a gravação antes da trava (a baixa continua uma vez só, n
     expect(depoisDoEnvio).toMatchObject({ movimentos: 1, consumo: 4, tickets: 2, itens: 4, outbox: 3, estado: "enviada" });
     expect((await enviarRodada(db, atendente, x)).repetido).toBe(true);
     for (let k = 0; k < 2; k++) while ((await entregarOutbox(db)).entregues > 0);
-    const naFila = async () => (await filaDaEstacao(db, tela.token)).map((t) => t.id).filter((id) => ids.includes(id)).sort((a, b) => a - b);
+    // O que esta tela ainda não confirmou.
+    const naFila = async () =>
+      (await sql<{ id: number }>`SELECT t.id FROM producao_ticket t WHERE t.id = ANY(${ids}::int[]) AND NOT EXISTS (SELECT 1 FROM producao_ticket_recebido r WHERE r.ticket_id = t.id AND r.estacao_id = ${tela.id}) ORDER BY t.id`.execute(db)).rows.map((t) => t.id);
     expect(await naFila()).toEqual(ids);
     expect(await naFila()).toEqual(ids);
     await confirmarTicketsRecebidos(db, tela.token, { ticketIds: ids });

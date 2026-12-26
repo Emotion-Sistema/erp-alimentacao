@@ -391,15 +391,6 @@ export async function verPaginaDoSite(db: Banco, ator: Ator | null, dados: unkno
   };
 }
 
-/** O conteúdo de uma versão antiga (para comparar ou restaurar). */
-export async function verVersaoDoSite(db: Banco, ator: Ator | null, dados: unknown): Promise<VersaoDoSite & { conteudo: ConteudoQualquer; provisorios: string[]; fotos: FotoDaBiblioteca[] }> {
-  await exigir(db, ator, "site.editar", ALVO);
-  const d = objeto(dados);
-  const pagina = await paginaPelaChave(db, chaveDe(d));
-  const v = await versaoPeloNumero(db, pagina.id, numeroDe(d.versao));
-  return { ...resumoDaVersao(v), conteudo: v.conteudo, provisorios: v.provisorios, fotos: await fotosPorCodigo(db, fotosDoConteudo(pagina.modelo, v.conteudo)) };
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Gravar uma versão (rascunho e restauração)
 // ---------------------------------------------------------------------------------------------------------------
