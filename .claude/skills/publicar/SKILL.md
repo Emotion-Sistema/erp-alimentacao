@@ -62,6 +62,9 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    um pedido de teste em modo de teste e a fila da cozinha. Não diga "publicado" sem ver.
 5. **Se der errado:** reverter para a versão anterior (procedimento em `infra/`), avisar o
    responsável e registrar no cérebro.
+   **Nunca reverter para uma versão de antes do PR 625** (nome na TV só por escolha, migração 0156; decisão 0066, adendo
+   de 26/12/2026): o código de antes mostra na TV o primeiro nome de todos os pedidos com nome, mesmo de quem não marcou o
+   sim (LGPD). Depois desse PR, o conserto é sempre para a frente.
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 

@@ -2,6 +2,7 @@
 
 import { Etapas, ResumoMini, Topo } from "../comum";
 import { useTotem } from "../contexto";
+import { Icone } from "../icones";
 import { letrasParaEscrever } from "../../fonte/observacao";
 
 const FILAS = ["QWERTYUIOP", "ASDFGHJKLÇ", "ZXCVBNM"];
@@ -48,7 +49,7 @@ function Teclado({ aoTeclar, ok, aoOk }: { aoTeclar: (t: string) => void; ok: st
  * para a cozinha junto com ele (até 140 letras, contando os "Sem ..." marcados; a tela mostra quantas cabem).
  */
 export function TelaNome({ observacao = false }: { observacao?: boolean }) {
-  const { nome, setNome, montagem, setMontagem, revisao, talheres, modo, ir, seguirParaPagar } = useTotem();
+  const { nome, setNome, nomeNaTv, setNomeNaTv, montagem, setMontagem, revisao, talheres, modo, ir, seguirParaPagar } = useTotem();
 
   if (observacao) {
     const valor = montagem?.observacao ?? "";
@@ -95,12 +96,28 @@ export function TelaNome({ observacao = false }: { observacao?: boolean }) {
           <p className="sobre">Quase lá</p>
           <h1 className="titulo">Como podemos te chamar?</h1>
           <p className="suave" style={{ margin: "14px 0 0" }}>
-            Opcional. Aparece junto com a senha na TV e para a nossa equipe.
+            Opcional. Para a nossa equipe te chamar. Na TV, só a senha, a não ser que você escolha abaixo.
           </p>
           <div className="campo-grande" aria-live="polite" aria-label="Seu nome">
             {nome || <span className="vazio-txt">Seu nome ou apelido</span>}
             <span className="cursor" aria-hidden="true" />
           </div>
+          {/* D7 (26/12/2026): o primeiro nome na TV só por escolha; padrão: não. Sem nome, não há o que mostrar. */}
+          <button
+            type="button"
+            className="opcao quadrada nome-na-tv"
+            aria-pressed={nomeNaTv && nome.trim() !== ""}
+            disabled={nome.trim() === ""}
+            onClick={() => setNomeNaTv(!nomeNaTv)}
+          >
+            <span className="marca">
+              <Icone nome="check" traco={3} />
+            </span>
+            <span className="opcao-txt">
+              Mostrar meu primeiro nome na TV
+              <small>Só o primeiro nome, junto com a senha. Sem marcar, só a senha.</small>
+            </span>
+          </button>
           <div className="nome-acoes">
             <button type="button" className="link" onClick={() => ir("pedido")}>
               ‹ Voltar ao pedido
@@ -110,6 +127,7 @@ export function TelaNome({ observacao = false }: { observacao?: boolean }) {
               className="link"
               onClick={() => {
                 setNome("");
+                setNomeNaTv(false);
                 seguirParaPagar();
               }}
             >
@@ -118,7 +136,16 @@ export function TelaNome({ observacao = false }: { observacao?: boolean }) {
           </div>
           {revisao && <ResumoMini revisao={revisao} talheres={modo === "levar" && talheres} />}
         </div>
-        <Teclado ok="Continuar" aoTeclar={(t) => setNome(teclar(nome, t, MAX_NOME))} aoOk={seguirParaPagar} />
+        <Teclado
+          ok="Continuar"
+          aoTeclar={(t) => {
+            const novo = teclar(nome, t, MAX_NOME);
+            setNome(novo);
+            // Apagou o nome todo: a escolha da TV volta para "não" (com outro nome, a pessoa marca de novo se quiser).
+            if (!novo.trim()) setNomeNaTv(false);
+          }}
+          aoOk={seguirParaPagar}
+        />
       </div>
     </section>
   );

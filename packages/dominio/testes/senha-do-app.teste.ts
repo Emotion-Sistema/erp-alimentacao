@@ -450,8 +450,9 @@ describe("onde aparece (H134, H135)", () => {
     const sa = (await senhaDoPedido(db, a.pedidoId))!;
     const nossos = async () => (await senhasDoDiaNoPainel(gestao[0]!, totem.unidadeId)).filter((x) => [t, a, d].some((y) => y.pedidoId === x.pedidoId));
     expect(await nossos()).toEqual([
-      { pedidoId: t.pedidoId, senha: st.texto, primeiroNome: "Davi", modo: "aqui", origem: "totem" },
-      { pedidoId: a.pedidoId, senha: sa.texto, primeiroNome: "Elisa", modo: "levar", origem: "app" },
+      // Sem o sim da pessoa (D7, migração 0156), só a senha: o nome fica para a equipe (o sim é testado em nome-na-tv.teste.ts).
+      { pedidoId: t.pedidoId, senha: st.texto, primeiroNome: null, modo: "aqui", origem: "totem" },
+      { pedidoId: a.pedidoId, senha: sa.texto, primeiroNome: null, modo: "levar", origem: "app" },
     ]);
     // A tela final do totem mostra a do totem; o Acompanhe, a do app.
     expect(await situacaoNoTotem(totemDb, totem, t.cobrancaId)).toMatchObject({ estado: "pago", senha: st.texto });

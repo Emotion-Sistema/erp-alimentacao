@@ -46,7 +46,8 @@ export type SenhaDoDiaNoPainel = {
   pedidoId: number;
   /** A senha pronta para mostrar ("047"). */
   senha: string;
-  /** Só o primeiro nome (H4/H15), quando o cliente deu um no totem ou no app; nunca o do balcão (H160). */
+  /** Só o primeiro nome (H4/H15), e só quando a pessoa escolheu mostrar na TV (D7, migração 0156; no balcão, o "sim" do
+   * atendente); senão, nulo. */
   primeiroNome: string | null;
   /** "aqui" (`tipo='balcao'`: o Comer aqui do totem e o comer aqui do balcão) ou "levar" (o Levar do totem, a retirada do app e a do balcão). */
   modo: "aqui" | "levar";
@@ -61,9 +62,10 @@ export type SenhaDoDiaNoPainel = {
  * quem pede; o aparelho da TV vai ter a sua própria porta estreita (T4).
  */
 export async function senhasDoDiaNoPainel(db: Banco, unidadeId: number, agora: Date | null = null): Promise<SenhaDoDiaNoPainel[]> {
-  // Sem loja_pedido: o pedido da equipe no balcão (só ele ganha senha sem ser do totem nem do app; 0155, H155).
+  // Sem loja_pedido: o pedido da equipe no balcão (só ele ganha senha sem ser do totem nem do app; 0155, H155). O nome só com
+  // o "sim" (nome_na_tv, 0156), para todos, o balcão incluído.
   const r = await sql<{ pedido_id: number; numero: number; nome: string | null; tipo: string; ponto: "online" | "totem" | null }>`
-    SELECT s.pedido_id, s.numero, p.nome, p.tipo, o.ponto_de_venda AS ponto
+    SELECT s.pedido_id, s.numero, CASE WHEN p.nome_na_tv THEN p.nome END AS nome, p.tipo, o.ponto_de_venda AS ponto
     FROM pedido_senha s JOIN unidade u ON u.id = s.unidade_id JOIN pedido p ON p.id = s.pedido_id LEFT JOIN loja_pedido o ON o.pedido_id = s.pedido_id
     WHERE s.unidade_id = ${unidadeId} AND s.dia = (coalesce(${agora}::timestamptz, now()) AT TIME ZONE u.fuso_horario)::date
       AND (o.ponto_de_venda = 'totem' OR o.receber = 'retirada' OR (o.id IS NULL AND p.canal = 'loja' AND p.tipo IN ('balcao', 'retirada')))
@@ -72,8 +74,7 @@ export async function senhasDoDiaNoPainel(db: Banco, unidadeId: number, agora: D
   return r.rows.map((x) => ({
     pedidoId: x.pedido_id,
     senha: textoDaSenha(x.numero),
-    // O nome que o atendente anotou no balcão não vai para a TV (H160): nome na TV só por escolha, no PR 3 (S3, LGPD).
-    primeiroNome: x.ponto === null ? null : primeiroNome(x.nome),
+    primeiroNome: primeiroNome(x.nome),
     modo: x.ponto !== "online" && x.tipo === "balcao" ? "aqui" : "levar",
     origem: x.ponto === "totem" ? "totem" : x.ponto === "online" ? "app" : "balcao",
   }));
