@@ -26,6 +26,7 @@ import { ErroDeRegra } from "./erros";
 import { exigirEstacao } from "./estacao";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
+import { anotarFalhaDoEvento, textoDoErro } from "./outbox-falha";
 
 /** Primeira repetição 10 s depois da oferta; depois dobra, até 5 minutos entre uma e outra. */
 export const REPETIR_DEPOIS_S = 10;
@@ -111,17 +112,7 @@ export async function entregarOutbox(
 
 /** Guarda o erro; no 5º, desiste do evento e avisa o supervisor. Devolve se desistiu agora. */
 async function registrarFalha(db: Banco, evento: { id: string; pedidoId: number | null }, erro: unknown, agora: string | null): Promise<boolean> {
-  const texto = (erro instanceof Error ? erro.message : String(erro)).slice(0, 500);
-  return db.transaction().execute(async (trx) => {
-    await sql`INSERT INTO outbox_falha (consumidor, evento_id, em, erro)
-      VALUES (${CONSUMIDOR}, ${evento.id}::bigint, coalesce(${agora}::timestamptz, clock_timestamp()), ${texto})`.execute(trx);
-    const n = await sql<{ n: number }>`SELECT count(*)::int AS n FROM outbox_falha WHERE consumidor = ${CONSUMIDOR} AND evento_id = ${evento.id}::bigint`.execute(trx);
-    if (n.rows[0]!.n < FALHAS_NO_MAXIMO) return false;
-    const desistiu = await sql`
-      INSERT INTO outbox_tratado (consumidor, evento_id, em, resultado)
-      VALUES (${CONSUMIDOR}, ${evento.id}::bigint, coalesce(${agora}::timestamptz, clock_timestamp()), 'falhou')
-      ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
-    if (desistiu.rows.length === 0) return false;
+  return anotarFalhaDoEvento(db, { consumidor: CONSUMIDOR, eventoId: evento.id, erro: textoDoErro(erro), maximo: FALHAS_NO_MAXIMO, agora }, async (trx) => {
     const u = evento.pedidoId === null ? undefined : await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${evento.pedidoId}`.execute(trx);
     const unidadeId = u?.rows[0]?.unidade_id;
     if (unidadeId !== undefined)
@@ -133,7 +124,6 @@ async function registrarFalha(db: Banco, evento: { id: string; pedidoId: number 
         texto: `O pedido ${evento.pedidoId} não pôde ser mandado à tela da produção (${FALHAS_NO_MAXIMO} tentativas com erro). Avise a cozinha de viva voz e chame o suporte.`,
         dados: { eventoId: evento.id, pedidoId: evento.pedidoId },
       });
-    return true;
   });
 }
 
