@@ -209,3 +209,13 @@ export async function mudarSituacaoDoOrcamento(db: Banco, ator: Ator | null, dad
   });
   return (await lerDetalhe(db, id, true))!;
 }
+
+/**
+ * Limpeza do teto do formulário Para empresas (migração 0134; revisão do PR 469, M1): apaga as contagens por endereço e os
+ * sais das horas que já acabaram, com ou sem pedido novo. O worker chama a cada 10 minutos: o apelido de um IP vive no
+ * máximo 2 horas. Devolve quantas linhas saíram.
+ */
+export async function limparTetoDoOrcamento(db: Banco): Promise<number> {
+  const r = await sql<{ n: number }>`SELECT empresa_orcamento_limpar() AS n`.execute(db);
+  return Number(r.rows[0]?.n ?? 0);
+}

@@ -35,6 +35,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Histórico da chave do desconto de funcionário (migração 0080, decisão 0062): só o gatilho da chave grava (SECURITY
     -- DEFINER); o aplicativo e o worker só leem. Fica AQUI porque o GRANT geral acima devolveria o INSERT a cada implantação.
     REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app, erp_worker;
+    -- Teto do formulário Para empresas (migração 0134; revisão do PR 469, B1 e B2): o sal da hora e os apelidos dos IPs, nem
+    -- para ler (com o sal, a gestão desfaria os apelidos; o worker limpa pela função SECURITY DEFINER
+    -- empresa_orcamento_limpar). O histórico das mudanças dos tetos, só o gatilho grava (SECURITY DEFINER): ninguém inventa
+    -- uma mudança em nome de outro. Mudar os próprios tetos continua (o gatilho carimba autor e hora).
+    REVOKE ALL ON empresa_orcamento_sal, empresa_orcamento_origem FROM erp_app, erp_worker;
+    REVOKE INSERT, UPDATE ON empresa_orcamento_teto_mudanca FROM erp_app, erp_worker;
     -- Extrato de pontos do Clube (migração 0094, decisão 0072, parte 3): pontos são dinheiro. Só os gatilhos e as funções
     -- do banco gravam (SECURITY DEFINER: o ganho na confirmação do pagamento, o estorno no cancelamento, o vencimento e a
     -- conta apagada); o aplicativo e o worker só leem (só números, sem dado pessoal).

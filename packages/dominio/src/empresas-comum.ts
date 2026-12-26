@@ -74,7 +74,6 @@ export function hojeNoFuso(fuso: string, agora = new Date()): string {
 
 /** O pedido já conferido, pronto para registrar_orcamento. */
 export type PedidoDeOrcamento = {
-  chave: string;
   servico: ServicoDeEmpresa;
   pacote: string | null;
   data: string;
@@ -89,13 +88,12 @@ export type PedidoDeOrcamento = {
   whatsapp: string | null;
 };
 
-export type CampoDoOrcamento = "servico" | "data" | "horario" | "pessoas" | "onde" | "detalhes" | "empresa" | "cnpj" | "nome" | "email" | "whatsapp" | "consentimento" | "chave";
+export type CampoDoOrcamento = "servico" | "data" | "horario" | "pessoas" | "onde" | "detalhes" | "empresa" | "cnpj" | "nome" | "email" | "whatsapp" | "consentimento";
 
 export type ConferenciaDoOrcamento =
   | { ok: true; pedido: PedidoDeOrcamento }
   | { ok: false; erros: Partial<Record<CampoDoOrcamento, string>> };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 /**
  * Tem caractere invisível? Controles C0 e C1, DEL, hífen invisível (U+00AD), espaços de largura zero e
  * marcas de direção (U+200B a U+200F), separadores de linha e embutidos de direção (U+2028 a U+202E),
@@ -136,9 +134,6 @@ const ehDe = <T extends string>(lista: readonly T[], v: string): v is T => (list
 export function conferirPedidoDeOrcamento(campos: Record<string, unknown>, hoje: string): ConferenciaDoOrcamento {
   const L = LIMITES_DO_ORCAMENTO;
   const erros: Partial<Record<CampoDoOrcamento, string>> = {};
-
-  const chave = texto(campos.chave);
-  if (!UUID.test(chave)) erros.chave = "O formulário expirou. Recarregue a página e envie de novo.";
 
   const servico = texto(campos.servico);
   if (!ehDe(SERVICOS_DE_EMPRESA, servico)) erros.servico = "Escolha o que você precisa.";
@@ -189,7 +184,6 @@ export function conferirPedidoDeOrcamento(campos: Record<string, unknown>, hoje:
   return {
     ok: true,
     pedido: {
-      chave: chave.toLowerCase(),
       servico: servico as ServicoDeEmpresa,
       pacote,
       data,

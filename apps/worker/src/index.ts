@@ -47,7 +47,7 @@ import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
 import { vigiarSinalDosTotens } from "@erp/dominio";
-import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
+import { conferirPagamentosOnline, limparDadosCurtosDaLoja, limparTetoDoOrcamento, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente, rodarCadaTarefa, tarefasDoClubeNoWorker } from "@erp/dominio";
 import { chavesDoWebPush } from "@erp/dominio";
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
@@ -397,6 +397,23 @@ function voltaDaLimpezaDaLoja() {
 voltaDaLimpezaDaLoja();
 const relogioDaLimpezaDaLoja = setInterval(voltaDaLimpezaDaLoja, LIMPEZA_DA_LOJA_A_CADA_MS);
 
+// Formulário Para empresas (migração 0134; revisão do PR 469, M1): a cada 10 minutos (e ao subir), mesmo sem pedido novo,
+// saem as contagens por endereço e os sais das horas que acabaram. Assim o apelido de um IP vive no máximo 2 horas. Erro
+// não para o worker.
+const TETO_DO_ORCAMENTO_A_CADA_MS = 10 * 60 * 1000;
+let tetoDoOrcamentoEmAndamento: Promise<void> | null = null;
+function voltaDoTetoDoOrcamento() {
+  if (saindo || tetoDoOrcamentoEmAndamento) return;
+  tetoDoOrcamentoEmAndamento = limparTetoDoOrcamento(db)
+    .then((n) => {
+      if (n > 0) log("info", "limpeza do teto do formulário Para empresas", { linhas: n });
+    })
+    .catch((erro: unknown) => log("erro", "falha na limpeza do teto do formulário Para empresas", { erro: erro instanceof Error ? erro.message : String(erro) }))
+    .finally(() => (tetoDoOrcamentoEmAndamento = null));
+}
+voltaDoTetoDoOrcamento();
+const relogioDoTetoDoOrcamento = setInterval(voltaDoTetoDoOrcamento, TETO_DO_ORCAMENTO_A_CADA_MS);
+
 // Código de uso único do funcionário na loja online (decisão 0061): a cada minuto (e ao subir), o código que venceu sem
 // uso fica marcado "vencido" com a hora em que venceu, e a auditoria registra. A validade não depende disto (o banco nunca
 // aceita código vencido). Erro não para o worker.
@@ -515,6 +532,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDasDevolucoes);
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
+    clearInterval(relogioDoTetoDoOrcamento);
     clearInterval(relogioDosCodigosDaLoja);
     clearInterval(relogioDosTotens);
     clearInterval(relogioDosAvisos);
@@ -530,6 +548,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       devolucoesEmAndamento,
       fiscalEmAndamento,
       limpezaEmAndamento,
+      tetoDoOrcamentoEmAndamento,
       codigosEmAndamento,
       totensEmAndamento,
       avisosEmAndamento,

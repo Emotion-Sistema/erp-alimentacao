@@ -339,7 +339,7 @@ test.describe("Comunicados", () => {
 
 /** Registra um pedido como o site registraria (pela função do banco). Empresa só com letras. */
 function pedidoDoSite(empresa: string, servico = "coffee_break", dias = 12) {
-  sql(`SELECT registrar_orcamento(gen_random_uuid(), '${servico}', NULL, current_date + ${dias}, '09:00', 25, 'na_empresa',
+  sql(`SELECT registrar_orcamento('teste-de-tela', '${servico}', NULL, current_date + ${dias}, '09:00', 25, 'na_empresa',
     NULL, '${empresa}', NULL, 'Pessoa de Teste', 'teste@exemplo.com.br', '32988880000',
     (SELECT texto FROM empresa_consentimento ORDER BY id DESC LIMIT 1), 2)`);
   return Number(consultar(`SELECT id FROM empresa_orcamento WHERE empresa = '${empresa}'`));
