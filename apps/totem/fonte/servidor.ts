@@ -11,6 +11,7 @@
 import { observacaoParaACozinha } from "./observacao";
 import { portaDoPagar, type CobrancaGuardada } from "./porta-do-pagar";
 import { criarGaveta, EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes, fimAntigo, gavetaDoNavegador, type FimDaCobranca, type Gaveta, type Guardada, type Retomada, type RetomaCobranca } from "./retomada";
+import { ehCategoriaDeSobremesa } from "./sugestoes";
 import type {
   AlergenosDoProduto,
   CardapioDoTotem,
@@ -130,7 +131,7 @@ function icone(nome: string): NomeDoIconeDeCategoria {
   if (/hamb|burg|lanche/.test(n)) return "hamburguer";
   if (/por[cç]/.test(n)) return "porcoes";
   if (/caf[eé]|salgad/.test(n)) return "cafe";
-  if (/doce|sobremesa|bolo|torta/.test(n)) return "doces";
+  if (ehCategoriaDeSobremesa(n)) return "doces";
   if (/bebida|suco|refri|[aá]gua/.test(n)) return "bebidas";
   return "almoco";
 }
@@ -489,6 +490,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async combinaCom(): Promise<number[]> {
+      // Ainda não vem do servidor. Quando vier, a lista passa por `sugestoesSemSobremesa` (packages/dominio/src/sugestoes-comum.ts) no
+      // servidor do totem: sobremesa nunca é sugerida (adendo de 26/12/2026 da 0066). A tela do produto também tira, por garantia.
       return [];
     },
 
