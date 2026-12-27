@@ -316,6 +316,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
    */
   function anotar(cobrancaId: string, estado: CancelamentoNaResposta["estado"] | CartaoNaResposta["estado"]) {
     const semPagamento = SEM_PAGAMENTO.has(estado);
+    // Um cartão deste pedido (desta página, ou o que está na tela) sem confirmação: anotado para o pedido inteiro (B2).
+    if (estado === "sem_confirmacao" && (porCobranca.has(cobrancaId) || naTela.atual?.cobrancaId === cobrancaId)) semConfirmacaoNoPedido = true;
     if (naTela.atual?.cobrancaId === cobrancaId && semPagamento) naTela.guardar(null);
     const t = porCobranca.get(cobrancaId);
     if (!t || (!semPagamento && estado !== "devolvido")) return;
@@ -353,7 +355,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       // Não achou: o "Pagar com cartão" pode ainda estar a caminho do servidor (a rede segurou a ida; B4). Pouco depois dele, a
       // chave fica (a próxima pergunta acha) e a tela não diz "nada foi cobrado"; passado o tempo, ele não chega mais. Só o cartão:
       // o Pix que chegasse tarde nunca teve o QR na tela (ninguém paga), e a chave guardada o acha e cancela depois.
-      if (pagandoDesde !== null && pagandoDesde.forma === "cartao" && aindaDentroDe(pagandoDesde.em, CHEGADA_TARDIA_MS)) throw NADA_SEI();
+      // Só o "Pagar" que ficou SEM resposta (B5): um 409 do servidor zera a hora, e a busca que não acha nada solta a chave.
+      const desde = naTela.desde;
+      if (desde !== null && desde.forma === "cartao" && aindaDentroDe(desde.em, CHEGADA_TARDIA_MS)) throw NADA_SEI();
     } else {
       // A forma diz a rota: o cartão é cancelado perguntando à maquininha (T5-2c, H301), nunca pelo cancelar do Pix.
       const forma: Forma = achada.forma === "pix" ? "pix" : "cartao";
@@ -363,7 +367,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       const estado = forma === "cartao" ? (await perguntarCartao(id)).estado : (await perguntar(id)).estado;
       if (estado === "aguardando" || estado === "enviando" || estado === "na_maquininha") throw NADA_SEI();
       // Sem confirmação (a maquininha não disse; B2 da re-revisão): NUNCA "nada foi cobrado". Nunca libera; se cobrar, volta sozinho.
-      if (estado === "sem_confirmacao") fim = "sem_confirmacao";
+      // Fica anotado para o pedido inteiro (só zerar o pedido apaga), quem quer que tenha chamado daqui.
+      if (estado === "sem_confirmacao") {
+        fim = "sem_confirmacao";
+        semConfirmacaoNoPedido = true;
+      }
       // Paga ou devolvida (B1 da revisão do PR 660): vira a cobrança do aparelho ANTES de a chave sair, para a porta mostrar o fim
       // (a senha) e o retomar() também. Outra cobrança guardada no aparelho: não troca uma pela outra; fica para a próxima vez.
       if (estado === "pago" || estado === "devolvido") {
@@ -374,10 +382,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       // O mesmo pedido, se voltar a pagar, precisa de outra chave.
       if (dela?.chave === chave) dela.acabou = true;
     }
-    if (naTela.pagando === chave) {
-      naTela.guardarPagando(null);
-      pagandoDesde = null;
-    }
+    if (naTela.pagando === chave) naTela.guardarPagando(null);
     return fim;
   }
 
@@ -391,8 +396,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       if (p === pagarNoCaminho) return;
     }
   }
-  /** Quando começou o "Pagar" da chave guardada e de qual forma (no relógio daqui; nulo: de antes de a página abrir). */
-  let pagandoDesde: { em: number; forma: Forma } | null = null;
+  /**
+   * Este pedido teve um cartão "sem confirmação" (B2 da 3ª revisão do PR 660): num lugar só, aqui. `anotar` e `acertarSemResposta`
+   * marcam; só zerar o pedido (`novoPedido`) apaga. A tela lê antes de dizer "nada foi cobrado".
+   */
+  let semConfirmacaoNoPedido = false;
   /**
    * O "Pagar" com a conta que ficou sem resposta já gastou os pontos da troca. A pessoa mudou o pedido (ou saiu e voltou): a
    * cobrança que ninguém viu acaba ANTES de o servidor dizer o saldo; senão o ponto só voltaria quando o Pix vencesse, e o prêmio
@@ -493,7 +501,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     await acertarConta();
     await passarPelaPorta(t);
     naTela.guardarPagando(t.chave);
-    pagandoDesde = { em: agora(), forma };
+    naTela.guardarDesde({ em: agora(), forma });
     semResposta = t;
     let c: C;
     pagandoAgora += 1;
@@ -501,6 +509,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       c = await enviar({ ...pedidoParaOServidor(pedido), chave: t.chave, comConta, totalVistoCentavos });
     } catch (e) {
       if (t.cobrancaId === null && e instanceof ErroDoServidor && e.status === 409) t.acabou = true;
+      // O servidor respondeu (B5): não é um "Pagar" sem resposta; a janela da chegada tardia não vale. A chave fica (alguns 409
+      // gravam a cobrança, como a maquininha ocupada): a busca acha ou, sem nada, solta na hora.
+      if (e instanceof ErroDoServidor && e.status !== 0 && naTela.pagando === t.chave) naTela.guardarDesde(null);
       throw e;
     } finally {
       pagandoAgora -= 1;
@@ -816,6 +827,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 
     fimVisto() {
       naTela.guardar(null);
+    },
+
+    semConfirmacaoNoPedido: () => semConfirmacaoNoPedido,
+    novoPedido() {
+      semConfirmacaoNoPedido = false;
     },
 
     async resolverSemResposta(): Promise<Retomada | { semConfirmacao: true } | null> {

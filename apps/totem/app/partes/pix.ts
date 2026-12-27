@@ -23,15 +23,15 @@ export function useCobranca(fonte: FonteDaTela | null) {
   const [formaDoFim, setFormaDoFim] = useState<FormaDePagar>("pix");
   /**
    * Este pedido teve um cartão "sem confirmação" (B2 da revisão do PR 660): ao cancelar ou recomeçar, a tela NUNCA diz "nada foi
-   * cobrado" (a maquininha não disse); mostra a frase da H303. Volta a falso a cada pedido zerado.
+   * cobrado" (a maquininha não disse); mostra a frase da H303. Quem sabe é a FONTE, num lugar só (3ª revisão): ela marca quando
+   * a maquininha não confirma, de qualquer caminho, e só zerar o pedido apaga. Aqui fica só a cópia para desenhar a tela (L7).
    */
-  const semConfirmacaoRef = useRef(false);
-  /** O mesmo, para a tela (L7: "Nada foi cobrado nesta tentativa" depois dele). */
   const [semConfirmacao, setSemConfirmacao] = useState(false);
-  const marcarSemConfirmacao = useCallback((v: boolean) => {
-    semConfirmacaoRef.current = v;
+  const sincronizarSemConfirmacao = useCallback((): boolean => {
+    const v = !!fonte?.semConfirmacaoNoPedido();
     setSemConfirmacao(v);
-  }, []);
+    return v;
+  }, [fonte]);
   /** O "Pagar" que está no caminho agora (o Recomeçar espera por ele antes de decidir; B4 da re-revisão do PR 660). */
   const pagarEmCursoRef = useRef<Promise<void>>(Promise.resolve());
   const [pago, setPago] = useState<Pago | null>(null);
@@ -74,7 +74,7 @@ export function useCobranca(fonte: FonteDaTela | null) {
   /** O "Pagar" da tela de agora, para quem espera a confirmação da cobrança de antes. */
   const pagarRef = useRef<() => Promise<void>>(async () => undefined);
   return {
-    cobranca, cobrancaRef, guardarCobranca, fimDoCartao, setFimDoCartao, formaRef, formaDoFim, setFormaDoFim, semConfirmacaoRef, semConfirmacao, marcarSemConfirmacao, pagarEmCursoRef, pago, setPago, pedidoPago, setPedidoPago, feito, setFeito, devolucao, setDevolucao,
+    cobranca, cobrancaRef, guardarCobranca, fimDoCartao, setFimDoCartao, formaRef, formaDoFim, setFormaDoFim, semConfirmacao, sincronizarSemConfirmacao, pagarEmCursoRef, pago, setPago, pedidoPago, setPedidoPago, feito, setFeito, devolucao, setDevolucao,
     fimDeAntes, fimDeAntesRef, mostrarFimDeAntes, esperandoADeAntes, setEsperandoADeAntes, encerrando, setEncerrando, encerrandoRef,
     vezRef, pagandoRef, descarteRef, retomarRef, fimNaTelaRef, esquecerOFimVisto, pagarRef,
   };
@@ -92,7 +92,7 @@ type NaTela = {
 /** Concluir (a fonte disse como a cobrança acabou) e encerrar (cancelar antes de seguir): toda saída do Pix passa por aqui. */
 export function useFimDaCobranca({
   fonte,
-  daCobranca: { cobrancaRef, guardarCobranca, setPago, setDevolucao, setFimDoCartao, setFormaDoFim, marcarSemConfirmacao, mostrarFimDeAntes, fimNaTelaRef, encerrandoRef, setEncerrando },
+  daCobranca: { cobrancaRef, guardarCobranca, setPago, setDevolucao, setFimDoCartao, setFormaDoFim, sincronizarSemConfirmacao, mostrarFimDeAntes, fimNaTelaRef, encerrandoRef, setEncerrando },
   desconectar,
   voltarAoDescanso,
   telaRef,
@@ -116,7 +116,7 @@ export function useFimDaCobranca({
       setErro("");
       if (s.estado === "vencido") return;
       if (s.estado === "recusado" || s.estado === "sem_confirmacao") {
-        if (s.estado === "sem_confirmacao") marcarSemConfirmacao(true);
+        if (s.estado === "sem_confirmacao") sincronizarSemConfirmacao();
         setJanela(null);
         setFolha(null);
         setFimDoCartao(s.estado);
@@ -349,12 +349,13 @@ export function useConsultaDoPix({
 export function acoesDoPix({
   fonte,
   daCobranca: {
-    guardarCobranca, setPedidoPago, setFeito, setFimDoCartao, formaRef, semConfirmacaoRef, semConfirmacao, marcarSemConfirmacao, pagarEmCursoRef, mostrarFimDeAntes,
+    guardarCobranca, setPedidoPago, setFeito, setFimDoCartao, formaRef, semConfirmacao, sincronizarSemConfirmacao, pagarEmCursoRef, mostrarFimDeAntes,
     esperandoADeAntes, setEsperandoADeAntes, vezRef, pagandoRef, descarteRef,
   },
   daConta: { contaRef, desconectar },
   encerrarCobranca,
   avisar,
+  avisarConferindo,
   concluirCobranca,
   esquecerConfirmacao,
   setRecusas,
@@ -370,8 +371,10 @@ export function acoesDoPix({
   fonte: FonteDaTela;
   daConta: DaConta;
   encerrarCobranca: () => Promise<boolean>;
-  /** Um aviso que aparece em qualquer tela (o toast). */
+  /** Um aviso de alerta que aparece em qualquer tela (L6, L10). */
   avisar: (texto: string) => void;
+  /** "Conferindo o pagamento…" enquanto o Recomeçar espera o Pagar (L9). */
+  avisarConferindo: (ligado: boolean) => void;
   concluirCobranca: (s: Exclude<SituacaoDoPagamento, { estado: "aguardando" }>) => void;
   esquecerConfirmacao: () => void;
   /** O último total que apareceu numa tela, e se era com a conta do app: é o único que o Pagar pode cobrar. */
@@ -398,7 +401,7 @@ export function acoesDoPix({
       if (!r) return true;
       // O cartão perdido acabou sem confirmação: segue, mas com a frase da H303, nunca "nada foi cobrado" (B2 da re-revisão).
       if ("semConfirmacao" in r) {
-        marcarSemConfirmacao(true);
+        sincronizarSemConfirmacao();
         return true;
       }
       // O fim é do "Pagar" desta tela: a senha com o pedido de agora.
@@ -423,9 +426,16 @@ export function acoesDoPix({
   const sair = async (para: "cancelado" | "descanso") => {
     // Um "Pagar" ainda no caminho (B4 da re-revisão): espera ele acabar. Se a cobrança dele aparecer, ela é encerrada abaixo como
     // qualquer outra (o cartão perguntando à maquininha); se ficar sem resposta, o "Pagar" perdido é resolvido depois.
-    await pagarEmCursoRef.current;
+    // L9: enquanto espera, a tela diz que está conferindo. O cancelamento da cobrança que chegou tarde também conta (B2 a).
+    if (pagandoRef.current !== 0) avisarConferindo(true);
+    try {
+      await pagarEmCursoRef.current;
+      await descarteRef.current;
+    } finally {
+      avisarConferindo(false);
+    }
     if (!(await encerrarCobranca()) || !(await resolverOPerdido())) return;
-    const semConfirmacao = semConfirmacaoRef.current;
+    const semConfirmacao = sincronizarSemConfirmacao();
     desconectar("cancelar");
     zerarPedido();
     if (semConfirmacao && para === "cancelado") {
@@ -483,7 +493,7 @@ export function acoesDoPix({
         if (e instanceof CartaoSemConfirmacao) {
           setEsperandoADeAntes(false);
           setErro("");
-          marcarSemConfirmacao(true);
+          sincronizarSemConfirmacao();
           setFimDoCartao("sem_confirmacao");
           return setTela("cartaoFim");
         }

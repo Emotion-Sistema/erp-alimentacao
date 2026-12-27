@@ -64,6 +64,8 @@ export class ServidorImitado {
   cartao = false;
   /** A pessoa está pagando na maquininha: o cancelar não vale (409). */
   maquininhaSegura = false;
+  /** A maquininha não reconhece mais a cobrança: o cancelar a deixa "sem confirmação" (incerta). */
+  maquininhaEsquece = false;
   pedidos: { rota: string; corpo: Record<string, unknown> | null }[] = [];
   /** As batidas do totem ("estou vivo"), à parte dos outros pedidos. */
   batidas: { corpo: Record<string, unknown> | null }[] = [];
@@ -191,7 +193,7 @@ export class ServidorImitado {
       if (doCartao[2]) {
         if (c.estado === "pago") return erro(409, "O cartão já foi aprovado. O pedido vai para a cozinha.");
         if (c.estado === "aguardando" && this.maquininhaSegura) return erro(409, "A maquininha está terminando o pagamento e não deu para cancelar agora. Se ela cobrar, o valor volta sozinho.");
-        if (c.estado === "aguardando") c.estado = "cancelado";
+        if (c.estado === "aguardando") c.estado = this.maquininhaEsquece ? "sem_confirmacao" : "cancelado";
       }
       if (c.estado === "aguardando") return ok({ estado: "na_maquininha", valorCentavos: c.valor, venceEm: VENCE_EM });
       if (c.estado === "pago") return ok({ estado: "pago", pedidoId: 700 + c.id, senha: "048", pagoEm: QUANDO.noite, previsao: null });

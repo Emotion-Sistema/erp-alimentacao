@@ -94,6 +94,13 @@ export type Gaveta = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const NOME = "erp_totem_cobranca";
 const NOME_DA_CHAVE = "erp_totem_pagando";
 /**
+ * Quando começou o "Pagar" da chave guardada e de qual forma (L8 da revisão do PR 660): junto da chave, para o reinício com o
+ * "Pagar com cartão" a caminho não esquecer a chave na primeira busca (H305). Só a hora do aparelho e a forma.
+ */
+const NOME_DO_DESDE = "erp_totem_pagando_desde";
+/** O "Pagar" sem resposta: quando começou (relógio do aparelho) e a forma. */
+export type PagandoDesde = { em: number; forma: "pix" | "cartao" };
+/**
  * A marca de que o servidor já disse a este armazenamento qual é a última cobrança do totem (H277). Sem ela, o armazenamento é
  * novo, foi apagado (o modo quiosque pode apagar ao reiniciar) ou a pergunta ainda não teve resposta: a fonte pergunta ao servidor.
  * Com ela, o que está guardado vale (inclusive "nada": a senha já foi vista e esquecida, e não volta).
@@ -115,6 +122,7 @@ export function criarGaveta(gaveta: Gaveta | null) {
   let ilegivel = false;
   let atual: Guardada | null = ler();
   let pagando: string | null = lerChave();
+  let desde: PagandoDesde | null = lerDesde();
   // A marca NÃO é gravada aqui: só quando o servidor respondeu qual é a última cobrança (`marcar`, em fonte/servidor.ts; revisão do
   // PR 645, B1). Aberto sem rede e recarregado, o armazenamento continua "apagado" e a pergunta é feita de novo.
   const apagada = !temMarca() || ilegivel;
@@ -131,6 +139,14 @@ export function criarGaveta(gaveta: Gaveta | null) {
       return gaveta?.getItem(NOME_DA_MARCA) === "1";
     } catch {
       return false;
+    }
+  }
+  function lerDesde(): PagandoDesde | null {
+    try {
+      const d = JSON.parse(gaveta?.getItem(NOME_DO_DESDE) ?? "null") as Partial<PagandoDesde> | null;
+      return d && Number.isFinite(d.em) && (d.forma === "pix" || d.forma === "cartao") ? { em: d.em!, forma: d.forma } : null;
+    } catch {
+      return null;
     }
   }
   function lerChave(): string | null {
@@ -180,6 +196,15 @@ export function criarGaveta(gaveta: Gaveta | null) {
     guardarPagando(chave: string | null) {
       pagando = chave;
       gravar(NOME_DA_CHAVE, chave);
+      if (chave === null) this.guardarDesde(null);
+    },
+    /** Só com uma chave guardada; sem ela, nada. */
+    get desde(): PagandoDesde | null {
+      return pagando === null ? null : desde;
+    },
+    guardarDesde(d: PagandoDesde | null) {
+      desde = d;
+      gravar(NOME_DO_DESDE, d && JSON.stringify(d));
     },
   };
 }

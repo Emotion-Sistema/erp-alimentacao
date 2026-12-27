@@ -85,6 +85,10 @@ export function Totem() {
   const [acess, setAcess] = useState<Acessibilidade>(ACESS_DESLIGADA);
   const [janela, setJanela] = useState<Janela | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** Um aviso de alerta em qualquer tela (L6, L10), por mais tempo que o toast. */
+  const [alerta, setAlerta] = useState<string | null>(null);
+  /** "Conferindo o pagamento…" (L9). */
+  const [conferindo, setConferindo] = useState(false);
   const [erro, setErro] = useState("");
   const escala = useEscala(1080, 1920);
   const chave = useRef(0);
@@ -124,7 +128,8 @@ export function Totem() {
 
   const zerarPedido = useCallback(() => {
     vezRef.current += 1;
-    daCobranca.marcarSemConfirmacao(false);
+    fonte?.novoPedido();
+    daCobranca.sincronizarSemConfirmacao();
     totalVistoRef.current = null;
     esquecerOFimVisto();
     setEsperandoADeAntes(false);
@@ -203,6 +208,11 @@ export function Totem() {
     const t = window.setTimeout(() => setToast(null), 2_200);
     return () => window.clearTimeout(t);
   }, [toast]);
+  useEffect(() => {
+    if (!alerta) return;
+    const t = window.setTimeout(() => setAlerta(null), 6_000);
+    return () => window.clearTimeout(t);
+  }, [alerta]);
 
   const ir = useCallback(
     (t: Tela) => {
@@ -330,7 +340,7 @@ export function Totem() {
     fimDoCartao: daCobranca.fimDoCartao,
     formaDoFim: daCobranca.formaDoFim,
     semConfirmacaoNoPedido: daCobranca.semConfirmacao,
-    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, avisar: setToast, concluirCobranca, esquecerConfirmacao, setRecusas, totalVistoRef, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
+    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, avisar: setAlerta, avisarConferindo: setConferindo, concluirCobranca, esquecerConfirmacao, setRecusas, totalVistoRef, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
     pago: daCobranca.pago,
     pedidoPago: daCobranca.pedidoPago,
     feito: daCobranca.feito,
@@ -396,7 +406,19 @@ export function Totem() {
               if (await encerrarCobranca()) voltarAoDescanso("inatividade");
             }}
           />
-          {toast && (
+          {conferindo && (
+            <div className="toast" role="status">
+              <span className="giro" aria-hidden="true" />
+              Conferindo o pagamento…
+            </div>
+          )}
+          {!conferindo && alerta && (
+            <div className="toast toast--alerta" role="alert">
+              <Icone nome="alerta" traco={2.4} />
+              {alerta}
+            </div>
+          )}
+          {!conferindo && !alerta && toast && (
             <div className="toast" role="status">
               <Icone nome="check" traco={3} />
               {toast}

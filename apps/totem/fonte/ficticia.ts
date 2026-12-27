@@ -138,6 +138,8 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
   const agora = o.agora ?? (() => Date.now());
   const segundosAtePagar = o.segundosAtePagar ?? 9;
   const cobrancas = new Map<string, { criadaEm: number; cancelada: boolean; mesa: PedidoDoTotem["mesa"]; pago?: SituacaoDoPagamento }>();
+  /** Este pedido teve um cartão de exemplo "sem confirmação" (só zerar o pedido apaga). */
+  let semConfirmacao = false;
   /** Os pagamentos no cartão de exemplo (T5-2c). */
   const cartoes = new Map<string, { criadaEm: number; cancelada: boolean; mesa: PedidoDoTotem["mesa"]; pago?: SituacaoDoPagamento }>();
   /** Como o cartão de exemplo acabou (nulo: ainda na maquininha), pela opção do endereço e pelo relógio. */
@@ -362,6 +364,7 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       const c = cartoes.get(cobrancaId);
       const fim = fimDoCartao(cobrancaId);
       if (!c || fim === null) return { estado: "aguardando" };
+      if (fim === "sem_confirmacao") semConfirmacao = true;
       if (fim !== "pago") return { estado: fim };
       if (c.pago) return c.pago;
       senha += 1;
@@ -375,6 +378,11 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
         mesa: c.mesa,
       };
       return c.pago;
+    },
+
+    semConfirmacaoNoPedido: () => semConfirmacao,
+    novoPedido() {
+      semConfirmacao = false;
     },
 
     async cancelarCartao(cobrancaId: string): Promise<void> {

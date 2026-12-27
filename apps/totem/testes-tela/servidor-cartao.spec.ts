@@ -34,7 +34,8 @@ test.describe("Recomeçar depois do cartão sem resposta", () => {
     s.perderPagar = false;
     s.maquininhaSegura = true;
     await page.getByRole("button", { name: "Recomeçar" }).click();
-    await expect(page.locator(".totem").getByRole("alert")).toContainText("Não deu para conferir o pagamento agora");
+    await expect(page.locator(".totem .aviso--alerta")).toContainText("Não deu para conferir o pagamento agora");
+    await expect(page.locator(".toast--alerta")).toContainText("Não deu para conferir o pagamento agora");
     await expect(s.tela("Pedido cancelado")).toHaveCount(0);
     await expect(page.getByText(/Nada foi cobrado/)).toHaveCount(0);
     // Ela pagou na maquininha: o próximo toque mostra a senha.
@@ -145,6 +146,75 @@ test.describe("re-revisão do PR 660", () => {
     await expect(s.tela("Como você quer pagar?")).toHaveCount(0);
     await page.getByRole("button", { name: "Recomeçar" }).click();
     await expect(page.locator(".toast")).toContainText("Não deu para conferir o pagamento agora");
+    await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+  });
+});
+
+test.describe("3ª revisão do PR 660", () => {
+  test("B2 a): Cartão, '‹ Voltar' antes da resposta, e a maquininha deixa a cobrança sem confirmação: o Recomeçar dá a frase da H303", async ({ page }) => {
+    const s = new ServidorImitado(page);
+    s.cartao = true;
+    s.maquininhaEsquece = true;
+    await s.abrir();
+    await s.irAoPagamento();
+    let soltar!: () => void;
+    s.segurarChegada = new Promise((ok) => (soltar = ok));
+    await page.getByRole("button", { name: /^Cartão/ }).click();
+    await page.getByRole("button", { name: "‹ Voltar" }).click();
+    soltar();
+    await s.passar(2_000);
+    await expect.poll(() => s.cobrancas.map((c) => c.estado)).toEqual(["sem_confirmacao"]);
+    await page.getByRole("button", { name: "Recomeçar" }).click();
+    await expect(s.tela("Não conseguimos confirmar o pagamento")).toBeVisible();
+    await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+  });
+
+  test("B2 b): com a conta do app, o pedido mudado resolve o cartão perdido sem confirmação; o Recomeçar dá a frase da H303", async ({ page }) => {
+    const s = new ServidorImitado(page);
+    s.cartao = true;
+    await s.abrir();
+    await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+    await page.getByRole("button", { name: "Tenho o app" }).click();
+    s.conta = { primeiroNome: "Ana", pontos: 300, confirmada: false };
+    await s.passar(3_000);
+    await page.getByRole("alertdialog", { name: "Você é Ana?" }).getByRole("button", { name: "Sou eu", exact: true }).click();
+    await page.getByRole("button", { name: /^Levar/ }).first().click();
+    await page.locator(".produto", { hasText: "Cheddar" }).first().click();
+    await page.getByRole("button", { name: /^Adicionar · / }).click();
+    await page.getByRole("button", { name: /Ver pedido/ }).click();
+    await page.getByRole("button", { name: "Continuar" }).click();
+    await page.getByRole("button", { name: "Pular, só a senha" }).click();
+    s.perderPagar = true;
+    await page.getByRole("button", { name: /^Cartão/ }).click();
+    await expect(page.locator(".totem").getByRole("alert").first()).toContainText("Sem resposta agora");
+    s.perderPagar = false;
+    s.cobrancas[0]!.estado = "sem_confirmacao";
+    // Volta ao pedido e muda: a revisão solta os pontos e resolve o "Pagar" perdido (soltarOsPontos).
+    await page.getByRole("button", { name: "‹ Voltar" }).click();
+    await page.getByRole("button", { name: "‹ Voltar ao pedido" }).click();
+    await page.getByRole("button", { name: "Mais" }).first().click();
+    await expect.poll(() => s.chamadas("pagamento/procurar")).toBeGreaterThan(0);
+    await s.passar(2_000);
+    await page.getByRole("button", { name: "Recomeçar" }).click();
+    await expect(s.tela("Não conseguimos confirmar o pagamento")).toBeVisible();
+    await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+  });
+
+  test("L9 e L10: o Recomeçar com o Pagar a caminho diz 'Conferindo o pagamento…'; o 'não deu para conferir' vem com o alerta", async ({ page }) => {
+    const s = new ServidorImitado(page);
+    s.cartao = true;
+    s.maquininhaSegura = true;
+    await s.abrir();
+    await s.irAoPagamento();
+    s.perderPagar = true;
+    let soltar!: () => void;
+    s.segurarChegada = new Promise((ok) => (soltar = ok));
+    await page.getByRole("button", { name: /^Cartão/ }).click();
+    await page.getByRole("button", { name: "Recomeçar" }).click();
+    await expect(page.locator(".toast")).toContainText("Conferindo o pagamento…");
+    soltar();
+    await expect(page.locator(".toast--alerta")).toContainText("Não deu para conferir o pagamento agora");
+    await expect(page.locator(".toast--alerta svg")).toHaveCount(1);
     await expect(s.tela("Pedido cancelado")).toHaveCount(0);
   });
 });

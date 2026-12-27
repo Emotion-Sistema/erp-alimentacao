@@ -40,6 +40,7 @@ let app: Banco;
 let worker: Banco;
 let gerente: Ator;
 let prato: number;
+let carne: number;
 let cookie: string;
 let totemId: number;
 let fonte: ReturnType<typeof criarFonteDoServidor>;
@@ -135,7 +136,7 @@ beforeAll(async () => {
   gerente = await atorDoCargo(db, "gerente_geral");
   const cat = (await salvarCategoria(db, gerente, { nome: `Fonte cartão ${sufixo}` })).id;
   const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa fonte cartão ${sufixo}`, area: "cozinha" })).id;
-  const carne = (await salvarIngrediente(db, gerente, { nome: `Carne fonte cartão ${sufixo}`, unidadeBase: "g", area: "cozinha" })).id;
+  carne = (await salvarIngrediente(db, gerente, { nome: `Carne fonte cartão ${sufixo}`, unidadeBase: "g", area: "cozinha" })).id;
   await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "500", local: "em_uso", valorCentavos: 1000 }] });
   prato = (await salvarProduto(db, gerente, { nome: `Prato fonte cartão ${sufixo}`, categoriaId: cat, precoCentavos: 2500, precoDeliveryCentavos: 2900, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
   await salvarFicha(db, gerente, { tipo: "produto", produtoId: prato, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
@@ -646,5 +647,59 @@ describe("B4 (re-revisão do PR 660): Recomeçar com o 'Pagar com cartão' ainda
     expect(await fonte.resolverSemResposta()).toBeNull();
     expect(fonte.pendente()).toBe(false);
     expect(await cobrancas()).toEqual([]);
+  });
+});
+
+describe("3ª revisão do PR 660", () => {
+  const mudarPreco = (centavos: number) => salvarProduto(db, gerente, { id: prato, precoCentavos: centavos, precoDeliveryCentavos: 2900 });
+  it("B5: 409 por preço, depois Pix, depois Cartão, depois Recomeçar: nenhum fica preso na janela da chegada tardia", async () => {
+    try {
+      await mudarPreco(2400);
+      expect(await erroDe(fonte.pagarComCartao(novoPedido(), 2500))).toMatchObject({ status: 409 });
+      expect(aparelho.has("erp_totem_pagando_desde")).toBe(false);
+      const pix = await fonte.pagarComPix(novoPedido(), 2400);
+      await fonte.cancelar(pix.id);
+      const cartao = await fonte.pagarComCartao(novoPedido(), 2400);
+      await fonte.cancelarCartao(cartao.id);
+      expect(await fonte.resolverSemResposta()).toBeNull();
+    } finally {
+      await mudarPreco(2500);
+    }
+  });
+  it("B5: outro 409 sem cobrança gravada (sem estoque): o Recomeçar logo depois não fica preso", async () => {
+    // Um prato cujo ingrediente não tem estoque: o servidor recusa o Pagar (409) sem gravar nada.
+    const cat = (await salvarCategoria(db, gerente, { nome: `Sem estoque ${randomUUID().slice(0, 6)}` })).id;
+    const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa sem estoque ${randomUUID().slice(0, 6)}`, area: "cozinha" })).id;
+    const vazio = (await salvarIngrediente(db, gerente, { nome: `Sem estoque ${randomUUID().slice(0, 6)}`, unidadeBase: "g", area: "cozinha" })).id;
+    const semEstoque = (await salvarProduto(db, gerente, { nome: `Prato sem estoque ${randomUUID().slice(0, 6)}`, categoriaId: cat, precoCentavos: 2500, precoDeliveryCentavos: 2900, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
+    await salvarFicha(db, gerente, { tipo: "produto", produtoId: semEstoque, receita: { rende: "1", itens: [{ ingredienteId: vazio, quantidade: "1" }] } });
+    const p: PedidoDoTotem = { ...novoPedido(), itens: [{ produtoId: semEstoque, quantidade: 1, opcoes: [], sem: [], observacao: "" }] };
+    expect(await erroDe(fonte.pagarComCartao(p, 2500))).toMatchObject({ status: 409 });
+    expect(await cobrancas()).toEqual([]);
+    expect(await fonte.resolverSemResposta()).toBeNull();
+    expect(fonte.pendente()).toBe(false);
+  });
+  it("B2: o 'sem confirmação' fica na fonte, venha de onde vier (o cancelar da cobrança que chegou tarde); só o pedido novo apaga", async () => {
+    const c = await fonte.pagarComCartao(novoPedido(), 2500);
+    expect(fonte.semConfirmacaoNoPedido()).toBe(false);
+    maquininhaEsquece = true;
+    await fonte.cancelarCartao(c.id);
+    expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+    expect(await fonte.resolverSemResposta()).toBeNull();
+    expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+    fonte.novoPedido();
+    expect(fonte.semConfirmacaoNoPedido()).toBe(false);
+  });
+  it("L8: reiniciar com o 'Pagar com cartão' a caminho: a hora vai junto da chave, e a primeira busca não a apaga", async () => {
+    rede = "o pagar atrasa";
+    expect(await erroDe(fonte.pagarComCartao(novoPedido(), 2500))).toMatchObject({ codigo: "sem_resposta" });
+    rede = "boa";
+    reiniciar();
+    expect(await erroDe(fonte.resolverSemResposta())).toMatchObject({ codigo: "sem_resposta" });
+    await atrasado!();
+    expect((await cobrancas()).map((x) => x.estado)).toEqual(["aguardando"]);
+    expect(fonte.pendente()).toBe(true);
+    expect(await fonte.resolverSemResposta()).toBeNull();
+    expect((await cobrancas()).map((x) => x.estado)).toEqual(["falhou"]);
   });
 });

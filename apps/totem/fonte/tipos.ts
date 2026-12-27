@@ -373,6 +373,13 @@ export interface FonteDoTotem {
    */
   cancelarCartao(cobrancaId: string): Promise<void>;
   /**
+   * Este pedido teve um cartão "sem confirmação" (B2 da 3ª revisão do PR 660; num lugar só): a tela nunca diz "nada foi cobrado"
+   * sem mais nada (H303). A fonte marca sempre que a maquininha não confirma; só `novoPedido` apaga.
+   */
+  semConfirmacaoNoPedido(): boolean;
+  /** O pedido foi zerado (Recomeçar, cancelar, voltar ao descanso): apaga o "sem confirmação" do pedido de antes. */
+  novoPedido(): void;
+  /**
    * H25: avisa a equipe (o aviso vai ao atendente e ao supervisor da unidade). `tela`: onde o cliente está. "ja_chamado": já há
    * um chamado aberto deste totem (ou um de menos de 1 minuto); nada novo, a tela mostra "já chamamos".
    */
