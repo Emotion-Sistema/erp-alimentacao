@@ -7,6 +7,7 @@
 import { criarFonteFicticia, opcoesDoEndereco } from "./ficticia";
 import type { FonteDoPainel } from "./painel";
 import { criarFontePainelFicticia, opcoesDoPainelPeloEndereco } from "./painel-ficticio";
+import { criarFontePainelDoServidor } from "./painel-servidor";
 import { criarFonteDoServidor } from "./servidor";
 import type { RetomaCobranca } from "./retomada";
 import type { FonteDoTotem } from "./tipos";
@@ -21,7 +22,20 @@ export function escolherFonte(busca: string): FonteDaTela {
   return criarFonteFicticia(opcoesDoEndereco(busca));
 }
 
-/** Senha pronta (T4): painel de retirada e "Acompanhe pelo celular". Hoje: a FICTÍCIA; a real vem depois da T2a e da T2b. */
+/**
+ * A TV de retirada (painel). Pela mesma escolha de montagem do totem: com `NEXT_PUBLIC_TOTEM_FONTE=servidor` (ou `?fonte=servidor`
+ * na montagem de exemplo, para os testes de tela), a REAL (`painel-servidor.ts`: a fila da TV pareada, PR 5a do plano da senha,
+ * decisão 0077); senão, a FICTÍCIA.
+ */
 export function escolherFonteDoPainel(busca: string): FonteDoPainel {
+  if (process.env.NEXT_PUBLIC_TOTEM_FONTE === "servidor" || new URLSearchParams(busca).get("fonte") === "servidor") return criarFontePainelDoServidor();
+  return criarFontePainelFicticia(opcoesDoPainelPeloEndereco(busca));
+}
+
+/**
+ * "Acompanhe pelo celular" deste app (T4): sempre a FICTÍCIA. O acompanhamento de verdade é o link da loja
+ * (`/acompanhe/<segredo>`, decisão 0076); o QR do totem passa a apontar para ele no PR 8.
+ */
+export function escolherFonteDoAcompanhe(busca: string): FonteDoPainel {
   return criarFontePainelFicticia(opcoesDoPainelPeloEndereco(busca));
 }

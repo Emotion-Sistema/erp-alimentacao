@@ -1,0 +1,78 @@
+/**
+ * A fonte REAL da TV de retirada (ideia 28, "senha para todos", PR 5a; decisão 0077). A TV pareada (cookie `__Host-erp_tv`,
+ * que a página não lê) pergunta `GET /api/painel/fila` a cada `PAINEL_PERGUNTA_A_CADA_SEGUNDOS` (5 s) e traduz a resposta para
+ * o formato das telas do painel (`fonte/painel.ts`). A unidade vem da TV pareada (o servidor ignora o que o endereço disser).
+ *
+ * - A hora que vale é a do servidor (`lidoEm`): o relógio da TV pode estar errado. Os 5 minutos no Pronto o servidor já conta.
+ * - Nada de nome nem de mesa: a fila (`painel_fila`) não devolve nenhum dos dois (o nome por escolha e a mesa entram depois).
+ * - TV não pareada, revogada ou de outra unidade (401 ou 403): `TvDesligadaDoSistema`. A tela mostra "TV desligada do
+ *   sistema", sem dado interno, e o caminho para parear de novo. Sem rede, sem resposta ou erro do servidor: falha comum (a
+ *   tela mostra "sem conexão" e continua perguntando).
+ * - Só a TV usa: o "Acompanhe pelo celular" é o link da loja (decisão 0076), não esta fonte.
+ */
+import type { ErroNaResposta, FilaDoPainelNaResposta, PainelPareadoNaResposta } from "../servidor/formato";
+import { TvDesligadaDoSistema, type AcompanhamentoDaSenha, type FilaDoPainel, type FonteDoPainel, type SenhaNoPainel } from "./painel";
+
+/**
+ * De quanto em quanto tempo a TV pergunta: o `PAINEL_PERGUNTA_A_CADA_SEGUNDOS` do domínio (5 s), com o qual o limite da rota foi
+ * dimensionado (30 por minuto por TV). A fonte não importa o domínio (só tela); um teste confere que os dois batem.
+ */
+export const PAINEL_PERGUNTA_A_CADA_MS = 5_000;
+
+/** Quanto a TV espera a resposta da fila antes de desistir (e mostrar "sem conexão"). */
+const ESPERA_DA_FILA_MS = 10_000;
+
+type SenhaNaResposta = FilaDoPainelNaResposta["preparando"][number];
+
+const ORIGENS = new Set(["totem", "app", "balcao"]);
+
+/** Uma senha da resposta no formato das telas. O que vier fora do formato é deixado de fora (não derruba a TV). */
+function senhaNaTela(s: SenhaNaResposta): SenhaNoPainel | null {
+  if (!s || typeof s.senha !== "string" || !s.senha || (s.modo !== "aqui" && s.modo !== "levar") || !ORIGENS.has(s.origem)) return null;
+  const prontoEm = typeof s.prontoEm === "string" && !Number.isNaN(Date.parse(s.prontoEm)) ? s.prontoEm : null;
+  return { senha: s.senha, primeiroNome: null, prontoEm, modo: s.modo, mesa: null, origem: s.origem };
+}
+
+/** A resposta da fila no formato das telas. Sem a hora do servidor, a resposta não serve (falha comum). */
+export function filaNaTela(r: FilaDoPainelNaResposta): FilaDoPainel {
+  if (!r || typeof r.lidoEm !== "string" || Number.isNaN(Date.parse(r.lidoEm)) || !Array.isArray(r.preparando) || !Array.isArray(r.prontos))
+    throw new Error("Resposta da fila fora do formato.");
+  const lista = (l: SenhaNaResposta[]) => l.map(senhaNaTela).filter((s): s is SenhaNoPainel => s !== null);
+  return { preparando: lista(r.preparando), prontos: lista(r.prontos), lidoEm: r.lidoEm };
+}
+
+export function criarFontePainelDoServidor(buscar: typeof fetch = (...a) => fetch(...a)): FonteDoPainel {
+  return {
+    ficticia: false,
+    lerACadaMs: PAINEL_PERGUNTA_A_CADA_MS,
+    // A unidade é a da TV pareada: o número que a tela passa não vai ao servidor.
+    async filaDoPainel(): Promise<FilaDoPainel> {
+      const parar = new AbortController();
+      const t = setTimeout(() => parar.abort(), ESPERA_DA_FILA_MS);
+      try {
+        const r = await buscar("/api/painel/fila", { credentials: "same-origin", cache: "no-store", signal: parar.signal });
+        if (r.status === 401 || r.status === 403) throw new TvDesligadaDoSistema();
+        if (!r.ok) throw new Error(`A fila respondeu ${r.status}.`);
+        return filaNaTela((await r.json()) as FilaDoPainelNaResposta);
+      } finally {
+        clearTimeout(t);
+      }
+    },
+    async acompanharPedido(): Promise<AcompanhamentoDaSenha> {
+      throw new Error("O acompanhamento pelo celular é o link da loja (decisão 0076), não a TV.");
+    },
+  };
+}
+
+/** Pareia esta TV com o código que a gestão gerou (Configurações, Totens e TVs). O token fica só no cookie da TV. */
+export async function parearATv(codigo: string, buscar: typeof fetch = (...a) => fetch(...a)): Promise<{ nome: string }> {
+  let r: Response;
+  try {
+    r = await buscar("/api/painel/parear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ codigo }), credentials: "same-origin" });
+  } catch {
+    throw new Error("Sem conexão agora. Confira a internet da TV e tente de novo.");
+  }
+  const dados = (await r.json().catch(() => null)) as Partial<PainelPareadoNaResposta & ErroNaResposta> | null;
+  if (!r.ok || !dados || typeof dados.nome !== "string") throw new Error(dados?.mensagem ?? "Não deu para parear agora. Tente de novo.");
+  return { nome: dados.nome };
+}

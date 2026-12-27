@@ -138,3 +138,32 @@ Este PR cria só a **porta segura**. Ligar a tela à fonte real é o PR 5a.
 - `apps/totem/testes/painel-rotas.teste.ts`: o pareamento pela rota (cookie e recusas), a fila pela rota (401, 403, sem cache),
   o limite por TV (30 por minuto) e sem cookie por IP (60 por minuto, antes do banco), sem detalhe interno.
 - `apps/gestao/testes/matriz-api.teste.ts`: as 4 rotas novas, cada cargo.
+
+## Adendo: a TV ligada ao sistema (PR 5a do plano da senha, 26/12/2026)
+Branch `feat/tv-ligada`. **Sem migração**: a porta (0157) já tinha tudo o que a TV e a gestão precisam.
+
+- **A fonte real do painel** (`apps/totem/fonte/painel-servidor.ts`): `GET /api/painel/fila` a cada 5 s (o
+  `PAINEL_PERGUNTA_A_CADA_SEGUNDOS`, com o qual o limite da rota foi dimensionado; a fonte não importa o domínio e um teste
+  confere que os dois batem), a hora do servidor (`lidoEm`) no relógio do topo, e a tradução para as telas do painel sem nome
+  e sem mesa (a fila não devolve nenhum dos dois). Cartão fora do formato fica de fora (não derruba a TV). Escolhida pela
+  mesma regra de montagem do totem (`NEXT_PUBLIC_TOTEM_FONTE=servidor`, ou `?fonte=servidor` na montagem de exemplo). O PR
+  639 (`fonte/montagem.ts`) troca essa regra pela função dele; quem juntar por último leva a linha do painel para ela.
+- **"TV desligada do sistema"** (sem dado interno: nem o nome da TV, nem a mensagem do servidor): a resposta 401 (não
+  pareada, revogada, token inventado) e 403 (de outra unidade), e a falta de resposta do sistema por mais de 2 minutos. A
+  tela tira as senhas (nada de senha velha) e mostra o link "Parear esta TV" (`/painel/parear`).
+- **A tela de parear a TV** (`/painel/parear` no app do totem): o código de 10 caracteres (hífen, espaço e minúsculas
+  aceitos; o servidor confere), a mensagem do servidor na recusa, e o painel logo depois de parear.
+- **A gestão** (Configurações): a seção dos totens passa a se chamar **"Totens e TVs"**, com a tela nova **"TVs de senhas"**
+  (`tvs.gerenciar`; o mesmo molde da tela dos totens: lista com a situação na palavra, a gaveta "Parear TV" com o código
+  mostrado uma vez, "Gerar outro código" e "Revogar" com confirmação). As rotas são as do PR 4 (`/api/tvs`). Nenhuma aba nova
+  no menu: a tela de Configurações já está nele, e `ACOES_DAS_CONFIGURACOES` ganha `tvs.gerenciar` sozinha.
+
+### Hipóteses (para o "ok" do responsável)
+- **H6** Sem resposta do sistema por **2 minutos**, a TV deixa de mostrar as senhas e diz "TV desligada do sistema" (antes
+  disso, só o aviso "Sem conexão" no topo, com as senhas). Ela volta sozinha quando a conexão volta. Vale só na TV ligada ao
+  sistema (a de exemplo continua como era).
+- **H7** A TV não pareada ou revogada pergunta de novo **a cada minuto** (e não a cada 5 s): não enche o registro de recusas.
+- **H8** As TVs ficam em Configurações, na seção "Totens e TVs" (e não numa seção própria), porque são o mesmo tipo de
+  aparelho da casa, no mesmo app, cuidado pelas mesmas pessoas (H1).
+- **H9** O "Acompanhe pelo celular" do app do totem continua o de exemplo: o de verdade é o link da loja (decisão 0076); o QR
+  do totem passa a apontar para ele no PR 8.
