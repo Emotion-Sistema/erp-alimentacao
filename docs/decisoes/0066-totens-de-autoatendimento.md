@@ -981,6 +981,48 @@ o motivo; (2) a conta que sai leva junto o prêmio escolhido e a confirmação; 
 "Pagar" sem resposta acaba antes de o servidor dizer o saldo, para os pontos não ficarem presos; (5) estoque ocupado não gasta a confirmação do celular.
 
 
+## Adendo (26/12/2026): a senha do dia também no pedido do balcão (ideia 28, PR 1; H154 a H160, hipóteses do PR)
+Decisões D1 a D3 do plano `cerebro/frentes/plano-senha-para-todos.md`, **aprovadas pelo responsável em 26/12/2026** ("tudo
+ok"). Construído na branch `feat/senha-no-balcao` (migração **0155**), só banco e domínio, sem telas (as telas da gestão são o
+PR 2). Muda a H60 e a H130 ("o balcão não ganha"). O que entrou:
+- **O banco dá a senha** por um gatilho novo e adiado na rodada (`ultima_trava_senha_do_balcao`), quando ela vira 'enviada',
+  com o mesmo miolo (`pedido_senha_dar`, 0123): mesmo contador, mesma trava, mesma regra do dia. O totem e o app ficam com os
+  gatilhos de hoje (`loja_pagamento_senha_do_dia` e `pedido_conta_evento_senha_do_dia`); este não mexe neles.
+- **A leitura das senhas do dia para a TV** (`senhasDoDiaNoPainel`) passa a trazer o balcão, com a origem `balcao`.
+- A cozinha (o cartão "Senha 047") e o Histórico (a coluna Senha) já leem a tabela das senhas: passam a mostrar a do balcão
+  sem mudança de tela.
+
+Hipóteses do PR (dentro do que D1 a D3 aprovaram; para o "ok" do responsável):
+- **H154** A senha do balcão nasce no **primeiro envio à cozinha** (D1), na mesma transação do envio (a baixa pela ficha, os
+  tickets e a outbox, RC-01). O dia é o do envio, no fuso da unidade (como o totem e o app). Envio recusado (falta de saldo,
+  trava ocupada, liberação com senha errada) ou desfeito não gasta número; a venda sem saldo liberada pelo supervisor é um
+  envio de verdade e ganha a senha.
+- **H155** Ganham o **balcão** (comer aqui) e a **retirada** (para levar) lançados pela equipe, o atendente ou o caixa (canal
+  da loja, sem `loja_pedido`) (D2). A **mesa** e o **delivery** não ganham. O **iFood** não vira pedido neste sistema (só o
+  registro de quem retirou, 0109): nada muda nele.
+- **H156** **Uma senha por pedido** (D3): a 2ª rodada (mais um item) e a parte que fica para depois no envio por partes vão
+  à cozinha com a mesma senha; reenvio, reimpressão e cancelamento depois não geram outra nem devolvem a dada.
+- **H157** Só o pedido do balcão **aberto depois da 0155** ganha (como a L3 da 0147): o pedido aberto antes e enviado depois
+  não ganha senha atrasada. Cancelado antes do envio não chega a ganhar (nem na mesma transação do envio).
+- **H158** **A ordem das travas**: a trava do contador dura até o COMMIT, então continua a última da transação. O gatilho é
+  adiado e fica no mesmo evento dos outros três adiados da rodada, com o nome depois deles na ordem alfabética
+  (`loja_rodada_presente_confere`, `loja_rodada_so_com_pagamento`, `totem_rodada_sem_falta`, `ultima_trava_senha_do_balcao`);
+  os três de antes só leem, e depois do UPDATE da rodada o envio não grava nada com gatilho adiado. Um teste recusa gatilho
+  adiado novo que venha depois. **No totem e no app o nome não basta** (revisão do PR 624, B1): a ordem pelo nome só vale
+  dentro do mesmo evento, e na confirmação deles a rodada vira 'enviada' antes de a cobrança virar 'pago', então os adiados da
+  rodada rodam antes dos do Clube. Quem mantém o contador por último ali é a guarda "sem `loja_pedido`" do gatilho novo (ele
+  não toca no contador para o totem e o app), junto com essa ordem dos eventos. Sem a guarda, o totem com Clube pegaria o
+  contador antes do Clube e o app da mesma conta, o Clube antes do contador: impasse (40P01). Há teste com o totem da mesma
+  conta com pontos e teste de que a rodada enviada com a cobrança não paga não faz o contador andar. **Efeito**: com o contador preso por outra transação (um totem, um app ou outro balcão da
+  mesma unidade no COMMIT), o envio do balcão espera esse COMMIT no seu próprio COMMIT, com a trava do estoque já pega; a
+  medida do PR mostra o tamanho dessa espera. A mesa e o delivery continuam sem esperar.
+- **H159** O alerta do teto (H62) passa a falar da senha do dia em geral: "A senha do dia passou de 99.999 hoje. Os pedidos do
+  totem, do app e do balcão seguem para a cozinha sem senha...". O tipo do aviso continua `totem.senha_no_teto` (a chave de
+  um alerta por unidade e dia; nenhuma tela filtra por ele).
+- **H160** Na leitura para a TV, o balcão vem com a origem `balcao` (o símbolo do balcão do PR 5b) e o modo pelo tipo
+  ("aqui" no balcão, "levar" na retirada). O nome segue a regra do adendo abaixo (0156, D7): só o primeiro nome, e só com o
+  "sim" (`nome_na_tv`), marcado pelo atendente; sem o "sim", a TV não mostra o nome anotado.
+
 ## Adendo (26/12/2026): o "Combina com" nunca sugere sobremesa (decisão do responsável)
 Pedido do responsável: "Não recomendar complemento de sobremesas quando o cliente estiver fazendo pedido no app ou totem.
 Senão a pessoa vai querer na hora e pode dar confusão." No mesmo dia ele decidiu que a sobremesa só é pedida na hora de
