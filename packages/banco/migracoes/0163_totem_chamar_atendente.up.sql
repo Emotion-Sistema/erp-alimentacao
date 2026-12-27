@@ -13,6 +13,10 @@
 --   - "atendido": a gestão marca, com autor e horário do banco (RC-17), uma vez; o "sem resposta" é só do sistema (a função do
 --     totem; o gatilho recusa de qualquer outro papel). Nada se apaga.
 
+-- As chaves estrangeiras para totem, unidade e usuario pedem trava nessas tabelas (usadas pela venda): com uma transação parada na
+-- frente, desiste em 5 segundos em vez de segurar as vendas na fila.
+SET LOCAL lock_timeout = '5s';
+
 -- 1. Os chamados.
 CREATE TABLE totem_chamado (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

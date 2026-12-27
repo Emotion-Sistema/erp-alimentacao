@@ -1065,5 +1065,5 @@ na central de alertas. Nenhum canal novo.
   travado; o "sem resposta" só fecha o que ainda está aberto, senão "já chamamos"); "Resolver" só enquanto o aviso vale (depois, a
   frase "Este chamado do totem já venceu (o turno acabou)..."); "sem resposta" só pelo sistema (o gatilho recusa da gestão); o
   horário do aviso no fuso da unidade.
-- **H226** Os chamados ficam para sempre (tabela `totem_chamado`, só encerra uma vez; a volta da 0163 é recusada com dados). A gestão
+- **H226** Os chamados ficam para sempre (tabela `totem_chamado`, só encerra uma vez; a volta da 0163 é recusada com dados; ida e volta com `lock_timeout` de 5 s, como a 0149 e a 0152, para não segurar as vendas). A gestão
   lê e só marca o atendido; o papel do totem não lê nem grava a tabela nem os avisos; o worker e a loja não leem.

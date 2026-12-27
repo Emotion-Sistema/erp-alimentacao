@@ -5,6 +5,7 @@
  * o "atendido"; o worker e a loja não leem; a volta sem dados tira tudo; ida de novo; com um chamado gravado, a volta é
  * recusada (RC-17). Só dados fictícios.
  */
+import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
@@ -31,6 +32,18 @@ describe("migração 0163: chamar atendente pelo totem", () => {
 
     // 1. Ida, volta sem dados, ida de novo.
     await ida();
+    expect(await tabelas()).toEqual(["totem_chamado"]);
+    // Com uma venda parada segurando a linha da pessoa, a volta desiste em 5 segundos (lock_timeout) em vez de esperar para sempre.
+    const outra = new pg.Client({ connectionString: URL });
+    await outra.connect();
+    try {
+      await outra.query("BEGIN");
+      await outra.query("SELECT 1 FROM usuario WHERE id = $1 FOR KEY SHARE", [pessoa]);
+      await expect(reverterUltima(URL, calado)).rejects.toThrow(/lock timeout/);
+      await outra.query("ROLLBACK");
+    } finally {
+      await outra.end();
+    }
     expect(await tabelas()).toEqual(["totem_chamado"]);
     expect(await reverterUltima(URL, calado)).toBe("0163");
     expect(await tabelas()).toEqual([]);
