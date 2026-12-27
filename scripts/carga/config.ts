@@ -73,6 +73,13 @@ export const HIPOTESES = {
     porque:
       "Pico depois de um post no Instagram: ~60 páginas por minuto (1 por segundo). Pedidos de orçamento de empresa são raros (2 por hora); o limite do formulário (5 por minuto por endereço) é exercitado de propósito.",
   },
+  totem: {
+    totens: 2,
+    tvs: 1,
+    pedidosPorMinuto: 2,
+    porque:
+      "2 totens de autoatendimento e 1 TV de retirada (hipótese: a decisão 0066 não fixa o número). No pior minuto, uma pessoa por totem: ~1 min do toque ao Pix pago (20-60 s escolhendo, revisar, Pagar, 5-15 s até pagar no celular). Cada totem bate a cada 30 s e relê o cardápio a cada 2 min parado; a tela do Pix pergunta a situação a cada 2 s; a TV lê a fila a cada 5 s. Todos os totens e a TV saem pelo mesmo IP da loja.",
+  },
   disputa: {
     unidadesDoInsumo: 12,
     tentativasPorUnidade: 3,
@@ -91,8 +98,14 @@ export const SEGUNDOS = Math.max(20, Number(process.env.CARGA_SEGUNDOS ?? 90) ||
 /** Até quanto tempo o cenário espera o que ficou no meio (cozinha, entrega, caixa) terminar. */
 export const SEGUNDOS_PARA_ESCOAR = Math.max(10, Number(process.env.CARGA_ESCOAR ?? 75) || 75);
 
-/** Cenários: a, b, c, d, f (e = totem, desligado enquanto o PR 443 não estiver na main). */
+/** Cenários: a, b, c, d, e (totem), f. */
 export const CENARIOS = (process.env.CARGA_CENARIOS ?? "a,b,c,d,e,f").split(",").map((x) => x.trim());
+/**
+ * `CARGA_TOTEM_JUNTO=1`: o totem (e) roda AO MESMO TEMPO que cada um dos outros cenários, no mesmo nível, para ver se ele
+ * atrapalha os outros (as rotas do totem entram na tabela do cenário de cada um). Sem equipe própria: a cozinha do cenário
+ * que está rodando faz os pedidos dele.
+ */
+export const TOTEM_JUNTO = process.env.CARGA_TOTEM_JUNTO === "1";
 
 /** Senha dos usuários fictícios (a mesma da semente). */
 export const SENHA = "senha-de-teste-123";

@@ -22,9 +22,10 @@ O `rodar.sh`:
 1. apaga e recria o banco **próprio** `erp_carga_teste` (só aceita nomes `erp_carga..._teste`; nunca `erp` nem `erp_teste`)
    e cria os dados fictícios (`preparar.ts`): 7 produtos com ficha técnica, estoque de sobra, um insumo escasso zerado
    (o "molho especial"), um conjunto de 5 tablets por nível (Geral, Hambúrgueres, Pratos e grelhados, Elevador, Cafeteria),
-   atendentes, caixas com o caixa aberto, a loja online com Pix simulado, o QR de cada mesa e contas do Clube;
-2. faz o build de produção da gestão, da loja e do site (`CARGA_SEM_BUILD=1` pula, se já fez);
-3. sobe gestão **:3580**, loja **:3581**, site **:3582** (`next start`) e o worker, longe das portas do `pnpm dev`;
+   atendentes, caixas com o caixa aberto, a loja online com Pix simulado, o QR de cada mesa, contas do Clube e os totens e
+   as TVs de retirada pareados;
+2. faz o build de produção da gestão, da loja, do site e do totem (`CARGA_SEM_BUILD=1` pula, se já fez);
+3. sobe gestão **:3580**, loja **:3581**, site **:3582**, totem **:3583** (`next start`) e o worker, longe das portas do `pnpm dev`;
 4. roda os cenários (`carga.ts`) em cada nível e confere a consistência no banco depois de cada um;
 5. gera o relatório (`relatorio.ts`) e derruba só o que subiu (pelos PIDs).
 
@@ -43,6 +44,7 @@ O relatório da rodada que vale vai para `docs/portao3/carga-<data>.md`
 | `CARGA_ESCOAR` | `75` | Espera para a cozinha, a entrega e o caixa terminarem |
 | `CARGA_SAIDA` | `/tmp/erp-carga` | Pasta das saídas |
 | `CARGA_SEM_BUILD` | vazio | `1` pula o build |
+| `CARGA_TOTEM_JUNTO` | vazio | `1` roda o totem (e) junto com cada um dos outros cenários |
 
 As **hipóteses de volume** ficam em `config.ts` (`HIPOTESES`), com o porquê de cada uma. Quando o responsável trouxer os
 números reais (pico do almoço, pedidos por minuto, delivery da noite), troque lá e rode de novo.
@@ -60,9 +62,16 @@ números reais (pico do almoço, pedidos por minuto, delivery da noite), troque 
 - **(d) Site:** visitantes nas páginas principais, o formulário de orçamento (8 envios seguidos do mesmo endereço: o
   limite de 5 por minuto tem de barrar) e uma rajada de 330 páginas de um endereço só (o limite de 300 por minuto tem de
   dar 429).
-- **(e) Totem:** **desligado** enquanto o PR 443 (T2a, motor "pagar antes do preparo") não estiver na main: o app do totem
-  ainda usa a fonte fictícia, sem banco. Para ligar, troque a função `totem` em `cenarios.ts` pelo fluxo real
-  (pareamento, cardápio, Pagar com Pix simulado, senha do dia) e suba o app do totem na :3583 no `rodar.sh`.
+- **(e) Totem:** o fluxo real do totem (decisão 0066) e da TV de retirada (decisão 0077), no app do totem na :3583, pelo
+  papel `erp_totem`. 2 totens e 1 TV por nível, pareados no preparo (o gerente gera o código, o aparelho troca pelo token) e
+  um totem novo pareado pela rota `POST /api/totem/parear` no começo de cada nível. Uma pessoa de cada vez em cada totem:
+  cardápio, "Combina com" de cada item, revisar, Pagar com Pix simulado (às vezes toque duplo, com a mesma chave), a tela do
+  Pix perguntando a cada 2 s, o "banco" paga (aviso na rota pública da gestão, às vezes 3 vezes, ou perdido, que só a
+  conferência do worker acha), a senha do dia e o QR do Acompanhe; 5% desistem e cancelam. Cada totem bate a cada 30 s e
+  relê o cardápio a cada 2 min parado; a TV lê a fila a cada 5 s e o relatório conta as senhas que apareceram prontas. Todos
+  saem pelo mesmo IP da loja. A cozinha da equipe faz os pedidos.
+  Com `CARGA_TOTEM_JUNTO=1`, o (e) roda ao mesmo tempo que cada um dos outros cenários (sem equipe própria), para ver se
+  atrapalha: por exemplo `CARGA_CENARIOS=a,b,c,d,f CARGA_NIVEIS=5 CARGA_TOTEM_JUNTO=1`.
 - **(f) Disputa:** o insumo escasso recebe N unidades (metade em uso, metade guardada) e 3N pedidos do produto dele saem
   ao mesmo tempo pelo atendente, pelo celular da mesa e pela loja online. No máximo N vão para a cozinha; o resto recebe
   409 (nunca 500) e nada fica negativo. As comandas da disputa são fechadas no fim. O "Enviar" recusado com "Toque em
@@ -79,7 +88,9 @@ números reais (pico do almoço, pedidos por minuto, delivery da noite), troque 
 - a **consistência** (`conferir.ts`): `conferirEstoque` limpo; baixa de cada insumo = soma das fichas dos itens enviados;
   uma baixa por rodada; um ticket por tipo em cada rodada; outbox toda entregue; um Pago por pagamento; nenhum Pix a
   devolver; pontos do Clube uma vez; pedido fechado só com Pago e Entregue; nada negativo; deadlocks (pelo
-  `pg_stat_database` do banco de carga e pelo registro do PostgreSQL).
+  `pg_stat_database` do banco de carga e pelo registro do PostgreSQL); a senha do dia (uma por pedido pago do totem,
+  nenhuma repetida, o contador do dia sem buraco). Um cenário sem nenhuma requisição aparece como **não medido**, nunca
+  com ✅.
 
 ## Limites de requisições e os IPs fictícios
 
@@ -93,5 +104,6 @@ os do site (geral e do orçamento); os das rotas da loja e da mesa aparecem no r
 
 - A máquina da sessão na nuvem é dividida com outras obras: tempos absolutos saem pessimistas. Compare os níveis entre si
   e dê prioridade à consistência.
-- O pool de conexões é fixo no código (10 por processo do Next, 2 do worker): o teste mede, não muda.
+- As conexões por processo do Next são a fila geral (`ERP_BANCO_CONEXOES`, padrão 10) e a do envio (`ERP_BANCO_CONEXOES_ENVIO`,
+  padrão 4); o teste usa os padrões e mede, não muda.
 - Correção de gargalo encontrado aqui vai em PR próprio, um por correção.
