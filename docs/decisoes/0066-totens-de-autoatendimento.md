@@ -310,7 +310,8 @@ reservadas para os outros PRs do totem. O que entrou:
   totem (cerca de 2.900 por dia por totem) sem nenhum fato a contar. O que é fato fica para sempre: cada episódio "sem sinal"
   (`totem_sem_sinal`: o último sinal, quando a vigia viu, quando e como acabou; só é encerrado, uma vez; nada se apaga) e os
   alertas (`aviso`, só de inserção).
-- **Vigia do worker**: a cada minuto, só pela função `totem_sinal_vigiar` (o worker não lê nenhuma tabela do totem). Um
+- **Vigia do worker**: a cada minuto, só pela função `totem_sinal_vigiar` (o worker não lê nenhuma tabela do totem; desde a 0167,
+  só o número e o nome do totem, para o aviso do Pix pago sem confirmação, adendo H270 a H274). Um
   episódio aberto por totem (índice único): duas vigias juntas não mandam dois alertas. O alerta nasce na mesma transação do
   episódio. A batida depois do começo do episódio o encerra como "voltou", com o aviso; o totem revogado com episódio aberto
   tem o episódio encerrado como "revogado", sem aviso.
@@ -1257,6 +1258,85 @@ na central de alertas. Nenhum canal novo.
   horário do aviso no fuso da unidade.
 - **H226** Os chamados ficam para sempre (tabela `totem_chamado`, só encerra uma vez; a volta da 0163 é recusada com dados; ida e volta com `lock_timeout` de 5 s, como a 0149 e a 0152, para não segurar as vendas). A gestão
   lê e só marca o atendido; o papel do totem não lê nem grava a tabela nem os avisos; o worker e a loja não leem.
+
+## Adendo (27/12/2026): PR T5-2b, ligar a maquininha de cada totem pela gestão (H291 a H295, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-maquininha-gestao`, sem migração (as tabelas são as da 0161). Em **Configurações → Totens**, logo
+abaixo dos totens, entrou o bloco **"Maquininhas dos totens"**: para cada totem pareado, a maquininha ligada agora, quem ligou e quando,
+"Ligar maquininha" / "Trocar maquininha" (uma gaveta com o número), "Desligar" (pergunta antes) e o histórico de todas as ligações, com
+quem ligou, quem desligou e quando (nada se apaga). Rotas novas na gestão, em `rotas/aparelhos.ts`: `GET /api/totens/maquininhas`,
+`POST /api/totens/[id]/maquininha` e `POST /api/totens/[id]/maquininha/desligar`. Nada muda no totem (a tela do cartão é o T5-2c).
+
+Hipóteses (para o "ok" do responsável):
+- **H291** O número da maquininha é o identificador do terminal no **Mercado Pago Point**: o tipo do aparelho, dois sublinhados e o
+  número de série (ex.: `NEWLAND_N950__N950NCB123456789`; `docs/integracoes/mercado-pago-point-perguntas.md`). A gestão aceita
+  minúsculas e espaços nas pontas e guarda em maiúsculas; qualquer outro formato é recusado, com o exemplo. Se um dia vier outra
+  adquirente, a regra do formato muda junto com o adaptador dela.
+- **H292** Quem liga, troca e desliga a maquininha é **quem já gerencia os totens** (`totens.gerenciar`, H35: sócios, administrador e
+  programador), na própria unidade. Nenhuma ação nova.
+- **H293** O histórico mostra **todas** as ligações de cada totem, a mais recente primeiro, com quem ligou, quem desligou e quando.
+  Ligar outra maquininha desliga a anterior na mesma hora (as duas ficam no histórico).
+- **H294** Uma maquininha fica ligada a **um totem por vez**: ligar a mesma em outro totem é recusado ("já está ligada a outro totem.
+  Desligue lá primeiro"). Desligar (ou trocar) com um pagamento esperando nela é recusado.
+- **H295** Sem o pagamento com cartão ligado no servidor (sem `ERP_CARTAO_PRESENCIAL_PROVEDOR`), a seção mostra o histórico, mas
+  **não deixa ligar** e diz o porquê. O provedor é sempre o do servidor, nunca o que a tela manda.
+- **H296** **Revogar o totem desliga a maquininha dele na mesma hora** (mesma transação, com quem revogou como autor e o registro na
+  auditoria). Assim, ela pode ser ligada a outro totem, por exemplo ao parear um aparelho novo no lugar. Revogar com um pagamento aberto
+  na maquininha (o cliente pagando) é recusado, com a frase do porquê; terminado o pagamento, revoga.
+
+Revisão do PR 656 (27/12/2026), com as correções no mesmo PR:
+- **B1:** a H296 acima.
+- **M1:** duas pessoas ligando a mesma maquininha ao mesmo tempo dá "já está ligada a outro totem", nunca erro interno.
+- **M2:** a troca e o desligar com pagamento aberto são recusados pela conferência do domínio, que trava a ligação antes de
+  conferir, e não pela frase do gatilho. O gatilho da 0161 continua de defesa.
+- **M3:** teste do totem de outra unidade: não liga, não aparece na lista e não desliga.
+- **L1:** o texto do desligar diz o que o banco faz (pagamento aberto agora).
+- **L2:** o comentário marca a regra das letras como hipótese (H291).
+- **L3:** a tela marca a ligação feita com outro provedor.
+- **L5:** a gaveta tem o passo de revisar antes de ligar.
+- **Pendência (L4):** a homologação ainda não tem `ERP_CARTAO_PRESENCIAL_PROVEDOR`; o coordenador cuida.
+
+## Adendo (26/12/2026): o Pix do totem pago e ainda sem confirmação (H270 a H274, e H290, HIPÓTESES para o "ok")
+Item 2 da lista "Para o T3a, da faxina". Construído na branch `feat/totem-aviso-pago-sem-confirmacao` (migração **0167**), pelas regras
+de sempre. Enquanto o Pix do totem não é confirmado, o totem fica preso na tela do Pix, de propósito, para não cobrar duas vezes. Quando o
+banco JÁ disse que foi pago e a confirmação não terminou (deu erro e vai ser tentada de novo, ou ficou presa numa trava), o cliente fica
+esperando na frente do totem sem a equipe saber. O que entrou:
+- **O fato "o banco disse pago"** (`totem_pago_visto`, uma linha por cobrança, a primeira vez, com a hora do pagamento quando o banco a
+  deu), numa instrução curta e fora da transação da confirmação, sem travar a cobrança (sem chave estrangeira para ela, de propósito; o
+  gatilho confere que ela existe e é Pix do totem):
+  - pela **conferência do worker**, logo que o banco responde "paga", ANTES de tentar confirmar: se a confirmação ficar presa numa
+    trava (da cobrança ou do estoque), o fato já está lá. A marca "conferida" da conferência não espera mais a trava da cobrança: a
+    cobrança presa não segura a consulta;
+  - pelo **aviso autenticado do banco**, só quando a confirmação dá erro (ou os dados vêm inválidos). O caminho que confirma na hora
+    fica igual ao de antes (nenhuma escrita a mais: a 1ª versão gravava antes e atrasava o aviso na corrida com o worker).
+- **A vigia** (`avisarPagoSemConfirmacaoNoTotem`, no worker, num **ciclo próprio**, a cada 30 s: a conferência pode ficar presa numa
+  confirmação travada, e é aí que o aviso precisa sair): a cobrança que o banco disse paga há mais de 2 minutos e que ainda não ficou paga
+  nem foi para devolver vira UM aviso urgente, mesmo com dois workers e a conferência ao mesmo tempo (a linha do fato é travada e marcada
+  com o aviso na mesma transação). A confirmação em andamento é esperada até 2 s: se termina paga, nada de aviso; se continua presa, o
+  aviso sai. O erro de uma cobrança vai para o log e não segura as outras. Só o último dia de fatos é lido.
+- **O aviso some sozinho** (resolvido pelo sistema, na central de alertas e no sino) quando a cobrança fica **paga** ou vai para
+  **devolver**. Vencer ou cancelar NÃO resolve: o dinheiro pode estar pago e sem confirmação.
+- **Só aviso:** nada é liberado, confirmado nem cobrado por aqui. A cozinha só recebe o pedido pela confirmação de sempre.
+- **Sem `lock_timeout` na confirmação** (pensado e deixado de fora): a confirmação do pagamento espera a trava como sempre (plano G3,
+  `estoque-espera.ts`: nunca espera curta na confirmação). Com o fato gravado antes e a vigia em ciclo próprio, a confirmação presa já
+  gera o aviso; uma espera curta só trocaria a confirmação que termina por uma que tenta de novo a cada 30 s.
+- O worker passou a ler o número e o nome do totem (só essas duas colunas; nunca o token, o pareamento nem os códigos): o texto do aviso
+  traz o nome. O ensaio da homologação confere que são exatamente essas.
+
+Hipóteses (para o "ok" do responsável):
+- **H270** A equipe é avisada **2 minutos** depois de o banco dizer que o Pix foi pago sem a confirmação terminar.
+- **H271** O aviso vai ao **atendente e ao supervisor** da unidade do totem (quem fala com o cliente no salão); não ao caixa nem à
+  gerência (a gerência continua com os alertas de dinheiro de sempre, como o "Pix não conferido").
+- **H272** O texto: "Totem da entrada: o Pix foi pago às 14:03, mas o sistema ainda não confirmou. O cliente está esperando no totem.
+  Não cobre de novo: chame a gerência para conferir. Quando confirmar, o pedido vai sozinho para a cozinha." Sem a hora do pagamento
+  (o banco não informou): "o banco avisou às 14:05 que o Pix foi pago". Sem valor, sem nome do cliente, sem número do pedido.
+- **H273** O aviso some quando a cobrança fica paga ou vai para devolver; vencer ou cancelar não resolve. Se nada acontecer, ele vale 2
+  horas na caixa de quem ainda não o recebeu.
+- **H274** **Só o Pix.** O cartão presencial do totem (PR 633, migração 0161, adendo acima) já tem os avisos dele ("conferir" na maquininha,
+  maquininha sem resposta, sem confirmação, conflito), para a gerência. O "cliente diz que pagou" (um botão no totem) não existe hoje e
+  não foi criado.
+- **H290** (registrada na revisão do PR 643, sem mudança de código) Quando várias confirmações ficam presas pela mesma causa (a mesma
+  trava do estoque, por exemplo), só a **primeira** cobrança é avisada: a conferência do worker para nela, e as seguintes nem chegam a
+  ser consultadas. Um aviso já chama a equipe para o totem; quando a causa sai, a conferência segue e confirma as outras.
 
 ## Adendo (26/12/2026): PR T3b parte 2c, "repetir o último pedido" (H230 a H236, HIPÓTESES para o "ok")
 Construído na branch `feat/totem-repetir-ultimo` (migração **0160**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`

@@ -229,6 +229,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // "Chamar atendente" do totem (migração 0163, H25): vai aos cargos de atendimento da unidade (atendente e supervisor). Sem tela
   // de destino: a pessoa vai até o totem; "Resolver" marca o chamado como atendido (quem e quando).
   "totem.chamado": { icone: "pessoa", titulo: "Totem chamou", comoSai: "mao", destinos: [] },
+  // O Pix do totem que o banco disse pago e o sistema ainda não confirmou (decisão 0066, H270 a H274): vai ao atendente e ao
+  // supervisor da unidade. Some sozinho (o sistema resolve) quando a cobrança é confirmada ou vai para devolver.
+  "totem.pago_sem_confirmacao": { icone: "dinheiro", titulo: "Pix do totem sem confirmação", comoSai: "mao", destinos: [] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */
