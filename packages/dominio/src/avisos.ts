@@ -20,6 +20,7 @@ import { ALERTAS_COM_A_DIFERENCA, semValorDaDiferenca, semValorDaSangria } from 
 import { ErroDeRegra } from "./erros";
 import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { atenderChamadoNaTrx, CHAMADO_DO_TOTEM_VENCIDO, TIPO_DO_CHAMADO_DO_TOTEM } from "./totem-chamado";
 
 type Executor = Banco; // uma transação também serve
 
@@ -278,11 +279,14 @@ export const RESOLVIDO_EM = sql`(CASE
 
 /**
  * Alerta que o próprio sistema resolveu (revisão do PR 440, B3): o "Totem sem sinal" (o alerta e os lembretes) cujo episódio
- * acabou, porque o totem voltou ou foi revogado. Devolve quando o episódio acabou (ou nulo). O fato fica no episódio
+ * acabou, porque o totem voltou ou foi revogado. Devolve quando o episódio acabou (ou nulo). Também o "Chamar atendente" do
+ * totem (migração 0163) encerrado: atendido por alguém da equipe ou fechado como "sem resposta" pelo chamado seguinte. O fato fica no episódio
  * (totem_sem_sinal, gravado uma vez pela vigia; nada se apaga, RC-17); o autor é o sistema. Usa o apelido `a` para aviso.
  */
 export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 'totem.sem_sinal'
-  THEN (SELECT e.fim_em FROM totem_sem_sinal e WHERE e.id::text = a.dados->>'episodio') END)`;
+  THEN (SELECT e.fim_em FROM totem_sem_sinal e WHERE e.id::text = a.dados->>'episodio')
+  WHEN a.tipo = 'totem.chamado'
+  THEN (SELECT c.fim_em FROM totem_chamado c WHERE c.id = (a.dados->>'chamado')::bigint AND c.unidade_id = a.unidade_id) END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins
@@ -370,6 +374,13 @@ export async function resolverAviso(db: Banco, ator: Ator | null, avisoId: numbe
         como === "acao" ? "Este alerta só sai da lista quando a ação for feita (conferir, recontar ou responder)." : "Este alerta de dinheiro sai com \"Dar ciência\", com a justificativa.",
       );
     if (linha.resolvido_em) return;
+    // "Chamar atendente" do totem (migração 0163): resolver o aviso é marcar o chamado como atendido (quem e quando), se o
+    // cargo pode atender e o chamado ainda está aberto. O aviso aparece resolvido para todos que o receberam.
+    // Só enquanto o aviso vale (até o fim do turno em que nasceu): depois, ninguém marca "atendido" num chamado velho.
+    if (linha.tipo === TIPO_DO_CHAMADO_DO_TOTEM) {
+      if (linha.expira_em && linha.expira_em <= linha.agora) throw new ErroDeRegra("conflito", CHAMADO_DO_TOTEM_VENCIDO);
+      await atenderChamadoNaTrx(trx, ator, linha.dados ?? {});
+    }
     await sql`INSERT INTO aviso_resolucao (aviso_id, usuario_id, resolvido) VALUES (${String(avisoId)}, ${ator.usuarioId}, true)`.execute(trx);
     await sql`UPDATE aviso_destino SET visto_em = coalesce(visto_em, now()), resolvido_em = coalesce(resolvido_em, now())
       WHERE usuario_id = ${ator.usuarioId} AND aviso_id = ${String(avisoId)} AND resolvido_em IS NULL`.execute(trx);

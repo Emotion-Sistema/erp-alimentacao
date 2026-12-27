@@ -1224,6 +1224,40 @@ existiam: agora andam com o aparelho de verdade.
   (a mesma espera que já valia para o cardápio e o pagamento), para não encher a auditoria; reconhecido de novo, volta na batida
   seguinte.
 
+## Adendo (26/12/2026): "Chamar atendente" avisa a equipe de verdade (H220 a H226, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-chamar-atendente` (tarefa A5, migração **0163**), pelas regras de sempre. Antes, o botão só mostrava
+"Já avisamos a equipe" e a fonte real não mandava nada. Agora o toque vai ao servidor do totem (`POST /api/totem/chamar`, arquivo
+próprio `apps/totem/servidor/rotas-chamado.ts`: exigirTotem, origem conferida, corpo pequeno e limite por aparelho), que chama uma
+função estreita do banco (`totem_chamado_abrir`, SECURITY DEFINER, só do papel `erp_totem`, pelo resumo do token). A regra fica em
+`packages/dominio/src/totem-chamado.ts`. Usa os avisos que já existem (E05, decisão 0013): por cargo ativo, unidade e turno, no sino e
+na central de alertas. Nenhum canal novo.
+- **H220** O aviso vai para os **cargos de atendimento da unidade do totem: atendente e supervisor** (os mesmos do "Chamar o
+  atendente" da mesa), urgente, valendo até o fim do turno (aviso operacional). Tipo `totem.chamado`, título "Totem chamou".
+- **H221** **Um chamado aberto por totem.** Tocar de novo com o chamado aberto mostra **"A equipe já foi chamada"** ("Alguém já está
+  vindo até você. Seu pedido continua aqui.") e não manda outro aviso. Toques ao mesmo tempo dão um chamado só (trava por totem e
+  índice único no banco).
+- **H222** Chamado aberto há **5 minutos** sem ninguém marcar "atendido": o toque seguinte fecha esse como **"sem resposta"** (pelo
+  sistema) e abre outro, **com um aviso novo** (a equipe é lembrada). O aviso antigo aparece resolvido pelo sistema.
+- **H223** **No máximo um chamado novo por minuto por totem** (no banco), mesmo que o anterior já tenha sido atendido: dentro do
+  minuto, a tela mostra "A equipe já foi chamada". Na rota, além disso, **10 toques por minuto por aparelho** (e um fusível geral de
+  1.200 por minuto); passou disso, a tela diz "Não conseguimos avisar a equipe. Peça ajuda no caixa."
+- **H224** A tela do totem **não tem motivo para escolher** (o protótipo não tem). O aviso diz o **nome do totem, o horário e onde o
+  cliente está** (por exemplo "Totem 1: um cliente chamou o atendente às 14h05 (no pagamento)."). **Nenhum dado pessoal**: o totem não
+  sabe quem é o cliente (nem o nome para chamar, nem a conta do app vão no aviso).
+- **H225** **"Atendido" é o "Resolver" do aviso** no sino ou na central de alertas, por quem recebeu e pode atender (a ação
+  `pedidos.lancar`, a mesma do "atendido" da mesa; sem ação nova na matriz). Fica gravado **quem e quando** (hora do banco; RC-17),
+  uma vez. Para os outros que receberam, o aviso aparece resolvido, com o nome de quem atendeu. O "Desfazer" da central desfaz só a
+  resolução da pessoa; o chamado continua atendido (o fato não se apaga).
+- **Limites da rota:** o do aparelho fica no próprio arquivo, de propósito (`LIMITES_DO_CHAMADO` em `rotas-chamado.ts`: a regra das
+  rotas novas do totem é um arquivo por assunto, sem crescer o `LIMITES` de `rotas.ts`). O de quem chega **sem o cookie** do totem é
+  o MESMO das outras rotas (`limitarSemTotem`, exportado de `rotas.ts`, `LIMITES.semTotem`): um estranho não ganha outra cota por IP.
+- **Revisão (26/12/2026, sem bloqueio; pontos leves):** o toque e o "atendido" ao mesmo tempo não dão erro (o chamado aberto é lido
+  travado; o "sem resposta" só fecha o que ainda está aberto, senão "já chamamos"); "Resolver" só enquanto o aviso vale (depois, a
+  frase "Este chamado do totem já venceu (o turno acabou)..."); "sem resposta" só pelo sistema (o gatilho recusa da gestão); o
+  horário do aviso no fuso da unidade.
+- **H226** Os chamados ficam para sempre (tabela `totem_chamado`, só encerra uma vez; a volta da 0163 é recusada com dados; ida e volta com `lock_timeout` de 5 s, como a 0149 e a 0152, para não segurar as vendas). A gestão
+  lê e só marca o atendido; o papel do totem não lê nem grava a tabela nem os avisos; o worker e a loja não leem.
+
 ## Adendo (27/12/2026): A4, o "Combina com" com dados reais (H280 a H285, HIPÓTESES para o "ok")
 Branch `feat/totem-combina-real`, migração **0169**. A fonte real do totem devolvia uma lista vazia no "Combina com"; agora o
 servidor do totem responde com sugestões de verdade. Não existe cadastro de sugestões: a regra é automática e reversível.

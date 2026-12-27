@@ -334,8 +334,11 @@ export interface FonteDoTotem {
   situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento>;
   /** Cancelar o pedido (Recomeçar, Cancelar, inatividade). Com cobrança aberta, ela é cancelada. */
   cancelar(cobrancaId: string | null): Promise<void>;
-  /** H25: avisa a equipe. */
-  chamarAtendente(tela: string): Promise<void>;
+  /**
+   * H25: avisa a equipe (o aviso vai ao atendente e ao supervisor da unidade). `tela`: onde o cliente está. "ja_chamado": já há
+   * um chamado aberto deste totem (ou um de menos de 1 minuto); nada novo, a tela mostra "já chamamos".
+   */
+  chamarAtendente(tela: string): Promise<"chamado" | "ja_chamado">;
   /** "Tenho o app" (H11): um QR novo, que vale 2 minutos e uma vez só (o anterior deste totem deixa de valer). */
   qrDaConta(): Promise<QrDaConta>;
   /** Pergunta a situação: o QR ainda vale, a conta conectou (só primeiro nome e pontos, H15) ou nada ligado. */
