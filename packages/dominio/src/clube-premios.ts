@@ -28,7 +28,7 @@ import {
   type PremiosDaConta,
   type PresenteLigado,
 } from "./clube-premios-comum";
-import { calcularDisponibilidade } from "./disponibilidade";
+import { calcularDisponibilidade, premiosAlemDaRegraDas3 } from "./disponibilidade";
 import type { FormaDeReceber } from "./loja-online-comum";
 import { ErroDeRegra } from "./erros";
 import { calcularPrecoDoItem } from "./preco-do-item";
@@ -89,7 +89,7 @@ async function situacaoDosPremios(db: Banco, unidadeId: number, versoes: VersaoD
         ).rows.map((r) => r.id)
       : [],
   );
-  const disp = ids.length ? await calcularDisponibilidade(db, { unidadeId, canal: "delivery", produtoIds: [...noCardapio] }) : new Map();
+  const disp = ids.length ? await calcularDisponibilidade(db, { unidadeId, canal: "delivery", produtoIds: [...noCardapio], publico: true }) : new Map();
   const saida = new Map<number, { versao: VersaoDoPremio; valorCentavos: number | null; problema: string | null }>();
   for (const v of ativos) {
     if (!noCardapio.has(v.produtoId!)) {
@@ -152,6 +152,8 @@ export async function premiosDoPedido(
   pedidos: { premioId: number }[],
   unidadeId: number,
   receber: FormaDeReceber,
+  /** Os itens do carrinho: a regra das 3 soma o prêmio a eles (decisão 0066, adendo de 26/12/2026). */
+  itens: readonly { produtoId: number; quantidade: number }[] = [],
 ): Promise<{ linhas: PremioParaGravar[]; pontos: number; centavos: number; saldo: number | null; impedimentos: string[] }> {
   const vazio = { linhas: [], pontos: 0, centavos: 0, saldo: null, impedimentos: [] };
   if (!pedidos.length) return vazio;
@@ -176,6 +178,9 @@ export async function premiosDoPedido(
       produtoId: x.versao.produtoId!,
     };
   });
+  // A regra das 3: o prêmio é uma unidade a mais do produto, somada aos itens do carrinho.
+  const validos = linhas.flatMap((l, k) => (l.problema ? [] : [{ produtoId: l.produtoId, k }]));
+  for (const n of await premiosAlemDaRegraDas3(db, { unidadeId, canal: "delivery", itens, premios: validos })) linhas[validos[n]!.k]!.problema = PREMIO_ACABOU;
   if (linhas.some((l) => l.problema)) impedimentos.push("Tire do carrinho o prêmio que não está disponível.");
   const pontos = linhas.reduce((t, l) => t + (l.problema ? 0 : l.pontos), 0);
   const centavos = linhas.reduce((t, l) => t + (l.problema ? 0 : l.valorCentavos), 0);
