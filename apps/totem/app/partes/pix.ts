@@ -378,10 +378,13 @@ export function acoesDoPix({
    * Pago: a senha. Ainda esperando: volta para a tela dele. Sem resposta: fica, com o aviso. Verdadeiro: nada por resolver.
    */
   const resolverOPerdido = async (): Promise<boolean> => {
-    if (!fonte.retomar || !fonte.pendente?.()) return true;
+    if (!fonte.resolverSemResposta) return true;
     try {
-      const r = await fonte.retomar();
+      const r = await fonte.resolverSemResposta();
       if (!r) return true;
+      // O fim é do "Pagar" desta tela: a senha com o pedido de agora.
+      if (revisao) setPedidoPago(revisao);
+      setFeito({ modo: pedido.modo, nome: pedido.nome, talheres: pedido.talheres });
       if ("fim" in r) {
         concluirCobranca(r.fim);
         return false;

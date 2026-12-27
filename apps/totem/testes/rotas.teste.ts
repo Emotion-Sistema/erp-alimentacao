@@ -313,9 +313,10 @@ describe("o caminho inteiro pelas rotas", () => {
       const r = await api.procurar(req("pagamento/procurar", { metodo: "POST", corpo, token, origem }));
       return [r.status, await dados(r)];
     };
-    expect(await procurar({ chave }, t.token)).toEqual([200, { cobrancaId: cob.cobrancaId, forma: "pix" }]);
-    expect(await procurar({ chave }, outro.token)).toEqual([200, { cobrancaId: null, forma: null }]);
-    expect(await procurar({ chave: `totem-${randomUUID()}` }, t.token)).toEqual([200, { cobrancaId: null, forma: null }]);
+    expect(await procurar({ chave }, t.token)).toEqual([200, { cobrancaId: cob.cobrancaId, forma: "pix", modo: "aqui", venceEm: cob.venceEm }]);
+    const nada = { cobrancaId: null, forma: null, modo: null, venceEm: null };
+    expect(await procurar({ chave }, outro.token)).toEqual([200, nada]);
+    expect(await procurar({ chave: `totem-${randomUUID()}` }, t.token)).toEqual([200, nada]);
     for (const ruim of [{}, { chave: "curta" }, { chave: 1 }, { chave, mais: 1 }]) expect((await procurar(ruim, t.token))[0]).toBe(400);
     expect((await procurar({ chave }, t.token, "https://outro.site"))[0]).toBe(403);
     // Só lê: a cobrança continua como estava.

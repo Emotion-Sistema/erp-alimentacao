@@ -513,3 +513,18 @@ describe("H297 na partida de verdade (instrumentation.ts → instrumentation-nod
     }
   });
 });
+
+describe("B2 (revisão do PR 660): resolverSemResposta, antes de dizer 'nada foi cobrado'", () => {
+  it("cancelado na maquininha: nulo (nada cobrado é verdade); pago: o fim; a pessoa pagando nela: erro; sem Pagar perdido: nulo sem perguntar", async () => {
+    expect(await fonte.resolverSemResposta()).toBeNull();
+    expect(caminhos.filter((c) => c.includes("procurar"))).toEqual([]);
+    const a = await perderOCartao(novoPedido());
+    expect(await fonte.resolverSemResposta()).toBeNull();
+    expect((await cobrancas()).find((c) => c.id === a.id)!.estado).toBe("falhou");
+    const b = await perderOCartao(novoPedido());
+    await maquininha.chegarAoTerminal(b.txid!);
+    expect(await erroDe(fonte.resolverSemResposta())).toMatchObject({ codigo: "sem_resposta" });
+    await aprovarNaMaquininha(b.txid!);
+    expect(await fonte.resolverSemResposta()).toMatchObject({ fim: { estado: "pago", forma: "cartao" } });
+  });
+});

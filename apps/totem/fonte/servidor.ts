@@ -743,6 +743,16 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       naTela.guardar(null);
     },
 
+    async resolverSemResposta(): Promise<Retomada | null> {
+      if (naTela.pagando === null) return null;
+      const antes = naTela.atual;
+      await acertarSemResposta();
+      // Nada novo guardado: a de antes, se havia, continua com a retomada de sempre; a do "Pagar" acabou sem pagamento.
+      if (naTela.atual === null || naTela.atual === antes) return null;
+      const { tela, g } = await verGuardada();
+      return g && tela && (tela.estado === "pago" || tela.estado === "devolvido") ? { modo: g.modo, fim: tela } : null;
+    },
+
     async retomar({ soNaTela = false } = {}): Promise<Retomada | null> {
       await acharAUltima();
       if (!soNaTela) await acertarSemResposta();

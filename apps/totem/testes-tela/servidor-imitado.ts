@@ -6,7 +6,17 @@ import { QUANDO } from "./ajudas";
  * verdade no que a tela depende: a mesma chave devolve a mesma cobrança aberta e é recusada depois que ela acaba; cancelar
  * uma cobrança já paga é recusado. (As regras de verdade estão nos testes com o PostgreSQL.)
  */
-type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido"; noBanco: "aberta" | "paga"; valor: number; pontos: number; modo: "aqui" | "levar" };
+type Cobranca = {
+  id: number;
+  chave: string;
+  estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido" | "recusado" | "sem_confirmacao";
+  noBanco: "aberta" | "paga";
+  valor: number;
+  pontos: number;
+  modo: "aqui" | "levar";
+  /** T5-2c: o cartão na maquininha (sem ela, o Pix). */
+  forma?: "cartao";
+};
 const QR = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 const VENCE_EM = new Date(Date.parse(QUANDO.noite) + 15 * 60_000).toISOString();
 const pedidoDe = (corpo: Record<string, unknown>) => JSON.stringify([corpo.modo, corpo.itens, corpo.premios ?? []]);
@@ -48,6 +58,10 @@ export class ServidorImitado {
   /** Segura a resposta do próximo "Sou eu" até soltar (a resposta é a de quem tocou). */
   segurarSouEu: Promise<void> | null = null;
   cobrancas: Cobranca[] = [];
+  /** T5-2c: a maquininha ligada a este totem (o "Cartão" aparece no Pagar). */
+  cartao = false;
+  /** A pessoa está pagando na maquininha: o cancelar não vale (409). */
+  maquininhaSegura = false;
   pedidos: { rota: string; corpo: Record<string, unknown> | null }[] = [];
   /** As batidas do totem ("estou vivo"), à parte dos outros pedidos. */
   batidas: { corpo: Record<string, unknown> | null }[] = [];
@@ -115,7 +129,7 @@ export class ServidorImitado {
     if (this.revogado) return r.fulfill({ status: 401, json: { erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." } });
     if (this.foraDoAr) return erro(500, "Algo deu errado. Chame o atendente, por favor.");
     if (rota === "cardapio")
-      return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true }, itens: [this.item, ...this.extras], nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
+      return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true, cartao: this.cartao }, itens: [this.item, ...this.extras], nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
     if (rota.startsWith("combina/")) return this.combina === null ? erro(500, "Algo deu errado. Chame o atendente, por favor.") : ok({ ids: this.combina });
     if (rota === "revisar") {
       const e = this.errosDaRevisao.shift();
@@ -158,6 +172,29 @@ export class ServidorImitado {
       if (this.perderPagar) return r.abort();
       return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: VENCE_EM, qrImagem: QR });
     }
+    // O cartão na maquininha (T5-2c, rotas-cartao.ts), com as mesmas regras de chave e de total do Pix.
+    if (rota === "cartao/pagar") {
+      let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
+      const total = (corpo!.itens as { quantidade: number }[]).reduce((t, i) => t + i.quantidade * this.preco, 0);
+      if (!c && total !== corpo!.totalVistoCentavos) return erro(409, `O total mudou para R$ ${(total / 100).toFixed(2).replace(".", ",")}. Confira o pedido e toque em Pagar de novo.`);
+      if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: total, pontos: 0, modo: corpo!.modo === "aqui" ? "aqui" : "levar", forma: "cartao" }));
+      if (this.perderPagar) return r.abort();
+      return ok({ forma: "cartao_presencial", cobrancaId: c.id, pedidoId: 700 + c.id, valorCentavos: c.valor, situacao: { estado: "na_maquininha", valorCentavos: c.valor, venceEm: VENCE_EM } });
+    }
+    const doCartao = /^cartao\/(\d+)(\/cancelar)?$/.exec(rota);
+    if (doCartao) {
+      const c = this.cobrancas.find((x) => x.id === Number(doCartao[1]) && x.forma === "cartao");
+      if (!c) return r.fulfill({ status: 404, json: { erro: "nao_encontrado", mensagem: "Pagamento não encontrado." } });
+      if (doCartao[2]) {
+        if (c.estado === "pago") return erro(409, "O cartão já foi aprovado. O pedido vai para a cozinha.");
+        if (c.estado === "aguardando" && this.maquininhaSegura) return erro(409, "A maquininha está terminando o pagamento e não deu para cancelar agora. Se ela cobrar, o valor volta sozinho.");
+        if (c.estado === "aguardando") c.estado = "cancelado";
+      }
+      if (c.estado === "aguardando") return ok({ estado: "na_maquininha", valorCentavos: c.valor, venceEm: VENCE_EM });
+      if (c.estado === "pago") return ok({ estado: "pago", pedidoId: 700 + c.id, senha: "048", pagoEm: QUANDO.noite, previsao: null });
+      if (c.estado === "devolvido") return ok({ estado: "devolvido", pedidoId: 700 + c.id });
+      return ok({ estado: c.estado });
+    }
     // O "estou vivo" a cada 30 s (servidor/rotas-batimento.ts).
     if (rota === "batimento") return ok({ proximaEmSegundos: 30 });
     if (rota === "conta/confirmacao") {
@@ -194,15 +231,19 @@ export class ServidorImitado {
     if (rota === "ultima") {
       const ultima = this.cobrancas.at(-1);
       const c = this.cobrancas.findLast((x) => x.estado === "aguardando") ?? (ultima && (ultima.estado === "pago" || ultima.estado === "devolvido") ? ultima : undefined);
-      // A forma vem junto (T5-2c): este servidor imitado só tem Pix.
-      return ok(c ? { cobrancaId: c.id, modo: c.modo, venceEm: VENCE_EM, forma: "pix", bloqueio: null } : { cobrancaId: null, modo: null, venceEm: null, forma: null, bloqueio: null });
+      // A forma vem junto (T5-2c), e o cartão na maquininha com o bloqueio.
+      const forma = c?.forma ?? "pix";
+      const bloqueio = c?.forma === "cartao" && c.estado === "aguardando" ? "Há um pagamento no cartão em andamento neste totem: termine na maquininha ou chame o atendente." : null;
+      return ok(c ? { cobrancaId: c.id, modo: c.modo, venceEm: VENCE_EM, forma, bloqueio } : { cobrancaId: null, modo: null, venceEm: null, forma: null, bloqueio: null });
     }
     if (rota === "pagamento/procurar") {
-      const achada = this.cobrancas.find((x) => x.chave === corpo!.chave)?.id ?? null;
-      return ok({ cobrancaId: achada, forma: achada === null ? null : "pix" });
+      const achada = this.cobrancas.find((x) => x.chave === corpo!.chave);
+      return ok(achada ? { cobrancaId: achada.id, forma: achada.forma ?? "pix", modo: achada.modo, venceEm: VENCE_EM } : { cobrancaId: null, forma: null, modo: null, venceEm: null });
     }
     const [, id, acao] = /^pagamento\/(\d+)(\/cancelar)?$/.exec(rota)!;
     const c = this.cobrancas.find((x) => x.id === Number(id))!;
+    // As rotas do Pix não respondem pela cobrança do cartão (L2).
+    if (c.forma === "cartao") return r.fulfill({ status: 404, json: { erro: "nao_encontrado", mensagem: "Cobrança não encontrada." } });
     if (acao) {
       if (this.cancelarSemRede) return r.abort();
       if (c.noBanco === "paga") return erro(409, "O Pix deste pedido já foi pago: o pedido vai para a cozinha. Aguarde a confirmação na tela.");

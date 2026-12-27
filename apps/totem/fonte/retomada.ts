@@ -49,6 +49,12 @@ export interface RetomaCobranca {
    * mexe nele, porque alguém está com um pedido aberto e pode estar pagando agora. Sem resposta do servidor: erro.
    */
   retomar(o?: { soNaTela?: boolean }): Promise<Retomada | null>;
+  /**
+   * Só o "Pagar" desta tela que ficou sem resposta (B2 da revisão do PR 660): acha a cobrança pela chave e a cancela pela rota da
+   * forma (o cartão, perguntando à maquininha). Paga ou devolvida: o fim dela, para a tela mostrar. Cancelada (ou nenhuma): nulo,
+   * e aí "nada foi cobrado" é verdade. Ainda esperando ou sem resposta do servidor: erro. Não mexe na cobrança de antes.
+   */
+  resolverSemResposta(): Promise<Retomada | null>;
   /** Há cobrança guardada (ou um "Pagar" sem resposta) por resolver agora. O fim antigo não: espera calado o próximo Pagar. */
   pendente(): boolean;
   /** A senha ou a devolução já esteve na tela e saiu: esquece. Só a tela sabe disso; saber o fim não basta. */

@@ -55,6 +55,9 @@ test("aprovado: 'aproxime ou insira o cartão na maquininha ao lado' e só a fon
   await expect(page.getByRole("heading", { level: 1, name: "Pague no cartão" })).toBeVisible();
   await page.clock.fastForward(6_000);
   await expect(tela(page)).toHaveAttribute("data-tela", "pronto");
+  // L1 da revisão do PR 660: a senha diz como foi pago.
+  await expect(page.getByText("Pago no cartão")).toBeVisible();
+  await expect(page.getByText("Pago com Pix")).toHaveCount(0);
 });
 
 test("recusado: 'Nada foi cobrado', o pedido continua guardado e dá para tentar de novo ou pagar de outro jeito", async ({ page }) => {
