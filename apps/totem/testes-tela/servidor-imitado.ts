@@ -41,6 +41,8 @@ export class ServidorImitado {
   cancelarSemRede = false;
   /** As próximas perguntas da situação do pagamento que ficam sem resposta. */
   falhasDaSituacao = 0;
+  /** O QR do "Acompanhe" do pedido pago (decisão 0076): nulo, o servidor não dá link (sem chave, vencido). */
+  acompanheQr: string | null = null;
   /** O "pagar" chega e grava, mas a resposta se perde. */
   perderPagar = false;
   /** Segura a resposta do "pagar" até soltar. */
@@ -197,6 +199,9 @@ export class ServidorImitado {
       return ok(c ? { cobrancaId: c.id, modo: c.modo, venceEm: VENCE_EM } : { cobrancaId: null, modo: null, venceEm: null });
     }
     if (rota === "pagamento/procurar") return ok({ cobrancaId: this.cobrancas.find((x) => x.chave === corpo!.chave)?.id ?? null });
+    // O QR do "Acompanhe" (decisão 0076, adendo do totem): só da cobrança paga, como o servidor.
+    const acompanhe = /^pagamento\/(\d+)\/acompanhe$/.exec(rota);
+    if (acompanhe) return ok({ qrImagem: this.cobrancas.find((x) => x.id === Number(acompanhe[1]))?.estado === "pago" ? this.acompanheQr : null });
     const [, id, acao] = /^pagamento\/(\d+)(\/cancelar)?$/.exec(rota)!;
     const c = this.cobrancas.find((x) => x.id === Number(id))!;
     if (acao) {

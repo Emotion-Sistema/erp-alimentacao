@@ -85,7 +85,7 @@ services:
       # entregas saem sem código e só o caixa libera o Entregue.
       ERP_CHAVE_ENTREGA: ${ERP_CHAVE_ENTREGA:-}
       # O link do "Acompanhe" público (decisão 0076): a chave PRÓPRIA, só de quem DÁ o link (a gestão, no comprovante; o
-      # totem, no PR 8). A loja só confere o resumo do segredo e NÃO a recebe. Gerada pelo atualizar.sh em segredos/erp.env;
+      # totem, na tela final). A loja só confere o resumo do segredo e NÃO a recebe. Gerada pelo atualizar.sh em segredos/erp.env;
       # sem ela, o compose recusa a gestão (a mensagem diz qual falta).
       ERP_CHAVE_ACOMPANHE: ${ERP_CHAVE_ACOMPANHE:?}
       # Aviso no celular do motoboy (E29 parte 4, decisão 0073): só a chave PÚBLICA do Web Push (a mesma da loja; vai ao
@@ -180,6 +180,9 @@ services:
       ERP_TOTEM_UNIDADE: ${ERP_TOTEM_UNIDADE:-}
       # "Tenho o app" (PR T3b parte 2a): o QR leva o celular à página do totem na loja (<loja>/totem#<código>).
       ENDERECO_DA_LOJA: https://loja.${ERP_DOMINIO:?}
+      # O QR do "Acompanhe" na tela final (decisão 0076, adendo do totem, H1): a MESMA chave da gestão. Sozinha não abre link nenhum
+      # (o segredo sai também do sal do pedido, que o papel do totem só lê da própria cobrança paga). Sem ela, o compose recusa.
+      ERP_CHAVE_ACOMPANHE: ${ERP_CHAVE_ACOMPANHE:?}
     # Saúde do contêiner (docker ps mostra "healthy"); o atualizar.sh e o ensaio também conferem a página.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]

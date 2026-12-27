@@ -14,6 +14,7 @@ import { portaDoPagar, type CobrancaGuardada } from "./porta-do-pagar";
 import { criarGaveta, EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes, fimAntigo, gavetaDoNavegador, type FimDaCobranca, type Gaveta, type Guardada, type Retomada, type RetomaCobranca } from "./retomada";
 // O formato das respostas: SÓ os tipos, que somem na montagem (nada do servidor vai para o navegador).
 import type {
+  AcompanheNaResposta,
   BatimentoNaResposta,
   CancelamentoNaResposta,
   CardapioNaResposta,
@@ -210,6 +211,8 @@ export type OpcoesDaFonteDoServidor = {
 
 /** Sem resposta nesse tempo, conta como sem rede (o "Pagar" espera o banco gerar o Pix: alguns segundos). */
 const ESPERA_DA_RESPOSTA_MS = 20_000;
+/** O QR do "Acompanhe" não segura a senha na tela final: passou disso, a tela sai sem o cartão (decisão 0076, adendo do totem). */
+const ESPERA_DO_ACOMPANHE_MS = 3_000;
 
 /**
  * O servidor não reconhece o aparelho (revogado, sem parear): cada pergunta vira uma recusa registrada (a auditoria não se apaga).
@@ -426,6 +429,27 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     }
   }
 
+  /**
+   * O QR do "Acompanhe" do pedido pago (decisão 0076, adendo do totem): o servidor dá a imagem do link da loja, ou nada. Uma vez
+   * por cobrança (guardado nesta página); se demorar mais de 3 s ou falhar, a tela final sai sem o cartão (a senha não espera).
+   */
+  const acompanhes = new Map<string, Promise<string | null>>();
+  async function comOAcompanhe(cobrancaId: string, r: SituacaoDoPagamento): Promise<SituacaoDoPagamento> {
+    if (r.estado !== "pago" || r.antiga) return r;
+    let qr = acompanhes.get(cobrancaId);
+    if (!qr) {
+      qr = chamar<AcompanheNaResposta>(`pagamento/${encodeURIComponent(cobrancaId)}/acompanhe`).then(
+        (a) => a.qrImagem,
+        () => null,
+      );
+      acompanhes.set(cobrancaId, qr);
+      // Sem resposta, pergunta de novo da próxima vez (o link é sempre o mesmo).
+      void qr.then((x) => x === null && acompanhes.delete(cobrancaId));
+    }
+    const acompanharQr = await Promise.race([qr, new Promise<null>((ok) => setTimeout(() => ok(null), ESPERA_DO_ACOMPANHE_MS))]);
+    return acompanharQr ? { ...r, comprovante: { ...r.comprovante, acompanharQr } } : r;
+  }
+
   async function cardapioDoServidor(): Promise<CardapioNaResposta> {
     if (!ultimoCardapio || !aindaDentroDe(ultimoCardapio.em, 5_000)) ultimoCardapio = { em: agora(), dados: await chamar<CardapioNaResposta>("cardapio") };
     return ultimoCardapio.dados;
@@ -571,7 +595,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       const s = await perguntar(cobrancaId);
       const r = pagamentoNaTela(s);
       const g = naTela.atual;
-      if ((r.estado !== "pago" && r.estado !== "devolvido") || g?.cobrancaId !== cobrancaId || !fimAntigo(g, s)) return r;
+      if ((r.estado !== "pago" && r.estado !== "devolvido") || g?.cobrancaId !== cobrancaId || !fimAntigo(g, s)) return comOAcompanhe(cobrancaId, r);
       // A página ficou aberta, mas quem pagou já foi (como no retomar): a senha não aparece, e o próximo Pagar avisa.
       avisarNaPorta = g;
       return { ...r, antiga: true };
@@ -598,7 +622,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       if (s.estado === "aguardando")
         return s.qrImagem && s.venceEm ? { modo: g.modo, cobranca: { id: g.cobrancaId, valorCentavos: s.valorCentavos ?? 0, venceEm: noRelogioDaqui(s.venceEm), qrImagem: s.qrImagem } } : null;
       if (s.estado !== "pago" && s.estado !== "devolvido") return null;
-      if (!antiga) return { modo: g.modo, fim: pagamentoNaTela(s) as FimDaCobranca };
+      if (!antiga) return { modo: g.modo, fim: (await comOAcompanhe(g.cobrancaId, pagamentoNaTela(s))) as FimDaCobranca };
       // Quem pagou já foi: não mostra no descanso, mas não esquece (o próximo Pagar avisa antes de gerar outra).
       avisarNaPorta = g;
       return null;
