@@ -2,6 +2,18 @@
 
 Atualizado em: 27/12/2026
 
+**27/12, noite: Portão 3 FECHADO (vale sobre os itens abaixo)**
+- Parte 1 (segurança da área pública): feita; as 7 correções estão na `main` desde 26/12.
+- Parte 2 (carga): feita e PASSA (`docs/portao3/carga-2026-12-27.md`, PRs 673 e 674). G1, G3 e G4 resolvidos; nenhum 500,
+  nenhum deadlock, consistência sempre ok. Totem (hipótese 2 totens e 1 TV, até 5x): Pagar com p95 de 113 a 206 ms; com os outros
+  cenários, até 375 ms. A vigiar (não bloqueia): G2, leitura da mesa pelo QR no 5x, p95 de 2,3 a 2,6 s. Ressalva: em 27/12 a
+  máquina estava mais livre que em 25/12.
+- Parte 3 (ensaio com a equipe): DISPENSADO pelo responsável em 27/12 ("Não é possível fazer esse tipo de teste. Então já execute
+  como se tudo estivesse dado certo e finalize a parte"). O ensaio não aconteceu; o roteiro (PR 672) fica guardado. Risco aceito:
+  os primeiros dias de uso real fazem o papel do ensaio; recomendação: alguém da equipe acompanha o totem e a cozinha de perto.
+- Cartão no totem fora do Portão 3: "Em breve" na homologação; faltam L13 e L14 antes do cartão real (T5-2c parte 2).
+- Próximo: E23 Produção (no ar), só com a mensagem do responsável que comece com "Publique tudo". Resumo: `docs/portao3/README.md`.
+
 ## Faxina do código (chat próprio; terminada em 26/12/2026)
 - **Fase 2 terminada.** As 44 melhorias e os 16 defeitos aprovados estão na `main`; nada foi publicado em produção. Lista por item, decisões e lições no
   diário `diario/2026-12-26-faxina-fase-2.md`.

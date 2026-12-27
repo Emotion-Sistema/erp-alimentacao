@@ -79,3 +79,13 @@ Detalhes e ordem para retomar no bloco do topo de `00-estado-atual.md`.
   `docs/portao3/roteiro-do-ensaio.md` (totem já não é "dados de exemplo"; senha para todos; Mesa na TV); depois entregar o roteiro (3 a 4 h, 4 ou 5 pessoas).
 - Lição: o construtor rodou só os testes do arquivo e deixou passar 2 falhas vizinhas (Pix). Mudança no totem roda `pnpm teste:totem` e
   `pnpm teste apps/totem/testes` sem filtro.
+
+## Noite (27/12): Portão 3
+- Portão 3 FECHADO. Resumo em `docs/portao3/README.md`.
+- Parte 1 (segurança da área pública): feita; 7 correções na `main` desde 26/12.
+- Parte 2 (carga): feita e PASSA (`docs/portao3/carga-2026-12-27.md`, PRs 673 e 674). G1, G3 e G4 resolvidos; nenhum 500, nenhum deadlock,
+  consistência ok. Totem (2 totens e 1 TV, até 5x): Pagar p95 de 113 a 206 ms; com os outros cenários, até 375 ms. A vigiar: G2 (mesa pelo QR
+  no 5x, p95 de 2,3 a 2,6 s). Ressalva: máquina mais livre que em 25/12.
+- Parte 3 (ensaio com a equipe): DISPENSADO pelo responsável; não aconteceu. Roteiro (PR 672) guardado. Risco aceito: os primeiros dias de uso
+  real fazem o papel do ensaio; alguém da equipe acompanha o totem e a cozinha de perto.
+- Cartão no totem fora do Portão 3 ("Em breve"; faltam L13 e L14). Próximo: E23 Produção, só com "Publique tudo".
