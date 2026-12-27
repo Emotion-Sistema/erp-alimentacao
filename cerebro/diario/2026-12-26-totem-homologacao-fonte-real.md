@@ -11,4 +11,8 @@ Branch `feat/totem-homologacao-fonte-real`. Hipóteses H200 a H204 no adendo da 
 - **Testado na sessão:** `next build` do totem com `NEXT_PUBLIC_TOTEM_FONTE=servidor` (cabeçalho `servidor`; a página sem `?fonte=`
   chama `/api/totem/cardapio` e mostra "fora do ar" sem banco); testes de tela 1080 x 1920 (`servidor-pronto.spec.ts` novo, com
   sabotagem vermelha). **Não testado:** `docker build` e o `ensaio-local.sh` (proibidos na sessão; o CI roda).
-- **PR não aberto:** pedido do coordenador (faxina em `apps/totem`); antes de abrir, fazer merge da main.
+- **27/12, depois da faxina:** merge da main (sem rebase). Só o adendo da 0066 teve conflito (os dois no fim; ficaram os dois). O
+  `Pronto.tsx` não foi mexido pela faxina (as partes novas são de conta, desconto, pix, revisão, rede, inatividade e tempos).
+- **Lista "Para o T3a, da faxina"** (tabela no adendo H200-H204): 3, 4 e 5 garantidos com testes; **1 (quiosque/última cobrança no
+  servidor) e 2 (aviso de pago sem confirmação) faltam** e ficam para PRs próprios com revisor. Este PR liga a real só na homologação,
+  com o Pix do simulador.
