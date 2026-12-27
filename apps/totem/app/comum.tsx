@@ -110,7 +110,7 @@ export function AjudaNoCanto() {
   );
 }
 
-const PASSO: Partial<Record<Tela, number>> = { pedido: 0, nome: 1, confirmarMesa: 1, pagamento: 1, pix: 1 };
+const PASSO: Partial<Record<Tela, number>> = { pedido: 0, nome: 1, confirmarMesa: 1, pagamento: 1, pix: 1, cartao: 1 };
 
 /** Etapas: Pedido · Pagamento · Pronto (a atual em destaque, as feitas com ✓). */
 export function Etapas() {

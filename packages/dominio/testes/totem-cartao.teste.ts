@@ -43,6 +43,11 @@ import {
   pagarNoTotemPelo,
   ultimaCobrancaDoTotem,
   situacaoDoCartaoNoTotem,
+  situacaoNoTotem,
+  cancelarNoTotem,
+  CARTAO_EM_ANDAMENTO_NO_TOTEM,
+  CHAVE_COM_OUTRO_TOTAL,
+  PIX_ABERTO_NO_TOTEM,
   TerminalOcupado,
   TOTEM_COM_PAGAMENTO_ABERTO,
   conferirPagamentosOnline,
@@ -245,15 +250,107 @@ describe("o fluxo inteiro (H85, H86; RC-01)", () => {
     expect(await situacaoDoCartaoNoTotem(totemDb, totem, cob.cobrancaId)).toMatchObject({ estado: "pago", pedidoId: x.pedido, senha: expect.any(String) });
   });
 
-  it("a última cobrança do totem (PR 645, H275): a do cartão presencial não volta (a tela do cartão é da T5-2c); a do Pix, sim", async () => {
+  it("a última cobrança do totem (T5-2c, H298): a do cartão na maquininha volta com a forma e o bloqueio; a do Pix, sem bloqueio", async () => {
     const b = await base("10");
     const cob = await pagarCartao(corpo(b.prato, 1));
     expect(cob).toMatchObject({ situacao: { estado: "na_maquininha" } });
-    expect(await ultimaCobrancaDoTotem(totemDb, totem)).toEqual({ cobrancaId: null, modo: null, venceEm: null });
-    // Num totem sem maquininha, o Pix aberto volta (a regra de sempre).
+    expect(await ultimaCobrancaDoTotem(totemDb, totem)).toEqual({ cobrancaId: cob.cobrancaId, modo: "aqui", venceEm: expect.any(String), forma: "cartao", bloqueio: CARTAO_EM_ANDAMENTO_NO_TOTEM });
+    // Num totem sem maquininha, o Pix aberto volta (a regra de sempre), sem bloqueio.
     const outro = await novoTotem();
     const pix = await pagarNoTotem(totemDb, outro, corpo(b.prato, 1), pixDoTotem);
-    expect(await ultimaCobrancaDoTotem(totemDb, outro)).toMatchObject({ cobrancaId: pix.cobrancaId, modo: "aqui" });
+    expect(await ultimaCobrancaDoTotem(totemDb, outro)).toMatchObject({ cobrancaId: pix.cobrancaId, modo: "aqui", forma: "pix", bloqueio: null });
+    // O cartão aprovado: volta (a senha por mostrar), sem bloqueio. Cancelado: não volta.
+    const { aviso } = await maquininha.aprovar((await daCobranca(cob.cobrancaId)).txid);
+    await avisar(aviso);
+    expect(await ultimaCobrancaDoTotem(totemDb, totem)).toMatchObject({ cobrancaId: cob.cobrancaId, forma: "cartao", bloqueio: null });
+    const outra = await pagarCartao(corpo(b.prato, 1));
+    await cancelarCartaoNoTotem(totemDb, totem, outra.cobrancaId, cartaoDoTotem);
+    expect(await ultimaCobrancaDoTotem(totemDb, totem)).toEqual({ cobrancaId: null, modo: null, venceEm: null, forma: null, bloqueio: null });
+    await cancelarNoTotem(totemDb, outro, pix.cobrancaId, pixDoTotem);
+  });
+
+  it("(a) o Pix pago seguido do cartão aberto: a última é o cartão, com o bloqueio (o Pix antigo não volta)", async () => {
+    const b = await base("10");
+    const pix = await pagarNoTotem(totemDb, totem, corpo(b.prato, 1), pixDoTotem);
+    const txid = (await daCobranca(pix.cobrancaId)).txid;
+    await tratarAvisoPix(app, pixDoBanco, (await pixDoBanco.pagar(txid)).aviso);
+    expect(await ultimaCobrancaDoTotem(totemDb, totem)).toMatchObject({ cobrancaId: pix.cobrancaId, forma: "pix" });
+    const cob = await pagarCartao(corpo(b.prato, 1));
+    expect(await ultimaCobrancaDoTotem(totemDb, totem)).toMatchObject({ cobrancaId: cob.cobrancaId, forma: "cartao", bloqueio: CARTAO_EM_ANDAMENTO_NO_TOTEM });
+    await cancelarCartaoNoTotem(totemDb, totem, cob.cobrancaId, cartaoDoTotem);
+  });
+
+  it("(b) com o cartão na maquininha, o Pagar do Pix é recusado, sem gravar nada; acabado o cartão, o Pix sai", async () => {
+    const b = await base("10");
+    const cob = await pagarCartao(corpo(b.prato, 1));
+    const antes = await saldos(b);
+    const pedidos = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE totem_id = ${totem.id}`.execute(db)).rows[0]!.n;
+    const n0 = await pedidos();
+    // Outro carrinho (outra chave) e o mesmo carrinho com outra chave: os dois recusados, com a frase do bloqueio.
+    for (const c of [corpo(b.prato, 1), corpo(b.prato, 2)]) expect(await erroDe(pagarNoTotem(totemDb, totem, c, pixDoTotem))).toMatchObject({ codigo: "conflito", message: CARTAO_EM_ANDAMENTO_NO_TOTEM });
+    expect(await pedidos()).toBe(n0);
+    expect(await saldos(b)).toEqual(antes);
+    // O Pagar do cartão com o mesmo bloqueio vale (a regra da maquininha cancela a anterior antes, H83): não é recusado pelo bloqueio.
+    await cancelarCartaoNoTotem(totemDb, totem, cob.cobrancaId, cartaoDoTotem);
+    const pix = await pagarNoTotem(totemDb, totem, corpo(b.prato, 1), pixDoTotem);
+    expect(pix.cobrancaId).toBeGreaterThan(cob.cobrancaId);
+    await cancelarNoTotem(totemDb, totem, pix.cobrancaId, pixDoTotem);
+  });
+
+  it("(c) reinício com o cartão na maquininha: a última diz cartão, e só as rotas do cartão respondem por ela (L2: cada forma na sua)", async () => {
+    const b = await base("10");
+    const cob = await pagarCartao(corpo(b.prato, 1));
+    const u = await ultimaCobrancaDoTotem(totemDb, totem);
+    expect(u).toMatchObject({ cobrancaId: cob.cobrancaId, forma: "cartao" });
+    expect(await situacaoDoCartaoNoTotem(totemDb, totem, u.cobrancaId)).toMatchObject({ estado: "na_maquininha", valorCentavos: 2500 });
+    // As rotas do Pix não respondem pela cobrança do cartão: nem a situação (com o QR) nem o cancelar (que não pergunta à maquininha).
+    expect(await erroDe(situacaoNoTotem(totemDb, totem, cob.cobrancaId))).toMatchObject({ codigo: "nao_encontrado" });
+    expect(await erroDe(cancelarNoTotem(totemDb, totem, cob.cobrancaId, pixDoTotem))).toMatchObject({ codigo: "nao_encontrado" });
+    expect((await daCobranca(cob.cobrancaId)).estado).toBe("aguardando");
+    expect(await maquininha.consultarCobranca((await daCobranca(cob.cobrancaId)).txid)).toMatchObject({ situacao: "aguardando" });
+    // E as do cartão não respondem pela do Pix.
+    const outro = await novoTotem();
+    const pix = await pagarNoTotem(totemDb, outro, corpo(b.prato, 1), pixDoTotem);
+    expect(await erroDe(situacaoDoCartaoNoTotem(totemDb, outro, pix.cobrancaId))).toMatchObject({ codigo: "nao_encontrado" });
+    expect(await erroDe(cancelarCartaoNoTotem(totemDb, outro, pix.cobrancaId, cartaoDoTotem))).toMatchObject({ codigo: "nao_encontrado" });
+    // O cancelar do cartão pergunta à maquininha e cancela de verdade.
+    expect(await cancelarCartaoNoTotem(totemDb, totem, cob.cobrancaId, cartaoDoTotem)).toMatchObject({ estado: "cancelado" });
+    await cancelarNoTotem(totemDb, outro, pix.cobrancaId, pixDoTotem);
+  });
+
+  it("B3 (revisão do PR 660): a mesma chave com o preço trocado (R$ 25 → R$ 24) não devolve a cobrança de antes, no Pix e no cartão", async () => {
+    for (const forma of ["pix", "cartao"] as const) {
+      const b = await base("10");
+      const c = corpo(b.prato, 1);
+      const pagar = (x: Record<string, unknown>) => (forma === "pix" ? pagarNoTotem(totemDb, totem, x, pixDoTotem) : pagarCartao(x));
+      const antiga = await pagar(c);
+      expect(antiga.valorCentavos).toBe(2500);
+      await salvarProduto(db, gerente, { id: b.prato, precoCentavos: 2400, precoDeliveryCentavos: 2900 });
+      // A tela viu R$ 24,00 e tocou de novo com a MESMA chave: recusado, nada novo gravado, a de antes continua como estava.
+      expect(await erroDe(pagar({ ...c, totalVistoCentavos: 2400 }))).toMatchObject({ codigo: "conflito", message: CHAVE_COM_OUTRO_TOTAL });
+      expect((await daCobranca(antiga.cobrancaId)).estado).toBe("aguardando");
+      // A de antes cancelada pela rota da forma dela; o total novo com outra chave.
+      if (forma === "pix") await cancelarNoTotem(totemDb, totem, antiga.cobrancaId, pixDoTotem);
+      else await cancelarCartaoNoTotem(totemDb, totem, antiga.cobrancaId, cartaoDoTotem);
+      const nova = await pagar({ ...c, chave: `totem-${randomUUID()}`, totalVistoCentavos: 2400 });
+      expect(nova.valorCentavos).toBe(2400);
+      expect(nova.cobrancaId).not.toBe(antiga.cobrancaId);
+      if (forma === "pix") await cancelarNoTotem(totemDb, totem, nova.cobrancaId, pixDoTotem);
+      else await cancelarCartaoNoTotem(totemDb, totem, nova.cobrancaId, cartaoDoTotem);
+    }
+  });
+
+  it("L4 (revisão do PR 660): com um Pix aberto no totem, o cartão é recusado sem gravar nada; e o contrário (H298)", async () => {
+    const b = await base("10");
+    const pix = await pagarNoTotem(totemDb, totem, corpo(b.prato, 1), pixDoTotem);
+    expect(await erroDe(pagarCartao(corpo(b.prato, 2)))).toMatchObject({ codigo: "conflito", message: PIX_ABERTO_NO_TOTEM });
+    const n = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE totem_id = ${totem.id}`.execute(db)).rows[0]!.n;
+    expect(await n()).toBe(1);
+    await cancelarNoTotem(totemDb, totem, pix.cobrancaId, pixDoTotem);
+    const cob = await pagarCartao(corpo(b.prato, 2));
+    expect(await erroDe(pagarNoTotem(totemDb, totem, corpo(b.prato, 1), pixDoTotem))).toMatchObject({ codigo: "conflito", message: CARTAO_EM_ANDAMENTO_NO_TOTEM });
+    expect(await n()).toBe(2);
+    await cancelarCartaoNoTotem(totemDb, totem, cob.cobrancaId, cartaoDoTotem);
   });
 
   it("toque duplo (em sequência e ao mesmo tempo): a mesma cobrança, que continua na maquininha (o Pagar repetido não cancela a própria)", async () => {

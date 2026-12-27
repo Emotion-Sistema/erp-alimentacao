@@ -17,6 +17,7 @@ import {
   acharCobrancaDoTotem,
   cancelarNoTotem,
   cardapioDoTotem,
+  cartaoNoTotem,
   confirmarContaNoTotem,
   desconectarContaDoTotem,
   enderecoDoQrDaConta,
@@ -39,6 +40,7 @@ import {
   type TotemNoServidor,
 } from "@erp/dominio";
 import { bancoDoTotem } from "./banco";
+import { provedorDoCartao } from "./cartao";
 import type {
   CancelamentoNaResposta,
   CardapioNaResposta,
@@ -234,12 +236,13 @@ export async function filaDoPainel(req: Request): Promise<Response> {
  */
 const jsonComHora = <Formato extends ComHora = never>(dados: NoInfer<SemHora<Formato>>) => json<SemHora<Formato> & ComHora>({ ...dados, agora: new Date().toISOString() });
 
-/** GET /api/totem/cardapio: o cardápio da loja que vende no totem, com a situação da loja e se há Pix. */
+/** GET /api/totem/cardapio: o cardápio da loja que vende no totem, com a situação da loja, se há Pix e se há cartão (T5-2c, H299). */
 export async function cardapio(req: Request): Promise<Response> {
   try {
     const db = banco();
     const totem = await doTotem(req, db, "cardapio");
-    return jsonComHora<CardapioNaResposta>(await cardapioDoTotem(db, totem, { pix: obterPix(db) }));
+    const cartao = (await cartaoNoTotem(db, totem, provedorDoCartao(db))).disponivel;
+    return jsonComHora<CardapioNaResposta>(await cardapioDoTotem(db, totem, { pix: obterPix(db), cartao }));
   } catch (e) {
     return respostaDeErro(e);
   }

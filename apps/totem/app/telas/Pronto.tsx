@@ -16,7 +16,7 @@ import { horaCurta, nomeDoLugar } from "../senha-pronta";
  * imagem (nulo = nada, nunca o desenho de exemplo). A fonte fictícia continua mostrando tudo, com os QR de exemplo.
  */
 export function TelaPronto() {
-  const { pago, pedidoPago, feito, avisar, ir, fonte } = useTotem();
+  const { pago, pedidoPago, feito, avisar, ir, fonte, formaDoFim } = useTotem();
   if (!pago || !feito) return null;
   const { modo, nome, talheres } = feito;
   const semente = Number(pago.senha) || 47;
@@ -56,7 +56,7 @@ export function TelaPronto() {
             talheres={talheres}
             extra={
               <div className="pago-com">
-                <span>Pago com Pix</span>
+                <span>{formaDoFim === "cartao" ? "Pago no cartão" : "Pago com Pix"}</span>
                 <span>{horaCurta(pago.pagoEm)}</span>
               </div>
             }

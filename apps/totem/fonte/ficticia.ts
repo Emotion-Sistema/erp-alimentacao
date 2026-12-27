@@ -15,6 +15,9 @@
  * `celularsai` (a pessoa toca "Desconectar" no celular 20 s depois de conectar) e `qrperdido` (o celular conecta, mas a tela
  * não fica sabendo: para ver o totem assumir a conta quando pede outro QR, B4 da revisão do PR 442) e `soueulento` (o "Sou eu"
  * demora 5 s para responder).
+ * O cartão na maquininha (T5-2c): `cartao` mostra o "Cartão" no Pagar e a maquininha de exemplo aprova 9 segundos depois;
+ * `cartaorecusa` (recusa), `cartaoincerto` (não confirma nem nega: "sem confirmação") e `cartaosegura` (o Cancelar não vale,
+ * como a maquininha com o cliente pagando nela). Os três também mostram o "Cartão". Sem nenhum deles, só o Pix (H10).
  * O desconto e a troca (PR T3b parte 2b): com a conta de exemplo confirmada e do Clube, o desconto do Clube (5% no app) e um
  * prêmio de exemplo ("Café coado do Clube", 100 pontos). "Confirmar no celular" mostra os números 47, e o celular de exemplo
  * "confirma" sozinho 6 segundos depois (como o QR).
@@ -38,6 +41,7 @@ import type {
   ConfirmacaoNoTotem,
   EstadoDaConfirmacao,
   ContaNoTotem,
+  CobrancaNoCartao,
   CobrancaPix,
   Descanso,
   FonteDoTotem,
@@ -76,6 +80,8 @@ export type OpcoesDaFonteFicticia = {
   celularSai?: boolean;
   qrPerdido?: boolean;
   souEuLento?: boolean;
+  /** T5-2c: a maquininha de exemplo (sem ela, o totem só tem o Pix). */
+  cartao?: "aprova" | "recusa" | "incerto" | "segura" | null;
   /** Segundos até o QR de exemplo "conectar". */
   segundosAteConectar?: number;
   /** Relógio (os testes de tela controlam o do navegador). */
@@ -102,10 +108,13 @@ export function opcoesDoEndereco(busca: string): OpcoesDaFonteFicticia {
     celularSai: simular.has("celularsai"),
     qrPerdido: simular.has("qrperdido"),
     souEuLento: simular.has("soueulento"),
+    cartao: simular.has("cartaorecusa") ? "recusa" : simular.has("cartaoincerto") ? "incerto" : simular.has("cartaosegura") ? "segura" : simular.has("cartao") ? "aprova" : null,
   };
 }
 
 const QUINZE_MIN_MS = 15 * 60 * 1000;
+/** H245: a maquininha espera o cartão por 3 minutos (o prazo do banco, na fonte real). */
+const TRES_MIN_MS = 3 * 60 * 1000;
 /** H11: o QR da conta vale 2 minutos. */
 const QR_VALE_MS = 2 * 60 * 1000;
 const CELULAR_SAI_MS = 20_000;
@@ -129,6 +138,20 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
   const agora = o.agora ?? (() => Date.now());
   const segundosAtePagar = o.segundosAtePagar ?? 9;
   const cobrancas = new Map<string, { criadaEm: number; cancelada: boolean; mesa: PedidoDoTotem["mesa"]; pago?: SituacaoDoPagamento }>();
+  /** Este pedido teve um cartão de exemplo "sem confirmação" (só zerar o pedido apaga). */
+  let semConfirmacao = false;
+  /** Os pagamentos no cartão de exemplo (T5-2c). */
+  const cartoes = new Map<string, { criadaEm: number; cancelada: boolean; mesa: PedidoDoTotem["mesa"]; pago?: SituacaoDoPagamento }>();
+  /** Como o cartão de exemplo acabou (nulo: ainda na maquininha), pela opção do endereço e pelo relógio. */
+  const fimDoCartao = (id: string): "pago" | "vencido" | "recusado" | "sem_confirmacao" | null => {
+    const c = cartoes.get(id);
+    if (!c || c.cancelada) return "vencido";
+    if (c.pago) return "pago";
+    const passou = agora() - c.criadaEm;
+    if (o.cartao === "segura") return passou >= TRES_MIN_MS ? "vencido" : null;
+    if (passou < segundosAtePagar * 1000) return null;
+    return o.cartao === "recusa" ? "recusado" : o.cartao === "incerto" ? "sem_confirmacao" : "pago";
+  };
   const mesas: MesaDoTotem[] = o.semMesas ? [] : MESAS_FICTICIAS.map((m) => ({ ...m }));
   const temBancada = !o.semMesas;
   const lugarExiste = (l: PedidoDoTotem["mesa"]) => (l === "bancada" ? temBancada : mesas.some((m) => m.numero === l));
@@ -233,7 +256,7 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
     ficticia: true,
 
     async situacao(): Promise<SituacaoDoTotem> {
-      return { noAr: !o.semRede, turno: turnoAgora(), cozinhaCheia: !!o.cozinhaCheia, previsao: previsao(), formasDePagar: ["pix"] };
+      return { noAr: !o.semRede, turno: turnoAgora(), cozinhaCheia: !!o.cozinhaCheia, previsao: previsao(), formasDePagar: o.cartao ? ["pix", "cartao"] : ["pix"] };
     },
 
     async descanso(turno: Turno): Promise<Descanso> {
@@ -278,6 +301,8 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
     },
 
     async pagarComPix(pedido: PedidoDoTotem, totalVistoCentavos: number): Promise<CobrancaPix> {
+      // Como o servidor (H298): com um cartão ainda na maquininha, o Pix não sai.
+      if ([...cartoes.keys()].some((id) => fimDoCartao(id) === null)) throw new Error("Há um pagamento no cartão em andamento neste totem: termine na maquininha ou chame o atendente.");
       const r = revisarAgora(pedido);
       if (!r.podePagar) throw new Error("Pedido vazio ou com item fora de venda.");
       if (r.totalCentavos !== totalVistoCentavos) throw new Error("O total mudou. Confira o pedido de novo.");
@@ -318,6 +343,54 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
     async cancelar(cobrancaId: string | null): Promise<void> {
       const c = cobrancaId ? cobrancas.get(cobrancaId) : undefined;
       if (c) c.cancelada = true;
+    },
+
+    async pagarComCartao(pedido: PedidoDoTotem, totalVistoCentavos: number): Promise<CobrancaNoCartao> {
+      if (!o.cartao) throw new Error("O cartão não está disponível neste totem agora. Pague com Pix ou no caixa.");
+      const r = revisarAgora(pedido);
+      if (!r.podePagar) throw new Error("Pedido vazio ou com item fora de venda.");
+      if (r.totalCentavos !== totalVistoCentavos) throw new Error("O total mudou. Confira o pedido de novo.");
+      const mesa = pedido.modo === "aqui" ? pedido.mesa : null;
+      const temLugares = mesas.length > 0 || temBancada;
+      if (pedido.modo === "aqui" && temLugares && !lugarExiste(mesa)) throw new Error("Escolha a sua mesa de novo.");
+      numero += 1;
+      const id = `cartao-ficticio-${numero}`;
+      const criadaEm = agora();
+      cartoes.set(id, { criadaEm, cancelada: false, mesa });
+      return { forma: "cartao", id, valorCentavos: r.totalCentavos, venceEm: new Date(criadaEm + TRES_MIN_MS).toISOString() };
+    },
+
+    async situacaoDoCartao(cobrancaId: string): Promise<SituacaoDoPagamento> {
+      const c = cartoes.get(cobrancaId);
+      const fim = fimDoCartao(cobrancaId);
+      if (!c || fim === null) return { estado: "aguardando" };
+      if (fim === "sem_confirmacao") semConfirmacao = true;
+      if (fim !== "pago") return { estado: fim };
+      if (c.pago) return c.pago;
+      senha += 1;
+      c.pago = {
+        estado: "pago",
+        forma: "cartao",
+        senha: String(senha).padStart(3, "0"),
+        previsao: previsao(),
+        pagoEm: new Date(agora()).toISOString(),
+        comprovante: { notaQr: null, acompanharQr: null },
+        mesa: c.mesa,
+      };
+      return c.pago;
+    },
+
+    semConfirmacaoNoPedido: () => semConfirmacao,
+    novoPedido() {
+      semConfirmacao = false;
+    },
+
+    async cancelarCartao(cobrancaId: string): Promise<void> {
+      const c = cartoes.get(cobrancaId);
+      if (!c || c.pago) return;
+      // A maquininha de exemplo com o cliente "pagando nela": o cancelamento não vale (como no Mercado Pago Point, H243).
+      if (o.cartao === "segura") throw new Error("A maquininha está terminando o pagamento e não deu para cancelar agora. Se ela cobrar, o valor volta sozinho.");
+      c.cancelada = true;
     },
 
     async chamarAtendente(): Promise<"chamado" | "ja_chamado"> {

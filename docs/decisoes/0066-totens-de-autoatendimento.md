@@ -1684,3 +1684,79 @@ e do filtro do provedor vermelhas; N1 a N3 da revisão: o Pix com o prazo vencid
 pago, e a recusa do banco simulado sai como "falhou", cada um com a sabotagem vermelha); `apps/gestao/testes/matriz-api.teste.ts` (as duas rotas, 403 para quem não tem a ação);
 `apps/gestao/testes-tela/totens-pix-simulado.spec.ts` (a tela: o Pix aparece, o botão paga e o sistema confirma; com a simulação
 desligada, a seção não aparece).
+
+## Adendo (27/12/2026): PR T5-2c, o cartão na tela do totem (H297 a H304, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-cartao-na-tela`, sem migração, só com o **simulador** da maquininha. O motor é o da T5-2a; a
+ligação da maquininha, a da T5-2b; o adaptador real, o do PR 630.
+
+**Pré-requisito (revisão do PR 645):** a última cobrança do totem (`/api/totem/ultima`) agora considera **todas as formas**. A
+resposta diz a forma (`pix` ou `cartao`) e, para o cartão ainda na maquininha, a frase do bloqueio. A fonte retoma o cartão pelas
+rotas DELE (nunca pelas do Pix), fica pendente e não gera Pix nem outra cobrança. A situação e o cancelar do Pix só aceitam
+cobrança do Pix; as do cartão, só do cartão (L2).
+
+- **H297** (caminho 2 da "Decisão a tomar antes do T5-2c", como hipótese até o responsável escolher): **o servidor do totem NUNCA
+  tem a credencial da Mercado Pago.** Ele só monta o simulador (que passa pelo banco, sem credencial). Com
+  `ERP_CARTAO_PRESENCIAL_PROVEDOR=mercado_pago_point`, o totem fica sem cartão (só o Pix) e nada do adaptador real é montado nele.
+  Com `ERP_MP_POINT_TOKEN` ou `ERP_MP_POINT_SEGREDO_AVISO` no ambiente dele, o servidor do totem **não sobe**. O trajeto em que
+  um processo nosso que já tem a credencial (o worker ou a gestão) cria, consulta e cancela a ordem fica para a **parte seguinte**
+  (T5-2c parte 2, o trajeto), com a espera medida. Não se presume credencial restrita da Mercado Pago (pergunta 11).
+- **H298** O cartão na maquininha (criando ou aguardando) **bloqueia**: o servidor recusa o Pix do mesmo totem ("Há um pagamento
+  no cartão em andamento neste totem: termine na maquininha ou chame o atendente."), e a porta única do Pagar (`porta-do-pagar.ts`)
+  nunca cancela um cartão na maquininha: ela bloqueia, e a tela tenta de novo sozinha a cada 5 s. Só o botão da tela do cartão
+  cancela, e a maquininha diz se valeu. O cartão **incerto** (sem confirmação) não bloqueia: ele nunca libera, e se a maquininha
+  cobrar, o valor volta sozinho (T5-2a, item 6).
+- **H299** "Cartão" aparece no Pagar só com a maquininha ligada a ESTE totem e o provedor no servidor (o cardápio diz,
+  `loja.cartao`). Sem isso, "Em breve" (H10).
+- **H300** O aparelho guarda a forma da cobrança na tela (`forma: "cartao"`; sem ela, o Pix, como os aparelhos de antes). Uma
+  forma que ele não conhece conta como armazenamento apagado: pergunta ao servidor.
+- **H301** O "Pagar" sem resposta (achado pela chave) volta com a forma, e o cartão é cancelado perguntando à maquininha.
+- **H302** O reinício com o cartão na maquininha volta para a tela do cartão; o aprovado enquanto o totem estava fora mostra a senha.
+- **H303** As frases da tela, no lado seguro: "Aproxime ou insira o cartão na maquininha ao lado"; recusado, cancelado, vencido ou
+  não mandado: "Nada foi cobrado." (o provedor disse); **sem confirmação: nunca "nada foi cobrado" nem a senha**: "Se o valor for
+  cobrado, ele volta sozinho. Chame o atendente para conferir." Daí não se passa por "Pedido cancelado" (que diz "nada foi
+  cobrado"): o "Voltar ao início" vai direto.
+- **H304** A tela do cartão não volta sozinha por inatividade (quem está ali pode estar pagando na maquininha); ela acaba no prazo
+  da maquininha (3 min, H245). O mesmo total visto do Pix vale para o cartão: as duas formas passam pelo mesmo Pagar da tela
+  (`app/partes/pix.ts`) e pelo mesmo caminho da fonte (`pagarPelaPorta`, em `fonte/servidor.ts`).
+
+Rotas novas em `apps/totem/servidor/rotas-cartao.ts` (com os limites dela): `POST /api/totem/cartao/pagar`,
+`GET /api/totem/cartao/[id]` e `POST /api/totem/cartao/[id]/cancelar`. Telas: `app/telas/Cartao.tsx` (1080 x 1920). Na fonte de
+exemplo: `?simular=cartao`, `cartaorecusa`, `cartaoincerto` e `cartaosegura`.
+
+Este adendo atualiza a H204 (o `formasDePagar` passa a ter "cartao" quando a maquininha e o provedor existem) e a H275 (a
+última cobrança passa a ser de todas as formas). Na homologação, o cartão só aparece com `ERP_CARTAO_PRESENCIAL_PROVEDOR=simulador`
+na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define).
+
+**Revisão do PR 660 (corrigido no mesmo PR):**
+- **B1:** o "Pagar com cartão" com a resposta perdida e pago na maquininha não é esquecido. A chave acha a cobrança (agora com a
+  forma, o modo e o vencimento), o cancelar recebe 409, e a cobrança paga vira a do aparelho antes de a chave sair: a porta mostra
+  a senha, e o `retomar()` também.
+- **B2:** "Pedido cancelado" (que diz "Nada foi cobrado") só depois de resolver o "Pagar" sem resposta desta tela (a maquininha é
+  perguntada; sem resposta, a tela fica com o aviso; pago, a senha). Se o pedido teve um cartão "sem confirmação", o Recomeçar leva
+  à frase da H303, nunca a "nada foi cobrado".
+- **B3:** a mesma chave com outro total (o preço mudou) não devolve a cobrança de antes, no Pix e no cartão: o servidor recusa
+  ("O total mudou desde o primeiro toque em Pagar...") e a fonte troca de chave quando o total muda. A de antes acaba pela rota da
+  forma dela (o cartão perguntando à maquininha; se ela não deixa, bloqueia) e só então o total novo é cobrado.
+- **L4:** o servidor também recusa o cartão com um Pix aberto no mesmo totem ("Há um Pix aberto neste totem...").
+- **L1 e L2:** "Pago no cartão" na senha; os textos da devolução e do "fora do ar" dizem a forma.
+
+**Re-revisão do PR 660 (corrigido no mesmo PR):**
+- **B2 (resto):** o "Pagar com cartão" perdido que acaba **sem confirmação** (o worker já o deixou incerto, ou a maquininha não o
+  reconhece) nunca vira "nada foi cobrado": o Recomeçar leva à frase da H303, e o Pagar seguinte mostra essa frase antes de cobrar.
+- **B4:** o Recomeçar espera o "Pagar" que ainda está a caminho; a cobrança dele, se aparecer, é encerrada como qualquer outra (o
+  cartão perguntando à maquininha); se a maquininha não deixa, a tela fica com o cartão e nada é esquecido.
+- **H305** (hipótese): o "Pagar com cartão" sem resposta e sem cobrança achada pela chave deixa a chave guardada por **60 s** (o
+  pedido pode chegar atrasado ao servidor e ir à maquininha). Nesse tempo, a tela não diz "nada foi cobrado" e pede para tentar
+  de novo. Passado o tempo, ele não chega mais. Vale só para o cartão: o Pix que chegasse tarde nunca teve o QR na tela.
+  **Só para o "Pagar" SEM resposta** (3ª revisão, B5): se o servidor respondeu (um 409 de preço, de estoque ou da maquininha
+  ocupada), a janela não vale. A chave fica, porque alguns 409 gravam a cobrança, e a busca acha ou solta na hora. A hora do
+  "Pagar" fica guardada no aparelho junto da chave (L8), e um reinício no meio não a apaga na primeira busca.
+- **3ª revisão do PR 660:**
+  - O "sem confirmação" do pedido fica num lugar só, na fonte (B2). Ela marca quando a maquininha não confirma, venha de onde vier:
+    o cancelar da cobrança que chegou tarde, depois de "‹ Voltar", ou o pedido mudado com a conta do app. Só zerar o pedido apaga.
+  - Enquanto o Recomeçar espera o "Pagar", a tela diz "Conferindo o pagamento…" (L9).
+  - O aviso "não deu para conferir" vem com o ícone de alerta (L10).
+- **L6:** o aviso do Recomeçar sem conferir aparece em qualquer tela (o aviso de baixo). **L7:** depois de um cartão sem
+  confirmação no mesmo pedido, as telas dizem "Nada foi cobrado nesta tentativa".
+
+O que fica para o responsável: o "ok" nas H297 a H305 e a escolha do caminho da credencial (a H297 segue o caminho 2 até lá).

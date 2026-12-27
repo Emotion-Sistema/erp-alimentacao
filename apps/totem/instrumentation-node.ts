@@ -21,6 +21,9 @@ export async function conferirAoLigar(): Promise<void> {
     conferirMontagem();
     // A espera máxima pela trava do estoque no "Pagar" (ERP_ESPERA_ESTOQUE_MS; plano G3, PR 5): valor errado, não sobe.
     esperaDoEstoqueMs();
+    // H297 (T5-2c): a credencial da Mercado Pago nunca fica neste servidor.
+    const { conferirSemCredencialDoCartao } = await import("./servidor/cartao");
+    conferirSemCredencialDoCartao();
     // O endereço da loja para o QR do "Tenho o app" (revisão do PR 538, B5): obrigatório na produção, válido sempre.
     enderecoDaLojaDoServidor();
     const semChave = conferirChaveDoAcompanhe();

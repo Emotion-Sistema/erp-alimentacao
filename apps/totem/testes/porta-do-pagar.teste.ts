@@ -3,7 +3,7 @@ import { fimAntigo } from "../fonte/retomada";
 import { portaDoPagar, type CobrancaGuardada, type Decisao } from "../fonte/porta-do-pagar";
 
 /** A regra única que impede duas cobranças (defeito 11 da faxina), em todas as combinações. */
-const SITUACOES: CobrancaGuardada[] = ["nenhuma", "aguardando", "pago", "devolvido", "vencido", "cancelado", "sem_resposta"];
+const SITUACOES: CobrancaGuardada[] = ["nenhuma", "aguardando", "na_maquininha", "pago", "devolvido", "vencido", "cancelado", "sem_resposta"];
 const COMBINACOES = SITUACOES.flatMap((situacao) =>
   [false, true].flatMap((doMesmoPedido) => [false, true].flatMap((jaTentouCancelar) => [false, true].map((antiga) => ({ situacao, doMesmoPedido, jaTentouCancelar, antiga })))),
 );
@@ -22,16 +22,22 @@ describe("a porta do Pagar", () => {
     ["devolvida", { situacao: "devolvido" }, "mostrar_o_fim"],
     ["devolvida há muito tempo", { situacao: "devolvido", antiga: true }, "avisar"],
     ["sem resposta", { situacao: "sem_resposta" }, "nao_gerar"],
+    // T5-2c (H298): o cartão na maquininha nunca é cancelado pela porta; o Pix e a outra cobrança ficam bloqueados.
+    ["no cartão, deste mesmo pedido (a mesma chave)", { situacao: "na_maquininha", doMesmoPedido: true }, "gerar"],
+    ["no cartão, de antes", { situacao: "na_maquininha" }, "bloquear"],
+    ["no cartão, de antes, depois de tentar cancelar", { situacao: "na_maquininha", jaTentouCancelar: true }, "bloquear"],
   ])("%s", (_nome, c, decisao) => {
     expect(portaDoPagar({ doMesmoPedido: false, jaTentouCancelar: false, antiga: false, ...c })).toBe(decisao);
   });
 
   it("em nenhuma combinação gera com o fim desconhecido, nem com o fim que ninguém viu", () => {
-    expect(COMBINACOES).toHaveLength(56);
+    expect(COMBINACOES).toHaveLength(64);
     for (const c of COMBINACOES) {
       const gera = portaDoPagar(c) === "gerar";
       if (c.situacao === "sem_resposta") expect(gera, JSON.stringify(c)).toBe(false);
       if (c.situacao === "aguardando" && !c.doMesmoPedido) expect(gera, JSON.stringify(c)).toBe(false);
+      // O cartão na maquininha de outro pedido: nem gera nem cancela (quem está ali pode estar pagando nela).
+      if (c.situacao === "na_maquininha" && !c.doMesmoPedido) expect(portaDoPagar(c), JSON.stringify(c)).toBe("bloquear");
       if (c.situacao === "pago" || c.situacao === "devolvido") expect(gera, JSON.stringify(c)).toBe(false);
     }
   });

@@ -9,6 +9,8 @@ import type {
   BatimentoDoTotem,
   CardapioDoTotemNoServidor,
   ChamadoDoTotem,
+  CobrancaAchadaNoTotem,
+  CobrancaDoCartaoNoTotem,
   CobrancaDoTotem,
   FilaDaTv,
   ConfirmacaoPedidaNoTotem,
@@ -16,6 +18,7 @@ import type {
   RevisaoNoTotem,
   SituacaoDaConfirmacaoNoTotem,
   SituacaoDaContaNoTotem,
+  SituacaoDoCartaoNoTotem,
   SituacaoNoTotem,
   UltimaCobrancaDoTotem,
   UltimoPedidoNoTotem,
@@ -40,7 +43,14 @@ export type CobrancaNaResposta = CobrancaDoTotem & ComQr & ComHora;
 export type PagamentoNaResposta = SituacaoNoTotem & Partial<ComQr> & ComHora;
 /** O cancelar responde a situação, sem a hora. */
 export type CancelamentoNaResposta = SituacaoNoTotem;
-export type ProcuraNaResposta = { cobrancaId: number | null };
+/** O "Pagar" cuja resposta se perdeu: o número e a forma (o cartão é cancelado pelas rotas dele, que perguntam à maquininha). */
+export type ProcuraNaResposta = CobrancaAchadaNoTotem;
+/**
+ * O cartão na maquininha ao lado do totem (Totem T5-2c, rotas-cartao.ts; H297 a H304): o "Pagar com cartão" responde o número, o
+ * valor e a situação; a situação e o cancelar respondem só a situação (o cancelar que não valeu é erro 409, com a frase).
+ */
+export type CobrancaDoCartaoNaResposta = CobrancaDoCartaoNoTotem & ComHora;
+export type CartaoNaResposta = SituacaoDoCartaoNoTotem & ComHora;
 /**
  * A última cobrança deste totem (rotas-ultima-cobranca.ts, H275): o aparelho abriu sem nada guardado. Só o número, comer aqui ou
  * levar e o vencimento do Pix (hora do servidor); nada da pessoa nem o valor.

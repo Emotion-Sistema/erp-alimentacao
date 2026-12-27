@@ -44,7 +44,7 @@ import { RECUSAS_REGISTRADAS_POR_MINUTO, tratarPagamentoPix } from "./pix";
 import { codigoDoErro, comLimite, devolucaoValida, ESPERA_DO_PROVEDOR_MS, type AvisoRecebido, type DevolucaoDoProvedor } from "./pix-provedor";
 import { exigir, type Ator } from "./sessao";
 import { sorteioDoSimulador } from "./simulador-devolucao";
-import { pagarNoTotemPelo, situacaoNoTotem, type CartaoNoPagarDoTotem, type TotemNoServidor } from "./totem-pedido";
+import { pagarNoTotemPelo, situacaoDaCobrancaNoTotem, type CartaoNoPagarDoTotem, type TotemNoServidor } from "./totem-pedido";
 import type { PrevisaoNoTotem } from "./totem-pedido-comum";
 import { validar } from "./validar";
 import { desligarMaquininhaNaTrx } from "./totem-maquininha";
@@ -159,7 +159,7 @@ export async function situacaoDoCartaoNoTotem(db: Banco, totem: TotemNoServidor,
     case "pago":
     case "estorno_pendente":
     case "estornado": {
-      const s = await situacaoNoTotem(db, totem, id);
+      const s = await situacaoDaCobrancaNoTotem(db, totem, id);
       if (s.estado === "pago" || s.estado === "devolvido") return s;
       return { estado: "sem_confirmacao" };
     }

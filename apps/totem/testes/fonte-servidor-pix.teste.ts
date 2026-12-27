@@ -315,7 +315,7 @@ describe("o totem reinicia com o Pix aberto (retomar)", () => {
     rede = "boa";
     await fonte.cancelar(a.id);
     expect(guardados()).toBe(0);
-    fonte.mostrada({ id: "2000000000" }, "levar");
+    fonte.mostrada({ id: "2000000000", valorCentavos: 0, venceEm: new Date().toISOString(), qrImagem: null }, "levar");
     expect(await reiniciar().retomar()).toBeNull();
     expect(guardados()).toBe(0);
   });
@@ -930,7 +930,7 @@ describe("o armazenamento do aparelho foi apagado (a última cobrança vem do se
     const r = await ultimaNoServidor();
     expect(r.status).toBe(200);
     const corpo = (await r.json()) as Record<string, unknown>;
-    expect(Object.keys(corpo).sort()).toEqual(["agora", "cobrancaId", "modo", "venceEm"]);
+    expect(Object.keys(corpo).sort()).toEqual(["agora", "bloqueio", "cobrancaId", "forma", "modo", "venceEm"]);
     expect(corpo).toMatchObject({ cobrancaId: Number(a.id), modo: "aqui" });
     expect(JSON.stringify(corpo)).not.toMatch(/Ana|2500|25,00/);
     expect(r.headers.get("cache-control")).toBe("no-store");
@@ -1010,7 +1010,7 @@ describe("o armazenamento do aparelho foi apagado (a última cobrança vem do se
     await fonte.pagarComPix(novoPedido(), 2500);
     const meu = { id: totemId, unidadeId: gerente.unidadeId!, nome: "x", tokenResumo: hashToken(cookie.split("=")[1]!) };
     expect(await ultimaCobrancaDoTotem(totemDb, meu)).toMatchObject({ cobrancaId: expect.any(Number) });
-    expect(await ultimaCobrancaDoTotem(totemDb, { ...meu, tokenResumo: hashToken("token-de-outro-totem-123456") })).toEqual({ cobrancaId: null, modo: null, venceEm: null });
+    expect(await ultimaCobrancaDoTotem(totemDb, { ...meu, tokenResumo: hashToken("token-de-outro-totem-123456") })).toEqual({ cobrancaId: null, modo: null, venceEm: null, forma: null, bloqueio: null });
   });
 
   it("L5: o Pix pago depois de vencer (vira devolução) não volta à tela", async () => {

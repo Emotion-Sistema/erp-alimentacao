@@ -38,6 +38,7 @@ import { TelaInicio } from "./telas/Inicio";
 import { TelaConfirmarMesa, TelaMesa } from "./telas/Mesa";
 import { Janelas } from "./telas/Janelas";
 import { TelaNome } from "./telas/Nome";
+import { TelaCartao, TelaFimDoCartao } from "./telas/Cartao";
 import { TelaPagamento, TelaPix, TelaVencido } from "./telas/Pagar";
 import { TelaPedido } from "./telas/Pedido";
 import { TelaCancelado, TelaDevolucao, TelaSemRede } from "./telas/Problemas";
@@ -84,6 +85,10 @@ export function Totem() {
   const [acess, setAcess] = useState<Acessibilidade>(ACESS_DESLIGADA);
   const [janela, setJanela] = useState<Janela | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** Um aviso de alerta em qualquer tela (L6, L10), por mais tempo que o toast. */
+  const [alerta, setAlerta] = useState<string | null>(null);
+  /** "Conferindo o pagamento…" (L9). */
+  const [conferindo, setConferindo] = useState(false);
   const [erro, setErro] = useState("");
   const escala = useEscala(1080, 1920);
   const chave = useRef(0);
@@ -123,6 +128,8 @@ export function Totem() {
 
   const zerarPedido = useCallback(() => {
     vezRef.current += 1;
+    fonte?.novoPedido();
+    daCobranca.sincronizarSemConfirmacao();
     totalVistoRef.current = null;
     esquecerOFimVisto();
     setEsperandoADeAntes(false);
@@ -201,6 +208,11 @@ export function Totem() {
     const t = window.setTimeout(() => setToast(null), 2_200);
     return () => window.clearTimeout(t);
   }, [toast]);
+  useEffect(() => {
+    if (!alerta) return;
+    const t = window.setTimeout(() => setAlerta(null), 6_000);
+    return () => window.clearTimeout(t);
+  }, [alerta]);
 
   const ir = useCallback(
     (t: Tela) => {
@@ -325,7 +337,10 @@ export function Totem() {
     fecharFolha: () => setFolha(null),
     cobranca,
     encerrando: daCobranca.encerrando,
-    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, esquecerConfirmacao, setRecusas, totalVistoRef, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
+    fimDoCartao: daCobranca.fimDoCartao,
+    formaDoFim: daCobranca.formaDoFim,
+    semConfirmacaoNoPedido: daCobranca.semConfirmacao,
+    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, avisar: setAlerta, avisarConferindo: setConferindo, concluirCobranca, esquecerConfirmacao, setRecusas, totalVistoRef, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
     pago: daCobranca.pago,
     pedidoPago: daCobranca.pedidoPago,
     feito: daCobranca.feito,
@@ -359,7 +374,8 @@ export function Totem() {
     ...acoesDoDesconto({ fonte, pedido, beneficios, setErro }),
   };
 
-  daCobranca.pagarRef.current = ctx.pagarComPix;
+  // O Pagar que espera a cobrança de antes tenta de novo com a forma que a pessoa escolheu.
+  daCobranca.pagarRef.current = daCobranca.formaRef.current === "cartao" ? ctx.pagarComCartao : ctx.pagarComPix;
 
   const classes = ["totem", acess.letra && "letra-maior", acess.contraste && "contraste", acess.alcance && "alcance"].filter(Boolean).join(" ");
 
@@ -379,6 +395,8 @@ export function Totem() {
           {tela === "pagamento" && <TelaPagamento />}
           {tela === "pix" && <TelaPix />}
           {tela === "vencido" && <TelaVencido />}
+          {tela === "cartao" && <TelaCartao />}
+          {tela === "cartaoFim" && <TelaFimDoCartao />}
           {tela === "pronto" && <TelaPronto />}
           {tela === "devolucao" && <TelaDevolucao />}
           {tela === "cancelado" && <TelaCancelado />}
@@ -388,7 +406,19 @@ export function Totem() {
               if (await encerrarCobranca()) voltarAoDescanso("inatividade");
             }}
           />
-          {toast && (
+          {conferindo && (
+            <div className="toast" role="status">
+              <span className="giro" aria-hidden="true" />
+              Conferindo o pagamento…
+            </div>
+          )}
+          {!conferindo && alerta && (
+            <div className="toast toast--alerta" role="alert">
+              <Icone nome="alerta" traco={2.4} />
+              {alerta}
+            </div>
+          )}
+          {!conferindo && !alerta && toast && (
             <div className="toast" role="status">
               <Icone nome="check" traco={3} />
               {toast}
