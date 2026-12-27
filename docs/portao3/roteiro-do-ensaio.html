@@ -1,0 +1,2536 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="pt-BR" xml:lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>Port��o 3: roteiro do ensaio com pedidos de teste</title>
+  <style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+
+ul.task-list[class]{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+font-size: inherit;
+width: 0.8em;
+margin: 0 0.8em 0.2em -1.6em;
+vertical-align: middle;
+}
+.display.math{display: block; text-align: center; margin: 0.5rem auto;}
+</style>
+  <style type="text/css">:root {
+--texto: #111;
+--fundo: #fff;
+--linha: #888;
+--suave: #f1f1f1;
+--destaque: #000;
+}
+@page { size: A4; margin: 14mm 12mm; }
+html { background: var(--fundo); color: var(--texto); }
+body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.35; max-width: 186mm; margin: 0 auto; padding: 8mm 0; }
+h1 { font-size: 18pt; margin: 0 0 6pt; }
+h2 { font-size: 14pt; margin: 14pt 0 6pt; border-bottom: 2px solid var(--destaque); padding-bottom: 2pt; break-after: avoid; }
+h3 { font-size: 12pt; margin: 10pt 0 4pt; break-after: avoid; }
+p, li { margin: 3pt 0; }
+table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; font-size: 10pt; }
+th, td { border: 1px solid var(--linha); padding: 3pt 4pt; vertical-align: top; text-align: left; }
+th { background: var(--suave); }
+tr { break-inside: avoid; }
+table.passos td:first-child { white-space: nowrap; font-weight: bold; }
+table.passos td:nth-child(2) { width: 16%; }
+table.passos td:last-child { white-space: nowrap; text-align: center; font-size: 12pt; width: 6%; }
+a { color: var(--texto); word-break: break-all; }
+code { font-family: "Courier New", monospace; font-size: 10pt; }
+hr { border: 0; border-top: 1px dashed var(--linha); margin: 10pt 0; }
+header#title-block-header { display: none; }
+@media print { body { padding: 0; } h2 { break-before: auto; } }
+</style>
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">Port��o 3: roteiro do ensaio com pedidos de teste</h1>
+</header>
+<h1 id="portão-3-roteiro-do-ensaio-com-pedidos-de-teste">Portão 3:
+roteiro do ensaio com pedidos de teste</h1>
+<p>Versão de 27/12/2026 (substitui a de 25/12/2026). Para o responsável
+e a equipe fazerem <strong>com as próprias mãos na homologação</strong>.
+Há uma versão para imprimir em A4:
+<code>docs/portao3/roteiro-do-ensaio.html</code> (abra no Chrome e use
+Imprimir).</p>
+<p>O Portão 3 (<code>docs/03-roteiro-de-fases.md</code>) tem três
+partes: revisão de segurança da área pública, teste de carga e
+<strong>ensaio com pedidos reais de teste</strong>. Este roteiro é só a
+terceira parte. As duas primeiras ficam com o Claude e o revisor.</p>
+<p><strong>O que mudou desde 25/12:</strong> o totem agora usa os
+<strong>dados de verdade</strong> da homologação (o mesmo cardápio,
+estoque, cozinha e caixa), o Pix do totem tem o botão <strong>Simular
+pagamento (teste)</strong> na gestão, a tela final do totem tem o QR do
+<strong>Acompanhe</strong>, todo pedido que o cliente busca ganha
+<strong>senha</strong> (balcão, totem e retirada pela loja online) e a
+<strong>TV de retirada</strong> mostra as senhas e o <strong>&quot;Mesa
+12&quot;</strong> quando a comida da mesa fica pronta.</p>
+<p><strong>O que é &quot;pedido real de teste&quot;:</strong> o pedido passa pelo
+caminho de verdade do sistema (atendente, cozinha, estoque, caixa, loja
+online, totem, TV, motoboy), mas <strong>nada é real</strong>: a
+homologação usa o Pix de mentira (simulador), a nota fiscal de mentira e
+dados fictícios. Nenhum dinheiro se mexe, nenhuma nota vai para a
+Receita, nenhum cliente de verdade recebe nada.</p>
+<p><strong>Tempo:</strong> de 4 a 5 horas com 4 ou 5 pessoas (a Parte 4,
+do totem e da TV, leva cerca de 1 hora). Pode ser feito em dias
+diferentes. Faça a Parte 1 (preparação) primeiro. Depois dela, cada
+parte funciona sozinha, mas a Parte 6 (fechamento) fica por último.</p>
+<p><strong>Como anotar:</strong> em cada passo, marque <code>[x]</code>
+quando o resultado for o esperado. Se não for, escreva em &quot;Problema&quot; o
+número do passo e siga a Parte 7.</p>
+<p><strong>Nunca escreva neste papel:</strong> senha, código do
+aplicativo autenticador, código de teste da homologação, código de
+pareamento do totem ou da TV, nem dado de pessoa de verdade.</p>
+<hr />
+<h2 id="endereços-da-homologação">Endereços da homologação</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Para quê</th>
+<th>Endereço</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Gestão (computador, celular do atendente, tablet da cozinha, celular
+do motoboy)</td>
+<td><a href="https://gestao.187-53-114-38.sslip.io">https://gestao.187-53-114-38.sslip.io</a></td>
+</tr>
+<tr class="even">
+<td>Loja online e comanda pela mesa (QR Code)</td>
+<td><a href="https://loja.187-53-114-38.sslip.io">https://loja.187-53-114-38.sslip.io</a></td>
+</tr>
+<tr class="odd">
+<td>Site institucional</td>
+<td><a href="https://site.187-53-114-38.sslip.io">https://site.187-53-114-38.sslip.io</a></td>
+</tr>
+<tr class="even">
+<td>Totem de autoatendimento (dados de verdade da homologação)</td>
+<td><a href="https://totem.187-53-114-38.sslip.io">https://totem.187-53-114-38.sslip.io</a></td>
+</tr>
+<tr class="odd">
+<td>Parear o totem (só na preparação)</td>
+<td><a href="https://totem.187-53-114-38.sslip.io/parear">https://totem.187-53-114-38.sslip.io/parear</a></td>
+</tr>
+<tr class="even">
+<td>TV de retirada (senhas e mesas prontas)</td>
+<td><a href="https://totem.187-53-114-38.sslip.io/painel">https://totem.187-53-114-38.sslip.io/painel</a></td>
+</tr>
+</tbody>
+</table>
+<p>Use o <strong>Google Chrome</strong> em todos os aparelhos. Para
+entrar com outro usuário no mesmo aparelho, use uma aba anônima ou saia
+pelo menu da conta antes. <strong>Exceção:</strong> no aparelho do totem
+e na TV, use uma aba normal (não anônima), senão o pareamento se perde
+quando a aba fecha.</p>
+<h2 id="quem-participa">Quem participa</h2>
+<p>Use as <strong>pessoas de teste</strong> que o comando
+<code>erp pessoas-de-teste</code> criou no servidor (23/12). Todas
+entram com <strong>a senha das pessoas de teste que você já
+tem</strong>. Cozinheira e auxiliar usam no tablet o <strong>código da
+cozinha</strong> que apareceu na tabela do comando.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Papel no ensaio</th>
+<th>Login</th>
+<th>Aparelho</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Você (dono, sócio investidor)</td>
+<td>o seu login, com o autenticador</td>
+<td>Computador</td>
+</tr>
+<tr class="even">
+<td>Sócio gerente</td>
+<td><code>teste.socio.gerente</code> (com o autenticador)</td>
+<td>Computador ou celular</td>
+</tr>
+<tr class="odd">
+<td>Gerente</td>
+<td><code>teste.gerente</code></td>
+<td>Computador</td>
+</tr>
+<tr class="even">
+<td>Supervisor</td>
+<td><code>teste.supervisor</code></td>
+<td>Celular</td>
+</tr>
+<tr class="odd">
+<td>Atendente</td>
+<td><code>teste.atendente</code></td>
+<td>Celular 1</td>
+</tr>
+<tr class="even">
+<td>Caixa</td>
+<td><code>teste.caixa</code></td>
+<td>Computador do caixa</td>
+</tr>
+<tr class="odd">
+<td>Cozinheira</td>
+<td><code>teste.cozinheira</code> (código da cozinha)</td>
+<td>Tablet 1</td>
+</tr>
+<tr class="even">
+<td>Auxiliar de cozinha</td>
+<td><code>teste.auxiliar.cozinha</code> (código da cozinha)</td>
+<td>Tablet 2 (opcional)</td>
+</tr>
+<tr class="odd">
+<td>Motoboy</td>
+<td><code>teste.motoboy</code></td>
+<td>Celular 2</td>
+</tr>
+<tr class="even">
+<td>Financeiro</td>
+<td><code>teste.financeiro</code></td>
+<td>Computador</td>
+</tr>
+<tr class="odd">
+<td>Cliente da loja, da mesa e do totem (fictício)</td>
+<td>conta criada na loja, Parte 1</td>
+<td>Celular 3 (ou o seu)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Uma pessoa pode fazer mais de um papel, trocando de usuário.</li>
+<li>Há só um atendente de teste. Se quiser dois atendentes ao mesmo
+tempo, crie um em <strong>Funcionários</strong> com nome fictício.</li>
+<li>O cliente usa sempre nome, telefone, e-mail e endereço
+<strong>inventados</strong> (ex.: &quot;Ana Teste&quot;, telefone (31) 90000-0001,
+&quot;Rua Exemplo, 100&quot;).</li>
+<li><strong>Quem cuida do totem e da TV na gestão</strong> (parear,
+revogar e o Simular pagamento do Pix do totem) são os sócios. Nos passos
+abaixo, &quot;Sócio&quot; é você ou <code>teste.socio.gerente</code>. O gerente
+(não sócio) e o caixa não veem essas telas.</li>
+</ul>
+<h2 id="aparelhos">Aparelhos</h2>
+<ul class="task-list">
+<li><label><input type="checkbox"></input>Computador do caixa, computador da
+gerência, 2 ou 3 celulares Android, 1 ou 2 tablets da
+cozinha.</label></li>
+<li><label><input type="checkbox"></input><strong>Totem:</strong> 1 tablet (ou
+celular grande) <strong>em pé</strong>, só para o totem, no
+Chrome.</label></li>
+<li><label><input type="checkbox"></input><strong>TV de retirada:</strong> uma
+TV com navegador, ou um notebook ou computador com a tela à vista, no
+Chrome.</label></li>
+<li><label><input type="checkbox"></input>Som ligado e volume alto nos
+tablets, celulares e na TV.</label></li>
+<li><label><input type="checkbox"></input>Tela sem apagar sozinha nos tablets,
+no totem e na TV (Android: Configurações → Tela → Tempo limite da tela →
+30 minutos).</label></li>
+<li><label><input type="checkbox"></input>Todos na internet. No totem, saiba
+onde desligar e religar o Wi-Fi (Parte 4G).</label></li>
+<li><label><input type="checkbox"></input>Uma folha de papel para a
+<strong>conta do dinheiro</strong> (Parte 6): anote cada pagamento em
+dinheiro que o caixa receber.</label></li>
+</ul>
+<hr />
+<h2 id="parte-1-preparação-uma-vez-antes-do-ensaio">Parte 1. Preparação
+(uma vez, antes do ensaio)</h2>
+<h3 id="1a-conferir-que-a-homologação-está-com-a-versão-nova">1A.
+Conferir que a homologação está com a versão nova</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1A.1</td>
+<td>Você</td>
+<td>Abra a gestão e entre com o seu login</td>
+<td>Chega à tela <strong>Hoje</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1A.2</td>
+<td>Você</td>
+<td>Abra o endereço do totem num aparelho que ainda não foi pareado</td>
+<td>&quot;<strong>Este totem está fora do ar agora</strong>&quot; e &quot;Faça seu
+pedido no caixa, por favor.&quot; Está certo: o totem só funciona depois de
+pareado (1G)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1A.3</td>
+<td>Você</td>
+<td>Abra o endereço da TV de retirada</td>
+<td>&quot;<strong>TV desligada do sistema</strong>&quot; e o botão <strong>Parear
+esta TV</strong>. Está certo: a TV só mostra senhas depois de pareada
+(1G). Não aparece &quot;Dados de exemplo&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1A.4</td>
+<td>Você</td>
+<td>Abra a loja</td>
+<td>Abre o cardápio. Em telas de pagamento aparece &quot;Ambiente de
+teste&quot;</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Se o totem abrir mostrando &quot;Dados de exemplo&quot;, a homologação ainda
+está com a versão antiga: pule a Parte 4 e avise no chat.</p>
+<h3 id="1b-pix-de-mentira-simulador">1B. Pix de mentira (simulador)</h3>
+<p>A homologação <strong>já usa o simulador do Pix</strong> (na loja, no
+caixa e no totem): não há nada para ligar no servidor.</p>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1B.1</td>
+<td>Você</td>
+<td>Separe o <strong>código de teste da homologação</strong> (o mesmo
+que você usa para testar o pagamento online; ele fica no servidor)</td>
+<td>Código em mãos. Não escreva aqui</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1B.2</td>
+<td>Sócio</td>
+<td><strong>Configurações → Loja online → Pagamento online</strong>:
+confira <strong>Aceitar pagamento online</strong> ligado</td>
+<td>Aparece &quot;Ligado: aparece o botão Pagar com Pix.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1B.3</td>
+<td>Sócio</td>
+<td>Na mesma tela, em <strong>Loja e horários</strong>, confira que a
+loja online não está pausada e está no horário</td>
+<td>&quot;A loja online não está pausada.&quot;</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Onde fica o <strong>Simular pagamento (teste)</strong> em cada
+lugar:</p>
+<ul>
+<li><strong>Loja online:</strong> na tela do Pix do cliente. Pede o
+código de teste da homologação.</li>
+<li><strong>Caixa da gestão:</strong> na tela do Pix do caixa. Não pede
+o código.</li>
+<li><strong>Totem:</strong> na gestão, em <strong>Configurações → Totens
+e TVs → Totens de autoatendimento</strong>, seção <strong>Pix dos totens
+(teste)</strong>. Só o sócio vê. Não pede o código. Cada toque fica
+registrado com quem tocou e quando.</li>
+</ul>
+<p>O QR do Pix é de mentira: <strong>não tente pagar com o app do
+banco</strong>. Se você não tiver o código de teste, peça ao Claude como
+achá-lo no servidor. <strong>Nunca mande o código no chat.</strong></p>
+<h3 id="1c-regra-do-motoboy-e-bairros-pendência-dos-sócios">1C. Regra do
+motoboy e bairros (pendência dos sócios)</h3>
+<p>Os sócios ainda vão decidir os valores de verdade. Para o ensaio, use
+<strong>valores de teste</strong>; na produção vale o que os sócios
+decidirem. Cada salvar vira uma versão nova, com quem salvou e quando:
+nada se apaga.</p>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1C.1</td>
+<td>Sócio</td>
+<td><strong>Configurações → Loja online → Bairros atendidos</strong>:
+cadastre 2 bairros de teste (ex.: &quot;Bairro Teste 1&quot;, taxa R$ 5,00;
+&quot;Bairro Teste 2&quot;, taxa R$ 8,00), com o tempo de entrega</td>
+<td>Os 2 bairros aparecem em &quot;Bairros atendidos&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1C.2</td>
+<td>Sócio</td>
+<td>Confira que <strong>Entrega no endereço</strong> e <strong>Retirar
+na loja</strong> estão ligados</td>
+<td>&quot;Ligada: aparece a opção Entrega.&quot; e &quot;Ligada: aparece a opção
+Retirar na loja.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1C.3</td>
+<td>Sócio</td>
+<td><strong>Configurações → Motoboys → Pagamento dos motoboys</strong>:
+escolha o formato (ex.: valor por entrega, R$ 8,00 de teste) e responda
+&quot;A tentativa não entregue conta?&quot;</td>
+<td>A regra fica <strong>Definida</strong>. Se escolher &quot;por bairro&quot;,
+todo bairro ativo precisa de valor</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Se usar bairros de teste, depois do ensaio desative-os (eles vão para
+&quot;Bairros desativados&quot;).</p>
+<h3 id="1d-produtos-de-teste-com-ficha-técnica-e-estoque">1D. Produtos
+de teste com ficha técnica e estoque</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1D.1</td>
+<td>Gerente</td>
+<td>Em <strong>Produtos</strong>, separe (ou crie) 4 produtos: um
+hambúrguer (ex.: X-Salada), um café (ex.: Café expresso), um salgado
+(ex.: Coxinha) e uma bebida em lata. Em cada um, confira a marca
+<strong>Vende no totem</strong></td>
+<td>Os 4 ativos, com preço, à venda no salão, na loja online e no
+totem</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1D.2</td>
+<td>Gerente</td>
+<td>Em <strong>Fichas técnicas</strong>, confira a ficha de cada um
+(ex.: X-Salada com pão e carne)</td>
+<td>Fichas completas</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1D.3</td>
+<td>Gerente</td>
+<td>Em <strong>Estoque da cozinha</strong>, dê entrada no estoque
+<strong>em uso</strong> para uns 10 de cada</td>
+<td>Saldos anotados aqui: carne ____ pão ____ café ____</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1D.4</td>
+<td>Gerente</td>
+<td>Deixe a <strong>Coxinha</strong> com pouco estoque: só para
+<strong>2 unidades</strong> (é ela que vai &quot;acabar&quot; na Parte 5)</td>
+<td>Saldo da massa/recheio para 2 coxinhas</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1D.5</td>
+<td>Gerente</td>
+<td>No item principal da coxinha, toque em <strong>Mudar linhas</strong>
+(Linhas de reposição) e ponha a <strong>Linha saudável</strong> acima do
+saldo atual</td>
+<td>A situação do item fica <strong>Repor</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1D.6</td>
+<td>Gerente</td>
+<td><strong>Produção agora → O que está à venda agora</strong></td>
+<td>Os 4 produtos aparecem <strong>À venda</strong></td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Anote o preço do Café expresso, para voltar ao normal depois da Parte
+4G: R$ ______</p>
+<h3 id="1e-tablets-da-cozinha-caixa-e-motoboy">1E. Tablets da cozinha,
+caixa e motoboy</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1E.1</td>
+<td>Gerente</td>
+<td>No <strong>próprio tablet</strong>: <strong>Configurações → Cozinha
+e previsão → Estações</strong>, dê um nome e toque <strong>Cadastrar
+ESTE aparelho como estação</strong></td>
+<td>O tablet passa a mostrar <strong>Equipe da cozinha</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1E.2</td>
+<td>Cozinheira</td>
+<td>No tablet, toque na própria foto e digite o código da cozinha. Toque
+em <strong>Ativar som</strong></td>
+<td>A foto fica no alto com <strong>(ativa)</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1E.3</td>
+<td>Caixa</td>
+<td><strong>Caixa: início do turno</strong>: marque a lista, conte o
+fundo de troco (ex.: 2 notas de R$ 50 e 5 de R$ 10) e toque
+<strong>Abrir o caixa</strong></td>
+<td>&quot;Caixa aberto. Bom turno!&quot; Anote o fundo na folha: R$ ______</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1E.4</td>
+<td>Motoboy</td>
+<td>No celular 2, entre com <code>teste.motoboy</code> e abra
+<strong>Minhas entregas</strong></td>
+<td>A tela abre (vazia por enquanto)</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="1f-convênio-desconto-de-funcionário-e-clube">1F. Convênio,
+desconto de funcionário e Clube</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1F.1</td>
+<td>Sócio</td>
+<td><strong>Convênios de empresas</strong>: cadastre uma empresa
+fictícia (&quot;Empresa Teste Ltda&quot;) com 1 pessoa fictícia na lista (&quot;Carla
+Teste&quot;)</td>
+<td>O convênio aparece como vigente</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1F.2</td>
+<td>Gerente</td>
+<td><strong>Funcionários</strong> → <code>teste.atendente</code>:
+confira a chave <strong>Desconto de funcionário</strong> em &quot;sim&quot;</td>
+<td>Chave em &quot;sim&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1F.3</td>
+<td>Você</td>
+<td><strong>Clube E-MOTION</strong>: veja se o Clube está ligado</td>
+<td>Anote: ligado / desligado. Desligado: pule os passos do Clube</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1F.4</td>
+<td>Cliente</td>
+<td>No celular 3, abra a loja, crie uma conta com e-mail inventado. O
+código de entrada aparece <strong>na própria tela</strong> (Ambiente de
+teste)</td>
+<td>Conta criada</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1F.5</td>
+<td>Cliente</td>
+<td>Se o Clube estiver ligado: em &quot;Sua conta&quot;, entre no Clube com dados
+fictícios</td>
+<td>A conta passa a ser do Clube</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="1g-parear-o-totem-e-a-tv">1G. Parear o totem e a TV</h3>
+<p>O código de pareamento aparece só uma vez, vale 10 minutos e serve
+uma vez só. <strong>Digite direto no aparelho, sem anotar.</strong></p>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1G.1</td>
+<td>Sócio</td>
+<td><strong>Configurações → Totens e TVs → Totens de autoatendimento →
+Parear totem</strong>. Nome: &quot;Totem do ensaio&quot;. Toque <strong>Gerar
+código</strong></td>
+<td>Aparece o código e &quot;No totem, toque em Parear e digite este
+código:&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1G.2</td>
+<td>Sócio</td>
+<td>No aparelho do totem, abra o endereço de <strong>Parear o
+totem</strong>, digite o código em <strong>Código do totem</strong> e
+toque <strong>Parear</strong></td>
+<td>&quot;Pronto: este aparelho é o Totem do ensaio.&quot; Logo depois abre a tela
+de descanso: &quot;Peça aqui. Sem fila.&quot;, com os produtos de verdade</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1G.3</td>
+<td>Sócio</td>
+<td>Na gestão, toque <strong>Pronto</strong> e olhe a lista dos
+totens</td>
+<td>O &quot;Totem do ensaio&quot; aparece na lista</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1G.4</td>
+<td>Sócio</td>
+<td>Na mesma tela, veja a seção <strong>Maquininhas dos
+totens</strong></td>
+<td>&quot;O pagamento com cartão no totem não está ligado neste servidor.&quot;
+Está certo assim na homologação (veja &quot;O que ainda não dá&quot;)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1G.5</td>
+<td>Sócio</td>
+<td><strong>Configurações → Totens e TVs → TVs de senhas → Parear
+TV</strong>. Nome: &quot;TV do ensaio&quot;. Toque <strong>Gerar
+código</strong></td>
+<td>Aparece o código e &quot;Na TV, abra o painel de senhas, toque em Parear
+esta TV e digite este código:&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1G.6</td>
+<td>Sócio</td>
+<td>Na TV, abra o endereço da <strong>TV de retirada</strong>, toque
+<strong>Parear esta TV</strong>, digite o código e confirme</td>
+<td>A TV mostra as colunas <strong>Preparando</strong> e
+<strong>Pronto</strong>, com a hora no alto. Sem &quot;Dados de exemplo&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>1G.7</td>
+<td>Sócio</td>
+<td>Na TV, toque <strong>Ligar som</strong></td>
+<td>O botão some. A TV vai tocar um &quot;plim&quot; quando uma senha ficar
+pronta</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>1G.8</td>
+<td>Sócio</td>
+<td>(Opcional) Gere um código de totem e espere 10 minutos sem usar</td>
+<td>&quot;Este código venceu. Toque em Gerar outro código.&quot;</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Problema: ______________________________________________</p>
+<hr />
+<h2 id="parte-2-balcão-e-mesas">Parte 2. Balcão e mesas</h2>
+<h3 id="2a-abrir-a-conta-e-enviar-rodadas">2A. Abrir a conta e enviar
+rodadas</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2A.1</td>
+<td>Atendente</td>
+<td><strong>Mesas</strong> → uma mesa <strong>Livre</strong> →
+<strong>Abrir pedido</strong> → 1 X-Salada + 1 Café expresso →
+<strong>Enviar</strong>. Anote o número da mesa: ____</td>
+<td>&quot;Enviado para a cozinha&quot; e a previsão de quando fica pronto</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2A.2</td>
+<td>Cozinheira</td>
+<td>Olhe o tablet</td>
+<td>Em poucos segundos o pedido aparece, com campainha</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2A.3</td>
+<td>Atendente</td>
+<td>Na mesma mesa, lance mais 1 Coxinha (segunda rodada) →
+<strong>Enviar</strong></td>
+<td>Só a coxinha vai para a cozinha. O X-Salada e o café
+<strong>não</strong> aparecem de novo</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2A.4</td>
+<td>Atendente</td>
+<td>Recarregue a página e toque <strong>Enviar</strong> de novo</td>
+<td>Nada novo vai para a cozinha (nenhum ticket repetido)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2A.5</td>
+<td>Atendente</td>
+<td><strong>Novo pedido</strong> → Tipo <strong>Balcão</strong>, nome
+para chamar &quot;Bia Teste&quot; (deixe <strong>Mostrar o primeiro nome na
+TV</strong> desmarcado) → 1 Café expresso → <strong>Enviar</strong></td>
+<td>O pedido do balcão vai para a cozinha. No tablet, o cartão mostra
+<strong>Senha</strong> e um número (ex.: &quot;Senha 012&quot;)</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2A.6</td>
+<td>Você</td>
+<td>Olhe a TV</td>
+<td>A senha do balcão aparece em <strong>Preparando</strong>, só o
+número, sem nome. A mesa da 2A.1 <strong>não</strong> aparece no
+Preparando</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Anote o número da senha do balcão (não é segredo): ______</p>
+<h3 id="2b-cozinha-prepara-e-marca-pronto">2B. Cozinha prepara e marca
+Pronto</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2B.1</td>
+<td>Cozinheira</td>
+<td>No cartão da mesa, toque <strong>Iniciar</strong> em cada item</td>
+<td>O item vai para <strong>Em preparo</strong>, com o tempo
+correndo</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2B.2</td>
+<td>Atendente</td>
+<td>Abra o pedido</td>
+<td>O item mostra &quot;Em preparo&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2B.3</td>
+<td>Cozinheira</td>
+<td>Toque <strong>Pronto</strong> em cada item</td>
+<td>O cartão mostra <strong>Tudo pronto</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2B.4</td>
+<td>Gerente</td>
+<td><strong>Produção agora</strong></td>
+<td>O pedido andou de coluna (fila → em preparo → pronto)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2B.5</td>
+<td>Você</td>
+<td>Olhe a TV</td>
+<td>Em <strong>Pronto</strong> aparece <strong>Mesa</strong> e o número
+da mesa (ex.: &quot;Mesa 12&quot;), com &quot;O atendente leva até a mesa&quot;. Toca o
+&quot;plim&quot;. Nenhum nome, nenhum item</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2B.6</td>
+<td>Cozinheira</td>
+<td>No pedido do balcão (2A.5), <strong>Iniciar</strong> e
+<strong>Pronto</strong></td>
+<td>Na TV, a senha da Bia passa de <strong>Preparando</strong> para
+<strong>Pronto</strong></td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Se a cozinha usa o <strong>Elevador</strong> (estação que sobe a
+comida), a senha e a mesa só vão para o Pronto quando a comida subir,
+não no &quot;Pronto&quot; da chapa. Está certo assim.</p>
+<h3 id="2c-atendente-marca-entregue">2C. Atendente marca Entregue</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2C.1</td>
+<td>Atendente</td>
+<td>Aparece <strong>Pronto para buscar</strong> → toque
+<strong>Peguei</strong></td>
+<td>A mesa vai para a faixa <strong>A entregar</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2C.2</td>
+<td>Atendente</td>
+<td>Leve à mesa e toque <strong>Entregue</strong></td>
+<td>A mesa sai de <strong>A entregar</strong>. Ainda
+<strong>não</strong> está paga</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2C.3</td>
+<td>Você</td>
+<td>Olhe a TV</td>
+<td>A mesa saiu do Pronto (se ninguém tocar Entregue, ela sai sozinha 5
+minutos depois de ficar pronta)</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2C.4</td>
+<td>Atendente</td>
+<td>Entregue também o pedido da Bia</td>
+<td>A senha da Bia sai do Pronto da TV</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2C.5</td>
+<td>Atendente</td>
+<td><strong>Ver a comanda</strong> da mesa → <strong>Pedir a
+conta</strong></td>
+<td>&quot;Conta pedida: o caixa já vê esta comanda em destaque.&quot;</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="2d-caixa-marca-pago-dinheiro-cartão-pix">2D. Caixa marca Pago
+(dinheiro, cartão, Pix)</h3>
+<p>Faça três contas diferentes (abra mais duas mesas como na 2A, com 1
+item cada, e marque Entregue).</p>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2D.1</td>
+<td>Caixa</td>
+<td><strong>Receber</strong> → aba <strong>Esperando pagamento</strong>
+→ <strong>Receber</strong> na mesa 1 → <strong>Dinheiro</strong>; em &quot;O
+cliente deu&quot;, um valor maior</td>
+<td>O sistema calcula o troco. &quot;conta paga e pedido fechado&quot;. Anote o
+valor na folha</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2D.2</td>
+<td>Caixa</td>
+<td>Mesa 2 → <strong>Débito</strong> (ou <strong>Crédito</strong>) →
+escolha a <strong>Bandeira</strong> e escreva um número de comprovante
+inventado (ex.: 123456)</td>
+<td>Conta paga. Nada é cobrado: a maquininha do balcão não está ligada
+ao sistema</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2D.3</td>
+<td>Caixa</td>
+<td>Mesa 3 → <strong>Pix</strong> → <strong>Gerar Pix</strong></td>
+<td>&quot;Pix de teste: este código não vale em banco nenhum.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2D.4</td>
+<td>Caixa</td>
+<td>Toque <strong>Simular pagamento (teste)</strong></td>
+<td>O Pix aparece como recebido e a conta fecha</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2D.5</td>
+<td>Atendente</td>
+<td>Tente achar um botão de marcar Pago no celular do atendente</td>
+<td>Não existe: <strong>só o caixa marca Pago</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2D.6</td>
+<td>Caixa</td>
+<td>Receba uma conta de mesa <strong>antes</strong> do atendente marcar
+Entregue</td>
+<td>Aparece &quot;Pago, aguardando entrega&quot;: o pedido só fecha com Entregue
+<strong>e</strong> Pago</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="2e-dividir-a-conta">2E. Dividir a conta</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2E.1</td>
+<td>Atendente</td>
+<td>Mesa nova com 3 itens, enviados e entregues</td>
+<td>—</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2E.2</td>
+<td>Caixa</td>
+<td>Na conta, <strong>Dividir a conta</strong> → <strong>A conta em
+partes iguais</strong> → <strong>Acrescentar pessoa</strong> até ter
+2</td>
+<td>&quot;Conta dividida.&quot; e &quot;A conta está dividida: toque em Receber ao lado
+de quem vai pagar.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2E.3</td>
+<td>Caixa</td>
+<td>Receba a Pessoa 1 em dinheiro e a Pessoa 2 no Pix (simular)</td>
+<td>Cada parte paga separada; a soma das partes é o total exato</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2E.4</td>
+<td>Caixa</td>
+<td>Em outra mesa, divida por <strong>Cada item entre quem
+consumiu</strong></td>
+<td>Cada pessoa paga só os itens dela</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="2f-cancelar-um-item">2F. Cancelar um item</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2F.1</td>
+<td>Atendente</td>
+<td>Mesa nova: 1 Café expresso → Enviar. <strong>Antes</strong> da
+cozinha iniciar: <strong>Ver a comanda</strong> → no café,
+<strong>Alterar</strong> → Motivo &quot;Cliente trocou&quot; → &quot;Ainda não começou:
+volta ao estoque&quot; → <strong>Tirar 1x</strong></td>
+<td>O café aparece como <strong>1 tirado</strong>, R$ 0,00 na conta</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2F.2</td>
+<td>Supervisor</td>
+<td><strong>Alertas</strong></td>
+<td>O aviso da alteração: o item, quem alterou e o motivo</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2F.3</td>
+<td>Gerente</td>
+<td><strong>Alterações de pedidos</strong></td>
+<td>A alteração aparece, com quem, quando e o motivo</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2F.4</td>
+<td>Gerente</td>
+<td><strong>Estoque da cozinha</strong> → café →
+<strong>Histórico</strong></td>
+<td>Uma linha &quot;Usado (venda)&quot; e uma &quot;Devolvido (pedido cancelado)&quot;: nada
+foi apagado</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="2g-clube-na-mesa-pelo-qr-confirmar-com-o-atendente">2G. Clube na
+mesa pelo QR (&quot;Confirmar com o atendente&quot;)</h3>
+<p>Só se o Clube estiver ligado (1F.3).</p>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2G.1</td>
+<td>Supervisor</td>
+<td><strong>Mesas</strong> → uma mesa aberta → <strong>Gerar QR Code da
+mesa</strong></td>
+<td>Aparecem o QR e o link</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2G.2</td>
+<td>Cliente</td>
+<td>No celular 3, leia o QR. Em &quot;É do Clube E-MOTION?&quot;, toque
+<strong>Entrar na minha conta</strong> e entre</td>
+<td>&quot;Seu Clube E-MOTION está nesta mesa.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2G.3</td>
+<td>Cliente</td>
+<td>Escolha 1 Café expresso e toque <strong>Confirmar com o
+atendente</strong></td>
+<td>&quot;Pronto! O atendente foi avisado e vem confirmar com você.&quot; Nada vai
+sozinho para a cozinha</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2G.4</td>
+<td>Atendente</td>
+<td>O celular vibra. Abra a mesa → <strong>Conferir com o
+cliente</strong> → envie</td>
+<td>Só agora o café vai para a cozinha, com o desconto do Clube</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2G.5</td>
+<td>Caixa</td>
+<td>Receba essa conta</td>
+<td>O desconto do Clube aparece na conta</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="2h-convênio">2H. Convênio</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2H.1</td>
+<td>Atendente</td>
+<td>Mesa nova: 1 X-Salada para &quot;Carla Teste&quot; + 1 Café para outra pessoa
+→ enviar e entregar</td>
+<td>—</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2H.2</td>
+<td>Caixa</td>
+<td>Na conta: <strong>Desconto ou cortesia</strong> → Tipo
+<strong>Convênio</strong> → escolha &quot;Empresa Teste Ltda&quot;, escreva o nome
+como está na lista e marque <strong>só o X-Salada</strong></td>
+<td>O convênio vale só para o item da Carla</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2H.3</td>
+<td>Caixa</td>
+<td>Receba a parte da Carla em <strong>Fatura da empresa</strong> e o
+café em dinheiro</td>
+<td>Conta paga; a parte da Carla vai para a fatura da empresa</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2H.4</td>
+<td>Financeiro</td>
+<td><strong>Faturas das empresas</strong></td>
+<td>A compra da Carla aparece na fatura da Empresa Teste</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="2i-desconto-de-funcionário">2I. Desconto de funcionário</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>2I.1</td>
+<td>Atendente</td>
+<td>Mesa (ou balcão) para o próprio atendente: 1 Café → enviar e
+entregar</td>
+<td>—</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2I.2</td>
+<td>Caixa</td>
+<td>Na conta: <strong>Desconto ou cortesia</strong> → Tipo
+<strong>Funcionário</strong>. O <strong>próprio funcionário</strong>
+digita o usuário e a senha dele, na frente do caixa</td>
+<td>&quot;Desconto de funcionário aplicado.&quot; (padrão 15% sobre os itens)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>2I.3</td>
+<td>Caixa</td>
+<td>Tente o mesmo com uma senha errada</td>
+<td>Recusado</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>2I.4</td>
+<td>Gerente</td>
+<td><strong>Consumo dos funcionários</strong></td>
+<td>A compra com desconto aparece no nome do atendente</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Problema: ______________________________________________</p>
+<hr />
+<h2 id="parte-3-loja-online">Parte 3. Loja online</h2>
+<p>Para a Parte 4D (repetir o último pedido no totem), faça os pedidos
+desta parte <strong>entrando na conta</strong> criada na 1F.4.</p>
+<h3 id="3a-pedido-de-retirada-com-pix-de-mentira">3A. Pedido de retirada
+com Pix de mentira</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>3A.1</td>
+<td>Cliente</td>
+<td>Na loja, ponha 1 X-Salada no carrinho, escolha <strong>Retirar na
+loja</strong>, preencha nome e telefone inventados</td>
+<td>O total é calculado na tela</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3A.2</td>
+<td>Cliente</td>
+<td>Toque <strong>Pagar com Pix</strong></td>
+<td>Aparece o Pix com &quot;Ambiente de teste: este Pix é de mentira e nada é
+cobrado.&quot; e o <strong>Link do pedido</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3A.3</td>
+<td>Cozinheira</td>
+<td>Olhe o tablet <strong>antes</strong> de simular o pagamento</td>
+<td>O pedido <strong>não</strong> aparece: sem pagamento confirmado,
+nada vai para a cozinha</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3A.4</td>
+<td>Cliente</td>
+<td>Digite o <strong>código de teste da homologação</strong> e toque
+<strong>Simular pagamento (teste)</strong></td>
+<td>&quot;Pedido confirmado&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3A.5</td>
+<td>Cozinheira</td>
+<td>Olhe o tablet</td>
+<td>Agora o pedido aparece, uma vez só, com a
+<strong>Senha</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3A.6</td>
+<td>Cliente</td>
+<td>Toque <strong>Simular pagamento (teste)</strong> de novo, ou
+recarregue a página</td>
+<td>Nada muda: nenhum ticket novo, nenhuma baixa nova</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3A.7</td>
+<td>Você</td>
+<td>Olhe a TV</td>
+<td>A senha do pedido da loja aparece em <strong>Preparando</strong>,
+com o símbolo do app, sem nome</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3b-acompanhar-pelo-link">3B. Acompanhar pelo link</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>3B.1</td>
+<td>Cliente</td>
+<td>Copie o <strong>Link do pedido</strong> e abra em outra aba (ou
+outro celular)</td>
+<td>Abre <strong>Sua senha</strong>, <strong>Etapas do pedido</strong>,
+<strong>Cada item</strong> e a previsão</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3B.2</td>
+<td>Cozinheira</td>
+<td><strong>Iniciar</strong> e depois <strong>Pronto</strong></td>
+<td>O link muda de etapa sozinho, sem recarregar. Na TV, a senha vai
+para <strong>Pronto</strong> com &quot;Retire no caixa&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3B.3</td>
+<td>Cliente</td>
+<td>Se quiser: no cartão <strong>Avisos no celular</strong>,
+<strong>Avisar no celular</strong> → Permitir</td>
+<td>Chega um aviso a cada etapa (no Android, pelo Chrome)</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3B.4</td>
+<td>Cliente</td>
+<td>Confira que nenhum nome de funcionário aparece no link</td>
+<td>Nenhum nome da equipe</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3B.5</td>
+<td>Atendente</td>
+<td><strong>Pronto para buscar</strong> → <strong>Peguei</strong> →
+<strong>Entregue</strong></td>
+<td>A senha sai do Pronto da TV</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3c-entrega-com-motoboy">3C. Entrega com motoboy</h3>
+<p>O pedido de entrega <strong>não tem senha</strong> e <strong>não vai
+para a TV</strong>: quem leva é o motoboy.</p>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>3C.1</td>
+<td>Cliente</td>
+<td>Novo pedido: 1 X-Salada, <strong>Entrega</strong>, escolha &quot;Bairro
+Teste 1&quot;, endereço inventado → <strong>Pagar com Pix</strong> → código
+de teste → <strong>Simular pagamento (teste)</strong></td>
+<td>Pedido confirmado; a taxa do bairro aparece no total</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3C.2</td>
+<td>Cozinheira</td>
+<td><strong>Iniciar</strong> → <strong>Pronto</strong></td>
+<td>Nada aparece na TV</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3C.3</td>
+<td>Atendente</td>
+<td><strong>Peguei</strong> → leve a sacola ao caixa → <strong>Levei ao
+caixa</strong></td>
+<td>O pedido vai para <strong>Para sair</strong> no caixa</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3C.4</td>
+<td>Caixa</td>
+<td><strong>Motoboys</strong> → na linha &quot;Entrega: Ana&quot; toque
+<strong>Marcar</strong> → escolha o motoboy de teste → <strong>Montar a
+saída</strong></td>
+<td>&quot;Saída montada para ...&quot; e o celular do motoboy toca</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3C.5</td>
+<td>Motoboy</td>
+<td><strong>Minhas entregas</strong> → <strong>Aceitar a saída</strong>
+→ <strong>Saí</strong></td>
+<td>&quot;Boa entrega! O cliente já vê que o pedido saiu.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3C.6</td>
+<td>Cliente</td>
+<td>Abra o link do pedido</td>
+<td>Aparece o <strong>Código da entrega</strong> (4 números)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3C.7</td>
+<td>Motoboy</td>
+<td><strong>Entregue</strong> → em <strong>Código do cliente</strong>,
+digite um código errado</td>
+<td>Recusa e diz quantas tentativas restam</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3C.8</td>
+<td>Motoboy</td>
+<td>Digite o código certo</td>
+<td>&quot;Entregue: Ana.&quot; O cliente vê Entregue no link</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3C.9</td>
+<td>Todos</td>
+<td>Faça um segundo pedido de entrega e erre o código <strong>3
+vezes</strong></td>
+<td>&quot;Código travado: 3 erros seguidos. Ligue para o caixa...&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3C.10</td>
+<td>Caixa</td>
+<td><strong>Motoboys</strong> → <strong>Com motoboy</strong> →
+<strong>Cliente sem o código</strong> (ou a liberação do código travado)
+→ escolha a opção, escreva o que o cliente disse →
+<strong>Confirmar</strong></td>
+<td>O motoboy vê &quot;O caixa falou com o cliente e liberou: pode tocar
+Entregue sem o código.&quot; O caixa <strong>nunca</strong> vê o código</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3C.11</td>
+<td>Motoboy</td>
+<td>Role até <strong>Meu dia</strong></td>
+<td><strong>Entregas feitas</strong> e <strong>Tempo médio</strong></td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3d-prestação-de-contas-do-motoboy">3D. Prestação de contas do
+motoboy</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>3D.1</td>
+<td>Caixa</td>
+<td><strong>Motoboys</strong> → <strong>Prestação de contas</strong> →
+abra a do motoboy de teste</td>
+<td>As entregas terminadas aparecem</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3D.2</td>
+<td>Caixa</td>
+<td>Toque <strong>Fechar a prestação</strong></td>
+<td>A prestação vai para &quot;Fechadas nas últimas 24 horas&quot;. Fechar
+<strong>não</strong> marca Pago</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3D.3</td>
+<td>Financeiro</td>
+<td><strong>A pagar aos motoboys</strong></td>
+<td>O valor do motoboy aparece, calculado pela regra de teste da
+1C.3</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="3e-devolução-quando-um-item-acaba">3E. Devolução quando um item
+acaba</h3>
+<p>O caso: o cliente pagou online, mas a cozinha descobre que o item
+acabou. A gerência cancela e o dinheiro volta sozinho pelo provedor
+(aqui, o simulador).</p>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>3E.1</td>
+<td>Cliente</td>
+<td>Novo pedido de retirada: 1 Coxinha → Pix → código de teste →
+<strong>Simular pagamento (teste)</strong></td>
+<td>Pedido confirmado. Anote o número do pedido: ______</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3E.2</td>
+<td>Cozinheira</td>
+<td>No celular da loja: <strong>Visão geral</strong> → na Coxinha,
+<strong>Acabou</strong></td>
+<td>&quot;saiu de todos os canais&quot; (também some do totem)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3E.3</td>
+<td>Gerente</td>
+<td><strong>Devoluções online</strong> → <strong>Cancelar pedido
+online</strong> → número do pedido → motivo da loja (&quot;item acabou&quot;) →
+diga se o material serve → <strong>Cancelar o pedido</strong></td>
+<td>O pedido fica cancelado e a devolução vai para o provedor</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3E.4</td>
+<td>Cliente</td>
+<td>Abra o link do pedido</td>
+<td>&quot;Pagamento a devolver&quot; e, logo depois, &quot;Pagamento devolvido&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>3E.5</td>
+<td>Gerente</td>
+<td><strong>Devoluções online</strong> → aba
+<strong>Devolvidas</strong></td>
+<td>A devolução aparece, com quem cancelou, quando e o porquê</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>3E.6</td>
+<td>Cozinheira</td>
+<td><strong>Visão geral</strong> → na Coxinha,
+<strong>Voltou</strong></td>
+<td>O estoque volta a decidir sozinho se ela está à venda</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Problema: ______________________________________________</p>
+<hr />
+<h2 id="parte-4-totem-e-tv-de-retirada-dados-de-verdade">Parte 4. Totem
+e TV de retirada (dados de verdade)</h2>
+<p>O totem da homologação usa o <strong>mesmo cardápio, estoque, cozinha
+e caixa</strong> das outras partes. Todo pedido pago nele vai para a
+cozinha, baixa o estoque uma vez e ganha senha. O pagamento é <strong>só
+por Pix</strong> na homologação (o cartão aparece &quot;Em breve&quot;, veja &quot;O
+que ainda não dá&quot;). Quem &quot;paga&quot; o Pix do totem é o Sócio, na gestão,
+pelo <strong>Simular pagamento (teste)</strong> (1B).</p>
+<p>Precisa da Parte 1G (totem e TV pareados). Deixe a TV à vista durante
+toda esta parte.</p>
+<p>A tela final do totem (a da senha) <strong>volta sozinha ao início em
+20 segundos</strong>: leia o QR do Acompanhe logo que ela aparecer.</p>
+<h3 id="4a-pedido-para-levar-sem-conta-com-pix">4A. Pedido para levar,
+sem conta, com Pix</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4A.1</td>
+<td>Cliente</td>
+<td>No totem, toque na tela de descanso</td>
+<td>&quot;Olá! Onde você vai comer?&quot; com <strong>Comer aqui</strong> e
+<strong>Levar</strong>, e o cartão &quot;Tem o app E-MOTION?&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4A.2</td>
+<td>Cliente</td>
+<td>Toque <strong>Levar</strong>. No cardápio, escolha 1 X-Salada →
+<strong>Adicionar</strong></td>
+<td>Volta ao cardápio; embaixo aparecem o total e a quantidade de
+itens</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4A.3</td>
+<td>Cliente</td>
+<td>Toque <strong>Ver pedido</strong> (embaixo) e, em &quot;Seu pedido&quot;,
+<strong>Continuar</strong></td>
+<td>&quot;Como podemos te chamar?&quot; (opcional) com <strong>Mostrar meu
+primeiro nome na TV</strong> desmarcado</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4A.4</td>
+<td>Cliente</td>
+<td>Toque <strong>Pular, só a senha</strong></td>
+<td>&quot;Como você quer pagar?&quot; com o total, <strong>Pix</strong> e
+<strong>Cartão</strong> com &quot;Em breve. Por enquanto, pague com Pix ou no
+caixa&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4A.5</td>
+<td>Cliente</td>
+<td>Toque <strong>Pix</strong></td>
+<td>&quot;Pague com Pix&quot;, o valor, o QR, &quot;Vence em&quot; com o relógio descendo
+(15 minutos) e &quot;Aguardando a confirmação do banco…&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4A.6</td>
+<td>Cozinheira</td>
+<td>Olhe o tablet <strong>antes</strong> do pagamento</td>
+<td>O pedido <strong>não</strong> aparece: sem Pix pago, nada vai para a
+cozinha</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4A.7</td>
+<td>Sócio</td>
+<td>Gestão: <strong>Configurações → Totens e TVs → Totens de
+autoatendimento → Pix dos totens (teste)</strong></td>
+<td>O Pix do &quot;Totem do ensaio&quot; aparece, com o valor e <strong>Esperando
+o Pix</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4A.8</td>
+<td>Sócio</td>
+<td>Toque <strong>Simular pagamento (teste)</strong></td>
+<td>&quot;Pago no banco de teste e confirmado pelo sistema. O Totem do ensaio
+mostra a senha.&quot; (ou &quot;A confirmação do sistema ainda não chegou...&quot;:
+espere alguns segundos)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4A.9</td>
+<td>Cliente</td>
+<td>Olhe o totem</td>
+<td>&quot;<strong>Pedido confirmado!</strong>&quot;, a <strong>Senha</strong>
+grande, &quot;Fica pronto por volta de&quot;, &quot;Quando ficar pronto, retire no
+caixa&quot; e &quot;Pago com Pix&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4A.10</td>
+<td>Cliente</td>
+<td>Na mesma tela, veja o que <strong>não</strong> aparece</td>
+<td>Nenhum botão de WhatsApp, e-mail ou imprimir, nem QR da nota (entram
+depois)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4A.11</td>
+<td>Cozinheira</td>
+<td>Olhe o tablet</td>
+<td>O pedido aparece <strong>uma vez só</strong>, com a mesma
+<strong>Senha</strong> do totem</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Anote a senha do totem (não é segredo): ______</p>
+<h3 id="4b-acompanhe-pelo-celular-tv-e-entrega">4B. Acompanhe pelo
+celular, TV e entrega</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4B.1</td>
+<td>Cliente</td>
+<td>Na tela final do totem (antes dos 20 s), aponte a câmera do celular
+para o QR <strong>Acompanhe pelo celular</strong></td>
+<td>Abre na loja <strong>Acompanhe seu pedido</strong>, com <strong>Sua
+senha</strong> (a mesma do totem) e a previsão</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4B.2</td>
+<td>Cliente</td>
+<td>Confira o que a página mostra</td>
+<td>Só a senha e a situação (e quantos pedidos estão na frente). Nenhum
+nome, item ou valor</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4B.3</td>
+<td>Você</td>
+<td>Olhe a TV</td>
+<td>A senha do totem está em <strong>Preparando</strong>, sem nome</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4B.4</td>
+<td>Cozinheira</td>
+<td><strong>Iniciar</strong> → <strong>Pronto</strong></td>
+<td>Na TV, a senha vai para <strong>Pronto</strong> com &quot;Retire no
+caixa&quot;, com o &quot;plim&quot;. O Acompanhe muda sozinho</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4B.5</td>
+<td>Atendente</td>
+<td><strong>Pronto para buscar</strong> → <strong>Peguei</strong> →
+<strong>Entregue</strong></td>
+<td>A senha sai do Pronto da TV</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4B.6</td>
+<td>Gerente</td>
+<td><strong>Histórico de pedidos</strong> → procure o pedido</td>
+<td>Aparece com o canal <strong>Totem</strong> e a senha na coluna
+<strong>Senha</strong>. Ninguém do caixa precisou marcar Pago: quem
+confirma é o Pix</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="4c-comer-aqui-com-a-conta-do-app-desconto-e-pontos-do-clube-combina-com">4C.
+Comer aqui com a conta do app, desconto e pontos do Clube, &quot;Combina
+com&quot;</h3>
+<p>Precisa da conta da 1F.4 entrada na loja, no celular 3. O desconto e
+a troca de pontos só aparecem se o Clube estiver ligado (1F.3) e a conta
+tiver direito.</p>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4C.1</td>
+<td>Cliente</td>
+<td>No totem, no cartão &quot;Tem o app E-MOTION?&quot;, toque <strong>Tenho o
+app</strong></td>
+<td>Aparece um QR com &quot;Aponte a câmera do celular&quot; e &quot;Ele vale 2 minutos
+e uma vez só&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4C.2</td>
+<td>Cliente</td>
+<td>No celular 3, leia o QR</td>
+<td>Abre na loja &quot;Conectar ao Totem do ensaio?&quot; com o seu primeiro nome.
+Toque <strong>Conectar</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4C.3</td>
+<td>Cliente</td>
+<td>Olhe o totem</td>
+<td>Abre a pergunta com <strong>Sou eu</strong> e <strong>Não sou
+eu</strong>. Toque <strong>Sou eu</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4C.4</td>
+<td>Cliente</td>
+<td>Olhe o totem</td>
+<td>&quot;Conectado ao seu app&quot;, só o primeiro nome (e os pontos, se a conta
+for do Clube). Nenhum e-mail ou telefone</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4C.5</td>
+<td>Cliente</td>
+<td>Toque <strong>Comer aqui</strong>. Abra o X-Salada</td>
+<td>Abre o produto, com os alérgenos</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4C.6</td>
+<td>Cliente</td>
+<td>Veja se aparece <strong>Combina com · os mais pedidos
+juntos</strong></td>
+<td>Aparecem produtos que saíram junto com o X-Salada nas Partes 2 e 3
+(ex.: o Café). Nunca uma sobremesa. Com poucos pedidos na homologação,
+pode não aparecer: anote aqui ____</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4C.7</td>
+<td>Cliente</td>
+<td>Se aparecer, toque num deles → <strong>Adicionar</strong> na folha
+que abre. Depois <strong>Adicionar</strong> o X-Salada</td>
+<td>Os dois vão para o pedido</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4C.8</td>
+<td>Cliente</td>
+<td>Toque <strong>Ver pedido</strong></td>
+<td>&quot;Seu pedido&quot;, com <strong>Comer aqui</strong> e o total. Com o
+Clube: &quot;Você ganha ... pontos quando o pedido for pago&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4C.9</td>
+<td>Cliente</td>
+<td>Se aparecer o desconto do Clube &quot;(confirme no seu celular)&quot;, toque
+<strong>Confirmar no celular</strong></td>
+<td>O totem mostra <strong>2 números</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4C.10</td>
+<td>Cliente</td>
+<td>No celular 3, na página do totem, digite os 2 números e toque
+<strong>Usar</strong></td>
+<td>No celular: &quot;Confirmado no celular. No totem, toque em Continuar
+para pagar.&quot; No totem: &quot;Confirmado no seu celular&quot; e o desconto no
+total</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4C.11</td>
+<td>Cliente</td>
+<td><strong>Continuar</strong> → <strong>Pular, só a senha</strong> →
+<strong>Pix</strong></td>
+<td>O Pix sai com o valor <strong>já com o desconto</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4C.12</td>
+<td>Sócio</td>
+<td><strong>Pix dos totens (teste)</strong> → <strong>Simular pagamento
+(teste)</strong></td>
+<td>O totem mostra a senha e &quot;Quando ficar pronto, o atendente leva até
+a sua mesa&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4C.13</td>
+<td>Cliente</td>
+<td>Com o Clube: no celular 3, abra <strong>Sua conta</strong> na
+loja</td>
+<td>Os pontos do pedido entraram. A página do totem no celular já não
+está conectada (o totem desconecta sozinho ao pagar)</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4C.14</td>
+<td>Você</td>
+<td>Olhe a TV</td>
+<td>A senha em <strong>Preparando</strong>; quando a cozinha tocar
+<strong>Pronto</strong>, vai para <strong>Pronto</strong> com &quot;O
+atendente leva até a mesa&quot;</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="4d-repetir-o-último-pedido">4D. Repetir o último pedido</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4D.1</td>
+<td>Cliente</td>
+<td>No totem, conecte a mesma conta (4C.1 a 4C.3) e escolha
+<strong>Levar</strong></td>
+<td>No alto do cardápio: &quot;Ana, repetir seu último pedido?&quot; (com o
+primeiro nome da conta), a lista com quantidade e nome, <strong>sem
+preço</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4D.2</td>
+<td>Cliente</td>
+<td>Toque <strong>Repetir</strong></td>
+<td>&quot;Seu último pedido foi para o pedido&quot;. Os itens entram com o preço
+de hoje</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4D.3</td>
+<td>Cliente</td>
+<td>Toque no nome, no alto</td>
+<td>&quot;Sair da sua conta?&quot; e &quot;O pedido continua aqui, mas sem pontos nem
+desconto do Clube.&quot; Toque <strong>Sair</strong>: o nome some do alto e o
+pedido continua</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4D.4</td>
+<td>Cliente</td>
+<td>Toque <strong>Recomeçar</strong> (no alto)</td>
+<td>&quot;Pedido cancelado&quot; e &quot;Nada foi cobrado.&quot;</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="4e-chamar-atendente">4E. Chamar atendente</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4E.1</td>
+<td>Cliente</td>
+<td>No totem, monte um pedido e toque <strong>Chamar atendente</strong>
+(no alto)</td>
+<td>&quot;Já avisamos a equipe&quot; e &quot;Alguém vem até você. Seu pedido continua
+aqui.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4E.2</td>
+<td>Atendente e Supervisor</td>
+<td>Olhe o sino</td>
+<td>Chega &quot;<strong>Totem chamou</strong>&quot;, com o nome do totem, a hora e
+onde o cliente está. Nenhum nome de cliente</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4E.3</td>
+<td>Cliente</td>
+<td>Toque <strong>Chamar atendente</strong> de novo</td>
+<td>&quot;A equipe já foi chamada&quot;. Nenhum aviso novo chega</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4E.4</td>
+<td>Atendente</td>
+<td><strong>Alertas</strong> → no aviso do totem,
+<strong>Resolver</strong></td>
+<td>O aviso sai. Para o supervisor, ele aparece resolvido, com o nome de
+quem atendeu</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4E.5</td>
+<td>Cliente</td>
+<td>Toque <strong>Recomeçar</strong></td>
+<td>&quot;Pedido cancelado&quot; e &quot;Nada foi cobrado.&quot;</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="4f-senha-para-todos-de-uma-vez-na-tv">4F. Senha para todos, de
+uma vez na TV</h3>
+<p>Confira o que as Partes 2, 3 e 4 já mostraram. Se algum item não
+aconteceu, anote o número do passo.</p>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4F.1</td>
+<td>Você</td>
+<td>Balcão (2A.5), totem (4A, 4C) e retirada da loja (3A)</td>
+<td>Todos ganharam senha, e todas entraram na TV</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4F.2</td>
+<td>Você</td>
+<td>Mesa (2A.1) e entrega (3C)</td>
+<td>A mesa <strong>não</strong> tem senha e aparece só no Pronto, como
+&quot;Mesa&quot; e o número. A entrega não aparece na TV</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4F.3</td>
+<td>Você</td>
+<td>A TV em qualquer momento</td>
+<td>Nunca aparece nome, item, valor ou número do pedido. A senha sai do
+Pronto no Entregue ou 5 minutos depois de pronta</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4F.4</td>
+<td>Sócio</td>
+<td><strong>TVs de senhas</strong> → na &quot;TV do ensaio&quot;,
+<strong>Revogar</strong> e confirme</td>
+<td>Na TV: &quot;TV desligada do sistema&quot;, sem nenhuma senha na tela</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4F.5</td>
+<td>Sócio</td>
+<td>Pareie a TV de novo, como na 1G.5 e na 1G.6 (a TV revogada não
+volta: é um pareamento novo)</td>
+<td>Ela volta a mostrar as senhas</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="4g-casos-de-erro-preço-que-muda-recomeçar-no-pagamento-internet-que-cai">4G.
+Casos de erro: preço que muda, Recomeçar no pagamento, internet que
+cai</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4G.1</td>
+<td>Cliente</td>
+<td>No totem: <strong>Levar</strong> → 1 Café expresso → <strong>Ver
+pedido</strong> → <strong>Continuar</strong> → <strong>Pular, só a
+senha</strong>. Pare em &quot;Como você quer pagar?&quot;</td>
+<td>O total aparece. Não toque em nada ainda</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4G.2</td>
+<td>Gerente</td>
+<td><strong>Produtos</strong> → Café expresso → em **Preço (R<span class="math inline">) *  * (<em>o</em><em>d</em><em>a</em><em>l</em><em>o</em><em>j</em><em>a</em>), <em>a</em><em>u</em><em>m</em><em>e</em><em>n</em><em>t</em><em>e</em><em>R</em></span>
+1,00 → salve</td>
+<td>Preço novo salvo</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4G.3</td>
+<td>Cliente</td>
+<td>No totem, toque <strong>Pix</strong></td>
+<td>&quot;<strong>O total mudou para R$ ...</strong> Confira o pedido...&quot; e
+&quot;Nada foi cobrado.&quot; O totem volta para &quot;Seu pedido&quot; com o valor novo.
+<strong>Nenhum QR</strong> aparece</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4G.4</td>
+<td>Sócio</td>
+<td><strong>Pix dos totens (teste)</strong></td>
+<td>Nenhum Pix novo do totem na lista</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4G.5</td>
+<td>Cliente</td>
+<td>Em &quot;Seu pedido&quot;, <strong>Continuar</strong> → <strong>Pular, só a
+senha</strong> → <strong>Pix</strong></td>
+<td>Agora o Pix sai, com o valor novo</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4G.6</td>
+<td>Cliente</td>
+<td>Na tela do Pix, toque <strong>Recomeçar</strong> (no alto)</td>
+<td>&quot;Pedido cancelado&quot; e &quot;Nada foi cobrado.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4G.7</td>
+<td>Sócio</td>
+<td><strong>Pix dos totens (teste)</strong></td>
+<td>Esse Pix <strong>não</strong> está mais na lista: não dá para pagar
+um pedido cancelado</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4G.8</td>
+<td>Gerente</td>
+<td><strong>Produtos</strong> → Café expresso → volte o preço anotado na
+1D</td>
+<td>Preço de volta ao normal</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4G.9</td>
+<td>Cliente</td>
+<td>Novo pedido até a tela do Pix. O Sócio toca <strong>Simular
+pagamento (teste)</strong> e, <strong>logo em seguida</strong>, o
+cliente toca <strong>Recomeçar</strong></td>
+<td>O pagamento não se perde: o totem mostra a <strong>senha</strong>
+(pode passar antes por &quot;Não deu para cancelar agora... Se você já pagou,
+espere a senha aqui.&quot;). Nunca &quot;Pedido cancelado&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4G.10</td>
+<td>Cozinheira</td>
+<td>Olhe o tablet</td>
+<td>Esse pedido aparece <strong>uma vez só</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4G.11</td>
+<td>Cliente</td>
+<td>No totem, no início (sem pedido), <strong>desligue o Wi-Fi</strong>
+do aparelho</td>
+<td>&quot;Este totem está fora do ar agora&quot; e &quot;Faça seu pedido no caixa, por
+favor.&quot; Sem &quot;Chamar atendente&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4G.12</td>
+<td>Cliente</td>
+<td>Religue o Wi-Fi</td>
+<td>O totem volta sozinho para a tela de descanso (pode levar alguns
+segundos)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4G.13</td>
+<td>Cliente</td>
+<td>Novo pedido até a tela do Pix. <strong>Desligue o Wi-Fi</strong> do
+totem</td>
+<td>&quot;Este totem está fora do ar agora&quot; e &quot;Já pagou com Pix?
+<strong>Espere aqui:</strong> a senha aparece quando a internet
+voltar.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4G.14</td>
+<td>Sócio</td>
+<td>Com o totem ainda sem internet: <strong>Pix dos totens
+(teste)</strong> → <strong>Simular pagamento (teste)</strong></td>
+<td>O Pix é pago e confirmado pelo sistema</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4G.15</td>
+<td>Cliente</td>
+<td>Religue o Wi-Fi do totem</td>
+<td>Aparece a <strong>senha</strong> desse pedido. A cozinha recebe uma
+vez só</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>4G.16</td>
+<td>Gerente</td>
+<td>(Opcional, só no horário da loja) Deixe o totem <strong>sem internet
+por 4 minutos</strong></td>
+<td>Gerente e sócios recebem &quot;<strong>Totem sem sinal</strong>&quot;. Ao
+religar, chega &quot;<strong>Totem voltou</strong>&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>4G.17</td>
+<td>Cliente</td>
+<td>(Opcional) Gere um Pix e espere 15 minutos sem pagar</td>
+<td>&quot;O tempo do Pix acabou&quot; e &quot;Nada foi cobrado.&quot; com <strong>Gerar novo
+Pix</strong></td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Problema: ______________________________________________</p>
+<hr />
+<h2 id="parte-5-estoque">Parte 5. Estoque</h2>
+<h3 id="5a-cada-pedido-baixou-uma-vez-só">5A. Cada pedido baixou uma vez
+só</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>5A.1</td>
+<td>Gerente</td>
+<td><strong>Estoque da cozinha</strong> → carne →
+<strong>Histórico</strong></td>
+<td>Uma linha <strong>&quot;Usado (venda)&quot;</strong> para cada X-Salada
+enviado nas Partes 2, 3 e 4</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>5A.2</td>
+<td>Gerente</td>
+<td>Compare com os pedidos: os reenvios (2A.4), a simulação repetida
+(3A.6), o Recomeçar depois de pagar (4G.9), a internet que caiu (4G.15),
+o Iniciar, o Pronto e o Pago</td>
+<td><strong>Nenhum</strong> deles criou linha nova</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>5A.3</td>
+<td>Gerente</td>
+<td>Confira os pedidos pagos online e no totem: a baixa aparece só
+<strong>depois</strong> do pagamento confirmado</td>
+<td>Nenhum &quot;Usado (venda)&quot; antes do Simular pagamento. Os pedidos
+cancelados no totem (4D.4, 4E.5, 4G.6) não baixaram nada</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>5A.4</td>
+<td>Gerente</td>
+<td>Compare o saldo de agora com o anotado na 1D.3</td>
+<td>Saldo inicial − (ficha × pedidos) + devoluções = saldo de agora</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="5b-o-que-está-à-venda-muda-sozinho">5B. O que está à venda muda
+sozinho</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>5B.1</td>
+<td>Atendente</td>
+<td>Venda Coxinhas até gastar o estoque da 1D.4</td>
+<td>Depois da última, o atendente não consegue mais lançar a Coxinha e
+ela some da venda na loja online e no totem</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>5B.2</td>
+<td>Gerente</td>
+<td><strong>Produção agora → O que está à venda agora</strong></td>
+<td>A Coxinha aparece como <strong>Esgotado no estoque</strong> (ninguém
+digitou nada)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>5B.3</td>
+<td>Gerente</td>
+<td>Dê entrada na Coxinha em <strong>Estoque da cozinha</strong></td>
+<td>Ela volta a ficar <strong>À venda</strong> sozinha, no salão, na
+loja e no totem</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>5B.4</td>
+<td>Gerente</td>
+<td>(Opcional) Deixe pouco estoque <strong>em uso</strong> e mais no
+<strong>guardado</strong>, e venda</td>
+<td>Consome do em uso e, quando falta, do guardado, sozinho</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<h3 id="5c-aviso-de-repor">5C. Aviso de repor</h3>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>5C.1</td>
+<td>Gerente</td>
+<td><strong>Hoje</strong> → <strong>Precisa de você</strong></td>
+<td>Aparece o item abaixo da linha (1D.5), com o botão
+<strong>Repor</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>5C.2</td>
+<td>Gerente</td>
+<td><strong>Compras do estoque</strong> →
+<strong>Reposição</strong></td>
+<td>O item aparece com o fornecedor e a sugestão
+<strong>Pedir</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>5C.3</td>
+<td>Você</td>
+<td>Sino de <strong>Alertas</strong></td>
+<td>O aviso de reposição chegou</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Problema: ______________________________________________</p>
+<hr />
+<h2 id="parte-6-fechamento-do-caixa-e-relatórios">Parte 6. Fechamento do
+caixa e relatórios</h2>
+<table class="passos">
+<thead>
+<tr class="header">
+<th>#</th>
+<th>Quem</th>
+<th>Passo</th>
+<th>Resultado esperado</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>6.1</td>
+<td>Caixa</td>
+<td>Some na folha: fundo de troco + dinheiro recebido − sangrias</td>
+<td>Esperado (papel): R$ ______</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>6.2</td>
+<td>Caixa</td>
+<td><strong>Caixa: início do turno</strong> → <strong>Fechar o
+caixa</strong>: conte a gaveta (de mentira, pelos números da folha),
+diga quanto fica de troco e o número do envelope (ex.: F1)</td>
+<td>&quot;Caixa fechado.&quot; O sistema <strong>não</strong> mostra quanto
+deveria haver</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>6.3</td>
+<td>Gerente</td>
+<td><strong>Cofre</strong> → <strong>Para recontar</strong> → o envelope
+→ recontar → <strong>Gravar a recontagem</strong></td>
+<td>Recontagem gravada</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>6.4</td>
+<td>Gerente</td>
+<td><strong>Fechamentos do caixa</strong> → <strong>Para
+conferir</strong> → o fechamento</td>
+<td>Mostra o esperado, o contado e a diferença. O esperado bate com a
+folha (6.1)</td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>6.5</td>
+<td>Gerente</td>
+<td>Se houver diferença, escreva a justificativa → <strong>Conferir o
+fechamento</strong></td>
+<td>&quot;Fechamento conferido.&quot;</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>6.6</td>
+<td>Gerente</td>
+<td><strong>Hoje</strong></td>
+<td>As vendas do dia e a lista <strong>Precisa de você</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>6.7</td>
+<td>Sócio</td>
+<td><strong>Relatório de vendas</strong> → <strong>Hoje</strong> →
+<strong>Vendas por canal</strong></td>
+<td>Mesa, Balcão, Retirada, Totem e Delivery separados, com os pedidos
+do ensaio</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>6.8</td>
+<td>Sócio</td>
+<td><strong>Faturamento</strong> → <strong>Este mês</strong></td>
+<td>O fechamento conferido entra sozinho em <strong>Recebido nos
+caixas</strong></td>
+<td>[ ]</td>
+</tr>
+<tr class="odd">
+<td>6.9</td>
+<td>Caixa</td>
+<td>Procure <strong>Contas</strong> ou <strong>Faturamento</strong> no
+menu do caixa</td>
+<td>Não aparecem: o caixa não vê o financeiro</td>
+<td>[ ]</td>
+</tr>
+<tr class="even">
+<td>6.10</td>
+<td>Gerente</td>
+<td><strong>Histórico de pedidos</strong> → abra um pedido do
+ensaio</td>
+<td>Linha do tempo com cada passo, hora e quem fez</td>
+<td>[ ]</td>
+</tr>
+</tbody>
+</table>
+<p>Problema: ______________________________________________</p>
+<hr />
+<h2 id="parte-7-se-algo-der-errado">Parte 7. Se algo der errado</h2>
+<ol type="1">
+<li><strong>Não tente consertar no sistema.</strong> Pare naquele passo
+e anote.</li>
+<li>Tire uma <strong>foto da tela</strong> (print).</li>
+<li>Mande no chat:
+<ul>
+<li>o <strong>número do passo</strong> (ex.: &quot;4G.9&quot;);</li>
+<li>a <strong>hora</strong> em que aconteceu (do relógio do
+aparelho);</li>
+<li><strong>quem fez</strong> (o login de teste, ex.:
+<code>teste.caixa</code>) e em qual aparelho;</li>
+<li>o que apareceu e o que era esperado.</li>
+</ul></li>
+<li><strong>Na foto e no chat, nunca:</strong> senha, código do
+autenticador, código de teste da homologação, código de pareamento.</li>
+<li>Se for possível, siga para o próximo passo que não depende
+daquele.</li>
+</ol>
+<p>Lembrete: <strong>nada é real</strong>. O Pix é de mentira, o cartão
+não cobra, a nota é de mentira e os dados são fictícios. Não há risco
+para a loja nem para clientes. Tudo fica registrado com autor e hora, e
+nada se apaga: o que deu errado também é útil para corrigir.</p>
+<hr />
+<h2 id="o-que-ainda-não-dá-para-ensaiar">O que ainda não dá para
+ensaiar</h2>
+<table>
+<thead>
+<tr class="header">
+<th>O quê</th>
+<th>Por quê</th>
+<th>Quando</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><strong>Cartão no totem</strong></td>
+<td>A tela do cartão já existe, mas na homologação a maquininha de
+mentira (simulador) <strong>não está ligada</strong> no servidor: o
+botão Cartão aparece &quot;Em breve&quot; e a gestão diz &quot;O pagamento com cartão
+no totem não está ligado neste servidor.&quot; A maquininha de verdade
+(Mercado Pago Point) espera a parte 2 do cartão, pelo nosso sistema, sem
+a chave no totem</td>
+<td>Quando a homologação ligar o simulador do cartão, este roteiro ganha
+os passos do cartão</td>
+</tr>
+<tr class="even">
+<td><strong>Mesa ou bancada escolhida no totem</strong></td>
+<td>No &quot;Comer aqui&quot; do totem ainda não se escolhe a mesa: a tela final
+diz &quot;o atendente leva até a sua mesa&quot;, sem número, e a TV mostra só a
+senha</td>
+<td>Quando o pedido do totem gravar o lugar</td>
+</tr>
+<tr class="odd">
+<td><strong>Comprovante do totem</strong> (nota por QR, WhatsApp,
+e-mail, imprimir)</td>
+<td>Depende do contador, da impressora do totem e do canal de
+mensagem</td>
+<td>No fim do sistema</td>
+</tr>
+<tr class="even">
+<td><strong>Senha na tela do atendente e do caixa, e comprovante
+impresso da senha no balcão</strong></td>
+<td>Hoje a senha do balcão aparece no tablet da cozinha, na TV e no
+Histórico, mas não na tela de quem lança o pedido</td>
+<td>Próximos passos do plano &quot;senha para todos&quot;</td>
+</tr>
+<tr class="odd">
+<td><strong>Nome na TV</strong></td>
+<td>A escolha &quot;Mostrar meu primeiro nome na TV&quot; já fica gravada, mas a
+TV ainda mostra só a senha</td>
+<td>Num passo seguinte da TV</td>
+</tr>
+<tr class="even">
+<td><strong>Aviso no celular com a senha</strong></td>
+<td>Ainda não construído</td>
+<td>Último passo do plano &quot;senha para todos&quot;</td>
+</tr>
+<tr class="odd">
+<td><strong>Nota fiscal de verdade</strong></td>
+<td>Depende do contador (regime, códigos, contingência). A homologação
+usa o simulador</td>
+<td>No fim do sistema, com a lista única do contador
+(<code>docs/contador/pendencias-consolidadas.md</code>)</td>
+</tr>
+<tr class="even">
+<td><strong>Pix de verdade</strong></td>
+<td>Depende da conta e do acesso de produção no banco (Itaú). Hoje só o
+simulador</td>
+<td>Quando o banco liberar</td>
+</tr>
+<tr class="odd">
+<td><strong>Maquininha do balcão ligada ao sistema</strong></td>
+<td>Depende da adquirente escolhida. Hoje o cartão do balcão é só o
+registro do comprovante</td>
+<td>Depois das respostas das adquirentes</td>
+</tr>
+<tr class="even">
+<td><strong>Produção (no ar)</strong></td>
+<td>Depende do domínio e do servidor de produção</td>
+<td>Depois de &quot;Publique tudo&quot;</td>
+</tr>
+<tr class="odd">
+<td><strong>Textos do jurídico</strong> (Clube, privacidade)</td>
+<td>O jurídico ainda vai responder (lista única
+<code>docs/juridico/pendencias-consolidadas.md</code>)</td>
+<td>No fim do sistema</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="checklist-final-do-portão-3">Checklist final do Portão 3</h2>
+<p>O ensaio está aprovado quando todos os itens estiverem marcados:</p>
+<ul class="task-list">
+<li><label><input type="checkbox"></input>Parte 1: preparação feita, com
+bairros e regra do motoboy de teste, totem e TV pareados.</label></li>
+<li><label><input type="checkbox"></input>Parte 2: mesa e balcão do começo ao
+fim; senha do balcão e &quot;Mesa&quot; na TV; dinheiro, cartão e Pix; dividir;
+cancelar item; Clube na mesa (se ligado); convênio; desconto de
+funcionário.</label></li>
+<li><label><input type="checkbox"></input>Parte 3: pedido online com Pix de
+mentira e senha; link do pedido; entrega com código e prestação de
+contas; devolução.</label></li>
+<li><label><input type="checkbox"></input>Parte 4: pedido do totem do começo
+ao fim com o Simular pagamento; Acompanhe pelo QR; conta do app, pontos
+e desconto (se o Clube estiver ligado); repetir o último pedido; Chamar
+atendente; a TV com todas as senhas; preço que muda, Recomeçar no
+pagamento e internet que cai sem cobrar errado.</label></li>
+<li><label><input type="checkbox"></input>Parte 5: cada pedido baixou
+<strong>uma vez só</strong>; o &quot;à venda&quot; mudou sozinho; o aviso de repor
+chegou.</label></li>
+<li><label><input type="checkbox"></input>Parte 6: fechamento conferido e
+batendo com a folha; Hoje e Relatório de vendas por canal
+certos.</label></li>
+<li><label><input type="checkbox"></input>Todos os problemas anotados foram
+mandados no chat e corrigidos (ou o Claude explicou por que não são
+problema).</label></li>
+<li><label><input type="checkbox"></input>Ensaio repetido nos passos que
+falharam, depois da correção.</label></li>
+</ul>
+<p><strong>Com tudo marcado, o sistema fica pronto para um &quot;Publique
+tudo&quot; no futuro.</strong> Antes do ar ainda faltam, e ficam para o fim:
+o <strong>domínio</strong>, o <strong>servidor de produção</strong>, o
+<strong>contador</strong> e o <strong>jurídico</strong>. As outras duas
+partes do Portão 3 (revisão de segurança da área pública e teste de
+carga) ficam com o Claude e o revisor.</p>
+<p>Quem participou (só o primeiro nome): ______________________________
+Data: <strong><strong>/</strong></strong></p>
+<h2 id="depois-do-ensaio">Depois do ensaio</h2>
+<ul class="task-list">
+<li><label><input type="checkbox"></input>Desative os bairros de teste (se
+usou) em <strong>Configurações → Loja online</strong>.</label></li>
+<li><label><input type="checkbox"></input>Volte a Coxinha e a linha de
+reposição ao normal.</label></li>
+<li><label><input type="checkbox"></input>Confira que o preço do Café expresso
+voltou ao normal (4G.8).</label></li>
+<li><label><input type="checkbox"></input>Feche o que ficou aberto (mesas,
+caixa).</label></li>
+<li><label><input type="checkbox"></input>Se o totem e a TV do ensaio não
+forem ficar na loja: <strong>Revogar</strong> cada um em
+<strong>Configurações → Totens e TVs</strong>.</label></li>
+<li><label><input type="checkbox"></input>Mande no chat a foto deste roteiro
+preenchido.</label></li>
+</ul>
+</body>
+</html>
