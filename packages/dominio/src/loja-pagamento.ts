@@ -365,7 +365,8 @@ type LinhaDoPagamento = {
   pedido_id: number;
   unidade_id: number;
   estado: "criando" | "aguardando" | "pago" | "expirado" | "falhou" | "incerto" | "estorno_pendente" | "estornado";
-  forma: "pix" | "cartao";
+  /** "cartao_presencial": a maquininha do totem (Totem T5-2a, migração 0161; o motor dela é o totem-cartao.ts). */
+  forma: "pix" | "cartao" | "cartao_presencial";
   motivo: string | null;
   valor_centavos: number;
   provedor: string;
@@ -1158,7 +1159,7 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   const ator = await atorDoMotor(trx, lp.ponto, lp.unidade_id);
   // Cartão: o aviso (ou a consulta) chegou antes da resposta do "cobrar" (revisão da parte 2). A validade é a nossa,
   // gravada no "Pagar": passa a "aguardando" aqui, com a cobrança travada, e confirma como sempre.
-  if (lp.estado === "criando" && lp.forma === "cartao" && lp.expira_em) {
+  if (lp.estado === "criando" && (lp.forma === "cartao" || lp.forma === "cartao_presencial") && lp.expira_em) {
     await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${lp.id} AND estado = 'criando'`.execute(trx);
     lp.estado = "aguardando";
   }
@@ -1209,9 +1210,10 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
     // O Pago sem caixa (o gatilho confere a cobrança paga e o valor) e o "quitada", que pede a nota fiscal (0048).
     await sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${pg.idPagamento}, valor_pago_centavos = ${pg.valorCentavos},
       pago_em = ${pg.pagoEm}, encerrado_em = clock_timestamp() WHERE id = ${lp.id}`.execute(trx);
-    // O cartão online entra como crédito (hipótese H3 da 0058), sem bandeira nem comprovante: a maquininha é o provedor.
+    // O cartão online entra como crédito (hipótese H3 da 0058), sem bandeira nem comprovante: a maquininha é o provedor. O
+    // cartão presencial do totem também (H246: a porta não diz se foi crédito, débito ou vale).
     await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pagamento_id)
-      VALUES (${lp.pedido_id}, NULL, ${lp.forma === "cartao" ? "credito" : "pix"}, ${pg.valorCentavos}, ${`loja-pagamento-${lp.id}`}, NULL, ${lp.id})`.execute(trx);
+      VALUES (${lp.pedido_id}, NULL, ${lp.forma === "pix" ? "pix" : "credito"}, ${pg.valorCentavos}, ${`loja-pagamento-${lp.id}`}, NULL, ${lp.id})`.execute(trx);
     const conta = await calcularConta(trx, lp.pedido_id);
     await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por, loja_pagamento_id) VALUES (${lp.pedido_id}, 'quitada', ${conta.totalCentavos}, NULL, ${lp.id})`.execute(trx);
     await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('loja_online.pago', 'loja_pagamento', ${String(lp.id)},
@@ -1245,12 +1247,12 @@ function textoDoAlerta(
   pago: number,
   cobrado: number,
   noPrazo = false,
-  forma: "pix" | "cartao" = "pix",
+  forma: "pix" | "cartao" | "cartao_presencial" = "pix",
   incerto = false,
   ponto: PontoDeVenda = "online",
   cancelada = false,
 ): string {
-  const base = `${forma === "cartao" ? "Cartão" : "Pix"} de ${reais(pago)} recebido no pedido ${ponto === "totem" ? "do totem" : "online"} ${pedidoId}`;
+  const base = `${forma === "pix" ? "Pix" : "Cartão"} de ${reais(pago)} recebido no pedido ${ponto === "totem" ? "do totem" : "online"} ${pedidoId}`;
   const devolver = "O pedido não foi para a cozinha. O valor volta sozinho ao cliente pelo provedor (acompanhe em Devoluções online).";
   switch (d) {
     case "sem_estoque":
@@ -1341,13 +1343,14 @@ export async function conferirPagamentosOnline(
           ORDER BY coalesce(conferida_em, encerrado_em), id LIMIT ${C.encerradasPorVolta}`.execute(db)
       ).rows
     : [];
+  // O cartão presencial do totem tem a conferência dele (totem-cartao.ts, conferirCartoesDoTotem): fica de fora daqui.
   // Cartão preso em "gerando" sem o provedor dele ligado neste worker: fica de fora da busca (revisão das filas, PR 461).
   // Antes ele entrava, não mudava nada e, por ser o mais antigo, voltava primeiro em toda volta: com `porVolta` deles, o Pix
   // preso em "gerando" nunca era encerrado e a reserva do estoque nunca era solta.
   const presos = (
     await sql<{ id: number; forma: string; provedor: string }>`SELECT id, forma, provedor FROM loja_pagamento WHERE estado = 'criando'
       AND criado_em < now() - make_interval(secs => ${opcoes.gerandoNoMaximoSegundos ?? GERANDO_NO_MAXIMO_SEGUNDOS})
-      AND (forma <> 'cartao' OR provedor = ${cartao?.nome ?? null}) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
+      AND (forma = 'pix' OR (forma = 'cartao' AND provedor = ${cartao?.nome ?? null})) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
   ).rows;
   for (const x of presos)
     await cada(x.id, async () => {
@@ -1373,7 +1376,7 @@ export async function conferirPagamentosOnline(
     const lista = (
       await sql<{ id: number; vencida: boolean; forma: string }>`
         SELECT id, forma, expira_em < now() - make_interval(secs => ${C.margemDeExpiracaoSegundos}) AS vencida FROM loja_pagamento
-        WHERE estado = 'aguardando' AND provedor = ${prov.nome} AND criado_em < now() - make_interval(secs => ${C.esperaInicialSegundos})
+        WHERE estado = 'aguardando' AND provedor = ${prov.nome} AND forma <> 'cartao_presencial' AND criado_em < now() - make_interval(secs => ${C.esperaInicialSegundos})
           AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
         ORDER BY coalesce(conferida_em, criado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
@@ -1398,7 +1401,7 @@ export async function conferirPagamentosOnline(
     const incertos = (
       await sql<{ id: number; acabou: boolean }>`
         SELECT id, encerrado_em < now() - make_interval(mins => ${prazo}) AS acabou FROM loja_pagamento
-        WHERE estado = 'incerto' AND provedor = ${cartao.nome}
+        WHERE estado = 'incerto' AND provedor = ${cartao.nome} AND forma = 'cartao'
           AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
         ORDER BY coalesce(conferida_em, encerrado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;

@@ -57,6 +57,8 @@ const FORA = "Este produto não está mais no cardápio.";
 const SO_NO_CAIXA = "Este produto não está à venda no totem. Peça no caixa.";
 const TIRE_DO_CARRINHO = "Tire do carrinho o que não está disponível (ou troque a escolha).";
 const TIRE_DO_PEDIDO = "Tire do pedido o que não está disponível (ou troque a escolha).";
+/** Fusos de verdade espalhados pelo dia (no máximo 5 h entre um e o seguinte): a qualquer hora, um deles marca entre 6h e 18h. */
+const FUSOS_ESPALHADOS = ["Pacific/Kiritimati", "Asia/Tokyo", "Asia/Kolkata", "Europe/Berlin", "America/Sao_Paulo", "America/Chicago", "Pacific/Honolulu"];
 
 const produto = (nome: string, extra: Record<string, unknown> = {}) =>
   salvarProduto(db, gerente, { nome: `${nome} ${sufixo}`, categoriaId: cat, precoCentavos: 2000, precoDeliveryCentavos: 2400, tipoProducaoId: chapa, tempoPreparoMin: 10, ...extra });
@@ -282,20 +284,32 @@ describe("o mesmo carrinho na loja online e no totem", () => {
   });
 
   it("fora do horário: cada canal pelo próprio horário, com a hora em que volta ou sem ela", async () => {
-    const categoria = async (nome: string) => (await salvarCategoria(db, gerente, { nome: `${nome} ${sufixo}` })).id;
-    const [comHora, semHora, soDelivery, soLoja] = [await categoria("Com hora"), await categoria("Sem hora"), await categoria("Fechada no delivery"), await categoria("Fechada na loja")];
-    const itens: Linha[] = [];
-    for (const categoriaId of [comHora, semHora, soDelivery, soLoja]) itens.push({ produtoId: (await produto(`Item ${categoriaId}`, { categoriaId })).id, quantidade: 1 });
-    await pausarVenda(db, gerente, { categoriaId: comHora, minutos: 45, motivo: "Pausa do teste" });
-    await pausarVenda(db, gerente, { categoriaId: semHora, motivo: "Pausa do teste" });
-    await pausarVenda(db, gerente, { canal: "delivery", categoriaId: soDelivery, motivo: "Pausa do teste" });
-    await pausarVenda(db, gerente, { canal: "loja", categoriaId: soLoja, motivo: "Pausa do teste" });
-    const ate = (await sql<{ ate: Date }>`SELECT ate FROM pausa_venda WHERE categoria_id = ${comHora} AND encerrada_em IS NULL`.execute(db)).rows[0]!.ate;
-    const hora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: fuso }).format(new Date(ate));
-    const problemas = (r: { itens: { problema: string | null }[] }) => r.itens.map((i) => i.problema);
-    const volta = `Fora do horário agora. Volta às ${hora}.`;
-    expect(problemas(await noOnline(itens))).toEqual([volta, "Fora do horário agora.", "Fora do horário agora.", null]);
-    expect(problemas(await noTotem(itens))).toEqual([volta, "Fora do horário agora.", null, "Fora do horário agora."]);
+    // A pausa de 45 min só promete a hora em que volta se acabar antes do fim do dia da loja (regra da situacao_de_venda,
+    // migração 0010: "se ainda abre hoje"). Com o fuso de verdade, das 23h15 às 24h da loja a pausa passava da meia-noite e
+    // a hora sumia: a main ficou vermelha às 23h20 de 26/12/2026. O teste põe a unidade, só enquanto dura, num fuso de
+    // verdade (o PostgreSQL e o Intl do Node conhecem) em que agora é entre 6h e 18h: longe da meia-noite, a qualquer hora.
+    const agora = new Date();
+    const horaEm = (f: string) => Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: f }).format(agora));
+    const fusoDoTeste = FUSOS_ESPALHADOS.find((f) => horaEm(f) >= 6 && horaEm(f) < 18)!;
+    await sql`UPDATE unidade SET fuso_horario = ${fusoDoTeste} WHERE id = ${gerente.unidadeId!}`.execute(db);
+    try {
+      const categoria = async (nome: string) => (await salvarCategoria(db, gerente, { nome: `${nome} ${sufixo}` })).id;
+      const [comHora, semHora, soDelivery, soLoja] = [await categoria("Com hora"), await categoria("Sem hora"), await categoria("Fechada no delivery"), await categoria("Fechada na loja")];
+      const itens: Linha[] = [];
+      for (const categoriaId of [comHora, semHora, soDelivery, soLoja]) itens.push({ produtoId: (await produto(`Item ${categoriaId}`, { categoriaId })).id, quantidade: 1 });
+      await pausarVenda(db, gerente, { categoriaId: comHora, minutos: 45, motivo: "Pausa do teste" });
+      await pausarVenda(db, gerente, { categoriaId: semHora, motivo: "Pausa do teste" });
+      await pausarVenda(db, gerente, { canal: "delivery", categoriaId: soDelivery, motivo: "Pausa do teste" });
+      await pausarVenda(db, gerente, { canal: "loja", categoriaId: soLoja, motivo: "Pausa do teste" });
+      const ate = (await sql<{ ate: Date }>`SELECT ate FROM pausa_venda WHERE categoria_id = ${comHora} AND encerrada_em IS NULL`.execute(db)).rows[0]!.ate;
+      const hora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: fusoDoTeste }).format(new Date(ate));
+      const problemas = (r: { itens: { problema: string | null }[] }) => r.itens.map((i) => i.problema);
+      const volta = `Fora do horário agora. Volta às ${hora}.`;
+      expect(problemas(await noOnline(itens))).toEqual([volta, "Fora do horário agora.", "Fora do horário agora.", null]);
+      expect(problemas(await noTotem(itens))).toEqual([volta, "Fora do horário agora.", null, "Fora do horário agora."]);
+    } finally {
+      await sql`UPDATE unidade SET fuso_horario = ${fuso} WHERE id = ${gerente.unidadeId!}`.execute(db);
+    }
   });
 
   it("a previsão conta só o que pode ser vendido, e o combo pelas partes", async () => {
