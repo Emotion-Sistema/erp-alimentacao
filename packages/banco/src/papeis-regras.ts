@@ -860,6 +860,12 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "cartao_presencial_simulador_iniciar(text, text, integer, integer)",
   "cartao_presencial_simulador_consultar(text)",
   "cartao_presencial_simulador_cancelar(text)",
+  // A Mercado Pago Point (migração 0165, H250 a H259): o pedido gravado antes de mandar, o envio e a recusa certa, o número da
+  // ordem e a linha da cobrança, pela referência. Nunca as tabelas, nunca a devolução.
+  "cartao_presencial_mp_linha(text)",
+  "cartao_presencial_mp_pedir(text, text, integer, integer, text)",
+  "cartao_presencial_mp_enviar(text, text)",
+  "cartao_presencial_mp_gravar_ordem(text, text)",
   // A reserva e o envio conferem o autor técnico da loja (o gatilho do fim do pedido e o recusarPedidoOnline): só o id e o nome.
   "loja_autor_tecnico()",
   // A previsão (a capacidade da cozinha pelos tablets, só números), o dia da loja (validade dos lotes) e a venda agora.

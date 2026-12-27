@@ -33,6 +33,7 @@ import {
 } from "./cartao-presencial-provedor";
 import type { AvisoRecebido, DevolucaoDoProvedor } from "./pix-provedor";
 import { assinarCorpoSimulado, motivoDaAssinaturaSimuladaRecusada, segredoDoAmbiente } from "./pix-simulador";
+import { mercadoPagoPointDoAmbiente, NOME_DO_MERCADO_PAGO_POINT, type AmbienteDoMercadoPago } from "./cartao-presencial-mercado-pago";
 import { consultarDevolucaoNoSimulador, devolucoesDoAviso, devolucoesParaOAviso, devolverNoSimulador, esquemaDevolucoesDoAviso, sorteioDoSimulador } from "./simulador-devolucao";
 
 export const NOME_DO_CARTAO_PRESENCIAL_SIMULADO = "simulador_cartao_presencial";
@@ -270,10 +271,13 @@ export type CartaoPresencialDoAmbiente = {
 
 /**
  * O provedor de cartão presencial deste servidor, pela configuração (ERP_CARTAO_PRESENCIAL_PROVEDOR). Simulador em
- * produção: recusado (o totem fica só com o Pix, H10). Nenhum adaptador real existe ainda: qualquer outro nome também
- * deixa o cartão presencial indisponível.
+ * produção: recusado (o totem fica só com o Pix, H10). `mercado_pago_point`: o adaptador da Mercado Pago Point
+ * (cartao-presencial-mercado-pago.ts, H258). Qualquer outro nome deixa o cartão presencial indisponível.
  */
-export function provedorCartaoPresencialDoAmbiente(db: Banco, env: AmbienteDoCartaoPresencial = process.env as AmbienteDoCartaoPresencial): CartaoPresencialDoAmbiente {
+export function provedorCartaoPresencialDoAmbiente(
+  db: Banco,
+  env: AmbienteDoCartaoPresencial & AmbienteDoMercadoPago = process.env as AmbienteDoCartaoPresencial & AmbienteDoMercadoPago,
+): CartaoPresencialDoAmbiente {
   const nome = cartaoPresencialPedido(env);
   if (!nome) return { provedor: null, motivo: "nao_configurado" };
   if (env.ERP_AMBIENTE === "treino" && nome !== "simulador") return { provedor: null, motivo: "treino_so_simulador" };
@@ -281,5 +285,7 @@ export function provedorCartaoPresencialDoAmbiente(db: Banco, env: AmbienteDoCar
     if (!ambientePermiteCartaoPresencialSimulado(env)) return { provedor: null, motivo: "simulador_em_producao" };
     return { provedor: new ProvedorCartaoPresencialSimulado(db, { env }), motivo: "ok" };
   }
+  // Mercado Pago Point (H258): só quando declarado; sem a credencial ou o segredo do aviso, ERRO na partida.
+  if (nome === NOME_DO_MERCADO_PAGO_POINT) return { provedor: mercadoPagoPointDoAmbiente(db, env), motivo: "ok" };
   return { provedor: null, motivo: "provedor_desconhecido" };
 }
