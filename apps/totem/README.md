@@ -26,6 +26,7 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `GET /api/totem/ultima` | A última cobrança DESTE totem (aberta, ou paga/devolvida há até 30 min): o aparelho que abriu com o armazenamento apagado retoma o Pix ou a senha (`rotas-ultima-cobranca.ts`; H275) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
 | `POST /api/totem/batimento` | O "estou vivo" a cada 30 s (`servidor/rotas-batimento.ts`, limites por IP e por totem lá; H205 a H209 da 0066). Responde só `{ proximaEmSegundos, agora }` |
+| `POST /api/totem/chamar` | `{ "tela": "pix" }`: "Chamar atendente" (H25). Arquivo próprio `servidor/rotas-chamado.ts` (com os limites dele; regra em `totem-chamado.ts`). Responde `{ situacao: "chamado" \| "ja_chamado", chamadoEm }` |
 
 O formato de cada resposta está em `servidor/formato.ts` (só tipos, tirados do domínio): as rotas respondem com ele e a fonte real o lê com
 `import type`, sem importar o domínio. Um campo que mude no servidor aparece no `pnpm tipos`.
@@ -64,7 +65,7 @@ Interface `FonteDoTotem` (tudo assíncrono; dinheiro em centavos inteiros):
 | `pagarComPix(pedido, totalVisto)` | Gera a cobrança (QR, vence em 15 min). O total visto vai só para conferir |
 | `situacaoDoPagamento(id)` | `aguardando`, `pago` (com senha, previsão, comprovante e a mesa que ficou no pedido), `vencido` ou `devolvido`. Só a fonte confirma |
 | `cancelar(id)` | Recomeçar, Cancelar, trocar a forma, inatividade. Depois, a tela pergunta `situacaoDoPagamento`: só segue se acabou sem pagamento |
-| `chamarAtendente(tela)` | Avisa a equipe (H25) |
+| `chamarAtendente(tela)` | Avisa a equipe (H25): "chamado" ou "ja_chamado" (chamado aberto há menos de 5 min; a tela mostra "A equipe já foi chamada") |
 | `qrDaConta()` | "Tenho o app" (T3b, H11): QR de uso único, 2 min, só deste totem; o anterior deixa de valer |
 | `situacaoDaConta(codigoId)` | `aguardando` (o QR vale), `conectado` (SÓ primeiro nome e pontos, H15) ou `livre` |
 | `confirmarConta()` | H78: "Sou eu". A conta que chegou (`situacaoDaConta` = `confirmar`, só o primeiro nome) só vale depois disso |
