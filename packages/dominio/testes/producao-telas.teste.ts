@@ -32,7 +32,7 @@ import {
   type Ator,
 } from "../src/index";
 import { erroDe } from "./ajudas";
-import { atorDoCargo, bancoDeTeste, ninguemNosTablets, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, contandoLeituras, ninguemNosTablets, prepararDados } from "./apoio";
 import { entrarNaEstacao } from "../src/estacao";
 import { hashToken } from "../src/sessao";
 
@@ -446,16 +446,11 @@ describe("concorrência, unidade e volume", () => {
     await tocarItens(db, t.token, { ticketItemIds: [p.cafeItem], para: "fila" });
     await sql`ANALYZE producao_item_evento`.execute(db);
     await sql`ANALYZE producao_ticket_item`.execute(db);
-    // Medida que não depende da carga da máquina: quantas linhas do histórico a consulta leu.
-    const lidas = await db.transaction().execute(async (trx) => {
-      await filaDaTela(trx, t.token);
-      return (
-        await sql<{ seq: string; idx: string }>`SELECT coalesce(seq_tup_read, 0)::text AS seq, coalesce(idx_tup_fetch, 0)::text AS idx
-          FROM pg_stat_xact_user_tables WHERE relname = 'producao_item_evento'`.execute(trx)
-      ).rows[0];
-    });
-    expect(Number(lidas?.seq ?? 0)).toBeLessThan(1000);
-    expect(Number(lidas?.idx ?? 0)).toBeLessThan(5000);
+    // Medida que não depende da carga da máquina: quantas linhas do histórico a consulta leu (só ela: contandoLeituras
+    // desconta o que o tocarItens acima leu na mesma conexão e o PostgreSQL ainda não tinha passado adiante).
+    const { lidas } = await contandoLeituras(db, ["producao_item_evento"], (trx) => filaDaTela(trx, t.token));
+    expect(lidas.producao_item_evento!.seq).toBeLessThan(1000);
+    expect(lidas.producao_item_evento!.idx).toBeLessThan(5000);
     expect((await itemNaTela(t.token, p.cafeItem))!.situacao).toBe("fila");
   });
 });
