@@ -20,6 +20,7 @@ Atualizado em: 27/12/2026
 
 ## Em que pé estamos
 - **27/12, madrugada (coordenação do totem; vale sobre os itens abaixo):** diário `diario/2026-12-27-coordenacao-totem-madrugada.md`.
+  - Depois do PR 652 (seção nova no mesmo diário): 648, 651 e 633 juntados; fila 638 → 641 → 636 → 642 → 646 → 643 → 645 → 622; T5-2b começou; H40 vai ao responsável.
   - JUNTADOS: 616, 623, 625, 626, 628, 629, 635, 637 (porta da TV), 640, 627 (Acompanhe sem conta, 0158).
   - **Responsável (26/12):** "Faça tudo sendo como se fosse mercado pago": maquininha Mercado Pago Point (adaptador no PR 630).
   - Fila: 638 → 641 → 636 → A9 → itens 1 e 2 do T3a → 639; depois 622, 624, 633 e, por último, 630. Migrações livres a partir da 0168.
