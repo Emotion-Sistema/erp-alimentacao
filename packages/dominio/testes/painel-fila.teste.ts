@@ -529,10 +529,14 @@ describe("a mesa no Pronto (0162; plano da senha, PR 6; decisão 0077, H10 a H14
     const antes = await filaDaTv(tvDb, token);
     const senhasAntes = antes.preparando.length + antes.prontos.length;
     const m = await pedidoDeMesa("m5", [chapa, cafe]);
-    // Enviado, na fila e em preparo: a mesa NÃO aparece (D5: só no Pronto) e não vira cartão de senha.
+    // Enviado, na fila e em preparo: a mesa NÃO aparece (D5: só no Pronto) e não vira cartão de senha. Direto na função também
+    // (o que o papel do totem recebe): nenhuma linha de mesa fora do Pronto (o domínio filtra de novo, por garantia).
     let f = await filaDaTv(tvDb, token);
     expect(mesaNaFila(f, 5)).toBeUndefined();
     semCartaoDeSenha(f, senhasAntes);
+    const { hashToken } = await import("../src/sessao");
+    const foraDoPronto = await sql<{ n: number }>`SELECT count(*)::int AS n FROM painel_fila(${hashToken(token)}) WHERE mesa IS NOT NULL AND situacao <> 'pronto'`.execute(tvDb);
+    expect(foraDoPronto.rows[0]!.n).toBe(0);
     await tocar(m.itens[0]!, "pronto", 40);
     f = await filaDaTv(tvDb, token);
     expect(mesaNaFila(f, 5)).toBeUndefined();
