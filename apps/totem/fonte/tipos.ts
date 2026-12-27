@@ -252,7 +252,7 @@ export type CobrancaPix = {
 };
 
 /**
- * O pagamento no cartão (Totem T5-2c, H297 a H303): o valor foi mandado à maquininha ao lado do totem, que espera o cartão até
+ * O pagamento no cartão (Totem T5-2c, H297 a H304): o valor foi mandado à maquininha ao lado do totem, que espera o cartão até
  * `venceEm` (3 minutos, a hora do banco). A tela só mostra; quem diz como acabou é o provedor, pela fonte (nunca a tela).
  */
 export type CobrancaNoCartao = {

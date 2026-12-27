@@ -19,7 +19,7 @@ function useEspera(venceEm: string | undefined): string {
 }
 
 /**
- * Cartão (T5-2c, H297 a H303): o valor foi à maquininha ao lado do totem. Só segue quando o provedor confirma, pela fonte (nunca
+ * Cartão (T5-2c, H297 a H304): o valor foi à maquininha ao lado do totem. Só segue quando o provedor confirma, pela fonte (nunca
  * pela tela). Cancelar e trocar a forma perguntam à maquininha primeiro: se ela não deixar (a pessoa está pagando nela), a tela
  * continua aqui, com a frase.
  */

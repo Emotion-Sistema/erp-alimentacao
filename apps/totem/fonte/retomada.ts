@@ -30,7 +30,7 @@ export class EsperandoACobrancaDeAntes extends Error {
 /** A mesma frase do servidor (totem-pedido.ts, CARTAO_EM_ANDAMENTO_NO_TOTEM): as telas não importam o domínio. */
 export const CARTAO_EM_ANDAMENTO = "Há um pagamento no cartão em andamento neste totem: termine na maquininha ou chame o atendente.";
 /**
- * O Pagar achou um pagamento no cartão de antes ainda na maquininha (T5-2c, H297): nem Pix nem outra cobrança até ele terminar
+ * O Pagar achou um pagamento no cartão de antes ainda na maquininha (T5-2c, H298): nem Pix nem outra cobrança até ele terminar
  * (quem está ali pode estar pagando nela). Como a espera pela cobrança de antes: a tela tenta de novo sozinha, de tempos em tempos.
  */
 export class CartaoEmAndamento extends EsperandoACobrancaDeAntes {
@@ -59,7 +59,7 @@ export interface RetomaCobranca {
  * O que fica no aparelho: a cobrança na tela, com a hora em que o Pix dela vence (a do servidor), e, à parte, a chave do "Pagar"
  * que ainda não teve resposta.
  */
-/** `forma`: "cartao" para o pagamento na maquininha (T5-2c, H299); sem ela, o Pix (o que os aparelhos de antes guardaram). */
+/** `forma`: "cartao" para o pagamento na maquininha (T5-2c, H300); sem ela, o Pix (o que os aparelhos de antes guardaram). */
 export type Guardada = { cobrancaId: string; modo: ModoDeComer; venceEm: string | null; forma?: "cartao" };
 
 /** Por quanto tempo o fim de uma cobrança espera por quem pagou. Depois, ele já foi: a senha não aparece para o próximo cliente. */

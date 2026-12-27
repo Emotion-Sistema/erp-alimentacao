@@ -8,7 +8,7 @@
  * do Pix: nada da pessoa (nome, conta, itens) nem o valor (a tela lê o valor da própria cobrança, que é o total que a pessoa viu).
  * Nunca gera cobrança: o Pix só nasce no "Pagar" (porta única, fonte/porta-do-pagar.ts).
  *
- * TODAS AS FORMAS (Totem T5-2c, H297; antes, só o Pix, H275): a resposta diz a forma, e a fonte retoma pelas rotas dela (o cartão
+ * TODAS AS FORMAS (Totem T5-2c, H298; antes, só o Pix, H275): a resposta diz a forma, e a fonte retoma pelas rotas dela (o cartão
  * pelas rotas do cartão: a situação na maquininha e o cancelar que pergunta a ela; nunca pelas do Pix). A cobrança do cartão ainda
  * na maquininha vem com o BLOQUEIO: o totem não gera Pix nem outra cobrança até ela terminar (o cliente pode estar pagando nela).
  *

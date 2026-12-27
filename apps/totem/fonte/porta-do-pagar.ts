@@ -11,10 +11,10 @@
  * | paga ou devolvida, e ninguém viu                  | mostrar esse fim; não gerar                              |
  * | paga ou devolvida há muito tempo, e ninguém viu   | avisar (procure o caixa) e só depois gerar               |
  * | no cartão, esperando na maquininha, deste pedido  | gerar no cartão (a mesma chave: a MESMA cobrança)        |
- * | no cartão, esperando na maquininha, outro caso    | bloquear: nem Pix nem outra cobrança (H297)              |
+ * | no cartão, esperando na maquininha, outro caso    | bloquear: nem Pix nem outra cobrança (H298)              |
  * | sem resposta do servidor                          | não gerar                                                |
  *
- * O cartão na maquininha nunca é cancelado aqui (T5-2c, H297): quem está ali pode estar pagando nela. Só a tela do cartão cancela,
+ * O cartão na maquininha nunca é cancelado aqui (T5-2c, H298): quem está ali pode estar pagando nela. Só a tela do cartão cancela,
  * pelo botão dela (a maquininha diz se valeu), e a maquininha encerra sozinha no prazo dela. Acabado sem pagamento (recusado,
  * cancelado, vencido ou sem confirmação, que nunca libera e devolve sozinho se cobrar), conta como "vencido".
  */

@@ -94,7 +94,7 @@ export * from "./totem-pedido-comum";
 
 const PRECO_MUDOU_AGORA = "O preço mudou agora. Confira o pedido e toque em Pagar de novo.";
 
-/** Um pagamento no cartão deste totem ainda na maquininha (H297): nada de Pix nem de outra cobrança até ele terminar. */
+/** Um pagamento no cartão deste totem ainda na maquininha (H298): nada de Pix nem de outra cobrança até ele terminar. */
 export const CARTAO_EM_ANDAMENTO_NO_TOTEM = "Há um pagamento no cartão em andamento neste totem: termine na maquininha ou chame o atendente.";
 
 /** Este totem tem uma cobrança do cartão presencial esperando na maquininha (criando ou aguardando)? */
@@ -227,7 +227,7 @@ export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes:
   }));
   return {
     nomesDosAlergenicos: Object.fromEntries(nomes.map((x) => [x.codigo, x.nome])),
-    // O cartão aparece só com a maquininha ligada a este totem e o provedor configurado no servidor (H86, H298).
+    // O cartão aparece só com a maquininha ligada a este totem e o provedor configurado no servidor (H86, H299).
     loja: { ...loja, pagamento: opcoes.pix !== null, cartao: opcoes.cartao === true },
     itens: doCardapio,
     // As fotos, a cozinha cheia e os atalhos do almoço (PR A3, H210 a H219).
@@ -619,7 +619,7 @@ export async function pagarNoTotemPelo<T>(
     const conta = (await sql<{ abertos: number; na_hora: number }>`SELECT abertos, na_hora FROM totem_pedidos_na_hora(${totem.id})`.execute(trx)).rows[0]!;
     if (conta.abertos >= ABERTOS_POR_TOTEM) throw new ErroDeRegra("conflito", cartao?.comPagamentoAberto ?? TOTEM_COM_PIX_ABERTO);
     if (conta.na_hora >= PEDIDOS_POR_HORA_POR_TOTEM) throw new ErroDeRegra("bloqueado", TOTEM_NO_LIMITE);
-    // Um pagamento no cartão deste totem ainda na maquininha (Totem T5-2c, H297): o Pix não sai enquanto ele não terminar (o
+    // Um pagamento no cartão deste totem ainda na maquininha (Totem T5-2c, H298): o Pix não sai enquanto ele não terminar (o
     // cliente pode estar pagando nela). O cartão novo passa pela regra da maquininha (H83, H243), que cancela ou espera a anterior.
     if (!cartao && (await cartaoEmAndamentoNoTotem(trx, totem.id))) throw new ErroDeRegra("conflito", CARTAO_EM_ANDAMENTO_NO_TOTEM);
     // 2b. A conta do app (PR T3b parte 2a), na ordem das travas do plano: a da conta (a mesma da 0124: conectar e "Desconectar"

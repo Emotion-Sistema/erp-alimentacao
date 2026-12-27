@@ -1,5 +1,5 @@
 /**
- * O cartão na tela do totem (Totem T5-2c; decisão 0066, H297 a H303): a fonte REAL contra as rotas de verdade, o papel `erp_totem` e
+ * O cartão na tela do totem (Totem T5-2c; decisão 0066, H297 a H304): a fonte REAL contra as rotas de verdade, o papel `erp_totem` e
  * o PostgreSQL, com a maquininha SIMULADA (a mesma da T5-2a). Confere que o cartão passa pela mesma porta do Pagar e pelo mesmo
  * total visto do Pix; que só o provedor confirma (a tela nunca; "conferir" nunca libera); que o cartão na maquininha bloqueia o Pix
  * e outra cobrança; que o reinício com o armazenamento apagado retoma o cartão pelas rotas DELE (nunca pelas do Pix); e que o
@@ -29,7 +29,7 @@ import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, bancoDoTotem, pre
 import { criarFonteDoServidor, ErroDoServidor } from "../fonte/servidor";
 import { CARTAO_EM_ANDAMENTO, CartaoEmAndamento, type Gaveta } from "../fonte/retomada";
 import type { PedidoDoTotem } from "../fonte/tipos";
-import { usarCartao } from "../servidor/cartao";
+import { conferirSemCredencialDoCartao, provedorDoCartaoNoTotem, usarCartao } from "../servidor/cartao";
 import * as api from "../servidor/rotas";
 import * as rotasDoCartao from "../servidor/rotas-cartao";
 import { ultimaCobranca, usarBancoDaUltima } from "../servidor/rotas-ultima-cobranca";
@@ -159,7 +159,7 @@ const baixas = async (cobrancaId: string) =>
   ).rows[0]!.n;
 const rotasDoPix = () => caminhos.filter((c) => /^\/api\/totem\/pagamento\/\d+/.test(c));
 
-describe("o cartão no Pagar (H298)", () => {
+describe("o cartão no Pagar (H299)", () => {
   it("aparece só com a maquininha ligada a este totem E o provedor no servidor", async () => {
     expect((await fonte.situacao()).formasDePagar).toEqual(["pix", "cartao"]);
     semProvedor = true;
@@ -224,7 +224,7 @@ describe("pagar com cartão: só o provedor confirma", () => {
   });
 });
 
-describe("o cartão na maquininha bloqueia o Pix e outra cobrança (H297)", () => {
+describe("o cartão na maquininha bloqueia o Pix e outra cobrança (H298)", () => {
   it("Cancelar pergunta à maquininha: não valeu (a pessoa está pagando nela), o Pix não sai; a maquininha encerrou, o Pix sai", async () => {
     const a = await fonte.pagarComCartao(novoPedido(), 2500);
     fonte.mostrada(a, "aqui");
@@ -262,7 +262,7 @@ describe("o cartão na maquininha bloqueia o Pix e outra cobrança (H297)", () =
   });
 });
 
-describe("o totem reinicia com o cartão na maquininha (armazenamento apagado; H275 e H301)", () => {
+describe("o totem reinicia com o cartão na maquininha (armazenamento apagado; H275 e H302)", () => {
   it("a última diz cartão: a fonte fica pendente, retoma pela rota do cartão e não gera Pix; o Cancelar pergunta à maquininha", async () => {
     const a = await fonte.pagarComCartao(novoPedido(), 2500);
     fonte.mostrada(a, "levar");
@@ -342,5 +342,23 @@ describe("as rotas do cartão (rotas-cartao.ts)", () => {
     for (let i = 0; i < rotasDoCartao.LIMITES_DO_CARTAO.situacao.porChave + 1; i++) ultima = (await rotasDoCartao.situacaoDoCartao(pedir(`cartao/${a.id}`), a.id)).status;
     expect(ultima).toBe(429);
     await fonte.cancelarCartao(a.id);
+  });
+});
+
+describe("H297: o servidor do totem nunca tem a credencial da Mercado Pago (servidor/cartao.ts)", () => {
+  it("com a credencial (ou o segredo do aviso) no ambiente, não sobe; sem, sobe", () => {
+    expect(() => conferirSemCredencialDoCartao({ ERP_MP_POINT_TOKEN: "qualquer" })).toThrow(/ERP_MP_POINT_TOKEN não pode estar no servidor do totem/);
+    expect(() => conferirSemCredencialDoCartao({ ERP_MP_POINT_SEGREDO_AVISO: "qualquer" })).toThrow(/ERP_MP_POINT_SEGREDO_AVISO/);
+    expect(() => conferirSemCredencialDoCartao({ ERP_MP_POINT_TOKEN: "" })).not.toThrow();
+    expect(() => conferirSemCredencialDoCartao({})).not.toThrow();
+  });
+  it("só o simulador é montado; com a Mercado Pago pedida, o totem fica sem cartão e nada do adaptador real é montado", () => {
+    // Sem a credencial, montar o adaptador real seria erro (H258): não dá erro porque ele nem é montado.
+    expect(provedorDoCartaoNoTotem(totemDb, { ERP_CARTAO_PRESENCIAL_PROVEDOR: "mercado_pago_point", ERP_AMBIENTE: "homologacao" })).toBeNull();
+    expect(provedorDoCartaoNoTotem(totemDb, { ERP_CARTAO_PRESENCIAL_PROVEDOR: "outro", ERP_AMBIENTE: "homologacao" })).toBeNull();
+    expect(provedorDoCartaoNoTotem(totemDb, { ERP_AMBIENTE: "homologacao" })).toBeNull();
+    expect(provedorDoCartaoNoTotem(totemDb, { ERP_CARTAO_PRESENCIAL_PROVEDOR: "simulador", ERP_AMBIENTE: "homologacao" })?.nome).toBe("simulador_cartao_presencial");
+    // O simulador na produção, recusado (como sempre).
+    expect(provedorDoCartaoNoTotem(totemDb, { ERP_CARTAO_PRESENCIAL_PROVEDOR: "simulador", ERP_AMBIENTE: "producao" })).toBeNull();
   });
 });

@@ -22,7 +22,7 @@ describe("a porta do Pagar", () => {
     ["devolvida", { situacao: "devolvido" }, "mostrar_o_fim"],
     ["devolvida há muito tempo", { situacao: "devolvido", antiga: true }, "avisar"],
     ["sem resposta", { situacao: "sem_resposta" }, "nao_gerar"],
-    // T5-2c (H297): o cartão na maquininha nunca é cancelado pela porta; o Pix e a outra cobrança ficam bloqueados.
+    // T5-2c (H298): o cartão na maquininha nunca é cancelado pela porta; o Pix e a outra cobrança ficam bloqueados.
     ["no cartão, deste mesmo pedido (a mesma chave)", { situacao: "na_maquininha", doMesmoPedido: true }, "gerar"],
     ["no cartão, de antes", { situacao: "na_maquininha" }, "bloquear"],
     ["no cartão, de antes, depois de tentar cancelar", { situacao: "na_maquininha", jaTentouCancelar: true }, "bloquear"],

@@ -7,7 +7,7 @@ import { ehDoCartao } from "../../fonte/tipos";
 import { DesenhoCartao, DesenhoPix, Icone } from "../icones";
 
 /**
- * Como pagar. H10: o Pix sempre; o cartão só com a maquininha ligada a este totem e o provedor no servidor (T5-2c, H298). Sem
+ * Como pagar. H10: o Pix sempre; o cartão só com a maquininha ligada a este totem e o provedor no servidor (T5-2c, H299). Sem
  * isso, o cartão aparece "Em breve". As duas formas cobram o mesmo total, o último que a pessoa viu.
  */
 export function TelaPagamento() {

@@ -46,7 +46,7 @@ export type CancelamentoNaResposta = SituacaoNoTotem;
 /** O "Pagar" cuja resposta se perdeu: o número e a forma (o cartão é cancelado pelas rotas dele, que perguntam à maquininha). */
 export type ProcuraNaResposta = CobrancaAchadaNoTotem;
 /**
- * O cartão na maquininha ao lado do totem (Totem T5-2c, rotas-cartao.ts; H297 a H303): o "Pagar com cartão" responde o número, o
+ * O cartão na maquininha ao lado do totem (Totem T5-2c, rotas-cartao.ts; H297 a H304): o "Pagar com cartão" responde o número, o
  * valor e a situação; a situação e o cancelar respondem só a situação (o cancelar que não valeu é erro 409, com a frase).
  */
 export type CobrancaDoCartaoNaResposta = CobrancaDoCartaoNoTotem & ComHora;

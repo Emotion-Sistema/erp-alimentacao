@@ -283,7 +283,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     if (!perguntarAUltima) return;
     const u = await chamar<UltimaCobrancaNaResposta>("ultima");
     // Resposta fora do formato: como sem resposta (não dá para dizer que não há cobrança aberta). Sem a forma certa também: a
-    // cobrança do cartão retomada como Pix seria cancelada sem perguntar à maquininha (T5-2c, H297).
+    // cobrança do cartão retomada como Pix seria cancelada sem perguntar à maquininha (T5-2c, H298).
     const valida = u.cobrancaId === null || (Number.isInteger(u.cobrancaId) && u.cobrancaId > 0 && (u.modo === "aqui" || u.modo === "levar") && (u.forma === "pix" || u.forma === "cartao"));
     if (!valida) throw NADA_SEI();
     if (!perguntarAUltima) return;
@@ -332,7 +332,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     const dela = semResposta;
     const achada = await chamar<ProcuraNaResposta>("pagamento/procurar", { chave });
     if (achada.cobrancaId !== null) {
-      // A forma diz a rota: o cartão é cancelado perguntando à maquininha (T5-2c, H300), nunca pelo cancelar do Pix.
+      // A forma diz a rota: o cartão é cancelado perguntando à maquininha (T5-2c, H301), nunca pelo cancelar do Pix.
       const forma: Forma = achada.forma === "pix" ? "pix" : "cartao";
       const id = String(achada.cobrancaId);
       if (!(await tentarCancelar(id, forma))) throw NADA_SEI();
@@ -399,7 +399,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       const decisao = portaDoPagar({ situacao, antiga, jaTentouCancelar, doMesmoPedido });
       if (decisao === "gerar") return;
       if (decisao === "mostrar_o_fim" || decisao === "avisar") throw new FimDaCobrancaDeAntes(g!.modo, tela as FimDaCobranca, decisao === "avisar");
-      // O cartão na maquininha nunca é cancelado aqui: nem Pix nem outra cobrança até ele terminar (H297).
+      // O cartão na maquininha nunca é cancelado aqui: nem Pix nem outra cobrança até ele terminar (H298).
       if (decisao === "bloquear") throw new CartaoEmAndamento();
       if (decisao === "esperar") throw new EsperandoACobrancaDeAntes();
       // Só o Pix chega aqui ("cancelar" é só da cobrança do Pix esperando).
@@ -593,7 +593,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         const c = await cardapioDoServidor();
         const turno = turnoAgora();
         // A cozinha cheia é a do servidor (a mesma regra da loja online, PR A3).
-        // O cartão só com a maquininha ligada a este totem e o provedor no servidor (o servidor diz; H298).
+        // O cartão só com a maquininha ligada a este totem e o provedor no servidor (o servidor diz; H299).
         const formasDePagar: SituacaoDoTotem["formasDePagar"] = c.loja.cartao === true ? ["pix", "cartao"] : ["pix"];
         return { noAr: c.loja.aberta && c.loja.pagamento, turno, cozinhaCheia: vitrineNaTela(c).cozinhaCheia, previsao: ultimaPrevisao, formasDePagar };
       } catch {
@@ -737,7 +737,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       const { situacao, antiga, tela, pix: s, cartao, g } = await verGuardada({ comQr: true });
       if (situacao === "sem_resposta") throw NADA_SEI();
       if (!g || !tela) return null;
-      // O cartão ainda na maquininha (T5-2c, H301): volta para a tela do cartão, pelas rotas dele (o Cancelar pergunta à maquininha).
+      // O cartão ainda na maquininha (T5-2c, H302): volta para a tela do cartão, pelas rotas dele (o Cancelar pergunta à maquininha).
       if (cartao && (cartao.estado === "enviando" || cartao.estado === "na_maquininha")) {
         vencimentos.set(g.cobrancaId, cartao.venceEm);
         return { modo: g.modo, cobranca: { forma: "cartao", id: g.cobrancaId, valorCentavos: cartao.valorCentavos, venceEm: noRelogioDaqui(cartao.venceEm) } };

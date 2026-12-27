@@ -248,7 +248,7 @@ describe("o fluxo inteiro (H85, H86; RC-01)", () => {
     expect(await situacaoDoCartaoNoTotem(totemDb, totem, cob.cobrancaId)).toMatchObject({ estado: "pago", pedidoId: x.pedido, senha: expect.any(String) });
   });
 
-  it("a última cobrança do totem (T5-2c, H297): a do cartão na maquininha volta com a forma e o bloqueio; a do Pix, sem bloqueio", async () => {
+  it("a última cobrança do totem (T5-2c, H298): a do cartão na maquininha volta com a forma e o bloqueio; a do Pix, sem bloqueio", async () => {
     const b = await base("10");
     const cob = await pagarCartao(corpo(b.prato, 1));
     expect(cob).toMatchObject({ situacao: { estado: "na_maquininha" } });

@@ -299,7 +299,7 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
     },
 
     async pagarComPix(pedido: PedidoDoTotem, totalVistoCentavos: number): Promise<CobrancaPix> {
-      // Como o servidor (H297): com um cartão ainda na maquininha, o Pix não sai.
+      // Como o servidor (H298): com um cartão ainda na maquininha, o Pix não sai.
       if ([...cartoes.keys()].some((id) => fimDoCartao(id) === null)) throw new Error("Há um pagamento no cartão em andamento neste totem: termine na maquininha ou chame o atendente.");
       const r = revisarAgora(pedido);
       if (!r.podePagar) throw new Error("Pedido vazio ou com item fora de venda.");

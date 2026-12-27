@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { abrir, confirmarMesa, irAoCardapio, pedirUmCheddar, tela } from "./ajudas";
 
 /**
- * O cartão na tela do totem (T5-2c; H297 a H303), com a fonte fictícia e a maquininha de exemplo (`?simular=cartao...`): nada real,
+ * O cartão na tela do totem (T5-2c; H297 a H304), com a fonte fictícia e a maquininha de exemplo (`?simular=cartao...`): nada real,
  * nenhum pagamento de verdade. Tela em pé, 1080 x 1920. Quem confirma é a fonte (na real, o provedor); a tela só mostra.
  */
 

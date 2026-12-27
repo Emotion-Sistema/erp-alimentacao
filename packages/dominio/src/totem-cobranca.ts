@@ -1,7 +1,7 @@
 /**
  * O totem acha a própria cobrança pela chave do "Pagar" (faxina, defeito 11): a resposta se perdeu (rede, totem reiniciado) e a
  * tela não ficou sabendo o número dela. Com o número, o totem a cancela antes de atender o próximo cliente. Só lê; a chave
- * de outro totem, ou de um pedido da loja online, responde como a que não existe. `forma` (Totem T5-2c, H300): pix ou cartao, para o
+ * de outro totem, ou de um pedido da loja online, responde como a que não existe. `forma` (Totem T5-2c, H301): pix ou cartao, para o
  * totem cancelar pela rota certa (o cartão pergunta à maquininha; nunca pelo cancelar do Pix).
  */
 import { z } from "zod";

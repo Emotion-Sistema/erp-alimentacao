@@ -219,7 +219,7 @@ export function useRetomada({
     if ("fim" in r) return concluirCobranca(r.fim);
     setJanela(null);
     guardarCobranca(r.cobranca);
-    // O cartão na maquininha volta para a tela do cartão (T5-2c, H301): o Cancelar dela pergunta à maquininha.
+    // O cartão na maquininha volta para a tela do cartão (T5-2c, H302): o Cancelar dela pergunta à maquininha.
     setTela(ehDoCartao(r.cobranca) ? "cartao" : "pix");
   };
 

@@ -1,5 +1,5 @@
 /**
- * As rotas do cartão na maquininha ao lado do totem (Totem T5-2c; decisão 0066, H297 a H303; o motor é o da T5-2a, totem-cartao.ts).
+ * As rotas do cartão na maquininha ao lado do totem (Totem T5-2c; decisão 0066, H297 a H304; o motor é o da T5-2a, totem-cartao.ts).
  * Toda regra fica no domínio; aqui só HTTP, como as outras rotas do totem (rotas.ts):
  *   - começa por `exigirTotem` com o token do cookie `__Host-erp_totem` (revogado, inventado ou de outra unidade: recusado e
  *     registrado); sem cookie nenhum, o limite por IP (o mesmo das outras rotas, `limitarSemTotem`) vem ANTES do banco e da

@@ -236,7 +236,7 @@ export async function filaDoPainel(req: Request): Promise<Response> {
  */
 const jsonComHora = <Formato extends ComHora = never>(dados: NoInfer<SemHora<Formato>>) => json<SemHora<Formato> & ComHora>({ ...dados, agora: new Date().toISOString() });
 
-/** GET /api/totem/cardapio: o cardápio da loja que vende no totem, com a situação da loja, se há Pix e se há cartão (T5-2c, H298). */
+/** GET /api/totem/cardapio: o cardápio da loja que vende no totem, com a situação da loja, se há Pix e se há cartão (T5-2c, H299). */
 export async function cardapio(req: Request): Promise<Response> {
   try {
     const db = banco();
