@@ -24,17 +24,21 @@ import {
   contaDaSessao,
   cpfFicticio,
   enviadorSimulado,
+  enviarRodada,
   entrarComCodigo,
   entrarNoClube,
   ErroDeRegra,
   fotosDoDescanso,
   hashToken,
   lancarItem,
+  ligarMaquininhaAoTotem,
   listarCategorias,
+  pagarComCartaoNoTotem,
   pagarNoTotem,
   pagarPedidoOnline,
   parearTotem,
   pedirCodigoDeEntrada,
+  ProvedorCartaoPresencialSimulado,
   ProvedorPixSimulado,
   qrDaContaNoTotem,
   registrarEntrada,
@@ -306,6 +310,47 @@ describe("depois do PR 646: o cardápio, o \"Combina com\" e a vitrine do totem 
     const descanso = fotosDoDescanso(itens, new Set([tres, quatro]));
     expect(descanso).toContain(quatro);
     expect(descanso).not.toContain(tres);
+  });
+});
+
+describe("revisão do PR 622 (L3): exatamente N porções livres e um pedido de 1 vindo de uma tela antiga", () => {
+  /** O que um "Pagar" recusado poderia ter gravado (o arquivo roda sozinho no banco dele). */
+  const tudo = async () =>
+    (
+      await sql<{ pedidos: number; online: number; cobrancas: number; reservas: number; movimentos: number }>`SELECT
+        (SELECT count(*)::int FROM pedido) AS pedidos, (SELECT count(*)::int FROM loja_pedido) AS online,
+        (SELECT count(*)::int FROM loja_pagamento) AS cobrancas, (SELECT count(*)::int FROM estoque_reserva) AS reservas,
+        (SELECT count(*)::int FROM estoque_movimento) AS movimentos`.execute(db)
+    ).rows[0]!;
+
+  it("com 3 livres e N = 3: o Pagar do totem (Pix e maquininha) e o do app recusam 1 sem gravar nada; o balcão vende as 3", async () => {
+    const doce = await brownie("3");
+    const t = await novoTotem();
+    // A tela de antes ainda mostrava o brownie; o cardápio de agora já diz que acabou.
+    expect(await doCardapioDoTotem(t, doce)).toBe("esgotado");
+    const maquininha = new ProvedorCartaoPresencialSimulado(totemDb);
+    await ligarMaquininhaAoTotem(db, socio, maquininha.nome, { totemId: t.id, terminal: `PAX_A910__SNR3${s.toUpperCase()}${++n}` });
+    const antes = await tudo();
+    const umDoce = { modo: "aqui", itens: [{ produtoId: doce, quantidade: 1 }], totalVistoCentavos: DOCE };
+    const recusa = "Tire do pedido o que não está disponível (ou troque a escolha).";
+    expect((await erroDe(pagarNoTotem(totemDb, t, { ...umDoce, chave: `totem-${randomUUID()}` }, pixDoTotem))).message).toBe(recusa);
+    expect((await erroDe(pagarComCartaoNoTotem(totemDb, t, { ...umDoce, chave: `totem-${randomUUID()}` }, maquininha))).message).toBe(recusa);
+    await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+    try {
+      const corpo = { chave: `r3-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: doce, quantidade: 1 }], cliente: { ...CLIENTE, telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: DOCE };
+      expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: null }, new ProvedorPixSimulado(db)))).message).toMatch(/não está disponível/);
+    } finally {
+      await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: false, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+    }
+    // Nada gravado: nenhum pedido, pedido online, cobrança, reserva ou movimento de estoque.
+    expect(await tudo()).toEqual(antes);
+    // O balcão vende as 3 (a regra é só do app e do totem) e o estoque baixa as 3, uma vez.
+    const balcao = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const item = await lancarItem(db, atendente, { pedidoId: balcao.pedidoId, produtoId: doce, quantidade: 3 });
+    const envio = await enviarRodada(db, atendente, { pedidoId: balcao.pedidoId, rodadaId: item.rodadaId });
+    expect(envio.repetido).toBe(false);
+    expect((await cardapioDaUnidade(db, t.unidadeId, "loja")).find((i) => i.id === doce)!.situacao).toBe("esgotado");
+    expect((await tudo()).movimentos).toBe(antes.movimentos + 1);
   });
 });
 

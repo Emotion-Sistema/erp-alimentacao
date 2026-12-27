@@ -79,8 +79,8 @@ export async function maisPedidosJuntos(db: Banco, tokenResumo: string): Promise
 }
 
 /**
- * O que está à venda agora no totem (RC-09): a MESMA regra do cardápio do totem (`itensDoTotem`, a regra única; com a regra das 3
- * quando ela entrar) e só o que pode lançar agora.
+ * O que está à venda agora no totem (RC-09): a MESMA regra do cardápio do totem (`itensDoTotem`, a regra única, já com a regra
+ * das 3: o que ela tirou não é sugerido) e só o que pode lançar agora.
  */
 export async function aVendaNoTotem(db: Banco, unidadeId: number): Promise<ParaSugerir[]> {
   const itens = await itensDoTotem(db, unidadeId);
