@@ -1126,7 +1126,14 @@ O que entrou:
   - resposta sem nada interno.
 
   Ela passa adiante os parâmetros da URL (`data.id`) e responde em até 12 s (a Mercado Pago espera 22 s). Chama o tratador do motor,
-  `tratarAvisoCartaoPresencial` (T5-2a). Até ele chegar, a rota só confere o aviso.
+  `tratarAvisoCartaoPresencial` (T5-2a), que consulta cada cobrança e cada devolução antes de aplicar.
+- **Quando a resposta da criação se perde** (H254): sem o número da ordem, a consulta e o cancelamento dão ERRO e nunca dizem
+  "não conheço". O motor deixa a cobrança incerta, e o worker volta a consultar. A ordem é reencontrada de dois jeitos:
+  - o próximo "iniciar" com a mesma referência, dentro das 24 h, manda a MESMA chave, e a Mercado Pago devolve a mesma ordem;
+  - o aviso autêntico da ordem, porque a consulta dele traz o `external_reference`, que liga a ordem à nossa cobrança.
+
+  Só a recusa CERTA da criação (terminal ocupado, pedido inválido, credencial) faz a consulta dizer "não conheço". A consulta
+  nunca cria ordem.
 - A escolha pela configuração: `ERP_CARTAO_PRESENCIAL_PROVEDOR=mercado_pago_point`. O simulador continua o padrão nos testes e no
   desenvolvimento. Declarada sem a credencial ou sem o segredo do aviso, a **gestão não sobe** e a mensagem diz o que falta.
 
