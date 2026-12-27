@@ -5,6 +5,7 @@
  * no endereço abre as telas com a real (os testes de tela imitam as respostas); quem não é totem pareado vê "fora do ar".
  */
 import { criarFonteFicticia, opcoesDoEndereco } from "./ficticia";
+import { fonteDaMontagem } from "./montagem";
 import type { FonteDoPainel } from "./painel";
 import { criarFontePainelFicticia, opcoesDoPainelPeloEndereco } from "./painel-ficticio";
 import { criarFontePainelDoServidor } from "./painel-servidor";
@@ -18,17 +19,17 @@ export type * from "./tipos";
 export type FonteDaTela = FonteDoTotem & Partial<RetomaCobranca>;
 
 export function escolherFonte(busca: string): FonteDaTela {
-  if (process.env.NEXT_PUBLIC_TOTEM_FONTE === "servidor" || new URLSearchParams(busca).get("fonte") === "servidor") return criarFonteDoServidor();
+  if (fonteDaMontagem() === "servidor" || new URLSearchParams(busca).get("fonte") === "servidor") return criarFonteDoServidor();
   return criarFonteFicticia(opcoesDoEndereco(busca));
 }
 
 /**
- * A TV de retirada (painel). Pela mesma escolha de montagem do totem: com `NEXT_PUBLIC_TOTEM_FONTE=servidor` (ou `?fonte=servidor`
+ * A TV de retirada (painel). Pela mesma escolha de montagem do totem (`fonteDaMontagem`, montagem.ts; L5 da 0077, H202): com `NEXT_PUBLIC_TOTEM_FONTE=servidor` (ou `?fonte=servidor`
  * na montagem de exemplo, para os testes de tela), a REAL (`painel-servidor.ts`: a fila da TV pareada, PR 5a do plano da senha,
  * decisão 0077); senão, a FICTÍCIA.
  */
 export function escolherFonteDoPainel(busca: string): FonteDoPainel {
-  if (process.env.NEXT_PUBLIC_TOTEM_FONTE === "servidor" || new URLSearchParams(busca).get("fonte") === "servidor") return criarFontePainelDoServidor();
+  if (fonteDaMontagem() === "servidor" || new URLSearchParams(busca).get("fonte") === "servidor") return criarFontePainelDoServidor();
   return criarFontePainelFicticia(opcoesDoPainelPeloEndereco(busca));
 }
 

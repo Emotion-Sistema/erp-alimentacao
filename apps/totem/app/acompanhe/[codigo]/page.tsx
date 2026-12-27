@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { notFound } from "next/navigation";
+import { acompanheDeExemploNoAr } from "../../../fonte/montagem";
 import { Acompanhe } from "./Acompanhe";
 import "./acompanhe.css";
 
@@ -24,6 +26,8 @@ const TAMANHO_MAXIMO_DO_CODIGO = 128;
  * O código do endereço não tem significado (na fonte real, um segredo que não dá para adivinhar).
  */
 export default async function PaginaAcompanhe({ params }: { params: Promise<{ codigo: string }> }) {
+  // Na montagem real, esta página (só de exemplo) não existe: 404 (revisão do PR 639, L6; o Acompanhe real é o link da loja).
+  if (!acompanheDeExemploNoAr()) notFound();
   const { codigo } = await params;
   const valido = codigo.length <= TAMANHO_MAXIMO_DO_CODIGO ? codigo : "";
   return <Acompanhe codigo={valido} />;

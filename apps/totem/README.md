@@ -35,9 +35,12 @@ Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_T
 `ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor
 (na partida, `instrumentation.ts` confere que ela existe no banco; se não existe, o servidor não sobe; na homologação o `atualizar.sh` a deriva).
 `CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
-`NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas):
-"Combina com", chamar atendente, comprovante e os ingredientes para tirar (as fotos, os atalhos do almoço e a cozinha cheia
-vêm desde o PR A3).
+`NEXT_PUBLIC_TOTEM_FONTE=servidor` (fixada pelo `next build`; `fonte/montagem.ts`); sem isso vale a fictícia. A homologação monta com a
+real (Dockerfile, argumento `TOTEM_FONTE`, padrão `servidor`; H201), e a TV de retirada (`/painel`) segue a mesma escolha (H202). Na
+tela final da real, sem o QR do servidor não aparece QR, e WhatsApp, e-mail e imprimir ficam escondidos (H200). Já vêm do servidor:
+as fotos, os atalhos do almoço e a cozinha cheia (PR A3), a batida (PR A2), "Chamar atendente" (0163), "Repetir o último pedido",
+o "Combina com" (A4) e a última cobrança do totem (`/ultima`, só Pix). Ainda não vêm: o comprovante (nota e acompanhar), os
+ingredientes para tirar, a mesa do Comer aqui (H94) e o cartão na tela (T5-2c; `formasDePagar` continua só Pix).
 
 No aparelho (`fonte/retomada.ts`) ficam só a referência da cobrança que está na tela e a chave do "Pagar" sem resposta: ao
 reiniciar, o totem volta para o Pix ou para a senha, e a cobrança que ninguém viu é cancelada. Somem depois que o fim dela
