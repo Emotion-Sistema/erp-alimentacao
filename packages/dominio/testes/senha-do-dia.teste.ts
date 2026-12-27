@@ -1,13 +1,14 @@
 /**
  * Senha do dia por unidade (decisão 0066, item 9; migração 0123; PR T2b; H60 a H64), contra PostgreSQL real, só dados
  * fictícios. O pedido do TOTEM ganha senha na confirmação do pagamento pelo provedor (H60); desde a 0147 (H130 a H137), também o
- * do app para RETIRAR, na mesma sequência (os testes dele estão em senha-do-app.teste.ts). Aqui, o "delivery" é o pedido online
+ * do app para RETIRAR, na mesma sequência (os testes dele estão em senha-do-app.teste.ts), e desde a 0155 (H154 a H160) o do
+ * BALCÃO, no primeiro envio à cozinha (os testes dele estão em senha-do-balcao.teste.ts). Aqui, o "delivery" é o pedido online
  * para ENTREGAR, que continua sem senha:
  *  - 50 pedidos de 50 totens pagos ao mesmo tempo (o aviso autêntico do banco simulado, em 10 conexões): 50 senhas
- *    distintas, sem buraco; balcão e delivery enviados e pagos juntos não ganham senha nem disputam a do totem;
- *  - a ordem das travas (revisão do PR T2b): a senha é a última trava da confirmação, depois dos gatilhos do Clube; com ela
- *    presa, o balcão e o delivery da mesma unidade não esperam (só outro pagamento do totem espera o COMMIT); nenhum
- *    gatilho adiado novo dispara depois dela;
+ *    distintas, sem buraco; balcão e delivery enviados e pagos juntos: o balcão ganha na mesma sequência, o delivery não;
+ *  - a ordem das travas (revisão do PR T2b e 0155): a senha é a última trava da confirmação, depois dos gatilhos do Clube, e
+ *    a última do envio do balcão, depois dos adiados da rodada; com ela presa, o delivery da mesma unidade não espera (outro
+ *    pagamento do totem e o envio do balcão esperam o COMMIT); nenhum gatilho adiado novo dispara depois dela;
  *  - pago que não foi à cozinha (a loja fechou antes da confirmação: devolução) e transação desfeita não gastam número;
  *  - meia-noite no fuso da loja, os horários de verão antigos e o fuso da sessão; duas unidades não dividem senhas; senha de
  *    pedido cancelado depois não volta;
@@ -261,7 +262,7 @@ describe("só o totem, única e à prova de corrida", () => {
     expect(ms).toBeLessThan(30_000);
   }, 240_000);
 
-  it("totem, balcão e delivery juntos na mesma unidade: só o totem ganha senha; nenhuma repetida", async () => {
+  it("totem, balcão e delivery juntos na mesma unidade: o totem e o balcão ganham, na mesma sequência; o delivery não; nenhuma repetida", async () => {
     const totens: Cobrado[] = [];
     for (let i = 0; i < 10; i++) totens.push(await pedidoDoTotem(await novoTotem()));
     const online = [];
@@ -275,12 +276,13 @@ describe("só o totem, única e à prova de corrida", () => {
       ...noBalcao.map((x, i) => enviarRodada(bancos[(i + 6) % bancos.length]!, atendente, x)),
     ]);
     expect(erros(r)).toEqual([]);
-    const s = await senhas(totens.map((x) => x.pedidoId));
-    expect(s).toHaveLength(10);
-    expect(new Set(s.map((x) => x.numero)).size).toBe(10);
+    const s = await senhas([...totens, ...noBalcao].map((x) => x.pedidoId));
+    expect(s).toHaveLength(20);
+    expect(new Set(s.map((x) => x.numero)).size).toBe(20);
+    expect(new Set(s.map((x) => `${x.unidade_id}|${x.dia}`)).size).toBe(1);
     await semBuraco(s[0]!.unidade_id, s[0]!.dia);
-    // H60 e H130: o balcão e o delivery (entregar no endereço) continuam sem senha.
-    expect(await senhas([...online.map((x) => x.pedidoId), ...noBalcao.map((x) => x.pedidoId)])).toEqual([]);
+    // H130 e H155: o delivery (entregar no endereço) continua sem senha; o balcão ganha desde a 0155.
+    expect(await senhas(online.map((x) => x.pedidoId))).toEqual([]);
   }, 240_000);
 });
 
@@ -291,62 +293,91 @@ describe("a ordem das travas (revisão do PR T2b)", () => {
    * (aviso, no caminho do "a devolver"). No pedido pago inteiro pelo convênio, depois do "quitada" só vem a outbox.
    */
   const DEPOIS_DA_CONFIRMACAO = ["loja_pagamento", "pedido_pagamento", "pedido_conta_evento", "outbox_evento", "pix_aviso", "aviso"];
-  it("nenhum gatilho adiado dispara depois do da senha: no mesmo evento ele é o último pelo nome; depois do UPDATE, nenhum", async () => {
-    const r = await sql<{ tabela: string; nome: string }>`
-      SELECT tgrelid::regclass::text AS tabela, tgname AS nome FROM pg_trigger
-      WHERE tgdeferrable AND NOT tgisinternal AND tgrelid IN (${sql.raw(DEPOIS_DA_CONFIRMACAO.map((t) => `'${t}'::regclass`).join(", "))})
-      ORDER BY 1, 2`.execute(db);
-    // Os da cobrança, em ordem alfabética (a ordem em que o PostgreSQL dispara os gatilhos do mesmo evento): a senha por último.
+  /**
+   * O envio do balcão (0155, H158): a rodada vira 'enviada' e, depois do UPDATE, o envio só grava o histórico da rodada, o
+   * alerta do Clube da mesa (aviso), a rodada seguinte ainda aberta (os adiados dela não entram na fila: WHEN estado =
+   * 'enviada'), os itens dela e o "enviado" do celular da mesa.
+   */
+  const DEPOIS_DO_ENVIO = ["pedido_rodada", "pedido_rodada_evento", "pedido_item", "mesa_sessao_evento"];
+  it("nenhum gatilho adiado dispara depois dos da senha: no mesmo evento eles são os últimos pelo nome; depois do UPDATE, nenhum", async () => {
+    const r = await sql<{ tabela: string; nome: string; adiado: boolean }>`
+      SELECT tgrelid::regclass::text AS tabela, tgname AS nome, tginitdeferred AS adiado FROM pg_trigger
+      WHERE NOT tgisinternal AND (tgdeferrable OR tgconstraint <> 0)
+        AND tgrelid IN (${sql.raw([...DEPOIS_DA_CONFIRMACAO, ...DEPOIS_DO_ENVIO].map((t) => `'${t}'::regclass`).join(", "))})
+      ORDER BY 1, tgname::text COLLATE "C"`.execute(db);
+    // Em ordem alfabética (a ordem em que o PostgreSQL dispara os gatilhos do mesmo evento, pelo nome em bytes): a senha por
+    // último em cada evento. Todos adiados (um gatilho de restrição não adiado, ou que deixou de ser, também aparece aqui).
     expect(r.rows).toEqual([
       // A cobrança do cartão presencial precisa da maquininha (0161): só no INSERT da cobrança (no "Pagar"), nunca na
       // confirmação; e só lê a ordem da maquininha (nenhuma trava).
-      { tabela: "loja_pagamento", nome: "loja_pagamento_cartao_com_terminal" },
-      { tabela: "loja_pagamento", nome: "loja_pagamento_ganha_pontos" },
-      { tabela: "loja_pagamento", nome: "loja_pagamento_presente_boas_vindas" },
-      { tabela: "loja_pagamento", nome: "loja_pagamento_senha_do_dia" },
+      { tabela: "loja_pagamento", nome: "loja_pagamento_cartao_com_terminal", adiado: true },
+      { tabela: "loja_pagamento", nome: "loja_pagamento_ganha_pontos", adiado: true },
+      { tabela: "loja_pagamento", nome: "loja_pagamento_presente_boas_vindas", adiado: true },
+      { tabela: "loja_pagamento", nome: "loja_pagamento_senha_do_dia", adiado: true },
       // A própria senha do pedido do app pago inteiro pelo convênio (0147, H133): no "quitada", a penúltima instrução da
       // liberação. No pago pelo provedor ele sai sem travar nada (quem dá a senha é o gatilho da cobrança, logo acima).
-      { tabela: "pedido_conta_evento", nome: "pedido_conta_evento_senha_do_dia" },
+      { tabela: "pedido_conta_evento", nome: "pedido_conta_evento_senha_do_dia", adiado: true },
+      // A rodada que vira 'enviada': os três de antes só leem; a senha do balcão (0155) por último.
+      { tabela: "pedido_rodada", nome: "loja_rodada_presente_confere", adiado: true },
+      { tabela: "pedido_rodada", nome: "loja_rodada_so_com_pagamento", adiado: true },
+      { tabela: "pedido_rodada", nome: "totem_rodada_sem_falta", adiado: true },
+      { tabela: "pedido_rodada", nome: "ultima_trava_senha_do_balcao", adiado: true },
     ]);
+    // O da senha do balcão está no MESMO evento dos outros três (INSERT ou UPDATE da coluna estado, uma linha por vez).
+    const eventos = (
+      await sql<{ nome: string; tipo: number; colunas: string }>`SELECT tgname AS nome, tgtype::int AS tipo, tgattr::text AS colunas FROM pg_trigger
+        WHERE tgrelid = 'pedido_rodada'::regclass AND tgdeferrable ORDER BY 1`.execute(db)
+    ).rows;
+    expect(new Set(eventos.map((x) => `${x.tipo}|${x.colunas}`)).size).toBe(1);
   });
 
-  it("(a) com a senha de uma confirmação do totem presa: balcão e delivery da mesma unidade não esperam; outro totem espera só o COMMIT", async () => {
+  it("(a) com a senha de uma confirmação do totem presa: o delivery da mesma unidade não espera; outro totem e o balcão esperam só o COMMIT", async () => {
     const a = await pedidoDoTotem(await novoTotem());
     const outro = await pedidoDoTotem(await novoTotem());
     const b = await balcao();
     const online = await pedidoOnline();
     const avisoDoOutro = await avisoDe(outro);
     const pagoA = (await pix.pagar(a.txid)).pagamento;
-    const tempos = { balcaoMs: 0, onlineMs: 0, outroFim: 0, commit: 0 };
+    const tempos = { onlineMs: 0, outroFim: 0, balcaoFim: 0, commit: 0 };
     let doOutro: Promise<unknown> | null = null;
+    let doBalcao: Promise<unknown> | null = null;
     await db.transaction().execute(async (trx) => {
       // A confirmação de verdade (a mesma função do aviso) e os gatilhos adiados disparados agora, na ordem do COMMIT: o Clube
       // e, por último, a senha. A trava do contador fica presa até o fim desta transação.
       expect((await tratarPagamentoOnlineNaTrx(trx, a.cobrancaId, pagoA)).desfecho).toBe("pago");
       await sql`SET CONSTRAINTS ALL IMMEDIATE`.execute(trx);
-      let t = Date.now();
-      await enviarRodada(bancos[0]!, atendente, b);
-      tempos.balcaoMs = Date.now() - t;
-      t = Date.now();
+      const t = Date.now();
       expect((await tratarAvisoPix(bancos[1]!, pix, online.aviso)).resultados).toEqual(["pago"]);
       tempos.onlineMs = Date.now() - t;
-      // Outro totem da mesma unidade espera a trava do contador (o COMMIT desta transação).
+      // Outro totem da mesma unidade espera a trava do contador (o COMMIT desta transação); desde a 0155, o balcão também,
+      // no COMMIT do envio dele.
       doOutro = tratarAvisoPix(bancos[2]!, pix, avisoDoOutro).then((x) => {
         tempos.outroFim = Date.now();
         return x;
       });
+      await esperar(300);
+      doBalcao = enviarRodada(bancos[0]!, atendente, b).then((x) => {
+        tempos.balcaoFim = Date.now();
+        return x;
+      });
       await esperar(800);
-      expect(tempos.outroFim).toBe(0);
+      expect([tempos.outroFim, tempos.balcaoFim]).toEqual([0, 0]);
       tempos.commit = Date.now();
     });
     expect(((await doOutro!) as { resultados: string[] }).resultados).toEqual(["pago"]);
-    console.info(`com a senha presa: balcão ${tempos.balcaoMs} ms, delivery ${tempos.onlineMs} ms; o outro totem terminou ${tempos.outroFim - tempos.commit} ms depois do COMMIT`);
-    expect(tempos.balcaoMs).toBeLessThan(2000);
+    expect(((await doBalcao!) as { repetido: boolean }).repetido).toBe(false);
+    console.info(
+      `com a senha presa: delivery ${tempos.onlineMs} ms; o outro totem terminou ${tempos.outroFim - tempos.commit} ms e o balcão ${tempos.balcaoFim - tempos.commit} ms depois do COMMIT`,
+    );
     expect(tempos.onlineMs).toBeLessThan(2000);
     expect(tempos.outroFim).toBeGreaterThanOrEqual(tempos.commit);
-    const s = await senhas([a.pedidoId, outro.pedidoId]);
-    expect(s.map((x) => x.pedido_id)).toEqual([a.pedidoId, outro.pedidoId]);
-    expect(s[1]!.numero).toBe(s[0]!.numero + 1);
+    expect(tempos.balcaoFim).toBeGreaterThanOrEqual(tempos.commit);
+    // Os três em sequência: quem segurava primeiro; o outro totem e o balcão, que esperavam o mesmo COMMIT, com os dois
+    // números seguintes (em qualquer ordem: os dois acordam juntos e disputam a linha do contador).
+    const s = await senhas([a.pedidoId, outro.pedidoId, b.pedidoId]);
+    expect(s[0]!.pedido_id).toBe(a.pedidoId);
+    expect(s.map((x) => x.numero)).toEqual([s[0]!.numero, s[0]!.numero + 1, s[0]!.numero + 2]);
+    expect(new Set(s.slice(1).map((x) => x.pedido_id))).toEqual(new Set([outro.pedidoId, b.pedidoId]));
   }, 120_000);
 
   it("(b) quem segura a trava do Clube de uma conta e envia uma rodada não entra em impasse com a confirmação do totem", async () => {
@@ -365,8 +396,10 @@ describe("a ordem das travas (revisão do PR T2b)", () => {
       tratarAvisoPix(bancos[4]!, pix, avisoA),
     ]);
     expect(erros(r)).toEqual([]);
-    expect(await senhas([a.pedidoId])).toHaveLength(1);
-    expect(await senhas([b.pedidoId])).toEqual([]);
+    // Os dois com senha (o balcão desde a 0155), sem repetir.
+    const s = await senhas([a.pedidoId, b.pedidoId]);
+    expect(s).toHaveLength(2);
+    expect(new Set(s.map((x) => x.numero)).size).toBe(2);
   });
 });
 
@@ -477,9 +510,12 @@ describe("recomeça a cada dia, por unidade, no fuso da loja", () => {
     // A gerência recebe um alerta urgente, um só por unidade e dia (o segundo pedido no teto não repete).
     const p2 = await comSenhaEm(u, "2026-12-24T16:05:00Z");
     expect(await senhas([p2])).toEqual([]);
-    const alertas = (await sql<{ para_cargos: string[]; prioridade: string; natureza: string }>`
-      SELECT para_cargos, prioridade, natureza FROM aviso WHERE tipo = 'totem.senha_no_teto' AND unidade_id = ${u}`.execute(db)).rows;
-    expect(alertas).toEqual([{ para_cargos: ["dono", "administrador", "gerente_geral", "gerente"], prioridade: "urgente", natureza: "alerta" }]);
+    const alertas = (await sql<{ para_cargos: string[]; prioridade: string; natureza: string; texto: string }>`
+      SELECT para_cargos, prioridade, natureza, texto FROM aviso WHERE tipo = 'totem.senha_no_teto' AND unidade_id = ${u}`.execute(db)).rows;
+    expect(alertas.map(({ texto: _, ...x }) => x)).toEqual([{ para_cargos: ["dono", "administrador", "gerente_geral", "gerente"], prioridade: "urgente", natureza: "alerta" }]);
+    // O texto fala da senha do dia em geral (0155, H159): o totem, o app e o balcão.
+    expect(alertas[0]!.texto).toMatch(/^A senha do dia passou de 99\.999 hoje\./);
+    expect(alertas[0]!.texto).toMatch(/totem.*app.*balcão/);
   });
 });
 
@@ -530,10 +566,12 @@ describe("onde aparece", () => {
     const linha = await linhaDoTempo(db, gerente, x.pedidoId);
     expect(linha).toMatchObject({ senha: s.texto, canal: "totem" });
     expect(linha.eventos.filter((e) => e.texto === `Senha do dia: ${s.texto}`)).toHaveLength(1);
-    // O balcão continua sem senha na cozinha.
+    // O balcão, desde a 0155, com a senha dele na cozinha (a seguinte do dia, depois da do totem).
     const b = await balcao();
     await enviarRodada(db, atendente, b);
-    expect((await painelDaProducao(db, gerente)).cartoes.filter((c) => c.pedidoId === b.pedidoId).every((c) => c.senha === null)).toBe(true);
+    const sb = (await senhaDoPedido(db, b.pedidoId))!;
+    expect(sb.numero).toBeGreaterThan(s.numero);
+    expect((await painelDaProducao(db, gerente)).cartoes.filter((c) => c.pedidoId === b.pedidoId).every((c) => c.senha === sb.texto)).toBe(true);
   });
 
   it("histórico: o filtro Totem traz o pedido do totem e não o do balcão; o filtro Balcão, o contrário", async () => {

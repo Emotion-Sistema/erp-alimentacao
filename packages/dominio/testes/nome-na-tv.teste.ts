@@ -14,6 +14,8 @@ import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   cadastrarTotem,
+  enviarRodada,
+  lancarItem,
   hashToken,
   pagarNoTotem,
   pagarPedidoOnline,
@@ -188,6 +190,25 @@ describe("com o sim: só o primeiro nome", () => {
       for (const sobrenome of x.sobrenomes) expect(JSON.stringify(s)).not.toContain(sobrenome);
     }
   }, 120_000);
+
+  it("balcão (0155, senha no 1º envio): sem o sim, a TV não mostra o nome anotado; com o sim, só o primeiro nome", async () => {
+    const sem = (await abrirPedido(gestaoDb, atendente, { tipo: "balcao", nome: "Olga Ramos Teles" })).pedidoId;
+    const com = (await abrirPedido(gestaoDb, atendente, { tipo: "retirada", nome: "Paulo Dias Moura", nomeNaTv: true })).pedidoId;
+    criados.push(sem, com);
+    for (const pedidoId of [sem, com]) {
+      const { rodadaId } = await lancarItem(gestaoDb, atendente, { pedidoId, produtoId: cafe, quantidade: 1 });
+      await enviarRodada(gestaoDb, atendente, { pedidoId, rodadaId });
+      expect(await senhaDoPedido(db, pedidoId)).not.toBeNull();
+    }
+    expect([await naTv(sem), await naTv(com)]).toEqual([false, true]);
+    const tela = (await senhasDoDiaNoPainel(gestaoDb, totem.unidadeId)).filter((x) => [sem, com].includes(x.pedidoId));
+    expect(tela.map((x) => ({ pedidoId: x.pedidoId, primeiroNome: x.primeiroNome, origem: x.origem }))).toEqual([
+      { pedidoId: sem, primeiroNome: null, origem: "balcao" },
+      { pedidoId: com, primeiroNome: "Paulo", origem: "balcao" },
+    ]);
+    // Nada do nome sem o sim, nem do sobrenome com ele, no que a TV recebe.
+    for (const pedaco of ["Olga", "Ramos", "Teles", "Dias", "Moura"]) expect(JSON.stringify(tela)).not.toContain(pedaco);
+  });
 
   it("o corte em 20 conta letra ou símbolo inteiro: um emoji nunca sai partido ao meio (revisão do PR 625, L3)", () => {
     const meioEmoji = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;

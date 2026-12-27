@@ -6,6 +6,7 @@
  * recusada (RC-17). Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
+import pg from "pg";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
@@ -29,6 +30,36 @@ describe("migração 0152: aparelho liberado pelo QR", () => {
     expect(await tabelas()).toEqual([]);
     expect(await regraDaMarca()).toBe(regraDa0130);
     expect((await q("SELECT 1 FROM information_schema.columns WHERE table_name = 'sessao' AND column_name = 'aparelho_id'")).length).toBe(0);
+    await ida();
+  });
+
+  it("com uma venda parada na frente (um pedido numa transação aberta), a volta desiste em 5 segundos, inteira; depois dela, passa", { timeout: 90_000 }, async () => {
+    // A volta tira chaves estrangeiras para a usuario; a venda aberta segura a linha da pessoa (o cabeçalho da 0152 down).
+    const u = (
+      await q<{ id: number }>(`WITH e AS (INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa Fictícia 0152', 'Fictícia') RETURNING id)
+        INSERT INTO unidade (empresa_id, nome) SELECT e.id, 'Unidade Fictícia 0152' FROM e RETURNING id`)
+    )[0]!.id;
+    const pessoa = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('Pessoa Fictícia', 'pessoa.ficticia.0152b', 'x') RETURNING id"))[0]!.id;
+    const outra = new pg.Client({ connectionString: URL });
+    await outra.connect();
+    try {
+      await outra.query("BEGIN");
+      await outra.query("INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES ($1, 'balcao', $2)", [u, pessoa]);
+      const t = Date.now();
+      await expect(reverterUltima(URL, calado)).rejects.toThrow(/lock timeout/);
+      const ms = Date.now() - t;
+      expect(ms).toBeGreaterThanOrEqual(4500);
+      expect(ms).toBeLessThan(20_000);
+      // Nada ficou pela metade: as tabelas e a regra da marca da 0152 continuam.
+      expect(await tabelas()).toEqual(TABELAS);
+      expect(await regraDaMarca()).toMatch(/liberado_em/);
+      await outra.query("ROLLBACK");
+    } finally {
+      await outra.end();
+    }
+    // Sem a venda parada, a volta passa; e a ida de novo.
+    expect(await reverterUltima(URL, calado)).toBe("0152");
+    expect(await tabelas()).toEqual([]);
     await ida();
   });
 
