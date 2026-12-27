@@ -1223,6 +1223,7 @@ existiam: agora andam com o aparelho de verdade.
 - **H209** O **aparelho recusado** (401/403) espaça a batida junto com as outras perguntas da fonte real: **uma pergunta por minuto**
   (a mesma espera que já valia para o cardápio e o pagamento), para não encher a auditoria; reconhecido de novo, volta na batida
   seguinte.
+
 ## Adendo (27/12/2026): PR T5-2b, ligar a maquininha de cada totem pela gestão (H291 a H295, HIPÓTESES para o "ok")
 Construído na branch `feat/totem-maquininha-gestao`, sem migração (as tabelas são as da 0161). Em **Configurações → Totens**, logo
 abaixo dos totens, entrou o bloco **"Maquininhas dos totens"**: para cada totem pareado, a maquininha ligada agora, quem ligou e quando,
