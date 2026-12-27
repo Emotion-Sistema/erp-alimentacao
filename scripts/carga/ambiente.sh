@@ -32,7 +32,8 @@ export ERP_AMBIENTE=desenvolvimento ERP_PIX_PROVEDOR=simulador ERP_CARTAO_PROVED
 ERP_CHAVE_SEGREDOS="$(node -e 'console.log(Buffer.alloc(32, 9).toString("base64"))')"
 ERP_CHAVE_CLUBE="$(node -e 'console.log(Buffer.alloc(32, 6).toString("base64"))')"
 ERP_CHAVE_ENTREGA="$(node -e 'console.log(Buffer.alloc(32, 5).toString("base64"))')"
-export ERP_CHAVE_SEGREDOS ERP_CHAVE_CLUBE ERP_CHAVE_ENTREGA
+ERP_CHAVE_ACOMPANHE="$(node -e 'console.log(Buffer.alloc(32, 4).toString("base64"))')"
+export ERP_CHAVE_SEGREDOS ERP_CHAVE_CLUBE ERP_CHAVE_ENTREGA ERP_CHAVE_ACOMPANHE
 export ERP_PIX_SIMULADOR_SEGREDO="segredo-de-mentira-do-simulador-so-para-a-carga-local"
 # Atrás de um proxy nosso (como na homologação): o IP vem do X-Forwarded-For. O teste manda IPs fictícios (faixas de
 # documentação) para cada aparelho, e assim o limite por IP vale por aparelho, como na loja de verdade.

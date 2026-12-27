@@ -38,3 +38,8 @@ Branch `feat/totem-batimento-rota`, sem migração. A batida do T1b chega ao ser
 - Adaptação à faxina: a resposta da batida tem o tipo `BatimentoNaResposta` em `apps/totem/servidor/formato.ts`, usado na rota
   (com o mesmo `json` tipado de rotas.ts) e na fonte real. O `Totem.tsx` dividido não muda nada aqui (o relógio da batida continua
   ligado no `Totem.tsx`).
+
+## 5ª rodada (27/12, depois do PR 638, vitrine, e do 637, TV)
+- Juntada a `main` (cf7723e6). `telas.teste.ts`: fica o padrão da main (com o campo `porta` na exceção e as rotas da TV na linha do
+  `rotas.ts`); entraram só a linha do `rotas-batimento.ts` e a exceção `permitidoAntes` da batida. `rotas.ts` igual ao da main (um só
+  `limitarSemTotem`). `formato.ts`: os tipos da TV e o da batida. Sabotagens repetidas: vermelhas.

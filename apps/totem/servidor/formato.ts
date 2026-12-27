@@ -9,6 +9,7 @@ import type {
   BatimentoDoTotem,
   CardapioDoTotemNoServidor,
   CobrancaDoTotem,
+  FilaDaTv,
   ConfirmacaoPedidaNoTotem,
   QrDaContaGerado,
   RevisaoNoTotem,
@@ -42,5 +43,9 @@ export type QrDaContaNaResposta = Pick<QrDaContaGerado, "codigoId" | "expiraEm" 
 export type ContaNaResposta = SituacaoDaContaNoTotem;
 export type ConfirmacaoNaResposta = ConfirmacaoPedidaNoTotem;
 export type SituacaoDaConfirmacaoNaResposta = SituacaoDaConfirmacaoNoTotem;
+/** A TV de retirada (decisão 0077): o pareamento responde só o nome (o token vai no cookie `__Host-erp_tv`). */
+export type PainelPareadoNaResposta = { nome: string };
+/** A fila da TV: só a senha, a hora do pronto, o modo e a origem de cada cartão, e a hora do servidor (`lidoEm`). */
+export type FilaDoPainelNaResposta = FilaDaTv;
 /** A batida (rotas-batimento.ts, H207): só quando bater de novo e a hora do servidor; nada interno (nem o totem, nem se gravou). */
 export type BatimentoNaResposta = Pick<BatimentoDoTotem, "proximaEmSegundos"> & ComHora;
