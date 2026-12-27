@@ -1074,3 +1074,72 @@ pessoa numa TV da loja é dado pessoal exposto a quem passa; por isso só com o 
   tem nome, sem olhar a escolha: os nomes de quem não marcou o sim voltariam para a TV (LGPD). Se precisar desfazer algo
   depois deste PR, corrija para a frente; voltar a versão no ar para uma anterior a ele não deve ser feito (skill `publicar`).
 - Na anonimização (0137) o nome vira "Cliente" e o sim fica como estava; o pedido anonimizado já terminou e não aparece na TV.
+
+
+## Adendo (26/12/2026): PR T5-2a, o cartão presencial no motor do totem (H240 a H249, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-cartao-motor` (migração **0161**), só com o **simulador**. Pela decisão do responsável de 26/12/2026, a
+maquininha é a **Mercado Pago Point**: a porta e o simulador seguem a documentação dela (`docs/integracoes/mercado-pago-point-perguntas.md`).
+O adaptador real é outro PR (branch `feat/cartao-mercado-pago-point`), com a rota pública do aviso na gestão
+(`/api/cartao-presencial/aviso/[provedor]`, que chama `tratarAvisoCartaoPresencial`). **Nada muda na tela do totem** (T5-2c) nem nas rotas dele.
+O que entrou:
+- **O motor** (`packages/dominio/src/totem-cartao.ts`): `pagarComCartaoNoTotem` usa o MESMO "Pagar" do Pix (`pagarNoTotemPelo`, em
+  `totem-pedido.ts`: a chave, os limites, a revisão, o pedido, os itens e a reserva, numa transação), com a forma nova `cartao_presencial`. A
+  confirmação é a mesma do Pix (`tratarPagamentoPix` -> `tratarPagamentoOnlineNaTrx`): uma baixa só, na liberação (RC-01), o valor diferente
+  não libera (nota B1 da revisão do PR 458), e o pago depois de vencer, de cancelar ou de ficar incerto devolve o valor inteiro pela devolução
+  automática que já existe.
+- **A maquininha ligada ao totem** (`totem_terminal`, com quem ligou, quem desligou e quando; nada se apaga) e a **ordem de cobrança**
+  mandada a ela (`totem_cartao_cobranca`, só inserção). O banco recusa: ordem para a maquininha de outro totem ou desligada, uma segunda
+  cobrança esperando na mesma maquininha e cobrança do cartão sem maquininha (o "Pagar" inteiro volta).
+- **O worker** (`conferirCartoesDoTotem`, a cada 5 s) e os **avisos na gestão**: maquininha que não responde, resultado para conferir na
+  maquininha, prazo da dúvida que acabou e situação diferente da gravada.
+- **O contrato para a tela** (T5-2c): `cartaoNoTotem` (o cartão aparece?), `pagarComCartaoNoTotem` (o mesmo corpo do "Pagar" do Pix; devolve
+  `CobrancaDoCartaoNoTotem`), `situacaoDoCartaoNoTotem` (`SituacaoDoCartaoNoTotem`: enviando, na_maquininha, pago, recusado, cancelado, vencido,
+  nao_enviado, sem_confirmacao, devolvido) e `cancelarCartaoNoTotem`.
+- **A gestão**: `ligarMaquininhaAoTotem` e `desligarMaquininhaDoTotem` (ação `totens.gerenciar`, H35), por enquanto só no domínio.
+
+Hipóteses (para o "ok" do responsável):
+- **H240** **O aviso só "acorda" o sistema.** Depois de conferir a assinatura, o motor CONSULTA cada cobrança no provedor e decide pelo que a
+  consulta devolver, nunca pelo corpo do aviso. O motivo: no Mercado Pago Point a assinatura cobre só o identificador da ordem, a hora e o número
+  do pedido, não o corpo. Se a consulta não responder, nada muda e o worker consulta depois.
+- **H241** **Quem fala com a maquininha é o servidor do totem** (nota B4 da revisão do PR 458), como no Pix do totem. O simulador ganhou três
+  funções estreitas para o papel do totem: iniciar, consultar e cancelar. Aprovar e recusar continuam só nos testes e na homologação. Risco que
+  fica, se o servidor do totem for invadido: ele pode mandar uma cobrança a outra maquininha da casa ou cancelar uma que espera. Ele **nunca
+  confirma pagamento**: o banco recusa o "pago" gravado pelo papel do totem, e quem confirma é o aviso consultado ou o worker.
+- **H242** **"Conferir" nunca libera.** É o `action_required` do Mercado Pago (o resultado ficou só na tela da maquininha), ou uma situação que o
+  adaptador não sabe traduzir. A gerência é avisada uma vez. Dentro do prazo, a confirmação autenticada que vier depois libera. Depois do prazo,
+  o pedido não é feito (fica "incerto") e, se o cliente pagou, o valor volta sozinho.
+- **H243** **Uma cobrança esperando por maquininha**, como no Mercado Pago, que responde com erro a uma segunda ordem. Antes de mandar outra
+  cobrança, o "Pagar" cancela a anterior desse totem (H83). O cancelamento só vale depois de confirmado pela consulta, porque a maquininha pode
+  dar prioridade ao pagamento que já está em andamento. Se não valeu, o totem diz "A maquininha ainda está terminando o pagamento anterior" e
+  nada é gravado. Um pagamento que chega depois do cancelamento segue o caminho do pago depois de vencer (devolução).
+- **H244** O prazo da cobrança vai de 30 segundos a 3 horas, e a referência vale como chave de idempotência por 24 horas (Mercado Pago). Cada
+  tentativa usa uma referência nova; a mesma referência nunca é repetida depois.
+- **H245** A cobrança no totem vale **3 minutos**, contados pelo relógio do banco (o servidor do totem não escolhe o prazo). A reserva do
+  estoque dura 8 minutos: os 3 mais 5 de folga para a confirmação chegar.
+- **H246** No pedido, o cartão presencial entra como **"crédito"**, como o cartão online (H3 da 0058), porque a porta não diz se foi crédito,
+  débito ou vale. A separação fica para o financeiro (T6), quando o adaptador disser.
+- **H247** Os tempos do worker: confere a cada 5 s; pergunta ao provedor pela cobrança que está "mandando" há mais de 30 s; consulta a mesma
+  cobrança no máximo a cada 10 s; espera 30 s depois do prazo antes de pedir o cancelamento; acompanha a cobrança incerta por 60 minutos.
+- **H248** **A maquininha não responde** (ao mandar ou depois do prazo, sem resposta, ou o provedor não conhece a cobrança): o pedido não é
+  feito e a reserva é solta. A cobrança fica "incerta" e a gerência recebe um aviso por cobrança (`totem.maquininha_sem_resposta`). Nunca se
+  diz "nada foi cobrado" sem o provedor dizer. Passados os 60 minutos sem resposta, a gerência recebe outro aviso, para conferir no painel da
+  adquirente (`totem.cartao_sem_confirmacao`).
+- **H249** **A maquininha é ligada ao totem pela gestão** (quem gerencia os totens, H35): uma por totem e um totem por maquininha. Ligar outra
+  maquininha desliga a anterior. Desligar com um pagamento esperando é recusado. A tela e a rota da gestão entram em outro PR. Situação final
+  diferente da gravada (por exemplo, "cancelado" depois de "aprovado"): nada muda sozinho e a gerência é avisada uma vez
+  (`totem.cartao_conflito`).
+
+Revisão do PR 633 (26/12/2026), com as correções feitas no mesmo PR:
+- **B1:** o cliente cancela no totem e o provedor diz que não conhece a cobrança. Antes, o totem mostrava "cancelado, nada cobrado".
+  Agora a cobrança fica **incerta** (H248): o pedido não é feito, a reserva é solta, o worker continua consultando, a gerência é
+  avisada e a tela mostra "sem_confirmacao". Para isso, a 0161 deixa o papel do totem levar a própria cobrança do cartão a
+  "incerto", e a reserva sai junto, pelo gatilho da 0135.
+- **L1:** quando a mesma chave chega pelas duas formas, quem perde recebe "Este pedido já foi feito".
+- **L2:** a devolução escolhe o provedor pela forma do pagamento, e a conferência do cartão online deixa de fora o cartão presencial,
+  mesmo quando os dois provedores têm o mesmo nome.
+- **L3:** as devoluções que vêm no aviso também só acordam o sistema: vale o que a consulta de cada uma responder.
+- **L4:** um aviso por cobrança e tipo, garantido por um índice parcial único em `aviso`.
+- **L5:** novos testes do cancelado e do vencido que o provedor depois diz aprovado: uma devolução e nenhuma baixa.
+- **L6:** o teste da 0149 confere a versão da volta pela lista das migrações aplicadas.
+- **L7:** as regras CHECK novas entram com NOT VALID e são conferidas logo depois, com VALIDATE.
+- **L8:** no cartão, o texto do limite de pedidos abertos por totem não fala em Pix.
