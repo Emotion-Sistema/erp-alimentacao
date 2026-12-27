@@ -21,7 +21,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 ## Totem com a Mercado Pago Point (27/12)
 
 - [ ] 👉 Mandar ao Mercado Pago a mensagem que está pronta na página "Andamento do ERP" (agora até a pergunta 11).
-- [ ] 👉 Decidir onde fica a chave do Mercado Pago (caminho 1, 2 ou 3; recomendado 2) — está na página Andamento do ERP.
+- [x] 👉 Decidir onde fica a chave do Mercado Pago (caminho 1, 2 ou 3; recomendado 2) — está na página Andamento do ERP. — respondido: caminho 2 (27/12)
 - [ ] 👉 Ao escolher o aparelho do totem: garantir que o modo quiosque não apague cookies nem dados ao reiniciar (o totem perde o vínculo se apagar).
 - [ ] 👉 Quando chegar a hora (a sessão avisa): criar no painel do Mercado Pago as credenciais `ERP_MP_POINT_TOKEN` e
   `ERP_MP_POINT_SEGREDO_AVISO` e guardá-las pelo formulário seguro que a sessão abrir. Nunca colar no chat.
