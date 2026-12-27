@@ -222,7 +222,11 @@ describe("a mesma sequência do totem (H130, H131)", () => {
 });
 
 describe("concorrência entre o totem e o app (H131)", () => {
-  it("15 do totem, 15 do app para retirar, 5 deliveries e 5 balcões confirmados juntos (aviso e worker): 30 senhas, sem repetição nem buraco", async () => {
+  /**
+   * 15 do totem, 15 do app para retirar, 5 deliveries e 5 balcões confirmados juntos. `workerAntes`: o worker confere tudo ANTES de os
+   * avisos chegarem (a corrida que, juntos, acontece de vez em quando): os avisos dos pagamentos que ele já tratou voltam "repetido".
+   */
+  async function confirmarJuntos({ workerAntes }: { workerAntes: boolean }) {
     const u = totem.unidadeId;
     const totens: Cobrado[] = [];
     for (let i = 0; i < 15; i++) totens.push(await pedidoDoTotem(await novoTotem()));
@@ -237,21 +241,47 @@ describe("concorrência entre o totem e o app (H131)", () => {
     const comAviso = [...totens, ...apps.slice(0, 10), ...deliveries];
     const avisos = await Promise.all(comAviso.map(avisoDe));
     for (const x of apps.slice(10)) await pix.pagar(x.txid);
+    if (workerAntes) await conferirPagamentosOnline(workerDb, pixDoWorker, TODAS);
     const r = await Promise.allSettled([
       ...avisos.map((a, i) => tratar(a, i)),
       conferirPagamentosOnline(workerDb, pixDoWorker, TODAS),
       ...noBalcao.map((x) => enviarRodada(db, atendente, x)),
     ]);
     expect(erros(r)).toEqual([]);
-    // Cada aviso: pago, ou já pago (o worker chegou antes).
-    expect(resultados(r.slice(0, avisos.length)).every((x) => x === "pago" || x === "cobranca_ja_paga")).toBe(true);
-    const s = await senhas([...totens, ...apps].map((x) => x.pedidoId));
-    expect(s).toHaveLength(30);
-    expect(new Set(s.map((x) => x.numero)).size).toBe(30);
-    // Sem buraco: exatamente os números seguintes ao de antes, e o contador andou 30.
-    expect(s.map((x) => x.numero)).toEqual(Array.from({ length: 30 }, (_, i) => antes + 1 + i));
-    expect(await contadorDeHoje(u)).toBe(antes + 30);
-    expect(await senhas([...deliveries.map((x) => x.pedidoId), ...noBalcao.map((x) => x.pedidoId)])).toEqual([]);
+    // Cada aviso: "pago", ou "repetido" quando o worker tratou aquele pagamento antes (tratarPagamentoPix é idempotente pelo
+    // identificador do pagamento: quem chega depois só registra a repetição). Nunca outra coisa.
+    const dosAvisos = resultados(r.slice(0, avisos.length));
+    expect(dosAvisos.filter((x) => x !== "pago" && x !== "repetido")).toEqual([]);
+    if (workerAntes) expect(new Set(dosAvisos)).toEqual(new Set(["repetido"]));
+    // Pago UMA vez por um dos dois caminhos: um efeito por pagamento (aviso ou conferência) e uma baixa por pedido.
+    const online = [...totens, ...apps, ...deliveries];
+    const efeitos = (
+      await sql<{ txid: string; n: number }>`SELECT txid, count(*)::int AS n FROM pix_aviso WHERE txid = ANY(${online.map((x) => x.txid)}::text[]) AND resultado = 'pago' GROUP BY txid`.execute(db)
+    ).rows;
+    expect(efeitos).toHaveLength(online.length);
+    expect(efeitos.every((x) => x.n === 1)).toBe(true);
+    const baixas = (
+      await sql<{ pedido_id: number; n: number }>`SELECT pedido_id, count(*)::int AS n FROM pedido_rodada
+        WHERE pedido_id = ANY(${online.map((x) => x.pedidoId)}::int[]) AND estado = 'enviada' AND movimento_id IS NOT NULL GROUP BY pedido_id`.execute(db)
+    ).rows;
+    expect(baixas).toHaveLength(online.length);
+    expect(baixas.every((x) => x.n === 1)).toBe(true);
+    // O balcão ganha na mesma sequência desde a 0155 (H155): 15 + 15 + 5.
+    const s = await senhas([...totens.map((x) => x.pedidoId), ...apps.map((x) => x.pedidoId), ...noBalcao.map((x) => x.pedidoId)]);
+    expect(s).toHaveLength(35);
+    expect(new Set(s.map((x) => x.numero)).size).toBe(35);
+    // Sem buraco: exatamente os números seguintes ao de antes, e o contador andou 35.
+    expect(s.map((x) => x.numero)).toEqual(Array.from({ length: 35 }, (_, i) => antes + 1 + i));
+    expect(await contadorDeHoje(u)).toBe(antes + 35);
+    expect(await senhas(deliveries.map((x) => x.pedidoId))).toEqual([]);
+  }
+
+  it("15 do totem, 15 do app para retirar, 5 deliveries e 5 balcões confirmados juntos (aviso e worker): 35 senhas, sem repetição nem buraco", async () => {
+    await confirmarJuntos({ workerAntes: false });
+  }, 300_000);
+
+  it("a mesma corrida com o worker chegando antes de todos os avisos: os avisos voltam \"repetido\", e continua uma baixa e 35 senhas seguidas", async () => {
+    await confirmarJuntos({ workerAntes: true });
   }, 300_000);
 
   it("com a senha de uma confirmação do totem presa: o app para retirar espera o COMMIT e pega o número seguinte; o delivery não espera", async () => {

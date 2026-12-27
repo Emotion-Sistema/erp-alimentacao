@@ -4,6 +4,7 @@
  */
 import type { AlergenicosNoCardapio, ItemRevisado } from "./loja-online-comum";
 import type { EscolhasDoCardapio, SituacaoDoProduto } from "./cardapio-comum";
+import type { VitrineDoTotem } from "./totem-vitrine";
 
 /** H36/H41: o Pix do totem vale sempre 15 minutos (a tela do Pix espera os 15 minutos inteiros). */
 export const PIX_DO_TOTEM_MINUTOS = 15;
@@ -34,6 +35,8 @@ export type CardapioDoTotemNoServidor = {
   itens: ItemDoCardapioDoTotem[];
   /** O nome de cada código de alérgeno da lista da casa (a tela mostra o nome). */
   nomesDosAlergenicos: Record<string, string>;
+  /** As fotos, a cozinha cheia e os atalhos do almoço (PR A3, totem-vitrine.ts). */
+  vitrine: VitrineDoTotem;
 };
 
 export type PrevisaoNoTotem = { texto: string; previstoPara: string | null };

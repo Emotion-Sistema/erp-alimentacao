@@ -3,9 +3,12 @@
  * homologação e treino. Faz o papel da adquirente E da maquininha ao lado do totem:
  * - não existe cartão nem número de cartão em lugar nenhum: quem "paga" é o teste (ou, depois, a tela de simulação da
  *   homologação), dizendo ao simulador `aprovar`, `recusar` ou `esgotarTempo`;
- * - a cobrança e o fim dela ficam no banco de dados (cartao_presencial_simulador_*, migração 0125), pela NOSSA referência,
- *   para a consulta funcionar entre processos. O fim é UMA linha por cobrança: cancelar e aprovar ao mesmo tempo, a
- *   primeira gravação vale (H83);
+ * - a cobrança e o fim dela ficam no banco de dados (cartao_presencial_simulador_*, migrações 0125 e 0161), pela NOSSA
+ *   referência, para a consulta funcionar entre processos. O fim é UMA linha por cobrança: cancelar e aprovar ao mesmo
+ *   tempo, a primeira gravação vale (H83);
+ * - imita o Mercado Pago Point (decisão do responsável de 26/12/2026; H242 a H244): uma cobrança esperando por terminal
+ *   (`TerminalOcupado`), o valor na tela da maquininha (o cancelamento não vale), o resultado "a conferir" no aparelho, a
+ *   idempotência de 24 horas e o prazo de 30 s a 3 h;
  * - o aviso é assinado com HMAC-SHA256 (hora + corpo), como o do Pix simulado, com um segredo do mesmo cofre e outro
  *   rótulo: a assinatura de um simulador nunca vale no outro;
  * - devolve pelo mesmo "banco" de devoluções simuladas do Pix e do cartão online (simulador_devolucao), SÓ o valor inteiro
@@ -26,6 +29,7 @@ import {
   type MudancaPresencial,
   type ProvedorCartaoPresencial,
   type SituacaoPresencial,
+  TerminalOcupado,
 } from "./cartao-presencial-provedor";
 import type { AvisoRecebido, DevolucaoDoProvedor } from "./pix-provedor";
 import { assinarCorpoSimulado, motivoDaAssinaturaSimuladaRecusada, segredoDoAmbiente } from "./pix-simulador";
@@ -34,8 +38,20 @@ import { consultarDevolucaoNoSimulador, devolucoesDoAviso, devolucoesParaOAviso,
 export const NOME_DO_CARTAO_PRESENCIAL_SIMULADO = "simulador_cartao_presencial";
 const ROTULO_DO_SEGREDO = "cartao-presencial-simulador-v1";
 
-type Linha = { referencia: string; terminal: string; valor: number; expira_em: Date; vencida: boolean; fim: SituacaoFinal | null; id_pagamento: string | null; em: Date | null };
 type SituacaoFinal = "aprovado" | "recusado" | "cancelado" | "expirado";
+type Linha = {
+  referencia: string;
+  terminal: string;
+  valor: number;
+  criada_em: Date;
+  expira_em: Date;
+  vencida: boolean;
+  fim: SituacaoFinal | null;
+  id_pagamento: string | null;
+  em: Date | null;
+  no_terminal: boolean;
+  a_conferir: boolean;
+};
 
 const esquemaDoAviso = z
   .object({
@@ -44,7 +60,7 @@ const esquemaDoAviso = z
         z
           .object({
             referencia: z.string().regex(/^[A-Za-z0-9]{1,35}$/),
-            situacao: z.enum(["aprovado", "recusado", "cancelado", "expirado"]),
+            situacao: z.enum(["aprovado", "recusado", "cancelado", "expirado", "conferir"]),
             pagamento: z.string().regex(/^[A-Za-z0-9]{1,64}$/).nullable(),
             centavos: z.number().int().min(1).max(100_000_000).nullable(),
             em: z.iso.datetime({ offset: true }),
@@ -59,16 +75,22 @@ const esquemaDoAviso = z
   .strict()
   .refine((a) => a.cobrancas.length + (a.devolucoes?.length ?? 0) > 0);
 
+/**
+ * A situação como o Mercado Pago Point a daria (decisão do responsável de 26/12/2026): `created` e `at_terminal` são
+ * "aguardando" (`noTerminal`), `action_required` é "conferir" (acao_no_terminal), `processed` é "aprovado", `failed` é "recusado", `canceled` e
+ * `expired`; `refunded` continua "aprovado" (a devolução é acompanhada à parte, pela simulador_devolucao).
+ */
 function situacaoDaLinha(l: Linha): SituacaoPresencial {
-  if (l.fim === "aprovado") return { situacao: "aprovado", pagamento: { idPagamento: l.id_pagamento!, txid: l.referencia, valorCentavos: l.valor, pagoEm: l.em! } };
+  if (l.fim === "aprovado") return { situacao: "aprovado", pagamento: { idPagamento: l.id_pagamento!, txid: l.referencia, valorCentavos: l.valor, pagoEm: new Date(l.em!) } };
   if (l.fim) return { situacao: l.fim };
-  return l.vencida ? { situacao: "expirado" } : { situacao: "aguardando", expiraEm: l.expira_em };
+  if (l.a_conferir) return { situacao: "conferir", motivo: "acao_no_terminal" };
+  return l.vencida ? { situacao: "expirado" } : { situacao: "aguardando", expiraEm: new Date(l.expira_em), noTerminal: l.no_terminal };
 }
 
 function mudancaDaLinha(l: Linha): MudancaPresencial {
   const s = situacaoDaLinha(l);
   if (s.situacao === "aguardando") throw new Error("A maquininha simulada não avisa cobrança que ainda espera.");
-  return { referencia: l.referencia, em: l.em!, ...s };
+  return { referencia: l.referencia, em: new Date(l.em ?? Date.now()), ...s };
 }
 
 export class ProvedorCartaoPresencialSimulado implements ProvedorCartaoPresencial {
@@ -90,54 +112,40 @@ export class ProvedorCartaoPresencialSimulado implements ProvedorCartaoPresencia
     return this.segredoDado ?? segredoDoAmbiente(this.env, ROTULO_DO_SEGREDO);
   }
 
-  private async linha(db: Banco, referencia: string): Promise<Linha | null> {
-    const r = await sql<Linha>`
-      SELECT c.referencia, c.terminal, c.valor_centavos AS valor, c.expira_em, c.expira_em <= clock_timestamp() AS vencida,
-             f.situacao AS fim, f.id_pagamento, f.em
-      FROM cartao_presencial_simulador_cobranca c LEFT JOIN cartao_presencial_simulador_fim f ON f.referencia = c.referencia
-      WHERE c.referencia = ${referencia}`.execute(db);
-    return r.rows[0] ?? null;
+  /**
+   * Tudo pelas funções do banco (migração 0161): o papel do totem inicia, consulta e cancela sem ler as tabelas (nota B4 da
+   * revisão do PR 458); aprovar, recusar e esgotar o tempo (os controles do teste) são da gestão e do worker.
+   */
+  private async linha(referencia: string): Promise<Linha | null> {
+    return (await sql<Linha>`SELECT * FROM cartao_presencial_simulador_linha(${referencia})`.execute(this.db)).rows[0] ?? null;
   }
 
-  /**
-   * Grava o fim da cobrança, se ainda não tem (a primeira gravação vale). O prazo vencido vira "expirado" antes de qualquer
-   * outro fim: a maquininha não aprova depois do tempo. Devolve a linha como ficou.
-   */
+  /** Grava o fim, se ainda não tem (a primeira gravação vale; o prazo vencido vira "expirado"). Devolve a linha como ficou. */
   private async terminar(referencia: string, fim: SituacaoFinal): Promise<Linha | null> {
-    return this.db.transaction().execute(async (trx) => {
-      // A trava da cobrança num comando SÓ DELA, e a leitura do fim no comando seguinte: num "FOR UPDATE" com o fim junto
-      // (LEFT JOIN), quem esperou a trava relê só a cobrança e continua vendo o fim de ANTES (sem o que o outro acabou de
-      // gravar), e gravaria um segundo fim (achado pelo teste de cancelar e aprovar ao mesmo tempo).
-      if (!(await sql`SELECT 1 FROM cartao_presencial_simulador_cobranca WHERE referencia = ${referencia} FOR UPDATE`.execute(trx)).rows.length) return null;
-      const l = (await this.linha(trx, referencia))!;
-      if (l.fim) return l;
-      const final = l.vencida ? "expirado" : fim;
-      await sql`INSERT INTO cartao_presencial_simulador_fim (referencia, situacao, id_pagamento)
-        VALUES (${referencia}, ${final}, ${final === "aprovado" ? `CPRPAG${sorteioDoSimulador(26)}` : null})`.execute(trx);
-      return this.linha(trx, referencia);
-    });
+    const id = fim === "aprovado" ? `CPRPAG${sorteioDoSimulador(26)}` : null;
+    return (await sql<Linha>`SELECT * FROM cartao_presencial_simulador_terminar(${referencia}, ${fim}, ${id})`.execute(this.db)).rows[0] ?? null;
   }
 
   async iniciarCobranca(e: InicioPresencial): Promise<SituacaoPresencial> {
     conferirInicioPresencial(e);
-    await sql`INSERT INTO cartao_presencial_simulador_cobranca (referencia, terminal, valor_centavos, expira_em)
-      VALUES (${e.referencia}, ${e.terminal}, ${e.valorCentavos}, clock_timestamp() + make_interval(secs => ${e.validadeSegundos}))
-      ON CONFLICT (referencia) DO NOTHING`.execute(this.db);
-    const l = (await this.linha(this.db, e.referencia))!;
+    let l: Linha;
+    try {
+      l = (await sql<Linha>`SELECT * FROM cartao_presencial_simulador_iniciar(${e.referencia}, ${e.terminal}, ${e.valorCentavos}, ${e.validadeSegundos})`.execute(this.db)).rows[0]!;
+    } catch (erro) {
+      if ((erro as { hint?: string }).hint === "terminal_ocupado") throw new TerminalOcupado();
+      throw erro;
+    }
     if (l.terminal !== e.terminal || l.valor !== e.valorCentavos) throw new Error("A maquininha simulada recusa: esta referência já foi usada com outro valor ou outro terminal.");
     return situacaoDaLinha(l);
   }
 
   async consultarCobranca(referencia: string): Promise<SituacaoPresencial | null> {
-    const l = await this.linha(this.db, referencia);
-    if (!l) return null;
-    // Venceu sem fim gravado: grava "expirado" agora, para nenhuma aprovação atrasada passar por cima.
-    if (!l.fim && l.vencida) return situacaoDaLinha((await this.terminar(referencia, "expirado"))!);
-    return situacaoDaLinha(l);
+    const l = (await sql<Linha>`SELECT * FROM cartao_presencial_simulador_consultar(${referencia})`.execute(this.db)).rows[0];
+    return l ? situacaoDaLinha(l) : null;
   }
 
   async cancelarCobranca(referencia: string): Promise<SituacaoPresencial | null> {
-    const l = await this.terminar(referencia, "cancelado");
+    const l = (await sql<Linha>`SELECT * FROM cartao_presencial_simulador_cancelar(${referencia})`.execute(this.db)).rows[0];
     return l ? situacaoDaLinha(l) : null;
   }
 
@@ -155,6 +163,7 @@ export class ProvedorCartaoPresencialSimulado implements ProvedorCartaoPresencia
       cobrancas: dados.cobrancas.map((c): MudancaPresencial => {
         const em = new Date(c.em);
         if (c.situacao === "aprovado") return { referencia: c.referencia, em, situacao: "aprovado", pagamento: { idPagamento: c.pagamento!, txid: c.referencia, valorCentavos: c.centavos!, pagoEm: em } };
+        if (c.situacao === "conferir") return { referencia: c.referencia, em, situacao: "conferir", motivo: "acao_no_terminal" };
         return { referencia: c.referencia, em, situacao: c.situacao };
       }),
       devolucoes: devolucoesDoAviso(dados.devolucoes ?? []),
@@ -215,11 +224,42 @@ export class ProvedorCartaoPresencialSimulado implements ProvedorCartaoPresencia
     return this.fimComAviso(referencia, "expirado");
   }
 
-  /** O aviso do fim que já existe, assinado de novo (a adquirente reenvia: aviso repetido). */
+  /** O aviso do fim (ou do "a conferir") que já existe, assinado de novo (a adquirente reenvia: aviso repetido). */
   async avisoDe(referencia: string, momento?: number): Promise<AvisoRecebido> {
-    const l = await this.linha(this.db, referencia);
-    if (!l?.fim) throw new Error("A maquininha simulada não avisa cobrança que ainda espera.");
+    const l = await this.linha(referencia);
+    if (!l?.fim && !l?.a_conferir) throw new Error("A maquininha simulada não avisa cobrança que ainda espera.");
     return this.assinarAviso([mudancaDaLinha(l)], momento);
+  }
+
+  private async marcar(referencia: string, marca: "no_terminal" | "a_conferir" | "prazo_passou"): Promise<Linha> {
+    await sql`INSERT INTO cartao_presencial_simulador_marca (referencia, marca) SELECT ${referencia}, ${marca}
+      WHERE NOT EXISTS (SELECT 1 FROM cartao_presencial_simulador_fim f WHERE f.referencia = ${referencia}) ON CONFLICT DO NOTHING`.execute(this.db);
+    const l = await this.linha(referencia);
+    if (!l) throw new Error("A maquininha simulada não conhece esta cobrança.");
+    return l;
+  }
+
+  /** `at_terminal`: o valor chegou à tela e o cliente começou a pagar (o cancelamento pela API não vale mais, H243). */
+  async chegarAoTerminal(referencia: string): Promise<SituacaoPresencial> {
+    return situacaoDaLinha(await this.marcar(referencia, "no_terminal"));
+  }
+
+  /** `action_required`: o resultado ficou só na tela da maquininha (H242). Devolve o aviso que a adquirente mandaria. */
+  async deixarParaConferir(referencia: string): Promise<{ situacao: SituacaoPresencial; aviso: AvisoRecebido }> {
+    const l = await this.marcar(referencia, "a_conferir");
+    return { situacao: situacaoDaLinha(l), aviso: this.assinarAviso([mudancaDaLinha(l)]) };
+  }
+
+  /** Antes de cada teste: as cobranças que esperam neste terminal acabam por tempo ("expirado"); o terminal fica livre. */
+  async liberarTerminal(terminal: string): Promise<void> {
+    await sql`SELECT x.referencia FROM cartao_presencial_simulador_cobranca c,
+      cartao_presencial_simulador_terminar(c.referencia, 'expirado', NULL) x
+      WHERE c.terminal = ${terminal} AND NOT EXISTS (SELECT 1 FROM cartao_presencial_simulador_fim f WHERE f.referencia = c.referencia)`.execute(this.db);
+  }
+
+  /** O relógio dos testes: o prazo da cobrança passa agora (sem esperar os 30 s mínimos). */
+  async passarDoPrazo(referencia: string): Promise<void> {
+    await this.marcar(referencia, "prazo_passou");
   }
 }
 
