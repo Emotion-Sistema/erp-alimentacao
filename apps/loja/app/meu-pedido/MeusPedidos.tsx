@@ -161,13 +161,16 @@ export function PedidosDaConta({ pedidos }: { pedidos: PedidoDaConta[] }) {
         {pedidos.map((p) => (
           <li key={p.ref}>
             <span>
-              {quando(p.em)} · {p.receber === "entrega" ? "Entrega" : "Retirada"} · {textoDosCentavos(p.totalCentavos)}
+              {quando(p.em)} · {p.doTotem ? "No totem" : p.receber === "entrega" ? "Entrega" : "Retirada"} · {textoDosCentavos(p.totalCentavos)}
               <span className="lo-suave lo-lista-pedidos__texto">{p.texto}</span>
             </span>
             <span className="lo-lista-pedidos__botoes">
-              <button type="button" className="lo-botao lo-botao--secundario" disabled={abrindo !== null} onClick={() => void acompanhar(p.ref)}>
-                Acompanhar
-              </button>
+              {/* O pedido do totem não tem link de acompanhamento (o "Acompanhar" dava erro): a senha e o QR ficam na tela do totem. */}
+              {!p.doTotem && (
+                <button type="button" className="lo-botao lo-botao--secundario" disabled={abrindo !== null} onClick={() => void acompanhar(p.ref)}>
+                  Acompanhar
+                </button>
+              )}
               <button
                 type="button"
                 className="lo-botao lo-botao--secundario"

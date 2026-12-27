@@ -25,7 +25,7 @@ import { cardapioDaUnidade } from "./cardapio";
 import { reais } from "./caixa-comum";
 import { vendavel, type ItemDoCardapio } from "./cardapio-comum";
 import { conferirItensDoCarrinho, horaLocal } from "./carrinho-itens";
-import { calcularDisponibilidade } from "./disponibilidade";
+import { calcularDisponibilidade, premiosAlemDaRegraDas3 } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { estimarRodadaNoCenario, faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
 import { publicoDasFichasDosProdutos } from "./fichas";
@@ -184,12 +184,12 @@ async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
 /**
  * A regra ÚNICA do que o totem mostra (revisão do PR 646, L2): o cardápio da loja na unidade (preço, horário, disponibilidade e
  * escolhas do canal loja; RC-09), só com o que está marcado "vende no totem". Usada pelo cardápio do totem e pelo "Combina com"
- * (totem-combina.ts): uma mudança na regra vale nos dois. `publico`: o público (app e totem) com a regra das 3 (PR 622); quando
- * ela entrar na main, `cardapioDaUnidade` recebe `{ publico }` aqui, e só aqui.
+ * (totem-combina.ts): uma mudança na regra vale nos dois. `publico` (padrão: sim): a conta pública (app e totem) com a regra das
+ * 3 (PR 622; decisão 0066, adendo de 26/12/2026): o produto de categoria marcada some com N porções ou menos, e o "Combina com"
+ * também não sugere o que ela tirou.
  */
 export async function itensDoTotem(db: Banco, unidadeId: number, opcoes: { publico?: boolean } = { publico: true }): Promise<ItemDoCardapio[]> {
-  void opcoes.publico;
-  const todos = await cardapioDaUnidade(db, unidadeId, "loja");
+  const todos = await cardapioDaUnidade(db, unidadeId, "loja", { publico: opcoes.publico !== false });
   const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
   return todos.filter((i) => marcados.has(i.id));
 }
@@ -245,7 +245,7 @@ async function premiosDaContaNoTotem(db: Banco, tokenResumo: string, unidadeId: 
   const noTotem = new Set(
     (await sql<{ id: number }>`SELECT p.id FROM produto p JOIN categoria c ON c.id = p.categoria_id WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo AND p.vende_no_totem`.execute(db)).rows.map((x) => x.id),
   );
-  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem] }) : new Map();
+  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem], publico: true }) : new Map();
   for (const x of r) {
     if (!noTotem.has(x.produto_id)) continue;
     let valor: number | null = null;
@@ -352,6 +352,8 @@ async function revisar(
     // Os prêmios: só os que a conta pode trocar agora, no cardápio do totem.
     const lista = await premiosDaContaNoTotem(db, totem.tokenResumo, unidadeId);
     const premios: PremioNoTotem[] = [];
+    /** A posição de cada prêmio do pedido na lista da tela. */
+    const naTela: number[] = [];
     let problemaNosPremios = false;
     for (const pedidoDoPremio of extra.premios) {
       const x = lista.premios.get(pedidoDoPremio.premioId);
@@ -361,8 +363,14 @@ async function revisar(
         continue;
       }
       if (!x.disponivel) problemaNosPremios = true;
+      naTela.push(premios.length);
       premios.push({ premioId: x.premioId, nome: x.nome, pontos: x.pontos, valorCentavos: x.valorCentavos, disponivel: x.disponivel, motivo: x.motivo });
       premiosDoPedido.push(x);
+    }
+    // A regra das 3 conta o prêmio junto com os itens do mesmo produto (L4): o que passa do que sobra para o totem não está disponível.
+    for (const k of await premiosAlemDaRegraDas3(db, { unidadeId, canal: "loja", itens: pedido, premios: premiosDoPedido })) {
+      problemaNosPremios = true;
+      premios[naTela[k]!] = { ...premios[naTela[k]!]!, disponivel: false, motivo: PREMIO_ACABOU };
     }
     const resgatePontos = premiosDoPedido.reduce((t, p) => t + p.pontos, 0);
     if (problemaNosPremios) impedimentos.push("Tire do pedido o prêmio que não está disponível.");

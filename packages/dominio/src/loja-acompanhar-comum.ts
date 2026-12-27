@@ -201,4 +201,6 @@ export type PedidoDaConta = {
   totalCentavos: number;
   /** "Aguardando o pagamento", "Em andamento", "Concluído", "Cancelado"... (o detalhe é no link). */
   texto: string;
+  /** Feito no totem da loja: não tem link de acompanhamento (o totem mostra a senha e o QR "acompanhe"); o app não oferece. */
+  doTotem: boolean;
 };
