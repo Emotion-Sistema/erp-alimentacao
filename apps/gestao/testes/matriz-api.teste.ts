@@ -424,6 +424,14 @@ const ROTAS: Rota[] = [
     acao: "totens.gerenciar",
     chamar: (c) => r.desligarMaquininha(req(`/api/totens/${INEXISTENTE}/maquininha/desligar`, "POST", c, {}), { id: INEXISTENTE }),
   },
+  // "Simular pagamento (teste)" do Pix do totem (decisão 0066, H310): a mesma ação de quem gerencia os totens. Alvo inexistente.
+  { metodo: "GET", caminho: "/api/totens/pix", acao: "totens.gerenciar", chamar: (c) => r.verPixDosTotens(req("/api/totens/pix", "GET", c)) },
+  {
+    metodo: "POST",
+    caminho: "/api/totens/pix/[id]/simular",
+    acao: "totens.gerenciar",
+    chamar: (c) => r.simularPixDoTotem(req(`/api/totens/pix/${INEXISTENTE}/simular`, "POST", c, {}), { id: INEXISTENTE }),
+  },
   { metodo: "GET", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.verTvs(req("/api/tvs", "GET", c)) },
   { metodo: "POST", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.novaTv(req("/api/tvs", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/tvs/[id]/codigo", acao: "tvs.gerenciar", chamar: (c) => r.novoCodigoDaTv(req(`/api/tvs/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },

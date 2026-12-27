@@ -29,6 +29,7 @@ import { LojaOnline } from "./SecaoLojaOnline";
 import { PagamentoDosMotoboys } from "./SecaoMotoboys";
 import { Totens } from "./SecaoTotens";
 import { Maquininhas } from "./SecaoMaquininhas";
+import { PixDosTotens } from "./SecaoPixDosTotens";
 import { Tvs } from "./SecaoTvs";
 import { Aparelhos } from "./SecaoAparelhos";
 import { Estacoes, TiposDeProducao } from "./SecaoCozinha";
@@ -60,6 +61,7 @@ function conteudoDaTela(tela: CodigoDaTela, p: PermissoesDaTela): ReactNode {
         <>
           <Totens />
           <Maquininhas />
+          <PixDosTotens />
         </>
       );
     case "tvs":

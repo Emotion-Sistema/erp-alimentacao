@@ -84,6 +84,7 @@ export * from "./totem-chamado";
 export * from "./totem-repetir";
 export * from "./totem-acompanhe";
 export * from "./totem-ultima-cobranca";
+export * from "./totem-pix-simulado";
 export * from "./funcionario-desconto";
 export * from "./loja-pagamento";
 export * from "./loja-acompanhar";
