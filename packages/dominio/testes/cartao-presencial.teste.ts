@@ -6,7 +6,7 @@
  * as regras puras da porta (a defesa do que o adaptador devolve e o que fazer com avisos repetidos e fora de ordem).
  * A porta AINDA NÃO está ligada à cobrança do totem (H86). Só dados fictícios.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   cartaoPresencialPedido,
@@ -26,6 +26,8 @@ import { contratoDoProvedorCartaoPresencial, novaReferencia } from "./contrato-c
 let db: Banco;
 let simulador: ProvedorCartaoPresencialSimulado;
 const TERMINAL = "TOTEM-TESTE-1";
+/** Os testes de fora do contrato usam outro terminal (um terminal aceita uma cobrança esperando por vez, H243). */
+const TERMINAL_DOS_OUTROS = "TOTEM-TESTE-2";
 
 beforeAll(() => {
   db = bancoDeTeste();
@@ -39,18 +41,23 @@ contratoDoProvedorCartaoPresencial("simulador", () => ({
   provedor: simulador,
   controles: {
     terminal: TERMINAL,
-    validadeCurtaSegundos: 1,
+    validadeCurtaSegundos: 30,
     aprovar: (r) => simulador.aprovar(r),
     recusar: (r) => simulador.recusar(r),
     esgotarTempo: (r) => simulador.esgotarTempo(r),
     avisoDe: (r, momento) => simulador.avisoDe(r, momento),
+    liberarTerminal: () => simulador.liberarTerminal(TERMINAL),
+    passarDoPrazo: (r) => simulador.passarDoPrazo(r),
+    chegarAoTerminal: (r) => simulador.chegarAoTerminal(r),
+    deixarParaConferir: (r) => simulador.deixarParaConferir(r),
   },
 }));
 
 const iniciar = (referencia: string, valorCentavos = 1_000) =>
-  simulador.iniciarCobranca({ terminal: TERMINAL, referencia, valorCentavos, validadeSegundos: 120, descricao: "Pedido do totem (teste)" });
+  simulador.iniciarCobranca({ terminal: TERMINAL_DOS_OUTROS, referencia, valorCentavos, validadeSegundos: 120, descricao: "Pedido do totem (teste)" });
 
 describe("o simulador do cartão presencial", () => {
+  beforeEach(() => simulador.liberarTerminal(TERMINAL_DOS_OUTROS));
   it("nunca liga em produção; sem configuração, só nos testes e no treino", () => {
     expect(() => new ProvedorCartaoPresencialSimulado(db, { env: { ERP_AMBIENTE: "producao" } })).toThrow(/nunca liga em produção/);
     expect(() => new ProvedorCartaoPresencialSimulado(db, { env: { NODE_ENV: "production" } })).toThrow(/nunca liga em produção/);
@@ -179,7 +186,8 @@ describe("as regras puras da porta", () => {
       { valorCentavos: 0 },
       { valorCentavos: 100_000_001 },
       { validadeSegundos: 0 },
-      { validadeSegundos: 3_601 },
+      { validadeSegundos: 29 },
+      { validadeSegundos: 10_801 },
       { descricao: "linha\nquebrada" },
       { descricao: "x".repeat(141) },
     ])

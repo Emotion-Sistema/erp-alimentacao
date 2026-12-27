@@ -55,6 +55,10 @@ import {
   type TotemDoAparelho,
 } from "./totens-comum";
 import { validar } from "./validar";
+import { desligarMaquininhaNaTrx } from "./totem-maquininha";
+
+/** Revogar o totem com um pagamento aberto na maquininha dele (H296). */
+export const TOTEM_COM_PAGAMENTO_NA_MAQUININHA = "A maquininha deste totem tem um pagamento aberto agora (o cliente pode estar pagando). Espere terminar e revogue de novo.";
 
 export * from "./totens-comum";
 export * from "./totem-cobranca";
@@ -198,6 +202,12 @@ export async function revogarTotem(db: Banco, ator: Ator | null, totemId: number
   return db.transaction().execute(async (trx) => {
     const t = await travarTotem(trx, a, totemId);
     if (!t || t.revogado_em) throw new ErroDeRegra("nao_encontrado", "Totem não encontrado ou já revogado.");
+    // A maquininha ligada a ele é desligada junto (revisão do PR 656, B1; H296): senão ficaria presa a um totem que não volta.
+    // Com um pagamento aberto nela, a revogação é recusada (o cliente pode estar pagando).
+    await desligarMaquininhaNaTrx(trx, { totemId, por: a.usuarioId, ip: a.ip, motivo: "totem_revogado" }).catch((e: unknown) => {
+      if (e instanceof ErroDeRegra) throw new ErroDeRegra("conflito", TOTEM_COM_PAGAMENTO_NA_MAQUININHA);
+      throw e;
+    });
     await encerrarAbertos(trx, a, totemId, "revogado");
     const r = (await sql<{ revogado_em: Date }>`UPDATE totem SET revogado_em = now(), revogado_por = ${a.usuarioId} WHERE id = ${totemId} RETURNING revogado_em`.execute(trx)).rows[0]!;
     await auditar(trx, { usuarioId: a.usuarioId, acao: ACAO, resultado: "permitido", alvoTipo: "totem", alvoId: totemId, detalhes: { operacao: "revogar", nome: t.nome, estavaPareado: !!t.pareado_em }, ip: a.ip });

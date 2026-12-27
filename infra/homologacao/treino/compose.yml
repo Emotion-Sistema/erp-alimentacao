@@ -87,6 +87,9 @@ services:
       # Código da entrega do treino (E29 parte 2, decisão 0073): a chave própria das entregas do treino (gerada pelo
       # treino.sh, outra que a da homologação), a mesma na loja do treino.
       ERP_CHAVE_ENTREGA: ${ERP_TREINO_CHAVE_ENTREGA:-}
+      # O link do "Acompanhe" do treino (decisão 0076): a chave própria do treino (gerada pelo treino.sh, outra que a da
+      # homologação), só na gestão do treino; a loja do treino não a recebe.
+      ERP_CHAVE_ACOMPANHE: ${ERP_TREINO_CHAVE_ACOMPANHE:?}
       # Aviso no celular do motoboy (E29 parte 4, decisão 0073; "Treino deve simular tudo"): só a pública do par DO TREINO.
       ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA:-}
       # O endereço que o QR de liberação do aparelho abre (decisão 0075): o configurado, nunca o Host que chegou.

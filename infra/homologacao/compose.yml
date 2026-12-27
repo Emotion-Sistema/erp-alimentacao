@@ -84,6 +84,10 @@ services:
       # cliente; a gestão confere o que o motoboy digitou). Gerada pelo atualizar.sh em segredos/erp.env; sem ela, as
       # entregas saem sem código e só o caixa libera o Entregue.
       ERP_CHAVE_ENTREGA: ${ERP_CHAVE_ENTREGA:-}
+      # O link do "Acompanhe" público (decisão 0076): a chave PRÓPRIA, só de quem DÁ o link (a gestão, no comprovante; o
+      # totem, no PR 8). A loja só confere o resumo do segredo e NÃO a recebe. Gerada pelo atualizar.sh em segredos/erp.env;
+      # sem ela, o compose recusa a gestão (a mensagem diz qual falta).
+      ERP_CHAVE_ACOMPANHE: ${ERP_CHAVE_ACOMPANHE:?}
       # Aviso no celular do motoboy (E29 parte 4, decisão 0073): só a chave PÚBLICA do Web Push (a mesma da loja; vai ao
       # navegador). A privada fica só no worker. Sem ela, o motoboy não liga o aviso com a tela apagada (o app continua tocando).
       ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_WEB_PUSH_CHAVE_PUBLICA:-}
@@ -158,7 +162,8 @@ services:
   # funções do aparelho e do próprio pedido, o cardápio e o pedido por coluna; papeis-regras.ts); nunca o papel do aplicativo.
   # Quem escolhe a fonte é a MONTAGEM da imagem (Dockerfile, argumento TOTEM_FONTE, padrão servidor): NEXT_PUBLIC_TOTEM_FONTE
   # fica escrita na página pelo next build, por isso não aparece aqui. Aparelho não pareado vê "fora do ar"; parear em /parear
-  # com o código que a gestão dá. O painel da TV e o "Acompanhe" seguem de exemplo até o PR da TV (H202).
+  # com o código que a gestão dá. A TV de retirada (/painel) segue a mesma montagem: real, "TV desligada do sistema" até ser
+  # pareada (H202). Sem ERP_CARTAO_PRESENCIAL_PROVEDOR, de propósito: o cartão na tela do totem é a T5-2c (H204).
   totem:
     <<: *app
     working_dir: /app/apps/totem

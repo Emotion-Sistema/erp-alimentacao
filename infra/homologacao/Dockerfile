@@ -21,7 +21,7 @@ RUN pnpm install --offline --frozen-lockfile
 # Fonte de dados do totem (decisão 0066, H201): a homologação monta o totem com a fonte REAL (as rotas /api/totem, papel
 # erp_totem). NEXT_PUBLIC_TOTEM_FONTE é fixada no código da página pelo next build: precisa estar aqui, na montagem; no
 # compose.yml (na hora de rodar) não muda nada. Só o totem lê essa variável. --build-arg TOTEM_FONTE=ficticia monta a de
-# exemplo. O painel da TV e o "Acompanhe" não leem esta chave (continuam de exemplo até o PR da TV, H202).
+# exemplo. A TV de retirada (/painel) segue a mesma chave (H202); o "Acompanhe" deste app continua de exemplo.
 ARG TOTEM_FONTE=servidor
 RUN NEXT_PUBLIC_TOTEM_FONTE="$TOTEM_FONTE" pnpm build
 

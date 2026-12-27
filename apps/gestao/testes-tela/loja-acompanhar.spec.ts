@@ -454,12 +454,18 @@ test("conta entra em OUTRA aba e esta paga: o link fica marcado como da conta (p
   // "Sair" na aba 2: o link sai do aparelho (antes, ficava como se fosse de convidado).
   await aba2.getByRole("button", { name: "Sair deste aparelho" }).click();
   await expect(aba2.getByText("Você saiu da conta neste aparelho.")).toBeVisible();
-  expect(await guardados(page)).toEqual([]);
+  // O que está guardado no aparelho é um só (o mesmo armazenamento das duas abas): lido pela aba 2, que não recarrega. A
+  // aba 1 recarrega sozinha uma ou duas vezes agora (vigiarAparelho: o "Sair" sobe a geração antes e depois do servidor), e
+  // uma leitura nela no meio da recarga morria ("Execution context was destroyed"; CI do PR 636).
+  expect(await guardados(aba2)).toEqual([]);
   // A aba 1 continua na página do link, que relê o pedido a cada poucos segundos: depois de mais duas leituras, o link da
-  // conta (com nome e endereço) continua fora do aparelho (revisão do PR 353, item 1).
-  await perguntarDeNovo(page, `/api/loja/pedido/${segredo}`);
+  // conta (com nome e endereço) continua fora do aparelho (revisão do PR 353, item 1). Se uma recarga da aba 1 interromper
+  // as duas leituras, elas são feitas de novo, inteiras, no documento novo (toPass); um erro de verdade falha sempre.
+  await expect(async () => {
+    await perguntarDeNovo(page, `/api/loja/pedido/${segredo}`);
+  }).toPass({ timeout: 30_000 });
   await expect(page.getByTestId("situacao-do-pedido")).toBeVisible();
-  expect(await guardados(page)).toEqual([]);
+  expect(await guardados(aba2)).toEqual([]);
   await aba2.close();
 });
 

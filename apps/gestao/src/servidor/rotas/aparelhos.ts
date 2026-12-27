@@ -8,6 +8,10 @@ import {
   gerarCodigoDoTotem,
   listarTotens,
   revogarTotem,
+  cadastrarTv,
+  gerarCodigoDaTv,
+  listarTvs,
+  revogarTv,
   CAMINHO_DA_LEITURA_DO_QR,
   cancelarQrDoAparelho,
   gerarQrDoAparelho,
@@ -19,6 +23,10 @@ import {
   situacaoDoAparelho,
   situacaoDoQrDoAparelho,
   DIAS_DO_APARELHO,
+  desligarMaquininhaDoTotem,
+  ligarMaquininhaAoTotem,
+  maquininhasDosTotens,
+  provedorCartaoPresencialDoAmbiente,
 } from "@erp/dominio";
 import QRCode from "qrcode";
 import { cookieApagado, cookieAparelho, cookieEstacao, corpoJson, corpoJsonLimitado, ipDaRequisicao, json, tokenDoAparelho } from "../http";
@@ -61,6 +69,36 @@ const corpoPequeno = async (req: Request) => (req.body ? corpoJsonLimitado(req, 
 export const novoCodigoDoTotem = seguroComId(async (req, p) => json(await gerarCodigoDoTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
 export const revogarOTotem = seguroComId(async (req, p) => json(await revogarTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
+
+// ---------- a maquininha de cada totem (gestor; decisão 0066, Totem T5-2b, H291 a H295) ----------
+// O provedor é o do servidor (ERP_CARTAO_PRESENCIAL_PROVEDOR), nunca o que a tela manda. Sem provedor: a lista mostra o histórico,
+// mas ligar é recusado.
+
+/** O nome do provedor do cartão presencial deste servidor (nulo: desligado). */
+const provedorDaMaquininha = (): string | null => provedorCartaoPresencialDoAmbiente(obterBanco()).provedor?.nome ?? null;
+
+export const verMaquininhas = seguro(async (req) => json(await maquininhasDosTotens(obterBanco(), await ator(req), provedorDaMaquininha())));
+
+export const ligarMaquininha = seguroComId(async (req, p) =>
+  json(await ligarMaquininhaAoTotem(obterBanco(), await ator(req), provedorDaMaquininha(), { ...(await corpoJsonLimitado(req, 512, "Dados inválidos.")) as object, totemId: idDe(p) })),
+);
+
+export const desligarMaquininha = seguroComId(async (req, p) => {
+  await corpoPequeno(req);
+  return json(await desligarMaquininhaDoTotem(obterBanco(), await ator(req), { totemId: idDe(p) }));
+});
+
+// ---------- TVs de retirada (gestor; decisão 0077, ideia 28 PR 4) ----------
+// O mesmo molde do totem: o código vai só na resposta de quem gerou (sem cache); o pareamento é do app do totem
+// (POST /api/painel/parear, cookie próprio da TV).
+
+export const verTvs = seguro(async (req) => json(await listarTvs(obterBanco(), await ator(req))));
+
+export const novaTv = seguro(async (req) => json(await cadastrarTv(obterBanco(), await ator(req), await corpoJsonLimitado(req, 512, "Dados inválidos.")), 201));
+
+export const novoCodigoDaTv = seguroComId(async (req, p) => json(await gerarCodigoDaTv(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
+
+export const revogarATv = seguroComId(async (req, p) => json(await revogarTv(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
 // ---------- aparelho liberado pelo QR do sócio (decisão 0075; migração 0152) ----------
 // O código do QR vai só na resposta de quem gerou (sem cache). A leitura é pública (o aparelho novo ainda não entrou): limite

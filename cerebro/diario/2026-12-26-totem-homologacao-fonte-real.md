@@ -16,3 +16,10 @@ Branch `feat/totem-homologacao-fonte-real`. Hipóteses H200 a H204 no adendo da 
 - **Lista "Para o T3a, da faxina"** (tabela no adendo H200-H204): 3, 4 e 5 garantidos com testes; **1 (quiosque/última cobrança no
   servidor) e 2 (aviso de pago sem confirmação) faltam** e ficam para PRs próprios com revisor. Este PR liga a real só na homologação,
   com o Pix do simulador.
+- **27/12, main cec3bf7d (645 e 643 dentro):** merge sem rebase; conflitos no README, no `fonte/index.ts` e no fim da 0066 (os adendos
+  da main antes do meu). A lista "Para o T3a, da faxina" está toda cumprida (1 = PR 645, 2 = PR 643); a tabela da 0066 e o PR dizem
+  onde, item por item, e também as 5 regras do adendo "quando a internet cai ou o preço muda".
+- **TV (L5 da 0077):** `escolherFonteDoPainel` usa `fonteDaMontagem()`; a homologação passa a ter a TV real ("TV desligada do
+  sistema" até ser pareada). H202 e H204 atualizadas. O "Acompanhe" deste app continua de exemplo.
+- **Maquininha:** sem `ERP_CARTAO_PRESENCIAL_PROVEDOR` na homologação, a seção "Maquininhas dos totens" diz que não está ligado; certo
+  até a T5-2c (`formasDePagar` só Pix).

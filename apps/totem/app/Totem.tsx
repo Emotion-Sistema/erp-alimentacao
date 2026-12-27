@@ -94,7 +94,7 @@ export function Totem() {
   const beneficios = useBeneficios();
   const { premios, confirmacao, esquecerBeneficios, esquecerConfirmacao } = beneficios;
   const daConta = useContaDoApp({ fonte, esquecerBeneficios });
-  const { conta, desconectar } = daConta;
+  const { conta, desconectar, setRepetido } = daConta;
 
   // A fonte só existe no navegador (a fictícia lê o endereço da página).
   useEffect(() => setFonte(escolherFonte(window.location.search)), []);
@@ -144,7 +144,8 @@ export function Totem() {
     setJanela(null);
     setErro("");
     esquecerBeneficios();
-  }, [esquecerOFimVisto, guardarCobranca, esquecerBeneficios]);
+    setRepetido(false);
+  }, [esquecerOFimVisto, guardarCobranca, esquecerBeneficios, setRepetido]);
 
   const voltarAoDescanso = useCallback((motivo: MotivoParaDesconectar = "cancelar") => {
     desconectar(motivo);
@@ -339,12 +340,22 @@ export function Totem() {
     chamarAtendente: () => {
       fonte
         .chamarAtendente(tela)
-        .then(() => setJanela("chamar"))
+        .then((r) => setJanela(r === "ja_chamado" ? "jaChamado" : "chamar"))
         .catch(() => setToast("Não conseguimos avisar a equipe. Peça ajuda no caixa."));
     },
     avisar: setToast,
     erro,
-    ...acoesDaConta({ fonte, daConta, vezRef, assumirConta, setTela, setJanela, setFolha, setToast }),
+    ...acoesDaConta({
+      fonte,
+      daConta,
+      vezRef,
+      adicionarAoCarrinho: (itens) => setCarrinho((lista) => [...lista, ...itens.map((i) => ({ ...i, chave: (chave.current += 1) }))]),
+      assumirConta,
+      setTela,
+      setJanela,
+      setFolha,
+      setToast,
+    }),
     ...acoesDoDesconto({ fonte, pedido, beneficios, setErro }),
   };
 

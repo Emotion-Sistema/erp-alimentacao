@@ -23,7 +23,7 @@ import { sql, type Banco } from "@erp/banco";
 import { esperaDoEstoqueMs, traduzirEsperaDoEstoque } from "./estoque-espera";
 import { cardapioDaUnidade } from "./cardapio";
 import { reais } from "./caixa-comum";
-import { vendavel } from "./cardapio-comum";
+import { vendavel, type ItemDoCardapio } from "./cardapio-comum";
 import { conferirItensDoCarrinho, horaLocal } from "./carrinho-itens";
 import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
@@ -81,6 +81,7 @@ import {
   type SituacaoNoTotem,
 } from "./totem-pedido-comum";
 import type { TotemDoAparelho } from "./totens-comum";
+import { vitrineDoTotem } from "./totem-vitrine";
 import { validar } from "./validar";
 
 /**
@@ -181,28 +182,42 @@ async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
 // ---------------------------------------------------------------- cardápio
 
 /**
+ * A regra ÚNICA do que o totem mostra (revisão do PR 646, L2): o cardápio da loja na unidade (preço, horário, disponibilidade e
+ * escolhas do canal loja; RC-09), só com o que está marcado "vende no totem". Usada pelo cardápio do totem e pelo "Combina com"
+ * (totem-combina.ts): uma mudança na regra vale nos dois. `publico`: o público (app e totem) com a regra das 3 (PR 622); quando
+ * ela entrar na main, `cardapioDaUnidade` recebe `{ publico }` aqui, e só aqui.
+ */
+export async function itensDoTotem(db: Banco, unidadeId: number, opcoes: { publico?: boolean } = { publico: true }): Promise<ItemDoCardapio[]> {
+  void opcoes.publico;
+  const todos = await cardapioDaUnidade(db, unidadeId, "loja");
+  const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
+  return todos.filter((i) => marcados.has(i.id));
+}
+
+/**
  * O cardápio do totem: o da loja (preço, horário, disponibilidade e escolhas do canal loja; RC-09), só com o que está
  * marcado "vende no totem", e os alérgenos da ficha (H34). Nada de custo, estoque em número ou nome de funcionário.
  */
 export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes: { pix: ProvedorPix | null }): Promise<CardapioDoTotemNoServidor> {
-  const [loja, todos] = await Promise.all([lojaAgora(db, totem.unidadeId), cardapioDaUnidade(db, totem.unidadeId, "loja")]);
-  const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
-  const itens = todos.filter((i) => marcados.has(i.id));
+  const [loja, itens] = await Promise.all([lojaAgora(db, totem.unidadeId), itensDoTotem(db, totem.unidadeId)]);
   const fichas = await publicoDasFichasDosProdutos(db, itens.map((i) => i.id));
   const nomes = (await sql<{ codigo: string; nome: string }>`SELECT codigo, nome FROM alergenico ORDER BY ordem, codigo`.execute(db)).rows;
+  const doCardapio = itens.map((i) => ({
+    id: i.id,
+    nome: i.nome,
+    categoria: i.categoria,
+    precoCentavos: i.precoCentavos,
+    situacao: i.situacao,
+    voltaAs: i.voltaAs,
+    escolhas: i.escolhas,
+    alergenicos: alergenicosNoCardapio(fichas.get(i.id)),
+  }));
   return {
     nomesDosAlergenicos: Object.fromEntries(nomes.map((x) => [x.codigo, x.nome])),
     loja: { ...loja, pagamento: opcoes.pix !== null },
-    itens: itens.map((i) => ({
-      id: i.id,
-      nome: i.nome,
-      categoria: i.categoria,
-      precoCentavos: i.precoCentavos,
-      situacao: i.situacao,
-      voltaAs: i.voltaAs,
-      escolhas: i.escolhas,
-      alergenicos: alergenicosNoCardapio(fichas.get(i.id)),
-    })),
+    itens: doCardapio,
+    // As fotos, a cozinha cheia e os atalhos do almoço (PR A3, H210 a H219).
+    vitrine: await vitrineDoTotem(db, totem.unidadeId, doCardapio),
   };
 }
 
@@ -299,7 +314,8 @@ async function revisar(
   totem: TotemNoServidor,
   modo: ModoNoTotem,
   pedido: ItemDoPedido[],
-  pix: ProvedorPix | null,
+  /** A forma de pagar do "Pagar" (o Pix, ou a maquininha do totem-cartao.ts): nula, o pedido não pode ser pago aqui. */
+  pix: { nome: string } | null,
   conta: EntradasDaContaNoTotem | null,
   extra: { premios: readonly { premioId: number }[]; autorizacaoId: string | null } = { premios: [], autorizacaoId: null },
 ): Promise<RevisaoNoTotem & { gravar: BeneficiosParaGravar | null; escolhidos: PremioDaContaNoTotem[] }> {
@@ -523,6 +539,26 @@ async function comAContaTraduzida<T>(gravar: Promise<T>, comConta: boolean): Pro
 }
 
 /**
+ * A outra forma de pagar do "Pagar" do totem (Totem T5-2a): a maquininha ao lado do totem (totem-cartao.ts). O "Pagar" é o
+ * mesmo (a chave, os limites, a revisão, o pedido, os itens e a reserva, numa transação); muda a cobrança gravada e o que se
+ * faz com o provedor depois.
+ */
+export interface CartaoNoPagarDoTotem<T> {
+  /** O provedor (nome curto do sistema). */
+  readonly nome: string;
+  /** Quanto dura a reserva do estoque (o prazo da cobrança mais a folga). */
+  readonly reservaMinutos: number;
+  /** O texto do limite de pedidos esperando o pagamento por totem (H40), sem falar em Pix. */
+  readonly comPagamentoAberto: string;
+  /** Grava a cobrança em "criando", na transação do "Pagar", e devolve o número dela. */
+  gravar(trx: Banco, c: { lojaPedidoId: number; pedidoId: number; valorCentavos: number }): Promise<number>;
+  /** A mesma chave de novo (toque duplo, tela recarregada): a cobrança que já existe. */
+  repetido(db: Banco, pagamentoId: number): Promise<T>;
+  /** Depois da transação: manda a cobrança ao provedor. */
+  depois(db: Banco, c: { pagamentoId: number; pedidoId: number; valorCentavos: number }): Promise<T>;
+}
+
+/**
  * "Pagar com Pix" no totem. Uma transação grava o pedido aguardando o pagamento, a reserva de estoque e a cobrança em
  * "criando"; depois o provedor gera o Pix de 15 minutos. A mesma chave devolve a mesma cobrança (nada novo gravado).
  */
@@ -533,9 +569,21 @@ export async function pagarNoTotem(
   pix: ProvedorPix | null,
   opcoes: { esperaDoProvedorMs?: number } = {},
 ): Promise<CobrancaDoTotem> {
+  return pagarNoTotemPelo<CobrancaDoTotem>(db, totem, dados, pix, null, opcoes);
+}
+
+/** O "Pagar" do totem com o Pix (`pix`) ou com a maquininha (`cartao`, Totem T5-2a: só pelo pagarComCartaoNoTotem). */
+export async function pagarNoTotemPelo<T>(
+  db: Banco,
+  totem: TotemNoServidor,
+  dados: unknown,
+  pix: ProvedorPix | null,
+  cartao: CartaoNoPagarDoTotem<T> | null,
+  opcoes: { esperaDoProvedorMs?: number } = {},
+): Promise<CobrancaDoTotem | T> {
   const d = validar(esquemaPagar, dados);
   const chaveNoBanco = resumoDaChaveDoCarrinho(d.chave);
-  if (!pix) throw new ErroDeRegra("conflito", PIX_DO_TOTEM_INDISPONIVEL);
+  if (!pix && !cartao) throw new ErroDeRegra("conflito", PIX_DO_TOTEM_INDISPONIVEL);
   const ator = await atorDoTotemTecnico(db, totem.unidadeId);
   // A espera máxima pela trava do estoque na reserva (plano G3, PR 5; decisão 0027): lida antes de abrir a transação.
   const esperaMaximaMs = esperaDoEstoqueMs();
@@ -555,7 +603,7 @@ export async function pagarNoTotem(
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`totem_pedido:${totem.id}`}))`.execute(trx);
     // Na hora: os que esperam o Pix e os pagos; cancelado, vencido e o Pix que não foi gerado não contam (revisão do PR T2a, L2).
     const conta = (await sql<{ abertos: number; na_hora: number }>`SELECT abertos, na_hora FROM totem_pedidos_na_hora(${totem.id})`.execute(trx)).rows[0]!;
-    if (conta.abertos >= ABERTOS_POR_TOTEM) throw new ErroDeRegra("conflito", TOTEM_COM_PIX_ABERTO);
+    if (conta.abertos >= ABERTOS_POR_TOTEM) throw new ErroDeRegra("conflito", cartao?.comPagamentoAberto ?? TOTEM_COM_PIX_ABERTO);
     if (conta.na_hora >= PEDIDOS_POR_HORA_POR_TOTEM) throw new ErroDeRegra("bloqueado", TOTEM_NO_LIMITE);
     // 2b. A conta do app (PR T3b parte 2a), na ordem das travas do plano: a da conta (a mesma da 0124: conectar e "Desconectar"
     // no celular esperam este "Pagar"), a linha do totem FOR SHARE (o totem não desconecta, não troca de conta e não é revogado
@@ -566,7 +614,7 @@ export async function pagarNoTotem(
     if (!d.comConta && (await entradasDaContaNoTotem(trx, totem.tokenResumo, { travar: false }))) throw new ErroDeRegra("conflito", CONTA_ENTROU_NO_TOTEM);
     // 3. Tudo de novo, dentro da transação e sem a memória da revisão. Com a confirmação do celular (PR T3b parte 2b): ela tem de
     // bater com o pedido de agora (senão, nada é gravado e a tela pede a confirmação de novo).
-    const rev = await revisar(trx, totem, d.modo, d.itens, pix, daConta, { premios: d.premios ?? [], autorizacaoId: d.autorizacaoId ?? null });
+    const rev = await revisar(trx, totem, d.modo, d.itens, cartao ?? pix, daConta, { premios: d.premios ?? [], autorizacaoId: d.autorizacaoId ?? null });
     if (d.autorizacaoId && daConta && !rev.conta?.autorizada) {
       const a = await confirmacaoNoBanco(trx, totem.tokenResumo, d.autorizacaoId);
       throw new ErroDeRegra("conflito", a.estado === "usada" ? CONFIRMACAO_JA_USADA : CONFIRMACAO_NAO_VALE);
@@ -611,7 +659,7 @@ export async function pagarNoTotem(
       );
     }
     // 5. A reserva da rodada inteira: o Pix de 15 minutos mais a folga, com os tetos da loja online (H40).
-    const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, PIX_DO_TOTEM_MINUTOS + FOLGA_DA_RESERVA_MINUTOS, {
+    const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, cartao?.reservaMinutos ?? PIX_DO_TOTEM_MINUTOS + FOLGA_DA_RESERVA_MINUTOS, {
       porcentoDoLivre: config.porcentoDoLivre,
       porcentoGeralDoLivre: config.porcentoGeralDoLivre,
       esperaMaximaMs,
@@ -633,9 +681,11 @@ export async function pagarNoTotem(
           ${desconto?.tipo ?? null}::text, ${desconto?.tipo === "clube" ? desconto.clubeVersaoId : null}::int,
           ${beneficios?.resgatePontos ?? 0}, ${beneficios?.resgateCentavos ?? 0}, ${beneficios ? d.autorizacaoId! : null}::bigint) RETURNING id`.execute(trx), daConta !== null)
     ).rows[0]!.id;
-    const pagamentoId = (
-      await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix.nome}, ${rev.totalCentavos}) RETURNING id`.execute(trx)
-    ).rows[0]!.id;
+    const pagamentoId = cartao
+      ? await cartao.gravar(trx, { lojaPedidoId, pedidoId, valorCentavos: rev.totalCentavos })
+      : (
+          await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix!.nome}, ${rev.totalCentavos}) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.totalCentavos };
   }).catch((e: unknown) => {
     // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido, reserva,
@@ -643,6 +693,8 @@ export async function pagarNoTotem(
     throw traduzirEsperaDoEstoque(e, "totem");
   });
 
+  if (cartao) return "repetido" in criado ? cartao.repetido(db, criado.repetido) : cartao.depois(db, criado);
+  if (!pix) throw new ErroDeRegra("conflito", PIX_DO_TOTEM_INDISPONIVEL);
   if ("repetido" in criado) {
     // O toque duplo chega enquanto o primeiro ainda espera o provedor gerar o Pix: espera o mesmo tempo que o primeiro.
     const limite = Date.now() + (opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS) + 1000;
@@ -651,7 +703,8 @@ export async function pagarNoTotem(
       await new Promise((ok) => setTimeout(ok, 100));
       c = await cobrancaDoTotem(db, totem, criado.repetido);
     }
-    if (!c || c.estado !== "aguardando") throw new ErroDeRegra("conflito", "Este pedido já foi feito. Recomece o pedido.");
+    // A mesma chave numa cobrança que não é de Pix (o cartão da maquininha): o pedido já existe com outra forma (L1, PR 633).
+    if (!c || c.estado !== "aguardando" || !c.copia_e_cola) throw new ErroDeRegra("conflito", "Este pedido já foi feito. Recomece o pedido.");
     return paraTela(c);
   }
   // 7. Fora da transação: o provedor gera o Pix. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.

@@ -40,7 +40,8 @@ export type Tela =
   | "cancelado"
   | "semrede";
 
-export type Janela = "acess" | "chamar" | "inativo" | "sair";
+/** "chamar": a equipe acabou de ser avisada; "jaChamado": já havia um chamado aberto (H25, migração 0163). */
+export type Janela = "acess" | "chamar" | "jaChamado" | "inativo" | "sair";
 
 /** O cartão "Tem o app?" do início (PR T3b): fechado, mostrando o QR, QR vencido ou sem conseguir gerar. */
 export type CartaoDoApp = { estado: "fechado" } | { estado: "qr"; qr: QrDaConta } | { estado: "vencido" } | { estado: "erro"; mensagem: string };
@@ -159,6 +160,12 @@ export type ContextoDoTotem = {
   /** "Confirmar no celular": o servidor recalcula e sorteia os 2 números. */
   pedirConfirmacao: () => void;
   cancelarConfirmacao: () => void;
+  /** "Repetir o último pedido" (PR T3b parte 2c): já repetiu neste pedido (o cartão some). */
+  jaRepetiu: boolean;
+  /** Muda a cada conta que entra ou sai: a resposta pedida por uma conta não vale para a seguinte. */
+  vezDaConta: number;
+  /** Põe no carrinho os itens do último pedido que o servidor deixou entrar (o "Revisar" confere de novo e dá o preço). */
+  repetirItens: (itens: ItemDoPedido[]) => void;
 };
 
 export const Contexto = createContext<ContextoDoTotem | null>(null);

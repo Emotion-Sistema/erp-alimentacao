@@ -11,7 +11,7 @@
  * pedido foi retirado ou o código não existe. Aba escondida não pergunta (volta na hora quando reaparece).
  */
 import { useCallback, useEffect, useState } from "react";
-import { escolherFonteDoPainel } from "../../../fonte";
+import { escolherFonteDoAcompanhe } from "../../../fonte";
 import { ETAPAS_DA_SENHA, NOME_DA_ETAPA_DA_SENHA, type AcompanhamentoDaSenha, type EtapaDaSenha, type FonteDoPainel, type LugarNaLoja, type ModoDeComer } from "../../../fonte/painel";
 import { Icone } from "../../icones";
 import { horaCurta, nomeDoLugar, useLeituraPeriodica } from "../../senha-pronta";
@@ -41,7 +41,7 @@ export function Acompanhe({ codigo }: { codigo: string }) {
   const [dados, setDados] = useState<AcompanhamentoDaSenha | null>(null);
   const [semConexao, setSemConexao] = useState(false);
 
-  useEffect(() => setFonte(escolherFonteDoPainel(window.location.search)), []);
+  useEffect(() => setFonte(escolherFonteDoAcompanhe(window.location.search)), []);
 
   const ler = useCallback(async (): Promise<number | null> => {
     if (!fonte) return null;

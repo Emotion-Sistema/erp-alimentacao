@@ -42,6 +42,7 @@ import type {
   Descanso,
   FonteDoTotem,
   GrupoDeOpcoes,
+  ItemParaRepetir,
   LugaresDaUnidade,
   MesaDoTotem,
   PedidoDoTotem,
@@ -135,6 +136,8 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
   let senha = 46;
   let qr: { id: string; criadoEm: number } | null = null;
   let conectada: { em: number; confirmada: boolean } | null = null;
+  /** O "Chamar atendente" aberto (como o do servidor, migração 0163). */
+  let chamadoEm: number | null = null;
   let fimDaConta: "vencido" | "desconectado" | null = null;
   let confirmacoes = 0;
   let confirmacao: { id: string; em: number; chave: string } | null = null;
@@ -317,8 +320,11 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       if (c) c.cancelada = true;
     },
 
-    async chamarAtendente(): Promise<void> {
-      // Exemplo: na fonte real, avisa a equipe (avisos que já existem, H25).
+    async chamarAtendente(): Promise<"chamado" | "ja_chamado"> {
+      // Como o servidor (migração 0163): um chamado vale 5 minutos; tocar de novo nesse tempo é "já chamamos".
+      if (chamadoEm !== null && agora() - chamadoEm < 5 * 60_000) return "ja_chamado";
+      chamadoEm = agora();
+      return "chamado";
     },
 
     async qrDaConta(): Promise<QrDaConta> {
@@ -395,5 +401,26 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       // A fictícia não chama nada (nem o relógio da batida liga com ela: fonte/batimento.ts). Na fonte de verdade, o "estou
       // vivo" vai ao servidor (registrarBatimentoDoTotem, PR T1b).
     },
+
+    // "Repetir o último pedido" de exemplo (PR T3b parte 2c; o do protótipo, mais o bolinho esgotado, para mostrar o que não
+    // entra): só com a conta confirmada.
+    async ultimoPedido(): Promise<ItemParaRepetir[]> {
+      if (!conectada?.confirmada) throw new Error("Para repetir o seu último pedido, conecte a sua conta do app pelo \"Tenho o app\".");
+      const turno = turnoAgora();
+      return ULTIMO_PEDIDO_DE_EXEMPLO.flatMap(([id, quantidade]): ItemParaRepetir[] => {
+        const p = achar(id);
+        if (!p) return [];
+        const x = produto(p, turno);
+        if (x.situacao === "a_venda") return [{ nome: p.nome, quantidade, item: { produtoId: id, quantidade, opcoes: [], sem: [], observacao: "" }, aviso: null }];
+        return [{ nome: p.nome, quantidade, item: null, aviso: x.avisoDeHorario ?? "Acabou por hoje." }];
+      });
+    },
   };
 }
+
+/** O último pedido da conta de exemplo: o do protótipo (o burger e a limonada) e o bolinho de feijoada, que está esgotado. */
+const ULTIMO_PEDIDO_DE_EXEMPLO: [number, number][] = [
+  [1, 1],
+  [50, 1],
+  [23, 2],
+];
