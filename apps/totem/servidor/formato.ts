@@ -44,5 +44,10 @@ export type ConfirmacaoNaResposta = ConfirmacaoPedidaNoTotem;
 export type SituacaoDaConfirmacaoNaResposta = SituacaoDaConfirmacaoNoTotem;
 /** A TV de retirada (decisão 0077): o pareamento responde só o nome (o token vai no cookie `__Host-erp_tv`). */
 export type PainelPareadoNaResposta = { nome: string };
+/**
+ * O "Combina com" de um produto (A4, H280 a H285): só os ids das sugestões (até 3, a opção leve por último), na ordem. Nada de
+ * contagem nem de dado de pedido; a tela acha o nome no cardápio que já tem.
+ */
+export type CombinaNaResposta = { ids: number[] } & ComHora;
 /** A fila da TV: só a senha, a hora do pronto, o modo e a origem de cada cartão, e a hora do servidor (`lidoEm`). */
 export type FilaDoPainelNaResposta = FilaDaTv;

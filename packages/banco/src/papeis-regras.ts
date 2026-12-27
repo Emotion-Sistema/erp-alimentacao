@@ -306,6 +306,8 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION totem_conta_conexao_do_totem(text), totem_conta_premios(text), totem_conta_saldo_para_trocar(integer),
       totem_conta_pedir_confirmacao(text, text, integer, integer, integer[]), totem_conta_autorizacao_situacao(text, bigint),
       totem_conta_confirmacao_do_celular(text), totem_conta_autorizar(text, uuid, text) FROM erp_app, erp_worker;
+    -- Migração 0169 (A4, "Combina com" com dados reais): os mais pedidos juntos, só pares de ids, são só do totem (FUNCOES_DO_TOTEM).
+    REVOKE EXECUTE ON FUNCTION totem_combina_com(text) FROM erp_app, erp_worker;
     -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
     -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
     REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;
@@ -802,6 +804,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // O desconto e a troca (migração 0151, PR T3b parte 2b): os prêmios que a conta conectada pode trocar, pedir a confirmação no
   // celular (o banco sorteia os 2 dígitos) e a situação dela. A autorização é do celular; o totem nunca autoriza.
   "totem_conta_premios(text)",
+  // O "Combina com" (migração 0169, A4): os mais pedidos juntos na unidade do aparelho, pelo resumo do token. Só pares de ids e a
+  // posição (até 10 por produto): nada de contagem, pedido, pessoa ou valor. O totem continua sem ler os pedidos para isso.
+  "totem_combina_com(text)",
   "totem_conta_pedir_confirmacao(text, text, integer, integer, integer[])",
   "totem_conta_autorizacao_situacao(text, bigint)",
   // O pedido (migração 0120): o autor técnico do totem (sem ler o cadastro da equipe) e a conferência do pedido do totem,

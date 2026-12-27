@@ -173,7 +173,7 @@ async function tetosDaLoja(db: Banco, unidadeId: number): Promise<{ unidadesPorP
 }
 
 /** Os produtos ativos marcados "vende no totem" (H7). */
-async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
+export async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
   if (!ids.length) return new Set();
   return new Set((await sql<{ id: number }>`SELECT id FROM produto WHERE id = ANY(${ids}::int[]) AND vende_no_totem`.execute(db)).rows.map((x) => x.id));
 }

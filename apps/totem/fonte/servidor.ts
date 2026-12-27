@@ -18,6 +18,7 @@ import type {
   CobrancaNaResposta,
   ComHora,
   ConfirmacaoNaResposta,
+  CombinaNaResposta,
   ContaNaResposta,
   ErroNaResposta,
   EscolhasDoCardapio,
@@ -446,10 +447,12 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       return { categorias: [...categorias.values()].sort((a, b) => a.ordem - b.ordem).map(({ ordem: _o, ...x }) => x), produtos, atalhos: [] };
     },
 
-    async combinaCom(): Promise<number[]> {
-      // Ainda não vem do servidor. Quando vier, a lista passa por `sugestoesSemSobremesa` (packages/dominio/src/sugestoes-comum.ts) no
-      // servidor do totem: sobremesa nunca é sugerida (adendo de 26/12/2026 da 0066). A tela do produto também tira, por garantia.
-      return [];
+    async combinaCom(produtoId: number): Promise<number[]> {
+      // A4 (H280 a H285): os mais pedidos juntos, só do que está à venda agora, nunca sobremesa (o servidor passa por
+      // `sugestoesSemSobremesa`; a tela do produto tira de novo, por garantia). Só ids; o turno é o do relógio do servidor.
+      if (!Number.isInteger(produtoId) || produtoId <= 0) return [];
+      const r = await chamar<CombinaNaResposta>(`combina/${produtoId}`);
+      return Array.isArray(r.ids) ? r.ids.filter((x) => Number.isInteger(x) && x > 0).slice(0, 3) : [];
     },
 
     async mesasDaUnidade(): Promise<LugaresDaUnidade> {

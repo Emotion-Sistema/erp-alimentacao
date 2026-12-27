@@ -65,6 +65,11 @@ export class ServidorImitado {
     alergenicos: { conferido: true, contem: [] as string[], tracos: [] as string[], opcionais: ["leite", "gluten"] },
   };
 
+  /** Outros itens do cardápio (A4: o "Combina com" sugere entre eles). */
+  extras: Record<string, unknown>[] = [];
+  /** A resposta do "Combina com" (os ids, na ordem); `null`: a rota falha (500). */
+  combina: number[] | null = [];
+
   constructor(readonly page: Page) {}
 
   private beneficios(corpo: Record<string, unknown>, subtotal: number) {
@@ -106,7 +111,8 @@ export class ServidorImitado {
     if (this.revogado) return r.fulfill({ status: 401, json: { erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." } });
     if (this.foraDoAr) return erro(500, "Algo deu errado. Chame o atendente, por favor.");
     if (rota === "cardapio")
-      return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true }, itens: [this.item], nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
+      return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true }, itens: [this.item, ...this.extras], nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
+    if (rota.startsWith("combina/")) return this.combina === null ? erro(500, "Algo deu errado. Chame o atendente, por favor.") : ok({ ids: this.combina });
     if (rota === "revisar") {
       const e = this.errosDaRevisao.shift();
       if (e) return erro(e.status, e.mensagem);
