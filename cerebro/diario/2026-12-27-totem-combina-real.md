@@ -34,3 +34,17 @@
 ## 👉 Ficou para o responsável
 1. Confirmar as hipóteses H280 a H285 (30 dias, a opção leve é uma bebida, memórias de 10 min e 15 s, outras categorias sem
    histórico, só o que foi à cozinha, sem bebida à venda vai sem a leve).
+
+## Revisão do PR 646 (27/12/2026): reprovado só por falta de teste; corrigido no mesmo PR
+- **B1**: segunda unidade com pedidos e totem próprios no `totem-combina.teste.ts`; pela rota, os dois totens um logo depois do
+  outro recebem cada um os pares da sua unidade; o servidor de uma unidade recusa o totem da outra com **403** (o padrão de todas
+  as rotas do totem, `rotas.teste.ts`; o pedido falava em 401, que é o do totem revogado). As duas sabotagens do revisor (sem o
+  filtro da unidade na 0169; chave constante nas memórias) agora ficam vermelhas.
+- **L1**: a renovação de 15 s do que está à venda, com relógio falso e tempos FIXOS (14 s e 16 s): com a constante no teste, a
+  sabotagem "10 minutos" passava verde.
+- **L2**: `itensDoTotem` (totem-pedido.ts), a regra única do cardápio do totem e do "Combina com"; o `publico` da regra das 3
+  (PR 622) entra só ali.
+- **L3**: leitura vazia guardada só 15 s. **L4**: comentário do topo de `fonte/servidor.ts`.
+- Sabotagens novas (5, todas vermelhas e desfeitas): sem filtro de unidade; chave constante; vazia 10 min (lógica e constante);
+  à venda 10 min.
+

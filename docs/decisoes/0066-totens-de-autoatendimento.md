@@ -1095,8 +1095,10 @@ Hipóteses (para o "ok" do responsável):
   vez (não a quantidade). Empate: o produto de id menor.
 - **H281** A **opção leve é uma bebida**, reconhecida pelo nome da categoria (bebida, suco, refri, água, chá), como a sobremesa:
   a bebida mais pedida junto; sem ela, a bebida mais barata à venda. Vai por último na lista.
-- **H282** O servidor do totem guarda os "mais pedidos juntos" por **10 minutos** e o que está à venda por **15 segundos**. Um
-  produto que acabou sai das sugestões em até 15 s (e a tela já tira o que não está à venda no cardápio dela).
+- **H282** O servidor do totem guarda os "mais pedidos juntos" por **10 minutos** e o que está à venda por **15 segundos**,
+  sempre **por unidade**. Um produto que acabou sai das sugestões em até 15 s (e a tela já tira o que não está à venda no
+  cardápio dela). A leitura vazia (unidade ainda sem histórico) fica só 15 s: os primeiros pedidos passam a contar logo.
+  O que o totem mostra tem uma regra só (`itensDoTotem`), a mesma do cardápio do totem e do "Combina com".
 - **H283** **Sem histórico** bastante, completa com **outras categorias à venda agora** (nem a do produto, nem bebida, nem
   sobremesa), uma de cada, na ordem do cardápio. O horário de venda de cada produto já é o do turno.
 - **H284** Só contam itens que **foram à cozinha** (rodada enviada) e **não foram tirados**; pedido **cancelado** não conta. O
