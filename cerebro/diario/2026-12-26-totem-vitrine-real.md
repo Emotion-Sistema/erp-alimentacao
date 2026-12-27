@@ -20,3 +20,9 @@
   banco (exceção escrita: o pareamento), limite em cada rota. Sabotagens (arquivo novo sem entrada, rota sem a porta, leitura do
   banco antes da porta, rota a mais fora da lista, POST sem conferirOrigem): todas vermelhas.
 - PR **não aberto** (pedido do coordenador: faxina em andamento em `apps/totem`); antes de abrir, juntar a `main` com a faxina.
+- **27/12, depois da faxina:** juntei a `main` (merge, sem rebase). Conflito só na 0066 (os adendos novos da main ficaram antes do
+  meu). O `telas.teste.ts` foi refeito a partir do da `main` (com o teste do `formato.ts`, a porta única do Pix e os relógios) mais
+  o bloco do padrão único da referência `feat/totem-batimento-rota` (1e3bbe8a: `EXCECOES_DA_PORTA` com `semPorta`/`permitidoAntes`),
+  só com a minha linha (`rotas-vitrine.ts`). O `rotas.ts` tem o `limitarSemTotem` igual ao do PR do chamar atendente. A fonte real
+  continua lendo a `vitrine` com cuidado (o tipo do cardápio no `formato.ts` já a inclui, pelo `CardapioDoTotemNoServidor`). Corrigi
+  o comentário do começo do `papeis-regras.ts` (citava um teste que não existe). Lista de funções do ensaio conferida de novo.
