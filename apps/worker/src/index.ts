@@ -25,6 +25,7 @@ import {
   chavesDoWebPush,
   conferirCobrancasPix,
   conferirPagamentosOnline,
+  avisarPagoSemConfirmacaoNoTotem,
   conferirPagamentosPedidos,
   conferirTreinoAoLigar,
   diaDoResumoDevido,
@@ -291,6 +292,10 @@ repetir({
   fazer: async () => {
     const r = await conferirPagamentosOnline(db, pix.provedor, { cartao: cartao.provedor, parar });
     if (r.pagos + r.expirados + r.falhas > 0) log("info", "conferência dos pagamentos online", r);
+    // O Pix do totem que o banco disse pago e o sistema ainda não confirmou (decisão 0066, H270 a H274): a equipe é avisada,
+    // uma vez por cobrança. Só aviso: nada é liberado nem confirmado por aqui.
+    const p = await avisarPagoSemConfirmacaoNoTotem(db);
+    if (p.avisos > 0) log("aviso", "Pix do totem pago e sem confirmação: equipe avisada", p);
   },
 });
 

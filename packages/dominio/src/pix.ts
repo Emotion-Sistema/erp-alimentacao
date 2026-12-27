@@ -30,6 +30,7 @@ import { AVISO_SEM_RESPOSTA_DO_BANCO, type CobrancaPix, type EstadoDaCobrancaPix
 import { comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, pagamentoValido, validadeDoPixEmMinutos, type AvisoRecebido, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
 import { tratarDevolucoesDoAviso, type ResultadoDaDevolucao } from "./loja-estorno";
 import { ProvedorPixSimulado } from "./pix-simulador";
+import { marcarPagoVistoNoTotem } from "./totem-pago-sem-confirmacao";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
 
@@ -400,6 +401,9 @@ type Desfecho = { resultado: ResultadoDoPix; cobranca: LinhaDaCobranca | null; t
  */
 export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: PagamentoDoProvedor, origem: "aviso" | "conferencia"): Promise<ResultadoDoPix> {
   if (!pagamentoValido(pg)) throw new Error("Pagamento Pix com dados inválidos.");
+  // O Pix do totem que o provedor disse pago: o fato fica gravado ANTES e fora da transação abaixo (se ela falhar, a equipe é
+  // avisada depois de 2 minutos; decisão 0066, H270 a H274). Só grava; não muda nada da confirmação.
+  await marcarPagoVistoNoTotem(db, provedorNome, pg.txid, origem);
   const fim = await db.transaction().execute(async (trx): Promise<{ resultado: ResultadoDoPix; fechar: { pedidoId: number; cobrancaId: number } | null }> => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`pix:${provedorNome}:${pg.idPagamento}`}))`.execute(trx);
     const registrar = (resultado: ResultadoDoPix | "repetido", cobrancaId: number | null, alertaId: string | null, lojaPagamentoId: number | null = null) =>

@@ -1,0 +1,341 @@
+/**
+ * O Pix do totem pago e ainda sem confirmação (decisão 0066, "Para o T3a, da faxina", item 2; H270 a H274; migração 0167),
+ * contra o PostgreSQL de verdade e com os papéis de verdade (o totem no `erp_totem`, o aviso do Pix na gestão `erp_app`, a
+ * conferência e a vigia no `erp_worker`). A falha da confirmação é de verdade: outra transação segura a cobrança e a conexão do
+ * worker desiste da trava em 300 ms. Cobre: o caminho normal (confirmado na hora, nenhum aviso); o provedor disse pago e a
+ * confirmação falhou (pela conferência e pelo aviso): o fato fica, e depois de 2 minutos sai UM aviso, mesmo com duas vigias
+ * e a conferência ao mesmo tempo; o aviso vai à unidade do totem, para atendente e supervisor, com o nome do totem e a hora, sem
+ * valor nem dado pessoal; some (resolvido pelo sistema) quando confirma; cobrança não paga não avisa; o pedido online (não do
+ * totem) não entra; o fato não muda nem se apaga. Só dados fictícios.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import {
+  avisarPagoSemConfirmacaoNoTotem,
+  caixaDeAvisos,
+  cadastrarTotem,
+  conferirPagamentosOnline,
+  hashSenha,
+  hashToken,
+  marcarPagoVistoNoTotem,
+  pagarNoTotem,
+  parearTotem,
+  PARA_O_PAGO_SEM_CONFIRMACAO,
+  ProvedorPixSimulado,
+  registrarEntrada,
+  salvarCategoria,
+  salvarFicha,
+  salvarIngrediente,
+  salvarProduto,
+  salvarTipoDeProducao,
+  SENHA_DE_TESTE,
+  TIPO_DO_PAGO_SEM_CONFIRMACAO,
+  tratarAvisoPix,
+  type Ator,
+  type TotemNoServidor,
+} from "../src/index";
+import { RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
+import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
+
+let db: Banco;
+let totemDb: Banco;
+let gestao: Banco;
+/** A conferência que esbarra na cobrança segura e falha (trava curta). */
+let curto: Banco;
+let pixDoCurto: ProvedorPixSimulado;
+/** Os workers de sempre (a vigia e a conferência que confirma). */
+const workers: Banco[] = [];
+/** Duas vigias com nome na conexão (para o teste saber quando as duas estão esperando a trava). */
+const vigias: Banco[] = [];
+let gerente: Ator;
+let cat: number;
+let chapa: number;
+let totem: TotemNoServidor;
+let pixDoTotem: ProvedorPixSimulado;
+let pixDoBanco: ProvedorPixSimulado;
+const pixDoWorker: ProvedorPixSimulado[] = [];
+const s = randomUUID().slice(0, 6);
+let n = 0;
+const nome = (b: string) => `${b} ${s} ${++n}`;
+const TODAS = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10_000 } };
+
+/** O worker com a trava curta: a confirmação que esbarra na cobrança segura desiste e falha, como num erro de verdade. */
+function workerComTravaCurta(): Banco {
+  const u = new URL(urlDoBancoDeTeste());
+  u.searchParams.set("options", "-c role=erp_worker -c plan_cache_mode=force_generic_plan -c lock_timeout=300");
+  return criarBanco(u.href, 3);
+}
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  await abrirSempre(db);
+  totemDb = await bancoDoTotem(db);
+  gestao = await bancoDoPapel(db, "erp_app");
+  for (let i = 0; i < 2; i++) workers.push(await bancoDoPapel(db, "erp_worker"));
+  curto = workerComTravaCurta();
+  for (let i = 0; i < 2; i++) {
+    const u = new URL(urlDoBancoDeTeste());
+    u.searchParams.set("options", "-c role=erp_worker -c plan_cache_mode=force_generic_plan -c application_name=pvisto_vigia");
+    vigias.push(criarBanco(u.href, 1));
+  }
+  gerente = await atorDoCargo(db, "gerente_geral");
+  cat = (await salvarCategoria(db, gerente, { nome: nome("Categoria pago visto") })).id;
+  chapa = (await salvarTipoDeProducao(db, gerente, { nome: nome("Chapa pago visto"), area: "cozinha" })).id;
+  pixDoTotem = new ProvedorPixSimulado(totemDb);
+  pixDoBanco = new ProvedorPixSimulado(db);
+  for (const w of workers) pixDoWorker.push(new ProvedorPixSimulado(w));
+  pixDoCurto = new ProvedorPixSimulado(curto);
+}, 120_000);
+
+/** Cadastra e pareia um totem (o da cobrança seguinte). */
+async function novoTotem() {
+  await zerarJanelaDoTotem(db);
+  const c = await cadastrarTotem(db, gerente, { nome: nome("Totem da entrada") });
+  const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: `10.91.0.${(n % 200) + 1}` });
+  totem = { ...r.totem, tokenResumo: hashToken(r.token) };
+}
+
+afterAll(async () => {
+  await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
+  for (const w of [...workers, ...vigias]) await w.destroy();
+  await curto?.destroy();
+  await gestao?.destroy();
+  await totemDb?.destroy();
+  await db?.destroy();
+});
+
+/** Um prato com ficha e um ingrediente só dele. */
+async function prato(): Promise<number> {
+  const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne pago visto"), unidadeBase: "g", area: "cozinha" })).id;
+  await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "1000", local: "em_uso", valorCentavos: 1000 }] });
+  const id = (await salvarProduto(db, gerente, { nome: nome("Burger pago visto"), categoriaId: cat, precoCentavos: 2590, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+  await salvarFicha(db, gerente, { tipo: "produto", produtoId: id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+  return id;
+}
+
+/** Um pedido do totem com o Pix aguardando (o "Pagar" de verdade, pelo papel do totem). */
+async function cobrancaDoTotem(quem = "Zuleica Cliente Fictícia"): Promise<{ id: number; txid: string; pedidoId: number }> {
+  // Um totem novo para cada cobrança: o teste que falhou no meio não segura os limites do aparelho dos outros (2 Pix abertos).
+  await novoTotem();
+  const cob = await pagarNoTotem(totemDb, totem, { chave: `pvisto-${randomUUID()}`, modo: "aqui", itens: [{ produtoId: await prato(), quantidade: 1 }], nome: quem, totalVistoCentavos: 2590 }, pixDoTotem);
+  const x = (await sql<{ txid: string; pedido_id: number }>`SELECT lp.txid, o.pedido_id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE lp.id = ${cob.cobrancaId}`.execute(db)).rows[0]!;
+  return { id: cob.cobrancaId, txid: x.txid, pedidoId: x.pedido_id };
+}
+
+/**
+ * Outra transação segura a cobrança em modo de chave (como uma confirmação presa): a consulta ao provedor e o fato passam, e a
+ * trava da confirmação (FOR UPDATE da cobrança) desiste em 300 ms no worker de trava curta.
+ */
+async function segurarCobranca<T>(id: number, fn: () => Promise<T>): Promise<T> {
+  let soltar!: () => void;
+  const solta = new Promise<void>((ok) => (soltar = ok));
+  let pronto!: () => void;
+  const presa = new Promise<void>((ok) => (pronto = ok));
+  const t = db.transaction().execute(async (trx) => {
+    await sql`SELECT id FROM loja_pagamento WHERE id = ${id} FOR KEY SHARE`.execute(trx);
+    pronto();
+    await solta;
+  });
+  await presa;
+  try {
+    return await fn();
+  } finally {
+    soltar();
+    await t;
+  }
+}
+
+const estado = async (id: number) => (await sql<{ estado: string }>`SELECT estado FROM loja_pagamento WHERE id = ${id}`.execute(db)).rows[0]!.estado;
+const visto = async (id: number) => (await sql<{ origem: string; aviso_id: string | null }>`SELECT origem, aviso_id FROM totem_pago_visto WHERE loja_pagamento_id = ${id}`.execute(db)).rows[0];
+/** O fato fica "antigo" (como dono, sem os gatilhos, só no teste): passaram `min` minutos desde que o provedor disse pago. */
+const passar = (id: number, min: number) =>
+  db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE totem_pago_visto SET visto_em = visto_em - make_interval(mins => ${min}) WHERE loja_pagamento_id = ${id}`.execute(trx);
+  });
+const avisosDe = async (id: number) =>
+  (
+    await sql<{ id: string; unidade_id: number; para_cargos: string[]; texto: string; prioridade: string; natureza: string; resolvido: Date | null }>`
+      SELECT a.id::text AS id, a.unidade_id, a.para_cargos, a.texto, a.prioridade, a.natureza, ${RESOLVIDO_PELO_SISTEMA_EM} AS resolvido
+      FROM aviso a WHERE a.tipo = ${TIPO_DO_PAGO_SEM_CONFIRMACAO} AND a.dados->>'lojaPagamentoId' = ${String(id)} ORDER BY a.id`.execute(db)
+  ).rows;
+/** A conferência que confirma (worker de sempre). */
+const conferir = (i = 0) => conferirPagamentosOnline(workers[i]!, pixDoWorker[i]!, TODAS);
+/** A conferência que esbarra na cobrança segura e falha. */
+const conferirCurto = () => conferirPagamentosOnline(curto, pixDoCurto, TODAS);
+
+describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
+  it("o caminho normal: o provedor diz pago e a conferência confirma na hora; o fato fica, nenhum aviso sai", async () => {
+    const c = await cobrancaDoTotem();
+    await pixDoBanco.pagarNoBanco(c.txid);
+    await conferir();
+    expect(await estado(c.id)).toBe("pago");
+    expect((await visto(c.id))?.origem).toBe("conferencia");
+    await passar(c.id, 10);
+    expect((await avisarPagoSemConfirmacaoNoTotem(workers[0]!)).avisos).toBe(0);
+    expect(await avisosDe(c.id)).toEqual([]);
+  });
+
+  it("a confirmação falhou: depois de 2 minutos, UM aviso, mesmo com duas vigias e a conferência ao mesmo tempo; some ao confirmar", { timeout: 60_000 }, async () => {
+    const c = await cobrancaDoTotem("Zuleica Cliente Fictícia");
+    await pixDoBanco.pagarNoBanco(c.txid);
+    await segurarCobranca(c.id, async () => {
+      const r = await conferirCurto();
+      expect(r.falhas).toBeGreaterThanOrEqual(1);
+    });
+    // O provedor disse pago; a confirmação não terminou: o fato ficou, a cobrança continua aberta, nada foi para a cozinha.
+    expect(await estado(c.id)).toBe("aguardando");
+    expect(await visto(c.id)).toEqual({ origem: "conferencia", aviso_id: null });
+    expect((await sql`SELECT 1 FROM pedido_rodada WHERE pedido_id = ${c.pedidoId} AND estado = 'enviada'`.execute(db)).rows).toEqual([]);
+    // Antes dos 2 minutos: nada.
+    expect((await avisarPagoSemConfirmacaoNoTotem(workers[0]!)).avisos).toBe(0);
+    await passar(c.id, 3);
+    // Duas vigias e uma conferência (que ainda falha) ao mesmo tempo: um aviso só. Para as duas vigias passarem juntas da
+    // escolha das candidatas, a gravação de avisos fica parada (trava da tabela) até as duas estarem esperando: uma na gravação do
+    // aviso, a outra na trava da linha do fato. Solta: a primeira grava e marca; a segunda confere de novo e não repete.
+    const r = await segurarCobranca(c.id, async () => {
+      let soltar!: () => void;
+      const solta = new Promise<void>((ok) => (soltar = ok));
+      let parada!: () => void;
+      const estaParada = new Promise<void>((ok) => (parada = ok));
+      const trava = db.transaction().execute(async (trx) => {
+        await sql`LOCK TABLE aviso IN SHARE MODE`.execute(trx);
+        parada();
+        await solta;
+      });
+      await estaParada;
+      try {
+        const juntas = Promise.all([avisarPagoSemConfirmacaoNoTotem(vigias[0]!), avisarPagoSemConfirmacaoNoTotem(vigias[1]!), conferirCurto()]);
+        for (let i = 0; i < 100; i++) {
+          const esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = 'pvisto_vigia' AND wait_event_type = 'Lock'`.execute(db)).rows[0]!.n;
+          if (esperando === 2) break;
+          await new Promise((ok) => setTimeout(ok, 50));
+        }
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name = 'pvisto_vigia' AND wait_event_type = 'Lock'`.execute(db)).rows[0]!.n).toBe(2);
+        soltar();
+        await trava;
+        return await juntas;
+      } finally {
+        soltar();
+        await trava;
+      }
+    });
+    expect(r[0].avisos + r[1].avisos).toBe(1);
+    const a = await avisosDe(c.id);
+    expect(a).toHaveLength(1);
+    expect((await visto(c.id))!.aviso_id).toBe(a[0]!.id);
+    // A unidade do totem; atendente e supervisor; urgente; o nome do totem e a hora; sem valor nem dado pessoal.
+    expect(a[0]).toMatchObject({ unidade_id: totem.unidadeId, prioridade: "urgente", natureza: "alerta", resolvido: null });
+    expect(a[0]!.para_cargos.sort()).toEqual([...PARA_O_PAGO_SEM_CONFIRMACAO].sort());
+    expect(a[0]!.texto).toContain(totem.nome);
+    expect(a[0]!.texto).toMatch(/às \d{2}:\d{2}/);
+    for (const proibido of ["R$", "25,90", "2590", "Zuleica", "Fictícia"]) expect(a[0]!.texto).not.toContain(proibido);
+    expect(a[0]!.texto).not.toMatch(new RegExp(`(pedido|n[ºo]) ${c.pedidoId}\\b`));
+    // Outra volta da vigia: não repete.
+    expect((await avisarPagoSemConfirmacaoNoTotem(workers[0]!)).avisos).toBe(0);
+    // A cobrança solta, a conferência confirma: o aviso fica resolvido pelo sistema, e o pedido vai para a cozinha.
+    await conferir();
+    expect(await estado(c.id)).toBe("pago");
+    const depois = await avisosDe(c.id);
+    expect(depois).toHaveLength(1);
+    expect(depois[0]!.resolvido).not.toBeNull();
+    expect((await sql`SELECT 1 FROM pedido_rodada WHERE pedido_id = ${c.pedidoId} AND estado = 'enviada'`.execute(db)).rows).toHaveLength(1);
+  });
+
+  it("pelo aviso autenticado do provedor (a gestão): o fato fica com a origem 'aviso' quando a confirmação falha", async () => {
+    const c = await cobrancaDoTotem();
+    const { aviso } = await pixDoBanco.pagar(c.txid);
+    const gestaoCurta = (() => {
+      const u = new URL(urlDoBancoDeTeste());
+      u.searchParams.set("options", "-c role=erp_app -c plan_cache_mode=force_generic_plan -c lock_timeout=300");
+      return criarBanco(u.href, 2);
+    })();
+    try {
+      await segurarCobranca(c.id, async () => {
+        await expect(tratarAvisoPix(gestaoCurta, pixDoBanco, aviso)).rejects.toThrow(/lock|trava/i);
+      });
+    } finally {
+      await gestaoCurta.destroy();
+    }
+    expect(await estado(c.id)).toBe("aguardando");
+    expect(await visto(c.id)).toEqual({ origem: "aviso", aviso_id: null });
+    await passar(c.id, 3);
+    expect((await avisarPagoSemConfirmacaoNoTotem(workers[0]!)).avisos).toBe(1);
+    // O aviso de novo, agora sem nada segurando: confirma, e o aviso fica resolvido.
+    await tratarAvisoPix(gestao, pixDoBanco, aviso);
+    expect(await estado(c.id)).toBe("pago");
+    expect((await avisosDe(c.id))[0]!.resolvido).not.toBeNull();
+  });
+
+  it("cobrança não paga não avisa; o fato não nasce para o pedido online nem para cobrança já encerrada", async () => {
+    const c = await cobrancaDoTotem();
+    await conferir();
+    expect(await estado(c.id)).toBe("aguardando");
+    expect(await visto(c.id)).toBeUndefined();
+    expect((await avisarPagoSemConfirmacaoNoTotem(workers[0]!)).avisos).toBe(0);
+    expect(await avisosDe(c.id)).toEqual([]);
+    // Txid desconhecido, ou de outro provedor: nada.
+    await marcarPagoVistoNoTotem(workers[0]!, "outro_provedor", c.txid, "conferencia");
+    await marcarPagoVistoNoTotem(workers[0]!, pixDoWorker[0]!.nome, "TXIDQUENAOEXISTE", "conferencia");
+    expect(await visto(c.id)).toBeUndefined();
+    // Uma cobrança online (não do totem): o banco recusa o fato.
+    const online = (
+      await sql<{ id: number }>`SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.ponto_de_venda = 'online' ORDER BY lp.id DESC LIMIT 1`.execute(db)
+    ).rows[0];
+    if (online) await expect(sql`INSERT INTO totem_pago_visto (loja_pagamento_id, origem) VALUES (${online.id}, 'aviso')`.execute(db)).rejects.toThrow(/só de cobrança Pix do totem/);
+  });
+
+  it("o aviso chega à caixa do atendente e do supervisor da unidade do totem; nem ao de outra unidade, nem ao caixa; some ao confirmar", { timeout: 60_000 }, async () => {
+    const empresa = (await sql<{ empresa_id: number }>`SELECT empresa_id FROM unidade WHERE id = ${gerente.unidadeId}`.execute(db)).rows[0]!.empresa_id;
+    const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) VALUES (${empresa}, ${nome("Filial do pago visto")}) RETURNING id`.execute(db)).rows[0]!.id;
+    const login = `atendente.filial.${s}`;
+    const u = (await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash) VALUES (${nome("Atendente da filial")}, ${login}, ${await hashSenha(SENHA_DE_TESTE)}) RETURNING id`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES (${u}, 'atendente', ${outra})`.execute(db);
+    const daFilial = await atorDoCargo(db, "atendente", login);
+    const atendente = await atorDoCargo(db, "atendente");
+    const supervisor = await atorDoCargo(db, "supervisor");
+    const caixa = await atorDoCargo(db, "caixa");
+    const c = await cobrancaDoTotem();
+    await pixDoBanco.pagarNoBanco(c.txid);
+    await segurarCobranca(c.id, () => conferirCurto());
+    await passar(c.id, 3);
+    expect((await avisarPagoSemConfirmacaoNoTotem(workers[0]!)).avisos).toBe(1);
+    const a = (await avisosDe(c.id))[0]!;
+    const naCaixa = async (quem: Ator) => (await caixaDeAvisos(gestao, quem)).find((x) => x.id === a.id);
+    for (const quem of [atendente, supervisor]) expect(await naCaixa(quem), quem.cargoAtivo ?? "").toMatchObject({ tipo: TIPO_DO_PAGO_SEM_CONFIRMACAO, resolvidoEm: null });
+    expect(await naCaixa(daFilial)).toBeUndefined();
+    expect(await naCaixa(caixa)).toBeUndefined();
+    await conferir();
+    expect(await estado(c.id)).toBe("pago");
+    expect((await naCaixa(atendente))!.resolvidoEm).not.toBeNull();
+  });
+
+  it("o fato não muda nem se apaga; o aviso é marcado uma vez; os papéis só têm o que usam", async () => {
+    const c = await cobrancaDoTotem();
+    await pixDoBanco.pagarNoBanco(c.txid);
+    await segurarCobranca(c.id, () => conferirCurto());
+    await expect(sql`UPDATE totem_pago_visto SET visto_em = now() - interval '1 hour' WHERE loja_pagamento_id = ${c.id}`.execute(db)).rejects.toThrow(/não muda/);
+    await expect(sql`DELETE FROM totem_pago_visto WHERE loja_pagamento_id = ${c.id}`.execute(db)).rejects.toThrow(/só de inserção/);
+    await expect(sql`TRUNCATE totem_pago_visto`.execute(db)).rejects.toThrow();
+    // A hora é do banco: o que vier no INSERT é ignorado (o ON CONFLICT não muda o que já está).
+    await marcarPagoVistoNoTotem(workers[0]!, pixDoWorker[0]!.nome, c.txid, "aviso");
+    expect((await visto(c.id))!.origem).toBe("conferencia");
+    for (const [papel, priv, ok] of [
+      ["erp_app", "UPDATE", false],
+      ["erp_app", "DELETE", false],
+      ["erp_worker", "DELETE", false],
+      ["erp_loja", "SELECT", false],
+      ["erp_totem", "SELECT", false],
+    ] as const)
+      expect((await sql<{ ok: boolean }>`SELECT has_table_privilege(${papel}, 'totem_pago_visto', ${priv}) AS ok`.execute(db)).rows[0]!.ok, `${papel} ${priv}`).toBe(ok);
+    expect((await sql<{ ok: boolean }>`SELECT has_column_privilege('erp_worker', 'totem_pago_visto', 'aviso_id', 'UPDATE') AS ok`.execute(db)).rows[0]!.ok).toBe(true);
+    expect((await sql<{ ok: boolean }>`SELECT has_column_privilege('erp_worker', 'totem_pago_visto', 'visto_em', 'UPDATE') AS ok`.execute(db)).rows[0]!.ok).toBe(false);
+    // O worker lê só o número e o nome do totem (nunca o token).
+    expect((await sql<{ ok: boolean }>`SELECT has_column_privilege('erp_worker', 'totem', 'nome', 'SELECT') AS ok`.execute(db)).rows[0]!.ok).toBe(true);
+    expect((await sql<{ ok: boolean }>`SELECT has_column_privilege('erp_worker', 'totem', 'token_resumo', 'SELECT') AS ok`.execute(db)).rows[0]!.ok).toBe(false);
+    await conferir();
+    expect(await estado(c.id)).toBe("pago");
+  });
+});

@@ -224,6 +224,13 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE ALL ON totem_conexao, totem_sem_sinal, totem_sem_sinal_lembrete FROM erp_app, erp_worker;
     GRANT SELECT (totem_id, ultima_em) ON totem_conexao TO erp_app;
     GRANT SELECT (id, fim_em) ON totem_sem_sinal TO erp_app;
+    -- O Pix do totem pago e ainda sem confirmação (migração 0167, decisão 0066, H270 a H274): a gestão (o aviso autenticado do
+    -- provedor) e o worker (a conferência) gravam o fato "o provedor disse pago"; só o worker marca o aviso à equipe (a vigia).
+    REVOKE ALL ON totem_pago_visto FROM erp_app, erp_worker;
+    GRANT SELECT, INSERT (loja_pagamento_id, origem) ON totem_pago_visto TO erp_app;
+    GRANT SELECT, INSERT (loja_pagamento_id, origem), UPDATE (aviso_id) ON totem_pago_visto TO erp_worker;
+    -- O texto do aviso traz o nome do totem: o worker lê só o número e o nome (nunca o token, o pareamento ou os códigos).
+    GRANT SELECT (id, nome) ON totem TO erp_worker;
     -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho da confirmação do totem grava (SECURITY DEFINER); a
     -- gestão e o worker só leem (a senha e o contador do dia, sem dado pessoal).
     REVOKE INSERT, UPDATE ON pedido_senha, pedido_senha_dia FROM erp_app, erp_worker;

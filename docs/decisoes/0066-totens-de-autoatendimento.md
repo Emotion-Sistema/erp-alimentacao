@@ -1033,3 +1033,34 @@ pessoa numa TV da loja é dado pessoal exposto a quem passa; por isso só com o 
   depois deste PR, corrija para a frente; voltar a versão no ar para uma anterior a ele não deve ser feito (skill `publicar`).
 - Na anonimização (0137) o nome vira "Cliente" e o sim fica como estava; o pedido anonimizado já terminou e não aparece na TV.
 
+
+## Adendo (26/12/2026): o Pix do totem pago e ainda sem confirmação (H270 a H274, HIPÓTESES para o "ok")
+Item 2 da lista "Para o T3a, da faxina". Construído na branch `feat/totem-aviso-pago-sem-confirmacao` (migração **0167**), pelas regras
+de sempre. Enquanto o Pix do totem não é confirmado, o totem fica preso na tela do Pix, de propósito, para não cobrar duas vezes. Quando o
+banco JÁ disse que foi pago (o aviso autenticado ou a consulta da conferência do worker) e a confirmação não terminou (a transação falhou
+e vai ser tentada de novo), o cliente fica esperando na frente do totem sem a equipe saber. O que entrou:
+- **O fato "o banco disse pago"** (`totem_pago_visto`, uma linha por cobrança, a primeira vez): gravado ANTES e FORA da transação da
+  confirmação (`tratarPagamentoPix`, pelo aviso e pela conferência), só para cobrança Pix do totem ainda aberta. Se a confirmação falhar,
+  o fato fica. A hora é a do banco; depois, só o aviso é marcado, uma vez; nada se apaga.
+- **A vigia** (`avisarPagoSemConfirmacaoNoTotem`, no worker, junto da conferência, a cada 30 s): a cobrança que o banco disse paga há
+  mais de 2 minutos e continua aberta vira UM aviso urgente, mesmo com dois workers e a conferência ao mesmo tempo (a linha do fato é
+  travada e marcada com o aviso na mesma transação; a cobrança, em modo compartilhado: com a confirmação no meio, a vigia espera e
+  confere de novo).
+- **O aviso some sozinho** (resolvido pelo sistema, na central de alertas e no sino) quando a cobrança sai de aberta: confirmada, ou
+  para devolver.
+- **Só aviso:** nada é liberado, confirmado nem cobrado por aqui. A cozinha só recebe o pedido pela confirmação de sempre.
+- O worker passou a ler o número e o nome do totem (só essas duas colunas; nunca o token, o pareamento nem os códigos): o texto do aviso
+  traz o nome.
+
+Hipóteses (para o "ok" do responsável):
+- **H270** A equipe é avisada **2 minutos** depois de o banco dizer que o Pix foi pago sem a confirmação terminar.
+- **H271** O aviso vai ao **atendente e ao supervisor** da unidade do totem (quem fala com o cliente no salão); não ao caixa nem à
+  gerência (a gerência continua com os alertas de dinheiro de sempre, como o "Pix não conferido").
+- **H272** O texto: "Totem da entrada: o banco avisou às 14:05 que o Pix foi pago, mas o sistema ainda não confirmou. O cliente está
+  esperando no totem. Não cobre de novo: chame a gerência para conferir. Quando confirmar, o pedido vai sozinho para a cozinha." Sem
+  valor, sem nome do cliente, sem número do pedido.
+- **H273** O aviso some quando a cobrança é confirmada ou vai para devolver; se nada acontecer, ele vale 2 horas na caixa de quem ainda
+  não o recebeu.
+- **H274** **Só o Pix.** O cartão presencial do totem (PR 633, ainda não na `main`) já tem os avisos dele ("conferir" na maquininha,
+  maquininha sem resposta, sem confirmação, conflito), para a gerência. O "cliente diz que pagou" (um botão no totem) não existe hoje e
+  não foi criado.

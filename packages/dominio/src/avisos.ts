@@ -282,7 +282,12 @@ export const RESOLVIDO_EM = sql`(CASE
  * (totem_sem_sinal, gravado uma vez pela vigia; nada se apaga, RC-17); o autor é o sistema. Usa o apelido `a` para aviso.
  */
 export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 'totem.sem_sinal'
-  THEN (SELECT e.fim_em FROM totem_sem_sinal e WHERE e.id::text = a.dados->>'episodio') END)`;
+  THEN (SELECT e.fim_em FROM totem_sem_sinal e WHERE e.id::text = a.dados->>'episodio')
+  -- O Pix do totem pago e ainda sem confirmação (decisão 0066, H273): resolvido quando a cobrança sai de aberta (confirmada, ou
+  -- para devolver), na hora em que ela foi encerrada.
+  WHEN a.tipo = 'totem.pago_sem_confirmacao'
+  THEN (SELECT coalesce(lp.encerrado_em, a.criado_em) FROM loja_pagamento lp
+        WHERE lp.id = (a.dados->>'lojaPagamentoId')::int AND lp.estado NOT IN ('criando', 'aguardando')) END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins
