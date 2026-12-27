@@ -308,6 +308,11 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION totem_conta_conexao_do_totem(text), totem_conta_premios(text), totem_conta_saldo_para_trocar(integer),
       totem_conta_pedir_confirmacao(text, text, integer, integer, integer[]), totem_conta_autorizacao_situacao(text, bigint),
       totem_conta_confirmacao_do_celular(text), totem_conta_autorizar(text, uuid, text) FROM erp_app, erp_worker;
+    -- Migração 0163 ("Chamar atendente" do totem, H25): chamar é só do papel do totem (FUNCOES_DO_TOTEM). A gestão lê os chamados
+    -- e só marca o "atendido" (o fim e quem; a hora é do banco). O worker não lê nada.
+    REVOKE ALL ON totem_chamado FROM erp_app, erp_worker;
+    GRANT SELECT, UPDATE (fim, atendido_por) ON totem_chamado TO erp_app;
+    REVOKE EXECUTE ON FUNCTION totem_chamado_abrir(text, text) FROM erp_app, erp_worker;
     -- Migração 0160 (PR T3b parte 2c): o último pedido pago da conta conectada e confirmada é só do papel do totem
     -- (FUNCOES_DO_TOTEM). A gestão e o worker não executam.
     REVOKE EXECUTE ON FUNCTION totem_conta_ultimo_pedido(text), totem_repetir_itens(integer) FROM erp_app, erp_worker;
@@ -688,6 +693,8 @@ export function permissoesDaLoja(): string {
  *     no máximo uma vez a cada 20 s.
  *   - O cartão presencial (migração 0161, Totem T5-2a): o próprio terminal pelo token, a referência na cobrança do cartão, a
  *     ordem para a maquininha e o simulador por três funções estreitas (iniciar, consultar e cancelar; nunca aprovar).
+ *   - "Chamar atendente" (migração 0163, H25): `totem_chamado_abrir`, pelo resumo do token; abre o chamado do próprio totem e
+ *     manda o aviso aos cargos de atendimento da unidade. A tabela dos chamados e os avisos o papel não lê nem grava.
  * Nada de tabela temporária. Tabela nova que o totem precise usar entra AQUI (e no teste `totem-pedido.teste.ts`).
  */
 export const TABELAS_DO_TOTEM = {
@@ -803,6 +810,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // A senha do dia do próprio pedido (migração 0123), pelo token do aparelho e pela cobrança: nem a tabela, nem o volume do dia.
   "totem_senha_do_pedido(text, integer)",
   "totem_batimento(text)",
+  // "Chamar atendente" (migração 0163, H25): um chamado aberto por totem, um novo por minuto; o aviso vai aos cargos de
+  // atendimento da unidade do totem. O papel não lê os chamados nem os avisos.
+  "totem_chamado_abrir(text, text)",
   // A conta do app no totem (migração 0124, PR T3b): o QR de uso único, a situação (só o primeiro nome e os pontos, H15) e
   // desconectar (H16). Pelo resumo do token do aparelho, como as de cima.
   "totem_conta_codigo_novo(text, bytea)",

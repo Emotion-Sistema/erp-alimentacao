@@ -76,6 +76,7 @@ export * from "./totem-pedido";
 export * from "./totem-vitrine";
 export * from "./totem-cartao";
 export * from "./totem-conta";
+export * from "./totem-chamado";
 export * from "./totem-repetir";
 export * from "./funcionario-desconto";
 export * from "./loja-pagamento";

@@ -39,6 +39,8 @@ const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
   // A foto (PR A3). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco; escrito no arquivo e na 0066, H217).
   // A batida (A2). O corpo pequeno é lido antes da porta, de propósito (escrito no arquivo e na 0066, H208).
   "rotas-batimento.ts": { rotas: ["batimento"], porta: "registrarBatimentoDoTotem(" },
+  // "Chamar atendente" (PR A5, migração 0163). Sem o cookie do totem, o limite por IP (limitarSemTotem) vem antes da porta (não lê o banco).
+  "rotas-chamado.ts": { rotas: ["chamar"], porta: "exigirTotem(" },
   // Repetir o último pedido (PR T3b parte 2c). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco).
   "rotas-repetir.ts": { rotas: ["contaRepetir"], porta: "exigirTotem(" },
   "rotas-vitrine.ts": { rotas: ["foto"], porta: "exigirTotem(" },

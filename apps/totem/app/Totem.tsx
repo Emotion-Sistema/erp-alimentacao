@@ -340,7 +340,7 @@ export function Totem() {
     chamarAtendente: () => {
       fonte
         .chamarAtendente(tela)
-        .then(() => setJanela("chamar"))
+        .then((r) => setJanela(r === "ja_chamado" ? "jaChamado" : "chamar"))
         .catch(() => setToast("Não conseguimos avisar a equipe. Peça ajuda no caixa."));
     },
     avisar: setToast,

@@ -226,6 +226,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // destino esconderia o alerta dele); o que fazer está no texto.
   "totem.sem_sinal": { icone: "sino", titulo: "Totem sem sinal", comoSai: "mao", destinos: [] },
   "totem.voltou": { icone: "sino", titulo: "Totem voltou", comoSai: "mao", destinos: [] },
+  // "Chamar atendente" do totem (migração 0163, H25): vai aos cargos de atendimento da unidade (atendente e supervisor). Sem tela
+  // de destino: a pessoa vai até o totem; "Resolver" marca o chamado como atendido (quem e quando).
+  "totem.chamado": { icone: "pessoa", titulo: "Totem chamou", comoSai: "mao", destinos: [] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */

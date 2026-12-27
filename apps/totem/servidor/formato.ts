@@ -8,6 +8,7 @@
 import type {
   BatimentoDoTotem,
   CardapioDoTotemNoServidor,
+  ChamadoDoTotem,
   CobrancaDoTotem,
   FilaDaTv,
   ConfirmacaoPedidaNoTotem,
@@ -50,5 +51,7 @@ export type PainelPareadoNaResposta = { nome: string };
 export type FilaDoPainelNaResposta = FilaDaTv;
 /** A batida (rotas-batimento.ts, H207): só quando bater de novo e a hora do servidor; nada interno (nem o totem, nem se gravou). */
 export type BatimentoNaResposta = Pick<BatimentoDoTotem, "proximaEmSegundos"> & ComHora;
+/** "Chamar atendente" (H25, migração 0163; rota própria rotas-chamado.ts): "chamado" ou "ja_chamado" e quando foi. */
+export type ChamadoNaResposta = ChamadoDoTotem & ComHora;
 /** "Repetir o último pedido" (PR T3b parte 2c, rotas-repetir.ts): só produto, nome do cardápio, quantidade e escolha, sem valor. */
 export type RepeticaoNaResposta = UltimoPedidoNoTotem;
