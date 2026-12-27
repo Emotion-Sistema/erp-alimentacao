@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { encerrarELimparAvisos } from "../src/index";
 import { limparOfertasDoClube } from "../src/clube-avisos-envio";
-import { bancoDeTeste, comBancoSoDoTeste } from "./apoio";
+import { bancoDeTeste, comBancoSoDoTeste, contandoLeituras } from "./apoio";
 
 const HISTORIA = 20_000;
 let db: Banco;
@@ -45,14 +45,6 @@ async function montar(banco: Banco) {
   await sql`ANALYZE clube_ofertas_inscricao_fim`.execute(banco);
 }
 
-/** Roda `fazer` numa transação e conta, pelo próprio PostgreSQL, quantas linhas da tabela ela leu. */
-async function contandoLeituras<T>(banco: Banco, tabela: string, fazer: (trx: Banco) => Promise<T>) {
-  return banco.transaction().execute(async (trx) => {
-    const r = await fazer(trx);
-    const lidas = Number((await sql<{ n: string }>`SELECT seq_tup_read + coalesce(idx_tup_fetch, 0) AS n FROM pg_stat_xact_user_tables WHERE relname = ${tabela}`.execute(trx)).rows[0]!.n);
-    return { r, lidas };
-  });
-}
 const estado = async (banco: Banco, tabela: string) =>
   (await sql<{ id: string; motivo: string | null; limpa: boolean }>`
     SELECT i.id::text, f.motivo, i.limpa_em IS NOT NULL AS limpa FROM ${sql.table(tabela)} i LEFT JOIN ${sql.table(`${tabela}_fim`)} f ON f.inscricao_id = i.id WHERE i.id > ${HISTORIA} ORDER BY i.id`.execute(banco)).rows;
@@ -61,7 +53,7 @@ it("encerra e limpa só o que falta, sem reler as inscrições já limpas", { ti
   comBancoSoDoTeste(db, "limpeza", async (banco) => {
     await montar(banco);
 
-    const loja = await contandoLeituras(banco, "loja_aviso_inscricao", (trx) => encerrarELimparAvisos(trx));
+    const loja = await contandoLeituras(banco, ["loja_aviso_inscricao"], (trx) => encerrarELimparAvisos(trx));
     expect(loja.r).toEqual({ encerradas: 1, limpas: 2 });
     expect(await estado(banco, "loja_aviso_inscricao")).toEqual([
       { id: "100001", motivo: "link_vencido", limpa: true },
@@ -69,7 +61,7 @@ it("encerra e limpa só o que falta, sem reler as inscrições já limpas", { ti
       { id: "100003", motivo: "cliente", limpa: true },
     ]);
 
-    const clube = await contandoLeituras(banco, "clube_ofertas_inscricao", (trx) => limparOfertasDoClube(trx));
+    const clube = await contandoLeituras(banco, ["clube_ofertas_inscricao"], (trx) => limparOfertasDoClube(trx));
     expect(clube.r).toEqual({ encerradas: 2, canceladas: 0, limpas: 3 });
     expect(await estado(banco, "clube_ofertas_inscricao")).toEqual([
       { id: "100001", motivo: "saiu_da_conta", limpa: true },
@@ -78,6 +70,7 @@ it("encerra e limpa só o que falta, sem reler as inscrições já limpas", { ti
     ]);
 
     // As já limpas não são relidas (sem o filtro, cada volta lia as 20 mil).
-    expect(loja.lidas).toBeLessThan(100);
-    expect(clube.lidas).toBeLessThan(100);
+    const soma = ({ seq, idx }: { seq: number; idx: number }) => seq + idx;
+    expect(soma(loja.lidas.loja_aviso_inscricao!)).toBeLessThan(100);
+    expect(soma(clube.lidas.clube_ofertas_inscricao!)).toBeLessThan(100);
   }));
