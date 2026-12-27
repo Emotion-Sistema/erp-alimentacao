@@ -697,6 +697,10 @@ export const TABELAS_DO_TOTEM = {
     "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
     "ficha_versao", "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente",
     "ingrediente_alergenico", "ingrediente_conversao", "loja_online_config",
+    // As fotos do cardápio e do descanso (PR A3, H215): a MESMA visão estreita da loja online (migração 0096), a foto ativa de um
+    // produto que o site mostra, só com a versão, o tamanho e o arquivo. Nunca a tabela produto_foto inteira (quem enviou,
+    // quando, as fotos inativas); dela o totem continua só com o id, o produto e se está ativa.
+    "loja_foto",
     // O simulador do Pix (só homologação e testes; nunca na produção, conferir-sem-simulador.sh): o "Cancelar" pergunta ao banco
     // simulado se já foi pago (H42). São só os Pix de mentira.
     "pix_simulador_pagamento", "producao_ticket",
@@ -834,6 +838,10 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "hoje_na_loja()",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
   "turno_em(integer, timestamp with time zone)",
+  // A visão loja_foto (PR A3, H215) lê a site_produto_publico, que monta o endereço de cada produto com esta função; o PostgreSQL
+  // confere a permissão das FUNÇÕES de uma visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER),
+  // como na loja.
+  "site_slug(text)",
 ];
 
 /** O SQL das permissões do papel do totem (o papeis.ts aplica a cada implantação; os testes também). */

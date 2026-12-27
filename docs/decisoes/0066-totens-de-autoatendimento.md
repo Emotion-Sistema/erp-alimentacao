@@ -1144,6 +1144,85 @@ Revisão do PR 633 (26/12/2026), com as correções feitas no mesmo PR:
 - **L7:** as regras CHECK novas entram com NOT VALID e são conferidas logo depois, com VALIDATE.
 - **L8:** no cartão, o texto do limite de pedidos abertos por totem não fala em Pix.
 
+## Adendo (26/12/2026): PR A3, a vitrine com dados reais: fotos, cozinha cheia e atalhos do almoço (H210 a H219, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-vitrine-real`, **sem migração** (a permissão nova do papel do totem entra pelo
+`papeis-regras.ts`, que o `papeis.ts` aplica a cada implantação). Regra nova em `packages/dominio/src/totem-vitrine.ts`; a rota
+da foto em `apps/totem/servidor/rotas-vitrine.ts` (`GET /api/totem/foto/<produto>?v=<versão>`); na fonte real
+(`apps/totem/fonte/servidor.ts`) só o corpo de `situacao`, `descanso`, `cardapio` e `revisar` mudou (a tradução fica em
+`fonte/vitrine.ts`). O cardápio do totem (`cardapioDoTotem`) passa a levar o campo `vitrine`: as versões das fotos, a cozinha
+cheia, os pratos de preparo longo, os atalhos do almoço e as fotos do descanso. A conta da cozinha cheia do aviso do cardápio
+saiu do meio do `cardapioOnline` para a função `cozinhaCheiaAgora` (loja-online.ts), que o aviso do cardápio da loja online e o
+totem chamam (a revisão e o "Pagar" da loja online continuam com a conferência deles, que recusa o pedido do delivery).
+
+Hipóteses (para o "ok" do responsável):
+- **H210** **Cozinha cheia no totem é a MESMA da loja online**: a faixa de horário de agora já tem o limite de pedidos do delivery
+  (Configurações, Loja online, "limite por faixa"). Conta **só os pedidos do delivery** na faixa (os do atendente e da loja
+  online, menos os cancelados e os Pix vencidos); os do salão, do caixa e do próprio totem (canal loja) **não contam**. Sem limite
+  configurado, nunca cheia. No totem ela só avisa (a faixa "Cozinha
+  cheia agora" e o selo "Demora mais agora"); o totem **continua vendendo** (a loja física não tem esse limite). Um teste confere
+  que o totem e a loja dizem o mesmo no mesmo estado (livre, cheia, e com pedido cancelado).
+- **H211** **A foto do totem é a mesma da loja online e do site**: a foto ativa de um produto ativo de categoria ativa (a visão
+  `loja_foto`, migração 0096), e só de produto marcado "vende no totem". Produto sem foto mostra o símbolo da casa (como hoje).
+  Foto trocada, tirada ou produto tirado do totem some da tela em até 5 s.
+- **H212** **"Demora mais agora"** aparece só com a cozinha cheia, nos produtos com **tempo de preparo de 15 minutos ou mais** no
+  cadastro. O tempo em número não sai do servidor (só a lista dos ids).
+- **H213** **Atalhos do almoço**: só aparecem se houver uma categoria com "prato do dia" ou "almoço" no nome (sem ligar para acento
+  e maiúscula) com produto **à venda agora** (o horário da categoria decide o turno, RC-09); senão, nenhum. No máximo **2**, na
+  ordem do cardápio; no cartão, o nome do produto em cima e o nome da categoria embaixo.
+- **H214** **Fotos do descanso**: o cadastro não tem "destaque por turno" que o totem leia (os destaques do site ficam no painel do
+  site, fora do papel do totem). Até haver, o descanso mostra os produtos **à venda agora que têm foto**, na ordem do cardápio, no
+  máximo **8** (o turno sai sozinho do horário das categorias). Sem nenhum com foto, o descanso fica só com o título e a marca.
+- **H215** **Permissão mínima**: o papel `erp_totem` ganha só a leitura da visão `loja_foto` (versão, tamanho e arquivo da foto
+  ativa) e a execução de `site_slug` (a visão a usa; só troca letras de um texto), como o `erp_loja`. Da tabela `produto_foto`
+  continua só com o id, o produto e se está ativa (nada do arquivo inativo, de quem enviou ou de quando). Testado no papel de verdade.
+- **H216** **O tipo do conteúdo é conferido nos bytes**: só sai como `image/webp` o arquivo que é WebP de verdade; outro formato
+  responde 404 e fica no registro do servidor (o envio pela gestão já refaz tudo em WebP: isto é a segunda barreira).
+- **H217** **Limites e cache da rota da foto** (em memória, no arquivo dela): 600 por minuto por aparelho (a primeira abertura do
+  cardápio pede todas as fotos de uma vez), 12.000 somando todos os totens, e 60 por minuto por IP sem o cookie do totem (antes de
+  ler o banco; é o MESMO limite das outras rotas do aparelho, `limitarSemTotem` de rotas.ts, somando todas: a exceção escrita à
+  regra "o aparelho primeiro"). Com o cookie, a rota começa por `exigirTotem` como as outras, antes até de conferir o id. Com a versão no endereço o aparelho guarda a foto para sempre
+  (`private, immutable`); versão errada ou faltando leva à certa (308).
+- **H218** Antes da primeira previsão do servidor (a fonte real só sabe a faixa de tempo depois de revisar um pedido), a faixa da
+  cozinha cheia diz "os pedidos estão levando mais tempo", sem número (antes ficava "pedidos levando " com o número vazio).
+- **H219** A foto de cada linha de "Seu pedido" é a do cardápio que a tela já tem (o servidor já manda o produto de cada linha);
+  nenhum campo novo na revisão.
+## Adendo (26/12/2026): a rota da batida do totem (H205 a H209, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-batimento-rota`, sem migração (checklist da revisão do PR 440, B2). A batida do PR T1b agora chega
+ao servidor: o relógio do app (`apps/totem/fonte/batimento.ts`, a cada 30 s, só com a fonte de verdade) chama, pela fonte real,
+`POST /api/totem/batimento` (`apps/totem/servidor/rotas-batimento.ts`), que confere a origem, lê um corpo pequeno e chama
+`registrarBatimentoDoTotem` (começa por `exigirTotem`; grava pela função `totem_batimento` do papel `erp_totem`, uma vez a cada
+20 s, H50). O papel do totem não ganhou nada. A "Última conexão" da gestão e o alerta "totem sem sinal" / "voltou" do worker já
+existiam: agora andam com o aparelho de verdade.
+- **H205** **Limite por IP antes do banco** para quem o servidor do totem ainda não conhece (sem cookie, token inventado, totem
+  revogado ou de outra unidade): é o **mesmo limitador** das outras rotas do aparelho para quem não é totem (`semTotem` de
+  `rotas.ts`, exportado como `limitarSemTotem`: **60 por minuto por IP**, somando as rotas, e o fusível dele, **6.000 por minuto**,
+  somando todos os IPs; revisão de outro PR do totem). Passou disso, a resposta é "muitos toques" (429) sem tocar no banco nem na
+  auditoria.
+- **H206** **O totem de verdade não conta no IP nem no fusível de quem não é totem** depois da primeira batida aceita (todos os
+  totens saem pelo mesmo IP da loja, e do wi-fi dos clientes: uma enxurrada de batidas falsas, de um IP ou de muitos, não pode deixar
+  o totem de verdade "sem sinal"; revisão do batimento, B1). Ele continua conferido no banco a **cada** batida (a revogação vale na
+  hora; o recusado, 401 ou 403, deixa de ser conhecido e volta a contar no IP) e tem os limites **só dele**, em
+  `rotas-batimento.ts`: **6 por minuto por totem** (ele bate 2; a folga é para a tela que recarrega) e um fusível **só dos
+  conhecidos** (6.000 por minuto), que nenhum estranho gasta (só um token aceito pelo banco vira conhecido). Quem é "conhecido" fica
+  só na memória do servidor do totem (até **1.000** totens; passou disso, o mais antigo é esquecido e volta a contar no IP).
+  **Risco que fica (revisão, L2):** depois de **reiniciar o servidor do totem**, nenhum totem é conhecido até a primeira batida aceita.
+  Nesse intervalo, um cliente no wi-fi da loja que mande muitas chamadas sem ser totem gasta o limite do IP (o mesmo das outras rotas)
+  e pode impedir os totens de voltarem a ser conhecidos enquanto durar a enxurrada (a loja vê "sem sinal" depois de 3 minutos); uma
+  enxurrada de muitos IPs pode fazer o mesmo pelo fusível. Não há cota à parte para o token no formato do aparelho (o limite dos
+  desconhecidos é o comum, por decisão da revisão; o formato é fácil de imitar). Nada é cobrado, gravado errado ou liberado: o efeito é
+  o alerta falso, até a enxurrada parar.
+- **H207** **Resposta sem nada interno**: só `{ proximaEmSegundos, agora }` (nem o número do totem, nem se gravou, nem a hora da
+  última conexão). Totem não pareado ou revogado: **401** com "Este aparelho não está pareado como totem."; de outra unidade:
+  **403**; limite: **429**; banco fora do ar: **409** com a frase de fora do ar. Sem cache e fora da busca, como as outras rotas.
+- **H208** **Corpo de até 256 bytes** (`{}` ou `{ "estado": {...} }`). O estado do papel, da impressora e da maquininha continua
+  **ignorado** (H53); a fonte só o manda quando houver aparelho (hoje manda `{}`). Corpo maior ou JSON quebrado: 400. **De
+  propósito, o corpo é lido ANTES do banco** (antes de `registrarBatimentoDoTotem`, que confere o aparelho), depois dos limites: é
+  pequeno, e o corpo grande ou quebrado não chega ao banco nem à auditoria. É a exceção registrada no `telas.teste.ts`
+  (`EXCECOES_DA_PORTA`, com `permitidoAntes: /corpoJson\(/`: só a leitura do corpo pode vir antes; a porta, nada de banco antes
+  dela e a origem antes dela continuam conferidos) e escrita no arquivo da rota.
+- **H209** O **aparelho recusado** (401/403) espaça a batida junto com as outras perguntas da fonte real: **uma pergunta por minuto**
+  (a mesma espera que já valia para o cardápio e o pagamento), para não encher a auditoria; reconhecido de novo, volta na batida
+  seguinte.
 ## Adendo (27/12/2026): PR T5-2b, ligar a maquininha de cada totem pela gestão (H291 a H295, HIPÓTESES para o "ok")
 Construído na branch `feat/totem-maquininha-gestao`, sem migração (as tabelas são as da 0161). Em **Configurações → Totens**, logo
 abaixo dos totens, entrou o bloco **"Maquininhas dos totens"**: para cada totem pareado, a maquininha ligada agora, quem ligou e quando,
