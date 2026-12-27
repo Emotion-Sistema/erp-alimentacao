@@ -5,8 +5,9 @@
  *
  * Já vêm do servidor: as fotos, os atalhos do almoço e a cozinha cheia (PR A3), a batida (A2), "Chamar atendente" (0163), a conta
  * do app e o "Repetir o último pedido" (T3b), o "Combina com" (A4, H280 a H285: os mais pedidos juntos, só do que está à venda,
- * nunca sobremesa; só ids) e a última cobrança do totem (`/ultima`, só Pix; H275 a H279). O que ainda não vem: o comprovante (nota
- * e acompanhar: a tela final não mostra QR nenhum, H200), os ingredientes para tirar e o cartão (T5-2c; `formasDePagar` só Pix).
+ * nunca sobremesa; só ids), a última cobrança do totem (`/ultima`, de todas as formas, com o bloqueio do cartão; H275 a H279 e
+ * H298) e o cartão na maquininha (T5-2c, H297 a H304; "cartao" em `formasDePagar` só com a maquininha e o provedor). O que ainda
+ * não vem: o comprovante (nota e acompanhar: a tela final não mostra QR nenhum, H200) e os ingredientes para tirar.
  * A mesa ou a bancada do Comer aqui (H90 a H97) entra com o PR do banco (H94): até lá, esta fonte diz que a unidade não tem
  * onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
  */

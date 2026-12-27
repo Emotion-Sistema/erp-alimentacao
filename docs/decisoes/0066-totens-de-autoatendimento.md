@@ -1685,6 +1685,10 @@ Rotas novas em `apps/totem/servidor/rotas-cartao.ts` (com os limites dela): `POS
 `GET /api/totem/cartao/[id]` e `POST /api/totem/cartao/[id]/cancelar`. Telas: `app/telas/Cartao.tsx` (1080 x 1920). Na fonte de
 exemplo: `?simular=cartao`, `cartaorecusa`, `cartaoincerto` e `cartaosegura`.
 
+Este adendo atualiza a H204 (o `formasDePagar` passa a ter "cartao" quando a maquininha e o provedor existem) e a H275 (a
+última cobrança passa a ser de todas as formas). Na homologação, o cartão só aparece com `ERP_CARTAO_PRESENCIAL_PROVEDOR=simulador`
+na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define).
+
 **Revisão do PR 660 (corrigido no mesmo PR):**
 - **B1:** o "Pagar com cartão" com a resposta perdida e pago na maquininha não é esquecido. A chave acha a cobrança (agora com a
   forma, o modo e o vencimento), o cancelar recebe 409, e a cobrança paga vira a do aparelho antes de a chave sair: a porta mostra
