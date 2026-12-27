@@ -1546,3 +1546,43 @@ Por ora, o segredo do aviso já não vai para o totem (H258).
 
 O que fica para o responsável: o "ok" nas H250 a H262; as respostas por escrito do Mercado Pago, que confirmam ou corrigem as
 hipóteses (perguntas 3, 4, 6, 7, 9, 10 e 11 da mensagem pronta); a credencial e o segredo **no cofre**, só quando for ligar.
+
+## Adendo (27/12/2026): PR T5-2c, o cartão na tela do totem (H297 a H304, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-cartao-na-tela`, sem migração, só com o **simulador** da maquininha. O motor é o da T5-2a; a
+ligação da maquininha, a da T5-2b; o adaptador real, o do PR 630.
+
+**Pré-requisito (revisão do PR 645):** a última cobrança do totem (`/api/totem/ultima`) agora considera **todas as formas**. A
+resposta diz a forma (`pix` ou `cartao`) e, para o cartão ainda na maquininha, a frase do bloqueio. A fonte retoma o cartão pelas
+rotas DELE (nunca pelas do Pix), fica pendente e não gera Pix nem outra cobrança. A situação e o cancelar do Pix só aceitam
+cobrança do Pix; as do cartão, só do cartão (L2).
+
+- **H297** (caminho 2 da "Decisão a tomar antes do T5-2c", como hipótese até o responsável escolher): **o servidor do totem NUNCA
+  tem a credencial da Mercado Pago.** Ele só monta o simulador (que passa pelo banco, sem credencial). Com
+  `ERP_CARTAO_PRESENCIAL_PROVEDOR=mercado_pago_point`, o totem fica sem cartão (só o Pix) e nada do adaptador real é montado nele.
+  Com `ERP_MP_POINT_TOKEN` ou `ERP_MP_POINT_SEGREDO_AVISO` no ambiente dele, o servidor do totem **não sobe**. O trajeto em que
+  um processo nosso que já tem a credencial (o worker ou a gestão) cria, consulta e cancela a ordem fica para a **parte seguinte**
+  (T5-2c parte 2, o trajeto), com a espera medida. Não se presume credencial restrita da Mercado Pago (pergunta 11).
+- **H298** O cartão na maquininha (criando ou aguardando) **bloqueia**: o servidor recusa o Pix do mesmo totem ("Há um pagamento
+  no cartão em andamento neste totem: termine na maquininha ou chame o atendente."), e a porta única do Pagar (`porta-do-pagar.ts`)
+  nunca cancela um cartão na maquininha: ela bloqueia, e a tela tenta de novo sozinha a cada 5 s. Só o botão da tela do cartão
+  cancela, e a maquininha diz se valeu. O cartão **incerto** (sem confirmação) não bloqueia: ele nunca libera, e se a maquininha
+  cobrar, o valor volta sozinho (T5-2a, item 6).
+- **H299** "Cartão" aparece no Pagar só com a maquininha ligada a ESTE totem e o provedor no servidor (o cardápio diz,
+  `loja.cartao`). Sem isso, "Em breve" (H10).
+- **H300** O aparelho guarda a forma da cobrança na tela (`forma: "cartao"`; sem ela, o Pix, como os aparelhos de antes). Uma
+  forma que ele não conhece conta como armazenamento apagado: pergunta ao servidor.
+- **H301** O "Pagar" sem resposta (achado pela chave) volta com a forma, e o cartão é cancelado perguntando à maquininha.
+- **H302** O reinício com o cartão na maquininha volta para a tela do cartão; o aprovado enquanto o totem estava fora mostra a senha.
+- **H303** As frases da tela, no lado seguro: "Aproxime ou insira o cartão na maquininha ao lado"; recusado, cancelado, vencido ou
+  não mandado: "Nada foi cobrado." (o provedor disse); **sem confirmação: nunca "nada foi cobrado" nem a senha**: "Se o valor for
+  cobrado, ele volta sozinho. Chame o atendente para conferir." Daí não se passa por "Pedido cancelado" (que diz "nada foi
+  cobrado"): o "Voltar ao início" vai direto.
+- **H304** A tela do cartão não volta sozinha por inatividade (quem está ali pode estar pagando na maquininha); ela acaba no prazo
+  da maquininha (3 min, H245). O mesmo total visto do Pix vale para o cartão: as duas formas passam pelo mesmo Pagar da tela
+  (`app/partes/pix.ts`) e pelo mesmo caminho da fonte (`pagarPelaPorta`, em `fonte/servidor.ts`).
+
+Rotas novas em `apps/totem/servidor/rotas-cartao.ts` (com os limites dela): `POST /api/totem/cartao/pagar`,
+`GET /api/totem/cartao/[id]` e `POST /api/totem/cartao/[id]/cancelar`. Telas: `app/telas/Cartao.tsx` (1080 x 1920). Na fonte de
+exemplo: `?simular=cartao`, `cartaorecusa`, `cartaoincerto` e `cartaosegura`.
+
+O que fica para o responsável: o "ok" nas H297 a H304 e a escolha do caminho da credencial (a H297 segue o caminho 2 até lá).
