@@ -35,9 +35,16 @@ do histórico".
   - a fila sem o índice: 100.002 pelo índice, o teste caiu;
   - a fila sem o índice e sem a ordem: 200.002 sequenciais, o teste caiu.
 
-## O que ficou pendente
-- Achado à parte, já na main: `senha-do-dia.teste.ts`, "passado o teto do dia...", cai quando o arquivo roda entre
+## Segundo achado, corrigido no mesmo PR (derrubou o CI dele)
+- O teste `senha-do-dia.teste.ts`, "passado o teto do dia...", estava falho na main e caía quando o arquivo rodava entre
   00h00 e 00h30 UTC (21h00 e 21h30 em São Paulo).
-  - O fuso que marca 00h30 não cai no "dia seguinte ao do UTC" nesse intervalo.
-  - O dia escolhido é o mesmo que o teste anterior (23h59) já usou, e o resultado é `duplicate key ... pedido_senha_dia_pkey`.
-  - Aconteceu aqui às 00h01 UTC de 27/12. Ficou para o coordenador decidir.
+  - O fuso "00h30 a leste" ficava a poucos minutos do UTC, e o dia era o MESMO que o teste das 23h59 acabara de usar. O
+    resultado era `duplicate key ... pedido_senha_dia_pkey`.
+  - Caiu aqui às 00h01 UTC de 27/12 e no CI do PR 635 (parte 1 de 3) logo depois da meia-noite UTC.
+- Correção: `fusoParaMarcar(..., "leste, no dia seguinte ao do UTC")` soma 24 h quando o dia não viraria. O PostgreSQL
+  aceita fuso POSIX acima de 24 h.
+  - Conferido no psql para 7 horários do UTC (00h00 a 23h59): sempre dá 00h30 do dia seguinte.
+- Prova com o horário deslocado para 04h00, às 00h37 UTC: a regra antiga caiu com a chave repetida; a nova passou.
+
+## O que ficou pendente
+Nada.
