@@ -203,7 +203,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Totens de autoatendimento (migração 0118, decisão 0066, PR T1a): a gestão cadastra o totem, gera e encerra os códigos
     -- de pareamento e revoga, só nas colunas dela (o código sem a hora: o banco põe a hora e o prazo); nunca lê o sal, o
     -- resumo do código nem o do token do aparelho, nem as tentativas de pareamento (só as funções do banco, chamadas pelo
-    -- papel do totem, gravam o pareamento). O worker não lê nenhuma delas: a vigia do sinal (PR T1b) é uma função do banco.
+    -- papel do totem, gravam o pareamento). O worker não lê nenhuma delas (a vigia do sinal, PR T1b, é uma função do banco),
+    -- menos o número e o nome do totem, desde a 0167 (o texto do aviso do Pix pago sem confirmação; decisão 0066, H270 a H274).
     REVOKE ALL ON totem, totem_codigo, totem_tentativa FROM erp_app, erp_worker;
     GRANT SELECT (id, unidade_id, nome, criado_em, criado_por, pareado_em, pareado_por, revogado_em, revogado_por),
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
@@ -227,8 +228,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- O Pix do totem pago e ainda sem confirmação (migração 0167, decisão 0066, H270 a H274): a gestão (o aviso autenticado do
     -- provedor) e o worker (a conferência) gravam o fato "o provedor disse pago"; só o worker marca o aviso à equipe (a vigia).
     REVOKE ALL ON totem_pago_visto FROM erp_app, erp_worker;
-    GRANT SELECT, INSERT (loja_pagamento_id, origem) ON totem_pago_visto TO erp_app;
-    GRANT SELECT, INSERT (loja_pagamento_id, origem), UPDATE (aviso_id) ON totem_pago_visto TO erp_worker;
+    GRANT SELECT, INSERT (loja_pagamento_id, pago_em, origem) ON totem_pago_visto TO erp_app;
+    GRANT SELECT, INSERT (loja_pagamento_id, pago_em, origem), UPDATE (aviso_id) ON totem_pago_visto TO erp_worker;
     -- O texto do aviso traz o nome do totem: o worker lê só o número e o nome (nunca o token, o pareamento ou os códigos).
     GRANT SELECT (id, nome) ON totem TO erp_worker;
     -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho da confirmação do totem grava (SECURITY DEFINER); a

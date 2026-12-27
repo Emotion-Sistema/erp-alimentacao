@@ -283,11 +283,11 @@ export const RESOLVIDO_EM = sql`(CASE
  */
 export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 'totem.sem_sinal'
   THEN (SELECT e.fim_em FROM totem_sem_sinal e WHERE e.id::text = a.dados->>'episodio')
-  -- O Pix do totem pago e ainda sem confirmação (decisão 0066, H273): resolvido quando a cobrança sai de aberta (confirmada, ou
-  -- para devolver), na hora em que ela foi encerrada.
+  -- O Pix do totem pago e ainda sem confirmação (decisão 0066, H273): resolvido quando a cobrança fica paga ou vai para devolver,
+  -- na hora em que ela foi encerrada. Cancelar ou vencer NÃO resolve: o dinheiro pode estar pago e sem confirmação.
   WHEN a.tipo = 'totem.pago_sem_confirmacao'
   THEN (SELECT coalesce(lp.encerrado_em, a.criado_em) FROM loja_pagamento lp
-        WHERE lp.id = (a.dados->>'lojaPagamentoId')::int AND lp.estado NOT IN ('criando', 'aguardando')) END)`;
+        WHERE lp.id = (a.dados->>'lojaPagamentoId')::int AND lp.estado IN ('pago', 'estorno_pendente', 'estornado')) END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins

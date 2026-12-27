@@ -292,10 +292,19 @@ repetir({
   fazer: async () => {
     const r = await conferirPagamentosOnline(db, pix.provedor, { cartao: cartao.provedor, parar });
     if (r.pagos + r.expirados + r.falhas > 0) log("info", "conferência dos pagamentos online", r);
-    // O Pix do totem que o banco disse pago e o sistema ainda não confirmou (decisão 0066, H270 a H274): a equipe é avisada,
-    // uma vez por cobrança. Só aviso: nada é liberado nem confirmado por aqui.
+  },
+});
+
+// O Pix do totem que o banco disse pago e o sistema ainda não confirmou (decisão 0066, H270 a H274): a equipe é avisada, uma vez
+// por cobrança. Num temporizador PRÓPRIO, a cada 30 s: a conferência acima pode ficar presa numa confirmação travada, e é
+// justamente aí que o aviso precisa sair. Só aviso: nada é liberado nem confirmado por aqui.
+repetir({
+  aCadaMs: 30_000,
+  aoSubir: false,
+  aoFalhar: "falha no aviso do Pix do totem pago sem confirmação",
+  fazer: async () => {
     const p = await avisarPagoSemConfirmacaoNoTotem(db);
-    if (p.avisos > 0) log("aviso", "Pix do totem pago e sem confirmação: equipe avisada", p);
+    if (p.avisos + p.falhas > 0) log(p.falhas > 0 ? "erro" : "aviso", "Pix do totem pago e sem confirmação: equipe avisada", p);
   },
 });
 

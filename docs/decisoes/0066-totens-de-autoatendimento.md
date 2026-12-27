@@ -310,7 +310,8 @@ reservadas para os outros PRs do totem. O que entrou:
   totem (cerca de 2.900 por dia por totem) sem nenhum fato a contar. O que é fato fica para sempre: cada episódio "sem sinal"
   (`totem_sem_sinal`: o último sinal, quando a vigia viu, quando e como acabou; só é encerrado, uma vez; nada se apaga) e os
   alertas (`aviso`, só de inserção).
-- **Vigia do worker**: a cada minuto, só pela função `totem_sinal_vigiar` (o worker não lê nenhuma tabela do totem). Um
+- **Vigia do worker**: a cada minuto, só pela função `totem_sinal_vigiar` (o worker não lê nenhuma tabela do totem; desde a 0167,
+  só o número e o nome do totem, para o aviso do Pix pago sem confirmação, adendo H270 a H274). Um
   episódio aberto por totem (índice único): duas vigias juntas não mandam dois alertas. O alerta nasce na mesma transação do
   episódio. A batida depois do começo do episódio o encerra como "voltou", com o aviso; o totem revogado com episódio aberto
   tem o episódio encerrado como "revogado", sem aviso.
@@ -1074,8 +1075,6 @@ pessoa numa TV da loja é dado pessoal exposto a quem passa; por isso só com o 
   tem nome, sem olhar a escolha: os nomes de quem não marcou o sim voltariam para a TV (LGPD). Se precisar desfazer algo
   depois deste PR, corrija para a frente; voltar a versão no ar para uma anterior a ele não deve ser feito (skill `publicar`).
 - Na anonimização (0137) o nome vira "Cliente" e o sim fica como estava; o pedido anonimizado já terminou e não aparece na TV.
-
-
 
 ## Adendo (26/12/2026): o Pix do totem pago e ainda sem confirmação (H270 a H274, HIPÓTESES para o "ok")
 Item 2 da lista "Para o T3a, da faxina". Construído na branch `feat/totem-aviso-pago-sem-confirmacao` (migração **0167**), pelas regras
