@@ -37,6 +37,7 @@ import {
   type SituacaoPresencial,
 } from "./cartao-presencial-provedor";
 import type { AvisoRecebido, DevolucaoDoProvedor } from "./pix-provedor";
+import { maquininhaNormalizada } from "./totem-maquininha-comum";
 
 export const NOME_DO_MERCADO_PAGO_POINT = "mercado_pago_point";
 /** O endereço da API (documentação: "POST https://api.mercadopago.com/v1/orders"). Só os testes trocam, pelo construtor. */
@@ -61,6 +62,13 @@ const ID_DA_MP = /^[A-Za-z0-9]{1,64}$/;
  * É assim que se grava, que se procura, que se compara e que vira o número do pagamento. A assinatura do aviso usa a forma em
  * minúsculas (manifestoDoAvisoMp), como manda a documentação. Nulo: não tem o formato do número da ordem.
  */
+/**
+ * O mesmo terminal? (H261 com a H291 da T5-2b): os dois lados passam pela MESMA normalização com que a gestão guarda o número
+ * da maquininha (`maquininhaNormalizada`: sem espaços nas pontas e em maiúsculas). Assim, o terminal que a Mercado Pago devolver
+ * com outra caixa não vira "ordem_de_outro_terminal".
+ */
+export const mesmoTerminalMp = (daMp: unknown, nosso: string) => typeof daMp === "string" && maquininhaNormalizada(daMp) === maquininhaNormalizada(nosso);
+
 export function numeroDaOrdemMp(x: unknown): string | null {
   if (typeof x !== "string") return null;
   const n = x.toUpperCase();
@@ -196,7 +204,7 @@ function conferirIdentidade(o: Ordem, c: CobrancaGuardada, orderId: string | nul
   if (o.external_reference !== c.referencia) throw new ErroDoMercadoPago(200, "ordem_de_outra_referencia");
   // O terminal vem nas respostas de criar, obter e cancelar (exemplos da documentação). Se vier, tem de ser o nosso.
   const terminal = o.config?.point?.terminal_id;
-  if (terminal !== undefined && terminal !== c.terminal) throw new ErroDoMercadoPago(200, "ordem_de_outro_terminal");
+  if (terminal !== undefined && !mesmoTerminalMp(terminal, c.terminal)) throw new ErroDoMercadoPago(200, "ordem_de_outro_terminal");
 }
 
 /**
@@ -528,7 +536,7 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
       // é; se a referência, o terminal e o valor fecham com uma cobrança nossa ainda sem número, o número fica gravado.
       const o = await this.obterOrdem(a.orderId);
       const nossa = typeof o?.external_reference === "string" ? await cobrancaPorReferencia(this.db, o.external_reference) : null;
-      if (!nossa || nossa.order_id !== null || o.config?.point?.terminal_id !== nossa.terminal || valorDoMercadoPago(o.transactions?.payments?.[0]?.amount) !== nossa.valor)
+      if (!nossa || nossa.order_id !== null || !mesmoTerminalMp(o.config?.point?.terminal_id, nossa.terminal) || valorDoMercadoPago(o.transactions?.payments?.[0]?.amount) !== nossa.valor)
         return { autentico: true, cobrancas: [], devolucoes: [] };
       conferirIdentidade(o, nossa, null);
       const gravada = await gravarOrdem(this.db, nossa.referencia, o.id);

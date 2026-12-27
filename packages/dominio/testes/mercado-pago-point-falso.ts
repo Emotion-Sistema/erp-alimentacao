@@ -76,6 +76,8 @@ export class MercadoPagoPointFalso {
    * documentação mostra maiúsculas), e a busca pelo número não diferencia maiúsculas.
    */
   idsEmMinusculas = false;
+  /** SUPOSIÇÃO DO FALSO, para testar a comparação do terminal (H261 com a H291): o `terminal_id` sai em minúsculas nas respostas. */
+  terminalEmMinusculas = false;
   private comoSai = (id: string) => (this.idsEmMinusculas ? id.toLowerCase() : id);
   /** Atraso de cada resposta (ms), para duas chamadas ao mesmo tempo se encontrarem (423). */
   atrasoMs = 5;
@@ -205,7 +207,7 @@ export class MercadoPagoPointFalso {
       status_detail: o.status_detail,
       created_date: o.created_date,
       last_updated_date: o.last_updated_date,
-      config: { point: { terminal_id: o.terminal_id } },
+      config: { point: { terminal_id: this.terminalEmMinusculas ? o.terminal_id.toLowerCase() : o.terminal_id } },
       transactions: { payments: [pagamento], ...(o.refunds.length ? { refunds: o.refunds.map((r) => ({ ...r })) } : {}) },
     };
   }

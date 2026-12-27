@@ -44,3 +44,9 @@
   - L11: o texto da janela da H256 foi corrigido (até alguns segundos; inofensivo);
   - L12: a citação "via API, activity, or terminal" foi conferida na página "Situações" em 27/12, com o link.
   - Sabotagens de L9 e L10, todas vermelhas.
+- 27/12: o CI do 630 caiu depois do merge da main. O PR 656 (T5-2b, H291) passou a guardar o número da maquininha em maiúsculas,
+  e o teste de ponta a ponta sorteava o serial com minúsculas. A causa foi corrigida em três pontos:
+  - o teste passa o terminal pela mesma `maquininhaNormalizada` que a gestão usa, sem maiúsculas escritas à mão;
+  - o adaptador compara o `terminal_id` da Mercado Pago normalizado dos dois lados, com `mesmoTerminalMp` (H261 com a H291). Tem teste
+    com o falso devolvendo o terminal em minúsculas, e a sabotagem ficou vermelha;
+  - só esse teste sorteava o serial; os outros usam números fixos em maiúsculas.

@@ -16,6 +16,7 @@ import {
   ErroDoMercadoPago,
   manifestoDoAvisoMp,
   mercadoPagoPointDoAmbiente,
+  mesmoTerminalMp,
   NOME_DO_MERCADO_PAGO_POINT,
   numeroDaOrdemMp,
   prazoParaMercadoPago,
@@ -346,6 +347,23 @@ describe("o adaptador da Mercado Pago Point", () => {
     } finally {
       mp.idsEmMinusculas = false;
     }
+  });
+
+  it("H261 com a H291: o terminal que a Mercado Pago devolve com outra caixa é o MESMO (a normalização da gestão, dos dois lados)", async () => {
+    mp.terminalEmMinusculas = true;
+    try {
+      const ref = novaReferencia();
+      expect((await iniciar(ref, 1_300)).situacao).toBe("aguardando");
+      expect((await provedor.consultarCobranca(ref))?.situacao).toBe("aguardando");
+      const o = ordemDe(ref);
+      await mp.evento(o, "processed");
+      expect(await provedor.conferirAviso(mp.ultimoAviso(o))).toMatchObject({ autentico: true, cobrancas: [{ referencia: ref, situacao: "aprovado" }] });
+    } finally {
+      mp.terminalEmMinusculas = false;
+    }
+    expect(mesmoTerminalMp("newland_n950__sbx0000002 ", OUTRO_TERMINAL)).toBe(true);
+    expect(mesmoTerminalMp("NEWLAND_N950__SBX0000001", OUTRO_TERMINAL)).toBe(false);
+    expect(mesmoTerminalMp(undefined, OUTRO_TERMINAL)).toBe(false);
   });
 
   it("a ordem que volta tem de ser a NOSSA: outra referência ou outro terminal na resposta é erro, nunca situação", async () => {

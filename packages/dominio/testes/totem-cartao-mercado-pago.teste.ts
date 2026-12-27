@@ -19,6 +19,7 @@ import {
   conferirEstoque,
   hashToken,
   ligarMaquininhaAoTotem,
+  maquininhaNormalizada,
   pagarComCartaoNoTotem,
   parearTotem,
   ProvedorCartaoPresencialMercadoPago,
@@ -94,7 +95,8 @@ beforeEach(async () => {
   const c = await cadastrarTotem(db, gerente, { nome: nome("Totem MP") });
   const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: ip() });
   totem = { ...r.totem, tokenResumo: hashToken(r.token) };
-  terminal = `NEWLAND_N950__E2E${sufixo}${++n}`;
+  // O número como a gestão o guarda (H291): pela MESMA normalização do sistema, nunca escrito à mão.
+  terminal = maquininhaNormalizada(`NEWLAND_N950__E2E${sufixo}${++n}`);
   await ligarMaquininhaAoTotem(app, gerente, mpDaGestao.nome, { totemId: totem.id, terminal });
 });
 afterEach(async () => {
