@@ -57,3 +57,8 @@ Vários PRs precisaram juntar a `main` de novo a cada junção; falhas que parec
 
 ## Skills usadas / skill que valeria criar
 Nenhuma nesta atualização; nenhuma nova a propor.
+
+## Depois (27/12, ~11h UTC): pausa pelo uso semanal
+O responsável avisou 96% do uso semanal e pediu para ir parte por parte. Juntados ainda: 662 (Pix simulado na homologação) e 664 (QR do Acompanhe no totem).
+Pausados sem nada na `main`: 660 (falta B2 resto e B4 da re-revisão), 665 ("Mesa 12", revisão não terminou) e o conserto do fotos-painel (só com FOTOS_TOTEM).
+Detalhes e ordem para retomar no bloco do topo de `00-estado-atual.md`.

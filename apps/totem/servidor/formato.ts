@@ -76,3 +76,8 @@ export type BatimentoNaResposta = Pick<BatimentoDoTotem, "proximaEmSegundos"> & 
 export type ChamadoNaResposta = ChamadoDoTotem & ComHora;
 /** "Repetir o último pedido" (PR T3b parte 2c, rotas-repetir.ts): só produto, nome do cardápio, quantidade e escolha, sem valor. */
 export type RepeticaoNaResposta = UltimoPedidoNoTotem;
+/**
+ * O QR do "Acompanhe" na tela final (rotas-acompanhe.ts, decisão 0076): só a imagem do QR (o link da loja, com o segredo). Nada de
+ * nome, itens, valores ou o pedido. Nulo: sem link agora (a tela não mostra o cartão).
+ */
+export type AcompanheNaResposta = { qrImagem: string | null };

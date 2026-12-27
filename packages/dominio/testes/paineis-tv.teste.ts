@@ -3,7 +3,8 @@
  * como `erp_app` e a TV como `erp_totem` (o app da TV é o do totem). Cobre: o pareamento uma vez só (o mesmo código de novo e
  * cinco TVs ao mesmo tempo com o mesmo código: só uma pareia), quem pode (cada cargo da matriz), a TV revogada (também no meio
  * do caminho), a TV de outra unidade, o token do totem que não abre a TV e o da TV que não abre o totem, os limites do
- * pareamento, as permissões dos papéis e a forma da função `painel_fila` (só cinco colunas). O conteúdo da fila (quem entra,
+ * pareamento, as permissões dos papéis e a forma da função `painel_fila` (só sete colunas: as cinco da senha e, desde a 0162, a
+ * mesa e o número gravado dela). O conteúdo da fila (quem entra,
  * quem sai, a ordem) está em painel-fila.teste.ts. Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
@@ -341,13 +342,13 @@ describe("os papéis e a função da fila", () => {
       expect((await sql<{ ok: boolean }>`SELECT has_table_privilege('erp_totem', ${t}, 'SELECT') AS ok`.execute(db)).rows[0]!.ok, t).toBe(false);
   });
 
-  it("painel_fila devolve só cinco colunas: a senha, a situação, a hora do pronto, o modo e a origem", async () => {
+  it("painel_fila devolve só sete colunas: a senha, a situação, a hora do pronto, o modo, a origem e (0162) a mesa e o número dela", async () => {
     const r = (
       await sql<{ resultado: string; seguranca: boolean; caminho: string[] | null; volatil: string }>`
         SELECT pg_get_function_result(p.oid) AS resultado, p.prosecdef AS seguranca, p.proconfig AS caminho, p.provolatile AS volatil
         FROM pg_proc p WHERE p.oid = 'painel_fila(text)'::regprocedure`.execute(db)
     ).rows[0]!;
-    expect(r.resultado).toBe("TABLE(senha integer, situacao text, pronto_em timestamp with time zone, modo text, origem text)");
+    expect(r.resultado).toBe("TABLE(senha integer, situacao text, pronto_em timestamp with time zone, modo text, origem text, mesa text, mesa_numero integer)");
     expect(r.seguranca).toBe(true);
     expect(r.caminho).toEqual(["search_path=pg_catalog, public, pg_temp"]);
     // Só lê (STABLE): a leitura da TV não grava nada, nem na auditoria.

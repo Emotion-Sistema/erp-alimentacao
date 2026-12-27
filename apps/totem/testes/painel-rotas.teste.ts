@@ -97,15 +97,17 @@ describe("pareamento da TV pela rota", () => {
 });
 
 describe("a fila da TV pela rota", () => {
-  it("a TV pareada lê a fila: só preparando, prontos e a hora; sem cache e fora da busca", async () => {
+  it("a TV pareada lê a fila: só preparando, prontos, as mesas (0162) e a hora; sem cache e fora da busca", async () => {
     const t = await parearPelaRota();
     const r = await api.filaDoPainel(req("fila", { cookie: daTv(t.token) }));
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(r.headers.get("x-robots-tag")).toBe("noindex");
     const f = await dados(r);
-    expect(Object.keys(f).sort()).toEqual(["lidoEm", "preparando", "prontos"]);
+    expect(Object.keys(f).sort()).toEqual(["lidoEm", "mesas", "preparando", "prontos"]);
     for (const c of [...(f.preparando as Record<string, unknown>[]), ...(f.prontos as Record<string, unknown>[])]) expect(Object.keys(c).sort()).toEqual(["modo", "origem", "prontoEm", "senha"]);
+    // A mesa pronta (PR 6): só o número e a hora (o conteúdo é testado em painel-fila.teste.ts).
+    for (const m of f.mesas as Record<string, unknown>[]) expect(Object.keys(m).sort()).toEqual(["mesa", "prontoEm"]);
   });
 
   it("sem cookie, com o cookie do TOTEM, com token inventado e com a TV revogada: 401; de outra unidade: 403", async () => {

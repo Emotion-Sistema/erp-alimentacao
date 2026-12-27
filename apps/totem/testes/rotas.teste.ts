@@ -656,3 +656,57 @@ describe("a montagem ao ligar (instrumentation-node.ts; revisão do PR 639, L3)"
     }
   });
 });
+
+describe("a chave do Acompanhe ao ligar (instrumentation-node.ts; decisão 0076, adendo do totem, H6)", () => {
+  /**
+   * Só a conferência da chave: o resto da partida recebe o que pede, como no teste da montagem (sem banco: nem DATABASE_URL_TOTEM
+   * nem DATABASE_URL, que o CI define; a unidade e o endereço da loja válidos; a espera do estoque no padrão; a montagem real). E
+   * confere a MENSAGEM: outra conferência que falhasse não passa por esta.
+   */
+  it("torta: não sobe, e a mensagem não mostra a chave; faltando (fora dos testes): sobe com o erro registrado; certa: sobe calada", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const mensagens = () => erros.mock.calls.map((c) => String(c[0]));
+    const TORTA = "chave-torta-de-teste-do-totem";
+    try {
+      vi.stubEnv("NEXT_RUNTIME", "nodejs");
+      vi.stubEnv("DATABASE_URL_TOTEM", "");
+      vi.stubEnv("DATABASE_URL", "");
+      vi.stubEnv("ERP_TOTEM_UNIDADE", "1");
+      vi.stubEnv("ENDERECO_DA_LOJA", "https://loja.exemplo.com.br");
+      vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "");
+      vi.stubEnv("NEXT_PUBLIC_TOTEM_FONTE", "servidor");
+      vi.stubEnv("ERP_AMBIENTE", "homologacao");
+      // Torta (não tem 32 bytes em base64): não sobe, e nunca o valor na mensagem.
+      vi.stubEnv("ERP_CHAVE_ACOMPANHE", TORTA);
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(mensagens()).toHaveLength(1);
+      expect(mensagens()[0]).toMatch(/totem: o servidor não sobe\. ERP_CHAVE_ACOMPANHE precisa ter 32 bytes em base64/);
+      expect(mensagens()[0]).not.toContain(TORTA);
+      // Faltando, fora dos testes e do desenvolvimento: sobe (o compose é quem barra), com o erro claro no registro.
+      saidas.length = 0;
+      erros.mockClear();
+      vi.stubEnv("ERP_CHAVE_ACOMPANHE", "");
+      await register();
+      expect(saidas).toEqual([]);
+      expect(mensagens()).toHaveLength(1);
+      expect(mensagens()[0]).toMatch(/totem: ERP_CHAVE_ACOMPANHE vazia: este servidor não dá o link do Acompanhe/);
+      // Certa: sobe sem nada no registro.
+      erros.mockClear();
+      vi.stubEnv("ERP_CHAVE_ACOMPANHE", Buffer.alloc(32, 7).toString("base64"));
+      await register();
+      expect(saidas).toEqual([]);
+      expect(mensagens()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      sair.mockRestore();
+      erros.mockRestore();
+    }
+  });
+});

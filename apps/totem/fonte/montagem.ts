@@ -24,6 +24,7 @@ export function conferirMontagem(env: Record<string, string | undefined> = proce
 
 /**
  * O "Acompanhe pelo celular" deste app (`/acompanhe/<código>`) é só de exemplo (o de verdade é o link da loja, decisão 0076): na
- * montagem real ele responde 404 (revisão do PR 639, L6), até a A7 ligar o Acompanhe real ao QR do totem.
+ * montagem real ele responde 404 (revisão do PR 639, L6). Na montagem real, o QR da tela final leva ao link da loja
+ * (`<loja>/acompanhe/<segredo>`, A7; rotas-acompanhe.ts).
  */
 export const acompanheDeExemploNoAr = (montagem: FonteDaMontagem = fonteDaMontagem()) => montagem !== "servidor";

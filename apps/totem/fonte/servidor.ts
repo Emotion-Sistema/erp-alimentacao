@@ -29,6 +29,7 @@ import {
 } from "./retomada";
 // O formato das respostas: SÓ os tipos, que somem na montagem (nada do servidor vai para o navegador).
 import type {
+  AcompanheNaResposta,
   BatimentoNaResposta,
   CancelamentoNaResposta,
   CardapioNaResposta,
@@ -243,6 +244,8 @@ type FimDoPerdido = "nenhum" | "nada_cobrado" | "sem_confirmacao" | "pago";
 
 /** Sem resposta nesse tempo, conta como sem rede (o "Pagar" espera o banco gerar o Pix: alguns segundos). */
 const ESPERA_DA_RESPOSTA_MS = 20_000;
+/** O QR do "Acompanhe" segura a senha na tela final no máximo isto: passou, a tela sai sem o cartão (decisão 0076, adendo do totem). */
+const ESPERA_DO_ACOMPANHE_MS = 3_000;
 
 /**
  * O servidor não reconhece o aparelho (revogado, sem parear): cada pergunta vira uma recusa registrada (a auditoria não se apaga).
@@ -618,6 +621,27 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     return { ...r, antiga: true };
   }
 
+  /**
+   * O QR do "Acompanhe" do pedido pago (decisão 0076, adendo do totem): o servidor dá a imagem do link da loja, ou nada. Uma vez
+   * por cobrança (guardado nesta página); se demorar mais de 3 s ou falhar, a tela final sai sem o cartão (a senha espera no máximo 3 s).
+   */
+  const acompanhes = new Map<string, Promise<string | null>>();
+  async function comOAcompanhe(cobrancaId: string, r: SituacaoDoPagamento): Promise<SituacaoDoPagamento> {
+    if (r.estado !== "pago" || r.antiga) return r;
+    let qr = acompanhes.get(cobrancaId);
+    if (!qr) {
+      qr = chamar<AcompanheNaResposta>(`pagamento/${encodeURIComponent(cobrancaId)}/acompanhe`).then(
+        (a) => a.qrImagem,
+        () => null,
+      );
+      acompanhes.set(cobrancaId, qr);
+      // Sem resposta, pergunta de novo da próxima vez (o link é sempre o mesmo).
+      void qr.then((x) => x === null && acompanhes.delete(cobrancaId));
+    }
+    const acompanharQr = await Promise.race([qr, new Promise<null>((ok) => setTimeout(() => ok(null), ESPERA_DO_ACOMPANHE_MS))]);
+    return acompanharQr ? { ...r, comprovante: { ...r.comprovante, acompanharQr } } : r;
+  }
+
   async function cardapioDoServidor(): Promise<CardapioNaResposta> {
     if (!ultimoCardapio || !aindaDentroDe(ultimoCardapio.em, 5_000)) ultimoCardapio = { em: agora(), dados: await chamar<CardapioNaResposta>("cardapio") };
     return ultimoCardapio.dados;
@@ -751,7 +775,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 
     async situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento> {
       const s = await perguntar(cobrancaId);
-      return comAntiga(cobrancaId, pagamentoNaTela(s), s);
+      return comOAcompanhe(cobrancaId, comAntiga(cobrancaId, pagamentoNaTela(s), s));
     },
 
     async situacaoDoCartao(cobrancaId: string): Promise<SituacaoDoPagamento> {
@@ -800,7 +824,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       if (s?.estado === "aguardando")
         return s.qrImagem && s.venceEm ? { modo: g.modo, cobranca: { id: g.cobrancaId, valorCentavos: s.valorCentavos ?? 0, venceEm: noRelogioDaqui(s.venceEm), qrImagem: s.qrImagem } } : null;
       if (tela.estado !== "pago" && tela.estado !== "devolvido") return null;
-      if (!antiga) return { modo: g.modo, fim: tela };
+      // O QR do "Acompanhe" (A7) só da cobrança do Pix; a do cartão volta como está.
+      if (!antiga) return { modo: g.modo, fim: (s ? await comOAcompanhe(g.cobrancaId, tela) : tela) as FimDaCobranca };
       // Quem pagou já foi: não mostra no descanso, mas não esquece (o próximo Pagar avisa antes de gerar outra).
       avisarNaPorta = g;
       return null;

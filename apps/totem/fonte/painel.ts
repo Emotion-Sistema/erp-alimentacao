@@ -63,12 +63,25 @@ export type SenhaNoPainel = {
   origem: OrigemDaSenha;
 };
 
+/**
+ * Uma mesa pronta (plano da senha, PR 6; S2 e D5; decisão 0077, H10 a H14): o pedido de MESA (a comanda, sem senha). Só no
+ * Pronto, como "Mesa 12": só o número da mesa e a hora do pronto (nada de nome, itens nem valores).
+ */
+export type MesaProntaNoPainel = {
+  /** O número da mesa, de 1 a 999. */
+  mesa: number;
+  /** Data e hora (ISO) em que ficou pronta. */
+  prontoEm: string;
+};
+
 /** O que a TV mostra. A fonte já tira quem passou do tempo ou já recebeu o pedido. */
 export type FilaDoPainel = {
   /** Na ordem em que entraram na cozinha (a mais antiga primeiro). */
   preparando: SenhaNoPainel[];
   /** A que ficou pronta por último vem primeiro. */
   prontos: SenhaNoPainel[];
+  /** As mesas prontas (D5: só no Pronto), a mais recente primeiro. Sem o campo (a fonte de exemplo): nenhuma. */
+  mesas?: MesaProntaNoPainel[];
   /** Data e hora (ISO) da leitura. */
   lidoEm: string;
 };

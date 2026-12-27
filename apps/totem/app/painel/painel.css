@@ -483,3 +483,16 @@
   outline: 6px solid currentColor;
   outline-offset: 6px;
 }
+
+/* A mesa pronta (PR 6 do plano da senha; D5): "Mesa" pequeno antes do número grande, na mesma linha. No cartão enxuto a palavra
+   some (fica o número, e a etiqueta curta "Mesa" embaixo). */
+.senhas--pronto .senha-tv--mesa span.senha-tv-palavra {
+  display: inline;
+  font-size: 0.4em;
+  vertical-align: 0.4em;
+  margin-right: 0.1em;
+  overflow: visible;
+}
+.senhas--pronto[data-nivel="compacto"] .senha-tv--mesa span.senha-tv-palavra {
+  display: none;
+}

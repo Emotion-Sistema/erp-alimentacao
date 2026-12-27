@@ -4,8 +4,9 @@
  * verdade (`erp_totem`). Cobre: quem entra (as senhas do dia, da unidade da TV, de balcão e retirada) e quem sai (encerrado,
  * entregue pela casa, pronto há mais de 5 minutos, a entrega da loja online); a situação pela cozinha (o último toque que
  * vale: desfeito não conta; item tirado do pedido não segura o pedido; com um item ainda na fila, "preparando"); a hora do
- * pronto; a ordem; o modo e a origem (balcão, totem, app); e que a resposta não leva nome, itens, valores, mesa nem número de
- * pedido. Só dados fictícios.
+ * pronto; a ordem; o modo e a origem (balcão, totem, app); e que a resposta não leva nome, itens, valores nem número de pedido.
+ * A mesa (0162, PR 6; decisão 0077, H10 a H14): o pedido de mesa (sem senha) só no Pronto, como o número da mesa (o gravado pela
+ * casa ou o do mapa), pela mesma regra da cozinha, sem o código interno. Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -171,6 +172,11 @@ const HORA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 /** O que nunca pode sair na resposta da fila: o nome anotado, os produtos, os valores (R$ 25,90 e R$ 7,90), e as palavras internas. */
 const PROIBIDOS_NA_FILA = ["Zuleica", "Fictícia", "X-Burger", "Café", "2590", "790", "pedido", "mesa", "nome"];
 
+/** Uma mesa pronta como a resposta manda: SÓ o número (1 a 999) e a hora ISO. */
+const formaDaMesa = (m: unknown) =>
+  !!m && typeof m === "object" && Object.keys(m).sort().join() === "mesa,prontoEm" && Number.isInteger((m as { mesa: number }).mesa) &&
+  (m as { mesa: number }).mesa >= 1 && (m as { mesa: number }).mesa <= 999 && HORA_ISO.test(String((m as { prontoEm: string }).prontoEm));
+
 /**
  * O dado interno que sobrou na resposta da fila (vazio: nada). As horas (`lidoEm`, `prontoEm`) e as senhas são números que mudam a
  * cada execução e podem ter, POR ACASO, os mesmos dígitos de um valor: a hora "…17.790Z" contém "790" (falha solta no CI do PR 643;
@@ -185,7 +191,11 @@ function dadoInternoNaFila(f: FilaDaTv, senhasDaCasa: ReadonlySet<string>, proib
     if (!senhasDaCasa.has(c.senha)) problemas.push(`senha que não é da casa: ${String(c.senha)}`);
     return { ...c, senha: "#", prontoEm: c.prontoEm === null ? null : "#" };
   };
-  const resto = JSON.stringify({ ...f, lidoEm: "#", preparando: f.preparando.map(semOsNumeros), prontos: f.prontos.map(semOsNumeros) });
+  // As mesas (0162): conferidas pela FORMA (só o número e a hora; o código da mesa, "m5", nunca) e fora da busca do texto.
+  for (const m of f.mesas ?? []) if (!formaDaMesa(m)) problemas.push(`mesa fora da forma: ${JSON.stringify(m)}`);
+  const { mesas: _mesas, ...semMesas } = f;
+  void _mesas;
+  const resto = JSON.stringify({ ...semMesas, lidoEm: "#", preparando: f.preparando.map(semOsNumeros), prontos: f.prontos.map(semOsNumeros) });
   for (const p of proibidos) if (resto.includes(p)) problemas.push(`"${p}" na resposta`);
   return problemas;
 }
@@ -195,6 +205,7 @@ describe("a busca do dado interno na fila não confunde a hora nem a senha com u
   const fixa: FilaDaTv = {
     preparando: [{ senha: "790", prontoEm: null, modo: "aqui", origem: "balcao" }],
     prontos: [{ senha: "2590", prontoEm: "2026-12-27T05:41:02.790Z", modo: "levar", origem: "totem" }],
+    mesas: [{ mesa: 12, prontoEm: "2026-12-27T05:41:30.790Z" }],
     lidoEm: "2026-12-27T05:42:17.790Z",
   };
 
@@ -213,6 +224,12 @@ describe("a busca do dado interno na fila não confunde a hora nem a senha com u
       ["valor no lugar da senha", { ...fixa, prontos: [{ ...um, senha: "2591" }] }, /senha que não é da casa/],
       ["produto na origem", { ...fixa, prontos: [{ ...um, origem: "Café" as typeof um.origem }] }, /"Café"/],
       ["nome num campo a mais da resposta", { ...fixa, nome: "Zuleica" } as FilaDaTv, /"Zuleica"|"nome"/],
+      // A mesa (0162): o código interno, o nome ou o valor no cartão da mesa; número fora da faixa; hora fora da forma.
+      ["código da mesa no lugar do número", { ...fixa, mesas: [{ mesa: "m12" as unknown as number, prontoEm: fixa.mesas[0]!.prontoEm }] }, /mesa fora da forma/],
+      ["nome num campo a mais da mesa", { ...fixa, mesas: [{ ...fixa.mesas[0]!, nome: "Zuleica" } as FilaDaTv["mesas"][number]] }, /mesa fora da forma/],
+      ["mesa 0", { ...fixa, mesas: [{ ...fixa.mesas[0]!, mesa: 0 }] }, /mesa fora da forma/],
+      ["valor no lugar da hora da mesa", { ...fixa, mesas: [{ ...fixa.mesas[0]!, prontoEm: "790" }] }, /mesa fora da forma/],
+      ["mesa num cartão de senha", { ...fixa, prontos: [{ ...um, mesa: 12 } as typeof um] }, /"mesa"/],
     ];
     for (const [caso, f, esperado] of casos) expect(dadoInternoNaFila(f, casa).join(" | "), caso).toMatch(esperado);
   });
@@ -322,14 +339,14 @@ describe("a fila da TV (painel_fila)", () => {
     expect((await sql`SELECT * FROM painel_fila(${"a".repeat(64)})`.execute(tvDb)).rows).toEqual([]);
   });
 
-  it("a resposta: só senha, hora do pronto, modo e origem; nada de nome (nem com o nome na TV marcado), itens, valores, mesa ou número de pedido", async () => {
+  it("a resposta: só senha, hora do pronto, modo e origem (e as mesas à parte); nada de nome (nem com o nome na TV marcado), itens, valores ou número de pedido", async () => {
     // O PR 3 (0156): o cliente escolheu o nome na TV. A porta da TV continua sem devolver nome (entra num PR próprio).
     const p = await pedido([chapa, cafe], "balcao", "Zuleica Fictícia Teste", { nomeNaTv: true });
     expect((await sql<{ nome_na_tv: boolean; nome: string }>`SELECT nome_na_tv, nome FROM pedido WHERE id = ${p.pedidoId}`.execute(db)).rows[0]).toEqual({ nome_na_tv: true, nome: "Zuleica Fictícia Teste" });
     await tocar(p.itens[0]!, "pronto", 5);
     await tocar(p.itens[1]!, "pronto", 3);
     const f = await filaDaTv(tvDb, token);
-    expect(Object.keys(f).sort()).toEqual(["lidoEm", "preparando", "prontos"]);
+    expect(Object.keys(f).sort()).toEqual(["lidoEm", "mesas", "preparando", "prontos"]);
     for (const c of [...f.preparando, ...f.prontos]) {
       expect(Object.keys(c).sort()).toEqual(["modo", "origem", "prontoEm", "senha"]);
       expect(c.senha).toMatch(/^\d{3,5}$/);
@@ -339,10 +356,13 @@ describe("a fila da TV (painel_fila)", () => {
     // Nada de nome, produto, valor ou palavra interna; as horas e as senhas, conferidas pela forma (as senhas, contra as dadas pela casa).
     const senhasDaCasa = new Set((await sql<{ numero: number }>`SELECT numero FROM pedido_senha`.execute(db)).rows.map((x) => textoDaSenha(x.numero)));
     expect(dadoInternoNaFila(f, senhasDaCasa)).toEqual([]);
-    // Direto na função (o que o papel do totem recebe): as mesmas cinco colunas.
+    // Direto na função (o que o papel do totem recebe): as sete colunas (0162); nas linhas das senhas, a mesa vem nula.
     const linhas = (await sql<Record<string, unknown>>`SELECT * FROM painel_fila(${(await import("../src/sessao")).hashToken(token)})`.execute(tvDb)).rows;
     expect(linhas.length).toBeGreaterThan(0);
-    for (const l of linhas) expect(Object.keys(l).sort()).toEqual(["modo", "origem", "pronto_em", "senha", "situacao"]);
+    for (const l of linhas) {
+      expect(Object.keys(l).sort()).toEqual(["mesa", "mesa_numero", "modo", "origem", "pronto_em", "senha", "situacao"]);
+      if (l.senha !== null) expect([l.mesa, l.mesa_numero]).toEqual([null, null]);
+    }
   });
 
   it("com o Elevador, a cozinha só fica pronta quando sobe (\"enviado\"); sem ele, o \"pronto\" da chapa já vale", async () => {
@@ -485,5 +505,113 @@ describe("a fila da TV (painel_fila)", () => {
     await revogarEstacao(db, gerente, outra);
     expect(naFila(await filaDaTv(tvDb, token), naChapa.senha)).toBe("pronto");
     expect(await conferir("Elevador revogado")).toEqual(sem);
+  });
+});
+
+/** Um pedido de MESA (a comanda, sem senha) com estes produtos, enviado à cozinha. */
+async function pedidoDeMesa(codigo: string, produtos: number[]): Promise<{ pedidoId: number; rodadaId: number; itens: number[] }> {
+  const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: codigo });
+  let rodadaId = 0;
+  for (const produtoId of produtos) rodadaId = (await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 })).rodadaId;
+  await enviarRodada(db, atendente, { pedidoId, rodadaId });
+  const itens = (
+    await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id WHERE t.rodada_id = ${rodadaId} ORDER BY i.pedido_item_id`.execute(db)
+  ).rows.map((x) => x.id);
+  return { pedidoId, rodadaId, itens };
+}
+const mesaNaFila = (f: FilaDaTv, numero: number) => f.mesas.find((m) => m.mesa === numero);
+/** A mesa não vira cartão de senha (nem no Preparando, nem no Pronto). */
+const semCartaoDeSenha = (f: FilaDaTv, senhasAntes: number) => expect(f.preparando.length + f.prontos.length).toBe(senhasAntes);
+const encerrar = (pedidoId: number) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+
+describe("a mesa no Pronto (0162; plano da senha, PR 6; decisão 0077, H10 a H14)", () => {
+  it("o pedido de mesa só aparece pronto, como \"Mesa 5\" (o número do mapa), com a hora do pronto; entregue, sai", async () => {
+    const antes = await filaDaTv(tvDb, token);
+    const senhasAntes = antes.preparando.length + antes.prontos.length;
+    const m = await pedidoDeMesa("m5", [chapa, cafe]);
+    // Enviado, na fila e em preparo: a mesa NÃO aparece (D5: só no Pronto) e não vira cartão de senha. Direto na função também
+    // (o que o papel do totem recebe): nenhuma linha de mesa fora do Pronto (o domínio filtra de novo, por garantia).
+    let f = await filaDaTv(tvDb, token);
+    expect(mesaNaFila(f, 5)).toBeUndefined();
+    semCartaoDeSenha(f, senhasAntes);
+    const { hashToken } = await import("../src/sessao");
+    const foraDoPronto = await sql<{ n: number }>`SELECT count(*)::int AS n FROM painel_fila(${hashToken(token)}) WHERE mesa IS NOT NULL AND situacao <> 'pronto'`.execute(tvDb);
+    expect(foraDoPronto.rows[0]!.n).toBe(0);
+    await tocar(m.itens[0]!, "pronto", 40);
+    f = await filaDaTv(tvDb, token);
+    expect(mesaNaFila(f, 5)).toBeUndefined();
+    // Tudo pronto (a chapa há 40 s, o café há 12 s): a mesa entra no Pronto com a hora do último toque.
+    await tocar(m.itens[1]!, "pronto", 12);
+    f = await filaDaTv(tvDb, token);
+    const c = mesaNaFila(f, 5)!;
+    expect(Object.keys(c).sort()).toEqual(["mesa", "prontoEm"]);
+    const ha = (new Date(f.lidoEm).getTime() - new Date(c.prontoEm).getTime()) / 1000;
+    expect(ha).toBeGreaterThanOrEqual(11);
+    expect(ha).toBeLessThan(25);
+    semCartaoDeSenha(f, senhasAntes);
+    // A casa entregou a rodada: sai da TV.
+    await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${m.rodadaId}, ${atendente.usuarioId})`.execute(db);
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 5)).toBeUndefined();
+    await encerrar(m.pedidoId);
+  });
+
+  it("o número que a casa gravou vale (não o do mapa); a mesa de mais de 5 minutos e a do pedido encerrado não aparecem", async () => {
+    await sql`INSERT INTO mesa_numero (unidade_id, codigo, numero, atualizado_por) VALUES (${gerente.unidadeId}, 'm6', 42, ${gerente.usuarioId})`.execute(db);
+    const gravada = await pedidoDeMesa("m6", [chapa]);
+    await tocar(gravada.itens[0]!, "pronto", 10);
+    const velha = await pedidoDeMesa("m7", [chapa]);
+    await tocar(velha.itens[0]!, "pronto", 5 * 60 + 5);
+    const encerrada = await pedidoDeMesa("m8", [chapa]);
+    await tocar(encerrada.itens[0]!, "pronto", 10);
+    await encerrar(encerrada.pedidoId);
+    const f = await filaDaTv(tvDb, token);
+    expect(mesaNaFila(f, 42)).toBeDefined();
+    expect(mesaNaFila(f, 6)).toBeUndefined();
+    expect(mesaNaFila(f, 7)).toBeUndefined();
+    expect(mesaNaFila(f, 8)).toBeUndefined();
+    for (const p of [gravada, velha]) await encerrar(p.pedidoId);
+  });
+
+  it("a mesma regra da cozinha: com o Elevador, o \"pronto\" da chapa ainda não; a rodada entregue não segura; a 2ª rodada pronta volta", async () => {
+    const m = await pedidoDeMesa("m10", [chapa]);
+    await tocar(m.itens[0]!, "pronto", 20);
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 10)).toBeDefined();
+    await elevador(true);
+    try {
+      expect(mesaNaFila(await filaDaTv(tvDb, token), 10)).toBeUndefined();
+      await tocar(m.itens[0]!, "enviado", 5);
+      expect(mesaNaFila(await filaDaTv(tvDb, token), 10)).toBeDefined();
+    } finally {
+      await elevador(false);
+    }
+    // A 1ª rodada entregue; a 2ª ainda na cozinha: some. Pronta: volta.
+    await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${m.rodadaId}, ${atendente.usuarioId})`.execute(db);
+    const rodadaId = (await lancarItem(db, atendente, { pedidoId: m.pedidoId, produtoId: cafe, quantidade: 1 })).rodadaId;
+    await enviarRodada(db, atendente, { pedidoId: m.pedidoId, rodadaId });
+    const item = (await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id WHERE t.rodada_id = ${rodadaId}`.execute(db)).rows[0]!.id;
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 10)).toBeUndefined();
+    await tocar(item, "pronto", 3);
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 10)).toBeDefined();
+    await encerrar(m.pedidoId);
+  });
+
+  it("só a unidade da TV; a resposta da mesa só com o número e a hora (nada do código, nome, itens ou valores)", async () => {
+    // Uma mesa pronta de OUTRA unidade (como dono, sem os gatilhos): a rodada enviada agora, sem nada na produção (pronta desde o
+    // envio). Não entra.
+    const empresa = (await sql<{ empresa_id: number }>`SELECT empresa_id FROM unidade WHERE id = ${gerente.unidadeId}`.execute(db)).rows[0]!.empresa_id;
+    const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) VALUES (${empresa}, ${`Filial da mesa ${s}`}) RETURNING id`.execute(db)).rows[0]!.id;
+    await semGatilhos(async (trx) => {
+      const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, mesa, aberto_por) VALUES (${outra}, 'mesa', 'm11', ${atendente.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+      await sql`INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por, enviada_por, enviada_em) VALUES (${p}, 1, 'enviada', ${atendente.usuarioId}, ${atendente.usuarioId}, now())`.execute(trx);
+    });
+    const daqui = await pedidoDeMesa("m9", [chapa]);
+    await tocar(daqui.itens[0]!, "pronto", 8);
+    const f = await filaDaTv(tvDb, token);
+    expect(mesaNaFila(f, 9)).toBeDefined();
+    expect(mesaNaFila(f, 11)).toBeUndefined();
+    const senhasDaCasa = new Set((await sql<{ numero: number }>`SELECT numero FROM pedido_senha`.execute(db)).rows.map((x) => textoDaSenha(x.numero)));
+    expect(dadoInternoNaFila(f, senhasDaCasa)).toEqual([]);
+    expect(JSON.stringify(f.mesas)).not.toMatch(/"m\d+"/);
+    await encerrar(daqui.pedidoId);
   });
 });

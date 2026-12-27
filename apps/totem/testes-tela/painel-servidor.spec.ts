@@ -26,6 +26,8 @@ class FilaImitada {
     { senha: "048", prontoEm: null, modo: "levar", origem: "balcao" },
   ];
   prontos: Cartao[] = [{ senha: "045", prontoEm: new Date(Date.parse(QUANDO.noite) + 3 * 3_600_000 - 60_000).toISOString(), modo: "levar", origem: "app" }];
+  /** As mesas prontas (PR 6; D5): só o número e a hora. */
+  mesas: { mesa: number; prontoEm: string }[] = [];
   semRede = false;
   status = 200;
   perguntas = 0;
@@ -54,7 +56,7 @@ class FilaImitada {
     this.perguntas++;
     if (this.semRede) return r.abort("internetdisconnected");
     if (this.status !== 200) return r.fulfill({ status: this.status, json: { erro: this.status === 401 ? "nao_autenticado" : "erro", mensagem: "Esta TV é de outra unidade (tv 7, unidade 3)." } });
-    return r.fulfill({ json: { preparando: this.preparando, prontos: this.prontos, lidoEm: new Date(this.agora).toISOString() } });
+    return r.fulfill({ json: { preparando: this.preparando, prontos: this.prontos, mesas: this.mesas, lidoEm: new Date(this.agora).toISOString() } });
   }
 
   private parear(r: Route) {
@@ -295,3 +297,42 @@ test("parear a TV: o código errado mostra o motivo; o certo leva ao painel com 
   await expect(page).toHaveURL(/\/painel\?fonte=servidor$/);
   await expect(senha(preparando(page), "047")).toBeVisible();
 });
+
+const mesa = (onde: ReturnType<typeof pronto>, n: number) => onde.locator(`[data-mesa="${n}"]`);
+
+test("a mesa pronta (PR 6; D5): \"Mesa 12\" só no Pronto, na ordem da hora do pronto, sem nome; a que fica pronta entra com o som", async ({ page }) => {
+  const s = new FilaImitada(page);
+  // A mesa 12 ficou pronta há 30 s (depois da 045, há 60 s).
+  s.mesas = [{ mesa: 12, prontoEm: new Date(s.agora - 30_000).toISOString() }];
+  await s.abrir();
+  const doze = mesa(pronto(page), 12);
+  await expect(doze).toBeVisible();
+  await expect(doze).toContainText("Mesa");
+  await expect(doze).toContainText("12");
+  await expect(doze).toContainText("O atendente leva até a mesa");
+  await expect(doze).toHaveAttribute("aria-label", "Mesa 12, pronto: o atendente leva até a mesa");
+  // Nunca no Preparando, nunca como senha.
+  await expect(preparando(page).locator("[data-mesa]")).toHaveCount(0);
+  await expect(pronto(page).locator('[data-senha="12"]')).toHaveCount(0);
+  // A ordem do Pronto: a que ficou pronta por último primeiro (a mesa 12, depois a 045).
+  const ordem = () => pronto(page).locator(".senha-tv").evaluateAll((l) => l.map((e) => e.getAttribute("data-mesa") ? `mesa ${e.getAttribute("data-mesa")}` : `senha ${e.getAttribute("data-senha")}`));
+  expect(await ordem()).toEqual(["mesa 12", "senha 045"]);
+  // Cabe na TV deitada (nada sai da tela).
+  const caixa = (await doze.boundingBox())!;
+  expect(caixa.x + caixa.width).toBeLessThanOrEqual(1920);
+  expect(caixa.y + caixa.height).toBeLessThanOrEqual(1080);
+
+  // A mesa 7 fica pronta agora: entra no começo do Pronto, marcada como nova (a mesma animação das senhas).
+  await andarComPergunta(page, s, 5_000);
+  s.mesas = [{ mesa: 7, prontoEm: new Date(s.agora).toISOString() }, ...s.mesas];
+  await andarComPergunta(page, s, 5_000);
+  await expect(mesa(pronto(page), 7)).toBeVisible();
+  await expect(mesa(pronto(page), 7)).toHaveClass(/senha-tv--nova/);
+  expect(await ordem()).toEqual(["mesa 7", "mesa 12", "senha 045"]);
+  // A casa entregou a 12: sai.
+  s.mesas = s.mesas.filter((m) => m.mesa !== 12);
+  await andarComPergunta(page, s, 5_000);
+  await expect(mesa(pronto(page), 12)).toHaveCount(0);
+  await expect(page.locator(".painel-tv")).not.toContainText("Fulano");
+});
+

@@ -326,6 +326,9 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION totem_conta_ultimo_pedido(text), totem_repetir_itens(integer) FROM erp_app, erp_worker;
     -- Migração 0169 (A4, "Combina com" com dados reais): os mais pedidos juntos, só pares de ids, são só do totem (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_combina_com(text) FROM erp_app, erp_worker;
+    -- Migração 0170 (o QR do Acompanhe na tela final do totem, decisão 0076): o sal do link da cobrança paga do próprio totem é só
+    -- do papel do totem (FUNCOES_DO_TOTEM). A gestão dá o link pelo caminho dela (linkDoAcompanhe); o worker, nada.
+    REVOKE EXECUTE ON FUNCTION totem_acompanhe_link(text, integer, bytea, bytea) FROM erp_app, erp_worker;
     -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
     -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
     REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;
@@ -705,6 +708,8 @@ export function permissoesDaLoja(): string {
  *     ordem para a maquininha e o simulador por três funções estreitas (iniciar, consultar e cancelar; nunca aprovar).
  *   - "Chamar atendente" (migração 0163, H25): `totem_chamado_abrir`, pelo resumo do token; abre o chamado do próprio totem e
  *     manda o aviso aos cargos de atendimento da unidade. A tabela dos chamados e os avisos o papel não lê nem grava.
+ *   - O QR do "Acompanhe" (migração 0170, decisão 0076): `totem_acompanhe_link`, pelo resumo do token e pela cobrança PAGA do
+ *     próprio totem; grava o sal e o resumo do link na primeira vez e devolve os dois. O papel não lê pedido_acompanhe.
  * Nada de tabela temporária. Tabela nova que o totem precise usar entra AQUI (e no teste `totem-pedido.teste.ts`).
  */
 export const TABELAS_DO_TOTEM = {
@@ -819,6 +824,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "painel_fila(text)",
   // A senha do dia do próprio pedido (migração 0123), pelo token do aparelho e pela cobrança: nem a tabela, nem o volume do dia.
   "totem_senha_do_pedido(text, integer)",
+  // O link do "Acompanhe" da tela final (migração 0170, decisão 0076): só da cobrança PAGA do próprio totem e enquanto vale; o
+  // pedido, o sal e o resumo (o segredo o servidor do totem tira com a chave do cofre). Sem o sal, a chave sozinha não abre nada.
+  "totem_acompanhe_link(text, integer, bytea, bytea)",
   "totem_batimento(text)",
   // "Chamar atendente" (migração 0163, H25): um chamado aberto por totem, um novo por minuto; o aviso vai aos cargos de
   // atendimento da unidade do totem. O papel não lê os chamados nem os avisos.
