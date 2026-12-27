@@ -1746,6 +1746,14 @@ na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define)
 - **H305** (hipótese): o "Pagar com cartão" sem resposta e sem cobrança achada pela chave deixa a chave guardada por **60 s** (o
   pedido pode chegar atrasado ao servidor e ir à maquininha). Nesse tempo, a tela não diz "nada foi cobrado" e pede para tentar
   de novo. Passado o tempo, ele não chega mais. Vale só para o cartão: o Pix que chegasse tarde nunca teve o QR na tela.
+  **Só para o "Pagar" SEM resposta** (3ª revisão, B5): se o servidor respondeu (um 409 de preço, de estoque ou da maquininha
+  ocupada), a janela não vale. A chave fica, porque alguns 409 gravam a cobrança, e a busca acha ou solta na hora. A hora do
+  "Pagar" fica guardada no aparelho junto da chave (L8), e um reinício no meio não a apaga na primeira busca.
+- **3ª revisão do PR 660:**
+  - O "sem confirmação" do pedido fica num lugar só, na fonte (B2). Ela marca quando a maquininha não confirma, venha de onde vier:
+    o cancelar da cobrança que chegou tarde, depois de "‹ Voltar", ou o pedido mudado com a conta do app. Só zerar o pedido apaga.
+  - Enquanto o Recomeçar espera o "Pagar", a tela diz "Conferindo o pagamento…" (L9).
+  - O aviso "não deu para conferir" vem com o ícone de alerta (L10).
 - **L6:** o aviso do Recomeçar sem conferir aparece em qualquer tela (o aviso de baixo). **L7:** depois de um cartão sem
   confirmação no mesmo pedido, as telas dizem "Nada foi cobrado nesta tentativa".
 
