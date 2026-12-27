@@ -19,6 +19,13 @@ Atualizado em: 27/12/2026
 - Migrações da faxina: 0138, 0139, 0140, 0148, 0149. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
+- **27/12, manhã (totem e senha para todos; vale sobre os itens abaixo):** diário `diario/2026-12-27-totem-fila-da-manha.md`.
+  - PRONTO na `main`: 654, 638 (vitrine real), 641 (batida), 647 (TV ligada), 636 (chamar atendente), 657, 659, 656 (maquininha na gestão),
+    643, 642 (repetir pedido), 646 ("Combina com"), 645 (última cobrança), 630 (Mercado Pago Point), 658, 622 (regra das 3), 661, 639 (homologação com fonte real).
+  - Em aberto: 660 (cartão na tela, REPROVADO B1-B3, em conserto; o B3 também vale para o Pix da `main`); 662 (Pix simulado na homologação, em revisão);
+    A6 "Mesa 12" (`feat/tv-mesa`); A7 QR do Acompanhe (`feat/totem-qr-acompanhe`).
+  - Próximo passo: consertar o 660 e juntar; 662, A6 e A7 juntam a `main`; T5-2c parte 2 (Mercado Pago real pelo nosso sistema) espera a decisão da chave.
+  - Migrações livres: 0162 (A6), 0164, 0166, 0168, 0170, 0171+. Hipóteses da 0066 usadas até H314; próximas H315+.
 - **27/12, madrugada (coordenação do totem; vale sobre os itens abaixo):** diário `diario/2026-12-27-coordenacao-totem-madrugada.md`.
   - Depois do PR 652 (seção nova no mesmo diário): 648, 651 e 633 juntados; fila 638 → 641 → 636 → 642 → 646 → 643 → 645 → 622; T5-2b começou; H40 vai ao responsável.
   - JUNTADOS: 616, 623, 625, 626, 628, 629, 635, 637 (porta da TV), 640, 627 (Acompanhe sem conta, 0158).
@@ -896,6 +903,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 27/12/2026 | Totem: fila da manhã (desde o PR 655) | 17 PRs juntados (654 a 639); 660 em conserto, 662 em revisão, A6 e A7 em construção; chave do Mercado Pago espera decisão | `diario/2026-12-27-totem-fila-da-manha.md` |
 | 24/12/2026 | Clube fechado (troca e cortesia só na loja), E29 começou, pessoas de teste | PR 398 pronto e em revisão; E29 parte 1 em construção; pessoas de teste criadas | `diario/2026-12-24-clube-troca-na-loja.md` |
 | 23/12/2026 | Clube parte 4, backup ligado, pessoas de teste, fotos na loja, ajustes do Clube | PRs 385 (Clube 4, 3ª rodada), 393, 389, 391, 392, 390, 394 (fotos na loja) e 396 (H44 a H59) juntados; backup contínuo ligado na homologação; guia de testes publicado | `diario/2026-12-23-clube-p4-e-backup.md` |
 | 22/12/2026 | Fechamento de PRs (E28, Programador, Clube, testes instáveis) | PRs 372, 374, 366 e 365 (Clube 1 e 2) juntados; 377 aprovado, auto-merge; 363 com a causa achada; 378 em ajustes; Clube parte 3 começou | `diario/2026-12-22-fechamento-de-prs.md` |

@@ -1,0 +1,59 @@
+# 2026-12-27: totem, fila da manhã (coordenação desde o PR 655)
+
+- Assunto da sessão: continuar a coordenação do totem (juntar a fila, um PR por vez).
+- Branch / PR: vários (lista abaixo); este diário vai no `docs/cerebro-totem-manha-27-12`. Continua `diario/2026-12-27-coordenacao-totem-madrugada.md`.
+
+## O que foi pedido
+Seguir a fila do totem depois do PR 655 e registrar tudo no cérebro.
+
+## O que foi feito
+JUNTADOS nesta etapa, nesta ordem:
+- 654: teste do batimento perto da meia-noite (unidade num fuso longe dela).
+- 638 (A3): vitrine do totem com dados reais (fotos, cozinha cheia, atalhos do almoço).
+- 641 (A2): a batida do totem chega ao servidor.
+- 647: TV ligada ao sistema (fonte real do painel, parear a TV, tela Totens e TVs).
+- 636 (A5): "Chamar atendente" avisa a equipe de verdade (migração 0163).
+- 657: teste da versão da foto (é hash, não CPF).
+- 659: teste da fila da TV confere hora e senha pela forma (falha do "790").
+- 656 (T5-2b): na gestão, ligar e desligar a maquininha de cada totem, com histórico.
+- 643: aviso à equipe quando o Pix foi pago e a confirmação demora (item 2 do T3a, 0167).
+- 642: repetir o último pedido da conta do app.
+- 646 (A4): "Combina com" com dados reais (0169).
+- 645: o servidor informa a última cobrança do totem (item 1 do T3a).
+- 630: adaptador da maquininha Mercado Pago Point (H250-H262, 0165).
+- 658: partida dos servidores só no Node (sem o aviso do Edge na gestão, loja e totem).
+- 622: a regra das 3 no app e no totem (a sobremesa some com 3 ou menos).
+- 661: testes da regra das 3 com exatamente N porções no Pagar.
+- 639 (A1): totem na homologação com a fonte real; tela final sem QR de exemplo (H200-H204).
+
+## O que o revisor barrou e como foi resolvido
+- 656 REPROVADO, B1: totem revogado prendia a maquininha. Corrigido: revogar o totem desliga a maquininha na mesma transação (H296); aprovado na 2ª.
+- 630, leve L3: devolução "refunded" que não foi pedida por nós passa a ir para conferir (H260); re-aprovado.
+- 645: a "última cobrança" filtrava só Pix (risco com cobrança de cartão aberta). Aprovado com PRÉ-REQUISITO obrigatório para a T5-2c:
+  considerar todas as formas; cartão aberto devolve "cartão em andamento, aguarde ou chame atendente", sem Pix no lugar.
+- 660 (T5-2c parte 1) REPROVADO: B1 cartão pago com resposta perdida era esquecido; B2 "nada cobrado" indevido; B3 chave repetida
+  ignorava o total visto (o B3 existe também no Pix que já está na `main`). Em conserto.
+
+## Falhas soltas achadas pela causa
+- Versão da foto com 11 dígitos parecia CPF para o detector → PR 657.
+- Teste da fila da TV caía quando a hora tinha "790" → PR 659.
+- CI define `DATABASE_URL` vazio: a conferência da unidade derrubava o teste do 639 → teste isolado.
+- Terminal em maiúsculas (656 normaliza) x teste com minúsculas (630) → o 630 normaliza dos dois lados.
+- Aviso do Edge Runtime no `instrumentation.ts` → PR 658 (conferências foram para `instrumentation-node.ts`).
+
+## O que ficou pendente
+- 660: cartão na tela (T5-2c parte 1), em conserto (B1-B3 e L1-L5).
+- 662: Pix simulado na homologação (H310-H314), em revisão.
+- A6 "Mesa 12": `feat/tv-mesa` (migração 0162). A7 QR do Acompanhe: `feat/totem-qr-acompanhe`.
+- T5-2c parte 2: trajeto da Mercado Pago real pelo nosso sistema; depende da decisão da chave.
+- Migrações livres: 0162 (A6), 0164, 0166, 0168, 0170, 0171+. Hipóteses da 0066 usadas até H314 (H297-H304 no 660, H310-H314 no 662); próximas H315+.
+
+## O que deu errado ou surpreendeu
+Vários PRs precisaram juntar a `main` de novo a cada junção; falhas que pareciam do PR eram da `main` ou do ambiente do CI.
+
+## 👉 Ficou para o responsável
+- Decidir onde fica a chave do Mercado Pago (caminho 1, 2 ou 3; recomendado 2), na página "Andamento do ERP".
+- Mandar a mensagem ao Mercado Pago (agora até a pergunta 11); modo quiosque sem apagar os dados do navegador.
+
+## Skills usadas / skill que valeria criar
+Nenhuma nesta atualização; nenhuma nova a propor.
