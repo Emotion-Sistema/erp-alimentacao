@@ -263,26 +263,30 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
     expect((await avisosDe(c.id))[0]!.resolvido).not.toBeNull();
   });
 
-  it("com a cobrança travada, a marca da conferência é pulada, e a hora da resposta é a da PERGUNTA (antes da consulta)", { timeout: 60_000 }, async () => {
+  it("com a cobrança travada, a marca da conferência é pulada, e a hora da resposta é a da PERGUNTA (antes da consulta lenta)", { timeout: 60_000 }, async () => {
     const c = await cobrancaDoTotem();
     const antes = (await sql<{ conferida_em: Date | null }>`SELECT conferida_em FROM loja_pagamento WHERE id = ${c.id}`.execute(db)).rows[0]!.conferida_em;
+    // O provedor demora 1,5 s para responder sobre esta cobrança (não paga: "ativa"); as outras, na hora.
+    const base = pixDoWorker[0]!;
+    const lento = Object.create(base) as ProvedorPix;
+    lento.consultarCobranca = async (txid: string) => {
+      if (txid === c.txid) await new Promise((ok) => setTimeout(ok, 1_500));
+      return base.consultarCobranca(txid);
+    };
     let inicio = 0;
-    let soltou = 0;
     let conferencia: Promise<unknown> | null = null;
     await segurarDeVerdade({ cobranca: c.id }, async () => {
       inicio = Date.now();
-      // Não paga: o provedor responde "ativa"; a marca é pulada (a cobrança está travada) e a hora da resposta espera a trava.
-      conferencia = conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, TODAS);
-      await new Promise((ok) => setTimeout(ok, 1_500));
-      soltou = Date.now();
+      conferencia = conferirPagamentosOnline(workers[0]!, lento, { ...TODAS, esperaDoProvedorMs: 10_000 });
+      await new Promise((ok) => setTimeout(ok, 2_500));
     });
     await conferencia;
     const x = (await sql<{ conferida_em: Date | null; respondida_em: Date | null }>`SELECT conferida_em, respondida_em FROM loja_pagamento WHERE id = ${c.id}`.execute(db)).rows[0]!;
+    // A marca foi pulada (a cobrança estava travada); a hora da resposta é a de ANTES da consulta, não a de depois dela.
     expect(x.conferida_em?.getTime() ?? null).toBe(antes?.getTime() ?? null);
     expect(x.respondida_em).not.toBeNull();
-    // A hora gravada é a de antes da consulta, não a de quando a trava soltou (1,5 s depois).
     expect(x.respondida_em!.getTime()).toBeGreaterThanOrEqual(inicio - 1_000);
-    expect(x.respondida_em!.getTime()).toBeLessThan(soltou - 1_000);
+    expect(x.respondida_em!.getTime()).toBeLessThan(inicio + 1_000);
     expect(await estado(c.id)).toBe("aguardando");
   });
 
