@@ -21,7 +21,7 @@ Aprovado pelo responsável em 26/12/2026 (S1 a S6). Plano do planejador sobre a 
 5a. TV ligada (T4 real 2): fonte real. **Em revisão (26/12/2026):** branch `feat/tv-ligada`, sem migração; fonte real do painel, tela de parear a TV e Configurações, Totens e TVs (adendo na 0077, H6 a H9). 5b. Som e símbolo do balcão na TV (só tela; pode já).
 6. "Mesa 12" no Pronto (S2; revisor leve).
 7. "Acompanhe" público sem conta (S4; superfície pública; revisor; migração): link com segredo, mesma resposta para errado/vencido, nada de nome/itens/valores, limite por IP. Depois do PR 574. **Em revisão (26/12/2026):** branch `feat/acompanhe-sem-conta`, migração 0158, decisão 0076. Página `/acompanhe/<segredo>` na loja; o link nasce por `linkDoAcompanhe(db, pedidoId)` (um por pedido, sempre o mesmo; o PR 8 e o PR 9 chamam e montam o QR).
-8. QR e posição no totem (revisor). Antes da T2c (mesmo `totem-pedido.ts`).
+8. QR e posição no totem (revisor). Antes da T2c (mesmo `totem-pedido.ts`). **Construído em 27/12/2026** (branch `feat/totem-qr-acompanhe`, migração **0170**, adendo na 0076, H1 a H7): o totem recebe a `ERP_CHAVE_ACOMPANHE` e pede o sal da cobrança paga dele por uma função estreita; a tela final mostra o QR do link da loja. O QR do comprovante do balcão espera o PR 9 (e o 2).
 9. Ticket da senha impresso no balcão (80 mm pelo navegador).
 10. Avisos no celular com a senha (S6; revisor).
 

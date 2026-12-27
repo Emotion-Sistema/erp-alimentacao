@@ -130,6 +130,12 @@ TV não pareada, revogada ou de outra unidade (401 ou 403), e sem resposta do si
 sistema", sem dado interno, com o link "Parear esta TV". O "Acompanhe pelo celular" deste app continua o de exemplo: o de
 verdade é o link da loja (`/acompanhe/<segredo>`, decisão 0076).
 
+**O QR do "Acompanhe" na tela final (A7, decisão 0076, adendo do totem):** com a fonte real, quando o pedido fica pago, a fonte pede
+`GET /api/totem/pagamento/<id>/acompanhe` (`servidor/rotas-acompanhe.ts`, com `exigirTotem` e limite por aparelho) e mostra a imagem
+do QR do link da loja (`<loja>/acompanhe/<segredo>`). O servidor do totem tira o segredo com a `ERP_CHAVE_ACOMPANHE` (cofre; conferida
+na partida) e o sal da cobrança paga dele (função estreita `totem_acompanhe_link`, migração 0170). Sem link (sem chave, vencido, sem
+o endereço da loja) ou sem resposta em 3 s, a tela final sai sem o cartão; a senha não espera.
+
 ## Conta do app (T3b, primeira parte)
 O cartão "Tem o app E-MOTION?" do início e a tecla "Tenho o app" do topo mostram o QR; o celular confirma na página `/totem`
 da loja. Chegando a conta, o totem pergunta "Você é Ana?" (H78: só vale depois de "Sou eu"; "Não sou eu" desconecta e mostra
