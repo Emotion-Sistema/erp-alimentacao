@@ -251,3 +251,26 @@ test.describe("B6 (revisão do PR 660): um toque no Pix não apaga a espera pelo
       }
     });
 });
+
+test("L12: o cartão sem confirmação da pessoa A, resolvido no descanso, não passa para a pessoa B (que lê 'Pedido cancelado')", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  s.cartao = true;
+  await s.abrir();
+  // A: o "Pagar com cartão" fica sem resposta, e a maquininha não confirma nem nega.
+  await s.irAoPagamento();
+  s.perderPagar = true;
+  await page.getByRole("button", { name: /^Cartão/ }).click();
+  await expect(page.locator(".totem .aviso--alerta")).toContainText("Sem resposta agora");
+  s.perderPagar = false;
+  s.cobrancas[0]!.estado = "sem_confirmacao";
+  // A vai embora; o totem reinicia e, no descanso, a retomada resolve o "Pagar" de A.
+  await s.reiniciar();
+  await s.passar(6_000);
+  await expect.poll(() => s.chamadas("pagamento/procurar")).toBeGreaterThan(0);
+  // B faz um pedido, não usa cartão, e recomeça: "Pedido cancelado", não a frase do cartão sem confirmação.
+  await s.irAoProduto();
+  await page.getByRole("button", { name: /^Adicionar · / }).click();
+  await page.getByRole("button", { name: "Recomeçar" }).click();
+  await expect(s.tela("Pedido cancelado")).toBeVisible();
+  await expect(s.tela("Não conseguimos confirmar o pagamento")).toHaveCount(0);
+});

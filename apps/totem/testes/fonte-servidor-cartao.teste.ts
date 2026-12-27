@@ -56,7 +56,7 @@ const reiniciar = () => (fonte = criarFonteDoServidor({ buscar, gaveta, agora: (
 const sufixo = randomUUID().slice(0, 6);
 const ambiente = { ...process.env };
 const BASE = "http://totem.local";
-let rede: "boa" | "o pagar se perde" | "o pagar atrasa" = "boa";
+let rede: "boa" | "o pagar se perde" | "o pagar atrasa" | "o proxy responde 504" = "boa";
 /** B4: segura o "Pagar com cartão" ANTES de chegar ao servidor, até soltar. */
 let segurarAntes: Promise<void> | null = null;
 /** B4: o "Pagar com cartão" que a rede atrasou: a tela já desistiu dele (sem resposta), mas ele ainda chega ao servidor. */
@@ -81,6 +81,11 @@ const buscar: typeof fetch = async (caminho, o) => {
     if (rede === "o pagar atrasa") {
       atrasado = () => rotasDoCartao.pagarComCartao(req);
       throw new TypeError("Failed to fetch");
+    }
+    // L11: o proxy desiste e responde 504, mas o pedido ainda está a caminho do servidor.
+    if (rede === "o proxy responde 504") {
+      atrasado = () => rotasDoCartao.pagarComCartao(req);
+      return new Response(JSON.stringify({ erro: "interno", mensagem: "Algo deu errado. Chame o atendente, por favor." }), { status: 504, headers: { "content-type": "application/json" } });
     }
   }
   const r = await (rota === "cartao"
@@ -701,5 +706,30 @@ describe("3ª revisão do PR 660", () => {
     expect(fonte.pendente()).toBe(true);
     expect(await fonte.resolverSemResposta()).toBeNull();
     expect((await cobrancas()).map((x) => x.estado)).toEqual(["falhou"]);
+  });
+});
+
+describe("L11 e L12 (4ª revisão do PR 660)", () => {
+  it("L11: o proxy responde 504 com o 'Pagar com cartão' a caminho: a busca não apaga a chave; o cartão que chega depois é achado", async () => {
+    rede = "o proxy responde 504";
+    expect(await erroDe(fonte.pagarComCartao(novoPedido(), 2500))).toMatchObject({ status: 504 });
+    rede = "boa";
+    expect(await erroDe(fonte.resolverSemResposta())).toMatchObject({ codigo: "sem_resposta" });
+    expect(fonte.pendente()).toBe(true);
+    await atrasado!();
+    expect((await cobrancas()).map((x) => x.estado)).toEqual(["aguardando"]);
+    expect(fonte.pendente()).toBe(true);
+    expect(await fonte.resolverSemResposta()).toBeNull();
+    expect((await cobrancas()).map((x) => x.estado)).toEqual(["falhou"]);
+  });
+  it("L12: a retomada que resolve o cartão sem confirmação de quem já foi não marca o pedido da próxima pessoa", async () => {
+    const a = await perderOCartao(novoPedido());
+    await maquininha.chegarAoTerminal(a.txid!);
+    await conferirCartoesDoTotem(worker, new ProvedorCartaoPresencialSimulado(worker), { conferencia: { presoSegundos: -1, intervaloSegundos: -1, porVolta: 10_000, margemSegundos: -3600 } });
+    reiniciar();
+    expect(fonte.pendente()).toBe(true);
+    expect(await fonte.retomar()).toBeNull();
+    expect(fonte.pendente()).toBe(false);
+    expect(fonte.semConfirmacaoNoPedido()).toBe(false);
   });
 });
