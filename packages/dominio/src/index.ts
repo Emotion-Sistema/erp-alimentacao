@@ -74,6 +74,7 @@ export * from "./totens";
 export * from "./totem-pago-sem-confirmacao";
 export * from "./paineis-tv";
 export * from "./totem-pedido";
+export * from "./totem-vitrine";
 export * from "./totem-cartao";
 export * from "./totem-conta";
 export * from "./funcionario-desconto";
