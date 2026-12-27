@@ -432,8 +432,8 @@ for (const cargo of ["administrador", "gerente_geral"] as const) {
     await page.goto("/configuracoes");
     await expect(secoes(page)).toHaveText(
       cargo === "gerente_geral"
-        ? ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Motoboys", "Totens", "Aparelhos", "Nota fiscal"]
-        : ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Totens", "Aparelhos", "Nota fiscal"],
+        ? ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Motoboys", "Totens e TVs", "Aparelhos", "Nota fiscal"]
+        : ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Totens e TVs", "Aparelhos", "Nota fiscal"],
     );
     await expect(page.getByTestId("porcento-funcionario")).toBeVisible();
     await expect(page.getByTestId("desconto-so-leitura")).toHaveCount(0);

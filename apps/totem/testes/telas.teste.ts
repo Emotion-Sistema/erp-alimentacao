@@ -37,6 +37,8 @@ const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
     porta: "doTotem(",
   },
   // A foto (PR A3). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco; escrito no arquivo e na 0066, H217).
+  // A batida (A2). O corpo pequeno é lido antes da porta, de propósito (escrito no arquivo e na 0066, H208).
+  "rotas-batimento.ts": { rotas: ["batimento"], porta: "registrarBatimentoDoTotem(" },
   "rotas-vitrine.ts": { rotas: ["foto"], porta: "exigirTotem(" },
 };
 /**
@@ -54,6 +56,8 @@ const EXCECOES_DA_PORTA: Record<string, { noArquivo: string; semPorta?: true; pe
   "rotas.ts:parearPainel": { noArquivo: "a TV troca o código por um token, no cookie da TV", semPorta: true },
   // A fila da TV: a porta é a TV do cookie dela (exigirTv). Só GET, sem corpo (sem conferirOrigem); sem o cookie, o limite por IP
   // (semTv) vem antes, sem ler o banco.
+  // A batida lê o corpo pequeno (256 bytes) antes do banco, depois dos limites: o corpo grande ou quebrado não chega ao banco (H208).
+  "rotas-batimento.ts:batimento": { noArquivo: "EXCEÇÃO (H208): o corpo é lido ANTES da porta (registrarBatimentoDoTotem), de propósito", permitidoAntes: /corpoJson\(/ },
   "rotas.ts:filaDoPainel": { noArquivo: "Só GET, sem corpo: nada a conferir de origem", porta: "exigirTv(" },
 };
 describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", () => {

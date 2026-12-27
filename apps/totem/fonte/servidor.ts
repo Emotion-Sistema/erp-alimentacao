@@ -13,6 +13,7 @@ import { portaDoPagar, type CobrancaGuardada } from "./porta-do-pagar";
 import { criarGaveta, EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes, fimAntigo, gavetaDoNavegador, type FimDaCobranca, type Gaveta, type Guardada, type Retomada, type RetomaCobranca } from "./retomada";
 // O formato das respostas: SÓ os tipos, que somem na montagem (nada do servidor vai para o navegador).
 import type {
+  BatimentoNaResposta,
   CancelamentoNaResposta,
   CardapioNaResposta,
   CobrancaNaResposta,
@@ -401,9 +402,10 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   return {
     ficticia: false,
 
-    async batimento(): Promise<void> {
-      // A rota da batida (POST /api/totem/batimento, com limite por totem e por IP; revisão do PR 440, B2) entra no T3a, com a
-      // ligação das telas a esta fonte. Até lá a batida não sai daqui (o relógio da batida só liga com esta fonte).
+    async batimento(estado): Promise<void> {
+      // POST /api/totem/batimento (servidor/rotas-batimento.ts: limite por totem e por IP; revisão do PR 440, B2). O relógio
+      // da batida (fonte/batimento.ts) chama a cada 30 s. O estado do aparelho vai só se vier (o servidor o ignora, H53).
+      await chamar<BatimentoNaResposta>("batimento", estado ? { estado } : {});
     },
 
     async situacao(): Promise<SituacaoDoTotem> {

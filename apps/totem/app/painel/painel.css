@@ -435,3 +435,51 @@
     transition: none !important;
   }
 }
+
+/* "TV desligada do sistema" (decisão 0077, PR 5a): não pareada, revogada ou sem resposta do sistema por mais de 2 minutos. */
+.painel-desligada__corpo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  text-align: center;
+  padding: 0 160px;
+}
+.painel-desligada__corpo svg {
+  width: 96px;
+  height: 96px;
+  color: var(--situacao-atencao-texto);
+}
+.painel-desligada__corpo h1 {
+  margin: 0;
+  font-size: 84px;
+  line-height: 1.1;
+}
+.painel-desligada__corpo p {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1.35;
+  max-width: 1400px;
+}
+.painel-desligada__nota {
+  color: var(--cor-texto-suave);
+}
+.painel-desligada__parear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 88px;
+  padding: 0 56px;
+  border-radius: 18px;
+  font-size: 40px;
+  font-weight: 700;
+  text-decoration: none;
+  background: var(--botao);
+  color: var(--botao-texto);
+}
+.painel-desligada__parear:focus-visible {
+  outline: 6px solid currentColor;
+  outline-offset: 6px;
+}
