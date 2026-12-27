@@ -22,9 +22,12 @@ import {
   enderecoDoQrDaConta,
   ErroDeRegra,
   exigirTotem,
+  exigirTv,
+  filaDaTvConferida,
   hashToken,
   pagarNoTotem,
   parearTotem,
+  parearTv,
   pedirConfirmacaoNoTotem,
   provedorPixDoAmbiente,
   qrDaContaNoTotem,
@@ -36,7 +39,27 @@ import {
   type TotemNoServidor,
 } from "@erp/dominio";
 import { bancoDoTotem } from "./banco";
-import { conferirOrigem, cookieDoTotem, corpoJson, ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
+import type {
+  CancelamentoNaResposta,
+  CardapioNaResposta,
+  CobrancaNaResposta,
+  ComHora,
+  ConfirmacaoNaResposta,
+  ContaNaResposta,
+  FilaDoPainelNaResposta,
+  PagamentoNaResposta,
+  PainelPareadoNaResposta,
+  PareadoNaResposta,
+  ProcuraNaResposta,
+  QrDaContaNaResposta,
+  RevisaoNaResposta,
+  SemHora,
+  SituacaoDaConfirmacaoNaResposta,
+} from "./formato";
+import { conferirOrigem, cookieDaTv, cookieDoTotem, corpoJson, ipDe, json as jsonSemTipo, respostaDeErro, tokenDaTv, tokenDoTotem } from "./http";
+
+/** A resposta de cada rota no formato que a tela lê (formato.ts): cada rota diz o seu (sem dizer, não monta), e `pnpm tipos` confere. */
+const json = <Formato = never>(dados: NoInfer<Formato>, status?: number, cabecalhos?: HeadersInit) => jsonSemTipo(dados, status, cabecalhos);
 
 /** Um pedido com 30 linhas, cada uma com escolhas e observação, cabe com folga. */
 const CORPO_MAXIMO = 16 * 1024;
@@ -78,6 +101,14 @@ export const LIMITES = {
   // tela mostra os 2 dígitos (30 por minuto, com folga).
   contaConfirmacao: { porChave: 20, todos: 2_400 },
   contaConfirmacaoSituacao: { porChave: 60, todos: 12_000 },
+  // A TV de retirada (decisão 0077). O pareamento, como o do totem: por IP (o banco tem o limite de verdade). A fila: a TV
+  // pergunta a cada 5 s (12 por minuto; PAINEL_PERGUNTA_A_CADA_SEGUNDOS); 30 por minuto por TV dão folga para recarregar a
+  // página e para a rede que segura e depois manda junto, sem deixar uma TV com defeito martelar o banco. O fusível de todas
+  // as TVs somadas (1.500 por minuto: 50 TVs no ritmo normal, mais que qualquer loja) protege o banco de uma enxurrada.
+  // Sem o cookie da TV, por IP, antes do banco (60 por minuto, à parte do "semTotem": não gasta o limite do totem).
+  painelParear: { porChave: 10, todos: 600 },
+  painelFila: { porChave: 30, todos: 1_500 },
+  semTv: { porChave: 60, todos: 6_000 },
 } satisfies Record<string, { porChave: number; todos: number }>;
 type Rota = keyof typeof LIMITES;
 const limites = new Map<Rota, { porChave: LimitePorMinuto; todos: LimitePorMinuto }>();
@@ -148,7 +179,42 @@ export async function parear(req: Request): Promise<Response> {
     limitar("parear", `ip:${quem ?? "desconhecido"}`);
     const db = banco();
     const r = await parearTotem(db, await corpoJson(req, 1024), { ip: quem });
-    return json({ id: r.totem.id, nome: r.totem.nome }, 200, { "set-cookie": cookieDoTotem(r.token) });
+    return json<PareadoNaResposta>({ id: r.totem.id, nome: r.totem.nome }, 200, { "set-cookie": cookieDoTotem(r.token) });
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/** POST /api/painel/parear `{ "codigo": "ABCDE-FGHJK" }` (decisão 0077): a TV troca o código por um token, no cookie da TV. */
+export async function parearPainel(req: Request): Promise<Response> {
+  try {
+    conferirOrigem(req);
+    const quem = ipDe(req);
+    limitar("painelParear", `ip:${quem ?? "desconhecido"}`);
+    const db = banco();
+    const r = await parearTv(db, await corpoJson(req, 1024), { ip: quem });
+    return json<PainelPareadoNaResposta>({ nome: r.tv.nome }, 200, { "set-cookie": cookieDaTv(r.token) });
+  } catch (e) {
+    return respostaDeErro(e);
+  }
+}
+
+/**
+ * GET /api/painel/fila (decisão 0077): a fila de senhas da unidade DA TV (Preparando e Pronto), com a hora do servidor. Sem o
+ * cookie da TV, o limite por IP vem antes do banco; com ele, a TV é conferida (revogada, inventada ou de outra unidade:
+ * recusada e registrada) e o limite é por TV. Só GET, sem corpo: nada a conferir de origem. A resposta tem só a senha, a hora
+ * do pronto, o modo e a origem de cada cartão.
+ */
+export async function filaDoPainel(req: Request): Promise<Response> {
+  try {
+    const db = banco();
+    const unidade = unidadeDoServidor();
+    const token = tokenDaTv(req);
+    if (!token) limitar("semTv", `ip:${ipDe(req) ?? "desconhecido"}`);
+    const opcoes = { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) };
+    const tv = await exigirTv(db, token, opcoes);
+    limitar("painelFila", `tv:${tv.id}`);
+    return json<FilaDoPainelNaResposta>(await filaDaTvConferida(db, tv, token!, opcoes));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -158,14 +224,14 @@ export async function parear(req: Request): Promise<Response> {
  * A hora do servidor junto da resposta: as horas que vão nela (vencimento do Pix, hora do pagamento, previsão) só se comparam com
  * esta, porque o relógio do aparelho pode estar errado.
  */
-const comHora = <T extends object>(dados: T) => ({ ...dados, agora: new Date().toISOString() });
+const jsonComHora = <Formato extends ComHora = never>(dados: NoInfer<SemHora<Formato>>) => json<SemHora<Formato> & ComHora>({ ...dados, agora: new Date().toISOString() });
 
 /** GET /api/totem/cardapio: o cardápio da loja que vende no totem, com a situação da loja e se há Pix. */
 export async function cardapio(req: Request): Promise<Response> {
   try {
     const db = banco();
     const totem = await doTotem(req, db, "cardapio");
-    return json(comHora(await cardapioDoTotem(db, totem, { pix: obterPix(db) })));
+    return jsonComHora<CardapioNaResposta>(await cardapioDoTotem(db, totem, { pix: obterPix(db) }));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -177,7 +243,7 @@ export async function revisar(req: Request): Promise<Response> {
     conferirOrigem(req);
     const db = banco();
     const totem = await doTotem(req, db, "revisar");
-    return json(comHora(await revisarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) })));
+    return jsonComHora<RevisaoNaResposta>(await revisarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) }));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -193,7 +259,7 @@ export async function pagar(req: Request): Promise<Response> {
     const totem = await doTotem(req, db, "pagar");
     const cobranca = await pagarNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), obterPix(db));
     // O QR do Pix pronto (a tela só mostra a imagem): o "copia e cola" do provedor.
-    return json(comHora({ ...cobranca, qrImagem: await imagemDoQr(cobranca.copiaECola) }));
+    return jsonComHora<CobrancaNaResposta>({ ...cobranca, qrImagem: await imagemDoQr(cobranca.copiaECola) });
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -209,7 +275,7 @@ export async function pagamento(req: Request, id: string): Promise<Response> {
     const totem = await doTotem(req, db, "pagamento");
     const s = await situacaoNoTotem(db, totem, idDaRota(id));
     const comQr = s.estado === "aguardando" && s.copiaECola && new URL(req.url).searchParams.get("qr") === "1";
-    return json(comHora(comQr ? { ...s, qrImagem: await imagemDoQr(s.copiaECola!) } : s));
+    return jsonComHora<PagamentoNaResposta>(comQr ? { ...s, qrImagem: await imagemDoQr(s.copiaECola!) } : s);
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -221,7 +287,7 @@ export async function procurar(req: Request): Promise<Response> {
     conferirOrigem(req);
     const db = banco();
     const totem = await doTotem(req, db, "procurar");
-    return json(await acharCobrancaDoTotem(db, totem, await corpoJson(req, 1024)));
+    return json<ProcuraNaResposta>(await acharCobrancaDoTotem(db, totem, await corpoJson(req, 1024)));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -234,7 +300,7 @@ export async function cancelar(req: Request, id: string): Promise<Response> {
     const db = banco();
     const totem = await doTotem(req, db, "cancelar");
     await corpoJson(req, 256);
-    return json(await cancelarNoTotem(db, totem, idDaRota(id), obterPix(db)));
+    return json<CancelamentoNaResposta>(await cancelarNoTotem(db, totem, idDaRota(id), obterPix(db)));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -284,7 +350,7 @@ export async function contaQr(req: Request): Promise<Response> {
     const q = await qrDaContaNoTotem(db, tokenDoTotem(req), { ip: ipDe(req) });
     const endereco = enderecoDoQrDaConta(loja, q.codigo);
     // O código vai só dentro do endereço (depois do "#", H70) e da imagem do QR; não volta de novo em nenhuma rota.
-    return json({ codigoId: q.codigoId, endereco, expiraEm: q.expiraEm, agora: q.agora, qrImagem: await QRCode.toDataURL(endereco, { margin: 1, width: 480, errorCorrectionLevel: "M" }) });
+    return json<QrDaContaNaResposta>({ codigoId: q.codigoId, endereco, expiraEm: q.expiraEm, agora: q.agora, qrImagem: await QRCode.toDataURL(endereco, { margin: 1, width: 480, errorCorrectionLevel: "M" }) });
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -296,7 +362,7 @@ export async function conta(req: Request): Promise<Response> {
     const db = banco();
     await doTotem(req, db, "conta");
     const codigo = new URL(req.url).searchParams.get("codigo");
-    return json(await situacaoDaContaNoTotem(db, tokenDoTotem(req), codigo === null || codigo === "" ? null : codigo, { ip: ipDe(req) }));
+    return json<ContaNaResposta>(await situacaoDaContaNoTotem(db, tokenDoTotem(req), codigo === null || codigo === "" ? null : codigo, { ip: ipDe(req) }));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -309,7 +375,7 @@ export async function contaConfirmar(req: Request): Promise<Response> {
     const db = banco();
     await doTotem(req, db, "contaConfirmar");
     await corpoJson(req, 256);
-    return json(await confirmarContaNoTotem(db, tokenDoTotem(req), { ip: ipDe(req) }));
+    return json<ContaNaResposta>(await confirmarContaNoTotem(db, tokenDoTotem(req), { ip: ipDe(req) }));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -321,7 +387,7 @@ export async function contaSair(req: Request): Promise<Response> {
     conferirOrigem(req);
     const db = banco();
     await doTotem(req, db, "contaSair");
-    return json(await desconectarContaDoTotem(db, tokenDoTotem(req), await corpoJson(req, 256), { ip: ipDe(req) }));
+    return json<{ desconectou: boolean }>(await desconectarContaDoTotem(db, tokenDoTotem(req), await corpoJson(req, 256), { ip: ipDe(req) }));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -337,7 +403,7 @@ export async function contaConfirmacao(req: Request): Promise<Response> {
     conferirOrigem(req);
     const db = banco();
     const totem = await doTotem(req, db, "contaConfirmacao");
-    return json(await pedirConfirmacaoNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) }));
+    return json<ConfirmacaoNaResposta>(await pedirConfirmacaoNoTotem(db, totem, await corpoJson(req, CORPO_MAXIMO), { pix: obterPix(db) }));
   } catch (e) {
     return respostaDeErro(e);
   }
@@ -348,7 +414,7 @@ export async function contaConfirmacaoSituacao(req: Request, id: string): Promis
   try {
     const db = banco();
     const totem = await doTotem(req, db, "contaConfirmacaoSituacao");
-    return json(await situacaoDaConfirmacaoNoTotem(db, totem, /^[1-9][0-9]{0,17}$/.test(id) ? id : "0"));
+    return json<SituacaoDaConfirmacaoNaResposta>(await situacaoDaConfirmacaoNoTotem(db, totem, /^[1-9][0-9]{0,17}$/.test(id) ? id : "0"));
   } catch (e) {
     return respostaDeErro(e);
   }

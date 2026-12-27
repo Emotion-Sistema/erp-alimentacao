@@ -1,7 +1,8 @@
 /**
  * As permissões do aplicativo (erp_app) e do worker (erp_worker) nas tabelas e nas funções, que o papeis.ts aplica a cada
  * implantação.
- * Ficam aqui para o teste aplicar exatamente as mesmas (packages/banco/testes/papeis-permissoes.teste.ts).
+ * Ficam aqui para os testes aplicarem exatamente as mesmas (por exemplo packages/dominio/testes/apoio.ts, bancoDoPapel e bancoDoTotem,
+ * e os testes de migração que importam PERMISSOES_DAS_TABELAS).
  */
 /**
  * As funções estreitas da 0133 (Portão 3, M1): a loja só chega aos dados pessoais da conta (nome, e-mail, telefone, endereço,
@@ -208,6 +209,14 @@ export const PERMISSOES_DAS_TABELAS = `
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
+    -- A TV de retirada (migração 0157, decisão 0077; ideia 28, PR 4), no molde do totem: a gestão cadastra a TV, gera e encerra
+    -- os códigos e revoga, só nas colunas dela; nunca lê o sal, o resumo do código nem o do token, nem as tentativas. O worker,
+    -- nenhuma delas.
+    REVOKE ALL ON painel_tv, painel_tv_codigo, painel_tv_tentativa FROM erp_app, erp_worker;
+    GRANT SELECT (id, unidade_id, nome, criado_em, criado_por, pareado_em, pareado_por, revogado_em, revogado_por),
+      INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON painel_tv TO erp_app;
+    GRANT SELECT (id, tv_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
+      INSERT (tv_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON painel_tv_codigo TO erp_app;
     -- Batimento do totem (migração 0121, PR T1b): a última conexão só a batida grava (função do papel do totem); os episódios
     -- "sem sinal" e os lembretes só a vigia grava (função do worker). A gestão só LÊ a última conexão (Configurações, Totens)
     -- e, dos episódios, o número e quando acabaram (o alerta do episódio que acabou aparece resolvido pelo sistema). O worker,
@@ -263,10 +272,19 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
+    -- Migração 0157: parear a TV, achar a TV pelo token, registrar a recusa e ler a fila da TV são só do papel do totem (o app da
+    -- TV é o do totem; FUNCOES_DO_TOTEM).
+    REVOKE EXECUTE ON FUNCTION painel_pareamento_tentar(text, text, text), painel_pareamento_usar(bigint, text), painel_do_token(text),
+      painel_acesso_recusado(text, integer, text), painel_fila(text) FROM erp_app, erp_worker;
     -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
     REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
     -- Migração 0147 (H130 a H137): ler a senha do pedido pelo link (o "Acompanhe" do app) é só da loja (FUNCOES_DA_LOJA).
     REVOKE EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) FROM erp_app, erp_worker;
+    -- Migração 0158 (o "Acompanhe" público sem conta; decisão 0076): ler o pedido pelo link público é só da loja
+    -- (FUNCOES_DA_LOJA); a regra com o instante, de ninguém (só a função sem instante e os testes). A gestão dá o link (a tabela,
+    -- como as outras); o worker não precisa dela.
+    REVOKE EXECUTE ON FUNCTION acompanhe_do_link(bytea), acompanhe_do_link_em(bytea, timestamptz) FROM erp_app, erp_worker;
+    REVOKE ALL ON pedido_acompanhe FROM erp_worker;
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
     REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
@@ -579,6 +597,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // A senha do dia do pedido do app para retirar (migração 0147, H130 a H137): o "Acompanhe" do celular. Pelo resumo do link
   // que a página já achou; só o número, só o pedido online (SECURITY DEFINER, estreita). A loja continua sem ler pedido_senha.
   "loja_senha_do_pedido(bytea)",
+  // O "Acompanhe" público sem conta (migração 0158, decisão 0076): pelo resumo do segredo do link, só o pedido, a unidade, a
+  // senha e o fim, e só com o link valendo (SECURITY DEFINER, estreita). A loja não lê pedido_acompanhe nem pedido_senha.
+  "acompanhe_do_link(bytea)",
   // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),
   // que monta o endereço de cada produto com esta função, mesmo sem a loja usar o endereço (a foto liga pelo id). O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.
@@ -765,6 +786,13 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
+  // A TV de retirada (migração 0157, decisão 0077): parear em duas etapas, achar a TV pelo token, registrar a recusa e a fila
+  // (só a senha, a situação, a hora do pronto, o modo e a origem; nunca nome, itens, valores ou números internos).
+  "painel_pareamento_tentar(text, text, text)",
+  "painel_pareamento_usar(bigint, text)",
+  "painel_do_token(text)",
+  "painel_acesso_recusado(text, integer, text)",
+  "painel_fila(text)",
   // A senha do dia do próprio pedido (migração 0123), pelo token do aparelho e pela cobrança: nem a tabela, nem o volume do dia.
   "totem_senha_do_pedido(text, integer)",
   "totem_batimento(text)",
