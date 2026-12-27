@@ -42,6 +42,8 @@ let n = 0;
 let ips = 0;
 const ip = () => `10.77.${(ips >> 8) & 255}.${ips++ & 255}`;
 const negado = /permission denied|permissão negada/;
+/** Fusos de verdade espalhados pelo dia (no máximo 5 h entre um e o seguinte): a qualquer hora, um deles marca entre 6h e 18h. */
+const FUSOS_ESPALHADOS = ["Pacific/Kiritimati", "Asia/Tokyo", "Asia/Kolkata", "Europe/Berlin", "America/Sao_Paulo", "America/Chicago", "Pacific/Honolulu"];
 const datasEspeciais: number[] = [];
 
 function bancoDoPapel(papel: "erp_app" | "erp_worker"): Banco {
@@ -273,19 +275,34 @@ describe("alerta \"totem sem sinal\" (vigia: a regra num instante fixo, como don
   });
 
   it("o worker (papel erp_worker) roda a vigia sem instante, pela hora do banco", async () => {
-    const t = await totemPareado();
-    // Pareado há 5 minutos e nunca bateu (só no banco de teste, com os gatilhos desligados nesta transação).
-    await db.transaction().execute(async (trx) => {
-      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-      await sql`UPDATE totem SET criado_em = criado_em - interval '5 minutes', pareado_em = pareado_em - interval '5 minutes' WHERE id = ${t.id}`.execute(trx);
-    });
-    const r = await vigiarSinalDosTotens(worker);
-    expect(r.semSinal).toBeGreaterThanOrEqual(1);
-    const a = await avisos(t.id);
-    expect(a).toHaveLength(1);
-    expect(a[0]!.texto).toContain(`${t.nome} está sem sinal: não se conectou nenhuma vez desde o pareamento, às `);
-    // O worker não executa a regra com instante (revisão do PR 440, B1).
-    await expect(vigiarSinalDosTotens(worker, { agora: new Date(Date.now() + 86_400_000) })).rejects.toThrow(negado);
+    // A vigia sem instante usa a hora do banco, e o pareamento fica 5 minutos antes. Com o fuso de verdade, nos 5 primeiros minutos
+    // depois da meia-noite da loja o pareamento caía no dia anterior e o texto dizia "ontem às 23:59" (o CI do PR 651 ficou vermelho
+    // às 00h04 de 27/12/2026). O teste põe a unidade, só enquanto dura, num fuso de verdade em que agora é entre 6h e 18h (como o
+    // PR 648 fez no carrinho): longe da meia-noite, a qualquer hora, e o texto tem de ser "às HH:MM" do mesmo dia.
+    const agora = new Date();
+    const horaEm = (f: string) => Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: f }).format(agora));
+    const fusoDoTeste = FUSOS_ESPALHADOS.find((f) => horaEm(f) >= 6 && horaEm(f) < 18)!;
+    const fusoAntes = (await sql<{ fuso: string }>`SELECT fuso_horario AS fuso FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]!.fuso;
+    await sql`UPDATE unidade SET fuso_horario = ${fusoDoTeste} WHERE id = ${unidadeId}`.execute(db);
+    try {
+      const t = await totemPareado();
+      // Pareado há 5 minutos e nunca bateu (só no banco de teste, com os gatilhos desligados nesta transação).
+      await db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`UPDATE totem SET criado_em = criado_em - interval '5 minutes', pareado_em = pareado_em - interval '5 minutes' WHERE id = ${t.id}`.execute(trx);
+      });
+      const pareado = (await sql<{ em: Date }>`SELECT pareado_em AS em FROM totem WHERE id = ${t.id}`.execute(db)).rows[0]!.em;
+      const hora = new Date(pareado).toLocaleTimeString("pt-BR", { timeZone: fusoDoTeste, hour: "2-digit", minute: "2-digit" });
+      const r = await vigiarSinalDosTotens(worker);
+      expect(r.semSinal).toBeGreaterThanOrEqual(1);
+      const a = await avisos(t.id);
+      expect(a).toHaveLength(1);
+      expect(a[0]!.texto).toContain(`${t.nome} está sem sinal: não se conectou nenhuma vez desde o pareamento, às ${hora}. `);
+      // O worker não executa a regra com instante (revisão do PR 440, B1).
+      await expect(vigiarSinalDosTotens(worker, { agora: new Date(Date.now() + 86_400_000) })).rejects.toThrow(negado);
+    } finally {
+      await sql`UPDATE unidade SET fuso_horario = ${fusoAntes} WHERE id = ${unidadeId}`.execute(db);
+    }
   });
 
   it("fora do horário da loja: nenhum alerta nem episódio; logo depois de abrir (menos de 3 minutos), também não", async () => {
