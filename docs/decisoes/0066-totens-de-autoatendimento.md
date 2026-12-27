@@ -1618,4 +1618,17 @@ Rotas novas em `apps/totem/servidor/rotas-cartao.ts` (com os limites dela): `POS
 `GET /api/totem/cartao/[id]` e `POST /api/totem/cartao/[id]/cancelar`. Telas: `app/telas/Cartao.tsx` (1080 x 1920). Na fonte de
 exemplo: `?simular=cartao`, `cartaorecusa`, `cartaoincerto` e `cartaosegura`.
 
+**Revisão do PR 660 (corrigido no mesmo PR):**
+- **B1:** o "Pagar com cartão" com a resposta perdida e pago na maquininha não é esquecido. A chave acha a cobrança (agora com a
+  forma, o modo e o vencimento), o cancelar recebe 409, e a cobrança paga vira a do aparelho antes de a chave sair: a porta mostra
+  a senha, e o `retomar()` também.
+- **B2:** "Pedido cancelado" (que diz "Nada foi cobrado") só depois de resolver o "Pagar" sem resposta desta tela (a maquininha é
+  perguntada; sem resposta, a tela fica com o aviso; pago, a senha). Se o pedido teve um cartão "sem confirmação", o Recomeçar leva
+  à frase da H303, nunca a "nada foi cobrado".
+- **B3:** a mesma chave com outro total (o preço mudou) não devolve a cobrança de antes, no Pix e no cartão: o servidor recusa
+  ("O total mudou desde o primeiro toque em Pagar...") e a fonte troca de chave quando o total muda. A de antes acaba pela rota da
+  forma dela (o cartão perguntando à maquininha; se ela não deixa, bloqueia) e só então o total novo é cobrado.
+- **L4:** o servidor também recusa o cartão com um Pix aberto no mesmo totem ("Há um Pix aberto neste totem...").
+- **L1 e L2:** "Pago no cartão" na senha; os textos da devolução e do "fora do ar" dizem a forma.
+
 O que fica para o responsável: o "ok" nas H297 a H304 e a escolha do caminho da credencial (a H297 segue o caminho 2 até lá).

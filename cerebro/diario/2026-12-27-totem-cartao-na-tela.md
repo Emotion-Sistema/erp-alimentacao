@@ -15,3 +15,7 @@
   novo e refiz).
 - Pendência: a homologação não tem `ERP_CARTAO_PRESENCIAL_PROVEDOR` no servidor do totem (o cartão não aparece lá até alguém pôr
   `simulador`).
+- Revisão do PR 660 (reprovado com B1 a B3 e L1 a L5), corrigida no mesmo PR: o cartão perdido e pago vira a cobrança do aparelho
+  (a senha aparece); "nada foi cobrado" só depois de perguntar à maquininha e nunca depois de um cartão sem confirmação; a chave
+  repetida com outro total não devolve a cobrança velha (Pix e cartão; o Pix já tinha o defeito na main); o cartão recusado com Pix
+  aberto. Mais 9 sabotagens, todas vermelhas. O servidor imitado das telas ganhou as rotas do cartão.
