@@ -4,7 +4,7 @@ import { criarFonteDoServidor } from "../fonte/servidor";
 /**
  * A fonte REAL e o QR do "Acompanhe" da tela final (decisão 0076, adendo do totem): com o pagamento confirmado, a fonte pergunta
  * `GET /api/totem/pagamento/<id>/acompanhe` uma vez e põe a imagem em `comprovante.acompanharQr`; sem link, com erro ou sem resposta
- * em 3 s, a tela final sai sem o QR (a senha nunca espera). Antes do pago, não pergunta. O `fetch` é de mentira.
+ * em 3 s, a tela final sai sem o QR (a senha espera no máximo 3 s). Antes do pago, não pergunta. O `fetch` é de mentira.
  */
 type Resposta = { status?: number; corpo?: unknown; espera?: Promise<void> };
 function fonteCom(respostas: Record<string, Resposta>) {
@@ -40,7 +40,7 @@ describe("fonte real: o QR do Acompanhe na tela final", () => {
     expect(await semLink.f.situacaoDoPagamento("5")).toMatchObject({ estado: "pago", comprovante: { acompanharQr: null } });
     const comErro = fonteCom({ "pagamento/5": { corpo: PAGO }, "pagamento/5/acompanhe": { status: 500, corpo: { erro: "interno", mensagem: "x" } } });
     expect(await comErro.f.situacaoDoPagamento("5")).toMatchObject({ estado: "pago", comprovante: { acompanharQr: null } });
-    // Sem resposta: a senha não espera mais de 3 s.
+    // Sem resposta: a senha espera no máximo 3 s.
     vi.useFakeTimers();
     const lento = fonteCom({ "pagamento/5": { corpo: PAGO }, "pagamento/5/acompanhe": { corpo: { qrImagem: QR }, espera: new Promise(() => {}) } });
     const s = lento.f.situacaoDoPagamento("5");

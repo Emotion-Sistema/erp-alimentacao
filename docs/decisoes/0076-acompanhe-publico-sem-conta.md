@@ -119,15 +119,17 @@ revisão do PR 639, L6).
   próprio totem (pelo resumo do token do aparelho) e só enquanto o link vale (`pedido_acompanhe_vale`); devolve o pedido, o sal e o
   resumo, e grava o sal e o resumo na primeira vez. O papel do totem continua sem ler `pedido_acompanhe` e `pedido_senha`.
 - **Tela:** a fonte real pergunta o QR uma vez, quando o pedido fica pago, e o põe em `comprovante.acompanharQr`; a tela final já
-  mostra o cartão só com o QR de verdade (H200). Sem resposta em 3 s, a tela sai sem o QR: a senha nunca espera.
+  mostra o cartão só com o QR de verdade (H200). Sem resposta em 3 s, a tela sai sem o QR: a senha espera pelo QR no máximo 3 s.
 
 Hipóteses (para o "ok" do responsável):
 - **H1 (o risco, e o lado escolhido)** O servidor do totem recebe a `ERP_CHAVE_ACOMPANHE` (a mesma da gestão, só no cofre; o compose
   exige no totem também), como esta decisão já previa. **Risco:** a chave fica num contêiner que atende o público (totem.<domínio>).
   **Por que é o lado mais seguro:** a chave sozinha não abre link nenhum, porque o segredo sai também do SAL de cada pedido, e o papel
   do totem só obtém o sal da cobrança PAGA do próprio totem, pela função estreita (o token do aparelho fica no cookie do aparelho; o
-  servidor guarda só o resumo). Uma cópia do banco sozinha também não abre nada (não tem a chave). O pior caso, o servidor do totem
-  invadido, mostra a senha e a situação dos pedidos daquele totem: o mesmo que a tela final já mostra. **Descartadas:** o banco
+  servidor guarda só o resumo). Uma cópia do banco sozinha também não abre nada (não tem a chave). **O pior caso** é o servidor do
+  totem invadido: um único servidor do totem atende TODOS os totens da unidade, e quem o invadir pode ver os pedidos pagos do dia de
+  todos os totens que falarem com ele durante a invasão (os tokens dos aparelhos chegam nas requisições), só a senha, a situação, a
+  posição na fila e a previsão (a página do Acompanhe; nunca nome, itens ou valores). **Descartadas:** o banco
   gerar o link (ele não tem, e não pode ter, a chave); pedir o link pronto à gestão (um canal interno novo para o aplicativo de mais
   poder, e uma credencial a mais no totem para falar com ela, que vazaria do mesmo jeito).
 - **H2** Na primeira vez, o servidor do totem manda o sal e o resumo, e o banco não confere o segredo (não tem a chave). Um servidor do

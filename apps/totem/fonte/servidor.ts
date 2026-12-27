@@ -212,7 +212,7 @@ export type OpcoesDaFonteDoServidor = {
 
 /** Sem resposta nesse tempo, conta como sem rede (o "Pagar" espera o banco gerar o Pix: alguns segundos). */
 const ESPERA_DA_RESPOSTA_MS = 20_000;
-/** O QR do "Acompanhe" não segura a senha na tela final: passou disso, a tela sai sem o cartão (decisão 0076, adendo do totem). */
+/** O QR do "Acompanhe" segura a senha na tela final no máximo isto: passou, a tela sai sem o cartão (decisão 0076, adendo do totem). */
 const ESPERA_DO_ACOMPANHE_MS = 3_000;
 
 /**
@@ -432,7 +432,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 
   /**
    * O QR do "Acompanhe" do pedido pago (decisão 0076, adendo do totem): o servidor dá a imagem do link da loja, ou nada. Uma vez
-   * por cobrança (guardado nesta página); se demorar mais de 3 s ou falhar, a tela final sai sem o cartão (a senha não espera).
+   * por cobrança (guardado nesta página); se demorar mais de 3 s ou falhar, a tela final sai sem o cartão (a senha espera no máximo 3 s).
    */
   const acompanhes = new Map<string, Promise<string | null>>();
   async function comOAcompanhe(cobrancaId: string, r: SituacaoDoPagamento): Promise<SituacaoDoPagamento> {

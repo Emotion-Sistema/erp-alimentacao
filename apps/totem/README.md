@@ -134,7 +134,7 @@ verdade é o link da loja (`/acompanhe/<segredo>`, decisão 0076).
 `GET /api/totem/pagamento/<id>/acompanhe` (`servidor/rotas-acompanhe.ts`, com `exigirTotem` e limite por aparelho) e mostra a imagem
 do QR do link da loja (`<loja>/acompanhe/<segredo>`). O servidor do totem tira o segredo com a `ERP_CHAVE_ACOMPANHE` (cofre; conferida
 na partida) e o sal da cobrança paga dele (função estreita `totem_acompanhe_link`, migração 0170). Sem link (sem chave, vencido, sem
-o endereço da loja) ou sem resposta em 3 s, a tela final sai sem o cartão; a senha não espera.
+o endereço da loja) ou sem resposta em 3 s, a tela final sai sem o cartão; a senha espera pelo QR no máximo 3 s.
 
 ## Conta do app (T3b, primeira parte)
 O cartão "Tem o app E-MOTION?" do início e a tecla "Tenho o app" do topo mostram o QR; o celular confirma na página `/totem`

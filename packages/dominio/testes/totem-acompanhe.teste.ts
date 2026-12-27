@@ -172,6 +172,20 @@ describe("o link do Acompanhe pelo totem (decisão 0076, adendo do totem)", () =
     expect(await acompanhePublico(lojaDb, certo)).toBeNull();
   });
 
+  it("com a senha do dia, mas a cobrança que não está paga (estornada depois): nenhum link pelo totem", async () => {
+    const t = await novoTotem();
+    const p = await pedidoDoTotem(t);
+    expect(await senhaDoPedido(db, p.pedidoId)).not.toBeNull();
+    // A cobrança vira estornada depois de paga (o pedido continua com a senha do dia): só a condição "paga" da 0170 segura.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE loja_pagamento SET estado = 'estornado', encerrado_em = coalesce(encerrado_em, now()), motivo = coalesce(motivo, 'Teste do Acompanhe')
+        WHERE id = ${p.cobrancaId}`.execute(trx);
+    });
+    expect(await linkDoAcompanheNoTotem(totemDb, t, p.cobrancaId, chave())).toBeNull();
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_acompanhe WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
   it("a chave sozinha não abre nada: sem o sal o segredo não sai, e o papel do totem não lê o sal", async () => {
     const t = await novoTotem();
     const p = await pedidoDoTotem(t);

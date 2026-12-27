@@ -4,7 +4,7 @@ import { ServidorImitado } from "./servidor-imitado";
 /**
  * O QR do "Acompanhe" na tela final com a fonte REAL (decisão 0076, adendo do totem), na tela de 1080 x 1920: o servidor dá a
  * imagem do link da loja só para a cobrança paga, e a tela mostra o QR de verdade (nunca o desenho de exemplo). Sem link, o
- * cartão não traz QR de verdade; a senha nunca espera pelo QR.
+ * cartão não traz QR de verdade; a senha espera pelo QR no máximo 3 s.
  */
 const QR_DE_VERDADE = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=";
 const FOTOS = process.env.FOTOS_TOTEM;
