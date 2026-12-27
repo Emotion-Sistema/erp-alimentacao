@@ -51,7 +51,7 @@ export function chaveDoAcompanhe(env: AmbienteDaChave = process.env): Buffer | n
 }
 
 /**
- * Na partida de quem DÁ o link (a gestão; no PR 8, o totem). Chave torta (não tem 32 bytes em base64): erro claro e o
+ * Na partida de quem DÁ o link (a gestão e o totem). Chave torta (não tem 32 bytes em base64): erro claro e o
  * servidor NÃO sobe. Chave faltando (fora dos testes e do desenvolvimento): devolve a mensagem para o registro e o servidor
  * sobe sem dar link (o comprovante sai sem o QR). Quem garante que ela existe no ar é o compose (`${ERP_CHAVE_ACOMPANHE:?}`:
  * sem ela, o próprio "compose up" recusa com o nome da variável). Não recusar aqui a chave faltando é de propósito: o
@@ -61,7 +61,7 @@ export function chaveDoAcompanhe(env: AmbienteDaChave = process.env): Buffer | n
 export function conferirChaveDoAcompanhe(env: AmbienteDaChave = process.env): string | null {
   if (chaveDoAcompanhe(env)) return null;
   if (env.ERP_CHAVE_ACOMPANHE?.trim()) throw new Error("ERP_CHAVE_ACOMPANHE precisa ter 32 bytes em base64 (a chave do link do Acompanhe, decisão 0076).");
-  return "ERP_CHAVE_ACOMPANHE vazia: a gestão não dá o link do Acompanhe (decisão 0076). A chave vem do cofre (na homologação, segredos/erp.env, criada pelo atualizar.sh).";
+  return "ERP_CHAVE_ACOMPANHE vazia: este servidor não dá o link do Acompanhe (decisão 0076). A chave vem do cofre (na homologação, segredos/erp.env, criada pelo atualizar.sh).";
 }
 
 /** O segredo do link do pedido: HMAC da chave do uso sobre o pedido e o sal, em base64url (43 letras). */

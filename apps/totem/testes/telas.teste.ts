@@ -36,6 +36,8 @@ const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
     rotas: ["cancelar", "cardapio", "conta", "contaConfirmacao", "contaConfirmacaoSituacao", "contaConfirmar", "contaQr", "contaSair", "filaDoPainel", "pagamento", "pagar", "parear", "parearPainel", "procurar", "revisar"],
     porta: "doTotem(",
   },
+  // O QR do "Acompanhe" na tela final (decisão 0076). Só GET, sem corpo; sem o cookie, o limite por IP (limitarSemTotem) antes da porta.
+  "rotas-acompanhe.ts": { rotas: ["acompanheDoPagamento"], porta: "exigirTotem(" },
   // A foto (PR A3). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco; escrito no arquivo e na 0066, H217).
   // A batida (A2). O corpo pequeno é lido antes da porta, de propósito (escrito no arquivo e na 0066, H208).
   "rotas-batimento.ts": { rotas: ["batimento"], porta: "registrarBatimentoDoTotem(" },

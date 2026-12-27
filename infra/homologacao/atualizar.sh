@@ -117,7 +117,8 @@ if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_CHAVE_ENTREGA=" "$SEGREDOS"; then
   echo "ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)" >> "$SEGREDOS"
   log "chave ERP_CHAVE_ENTREGA criada"
 fi
-# Chave própria do link do "Acompanhe" (decisão 0076): só na gestão (e no totem, no PR 8), nunca na loja. Gerada uma vez;
+# Chave própria do link do "Acompanhe" (decisão 0076): na gestão e no totem (o QR da tela final, adendo do totem; o compose
+# exige nos dois), nunca na loja. Gerada uma vez;
 # trocar só faz os links do dia (QR do comprovante e do totem) deixarem de abrir.
 if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_CHAVE_ACOMPANHE=" "$SEGREDOS"; then
   echo "ERP_CHAVE_ACOMPANHE=$(openssl rand -base64 32)" >> "$SEGREDOS"

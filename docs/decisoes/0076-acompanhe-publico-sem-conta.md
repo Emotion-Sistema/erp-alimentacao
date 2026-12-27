@@ -105,3 +105,42 @@ Fatos (lidos no código antes de construir):
   permissões; a validade direto na regra do banco.
 - `apps/gestao/testes-tela/loja-acompanhe.spec.ts`: no celular e no computador, a página se atualiza sozinha da fila até o
   Entregue e para; link errado; leitor de tela.
+
+## Adendo (27/12/2026): o QR na tela final do totem (plano da senha para todos, PR 8; A7; H1 a H7, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-qr-acompanhe` (migração **0170**). A tela final do totem mostra o QR "Acompanhe pelo celular" com
+o link de verdade, `<loja>/acompanhe/<segredo>`: a mesma página da loja, só com a senha, a situação e a fila (nunca nome, itens ou
+valores). A página de exemplo do próprio app do totem (`/acompanhe/<código>`) continua só na montagem de exemplo (404 na real,
+revisão do PR 639, L6).
+- **Servidor do totem:** rota própria `GET /api/totem/pagamento/<id>/acompanhe` (`apps/totem/servidor/rotas-acompanhe.ts`): começa
+  por `exigirTotem`, sem cookie o mesmo limite por IP das outras rotas (`limitarSemTotem`), limite por aparelho; responde só
+  `{ qrImagem }` (a imagem do QR do link, ou nulo). A regra fica em `packages/dominio/src/totem-acompanhe.ts`
+  (`linkDoAcompanheNoTotem`), o mesmo segredo de `linkDoAcompanhe`.
+- **Banco (0170):** a função estreita `totem_acompanhe_link(token, cobrança, sal, resumo)`, só do `erp_totem`: só a cobrança PAGA do
+  próprio totem (pelo resumo do token do aparelho) e só enquanto o link vale (`pedido_acompanhe_vale`); devolve o pedido, o sal e o
+  resumo, e grava o sal e o resumo na primeira vez. O papel do totem continua sem ler `pedido_acompanhe` e `pedido_senha`.
+- **Tela:** a fonte real pergunta o QR uma vez, quando o pedido fica pago, e o põe em `comprovante.acompanharQr`; a tela final já
+  mostra o cartão só com o QR de verdade (H200). Sem resposta em 3 s, a tela sai sem o QR: a senha espera pelo QR no máximo 3 s.
+
+Hipóteses (para o "ok" do responsável):
+- **H1 (o risco, e o lado escolhido)** O servidor do totem recebe a `ERP_CHAVE_ACOMPANHE` (a mesma da gestão, só no cofre; o compose
+  exige no totem também), como esta decisão já previa. **Risco:** a chave fica num contêiner que atende o público (totem.<domínio>).
+  **Por que é o lado mais seguro:** a chave sozinha não abre link nenhum, porque o segredo sai também do SAL de cada pedido, e o papel
+  do totem só obtém o sal da cobrança PAGA do próprio totem, pela função estreita (o token do aparelho fica no cookie do aparelho; o
+  servidor guarda só o resumo). Uma cópia do banco sozinha também não abre nada (não tem a chave). **O pior caso** é o servidor do
+  totem invadido: um único servidor do totem atende TODOS os totens da unidade, e quem o invadir pode ver os pedidos pagos do dia de
+  todos os totens que falarem com ele durante a invasão (os tokens dos aparelhos chegam nas requisições), só a senha, a situação, a
+  posição na fila e a previsão (a página do Acompanhe; nunca nome, itens ou valores). **Descartadas:** o banco
+  gerar o link (ele não tem, e não pode ter, a chave); pedir o link pronto à gestão (um canal interno novo para o aplicativo de mais
+  poder, e uma credencial a mais no totem para falar com ela, que vazaria do mesmo jeito).
+- **H2** Na primeira vez, o servidor do totem manda o sal e o resumo, e o banco não confere o segredo (não tem a chave). Um servidor do
+  totem adulterado só conseguiria estragar o link dos PRÓPRIOS pedidos pagos (a gestão veria a chave "trocada" e não daria esse link);
+  nunca o de outro totem ou de pedido não pago. Aceito.
+- **H3** O QR só existe com o pedido pago e a senha do dia, pela regra única da validade (D8). Sem a chave, com a chave trocada, vencido,
+  sem senha ou sem o endereço da loja: a tela final não mostra o cartão do Acompanhe.
+- **H4** O endereço da loja é o do "Tenho o app" (`ENDERECO_DA_LOJA`, obrigatório na produção; fora dela, o do totem com `loja.`).
+- **H5** Limite da rota: 10 por minuto por aparelho (a tela pergunta uma vez por pedido pago) e 1.200 somando todos os totens.
+- **H6** A partida do totem confere a chave como a gestão: torta (sem 32 bytes em base64), o servidor não sobe; faltando, um erro claro
+  no registro e a tela final sem o QR. O ensaio da homologação confere que o totem e a gestão receberam a chave e a loja não.
+- **H7** O QR no **comprovante do balcão** fica para o PR 9 do plano ("Ticket da senha impresso no balcão"): hoje a gestão não tem
+  comprovante da senha (nem mostra a senha do balcão, PR 2). Quando existir, ele só chama `linkDoAcompanhe(db, pedidoId)` (a gestão já
+  tem a chave) e monta o mesmo QR.
