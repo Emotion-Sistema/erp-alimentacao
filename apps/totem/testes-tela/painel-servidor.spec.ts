@@ -38,8 +38,16 @@ class FilaImitada {
     await this.page.route("**/api/painel/parear", (r) => this.parear(r));
     await this.page.clock.install({ time: new Date(QUANDO.noite) });
     await this.page.goto(caminho);
-    // O relógio da página para de andar sozinho: só o teste o avança (as esperas de 59 s e 60 s ficam exatas).
-    await this.page.clock.pauseAt((await this.page.evaluate(() => Date.now())) + 50);
+    // O relógio da página para de andar sozinho: só o teste o avança (as esperas de 59 s e 60 s ficam exatas). O ponto da pausa
+    // é um pouco à frente da hora da página; se a máquina demorar e ele ficar no passado, tenta de novo (o CI de 2e3b94c7).
+    for (let vez = 0; ; vez++) {
+      try {
+        await this.page.clock.pauseAt((await this.page.evaluate(() => Date.now())) + 200);
+        break;
+      } catch (e) {
+        if (vez >= 4 || !/to the past/.test(String(e))) throw e;
+      }
+    }
   }
 
   private fila(r: Route) {
@@ -98,7 +106,9 @@ test("do servidor: Preparando e Pronto, sem dados de exemplo, a cada 5 s, com o 
   // Nada de nome: a fila nem manda (a TV também não inventa).
   await expect(page.locator(".painel-tv")).not.toContainText("Fulano");
 
-  // A cada 5 s: com a leitura feita, 4 s depois não pergunta; no 5º segundo, pergunta (e a 047 passa para o Pronto).
+  // A cada 5 s: com a leitura feita, 4 s depois não pergunta; no 5º segundo, pergunta (e a 047 passa para o Pronto). A primeira
+  // leitura do relógio parado acerta o passo (a da abertura foi antes da pausa).
+  await andarComPergunta(page, s, 5_000);
   s.ficarPronta("047");
   for (let i = 0; i < 3; i++) {
     // A tela marca a próxima leitura logo depois de tratar a anterior.
@@ -174,7 +184,7 @@ for (const status of [401, 403] as const) {
     await s.abrir();
     await expect(senha(preparando(page), "047")).toBeVisible();
     s.status = status;
-    await page.clock.fastForward(5_000);
+    await andarComPergunta(page, s, 5_000);
     await expect(desligada(page)).toBeVisible();
     await expect(page.locator("[data-senha]")).toHaveCount(0);
     // Nada da mensagem interna do servidor (o número da TV, da unidade).
@@ -196,6 +206,8 @@ test("desligada (L4): 429, 409 e 5xx não a fazem voltar aos 5 s; continua a cad
   s.status = 401;
   await s.abrir();
   await expect(desligada(page)).toBeVisible();
+  // A leitura do minuto, já com o relógio parado, acerta o passo (a da abertura foi antes da pausa).
+  await andarComPergunta(page, s, 60_000);
   // Cada erro: em 59 s nenhuma pergunta e, aos 60 s, uma (com o erro); a seguinte também só daqui a um minuto (não volta aos 5 s).
   for (const status of [429, 409, 500, 503]) {
     s.status = status;
