@@ -1,4 +1,4 @@
-# Imagem única do ERP (gestão, loja, site, worker e migrações). Contexto: raiz do repositório.
+# Imagem única do ERP (gestão, loja, site, totem, worker e migrações). Contexto: raiz do repositório.
 # Montada no próprio servidor de homologação a partir do commit marcado (decisão 0014).
 # O segredo opcional "ca_extra" só existe onde a rede passa por um proxy com certificado
 # próprio (sessão do Claude); o servidor não usa.
@@ -18,7 +18,12 @@ RUN --mount=type=secret,id=ca_extra,required=false,target=/run/secrets/ca_extra 
   NODE_EXTRA_CA_CERTS=/run/secrets/ca_extra pnpm fetch
 COPY . .
 RUN pnpm install --offline --frozen-lockfile
-RUN pnpm build
+# Fonte de dados do totem (decisão 0066, H201): a homologação monta o totem com a fonte REAL (as rotas /api/totem, papel
+# erp_totem). NEXT_PUBLIC_TOTEM_FONTE é fixada no código da página pelo next build: precisa estar aqui, na montagem; no
+# compose.yml (na hora de rodar) não muda nada. Só o totem lê essa variável. --build-arg TOTEM_FONTE=ficticia monta a de
+# exemplo. A TV de retirada (/painel) segue a mesma chave (H202); o "Acompanhe" deste app continua de exemplo.
+ARG TOTEM_FONTE=servidor
+RUN NEXT_PUBLIC_TOTEM_FONTE="$TOTEM_FONTE" pnpm build
 
 FROM base AS final
 COPY --from=montar --chown=node:node /app /app

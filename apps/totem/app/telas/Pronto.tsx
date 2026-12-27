@@ -11,12 +11,18 @@ import { horaCurta, nomeDoLugar } from "../senha-pronta";
  * caixa. Nunca "retire no balcão".
  * H26: comprovante sempre (nota por QR, WhatsApp ou e-mail, impressão para quem quiser; a forma da nota depende do
  * contador). QR "acompanhe pelo celular", sem app. Volta sozinho ao descanso em 20 s.
+ * H200 (26/12/2026): com a fonte REAL, enquanto não há contador (nota), impressora e canal de mensagem, a tela final NÃO
+ * mostra os botões de WhatsApp, e-mail e imprimir; o QR da nota e o do acompanhe só aparecem quando o servidor manda a
+ * imagem (nulo = nada, nunca o desenho de exemplo). A fonte fictícia continua mostrando tudo, com os QR de exemplo.
  */
 export function TelaPronto() {
-  const { pago, pedidoPago, feito, avisar, ir, formaDoFim } = useTotem();
+  const { pago, pedidoPago, feito, avisar, ir, fonte, formaDoFim } = useTotem();
   if (!pago || !feito) return null;
   const { modo, nome, talheres } = feito;
   const semente = Number(pago.senha) || 47;
+  // Só a fonte fictícia desenha os QR de exemplo e mostra os botões que ainda não funcionam (H200).
+  const exemplo = fonte.ficticia;
+  const { notaQr, acompanharQr } = pago.comprovante;
   return (
     <section className="tela tela--pronto" aria-label="Pedido confirmado">
       <div className="conteudo pronto">
@@ -56,40 +62,46 @@ export function TelaPronto() {
             }
           />
         )}
-        <div className="cartao-escuro">
-          <div className="qr-linha">
-            <Qr imagem={pago.comprovante.notaQr} semente={4000 + semente} rotulo="QR Code do comprovante" />
-            <div>
-              <h2>Seu comprovante</h2>
-              <p>Aponte a câmera para ver a nota.</p>
+        {(exemplo || notaQr) && (
+          <div className="cartao-escuro">
+            <div className="qr-linha">
+              <Qr imagem={notaQr} semente={4000 + semente} rotulo="QR Code do comprovante" />
+              <div>
+                <h2>Seu comprovante</h2>
+                <p>Aponte a câmera para ver a nota.</p>
+              </div>
+            </div>
+            {exemplo && (
+              <div className="receber">
+                <button type="button" className="botao botao--fantasma" onClick={() => avisar("Em breve: o totem vai pedir o seu WhatsApp")}>
+                  <Icone nome="whatsapp" />
+                  <span>Receber por WhatsApp</span>
+                </button>
+                <button type="button" className="botao botao--fantasma" onClick={() => avisar("Em breve: o totem vai pedir o seu e-mail")}>
+                  <Icone nome="email" />
+                  <span>
+                    Receber por <span style={{ whiteSpace: "nowrap" }}>e-mail</span>
+                  </span>
+                </button>
+                <button type="button" className="botao botao--fantasma" onClick={() => avisar("Em breve: impressão (depende da impressora do totem)")}>
+                  <Icone nome="imprimir" />
+                  <span>Imprimir comprovante</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {(exemplo || acompanharQr) && (
+          <div className="cartao-escuro">
+            <div className="qr-linha">
+              <Qr imagem={acompanharQr} semente={900 + semente} rotulo="QR Code para acompanhar o pedido" />
+              <div>
+                <h2>Acompanhe pelo celular</h2>
+                <p>Veja quando ficar pronto, sem precisar do app.</p>
+              </div>
             </div>
           </div>
-          <div className="receber">
-            <button type="button" className="botao botao--fantasma" onClick={() => avisar("Em breve: o totem vai pedir o seu WhatsApp")}>
-              <Icone nome="whatsapp" />
-              <span>Receber por WhatsApp</span>
-            </button>
-            <button type="button" className="botao botao--fantasma" onClick={() => avisar("Em breve: o totem vai pedir o seu e-mail")}>
-              <Icone nome="email" />
-              <span>
-                Receber por <span style={{ whiteSpace: "nowrap" }}>e-mail</span>
-              </span>
-            </button>
-            <button type="button" className="botao botao--fantasma" onClick={() => avisar("Em breve: impressão (depende da impressora do totem)")}>
-              <Icone nome="imprimir" />
-              <span>Imprimir comprovante</span>
-            </button>
-          </div>
-        </div>
-        <div className="cartao-escuro">
-          <div className="qr-linha">
-            <Qr imagem={pago.comprovante.acompanharQr} semente={900 + semente} rotulo="QR Code para acompanhar o pedido" />
-            <div>
-              <h2>Acompanhe pelo celular</h2>
-              <p>Veja quando ficar pronto, sem precisar do app.</p>
-            </div>
-          </div>
-        </div>
+        )}
         <div className="volta">
           <div className="barrinha" aria-hidden="true">
             <i />

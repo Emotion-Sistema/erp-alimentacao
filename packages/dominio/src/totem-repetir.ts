@@ -10,9 +10,9 @@
  *   preço de antes, a observação (texto livre), o prêmio do Clube, o número da conta ou do pedido, a data ou o endereço (H15:
  *   o totem só vê o primeiro nome).
  * - Conferido AGORA pela MESMA conferência do carrinho do totem (`conferirItensDoCarrinho`, ponto "totem": RC-09, horário,
- *   "vende no totem"; a regra das 3 também, quando o PR 622 entrar, porque ela fica nessa mesma conferência): o que não está à
- *   venda volta como "não entra", com o motivo; o resto vai para o carrinho da tela e passa pelo "Revisar" normal, que dá o
- *   preço de hoje (a resposta daqui não tem valor nenhum).
+ *   "vende no totem" e a regra das 3, que fica nessa mesma conferência): o que não está à venda volta como "não entra", com o
+ *   motivo; o resto vai para o carrinho da tela e passa pelo "Revisar" normal, que dá o preço de hoje (a resposta daqui não tem
+ *   valor nenhum).
  * - O nome: o do cardápio. O produto fora do cardápio (desativado ou de categoria escondida) volta sem o nome do cadastro, com
  *   a mesma frase da conferência do carrinho: quem está no totem não descobre o cadastro.
  * - Só leitura: nada aqui grava pedido, reserva, ticket ou estoque (RC-01).
@@ -80,8 +80,7 @@ export async function ultimoPedidoNoTotem(db: Banco, totem: TotemNoServidor): Pr
 
   if (prontos.length) {
     const fuso = (await sql<{ fuso: string }>`SELECT fuso_horario AS fuso FROM unidade WHERE id = ${totem.unidadeId}`.execute(db)).rows[0]?.fuso ?? "America/Sao_Paulo";
-    // A MESMA conferência do carrinho do totem, com os itens repetidos juntos (quando o PR 622 entrar, a regra das 3 soma ali a
-    // quantidade do produto).
+    // A MESMA conferência do carrinho do totem, com os itens repetidos juntos (a regra das 3 soma ali a quantidade do produto).
     const { itens } = await conferirItensDoCarrinho(
       db,
       { ponto: "totem", unidadeId: totem.unidadeId, fuso },

@@ -429,7 +429,8 @@ describe("a conta do app pelas rotas (PR T3b; ligadas na parte 2a)", () => {
     const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const antes = { ...process.env };
     try {
-      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_AMBIENTE: "producao", ERP_TOTEM_UNIDADE: "1" });
+      // A montagem real (sem ela, na produção o servidor nem chega a conferir o endereço: revisão do PR 639, L3).
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_AMBIENTE: "producao", ERP_TOTEM_UNIDADE: "1", NEXT_PUBLIC_TOTEM_FONTE: "servidor" });
       delete process.env.ENDERECO_DA_LOJA;
       delete process.env.DATABASE_URL_TOTEM;
       await register();
@@ -595,6 +596,59 @@ describe("a conferência da partida só no Node (instrumentation-node.ts; o Edge
       await register();
       expect(saidas).toEqual([1]);
       expect(String(erros.mock.calls[0]?.[0])).toMatch(/totem: o servidor não sobe\. /);
+    } finally {
+      vi.unstubAllEnvs();
+      sair.mockRestore();
+      erros.mockRestore();
+    }
+  });
+});
+
+describe("a montagem ao ligar (instrumentation-node.ts; revisão do PR 639, L3)", () => {
+  /**
+   * Só a conferência da montagem: o resto da partida recebe o que pede (sem banco: nem DATABASE_URL_TOTEM nem DATABASE_URL, que o
+   * CI define; a unidade e o endereço da loja válidos; a espera do estoque no padrão). E confere a MENSAGEM, não só a saída: uma
+   * outra conferência que falhasse não passa por esta.
+   */
+  const montagemRecusada = /totem: o servidor não sobe\. ERP_AMBIENTE=\w+ com o totem montado com a fonte de EXEMPLO/;
+  it("na homologação e na produção, com a montagem de exemplo, o totem não sobe; com a real, a conferência segue", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const mensagens = () => erros.mock.calls.map((c) => String(c[0]));
+    try {
+      vi.stubEnv("NEXT_RUNTIME", "nodejs");
+      vi.stubEnv("DATABASE_URL_TOTEM", "");
+      vi.stubEnv("DATABASE_URL", "");
+      vi.stubEnv("ERP_TOTEM_UNIDADE", "1");
+      vi.stubEnv("ENDERECO_DA_LOJA", "https://loja.exemplo.com.br");
+      vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "");
+      for (const ambiente of ["homologacao", "producao"]) {
+        saidas.length = 0;
+        erros.mockClear();
+        vi.stubEnv("ERP_AMBIENTE", ambiente);
+        vi.stubEnv("NEXT_PUBLIC_TOTEM_FONTE", "");
+        await register();
+        expect(saidas, ambiente).toEqual([1]);
+        expect(mensagens().at(-1), ambiente).toMatch(new RegExp(`ERP_AMBIENTE=${ambiente} com o totem montado com a fonte de EXEMPLO`));
+        // A montagem real: a conferência da montagem passa, e o resto da partida (com o que pede) também.
+        saidas.length = 0;
+        erros.mockClear();
+        vi.stubEnv("NEXT_PUBLIC_TOTEM_FONTE", "servidor");
+        await register();
+        expect(mensagens().filter((m) => montagemRecusada.test(m)), ambiente).toEqual([]);
+        expect(saidas, `${ambiente}: ${mensagens().join(" | ")}`).toEqual([]);
+      }
+      // Fora da homologação e da produção (desenvolvimento, testes de tela), a de exemplo sobe.
+      erros.mockClear();
+      vi.stubEnv("ERP_AMBIENTE", "desenvolvimento");
+      vi.stubEnv("NEXT_PUBLIC_TOTEM_FONTE", "");
+      await register();
+      expect(saidas, mensagens().join(" | ")).toEqual([]);
     } finally {
       vi.unstubAllEnvs();
       sair.mockRestore();

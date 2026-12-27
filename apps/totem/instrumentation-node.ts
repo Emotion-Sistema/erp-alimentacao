@@ -1,7 +1,8 @@
 /**
  * Roda uma vez quando o servidor do totem liga (Next.js). Confere a unidade deste servidor (ERP_TOTEM_UNIDADE; 3ª revisão do
  * PR T2a, BAIXO 7): valor inválido, obrigatória e ausente na produção, ou unidade que não existe no banco, e o servidor NÃO
- * sobe (a mensagem diz o que fazer). O mesmo para ENDERECO_DA_LOJA (revisão do PR 538, B5). Sem banco configurado (só a tela com a fonte fictícia), nada a conferir.
+ * sobe (a mensagem diz o que fazer). O mesmo para ENDERECO_DA_LOJA (revisão do PR 538, B5) e para a montagem com a fonte de
+ * exemplo na homologação ou na produção (revisão do PR 639, L3). Sem banco configurado (só a tela com a fonte fictícia), nada a conferir.
  *
  * Só roda no Node: o `instrumentation.ts` importa este arquivo dentro de `if (process.env.NEXT_RUNTIME === "nodejs")`,
  * como a documentação do Next.js manda ("Importing runtime-specific code"). Assim a compilação para o Edge nem o lê (antes,
@@ -11,7 +12,10 @@ export async function conferirAoLigar(): Promise<void> {
   const { bancoDoTotem } = await import("./servidor/banco");
   const { conferirUnidadeAoLigar, enderecoDaLojaDoServidor, unidadeDoServidor } = await import("./servidor/rotas");
   const { esperaDoEstoqueMs } = await import("@erp/dominio");
+  const { conferirMontagem } = await import("./fonte/montagem");
   try {
+    // Na homologação e na produção, só com a montagem da fonte real (revisão do PR 639, L3).
+    conferirMontagem();
     // A espera máxima pela trava do estoque no "Pagar" (ERP_ESPERA_ESTOQUE_MS; plano G3, PR 5): valor errado, não sobe.
     esperaDoEstoqueMs();
     // H297 (T5-2c): a credencial da Mercado Pago nunca fica neste servidor.
