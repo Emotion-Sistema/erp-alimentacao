@@ -265,6 +265,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/pix/cancelar", acao: "pagamento.marcar_pago", chamar: (c) => r.cancelarPixNoCaixa(req("/api/caixa/pix/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/pix/simular", acao: "pagamento.marcar_pago", chamar: (c) => r.simularPixNoCaixa(req("/api/caixa/pix/simular", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pix/aviso/[provedor]", acao: "publica" },
+  // O aviso do cartão presencial do totem (Mercado Pago Point, decisão 0066, H250 a H259): público, autenticidade pela
+  // assinatura e decisão pela consulta (testes em cartao-presencial-aviso-api.teste.ts).
+  { metodo: "POST", caminho: "/api/cartao-presencial/aviso/[provedor]", acao: "publica" },
   // Devoluções online (E27 parte 2, decisão 0058): ver (gerência e financeiro); tentar de novo e cancelar o pedido online
   // pago (gerência). O caixa nunca devolve pagamento online.
   { metodo: "GET", caminho: "/api/devolucoes-online", acao: "pagamento_online.ver_devolucoes", chamar: (c) => r.verDevolucoesOnline(req("/api/devolucoes-online", "GET", c)) },

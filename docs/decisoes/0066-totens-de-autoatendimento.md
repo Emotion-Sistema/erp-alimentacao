@@ -1468,6 +1468,85 @@ antes do Pagar, sem a pergunta ao abrir, sem `limitarSemTotem`, a marca gravada 
 (L5) e sem a preferência pela aberta (L1): vermelhos. A resposta atrasada (L2) tem duas guardas (a pergunta já respondida e o
 "Pagar" começado): sem só uma delas fica verde; sem as duas, vermelho.
 
+## Adendo (26/12/2026): o adaptador da Mercado Pago Point (H250 a H262, HIPÓTESES para o "ok")
+
+Decisão do responsável (26/12/2026): a maquininha do totem será a **Mercado Pago Point**, e tudo se constrói para ela. As respostas
+por escrito do Mercado Pago chegam depois do fim de semana. Por isso o adaptador segue **só** a documentação oficial
+(`docs/integracoes/mercado-pago-point-perguntas.md`, PR 628, e as páginas que ele cita), e o que ela não confirma virou hipótese,
+sempre com o comportamento mais seguro. Isso ajusta a **H80**: o adaptador fica pronto antes das respostas. **Ligar de verdade**
+continua dependendo das respostas por escrito e do teste do aparelho na loja (RC-04). Branch `feat/cartao-mercado-pago-point`,
+migração **0165**, sobre a porta da T5-2a (H240 a H249). A API de verdade **nunca** foi chamada (não há credencial). Os testes usam
+um servidor da Mercado Pago **falso**, local, no formato exato dos exemplos da documentação, e o adaptador passa no **mesmo
+contrato** da porta que o simulador (H87).
+
+O que entrou:
+- `packages/dominio/src/cartao-presencial-mercado-pago.ts`: o adaptador `ProvedorCartaoPresencialMercadoPago`, que faz:
+  - criar a ordem: `POST /v1/orders`, `type: point`, com `X-Idempotency-Key`. 409 do terminal ocupado → `TerminalOcupado`. 423 → espera e repete;
+  - consultar a ordem: `GET /v1/orders/{id}`, com o mapa da porta;
+  - cancelar: `POST /cancel`. Com a ordem `at_terminal`, manda o cabeçalho `x-allow-cancelable-status: at_terminal`. O 202 não é "cancelado";
+  - devolver o valor inteiro: `POST /refund`, com o corpo `{}`;
+  - conferir a assinatura do aviso.
+- Migração 0165: guarda a ligação da nossa referência ao número da ordem da Mercado Pago (`order_id`), cada envio da criação,
+  cada recusa certa e as devoluções aceitas. Só inserção (RC-17). O servidor do totem (`erp_totem`) inicia, consulta e cancela
+  como no simulador da 0161 (nota B4), só por quatro funções estreitas (`cartao_presencial_mp_linha`, `_pedir`, `_enviar` e
+  `_gravar_ordem`), sempre pela referência. Ele nunca lê as tabelas nem faz a devolução. A loja e o site não têm nada.
+- A rota pública do aviso, `/api/cartao-presencial/aviso/[provedor]`, na **gestão** (onde já fica o aviso do Pix), no mesmo padrão:
+  - só o provedor ligado;
+  - limite por endereço e no total;
+  - corpo de até 16 KB;
+  - resposta sem nada interno.
+
+  Ela passa adiante os parâmetros da URL (`data.id`) e responde em até 12 s (a Mercado Pago espera 22 s). Chama o tratador do motor,
+  `tratarAvisoCartaoPresencial` (T5-2a), que consulta cada cobrança e cada devolução antes de aplicar.
+- **Quando a resposta da criação se perde** (H254, texto corrigido na revisão): sem o número da ordem, a consulta e o
+  cancelamento dão ERRO e nunca dizem "não conheço". O motor não repete a referência (cada tentativa tem uma nova), então a
+  cobrança fica **incerta**, o worker continua consultando, e o alerta de 60 min avisa a gerência para conferir no painel. Só
+  o **aviso autêntico** da ordem a reencontra: a consulta dele traz o `external_reference`, que liga a ordem à nossa cobrança.
+  Repetir a criação com a mesma chave também a acharia, mas o motor não faz isso. Só a recusa CERTA da criação (terminal
+  ocupado, pedido inválido, credencial) faz a consulta dizer "não conheço". A consulta nunca cria ordem.
+- A escolha pela configuração: `ERP_CARTAO_PRESENCIAL_PROVEDOR=mercado_pago_point`. O simulador continua o padrão nos testes e no
+  desenvolvimento. Declarada sem a credencial ou sem o segredo do aviso, a **gestão não sobe** e a mensagem diz o que falta.
+
+| Assunto | Veio da documentação | Hipótese (lado seguro) |
+|---|---|---|
+| Criar | `POST /v1/orders`, `type: point`, `config.point.terminal_id`, valor em texto ("Pode conter duas casas decimais ou nenhuma"), `external_reference` (até 64; letras, números, - e _), descrição até 150, `X-Idempotency-Key` obrigatório (até 128), resposta 201 com `id` "ORD" + 26 | **H255**: a chave é calculada só da nossa referência (`erp-cp-criar-<referência>`), e o corpo mandado é sempre o primeiro que gravamos (mesma chave, mesmo corpo). **H257**: o prazo vai na forma `PT2M30S`; sem `print_on_terminal` nem `payment_method` (o aparelho usa o padrão dele, que aceita todos os meios) |
+| 409 e 423 | 409 `already_queued_order_for_terminal`; 423 `resource_locked` ("retry after some time"); 409 `idempotency_key_already_used` (24 h) | 423: até 4 tentativas, com espera crescente. 409 do terminal: `TerminalOcupado`, registrado como recusa certa |
+| Consultar | `GET /v1/orders/{id}`, só pelo número da ordem e por 3 meses; as situações e os detalhes da página "Situações" | **H254**: a consulta pela nossa referência NÃO existe na documentação. Por isso o número da ordem fica gravado (0165). Sem o número (resposta perdida), a consulta dá erro, sem adivinhar. Só diz "não conhece" quando todo envio foi recusado com certeza |
+| Mapa | created / at_terminal / processed / failed / canceled / expired / refunded / action_required (o mapa está na porta, T5-2a) | **H250**: "aprovado" só com a ordem `processed`, o pagamento `processed` e o valor igual ao pedido; qualquer diferença vira "conferir". Uma ordem que volta com outra referência, outro número ou outro terminal é erro, nunca situação |
+| Cancelar | `POST /cancel`. `created` dá 200 síncrono. `at_terminal` precisa do cabeçalho `x-allow-cancelable-status: at_terminal` (só Point Smart 1 e 2), e o 202 "confirma apenas que a solicitação foi aceita". Sem o cabeçalho, 409 `cannot_cancel_order` | **H253**: consulta antes e manda o cabeçalho só em `at_terminal`. Depois de 202 ou 409, vale a consulta: "aguardando" até o aviso. O corpo do 202 não está na documentação e não é usado |
+| Aviso | `x-signature` `ts=…,v1=…`; texto assinado `id:[data.id];request-id:[x-request-id];ts:[ts];`, com o `data.id` da URL em minúsculas; HMAC SHA-256 em hexadecimal; 200 em até 22 s; reenvio a cada 15 min | **H251**: a assinatura não cobre o corpo, então o corpo **nem é lido**: depois de conferir, consulta a ordem. **H252**: `ts` de 13 dígitos (ms, como diz a página da Point) ou de 10 (s, como no exemplo da página geral), com a mesma janela de 5 min, e outro tamanho é recusado. **H257**: sem `x-request-id` o aviso é recusado (a documentação manda tirá-lo do texto assinado; recusar é o lado seguro, e a consulta do worker cobre o aviso perdido) |
+| Erros | Dois formatos: `{"errors":[{"code","message"}]}` e `{"errorKey"}` | **H257**: lê os dois; o log leva só o status e o código, nunca o corpo ou o token |
+| Estorno | `POST /refund` sem valor ("sempre uma devolução total"), com chave; 201 com `refunds[].status` `processing`; 409 `order_already_refunded`, `cannot_refund_order`, `refund_period_exceeded`… | **H256**: o número do pagamento para o sistema é o número da **ordem** (o estorno é pela ordem). A hora do pagamento é a hora de criação da ordem, porque a doc não traz a hora do pagamento. "devolvida" só com `processed` na consulta; senão, "em processamento". A hora da devolução é a última atualização da ordem. **Efeito na regra "pago depois de vencer"** (loja-pagamento.ts): o motor só libera com a cobrança ainda "aguardando" e `pagoEm` ≤ o prazo. Como a hora de criação é sempre anterior ao prazo, um pagamento que a Mercado Pago aceitou fora do NOSSO prazo, com a cobrança ainda "aguardando", passaria. A janela é o atraso entre a nossa gravação da cobrança e a criação da ordem lá: o prazo dela é o mesmo, mas conta a partir de quando ela criou a ordem. Esse atraso pode chegar a alguns segundos (a espera de até 8 s por chamada e as novas tentativas no 423). O efeito é inofensivo: o cliente pagou dentro do prazo que a Mercado Pago deu e o pedido segue normalmente. Ela não processa ordem vencida ("expirará automaticamente e não poderá ser utilizada"). Com a cobrança já vencida, cancelada ou incerta do nosso lado, o desfecho continua "cobrança expirada", com a devolução automática. Muda só o motivo no alerta ("confirmado depois de encerrar" ou "encerrada", no lugar de "expirada"). **H262**: a resposta 201 traz `transactions.refunds[0].id` e `amount`, como no exemplo. Sem eles, erro: nada é dado por devolvido, e o sistema tenta de novo com a mesma chave |
+| Devolvida sem pedido nosso | `refunded`: "o valor da transação foi integralmente devolvido ao pagador"; no diagrama da página "Situações", `processed --> refunded: Full refund via API, activity, or terminal` (texto conferido em 27/12/2026; citação e link em mercado-pago-point-perguntas.md, item 10) | **H260**: a ordem `refunded` só conta como o pagamento que houve se **nós** pedimos a devolução (o pedido fica gravado ANTES do `/refund`, na 0165). Sem o nosso pedido (estorno pelo painel, na maquininha, ou antes de o sistema ver o `processed`), vira **"conferir"**: nunca vai para a cozinha e a gerência confere. Pergunta 10 à Mercado Pago |
+| Número da ordem | "ORD" seguido de 26 caracteres; o exemplo vem em maiúsculas; o `data.id` vai em minúsculas na assinatura | **H261**: o número é guardado, procurado, comparado e usado na consulta sempre em MAIÚSCULAS (`numeroDaOrdemMp`), num lugar só. Se a Mercado Pago diferenciar maiúsculas na URL, a consulta falha e nada é aprovado . O **terminal** (com a H291 da T5-2b) também é comparado normalizado dos dois lados, pela MESMA função com que a gestão guarda o número da maquininha (`maquininhaNormalizada`, `mesmoTerminalMp`): o `terminal_id` que a Mercado Pago devolver com outra caixa não vira "ordem de outro terminal" |
+| Prazo | `expiration_time` de PT30S a PT3H (sem ele, 15 min) | o prazo é igual ao da nossa cobrança. A idempotência dura 24 h (H244): depois disso, a mesma referência é recusada sem chamar a Mercado Pago |
+| Configuração | credenciais no painel "Suas integrações"; segredo do aviso em "Webhooks > Configurar notificação" | **H258**: os NOMES `ERP_MP_POINT_TOKEN` e `ERP_MP_POINT_SEGREDO_AVISO`, só do cofre. O segredo só é exigido na gestão, que recebe o aviso. O servidor do totem e o worker sobem só com a credencial e recusam todo aviso. O endereço da API é fixo (`https://api.mercadopago.com`), e só os testes trocam, pelo código. Os limites da rota (120 por minuto por endereço, 600 no total, 16 KB) seguem os do Pix |
+| Contrato | — | **H259**: o contrato da porta (T5-2a) aceita, para a Mercado Pago, o corpo mexido como "autêntico e igual à consulta". Os controles do falso (`liberarTerminal`, `passarDoPrazo`, `chegarAoTerminal`, `deixarParaConferir`) imitam o aparelho e a simulação da documentação (`POST /v1/orders/{id}/events`) |
+
+De ponta a ponta (`totem-cartao-mercado-pago.teste.ts`), com o motor da T5-2a, os papéis de verdade e o servidor falso:
+- só a ordem `processed` consultada libera, com uma baixa e um ticket, mesmo com o aviso repetido 6 vezes ao mesmo tempo e o
+  worker junto;
+- `action_required` nunca libera;
+- o corpo mexido não paga;
+- cancelar no totem cancela na Mercado Pago.
+
+Sabotagens feitas, uma por vez, e desfeitas. Com cada uma os testes ficaram vermelhos:
+- sem conferir a assinatura;
+- `action_required` liberando como aprovado;
+- chave de idempotência aleatória.
+
+**Decisão a tomar antes do T5-2c** (risco apontado na revisão): o `ERP_MP_POINT_TOKEN` é a credencial da conta **inteira** da
+Mercado Pago, e não só da maquininha. No servidor do totem, quem tomasse esse servidor poderia, com ela, ver e devolver
+pagamentos da conta toda. Há três caminhos, e o responsável escolhe um antes de ligar:
+- a Mercado Pago tem uma credencial só para Point (ou com menos poder)? Fica como pergunta 11;
+- o totem cria e cancela por um servidor nosso que tem a credencial, e o totem nunca a tem;
+- ou se aceita o risco, com a credencial só no servidor do totem e no cofre.
+
+Por ora, o segredo do aviso já não vai para o totem (H258).
+
+O que fica para o responsável: o "ok" nas H250 a H262; as respostas por escrito do Mercado Pago, que confirmam ou corrigem as
+hipóteses (perguntas 3, 4, 6, 7, 9, 10 e 11 da mensagem pronta); a credencial e o segredo **no cofre**, só quando for ligar.
+
 ## Adendo (26/12/2026): o totem da homologação com a fonte REAL e a tela final sem o que ainda não funciona (H200 a H204, HIPÓTESES para o "ok")
 Branch `feat/totem-homologacao-fonte-real`. Sem regra de dinheiro, estoque nem migração: montagem da imagem e tela final.
 - **H200** (decisão do coordenador, 26/12/2026) **Tela final com a fonte real, até haver contador, impressora e canal de mensagem:
@@ -1493,6 +1572,16 @@ Branch `feat/totem-homologacao-fonte-real`. Sem regra de dinheiro, estoque nem m
   da loja (decisão 0076), e o QR do totem passa a apontar para ele em outro PR (até lá a tela final não mostra esse QR, H200).
 - **H203** Na homologação, o aparelho que não foi pareado abre "Este totem está fora do ar agora" (a fonte real recusa sem o cookie
   do aparelho). Para testar: a gestão gera o código do totem e o aparelho abre `https://totem.<domínio>/parear` e digita o código.
+  **Limite (revisão do PR 639, M1):** na homologação ainda NÃO dá para pagar o Pix do totem. O "Simular pagamento (teste)" da loja
+  acha o pedido pelo link de acompanhamento, que o banco recusa para o totem (`loja_pedido_link_so_online`), e o da gestão
+  (`simularPagamentoPix`) só trata a cobrança do caixa (`pix_cobranca`). Dá para ver o cardápio, montar o pedido e gerar o Pix (o QR
+  do simulador); o pagamento e a tela final entram com o "Simular pagamento (teste)" do Pix do totem, em PR próprio
+  (`feat/totem-pix-simulado-homologacao`).
+  **A montagem fica presa (L2 e L3):** na montagem `servidor`, nenhum `?fonte=` volta o totem ou a TV para a de exemplo
+  (`apps/totem/testes/montagem.teste.ts`); e com `ERP_AMBIENTE` igual a `homologacao` ou `producao` o servidor do totem NÃO sobe com a
+  montagem de exemplo (`conferirMontagem`, na partida, `instrumentation.ts`). A montagem da produção, quando existir, deve usar
+  `TOTEM_FONTE=servidor`; com outra, o servidor recusa subir. **O "Acompanhe" de exemplo deste app (`/acompanhe/<código>`) responde
+  404 na montagem real** (L6; o ensaio da homologação confere), até a A7 ligar o Acompanhe real ao QR do totem.
 - **H204** (atualizada em 27/12/2026) A fonte real usa tudo o que já entrou na main: as fotos, os atalhos do almoço e a cozinha
   cheia (PR A3), a batida (A2), "Chamar atendente" (0163), a conta do app e "Repetir o último pedido" (T3b), o "Combina com" (A4), a
   última cobrança do totem (`/ultima`, só de Pix; a cobrança de cartão fica fora, H275) e a TV ligada (H202). `formasDePagar`
@@ -1508,12 +1597,12 @@ entraram nos PRs 645 e 643).** Este PR liga a fonte real na HOMOLOGAÇÃO, com o
 | 2. Avisar a equipe quando uma cobrança paga demora a ser confirmada | **Garantido (PR 643, H270 a H274 e H290).** O fato "o banco disse pago" fica gravado antes da confirmação; a vigia do worker, em ciclo próprio, avisa atendente e supervisor 2 minutos depois, uma vez, e o aviso some quando a cobrança fica paga ou vai para devolver. | `packages/dominio/testes/totem-pago-sem-confirmacao.teste.ts` |
 | 3. Nenhum outro caminho de "gerar Pix" fora da regra única | **Garantido.** Um lugar da tela (`app/partes/pix.ts`) e um da fonte (`fonte/servidor.ts`, depois de `passarPelaPorta`). | `apps/totem/testes/telas.teste.ts` ("uma porta só para cobrar"), `porta-do-pagar.teste.ts` |
 | 4. Refazer os cenários de queda e retomada com ponto gasto (PR 567) | **Garantido.** | `packages/dominio/testes/totem-desconto-troca.teste.ts` (troca paga com Pix que vence, Pagar repetido, pago depois de vencer); `apps/totem/testes/fonte-servidor-pix.teste.ts` ("ponto gasto: o Pagar sem resposta repetido..." e "ponto gasto num Pagar sem resposta, e a pessoa muda o pedido...") |
-| 5. Sair da conta não fecha o Pix aberto; quem pagar, os pontos vão para a conta do pedido | **Garantido.** A conta é do pedido (`loja_pedido.conta_id`, gravada pelo banco no Pagar); o ganho sai na confirmação, para ela. | `packages/dominio/testes/totem-conta-pontos.teste.ts` ("Pagar com conta x Desconectar no celular x ... x Sair ...": o pedido de antes, pago depois do Sair, ganha os pontos na conta dele); `fonte-servidor-pix.teste.ts` ("o Pagar da Ana sem resposta, ela sai e outra conta entra...") |
+| 5. Sair da conta não fecha o Pix aberto; quem pagar, os pontos vão para a conta do pedido | **Garantido.** A conta é do pedido (`loja_pedido.conta_id`, gravada pelo banco no Pagar); o ganho sai na confirmação, para ela. | `packages/dominio/testes/totem-conta-pontos.teste.ts` ("Pagar com conta x Desconectar no celular x ... x Sair ...": o pedido de antes, pago depois do Sair, ganha os pontos na conta dele; e, em sequência, "a Ana paga com a conta, toca Sair, a Bia entra e paga..."); `fonte-servidor-pix.teste.ts` ("o Pagar da Ana sem resposta, ela sai e outra conta entra...") |
 
 **O adendo "quando a internet cai ou o preço muda" (conferido em 27/12/2026):**
 | Regra | Onde |
 |---|---|
-| (1) Nunca gera cobrança de valor diferente do último total visto; se mudou, volta a "Seu pedido" com o valor novo e o motivo | O servidor recusa o `totalVistoCentavos` diferente (`pagarNoTotem`, `totem-pedido.ts`); telas em `apps/totem/testes-tela/servidor-desconto.spec.ts` ("o preço muda com o Pix vencido na tela...", "o Pix com desconto vence, a conta sai...", "esperando a cobrança de antes, a conta sai e o total muda...") |
+| (1) Nunca gera cobrança de valor diferente do último total visto; se mudou, volta a "Seu pedido" com o valor novo e o motivo | O servidor recusa o `totalVistoCentavos` diferente (`pagarNoTotem`, `totem-pedido.ts`; contra o PostgreSQL em `packages/dominio/testes/totem-pedido.teste.ts`, "o preço é o da loja...": "O total mudou para R$ 50,00"); telas em `apps/totem/testes-tela/servidor-desconto.spec.ts` ("o preço muda com o Pix vencido na tela...", "o Pix com desconto vence, a conta sai...", "esperando a cobrança de antes, a conta sai e o total muda...") |
 | (2) A conta que sai leva junto o prêmio escolhido e a confirmação | `servidor-desconto.spec.ts` ("a conta sai pelo celular com o prêmio já confirmado...") |
 | (3) Os 2 números só aparecem para o pedido e a conta que os pediram | `servidor-desconto.spec.ts` ("os 2 números chegam depois de o pedido mudar ou de a conta sair: não aparecem"); `packages/dominio/testes/totem-desconto-troca.teste.ts` ("outra conta não autoriza...") |
 | (4) A cobrança de um "Pagar" sem resposta acaba antes de o servidor dizer o saldo | `apps/totem/testes/fonte-servidor-pix.teste.ts` ("ponto gasto num Pagar sem resposta, e a pessoa muda o pedido..."); `servidor-desconto.spec.ts` ("o pedido muda com o Pagar no caminho...") |

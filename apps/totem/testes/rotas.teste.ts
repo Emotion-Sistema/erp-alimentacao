@@ -428,7 +428,8 @@ describe("a conta do app pelas rotas (PR T3b; ligadas na parte 2a)", () => {
     const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const antes = { ...process.env };
     try {
-      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_AMBIENTE: "producao", ERP_TOTEM_UNIDADE: "1" });
+      // A montagem real (sem ela, na produção o servidor nem chega a conferir o endereço: revisão do PR 639, L3).
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs", ERP_AMBIENTE: "producao", ERP_TOTEM_UNIDADE: "1", NEXT_PUBLIC_TOTEM_FONTE: "servidor" });
       delete process.env.ENDERECO_DA_LOJA;
       delete process.env.DATABASE_URL_TOTEM;
       await register();

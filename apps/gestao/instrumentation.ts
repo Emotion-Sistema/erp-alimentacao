@@ -4,6 +4,7 @@
  *   do estoque no envio (ERP_ESPERA_ESTOQUE_MS; plano G3, PR 3): valor inválido e o servidor NÃO sobe (a mensagem diz o
  *   que fazer), em vez de cair na primeira rota que abrir o banco ou recusar todo envio.
  * - O endereço da gestão (ENDERECO_DA_GESTAO, decisão 0075): torto, o servidor NÃO sobe; sem ele, vale o Host pedido.
+ * - O cartão presencial pela Mercado Pago Point (decisão 0066, H258): declarado sem a credencial ou o segredo, NÃO sobe.
  * - A chave do link do Acompanhe (ERP_CHAVE_ACOMPANHE, decisão 0076): a gestão dá o link do comprovante. Torta, o servidor
  *   NÃO sobe; faltando (fora dos testes e do desenvolvimento), erro claro no registro e nenhum link (no ar, o compose exige).
  * - Ambiente de treino (E24, decisão 0050): com ERP_AMBIENTE=treino, confere que o banco é o de treino (nome e marca) e, se
@@ -12,10 +13,12 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { conexoesDoBanco, criarBanco, urlDoBanco } = await import("@erp/banco");
-  const { conferirChaveDoAcompanhe, esperaDoEstoqueMs } = await import("@erp/dominio");
+  const { conferirCartaoPresencialNaPartida, conferirChaveDoAcompanhe, esperaDoEstoqueMs } = await import("@erp/dominio");
   try {
     conexoesDoBanco();
     esperaDoEstoqueMs();
+    // Mercado Pago Point declarada sem a credencial ou o segredo do aviso (decisão 0066, H258): a gestão não sobe.
+    conferirCartaoPresencialNaPartida();
     const semChave = conferirChaveDoAcompanhe();
     if (semChave) console.error(JSON.stringify({ nivel: "erro", mensagem: `gestão: ${semChave}` }));
     // O endereço que o QR de liberação abre (decisão 0075, L-c): torto, a gestão não sobe.
