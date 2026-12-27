@@ -3,10 +3,11 @@
  * papel `erp_totem`. Aqui não há regra: preço, o que está à venda, horário, confirmação do pagamento e senha vêm do
  * servidor; a fonte só traduz o formato do servidor para o das telas (`tipos.ts`). Dinheiro em centavos inteiros.
  *
- * O que ainda não vem do servidor (fica para o PR que liga as telas, T3a): fotos do descanso e do cardápio, "Combina com",
- * atalhos do almoço, "cozinha cheia", "Chamar atendente", o comprovante (nota e acompanhar), os ingredientes para tirar e a
- * conta do app (T3b). A mesa ou a bancada do Comer aqui (H90 a H97) entra com o PR do banco (H94): até lá, esta fonte diz que
- * a unidade não tem onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
+ * O "Combina com" vem do servidor (A4, H280 a H285: os mais pedidos juntos, só do que está à venda, nunca sobremesa; só ids).
+ * O que ainda não vem do servidor (fica para o PR que liga as telas, T3a): fotos do descanso e do cardápio, atalhos do almoço,
+ * "cozinha cheia", "Chamar atendente", o comprovante (nota e acompanhar), os ingredientes para tirar e a conta do app (T3b).
+ * A mesa ou a bancada do Comer aqui (H90 a H97) entra com o PR do banco (H94): até lá, esta fonte diz que a unidade não tem
+ * onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
  */
 import { observacaoParaACozinha } from "./observacao";
 import { portaDoPagar, type CobrancaGuardada } from "./porta-do-pagar";
@@ -20,6 +21,7 @@ import type {
   CobrancaNaResposta,
   ComHora,
   ConfirmacaoNaResposta,
+  CombinaNaResposta,
   ContaNaResposta,
   ErroNaResposta,
   EscolhasDoCardapio,
@@ -462,10 +464,12 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       return { categorias: [...categorias.values()].sort((a, b) => a.ordem - b.ordem).map(({ ordem: _o, ...x }) => x), produtos, atalhos: v.atalhos };
     },
 
-    async combinaCom(): Promise<number[]> {
-      // Ainda não vem do servidor. Quando vier, a lista passa por `sugestoesSemSobremesa` (packages/dominio/src/sugestoes-comum.ts) no
-      // servidor do totem: sobremesa nunca é sugerida (adendo de 26/12/2026 da 0066). A tela do produto também tira, por garantia.
-      return [];
+    async combinaCom(produtoId: number): Promise<number[]> {
+      // A4 (H280 a H285): os mais pedidos juntos, só do que está à venda agora, nunca sobremesa (o servidor passa por
+      // `sugestoesSemSobremesa`; a tela do produto tira de novo, por garantia). Só ids; o turno é o do relógio do servidor.
+      if (!Number.isInteger(produtoId) || produtoId <= 0) return [];
+      const r = await chamar<CombinaNaResposta>(`combina/${produtoId}`);
+      return Array.isArray(r.ids) ? r.ids.filter((x) => Number.isInteger(x) && x > 0).slice(0, 3) : [];
     },
 
     async mesasDaUnidade(): Promise<LugaresDaUnidade> {

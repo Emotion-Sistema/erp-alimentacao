@@ -23,7 +23,7 @@ import { sql, type Banco } from "@erp/banco";
 import { esperaDoEstoqueMs, traduzirEsperaDoEstoque } from "./estoque-espera";
 import { cardapioDaUnidade } from "./cardapio";
 import { reais } from "./caixa-comum";
-import { vendavel } from "./cardapio-comum";
+import { vendavel, type ItemDoCardapio } from "./cardapio-comum";
 import { conferirItensDoCarrinho, horaLocal } from "./carrinho-itens";
 import { calcularDisponibilidade } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
@@ -182,13 +182,24 @@ async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
 // ---------------------------------------------------------------- cardápio
 
 /**
+ * A regra ÚNICA do que o totem mostra (revisão do PR 646, L2): o cardápio da loja na unidade (preço, horário, disponibilidade e
+ * escolhas do canal loja; RC-09), só com o que está marcado "vende no totem". Usada pelo cardápio do totem e pelo "Combina com"
+ * (totem-combina.ts): uma mudança na regra vale nos dois. `publico`: o público (app e totem) com a regra das 3 (PR 622); quando
+ * ela entrar na main, `cardapioDaUnidade` recebe `{ publico }` aqui, e só aqui.
+ */
+export async function itensDoTotem(db: Banco, unidadeId: number, opcoes: { publico?: boolean } = { publico: true }): Promise<ItemDoCardapio[]> {
+  void opcoes.publico;
+  const todos = await cardapioDaUnidade(db, unidadeId, "loja");
+  const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
+  return todos.filter((i) => marcados.has(i.id));
+}
+
+/**
  * O cardápio do totem: o da loja (preço, horário, disponibilidade e escolhas do canal loja; RC-09), só com o que está
  * marcado "vende no totem", e os alérgenos da ficha (H34). Nada de custo, estoque em número ou nome de funcionário.
  */
 export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes: { pix: ProvedorPix | null }): Promise<CardapioDoTotemNoServidor> {
-  const [loja, todos] = await Promise.all([lojaAgora(db, totem.unidadeId), cardapioDaUnidade(db, totem.unidadeId, "loja")]);
-  const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
-  const itens = todos.filter((i) => marcados.has(i.id));
+  const [loja, itens] = await Promise.all([lojaAgora(db, totem.unidadeId), itensDoTotem(db, totem.unidadeId)]);
   const fichas = await publicoDasFichasDosProdutos(db, itens.map((i) => i.id));
   const nomes = (await sql<{ codigo: string; nome: string }>`SELECT codigo, nome FROM alergenico ORDER BY ordem, codigo`.execute(db)).rows;
   const doCardapio = itens.map((i) => ({

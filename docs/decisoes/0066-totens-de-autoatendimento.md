@@ -1381,3 +1381,33 @@ Hipóteses (para o "ok" do responsável):
 - **H236** Se o carrinho somado passar de 30 linhas ou do teto de unidades da loja, o "Revisar" recusa como sempre e a pessoa tira
   o que não quer (o repetir não corta nada sozinho). O adicional que o cardápio de agora não tem mais deixa o item de fora
   ("Esta escolha não existe mais"), nunca entra sem o grupo (revisão, L5).
+
+## Adendo (27/12/2026): A4, o "Combina com" com dados reais (H280 a H285, HIPÓTESES para o "ok")
+Branch `feat/totem-combina-real`, migração **0169**. A fonte real do totem devolvia uma lista vazia no "Combina com"; agora o
+servidor do totem responde com sugestões de verdade. Não existe cadastro de sugestões: a regra é automática e reversível.
+
+- **Rota**: `GET /api/totem/combina/<produto>` (`apps/totem/servidor/rotas-combina.ts`), com o aparelho conferido (`exigirTotem`),
+  o limite por aparelho no próprio arquivo e, sem cookie, o MESMO limite por IP das outras rotas (`limitarSemTotem`). A resposta
+  leva **só os ids** (até 3) e a hora do servidor: nada de contagem, pedido, pessoa ou valor; a tela acha o nome no cardápio.
+- **Regra** (`packages/dominio/src/totem-combina.ts`): os mais pedidos junto com o produto, só do que está à venda agora no totem
+  (a mesma disponibilidade e horário do cardápio do totem, RC-09, e "vende no totem"), nunca o próprio produto, **nunca
+  sobremesa** (`sugestoesSemSobremesa`, antes de contar as 3), até 3, com uma opção leve.
+- **O totem não lê pedidos para isso**: a função estreita `totem_combina_com` (SECURITY DEFINER, caminho fixo, só o `erp_totem`
+  executa; entrou nas listas do `ensaio-local.sh`) recebe o resumo do token do aparelho, acha a unidade dele e devolve só pares de
+  ids e a posição (até 10 por produto).
+
+Hipóteses (para o "ok" do responsável):
+- **H280** "Pedido junto" = no mesmo pedido, na mesma unidade, nos **últimos 30 dias**, em qualquer canal; conta cada pedido uma
+  vez (não a quantidade). Empate: o produto de id menor.
+- **H281** A **opção leve é uma bebida**, reconhecida pelo nome da categoria (bebida, suco, refri, água, chá), como a sobremesa:
+  a bebida mais pedida junto; sem ela, a bebida mais barata à venda. Vai por último na lista.
+- **H282** O servidor do totem guarda os "mais pedidos juntos" por **10 minutos** e o que está à venda por **15 segundos**,
+  sempre **por unidade**. Um produto que acabou sai das sugestões em até 15 s (e a tela já tira o que não está à venda no
+  cardápio dela). A leitura vazia (unidade ainda sem histórico) fica só 15 s: os primeiros pedidos passam a contar logo.
+  O que o totem mostra tem uma regra só (`itensDoTotem`), a mesma do cardápio do totem e do "Combina com".
+- **H283** **Sem histórico** bastante, completa com **outras categorias à venda agora** (nem a do produto, nem bebida, nem
+  sobremesa), uma de cada, na ordem do cardápio. O horário de venda de cada produto já é o do turno.
+- **H284** Só contam itens que **foram à cozinha** (rodada enviada) e **não foram tirados**; pedido **cancelado** não conta. O
+  pedido pago e devolvido depois conta (foi pedido junto).
+- **H285** Sem nenhuma bebida à venda, a lista vai **sem a opção leve** (só as outras, até 3), em vez de sugerir outra coisa como
+  "leve".
