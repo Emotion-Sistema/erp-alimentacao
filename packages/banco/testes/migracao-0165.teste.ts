@@ -10,8 +10,8 @@ import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL, c, q, idaSoDela: ida } = bancoDaMigracao("0165");
 
-const TABELAS = ["cartao_presencial_mp_cobranca", "cartao_presencial_mp_devolucao", "cartao_presencial_mp_envio", "cartao_presencial_mp_ordem"];
-const tabelas = async () => (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name = ANY($1) ORDER BY 1", [TABELAS])).map((x) => x.t);
+const TABELAS = ["cartao_presencial_mp_cobranca", "cartao_presencial_mp_devolucao", "cartao_presencial_mp_devolucao_pedida", "cartao_presencial_mp_envio", "cartao_presencial_mp_ordem"];
+const tabelas = async () => (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name = ANY($1)", [TABELAS])).map((x) => x.t).sort();
 const gatilhos = async () => (await q<{ g: string }>("SELECT tgname AS g FROM pg_trigger WHERE tgname LIKE 'cartao\\_presencial\\_mp\\_%' ORDER BY 1")).map((x) => x.g);
 const REF = "TOTMIGRACAO0165";
 const ORDEM = "ORD01" + "A".repeat(24);
@@ -42,7 +42,7 @@ describe("migração 0165: a Mercado Pago Point; ida, volta, ida e volta recusad
     // 1. Ida.
     await ida();
     expect(await tabelas()).toEqual(TABELAS);
-    expect(await gatilhos()).toEqual(TABELAS.flatMap((t) => [`${t}_imutavel`, `${t}_sem_truncate`]));
+    expect((await gatilhos()).sort()).toEqual(TABELAS.flatMap((t) => [`${t}_imutavel`, `${t}_sem_truncate`]).sort());
     for (const papel of ["erp_loja", "erp_totem", "erp_site", "erp_site_orcamento"])
       for (const tabela of TABELAS)
         for (const priv of ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"])
@@ -67,6 +67,11 @@ describe("migração 0165: a Mercado Pago Point; ida, volta, ida e volta recusad
       expect(await recusa("INSERT INTO cartao_presencial_mp_envio (referencia, resultado) VALUES ($1, 'recusado')", [REF])).toMatch(/cartao_presencial_mp_envio_codigo/);
       expect(await recusa("INSERT INTO cartao_presencial_mp_envio (referencia, resultado, codigo) VALUES ($1, 'enviado', 'x')", [REF])).toMatch(/cartao_presencial_mp_envio_codigo/);
       await q("INSERT INTO cartao_presencial_mp_envio (referencia, resultado) VALUES ($1, 'enviado')", [REF]);
+      await q("INSERT INTO cartao_presencial_mp_devolucao_pedida (chave, order_id, valor_centavos) VALUES ('CHAVE0165', $1, 2500)", [ORDEM]);
+      expect(await recusa("INSERT INTO cartao_presencial_mp_devolucao_pedida (chave, order_id, valor_centavos) VALUES ('CHAVE0165', $1, 2500)", [ORDEM])).toMatch(/duplicate key|duplicada/);
+      // A linha diz que há devolução pedida para a ordem (H260); e a função é VOLATILE (o relógio muda no mesmo comando).
+      expect((await q<{ d: boolean }>("SELECT devolucao_pedida AS d FROM cartao_presencial_mp_linha($1)", [REF]))[0]!.d).toBe(true);
+      expect((await q<{ v: string }>("SELECT provolatile AS v FROM pg_proc WHERE proname = 'cartao_presencial_mp_linha'"))[0]!.v).toBe("v");
       await q("INSERT INTO cartao_presencial_mp_devolucao (chave, order_id, valor_centavos, id_devolucao) VALUES ('CHAVE0165', $1, 2500, 'REF01X')", [ORDEM]);
       expect(await recusa("INSERT INTO cartao_presencial_mp_devolucao (chave, order_id, valor_centavos, id_devolucao) VALUES ('CHAVE0165B', 'ORD01' || repeat('C', 24), 2500, 'REF01Y')")).toMatch(/foreign key|chave estrangeira/);
       for (const t of TABELAS) {

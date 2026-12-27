@@ -28,3 +28,13 @@
   - o "ok" nas H250 a H259;
   - as respostas do Mercado Pago;
   - a credencial no cofre, só quando for ligar.
+- Revisão do PR 630 (aprovado, sem bloqueadores). Os leves foram feitos no mesmo PR, com as hipóteses H260 a H262:
+  - L1: testes do cancelamento incerto (500 e tempo esgotado), em que a ordem continua esperando;
+  - L2: a assinatura conferida com texto e HMAC literais, calculados com o openssl;
+  - L3 (H260): uma ordem `refunded` sem pedido de devolução nosso vira "conferir" e nunca vai para a cozinha. O pedido fica
+    gravado antes do `/refund`, numa tabela nova da 0165. A pergunta 10 entrou na mensagem à Mercado Pago;
+  - L4: o risco do token da conta inteira no servidor do totem está registrado como decisão antes do T5-2c (pergunta 11).
+    O segredo do aviso só é exigido na gestão;
+  - L5 e L6: o texto da H254 corrigido e o efeito da H256 na regra "pago depois de vencer" escrito;
+  - L7 (H261): o número da ordem normalizado num lugar só;
+  - L8: `cartao_presencial_mp_linha` virou VOLATILE e a H262 registra o `refunds[]` da resposta 201.

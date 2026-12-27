@@ -14,8 +14,10 @@ import {
   conferirAssinaturaDoAvisoMp,
   conferirCartaoPresencialNaPartida,
   ErroDoMercadoPago,
+  manifestoDoAvisoMp,
   mercadoPagoPointDoAmbiente,
   NOME_DO_MERCADO_PAGO_POINT,
+  numeroDaOrdemMp,
   prazoParaMercadoPago,
   ProvedorCartaoPresencialMercadoPago,
   provedorCartaoPresencialDoAmbiente,
@@ -234,7 +236,7 @@ describe("o adaptador da Mercado Pago Point", () => {
   });
 
   it("o mapa das situações: só 'processed' com o pagamento e o valor certos aprova; action_required e o desconhecido viram 'conferir'", () => {
-    const c = { referencia: "TOTMAPA1", terminal: TERMINAL, valor: 2_450, validade: 120, descricao: "", criada_em: new Date(), vencida_ha_mais_de_uma_hora: false, passou_da_idempotencia: false, order_id: "ORD00001111222233334444555566" };
+    const c = { referencia: "TOTMAPA1", terminal: TERMINAL, valor: 2_450, validade: 120, descricao: "", criada_em: new Date(), vencida_ha_mais_de_uma_hora: false, passou_da_idempotencia: false, order_id: "ORD00001111222233334444555566", devolucao_pedida: true };
     const base = { id: c.order_id, type: "point", external_reference: c.referencia, created_date: "2024-09-10T14:26:42.109320977Z", last_updated_date: "2024-09-10T14:30:00.000000000Z" };
     const com = (status: string, pagamento: Record<string, unknown> = {}) => situacaoDaOrdemMp({ ...base, status, transactions: { payments: [{ id: "PAY01J67CQQH5904WDBVZEM4JMEP3", amount: "24.50", status, ...pagamento }] } }, c);
     const aprovado: SituacaoPresencial = { situacao: "aprovado", pagamento: { idPagamento: c.order_id, txid: c.referencia, valorCentavos: 2_450, pagoEm: new Date("2024-09-10T14:26:42.109Z") } };
@@ -243,6 +245,10 @@ describe("o adaptador da Mercado Pago Point", () => {
     expect(com("processed")).toEqual(aprovado);
     expect(com("refunded")).toEqual(aprovado);
     expect(com("refunded", { status: "processed" })).toEqual(aprovado);
+    // H260: devolvida sem um pedido de devolução nosso (estorno pelo painel ou na maquininha): "conferir", nunca "aprovado".
+    expect(situacaoDaOrdemMp({ ...base, status: "refunded", transactions: { payments: [{ amount: "24.50", status: "refunded" }] } }, { ...c, devolucao_pedida: false })).toEqual({ situacao: "conferir", motivo: "resposta_inesperada" });
+    // O número do pagamento é o número da ordem em maiúsculas, venha como vier (H261).
+    expect(situacaoDaOrdemMp({ ...base, id: c.order_id.toLowerCase(), status: "processed", transactions: { payments: [{ amount: "24.50", status: "processed" }] } }, c)).toEqual(aprovado);
     expect(com("failed")).toEqual({ situacao: "recusado" });
     expect(com("canceled")).toEqual({ situacao: "cancelado" });
     expect(com("expired")).toEqual({ situacao: "expirado" });
@@ -255,6 +261,59 @@ describe("o adaptador da Mercado Pago Point", () => {
     expect(situacaoDaOrdemMp({ ...base, status: "processed", transactions: { payments: [] } }, c)).toEqual({ situacao: "conferir", motivo: "resposta_inesperada" });
     const p = { id: "PAY01J67CQQH5904WDBVZEM4JMEP3", amount: "24.50", status: "processed" };
     expect(situacaoDaOrdemMp({ ...base, status: "processed", transactions: { payments: [p, p] } }, c)).toEqual({ situacao: "conferir", motivo: "resposta_inesperada" });
+  });
+
+  it("H260: a ordem devolvida sem pedido NOSSO (pelo painel ou na maquininha) é 'conferir', nunca 'aprovado'; o aviso diz o mesmo", async () => {
+    const ref = novaReferencia();
+    await iniciar(ref, 4_000);
+    const o = ordemDe(ref);
+    await mp.evento(o, "processed");
+    // Alguém estorna pelo painel (a simulação "refunded" da documentação): nenhum pedido de devolução nosso.
+    await mp.evento(o, "refunded");
+    expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "conferir", motivo: "resposta_inesperada" });
+    expect(await provedor.conferirAviso(mp.ultimoAviso(o))).toMatchObject({ autentico: true, cobrancas: [{ referencia: ref, situacao: "conferir" }] });
+    // Com o pedido nosso, a mesma situação é o pagamento de antes (a devolução é acompanhada à parte).
+    const ref2 = novaReferencia();
+    await iniciar(ref2, 4_000);
+    const o2 = ordemDe(ref2);
+    await mp.evento(o2, "processed");
+    const antes = await provedor.consultarCobranca(ref2);
+    expect(antes?.situacao).toBe("aprovado");
+    await provedor.devolver({ idPagamento: o2.id, valorCentavos: 4_000, chave: novaReferencia() });
+    expect(await provedor.consultarCobranca(ref2)).toEqual(antes);
+  });
+
+  it("cancelamento incerto: a Mercado Pago falha (500) ou não responde a tempo; erro, e a ordem continua 'aguardando'", async () => {
+    const ref = novaReferencia();
+    await iniciar(ref);
+    // A consulta de antes do cancelamento falha: nada é mandado.
+    mp.falhas.push({ status: 500, code: "internal_server_error" });
+    await expect(provedor.cancelarCobranca(ref)).rejects.toMatchObject({ status: 500, codigo: "internal_server_error" });
+    expect(pedidosA(`/v1/orders/${ordemDe(ref).id}/cancel`)).toHaveLength(0);
+    // O pedido de cancelamento falha (500): erro, nunca "cancelado".
+    mp.falhas.push({ status: 500, code: "internal_server_error", caminho: "/cancel" });
+    await expect(provedor.cancelarCobranca(ref)).rejects.toMatchObject({ status: 500 });
+    expect(ordemDe(ref).status).toBe("created");
+    expect(await provedor.consultarCobranca(ref)).toMatchObject({ situacao: "aguardando" });
+    // A Mercado Pago não responde a tempo: erro "tempo_esgotado", e a ordem continua esperando.
+    mp.atrasoMs = 300;
+    const lento = new ProvedorCartaoPresencialMercadoPago(db, { token: mp.token, segredoDoAviso: mp.segredo, base: mp.base, esperaMs: 100 });
+    await expect(lento.cancelarCobranca(ref)).rejects.toMatchObject({ codigo: "tempo_esgotado" });
+    mp.atrasoMs = 5;
+    expect(await provedor.consultarCobranca(ref)).toMatchObject({ situacao: "aguardando" });
+    expect(ordemDe(ref).status).toBe("created");
+  });
+
+  it("o número da ordem num formato só (H261): maiúsculas ao gravar, procurar, comparar e devolver", async () => {
+    expect(numeroDaOrdemMp("ord01jq4s4ky8hwq6na5pxb65b3d3")).toBe("ORD01JQ4S4KY8HWQ6NA5PXB65B3D3");
+    for (const ruim of ["ORD123", "PAY01JQ4S4KY8HWQ6NA5PXB65B3D3", "ORD01JQ4S4KY8HWQ6NA5PXB65B3D-", "", null, 7]) expect(numeroDaOrdemMp(ruim)).toBeNull();
+    const ref = novaReferencia();
+    await iniciar(ref, 2_200);
+    const o = ordemDe(ref);
+    await mp.evento(o, "processed");
+    expect((await sql<{ order_id: string }>`SELECT order_id FROM cartao_presencial_mp_ordem WHERE referencia = ${ref}`.execute(db)).rows[0]!.order_id).toBe(o.id.toUpperCase());
+    // A devolução pelo número em minúsculas acha a mesma ordem e devolve.
+    expect(await provedor.devolver({ idPagamento: o.id.toLowerCase(), valorCentavos: 2_200, chave: novaReferencia() })).toMatchObject({ situacao: "devolvida", idPagamento: o.id.toUpperCase() });
   });
 
   it("a ordem que volta tem de ser a NOSSA: outra referência ou outro terminal na resposta é erro, nunca situação", async () => {
@@ -317,6 +376,22 @@ describe("o adaptador da Mercado Pago Point", () => {
       expect(await outroSegredo.conferirAviso(aviso)).toEqual({ autentico: false, motivo: "assinatura_invalida" });
       // Nenhuma consulta à Mercado Pago por aviso recusado.
       expect(mp.pedidos.length).toBe(antes);
+    });
+
+    it("a assinatura calculada À PARTE (texto e HMAC literais, feitos com o openssl): a conta do adaptador bate com a da documentação", () => {
+      // Os valores do exemplo da página de notificações; o segredo é de mentira. O HMAC esperado foi calculado fora do código:
+      // printf '%s' '<texto>' | openssl dgst -sha256 -hmac 'segredo-literal-do-teste-de-assinatura' -hex
+      const segredo = "segredo-literal-do-teste-de-assinatura";
+      const requestId = "2066ca19-c6f1-498a-be75-1923005edd06";
+      expect(manifestoDoAvisoMp("ORD01JQ4S4KY8HWQ6NA5PXB65B3D3", requestId, "1742505638683")).toBe("id:ord01jq4s4ky8hwq6na5pxb65b3d3;request-id:2066ca19-c6f1-498a-be75-1923005edd06;ts:1742505638683;");
+      const ms = { corpo: "{}", cabecalhos: { "x-request-id": requestId, "x-signature": "ts=1742505638683,v1=dca295b0d4b265b9800f97aad6ea34dc9f24638af0f4ecf8ea176a7efdd07dab" }, parametros: { "data.id": "ORD01JQ4S4KY8HWQ6NA5PXB65B3D3", type: "order" } };
+      expect(conferirAssinaturaDoAvisoMp(segredo, ms, 1742505638683)).toEqual({ ok: true, orderId: "ORD01JQ4S4KY8HWQ6NA5PXB65B3D3" });
+      const s = { ...ms, cabecalhos: { "x-request-id": requestId, "x-signature": "ts=1742505638,v1=0280f69335ae007d47f7ebec1eaaba8eafe5a9bd74b33a25d5bb0643c6809085" } };
+      expect(conferirAssinaturaDoAvisoMp(segredo, s, 1742505638000)).toEqual({ ok: true, orderId: "ORD01JQ4S4KY8HWQ6NA5PXB65B3D3" });
+      // O HMAC de ms com o ts de s (e vice-versa) não vale; nem com o data.id de outra ordem.
+      expect(conferirAssinaturaDoAvisoMp(segredo, { ...ms, cabecalhos: { ...ms.cabecalhos, "x-signature": "ts=1742505638,v1=dca295b0d4b265b9800f97aad6ea34dc9f24638af0f4ecf8ea176a7efdd07dab" } }, 1742505638000)).toEqual({ ok: false, motivo: "assinatura_invalida" });
+      expect(conferirAssinaturaDoAvisoMp(segredo, { ...ms, parametros: { "data.id": "ORD01JQ4S4KY8HWQ6NA5PXB65B3D4" } }, 1742505638683)).toEqual({ ok: false, motivo: "assinatura_invalida" });
+      expect(conferirAssinaturaDoAvisoMp(`${segredo}x`, ms, 1742505638683)).toEqual({ ok: false, motivo: "assinatura_invalida" });
     });
 
     it("o data.id em maiúsculas ou minúsculas na URL vale (a assinatura usa minúsculas); cabeçalhos com qualquer caixa", async () => {
@@ -474,7 +549,7 @@ describe("o adaptador da Mercado Pago Point", () => {
   describe("a configuração", () => {
     it("só com ERP_CARTAO_PRESENCIAL_PROVEDOR=mercado_pago_point; sem a credencial ou o segredo, ERRO claro com os nomes (nunca os valores)", () => {
       const env = { ERP_AMBIENTE: "homologacao", ERP_CARTAO_PRESENCIAL_PROVEDOR: NOME_DO_MERCADO_PAGO_POINT };
-      expect(() => provedorCartaoPresencialDoAmbiente(db, env)).toThrow(/ERP_MP_POINT_TOKEN e ERP_MP_POINT_SEGREDO_AVISO/);
+      expect(() => provedorCartaoPresencialDoAmbiente(db, env)).toThrow(/sem ERP_MP_POINT_TOKEN:/);
       const segredoDeMentira = "segredo-do-aviso-de-mentira-1234";
       try {
         provedorCartaoPresencialDoAmbiente(db, { ...env, ERP_MP_POINT_SEGREDO_AVISO: segredoDeMentira });
@@ -488,6 +563,9 @@ describe("o adaptador da Mercado Pago Point", () => {
       expect(ok.motivo).toBe("ok");
       expect(ok.provedor?.nome).toBe(NOME_DO_MERCADO_PAGO_POINT);
       expect(ok.provedor?.simulacao).toBe(false);
+      // Só com a credencial (o servidor do totem, o worker): cria e consulta, e recusa todo aviso (L4 da revisão).
+      const soToken = provedorCartaoPresencialDoAmbiente(db, { ...env, ERP_MP_POINT_TOKEN: "TEST-token-de-mentira-com-mais-de-20" });
+      expect(soToken.provedor?.nome).toBe(NOME_DO_MERCADO_PAGO_POINT);
       // Na produção também liga (é o adaptador real), e no treino nunca (só o simulador).
       expect(provedorCartaoPresencialDoAmbiente(db, { ERP_AMBIENTE: "producao", ERP_CARTAO_PRESENCIAL_PROVEDOR: NOME_DO_MERCADO_PAGO_POINT, ERP_MP_POINT_TOKEN: "TEST-token-de-mentira-com-mais-de-20", ERP_MP_POINT_SEGREDO_AVISO: segredoDeMentira }).provedor?.nome).toBe(NOME_DO_MERCADO_PAGO_POINT);
       expect(provedorCartaoPresencialDoAmbiente(db, { ERP_AMBIENTE: "treino", ERP_CARTAO_PRESENCIAL_PROVEDOR: NOME_DO_MERCADO_PAGO_POINT })).toEqual({ provedor: null, motivo: "treino_so_simulador" });
@@ -501,6 +579,17 @@ describe("o adaptador da Mercado Pago Point", () => {
       expect(() => conferirCartaoPresencialNaPartida({ ERP_CARTAO_PRESENCIAL_PROVEDOR: NOME_DO_MERCADO_PAGO_POINT, ERP_MP_POINT_TOKEN: "TEST-token-de-mentira-com-mais-de-20", ERP_MP_POINT_SEGREDO_AVISO: segredoDeMentira })).not.toThrow();
       // Endereço da API fora de https: recusado (só o servidor falso local passa).
       expect(() => new ProvedorCartaoPresencialMercadoPago(db, { token: "TEST-token-de-mentira-com-mais-de-20", segredoDoAviso: segredoDeMentira, base: "http://api.mercadopago.com" })).toThrow(/https/);
+    });
+
+    it("sem o segredo do aviso (o servidor do totem e o worker): cria, consulta e cancela; todo aviso é recusado", async () => {
+      const semSegredo = new ProvedorCartaoPresencialMercadoPago(db, { token: mp.token, base: mp.base });
+      const ref = novaReferencia();
+      expect((await semSegredo.iniciarCobranca({ terminal: OUTRO_TERMINAL, referencia: ref, valorCentavos: 900, validadeSegundos: 60, descricao: "" })).situacao).toBe("aguardando");
+      expect((await semSegredo.consultarCobranca(ref))?.situacao).toBe("aguardando");
+      const o = ordemDe(ref);
+      await mp.evento(o, "processed");
+      expect(await semSegredo.conferirAviso(mp.ultimoAviso(o))).toEqual({ autentico: false, motivo: "sem_segredo_do_aviso" });
+      expect(await provedor.conferirAviso(mp.ultimoAviso(o))).toMatchObject({ autentico: true });
     });
 
     it("o servidor do totem (papel erp_totem) inicia, consulta e cancela só pelas funções estreitas da 0165 (nota B4)", async () => {

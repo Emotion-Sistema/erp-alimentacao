@@ -56,19 +56,34 @@ CREATE INDEX cartao_presencial_mp_devolucao_ordem ON cartao_presencial_mp_devolu
 CREATE TRIGGER cartao_presencial_mp_devolucao_imutavel BEFORE UPDATE OR DELETE ON cartao_presencial_mp_devolucao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER cartao_presencial_mp_devolucao_sem_truncate BEFORE TRUNCATE ON cartao_presencial_mp_devolucao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- 5. As funções estreitas (SECURITY DEFINER) do adaptador: a gestão, o worker e o totem usam as mesmas. Pela referência (35
+-- 5. A devolução PEDIDA por nós, gravada ANTES de mandar o /refund (H260): uma ordem `refunded` só conta como o pagamento que
+--    houve (e a devolução que nós pedimos) se houver pedido nosso; sem ele (estorno pelo painel ou na maquininha), "conferir".
+CREATE TABLE cartao_presencial_mp_devolucao_pedida (
+  chave          text PRIMARY KEY CHECK (chave ~ '^[A-Za-z0-9]{1,35}$'),
+  order_id       text NOT NULL REFERENCES cartao_presencial_mp_ordem (order_id),
+  valor_centavos integer NOT NULL CHECK (valor_centavos BETWEEN 1 AND 100000000),
+  criada_em      timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX cartao_presencial_mp_devolucao_pedida_ordem ON cartao_presencial_mp_devolucao_pedida (order_id);
+CREATE TRIGGER cartao_presencial_mp_devolucao_pedida_imutavel BEFORE UPDATE OR DELETE ON cartao_presencial_mp_devolucao_pedida FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER cartao_presencial_mp_devolucao_pedida_sem_truncate BEFORE TRUNCATE ON cartao_presencial_mp_devolucao_pedida FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- 6. As funções estreitas (SECURITY DEFINER) do adaptador: a gestão, o worker e o totem usam as mesmas. Pela referência (35
 --    letras e números sorteadas: ninguém adivinha a de outro), sem devolver nada de pessoa.
+-- VOLATILE (e não STABLE): as contas usam clock_timestamp(), que muda dentro do mesmo comando.
 -- A cobrança como está guardada, com o número da ordem e as contas de prazo, idempotência (24 h, a da Mercado Pago; H244) e envios.
 CREATE FUNCTION cartao_presencial_mp_linha(p_ref text)
 RETURNS TABLE (referencia text, terminal text, valor integer, validade integer, descricao text, criada_em timestamptz,
-               vencida_ha_mais_de_uma_hora boolean, passou_da_idempotencia boolean, order_id text, so_recusas boolean)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+               vencida_ha_mais_de_uma_hora boolean, passou_da_idempotencia boolean, order_id text, so_recusas boolean,
+               devolucao_pedida boolean)
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT c.referencia, c.terminal, c.valor_centavos, c.validade_segundos, c.descricao, c.criada_em,
          c.criada_em + make_interval(secs => c.validade_segundos) + interval '1 hour' < clock_timestamp(),
          c.criada_em + interval '24 hours' < clock_timestamp(),
          o.order_id,
          (SELECT count(*) FILTER (WHERE e.resultado = 'enviado') = count(*) FILTER (WHERE e.resultado = 'recusado')
-            FROM cartao_presencial_mp_envio e WHERE e.referencia = c.referencia)
+            FROM cartao_presencial_mp_envio e WHERE e.referencia = c.referencia),
+         EXISTS (SELECT 1 FROM cartao_presencial_mp_devolucao_pedida d WHERE d.order_id = o.order_id)
   FROM cartao_presencial_mp_cobranca c LEFT JOIN cartao_presencial_mp_ordem o ON o.referencia = c.referencia
   WHERE c.referencia = p_ref
 $$;
@@ -76,7 +91,8 @@ $$;
 -- Grava o pedido (a primeira gravação vale) e devolve a linha.
 CREATE FUNCTION cartao_presencial_mp_pedir(p_ref text, p_terminal text, p_valor integer, p_validade integer, p_descricao text)
 RETURNS TABLE (referencia text, terminal text, valor integer, validade integer, descricao text, criada_em timestamptz,
-               vencida_ha_mais_de_uma_hora boolean, passou_da_idempotencia boolean, order_id text, so_recusas boolean)
+               vencida_ha_mais_de_uma_hora boolean, passou_da_idempotencia boolean, order_id text, so_recusas boolean,
+               devolucao_pedida boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 #variable_conflict use_column
 BEGIN

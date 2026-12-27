@@ -73,8 +73,11 @@ export class MercadoPagoPointFalso {
   tsEmSegundos = false;
   /** Atraso de cada resposta (ms), para duas chamadas ao mesmo tempo se encontrarem (423). */
   atrasoMs = 5;
-  /** Os próximos pedidos à API falham assim (status e código), um por vez, para testar os erros. */
-  readonly falhas: { status: number; code: string }[] = [];
+  /**
+   * Os próximos pedidos à API falham assim (status e código), um por vez, para testar os erros. Com `caminho`, só o pedido
+   * cujo caminho termina assim (ex.: "/cancel") falha; os outros passam.
+   */
+  readonly falhas: { status: number; code: string; caminho?: string }[] = [];
   private readonly chaves = new Map<string, { assinatura: string; travada: boolean; status: number; corpo: unknown }>();
   private servidor: Server | null = null;
   base = "";
@@ -216,8 +219,11 @@ export class MercadoPagoPointFalso {
     if (!m) return this.erro(res, 404, "not_found", "not found");
     const [, id, acao] = m;
     if (acao === "events" && req.method === "POST") return this.simular(res, id!, corpo);
-    const falha = this.falhas.shift();
-    if (falha) return this.erro(res, falha.status, falha.code, falha.code);
+    const i = this.falhas.findIndex((f) => !f.caminho || caminho.endsWith(f.caminho));
+    if (i >= 0) {
+      const [falha] = this.falhas.splice(i, 1);
+      return this.erro(res, falha!.status, falha!.code, falha!.code);
+    }
     if (req.method === "GET" && id && !acao) {
       const o = this.ordens.get(id);
       return o ? this.json(res, 200, this.ordemParaApi(this.vencer(o))) : this.erro(res, 404, "order_not_found", "Order not found.");

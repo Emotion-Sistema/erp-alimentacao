@@ -384,6 +384,11 @@ Para mandar pelo canal de desenvolvedores do Mercado Pago ou pelo gerente de con
 >    é o jeito certo para Point no Brasil? A simulação (`POST /v1/orders/{id}/events`) envia o webhook assinado igual ao
 >    real? Qual `poi_type` usar no terminal virtual `SBX0000001` para o Brasil e para a Point Pro 3? Dá para testar recusa
 >    e cancelamento em `at_terminal` sem aparelho físico?
+> 10. Estorno fora da API: dá para estornar uma ordem Point pelo painel ou na própria maquininha? Dá para fazer isso antes de
+>     a ordem chegar a `processed`? Como isso aparece na ordem (`status`, `status_detail`, `transactions.refunds`) e no
+>     webhook? O nosso sistema só aceita como devolução a que ele mesmo pediu pela API (o resto vai para conferência).
+> 11. Credencial: o Access Token da aplicação vale para a conta inteira. Existe uma credencial só para Point (criar,
+>     consultar e cancelar ordens), sem poder de estorno nem de ler os outros pagamentos? Ela ficaria no servidor do totem.
 >
 > Também pedimos, se for preciso algo além das credenciais de teste que o painel "Suas integrações" gera, **uma credencial
 > de teste e um terminal de teste para Mercado Pago Point no Brasil**, e a indicação de quem pode acompanhar a nossa

@@ -181,6 +181,19 @@ describe("o totem com a Mercado Pago Point (servidor falso)", () => {
     expect((await daCobranca(cob.cobrancaId)).estado).not.toBe("pago");
   });
 
+  it("H260: paga e estornada pelo painel antes de o sistema confirmar: 'conferir', nunca vai para a cozinha", async () => {
+    const cob = await pagarComCartaoNoTotem(totemDb, totem, corpo(await prato(), 1), mpDoTotem);
+    const x = await daCobranca(cob.cobrancaId);
+    const o = mp.ordemDa(x.txid);
+    await mp.evento(o, "processed");
+    await mp.evento(o, "refunded");
+    // Chegam os dois avisos (o do processed e o do refunded) e o worker confere: a consulta diz "conferir" e nada é liberado.
+    for (const a of mp.avisos.get(o.id) ?? []) await avisar(a);
+    await conferirCartoesDoTotem(worker, mpDoWorker, AGORA);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, pagos: 0 });
+    expect((await daCobranca(cob.cobrancaId)).estado).not.toBe("pago");
+  });
+
   it("cancelar no totem com a ordem ainda criada: a Mercado Pago cancela e nada é cobrado", async () => {
     const cob = await pagarComCartaoNoTotem(totemDb, totem, corpo(await prato(), 1), mpDoTotem);
     const x = await daCobranca(cob.cobrancaId);

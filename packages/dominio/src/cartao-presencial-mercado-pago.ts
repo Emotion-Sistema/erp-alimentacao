@@ -1,5 +1,5 @@
 /**
- * O adaptador do CARTÃO PRESENCIAL pela Mercado Pago Point (decisão 0066, H250 a H259; decisão do responsável de 26/12/2026:
+ * O adaptador do CARTÃO PRESENCIAL pela Mercado Pago Point (decisão 0066, H250 a H262; decisão do responsável de 26/12/2026:
  * a maquininha do totem é a Mercado Pago Point). Fala com a API de Orders (`type: point`), SÓ pelo que está na
  * documentação oficial, levantada em `docs/integracoes/mercado-pago-point-perguntas.md` (PR 628) e nas páginas que ela cita
  * (mercadopago.com.br/developers). O que a documentação não confirma está marcado "HIPÓTESE Hnnn" e segue o lado seguro.
@@ -55,6 +55,17 @@ const RESPOSTA_MAXIMA_BYTES = 256 * 1024;
 /** O número da ordem: "Ele deve começar com o prefixo `ORD` e ser seguido por 26 caracteres" (referência "reembolsar order"). */
 const ORDEM = /^ORD[A-Za-z0-9]{26}$/;
 const ID_DA_MP = /^[A-Za-z0-9]{1,64}$/;
+
+/**
+ * O número da ordem num formato só (H261): em MAIÚSCULAS, como nos exemplos da documentação ("ORD01JQ4S4KY8HWQ6NA5PXB65B3D3").
+ * É assim que se grava, que se procura, que se compara e que vira o número do pagamento. A assinatura do aviso usa a forma em
+ * minúsculas (manifestoDoAvisoMp), como manda a documentação. Nulo: não tem o formato do número da ordem.
+ */
+export function numeroDaOrdemMp(x: unknown): string | null {
+  if (typeof x !== "string") return null;
+  const n = x.toUpperCase();
+  return ORDEM.test(n) ? n : null;
+}
 /** HIPÓTESE H257: o valor em texto, "com duas casas decimais ou nenhuma" (aceitamos uma casa, sem ambiguidade). */
 const VALOR = /^(\d{1,9})(?:\.(\d{1,2}))?$/;
 
@@ -120,6 +131,8 @@ type CobrancaGuardada = {
   order_id: string | null;
   /** Toda criação mandada foi recusada com certeza (a Mercado Pago não tem ordem desta referência). */
   so_recusas: boolean;
+  /** Nós pedimos a devolução desta ordem (H260): sem isso, uma ordem `refunded` é "conferir". */
+  devolucao_pedida: boolean;
 };
 
 // Tudo pelas funções estreitas da 0165 (o totem só as executa; nunca lê as tabelas).
@@ -129,13 +142,15 @@ async function cobrancaPorReferencia(db: Banco, referencia: string): Promise<Cob
 /** Só a gestão e o worker (o aviso e a devolução): o totem não procura pelo número da ordem. */
 async function cobrancaPorOrdem(db: Banco, orderId: string): Promise<CobrancaGuardada | null> {
   return (
-    (await sql<CobrancaGuardada>`SELECT l.* FROM cartao_presencial_mp_ordem o, cartao_presencial_mp_linha(o.referencia) l WHERE o.order_id = ${orderId.toUpperCase()}`.execute(db)).rows[0] ??
+    (await sql<CobrancaGuardada>`SELECT l.* FROM cartao_presencial_mp_ordem o, cartao_presencial_mp_linha(o.referencia) l WHERE o.order_id = ${numeroDaOrdemMp(orderId) ?? ""}`.execute(db)).rows[0] ??
     null
   );
 }
 /** Grava o número da ordem (a primeira gravação vale) e devolve o que ficou gravado. */
 async function gravarOrdem(db: Banco, referencia: string, orderId: string): Promise<string | null> {
-  return (await sql<{ o: string | null }>`SELECT cartao_presencial_mp_gravar_ordem(${referencia}, ${orderId}) AS o`.execute(db)).rows[0]?.o ?? null;
+  const n = numeroDaOrdemMp(orderId);
+  if (!n) return null;
+  return (await sql<{ o: string | null }>`SELECT cartao_presencial_mp_gravar_ordem(${referencia}, ${n}) AS o`.execute(db)).rows[0]?.o ?? null;
 }
 /** Um envio da criação (código nulo) ou a recusa certa dela. */
 async function registrarEnvio(db: Banco, referencia: string, codigo: string | null): Promise<void> {
@@ -174,8 +189,9 @@ const data = (t: unknown): Date | null => {
  * muda, quem chamou tenta de novo ou avisa a gerência): uma ordem que não é a pedida nunca vira situação.
  */
 function conferirIdentidade(o: Ordem, c: CobrancaGuardada, orderId: string | null): asserts o is Ordem & { id: string } {
-  if (typeof o?.id !== "string" || !ORDEM.test(o.id)) throw new ErroDoMercadoPago(200, "ordem_sem_numero");
-  if (orderId !== null && o.id.toUpperCase() !== orderId.toUpperCase()) throw new ErroDoMercadoPago(200, "ordem_de_outro_numero");
+  const n = numeroDaOrdemMp(o?.id);
+  if (!n) throw new ErroDoMercadoPago(200, "ordem_sem_numero");
+  if (orderId !== null && n !== numeroDaOrdemMp(orderId)) throw new ErroDoMercadoPago(200, "ordem_de_outro_numero");
   if (o.type !== "point") throw new ErroDoMercadoPago(200, "ordem_de_outro_tipo");
   if (o.external_reference !== c.referencia) throw new ErroDoMercadoPago(200, "ordem_de_outra_referencia");
   // O terminal vem nas respostas de criar, obter e cancelar (exemplos da documentação). Se vier, tem de ser o nosso.
@@ -188,7 +204,8 @@ function conferirIdentidade(o: Ordem, c: CobrancaGuardada, orderId: string | nul
  * - created → aguardando (noTerminal: false); at_terminal → aguardando (noTerminal: true). O prazo: a hora de criação
  *   dela + o nosso prazo, que é o expiration_time mandado;
  * - processed → aprovado, SÓ com o pagamento `processed` e o valor igual ao pedido; senão, "conferir" (H250);
- * - refunded → aprovado (o pagamento existiu; a devolução é acompanhada pela devolução, como no simulador);
+ * - refunded → aprovado (o pagamento existiu; a devolução é acompanhada pela devolução, como no simulador), SÓ se nós pedimos
+ *   a devolução (H260); senão, "conferir";
  * - failed → recusado; canceled → cancelado; expired → expirado;
  * - action_required (inclusive check_on_terminal) → conferir: "Check the terminal to verify the final status [...] this
  *   status will not change". O resultado só aparece no aparelho, e o aparelho não é fonte (H85): NUNCA libera;
@@ -196,7 +213,7 @@ function conferirIdentidade(o: Ordem, c: CobrancaGuardada, orderId: string | nul
  * HIPÓTESE H256: o número do pagamento para o sistema é o número da ORDEM (a devolução é pela ordem) e a hora do pagamento é
  * a hora de criação da ordem (a documentação não traz a hora do pagamento; o dia da conferência com o extrato é o mesmo).
  */
-export function situacaoDaOrdemMp(o: Ordem, c: Pick<CobrancaGuardada, "referencia" | "valor" | "validade" | "criada_em">): SituacaoPresencial {
+export function situacaoDaOrdemMp(o: Ordem, c: Pick<CobrancaGuardada, "referencia" | "valor" | "validade" | "criada_em" | "devolucao_pedida">): SituacaoPresencial {
   const criada = data(o.created_date) ?? c.criada_em;
   const pagamentos = Array.isArray(o.transactions?.payments) ? o.transactions.payments : [];
   switch (o.status) {
@@ -208,8 +225,12 @@ export function situacaoDaOrdemMp(o: Ordem, c: Pick<CobrancaGuardada, "referenci
       // "Quando o type é point, só é possível incluir 1 transação por order."
       const p = pagamentos.length === 1 ? pagamentos[0]! : null;
       const pago = p && (o.status === "processed" ? p.status === "processed" : p.status === "processed" || p.status === "refunded");
-      if (!p || !pago || valorDoMercadoPago(p.amount) !== c.valor || typeof o.id !== "string") return { situacao: "conferir", motivo: "resposta_inesperada" };
-      return { situacao: "aprovado", pagamento: { idPagamento: o.id, txid: c.referencia, valorCentavos: c.valor, pagoEm: criada } };
+      const numero = numeroDaOrdemMp(o.id);
+      if (!p || !pago || valorDoMercadoPago(p.amount) !== c.valor || !numero) return { situacao: "conferir", motivo: "resposta_inesperada" };
+      // H260: devolvida sem um pedido de devolução NOSSO (estorno pelo painel, pela maquininha ou antes de o sistema ver o
+      // "processed"): nunca libera para a cozinha; a gerência confere. Com o nosso pedido, é o mesmo pagamento de antes.
+      if (o.status === "refunded" && !c.devolucao_pedida) return { situacao: "conferir", motivo: "resposta_inesperada" };
+      return { situacao: "aprovado", pagamento: { idPagamento: numero, txid: c.referencia, valorCentavos: c.valor, pagoEm: criada } };
     }
     case "failed":
       return { situacao: "recusado" };
@@ -256,7 +277,8 @@ export function conferirAssinaturaDoAvisoMp(
   agoraMs = Date.now(),
 ): { ok: true; orderId: string } | { ok: false; motivo: "sem_numero_da_ordem" | "sem_assinatura" | "assinatura_invalida" | "aviso_fora_da_hora" } {
   const dataId = aviso?.parametros?.["data.id"];
-  if (typeof dataId !== "string" || !ORDEM.test(dataId.toUpperCase())) return { ok: false, motivo: "sem_numero_da_ordem" };
+  const numero = numeroDaOrdemMp(dataId);
+  if (typeof dataId !== "string" || !numero) return { ok: false, motivo: "sem_numero_da_ordem" };
   const assinatura = cabecalho(aviso.cabecalhos, "x-signature");
   const requestId = cabecalho(aviso.cabecalhos, "x-request-id");
   if (!assinatura || !requestId) return { ok: false, motivo: "sem_assinatura" };
@@ -277,7 +299,7 @@ export function conferirAssinaturaDoAvisoMp(
   if (esperado.length !== recebido.length || !timingSafeEqual(esperado, recebido)) return { ok: false, motivo: "assinatura_invalida" };
   const momentoMs = ts.length === 13 ? Number(ts) : Number(ts) * 1000;
   if (Math.abs(agoraMs - momentoMs) > TOLERANCIA_DO_AVISO_MP_SEGUNDOS * 1000) return { ok: false, motivo: "aviso_fora_da_hora" };
-  return { ok: true, orderId: dataId.toUpperCase() };
+  return { ok: true, orderId: numero };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -287,7 +309,8 @@ export function conferirAssinaturaDoAvisoMp(
 /** Para os testes: o fetch e o relógio. Em produção, o fetch do Node e o relógio do sistema. */
 export type OpcoesDoMercadoPago = {
   token: string;
-  segredoDoAviso: string;
+  /** Só quem recebe o aviso (a gestão) precisa; sem ele, todo aviso é recusado (o totem e o worker só criam e consultam). */
+  segredoDoAviso?: string;
   /** Só os testes trocam (o servidor falso local). Fora de https, só 127.0.0.1 ou localhost. */
   base?: string;
   buscar?: typeof fetch;
@@ -304,7 +327,7 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
   private readonly espera: number;
   // Fora do objeto público: nem um console.log(provedor) mostra o token ou o segredo.
   readonly #token: string;
-  readonly #segredo: string;
+  readonly #segredo: string | null;
 
   constructor(
     private readonly db: Banco,
@@ -312,8 +335,8 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
   ) {
     if (typeof opcoes.token !== "string" || opcoes.token.trim().length < 20 || /\s/.test(opcoes.token.trim()))
       throw new Error("Mercado Pago Point: falta a credencial (ERP_MP_POINT_TOKEN) ou ela não tem o formato de um token.");
-    if (typeof opcoes.segredoDoAviso !== "string" || opcoes.segredoDoAviso.trim().length < 16)
-      throw new Error("Mercado Pago Point: falta o segredo do aviso (ERP_MP_POINT_SEGREDO_AVISO).");
+    if (opcoes.segredoDoAviso !== undefined && (typeof opcoes.segredoDoAviso !== "string" || opcoes.segredoDoAviso.trim().length < 16))
+      throw new Error("Mercado Pago Point: o segredo do aviso (ERP_MP_POINT_SEGREDO_AVISO) não tem o formato esperado.");
     const base = new URL(opcoes.base ?? API_DO_MERCADO_PAGO);
     if (base.protocol !== "https:" && !(base.protocol === "http:" && (base.hostname === "127.0.0.1" || base.hostname === "localhost")))
       throw new Error("Mercado Pago Point: o endereço da API precisa ser https.");
@@ -321,7 +344,7 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
     this.buscar = opcoes.buscar ?? fetch;
     this.espera = opcoes.esperaMs ?? ESPERA_DO_MERCADO_PAGO_MS;
     this.#token = opcoes.token.trim();
-    this.#segredo = opcoes.segredoDoAviso.trim();
+    this.#segredo = opcoes.segredoDoAviso?.trim() ?? null;
   }
 
   /** Uma chamada à API. Devolve o status e o corpo JSON (ou nulo). Nunca registra corpo, cabeçalho nem token. */
@@ -383,8 +406,9 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
   }
 
   private async obterOrdem(orderId: string): Promise<Ordem> {
-    if (!ORDEM.test(orderId)) throw new ErroDoMercadoPago(0, "numero_da_ordem_invalido");
-    const r = await this.chamar("GET", `/v1/orders/${encodeURIComponent(orderId)}`);
+    const numero = numeroDaOrdemMp(orderId);
+    if (!numero) throw new ErroDoMercadoPago(0, "numero_da_ordem_invalido");
+    const r = await this.chamar("GET", `/v1/orders/${encodeURIComponent(numero)}`);
     if (r.status !== 200) throw new ErroDoMercadoPago(r.status, ProvedorCartaoPresencialMercadoPago.codigo(r.corpo));
     return r.corpo as Ordem;
   }
@@ -493,6 +517,7 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
   }
 
   async conferirAviso(aviso: AvisoRecebido): Promise<AvisoPresencialConferido> {
+    if (!this.#segredo) return { autentico: false, motivo: "sem_segredo_do_aviso" };
     const a = conferirAssinaturaDoAvisoMp(this.#segredo, aviso);
     if (!a.ok) return { autentico: false, motivo: a.motivo };
     // A assinatura confere, mas não cobre o corpo: a decisão é SÓ pela consulta da ordem (H251).
@@ -543,15 +568,21 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
     if (!/^[A-Za-z0-9]{1,35}$/.test(e.chave)) throw new Error("Cartão presencial: chave de devolução inválida.");
     const ja = (await sql<DevolucaoGuardada>`${LER_DEVOLUCAO} WHERE chave = ${e.chave}`.execute(this.db)).rows[0];
     if (ja) {
-      if (ja.order_id !== e.idPagamento || ja.valor !== e.valorCentavos) throw new Error("Cartão presencial: esta chave de devolução já foi usada em outro pagamento.");
+      if (ja.order_id !== numeroDaOrdemMp(e.idPagamento) || ja.valor !== e.valorCentavos) throw new Error("Cartão presencial: esta chave de devolução já foi usada em outro pagamento.");
       return this.devolucaoDaOrdem(await this.obterOrdem(ja.order_id), ja);
     }
-    const c = ORDEM.test(e.idPagamento) ? await cobrancaPorOrdem(this.db, e.idPagamento) : null;
-    if (!c?.order_id || c.order_id !== e.idPagamento || c.valor !== e.valorCentavos || !Number.isInteger(e.valorCentavos)) return ProvedorCartaoPresencialMercadoPago.recusada(e);
+    const numero = numeroDaOrdemMp(e.idPagamento);
+    const c = numero ? await cobrancaPorOrdem(this.db, numero) : null;
+    if (!c?.order_id || c.order_id !== numero || c.valor !== e.valorCentavos || !Number.isInteger(e.valorCentavos)) return ProvedorCartaoPresencialMercadoPago.recusada(e);
+    // O pedido de devolução gravado ANTES de mandar (H260): a ordem `refunded` que a consulta vir depois é a que nós pedimos.
+    await sql`INSERT INTO cartao_presencial_mp_devolucao_pedida (chave, order_id, valor_centavos) VALUES (${e.chave}, ${c.order_id}, ${c.valor})
+      ON CONFLICT DO NOTHING`.execute(this.db);
     // "Para um reembolso total, o body da solicitação deve ficar vazio" (o exemplo manda `{}`).
     const r = await this.chamarComChave(`/v1/orders/${encodeURIComponent(c.order_id)}/refund`, chaveDeIdempotenciaMp("devolver", e.chave), {});
     if (r.status === 201 || r.status === 200) {
       const o = r.corpo as Ordem;
+      // HIPÓTESE H262: a resposta 201 traz `transactions.refunds[0]` com o `id` e o `amount` da devolução (como no exemplo
+      // da documentação). Sem isso, erro (nada é dado por devolvido; tenta de novo com a mesma chave).
       const ref = Array.isArray(o?.transactions?.refunds) ? o.transactions.refunds[0] : undefined;
       if (typeof ref?.id !== "string" || !ID_DA_MP.test(ref.id) || valorDoMercadoPago(ref.amount) !== c.valor) throw new ErroDoMercadoPago(r.status, "devolucao_inesperada");
       await sql`INSERT INTO cartao_presencial_mp_devolucao (chave, order_id, valor_centavos, id_devolucao)
@@ -578,23 +609,27 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
 export type AmbienteDoMercadoPago = Partial<Record<"ERP_MP_POINT_TOKEN" | "ERP_MP_POINT_SEGREDO_AVISO", string>>;
 
 /**
- * O adaptador montado pela configuração. Sem a credencial ou o segredo, ERRO claro na partida (nunca liga pela metade).
- * Os nomes das variáveis aparecem na mensagem; os valores, nunca.
+ * O adaptador montado pela configuração. A credencial (ERP_MP_POINT_TOKEN) é obrigatória: sem ela, ERRO claro (nunca liga
+ * pela metade). O segredo do aviso (ERP_MP_POINT_SEGREDO_AVISO) só é exigido por quem recebe o aviso: a gestão confere na
+ * partida (conferirCartaoPresencialNaPartida). Num servidor sem ele (o do totem, o worker), o adaptador cria, consulta,
+ * cancela e devolve, e recusa todo aviso. Os nomes das variáveis aparecem na mensagem; os valores, nunca.
  */
-export function mercadoPagoPointDoAmbiente(db: Banco, env: AmbienteDoMercadoPago): ProvedorCartaoPresencialMercadoPago {
-  const faltam = (["ERP_MP_POINT_TOKEN", "ERP_MP_POINT_SEGREDO_AVISO"] as const).filter((n) => !env[n]?.trim());
+export function mercadoPagoPointDoAmbiente(db: Banco, env: AmbienteDoMercadoPago, exigir: { segredoDoAviso?: boolean } = {}): ProvedorCartaoPresencialMercadoPago {
+  const nomes = exigir.segredoDoAviso ? (["ERP_MP_POINT_TOKEN", "ERP_MP_POINT_SEGREDO_AVISO"] as const) : (["ERP_MP_POINT_TOKEN"] as const);
+  const faltam = nomes.filter((n) => !env[n]?.trim());
   if (faltam.length) throw new Error(`Mercado Pago Point configurado (ERP_CARTAO_PRESENCIAL_PROVEDOR=${NOME_DO_MERCADO_PAGO_POINT}) sem ${faltam.join(" e ")}: confira o cofre.`);
-  return new ProvedorCartaoPresencialMercadoPago(db, { token: env.ERP_MP_POINT_TOKEN!, segredoDoAviso: env.ERP_MP_POINT_SEGREDO_AVISO! });
+  const segredo = env.ERP_MP_POINT_SEGREDO_AVISO?.trim();
+  return new ProvedorCartaoPresencialMercadoPago(db, { token: env.ERP_MP_POINT_TOKEN!, ...(segredo ? { segredoDoAviso: segredo } : {}) });
 }
 
 /**
- * Na partida do servidor (gestão e worker): com a Mercado Pago Point declarada, a credencial e o segredo do aviso
- * precisam estar lá e no formato; senão o servidor NÃO sobe, com a mensagem que diz o que falta (nunca o valor). Sem a
- * Mercado Pago declarada, não confere nada (o simulador e o "sem cartão" seguem as regras de sempre).
+ * Na partida da gestão (quem recebe o aviso): com a Mercado Pago Point declarada, a credencial E o segredo do aviso precisam
+ * estar lá e no formato; senão o servidor NÃO sobe, com a mensagem que diz o que falta (nunca o valor). Sem a Mercado Pago
+ * declarada, não confere nada (o simulador e o "sem cartão" seguem as regras de sempre).
  */
 type AmbienteDaPartida = AmbienteDoMercadoPago & Partial<Record<"ERP_CARTAO_PRESENCIAL_PROVEDOR", string>>;
 export function conferirCartaoPresencialNaPartida(env: AmbienteDaPartida = process.env as AmbienteDaPartida): void {
   if (env.ERP_CARTAO_PRESENCIAL_PROVEDOR?.trim() !== NOME_DO_MERCADO_PAGO_POINT) return;
   // O construtor confere o formato sem abrir conexão nenhuma (o banco só é usado nas chamadas).
-  mercadoPagoPointDoAmbiente(null as unknown as Banco, env);
+  mercadoPagoPointDoAmbiente(null as unknown as Banco, env, { segredoDoAviso: true });
 }

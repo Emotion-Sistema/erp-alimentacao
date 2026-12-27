@@ -1187,7 +1187,7 @@ Hipóteses (para o "ok" do responsável):
 - **H219** A foto de cada linha de "Seu pedido" é a do cardápio que a tela já tem (o servidor já manda o produto de cada linha);
   nenhum campo novo na revisão.
 
-## Adendo (26/12/2026): o adaptador da Mercado Pago Point (H250 a H259, HIPÓTESES para o "ok")
+## Adendo (26/12/2026): o adaptador da Mercado Pago Point (H250 a H262, HIPÓTESES para o "ok")
 
 Decisão do responsável (26/12/2026): a maquininha do totem será a **Mercado Pago Point**, e tudo se constrói para ela. As respostas
 por escrito do Mercado Pago chegam depois do fim de semana. Por isso o adaptador segue **só** a documentação oficial
@@ -1217,13 +1217,12 @@ O que entrou:
 
   Ela passa adiante os parâmetros da URL (`data.id`) e responde em até 12 s (a Mercado Pago espera 22 s). Chama o tratador do motor,
   `tratarAvisoCartaoPresencial` (T5-2a), que consulta cada cobrança e cada devolução antes de aplicar.
-- **Quando a resposta da criação se perde** (H254): sem o número da ordem, a consulta e o cancelamento dão ERRO e nunca dizem
-  "não conheço". O motor deixa a cobrança incerta, e o worker volta a consultar. A ordem é reencontrada de dois jeitos:
-  - o próximo "iniciar" com a mesma referência, dentro das 24 h, manda a MESMA chave, e a Mercado Pago devolve a mesma ordem;
-  - o aviso autêntico da ordem, porque a consulta dele traz o `external_reference`, que liga a ordem à nossa cobrança.
-
-  Só a recusa CERTA da criação (terminal ocupado, pedido inválido, credencial) faz a consulta dizer "não conheço". A consulta
-  nunca cria ordem.
+- **Quando a resposta da criação se perde** (H254, texto corrigido na revisão): sem o número da ordem, a consulta e o
+  cancelamento dão ERRO e nunca dizem "não conheço". O motor não repete a referência (cada tentativa tem uma nova), então a
+  cobrança fica **incerta**, o worker continua consultando, e o alerta de 60 min avisa a gerência para conferir no painel. Só
+  o **aviso autêntico** da ordem a reencontra: a consulta dele traz o `external_reference`, que liga a ordem à nossa cobrança.
+  Repetir a criação com a mesma chave também a acharia, mas o motor não faz isso. Só a recusa CERTA da criação (terminal
+  ocupado, pedido inválido, credencial) faz a consulta dizer "não conheço". A consulta nunca cria ordem.
 - A escolha pela configuração: `ERP_CARTAO_PRESENCIAL_PROVEDOR=mercado_pago_point`. O simulador continua o padrão nos testes e no
   desenvolvimento. Declarada sem a credencial ou sem o segredo do aviso, a **gestão não sobe** e a mensagem diz o que falta.
 
@@ -1236,9 +1235,11 @@ O que entrou:
 | Cancelar | `POST /cancel`. `created` dá 200 síncrono. `at_terminal` precisa do cabeçalho `x-allow-cancelable-status: at_terminal` (só Point Smart 1 e 2), e o 202 "confirma apenas que a solicitação foi aceita". Sem o cabeçalho, 409 `cannot_cancel_order` | **H253**: consulta antes e manda o cabeçalho só em `at_terminal`. Depois de 202 ou 409, vale a consulta: "aguardando" até o aviso. O corpo do 202 não está na documentação e não é usado |
 | Aviso | `x-signature` `ts=…,v1=…`; texto assinado `id:[data.id];request-id:[x-request-id];ts:[ts];`, com o `data.id` da URL em minúsculas; HMAC SHA-256 em hexadecimal; 200 em até 22 s; reenvio a cada 15 min | **H251**: a assinatura não cobre o corpo, então o corpo **nem é lido**: depois de conferir, consulta a ordem. **H252**: `ts` de 13 dígitos (ms, como diz a página da Point) ou de 10 (s, como no exemplo da página geral), com a mesma janela de 5 min, e outro tamanho é recusado. **H257**: sem `x-request-id` o aviso é recusado (a documentação manda tirá-lo do texto assinado; recusar é o lado seguro, e a consulta do worker cobre o aviso perdido) |
 | Erros | Dois formatos: `{"errors":[{"code","message"}]}` e `{"errorKey"}` | **H257**: lê os dois; o log leva só o status e o código, nunca o corpo ou o token |
-| Estorno | `POST /refund` sem valor ("sempre uma devolução total"), com chave; 201 com `refunds[].status` `processing`; 409 `order_already_refunded`, `cannot_refund_order`, `refund_period_exceeded`… | **H256**: o número do pagamento para o sistema é o número da **ordem** (o estorno é pela ordem); a hora do pagamento é a hora de criação da ordem (a doc não traz a hora do pagamento); "devolvida" só com `processed` na consulta, senão "em processamento"; a hora da devolução é a última atualização da ordem |
+| Estorno | `POST /refund` sem valor ("sempre uma devolução total"), com chave; 201 com `refunds[].status` `processing`; 409 `order_already_refunded`, `cannot_refund_order`, `refund_period_exceeded`… | **H256**: o número do pagamento para o sistema é o número da **ordem** (o estorno é pela ordem). A hora do pagamento é a hora de criação da ordem, porque a doc não traz a hora do pagamento. "devolvida" só com `processed` na consulta; senão, "em processamento". A hora da devolução é a última atualização da ordem. **Efeito na regra "pago depois de vencer"** (loja-pagamento.ts): o motor só libera com a cobrança ainda "aguardando" e `pagoEm` ≤ o prazo. Como a hora de criação é sempre anterior ao prazo, um pagamento que a Mercado Pago aceitou fora do NOSSO prazo, com a cobrança ainda "aguardando", passaria. A janela é de menos de um segundo: o prazo dela é o mesmo, mas conta a partir de quando ela criou a ordem, um pouco depois de nós. Ela não processa ordem vencida ("expirará automaticamente e não poderá ser utilizada"). Com a cobrança já vencida, cancelada ou incerta do nosso lado, o desfecho continua "cobrança expirada", com a devolução automática. Muda só o motivo no alerta ("confirmado depois de encerrar" ou "encerrada", no lugar de "expirada"). **H262**: a resposta 201 traz `transactions.refunds[0].id` e `amount`, como no exemplo. Sem eles, erro: nada é dado por devolvido, e o sistema tenta de novo com a mesma chave |
+| Devolvida sem pedido nosso | `refunded`: "o valor da transação foi integralmente devolvido ao pagador"; o estorno também pode ser feito "via API, activity, or terminal" (diagrama da página "Situações") | **H260**: a ordem `refunded` só conta como o pagamento que houve se **nós** pedimos a devolução (o pedido fica gravado ANTES do `/refund`, na 0165). Sem o nosso pedido (estorno pelo painel, na maquininha, ou antes de o sistema ver o `processed`), vira **"conferir"**: nunca vai para a cozinha e a gerência confere. Pergunta 10 à Mercado Pago |
+| Número da ordem | "ORD" seguido de 26 caracteres; o exemplo vem em maiúsculas; o `data.id` vai em minúsculas na assinatura | **H261**: o número é guardado, procurado, comparado e usado na consulta sempre em MAIÚSCULAS (`numeroDaOrdemMp`), num lugar só. Se a Mercado Pago diferenciar maiúsculas na URL, a consulta falha e nada é aprovado |
 | Prazo | `expiration_time` de PT30S a PT3H (sem ele, 15 min) | o prazo é igual ao da nossa cobrança. A idempotência dura 24 h (H244): depois disso, a mesma referência é recusada sem chamar a Mercado Pago |
-| Configuração | credenciais no painel "Suas integrações"; segredo do aviso em "Webhooks > Configurar notificação" | **H258**: os NOMES `ERP_MP_POINT_TOKEN` e `ERP_MP_POINT_SEGREDO_AVISO`, só do cofre. O endereço da API é fixo (`https://api.mercadopago.com`), e só os testes trocam, pelo código. Os limites da rota (120 por minuto por endereço, 600 no total, 16 KB) seguem os do Pix |
+| Configuração | credenciais no painel "Suas integrações"; segredo do aviso em "Webhooks > Configurar notificação" | **H258**: os NOMES `ERP_MP_POINT_TOKEN` e `ERP_MP_POINT_SEGREDO_AVISO`, só do cofre. O segredo só é exigido na gestão, que recebe o aviso. O servidor do totem e o worker sobem só com a credencial e recusam todo aviso. O endereço da API é fixo (`https://api.mercadopago.com`), e só os testes trocam, pelo código. Os limites da rota (120 por minuto por endereço, 600 no total, 16 KB) seguem os do Pix |
 | Contrato | — | **H259**: o contrato da porta (T5-2a) aceita, para a Mercado Pago, o corpo mexido como "autêntico e igual à consulta". Os controles do falso (`liberarTerminal`, `passarDoPrazo`, `chegarAoTerminal`, `deixarParaConferir`) imitam o aparelho e a simulação da documentação (`POST /v1/orders/{id}/events`) |
 
 De ponta a ponta (`totem-cartao-mercado-pago.teste.ts`), com o motor da T5-2a, os papéis de verdade e o servidor falso:
@@ -1253,5 +1254,14 @@ Sabotagens feitas, uma por vez, e desfeitas. Com cada uma os testes ficaram verm
 - `action_required` liberando como aprovado;
 - chave de idempotência aleatória.
 
-O que fica para o responsável: o "ok" nas H250 a H259; as respostas por escrito do Mercado Pago, que confirmam ou corrigem as
-hipóteses (perguntas 3, 4, 6, 7 e 9 da mensagem pronta); a credencial e o segredo **no cofre**, só quando for ligar.
+**Decisão a tomar antes do T5-2c** (risco apontado na revisão): o `ERP_MP_POINT_TOKEN` é a credencial da conta **inteira** da
+Mercado Pago, e não só da maquininha. No servidor do totem, quem tomasse esse servidor poderia, com ela, ver e devolver
+pagamentos da conta toda. Há três caminhos, e o responsável escolhe um antes de ligar:
+- a Mercado Pago tem uma credencial só para Point (ou com menos poder)? Fica como pergunta 11;
+- o totem cria e cancela por um servidor nosso que tem a credencial, e o totem nunca a tem;
+- ou se aceita o risco, com a credencial só no servidor do totem e no cofre.
+
+Por ora, o segredo do aviso já não vai para o totem (H258).
+
+O que fica para o responsável: o "ok" nas H250 a H262; as respostas por escrito do Mercado Pago, que confirmam ou corrigem as
+hipóteses (perguntas 3, 4, 6, 7, 9, 10 e 11 da mensagem pronta); a credencial e o segredo **no cofre**, só quando for ligar.
