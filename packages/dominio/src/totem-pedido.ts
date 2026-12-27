@@ -81,6 +81,7 @@ import {
   type SituacaoNoTotem,
 } from "./totem-pedido-comum";
 import type { TotemDoAparelho } from "./totens-comum";
+import { vitrineDoTotem } from "./totem-vitrine";
 import { validar } from "./validar";
 
 /**
@@ -190,19 +191,22 @@ export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes:
   const itens = todos.filter((i) => marcados.has(i.id));
   const fichas = await publicoDasFichasDosProdutos(db, itens.map((i) => i.id));
   const nomes = (await sql<{ codigo: string; nome: string }>`SELECT codigo, nome FROM alergenico ORDER BY ordem, codigo`.execute(db)).rows;
+  const doCardapio = itens.map((i) => ({
+    id: i.id,
+    nome: i.nome,
+    categoria: i.categoria,
+    precoCentavos: i.precoCentavos,
+    situacao: i.situacao,
+    voltaAs: i.voltaAs,
+    escolhas: i.escolhas,
+    alergenicos: alergenicosNoCardapio(fichas.get(i.id)),
+  }));
   return {
     nomesDosAlergenicos: Object.fromEntries(nomes.map((x) => [x.codigo, x.nome])),
     loja: { ...loja, pagamento: opcoes.pix !== null },
-    itens: itens.map((i) => ({
-      id: i.id,
-      nome: i.nome,
-      categoria: i.categoria,
-      precoCentavos: i.precoCentavos,
-      situacao: i.situacao,
-      voltaAs: i.voltaAs,
-      escolhas: i.escolhas,
-      alergenicos: alergenicosNoCardapio(fichas.get(i.id)),
-    })),
+    itens: doCardapio,
+    // As fotos, a cozinha cheia e os atalhos do almoço (PR A3, H210 a H219).
+    vitrine: await vitrineDoTotem(db, totem.unidadeId, doCardapio),
   };
 }
 
