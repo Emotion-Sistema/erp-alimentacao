@@ -10,8 +10,9 @@
  *
  * Qual é "a última":
  *   1. a cobrança aberta mais recente deste totem (criando ou esperando o Pix), se houver;
- *   2. senão, a MAIS RECENTE de todas, só se acabou com pagamento há pouco: paga há no máximo 30 minutos, ou devolvida com o Pix
- *      vencido há no máximo 30 minutos (a mesma janela da tela, FIM_VALE_MS em fonte/retomada.ts). Uma cobrança depois dela
+ *   2. senão, a MAIS RECENTE de todas, só se acabou com pagamento há pouco: paga há no máximo 30 minutos, ou devolvida (paga dentro
+ *      do prazo do Pix e sem ter sido cancelada no totem) com o Pix vencido há no máximo 30 minutos (a mesma janela da tela,
+ *      FIM_VALE_MS em fonte/retomada.ts). Uma cobrança depois dela
  *      (mesmo cancelada) quer dizer que o totem já seguiu para outro cliente: o fim dela já foi resolvido na tela (a porta do
  *      Pagar não gera outra com um fim que ninguém viu), e ela não volta (H276).
  */
@@ -22,6 +23,9 @@ import type { TotemNoServidor } from "./totem-pedido";
 export const JANELA_DO_FIM_MINUTOS = 30;
 
 export type UltimaCobrancaDoTotem = { cobrancaId: number; modo: "aqui" | "levar"; venceEm: string | null } | { cobrancaId: null; modo: null; venceEm: null };
+
+/** Os motivos da devolução de uma cobrança que já tinha saído da tela (loja-pagamento.ts, tratarPagamentoOnlineNaTrx). */
+const SAIU_DA_TELA = new Set(["cobranca_encerrada", "confirmado_apos_encerrar", "cobrado_apos_conferencia"]);
 
 const NENHUMA: UltimaCobrancaDoTotem = { cobrancaId: null, modo: null, venceEm: null };
 
@@ -34,19 +38,26 @@ export async function ultimaCobrancaDoTotem(db: Banco, totem: TotemNoServidor, {
   const candidata = (
     await sql<{ id: number; tipo: string }>`
       SELECT lp.id, p.tipo FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id JOIN pedido p ON p.id = o.pedido_id
+      -- O totem pelo resumo do token também aqui (revisão do PR 645, L4), não só pelo número: o papel do totem não lê a tabela totem.
+      JOIN totem_do_token(${totem.tokenResumo}) t ON t.id = o.totem_id
       WHERE o.totem_id = ${totem.id} AND o.ponto_de_venda = 'totem' AND o.criado_em > ${agora}::timestamptz - interval '2 hours'
       ORDER BY (lp.estado IN ('criando', 'aguardando')) DESC, lp.id DESC LIMIT 1`.execute(db)
   ).rows[0];
   if (!candidata) return NENHUMA;
   const c = (
-    await sql<{ estado: string; expira_em: Date | null; pago_em: Date | null; recente: boolean }>`
-      SELECT estado, expira_em, pago_em,
+    await sql<{ estado: string; motivo: string | null; expira_em: Date | null; pago_em: Date | null; recente: boolean }>`
+      SELECT estado, motivo, expira_em, pago_em,
         coalesce(CASE WHEN estado = 'pago' THEN pago_em ELSE expira_em END > ${agora}::timestamptz - make_interval(mins => ${JANELA_DO_FIM_MINUTOS}), false) AS recente
       FROM totem_cobranca(${totem.tokenResumo}, ${candidata.id})`.execute(db)
   ).rows[0];
   if (!c) return NENHUMA;
   const aberta = c.estado === "criando" || c.estado === "aguardando";
-  const comPagamento = c.estado === "pago" || c.estado === "estorno_pendente" || c.estado === "estornado";
+  // A devolução só volta se a cobrança foi paga DENTRO do prazo, com o Pix ainda na tela (revisão do PR 645, L5): o Pix pago depois
+  // de vencer, o que só confirmou depois de o sistema encerrar e o QR cancelado que alguém pagou já tinham saído da tela (a tela
+  // mostrou "vencido" ou voltou ao início); a devolução corre sozinha e a gerência é avisada.
+  const devolvidaNaTela =
+    (c.estado === "estorno_pendente" || c.estado === "estornado") && !!c.pago_em && !!c.expira_em && c.pago_em <= c.expira_em && !SAIU_DA_TELA.has(c.motivo ?? "");
+  const comPagamento = c.estado === "pago" || devolvidaNaTela;
   if (!aberta && !(comPagamento && c.recente)) return NENHUMA;
   return { cobrancaId: candidata.id, modo: candidata.tipo === "retirada" ? "levar" : "aqui", venceEm: c.expira_em ? new Date(c.expira_em).toISOString() : null };
 }

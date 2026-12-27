@@ -247,6 +247,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
    * "Pagar" não gera outra, e a retomada pergunta de novo.
    */
   let perguntarAUltima = naTela.apagada && naTela.atual === null && naTela.pagando === null;
+  // Sem a marca, mas com uma cobrança guardada (um aparelho de antes da marca): o armazenamento não foi apagado; vale o que está nele.
+  if (naTela.apagada && !perguntarAUltima) naTela.marcar();
   /** Pergunta uma vez; achada, ela fica guardada como a que estava na tela, e o resto segue o caminho de sempre. */
   async function acharAUltima(): Promise<void> {
     if (!perguntarAUltima) return;
@@ -254,10 +256,15 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     // Resposta fora do formato: como sem resposta (não dá para dizer que não há cobrança aberta).
     const valida = u.cobrancaId === null || (Number.isInteger(u.cobrancaId) && u.cobrancaId > 0 && (u.modo === "aqui" || u.modo === "levar"));
     if (!valida) throw NADA_SEI();
+    if (!perguntarAUltima) return;
     perguntarAUltima = false;
-    if (u.cobrancaId === null || naTela.atual !== null || naTela.pagando !== null) return;
-    const venceEm = typeof u.venceEm === "string" && Number.isFinite(Date.parse(u.venceEm)) ? u.venceEm : null;
-    naTela.guardar({ cobrancaId: String(u.cobrancaId), modo: u.modo!, venceEm });
+    // Primeiro guarda a cobrança, depois a marca (B1 da revisão do PR 645): se a página cair entre os dois, pergunta de novo.
+    // Um "Pagar" que começou enquanto a resposta vinha (`pagando`) ou uma cobrança já guardada valem mais que a resposta.
+    if (u.cobrancaId !== null && naTela.atual === null && naTela.pagando === null) {
+      const venceEm = typeof u.venceEm === "string" && Number.isFinite(Date.parse(u.venceEm)) ? u.venceEm : null;
+      naTela.guardar({ cobrancaId: String(u.cobrancaId), modo: u.modo!, venceEm });
+    }
+    naTela.marcar();
   }
   function anotar(cobrancaId: string, s: CancelamentoNaResposta) {
     if (naTela.atual?.cobrancaId === cobrancaId && (s.estado === "vencido" || s.estado === "cancelado")) naTela.guardar(null);

@@ -9,6 +9,10 @@ import { sql, type Banco } from "@erp/banco";
 import {
   autorizarNoCelular,
   cadastrarTotem,
+  hashToken,
+  revogarTotem,
+  tratarPagamentoOnlineNaTrx,
+  ultimaCobrancaDoTotem,
   confirmacaoDoTotemNoCelular,
   contaDaSessao,
   conectarContaAoTotem,
@@ -69,6 +73,8 @@ let comoFalha: "cai antes" | "resposta se perde" = "cai antes";
 let bancoMudo = false;
 /** Segura a resposta do "Pagar" (já gravado no servidor) até soltar. */
 let segurarOPagar: Promise<void> | null = null;
+/** Segura a PRÓXIMA pergunta pela última cobrança ANTES de chegar ao servidor, até soltar. */
+let segurarAUltima: Promise<void> | null = null;
 
 /** O `fetch` da fonte, ligado direto nas rotas do servidor do totem. */
 const buscar: typeof fetch = async (caminho, o) => {
@@ -82,6 +88,11 @@ const buscar: typeof fetch = async (caminho, o) => {
     headers: { ...(o?.headers as Record<string, string>), host: "totem.local", origin: BASE, cookie, "x-forwarded-for": "10.77.0.1" },
   });
   const [, rota, id, acao] = /^\/api\/totem\/(\w+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(String(caminho).split("?")[0]!)!;
+  if (rota === "ultima" && segurarAUltima) {
+    const espera = segurarAUltima;
+    segurarAUltima = null;
+    await espera;
+  }
   const daConta = { qr: api.contaQr, confirmar: api.contaConfirmar, sair: api.contaSair, confirmacao: acao ? (r: Request) => api.contaConfirmacaoSituacao(r, acao) : api.contaConfirmacao }[id ?? ""];
   const r = await (rota === "conta" ? (daConta ?? api.conta)(req) : rota === "pagar" ? api.pagar(req) : rota === "pagamento" && id === "procurar" ? api.procurar(req) : rota === "pagamento" && acao === "cancelar" ? api.cancelar(req, id!) : rota === "pagamento" ? api.pagamento(req, id!) : rota === "revisar" ? api.revisar(req) : rota === "ultima" ? ultimaCobranca(req) : api.cardapio(req));
   if (rota === "pagar") await segurarOPagar;
@@ -119,6 +130,7 @@ beforeEach(async () => {
   falhas = 0;
   bancoMudo = false;
   segurarOPagar = null;
+  segurarAUltima = null;
   api.usarBanco(() => totemDb);
   usarBancoDaUltima(() => totemDb);
   // Um totem por teste, pareado pela rota (os limites por aparelho não passam de um teste para o outro).
@@ -929,6 +941,92 @@ describe("o armazenamento do aparelho foi apagado (a última cobrança vem do se
     const p = await api.parear(new Request(`${BASE}/api/totem/parear`, { method: "POST", body: JSON.stringify({ codigo: c.codigo }), headers: { host: "totem.local", origin: BASE, "x-forwarded-for": "10.77.0.2" } }));
     const outro = p.headers.get("set-cookie")!.split(";")[0]!;
     expect(await (await ultimaNoServidor(outro)).json()).toMatchObject({ cobrancaId: null, modo: null, venceEm: null });
+  });
+
+  it("B1: apagado, abriu SEM rede e recarregou sem apagar: pergunta de novo, e o Pagar não deixa duas abertas", async () => {
+    const a = await fonte.pagarComPix(novoPedido(), 2500);
+    fonte.mostrada(a, "aqui");
+    rede = "cai antes";
+    const f = apagarEReiniciar();
+    expect(await erroDe(f.retomar())).toMatchObject({ codigo: "sem_resposta" });
+    // A pergunta não teve resposta: a marca não foi gravada.
+    expect(aparelho.has("erp_totem_aparelho")).toBe(false);
+    const g = reiniciar();
+    expect(g.pendente()).toBe(true);
+    rede = "boa";
+    await g.pagarComPix(novoPedido(), 2500);
+    expect(await estados()).toEqual(["falhou", "aguardando"]);
+    expect(aparelho.get("erp_totem_aparelho")).toBe("1");
+  });
+
+  it("B1: apagado, sem rede, recarregado sem apagar e a rede volta: o Pix de antes volta à tela", async () => {
+    const a = await fonte.pagarComPix(novoPedido(), 2500);
+    fonte.mostrada(a, "levar");
+    rede = "cai antes";
+    expect(await erroDe(apagarEReiniciar().retomar())).toMatchObject({ codigo: "sem_resposta" });
+    rede = "boa";
+    expect(await reiniciar().retomar()).toMatchObject({ modo: "aqui", cobranca: { id: a.id } });
+    expect(await estados()).toEqual(["aguardando"]);
+  });
+
+  it("L1: uma aberta mais antiga e uma encerrada mais nova: volta a aberta", async () => {
+    const a = await fonte.pagarComPix(novoPedido(), 2500);
+    // Outra cobrança do mesmo totem, direto pela rota (sem a porta da tela), cancelada logo depois: a mais nova, encerrada.
+    const corpo = JSON.stringify({ modo: "levar", itens: [{ produtoId: prato, quantidade: 1 }], chave: `totem-${randomUUID()}`, totalVistoCentavos: 2500 });
+    const b = (await (await api.pagar(new Request(`${BASE}/api/totem/pagar`, { method: "POST", body: corpo, headers: { host: "totem.local", origin: BASE, cookie, "x-forwarded-for": "10.77.0.1" } }))).json()) as { cobrancaId: number };
+    await api.cancelar(new Request(`${BASE}/api/totem/pagamento/${b.cobrancaId}/cancelar`, { method: "POST", body: "{}", headers: { host: "totem.local", origin: BASE, cookie, "x-forwarded-for": "10.77.0.1" } }), String(b.cobrancaId));
+    expect(await estados()).toEqual(["aguardando", "falhou"]);
+    expect(await (await ultimaNoServidor()).json()).toMatchObject({ cobrancaId: Number(a.id) });
+    expect(await apagarEReiniciar().retomar()).toMatchObject({ cobranca: { id: a.id } });
+  });
+
+  it("L2: a resposta da última chega depois de o Pagar começar: o Pagar vale, e a resposta não guarda outra cobrança", async () => {
+    let soltar!: () => void;
+    segurarAUltima = new Promise((ok) => (soltar = ok));
+    const f = apagarEReiniciar();
+    // A retomada de quem já está montando um pedido (só a tela: não mexe no Pagar sem resposta).
+    const retomada = f.retomar({ soNaTela: true });
+    // A pergunta da retomada está segura; o Pagar pergunta de novo (resposta: nenhuma) e gera o Pix, com a resposta perdida.
+    rede = "o pagar se perde";
+    expect(await erroDe(f.pagarComPix(novoPedido(), 2500))).toMatchObject({ codigo: "sem_resposta" });
+    rede = "boa";
+    expect(await estados()).toEqual(["aguardando"]);
+    // Só a chave do Pagar sem resposta está guardada.
+    expect([...semMarca().keys()]).toEqual(["erp_totem_pagando"]);
+    soltar();
+    // A resposta atrasada (que agora vê a cobrança aberta) não guardou cobrança nenhuma: o Pagar sem resposta vale mais.
+    expect(await retomada).toBeNull();
+    expect([...semMarca().keys()]).toEqual(["erp_totem_pagando"]);
+  });
+
+  it("L3: totem revogado: a última cobrança é recusada (401)", async () => {
+    await fonte.pagarComPix(novoPedido(), 2500);
+    await revogarTotem(db, gerente, totemId);
+    expect((await ultimaNoServidor()).status).toBe(401);
+    expect(await erroDe(apagarEReiniciar().retomar())).toMatchObject({ status: 401 });
+  });
+
+  it("L4: no domínio, o número de um totem com o token de outro: nada (o token vale também na busca)", async () => {
+    await fonte.pagarComPix(novoPedido(), 2500);
+    const meu = { id: totemId, unidadeId: gerente.unidadeId!, nome: "x", tokenResumo: hashToken(cookie.split("=")[1]!) };
+    expect(await ultimaCobrancaDoTotem(totemDb, meu)).toMatchObject({ cobrancaId: expect.any(Number) });
+    expect(await ultimaCobrancaDoTotem(totemDb, { ...meu, tokenResumo: hashToken("token-de-outro-totem-123456") })).toEqual({ cobrancaId: null, modo: null, venceEm: null });
+  });
+
+  it("L5: o Pix pago depois de vencer (vira devolução) não volta à tela", async () => {
+    const a = await fonte.pagarComPix(novoPedido(), 2500);
+    fonte.mostrada(a, "aqui");
+    // O worker encerra o Pix vencido; o aviso do provedor chega com o pagamento 16 minutos depois (o Pix vale 15): o motor devolve.
+    // (O banco simulado recusa pagar depois de vencer; o aviso vai direto ao motor, como o provedor de verdade o mandaria.)
+    await conferirPagamentosOnline(worker, new ProvedorPixSimulado(worker), { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } });
+    expect(await estados()).toEqual(["expirado"]);
+    const txid = (await cobrancas())[0]!.txid!;
+    await db.transaction().execute((trx) =>
+      tratarPagamentoOnlineNaTrx(trx, Number(a.id), { idPagamento: `PAGTARDE${randomUUID().replace(/-/g, "").slice(0, 20)}`, txid, valorCentavos: 2500, pagoEm: new Date(Date.now() + 16 * 60_000) }),
+    );
+    expect((await estados())[0]).toMatch(/^estorno/);
+    expect(await (await ultimaNoServidor()).json()).toMatchObject({ cobrancaId: null });
+    expect(await apagarEReiniciar().retomar()).toBeNull();
   });
 
   it("sem cookie, do mesmo IP: a cota é a mesma das outras rotas de quem não é totem (limitarSemTotem), e depois 429 sem o banco", async () => {

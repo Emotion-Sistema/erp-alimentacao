@@ -1083,15 +1083,24 @@ Branch `feat/totem-ultima-cobranca`. Sem migração nem permissão nova: o papel
   A resposta é só o número da cobrança, comer aqui ou levar, o vencimento do Pix e a hora do servidor: nada da pessoa (nome, conta,
   itens) e nem o valor. Com ela, a fonte guarda a cobrança como se nunca tivesse saído do aparelho, e tudo segue o caminho de
   sempre: Pix aberto volta para a tela do Pix com o QR e o valor da PRÓPRIA cobrança (o total que a pessoa viu); paga, mostra a
-  senha; devolvida, a devolução. "A última" é: a cobrança aberta mais recente deste totem; senão a mais recente de todas, só se
-  acabou com pagamento há até 30 minutos (paga; ou devolvida, contando do vencimento do Pix), a mesma janela da tela.
+  senha; devolvida, a devolução. "A última" é: a cobrança aberta mais recente deste totem (mesmo com uma encerrada mais nova);
+  senão a mais recente de todas, só se acabou com pagamento há até 30 minutos (paga; ou devolvida, contando do vencimento do Pix),
+  a mesma janela da tela. A busca confere o token do aparelho nas duas leituras (`totem_do_token` e `totem_cobranca`).
 - **H276** Uma cobrança depois dela (mesmo cancelada) quer dizer que o totem já seguiu para outro cliente: a de antes não volta.
+  **A devolução só volta se a cobrança foi paga DENTRO do prazo, com o Pix ainda na tela** (revisão do PR 645, L5): o Pix pago
+  depois de vencer, o que só confirmou depois de o sistema encerrar (motivo `confirmado_apos_encerrar`), o cobrado depois da
+  conferência e o QR cancelado no totem que alguém pagou (`cobranca_encerrada`) já tinham saído da tela (ela mostrou "vencido" ou
+  voltou ao início): não voltam; a devolução corre sozinha e a gerência é avisada, como sempre.
   **Limite aceito:** o servidor não sabe se a senha já foi vista. Se o armazenamento for apagado nos 30 minutos depois de um
   pagamento e antes do próximo pedido, a senha já vista aparece de novo uma vez, por 20 segundos (só número, previsão e onde
   retirar; nada da pessoa). Gravar "vista" no servidor pediria uma escrita nova do totem; não vale para esse caso raro.
-- **H277** **Só pergunta quando o armazenamento não tem a marca do totem** (`erp_totem_aparelho`, gravada na primeira abertura;
-  `fonte/retomada.ts`). Com a marca, o que está guardado vale, inclusive "nada" (a senha vista e esquecida não volta ao recarregar).
-  Sem armazenamento nenhum (bloqueado), pergunta a cada abertura.
+- **H277** **Só pergunta quando o armazenamento não tem a marca do totem** (`erp_totem_aparelho`; `fonte/retomada.ts`). **A marca só
+  é gravada quando o servidor RESPONDEU** qual é a última cobrança (depois de guardar a cobrança achada; revisão do PR 645, B1):
+  aberto sem rede e recarregado sem apagar, o armazenamento continua sem a marca e a pergunta é feita de novo, e o "Pagar" não gera
+  outro Pix enquanto ela não tiver resposta. Com a marca, o que está guardado vale, inclusive "nada" (a senha vista e esquecida não
+  volta ao recarregar). Sem armazenamento nenhum (bloqueado), pergunta a cada abertura. Um aparelho de antes da marca, com uma
+  cobrança guardada, ganha a marca na hora (o armazenamento não foi apagado). A resposta que chega depois de outra (duas perguntas
+  ao mesmo tempo) ou depois de um "Pagar" começar não guarda nada.
 - **H278** **O cookie do pareamento apagado junto continua "fora do ar"**: sem o cookie, esta rota também recusa (401, com o limite
   comum de quem não é totem, `limitarSemTotem`, antes do banco), e o totem não vende nem cobra até ser pareado de novo em `/parear`.
   Uma cobrança aberta daquele aparelho vence sozinha em 15 minutos (o worker solta o estoque); paga, vai para a cozinha como sempre.
@@ -1101,7 +1110,12 @@ Branch `feat/totem-ultima-cobranca`. Sem migração nem permissão nova: o papel
 Evidência: `apps/totem/testes/fonte-servidor-pix.teste.ts`, bloco "o armazenamento do aparelho foi apagado" (contra o PostgreSQL,
 no papel `erp_totem`, pelas rotas de verdade: no meio do Pix volta a mesma cobrança com o mesmo valor e sem gerar outra; o próximo
 Pagar acaba com a de antes primeiro; paga volta com a senha e, vista, não volta; mais de 30 minutos, ou outra cobrança depois:
-nada; outro totem não vê; sem cookie ou token inventado: 401; a resposta só tem os quatro campos; sem resposta, o Pagar não gera);
+nada; outro totem não vê; sem cookie, token inventado ou totem revogado: 401; a resposta só tem os quatro campos; sem resposta, o
+Pagar não gera; apagado e aberto sem rede, recarregado sem apagar: pergunta de novo e nunca ficam duas abertas (B1); a aberta mais
+antiga vence a encerrada mais nova (L1); a resposta atrasada não guarda nada (L2); o número de um totem com o token de outro: nada
+(L4); o Pix pago depois de vencer não volta (L5));
 `apps/totem/testes-tela/servidor-apagado.spec.ts` (1080 x 1920: apagado no meio do Pix e depois do pagamento); `telas.teste.ts`
 (lista fechada `ROTAS_DO_SERVIDOR`: a porta antes do banco e o limite); sem cookie, a cota é a comum de quem não é totem (teste). Sabotagens: sem a janela dos 30 minutos no servidor, sem a pergunta
-antes do Pagar, sem a pergunta ao abrir e sem `limitarSemTotem`: vermelhos.
+antes do Pagar, sem a pergunta ao abrir, sem `limitarSemTotem`, a marca gravada ao abrir (B1), sem a regra do prazo da devolução
+(L5) e sem a preferência pela aberta (L1): vermelhos. A resposta atrasada (L2) tem duas guardas (a pergunta já respondida e o
+"Pagar" começado): sem só uma delas fica verde; sem as duas, vermelho.

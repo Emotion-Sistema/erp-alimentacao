@@ -12,3 +12,6 @@ o PR 643 usa H270-H274).
   `rotas-ultima-cobranca.ts`; a linha `rotas-vitrine.ts` entra com o PR 638. Sabotagens vermelhas e desfeitas.
 - O teste do carrinho perto da meia-noite fica com o PR 648 (a correção que eu tinha feito aqui saiu).
 - **Limite aceito (H276):** a senha já vista pode voltar uma vez se o armazenamento for apagado nos 30 min seguintes.
+- **Revisão (27/12):** B1 corrigido (a marca só depois da resposta do servidor; antes, aberto sem rede e recarregado, o Pagar
+  gerava o 2º Pix com o 1º aberto). Leves: L1 a L5 com teste (L4: a 1ª leitura junta `totem_do_token`, porque o papel do totem
+  não lê a tabela `totem`); L5: a devolução só volta se paga no prazo com o Pix na tela. L6 fica para a junção com o 638.
