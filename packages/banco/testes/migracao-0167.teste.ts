@@ -49,6 +49,8 @@ describe("migração 0167: o Pix do totem pago e sem confirmação", () => {
     const online = await cobranca("online", "pix", "m167-online-pix-1");
     const cartao = await cobranca("totem", "cartao", "m167-totem-cartao");
     await expect(q("INSERT INTO totem_pago_visto (loja_pagamento_id, origem) VALUES ($1, 'aviso')", [online])).rejects.toThrow(/só de cobrança Pix do totem/);
+    // Sem chave estrangeira (de propósito, para não travar a cobrança): o gatilho recusa a cobrança que não existe.
+    await expect(q("INSERT INTO totem_pago_visto (loja_pagamento_id, origem) VALUES (2000000000, 'aviso')")).rejects.toThrow(/só de cobrança Pix do totem/);
     await expect(q("INSERT INTO totem_pago_visto (loja_pagamento_id, origem) VALUES ($1, 'aviso')", [cartao])).rejects.toThrow(/só de cobrança Pix do totem/);
     const v = (
       await q<{ agora: boolean; aviso_id: string | null }>(

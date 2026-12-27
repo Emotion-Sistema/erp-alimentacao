@@ -1076,7 +1076,7 @@ pessoa numa TV da loja é dado pessoal exposto a quem passa; por isso só com o 
   depois deste PR, corrija para a frente; voltar a versão no ar para uma anterior a ele não deve ser feito (skill `publicar`).
 - Na anonimização (0137) o nome vira "Cliente" e o sim fica como estava; o pedido anonimizado já terminou e não aparece na TV.
 
-## Adendo (26/12/2026): o Pix do totem pago e ainda sem confirmação (H270 a H274, HIPÓTESES para o "ok")
+## Adendo (26/12/2026): o Pix do totem pago e ainda sem confirmação (H270 a H275, HIPÓTESES para o "ok")
 Item 2 da lista "Para o T3a, da faxina". Construído na branch `feat/totem-aviso-pago-sem-confirmacao` (migração **0167**), pelas regras
 de sempre. Enquanto o Pix do totem não é confirmado, o totem fica preso na tela do Pix, de propósito, para não cobrar duas vezes. Quando o
 banco JÁ disse que foi pago e a confirmação não terminou (deu erro e vai ser tentada de novo, ou ficou presa numa trava), o cliente fica
@@ -1115,3 +1115,6 @@ Hipóteses (para o "ok" do responsável):
 - **H274** **Só o Pix.** O cartão presencial do totem (PR 633, ainda não na `main`) já tem os avisos dele ("conferir" na maquininha,
   maquininha sem resposta, sem confirmação, conflito), para a gerência. O "cliente diz que pagou" (um botão no totem) não existe hoje e
   não foi criado.
+- **H275** (registrada na revisão do PR 643, sem mudança de código) Quando várias confirmações ficam presas pela mesma causa (a mesma
+  trava do estoque, por exemplo), só a **primeira** cobrança é avisada: a conferência do worker para nela, e as seguintes nem chegam a
+  ser consultadas. Um aviso já chama a equipe para o totem; quando a causa sai, a conferência segue e confirma as outras.
