@@ -2,7 +2,8 @@
  * O "Acompanhe" público sem conta (ideia 28, S4; decisão 0076; migração 0158), contra PostgreSQL real, só dados fictícios.
  * A página é lida pela loja no papel restrito dela (`erp_loja`). Cobre:
  *  - o link: um por pedido, o MESMO em toda chamada (dez ao mesmo tempo, reenvio à cozinha, chamada de novo depois), só para
- *    pedido com senha, e o banco com só o sal e o resumo (nunca o segredo);
+ *    pedido com senha (o balcão desde o 1º envio, 0155; a mesa e o delivery nunca), e o banco com só o sal e o resumo (nunca o
+ *    segredo);
  *  - a situação (na fila, preparando, pronto, entregue, cancelado), a posição pela fila da cozinha por tipo de produção ("Você
  *    é o próximo", "Você é o 2º") e a previsão (no pedido do app, com o prazo a mais da casa, a mesma conta do link do app);
  *  - a resposta só com a senha, a situação, a posição, a previsão e a hora: nada de nome, itens, valores, telefone, mesa ou id;
@@ -28,6 +29,7 @@ import {
   entregarRetirada,
   lancarItem,
   linkDoAcompanhe,
+  MESAS_DA_LOJA,
   pagarPedidoOnline,
   pegarRetirada,
   ProvedorPixSimulado,
@@ -35,6 +37,7 @@ import {
   resumoDoAcompanhe,
   revisarPedidoOnline,
   revogarEstacao,
+  salvarBairroDaLojaOnline,
   salvarCategoria,
   salvarConfigDaLojaOnline,
   salvarFicha,
@@ -115,19 +118,31 @@ afterAll(async () => {
   await db.destroy();
 });
 
-/** A senha do balcão nasce pelo gatilho do PR 1 (0155), que ainda não está na main: aqui, pelo MIOLO (a mesma função que os gatilhos chamam). */
-const darSenha = (pedidoId: number) =>
-  sql`SELECT pedido_senha_dar(${pedidoId}, (SELECT min(enviada_em) FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'))`.execute(db);
-
-/** Um pedido de balcão enviado à cozinha (com observação e nome, que nunca podem aparecer), com ou sem a senha do dia. */
-async function balcao(o: { senha?: boolean; produtoId?: number } = {}): Promise<number> {
+/**
+ * Um pedido de balcão com um item (com observação e nome, que nunca podem aparecer), enviado à cozinha: a senha do dia nasce
+ * no 1º envio, pelo gatilho da 0155. `enviar: false`: fica com a rodada aberta, ainda sem senha.
+ */
+async function balcao(o: { enviar?: boolean; produtoId?: number } = {}): Promise<number> {
   // Com o nome marcado para a TV (0156): mesmo assim, o nome nunca sai no Acompanhe.
   const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao", nome: NOME_DO_CLIENTE, nomeNaTv: true })).pedidoId;
   criados.push(pedidoId);
   const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: o.produtoId ?? cafe, quantidade: 1, observacao: OBSERVACAO });
+  if (o.enviar === false) return pedidoId;
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
-  if (o.senha !== false) await darSenha(pedidoId);
+  expect((await efeitos(pedidoId)).senhas).toBe(1);
   return pedidoId;
+}
+/** Uma mesa do mapa da loja sem pedido aberto. */
+async function mesaLivre(): Promise<string> {
+  const abertas = new Set(
+    (
+      await sql<{ mesa: string }>`SELECT p.mesa FROM pedido p WHERE p.unidade_id = ${unidadeId} AND p.mesa IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db)
+    ).rows.map((x) => x.mesa),
+  );
+  const livre = [...MESAS_DA_LOJA].reverse().find((m) => !abertas.has(m.codigo));
+  expect(livre).toBeDefined();
+  return livre!.codigo;
 }
 const ticketItens = async (pedidoId: number) =>
   (
@@ -169,7 +184,7 @@ describe("o link do Acompanhe (um por pedido, só o resumo no banco)", () => {
     // Reenvio: uma rodada nova enviada à cozinha (a senha e o link ficam os mesmos).
     const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: cafe, quantidade: 1 });
     await enviarRodada(db, atendente, { pedidoId, rodadaId });
-    await darSenha(pedidoId);
+    expect((await efeitos(pedidoId)).senhas).toBe(1);
     expect(await linkDoAcompanhe(app, pedidoId)).toBe(segredo);
     expect(await linkDoAcompanhe(db, pedidoId)).toBe(segredo);
     const linhas = (await sql<{ sal: Buffer; resumo: Buffer; texto: string }>`SELECT sal, resumo, row_to_json(a)::text AS texto FROM pedido_acompanhe a WHERE pedido_id = ${pedidoId}`.execute(db)).rows;
@@ -185,10 +200,46 @@ describe("o link do Acompanhe (um por pedido, só o resumo no banco)", () => {
     expect(await linkDoAcompanhe(app, pedidoId)).toBe(segredo);
   });
 
-  it("sem senha do dia (a mesa, o delivery, o balcão antes do gatilho do PR 1), sem chave no servidor ou pedido inválido: nenhum link", async () => {
-    const semSenha = await balcao({ senha: false });
-    expect(await linkDoAcompanhe(app, semSenha)).toBeNull();
-    expect((await efeitos(semSenha)).links).toBe(0);
+  it("sem senha do dia (a mesa, o delivery, o balcão antes do 1º envio), sem chave no servidor ou pedido inválido: nenhum link", async () => {
+    // O balcão com o item lançado e ainda não enviado: sem senha, sem link.
+    const antesDoEnvio = await balcao({ enviar: false });
+    expect(await linkDoAcompanhe(app, antesDoEnvio)).toBeNull();
+    expect(await efeitos(antesDoEnvio)).toMatchObject({ senhas: 0, links: 0 });
+    // A mesa enviada à cozinha: nunca ganha senha (0155, D2), nunca tem link.
+    const mesa = (await abrirPedido(db, atendente, { tipo: "mesa", mesa: await mesaLivre() })).pedidoId;
+    criados.push(mesa);
+    const daMesa = await lancarItem(db, atendente, { pedidoId: mesa, produtoId: cafe, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId: mesa, rodadaId: daMesa.rodadaId });
+    expect(await linkDoAcompanhe(app, mesa)).toBeNull();
+    expect(await efeitos(mesa)).toMatchObject({ tickets: 1, senhas: 0, links: 0 });
+    // O delivery (entregar no endereço), pago e na cozinha: sem senha, sem link.
+    const nomeDoBairro = nome("Bairro Acompanhe");
+    const bairroId = (await salvarBairroDaLojaOnline(db, gerente, { nome: nomeDoBairro, taxaCentavos: 500, minutosEntrega: 15 })).bairros.find((x) => x.nome === nomeDoBairro)!.id;
+    const corpo = {
+      chave: `acompanhe-${randomUUID()}`,
+      receber: "entrega",
+      bairroId,
+      endereco: { rua: "Rua do Delivery", numero: "10" },
+      itens: [{ produtoId: burger, quantidade: 1 }],
+      cliente: { nome: "Bia Entrega Souza", telefone: telefoneDeTeste() },
+    };
+    const rev = await revisarPedidoOnline(loja, corpo, { contaId: null, pagamentoNoAmbiente: true, simulacao: true });
+    const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: null, segredoDaConta: null }, pix);
+    await simularPagamentoOnline(loja, r.acompanhar, pix, null, DURANTE, null, { conferencia: conferenciaDoWorker(worker, { pix: new ProvedorPixSimulado(worker) }) });
+    const delivery = (await sql<{ p: number }>`SELECT pedido_id AS p FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.p;
+    expect((await efeitos(delivery)).baixas).toBe(1);
+    expect(await linkDoAcompanhe(app, delivery)).toBeNull();
+    expect(await efeitos(delivery)).toMatchObject({ senhas: 0, links: 0 });
+    // O mesmo balcão depois do 1º envio: a senha do dia e o link; a resposta só com a lista fechada, sem o nome anotado (nem com
+    // o "sim" da TV) e sem a observação.
+    await enviarRodada(db, atendente, { pedidoId: antesDoEnvio, rodadaId: (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${antesDoEnvio}`.execute(db)).rows[0]!.id });
+    const segredo = (await linkDoAcompanhe(app, antesDoEnvio))!;
+    expect(segredo).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const publico = (await ver(segredo))!;
+    expect(publico).toMatchObject({ senha: await senhaDe(antesDoEnvio), situacao: "na_fila" });
+    for (const proibido of [NOME_DO_CLIENTE, "Cliente Secreto", OBSERVACAO, "Café Acompanhe", "12,34", "pedidoId", "mesa", "nome", "itens", "Centavos"])
+      expect(JSON.stringify(publico)).not.toContain(proibido);
+    // Sem a chave no servidor: nenhum link (nem para o balcão com senha).
     const comSenha = await balcao();
     expect(await linkDoAcompanhe(app, comSenha, null)).toBeNull();
     expect((await efeitos(comSenha)).links).toBe(0);
