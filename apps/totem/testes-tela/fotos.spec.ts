@@ -38,7 +38,7 @@ test("caminho do pedido (noite)", async ({ page }) => {
   await foto(page, "04-produto");
   await page.locator(".produto-tela").evaluate((e) => e.scrollTo(0, e.scrollHeight));
   await foto(page, "04b-produto-combina");
-  await page.getByRole("region", { name: "Combina com" }).getByRole("button", { name: /Fatia de torta Red Velvet/ }).click();
+  await page.getByRole("region", { name: "Combina com" }).getByRole("button", { name: /Limonada suíça/ }).click(); // sobremesa nunca é sugerida (26/12/2026)
   await foto(page, "05-folha-combina-com");
   await page.getByRole("button", { name: "Não, obrigado" }).click();
   await page.getByRole("button", { name: /^Adicionar · / }).click();

@@ -12,6 +12,7 @@ import type { Banco } from "@erp/banco";
 import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import { chamarAtendenteNoTotem, ErroDeRegra, exigirTotem, hashToken } from "@erp/dominio";
 import { bancoDoTotem } from "./banco";
+import type { ChamadoNaResposta } from "./formato";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
 import { limitarSemTotem, unidadeDoServidor } from "./rotas";
 
@@ -59,7 +60,8 @@ export async function chamar(req: Request): Promise<Response> {
     const totem = await exigirTotem(db, token, { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) });
     limitar("chamar", `totem:${totem.id}`);
     const corpo = await corpoJson(req, CORPO_MAXIMO);
-    return json({ ...(await chamarAtendenteNoTotem(db, { id: totem.id, tokenResumo: hashToken(token!) }, corpo)), agora: new Date().toISOString() });
+    const resposta: ChamadoNaResposta = { ...(await chamarAtendenteNoTotem(db, { id: totem.id, tokenResumo: hashToken(token!) }, corpo)), agora: new Date().toISOString() };
+    return json(resposta);
   } catch (e) {
     return respostaDeErro(e);
   }

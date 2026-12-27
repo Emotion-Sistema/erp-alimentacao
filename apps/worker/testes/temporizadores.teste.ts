@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
-import { esperarAte, ligarWorker, RELOGIO_RAPIDO } from "./apoio";
+import { aquecerWorker, comWorker, esperarAte, ligarWorker, PRAZO_PARA_AQUECER_MS, RELOGIO_RAPIDO } from "./apoio";
 
 const PAPEL = `erp_teste_sem_permissao_${randomBytes(4).toString("hex")}`;
 let db: Banco;
@@ -15,6 +15,8 @@ beforeAll(async () => {
   db = bancoDeTeste();
   await sql.raw(`CREATE ROLE ${PAPEL} NOLOGIN; GRANT ${PAPEL} TO CURRENT_USER`).execute(db);
 });
+// A compilação a frio fica fora do prazo do "worker no ar" (apoio.ts, PRAZO_PARA_AQUECER_MS).
+beforeAll(aquecerWorker, PRAZO_PARA_AQUECER_MS);
 afterAll(async () => {
   await sql.raw(`DROP ROLE ${PAPEL}`).execute(db);
   await db.destroy();
@@ -58,7 +60,7 @@ it("sem permissão no banco: cada tarefa registra o seu erro uma vez por minuto,
     const u = new URL(url);
     u.searchParams.set("options", `-c role=${PAPEL}`);
     const worker = await ligarWorker(u.href, { ERP_PIX_PROVEDOR: "simulador", ERP_FISCAL_PROVEDOR: "simulador", ERP_CARTAO_PROVEDOR: "simulador" });
-    try {
+    await comWorker(() => worker, async () => {
       // As tarefas agendadas têm o próprio teste; a estimativa (dentro do laço da entrega) registra todo erro.
       const FORA = ["falha na tarefa agendada", "falha ao acompanhar a estimativa de tempo"];
       const erros = () => worker.linhas.filter((l) => l.nivel === "erro" && !FORA.includes(l.mensagem));
@@ -69,9 +71,7 @@ it("sem permissão no banco: cada tarefa registra o seu erro uma vez por minuto,
       const noAr = Date.parse(String(worker.linhas.find((l) => l.mensagem === "worker no ar")!.quando));
       const cedo = erros().filter((l) => Date.parse(String(l.quando)) - noAr < 25_000).map((l) => l.mensagem);
       expect(cedo.sort()).toEqual([...AO_SUBIR].sort());
-    } finally {
-      expect(await worker.encerrar()).toBe(0);
-    }
+    });
   }));
 
 const [SEGUNDO, MINUTO, HORA] = [1_000, 60_000, 3_600_000];
@@ -121,7 +121,7 @@ it("dinheiro: financeiro, Pix, pagamento online, conferência pedida, devoluçã
       await sql`INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos) VALUES (900003, 'simulador', 'pix', 'PAG3', 1000)`.execute(trx);
     });
     const worker = await ligarWorker(url, { ERP_PIX_PROVEDOR: "simulador", ERP_FISCAL_PROVEDOR: "simulador", ERP_CARTAO_PROVEDOR: "simulador", ...RELOGIO_RAPIDO });
-    try {
+    await comWorker(() => worker, async () => {
       // De quanto em quanto tempo cada tarefa roda, na ordem do index.ts.
       expect(worker.linhas.filter((l) => l.mensagem === "intervalo").map((l) => l.ms)).toEqual(Object.values(INTERVALOS));
       const PEDIDA = "conferência pedida de um provedor que este worker não tem: limpa sem consultar (a conferência normal não a confirma)";
@@ -141,7 +141,5 @@ it("dinheiro: financeiro, Pix, pagamento online, conferência pedida, devoluçã
       // Um aviso por provedor, não um a cada segundo; e nenhuma volta inteira falhou.
       expect(worker.linhas.filter((l) => l.nivel === "aviso")).toHaveLength(1);
       expect(worker.linhas.filter((l) => l.mensagem.startsWith("falha"))).toEqual([]);
-    } finally {
-      expect(await worker.encerrar()).toBe(0);
-    }
+    });
   }));

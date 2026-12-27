@@ -35,7 +35,7 @@ import { vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
 import { tituloDoPedido, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type PrevisaoNaTela, type RecusaPorFalta } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
-import { Campo } from "../../Campo";
+import { Campo, Marcador } from "../../Campo";
 import { horaNaLoja } from "../../formatar";
 import { achaNaBusca, BuscaDaLista, EstadoDaLista } from "../../lista-padrao";
 import { chamarComRepeticao, novaChave } from "../acoes-do-pedido";
@@ -107,6 +107,8 @@ export function NovoPedido({
   const comandaLida = useRef(false);
   const [tipo, setTipo] = useState<"balcao" | "retirada">("balcao");
   const [nome, setNome] = useState("");
+  /** D7 (26/12/2026): o cliente quer o primeiro nome na TV (o atendente pergunta; padrão: não). */
+  const [nomeNaTv, setNomeNaTv] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState("");
   const [enviado, setEnviado] = useState<Envio | null>(null);
@@ -325,7 +327,7 @@ export function NovoPedido({
     if (pedidoId !== null) return pedidoId;
     const corpo = mesa
       ? { chave: chaveAbrir.current, tipo: "mesa", mesa: mesa.codigo }
-      : { chave: chaveAbrir.current, tipo, ...(nome.trim() ? { nome: nome.trim() } : {}) };
+      : { chave: chaveAbrir.current, tipo, ...(nome.trim() ? { nome: nome.trim(), ...(nomeNaTv ? { nomeNaTv: true } : {}) } : {}) };
     const r = await chamarComRepeticao<{ pedidoId: number }>("/api/pedidos", corpo);
     if (!r.ok || !r.dados) {
       setErro(r.mensagem);
@@ -633,7 +635,21 @@ export function NovoPedido({
               exemplo="Ana"
               value={nome}
               maxLength={40}
-              onChange={(e) => setNome(e.target.value)}
+              onChange={(e) => {
+                const valor = e.target.value;
+                setNome(valor);
+                // Apagou o nome todo: a escolha da TV volta para "não" (como no totem; com outro nome, pergunte de novo).
+                if (!valor.trim()) setNomeNaTv(false);
+              }}
+            />
+            <Marcador
+              className="np-nome-na-tv"
+              rotulo="Mostrar o primeiro nome na TV"
+              explicacao="Pergunte ao cliente. Sem marcar, a TV mostra só a senha. Escreva o nome antes."
+              exemplo="Ana Maria quer ver o nome: marque, e a TV mostra só “Ana” junto com a senha."
+              checked={nomeNaTv && nome.trim() !== ""}
+              disabled={nome.trim() === ""}
+              onChange={(e) => setNomeNaTv(e.target.checked)}
             />
             <p className="np-comanda__sem-mesa">
               É de mesa? <Link href="/atendimento">Escolher a mesa no mapa</Link>
