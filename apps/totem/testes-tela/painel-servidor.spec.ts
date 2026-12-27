@@ -248,8 +248,8 @@ test("parear a TV na TV deitada (1920 x 1080, L6): duas colunas, letra grande, n
       rolaH: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       ladoALado: logo.right <= form.left,
       dentro: [logo, form].every((r) => r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth),
-      letraDoCampo: parseFloat(getComputedStyle(campo).fontSize),
-      letraDoTitulo: parseFloat(getComputedStyle(document.querySelector(".parear--tv .titulo")!).fontSize),
+      letraDoCampo: Number.parseInt(getComputedStyle(campo).fontSize, 10),
+      letraDoTitulo: Number.parseInt(getComputedStyle(document.querySelector(".parear--tv .titulo")!).fontSize, 10),
     };
   });
   expect(medidas).toMatchObject({ rolaV: false, rolaH: false, ladoALado: true, dentro: true });
