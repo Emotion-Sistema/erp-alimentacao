@@ -103,20 +103,18 @@ export async function simularPagamentoPixDoTotem(
   const c = (await pixEsperando(db, a.unidadeId, pix.nome, cobrancaId))[0];
   if (!c) throw new ErroDeRegra("nao_encontrado", NAO_ACHADA);
   // A auditoria ANTES do pagamento simulado (revisão do PR 662, L2): cada toque fica registrado, mesmo se o banco de teste recusar
-  // ou a página cair no meio.
-  await auditar(db, {
-    usuarioId: a.usuarioId,
-    acao: ACAO,
-    resultado: "permitido",
-    alvoTipo: "pedido",
-    alvoId: c.pedido_id,
-    detalhes: { operacao: "simular_pix_do_totem", cobrancaId: c.id, valorCentavos: c.valor },
-    ip: a.ip,
-  });
+  // ou a página cair no meio. Sem conseguir gravar, nada é pago.
+  const registro = { usuarioId: a.usuarioId, acao: ACAO, alvoTipo: "pedido", alvoId: c.pedido_id, ip: a.ip } as const;
+  const detalhes = { operacao: "simular_pix_do_totem", cobrancaId: c.id, valorCentavos: c.valor };
+  await auditar(db, { ...registro, resultado: "permitido", detalhes });
   try {
     await pix.pagarNoBanco(c.txid);
   } catch (e) {
-    throw new ErroDeRegra("conflito", e instanceof Error ? e.message : "O banco simulado recusou.");
+    const mensagem = e instanceof Error ? e.message : "O banco simulado recusou.";
+    // O banco simulado recusou (revisão do PR 662, N3): um segundo registro, com o resultado "falhou" e o motivo; o primeiro
+    // (o toque) fica como estava (nada se apaga, RC-17).
+    await auditar(db, { ...registro, resultado: "falhou", detalhes: { ...detalhes, motivo: "recusado_pelo_simulador", mensagem: mensagem.slice(0, 200) } });
+    throw new ErroDeRegra("conflito", mensagem);
   }
   // Quem confirma é o worker (a consulta ao banco simulado): a gestão pede e espera a resposta.
   await pedirConferencia(db, c.id);

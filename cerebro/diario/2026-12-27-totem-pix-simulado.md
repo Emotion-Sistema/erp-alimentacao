@@ -11,3 +11,5 @@ eram da branch do cartão na tela). Sem migração.
 - **Revisão do PR 662 (B1 e L1 a L6):** testes de outra unidade, do Pix da loja online, de outro provedor e de vários toques com o
   worker em paralelo (sabotagens dos filtros da unidade e do provedor vermelhas); trava pela `ambientePermiteSimulador`; auditoria
   antes do pagamento simulado; só o Pix dentro do prazo; textos "ambiente de teste"; tela com a simulação desligada.
+- **N1 a N3 (PR pequeno depois do 662):** testes do prazo vencido (gravado direto como dono, sem os gatilhos) e da auditoria antes do
+  pagamento (gatilho de teste que recusa o registro: nada pago); a recusa do banco simulado ganha um 2º registro "falhou" com o motivo.

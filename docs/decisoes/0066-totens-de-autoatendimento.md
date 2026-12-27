@@ -1659,8 +1659,9 @@ adendo resolve o limite registrado na H203 (PR 639): com ele, o roteiro de teste
 - **H311** **Quem:** quem gerencia os totens (`totens.gerenciar`, H35: sócios, administrador e programador), entrando com o próprio
   usuário, e só os Pix dos totens da SUA unidade. Nenhuma ação nova; o caixa e o gerente não veem. **Cada toque no botão gera um
   registro na auditoria** (quem, quando, a cobrança, o pedido e o valor; RC-17), gravado ANTES do pagamento simulado: fica mesmo se
-  o banco de teste recusar. Tocar de novo enquanto a confirmação não chegou gera outro registro, mas não outro pagamento (o banco
-  simulado devolve o mesmo).
+  o banco de teste recusar; sem conseguir gravá-lo, nada é pago nem a conferência é pedida. Se o banco simulado recusar, sai um
+  segundo registro, com o resultado "falhou" e o motivo `recusado_pelo_simulador` (o primeiro fica como estava). Tocar de novo
+  enquanto a confirmação não chegou gera outro registro, mas não outro pagamento (o banco simulado devolve o mesmo).
 - **H312** **Quem confirma é o worker, nunca a tela.** O botão paga no banco SIMULADO e PEDE a conferência ao worker (como o "Simular
   pagamento" da loja, Portão 3, M2); o worker consulta o banco simulado pelo caminho de verdade (o mesmo de um aviso perdido) e libera
   o pedido: uma baixa só, a senha e a cozinha, como num Pix de verdade. A gestão não assina, não trata aviso e não marca nada; a tela
@@ -1679,6 +1680,7 @@ a simulação; simular, o worker confirma, o totem vê pago, a auditoria; sem o 
 confirma depois; na produção, sem o simulador ou sem a permissão: recusado e nada pago; de outra unidade, da loja online e de outro
 provedor: fora da lista, não acha e nada pago; cinco toques ao mesmo tempo e o worker em paralelo: nada na cozinha antes do worker,
 e depois uma baixa, um ticket, um Pago e o estoque menos 1; sabotagens do ambiente, do pedido de conferência, do filtro da unidade
-e do filtro do provedor vermelhas); `apps/gestao/testes/matriz-api.teste.ts` (as duas rotas, 403 para quem não tem a ação);
+e do filtro do provedor vermelhas; N1 a N3 da revisão: o Pix com o prazo vencido fica fora e não é pago, sem a auditoria nada é
+pago, e a recusa do banco simulado sai como "falhou", cada um com a sabotagem vermelha); `apps/gestao/testes/matriz-api.teste.ts` (as duas rotas, 403 para quem não tem a ação);
 `apps/gestao/testes-tela/totens-pix-simulado.spec.ts` (a tela: o Pix aparece, o botão paga e o sistema confirma; com a simulação
 desligada, a seção não aparece).
