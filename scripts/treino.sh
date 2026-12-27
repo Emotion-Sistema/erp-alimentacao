@@ -37,7 +37,9 @@ echo "(use 127.0.0.1 e não localhost: o login do treino não se mistura com o d
 echo "Roteiros para imprimir: docs/treinamento/"
 echo
 trap 'kill 0' EXIT
-pnpm --filter @erp/gestao exec next dev -p "$PORTA" &
+# A chave do link do "Acompanhe" (decisão 0076): de mentira, só para esta máquina, e só na gestão (a loja não a recebe).
+ERP_CHAVE_ACOMPANHE="${ERP_CHAVE_ACOMPANHE:-$(node -e "process.stdout.write(Buffer.alloc(32, 4).toString('base64'))")}" \
+  pnpm --filter @erp/gestao exec next dev -p "$PORTA" &
 pnpm --filter @erp/loja exec next dev -p "$((PORTA + 1))" &
 pnpm --filter @erp/worker exec tsx src/index.ts &
 wait
