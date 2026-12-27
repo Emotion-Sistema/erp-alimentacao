@@ -1075,7 +1075,6 @@ pessoa numa TV da loja é dado pessoal exposto a quem passa; por isso só com o 
   depois deste PR, corrija para a frente; voltar a versão no ar para uma anterior a ele não deve ser feito (skill `publicar`).
 - Na anonimização (0137) o nome vira "Cliente" e o sim fica como estava; o pedido anonimizado já terminou e não aparece na TV.
 
-
 ## Adendo (27/12/2026): o servidor informa a última cobrança do totem (lista "Para o T3a, da faxina", item 1; H270 a H274, HIPÓTESES para o "ok")
 Branch `feat/totem-ultima-cobranca`. Sem migração nem permissão nova: o papel `erp_totem` já lia as colunas usadas e a função
 `totem_cobranca` (0120). Nenhum caminho novo de gerar Pix: a rota só lê, e o Pix continua nascendo só no "Pagar", pela porta única.
