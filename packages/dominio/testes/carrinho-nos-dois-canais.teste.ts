@@ -33,7 +33,7 @@ import {
   type Ator,
   type TotemNoServidor,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, ninguemNosTablets, prepararDados, zerarJanelaDoTotem } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, fusoDeDia, ninguemNosTablets, prepararDados, zerarJanelaDoTotem } from "./apoio";
 
 type Linha = { produtoId: number; quantidade: number; escolha?: Record<string, unknown>; observacao?: string };
 /** Uma linha da resposta, curta: [nome, detalhe, preço da unidade, total, problema]. */
@@ -57,8 +57,6 @@ const FORA = "Este produto não está mais no cardápio.";
 const SO_NO_CAIXA = "Este produto não está à venda no totem. Peça no caixa.";
 const TIRE_DO_CARRINHO = "Tire do carrinho o que não está disponível (ou troque a escolha).";
 const TIRE_DO_PEDIDO = "Tire do pedido o que não está disponível (ou troque a escolha).";
-/** Fusos de verdade espalhados pelo dia (no máximo 5 h entre um e o seguinte): a qualquer hora, um deles marca entre 6h e 18h. */
-const FUSOS_ESPALHADOS = ["Pacific/Kiritimati", "Asia/Tokyo", "Asia/Kolkata", "Europe/Berlin", "America/Sao_Paulo", "America/Chicago", "Pacific/Honolulu"];
 
 const produto = (nome: string, extra: Record<string, unknown> = {}) =>
   salvarProduto(db, gerente, { nome: `${nome} ${sufixo}`, categoriaId: cat, precoCentavos: 2000, precoDeliveryCentavos: 2400, tipoProducaoId: chapa, tempoPreparoMin: 10, ...extra });
@@ -288,9 +286,7 @@ describe("o mesmo carrinho na loja online e no totem", () => {
     // migração 0010: "se ainda abre hoje"). Com o fuso de verdade, das 23h15 às 24h da loja a pausa passava da meia-noite e
     // a hora sumia: a main ficou vermelha às 23h20 de 26/12/2026. O teste põe a unidade, só enquanto dura, num fuso de
     // verdade (o PostgreSQL e o Intl do Node conhecem) em que agora é entre 6h e 18h: longe da meia-noite, a qualquer hora.
-    const agora = new Date();
-    const horaEm = (f: string) => Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: f }).format(agora));
-    const fusoDoTeste = FUSOS_ESPALHADOS.find((f) => horaEm(f) >= 6 && horaEm(f) < 18)!;
+    const fusoDoTeste = fusoDeDia();
     await sql`UPDATE unidade SET fuso_horario = ${fusoDoTeste} WHERE id = ${gerente.unidadeId!}`.execute(db);
     try {
       const categoria = async (nome: string) => (await salvarCategoria(db, gerente, { nome: `${nome} ${sufixo}` })).id;

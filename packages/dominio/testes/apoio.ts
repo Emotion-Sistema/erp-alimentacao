@@ -26,6 +26,19 @@ import { turnosDoDiaTodo } from "../src/semente";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 import { copiarDoMolde } from "../../banco/src/molde-de-teste";
 
+/** Fusos de verdade espalhados pelo dia (no máximo 5 h entre um e o seguinte): a qualquer hora, um deles marca entre 6h e 18h. */
+export const FUSOS_ESPALHADOS = ["Pacific/Kiritimati", "Asia/Tokyo", "Asia/Kolkata", "Europe/Berlin", "America/Sao_Paulo", "America/Chicago", "Pacific/Honolulu"];
+
+/**
+ * Um fuso de verdade (o PostgreSQL e o Intl do Node conhecem) em que `agora` é entre 6h e 18h: o teste que depende de "hoje"
+ * (a hora no texto, o fim do dia da loja) põe a unidade nele enquanto dura e fica longe da meia-noite, a qualquer hora em que
+ * rode (PR 648; o "totem sem sinal" do worker, PR 653).
+ */
+export function fusoDeDia(agora = new Date()): string {
+  const horaEm = (f: string) => Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: f }).format(agora));
+  return FUSOS_ESPALHADOS.find((f) => horaEm(f) >= 6 && horaEm(f) < 18)!;
+}
+
 export function bancoDeTeste(): Banco {
   return criarBanco(urlDoBancoDeTeste(), 5);
 }

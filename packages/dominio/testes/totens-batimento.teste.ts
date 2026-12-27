@@ -28,7 +28,7 @@ import {
   type Ator,
 } from "../src/index";
 import { hashToken } from "../src/sessao";
-import { atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
+import { atorDoCargo, bancoDeTeste, bancoDoTotem, fusoDeDia, prepararDados, zerarJanelaDoTotem } from "./apoio";
 
 let db: Banco;
 let app: Banco;
@@ -273,22 +273,30 @@ describe("alerta \"totem sem sinal\" (vigia: a regra num instante fixo, como don
   });
 
   it("o worker (papel erp_worker) roda a vigia sem instante, pela hora do banco", async () => {
-    const t = await totemPareado();
-    // Pareado há 5 minutos e nunca bateu (só no banco de teste, com os gatilhos desligados nesta transação).
-    await db.transaction().execute(async (trx) => {
-      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-      await sql`UPDATE totem SET criado_em = criado_em - interval '5 minutes', pareado_em = pareado_em - interval '5 minutes' WHERE id = ${t.id}`.execute(trx);
-    });
-    const r = await vigiarSinalDosTotens(worker);
-    expect(r.semSinal).toBeGreaterThanOrEqual(1);
-    const a = await avisos(t.id);
-    expect(a).toHaveLength(1);
-    // Pareado há 5 minutos pelo relógio de verdade: logo depois da meia-noite da loja, o pareamento foi "ontem às 23:5x" (a
-    // conta de hoje/ontem/data tem teste próprio, quandoNaLoja). Antes, o teste esperava só "às" e falhava nessa janela (CI
-    // do PR 650, 02:58 UTC = 23:58 na loja).
-    expect(a[0]!.texto).toMatch(new RegExp(`^${t.nome} está sem sinal: não se conectou nenhuma vez desde o pareamento, (ontem )?às \\d{2}:\\d{2}\\.`));
-    // O worker não executa a regra com instante (revisão do PR 440, B1).
-    await expect(vigiarSinalDosTotens(worker, { agora: new Date(Date.now() + 86_400_000) })).rejects.toThrow(negado);
+    // O worker usa o relógio de verdade: com a unidade no fuso de sempre, logo depois da meia-noite da loja o pareamento de
+    // 5 minutos atrás era "ontem" (CI do PR 650, 23:58 na loja). Enquanto dura, a unidade fica num fuso de verdade em que agora
+    // é entre 6h e 18h (fusoDeDia, o mesmo do PR 648): o texto tem de dizer exatamente "às HH:MM", do dia.
+    const fusoDeSempre = (await sql<{ f: string }>`SELECT fuso_horario AS f FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]!.f;
+    const fuso = fusoDeDia();
+    await sql`UPDATE unidade SET fuso_horario = ${fuso} WHERE id = ${unidadeId}`.execute(db);
+    try {
+      const t = await totemPareado();
+      // Pareado há 5 minutos e nunca bateu (só no banco de teste, com os gatilhos desligados nesta transação).
+      await db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`UPDATE totem SET criado_em = criado_em - interval '5 minutes', pareado_em = pareado_em - interval '5 minutes' WHERE id = ${t.id}`.execute(trx);
+      });
+      const hora = (await sql<{ h: string }>`SELECT to_char(pareado_em AT TIME ZONE ${fuso}, 'HH24:MI') AS h FROM totem WHERE id = ${t.id}`.execute(db)).rows[0]!.h;
+      const r = await vigiarSinalDosTotens(worker);
+      expect(r.semSinal).toBeGreaterThanOrEqual(1);
+      const a = await avisos(t.id);
+      expect(a).toHaveLength(1);
+      expect(a[0]!.texto).toContain(`${t.nome} está sem sinal: não se conectou nenhuma vez desde o pareamento, às ${hora}.`);
+      // O worker não executa a regra com instante (revisão do PR 440, B1).
+      await expect(vigiarSinalDosTotens(worker, { agora: new Date(Date.now() + 86_400_000) })).rejects.toThrow(negado);
+    } finally {
+      await sql`UPDATE unidade SET fuso_horario = ${fusoDeSempre} WHERE id = ${unidadeId}`.execute(db);
+    }
   });
 
   it("fora do horário da loja: nenhum alerta nem episódio; logo depois de abrir (menos de 3 minutos), também não", async () => {
