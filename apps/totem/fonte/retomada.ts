@@ -123,6 +123,11 @@ export function criarGaveta(gaveta: Gaveta | null) {
   let atual: Guardada | null = ler();
   let pagando: string | null = lerChave();
   let desde: PagandoDesde | null = lerDesde();
+  // A hora sem a chave (sobrou de antes): não vale nada e sai do armazenamento.
+  if (pagando === null && desde !== null) {
+    desde = null;
+    gravar(NOME_DO_DESDE, null);
+  }
   // A marca NÃO é gravada aqui: só quando o servidor respondeu qual é a última cobrança (`marcar`, em fonte/servidor.ts; revisão do
   // PR 645, B1). Aberto sem rede e recarregado, o armazenamento continua "apagado" e a pergunta é feita de novo.
   const apagada = !temMarca() || ilegivel;

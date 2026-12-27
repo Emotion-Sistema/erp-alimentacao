@@ -501,7 +501,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     await acertarConta();
     await passarPelaPorta(t);
     naTela.guardarPagando(t.chave);
-    naTela.guardarDesde({ em: agora(), forma });
+    naTela.guardarDesde(forma === "cartao" ? { em: agora(), forma } : null); // a hora só serve ao cartão (H305)
     semResposta = t;
     let c: C;
     pagandoAgora += 1;
