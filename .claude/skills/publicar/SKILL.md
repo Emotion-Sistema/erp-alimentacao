@@ -33,6 +33,12 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    (32 bytes em base64, no arquivo de segredos do servidor, gerada como na homologação pelo `atualizar.sh`); sem ela, as
    entregas saem sem código e só o caixa libera o Entregue. Se precisar publicar algo urgente enquanto a trava valer,
    pergunte ao responsável como fazer (não há caminho decidido para publicar sem a E29).
+   **"Acompanhe" público (decisão 0076): segredo novo a criar ANTES do ar.** A produção precisa da chave própria do link do
+   Acompanhe `ERP_CHAVE_ACOMPANHE` (32 bytes em base64, `openssl rand -base64 32`, no arquivo de segredos do servidor,
+   gerada como na homologação pelo `atualizar.sh`), SÓ no serviço da gestão (e no do totem, quando o PR 8 entrar); nunca no
+   da loja (ela só confere o resumo). Sem ela, o compose recusa a gestão ("required variable ERP_CHAVE_ACOMPANHE"); fora do compose, a gestão sobe sem dar link e o registro diz "ERP_CHAVE_ACOMPANHE vazia". Torta (sem 32 bytes), a gestão não sobe. Confira:
+   `grep -c '^ERP_CHAVE_ACOMPANHE=' /opt/erp/segredos/erp.env` dá 1, e no compose da produção a loja não tem a variável.
+   Não entra no kit de recuperação (de propósito: trocar só faz os links do dia pararem de abrir).
    **Loja online (decisão 0057):** o serviço da loja no ar tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem ele, a loja não
    sabe o IP de quem pede, o teto de pedidos por IP some e, em produção, o "Pagar" fica indisponível (o log diz "sem o IP de
    quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.

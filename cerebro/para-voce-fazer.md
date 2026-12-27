@@ -18,6 +18,17 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   H133 (o pedido pago inteiro pela empresa do convênio também ganha senha) já foi decidida pela sessão principal em 26/12,
   como recomendado; dá para voltar atrás se quiser.
 
+## Totem com a Mercado Pago Point (27/12)
+
+- [ ] 👉 Mandar ao Mercado Pago a mensagem que está pronta na página "Andamento do ERP".
+- [ ] 👉 Ao escolher o aparelho do totem: garantir que o modo quiosque não apague cookies nem dados ao reiniciar (o totem perde o vínculo se apagar).
+- [ ] 👉 Quando chegar a hora (a sessão avisa): criar no painel do Mercado Pago as credenciais `ERP_MP_POINT_TOKEN` e
+  `ERP_MP_POINT_SEGREDO_AVISO` e guardá-las pelo formulário seguro que a sessão abrir. Nunca colar no chat.
+- [ ] 👉 Acrescentar a linha `ERP_CHAVE_ACOMPANHE=` (sem valor) ao `.env.example`. Item para quem pode ler esse arquivo (as sessões do
+  Claude não leem arquivos `.env*`).
+- [ ] 👉 Responder se o totem deve aceitar só 1 cobrança aberta por vez (hoje são 2, hipótese H40; motivo: um caso raro do PR 645).
+  Não precisa fazer nada agora: o coordenador pergunta na página.
+
 ## Agora (para começar)
 
 - [ ] 👉 (24/12, GUARDADO PARA O FIM DO SISTEMA, decisão do responsável: "quando terminarmos tudo que está programado

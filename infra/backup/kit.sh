@@ -22,7 +22,9 @@
 VARIAVEIS_DO_KIT="ERP_CHAVE_SEGREDOS ERP_CHAVE_CLUBE ERP_CHAVE_ENTREGA ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA"
 # As que ficam de fora do kit (veja acima): a conferência do erp.env exige que toda chave do arquivo esteja numa das duas.
 # shellcheck disable=SC2034 # lida por quem carrega este arquivo (infra/homologacao/conferir-variaveis.sh)
-VARIAVEIS_FORA_DO_KIT="ERP_DOMINIO ERP_SENHA_POSTGRES ERP_SENHA_DONO ERP_SENHA_APP ERP_SENHA_WORKER ERP_SENHA_SITE ERP_SENHA_SITE_ORCAMENTO ERP_SENHA_LOJA ERP_SENHA_TOTEM ERP_PIX_SIMULADOR_SEGREDO ERP_PIX_SIMULADOR_CODIGO"
+# A chave do "Acompanhe" (decisão 0076) fica de fora de propósito: o link vale no máximo até o fim do dia, e o servidor
+# restaurado com uma chave nova só deixa de abrir os links daquele dia (o comprovante seguinte já sai com o link novo).
+VARIAVEIS_FORA_DO_KIT="ERP_DOMINIO ERP_SENHA_POSTGRES ERP_SENHA_DONO ERP_SENHA_APP ERP_SENHA_WORKER ERP_SENHA_SITE ERP_SENHA_SITE_ORCAMENTO ERP_SENHA_LOJA ERP_SENHA_TOTEM ERP_PIX_SIMULADOR_SEGREDO ERP_PIX_SIMULADOR_CODIGO ERP_CHAVE_ACOMPANHE"
 
 # linhas_do_kit <erp.env>: as linhas do kit, na ordem acima (só as que existem no arquivo).
 linhas_do_kit() {

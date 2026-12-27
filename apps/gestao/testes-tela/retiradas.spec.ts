@@ -171,6 +171,9 @@ test("o que ficar pronto, pode trazer: um aviso por área; sem Peguei, sobe para
   await expect(aviso.getByRole("heading")).toHaveText(/^Pronto: Mesa 9.*, parte da cozinha$/, { timeout: 10_000 });
   await aviso.getByRole("button", { name: "Peguei" }).click();
   await aviso.getByRole("button", { name: "Entregue" }).click();
+  // O aviso só fecha depois que o servidor gravou o Entregue: sem esperar, o reload cortava o pedido no meio (o servidor
+  // registrava "aborted"), a parte da cozinha ficava "a entregar" e o "Entregue às" do fim não aparecia (CI do PR 630).
+  await expect(aviso).toBeHidden();
   await atendente.reload();
   await expect(atendente.getByTestId("rodada-entregue")).toHaveCount(0);
   await avisoDoColega.getByRole("button", { name: "Entregue" }).click();

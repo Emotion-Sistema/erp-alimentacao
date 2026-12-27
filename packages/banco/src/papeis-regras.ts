@@ -1,8 +1,8 @@
 /**
  * As permissões do aplicativo (erp_app) e do worker (erp_worker) nas tabelas e nas funções, que o papeis.ts aplica a cada
  * implantação.
- * Ficam aqui para os testes aplicarem exatamente as mesmas (os testes do domínio e das migrações importam PERMISSOES_DAS_TABELAS,
- * permissoesDaLoja e permissoesDoTotem; o ensaio da homologação, infra/homologacao/ensaio-local.sh, confere as listas no banco).
+ * Ficam aqui para os testes aplicarem exatamente as mesmas (por exemplo packages/dominio/testes/apoio.ts, bancoDoPapel e bancoDoTotem,
+ * e os testes de migração que importam PERMISSOES_DAS_TABELAS).
  */
 /**
  * As funções estreitas da 0133 (Portão 3, M1): a loja só chega aos dados pessoais da conta (nome, e-mail, telefone, endereço,
@@ -209,6 +209,14 @@ export const PERMISSOES_DAS_TABELAS = `
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON totem TO erp_app;
     GRANT SELECT (id, totem_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (totem_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON totem_codigo TO erp_app;
+    -- A TV de retirada (migração 0157, decisão 0077; ideia 28, PR 4), no molde do totem: a gestão cadastra a TV, gera e encerra
+    -- os códigos e revoga, só nas colunas dela; nunca lê o sal, o resumo do código nem o do token, nem as tentativas. O worker,
+    -- nenhuma delas.
+    REVOKE ALL ON painel_tv, painel_tv_codigo, painel_tv_tentativa FROM erp_app, erp_worker;
+    GRANT SELECT (id, unidade_id, nome, criado_em, criado_por, pareado_em, pareado_por, revogado_em, revogado_por),
+      INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON painel_tv TO erp_app;
+    GRANT SELECT (id, tv_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
+      INSERT (tv_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON painel_tv_codigo TO erp_app;
     -- Batimento do totem (migração 0121, PR T1b): a última conexão só a batida grava (função do papel do totem); os episódios
     -- "sem sinal" e os lembretes só a vigia grava (função do worker). A gestão só LÊ a última conexão (Configurações, Totens)
     -- e, dos episódios, o número e quando acabaram (o alerta do episódio que acabou aparece resolvido pelo sistema). O worker,
@@ -264,13 +272,24 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DO_TOTEM).
     REVOKE EXECUTE ON FUNCTION totem_pareamento_tentar(text, text, text), totem_pareamento_usar(bigint, text), totem_do_token(text),
       totem_acesso_recusado(text, integer, text) FROM erp_app, erp_worker;
+    -- Migração 0157: parear a TV, achar a TV pelo token, registrar a recusa e ler a fila da TV são só do papel do totem (o app da
+    -- TV é o do totem; FUNCOES_DO_TOTEM).
+    REVOKE EXECUTE ON FUNCTION painel_pareamento_tentar(text, text, text), painel_pareamento_usar(bigint, text), painel_do_token(text),
+      painel_acesso_recusado(text, integer, text), painel_fila(text) FROM erp_app, erp_worker;
     -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
     REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
     -- Migração 0147 (H130 a H137): ler a senha do pedido pelo link (o "Acompanhe" do app) é só da loja (FUNCOES_DA_LOJA).
     REVOKE EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) FROM erp_app, erp_worker;
+    -- Migração 0158 (o "Acompanhe" público sem conta; decisão 0076): ler o pedido pelo link público é só da loja
+    -- (FUNCOES_DA_LOJA); a regra com o instante, de ninguém (só a função sem instante e os testes). A gestão dá o link (a tabela,
+    -- como as outras); o worker não precisa dela.
+    REVOKE EXECUTE ON FUNCTION acompanhe_do_link(bytea), acompanhe_do_link_em(bytea, timestamptz) FROM erp_app, erp_worker;
+    REVOKE ALL ON pedido_acompanhe FROM erp_worker;
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
     REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
+    -- Migração 0161 (Totem T5-2a): o terminal do totem pelo token é só do papel do totem (FUNCOES_DO_TOTEM).
+    REVOKE EXECUTE ON FUNCTION totem_cartao_terminal(text) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION totem_sinal_vigiar() FROM erp_app;
     -- Migração 0124 (PR T3b, a conta do app no totem): ninguém lê nem grava os códigos do QR e as conexões direto. O totem
     -- pede o QR, a situação e desconecta (FUNCOES_DO_TOTEM); o celular, pela loja, vê a prévia, conecta, vê a própria conexão e
@@ -583,6 +602,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // A senha do dia do pedido do app para retirar (migração 0147, H130 a H137): o "Acompanhe" do celular. Pelo resumo do link
   // que a página já achou; só o número, só o pedido online (SECURITY DEFINER, estreita). A loja continua sem ler pedido_senha.
   "loja_senha_do_pedido(bytea)",
+  // O "Acompanhe" público sem conta (migração 0158, decisão 0076): pelo resumo do segredo do link, só o pedido, a unidade, a
+  // senha e o fim, e só com o link valendo (SECURITY DEFINER, estreita). A loja não lê pedido_acompanhe nem pedido_senha.
+  "acompanhe_do_link(bytea)",
   // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),
   // que monta o endereço de cada produto com esta função, mesmo sem a loja usar o endereço (a foto liga pelo id). O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.
@@ -666,6 +688,8 @@ export function permissoesDaLoja(): string {
  *     prêmio (clube_resgate_item, só inserção).
  *   - A batida (migração 0121, PR T1b): `totem_batimento`, pelo resumo do token; grava só a última conexão do próprio totem,
  *     no máximo uma vez a cada 20 s.
+ *   - O cartão presencial (migração 0161, Totem T5-2a): o próprio terminal pelo token, a referência na cobrança do cartão, a
+ *     ordem para a maquininha e o simulador por três funções estreitas (iniciar, consultar e cancelar; nunca aprovar).
  *   - "Chamar atendente" (migração 0163, H25): `totem_chamado_abrir`, pelo resumo do token; abre o chamado do próprio totem e
  *     manda o aviso aos cargos de atendimento da unidade. A tabela dos chamados e os avisos o papel não lê nem grava.
  * Nada de tabela temporária. Tabela nova que o totem precise usar entra AQUI (e no teste `totem-pedido.teste.ts`).
@@ -680,6 +704,10 @@ export const TABELAS_DO_TOTEM = {
     "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
     "ficha_versao", "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente",
     "ingrediente_alergenico", "ingrediente_conversao", "loja_online_config",
+    // As fotos do cardápio e do descanso (PR A3, H215): a MESMA visão estreita da loja online (migração 0096), a foto ativa de um
+    // produto que o site mostra, só com a versão, o tamanho e o arquivo. Nunca a tabela produto_foto inteira (quem enviou,
+    // quando, as fotos inativas); dela o totem continua só com o id, o produto e se está ativa.
+    "loja_foto",
     // O simulador do Pix (só homologação e testes; nunca na produção, conferir-sem-simulador.sh): o "Cancelar" pergunta ao banco
     // simulado se já foi pago (H42). São só os Pix de mentira.
     "pix_simulador_pagamento", "producao_ticket",
@@ -755,7 +783,10 @@ export const TABELAS_DO_TOTEM = {
     },
     // O item do prêmio trocado por pontos (migração 0151): a linha da troca, que o gatilho confere (só inserção; sem ler).
     clube_resgate_item: { inserir: ["pedido_item_id", "pedido_id", "premio_id", "premio_versao_id", "pontos", "valor_centavos"] },
-    loja_pagamento: { inserir: ["loja_pedido_id", "forma", "provedor", "valor_centavos"], mudar: ["estado", "txid", "copia_e_cola", "expira_em", "motivo", "encerrado_em"] },
+    // A referência (txid) só na cobrança do cartão presencial (migração 0161: no Pix, o gatilho recusa; o prazo do cartão é do banco).
+    loja_pagamento: { inserir: ["loja_pedido_id", "forma", "provedor", "valor_centavos", "txid"], mudar: ["estado", "txid", "copia_e_cola", "expira_em", "motivo", "encerrado_em"] },
+    // A ordem para a maquininha do próprio totem (migração 0161, Totem T5-2a): o gatilho confere o terminal, o totem e a vaga.
+    totem_cartao_cobranca: { inserir: ["loja_pagamento_id", "terminal_id"] },
     pix_simulador_cobranca: { inserir: ["txid", "valor_centavos", "expira_em"], ler: true },
   } as Record<string, { inserir?: string[] | null; mudar?: string[] | null; ler?: boolean }>,
 };
@@ -766,6 +797,13 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_pareamento_usar(bigint, text)",
   "totem_do_token(text)",
   "totem_acesso_recusado(text, integer, text)",
+  // A TV de retirada (migração 0157, decisão 0077): parear em duas etapas, achar a TV pelo token, registrar a recusa e a fila
+  // (só a senha, a situação, a hora do pronto, o modo e a origem; nunca nome, itens, valores ou números internos).
+  "painel_pareamento_tentar(text, text, text)",
+  "painel_pareamento_usar(bigint, text)",
+  "painel_do_token(text)",
+  "painel_acesso_recusado(text, integer, text)",
+  "painel_fila(text)",
   // A senha do dia do próprio pedido (migração 0123), pelo token do aparelho e pela cobrança: nem a tabela, nem o volume do dia.
   "totem_senha_do_pedido(text, integer)",
   "totem_batimento(text)",
@@ -797,6 +835,12 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "totem_cobranca(text, integer)",
   "totem_chave_usada(text)",
   "totem_pedidos_na_hora(integer)",
+  // O cartão presencial (migração 0161, Totem T5-2a): o próprio terminal pelo token, e iniciar, consultar e cancelar no
+  // simulador (só homologação e testes; nota B4 da revisão do PR 458). Nunca aprovar nem recusar.
+  "totem_cartao_terminal(text)",
+  "cartao_presencial_simulador_iniciar(text, text, integer, integer)",
+  "cartao_presencial_simulador_consultar(text)",
+  "cartao_presencial_simulador_cancelar(text)",
   // A reserva e o envio conferem o autor técnico da loja (o gatilho do fim do pedido e o recusarPedidoOnline): só o id e o nome.
   "loja_autor_tecnico()",
   // A previsão (a capacidade da cozinha pelos tablets, só números), o dia da loja (validade dos lotes) e a venda agora.
@@ -804,6 +848,10 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "hoje_na_loja()",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
   "turno_em(integer, timestamp with time zone)",
+  // A visão loja_foto (PR A3, H215) lê a site_produto_publico, que monta o endereço de cada produto com esta função; o PostgreSQL
+  // confere a permissão das FUNÇÕES de uma visão em quem consulta. Só troca letras de um texto (sem tabela, sem SECURITY DEFINER),
+  // como na loja.
+  "site_slug(text)",
 ];
 
 /** O SQL das permissões do papel do totem (o papeis.ts aplica a cada implantação; os testes também). */

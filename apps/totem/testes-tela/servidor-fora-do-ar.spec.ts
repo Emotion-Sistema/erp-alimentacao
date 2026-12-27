@@ -104,9 +104,11 @@ test("totem revogado: uma pergunta por minuto, não a cada 15 s", async ({ page 
   s.revogado = true;
   await s.abrir();
   await expect(s.tela(FORA)).toBeVisible();
-  const antes = s.pedidos.length;
+  // Toda pergunta ao servidor conta, também a batida (que fica numa lista à parte).
+  const perguntas = () => s.pedidos.length + s.batidas.length;
+  const antes = perguntas();
   await s.passar(180_000);
   // 3 minutos: 3 perguntas (antes eram 12). Folga de uma, pela hora em que a página abriu.
-  expect(s.pedidos.length - antes).toBeGreaterThanOrEqual(2);
-  expect(s.pedidos.length - antes).toBeLessThanOrEqual(4);
+  expect(perguntas() - antes).toBeGreaterThanOrEqual(2);
+  expect(perguntas() - antes).toBeLessThanOrEqual(4);
 });
