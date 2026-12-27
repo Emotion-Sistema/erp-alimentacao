@@ -1,0 +1,140 @@
+# 0077: A porta da TV de retirada (pareamento, fila estreita e limite)
+
+- Data: 26/12/2026
+- Status: aceita em parte. O plano "senha para todos" (S1 a S6, D1 a D8) foi aprovado pelo responsável em 26/12/2026. As
+  hipóteses H1 a H5 abaixo aguardam o "ok" dele.
+- Assunto da sessão: ideia 28, "senha para todo pedido e fila visível", PR 4 (T4 real, parte 1). Plano:
+  `cerebro/frentes/plano-senha-para-todos.md`.
+
+## Contexto
+**Fato:** a TV de retirada (a tela Preparando e Pronto do app do totem, `apps/totem/app/painel`) está pronta, mas usa dados
+de exemplo: `escolherFonteDoPainel` (`apps/totem/fonte/index.ts`) sempre devolve a fonte fictícia. A decisão 0066 pede que a
+fonte real tire a unidade **do aparelho pareado** (molde da T1a), nunca do endereço da página, e que a senha fique no
+máximo 5 minutos no Pronto (decisão do responsável de 25/12/2026).
+
+**Fato:** o único jeito que o sistema tem de dar identidade a um aparelho da casa sem pessoa logada é o do totem (migração
+0118): cadastro e código de uso único pela gestão, pareamento em duas etapas no banco, token só pelo resumo, revogação. A
+estação da cozinha é cadastrada com uma pessoa logada no próprio tablet, o que não serve para uma TV na parede.
+
+**Fato:** o papel do app do totem (`erp_totem`) não lê as senhas (`pedido_senha`) nem os toques da cozinha
+(`producao_item_evento`). A leitura que a gestão já tem (`senhasDoDiaNoPainel`, `pedido-origem.ts`) traz o primeiro nome e
+não tem a etapa.
+
+Este PR cria só a **porta segura**. Ligar a tela à fonte real é o PR 5a.
+
+## Decisão
+### 1. A TV é um aparelho pareado no molde do totem, com tabelas e cookie próprios
+- Migração **0157**: `painel_tv` (a TV, por unidade), `painel_tv_codigo` e `painel_tv_tentativa`, com as mesmas regras e os
+  mesmos números da 0118: código de 10 caracteres sem 0, O, 1, I nem L, que vale 10 minutos pelo relógio do banco e serve
+  uma vez só; "Gerar outro código" encerra o anterior; o banco guarda só o sal e o resumo do código e o resumo do token;
+  pareamento em duas etapas (`painel_pareamento_tentar` e `painel_pareamento_usar`, em transações separadas, a segunda só
+  com o mesmo resumo do token); 10 tentativas por IP a cada 10 minutos, sem IP recusada, 20 erros em 15 minutos só avisam
+  (aviso `painel.pareamento_erros`), teto de 500 em 15 minutos; a TV revogada perde o acesso na hora e não volta; nada se
+  apaga (RC-17).
+- **Por que tabelas próprias, e não uma coluna "tipo" no totem:** o token da TV não pode abrir nenhuma porta do totem
+  (cardápio, pedido, Pix, conta do app), e o do totem não abre a fila. A TV fica na parede, à vista de todos: quem tirar o
+  cookie dela só consegue a fila de senhas. Também não mexe em nenhuma função do totem que já existe (a volta da 0157 é só
+  tirar o que ela criou; o teste confere que as funções do totem não mudam).
+- O cookie da TV é **outro**: `__Host-erp_tv` (HttpOnly, Secure, SameSite=Strict, caminho "/"), não o `__Host-erp_totem`.
+- O autor técnico das tentativas que não batem com nenhum código e das recusas de acesso é o do totem (`sistema.totem`): o
+  app da TV é o do totem.
+
+### 2. Quem pode (ação nova `tvs.gerenciar`)
+- Cadastrar a TV, gerar o código, ver e revogar: `tvs.gerenciar`, com a sessão da própria pessoa (não o tablet da
+  cozinha), só na unidade do cargo ativo (H1).
+- Por enquanto só pela API da gestão: `GET` e `POST /api/tvs`, `POST /api/tvs/[id]/codigo`, `POST /api/tvs/[id]/revogar`.
+  A tela (em Configurações) entra com a TV ligada (PR 5a).
+- No app do totem: `POST /api/painel/parear` (`{ "codigo": "ABCDE-FGHJK" }`; responde só `{ nome }` e o cookie; origem
+  conferida; corpo pequeno; 10 por minuto por IP antes do banco, e o limite de verdade no banco).
+
+### 3. A fila: a função estreita `painel_fila`
+- `painel_fila(resumo do token)`, SECURITY DEFINER, caminho de busca fixo, STABLE (só lê, nem auditoria). Confere a TV pelo
+  resumo do token (pareada e não revogada; senão, erro 42501 e nada sai) e lê **só a unidade dela, no dia dela** (o fuso da
+  unidade, o mesmo dia da senha). Só o papel `erp_totem` a executa; nem a gestão, nem o worker, nem a loja, nem o PUBLIC.
+- **Devolve só cinco colunas:** `senha` (o número do dia), `situacao` (`preparando` ou `pronto`), `pronto_em` (a hora em
+  que ficou pronta, para os 5 minutos), `modo` (`aqui` ou `levar`) e `origem` (`totem`, `app` ou `balcao`; o símbolo da
+  H96 e do PR 5b). **Nada** de nome (nem com a escolha do PR 3; o nome entra depois), itens, valores, telefone, mesa (entra no
+  PR 6), número de pedido ou de qualquer linha interna. O número da senha é a chave do cartão na tela (não se repete no dia
+  da unidade). O tipo de produção não vai: a tela não usa (H4).
+- **Quem entra:** as senhas do dia da unidade da TV de pedido para comer aqui ou levar (`pedido.tipo` balcão ou retirada),
+  ainda não encerrado (`pedido_fim`) e ainda não entregue pela casa em todas as rodadas enviadas (a mesma regra das
+  retiradas, `entregasDasRodadas`: o "Entregue" da rodada, o "Entregue" de tudo, ou de cada área quando a rodada é retirada
+  em partes). A entrega da loja online nunca entra (ela nem tem senha; a função confere mesmo assim).
+- **A situação vem da produção:** o último toque que vale (não é "desfeito" nem foi desfeito) de cada item que passa pela
+  produção, que ainda vale (não tirado do pedido) e cuja rodada a casa ainda não entregou (a rodada entregue não segura a
+  situação; revisão do PR 4, L2). Cada item está pronto **para o cliente** pela mesma regra das retiradas
+  (`areasDasRodadas`, `retiradas.ts`): na cafeteria, "pronto" ou "enviado"; na cozinha, "enviado" (a comida subiu) ou, só
+  na unidade **sem Elevador** (nenhuma estação valendo na tela "elevador"), também "pronto". Com o Elevador, o "pronto" na
+  chapa ainda não chegou ao balcão (revisão do PR 4, B1). Todos prontos: `pronto`, com a hora do último desses toques (com o
+  Elevador, a da subida); senão, `preparando` (recebido, na fila e em preparo, tudo no Preparando). Pedido sem nada pendente
+  na produção fica pronto desde a senha (H2).
+- **Paridade:** as duas regras repetidas no banco (as entregas e o pronto de cada área) têm um teste que compara, pedido a
+  pedido, a fila com `entregasDosPedidos` e `areasDasRodadas`, com e sem Elevador: se uma mudar sem a outra, o teste falha.
+- **5 minutos no Pronto:** a função não devolve o pronto há mais de 5 minutos, pelo relógio do banco
+  (`MINUTOS_DA_SENHA_NO_PRONTO`, igual ao `MINUTOS_NO_PRONTO` da tela).
+- **Ordem:** Preparando pela hora da senha (a mais antiga primeiro); Pronto pela hora do pronto (a mais recente primeiro).
+- **Tetos** contra resposta enorme num dia anormal (a cozinha que esquece de tocar "Pronto"): as 150 senhas mais antigas em
+  preparo e as 50 prontas mais recentes (H3).
+- O domínio (`filaDaTv`, `packages/dominio/src/paineis-tv.ts`) formata a senha ("047"), separa as duas colunas e manda a
+  hora do servidor (`lidoEm`, na mesma consulta), para a tela comparar com `prontoEm` sem confiar no relógio da TV.
+
+### 4. A rota da fila e o limite
+- `GET /api/painel/fila` no app do totem. Sem o cookie da TV: limite por IP **antes do banco** (60 por minuto, à parte do
+  limite do totem). Com o cookie: `exigirTv` (TV revogada, token inventado ou de outra unidade do servidor,
+  `ERP_TOTEM_UNIDADE`: recusada e registrada, com teto de 20 registros por motivo a cada 10 minutos, como o totem), depois o
+  limite **por TV**, e só então a leitura. A resposta sai sem cache e fora da busca; o erro, sem detalhe interno.
+- **O limite (H5):** a TV vai perguntar a cada **5 segundos** (12 por minuto; `PAINEL_PERGUNTA_A_CADA_SEGUNDOS`). O limite é
+  **30 por minuto por TV**: dá folga para recarregar a página e para a rede que segura e depois manda tudo junto, sem deixar
+  uma TV com defeito martelar o banco. O fusível de todas as TVs somadas é **1.500 por minuto** (50 TVs no ritmo normal).
+  Por TV e não por IP: todos os aparelhos da loja saem pelo mesmo IP, e um estranho no wi-fi não pode apagar as TVs.
+- Custo no banco: uma busca da TV pelo índice do token e uma leitura das senhas do dia da unidade (índice único por unidade,
+  dia e número) com os toques de cada item (índice por item). Com 2 TVs a cada 5 s, são 24 leituras por minuto.
+
+### Hipóteses (para o "ok" do responsável)
+- **H1** Quem cuida das TVs (`tvs.gerenciar`): os mesmos do totem (H35 da 0066): **os sócios, o administrador e o
+  programador**. O gerente (não sócio), o supervisor e o caixa, não.
+- **H2** O pedido que não tem nada que passe pela cozinha (só bebida da geladeira) aparece no **Pronto desde a senha** (e
+  sai em 5 minutos ou quando entregue).
+- **H3** Tetos da fila: 150 no Preparando e 50 no Pronto (a tela já se ajusta; H98 e H99 da 0066).
+- **H4** O tipo de produção não vai para a TV (não é usado); a etapa "Recebido" aparece como "Preparando".
+- **H5** A TV pergunta a cada 5 segundos; o limite é 30 por minuto por TV e 1.500 por minuto somando todas.
+
+## Alternativas descartadas
+- **Uma coluna "tipo" (totem ou TV) na tabela do totem:** menos código, mas o token da TV passaria por `exigirTotem` e por
+  toda função do totem que só confere o token, e cada uma teria de ganhar o filtro (hoje e em todo PR futuro). Também
+  mexeria na vigia do "totem sem sinal" (a TV que não bate viraria alerta).
+- **A TV como estação da cozinha:** a estação nasce com uma pessoa logada no próprio aparelho; a TV não tem teclado de
+  verdade nem deve ter sessão de ninguém.
+- **Um endereço secreto na página da TV (sem pareamento):** o endereço vaza em histórico e foto; não dá para revogar só
+  aquela TV; a unidade viria do endereço (o que a 0066 proíbe).
+- **Ler as tabelas direto pelo papel `erp_totem`:** daria ao servidor do totem a leitura das senhas e da cozinha inteiras.
+  A função estreita devolve só o que a TV mostra.
+- **Gravar a "última conexão" da TV a cada leitura:** a função ficaria de escrita a cada 5 segundos. O "TV sem sinal", se
+  for querido, vem num PR próprio.
+
+## Consequências
+- O token da TV só abre a fila de senhas da unidade dela; o do totem não abre a fila.
+- Para a TV mostrar dados reais falta o PR 5a: a tela de pareamento da TV no app, a fonte real (`/api/painel/fila` a cada
+  5 s) e a tela da gestão para cadastrar e revogar as TVs.
+- O PR 3 (nome na TV por escolha) e o PR 6 (mesa no Pronto) vão acrescentar colunas à fila: cada um muda a função com uma
+  migração própria e o revisor confere de novo o que sai.
+- Custo de manutenção: três tabelas e cinco funções a mais, cópia do molde do totem (se a regra do pareamento do totem
+  mudar, a da TV deve mudar junto).
+
+## Critério de aceite e evidência
+- `packages/banco/testes/migracao-0157.teste.ts`: ida, volta e ida (as funções do totem não mudam); a hora e o prazo do
+  código do banco; pareia uma vez, revoga uma vez, nada se apaga; a volta recusada com dados; as permissões dos papéis.
+- `packages/dominio/testes/paineis-tv.teste.ts` (gestão no `erp_app`, TV no `erp_totem`): o pareamento uma vez só (o mesmo
+  código de novo; 5 TVs ao mesmo tempo com o mesmo código: só 1); o código trocado e vencido; o limite por IP; os códigos
+  por pessoa; cada cargo da matriz; o gestor de outra unidade; a TV de outra unidade; a TV revogada (também no meio do
+  caminho); o token inventado (com o teto da auditoria); o token do totem que não abre a TV e o da TV que não abre o totem;
+  os papéis; a forma da função (cinco colunas, SECURITY DEFINER, caminho fixo, STABLE).
+- `packages/dominio/testes/painel-fila.teste.ts` (banco só do arquivo): o Elevador (o "pronto" da chapa fica no Preparando;
+  o "enviado" vai para o Pronto), a rodada entregue que não segura, a paridade com o TypeScript, o nome na TV marcado que
+  não sai, quem entra e quem sai, a situação pela cozinha (toque
+  desfeito, item tirado do pedido, um item ainda na fila), a hora do pronto, os 5 minutos, a ordem, o modo e a origem
+  (balcão, totem, app; a entrega fora), só a unidade e o dia da TV, e a resposta sem nome, itens, valores, mesa ou número de
+  pedido.
+- `apps/totem/testes/painel-rotas.teste.ts`: o pareamento pela rota (cookie e recusas), a fila pela rota (401, 403, sem cache),
+  o limite por TV (30 por minuto) e sem cookie por IP (60 por minuto, antes do banco), sem detalhe interno.
+- `apps/gestao/testes/matriz-api.teste.ts`: as 4 rotas novas, cada cargo.

@@ -22,8 +22,8 @@ describe("dinheiro na tela do totem", () => {
 
 /**
  * As telas do totem só mostram (decisão 0066): não falam com banco, provedor de pagamento nem com a rede; tudo passa pela
- * fonte (`fonte/`). As únicas rotas são as do servidor do totem (`app/api/totem`, PR T2a), e cada uma vai para um arquivo da
- * lista FECHADA `ROTAS_DO_SERVIDOR` (`servidor/rotas.ts` ou `servidor/rotas-<assunto>.ts`): arquivo novo sem entrada deixa o
+ * fonte (`fonte/`). As únicas rotas são as do servidor do totem (`app/api/totem`, PR T2a) e as da TV de retirada
+ * (`app/api/painel`, decisão 0077), e cada uma vai para um arquivo da lista FECHADA `ROTAS_DO_SERVIDOR` (`servidor/rotas.ts` ou `servidor/rotas-<assunto>.ts`): arquivo novo sem entrada deixa o
  * teste vermelho. Em cada rota: `conferirOrigem` antes da porta (o aparelho), a porta antes de ler o corpo ou o banco, salvo
  * exceção escrita no próprio arquivo e na 0066 (`EXCECOES_DA_PORTA`), e um limite de requisições.
  */
@@ -33,21 +33,28 @@ describe("dinheiro na tela do totem", () => {
  */
 const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
   "rotas.ts": {
-    rotas: ["cancelar", "cardapio", "conta", "contaConfirmacao", "contaConfirmacaoSituacao", "contaConfirmar", "contaQr", "contaSair", "pagamento", "pagar", "parear", "procurar", "revisar"],
+    rotas: ["cancelar", "cardapio", "conta", "contaConfirmacao", "contaConfirmacaoSituacao", "contaConfirmar", "contaQr", "contaSair", "filaDoPainel", "pagamento", "pagar", "parear", "parearPainel", "procurar", "revisar"],
     porta: "doTotem(",
   },
   // A foto (PR A3). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco; escrito no arquivo e na 0066, H217).
   "rotas-vitrine.ts": { rotas: ["foto"], porta: "exigirTotem(" },
 };
 /**
- * Exceções às conferências da porta, com o motivo escrito no próprio arquivo (`noArquivo`) e na 0066. Só uma de duas formas:
- *   - `semPorta`: a rota não tem porta (só o pareamento: antes de parear não existe aparelho); ainda assim exige `conferirOrigem(`;
+ * Exceções às conferências da porta, com o motivo escrito no próprio arquivo (`noArquivo`) e na 0066 (ou na 0077, a TV). Formas:
+ *   - `semPorta`: a rota não tem porta (só os pareamentos: antes de parear não existe aparelho); ainda assim exige `conferirOrigem(`;
  *   - `permitidoAntes`: o que PODE vir antes da porta (e só isso). Todas as outras conferências continuam valendo: a porta presente,
- *     nada de banco antes dela e `conferirOrigem` antes dela.
+ *     nada de banco antes dela e `conferirOrigem` antes dela;
+ *   - `porta`: a rota de OUTRO aparelho no mesmo arquivo (a TV de retirada, em rotas.ts) tem a porta dele no lugar da do arquivo;
+ *     todas as outras conferências continuam valendo.
  */
-const EXCECOES_DA_PORTA: Record<string, { noArquivo: string; semPorta?: true; permitidoAntes?: RegExp }> = {
+const EXCECOES_DA_PORTA: Record<string, { noArquivo: string; semPorta?: true; permitidoAntes?: RegExp; porta?: string }> = {
   // Antes de parear não existe aparelho: o limite é por IP e o banco tem o limite de verdade (H37).
   "rotas.ts:parear": { noArquivo: "O pareamento conta por IP (antes de parear não existe aparelho", semPorta: true },
+  // A TV de retirada (decisão 0077): o pareamento dela, como o do totem, antes de existir a TV.
+  "rotas.ts:parearPainel": { noArquivo: "a TV troca o código por um token, no cookie da TV", semPorta: true },
+  // A fila da TV: a porta é a TV do cookie dela (exigirTv). Só GET, sem corpo (sem conferirOrigem); sem o cookie, o limite por IP
+  // (semTv) vem antes, sem ler o banco.
+  "rotas.ts:filaDoPainel": { noArquivo: "Só GET, sem corpo: nada a conferir de origem", porta: "exigirTv(" },
 };
 describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", () => {
   const arquivos = (pasta: string): string[] =>
@@ -57,10 +64,10 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
   const telas = doApp.filter((f) => !rotas.includes(f));
   const codigo = [...telas, ...arquivos(join(APP, "fonte"))];
 
-  it("as rotas ficam só em app/api/totem e cada uma chama um arquivo da lista fechada do servidor do totem", () => {
+  it("as rotas ficam só em app/api/totem e app/api/painel, e cada uma chama um arquivo da lista fechada do servidor do totem", () => {
     expect(rotas.length).toBeGreaterThan(0);
     for (const r of rotas) {
-      expect(r, r).toMatch(/[/\\]app[/\\]api[/\\]totem[/\\].*route\.ts$/);
+      expect(r, r).toMatch(/[/\\]app[/\\]api[/\\](totem|painel)[/\\].*route\.ts$/);
       const importados = [...readFileSync(r, "utf8").matchAll(/from "(?:\.\.\/)+servidor\/([\w-]+)"/g)].map((m) => `${m[1]}.ts`);
       expect(importados.length, r).toBeGreaterThan(0);
       for (const f of importados) expect(Object.keys(ROTAS_DO_SERVIDOR), `${r} importa servidor/${f}`).toContain(f);
@@ -102,13 +109,14 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
           expect(corpo, `${arquivo}: ${nome} sem conferirOrigem`).toContain("conferirOrigem(");
           continue;
         }
-        const i = corpo!.indexOf(porta);
-        expect(i, `${arquivo}: ${nome} sem a porta ${porta}`).toBeGreaterThan(-1);
+        const portaDaRota = excecao?.porta ?? porta;
+        const i = corpo!.indexOf(portaDaRota);
+        expect(i, `${arquivo}: ${nome} sem a porta ${portaDaRota}`).toBeGreaterThan(-1);
         const antes = corpo!.slice(0, i);
         // Só o que a exceção permite sai da conferência; o resto do que vem antes da porta continua conferido.
         const conferido = excecao?.permitidoAntes ? antes.replace(new RegExp(excecao.permitidoAntes.source, "g"), "") : antes;
         // O aparelho vem antes de qualquer leitura do corpo ou do banco (pegar a conexão, `banco()`, não lê nada).
-        expect(conferido, `${arquivo}: ${nome}`).not.toMatch(/corpoJson|\.execute\(|sql`|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem|fotosDoTotem|versoesDasFotos|fotoDoCardapioOnline/);
+        expect(conferido, `${arquivo}: ${nome}`).not.toMatch(/corpoJson|\.execute\(|sql`|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem|fotosDoTotem|versoesDasFotos|fotoDoCardapioOnline|filaDaTv|parearTv/);
         // POST: a origem conferida antes da porta.
         if (/corpoJson/.test(corpo!)) expect(antes, `${arquivo}: ${nome} sem conferirOrigem antes da porta`).toContain("conferirOrigem(");
         const origem = corpo!.indexOf("conferirOrigem(");
