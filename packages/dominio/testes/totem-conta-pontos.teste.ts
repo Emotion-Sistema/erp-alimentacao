@@ -419,6 +419,28 @@ describe("os pontos: calculados no Pagar, ganhos UMA vez no Pago com a cozinha, 
     expect((await situacaoNoTotem(totemDb, t, cob.cobrancaId)).estado).toBe("pago");
   });
 
+  it("em sequência: a Ana paga com a conta, toca Sair, a Bia entra e paga; cada pedido dá os pontos à conta que o fez (revisão do PR 639, L5)", async () => {
+    const b = await base("10");
+    const t = await novoTotem();
+    const ana = await novaConta();
+    const bia = await novaConta({ nomeDaConta: `Bia Souza ${s}` });
+    await conectar(t, ana);
+    const daAna = await doPedido((await pagarNoTotem(totemDb, t, corpo(b.prato, 1, { comConta: true }), pixDoTotem)).cobrancaId);
+    // A Ana sai com o Pix dela ainda aberto (Sair não fecha o Pix: item 5 da lista "Para o T3a, da faxina").
+    await desconectarContaDoTotem(totemDb, t.token, { motivo: "sair" });
+    expect(await situacaoDaContaNoTotem(totemDb, t.token, null)).toMatchObject({ estado: "livre" });
+    await conectar(t, bia);
+    const daBia = await doPedido((await pagarNoTotem(totemDb, t, corpo(b.prato, 2, { comConta: true }), pixDoTotem)).cobrancaId);
+    expect([daAna.conta_id, daBia.conta_id]).toEqual([ana.contaId, bia.contaId]);
+    // A Bia paga primeiro; depois alguém paga o QR da Ana: cada ganho na conta do próprio pedido.
+    await (await bancoPaga(daBia.txid!))();
+    await (await bancoPaga(daAna.txid!))();
+    const ganhos = async (lojaPedidoId: number) =>
+      (await sql<{ conta: number; pontos: number }>`SELECT conta_id AS conta, pontos FROM clube_ponto_movimento WHERE loja_pedido_id = ${lojaPedidoId} AND tipo = 'ganho'`.execute(db)).rows;
+    expect(await ganhos(daAna.loja_pedido_id)).toEqual([{ conta: ana.contaId, pontos: 25 }]);
+    expect(await ganhos(daBia.loja_pedido_id)).toEqual([{ conta: bia.contaId, pontos: 51 }]);
+  });
+
   it("o aviso do Pix e a conferência do worker ao mesmo tempo, várias vezes: um ganho só, sem impasse", async () => {
     const b = await base("20");
     for (let i = 0; i < 4; i++) {

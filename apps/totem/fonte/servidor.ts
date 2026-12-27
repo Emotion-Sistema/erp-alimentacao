@@ -3,9 +3,10 @@
  * papel `erp_totem`. Aqui não há regra: preço, o que está à venda, horário, confirmação do pagamento e senha vêm do
  * servidor; a fonte só traduz o formato do servidor para o das telas (`tipos.ts`). Dinheiro em centavos inteiros.
  *
- * O "Combina com" vem do servidor (A4, H280 a H285: os mais pedidos juntos, só do que está à venda, nunca sobremesa; só ids).
- * O que ainda não vem do servidor (fica para o PR que liga as telas, T3a): fotos do descanso e do cardápio, atalhos do almoço,
- * "cozinha cheia", "Chamar atendente", o comprovante (nota e acompanhar), os ingredientes para tirar e a conta do app (T3b).
+ * Já vêm do servidor: as fotos, os atalhos do almoço e a cozinha cheia (PR A3), a batida (A2), "Chamar atendente" (0163), a conta
+ * do app e o "Repetir o último pedido" (T3b), o "Combina com" (A4, H280 a H285: os mais pedidos juntos, só do que está à venda,
+ * nunca sobremesa; só ids) e a última cobrança do totem (`/ultima`, só Pix; H275 a H279). O que ainda não vem: o comprovante (nota
+ * e acompanhar: a tela final não mostra QR nenhum, H200), os ingredientes para tirar e o cartão (T5-2c; `formasDePagar` só Pix).
  * A mesa ou a bancada do Comer aqui (H90 a H97) entra com o PR do banco (H94): até lá, esta fonte diz que a unidade não tem
  * onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
  */

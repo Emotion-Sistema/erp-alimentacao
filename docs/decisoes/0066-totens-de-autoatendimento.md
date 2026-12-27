@@ -1579,3 +1579,70 @@ Hipóteses, **APROVADAS pelo responsável em 26/12/2026, página Andamento do ER
   disputado). **APROVADA** (aceitar o caso raro; a alternativa não é feita).
 - **H165** O app deixa de mostrar "Acompanhar" no pedido feito no totem (o link de acompanhamento é só do pedido online e o botão
   dava erro); o pedido aparece como "No totem".
+
+## Adendo (26/12/2026): o totem da homologação com a fonte REAL e a tela final sem o que ainda não funciona (H200 a H204, HIPÓTESES para o "ok")
+Branch `feat/totem-homologacao-fonte-real`. Sem regra de dinheiro, estoque nem migração: montagem da imagem e tela final.
+- **H200** (decisão do coordenador, 26/12/2026) **Tela final com a fonte real, até haver contador, impressora e canal de mensagem:
+  ficam a senha, a previsão, onde retirar (ou a mesa) e o QR "Acompanhe pelo celular" QUANDO o servidor mandar a imagem. Somem os
+  botões "Receber por WhatsApp", "Receber por e-mail" e "Imprimir comprovante" e o QR da nota.** Nulo é nada na tela: nunca o
+  desenho de QR de exemplo (`Qr` de `comum.tsx` só é usado na tela final quando há imagem ou a fonte é a fictícia). Se um dia o
+  servidor mandar o QR da nota, ele aparece sozinho (sem os botões). A fonte fictícia continua mostrando tudo, com os QR de exemplo
+  (como o protótipo). Hoje o servidor manda os dois nulos (`fonte/servidor.ts`), então na homologação a tela final mostra só senha,
+  previsão e retirada. Isto suspende, só na fonte real, a parte "WhatsApp/e-mail e impressão" da H26 até o contador e o
+  equipamento; a H26 volta inteira quando existirem.
+- **H201** **Quem escolhe a fonte é a montagem da imagem.** `NEXT_PUBLIC_TOTEM_FONTE` é escrita na página pelo `next build`; pôr a
+  variável no `compose.yml` (na hora de rodar) não muda nada. Por isso o `infra/homologacao/Dockerfile` ganhou o argumento de
+  montagem **`TOTEM_FONTE`, padrão `servidor`**, e monta com `NEXT_PUBLIC_TOTEM_FONTE="$TOTEM_FONTE" pnpm build` (só o totem lê
+  a variável; gestão, loja, site e worker não mudam). O `atualizar.sh` monta sem argumento: a homologação passa a ter a fonte real.
+  `--build-arg TOTEM_FONTE=ficticia` monta a de exemplo. O cabeçalho da página diz a fonte da montagem
+  (`<meta name="erp-totem-fonte" content="servidor|ficticia">`; não é dado interno), e o ensaio da homologação (`ensaio-local.sh`)
+  falha se a imagem não vier com `servidor`, e confere que a rota real recusa quem não é totem pareado (401). Na montagem real, o
+  `?fonte=` do endereço não volta para a de exemplo (só liga a real na montagem de exemplo, para os testes de tela).
+- **H202** (atualizada em 27/12/2026, L5 da 0077) **A TV de retirada (`/painel`) segue a mesma escolha de montagem**:
+  `escolherFonteDoPainel` usa `fonteDaMontagem()` (`fonte/montagem.ts`), como o totem. Com a montagem da homologação (`servidor`),
+  a homologação passa a ter a TV REAL (a fila da TV pareada, PR 647), que mostra "TV desligada do sistema" até ser pareada pela
+  gestão. O "Acompanhe pelo celular" deste app (`/acompanhe/...`) continua sempre de exemplo: o acompanhamento de verdade é o link
+  da loja (decisão 0076), e o QR do totem passa a apontar para ele em outro PR (até lá a tela final não mostra esse QR, H200).
+- **H203** Na homologação, o aparelho que não foi pareado abre "Este totem está fora do ar agora" (a fonte real recusa sem o cookie
+  do aparelho). Para testar: a gestão gera o código do totem e o aparelho abre `https://totem.<domínio>/parear` e digita o código.
+  **Limite (revisão do PR 639, M1):** na homologação ainda NÃO dá para pagar o Pix do totem. O "Simular pagamento (teste)" da loja
+  acha o pedido pelo link de acompanhamento, que o banco recusa para o totem (`loja_pedido_link_so_online`), e o da gestão
+  (`simularPagamentoPix`) só trata a cobrança do caixa (`pix_cobranca`). Dá para ver o cardápio, montar o pedido e gerar o Pix (o QR
+  do simulador); o pagamento e a tela final entram com o "Simular pagamento (teste)" do Pix do totem, em PR próprio
+  (`feat/totem-pix-simulado-homologacao`).
+  **A montagem fica presa (L2 e L3):** na montagem `servidor`, nenhum `?fonte=` volta o totem ou a TV para a de exemplo
+  (`apps/totem/testes/montagem.teste.ts`); e com `ERP_AMBIENTE` igual a `homologacao` ou `producao` o servidor do totem NÃO sobe com a
+  montagem de exemplo (`conferirMontagem`, na partida, `instrumentation.ts`). A montagem da produção, quando existir, deve usar
+  `TOTEM_FONTE=servidor`; com outra, o servidor recusa subir. **O "Acompanhe" de exemplo deste app (`/acompanhe/<código>`) responde
+  404 na montagem real** (L6; o ensaio da homologação confere), até a A7 ligar o Acompanhe real ao QR do totem.
+- **H204** (atualizada em 27/12/2026) A fonte real usa tudo o que já entrou na main: as fotos, os atalhos do almoço e a cozinha
+  cheia (PR A3), a batida (A2), "Chamar atendente" (0163), a conta do app e "Repetir o último pedido" (T3b), o "Combina com" (A4), a
+  última cobrança do totem (`/ultima`, só de Pix; a cobrança de cartão fica fora, H275) e a TV ligada (H202). `formasDePagar`
+  continua só Pix: o cartão na tela é a T5-2c. Ainda não vêm do servidor: o comprovante (nota e acompanhar), os ingredientes para
+  tirar e a mesa do Comer aqui (H94). **Maquininha na homologação:** o `compose.yml` não define `ERP_CARTAO_PRESENCIAL_PROVEDOR`, então
+  a seção "Maquininhas dos totens" da gestão diz que o cartão não está ligado. Está certo assim até a T5-2c.
+
+**A lista "Para o T3a, da faxina" antes de ligar a fonte real (conferida de novo em 27/12/2026, com a main cec3bf7d: os itens 1 e 2
+entraram nos PRs 645 e 643).** Este PR liga a fonte real na HOMOLOGAÇÃO, com o Pix do simulador.
+| Item | Situação | Onde |
+|---|---|---|
+| 1. Quiosque não apaga os dados ao reiniciar (ou o servidor informa a última cobrança) | **Garantido (PR 645, H275 a H279).** O aparelho que abre com o armazenamento novo ou apagado pergunta `GET /api/totem/ultima` (só leitura, só Pix, só do próprio totem) e volta ao Pix aberto, com o mesmo valor, ou à senha de quem pagou; até a resposta, o "Pagar" não gera Pix. O cookie do pareamento apagado junto continua "fora do ar" (H278). Limite aceito L-a na H277. Para o aparelho: no aplicativo de quiosque, não apagar cookies ao reiniciar (senão é preciso parear de novo). | `apps/totem/testes/fonte-servidor-pix.teste.ts` (bloco "o armazenamento do aparelho foi apagado"); `apps/totem/testes-tela/servidor-apagado.spec.ts`; `packages/dominio/testes/totem-cartao.teste.ts` (cartão fica fora) |
+| 2. Avisar a equipe quando uma cobrança paga demora a ser confirmada | **Garantido (PR 643, H270 a H274 e H290).** O fato "o banco disse pago" fica gravado antes da confirmação; a vigia do worker, em ciclo próprio, avisa atendente e supervisor 2 minutos depois, uma vez, e o aviso some quando a cobrança fica paga ou vai para devolver. | `packages/dominio/testes/totem-pago-sem-confirmacao.teste.ts` |
+| 3. Nenhum outro caminho de "gerar Pix" fora da regra única | **Garantido.** Um lugar da tela (`app/partes/pix.ts`) e um da fonte (`fonte/servidor.ts`, depois de `passarPelaPorta`). | `apps/totem/testes/telas.teste.ts` ("uma porta só para cobrar"), `porta-do-pagar.teste.ts` |
+| 4. Refazer os cenários de queda e retomada com ponto gasto (PR 567) | **Garantido.** | `packages/dominio/testes/totem-desconto-troca.teste.ts` (troca paga com Pix que vence, Pagar repetido, pago depois de vencer); `apps/totem/testes/fonte-servidor-pix.teste.ts` ("ponto gasto: o Pagar sem resposta repetido..." e "ponto gasto num Pagar sem resposta, e a pessoa muda o pedido...") |
+| 5. Sair da conta não fecha o Pix aberto; quem pagar, os pontos vão para a conta do pedido | **Garantido.** A conta é do pedido (`loja_pedido.conta_id`, gravada pelo banco no Pagar); o ganho sai na confirmação, para ela. | `packages/dominio/testes/totem-conta-pontos.teste.ts` ("Pagar com conta x Desconectar no celular x ... x Sair ...": o pedido de antes, pago depois do Sair, ganha os pontos na conta dele; e, em sequência, "a Ana paga com a conta, toca Sair, a Bia entra e paga..."); `fonte-servidor-pix.teste.ts` ("o Pagar da Ana sem resposta, ela sai e outra conta entra...") |
+
+**O adendo "quando a internet cai ou o preço muda" (conferido em 27/12/2026):**
+| Regra | Onde |
+|---|---|
+| (1) Nunca gera cobrança de valor diferente do último total visto; se mudou, volta a "Seu pedido" com o valor novo e o motivo | O servidor recusa o `totalVistoCentavos` diferente (`pagarNoTotem`, `totem-pedido.ts`; contra o PostgreSQL em `packages/dominio/testes/totem-pedido.teste.ts`, "o preço é o da loja...": "O total mudou para R$ 50,00"); telas em `apps/totem/testes-tela/servidor-desconto.spec.ts` ("o preço muda com o Pix vencido na tela...", "o Pix com desconto vence, a conta sai...", "esperando a cobrança de antes, a conta sai e o total muda...") |
+| (2) A conta que sai leva junto o prêmio escolhido e a confirmação | `servidor-desconto.spec.ts` ("a conta sai pelo celular com o prêmio já confirmado...") |
+| (3) Os 2 números só aparecem para o pedido e a conta que os pediram | `servidor-desconto.spec.ts` ("os 2 números chegam depois de o pedido mudar ou de a conta sair: não aparecem"); `packages/dominio/testes/totem-desconto-troca.teste.ts` ("outra conta não autoriza...") |
+| (4) A cobrança de um "Pagar" sem resposta acaba antes de o servidor dizer o saldo | `apps/totem/testes/fonte-servidor-pix.teste.ts` ("ponto gasto num Pagar sem resposta, e a pessoa muda o pedido..."); `servidor-desconto.spec.ts` ("o pedido muda com o Pagar no caminho...") |
+| (5) Estoque ocupado não gasta a confirmação do celular | `servidor-desconto.spec.ts` ("estoque ocupado no Pagar: nada foi gasto...") |
+
+Evidência: `apps/totem/testes-tela/servidor-pronto.spec.ts` (1080 x 1920, fonte real com os QR nulos: senha e previsão, nenhum QR,
+nenhum desenho de exemplo, nenhum WhatsApp, e-mail nem imprimir; a montagem de exemplo diz `ficticia` no cabeçalho);
+`fluxo.spec.ts` (a fictícia segue com os exemplos); `NEXT_PUBLIC_TOTEM_FONTE=servidor pnpm --filter @erp/totem build` com o
+cabeçalho `servidor` e a página, aberta sem `?fonte=`, pedindo `/api/totem/cardapio` e mostrando "fora do ar" (sem banco); o
+`ensaio-local.sh` no CI (a imagem Docker não foi montada na sessão).
