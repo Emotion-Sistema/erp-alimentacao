@@ -244,3 +244,59 @@ describe("revisão do PR 662, B1: só o Pix do totem da unidade, deste provedor"
     expect(await estoqueDaCarne()).toBe(antes - 1);
   });
 });
+
+describe("revisão do PR 662, N1 a N3: o prazo, a auditoria antes do pagamento e a recusa do banco simulado", () => {
+  /** Grava uma coluna da cobrança direto, como dono do banco e sem os gatilhos (só no banco de teste): a cobrança não muda pelo sistema. */
+  const mudarDireto = async (comando: ReturnType<typeof sql>) =>
+    db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await comando.execute(trx);
+    });
+
+  it("N1: o Pix com o prazo já vencido (o worker ainda não encerrou): fora da lista, não acha, e nada é pago", async () => {
+    const c = await novoPix();
+    await mudarDireto(sql`UPDATE loja_pagamento SET expira_em = now() - interval '1 minute' WHERE id = ${c.cobrancaId}`);
+    expect((await doBanco(c.cobrancaId)).estado).toBe("aguardando");
+    expect((await pixDosTotensParaSimular(app, gestor, pixDaGestao, HOMOLOGACAO)).cobrancas.some((x) => x.cobrancaId === c.cobrancaId)).toBe(false);
+    expect((await erroDe(simularPagamentoPixDoTotem(app, gestor, { cobrancaId: c.cobrancaId }, pixDaGestao, HOMOLOGACAO, { conferencia: peloWorker }))).codigo).toBe("nao_encontrado");
+    expect(await pagoNoBancoSimulado((await doBanco(c.cobrancaId)).txid)).toBe(0);
+    expect(await auditorias(c.cobrancaId)).toEqual([]);
+  });
+
+  it("N2: sem conseguir gravar a auditoria, nada é pago no banco simulado e nenhuma conferência é pedida", async () => {
+    const c = await novoPix();
+    // Uma recusa provocada só no registro desta simulação (gatilho de teste, tirado logo depois).
+    await sql.raw(`CREATE FUNCTION teste_recusa_auditoria_pix_${sufixo}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.detalhes->>'operacao' = 'simular_pix_do_totem' AND (NEW.detalhes->>'cobrancaId')::int = ${c.cobrancaId} THEN
+          RAISE EXCEPTION 'auditoria fora do ar (teste)';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER teste_recusa_auditoria_pix_${sufixo} BEFORE INSERT ON auditoria FOR EACH ROW EXECUTE FUNCTION teste_recusa_auditoria_pix_${sufixo}();`).execute(db);
+    try {
+      await expect(simularPagamentoPixDoTotem(app, gestor, { cobrancaId: c.cobrancaId }, pixDaGestao, HOMOLOGACAO, { conferencia: peloWorker })).rejects.toThrow(/auditoria fora do ar/);
+    } finally {
+      await sql.raw(`DROP TRIGGER teste_recusa_auditoria_pix_${sufixo} ON auditoria; DROP FUNCTION teste_recusa_auditoria_pix_${sufixo}();`).execute(db);
+    }
+    expect(await pagoNoBancoSimulado((await doBanco(c.cobrancaId)).txid)).toBe(0);
+    expect(await doBanco(c.cobrancaId)).toMatchObject({ estado: "aguardando", pedida: false });
+  });
+
+  it("N3: o banco simulado recusa (o tempo do Pix dele acabou): o toque fica como 'permitido' e a recusa como 'falhou', com o motivo; nada pago", async () => {
+    const c = await novoPix();
+    const txid = (await doBanco(c.cobrancaId)).txid;
+    await mudarDireto(sql`UPDATE pix_simulador_cobranca SET expira_em = now() - interval '1 minute' WHERE txid = ${txid}`);
+    const e = await erroDe(simularPagamentoPixDoTotem(app, gestor, { cobrancaId: c.cobrancaId }, pixDaGestao, HOMOLOGACAO, { conferencia: peloWorker }));
+    expect([e.codigo, e.message]).toEqual(["conflito", "O banco simulado recusa: o tempo deste Pix acabou."]);
+    const registros = (
+      await sql<{ resultado: string; motivo: string | null; usuario: number }>`SELECT resultado, detalhes->>'motivo' AS motivo, usuario_id AS usuario FROM auditoria
+        WHERE acao = 'totens.gerenciar' AND detalhes->>'operacao' = 'simular_pix_do_totem' AND (detalhes->>'cobrancaId')::int = ${c.cobrancaId} ORDER BY id`.execute(db)
+    ).rows;
+    expect(registros).toEqual([
+      { resultado: "permitido", motivo: null, usuario: gestor.usuarioId },
+      { resultado: "falhou", motivo: "recusado_pelo_simulador", usuario: gestor.usuarioId },
+    ]);
+    expect(await pagoNoBancoSimulado(txid)).toBe(0);
+    expect(await doBanco(c.cobrancaId)).toMatchObject({ estado: "aguardando", pedida: false });
+  });
+});
