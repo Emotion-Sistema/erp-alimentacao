@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FonteDaTela } from "../../fonte";
-import type { ContaNoTotem, MotivoParaDesconectar, SituacaoDaConta } from "../../fonte/tipos";
+import type { ContaNoTotem, ItemDoPedido, MotivoParaDesconectar, SituacaoDaConta } from "../../fonte/tipos";
 import type { CartaoDoApp, ContextoDoTotem, Janela, Montagem, Tela } from "../contexto";
 import { CONSULTA_DO_QR_MS, VIGIA_DA_CONTA_MS } from "./tempos";
 
@@ -20,6 +20,12 @@ export function useContaDoApp({ fonte, esquecerBeneficios }: { fonte: FonteDaTel
   porConfirmarRef.current = porConfirmar;
   /** Qual pergunta "Você é Ana?" está valendo: a resposta de uma anterior não serve para a de agora. */
   const perguntaRef = useRef(0);
+  /**
+   * "Repetir o último pedido" (PR T3b parte 2c): a vez da conta muda a cada conta que entra ou sai (a resposta pedida por uma
+   * conta não vale para a seguinte, nem se ela também se chamar Ana); `repetido`: já repetiu neste pedido, com esta conta.
+   */
+  const [vezDaConta, setVezDaConta] = useState(0);
+  const [repetido, setRepetido] = useState(false);
 
   /**
    * H16: a conta sai do totem (e o QR aberto deixa de valer) ao tocar "Sair", por inatividade, ao cancelar e ao pagar. A
@@ -35,11 +41,30 @@ export function useContaDoApp({ fonte, esquecerBeneficios }: { fonte: FonteDaTel
       setPorConfirmar(null);
       setCartaoDoApp(QR_FECHADO);
       esquecerBeneficios();
+      // Outra conta que entrar depois pode repetir o pedido dela (o que já está no carrinho fica: o pedido é do totem, H12).
+      setRepetido(false);
+      setVezDaConta((v) => v + 1);
       if (havia && fonte) void fonte.desconectarConta(motivo).catch(() => undefined);
     },
     [fonte, esquecerBeneficios],
   );
-  return { conta, setConta, contaRef, cartaoDoApp, setCartaoDoApp, cartaoRef, porConfirmar, setPorConfirmar, porConfirmarRef, perguntaRef, desconectar };
+  return {
+    conta,
+    setConta,
+    contaRef,
+    cartaoDoApp,
+    setCartaoDoApp,
+    cartaoRef,
+    porConfirmar,
+    setPorConfirmar,
+    porConfirmarRef,
+    perguntaRef,
+    desconectar,
+    vezDaConta,
+    setVezDaConta,
+    repetido,
+    setRepetido,
+  };
 }
 export type DaConta = ReturnType<typeof useContaDoApp>;
 type SetTela = (t: Tela) => void;
@@ -50,7 +75,7 @@ type AssumirConta = (s: Extract<SituacaoDaConta, { estado: "confirmar" | "conect
  * "Você é Ana?" e nada mais muda; confirmada, aparece no topo. Sempre em "Onde você vai comer?" (H11): nunca pula a escolha.
  */
 export function criarAssumirConta({
-  daConta: { setCartaoDoApp, setPorConfirmar, porConfirmarRef, perguntaRef, contaRef, setConta },
+  daConta: { setCartaoDoApp, setPorConfirmar, porConfirmarRef, perguntaRef, contaRef, setConta, setVezDaConta },
   setTela,
   setJanela,
   setFolha,
@@ -77,6 +102,7 @@ export function criarAssumirConta({
     setPorConfirmar(null);
     contaRef.current = s.conta;
     setConta(s.conta);
+    setVezDaConta((v) => v + 1);
     setToast(`Olá${s.conta.primeiroNome ? `, ${s.conta.primeiroNome}` : ""}! Agora escolha onde vai comer`);
   };
 }
@@ -84,7 +110,7 @@ export function criarAssumirConta({
 /** As duas perguntas de tempos em tempos: o celular conectou pelo QR? A conta ligada continua? */
 export function useVigiaDaConta({
   fonte,
-  daConta: { conta, setConta, contaRef, cartaoDoApp, setCartaoDoApp, porConfirmar, setPorConfirmar, porConfirmarRef },
+  daConta: { conta, setConta, contaRef, cartaoDoApp, setCartaoDoApp, porConfirmar, setPorConfirmar, porConfirmarRef, setVezDaConta, setRepetido },
   assumirConta,
   esquecerBeneficios,
   setToast,
@@ -142,6 +168,8 @@ export function useVigiaDaConta({
           setPorConfirmar(null);
           // O que era da conta que saiu não fica no pedido: sem conta, o prêmio nem aparece para tirar, e seria da próxima.
           esquecerBeneficios();
+          setRepetido(false);
+          setVezDaConta((v) => v + 1);
           if (eraConta) setToast("Sua conta saiu deste totem. O pedido continua aqui.");
         }
       } catch {
@@ -157,8 +185,9 @@ export function useVigiaDaConta({
 
 export function acoesDaConta({
   fonte,
-  daConta: { conta, cartaoDoApp, setCartaoDoApp, contaRef, porConfirmar, porConfirmarRef, perguntaRef, desconectar },
+  daConta: { conta, cartaoDoApp, setCartaoDoApp, contaRef, porConfirmar, porConfirmarRef, perguntaRef, desconectar, vezDaConta, repetido, setRepetido },
   vezRef,
+  adicionarAoCarrinho,
   assumirConta,
   setTela,
   setJanela,
@@ -169,12 +198,17 @@ export function acoesDaConta({
   daConta: DaConta;
   /** Muda a cada pedido zerado (pix.ts). */
   vezRef: { readonly current: number };
+  /** Põe as linhas no carrinho (Totem.tsx, que dá a chave de cada uma). */
+  adicionarAoCarrinho: (itens: ItemDoPedido[]) => void;
   assumirConta: AssumirConta;
   setTela: SetTela;
   setJanela: (j: Janela | null) => void;
   setFolha: (m: Montagem | null) => void;
   setToast: (texto: string) => void;
-}): Pick<ContextoDoTotem, "conta" | "cartaoDoApp" | "pedirQrDaConta" | "porConfirmar" | "souEu" | "naoSouEu" | "fecharQrDaConta" | "sairDaConta"> {
+}): Pick<
+  ContextoDoTotem,
+  "conta" | "cartaoDoApp" | "pedirQrDaConta" | "porConfirmar" | "souEu" | "naoSouEu" | "fecharQrDaConta" | "sairDaConta" | "jaRepetiu" | "vezDaConta" | "repetirItens"
+> {
   return {
     conta,
     cartaoDoApp,
@@ -227,6 +261,14 @@ export function acoesDaConta({
       desconectar("sair");
       setJanela(null);
       setToast("Você saiu da sua conta");
+    },
+    // "Repetir o último pedido" (PR T3b parte 2c): uma vez por pedido e por conta. Os itens passam pelo "Revisar" normal (o
+    // preço de hoje), e o "Pagar" só cobra o último total que a pessoa viu (porta única, pix.ts).
+    jaRepetiu: repetido,
+    vezDaConta,
+    repetirItens: (itens) => {
+      setRepetido(true);
+      if (itens.length) adicionarAoCarrinho(itens);
     },
   };
 }

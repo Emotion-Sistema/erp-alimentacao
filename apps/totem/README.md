@@ -23,6 +23,7 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `POST /api/totem/pagar` | Grava o pedido aguardando o Pix (reserva) e gera o Pix de 15 min, com o QR pronto |
 | `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma). `?qr=1`: com o QR, para o totem que reiniciou |
 | `POST /api/totem/pagamento/procurar` | `{ "chave": "totem-..." }`: a cobrança do "Pagar" cuja resposta se perdeu (para cancelar) |
+| `GET /api/totem/ultima` | A última cobrança DESTE totem (aberta, ou paga/devolvida há até 30 min): o aparelho que abriu com o armazenamento apagado retoma o Pix ou a senha (`rotas-ultima-cobranca.ts`; H275) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
 | `POST /api/totem/batimento` | O "estou vivo" a cada 30 s (`servidor/rotas-batimento.ts`, limites por IP e por totem lá; H205 a H209 da 0066). Responde só `{ proximaEmSegundos, agora }` |
 | `POST /api/totem/chamar` | `{ "tela": "pix" }`: "Chamar atendente" (H25). Arquivo próprio `servidor/rotas-chamado.ts` (com os limites dele; regra em `totem-chamado.ts`). Responde `{ situacao: "chamado" \| "ja_chamado", chamadoEm }` |
@@ -159,6 +160,15 @@ digita os 2 números; a tela pergunta `GET /api/totem/conta/confirmacao/<id>` a 
 3 números errados encerram. O banco confere tudo de novo no "Pagar" (a mesma conexão, autorizada, no prazo, uso único, os mesmos
 valores) e nunca confia no `totem_id` que o servidor do totem diz para isso. Os pontos da troca saem uma vez no "Pagar" e voltam
 se o Pix vencer, falhar ou for cancelado.
+
+**Repetir o último pedido (parte 2c, migração 0160, H230 a H236)**: com a conta confirmada, o cardápio mostra no alto o cartão
+"Ana, repetir seu último pedido?". A rota fica em arquivo próprio (`servidor/rotas-repetir.ts`, com o próprio limite):
+`POST /api/totem/conta/repetir` com `{}` → `{ itens: [{ situacao: "entra", produtoId, nome, quantidade, escolha?, detalhe } |
+{ situacao: "nao_entra", nome, quantidade, aviso }] }`, pelo `ultimoPedidoNoTotem` (`packages/dominio/src/totem-repetir.ts`): o
+banco confere a conexão confirmada pelo token do aparelho e devolve só produto, quantidade e escolha do último pedido pago
+feito com a conta no app ou no totem (a comanda da mesa com o Clube não conta);
+o servidor confere o que está à venda agora (a mesma conferência do carrinho). Sem valor, observação, prêmio ou dado da conta. O
+que entra vai para o carrinho e passa pelo "Revisar" normal (o preço de hoje); a tela diz o que não entrou.
 
 ## Mesa no Comer aqui (H90 a H95, adendo de 26/12/2026 da 0066)
 Ao tocar "Comer aqui": **"Em qual mesa você está?"** (grade de números grandes e, no fim, **"Bancada"**, H97; um toque escolhe e

@@ -212,3 +212,4 @@
 .apl-portao { display: grid; gap: var(--espaco-2); }
 .apl-portao > p { margin: 0; }
 .apl-este { margin-bottom: var(--espaco-3); }
+.cfg-maquininha__numero { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; color: var(--cor-texto); }
