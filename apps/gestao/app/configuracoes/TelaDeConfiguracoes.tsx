@@ -28,6 +28,7 @@ import { PrecosNoSite } from "./SecaoCardapio";
 import { LojaOnline } from "./SecaoLojaOnline";
 import { PagamentoDosMotoboys } from "./SecaoMotoboys";
 import { Totens } from "./SecaoTotens";
+import { Maquininhas } from "./SecaoMaquininhas";
 import { Tvs } from "./SecaoTvs";
 import { Aparelhos } from "./SecaoAparelhos";
 import { Estacoes, TiposDeProducao } from "./SecaoCozinha";
@@ -55,7 +56,12 @@ function conteudoDaTela(tela: CodigoDaTela, p: PermissoesDaTela): ReactNode {
     case "motoboys":
       return <PagamentoDosMotoboys />;
     case "totens":
-      return <Totens />;
+      return (
+        <>
+          <Totens />
+          <Maquininhas />
+        </>
+      );
     case "tvs":
       return <Tvs />;
     case "aparelhos":

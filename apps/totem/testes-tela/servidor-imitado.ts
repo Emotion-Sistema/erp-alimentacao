@@ -168,6 +168,8 @@ export class ServidorImitado {
       return ok({ autorizacaoId: c.id, digitos: "47", venceEm: VENCE_EM, descontoCentavos: 150, resgatePontos: 0, totalCentavos: 0 });
     }
     if (rota.startsWith("conta/confirmacao/")) return ok({ estado: this.confirmacoes.find((x) => x.id === rota.split("/")[2])?.estado ?? "nao_existe" });
+    // "Repetir o último pedido" (PR T3b parte 2c): a conta imitada não tem pedido pago anterior (o cartão não aparece).
+    if (rota === "conta/repetir") return ok({ itens: [] });
     if (rota === "conta/qr") return ok({ codigoId: "7", endereco: "https://loja.exemplo/totem#x", expiraEm: VENCE_EM, qrImagem: QR });
     if (rota === "conta/sair") {
       this.conta = null;

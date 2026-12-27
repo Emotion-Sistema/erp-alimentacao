@@ -166,6 +166,58 @@ async function comoLojaOnline(pedidoId: number, ponto: "totem" | "online", receb
 const naFila = (f: FilaDaTv, senha: string) => (f.preparando.some((c) => c.senha === senha) ? "preparando" : f.prontos.some((c) => c.senha === senha) ? "pronto" : null);
 const cartao = (f: FilaDaTv, senha: string) => [...f.preparando, ...f.prontos].find((c) => c.senha === senha);
 
+/** A hora como a resposta da fila manda: ISO do JavaScript, com milissegundos (`toISOString`). */
+const HORA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+/** O que nunca pode sair na resposta da fila: o nome anotado, os produtos, os valores (R$ 25,90 e R$ 7,90), e as palavras internas. */
+const PROIBIDOS_NA_FILA = ["Zuleica", "Fictícia", "X-Burger", "Café", "2590", "790", "pedido", "mesa", "nome"];
+
+/**
+ * O dado interno que sobrou na resposta da fila (vazio: nada). As horas (`lidoEm`, `prontoEm`) e as senhas são números que mudam a
+ * cada execução e podem ter, POR ACASO, os mesmos dígitos de um valor: a hora "…17.790Z" contém "790" (falha solta no CI do PR 643;
+ * cerca de 1 em 1.000 por hora na resposta). Por isso elas são conferidas pela FORMA (a hora ISO estrita; a senha, uma das senhas
+ * dadas pela casa) e saem da busca; os textos proibidos são procurados em TODO o resto, inclusive em qualquer campo a mais.
+ */
+function dadoInternoNaFila(f: FilaDaTv, senhasDaCasa: ReadonlySet<string>, proibidos: readonly string[] = PROIBIDOS_NA_FILA): string[] {
+  const problemas: string[] = [];
+  if (typeof f.lidoEm !== "string" || !HORA_ISO.test(f.lidoEm)) problemas.push(`lidoEm fora da forma: ${String(f.lidoEm)}`);
+  const semOsNumeros = (c: FilaDaTv["preparando"][number]) => {
+    if (c.prontoEm !== null && (typeof c.prontoEm !== "string" || !HORA_ISO.test(c.prontoEm))) problemas.push(`prontoEm fora da forma: ${String(c.prontoEm)}`);
+    if (!senhasDaCasa.has(c.senha)) problemas.push(`senha que não é da casa: ${String(c.senha)}`);
+    return { ...c, senha: "#", prontoEm: c.prontoEm === null ? null : "#" };
+  };
+  const resto = JSON.stringify({ ...f, lidoEm: "#", preparando: f.preparando.map(semOsNumeros), prontos: f.prontos.map(semOsNumeros) });
+  for (const p of proibidos) if (resto.includes(p)) problemas.push(`"${p}" na resposta`);
+  return problemas;
+}
+
+describe("a busca do dado interno na fila não confunde a hora nem a senha com um valor (falha solta do PR 643)", () => {
+  const casa = new Set(["001", "790", "2590"]);
+  const fixa: FilaDaTv = {
+    preparando: [{ senha: "790", prontoEm: null, modo: "aqui", origem: "balcao" }],
+    prontos: [{ senha: "2590", prontoEm: "2026-12-27T05:41:02.790Z", modo: "levar", origem: "totem" }],
+    lidoEm: "2026-12-27T05:42:17.790Z",
+  };
+
+  it("a hora e a senha com os dígitos de um valor: a busca antiga (texto solto) acusava; a de agora, não", () => {
+    // A busca antiga, no JSON inteiro: "790" está na hora e na senha, sem valor nenhum na resposta.
+    expect(JSON.stringify(fixa)).toContain("790");
+    expect(dadoInternoNaFila(fixa, casa)).toEqual([]);
+  });
+
+  it("sabotagem: o valor, o nome ou o produto em qualquer campo; hora fora da forma; senha que não é da casa: acusado", () => {
+    const um = fixa.prontos[0]!;
+    const casos: [string, FilaDaTv, RegExp][] = [
+      ["valor num campo a mais", { ...fixa, prontos: [{ ...um, totalCentavos: 790 } as typeof um] }, /"790"/],
+      ["valor no fim da hora", { ...fixa, lidoEm: `${fixa.lidoEm} 2590` }, /lidoEm fora da forma/],
+      ["valor no lugar da hora", { ...fixa, prontos: [{ ...um, prontoEm: "790" }] }, /prontoEm fora da forma/],
+      ["valor no lugar da senha", { ...fixa, prontos: [{ ...um, senha: "2591" }] }, /senha que não é da casa/],
+      ["produto na origem", { ...fixa, prontos: [{ ...um, origem: "Café" as typeof um.origem }] }, /"Café"/],
+      ["nome num campo a mais da resposta", { ...fixa, nome: "Zuleica" } as FilaDaTv, /"Zuleica"|"nome"/],
+    ];
+    for (const [caso, f, esperado] of casos) expect(dadoInternoNaFila(f, casa).join(" | "), caso).toMatch(esperado);
+  });
+});
+
 describe("a fila da TV (painel_fila)", () => {
   it("quem entra e quem sai, pela cozinha e pelo balcão", { timeout: 60_000 }, async () => {
     const novo = await pedido([chapa]);
@@ -284,8 +336,9 @@ describe("a fila da TV (painel_fila)", () => {
       expect(["aqui", "levar"]).toContain(c.modo);
       expect(["totem", "app", "balcao"]).toContain(c.origem);
     }
-    const texto = JSON.stringify(f);
-    for (const proibido of ["Zuleica", "Fictícia", "X-Burger", "Café", "2590", "790", "pedido", "mesa", "nome"]) expect(texto).not.toContain(proibido);
+    // Nada de nome, produto, valor ou palavra interna; as horas e as senhas, conferidas pela forma (as senhas, contra as dadas pela casa).
+    const senhasDaCasa = new Set((await sql<{ numero: number }>`SELECT numero FROM pedido_senha`.execute(db)).rows.map((x) => textoDaSenha(x.numero)));
+    expect(dadoInternoNaFila(f, senhasDaCasa)).toEqual([]);
     // Direto na função (o que o papel do totem recebe): as mesmas cinco colunas.
     const linhas = (await sql<Record<string, unknown>>`SELECT * FROM painel_fila(${(await import("../src/sessao")).hashToken(token)})`.execute(tvDb)).rows;
     expect(linhas.length).toBeGreaterThan(0);

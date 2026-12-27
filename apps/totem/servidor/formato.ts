@@ -17,6 +17,7 @@ import type {
   SituacaoDaConfirmacaoNoTotem,
   SituacaoDaContaNoTotem,
   SituacaoNoTotem,
+  UltimoPedidoNoTotem,
 } from "@erp/dominio";
 
 export type { EscolhasDoCardapio, ItemDoCardapioDoTotem, PrevisaoNoTotem } from "@erp/dominio";
@@ -57,3 +58,5 @@ export type FilaDoPainelNaResposta = FilaDaTv;
 export type BatimentoNaResposta = Pick<BatimentoDoTotem, "proximaEmSegundos"> & ComHora;
 /** "Chamar atendente" (H25, migração 0163; rota própria rotas-chamado.ts): "chamado" ou "ja_chamado" e quando foi. */
 export type ChamadoNaResposta = ChamadoDoTotem & ComHora;
+/** "Repetir o último pedido" (PR T3b parte 2c, rotas-repetir.ts): só produto, nome do cardápio, quantidade e escolha, sem valor. */
+export type RepeticaoNaResposta = UltimoPedidoNoTotem;

@@ -285,6 +285,11 @@ export const RESOLVIDO_EM = sql`(CASE
  */
 export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 'totem.sem_sinal'
   THEN (SELECT e.fim_em FROM totem_sem_sinal e WHERE e.id::text = a.dados->>'episodio')
+  -- O Pix do totem pago e ainda sem confirmação (decisão 0066, H273): resolvido quando a cobrança fica paga ou vai para devolver,
+  -- na hora em que ela foi encerrada. Cancelar ou vencer NÃO resolve: o dinheiro pode estar pago e sem confirmação.
+  WHEN a.tipo = 'totem.pago_sem_confirmacao'
+  THEN (SELECT coalesce(lp.encerrado_em, a.criado_em) FROM loja_pagamento lp
+        WHERE lp.id = (a.dados->>'lojaPagamentoId')::int AND lp.estado IN ('pago', 'estorno_pendente', 'estornado'))
   WHEN a.tipo = 'totem.chamado'
   THEN (SELECT c.fim_em FROM totem_chamado c WHERE c.id = (a.dados->>'chamado')::bigint AND c.unidade_id = a.unidade_id) END)`;
 
