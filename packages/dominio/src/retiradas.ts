@@ -82,14 +82,15 @@ export async function modoDaRodada(db: Banco, rodadaId: number): Promise<ModoDeR
 
 // ---------------------------------------------------------------- abrir retiradas (produção terminou)
 
-type AreaDaRodada = { rodada_id: number; pedido_id: number; unidade_id: number; enviada_por: number; area: "cozinha" | "cafeteria"; pronta: boolean; modo: ModoDeReceber; elevador: boolean };
+export type AreaDaRodada = { rodada_id: number; pedido_id: number; unidade_id: number; enviada_por: number; area: "cozinha" | "cafeteria"; pronta: boolean; modo: ModoDeReceber; elevador: boolean };
 
 /**
  * O que está pronto em cada área de cada rodada recente (itens tirados por inteiro não contam; item que
  * ninguém tocou conta como não pronto). `comRetirada`: inclui as áreas que já têm aviso valendo (para
- * conferir se continuam prontas depois de um Desfazer).
+ * conferir se continuam prontas depois de um Desfazer). Exportada para o teste de paridade com a fila da TV (`painel_fila`,
+ * migração 0157, decisão 0077), que repete esta regra no banco: se uma mudar, o teste falha.
  */
-async function areasDasRodadas(db: Banco, filtro: { pedidoIds?: number[]; comRetirada?: boolean }): Promise<AreaDaRodada[]> {
+export async function areasDasRodadas(db: Banco, filtro: { pedidoIds?: number[]; comRetirada?: boolean }): Promise<AreaDaRodada[]> {
   const r = await sql<AreaDaRodada>`
     WITH itens AS (
       SELECT ro.id AS rodada_id, p.id AS pedido_id, p.unidade_id, ro.enviada_por, tp.area,

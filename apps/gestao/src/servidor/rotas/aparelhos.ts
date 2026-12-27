@@ -8,6 +8,10 @@ import {
   gerarCodigoDoTotem,
   listarTotens,
   revogarTotem,
+  cadastrarTv,
+  gerarCodigoDaTv,
+  listarTvs,
+  revogarTv,
   CAMINHO_DA_LEITURA_DO_QR,
   cancelarQrDoAparelho,
   gerarQrDoAparelho,
@@ -61,6 +65,18 @@ const corpoPequeno = async (req: Request) => (req.body ? corpoJsonLimitado(req, 
 export const novoCodigoDoTotem = seguroComId(async (req, p) => json(await gerarCodigoDoTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
 export const revogarOTotem = seguroComId(async (req, p) => json(await revogarTotem(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
+
+// ---------- TVs de retirada (gestor; decisão 0077, ideia 28 PR 4) ----------
+// O mesmo molde do totem: o código vai só na resposta de quem gerou (sem cache); o pareamento é do app do totem
+// (POST /api/painel/parear, cookie próprio da TV).
+
+export const verTvs = seguro(async (req) => json(await listarTvs(obterBanco(), await ator(req))));
+
+export const novaTv = seguro(async (req) => json(await cadastrarTv(obterBanco(), await ator(req), await corpoJsonLimitado(req, 512, "Dados inválidos.")), 201));
+
+export const novoCodigoDaTv = seguroComId(async (req, p) => json(await gerarCodigoDaTv(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
+
+export const revogarATv = seguroComId(async (req, p) => json(await revogarTv(obterBanco(), await ator(req), idDe(p), await corpoPequeno(req))));
 
 // ---------- aparelho liberado pelo QR do sócio (decisão 0075; migração 0152) ----------
 // O código do QR vai só na resposta de quem gerou (sem cache). A leitura é pública (o aparelho novo ainda não entrou): limite
