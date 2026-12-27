@@ -16,6 +16,7 @@ import type {
   BatimentoNaResposta,
   CancelamentoNaResposta,
   CardapioNaResposta,
+  ChamadoNaResposta,
   CobrancaNaResposta,
   ComHora,
   ConfirmacaoNaResposta,
@@ -573,8 +574,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       if (cobrancaId) anotar(cobrancaId, await chamar<CancelamentoNaResposta>(`pagamento/${encodeURIComponent(cobrancaId)}/cancelar`, {}));
     },
 
-    async chamarAtendente(): Promise<void> {
-      // H25: a rota que avisa a equipe entra no PR que liga as telas (T3a).
+    async chamarAtendente(tela: string): Promise<"chamado" | "ja_chamado"> {
+      // H25 (migração 0163): avisa a equipe (atendente e supervisor da unidade, pelo sino). Com o chamado aberto, "já chamamos".
+      return (await chamar<ChamadoNaResposta>("chamar", { tela })).situacao === "ja_chamado" ? "ja_chamado" : "chamado";
     },
 
     // A conta do app no totem (PR T3b; rotas ligadas na parte 2a): o QR de uso único, a situação, o "Sou eu" e desconectar.
