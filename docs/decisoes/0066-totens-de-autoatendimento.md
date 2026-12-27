@@ -1738,4 +1738,15 @@ na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define)
 - **L4:** o servidor também recusa o cartão com um Pix aberto no mesmo totem ("Há um Pix aberto neste totem...").
 - **L1 e L2:** "Pago no cartão" na senha; os textos da devolução e do "fora do ar" dizem a forma.
 
-O que fica para o responsável: o "ok" nas H297 a H304 e a escolha do caminho da credencial (a H297 segue o caminho 2 até lá).
+**Re-revisão do PR 660 (corrigido no mesmo PR):**
+- **B2 (resto):** o "Pagar com cartão" perdido que acaba **sem confirmação** (o worker já o deixou incerto, ou a maquininha não o
+  reconhece) nunca vira "nada foi cobrado": o Recomeçar leva à frase da H303, e o Pagar seguinte mostra essa frase antes de cobrar.
+- **B4:** o Recomeçar espera o "Pagar" que ainda está a caminho; a cobrança dele, se aparecer, é encerrada como qualquer outra (o
+  cartão perguntando à maquininha); se a maquininha não deixa, a tela fica com o cartão e nada é esquecido.
+- **H305** (hipótese): o "Pagar com cartão" sem resposta e sem cobrança achada pela chave deixa a chave guardada por **60 s** (o
+  pedido pode chegar atrasado ao servidor e ir à maquininha). Nesse tempo, a tela não diz "nada foi cobrado" e pede para tentar
+  de novo. Passado o tempo, ele não chega mais. Vale só para o cartão: o Pix que chegasse tarde nunca teve o QR na tela.
+- **L6:** o aviso do Recomeçar sem conferir aparece em qualquer tela (o aviso de baixo). **L7:** depois de um cartão sem
+  confirmação no mesmo pedido, as telas dizem "Nada foi cobrado nesta tentativa".
+
+O que fica para o responsável: o "ok" nas H297 a H305 e a escolha do caminho da credencial (a H297 segue o caminho 2 até lá).

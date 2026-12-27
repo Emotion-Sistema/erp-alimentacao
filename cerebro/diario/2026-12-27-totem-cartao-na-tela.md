@@ -19,3 +19,6 @@
   (a senha aparece); "nada foi cobrado" só depois de perguntar à maquininha e nunca depois de um cartão sem confirmação; a chave
   repetida com outro total não devolve a cobrança velha (Pix e cartão; o Pix já tinha o defeito na main); o cartão recusado com Pix
   aberto. Mais 9 sabotagens, todas vermelhas. O servidor imitado das telas ganhou as rotas do cartão.
+- Re-revisão do PR 660 (B2 resto, B4, L6, L7), corrigida no mesmo PR: o cartão perdido sem confirmação nunca vira "nada
+  cobrado"; o Recomeçar espera o Pagar a caminho; a chave do cartão perdido fica 60 s (H305); aviso do Recomeçar em qualquer
+  tela; "nesta tentativa". Juntei a main com os PRs 662, 664, 665, 666 e 667 (conflitos na fonte, no servidor imitado e na 0066).
