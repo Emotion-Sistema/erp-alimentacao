@@ -10,7 +10,7 @@
  *  - o papel do totem não lê os pedidos: só a função estreita, que devolve pares de ids (sem contagem); a gestão, o worker e a
  *    loja não executam a função; token desconhecido ou revogado não recebe nada.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
@@ -33,6 +33,8 @@ import {
   type Ator,
   type TotemNoServidor,
 } from "../src/index";
+import * as rotaDoCombina from "../../../apps/totem/servidor/rotas-combina";
+import { turnosDoDiaTodo } from "../src/semente";
 import { abrirBancoSoDoTeste, atorDoCargo, bancoDeTeste, zerarJanelaDoTotem } from "./apoio";
 
 let compartilhado: Banco;
@@ -44,6 +46,8 @@ let atendente: Ator;
 /** "Acabou" e "voltou" são da produção (producao.sensivel). */
 let cozinheira: Ator;
 let totem: TotemNoServidor;
+/** O token do totem da unidade A (o do cookie), para as chamadas pela rota. */
+let tokenA: string;
 const p: Record<string, number> = {};
 const cat: Record<string, number> = {};
 
@@ -134,6 +138,7 @@ beforeAll(async () => {
   const c = await cadastrarTotem(db, gerente, { nome: "Totem do Combina" });
   const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: "10.93.0.1" });
   totem = { ...r.totem, tokenResumo: hashToken(r.token) };
+  tokenA = r.token;
 }, 240_000);
 afterAll(async () => {
   await totemDb?.destroy();
@@ -268,3 +273,115 @@ describe("o papel do totem não lê os pedidos (só a função estreita)", () =>
     expect((await maisPedidosJuntos(totemDb, hashToken(r.token))).size).toBe(0);
   });
 });
+
+/** A rota do "Combina com" (apps/totem/servidor/rotas-combina.ts) com o cookie deste token, no banco deste arquivo. */
+async function pelaRota(token: string, produto: number): Promise<{ status: number; ids: number[] | null }> {
+  const r = await rotaDoCombina.combina(new Request(`http://totem.local/api/totem/combina/${produto}`, { headers: { host: "totem.local", cookie: `__Host-erp_totem=${token}` } }), String(produto));
+  return { status: r.status, ids: r.status === 200 ? ((await r.json()) as { ids: number[] }).ids : null };
+}
+
+/** Só no banco deste arquivo: um pedido enviado à cozinha gravado direto (gatilhos desligados), numa unidade qualquer. */
+async function pedidoDireto(unidade: number, produtos: number[]) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    const pedidoId = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${unidade}, 'balcao', 'loja', ${atendente.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+    const rodadaId = (
+      await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por, enviada_por, enviada_em)
+        VALUES (${pedidoId}, 1, 'enviada', ${atendente.usuarioId}, ${atendente.usuarioId}, now()) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    for (const produtoId of produtos)
+      await sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por) VALUES (${rodadaId}, ${produtoId}, 1, ${atendente.usuarioId})`.execute(trx);
+  });
+}
+
+describe("cada unidade com os seus pedidos (revisão do PR 646, B1, e a memória vazia de 15 s, L3)", () => {
+  let unidadeB = 0;
+  let tokenB = "";
+  const ambiente = { ...process.env };
+
+  beforeAll(async () => {
+    delete process.env.ERP_TOTEM_UNIDADE;
+    rotaDoCombina.usarBancoDoCombina(() => totemDb);
+    // A unidade B, aberta o dia todo e com turnos o dia todo; os produtos são os mesmos (o cadastro é da empresa).
+    unidadeB = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja B do Combina' FROM unidade WHERE id = ${totem.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    // O horário da unidade nova nasce com ela (a semana padrão); aqui, aberta o dia todo, como a A.
+    await sql`UPDATE horario_unidade SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00' WHERE unidade_id = ${unidadeB}`.execute(db);
+    await turnosDoDiaTodo(db, unidadeB);
+    // O totem da unidade B: cadastrado pelo gerente trabalhando nela (só neste banco).
+    await sql`UPDATE usuario_perfil SET unidade_id = ${unidadeB} WHERE usuario_id = ${gerente.usuarioId}`.execute(db);
+    try {
+      const naB = await atorDoCargo(db, "gerente_geral");
+      await zerarJanelaDoTotem(db);
+      const c = await cadastrarTotem(db, naB, { nome: "Totem da loja B do Combina" });
+      const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: "10.93.0.3" });
+      expect(r.totem.unidadeId).toBe(unidadeB);
+      tokenB = r.token;
+    } finally {
+      await sql`UPDATE usuario_perfil SET unidade_id = ${totem.unidadeId} WHERE usuario_id = ${gerente.usuarioId}`.execute(db);
+    }
+  }, 120_000);
+  afterAll(() => {
+    process.env = ambiente;
+  });
+
+  it("pela rota, os dois totens um logo depois do outro: cada um com a sua unidade; a vazia fica guardada só 15 s; o banco não mistura", async () => {
+    const base = Date.now();
+    let mais = 0;
+    const relogio = vi.spyOn(Date, "now").mockImplementation(() => base + mais);
+    try {
+      // A unidade A (com histórico) e, logo depois, a B (ainda sem nenhum pedido): a B não recebe os pares da A.
+      expect(await pelaRota(tokenA, p.burger!)).toEqual({ status: 200, ids: [p.batata!, p.onion!, p.refri!] });
+      expect(await pelaRota(tokenB, p.burger!)).toEqual({ status: 200, ids: [p.batata!, p.cafe!, p.agua!] });
+      // Os primeiros pedidos da B (o burger com a salada, que na A nunca contou).
+      for (let i = 0; i < 3; i++) await pedidoDireto(unidadeB, [p.burger!, p.salada!]);
+      // Ainda dentro dos 15 s, a leitura vazia da B vale; depois deles, os pedidos da B já contam (não 10 minutos).
+      mais = rotaDoCombina.VAZIO_VALE_MS - 1_000;
+      expect((await pelaRota(tokenB, p.burger!)).ids).toEqual([p.batata!, p.cafe!, p.agua!]);
+      mais = rotaDoCombina.VAZIO_VALE_MS + 1_000;
+      expect((await pelaRota(tokenB, p.burger!)).ids).toEqual([p.salada!, p.batata!, p.agua!]);
+      // E a A continua com os dela (a memória é por unidade).
+      expect((await pelaRota(tokenA, p.burger!)).ids).toEqual([p.batata!, p.onion!, p.refri!]);
+    } finally {
+      relogio.mockRestore();
+    }
+    // Direto na função do banco: a B só com os pares da B; a A sem a salada.
+    const daB = await maisPedidosJuntos(totemDb, hashToken(tokenB));
+    expect(Object.fromEntries(daB)).toEqual({ [p.burger!]: [p.salada!], [p.salada!]: [p.burger!] });
+    expect((await maisPedidosJuntos(totemDb, totem.tokenResumo)).get(p.burger!)).not.toContain(p.salada!);
+  });
+
+  // 403, como em todas as rotas do totem (rotas.teste.ts: "de outra unidade: 403 em todas"); o revogado é 401.
+  it("o servidor do totem de uma unidade (ERP_TOTEM_UNIDADE) recusa o totem da outra: 403, sem sugestões", async () => {
+    process.env.ERP_TOTEM_UNIDADE = String(totem.unidadeId);
+    try {
+      expect(await pelaRota(tokenB, p.burger!)).toEqual({ status: 403, ids: null });
+      expect((await pelaRota(tokenA, p.burger!)).status).toBe(200);
+    } finally {
+      delete process.env.ERP_TOTEM_UNIDADE;
+    }
+  });
+});
+
+describe("o que está à venda renova a cada 15 s na rota (revisão do PR 646, L1)", () => {
+  it("o produto que acabou ainda aparece antes dos 15 s e some depois", async () => {
+    rotaDoCombina.usarBancoDoCombina(() => totemDb);
+    const base = Date.now();
+    let mais = 0;
+    const relogio = vi.spyOn(Date, "now").mockImplementation(() => base + mais);
+    await marcarVoltou(db, cozinheira, { produtoId: p.acaba! });
+    let acabou = false;
+    try {
+      expect((await pelaRota(tokenA, p.burger!)).ids).toEqual([p.acaba!, p.batata!, p.refri!]);
+      await marcarAcabou(db, cozinheira, { produtoId: p.acaba! });
+      acabou = true;
+      mais = rotaDoCombina.A_VENDA_VALE_MS - 1_000;
+      expect((await pelaRota(tokenA, p.burger!)).ids).toEqual([p.acaba!, p.batata!, p.refri!]);
+      mais = rotaDoCombina.A_VENDA_VALE_MS + 1_000;
+      expect((await pelaRota(tokenA, p.burger!)).ids).toEqual([p.batata!, p.onion!, p.refri!]);
+    } finally {
+      relogio.mockRestore();
+      if (!acabou) await marcarAcabou(db, cozinheira, { produtoId: p.acaba! });
+    }
+  });
+});
+

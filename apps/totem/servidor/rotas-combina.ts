@@ -7,9 +7,9 @@
  *     pelo mesmo IP), em memória; passou, 429;
  *   - só GET, sem corpo: nada a conferir de origem;
  *   - a resposta leva só os ids das sugestões (nada de contagem nem dado de pedido), sem cache no caminho;
- *   - memórias (H282): os mais pedidos juntos por 10 minutos por unidade (a consulta lê 30 dias de pedidos; uma leitura a cada
- *     10 minutos por servidor) e o que está à venda por 15 s (o mesmo cardápio que o totem relê; um produto que acabou sai em até
- *     15 s, e a tela ainda tira o que não está à venda no cardápio dela).
+ *   - memórias (H282), sempre POR UNIDADE (a do totem do cookie): os mais pedidos juntos por 10 minutos (a consulta lê 30 dias
+ *     de pedidos; uma leitura a cada 10 minutos por servidor), o que está à venda por 15 s (o mesmo cardápio que o totem relê; um
+ *     produto que acabou sai em até 15 s, e a tela ainda tira o que não está à venda no cardápio dela) e a leitura vazia só 15 s.
  * O banco é o do papel `erp_totem` (o mesmo das outras rotas do totem).
  */
 import { aVendaNoTotem, combinaComNoTotem, ErroDeRegra, exigirTotem, hashToken, maisPedidosJuntos, type ParaSugerir } from "@erp/dominio";
@@ -42,21 +42,35 @@ function permitir(rota: Rota, chave: string): boolean {
 /** H282: quanto tempo cada leitura vale guardada. */
 export const JUNTOS_VALEM_MS = 10 * 60_000;
 export const A_VENDA_VALE_MS = 15_000;
-type Guardado<T> = { em: number; valor: Promise<T> };
+/**
+ * Resposta vazia (unidade sem histórico ainda, ou a leitura que não achou nada) fica guardada só isto (revisão do PR 646, L3): os
+ * primeiros pedidos da unidade passam a contar logo, sem esperar os 10 minutos.
+ */
+export const VAZIO_VALE_MS = 15_000;
+type Guardado<T> = { em: number; valeMs: number; valor: Promise<T> };
 /** Por unidade (todos os totens da unidade veem o mesmo histórico e o mesmo cardápio). */
 const juntosPorUnidade = new Map<number, Guardado<Map<number, number[]>>>();
 const aVendaPorUnidade = new Map<number, Guardado<ParaSugerir[]>>();
 
-/** Lê ou reaproveita a leitura guardada (a em andamento também); leitura que falhou não fica guardada. */
-function guardado<T>(mapa: Map<number, Guardado<T>>, unidade: number, valeMs: number, ler: () => Promise<T>): Promise<T> {
+/**
+ * Lê ou reaproveita a leitura guardada da unidade (a em andamento também); leitura que falhou não fica guardada; leitura vazia
+ * (`vazio`) fica só VAZIO_VALE_MS.
+ */
+function guardado<T>(mapa: Map<number, Guardado<T>>, unidade: number, valeMs: number, ler: () => Promise<T>, vazio: (v: T) => boolean): Promise<T> {
   const agora = Date.now();
   const g = mapa.get(unidade);
-  if (g && agora - g.em < valeMs) return g.valor;
+  if (g && agora - g.em < g.valeMs) return g.valor;
   const valor = ler();
-  mapa.set(unidade, { em: agora, valor });
-  valor.catch(() => {
-    if (mapa.get(unidade)?.valor === valor) mapa.delete(unidade);
-  });
+  const novo: Guardado<T> = { em: agora, valeMs, valor };
+  mapa.set(unidade, novo);
+  valor.then(
+    (v) => {
+      if (vazio(v)) novo.valeMs = Math.min(valeMs, VAZIO_VALE_MS);
+    },
+    () => {
+      if (mapa.get(unidade) === novo) mapa.delete(unidade);
+    },
+  );
   return valor;
 }
 
@@ -91,8 +105,8 @@ export async function combina(req: Request, produto: string): Promise<Response> 
     if (!id) return json<CombinaNaResposta>({ ids: [], agora: agora() });
     const tokenResumo = hashToken(token!);
     const [aVenda, juntos] = await Promise.all([
-      guardado(aVendaPorUnidade, totem.unidadeId, A_VENDA_VALE_MS, () => aVendaNoTotem(db, totem.unidadeId)),
-      guardado(juntosPorUnidade, totem.unidadeId, JUNTOS_VALEM_MS, () => maisPedidosJuntos(db, tokenResumo)),
+      guardado(aVendaPorUnidade, totem.unidadeId, A_VENDA_VALE_MS, () => aVendaNoTotem(db, totem.unidadeId), (v) => v.length === 0),
+      guardado(juntosPorUnidade, totem.unidadeId, JUNTOS_VALEM_MS, () => maisPedidosJuntos(db, tokenResumo), (v) => v.size === 0),
     ]);
     const ids = await combinaComNoTotem(db, { unidadeId: totem.unidadeId, tokenResumo }, id, { aVenda, juntos });
     return json<CombinaNaResposta>({ ids, agora: agora() });

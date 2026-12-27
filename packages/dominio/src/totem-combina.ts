@@ -12,10 +12,9 @@
  * A resposta leva só ids (a tela acha o nome no cardápio que já tem): nada de dado pessoal nem de contagem.
  */
 import { sql, type Banco } from "@erp/banco";
-import { cardapioDaUnidade } from "./cardapio";
 import { vendavel } from "./cardapio-comum";
 import { sugestoesSemSobremesa } from "./sugestoes-comum";
-import { vendemNoTotem } from "./totem-pedido";
+import { itensDoTotem } from "./totem-pedido";
 
 /** H31: no máximo 3 sugestões no "Combina com". */
 export const SUGESTOES_NO_COMBINA = 3;
@@ -80,13 +79,12 @@ export async function maisPedidosJuntos(db: Banco, tokenResumo: string): Promise
 }
 
 /**
- * O que está à venda agora no totem (RC-09): o cardápio da loja na unidade (preço, horário e disponibilidade do canal loja, o
- * mesmo do cardápio do totem), só os marcados "vende no totem" e só o que pode lançar agora.
+ * O que está à venda agora no totem (RC-09): a MESMA regra do cardápio do totem (`itensDoTotem`, a regra única; com a regra das 3
+ * quando ela entrar) e só o que pode lançar agora.
  */
 export async function aVendaNoTotem(db: Banco, unidadeId: number): Promise<ParaSugerir[]> {
-  const todos = await cardapioDaUnidade(db, unidadeId, "loja");
-  const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
-  return todos.filter((i) => marcados.has(i.id) && vendavel(i.situacao)).map((i) => ({ id: i.id, precoCentavos: i.precoCentavos, categoria: i.categoria }));
+  const itens = await itensDoTotem(db, unidadeId);
+  return itens.filter((i) => vendavel(i.situacao)).map((i) => ({ id: i.id, precoCentavos: i.precoCentavos, categoria: i.categoria }));
 }
 
 /**
