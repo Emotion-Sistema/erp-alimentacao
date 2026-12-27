@@ -639,6 +639,10 @@ async function fusoParaMarcar(segundosLocais: number, oeste: boolean): Promise<s
   // Quanto somar ao UTC para o relógio da loja marcar `segundosLocais` agora: a oeste (negativo) ou a leste (positivo).
   let k = Math.round((((segundosLocais - s) % 86400) + 86400) % 86400);
   if (oeste) k -= 86400;
+  // A leste, o relógio da loja marca o dia SEGUINTE ao do UTC (um dia que ninguém usou). Logo depois da meia-noite do UTC (antes
+  // de `segundosLocais`), a conta acima daria o MESMO dia do UTC, já usado por outros testes: mais um dia (o PostgreSQL aceita
+  // a diferença de 24 h ou mais no fuso POSIX). Achado pelo CI que rodou às 00h11 do UTC (PR 633).
+  else if (s + k < 86400) k += 86400;
   const p = Math.abs(k);
   const dois = (x: number) => String(x).padStart(2, "0");
   return `TBB${k > 0 ? "-" : "+"}${dois(Math.floor(p / 3600))}:${dois(Math.floor((p % 3600) / 60))}:${dois(p % 60)}`;
