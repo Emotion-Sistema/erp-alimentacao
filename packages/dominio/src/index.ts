@@ -78,6 +78,7 @@ export * from "./totem-cartao";
 export * from "./totem-maquininha-comum";
 export * from "./totem-maquininha";
 export * from "./totem-conta";
+export * from "./totem-chamado";
 export * from "./funcionario-desconto";
 export * from "./loja-pagamento";
 export * from "./loja-acompanhar";
