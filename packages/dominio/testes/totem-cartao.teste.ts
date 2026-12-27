@@ -48,6 +48,8 @@ import {
   ProvedorCartaoSimulado,
   tratarAvisoCartaoPresencial,
   tratarAvisoPix,
+  maquininhasDosTotens,
+  MAQUININHA_INVALIDA,
   type Ator,
   type CartaoNoPagarDoTotem,
   type ProvedorCartaoPresencial,
@@ -100,7 +102,8 @@ async function novoTotem(): Promise<TotemNoServidor> {
   const r = await parearTotem(totemDb, { codigo: c.codigo }, { ip: ip() });
   return { ...r.totem, tokenResumo: hashToken(r.token) };
 }
-const novoTerminal = () => `POINT-${sufixo}-${++n}`;
+/** Um terminal no formato do Mercado Pago Point (H291): o tipo, dois sublinhados e o número de série. */
+const novoTerminal = () => `PAX_A910__SN${sufixo.toUpperCase()}${++n}`;
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -771,5 +774,49 @@ describe("revisão do PR 633", () => {
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
     // A maquininha é liberada pelo worker (o pedido ainda não estava encerrado: o worker resolve pela consulta).
     await conferirCartoesDoTotem(worker, cartaoDoWorker, AGORA);
+  });
+});
+
+describe("a maquininha de cada totem pela gestão (Totem T5-2b, H291 a H295)", () => {
+  it("o número do Mercado Pago Point (TIPO__SERIAL): minúsculas e espaços aceitos; outro formato recusado, nada gravado", async () => {
+    const outro = await novoTotem();
+    for (const errado of ["POINT-123", "NEWLAND_N950_N950NCB1", "__N950NCB1", "NEWLAND_N950__", "NEWLAND N950__N950", "NEWLAND_N950__N950-NCB", `A__${"B".repeat(70)}`, ""])
+      expect((await erroDe(ligarMaquininhaAoTotem(app, gerente, maquininha.nome, { totemId: outro.id, terminal: errado }))).message, errado).toBe(MAQUININHA_INVALIDA);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM totem_terminal WHERE totem_id = ${outro.id}`.execute(db)).rows[0]!.n).toBe(0);
+    const r = await ligarMaquininhaAoTotem(app, gerente, maquininha.nome, { totemId: outro.id, terminal: `  newland_n950__n950ncb${sufixo}  ` });
+    expect(r.terminal).toBe(`NEWLAND_N950__N950NCB${sufixo.toUpperCase()}`);
+    // Sem o cartão ligado no servidor (sem provedor), ligar é recusado.
+    expect((await erroDe(ligarMaquininhaAoTotem(app, gerente, null, { totemId: outro.id, terminal: novoTerminal() }))).message).toBe(CARTAO_DO_TOTEM_INDISPONIVEL);
+  });
+
+  it("a lista da gestão: a maquininha de cada totem pareado, com o histórico (quem ligou, quem desligou e quando); só quem gerencia os totens", async () => {
+    const outro = await novoTotem();
+    const primeira = novoTerminal();
+    const segunda = novoTerminal();
+    await ligarMaquininhaAoTotem(app, gerente, maquininha.nome, { totemId: outro.id, terminal: primeira });
+    // Trocar desliga a anterior (a mesma transação), com o autor.
+    await ligarMaquininhaAoTotem(app, gerente, maquininha.nome, { totemId: outro.id, terminal: segunda });
+    const lista = await maquininhasDosTotens(app, gerente, maquininha.nome);
+    expect(lista.cartaoLigado).toBe(true);
+    const deste = lista.totens.find((t) => t.totemId === outro.id)!;
+    expect(deste.agora).toMatchObject({ terminal: segunda, desligadaEm: null, ligadaPor: expect.any(String) });
+    expect(deste.historico.map((l) => [l.terminal, l.desligadaEm === null])).toEqual([
+      [segunda, true],
+      [primeira, false],
+    ]);
+    expect(deste.historico[1]).toMatchObject({ desligadaPor: expect.any(String), desligadaEm: expect.any(String) });
+    // O totem do beforeEach também aparece, com a maquininha dele.
+    expect(lista.totens.find((t) => t.totemId === totem.id)?.agora?.terminal).toBe(terminal);
+    await desligarMaquininhaDoTotem(app, gerente, { totemId: outro.id });
+    const depois = (await maquininhasDosTotens(app, gerente, null)).totens.find((t) => t.totemId === outro.id)!;
+    expect(depois.agora).toBeNull();
+    expect(depois.historico).toHaveLength(2);
+    expect((await maquininhasDosTotens(app, gerente, null)).cartaoLigado).toBe(false);
+    // Desligar de novo não faz nada; quem não gerencia os totens (H35) é recusado em tudo.
+    expect(await desligarMaquininhaDoTotem(app, gerente, { totemId: outro.id })).toEqual({ desligada: false });
+    await expect(maquininhasDosTotens(app, atendente, maquininha.nome)).rejects.toThrow();
+    await expect(desligarMaquininhaDoTotem(app, atendente, { totemId: totem.id })).rejects.toThrow();
+    // Nada se apaga (RC-17).
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM totem_terminal WHERE totem_id = ${outro.id}`.execute(db)).rows[0]!.n).toBe(2);
   });
 });

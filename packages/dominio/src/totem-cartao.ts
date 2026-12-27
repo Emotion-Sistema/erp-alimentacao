@@ -47,6 +47,7 @@ import { sorteioDoSimulador } from "./simulador-devolucao";
 import { pagarNoTotemPelo, situacaoNoTotem, type CartaoNoPagarDoTotem, type TotemNoServidor } from "./totem-pedido";
 import type { PrevisaoNoTotem } from "./totem-pedido-comum";
 import { validar } from "./validar";
+import { MAQUININHA_INVALIDA, maquininhaNormalizada, maquininhaValida, type LigacaoDaMaquininha, type MaquininhasDosTotens } from "./totem-maquininha-comum";
 
 // ---------------------------------------------------------------- regras e textos
 
@@ -653,14 +654,19 @@ const esquemaLigar = z
   .object(
     {
       totemId: z.number({ error: "Totem inválido." }).int("Totem inválido.").positive("Totem inválido.").max(2_147_483_647, "Totem inválido."),
-      terminal: z.string({ error: "Maquininha inválida." }).regex(/^[A-Za-z0-9_-]{1,64}$/, "Identificador da maquininha inválido (letras, números, - e _)."),
+      // H291: o identificador do Mercado Pago Point (TIPO__SERIAL), em maiúsculas.
+      terminal: z
+        .string({ error: MAQUININHA_INVALIDA })
+        .max(200, MAQUININHA_INVALIDA)
+        .transform(maquininhaNormalizada)
+        .refine(maquininhaValida, MAQUININHA_INVALIDA),
     },
     { error: "Dados inválidos." },
   )
   .strict();
 const esquemaDesligar = esquemaLigar.pick({ totemId: true });
 
-async function exigirGestorDoTotem(db: Banco, ator: Ator | null, totemId: number): Promise<Ator & { unidadeId: number }> {
+async function exigirGestorDoTotem(db: Banco, ator: Ator | null, totemId?: number): Promise<Ator & { unidadeId: number }> {
   const a = await exigir(db, ator, ACAO, { tipo: "totem", id: totemId });
   if (!a.sessaoId || a.estacaoId !== null) throw new ErroDeRegra("sem_permissao", "Cuide dos totens entrando com o seu usuário, no seu aparelho (não no tablet da cozinha).");
   if (a.unidadeId === null) throw new ErroDeRegra("dados_invalidos", "Seu usuário não tem unidade.");
@@ -718,3 +724,32 @@ export async function desligarMaquininhaDoTotem(db: Banco, ator: Ator | null, da
   });
 }
 
+/**
+ * A maquininha de cada totem pareado e não revogado da unidade de quem está logado (quem gerencia os totens, H35), com o
+ * histórico de cada ligação: quem ligou, quando, e quem desligou e quando (H293; nada se apaga). `provedorNome`: o provedor do
+ * cartão presencial deste servidor (nulo: o cartão não está ligado aqui; a tela não deixa ligar).
+ */
+export async function maquininhasDosTotens(db: Banco, ator: Ator | null, provedorNome: string | null): Promise<MaquininhasDosTotens> {
+  const a = await exigirGestorDoTotem(db, ator);
+  const totens = (
+    await sql<{ id: number; nome: string }>`SELECT id, nome FROM totem WHERE unidade_id = ${a.unidadeId} AND pareado_em IS NOT NULL AND revogado_em IS NULL ORDER BY nome, id`.execute(db)
+  ).rows;
+  const ligacoes = totens.length
+    ? (
+        await sql<{ id: number; totem_id: number; terminal: string; ligado_por: string; ligado_em: Date; desligado_por: string | null; desligado_em: Date | null }>`
+          SELECT x.id, x.totem_id, x.terminal, ul.nome AS ligado_por, x.ligado_em, ud.nome AS desligado_por, x.desligado_em
+          FROM totem_terminal x JOIN usuario ul ON ul.id = x.ligado_por LEFT JOIN usuario ud ON ud.id = x.desligado_por
+          WHERE x.totem_id = ANY(${totens.map((t) => t.id)}::int[]) ORDER BY x.ligado_em DESC, x.id DESC`.execute(db)
+      ).rows
+    : [];
+  const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
+  return {
+    cartaoLigado: provedorNome !== null,
+    totens: totens.map((t) => {
+      const historico: LigacaoDaMaquininha[] = ligacoes
+        .filter((l) => l.totem_id === t.id)
+        .map((l) => ({ id: l.id, terminal: l.terminal, ligadaPor: l.ligado_por, ligadaEm: iso(l.ligado_em)!, desligadaPor: l.desligado_por, desligadaEm: iso(l.desligado_em) }));
+      return { totemId: t.id, totemNome: t.nome, agora: historico.find((l) => l.desligadaEm === null) ?? null, historico };
+    }),
+  };
+}

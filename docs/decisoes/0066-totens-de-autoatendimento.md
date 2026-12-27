@@ -1143,3 +1143,24 @@ Revisão do PR 633 (26/12/2026), com as correções feitas no mesmo PR:
 - **L6:** o teste da 0149 confere a versão da volta pela lista das migrações aplicadas.
 - **L7:** as regras CHECK novas entram com NOT VALID e são conferidas logo depois, com VALIDATE.
 - **L8:** no cartão, o texto do limite de pedidos abertos por totem não fala em Pix.
+
+## Adendo (27/12/2026): PR T5-2b, ligar a maquininha de cada totem pela gestão (H291 a H295, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-maquininha-gestao`, sem migração (as tabelas são as da 0161). Em **Configurações → Totens**, logo
+abaixo dos totens, entrou o bloco **"Maquininhas dos totens"**: para cada totem pareado, a maquininha ligada agora, quem ligou e quando,
+"Ligar maquininha" / "Trocar maquininha" (uma gaveta com o número), "Desligar" (pergunta antes) e o histórico de todas as ligações, com
+quem ligou, quem desligou e quando (nada se apaga). Rotas novas na gestão, em `rotas/aparelhos.ts`: `GET /api/totens/maquininhas`,
+`POST /api/totens/[id]/maquininha` e `POST /api/totens/[id]/maquininha/desligar`. Nada muda no totem (a tela do cartão é o T5-2c).
+
+Hipóteses (para o "ok" do responsável):
+- **H291** O número da maquininha é o identificador do terminal no **Mercado Pago Point**: o tipo do aparelho, dois sublinhados e o
+  número de série (ex.: `NEWLAND_N950__N950NCB123456789`; `docs/integracoes/mercado-pago-point-perguntas.md`). A gestão aceita
+  minúsculas e espaços nas pontas e guarda em maiúsculas; qualquer outro formato é recusado, com o exemplo. Se um dia vier outra
+  adquirente, a regra do formato muda junto com o adaptador dela.
+- **H292** Quem liga, troca e desliga a maquininha é **quem já gerencia os totens** (`totens.gerenciar`, H35: sócios, administrador e
+  programador), na própria unidade. Nenhuma ação nova.
+- **H293** O histórico mostra **todas** as ligações de cada totem, a mais recente primeiro, com quem ligou, quem desligou e quando.
+  Ligar outra maquininha desliga a anterior na mesma hora (as duas ficam no histórico).
+- **H294** Uma maquininha fica ligada a **um totem por vez**: ligar a mesma em outro totem é recusado ("já está ligada a outro totem.
+  Desligue lá primeiro"). Desligar (ou trocar) com um pagamento esperando nela é recusado.
+- **H295** Sem o pagamento com cartão ligado no servidor (sem `ERP_CARTAO_PRESENCIAL_PROVEDOR`), a seção mostra o histórico, mas
+  **não deixa ligar** e diz o porquê. O provedor é sempre o do servidor, nunca o que a tela manda.

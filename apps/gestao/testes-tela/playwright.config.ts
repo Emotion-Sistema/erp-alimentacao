@@ -110,6 +110,8 @@ export default defineConfig({
         ERP_PIX_PROVEDOR: "simulador",
         // Cartão da loja online (E27 parte 2, decisão 0058): o provedor de simulação.
         ERP_CARTAO_PROVEDOR: "simulador",
+        // A maquininha do totem (decisão 0066, Totem T5-2b): o simulador do cartão presencial, para ligar a maquininha na gestão.
+        ERP_CARTAO_PRESENCIAL_PROVEDOR: "simulador",
         // Núcleo fiscal (decisão 0048): o emissor de simulação, também só como na homologação.
         ERP_FISCAL_PROVEDOR: "simulador",
         // Aviso no celular do motoboy (E29 parte 4): só a chave pública, como na homologação (a privada fica com o teste).
