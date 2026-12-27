@@ -41,6 +41,7 @@ import {
   salvarProduto,
   salvarTipoDeProducao,
   pagarNoTotemPelo,
+  ultimaCobrancaDoTotem,
   situacaoDoCartaoNoTotem,
   TerminalOcupado,
   TOTEM_COM_PAGAMENTO_ABERTO,
@@ -242,6 +243,17 @@ describe("o fluxo inteiro (H85, H86; RC-01)", () => {
       { forma: "credito", sessao_id: null, por: null },
     ]);
     expect(await situacaoDoCartaoNoTotem(totemDb, totem, cob.cobrancaId)).toMatchObject({ estado: "pago", pedidoId: x.pedido, senha: expect.any(String) });
+  });
+
+  it("a última cobrança do totem (PR 645, H275): a do cartão presencial não volta (a tela do cartão é da T5-2c); a do Pix, sim", async () => {
+    const b = await base("10");
+    const cob = await pagarCartao(corpo(b.prato, 1));
+    expect(cob).toMatchObject({ situacao: { estado: "na_maquininha" } });
+    expect(await ultimaCobrancaDoTotem(totemDb, totem)).toEqual({ cobrancaId: null, modo: null, venceEm: null });
+    // Num totem sem maquininha, o Pix aberto volta (a regra de sempre).
+    const outro = await novoTotem();
+    const pix = await pagarNoTotem(totemDb, outro, corpo(b.prato, 1), pixDoTotem);
+    expect(await ultimaCobrancaDoTotem(totemDb, outro)).toMatchObject({ cobrancaId: pix.cobrancaId, modo: "aqui" });
   });
 
   it("toque duplo (em sequência e ao mesmo tempo): a mesma cobrança, que continua na maquininha (o Pagar repetido não cancela a própria)", async () => {

@@ -23,6 +23,7 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `POST /api/totem/pagar` | Grava o pedido aguardando o Pix (reserva) e gera o Pix de 15 min, com o QR pronto |
 | `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma). `?qr=1`: com o QR, para o totem que reiniciou |
 | `POST /api/totem/pagamento/procurar` | `{ "chave": "totem-..." }`: a cobrança do "Pagar" cuja resposta se perdeu (para cancelar) |
+| `GET /api/totem/ultima` | A última cobrança DESTE totem (aberta, ou paga/devolvida há até 30 min): o aparelho que abriu com o armazenamento apagado retoma o Pix ou a senha (`rotas-ultima-cobranca.ts`; H275) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
 | `POST /api/totem/batimento` | O "estou vivo" a cada 30 s (`servidor/rotas-batimento.ts`, limites por IP e por totem lá; H205 a H209 da 0066). Responde só `{ proximaEmSegundos, agora }` |
 | `POST /api/totem/chamar` | `{ "tela": "pix" }`: "Chamar atendente" (H25). Arquivo próprio `servidor/rotas-chamado.ts` (com os limites dele; regra em `totem-chamado.ts`). Responde `{ situacao: "chamado" \| "ja_chamado", chamadoEm }` |

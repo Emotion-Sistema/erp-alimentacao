@@ -45,6 +45,8 @@ const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
   "rotas-combina.ts": { rotas: ["combina"], porta: "exigirTotem(" },
   // Repetir o último pedido (PR T3b parte 2c). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco).
   "rotas-repetir.ts": { rotas: ["contaRepetir"], porta: "exigirTotem(" },
+  // A última cobrança do totem (item 1 da lista T3a, H275). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco).
+  "rotas-ultima-cobranca.ts": { rotas: ["ultimaCobranca"], porta: "exigirTotem(" },
   "rotas-vitrine.ts": { rotas: ["foto"], porta: "exigirTotem(" },
 };
 /**
