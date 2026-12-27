@@ -1,7 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { horaDaqui, reais } from "../app/comum";
+import * as tempos from "../app/partes/tempos";
 
 const APP = join(import.meta.dirname, "..");
 
@@ -64,6 +66,42 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
   });
   it("telas e fonte não importam banco nem domínio", () => {
     expect(codigo.filter((f) => /@erp\/(banco|dominio)|from "pg"/.test(readFileSync(f, "utf8")))).toEqual([]);
+  });
+  it("do servidor do totem, a fonte só lê o formato das respostas, e só os tipos: nada dele vai para o navegador", () => {
+    const montar = (texto: string) => ts.transpileModule(texto, { compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve, verbatimModuleSyntax: true, removeComments: true } }).outputText;
+    /** O que o arquivo importa do servidor do totem, pelo caminho a partir da pasta do app. */
+    const doServidor = (f: string, texto: string) =>
+      ts.preProcessFile(texto, true, true).importedFiles.flatMap(({ fileName }) => (fileName.startsWith(".") ? [relative(APP, join(dirname(f), fileName))] : [])).filter((c) => c.split(sep)[0] === "servidor");
+    const lidos = codigo.flatMap((f) => doServidor(f, readFileSync(f, "utf8")));
+    expect(new Set(lidos)).toEqual(new Set([join("servidor", "formato")]));
+    expect(codigo.filter((f) => doServidor(f, montar(readFileSync(f, "utf8"))).length)).toEqual([]);
+    // O arquivo do formato, montado, fica vazio: só tem tipos.
+    expect(montar(readFileSync(join(APP, "servidor", "formato.ts"), "utf8")).trim()).toBe("export {};");
+  });
+  it("uma porta só para cobrar: um lugar da tela pede a cobrança, e um da fonte, depois de passar pela regra única", () => {
+    const vezes = (r: RegExp) => codigo.flatMap((f) => [...readFileSync(f, "utf8").matchAll(r)].map(() => relative(APP, f)));
+    expect(vezes(/\bfonte\.pagarComPix\(/g)).toEqual([join("app", "partes", "pix.ts")]);
+    expect(vezes(/["'`](?:\/api\/totem\/)?pagar["'`]\s*,/g).filter((f) => f !== join("app", "partes", "pix.ts"))).toEqual([join("fonte", "servidor.ts")]);
+    expect(readFileSync(join(APP, "fonte", "servidor.ts"), "utf8")).toMatch(/await passarPelaPorta\(t\);[^]{0,300}chamar<CobrancaNaResposta>\("pagar"/);
+  });
+  it("os relógios da tela, em milissegundos, são os combinados", () => {
+    expect({ ...tempos, SEM_INATIVIDADE: [...tempos.SEM_INATIVIDADE].sort(), FIM_DO_PAGAMENTO: [...tempos.FIM_DO_PAGAMENTO].sort(), semRede: undefined }).toEqual({
+      AVISO_DE_INATIVIDADE_MS: 75_000, // e mais 15 s na janela: 90 s (H8)
+      VOLTA_AO_DESCANSO_MS: 20_000,
+      CONSULTA_DO_PAGAMENTO_MS: 2_000,
+      CONSULTA_DO_QR_MS: 2_000,
+      VIGIA_DA_CONTA_MS: 5_000,
+      VIGIA_DA_CONFIRMACAO_MS: 2_000,
+      RETOMAR_DE_NOVO_MS: [5_000, 10_000, 20_000, 30_000],
+      ESPERAR_A_DE_ANTES_MS: 5_000,
+      TENTAR_VOLTAR_MS: 15_000,
+      ATUALIZAR_O_DESCANSO_MS: 120_000,
+      REVISAR_DE_NOVO_MS: { muitosToques: 10_000, semResposta: 3_000 },
+      FALHAS_DA_REVISAO: 3,
+      SEM_INATIVIDADE: ["cancelado", "descanso", "pix", "pronto", "semrede"],
+      FIM_DO_PAGAMENTO: ["devolucao", "pronto"],
+      semRede: undefined,
+    });
   });
   it("as telas só falam com a fonte, nunca direto com a rede", () => {
     expect(telas.filter((f) => /\bfetch\(|XMLHttpRequest|WebSocket/.test(readFileSync(f, "utf8")))).toEqual([]);

@@ -1,7 +1,8 @@
 /**
  * As permissões do aplicativo (erp_app) e do worker (erp_worker) nas tabelas e nas funções, que o papeis.ts aplica a cada
  * implantação.
- * Ficam aqui para o teste aplicar exatamente as mesmas (packages/banco/testes/papeis-permissoes.teste.ts).
+ * Ficam aqui para os testes aplicarem exatamente as mesmas (por exemplo packages/dominio/testes/apoio.ts, bancoDoPapel e bancoDoTotem,
+ * e os testes de migração que importam PERMISSOES_DAS_TABELAS).
  */
 /**
  * As funções estreitas da 0133 (Portão 3, M1): a loja só chega aos dados pessoais da conta (nome, e-mail, telefone, endereço,
