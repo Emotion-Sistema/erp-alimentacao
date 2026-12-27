@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { PAINEL_PERGUNTA_A_CADA_SEGUNDOS } from "@erp/dominio/paineis-tv";
-import { TvDesligadaDoSistema } from "../fonte/painel";
+import { RespostaComErro, TvDesligadaDoSistema } from "../fonte/painel";
 import { criarFontePainelDoServidor, PAINEL_PERGUNTA_A_CADA_MS, parearATv } from "../fonte/painel-servidor";
 
 const LIDO = "2026-12-26T22:10:00.000Z";
@@ -53,10 +53,31 @@ describe("a fonte real da TV", () => {
     expect(pedidos[0]!.init).toMatchObject({ credentials: "same-origin", cache: "no-store" });
   });
 
+  it("a senha só com números, de 3 a 5 (o teto do dia no banco); a repetida (na mesma coluna ou nas duas) aparece uma vez só", async () => {
+    const c = (senha: unknown, modo = "levar") => ({ senha, prontoEm: null, modo, origem: "totem" });
+    const { buscar } = buscarQue(
+      resposta(200, {
+        preparando: [c("047"), c("99999"), c("12"), c("100000"), c("04a"), c(" 047"), c("047 "), c(47), c(""), c("<b>1</b>"), c("047"), c("050")],
+        prontos: [c("050"), c("051")],
+        lidoEm: LIDO,
+      }),
+    );
+    const f = await criarFontePainelDoServidor(buscar).filaDoPainel(1);
+    expect(f.preparando.map((s) => s.senha)).toEqual(["047", "99999", "050"]);
+    expect(f.prontos.map((s) => s.senha)).toEqual(["051"]);
+  });
+
   it("401 e 403: TV desligada do sistema; erro do servidor, resposta torta e sem rede: falha comum (sem conexão)", async () => {
     for (const status of [401, 403]) {
       const { buscar } = buscarQue(resposta(status, { erro: "nao_autenticado", mensagem: "Esta TV não está pareada." }));
       await expect(criarFontePainelDoServidor(buscar).filaDoPainel(1)).rejects.toBeInstanceOf(TvDesligadaDoSistema);
+    }
+    // O sistema respondeu com erro: o código vai junto (a tela trata o 429 à parte).
+    for (const status of [429, 409, 500, 503]) {
+      const { buscar } = buscarQue(resposta(status, { erro: "x", mensagem: "x" }));
+      const e = await criarFontePainelDoServidor(buscar).filaDoPainel(1).catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(RespostaComErro);
+      expect((e as RespostaComErro).status).toBe(status);
     }
     for (const r of [resposta(500, { erro: "interno", mensagem: "x" }), resposta(429, { erro: "bloqueado", mensagem: "x" }), resposta(200, { preparando: [] }), resposta(200, { preparando: [], prontos: [], lidoEm: "ontem" })]) {
       const { buscar } = buscarQue(r);

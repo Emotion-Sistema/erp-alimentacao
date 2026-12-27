@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ParearTv } from "./ParearTv";
+import "./parear-tv.css";
 
 export const metadata: Metadata = {
   title: "E-MOTION: parear esta TV",

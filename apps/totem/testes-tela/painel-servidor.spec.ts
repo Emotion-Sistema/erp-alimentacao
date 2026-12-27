@@ -27,7 +27,7 @@ class FilaImitada {
   ];
   prontos: Cartao[] = [{ senha: "045", prontoEm: new Date(Date.parse(QUANDO.noite) + 3 * 3_600_000 - 60_000).toISOString(), modo: "levar", origem: "app" }];
   semRede = false;
-  status: 200 | 401 | 403 = 200;
+  status = 200;
   perguntas = 0;
   pareamentos: unknown[] = [];
 
@@ -38,12 +38,14 @@ class FilaImitada {
     await this.page.route("**/api/painel/parear", (r) => this.parear(r));
     await this.page.clock.install({ time: new Date(QUANDO.noite) });
     await this.page.goto(caminho);
+    // O relógio da página para de andar sozinho: só o teste o avança (as esperas de 59 s e 60 s ficam exatas).
+    await this.page.clock.pauseAt((await this.page.evaluate(() => Date.now())) + 50);
   }
 
   private fila(r: Route) {
     this.perguntas++;
     if (this.semRede) return r.abort("internetdisconnected");
-    if (this.status !== 200) return r.fulfill({ status: this.status, json: { erro: this.status === 401 ? "nao_autenticado" : "sem_permissao", mensagem: "Esta TV é de outra unidade (tv 7, unidade 3)." } });
+    if (this.status !== 200) return r.fulfill({ status: this.status, json: { erro: this.status === 401 ? "nao_autenticado" : "erro", mensagem: "Esta TV é de outra unidade (tv 7, unidade 3)." } });
     return r.fulfill({ json: { preparando: this.preparando, prontos: this.prontos, lidoEm: new Date(this.agora).toISOString() } });
   }
 
@@ -62,6 +64,25 @@ class FilaImitada {
     this.prontos = [{ ...c, prontoEm: new Date(this.agora).toISOString() }, ...this.prontos];
   }
 }
+
+/**
+ * Avança o relógio e ESPERA a pergunta chegar ao servidor imitado (o `fastForward` dispara cada temporizador uma vez por salto,
+ * e a pergunta vai pela rede depois). Em seguida, dá tempo para a tela tratar a resposta e marcar a próxima.
+ */
+async function andarComPergunta(page: Page, s: FilaImitada, ms: number) {
+  const antes = s.perguntas;
+  await page.clock.fastForward(ms);
+  await expect.poll(() => s.perguntas, { message: `uma pergunta depois de ${ms} ms` }).toBe(antes + 1);
+  await page.waitForTimeout(200);
+}
+/** Avança o relógio e confere, de verdade (esperando a rede), que nenhuma pergunta saiu. */
+async function andarSemPergunta(page: Page, s: FilaImitada, ms: number) {
+  const antes = s.perguntas;
+  await page.clock.fastForward(ms);
+  await page.waitForTimeout(500);
+  expect(s.perguntas, `nenhuma pergunta em ${ms} ms`).toBe(antes);
+}
+const estado = (page: Page) => page.locator(".painel-tv").getAttribute("data-desligada");
 
 test("do servidor: Preparando e Pronto, sem dados de exemplo, a cada 5 s, com o relógio do servidor", async ({ page }) => {
   const s = new FilaImitada(page);
@@ -94,25 +115,57 @@ test("do servidor: Preparando e Pronto, sem dados de exemplo, a cada 5 s, com o 
   await expect(senha(preparando(page), "047")).toHaveCount(0);
 });
 
-test("sem rede: o aviso no topo com as senhas; depois de 2 minutos, TV desligada do sistema; volta sozinha", async ({ page }) => {
+test("sem rede (H6): o aviso no topo com as senhas; aos 110 s ainda não desliga; aos 125 s, TV desligada; volta sozinha", async ({ page }) => {
   const s = new FilaImitada(page);
   await s.abrir();
   await expect(senha(preparando(page), "047")).toBeVisible();
   s.semRede = true;
-  await page.clock.fastForward(5_000);
+  // A primeira pergunta sem resposta começa a conta.
+  await andarComPergunta(page, s, 5_000);
   await expect(page.getByRole("alert").filter({ hasText: "Sem conexão" })).toBeVisible();
   await expect(senha(preparando(page), "047")).toBeVisible();
+  // 110 s depois da primeira sem resposta: ainda o aviso, com as senhas (um limite de 10 s ou 30 s deixaria isto vermelho).
+  for (let i = 0; i < 22; i++) await andarComPergunta(page, s, 5_000);
   await expect(desligada(page)).toHaveCount(0);
-  // Passados 2 minutos sem resposta: nada de senha velha na tela.
-  for (let i = 0; i < 25; i++) await page.clock.fastForward(5_000);
+  await expect(senha(preparando(page), "047")).toBeVisible();
+  // 125 s: nada de senha velha na tela.
+  for (let i = 0; i < 3; i++) await andarComPergunta(page, s, 5_000);
   await expect(desligada(page)).toBeVisible();
   await expect(desligada(page)).toContainText("sem resposta do sistema");
   await expect(page.locator("[data-senha]")).toHaveCount(0);
-  // A rede volta: as senhas voltam sozinhas.
+  // A rede volta: as senhas voltam sozinhas (no ritmo de 5 s).
   s.semRede = false;
-  await page.clock.fastForward(5_000);
+  await andarComPergunta(page, s, 5_000);
   await expect(senha(preparando(page), "047")).toBeVisible();
   await expect(desligada(page)).toHaveCount(0);
+});
+
+test("os 2 minutos sem resposta (L3): acertar o relógio da TV no meio não desliga antes; o 401 zera a conta", async ({ page }) => {
+  const s = new FilaImitada(page);
+  await s.abrir();
+  await expect(senha(preparando(page), "047")).toBeVisible();
+  s.semRede = true;
+  await andarComPergunta(page, s, 5_000);
+  // O relógio da TV pula 3 horas (alguém acertou a hora): a conta é pelo relógio que só anda para a frente.
+  await page.clock.setSystemTime(new Date(Date.parse(QUANDO.noite) + 3 * 3_600_000));
+  await andarComPergunta(page, s, 5_000);
+  await expect(desligada(page)).toHaveCount(0);
+  await expect(senha(preparando(page), "047")).toBeVisible();
+  // 100 s sem resposta e, então, o 401: a TV desligada por não estar pareada, com a conta zerada.
+  for (let i = 0; i < 19; i++) await andarComPergunta(page, s, 5_000);
+  s.semRede = false;
+  s.status = 401;
+  await andarComPergunta(page, s, 5_000);
+  expect(await estado(page)).toBe("nao_pareada");
+  // Sem rede de novo: a conta recomeça na 1ª sem resposta depois do 401 (60 s). Aos 60 s e aos 120 s de conta (sem zerar, já
+  // seriam mais de 2 minutos na primeira), ainda "não pareada"; aos 120 s da nova conta, "sem resposta".
+  s.semRede = true;
+  await andarComPergunta(page, s, 60_000);
+  expect(await estado(page)).toBe("nao_pareada");
+  await andarComPergunta(page, s, 60_000);
+  expect(await estado(page)).toBe("nao_pareada");
+  await andarComPergunta(page, s, 60_000);
+  expect(await estado(page)).toBe("sem_sinal");
 });
 
 for (const status of [401, 403] as const) {
@@ -128,12 +181,82 @@ for (const status of [401, 403] as const) {
     await expect(page.locator("body")).not.toContainText("unidade 3");
     await expect(page.locator("body")).not.toContainText("tv 7");
     await expect(desligada(page).getByRole("link", { name: "Parear esta TV" })).toHaveAttribute("href", "/painel/parear?fonte=servidor");
-    // Desligada, pergunta só a cada minuto.
-    const antes = s.perguntas;
-    await page.clock.fastForward(30_000);
-    expect(s.perguntas).toBe(antes);
+    expect(await estado(page)).toBe("nao_pareada");
+    // Desligada (H7), pergunta só a cada minuto: em 59 s, nenhuma; aos 60 s, uma (e de novo).
+    for (let i = 0; i < 2; i++) {
+      await andarSemPergunta(page, s, 59_000);
+      await andarComPergunta(page, s, 1_000);
+    }
+    await expect(desligada(page)).toBeVisible();
   });
 }
+
+test("desligada (L4): 429, 409 e 5xx não a fazem voltar aos 5 s; continua a cada minuto até a fila responder", async ({ page }) => {
+  const s = new FilaImitada(page);
+  s.status = 401;
+  await s.abrir();
+  await expect(desligada(page)).toBeVisible();
+  // Cada erro: em 59 s nenhuma pergunta e, aos 60 s, uma (com o erro); a seguinte também só daqui a um minuto (não volta aos 5 s).
+  for (const status of [429, 409, 500, 503]) {
+    s.status = status;
+    await andarSemPergunta(page, s, 5_000);
+    await andarSemPergunta(page, s, 54_000);
+    await andarComPergunta(page, s, 1_000);
+    await expect(desligada(page), `com ${status}`).toBeVisible();
+    expect(await estado(page), `com ${status}`).toBe("nao_pareada");
+  }
+  // A fila responde: as senhas e o ritmo de 5 s voltam.
+  s.status = 200;
+  await andarSemPergunta(page, s, 5_000);
+  await andarSemPergunta(page, s, 54_000);
+  await andarComPergunta(page, s, 1_000);
+  await expect(senha(preparando(page), "047")).toBeVisible();
+  await andarComPergunta(page, s, 5_000);
+});
+
+test("429 não é \"sem resposta\" (L4): as senhas ficam, sem o aviso de conexão, e a TV não desliga com o tempo", async ({ page }) => {
+  const s = new FilaImitada(page);
+  await s.abrir();
+  await expect(senha(preparando(page), "047")).toBeVisible();
+  s.status = 429;
+  await andarComPergunta(page, s, 5_000);
+  // Muitas perguntas: espera um minuto, por 3 minutos.
+  for (let i = 0; i < 3; i++) {
+    await andarSemPergunta(page, s, 59_000);
+    await andarComPergunta(page, s, 1_000);
+  }
+  await expect(desligada(page)).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: "Sem conexão" })).toHaveCount(0);
+  await expect(senha(preparando(page), "047")).toBeVisible();
+  s.status = 200;
+  await andarSemPergunta(page, s, 59_000);
+  await andarComPergunta(page, s, 1_000);
+  await andarComPergunta(page, s, 5_000);
+});
+
+test("parear a TV na TV deitada (1920 x 1080, L6): duas colunas, letra grande, nada rola nem sai da tela", async ({ page }) => {
+  const s = new FilaImitada(page);
+  await s.abrir("/painel/parear?fonte=servidor");
+  await expect(page.getByRole("heading", { name: "Parear esta TV" })).toBeVisible();
+  const medidas = await page.evaluate(() => {
+    const caixa = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+    const logo = caixa(".parear__logo");
+    const form = caixa(".parear__form");
+    const campo = document.querySelector(".parear__campo input")!;
+    return {
+      rolaV: document.documentElement.scrollHeight > document.documentElement.clientHeight,
+      rolaH: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      ladoALado: logo.right <= form.left,
+      dentro: [logo, form].every((r) => r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth),
+      letraDoCampo: parseFloat(getComputedStyle(campo).fontSize),
+      letraDoTitulo: parseFloat(getComputedStyle(document.querySelector(".parear--tv .titulo")!).fontSize),
+    };
+  });
+  expect(medidas).toMatchObject({ rolaV: false, rolaH: false, ladoALado: true, dentro: true });
+  expect(medidas.letraDoCampo).toBeGreaterThanOrEqual(48);
+  expect(medidas.letraDoTitulo).toBeGreaterThanOrEqual(56);
+  await expect(page.getByRole("button", { name: "Parear" })).toBeInViewport();
+});
 
 test("parear a TV: o código errado mostra o motivo; o certo leva ao painel com as senhas", async ({ page }) => {
   const s = new FilaImitada(page);

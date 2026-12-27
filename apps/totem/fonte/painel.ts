@@ -115,6 +115,17 @@ export class TvDesligadaDoSistema extends Error {
   }
 }
 
+/**
+ * O sistema RESPONDEU, mas com erro (a fonte real): 429 (muitas perguntas), 409, 5xx... Não é "sem resposta": a tela não conta o
+ * tempo sem sinal por causa do 429, e a TV desligada continua no ritmo de desligada (revisão do PR 647, L4).
+ */
+export class RespostaComErro extends Error {
+  constructor(readonly status: number) {
+    super(`A fila respondeu ${status}.`);
+    this.name = "RespostaComErro";
+  }
+}
+
 export interface FonteDoPainel {
   /** Verdadeiro na implementação de exemplo (as telas mostram "Dados de exemplo"). */
   readonly ficticia: boolean;

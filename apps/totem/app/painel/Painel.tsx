@@ -19,7 +19,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { escolherFonteDoPainel } from "../../fonte";
-import { TvDesligadaDoSistema, type FilaDoPainel, type FonteDoPainel, type LugarNaLoja, type ModoDeComer, type OrigemDaSenha, type SenhaNoPainel } from "../../fonte/painel";
+import { RespostaComErro, TvDesligadaDoSistema, type FilaDoPainel, type FonteDoPainel, type LugarNaLoja, type ModoDeComer, type OrigemDaSenha, type SenhaNoPainel } from "../../fonte/painel";
 import { useEscala } from "../escala";
 import { Icone } from "../icones";
 import { ajustarColuna, MOLDES_DO_PREPARO, MOLDES_DO_PRONTO, type Molde, type NivelDoPreparo, type NivelDoPronto } from "./ajuste";
@@ -64,8 +64,13 @@ export function PainelDeRetirada() {
   const [semConexao, setSemConexao] = useState(false);
   const [desligada, setDesligada] = useState<"nao_pareada" | "sem_sinal" | null>(null);
   const [relogio, setRelogio] = useState<number | null>(null);
-  /** Desde quando a TV está sem resposta do sistema (nulo: respondeu na última vez). */
+  /**
+   * Desde quando a TV está sem resposta do sistema (nulo: respondeu na última vez), pelo relógio que só anda para a frente
+   * (`performance.now()`): acertar o relógio da TV no meio não encurta nem estica os 2 minutos (revisão do PR 647, L3).
+   */
   const semRespostaDesde = useRef<number | null>(null);
+  /** O mesmo `desligada`, para a leitura decidir o ritmo sem esperar a tela. */
+  const desligadaAgora = useRef<"nao_pareada" | "sem_sinal" | null>(null);
   const escala = useEscala(1920, 1080);
   const anterior = useRef<FilaDoPainel | null>(null);
   const som = useSomDaTV();
@@ -81,13 +86,23 @@ export function PainelDeRetirada() {
   const ler = useCallback(async (): Promise<number | null> => {
     if (!fonte) return null;
     const intervalo = fonte.lerACadaMs ?? LEITURA_DO_PAINEL_MS;
+    const desligar = (motivo: "nao_pareada" | "sem_sinal" | null) => {
+      desligadaAgora.current = motivo;
+      setDesligada(motivo);
+      // Desligada, nada das senhas fica na tela (nem para a próxima leitura animar).
+      if (motivo) {
+        anterior.current = null;
+        setFila(null);
+        setSemConexao(false);
+      }
+    };
     // A de exemplo usa o relógio deste aparelho; a real, o do servidor (abaixo, com a resposta).
     if (fonte.ficticia) setRelogio(Date.now());
     try {
       const f = await fonte.filaDoPainel(unidade);
       if (!fonte.ficticia) setRelogio(Date.parse(f.lidoEm));
       semRespostaDesde.current = null;
-      setDesligada(null);
+      desligar(null);
       const antes = anterior.current;
       // Só anima o que ficou pronto DEPOIS da primeira leitura (ao ligar a TV, nada entra mexendo).
       const jaProntas = new Set(antes?.prontos.map((s) => s.senha) ?? []);
@@ -98,24 +113,25 @@ export function PainelDeRetirada() {
       anterior.current = f;
       setFila(f);
       setSemConexao(false);
+      return intervalo;
     } catch (e) {
-      // Não pareada ou revogada: nada das senhas fica na tela.
+      // Não pareada, revogada ou de outra unidade: o sistema respondeu (zera a conta do "sem resposta").
       if (e instanceof TvDesligadaDoSistema) {
-        anterior.current = null;
-        setFila(null);
-        setSemConexao(false);
-        setDesligada("nao_pareada");
+        semRespostaDesde.current = null;
+        desligar("nao_pareada");
         return DESLIGADA_PERGUNTA_MS;
       }
-      setSemConexao(true);
-      const desde = (semRespostaDesde.current ??= Date.now());
-      if (!fonte.ficticia && Date.now() - desde >= SEM_SINAL_DESLIGA_MS) {
-        anterior.current = null;
-        setFila(null);
-        setDesligada("sem_sinal");
-      }
+      // Muitas perguntas (429): o sistema respondeu; não é "sem resposta" nem "sem conexão". Espera um minuto. Desligada por não
+      // estar pareada, qualquer resposta com erro (409, 5xx) também só a mantém como está, no ritmo de um minuto (L4).
+      if (e instanceof RespostaComErro && (e.status === 429 || desligadaAgora.current === "nao_pareada")) return DESLIGADA_PERGUNTA_MS;
+      // Sem rede, sem resposta ou erro do servidor (409, 5xx): conta o tempo sem receber a fila.
+      const agora = performance.now();
+      const desde = (semRespostaDesde.current ??= agora);
+      if (!fonte.ficticia && agora - desde >= SEM_SINAL_DESLIGA_MS) desligar("sem_sinal");
+      else if (!desligadaAgora.current) setSemConexao(true);
+      // A TV desligada por não estar pareada continua no ritmo dela (um minuto), seja qual for o erro (revisão do PR 647, L4).
+      return desligadaAgora.current === "nao_pareada" ? DESLIGADA_PERGUNTA_MS : intervalo;
     }
-    return intervalo;
   }, [fonte, unidade]);
 
   useLeituraPeriodica(fonte ? ler : null);

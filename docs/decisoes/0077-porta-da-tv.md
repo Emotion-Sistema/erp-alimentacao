@@ -147,7 +147,11 @@ Branch `feat/tv-ligada`. **Sem migração**: a porta (0157) já tinha tudo o que
   confere que os dois batem), a hora do servidor (`lidoEm`) no relógio do topo, e a tradução para as telas do painel sem nome
   e sem mesa (a fila não devolve nenhum dos dois). Cartão fora do formato fica de fora (não derruba a TV). Escolhida pela
   mesma regra de montagem do totem (`NEXT_PUBLIC_TOTEM_FONTE=servidor`, ou `?fonte=servidor` na montagem de exemplo). O PR
-  639 (`fonte/montagem.ts`) troca essa regra pela função dele; quem juntar por último leva a linha do painel para ela.
+  639 (`fonte/montagem.ts`) troca essa regra pela função dele; quem juntar por último leva a linha do painel para ela e
+  atualiza a H202 da 0066 (com a montagem da fonte do servidor, a homologação passa a ter a TV real, que mostra "TV desligada
+  do sistema" até ser pareada).
+- **A fila na TV:** senha só com números, de 3 a 5 (o teto do dia no banco); a repetida (na mesma coluna ou nas duas) aparece
+  uma vez só. A tela de parear tem o desenho da TV deitada (duas colunas, letra grande, nada rola).
 - **"TV desligada do sistema"** (sem dado interno: nem o nome da TV, nem a mensagem do servidor): a resposta 401 (não
   pareada, revogada, token inventado) e 403 (de outra unidade), e a falta de resposta do sistema por mais de 2 minutos. A
   tela tira as senhas (nada de senha velha) e mostra o link "Parear esta TV" (`/painel/parear`).
@@ -161,8 +165,11 @@ Branch `feat/tv-ligada`. **Sem migração**: a porta (0157) já tinha tudo o que
 ### Hipóteses (para o "ok" do responsável)
 - **H6** Sem resposta do sistema por **2 minutos**, a TV deixa de mostrar as senhas e diz "TV desligada do sistema" (antes
   disso, só o aviso "Sem conexão" no topo, com as senhas). Ela volta sozinha quando a conexão volta. Vale só na TV ligada ao
-  sistema (a de exemplo continua como era).
+  sistema (a de exemplo continua como era). Os 2 minutos contam pelo relógio que só anda para a frente (acertar a hora da TV
+  não muda a conta), e a conta zera quando o sistema responde, também com o 401 ou o 403. O 429 ("muitas perguntas") não é
+  "sem resposta": a TV mantém as senhas, sem o aviso, e pergunta de novo em um minuto.
 - **H7** A TV não pareada ou revogada pergunta de novo **a cada minuto** (e não a cada 5 s): não enche o registro de recusas.
+  Desligada assim, uma resposta com erro (429, 409, 5xx) não a faz voltar aos 5 s: só a fila respondida a liga de novo.
 - **H8** As TVs ficam em Configurações, na seção "Totens e TVs" (e não numa seção própria), porque são o mesmo tipo de
   aparelho da casa, no mesmo app, cuidado pelas mesmas pessoas (H1).
 - **H9** O "Acompanhe pelo celular" do app do totem continua o de exemplo: o de verdade é o link da loja (decisão 0076); o QR
