@@ -41,6 +41,10 @@ const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
   "rotas-batimento.ts": { rotas: ["batimento"], porta: "registrarBatimentoDoTotem(" },
   // "Chamar atendente" (PR A5, migração 0163). Sem o cookie do totem, o limite por IP (limitarSemTotem) vem antes da porta (não lê o banco).
   "rotas-chamado.ts": { rotas: ["chamar"], porta: "exigirTotem(" },
+  // O "Combina com" (A4). Sem o cookie do totem, o limite por IP (`limitarSemTotem`, o de rotas.ts) vem antes da porta e não lê o banco.
+  "rotas-combina.ts": { rotas: ["combina"], porta: "exigirTotem(" },
+  // Repetir o último pedido (PR T3b parte 2c). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco).
+  "rotas-repetir.ts": { rotas: ["contaRepetir"], porta: "exigirTotem(" },
   // A última cobrança do totem (item 1 da lista T3a, H275). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco).
   "rotas-ultima-cobranca.ts": { rotas: ["ultimaCobranca"], porta: "exigirTotem(" },
   "rotas-vitrine.ts": { rotas: ["foto"], porta: "exigirTotem(" },
@@ -124,7 +128,7 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
         // Só o que a exceção permite sai da conferência; o resto do que vem antes da porta continua conferido.
         const conferido = excecao?.permitidoAntes ? antes.replace(new RegExp(excecao.permitidoAntes.source, "g"), "") : antes;
         // O aparelho vem antes de qualquer leitura do corpo ou do banco (pegar a conexão, `banco()`, não lê nada).
-        expect(conferido, `${arquivo}: ${nome}`).not.toMatch(/corpoJson|\.execute\(|sql`|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem|fotosDoTotem|versoesDasFotos|fotoDoCardapioOnline|filaDaTv|parearTv/);
+        expect(conferido, `${arquivo}: ${nome}`).not.toMatch(/corpoJson|\.execute\(|sql`|NoTotem\(|cardapioDoTotem|acharCobrancaDoTotem|fotosDoTotem|versoesDasFotos|fotoDoCardapioOnline|filaDaTv|parearTv|maisPedidosJuntos|guardado\(/);
         // POST: a origem conferida antes da porta.
         if (/corpoJson/.test(corpo!)) expect(antes, `${arquivo}: ${nome} sem conferirOrigem antes da porta`).toContain("conferirOrigem(");
         const origem = corpo!.indexOf("conferirOrigem(");

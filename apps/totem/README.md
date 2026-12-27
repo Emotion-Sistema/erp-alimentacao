@@ -161,6 +161,15 @@ digita os 2 números; a tela pergunta `GET /api/totem/conta/confirmacao/<id>` a 
 valores) e nunca confia no `totem_id` que o servidor do totem diz para isso. Os pontos da troca saem uma vez no "Pagar" e voltam
 se o Pix vencer, falhar ou for cancelado.
 
+**Repetir o último pedido (parte 2c, migração 0160, H230 a H236)**: com a conta confirmada, o cardápio mostra no alto o cartão
+"Ana, repetir seu último pedido?". A rota fica em arquivo próprio (`servidor/rotas-repetir.ts`, com o próprio limite):
+`POST /api/totem/conta/repetir` com `{}` → `{ itens: [{ situacao: "entra", produtoId, nome, quantidade, escolha?, detalhe } |
+{ situacao: "nao_entra", nome, quantidade, aviso }] }`, pelo `ultimoPedidoNoTotem` (`packages/dominio/src/totem-repetir.ts`): o
+banco confere a conexão confirmada pelo token do aparelho e devolve só produto, quantidade e escolha do último pedido pago
+feito com a conta no app ou no totem (a comanda da mesa com o Clube não conta);
+o servidor confere o que está à venda agora (a mesma conferência do carrinho). Sem valor, observação, prêmio ou dado da conta. O
+que entra vai para o carrinho e passa pelo "Revisar" normal (o preço de hoje); a tela diz o que não entrou.
+
 ## Mesa no Comer aqui (H90 a H95, adendo de 26/12/2026 da 0066)
 Ao tocar "Comer aqui": **"Em qual mesa você está?"** (grade de números grandes e, no fim, **"Bancada"**, H97; um toque escolhe e
 segue). No fim do pedido, antes de pagar: **"Sua mesa: 12. Está certo?"** (ou **"Seu lugar: Bancada. Está certo?"**) com **Sim** e

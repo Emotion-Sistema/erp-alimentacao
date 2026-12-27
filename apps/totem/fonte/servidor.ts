@@ -3,10 +3,11 @@
  * papel `erp_totem`. Aqui não há regra: preço, o que está à venda, horário, confirmação do pagamento e senha vêm do
  * servidor; a fonte só traduz o formato do servidor para o das telas (`tipos.ts`). Dinheiro em centavos inteiros.
  *
- * O que ainda não vem do servidor (fica para o PR que liga as telas, T3a): fotos do descanso e do cardápio, "Combina com",
- * atalhos do almoço, "cozinha cheia", "Chamar atendente", o comprovante (nota e acompanhar), os ingredientes para tirar e a
- * conta do app (T3b). A mesa ou a bancada do Comer aqui (H90 a H97) entra com o PR do banco (H94): até lá, esta fonte diz que
- * a unidade não tem onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
+ * O "Combina com" vem do servidor (A4, H280 a H285: os mais pedidos juntos, só do que está à venda, nunca sobremesa; só ids).
+ * O que ainda não vem do servidor (fica para o PR que liga as telas, T3a): fotos do descanso e do cardápio, atalhos do almoço,
+ * "cozinha cheia", "Chamar atendente", o comprovante (nota e acompanhar), os ingredientes para tirar e a conta do app (T3b).
+ * A mesa ou a bancada do Comer aqui (H90 a H97) entra com o PR do banco (H94): até lá, esta fonte diz que a unidade não tem
+ * onde escolher (o totem não pergunta) e não manda lugar nenhum ao servidor.
  */
 import { observacaoParaACozinha } from "./observacao";
 import { portaDoPagar, type CobrancaGuardada } from "./porta-do-pagar";
@@ -20,6 +21,7 @@ import type {
   CobrancaNaResposta,
   ComHora,
   ConfirmacaoNaResposta,
+  CombinaNaResposta,
   ContaNaResposta,
   ErroNaResposta,
   EscolhasDoCardapio,
@@ -29,6 +31,7 @@ import type {
   PrevisaoNoTotem,
   ProcuraNaResposta,
   QrDaContaNaResposta,
+  RepeticaoNaResposta,
   RevisaoNaResposta,
   SituacaoDaConfirmacaoNaResposta,
   UltimaCobrancaNaResposta,
@@ -44,6 +47,7 @@ import type {
   EstadoDaConfirmacao,
   FonteDoTotem,
   GrupoDeOpcoes,
+  ItemParaRepetir,
   LugaresDaUnidade,
   MotivoParaDesconectar,
   NomeDoIconeDeCategoria,
@@ -487,10 +491,12 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       return { categorias: [...categorias.values()].sort((a, b) => a.ordem - b.ordem).map(({ ordem: _o, ...x }) => x), produtos, atalhos: v.atalhos };
     },
 
-    async combinaCom(): Promise<number[]> {
-      // Ainda não vem do servidor. Quando vier, a lista passa por `sugestoesSemSobremesa` (packages/dominio/src/sugestoes-comum.ts) no
-      // servidor do totem: sobremesa nunca é sugerida (adendo de 26/12/2026 da 0066). A tela do produto também tira, por garantia.
-      return [];
+    async combinaCom(produtoId: number): Promise<number[]> {
+      // A4 (H280 a H285): os mais pedidos juntos, só do que está à venda agora, nunca sobremesa (o servidor passa por
+      // `sugestoesSemSobremesa`; a tela do produto tira de novo, por garantia). Só ids; o turno é o do relógio do servidor.
+      if (!Number.isInteger(produtoId) || produtoId <= 0) return [];
+      const r = await chamar<CombinaNaResposta>(`combina/${produtoId}`);
+      return Array.isArray(r.ids) ? r.ids.filter((x) => Number.isInteger(x) && x > 0).slice(0, 3) : [];
     },
 
     async mesasDaUnidade(): Promise<LugaresDaUnidade> {
@@ -633,6 +639,28 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
     async situacaoDaConfirmacao(autorizacaoId: string): Promise<EstadoDaConfirmacao> {
       return (await chamar<SituacaoDaConfirmacaoNaResposta>(`conta/confirmacao/${encodeURIComponent(autorizacaoId)}`)).estado;
+    },
+    // "Repetir o último pedido" (PR T3b parte 2c): o servidor confere a conta (pelo token do aparelho) e o que está à venda; a
+    // resposta não tem valor nenhum. A escolha do servidor volta para os ids das telas (`t`, `a<grupo>-`, `c`), com o grupo de
+    // cada adicional tirado do cardápio; adicional que o cardápio não tem mais: o item não entra (nunca vai sem o grupo).
+    async ultimoPedido(): Promise<ItemParaRepetir[]> {
+      await acertarConta();
+      const r = await chamar<RepeticaoNaResposta>("conta/repetir", {});
+      const cardapio = await cardapioDoServidor();
+      const grupoDoAdicional = (produtoId: number, adicional: number) =>
+        cardapio.itens.find((i) => i.id === produtoId)?.escolhas?.grupos.find((g) => g.itens.some((x) => x.id === adicional))?.id ?? null;
+      return r.itens.map((i): ItemParaRepetir => {
+        if (i.situacao !== "entra") return { nome: i.nome, quantidade: i.quantidade, item: null, aviso: i.aviso };
+        const e = i.escolha ?? {};
+        const adicionais = (e.adicionais ?? []).map((a) => ({ ...a, grupo: grupoDoAdicional(i.produtoId, a.id) }));
+        if (adicionais.some((a) => a.grupo === null)) return { nome: i.nome, quantidade: i.quantidade, item: null, aviso: "Esta escolha não existe mais. Escolha de novo no cardápio." };
+        const opcoes = [
+          ...(e.tamanhoId ? [`t${e.tamanhoId}`] : []),
+          ...adicionais.flatMap((a) => Array.from({ length: a.quantidade }, () => `a${a.grupo}-${a.id}`)),
+          ...(e.combo ?? []).map((c) => `c${c.parteId}-${c.opcaoId}`),
+        ];
+        return { nome: i.nome, quantidade: i.quantidade, item: { produtoId: i.produtoId, quantidade: i.quantidade, opcoes, sem: [], observacao: "" }, aviso: null };
+      });
     },
   };
 }
