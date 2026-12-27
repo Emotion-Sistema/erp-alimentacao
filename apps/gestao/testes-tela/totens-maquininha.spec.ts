@@ -59,6 +59,15 @@ test("sócio: liga a maquininha pelo número do Mercado Pago, troca, desliga com
   const primeira = `NEWLAND_N950__N950NCB${s}1`;
   await gaveta.getByTestId("numero-da-maquininha").fill(` ${primeira.toLowerCase()} `);
   await gaveta.getByTestId("salvar-maquininha").click();
+  // Revisar antes de ligar (o número que vai valer); Voltar não grava nada.
+  await expect(gaveta.getByTestId("revisar-maquininha")).toContainText(`Ligar a maquininha ${primeira} ao Totem da maquininha ${s}`);
+  await expect(gaveta.getByTestId("confirmar-maquininha")).toHaveClass(/erp-botao--primario/);
+  await foto(page, "computador-gaveta-revisar-claro");
+  await gaveta.getByTestId("voltar-maquininha").click();
+  await expect(gaveta.getByTestId("revisar-maquininha")).toHaveCount(0);
+  expect(consultar(`SELECT count(*) FROM totem_terminal WHERE totem_id = ${id}`)).toBe("0");
+  await gaveta.getByTestId("salvar-maquininha").click();
+  await gaveta.getByTestId("confirmar-maquininha").click();
   await expect(gaveta).toHaveCount(0);
   await expect(bloco(page)).toContainText(`A maquininha ${primeira} foi ligada a Totem da maquininha ${s}.`);
   await expect(item).toContainText("Maquininha ligada");
@@ -71,6 +80,8 @@ test("sócio: liga a maquininha pelo número do Mercado Pago, troca, desliga com
   await expect(gaveta).toContainText(`Hoje: ${primeira}`);
   await gaveta.getByTestId("numero-da-maquininha").fill(segunda);
   await gaveta.getByTestId("salvar-maquininha").click();
+  await expect(gaveta.getByTestId("revisar-maquininha")).toContainText(`A maquininha de agora (${primeira}) será desligada deste totem.`);
+  await gaveta.getByTestId("confirmar-maquininha").click();
   await expect(page.getByTestId(`maquininha-agora-${id}`)).toContainText(segunda);
   const historico = page.getByTestId(`historico-maquininha-${id}`);
   await historico.locator("summary").click();
@@ -82,6 +93,7 @@ test("sócio: liga a maquininha pelo número do Mercado Pago, troca, desliga com
   // Desligar pergunta antes; Cancelar não muda nada; confirmar desliga.
   await item.getByTestId(`desligar-maquininha-${id}`).click();
   await expect(item).toContainText("O totem passa a aceitar só Pix");
+  await expect(item).toContainText("pagamento aberto agora");
   await item.getByRole("button", { name: "Cancelar" }).click();
   await expect(item).toContainText("Maquininha ligada");
   await item.getByTestId(`desligar-maquininha-${id}`).click();
@@ -96,10 +108,12 @@ test("sócio: liga a maquininha pelo número do Mercado Pago, troca, desliga com
   await page.getByTestId(`ligar-maquininha-${outro}`).click();
   await gaveta.getByTestId("numero-da-maquininha").fill(segunda);
   await gaveta.getByTestId("salvar-maquininha").click();
+  await gaveta.getByTestId("confirmar-maquininha").click();
   await expect(page.getByTestId(`maquininha-agora-${outro}`)).toContainText(segunda);
   await page.getByTestId(`ligar-maquininha-${id}`).click();
   await gaveta.getByTestId("numero-da-maquininha").fill(segunda);
   await gaveta.getByTestId("salvar-maquininha").click();
+  await gaveta.getByTestId("confirmar-maquininha").click();
   await expect(gaveta.getByRole("alert")).toContainText("já está ligada a outro totem");
   await page.keyboard.press("Escape");
 });

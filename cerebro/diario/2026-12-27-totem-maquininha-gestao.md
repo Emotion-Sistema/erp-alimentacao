@@ -7,3 +7,6 @@
 - Sem migração. Hipóteses H291 a H295 na 0066.
 - Testes: totem-cartao.teste.ts (com os novos), matriz-api, tela totens-maquininha.spec.ts (3 tamanhos, claro e escuro).
 - O servidor de tela da gestão passou a ter `ERP_CARTAO_PRESENCIAL_PROVEDOR=simulador`.
+- Revisão do PR 656: revogar o totem desliga a maquininha (H296); 23505 vira "outro totem"; troca e desligar recusados pela
+  conferência do domínio, não pela frase do gatilho; teste de outra unidade; texto, provedor e "Revisar" na gaveta.
+- Pendência L4: a homologação ainda sem `ERP_CARTAO_PRESENCIAL_PROVEDOR` (o coordenador cuida).

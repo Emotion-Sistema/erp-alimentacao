@@ -1244,3 +1244,18 @@ Hipóteses (para o "ok" do responsável):
   Desligue lá primeiro"). Desligar (ou trocar) com um pagamento esperando nela é recusado.
 - **H295** Sem o pagamento com cartão ligado no servidor (sem `ERP_CARTAO_PRESENCIAL_PROVEDOR`), a seção mostra o histórico, mas
   **não deixa ligar** e diz o porquê. O provedor é sempre o do servidor, nunca o que a tela manda.
+- **H296** **Revogar o totem desliga a maquininha dele na mesma hora** (mesma transação, com quem revogou como autor e o registro na
+  auditoria). Assim, ela pode ser ligada a outro totem, por exemplo ao parear um aparelho novo no lugar. Revogar com um pagamento aberto
+  na maquininha (o cliente pagando) é recusado, com a frase do porquê; terminado o pagamento, revoga.
+
+Revisão do PR 656 (27/12/2026), com as correções no mesmo PR:
+- **B1:** a H296 acima.
+- **M1:** duas pessoas ligando a mesma maquininha ao mesmo tempo dá "já está ligada a outro totem", nunca erro interno.
+- **M2:** a troca e o desligar com pagamento aberto são recusados pela conferência do domínio, que trava a ligação antes de
+  conferir, e não pela frase do gatilho. O gatilho da 0161 continua de defesa.
+- **M3:** teste do totem de outra unidade: não liga, não aparece na lista e não desliga.
+- **L1:** o texto do desligar diz o que o banco faz (pagamento aberto agora).
+- **L2:** o comentário marca a regra das letras como hipótese (H291).
+- **L3:** a tela marca a ligação feita com outro provedor.
+- **L5:** a gaveta tem o passo de revisar antes de ligar.
+- **Pendência (L4):** a homologação ainda não tem `ERP_CARTAO_PRESENCIAL_PROVEDOR`; o coordenador cuida.

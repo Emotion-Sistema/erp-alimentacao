@@ -47,6 +47,7 @@ import { sorteioDoSimulador } from "./simulador-devolucao";
 import { pagarNoTotemPelo, situacaoNoTotem, type CartaoNoPagarDoTotem, type TotemNoServidor } from "./totem-pedido";
 import type { PrevisaoNoTotem } from "./totem-pedido-comum";
 import { validar } from "./validar";
+import { desligarMaquininhaNaTrx } from "./totem-maquininha";
 import { MAQUININHA_INVALIDA, maquininhaNormalizada, maquininhaValida, type LigacaoDaMaquininha, type MaquininhasDosTotens } from "./totem-maquininha-comum";
 
 // ---------------------------------------------------------------- regras e textos
@@ -74,6 +75,8 @@ export const CARTAO_JA_APROVADO = "O cartão já foi aprovado. O pedido vai para
 export const MAQUININHA_NAO_RESPONDEU = "A maquininha não respondeu. Se ela cobrar, o valor volta sozinho.";
 export const CANCELAMENTO_NAO_VALEU = "A maquininha está terminando o pagamento e não deu para cancelar agora. Se ela cobrar, o valor volta sozinho.";
 export const COBRANCA_DO_CARTAO_NAO_ENCONTRADA = "Pagamento não encontrado.";
+export const MAQUININHA_EM_OUTRO_TOTEM = "Esta maquininha já está ligada a outro totem. Desligue lá primeiro.";
+export const TOTEM_MUDOU_DE_MAQUININHA = "Este totem acabou de ganhar outra maquininha. Confira a lista e tente de novo.";
 /** O limite de pedidos esperando o pagamento por totem (H40), com o texto do cartão (revisão do PR 633, L8). */
 export const TOTEM_COM_PAGAMENTO_ABERTO = "Este totem já tem pedidos esperando o pagamento. Termine ou cancele o pagamento aberto antes.";
 
@@ -686,41 +689,35 @@ export async function ligarMaquininhaAoTotem(db: Banco, ator: Ator | null, prove
     const t = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM totem WHERE id = ${d.totemId} AND unidade_id = ${a.unidadeId} AND revogado_em IS NULL AND pareado_em IS NOT NULL FOR UPDATE`.execute(trx)).rows[0];
     if (!t) throw new ErroDeRegra("nao_encontrado", "Totem não encontrado, não pareado ou revogado.");
     const ocupada = (await sql<{ totem_id: number }>`SELECT totem_id FROM totem_terminal WHERE provedor = ${provedorNome} AND terminal = ${d.terminal} AND desligado_em IS NULL FOR UPDATE`.execute(trx)).rows[0];
-    if (ocupada && ocupada.totem_id !== d.totemId) throw new ErroDeRegra("conflito", "Esta maquininha já está ligada a outro totem. Desligue lá primeiro.");
+    if (ocupada && ocupada.totem_id !== d.totemId) throw new ErroDeRegra("conflito", MAQUININHA_EM_OUTRO_TOTEM);
     const atual = (await sql<{ id: number; terminal: string; provedor: string }>`SELECT id, terminal, provedor FROM totem_terminal WHERE totem_id = ${d.totemId} AND desligado_em IS NULL FOR UPDATE`.execute(trx)).rows[0];
     if (atual && atual.terminal === d.terminal && atual.provedor === provedorNome) throw new ErroDeRegra("conflito", "Esta maquininha já está ligada a este totem.");
-    if (atual)
-      await sql`UPDATE totem_terminal SET desligado_por = ${a.usuarioId} WHERE id = ${atual.id}`.execute(trx).catch((e: unknown) => {
-        if (/pagamento esperando/.test((e as Error).message)) throw new ErroDeRegra("conflito", "A maquininha de agora tem um pagamento esperando: espere terminar para trocar.");
-        throw e;
-      });
+    // Trocar desliga a de agora na mesma transação (H293); com um pagamento aberto nela, recusado (H294).
+    if (atual) await desligarMaquininhaNaTrx(trx, { totemId: d.totemId, por: a.usuarioId, ip: a.ip, motivo: "trocada" });
     const n = (
       await sql<{ id: number; ligado_em: Date }>`INSERT INTO totem_terminal (totem_id, provedor, terminal, ligado_por) VALUES (${d.totemId}, ${provedorNome}, ${d.terminal}, ${a.usuarioId})
-        RETURNING id, ligado_em`.execute(trx)
+        RETURNING id, ligado_em`.execute(trx).catch((e: unknown) => {
+          // Duas pessoas ao mesmo tempo (revisão do PR 656, M1): a primeira grava, a segunda esbarra no índice único (23505).
+          const x = e as { code?: string; constraint?: string };
+          if (x.code === "23505" && x.constraint === "totem_terminal_um_totem_por_terminal") throw new ErroDeRegra("conflito", MAQUININHA_EM_OUTRO_TOTEM);
+          if (x.code === "23505" && x.constraint === "totem_terminal_um_por_totem") throw new ErroDeRegra("conflito", TOTEM_MUDOU_DE_MAQUININHA);
+          throw e;
+        })
     ).rows[0]!;
     await auditar(trx, { usuarioId: a.usuarioId, acao: ACAO, resultado: "permitido", alvoTipo: "totem", alvoId: d.totemId, detalhes: { operacao: "ligar_maquininha", nome: t.nome, terminal: d.terminal, provedor: provedorNome, trocou: !!atual }, ip: a.ip });
     return { id: n.id, totemId: d.totemId, terminal: d.terminal, ligadoEm: new Date(n.ligado_em).toISOString() };
   });
 }
 
-/** Desliga a maquininha do totem (o banco recusa com um pagamento esperando nela). */
+/** Desliga a maquininha do totem (com um pagamento aberto nela, recusado: H294). */
 export async function desligarMaquininhaDoTotem(db: Banco, ator: Ator | null, dados: unknown): Promise<{ desligada: boolean }> {
   const d = validar(esquemaDesligar, dados);
   const a = await exigirGestorDoTotem(db, ator, d.totemId);
   return db.transaction().execute(async (trx) => {
-    const atual = (
-      await sql<{ id: number; terminal: string }>`SELECT x.id, x.terminal FROM totem_terminal x JOIN totem t ON t.id = x.totem_id
-        WHERE x.totem_id = ${d.totemId} AND t.unidade_id = ${a.unidadeId} AND x.desligado_em IS NULL FOR UPDATE OF x`.execute(trx)
-    ).rows[0];
-    if (!atual) return { desligada: false };
-    try {
-      await sql`UPDATE totem_terminal SET desligado_por = ${a.usuarioId} WHERE id = ${atual.id}`.execute(trx);
-    } catch (e) {
-      if (/pagamento esperando/.test((e as Error).message)) throw new ErroDeRegra("conflito", "A maquininha tem um pagamento esperando: espere terminar para desligar.");
-      throw e;
-    }
-    await auditar(trx, { usuarioId: a.usuarioId, acao: ACAO, resultado: "permitido", alvoTipo: "totem", alvoId: d.totemId, detalhes: { operacao: "desligar_maquininha", terminal: atual.terminal }, ip: a.ip });
-    return { desligada: true };
+    // Só o totem da unidade de quem está logado (revisão do PR 656, M3).
+    const t = (await sql<{ id: number }>`SELECT id FROM totem WHERE id = ${d.totemId} AND unidade_id = ${a.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
+    if (!t) return { desligada: false };
+    return { desligada: (await desligarMaquininhaNaTrx(trx, { totemId: d.totemId, por: a.usuarioId, ip: a.ip, motivo: "desligada" })) !== null };
   });
 }
 
@@ -736,8 +733,8 @@ export async function maquininhasDosTotens(db: Banco, ator: Ator | null, provedo
   ).rows;
   const ligacoes = totens.length
     ? (
-        await sql<{ id: number; totem_id: number; terminal: string; ligado_por: string; ligado_em: Date; desligado_por: string | null; desligado_em: Date | null }>`
-          SELECT x.id, x.totem_id, x.terminal, ul.nome AS ligado_por, x.ligado_em, ud.nome AS desligado_por, x.desligado_em
+        await sql<{ id: number; totem_id: number; terminal: string; provedor: string; ligado_por: string; ligado_em: Date; desligado_por: string | null; desligado_em: Date | null }>`
+          SELECT x.id, x.totem_id, x.terminal, x.provedor, ul.nome AS ligado_por, x.ligado_em, ud.nome AS desligado_por, x.desligado_em
           FROM totem_terminal x JOIN usuario ul ON ul.id = x.ligado_por LEFT JOIN usuario ud ON ud.id = x.desligado_por
           WHERE x.totem_id = ANY(${totens.map((t) => t.id)}::int[]) ORDER BY x.ligado_em DESC, x.id DESC`.execute(db)
       ).rows
@@ -745,10 +742,11 @@ export async function maquininhasDosTotens(db: Banco, ator: Ator | null, provedo
   const iso = (d: Date | null) => (d ? new Date(d).toISOString() : null);
   return {
     cartaoLigado: provedorNome !== null,
+    provedor: provedorNome,
     totens: totens.map((t) => {
       const historico: LigacaoDaMaquininha[] = ligacoes
         .filter((l) => l.totem_id === t.id)
-        .map((l) => ({ id: l.id, terminal: l.terminal, ligadaPor: l.ligado_por, ligadaEm: iso(l.ligado_em)!, desligadaPor: l.desligado_por, desligadaEm: iso(l.desligado_em) }));
+        .map((l) => ({ id: l.id, terminal: l.terminal, provedor: l.provedor, ligadaPor: l.ligado_por, ligadaEm: iso(l.ligado_em)!, desligadaPor: l.desligado_por, desligadaEm: iso(l.desligado_em) }));
       return { totemId: t.id, totemNome: t.nome, agora: historico.find((l) => l.desligadaEm === null) ?? null, historico };
     }),
   };

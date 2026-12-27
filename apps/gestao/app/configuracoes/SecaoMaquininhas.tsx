@@ -26,6 +26,9 @@ import { formatarDataHora } from "../formatar";
 import { Bloco, ErroDaLeitura } from "./contexto";
 import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
+/** A ligação feita com outro provedor que não o deste servidor (outra adquirente, ou o simulador): marcada (revisão do PR 656, L3). */
+const deOutroProvedor = (provedor: string) => `De outro provedor (${provedor}).`;
+
 export function Maquininhas() {
   const [dados, setDados] = useState<MaquininhasDosTotens | null>(null);
   const [erroLeitura, setErroLeitura] = useState("");
@@ -90,13 +93,14 @@ export function Maquininhas() {
                 {t.agora ? (
                   <p className="cfg-nota" data-testid={`maquininha-agora-${t.totemId}`}>
                     Maquininha <span className="cfg-maquininha__numero">{t.agora.terminal}</span>, ligada por {t.agora.ligadaPor} em {formatarDataHora(t.agora.ligadaEm)}.
+                    {t.agora.provedor !== dados.provedor && <> {deOutroProvedor(t.agora.provedor)}</>}
                   </p>
                 ) : (
                   <p className="cfg-nota">Este totem aceita só Pix.</p>
                 )}
                 {desligando === t.totemId ? (
                   <Aviso tipo="atencao">
-                    <p>Desligar a maquininha de {t.totemNome}? O totem passa a aceitar só Pix. Se houver um pagamento esperando nela, o sistema não deixa.</p>
+                    <p>Desligar a maquininha de {t.totemNome}? O totem passa a aceitar só Pix. Se ela estiver com um pagamento aberto agora (o cliente pagando), o sistema não deixa: espere terminar.</p>
                     <div className="cfg-botoes">
                       <Botao variante="perigo" disabled={gravando} onClick={() => void desligar(t)} data-testid="confirmar-desligar-maquininha">
                         {gravando ? "Desligando..." : "Sim, desligar"}
@@ -130,7 +134,8 @@ export function Maquininhas() {
                     <ul className="cfg-linhas">
                       {t.historico.map((l) => (
                         <li key={l.id} className="cfg-nota">
-                          <span className="cfg-maquininha__numero">{l.terminal}</span>: ligada por {l.ligadaPor} em {formatarDataHora(l.ligadaEm)}
+                          <span className="cfg-maquininha__numero">{l.terminal}</span>
+                          {l.provedor !== dados.provedor && ` (${deOutroProvedor(l.provedor)})`}: ligada por {l.ligadaPor} em {formatarDataHora(l.ligadaEm)}
                           {l.desligadaEm ? `; desligada por ${l.desligadaPor} em ${formatarDataHora(l.desligadaEm)}.` : "; ligada agora."}
                         </li>
                       ))}
@@ -170,17 +175,28 @@ function GavetaDaMaquininha({ totem, aoLigar, aoFechar }: { totem: MaquininhaDoT
   const [numero, setNumero] = useState("");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
+  /** O passo de revisar antes de ligar (skill tela-da-gestao; revisão do PR 656, L5): o número que vai valer e o que muda. */
+  const [revisando, setRevisando] = useState<string | null>(null);
 
-  async function ligar(e: React.FormEvent) {
+  function revisar(e: React.FormEvent) {
     e.preventDefault();
     const terminal = maquininhaNormalizada(numero);
     // A mesma regra do servidor (H291), para o aviso sair antes de mandar; o servidor confere de novo.
     if (!maquininhaValida(terminal)) return setErro(MAQUININHA_INVALIDA);
     setErro("");
+    setRevisando(terminal);
+  }
+
+  async function ligar() {
+    const terminal = revisando;
+    if (!terminal) return;
     setGravando(true);
     const r = await chamar(`/api/totens/${totem.totemId}/maquininha`, "POST", { terminal });
     setGravando(false);
-    if (!r.ok) return setErro(r.mensagem);
+    if (!r.ok) {
+      setRevisando(null);
+      return setErro(r.mensagem);
+    }
     aoLigar(`A maquininha ${terminal} foi ligada a ${totem.totemNome}.`);
     aoFechar();
   }
@@ -207,16 +223,44 @@ function GavetaDaMaquininha({ totem, aoLigar, aoFechar }: { totem: MaquininhaDoT
           <div className="lp-gaveta-erro" aria-live="polite">
             {erro && <Aviso tipo="perigo">{erro}</Aviso>}
           </div>
-          <Cancelar />
-          <Botao type="submit" form={`${idDoForm}-maquininha`} disabled={gravando} data-testid="salvar-maquininha">
-            {gravando ? "Ligando..." : "Ligar"}
-          </Botao>
+          {revisando ? (
+            <>
+              <Botao type="button" variante="secundario" disabled={gravando} onClick={() => setRevisando(null)} data-testid="voltar-maquininha">
+                Voltar
+              </Botao>
+              <Botao type="button" disabled={gravando} onClick={() => void ligar()} data-testid="confirmar-maquininha">
+                {gravando ? "Ligando..." : "Confirmar e ligar"}
+              </Botao>
+            </>
+          ) : (
+            <>
+              <Cancelar />
+              <Botao type="submit" form={`${idDoForm}-maquininha`} data-testid="salvar-maquininha">
+                Revisar
+              </Botao>
+            </>
+          )}
         </>
       }
     >
-      <BotaoExemplos />
+      {revisando && (
+        <section className="cad-gaveta__bloco" aria-label="Revise antes de ligar" data-testid="revisar-maquininha">
+          <p>
+            Ligar a maquininha <span className="cfg-maquininha__numero">{revisando}</span> ao {totem.totemNome}.
+          </p>
+          {totem.agora ? (
+            <p className="cfg-nota">
+              A maquininha de agora (<span className="cfg-maquininha__numero">{totem.agora.terminal}</span>) será desligada deste totem.
+            </p>
+          ) : (
+            <p className="cfg-nota">Depois disso, o totem passa a aceitar cartão nesta maquininha, além do Pix.</p>
+          )}
+          <p className="cfg-nota">Confira o número na própria maquininha ou na lista de terminais da conta do Mercado Pago.</p>
+        </section>
+      )}
+      {!revisando && <BotaoExemplos />}
       <AjudaRecolhida>
-        <form id={`${idDoForm}-maquininha`} className="hor-form" noValidate onSubmit={(e) => void ligar(e)}>
+        <form id={`${idDoForm}-maquininha`} className="hor-form" noValidate onSubmit={revisar} hidden={!!revisando}>
           <Campo
             rotulo="Número da maquininha"
             explicacao="O número do terminal como aparece na lista de terminais da conta do Mercado Pago: o tipo do aparelho, dois sublinhados e o número de série. Uma maquininha fica ligada a um totem só por vez."
