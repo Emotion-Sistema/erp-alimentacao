@@ -231,6 +231,27 @@ describe("quem não é totem não enche a auditoria", () => {
   });
 });
 
+/**
+ * O detector de dado pessoal no cardápio do totem. A vitrine (PR 638) traz a `versao` de cada foto: os 16 primeiros caracteres
+ * hexadecimais do sha256 da foto (`left(f.sha256, 16)`, migração 0096). Cada caractere é um algarismo com chance de 10/16, e a
+ * chance de os 16 terem exatamente 11 algarismos seguidos (o que o detector lê como CPF) é de cerca de 0,75% por foto; com
+ * várias fotos no cardápio, o teste caía por acaso (CI do PR 656). A mesma regra da loja (fotos-api.teste.ts, CI do PR 465):
+ * "versao" é hash; o resto do detector continua valendo.
+ */
+const semDadoPessoalNoCardapio = (card: unknown, iguais: readonly (string | number)[]) => dadosPessoaisNaResposta(card, { iguais, chavesDeHash: ["versao"] });
+
+describe("o detector de dado pessoal no cardápio do totem", () => {
+  it("a versão da foto da vitrine com 11 algarismos seguidos não é CPF; CPF de verdade, na mesma chave ou em outra, continua achado", () => {
+    const cardapio = (versao: string) => ({ itens: [{ id: 1, nome: "Pão de queijo" }], vitrine: { fotos: [{ produtoId: 1, versao }] } });
+    const hashComOnzeAlgarismos = "0a12345678901bcd";
+    // Como era (sem dizer que "versao" é hash): vermelho por acaso, a falha do CI do PR 656.
+    expect(dadosPessoaisNaResposta(cardapio(hashComOnzeAlgarismos), { iguais: [] })).toEqual(["$.vitrine.fotos[0].versao: valor com cara de CPF"]);
+    expect(semDadoPessoalNoCardapio(cardapio(hashComOnzeAlgarismos), [])).toEqual([]);
+    for (const vazado of ["12345678901", "123.456.789-01", "x@exemplo.com.br"]) expect(semDadoPessoalNoCardapio(cardapio(vazado), []), vazado).not.toEqual([]);
+    expect(semDadoPessoalNoCardapio({ ...cardapio("0123456789abcdef"), nome: hashComOnzeAlgarismos }, [])).toEqual(["$.nome: valor com cara de CPF"]);
+  });
+});
+
 describe("o caminho inteiro pelas rotas", () => {
   it("cardápio, revisar, pagar (com o QR do Pix), situação, cancelar; sem origem e corpo grande recusados", async () => {
     const t = await parearPelaRota();
@@ -244,7 +265,7 @@ describe("o caminho inteiro pelas rotas", () => {
     // (todas as pessoas do banco de teste; um nome que também é de produto ou categoria não dá para distinguir e fica de fora).
     const cadastro = await nomesDoCadastro(db);
     expect(procurarNaResposta(card, /custo|estoque|login|senha/i, { textos: true, nomesDoCadastro: cadastro })).toEqual([]);
-    expect(dadosPessoaisNaResposta(card, { iguais: (await nomesELoginsDaEquipe(db)).filter((t) => !cadastro.has(t)) })).toEqual([]);
+    expect(semDadoPessoalNoCardapio(card, (await nomesELoginsDaEquipe(db)).filter((t) => !cadastro.has(t)))).toEqual([]);
     const rev = await dados(await api.revisar(req("revisar", { metodo: "POST", corpo: pedido(2), token: t.token })));
     expect(rev).toMatchObject({ totalCentavos: 5000, podePagar: true });
     // Sem origem, de outra origem e com corpo grande: recusados antes de gravar.

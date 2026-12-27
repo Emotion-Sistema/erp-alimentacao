@@ -4,6 +4,8 @@
  * - a chave do link do Acompanhe (ERP_CHAVE_ACOMPANHE, decisão 0076) que não tem 32 bytes em base64;
  * - o endereço da gestão (ENDERECO_DA_GESTAO, decisão 0075) sem https, com caminho, usuário ou senha;
  * - o treino (ERP_AMBIENTE=treino, decisão 0050) apontado para um banco que não é o de treino (aqui, o banco de teste).
+ * - a Mercado Pago Point declarada (ERP_CARTAO_PRESENCIAL_PROVEDOR=mercado_pago_point, decisão 0066, H258) sem o segredo do
+ *   aviso (ERP_MP_POINT_SEGREDO_AVISO): a gestão é quem recebe o aviso.
  * O ambiente é trocado com vi.stubEnv e devolvido chave a chave por vi.unstubAllEnvs (nunca `process.env = ...`).
  * Só valores fictícios: a chave certa é sorteada aqui e não serve para nada fora do teste.
  */
@@ -16,7 +18,7 @@ let sair: MockInstance;
 let erros: MockInstance;
 
 /** O que a partida lê, todo sem valor (cada teste põe só o que confere). */
-const DA_PARTIDA = ["ERP_ESPERA_ESTOQUE_MS", "ERP_BANCO_CONEXOES", "ERP_BANCO_CONEXOES_ENVIO", "ERP_CHAVE_ACOMPANHE", "ENDERECO_DA_GESTAO", "ERP_AMBIENTE"] as const;
+const DA_PARTIDA = ["ERP_ESPERA_ESTOQUE_MS", "ERP_BANCO_CONEXOES", "ERP_BANCO_CONEXOES_ENVIO", "ERP_CHAVE_ACOMPANHE", "ENDERECO_DA_GESTAO", "ERP_AMBIENTE", "ERP_CARTAO_PRESENCIAL_PROVEDOR", "ERP_MP_POINT_TOKEN", "ERP_MP_POINT_SEGREDO_AVISO"] as const;
 
 beforeEach(() => {
   saidas = [];
@@ -69,6 +71,21 @@ describe("a partida da gestão não sobe com configuração torta (instrumentati
     expect(saidas).toEqual([1, 1, 1]);
     for (const m of mensagens()) expect(m).toMatch(/gestão: o servidor não sobe\. ENDERECO_DA_GESTAO inválido .*use o endereço da gestão com https, sem caminho/);
     expect(mensagens()).toHaveLength(3);
+  });
+
+  it("Mercado Pago Point declarada sem o segredo do aviso: não sobe, dizendo o que falta (nunca o valor); com ele, sobe", async () => {
+    const token = "TEST-token-de-mentira-com-mais-de-20";
+    vi.stubEnv("ERP_CARTAO_PRESENCIAL_PROVEDOR", "mercado_pago_point");
+    vi.stubEnv("ERP_MP_POINT_TOKEN", token);
+    await ligar();
+    expect(saidas).toEqual([1]);
+    expect(mensagens()).toHaveLength(1);
+    expect(mensagens()[0]).toMatch(/gestão: o servidor não sobe\. Mercado Pago Point configurado .* sem ERP_MP_POINT_SEGREDO_AVISO: confira o cofre/);
+    expect(mensagens()[0]).not.toContain(token);
+    vi.stubEnv("ERP_MP_POINT_SEGREDO_AVISO", "segredo-do-aviso-de-mentira-de-teste");
+    await ligar();
+    expect(saidas).toEqual([1]);
+    expect(mensagens()).toHaveLength(1);
   });
 
   it("treino apontado para um banco que não é o de treino: não sobe, dizendo por quê", async () => {

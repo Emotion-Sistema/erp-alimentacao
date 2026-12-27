@@ -10,6 +10,7 @@ export { type Parametros, usarBanco, usarBancoDoEnvio } from "./rotas/base";
 export * from "./rotas/aparelhos";
 export * from "./rotas/cadastros";
 export * from "./rotas/caixa";
+export * from "./rotas/cartao-presencial";
 export * from "./rotas/clube";
 export * from "./rotas/entregas";
 export * from "./rotas/equipe";

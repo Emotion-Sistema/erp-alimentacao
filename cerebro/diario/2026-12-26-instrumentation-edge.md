@@ -16,3 +16,9 @@
   `instrumentation.ts` cita de onde vem o valor fixo de `NEXT_RUNTIME`: `next/dist/build/define-env.js` do Next instalado.
 - **Pendente:** quando o PR 630 (Mercado Pago) entrar, juntar a main e levar a conferência dele para `instrumentation-node.ts`
   da gestão.
+- **Depois do PR 630 (Mercado Pago):** main juntada (sem rebase). A conferência da Mercado Pago Point na partida da gestão
+  (`conferirCartaoPresencialNaPartida()`, que exige credencial e segredo do aviso) foi para `instrumentation-node.ts`, na
+  mesma ordem (depois da espera do estoque, antes da chave do Acompanhe) e com o mesmo `process.exit(1)`. Caso novo no
+  `partida.teste.ts`: Mercado Pago declarada sem o segredo do aviso, não sobe (sabotagem: tirar a conferência o derruba).
+  O worker monta o provedor na partida fora de try (sem credencial, lança erro e não sobe; não é Next, sem Edge) e o totem
+  não monta o cartão presencial: nada a levar.

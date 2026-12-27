@@ -334,8 +334,11 @@ export interface FonteDoTotem {
   situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento>;
   /** Cancelar o pedido (Recomeçar, Cancelar, inatividade). Com cobrança aberta, ela é cancelada. */
   cancelar(cobrancaId: string | null): Promise<void>;
-  /** H25: avisa a equipe. */
-  chamarAtendente(tela: string): Promise<void>;
+  /**
+   * H25: avisa a equipe (o aviso vai ao atendente e ao supervisor da unidade). `tela`: onde o cliente está. "ja_chamado": já há
+   * um chamado aberto deste totem (ou um de menos de 1 minuto); nada novo, a tela mostra "já chamamos".
+   */
+  chamarAtendente(tela: string): Promise<"chamado" | "ja_chamado">;
   /** "Tenho o app" (H11): um QR novo, que vale 2 minutos e uma vez só (o anterior deste totem deixa de valer). */
   qrDaConta(): Promise<QrDaConta>;
   /** Pergunta a situação: o QR ainda vale, a conta conectou (só primeiro nome e pontos, H15) ou nada ligado. */
@@ -356,4 +359,16 @@ export interface FonteDoTotem {
    * fictícia não chama nada. Sem batida há 3 minutos, com a loja aberta, a gestão recebe o alerta "totem sem sinal".
    */
   batimento(estado?: EstadoDoAparelho): Promise<void>;
+  /**
+   * "Repetir o último pedido" (PR T3b parte 2c): os itens do último pedido pago da conta conectada e CONFIRMADA ("Sou eu"),
+   * conferidos agora pelo servidor (RC-09, horário, a regra das 3). Sem valor nenhum: o preço é o de hoje, no "Revisar". Sem
+   * observação nem prêmio do Clube. Lista vazia: a conta não tem pedido pago. Sem a conta confirmada: erro.
+   */
+  ultimoPedido(): Promise<ItemParaRepetir[]>;
 }
+
+/**
+ * Um item do último pedido da conta (PR T3b parte 2c). `item`: pronto para o carrinho (sem observação; o "Revisar" confere de
+ * novo e dá o preço de hoje); nulo quando não pode entrar agora, com o motivo em `aviso` (ex.: "Acabou por hoje.").
+ */
+export type ItemParaRepetir = { nome: string; quantidade: number; item: ItemDoPedido | null; aviso: string | null };

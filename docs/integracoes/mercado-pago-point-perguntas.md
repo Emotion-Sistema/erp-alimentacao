@@ -314,6 +314,13 @@ inteiro (H84), com chave de idempotência, e a devolução também chega por avi
 **Situação: CONFIRMADO na doc** (devolução inteira, pela API, até 90 dias, com aviso e consulta). Encaixa na H84. O
 adaptador devolve pelo `order_id` (não pelo número do pagamento) e consulta a devolução pela própria ordem.
 
+- O estorno não é só pela API (conferido em 27/12/2026, versão "Exibir como Markdown" da página
+  https://www.mercadopago.com.br/developers/pt/docs/mp-point/resources/status-order-transaction, em inglês, no diagrama do
+  fluxo da ordem): `processed --> refunded: Full refund via API, activity, or terminal` (devolução total pela API, pela
+  "activity" ou pela maquininha; o que é "activity" a página não explica, e a leitura de que seja a atividade da conta no
+  painel é nossa, não conferida). Por isso o sistema só aceita como devolução a que ele mesmo pediu (decisão
+  0066, H260); a pergunta 10 da mensagem pede a confirmação.
+
 **Precisa de resposta por escrito:**
 - devolução de **vale** pela API funciona igual à de crédito e débito? (NÃO ENCONTRADO);
 - a mesma página diz "sempre uma devolução total", mas a lista de erros cita reembolso parcial
@@ -384,6 +391,11 @@ Para mandar pelo canal de desenvolvedores do Mercado Pago ou pelo gerente de con
 >    é o jeito certo para Point no Brasil? A simulação (`POST /v1/orders/{id}/events`) envia o webhook assinado igual ao
 >    real? Qual `poi_type` usar no terminal virtual `SBX0000001` para o Brasil e para a Point Pro 3? Dá para testar recusa
 >    e cancelamento em `at_terminal` sem aparelho físico?
+> 10. Estorno fora da API: dá para estornar uma ordem Point pelo painel ou na própria maquininha? Dá para fazer isso antes de
+>     a ordem chegar a `processed`? Como isso aparece na ordem (`status`, `status_detail`, `transactions.refunds`) e no
+>     webhook? O nosso sistema só aceita como devolução a que ele mesmo pediu pela API (o resto vai para conferência).
+> 11. Credencial: o Access Token da aplicação vale para a conta inteira. Existe uma credencial só para Point (criar,
+>     consultar e cancelar ordens), sem poder de estorno nem de ler os outros pagamentos? Ela ficaria no servidor do totem.
 >
 > Também pedimos, se for preciso algo além das credenciais de teste que o painel "Suas integrações" gera, **uma credencial
 > de teste e um terminal de teste para Mercado Pago Point no Brasil**, e a indicação de quem pode acompanhar a nossa

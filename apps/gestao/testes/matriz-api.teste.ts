@@ -265,6 +265,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/pix/cancelar", acao: "pagamento.marcar_pago", chamar: (c) => r.cancelarPixNoCaixa(req("/api/caixa/pix/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/pix/simular", acao: "pagamento.marcar_pago", chamar: (c) => r.simularPixNoCaixa(req("/api/caixa/pix/simular", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pix/aviso/[provedor]", acao: "publica" },
+  // O aviso do cartão presencial do totem (Mercado Pago Point, decisão 0066, H250 a H259): público, autenticidade pela
+  // assinatura e decisão pela consulta (testes em cartao-presencial-aviso-api.teste.ts).
+  { metodo: "POST", caminho: "/api/cartao-presencial/aviso/[provedor]", acao: "publica" },
   // Devoluções online (E27 parte 2, decisão 0058): ver (gerência e financeiro); tentar de novo e cancelar o pedido online
   // pago (gerência). O caixa nunca devolve pagamento online.
   { metodo: "GET", caminho: "/api/devolucoes-online", acao: "pagamento_online.ver_devolucoes", chamar: (c) => r.verDevolucoesOnline(req("/api/devolucoes-online", "GET", c)) },
@@ -407,6 +410,20 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/totens", acao: "totens.gerenciar", chamar: (c) => r.novoTotem(req("/api/totens", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/totens/[id]/codigo", acao: "totens.gerenciar", chamar: (c) => r.novoCodigoDoTotem(req(`/api/totens/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/totens/[id]/revogar", acao: "totens.gerenciar", chamar: (c) => r.revogarOTotem(req(`/api/totens/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
+  // A maquininha de cada totem (Totem T5-2b, H292): a mesma ação de quem gerencia os totens.
+  { metodo: "GET", caminho: "/api/totens/maquininhas", acao: "totens.gerenciar", chamar: (c) => r.verMaquininhas(req("/api/totens/maquininhas", "GET", c)) },
+  {
+    metodo: "POST",
+    caminho: "/api/totens/[id]/maquininha",
+    acao: "totens.gerenciar",
+    chamar: (c) => r.ligarMaquininha(req(`/api/totens/${INEXISTENTE}/maquininha`, "POST", c, { terminal: "NEWLAND_N950__N950NCB123456789" }), { id: INEXISTENTE }),
+  },
+  {
+    metodo: "POST",
+    caminho: "/api/totens/[id]/maquininha/desligar",
+    acao: "totens.gerenciar",
+    chamar: (c) => r.desligarMaquininha(req(`/api/totens/${INEXISTENTE}/maquininha/desligar`, "POST", c, {}), { id: INEXISTENTE }),
+  },
   { metodo: "GET", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.verTvs(req("/api/tvs", "GET", c)) },
   { metodo: "POST", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.novaTv(req("/api/tvs", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/tvs/[id]/codigo", acao: "tvs.gerenciar", chamar: (c) => r.novoCodigoDaTv(req(`/api/tvs/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },

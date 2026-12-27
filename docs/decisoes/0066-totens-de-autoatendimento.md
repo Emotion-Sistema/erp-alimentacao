@@ -310,7 +310,8 @@ reservadas para os outros PRs do totem. O que entrou:
   totem (cerca de 2.900 por dia por totem) sem nenhum fato a contar. O que é fato fica para sempre: cada episódio "sem sinal"
   (`totem_sem_sinal`: o último sinal, quando a vigia viu, quando e como acabou; só é encerrado, uma vez; nada se apaga) e os
   alertas (`aviso`, só de inserção).
-- **Vigia do worker**: a cada minuto, só pela função `totem_sinal_vigiar` (o worker não lê nenhuma tabela do totem). Um
+- **Vigia do worker**: a cada minuto, só pela função `totem_sinal_vigiar` (o worker não lê nenhuma tabela do totem; desde a 0167,
+  só o número e o nome do totem, para o aviso do Pix pago sem confirmação, adendo H270 a H274). Um
   episódio aberto por totem (índice único): duas vigias juntas não mandam dois alertas. O alerta nasce na mesma transação do
   episódio. A batida depois do começo do episódio o encerra como "voltou", com o aviso; o totem revogado com episódio aberto
   tem o episódio encerrado como "revogado", sem aviso.
@@ -1223,3 +1224,325 @@ existiam: agora andam com o aparelho de verdade.
 - **H209** O **aparelho recusado** (401/403) espaça a batida junto com as outras perguntas da fonte real: **uma pergunta por minuto**
   (a mesma espera que já valia para o cardápio e o pagamento), para não encher a auditoria; reconhecido de novo, volta na batida
   seguinte.
+
+## Adendo (26/12/2026): "Chamar atendente" avisa a equipe de verdade (H220 a H226, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-chamar-atendente` (tarefa A5, migração **0163**), pelas regras de sempre. Antes, o botão só mostrava
+"Já avisamos a equipe" e a fonte real não mandava nada. Agora o toque vai ao servidor do totem (`POST /api/totem/chamar`, arquivo
+próprio `apps/totem/servidor/rotas-chamado.ts`: exigirTotem, origem conferida, corpo pequeno e limite por aparelho), que chama uma
+função estreita do banco (`totem_chamado_abrir`, SECURITY DEFINER, só do papel `erp_totem`, pelo resumo do token). A regra fica em
+`packages/dominio/src/totem-chamado.ts`. Usa os avisos que já existem (E05, decisão 0013): por cargo ativo, unidade e turno, no sino e
+na central de alertas. Nenhum canal novo.
+- **H220** O aviso vai para os **cargos de atendimento da unidade do totem: atendente e supervisor** (os mesmos do "Chamar o
+  atendente" da mesa), urgente, valendo até o fim do turno (aviso operacional). Tipo `totem.chamado`, título "Totem chamou".
+- **H221** **Um chamado aberto por totem.** Tocar de novo com o chamado aberto mostra **"A equipe já foi chamada"** ("Alguém já está
+  vindo até você. Seu pedido continua aqui.") e não manda outro aviso. Toques ao mesmo tempo dão um chamado só (trava por totem e
+  índice único no banco).
+- **H222** Chamado aberto há **5 minutos** sem ninguém marcar "atendido": o toque seguinte fecha esse como **"sem resposta"** (pelo
+  sistema) e abre outro, **com um aviso novo** (a equipe é lembrada). O aviso antigo aparece resolvido pelo sistema.
+- **H223** **No máximo um chamado novo por minuto por totem** (no banco), mesmo que o anterior já tenha sido atendido: dentro do
+  minuto, a tela mostra "A equipe já foi chamada". Na rota, além disso, **10 toques por minuto por aparelho** (e um fusível geral de
+  1.200 por minuto); passou disso, a tela diz "Não conseguimos avisar a equipe. Peça ajuda no caixa."
+- **H224** A tela do totem **não tem motivo para escolher** (o protótipo não tem). O aviso diz o **nome do totem, o horário e onde o
+  cliente está** (por exemplo "Totem 1: um cliente chamou o atendente às 14h05 (no pagamento)."). **Nenhum dado pessoal**: o totem não
+  sabe quem é o cliente (nem o nome para chamar, nem a conta do app vão no aviso).
+- **H225** **"Atendido" é o "Resolver" do aviso** no sino ou na central de alertas, por quem recebeu e pode atender (a ação
+  `pedidos.lancar`, a mesma do "atendido" da mesa; sem ação nova na matriz). Fica gravado **quem e quando** (hora do banco; RC-17),
+  uma vez. Para os outros que receberam, o aviso aparece resolvido, com o nome de quem atendeu. O "Desfazer" da central desfaz só a
+  resolução da pessoa; o chamado continua atendido (o fato não se apaga).
+- **Limites da rota:** o do aparelho fica no próprio arquivo, de propósito (`LIMITES_DO_CHAMADO` em `rotas-chamado.ts`: a regra das
+  rotas novas do totem é um arquivo por assunto, sem crescer o `LIMITES` de `rotas.ts`). O de quem chega **sem o cookie** do totem é
+  o MESMO das outras rotas (`limitarSemTotem`, exportado de `rotas.ts`, `LIMITES.semTotem`): um estranho não ganha outra cota por IP.
+- **Revisão (26/12/2026, sem bloqueio; pontos leves):** o toque e o "atendido" ao mesmo tempo não dão erro (o chamado aberto é lido
+  travado; o "sem resposta" só fecha o que ainda está aberto, senão "já chamamos"); "Resolver" só enquanto o aviso vale (depois, a
+  frase "Este chamado do totem já venceu (o turno acabou)..."); "sem resposta" só pelo sistema (o gatilho recusa da gestão); o
+  horário do aviso no fuso da unidade.
+- **H226** Os chamados ficam para sempre (tabela `totem_chamado`, só encerra uma vez; a volta da 0163 é recusada com dados; ida e volta com `lock_timeout` de 5 s, como a 0149 e a 0152, para não segurar as vendas). A gestão
+  lê e só marca o atendido; o papel do totem não lê nem grava a tabela nem os avisos; o worker e a loja não leem.
+
+## Adendo (27/12/2026): PR T5-2b, ligar a maquininha de cada totem pela gestão (H291 a H295, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-maquininha-gestao`, sem migração (as tabelas são as da 0161). Em **Configurações → Totens**, logo
+abaixo dos totens, entrou o bloco **"Maquininhas dos totens"**: para cada totem pareado, a maquininha ligada agora, quem ligou e quando,
+"Ligar maquininha" / "Trocar maquininha" (uma gaveta com o número), "Desligar" (pergunta antes) e o histórico de todas as ligações, com
+quem ligou, quem desligou e quando (nada se apaga). Rotas novas na gestão, em `rotas/aparelhos.ts`: `GET /api/totens/maquininhas`,
+`POST /api/totens/[id]/maquininha` e `POST /api/totens/[id]/maquininha/desligar`. Nada muda no totem (a tela do cartão é o T5-2c).
+
+Hipóteses (para o "ok" do responsável):
+- **H291** O número da maquininha é o identificador do terminal no **Mercado Pago Point**: o tipo do aparelho, dois sublinhados e o
+  número de série (ex.: `NEWLAND_N950__N950NCB123456789`; `docs/integracoes/mercado-pago-point-perguntas.md`). A gestão aceita
+  minúsculas e espaços nas pontas e guarda em maiúsculas; qualquer outro formato é recusado, com o exemplo. Se um dia vier outra
+  adquirente, a regra do formato muda junto com o adaptador dela.
+- **H292** Quem liga, troca e desliga a maquininha é **quem já gerencia os totens** (`totens.gerenciar`, H35: sócios, administrador e
+  programador), na própria unidade. Nenhuma ação nova.
+- **H293** O histórico mostra **todas** as ligações de cada totem, a mais recente primeiro, com quem ligou, quem desligou e quando.
+  Ligar outra maquininha desliga a anterior na mesma hora (as duas ficam no histórico).
+- **H294** Uma maquininha fica ligada a **um totem por vez**: ligar a mesma em outro totem é recusado ("já está ligada a outro totem.
+  Desligue lá primeiro"). Desligar (ou trocar) com um pagamento esperando nela é recusado.
+- **H295** Sem o pagamento com cartão ligado no servidor (sem `ERP_CARTAO_PRESENCIAL_PROVEDOR`), a seção mostra o histórico, mas
+  **não deixa ligar** e diz o porquê. O provedor é sempre o do servidor, nunca o que a tela manda.
+- **H296** **Revogar o totem desliga a maquininha dele na mesma hora** (mesma transação, com quem revogou como autor e o registro na
+  auditoria). Assim, ela pode ser ligada a outro totem, por exemplo ao parear um aparelho novo no lugar. Revogar com um pagamento aberto
+  na maquininha (o cliente pagando) é recusado, com a frase do porquê; terminado o pagamento, revoga.
+
+Revisão do PR 656 (27/12/2026), com as correções no mesmo PR:
+- **B1:** a H296 acima.
+- **M1:** duas pessoas ligando a mesma maquininha ao mesmo tempo dá "já está ligada a outro totem", nunca erro interno.
+- **M2:** a troca e o desligar com pagamento aberto são recusados pela conferência do domínio, que trava a ligação antes de
+  conferir, e não pela frase do gatilho. O gatilho da 0161 continua de defesa.
+- **M3:** teste do totem de outra unidade: não liga, não aparece na lista e não desliga.
+- **L1:** o texto do desligar diz o que o banco faz (pagamento aberto agora).
+- **L2:** o comentário marca a regra das letras como hipótese (H291).
+- **L3:** a tela marca a ligação feita com outro provedor.
+- **L5:** a gaveta tem o passo de revisar antes de ligar.
+- **Pendência (L4):** a homologação ainda não tem `ERP_CARTAO_PRESENCIAL_PROVEDOR`; o coordenador cuida.
+
+## Adendo (26/12/2026): o Pix do totem pago e ainda sem confirmação (H270 a H274, e H290, HIPÓTESES para o "ok")
+Item 2 da lista "Para o T3a, da faxina". Construído na branch `feat/totem-aviso-pago-sem-confirmacao` (migração **0167**), pelas regras
+de sempre. Enquanto o Pix do totem não é confirmado, o totem fica preso na tela do Pix, de propósito, para não cobrar duas vezes. Quando o
+banco JÁ disse que foi pago e a confirmação não terminou (deu erro e vai ser tentada de novo, ou ficou presa numa trava), o cliente fica
+esperando na frente do totem sem a equipe saber. O que entrou:
+- **O fato "o banco disse pago"** (`totem_pago_visto`, uma linha por cobrança, a primeira vez, com a hora do pagamento quando o banco a
+  deu), numa instrução curta e fora da transação da confirmação, sem travar a cobrança (sem chave estrangeira para ela, de propósito; o
+  gatilho confere que ela existe e é Pix do totem):
+  - pela **conferência do worker**, logo que o banco responde "paga", ANTES de tentar confirmar: se a confirmação ficar presa numa
+    trava (da cobrança ou do estoque), o fato já está lá. A marca "conferida" da conferência não espera mais a trava da cobrança: a
+    cobrança presa não segura a consulta;
+  - pelo **aviso autenticado do banco**, só quando a confirmação dá erro (ou os dados vêm inválidos). O caminho que confirma na hora
+    fica igual ao de antes (nenhuma escrita a mais: a 1ª versão gravava antes e atrasava o aviso na corrida com o worker).
+- **A vigia** (`avisarPagoSemConfirmacaoNoTotem`, no worker, num **ciclo próprio**, a cada 30 s: a conferência pode ficar presa numa
+  confirmação travada, e é aí que o aviso precisa sair): a cobrança que o banco disse paga há mais de 2 minutos e que ainda não ficou paga
+  nem foi para devolver vira UM aviso urgente, mesmo com dois workers e a conferência ao mesmo tempo (a linha do fato é travada e marcada
+  com o aviso na mesma transação). A confirmação em andamento é esperada até 2 s: se termina paga, nada de aviso; se continua presa, o
+  aviso sai. O erro de uma cobrança vai para o log e não segura as outras. Só o último dia de fatos é lido.
+- **O aviso some sozinho** (resolvido pelo sistema, na central de alertas e no sino) quando a cobrança fica **paga** ou vai para
+  **devolver**. Vencer ou cancelar NÃO resolve: o dinheiro pode estar pago e sem confirmação.
+- **Só aviso:** nada é liberado, confirmado nem cobrado por aqui. A cozinha só recebe o pedido pela confirmação de sempre.
+- **Sem `lock_timeout` na confirmação** (pensado e deixado de fora): a confirmação do pagamento espera a trava como sempre (plano G3,
+  `estoque-espera.ts`: nunca espera curta na confirmação). Com o fato gravado antes e a vigia em ciclo próprio, a confirmação presa já
+  gera o aviso; uma espera curta só trocaria a confirmação que termina por uma que tenta de novo a cada 30 s.
+- O worker passou a ler o número e o nome do totem (só essas duas colunas; nunca o token, o pareamento nem os códigos): o texto do aviso
+  traz o nome. O ensaio da homologação confere que são exatamente essas.
+
+Hipóteses (para o "ok" do responsável):
+- **H270** A equipe é avisada **2 minutos** depois de o banco dizer que o Pix foi pago sem a confirmação terminar.
+- **H271** O aviso vai ao **atendente e ao supervisor** da unidade do totem (quem fala com o cliente no salão); não ao caixa nem à
+  gerência (a gerência continua com os alertas de dinheiro de sempre, como o "Pix não conferido").
+- **H272** O texto: "Totem da entrada: o Pix foi pago às 14:03, mas o sistema ainda não confirmou. O cliente está esperando no totem.
+  Não cobre de novo: chame a gerência para conferir. Quando confirmar, o pedido vai sozinho para a cozinha." Sem a hora do pagamento
+  (o banco não informou): "o banco avisou às 14:05 que o Pix foi pago". Sem valor, sem nome do cliente, sem número do pedido.
+- **H273** O aviso some quando a cobrança fica paga ou vai para devolver; vencer ou cancelar não resolve. Se nada acontecer, ele vale 2
+  horas na caixa de quem ainda não o recebeu.
+- **H274** **Só o Pix.** O cartão presencial do totem (PR 633, migração 0161, adendo acima) já tem os avisos dele ("conferir" na maquininha,
+  maquininha sem resposta, sem confirmação, conflito), para a gerência. O "cliente diz que pagou" (um botão no totem) não existe hoje e
+  não foi criado.
+- **H290** (registrada na revisão do PR 643, sem mudança de código) Quando várias confirmações ficam presas pela mesma causa (a mesma
+  trava do estoque, por exemplo), só a **primeira** cobrança é avisada: a conferência do worker para nela, e as seguintes nem chegam a
+  ser consultadas. Um aviso já chama a equipe para o totem; quando a causa sai, a conferência segue e confirma as outras.
+
+## Adendo (26/12/2026): PR T3b parte 2c, "repetir o último pedido" (H230 a H236, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-repetir-ultimo` (migração **0160**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
+(seção A, item 8) e pela decisão do responsável de 25/12/2026, item 4 ("último pedido pago em qualquer ponto, sem observação"; "qualquer ponto"
+ajustado para app e totem, H230).
+O que entrou:
+- **No totem**, depois do "Sou eu" (H78), o cardápio mostra no alto o cartão do protótipo **"Ana, repetir seu último pedido?"**
+  com a lista (quantidade e nome, sem valor nenhum) e a tecla **Repetir**. Ao tocar, o totem pergunta de novo ao servidor, põe no
+  carrinho o que está à venda e mostra **"Seu último pedido foi para o pedido, menos:"** com o que não entrou e o motivo
+  ("Acabou por hoje.", "Fora do horário agora...", "Este produto não está mais no cardápio."). Depois, o "Revisar" normal dá o
+  preço de hoje e confere tudo de novo (RC-09, horário, "vende no totem"; a regra das 3 somada no carrinho todo quando o PR 622
+  entrar, porque ela fica na mesma conferência).
+- **No servidor**, a rota `POST /api/totem/conta/repetir` (arquivo próprio `apps/totem/servidor/rotas-repetir.ts`): começa por
+  `exigirTotem`, origem conferida, corpo de até 256 bytes, limite por aparelho. A regra fica em `packages/dominio/src/totem-repetir.ts`
+  e usa a MESMA conferência do carrinho do totem (`conferirItensDoCarrinho`, ponto "totem").
+- **No banco (0160)**, uma função estreita só do papel do totem, `totem_conta_ultimo_pedido(token)`: só responde para a conexão
+  aberta e confirmada daquele totem (a mesma regra das entradas, 0141, e dos prêmios, 0151); sem ela, nulo. Devolve só produto,
+  quantidade e escolha (os itens que voltam saem de uma ajudante, `totem_repetir_itens`, que nenhum papel executa). O papel do
+  totem continua sem ler conta, pedido, pagamento ou Clube. O ensaio da homologação conhece as duas funções.
+
+Hipóteses (para o "ok" do responsável):
+- **H230** Vale só o pedido que a **própria pessoa fez com a conta**: o do app (entrega ou retirada) e o do totem. A comanda de
+  mesa ou balcão ligada à conta do Clube **não** conta, mesmo fechada e mais recente: repetir a comanda da mesa inteira confunde
+  (ajuste pedido pelo coordenador em 26/12/2026, antes da revisão).
+- **H231** "Pago" é: com pagamento maior que zero que não foi estornado (o estorno do caixa, a devolução automática e o
+  cancelamento com estorno não contam) e o pedido não cancelado. **O pagamento parcial conta** (revisão, L3). O pedido do app pago
+  há pouco, ainda na cozinha, já conta; o que espera o Pix (ou o pagar na entrega ainda não pago) não. Vale o de pagamento mais
+  recente **que tenha pelo menos 1 item que volte**: o pedido com tudo cancelado é pulado e vale o anterior (revisão, L2). O
+  pedido feito em serviço também conta (é da própria pessoa).
+- **H232** Os itens: só os que foram para a cozinha; sem os tirados antes do envio; o que foi cancelado depois sai (a quantidade
+  cancelada não volta); o envio por partes conta uma vez; no máximo 30 linhas e 20 por linha (o carrinho do totem).
+- **H233** O nome que aparece é o do **cardápio**; o produto fora do cardápio (desativado ou de categoria escondida) aparece como
+  "Produto fora do cardápio", sem o nome do cadastro (a mesma frase do carrinho; revisão, L1). O banco nem devolve o nome.
+  Nunca volta: o preço de antes, a **observação** (texto livre, pode ter apartamento ou telefone; o "sem cebola"
+  escolhido no totem vai nela, então também não volta), o **prêmio do Clube** (a troca se escolhe de novo, com a confirmação no
+  celular), o desconto, o número da conta ou do pedido, a data e o endereço. O totem continua vendo só o primeiro nome (H15).
+- **H234** O cartão fica no alto do **cardápio** (como no protótipo), não no "Onde você vai comer?" (que nunca pula a escolha, H11).
+  Uma vez por pedido; só aparece quando pelo menos um item pode entrar agora (sem nenhum, nada aparece). Outra conta que entra
+  depois, no mesmo pedido, pode repetir o dela; o que já está no carrinho fica (o pedido é do totem, H12).
+- **H235** Limite: 20 por minuto por totem (a tela pergunta ao abrir o cardápio e ao tocar "Repetir") e 2.400 por minuto somando
+  todos os totens.
+- **H236** Se o carrinho somado passar de 30 linhas ou do teto de unidades da loja, o "Revisar" recusa como sempre e a pessoa tira
+  o que não quer (o repetir não corta nada sozinho). O adicional que o cardápio de agora não tem mais deixa o item de fora
+  ("Esta escolha não existe mais"), nunca entra sem o grupo (revisão, L5).
+
+## Adendo (27/12/2026): A4, o "Combina com" com dados reais (H280 a H285, HIPÓTESES para o "ok")
+Branch `feat/totem-combina-real`, migração **0169**. A fonte real do totem devolvia uma lista vazia no "Combina com"; agora o
+servidor do totem responde com sugestões de verdade. Não existe cadastro de sugestões: a regra é automática e reversível.
+
+- **Rota**: `GET /api/totem/combina/<produto>` (`apps/totem/servidor/rotas-combina.ts`), com o aparelho conferido (`exigirTotem`),
+  o limite por aparelho no próprio arquivo e, sem cookie, o MESMO limite por IP das outras rotas (`limitarSemTotem`). A resposta
+  leva **só os ids** (até 3) e a hora do servidor: nada de contagem, pedido, pessoa ou valor; a tela acha o nome no cardápio.
+- **Regra** (`packages/dominio/src/totem-combina.ts`): os mais pedidos junto com o produto, só do que está à venda agora no totem
+  (a mesma disponibilidade e horário do cardápio do totem, RC-09, e "vende no totem"), nunca o próprio produto, **nunca
+  sobremesa** (`sugestoesSemSobremesa`, antes de contar as 3), até 3, com uma opção leve.
+- **O totem não lê pedidos para isso**: a função estreita `totem_combina_com` (SECURITY DEFINER, caminho fixo, só o `erp_totem`
+  executa; entrou nas listas do `ensaio-local.sh`) recebe o resumo do token do aparelho, acha a unidade dele e devolve só pares de
+  ids e a posição (até 10 por produto).
+
+Hipóteses (para o "ok" do responsável):
+- **H280** "Pedido junto" = no mesmo pedido, na mesma unidade, nos **últimos 30 dias**, em qualquer canal; conta cada pedido uma
+  vez (não a quantidade). Empate: o produto de id menor.
+- **H281** A **opção leve é uma bebida**, reconhecida pelo nome da categoria (bebida, suco, refri, água, chá), como a sobremesa:
+  a bebida mais pedida junto; sem ela, a bebida mais barata à venda. Vai por último na lista.
+- **H282** O servidor do totem guarda os "mais pedidos juntos" por **10 minutos** e o que está à venda por **15 segundos**,
+  sempre **por unidade**. Um produto que acabou sai das sugestões em até 15 s (e a tela já tira o que não está à venda no
+  cardápio dela). A leitura vazia (unidade ainda sem histórico) fica só 15 s: os primeiros pedidos passam a contar logo.
+  O que o totem mostra tem uma regra só (`itensDoTotem`), a mesma do cardápio do totem e do "Combina com".
+- **H283** **Sem histórico** bastante, completa com **outras categorias à venda agora** (nem a do produto, nem bebida, nem
+  sobremesa), uma de cada, na ordem do cardápio. O horário de venda de cada produto já é o do turno.
+- **H284** Só contam itens que **foram à cozinha** (rodada enviada) e **não foram tirados**; pedido **cancelado** não conta. O
+  pedido pago e devolvido depois conta (foi pedido junto).
+- **H285** Sem nenhuma bebida à venda, a lista vai **sem a opção leve** (só as outras, até 3), em vez de sugerir outra coisa como
+  "leve".
+
+## Adendo (27/12/2026): o servidor informa a última cobrança do totem (lista "Para o T3a, da faxina", item 1; H275 a H279, HIPÓTESES para o "ok")
+Branch `feat/totem-ultima-cobranca`. Sem migração nem permissão nova: o papel `erp_totem` já lia as colunas usadas e a função
+`totem_cobranca` (0120). Nenhum caminho novo de gerar Pix: a rota só lê, e o Pix continua nascendo só no "Pagar", pela porta única.
+- **H275** **O aparelho que abre com o armazenamento do navegador novo ou apagado pergunta ao servidor pela última cobrança DELE**
+  (`GET /api/totem/ultima`, `apps/totem/servidor/rotas-ultima-cobranca.ts`; regra em `packages/dominio/src/totem-ultima-cobranca.ts`).
+  A resposta é só o número da cobrança, comer aqui ou levar, o vencimento do Pix e a hora do servidor: nada da pessoa (nome, conta,
+  itens) e nem o valor. Com ela, a fonte guarda a cobrança como se nunca tivesse saído do aparelho, e tudo segue o caminho de
+  sempre: Pix aberto volta para a tela do Pix com o QR e o valor da PRÓPRIA cobrança (o total que a pessoa viu); paga, mostra a
+  senha; devolvida, a devolução. "A última" é: a cobrança aberta mais recente deste totem (mesmo com uma encerrada mais nova);
+  senão a mais recente de todas, só se acabou com pagamento há até 30 minutos (paga; ou devolvida, contando do vencimento do Pix),
+  a mesma janela da tela. A busca confere o token do aparelho nas duas leituras (`totem_do_token` e `totem_cobranca`).
+  **Só o Pix.** O cartão presencial (motor da T5-2a, PR 633) ainda não tem tela no totem (T5-2c), e a fonte retoma pelas rotas do
+  Pix: uma cobrança de cartão retomada como Pix seria cancelada sem perguntar à maquininha, com o cliente talvez pagando nela. Por
+  isso a `/ultima` só devolve cobrança de Pix (teste em `packages/dominio/testes/totem-cartao.teste.ts`). A T5-2c, que liga o
+  cartão na tela, estende a regra: a forma na resposta e a retomada pelas rotas do cartão (situação e cancelar do cartão).
+- **H276** Uma cobrança depois dela (mesmo cancelada) quer dizer que o totem já seguiu para outro cliente: a de antes não volta.
+  **A devolução só volta se a cobrança foi paga DENTRO do prazo, com o Pix ainda na tela** (revisão do PR 645, L5): o Pix pago
+  depois de vencer, o que só confirmou depois de o sistema encerrar (motivo `confirmado_apos_encerrar`), o cobrado depois da
+  conferência e o QR cancelado no totem que alguém pagou (`cobranca_encerrada`) já tinham saído da tela (ela mostrou "vencido" ou
+  voltou ao início): não voltam; a devolução corre sozinha e a gerência é avisada, como sempre.
+  **Limite aceito:** o servidor não sabe se a senha já foi vista. Se o armazenamento for apagado nos 30 minutos depois de um
+  pagamento e antes do próximo pedido, a senha já vista aparece de novo uma vez, por 20 segundos (só número, previsão e onde
+  retirar; nada da pessoa). Gravar "vista" no servidor pediria uma escrita nova do totem; não vale para esse caso raro.
+- **H277** **Só pergunta quando o armazenamento não tem a marca do totem** (`erp_totem_aparelho`; `fonte/retomada.ts`). **A marca só
+  é gravada quando o servidor RESPONDEU** qual é a última cobrança (depois de guardar a cobrança achada; revisão do PR 645, B1):
+  aberto sem rede e recarregado sem apagar, o armazenamento continua sem a marca e a pergunta é feita de novo, e o "Pagar" não gera
+  outro Pix enquanto ela não tiver resposta. Com a marca, o que está guardado vale, inclusive "nada" (a senha vista e esquecida não
+  volta ao recarregar). Sem armazenamento nenhum (bloqueado), pergunta a cada abertura. Um aparelho de antes da marca, com uma
+  cobrança guardada, ganha a marca na hora (o armazenamento não foi apagado). A resposta que chega depois de outra (duas perguntas
+  ao mesmo tempo) ou depois de um "Pagar" começar não guarda nada.
+  **Limite aceito (L-a, revisão do PR 645):** um "Pagar" da página antiga ainda sendo gravado no servidor quando o quiosque reinicia
+  e apaga o armazenamento. A página nova pergunta pela `/ultima` e recebe "nenhuma"; o "Pagar" antigo termina de gravar a cobrança
+  A; o "Pagar" seguinte gera B, e ficam 2 cobranças abertas no mesmo totem. A janela é de poucos segundos (a espera do estoque no
+  "Pagar"), e o banco já aceita até 2 abertas por totem (H40). A chave do "Pagar" antigo sumiu com o armazenamento, então a página
+  nova não acha A pela chave; o QR de A nunca apareceu na tela (ninguém tem como pagá-la), e ela vence sozinha em 15 minutos (o
+  worker solta o estoque). **Alternativa, para decisão do responsável:** o servidor recusar (ou encerrar) a cobrança nova quando
+  já houver outra aberta no mesmo totem, ou seja, mudar a H40 de 2 para 1 aberta por totem. Até ele decidir, fica como está.
+- **H278** **O cookie do pareamento apagado junto continua "fora do ar"**: sem o cookie, esta rota também recusa (401, com o limite
+  comum de quem não é totem, `limitarSemTotem`, antes do banco), e o totem não vende nem cobra até ser pareado de novo em `/parear`.
+  Uma cobrança aberta daquele aparelho vence sozinha em 15 minutos (o worker solta o estoque); paga, vai para a cozinha como sempre.
+- **H279** Até o servidor responder, o "Pagar" não gera Pix ("Sem resposta agora. Tente de novo.") e a retomada pergunta de novo em
+  5, 10, 20 e 30 s. Resposta fora do formato conta como sem resposta. Limite da rota: 20 por minuto por totem e 2.400 somando todos.
+
+Evidência: `apps/totem/testes/fonte-servidor-pix.teste.ts`, bloco "o armazenamento do aparelho foi apagado" (contra o PostgreSQL,
+no papel `erp_totem`, pelas rotas de verdade: no meio do Pix volta a mesma cobrança com o mesmo valor e sem gerar outra; o próximo
+Pagar acaba com a de antes primeiro; paga volta com a senha e, vista, não volta; mais de 30 minutos, ou outra cobrança depois:
+nada; outro totem não vê; sem cookie, token inventado ou totem revogado: 401; a resposta só tem os quatro campos; sem resposta, o
+Pagar não gera; apagado e aberto sem rede, recarregado sem apagar: pergunta de novo e nunca ficam duas abertas (B1); a aberta mais
+antiga vence a encerrada mais nova (L1); a resposta atrasada não guarda nada (L2); o número de um totem com o token de outro: nada
+(L4); o Pix pago depois de vencer não volta (L5));
+`apps/totem/testes-tela/servidor-apagado.spec.ts` (1080 x 1920: apagado no meio do Pix e depois do pagamento); `telas.teste.ts`
+(lista fechada `ROTAS_DO_SERVIDOR`: a porta antes do banco e o limite); sem cookie, a cota é a comum de quem não é totem (teste). Sabotagens: sem a janela dos 30 minutos no servidor, sem a pergunta
+antes do Pagar, sem a pergunta ao abrir, sem `limitarSemTotem`, a marca gravada ao abrir (B1), sem a regra do prazo da devolução
+(L5) e sem a preferência pela aberta (L1): vermelhos. A resposta atrasada (L2) tem duas guardas (a pergunta já respondida e o
+"Pagar" começado): sem só uma delas fica verde; sem as duas, vermelho.
+
+## Adendo (26/12/2026): o adaptador da Mercado Pago Point (H250 a H262, HIPÓTESES para o "ok")
+
+Decisão do responsável (26/12/2026): a maquininha do totem será a **Mercado Pago Point**, e tudo se constrói para ela. As respostas
+por escrito do Mercado Pago chegam depois do fim de semana. Por isso o adaptador segue **só** a documentação oficial
+(`docs/integracoes/mercado-pago-point-perguntas.md`, PR 628, e as páginas que ele cita), e o que ela não confirma virou hipótese,
+sempre com o comportamento mais seguro. Isso ajusta a **H80**: o adaptador fica pronto antes das respostas. **Ligar de verdade**
+continua dependendo das respostas por escrito e do teste do aparelho na loja (RC-04). Branch `feat/cartao-mercado-pago-point`,
+migração **0165**, sobre a porta da T5-2a (H240 a H249). A API de verdade **nunca** foi chamada (não há credencial). Os testes usam
+um servidor da Mercado Pago **falso**, local, no formato exato dos exemplos da documentação, e o adaptador passa no **mesmo
+contrato** da porta que o simulador (H87).
+
+O que entrou:
+- `packages/dominio/src/cartao-presencial-mercado-pago.ts`: o adaptador `ProvedorCartaoPresencialMercadoPago`, que faz:
+  - criar a ordem: `POST /v1/orders`, `type: point`, com `X-Idempotency-Key`. 409 do terminal ocupado → `TerminalOcupado`. 423 → espera e repete;
+  - consultar a ordem: `GET /v1/orders/{id}`, com o mapa da porta;
+  - cancelar: `POST /cancel`. Com a ordem `at_terminal`, manda o cabeçalho `x-allow-cancelable-status: at_terminal`. O 202 não é "cancelado";
+  - devolver o valor inteiro: `POST /refund`, com o corpo `{}`;
+  - conferir a assinatura do aviso.
+- Migração 0165: guarda a ligação da nossa referência ao número da ordem da Mercado Pago (`order_id`), cada envio da criação,
+  cada recusa certa e as devoluções aceitas. Só inserção (RC-17). O servidor do totem (`erp_totem`) inicia, consulta e cancela
+  como no simulador da 0161 (nota B4), só por quatro funções estreitas (`cartao_presencial_mp_linha`, `_pedir`, `_enviar` e
+  `_gravar_ordem`), sempre pela referência. Ele nunca lê as tabelas nem faz a devolução. A loja e o site não têm nada.
+- A rota pública do aviso, `/api/cartao-presencial/aviso/[provedor]`, na **gestão** (onde já fica o aviso do Pix), no mesmo padrão:
+  - só o provedor ligado;
+  - limite por endereço e no total;
+  - corpo de até 16 KB;
+  - resposta sem nada interno.
+
+  Ela passa adiante os parâmetros da URL (`data.id`) e responde em até 12 s (a Mercado Pago espera 22 s). Chama o tratador do motor,
+  `tratarAvisoCartaoPresencial` (T5-2a), que consulta cada cobrança e cada devolução antes de aplicar.
+- **Quando a resposta da criação se perde** (H254, texto corrigido na revisão): sem o número da ordem, a consulta e o
+  cancelamento dão ERRO e nunca dizem "não conheço". O motor não repete a referência (cada tentativa tem uma nova), então a
+  cobrança fica **incerta**, o worker continua consultando, e o alerta de 60 min avisa a gerência para conferir no painel. Só
+  o **aviso autêntico** da ordem a reencontra: a consulta dele traz o `external_reference`, que liga a ordem à nossa cobrança.
+  Repetir a criação com a mesma chave também a acharia, mas o motor não faz isso. Só a recusa CERTA da criação (terminal
+  ocupado, pedido inválido, credencial) faz a consulta dizer "não conheço". A consulta nunca cria ordem.
+- A escolha pela configuração: `ERP_CARTAO_PRESENCIAL_PROVEDOR=mercado_pago_point`. O simulador continua o padrão nos testes e no
+  desenvolvimento. Declarada sem a credencial ou sem o segredo do aviso, a **gestão não sobe** e a mensagem diz o que falta.
+
+| Assunto | Veio da documentação | Hipótese (lado seguro) |
+|---|---|---|
+| Criar | `POST /v1/orders`, `type: point`, `config.point.terminal_id`, valor em texto ("Pode conter duas casas decimais ou nenhuma"), `external_reference` (até 64; letras, números, - e _), descrição até 150, `X-Idempotency-Key` obrigatório (até 128), resposta 201 com `id` "ORD" + 26 | **H255**: a chave é calculada só da nossa referência (`erp-cp-criar-<referência>`), e o corpo mandado é sempre o primeiro que gravamos (mesma chave, mesmo corpo). **H257**: o prazo vai na forma `PT2M30S`; sem `print_on_terminal` nem `payment_method` (o aparelho usa o padrão dele, que aceita todos os meios) |
+| 409 e 423 | 409 `already_queued_order_for_terminal`; 423 `resource_locked` ("retry after some time"); 409 `idempotency_key_already_used` (24 h) | 423: até 4 tentativas, com espera crescente. 409 do terminal: `TerminalOcupado`, registrado como recusa certa |
+| Consultar | `GET /v1/orders/{id}`, só pelo número da ordem e por 3 meses; as situações e os detalhes da página "Situações" | **H254**: a consulta pela nossa referência NÃO existe na documentação. Por isso o número da ordem fica gravado (0165). Sem o número (resposta perdida), a consulta dá erro, sem adivinhar. Só diz "não conhece" quando todo envio foi recusado com certeza |
+| Mapa | created / at_terminal / processed / failed / canceled / expired / refunded / action_required (o mapa está na porta, T5-2a) | **H250**: "aprovado" só com a ordem `processed`, o pagamento `processed` e o valor igual ao pedido; qualquer diferença vira "conferir". Uma ordem que volta com outra referência, outro número ou outro terminal é erro, nunca situação |
+| Cancelar | `POST /cancel`. `created` dá 200 síncrono. `at_terminal` precisa do cabeçalho `x-allow-cancelable-status: at_terminal` (só Point Smart 1 e 2), e o 202 "confirma apenas que a solicitação foi aceita". Sem o cabeçalho, 409 `cannot_cancel_order` | **H253**: consulta antes e manda o cabeçalho só em `at_terminal`. Depois de 202 ou 409, vale a consulta: "aguardando" até o aviso. O corpo do 202 não está na documentação e não é usado |
+| Aviso | `x-signature` `ts=…,v1=…`; texto assinado `id:[data.id];request-id:[x-request-id];ts:[ts];`, com o `data.id` da URL em minúsculas; HMAC SHA-256 em hexadecimal; 200 em até 22 s; reenvio a cada 15 min | **H251**: a assinatura não cobre o corpo, então o corpo **nem é lido**: depois de conferir, consulta a ordem. **H252**: `ts` de 13 dígitos (ms, como diz a página da Point) ou de 10 (s, como no exemplo da página geral), com a mesma janela de 5 min, e outro tamanho é recusado. **H257**: sem `x-request-id` o aviso é recusado (a documentação manda tirá-lo do texto assinado; recusar é o lado seguro, e a consulta do worker cobre o aviso perdido) |
+| Erros | Dois formatos: `{"errors":[{"code","message"}]}` e `{"errorKey"}` | **H257**: lê os dois; o log leva só o status e o código, nunca o corpo ou o token |
+| Estorno | `POST /refund` sem valor ("sempre uma devolução total"), com chave; 201 com `refunds[].status` `processing`; 409 `order_already_refunded`, `cannot_refund_order`, `refund_period_exceeded`… | **H256**: o número do pagamento para o sistema é o número da **ordem** (o estorno é pela ordem). A hora do pagamento é a hora de criação da ordem, porque a doc não traz a hora do pagamento. "devolvida" só com `processed` na consulta; senão, "em processamento". A hora da devolução é a última atualização da ordem. **Efeito na regra "pago depois de vencer"** (loja-pagamento.ts): o motor só libera com a cobrança ainda "aguardando" e `pagoEm` ≤ o prazo. Como a hora de criação é sempre anterior ao prazo, um pagamento que a Mercado Pago aceitou fora do NOSSO prazo, com a cobrança ainda "aguardando", passaria. A janela é o atraso entre a nossa gravação da cobrança e a criação da ordem lá: o prazo dela é o mesmo, mas conta a partir de quando ela criou a ordem. Esse atraso pode chegar a alguns segundos (a espera de até 8 s por chamada e as novas tentativas no 423). O efeito é inofensivo: o cliente pagou dentro do prazo que a Mercado Pago deu e o pedido segue normalmente. Ela não processa ordem vencida ("expirará automaticamente e não poderá ser utilizada"). Com a cobrança já vencida, cancelada ou incerta do nosso lado, o desfecho continua "cobrança expirada", com a devolução automática. Muda só o motivo no alerta ("confirmado depois de encerrar" ou "encerrada", no lugar de "expirada"). **H262**: a resposta 201 traz `transactions.refunds[0].id` e `amount`, como no exemplo. Sem eles, erro: nada é dado por devolvido, e o sistema tenta de novo com a mesma chave |
+| Devolvida sem pedido nosso | `refunded`: "o valor da transação foi integralmente devolvido ao pagador"; no diagrama da página "Situações", `processed --> refunded: Full refund via API, activity, or terminal` (texto conferido em 27/12/2026; citação e link em mercado-pago-point-perguntas.md, item 10) | **H260**: a ordem `refunded` só conta como o pagamento que houve se **nós** pedimos a devolução (o pedido fica gravado ANTES do `/refund`, na 0165). Sem o nosso pedido (estorno pelo painel, na maquininha, ou antes de o sistema ver o `processed`), vira **"conferir"**: nunca vai para a cozinha e a gerência confere. Pergunta 10 à Mercado Pago |
+| Número da ordem | "ORD" seguido de 26 caracteres; o exemplo vem em maiúsculas; o `data.id` vai em minúsculas na assinatura | **H261**: o número é guardado, procurado, comparado e usado na consulta sempre em MAIÚSCULAS (`numeroDaOrdemMp`), num lugar só. Se a Mercado Pago diferenciar maiúsculas na URL, a consulta falha e nada é aprovado . O **terminal** (com a H291 da T5-2b) também é comparado normalizado dos dois lados, pela MESMA função com que a gestão guarda o número da maquininha (`maquininhaNormalizada`, `mesmoTerminalMp`): o `terminal_id` que a Mercado Pago devolver com outra caixa não vira "ordem de outro terminal" |
+| Prazo | `expiration_time` de PT30S a PT3H (sem ele, 15 min) | o prazo é igual ao da nossa cobrança. A idempotência dura 24 h (H244): depois disso, a mesma referência é recusada sem chamar a Mercado Pago |
+| Configuração | credenciais no painel "Suas integrações"; segredo do aviso em "Webhooks > Configurar notificação" | **H258**: os NOMES `ERP_MP_POINT_TOKEN` e `ERP_MP_POINT_SEGREDO_AVISO`, só do cofre. O segredo só é exigido na gestão, que recebe o aviso. O servidor do totem e o worker sobem só com a credencial e recusam todo aviso. O endereço da API é fixo (`https://api.mercadopago.com`), e só os testes trocam, pelo código. Os limites da rota (120 por minuto por endereço, 600 no total, 16 KB) seguem os do Pix |
+| Contrato | — | **H259**: o contrato da porta (T5-2a) aceita, para a Mercado Pago, o corpo mexido como "autêntico e igual à consulta". Os controles do falso (`liberarTerminal`, `passarDoPrazo`, `chegarAoTerminal`, `deixarParaConferir`) imitam o aparelho e a simulação da documentação (`POST /v1/orders/{id}/events`) |
+
+De ponta a ponta (`totem-cartao-mercado-pago.teste.ts`), com o motor da T5-2a, os papéis de verdade e o servidor falso:
+- só a ordem `processed` consultada libera, com uma baixa e um ticket, mesmo com o aviso repetido 6 vezes ao mesmo tempo e o
+  worker junto;
+- `action_required` nunca libera;
+- o corpo mexido não paga;
+- cancelar no totem cancela na Mercado Pago.
+
+Sabotagens feitas, uma por vez, e desfeitas. Com cada uma os testes ficaram vermelhos:
+- sem conferir a assinatura;
+- `action_required` liberando como aprovado;
+- chave de idempotência aleatória.
+
+**Decisão a tomar antes do T5-2c** (risco apontado na revisão): o `ERP_MP_POINT_TOKEN` é a credencial da conta **inteira** da
+Mercado Pago, e não só da maquininha. No servidor do totem, quem tomasse esse servidor poderia, com ela, ver e devolver
+pagamentos da conta toda. Há três caminhos, e o responsável escolhe um antes de ligar:
+- a Mercado Pago tem uma credencial só para Point (ou com menos poder)? Fica como pergunta 11;
+- o totem cria e cancela por um servidor nosso que tem a credencial, e o totem nunca a tem;
+- ou se aceita o risco, com a credencial só no servidor do totem e no cofre.
+
+Por ora, o segredo do aviso já não vai para o totem (H258).
+
+O que fica para o responsável: o "ok" nas H250 a H262; as respostas por escrito do Mercado Pago, que confirmam ou corrigem as
+hipóteses (perguntas 3, 4, 6, 7, 9, 10 e 11 da mensagem pronta); a credencial e o segredo **no cofre**, só quando for ligar.
