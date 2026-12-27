@@ -1,23 +1,12 @@
 /**
- * Roda uma vez quando o servidor do totem liga (Next.js). Confere a unidade deste servidor (ERP_TOTEM_UNIDADE; 3ª revisão do
- * PR T2a, BAIXO 7): valor inválido, obrigatória e ausente na produção, ou unidade que não existe no banco, e o servidor NÃO
- * sobe (a mensagem diz o que fazer). O mesmo para ENDERECO_DA_LOJA (revisão do PR 538, B5). Sem banco configurado (só a tela com a fonte fictícia), nada a conferir.
+ * Roda uma vez quando o servidor do totem liga (Next.js), nos dois runtimes. A conferência da partida (o que não deixa o
+ * servidor subir com configuração errada) está em `instrumentation-node.ts` e só roda no Node, importada dentro deste `if`,
+ * como manda a documentação do Next.js ("Importing runtime-specific code"): o Next troca `NEXT_RUNTIME` por um valor fixo em
+ * cada compilação, e na do Edge este ramo some com o import (o `process.exit` de lá não chega ao Edge).
  */
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { bancoDoTotem } = await import("./servidor/banco");
-  const { conferirUnidadeAoLigar, enderecoDaLojaDoServidor, unidadeDoServidor } = await import("./servidor/rotas");
-  const { esperaDoEstoqueMs } = await import("@erp/dominio");
-  try {
-    // A espera máxima pela trava do estoque no "Pagar" (ERP_ESPERA_ESTOQUE_MS; plano G3, PR 5): valor errado, não sobe.
-    esperaDoEstoqueMs();
-    // O endereço da loja para o QR do "Tenho o app" (revisão do PR 538, B5): obrigatório na produção, válido sempre.
-    enderecoDaLojaDoServidor();
-    const db = bancoDoTotem();
-    if (db) await conferirUnidadeAoLigar(db);
-    else unidadeDoServidor();
-  } catch (e) {
-    console.error(JSON.stringify({ nivel: "erro", mensagem: `totem: o servidor não sobe. ${(e as Error).message}` }));
-    process.exit(1);
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { conferirAoLigar } = await import("./instrumentation-node");
+    await conferirAoLigar();
   }
 }

@@ -550,3 +550,32 @@ describe("ERP_ESPERA_ESTOQUE_MS ao ligar (instrumentation.ts do totem; plano G3,
     }
   });
 });
+
+describe("a conferência da partida só no Node (instrumentation-node.ts; o Edge não a lê)", () => {
+  it("no Edge, com a mesma configuração errada, register não confere nem chama process.exit; no Node, não sobe", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const antes = { ...process.env };
+    try {
+      Object.assign(process.env, { NEXT_RUNTIME: "edge", ERP_ESPERA_ESTOQUE_MS: "abc", ERP_AMBIENTE: "producao" });
+      delete process.env.DATABASE_URL_TOTEM;
+      await register();
+      expect(saidas).toEqual([]);
+      expect(erros).not.toHaveBeenCalled();
+      // A mesma configuração no Node: falha fechada, como sempre.
+      process.env.NEXT_RUNTIME = "nodejs";
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls[0]?.[0])).toMatch(/totem: o servidor não sobe\. /);
+    } finally {
+      process.env = antes;
+      sair.mockRestore();
+      erros.mockRestore();
+    }
+  });
+});
