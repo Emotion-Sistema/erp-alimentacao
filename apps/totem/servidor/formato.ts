@@ -6,6 +6,7 @@
  * As telas e a fonte continuam sem importar o domínio: elas leem daqui, só com `import type` (testes/telas.teste.ts confere).
  */
 import type {
+  BatimentoDoTotem,
   CardapioDoTotemNoServidor,
   CobrancaDoTotem,
   FilaDaTv,
@@ -51,3 +52,5 @@ export type PainelPareadoNaResposta = { nome: string };
 export type CombinaNaResposta = { ids: number[] } & ComHora;
 /** A fila da TV: só a senha, a hora do pronto, o modo e a origem de cada cartão, e a hora do servidor (`lidoEm`). */
 export type FilaDoPainelNaResposta = FilaDaTv;
+/** A batida (rotas-batimento.ts, H207): só quando bater de novo e a hora do servidor; nada interno (nem o totem, nem se gravou). */
+export type BatimentoNaResposta = Pick<BatimentoDoTotem, "proximaEmSegundos"> & ComHora;

@@ -49,6 +49,8 @@ export class ServidorImitado {
   segurarSouEu: Promise<void> | null = null;
   cobrancas: Cobranca[] = [];
   pedidos: { rota: string; corpo: Record<string, unknown> | null }[] = [];
+  /** As batidas do totem ("estou vivo"), à parte dos outros pedidos. */
+  batidas: { corpo: Record<string, unknown> | null }[] = [];
 
   item = {
     id: 1,
@@ -105,7 +107,9 @@ export class ServidorImitado {
   private async responder(r: Route): Promise<void> {
     const rota = new URL(r.request().url()).pathname.replace("/api/totem/", "");
     const corpo = r.request().postData() ? (r.request().postDataJSON() as Record<string, unknown>) : null;
-    this.pedidos.push({ rota: rota.replace(/\d+/, "N"), corpo });
+    // A batida (a cada 30 s) fica numa lista separada: não entra nas conferências de `pedidos` (ex.: `pedidos.at(-1)`).
+    if (rota === "batimento") this.batidas.push({ corpo });
+    else this.pedidos.push({ rota: rota.replace(/\d+/, "N"), corpo });
     const ok = (json: object) => r.fulfill({ json: { ...json, agora: new Date(this.agora).toISOString() } });
     const erro = (status: number, mensagem: string) => r.fulfill({ status, json: { erro: status === 429 ? "bloqueado" : "conflito", mensagem } });
     if (this.revogado) return r.fulfill({ status: 401, json: { erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." } });
@@ -154,6 +158,8 @@ export class ServidorImitado {
       if (this.perderPagar) return r.abort();
       return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: VENCE_EM, qrImagem: QR });
     }
+    // O "estou vivo" a cada 30 s (servidor/rotas-batimento.ts).
+    if (rota === "batimento") return ok({ proximaEmSegundos: 30 });
     if (rota === "conta/confirmacao") {
       for (const x of this.confirmacoes) if (x.estado === "aguardando") x.estado = "encerrada";
       const c = { id: String(this.confirmacoes.length + 1), pedido: pedidoDe(corpo!), subtotal: (corpo!.itens as { quantidade: number }[]).reduce((t, i) => t + i.quantidade * this.preco, 0), estado: "aguardando" as const };

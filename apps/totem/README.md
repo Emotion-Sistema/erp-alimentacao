@@ -17,12 +17,14 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | Rota | Para quê |
 |---|---|
 | `POST /api/totem/parear` | `{ "codigo": "ABCDE-FGHJK" }`: troca o código da gestão pelo cookie `__Host-erp_totem` (tela `/parear`) |
-| `GET /api/totem/cardapio` | Cardápio da loja que vende no totem, a loja agora e se há Pix |
+| `GET /api/totem/cardapio` | Cardápio da loja que vende no totem, a loja agora e se há Pix; em `vitrine` (PR A3, `totem-vitrine.ts`), as versões das fotos, a cozinha cheia (a regra da loja online), os pratos de preparo longo, os atalhos do almoço e as fotos do descanso |
+| `GET /api/totem/foto/[produto]?v=<versão>` | A foto do produto (`servidor/rotas-vitrine.ts`): só a da visão `loja_foto` de produto que vende no totem, WebP conferido nos bytes, cache privado e imutável pela versão, limites próprios |
 | `POST /api/totem/revisar` | O servidor confere o pedido (preço e horário da loja) |
 | `POST /api/totem/pagar` | Grava o pedido aguardando o Pix (reserva) e gera o Pix de 15 min, com o QR pronto |
 | `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma). `?qr=1`: com o QR, para o totem que reiniciou |
 | `POST /api/totem/pagamento/procurar` | `{ "chave": "totem-..." }`: a cobrança do "Pagar" cuja resposta se perdeu (para cancelar) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
+| `POST /api/totem/batimento` | O "estou vivo" a cada 30 s (`servidor/rotas-batimento.ts`, limites por IP e por totem lá; H205 a H209 da 0066). Responde só `{ proximaEmSegundos, agora }` |
 
 O formato de cada resposta está em `servidor/formato.ts` (só tipos, tirados do domínio): as rotas respondem com ele e a fonte real o lê com
 `import type`, sem importar o domínio. Um campo que mude no servidor aparece no `pnpm tipos`.
@@ -31,8 +33,9 @@ Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_T
 `ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor
 (na partida, `instrumentation.ts` confere que ela existe no banco; se não existe, o servidor não sobe; na homologação o `atualizar.sh` a deriva).
 `CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
-`NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas): fotos,
-"Combina com", atalhos do almoço, cozinha cheia, chamar atendente, comprovante e os ingredientes para tirar.
+`NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas):
+"Combina com", chamar atendente, comprovante e os ingredientes para tirar (as fotos, os atalhos do almoço e a cozinha cheia
+vêm desde o PR A3).
 
 No aparelho (`fonte/retomada.ts`) ficam só a referência da cobrança que está na tela e a chave do "Pagar" sem resposta: ao
 reiniciar, o totem volta para o Pix ou para a senha, e a cobrança que ninguém viu é cancelada. Somem depois que o fim dela
@@ -107,17 +110,20 @@ Duas páginas que só LEEM, pela fonte `FonteDoPainel` (`fonte/painel.ts`; `font
   endereço para outros sites). Lê a cada 5 s; sem conexão tenta de novo em 10 s sem apagar a senha; para quando retirado
   ou não encontrado.
 
-**Hoje é a FICTÍCIA** (`fonte/painel-ficticio.ts`): roteiro fixo contado da abertura da tela (047 fica pronta aos 10 s,
+**A FICTÍCIA** (`fonte/painel-ficticio.ts`, na montagem de exemplo): roteiro fixo contado da abertura da tela (047 fica pronta aos 10 s,
 046 é retirada aos 40 s, 045 sai do Pronto aos 100 s...; 045, 047 e 049 são Comer aqui, com mesa; 046, 048 e 050 são Levar).
 Revisar (só na fictícia): `/painel?simular=cheio|semrede`, `/acompanhe/exemplo-7Qm2xV9cLp4RtZ8a` (Comer aqui, mesa 5; anda
 sozinho: Recebido, Preparando aos 10 s, Pronto aos 40 s, entregue aos 3 min), `?etapa=recebido|preparando|pronto|retirado`,
 `?modo=aqui|levar` e `?mesa=12|bancada|nenhuma`. A 048 e a 050 vieram do app (ícone do app no cartão). Código com menos de 20 caracteres: "não encontrado".
 
-**Fonte real (depois da T2a e da T2b)**: o painel é um aparelho pareado (molde da T1a) e a unidade vem dele, nunca do
-endereço; o código do acompanhamento é um segredo longo que não dá para adivinhar, gerado com a senha, e vale só por um
-tempo; a leitura pública tem limite de requisições e responde igual para código errado ou vencido; a etapa vem da
-produção (E14/E15) e a previsão da mesma conta do acompanhamento da E28; "retirado" (entregue) vem da marcação de Entregue. O QR da tela
-final passa a vir pronto em `comprovante.acompanharQr`.
+**Fonte real da TV (PR 5a do plano da senha; decisão 0077)**: `fonte/painel-servidor.ts`, na montagem com
+`NEXT_PUBLIC_TOTEM_FONTE=servidor` (ou `?fonte=servidor` na de exemplo, para os testes de tela). A TV é um aparelho pareado
+próprio (cookie `__Host-erp_tv`; a página não o lê): `/painel/parear` digita o código que a gestão gerou (Configurações, Totens e
+TVs) e `POST /api/painel/parear` guarda o cookie. O painel pergunta `GET /api/painel/fila` a cada 5 s; a unidade vem da TV
+pareada, nunca do endereço; o relógio do topo é o do servidor (`lidoEm`); nada de nome nem de mesa (a fila não devolve).
+TV não pareada, revogada ou de outra unidade (401 ou 403), e sem resposta do sistema por mais de 2 minutos: "TV desligada do
+sistema", sem dado interno, com o link "Parear esta TV". O "Acompanhe pelo celular" deste app continua o de exemplo: o de
+verdade é o link da loja (`/acompanhe/<segredo>`, decisão 0076).
 
 ## Conta do app (T3b, primeira parte)
 O cartão "Tem o app E-MOTION?" do início e a tecla "Tenho o app" do topo mostram o QR; o celular confirma na página `/totem`

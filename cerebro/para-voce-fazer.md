@@ -26,6 +26,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   `ERP_MP_POINT_SEGREDO_AVISO` e guardá-las pelo formulário seguro que a sessão abrir. Nunca colar no chat.
 - [ ] 👉 Acrescentar a linha `ERP_CHAVE_ACOMPANHE=` (sem valor) ao `.env.example`. Item para quem pode ler esse arquivo (as sessões do
   Claude não leem arquivos `.env*`).
+- [ ] 👉 Responder se o totem deve aceitar só 1 cobrança aberta por vez (hoje são 2, hipótese H40; motivo: um caso raro do PR 645).
+  Não precisa fazer nada agora: o coordenador pergunta na página.
 
 ## Agora (para começar)
 

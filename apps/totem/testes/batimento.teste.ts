@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BATIMENTO_DO_TOTEM_A_CADA_SEGUNDOS } from "../../../packages/dominio/src/totens-comum";
 import { BATIMENTO_A_CADA_MS, iniciarBatimento } from "../fonte/batimento";
 import { criarFonteFicticia } from "../fonte/ficticia";
+import { criarFonteDoServidor } from "../fonte/servidor";
 import type { FonteDoTotem } from "../fonte/tipos";
 
 /**
@@ -67,6 +68,37 @@ describe("batimento do totem (relógio no app)", () => {
     await vi.advanceTimersByTimeAsync(BATIMENTO_A_CADA_MS * 10);
     expect(batimento).not.toHaveBeenCalled();
     expect(intervalo).not.toHaveBeenCalled();
+    desligar();
+  });
+
+  it("com a fonte REAL: o relógio chama POST /api/totem/batimento ao ligar e a cada 30 s, com o corpo pequeno", async () => {
+    vi.useFakeTimers();
+    const chamadas: { url: string; metodo: string; corpo: string; credenciais: string; quando: number }[] = [];
+    const inicio = Date.now();
+    const buscar = (async (url: string, init: RequestInit) => {
+      chamadas.push({ url, metodo: init.method ?? "GET", corpo: String(init.body), credenciais: String(init.credentials), quando: Date.now() - inicio });
+      return new Response(JSON.stringify({ proximaEmSegundos: 30, agora: new Date().toISOString() }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const desligar = iniciarBatimento(criarFonteDoServidor({ buscar, gaveta: null }));
+    await vi.advanceTimersByTimeAsync(BATIMENTO_A_CADA_MS * 2 + 1);
+    expect(chamadas.map((c) => c.quando)).toEqual([0, BATIMENTO_A_CADA_MS, BATIMENTO_A_CADA_MS * 2]);
+    for (const c of chamadas) expect(c).toMatchObject({ url: "/api/totem/batimento", metodo: "POST", corpo: "{}", credenciais: "same-origin" });
+    desligar();
+    await vi.advanceTimersByTimeAsync(BATIMENTO_A_CADA_MS * 3);
+    expect(chamadas).toHaveLength(3);
+  });
+
+  it("com a fonte REAL e o aparelho recusado (revogado, sem parear): a batida volta a perguntar só depois de 1 minuto", async () => {
+    vi.useFakeTimers();
+    let chamadas = 0;
+    const buscar = (async () => {
+      chamadas++;
+      return new Response(JSON.stringify({ erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." }), { status: 401 });
+    }) as unknown as typeof fetch;
+    const desligar = iniciarBatimento(criarFonteDoServidor({ buscar, gaveta: null }));
+    await vi.advanceTimersByTimeAsync(BATIMENTO_A_CADA_MS * 4 + 1);
+    // Batidas em 0, 30, 60, 90 e 120 s: só a de 0 e a de 60 s (passado o minuto) e a de 120 s perguntam ao servidor.
+    expect(chamadas).toBe(3);
     desligar();
   });
 });

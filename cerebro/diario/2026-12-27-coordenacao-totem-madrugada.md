@@ -62,3 +62,17 @@ encerrar-sessao, checklist-pr.
 - Migrações: 0167 (643) e 0169 (646). A 0166 reservada para o item 1 não foi usada (o 645 não tem migração).
 - **Lição:** juntar um PR por vez. Quase todos mexem no `ensaio-local.sh`, no `telas.teste.ts` e no fim da 0066; cada junção gera
   conflito no seguinte.
+
+## Depois do PR 652
+- JUNTADOS (conferidos pela API): 648 (inclui o 649: acompanhe x balcão e carrinho perto da meia-noite; a main voltou a ficar
+  verde), 651 (`senha-do-app`, corrida "repetido") e 633 (cartão no motor, 0161).
+- Fechados: 649 (entrou pelo 648) e 653 (duplicado do 654).
+- Aprovados e na fila, nesta ordem: 638 (o próximo), 641, 636, 642, 646 (Combina real, 0169, H280-H285), 643 (aviso de pago
+  sem confirmação, 0167, H270-H274 e H290), 645 (última cobrança, H275-H279), 622.
+- Em correção: 647 (TV ligada; o teste da H7 não esperava).
+- Só teste, esperando o CI: 650 (`loja-acompanhar` em outra aba) e 654 (batimento perto da meia-noite).
+- 630 (Mercado Pago): juntando a main para ir ao revisor.
+- Novo: T5-2b, a maquininha na gestão (`feat/totem-maquininha-gestao`, H291 em diante, migração 0170 se precisar). O T5-2c
+  fica para depois.
+- **Decisão para o responsável:** a H40 (2 cobranças abertas por totem) passa para 1? Motivo: o caso raro L-a do PR 645.
+- **Lição:** PRs de correção de teste que dependem um do outro para ficar verdes vão juntos num PR só (como o 648 com o 649).
