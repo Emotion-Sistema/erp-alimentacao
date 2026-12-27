@@ -40,6 +40,16 @@ export class CartaoEmAndamento extends EsperandoACobrancaDeAntes {
   }
 }
 
+/**
+ * O "Pagar" que ficou sem resposta era um cartão que acabou SEM confirmação (B2 da re-revisão do PR 660): antes de cobrar de novo, a
+ * tela mostra a frase da H303 (nunca "nada foi cobrado"). Se a maquininha cobrar, o valor volta sozinho.
+ */
+export class CartaoSemConfirmacao extends Error {
+  constructor() {
+    super("Não conseguimos confirmar o pagamento no cartão. Se o valor for cobrado, ele volta sozinho.");
+  }
+}
+
 export interface RetomaCobranca {
   /** O QR desta cobrança apareceu na tela: guarda a referência no aparelho. */
   mostrada(cobranca: CobrancaNaTela, modo: ModoDeComer): void;
@@ -51,10 +61,11 @@ export interface RetomaCobranca {
   retomar(o?: { soNaTela?: boolean }): Promise<Retomada | null>;
   /**
    * Só o "Pagar" desta tela que ficou sem resposta (B2 da revisão do PR 660): acha a cobrança pela chave e a cancela pela rota da
-   * forma (o cartão, perguntando à maquininha). Paga ou devolvida: o fim dela, para a tela mostrar. Cancelada (ou nenhuma): nulo,
-   * e aí "nada foi cobrado" é verdade. Ainda esperando ou sem resposta do servidor: erro. Não mexe na cobrança de antes.
+   * forma (o cartão, perguntando à maquininha). Paga ou devolvida: o fim dela, para a tela mostrar. Sem confirmação: `semConfirmacao`
+   * (nunca "nada foi cobrado"). Cancelada (ou nenhuma): nulo, e aí "nada foi cobrado" é verdade. Ainda esperando, um "Pagar" no
+   * caminho (espera por ele), não achada logo depois do "Pagar" (H305) ou sem resposta do servidor: erro. Não mexe na de antes.
    */
-  resolverSemResposta(): Promise<Retomada | null>;
+  resolverSemResposta(): Promise<Retomada | { semConfirmacao: true } | null>;
   /** Há cobrança guardada (ou um "Pagar" sem resposta) por resolver agora. O fim antigo não: espera calado o próximo Pagar. */
   pendente(): boolean;
   /** A senha ou a devolução já esteve na tela e saiu: esquece. Só a tela sabe disso; saber o fim não basta. */

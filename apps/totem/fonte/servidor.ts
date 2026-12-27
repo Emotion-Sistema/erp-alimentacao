@@ -15,6 +15,7 @@ import { observacaoParaACozinha } from "./observacao";
 import { portaDoPagar, type CobrancaGuardada } from "./porta-do-pagar";
 import {
   CartaoEmAndamento,
+  CartaoSemConfirmacao,
   criarGaveta,
   EsperandoACobrancaDeAntes,
   FimDaCobrancaDeAntes,
@@ -232,6 +233,14 @@ type Forma = "pix" | "cartao";
 /** Os fins sem pagamento (nada cobrado; no cartão, também o "sem confirmação", que nunca libera e devolve sozinho se cobrar). */
 const SEM_PAGAMENTO = new Set<string>(["vencido", "cancelado", "recusado", "nao_enviado", "sem_confirmacao"]);
 
+/**
+ * O "Pagar" sem resposta e sem cobrança achada pela chave: por este tempo a chave fica (o pedido pode chegar atrasado ao servidor) e
+ * a tela não diz "nada foi cobrado" (H305). Mais que a espera da resposta (20 s), com folga para a rede que segura.
+ */
+const CHEGADA_TARDIA_MS = 60_000;
+/** Como acabou o "Pagar" sem resposta: nenhum por resolver; achado e acabado sem cobrar (ou nunca chegou); sem confirmação; pago. */
+type FimDoPerdido = "nenhum" | "nada_cobrado" | "sem_confirmacao" | "pago";
+
 /** Sem resposta nesse tempo, conta como sem rede (o "Pagar" espera o banco gerar o Pix: alguns segundos). */
 const ESPERA_DA_RESPOSTA_MS = 20_000;
 
@@ -328,12 +337,19 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
    * O "Pagar" que ficou sem resposta (ou chegou tarde e não apareceu): acha a cobrança pela chave e a cancela, senão ela
    * prende o estoque e uma das vagas do totem por 15 minutos. Sem conseguir, fica para a próxima (e ninguém paga antes).
    */
-  async function acertarSemResposta(menos?: string): Promise<void> {
+  async function acertarSemResposta(menos?: string): Promise<FimDoPerdido> {
+    // Um "Pagar" ainda no caminho (B4 da revisão do PR 660): a busca pela chave chegaria antes dele e não acharia nada. Espera.
+    await pagarNoCaminho;
     const chave = naTela.pagando;
-    if (!chave || chave === menos) return;
+    if (!chave || chave === menos) return "nenhum";
     const dela = semResposta;
     const achada = await chamar<ProcuraNaResposta>("pagamento/procurar", { chave });
-    if (achada.cobrancaId !== null) {
+    let fim: FimDoPerdido = "nada_cobrado";
+    if (achada.cobrancaId === null) {
+      // Não achou: o pedido pode ainda estar a caminho do servidor (a rede segurou a resposta, não a ida; B4). Pouco depois do
+      // "Pagar", a chave fica (a próxima pergunta acha) e a tela não diz "nada foi cobrado"; passado o tempo, ele não chega mais.
+      if (pagandoDesde !== null && aindaDentroDe(pagandoDesde, CHEGADA_TARDIA_MS)) throw NADA_SEI();
+    } else {
       // A forma diz a rota: o cartão é cancelado perguntando à maquininha (T5-2c, H301), nunca pelo cancelar do Pix.
       const forma: Forma = achada.forma === "pix" ? "pix" : "cartao";
       const id = String(achada.cobrancaId);
@@ -341,20 +357,31 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       if (!(await tentarCancelar(id, forma))) throw NADA_SEI();
       const estado = forma === "cartao" ? (await perguntarCartao(id)).estado : (await perguntar(id)).estado;
       if (estado === "aguardando" || estado === "enviando" || estado === "na_maquininha") throw NADA_SEI();
+      // Sem confirmação (a maquininha não disse; B2 da re-revisão): NUNCA "nada foi cobrado". Nunca libera; se cobrar, volta sozinho.
+      if (estado === "sem_confirmacao") fim = "sem_confirmacao";
       // Paga ou devolvida (B1 da revisão do PR 660): vira a cobrança do aparelho ANTES de a chave sair, para a porta mostrar o fim
       // (a senha) e o retomar() também. Outra cobrança guardada no aparelho: não troca uma pela outra; fica para a próxima vez.
       if (estado === "pago" || estado === "devolvido") {
         if (naTela.atual !== null && naTela.atual.cobrancaId !== id) throw NADA_SEI();
         if (naTela.atual === null) naTela.guardar({ cobrancaId: id, modo: achada.modo!, venceEm: achada.venceEm ?? null, ...(forma === "cartao" ? { forma: "cartao" as const } : {}) });
+        fim = "pago";
       }
       // O mesmo pedido, se voltar a pagar, precisa de outra chave.
       if (dela?.chave === chave) dela.acabou = true;
     }
-    if (naTela.pagando === chave) naTela.guardarPagando(null);
+    if (naTela.pagando === chave) {
+      naTela.guardarPagando(null);
+      pagandoDesde = null;
+    }
+    return fim;
   }
 
   /** Quantos "Pagar" estão no caminho agora. */
   let pagandoAgora = 0;
+  /** O "Pagar" no caminho agora (acaba bem ou mal: a busca pela chave espera por ele). */
+  let pagarNoCaminho: Promise<unknown> = Promise.resolve();
+  /** Quando começou o "Pagar" da chave guardada (no relógio daqui; nulo: de antes de a página abrir). */
+  let pagandoDesde: number | null = null;
   /**
    * O "Pagar" com a conta que ficou sem resposta já gastou os pontos da troca. A pessoa mudou o pedido (ou saiu e voltou): a
    * cobrança que ninguém viu acaba ANTES de o servidor dizer o saldo; senão o ponto só voltaria quando o Pix vencesse, e o prêmio
@@ -401,7 +428,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   /** Aplica a regra de porta-do-pagar.ts: volta só quando este pedido pode gerar o Pix dele; senão, erro com o que mostrar. */
   async function passarPelaPorta(t: Tentativa): Promise<void> {
     await acharAUltima();
-    await acertarSemResposta(t.chave);
+    // O cartão do "Pagar" perdido acabou sem confirmação: a tela diz isso (H303) antes de cobrar de novo (B2 da re-revisão).
+    if ((await acertarSemResposta(t.chave)) === "sem_confirmacao") throw new CartaoSemConfirmacao();
     for (let jaTentouCancelar = false; ; ) {
       const { situacao, antiga, tela, g } = await verGuardada();
       // O mesmo pedido é a mesma chave E a mesma forma (a tentativa troca de chave ao trocar de forma).
@@ -442,11 +470,14 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     await acertarConta();
     await passarPelaPorta(t);
     naTela.guardarPagando(t.chave);
+    pagandoDesde = agora();
     semResposta = t;
     let c: C;
     pagandoAgora += 1;
     try {
-      c = await enviar({ ...pedidoParaOServidor(pedido), chave: t.chave, comConta, totalVistoCentavos });
+      const ida = enviar({ ...pedidoParaOServidor(pedido), chave: t.chave, comConta, totalVistoCentavos });
+      pagarNoCaminho = ida.catch(() => undefined);
+      c = await ida;
     } catch (e) {
       if (t.cobrancaId === null && e instanceof ErroDoServidor && e.status === 409) t.acabou = true;
       throw e;
@@ -745,12 +776,12 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       naTela.guardar(null);
     },
 
-    async resolverSemResposta(): Promise<Retomada | null> {
+    async resolverSemResposta(): Promise<Retomada | { semConfirmacao: true } | null> {
+      await pagarNoCaminho;
       if (naTela.pagando === null) return null;
-      const antes = naTela.atual;
-      await acertarSemResposta();
-      // Nada novo guardado: a de antes, se havia, continua com a retomada de sempre; a do "Pagar" acabou sem pagamento.
-      if (naTela.atual === null || naTela.atual === antes) return null;
+      const fim = await acertarSemResposta();
+      if (fim === "sem_confirmacao") return { semConfirmacao: true };
+      if (fim !== "pago") return null;
       const { tela, g } = await verGuardada();
       return g && tela && (tela.estado === "pago" || tela.estado === "devolvido") ? { modo: g.modo, fim: tela } : null;
     },

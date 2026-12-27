@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FonteDaTela } from "../../fonte";
-import { EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes } from "../../fonte/retomada";
+import { CartaoSemConfirmacao, EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes } from "../../fonte/retomada";
 import { ErroDoServidor } from "../../fonte/servidor";
 import { ehDoCartao, type CobrancaNaTela, type FormaDePagar, type ModoDeComer, type MotivoParaDesconectar, type PedidoDoTotem, type RevisaoDoPedido, type SituacaoDoPagamento } from "../../fonte/tipos";
 import type { ContextoDoTotem, FimDeAntes, FimDoCartao, Janela, Montagem, Pago, PedidoFeito, Tela } from "../contexto";
@@ -26,6 +26,14 @@ export function useCobranca(fonte: FonteDaTela | null) {
    * cobrado" (a maquininha não disse); mostra a frase da H303. Volta a falso a cada pedido zerado.
    */
   const semConfirmacaoRef = useRef(false);
+  /** O mesmo, para a tela (L7: "Nada foi cobrado nesta tentativa" depois dele). */
+  const [semConfirmacao, setSemConfirmacao] = useState(false);
+  const marcarSemConfirmacao = useCallback((v: boolean) => {
+    semConfirmacaoRef.current = v;
+    setSemConfirmacao(v);
+  }, []);
+  /** O "Pagar" que está no caminho agora (o Recomeçar espera por ele antes de decidir; B4 da re-revisão do PR 660). */
+  const pagarEmCursoRef = useRef<Promise<void>>(Promise.resolve());
   const [pago, setPago] = useState<Pago | null>(null);
   const [pedidoPago, setPedidoPago] = useState<RevisaoDoPedido | null>(null);
   /** Como foi feito o pedido desta cobrança: é o que a senha mostra, mesmo que o cliente mexa no resto da tela depois. */
@@ -66,7 +74,7 @@ export function useCobranca(fonte: FonteDaTela | null) {
   /** O "Pagar" da tela de agora, para quem espera a confirmação da cobrança de antes. */
   const pagarRef = useRef<() => Promise<void>>(async () => undefined);
   return {
-    cobranca, cobrancaRef, guardarCobranca, fimDoCartao, setFimDoCartao, formaRef, formaDoFim, setFormaDoFim, semConfirmacaoRef, pago, setPago, pedidoPago, setPedidoPago, feito, setFeito, devolucao, setDevolucao,
+    cobranca, cobrancaRef, guardarCobranca, fimDoCartao, setFimDoCartao, formaRef, formaDoFim, setFormaDoFim, semConfirmacaoRef, semConfirmacao, marcarSemConfirmacao, pagarEmCursoRef, pago, setPago, pedidoPago, setPedidoPago, feito, setFeito, devolucao, setDevolucao,
     fimDeAntes, fimDeAntesRef, mostrarFimDeAntes, esperandoADeAntes, setEsperandoADeAntes, encerrando, setEncerrando, encerrandoRef,
     vezRef, pagandoRef, descarteRef, retomarRef, fimNaTelaRef, esquecerOFimVisto, pagarRef,
   };
@@ -84,7 +92,7 @@ type NaTela = {
 /** Concluir (a fonte disse como a cobrança acabou) e encerrar (cancelar antes de seguir): toda saída do Pix passa por aqui. */
 export function useFimDaCobranca({
   fonte,
-  daCobranca: { cobrancaRef, guardarCobranca, setPago, setDevolucao, setFimDoCartao, setFormaDoFim, semConfirmacaoRef, mostrarFimDeAntes, fimNaTelaRef, encerrandoRef, setEncerrando },
+  daCobranca: { cobrancaRef, guardarCobranca, setPago, setDevolucao, setFimDoCartao, setFormaDoFim, marcarSemConfirmacao, mostrarFimDeAntes, fimNaTelaRef, encerrandoRef, setEncerrando },
   desconectar,
   voltarAoDescanso,
   telaRef,
@@ -108,7 +116,7 @@ export function useFimDaCobranca({
       setErro("");
       if (s.estado === "vencido") return;
       if (s.estado === "recusado" || s.estado === "sem_confirmacao") {
-        if (s.estado === "sem_confirmacao") semConfirmacaoRef.current = true;
+        if (s.estado === "sem_confirmacao") marcarSemConfirmacao(true);
         setJanela(null);
         setFolha(null);
         setFimDoCartao(s.estado);
@@ -340,7 +348,10 @@ export function useConsultaDoPix({
  */
 export function acoesDoPix({
   fonte,
-  daCobranca: { guardarCobranca, setPedidoPago, setFeito, setFimDoCartao, formaRef, semConfirmacaoRef, mostrarFimDeAntes, esperandoADeAntes, setEsperandoADeAntes, vezRef, pagandoRef, descarteRef },
+  daCobranca: {
+    guardarCobranca, setPedidoPago, setFeito, setFimDoCartao, formaRef, semConfirmacaoRef, semConfirmacao, marcarSemConfirmacao, pagarEmCursoRef, mostrarFimDeAntes,
+    esperandoADeAntes, setEsperandoADeAntes, vezRef, pagandoRef, descarteRef,
+  },
   daConta: { contaRef, desconectar },
   encerrarCobranca,
   concluirCobranca,
