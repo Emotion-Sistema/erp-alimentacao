@@ -21,8 +21,24 @@ async function capturar(page: Page, tamanho: string, cargo: string, pagina: stri
   await page.screenshot({ path: join(pasta, `${cargo}-${pagina}.png`) });
 }
 
+/**
+ * O menu agrupado (MenuDaGestao) põe a tela aberta no topo de "Visitados por último" DEPOIS de a página carregar: manda o
+ * "visitou" ao servidor e redesenha a lista (são 3) com a resposta. Medir antes disso é medir um menu mudando: o item que
+ * sai da lista some entre o Playwright achar os links e medi-los (o evaluateAll são duas idas ao navegador) e o link solto
+ * mede altura 0; e, se a resposta atrasa, a página seguinte já nasce com a lista velha e muda de novo (CI do PR 660:
+ * "Equipe no site" com altura 0). Espera a lista ficar com a tela aberta no topo. Só quando a tela é um item dos grupos
+ * do menu desta pessoa (item escondido ou tela fora do menu não manda o "visitou").
+ */
+async function esperarMenuParado(page: Page) {
+  const caminho = new URL(page.url()).pathname;
+  const lado = page.locator(".menu-g__lado");
+  if ((await lado.locator(`.menu-g__lista--grupo a.menu-g__link[href="${caminho}"]`).count()) === 0) return;
+  await expect(lado.locator('section[aria-label="Visitados por último"] a.menu-g__link').first()).toHaveAttribute("href", caminho);
+}
+
 /** O que toda página da casca precisa mostrar, em qualquer tamanho. */
 async function conferirCasca(page: Page) {
+  await esperarMenuParado(page);
   await semEstouroDeLargura(page);
   // Fora do ambiente de treino (aqui o servidor roda como a homologação), nenhuma tela tem a faixa do treino (decisão 0050).
   await expect(page.getByTestId("faixa-treino")).toHaveCount(0);

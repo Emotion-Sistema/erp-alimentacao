@@ -62,3 +62,4 @@ Nenhuma nesta atualização; nenhuma nova a propor.
 O responsável avisou 96% do uso semanal e pediu para ir parte por parte. Juntados ainda: 662 (Pix simulado na homologação) e 664 (QR do Acompanhe no totem).
 Pausados sem nada na `main`: 660 (falta B2 resto e B4 da re-revisão), 665 ("Mesa 12", revisão não terminou) e o conserto do fotos-painel (só com FOTOS_TOTEM).
 Detalhes e ordem para retomar no bloco do topo de `00-estado-atual.md`.
+- Cascas com altura 0 (CI do PR 660, "Equipe no site"): o teste media o menu enquanto o "visitou" ainda redesenhava os Visitados (o item que sai da lista ficava solto e media 0). Conserto só no teste (espera a tela aberta no topo dos Visitados), branch fix/cascas-altura-zero; prova com o servidor lento simulado: 3 de 18 falhavam antes, 18 de 18 passam depois.
