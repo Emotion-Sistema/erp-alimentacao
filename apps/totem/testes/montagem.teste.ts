@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { register } from "../instrumentation";
 import { escolherFonte, escolherFonteDoPainel } from "../fonte";
 import { acompanheDeExemploNoAr, conferirMontagem, fonteDaMontagem } from "../fonte/montagem";
 
 /**
  * A fonte presa à montagem (decisão 0066, H201 e H202; revisão do PR 639, L2, L3 e L6): na montagem `servidor`, nada no endereço
  * volta o totem ou a TV para a fonte de exemplo; na homologação e na produção o servidor não sobe com a de exemplo; e o
- * "Acompanhe" de exemplo deste app some (404) na montagem real.
+ * "Acompanhe" de exemplo deste app some (404) na montagem real. A partida de verdade (instrumentation-node.ts) está nos testes da
+ * partida, em rotas.teste.ts.
  */
 afterEach(() => vi.unstubAllEnvs());
 
@@ -34,25 +34,6 @@ describe("na homologação e na produção, só com a montagem real (L3)", () =>
   it.each(["homologacao", "producao"])("ERP_AMBIENTE=%s com a montagem de exemplo: não sobe; com a real, sobe", (ambiente) => {
     expect(() => conferirMontagem({ ERP_AMBIENTE: ambiente }, "ficticia")).toThrow(/TOTEM_FONTE=servidor/);
     expect(() => conferirMontagem({ ERP_AMBIENTE: ambiente }, "servidor")).not.toThrow();
-  });
-  it("a partida de verdade (instrumentation.ts): na homologação com a montagem de exemplo, o servidor do totem não sobe", async () => {
-    const saidas: number[] = [];
-    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
-      saidas.push(codigo ?? 0);
-      return undefined as never;
-    }) as typeof process.exit);
-    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    try {
-      vi.stubEnv("NEXT_RUNTIME", "nodejs");
-      vi.stubEnv("ERP_AMBIENTE", "homologacao");
-      vi.stubEnv("NEXT_PUBLIC_TOTEM_FONTE", "");
-      await register();
-      expect(saidas).toEqual([1]);
-      expect(String(erros.mock.calls[0]?.[0])).toMatch(/o servidor não sobe\. ERP_AMBIENTE=homologacao com o totem montado com a fonte de EXEMPLO/);
-    } finally {
-      sair.mockRestore();
-      erros.mockRestore();
-    }
   });
   it("desenvolvimento e testes (sem ERP_AMBIENTE, ou outro): a de exemplo vale", () => {
     expect(() => conferirMontagem({}, "ficticia")).not.toThrow();

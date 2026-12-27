@@ -572,3 +572,74 @@ describe("ERP_ESPERA_ESTOQUE_MS ao ligar (instrumentation.ts do totem; plano G3,
     }
   });
 });
+
+describe("a conferência da partida só no Node (instrumentation-node.ts; o Edge não a lê)", () => {
+  it("no Edge, com a mesma configuração errada, register não confere nem chama process.exit; no Node, não sobe", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      vi.stubEnv("NEXT_RUNTIME", "edge");
+      vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "abc");
+      vi.stubEnv("ERP_AMBIENTE", "producao");
+      vi.stubEnv("DATABASE_URL_TOTEM", undefined);
+      await register();
+      expect(saidas).toEqual([]);
+      expect(erros).not.toHaveBeenCalled();
+      // A mesma configuração no Node: falha fechada, como sempre.
+      vi.stubEnv("NEXT_RUNTIME", "nodejs");
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls[0]?.[0])).toMatch(/totem: o servidor não sobe\. /);
+    } finally {
+      vi.unstubAllEnvs();
+      sair.mockRestore();
+      erros.mockRestore();
+    }
+  });
+});
+
+describe("a montagem ao ligar (instrumentation-node.ts; revisão do PR 639, L3)", () => {
+  it("na homologação e na produção, com a montagem de exemplo, o totem não sobe; com a real, a conferência segue", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      vi.stubEnv("NEXT_RUNTIME", "nodejs");
+      vi.stubEnv("DATABASE_URL_TOTEM", undefined);
+      vi.stubEnv("ERP_TOTEM_UNIDADE", "1");
+      vi.stubEnv("ENDERECO_DA_LOJA", "https://loja.exemplo.com.br");
+      for (const ambiente of ["homologacao", "producao"]) {
+        vi.stubEnv("ERP_AMBIENTE", ambiente);
+        vi.stubEnv("NEXT_PUBLIC_TOTEM_FONTE", "");
+        await register();
+        expect(saidas, ambiente).toEqual([1]);
+        expect(String(erros.mock.calls.at(-1)?.[0]), ambiente).toMatch(
+          new RegExp(`totem: o servidor não sobe\\. ERP_AMBIENTE=${ambiente} com o totem montado com a fonte de EXEMPLO`),
+        );
+        saidas.length = 0;
+        // A montagem real: a conferência da montagem passa (o resto da configuração deste teste está certo).
+        vi.stubEnv("NEXT_PUBLIC_TOTEM_FONTE", "servidor");
+        await register();
+        expect(saidas, ambiente).toEqual([]);
+      }
+      // Fora da homologação e da produção (desenvolvimento, testes de tela), a de exemplo sobe.
+      vi.stubEnv("ERP_AMBIENTE", "desenvolvimento");
+      vi.stubEnv("NEXT_PUBLIC_TOTEM_FONTE", "");
+      await register();
+      expect(saidas).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      sair.mockRestore();
+      erros.mockRestore();
+    }
+  });
+});
