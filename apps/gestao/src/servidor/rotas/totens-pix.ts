@@ -7,11 +7,12 @@ import { pixDosTotensParaSimular, provedorPixDoAmbiente, simularPagamentoPixDoTo
 import { corpoJsonLimitado, json } from "../http";
 import { ator, idDe, obterBanco, seguro, seguroComId } from "./base";
 
-/** O provedor Pix pela configuração do servidor (o simulador nunca liga em produção). Os testes trocam. */
-let obterProvedorPix: () => ProvedorPix | null = () => provedorPixDoAmbiente(obterBanco()).provedor;
-export function usarProvedorPixDosTotens(fn: () => ProvedorPix | null) {
-  obterProvedorPix = fn;
-}
+/**
+ * O provedor Pix pela configuração do servidor (o simulador nunca liga em produção). Sem troca para os testes: eles chamam o domínio
+ * com o provedor deles, e a tela roda com o simulador da configuração. (Nada exportado aqui que não seja rota: o teste do teto
+ * do corpo, limites-portao3-api.teste.ts, chama toda função exportada como rota.)
+ */
+const obterProvedorPix = (): ProvedorPix | null => provedorPixDoAmbiente(obterBanco()).provedor;
 
 /** GET /api/totens/pix: os Pix dos totens da unidade esperando o pagamento (só com a simulação ligada). */
 export const verPixDosTotens = seguro(async (req) => json(await pixDosTotensParaSimular(obterBanco(), await ator(req), obterProvedorPix())));
