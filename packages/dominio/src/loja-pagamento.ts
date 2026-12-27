@@ -24,6 +24,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
+import { marcarPagoVistoNoTotem } from "./totem-pago-sem-confirmacao";
 import { PARA_A_GERENCIA } from "./caixa-cego";
 import { reais } from "./caixa-comum";
 import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
@@ -834,7 +835,15 @@ async function conferirUmPagamentoOnline(db: Banco, pagamentoId: number, provedo
   // Consultado (ou tentado): vai para o fim da fila, com ou sem resposta (revisão das filas, PR 461). Antes só a resposta
   // marcava a hora; o pagamento cujo provedor não respondia ficava com a hora velha, era o primeiro de toda volta e, com
   // `porVolta` deles assim, os outros nunca eram conferidos (o Pix pago com o aviso perdido não ia para a cozinha).
-  const pergunta = (await sql<{ em: string }>`UPDATE loja_pagamento SET conferida_em = clock_timestamp() WHERE id = ${pagamentoId} RETURNING conferida_em::text AS em`.execute(db)).rows[0];
+  // Sem esperar trava (decisão 0066, H270 a H274): com a cobrança presa numa confirmação em andamento (que a trava inteira), a
+  // marca fica para a próxima volta e a consulta segue; se o provedor disser "paga", o fato fica gravado logo abaixo, e a equipe
+  // é avisada se a confirmação continuar presa. A hora da PERGUNTA é guardada antes da consulta, com ou sem a marca.
+  const pergunta = (
+    await sql<{ em: string }>`WITH agora AS (SELECT clock_timestamp() AS em),
+      marca AS (UPDATE loja_pagamento SET conferida_em = (SELECT em FROM agora)
+        WHERE id = ${pagamentoId} AND id IN (SELECT x.id FROM loja_pagamento x WHERE x.id = ${pagamentoId} FOR NO KEY UPDATE SKIP LOCKED) RETURNING id)
+      SELECT (SELECT em FROM agora)::text AS em`.execute(db)
+  ).rows[0]!;
   if (!lp?.txid) return "desconhecida";
   let s;
   try {
@@ -844,8 +853,11 @@ async function conferirUmPagamentoOnline(db: Banco, pagamentoId: number, provedo
   }
   // O provedor respondeu sem pagamento: vale a hora da PERGUNTA (depois da validade, a resposta quer dizer "não foi pago").
   if (s?.situacao !== "paga")
-    await sql`UPDATE loja_pagamento SET respondida_em = greatest(respondida_em, ${pergunta!.em}::timestamptz) WHERE id = ${pagamentoId}`.execute(db);
+    await sql`UPDATE loja_pagamento SET respondida_em = greatest(respondida_em, ${pergunta.em}::timestamptz) WHERE id = ${pagamentoId}`.execute(db);
   if (!s) return "desconhecida";
+  // O Pix do totem que o provedor diz pago: o fato fica gravado ANTES de tentar confirmar, numa instrução curta e sem travar a
+  // cobrança (decisão 0066, H270 a H274). Se a confirmação abaixo ficar presa numa trava ou der erro, a vigia avisa a equipe.
+  if (s.situacao === "paga") await marcarPagoVistoNoTotem(db, provedor.nome, lp.txid, "conferencia", (s as { pagamento?: { pagoEm?: unknown } }).pagamento?.pagoEm);
   if (s.situacao === "recusada") {
     if (lp.estado === "incerto") await encerrarIncerto(db, pagamentoId, false);
     else await encerrarSemPagamento(db, pagamentoId, "falhou", "cartao_recusado");
