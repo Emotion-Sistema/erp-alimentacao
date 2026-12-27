@@ -560,20 +560,21 @@ describe("a conferência da partida só no Node (instrumentation-node.ts; o Edge
       return undefined as never;
     }) as typeof process.exit);
     const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const antes = { ...process.env };
     try {
-      Object.assign(process.env, { NEXT_RUNTIME: "edge", ERP_ESPERA_ESTOQUE_MS: "abc", ERP_AMBIENTE: "producao" });
-      delete process.env.DATABASE_URL_TOTEM;
+      vi.stubEnv("NEXT_RUNTIME", "edge");
+      vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "abc");
+      vi.stubEnv("ERP_AMBIENTE", "producao");
+      vi.stubEnv("DATABASE_URL_TOTEM", undefined);
       await register();
       expect(saidas).toEqual([]);
       expect(erros).not.toHaveBeenCalled();
       // A mesma configuração no Node: falha fechada, como sempre.
-      process.env.NEXT_RUNTIME = "nodejs";
+      vi.stubEnv("NEXT_RUNTIME", "nodejs");
       await register();
       expect(saidas).toEqual([1]);
       expect(String(erros.mock.calls[0]?.[0])).toMatch(/totem: o servidor não sobe\. /);
     } finally {
-      process.env = antes;
+      vi.unstubAllEnvs();
       sair.mockRestore();
       erros.mockRestore();
     }
