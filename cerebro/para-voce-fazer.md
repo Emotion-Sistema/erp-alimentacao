@@ -12,6 +12,10 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   3. PR que só mexe em `cerebro/` ou `docs/` roda todos os testes do sistema e atrasa a fila: pode passar a rodar só o básico? Recomendação: sim.
   4. As melhorias "talvez" (45 a 73): fazer alguma? Recomendação: só a 65 (teste da ordem das migrações).
 
+## Portão 3 (27/12)
+
+- [ ] 👉 Nos primeiros dias de uso real, alguém da equipe acompanha de perto o totem e a cozinha (o ensaio do Portão 3 foi dispensado).
+
 ## Senha do dia no pedido do app (26/12)
 
 - [ ] 👉 Dar o "ok" (ou corrigir) nas hipóteses H130 a H137 da decisão 0066 (PR `feat/senha-pedido-app`, migração 0147). A
