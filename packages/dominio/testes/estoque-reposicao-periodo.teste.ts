@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { registrarEntrada, salvarIngrediente, sugerirLinhas } from "../src/index";
-import { atorDoCargo, bancoDeTeste, comBancoSoDoTeste } from "./apoio";
+import { atorDoCargo, bancoDeTeste, comBancoSoDoTeste, contandoLeituras } from "./apoio";
 
 let db: Banco;
 beforeAll(() => {
@@ -83,12 +83,8 @@ it("lê só os movimentos do período, não a história inteira", { timeout: 60_
     await b.transaction().execute((trx) => consumos(trx, sql`SELECT ${ATE}::timestamptz - g * interval '1 year' / ${HISTORIA}::int, 1 FROM generate_series(1, ${HISTORIA}) g`));
     await sql`ANALYZE estoque_movimento`.execute(b);
     await sql`ANALYZE estoque_movimento_linha`.execute(b);
-    await b.transaction().execute(async (trx) => {
-      expect(Number(await consumo(trx))).toBeGreaterThan(300);
-      const lidas = async (tabela: string) =>
-        Number((await sql<{ n: string }>`SELECT seq_tup_read + coalesce(idx_tup_fetch, 0) AS n FROM pg_stat_xact_user_tables WHERE relname = ${tabela}`.execute(trx)).rows[0]!.n);
-      expect(await lidas("estoque_movimento")).toBeLessThan(HISTORIA / 10);
-      expect(await lidas("estoque_movimento_linha")).toBeLessThan(HISTORIA / 10);
-    });
+    const { r, lidas } = await contandoLeituras(b, ["estoque_movimento", "estoque_movimento_linha"], (trx) => consumo(trx));
+    expect(Number(r)).toBeGreaterThan(300);
+    for (const t of ["estoque_movimento", "estoque_movimento_linha"]) expect(lidas[t]!.seq + lidas[t]!.idx, t).toBeLessThan(HISTORIA / 10);
   }),
 );
