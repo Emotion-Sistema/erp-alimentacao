@@ -6,9 +6,10 @@ import { QUANDO } from "./ajudas";
  * verdade no que a tela depende: a mesma chave devolve a mesma cobrança aberta e é recusada depois que ela acaba; cancelar
  * uma cobrança já paga é recusado. (As regras de verdade estão nos testes com o PostgreSQL.)
  */
-type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido"; noBanco: "aberta" | "paga"; valor: number };
+type Cobranca = { id: number; chave: string; estado: "aguardando" | "pago" | "vencido" | "cancelado" | "devolvido"; noBanco: "aberta" | "paga"; valor: number; pontos: number; modo: "aqui" | "levar" };
 const QR = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 const VENCE_EM = new Date(Date.parse(QUANDO.noite) + 15 * 60_000).toISOString();
+const pedidoDe = (corpo: Record<string, unknown>) => JSON.stringify([corpo.modo, corpo.itens, corpo.premios ?? []]);
 export class ServidorImitado {
   aberta = true;
   foraDoAr = false;
@@ -17,7 +18,23 @@ export class ServidorImitado {
   /** O totem foi revogado: toda rota recusa. */
   revogado = false;
   /** A conta do app no servidor: o celular "conecta" quando o teste muda aqui; o "Sou eu" confirma e o sair apaga. */
+  /** O banco não gera o Pix: o pedido foi gravado e cancelado, e a confirmação do celular já foi usada. */
+  semPix = false;
+  /** O estoque ocupado além da espera: recusado sem gastar nada, uma vez. */
+  estoqueOcupado = false;
+  /** Segura o "pagar" antes de o servidor conferir, até soltar. */
+  segurarChegada: Promise<void> | null = null;
+  /** O preço do Cheddar agora (o cardápio que a tela já leu não muda). */
+  preco = 3000;
   conta: { primeiroNome: string; pontos: number; confirmada: boolean } | null = null;
+  /**
+   * O Clube da conta (só quando o teste liga): desconto de R$ 1,50 e um prêmio de 100 pontos. A confirmação do celular vale uma vez
+   * só e só para o pedido em que foi pedida, como no servidor.
+   */
+  clube = false;
+  confirmacoes: { id: string; pedido: string; subtotal: number; estado: "aguardando" | "autorizada" | "usada" | "encerrada" }[] = [];
+  /** Segura a resposta do "Confirmar no celular" até soltar. */
+  segurarConfirmacao: Promise<void> | null = null;
   /** Erros que o próximo "revisar" devolve, um por vez. */
   errosDaRevisao: { status: number; mensagem: string }[] = [];
   /** O cancelar não chega ao servidor. */
@@ -32,6 +49,8 @@ export class ServidorImitado {
   segurarSouEu: Promise<void> | null = null;
   cobrancas: Cobranca[] = [];
   pedidos: { rota: string; corpo: Record<string, unknown> | null }[] = [];
+  /** As batidas do totem ("estou vivo"), à parte dos outros pedidos. */
+  batidas: { corpo: Record<string, unknown> | null }[] = [];
 
   item = {
     id: 1,
@@ -48,7 +67,26 @@ export class ServidorImitado {
     alergenicos: { conferido: true, contem: [] as string[], tracos: [] as string[], opcionais: ["leite", "gluten"] },
   };
 
+  /** Outros itens do cardápio (A4: o "Combina com" sugere entre eles). */
+  extras: Record<string, unknown>[] = [];
+  /** A resposta do "Combina com" (os ids, na ordem); `null`: a rota falha (500). */
+  combina: number[] | null = [];
+
   constructor(readonly page: Page) {}
+
+  private beneficios(corpo: Record<string, unknown>, subtotal: number) {
+    const PREMIO = { premioId: 3, nome: "Café do Clube", pontos: 100, valorCentavos: 800, disponivel: true, motivo: null };
+    const premios = this.conta?.confirmada ? ((corpo.premios as unknown[] | undefined) ?? []).map(() => PREMIO) : [];
+    const c = this.confirmacoes.find((x) => x.id === corpo.autorizacaoId);
+    const autorizada = c?.estado === "autorizada" && c.pedido === pedidoDe(corpo);
+    const semConta = !this.conta?.confirmada && !!(corpo.premios as unknown[] | undefined)?.length;
+    return {
+      total: subtotal - (autorizada ? 150 : 0),
+      impedimentos: semConta ? ["Para trocar pontos, conecte a sua conta do Clube pelo \"Tenho o app\"."] : premios.length && !autorizada ? ["Para trocar pontos, confirme no seu celular (ou tire o prêmio do pedido)."] : [],
+      // Os pontos da troca saem no Pagar e voltam se a cobrança acabar sem pagamento.
+      conta: { saldo: 300 - this.cobrancas.reduce((t, c) => t + (c.estado === "aguardando" || c.estado === "pago" ? c.pontos : 0), 0), desconto: { tipo: "clube", texto: "Clube (5% no app)", centavos: 150 }, premios, disponiveis: [PREMIO], resgatePontos: premios.length * 100, autorizada, precisaConfirmar: !autorizada },
+    };
+  }
 
   chamadas = (rota: string) => this.pedidos.filter((p) => p.rota === rota).length;
   abertas = () => this.cobrancas.filter((c) => c.estado === "aguardando");
@@ -69,36 +107,69 @@ export class ServidorImitado {
   private async responder(r: Route): Promise<void> {
     const rota = new URL(r.request().url()).pathname.replace("/api/totem/", "");
     const corpo = r.request().postData() ? (r.request().postDataJSON() as Record<string, unknown>) : null;
-    this.pedidos.push({ rota: rota.replace(/\d+/, "N"), corpo });
+    // A batida (a cada 30 s) fica numa lista separada: não entra nas conferências de `pedidos` (ex.: `pedidos.at(-1)`).
+    if (rota === "batimento") this.batidas.push({ corpo });
+    else this.pedidos.push({ rota: rota.replace(/\d+/, "N"), corpo });
     const ok = (json: object) => r.fulfill({ json: { ...json, agora: new Date(this.agora).toISOString() } });
     const erro = (status: number, mensagem: string) => r.fulfill({ status, json: { erro: status === 429 ? "bloqueado" : "conflito", mensagem } });
     if (this.revogado) return r.fulfill({ status: 401, json: { erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." } });
     if (this.foraDoAr) return erro(500, "Algo deu errado. Chame o atendente, por favor.");
     if (rota === "cardapio")
-      return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true }, itens: [this.item], nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
+      return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true }, itens: [this.item, ...this.extras], nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
+    if (rota.startsWith("combina/")) return this.combina === null ? erro(500, "Algo deu errado. Chame o atendente, por favor.") : ok({ ids: this.combina });
     if (rota === "revisar") {
       const e = this.errosDaRevisao.shift();
       if (e) return erro(e.status, e.mensagem);
-      const itens = (corpo!.itens as { quantidade: number }[]).map((i) => ({ nome: "Cheddar", detalhe: [], quantidade: i.quantidade, totalCentavos: 3000 * i.quantidade, problema: null }));
-      const totalCentavos = itens.reduce((s, i) => s + i.totalCentavos, 0);
+      const itens = (corpo!.itens as { quantidade: number }[]).map((i) => ({ nome: "Cheddar", detalhe: [], quantidade: i.quantidade, totalCentavos: this.preco * i.quantidade, problema: null }));
+      const subtotalCentavos = itens.reduce((s, i) => s + i.totalCentavos, 0);
+      const doClube = this.clube ? this.beneficios(corpo!, subtotalCentavos) : null;
+      const totalCentavos = doClube?.total ?? subtotalCentavos;
       return ok({
         itens,
+        subtotalCentavos,
+        descontoCentavos: subtotalCentavos - totalCentavos,
         totalCentavos,
         unidades: itens.length,
         previsao: { texto: "15 a 20 min", previstoPara: new Date(this.agora + 20 * 60_000).toISOString() },
-        impedimentos: [],
-        podePagar: true,
-        conta: this.conta?.confirmada ? { pontos: Math.floor(totalCentavos / 100) } : null,
+        impedimentos: doClube?.impedimentos ?? [],
+        podePagar: !doClube?.impedimentos.length,
+        conta: this.conta?.confirmada ? { pontos: Math.floor(totalCentavos / 100), ...doClube?.conta } : null,
       });
     }
     if (rota === "pagar") {
+      await this.segurarChegada;
+      if (this.estoqueOcupado) {
+        this.estoqueOcupado = false;
+        return erro(409, "Muitos pedidos ao mesmo tempo com este item. Toque em Pagar de novo.");
+      }
       let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
       if (c && c.estado !== "aguardando") return erro(409, "Este pedido já foi feito. Recomece o pedido.");
-      if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos) }));
+      const conf = this.confirmacoes.find((x) => x.id === corpo!.autorizacaoId);
+      if (!c && conf && conf.estado !== "autorizada") return erro(409, 'Esta confirmação do celular já foi usada. Toque em "Confirmar no celular" de novo. Nada foi cobrado.');
+      // O servidor calcula de novo: outro preço desfaz a confirmação e recusa o total que a tela mostrou.
+      const subtotal = (corpo!.itens as { quantidade: number }[]).reduce((t, i) => t + i.quantidade * this.preco, 0);
+      if (!c && conf && conf.subtotal !== subtotal) return erro(409, 'A confirmação do celular não vale mais para este pedido (o pedido ou o desconto mudou). Toque em "Confirmar no celular" de novo. Nada foi cobrado.');
+      const total = this.clube ? this.beneficios(corpo!, subtotal).total : subtotal;
+      if (!c && total !== corpo!.totalVistoCentavos) return erro(409, `O total mudou para R$ ${(total / 100).toFixed(2).replace(".", ",")}. Confira o pedido e toque em Pagar de novo.`);
+      if (!c && conf) conf.estado = "usada";
+      if (!c && this.semPix) return erro(409, "Não deu para gerar o Pix agora e nada foi cobrado. Tente de novo em instantes.");
+      if (!c) this.cobrancas.push((c = { id: this.cobrancas.length + 1, chave: String(corpo!.chave), estado: "aguardando", noBanco: "aberta", valor: Number(corpo!.totalVistoCentavos), pontos: 100 * ((corpo!.premios as unknown[] | undefined) ?? []).length, modo: corpo!.modo === "aqui" ? "aqui" : "levar" }));
       await this.segurarPagar;
       if (this.perderPagar) return r.abort();
       return ok({ cobrancaId: c.id, valorCentavos: corpo!.totalVistoCentavos, venceEm: VENCE_EM, qrImagem: QR });
     }
+    // O "estou vivo" a cada 30 s (servidor/rotas-batimento.ts).
+    if (rota === "batimento") return ok({ proximaEmSegundos: 30 });
+    if (rota === "conta/confirmacao") {
+      for (const x of this.confirmacoes) if (x.estado === "aguardando") x.estado = "encerrada";
+      const c = { id: String(this.confirmacoes.length + 1), pedido: pedidoDe(corpo!), subtotal: (corpo!.itens as { quantidade: number }[]).reduce((t, i) => t + i.quantidade * this.preco, 0), estado: "aguardando" as const };
+      this.confirmacoes.push(c);
+      await this.segurarConfirmacao;
+      return ok({ autorizacaoId: c.id, digitos: "47", venceEm: VENCE_EM, descontoCentavos: 150, resgatePontos: 0, totalCentavos: 0 });
+    }
+    if (rota.startsWith("conta/confirmacao/")) return ok({ estado: this.confirmacoes.find((x) => x.id === rota.split("/")[2])?.estado ?? "nao_existe" });
+    // "Repetir o último pedido" (PR T3b parte 2c): a conta imitada não tem pedido pago anterior (o cartão não aparece).
+    if (rota === "conta/repetir") return ok({ itens: [] });
     if (rota === "conta/qr") return ok({ codigoId: "7", endereco: "https://loja.exemplo/totem#x", expiraEm: VENCE_EM, qrImagem: QR });
     if (rota === "conta/sair") {
       this.conta = null;
@@ -119,6 +190,12 @@ export class ServidorImitado {
       if (!c) return ok(new URL(r.request().url()).searchParams.get("codigo") ? { estado: "aguardando", expiraEm: VENCE_EM } : { estado: "livre", fim: null });
       return ok(c.confirmada ? { estado: "conectado", conta: { primeiroNome: c.primeiroNome, pontos: c.pontos } } : { estado: "confirmar", primeiroNome: c.primeiroNome });
     }
+    // A última cobrança do totem (H275), como o servidor: a aberta mais recente; senão a última de todas, se acabou com pagamento.
+    if (rota === "ultima") {
+      const ultima = this.cobrancas.at(-1);
+      const c = this.cobrancas.findLast((x) => x.estado === "aguardando") ?? (ultima && (ultima.estado === "pago" || ultima.estado === "devolvido") ? ultima : undefined);
+      return ok(c ? { cobrancaId: c.id, modo: c.modo, venceEm: VENCE_EM } : { cobrancaId: null, modo: null, venceEm: null });
+    }
     if (rota === "pagamento/procurar") return ok({ cobrancaId: this.cobrancas.find((x) => x.chave === corpo!.chave)?.id ?? null });
     const [, id, acao] = /^pagamento\/(\d+)(\/cancelar)?$/.exec(rota)!;
     const c = this.cobrancas.find((x) => x.id === Number(id))!;
@@ -138,6 +215,11 @@ export class ServidorImitado {
     return ok({ estado: c.estado });
   }
 
+  /** O modo quiosque reinicia e apaga o armazenamento da página (o cookie do pareamento fica; H275). */
+  async apagarEReiniciar() {
+    await this.page.evaluate(() => window.localStorage.clear());
+    await this.reiniciar();
+  }
   /** O totem reinicia: a página abre de novo, e do aparelho só fica o que ele guardou. */
   async reiniciar() {
     await this.page.goto("/?fonte=servidor");

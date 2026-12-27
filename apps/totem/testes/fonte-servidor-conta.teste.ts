@@ -15,7 +15,8 @@ function fonteCom(respostas: Record<string, unknown>) {
     buscar: async (url, init) => {
       const caminho = String(url).replace("/api/totem/", "");
       chamadas.push({ caminho, metodo: init?.method ?? "GET", corpo: init?.body ? JSON.parse(String(init.body)) : undefined });
-      const r = respostas[caminho.split("?")[0]!];
+      // A última cobrança do totem (H275): a fonte nova pergunta antes do Pagar; aqui, nenhuma.
+      const r = { ultima: { cobrancaId: null, modo: null, venceEm: null, agora: "2026-12-26T12:00:00.000Z" }, ...respostas }[caminho.split("?")[0]!];
       return new Response(JSON.stringify(r ?? { erro: "nao_encontrado", mensagem: "?" }), { status: r ? 200 : 404 });
     },
   });
@@ -92,5 +93,16 @@ describe("fonte real: a conta do app (PR T3b, parte 2a)", () => {
     expect(chamadas.at(-1)).toMatchObject({ caminho: "conta/confirmacao/55", metodo: "GET" });
     await f.pagarComPix(comPremio, 4921, true);
     expect(chamadas.at(-1)!.corpo).toMatchObject({ totalVistoCentavos: 4921, comConta: true, autorizacaoId: "55", premios: [{ premioId: 7 }] });
+  });
+
+  it("\"Confirmar no celular\" com o sair da conta anterior ainda por chegar: sai primeiro; sem conseguir, não pede", async () => {
+    const respostas: Record<string, unknown> = { "conta/confirmacao": { autorizacaoId: "55", digitos: "47", venceEm: "2026-12-26T12:10:00.000Z", descontoCentavos: 259, resgatePontos: 0, totalCentavos: 4921 } };
+    const { f, chamadas } = fonteCom(respostas);
+    await f.desconectarConta("sair").catch(() => undefined);
+    await expect(f.pedirConfirmacao(pedido)).rejects.toThrow();
+    expect(chamadas.map((c) => c.caminho)).toEqual(["conta/sair", "conta/sair"]);
+    respostas["conta/sair"] = { desconectou: true };
+    expect((await f.pedirConfirmacao(pedido)).digitos).toBe("47");
+    expect(chamadas.map((c) => c.caminho).slice(2)).toEqual(["conta/sair", "conta/confirmacao"]);
   });
 });

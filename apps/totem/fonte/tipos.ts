@@ -11,6 +11,7 @@
  *
  * Dinheiro sempre em centavos inteiros. Textos já prontos para mostrar (a tela não monta regra a partir deles).
  */
+import type { EstadoDoAparelhoDoTotem } from "../servidor/formato";
 
 /** Momento do dia, nos mesmos turnos do site (apps/site/app/conteudo.ts). */
 export type Turno = "manha" | "almoco" | "tarde" | "noite";
@@ -309,14 +310,10 @@ export type MotivoParaDesconectar = "sair" | "inatividade" | "cancelar" | "pagar
 
 /**
  * H29 e H53 da 0066: papel, impressora e maquininha. A batida já aceita este estado, OPCIONAL, mas ele é ignorado até existir
- * o aparelho escolhido e testado na loja (RC-04). Nenhuma compatibilidade com equipamento é presumida. Os mesmos nomes de
- * `EstadoDoAparelhoDoTotem` (packages/dominio/src/totens-comum.ts; o app não importa o domínio).
+ * o aparelho escolhido e testado na loja (RC-04). Nenhuma compatibilidade com equipamento é presumida. O formato é o
+ * do servidor (`servidor/formato.ts`, só o tipo).
  */
-export type EstadoDoAparelho = {
-  papel?: "ok" | "acabando" | "acabou";
-  impressora?: "ok" | "parada";
-  maquininha?: "ok" | "desligada";
-};
+export type EstadoDoAparelho = EstadoDoAparelhoDoTotem;
 
 export interface FonteDoTotem {
   /** Verdadeiro na implementação de exemplo (a tela mostra a marca "exemplo"). */
@@ -324,7 +321,7 @@ export interface FonteDoTotem {
   situacao(): Promise<SituacaoDoTotem>;
   descanso(turno: Turno): Promise<Descanso>;
   cardapio(turno: Turno): Promise<CardapioDoTotem>;
-  /** "Combina com" (H31): até 3 produtos, sempre com uma opção leve. Ids do cardápio. */
+  /** "Combina com" (H31): até 3 produtos, sempre com uma opção leve, nunca sobremesa (adendo de 26/12/2026). Ids do cardápio. */
   combinaCom(produtoId: number, turno: Turno): Promise<number[]>;
   /** H90/H97: as mesas (e se há bancada) da unidade do totem, para o "Comer aqui". Sem nenhuma, o totem não pergunta. */
   mesasDaUnidade(): Promise<LugaresDaUnidade>;
@@ -337,8 +334,11 @@ export interface FonteDoTotem {
   situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento>;
   /** Cancelar o pedido (Recomeçar, Cancelar, inatividade). Com cobrança aberta, ela é cancelada. */
   cancelar(cobrancaId: string | null): Promise<void>;
-  /** H25: avisa a equipe. */
-  chamarAtendente(tela: string): Promise<void>;
+  /**
+   * H25: avisa a equipe (o aviso vai ao atendente e ao supervisor da unidade). `tela`: onde o cliente está. "ja_chamado": já há
+   * um chamado aberto deste totem (ou um de menos de 1 minuto); nada novo, a tela mostra "já chamamos".
+   */
+  chamarAtendente(tela: string): Promise<"chamado" | "ja_chamado">;
   /** "Tenho o app" (H11): um QR novo, que vale 2 minutos e uma vez só (o anterior deste totem deixa de valer). */
   qrDaConta(): Promise<QrDaConta>;
   /** Pergunta a situação: o QR ainda vale, a conta conectou (só primeiro nome e pontos, H15) ou nada ligado. */
@@ -359,4 +359,16 @@ export interface FonteDoTotem {
    * fictícia não chama nada. Sem batida há 3 minutos, com a loja aberta, a gestão recebe o alerta "totem sem sinal".
    */
   batimento(estado?: EstadoDoAparelho): Promise<void>;
+  /**
+   * "Repetir o último pedido" (PR T3b parte 2c): os itens do último pedido pago da conta conectada e CONFIRMADA ("Sou eu"),
+   * conferidos agora pelo servidor (RC-09, horário, a regra das 3). Sem valor nenhum: o preço é o de hoje, no "Revisar". Sem
+   * observação nem prêmio do Clube. Lista vazia: a conta não tem pedido pago. Sem a conta confirmada: erro.
+   */
+  ultimoPedido(): Promise<ItemParaRepetir[]>;
 }
+
+/**
+ * Um item do último pedido da conta (PR T3b parte 2c). `item`: pronto para o carrinho (sem observação; o "Revisar" confere de
+ * novo e dá o preço de hoje); nulo quando não pode entrar agora, com o motivo em `aviso` (ex.: "Acabou por hoje.").
+ */
+export type ItemParaRepetir = { nome: string; quantidade: number; item: ItemDoPedido | null; aviso: string | null };

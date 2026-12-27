@@ -35,6 +35,8 @@ Para ver o kit no servidor: `erp backup kit` (mostra o `backup.env` inteiro e s�
 `ERP_CHAVE_CLUBE`, `ERP_CHAVE_ENTREGA`, `ERP_WEB_PUSH_CHAVE_PRIVADA` e `ERP_WEB_PUSH_CHAVE_PUBLICA` do `erp.env`; as
 senhas do banco e o endereço ficam as do servidor novo). Se o seu kit não tem as linhas `ERP_CHAVE_CLUBE` e
 `ERP_CHAVE_ENTREGA`: rode `erp backup kit` de novo e troque o kit guardado pelo novo.
+A chave do link do "Acompanhe" (`ERP_CHAVE_ACOMPANHE`, decisão 0076) não vai no kit, de propósito: o servidor novo cria
+outra, e só os links do dia (QR do comprovante e do totem) deixam de abrir.
 
 Se o servidor for restaurado SEM as duas linhas do Web Push, nada se perde do banco: o servidor novo cria um par novo, o
 servidor de push recusa os avisos dos aparelhos já inscritos (o worker encerra essas inscrições, motivo "chave recusada",

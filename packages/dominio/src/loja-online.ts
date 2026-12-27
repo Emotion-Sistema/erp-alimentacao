@@ -209,6 +209,16 @@ export async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos:
   return { pedidos: r.pedidos, comecou: new Date(r.comecou), acaba: new Date(r.acaba) };
 }
 
+/**
+ * A cozinha está cheia agora: a faixa de horário de agora já tem o limite de pedidos do delivery (Configurações, Loja online).
+ * Sem limite, nunca. Conta só os pedidos do delivery (`pedidosNaFaixa`). É a conta do aviso do cardápio da loja online (`cheia`)
+ * e da faixa "cozinha cheia" do totem (totem-vitrine.ts, H210); a revisão da loja online confere a faixa à parte (e recusa).
+ */
+export async function cozinhaCheiaAgora(db: Banco, unidadeId: number, config: Pick<ConfigDaLojaOnline, "limitePorFaixa" | "faixaMinutos">): Promise<boolean> {
+  if (config.limitePorFaixa === null) return false;
+  return (await pedidosNaFaixa(db, unidadeId, config.faixaMinutos)).pedidos >= config.limitePorFaixa;
+}
+
 // ---------------------------------------------------------------- público: cardápio
 
 /**
@@ -224,7 +234,7 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
     bairrosDaUnidade(db, u.id),
     cardapioDaUnidade(db, u.id, "delivery", { publico: true }),
   ]);
-  const faixa = config.limitePorFaixa === null ? null : await pedidosNaFaixa(db, u.id, config.faixaMinutos);
+  const cheia = await cozinhaCheiaAgora(db, u.id, config);
   // A foto que o site também pode mostrar (a mesma regra, pela visão loja_foto da migração 0096).
   const fotos = await fotosDoCardapioOnline(db, itens.map((i) => i.id));
   // Os alergênicos pela ficha (Clube, parte 5 da 0072, H11), a mesma regra do site: só os códigos e se está conferido.
@@ -236,7 +246,7 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
     aceitaRetirada: config.aceitaRetirada,
     pedidoMinimoCentavos: config.pedidoMinimoCentavos,
     freteGratisAcimaCentavos: config.freteGratisAcimaCentavos,
-    cheia: faixa !== null && config.limitePorFaixa !== null && faixa.pedidos >= config.limitePorFaixa,
+    cheia,
     pagamentoOnline: pagamentoLigado(config, opcoes),
     avisoPagamento: pagamentoLigado(config, opcoes) ? null : AVISO_DO_PAGAMENTO,
     simulacao: pagamentoLigado(config, opcoes) && opcoes.simulacao === true,

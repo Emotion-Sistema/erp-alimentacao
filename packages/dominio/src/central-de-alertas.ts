@@ -27,6 +27,7 @@ import {
   type SituacaoDoAlerta,
 } from "./central-de-alertas-comum";
 import { caixasCegos, leitorDoCaixa } from "./caixa-cego";
+import { encerramentoDosChamados, TIPO_DO_CHAMADO_DO_TOTEM } from "./totem-chamado";
 import { ALERTAS_COM_A_DIFERENCA, semValorDaDiferenca, semValorDaSangria } from "./caixa-comum";
 import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { ErroDeRegra } from "./erros";
@@ -178,6 +179,12 @@ async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDo
     ciencias(db, linhas.filter((l) => comoSaiDoAviso(l.tipo, l.natureza) === "ciencia").map((l) => l.id)),
   ]);
   const podeConferir = pode(cargo, "caixa.conferir");
+  // "Chamar atendente" do totem (migração 0163): quem atendeu (o nome), no lugar de "o sistema".
+  const chamados = await encerramentoDosChamados(
+    db,
+    unidadeId,
+    linhas.filter((l) => l.tipo === TIPO_DO_CHAMADO_DO_TOTEM && l.sistema_em).map((l) => String(l.dados?.chamado ?? "")),
+  );
   // Decisão 0069: alerta com a diferença de um caixa que ainda espera a recontagem sai sem o valor para quem não é sócio.
   const comDiferenca = linhas.filter((l) => ALERTAS_COM_A_DIFERENCA.includes(l.tipo)).map((l) => numero(l.dados?.sessaoId) ?? 0);
   const cegos = comDiferenca.length && !socio ? await caixasCegos(db, comDiferenca) : new Set<number>();
@@ -216,9 +223,11 @@ async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDo
       estado = "resolvido";
       resolucao = { por: quem.nome, em: l.resolvido_em };
     } else if (l.sistema_em) {
-      // O sistema resolveu (o totem voltou ou foi revogado): sai da lista em aberto, com "o sistema" como autor.
+      // O sistema resolveu (o totem voltou ou foi revogado): sai da lista em aberto, com "o sistema" como autor. O chamado do
+      // totem atendido por outra pessoa da equipe: com o nome dela.
       estado = "resolvido";
-      resolucao = { por: "o sistema", em: l.sistema_em };
+      const atendido = l.tipo === TIPO_DO_CHAMADO_DO_TOTEM ? chamados.get(String(l.dados?.chamado ?? "")) : undefined;
+      resolucao = { por: atendido?.por ?? "o sistema", em: l.sistema_em };
     } else if (l.expira_em && l.expira_em <= agora) {
       // Aviso do turno que acabou sem ninguém resolver (o comunicado "até ler" não vence).
       estado = "encerrado";

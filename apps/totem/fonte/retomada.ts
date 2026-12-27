@@ -61,6 +61,12 @@ export function fimAntigo(g: Pick<Guardada, "venceEm">, s: { agora?: string; pag
 export type Gaveta = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const NOME = "erp_totem_cobranca";
 const NOME_DA_CHAVE = "erp_totem_pagando";
+/**
+ * A marca de que o servidor já disse a este armazenamento qual é a última cobrança do totem (H277). Sem ela, o armazenamento é
+ * novo, foi apagado (o modo quiosque pode apagar ao reiniciar) ou a pergunta ainda não teve resposta: a fonte pergunta ao servidor.
+ * Com ela, o que está guardado vale (inclusive "nada": a senha já foi vista e esquecida, e não volta).
+ */
+const NOME_DA_MARCA = "erp_totem_aparelho";
 
 /** O armazenamento do navegador do totem (nulo fora dele, ou bloqueado). */
 export function gavetaDoNavegador(): Gaveta | null {
@@ -75,12 +81,22 @@ export function gavetaDoNavegador(): Gaveta | null {
 export function criarGaveta(gaveta: Gaveta | null) {
   let atual: Guardada | null = ler();
   let pagando: string | null = lerChave();
+  // A marca NÃO é gravada aqui: só quando o servidor respondeu qual é a última cobrança (`marcar`, em fonte/servidor.ts; revisão do
+  // PR 645, B1). Aberto sem rede e recarregado, o armazenamento continua "apagado" e a pergunta é feita de novo.
+  const apagada = !temMarca();
   function gravar(nome: string, valor: string | null) {
     try {
       if (valor) gaveta?.setItem(nome, valor);
       else gaveta?.removeItem(nome);
     } catch {
       // Sem armazenamento: vale a memória.
+    }
+  }
+  function temMarca(): boolean {
+    try {
+      return gaveta?.getItem(NOME_DA_MARCA) === "1";
+    } catch {
+      return false;
     }
   }
   function lerChave(): string | null {
@@ -102,6 +118,12 @@ export function criarGaveta(gaveta: Gaveta | null) {
     }
   }
   return {
+    /** O armazenamento abriu novo ou apagado (sem a marca; sem armazenamento, sempre): vale perguntar ao servidor (H277). */
+    apagada,
+    /** Grava a marca: o servidor já respondeu (ou o armazenamento tem o que vale). Daqui em diante, o que está guardado vale. */
+    marcar() {
+      gravar(NOME_DA_MARCA, "1");
+    },
     get atual() {
       return atual;
     },

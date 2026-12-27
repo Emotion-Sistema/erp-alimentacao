@@ -18,7 +18,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
 
 /** A mesma regra da chave do Clube: a chave de mentira só nos testes e no desenvolvimento. */
-function permiteChaveDeMentira(env: Partial<Record<"ERP_AMBIENTE" | "NODE_ENV", string>>): boolean {
+export function permiteChaveDeMentira(env: Partial<Record<"ERP_AMBIENTE" | "NODE_ENV", string>>): boolean {
   if (env.ERP_AMBIENTE === "producao" || env.NODE_ENV === "production") return false;
   if (env.ERP_AMBIENTE === "desenvolvimento") return true;
   return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined;

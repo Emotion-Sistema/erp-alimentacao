@@ -407,6 +407,24 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/totens", acao: "totens.gerenciar", chamar: (c) => r.novoTotem(req("/api/totens", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/totens/[id]/codigo", acao: "totens.gerenciar", chamar: (c) => r.novoCodigoDoTotem(req(`/api/totens/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/totens/[id]/revogar", acao: "totens.gerenciar", chamar: (c) => r.revogarOTotem(req(`/api/totens/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
+  // A maquininha de cada totem (Totem T5-2b, H292): a mesma ação de quem gerencia os totens.
+  { metodo: "GET", caminho: "/api/totens/maquininhas", acao: "totens.gerenciar", chamar: (c) => r.verMaquininhas(req("/api/totens/maquininhas", "GET", c)) },
+  {
+    metodo: "POST",
+    caminho: "/api/totens/[id]/maquininha",
+    acao: "totens.gerenciar",
+    chamar: (c) => r.ligarMaquininha(req(`/api/totens/${INEXISTENTE}/maquininha`, "POST", c, { terminal: "NEWLAND_N950__N950NCB123456789" }), { id: INEXISTENTE }),
+  },
+  {
+    metodo: "POST",
+    caminho: "/api/totens/[id]/maquininha/desligar",
+    acao: "totens.gerenciar",
+    chamar: (c) => r.desligarMaquininha(req(`/api/totens/${INEXISTENTE}/maquininha/desligar`, "POST", c, {}), { id: INEXISTENTE }),
+  },
+  { metodo: "GET", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.verTvs(req("/api/tvs", "GET", c)) },
+  { metodo: "POST", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.novaTv(req("/api/tvs", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/tvs/[id]/codigo", acao: "tvs.gerenciar", chamar: (c) => r.novoCodigoDaTv(req(`/api/tvs/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/tvs/[id]/revogar", acao: "tvs.gerenciar", chamar: (c) => r.revogarATv(req(`/api/tvs/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
   // Aparelho liberado pelo QR do sócio (decisão 0075): a situação e a leitura do QR são públicas (o aparelho novo ainda não
   // entrou; testes em aparelho-liberado-api.teste.ts); o resto pede a ação. Corpo vazio é recusado depois da permissão.
   { metodo: "GET", caminho: "/api/aparelho", acao: "publica" },

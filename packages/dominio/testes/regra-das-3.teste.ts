@@ -12,11 +12,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  aVendaNoTotem,
   atualizarVitrine,
   cadastrarTotem,
   cardapioDaUnidade,
   cardapioDoTotem,
   cardapioOnline,
+  combinaComNoTotem,
   confirmarContaNoTotem,
   conectarContaAoTotem,
   contaDaSessao,
@@ -25,6 +27,7 @@ import {
   entrarComCodigo,
   entrarNoClube,
   ErroDeRegra,
+  fotosDoDescanso,
   hashToken,
   lancarItem,
   listarCategorias,
@@ -279,6 +282,30 @@ describe("revisão do PR 622: o Pagar recusa e a vitrine do site segue o app (L2
     expect(await naLojaOnline(quatro)).toBe("ultimas");
     expect(await semEstoque(quatro)).toBe(false);
     expect(await semEstoque(livre)).toBe(false);
+  });
+});
+
+describe("depois do PR 646: o cardápio, o \"Combina com\" e a vitrine do totem passam pela mesma regra (itensDoTotem)", () => {
+  it("o \"Combina com\" e a vitrine do totem não sugerem o que a regra das 3 tirou; o que passa de N continua podendo", async () => {
+    // Uma categoria que NÃO é de sobremesa (o "Combina com" já tira sobremesa pelo nome, PR 623): assim o que este teste vê é só a
+    // regra das 3.
+    const cat = (await salvarCategoria(db, socio, { nome: `Salgados contados ${s}`, esconderOnlineCom: 3 })).id;
+    const tres = await brownie("3", cat);
+    const quatro = await brownie("4", cat);
+    const lanche = await brownie("10", catComum);
+    const t = await novoTotem();
+    const aVenda = (await aVendaNoTotem(totemDb, t.unidadeId)).map((p) => p.id);
+    expect(aVenda).not.toContain(tres);
+    expect(aVenda).toContain(quatro);
+    // Os dois "mais pedidos juntos" com o lanche: só o que ainda está à venda no totem aparece.
+    const sugere = await combinaComNoTotem(totemDb, t, lanche, { juntos: new Map([[lanche, [tres, quatro]]]) });
+    expect(sugere).toContain(quatro);
+    expect(sugere).not.toContain(tres);
+    // A vitrine (as fotos do descanso) usa os mesmos itens do cardápio do totem: com foto nos dois, só o que está à venda.
+    const itens = (await cardapioDoTotem(totemDb, t, { pix: pixDoTotem })).itens;
+    const descanso = fotosDoDescanso(itens, new Set([tres, quatro]));
+    expect(descanso).toContain(quatro);
+    expect(descanso).not.toContain(tres);
   });
 });
 

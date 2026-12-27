@@ -12,7 +12,7 @@ import { CARGOS, NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes
 export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "motoboys", "totens", "aparelhos", "fiscal"] as const;
 export type CodigoDaSecao = (typeof CODIGOS_DAS_SECOES)[number];
 
-export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "aparelhos", "fiscal"] as const;
+export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "aparelhos", "fiscal"] as const;
 export type CodigoDaTela = (typeof CODIGOS_DAS_TELAS)[number];
 
 export type TelaDeConfiguracao = {
@@ -83,10 +83,16 @@ export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
     // Totens de autoatendimento (decisão 0066, PR T1a): cadastrar, parear pelo código de uso único e revogar os aparelhos da
     // unidade. Nasceu aqui, sem endereço antigo. Só quem gerencia os totens (totens.gerenciar; H35: sócios, administrador e
     // programador) vê a seção.
+    // As TVs de retirada (decisão 0077; ideia 28, PR 5a): cadastrar, parear pelo código e revogar as TVs de senhas da unidade,
+    // ao lado dos totens (o mesmo aparelho da casa, no mesmo app). Só quem gerencia as TVs (tvs.gerenciar; H1 da 0077: os
+    // mesmos do totem) vê a tela.
     codigo: "totens",
-    nome: "Totens",
+    nome: "Totens e TVs",
     icone: "tablet",
-    telas: [{ codigo: "totens", nome: "Totens de autoatendimento", caminhoAntigo: null, acao: "totens.gerenciar" }],
+    telas: [
+      { codigo: "totens", nome: "Totens de autoatendimento", caminhoAntigo: null, acao: "totens.gerenciar" },
+      { codigo: "tvs", nome: "TVs de senhas", caminhoAntigo: null, acao: "tvs.gerenciar" },
+    ],
   },
   {
     // Aparelho liberado pelo QR do sócio (decisão 0075): a lista dos aparelhos que entram na gestão, revogar, a chave "Exigir

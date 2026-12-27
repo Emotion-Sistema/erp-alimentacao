@@ -30,6 +30,7 @@ import { AVISO_SEM_RESPOSTA_DO_BANCO, type CobrancaPix, type EstadoDaCobrancaPix
 import { comLimite, conferirCobrancaCriada, ESPERA_DO_PROVEDOR_MS, pagamentoValido, validadeDoPixEmMinutos, type AvisoRecebido, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
 import { tratarDevolucoesDoAviso, type ResultadoDaDevolucao } from "./loja-estorno";
 import { ProvedorPixSimulado } from "./pix-simulador";
+import { marcarPagoVistoNoTotem } from "./totem-pago-sem-confirmacao";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
 
@@ -399,8 +400,7 @@ type Desfecho = { resultado: ResultadoDoPix; cobranca: LinhaDaCobranca | null; t
  * (pedido primeiro como o receber; caixa antes da cobrança como o fechamento).
  */
 export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: PagamentoDoProvedor, origem: "aviso" | "conferencia"): Promise<ResultadoDoPix> {
-  if (!pagamentoValido(pg)) throw new Error("Pagamento Pix com dados inválidos.");
-  const fim = await db.transaction().execute(async (trx): Promise<{ resultado: ResultadoDoPix; fechar: { pedidoId: number; cobrancaId: number } | null }> => {
+  const tratar = () => db.transaction().execute(async (trx): Promise<{ resultado: ResultadoDoPix; fechar: { pedidoId: number; cobrancaId: number } | null }> => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`pix:${provedorNome}:${pg.idPagamento}`}))`.execute(trx);
     const registrar = (resultado: ResultadoDoPix | "repetido", cobrancaId: number | null, alertaId: string | null, lojaPagamentoId: number | null = null) =>
       sql`INSERT INTO pix_aviso (provedor, origem, autentico, id_pagamento, txid, valor_centavos, pago_em, cobranca_id, loja_pagamento_id, resultado, alerta_id)
@@ -500,6 +500,17 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
     await registrar(d.resultado, c.id, alertaId);
     return { resultado: d.resultado, fechar: null };
   });
+  let fim: Awaited<ReturnType<typeof tratar>>;
+  try {
+    if (!pagamentoValido(pg)) throw new Error("Pagamento Pix com dados inválidos.");
+    fim = await tratar();
+  } catch (e) {
+    // O Pix do totem que o provedor disse pago e cuja confirmação falhou (dados do provedor inválidos, ou o erro da transação; vai
+    // ser tentada de novo pelo aviso repetido ou pela conferência): o fato fica gravado, fora da transação desfeita, e a equipe é
+    // avisada depois de 2 minutos se continuar sem confirmar (decisão 0066, H270 a H274). Só grava; o erro continua o mesmo.
+    await marcarPagoVistoNoTotem(db, provedorNome, (pg as Partial<PagamentoDoProvedor> | undefined)?.txid, origem, (pg as Partial<PagamentoDoProvedor> | undefined)?.pagoEm);
+    throw e;
+  }
   // Aviso repetido de um pagamento já dado: tenta fechar de novo (como o reenvio do receber do caixa).
   if (fim.fechar) await tentarFecharPedido(db, fim.fechar.pedidoId, { pixCobrancaId: fim.fechar.cobrancaId }, "pagamento.marcar_pago");
   return fim.resultado;

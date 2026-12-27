@@ -79,7 +79,8 @@ export default defineConfig({
         "pnpm exec tsx scripts/treino.ts zerar && pnpm -s --filter @erp/banco papel-da-loja && pnpm --filter @erp/gestao build && pnpm --filter @erp/gestao exec next start -p " +
         PORTA,
       cwd: "../../..",
-      env: { ...AMBIENTE, DATABASE_URL_TREINO: BANCO_TREINO, ERP_SENHA_LOJA: process.env.ERP_SENHA_LOJA! },
+      // O link do "Acompanhe" do treino (decisão 0076): a chave própria, de mentira, só na gestão (quem dá o link; a loja não).
+      env: { ...AMBIENTE, DATABASE_URL_TREINO: BANCO_TREINO, ERP_SENHA_LOJA: process.env.ERP_SENHA_LOJA!, ERP_CHAVE_ACOMPANHE: Buffer.alloc(32, 4).toString("base64") },
       url: `http://localhost:${PORTA}/api/saude`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,

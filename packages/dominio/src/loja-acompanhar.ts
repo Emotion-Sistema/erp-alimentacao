@@ -185,6 +185,35 @@ export async function lerEtapaDoPedido(
 }
 
 /**
+ * A posição na fila e a previsão de um pedido que está na cozinha: a rodada enviada que fica pronta por último (pela
+ * estimativa da cozinha, com a capacidade por quem entrou nos tablets, decisão 0065), os pedidos à frente dela nas mesmas
+ * filas (por tipo de produção) e o horário de pronto mais `segundosAMais` (o prazo a mais da casa e, na entrega, o tempo do
+ * bairro). `mudou`: a cozinha passou do prometido no envio além do limite da casa. Nulo: tudo pronto (ou fora da fila).
+ * A MESMA conta serve o link do pedido online (abaixo) e o "Acompanhe" público sem conta (acompanhe.ts, decisão 0076).
+ */
+export async function filaDoPedidoNaCozinha(
+  db: Banco,
+  p: { pedidoId: number; unidadeId: number; rodadas: number[]; segundosAMais: number },
+  cenario: FornecedorDeCenario,
+): Promise<{ previsao: { texto: string; previstoPara: string; mudou: boolean }; pedidosAFrente: number } | null> {
+  let c = await cenario(p.unidadeId, false);
+  // A fila guardada é de antes deste pedido entrar na cozinha (ou de antes de um toque): lê de novo.
+  const faltaNoCenario = (x: Cenario) => !x.ativos.some((a) => a.pedidoId === p.pedidoId);
+  if (faltaNoCenario(c)) c = await cenario(p.unidadeId, true);
+  let pior: { e: Estimativa; rodadaId: number } | null = null;
+  for (const r of p.rodadas) {
+    const e = estimarRodadaNoCenario(c, r, true);
+    if (e && !e.pronta && (!pior || e.prontoS > pior.e.prontoS)) pior = { e, rodadaId: r };
+  }
+  if (!pior) return null;
+  const prometido = (await prometidosDoPedido(db, p.pedidoId))[pior.rodadaId] ?? null;
+  return {
+    previsao: { ...previsaoParaOCliente(c.agora.getTime(), pior.e.prontoS + p.segundosAMais), mudou: previsaoNaTela(pior.e, prometido, c.config.pioraS).piorou },
+    pedidosAFrente: pior.e.pedidosAFrente,
+  };
+}
+
+/**
  * O acompanhamento de um pedido online JÁ CONFIRMADO (pago, ou na fatura). Quem chama já achou o pedido pelo segredo do
  * link (e conferiu que o link vale).
  */
@@ -197,27 +226,17 @@ export async function acompanhamentoDoPedido(
 
   let previsao: AcompanhamentoDoPedido["previsao"] = null;
   let pedidosAFrente: number | null = null;
-  const naProducao = ETAPAS_DA_PRODUCAO.includes(etapa);
   const entregaSegundos = p.receber === "entrega" ? p.minutosDeEntrega * 60 : 0;
-  if (naProducao || (etapa === "pronto" && p.receber === "entrega")) {
-    let c = await cenario(p.unidadeId, false);
-    // A fila guardada é de antes deste pedido entrar na cozinha (ou de antes de um toque): lê de novo.
-    const faltaNoCenario = (x: Cenario) => naProducao && !x.ativos.some((a) => a.pedidoId === p.pedidoId);
-    if (faltaNoCenario(c)) c = await cenario(p.unidadeId, true);
-    if (naProducao) {
-      let pior: { e: Estimativa; rodadaId: number } | null = null;
-      for (const r of rodadas) {
-        const e = estimarRodadaNoCenario(c, r, true);
-        if (e && !e.pronta && (!pior || e.prontoS > pior.e.prontoS)) pior = { e, rodadaId: r };
-      }
-      if (pior) {
-        const prometido = (await prometidosDoPedido(db, p.pedidoId))[pior.rodadaId] ?? null;
-        // Como na loja antes de pagar: o preparo pela fila real, mais o prazo a mais da casa e, na entrega, o tempo do bairro.
-        const segundos = pior.e.prontoS + p.prazoExtraMin * 60 + entregaSegundos;
-        previsao = { ...previsaoParaOCliente(c.agora.getTime(), segundos), mudou: previsaoNaTela(pior.e, prometido, c.config.pioraS).piorou };
-        pedidosAFrente = pior.e.pedidosAFrente;
-      }
-    } else previsao = { ...previsaoParaOCliente(c.agora.getTime(), c.config.embalagemS + entregaSegundos), mudou: false };
+  if (ETAPAS_DA_PRODUCAO.includes(etapa)) {
+    // Como na loja antes de pagar: o preparo pela fila real, mais o prazo a mais da casa e, na entrega, o tempo do bairro.
+    const f = await filaDoPedidoNaCozinha(db, { pedidoId: p.pedidoId, unidadeId: p.unidadeId, rodadas, segundosAMais: p.prazoExtraMin * 60 + entregaSegundos }, cenario);
+    if (f) {
+      previsao = f.previsao;
+      pedidosAFrente = f.pedidosAFrente;
+    }
+  } else if (etapa === "pronto" && p.receber === "entrega") {
+    const c = await cenario(p.unidadeId, false);
+    previsao = { ...previsaoParaOCliente(c.agora.getTime(), c.config.embalagemS + entregaSegundos), mudou: false };
   } else if (etapa === "saiu_para_entrega" && saidaEm !== null) {
     // Saiu (E29 parte 4, ideia nº 23): a previsão da PARADA deste pedido na saída, somando as paradas antes dela (o tempo de
     // cada bairro: o real pelo histórico ou o cadastrado; entregas-rota-comum.ts). Passou dela: "a qualquer momento". Bairro

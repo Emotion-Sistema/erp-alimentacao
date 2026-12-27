@@ -38,7 +38,7 @@ test("caminho do pedido (noite)", async ({ page }) => {
   await foto(page, "04-produto");
   await page.locator(".produto-tela").evaluate((e) => e.scrollTo(0, e.scrollHeight));
   await foto(page, "04b-produto-combina");
-  await page.getByRole("region", { name: "Combina com" }).getByRole("button", { name: /Fatia de torta Red Velvet/ }).click();
+  await page.getByRole("region", { name: "Combina com" }).getByRole("button", { name: /Limonada suíça/ }).click(); // sobremesa nunca é sugerida (26/12/2026)
   await foto(page, "05-folha-combina-com");
   await page.getByRole("button", { name: "Não, obrigado" }).click();
   await page.getByRole("button", { name: /^Adicionar · / }).click();
@@ -80,6 +80,9 @@ test("janelas e acessibilidade", async ({ page }) => {
   await page.getByRole("alertdialog").getByRole("button", { name: "Continuar" }).click();
   await page.getByRole("button", { name: "Chamar atendente" }).click();
   await foto(page, "15-chamar-atendente");
+  await page.getByRole("button", { name: "Ok" }).click();
+  await page.getByRole("button", { name: "Chamar atendente" }).click();
+  await foto(page, "15b-ja-chamamos");
   await page.getByRole("button", { name: "Ok" }).click();
   await page.getByRole("button", { name: "Acessibilidade" }).click();
   await page.getByRole("button", { name: /Alto contraste/ }).click();

@@ -5,6 +5,7 @@ import type { ProdutoDoTotem } from "../../fonte/tipos";
 import { FaixaCozinhaCheia, Foto, SeloDemora, Topo, itensTexto, reais } from "../comum";
 import { useTotem } from "../contexto";
 import { Icone, IconeDaCategoria } from "../icones";
+import { RepetirUltimo } from "./Repetir";
 
 /**
  * Cardápio por horário (H30): categorias na ordem do turno, fotos grandes, esgotado apagado e "Últimas unidades", tudo
@@ -39,6 +40,7 @@ export function TelaCardapio() {
           ))}
         </nav>
         <div className="vitrine">
+          <RepetirUltimo />
           <Atalhos />
           {categorias.map((c) => (
             <section key={c.id} id={`secao-${c.id}`} aria-labelledby={`titulo-${c.id}`}>
