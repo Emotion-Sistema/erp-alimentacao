@@ -426,13 +426,16 @@ export function acoesDoPix({
   const sair = async (para: "cancelado" | "descanso") => {
     // Um "Pagar" ainda no caminho (B4 da re-revisão): espera ele acabar. Se a cobrança dele aparecer, ela é encerrada abaixo como
     // qualquer outra (o cartão perguntando à maquininha); se ficar sem resposta, o "Pagar" perdido é resolvido depois.
-    // L9: enquanto espera, a tela diz que está conferindo. O cancelamento da cobrança que chegou tarde também conta (B2 a).
-    if (pagandoRef.current !== 0) avisarConferindo(true);
-    try {
-      await pagarEmCursoRef.current;
-      await descarteRef.current;
-    } finally {
-      avisarConferindo(false);
+    // L9: enquanto espera, a tela diz que está conferindo. O cancelamento da cobrança que chegou tarde também conta (B2 a). Só o
+    // cartão: o Pix atrasado nunca teve o QR na tela (ninguém paga), e é cancelado quando chega; o Recomeçar segue na hora (H305).
+    if (formaRef.current === "cartao") {
+      if (pagandoRef.current !== 0) avisarConferindo(true);
+      try {
+        await pagarEmCursoRef.current;
+        await descarteRef.current;
+      } finally {
+        avisarConferindo(false);
+      }
     }
     if (!(await encerrarCobranca()) || !(await resolverOPerdido())) return;
     const semConfirmacao = sincronizarSemConfirmacao();

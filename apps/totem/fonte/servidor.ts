@@ -388,7 +388,10 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 
   /** Quantos "Pagar" estão no caminho agora. */
   let pagandoAgora = 0;
-  /** O "Pagar" no caminho agora, do começo (antes da porta) ao fim (acaba bem ou mal: a busca pela chave espera por ele). */
+  /**
+   * O "Pagar com cartão" no caminho agora, do começo (antes da porta) ao fim (acaba bem ou mal: a busca pela chave espera por ele).
+   * Só o cartão (B4): o Pix atrasado nunca teve o QR na tela (ninguém paga) e é cancelado quando chega; o Recomeçar não espera.
+   */
   let pagarNoCaminho: Promise<unknown> = Promise.resolve();
   async function pagarAcabar(): Promise<void> {
     for (let p = pagarNoCaminho; ; p = pagarNoCaminho) {
@@ -479,7 +482,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   ): Promise<C> {
     // Do começo ao fim, este "Pagar" está no caminho: o Recomeçar (resolverSemResposta) espera por ele (B4).
     const este = pagarPelaPortaDeVez(pedido, totalVistoCentavos, comConta, forma, enviar);
-    pagarNoCaminho = este.catch(() => undefined);
+    if (forma === "cartao") pagarNoCaminho = este.catch(() => undefined);
     return este;
   }
   async function pagarPelaPortaDeVez<C extends { cobrancaId: number }>(
