@@ -28,6 +28,11 @@ import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 
 /** A ligação feita com outro provedor que não o deste servidor (outra adquirente, ou o simulador): marcada (revisão do PR 656, L3). */
 const deOutroProvedor = (provedor: string) => `De outro provedor (${provedor}).`;
+/**
+ * Marca só quando o servidor TEM provedor e ele é outro (2ª revisão do PR 656): sem provedor, o aviso "cartão desligado" já diz
+ * tudo, e toda ligação sairia marcada.
+ */
+const ehDeOutroProvedor = (provedorDaLigacao: string, doServidor: string | null) => doServidor !== null && provedorDaLigacao !== doServidor;
 
 export function Maquininhas() {
   const [dados, setDados] = useState<MaquininhasDosTotens | null>(null);
@@ -93,7 +98,7 @@ export function Maquininhas() {
                 {t.agora ? (
                   <p className="cfg-nota" data-testid={`maquininha-agora-${t.totemId}`}>
                     Maquininha <span className="cfg-maquininha__numero">{t.agora.terminal}</span>, ligada por {t.agora.ligadaPor} em {formatarDataHora(t.agora.ligadaEm)}.
-                    {t.agora.provedor !== dados.provedor && <> {deOutroProvedor(t.agora.provedor)}</>}
+                    {ehDeOutroProvedor(t.agora.provedor, dados.provedor) && <> {deOutroProvedor(t.agora.provedor)}</>}
                   </p>
                 ) : (
                   <p className="cfg-nota">Este totem aceita só Pix.</p>
@@ -135,7 +140,7 @@ export function Maquininhas() {
                       {t.historico.map((l) => (
                         <li key={l.id} className="cfg-nota">
                           <span className="cfg-maquininha__numero">{l.terminal}</span>
-                          {l.provedor !== dados.provedor && ` (${deOutroProvedor(l.provedor)})`}: ligada por {l.ligadaPor} em {formatarDataHora(l.ligadaEm)}
+                          {ehDeOutroProvedor(l.provedor, dados.provedor) && ` (${deOutroProvedor(l.provedor)})`}: ligada por {l.ligadaPor} em {formatarDataHora(l.ligadaEm)}
                           {l.desligadaEm ? `; desligada por ${l.desligadaPor} em ${formatarDataHora(l.desligadaEm)}.` : "; ligada agora."}
                         </li>
                       ))}

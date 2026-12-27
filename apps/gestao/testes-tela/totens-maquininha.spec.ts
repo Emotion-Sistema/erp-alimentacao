@@ -118,6 +118,32 @@ test("sócio: liga a maquininha pelo número do Mercado Pago, troca, desliga com
   await page.keyboard.press("Escape");
 });
 
+test("a ligação de outro provedor aparece marcada só quando o servidor tem provedor; sem provedor, só o aviso do cartão desligado", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/configuracoes?secao=totens");
+  const id = await totemPareado(page, `Totem de outro provedor ${s}`);
+  // Uma ligação feita com outra adquirente (gravada direto: o servidor de teste só tem o simulador).
+  const terminal = `PAX_A910__OUTRO${s}`;
+  sql(`INSERT INTO totem_terminal (totem_id, provedor, terminal, ligado_por) SELECT ${id}, 'outra_adquirente', '${terminal}', id FROM usuario WHERE login = 'gerente.geral'`);
+  await page.reload();
+  await expect(page.getByTestId(`maquininha-agora-${id}`)).toContainText("De outro provedor (outra_adquirente).");
+  const historico = page.getByTestId(`historico-maquininha-${id}`);
+  await historico.locator("summary").click();
+  await expect(historico).toContainText(`${terminal} (De outro provedor (outra_adquirente).)`);
+  // O servidor sem provedor (a resposta da leitura trocada só neste teste): nenhuma ligação marcada, só o aviso.
+  await page.route("**/api/totens/maquininhas", async (rota) => {
+    const r = await rota.fetch();
+    await rota.fulfill({ response: r, json: { ...(await r.json()), cartaoLigado: false, provedor: null } });
+  });
+  await page.reload();
+  await expect(page.getByTestId("cartao-desligado")).toBeVisible();
+  await expect(page.getByTestId(`maquininha-agora-${id}`)).toContainText(terminal);
+  await expect(bloco(page)).not.toContainText("De outro provedor");
+  await page.unroute("**/api/totens/maquininhas");
+  sql(`UPDATE totem_terminal SET desligado_por = ligado_por WHERE totem_id = ${id} AND desligado_em IS NULL`);
+});
+
 test("gerente (não sócio): a API das maquininhas recusa (a mesma ação dos totens, H292)", async ({ page }) => {
   await entrar(page, "gerente");
   expect((await page.request.get("/api/totens/maquininhas")).status()).toBe(403);
