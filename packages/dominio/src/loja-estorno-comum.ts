@@ -46,7 +46,7 @@ export const NOME_DO_MOTIVO_DA_DEVOLUCAO: Record<string, string> = {
 };
 export const nomeDoMotivoDaDevolucao = (m: string | null) => (m ? (NOME_DO_MOTIVO_DA_DEVOLUCAO[m] ?? m) : "—");
 
-export const NOME_DA_FORMA_ONLINE: Record<"pix" | "cartao", string> = { pix: "Pix", cartao: "Cartão" };
+export const NOME_DA_FORMA_ONLINE: Record<"pix" | "cartao" | "cartao_presencial", string> = { pix: "Pix", cartao: "Cartão", cartao_presencial: "Cartão na maquininha do totem" };
 
 /** O que deu errado na última tentativa (código curto do servidor). */
 export const NOME_DO_ERRO_DA_DEVOLUCAO: Record<string, string> = {
@@ -75,7 +75,7 @@ export function esperaDaTentativa(falhas: number): number {
 export type DevolucaoOnline = {
   id: number;
   pedidoId: number;
-  forma: "pix" | "cartao";
+  forma: "pix" | "cartao" | "cartao_presencial";
   valorCentavos: number;
   motivo: string | null;
   situacao: SituacaoDaDevolucao;
@@ -147,7 +147,7 @@ export const RISCO_DE_RESOLVER_A_MAO =
 export type PedidoOnlineParaCancelar = {
   pedidoId: number;
   /** Nulo: sem cobrança online (a empresa do convênio paga tudo na fatura; decisão 0059). */
-  forma: "pix" | "cartao" | null;
+  forma: "pix" | "cartao" | "cartao_presencial" | null;
   /** O que foi pago online (zero sem cobrança online). */
   valorCentavos: number;
   /** A parte da empresa na fatura do mês (convênio; decisão 0059): sai da fatura no cancelamento. */

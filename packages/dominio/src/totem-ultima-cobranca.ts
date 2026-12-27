@@ -8,6 +8,11 @@
  * do Pix: nada da pessoa (nome, conta, itens) nem o valor (a tela lê o valor da própria cobrança, que é o total que a pessoa viu).
  * Nunca gera cobrança: o Pix só nasce no "Pagar" (porta única, fonte/porta-do-pagar.ts).
  *
+ * SÓ O PIX (H275): o cartão presencial (motor da T5-2a, totem-cartao.ts) ainda não tem tela no totem (T5-2c), e a fonte retoma pelas
+ * rotas do Pix (situação com o QR, cancelar perguntando ao Pix). Uma cobrança de cartão retomada como Pix seria cancelada sem
+ * perguntar à maquininha, com o cliente talvez pagando nela. A T5-2c, que liga o cartão na tela, estende esta regra (a forma na
+ * resposta e a retomada pelas rotas do cartão).
+ *
  * Qual é "a última":
  *   1. a cobrança aberta mais recente deste totem (criando ou esperando o Pix), se houver;
  *   2. senão, a MAIS RECENTE de todas, só se acabou com pagamento há pouco: paga há no máximo 30 minutos, ou devolvida (paga dentro
@@ -40,7 +45,7 @@ export async function ultimaCobrancaDoTotem(db: Banco, totem: TotemNoServidor, {
       SELECT lp.id, p.tipo FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id JOIN pedido p ON p.id = o.pedido_id
       -- O totem pelo resumo do token também aqui (revisão do PR 645, L4), não só pelo número: o papel do totem não lê a tabela totem.
       JOIN totem_do_token(${totem.tokenResumo}) t ON t.id = o.totem_id
-      WHERE o.totem_id = ${totem.id} AND o.ponto_de_venda = 'totem' AND o.criado_em > ${agora}::timestamptz - interval '2 hours'
+      WHERE o.totem_id = ${totem.id} AND o.ponto_de_venda = 'totem' AND lp.forma = 'pix' AND o.criado_em > ${agora}::timestamptz - interval '2 hours'
       ORDER BY (lp.estado IN ('criando', 'aguardando')) DESC, lp.id DESC LIMIT 1`.execute(db)
   ).rows[0];
   if (!candidata) return NENHUMA;

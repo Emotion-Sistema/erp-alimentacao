@@ -35,28 +35,53 @@
  *     simulador (14);
  *   - vale-refeição e alimentação pelo mesmo comando (4) e que dados do cliente ela manda (31: a porta não recebe nenhum).
  *
- * Hoje só existe o provedor de SIMULAÇÃO (cartao-presencial-simulador.ts), que nunca liga em produção. Esta porta AINDA
- * NÃO está ligada à cobrança do totem (H86): isso entra num PR depois da T2a.
+ * Hoje só existe o provedor de SIMULAÇÃO (cartao-presencial-simulador.ts), que nunca liga em produção. Desde a T5-2a
+ * (H240 a H249) a porta está ligada ao "Pagar" do totem pelo motor do cartão (totem-cartao.ts), só com o simulador.
  */
 import { ambientePermiteSimulador, pagamentoValido, type Ambiente, type AvisoRecebido, type DevolucaoDoProvedor, type PagamentoDoProvedor, type ProvedorDePagamento } from "./pix-provedor";
 
 /**
  * A situação de uma cobrança no terminal. "aguardando": o valor está no aparelho, o cliente ainda não pagou (até
- * `expiraEm`). As outras quatro são FINAIS: uma cobrança que saiu de "aguardando" nunca muda mais (H82).
+ * `expiraEm`). "conferir" (Totem T5-2a, H242): o provedor não deu um resultado em que o sistema possa confiar sozinho
+ * ("acao_no_terminal": o `action_required` do Mercado Pago Point, o resultado ficou só na tela da maquininha;
+ * "resposta_inesperada": o adaptador recebeu uma situação que não sabe traduzir). NUNCA libera nada: a equipe confere, e
+ * só a confirmação autenticada que vier depois (consulta) vale; para a regra dos avisos é final (outra final depois dela é
+ * "conflito"). As outras são FINAIS: uma cobrança que saiu de "aguardando" nunca muda mais sozinha (H82).
  */
 export type SituacaoPresencial =
-  | { situacao: "aguardando"; expiraEm: Date }
+  /** `noTerminal`: o valor já está na tela da maquininha (o cliente pode estar pagando: o cancelamento pode não valer, H243). */
+  | { situacao: "aguardando"; expiraEm: Date; noTerminal?: boolean }
+  | { situacao: "conferir"; motivo: "acao_no_terminal" | "resposta_inesperada" }
   | { situacao: "aprovado"; pagamento: PagamentoDoProvedor }
   | { situacao: "recusado" }
   | { situacao: "cancelado" }
   | { situacao: "expirado" };
 
+/**
+ * Como cada adaptador traduz as situações da adquirente para as daqui (decisão do responsável de 26/12/2026: a maquininha é a
+ * Mercado Pago Point; docs/integracoes/mercado-pago-point-perguntas.md). Situações da ordem no Mercado Pago Point:
+ *   - `created`          -> "aguardando" (noTerminal: false): a ordem existe e ainda não chegou ao aparelho;
+ *   - `at_terminal`      -> "aguardando" (noTerminal: true): o valor está na tela da maquininha;
+ *   - `action_required`  -> "conferir" (motivo "acao_no_terminal"): o resultado ficou só na tela do aparelho; nunca libera
+ *                           nada (H242);
+ *   - `processed`        -> "aprovado", com o pagamento (o identificador do pagamento, a nossa referência e o valor pago);
+ *   - `failed`           -> "recusado" (nada cobrado);
+ *   - `canceled`         -> "cancelado" (pela API ou no próprio aparelho);
+ *   - `expired`          -> "expirado";
+ *   - `refunded`         -> "aprovado", com o MESMO pagamento: a devolução não muda a cobrança; ela é acompanhada pela
+ *                           devolução (`devolver` / `consultarDevolucao` e as devoluções do aviso), sempre do valor inteiro.
+ * Qualquer outra situação: "conferir" (motivo "resposta_inesperada"); nunca libera nada.
+ */
 export type SituacaoFinalPresencial = Exclude<SituacaoPresencial, { situacao: "aguardando" }>;
 
 /** Uma cobrança que mudou, como o aviso conta: a referência, a situação final e a hora no provedor. */
 export type MudancaPresencial = { referencia: string; em: Date } & SituacaoFinalPresencial;
 
-/** Um aviso autêntico traz cobranças que terminaram e devoluções (uma das duas listas pode vir vazia). */
+/**
+ * Um aviso autêntico traz cobranças que mudaram e devoluções (uma das duas listas pode vir vazia). O motor usa de cada cobrança
+ * SÓ a referência: ele consulta o provedor e decide pela consulta (H240). Um adaptador cujo aviso só traz o identificador da
+ * ordem dele (Mercado Pago Point: `data.id`, e a assinatura não cobre o corpo) monta a mudança consultando a ordem.
+ */
 export type AvisoPresencialConferido =
   | { autentico: true; cobrancas: MudancaPresencial[]; devolucoes: DevolucaoDoProvedor[] }
   | { autentico: false; motivo: string };
@@ -67,19 +92,43 @@ export type InicioPresencial = { terminal: string; referencia: string; valorCent
 export interface ProvedorCartaoPresencial extends Pick<ProvedorDePagamento, "nome" | "simulacao" | "devolver" | "consultarDevolucao"> {
   /**
    * Manda o valor ao terminal. A MESMA referência de novo devolve a MESMA cobrança, na situação em que estiver (nunca
-   * cobra duas vezes); a mesma referência com outro valor ou outro terminal é recusada com erro.
+   * cobra duas vezes); a mesma referência com outro valor ou outro terminal é recusada com erro. O terminal aceita UMA
+   * cobrança esperando por vez (H243; o 409 do Mercado Pago Point): outra referência no mesmo terminal com uma esperando
+   * dá o erro `TerminalOcupado` (nada foi cobrado). A idempotência da referência vale por 24 horas (H244): depois disso, a
+   * mesma referência é recusada (o sistema usa uma referência nova por tentativa e nunca repete).
    */
   iniciarCobranca(e: InicioPresencial): Promise<SituacaoPresencial>;
-  /** A situação agora, perguntada ao provedor (nula: ele não conhece essa referência). */
+  /**
+   * A situação agora, perguntada ao provedor (nula: ele não conhece essa referência). É ELA que decide (H240): o aviso só
+   * "acorda" o sistema, porque a assinatura do aviso de uma adquirente pode não cobrir o corpo (Mercado Pago Point).
+   */
   consultarCobranca(referencia: string): Promise<SituacaoPresencial | null>;
   /**
-   * Cancela a cobrança que ainda está esperando. Devolve a situação que ficou: "cancelado"; ou a final que já existia
-   * (se o cliente aprovou antes, devolve "aprovado" e NADA é cancelado: o dinheiro só volta por `devolver`). Nula: o
-   * provedor não conhece essa referência.
+   * PEDE o cancelamento da cobrança que ainda está esperando. Devolve a situação que ficou: "cancelado"; a final que já
+   * existia (se o cliente aprovou antes, devolve "aprovado" e NADA é cancelado: o dinheiro só volta por `devolver`); ou
+   * ainda "aguardando" (o 202 do Mercado Pago Point) ou "conferir": o terminal não cancelou agora (o pagamento já estava em andamento e o aparelho o
+   * priorizou, H243). Por isso o cancelamento só vale depois de CONFIRMADO pela consulta (o motor consulta logo depois).
+   * Nula: o provedor não conhece essa referência.
    */
   cancelarCobranca(referencia: string): Promise<SituacaoPresencial | null>;
+  /**
+   * Confere a autenticidade do aviso e diz QUAIS referências mudaram. As situações que ele traz não decidem nada no motor
+   * (H240): o motor consulta cada referência; e as devoluções do aviso também só acordam: o motor consulta cada uma por
+   * `consultarDevolucao` (revisão do PR 633, L3).
+   */
   conferirAviso(aviso: AvisoRecebido): Promise<AvisoPresencialConferido>;
 }
+
+/** O terminal já tem uma cobrança esperando (H243): nada foi mandado; termine ou cancele a anterior antes. */
+export class TerminalOcupado extends Error {
+  constructor() {
+    super("O terminal já tem uma cobrança esperando.");
+    this.name = "TerminalOcupado";
+  }
+}
+
+/** O prazo que o provedor aceita para a cobrança (H244; Mercado Pago Point: de 30 segundos a 3 horas). */
+export const VALIDADE_PRESENCIAL_SEGUNDOS = { minimo: 30, maximo: 3 * 3600 } as const;
 
 /**
  * O erro que um controle de teste (ou um adaptador) pode dar ao tentar aprovar uma cobrança que JÁ terminou (cancelada,
@@ -122,7 +171,8 @@ export function conferirInicioPresencial(e: InicioPresencial): void {
   if (!terminalValido(e.terminal)) throw new Error("Cartão presencial: terminal inválido.");
   if (!referenciaPresencialValida(e.referencia)) throw new Error("Cartão presencial: referência inválida.");
   if (!Number.isInteger(e.valorCentavos) || e.valorCentavos < 1 || e.valorCentavos > 100_000_000) throw new Error("Cartão presencial: valor inválido.");
-  if (!Number.isInteger(e.validadeSegundos) || e.validadeSegundos < 1 || e.validadeSegundos > 3600) throw new Error("Cartão presencial: validade inválida.");
+  if (!Number.isInteger(e.validadeSegundos) || e.validadeSegundos < VALIDADE_PRESENCIAL_SEGUNDOS.minimo || e.validadeSegundos > VALIDADE_PRESENCIAL_SEGUNDOS.maximo)
+    throw new Error("Cartão presencial: validade inválida.");
   if (typeof e.descricao !== "string" || e.descricao.length > 140 || /\p{Cc}/u.test(e.descricao)) throw new Error("Cartão presencial: descrição inválida.");
 }
 
@@ -136,6 +186,8 @@ export function situacaoPresencialValida(s: SituacaoPresencial, referencia: stri
       return s.expiraEm instanceof Date && !Number.isNaN(s.expiraEm.getTime());
     case "aprovado":
       return pagamentoValido(s.pagamento) && s.pagamento.txid === referencia;
+    case "conferir":
+      return s.motivo === "acao_no_terminal" || s.motivo === "resposta_inesperada";
     case "recusado":
     case "cancelado":
     case "expirado":

@@ -9,10 +9,9 @@
  *  - o nome que aparece: SÓ o primeiro nome (H4/H15), nunca sobrenome, telefone, e-mail ou CPF;
  *  - a previsão (a mesma conta do acompanhamento da E28).
  *
- * `index.ts` escolhe a implementação (`escolherFonteDoPainel`). Hoje é a FICTÍCIA (`painel-ficticio.ts`, dados de
- * exemplo, nada real). A real entra depois da T2a (motor "pagar antes do preparo") e da T2b (senha diária por unidade),
- * sem mudar as telas:
- *  - `filaDoPainel()`: a unidade vem do APARELHO pareado (molde da T1a), nunca do endereço da página;
+ * `index.ts` escolhe a implementação (`escolherFonteDoPainel`): a FICTÍCIA (`painel-ficticio.ts`, dados de exemplo) ou, na
+ * montagem com a fonte do servidor, a REAL (`painel-servidor.ts`, PR 5a do plano da senha; decisão 0077):
+ *  - `filaDoPainel()`: a unidade vem do APARELHO pareado (a TV, cookie próprio), nunca do endereço da página;
  *  - `acompanharPedido(codigo)`: o código do endereço é um segredo que não dá para adivinhar (como o link do pedido
  *    online da E27); código errado e código vencido respondem igual ("não encontrado"), e a leitura tem limite de
  *    requisições.
@@ -105,10 +104,37 @@ export type AcompanhamentoDaSenha =
       lidoEm: string;
     };
 
+/**
+ * A TV não está ligada ao sistema: não pareada, revogada ou de outra unidade (a fonte real, decisão 0077). A tela mostra "TV
+ * desligada do sistema", sem dado interno, e o caminho para parear de novo.
+ */
+export class TvDesligadaDoSistema extends Error {
+  constructor() {
+    super("TV desligada do sistema.");
+    this.name = "TvDesligadaDoSistema";
+  }
+}
+
+/**
+ * O sistema RESPONDEU, mas com erro (a fonte real): 429 (muitas perguntas), 409, 5xx... Não é "sem resposta": a tela não conta o
+ * tempo sem sinal por causa do 429, e a TV desligada continua no ritmo de desligada (revisão do PR 647, L4).
+ */
+export class RespostaComErro extends Error {
+  constructor(readonly status: number) {
+    super(`A fila respondeu ${status}.`);
+    this.name = "RespostaComErro";
+  }
+}
+
 export interface FonteDoPainel {
   /** Verdadeiro na implementação de exemplo (as telas mostram "Dados de exemplo"). */
   readonly ficticia: boolean;
-  /** As senhas da unidade. Falha (rejeita) sem conexão: a TV mostra "sem conexão". */
+  /** De quanto em quanto tempo a TV pergunta (a real: 5 s, PR 5a). Sem ele, o padrão da tela. */
+  readonly lerACadaMs?: number;
+  /**
+   * As senhas da unidade. Falha (rejeita) sem conexão: a TV mostra "sem conexão". Com `TvDesligadaDoSistema`: a TV não está
+   * ligada ao sistema.
+   */
   filaDoPainel(unidadeId: number): Promise<FilaDoPainel>;
   /** A senha do código do QR. Falha (rejeita) sem conexão; código desconhecido devolve `{ encontrado: false }`. */
   acompanharPedido(codigo: string): Promise<AcompanhamentoDaSenha>;

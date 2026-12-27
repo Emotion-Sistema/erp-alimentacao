@@ -15,3 +15,6 @@ o PR 643 usa H270-H274).
 - **Revisão (27/12):** B1 corrigido (a marca só depois da resposta do servidor; antes, aberto sem rede e recarregado, o Pagar
   gerava o 2º Pix com o 1º aberto). Leves: L1 a L5 com teste (L4: a 1ª leitura junta `totem_do_token`, porque o papel do totem
   não lê a tabela `totem`); L5: a devolução só volta se paga no prazo com o Pix na tela. L6 fica para a junção com o 638.
+- **Merge da main c7f029e6 (27/12):** conflitos só no `telas.teste.ts` (fica o da main com a minha linha) e no fim da 0066 (os adendos
+  da main antes do meu). Cartão presencial (PR 633): a `/ultima` só devolve cobrança de Pix (a tela do cartão é da T5-2c; retomada
+  como Pix, a do cartão seria cancelada sem perguntar à maquininha). Teste em `totem-cartao.teste.ts`, com sabotagem.
