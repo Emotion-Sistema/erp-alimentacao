@@ -237,6 +237,8 @@ test.describe("B6 (revisão do PR 660): um toque no Pix não apaga a espera pelo
       await page.getByRole("button", { name: "Recomeçar" }).click();
       await s.passar(1_000);
       await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+      // A tela continua esperando o cartão (o toque no Pix não trocou o "Pagar em curso"), e diz isso (L9).
+      await expect(page.locator(".toast")).toContainText("Conferindo o pagamento…");
       soltar();
       if (segura) {
         await expect(s.tela("Pague no cartão")).toBeVisible();
