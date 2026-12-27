@@ -8,12 +8,14 @@ import { sql, type Banco } from "@erp/banco";
 import { diaDoResumoDevido } from "@erp/dominio";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
 import { agendarTarefas, PERGUNTAR_A_CADA_S } from "../src/agendadas";
-import { esperarAte, ligarWorker } from "./apoio";
+import { aquecerWorker, comWorker, esperarAte, ligarWorker, PRAZO_PARA_AQUECER_MS, type WorkerLigado } from "./apoio";
 
 let db: Banco;
 beforeAll(() => {
   db = bancoDeTeste();
 });
+// A compilação a frio fica fora do prazo do "worker no ar" (apoio.ts, PRAZO_PARA_AQUECER_MS).
+beforeAll(aquecerWorker, PRAZO_PARA_AQUECER_MS);
 afterAll(() => db.destroy());
 
 const AGENDADAS = [
@@ -33,7 +35,7 @@ it("agenda as 8 tarefas no fuso da loja, roda 3 ao subir e encerra sem erro", { 
     // Um fuso diferente do padrão prova que ele vem do cadastro da loja.
     await sql`UPDATE unidade SET fuso_horario = 'America/Manaus'`.execute(isolado);
     const worker = await ligarWorker(url);
-    try {
+    await comWorker(() => worker, async () => {
       const agenda = (
         await sql<{ name: string; cron: string; timezone: string; missed: string | null; data: unknown; politica: string }>`
           SELECT a.name, a.cron, a.timezone, a.options->>'missed' AS missed, a.data, q.policy AS politica
@@ -46,9 +48,7 @@ it("agenda as 8 tarefas no fuso da loja, roda 3 ao subir e encerra sem erro", { 
       await esperarAte("as tarefas de subir terminarem", async () => (await aoSubir()).filter((j) => AO_SUBIR.includes(j.name)).every((j) => j.state === "completed"));
       expect(await aoSubir()).toEqual(AO_SUBIR.map((name) => ({ name, state: "completed" })));
       expect(worker.linhas.filter((l) => l.nivel === "erro")).toEqual([]);
-    } finally {
-      expect(await worker.encerrar()).toBe(0);
-    }
+    });
   }));
 
 it("a tarefa que falha vai ao log com o nome dela, tenta de novo e termina como falha; as outras seguem", { timeout: 120_000 }, () =>
@@ -93,19 +93,20 @@ it("o resumo do caixa que o worker manda é o do dia da última 23h40, e não o 
     const boss = new PgBoss({ connectionString: url, schema: "fila", createSchema: true, schedule: false, supervise: false });
     await boss.start();
     const antes = diaDoResumoDevido();
-    let worker: Awaited<ReturnType<typeof ligarWorker>> | undefined;
-    try {
-      await boss.createQueue("caixa-resumo-do-dia", { policy: "stately" });
-      await boss.send("caixa-resumo-do-dia", null);
-      worker = await ligarWorker(url);
-      const dias = async () => (await sql<{ dia: string }>`SELECT DISTINCT dados->>'dia' AS dia FROM aviso WHERE tipo = 'caixa.resumo_do_dia'`.execute(isolado)).rows.map((x) => x.dia);
-      await esperarAte("o resumo sair", async () => (await dias()).length > 0);
-      // Se as 23h35 passarem no meio do teste, vale o dia de antes ou o de depois.
-      expect([antes, diaDoResumoDevido()]).toContain((await dias())[0]);
-    } finally {
-      await boss.stop({ graceful: true, timeout: 5_000 });
-      if (worker) expect(await worker.encerrar()).toBe(0);
-    }
+    let worker: WorkerLigado | undefined;
+    await comWorker(() => worker, async () => {
+      try {
+        await boss.createQueue("caixa-resumo-do-dia", { policy: "stately" });
+        await boss.send("caixa-resumo-do-dia", null);
+        worker = await ligarWorker(url);
+        const dias = async () => (await sql<{ dia: string }>`SELECT DISTINCT dados->>'dia' AS dia FROM aviso WHERE tipo = 'caixa.resumo_do_dia'`.execute(isolado)).rows.map((x) => x.dia);
+        await esperarAte("o resumo sair", async () => (await dias()).length > 0);
+        // Se as 23h35 passarem no meio do teste, vale o dia de antes ou o de depois.
+        expect([antes, diaDoResumoDevido()]).toContain((await dias())[0]);
+      } finally {
+        await boss.stop({ graceful: true, timeout: 5_000 });
+      }
+    });
   }));
 
 it("a tarefa espera no máximo 30 s para começar, e a de subir entra na fila antes da primeira pergunta", async () => {

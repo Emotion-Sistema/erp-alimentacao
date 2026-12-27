@@ -7,12 +7,14 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
 import { campanhaComAparelhos, chavesNovas, pedidosPagosComAparelho, saidaNovaComAparelhos } from "../../../packages/dominio/testes/avisos-apoio";
-import { esperarAte, ligarWorker, RELOGIO_RAPIDO } from "./apoio";
+import { aquecerWorker, comWorker, esperarAte, ligarWorker, PRAZO_PARA_AQUECER_MS, RELOGIO_RAPIDO, type WorkerLigado } from "./apoio";
 
 let db: Banco;
 beforeAll(() => {
   db = bancoDeTeste();
 });
+// A compilação a frio fica fora do prazo do "worker no ar" (apoio.ts, PRAZO_PARA_AQUECER_MS).
+beforeAll(aquecerWorker, PRAZO_PARA_AQUECER_MS);
 afterAll(() => db.destroy());
 
 it("avisos no celular: loja, equipe e ofertas do Clube param entre um envio e outro; o que não saiu não gasta tentativa nem espera", { timeout: 120_000 }, () =>
@@ -23,11 +25,10 @@ it("avisos no celular: loja, equipe e ofertas do Clube param entre um envio e ou
     // No processo do worker, o servidor de push é de mentira: anota no registro e demora 4 s para aceitar.
     const falso = `globalThis.fetch = async () => { console.log(JSON.stringify({ nivel: "teste", mensagem: "enviando" })); await new Promise((ok) => setTimeout(ok, 4000)); return { status: 201, body: null }; };`;
     const worker = await ligarWorker(url, { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(falso)}`, ERP_WEB_PUSH_CHAVE_PRIVADA: chavesNovas().privada, ERP_WEB_PUSH_CHAVE_PUBLICA: "" });
-    try {
-      await esperarAte("as três filas começarem um envio", () => worker.linhas.filter((l) => l.mensagem === "enviando").length === 3);
-    } finally {
-      expect(await worker.encerrar()).toBe(0);
-    }
+    await comWorker(
+      () => worker,
+      () => esperarAte("as três filas começarem um envio", () => worker.linhas.filter((l) => l.mensagem === "enviando").length === 3),
+    );
     for (const tabela of ["loja_aviso_envio", "equipe_aviso_envio", "clube_aviso_envio"]) {
       const r = await sql`SELECT situacao, tentativas, proxima_em <= clock_timestamp() AS na_vez FROM ${sql.table(tabela)} ORDER BY id`.execute(isolado);
       expect({ tabela, linhas: r.rows }).toEqual({ tabela, linhas: [{ situacao: "enviado", tentativas: 1, na_vez: false }, ...Array(2).fill({ situacao: "pendente", tentativas: 0, na_vez: true })] });
@@ -36,19 +37,18 @@ it("avisos no celular: loja, equipe e ofertas do Clube param entre um envio e ou
 
 /** Liga o worker com o provedor simulado parado (uma trava nas tabelas dele), pede para encerrar e só então o solta. */
 async function encerrarComOProvedorParado(isolado: Banco, url: string, tabelas: string, paradas: number) {
-  let worker: Awaited<ReturnType<typeof ligarWorker>> | undefined;
-  try {
-    await isolado.transaction().execute(async (trava) => {
+  let worker: WorkerLigado | undefined;
+  // O erro de dentro (a partida que não ficou no ar, a espera que passou do prazo) sai como é: comWorker não o esconde.
+  await comWorker(() => worker, () =>
+    isolado.transaction().execute(async (trava) => {
       await sql.raw(`LOCK TABLE ${tabelas} IN ACCESS EXCLUSIVE MODE`).execute(trava);
       worker = await ligarWorker(url, { ERP_PIX_PROVEDOR: "simulador", ERP_FISCAL_PROVEDOR: "simulador", ERP_CARTAO_PROVEDOR: "simulador", ...RELOGIO_RAPIDO });
       const n = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(isolado)).rows[0]!.n;
       await esperarAte("as consultas ao provedor pararem", async () => (await n()) >= paradas, 50_000);
       void worker.encerrar();
       await esperarAte("o worker receber o pedido de encerrar", () => worker!.linhas.some((l) => l.mensagem.startsWith("encerrando")));
-    });
-  } finally {
-    expect(await worker?.encerrar()).toBe(0);
-  }
+    }),
+  );
 }
 
 it("Pix, pagamento online e devoluções param entre um item e outro", { timeout: 150_000 }, () =>
