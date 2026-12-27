@@ -71,6 +71,12 @@ export class MercadoPagoPointFalso {
   readonly semCancelarNoTerminal = new Set<string>();
   /** O `ts` dos avisos em milissegundos (como a página da Point) ou em segundos (como a página geral). */
   tsEmSegundos = false;
+  /**
+   * SUPOSIÇÃO DO FALSO, para testar a normalização (H261): o número da ordem sai em minúsculas nas respostas e nos avisos (a
+   * documentação mostra maiúsculas), e a busca pelo número não diferencia maiúsculas.
+   */
+  idsEmMinusculas = false;
+  private comoSai = (id: string) => (this.idsEmMinusculas ? id.toLowerCase() : id);
   /** Atraso de cada resposta (ms), para duas chamadas ao mesmo tempo se encontrarem (423). */
   atrasoMs = 5;
   /**
@@ -145,7 +151,7 @@ export class MercadoPagoPointFalso {
   private corpoDoAviso(o: OrdemFalsa): string {
     const pagamento: Record<string, unknown> = { amount: o.amount, id: o.payment.id, status: o.payment.status, status_detail: o.payment.status_detail };
     if (o.payment.payment_method) Object.assign(pagamento, { paid_amount: o.amount, payment_method: o.payment.payment_method, reference: { id: "123456789980" } });
-    const dados: Record<string, unknown> = { external_reference: o.external_reference, id: o.id, status: o.status, status_detail: o.status_detail };
+    const dados: Record<string, unknown> = { external_reference: o.external_reference, id: this.comoSai(o.id), status: o.status, status_detail: o.status_detail };
     if (o.status === "processed" || o.status === "refunded") dados.total_paid_amount = o.amount;
     if (o.status !== "refunded" && o.status !== "action_required") dados.transactions = { payments: [pagamento] };
     Object.assign(dados, { type: "point", version: 3 });
@@ -160,7 +166,7 @@ export class MercadoPagoPointFalso {
     return {
       corpo: this.corpoDoAviso(o),
       cabecalhos: { "content-type": "application/json", "x-request-id": requestId, "x-signature": `ts=${ts},v1=${v1}`, "x-retry": "0", "x-socket-timeout": "22000" },
-      parametros: { "data.id": o.id, type: "order" },
+      parametros: { "data.id": this.comoSai(o.id), type: "order" },
     };
   }
 
@@ -185,7 +191,7 @@ export class MercadoPagoPointFalso {
     if (!criacao) pagamento.status_detail = o.payment.status_detail;
     if (!criacao && o.payment.payment_method) Object.assign(pagamento, { paid_amount: o.amount, payment_method: o.payment.payment_method, reference_id: "12345678" });
     return {
-      id: o.id,
+      id: this.comoSai(o.id),
       type: "point",
       user_id: "5238400195",
       external_reference: o.external_reference,
@@ -225,7 +231,7 @@ export class MercadoPagoPointFalso {
       return this.erro(res, falha!.status, falha!.code, falha!.code);
     }
     if (req.method === "GET" && id && !acao) {
-      const o = this.ordens.get(id);
+      const o = this.ordens.get(id.toUpperCase());
       return o ? this.json(res, 200, this.ordemParaApi(this.vencer(o))) : this.erro(res, 404, "order_not_found", "Order not found.");
     }
     if (req.method !== "POST") return this.erro(res, 405, "method_not_allowed", "method not allowed");
@@ -244,7 +250,8 @@ export class MercadoPagoPointFalso {
     this.chaves.set(chave, registro);
     // Fica travada um pouco: uma segunda chamada com a mesma chave neste meio-tempo recebe 423.
     await new Promise((r) => setTimeout(r, this.atrasoMs * 4));
-    const [status, resposta] = !id ? this.criar(corpo) : acao === "cancel" ? this.cancelar(id, cabecalhos) : acao === "refund" ? this.reembolsar(id, corpo) : [404, { errors: [{ code: "not_found", message: "not found" }] }];
+    const idDaOrdem = id?.toUpperCase();
+    const [status, resposta] = !idDaOrdem ? this.criar(corpo) : acao === "cancel" ? this.cancelar(idDaOrdem, cabecalhos) : acao === "refund" ? this.reembolsar(idDaOrdem, corpo) : [404, { errors: [{ code: "not_found", message: "not found" }] }];
     // SUPOSIÇÃO DO FALSO: só as respostas de sucesso ficam guardadas na chave (um erro pode ser tentado de novo).
     if (status >= 200 && status < 300) Object.assign(registro, { travada: false, status, corpo: resposta });
     else this.chaves.delete(chave);
@@ -328,7 +335,7 @@ export class MercadoPagoPointFalso {
     const r = { id: novoId("REF"), transaction_id: o.payment.id, reference_id: "12345678", amount: o.amount, status: "processing" as "processing" | "processed" };
     o.refunds.push(r);
     this.mudar(o, "refunded", "refunded", "refunded", "refunded");
-    const resposta = { id: o.id, status: o.status, status_detail: o.status_detail, transactions: { refunds: [{ ...r }] } };
+    const resposta = { id: this.comoSai(o.id), status: o.status, status_detail: o.status_detail, transactions: { refunds: [{ ...r }] } };
     // A devolução termina logo depois (na consulta seguinte ela já aparece `processed`).
     r.status = "processed";
     return [201, resposta];

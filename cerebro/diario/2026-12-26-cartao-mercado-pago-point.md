@@ -38,3 +38,9 @@
   - L5 e L6: o texto da H254 corrigido e o efeito da H256 na regra "pago depois de vencer" escrito;
   - L7 (H261): o número da ordem normalizado num lugar só;
   - L8: `cartao_presencial_mp_linha` virou VOLATILE e a H262 registra o `refunds[]` da resposta 201.
+- 2ª revisão (re-aprovado). Os leves novos foram feitos e a main foi juntada (c7f029e6):
+  - L9: o número gravado é comparado na forma normalizada. O teste usa números em minúsculas na criação e no aviso;
+  - L10: a chave de devolução já pedida para outro pagamento é recusada;
+  - L11: o texto da janela da H256 foi corrigido (até alguns segundos; inofensivo);
+  - L12: a citação "via API, activity, or terminal" foi conferida na página "Situações" em 27/12, com o link.
+  - Sabotagens de L9 e L10, todas vermelhas.

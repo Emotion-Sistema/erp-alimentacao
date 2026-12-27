@@ -459,7 +459,8 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
     const pagamento = o.transactions?.payments?.[0];
     if (valorDoMercadoPago(pagamento?.amount) !== c.valor) throw new ErroDoMercadoPago(r.status, "ordem_de_outro_valor");
     const gravado = await gravarOrdem(this.db, c.referencia, o.id);
-    if (gravado !== o.id) throw new ErroDoMercadoPago(r.status, "ordem_de_outro_numero");
+    // Comparado na forma normalizada (H261): a ordem que volta em minúsculas é a mesma que ficou gravada em maiúsculas.
+    if (gravado === null || gravado !== numeroDaOrdemMp(o.id)) throw new ErroDoMercadoPago(r.status, "ordem_de_outro_numero");
     return situacaoDaOrdemMp(o, c);
   }
 
@@ -530,7 +531,8 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
       if (!nossa || nossa.order_id !== null || o.config?.point?.terminal_id !== nossa.terminal || valorDoMercadoPago(o.transactions?.payments?.[0]?.amount) !== nossa.valor)
         return { autentico: true, cobrancas: [], devolucoes: [] };
       conferirIdentidade(o, nossa, null);
-      if ((await gravarOrdem(this.db, nossa.referencia, o.id)) !== o.id) return { autentico: true, cobrancas: [], devolucoes: [] };
+      const gravada = await gravarOrdem(this.db, nossa.referencia, o.id);
+      if (gravada === null || gravada !== numeroDaOrdemMp(o.id)) return { autentico: true, cobrancas: [], devolucoes: [] };
       c = await cobrancaPorReferencia(this.db, nossa.referencia);
     }
     const g = { ...c!, order_id: c!.order_id! };
@@ -577,6 +579,9 @@ export class ProvedorCartaoPresencialMercadoPago implements ProvedorCartaoPresen
     // O pedido de devolução gravado ANTES de mandar (H260): a ordem `refunded` que a consulta vir depois é a que nós pedimos.
     await sql`INSERT INTO cartao_presencial_mp_devolucao_pedida (chave, order_id, valor_centavos) VALUES (${e.chave}, ${c.order_id}, ${c.valor})
       ON CONFLICT DO NOTHING`.execute(this.db);
+    // A mesma chave já pedida para OUTRO pagamento (uma tentativa anterior que não terminou): recusa, como a chave já usada.
+    const pedida = (await sql<{ order_id: string; valor: number }>`SELECT order_id, valor_centavos AS valor FROM cartao_presencial_mp_devolucao_pedida WHERE chave = ${e.chave}`.execute(this.db)).rows[0];
+    if (!pedida || pedida.order_id !== c.order_id || pedida.valor !== c.valor) throw new Error("Cartão presencial: esta chave de devolução já foi usada em outro pagamento.");
     // "Para um reembolso total, o body da solicitação deve ficar vazio" (o exemplo manda `{}`).
     const r = await this.chamarComChave(`/v1/orders/${encodeURIComponent(c.order_id)}/refund`, chaveDeIdempotenciaMp("devolver", e.chave), {});
     if (r.status === 201 || r.status === 200) {

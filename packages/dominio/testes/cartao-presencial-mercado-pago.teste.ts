@@ -316,6 +316,38 @@ describe("o adaptador da Mercado Pago Point", () => {
     expect(await provedor.devolver({ idPagamento: o.id.toLowerCase(), valorCentavos: 2_200, chave: novaReferencia() })).toMatchObject({ situacao: "devolvida", idPagamento: o.id.toUpperCase() });
   });
 
+  it("L9: a Mercado Pago devolvendo o número em minúsculas (na criação e no aviso): a mesma ordem, gravada e comparada em maiúsculas", async () => {
+    mp.idsEmMinusculas = true;
+    try {
+      const ref = novaReferencia();
+      expect((await iniciar(ref, 1_700)).situacao).toBe("aguardando");
+      const o = ordemDe(ref);
+      expect((await sql<{ order_id: string }>`SELECT order_id FROM cartao_presencial_mp_ordem WHERE referencia = ${ref}`.execute(db)).rows[0]!.order_id).toBe(o.id.toUpperCase());
+      await mp.evento(o, "processed");
+      const aviso = mp.ultimoAviso(o);
+      expect(aviso.parametros!["data.id"]).toBe(o.id.toLowerCase());
+      expect(await provedor.conferirAviso(aviso)).toMatchObject({ autentico: true, cobrancas: [{ referencia: ref, situacao: "aprovado", pagamento: { idPagamento: o.id.toUpperCase() } }] });
+      // A resposta da criação se perdeu: o aviso (com o número em minúsculas) liga a ordem à nossa cobrança.
+      mp.liberarTerminal(OUTRO_TERMINAL);
+      const ref2 = novaReferencia();
+      const perde = new ProvedorCartaoPresencialMercadoPago(db, {
+        token: mp.token,
+        base: mp.base,
+        buscar: async (url, init) => {
+          await fetch(url, init);
+          throw new TypeError("fetch failed");
+        },
+      });
+      await expect(perde.iniciarCobranca({ terminal: OUTRO_TERMINAL, referencia: ref2, valorCentavos: 1_700, validadeSegundos: 60, descricao: "x" })).rejects.toBeInstanceOf(ErroDoMercadoPago);
+      const o2 = ordemDe(ref2);
+      await mp.evento(o2, "processed");
+      expect(await provedor.conferirAviso(mp.ultimoAviso(o2))).toMatchObject({ autentico: true, cobrancas: [{ referencia: ref2, situacao: "aprovado" }] });
+      expect((await sql<{ order_id: string }>`SELECT order_id FROM cartao_presencial_mp_ordem WHERE referencia = ${ref2}`.execute(db)).rows[0]!.order_id).toBe(o2.id.toUpperCase());
+    } finally {
+      mp.idsEmMinusculas = false;
+    }
+  });
+
   it("a ordem que volta tem de ser a NOSSA: outra referência ou outro terminal na resposta é erro, nunca situação", async () => {
     const ref = novaReferencia();
     await iniciar(ref);
@@ -520,6 +552,27 @@ describe("o adaptador da Mercado Pago Point", () => {
       expect(await provedor.devolver({ idPagamento: o.id, valorCentavos: 7_000, chave: novaReferencia() })).toMatchObject({ situacao: "recusada" });
       // A mesma chave noutro pagamento: erro.
       await expect(provedor.devolver({ idPagamento: "ORD01" + "A".repeat(24), valorCentavos: 7_000, chave })).rejects.toThrow(/outro pagamento/);
+    });
+
+    it("L10: a mesma chave de devolução pedida para um pagamento e depois para OUTRO: recusada, sem pedir nada à Mercado Pago", async () => {
+      const ref = novaReferencia();
+      await iniciar(ref, 1_100);
+      const o = ordemDe(ref);
+      await mp.evento(o, "processed");
+      mp.liberarTerminal(OUTRO_TERMINAL);
+      const ref2 = novaReferencia();
+      await iniciar(ref2, 1_100);
+      const o2 = ordemDe(ref2);
+      await mp.evento(o2, "processed");
+      const chave = novaReferencia();
+      // A primeira tentativa não termina (devolução em andamento): o pedido fica gravado, a devolução não.
+      mp.falhas.push({ status: 409, code: "refund_in_progress", caminho: "/refund" });
+      await expect(provedor.devolver({ idPagamento: o.id, valorCentavos: 1_100, chave })).rejects.toMatchObject({ codigo: "refund_in_progress" });
+      const antes = pedidosA(`/v1/orders/${o2.id}/refund`).length;
+      await expect(provedor.devolver({ idPagamento: o2.id, valorCentavos: 1_100, chave })).rejects.toThrow(/outro pagamento/);
+      expect(pedidosA(`/v1/orders/${o2.id}/refund`).length).toBe(antes);
+      // Com a mesma chave no MESMO pagamento, continua (a tentativa de novo devolve).
+      expect(await provedor.devolver({ idPagamento: o.id, valorCentavos: 1_100, chave })).toMatchObject({ chave, situacao: "devolvida" });
     });
 
     it("ordem que não foi aprovada: 409 cannot_refund_order → recusada; 'refund_in_progress' é erro para tentar depois", async () => {

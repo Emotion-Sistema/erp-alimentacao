@@ -314,6 +314,13 @@ inteiro (H84), com chave de idempotência, e a devolução também chega por avi
 **Situação: CONFIRMADO na doc** (devolução inteira, pela API, até 90 dias, com aviso e consulta). Encaixa na H84. O
 adaptador devolve pelo `order_id` (não pelo número do pagamento) e consulta a devolução pela própria ordem.
 
+- O estorno não é só pela API (conferido em 27/12/2026, versão "Exibir como Markdown" da página
+  https://www.mercadopago.com.br/developers/pt/docs/mp-point/resources/status-order-transaction, em inglês, no diagrama do
+  fluxo da ordem): `processed --> refunded: Full refund via API, activity, or terminal` (devolução total pela API, pela
+  "activity" ou pela maquininha; o que é "activity" a página não explica, e a leitura de que seja a atividade da conta no
+  painel é nossa, não conferida). Por isso o sistema só aceita como devolução a que ele mesmo pediu (decisão
+  0066, H260); a pergunta 10 da mensagem pede a confirmação.
+
 **Precisa de resposta por escrito:**
 - devolução de **vale** pela API funciona igual à de crédito e débito? (NÃO ENCONTRADO);
 - a mesma página diz "sempre uma devolução total", mas a lista de erros cita reembolso parcial
