@@ -23,6 +23,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import { LimitePorMinuto } from "./limite-por-minuto";
+import { MESAS_DA_LOJA } from "./mesas";
 import { reservarTentativa } from "./limite-tentativa";
 import { semControle } from "./loja-online-esquemas";
 import { textoDaSenha } from "./pedidos-comum";
@@ -41,6 +42,7 @@ import {
   TV_NAO_PAREADA,
   type CodigoDaTvGerado,
   type FilaDaTv,
+  type MesaNaTv,
   type OrigemDaSenhaNaTv,
   type SenhaNaTv,
   type SituacaoDaTv,
@@ -290,14 +292,24 @@ export async function filaDaTv(db: Banco, token: unknown, opcoes: { unidadeId?: 
  * token de novo (painel_fila) e lê a unidade da própria TV do token.
  */
 export async function filaDaTvConferida(db: Banco, _tv: TvDoAparelho, token: string, opcoes: { ip?: string | null } = {}): Promise<FilaDaTv> {
-  type Linha = { senha: number; situacao: "preparando" | "pronto"; pronto_em: string | null; modo: "aqui" | "levar"; origem: OrigemDaSenhaNaTv };
+  type Linha = {
+    senha: number | null;
+    situacao: "preparando" | "pronto";
+    pronto_em: string | null;
+    modo: "aqui" | "levar";
+    origem: OrigemDaSenhaNaTv | null;
+    /** 0162: o código da mesa (só no pedido de mesa, só no Pronto) e o número gravado pela casa (nulo: o do mapa). */
+    mesa: string | null;
+    mesa_numero: number | null;
+  };
   let r: { agora: Date; fila: Linha[] };
   try {
     r = (
       await sql<{ agora: Date; fila: Linha[] }>`
         SELECT now() AS agora, coalesce((
-          SELECT json_agg(json_build_object('senha', f.senha, 'situacao', f.situacao, 'pronto_em', f.pronto_em, 'modo', f.modo, 'origem', f.origem) ORDER BY f.n)
-          FROM painel_fila(${hashToken(token)}) WITH ORDINALITY AS f(senha, situacao, pronto_em, modo, origem, n)), '[]'::json) AS fila`.execute(db)
+          SELECT json_agg(json_build_object('senha', f.senha, 'situacao', f.situacao, 'pronto_em', f.pronto_em, 'modo', f.modo, 'origem', f.origem,
+            'mesa', f.mesa, 'mesa_numero', f.mesa_numero) ORDER BY f.n)
+          FROM painel_fila(${hashToken(token)}) WITH ORDINALITY AS f(senha, situacao, pronto_em, modo, origem, mesa, mesa_numero, n)), '[]'::json) AS fila`.execute(db)
     ).rows[0]!;
   } catch (e) {
     if ((e as { code?: string }).code !== "42501") throw e;
@@ -305,10 +317,31 @@ export async function filaDaTvConferida(db: Banco, _tv: TvDoAparelho, token: str
     await recusarAcessoDaTv(db, "token_invalido", undefined, opcoes.ip);
     throw new ErroDeRegra("nao_autenticado", TV_NAO_PAREADA);
   }
-  const cartao = (l: Linha): SenhaNaTv => ({ senha: textoDaSenha(l.senha), prontoEm: l.pronto_em ? iso(l.pronto_em) : null, modo: l.modo, origem: l.origem });
+  const senhas = r.fila.filter((l): l is Linha & { senha: number; origem: OrigemDaSenhaNaTv } => l.senha !== null && l.origem !== null && l.mesa === null);
+  const cartao = (l: Linha & { senha: number; origem: OrigemDaSenhaNaTv }): SenhaNaTv => ({ senha: textoDaSenha(l.senha), prontoEm: l.pronto_em ? iso(l.pronto_em) : null, modo: l.modo, origem: l.origem });
   return {
-    preparando: r.fila.filter((l) => l.situacao === "preparando").map(cartao),
-    prontos: r.fila.filter((l) => l.situacao === "pronto").map(cartao),
+    preparando: senhas.filter((l) => l.situacao === "preparando").map(cartao),
+    prontos: senhas.filter((l) => l.situacao === "pronto").map(cartao),
+    mesas: mesasProntas(r.fila),
     lidoEm: iso(r.agora),
   };
 }
+
+/**
+ * As mesas prontas da fila (0162; decisão 0077, H10 a H14): o código da mesa vira o número que a casa mostra (o gravado pela casa
+ * ou, sem ele, o do mapa da loja, `MESAS_DA_LOJA`: a mesma regra de `aplicarNumeros`). Só as linhas de mesa no Pronto, com a hora;
+ * código desconhecido sem número gravado fica de fora; o mesmo número, uma vez só (a mais recente, que vem primeiro).
+ */
+function mesasProntas(fila: readonly { situacao: string; pronto_em: string | null; mesa: string | null; mesa_numero: number | null }[]): MesaNaTv[] {
+  const vistas = new Set<number>();
+  const mesas: MesaNaTv[] = [];
+  for (const l of fila) {
+    if (l.mesa === null || l.situacao !== "pronto" || !l.pronto_em) continue;
+    const numero = l.mesa_numero ?? MESAS_DA_LOJA.find((m) => m.codigo === l.mesa)?.numero ?? null;
+    if (numero === null || !Number.isInteger(numero) || numero < 1 || numero > 999 || vistas.has(numero)) continue;
+    vistas.add(numero);
+    mesas.push({ mesa: numero, prontoEm: iso(l.pronto_em) });
+  }
+  return mesas;
+}
+
