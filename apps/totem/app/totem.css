@@ -199,7 +199,8 @@ body {
 .totem.contraste .mini,
 .totem.contraste .escolha,
 .totem.contraste .forma,
-.totem.contraste .opcao {
+.totem.contraste .opcao,
+.totem.contraste .repetir {
   box-shadow: inset 0 0 0 4px var(--contraste-texto);
   border-color: var(--contraste-texto);
 }
@@ -2455,3 +2456,54 @@ body {
 .beneficios .confirmar-no-celular { text-align: center; }
 .beneficios .digitos { font-size: 96px; font-weight: 800; letter-spacing: 0.2em; margin: 8px 0; }
 .beneficios .confirmado { display: flex; gap: 8px; align-items: center; font-weight: 700; }
+
+/* "Repetir o último pedido" (PR T3b parte 2c; protótipo, cartão verde no alto do cardápio) */
+.repetir {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 24px;
+  align-items: center;
+  background: var(--sucesso-fundo);
+  border-radius: 28px;
+  padding: 26px 30px;
+  margin-bottom: 44px;
+}
+.repetir b {
+  font-family: var(--titulo);
+  font-size: 38px;
+  line-height: 1.1;
+  display: block;
+  color: var(--texto);
+}
+.repetir ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 25px;
+  color: var(--apoio);
+}
+.repetir .repetir-fora {
+  color: var(--aviso);
+}
+.repetir .repetir-erro {
+  margin: 10px 0 0;
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--aviso);
+}
+.repetir .botao {
+  min-height: 108px;
+  background: var(--sucesso);
+  padding: 0 34px;
+}
+.repetir .botao svg {
+  width: 40px;
+  height: 40px;
+}
+.repetir .botao--claro {
+  background: var(--cartao);
+  color: var(--texto);
+}
+.repetir--aviso {
+  background: var(--aviso-fundo);
+}

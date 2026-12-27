@@ -1337,3 +1337,47 @@ Hipóteses (para o "ok" do responsável):
 - **H290** (registrada na revisão do PR 643, sem mudança de código) Quando várias confirmações ficam presas pela mesma causa (a mesma
   trava do estoque, por exemplo), só a **primeira** cobrança é avisada: a conferência do worker para nela, e as seguintes nem chegam a
   ser consultadas. Um aviso já chama a equipe para o totem; quando a causa sai, a conferência segue e confirma as outras.
+
+## Adendo (26/12/2026): PR T3b parte 2c, "repetir o último pedido" (H230 a H236, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-repetir-ultimo` (migração **0160**), pelo plano `cerebro/frentes/totens-plano-t3b2-t2c.md`
+(seção A, item 8) e pela decisão do responsável de 25/12/2026, item 4 ("último pedido pago em qualquer ponto, sem observação"; "qualquer ponto"
+ajustado para app e totem, H230).
+O que entrou:
+- **No totem**, depois do "Sou eu" (H78), o cardápio mostra no alto o cartão do protótipo **"Ana, repetir seu último pedido?"**
+  com a lista (quantidade e nome, sem valor nenhum) e a tecla **Repetir**. Ao tocar, o totem pergunta de novo ao servidor, põe no
+  carrinho o que está à venda e mostra **"Seu último pedido foi para o pedido, menos:"** com o que não entrou e o motivo
+  ("Acabou por hoje.", "Fora do horário agora...", "Este produto não está mais no cardápio."). Depois, o "Revisar" normal dá o
+  preço de hoje e confere tudo de novo (RC-09, horário, "vende no totem"; a regra das 3 somada no carrinho todo quando o PR 622
+  entrar, porque ela fica na mesma conferência).
+- **No servidor**, a rota `POST /api/totem/conta/repetir` (arquivo próprio `apps/totem/servidor/rotas-repetir.ts`): começa por
+  `exigirTotem`, origem conferida, corpo de até 256 bytes, limite por aparelho. A regra fica em `packages/dominio/src/totem-repetir.ts`
+  e usa a MESMA conferência do carrinho do totem (`conferirItensDoCarrinho`, ponto "totem").
+- **No banco (0160)**, uma função estreita só do papel do totem, `totem_conta_ultimo_pedido(token)`: só responde para a conexão
+  aberta e confirmada daquele totem (a mesma regra das entradas, 0141, e dos prêmios, 0151); sem ela, nulo. Devolve só produto,
+  quantidade e escolha (os itens que voltam saem de uma ajudante, `totem_repetir_itens`, que nenhum papel executa). O papel do
+  totem continua sem ler conta, pedido, pagamento ou Clube. O ensaio da homologação conhece as duas funções.
+
+Hipóteses (para o "ok" do responsável):
+- **H230** Vale só o pedido que a **própria pessoa fez com a conta**: o do app (entrega ou retirada) e o do totem. A comanda de
+  mesa ou balcão ligada à conta do Clube **não** conta, mesmo fechada e mais recente: repetir a comanda da mesa inteira confunde
+  (ajuste pedido pelo coordenador em 26/12/2026, antes da revisão).
+- **H231** "Pago" é: com pagamento maior que zero que não foi estornado (o estorno do caixa, a devolução automática e o
+  cancelamento com estorno não contam) e o pedido não cancelado. **O pagamento parcial conta** (revisão, L3). O pedido do app pago
+  há pouco, ainda na cozinha, já conta; o que espera o Pix (ou o pagar na entrega ainda não pago) não. Vale o de pagamento mais
+  recente **que tenha pelo menos 1 item que volte**: o pedido com tudo cancelado é pulado e vale o anterior (revisão, L2). O
+  pedido feito em serviço também conta (é da própria pessoa).
+- **H232** Os itens: só os que foram para a cozinha; sem os tirados antes do envio; o que foi cancelado depois sai (a quantidade
+  cancelada não volta); o envio por partes conta uma vez; no máximo 30 linhas e 20 por linha (o carrinho do totem).
+- **H233** O nome que aparece é o do **cardápio**; o produto fora do cardápio (desativado ou de categoria escondida) aparece como
+  "Produto fora do cardápio", sem o nome do cadastro (a mesma frase do carrinho; revisão, L1). O banco nem devolve o nome.
+  Nunca volta: o preço de antes, a **observação** (texto livre, pode ter apartamento ou telefone; o "sem cebola"
+  escolhido no totem vai nela, então também não volta), o **prêmio do Clube** (a troca se escolhe de novo, com a confirmação no
+  celular), o desconto, o número da conta ou do pedido, a data e o endereço. O totem continua vendo só o primeiro nome (H15).
+- **H234** O cartão fica no alto do **cardápio** (como no protótipo), não no "Onde você vai comer?" (que nunca pula a escolha, H11).
+  Uma vez por pedido; só aparece quando pelo menos um item pode entrar agora (sem nenhum, nada aparece). Outra conta que entra
+  depois, no mesmo pedido, pode repetir o dela; o que já está no carrinho fica (o pedido é do totem, H12).
+- **H235** Limite: 20 por minuto por totem (a tela pergunta ao abrir o cardápio e ao tocar "Repetir") e 2.400 por minuto somando
+  todos os totens.
+- **H236** Se o carrinho somado passar de 30 linhas ou do teto de unidades da loja, o "Revisar" recusa como sempre e a pessoa tira
+  o que não quer (o repetir não corta nada sozinho). O adicional que o cardápio de agora não tem mais deixa o item de fora
+  ("Esta escolha não existe mais"), nunca entra sem o grupo (revisão, L5).
