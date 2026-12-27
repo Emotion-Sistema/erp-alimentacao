@@ -74,11 +74,8 @@ export const revogarOTotem = seguroComId(async (req, p) => json(await revogarTot
 // O provedor é o do servidor (ERP_CARTAO_PRESENCIAL_PROVEDOR), nunca o que a tela manda. Sem provedor: a lista mostra o histórico,
 // mas ligar é recusado.
 
-/** O nome do provedor do cartão presencial deste servidor (nulo: desligado). Trocável nos testes. */
-let provedorDaMaquininha: () => string | null = () => provedorCartaoPresencialDoAmbiente(obterBanco()).provedor?.nome ?? null;
-export function trocarProvedorDaMaquininha(fn: () => string | null) {
-  provedorDaMaquininha = fn;
-}
+/** O nome do provedor do cartão presencial deste servidor (nulo: desligado). */
+const provedorDaMaquininha = (): string | null => provedorCartaoPresencialDoAmbiente(obterBanco()).provedor?.nome ?? null;
 
 export const verMaquininhas = seguro(async (req) => json(await maquininhasDosTotens(obterBanco(), await ator(req), provedorDaMaquininha())));
 
