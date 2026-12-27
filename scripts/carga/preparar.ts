@@ -14,6 +14,8 @@ import { ligarPapelDoSite, type PapelDoSite } from "../../packages/banco/src/pap
 import {
   abrirCaixa,
   cadastrarEstacao,
+  cadastrarTotem,
+  cadastrarTv,
   contaDaSessao,
   cpfFicticio,
   criarTerminal,
@@ -25,6 +27,8 @@ import {
   escolherTelaDaEstacao,
   gerarQrDaMesa,
   MESAS_DA_LOJA,
+  parearTotem,
+  parearTv,
   pedirCodigoDeEntrada,
   registrarEntrada,
   salvarCategoria,
@@ -58,6 +62,9 @@ export type Estado = {
   qr: Record<string, string>;
   clube: string[];
   bairroId: number;
+  /** Os totens e as TVs de retirada já pareados (2 totens e 1 TV por nível; o token vai no cookie do aparelho). */
+  totens: { id: number; token: string }[];
+  tvs: { token: string }[];
 };
 
 const url = urlDoBancoDeCarga();
@@ -260,6 +267,20 @@ async function principal() {
       await lojaDb.destroy();
     }
 
+    // Totens e TVs de retirada (decisões 0066 e 0077): o gerente cadastra e cada aparelho troca o código pelo token, como na
+    // instalação. Cada um de um IP fictício (o pareamento tem limite por IP); na carga todos saem pelo mesmo IP da loja.
+    const totens: Estado["totens"] = [];
+    for (let i = 1; i <= HIPOTESES.totem.totens * MAIOR_NIVEL; i++) {
+      const c = await cadastrarTotem(db, gerente, { nome: `Totem carga ${i}` });
+      const r = await parearTotem(db, { codigo: c.codigo }, { ip: `198.18.230.${i}` });
+      totens.push({ id: r.totem.id, token: r.token });
+    }
+    const tvs: Estado["tvs"] = [];
+    for (let i = 1; i <= HIPOTESES.totem.tvs * MAIOR_NIVEL; i++) {
+      const c = await cadastrarTv(db, gerente, { nome: `TV carga ${i}` });
+      tvs.push({ token: (await parearTv(db, { codigo: c.codigo }, { ip: `198.18.231.${i}` })).token });
+    }
+
     const estado: Estado = {
       preparadoEm: new Date().toISOString(),
       banco: new URL(url).pathname.slice(1),
@@ -273,10 +294,12 @@ async function principal() {
       qr,
       clube,
       bairroId,
+      totens,
+      tvs,
     };
     mkdirSync(SAIDA, { recursive: true });
     writeFileSync(join(SAIDA, "estado.json"), JSON.stringify(estado, null, 2), { mode: 0o600 });
-    console.log(`pronto: ${produtos.length + 1} produtos, ${estacoes.length} tablets, ${atendentes.length} atendentes, ${caixas.length} caixas, ${clube.length} contas do Clube.`);
+    console.log(`pronto: ${produtos.length + 1} produtos, ${estacoes.length} tablets, ${atendentes.length} atendentes, ${caixas.length} caixas, ${clube.length} contas do Clube, ${totens.length} totens, ${tvs.length} TVs.`);
   } finally {
     await db.destroy();
   }

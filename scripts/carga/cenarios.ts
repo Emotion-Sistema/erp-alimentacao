@@ -6,6 +6,8 @@
 import { MESAS_DA_LOJA } from "../../packages/dominio/src/mesas";
 import { createHash } from "node:crypto";
 import { ProvedorPixSimulado } from "../../packages/dominio/src/pix-simulador";
+import { cadastrarTotem } from "../../packages/dominio/src/totens";
+import { atorDoCargo } from "../../packages/dominio/testes/apoio";
 import { criarBanco, sql } from "../../packages/banco/src/index";
 import { ENDERECOS, HIPOTESES, SEGUNDOS, SEGUNDOS_PARA_ESCOAR, urlDoBancoDeCarga } from "./config";
 import { atendenteDeFundo, caixa, entrar, entregarQuandoPronta, esperarFechar, gerenteDeFundo, tablet, type Comanda, type Contexto } from "./equipe";
@@ -609,14 +611,181 @@ export async function disputa(ctx: Contexto): Promise<Contagem> {
 
 // ------------------------------------------------------------------------------------------- (e) totem
 
+/** O IP da loja: os totens e a TV saem todos pelo mesmo (decisão 0066, item 5). */
+const IP_DA_LOJA = "198.18.240.1";
+const COOKIE_DO_TOTEM = "__Host-erp_totem";
+const COOKIE_DA_TV = "__Host-erp_tv";
+
+type CobrancaDoTotem = { cobrancaId: number; pedidoId: number; valorCentavos: number };
+type SituacaoDoTotem = { estado: string; senha?: string };
+
 /**
- * O totem (cenário e) depende do motor "pagar antes do preparo" (PR 443, T2a). Enquanto ele não estiver na main, o app do
- * totem usa a fonte FICTÍCIA (sem banco): não há o que medir no servidor. O cenário fica pronto e desligado: só confere
- * que o app responde e registra o motivo. Quando o 443 entrar, trocar aqui pelo fluxo real (pareamento, cardápio, Pagar
- * com Pix simulado, senha do dia).
+ * Uma pessoa no totem, no ritmo da tela real (apps/totem): o cardápio (guardado 5 s na fonte), o "Combina com" de cada item
+ * que entra, a revisão, o Pagar com Pix (às vezes toque duplo, com a mesma chave), a tela do Pix perguntando a cada 2 s, o
+ * pagamento no "banco" (o aviso chega à gestão, às vezes repetido 3 vezes; ou se perde e só a conferência do worker acha) e,
+ * pago, a senha e o QR do Acompanhe. Às vezes a pessoa desiste antes de pagar (Cancelar).
  */
-export async function totem(ctx: Contexto): Promise<Contagem> {
-  const c: Contagem = { desligado: 1 };
-  void ctx;
+async function pessoaNoTotem(a: Aparelho, e: Estado, ate: () => number, c: Contagem, db: ReturnType<typeof criarBanco>, gestao: Aparelho, senhas: Set<string>): Promise<void> {
+  const produtos = comuns(e).filter((p) => p.id !== e.escasso.produtoId);
+  await a.pedir("totem GET /api/totem/cardapio", "/api/totem/cardapio");
+  const itens: { produtoId: number; quantidade: number }[] = [];
+  for (let i = 0, n = Math.random() < 0.6 ? 2 : Math.random() < 0.5 ? 1 : 3; i < n; i++) {
+    await esperar(sorteio(5_000, 15_000));
+    const p = umDe(produtos);
+    await a.pedir("totem GET /api/totem/combina/[produto]", `/api/totem/combina/${p.id}`);
+    const ja = itens.find((x) => x.produtoId === p.id);
+    if (ja) ja.quantidade++;
+    else itens.push({ produtoId: p.id, quantidade: 1 });
+  }
+  const pedido = { modo: Math.random() < 0.6 ? "aqui" : "levar", itens, ...(Math.random() < 0.5 ? { nome: "Cliente Carga" } : {}) };
+  const rev = await a.pedir<{ totalCentavos: number; podePagar: boolean }>("totem POST /api/totem/revisar", "/api/totem/revisar", { corpo: pedido });
+  if (!rev.dados?.podePagar) {
+    c.revisaoSemPagar = (c.revisaoSemPagar ?? 0) + 1;
+    return;
+  }
+  await esperar(sorteio(2_000, 6_000));
+  const corpo = { ...pedido, chave: chave("carga-totem"), totalVistoCentavos: rev.dados.totalCentavos };
+  const pag = await a.pedir<CobrancaDoTotem>("totem POST /api/totem/pagar", "/api/totem/pagar", { corpo, esperados: [200, 409] });
+  if (pag.status === 409) {
+    c.pagarRecusado = (c.pagarRecusado ?? 0) + 1;
+    return;
+  }
+  if (!pag.dados) return;
+  c.pedidosNoTotem = (c.pedidosNoTotem ?? 0) + 1;
+  const id = pag.dados.cobrancaId;
+  // Toque duplo no Pagar (a mesma chave): a mesma cobrança, nenhuma outra.
+  if (Math.random() < 0.1) {
+    const de2 = await a.pedir<CobrancaDoTotem>("totem POST /api/totem/pagar (repetido)", "/api/totem/pagar", { corpo });
+    c.pagarRepetido = (c.pagarRepetido ?? 0) + 1;
+    if (de2.dados && de2.dados.cobrancaId !== id) c.pagarRepetidoOutraCobranca = (c.pagarRepetidoOutraCobranca ?? 0) + 1;
+  }
+  const t0 = Date.now();
+  // A tela do Pix pergunta a cada 2 s; a pessoa paga no celular depois de 5 a 15 s (ou desiste).
+  const pagaEm = Date.now() + sorteio(5_000, 15_000);
+  const desiste = Math.random() < 0.05;
+  let pagou = false;
+  let situacao: SituacaoDoTotem | null = null;
+  while (Date.now() < ate()) {
+    const s = await a.pedir<SituacaoDoTotem>("totem GET /api/totem/pagamento/[id]", `/api/totem/pagamento/${id}`);
+    situacao = s.dados;
+    if (situacao && situacao.estado !== "aguardando") break;
+    if (!pagou && Date.now() >= pagaEm) {
+      if (desiste) {
+        const x = await a.pedir<SituacaoDoTotem>("totem POST /api/totem/pagamento/[id]/cancelar", `/api/totem/pagamento/${id}/cancelar`, { corpo: {} });
+        c.desistiram = (c.desistiram ?? 0) + 1;
+        situacao = x.dados;
+        break;
+      }
+      pagou = true;
+      // O "banco" paga (o mesmo simulador do ambiente, do lado do banco) e avisa a gestão, ou o aviso se perde.
+      const txid = (await sql<{ txid: string | null }>`SELECT txid FROM loja_pagamento WHERE id = ${id}`.execute(db)).rows[0]?.txid;
+      if (!txid) {
+        c.semTxid = (c.semTxid ?? 0) + 1;
+        break;
+      }
+      const { aviso } = await new ProvedorPixSimulado(db).pagar(txid);
+      if (Math.random() < 0.85) {
+        const vezes = Math.random() < 0.3 ? 3 : 1;
+        for (let i = 0; i < vezes; i++) {
+          await gestao.pedir(i ? "gestao POST /api/pix/aviso/simulador (repetido)" : "gestao POST /api/pix/aviso/simulador", "/api/pix/aviso/simulador", { corpo: aviso.corpo, cabecalhos: aviso.cabecalhos });
+        }
+        c.avisosDoBanco = (c.avisosDoBanco ?? 0) + vezes;
+      } else c.avisosPerdidos = (c.avisosPerdidos ?? 0) + 1;
+    }
+    await esperar(2_000);
+  }
+  if (situacao?.estado === "pago") {
+    c.pagos = (c.pagos ?? 0) + 1;
+    c.msAteConfirmar = (c.msAteConfirmar ?? 0) + (Date.now() - t0);
+    if (situacao.senha) {
+      if (senhas.has(situacao.senha)) c.senhaRepetida = (c.senhaRepetida ?? 0) + 1;
+      senhas.add(situacao.senha);
+    } else c.pagoSemSenha = (c.pagoSemSenha ?? 0) + 1;
+    await a.pedir("totem GET /api/totem/pagamento/[id]/acompanhe", `/api/totem/pagamento/${id}/acompanhe`);
+    // A tela final fica uns segundos e o totem volta ao descanso (relê o cardápio).
+    await esperar(sorteio(5_000, 10_000));
+  } else if (situacao?.estado && situacao.estado !== "cancelado") c[`terminou_${situacao.estado}`] = (c[`terminou_${situacao.estado}`] ?? 0) + 1;
+  else if (!situacao || situacao.estado === "aguardando") c.naoConfirmados = (c.naoConfirmados ?? 0) + 1;
+}
+
+/** Um totem: a batida a cada 30 s e, parado, o cardápio a cada 2 min; uma pessoa de cada vez. */
+async function umTotem(m: Medidas, e: Estado, token: string, porMinuto: number, fimDaChegada: () => number, ate: () => number, c: Contagem, db: ReturnType<typeof criarBanco>, gestao: Aparelho, senhas: Set<string>) {
+  const a = new Aparelho(ENDERECOS.totem, IP_DA_LOJA, m, "totem");
+  a.cookie(COOKIE_DO_TOTEM, token);
+  let ocupado = false;
+  const batida = emLaco(ate, 30_000, () => a.pedir("totem POST /api/totem/batimento", "/api/totem/batimento", { corpo: {} }));
+  const descanso = emLaco(fimDaChegada, 120_000, async () => {
+    if (!ocupado) await a.pedir("totem GET /api/totem/cardapio", "/api/totem/cardapio");
+  });
+  // Chegadas: em média `porMinuto` pessoas por minuto neste totem; quem chega com o totem ocupado espera na fila.
+  await esperar(sorteio(0, 60_000 / porMinuto));
+  while (Date.now() < fimDaChegada()) {
+    ocupado = true;
+    try {
+      await pessoaNoTotem(a, e, ate, c, db, gestao, senhas);
+    } catch (x) {
+      console.error(`totem: ${(x as Error).message}`);
+    }
+    ocupado = false;
+    // Entre uma pessoa e outra (a pessoa leva ~45 s): em média ~1 por minuto por totem na hipótese.
+    await esperar(sorteio(0, 30_000 / porMinuto));
+  }
+  await Promise.all([batida, descanso]);
+}
+
+/** A TV de retirada: lê a fila a cada 5 s (PAINEL_PERGUNTA_A_CADA_SEGUNDOS) e anota as senhas que aparecem prontas. */
+async function umaTv(m: Medidas, token: string, ate: () => number, prontas: Set<string>) {
+  const a = new Aparelho(ENDERECOS.totem, IP_DA_LOJA, m, "tv de retirada");
+  a.cookie(COOKIE_DA_TV, token);
+  await emLaco(ate, 5_000, async () => {
+    const r = await a.pedir<{ prontos?: { senha: string }[] }>("totem GET /api/painel/fila", "/api/painel/fila");
+    for (const p of r.dados?.prontos ?? []) prontas.add(p.senha);
+  });
+}
+
+/**
+ * (e) Totem: `HIPOTESES.totem.totens` totens e `tvs` TVs por nível, com os tokens do preparo; e um totem novo pareado PELA
+ * ROTA no começo (o gerente gera o código, o aparelho troca pelo token). Com `semEquipe` (CARGA_TOTEM_JUNTO), a cozinha é a
+ * do cenário que roda junto.
+ */
+export async function totem(ctx: Contexto, opcoes: { semEquipe?: boolean } = {}): Promise<Contagem> {
+  const c: Contagem = {};
+  const { estado: e, medidas: m, nivel } = ctx;
+  const fimDaChegada = Date.now() + SEGUNDOS * 1000;
+  let fim = fimDaChegada + SEGUNDOS_PARA_ESCOAR * 1000;
+  let parar = false;
+  const db = criarBanco(urlDoBancoDeCarga(), 2);
+  try {
+    const equipe = opcoes.semEquipe ? null : await montarEquipe({ ...ctx, nivel: Math.min(nivel, 2) }, () => fim, () => parar, new Map());
+    const gestao = new Aparelho(ENDERECOS.gestao, "198.18.250.2", m, "provedor pix");
+    // O pareamento pela rota (um por nível): o gerente gera o código na gestão, o aparelho manda o código. Junto com outro
+    // cenário, não: o login do gerente (o segundo fator) ao mesmo tempo que o do outro cenário daria "código já usado".
+    if (!opcoes.semEquipe) {
+      const gerente = await atorDoCargo(db, "gerente_geral");
+      const codigo = (await cadastrarTotem(db, gerente, { nome: `Totem carga rota ${nivel}x ${Date.now()}` })).codigo;
+      const novo = new Aparelho(ENDERECOS.totem, IP_DA_LOJA, m, "totem novo");
+      const p = await novo.pedir("totem POST /api/totem/parear", "/api/totem/parear", { corpo: { codigo } });
+      c.pareadosPelaRota = p.status === 200 && novo.temCookie(COOKIE_DO_TOTEM) ? 1 : 0;
+    }
+    const tokens = e.totens.slice(0, HIPOTESES.totem.totens * nivel).map((t) => t.token);
+    const porMinuto = HIPOTESES.totem.pedidosPorMinuto / HIPOTESES.totem.totens;
+    const senhas = new Set<string>();
+    const prontas = new Set<string>();
+    const tvs = e.tvs.slice(0, HIPOTESES.totem.tvs * nivel).map((t) => umaTv(m, t.token, () => fim, prontas));
+    await Promise.all(tokens.map((t) => umTotem(m, e, t, porMinuto, () => fimDaChegada, () => fim, c, db, gestao, senhas)));
+    // Escoar: a TV continua até a cozinha terminar o que é do totem (ou o tempo de escoar acabar).
+    const ate = Date.now() + SEGUNDOS_PARA_ESCOAR * 1000;
+    while (Date.now() < ate && [...senhas].some((s) => !prontas.has(s))) await esperar(2_000);
+    fim = Date.now();
+    parar = true;
+    await Promise.all(tvs);
+    if (equipe) await Promise.all(equipe.fundo);
+    c.totens = tokens.length;
+    c.tvs = tvs.length;
+    c.senhasDadas = senhas.size;
+    c.senhasProntasNaTv = [...senhas].filter((s) => prontas.has(s)).length;
+  } finally {
+    await db.destroy();
+  }
   return c;
 }

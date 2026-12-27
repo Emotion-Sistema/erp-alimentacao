@@ -26,10 +26,18 @@ const todasOk = res.cenarios.every((c) => c.verificacoes.every((v) => v.ok) && c
 const total500 = res.cenarios.reduce((s, c) => s + c.rotas.reduce((t, r) => t + Object.entries(r.situacoes).filter(([k]) => Number(k) >= 500).reduce((u, [, v]) => u + v, 0), 0), 0);
 const totalRede = res.cenarios.reduce((s, c) => s + c.rotas.reduce((t, r) => t + (r.situacoes["0"] ?? 0), 0), 0);
 const totalReq = res.cenarios.reduce((s, c) => s + c.rotas.reduce((t, r) => t + r.total, 0), 0);
+/** Um cenário sem nenhuma requisição não foi medido: nunca aparece com ✅ (item 4.1 da carga de 27/12). */
+const naoMedido = (c: ResultadoDoCenario) => c.rotas.reduce((t, r) => t + r.total, 0) === 0;
+let banco = "erp_carga_teste";
+try {
+  banco = (JSON.parse(readFileSync(join(SAIDA, "estado.json"), "utf8")) as { banco?: string }).banco ?? banco;
+} catch {
+  /* sem estado.json: fica o nome padrão */
+}
 
 l(`# Portão 3: teste de carga (${res.inicio.slice(0, 10)})`);
 l();
-l(`Rodada local, de ${res.inicio.slice(11, 16)} a ${(res.fim ?? "").slice(11, 16)} (UTC), banco próprio \`erp_carga_teste\`, dados fictícios.`);
+l(`Rodada local, de ${res.inicio.slice(11, 16)} a ${(res.fim ?? "").slice(11, 16)} (UTC), banco próprio \`${banco}\`, dados fictícios.`);
 l(`Níveis: ${res.niveis.map((x) => `${x}x`).join(", ")} da hipótese; cada cenário ${res.segundos} s de chegada + até ${res.escoar} s para escoar.`);
 l(`Máquina: ${res.maquina.cpus} CPUs, carga média antes ${res.maquina.cargaAntes.map((x) => x.toFixed(1)).join(" / ")} e depois ${(res.maquina.cargaDepois ?? []).map((x) => x.toFixed(1)).join(" / ")} (1, 5 e 15 min).`);
 l();
@@ -47,7 +55,12 @@ if (resumo.trim()) {
 }
 l("## 1. Consistência (o que mais importa)");
 l();
-l(todasOk ? "**Tudo consistente em todos os cenários e níveis.**" : "**Há falha de consistência: veja as linhas marcadas com ❌.**");
+const semMedida = res.cenarios.filter(naoMedido).map((c) => `${c.cenario} ${c.nivel}x`);
+l(todasOk ? `**Tudo consistente em todos os cenários e níveis${semMedida.length ? " medidos" : ""}.**` : "**Há falha de consistência: veja as linhas marcadas com ❌.**");
+if (semMedida.length) {
+  l();
+  l(`**Não medido** (nenhuma requisição; a conferência do banco não diz nada sobre ele): ${semMedida.join(", ")}.`);
+}
 l();
 l(`Requisições: ${totalReq}; respostas 5xx: ${total500}; erros de rede: ${totalRede}.`);
 l();
@@ -55,10 +68,10 @@ const nomesDasVerificacoes = [...new Set(res.cenarios.flatMap((c) => c.verificac
 l(`| Verificação | ${res.cenarios.map((c) => `${c.cenario} ${c.nivel}x`).join(" | ")} |`);
 l(`|---|${res.cenarios.map(() => "---").join("|")}|`);
 for (const nome of nomesDasVerificacoes) {
-  l(`| ${nome} | ${res.cenarios.map((c) => { const v = c.verificacoes.find((x) => x.nome === nome); return v ? (v.ok ? "✅" : "❌") : "-"; }).join(" | ")} |`);
+  l(`| ${nome} | ${res.cenarios.map((c) => { if (naoMedido(c)) return "não medido"; const v = c.verificacoes.find((x) => x.nome === nome); return v ? (v.ok ? "✅" : "❌") : "-"; }).join(" | ")} |`);
 }
-l(`| nenhum deadlock (40P01) no banco | ${res.cenarios.map((c) => (c.deadlocks === 0 ? "✅" : `❌ ${c.deadlocks}`)).join(" | ")} |`);
-l(`| nenhuma resposta 500 | ${res.cenarios.map((c) => { const n = c.rotas.reduce((t, r) => t + Object.entries(r.situacoes).filter(([k]) => Number(k) >= 500).reduce((u, [, v]) => u + v, 0), 0); return n === 0 ? "✅" : `❌ ${n}`; }).join(" | ")} |`);
+l(`| nenhum deadlock (40P01) no banco | ${res.cenarios.map((c) => (naoMedido(c) ? "não medido" : c.deadlocks === 0 ? "✅" : `❌ ${c.deadlocks}`)).join(" | ")} |`);
+l(`| nenhuma resposta 500 | ${res.cenarios.map((c) => { if (naoMedido(c)) return "não medido"; const n = c.rotas.reduce((t, r) => t + Object.entries(r.situacoes).filter(([k]) => Number(k) >= 500).reduce((u, [, v]) => u + v, 0), 0); return n === 0 ? "✅" : `❌ ${n}`; }).join(" | ")} |`);
 l();
 const falhas = res.cenarios.flatMap((c) => c.verificacoes.filter((v) => !v.ok).map((v) => `- ${c.cenario} ${c.nivel}x, ${v.nome}: ${v.detalhe}`));
 if (falhas.length) {
@@ -104,6 +117,7 @@ l(`- **Equipe:** ${h.equipe.tabletsCozinha} tablets, ${h.equipe.atendentes} aten
 l(`- **Loja online (noite):** ${h.loja.pedidosPorMinuto} pedidos pagos por minuto e ${h.loja.olhandoOCardapio} pessoas olhando o cardápio. ${h.loja.porque}`);
 l(`- **QR da mesa:** ${h.mesaQr.celulares} celulares ao mesmo tempo. ${h.mesaQr.porque}`);
 l(`- **Site:** ${h.site.paginasPorMinuto} páginas por minuto. ${h.site.porque}`);
+if (h.totem) l(`- **Totem:** ${h.totem.totens} totens, ${h.totem.tvs} TV de retirada, ${h.totem.pedidosPorMinuto} pedidos por minuto. ${h.totem.porque}`);
 l(`- **Disputa:** ${h.disputa.unidadesDoInsumo} unidades do insumo, ${h.disputa.tentativasPorUnidade} pedidos por unidade. ${h.disputa.porque}`);
 l();
 l("No 2x e no 5x tudo é multiplicado: chegadas, celulares, visitantes e também a equipe (tablets, atendentes e caixas), para a concorrência entre aparelhos crescer junto.");
@@ -122,11 +136,11 @@ l();
 
 l("## 4. Tempos de resposta por rota");
 l();
-for (const [cen, lista] of porCenario) {
+for (const lista of porCenario.values()) {
   l(`### ${lista[0]!.nome}`);
   l();
-  if (cen === "e") {
-    l("Desligado: o PR 443 (T2a, motor do totem) ainda não está na main e o app do totem usa a fonte fictícia, sem banco. O cenário está pronto para ligar (veja o LEIA-ME).");
+  if (lista.every(naoMedido)) {
+    l("Não medido: nenhuma requisição neste cenário.");
     l();
     continue;
   }
@@ -156,7 +170,7 @@ for (const [cen, lista] of porCenario) {
 
 l("## 5. Banco e worker");
 l();
-l("Conexões ao banco de carga (amostra a cada 1 s; `erp` = gestão + worker + o próprio teste; pool de 10 por processo do Next, fixo no código):");
+l("Conexões ao banco de carga (amostra a cada 1 s; `erp` = gestão + worker + o próprio teste; por processo do Next, a fila geral de 10 e a do envio de 4, `ERP_BANCO_CONEXOES` e `ERP_BANCO_CONEXOES_ENVIO`):");
 l();
 l("| Cenário | Papel | Máx. conexões | Máx. ativas | Média ativas | Máx. esperando trava |");
 l("|---|---|---:|---:|---:|---:|");

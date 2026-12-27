@@ -105,6 +105,22 @@ export async function conferirConsistencia(db: Banco, estado: Estado, desde: Dat
         OR EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = f.pedido_id AND r.estado = 'enviada' AND NOT EXISTS (SELECT 1 FROM pedido_rodada_entregue x WHERE x.rodada_id = r.id)))`.execute(db);
   ok("pedido fechado só com Pago e Entregue", n(fechadoSem.rows[0]?.n) === 0, `${n(fechadoSem.rows[0]?.n)} fechados sem um dos dois`);
 
+  // A senha do dia (migração 0123): todo pedido pago do totem tem a sua, nenhuma repetida no dia, e o contador do dia bate com
+  // as senhas dadas (nenhum número pulado nem dado duas vezes).
+  const senha = await sql<{ sem: number; repetidas: number; contador_diferente: number }>`
+    SELECT (SELECT count(*) FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+              WHERE o.ponto_de_venda = 'totem' AND lp.estado = 'pago' AND NOT EXISTS (SELECT 1 FROM pedido_senha s WHERE s.pedido_id = o.pedido_id))::int AS sem,
+           (SELECT count(*) FROM (SELECT 1 FROM pedido_senha GROUP BY unidade_id, dia, numero HAVING count(*) > 1) x)::int AS repetidas,
+           (SELECT count(*) FROM pedido_senha_dia c
+              WHERE c.ultima <> (SELECT count(*) FROM pedido_senha s WHERE s.unidade_id = c.unidade_id AND s.dia = c.dia)
+                 OR c.ultima <> (SELECT coalesce(max(numero), 0) FROM pedido_senha s WHERE s.unidade_id = c.unidade_id AND s.dia = c.dia))::int AS contador_diferente`.execute(db);
+  const sn = senha.rows[0]!;
+  ok(
+    "senha do dia: uma por pedido pago do totem, nenhuma repetida, contador sem buraco",
+    sn.sem === 0 && sn.repetidas === 0 && sn.contador_diferente === 0,
+    `pagos do totem sem senha ${sn.sem}; senhas repetidas ${sn.repetidas}; dias com o contador diferente das senhas ${sn.contador_diferente}`,
+  );
+
   const d = await sql<{ deadlocks: string; rollbacks: string; commits: string; temp: string }>`
     SELECT deadlocks::text, xact_rollback::text AS rollbacks, xact_commit::text AS commits, temp_files::text AS temp FROM pg_stat_database WHERE datname = current_database()`.execute(db);
   const numeros: Record<string, number> = {
