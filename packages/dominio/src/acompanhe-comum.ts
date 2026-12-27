@@ -38,6 +38,16 @@ export type AcompanhePublico = {
 };
 export const CAMPOS_DO_ACOMPANHE: readonly (keyof AcompanhePublico)[] = ["senha", "situacao", "aFrente", "previsao", "calculadoEm"];
 
+/**
+ * A ÚNICA saída de toda resposta da página (revisão do PR 627, L1): copia só os campos da lista fechada, e da previsão só o
+ * texto e o horário. Um campo a mais em qualquer situação (o cancelado, por exemplo) não sai daqui.
+ */
+export function respostaDoAcompanhe(r: AcompanhePublico): AcompanhePublico {
+  const saida = {} as Record<keyof AcompanhePublico, unknown>;
+  for (const c of CAMPOS_DO_ACOMPANHE) saida[c] = c === "previsao" ? (r.previsao ? { texto: r.previsao.texto, previstoPara: r.previsao.previstoPara } : null) : r[c];
+  return saida as AcompanhePublico;
+}
+
 /** A posição como o cliente lê (D4): nenhum à frente, "Você é o próximo"; 3 à frente, "Você é o 4º". */
 export function textoDaPosicao(aFrente: number): string {
   return aFrente <= 0 ? "Você é o próximo" : `Você é o ${aFrente + 1}º`;
@@ -47,10 +57,7 @@ export function textoDaPosicao(aFrente: number): string {
  * A resposta de "não achei" é UMA só: segredo errado, fora do formato, vencido ou de pedido que não existe (decisão 0076).
  * O texto não diz qual foi.
  */
-export const ACOMPANHE_NAO_ENCONTRADO = "Não encontramos este pedido. O link vale no dia do pedido, até 2 horas depois da entrega.";
-
-/** Depois do fim do pedido (fechado ou cancelado), o link vale mais este tempo (D8; a regra mora no banco). */
-export const ACOMPANHE_HORAS_DEPOIS_DO_FIM = 2;
+export const ACOMPANHE_NAO_ENCONTRADO = "Não encontramos este pedido. O link vale até 2 horas depois que o pedido termina, no máximo até a meia-noite.";
 
 /** De quanto em quanto tempo a página pergunta de novo: na fila ou preparando, 10 s; pronto (até ser entregue), 15 s. */
 export const ACOMPANHE_A_CADA_S = 10;

@@ -25,7 +25,7 @@ import { permiteChaveDeMentira } from "./entregas-codigo";
 import { filaDoPedidoNaCozinha, lerEtapaDoPedido, type EtapaDoPedido, type FornecedorDeCenario } from "./loja-acompanhar";
 import { lerCenario } from "./estimativa";
 import { textoDaSenha } from "./pedidos-comum";
-import type { AcompanhePublico, SituacaoDoAcompanhe } from "./acompanhe-comum";
+import { respostaDoAcompanhe, type AcompanhePublico, type SituacaoDoAcompanhe } from "./acompanhe-comum";
 
 export * from "./acompanhe-comum";
 
@@ -79,6 +79,11 @@ const SEGREDO_NO_MAXIMO = 200;
 let avisou = false;
 
 /**
+ * Chame FORA de uma transação, ou numa transação READ COMMITTED (revisão do PR 627, L7): com duas chamadas ao mesmo tempo, a
+ * segunda espera a primeira no INSERT ... ON CONFLICT e depois LÊ o sal gravado por ela. Numa transação REPEATABLE READ ou
+ * SERIALIZABLE, a leitura não veria a linha da outra (o retrato é de antes) e a chamada devolveria nulo, ou daria erro de
+ * serialização.
+ *
  * O segredo do link do pedido (o mesmo em toda chamada). Nulo: o pedido não tem senha do dia, o link já venceu (D8) ou o
  * servidor está sem a chave. Quem chama (a gestão no comprovante, o totem na tela final: PRs 8 e 9) já conferiu quem pede.
  * Não mexe em nada do pedido: só grava o sal e o resumo na primeira vez.
@@ -124,7 +129,7 @@ function situacaoDaEtapa(etapa: EtapaDoPedido): SituacaoDoAcompanhe {
 export async function acompanhePublico(
   db: Banco,
   segredo: unknown,
-  opcoes: { cenario?: FornecedorDeCenario; agora?: Date } = {},
+  opcoes: { cenario?: FornecedorDeCenario; agora?: Date; aoAchar?: () => Promise<void> } = {},
 ): Promise<AcompanhePublico | null> {
   const texto = typeof segredo === "string" ? segredo.slice(0, SEGREDO_NO_MAXIMO) : "";
   const resumo = resumoDoAcompanhe(texto);
@@ -133,9 +138,12 @@ export async function acompanhePublico(
       SELECT * FROM ${opcoes.agora ? sql`acompanhe_do_link_em(${resumo}, ${opcoes.agora}::timestamptz)` : sql`acompanhe_do_link(${resumo})`}`.execute(db)
   ).rows[0];
   if (!o) return null;
+  // Achou o pedido: o limite por segredo conta só aqui (revisão do PR 627, L4: um segredo inventado não cria contador), antes
+  // da conta da fila (a parte pesada).
+  await opcoes.aoAchar?.();
   // O número da senha do dia (a coluna não se chama "senha": nenhuma função da loja devolve algo com esse nome).
   const senha = textoDaSenha(o.numero);
-  if (o.fim === "cancelado") return { senha, situacao: "cancelado", aFrente: null, previsao: null, calculadoEm: new Date().toISOString() };
+  if (o.fim === "cancelado") return respostaDoAcompanhe({ senha, situacao: "cancelado", aFrente: null, previsao: null, calculadoEm: new Date().toISOString() });
 
   const cenario = opcoes.cenario ?? ((u: number) => lerCenario(db, u));
   // Balcão, totem e app para retirar: o cliente busca o pedido (a linha de etapas da retirada).
@@ -155,5 +163,5 @@ export async function acompanhePublico(
       if (situacao === "na_fila") aFrente = f.pedidosAFrente;
     }
   }
-  return { senha, situacao, aFrente, previsao, calculadoEm: agora.toISOString() };
+  return respostaDoAcompanhe({ senha, situacao, aFrente, previsao, calculadoEm: agora.toISOString() });
 }

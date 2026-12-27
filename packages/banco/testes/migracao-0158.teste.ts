@@ -6,6 +6,7 @@
  * pedidos de verdade está em packages/dominio/testes/acompanhe.teste.ts. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
+import pg from "pg";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
@@ -79,6 +80,34 @@ describe("migração 0158: o Acompanhe público sem conta", () => {
     await expect(q("DELETE FROM pedido_acompanhe WHERE pedido_id = $1", [p])).rejects.toThrow(/não pode ser alterado/);
     await expect(q("TRUNCATE pedido_acompanhe")).rejects.toThrow();
     await semGatilhos("DELETE FROM pedido_acompanhe");
+  });
+
+  it("com uma venda parada em pedido, a ida desiste em 5 segundos e volta inteira (lock timeout); depois dela, entra; a volta também desiste", { timeout: 60_000 }, async () => {
+    expect(await reverterUltima(URL, calado)).toBe("0158");
+    expect(await tabela()).toEqual([]);
+    const p = await pedidoComSenha("2026-06-10T12:00:00-03:00", 5);
+    const outra = new pg.Client({ connectionString: URL });
+    await outra.connect();
+    try {
+      // A venda parada: uma transação aberta que abriu um pedido (a chave estrangeira nova pede a vez na tabela pedido).
+      await outra.query("BEGIN");
+      await outra.query("INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por) SELECT unidade_id, 'balcao', 'Cliente', 'loja', aberto_por FROM pedido WHERE id = $1", [p]);
+      const antes = Date.now();
+      await expect(ida()).rejects.toThrow(/lock timeout/);
+      expect(Date.now() - antes).toBeLessThan(30_000);
+      expect(await tabela()).toEqual([]);
+      await outra.query("COMMIT");
+      await ida();
+      expect(await tabela()).toEqual(["pedido_acompanhe"]);
+      // A volta, com outra venda parada: também desiste e não tira nada.
+      await outra.query("BEGIN");
+      await outra.query("INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por) SELECT unidade_id, 'balcao', 'Cliente', 'loja', aberto_por FROM pedido WHERE id = $1", [p]);
+      await expect(reverterUltima(URL, calado)).rejects.toThrow(/lock timeout/);
+      expect(await tabela()).toEqual(["pedido_acompanhe"]);
+      await outra.query("ROLLBACK");
+    } finally {
+      await outra.end();
+    }
   });
 
   it("a validade (D8): até a meia-noite do dia da senha no fuso da unidade; até 2 h depois do fim; sem senha, nunca", async () => {

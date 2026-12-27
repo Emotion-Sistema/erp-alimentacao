@@ -38,7 +38,8 @@ process.env.ERP_CHAVE_SEGREDOS ||= CHAVE_DE_TESTE;
 // testes que gravam pelo domínio (o Saí feito por loja-acompanhar-dados.ts cria o código com ela).
 process.env.ERP_CHAVE_ENTREGA ||= Buffer.alloc(32, 4).toString("base64");
 // O link do "Acompanhe" (decisão 0076): a chave própria, de mentira, a MESMA na gestão (que dá o link) e nos programas de dados
-// que dão o link pelo domínio. A loja não a recebe (ela só confere o resumo do segredo).
+// que dão o link pelo domínio (eles herdam este ambiente). Os servidores também herdariam (o Playwright soma o process.env ao
+// `env` de cada um): por isso a loja recebe a variável VAZIA abaixo, como no servidor, onde ela não a tem (só confere o resumo).
 process.env.ERP_CHAVE_ACOMPANHE ||= Buffer.alloc(32, 6).toString("base64");
 // Avisos no celular (E28 parte 3, decisão 0071): um par de chaves do Web Push gerado NA HORA, a cada rodada (nunca o de um
 // servidor). Fica no ambiente do processo: os testes (outro processo, que herda o ambiente) usam o mesmo par. A loja recebe só
@@ -143,6 +144,8 @@ export default defineConfig({
         ERP_CHAVE_CLUBE: Buffer.alloc(32, 8).toString("base64"),
         // O código da entrega (E29 parte 2): a mesma chave de mentira da gestão (a loja mostra o código; a gestão confere).
         ERP_CHAVE_ENTREGA: process.env.ERP_CHAVE_ENTREGA!,
+        // O "Acompanhe" (decisão 0076): a loja NÃO tem a chave do link (só confere o resumo); vazia por cima da herdada.
+        ERP_CHAVE_ACOMPANHE: "",
         ERP_CEP_PROVEDOR: "simulador",
         // Como no servidor (atrás do Caddy): a loja usa o IP do cabeçalho. Em produção, sem IP, o "Pagar" fica
         // indisponível (decisão 0057); os testes que pagam mandam um IP fictício.

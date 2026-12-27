@@ -46,6 +46,8 @@ import {
   textoDaPosicao,
   tocarItens,
   verPedidoOnline,
+  respostaDoAcompanhe,
+  type AcompanhePublico,
   type Ator,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
@@ -119,7 +121,8 @@ const darSenha = (pedidoId: number) =>
 
 /** Um pedido de balcão enviado à cozinha (com observação e nome, que nunca podem aparecer), com ou sem a senha do dia. */
 async function balcao(o: { senha?: boolean; produtoId?: number } = {}): Promise<number> {
-  const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao", nome: NOME_DO_CLIENTE })).pedidoId;
+  // Com o nome marcado para a TV (0156): mesmo assim, o nome nunca sai no Acompanhe.
+  const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao", nome: NOME_DO_CLIENTE, nomeNaTv: true })).pedidoId;
   criados.push(pedidoId);
   const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: o.produtoId ?? cafe, quantidade: 1, observacao: OBSERVACAO });
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
@@ -133,7 +136,18 @@ const ticketItens = async (pedidoId: number) =>
   ).rows.map((x) => x.id);
 const tocar = async (pedidoId: number, para: "fila" | "preparo" | "pronto") => tocarItens(db, cozinha.token, { ticketItemIds: await ticketItens(pedidoId), para });
 /** O "Acompanhe" como a loja lê (papel erp_loja). */
-const ver = (segredo: string) => acompanhePublico(loja, segredo);
+/**
+ * Toda resposta, em TODA situação (na fila, preparando, pronto, entregue, cancelado), só com a lista fechada de campos e a
+ * previsão só com o texto e o horário (revisão do PR 627, L1): conferido a cada leitura deste arquivo.
+ */
+function soOsCampos<T extends AcompanhePublico | null>(r: T): T {
+  if (r) {
+    expect(Object.keys(r).sort(), `campos na situação ${r.situacao}`).toEqual([...CAMPOS_DO_ACOMPANHE].sort());
+    if (r.previsao) expect(Object.keys(r.previsao).sort()).toEqual(["previstoPara", "texto"]);
+  }
+  return r;
+}
+const ver = async (segredo: string) => soOsCampos(await acompanhePublico(loja, segredo));
 const senhaDe = async (pedidoId: number) => textoDaSenha((await sql<{ n: number }>`SELECT numero AS n FROM pedido_senha WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n);
 const efeitos = async (pedidoId: number) =>
   (
@@ -280,7 +294,7 @@ async function pedidoEm(u: number, em: string): Promise<{ pedidoId: number; segr
   return { pedidoId: p, segredo };
 }
 /** Pelo dono do banco, num instante escolhido (a regra com o instante não é de nenhum papel). */
-const verEm = (segredo: string, quando: string) => acompanhePublico(db, segredo, { agora: new Date(quando) });
+const verEm = async (segredo: string, quando: string) => soOsCampos(await acompanhePublico(db, segredo, { agora: new Date(quando) }));
 
 describe("o vencimento (D8): 2 h depois do fim e no máximo até o fim do dia da senha", () => {
   it("fim do pedido: vale até 2 h depois; depois, o mesmo nulo do link errado", async () => {
@@ -304,7 +318,7 @@ describe("o vencimento (D8): 2 h depois do fim e no máximo até o fim do dia da
     // O fuso da sessão não conta.
     await db.transaction().execute(async (trx) => {
       await sql`SET LOCAL TIME ZONE 'Asia/Tokyo'`.execute(trx);
-      expect(await acompanhePublico(trx, segredo, { agora: new Date("2026-06-10T23:30:00-03:00") })).not.toBeNull();
+      expect(soOsCampos(await acompanhePublico(trx, segredo, { agora: new Date("2026-06-10T23:30:00-03:00") }))).not.toBeNull();
       expect(await acompanhePublico(trx, segredo, { agora: new Date("2026-06-11T00:00:01-03:00") })).toBeNull();
     });
     // Fim às 23h: as 2 h passariam da meia-noite, mas o dia acabou antes.
@@ -322,6 +336,14 @@ describe("o vencimento (D8): 2 h depois do fim e no máximo até o fim do dia da
     for (const errado of [vencido.segredo, randomBytes(32).toString("base64url"), segredoCerto.slice(0, -2) + "zz", "curto", "", "x".repeat(500), "%00", null, 42, { a: 1 }])
       expect(await acompanhePublico(loja, errado)).toBeNull();
     expect(await ver(segredoCerto)).not.toBeNull();
+  });
+});
+
+describe("a saída única da resposta", () => {
+  it("respostaDoAcompanhe copia só a lista fechada (um campo a mais, em qualquer situação, não sai)", () => {
+    const comSobra = { senha: "007", situacao: "cancelado", aFrente: null, previsao: { texto: "em 10 min", previstoPara: "2026-06-10T15:00:00.000Z", pedidoId: 9 }, calculadoEm: "2026-06-10T14:50:00.000Z", nome: "Fulano", pedidoId: 9 };
+    const r = respostaDoAcompanhe(comSobra as unknown as AcompanhePublico);
+    expect(r).toEqual({ senha: "007", situacao: "cancelado", aFrente: null, previsao: { texto: "em 10 min", previstoPara: "2026-06-10T15:00:00.000Z" }, calculadoEm: "2026-06-10T14:50:00.000Z" });
   });
 });
 

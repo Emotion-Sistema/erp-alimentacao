@@ -96,7 +96,7 @@ test("link errado: 'Pedido não encontrado', sem revelar nada, e a página não 
   const errado = "A".repeat(43);
   await page.goto(`${URL_LOJA}/acompanhe/${errado}`);
   await expect(page.getByRole("heading", { name: "Pedido não encontrado" })).toBeVisible();
-  await expect(page.getByTestId("acompanhe-nao-encontrado")).toHaveText(/vale no dia do pedido, até 2 horas depois da entrega/);
+  await expect(page.getByTestId("acompanhe-nao-encontrado")).toHaveText(/até 2 horas depois que o pedido termina, no máximo até a meia-noite/);
   const depois = feitas.length;
   expect(depois).toBeGreaterThan(0);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));

@@ -61,12 +61,15 @@ afterAll(async () => {
 
 /** Um pedido de balcão na cozinha, com a senha pelo miolo (o gatilho do balcão é o PR 1, 0155), e o link do Acompanhe. */
 async function linkNovo(): Promise<string> {
+  return (await pedidoComLink()).segredo;
+}
+async function pedidoComLink(): Promise<{ pedidoId: number; segredo: string }> {
   const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao", nome: NOME })).pedidoId;
   criados.push(pedidoId);
   const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 });
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
   await sql`SELECT pedido_senha_dar(${pedidoId}, (SELECT enviada_em FROM pedido_rodada WHERE id = ${rodadaId}))`.execute(db);
-  return (await linkDoAcompanhe(db, pedidoId))!;
+  return { pedidoId, segredo: (await linkDoAcompanhe(db, pedidoId))! };
 }
 /** Um link de um pedido de outro dia (vencido), gravado direto pelo dono do banco (o de verdade nem nasce vencido). */
 async function linkVencido(): Promise<string> {
@@ -109,7 +112,7 @@ async function comLimites<T>(l: Partial<(typeof api.LIMITES)["acompanhe"]>, fn: 
 
 describe("o Acompanhe público pela API (decisão 0076)", () => {
   it("o certo: 200, sem cache, fora da busca, só a lista fechada; errado, fora do formato, vencido e inexistente: a MESMA resposta", async () => {
-    const certo = await linkNovo();
+    const { segredo: certo } = await pedidoComLink();
     const r = await ver(certo);
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
@@ -118,6 +121,12 @@ describe("o Acompanhe público pela API (decisão 0076)", () => {
     expect(Object.keys(j).sort()).toEqual([...CAMPOS_DO_ACOMPANHE].sort());
     expect(j).toMatchObject({ situacao: "na_fila", senha: expect.stringMatching(/^\d{3,}$/) });
     expect(JSON.stringify(j)).not.toContain(NOME);
+    // Cancelado (outro pedido): a mesma lista fechada (revisão do PR 627, L1: toda situação).
+    const cancelado = await pedidoComLink();
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${cancelado.pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+    const jc = (await (await ver(cancelado.segredo)).json()) as Record<string, unknown>;
+    expect(Object.keys(jc).sort()).toEqual([...CAMPOS_DO_ACOMPANHE].sort());
+    expect(jc).toMatchObject({ situacao: "cancelado", aFrente: null, previsao: null });
 
     const vencido = await linkVencido();
     const respostas: { status: number; corpo: string; cabecalhos: string }[] = [];
@@ -161,6 +170,32 @@ describe("o Acompanhe público pela API (decisão 0076)", () => {
           // Barrado, nem o segredo certo passa por este IP neste minuto; de outro IP, sim.
           expect((await ver(certo, ip)).status).toBe(429);
           expect((await ver(certo, ipNovo())).status).toBe(200);
+        }),
+      ),
+    );
+  });
+
+  it("o limite por segredo só conta o pedido achado: segredo inventado não cria contador; o certo, sim", async () => {
+    const contadores = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave LIKE 'loja:acompanhe:link:%'`.execute(db)).rows[0]!.n;
+    const certo = await linkNovo();
+    await naMesmaJanela(db, ["minuto"], async () => {
+      const antes = await contadores();
+      for (let i = 0; i < 5; i++) expect((await ver(randomBytes(32).toString("base64url"))).status).toBe(404);
+      expect(await contadores()).toBe(antes);
+      expect((await ver(certo)).status).toBe(200);
+      expect(await contadores()).toBe(antes + 1);
+    });
+  });
+
+  it("limite por IP pela faixa larga do IPv6 (/56): duas faixas /64 da mesma casa contam juntas; outra /56, não", async () => {
+    const r = randomBytes(2).toString("hex");
+    await naMesmaJanela(db, ["minuto"], () =>
+      atrasDoProxy(() =>
+        comLimites({ ip: 2 }, async () => {
+          const s1: number[] = [];
+          for (const ip of [`2001:db8:${r}:1101::1`, `2001:db8:${r}:11ff::2`, `2001:db8:${r}:1150::3`]) s1.push((await ver(randomBytes(32).toString("base64url"), ip)).status);
+          expect(s1).toEqual([404, 404, 429]);
+          expect((await ver(randomBytes(32).toString("base64url"), `2001:db8:${r}:2201::1`)).status).toBe(404);
         }),
       ),
     );
