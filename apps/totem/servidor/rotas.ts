@@ -120,7 +120,16 @@ function limitar(rota: Rota, chave: string) {
   if (!l.porChave.permitir(chave) || !l.todos.permitir("todos")) throw new ErroDeRegra("bloqueado", "Muitos toques seguidos. Espere um minuto e tente de novo.");
 }
 
-function banco(): Banco {
+/**
+ * O limite de quem chama SEM o cookie do totem, por IP, somando todas as rotas do aparelho (`LIMITES.semTotem`), antes do banco
+ * e da auditoria. As rotas dos arquivos próprios (rotas-<assunto>.ts) usam este mesmo, para um estranho não ganhar outra cota.
+ */
+export function limitarSemTotem(req: Request): void {
+  limitar("semTotem", `ip:${ipDe(req) ?? "desconhecido"}`);
+}
+
+/** O banco do totem (o mesmo que os testes trocam com `usarBanco`); as rotas dos arquivos próprios também usam este. */
+export function banco(): Banco {
   const db = obterBanco();
   if (!db) throw new ErroDeRegra("conflito", FORA_DO_AR);
   return db;
@@ -163,7 +172,7 @@ async function doTotem(req: Request, db: Banco, rota: Rota): Promise<TotemNoServ
   const token = tokenDoTotem(req);
   // Sem cookie não é totem: conta por IP antes de tocar no banco. Com cookie, não: os totens saem pelo mesmo IP da loja (e do
   // wi-fi dos clientes), e um estranho ali não pode travar o totem de verdade.
-  if (!token) limitar("semTotem", `ip:${ipDe(req) ?? "desconhecido"}`);
+  if (!token) limitarSemTotem(req);
   const totem = await exigirTotem(db, token, { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) });
   limitar(rota, `totem:${totem.id}`);
   return { ...totem, tokenResumo: hashToken(token!) };

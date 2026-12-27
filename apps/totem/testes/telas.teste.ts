@@ -26,6 +26,14 @@ describe("dinheiro na tela do totem", () => {
  * (`app/api/painel`, decisão 0077), e cada uma vai para `servidor/rotas.ts`, onde toda função do totem (menos o pareamento)
  * começa por exigirTotem, e a da fila da TV, por exigirTv.
  */
+/**
+ * As rotas em arquivo próprio (`servidor/rotas-<assunto>.ts`), lista FECHADA: arquivo novo sem entrada deixa o teste vermelho.
+ * `rotas`: exatamente as funções que recebem o Request; `porta`: a chamada que confere o aparelho e o limite por totem.
+ */
+const ROTAS_PROPRIAS: Record<string, { rotas: string[]; porta: string }> = {
+  // A última cobrança do totem (lista "Para o T3a, da faxina", item 1; H270): só lê.
+  "rotas-ultima-cobranca.ts": { rotas: ["ultimaCobranca"], porta: "doTotemDaUltima(" },
+};
 describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", () => {
   const arquivos = (pasta: string): string[] =>
     readdirSync(pasta, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? arquivos(join(pasta, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [join(pasta, e.name)] : []));
@@ -38,7 +46,30 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
     expect(rotas.length).toBeGreaterThan(0);
     for (const r of rotas) {
       expect(r, r).toMatch(/[/\\]app[/\\]api[/\\](totem|painel)[/\\].*route\.ts$/);
-      expect(readFileSync(r, "utf8"), r).toMatch(/from "(\.\.\/)+servidor\/rotas"/);
+      const importados = [...readFileSync(r, "utf8").matchAll(/from "(?:\.\.\/)+servidor\/([\w-]+)"/g)].map((m) => `${m[1]}.ts`);
+      expect(importados.length, r).toBeGreaterThan(0);
+      for (const f of importados) expect(["rotas.ts", ...Object.keys(ROTAS_PROPRIAS)], `${r} importa servidor/${f}`).toContain(f);
+    }
+  });
+  it("as rotas dos arquivos próprios (lista fechada): o limite de quem não é totem, a porta antes do banco e o limite por totem", () => {
+    const noServidor = readdirSync(join(APP, "servidor")).filter((f) => /^rotas-.*\.ts$/.test(f));
+    expect(noServidor.sort()).toEqual(Object.keys(ROTAS_PROPRIAS).sort());
+    for (const [arquivo, { rotas: lista, porta }] of Object.entries(ROTAS_PROPRIAS)) {
+      const fonte = readFileSync(join(APP, "servidor", arquivo), "utf8");
+      const recebemRequest = [...fonte.matchAll(/export (?:async )?function (\w+)\(req: Request[^)]*\): (?:Promise<)?Response\b/g)].map((m) => m[1]);
+      expect(recebemRequest.sort(), arquivo).toEqual([...lista].sort());
+      // A porta do arquivo: sem cookie, o limite comum de quem não é totem (antes do banco); depois exigirTotem e o limite por totem.
+      const corpoDaPorta = new RegExp(`async function ${porta.slice(0, -1)}\\([^]*?\\n\\}`).exec(fonte)![0];
+      expect(corpoDaPorta.indexOf("limitarSemTotem("), arquivo).toBeGreaterThan(-1);
+      expect(corpoDaPorta.indexOf("limitarSemTotem("), arquivo).toBeLessThan(corpoDaPorta.indexOf("exigirTotem("));
+      expect(corpoDaPorta, arquivo).toMatch(/exigirTotem\([^]*permitir\(/);
+      const funcoes = new Map([...fonte.matchAll(/export async function (\w+)\(req: Request[^)]*\): Promise<Response> \{([^]*?)\n\}/g)].map((m) => [m[1]!, m[2]!]));
+      for (const nome of lista) {
+        const corpo = funcoes.get(nome)!;
+        const i = corpo.indexOf(porta);
+        expect(i, `${arquivo}: ${nome} sem a porta ${porta}`).toBeGreaterThan(-1);
+        expect(corpo.slice(0, i), `${arquivo}: ${nome}`).not.toMatch(/corpoJson|\.execute\(|sql`|NoTotem\(|DoTotem\(/);
+      }
     }
   });
   it("toda rota do servidor do totem, menos o pareamento, começa por exigirTotem (doTotem)", () => {

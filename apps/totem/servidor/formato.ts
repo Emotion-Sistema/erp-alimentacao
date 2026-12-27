@@ -15,6 +15,7 @@ import type {
   SituacaoDaConfirmacaoNoTotem,
   SituacaoDaContaNoTotem,
   SituacaoNoTotem,
+  UltimaCobrancaDoTotem,
 } from "@erp/dominio";
 
 export type { EscolhasDoCardapio, ItemDoCardapioDoTotem, PrevisaoNoTotem } from "@erp/dominio";
@@ -37,6 +38,11 @@ export type PagamentoNaResposta = SituacaoNoTotem & Partial<ComQr> & ComHora;
 /** O cancelar responde a situação, sem a hora. */
 export type CancelamentoNaResposta = SituacaoNoTotem;
 export type ProcuraNaResposta = { cobrancaId: number | null };
+/**
+ * A última cobrança deste totem (rotas-ultima-cobranca.ts, H270): o aparelho abriu sem nada guardado. Só o número, comer aqui ou
+ * levar e o vencimento do Pix (hora do servidor); nada da pessoa nem o valor.
+ */
+export type UltimaCobrancaNaResposta = UltimaCobrancaDoTotem & ComHora;
 /** O código do QR não volta: vai só dentro do endereço e da imagem (H70). */
 export type QrDaContaNaResposta = Pick<QrDaContaGerado, "codigoId" | "expiraEm" | "agora"> & { endereco: string } & ComQr;
 export type ContaNaResposta = SituacaoDaContaNoTotem;

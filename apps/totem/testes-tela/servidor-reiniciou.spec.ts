@@ -3,7 +3,9 @@ import { ServidorImitado } from "./servidor-imitado";
 
 /** O totem reinicia (ou a página recarrega) com o Pix aberto: quem pagou ainda vê a senha (defeito 11 da faxina). */
 const descanso = (page: Page) => page.getByRole("button", { name: "Toque para começar o seu pedido" });
-const guardado = (page: Page) => page.evaluate(() => ({ ...localStorage }));
+/** O que o aparelho guardou da cobrança (sem a marca de que o armazenamento já foi usado, H272). */
+const guardado = (page: Page) =>
+  page.evaluate(() => Object.fromEntries(Object.entries({ ...localStorage }).filter(([k]) => k !== "erp_totem_aparelho")));
 
 test("reiniciou com o Pix aberto: volta ao mesmo Pix; paga, aparece a senha; e o aparelho esquece", async ({ page }) => {
   const s = new ServidorImitado(page);

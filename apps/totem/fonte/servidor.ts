@@ -29,6 +29,7 @@ import type {
   QrDaContaNaResposta,
   RevisaoNaResposta,
   SituacaoDaConfirmacaoNaResposta,
+  UltimaCobrancaNaResposta,
 } from "../servidor/formato";
 import { ehCategoriaDeSobremesa } from "./sugestoes";
 import type {
@@ -240,6 +241,24 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   let avisarNaPorta: Guardada | null = null;
   /** A tentativa cujo "Pagar" ainda não teve resposta (a chave dela é `naTela.pagando`). */
   let semResposta: Tentativa | null = null;
+  /**
+   * O aparelho abriu com o armazenamento novo ou apagado (o modo quiosque pode apagar ao reiniciar; H270, H272): até o servidor
+   * responder qual é a última cobrança deste totem, ela pode estar aberta (ou paga, com a senha por mostrar). Enquanto isso o
+   * "Pagar" não gera outra, e a retomada pergunta de novo.
+   */
+  let perguntarAUltima = naTela.apagada && naTela.atual === null && naTela.pagando === null;
+  /** Pergunta uma vez; achada, ela fica guardada como a que estava na tela, e o resto segue o caminho de sempre. */
+  async function acharAUltima(): Promise<void> {
+    if (!perguntarAUltima) return;
+    const u = await chamar<UltimaCobrancaNaResposta>("ultima");
+    // Resposta fora do formato: como sem resposta (não dá para dizer que não há cobrança aberta).
+    const valida = u.cobrancaId === null || (Number.isInteger(u.cobrancaId) && u.cobrancaId > 0 && (u.modo === "aqui" || u.modo === "levar"));
+    if (!valida) throw NADA_SEI();
+    perguntarAUltima = false;
+    if (u.cobrancaId === null || naTela.atual !== null || naTela.pagando !== null) return;
+    const venceEm = typeof u.venceEm === "string" && Number.isFinite(Date.parse(u.venceEm)) ? u.venceEm : null;
+    naTela.guardar({ cobrancaId: String(u.cobrancaId), modo: u.modo!, venceEm });
+  }
   function anotar(cobrancaId: string, s: CancelamentoNaResposta) {
     if (naTela.atual?.cobrancaId === cobrancaId && (s.estado === "vencido" || s.estado === "cancelado")) naTela.guardar(null);
     const t = porCobranca.get(cobrancaId);
@@ -303,6 +322,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 
   /** Aplica a regra de porta-do-pagar.ts: volta só quando este pedido pode gerar o Pix dele; senão, erro com o que mostrar. */
   async function passarPelaPorta(t: Tentativa): Promise<void> {
+    await acharAUltima();
     await acertarSemResposta(t.chave);
     for (let jaTentouCancelar = false; ; ) {
       const { situacao, antiga, s, g } = await verGuardada();
@@ -533,13 +553,14 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       naTela.guardarPagando(null);
     },
 
-    pendente: () => (naTela.atual !== null && naTela.atual !== avisarNaPorta) || naTela.pagando !== null,
+    pendente: () => perguntarAUltima || (naTela.atual !== null && naTela.atual !== avisarNaPorta) || naTela.pagando !== null,
 
     fimVisto() {
       naTela.guardar(null);
     },
 
     async retomar({ soNaTela = false } = {}): Promise<Retomada | null> {
+      await acharAUltima();
       if (!soNaTela) await acertarSemResposta();
       const { situacao, antiga, s, g } = await verGuardada({ comQr: true });
       if (situacao === "sem_resposta") throw NADA_SEI();

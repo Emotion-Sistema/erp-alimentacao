@@ -61,6 +61,12 @@ export function fimAntigo(g: Pick<Guardada, "venceEm">, s: { agora?: string; pag
 export type Gaveta = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const NOME = "erp_totem_cobranca";
 const NOME_DA_CHAVE = "erp_totem_pagando";
+/**
+ * A marca de que este armazenamento já foi usado pelo totem (H272). Sem ela, o armazenamento é novo ou foi apagado (o modo
+ * quiosque pode apagar ao reiniciar): a fonte pergunta ao servidor pela última cobrança do totem. Com ela, o que está guardado
+ * vale (inclusive "nada": a senha já foi vista e esquecida, e não volta).
+ */
+const NOME_DA_MARCA = "erp_totem_aparelho";
 
 /** O armazenamento do navegador do totem (nulo fora dele, ou bloqueado). */
 export function gavetaDoNavegador(): Gaveta | null {
@@ -75,12 +81,21 @@ export function gavetaDoNavegador(): Gaveta | null {
 export function criarGaveta(gaveta: Gaveta | null) {
   let atual: Guardada | null = ler();
   let pagando: string | null = lerChave();
+  const apagada = !temMarca();
+  if (apagada) gravar(NOME_DA_MARCA, "1");
   function gravar(nome: string, valor: string | null) {
     try {
       if (valor) gaveta?.setItem(nome, valor);
       else gaveta?.removeItem(nome);
     } catch {
       // Sem armazenamento: vale a memória.
+    }
+  }
+  function temMarca(): boolean {
+    try {
+      return gaveta?.getItem(NOME_DA_MARCA) === "1";
+    } catch {
+      return false;
     }
   }
   function lerChave(): string | null {
@@ -102,6 +117,8 @@ export function criarGaveta(gaveta: Gaveta | null) {
     }
   }
   return {
+    /** O armazenamento abriu novo ou apagado (sem a marca; sem armazenamento, sempre): vale perguntar ao servidor (H272). */
+    apagada,
     get atual() {
       return atual;
     },

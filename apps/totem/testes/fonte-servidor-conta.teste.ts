@@ -15,7 +15,8 @@ function fonteCom(respostas: Record<string, unknown>) {
     buscar: async (url, init) => {
       const caminho = String(url).replace("/api/totem/", "");
       chamadas.push({ caminho, metodo: init?.method ?? "GET", corpo: init?.body ? JSON.parse(String(init.body)) : undefined });
-      const r = respostas[caminho.split("?")[0]!];
+      // A última cobrança do totem (H270): a fonte nova pergunta antes do Pagar; aqui, nenhuma.
+      const r = { ultima: { cobrancaId: null, modo: null, venceEm: null, agora: "2026-12-26T12:00:00.000Z" }, ...respostas }[caminho.split("?")[0]!];
       return new Response(JSON.stringify(r ?? { erro: "nao_encontrado", mensagem: "?" }), { status: r ? 200 : 404 });
     },
   });
