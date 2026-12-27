@@ -1,0 +1,59 @@
+/*
+ * A tela de parear a TV (decisão 0077, PR 5a): a TV deitada (1920 x 1080), vista de longe por quem está com o controle ou o
+ * teclado. Duas colunas (a marca à esquerda, o formulário à direita), letra grande e o campo do código bem largo; nada rola.
+ * O resto (cores, campo e botão) é o mesmo da tela de parear o totem (`.parear` em totem.css).
+ */
+.parear.parear--tv {
+  height: 100vh;
+  overflow: hidden;
+  flex-direction: row;
+  gap: 96px;
+  padding: 48px 96px;
+  font-size: 30px;
+}
+.parear--tv .parear__logo {
+  width: min(520px, 32vw);
+  flex: none;
+}
+.parear--tv .parear__form {
+  width: min(900px, 52vw);
+  gap: 28px;
+}
+.parear--tv .titulo {
+  margin: 0;
+  font-size: 64px;
+  line-height: 1.1;
+}
+.parear--tv .parear__form > p {
+  margin: 0;
+  line-height: 1.4;
+}
+.parear--tv .parear__campo input {
+  font-size: 56px;
+  padding: 20px 24px;
+}
+.parear--tv .parear__ok {
+  font-size: 48px;
+  max-width: 900px;
+}
+/* Numa tela estreita (um celular de quem testa), volta a uma coluna. */
+@media (max-width: 1100px) {
+  .parear.parear--tv {
+    flex-direction: column;
+    gap: 32px;
+    padding: 32px 24px;
+    height: auto;
+    min-height: 100vh;
+    overflow: auto;
+    font-size: 22px;
+  }
+  .parear--tv .parear__form {
+    width: 100%;
+  }
+  .parear--tv .titulo {
+    font-size: 40px;
+  }
+  .parear--tv .parear__campo input {
+    font-size: 2rem;
+  }
+}

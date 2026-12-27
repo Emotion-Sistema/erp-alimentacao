@@ -34,10 +34,11 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
       ["loja-online", "delivery.configurar"],
       ["motoboys", "motoboys.regra_pagamento"],
       ["totens", "totens.gerenciar"],
+      ["tvs", "tvs.gerenciar"],
       ["aparelhos", "aparelhos.gerenciar"],
       ["fiscal", "fiscal.configurar"],
     ]);
-    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["aparelhos.gerenciar", "cadastros.ver", "caixa.configurar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "motoboys.regra_pagamento", "site.precos", "totens.gerenciar"]);
+    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["aparelhos.gerenciar", "cadastros.ver", "caixa.configurar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "motoboys.regra_pagamento", "site.precos", "totens.gerenciar", "tvs.gerenciar"]);
   });
 
   it("cada cargo vê só as telas que já abria; seção sem tela some", () => {
@@ -48,13 +49,17 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     }
     // Escrito à mão (matriz de permissoes.ts, decisões 0011 e 0041).
     expect(secoesDoCargo("gerente").map((s) => s.codigo)).toEqual(["caixa", "loja", "cozinha", "cardapio", "loja-online"]);
-    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "aparelhos", "fiscal"]);
+    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "aparelhos", "fiscal"]);
     // Os aparelhos liberados (decisão 0075, H2): sócios, administrador e programador; o gerente (não sócio), não.
     expect(telasDo("administrador")).toContain("aparelhos");
     expect(telasDo("gerente")).not.toContain("aparelhos");
     // Os totens (decisão 0066, H35): sócios, administrador e programador; o gerente (não sócio), não.
     expect(telasDo("administrador")).toContain("totens");
     expect(telasDo("gerente")).not.toContain("totens");
+    // As TVs de senhas (decisão 0077, H1): os mesmos do totem; o gerente (não sócio), o supervisor e o caixa, não.
+    expect(telasDo("administrador")).toContain("tvs");
+    expect(telasDo("gerente")).not.toContain("tvs");
+    expect(telasDo("supervisor")).not.toContain("tvs");
     // A regra de quanto o motoboy recebe (decisão 0073): só os sócios (e o programador); o administrador não.
     expect(telasDo("administrador")).not.toContain("motoboys");
     expect(telasDo("supervisor")).toEqual(["horarios", "tipos-producao", "estacoes"]);
@@ -74,6 +79,7 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     expect(enderecoDaTela("fiscal")).toBe("/configuracoes?secao=fiscal&tela=fiscal");
     expect(enderecoDaTela("motoboys")).toBe("/configuracoes?secao=motoboys&tela=motoboys");
     expect(enderecoDaTela("totens")).toBe("/configuracoes?secao=totens&tela=totens");
+    expect(enderecoDaTela("tvs")).toBe("/configuracoes?secao=totens&tela=tvs");
   });
 
   it("quem muda o desconto de funcionário e quem é avisado da tolerância: os nomes reais dos cargos", () => {
