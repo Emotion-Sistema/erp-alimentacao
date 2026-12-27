@@ -283,7 +283,10 @@ describe("alerta \"totem sem sinal\" (vigia: a regra num instante fixo, como don
     expect(r.semSinal).toBeGreaterThanOrEqual(1);
     const a = await avisos(t.id);
     expect(a).toHaveLength(1);
-    expect(a[0]!.texto).toContain(`${t.nome} está sem sinal: não se conectou nenhuma vez desde o pareamento, às `);
+    // Pareado há 5 minutos pelo relógio de verdade: logo depois da meia-noite da loja, o pareamento foi "ontem às 23:5x" (a
+    // conta de hoje/ontem/data tem teste próprio, quandoNaLoja). Antes, o teste esperava só "às" e falhava nessa janela (CI
+    // do PR 650, 02:58 UTC = 23:58 na loja).
+    expect(a[0]!.texto).toMatch(new RegExp(`^${t.nome} está sem sinal: não se conectou nenhuma vez desde o pareamento, (ontem )?às \\d{2}:\\d{2}\\.`));
     // O worker não executa a regra com instante (revisão do PR 440, B1).
     await expect(vigiarSinalDosTotens(worker, { agora: new Date(Date.now() + 86_400_000) })).rejects.toThrow(negado);
   });
