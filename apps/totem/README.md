@@ -24,6 +24,7 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma). `?qr=1`: com o QR, para o totem que reiniciou |
 | `POST /api/totem/pagamento/procurar` | `{ "chave": "totem-..." }`: a cobrança do "Pagar" cuja resposta se perdeu (para cancelar) |
 | `POST /api/totem/pagamento/[id]/cancelar` | Cancela o que ainda não foi pago |
+| `POST /api/totem/batimento` | O "estou vivo" a cada 30 s (`servidor/rotas-batimento.ts`, limites por IP e por totem lá; H205 a H209 da 0066). Responde só `{ proximaEmSegundos, agora }` |
 
 O formato de cada resposta está em `servidor/formato.ts` (só tipos, tirados do domínio): as rotas respondem com ele e a fonte real o lê com
 `import type`, sem importar o domínio. Um campo que mude no servidor aparece no `pnpm tipos`.

@@ -1187,6 +1187,43 @@ Hipóteses (para o "ok" do responsável):
   cozinha cheia diz "os pedidos estão levando mais tempo", sem número (antes ficava "pedidos levando " com o número vazio).
 - **H219** A foto de cada linha de "Seu pedido" é a do cardápio que a tela já tem (o servidor já manda o produto de cada linha);
   nenhum campo novo na revisão.
+## Adendo (26/12/2026): a rota da batida do totem (H205 a H209, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-batimento-rota`, sem migração (checklist da revisão do PR 440, B2). A batida do PR T1b agora chega
+ao servidor: o relógio do app (`apps/totem/fonte/batimento.ts`, a cada 30 s, só com a fonte de verdade) chama, pela fonte real,
+`POST /api/totem/batimento` (`apps/totem/servidor/rotas-batimento.ts`), que confere a origem, lê um corpo pequeno e chama
+`registrarBatimentoDoTotem` (começa por `exigirTotem`; grava pela função `totem_batimento` do papel `erp_totem`, uma vez a cada
+20 s, H50). O papel do totem não ganhou nada. A "Última conexão" da gestão e o alerta "totem sem sinal" / "voltou" do worker já
+existiam: agora andam com o aparelho de verdade.
+- **H205** **Limite por IP antes do banco** para quem o servidor do totem ainda não conhece (sem cookie, token inventado, totem
+  revogado ou de outra unidade): é o **mesmo limitador** das outras rotas do aparelho para quem não é totem (`semTotem` de
+  `rotas.ts`, exportado como `limitarSemTotem`: **60 por minuto por IP**, somando as rotas, e o fusível dele, **6.000 por minuto**,
+  somando todos os IPs; revisão de outro PR do totem). Passou disso, a resposta é "muitos toques" (429) sem tocar no banco nem na
+  auditoria.
+- **H206** **O totem de verdade não conta no IP nem no fusível de quem não é totem** depois da primeira batida aceita (todos os
+  totens saem pelo mesmo IP da loja, e do wi-fi dos clientes: uma enxurrada de batidas falsas, de um IP ou de muitos, não pode deixar
+  o totem de verdade "sem sinal"; revisão do batimento, B1). Ele continua conferido no banco a **cada** batida (a revogação vale na
+  hora; o recusado, 401 ou 403, deixa de ser conhecido e volta a contar no IP) e tem os limites **só dele**, em
+  `rotas-batimento.ts`: **6 por minuto por totem** (ele bate 2; a folga é para a tela que recarrega) e um fusível **só dos
+  conhecidos** (6.000 por minuto), que nenhum estranho gasta (só um token aceito pelo banco vira conhecido). Quem é "conhecido" fica
+  só na memória do servidor do totem (até **1.000** totens; passou disso, o mais antigo é esquecido e volta a contar no IP).
+  **Risco que fica (revisão, L2):** depois de **reiniciar o servidor do totem**, nenhum totem é conhecido até a primeira batida aceita.
+  Nesse intervalo, um cliente no wi-fi da loja que mande muitas chamadas sem ser totem gasta o limite do IP (o mesmo das outras rotas)
+  e pode impedir os totens de voltarem a ser conhecidos enquanto durar a enxurrada (a loja vê "sem sinal" depois de 3 minutos); uma
+  enxurrada de muitos IPs pode fazer o mesmo pelo fusível. Não há cota à parte para o token no formato do aparelho (o limite dos
+  desconhecidos é o comum, por decisão da revisão; o formato é fácil de imitar). Nada é cobrado, gravado errado ou liberado: o efeito é
+  o alerta falso, até a enxurrada parar.
+- **H207** **Resposta sem nada interno**: só `{ proximaEmSegundos, agora }` (nem o número do totem, nem se gravou, nem a hora da
+  última conexão). Totem não pareado ou revogado: **401** com "Este aparelho não está pareado como totem."; de outra unidade:
+  **403**; limite: **429**; banco fora do ar: **409** com a frase de fora do ar. Sem cache e fora da busca, como as outras rotas.
+- **H208** **Corpo de até 256 bytes** (`{}` ou `{ "estado": {...} }`). O estado do papel, da impressora e da maquininha continua
+  **ignorado** (H53); a fonte só o manda quando houver aparelho (hoje manda `{}`). Corpo maior ou JSON quebrado: 400. **De
+  propósito, o corpo é lido ANTES do banco** (antes de `registrarBatimentoDoTotem`, que confere o aparelho), depois dos limites: é
+  pequeno, e o corpo grande ou quebrado não chega ao banco nem à auditoria. É a exceção registrada no `telas.teste.ts`
+  (`EXCECOES_DA_PORTA`, com `permitidoAntes: /corpoJson\(/`: só a leitura do corpo pode vir antes; a porta, nada de banco antes
+  dela e a origem antes dela continuam conferidos) e escrita no arquivo da rota.
+- **H209** O **aparelho recusado** (401/403) espaça a batida junto com as outras perguntas da fonte real: **uma pergunta por minuto**
+  (a mesma espera que já valia para o cardápio e o pagamento), para não encher a auditoria; reconhecido de novo, volta na batida
+  seguinte.
 
 ## Adendo (26/12/2026): o Pix do totem pago e ainda sem confirmação (H270 a H274, e H290, HIPÓTESES para o "ok")
 Item 2 da lista "Para o T3a, da faxina". Construído na branch `feat/totem-aviso-pago-sem-confirmacao` (migração **0167**), pelas regras
