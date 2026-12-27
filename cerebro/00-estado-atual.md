@@ -19,6 +19,14 @@ Atualizado em: 27/12/2026
 - Migrações da faxina: 0138, 0139, 0140, 0148, 0149. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
+- **27/12, ~11h UTC (PAUSA por uso semanal em 96%, pedido do responsável: "parte por parte"; vale sobre os itens abaixo):**
+  - JUNTADOS depois da manhã: 662 ("Simular pagamento (teste)" do Pix do totem na homologação, H310-H314) e 664 (QR do Acompanhe na tela final do totem, 0170; 0076 H1-H7).
+  - PAUSADOS, nada na `main`: **660** cartão na tela (branch `feat/totem-cartao-na-tela`; re-revisão reprovou: falta B2 resto — incerto tratado como "nada cobrado" — e B4 — Recomeçar com o Pagar a caminho apaga a chave; mais L6/L7);
+    **665** "Mesa 12" na TV (0162, 0077 H10-H14; CI verde, revisão não terminou); `fix/fotos-painel-balcao-hd` (fotos-painel.spec "balcão hd-1280x720" falha na `main`, só roda com FOTOS_TOTEM; PR não aberto).
+  - **Responsável (27/12): chave do Mercado Pago = caminho 2** (H297 APROVADA): o servidor do totem nunca tem a credencial; criar, consultar e cancelar a ordem passam por um processo nosso (worker ou gestão) — é a T5-2c parte 2, medindo a espera.
+  - Não começados: leves N1-N3 do 662; T5-2c parte 2 (Mercado Pago real pelo nosso sistema, depende da decisão da chave); QR no comprovante do balcão (depende do PR 9 do plano da senha).
+  - Ao retomar, um por vez: 660 (B2/B4) → revisor → juntar; 665 → revisor → juntar; fotos-painel; N1-N3.
+  - Migrações livres: 0164, 0166, 0168, 0171+ (0162 no 665, 0170 usada). Hipóteses 0066 até H314; 0077 até H14; 0076 até H7.
 - **27/12, manhã (totem e senha para todos; vale sobre os itens abaixo):** diário `diario/2026-12-27-totem-fila-da-manha.md`.
   - PRONTO na `main`: 654, 638 (vitrine real), 641 (batida), 647 (TV ligada), 636 (chamar atendente), 657, 659, 656 (maquininha na gestão),
     643, 642 (repetir pedido), 646 ("Combina com"), 645 (última cobrança), 630 (Mercado Pago Point), 658, 622 (regra das 3), 661, 639 (homologação com fonte real).
