@@ -1101,6 +1101,13 @@ Branch `feat/totem-ultima-cobranca`. Sem migração nem permissão nova: o papel
   volta ao recarregar). Sem armazenamento nenhum (bloqueado), pergunta a cada abertura. Um aparelho de antes da marca, com uma
   cobrança guardada, ganha a marca na hora (o armazenamento não foi apagado). A resposta que chega depois de outra (duas perguntas
   ao mesmo tempo) ou depois de um "Pagar" começar não guarda nada.
+  **Limite aceito (L-a, revisão do PR 645):** um "Pagar" da página antiga ainda sendo gravado no servidor quando o quiosque reinicia
+  e apaga o armazenamento. A página nova pergunta pela `/ultima` e recebe "nenhuma"; o "Pagar" antigo termina de gravar a cobrança
+  A; o "Pagar" seguinte gera B, e ficam 2 cobranças abertas no mesmo totem. A janela é de poucos segundos (a espera do estoque no
+  "Pagar"), e o banco já aceita até 2 abertas por totem (H40). A chave do "Pagar" antigo sumiu com o armazenamento, então a página
+  nova não acha A pela chave; o QR de A nunca apareceu na tela (ninguém tem como pagá-la), e ela vence sozinha em 15 minutos (o
+  worker solta o estoque). **Alternativa, para decisão do responsável:** o servidor recusar (ou encerrar) a cobrança nova quando
+  já houver outra aberta no mesmo totem, ou seja, mudar a H40 de 2 para 1 aberta por totem. Até ele decidir, fica como está.
 - **H278** **O cookie do pareamento apagado junto continua "fora do ar"**: sem o cookie, esta rota também recusa (401, com o limite
   comum de quem não é totem, `limitarSemTotem`, antes do banco), e o totem não vende nem cobra até ser pareado de novo em `/parear`.
   Uma cobrança aberta daquele aparelho vence sozinha em 15 minutos (o worker solta o estoque); paga, vai para a cozinha como sempre.
