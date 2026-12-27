@@ -1579,3 +1579,32 @@ Hipóteses, **APROVADAS pelo responsável em 26/12/2026, página Andamento do ER
   disputado). **APROVADA** (aceitar o caso raro; a alternativa não é feita).
 - **H165** O app deixa de mostrar "Acompanhar" no pedido feito no totem (o link de acompanhamento é só do pedido online e o botão
   dava erro); o pedido aparece como "No totem".
+
+## Adendo (27/12/2026): "Simular pagamento (teste)" do Pix do totem, na gestão (H310 a H314, HIPÓTESES para o "ok")
+Branch `feat/totem-pix-simulado-homologacao` (revisão do PR 639, M1). Sem migração. Na homologação o Pix do totem é do provedor de
+simulação, e não havia como pagá-lo: o "Simular pagamento" da loja acha o pedido pelo link de acompanhamento (o banco recusa o link
+para o totem, `loja_pedido_link_so_online`) e o da gestão (`simularPagamentoPix`) só trata a cobrança do caixa (`pix_cobranca`).
+- **H310** **Onde:** na gestão, Configurações, Totens, seção **"Pix dos totens (teste)"**, abaixo das maquininhas: cada Pix de totem
+  esperando o pagamento (o totem, o valor, a hora em que foi gerado e a em que vence) com o botão **"Simular pagamento (teste)"**.
+  Sem a simulação ligada, a seção nem aparece. Rotas `GET /api/totens/pix` e `POST /api/totens/pix/[id]/simular`
+  (`apps/gestao/src/servidor/rotas/totens-pix.ts`); a regra em `packages/dominio/src/totem-pix-simulado.ts`.
+- **H311** **Quem:** quem gerencia os totens (`totens.gerenciar`, H35: sócios, administrador e programador), entrando com o próprio
+  usuário, e só os Pix dos totens da SUA unidade. Nenhuma ação nova; o caixa e o gerente não veem. Cada simulação fica na auditoria
+  (quem, quando, a cobrança, o pedido e o valor; RC-17).
+- **H312** **Quem confirma é o worker, nunca a tela.** O botão paga no banco SIMULADO e PEDE a conferência ao worker (como o "Simular
+  pagamento" da loja, Portão 3, M2); o worker consulta o banco simulado pelo caminho de verdade (o mesmo de um aviso perdido) e libera
+  o pedido: uma baixa só, a senha e a cozinha, como num Pix de verdade. A gestão não assina, não trata aviso e não marca nada; a tela
+  do totem só vê a situação mudar. Se o worker não responder em alguns segundos, a gestão diz "a confirmação ainda não chegou" e o
+  pedido continua esperando o worker.
+- **H313** **Nunca na produção.** A simulação só vale com o provedor de simulação E com `ERP_AMBIENTE` diferente de `producao` (mesmo
+  que alguém ligasse o simulador lá, o servidor recusa). No banco: só existe pagamento simulado de cobrança criada pelo simulador
+  (`pix_simulador_cobranca`), então a cobrança de um banco de verdade não tem como ser "paga" por aqui; o banco não sabe em que
+  ambiente está, por isso a trava do ambiente fica no servidor (e a produção não liga o simulador: `infra/conferir-sem-simulador.sh`).
+- **H314** Só o **Pix do totem ainda esperando** (nunca o cartão presencial, nem o Pix do caixa ou da loja online), e só o deste
+  provedor. Já pago, vencido ou cancelado: "não encontrado".
+
+Evidência: `packages/dominio/testes/totem-pix-simulado.teste.ts` (contra o PostgreSQL, nos papéis da gestão e do worker: a lista só com
+a simulação; simular, o worker confirma, o totem vê pago, a auditoria; sem o worker responder, a gestão não confirma e o worker
+confirma depois; na produção, sem o simulador ou sem a permissão: recusado e nada pago; sabotagens do ambiente e do pedido de
+conferência vermelhas); `apps/gestao/testes/matriz-api.teste.ts` (as duas rotas, 403 para quem não tem a ação);
+`apps/gestao/testes-tela/totens-pix-simulado.spec.ts` (a tela: o Pix aparece, o botão paga e o sistema confirma).

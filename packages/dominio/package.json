@@ -58,6 +58,7 @@
     "./loja-codigo": "./src/loja-codigo-comum.ts",
     "./totens": "./src/totens-comum.ts",
     "./totem-maquininha": "./src/totem-maquininha-comum.ts",
+    "./totem-pix-simulado": "./src/totem-pix-simulado-comum.ts",
     "./paineis-tv": "./src/paineis-tv-comum.ts",
     "./sugestoes": "./src/sugestoes-comum.ts",
     "./aparelhos": "./src/aparelho-liberado-comum.ts",
