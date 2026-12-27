@@ -63,3 +63,19 @@ O responsável avisou 96% do uso semanal e pediu para ir parte por parte. Juntad
 Pausados sem nada na `main`: 660 (falta B2 resto e B4 da re-revisão), 665 ("Mesa 12", revisão não terminou) e o conserto do fotos-painel (só com FOTOS_TOTEM).
 Detalhes e ordem para retomar no bloco do topo de `00-estado-atual.md`.
 - Cascas com altura 0 (CI do PR 660, "Equipe no site"): o teste media o menu enquanto o "visitou" ainda redesenhava os Visitados (o item que sai da lista ficava solto e media 0). Conserto só no teste (espera a tela aberta no topo dos Visitados), branch fix/cascas-altura-zero; prova com o servidor lento simulado: 3 de 18 falhavam antes, 18 de 18 passam depois.
+
+## Tarde (27/12)
+- JUNTADOS: 665 (A6 "Mesa 12" no Pronto da TV, 0162, 0077 H10-H14; revisor APROVADO), 666 (teste de fotos da TV), 667 (cérebro),
+  668 (auditoria da recusa do Pix simulado), 660 (T5-2c parte 1, cartão na tela; 5 rodadas do revisor; B2 a B6 corrigidos; H305 janela de 60 s só no cartão),
+  669 (cascas: o teste espera o menu "Visitados por último" parar antes de medir; a lista redesenha depois de carregar),
+  670 (L11: só 4xx apaga a hora do Pagar, 5xx mantém a janela; L12: a retomada não liga a marca de "sem confirmação").
+- Antes de ligar o cartão real (T5-2c parte 2, H297): L13 texto da espera de 60 s depois de um 5xx ("Estamos conferindo o pagamento no cartão.
+  Espere 1 minuto e tente de novo, ou chame o atendente.") e L14 marca de "sem confirmação" por número do pedido (`novoPedido()` aumenta), no lugar
+  do contador `naRetomada` (`apps/totem/fonte/servidor.ts`:320/:373/:856); testar com a retomada segurada enquanto B paga.
+- Leves do 665 sem dono: L1 `painel_fila` cresce com o histórico (14 a 24 ms com 40 mil comandas; limitar por `enviada_em`; corrigir comentário da 0162);
+  L2 rodada nova com a anterior pronta e não entregue some da TV (escrever na 0077 e testar); L3 rodada só de bebida não volta ao Pronto se a anterior
+  ficou pronta há mais de 5 min; L4 na publicação, 0162 antes do app; na volta, o app antes do banco.
+- Responsável: o Portão 3 vem "Depois do totem". Falta: medir a carga de novo depois do G3 (sem registro de medida nova) e atualizar
+  `docs/portao3/roteiro-do-ensaio.md` (totem já não é "dados de exemplo"; senha para todos; Mesa na TV); depois entregar o roteiro (3 a 4 h, 4 ou 5 pessoas).
+- Lição: o construtor rodou só os testes do arquivo e deixou passar 2 falhas vizinhas (Pix). Mudança no totem roda `pnpm teste:totem` e
+  `pnpm teste apps/totem/testes` sem filtro.
