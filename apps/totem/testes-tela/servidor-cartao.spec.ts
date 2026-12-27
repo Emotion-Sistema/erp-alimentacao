@@ -218,3 +218,34 @@ test.describe("3ª revisão do PR 660", () => {
     await expect(s.tela("Pedido cancelado")).toHaveCount(0);
   });
 });
+
+test.describe("B6 (revisão do PR 660): um toque no Pix não apaga a espera pelo cartão a caminho", () => {
+  for (const segura of [false, true])
+    test(`Cartão → ‹ Voltar → Pix → Recomeçar → a resposta chega: ${segura ? "a maquininha segura e a tela fica com o cartão" : "o cartão é cancelado na maquininha e só então 'Pedido cancelado'"}`, async ({ page }) => {
+      const s = new ServidorImitado(page);
+      s.cartao = true;
+      s.maquininhaSegura = segura;
+      await s.abrir();
+      await s.irAoPagamento();
+      let soltar!: () => void;
+      s.segurarChegada = new Promise((ok) => (soltar = ok));
+      await page.getByRole("button", { name: /^Cartão/ }).click();
+      await page.getByRole("button", { name: "‹ Voltar" }).click();
+      await page.getByRole("button", { name: "Pular, só a senha" }).click();
+      await expect(s.tela("Como você quer pagar?")).toBeVisible();
+      await page.getByRole("button", { name: /^Pix/ }).click();
+      await page.getByRole("button", { name: "Recomeçar" }).click();
+      await s.passar(1_000);
+      await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+      soltar();
+      if (segura) {
+        await expect(s.tela("Pague no cartão")).toBeVisible();
+        await expect(page.locator(".totem .aviso--alerta")).toContainText("não deu para cancelar");
+        await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+        expect(s.cobrancas.map((c) => [c.forma, c.estado])).toEqual([["cartao", "aguardando"]]);
+      } else {
+        await expect(s.tela("Pedido cancelado")).toBeVisible();
+        expect(s.cobrancas.map((c) => [c.forma, c.estado])).toEqual([["cartao", "cancelado"]]);
+      }
+    });
+});

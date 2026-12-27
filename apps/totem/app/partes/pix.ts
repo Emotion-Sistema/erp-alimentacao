@@ -349,7 +349,7 @@ export function useConsultaDoPix({
 export function acoesDoPix({
   fonte,
   daCobranca: {
-    guardarCobranca, setPedidoPago, setFeito, setFimDoCartao, formaRef, semConfirmacao, sincronizarSemConfirmacao, pagarEmCursoRef, mostrarFimDeAntes,
+    guardarCobranca, cobrancaRef, setPedidoPago, setFeito, setFimDoCartao, formaRef, semConfirmacao, sincronizarSemConfirmacao, pagarEmCursoRef, mostrarFimDeAntes,
     esperandoADeAntes, setEsperandoADeAntes, vezRef, pagandoRef, descarteRef,
   },
   daConta: { contaRef, desconectar },
@@ -438,6 +438,8 @@ export function acoesDoPix({
       }
     }
     if (!(await encerrarCobranca()) || !(await resolverOPerdido())) return;
+    // Por segurança (B6): uma cobrança que apareceu enquanto isso também é encerrada antes de sair (o cartão, na maquininha).
+    if (cobrancaRef.current && !(await encerrarCobranca())) return;
     const semConfirmacao = sincronizarSemConfirmacao();
     desconectar("cancelar");
     zerarPedido();
@@ -447,9 +449,12 @@ export function acoesDoPix({
     }
     setTela(para);
   };
+  /** Este toque começou um Pagar de verdade (marcado de forma síncrona, logo depois da checagem abaixo). */
+  let comecou = false;
   const pagar = async (forma: FormaDePagar) => {
       const vez = vezRef.current;
       if (!revisao?.podePagar || pagandoRef.current === vez) return;
+      comecou = true;
       formaRef.current = forma;
       // Nunca cobrar um valor diferente do último total que a pessoa viu ("O tempo do Pix acabou" não mostra total, e quem espera
       // a cobrança de antes não toca de novo): se mudou, volta ao pedido com o valor novo e o motivo, e ela decide.
@@ -531,8 +536,19 @@ export function acoesDoPix({
       }
   };
   return {
-    pagarComPix: () => (pagarEmCursoRef.current = pagar("pix")),
-    pagarComCartao: () => (pagarEmCursoRef.current = pagar("cartao")),
+    // Só o toque que começa um Pagar troca o "Pagar em curso" (B6): o segundo toque, que não faz nada, não apaga a espera do primeiro.
+    pagarComPix: () => {
+      comecou = false;
+      const p = pagar("pix");
+      if (comecou) pagarEmCursoRef.current = p;
+      return p;
+    },
+    pagarComCartao: () => {
+      comecou = false;
+      const p = pagar("cartao");
+      if (comecou) pagarEmCursoRef.current = p;
+      return p;
+    },
     trocarFormaDePagar: async () => {
       if (await encerrarCobranca()) setTela(pedido.itens.length ? "pagamento" : "cancelado");
     },
