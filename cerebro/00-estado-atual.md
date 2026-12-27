@@ -24,6 +24,8 @@ Atualizado em: 27/12/2026
   - **Responsável (26/12):** "Faça tudo sendo como se fosse mercado pago": maquininha Mercado Pago Point (adaptador no PR 630).
   - Fila: 638 → 641 → 636 → A9 → itens 1 e 2 do T3a → 639; depois 622, 624, 633 e, por último, 630. Migrações livres a partir da 0168.
   - Revisores rodaram no Opus 5.5, não no 5.6 da decisão 0074. Hipóteses para o "ok": 0077 H1-H5; 0066 H200 a H259 (lista no diário).
+  - **Depois do PR 644** (seção no mesmo diário; vale sobre a fila acima): juntados 624, 627, 640 e 644; main vermelha (PR 648 e `fix/acompanhe-com-senha-do-balcao`);
+    633 é o próximo (espera a main verde); 639 espera 643 e 645; 630 espera o 633. Hipóteses H270-H285; próximas da H290. Juntar um PR por vez.
 - **26/12, noite (coordenação; vale sobre os itens abaixo):** diário `diario/2026-12-26-coordenacao-tarde-noite.md`.
   - JUNTADOS hoje à tarde/noite: 559, 563, 564, 565, 566 (aviso de /compact só a partir de 60%; publicar com a trava do aparelho ligada),
     567 (T3b-2b desconto e troca no totem, 0151), 568, 569 (LGPD telefone do calote, 0143, prazo 2 anos), 570, 573, 574 (aparelho pelo QR,
