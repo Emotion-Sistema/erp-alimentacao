@@ -9,7 +9,7 @@ import { migrar, nomeDoBancoNaUrl, reverterUltima } from "../src/index";
 import { PERMISSOES_DAS_TABELAS } from "../src/papeis-regras";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL: url, q, ida, idaSoDela, volta } = bancoDaMigracao("0149");
+const { URL: url, q, depois, ida, idaSoDela, volta } = bancoDaMigracao("0149");
 /** Depois de `idaSoDela` (as migrações de depois já voltaram). */
 const voltaSoDela = async () => expect(await reverterUltima(url, calado)).toBe("0149");
 type Consulta = (texto: string, valores?: unknown[]) => Promise<{ id: number }[]>;
@@ -90,16 +90,19 @@ describe("migração 0149", () => {
       const nova = await abrir();
       await ida();
       expect(await lista()).toEqual(expect.arrayContaining([parado, nova]));
-      // O limite é só da migração: a conexão que migrou volta ao normal (SET LOCAL), e a volta também o tem.
+      // O limite é só da migração: a conexão que migrou volta ao normal (SET LOCAL), e a volta também o tem. As de depois
+      // voltam antes, sem venda parada (cada uma tem o seu teste; a volta de uma delas pode nem esbarrar na venda, como a da
+      // 0155, que só mexe na rodada): a venda parada fica na frente da volta da própria 0149.
+      for (const v of depois) expect(await reverterUltima(url, calado)).toBe(v);
       await outra.query("BEGIN");
       await abrir(async (texto, valores = []) => (await outra.query<{ id: number }>(texto, valores)).rows);
-      await expect(volta()).rejects.toThrow(/lock timeout/);
+      await expect(reverterUltima(url, calado)).rejects.toThrow(/lock timeout/);
       expect((await criados()).tabela).toBe("pedido_aberto");
       await outra.query("ROLLBACK");
     } finally {
       await outra.end();
     }
-    await volta();
+    await voltaSoDela();
     expect(await criados()).toEqual(SEM);
   });
 
