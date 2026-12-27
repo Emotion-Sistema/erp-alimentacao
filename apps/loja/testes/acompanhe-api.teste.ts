@@ -59,7 +59,7 @@ afterAll(async () => {
   await db.destroy();
 });
 
-/** Um pedido de balcão na cozinha, com a senha pelo miolo (o gatilho do balcão é o PR 1, 0155), e o link do Acompanhe. */
+/** Um pedido de balcão na cozinha (a senha do dia nasce no 1º envio, pelo gatilho da 0155) e o link do Acompanhe. */
 async function linkNovo(): Promise<string> {
   return (await pedidoComLink()).segredo;
 }
@@ -68,7 +68,7 @@ async function pedidoComLink(): Promise<{ pedidoId: number; segredo: string }> {
   criados.push(pedidoId);
   const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 });
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
-  await sql`SELECT pedido_senha_dar(${pedidoId}, (SELECT enviada_em FROM pedido_rodada WHERE id = ${rodadaId}))`.execute(db);
+  expect((await sql`SELECT 1 FROM pedido_senha WHERE pedido_id = ${pedidoId}`.execute(db)).rows).toHaveLength(1);
   return { pedidoId, segredo: (await linkDoAcompanhe(db, pedidoId))! };
 }
 /** Um link de um pedido de outro dia (vencido), gravado direto pelo dono do banco (o de verdade nem nasce vencido). */
