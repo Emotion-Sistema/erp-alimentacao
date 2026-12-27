@@ -81,6 +81,9 @@ test("janelas e acessibilidade", async ({ page }) => {
   await page.getByRole("button", { name: "Chamar atendente" }).click();
   await foto(page, "15-chamar-atendente");
   await page.getByRole("button", { name: "Ok" }).click();
+  await page.getByRole("button", { name: "Chamar atendente" }).click();
+  await foto(page, "15b-ja-chamamos");
+  await page.getByRole("button", { name: "Ok" }).click();
   await page.getByRole("button", { name: "Acessibilidade" }).click();
   await page.getByRole("button", { name: /Alto contraste/ }).click();
   await foto(page, "16-acessibilidade");
