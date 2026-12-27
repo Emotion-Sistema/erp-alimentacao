@@ -59,7 +59,7 @@ afterAll(async () => {
   await db.destroy();
 });
 
-/** Um pedido de balcão na cozinha, com a senha pelo miolo (o gatilho do balcão é o PR 1, 0155), e o link do Acompanhe. */
+/** Um pedido de balcão na cozinha, com a senha (o gatilho do balcão, PR 1, 0155; o miolo de novo devolve a mesma), e o link do Acompanhe. */
 async function linkNovo(): Promise<string> {
   return (await pedidoComLink()).segredo;
 }

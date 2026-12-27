@@ -293,9 +293,20 @@ describe("o mesmo carrinho na loja online e no totem", () => {
     const ate = (await sql<{ ate: Date }>`SELECT ate FROM pausa_venda WHERE categoria_id = ${comHora} AND encerrada_em IS NULL`.execute(db)).rows[0]!.ate;
     const hora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: fuso }).format(new Date(ate));
     const problemas = (r: { itens: { problema: string | null }[] }) => r.itens.map((i) => i.problema);
-    const volta = `Fora do horário agora. Volta às ${hora}.`;
-    expect(problemas(await noOnline(itens))).toEqual([volta, "Fora do horário agora.", "Fora do horário agora.", null]);
-    expect(problemas(await noTotem(itens))).toEqual([volta, "Fora do horário agora.", null, "Fora do horário agora."]);
+    // A hora em que volta é a do fim da pausa, quando o banco a dá (situacao_de_venda): perto da meia-noite, os 45 minutos da
+    // pausa passam do dia da loja e o banco não promete a volta (o CI das 23h41 do PR 647). O teste segue o que o banco diz.
+    const volta = async (canal: "delivery" | "loja") => {
+      const abre = (await sql<{ abre: Date | null }>`SELECT abre_as AS abre FROM situacao_de_venda(${gerente.unidadeId!}, ${canal}, ${comHora}, now())`.execute(db)).rows[0]!.abre;
+      if (abre !== null) expect(new Date(abre).getTime()).toBe(new Date(ate).getTime());
+      // Sem a hora, só porque a pausa acaba depois do fim do dia da loja (abrirSempre: até a meia-noite).
+      else {
+        const dia = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: fuso }).format(d);
+        expect(dia(new Date(ate)), "sem a hora da volta só se a pausa passa da meia-noite").not.toBe(dia(new Date()));
+      }
+      return abre !== null ? `Fora do horário agora. Volta às ${hora}.` : "Fora do horário agora.";
+    };
+    expect(problemas(await noOnline(itens))).toEqual([await volta("delivery"), "Fora do horário agora.", "Fora do horário agora.", null]);
+    expect(problemas(await noTotem(itens))).toEqual([await volta("loja"), "Fora do horário agora.", null, "Fora do horário agora."]);
   });
 
   it("a previsão conta só o que pode ser vendido, e o combo pelas partes", async () => {

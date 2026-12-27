@@ -115,18 +115,25 @@ afterAll(async () => {
   await db.destroy();
 });
 
-/** A senha do balcão nasce pelo gatilho do PR 1 (0155), que ainda não está na main: aqui, pelo MIOLO (a mesma função que os gatilhos chamam). */
+/**
+ * A senha do balcão nasce pelo gatilho do PR 1 (0155) no 1º envio à cozinha. Chamar o miolo de novo (a mesma função que os
+ * gatilhos chamam) devolve a mesma senha: serve aos pedidos montados à mão nos casos de calendário, abaixo.
+ */
 const darSenha = (pedidoId: number) =>
   sql`SELECT pedido_senha_dar(${pedidoId}, (SELECT min(enviada_em) FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'))`.execute(db);
 
-/** Um pedido de balcão enviado à cozinha (com observação e nome, que nunca podem aparecer), com ou sem a senha do dia. */
-async function balcao(o: { senha?: boolean; produtoId?: number } = {}): Promise<number> {
+/**
+ * Um pedido de balcão (com observação e nome, que nunca podem aparecer) enviado à cozinha, com a senha do dia; com
+ * `enviar: false`, ainda não enviado (e por isso ainda sem senha).
+ */
+async function balcao(o: { enviar?: boolean; produtoId?: number } = {}): Promise<number> {
   // Com o nome marcado para a TV (0156): mesmo assim, o nome nunca sai no Acompanhe.
   const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao", nome: NOME_DO_CLIENTE, nomeNaTv: true })).pedidoId;
   criados.push(pedidoId);
   const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: o.produtoId ?? cafe, quantidade: 1, observacao: OBSERVACAO });
+  if (o.enviar === false) return pedidoId;
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
-  if (o.senha !== false) await darSenha(pedidoId);
+  await darSenha(pedidoId);
   return pedidoId;
 }
 const ticketItens = async (pedidoId: number) =>
@@ -185,8 +192,9 @@ describe("o link do Acompanhe (um por pedido, só o resumo no banco)", () => {
     expect(await linkDoAcompanhe(app, pedidoId)).toBe(segredo);
   });
 
-  it("sem senha do dia (a mesa, o delivery, o balcão antes do gatilho do PR 1), sem chave no servidor ou pedido inválido: nenhum link", async () => {
-    const semSenha = await balcao({ senha: false });
+  it("sem senha do dia (a mesa, o delivery, o pedido ainda não enviado à cozinha), sem chave no servidor ou pedido inválido: nenhum link", async () => {
+    const semSenha = await balcao({ enviar: false });
+    expect((await efeitos(semSenha)).senhas).toBe(0);
     expect(await linkDoAcompanhe(app, semSenha)).toBeNull();
     expect((await efeitos(semSenha)).links).toBe(0);
     const comSenha = await balcao();

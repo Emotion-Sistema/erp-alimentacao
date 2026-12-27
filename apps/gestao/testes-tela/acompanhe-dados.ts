@@ -2,8 +2,7 @@
  * Dados do teste de tela do "Acompanhe" público sem conta (decisão 0076), pelo caminho de verdade (o domínio, como o
  * atendente faria). Modo:
  *   novo [quantos]   pedidos de balcão (um tipo de produção novo, só deles: a posição na fila é exata), enviados à cozinha,
- *                    com a senha do dia e o link do Acompanhe. A senha do balcão nasce pelo gatilho do PR 1 (0155), que ainda
- *                    não está na main: aqui, pelo miolo (pedido_senha_dar, a mesma função que os gatilhos chamam).
+ *                    com a senha do dia (o gatilho do balcão, PR 1, 0155; o miolo de novo devolve a mesma) e o link do Acompanhe.
  * Saída: [{ pedidoId, senha, segredo }]. Os outros passos (a cozinha, Peguei e Entregue) estão em loja-acompanhar-dados.ts.
  * Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/acompanhe-dados.ts novo 2
  */
