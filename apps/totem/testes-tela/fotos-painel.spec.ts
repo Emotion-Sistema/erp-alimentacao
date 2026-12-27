@@ -68,6 +68,9 @@ test.describe("painel (TV)", () => {
       await page.setViewportSize({ width, height });
       await page.clock.install({ time: new Date(QUANDO.noite) });
       await page.goto("/painel");
+      // O roteiro de exemplo conta da hora em que a fonte nasce (depois que a página monta). Avançar antes disso começava o
+      // roteiro DEPOIS do salto, e a 052 não chegava (falha só com FOTOS_TOTEM, 27/12/2026): espera a fila na tela primeiro.
+      await expect(page.getByRole("region", { name: "Preparando" }).locator('[data-senha="048"]')).toBeVisible();
       await page.clock.fastForward(118_000);
       await page.clock.fastForward(3_000);
       await expect(page.getByRole("region", { name: "Pronto", exact: true }).locator('[data-senha="052"]')).toBeVisible();
