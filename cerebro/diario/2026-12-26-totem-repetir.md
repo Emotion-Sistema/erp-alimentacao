@@ -28,4 +28,8 @@ o coordenador pediu para esperar a faxina em `apps/totem` e fazer o merge da mai
   `feat/totem-chamar-atendente` b2a78885); teste: o cardápio e o repetir somam no mesmo limite por IP (sabotagem vermelha).
 - Aprovado no 116f51e3; depois, o teste do L1 para a escolha antiga inválida ("tortos") no produto desativado (sabotagem do
   filtro `p.ativo AND c.ativo` de `nomesDoCardapio`: vermelha).
+- 27/12, depois da faxina: merge da main. O `vezDaConta`, o `repetido` e o `repetirItens` foram para `app/partes/conta.ts`
+  (Totem.tsx só dá a chave das linhas e zera o `repetido` no pedido novo); a resposta da rota tem tipo em `servidor/formato.ts`
+  (`RepeticaoNaResposta`), lido pela fonte real. O servidor imitado dos testes de tela ganhou `conta/repetir` (sem ele, a
+  conta conectada quebrava 13 testes do desconto). Teste de tela novo: o total cobrado é o que a pessoa viu depois de repetir.
 

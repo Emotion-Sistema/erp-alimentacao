@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { abrir, comerAqui } from "./ajudas";
+import { abrir, comerAqui, irAoPix } from "./ajudas";
 
 /**
  * "Repetir o último pedido" (PR T3b parte 2c), com a fonte fictícia, na tela de 1080 x 1920: só depois do "Sou eu"; a lista sem
@@ -93,4 +93,20 @@ test("depois da inatividade, quem vem depois não vê a lista da conta anterior"
   await expect(page.locator(".repetir")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Conta de / })).toHaveCount(0);
   await expect(page.getByText("repetir seu último pedido")).toHaveCount(0);
+});
+
+test("o total cobrado é o que a pessoa viu: os itens repetidos passam pelo \"Seu pedido\" e o Pix tem o mesmo valor", async ({ page }) => {
+  await abrir(page);
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await conectar(page);
+  await comerAqui(page);
+  await page.locator(".repetir").getByRole("button", { name: "Repetir" }).click();
+  await expect(page.locator(".repetir--aviso")).toBeVisible();
+  // O preço de hoje aparece só depois do "Revisar" (Cheddar R$ 34,90 + limonada R$ 13,90 na fonte de exemplo).
+  await expect(page.locator(".barra")).toContainText("R$ 48,80");
+  await page.getByRole("button", { name: /Ver pedido/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Seu pedido" })).toBeVisible();
+  await expect(page.locator(".totem")).toContainText("R$ 48,80");
+  await irAoPix(page);
+  await expect(page.locator(".totem")).toContainText("R$ 48,80");
 });

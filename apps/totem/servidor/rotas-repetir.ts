@@ -15,6 +15,7 @@ import type { Banco } from "@erp/banco";
 import { ErroDeRegra, exigirTotem, hashToken, ultimoPedidoNoTotem } from "@erp/dominio";
 import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import { bancoDoTotem } from "./banco";
+import type { RepeticaoNaResposta } from "./formato";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
 import { limitarSemTotem, unidadeDoServidor } from "./rotas";
 
@@ -61,7 +62,8 @@ export async function contaRepetir(req: Request): Promise<Response> {
     const totem = await exigirTotem(db, token, { ip: ipDe(req), ...(unidade !== undefined ? { unidadeId: unidade } : {}) });
     if (!permitir("repetir", `totem:${totem.id}`)) throw new ErroDeRegra("bloqueado", MUITOS);
     await corpoJson(req, 256);
-    return json(await ultimoPedidoNoTotem(db, { ...totem, tokenResumo: hashToken(token!) }));
+    const resposta: RepeticaoNaResposta = await ultimoPedidoNoTotem(db, { ...totem, tokenResumo: hashToken(token!) });
+    return json(resposta);
   } catch (e) {
     return respostaDeErro(e);
   }

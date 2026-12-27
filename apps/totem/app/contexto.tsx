@@ -106,6 +106,9 @@ export type ContextoDoTotem = {
   avisoDaRevisao: string | null;
   nome: string;
   setNome: (n: string) => void;
+  /** D7: "Mostrar meu primeiro nome na TV" (padrão: não). */
+  nomeNaTv: boolean;
+  setNomeNaTv: (v: boolean) => void;
   talheres: boolean;
   setTalheres: (v: boolean) => void;
   montagem: Montagem | null;

@@ -11,6 +11,7 @@
  *
  * Dinheiro sempre em centavos inteiros. Textos já prontos para mostrar (a tela não monta regra a partir deles).
  */
+import type { EstadoDoAparelhoDoTotem } from "../servidor/formato";
 
 /** Momento do dia, nos mesmos turnos do site (apps/site/app/conteudo.ts). */
 export type Turno = "manha" | "almoco" | "tarde" | "noite";
@@ -174,6 +175,8 @@ export type PedidoDoTotem = {
   itens: ItemDoPedido[];
   /** H4: opcional. */
   nome: string;
+  /** D7: "Mostrar meu primeiro nome na TV" (padrão: não; só vale com o nome). */
+  nomeNaTv?: boolean;
   /** Só no Levar: a sacola sempre vai; talheres e guardanapo são perguntados (padrão: não). */
   talheres: boolean;
   /**
@@ -307,14 +310,10 @@ export type MotivoParaDesconectar = "sair" | "inatividade" | "cancelar" | "pagar
 
 /**
  * H29 e H53 da 0066: papel, impressora e maquininha. A batida já aceita este estado, OPCIONAL, mas ele é ignorado até existir
- * o aparelho escolhido e testado na loja (RC-04). Nenhuma compatibilidade com equipamento é presumida. Os mesmos nomes de
- * `EstadoDoAparelhoDoTotem` (packages/dominio/src/totens-comum.ts; o app não importa o domínio).
+ * o aparelho escolhido e testado na loja (RC-04). Nenhuma compatibilidade com equipamento é presumida. O formato é o
+ * do servidor (`servidor/formato.ts`, só o tipo).
  */
-export type EstadoDoAparelho = {
-  papel?: "ok" | "acabando" | "acabou";
-  impressora?: "ok" | "parada";
-  maquininha?: "ok" | "desligada";
-};
+export type EstadoDoAparelho = EstadoDoAparelhoDoTotem;
 
 export interface FonteDoTotem {
   /** Verdadeiro na implementação de exemplo (a tela mostra a marca "exemplo"). */
@@ -322,7 +321,7 @@ export interface FonteDoTotem {
   situacao(): Promise<SituacaoDoTotem>;
   descanso(turno: Turno): Promise<Descanso>;
   cardapio(turno: Turno): Promise<CardapioDoTotem>;
-  /** "Combina com" (H31): até 3 produtos, sempre com uma opção leve. Ids do cardápio. */
+  /** "Combina com" (H31): até 3 produtos, sempre com uma opção leve, nunca sobremesa (adendo de 26/12/2026). Ids do cardápio. */
   combinaCom(produtoId: number, turno: Turno): Promise<number[]>;
   /** H90/H97: as mesas (e se há bancada) da unidade do totem, para o "Comer aqui". Sem nenhuma, o totem não pergunta. */
   mesasDaUnidade(): Promise<LugaresDaUnidade>;
