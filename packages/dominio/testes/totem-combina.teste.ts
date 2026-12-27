@@ -335,9 +335,9 @@ describe("cada unidade com os seus pedidos (revisão do PR 646, B1, e a memória
       // Os primeiros pedidos da B (o burger com a salada, que na A nunca contou).
       for (let i = 0; i < 3; i++) await pedidoDireto(unidadeB, [p.burger!, p.salada!]);
       // Ainda dentro dos 15 s, a leitura vazia da B vale; depois deles, os pedidos da B já contam (não 10 minutos).
-      mais = rotaDoCombina.VAZIO_VALE_MS - 1_000;
+      mais = 14_000;
       expect((await pelaRota(tokenB, p.burger!)).ids).toEqual([p.batata!, p.cafe!, p.agua!]);
-      mais = rotaDoCombina.VAZIO_VALE_MS + 1_000;
+      mais = 16_000;
       expect((await pelaRota(tokenB, p.burger!)).ids).toEqual([p.salada!, p.batata!, p.agua!]);
       // E a A continua com os dela (a memória é por unidade).
       expect((await pelaRota(tokenA, p.burger!)).ids).toEqual([p.batata!, p.onion!, p.refri!]);
@@ -374,9 +374,10 @@ describe("o que está à venda renova a cada 15 s na rota (revisão do PR 646, L
       expect((await pelaRota(tokenA, p.burger!)).ids).toEqual([p.acaba!, p.batata!, p.refri!]);
       await marcarAcabou(db, cozinheira, { produtoId: p.acaba! });
       acabou = true;
-      mais = rotaDoCombina.A_VENDA_VALE_MS - 1_000;
+      // H282: 15 s (tempos fixos aqui, não a constante: mudar a memória deixa este teste vermelho).
+      mais = 14_000;
       expect((await pelaRota(tokenA, p.burger!)).ids).toEqual([p.acaba!, p.batata!, p.refri!]);
-      mais = rotaDoCombina.A_VENDA_VALE_MS + 1_000;
+      mais = 16_000;
       expect((await pelaRota(tokenA, p.burger!)).ids).toEqual([p.batata!, p.onion!, p.refri!]);
     } finally {
       relogio.mockRestore();
