@@ -1259,6 +1259,42 @@ na central de alertas. Nenhum canal novo.
 - **H226** Os chamados ficam para sempre (tabela `totem_chamado`, só encerra uma vez; a volta da 0163 é recusada com dados; ida e volta com `lock_timeout` de 5 s, como a 0149 e a 0152, para não segurar as vendas). A gestão
   lê e só marca o atendido; o papel do totem não lê nem grava a tabela nem os avisos; o worker e a loja não leem.
 
+## Adendo (27/12/2026): PR T5-2b, ligar a maquininha de cada totem pela gestão (H291 a H295, HIPÓTESES para o "ok")
+Construído na branch `feat/totem-maquininha-gestao`, sem migração (as tabelas são as da 0161). Em **Configurações → Totens**, logo
+abaixo dos totens, entrou o bloco **"Maquininhas dos totens"**: para cada totem pareado, a maquininha ligada agora, quem ligou e quando,
+"Ligar maquininha" / "Trocar maquininha" (uma gaveta com o número), "Desligar" (pergunta antes) e o histórico de todas as ligações, com
+quem ligou, quem desligou e quando (nada se apaga). Rotas novas na gestão, em `rotas/aparelhos.ts`: `GET /api/totens/maquininhas`,
+`POST /api/totens/[id]/maquininha` e `POST /api/totens/[id]/maquininha/desligar`. Nada muda no totem (a tela do cartão é o T5-2c).
+
+Hipóteses (para o "ok" do responsável):
+- **H291** O número da maquininha é o identificador do terminal no **Mercado Pago Point**: o tipo do aparelho, dois sublinhados e o
+  número de série (ex.: `NEWLAND_N950__N950NCB123456789`; `docs/integracoes/mercado-pago-point-perguntas.md`). A gestão aceita
+  minúsculas e espaços nas pontas e guarda em maiúsculas; qualquer outro formato é recusado, com o exemplo. Se um dia vier outra
+  adquirente, a regra do formato muda junto com o adaptador dela.
+- **H292** Quem liga, troca e desliga a maquininha é **quem já gerencia os totens** (`totens.gerenciar`, H35: sócios, administrador e
+  programador), na própria unidade. Nenhuma ação nova.
+- **H293** O histórico mostra **todas** as ligações de cada totem, a mais recente primeiro, com quem ligou, quem desligou e quando.
+  Ligar outra maquininha desliga a anterior na mesma hora (as duas ficam no histórico).
+- **H294** Uma maquininha fica ligada a **um totem por vez**: ligar a mesma em outro totem é recusado ("já está ligada a outro totem.
+  Desligue lá primeiro"). Desligar (ou trocar) com um pagamento esperando nela é recusado.
+- **H295** Sem o pagamento com cartão ligado no servidor (sem `ERP_CARTAO_PRESENCIAL_PROVEDOR`), a seção mostra o histórico, mas
+  **não deixa ligar** e diz o porquê. O provedor é sempre o do servidor, nunca o que a tela manda.
+- **H296** **Revogar o totem desliga a maquininha dele na mesma hora** (mesma transação, com quem revogou como autor e o registro na
+  auditoria). Assim, ela pode ser ligada a outro totem, por exemplo ao parear um aparelho novo no lugar. Revogar com um pagamento aberto
+  na maquininha (o cliente pagando) é recusado, com a frase do porquê; terminado o pagamento, revoga.
+
+Revisão do PR 656 (27/12/2026), com as correções no mesmo PR:
+- **B1:** a H296 acima.
+- **M1:** duas pessoas ligando a mesma maquininha ao mesmo tempo dá "já está ligada a outro totem", nunca erro interno.
+- **M2:** a troca e o desligar com pagamento aberto são recusados pela conferência do domínio, que trava a ligação antes de
+  conferir, e não pela frase do gatilho. O gatilho da 0161 continua de defesa.
+- **M3:** teste do totem de outra unidade: não liga, não aparece na lista e não desliga.
+- **L1:** o texto do desligar diz o que o banco faz (pagamento aberto agora).
+- **L2:** o comentário marca a regra das letras como hipótese (H291).
+- **L3:** a tela marca a ligação feita com outro provedor.
+- **L5:** a gaveta tem o passo de revisar antes de ligar.
+- **Pendência (L4):** a homologação ainda não tem `ERP_CARTAO_PRESENCIAL_PROVEDOR`; o coordenador cuida.
+
 ## Adendo (26/12/2026): o Pix do totem pago e ainda sem confirmação (H270 a H274, e H290, HIPÓTESES para o "ok")
 Item 2 da lista "Para o T3a, da faxina". Construído na branch `feat/totem-aviso-pago-sem-confirmacao` (migração **0167**), pelas regras
 de sempre. Enquanto o Pix do totem não é confirmado, o totem fica preso na tela do Pix, de propósito, para não cobrar duas vezes. Quando o
