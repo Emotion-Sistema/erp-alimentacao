@@ -251,6 +251,22 @@ export type CobrancaPix = {
   qrImagem: string | null;
 };
 
+/**
+ * O pagamento no cartão (Totem T5-2c, H297 a H303): o valor foi mandado à maquininha ao lado do totem, que espera o cartão até
+ * `venceEm` (3 minutos, a hora do banco). A tela só mostra; quem diz como acabou é o provedor, pela fonte (nunca a tela).
+ */
+export type CobrancaNoCartao = {
+  forma: "cartao";
+  id: string;
+  valorCentavos: number;
+  /** Data e hora (ISO, no relógio do aparelho) em que a maquininha deixa de esperar o cartão. */
+  venceEm: string;
+};
+
+/** A cobrança que a tela mostra: o QR do Pix ou a espera da maquininha. */
+export type CobrancaNaTela = CobrancaPix | CobrancaNoCartao;
+export const ehDoCartao = (c: CobrancaNaTela | null | undefined): c is CobrancaNoCartao => !!c && "forma" in c && c.forma === "cartao";
+
 export type Comprovante = {
   /** QR da nota (H26; a forma depende do contador). Nulo enquanto não houver nota. */
   notaQr: string | null;
@@ -272,9 +288,17 @@ export type SituacaoDoPagamento =
       /** Acabou há mais de 30 minutos: quem pagou já foi, e a senha não aparece para quem estiver ali. */
       antiga?: true;
     }
+  /** Acabou sem pagamento: nada foi cobrado (no cartão: cancelado, vencido ou não chegou à maquininha). */
   | { estado: "vencido" }
   /** Pago, mas um item acabou no instante do pagamento: devolução automática. */
-  | { estado: "devolvido"; numero: string; antiga?: true };
+  | { estado: "devolvido"; numero: string; antiga?: true }
+  /** Só do cartão (T5-2c): a maquininha recusou o cartão. Nada foi cobrado; dá para tentar de novo ou pagar com Pix. */
+  | { estado: "recusado" }
+  /**
+   * Só do cartão (T5-2c): a maquininha não confirmou nem negou. NUNCA "nada foi cobrado" e nunca a senha: se ela cobrar, o valor
+   * volta sozinho (o worker continua perguntando ao provedor).
+   */
+  | { estado: "sem_confirmacao" };
 
 /**
  * A conta do app no totem (PR T3b; H11 a H16). O QR leva ao celular um código de uso único que vale 2 minutos e só para
@@ -334,6 +358,18 @@ export interface FonteDoTotem {
   situacaoDoPagamento(cobrancaId: string): Promise<SituacaoDoPagamento>;
   /** Cancelar o pedido (Recomeçar, Cancelar, inatividade). Com cobrança aberta, ela é cancelada. */
   cancelar(cobrancaId: string | null): Promise<void>;
+  /**
+   * T5-2c: "Cartão" (só quando `formasDePagar` tem "cartao": a maquininha ligada a este totem e o provedor no servidor). O mesmo
+   * pedido, o mesmo total visto e a mesma porta do Pagar do Pix; o valor vai à maquininha ao lado.
+   */
+  pagarComCartao(pedido: PedidoDoTotem, totalVistoCentavos: number, comConta?: boolean): Promise<CobrancaNoCartao>;
+  /** A situação do pagamento no cartão (só lê: só o provedor confirma). "aguardando": a maquininha espera o cartão. */
+  situacaoDoCartao(cobrancaId: string): Promise<SituacaoDoPagamento>;
+  /**
+   * Cancelar o pagamento no cartão: pergunta à maquininha. Não valeu (o cliente está pagando nela, ou ela não respondeu): erro
+   * com a frase para a tela, e o pagamento continua esperando.
+   */
+  cancelarCartao(cobrancaId: string): Promise<void>;
   /**
    * H25: avisa a equipe (o aviso vai ao atendente e ao supervisor da unidade). `tela`: onde o cliente está. "ja_chamado": já há
    * um chamado aberto deste totem (ou um de menos de 1 minuto); nada novo, a tela mostra "já chamamos".

@@ -39,6 +39,8 @@ const ROTAS_DO_SERVIDOR: Record<string, { rotas: string[]; porta: string }> = {
   // A foto (PR A3). Sem o cookie do totem, o limite por IP vem antes da porta (não lê o banco; escrito no arquivo e na 0066, H217).
   // A batida (A2). O corpo pequeno é lido antes da porta, de propósito (escrito no arquivo e na 0066, H208).
   "rotas-batimento.ts": { rotas: ["batimento"], porta: "registrarBatimentoDoTotem(" },
+  // O cartão na maquininha (T5-2c). Sem o cookie do totem, o limite por IP (limitarSemTotem) vem antes da porta (não lê o banco).
+  "rotas-cartao.ts": { rotas: ["cancelarCartao", "pagarComCartao", "situacaoDoCartao"], porta: "exigirTotem(" },
   // "Chamar atendente" (PR A5, migração 0163). Sem o cookie do totem, o limite por IP (limitarSemTotem) vem antes da porta (não lê o banco).
   "rotas-chamado.ts": { rotas: ["chamar"], porta: "exigirTotem(" },
   // O "Combina com" (A4). Sem o cookie do totem, o limite por IP (`limitarSemTotem`, o de rotas.ts) vem antes da porta e não lê o banco.
@@ -154,7 +156,14 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
     const vezes = (r: RegExp) => codigo.flatMap((f) => [...readFileSync(f, "utf8").matchAll(r)].map(() => relative(APP, f)));
     expect(vezes(/\bfonte\.pagarComPix\(/g)).toEqual([join("app", "partes", "pix.ts")]);
     expect(vezes(/["'`](?:\/api\/totem\/)?pagar["'`]\s*,/g).filter((f) => f !== join("app", "partes", "pix.ts"))).toEqual([join("fonte", "servidor.ts")]);
-    expect(readFileSync(join(APP, "fonte", "servidor.ts"), "utf8")).toMatch(/await passarPelaPorta\(t\);[^]{0,300}chamar<CobrancaNaResposta>\("pagar"/);
+    // O cartão (T5-2c) pelo mesmo lugar da tela e pelo mesmo caminho da fonte: a porta única e só depois o pedido ao servidor.
+    expect(vezes(/\bfonte\.pagarComCartao\(/g)).toEqual([join("app", "partes", "pix.ts")]);
+    expect(vezes(/["'`](?:\/api\/totem\/)?cartao\/pagar["'`]/g)).toEqual([join("fonte", "servidor.ts")]);
+    const real = readFileSync(join(APP, "fonte", "servidor.ts"), "utf8");
+    expect(real).toMatch(/await passarPelaPorta\(t\);[^]{0,300}c = await enviar\(/);
+    expect([...real.matchAll(/\benviar\(/g)]).toHaveLength(1);
+    expect(real).toMatch(/pagarPelaPorta\(pedido, comConta, "pix", \(corpo\) => chamar<CobrancaNaResposta>\("pagar"/);
+    expect(real).toMatch(/pagarPelaPorta\(pedido, comConta, "cartao", \(corpo\) => chamar<CobrancaDoCartaoNaResposta>\("cartao\/pagar"/);
   });
   it("os relógios da tela, em milissegundos, são os combinados", () => {
     expect({ ...tempos, SEM_INATIVIDADE: [...tempos.SEM_INATIVIDADE].sort(), FIM_DO_PAGAMENTO: [...tempos.FIM_DO_PAGAMENTO].sort(), semRede: undefined }).toEqual({
@@ -170,7 +179,7 @@ describe("o app do totem: telas só de tela, rotas só pelo servidor do totem", 
       ATUALIZAR_O_DESCANSO_MS: 120_000,
       REVISAR_DE_NOVO_MS: { muitosToques: 10_000, semResposta: 3_000 },
       FALHAS_DA_REVISAO: 3,
-      SEM_INATIVIDADE: ["cancelado", "descanso", "pix", "pronto", "semrede"],
+      SEM_INATIVIDADE: ["cancelado", "cartao", "descanso", "pix", "pronto", "semrede"],
       FIM_DO_PAGAMENTO: ["devolucao", "pronto"],
       semRede: undefined,
     });

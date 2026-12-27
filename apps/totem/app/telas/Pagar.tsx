@@ -3,11 +3,15 @@
 import { useEffect, useState } from "react";
 import { AjudaNoCanto, AvisoDaRevisao, Etapas, Qr, Topo, reais } from "../comum";
 import { useTotem } from "../contexto";
+import { ehDoCartao } from "../../fonte/tipos";
 import { DesenhoCartao, DesenhoPix, Icone } from "../icones";
 
-/** Como pagar. H10: a 1ª versão é só Pix; o cartão aparece "Em breve" até haver maquininha integrada (T5). */
+/**
+ * Como pagar. H10: o Pix sempre; o cartão só com a maquininha ligada a este totem e o provedor no servidor (T5-2c, H298). Sem
+ * isso, o cartão aparece "Em breve". As duas formas cobram o mesmo total, o último que a pessoa viu.
+ */
 export function TelaPagamento() {
-  const { revisao, situacao, pagarComPix, erro, voltarDoPagamento } = useTotem();
+  const { revisao, situacao, pagarComPix, pagarComCartao, erro, voltarDoPagamento } = useTotem();
   const [gerando, setGerando] = useState(false);
   const temCartao = !!situacao?.formasDePagar.includes("cartao");
   return (
@@ -43,7 +47,17 @@ export function TelaPagamento() {
               <path d="M9 5l7 7-7 7" />
             </svg>
           </button>
-          <button type="button" className="forma forma--cartao" aria-disabled={!temCartao || undefined} disabled={!temCartao}>
+          <button
+            type="button"
+            className="forma forma--cartao"
+            aria-disabled={!temCartao || undefined}
+            disabled={!temCartao || gerando || !revisao?.podePagar}
+            onClick={async () => {
+              setGerando(true);
+              await pagarComCartao();
+              setGerando(false);
+            }}
+          >
             <DesenhoCartao />
             <div>
               <b>Cartão</b>
@@ -86,16 +100,17 @@ function useRelogio(venceEm: string | undefined): string {
 /** Pix: QR na tela, vence em 15 min. Só segue quando o banco confirma pela fonte (nunca pela tela). */
 export function TelaPix() {
   const { cobranca, encerrando, trocarFormaDePagar, cancelarPedido, erro } = useTotem();
-  const relogio = useRelogio(cobranca?.venceEm);
-  if (!cobranca) return null;
+  const pix = cobranca && !ehDoCartao(cobranca) ? cobranca : null;
+  const relogio = useRelogio(pix?.venceEm);
+  if (!pix) return null;
   return (
     <section className="tela" aria-label="Pagar com Pix">
       <Topo />
       <Etapas />
       <div className="conteudo pix">
         <h1 className="titulo">Pague com Pix</h1>
-        <div className="pix-valor">{reais(cobranca.valorCentavos)}</div>
-        <Qr imagem={cobranca.qrImagem} semente={cobranca.id.length * 97 + 13} rotulo="QR Code do Pix" />
+        <div className="pix-valor">{reais(pix.valorCentavos)}</div>
+        <Qr imagem={pix.qrImagem} semente={pix.id.length * 97 + 13} rotulo="QR Code do Pix" />
         <div className="relogio">
           <Icone nome="relogio" traco={2.4} />
           Vence em <span>{relogio}</span>

@@ -8,7 +8,8 @@ export const AVISO_DE_INATIVIDADE_MS = 75_000;
  * (H36, responsável 25/12/2026: quem está pagando no app do banco não perde o pedido; a tela espera os 15 min do
  * próprio Pix, com "Cancelar pedido" sempre à mão).
  */
-export const SEM_INATIVIDADE = new Set<Tela>(["descanso", "pronto", "semrede", "cancelado", "pix"]);
+// O cartão na maquininha (T5-2c) também: quem está ali pode estar pagando nela, e ela encerra sozinha no prazo dela (3 min).
+export const SEM_INATIVIDADE = new Set<Tela>(["descanso", "pronto", "semrede", "cancelado", "pix", "cartao"]);
 /** O fim de quem pagou: a senha ou a devolução. Nada tira esta tela antes da hora, nem a internet cair. */
 export const FIM_DO_PAGAMENTO = new Set<Tela>(["pronto", "devolucao"]);
 /** Fora do ar, menos para quem está vendo a senha ou a devolução. */

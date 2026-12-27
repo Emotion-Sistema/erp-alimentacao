@@ -94,6 +94,19 @@ export * from "./totem-pedido-comum";
 
 const PRECO_MUDOU_AGORA = "O preço mudou agora. Confira o pedido e toque em Pagar de novo.";
 
+/** Um pagamento no cartão deste totem ainda na maquininha (H297): nada de Pix nem de outra cobrança até ele terminar. */
+export const CARTAO_EM_ANDAMENTO_NO_TOTEM = "Há um pagamento no cartão em andamento neste totem: termine na maquininha ou chame o atendente.";
+
+/** Este totem tem uma cobrança do cartão presencial esperando na maquininha (criando ou aguardando)? */
+export async function cartaoEmAndamentoNoTotem(db: Banco, totemId: number): Promise<{ cobrancaId: number } | null> {
+  const r = (
+    await sql<{ id: number }>`SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
+      WHERE o.totem_id = ${totemId} AND o.ponto_de_venda = 'totem' AND lp.forma = 'cartao_presencial' AND lp.estado IN ('criando', 'aguardando')
+      ORDER BY lp.id DESC LIMIT 1`.execute(db)
+  ).rows[0];
+  return r ? { cobrancaId: r.id } : null;
+}
+
 // ---------------------------------------------------------------- formatos
 
 /** O item do totem: o mesmo do carrinho online (sem "para quem": a conta do app entra na T3b). */
@@ -198,7 +211,7 @@ export async function itensDoTotem(db: Banco, unidadeId: number, opcoes: { publi
  * O cardápio do totem: o da loja (preço, horário, disponibilidade e escolhas do canal loja; RC-09), só com o que está
  * marcado "vende no totem", e os alérgenos da ficha (H34). Nada de custo, estoque em número ou nome de funcionário.
  */
-export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes: { pix: ProvedorPix | null }): Promise<CardapioDoTotemNoServidor> {
+export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes: { pix: ProvedorPix | null; cartao?: boolean }): Promise<CardapioDoTotemNoServidor> {
   const [loja, itens] = await Promise.all([lojaAgora(db, totem.unidadeId), itensDoTotem(db, totem.unidadeId)]);
   const fichas = await publicoDasFichasDosProdutos(db, itens.map((i) => i.id));
   const nomes = (await sql<{ codigo: string; nome: string }>`SELECT codigo, nome FROM alergenico ORDER BY ordem, codigo`.execute(db)).rows;
@@ -214,7 +227,8 @@ export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes:
   }));
   return {
     nomesDosAlergenicos: Object.fromEntries(nomes.map((x) => [x.codigo, x.nome])),
-    loja: { ...loja, pagamento: opcoes.pix !== null },
+    // O cartão aparece só com a maquininha ligada a este totem e o provedor configurado no servidor (H86, H298).
+    loja: { ...loja, pagamento: opcoes.pix !== null, cartao: opcoes.cartao === true },
     itens: doCardapio,
     // As fotos, a cozinha cheia e os atalhos do almoço (PR A3, H210 a H219).
     vitrine: await vitrineDoTotem(db, totem.unidadeId, doCardapio),
@@ -605,6 +619,9 @@ export async function pagarNoTotemPelo<T>(
     const conta = (await sql<{ abertos: number; na_hora: number }>`SELECT abertos, na_hora FROM totem_pedidos_na_hora(${totem.id})`.execute(trx)).rows[0]!;
     if (conta.abertos >= ABERTOS_POR_TOTEM) throw new ErroDeRegra("conflito", cartao?.comPagamentoAberto ?? TOTEM_COM_PIX_ABERTO);
     if (conta.na_hora >= PEDIDOS_POR_HORA_POR_TOTEM) throw new ErroDeRegra("bloqueado", TOTEM_NO_LIMITE);
+    // Um pagamento no cartão deste totem ainda na maquininha (Totem T5-2c, H297): o Pix não sai enquanto ele não terminar (o
+    // cliente pode estar pagando nela). O cartão novo passa pela regra da maquininha (H83, H243), que cancela ou espera a anterior.
+    if (!cartao && (await cartaoEmAndamentoNoTotem(trx, totem.id))) throw new ErroDeRegra("conflito", CARTAO_EM_ANDAMENTO_NO_TOTEM);
     // 2b. A conta do app (PR T3b parte 2a), na ordem das travas do plano: a da conta (a mesma da 0124: conectar e "Desconectar"
     // no celular esperam este "Pagar"), a linha do totem FOR SHARE (o totem não desconecta, não troca de conta e não é revogado
     // até o fim) e as regras do Clube (compartilhada); depois, a conexão relida. Tudo isso ANTES do pedido e do estoque. A tela
@@ -740,9 +757,27 @@ async function previsaoDoPedido(db: Banco, totem: TotemDoAparelho, pedidoId: num
   return pior === null ? null : previsaoParaOCliente(c.agora.getTime(), pior);
 }
 
-/** A situação do pagamento (a tela pergunta a cada poucos segundos). Só lê: a tela nunca confirma nada. */
+/** A forma da cobrança deste totem (nula: não existe). O papel do totem lê a coluna; quem a chama já conferiu o totem. */
+async function formaDaCobranca(db: Banco, cobrancaId: number): Promise<string | null> {
+  return (await sql<{ forma: string }>`SELECT forma FROM loja_pagamento WHERE id = ${cobrancaId}`.execute(db)).rows[0]?.forma ?? null;
+}
+
+/**
+ * A situação do pagamento do Pix (a tela pergunta a cada poucos segundos). Só lê: a tela nunca confirma nada. Só a cobrança do
+ * Pix (revisão do PR 645, L2): a do cartão tem a rota dela (situacaoDoCartaoNoTotem), e a resposta de uma pela outra levaria a
+ * tela a tratar a maquininha como Pix.
+ */
 export async function situacaoNoTotem(db: Banco, totem: TotemNoServidor, cobrancaId: unknown): Promise<SituacaoNoTotem> {
   const id = validar(idDaCobranca, cobrancaId);
+  if ((await formaDaCobranca(db, id)) !== "pix") throw new ErroDeRegra("nao_encontrado", COBRANCA_NAO_ENCONTRADA);
+  return situacaoDaCobrancaNoTotem(db, totem, id);
+}
+
+/**
+ * A situação de uma cobrança deste totem, de qualquer forma (o Pix acima; o cartão em totem-cartao.ts, para a senha e a
+ * devolução). Não existe ou é de outro totem: "não encontrada".
+ */
+export async function situacaoDaCobrancaNoTotem(db: Banco, totem: TotemNoServidor, id: number): Promise<SituacaoNoTotem> {
   const c = await cobrancaDoTotem(db, totem, id);
   if (!c) throw new ErroDeRegra("nao_encontrado", COBRANCA_NAO_ENCONTRADA);
   switch (c.estado) {
@@ -778,7 +813,8 @@ export async function cancelarNoTotem(
 ): Promise<SituacaoNoTotem> {
   const id = validar(idDaCobranca, cobrancaId);
   const c = await cobrancaDoTotem(db, totem, id);
-  if (!c) throw new ErroDeRegra("nao_encontrado", COBRANCA_NAO_ENCONTRADA);
+  // Só a cobrança do Pix (revisão do PR 645, L2): a do cartão é cancelada pela maquininha (cancelarCartaoNoTotem), nunca aqui.
+  if (!c || (await formaDaCobranca(db, id)) !== "pix") throw new ErroDeRegra("nao_encontrado", COBRANCA_NAO_ENCONTRADA);
   if ((c.estado === "aguardando" || c.estado === "criando") && c.txid && pix) {
     let paga = false;
     try {
@@ -790,7 +826,7 @@ export async function cancelarNoTotem(
     if (paga) throw new ErroDeRegra("conflito", PIX_JA_PAGO);
   }
   await encerrarSemPagamento(db, id, "falhou", "cobranca_encerrada", totem.id);
-  const depois = await situacaoNoTotem(db, totem, id);
+  const depois = await situacaoDaCobrancaNoTotem(db, totem, id);
   if (depois.estado === "pago") throw new ErroDeRegra("conflito", PIX_JA_PAGO);
   return depois;
 }

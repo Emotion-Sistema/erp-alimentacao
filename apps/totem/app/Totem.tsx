@@ -38,6 +38,7 @@ import { TelaInicio } from "./telas/Inicio";
 import { TelaConfirmarMesa, TelaMesa } from "./telas/Mesa";
 import { Janelas } from "./telas/Janelas";
 import { TelaNome } from "./telas/Nome";
+import { TelaCartao, TelaFimDoCartao } from "./telas/Cartao";
 import { TelaPagamento, TelaPix, TelaVencido } from "./telas/Pagar";
 import { TelaPedido } from "./telas/Pedido";
 import { TelaCancelado, TelaDevolucao, TelaSemRede } from "./telas/Problemas";
@@ -325,6 +326,7 @@ export function Totem() {
     fecharFolha: () => setFolha(null),
     cobranca,
     encerrando: daCobranca.encerrando,
+    fimDoCartao: daCobranca.fimDoCartao,
     ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, esquecerConfirmacao, setRecusas, totalVistoRef, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
     pago: daCobranca.pago,
     pedidoPago: daCobranca.pedidoPago,
@@ -359,7 +361,8 @@ export function Totem() {
     ...acoesDoDesconto({ fonte, pedido, beneficios, setErro }),
   };
 
-  daCobranca.pagarRef.current = ctx.pagarComPix;
+  // O Pagar que espera a cobrança de antes tenta de novo com a forma que a pessoa escolheu.
+  daCobranca.pagarRef.current = daCobranca.formaRef.current === "cartao" ? ctx.pagarComCartao : ctx.pagarComPix;
 
   const classes = ["totem", acess.letra && "letra-maior", acess.contraste && "contraste", acess.alcance && "alcance"].filter(Boolean).join(" ");
 
@@ -379,6 +382,8 @@ export function Totem() {
           {tela === "pagamento" && <TelaPagamento />}
           {tela === "pix" && <TelaPix />}
           {tela === "vencido" && <TelaVencido />}
+          {tela === "cartao" && <TelaCartao />}
+          {tela === "cartaoFim" && <TelaFimDoCartao />}
           {tela === "pronto" && <TelaPronto />}
           {tela === "devolucao" && <TelaDevolucao />}
           {tela === "cancelado" && <TelaCancelado />}

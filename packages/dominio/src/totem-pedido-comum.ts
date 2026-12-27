@@ -31,7 +31,8 @@ export type ItemDoCardapioDoTotem = {
 
 export type CardapioDoTotemNoServidor = {
   /** A loja agora (horário e pausa da loja, H2). Fechada: o totem não vende. */
-  loja: { aberta: boolean; texto: string; pagamento: boolean };
+  /** `cartao`: o cartão na maquininha ao lado do totem está disponível agora (Totem T5-2c, H298). */
+  loja: { aberta: boolean; texto: string; pagamento: boolean; cartao: boolean };
   itens: ItemDoCardapioDoTotem[];
   /** O nome de cada código de alérgeno da lista da casa (a tela mostra o nome). */
   nomesDosAlergenicos: Record<string, string>;

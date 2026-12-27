@@ -5,7 +5,7 @@ import type { FimDaCobranca } from "../fonte/retomada";
 import type {
   CardapioDoTotem,
   ConfirmacaoNoTotem,
-  CobrancaPix,
+  CobrancaNaTela,
   ContaNoTotem,
   Descanso,
   FonteDoTotem,
@@ -34,6 +34,10 @@ export type Tela =
   | "nome"
   | "pagamento"
   | "pix"
+  /** T5-2c: "Aproxime ou insira o cartão na maquininha ao lado", até a maquininha (pelo provedor) dizer como acabou. */
+  | "cartao"
+  /** T5-2c: o cartão acabou sem pagamento (recusado, vencido) ou sem confirmação (`fimDoCartao`). */
+  | "cartaoFim"
   | "pronto"
   | "vencido"
   | "devolucao"
@@ -67,6 +71,8 @@ export type PedidoFeito = { modo: ModoDeComer; nome: string; talheres: boolean }
 export type FimDeAntes = { modo: ModoDeComer; fim: FimDaCobranca; antiga?: boolean };
 
 export type Pago = Extract<SituacaoDoPagamento, { estado: "pago" }>;
+/** Como o pagamento no cartão acabou sem a senha: recusado ou vencido (nada cobrado) ou sem confirmação (nunca "nada cobrado"). */
+export type FimDoCartao = "recusado" | "vencido" | "sem_confirmacao";
 
 /** PR T3b parte 2b: a confirmação no celular que a tela pediu (os 2 números) e se o celular já confirmou. */
 export type ConfirmacaoNaTela = ConfirmacaoNoTotem & { estado: "aguardando" | "autorizada" };
@@ -119,13 +125,19 @@ export type ContextoDoTotem = {
   folha: Montagem | null;
   abrirFolha: (id: number) => void;
   fecharFolha: () => void;
-  cobranca: CobrancaPix | null;
+  /** A cobrança aberta: o Pix (com o QR) ou o cartão na maquininha (T5-2c). */
+  cobranca: CobrancaNaTela | null;
   /** Cancelando a cobrança (esperando o servidor dizer se ela acabou ou já foi paga). */
   encerrando: boolean;
   pagarComPix: () => Promise<void>;
+  /** T5-2c: o mesmo Pagar, com o valor indo à maquininha ao lado (só com "cartao" em `situacao.formasDePagar`). */
+  pagarComCartao: () => Promise<void>;
+  fimDoCartao: FimDoCartao | null;
   trocarFormaDePagar: () => void;
   /** "Cancelar pedido" e "Recomeçar". */
   cancelarPedido: () => void;
+  /** O fim do cartão sem confirmação: o pedido sai e o totem volta ao início, sem a tela "Pedido cancelado" (T5-2c). */
+  voltarAoInicio: () => void;
   pago: Pago | null;
   pedidoPago: RevisaoDoPedido | null;
   feito: PedidoFeito | null;

@@ -3,10 +3,11 @@
  * ainda vê a senha (faxina, defeito 11). Só a referência da cobrança e se é comer aqui ou levar; nada da pessoa nem do pedido.
  * Some quando a cobrança acaba e o cliente já viu o fim dela. É só da fonte real (fora de `tipos.ts`, que é comum às duas).
  */
-import type { CobrancaPix, ModoDeComer, SituacaoDoPagamento } from "./tipos";
+import type { CobrancaNaTela, ModoDeComer, SituacaoDoPagamento } from "./tipos";
 
 export type FimDaCobranca = Extract<SituacaoDoPagamento, { estado: "pago" | "devolvido" }>;
-export type Retomada = { modo: ModoDeComer; cobranca: CobrancaPix } | { modo: ModoDeComer; fim: FimDaCobranca };
+/** `cobranca`: a que ainda espera, o Pix (com o QR) ou o cartão na maquininha (T5-2c), que volta pelas rotas do cartão. */
+export type Retomada = { modo: ModoDeComer; cobranca: CobrancaNaTela } | { modo: ModoDeComer; fim: FimDaCobranca };
 
 /** O Pagar achou uma cobrança de antes que já acabou e ninguém viu: em vez de gerar outra, a tela mostra o fim dela. */
 export class FimDaCobrancaDeAntes extends Error {
@@ -26,9 +27,22 @@ export class EsperandoACobrancaDeAntes extends Error {
   }
 }
 
+/** A mesma frase do servidor (totem-pedido.ts, CARTAO_EM_ANDAMENTO_NO_TOTEM): as telas não importam o domínio. */
+export const CARTAO_EM_ANDAMENTO = "Há um pagamento no cartão em andamento neste totem: termine na maquininha ou chame o atendente.";
+/**
+ * O Pagar achou um pagamento no cartão de antes ainda na maquininha (T5-2c, H297): nem Pix nem outra cobrança até ele terminar
+ * (quem está ali pode estar pagando nela). Como a espera pela cobrança de antes: a tela tenta de novo sozinha, de tempos em tempos.
+ */
+export class CartaoEmAndamento extends EsperandoACobrancaDeAntes {
+  constructor() {
+    super();
+    this.message = CARTAO_EM_ANDAMENTO;
+  }
+}
+
 export interface RetomaCobranca {
   /** O QR desta cobrança apareceu na tela: guarda a referência no aparelho. */
-  mostrada(cobranca: Pick<CobrancaPix, "id">, modo: ModoDeComer): void;
+  mostrada(cobranca: CobrancaNaTela, modo: ModoDeComer): void;
   /**
    * A cobrança que ficou de antes: aberta (volta para a tela do Pix), paga ou devolvida (mostra o fim), ou nenhuma. Antes disso
    * acerta o "Pagar" cuja resposta se perdeu: acha a cobrança pela chave e a cancela (o QR dela nunca apareceu). `soNaTela`: não
@@ -45,7 +59,8 @@ export interface RetomaCobranca {
  * O que fica no aparelho: a cobrança na tela, com a hora em que o Pix dela vence (a do servidor), e, à parte, a chave do "Pagar"
  * que ainda não teve resposta.
  */
-export type Guardada = { cobrancaId: string; modo: ModoDeComer; venceEm: string | null };
+/** `forma`: "cartao" para o pagamento na maquininha (T5-2c, H299); sem ela, o Pix (o que os aparelhos de antes guardaram). */
+export type Guardada = { cobrancaId: string; modo: ModoDeComer; venceEm: string | null; forma?: "cartao" };
 
 /** Por quanto tempo o fim de uma cobrança espera por quem pagou. Depois, ele já foi: a senha não aparece para o próximo cliente. */
 const FIM_VALE_MS = 30 * 60_000;
@@ -79,11 +94,13 @@ export function gavetaDoNavegador(): Gaveta | null {
 
 /** Lê e grava no aparelho; sem armazenamento (ou com ele cheio ou bloqueado), vale só a memória. */
 export function criarGaveta(gaveta: Gaveta | null) {
+  /** Havia algo guardado que não deu para ler (ex.: uma forma desconhecida): como apagado, o servidor diz qual é a última. */
+  let ilegivel = false;
   let atual: Guardada | null = ler();
   let pagando: string | null = lerChave();
   // A marca NÃO é gravada aqui: só quando o servidor respondeu qual é a última cobrança (`marcar`, em fonte/servidor.ts; revisão do
   // PR 645, B1). Aberto sem rede e recarregado, o armazenamento continua "apagado" e a pergunta é feita de novo.
-  const apagada = !temMarca();
+  const apagada = !temMarca() || ilegivel;
   function gravar(nome: string, valor: string | null) {
     try {
       if (valor) gaveta?.setItem(nome, valor);
@@ -109,11 +126,20 @@ export function criarGaveta(gaveta: Gaveta | null) {
   }
   function ler(): Guardada | null {
     try {
-      const g = JSON.parse(gaveta?.getItem(NOME) ?? "null") as Partial<Guardada> | null;
-      return g && /^\d{1,10}$/.test(g.cobrancaId ?? "") && (g.modo === "aqui" || g.modo === "levar")
-        ? { cobrancaId: g.cobrancaId!, modo: g.modo, venceEm: typeof g.venceEm === "string" && Number.isFinite(Date.parse(g.venceEm)) ? g.venceEm : null }
-        : null;
+      const g = JSON.parse(gaveta?.getItem(NOME) ?? "null") as (Omit<Partial<Guardada>, "forma"> & { forma?: unknown }) | null;
+      // Uma forma desconhecida não vira Pix: sem saber a forma, não dá para perguntar pela rota certa (a última, do servidor, diz).
+      if (!g) return null;
+      if (!/^\d{1,10}$/.test(g.cobrancaId ?? "") || (g.modo !== "aqui" && g.modo !== "levar") || (g.forma !== undefined && g.forma !== "cartao")) {
+        // Sai do armazenamento junto com a marca: se a página cair antes de o servidor responder, abre de novo como apagada.
+        ilegivel = true;
+        gravar(NOME_DA_MARCA, null);
+        gravar(NOME, null);
+        return null;
+      }
+      const venceEm = typeof g.venceEm === "string" && Number.isFinite(Date.parse(g.venceEm)) ? g.venceEm : null;
+      return { cobrancaId: g.cobrancaId!, modo: g.modo, venceEm, ...(g.forma === "cartao" ? { forma: "cartao" as const } : {}) };
     } catch {
+      ilegivel = gaveta !== null;
       return null;
     }
   }

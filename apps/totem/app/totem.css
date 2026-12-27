@@ -2507,3 +2507,27 @@ body {
 .repetir--aviso {
   background: var(--aviso-fundo);
 }
+
+/* ===== Cartão na maquininha (T5-2c) ===== */
+.cartao-maquininha {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: 660px;
+  padding: 48px 40px;
+  border-radius: 30px;
+  background: var(--cartao);
+  box-shadow:
+    0 10px 40px var(--sombra-leve),
+    inset 0 0 0 3px var(--borda-suave);
+}
+.cartao-maquininha .icone {
+  width: 260px;
+  height: 260px;
+  color: var(--botao);
+}
+.cartao-maquininha p {
+  font-size: 40px;
+  line-height: 1.2;
+}

@@ -8,10 +8,9 @@
  * do Pix: nada da pessoa (nome, conta, itens) nem o valor (a tela lê o valor da própria cobrança, que é o total que a pessoa viu).
  * Nunca gera cobrança: o Pix só nasce no "Pagar" (porta única, fonte/porta-do-pagar.ts).
  *
- * SÓ O PIX (H275): o cartão presencial (motor da T5-2a, totem-cartao.ts) ainda não tem tela no totem (T5-2c), e a fonte retoma pelas
- * rotas do Pix (situação com o QR, cancelar perguntando ao Pix). Uma cobrança de cartão retomada como Pix seria cancelada sem
- * perguntar à maquininha, com o cliente talvez pagando nela. A T5-2c, que liga o cartão na tela, estende esta regra (a forma na
- * resposta e a retomada pelas rotas do cartão).
+ * TODAS AS FORMAS (Totem T5-2c, H297; antes, só o Pix, H275): a resposta diz a forma, e a fonte retoma pelas rotas dela (o cartão
+ * pelas rotas do cartão: a situação na maquininha e o cancelar que pergunta a ela; nunca pelas do Pix). A cobrança do cartão ainda
+ * na maquininha vem com o BLOQUEIO: o totem não gera Pix nem outra cobrança até ela terminar (o cliente pode estar pagando nela).
  *
  * Qual é "a última":
  *   1. a cobrança aberta mais recente deste totem (criando ou esperando o Pix), se houver;
@@ -22,17 +21,23 @@
  *      Pagar não gera outra com um fim que ninguém viu), e ela não volta (H276).
  */
 import { sql, type Banco } from "@erp/banco";
-import type { TotemNoServidor } from "./totem-pedido";
+import { CARTAO_EM_ANDAMENTO_NO_TOTEM, type TotemNoServidor } from "./totem-pedido";
 
 /** O mesmo tempo da tela (FIM_VALE_MS, fonte/retomada.ts): depois disso, quem pagou já foi. */
 export const JANELA_DO_FIM_MINUTOS = 30;
 
-export type UltimaCobrancaDoTotem = { cobrancaId: number; modo: "aqui" | "levar"; venceEm: string | null } | { cobrancaId: null; modo: null; venceEm: null };
+/**
+ * `forma`: pix ou cartao (a maquininha). `bloqueio`: a frase para a tela quando a cobrança do cartão ainda está na maquininha (o
+ * totem não gera Pix nem outra cobrança até ela terminar); nulo nos outros casos.
+ */
+export type UltimaCobrancaDoTotem =
+  | { cobrancaId: number; modo: "aqui" | "levar"; venceEm: string | null; forma: "pix" | "cartao"; bloqueio: string | null }
+  | { cobrancaId: null; modo: null; venceEm: null; forma: null; bloqueio: null };
 
 /** Os motivos da devolução de uma cobrança que já tinha saído da tela (loja-pagamento.ts, tratarPagamentoOnlineNaTrx). */
 const SAIU_DA_TELA = new Set(["cobranca_encerrada", "confirmado_apos_encerrar", "cobrado_apos_conferencia"]);
 
-const NENHUMA: UltimaCobrancaDoTotem = { cobrancaId: null, modo: null, venceEm: null };
+const NENHUMA: UltimaCobrancaDoTotem = { cobrancaId: null, modo: null, venceEm: null, forma: null, bloqueio: null };
 
 /**
  * `agora`: a hora do servidor do totem (a mesma que vai em `agora` nas respostas e com que a tela confere a janela do fim); os
@@ -41,11 +46,11 @@ const NENHUMA: UltimaCobrancaDoTotem = { cobrancaId: null, modo: null, venceEm: 
 export async function ultimaCobrancaDoTotem(db: Banco, totem: TotemNoServidor, { agora = new Date() }: { agora?: Date } = {}): Promise<UltimaCobrancaDoTotem> {
   // As duas horas limitam a busca (o Pix vale 15 minutos; o fim, mais 30): nada mais antigo pode voltar.
   const candidata = (
-    await sql<{ id: number; tipo: string }>`
-      SELECT lp.id, p.tipo FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id JOIN pedido p ON p.id = o.pedido_id
+    await sql<{ id: number; tipo: string; forma: string }>`
+      SELECT lp.id, p.tipo, lp.forma FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id JOIN pedido p ON p.id = o.pedido_id
       -- O totem pelo resumo do token também aqui (revisão do PR 645, L4), não só pelo número: o papel do totem não lê a tabela totem.
       JOIN totem_do_token(${totem.tokenResumo}) t ON t.id = o.totem_id
-      WHERE o.totem_id = ${totem.id} AND o.ponto_de_venda = 'totem' AND lp.forma = 'pix' AND o.criado_em > ${agora}::timestamptz - interval '2 hours'
+      WHERE o.totem_id = ${totem.id} AND o.ponto_de_venda = 'totem' AND o.criado_em > ${agora}::timestamptz - interval '2 hours'
       ORDER BY (lp.estado IN ('criando', 'aguardando')) DESC, lp.id DESC LIMIT 1`.execute(db)
   ).rows[0];
   if (!candidata) return NENHUMA;
@@ -64,5 +69,12 @@ export async function ultimaCobrancaDoTotem(db: Banco, totem: TotemNoServidor, {
     (c.estado === "estorno_pendente" || c.estado === "estornado") && !!c.pago_em && !!c.expira_em && c.pago_em <= c.expira_em && !SAIU_DA_TELA.has(c.motivo ?? "");
   const comPagamento = c.estado === "pago" || devolvidaNaTela;
   if (!aberta && !(comPagamento && c.recente)) return NENHUMA;
-  return { cobrancaId: candidata.id, modo: candidata.tipo === "retirada" ? "levar" : "aqui", venceEm: c.expira_em ? new Date(c.expira_em).toISOString() : null };
+  const forma = candidata.forma === "pix" ? "pix" : "cartao";
+  return {
+    cobrancaId: candidata.id,
+    modo: candidata.tipo === "retirada" ? "levar" : "aqui",
+    venceEm: c.expira_em ? new Date(c.expira_em).toISOString() : null,
+    forma,
+    bloqueio: forma === "cartao" && aberta ? CARTAO_EM_ANDAMENTO_NO_TOTEM : null,
+  };
 }
