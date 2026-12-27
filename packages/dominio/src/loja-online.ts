@@ -232,7 +232,7 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
     configDaLojaOnline(db, u.id),
     situacaoDoDelivery(db, u),
     bairrosDaUnidade(db, u.id),
-    cardapioDaUnidade(db, u.id, "delivery"),
+    cardapioDaUnidade(db, u.id, "delivery", { publico: true }),
   ]);
   const cheia = await cozinhaCheiaAgora(db, u.id, config);
   // A foto que o site também pode mostrar (a mesma regra, pela visão loja_foto da migração 0096).
@@ -363,7 +363,7 @@ export async function revisarComConvenio(
   // A troca por prêmios do Clube (parte 4 da 0072): cada prêmio pela versão que vale agora, o preço do produto no cardápio
   // do delivery e o saldo da conta. O prêmio é um item a mais, coberto inteiro pelos pontos: fora do subtotal (o "vale o
   // maior", o mínimo, o frete grátis e os pontos ganhos contam só os itens pagos).
-  const troca = await premiosDoPedido(db, contaId, d.premios ?? [], u.id, d.receber);
+  const troca = await premiosDoPedido(db, contaId, d.premios ?? [], u.id, d.receber, d.itens);
   impedimentos.push(...troca.impedimentos);
   // Teto de unidades por pedido online (E27, decisão 0057): um pedido grande liga para a loja. O prêmio conta (vai para a
   // cozinha como os outros).

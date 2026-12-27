@@ -239,7 +239,9 @@ const pagar = (t: Totem, corpo: Record<string, unknown>, totalVistoCentavos: num
 /** No celular da própria conta: lê o que o totem pediu e digita os 2 dígitos. */
 async function usarNoCelular(c: Conta, digitos: string) {
   const conf = await confirmacaoDoTotemNoCelular(loja, c.segredo);
-  if (!conf) throw new Error("o celular não viu a confirmação");
+  // Como o celular de verdade: sem confirmação para ver (já usada, trocada por outra ou a conta saiu), a tela diz que não há o
+  // que confirmar. É uma recusa de regra (os testes de corrida aceitam só essas), não um erro.
+  if (!conf) throw new ErroDeRegra("conflito", "o celular não viu a confirmação");
   return autorizarNoCelular(loja, c.segredo, { ref: conf.ref, digitos });
 }
 /** Dígitos certamente errados. */

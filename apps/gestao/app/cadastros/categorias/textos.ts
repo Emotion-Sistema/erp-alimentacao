@@ -56,6 +56,12 @@ export const TC = {
     descricaoAjuda: "Uma frase curta sobre o que entra nesta categoria.",
     descricaoExemplo: "Doces, tortas e sorvetes de massa da casa.",
     posicao: "Posição no cardápio",
+    // A regra das 3 (ideia aceita em 25/12/2026; decisão 0066, adendo de 26/12/2026).
+    esconder: "Esconder do app e do totem com (porções)",
+    esconderAjuda: "Quando restarem esta quantidade ou menos, o app e o totem mostram \"Acabou por hoje\"; o balcão e a mesa vendem até acabar. Vazio: não esconde.",
+    esconderExemplo: "3 (as 3 últimas ficam para o balcão).",
+    esconderErro: "Esconder do app e do totem: um número de 1 a 99 (ou vazio).",
+    esconderVazio: "Não esconde",
     criar: "Criar categoria",
     salvar: "Salvar alteração",
     cancelar: "Cancelar",
