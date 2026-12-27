@@ -177,6 +177,9 @@ describe("o papel da loja pública (erp_loja)", () => {
     ).rows;
     // SECURITY DEFINER: só as estreitas (revisão da 0059), com o search_path fixo terminando em pg_temp.
     expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
+      // Migração 0158 (decisão 0076): o "Acompanhe" público, pelo resumo do segredo do link; só o pedido, a unidade, a senha e
+      // o fim, e só com o link valendo.
+      "acompanhe_do_link(bytea)",
       // Decisão 0065 (migração 0082): só números (quantas pessoas em cada tipo), para a previsão do carrinho.
       "capacidade_por_quem_entrou(integer)",
       // Migração 0100 (parte 7 da 0072): guardar o carrinho do membro (só o desta conta, só de membro ativo; não devolve nada).
@@ -259,6 +262,8 @@ describe("o papel da loja pública (erp_loja)", () => {
       "totem_conta_sair_celular(text)",
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
+      // Migração 0158: o "Acompanhe" público (acima).
+      "acompanhe_do_link(bytea)",
       "capacidade_por_quem_entrou(integer)",
       // Migração 0100: o carrinho do membro (acima).
       "clube_carrinho_guardar(integer,text,jsonb)",

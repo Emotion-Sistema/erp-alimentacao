@@ -117,6 +117,12 @@ if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_CHAVE_ENTREGA=" "$SEGREDOS"; then
   echo "ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)" >> "$SEGREDOS"
   log "chave ERP_CHAVE_ENTREGA criada"
 fi
+# Chave própria do link do "Acompanhe" (decisão 0076): só na gestão (e no totem, no PR 8), nunca na loja. Gerada uma vez;
+# trocar só faz os links do dia (QR do comprovante e do totem) deixarem de abrir.
+if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_CHAVE_ACOMPANHE=" "$SEGREDOS"; then
+  echo "ERP_CHAVE_ACOMPANHE=$(openssl rand -base64 32)" >> "$SEGREDOS"
+  log "chave ERP_CHAVE_ACOMPANHE criada"
+fi
 
 # Backup contínuo ligado (E22, decisão 0049): o banco vem com a peça infra/backup/compose.yml. Sem o arquivo, nada muda.
 BACKUP_ENV="$RAIZ/segredos/backup.env"
