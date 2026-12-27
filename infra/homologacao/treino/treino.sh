@@ -88,6 +88,10 @@ senhas() {
   if [ -z "$(valor ERP_TREINO_CHAVE_ENTREGA)" ]; then
     echo "ERP_TREINO_CHAVE_ENTREGA=$(openssl rand -base64 32)" >> "$SEGREDOS"
   fi
+  # A chave própria do link do "Acompanhe" do treino (decisão 0076), só na gestão do treino. Também num treino.env antigo.
+  if [ -z "$(valor ERP_TREINO_CHAVE_ACOMPANHE)" ]; then
+    echo "ERP_TREINO_CHAVE_ACOMPANHE=$(openssl rand -base64 32)" >> "$SEGREDOS"
+  fi
 }
 
 volume_existe() { docker volume inspect "$VOLUME" >/dev/null 2>&1; }

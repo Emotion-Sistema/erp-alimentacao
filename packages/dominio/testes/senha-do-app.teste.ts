@@ -222,7 +222,7 @@ describe("a mesma sequência do totem (H130, H131)", () => {
 });
 
 describe("concorrência entre o totem e o app (H131)", () => {
-  it("15 do totem, 15 do app para retirar, 5 deliveries e 5 balcões confirmados juntos (aviso e worker): 30 senhas, sem repetição nem buraco", async () => {
+  it("15 do totem, 15 do app para retirar, 5 deliveries e 5 balcões confirmados juntos (aviso e worker): 35 senhas, sem repetição nem buraco", async () => {
     const u = totem.unidadeId;
     const totens: Cobrado[] = [];
     for (let i = 0; i < 15; i++) totens.push(await pedidoDoTotem(await novoTotem()));
@@ -245,13 +245,14 @@ describe("concorrência entre o totem e o app (H131)", () => {
     expect(erros(r)).toEqual([]);
     // Cada aviso: pago, ou já pago (o worker chegou antes).
     expect(resultados(r.slice(0, avisos.length)).every((x) => x === "pago" || x === "cobranca_ja_paga")).toBe(true);
-    const s = await senhas([...totens, ...apps].map((x) => x.pedidoId));
-    expect(s).toHaveLength(30);
-    expect(new Set(s.map((x) => x.numero)).size).toBe(30);
-    // Sem buraco: exatamente os números seguintes ao de antes, e o contador andou 30.
-    expect(s.map((x) => x.numero)).toEqual(Array.from({ length: 30 }, (_, i) => antes + 1 + i));
-    expect(await contadorDeHoje(u)).toBe(antes + 30);
-    expect(await senhas([...deliveries.map((x) => x.pedidoId), ...noBalcao.map((x) => x.pedidoId)])).toEqual([]);
+    // O balcão ganha na mesma sequência desde a 0155 (H155): 15 + 15 + 5.
+    const s = await senhas([...totens.map((x) => x.pedidoId), ...apps.map((x) => x.pedidoId), ...noBalcao.map((x) => x.pedidoId)]);
+    expect(s).toHaveLength(35);
+    expect(new Set(s.map((x) => x.numero)).size).toBe(35);
+    // Sem buraco: exatamente os números seguintes ao de antes, e o contador andou 35.
+    expect(s.map((x) => x.numero)).toEqual(Array.from({ length: 35 }, (_, i) => antes + 1 + i));
+    expect(await contadorDeHoje(u)).toBe(antes + 35);
+    expect(await senhas(deliveries.map((x) => x.pedidoId))).toEqual([]);
   }, 300_000);
 
   it("com a senha de uma confirmação do totem presa: o app para retirar espera o COMMIT e pega o número seguinte; o delivery não espera", async () => {

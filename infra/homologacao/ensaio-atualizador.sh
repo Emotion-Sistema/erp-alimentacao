@@ -55,7 +55,17 @@ limpar() {
   rm -rf "$TEMP"
 }
 trap limpar EXIT
-falha() { echo "ENSAIO DO ATUALIZADOR FALHOU: $*"; [ -f "$REGISTRO" ] && tail -n 40 "$REGISTRO"; exit 1; }
+# Na falha, além do registro do atualizador: o estado de cada contêiner e as últimas linhas da gestão (o porquê de ela não
+# responder; sem isso, o CI só dizia "não respondeu").
+falha() {
+  echo "ENSAIO DO ATUALIZADOR FALHOU: $*"
+  [ -f "$REGISTRO" ] && tail -n 40 "$REGISTRO"
+  "$DOCKER" ps -a --filter "label=com.docker.compose.project=$PROJETO" --format '{{.Label "com.docker.compose.service"}} {{.Image}} {{.Status}}' 2>/dev/null || true
+  local g
+  g="$("$DOCKER" ps -aq --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=gestao" 2>/dev/null | head -n 1)"
+  [ -n "$g" ] && { echo "----- gestão (últimas linhas) -----"; "$DOCKER" logs --tail 30 "$g" 2>&1 || true; }
+  exit 1
+}
 ok() { echo "ok: $*"; }
 # As mensagens do atualizador (as que o servidor mostra em "erp registros"), recuadas.
 mostrar() { grep -E '^\[erp-atualizar\]' "$REGISTRO" | sed 's/^/    /' || true; }
