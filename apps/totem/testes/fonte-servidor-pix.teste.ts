@@ -37,7 +37,7 @@ import { criarFonteDoServidor, ErroDoServidor } from "../fonte/servidor";
 import { EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes, type Gaveta } from "../fonte/retomada";
 import type { PedidoDoTotem } from "../fonte/tipos";
 import * as api from "../servidor/rotas";
-import { ultimaCobranca } from "../servidor/rotas-ultima-cobranca";
+import { ultimaCobranca, usarBancoDaUltima } from "../servidor/rotas-ultima-cobranca";
 
 let db: Banco;
 let totemDb: Banco;
@@ -52,7 +52,7 @@ let fonte: ReturnType<typeof criarFonteDoServidor>;
 /** O armazenamento do aparelho: sobrevive ao reinício do totem. */
 let aparelho: Map<string, string>;
 const gaveta: Gaveta = { getItem: (k) => aparelho.get(k) ?? null, setItem: (k, v) => void aparelho.set(k, v), removeItem: (k) => void aparelho.delete(k) };
-/** O que o aparelho guardou da cobrança (sem a marca de que o armazenamento já foi usado, H272). */
+/** O que o aparelho guardou da cobrança (sem a marca de que o armazenamento já foi usado, H277). */
 const semMarca = () => new Map([...aparelho].filter(([k]) => k !== "erp_totem_aparelho"));
 const guardados = () => semMarca().size;
 /** O totem reinicia: uma fonte nova, com o que o aparelho guardou. */
@@ -96,6 +96,7 @@ beforeAll(async () => {
   totemDb = await bancoDoTotem(db);
   worker = await bancoDoPapel(db, "erp_worker");
   api.usarBanco(() => totemDb);
+  usarBancoDaUltima(() => totemDb);
   api.usarPix((b) => {
     const p = new ProvedorPixSimulado(b);
     if (bancoMudo) p.criarCobranca = () => Promise.reject(new Error("banco fora do ar"));
@@ -119,6 +120,7 @@ beforeEach(async () => {
   bancoMudo = false;
   segurarOPagar = null;
   api.usarBanco(() => totemDb);
+  usarBancoDaUltima(() => totemDb);
   // Um totem por teste, pareado pela rota (os limites por aparelho não passam de um teste para o outro).
   await zerarJanelaDoTotem(db);
   await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'totem_codigo:gerar:%'`.execute(db);
@@ -359,7 +361,7 @@ describe("a resposta do 'Pagar' se perdeu e o cliente foi embora", () => {
   });
 
   it("o 'Pagar' nem chegou ao servidor: nada a cancelar, e o próximo paga", async () => {
-    // O aparelho novo já perguntou pela última cobrança (H270); sem isso, o Pagar para antes, na pergunta.
+    // O aparelho novo já perguntou pela última cobrança (H275); sem isso, o Pagar para antes, na pergunta.
     expect(await fonte.retomar()).toBeNull();
     rede = "cai antes";
     expect(await erroDe(fonte.pagarComPix(novoPedido(), 2500))).toMatchObject({ codigo: "sem_resposta" });
@@ -823,9 +825,9 @@ describe("a conta do app, os pontos e a porta do Pagar", () => {
 });
 
 /**
- * O modo quiosque apagou o armazenamento do navegador (lista "Para o T3a, da faxina", item 1; H270 a H274): o totem pergunta ao
+ * O modo quiosque apagou o armazenamento do navegador (lista "Para o T3a, da faxina", item 1; H275 a H279): o totem pergunta ao
  * servidor pela última cobrança DELE e retoma o Pix aberto ou a senha de quem pagou. Nunca gera Pix, nunca muda o valor, nada da
- * pessoa. O cookie do pareamento continua (apagado junto, o totem fica "fora do ar": H273, testes das rotas).
+ * pessoa. O cookie do pareamento continua (apagado junto, o totem fica "fora do ar": H278, testes das rotas).
  */
 describe("o armazenamento do aparelho foi apagado (a última cobrança vem do servidor)", () => {
   /** O quiosque reinicia e apaga tudo o que a página guardou (o cookie do pareamento fica). */
@@ -906,7 +908,7 @@ describe("o armazenamento do aparelho foi apagado (a última cobrança vem do se
     } finally {
       vi.useRealTimers();
     }
-    // Outra cobrança depois (mesmo cancelada): o totem já seguiu para outro cliente; a senha de antes não volta (H271).
+    // Outra cobrança depois (mesmo cancelada): o totem já seguiu para outro cliente; a senha de antes não volta (H276).
     expect(await apagarEReiniciar().retomar()).toBeNull();
     expect(await (await ultimaNoServidor()).json()).toMatchObject({ cobrancaId: null });
   });
@@ -927,6 +929,19 @@ describe("o armazenamento do aparelho foi apagado (a última cobrança vem do se
     const p = await api.parear(new Request(`${BASE}/api/totem/parear`, { method: "POST", body: JSON.stringify({ codigo: c.codigo }), headers: { host: "totem.local", origin: BASE, "x-forwarded-for": "10.77.0.2" } }));
     const outro = p.headers.get("set-cookie")!.split(";")[0]!;
     expect(await (await ultimaNoServidor(outro)).json()).toMatchObject({ cobrancaId: null, modo: null, venceEm: null });
+  });
+
+  it("sem cookie, do mesmo IP: a cota é a mesma das outras rotas de quem não é totem (limitarSemTotem), e depois 429 sem o banco", async () => {
+    const semCookie = (ip: string) => ultimaCobranca(new Request(`${BASE}/api/totem/ultima`, { headers: { host: "totem.local", "x-forwarded-for": ip } }));
+    const status: number[] = [];
+    for (let i = 0; i < api.LIMITES.semTotem.porChave + 3; i++) status.push((await semCookie("10.91.0.1")).status);
+    expect(status.filter((x) => x === 401)).toHaveLength(api.LIMITES.semTotem.porChave);
+    expect(status.slice(-3)).toEqual([429, 429, 429]);
+    // A mesma cota: o cardápio sem cookie, do mesmo IP, também já passou do limite.
+    expect((await api.cardapio(new Request(`${BASE}/api/totem/cardapio`, { headers: { host: "totem.local", "x-forwarded-for": "10.91.0.1" } }))).status).toBe(429);
+    // Sem o banco: a recusa por limite vem antes (com o banco desligado, continua 429, não "fora do ar").
+    usarBancoDaUltima(() => null);
+    expect((await semCookie("10.91.0.1")).status).toBe(429);
   });
 
   it("sem resposta do servidor: o Pagar não gera Pix e a retomada tenta de novo", async () => {

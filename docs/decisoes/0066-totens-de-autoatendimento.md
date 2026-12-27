@@ -1075,27 +1075,27 @@ pessoa numa TV da loja é dado pessoal exposto a quem passa; por isso só com o 
   depois deste PR, corrija para a frente; voltar a versão no ar para uma anterior a ele não deve ser feito (skill `publicar`).
 - Na anonimização (0137) o nome vira "Cliente" e o sim fica como estava; o pedido anonimizado já terminou e não aparece na TV.
 
-## Adendo (27/12/2026): o servidor informa a última cobrança do totem (lista "Para o T3a, da faxina", item 1; H270 a H274, HIPÓTESES para o "ok")
+## Adendo (27/12/2026): o servidor informa a última cobrança do totem (lista "Para o T3a, da faxina", item 1; H275 a H279, HIPÓTESES para o "ok")
 Branch `feat/totem-ultima-cobranca`. Sem migração nem permissão nova: o papel `erp_totem` já lia as colunas usadas e a função
 `totem_cobranca` (0120). Nenhum caminho novo de gerar Pix: a rota só lê, e o Pix continua nascendo só no "Pagar", pela porta única.
-- **H270** **O aparelho que abre com o armazenamento do navegador novo ou apagado pergunta ao servidor pela última cobrança DELE**
+- **H275** **O aparelho que abre com o armazenamento do navegador novo ou apagado pergunta ao servidor pela última cobrança DELE**
   (`GET /api/totem/ultima`, `apps/totem/servidor/rotas-ultima-cobranca.ts`; regra em `packages/dominio/src/totem-ultima-cobranca.ts`).
   A resposta é só o número da cobrança, comer aqui ou levar, o vencimento do Pix e a hora do servidor: nada da pessoa (nome, conta,
   itens) e nem o valor. Com ela, a fonte guarda a cobrança como se nunca tivesse saído do aparelho, e tudo segue o caminho de
   sempre: Pix aberto volta para a tela do Pix com o QR e o valor da PRÓPRIA cobrança (o total que a pessoa viu); paga, mostra a
   senha; devolvida, a devolução. "A última" é: a cobrança aberta mais recente deste totem; senão a mais recente de todas, só se
   acabou com pagamento há até 30 minutos (paga; ou devolvida, contando do vencimento do Pix), a mesma janela da tela.
-- **H271** Uma cobrança depois dela (mesmo cancelada) quer dizer que o totem já seguiu para outro cliente: a de antes não volta.
+- **H276** Uma cobrança depois dela (mesmo cancelada) quer dizer que o totem já seguiu para outro cliente: a de antes não volta.
   **Limite aceito:** o servidor não sabe se a senha já foi vista. Se o armazenamento for apagado nos 30 minutos depois de um
   pagamento e antes do próximo pedido, a senha já vista aparece de novo uma vez, por 20 segundos (só número, previsão e onde
   retirar; nada da pessoa). Gravar "vista" no servidor pediria uma escrita nova do totem; não vale para esse caso raro.
-- **H272** **Só pergunta quando o armazenamento não tem a marca do totem** (`erp_totem_aparelho`, gravada na primeira abertura;
+- **H277** **Só pergunta quando o armazenamento não tem a marca do totem** (`erp_totem_aparelho`, gravada na primeira abertura;
   `fonte/retomada.ts`). Com a marca, o que está guardado vale, inclusive "nada" (a senha vista e esquecida não volta ao recarregar).
   Sem armazenamento nenhum (bloqueado), pergunta a cada abertura.
-- **H273** **O cookie do pareamento apagado junto continua "fora do ar"**: sem o cookie, esta rota também recusa (401, com o limite
+- **H278** **O cookie do pareamento apagado junto continua "fora do ar"**: sem o cookie, esta rota também recusa (401, com o limite
   comum de quem não é totem, `limitarSemTotem`, antes do banco), e o totem não vende nem cobra até ser pareado de novo em `/parear`.
   Uma cobrança aberta daquele aparelho vence sozinha em 15 minutos (o worker solta o estoque); paga, vai para a cozinha como sempre.
-- **H274** Até o servidor responder, o "Pagar" não gera Pix ("Sem resposta agora. Tente de novo.") e a retomada pergunta de novo em
+- **H279** Até o servidor responder, o "Pagar" não gera Pix ("Sem resposta agora. Tente de novo.") e a retomada pergunta de novo em
   5, 10, 20 e 30 s. Resposta fora do formato conta como sem resposta. Limite da rota: 20 por minuto por totem e 2.400 somando todos.
 
 Evidência: `apps/totem/testes/fonte-servidor-pix.teste.ts`, bloco "o armazenamento do aparelho foi apagado" (contra o PostgreSQL,
@@ -1103,5 +1103,5 @@ no papel `erp_totem`, pelas rotas de verdade: no meio do Pix volta a mesma cobra
 Pagar acaba com a de antes primeiro; paga volta com a senha e, vista, não volta; mais de 30 minutos, ou outra cobrança depois:
 nada; outro totem não vê; sem cookie ou token inventado: 401; a resposta só tem os quatro campos; sem resposta, o Pagar não gera);
 `apps/totem/testes-tela/servidor-apagado.spec.ts` (1080 x 1920: apagado no meio do Pix e depois do pagamento); `telas.teste.ts`
-(rotas em arquivo próprio, lista fechada, porta e limites). Sabotagens: sem a janela dos 30 minutos no servidor, sem a pergunta
-antes do Pagar e sem a pergunta ao abrir: vermelhos.
+(lista fechada `ROTAS_DO_SERVIDOR`: a porta antes do banco e o limite); sem cookie, a cota é a comum de quem não é totem (teste). Sabotagens: sem a janela dos 30 minutos no servidor, sem a pergunta
+antes do Pagar, sem a pergunta ao abrir e sem `limitarSemTotem`: vermelhos.

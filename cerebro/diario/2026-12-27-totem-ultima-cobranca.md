@@ -1,12 +1,14 @@
 # 27/12/2026: o servidor informa a última cobrança do totem (tot-a1, item 1 da lista T3a)
 
-Branch `feat/totem-ultima-cobranca`. Hipóteses H270 a H274 no adendo da 0066 (números escolhidos por mim: 200 a 259 já estavam
-em uso em outras branches; renumerar se colidir).
-- **Rota:** `GET /api/totem/ultima` em `apps/totem/servidor/rotas-ultima-cobranca.ts`, com porta própria (sem cookie:
-  `limitarSemTotem`; depois `exigirTotem` e limite por totem de 20/min). `limitarSemTotem` entrou em `rotas.ts` com o MESMO texto
-  da branch `feat/totem-batimento-rota` (para juntar sem conflito); `banco()` de `rotas.ts` passou a ser exportado.
+Branch `feat/totem-ultima-cobranca`. Hipóteses H275 a H279 no adendo da 0066 (renumeradas de H270-H274 a pedido do coordenador:
+o PR 643 usa H270-H274).
+- **Rota:** `GET /api/totem/ultima` em `apps/totem/servidor/rotas-ultima-cobranca.ts`, no molde do `rotas-vitrine.ts` (sem
+  cookie: `limitarSemTotem`; depois `exigirTotem` e limite por totem de 20/min; banco próprio trocado nos testes por
+  `usarBancoDaUltima`). `rotas.ts` igual ao da branch `feat/totem-vitrine-real` (`limitarSemTotem` exportado, `banco()` privado).
 - **Domínio:** `packages/dominio/src/totem-ultima-cobranca.ts` (`ultimaCobrancaDoTotem`): só lê; sem migração nem permissão nova.
 - **Fonte:** marca `erp_totem_aparelho` no armazenamento; sem ela, pergunta ao abrir e antes do Pagar (porta única).
-- **Testes:** `fonte-servidor-pix.teste.ts` (6 novos, PostgreSQL real), `servidor-apagado.spec.ts` (3 telas), `telas.teste.ts`
-  (lista fechada `ROTAS_PROPRIAS`). Sabotagens vermelhas e desfeitas.
-- **Limite aceito (H271):** a senha já vista pode voltar uma vez se o armazenamento for apagado nos 30 min seguintes.
+- **Testes:** `fonte-servidor-pix.teste.ts` (8 novos, PostgreSQL real, inclusive a cota de quem não é totem), `servidor-apagado.spec.ts`
+  (3 telas), `telas.teste.ts` copiado da branch da vitrine (padrão único `ROTAS_DO_SERVIDOR`/`EXCECOES_DA_PORTA`) com a linha
+  `rotas-ultima-cobranca.ts`; a linha `rotas-vitrine.ts` entra com o PR 638. Sabotagens vermelhas e desfeitas.
+- O teste do carrinho perto da meia-noite fica com o PR 648 (a correção que eu tinha feito aqui saiu).
+- **Limite aceito (H276):** a senha já vista pode voltar uma vez se o armazenamento for apagado nos 30 min seguintes.

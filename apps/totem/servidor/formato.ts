@@ -39,7 +39,7 @@ export type PagamentoNaResposta = SituacaoNoTotem & Partial<ComQr> & ComHora;
 export type CancelamentoNaResposta = SituacaoNoTotem;
 export type ProcuraNaResposta = { cobrancaId: number | null };
 /**
- * A última cobrança deste totem (rotas-ultima-cobranca.ts, H270): o aparelho abriu sem nada guardado. Só o número, comer aqui ou
+ * A última cobrança deste totem (rotas-ultima-cobranca.ts, H275): o aparelho abriu sem nada guardado. Só o número, comer aqui ou
  * levar e o vencimento do Pix (hora do servidor); nada da pessoa nem o valor.
  */
 export type UltimaCobrancaNaResposta = UltimaCobrancaDoTotem & ComHora;

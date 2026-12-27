@@ -128,8 +128,7 @@ export function limitarSemTotem(req: Request): void {
   limitar("semTotem", `ip:${ipDe(req) ?? "desconhecido"}`);
 }
 
-/** O banco do totem (o mesmo que os testes trocam com `usarBanco`); as rotas dos arquivos próprios também usam este. */
-export function banco(): Banco {
+function banco(): Banco {
   const db = obterBanco();
   if (!db) throw new ErroDeRegra("conflito", FORA_DO_AR);
   return db;

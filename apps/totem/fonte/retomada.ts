@@ -62,7 +62,7 @@ export type Gaveta = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const NOME = "erp_totem_cobranca";
 const NOME_DA_CHAVE = "erp_totem_pagando";
 /**
- * A marca de que este armazenamento já foi usado pelo totem (H272). Sem ela, o armazenamento é novo ou foi apagado (o modo
+ * A marca de que este armazenamento já foi usado pelo totem (H277). Sem ela, o armazenamento é novo ou foi apagado (o modo
  * quiosque pode apagar ao reiniciar): a fonte pergunta ao servidor pela última cobrança do totem. Com ela, o que está guardado
  * vale (inclusive "nada": a senha já foi vista e esquecida, e não volta).
  */
@@ -117,7 +117,7 @@ export function criarGaveta(gaveta: Gaveta | null) {
     }
   }
   return {
-    /** O armazenamento abriu novo ou apagado (sem a marca; sem armazenamento, sempre): vale perguntar ao servidor (H272). */
+    /** O armazenamento abriu novo ou apagado (sem a marca; sem armazenamento, sempre): vale perguntar ao servidor (H277). */
     apagada,
     get atual() {
       return atual;

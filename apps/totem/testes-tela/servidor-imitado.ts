@@ -176,7 +176,7 @@ export class ServidorImitado {
       if (!c) return ok(new URL(r.request().url()).searchParams.get("codigo") ? { estado: "aguardando", expiraEm: VENCE_EM } : { estado: "livre", fim: null });
       return ok(c.confirmada ? { estado: "conectado", conta: { primeiroNome: c.primeiroNome, pontos: c.pontos } } : { estado: "confirmar", primeiroNome: c.primeiroNome });
     }
-    // A última cobrança do totem (H270), como o servidor: a aberta mais recente; senão a última de todas, se acabou com pagamento.
+    // A última cobrança do totem (H275), como o servidor: a aberta mais recente; senão a última de todas, se acabou com pagamento.
     if (rota === "ultima") {
       const ultima = this.cobrancas.at(-1);
       const c = this.cobrancas.findLast((x) => x.estado === "aguardando") ?? (ultima && (ultima.estado === "pago" || ultima.estado === "devolvido") ? ultima : undefined);
@@ -201,7 +201,7 @@ export class ServidorImitado {
     return ok({ estado: c.estado });
   }
 
-  /** O modo quiosque reinicia e apaga o armazenamento da página (o cookie do pareamento fica; H270). */
+  /** O modo quiosque reinicia e apaga o armazenamento da página (o cookie do pareamento fica; H275). */
   async apagarEReiniciar() {
     await this.page.evaluate(() => window.localStorage.clear());
     await this.reiniciar();

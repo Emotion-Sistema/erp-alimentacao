@@ -290,15 +290,10 @@ describe("o mesmo carrinho na loja online e no totem", () => {
     await pausarVenda(db, gerente, { categoriaId: semHora, motivo: "Pausa do teste" });
     await pausarVenda(db, gerente, { canal: "delivery", categoriaId: soDelivery, motivo: "Pausa do teste" });
     await pausarVenda(db, gerente, { canal: "loja", categoriaId: soLoja, motivo: "Pausa do teste" });
-    // A hora da volta só é prometida se a pausa acaba antes do fim da janela de HOJE (situacao_de_venda, 0010: aqui, meia-noite,
-    // abrirSempre). Rodado entre 23h15 e meia-noite no fuso da unidade, os 45 minutos passam da meia-noite: sem a hora.
-    const { ate, hoje } = (
-      await sql<{ ate: Date; hoje: boolean }>`SELECT ate, ate < ((now() AT TIME ZONE ${fuso})::date + time '24:00') AT TIME ZONE ${fuso} AS hoje
-        FROM pausa_venda WHERE categoria_id = ${comHora} AND encerrada_em IS NULL`.execute(db)
-    ).rows[0]!;
+    const ate = (await sql<{ ate: Date }>`SELECT ate FROM pausa_venda WHERE categoria_id = ${comHora} AND encerrada_em IS NULL`.execute(db)).rows[0]!.ate;
     const hora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: fuso }).format(new Date(ate));
     const problemas = (r: { itens: { problema: string | null }[] }) => r.itens.map((i) => i.problema);
-    const volta = hoje ? `Fora do horário agora. Volta às ${hora}.` : "Fora do horário agora.";
+    const volta = `Fora do horário agora. Volta às ${hora}.`;
     expect(problemas(await noOnline(itens))).toEqual([volta, "Fora do horário agora.", "Fora do horário agora.", null]);
     expect(problemas(await noTotem(itens))).toEqual([volta, "Fora do horário agora.", null, "Fora do horário agora."]);
   });

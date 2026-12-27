@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ServidorImitado } from "./servidor-imitado";
 
 /**
- * O modo quiosque apagou o armazenamento do navegador (lista "Para o T3a, da faxina", item 1; H270 a H274), com a fonte REAL
+ * O modo quiosque apagou o armazenamento do navegador (lista "Para o T3a, da faxina", item 1; H275 a H279), com a fonte REAL
  * (respostas imitadas) e a tela do totem (1080 x 1920): ao abrir, o totem pergunta ao servidor pela última cobrança dele e volta
  * ao Pix aberto, com o MESMO valor e sem gerar outro, ou à senha de quem pagou. Nada da pessoa aparece.
  */

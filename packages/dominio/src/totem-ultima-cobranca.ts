@@ -1,6 +1,6 @@
 /**
  * A última cobrança do totem, para o aparelho que abriu sem nada guardado (lista "Para o T3a, da faxina", item 1; decisão 0066,
- * H270). O modo quiosque pode apagar o armazenamento do navegador ao reiniciar: o totem perde o número da cobrança que estava na
+ * H275). O modo quiosque pode apagar o armazenamento do navegador ao reiniciar: o totem perde o número da cobrança que estava na
  * tela. Ao abrir, ele pergunta aqui e retoma o Pix aberto, ou mostra a senha de quem acabou de pagar.
  *
  * Só lê, e só do próprio totem (o do token, conferido por exigirTotem; a cobrança é lida de novo por `totem_cobranca`, que
@@ -13,7 +13,7 @@
  *   2. senão, a MAIS RECENTE de todas, só se acabou com pagamento há pouco: paga há no máximo 30 minutos, ou devolvida com o Pix
  *      vencido há no máximo 30 minutos (a mesma janela da tela, FIM_VALE_MS em fonte/retomada.ts). Uma cobrança depois dela
  *      (mesmo cancelada) quer dizer que o totem já seguiu para outro cliente: o fim dela já foi resolvido na tela (a porta do
- *      Pagar não gera outra com um fim que ninguém viu), e ela não volta (H271).
+ *      Pagar não gera outra com um fim que ninguém viu), e ela não volta (H276).
  */
 import { sql, type Banco } from "@erp/banco";
 import type { TotemNoServidor } from "./totem-pedido";

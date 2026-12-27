@@ -242,7 +242,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   /** A tentativa cujo "Pagar" ainda não teve resposta (a chave dela é `naTela.pagando`). */
   let semResposta: Tentativa | null = null;
   /**
-   * O aparelho abriu com o armazenamento novo ou apagado (o modo quiosque pode apagar ao reiniciar; H270, H272): até o servidor
+   * O aparelho abriu com o armazenamento novo ou apagado (o modo quiosque pode apagar ao reiniciar; H275, H277): até o servidor
    * responder qual é a última cobrança deste totem, ela pode estar aberta (ou paga, com a senha por mostrar). Enquanto isso o
    * "Pagar" não gera outra, e a retomada pergunta de novo.
    */
