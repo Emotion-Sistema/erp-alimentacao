@@ -17,7 +17,8 @@ As rotas ficam em `app/api/totem/...` e só repassam para `servidor/rotas.ts` (r
 | Rota | Para quê |
 |---|---|
 | `POST /api/totem/parear` | `{ "codigo": "ABCDE-FGHJK" }`: troca o código da gestão pelo cookie `__Host-erp_totem` (tela `/parear`) |
-| `GET /api/totem/cardapio` | Cardápio da loja que vende no totem, a loja agora e se há Pix |
+| `GET /api/totem/cardapio` | Cardápio da loja que vende no totem, a loja agora e se há Pix; em `vitrine` (PR A3, `totem-vitrine.ts`), as versões das fotos, a cozinha cheia (a regra da loja online), os pratos de preparo longo, os atalhos do almoço e as fotos do descanso |
+| `GET /api/totem/foto/[produto]?v=<versão>` | A foto do produto (`servidor/rotas-vitrine.ts`): só a da visão `loja_foto` de produto que vende no totem, WebP conferido nos bytes, cache privado e imutável pela versão, limites próprios |
 | `POST /api/totem/revisar` | O servidor confere o pedido (preço e horário da loja) |
 | `POST /api/totem/pagar` | Grava o pedido aguardando o Pix (reserva) e gera o Pix de 15 min, com o QR pronto |
 | `GET /api/totem/pagamento/[id]` | Situação do pagamento (só o provedor confirma). `?qr=1`: com o QR, para o totem que reiniciou |
@@ -31,8 +32,9 @@ Toda rota (menos o pareamento) começa por `exigirTotem`. Banco: `DATABASE_URL_T
 `ERP_SENHA_TOTEM`, só no cofre); sem ela, o totem fica fora do ar. `ERP_TOTEM_UNIDADE`: a unidade deste servidor
 (na partida, `instrumentation.ts` confere que ela existe no banco; se não existe, o servidor não sobe; na homologação o `atualizar.sh` a deriva).
 `CONFIAR_PROXY=1` só atrás do nosso proxy (o IP do pareamento). A fonte real (`fonte/servidor.ts`) é ligada na montagem com
-`NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas): fotos,
-"Combina com", atalhos do almoço, cozinha cheia, chamar atendente, comprovante e os ingredientes para tirar.
+`NEXT_PUBLIC_TOTEM_FONTE=servidor`; sem isso vale a fictícia. Ainda não vêm do servidor (PR que liga as telas):
+"Combina com", chamar atendente, comprovante e os ingredientes para tirar (as fotos, os atalhos do almoço e a cozinha cheia
+vêm desde o PR A3).
 
 No aparelho (`fonte/retomada.ts`) ficam só a referência da cobrança que está na tela e a chave do "Pagar" sem resposta: ao
 reiniciar, o totem volta para o Pix ou para a senha, e a cobrança que ninguém viu é cancelada. Somem depois que o fim dela
