@@ -75,6 +75,8 @@ export * from "./paineis-tv";
 export * from "./totem-pedido";
 export * from "./totem-vitrine";
 export * from "./totem-cartao";
+export * from "./totem-maquininha-comum";
+export * from "./totem-maquininha";
 export * from "./totem-conta";
 export * from "./totem-chamado";
 export * from "./funcionario-desconto";
