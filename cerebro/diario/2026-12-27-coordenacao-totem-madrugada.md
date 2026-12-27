@@ -45,3 +45,20 @@ Itens em `para-voce-fazer.md` (27/12): mensagem ao Mercado Pago, quiosque sem ap
 
 ## Skills usadas / skill que valeria criar
 encerrar-sessao, checklist-pr.
+
+## Depois do PR 644
+- JUNTADOS (conferidos pela API): 624 (senha no balcão), 627, 640 e 644 (este diário).
+- **Main vermelha** com 2 testes; correções em andamento:
+  - acompanhe x balcão: o balcão agora tem link do Acompanhe (ideia 28, QR no comprovante); ajuste em `fix/acompanhe-com-senha-do-balcao`;
+  - carrinho-nos-dois-canais: a pausa passa da meia-noite (loja 0-24h; teste em fuso 6-18h): PR 648.
+- Abertos e fila (um por vez):
+  - 633 cartão: aprovado, espera a main verde. 638 vitrine: pronto. 641 batimento. 636 chamar atendente. 642 repetir.
+  - 643 item 2 do T3a (aviso de pago sem confirmação): aprovado, com o L1 essencial (demora sem erro não avisava) em correção.
+  - 645 item 1 do T3a (última cobrança, sem migração): no revisor. 646 A4 "Combina com" real (0169): no revisor.
+  - 639 fonte real: espera 643 e 645. 622 regra das 3: aprovada. 630 Mercado Pago: espera o 633.
+- Em construção: TV ligada (`feat/tv-ligada`, 0168), corrida do `senha-do-app` (`fix/teste-senha-app-corrida`) e do
+  `loja-acompanhar.spec` (`fix/teste-acompanhar-outra-aba`).
+- Hipóteses da 0066 por PR: 643 = H270-H274; 645 = H275-H279; 646 = H280-H285. Próximas a partir da H290.
+- Migrações: 0167 (643) e 0169 (646). A 0166 reservada para o item 1 não foi usada (o 645 não tem migração).
+- **Lição:** juntar um PR por vez. Quase todos mexem no `ensaio-local.sh`, no `telas.teste.ts` e no fim da 0066; cada junção gera
+  conflito no seguinte.
