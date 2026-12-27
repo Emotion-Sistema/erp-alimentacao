@@ -2,8 +2,7 @@
  * Dados do teste de tela do "Acompanhe" público sem conta (decisão 0076), pelo caminho de verdade (o domínio, como o
  * atendente faria). Modo:
  *   novo [quantos]   pedidos de balcão (um tipo de produção novo, só deles: a posição na fila é exata), enviados à cozinha,
- *                    com a senha do dia e o link do Acompanhe. A senha do balcão nasce pelo gatilho do PR 1 (0155), que ainda
- *                    não está na main: aqui, pelo miolo (pedido_senha_dar, a mesma função que os gatilhos chamam).
+ *                    com a senha do dia e o link do Acompanhe. A senha do balcão nasce no 1º envio, pelo gatilho da 0155.
  * Saída: [{ pedidoId, senha, segredo }]. Os outros passos (a cozinha, Peguei e Entregue) estão em loja-acompanhar-dados.ts.
  * Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/acompanhe-dados.ts novo 2
  */
@@ -31,7 +30,7 @@ try {
     const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao", nome: "Cliente Escondido Tela" })).pedidoId;
     const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1, observacao: "Observação escondida da tela" });
     await enviarRodada(db, atendente, { pedidoId, rodadaId });
-    const n = (await sql<{ n: number }>`SELECT pedido_senha_dar(${pedidoId}, (SELECT enviada_em FROM pedido_rodada WHERE id = ${rodadaId})) AS n`.execute(db)).rows[0]!.n;
+    const n = (await sql<{ n: number }>`SELECT numero AS n FROM pedido_senha WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n;
     saida.push({ pedidoId, senha: textoDaSenha(n), segredo: (await linkDoAcompanhe(db, pedidoId))! });
   }
   console.log(JSON.stringify(saida));
