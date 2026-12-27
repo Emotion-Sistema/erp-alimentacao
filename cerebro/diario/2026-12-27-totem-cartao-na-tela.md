@@ -22,3 +22,4 @@
 - Re-revisão do PR 660 (B2 resto, B4, L6, L7), corrigida no mesmo PR: o cartão perdido sem confirmação nunca vira "nada
   cobrado"; o Recomeçar espera o Pagar a caminho; a chave do cartão perdido fica 60 s (H305); aviso do Recomeçar em qualquer
   tela; "nesta tentativa". Juntei a main com os PRs 662, 664, 665, 666 e 667 (conflitos na fonte, no servidor imitado e na 0066).
+- 27/12 (PR de seguimento do 660, branch fix/totem-cartao-l11-l12): um 5xx do proxy no "Pagar com cartão" mantém a janela de 60 s (L11); a retomada no descanso não passa o "sem confirmação" de quem já foi para a próxima pessoa (L12, opção b).

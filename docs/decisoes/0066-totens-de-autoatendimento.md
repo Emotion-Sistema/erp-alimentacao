@@ -1749,13 +1749,17 @@ na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define)
   pedido pode chegar atrasado ao servidor e ir à maquininha). Nesse tempo, a tela não diz "nada foi cobrado" e pede para tentar
   de novo. Passado o tempo, ele não chega mais. Vale só para o cartão: o Pix que chegasse tarde nunca teve o QR na tela.
   **Só para o "Pagar" SEM resposta** (3ª revisão, B5): se o servidor respondeu (um 409 de preço, de estoque ou da maquininha
-  ocupada), a janela não vale. A chave fica, porque alguns 409 gravam a cobrança, e a busca acha ou solta na hora. A hora do
+  ocupada), a janela não vale. **Só um 4xx conta como resposta** (L11, PR de seguimento): um 502 ou 504 vem do proxy e não diz se o
+  pedido chegou; com 5xx a janela continua. A chave fica, porque alguns 409 gravam a cobrança, e a busca acha ou solta na hora. A hora do
   "Pagar" fica guardada no aparelho junto da chave (L8), e um reinício no meio não a apaga na primeira busca.
 - **3ª revisão do PR 660:**
   - O "sem confirmação" do pedido fica num lugar só, na fonte (B2). Ela marca quando a maquininha não confirma, venha de onde vier:
     o cancelar da cobrança que chegou tarde, depois de "‹ Voltar", ou o pedido mudado com a conta do app. Só zerar o pedido apaga.
   - Enquanto o Recomeçar espera o "Pagar", a tela diz "Conferindo o pagamento…" (L9).
   - O aviso "não deu para conferir" vem com o ícone de alerta (L10).
+- **L12 (PR de seguimento):** a retomada que resolve, no descanso, o cartão sem confirmação de quem já foi não marca o "sem
+  confirmação" do pedido de agora (a próxima pessoa nem usou cartão). Escolhida a opção (b): é o único caminho em que quem resolve
+  não é o pedido de agora, e a opção (a) deixaria a marca ligar se a retomada resolvesse depois de a pessoa tocar para começar.
 - **L6:** o aviso do Recomeçar sem conferir aparece em qualquer tela (o aviso de baixo). **L7:** depois de um cartão sem
   confirmação no mesmo pedido, as telas dizem "Nada foi cobrado nesta tentativa".
 
