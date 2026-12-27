@@ -194,9 +194,13 @@ export class ServidorImitado {
     if (rota === "ultima") {
       const ultima = this.cobrancas.at(-1);
       const c = this.cobrancas.findLast((x) => x.estado === "aguardando") ?? (ultima && (ultima.estado === "pago" || ultima.estado === "devolvido") ? ultima : undefined);
-      return ok(c ? { cobrancaId: c.id, modo: c.modo, venceEm: VENCE_EM } : { cobrancaId: null, modo: null, venceEm: null });
+      // A forma vem junto (T5-2c): este servidor imitado só tem Pix.
+      return ok(c ? { cobrancaId: c.id, modo: c.modo, venceEm: VENCE_EM, forma: "pix", bloqueio: null } : { cobrancaId: null, modo: null, venceEm: null, forma: null, bloqueio: null });
     }
-    if (rota === "pagamento/procurar") return ok({ cobrancaId: this.cobrancas.find((x) => x.chave === corpo!.chave)?.id ?? null });
+    if (rota === "pagamento/procurar") {
+      const achada = this.cobrancas.find((x) => x.chave === corpo!.chave)?.id ?? null;
+      return ok({ cobrancaId: achada, forma: achada === null ? null : "pix" });
+    }
     const [, id, acao] = /^pagamento\/(\d+)(\/cancelar)?$/.exec(rota)!;
     const c = this.cobrancas.find((x) => x.id === Number(id))!;
     if (acao) {
