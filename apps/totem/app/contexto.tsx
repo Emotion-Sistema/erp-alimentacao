@@ -136,6 +136,8 @@ export type ContextoDoTotem = {
   fimDoCartao: FimDoCartao | null;
   /** Como foi pago (ou devolvido) o pedido da senha ou da devolução na tela. */
   formaDoFim: FormaDePagar;
+  /** Este pedido teve um cartão "sem confirmação": "Nada foi cobrado nesta tentativa" (L7), nunca só "nada foi cobrado". */
+  semConfirmacaoNoPedido: boolean;
   trocarFormaDePagar: () => void;
   /** "Cancelar pedido" e "Recomeçar". */
   cancelarPedido: () => void;

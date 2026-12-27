@@ -157,7 +157,7 @@ export function TelaPix() {
 
 /** Pix venceu: nada cobrado; o pedido continua guardado para gerar outro código. */
 export function TelaVencido() {
-  const { pagarComPix, ir, cancelarPedido, erro } = useTotem();
+  const { pagarComPix, ir, cancelarPedido, erro, semConfirmacaoNoPedido } = useTotem();
   return (
     <section className="tela" aria-label="Pix venceu">
       <AjudaNoCanto />
@@ -167,7 +167,7 @@ export function TelaVencido() {
         </div>
         <h1 className="titulo">O tempo do Pix acabou</h1>
         <p>
-          <b>Nada foi cobrado.</b> Seu pedido continua guardado aqui. Quer gerar um novo código?
+          <b>{semConfirmacaoNoPedido ? "Nada foi cobrado nesta tentativa." : "Nada foi cobrado."}</b> Seu pedido continua guardado aqui. Quer gerar um novo código?
         </p>
         {erro && (
           <div className="aviso aviso--alerta" role="alert">

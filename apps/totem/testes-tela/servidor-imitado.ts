@@ -176,6 +176,7 @@ export class ServidorImitado {
     }
     // O cartão na maquininha (T5-2c, rotas-cartao.ts), com as mesmas regras de chave e de total do Pix.
     if (rota === "cartao/pagar") {
+      await this.segurarChegada;
       let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
       const total = (corpo!.itens as { quantidade: number }[]).reduce((t, i) => t + i.quantidade * this.preco, 0);
       if (!c && total !== corpo!.totalVistoCentavos) return erro(409, `O total mudou para R$ ${(total / 100).toFixed(2).replace(".", ",")}. Confira o pedido e toque em Pagar de novo.`);

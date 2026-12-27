@@ -354,6 +354,7 @@ export function acoesDoPix({
   },
   daConta: { contaRef, desconectar },
   encerrarCobranca,
+  avisar,
   concluirCobranca,
   esquecerConfirmacao,
   setRecusas,
@@ -369,6 +370,8 @@ export function acoesDoPix({
   fonte: FonteDaTela;
   daConta: DaConta;
   encerrarCobranca: () => Promise<boolean>;
+  /** Um aviso que aparece em qualquer tela (o toast). */
+  avisar: (texto: string) => void;
   concluirCobranca: (s: Exclude<SituacaoDoPagamento, { estado: "aguardando" }>) => void;
   esquecerConfirmacao: () => void;
   /** O último total que apareceu numa tela, e se era com a conta do app: é o único que o Pagar pode cobrar. */
@@ -393,6 +396,11 @@ export function acoesDoPix({
     try {
       const r = await fonte.resolverSemResposta();
       if (!r) return true;
+      // O cartão perdido acabou sem confirmação: segue, mas com a frase da H303, nunca "nada foi cobrado" (B2 da re-revisão).
+      if ("semConfirmacao" in r) {
+        marcarSemConfirmacao(true);
+        return true;
+      }
       // O fim é do "Pagar" desta tela: a senha com o pedido de agora.
       if (revisao) setPedidoPago(revisao);
       setFeito({ modo: pedido.modo, nome: pedido.nome, talheres: pedido.talheres });
@@ -404,12 +412,18 @@ export function acoesDoPix({
       setTela(ehDoCartao(r.cobranca) ? "cartao" : "pix");
       return false;
     } catch {
-      setErro("Não deu para conferir o pagamento agora. Tente de novo. Se você já pagou, espere a senha aqui.");
+      // Em qualquer tela (L6): o Recomeçar fica no topo de todas, e nem todas mostram o erro.
+      const aviso = "Não deu para conferir o pagamento agora. Tente de novo. Se você já pagou, espere a senha aqui.";
+      setErro(aviso);
+      avisar(aviso);
       return false;
     }
   };
   /** Sai do pedido: "Pedido cancelado" (que diz "nada foi cobrado") só sem cartão sem confirmação neste pedido (H303). */
   const sair = async (para: "cancelado" | "descanso") => {
+    // Um "Pagar" ainda no caminho (B4 da re-revisão): espera ele acabar. Se a cobrança dele aparecer, ela é encerrada abaixo como
+    // qualquer outra (o cartão perguntando à maquininha); se ficar sem resposta, o "Pagar" perdido é resolvido depois.
+    await pagarEmCursoRef.current;
     if (!(await encerrarCobranca()) || !(await resolverOPerdido())) return;
     const semConfirmacao = semConfirmacaoRef.current;
     desconectar("cancelar");
@@ -431,7 +445,7 @@ export function acoesDoPix({
         setEsperandoADeAntes(false);
         // A confirmação já usada (num Pix que não foi pago) sai junto.
         if (pedido.autorizacaoId && !revisao.beneficios?.autorizada) esquecerConfirmacao();
-        setErro(`${visto.comConta && !contaRef.current ? "Sua conta do app saiu deste totem, e o" : "O"} total mudou para ${reais(revisao.totalCentavos)}. Confira o pedido antes de pagar. Nada foi cobrado.`);
+        setErro(`${visto.comConta && !contaRef.current ? "Sua conta do app saiu deste totem, e o" : "O"} total mudou para ${reais(revisao.totalCentavos)}. Confira o pedido antes de pagar. ${semConfirmacao ? "Nada foi cobrado nesta tentativa." : "Nada foi cobrado."}`);
         return setTela("pedido");
       }
       pagandoRef.current = vez;
@@ -465,6 +479,14 @@ export function acoesDoPix({
           setErro("");
           return mostrarFimDeAntes(e);
         }
+        // O cartão do "Pagar" perdido acabou sem confirmação (B2 da re-revisão): a tela da H303 antes de cobrar de novo.
+        if (e instanceof CartaoSemConfirmacao) {
+          setEsperandoADeAntes(false);
+          setErro("");
+          marcarSemConfirmacao(true);
+          setFimDoCartao("sem_confirmacao");
+          return setTela("cartaoFim");
+        }
         const naTelaDePagar = () => DE_PAGAR.includes(telaRef.current);
         // O pedido mudou enquanto o Pagar ia: esta resposta é do pedido velho. Não mexe na confirmação nem na tela do novo; só
         // revisa de novo (o ponto que o Pagar velho segurava pode ter voltado).
@@ -496,8 +518,8 @@ export function acoesDoPix({
       }
   };
   return {
-    pagarComPix: () => pagar("pix"),
-    pagarComCartao: () => pagar("cartao"),
+    pagarComPix: () => (pagarEmCursoRef.current = pagar("pix")),
+    pagarComCartao: () => (pagarEmCursoRef.current = pagar("cartao")),
     trocarFormaDePagar: async () => {
       if (await encerrarCobranca()) setTela(pedido.itens.length ? "pagamento" : "cancelado");
     },

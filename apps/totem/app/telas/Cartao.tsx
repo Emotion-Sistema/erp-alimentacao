@@ -97,7 +97,7 @@ const TITULO = {
  * confere. Daqui não se vai para "Pedido cancelado" (que diz "nada foi cobrado"): o início é direto.
  */
 export function TelaFimDoCartao() {
-  const { fimDoCartao, carrinho, pagarComCartao, ir, cancelarPedido, voltarAoInicio, chamarAtendente, erro, situacao } = useTotem();
+  const { fimDoCartao, carrinho, pagarComCartao, ir, cancelarPedido, voltarAoInicio, chamarAtendente, erro, situacao, semConfirmacaoNoPedido } = useTotem();
   const [tentando, setTentando] = useState(false);
   const fim = fimDoCartao ?? "sem_confirmacao";
   const semConfirmacao = fim === "sem_confirmacao";
@@ -117,7 +117,7 @@ export function TelaFimDoCartao() {
           </p>
         ) : (
           <p>
-            <b>Nada foi cobrado.</b> {comPedido ? "Seu pedido continua guardado aqui." : "Quando quiser, é só começar de novo."}
+            <b>{semConfirmacaoNoPedido ? "Nada foi cobrado nesta tentativa." : "Nada foi cobrado."}</b> {comPedido ? "Seu pedido continua guardado aqui." : "Quando quiser, é só começar de novo."}
           </p>
         )}
         {erro && (

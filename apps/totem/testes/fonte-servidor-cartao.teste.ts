@@ -27,7 +27,7 @@ import {
 } from "@erp/dominio";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import { criarFonteDoServidor, ErroDoServidor } from "../fonte/servidor";
-import { CARTAO_EM_ANDAMENTO, CartaoEmAndamento, FimDaCobrancaDeAntes, type Gaveta } from "../fonte/retomada";
+import { CARTAO_EM_ANDAMENTO, CartaoEmAndamento, CartaoSemConfirmacao, FimDaCobrancaDeAntes, type Gaveta } from "../fonte/retomada";
 import type { PedidoDoTotem } from "../fonte/tipos";
 import { conferirSemCredencialDoCartao, provedorDoCartaoNoTotem, usarCartao } from "../servidor/cartao";
 import * as api from "../servidor/rotas";
@@ -49,11 +49,20 @@ let maquininha: ProvedorCartaoPresencialSimulado;
 let semProvedor = false;
 let aparelho: Map<string, string>;
 const gaveta: Gaveta = { getItem: (k) => aparelho.get(k) ?? null, setItem: (k, v) => void aparelho.set(k, v), removeItem: (k) => void aparelho.delete(k) };
-const reiniciar = () => (fonte = criarFonteDoServidor({ buscar, gaveta }));
+/** O relógio do aparelho (os testes do B4 adiantam). */
+let relogio = 0;
+const reiniciar = () => (fonte = criarFonteDoServidor({ buscar, gaveta, agora: () => Date.now() + relogio }));
 const sufixo = randomUUID().slice(0, 6);
 const ambiente = { ...process.env };
 const BASE = "http://totem.local";
-let rede: "boa" | "o pagar se perde" = "boa";
+let rede: "boa" | "o pagar se perde" | "o pagar atrasa" = "boa";
+/** B4: segura o "Pagar com cartão" ANTES de chegar ao servidor, até soltar. */
+let segurarAntes: Promise<void> | null = null;
+/** B4: o "Pagar com cartão" que a rede atrasou: a tela já desistiu dele (sem resposta), mas ele ainda chega ao servidor. */
+let atrasado: (() => Promise<Response>) | null = null;
+/** A maquininha que não deixa cancelar (a pessoa pagando nela) e a que não reconhece mais a cobrança (B2). */
+let maquininhaSegura = false;
+let maquininhaEsquece = false;
 /** Cada caminho que a fonte pediu (para conferir que o cartão nunca passa pelas rotas do Pix). */
 let caminhos: string[] = [];
 
@@ -66,6 +75,13 @@ const buscar: typeof fetch = async (caminho, o) => {
   const limpo = String(caminho).split("?")[0]!;
   caminhos.push(limpo);
   const [, rota, id, acao] = /^\/api\/totem\/(\w+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(limpo)!;
+  if (rota === "cartao" && id === "pagar") {
+    if (segurarAntes) await segurarAntes;
+    if (rede === "o pagar atrasa") {
+      atrasado = () => rotasDoCartao.pagarComCartao(req);
+      throw new TypeError("Failed to fetch");
+    }
+  }
   const r = await (rota === "cartao"
     ? id === "pagar"
       ? rotasDoCartao.pagarComCartao(req)
@@ -100,7 +116,21 @@ beforeAll(async () => {
   usarBancoDaUltima(() => totemDb);
   rotasDoCartao.usarBancoDoCartao(() => totemDb);
   api.usarPix((b) => new ProvedorPixSimulado(b) as ProvedorPix);
-  usarCartao((b) => (semProvedor ? null : (new ProvedorCartaoPresencialSimulado(b) as ProvedorCartaoPresencial)));
+  usarCartao((b) => {
+    if (semProvedor) return null;
+    const p = new ProvedorCartaoPresencialSimulado(b) as ProvedorCartaoPresencial;
+    if (!maquininhaSegura && !maquininhaEsquece) return p;
+    return {
+      nome: p.nome,
+      simulacao: true,
+      iniciarCobranca: (e) => p.iniciarCobranca(e),
+      consultarCobranca: (r) => (maquininhaEsquece ? Promise.resolve(null) : p.consultarCobranca(r)),
+      cancelarCobranca: (r) => (maquininhaSegura ? Promise.resolve() : p.cancelarCobranca(r)),
+      conferirAviso: (a) => p.conferirAviso(a),
+      devolver: (e) => p.devolver(e),
+      consultarDevolucao: (c) => p.consultarDevolucao(c),
+    } as ProvedorCartaoPresencial;
+  });
   maquininha = new ProvedorCartaoPresencialSimulado(db);
   gerente = await atorDoCargo(db, "gerente_geral");
   const cat = (await salvarCategoria(db, gerente, { nome: `Fonte cartão ${sufixo}` })).id;
@@ -114,6 +144,11 @@ beforeAll(async () => {
 let n = 0;
 beforeEach(async () => {
   rede = "boa";
+  relogio = 0;
+  segurarAntes = null;
+  atrasado = null;
+  maquininhaSegura = false;
+  maquininhaEsquece = false;
   semProvedor = false;
   caminhos = [];
   rotasDoCartao.usarBancoDoCartao(() => totemDb);
@@ -526,5 +561,90 @@ describe("B2 (revisão do PR 660): resolverSemResposta, antes de dizer 'nada foi
     expect(await erroDe(fonte.resolverSemResposta())).toMatchObject({ codigo: "sem_resposta" });
     await aprovarNaMaquininha(b.txid!);
     expect(await fonte.resolverSemResposta()).toMatchObject({ fim: { estado: "pago", forma: "cartao" } });
+  });
+});
+
+describe("B2 (re-revisão do PR 660): o cartão perdido que acaba SEM confirmação nunca vira 'nada cobrado'", () => {
+  /** O worker passou do prazo com a pessoa ainda na maquininha (o cancelar não vale): a cobrança fica incerta. */
+  const deixarIncerta = async (txid: string) => {
+    await maquininha.chegarAoTerminal(txid);
+    await conferirCartoesDoTotem(worker, new ProvedorCartaoPresencialSimulado(worker), { conferencia: { presoSegundos: -1, intervaloSegundos: -1, porVolta: 10_000, margemSegundos: -3600 } });
+  };
+  it("o worker já a deixou incerta: o resolver diz 'sem confirmação' (não nulo), e a chave sai", async () => {
+    const a = await perderOCartao(novoPedido());
+    await deixarIncerta(a.txid!);
+    expect((await cobrancas())[0]!.estado).toBe("incerto");
+    expect(await fonte.resolverSemResposta()).toEqual({ semConfirmacao: true });
+    expect(fonte.pendente()).toBe(false);
+  });
+  it("a maquininha não reconhece mais a cobrança: o resolver diz 'sem confirmação'", async () => {
+    await perderOCartao(novoPedido());
+    maquininhaEsquece = true;
+    expect(await fonte.resolverSemResposta()).toEqual({ semConfirmacao: true });
+    expect((await cobrancas())[0]!.estado).toBe("incerto");
+  });
+  it("no Pagar seguinte: a porta avisa 'sem confirmação' antes de cobrar; o Pagar depois disso cobra", async () => {
+    const a = await perderOCartao(novoPedido());
+    await deixarIncerta(a.txid!);
+    expect(await erroDe(fonte.pagarComPix(novoPedido(2), 5000))).toBeInstanceOf(CartaoSemConfirmacao);
+    expect((await cobrancas()).length).toBe(1);
+    const pix = await fonte.pagarComPix(novoPedido(2), 5000);
+    expect((await cobrancas()).map((c) => [c.forma, c.estado])).toEqual([
+      ["cartao_presencial", "incerto"],
+      ["pix", "aguardando"],
+    ]);
+    await fonte.cancelar(pix.id);
+  });
+});
+
+describe("B4 (re-revisão do PR 660): Recomeçar com o 'Pagar com cartão' ainda a caminho não apaga a chave", () => {
+  it("o Pagar segurado antes do servidor: o resolver espera por ele, acha a cobrança e a cancela na maquininha", async () => {
+    let soltar!: () => void;
+    segurarAntes = new Promise((ok) => (soltar = ok));
+    const pagar = fonte.pagarComCartao(novoPedido(), 2500);
+    const resolver = fonte.resolverSemResposta();
+    await new Promise((ok) => setTimeout(ok, 50));
+    expect(caminhos.filter((c) => c.includes("procurar"))).toEqual([]);
+    soltar();
+    const c = await pagar;
+    expect(await resolver).toBeNull();
+    expect((await cobrancas()).map((x) => x.estado)).toEqual(["falhou"]);
+    expect(await maquininha.consultarCobranca((await cobrancas())[0]!.txid!)).toMatchObject({ situacao: "cancelado" });
+    expect(c.forma).toBe("cartao");
+  });
+  it("o Pagar segurado e a maquininha não deixa cancelar: erro, a chave fica guardada; aprovado depois, a senha", async () => {
+    let soltar!: () => void;
+    segurarAntes = new Promise((ok) => (soltar = ok));
+    maquininhaSegura = true;
+    const pagar = fonte.pagarComCartao(novoPedido(), 2500);
+    const resolver = fonte.resolverSemResposta();
+    soltar();
+    await pagar;
+    expect(await erroDe(resolver)).toMatchObject({ codigo: "sem_resposta" });
+    expect(fonte.pendente()).toBe(true);
+    expect(aparelho.get("erp_totem_pagando")).toBeTruthy();
+    await aprovarNaMaquininha((await cobrancas())[0]!.txid!);
+    expect(await fonte.resolverSemResposta()).toMatchObject({ fim: { estado: "pago", forma: "cartao" } });
+  });
+  it("o Pagar que a rede atrasou: logo depois, a busca não acha e a chave FICA (H305); ele chega, e é achado e cancelado", async () => {
+    rede = "o pagar atrasa";
+    expect(await erroDe(fonte.pagarComCartao(novoPedido(), 2500))).toMatchObject({ codigo: "sem_resposta" });
+    rede = "boa";
+    expect(await erroDe(fonte.resolverSemResposta())).toMatchObject({ codigo: "sem_resposta" });
+    expect(fonte.pendente()).toBe(true);
+    await atrasado!();
+    expect((await cobrancas()).map((x) => x.estado)).toEqual(["aguardando"]);
+    expect(await fonte.resolverSemResposta()).toBeNull();
+    expect((await cobrancas()).map((x) => x.estado)).toEqual(["falhou"]);
+    expect(fonte.pendente()).toBe(false);
+  });
+  it("o Pagar que nunca chegou: passado o tempo da chegada tardia (60 s), a busca não acha e a chave sai (nada cobrado)", async () => {
+    rede = "o pagar atrasa";
+    expect(await erroDe(fonte.pagarComCartao(novoPedido(), 2500))).toMatchObject({ codigo: "sem_resposta" });
+    rede = "boa";
+    relogio = 61_000;
+    expect(await fonte.resolverSemResposta()).toBeNull();
+    expect(fonte.pendente()).toBe(false);
+    expect(await cobrancas()).toEqual([]);
   });
 });

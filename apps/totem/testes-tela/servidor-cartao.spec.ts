@@ -65,3 +65,86 @@ test("'Não conseguimos confirmar' → 'Pagar de outro jeito' → Recomeçar: nu
   await page.getByRole("button", { name: "Voltar ao início" }).click();
   await expect(page.locator(".totem")).toHaveAttribute("data-tela", "descanso");
 });
+
+test.describe("re-revisão do PR 660", () => {
+  test("B2: o cartão perdido que acabou sem confirmação: Recomeçar leva à frase da H303, nunca a 'Pedido cancelado'", async ({ page }) => {
+    const s = new ServidorImitado(page);
+    s.cartao = true;
+    await s.abrir();
+    await s.irAoPagamento();
+    s.perderPagar = true;
+    await page.getByRole("button", { name: /^Cartão/ }).click();
+    await expect(page.locator(".totem").getByRole("alert")).toContainText("Sem resposta agora");
+    s.perderPagar = false;
+    s.cobrancas[0]!.estado = "sem_confirmacao";
+    await page.getByRole("button", { name: "Recomeçar" }).click();
+    await expect(s.tela("Não conseguimos confirmar o pagamento")).toBeVisible();
+    await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+    await expect(page.getByText(/Nada foi cobrado/)).toHaveCount(0);
+  });
+
+  test("B2 e L7: no Pagar seguinte, a frase da H303 antes de cobrar; a tentativa recusada depois diz 'nesta tentativa'", async ({ page }) => {
+    const s = new ServidorImitado(page);
+    s.cartao = true;
+    await s.abrir();
+    await s.irAoPagamento();
+    s.perderPagar = true;
+    await page.getByRole("button", { name: /^Cartão/ }).click();
+    await expect(page.locator(".totem").getByRole("alert")).toContainText("Sem resposta agora");
+    s.perderPagar = false;
+    s.cobrancas[0]!.estado = "sem_confirmacao";
+    await page.getByRole("button", { name: /^Pix/ }).click();
+    await expect(s.tela("Não conseguimos confirmar o pagamento")).toBeVisible();
+    expect(s.cobrancas).toHaveLength(1);
+    await page.getByRole("button", { name: "Pagar de outro jeito" }).click();
+    await page.getByRole("button", { name: /^Cartão/ }).click();
+    await expect(s.tela("Pague no cartão")).toBeVisible();
+    s.cobrancas[1]!.estado = "recusado";
+    await s.passar(3_000);
+    await expect(s.tela("O cartão não foi aprovado")).toBeVisible();
+    await expect(page.getByText("Nada foi cobrado nesta tentativa.")).toBeVisible();
+  });
+
+  for (const segura of [false, true])
+    test(`B4: Recomeçar com o Pagar do cartão ainda a caminho: espera, ${segura ? "a maquininha não deixa cancelar e a tela fica com o cartão" : "cancela na maquininha e só então 'Pedido cancelado'"}`, async ({ page }) => {
+      const s = new ServidorImitado(page);
+      s.cartao = true;
+      s.maquininhaSegura = segura;
+      await s.abrir();
+      await s.irAoPagamento();
+      let soltar!: () => void;
+      s.segurarChegada = new Promise((ok) => (soltar = ok));
+      await page.getByRole("button", { name: /^Cartão/ }).click();
+      await page.getByRole("button", { name: "Recomeçar" }).click();
+      await s.passar(2_000);
+      await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+      expect(s.chamadas("pagamento/procurar")).toBe(0);
+      soltar();
+      if (segura) {
+        await expect(s.tela("Pague no cartão")).toBeVisible();
+        await expect(page.locator(".totem").getByRole("alert")).toContainText("não deu para cancelar");
+        await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+        expect(s.cobrancas.map((c) => c.estado)).toEqual(["aguardando"]);
+      } else {
+        await expect(s.tela("Pedido cancelado")).toBeVisible();
+        expect(s.cobrancas.map((c) => c.estado)).toEqual(["cancelado"]);
+      }
+    });
+
+  test("L6: o aviso do Recomeçar sem conferir aparece também numa tela sem o campo de erro", async ({ page }) => {
+    const s = new ServidorImitado(page);
+    s.cartao = true;
+    await s.abrir();
+    await s.irAoPagamento();
+    s.perderPagar = true;
+    await page.getByRole("button", { name: /^Cartão/ }).click();
+    await expect(page.locator(".totem").getByRole("alert")).toContainText("Sem resposta agora");
+    s.perderPagar = false;
+    s.maquininhaSegura = true;
+    await page.getByRole("button", { name: "‹ Voltar" }).click();
+    await expect(s.tela("Como você quer pagar?")).toHaveCount(0);
+    await page.getByRole("button", { name: "Recomeçar" }).click();
+    await expect(page.locator(".toast")).toContainText("Não deu para conferir o pagamento agora");
+    await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+  });
+});
