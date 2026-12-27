@@ -9,6 +9,7 @@ import "@fontsource/figtree/latin-600.css";
 import "@fontsource/figtree/latin-700.css";
 import "@erp/interface/tema.css";
 import "./totem.css";
+import { fonteDaMontagem } from "../fonte/montagem";
 
 export const metadata: Metadata = {
   title: "E-MOTION: autoatendimento",
@@ -16,6 +17,8 @@ export const metadata: Metadata = {
   icons: { icon: "/marca/favicon.ico" },
   // Aparelho da loja: não aparece em busca.
   robots: { index: false, follow: false },
+  // A fonte desta montagem (real ou de exemplo), para o ensaio da homologação conferir a imagem (H201). Não é dado interno.
+  other: { "erp-totem-fonte": fonteDaMontagem() },
 };
 
 export const viewport: Viewport = {
