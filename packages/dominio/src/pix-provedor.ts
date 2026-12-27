@@ -45,7 +45,12 @@ export type DevolucaoDoProvedor = {
 };
 
 /** O aviso como chegou: o corpo exatamente como veio (a assinatura é sobre ele) e os cabeçalhos. */
-export type AvisoRecebido = { corpo: string; cabecalhos: Record<string, string> };
+export type AvisoRecebido = {
+  corpo: string;
+  cabecalhos: Record<string, string>;
+  /** A consulta do endereço do aviso (ex.: `data.id` no Mercado Pago Point, que entra na assinatura). Opcional. */
+  parametros?: Record<string, string>;
+};
 
 /** Um aviso autêntico traz pagamentos e, desde a parte 2 da E27, devoluções (um dos dois pode vir vazio). */
 export type AvisoConferido = { autentico: true; pagamentos: PagamentoDoProvedor[]; devolucoes?: DevolucaoDoProvedor[] } | { autentico: false; motivo: string };

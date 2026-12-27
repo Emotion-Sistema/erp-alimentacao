@@ -24,6 +24,7 @@ import {
   calcularTemposMedidos,
   chavesDoWebPush,
   conferirCobrancasPix,
+  conferirCartoesDoTotem,
   conferirPagamentosOnline,
   avisarPagoSemConfirmacaoNoTotem,
   conferirPagamentosPedidos,
@@ -40,6 +41,7 @@ import {
   processarDevolucoesOnline,
   PROCESSO_WORKER,
   provedorCartaoDoAmbiente,
+  provedorCartaoPresencialDoAmbiente,
   provedorPixDoAmbiente,
   reavaliarReposicao,
   repetirEAlertar,
@@ -271,6 +273,12 @@ log("info", pix.provedor ? "Pix integrado ligado" : "Pix integrado desligado", {
 // Cartão da loja online (E27 parte 2, decisão 0058): a conferência e a devolução usam o provedor do ambiente (nenhum em produção ainda).
 const cartao = provedorCartaoDoAmbiente(db);
 log("info", cartao.provedor ? "cartão online ligado" : "cartão online desligado", { provedor: cartao.provedor?.nome ?? null, motivo: cartao.motivo });
+// O cartão presencial do totem (Totem T5-2a, decisão 0066): a maquininha ao lado do totem. Só o simulador hoje (nunca em produção).
+const cartaoPresencial = provedorCartaoPresencialDoAmbiente(db);
+log("info", cartaoPresencial.provedor ? "cartão presencial do totem ligado" : "cartão presencial do totem desligado", {
+  provedor: cartaoPresencial.provedor?.nome ?? null,
+  motivo: cartaoPresencial.motivo,
+});
 const provedorPix = pix.provedor;
 if (provedorPix)
   repetir({
@@ -308,6 +316,21 @@ repetir({
   },
 });
 
+// O cartão presencial do totem (Totem T5-2a): a cada 5 s, num temporizador próprio, a conferência das cobranças na maquininha
+// (o aviso perdido, a que venceu, a que a maquininha não respondeu: o pedido não é feito e a gerência é avisada). Nunca duas
+// voltas juntas.
+const provedorCartaoPresencial = cartaoPresencial.provedor;
+if (provedorCartaoPresencial)
+  repetir({
+    aCadaMs: 5_000,
+    aoSubir: false,
+    aoFalhar: "falha na conferência do cartão do totem",
+    fazer: async () => {
+      const r = await conferirCartoesDoTotem(db, provedorCartaoPresencial, { parar });
+      if (r.pagos + r.encerrados + r.incertos + r.falhas > 0) log(r.falhas > 0 ? "erro" : "info", "conferência do cartão do totem", r);
+    },
+  });
+
 // A conferência PEDIDA pela loja (Portão 3, M2): o cartão logo depois de cobrar e o "Simular pagamento" da homologação. A
 // loja não confirma pagamento (o banco recusa o "pago" gravado por ela): ela pede, e o worker consulta o provedor e confirma
 // pelo mesmo caminho da conferência de cima. A cada segundo (a loja espera a resposta para mostrar o pedido pago), num
@@ -337,7 +360,7 @@ repetir({
   aoSubir: false,
   aoFalhar: "falha nas devoluções dos pagamentos online",
   fazer: async () => {
-    const r = await processarDevolucoesOnline(db, { pix: pix.provedor, cartao: cartao.provedor }, { parar });
+    const r = await processarDevolucoesOnline(db, { pix: pix.provedor, cartao: cartao.provedor, cartaoPresencial: cartaoPresencial.provedor }, { parar });
     if (r.devolvidas + r.emProcessamento + r.falhas + r.paradas > 0) log(r.paradas > 0 ? "erro" : "info", "devoluções dos pagamentos online", r);
   },
 });

@@ -308,6 +308,9 @@ describe("a ordem das travas (revisão do PR T2b)", () => {
     // Em ordem alfabética (a ordem em que o PostgreSQL dispara os gatilhos do mesmo evento, pelo nome em bytes): a senha por
     // último em cada evento. Todos adiados (um gatilho de restrição não adiado, ou que deixou de ser, também aparece aqui).
     expect(r.rows).toEqual([
+      // A cobrança do cartão presencial precisa da maquininha (0161): só no INSERT da cobrança (no "Pagar"), nunca na
+      // confirmação; e só lê a ordem da maquininha (nenhuma trava).
+      { tabela: "loja_pagamento", nome: "loja_pagamento_cartao_com_terminal", adiado: true },
       { tabela: "loja_pagamento", nome: "loja_pagamento_ganha_pontos", adiado: true },
       { tabela: "loja_pagamento", nome: "loja_pagamento_presente_boas_vindas", adiado: true },
       { tabela: "loja_pagamento", nome: "loja_pagamento_senha_do_dia", adiado: true },

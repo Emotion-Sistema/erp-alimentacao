@@ -7,12 +7,16 @@
  *
  * Cobre: idempotência pela referência (de novo, ao mesmo tempo, com outro valor), aviso repetido, aviso com assinatura
  * inválida recusado, aviso fora de ordem e velho, cancelar × aprovar (antes, depois e ao mesmo tempo), o prazo (vencido,
- * com e sem consulta antes da aprovação, e "o tempo acabou" na maquininha), a recusa e a devolução inteira.
+ * com e sem consulta antes da aprovação, e "o tempo acabou" na maquininha), a recusa e a devolução inteira. Desde a T5-2a
+ * (Mercado Pago Point, H240 a H244): uma cobrança esperando por terminal, o cancelamento que não vale com o cliente já
+ * pagando e o "conferir" do resultado que ficou na tela do aparelho. O motor decide sempre pela CONSULTA (da cobrança e da
+ * devolução), nunca pelo corpo do aviso: por isso a consulta tem de dizer o mesmo que o aviso autêntico (H240).
  */
 import { randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   CobrancaPresencialJaTerminada,
+  TerminalOcupado,
   combinarSituacaoPresencial,
   situacaoPresencialValida,
   type AvisoPresencialConferido,
@@ -37,7 +41,18 @@ export interface ControlesDoTerminal {
   esgotarTempo(referencia: string): Promise<{ situacao: SituacaoPresencial; aviso: AvisoRecebido }>;
   /** A adquirente reenvia o aviso de uma cobrança já terminada; `momento` (segundos) faz um aviso velho. */
   avisoDe(referencia: string, momento?: number): Promise<AvisoRecebido>;
+  /** Antes de cada teste: deixa o terminal sem cobrança esperando (o terminal aceita uma por vez, H243). Opcional. */
+  liberarTerminal?(): Promise<void>;
+  /** O prazo da cobrança passa agora (o relógio do simulador). Sem ele, o teste espera `validadeCurtaSegundos` de verdade. */
+  passarDoPrazo?(referencia: string): Promise<void>;
+  /** O valor chega à tela da maquininha e o cliente começa a pagar (`at_terminal`): o cancelamento pode não valer. Opcional. */
+  chegarAoTerminal?(referencia: string): Promise<SituacaoPresencial>;
+  /** O resultado fica só na tela da maquininha (`action_required`): "conferir". Opcional. */
+  deixarParaConferir?(referencia: string): Promise<{ situacao: SituacaoPresencial; aviso: AvisoRecebido }>;
 }
+
+/** O teste do prazo espera de verdade quando o provedor não tem relógio de teste (o mínimo do Mercado Pago Point é 30 s). */
+const PRAZO_DO_TESTE_MS = 60_000;
 
 const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 /** Uma referência nova (a nossa chave de idempotência), do formato que o sistema usa. */
@@ -61,6 +76,13 @@ async function tentarAprovar(controles: ControlesDoTerminal, referencia: string)
 
 export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => { provedor: ProvedorCartaoPresencial; controles: ControlesDoTerminal }) {
   describe(`contrato da porta do cartão presencial: ${nome}`, () => {
+    beforeEach(async () => {
+      await montar().controles.liberarTerminal?.();
+    });
+    const vencer = async (controles: ControlesDoTerminal, referencia: string) => {
+      if (controles.passarDoPrazo) await controles.passarDoPrazo(referencia);
+      else await esperar(controles.validadeCurtaSegundos * 1_000 + 600);
+    };
     const iniciar = (referencia: string, valorCentavos = 3_450, validadeSegundos = 120) => {
       const { provedor, controles } = montar();
       return provedor.iniciarCobranca({ terminal: controles.terminal, referencia, valorCentavos, validadeSegundos, descricao: "Pedido do totem (teste)" });
@@ -140,7 +162,16 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
         { corpo: aviso.corpo, cabecalhos: {} },
         { corpo: "", cabecalhos: aviso.cabecalhos },
       ];
-      for (const a of recusados) expect((await provedor.conferirAviso(a)).autentico).toBe(false);
+      // Recusado; ou, num provedor cuja assinatura não cobre o corpo (Mercado Pago Point, H240), autêntico e IGUAL ao que a
+      // consulta diz (o corpo mexido não muda nada: o motor decide pela consulta).
+      for (const a of recusados) {
+        const c = await provedor.conferirAviso(a);
+        if (c.autentico)
+          for (const m of c.cobrancas) {
+            expect({ ...m, referencia: undefined, em: undefined }).toEqual({ ...(await provedor.consultarCobranca(m.referencia)), referencia: undefined, em: undefined });
+          }
+      }
+      expect((await provedor.conferirAviso({ corpo: aviso.corpo, cabecalhos: {} })).autentico).toBe(false);
       // E a cobrança continua como estava: o aviso falso não muda nada no provedor.
       expect((await provedor.consultarCobranca(ref))?.situacao).toBe("aprovado");
       expect((await provedor.consultarCobranca(outroRef))?.situacao).toBe("recusado");
@@ -215,11 +246,11 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
       expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "recusado" });
     });
 
-    it("prazo: vencida, a cobrança é 'expirado' e nunca mais é aprovada nem cancelada", async () => {
+    it("prazo: vencida, a cobrança é 'expirado' e nunca mais é aprovada nem cancelada", { timeout: PRAZO_DO_TESTE_MS }, async () => {
       const { provedor, controles } = montar();
       const ref = novaReferencia();
       await iniciar(ref, 2_000, controles.validadeCurtaSegundos);
-      await esperar(controles.validadeCurtaSegundos * 1_000 + 600);
+      await vencer(controles, ref);
       expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "expirado" });
       const tentativa = await tentarAprovar(controles, ref);
       if (tentativa) expect(tentativa.situacao).toEqual({ situacao: "expirado" });
@@ -227,11 +258,11 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
       expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "expirado" });
     });
 
-    it("prazo: vencida e SEM consulta antes, a aprovação atrasada dá 'expirado' e nada é aprovado", async () => {
+    it("prazo: vencida e SEM consulta antes, a aprovação atrasada dá 'expirado' e nada é aprovado", { timeout: PRAZO_DO_TESTE_MS }, async () => {
       const { provedor, controles } = montar();
       const ref = novaReferencia();
       await iniciar(ref, 2_000, controles.validadeCurtaSegundos);
-      await esperar(controles.validadeCurtaSegundos * 1_000 + 600);
+      await vencer(controles, ref);
       // Ninguém consultou: é a própria aprovação que precisa ver o prazo vencido.
       const tentativa = await tentarAprovar(controles, ref);
       if (tentativa) {
@@ -252,6 +283,52 @@ export function contratoDoProvedorCartaoPresencial(nome: string, montar: () => {
       const tentativa = await tentarAprovar(controles, ref);
       if (tentativa) expect(tentativa.situacao).toEqual({ situacao: "expirado" });
       expect(await provedor.consultarCobranca(ref)).toEqual({ situacao: "expirado" });
+    });
+
+    it("um terminal, uma cobrança esperando: outra referência no mesmo terminal é recusada (nada cobrado) até a primeira terminar", async () => {
+      const { provedor, controles } = montar();
+      const ref = novaReferencia();
+      await iniciar(ref);
+      const outra = novaReferencia();
+      await expect(iniciar(outra)).rejects.toBeInstanceOf(TerminalOcupado);
+      expect(await provedor.consultarCobranca(outra)).toBeNull();
+      // A mesma referência de novo continua valendo (idempotência), e depois do fim o terminal aceita outra.
+      expect((await iniciar(ref)).situacao).toBe("aguardando");
+      await controles.recusar(ref);
+      expect((await iniciar(outra)).situacao).toBe("aguardando");
+    });
+
+    it("cancelar com o cliente já pagando na maquininha: pode não valer; o cancelamento só vale confirmado pela consulta", async () => {
+      const { provedor, controles } = montar();
+      if (!controles.chegarAoTerminal) return;
+      const ref = novaReferencia();
+      await iniciar(ref);
+      await controles.chegarAoTerminal(ref);
+      const pedido = await provedor.cancelarCobranca(ref);
+      const consulta = await provedor.consultarCobranca(ref);
+      expect(["aguardando", "cancelado"]).toContain(pedido?.situacao);
+      if (pedido?.situacao === "aguardando") {
+        expect(consulta?.situacao).toBe("aguardando");
+        // O pagamento em andamento termina: aprovado, com o dinheiro (o motor devolve se já tinha desistido).
+        const { situacao } = await controles.aprovar(ref);
+        expect(situacao.situacao).toBe("aprovado");
+        expect(await provedor.consultarCobranca(ref)).toEqual(situacao);
+      } else expect(consulta).toEqual({ situacao: "cancelado" });
+    });
+
+    it("conferir na maquininha (action_required): nunca é aprovado; o aviso diz 'conferir'; a consulta também", async () => {
+      const { provedor, controles } = montar();
+      if (!controles.deixarParaConferir) return;
+      const ref = novaReferencia();
+      await iniciar(ref);
+      const { situacao, aviso } = await controles.deixarParaConferir(ref);
+      expect(situacao).toEqual({ situacao: "conferir", motivo: "acao_no_terminal" });
+      expect(situacaoPresencialValida(situacao, ref)).toBe(true);
+      expect(autentico(await provedor.conferirAviso(aviso)).cobrancas[0]).toMatchObject({ referencia: ref, situacao: "conferir" });
+      expect(await provedor.consultarCobranca(ref)).toEqual(situacao);
+      // Nem o cancelamento pela API muda: a equipe confere no aparelho.
+      expect((await provedor.cancelarCobranca(ref))?.situacao).not.toBe("cancelado");
+      expect(combinarSituacaoPresencial({ situacao: "aguardando", expiraEm: new Date() }, situacao)).toBe("mudar");
     });
 
     it("devolução: só o valor inteiro; a mesma chave devolve a MESMA devolução; não devolve duas vezes nem o que não foi pago", async () => {
