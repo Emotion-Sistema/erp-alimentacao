@@ -2,8 +2,8 @@
  * O Pix do totem pago e ainda sem confirmação (decisão 0066, "Para o T3a, da faxina", item 2; H270 a H274; migração 0167),
  * contra o PostgreSQL de verdade e com os papéis de verdade (o totem no `erp_totem`, o aviso do Pix na gestão `erp_app`, a
  * conferência e a vigia no `erp_worker`). A falha da confirmação é de verdade: outra transação segura a cobrança e a conexão do
- * worker desiste da trava em 300 ms. Cobre: o caminho normal (confirmado na hora, nenhum aviso); o provedor disse pago e a
- * confirmação falhou (pela conferência e pelo aviso): o fato fica, e depois de 2 minutos sai UM aviso, mesmo com duas vigias
+ * worker desiste da trava em 300 ms. Cobre: o caminho normal (confirmado na hora: nenhum fato, nenhum aviso); o provedor disse
+ * pago e a confirmação falhou (pela conferência e pelo aviso): o fato fica, e depois de 2 minutos sai UM aviso, mesmo com duas vigias
  * e a conferência ao mesmo tempo; o aviso vai à unidade do totem, para atendente e supervisor, com o nome do totem e a hora, sem
  * valor nem dado pessoal; some (resolvido pelo sistema) quando confirma; cobrança não paga não avisa; o pedido online (não do
  * totem) não entra; o fato não muda nem se apaga. Só dados fictícios.
@@ -167,12 +167,14 @@ const conferir = (i = 0) => conferirPagamentosOnline(workers[i]!, pixDoWorker[i]
 const conferirCurto = () => conferirPagamentosOnline(curto, pixDoCurto, TODAS);
 
 describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
-  it("o caminho normal: o provedor diz pago e a conferência confirma na hora; o fato fica, nenhum aviso sai", async () => {
+  it("o caminho normal: o provedor diz pago e a conferência confirma na hora; nenhum fato, nenhum aviso (e o fato de uma cobrança já paga não avisa)", async () => {
     const c = await cobrancaDoTotem();
     await pixDoBanco.pagarNoBanco(c.txid);
     await conferir();
     expect(await estado(c.id)).toBe("pago");
-    expect((await visto(c.id))?.origem).toBe("conferencia");
+    expect(await visto(c.id)).toBeUndefined();
+    // Mesmo com o fato gravado (uma falha antiga e a confirmação depois), a cobrança já paga não avisa.
+    await sql`INSERT INTO totem_pago_visto (loja_pagamento_id, origem) VALUES (${c.id}, 'conferencia')`.execute(db);
     await passar(c.id, 10);
     expect((await avisarPagoSemConfirmacaoNoTotem(workers[0]!)).avisos).toBe(0);
     expect(await avisosDe(c.id)).toEqual([]);

@@ -5,8 +5,8 @@
  * Enquanto o Pix do totem não é confirmado, o totem fica preso na tela do Pix, de propósito, para não cobrar duas vezes. Quando o
  * provedor JÁ disse que foi pago (o aviso autenticado ou a consulta da conferência) e a confirmação não terminou (a transação
  * falhou e vai ser tentada de novo), o cliente fica esperando na frente do totem. Aqui:
- *   - marcarPagoVistoNoTotem: grava o fato "o provedor disse pago" (uma linha por cobrança, a primeira vez), ANTES e FORA da
- *     transação da confirmação (tratarPagamentoPix chama): se a confirmação falhar, o fato fica;
+ *   - marcarPagoVistoNoTotem: grava o fato "o provedor disse pago e a confirmação falhou" (uma linha por cobrança, a primeira
+ *     vez), FORA da transação desfeita (tratarPagamentoPix chama quando a confirmação dá erro). O caminho normal não grava nada;
  *   - avisarPagoSemConfirmacaoNoTotem (worker, junto da conferência, a cada 30 s): a cobrança que o provedor disse paga há mais
  *     de 2 minutos (H270) e continua aberta vira UM aviso urgente para a equipe da unidade (atendente e supervisor, H271), com
  *     o nome do totem e a hora, sem valor nem dado pessoal (H272). Uma vez por cobrança, mesmo com dois workers e a

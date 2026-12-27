@@ -401,10 +401,7 @@ type Desfecho = { resultado: ResultadoDoPix; cobranca: LinhaDaCobranca | null; t
  */
 export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: PagamentoDoProvedor, origem: "aviso" | "conferencia"): Promise<ResultadoDoPix> {
   if (!pagamentoValido(pg)) throw new Error("Pagamento Pix com dados inválidos.");
-  // O Pix do totem que o provedor disse pago: o fato fica gravado ANTES e fora da transação abaixo (se ela falhar, a equipe é
-  // avisada depois de 2 minutos; decisão 0066, H270 a H274). Só grava; não muda nada da confirmação.
-  await marcarPagoVistoNoTotem(db, provedorNome, pg.txid, origem);
-  const fim = await db.transaction().execute(async (trx): Promise<{ resultado: ResultadoDoPix; fechar: { pedidoId: number; cobrancaId: number } | null }> => {
+  const tratar = () => db.transaction().execute(async (trx): Promise<{ resultado: ResultadoDoPix; fechar: { pedidoId: number; cobrancaId: number } | null }> => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`pix:${provedorNome}:${pg.idPagamento}`}))`.execute(trx);
     const registrar = (resultado: ResultadoDoPix | "repetido", cobrancaId: number | null, alertaId: string | null, lojaPagamentoId: number | null = null) =>
       sql`INSERT INTO pix_aviso (provedor, origem, autentico, id_pagamento, txid, valor_centavos, pago_em, cobranca_id, loja_pagamento_id, resultado, alerta_id)
@@ -504,6 +501,16 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
     await registrar(d.resultado, c.id, alertaId);
     return { resultado: d.resultado, fechar: null };
   });
+  let fim: Awaited<ReturnType<typeof tratar>>;
+  try {
+    fim = await tratar();
+  } catch (e) {
+    // O Pix do totem que o provedor disse pago e cuja confirmação falhou (vai ser tentada de novo pelo aviso repetido ou pela
+    // conferência): o fato fica gravado, fora da transação desfeita, e a equipe é avisada depois de 2 minutos se continuar sem
+    // confirmar (decisão 0066, H270 a H274). Só grava; o erro continua o mesmo.
+    await marcarPagoVistoNoTotem(db, provedorNome, pg.txid, origem);
+    throw e;
+  }
   // Aviso repetido de um pagamento já dado: tenta fechar de novo (como o reenvio do receber do caixa).
   if (fim.fechar) await tentarFecharPedido(db, fim.fechar.pedidoId, { pixCobrancaId: fim.fechar.cobrancaId }, "pagamento.marcar_pago");
   return fim.resultado;

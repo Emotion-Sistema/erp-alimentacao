@@ -1039,9 +1039,10 @@ Item 2 da lista "Para o T3a, da faxina". Construído na branch `feat/totem-aviso
 de sempre. Enquanto o Pix do totem não é confirmado, o totem fica preso na tela do Pix, de propósito, para não cobrar duas vezes. Quando o
 banco JÁ disse que foi pago (o aviso autenticado ou a consulta da conferência do worker) e a confirmação não terminou (a transação falhou
 e vai ser tentada de novo), o cliente fica esperando na frente do totem sem a equipe saber. O que entrou:
-- **O fato "o banco disse pago"** (`totem_pago_visto`, uma linha por cobrança, a primeira vez): gravado ANTES e FORA da transação da
-  confirmação (`tratarPagamentoPix`, pelo aviso e pela conferência), só para cobrança Pix do totem ainda aberta. Se a confirmação falhar,
-  o fato fica. A hora é a do banco; depois, só o aviso é marcado, uma vez; nada se apaga.
+- **O fato "o banco disse pago e a confirmação falhou"** (`totem_pago_visto`, uma linha por cobrança, a primeira vez): gravado por
+  `tratarPagamentoPix` (pelo aviso e pela conferência) quando a transação da confirmação dá erro, fora dela (a transação foi desfeita, o
+  fato fica), só para cobrança Pix do totem ainda aberta. O caminho normal, que confirma na hora, não grava nada (nem espera nada a mais).
+  A hora é a do banco; depois, só o aviso é marcado, uma vez; nada se apaga.
 - **A vigia** (`avisarPagoSemConfirmacaoNoTotem`, no worker, junto da conferência, a cada 30 s): a cobrança que o banco disse paga há
   mais de 2 minutos e continua aberta vira UM aviso urgente, mesmo com dois workers e a conferência ao mesmo tempo (a linha do fato é
   travada e marcada com o aviso na mesma transação; a cobrança, em modo compartilhado: com a confirmação no meio, a vigia espera e

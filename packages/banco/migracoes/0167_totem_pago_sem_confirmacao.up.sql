@@ -2,8 +2,8 @@
 -- Enquanto o Pix do totem não é confirmado, o totem fica preso na tela do Pix, de propósito, para não cobrar duas vezes. Se o
 -- provedor já disse que foi pago (pelo aviso autenticado ou pela conferência do worker) e a confirmação não terminou (a
 -- transação falhou e vai ser tentada de novo), a equipe da unidade precisa saber: o cliente está esperando na frente do
--- totem. Esta tabela guarda só o FATO "o provedor disse pago", uma linha por cobrança, a primeira vez que ele disse, gravada
--- ANTES e FORA da transação da confirmação (se a confirmação falhar, o fato fica). A vigia do worker (o domínio,
+-- totem. Esta tabela guarda só o FATO "o provedor disse pago e a confirmação falhou", uma linha por cobrança, a primeira vez,
+-- gravada FORA da transação desfeita (o caminho normal, que confirma na hora, não grava nada). A vigia do worker (o domínio,
 -- totem-pago-sem-confirmacao.ts) olha as que passaram de 2 minutos e continuam abertas, e manda UM aviso por cobrança (a
 -- linha é marcada com o aviso, uma vez, na mesma transação). O aviso some sozinho (resolvido pelo sistema) quando a cobrança
 -- sai de aberta (confirmada, ou para devolver). Nada é liberado, confirmado nem cobrado por aqui: é só aviso.
