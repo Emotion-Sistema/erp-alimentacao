@@ -1079,31 +1079,39 @@ pessoa numa TV da loja é dado pessoal exposto a quem passa; por isso só com o 
 ## Adendo (26/12/2026): o Pix do totem pago e ainda sem confirmação (H270 a H274, HIPÓTESES para o "ok")
 Item 2 da lista "Para o T3a, da faxina". Construído na branch `feat/totem-aviso-pago-sem-confirmacao` (migração **0167**), pelas regras
 de sempre. Enquanto o Pix do totem não é confirmado, o totem fica preso na tela do Pix, de propósito, para não cobrar duas vezes. Quando o
-banco JÁ disse que foi pago (o aviso autenticado ou a consulta da conferência do worker) e a confirmação não terminou (a transação falhou
-e vai ser tentada de novo), o cliente fica esperando na frente do totem sem a equipe saber. O que entrou:
-- **O fato "o banco disse pago e a confirmação falhou"** (`totem_pago_visto`, uma linha por cobrança, a primeira vez): gravado por
-  `tratarPagamentoPix` (pelo aviso e pela conferência) quando a transação da confirmação dá erro, fora dela (a transação foi desfeita, o
-  fato fica), só para cobrança Pix do totem ainda aberta. O caminho normal, que confirma na hora, não grava nada (nem espera nada a mais).
-  A hora é a do banco; depois, só o aviso é marcado, uma vez; nada se apaga.
-- **A vigia** (`avisarPagoSemConfirmacaoNoTotem`, no worker, junto da conferência, a cada 30 s): a cobrança que o banco disse paga há
-  mais de 2 minutos e continua aberta vira UM aviso urgente, mesmo com dois workers e a conferência ao mesmo tempo (a linha do fato é
-  travada e marcada com o aviso na mesma transação; a cobrança, em modo compartilhado: com a confirmação no meio, a vigia espera e
-  confere de novo).
-- **O aviso some sozinho** (resolvido pelo sistema, na central de alertas e no sino) quando a cobrança sai de aberta: confirmada, ou
-  para devolver.
+banco JÁ disse que foi pago e a confirmação não terminou (deu erro e vai ser tentada de novo, ou ficou presa numa trava), o cliente fica
+esperando na frente do totem sem a equipe saber. O que entrou:
+- **O fato "o banco disse pago"** (`totem_pago_visto`, uma linha por cobrança, a primeira vez, com a hora do pagamento quando o banco a
+  deu), numa instrução curta e fora da transação da confirmação, sem travar a cobrança (sem chave estrangeira para ela, de propósito; o
+  gatilho confere que ela existe e é Pix do totem):
+  - pela **conferência do worker**, logo que o banco responde "paga", ANTES de tentar confirmar: se a confirmação ficar presa numa
+    trava (da cobrança ou do estoque), o fato já está lá. A marca "conferida" da conferência não espera mais a trava da cobrança: a
+    cobrança presa não segura a consulta;
+  - pelo **aviso autenticado do banco**, só quando a confirmação dá erro (ou os dados vêm inválidos). O caminho que confirma na hora
+    fica igual ao de antes (nenhuma escrita a mais: a 1ª versão gravava antes e atrasava o aviso na corrida com o worker).
+- **A vigia** (`avisarPagoSemConfirmacaoNoTotem`, no worker, num **ciclo próprio**, a cada 30 s: a conferência pode ficar presa numa
+  confirmação travada, e é aí que o aviso precisa sair): a cobrança que o banco disse paga há mais de 2 minutos e que ainda não ficou paga
+  nem foi para devolver vira UM aviso urgente, mesmo com dois workers e a conferência ao mesmo tempo (a linha do fato é travada e marcada
+  com o aviso na mesma transação). A confirmação em andamento é esperada até 2 s: se termina paga, nada de aviso; se continua presa, o
+  aviso sai. O erro de uma cobrança vai para o log e não segura as outras. Só o último dia de fatos é lido.
+- **O aviso some sozinho** (resolvido pelo sistema, na central de alertas e no sino) quando a cobrança fica **paga** ou vai para
+  **devolver**. Vencer ou cancelar NÃO resolve: o dinheiro pode estar pago e sem confirmação.
 - **Só aviso:** nada é liberado, confirmado nem cobrado por aqui. A cozinha só recebe o pedido pela confirmação de sempre.
+- **Sem `lock_timeout` na confirmação** (pensado e deixado de fora): a confirmação do pagamento espera a trava como sempre (plano G3,
+  `estoque-espera.ts`: nunca espera curta na confirmação). Com o fato gravado antes e a vigia em ciclo próprio, a confirmação presa já
+  gera o aviso; uma espera curta só trocaria a confirmação que termina por uma que tenta de novo a cada 30 s.
 - O worker passou a ler o número e o nome do totem (só essas duas colunas; nunca o token, o pareamento nem os códigos): o texto do aviso
-  traz o nome.
+  traz o nome. O ensaio da homologação confere que são exatamente essas.
 
 Hipóteses (para o "ok" do responsável):
 - **H270** A equipe é avisada **2 minutos** depois de o banco dizer que o Pix foi pago sem a confirmação terminar.
 - **H271** O aviso vai ao **atendente e ao supervisor** da unidade do totem (quem fala com o cliente no salão); não ao caixa nem à
   gerência (a gerência continua com os alertas de dinheiro de sempre, como o "Pix não conferido").
-- **H272** O texto: "Totem da entrada: o banco avisou às 14:05 que o Pix foi pago, mas o sistema ainda não confirmou. O cliente está
-  esperando no totem. Não cobre de novo: chame a gerência para conferir. Quando confirmar, o pedido vai sozinho para a cozinha." Sem
-  valor, sem nome do cliente, sem número do pedido.
-- **H273** O aviso some quando a cobrança é confirmada ou vai para devolver; se nada acontecer, ele vale 2 horas na caixa de quem ainda
-  não o recebeu.
+- **H272** O texto: "Totem da entrada: o Pix foi pago às 14:03, mas o sistema ainda não confirmou. O cliente está esperando no totem.
+  Não cobre de novo: chame a gerência para conferir. Quando confirmar, o pedido vai sozinho para a cozinha." Sem a hora do pagamento
+  (o banco não informou): "o banco avisou às 14:05 que o Pix foi pago". Sem valor, sem nome do cliente, sem número do pedido.
+- **H273** O aviso some quando a cobrança fica paga ou vai para devolver; vencer ou cancelar não resolve. Se nada acontecer, ele vale 2
+  horas na caixa de quem ainda não o recebeu.
 - **H274** **Só o Pix.** O cartão presencial do totem (PR 633, ainda não na `main`) já tem os avisos dele ("conferir" na maquininha,
   maquininha sem resposta, sem confirmação, conflito), para a gerência. O "cliente diz que pagou" (um botão no totem) não existe hoje e
   não foi criado.

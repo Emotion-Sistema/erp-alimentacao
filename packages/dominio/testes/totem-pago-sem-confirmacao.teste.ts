@@ -354,7 +354,7 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
     expect((await avisarPagoSemConfirmacaoNoTotem(workers[0]!)).avisos).toBe(1);
     expect((await avisosDe(d.id))[0]!.resolvido).toBeNull();
     // A conferência das encerradas acha o pagamento depois: vai para devolver, e aí o aviso fica resolvido.
-    await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, { conferencia: { ...TODAS.conferencia, encerradasIntervaloSegundos: -1 } });
+    await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, { conferencia: { ...TODAS.conferencia, encerradasIntervaloSegundos: -1, encerradasPorVolta: 10_000 } });
     for (const x of [c, d]) {
       expect(["estorno_pendente", "estornado"]).toContain(await estado(x.id));
       expect((await avisosDe(x.id))[0]!.resolvido).not.toBeNull();

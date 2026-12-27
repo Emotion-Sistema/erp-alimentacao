@@ -52,7 +52,13 @@ const AO_SUBIR = [
   'falha ao apagar as escolhas "para quem" dos pedidos encerrados',
   "falha ao apagar os códigos do Clube vencidos",
 ];
-const SO_DEPOIS_DE_30_S = ["falha na conferência do Pix", "falha na conferência dos pagamentos online", "falha nas devoluções dos pagamentos online"];
+const SO_DEPOIS_DE_30_S = [
+  "falha na conferência do Pix",
+  "falha na conferência dos pagamentos online",
+  // O aviso do Pix do totem pago sem confirmação (decisão 0066, H270 a H274): ciclo próprio de 30 s, separado da conferência.
+  "falha no aviso do Pix do totem pago sem confirmação",
+  "falha nas devoluções dos pagamentos online",
+];
 
 it("sem permissão no banco: cada tarefa registra o seu erro uma vez por minuto, na hora de sempre, e o worker continua e encerra", { timeout: 150_000 }, () =>
   comBancoSoDoTeste(db, "temporizador", async (isolado, url) => {
@@ -81,6 +87,7 @@ const INTERVALOS = {
   financeiro: 10 * SEGUNDO,
   pix: 30 * SEGUNDO,
   pagamentoOnline: 30 * SEGUNDO,
+  pagoSemConfirmacao: 30 * SEGUNDO,
   conferenciaPedida: SEGUNDO,
   devolucoes: 30 * SEGUNDO,
   notasFiscais: 5 * SEGUNDO,
