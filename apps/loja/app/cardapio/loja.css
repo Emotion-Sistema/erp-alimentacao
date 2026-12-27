@@ -120,6 +120,9 @@ a.lo-botao { display: inline-flex; align-items: center; justify-content: center;
 /* Acompanhamento (E28, decisão 0068): a etapa de agora em destaque, a previsão, a linha de etapas e cada item. */
 .lo-acompanhar { border-left: 4px solid var(--cor-sucesso); }
 .lo-acompanhar[data-etapa="entregue"] { border-left-color: var(--cor-borda); }
+/* O "Acompanhe" público sem conta (decisão 0076): a posição na fila em destaque; cancelado sem a cor de andamento. */
+.lo-acompanhar[data-etapa="cancelado"] { border-left-color: var(--cor-atencao); }
+.lo-acompanhe__posicao strong { font-size: 1.25rem; }
 .lo-acompanhar__agora { display: grid; gap: 4px; }
 .lo-acompanhar__agora p { margin: 0; }
 .lo-acompanhar__agora h2 { font-size: 1.5rem; }
