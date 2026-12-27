@@ -794,3 +794,40 @@ export async function soEstesParados(db: Banco, pedidoIds: number[]): Promise<vo
       WHERE r.pedido_id <> ALL(${pedidoIds}::int[]) AND NOT EXISTS (SELECT 1 FROM producao_ticket_parado x WHERE x.ticket_id = t.id)`.execute(trx);
   });
 }
+
+/**
+ * Roda `fazer` numa transação e conta, pelo próprio PostgreSQL, quantas linhas de cada tabela ELA leu (`seq`: leitura
+ * sequencial; `idx`: pelos índices). Conta a DIFERENÇA entre o começo e o fim da transação: do PostgreSQL 15 em diante,
+ * pg_stat_xact_user_tables também mostra o que as transações ANTERIORES da mesma conexão leram e ainda não foi passado às
+ * estatísticas gerais (isso só acontece com a conexão parada e no máximo uma vez por segundo). Lido uma vez só, no fim, o
+ * número soma o que o teste fez logo antes (montar o histórico, tocar um item), conforme a pressa da máquina e a conexão que o
+ * pool entregou: o histórico grande da produção caiu assim no CI do PR 624 (26/12/2026), com 3.921 linhas que não eram da fila.
+ * Dentro da transação o PostgreSQL não passa nada adiante, então a diferença é exatamente o que `fazer` leu.
+ */
+export async function contandoLeituras<T>(
+  banco: Banco,
+  tabelas: readonly string[],
+  fazer: (trx: Banco) => Promise<T>,
+): Promise<{ r: T; lidas: Record<string, { seq: number; idx: number }> }> {
+  return banco.transaction().execute(async (trx) => {
+    const ler = async () => {
+      const linhas = (
+        await sql<{ relname: string; seq: string; idx: string }>`
+          SELECT relname, coalesce(seq_tup_read, 0)::text AS seq, coalesce(idx_tup_fetch, 0)::text AS idx
+          FROM pg_stat_xact_user_tables WHERE relname = ANY(${[...tabelas]}::text[])`.execute(trx)
+      ).rows;
+      return new Map(linhas.map((l) => [l.relname, { seq: Number(l.seq), idx: Number(l.idx) }]));
+    };
+    const antes = await ler();
+    const r = await fazer(trx);
+    const depois = await ler();
+    const lidas: Record<string, { seq: number; idx: number }> = {};
+    for (const t of tabelas) {
+      const a = antes.get(t);
+      const d = depois.get(t);
+      if (!a || !d) throw new Error(`a tabela ${t} não aparece em pg_stat_xact_user_tables`);
+      lidas[t] = { seq: d.seq - a.seq, idx: d.idx - a.idx };
+    }
+    return { r, lidas };
+  });
+}
