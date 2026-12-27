@@ -2,12 +2,14 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { bancoDeTeste, comBancoSoDoTeste } from "../../../packages/dominio/testes/apoio";
-import { esperarAte, ligarWorker } from "./apoio";
+import { aquecerWorker, comWorker, esperarAte, ligarWorker, PRAZO_PARA_AQUECER_MS } from "./apoio";
 
 let db: Banco;
 beforeAll(() => {
   db = bancoDeTeste();
 });
+// A compilação a frio fica fora do prazo do "worker no ar" (apoio.ts, PRAZO_PARA_AQUECER_MS).
+beforeAll(aquecerWorker, PRAZO_PARA_AQUECER_MS);
 afterAll(() => db.destroy());
 
 it.each([{ caso: "tudo certo", limpezaFalha: false }, { caso: "com a limpeza curta falhando", limpezaFalha: true }])("$caso: tira o contato do pedido sem conta concluído há mais de 90 dias, e só dele; o registro só diz quantos", { timeout: 120_000 }, ({ limpezaFalha }) =>
@@ -25,7 +27,7 @@ it.each([{ caso: "tudo certo", limpezaFalha: false }, { caso: "com a limpeza cur
     // Só a limpeza curta usa esta tabela: as duas tarefas são independentes (revisão do PR 493, B3).
     if (limpezaFalha) await sql`ALTER TABLE cliente_codigo RENAME TO cliente_codigo_fora`.execute(isolado);
     const worker = await ligarWorker(url);
-    try {
+    await comWorker(() => worker, async () => {
       const doContato = () => worker.linhas.filter((l) => l.mensagem === "pedidos online sem o contato (LGPD)");
       await esperarAte("o contato sair", () => doContato().length > 0);
       expect(doContato()).toMatchObject([{ nivel: "info", pedidos: 1 }]);
@@ -33,7 +35,5 @@ it.each([{ caso: "tudo certo", limpezaFalha: false }, { caso: "com a limpeza cur
       expect(JSON.stringify(worker.linhas)).not.toMatch(/Fulana|32900000000/);
       const r = await sql`SELECT k.nome, k.anonimizado_em IS NOT NULL AS sem_contato FROM pedido p JOIN loja_pedido o ON o.pedido_id = p.id JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id ORDER BY p.id`.execute(isolado);
       expect(r.rows).toEqual([{ nome: "Cliente", sem_contato: true }, { nome: "Fulana", sem_contato: false }]);
-    } finally {
-      expect(await worker.encerrar()).toBe(0);
-    }
+    });
   }));

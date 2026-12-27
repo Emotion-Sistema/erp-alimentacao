@@ -30,3 +30,11 @@ Branch `feat/totem-batimento-rota`, sem migração. A batida do T1b chega ao ser
   `conferirOrigem(`. Sabotagens vermelhas: batida sem `registrarBatimentoDoTotem(`, banco antes da porta, sem origem, pareamento
   sem origem. Esta forma da exceção vira a referência para as outras branches. O "doTotem marca conhecido" (L2) não foi feito; o
   risco fica na H206.
+
+## 4ª rodada (27/12, depois da faxina)
+- Juntada a `main` (merge, sem rebase). Conflitos: o servidor imitado das telas (a batida e a confirmação no celular, as duas
+  ficam) e o fim da 0066 (o adendo da batida fica por último). O `limitarSemTotem` e o padrão do `telas.teste.ts` não estavam na
+  `main`: seguem os desta branch.
+- Adaptação à faxina: a resposta da batida tem o tipo `BatimentoNaResposta` em `apps/totem/servidor/formato.ts`, usado na rota
+  (com o mesmo `json` tipado de rotas.ts) e na fonte real. O `Totem.tsx` dividido não muda nada aqui (o relógio da batida continua
+  ligado no `Totem.tsx`).

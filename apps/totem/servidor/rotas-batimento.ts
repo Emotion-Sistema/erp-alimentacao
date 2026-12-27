@@ -19,13 +19,16 @@ import type { Banco } from "@erp/banco";
 import { LimitePorMinuto } from "@erp/dominio/limite-por-minuto";
 import { ErroDeRegra, hashToken, registrarBatimentoDoTotem } from "@erp/dominio";
 import { bancoDoTotem } from "./banco";
-import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro, tokenDoTotem } from "./http";
+import { conferirOrigem, corpoJson, ipDe, json as jsonSemTipo, respostaDeErro, tokenDoTotem } from "./http";
+import type { BatimentoNaResposta } from "./formato";
 import { limitarSemTotem, unidadeDoServidor } from "./rotas";
 
 /** `{}` ou `{ "estado": { "papel": "acabando", "impressora": "ok", "maquininha": "ok" } }` cabem com folga. */
 export const CORPO_MAXIMO_DA_BATIDA = 256;
 const FORA_DO_AR = "O totem está fora do ar agora. Peça no caixa, por favor.";
 const MUITAS = "Muitas batidas seguidas. Espere um minuto.";
+/** A resposta com o formato de formato.ts (como em rotas.ts): campo a mais ou a menos é acusado pelo `pnpm tipos`. */
+const json = <Formato = never>(dados: NoInfer<Formato>) => jsonSemTipo(dados);
 
 /**
  * Por minuto, só do totem conhecido (H206); o de quem não é totem é o `semTotem` de rotas.ts (H205).
@@ -103,7 +106,7 @@ export async function batimento(req: Request): Promise<Response> {
     // Aceita: o totem passa a ser conhecido (a primeira batida também conta no limite dele).
     if (!conhecido) limites.porTotem.permitir(resumo!);
     lembrar(resumo!);
-    return json({ proximaEmSegundos: b.proximaEmSegundos, agora: new Date().toISOString() });
+    return json<BatimentoNaResposta>({ proximaEmSegundos: b.proximaEmSegundos, agora: new Date().toISOString() });
   } catch (e) {
     return respostaDeErro(e);
   }

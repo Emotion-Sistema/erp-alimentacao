@@ -11,6 +11,27 @@
 import { observacaoParaACozinha } from "./observacao";
 import { portaDoPagar, type CobrancaGuardada } from "./porta-do-pagar";
 import { criarGaveta, EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes, fimAntigo, gavetaDoNavegador, type FimDaCobranca, type Gaveta, type Guardada, type Retomada, type RetomaCobranca } from "./retomada";
+// O formato das respostas: SÓ os tipos, que somem na montagem (nada do servidor vai para o navegador).
+import type {
+  BatimentoNaResposta,
+  CancelamentoNaResposta,
+  CardapioNaResposta,
+  CobrancaNaResposta,
+  ComHora,
+  ConfirmacaoNaResposta,
+  ContaNaResposta,
+  ErroNaResposta,
+  EscolhasDoCardapio,
+  ItemDoCardapioDoTotem,
+  PagamentoNaResposta,
+  PareadoNaResposta,
+  PrevisaoNoTotem,
+  ProcuraNaResposta,
+  QrDaContaNaResposta,
+  RevisaoNaResposta,
+  SituacaoDaConfirmacaoNaResposta,
+} from "../servidor/formato";
+import { ehCategoriaDeSobremesa } from "./sugestoes";
 import type {
   AlergenosDoProduto,
   CardapioDoTotem,
@@ -36,70 +57,8 @@ import type {
 } from "./tipos";
 import { TITULO_DO_TURNO, turnoDoRelogio } from "./turno";
 
-// ---------------------------------------------------------------- o formato do servidor (totem-pedido-comum.ts)
-
-type SituacaoNoServidor = "disponivel" | "ultimas" | "esgotado" | "acabou" | "fora_do_horario";
-type EscolhasNoServidor = {
-  tamanhos: { id: number; nome: string; acrescimoCentavos: number; esgotado: boolean }[];
-  grupos: { id: number; nome: string; minimo: number; maximo: number; itens: { id: number; nome: string; precoCentavos: number; maximoPorItem: number; esgotado: boolean }[] }[];
-  combo: { id: number; nome: string; opcoes: { id: number; nome: string; acrescimoCentavos: number; vendavel: boolean }[] }[] | null;
-};
-type ItemNoServidor = {
-  id: number;
-  nome: string;
-  categoria: { id: number; nome: string; ordem: number };
-  precoCentavos: number;
-  situacao: SituacaoNoServidor;
-  voltaAs: string | null;
-  escolhas: EscolhasNoServidor | null;
-  alergenicos: { conferido: boolean; contem: string[]; tracos: string[]; opcionais: string[] };
-};
-type CardapioNoServidor = ComHora & { loja: { aberta: boolean; texto: string; pagamento: boolean }; itens: ItemNoServidor[]; nomesDosAlergenicos: Record<string, string> };
-type PrevisaoNoServidor = { texto: string; previstoPara: string | null };
-type RevisaoNoServidor = ComHora & {
-  itens: { nome: string; detalhe: string[]; quantidade: number; totalCentavos: number; problema: string | null }[];
-  totalCentavos: number;
-  unidades: number;
-  previsao: PrevisaoNoServidor | null;
-  impedimentos: string[];
-  podePagar: boolean;
-  subtotalCentavos?: number;
-  descontoCentavos?: number;
-  /** A conta conectada e confirmada (PR T3b partes 2a e 2b): os pontos, o desconto e os prêmios. Nula sem conta. */
-  conta: {
-    pontos: number;
-    saldo?: number | null;
-    desconto?: { tipo: string; texto: string; centavos: number } | null;
-    premios?: PremioNoServidor[];
-    disponiveis?: PremioNoServidor[];
-    resgatePontos?: number;
-    autorizada?: boolean;
-    precisaConfirmar?: boolean;
-  } | null;
-};
-type PremioNoServidor = { premioId: number; nome: string; pontos: number; valorCentavos: number; disponivel: boolean; motivo: string | null };
-/** A hora do servidor quando ele respondeu. As horas que ele manda só se comparam com ela, nunca com o relógio do aparelho. */
-type ComHora = { agora?: string };
-type CobrancaNoServidor = ComHora & { cobrancaId: number; valorCentavos: number; venceEm: string; qrImagem: string };
-type SituacaoNoServidorDoPix = ComHora &
-  (
-    | { estado: "aguardando"; valorCentavos?: number; venceEm?: string | null; qrImagem?: string }
-    | { estado: "pago"; pedidoId: number; senha: string; pagoEm: string; previsao: PrevisaoNoServidor | null }
-    | { estado: "vencido" }
-    | { estado: "cancelado" }
-    | { estado: "devolvido"; pedidoId: number }
-  );
-
-/** A conta do app no totem (totem-conta.ts): o QR e a situação, como o servidor responde. */
-type QrDaContaNoServidor = { codigoId: string; endereco: string; qrImagem: string; expiraEm: string; agora: string };
-type SituacaoDaContaNoServidor =
-  | { estado: "livre"; fim: "vencido" | "desconectado" | null }
-  | { estado: "aguardando"; expiraEm: string }
-  | { estado: "confirmar"; primeiroNome: string }
-  | { estado: "conectado"; conta: { primeiroNome: string; pontos: number | null } };
-
 /** A situação da conta para a tela (o servidor diz `expiraEm`; a tela, `venceEm`). */
-export function situacaoDaContaNaTela(s: SituacaoDaContaNoServidor): SituacaoDaConta {
+export function situacaoDaContaNaTela(s: ContaNaResposta): SituacaoDaConta {
   switch (s.estado) {
     case "aguardando":
       return { estado: "aguardando", venceEm: s.expiraEm };
@@ -130,16 +89,16 @@ function icone(nome: string): NomeDoIconeDeCategoria {
   if (/hamb|burg|lanche/.test(n)) return "hamburguer";
   if (/por[cç]/.test(n)) return "porcoes";
   if (/caf[eé]|salgad/.test(n)) return "cafe";
-  if (/doce|sobremesa|bolo|torta/.test(n)) return "doces";
+  if (ehCategoriaDeSobremesa(n)) return "doces";
   if (/bebida|suco|refri|[aá]gua/.test(n)) return "bebidas";
   return "almoco";
 }
 
 /** O que a tela mostra de cada situação (RC-09: quem decide é o servidor). */
-const situacaoNaTela = (s: SituacaoNoServidor): ProdutoDoTotem["situacao"] => (s === "disponivel" || s === "ultimas" ? "a_venda" : s === "fora_do_horario" ? "fora_do_horario" : "esgotado");
+const situacaoNaTela = (s: ItemDoCardapioDoTotem["situacao"]): ProdutoDoTotem["situacao"] => (s === "disponivel" || s === "ultimas" ? "a_venda" : s === "fora_do_horario" ? "fora_do_horario" : "esgotado");
 
 /** Os ids das opções nas telas: `t<tamanho>`, `a<grupo>-<adicional>`, `c<parte>-<opção>`. */
-function gruposDoItem(e: EscolhasNoServidor | null): GrupoDeOpcoes[] {
+function gruposDoItem(e: EscolhasDoCardapio | null): GrupoDeOpcoes[] {
   if (!e) return [];
   const g: GrupoDeOpcoes[] = [];
   if (e.tamanhos.length) {
@@ -206,6 +165,8 @@ export function pedidoParaOServidor(p: PedidoDoTotem) {
       return { produtoId: i.produtoId, quantidade: i.quantidade, ...(Object.keys(escolha).length ? { escolha } : {}), ...(obs ? { observacao: obs } : {}) };
     }),
     ...(p.nome.trim() ? { nome: p.nome.trim() } : {}),
+    // D7: o sim para o primeiro nome na TV, só com o nome (sem o campo, o servidor grava "não").
+    ...(p.nome.trim() && p.nomeNaTv ? { nomeNaTv: true } : {}),
     // PR T3b parte 2b: os prêmios escolhidos e a confirmação do celular (só quando há).
     ...(p.premios?.length ? { premios: p.premios.map((premioId) => ({ premioId })) } : {}),
     ...(p.autorizacaoId ? { autorizacaoId: p.autorizacaoId } : {}),
@@ -213,13 +174,13 @@ export function pedidoParaOServidor(p: PedidoDoTotem) {
 }
 
 /** `agora`: a hora do servidor na mesma resposta da previsão. */
-function previsaoNaTela(p: PrevisaoNoServidor | null, agora: number): PrevisaoDaCozinha {
+function previsaoNaTela(p: PrevisaoNoTotem | null, agora: number): PrevisaoDaCozinha {
   if (!p) return { faixa: "", minutos: 0 };
   const minutos = p.previstoPara ? Math.max(0, Math.round((new Date(p.previstoPara).getTime() - agora) / 60_000)) : 0;
   return { faixa: p.texto, minutos, agora: new Date(agora).toISOString() };
 }
 
-const alergenosNaTela = (a: ItemNoServidor["alergenicos"], nomes: Record<string, string>): AlergenosDoProduto => ({
+const alergenosNaTela = (a: ItemDoCardapioDoTotem["alergenicos"], nomes: Record<string, string>): AlergenosDoProduto => ({
   conferido: a.conferido,
   contem: a.contem.map((c) => nomes[c] ?? c),
   tracos: a.tracos.map((c) => nomes[c] ?? c),
@@ -280,7 +241,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   let avisarNaPorta: Guardada | null = null;
   /** A tentativa cujo "Pagar" ainda não teve resposta (a chave dela é `naTela.pagando`). */
   let semResposta: Tentativa | null = null;
-  function anotar(cobrancaId: string, s: SituacaoNoServidorDoPix) {
+  function anotar(cobrancaId: string, s: CancelamentoNaResposta) {
     if (naTela.atual?.cobrancaId === cobrancaId && (s.estado === "vencido" || s.estado === "cancelado")) naTela.guardar(null);
     const t = porCobranca.get(cobrancaId);
     if (!t || (s.estado !== "vencido" && s.estado !== "cancelado" && s.estado !== "devolvido")) return;
@@ -303,7 +264,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     const chave = naTela.pagando;
     if (!chave || chave === menos) return;
     const dela = semResposta;
-    const { cobrancaId } = await chamar<{ cobrancaId: number | null }>("pagamento/procurar", { chave });
+    const { cobrancaId } = await chamar<ProcuraNaResposta>("pagamento/procurar", { chave });
     if (cobrancaId !== null) {
       if (!(await tentarCancelar(String(cobrancaId)))) throw NADA_SEI();
       if ((await perguntar(String(cobrancaId))).estado === "aguardando") throw NADA_SEI();
@@ -313,8 +274,21 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     if (naTela.pagando === chave) naTela.guardarPagando(null);
   }
 
+  /** Quantos "Pagar" estão no caminho agora. */
+  let pagandoAgora = 0;
+  /**
+   * O "Pagar" com a conta que ficou sem resposta já gastou os pontos da troca. A pessoa mudou o pedido (ou saiu e voltou): a
+   * cobrança que ninguém viu acaba ANTES de o servidor dizer o saldo; senão o ponto só voltaria quando o Pix vencesse, e o prêmio
+   * não daria para escolher. O mesmo pedido, que ainda pode repetir o "Pagar", ou um "Pagar" no caminho: não mexe. Sem conseguir,
+   * segue (a porta do Pagar resolve depois).
+   */
+  async function soltarOsPontos(pedido: PedidoDoTotem): Promise<void> {
+    if (!naTela.pagando || pagandoAgora > 0 || semResposta?.comConta === false || tentativas.get(pedido)?.chave === naTela.pagando) return;
+    await acertarSemResposta().catch(() => undefined);
+  }
+
   /** Como está a cobrança guardada, com o que a porta do Pagar precisa saber. */
-  async function verGuardada({ comQr = false } = {}): Promise<{ situacao: CobrancaGuardada; antiga: boolean; s: SituacaoNoServidorDoPix | null; g: Guardada | null }> {
+  async function verGuardada({ comQr = false } = {}): Promise<{ situacao: CobrancaGuardada; antiga: boolean; s: PagamentoNaResposta | null; g: Guardada | null }> {
     const g = naTela.atual;
     if (!g) return { situacao: "nenhuma", antiga: false, s: null, g };
     try {
@@ -341,7 +315,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       jaTentouCancelar = true;
     }
   }
-  let ultimoCardapio: { em: number; dados: CardapioNoServidor } | null = null;
+  let ultimoCardapio: { em: number; dados: CardapioNaResposta } | null = null;
   let ultimaPrevisao: PrevisaoDaCozinha = { faixa: "", minutos: 0 };
 
   let recusado: { em: number; erro: ErroDoServidor } | null = null;
@@ -358,7 +332,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     }).catch(() => {
       throw new ErroDoServidor("sem_resposta", "Sem resposta agora. Tente de novo.", 0);
     });
-    const dados = (await r.json().catch(() => null)) as (T & ComHora & { erro?: string; mensagem?: string }) | null;
+    const dados = (await r.json().catch(() => null)) as (T & Partial<ComHora & ErroNaResposta>) | null;
     const hora = Date.parse(dados?.agora ?? "");
     if (Number.isFinite(hora)) desvio = hora - agora();
     if (!r.ok || !dados) {
@@ -400,13 +374,13 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
   /** Uma hora do servidor escrita no relógio do aparelho (a contagem do Pix na tela usa o relógio daqui). */
   const noRelogioDaqui = (iso: string) => new Date(Date.parse(iso) - desvio).toISOString();
 
-  async function perguntar(cobrancaId: string, { comQr = false } = {}): Promise<SituacaoNoServidorDoPix> {
-    const s = await chamar<SituacaoNoServidorDoPix>(`pagamento/${encodeURIComponent(cobrancaId)}${comQr ? "?qr=1" : ""}`);
+  async function perguntar(cobrancaId: string, { comQr = false } = {}): Promise<PagamentoNaResposta> {
+    const s = await chamar<PagamentoNaResposta>(`pagamento/${encodeURIComponent(cobrancaId)}${comQr ? "?qr=1" : ""}`);
     anotar(cobrancaId, s);
     return s;
   }
 
-  function pagamentoNaTela(s: SituacaoNoServidorDoPix): SituacaoDoPagamento {
+  function pagamentoNaTela(s: PagamentoNaResposta): SituacaoDoPagamento {
     switch (s.estado) {
       case "pago":
         return { estado: "pago", senha: s.senha, previsao: previsaoNaTela(s.previsao, agora() + desvio), pagoEm: s.pagoEm, comprovante: { notaQr: null, acompanharQr: null }, mesa: null };
@@ -419,8 +393,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     }
   }
 
-  async function cardapioDoServidor(): Promise<CardapioNoServidor> {
-    if (!ultimoCardapio || !aindaDentroDe(ultimoCardapio.em, 5_000)) ultimoCardapio = { em: agora(), dados: await chamar<CardapioNoServidor>("cardapio") };
+  async function cardapioDoServidor(): Promise<CardapioNaResposta> {
+    if (!ultimoCardapio || !aindaDentroDe(ultimoCardapio.em, 5_000)) ultimoCardapio = { em: agora(), dados: await chamar<CardapioNaResposta>("cardapio") };
     return ultimoCardapio.dados;
   }
 
@@ -430,7 +404,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     async batimento(estado): Promise<void> {
       // POST /api/totem/batimento (servidor/rotas-batimento.ts: limite por totem e por IP; revisão do PR 440, B2). O relógio
       // da batida (fonte/batimento.ts) chama a cada 30 s. O estado do aparelho vai só se vier (o servidor o ignora, H53).
-      await chamar<{ proximaEmSegundos: number }>("batimento", estado ? { estado } : {});
+      await chamar<BatimentoNaResposta>("batimento", estado ? { estado } : {});
     },
 
     async situacao(): Promise<SituacaoDoTotem> {
@@ -475,6 +449,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async combinaCom(): Promise<number[]> {
+      // Ainda não vem do servidor. Quando vier, a lista passa por `sugestoesSemSobremesa` (packages/dominio/src/sugestoes-comum.ts) no
+      // servidor do totem: sobremesa nunca é sugerida (adendo de 26/12/2026 da 0066). A tela do produto também tira, por garantia.
       return [];
     },
 
@@ -485,7 +461,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 
     async revisar(pedido: PedidoDoTotem): Promise<RevisaoDoPedido> {
       await acertarConta();
-      const r = await chamar<RevisaoNoServidor>("revisar", pedidoParaOServidor(pedido));
+      await soltarOsPontos(pedido);
+      const r = await chamar<RevisaoNaResposta>("revisar", pedidoParaOServidor(pedido));
       ultimaPrevisao = previsaoNaTela(r.previsao, agora() + desvio);
       return {
         linhas: r.itens.map((i) => ({ nome: i.nome, detalhe: [...i.detalhe, ...(i.problema ? [i.problema] : [])].join(" · "), foto: null, quantidade: i.quantidade, totalCentavos: i.totalCentavos })),
@@ -524,12 +501,15 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       await passarPelaPorta(t);
       naTela.guardarPagando(t.chave);
       semResposta = t;
-      let c: CobrancaNoServidor;
+      let c: CobrancaNaResposta;
+      pagandoAgora += 1;
       try {
-        c = await chamar<CobrancaNoServidor>("pagar", { ...pedidoParaOServidor(pedido), chave: t.chave, totalVistoCentavos, comConta });
+        c = await chamar<CobrancaNaResposta>("pagar", { ...pedidoParaOServidor(pedido), chave: t.chave, totalVistoCentavos, comConta });
       } catch (e) {
         if (t.cobrancaId === null && e instanceof ErroDoServidor && e.status === 409) t.acabou = true;
         throw e;
+      } finally {
+        pagandoAgora -= 1;
       }
       const id = String(c.cobrancaId);
       t.cobrancaId = id;
@@ -576,7 +556,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async cancelar(cobrancaId: string | null): Promise<void> {
-      if (cobrancaId) anotar(cobrancaId, await chamar<SituacaoNoServidorDoPix>(`pagamento/${encodeURIComponent(cobrancaId)}/cancelar`, {}));
+      if (cobrancaId) anotar(cobrancaId, await chamar<CancelamentoNaResposta>(`pagamento/${encodeURIComponent(cobrancaId)}/cancelar`, {}));
     },
 
     async chamarAtendente(): Promise<void> {
@@ -587,27 +567,28 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     async qrDaConta(): Promise<QrDaConta> {
       await acertarConta();
       entrada += 1;
-      const q = await chamar<QrDaContaNoServidor>("conta/qr", {});
+      const q = await chamar<QrDaContaNaResposta>("conta/qr", {});
       return { codigoId: q.codigoId, endereco: q.endereco, qrImagem: q.qrImagem, venceEm: q.expiraEm };
     },
     async situacaoDaConta(codigoId: string | null): Promise<SituacaoDaConta> {
       await acertarConta();
-      return situacaoDaContaNaTela(await chamar<SituacaoDaContaNoServidor>(`conta${codigoId ? `?codigo=${encodeURIComponent(codigoId)}` : ""}`));
+      return situacaoDaContaNaTela(await chamar<ContaNaResposta>(`conta${codigoId ? `?codigo=${encodeURIComponent(codigoId)}` : ""}`));
     },
     async confirmarConta(): Promise<SituacaoDaConta> {
       await acertarConta();
       entrada += 1;
-      return situacaoDaContaNaTela(await chamar<SituacaoDaContaNoServidor>("conta/confirmar", {}));
+      return situacaoDaContaNaTela(await chamar<ContaNaResposta>("conta/confirmar", {}));
     },
     desconectarConta: (motivo: MotivoParaDesconectar) => sairDaConta(motivo),
     // O desconto e a troca (PR T3b parte 2b): pedir a confirmação no celular (sem a confirmação antiga) e a situação dela.
     async pedirConfirmacao(pedido: PedidoDoTotem): Promise<ConfirmacaoNoTotem> {
+      await acertarConta();
       const corpo = pedidoParaOServidor({ ...pedido, autorizacaoId: null });
-      const c = await chamar<{ autorizacaoId: string; digitos: string; venceEm: string; totalCentavos: number }>("conta/confirmacao", corpo);
+      const c = await chamar<ConfirmacaoNaResposta>("conta/confirmacao", corpo);
       return { autorizacaoId: c.autorizacaoId, digitos: c.digitos, venceEm: c.venceEm, totalCentavos: c.totalCentavos };
     },
     async situacaoDaConfirmacao(autorizacaoId: string): Promise<EstadoDaConfirmacao> {
-      return (await chamar<{ estado: EstadoDaConfirmacao }>(`conta/confirmacao/${encodeURIComponent(autorizacaoId)}`)).estado;
+      return (await chamar<SituacaoDaConfirmacaoNaResposta>(`conta/confirmacao/${encodeURIComponent(autorizacaoId)}`)).estado;
     },
   };
 }
@@ -615,7 +596,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 /** O pareamento do aparelho (tela /parear): o código de uso único vira o cookie do totem. */
 export async function parearOAparelho(codigo: string, buscar: typeof fetch = (...a) => fetch(...a)): Promise<{ id: number; nome: string }> {
   const r = await buscar("/api/totem/parear", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ codigo }), credentials: "same-origin" });
-  const dados = (await r.json().catch(() => null)) as { id?: number; nome?: string; erro?: string; mensagem?: string } | null;
+  const dados = (await r.json().catch(() => null)) as Partial<PareadoNaResposta & ErroNaResposta> | null;
   if (!r.ok || !dados || typeof dados.id !== "number") throw new ErroDoServidor(dados?.erro ?? "interno", dados?.mensagem ?? "Não deu para parear agora. Tente de novo.", r.status);
   return { id: dados.id, nome: dados.nome ?? "" };
 }
