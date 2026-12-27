@@ -19,7 +19,17 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { escolherFonteDoPainel } from "../../fonte";
-import { RespostaComErro, TvDesligadaDoSistema, type FilaDoPainel, type FonteDoPainel, type LugarNaLoja, type ModoDeComer, type OrigemDaSenha, type SenhaNoPainel } from "../../fonte/painel";
+import {
+  RespostaComErro,
+  TvDesligadaDoSistema,
+  type FilaDoPainel,
+  type FonteDoPainel,
+  type LugarNaLoja,
+  type MesaProntaNoPainel,
+  type ModoDeComer,
+  type OrigemDaSenha,
+  type SenhaNoPainel,
+} from "../../fonte/painel";
 import { useEscala } from "../escala";
 import { Icone } from "../icones";
 import { ajustarColuna, MOLDES_DO_PREPARO, MOLDES_DO_PRONTO, type Molde, type NivelDoPreparo, type NivelDoPronto } from "./ajuste";
@@ -45,6 +55,20 @@ const ESPACO_DO_PRONTO = { largura: 1012, altura: 738 };
 export function etiquetaDoPronto(modo: ModoDeComer, mesa: LugarNaLoja | null): string {
   if (modo === "levar") return "Retire no caixa";
   return `O atendente leva até ${nomeDoLugar(mesa) ?? "a mesa"}`;
+}
+
+/** Um cartão da coluna: uma senha ou (só no Pronto; PR 6, D5) uma mesa. A chave é única na coluna. */
+export type CartaoDaColuna = { chave: string; senha: SenhaNoPainel; mesa?: undefined } | { chave: string; mesa: MesaProntaNoPainel; senha?: undefined };
+const cartaoDaSenha = (s: SenhaNoPainel): CartaoDaColuna => ({ chave: `senha:${s.senha}`, senha: s });
+
+/**
+ * O Pronto: as senhas e as mesas prontas juntas, a que ficou pronta por último primeiro (empate: a ordem da fonte, senhas antes).
+ * A mesa só aparece aqui (nunca no Preparando).
+ */
+export function cartoesDoPronto(prontos: readonly SenhaNoPainel[], mesas: readonly MesaProntaNoPainel[] = []): CartaoDaColuna[] {
+  const hora = (c: CartaoDaColuna) => Date.parse((c.senha ? c.senha.prontoEm : c.mesa.prontoEm) ?? "") || 0;
+  const todos = [...prontos.map(cartaoDaSenha), ...mesas.map((m): CartaoDaColuna => ({ chave: `mesa:${m.mesa}`, mesa: m }))];
+  return todos.map((c, i) => ({ c, i })).sort((a, b) => hora(b.c) - hora(a.c) || a.i - b.i).map(({ c }) => c);
 }
 
 /**
@@ -105,8 +129,10 @@ export function PainelDeRetirada() {
       desligar(null);
       const antes = anterior.current;
       // Só anima o que ficou pronto DEPOIS da primeira leitura (ao ligar a TV, nada entra mexendo).
-      const jaProntas = new Set(antes?.prontos.map((s) => s.senha) ?? []);
-      const agoraProntas = antes ? f.prontos.map((s) => s.senha).filter((s) => !jaProntas.has(s)) : [];
+      // As senhas e as mesas (PR 6), pela chave do cartão: a mesa que fica pronta também entra suave e toca o "plim".
+      const chaves = (x: FilaDoPainel) => cartoesDoPronto(x.prontos, x.mesas).map((c) => c.chave);
+      const jaProntas = new Set(antes ? chaves(antes) : []);
+      const agoraProntas = antes ? chaves(f).filter((c) => !jaProntas.has(c)) : [];
       setNovas(new Set(agoraProntas));
       // Um "plim" por leitura, por mais senhas que tenham ficado prontas juntas.
       if (agoraProntas.length > 0) plim.current();
@@ -136,8 +162,8 @@ export function PainelDeRetirada() {
 
   useLeituraPeriodica(fonte ? ler : null);
 
-  const preparando = fila?.preparando ?? [];
-  const prontos = fila?.prontos ?? [];
+  const preparando = (fila?.preparando ?? []).map(cartaoDaSenha);
+  const prontos = cartoesDoPronto(fila?.prontos ?? [], fila?.mesas);
   if (desligada) return <TvDesligada motivo={desligada} />;
   return (
     <div className="palco-tv">
@@ -176,7 +202,7 @@ export function PainelDeRetirada() {
               titulo="Preparando"
               icone={<Icone nome="relogio" traco={2.4} />}
               vazia="Nenhum pedido em preparo agora."
-              senhas={preparando}
+              cartoes={preparando}
               moldes={MOLDES_DO_PREPARO}
               espacoInicial={ESPACO_DO_PREPARO}
             />
@@ -185,7 +211,7 @@ export function PainelDeRetirada() {
               titulo="Pronto"
               icone={<Icone nome="check" traco={3} />}
               vazia="As senhas prontas aparecem aqui."
-              senhas={prontos}
+              cartoes={prontos}
               moldes={MOLDES_DO_PRONTO}
               espacoInicial={ESPACO_DO_PRONTO}
               novas={novas}
@@ -241,7 +267,7 @@ function Coluna<N extends NivelDoPreparo | NivelDoPronto>({
   titulo,
   icone,
   vazia,
-  senhas,
+  cartoes,
   moldes,
   espacoInicial,
   novas,
@@ -250,7 +276,7 @@ function Coluna<N extends NivelDoPreparo | NivelDoPronto>({
   titulo: string;
   icone: ReactNode;
   vazia: string;
-  senhas: SenhaNoPainel[];
+  cartoes: CartaoDaColuna[];
   moldes: readonly Molde<N>[];
   espacoInicial: Espaco;
   novas?: ReadonlySet<string>;
@@ -268,7 +294,7 @@ function Coluna<N extends NivelDoPreparo | NivelDoPronto>({
     return () => observador.disconnect();
   }, []);
 
-  const ajuste = useMemo(() => ajustarColuna(senhas.length, espaco.largura, espaco.altura, moldes), [senhas.length, espaco, moldes]);
+  const ajuste = useMemo(() => ajustarColuna(cartoes.length, espaco.largura, espaco.altura, moldes), [cartoes.length, espaco, moldes]);
   const [pagina, setPagina] = useState(0);
   useEffect(() => {
     setPagina(0);
@@ -277,7 +303,7 @@ function Coluna<N extends NivelDoPreparo | NivelDoPronto>({
     return () => window.clearInterval(t);
   }, [ajuste.paginas]);
   const atual = Math.min(pagina, ajuste.paginas - 1);
-  const visiveis = ajuste.paginas > 1 ? senhas.slice(atual * ajuste.porPagina, (atual + 1) * ajuste.porPagina) : senhas;
+  const visiveis = ajuste.paginas > 1 ? cartoes.slice(atual * ajuste.porPagina, (atual + 1) * ajuste.porPagina) : cartoes;
   const estilo = {
     "--s": ajuste.escala,
     "--cw": `${ajuste.largura}px`,
@@ -299,7 +325,7 @@ function Coluna<N extends NivelDoPreparo | NivelDoPronto>({
         )}
       </h2>
       <div className="coluna-area" ref={area}>
-        {senhas.length === 0 ? (
+        {cartoes.length === 0 ? (
           <p className="coluna-vazia">{vazia}</p>
         ) : (
           <ol
@@ -309,9 +335,13 @@ function Coluna<N extends NivelDoPreparo | NivelDoPronto>({
             style={estilo}
             aria-live={tipo === "pronto" ? "polite" : undefined}
           >
-            {visiveis.map((s) => (
-              <Senha key={s.senha} s={s} nova={novas?.has(s.senha) ?? false} comModo={tipo === "pronto"} nivel={ajuste.nivel} />
-            ))}
+            {visiveis.map((c) =>
+              c.senha ? (
+                <Senha key={c.chave} s={c.senha} nova={novas?.has(c.chave) ?? false} comModo={tipo === "pronto"} nivel={ajuste.nivel} />
+              ) : (
+                <MesaPronta key={c.chave} m={c.mesa} nova={novas?.has(c.chave) ?? false} nivel={ajuste.nivel} />
+              ),
+            )}
           </ol>
         )}
       </div>
@@ -371,6 +401,39 @@ function Senha({ s, nova = false, comModo = false, nivel }: { s: SenhaNoPainel; 
         </small>
       )}
       {!comModo && compacto && icone}
+    </li>
+  );
+}
+
+/**
+ * Uma mesa pronta (PR 6; S2 e D5; decisão 0077, H10 a H14): o pedido de mesa (a comanda, sem senha), só no Pronto. No lugar do
+ * número da senha, "Mesa 12" ("Mesa" pequeno, o número grande); a etiqueta diz que o atendente leva até a mesa. Sem nome nem origem.
+ */
+function MesaPronta({ m, nova = false, nivel }: { m: MesaProntaNoPainel; nova?: boolean; nivel: NivelDoPreparo | NivelDoPronto }) {
+  const compacto = nivel === "compacto";
+  const iconeDoModo = <Icone nome="aqui" traco={2.4} />;
+  return (
+    <li
+      className={`senha-tv senha-tv--mesa${nova ? " senha-tv--nova" : ""}`}
+      data-mesa={m.mesa}
+      data-modo="aqui"
+      aria-label={`Mesa ${m.mesa}, pronto: o atendente leva até a mesa`}
+    >
+      <div className="senha-tv-linha">
+        <b>
+          <span className="senha-tv-palavra">Mesa</span> {m.mesa}
+        </b>
+      </div>
+      {compacto ? (
+        <small className="senha-tv-curta">
+          {iconeDoModo}
+          Mesa
+        </small>
+      ) : (
+        <small className="senha-tv-modo">
+          {iconeDoModo}O atendente leva até a mesa
+        </small>
+      )}
     </li>
   );
 }

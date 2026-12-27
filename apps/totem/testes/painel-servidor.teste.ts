@@ -1,6 +1,6 @@
 /**
  * A fonte REAL da TV de retirada (PR 5a do plano da senha; decisão 0077), com um `fetch` de mentira: a tradução da fila para o
- * formato das telas (sem nome nem mesa, a hora do servidor), a TV não pareada ou revogada (401 e 403) separada da falta de
+ * formato das telas (sem nome; a mesa só como as mesas prontas à parte, PR 6; a hora do servidor), a TV não pareada ou revogada (401 e 403) separada da falta de
  * rede, o ritmo igual ao do domínio e o pareamento.
  */
 import { describe, expect, it } from "vitest";
@@ -45,12 +45,32 @@ describe("a fonte real da TV", () => {
         { senha: "048", primeiroNome: null, prontoEm: null, modo: "levar", mesa: null, origem: "balcao" },
       ],
       prontos: [{ senha: "040", primeiroNome: null, prontoEm: "2026-12-26T22:08:00.000Z", modo: "levar", mesa: null, origem: "app" }],
+      // Sem a lista das mesas na resposta: nenhuma.
+      mesas: [],
       lidoEm: LIDO,
     });
     // A unidade que a tela passa não vai ao servidor; o cookie da TV vai (mesma origem), sem cache.
     expect(pedidos).toHaveLength(1);
     expect(pedidos[0]!.url).toBe("/api/painel/fila");
     expect(pedidos[0]!.init).toMatchObject({ credentials: "same-origin", cache: "no-store" });
+  });
+
+  it("as mesas prontas (PR 6): só o número de 1 a 999 e a hora; fora do formato fica de fora; o mesmo número, uma vez só", async () => {
+    const m = (mesa: unknown, prontoEm: unknown = "2026-12-26T22:09:00.000Z") => ({ mesa, prontoEm });
+    const { buscar } = buscarQue(
+      resposta(200, {
+        preparando: [],
+        prontos: [],
+        mesas: [m(12), m(0), m(1000), m("12"), m(4.5), m("m7"), m(7, "ontem"), m(7, null), m(12, "2026-12-26T22:05:00.000Z"), { ...m(9), nome: "Fulano" }],
+        lidoEm: LIDO,
+      }),
+    );
+    const f = await criarFontePainelDoServidor(buscar).filaDoPainel(1);
+    // Só o número e a hora vão para a tela (o campo a mais da resposta não passa).
+    expect(f.mesas).toEqual([
+      { mesa: 12, prontoEm: "2026-12-26T22:09:00.000Z" },
+      { mesa: 9, prontoEm: "2026-12-26T22:09:00.000Z" },
+    ]);
   });
 
   it("a senha só com números, de 3 a 5 (o teto do dia no banco); a repetida (na mesma coluna ou nas duas) aparece uma vez só", async () => {

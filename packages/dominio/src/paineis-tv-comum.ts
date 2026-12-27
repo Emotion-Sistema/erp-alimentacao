@@ -71,12 +71,26 @@ export type SenhaNaTv = {
   origem: OrigemDaSenhaNaTv;
 };
 
+/**
+ * Uma mesa pronta na TV (plano da senha, PR 6; S2 e D5; decisão 0077, H10 a H14): o pedido de MESA (a comanda, sem senha) que
+ * ficou pronto. SÓ o número da mesa como a casa o mostra (o gravado ou o do mapa) e a hora do pronto: nada de nome, itens,
+ * valores, código interno da mesa nem número de pedido. Só no Pronto (nunca no Preparando).
+ */
+export type MesaNaTv = {
+  /** O número da mesa ("Mesa 12"): de 1 a 999. */
+  mesa: number;
+  /** Quando ficou pronta (ISO, relógio do servidor). */
+  prontoEm: string;
+};
+
 /** A fila da TV. A fonte já tirou o que passou dos 5 minutos no Pronto e o que foi entregue ou encerrado. */
 export type FilaDaTv = {
   /** Na ordem em que entraram (a mais antiga primeiro). */
   preparando: SenhaNaTv[];
   /** A que ficou pronta por último vem primeiro. */
   prontos: SenhaNaTv[];
+  /** As mesas prontas (D5: só no Pronto), a que ficou pronta por último primeiro; uma vez cada número. */
+  mesas: MesaNaTv[];
   /** A hora do servidor (ISO), para comparar com `prontoEm` sem confiar no relógio da TV. */
   lidoEm: string;
 };

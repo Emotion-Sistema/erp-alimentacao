@@ -174,3 +174,32 @@ Branch `feat/tv-ligada`. **Sem migração**: a porta (0157) já tinha tudo o que
   aparelho da casa, no mesmo app, cuidado pelas mesmas pessoas (H1).
 - **H9** O "Acompanhe pelo celular" do app do totem continua o de exemplo: o de verdade é o link da loja (decisão 0076); o QR
   do totem passa a apontar para ele no PR 8.
+
+## Adendo (27/12/2026): a mesa no Pronto (PR 6 do plano da senha; S2 e D5)
+Branch `feat/tv-mesa`, migração **0162**. Aprovado pelo responsável em 26/12/2026: "mesa sem senha ('Mesa 12' na TV)" (S2) e "mesa e
+bancada só no Pronto, sem nome" (D5).
+
+- **A fila** (`painel_fila`) ganha duas colunas: `mesa` (o código da mesa no mapa da loja) e `mesa_numero` (o número que a casa
+  gravou; nulo: vale o do mapa). O pedido de **mesa** (a comanda, que não tem senha) da unidade da TV, aberto e com rodada
+  enviada, entra pela **mesma regra** das senhas (a produção, o Elevador, a rodada já entregue que não segura, os 5 minutos no
+  Pronto; sai quando a casa entrega todas as rodadas enviadas ou o pedido termina), mas **só sai no Pronto**. As linhas das
+  senhas não mudam (mesa nula). O retorno mudou de forma: a função foi apagada e criada de novo, com as mesmas permissões (só o
+  `erp_totem`) e a mesma segurança; a volta da 0162 repõe a da 0157 letra por letra. Nenhuma tabela muda.
+- **A resposta à TV** ganha `mesas: [{ mesa, prontoEm }]`, à parte das senhas: **só o número** da mesa (de 1 a 999) e a hora do
+  pronto. O servidor da TV troca o código pelo número (o gravado, ou o do mapa `MESAS_DA_LOJA`, a regra de "Número das mesas");
+  a TV nunca recebe o código interno, o nome, os itens, os valores nem o número do pedido.
+- **Na TV**: o cartão "Mesa 12" no Pronto, junto das senhas, na ordem da hora do pronto ("Mesa" pequeno, o número grande, e a
+  etiqueta "O atendente leva até a mesa"; no cartão enxuto, o número e "Mesa"). Nunca no Preparando.
+
+### Hipóteses (para o "ok" do responsável)
+- **H10** A mesa aparece **só quando fica pronta**, pelos **5 minutos** do Pronto ou até a casa marcar a rodada como **entregue**
+  (o "Entregue" da comanda), pela mesma regra das senhas (com o Elevador, só quando a comida sobe). Nunca no Preparando.
+- **H11** **Cada rodada nova** que fica pronta faz a mesa **voltar** ao Pronto (com a hora do último toque). A mesa tem **um cartão
+  só**, mesmo com várias pessoas pedindo pelo QR da mesa (o pedido da mesa é um só).
+- **H12** O cartão da mesa diz "**O atendente leva até a mesa**", sem símbolo de origem (nem do QR, nem da equipe), e entra com o
+  mesmo "plim" e a mesma animação das senhas.
+- **H13** A mesa escolhida **no totem** (o "Comer aqui" com mesa, H90 a H94 da 0066) e a **bancada** (H97) ainda **não** vão para a
+  TV: o pedido do totem ainda não grava o lugar (fica para o PR do banco da H94). A bancada não tem comanda própria (não é mesa do
+  mapa). Quando o pedido do totem gravar o lugar, a senha ganha a etiqueta da mesa pelo mesmo caminho.
+- **H14** O número que aparece é o da casa (o gravado em "Número das mesas", ou o do mapa); **mesa sem número** (código fora do mapa
+  e sem número gravado) fica fora da TV. O mesmo número aparece uma vez só.

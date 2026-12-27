@@ -4,14 +4,15 @@
  * o formato das telas do painel (`fonte/painel.ts`). A unidade vem da TV pareada (o servidor ignora o que o endereço disser).
  *
  * - A hora que vale é a do servidor (`lidoEm`): o relógio da TV pode estar errado. Os 5 minutos no Pronto o servidor já conta.
- * - Nada de nome nem de mesa: a fila (`painel_fila`) não devolve nenhum dos dois (o nome por escolha e a mesa entram depois).
+ * - Nada de nome: a fila (`painel_fila`) não o devolve (o nome por escolha entra depois). A mesa (PR 6, D5): o pedido de mesa
+ *   pronto vem à parte, só com o número da mesa e a hora do pronto ("Mesa 12" no Pronto; nunca no Preparando).
  * - TV não pareada, revogada ou de outra unidade (401 ou 403): `TvDesligadaDoSistema`. A tela mostra "TV desligada do
  *   sistema", sem dado interno, e o caminho para parear de novo. O sistema respondeu com outro erro (429, 409, 5xx):
  *   `RespostaComErro`, com o código. Sem rede ou sem resposta: falha comum (a tela mostra "sem conexão" e continua perguntando).
  * - Só a TV usa: o "Acompanhe pelo celular" é o link da loja (decisão 0076), não esta fonte.
  */
 import type { ErroNaResposta, FilaDoPainelNaResposta, PainelPareadoNaResposta } from "../servidor/formato";
-import { RespostaComErro, TvDesligadaDoSistema, type AcompanhamentoDaSenha, type FilaDoPainel, type FonteDoPainel, type SenhaNoPainel } from "./painel";
+import { RespostaComErro, TvDesligadaDoSistema, type AcompanhamentoDaSenha, type FilaDoPainel, type FonteDoPainel, type MesaProntaNoPainel, type SenhaNoPainel } from "./painel";
 
 /**
  * De quanto em quanto tempo a TV pergunta: o `PAINEL_PERGUNTA_A_CADA_SEGUNDOS` do domínio (5 s), com o qual o limite da rota foi
@@ -38,6 +39,14 @@ function senhaNaTela(s: SenhaNaResposta): SenhaNoPainel | null {
   return { senha: s.senha, primeiroNome: null, prontoEm, modo: s.modo, mesa: null, origem: s.origem };
 }
 
+type MesaNaResposta = NonNullable<FilaDoPainelNaResposta["mesas"]>[number];
+
+/** Uma mesa pronta da resposta: o número de 1 a 999 e a hora do pronto. Fora do formato, fica de fora (não derruba a TV). */
+function mesaNaTela(m: MesaNaResposta): MesaProntaNoPainel | null {
+  if (!m || !Number.isInteger(m.mesa) || m.mesa < 1 || m.mesa > 999 || typeof m.prontoEm !== "string" || Number.isNaN(Date.parse(m.prontoEm))) return null;
+  return { mesa: m.mesa, prontoEm: m.prontoEm };
+}
+
 /** A resposta da fila no formato das telas. Sem a hora do servidor, a resposta não serve (falha comum). */
 export function filaNaTela(r: FilaDoPainelNaResposta): FilaDoPainel {
   if (!r || typeof r.lidoEm !== "string" || Number.isNaN(Date.parse(r.lidoEm)) || !Array.isArray(r.preparando) || !Array.isArray(r.prontos))
@@ -46,7 +55,12 @@ export function filaNaTela(r: FilaDoPainelNaResposta): FilaDoPainel {
   const vistas = new Set<string>();
   const lista = (l: SenhaNaResposta[]) =>
     l.map(senhaNaTela).filter((s): s is SenhaNoPainel => s !== null && !vistas.has(s.senha) && vistas.add(s.senha) !== undefined);
-  return { preparando: lista(r.preparando), prontos: lista(r.prontos), lidoEm: r.lidoEm };
+  // As mesas (PR 6): o número é a chave do cartão; repetido, fica só a primeira vez (a mais recente). Sem a lista: nenhuma.
+  const mesasVistas = new Set<number>();
+  const mesas = (Array.isArray(r.mesas) ? r.mesas : [])
+    .map(mesaNaTela)
+    .filter((m): m is MesaProntaNoPainel => m !== null && !mesasVistas.has(m.mesa) && mesasVistas.add(m.mesa) !== undefined);
+  return { preparando: lista(r.preparando), prontos: lista(r.prontos), mesas, lidoEm: r.lidoEm };
 }
 
 export function criarFontePainelDoServidor(buscar: typeof fetch = (...a) => fetch(...a)): FonteDoPainel {
