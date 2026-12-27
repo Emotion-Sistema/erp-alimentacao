@@ -634,14 +634,15 @@ describe("só o banco grava; a loja não lê", () => {
  * o relógio da loja marcar o instante que o teste quer, com o relógio de verdade do banco. Só o banco usa o fuso no caminho do
  * aviso; o fuso de verdade volta antes de qualquer tela (o Intl do Node não conhece fuso POSIX).
  */
-async function fusoParaMarcar(segundosLocais: number, oeste: boolean): Promise<string> {
+async function fusoParaMarcar(segundosLocais: number, lado: "oeste" | "leste, no dia seguinte ao do UTC"): Promise<string> {
   const s = Number((await sql<{ s: number }>`SELECT extract(epoch FROM clock_timestamp())::float8 AS s`.execute(db)).rows[0]!.s) % 86400;
   // Quanto somar ao UTC para o relógio da loja marcar `segundosLocais` agora: a oeste (negativo) ou a leste (positivo).
   let k = Math.round((((segundosLocais - s) % 86400) + 86400) % 86400);
-  if (oeste) k -= 86400;
-  // A leste, o relógio da loja marca o dia SEGUINTE ao do UTC (um dia que ninguém usou). Logo depois da meia-noite do UTC (antes
-  // de `segundosLocais`), a conta acima daria o MESMO dia do UTC, já usado por outros testes: mais um dia (o PostgreSQL aceita
-  // a diferença de 24 h ou mais no fuso POSIX). Achado pelo CI que rodou às 00h11 do UTC (PR 633).
+  if (lado === "oeste") k -= 86400;
+  // A leste, o dia da loja tem de ser o seguinte ao do UTC. Só com o resto acima, entre 00h00 e o horário pedido do UTC (ex.:
+  // 00h10 UTC para marcar 00h30) o fuso ficava a poucos minutos do UTC e o dia era o MESMO: o dia que o teste das 23h59 acabou
+  // de usar (o CI do PR 635 caiu assim logo depois da meia-noite UTC de 27/12/2026, com o dia da senha repetido). Mais 24 h resolve (o
+  // PostgreSQL aceita fuso POSIX acima de 24 h).
   else if (s + k < 86400) k += 86400;
   const p = Math.abs(k);
   const dois = (x: number) => String(x).padStart(2, "0");
@@ -661,7 +662,7 @@ describe("o caminho inteiro, perto da meia-noite e no teto", () => {
     const x = await pedidoDoTotem();
     const aviso = await avisoDe(x);
     // A loja marca 23h59min58s agora (o "Pagar" acabou de acontecer, antes da meia-noite); o aviso chega depois da meia-noite.
-    const fuso = await fusoParaMarcar(86398, true);
+    const fuso = await fusoParaMarcar(86398, "oeste");
     const r = await comFusoDaUnidade(fuso, async () => {
       const pagar = (await sql<{ dia: string; hora: string }>`SELECT to_char(p.aberto_em AT TIME ZONE ${fuso}, 'YYYY-MM-DD') AS dia, to_char(p.aberto_em AT TIME ZONE ${fuso}, 'HH24:MI') AS hora
         FROM pedido p WHERE p.id = ${x.pedidoId}`.execute(db)).rows[0]!;
@@ -682,7 +683,7 @@ describe("o caminho inteiro, perto da meia-noite e no teto", () => {
     const x = await pedidoDoTotem();
     const aviso = await avisoDe(x);
     // Um dia que ninguém usou nesta unidade (00h30 do dia seguinte ao do UTC), com o contador já no teto.
-    const fuso = await fusoParaMarcar(1800, false);
+    const fuso = await fusoParaMarcar(1800, "leste, no dia seguinte ao do UTC");
     await comFusoDaUnidade(fuso, async () => {
       const dia = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE ${fuso}, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
       await sql`INSERT INTO pedido_senha_dia (unidade_id, dia, ultima) VALUES (${totem.unidadeId}, ${dia}::date, 99999)`.execute(db);

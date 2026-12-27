@@ -14,6 +14,10 @@ Aprovado pelo responsável em 26/12/2026 (S1 a S6). Plano do planejador sobre a 
 2. Senha visível no balcão (telas da gestão: NovoPedido, MeusPedidos, caixa, Histórico).
 3. Nome na TV só por escolha (S3; LGPD; revisor; migração): `pedido.nome_na_tv` padrão falso, gravado só ao nascer.
 4. Porta da TV (T4 real 1; permissão; revisor; migração): pareamento da TV, função estreita `painel_fila`, rota com limite.
+   **Construído em 26/12/2026** (branch `feat/porta-da-tv`, migração **0157**, decisão **0077**; aguarda o revisor). Tabelas e
+   cookie próprios da TV (`__Host-erp_tv`), ação `tvs.gerenciar` (H1: os mesmos do totem), `painel_fila` só com senha, situação,
+   hora do pronto, modo e origem; `GET /api/painel/fila` com 30 por minuto por TV. Para o 5a: tela de pareamento no app, fonte
+   real a cada 5 s e a tela da gestão das TVs (hoje só a API `/api/tvs`).
 5a. TV ligada (T4 real 2): fonte real. 5b. Som e símbolo do balcão na TV (só tela; pode já).
 6. "Mesa 12" no Pronto (S2; revisor leve).
 7. "Acompanhe" público sem conta (S4; superfície pública; revisor; migração): link com segredo, mesma resposta para errado/vencido, nada de nome/itens/valores, limite por IP. Depois do PR 574.
