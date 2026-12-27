@@ -367,6 +367,7 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       senha += 1;
       c.pago = {
         estado: "pago",
+        forma: "cartao",
         senha: String(senha).padStart(3, "0"),
         previsao: previsao(),
         pagoEm: new Date(agora()).toISOString(),

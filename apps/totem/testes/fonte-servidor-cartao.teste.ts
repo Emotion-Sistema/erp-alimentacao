@@ -6,7 +6,7 @@
  * "Pagar" sem resposta é cancelado perguntando à maquininha. Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   cadastrarTotem,
@@ -27,7 +27,7 @@ import {
 } from "@erp/dominio";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import { criarFonteDoServidor, ErroDoServidor } from "../fonte/servidor";
-import { CARTAO_EM_ANDAMENTO, CartaoEmAndamento, type Gaveta } from "../fonte/retomada";
+import { CARTAO_EM_ANDAMENTO, CartaoEmAndamento, FimDaCobrancaDeAntes, type Gaveta } from "../fonte/retomada";
 import type { PedidoDoTotem } from "../fonte/tipos";
 import { conferirSemCredencialDoCartao, provedorDoCartaoNoTotem, usarCartao } from "../servidor/cartao";
 import * as api from "../servidor/rotas";
@@ -360,5 +360,156 @@ describe("H297: o servidor do totem nunca tem a credencial da Mercado Pago (serv
     expect(provedorDoCartaoNoTotem(totemDb, { ERP_CARTAO_PRESENCIAL_PROVEDOR: "simulador", ERP_AMBIENTE: "homologacao" })?.nome).toBe("simulador_cartao_presencial");
     // O simulador na produção, recusado (como sempre).
     expect(provedorDoCartaoNoTotem(totemDb, { ERP_CARTAO_PRESENCIAL_PROVEDOR: "simulador", ERP_AMBIENTE: "producao" })).toBeNull();
+  });
+});
+
+/** O "Pagar com cartão" chega ao servidor (o valor vai à maquininha), mas a resposta se perde. Devolve a cobrança gravada. */
+async function perderOCartao(p: PedidoDoTotem, total = 2500) {
+  rede = "o pagar se perde";
+  expect(await erroDe(fonte.pagarComCartao(p, total))).toMatchObject({ codigo: "sem_resposta" });
+  rede = "boa";
+  const c = (await cobrancas()).at(-1)!;
+  expect(c).toMatchObject({ forma: "cartao_presencial", estado: "aguardando" });
+  return c;
+}
+const aprovarNaMaquininha = async (txid: string) => avisar((await maquininha.aprovar(txid)).aviso);
+
+describe("B1 (revisão do PR 660): o cartão com a resposta perdida e PAGO na maquininha mostra o fim, nunca é esquecido", () => {
+  for (const [nome, depois] of [
+    ["Pix no mesmo pedido", (p: PedidoDoTotem) => fonte.pagarComPix(p, 2500)],
+    ["Pix noutro pedido", () => fonte.pagarComPix(novoPedido(2), 5000)],
+    ["cartão noutro pedido", () => fonte.pagarComCartao(novoPedido(2), 5000)],
+  ] as const)
+    it(`depois, ${nome}: a porta mostra a senha (o cancelar recebeu 409) e nada novo é cobrado`, async () => {
+      const p = novoPedido();
+      const perdida = await perderOCartao(p);
+      await aprovarNaMaquininha(perdida.txid!);
+      const e = await erroDe(depois(p));
+      expect(e).toBeInstanceOf(FimDaCobrancaDeAntes);
+      expect((e as FimDaCobrancaDeAntes).fim).toMatchObject({ estado: "pago", forma: "cartao", senha: expect.any(String) });
+      expect(caminhos).toContain(`/api/totem/cartao/${perdida.id}/cancelar`);
+      expect((await cobrancas()).map((c) => c.estado)).toEqual(["pago"]);
+      // A cobrança ficou guardada como a do aparelho: o retomar() também mostra a senha.
+      expect(await fonte.retomar()).toMatchObject({ fim: { estado: "pago" } });
+    });
+
+  it("reinício com o armazenamento mantido: o retomar() acha a cobrança pela chave e mostra a senha", async () => {
+    const perdida = await perderOCartao(novoPedido());
+    await aprovarNaMaquininha(perdida.txid!);
+    reiniciar();
+    expect(fonte.pendente()).toBe(true);
+    expect(await fonte.retomar()).toMatchObject({ modo: "aqui", fim: { estado: "pago", forma: "cartao" } });
+    expect((await cobrancas()).map((c) => c.estado)).toEqual(["pago"]);
+  });
+
+  it("resposta tardia: a pessoa pagando na maquininha (o cancelar não vale): bloqueia; aprovado depois, a senha", async () => {
+    const perdida = await perderOCartao(novoPedido());
+    await maquininha.chegarAoTerminal(perdida.txid!);
+    expect(await erroDe(fonte.pagarComPix(novoPedido(2), 5000))).toMatchObject({ codigo: "sem_resposta" });
+    expect((await cobrancas()).map((c) => c.estado)).toEqual(["aguardando"]);
+    expect(fonte.pendente()).toBe(true);
+    await aprovarNaMaquininha(perdida.txid!);
+    expect(await erroDe(fonte.pagarComPix(novoPedido(2), 5000))).toBeInstanceOf(FimDaCobrancaDeAntes);
+    expect((await cobrancas()).map((c) => c.estado)).toEqual(["pago"]);
+  });
+});
+
+describe("B3 (revisão do PR 660): o preço mudou (R$ 25 → R$ 24) depois do Pagar sem resposta, no Pix e no cartão", () => {
+  const mudarPreco = (centavos: number) => salvarProduto(db, gerente, { id: prato, precoCentavos: centavos, precoDeliveryCentavos: 2900 });
+  for (const forma of ["pix", "cartao"] as const)
+    it(`${forma}: a cobrança de antes (R$ 25) é cancelada pela rota dela e só então o novo total (R$ 24) é cobrado`, async () => {
+      const p = novoPedido();
+      rede = "o pagar se perde";
+      expect(await erroDe(forma === "pix" ? fonte.pagarComPix(p, 2500) : fonte.pagarComCartao(p, 2500))).toMatchObject({ codigo: "sem_resposta" });
+      rede = "boa";
+      try {
+        await mudarPreco(2400);
+        expect((await fonte.revisar(p)).totalCentavos).toBe(2400);
+        const nova = forma === "pix" ? await fonte.pagarComPix(p, 2400) : await fonte.pagarComCartao(p, 2400);
+        expect(nova.valorCentavos).toBe(2400);
+        const linhas = await cobrancas();
+        expect(linhas.map((c) => c.estado)).toEqual(["falhou", "aguardando"]);
+        const valores = (await sql<{ valor_centavos: number }>`SELECT valor_centavos FROM loja_pagamento WHERE id = ANY(${linhas.map((c) => c.id)}) ORDER BY id`.execute(db)).rows;
+        expect(valores.map((v) => v.valor_centavos)).toEqual([2500, 2400]);
+        if (forma === "cartao") {
+          expect(caminhos).toContain(`/api/totem/cartao/${linhas[0]!.id}/cancelar`);
+          await fonte.cancelarCartao(nova.id);
+        } else await fonte.cancelar(nova.id);
+        expect(rotasDoPix().filter((c) => forma === "cartao" && c.includes(`/${linhas[0]!.id}`))).toEqual([]);
+      } finally {
+        await mudarPreco(2500);
+      }
+    });
+
+  it("cartão: a maquininha não deixa cancelar a de antes (a pessoa pagando nela): bloqueia, sem cobrar o novo total", async () => {
+    const p = novoPedido();
+    const perdida = await perderOCartao(p);
+    await maquininha.chegarAoTerminal(perdida.txid!);
+    try {
+      await mudarPreco(2400);
+      expect(await erroDe(fonte.pagarComCartao(p, 2400))).toMatchObject({ codigo: "sem_resposta" });
+      expect((await cobrancas()).map((c) => c.estado)).toEqual(["aguardando"]);
+    } finally {
+      await mudarPreco(2500);
+      await avisar((await maquininha.esgotarTempo(perdida.txid!)).aviso);
+    }
+  });
+});
+
+describe("L3 (revisão do PR 660): as sabotagens que tinham passado verdes", () => {
+  it("trocar de forma troca a chave: o Pix sem resposta é cancelado e o cartão do mesmo pedido sai (não a cobrança do Pix)", async () => {
+    const p = novoPedido();
+    rede = "o pagar se perde";
+    expect(await erroDe(fonte.pagarComPix(p, 2500))).toMatchObject({ codigo: "sem_resposta" });
+    rede = "boa";
+    const c = await fonte.pagarComCartao(p, 2500);
+    expect(c.forma).toBe("cartao");
+    expect((await cobrancas()).map((x) => [x.forma, x.estado])).toEqual([
+      ["pix", "falhou"],
+      ["cartao_presencial", "aguardando"],
+    ]);
+    await fonte.cancelarCartao(c.id);
+  });
+
+  it("H300: uma forma desconhecida guardada no aparelho conta como apagado: pergunta ao servidor e retoma o cartão pela rota dele", async () => {
+    const a = await fonte.pagarComCartao(novoPedido(), 2500);
+    aparelho = new Map([
+      ["erp_totem_aparelho", "1"],
+      ["erp_totem_cobranca", JSON.stringify({ cobrancaId: a.id, modo: "aqui", venceEm: null, forma: "outra" })],
+    ]);
+    reiniciar();
+    expect(fonte.pendente()).toBe(true);
+    expect(aparelho.has("erp_totem_aparelho")).toBe(false);
+    expect(await fonte.retomar()).toMatchObject({ cobranca: { forma: "cartao", id: a.id } });
+    expect(rotasDoPix()).toEqual([]);
+    await fonte.cancelarCartao(a.id);
+  });
+});
+
+describe("H297 na partida de verdade (instrumentation.ts → instrumentation-node.ts)", () => {
+  it("com a credencial da Mercado Pago no ambiente, o totem não sobe (a mensagem não mostra o valor); sem, sobe", async () => {
+    const { register } = await import("../instrumentation");
+    const saidas: number[] = [];
+    const sair = vi.spyOn(process, "exit").mockImplementation(((codigo?: number) => {
+      saidas.push(codigo ?? 0);
+      return undefined as never;
+    }) as typeof process.exit);
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const antes = { ...process.env };
+    try {
+      Object.assign(process.env, { NEXT_RUNTIME: "nodejs" });
+      for (const k of ["ERP_AMBIENTE", "DATABASE_URL_TOTEM", "ERP_TOTEM_UNIDADE", "ERP_ESPERA_ESTOQUE_MS", "ENDERECO_DA_LOJA", "ERP_MP_POINT_TOKEN", "ERP_MP_POINT_SEGREDO_AVISO"]) delete process.env[k];
+      await register();
+      expect(saidas).toEqual([]);
+      process.env.ERP_MP_POINT_TOKEN = "TEST-valor-de-mentira-do-teste";
+      await register();
+      expect(saidas).toEqual([1]);
+      expect(String(erros.mock.calls.at(-1)?.[0])).toMatch(/totem: o servidor não sobe\. ERP_MP_POINT_TOKEN não pode estar no servidor do totem/);
+      expect(String(erros.mock.calls.at(-1)?.[0])).not.toContain("TEST-valor-de-mentira-do-teste");
+    } finally {
+      process.env = antes;
+      sair.mockRestore();
+      erros.mockRestore();
+    }
   });
 });

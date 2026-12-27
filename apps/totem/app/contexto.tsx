@@ -9,6 +9,7 @@ import type {
   ContaNoTotem,
   Descanso,
   FonteDoTotem,
+  FormaDePagar,
   ItemDoPedido,
   LugarNaLoja,
   MesaDoTotem,
@@ -133,6 +134,8 @@ export type ContextoDoTotem = {
   /** T5-2c: o mesmo Pagar, com o valor indo à maquininha ao lado (só com "cartao" em `situacao.formasDePagar`). */
   pagarComCartao: () => Promise<void>;
   fimDoCartao: FimDoCartao | null;
+  /** Como foi pago (ou devolvido) o pedido da senha ou da devolução na tela. */
+  formaDoFim: FormaDePagar;
   trocarFormaDePagar: () => void;
   /** "Cancelar pedido" e "Recomeçar". */
   cancelarPedido: () => void;

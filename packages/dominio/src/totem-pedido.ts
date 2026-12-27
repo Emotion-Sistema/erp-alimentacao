@@ -97,15 +97,26 @@ const PRECO_MUDOU_AGORA = "O preço mudou agora. Confira o pedido e toque em Pag
 /** Um pagamento no cartão deste totem ainda na maquininha (H298): nada de Pix nem de outra cobrança até ele terminar. */
 export const CARTAO_EM_ANDAMENTO_NO_TOTEM = "Há um pagamento no cartão em andamento neste totem: termine na maquininha ou chame o atendente.";
 
-/** Este totem tem uma cobrança do cartão presencial esperando na maquininha (criando ou aguardando)? */
-export async function cartaoEmAndamentoNoTotem(db: Banco, totemId: number): Promise<{ cobrancaId: number } | null> {
+/** Um Pix deste totem ainda aberto: o cartão não sai antes de ele acabar (revisão do PR 660, L4; a tela cancela o Pix antes). */
+export const PIX_ABERTO_NO_TOTEM = "Há um Pix aberto neste totem. Termine ou cancele o Pix antes de pagar no cartão.";
+/**
+ * A mesma chave do carrinho com outro total (revisão do PR 660, B3): a cobrança de antes NÃO volta como se valesse (ela cobraria um
+ * valor que a pessoa não viu). A tela cancela a de antes, pela rota da forma dela, e paga o total novo com outra chave.
+ */
+export const CHAVE_COM_OUTRO_TOTAL = "O total mudou desde o primeiro toque em Pagar. Confira o pedido e toque em Pagar de novo.";
+
+/** Este totem tem uma cobrança desta forma ainda aberta (criando ou aguardando)? `forma`: a de loja_pagamento. */
+async function cobrancaAbertaNoTotem(db: Banco, totemId: number, forma: "pix" | "cartao_presencial"): Promise<{ cobrancaId: number } | null> {
   const r = (
     await sql<{ id: number }>`SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
-      WHERE o.totem_id = ${totemId} AND o.ponto_de_venda = 'totem' AND lp.forma = 'cartao_presencial' AND lp.estado IN ('criando', 'aguardando')
+      WHERE o.totem_id = ${totemId} AND o.ponto_de_venda = 'totem' AND lp.forma = ${forma} AND lp.estado IN ('criando', 'aguardando')
       ORDER BY lp.id DESC LIMIT 1`.execute(db)
   ).rows[0];
   return r ? { cobrancaId: r.id } : null;
 }
+
+/** Este totem tem uma cobrança do cartão presencial esperando na maquininha (criando ou aguardando)? */
+export const cartaoEmAndamentoNoTotem = (db: Banco, totemId: number) => cobrancaAbertaNoTotem(db, totemId, "cartao_presencial");
 
 // ---------------------------------------------------------------- formatos
 
@@ -619,6 +630,9 @@ export async function pagarNoTotemPelo<T>(
     const ja = (await sql<{ totem_id: number | null; pagamento: number | null }>`SELECT totem_id, pagamento FROM totem_chave_usada(${chaveNoBanco})`.execute(trx)).rows[0];
     if (ja) {
       if (ja.totem_id !== totem.id || ja.pagamento === null) throw new ErroDeRegra("conflito", "Este pedido já foi feito. Recomece o pedido.");
+      // O valor gravado tem de ser o total que a pessoa viu agora (B3 da revisão do PR 660; Pix e cartão): senão, a de antes não volta.
+      const gravado = (await sql<{ valor_centavos: number }>`SELECT valor_centavos FROM totem_cobranca(${totem.tokenResumo}, ${ja.pagamento})`.execute(trx)).rows[0];
+      if (!gravado || gravado.valor_centavos !== d.totalVistoCentavos) throw new ErroDeRegra("conflito", CHAVE_COM_OUTRO_TOTAL);
       return { repetido: ja.pagamento };
     }
     // 2. Os limites do APARELHO (H40), sob a trava do totem: dois "Pagar" do mesmo totem passam um de cada vez.
@@ -630,6 +644,8 @@ export async function pagarNoTotemPelo<T>(
     // Um pagamento no cartão deste totem ainda na maquininha (Totem T5-2c, H298): o Pix não sai enquanto ele não terminar (o
     // cliente pode estar pagando nela). O cartão novo passa pela regra da maquininha (H83, H243), que cancela ou espera a anterior.
     if (!cartao && (await cartaoEmAndamentoNoTotem(trx, totem.id))) throw new ErroDeRegra("conflito", CARTAO_EM_ANDAMENTO_NO_TOTEM);
+    // E o contrário (L4): com um Pix aberto neste totem, o cartão não sai (quem está ali pode estar pagando o QR).
+    if (cartao && (await cobrancaAbertaNoTotem(trx, totem.id, "pix"))) throw new ErroDeRegra("conflito", PIX_ABERTO_NO_TOTEM);
     // 2b. A conta do app (PR T3b parte 2a), na ordem das travas do plano: a da conta (a mesma da 0124: conectar e "Desconectar"
     // no celular esperam este "Pagar"), a linha do totem FOR SHARE (o totem não desconecta, não troca de conta e não é revogado
     // até o fim) e as regras do Clube (compartilhada); depois, a conexão relida. Tudo isso ANTES do pedido e do estoque. A tela

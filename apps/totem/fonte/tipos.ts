@@ -287,11 +287,13 @@ export type SituacaoDoPagamento =
       mesa: LugarNaLoja | null;
       /** Acabou há mais de 30 minutos: quem pagou já foi, e a senha não aparece para quem estiver ali. */
       antiga?: true;
+      /** Como foi pago (T5-2c): a tela diz "Pago com Pix" ou "Pago no cartão". Sem ela, o Pix. */
+      forma?: FormaDePagar;
     }
   /** Acabou sem pagamento: nada foi cobrado (no cartão: cancelado, vencido ou não chegou à maquininha). */
   | { estado: "vencido" }
   /** Pago, mas um item acabou no instante do pagamento: devolução automática. */
-  | { estado: "devolvido"; numero: string; antiga?: true }
+  | { estado: "devolvido"; numero: string; antiga?: true; forma?: FormaDePagar }
   /** Só do cartão (T5-2c): a maquininha recusou o cartão. Nada foi cobrado; dá para tentar de novo ou pagar com Pix. */
   | { estado: "recusado" }
   /**

@@ -13,7 +13,7 @@ import { horaCurta, nomeDoLugar } from "../senha-pronta";
  * contador). QR "acompanhe pelo celular", sem app. Volta sozinho ao descanso em 20 s.
  */
 export function TelaPronto() {
-  const { pago, pedidoPago, feito, avisar, ir } = useTotem();
+  const { pago, pedidoPago, feito, avisar, ir, formaDoFim } = useTotem();
   if (!pago || !feito) return null;
   const { modo, nome, talheres } = feito;
   const semente = Number(pago.senha) || 47;
@@ -50,7 +50,7 @@ export function TelaPronto() {
             talheres={talheres}
             extra={
               <div className="pago-com">
-                <span>Pago com Pix</span>
+                <span>{formaDoFim === "cartao" ? "Pago no cartão" : "Pago com Pix"}</span>
                 <span>{horaCurta(pago.pagoEm)}</span>
               </div>
             }

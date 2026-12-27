@@ -124,6 +124,7 @@ export function Totem() {
 
   const zerarPedido = useCallback(() => {
     vezRef.current += 1;
+    daCobranca.semConfirmacaoRef.current = false;
     totalVistoRef.current = null;
     esquecerOFimVisto();
     setEsperandoADeAntes(false);
@@ -327,7 +328,8 @@ export function Totem() {
     cobranca,
     encerrando: daCobranca.encerrando,
     fimDoCartao: daCobranca.fimDoCartao,
-    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, esquecerConfirmacao, setRecusas, totalVistoRef, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
+    formaDoFim: daCobranca.formaDoFim,
+    ...acoesDoPix({ fonte, daCobranca, daConta, encerrarCobranca, concluirCobranca, esquecerConfirmacao, setRecusas, totalVistoRef, zerarPedido, revisao, pedido, pedidoRef, telaRef, setTela, setErro }),
     pago: daCobranca.pago,
     pedidoPago: daCobranca.pedidoPago,
     feito: daCobranca.feito,

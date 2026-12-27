@@ -19,6 +19,13 @@ export function useCobranca(fonte: FonteDaTela | null) {
   const [fimDoCartao, setFimDoCartao] = useState<FimDoCartao | null>(null);
   /** A forma do último Pagar (o Pagar que espera a cobrança de antes tenta de novo com a mesma). */
   const formaRef = useRef<FormaDePagar>("pix");
+  /** Como foi pago (ou devolvido) o pedido da senha ou da devolução na tela: "Pago com Pix" ou "Pago no cartão". */
+  const [formaDoFim, setFormaDoFim] = useState<FormaDePagar>("pix");
+  /**
+   * Este pedido teve um cartão "sem confirmação" (B2 da revisão do PR 660): ao cancelar ou recomeçar, a tela NUNCA diz "nada foi
+   * cobrado" (a maquininha não disse); mostra a frase da H303. Volta a falso a cada pedido zerado.
+   */
+  const semConfirmacaoRef = useRef(false);
   const [pago, setPago] = useState<Pago | null>(null);
   const [pedidoPago, setPedidoPago] = useState<RevisaoDoPedido | null>(null);
   /** Como foi feito o pedido desta cobrança: é o que a senha mostra, mesmo que o cliente mexa no resto da tela depois. */
@@ -59,7 +66,7 @@ export function useCobranca(fonte: FonteDaTela | null) {
   /** O "Pagar" da tela de agora, para quem espera a confirmação da cobrança de antes. */
   const pagarRef = useRef<() => Promise<void>>(async () => undefined);
   return {
-    cobranca, cobrancaRef, guardarCobranca, fimDoCartao, setFimDoCartao, formaRef, pago, setPago, pedidoPago, setPedidoPago, feito, setFeito, devolucao, setDevolucao,
+    cobranca, cobrancaRef, guardarCobranca, fimDoCartao, setFimDoCartao, formaRef, formaDoFim, setFormaDoFim, semConfirmacaoRef, pago, setPago, pedidoPago, setPedidoPago, feito, setFeito, devolucao, setDevolucao,
     fimDeAntes, fimDeAntesRef, mostrarFimDeAntes, esperandoADeAntes, setEsperandoADeAntes, encerrando, setEncerrando, encerrandoRef,
     vezRef, pagandoRef, descarteRef, retomarRef, fimNaTelaRef, esquecerOFimVisto, pagarRef,
   };
@@ -77,7 +84,7 @@ type NaTela = {
 /** Concluir (a fonte disse como a cobrança acabou) e encerrar (cancelar antes de seguir): toda saída do Pix passa por aqui. */
 export function useFimDaCobranca({
   fonte,
-  daCobranca: { cobrancaRef, guardarCobranca, setPago, setDevolucao, setFimDoCartao, mostrarFimDeAntes, fimNaTelaRef, encerrandoRef, setEncerrando },
+  daCobranca: { cobrancaRef, guardarCobranca, setPago, setDevolucao, setFimDoCartao, setFormaDoFim, semConfirmacaoRef, mostrarFimDeAntes, fimNaTelaRef, encerrandoRef, setEncerrando },
   desconectar,
   voltarAoDescanso,
   telaRef,
@@ -101,6 +108,7 @@ export function useFimDaCobranca({
       setErro("");
       if (s.estado === "vencido") return;
       if (s.estado === "recusado" || s.estado === "sem_confirmacao") {
+        if (s.estado === "sem_confirmacao") semConfirmacaoRef.current = true;
         setJanela(null);
         setFolha(null);
         setFimDoCartao(s.estado);
@@ -115,6 +123,7 @@ export function useFimDaCobranca({
       setJanela(null);
       setFolha(null);
       fimNaTelaRef.current = true;
+      setFormaDoFim(s.forma ?? "pix");
       if (s.estado === "pago") {
         setPago(s);
         desconectar("pagar");
@@ -331,9 +340,10 @@ export function useConsultaDoPix({
  */
 export function acoesDoPix({
   fonte,
-  daCobranca: { guardarCobranca, setPedidoPago, setFeito, setFimDoCartao, formaRef, mostrarFimDeAntes, esperandoADeAntes, setEsperandoADeAntes, vezRef, pagandoRef, descarteRef },
+  daCobranca: { guardarCobranca, setPedidoPago, setFeito, setFimDoCartao, formaRef, semConfirmacaoRef, mostrarFimDeAntes, esperandoADeAntes, setEsperandoADeAntes, vezRef, pagandoRef, descarteRef },
   daConta: { contaRef, desconectar },
   encerrarCobranca,
+  concluirCobranca,
   esquecerConfirmacao,
   setRecusas,
   totalVistoRef,
@@ -348,6 +358,7 @@ export function acoesDoPix({
   fonte: FonteDaTela;
   daConta: DaConta;
   encerrarCobranca: () => Promise<boolean>;
+  concluirCobranca: (s: Exclude<SituacaoDoPagamento, { estado: "aguardando" }>) => void;
   esquecerConfirmacao: () => void;
   /** O último total que apareceu numa tela, e se era com a conta do app: é o único que o Pagar pode cobrar. */
   totalVistoRef: { readonly current: { centavos: number; comConta: boolean } | null };
@@ -361,6 +372,40 @@ export function acoesDoPix({
 }): Pick<ContextoDoTotem, "trocarFormaDePagar" | "cancelarPedido" | "voltarAoInicio"> & { pagarComPix: () => Promise<void>; pagarComCartao: () => Promise<void> } {
   /** As telas de onde se paga (e onde a resposta do Pagar ainda vale): escolher a forma, o Pix vencido e o fim do cartão. */
   const DE_PAGAR: Tela[] = ["pagamento", "vencido", "cartaoFim"];
+  /**
+   * Antes de dizer "nada foi cobrado" (B2 da revisão do PR 660): o "Pagar" que ficou sem resposta (o cartão pode estar na
+   * maquininha) é resolvido pela fonte, que pergunta ao servidor e cancela pela rota da forma (o cartão, perguntando à maquininha).
+   * Pago: a senha. Ainda esperando: volta para a tela dele. Sem resposta: fica, com o aviso. Verdadeiro: nada por resolver.
+   */
+  const resolverOPerdido = async (): Promise<boolean> => {
+    if (!fonte.retomar || !fonte.pendente?.()) return true;
+    try {
+      const r = await fonte.retomar();
+      if (!r) return true;
+      if ("fim" in r) {
+        concluirCobranca(r.fim);
+        return false;
+      }
+      guardarCobranca(r.cobranca);
+      setTela(ehDoCartao(r.cobranca) ? "cartao" : "pix");
+      return false;
+    } catch {
+      setErro("Não deu para conferir o pagamento agora. Tente de novo. Se você já pagou, espere a senha aqui.");
+      return false;
+    }
+  };
+  /** Sai do pedido: "Pedido cancelado" (que diz "nada foi cobrado") só sem cartão sem confirmação neste pedido (H303). */
+  const sair = async (para: "cancelado" | "descanso") => {
+    if (!(await encerrarCobranca()) || !(await resolverOPerdido())) return;
+    const semConfirmacao = semConfirmacaoRef.current;
+    desconectar("cancelar");
+    zerarPedido();
+    if (semConfirmacao && para === "cancelado") {
+      setFimDoCartao("sem_confirmacao");
+      return setTela("cartaoFim");
+    }
+    setTela(para);
+  };
   const pagar = async (forma: FormaDePagar) => {
       const vez = vezRef.current;
       if (!revisao?.podePagar || pagandoRef.current === vez) return;
@@ -443,18 +488,8 @@ export function acoesDoPix({
       if (await encerrarCobranca()) setTela(pedido.itens.length ? "pagamento" : "cancelado");
     },
     // "Cancelar pedido" (Pix) e "Recomeçar" (topo): a mesma coisa.
-    cancelarPedido: async () => {
-      if (!(await encerrarCobranca())) return;
-      desconectar("cancelar");
-      zerarPedido();
-      setTela("cancelado");
-    },
+    cancelarPedido: () => sair("cancelado"),
     // O fim do cartão sem confirmação (T5-2c): o pedido sai, direto para o início, sem "Pedido cancelado" (que diz "nada foi cobrado").
-    voltarAoInicio: async () => {
-      if (!(await encerrarCobranca())) return;
-      desconectar("cancelar");
-      zerarPedido();
-      setTela("descanso");
-    },
+    voltarAoInicio: () => sair("descanso"),
   };
 }

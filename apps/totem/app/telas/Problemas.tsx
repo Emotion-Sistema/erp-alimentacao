@@ -2,11 +2,12 @@
 
 import { AjudaNoCanto } from "../comum";
 import { useTotem } from "../contexto";
+import { ehDoCartao } from "../../fonte/tipos";
 import { Icone } from "../icones";
 
 /** Caso raro: pago, mas um item acabou no instante do pagamento. A devolução é automática (já existe no pedido online). */
 export function TelaDevolucao() {
-  const { devolucao, ir } = useTotem();
+  const { devolucao, ir, formaDoFim } = useTotem();
   return (
     <section className="tela" aria-label="Pago, mas um item acabou">
       <AjudaNoCanto />
@@ -22,7 +23,8 @@ export function TelaDevolucao() {
         <div className="aviso aviso--info">
           <Icone nome="info" traco={2.2} />
           <span>
-            Pix: costuma voltar em poucos minutos. Se precisar, a equipe do caixa consulta pelo número <b>{devolucao}</b>.
+            {formaDoFim === "cartao" ? "Cartão: volta para o mesmo cartão; o prazo depende do banco do cartão." : "Pix: costuma voltar em poucos minutos."} Se precisar, a
+            equipe do caixa consulta pelo número <b>{devolucao}</b>.
           </span>
         </div>
         <div className="acoes">
@@ -79,7 +81,7 @@ export function TelaSemRede() {
           <div className="aviso aviso--info">
             <Icone nome="info" traco={2.2} />
             <span>
-              Já pagou com Pix? <b>Espere aqui:</b> a senha aparece quando a internet voltar.
+              {ehDoCartao(cobranca) ? "Já pagou na maquininha?" : "Já pagou com Pix?"} <b>Espere aqui:</b> a senha aparece quando a internet voltar.
             </span>
           </div>
         )}
