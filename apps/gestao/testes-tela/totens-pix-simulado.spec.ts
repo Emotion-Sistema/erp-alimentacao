@@ -55,3 +55,18 @@ test("sócio: o Pix do totem esperando aparece; Simular pagamento (teste) paga n
   // Saiu da lista (não espera mais).
   await expect(page.getByTestId(`pix-do-totem-${cobrancaId}`)).toHaveCount(0);
 });
+
+test("com a simulação desligada (a produção, ou outro provedor), a seção não aparece", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await entrar(page, "gerente.geral", true);
+  // O servidor de teste roda com o simulador: aqui a resposta é a de um servidor sem a simulação (a mesma forma da rota).
+  await page.route("**/api/totens/pix", (r) => r.fulfill({ json: { simulacao: false, cobrancas: [] } }));
+  const respondeu = page.waitForResponse("**/api/totens/pix");
+  await page.goto("/configuracoes?secao=totens");
+  await respondeu;
+  await expect(page.getByRole("heading", { name: "Maquininhas dos totens" })).toBeVisible();
+  // A tela já leu a resposta (a seção some depois da leitura, não antes): dá tempo de ela aparecer, se fosse aparecer.
+  await page.waitForTimeout(1_000);
+  await expect(bloco(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Pix dos totens (teste)" })).toHaveCount(0);
+});

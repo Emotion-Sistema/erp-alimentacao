@@ -2,7 +2,8 @@
 
 /**
  * Seção "Pix dos totens (teste)" (decisão 0066, H310 a H314; revisão do PR 639, M1; skill tela-da-gestao, modelo "configurações
- * num lugar só"), logo abaixo das maquininhas. Só aparece com o Pix de SIMULAÇÃO ligado e fora da produção (o servidor diz):
+ * num lugar só"), logo abaixo das maquininhas. Só aparece com o Pix de SIMULAÇÃO ligado num ambiente de teste (homologação, treino,
+ * desenvolvimento; nunca a produção; o servidor diz):
  * cada Pix de totem esperando o pagamento, com "Simular pagamento (teste)". O botão paga no banco de teste; quem confirma é o
  * sistema (a conferência do worker), e o totem mostra a senha sozinho. Só quem gerencia os totens; o servidor confere de novo.
  */
@@ -51,7 +52,7 @@ export function PixDosTotens() {
     <Bloco
       id="pix-dos-totens"
       titulo="Pix dos totens (teste)"
-      explicacao="Só na homologação: paga no banco de teste o Pix que um totem está mostrando. Quem confirma é o sistema, como num pagamento de verdade."
+      explicacao="Só nos ambientes de teste: paga no banco de teste o Pix que um totem está mostrando. Quem confirma é o sistema, como num pagamento de verdade."
       largo
     >
       <div aria-live="polite">{mensagem && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>

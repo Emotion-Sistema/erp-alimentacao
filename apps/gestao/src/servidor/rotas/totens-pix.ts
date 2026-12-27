@@ -1,6 +1,6 @@
 /**
  * "Simular pagamento (teste)" do Pix do totem (decisão 0066, H310 a H314; revisão do PR 639, M1): a lista dos Pix dos totens
- * esperando o pagamento e o simular, só com o provedor de simulação e nunca na produção. A regra (e a permissão,
+ * esperando o pagamento e o simular, só com o provedor de simulação, num ambiente de teste (nunca a produção). A regra (e a permissão,
  * `totens.gerenciar`) fica no domínio (`totem-pix-simulado.ts`); quem confirma o pagamento é o worker, nunca esta rota.
  */
 import { pixDosTotensParaSimular, provedorPixDoAmbiente, simularPagamentoPixDoTotem, type ProvedorPix } from "@erp/dominio";

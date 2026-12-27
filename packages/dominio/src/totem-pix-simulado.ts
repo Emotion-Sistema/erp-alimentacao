@@ -9,18 +9,20 @@
  *
  * Travas:
  *   - só quem gerencia os totens (`totens.gerenciar`, H35), entrando com o seu usuário, e só os Pix dos totens da SUA unidade;
- *   - só com o provedor de simulação ligado, e NUNCA com `ERP_AMBIENTE=producao` (mesmo que alguém ligasse o simulador lá);
+ *   - só com o provedor de simulação ligado E num ambiente que declara o simulador (homologação, treino, desenvolvimento e os
+ *     testes; `ambientePermiteSimulador`): NUNCA com `ERP_AMBIENTE=producao`, mesmo que alguém ligasse o simulador lá;
  *   - no banco: só existe pagamento simulado de cobrança criada pelo simulador (`pix_simulador_cobranca`); a cobrança de um banco
  *     de verdade não está lá, e o banco simulado recusa;
- *   - só a cobrança Pix do totem ainda esperando o pagamento (nunca a do cartão, nem a do caixa ou da loja online);
- *   - cada simulação fica na auditoria, com quem, quando, a cobrança e o pedido (RC-17).
+ *   - só a cobrança Pix do totem ainda esperando o pagamento e dentro do prazo (nunca a do cartão, nem a do caixa ou da loja
+ *     online, nem o Pix já vencido);
+ *   - cada toque fica na auditoria, antes do pagamento simulado, com quem, quando, a cobrança e o pedido (RC-17).
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import { esperarAConferencia, FOLGA_DA_CONFERENCIA_MS, pedirConferencia, type ConferenciaPedida } from "./loja-pagamento";
-import { ESPERA_DO_PROVEDOR_MS, type ProvedorPix } from "./pix-provedor";
+import { ambientePermiteSimulador, ESPERA_DO_PROVEDOR_MS, type Ambiente, type ProvedorPix } from "./pix-provedor";
 import { ProvedorPixSimulado } from "./pix-simulador";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
@@ -31,14 +33,17 @@ export type * from "./totem-pix-simulado-comum";
 const ACAO = "totens.gerenciar";
 /** No máximo estes Pix na lista (os mais novos primeiro): um totem tem no máximo 2 esperando (H40). */
 const MAXIMO_NA_LISTA = 20;
-const SO_NA_HOMOLOGACAO = "A simulação de pagamento só existe na homologação, com o Pix de simulação.";
+const SO_NA_HOMOLOGACAO = "A simulação de pagamento só existe nos ambientes de teste (homologação e treino), com o Pix de simulação.";
 const NAO_ACHADA = "Pix do totem não encontrado (ou já não espera pagamento).";
 
-export type AmbienteDaSimulacaoDoTotem = Partial<Record<"ERP_AMBIENTE", string>>;
+export type AmbienteDaSimulacaoDoTotem = Ambiente;
 
-/** A simulação vale aqui? Só com o provedor de simulação e nunca na produção. */
+/**
+ * A simulação vale aqui? Só com o provedor de simulação E num ambiente que declara o simulador (`ambientePermiteSimulador`, a
+ * mesma regra do provedor: homologação, treino, desenvolvimento e os testes automáticos; nunca a produção, nem ambiente sem nome).
+ */
 export function simulacaoDoPixDoTotemLigada(pix: ProvedorPix | null, env: AmbienteDaSimulacaoDoTotem = process.env as AmbienteDaSimulacaoDoTotem): pix is ProvedorPixSimulado {
-  return env.ERP_AMBIENTE !== "producao" && pix instanceof ProvedorPixSimulado && pix.simulacao === true;
+  return ambientePermiteSimulador(env) && pix instanceof ProvedorPixSimulado && pix.simulacao === true;
 }
 
 async function gestorDoTotem(db: Banco, ator: Ator | null): Promise<Ator & { unidadeId: number }> {
@@ -56,7 +61,7 @@ async function pixEsperando(db: Banco, unidadeId: number, provedor: string, id: 
       SELECT lp.id, o.pedido_id, t.nome AS totem, lp.valor_centavos AS valor, lp.criado_em, lp.expira_em, lp.txid
       FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id JOIN totem t ON t.id = o.totem_id
       WHERE o.ponto_de_venda = 'totem' AND p.unidade_id = ${unidadeId} AND lp.forma = 'pix' AND lp.estado = 'aguardando'
-        AND lp.provedor = ${provedor} AND lp.txid IS NOT NULL ${id === null ? sql`` : sql`AND lp.id = ${id}`}
+        AND lp.provedor = ${provedor} AND lp.txid IS NOT NULL AND lp.expira_em > now() ${id === null ? sql`` : sql`AND lp.id = ${id}`}
       ORDER BY lp.id DESC LIMIT ${MAXIMO_NA_LISTA}`.execute(db)
   ).rows;
 }
@@ -97,11 +102,8 @@ export async function simularPagamentoPixDoTotem(
   const { cobrancaId } = validar(esquema, dados);
   const c = (await pixEsperando(db, a.unidadeId, pix.nome, cobrancaId))[0];
   if (!c) throw new ErroDeRegra("nao_encontrado", NAO_ACHADA);
-  try {
-    await pix.pagarNoBanco(c.txid);
-  } catch (e) {
-    throw new ErroDeRegra("conflito", e instanceof Error ? e.message : "O banco simulado recusou.");
-  }
+  // A auditoria ANTES do pagamento simulado (revisão do PR 662, L2): cada toque fica registrado, mesmo se o banco de teste recusar
+  // ou a página cair no meio.
   await auditar(db, {
     usuarioId: a.usuarioId,
     acao: ACAO,
@@ -111,6 +113,11 @@ export async function simularPagamentoPixDoTotem(
     detalhes: { operacao: "simular_pix_do_totem", cobrancaId: c.id, valorCentavos: c.valor },
     ip: a.ip,
   });
+  try {
+    await pix.pagarNoBanco(c.txid);
+  } catch (e) {
+    throw new ErroDeRegra("conflito", e instanceof Error ? e.message : "O banco simulado recusou.");
+  }
   // Quem confirma é o worker (a consulta ao banco simulado): a gestão pede e espera a resposta.
   await pedirConferencia(db, c.id);
   if (opcoes.conferencia) await opcoes.conferencia(c.id, ESPERA_DO_PROVEDOR_MS);

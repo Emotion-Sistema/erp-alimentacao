@@ -1657,22 +1657,28 @@ adendo resolve o limite registrado na H203 (PR 639): com ele, o roteiro de teste
   Sem a simulação ligada, a seção nem aparece. Rotas `GET /api/totens/pix` e `POST /api/totens/pix/[id]/simular`
   (`apps/gestao/src/servidor/rotas/totens-pix.ts`); a regra em `packages/dominio/src/totem-pix-simulado.ts`.
 - **H311** **Quem:** quem gerencia os totens (`totens.gerenciar`, H35: sócios, administrador e programador), entrando com o próprio
-  usuário, e só os Pix dos totens da SUA unidade. Nenhuma ação nova; o caixa e o gerente não veem. Cada simulação fica na auditoria
-  (quem, quando, a cobrança, o pedido e o valor; RC-17).
+  usuário, e só os Pix dos totens da SUA unidade. Nenhuma ação nova; o caixa e o gerente não veem. **Cada toque no botão gera um
+  registro na auditoria** (quem, quando, a cobrança, o pedido e o valor; RC-17), gravado ANTES do pagamento simulado: fica mesmo se
+  o banco de teste recusar. Tocar de novo enquanto a confirmação não chegou gera outro registro, mas não outro pagamento (o banco
+  simulado devolve o mesmo).
 - **H312** **Quem confirma é o worker, nunca a tela.** O botão paga no banco SIMULADO e PEDE a conferência ao worker (como o "Simular
   pagamento" da loja, Portão 3, M2); o worker consulta o banco simulado pelo caminho de verdade (o mesmo de um aviso perdido) e libera
   o pedido: uma baixa só, a senha e a cozinha, como num Pix de verdade. A gestão não assina, não trata aviso e não marca nada; a tela
   do totem só vê a situação mudar. Se o worker não responder em alguns segundos, a gestão diz "a confirmação ainda não chegou" e o
   pedido continua esperando o worker.
-- **H313** **Nunca na produção.** A simulação só vale com o provedor de simulação E com `ERP_AMBIENTE` diferente de `producao` (mesmo
-  que alguém ligasse o simulador lá, o servidor recusa). No banco: só existe pagamento simulado de cobrança criada pelo simulador
+- **H313** **Nunca na produção.** A simulação só vale com o provedor de simulação E num ambiente que declara o simulador, pela mesma
+  regra do provedor (`ambientePermiteSimulador`): homologação, treino, desenvolvimento e os testes automáticos. Na produção (ou num
+  servidor sem ambiente declarado) o servidor recusa, mesmo que alguém ligasse o simulador lá. No banco: só existe pagamento simulado de cobrança criada pelo simulador
   (`pix_simulador_cobranca`), então a cobrança de um banco de verdade não tem como ser "paga" por aqui; o banco não sabe em que
   ambiente está, por isso a trava do ambiente fica no servidor (e a produção não liga o simulador: `infra/conferir-sem-simulador.sh`).
-- **H314** Só o **Pix do totem ainda esperando** (nunca o cartão presencial, nem o Pix do caixa ou da loja online), e só o deste
-  provedor. Já pago, vencido ou cancelado: "não encontrado".
+- **H314** Só o **Pix do totem ainda esperando e dentro do prazo** (nunca o cartão presencial, nem o Pix do caixa ou da loja online),
+  e só o deste provedor. Já pago, cancelado ou com o prazo vencido (mesmo antes de o worker encerrá-lo): "não encontrado".
 
 Evidência: `packages/dominio/testes/totem-pix-simulado.teste.ts` (contra o PostgreSQL, nos papéis da gestão e do worker: a lista só com
 a simulação; simular, o worker confirma, o totem vê pago, a auditoria; sem o worker responder, a gestão não confirma e o worker
-confirma depois; na produção, sem o simulador ou sem a permissão: recusado e nada pago; sabotagens do ambiente e do pedido de
-conferência vermelhas); `apps/gestao/testes/matriz-api.teste.ts` (as duas rotas, 403 para quem não tem a ação);
-`apps/gestao/testes-tela/totens-pix-simulado.spec.ts` (a tela: o Pix aparece, o botão paga e o sistema confirma).
+confirma depois; na produção, sem o simulador ou sem a permissão: recusado e nada pago; de outra unidade, da loja online e de outro
+provedor: fora da lista, não acha e nada pago; cinco toques ao mesmo tempo e o worker em paralelo: nada na cozinha antes do worker,
+e depois uma baixa, um ticket, um Pago e o estoque menos 1; sabotagens do ambiente, do pedido de conferência, do filtro da unidade
+e do filtro do provedor vermelhas); `apps/gestao/testes/matriz-api.teste.ts` (as duas rotas, 403 para quem não tem a ação);
+`apps/gestao/testes-tela/totens-pix-simulado.spec.ts` (a tela: o Pix aparece, o botão paga e o sistema confirma; com a simulação
+desligada, a seção não aparece).
