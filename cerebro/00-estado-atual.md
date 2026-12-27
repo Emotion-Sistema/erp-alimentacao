@@ -19,6 +19,23 @@ Atualizado em: 27/12/2026
 - Migrações da faxina: 0138, 0139, 0140, 0148, 0149. Lição: `git stash` é compartilhado entre worktrees; não usar em paralelo.
 
 ## Em que pé estamos
+- **27/12, tarde (vale sobre os itens abaixo):** diário `diario/2026-12-27-totem-fila-da-manha.md`, seção "Tarde (27/12)".
+  - JUNTADOS: 665 (A6 "Mesa 12" no Pronto da TV, migração 0162, 0077 H10-H14; revisor APROVADO), 666 (teste de fotos da TV), 667 (cérebro),
+    668 (auditoria da recusa do Pix simulado), 660 (T5-2c parte 1, cartão na tela do totem, 5 rodadas do revisor; B2 a B6 corrigidos;
+    H305 janela de 60 s só no cartão), 669 (teste das cascas espera o menu "Visitados por último" parar antes de medir; causa: a lista
+    redesenha depois de carregar), 670 (L11: só 4xx apaga a hora do Pagar, 5xx mantém a janela; L12: a retomada não liga a marca de "sem confirmação").
+  - **ANTES de ligar o cartão real** (T5-2c parte 2, caminho 2 aprovado: H297): L13 (texto da espera de 60 s depois de um 5xx: "Estamos
+    conferindo o pagamento no cartão. Espere 1 minuto e tente de novo, ou chame o atendente.") e L14 (marca de "sem confirmação" por número
+    do pedido, que `novoPedido()` aumenta, em vez do contador `naRetomada` em `apps/totem/fonte/servidor.ts`:320/:373/:856; testar com a
+    retomada segurada enquanto B paga).
+  - Leves do 665 sem dono: L1 a consulta `painel_fila` cresce com o histórico (14 a 24 ms com 40 mil comandas; limitar por `enviada_em`;
+    corrigir comentário da 0162); L2 rodada nova com a anterior pronta e não entregue some da TV (escrever na 0077 e testar); L3 rodada só de
+    bebida não volta ao Pronto se a anterior ficou pronta há mais de 5 min; L4 na publicação, migração 0162 antes do app, e na volta o app antes do banco.
+  - **Ordem do responsável (27/12): o Portão 3 vem "Depois do totem".** Falta do Portão 3: medir a carga de novo depois do G3 (não há registro
+    de medida nova) e atualizar `docs/portao3/roteiro-do-ensaio.md` (o totem já não é "dados de exemplo"; senha para todos; Mesa na TV).
+    Depois entregar o roteiro ao responsável (ensaio de 3 a 4 h com 4 ou 5 pessoas).
+  - Lição: o construtor rodou só os testes do arquivo e deixou passar 2 falhas em testes vizinhos (Pix). Daqui em diante, mudança no totem
+    roda `pnpm teste:totem` e `pnpm teste apps/totem/testes` sem filtro.
 - **27/12, ~11h UTC (PAUSA por uso semanal em 96%, pedido do responsável: "parte por parte"; vale sobre os itens abaixo):**
   - JUNTADOS depois da manhã: 662 ("Simular pagamento (teste)" do Pix do totem na homologação, H310-H314) e 664 (QR do Acompanhe na tela final do totem, 0170; 0076 H1-H7).
   - PAUSADOS, nada na `main`: **660** cartão na tela (branch `feat/totem-cartao-na-tela`; re-revisão reprovou: falta B2 resto — incerto tratado como "nada cobrado" — e B4 — Recomeçar com o Pagar a caminho apaga a chave; mais L6/L7);
