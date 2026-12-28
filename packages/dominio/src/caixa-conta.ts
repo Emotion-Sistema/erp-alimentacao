@@ -49,6 +49,7 @@ import {
   type ParteDoDescontoNaNota,
 } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
+import { senhaQueSeImprime } from "./senha-impressa";
 import { PREMIO_NA_COMANDA, premiosValendoNaComanda } from "./clube-comanda";
 import { AUTOR_DA_FATURA_ONLINE, AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { descontoDoConvenio } from "./convenios-comum";
@@ -607,7 +608,8 @@ export async function verConta(db: Banco, ator: Ator | null, dados: unknown): Pr
   const d = validar(z.object({ pedidoId: id("Pedido") }).strict(), dados);
   const p = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
   if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  return calcularConta(db, d.pedidoId, { comNota: true });
+  // A senha do balcão, só para o botão "Imprimir senha" da janela (PR 9 do plano da senha): não entra em conta nenhuma.
+  return { ...(await calcularConta(db, d.pedidoId, { comNota: true })), senha: await senhaQueSeImprime(db, d.pedidoId) };
 }
 
 /**

@@ -21,6 +21,7 @@ import { NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA } from "@erp/dominio
 import { chamar } from "../../chamar";
 import { AjudaRecolhida } from "../../Campo";
 import { horaNaLoja } from "../../formatar";
+import { abrirPapelDaSenha } from "../../imprimir-senha/abrir-papel";
 import { JanelaModal } from "../../pecas/JanelaModal";
 import { PainelDoPix } from "./PainelDoPix";
 import { ClubeNaComanda } from "../../atendimento/novo-pedido/ClubeNaComanda";
@@ -109,6 +110,17 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
           )}
           {conta && (
             <>
+              {/* A senha do balcão e o papel dela (PR 9 do plano da senha): imprimir de novo não manda nada à cozinha. */}
+              {conta.senha && (
+                <p className="cx-senha" data-testid="senha-da-conta">
+                  <span>
+                    Senha <b>{conta.senha}</b>
+                  </span>
+                  <Botao variante="secundario" data-testid="imprimir-senha" onClick={() => abrirPapelDaSenha(conta.pedidoId)}>
+                    Imprimir senha
+                  </Botao>
+                </p>
+              )}
               <table className="cx-conta" data-testid="itens-da-conta">
                 <caption className="ajuda__so-leitor">Itens da conta</caption>
                 <tbody>

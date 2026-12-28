@@ -25,7 +25,7 @@ import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
 import { exigir, type Ator } from "./sessao";
 
 /** Exige a primeira ação da lista que o cargo tem (sem nenhuma, recusa e registra pela primeira). */
-async function exigirUma(db: Banco, ator: Ator | null, acoes: Acao[], alvo: { tipo: string; id?: number }): Promise<Ator & { unidadeId: number }> {
+export async function exigirUma(db: Banco, ator: Ator | null, acoes: Acao[], alvo: { tipo: string; id?: number }): Promise<Ator & { unidadeId: number }> {
   const acao = acoes.find((a) => pode(ator?.cargoAtivo, a)) ?? acoes[0]!;
   const quem = await exigir(db, ator, acao, alvo);
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");

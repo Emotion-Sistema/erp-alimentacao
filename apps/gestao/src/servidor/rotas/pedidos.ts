@@ -10,10 +10,11 @@ import {
   acompanharEstimativas,
   cuidarDoCelular,
   gerarQrDaMesa,
+  senhaParaImprimir,
 } from "@erp/dominio";
 import QRCode from "qrcode";
 import { corpoJson, json } from "../http";
-import { obterBanco, obterBancoDoEnvio, ator, seguro } from "./base";
+import { obterBanco, obterBancoDoEnvio, ator, seguro, idDaUrl, recusarOutroSite } from "./base";
 
 // ---------- comanda do atendente (E13 parte 1, decisão 0034) ----------
 // O domínio confere a permissão antes de ler o corpo. Toda ação que grava aceita uma chave (o aparelho
@@ -48,6 +49,20 @@ function enderecoDaLoja(req: Request): string {
   if (nome!.startsWith("gestao.")) return `${proto}//loja.${nome!.slice(7)}${porta ? `:${porta}` : ""}`;
   return `${proto}//${nome}${porta ? `:${Number(porta) + 1}` : ""}`;
 }
+
+// ---------- o papel da senha do balcão (plano da senha para todos, PR 9; decisão 0077) ----------
+
+/**
+ * GET /api/pedidos/senha?id=N: a senha, a hora, o tipo e o QR do "Acompanhe" para a página de impressão em 80 mm. Quem vê a
+ * comanda pode (o domínio confere). Só lê (e grava a auditoria e, na primeira vez, o sal do link): vinda de outro site, recusa.
+ * O link vai só dentro da imagem do QR; nunca em texto nem no registro.
+ */
+export const verSenhaParaImprimir = seguro(async (req) => {
+  recusarOutroSite(req);
+  const s = await senhaParaImprimir(obterBanco(), await ator(req), idDaUrl(req, "id"));
+  const qrSvg = s.segredo ? await QRCode.toString(`${enderecoDaLoja(req)}/acompanhe/${s.segredo}`, { type: "svg", margin: 0, width: 240, errorCorrectionLevel: "M" }) : null;
+  return json({ senha: s.senha, tipo: s.tipo, dia: s.dia, hora: s.hora, qrSvg });
+});
 
 export const gerarQrCodeDaMesa = seguro(async (req) => {
   const r = await gerarQrDaMesa(obterBanco(), await ator(req), await corpoJson(req));

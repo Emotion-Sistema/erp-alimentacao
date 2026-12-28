@@ -199,3 +199,6 @@
 }
 /* A nota fiscal na conta paga (E20 parte 1, decisão 0048): a situação com a palavra. */
 .casca .cx-nota { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); margin: var(--espaco-2) 0 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
+
+/* A senha do balcão na conta, com o botão do papel (PR 9 do plano da senha). */
+.cx-senha { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); margin: 0; }

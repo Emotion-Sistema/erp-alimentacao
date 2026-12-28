@@ -140,6 +140,7 @@ export * from "./producao-telas";
 export * from "./retiradas";
 export * from "./pedidos-historico";
 export * from "./pedido-origem";
+export * from "./senha-impressa";
 export * from "./estimativa";
 export * from "./caixa-comum";
 export * from "./caixa";

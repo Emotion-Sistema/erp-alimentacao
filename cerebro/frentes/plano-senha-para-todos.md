@@ -23,6 +23,9 @@ Aprovado pelo responsável em 26/12/2026 (S1 a S6). Plano do planejador sobre a 
 7. "Acompanhe" público sem conta (S4; superfície pública; revisor; migração): link com segredo, mesma resposta para errado/vencido, nada de nome/itens/valores, limite por IP. Depois do PR 574. **Em revisão (26/12/2026):** branch `feat/acompanhe-sem-conta`, migração 0158, decisão 0076. Página `/acompanhe/<segredo>` na loja; o link nasce por `linkDoAcompanhe(db, pedidoId)` (um por pedido, sempre o mesmo; o PR 8 e o PR 9 chamam e montam o QR).
 8. QR e posição no totem (revisor). Antes da T2c (mesmo `totem-pedido.ts`). **Construído em 27/12/2026** (branch `feat/totem-qr-acompanhe`, migração **0170**, adendo na 0076, H1 a H7): o totem recebe a `ERP_CHAVE_ACOMPANHE` e pede o sal da cobrança paga dele por uma função estreita; a tela final mostra o QR do link da loja. O QR do comprovante do balcão espera o PR 9 (e o 2).
 9. Ticket da senha impresso no balcão (80 mm pelo navegador).
+   **Construído em 28/12/2026** (branch `feat/senha-impressa-balcao`, sem migração, adendo na 0077, H17 a H20): botão "Imprimir
+   senha" no pedido de balcão ou retirada já enviado e na conta do caixa; página `/imprimir-senha` em 80 mm com a senha, o tipo, a
+   hora e o QR do Acompanhe. Testado só pela impressão do Chrome em PDF de 80 mm; a impressora térmica da loja precisa ser conferida.
 10. Avisos no celular com a senha (S6; revisor).
 
 ## Paralelo

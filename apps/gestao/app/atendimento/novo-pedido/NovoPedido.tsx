@@ -37,6 +37,7 @@ import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo, Marcador } from "../../Campo";
 import { horaNaLoja } from "../../formatar";
+import { abrirPapelDaSenha } from "../../imprimir-senha/abrir-papel";
 import { achaNaBusca, BuscaDaLista, EstadoDaLista } from "../../lista-padrao";
 import { chamarComRepeticao, novaChave } from "../acoes-do-pedido";
 import { AlterarItem, type Alteracao } from "./AlterarItem";
@@ -321,6 +322,8 @@ export function NovoPedido({
   const titulo = comanda ? tituloDoPedido(comanda) : mesa ? mesa.nome : "Novo pedido";
   const contas = comanda?.contas ?? { itens: 0, servico: 0, total: 0, quantidade: 0 };
   const precisaDoTipo = !mesa && pedidoId === null;
+  /** Balcão ou retirada já na cozinha: a senha nasceu no 1º envio e pode ir para o papel (PR 9 do plano da senha). */
+  const temSenha = !!comanda && comanda.tipo !== "mesa" && comanda.rodadas.some((r) => r.estado === "enviada");
 
   /** Garante o pedido (cria no primeiro item). */
   async function garantirPedido(): Promise<number | null> {
@@ -828,6 +831,11 @@ export function NovoPedido({
               Enviado para a cozinha ({textoDosCentavos(enviado.totalCentavos)}).
               {enviado.liberacao ? ` Liberado sem saldo por ${enviado.liberacao.nome}: a contagem foi pedida.` : ""}
             </p>
+          )}
+          {temSenha && pedidoId !== null && (
+            <Botao variante="secundario" className="np-imprimir-senha" data-testid="imprimir-senha" onClick={() => abrirPapelDaSenha(pedidoId)}>
+              Imprimir senha
+            </Botao>
           )}
           {liberar && (
             <form
