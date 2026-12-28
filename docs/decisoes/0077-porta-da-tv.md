@@ -255,7 +255,7 @@ comprovante impresso pelo caixa).
 - **A rota:** `GET /api/pedidos/senha?id=N` (na matriz da API), recusa vinda de outro site (ela grava a auditoria); devolve a
   senha, o tipo, o dia, a hora e o QR já desenhado (SVG feito no servidor), nunca o segredo em texto. A conta do caixa
   (`verConta`) passou a trazer a `senha` (só para o botão; não entra em conta nenhuma).
-- **O papel:** CSS `@page { size: 80mm 130mm; margin: 0 }`, folha de 72 mm (a área que as impressoras de 80 mm costumam
+- **O papel:** CSS `@page { size: 80mm 135mm; margin: 0 }` (o conteúdo mede uns 120 mm: folga de mais de 8 mm, conferida no teste de tela, também com a senha de 4 algarismos), folha de 72 mm (a área que as impressoras de 80 mm costumam
   imprimir), preto no branco sempre (também no tema escuro), senha com 26 mm de altura (17 mm de 1000 em diante), QR de 40 mm.
 - **Limite honesto: testado só pela impressão do Chrome em PDF de 80 mm; a impressora térmica da loja precisa ser conferida
   pelo responsável.** Nenhuma compatibilidade com impressora específica é afirmada.

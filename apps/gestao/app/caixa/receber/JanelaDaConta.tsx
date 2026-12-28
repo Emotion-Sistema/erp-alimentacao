@@ -45,10 +45,15 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
     void chamar<PixNoCaixa>("/api/caixa/pix").then((r) => r.ok && r.dados && setPix(r.dados));
   }, []);
 
+  // A senha do balcão vem só na leitura da conta (verConta); as contas que voltam do receber, do desconto, da divisão e do
+  // estorno não a trazem. Fica guardada à parte: a senha do pedido não muda, e o botão "Imprimir senha" não some.
+  const [senha, setSenha] = useState<string | null>(null);
   const recarregar = useCallback(async () => {
     const r = await chamar<ContaNoCaixa>(`/api/caixa/conta?id=${pedidoId}`);
-    if (r.ok && r.dados) setConta(r.dados);
-    else setErro(r.mensagem);
+    if (r.ok && r.dados) {
+      setConta(r.dados);
+      if (r.dados.senha) setSenha(r.dados.senha);
+    } else setErro(r.mensagem);
   }, [pedidoId]);
   useEffect(() => {
     void recarregar();
@@ -56,6 +61,7 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
 
   function depois(c: ContaNoCaixa, texto: string) {
     setConta(c);
+    if (c.senha) setSenha(c.senha);
     setModo("receber");
     setErro("");
     setAlerta("");
@@ -111,10 +117,10 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
           {conta && (
             <>
               {/* A senha do balcão e o papel dela (PR 9 do plano da senha): imprimir de novo não manda nada à cozinha. */}
-              {conta.senha && (
+              {senha && (
                 <p className="cx-senha" data-testid="senha-da-conta">
                   <span>
-                    Senha <b>{conta.senha}</b>
+                    Senha <b>{senha}</b>
                   </span>
                   <Botao variante="secundario" data-testid="imprimir-senha" onClick={() => abrirPapelDaSenha(conta.pedidoId)}>
                     Imprimir senha

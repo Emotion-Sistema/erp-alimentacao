@@ -120,9 +120,13 @@ describe("o papel da senha do balcão (PR 9)", () => {
   it("imprimir de novo (em sequência e 6 ao mesmo tempo): a mesma senha e o mesmo link, sem ticket, baixa nem senha a mais", async () => {
     const id = await pedido("balcao");
     const antes = await contagens();
-    const primeira = await senhaParaImprimir(app, atendente, id, chave());
+    // As 6 primeiras juntas (ninguém pediu o link antes): a corrida da gravação do sal dá um link só.
+    const juntas = await Promise.all(Array.from({ length: 6 }, (_, i) => senhaParaImprimir(app, i % 2 ? caixa : atendente, id, chave())));
+    const primeira = juntas[0]!;
+    for (const j of juntas) expect(j).toEqual(primeira);
+    expect(primeira.segredo).not.toBeNull();
     const depoisDaPrimeira = await contagens();
-    // A primeira impressão só grava o sal do link (se ninguém pediu o link antes).
+    // As primeiras impressões só gravam o sal do link, uma vez.
     expect({ ...depoisDaPrimeira, links: antes.links }).toEqual(antes);
     expect(Number(depoisDaPrimeira.links) - Number(antes.links)).toBe(1);
     const outras = [
@@ -134,7 +138,7 @@ describe("o papel da senha do balcão (PR 9)", () => {
     expect(await contagens()).toEqual(depoisDaPrimeira);
     // Uma linha da auditoria por impressão, com quem imprimiu, e nunca o segredo.
     const linhas = await impressoes(id);
-    expect(linhas).toHaveLength(9);
+    expect(linhas).toHaveLength(14);
     expect(new Set(linhas.map((l) => l.usuario_id))).toEqual(new Set([atendente.usuarioId, caixa.usuarioId]));
     for (const l of linhas) expect(JSON.stringify(l.detalhes)).not.toContain(primeira.segredo!);
   });
@@ -153,6 +157,23 @@ describe("o papel da senha do balcão (PR 9)", () => {
     await expect(senhaParaImprimir(app, atendente, await pedido("mesa"), chave())).rejects.toMatchObject({ codigo: "nao_encontrado" });
     await expect(senhaParaImprimir(app, atendente, 2_000_000_000, chave())).rejects.toMatchObject({ codigo: "nao_encontrado" });
     await expect(senhaParaImprimir(app, atendente, "1", chave())).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    // Outra unidade e o canal delivery: o MESMO código e a MESMA mensagem do pedido que não existe.
+    const igualAoInexistente = { codigo: "nao_encontrado", message: "Pedido não encontrado." };
+    await expect(senhaParaImprimir(app, atendente, 2_000_000_000, chave())).rejects.toMatchObject(igualAoInexistente);
+    const outraUnidade = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja Papel")} FROM unidade WHERE id = ${atendente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    await expect(senhaParaImprimir(app, { ...caixa, unidadeId: outraUnidade }, id, chave())).rejects.toMatchObject(igualAoInexistente);
+    await expect(senhaParaImprimir(app, { ...atendente, unidadeId: outraUnidade }, id, chave())).rejects.toMatchObject(igualAoInexistente);
+    // Um pedido com senha do canal delivery (como a retirada do app, que ganha senha no pagamento): também não existe. O pedido
+    // nasce aqui pelo dono do banco, e a senha pelo mesmo miolo da confirmação do app (pedido_senha_dar).
+    const doDelivery = (
+      await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${atendente.unidadeId}, 'retirada', 'delivery', 'Cliente Papel', ${atendente.usuarioId}) RETURNING id`.execute(db)
+    ).rows[0]!.id;
+    criados.push(doDelivery);
+    const { rodadaId } = await lancarItem(app, atendente, { pedidoId: doDelivery, produtoId: prato, quantidade: 1 });
+    await enviarRodada(app, atendente, { pedidoId: doDelivery, rodadaId });
+    await sql`SELECT pedido_senha_dar(${doDelivery}, now())`.execute(db);
+    expect(await senhaDoPedido(db, doDelivery)).not.toBeNull();
+    await expect(senhaParaImprimir(app, caixa, doDelivery, chave())).rejects.toMatchObject(igualAoInexistente);
     const senha = (await senhaDoPedido(db, id))!.texto;
     expect((await verConta(app, caixa, { pedidoId: id })).senha).toBe(senha);
     await encerrar();

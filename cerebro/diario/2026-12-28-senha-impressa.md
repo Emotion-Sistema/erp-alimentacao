@@ -10,3 +10,12 @@
 - Limite: testado só pela impressão do Chrome em PDF de 80 mm; a impressora térmica da loja precisa ser conferida pelo
   responsável (passo a passo do Chrome no adendo da 0077).
 - Fica para depois: impressão automática (H18); a senha visível nas outras telas do balcão (PR 2 do plano).
+
+## Revisão do PR 682 (reprovado só por falta de teste)
+- B1: testes da outra unidade e do canal delivery (o mesmo código e a mesma mensagem do pedido inexistente) e da rota vinda
+  de outro site (403, nenhuma linha na auditoria; `apps/gestao/testes/senha-impressa-api.teste.ts`). As 3 sabotagens do revisor
+  ficaram vermelhas e foram desfeitas.
+- L1: a janela da conta guarda a senha à parte (a conta que volta do receber, desconto, divisão ou estorno não a traz); teste
+  de tela dividindo a conta. L2: as 6 primeiras impressões juntas (corrida do sal). L3: o QR comparado com o de
+  `<loja>/acompanhe/<segredo>` (API e tela). L4: página de 135 mm, menos espaço em volta do QR; PDF em 1 página, também com 4
+  algarismos.

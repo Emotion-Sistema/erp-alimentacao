@@ -1,7 +1,9 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import QRCode from "qrcode";
 import { abrirLojaParaOTeste, consultar, entrar, sql, voltarHorarioDaLoja } from "./ajudas";
+import { URL_LOJA } from "./playwright.config";
 import { lerDados } from "./rodar-dados";
 
 /**
@@ -23,6 +25,9 @@ test.afterAll(() => {
          WHERE p.id IN (${criados.join(",")}) ON CONFLICT (pedido_id) DO NOTHING`);
 });
 
+/** A altura do papel na impressão, em milímetros (96 px por polegada). */
+const alturaDoPapelMm = (papel: Page) => papel.getByTestId("papel-senha").evaluate((e) => (e.getBoundingClientRect().height * 25.4) / 96);
+
 /** Tickets, baixas e rodadas do pedido (o que o RC-01 não deixa repetir). */
 const doPedido = (id: number) =>
   consultar(`SELECT (SELECT count(*) FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${id}) || '/' ||
@@ -40,7 +45,11 @@ test("Imprimir senha: o papel de 80 mm com a senha, o tipo, a hora e o QR; de no
   await entrar(page, "atendente");
   await page.goto(`/atendimento/novo-pedido?pedido=${p!.pedidoId}`);
   const antes = doPedido(p!.pedidoId);
+  const respostaDoPapel = context.waitForEvent("response", (r) => new URL(r.url()).pathname === "/api/pedidos/senha");
   const [papel] = await Promise.all([context.waitForEvent("page"), page.getByTestId("imprimir-senha").click()]);
+  // O QR leva ao Acompanhe deste pedido na loja: <loja>/acompanhe/<segredo> (o mesmo link de linkDoAcompanhe).
+  const { qrSvg } = (await (await respostaDoPapel).json()) as { qrSvg: string };
+  expect(qrSvg).toBe(await QRCode.toString(`${URL_LOJA}/acompanhe/${p!.segredo}`, { type: "svg", margin: 0, width: 240, errorCorrectionLevel: "M" }));
   await papel.waitForLoadState();
   expect(new URL(papel.url()).pathname + new URL(papel.url()).search).toBe(`/imprimir-senha?pedido=${p!.pedidoId}`);
   const folha = papel.getByTestId("papel-senha");
@@ -83,6 +92,39 @@ test("Imprimir senha: o papel de 80 mm com a senha, o tipo, a hora e o QR; de no
     copyFileSync(pdf, join(pasta, "senha-80mm-exemplo.pdf"));
     await papel.screenshot({ path: join(pasta, "senha-80mm-impressao.png"), fullPage: true });
   }
+  // Folga no papel: o conteúdo cabe na página de 135 mm com sobra, também com a senha de 4 algarismos (de 1000 em diante).
+  expect(await alturaDoPapelMm(papel)).toBeLessThan(135 - 8);
+  await papel.evaluate(() => {
+    const n = document.querySelector("[data-testid=papel-senha-numero]")!;
+    n.textContent = "1234";
+    n.classList.add("ps-numero--longa");
+  });
+  expect(await alturaDoPapelMm(papel)).toBeLessThan(135 - 8);
+  const longa = await papel.pdf({ path: info.outputPath("senha-80mm-4-algarismos.pdf"), preferCSSPageSize: true, printBackground: true });
+  expect([...longa.toString("latin1").matchAll(/\/MediaBox\s*\[/g)]).toHaveLength(1);
+});
+
+test("caixa: a senha e o botão continuam na conta depois de dividir (a conta que volta não traz a senha)", async ({ browser }) => {
+  const [p] = lerDados<Novo[]>("acompanhe-dados.ts", ["novo", "1"]);
+  criados.push(p!.pedidoId);
+  const contexto = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const caixa = await contexto.newPage();
+  await entrar(caixa, "caixa");
+  const sit = (await (await caixa.request.get("/api/caixa")).json()) as { sessao: unknown; terminais: { id: number; ocupadoPor: string | null }[]; checklist: string[] };
+  if (!sit.sessao) {
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t) => !t.ocupadoPor)!.id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-senha-${Date.now()}` } });
+    expect(r.ok()).toBeTruthy();
+  }
+  await caixa.goto(`/caixa/receber?pedido=${p!.pedidoId}`);
+  const janela = caixa.getByTestId("janela-conta");
+  await expect(janela.getByTestId("senha-da-conta")).toContainText(`Senha ${p!.senha}`);
+  await janela.getByTestId("dividir").click();
+  await janela.getByTestId("confirmar-dividir").click();
+  await expect(janela.getByRole("button", { name: "Receber de Pessoa 1" })).toBeVisible();
+  await expect(janela.getByTestId("senha-da-conta")).toContainText(`Senha ${p!.senha}`);
+  await expect(janela.getByTestId("imprimir-senha")).toBeVisible();
+  if (!sit.sessao) await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-senha-fechar-${Date.now()}` } });
+  await contexto.close();
 });
 
 test("a cozinha não imprime a senha (a rota confere o cargo)", async ({ page }) => {
