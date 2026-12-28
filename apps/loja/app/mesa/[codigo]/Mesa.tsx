@@ -5,14 +5,14 @@
  * Mesa sem comanda: o cardápio para ver e "Chamar o atendente". Com comanda: entra (nome opcional),
  * marca itens, muda e tira os seus, toca "Confirmar com o atendente" (antes "Encerrei"; responsável, 25/12/2026); o
  * atendente confere em voz alta e envia. Depois de enviado, só chamando o atendente. Atualiza a cada 2 s (o que o atendente
- * lança aparece aqui).
+ * lança aparece aqui); o cardápio, a cada 30 s.
  *
  * Clube E-MOTION (decisão 0072, parte 5e): com a conta da loja logada neste celular, o pedido pela mesa é pedido pelo app: o
  * desconto do Clube nos itens que a pessoa marca (o que vale é o do envio para a cozinha), os pontos quando o caixa marca a
  * conta paga, a troca de pontos por prêmio e "É para outra pessoa" nos itens (alergias). Sem conta, pede como sempre.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MesaPublica } from "@erp/dominio";
+import type { EstadoDaMesa, MesaPublica } from "@erp/dominio";
 import { vendavel, type EscolhaNaTela, type ItemDoCardapioNaMesa } from "@erp/dominio/cardapio";
 import { NOME_DO_CHAMADO, type MotivoDoChamado } from "@erp/dominio/pedidos";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
@@ -22,6 +22,12 @@ import { usarOrdemDasLeituras } from "@erp/interface/usar-ordem-das-leituras";
 import { usarEscolhaDoItem } from "../../usar-escolha-do-item";
 
 const ATUALIZAR_MS = 2_000;
+/**
+ * O cardápio inteiro só ao abrir e a cada 30 s, como a tela do atendente (Portão 3, G2 no 5x); nas outras leituras de 2 s,
+ * só o estado da mesa (`?cardapio=0`). Lançar confere a venda no servidor: item que acabou nesse meio-tempo é recusado com
+ * a frase, e a leitura seguinte já traz o cardápio novo.
+ */
+const ATUALIZAR_CARDAPIO_MS = 30_000;
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
 
 async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
@@ -44,7 +50,10 @@ const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: 
 
 export function Mesa({ codigo }: { codigo: string }) {
   const base = `/api/mesa/${encodeURIComponent(codigo)}`;
-  const [mesa, setMesa] = useState<MesaPublica | null>(null);
+  const [mesa, setMesa] = useState<EstadoDaMesa | null>(null);
+  const [cardapio, setCardapio] = useState<MesaPublica["cardapio"] | null>(null);
+  /** Quando o cardápio chegou (0: pedir o inteiro na próxima leitura). */
+  const cardapioEm = useRef(0);
   const [erroGeral, setErroGeral] = useState("");
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
@@ -59,13 +68,19 @@ export function Mesa({ codigo }: { codigo: string }) {
   const novaLeitura = usarOrdemDasLeituras();
   const carregar = useCallback(async () => {
     const vale = novaLeitura();
-    const r = await chamar<MesaPublica>(base);
+    const comCardapio = Date.now() - cardapioEm.current >= ATUALIZAR_CARDAPIO_MS;
+    const r = await chamar<EstadoDaMesa & { cardapio?: MesaPublica["cardapio"] }>(comCardapio ? base : `${base}?cardapio=0`);
     // Sem conexão não é resposta: não muda a tela nem invalida uma leitura anterior que ainda chegue.
     if (!vivo.current || r.status === 0) return;
     // A leitura feita antes de um toque pode chegar depois dele: apagaria o que o cliente marcou, e ele marcaria de novo.
     if (!vale()) return;
     if (r.ok && r.dados) {
-      setMesa(r.dados);
+      const { cardapio: novo, ...estado } = r.dados;
+      setMesa(estado);
+      if (novo) {
+        setCardapio(novo);
+        cardapioEm.current = Date.now();
+      }
       setErroGeral("");
     } else setErroGeral(r.mensagem);
   }, [base, novaLeitura]);
@@ -87,6 +102,8 @@ export function Mesa({ codigo }: { codigo: string }) {
     setOk("");
     try {
       const r = await chamar(url ?? `${base}${caminho}`, corpo ?? {});
+      // Toque recusado (por exemplo, o item acabou): a leitura logo depois já traz o cardápio novo.
+      if (!r.ok) cardapioEm.current = 0;
       await carregar();
       if (!r.ok) setErro(r.mensagem);
       else if (sucesso) setOk(sucesso);
@@ -96,7 +113,7 @@ export function Mesa({ codigo }: { codigo: string }) {
     }
   }
 
-  if (!mesa)
+  if (!mesa || !cardapio)
     return (
       <main className="mq">
         {erroGeral ? (
@@ -113,9 +130,9 @@ export function Mesa({ codigo }: { codigo: string }) {
   const eu = mesa.eu;
   const travado = !!eu?.encerrou;
   const meus = mesa.naComanda.filter((i) => i.meu);
-  const categorias = mesa.cardapio.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
+  const categorias = cardapio.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
   const termo = semAcento(busca.trim());
-  const vistos = mesa.cardapio.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
+  const vistos = cardapio.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
   const podeMarcar = !!eu && !travado;
   const clube = mesa.clube;
   const membro = clube?.situacao === "ligado" ? clube : null;

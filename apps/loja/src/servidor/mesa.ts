@@ -20,18 +20,22 @@ import {
   chaveDoLimite,
   encerrarPelaMesa,
   entrarNaMesa,
+  estadoDaMesaPublica,
   exigirFormatoDoQr,
   lancarPelaMesa,
   limitarRequisicoes,
   mudarPelaMesa,
   tirarPelaMesa,
+  montarComanda,
   verMesaPublica,
   type CardapioDaMesa,
+  type ComandaDaMesa,
   type ItemDoCardapio,
 } from "@erp/dominio";
+import type { ComandaDoPedido } from "@erp/dominio/pedidos";
 import { lerCookieDoCliente } from "./conta";
 import { conferirOrigem, corpoJson, ipDe, json, lerCookie, respostaDeErro } from "./http";
-import { MemoriaCurta } from "./memoria-curta";
+import { cacheMs, MemoriaCurta } from "./memoria-curta";
 
 const PREFIXO = process.env.NODE_ENV === "production" ? "__Host-" : "";
 export const COOKIE_MESA = `${PREFIXO}erp_mesa`;
@@ -44,6 +48,7 @@ let obterBanco: () => Banco = bancoDaLoja;
 export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
   cardapios.limpar();
+  comandas.limpar();
 }
 
 /**
@@ -61,6 +66,38 @@ export function usarCalculoDoCardapio(fn: CardapioDaMesa) {
   cardapios.limpar();
 }
 const cardapioGuardado: CardapioDaMesa = (db, unidadeId) => cardapios.ler(unidadeId, () => calcularCardapio(db, unidadeId));
+
+/**
+ * A comanda montada na memória (Portão 3, G2 no 5x; medido em 28/12/2026): com o cardápio já guardado, cada leitura de 2 s
+ * de cada celular ainda montava a comanda inteira (~20 das ~38 consultas da leitura, metade do tempo), e ela é a MESMA
+ * para todos os celulares da comanda. No 5x da hipótese (12 celulares por comanda) as 10 conexões da loja enchiam disso.
+ * Uma por comanda, por até COMANDA_MS (e nunca mais que LOJA_CACHE_SEGUNDOS: 0 = sem memória, como nos testes de tela).
+ * O que é de cada celular (quem é, o Clube, os prêmios, a parte dele na conta) continua lido na hora, e só depois de
+ * conferir que o celular está na comanda. Toque deste celular (marcar, mudar, tirar, confirmar, chamar, o Clube) esquece a
+ * comanda da mesa, e a leitura logo depois já mostra o que ele fez; o que o atendente e a cozinha mudam aparece em até 2 s
+ * a mais.
+ */
+export const COMANDA_MS = 2_000;
+const comandas = new MemoriaCurta<number, ComandaDoPedido>(() => Math.min(cacheMs(), COMANDA_MS));
+/** A última comanda lida de cada mesa (pelo código do QR): o toque do celular sabe qual comanda esquecer. */
+const comandaDaMesa = new Map<string, number>();
+let montarAComanda: ComandaDaMesa = (db, pedidoId) => montarComanda(db, null, pedidoId, { semAberta: true });
+/** Os testes trocam a montagem (por exemplo, por uma que conta quantas vezes montou). */
+export function usarMontagemDaComanda(fn: ComandaDaMesa) {
+  montarAComanda = fn;
+  comandas.limpar();
+}
+const comandaGuardada =
+  (codigo: string): ComandaDaMesa =>
+  (db, pedidoId) => {
+    if (comandaDaMesa.size >= 1_000) comandaDaMesa.clear();
+    comandaDaMesa.set(codigo, pedidoId);
+    return comandas.ler(pedidoId, () => montarAComanda(db, pedidoId));
+  };
+function esquecerComandaDaMesa(codigo: string) {
+  const pedidoId = comandaDaMesa.get(codigo);
+  if (pedidoId !== undefined) comandas.esquecer(pedidoId);
+}
 
 const corpo = (req: Request) => corpoJson(req, CORPO_MAXIMO);
 const ip = ipDe;
@@ -151,14 +188,29 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
         await limitarRequisicoes(db, [{ chave: chaveDoLimite(`mesa:${grupo}:mesa`, codigo), maximo: limites.mesa }], agora);
       // Por último, o fusível geral do grupo (B1), só para quem não está na mesa (M2 da revisão do PR 486).
       if (!naMesa) await limitarRequisicoes(db, [{ chave: `mesa:${grupo}:todos`, maximo: limites.todos }], agora);
-      return await acao(db, codigo, segredo, req);
+      try {
+        return await acao(db, codigo, segredo, req);
+      } finally {
+        // Toque do celular (tudo menos ler): a próxima leitura monta a comanda de novo, com o que ele acabou de fazer.
+        if (grupo !== "ler") esquecerComandaDaMesa(codigo);
+      }
     } catch (e) {
       return respostaDeErro(e);
     }
   };
 }
 
-export const verMesa = rota(async (db, codigo, segredo, req) => json(await verMesaPublica(db, codigo, segredo, lerCookieDoCliente(req), cardapioGuardado)), "ler");
+/**
+ * A leitura da mesa. `?cardapio=0`: a leitura leve, sem o cardápio (Portão 3, G2 no 5x): a página pergunta assim a cada 2 s
+ * e pede o cardápio inteiro (sem o parâmetro) ao abrir e a cada 30 s. Sem o parâmetro, a resposta de sempre (uma página
+ * antiga aberta no celular continua funcionando). Os dois contam no mesmo limite ("ler").
+ */
+export const verMesa = rota(async (db, codigo, segredo, req) => {
+  const conta = lerCookieDoCliente(req);
+  const comanda = comandaGuardada(codigo);
+  if (new URL(req.url).searchParams.get("cardapio") === "0") return json(await estadoDaMesaPublica(db, codigo, segredo, conta, { comanda }));
+  return json(await verMesaPublica(db, codigo, segredo, conta, { cardapio: cardapioGuardado, comanda }));
+}, "ler");
 
 export const entrar = rota(
   async (db, codigo, segredo, req) => {

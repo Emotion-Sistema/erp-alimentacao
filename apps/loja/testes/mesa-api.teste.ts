@@ -20,6 +20,7 @@ import {
   entrarNaMesa as entrarNaMesaPeloDominio,
   ENTRADAS_POR_MINUTO_NA_COMANDA,
   lancarItem,
+  montarComanda,
   receberPagamento,
   SENHA_DE_TESTE,
   situacaoDoCaixa,
@@ -797,5 +798,135 @@ describe("cardápio da mesa na memória (G2)", () => {
     } finally {
       await marcarVoltou(db, cozinheira, { produtoId });
     }
+  });
+});
+
+/**
+ * Portão 3, G2 no 5x (medido em 28/12/2026): a leitura leve (`?cardapio=0`, a cada 2 s) sem o cardápio, e a comanda montada
+ * guardada por até 2 s, uma por comanda, para todos os celulares dela. O toque do celular esquece a comanda da mesa.
+ */
+describe("leitura leve e comanda na memória (G2 no 5x)", () => {
+  const cacheAntes = process.env.LOJA_CACHE_SEGUNDOS;
+  let montagens: number[] = [];
+  let u: number;
+  const da = (x: Ator) => ({ ...x, unidadeId: u });
+  let ultimoIp = 0;
+  const novoIp = () => `198.18.20.${++ultimoIp}`;
+  beforeAll(async () => {
+    process.env.LOJA_CACHE_SEGUNDOS = "5";
+    // Uma loja só deste bloco, aberta o dia todo: mesas livres, sem as comandas dos outros testes.
+    u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja G2 da API da mesa' FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO horario_unidade (unidade_id, dia, aberta, abre, ultimo_pedido, fecha)
+      SELECT ${u}, d, true, '00:00', '24:00', '24:00' FROM generate_series(1, 7) d
+      ON CONFLICT (unidade_id, dia) DO UPDATE SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00'`.execute(db);
+    await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00')`.execute(db);
+  });
+  beforeEach(() => {
+    montagens = [];
+    api.usarMontagemDaComanda((d, pedidoId) => {
+      montagens.push(pedidoId);
+      return montarComanda(d, null, pedidoId, { semAberta: true });
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  afterAll(() => {
+    if (cacheAntes === undefined) delete process.env.LOJA_CACHE_SEGUNDOS;
+    else process.env.LOJA_CACHE_SEGUNDOS = cacheAntes;
+    api.usarMontagemDaComanda((d, pedidoId) => montarComanda(d, null, pedidoId, { semAberta: true }));
+  });
+
+  /** Mesa da loja do bloco com comanda aberta e `n` celulares dentro (o cookie de cada um). */
+  async function mesaCom(mesa: string, n: number) {
+    const { codigo } = await gerarQrDaMesa(db, da(supervisor), { mesa });
+    const { pedidoId } = await abrirPedido(db, da(atendente), { tipo: "mesa", mesa });
+    const cookies: string[] = [];
+    for (let i = 0; i < n; i++) cookies.push((await chamar(api.entrar, codigo, { ip: novoIp(), corpo: JSON.stringify({ nome: `G2 ${i}` }) })).headers.get("set-cookie")!.split(";")[0]!);
+    return { codigo, pedidoId, cookies };
+  }
+  const ler = async (codigo: string, cookie?: string, leve = true) => {
+    const r = await chamar(api.verMesa, codigo, { metodo: "GET", cookie, ip: novoIp(), caminho: leve ? "?cardapio=0" : "" });
+    expect(r.status).toBe(200);
+    return (await r.json()) as Record<string, unknown> & { naComanda: { nome: string; meu: boolean }[]; cardapio?: unknown[] };
+  };
+
+  it("a leitura leve tem tudo da leitura inteira menos o cardápio, e nada de dado interno; sem o parâmetro, a resposta de sempre", async () => {
+    const { codigo, cookies } = await mesaCom("m1", 1);
+    await chamar(api.lancar, codigo, { cookie: cookies[0], ip: novoIp(), corpo: JSON.stringify({ chave: "g2-leve-1", produtoId, quantidade: 1 }) });
+    const leve = await ler(codigo, cookies[0]);
+    const inteira = await ler(codigo, cookies[0], false);
+    expect(leve).not.toHaveProperty("cardapio");
+    expect(inteira.cardapio!.length).toBeGreaterThan(0);
+    expect(leve).toEqual({ ...inteira, cardapio: undefined });
+    expect(leve.naComanda).toMatchObject([{ meu: true }]);
+    // O mesmo filtro de dado interno da resposta pública (funcionário, custo, estoque, ids internos de usuário ou do pedido).
+    expect(dadosPessoaisNaResposta({ ...leve, clube: null }, { contem: [atendente.nome, atendente.login] })).toEqual([]);
+    expect(JSON.stringify(leve)).not.toMatch(/custo|saldo|estoque|lancadoPor|sessaoId|produtoId|pedidoId/i);
+    // Outro valor no parâmetro: a resposta inteira (só "0" pede a leve).
+    expect(await (await chamar(api.verMesa, codigo, { metodo: "GET", cookie: cookies[0], caminho: "?cardapio=1" })).json()).toHaveProperty("cardapio");
+    // Sem ter entrado: a leve é só o nome da mesa e que ela está aberta.
+    expect(await ler(codigo)).toEqual({ mesa: expect.any(String), aberta: true, eu: null, naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0, clube: null });
+  });
+
+  it("os celulares da mesma comanda leem juntos com 1 montagem; passado o prazo (2 s), monta de novo; sem memória, a cada leitura", async () => {
+    const { codigo, pedidoId, cookies } = await mesaCom("m2", 4);
+    const agora = Date.now();
+    const relogio = vi.spyOn(Date, "now").mockReturnValue(agora);
+    await Promise.all(cookies.map((c) => ler(codigo, c)));
+    await ler(codigo, cookies[0], false);
+    expect(montagens).toEqual([pedidoId]);
+    relogio.mockReturnValue(agora + api.COMANDA_MS - 1);
+    await ler(codigo, cookies[1]);
+    expect(montagens).toEqual([pedidoId]);
+    relogio.mockReturnValue(agora + api.COMANDA_MS);
+    await ler(codigo, cookies[2]);
+    expect(montagens).toEqual([pedidoId, pedidoId]);
+    process.env.LOJA_CACHE_SEGUNDOS = "0";
+    try {
+      await ler(codigo, cookies[0]);
+      await ler(codigo, cookies[0]);
+      expect(montagens.length).toBe(4);
+    } finally {
+      process.env.LOJA_CACHE_SEGUNDOS = "5";
+    }
+  });
+
+  it("o toque do celular esquece a comanda: a leitura logo depois já mostra o que ele marcou (sem marcar de novo)", async () => {
+    const { codigo, cookies } = await mesaCom("m3", 2);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    expect((await ler(codigo, cookies[0])).naComanda).toEqual([]);
+    expect((await ler(codigo, cookies[1])).naComanda).toEqual([]);
+    expect(montagens.length).toBe(1);
+    const l = await chamar(api.lancar, codigo, { cookie: cookies[0], ip: novoIp(), corpo: JSON.stringify({ chave: "g2-toque-1", produtoId, quantidade: 1 }) });
+    expect(l.status).toBe(200);
+    // Com o relógio parado (dentro do prazo), as duas leituras seguintes já trazem o item: uma montagem nova, a mesma para os dois.
+    expect((await ler(codigo, cookies[0])).naComanda).toMatchObject([{ meu: true }]);
+    expect((await ler(codigo, cookies[1])).naComanda).toMatchObject([{ meu: false }]);
+    expect(montagens.length).toBe(2);
+    // Toque recusado também esquece (não custa nada, e a página relê logo depois).
+    expect((await chamar(api.lancar, codigo, { cookie: cookies[1], ip: novoIp(), corpo: JSON.stringify({ chave: "g2-toque-2", produtoId: 2_000_000_000, quantidade: 1 }) })).status).not.toBe(200);
+    await ler(codigo, cookies[1]);
+    expect(montagens.length).toBe(3);
+  });
+
+  it("cada comanda tem a própria memória, e só celular que está nela a lê: o de outra mesa, sem cookie ou com cookie inventado não monta nem vê", async () => {
+    const a = await mesaCom("m4", 1);
+    const b = await mesaCom("m5", 1);
+    const agora = Date.now();
+    const relogio = vi.spyOn(Date, "now").mockReturnValue(agora);
+    await chamar(api.lancar, a.codigo, { cookie: a.cookies[0], ip: novoIp(), corpo: JSON.stringify({ chave: "g2-mesa-a", produtoId, quantidade: 2 }) });
+    montagens = [];
+    expect((await ler(a.codigo, a.cookies[0])).naComanda).toMatchObject([{ meu: true }]);
+    expect((await ler(b.codigo, b.cookies[0])).naComanda).toEqual([]);
+    expect(montagens.sort()).toEqual([a.pedidoId, b.pedidoId].sort());
+    // Passado o prazo, o celular da mesa B lendo a mesa A, sem cookie ou com cookie inventado: nada da comanda da A, e a
+    // comanda nem é montada (só depois de conferir que o celular está nela).
+    relogio.mockReturnValue(agora + api.COMANDA_MS);
+    for (const cookie of [b.cookies[0], undefined, `erp_mesa=${randomBytes(24).toString("base64url")}`]) {
+      const v = await ler(a.codigo, cookie);
+      expect(v).toMatchObject({ eu: null, naComanda: [], naCozinha: [], totalDaMesaCentavos: 0 });
+    }
+    expect(montagens.length).toBe(2);
   });
 });

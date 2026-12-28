@@ -44,7 +44,7 @@ import {
 import { premiosVigentes } from "./clube-premios";
 import { PRESENTE_NA_MESA_JA_USADO, PRESENTE_NA_MESA_SEM_CLUBE, PRESENTE_NAO_DISPONIVEL } from "./clube-presentes-comum";
 import { contaQuitada, esquemaLancar, inserirItem, pedidoFechado, RODADA_RESERVADA, reservaAtiva, type ItemLancado, type LinhaDoPedido } from "./pedidos";
-import { NOME_DO_CHAMADO, MOTIVOS_DO_CHAMADO, rotuloDoCliente, type MotivoDoChamado } from "./pedidos-comum";
+import { NOME_DO_CHAMADO, MOTIVOS_DO_CHAMADO, rotuloDoCliente, type ComandaDoPedido, type MotivoDoChamado } from "./pedidos-comum";
 import { montarComanda } from "./pedidos-consulta";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { exigir, type Ator } from "./sessao";
@@ -231,21 +231,29 @@ export type MesaPublica = {
 export type CardapioDaMesa = (db: Banco, unidadeId: number) => Promise<ItemDoCardapio[]>;
 
 /**
+ * De onde vem a comanda montada na leitura da mesa (Portão 3, G2 no 5x): ela é a MESMA para todos os celulares da comanda
+ * (`montarComanda` sem ator; o que é de cada celular sai depois, nesta leitura), e custa ~20 consultas (rodadas, preços,
+ * disponibilidade, produção, previsão). O servidor da loja passa a guardada por até 2 s, uma por comanda.
+ */
+export type ComandaDaMesa = (db: Banco, pedidoId: number) => Promise<ComandaDoPedido>;
+
+/** A leitura leve (a cada 2 s): tudo da mesa menos o cardápio, que a página lê à parte, de tempos em tempos. */
+export type EstadoDaMesa = Omit<MesaPublica, "cardapio">;
+
+export type FontesDaMesa = { cardapio?: CardapioDaMesa; comanda?: ComandaDaMesa };
+
+/**
  * O que o celular vê: cardápio, a comanda e o estado dele. Sem sessão: cardápio e "chame o atendente". `segredoConta`: o da
  * conta do cliente da loja logada no celular (o Clube na mesa, parte 5e da 0072).
  *
- * `cardapioDe` (Portão 3, gargalo G2): o servidor da loja guarda o cardápio da unidade por poucos segundos, em vez de
- * recalcular a disponibilidade a cada leitura de 2 s de cada celular. Só a leitura usa o guardado: lançar e enviar
- * conferem a venda de novo, na transação (`inserirItem` e o envio, RC-01 e RC-09). Sem ele, calcula na hora.
+ * `fontes.cardapio` (Portão 3, gargalo G2): o servidor da loja guarda o cardápio da unidade por poucos segundos, em vez de
+ * recalcular a disponibilidade a cada leitura de cada celular. `fontes.comanda` (G2 no 5x): a comanda montada, guardada por
+ * até 2 s. Só a leitura usa o guardado: lançar e enviar conferem a venda de novo, na transação (`inserirItem` e o envio,
+ * RC-01 e RC-09). Sem eles, calcula na hora.
  */
-export async function verMesaPublica(
-  db: Banco,
-  codigo: unknown,
-  segredo: unknown,
-  segredoConta: unknown = null,
-  cardapioDe: CardapioDaMesa = (d, unidadeId) => cardapioDaUnidade(d, unidadeId),
-): Promise<MesaPublica> {
+export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknown, segredoConta: unknown = null, fontes: FontesDaMesa = {}): Promise<MesaPublica> {
   const m = await mesaDoCodigo(db, codigo);
+  const cardapioDe = fontes.cardapio ?? ((d: Banco, unidadeId: number) => cardapioDaUnidade(d, unidadeId));
   // Só os campos públicos, um por um, como a loja online (B4): nada do cadastro (tempo de preparo, foto) vai junto.
   const cardapio: ItemDoCardapioNaMesa[] = (await cardapioDe(db, m.unidadeId)).map((i) => ({
     id: i.id,
@@ -256,14 +264,28 @@ export async function verMesaPublica(
     voltaAs: i.voltaAs,
     escolhas: i.escolhas,
   }));
+  return { ...(await estadoDaMesa(db, m, segredo, segredoConta, fontes.comanda)), cardapio };
+}
+
+/**
+ * A leitura leve da mesa (Portão 3, G2 no 5x): o mesmo que `verMesaPublica`, sem o cardápio. A página pergunta isto a cada
+ * 2 s e o cardápio inteiro só de tempos em tempos (a tela do atendente faz igual): a resposta de 2 s fica sem a maior parte
+ * do corpo. Lançar continua conferindo a venda no banco, na transação (RC-09).
+ */
+export async function estadoDaMesaPublica(db: Banco, codigo: unknown, segredo: unknown, segredoConta: unknown = null, fontes: Pick<FontesDaMesa, "comanda"> = {}): Promise<EstadoDaMesa> {
+  return estadoDaMesa(db, await mesaDoCodigo(db, codigo), segredo, segredoConta, fontes.comanda);
+}
+
+async function estadoDaMesa(db: Banco, m: { qrId: number; unidadeId: number; mesa: string; nome: string }, segredo: unknown, segredoConta: unknown, comandaDe?: ComandaDaMesa): Promise<EstadoDaMesa> {
   const pedidoId = await comandaAbertaDaMesa(db, m.unidadeId, m.mesa);
-  const vazio = { mesa: m.nome, aberta: pedidoId !== null, eu: null, cardapio, naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0, clube: null };
+  const vazio = { mesa: m.nome, aberta: pedidoId !== null, eu: null, naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0, clube: null };
   if (pedidoId === null) return vazio;
   // Conta paga (RC-21): para o celular, a mesa já fechou.
   if (await contaQuitada(db, pedidoId)) return { ...vazio, aberta: false, contaPaga: true };
   const s = await sessaoDoCelular(db, m.qrId, segredo);
   if (!s || s.pedidoId !== pedidoId) return vazio;
-  const c = await montarComanda(db, null, pedidoId, { semAberta: true });
+  // A comanda só é lida depois de conferir que este celular está nela (a guardada também).
+  const c = comandaDe ? await comandaDe(db, pedidoId) : await montarComanda(db, null, pedidoId, { semAberta: true });
   const eu = c.clientes.find((x) => x.sessaoId === s.id);
   const rotulo = (i: { sessaoId: number | null; origem: string }) =>
     i.sessaoId === s.id ? "Você" : i.sessaoId ? (c.clientes.find((x) => x.sessaoId === i.sessaoId)?.rotulo ?? "Outro cliente") : "Atendente";
@@ -366,7 +388,6 @@ export async function verMesaPublica(
     mesa: m.nome,
     aberta: true,
     eu: { numero: s.numero, rotulo: eu?.rotulo ?? rotuloDoCliente(s), encerrou: eu?.encerrou ?? false, chamou: eu?.chamou ?? null },
-    cardapio,
     naComanda,
     naCozinha,
     previsoes,
