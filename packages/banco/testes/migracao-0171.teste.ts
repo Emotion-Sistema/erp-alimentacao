@@ -1,101 +1,96 @@
 /**
- * Migração 0171 (endereço único no cardápio do site; pendência da revisão do PR 394), com o executor de verdade, num banco
- * só deste arquivo, apagado no fim. Antes: "Xås" (segundo "xas", vira "xas-2") e "Xas 2" (limpo "xas-2") têm o mesmo
- * endereço, e a vitrine_foto devolve duas fotos para ele. Depois da ida: todo endereço é único, só o mais novo de cada
- * colisão muda (ganha "--2"), todos os outros ficam iguais, e cada endereço tem só a foto do seu produto. Volta (a colisão
- * de antes) e ida de novo. Produtos e categorias. Só dados fictícios.
+ * Migração 0171 (os leves do revisor na mesa do Pronto da TV; PR 665; decisão 0077, adendo da 0171, H15 e H16), com o executor de
+ * verdade, num banco só deste arquivo, apagado no fim: a ida troca a `painel_fila` (a busca da mesa pelas rodadas enviadas nas
+ * últimas 12 horas; a rodada só de bebida pronta no envio); a volta põe, letra por letra, a da 0162; ida de novo. Nas duas, o
+ * mesmo retorno (sete colunas), as mesmas permissões (só o erp_totem executa) e a mesma segurança (SECURITY DEFINER, caminho
+ * fixo, STABLE). Só função: nenhuma tabela muda. O conteúdo da fila é testado em packages/dominio/testes/painel-fila.teste.ts.
  */
 import { describe, expect, it } from "vitest";
-import { bancoDaMigracao } from "./apoio";
+import { reverterUltima } from "../src/index";
+import { bancoDaMigracao, calado } from "./apoio";
 
-const { q, ida, volta } = bancoDaMigracao("0171");
+const { URL, q, idaSoDela: ida, semGatilhos } = bancoDaMigracao("0171");
 
-type Linha = { id: number; slug: string };
-const produtos = async (ids: number[]) => q<Linha>("SELECT id, slug FROM site_produto_publico WHERE id = ANY($1) ORDER BY id", [ids]);
-const categorias = async (ids: number[]) => q<Linha>("SELECT id, slug FROM site_categoria_publica WHERE id = ANY($1) ORDER BY id", [ids]);
-const repetidos = async (visao: string) =>
-  (await q<{ n: string }>(`SELECT count(*) AS n FROM (SELECT slug FROM ${visao} GROUP BY slug HAVING count(*) > 1) x`))[0]!.n;
-/** As fotos que o site lê pelo endereço (vitrine_foto), com a versão de cada uma. */
-const fotos = async () => q<{ produto: string; v: string }>(`SELECT produto, left(sha256, 16) AS v FROM vitrine_foto ORDER BY produto COLLATE "C", v`);
+const forma = async () =>
+  (
+    await q<{ resultado: string; definidora: boolean; caminho: string[] | null; volatil: string }>(
+      `SELECT pg_get_function_result(p.oid) AS resultado, p.prosecdef AS definidora, p.proconfig AS caminho, p.provolatile AS volatil
+       FROM pg_proc p WHERE p.oid = 'painel_fila(text)'::regprocedure`,
+    )
+  )[0]!;
+const definicao = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('painel_fila(text)'::regprocedure) AS d"))[0]!.d;
+const pode = async (papel: string) => (await q<{ ok: boolean }>("SELECT has_function_privilege($1, 'painel_fila(text)', 'EXECUTE') AS ok", [papel]))[0]!.ok;
+const SEGURA = { definidora: true, caminho: ["search_path=pg_catalog, public, pg_temp"], volatil: "s" };
+const SETE = "TABLE(senha integer, situacao text, pronto_em timestamp with time zone, modo text, origem text, mesa text, mesa_numero integer)";
+const PAPEIS = ["erp_totem", "public", "erp_app", "erp_worker", "erp_loja"];
+const permissoes = async () => Object.fromEntries(await Promise.all(PAPEIS.map(async (p) => [p, await pode(p)] as const)));
+const SO_O_TOTEM = { erp_totem: true, public: false, erp_app: false, erp_worker: false, erp_loja: false };
 
-describe("migração 0171: endereço único no cardápio do site; ida, volta e ida", () => {
-  it("só o mais novo de cada colisão muda de endereço; os outros ficam iguais; cada endereço com a foto do seu produto", { timeout: 120_000 }, async () => {
-    const [u] = await q<{ id: number }>("INSERT INTO usuario (login, nome, senha_hash) VALUES ('m171', 'Pessoa M171', 'x') RETURNING id");
-    const categoria = async (nome: string) => (await q<{ id: number }>("INSERT INTO categoria (nome) VALUES ($1) RETURNING id", [nome]))[0]!.id;
-    const produto = async (nome: string, cat: number) =>
-      (await q<{ id: number }>("INSERT INTO produto (nome, categoria_id, preco_centavos) VALUES ($1, $2, 1000) RETURNING id", [nome, cat]))[0]!.id;
-    const sha = (n: number) => String(n).repeat(64).slice(0, 64);
-    const foto = (p: number, s: string) =>
-      q("INSERT INTO produto_foto (produto_id, conteudo, largura, altura, sha256, enviada_por) VALUES ($1, '\\x52494646', 400, 300, $2, $3)", [p, s, u!.id]);
-
-    // Os nomes repetidos são barrados (nome_de_unidade, migração 0006), mas ela não troca "å" nem "ý" e o site_slug troca:
-    // só por aí dois nomes aceitos dão o mesmo endereço.
-    // Categorias: "Bebidas M171" (limpo), "Bebidås M171" (segunda, "-2") e "Bebidas M171 2" (limpo, o mesmo "-2").
-    const cat1 = await categoria("Bebidas M171");
-    const cat2 = await categoria("Bebidås M171");
-    const cat3 = await categoria("Bebidas M171 2");
-    const cat4 = await categoria("Lanches M171");
-    // Produtos: o caso da revisão do PR 394 e uma colisão no "-3", com o limpo cadastrado ANTES do repetido.
-    const xas = await produto("Xas M171", cat4);
-    const xasAcento = await produto("Xås M171", cat4); // "xas-m171-2"
-    const xas2 = await produto("Xas M171 2", cat4); // limpo "xas-m171-2", mais novo: é ele que muda
-    const aa3 = await produto("Aa M171 3", cat4); // limpo "aa-m171-3", mais antigo: fica
-    const aa = await produto("Aa M171", cat4); // "aa-m171"
-    const aaAnel = await produto("Åa M171", cat4); // "aa-m171-2"
-    const aaAneis = await produto("ÅÅ M171", cat4); // "aa-m171-3" (terceiro "aa"), mais novo: é ele que muda
-    const outro = await produto("Pão de queijo M171", cat4);
-    const b1 = await produto("Suco M171", cat1);
-    const b2 = await produto("Chá M171", cat2);
-    const b3 = await produto("Café M171", cat3);
-    const todos = [xas, xasAcento, xas2, aa3, aa, aaAnel, aaAneis, outro, b1, b2, b3];
-    for (const [i, p] of [xas, xasAcento, xas2, aa3, aaAneis].entries()) await foto(p, sha(i + 1));
-    const cats = [cat1, cat2, cat3, cat4];
-
-    // Antes: os endereços colidem e o endereço repetido devolve duas fotos.
-    const prodAntes = await produtos(todos);
-    const catAntes = await categorias(cats);
-    const de = (l: Linha[], id: number) => l.find((x) => x.id === id)!.slug;
-    expect(de(prodAntes, xasAcento)).toBe("xas-m171-2");
-    expect(de(prodAntes, xas2)).toBe("xas-m171-2");
-    expect(de(prodAntes, aa3)).toBe("aa-m171-3");
-    expect(de(prodAntes, aaAneis)).toBe("aa-m171-3");
-    expect(de(catAntes, cat2)).toBe(de(catAntes, cat3));
-    expect((await fotos()).filter((f) => f.produto === "xas-m171-2")).toHaveLength(2);
-
+describe("migração 0171: os leves da mesa no Pronto da TV", () => {
+  it("ida, volta e ida: o limite das 12 horas e a rodada só de bebida na ida; na volta, a função da 0162 letra por letra; a mesma segurança e as mesmas permissões", { timeout: 120_000 }, async () => {
+    const da0162 = await definicao();
+    expect(da0162).not.toMatch(/interval '12 hours'/);
+    expect(await forma()).toEqual({ resultado: SETE, ...SEGURA });
+    expect(await permissoes()).toEqual(SO_O_TOTEM);
     await ida();
-    const prodDepois = await produtos(todos);
-    const catDepois = await categorias(cats);
-    // Só os mais novos das colisões mudam; todos os outros endereços ficam como estavam.
-    const mudou = (antes: Linha[], depois: Linha[]) => depois.filter((d) => de(antes, d.id) !== d.slug).map((d) => [d.id, d.slug]);
-    expect(mudou(prodAntes, prodDepois)).toEqual([
-      [xas2, "xas-m171-2--2"],
-      [aaAneis, "aa-m171-3--2"],
-    ]);
-    expect(mudou(catAntes, catDepois)).toEqual([[cat3, "bebidas-m171-2--2"]]);
-    expect(await repetidos("site_produto_publico")).toBe("0");
-    expect(await repetidos("site_categoria_publica")).toBe("0");
-    expect(await repetidos("vitrine_produto")).toBe("0");
-    expect(await repetidos("vitrine_categoria")).toBe("0");
-    // O endereço segue a regra do painel (só letras, números e "-" ou "--"; REGRA_DO_ENDERECO_DO_CARDAPIO).
-    for (const l of [...prodDepois, ...catDepois]) expect(l.slug).toMatch(/^[a-z0-9]+(--?[a-z0-9]+)*$/);
-    // Cada endereço com a foto do seu produto, uma só.
-    expect(await fotos()).toEqual([
-      { produto: "aa-m171-3", v: sha(4).slice(0, 16) },
-      { produto: "aa-m171-3--2", v: sha(5).slice(0, 16) },
-      { produto: "xas-m171", v: sha(1).slice(0, 16) },
-      { produto: "xas-m171-2", v: sha(2).slice(0, 16) },
-      { produto: "xas-m171-2--2", v: sha(3).slice(0, 16) },
-    ]);
-    // A página do produto acha a categoria pelo endereço novo.
-    const pagina = await q<{ categoria: string }>("SELECT categoria FROM vitrine_produto WHERE slug = 'cafe-m171'");
-    expect(pagina).toEqual([{ categoria: "bebidas-m171-2--2" }]);
-
-    await volta();
-    expect(await produtos(todos)).toEqual(prodAntes);
-    expect(await categorias(cats)).toEqual(catAntes);
-
+    expect(await forma()).toEqual({ resultado: SETE, ...SEGURA });
+    expect(await permissoes()).toEqual(SO_O_TOTEM);
+    const da0171 = await definicao();
+    expect(da0171).toMatch(/r\.enviada_em > now\(\) - interval '12 hours'/);
+    expect(da0171).toMatch(/sem_producao/);
+    expect(await reverterUltima(URL, calado)).toBe("0171");
+    expect(await forma()).toEqual({ resultado: SETE, ...SEGURA });
+    expect(await permissoes()).toEqual(SO_O_TOTEM);
+    expect(await definicao()).toBe(da0162);
     await ida();
-    expect(await produtos(todos)).toEqual(prodDepois);
-    expect(await categorias(cats)).toEqual(catDepois);
+    expect(await definicao()).toBe(da0171);
+    expect(await permissoes()).toEqual(SO_O_TOTEM);
+  });
+
+  it("com muito histórico (20 mil comandas encerradas), a busca da mesa vai pelo índice das rodadas enviadas: não lê o pedido nem o pedido_fim inteiros", { timeout: 60_000 }, async () => {
+    // Dados fictícios, como dono e sem os gatilhos (só neste banco de teste): 20 mil comandas de mesa encerradas, de até 100 dias
+    // atrás, com duas rodadas enviadas cada, e 3 abertas de agora.
+    await semGatilhos(`
+      INSERT INTO empresa (id, razao_social, nome_fantasia) OVERRIDING SYSTEM VALUE VALUES (900, 'Empresa Fictícia', 'Fictícia');
+      INSERT INTO unidade (id, empresa_id, nome) OVERRIDING SYSTEM VALUE VALUES (900, 900, 'Loja Fictícia');
+      INSERT INTO usuario (id, nome, login, matricula) OVERRIDING SYSTEM VALUE VALUES (900, 'Pessoa Fictícia', 'ficticia.m0171', 99900);
+      INSERT INTO pedido (id, unidade_id, tipo, mesa, aberto_por, aberto_em) OVERRIDING SYSTEM VALUE
+        SELECT 1000000 + g, 900, 'mesa', 'm' || (1 + g % 11), 900, now() - g * interval '7 minutes' FROM generate_series(1, 20000) g;
+      INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por, criada_em, enviada_por, enviada_em)
+        SELECT 1000000 + g, n, 'enviada', 900, now() - g * interval '7 minutes', 900, now() - g * interval '7 minutes' + n * interval '1 minute'
+        FROM generate_series(1, 20000) g, generate_series(1, 2) n;
+      INSERT INTO pedido_fim (pedido_id, situacao, por, em) SELECT 1000000 + g, 'cancelado', 900, now() - g * interval '7 minutes' + interval '50 minutes'
+        FROM generate_series(4, 20000) g;`);
+    await q("ANALYZE pedido, pedido_rodada, pedido_fim");
+    // As duas consultas da função, como ela as roda (o plano genérico, com a unidade e a lista como parâmetros).
+    const plano = async (consulta: string, valores: string) => {
+      await q("SET plan_cache_mode = force_generic_plan");
+      try {
+        await q(`PREPARE plano_0171 AS ${consulta}`);
+        return (await q<{ "QUERY PLAN": string }>(`EXPLAIN EXECUTE plano_0171 ${valores}`)).map((l) => l["QUERY PLAN"]).join("\n");
+      } finally {
+        await q("DEALLOCATE ALL");
+        await q("RESET plan_cache_mode");
+      }
+    };
+    const recentes = await plano(
+      "SELECT ARRAY(SELECT DISTINCT r.pedido_id FROM pedido_rodada r WHERE r.estado = 'enviada' AND r.enviada_em > now() - interval '12 hours')",
+      "",
+    );
+    expect(recentes).toMatch(/pedido_rodada_enviada_em/);
+    expect(recentes).not.toMatch(/Seq Scan/);
+    const daMesa = await plano(
+      `SELECT p.id FROM pedido p
+       WHERE p.id = ANY ($1::integer[]) AND p.unidade_id = $2::integer AND p.tipo = 'mesa' AND p.mesa IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`,
+      "('{1000001,1000002,1000003}', 900)",
+    );
+    expect(daMesa).toMatch(/pedido_pkey/);
+    expect(daMesa).toMatch(/pedido_fim_pkey/);
+    expect(daMesa).not.toMatch(/Seq Scan/);
+  });
+
+  it("sem TV pareada com aquele token: recusada (42501), como antes", async () => {
+    await expect(q("SELECT * FROM painel_fila($1)", ["b".repeat(64)])).rejects.toThrow(/TV não pareada ou revogada/);
   });
 });

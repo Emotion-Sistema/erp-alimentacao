@@ -890,7 +890,7 @@ function arrumarCampos(campos: Campos, valor: unknown, onde: string, k: Conferin
 
 /**
  * Endereço de categoria e de produto do cardápio (site_slug, migração 0052). Dois nomes com o mesmo endereço: o mais
- * novo ganha "--2" (migração 0171; o site_slug nunca gera "--"), por isso aceita "-" ou "--" entre as partes.
+ * novo ganha "--2" (migração 0172; o site_slug nunca gera "--"), por isso aceita "-" ou "--" entre as partes.
  */
 export const REGRA_DO_ENDERECO_DO_CARDAPIO = /^[a-z0-9]+(--?[a-z0-9]+)*$/;
 

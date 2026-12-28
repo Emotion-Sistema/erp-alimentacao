@@ -71,6 +71,12 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    um pedido de teste em modo de teste e a fila da cozinha. Não diga "publicado" sem ver.
 5. **Se der errado:** reverter para a versão anterior (procedimento em `infra/`), avisar o
    responsável e registrar no cérebro.
+   **Ordem da mesa na TV (migrações 0162 e 0171; decisão 0077, adendo da 0171):** na ida, o banco entra ANTES do app (as
+   migrações antes de trocar a versão, como o atualizador já faz): o app novo lê a `painel_fila` de sete colunas e, com o banco
+   antigo, a fila da TV dá erro. Na volta, o app sai ANTES do banco: primeiro a versão anterior do app, depois
+   `pnpm banco:reverter` da 0171 e da 0162, nessa ordem e logo em seguida. O app de antes do PR 665 NÃO convive com a 0162: lê
+   a coluna da mesa no lugar da ordem e mostra no Pronto um cartão "null" por mesa pronta. A volta automática do atualizador
+   não desfaz migração: se ela voltar o app para antes do PR 665, reverta a 0171 e a 0162 à mão (ou conserte para a frente).
    **Nunca reverter para uma versão de antes do PR 625** (nome na TV só por escolha, migração 0156; decisão 0066, adendo
    de 26/12/2026): o código de antes mostra na TV o primeiro nome de todos os pedidos com nome, mesmo de quem não marcou o
    sim (LGPD). Depois desse PR, o conserto é sempre para a frente.

@@ -233,7 +233,7 @@ export async function lerFoto(produto: string, versao: string): Promise<FotoGuar
   if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
   await conferirPapel(p.fotos);
   const r = await p.fotos.query<{ conteudo: Buffer; sha256: string }>("SELECT conteudo, sha256 FROM vitrine_foto WHERE produto = $1", [produto]);
-  // Exatamente uma linha (o endereço é único desde a migração 0171): nunca a primeira de várias, que podia ser a foto de outro
+  // Exatamente uma linha (o endereço é único desde a migração 0172): nunca a primeira de várias, que podia ser a foto de outro
   // produto com o mesmo endereço (revisão do PR 394).
   const f = r.rows.length === 1 ? r.rows[0] : undefined;
   if (!f || f.sha256.slice(0, 16) !== versao) return null;

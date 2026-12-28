@@ -1,4 +1,4 @@
--- Reverte a 0171 (só em desenvolvimento): as duas visões voltam à definição da 0052 (os endereços que colidiam voltam a
+-- Reverte a 0172 (só em desenvolvimento): as duas visões voltam à definição da 0052 (os endereços que colidiam voltam a
 -- colidir). Nada se apaga.
 SET LOCAL lock_timeout = '5s';
 

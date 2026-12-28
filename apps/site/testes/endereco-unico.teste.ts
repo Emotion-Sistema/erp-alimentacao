@@ -1,5 +1,5 @@
 /**
- * Endereço único no cardápio do site (migração 0171; pendência da revisão do PR 394), contra PostgreSQL real com o papel
+ * Endereço único no cardápio do site (migração 0172; pendência da revisão do PR 394), contra PostgreSQL real com o papel
  * erp_site: "Xås" (segundo "xas", "xas-2") e "Xas 2" (limpo "xas-2") tinham o mesmo endereço, e a foto e a página de um
  * mostravam o outro. Agora o mais antigo fica com o endereço e o mais novo ganha "--2": cada página e cada foto são do seu
  * produto. Só dados fictícios.
@@ -58,7 +58,7 @@ afterAll(async () => {
   await db.destroy();
 });
 
-describe("endereço único no cardápio do site (0171)", () => {
+describe("endereço único no cardápio do site (0172)", () => {
   it("o mais antigo fica com o endereço; o mais novo da colisão ganha --2", () => {
     const [xas, xasAcento, xas2] = itens;
     expect(xasAcento!.slug).toBe(`${xas!.slug}-2`);

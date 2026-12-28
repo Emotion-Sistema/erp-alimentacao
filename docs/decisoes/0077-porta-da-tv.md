@@ -203,3 +203,26 @@ bancada só no Pronto, sem nome" (D5).
   mapa). Quando o pedido do totem gravar o lugar, a senha ganha a etiqueta da mesa pelo mesmo caminho.
 - **H14** O número que aparece é o da casa (o gravado em "Número das mesas", ou o do mapa); **mesa sem número** (código fora do mapa
   e sem número gravado) fica fora da TV. O mesmo número aparece uma vez só.
+
+## Adendo (28/12/2026): os leves do revisor na mesa do Pronto (PR 665; migração 0171)
+Branch `fix/tv-mesa-leves`, migração **0171** (só a função `painel_fila`, mesmo retorno, mesma segurança e as mesmas permissões:
+só o `erp_totem` executa; a volta repõe a da 0162 letra por letra).
+
+- **O custo (L1).** A busca da mesa lia o `pedido` e o `pedido_fim` inteiros a cada 5 s por TV (com 40 mil comandas fictícias
+  encerradas, de 14 a 24 ms por chamada, e crescendo com o histórico). Agora a função junta antes, pelo índice das rodadas
+  enviadas (`pedido_rodada_enviada_em`, 0056), os pedidos com alguma rodada enviada nas **últimas 12 horas**, e lê o pedido e o
+  `pedido_fim` só pela chave (menos de 1 ms com os mesmos dados). Consequência: a rodada que fica pronta mais de 12 horas
+  depois de enviada não leva a mesa à TV (não acontece num dia de loja; a senha também só vale no dia).
+- **A ordem na publicação (L4).** Na ida, o banco (0162 e 0171) entra antes do app; na volta, o app sai antes do banco, e a
+  0171 e a 0162 voltam logo em seguida. O app de antes do PR 665 não convive com a 0162 (mostra um cartão "null" por mesa
+  pronta). Registrado na skill `publicar`.
+
+### Hipóteses (para o "ok" do responsável)
+- **H15** **Rodada nova com a anterior pronta e não entregue:** a mesa **sai** da TV até a rodada nova ficar pronta, e volta
+  com a hora do toque novo. É a mesma regra das senhas (o pedido só está pronto quando tudo o que ainda não foi entregue está
+  pronto). Quem já levou a 1ª rodada à mesa marca "Entregue" na comanda; aí a 1ª não conta mais.
+- **H16** **Rodada nova só de bebida** (ou de item que não vai à produção): conta como **pronta no envio**. A hora do pronto da
+  mesa é a mais nova entre o último toque da produção e o envio dessa rodada; assim a mesa volta ao Pronto por 5 minutos a cada
+  rodada nova (H11), mesmo com a anterior pronta há mais de 5 minutos e não entregue. Antes, nesse caso, valia a hora do toque
+  antigo e a mesa não voltava (com a anterior entregue, já voltava). As senhas não mudam: a senha sem toque continua com a hora
+  da senha.
