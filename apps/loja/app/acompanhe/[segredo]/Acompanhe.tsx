@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ACOMPANHE_NAO_ENCONTRADO,
+  acompanheAindaAvisa,
   NOME_DA_SITUACAO_DO_ACOMPANHE,
   proximaLeituraDoAcompanhe,
   textoDaPosicao,
@@ -18,6 +19,7 @@ import {
   type AcompanhePublico,
   type SituacaoDoAcompanhe,
 } from "@erp/dominio/acompanhe";
+import { AvisarSenha } from "./AvisarSenha";
 
 const ESPERA_DO_LIMITE_MS = 60_000;
 const ESPERA_DO_ERRO_MS = 10_000;
@@ -153,6 +155,8 @@ export function Acompanhe({ segredo }: { segredo: string }) {
         </p>
       </section>
       <div aria-live="polite">{erro && <p className="lo-aviso">{erro}</p>}</div>
+      {/* O aviso "Senha 047 pronta" (plano da senha, PR 10): só enquanto o pedido espera. */}
+      {acompanheAindaAvisa(dados.situacao) && <AvisarSenha segredo={segredo} />}
       <p className="lo-suave">Quando o pedido ficar pronto, chamamos pela sua senha. Este link mostra só a senha e a situação do pedido.</p>
     </div>
   );

@@ -69,6 +69,7 @@ import { consultaDaProva, conteudoDoAviso, enviarAvisosPendentes, montarAviso, r
 import { avisoAindaVale, prepararAvisos, servicoDePush, SERVICO_DO_SERVIDOR, SERVIDORES_DE_PUSH, type PassoDoAviso } from "../src/loja-avisos";
 import { entrarNaEstacao } from "../src/estacao";
 import { erroDe } from "./ajudas";
+import { textoDaSenha } from "../src/pedidos-comum";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 import { aparelhoFalso, decifrar, ServidorDePushFalso, type AparelhoFalso } from "./servidor-de-push-falso";
 
@@ -229,6 +230,8 @@ async function retirada(pedidoId: number): Promise<number> {
   await abrirRetiradas(db, { pedidoIds: [pedidoId] });
   return (await sql<{ id: number }>`SELECT id FROM retirada WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
 }
+/** A senha do dia do pedido (o app para retirar ganha no pagamento, migração 0147), como o aviso mostra. */
+const senhaDe = async (pedidoId: number) => textoDaSenha((await sql<{ n: number }>`SELECT numero AS n FROM pedido_senha WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n);
 /** A cozinha desfaz o "pronto" de todos os itens do pedido (o pedido volta a "em preparo"). */
 async function desfazerPronto(pedidoId: number, segredo: string) {
   const prontos = (
@@ -498,7 +501,8 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     expect(push.textosDe(aparelho)).toEqual(["Pedido de Ana: pagamento confirmado", "Pedido de Ana: em preparo"]);
     await pegarRetirada(db, atendente, { retiradaId: await retirada(p.pedidoId) });
     await volta();
-    expect(push.textosDe(aparelho)).toEqual(["Pedido de Ana: pagamento confirmado", "Pedido de Ana: em preparo", "Pedido de Ana: pronto para retirada"]);
+    // Plano da senha, PR 10: o "pronto para retirada" leva a senha do dia (a mesma do link e da TV).
+    expect(push.textosDe(aparelho)).toEqual(["Pedido de Ana: pagamento confirmado", "Pedido de Ana: em preparo", `Pedido de Ana: senha ${await senhaDe(p.pedidoId)} pronta para retirada`]);
     expect(await envios(ref)).toEqual([
       { etapa: "pago", situacao: "enviado", tentativas: 1, resposta: 201 },
       { etapa: "em_preparo", situacao: "enviado", tentativas: 1, resposta: 201 },
@@ -515,7 +519,9 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
       // Procura no que o aviso mostra, sem os dois campos sorteados (`ref` e `etiqueta`, um UUID): um número curto como o do
       // pedido pode aparecer por acaso dentro do UUID (falha intermitente achada na E29). Eles são conferidos acima e aqui.
       expect(r.conteudo.etiqueta).toBe(`${ref}:${r.conteudo.etapa}`);
-      const visivel = semIdsSorteados(r.conteudo);
+      // A senha do dia (3 números, plano da senha PR 10) também sai de lugar: um número curto como o do pedido pode estar nela.
+      expect(semIdsSorteados(r.conteudo).match(/senha \d{3}/g) ?? []).toEqual(r.conteudo.etapa === "pronto_para_retirada" ? [`senha ${await senhaDe(p.pedidoId)}`] : []);
+      const visivel = semIdsSorteados(r.conteudo).replace(/senha \d{3}/, "senha ***");
       for (const proibido of [tel, tel.slice(-8), "Maria", "Souza", "Burger", "Refri", "R$", String(p.total), String(p.pedidoId), ENDERECO.rua])
         expect(visivel, proibido).not.toContain(proibido);
     }
@@ -655,7 +661,7 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
       expect(await envios(ref), `vez ${vez}`).toEqual([{ etapa: "pronto_para_retirada", situacao: "pendente", tentativas: 0, resposta: null }]);
       expect((await inscricao(ref)).motivo, `vez ${vez}`).toBeNull();
       await volta();
-      expect(push.textosDe(aparelho), `vez ${vez}`).toEqual(["Pedido de Ana: pronto para retirada"]);
+      expect(push.textosDe(aparelho), `vez ${vez}`).toEqual([`Pedido de Ana: senha ${await senhaDe(p.pedidoId)} pronta para retirada`]);
       await volta();
       expect((await inscricao(ref)).motivo, `vez ${vez}`).toBe("pedido_terminou");
     }
