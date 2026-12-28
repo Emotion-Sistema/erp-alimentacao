@@ -6,7 +6,9 @@
  * vale: desfeito não conta; item tirado do pedido não segura o pedido; com um item ainda na fila, "preparando"); a hora do
  * pronto; a ordem; o modo e a origem (balcão, totem, app); e que a resposta não leva nome, itens, valores nem número de pedido.
  * A mesa (0162, PR 6; decisão 0077, H10 a H14): o pedido de mesa (sem senha) só no Pronto, como o número da mesa (o gravado pela
- * casa ou o do mapa), pela mesma regra da cozinha, sem o código interno. Só dados fictícios.
+ * casa ou o do mapa), pela mesma regra da cozinha, sem o código interno. Os leves da 0171 (decisão 0077, H15 e H16): a rodada nova
+ * com a anterior pronta e não entregue tira a mesa da TV até ficar pronta; a rodada só de bebida conta como pronta no envio; a
+ * comanda sem rodada enviada nas últimas 12 horas fica fora. Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -44,6 +46,8 @@ let estacao: number;
 let estacaoDoElevador: number;
 let chapa: number;
 let cafe: number;
+/** A bebida sem tipo de produção (não vai à cozinha): a rodada só dela não tem item da produção (H16). */
+let bebida: number;
 let token: string;
 let totemId: number;
 const s = randomUUID().slice(0, 6);
@@ -76,6 +80,7 @@ beforeAll(async () => {
   const tipoCafe = (await salvarTipoDeProducao(db, gerente, { nome: `Café TV ${s}`, area: "cafeteria" })).id;
   chapa = (await salvarProduto(db, gerente, { nome: `X-Burger TV ${s}`, categoriaId: cat, precoCentavos: 2590, tipoProducaoId: tipoChapa, tempoPreparoMin: 10 })).id;
   cafe = (await salvarProduto(db, gerente, { nome: `Café TV ${s}`, categoriaId: cat, precoCentavos: 790, tipoProducaoId: tipoCafe, tempoPreparoMin: 2 })).id;
+  bebida = (await salvarProduto(db, gerente, { nome: `Refrigerante TV ${s}`, categoriaId: cat, precoCentavos: 690 })).id;
   totemId = (await cadastrarTotem(db, gerente, { nome: `Totem da fila ${s}` })).totemId;
   const g = await cadastrarTv(db, gerente, { nome: `TV da fila ${s}` });
   token = (await parearTv(tvDb, { codigo: g.codigo }, { ip: "10.66.0.1" })).token;
@@ -592,6 +597,72 @@ describe("a mesa no Pronto (0162; plano da senha, PR 6; decisão 0077, H10 a H14
     expect(mesaNaFila(await filaDaTv(tvDb, token), 10)).toBeUndefined();
     await tocar(item, "pronto", 3);
     expect(mesaNaFila(await filaDaTv(tvDb, token), 10)).toBeDefined();
+    await encerrar(m.pedidoId);
+  });
+
+  it("H15 (0171): rodada nova com a anterior pronta e não entregue: a mesa sai da TV até a nova ficar pronta (a regra das senhas)", async () => {
+    const m = await pedidoDeMesa("m1", [chapa]);
+    await tocar(m.itens[0]!, "pronto", 30);
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 1)).toBeDefined();
+    // A 2ª rodada (com item da produção) enviada, a 1ª ainda não entregue: a mesa sai (o item novo segura, como na senha).
+    const rodadaId = (await lancarItem(db, atendente, { pedidoId: m.pedidoId, produtoId: cafe, quantidade: 1 })).rodadaId;
+    await enviarRodada(db, atendente, { pedidoId: m.pedidoId, rodadaId });
+    const item = (await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id WHERE t.rodada_id = ${rodadaId}`.execute(db)).rows[0]!.id;
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 1)).toBeUndefined();
+    await tocar(item, "preparo", 2);
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 1)).toBeUndefined();
+    // A 2ª pronta: volta, com a hora do toque novo (não a da 1ª).
+    await tocar(item, "pronto", 1);
+    const f = await filaDaTv(tvDb, token);
+    const ha = (new Date(f.lidoEm).getTime() - new Date(mesaNaFila(f, 1)!.prontoEm).getTime()) / 1000;
+    expect(ha).toBeLessThan(15);
+    // A mesma regra da senha, no mesmo passo a passo: a senha também some com a rodada nova e volta quando ela fica pronta.
+    const p = await pedido([chapa]);
+    await tocar(p.itens[0]!, "pronto", 30);
+    expect(naFila(await filaDaTv(tvDb, token), p.senha)).toBe("pronto");
+    const nova = await outraRodada(p, [cafe]);
+    expect(naFila(await filaDaTv(tvDb, token), p.senha)).toBe("preparando");
+    await tocar(nova.itens[0]!, "pronto", 1);
+    expect(naFila(await filaDaTv(tvDb, token), p.senha)).toBe("pronto");
+    await encerrar(m.pedidoId);
+    await encerrar(p.pedidoId);
+  });
+
+  it("H16 (0171): rodada nova só de bebida (sem item da produção), com a anterior pronta há mais de 5 minutos e não entregue: a mesa volta, com a hora do envio", async () => {
+    const m = await pedidoDeMesa("m2", [chapa]);
+    await tocar(m.itens[0]!, "pronto", 6 * 60);
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 2)).toBeUndefined();
+    // A rodada só de bebida (o produto sem tipo de produção: não vai à cozinha) enviada agora: pronta no envio, a mesa volta.
+    const rodadaId = (await lancarItem(db, atendente, { pedidoId: m.pedidoId, produtoId: bebida, quantidade: 1 })).rodadaId;
+    await enviarRodada(db, atendente, { pedidoId: m.pedidoId, rodadaId });
+    const semProducao = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_ticket WHERE rodada_id = ${rodadaId}`.execute(db)).rows[0]!.n;
+    expect(semProducao).toBe(0);
+    let f = await filaDaTv(tvDb, token);
+    const c = mesaNaFila(f, 2)!;
+    expect(c).toBeDefined();
+    const ha = (new Date(f.lidoEm).getTime() - new Date(c.prontoEm).getTime()) / 1000;
+    expect(ha).toBeLessThan(15);
+    // O envio da bebida há mais de 5 minutos (como dono, sem os gatilhos: a hora gravada do envio): sai de novo.
+    await semGatilhos((trx) => sql`UPDATE pedido_rodada SET enviada_em = now() - interval '6 minutes' WHERE id = ${rodadaId}`.execute(trx));
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 2)).toBeUndefined();
+    // De volta ao envio de agora (na TV); a bebida entregue (o "Entregue" da comanda) e a 1ª ainda não: a hora volta a ser a do
+    // toque antigo, e a mesa sai.
+    await semGatilhos((trx) => sql`UPDATE pedido_rodada SET enviada_em = now() WHERE id = ${rodadaId}`.execute(trx));
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 2)).toBeDefined();
+    await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${rodadaId}, ${atendente.usuarioId})`.execute(db);
+    f = await filaDaTv(tvDb, token);
+    expect(mesaNaFila(f, 2)).toBeUndefined();
+    await encerrar(m.pedidoId);
+  });
+
+  it("L1 (0171): a comanda com a última rodada enviada há mais de 12 horas fica fora (a busca não lê o histórico inteiro)", async () => {
+    const m = await pedidoDeMesa("m3", [chapa]);
+    await tocar(m.itens[0]!, "pronto", 5);
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 3)).toBeDefined();
+    await semGatilhos((trx) => sql`UPDATE pedido_rodada SET enviada_em = now() - interval '12 hours 1 minute' WHERE id = ${m.rodadaId}`.execute(trx));
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 3)).toBeUndefined();
+    await semGatilhos((trx) => sql`UPDATE pedido_rodada SET enviada_em = now() - interval '11 hours 59 minutes' WHERE id = ${m.rodadaId}`.execute(trx));
+    expect(mesaNaFila(await filaDaTv(tvDb, token), 3)).toBeDefined();
     await encerrar(m.pedidoId);
   });
 

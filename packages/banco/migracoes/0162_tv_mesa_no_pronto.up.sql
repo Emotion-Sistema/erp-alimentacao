@@ -11,7 +11,9 @@
 -- mudam (mesa e número nulos). O retorno muda de forma: a função é apagada e criada de novo (só função; nenhuma tabela de venda
 -- é travada), com as mesmas permissões (só o erp_totem executa).
 --
--- Custo: o pedido de mesa aberto da unidade (poucos), pelo índice pedido_mesa (unidade, mesa) e as mesmas tabelas da produção.
+-- Custo (corrigido pela revisão do PR 665): esta versão lê o `pedido` e o `pedido_fim` inteiros (o índice pedido_mesa não é usado:
+-- com 40 mil comandas encerradas, de 14 a 24 ms por chamada, e cresce com o histórico). A 0171 limita a busca às rodadas enviadas
+-- nas últimas 12 horas. Só este comentário mudou depois da 0162 ter entrado na main; a função é a mesma.
 
 DROP FUNCTION painel_fila(text);
 
