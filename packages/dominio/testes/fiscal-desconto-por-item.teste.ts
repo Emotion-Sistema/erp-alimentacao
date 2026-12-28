@@ -346,7 +346,9 @@ describe("a nota de um pedido do caixa: o desconto no item", () => {
       "clubeDaMesaCentavos", "contaPedidaEm", "desconto", "divisao", "divisaoParaRevisar", "entregaCentavos", "entregue", "fechado", "itensCentavos", "linhas", "naoEnviados", "pagadores",
       "pagamentos", "pagoCentavos", "pagoSemDonoCentavos", "pedidoId", "quitada", "rotulo", "saldoCentavos", "servicoCentavos", "servicoPorcento", "totalCentavos",
     ]);
-    expect(Object.keys(tela).sort()).toEqual([...Object.keys(uma), "notaFiscal"].sort());
+    // A tela do caixa recebe também a senha do balcão (só para o botão "Imprimir senha", PR 9 do plano da senha): este pedido é de balcão e já foi à cozinha.
+    expect(Object.keys(tela).sort()).toEqual([...Object.keys(uma), "notaFiscal", "senha"].sort());
+    expect(tela.senha).toMatch(/^[0-9]{3,}$/);
   });
 
   it("conta dividida: a nota é uma só e fecha com as partes (a soma das partes é o total da nota, os descontos também)", async () => {

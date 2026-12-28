@@ -1,6 +1,6 @@
 /* ==========================================================================================
  * O papel da senha em 80 mm (PR 9 do plano da senha para todos; decisão 0077). Preto no branco, sempre (também no tema
- * escuro): é papel. A folha tem 72 mm, a área que as impressoras de 80 mm costumam imprimir; testado só pela impressão do
+ * escuro): é papel; por isso as palavras white e black, e não as variáveis do tema, que mudam no escuro. A folha tem 72 mm, a área que as impressoras de 80 mm costumam imprimir; testado só pela impressão do
  * Chrome em PDF de 80 mm.
  * ========================================================================================== */
 @page { size: 80mm 130mm; margin: 0; }
@@ -9,14 +9,14 @@
 .papel-senha__carregando { color: var(--cor-texto-suave); }
 
 .papel-senha__folha {
-  width: 72mm; box-sizing: border-box; padding: 4mm 2mm 6mm; background: #fff; color: #000; text-align: center;
+  width: 72mm; box-sizing: border-box; padding: 4mm 2mm 6mm; background: white; color: black; text-align: center;
   font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif; box-shadow: var(--sombra-cartao);
 }
 .papel-senha__folha p { margin: 0; }
 .ps-rotulo { font-size: 5mm; font-weight: 700; letter-spacing: 0.08em; }
 .ps-numero { font-size: 26mm; line-height: 1; font-weight: 700; letter-spacing: 0.02em; margin: 1mm 0 2mm !important; font-variant-numeric: tabular-nums; }
 .ps-numero--longa { font-size: 17mm; }
-.ps-tipo { font-size: 6mm; font-weight: 700; border-top: 0.6mm solid #000; border-bottom: 0.6mm solid #000; padding: 1.5mm 0; }
+.ps-tipo { font-size: 6mm; font-weight: 700; border-top: 0.6mm solid black; border-bottom: 0.6mm solid black; padding: 1.5mm 0; }
 .ps-hora { font-size: 4.5mm; margin-top: 2mm !important; }
 .ps-qr { width: 40mm; height: 40mm; margin: 4mm auto 2mm; }
 .ps-qr svg { width: 100%; height: 100%; display: block; }
@@ -26,9 +26,9 @@
 .papel-senha__ajuda { flex-basis: 100%; margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); text-align: center; }
 
 @media print {
-  html, body { background: #fff !important; margin: 0 !important; }
+  html, body { background: white !important; margin: 0 !important; }
   body > *:not(.papel-senha):not(:has(.papel-senha)) { display: none !important; }
-  .papel-senha { min-height: 0; padding: 0; background: #fff; display: block; }
+  .papel-senha { min-height: 0; padding: 0; background: white; display: block; }
   .papel-senha__acoes, .papel-senha__carregando { display: none !important; }
   .papel-senha__folha { margin: 0 auto; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
