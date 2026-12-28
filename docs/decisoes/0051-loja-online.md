@@ -138,6 +138,19 @@ Fatos:
    quando dois dariam o mesmo o cadastro mais antigo fica com ele e o mais novo ganha `--2` (o `site_slug` nunca gera
    `--`, então não bate com outro; o id nunca aparece). A leitura da foto no site também exige exatamente uma linha.
    Testes: `migracao-0172.teste.ts` e `apps/site/testes/endereco-unico.teste.ts`.
+   **Conferir antes de publicar quais endereços mudam** (só leitura; nenhuma linha = nenhum endereço muda; depois da 0172,
+   os que mudaram são os que têm `--`):
+   ```sql
+   SELECT 'produto' AS o_que, slug, count(*) FROM site_produto_publico GROUP BY slug HAVING count(*) > 1
+   UNION ALL
+   SELECT 'categoria', slug, count(*) FROM site_categoria_publica GROUP BY slug HAVING count(*) > 1;
+   ```
+   Rode com o **administrador do banco** (no contêiner do banco, `psql -U postgres -d erp`, como o `atualizar.sh` faz):
+   as duas visões são internas e não são dadas ao `erp_app` nem ao `erp_site`, que recebem "permission denied".
+   **Categoria na lista:** o conteúdo do painel do site guarda a categoria pelo endereço (ex.: a ligação de uma página com
+   uma categoria). Se uma categoria que colide virar `--2`, o conteúdo salvo com o endereço antigo passa a apontar para a
+   categoria mais antiga, que ficou com ele; confira e salve de novo no painel a escolha certa. Só importa se a consulta
+   trouxer uma linha de categoria; produto não é afetado (o painel guarda produto pelo id).
    Hipótese: o "escondido só no site" do painel (CMS, decisão 0052) vale só para o site, como o nome diz; o produto
    escondido no site continua na loja, com a foto dele.
 2. **O cardápio** (`GET /api/loja/cardapio`) leva em cada produto `foto: { versao, largura, altura }` ou `null`. A versão são

@@ -158,21 +158,34 @@ sed 's/^PGBACKREST_REPO1_CIPHER_PASS=.*/PGBACKREST_REPO1_CIPHER_PASS=chave-errad
 ERP_BACKUP_ENV="$TEMP/backup-chave-errada.env" restauracao_deve_falhar e22-falha-chave "chave de criptografia" --ultimo
 
 titulo "Backup corrompido no destino"
+# Os arquivos pequenos vão agrupados (bundle/N) e os de mais de 2 MiB vão soltos (pg_data/...; compose.yml, decisão 0049,
+# "Backup lento"). Estraga UM de cada e exige que a verificação ache os dois. Para ter um arquivo solto com certeza: uma
+# tabela fictícia de ~6 MB e um backup completo novo (o estragado sai depois, com a retenção de 2, como antes).
+sql_no "$P" "CREATE TABLE ensaio_arquivo_solto AS SELECT g, md5(g::text) AS m FROM generate_series(1, 100000) g" >/dev/null
+script_no "$P" backup.sh completo >"$TEMP/backup-solto.log" 2>&1 || { tail -20 "$TEMP/backup-solto.log"; falha "backup completo com o arquivo solto"; }
 rotulo="$(script_no "$P" backup.sh situacao | grep -oE '[0-9]{8}-[0-9]{6}F(_[0-9]{8}-[0-9]{6}[DI])?' | tail -1)"
-alvo="$(no_destino "
-# Os arquivos pequenos vão agrupados (bundle/N, compose.yml): o maior arquivo de dados do backup, fora a lista (manifest).
-k = [x for x in todos('erp-ensaio/backup/erp/$rotulo/') if not x.endswith('/') and '/backup.manifest' not in x and ('/bundle/' in x or '/pg_data/base/' in x)]
-k.sort(key=lambda x: c.head_object(Bucket=B, Key=x)['ContentLength'])
-x = k[-1]
-d = bytearray(c.get_object(Bucket=B, Key=x)['Body'].read())
-for i in range(len(d) // 3, len(d) // 3 + 64): d[i] ^= 0xFF
-c.put_object(Bucket=B, Key=x, Body=bytes(d))
-print(x)")"
-ok "estraguei 64 bytes de $alvo"
+alvos="$(no_destino "
+base = 'erp-ensaio/backup/erp/'
+k = [x for x in todos(base + '$rotulo/') if not x.endswith('/') and '/backup.manifest' not in x]
+tam = {x: c.head_object(Bucket=B, Key=x)['ContentLength'] for x in k}
+soltos = sorted((x for x in k if '/pg_data/base/' in x), key=tam.get)
+agrupados = sorted((x for x in k if '/bundle/' in x), key=tam.get)
+if not soltos or not agrupados: raise SystemExit('faltou arquivo: %d soltos, %d agrupados' % (len(soltos), len(agrupados)))
+for x in (soltos[-1], agrupados[-1]):
+    d = bytearray(c.get_object(Bucket=B, Key=x)['Body'].read())
+    for i in range(len(d) // 3, len(d) // 3 + 64): d[i] ^= 0xFF
+    c.put_object(Bucket=B, Key=x, Body=bytes(d))
+    print(x[len(base):])")" || falha "não consegui estragar um arquivo solto e um agrupado no destino"
+[ "$(wc -l <<<"$alvos")" = 2 ] || falha "esperava estragar 2 arquivos (um solto, um agrupado): $alvos"
+ok "estraguei 64 bytes de cada: $(tr '\n' ' ' <<<"$alvos")"
 c=0
 script_no "$P" backup.sh verificar >"$TEMP/verificar.log" 2>&1 || c=$?
 [ "$c" != 0 ] && grep -q 'FALHOU' "$TEMP/verificar.log" || { tail -20 "$TEMP/verificar.log"; falha "a verificação semanal não achou o backup corrompido"; }
-ok "a verificação semanal acha o arquivo estragado: $(grep -m1 'FALHOU' "$TEMP/verificar.log")"
+# O resultado do pgbackrest verify vai para o registro (backup.sh): cada arquivo estragado aparece pelo nome.
+while read -r a; do
+  grep -qF "$a" "$TEMP/verificar.log" || { tail -30 "$TEMP/verificar.log"; falha "a verificação não acusou o arquivo estragado $a"; }
+done <<<"$alvos"
+ok "a verificação semanal acha os dois (solto e agrupado): $(grep -m1 'FALHOU' "$TEMP/verificar.log")"
 m=$(marca)
 vigia
 sql_no "$P" "SELECT texto FROM aviso WHERE tipo = 'operacao.backup' AND id > $m" | grep -q 'verificação semanal do backup' ||
