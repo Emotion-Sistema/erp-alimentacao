@@ -24,6 +24,10 @@ Achar a causa medindo (só o cenário c a 5x), corrigir de preferência sem aume
 - Na 1ª rodada depois da correção o teste andou tão rápido que 3 grupos de 12 entraram na mesma mesa no mesmo minuto e o
   limite de entradas por mesa (30/min) barrou: o limite funcionando, o ritmo do teste é que não era real (espera de 30 s
   entre grupos na mesma mesa).
+- O CI do PR 678 ficou vermelho no caso 3 do `fila-do-envio.teste.ts` (sem relação com a mesa): no servidor de CI lento, o
+  último dos 12 envios na fila da mesma linha do estoque esperou a trava mais que a espera máxima de 3 s (o aviso "trava do
+  estoque ocupada além da espera máxima" no registro do job) e recusou com "Toque em Enviar de novo", e o caso só aceitava
+  recusa por saldo. O caso mede concorrência, não a espera máxima: fixa a espera no teto (10 s), como o caso 4 já fazia.
 
 ## 👉 Ficou para o responsável
 Nada.

@@ -390,6 +390,14 @@ describe("envio da comanda pela fila do envio (gestão, erp_app)", () => {
   });
 
   it("3. concorrência: 12 envios, duas fichas com os mesmos itens em ordem trocada, fila de 3: nada negativo, nenhum 40P01, baixa exata, nunca mais de 3 conexões", async () => {
+    // Os 12 disputam as MESMAS 2 linhas do estoque, um atrás do outro: num servidor de CI lento, o último da fila esperou a
+    // trava mais que a espera máxima padrão (3 s, PR 3) e recusou com "Toque em Enviar de novo" (CI do PR 678, 28/12/2026).
+    // Este caso mede a concorrência (nada negativo, nenhum deadlock, baixa exata), não a espera máxima (que tem testes
+    // próprios): a espera do estoque fica no teto (10 s), como no caso 4, e toda recusa é por saldo.
+    vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "10000");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const pao = (await salvarIngrediente(db, gerente, { nome: nome("Pão"), unidadeBase: "g", area: "cozinha" })).id;
     const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
     await registrarEntrada(db, gerente, {
