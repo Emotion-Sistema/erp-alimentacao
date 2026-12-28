@@ -16,6 +16,8 @@ import {
   criarTerminal,
   criarUsuario,
   cuidarDoCelular,
+  desistirDoPedido,
+  dividirConta,
   enviarRodada,
   entrarNaMesa as entrarNaMesaPeloDominio,
   ENTRADAS_POR_MINUTO_NA_COMANDA,
@@ -928,5 +930,75 @@ describe("leitura leve e comanda na memória (G2 no 5x)", () => {
       expect(v).toMatchObject({ eu: null, naComanda: [], naCozinha: [], totalDaMesaCentavos: 0 });
     }
     expect(montagens.length).toBe(2);
+  });
+
+  /** Um caixa aberto na loja do bloco (para dividir e receber). */
+  async function caixaAberto() {
+    const login = `mesa.g2.cx.${randomBytes(4).toString("hex")}`;
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa G2 da mesa ${login}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    const caixa = { ...(await atorDoCargo(db, "caixa", login)), unidadeId: u };
+    const terminalId = (await criarTerminal(db, da(gerente), { nome: `G2 ${login.slice(-8)}` })).id;
+    await abrirCaixa(db, caixa, { terminalId, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: randomBytes(8).toString("hex") });
+    return caixa;
+  }
+  const marcar = async (codigo: string, cookie: string) => {
+    const r = await chamar(api.lancar, codigo, { cookie, ip: novoIp(), corpo: JSON.stringify({ chave: `g2-${randomBytes(6).toString("hex")}`, produtoId, quantidade: 1 }) });
+    expect(r.status).toBe(200);
+  };
+  const enviarAberta = async (pedidoId: number) => {
+    const aberta = (await verPedido(db, da(atendente), pedidoId)).rodadas.find((r) => r.estado !== "enviada")!;
+    await enviarRodada(db, da(atendente), { pedidoId, rodadaId: aberta.id });
+  };
+
+  it("conta dividida com a memória quente: o item que acabou de ir para a cozinha não conta duas vezes no meu total (revisão do PR 678, B1)", async () => {
+    const caixa = await caixaAberto();
+    const { codigo } = await gerarQrDaMesa(db, da(supervisor), { mesa: "m6" });
+    const { pedidoId } = await abrirPedido(db, da(atendente), { tipo: "mesa", mesa: "m6" });
+    const cookie = (await chamar(api.entrar, codigo, { ip: novoIp(), corpo: JSON.stringify({ nome: "Ana" }) })).headers.get("set-cookie")!.split(";")[0]!;
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    // 1º item de R$ 25 enviado; o caixa divide a conta inteira para um pagador só (a Ana).
+    await marcar(codigo, cookie);
+    await enviarAberta(pedidoId);
+    await dividirConta(db, caixa, { pedidoId, regras: [{ itemId: null, modo: "iguais", pagadores: ["Ana"], pesos: null }], chave: randomBytes(8).toString("hex") });
+    // 2º item marcado; a leitura deixa a comanda quente com ele ainda "não foi".
+    await marcar(codigo, cookie);
+    expect((await ler(codigo, cookie)).naComanda).toHaveLength(1);
+    // O atendente envia pela gestão (nada esquece a comanda guardada) e o celular lê de novo, dentro dos 2 s.
+    await enviarAberta(pedidoId);
+    const v = await ler(codigo, cookie);
+    const conta = await calcularConta(db, pedidoId);
+    expect(conta.pagadores.find((x) => x.pagador === "Ana")!.totalCentavos).toBe(5000);
+    expect(v.meuTotalCentavos).toBe(5000);
+    expect(v.naComanda).toEqual([]);
+  });
+
+  it("com a memória quente, celular tirado, comanda paga e comanda cancelada saem da mesa na hora (revisão do PR 678, L4)", async () => {
+    const caixa = await caixaAberto();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    const vazio = { eu: null, naComanda: [], naCozinha: [], previsoes: [], totalDaMesaCentavos: 0, meuTotalCentavos: 0, clube: null };
+
+    // Tirado pelo atendente: o outro celular da mesma comanda continua vendo; o tirado não vê mais nada.
+    const t = await mesaCom("m7", 2);
+    await marcar(t.codigo, t.cookies[0]!);
+    expect((await ler(t.codigo, t.cookies[0])).naComanda).toHaveLength(1);
+    const tirado = (await verPedido(db, da(atendente), t.pedidoId)).clientes.find((c) => c.rotulo === "G2 0")!.sessaoId;
+    await cuidarDoCelular(db, da(atendente), "removida", { pedidoId: t.pedidoId, sessaoId: tirado });
+    expect(await ler(t.codigo, t.cookies[0])).toMatchObject({ aberta: true, ...vazio });
+    expect((await ler(t.codigo, t.cookies[1])).naComanda).toMatchObject([{ meu: false }]);
+
+    // Paga pelo caixa (RC-21): a mesa fecha para o celular.
+    const p = await mesaCom("m8", 1);
+    await marcar(p.codigo, p.cookies[0]!);
+    await enviarAberta(p.pedidoId);
+    expect((await ler(p.codigo, p.cookies[0])).naCozinha).toHaveLength(1);
+    await receberPagamento(db, caixa, { pedidoId: p.pedidoId, forma: "pix", valorCentavos: (await calcularConta(db, p.pedidoId)).saldoCentavos, chave: randomBytes(8).toString("hex") });
+    expect(await ler(p.codigo, p.cookies[0])).toMatchObject({ aberta: false, contaPaga: true, ...vazio });
+
+    // Cancelada (o atendente desiste da comanda, nada enviado): a mesa fica livre.
+    const c = await mesaCom("m9", 1);
+    await marcar(c.codigo, c.cookies[0]!);
+    expect((await ler(c.codigo, c.cookies[0])).naComanda).toHaveLength(1);
+    await desistirDoPedido(db, da(atendente), { pedidoId: c.pedidoId });
+    expect(await ler(c.codigo, c.cookies[0])).toMatchObject({ aberta: false, ...vazio });
   });
 });

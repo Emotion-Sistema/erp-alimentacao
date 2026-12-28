@@ -390,10 +390,14 @@ describe("envio da comanda pela fila do envio (gestão, erp_app)", () => {
   });
 
   it("3. concorrência: 12 envios, duas fichas com os mesmos itens em ordem trocada, fila de 3: nada negativo, nenhum 40P01, baixa exata, nunca mais de 3 conexões", async () => {
-    // Os 12 disputam as MESMAS 2 linhas do estoque, um atrás do outro: num servidor de CI lento, o último da fila esperou a
-    // trava mais que a espera máxima padrão (3 s, PR 3) e recusou com "Toque em Enviar de novo" (CI do PR 678, 28/12/2026).
+    // CAUSA NÃO ENCONTRADA (CI do PR 678, job 161923718179, 28/12/2026): um envio da PRIMEIRA leva (a espera começou menos
+    // de 0,5 s depois do início do caso) esperou a trava do estoque os 3,0 s da espera máxima padrão (PR 3) e recusou com
+    // "Toque em Enviar de novo". O caso inteiro levou 3,77 s, houve 1 recusa só por isso e nenhum deadlock. O revisor tentou
+    // reproduzir com a espera de 3 s em 230 rodadas (CPU cheia, VACUUM junto) e não conseguiu; aqui também não.
     // Este caso mede a concorrência (nada negativo, nenhum deadlock, baixa exata), não a espera máxima (que tem testes
-    // próprios): a espera do estoque fica no teto (10 s), como no caso 4, e toda recusa é por saldo.
+    // próprios): a espera do estoque fica no teto (10 s), como no caso 4. Para não esconder a parada, o caso mede a maior
+    // espera por trava (pg_stat_activity) e, passando de 2 s, escreve na saída quem segurava a trava (pg_blocking_pids); se
+    // alguma recusa não for por saldo, a falha traz esse retrato.
     vi.stubEnv("ERP_ESPERA_ESTOQUE_MS", "10000");
     onTestFinished(() => {
       vi.unstubAllEnvs();
@@ -421,23 +425,44 @@ describe("envio da comanda pela fila do envio (gestão, erp_app)", () => {
     const deadlocksAntes = await deadlocks();
     let maximo = 0;
     let rodando = true;
+    /** A maior espera por trava vista entre os envios deste caso e, acima de 2 s, quem segurava a trava naquela hora. */
+    let maiorEsperaMs = 0;
+    let quemSegurava: unknown = null;
     const amostras = (async () => {
       while (rodando) {
         const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = ${app}`.execute(db);
         maximo = Math.max(maximo, r.rows[0]!.n);
+        const espera = (
+          await sql<{ pid: number; ms: number; espera: string; consulta: string; segurando: unknown }>`
+            SELECT a.pid, (extract(epoch FROM clock_timestamp() - a.query_start) * 1000)::int AS ms,
+              a.wait_event_type || ':' || a.wait_event AS espera, left(a.query, 160) AS consulta,
+              (SELECT json_agg(json_build_object('pid', b.pid, 'app', b.application_name, 'usuario', b.usename, 'estado', b.state,
+                  'espera', b.wait_event_type || ':' || b.wait_event, 'backend', b.backend_type,
+                  'transacao_ms', (extract(epoch FROM clock_timestamp() - b.xact_start) * 1000)::int, 'consulta', left(b.query, 160)))
+                 FROM pg_stat_activity b WHERE b.pid = ANY (pg_blocking_pids(a.pid))) AS segurando
+            FROM pg_stat_activity a
+            WHERE a.datname = current_database() AND a.application_name = ${app} AND a.wait_event_type = 'Lock'
+            ORDER BY ms DESC LIMIT 1`.execute(db)
+        ).rows[0];
+        if (espera && espera.ms > maiorEsperaMs) {
+          maiorEsperaMs = espera.ms;
+          if (espera.ms >= 2000) quemSegurava = espera;
+        }
         await new Promise((ok) => setTimeout(ok, 10));
       }
     })();
     const r = await Promise.allSettled(pedidos.map((p) => enviarRodada(appDb, atendente, p, { filaDoEnvio: fila })));
     rodando = false;
     await amostras;
+    if (quemSegurava) console.error(JSON.stringify({ nivel: "aviso", mensagem: "fila do envio, caso 3: espera longa pela trava do estoque", maiorEsperaMs, quemSegurava }));
+    const retrato = JSON.stringify({ maiorEsperaMs, quemSegurava });
     const enviados = r.flatMap((x, i) => (x.status === "fulfilled" ? [pedidos[i]!] : []));
     const recusas = r.flatMap((x) => (x.status === "rejected" ? [x.reason as unknown] : []));
     // 800 g de cada: 8 lanches. Os outros 4 recusam por saldo (nunca por deadlock, nunca por erro do banco).
-    expect(enviados).toHaveLength(8);
+    expect(enviados, retrato).toHaveLength(8);
     for (const e of recusas) {
       expect(e, String(e)).toBeInstanceOf(ErroDeRegra);
-      expect((e as ErroDeRegra).message).toMatch(/^Não dá para enviar: sem saldo/);
+      expect((e as ErroDeRegra).message, retrato).toMatch(/^Não dá para enviar: sem saldo/);
     }
     expect(await total(pao)).toBe("0");
     expect(await total(carne)).toBe("0");

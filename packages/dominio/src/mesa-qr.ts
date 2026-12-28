@@ -270,7 +270,8 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
 /**
  * A leitura leve da mesa (Portão 3, G2 no 5x): o mesmo que `verMesaPublica`, sem o cardápio. A página pergunta isto a cada
  * 2 s e o cardápio inteiro só de tempos em tempos (a tela do atendente faz igual): a resposta de 2 s fica sem a maior parte
- * do corpo. Lançar continua conferindo a venda no banco, na transação (RC-09).
+ * do corpo. Marcar continua conferindo no banco o que impede a venda (acabou, pausa, horário); o saldo do estoque, o envio
+ * do atendente, na transação (RC-01, RC-09).
  */
 export async function estadoDaMesaPublica(db: Banco, codigo: unknown, segredo: unknown, segredoConta: unknown = null, fontes: Pick<FontesDaMesa, "comanda"> = {}): Promise<EstadoDaMesa> {
   return estadoDaMesa(db, await mesaDoCodigo(db, codigo), segredo, segredoConta, fontes.comanda);
@@ -284,8 +285,12 @@ async function estadoDaMesa(db: Banco, m: { qrId: number; unidadeId: number; mes
   if (await contaQuitada(db, pedidoId)) return { ...vazio, aberta: false, contaPaga: true };
   const s = await sessaoDoCelular(db, m.qrId, segredo);
   if (!s || s.pedidoId !== pedidoId) return vazio;
+  // Conta dividida (RC-20 §5b): a parte do celular vem da conta, lida agora. A comanda então é montada agora também, do mesmo
+  // retrato: com a guardada (até 2 s), o item que acabou de ir para a cozinha entrava na parte E no "ainda não foi", e o
+  // total saía dobrado (revisão do PR 678, B1). Uma consulta só quando não há divisão (o celular pergunta a cada 2 s).
+  const dividida = (await sql`SELECT 1 FROM pedido_divisao WHERE pedido_id = ${pedidoId} LIMIT 1`.execute(db)).rows.length > 0;
   // A comanda só é lida depois de conferir que este celular está nela (a guardada também).
-  const c = comandaDe ? await comandaDe(db, pedidoId) : await montarComanda(db, null, pedidoId, { semAberta: true });
+  const c = comandaDe && !dividida ? await comandaDe(db, pedidoId) : await montarComanda(db, null, pedidoId, { semAberta: true });
   const eu = c.clientes.find((x) => x.sessaoId === s.id);
   const rotulo = (i: { sessaoId: number | null; origem: string }) =>
     i.sessaoId === s.id ? "Você" : i.sessaoId ? (c.clientes.find((x) => x.sessaoId === i.sessaoId)?.rotulo ?? "Outro cliente") : "Atendente";
@@ -353,9 +358,7 @@ async function estadoDaMesa(db: Banco, m: { qrId: number; unidadeId: number; mes
   const valorMeu = (i: { meu: boolean; premio?: boolean; totalCentavos: number | null; clubeCentavos?: number }) =>
     i.meu && !i.premio ? (i.totalCentavos ?? 0) - (i.clubeCentavos ?? 0) : 0;
   let meuTotal = [...naComanda, ...naCozinha].reduce((t, i) => t + valorMeu(i), 0);
-  // Conta dividida (RC-20 §5b): o celular mostra a parte dele na divisão do que foi para a cozinha, mais o
-  // que ele marcou e ainda não foi. Uma consulta só quando não há divisão (o celular pergunta a cada 2 s).
-  const dividida = (await sql`SELECT 1 FROM pedido_divisao WHERE pedido_id = ${pedidoId} LIMIT 1`.execute(db)).rows.length > 0;
+  // Conta dividida: o celular mostra a parte dele na divisão do que foi para a cozinha, mais o que ele marcou e ainda não foi.
   if (dividida) {
     const conta = await calcularConta(db, pedidoId, { semPessoaDoConvenio: true });
     const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).toLowerCase();

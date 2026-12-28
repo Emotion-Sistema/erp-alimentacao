@@ -24,8 +24,10 @@ import { usarEscolhaDoItem } from "../../usar-escolha-do-item";
 const ATUALIZAR_MS = 2_000;
 /**
  * O cardápio inteiro só ao abrir e a cada 30 s, como a tela do atendente (Portão 3, G2 no 5x); nas outras leituras de 2 s,
- * só o estado da mesa (`?cardapio=0`). Lançar confere a venda no servidor: item que acabou nesse meio-tempo é recusado com
- * a frase, e a leitura seguinte já traz o cardápio novo.
+ * só o estado da mesa (`?cardapio=0`). Marcar confere no servidor o que impede a venda (item que acabou, pausa, fora do
+ * horário) e recusa com a frase; o saldo do estoque não: quem decide é o envio do atendente, na transação (RC-01). Depois
+ * de um toque recusado a página pede o cardápio de novo, que vem da memória do servidor (até LOJA_CACHE_SEGUNDOS, 5 s):
+ * por esse tempo o item recusado ainda pode aparecer como disponível.
  */
 const ATUALIZAR_CARDAPIO_MS = 30_000;
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
@@ -102,7 +104,7 @@ export function Mesa({ codigo }: { codigo: string }) {
     setOk("");
     try {
       const r = await chamar(url ?? `${base}${caminho}`, corpo ?? {});
-      // Toque recusado (por exemplo, o item acabou): a leitura logo depois já traz o cardápio novo.
+      // Toque recusado (por exemplo, o item acabou): a leitura logo depois pede o cardápio de novo (o do servidor, até 5 s).
       if (!r.ok) cardapioEm.current = 0;
       await carregar();
       if (!r.ok) setErro(r.mensagem);
