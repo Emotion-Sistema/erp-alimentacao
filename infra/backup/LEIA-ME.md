@@ -158,6 +158,10 @@ Pré-requisito: o destino contratado (decisão 0049, opções) e uma chave de ac
 - Ensaiar de novo a cada 3 meses e depois de mudança grande (skill `ensaio-restauracao`).
 - Velocidade: os arquivos pequenos do banco vão agrupados ao destino e até 2 de cada vez (`compose.yml`; medido na
   decisão 0049, "Backup lento"). Sem isso, cada arquivo era um envio pela internet e o 1º backup levou 22 min.
+  **O valor do `compose.yml` vence o do `backup.env`**: pôr `PGBACKREST_REPO1_BUNDLE` ou `PGBACKREST_PROCESS_MAX` no
+  `backup.env` não muda nada. O agrupamento fica sempre ligado. Quantos envios ao mesmo tempo vem da variável
+  `ERP_BACKUP_PROCESSOS` (padrão 2), que o compose lê do `/opt/erp/segredos/erp.env` (o `--env-file` do comando `erp`, do
+  `atualizar.sh` e dos scripts do backup); trocar exige recriar o banco (a próxima atualização faz isso sozinha).
 
 ## Arquivos desta pasta
 | Arquivo | Para quê |

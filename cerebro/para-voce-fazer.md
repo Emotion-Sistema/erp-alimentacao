@@ -12,6 +12,10 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   3. PR que só mexe em `cerebro/` ou `docs/` roda todos os testes do sistema e atrasa a fila: pode passar a rodar só o básico? Recomendação: sim.
   4. As melhorias "talvez" (45 a 73): fazer alguma? Recomendação: só a 65 (teste da ordem das migrações).
 
+## Backup mais rápido (28/12, PR 679)
+
+- [ ] 👉 Na segunda-feira de manhã, depois do backup completo de domingo, conferir o tempo que ele levou na homologação; o Claude pode olhar o log se você pedir.
+
 ## Portão 3 (27/12)
 
 - [ ] 👉 Nos primeiros dias de uso real, alguém da equipe acompanha de perto o totem e a cozinha (o ensaio do Portão 3 foi dispensado).
@@ -211,7 +215,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 ### Itens técnicos para outro PR (do Claude; nada para você fazer)
 - [ ] (23/12, PR 393) Para decidir depois: dar EXECUTE ao `erp_loja` na função `clube_pontos_algum_vencido` e tirar a
   cópia do SQL (`algumLoteVencido`) de `saldoParaTrocar`. É mudança de permissão: não foi feita.
-- [ ] (23/12) Investigar por que o 1º backup completo da homologação levou 22 min para 58 MB.
+- [x] ✔ 28/12 (PR 679: cada arquivo era um envio; agora vão agrupados) Investigar por que o 1º backup completo da homologação levou 22 min para 58 MB.
 - [ ] (18/12, revisão do PR 358, item 4) Conferência dos pagamentos online: quando o provedor não responde, o worker não
   atualiza `conferida_em` (`packages/dominio/src/loja-pagamento.ts`, `conferirUmPagamentoOnline`, o `catch` que devolve
   "sem_resposta"). A volta trata até 20 por vez, do mais antigo: até 20 pagamentos sem resposta ficam sempre na frente da

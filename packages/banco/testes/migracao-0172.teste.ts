@@ -6,6 +6,7 @@
  * de antes) e ida de novo. Produtos e categorias. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
+import { REGRA_DO_ENDERECO_DO_CARDAPIO } from "../../dominio/src/site-cms-comum";
 import { bancoDaMigracao } from "./apoio";
 
 const { q, ida, volta } = bancoDaMigracao("0172");
@@ -76,8 +77,8 @@ describe("migração 0172: endereço único no cardápio do site; ida, volta e i
     expect(await repetidos("site_categoria_publica")).toBe("0");
     expect(await repetidos("vitrine_produto")).toBe("0");
     expect(await repetidos("vitrine_categoria")).toBe("0");
-    // O endereço segue a regra do painel (só letras, números e "-" ou "--"; REGRA_DO_ENDERECO_DO_CARDAPIO).
-    for (const l of [...prodDepois, ...catDepois]) expect(l.slug).toMatch(/^[a-z0-9]+(--?[a-z0-9]+)*$/);
+    // O endereço segue a regra do painel (só letras, números e "-" ou "--"): a regra de verdade, importada, não uma cópia.
+    for (const l of [...prodDepois, ...catDepois]) expect(l.slug).toMatch(REGRA_DO_ENDERECO_DO_CARDAPIO);
     // Cada endereço com a foto do seu produto, uma só.
     expect(await fotos()).toEqual([
       { produto: "aa-m172-3", v: sha(4).slice(0, 16) },
