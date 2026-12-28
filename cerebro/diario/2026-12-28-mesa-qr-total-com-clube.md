@@ -28,11 +28,24 @@ caixa nem da divisão. O caixa cobra pelo `calcularConta`.
 - O teste L4 do PR 678 ("celular tirado") esperava ver, no outro celular, o item do tirado: era o retrato velho. O atendente
   tira o celular e os itens dele da rodada aberta, e agora a leitura já mostra isso.
 
+## Revisão do PR 683 (aprovado, com ajustes antes de juntar)
+1. **Foto só:** o retrato é REPEATABLE READ e READ ONLY (como o painel do caixa). Teste novo: um envio forçado entre a
+   leitura da comanda e a da conta (`entreAsLeituras`, só nos testes) não entra na conta; o retrato sai inteiro do momento
+   anterior. Sem a transação, vermelho.
+2. **Versão:** além das rodadas enviadas e da contagem, entram a soma das quantidades e o maior id dos itens que valem, o
+   último cancelamento, o último desconto do caixa, a última divisão e a taxa de serviço. Teste com o retrato guardado para
+   desconto do caixa, cancelamento depois do envio, tirar um e lançar outro e mudar a quantidade; uma sabotagem por parte
+   (cada uma vermelha no próprio passo).
+3. **Seu total (defeito antigo):** sem divisão, ignorava o desconto do caixa (Ana R$ 91,00 + Bia R$ 10,00 = R$ 101,00 numa
+   conta de R$ 88,88; o da Ana subia porque o desconto do caixa substitui o do Clube). Agora é sempre a parte do celular na
+   conta do caixa (a de quem pediu cada item, ou a da divisão), sem o serviço, com ou sem divisão, mais a estimativa do que ele
+   marcou e ainda não foi. A página diz "(sem o serviço)" quando há serviço. Antes, com divisão, o serviço entrava; sem, não.
+4. **Rótulo:** "Mesa:" virou "Conta da mesa até agora:" (antes do 1º envio, o R$ 0,00 não confunde).
+
 ## O que ficou pendente / riscos aceitos
-- O que não muda a versão (a etapa na cozinha, um cancelamento depois do envio, o desconto do caixa, o pagamento) aparece em
-  até 2 s a mais, sempre de um retrato só (nunca mistura dois momentos).
-- "Seu total" sem divisão continua sem a parte do serviço (é a soma dos itens do celular); com serviço, o "Mesa" tem o
-  serviço e diz "(com N% de serviço)". Não mudou aqui; anotar se o responsável quiser a parte de cada um com o serviço.
+- O que não muda a versão (a etapa na cozinha, a entrega, o pagamento) aparece em até 2 s a mais, sempre de um retrato só.
+- A parte do celular é a do pagador com o nome dele, como o caixa cobra: dois celulares com o mesmo nome, ou item lançado pelo
+  atendente com esse nome, ficam juntos, como na conta do caixa.
 
 ## 👉 Ficou para o responsável
 Nada.

@@ -22,6 +22,7 @@ import {
   abrirPedido,
   aplicarConvenio,
   aplicarDesconto,
+  cancelarItemEnviado,
   calcularConta,
   CLUBE_NA_MESA_EM_OUTRO_CELULAR,
   CLUBE_NA_MESA_NAO_MEMBRO,
@@ -1390,5 +1391,114 @@ describe('o "Mesa:" do celular é a conta do caixa (revisão do PR 678)', () => 
     const semPremio = await ver(x.codigo, a, g.fonte);
     expect(semPremio.naComanda).toEqual([]);
     expect(semPremio.meuTotalCentavos).toBe(conta.totalCentavos);
+  });
+});
+
+describe("o retrato do celular: foto só, versão e o seu total da conta do caixa (revisão do PR 683)", () => {
+  const guardado = () => {
+    let r: RetratoDaComanda | null = null;
+    let leituras = 0;
+    const fonte: ComandaDaMesa = async (d, pedidoId, fresco) => {
+      if (!r || fresco) {
+        r = await retratoDaComanda(d, pedidoId);
+        leituras++;
+      }
+      return r;
+    };
+    return { fonte, leituras: () => leituras };
+  };
+  const ver = (codigo: string, c: Celular, fonte: ComandaDaMesa) => verMesaPublica(loja, codigo, c.segredo, c.conta?.segredo ?? null, { comanda: fonte });
+  const qtdCancelada = async (pedidoId: number, itemId: number) =>
+    cancelarItemEnviado(app, socio, { pedidoId, pedidoItemId: itemId, quantidade: 1, materialServe: false, motivoTipo: "outro", motivo: "Cliente desistiu", chave: ch() });
+
+  it("foto só: um envio no meio das leituras não entra na conta do retrato (tudo do momento anterior)", async () => {
+    const x = await mesaAberta(MESAS[1]!, { servico: 0 });
+    const bia = await celular(x.codigo, "Bia");
+    await marcar(x.codigo, bia, prato);
+    const r = await retratoDaComanda(loja, x.pedidoId, { entreAsLeituras: () => enviar(x.pedidoId).then(() => undefined) });
+    expect(r.comanda.rodadas.every((rd) => rd.estado !== "enviada")).toBe(true);
+    expect(r.conta.totalCentavos).toBe(0);
+    expect(r.conta.naoEnviados).toBe(1);
+    // O retrato seguinte já é do momento depois do envio, e a versão mudou.
+    const depois = await retratoDaComanda(loja, x.pedidoId);
+    expect(depois.conta.totalCentavos).toBe((await calcularConta(app, x.pedidoId)).totalCentavos);
+    expect(depois.conta.totalCentavos).toBeGreaterThan(0);
+    expect(depois.versao).not.toBe(r.versao);
+  });
+
+  it("com o retrato guardado, desconto do caixa, cancelamento depois do envio, tirar um e lançar outro e mudar a quantidade aparecem na leitura seguinte", async () => {
+    const x = await mesaAberta(MESAS[2]!, { servico: 0 });
+    const ana = await celular(x.codigo, "Ana");
+    const g = guardado();
+    const confere = async () => {
+      const v = await ver(x.codigo, ana, g.fonte);
+      const conta = await calcularConta(app, x.pedidoId);
+      expect(v.totalDaMesaCentavos).toBe(conta.totalCentavos);
+      expect(v.meuTotalCentavos).toBe(conta.pagadores.find((p) => p.pagador === "Ana")?.totalCentavos ?? 0);
+      return v;
+    };
+    const p1 = await marcar(x.codigo, ana, prato, 2);
+    await marcar(x.codigo, ana, cafe);
+    await enviar(x.pedidoId);
+    await confere();
+    // Desconto do caixa.
+    await aplicarDesconto(app, caixa, { pedidoId: x.pedidoId, tipo: "porcento", porcento: 12, motivo: "Cliente da casa", autorizacao: sup, chave: ch() });
+    await confere();
+    // Cancelamento depois do envio (1 dos 2 pratos).
+    await qtdCancelada(x.pedidoId, p1.itemId);
+    await confere();
+    // Tirar um item da rodada aberta e lançar outro: a contagem não muda, o maior id muda.
+    const aberto = await lancarItem(app, atendente, { pedidoId: x.pedidoId, produtoId: suco, quantidade: 1 });
+    expect((await ver(x.codigo, ana, g.fonte)).naComanda.map((i) => i.nome)).toHaveLength(1);
+    await tirarItem(app, atendente, { pedidoId: x.pedidoId, itemId: aberto.itemId });
+    await lancarItem(app, atendente, { pedidoId: x.pedidoId, produtoId: cafe, quantidade: 1 });
+    const trocado = await ver(x.codigo, ana, g.fonte);
+    expect(trocado.naComanda).toHaveLength(1);
+    expect(trocado.naComanda[0]!.nome).not.toBe((await sql<{ nome: string }>`SELECT nome FROM produto WHERE id = ${suco}`.execute(db)).rows[0]!.nome);
+    // Mudar a quantidade de um item aberto (pelo celular, sem a memória da loja esquecer): a leitura seguinte já tem a nova.
+    const meu = await marcar(x.codigo, ana, suco);
+    expect((await ver(x.codigo, ana, g.fonte)).naComanda.find((i) => i.id === meu.itemId)).toMatchObject({ quantidade: 1 });
+    await mudarPelaMesa(loja, x.codigo, ana.segredo, { itemId: meu.itemId, quantidade: 3, de: 1 });
+    expect((await ver(x.codigo, ana, g.fonte)).naComanda.find((i) => i.id === meu.itemId)).toMatchObject({ quantidade: 3 });
+  });
+
+  it("Ana e Bia, sem divisão, com o desconto do caixa: o seu total de cada uma é a parte dela na conta, e as duas somam a conta", async () => {
+    const x = await mesaAberta(MESAS[3]!, { servico: 0 });
+    const m = await membro();
+    const ana = await celular(x.codigo, "Ana", m);
+    const bia = await celular(x.codigo, "Bia");
+    await marcar(x.codigo, ana, prato, 2); // 9100, 910 do Clube
+    await marcar(x.codigo, bia, cafe);
+    await enviar(x.pedidoId);
+    // 12% do caixa: maior que o do Clube, substitui.
+    await aplicarDesconto(app, caixa, { pedidoId: x.pedidoId, tipo: "porcento", porcento: 12, motivo: "Cliente da casa", autorizacao: sup, chave: ch() });
+    const conta = await calcularConta(app, x.pedidoId);
+    const parte = (nome: string) => conta.pagadores.find((p) => p.pagador === nome)!.totalCentavos;
+    const g = guardado();
+    const va = await ver(x.codigo, ana, g.fonte);
+    const vb = await ver(x.codigo, bia, g.fonte);
+    expect(va.meuTotalCentavos).toBe(parte("Ana"));
+    expect(vb.meuTotalCentavos).toBe(parte("Bia"));
+    expect(va.meuTotalCentavos + vb.meuTotalCentavos).toBe(conta.totalCentavos);
+    expect(va.totalDaMesaCentavos).toBe(conta.totalCentavos);
+  });
+
+  it("com serviço, sem e com divisão: o seu total entra do mesmo jeito (a parte da conta sem o serviço)", async () => {
+    const x = await mesaAberta(MESAS[4]!, { servico: 10 });
+    const ana = await celular(x.codigo, "Ana");
+    const bia = await celular(x.codigo, "Bia");
+    const pa = await marcar(x.codigo, ana, prato);
+    await marcar(x.codigo, bia, cafe);
+    await enviar(x.pedidoId);
+    const semServico = async (nome: string) => {
+      const p = (await calcularConta(app, x.pedidoId)).pagadores.find((y) => y.pagador === nome)!;
+      expect(p.servicoCentavos).toBeGreaterThan(0);
+      return p.totalCentavos - p.servicoCentavos;
+    };
+    const g = guardado();
+    expect((await ver(x.codigo, ana, g.fonte)).meuTotalCentavos).toBe(await semServico("Ana"));
+    await dividirConta(app, caixa, { pedidoId: x.pedidoId, regras: [{ itemId: pa.itemId, modo: "iguais", pagadores: ["Ana", "Bia"], pesos: null }], chave: ch() });
+    expect((await ver(x.codigo, ana, g.fonte)).meuTotalCentavos).toBe(await semServico("Ana"));
+    expect((await ver(x.codigo, bia, g.fonte)).meuTotalCentavos).toBe(await semServico("Bia"));
   });
 });

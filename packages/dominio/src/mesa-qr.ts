@@ -257,19 +257,35 @@ export type ComandaDaMesa = (db: Banco, pedidoId: number, fresco: boolean) => Pr
 
 /** A versão da comanda: o que muda os itens e os valores da página (enviar, lançar, tirar). Uma consulta pelos índices. */
 async function versaoDaComanda(db: Banco, pedidoId: number): Promise<string> {
+  // Tudo que muda os itens ou os valores da página (revisão do PR 683, item 2): rodadas enviadas; os itens que valem (quantos,
+  // a soma das quantidades e o maior id: tirar um e lançar outro, ou mudar a quantidade, também muda); o último cancelamento
+  // depois do envio, o último desconto do caixa, a última divisão e a taxa de serviço. Fica de fora só o que não muda valor
+  // (a etapa na cozinha, a entrega, o pagamento): esse aparece em até 2 s.
   const v = (
-    await sql<{ enviadas: number; itens: number }>`
-      SELECT (SELECT count(*) FROM pedido_rodada r WHERE r.pedido_id = ${pedidoId} AND r.estado = 'enviada')::int AS enviadas,
-        (SELECT count(*) FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} AND i.removido_em IS NULL)::int AS itens`.execute(db)
+    await sql<{ v: string }>`
+      SELECT concat_ws('/',
+        (SELECT count(*) FROM pedido_rodada r WHERE r.pedido_id = ${pedidoId} AND r.estado = 'enviada'),
+        (SELECT concat_ws('.', count(*), coalesce(sum(i.quantidade), 0), coalesce(max(i.id), 0))
+           FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} AND i.removido_em IS NULL),
+        (SELECT coalesce(max(c.id), 0) FROM pedido_item_cancelamento c JOIN pedido_item i ON i.id = c.pedido_item_id
+           JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId}),
+        (SELECT coalesce(max(d.id), 0) FROM pedido_desconto d WHERE d.pedido_id = ${pedidoId}),
+        (SELECT coalesce(max(d.id), 0) FROM pedido_divisao d WHERE d.pedido_id = ${pedidoId}),
+        (SELECT p.servico_porcento FROM pedido p WHERE p.id = ${pedidoId})) AS v`.execute(db)
   ).rows[0]!;
-  return `${v.enviadas}/${v.itens}`;
+  return v.v;
 }
 
-/** Lê o retrato da comanda numa foto só do banco (dentro de uma transação de quem chama, usa a dela). */
-export async function retratoDaComanda(db: Banco, pedidoId: number): Promise<RetratoDaComanda> {
+/**
+ * Lê o retrato da comanda numa foto só do banco, só leitura (REPEATABLE READ e READ ONLY, como o painel do caixa); dentro de
+ * uma transação de quem chama, usa a dela. `entreAsLeituras`: só nos testes, roda entre a comanda e a conta (um envio no
+ * meio não pode aparecer na conta e faltar na comanda).
+ */
+export async function retratoDaComanda(db: Banco, pedidoId: number, opcoes: { entreAsLeituras?: () => Promise<void> } = {}): Promise<RetratoDaComanda> {
   const ler = async (foto: Banco): Promise<RetratoDaComanda> => {
     const versao = await versaoDaComanda(foto, pedidoId);
     const comanda = await montarComanda(foto, null, pedidoId, { semAberta: true });
+    await opcoes.entreAsLeituras?.();
     const conta = await calcularConta(foto, pedidoId, { semPessoaDoConvenio: true });
     // Os mesmos prêmios que a conta usa (clube_resgate_item sem "resgate_desfeito"), também os da rodada aberta.
     const premios = (
@@ -283,7 +299,7 @@ export async function retratoDaComanda(db: Banco, pedidoId: number): Promise<Ret
     return { comanda, conta, premios, paraOutra, versao };
   };
   if (db.isTransaction) return ler(db);
-  return db.transaction().setIsolationLevel("repeatable read").execute(ler);
+  return db.transaction().setIsolationLevel("repeatable read").setAccessMode("read only").execute(ler);
 }
 
 /** A leitura leve (a cada 2 s): tudo da mesa menos o cardápio, que a página lê à parte, de tempos em tempos. */
@@ -398,15 +414,16 @@ async function estadoDaMesa(db: Banco, m: { qrId: number; unidadeId: number; mes
   // Meu total: o prêmio é coberto pelos pontos; o desconto do Clube do envio já sai (o da rodada aberta é só a prévia).
   const valorMeu = (i: { meu: boolean; premio?: boolean; totalCentavos: number | null; clubeCentavos?: number }) =>
     i.meu && !i.premio ? (i.totalCentavos ?? 0) - (i.clubeCentavos ?? 0) : 0;
-  let meuTotal = [...naComanda, ...naCozinha].reduce((t, i) => t + valorMeu(i), 0);
-  // Conta dividida (RC-20 §5b): o celular mostra a parte dele na divisão do que foi para a cozinha, mais o que ele marcou e
-  // ainda não foi; a parte e os itens vêm do mesmo retrato (revisão do PR 678, B1).
-  if (conta.divisao) {
-    const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).toLowerCase();
-    const minhaParte = conta.pagadores.find((x) => x.pagador.toLowerCase() === rotuloEu);
-    // Quem não está na divisão (o caixa usou outro nome) continua vendo os próprios itens.
-    if (minhaParte) meuTotal = minhaParte.totalCentavos + naComanda.reduce((t, i) => t + valorMeu(i), 0);
-  }
+  // Seu total (revisão do PR 683, item 3): o que já foi para a cozinha é a PARTE do celular na conta do caixa (a de quem pediu
+  // cada item, ou a da divisão gravada), com o desconto do caixa, o do Clube e os prêmios, como o caixa cobra; mais o que ele
+  // marcou e ainda não foi (a estimativa). O serviço fica fora nos dois casos, com e sem divisão (a página diz "sem o
+  // serviço"; o total da mesa diz "com N% de serviço"). Antes, sem divisão, a soma dos itens ignorava o desconto do caixa.
+  const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).toLowerCase();
+  const minhaParte = conta.pagadores.find((x) => x.pagador.toLowerCase() === rotuloEu);
+  // Sem parte na conta (nada enviado ainda, ou a divisão usou outro nome): os próprios itens, como antes.
+  const meuTotal = minhaParte
+    ? minhaParte.totalCentavos - minhaParte.servicoCentavos + naComanda.reduce((t, i) => t + valorMeu(i), 0)
+    : [...naComanda, ...naCozinha].reduce((t, i) => t + valorMeu(i), 0);
   // A prévia só nos itens do membro e nas unidades dele (o banco diz: B7 e BAIXO 3 da revisão do PR 419).
   const doMembro = new Map(
     (await sql<{ pedido_item_id: number; quantidade: number }>`SELECT pedido_item_id, quantidade FROM clube_mesa_previa(${segredo as string})`.execute(db)).rows.map((x) => [
