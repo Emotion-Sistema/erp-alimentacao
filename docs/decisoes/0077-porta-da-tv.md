@@ -231,3 +231,45 @@ só o `erp_totem` executa; a volta repõe a da 0162 letra por letra).
   da senha. **Caso raro, aceito:** a rodada nova com **todos** os itens da cozinha cancelados passa a contar como "sem
   produção" (pronta no envio), e a mesa pode voltar ao Pronto por até 5 minutos sem nada novo a levar. Sai sozinha nos 5
   minutos (ou com o "Entregue"), e não vale complicar a regra por isso (revisão do PR 677).
+
+## Adendo (28/12/2026): o papel da senha do balcão em 80 mm (plano da senha para todos, PR 9)
+Branch `feat/senha-impressa-balcao`, **sem migração**. Fecha o "QR do comprovante do balcão" que o PR 8 deixou para cá (D8:
+comprovante impresso pelo caixa).
+
+- **Onde fica o botão.** "Imprimir senha" aparece (1) no pedido de balcão ou retirada aberto no Novo pedido, depois do 1º envio
+  à cozinha (é quando a senha nasce, 0155), para o atendente e quem lança; (2) na conta do pedido no caixa (Receber), ao lado da
+  senha ("Senha 047"). O botão abre a página `/imprimir-senha?pedido=N` numa aba nova (sem casca; linha 72 da 0042) e a impressão
+  do navegador abre sozinha uma vez. Na tela ficam "Imprimir de novo" e "Fechar"; no papel, não.
+- **O que sai no papel:** "SUA SENHA", a senha bem grande, o tipo ("Comer aqui (balcão)" ou "Para levar (retirada)"), o dia e a
+  hora em que a senha nasceu (fuso da unidade), o QR do Acompanhe e a frase "Aponte a câmera e acompanhe a sua senha pelo
+  celular." Sem a chave do Acompanhe ou com o link vencido: sem QR, com "Acompanhe a sua senha na TV da loja.". **Nada** de nome,
+  itens, observação ou valores (D8), nem o link em texto.
+- **A regra (`packages/dominio/src/senha-impressa.ts`, `senhaParaImprimir`).** Quem pode é quem já vê a comanda (`pedidos.lancar`
+  ou `pedidos.ver_todos`, a mesma regra de `verPedido`): mesma unidade; pedido fechado só para quem vê todos (o caixa, o
+  supervisor). Mesa, delivery, outra unidade ou inexistente: "não encontrado". Sem senha ainda: "ainda não tem senha". Só lê: a
+  senha é a do pedido, o link é o de `linkDoAcompanhe` (um por pedido, sempre o mesmo). Grava só a linha da auditoria
+  (`pedido.senha_impressa`, com quem imprimiu e se saiu com QR; nunca o segredo) e, na 1ª vez, o sal do link. **Imprimir de novo
+  não gera nova senha, novo ticket de cozinha, nova rodada, evento da outbox nem baixa de estoque (RC-01)**: testado contra
+  PostgreSQL real, em sequência e 6 ao mesmo tempo (`packages/dominio/testes/senha-impressa.teste.ts`, com duas sabotagens que
+  ficaram vermelhas).
+- **A rota:** `GET /api/pedidos/senha?id=N` (na matriz da API), recusa vinda de outro site (ela grava a auditoria); devolve a
+  senha, o tipo, o dia, a hora e o QR já desenhado (SVG feito no servidor), nunca o segredo em texto. A conta do caixa
+  (`verConta`) passou a trazer a `senha` (só para o botão; não entra em conta nenhuma).
+- **O papel:** CSS `@page { size: 80mm 135mm; margin: 0 }` (o conteúdo mede uns 120 mm: folga de mais de 8 mm, conferida no teste de tela, também com a senha de 4 algarismos), folha de 72 mm (a área que as impressoras de 80 mm costumam
+  imprimir), preto no branco sempre (também no tema escuro), senha com 26 mm de altura (17 mm de 1000 em diante), QR de 40 mm.
+- **Limite honesto: testado só pela impressão do Chrome em PDF de 80 mm; a impressora térmica da loja precisa ser conferida
+  pelo responsável.** Nenhuma compatibilidade com impressora específica é afirmada.
+- **Passo a passo no Chrome (para o responsável conferir na impressora do caixa):** 1. toque "Imprimir senha"; 2. na janela de
+  impressão do Chrome, em "Destino", escolha a impressora do caixa; 3. em "Mais definições": "Tamanho do papel" no rolo de 80 mm
+  (o nome muda conforme a impressora), "Margens: Nenhuma", "Escala: Padrão" e **desmarque "Cabeçalhos e rodapés"**; 4. Imprimir.
+  O Chrome guarda essas escolhas para as próximas vezes.
+
+### Hipóteses (para o "ok" do responsável)
+- **H17** O tipo no papel segue o que a TV já mostra (H160 da 0066): o pedido "Balcão" sai como **"Comer aqui (balcão)"** e a
+  "Retirada" como **"Para levar (retirada)"**.
+- **H18** **Sem impressão automática por enquanto:** o papel sai quando a pessoa toca "Imprimir senha" (no pedido ou no caixa), e o
+  Chrome pede a confirmação da impressão. Imprimir sem perguntar exige ligar o Chrome do caixa num modo próprio (impressão
+  silenciosa), que depende do aparelho e da impressora da loja; fica para quando a impressora for definida (como no totem).
+- **H19** No papel vão o **dia e a hora em que a senha nasceu** (o 1º envio à cozinha), e não a hora da impressão: a reimpressão
+  sai igual à primeira.
+- **H20** Cada impressão fica na **auditoria** (quem e quando), para saber quem reimprimiu uma senha.

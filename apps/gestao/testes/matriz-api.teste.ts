@@ -97,6 +97,7 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/pedidos", acao: "pedidos.ver_proprios", ou: ["pedidos.ver_todos"], chamar: (c) => r.verPedidosAbertos(req("/api/pedidos", "GET", c)) },
   { metodo: "POST", caminho: "/api/pedidos", acao: "pedidos.lancar", chamar: (c) => r.abrirUmPedido(req("/api/pedidos", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/pedidos/comanda", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verComanda(req(`/api/pedidos/comanda?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "GET", caminho: "/api/pedidos/senha", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verSenhaParaImprimir(req(`/api/pedidos/senha?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "GET", caminho: "/api/pedidos/mesa", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verPedidoDaMesa(req("/api/pedidos/mesa?codigo=m1", "GET", c)) },
   { metodo: "GET", caminho: "/api/pedidos/mesas", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verMesasOcupadas(req("/api/pedidos/mesas", "GET", c)) },
   // E15: como receber, aviso ao atendente, Peguei e Entregue.

@@ -196,6 +196,8 @@ export type ContaNoCaixa = {
   naoEnviados: number;
   fechado: boolean;
   contaPedidaEm: string | null;
+  /** A senha do balcão ou da retirada ("047"), só na conta aberta pelo caixa (verConta), para o botão "Imprimir senha". */
+  senha?: string | null;
   /** Quem paga quanto (sem divisão gravada: cada item de quem o pediu; sem dono, da "Mesa"). */
   pagadores: ParteDoPagador[];
   /** A divisão gravada (nula: a de quem pediu cada item). */
