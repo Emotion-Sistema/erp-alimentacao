@@ -156,6 +156,8 @@ Pré-requisito: o destino contratado (decisão 0049, opções) e uma chave de ac
 - `bash infra/backup/ensaio/ligar-respostas.teste.sh`: as respostas coladas no `ligar.sh` (espaço, `\r`, `https://`), sem servidor.
 - Na sessão do Claude: `ERP_CA_EXTRA=/root/.ccr/ca-bundle.crt ERP_ENSAIO_ESPELHO=mirror.gcr.io/library/`.
 - Ensaiar de novo a cada 3 meses e depois de mudança grande (skill `ensaio-restauracao`).
+- Velocidade: os arquivos pequenos do banco vão agrupados ao destino e até 2 de cada vez (`compose.yml`; medido na
+  decisão 0049, "Backup lento"). Sem isso, cada arquivo era um envio pela internet e o 1º backup levou 22 min.
 
 ## Arquivos desta pasta
 | Arquivo | Para quê |

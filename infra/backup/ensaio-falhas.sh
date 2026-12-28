@@ -160,7 +160,8 @@ ERP_BACKUP_ENV="$TEMP/backup-chave-errada.env" restauracao_deve_falhar e22-falha
 titulo "Backup corrompido no destino"
 rotulo="$(script_no "$P" backup.sh situacao | grep -oE '[0-9]{8}-[0-9]{6}F(_[0-9]{8}-[0-9]{6}[DI])?' | tail -1)"
 alvo="$(no_destino "
-k = [x for x in todos('erp-ensaio/backup/erp/$rotulo/pg_data/base/') if not x.endswith('/')]
+# Os arquivos pequenos vão agrupados (bundle/N, compose.yml): o maior arquivo de dados do backup, fora a lista (manifest).
+k = [x for x in todos('erp-ensaio/backup/erp/$rotulo/') if not x.endswith('/') and '/backup.manifest' not in x and ('/bundle/' in x or '/pg_data/base/' in x)]
 k.sort(key=lambda x: c.head_object(Bucket=B, Key=x)['ContentLength'])
 x = k[-1]
 d = bytearray(c.get_object(Bucket=B, Key=x)['Body'].read())

@@ -246,3 +246,28 @@ apagado: a conferência de buracos roda no backup diário e na verificação; (5
 linha do tempo MAIS NOVA em cada pedaço: a linha antiga fica no destino com pedaços além do ponto da troca e taparia o
 buraco da nova (teste `ensaio/conferir-registro.teste.sh`); (6) um problema novo de backup (buraco) logo depois de outro
 (arquivo estragado) ficava calado por 6 h: agora cada problema tem a sua chave.
+
+## Backup lento (28/12/2026)
+O 1º backup completo da homologação (destino Backblaze B2, US East) levou **22 min para 58 MB**. No ensaio do CI, com o
+destino na mesma máquina, o mesmo backup leva **14 s**. A diferença não é tamanho nem compressão: é a **quantidade de
+envios**. Medido nesta sessão (banco com as 170 migrações e a semente, 31 MB; pgBackRest 2.50 do Ubuntu; destino S3 de
+mentira com um atraso fixo de 0,1 s por pedido, para fazer de conta a distância):
+| Backup completo | Pedidos ao destino | Tempo |
+|---|---|---|
+| Como estava (cada arquivo um envio, 1 de cada vez) | ~3.200 | 339 s |
+| Como estava, 4 ao mesmo tempo | ~3.200 | 90 s |
+| **Agrupado (`repo1-bundle`), 1 de cada vez** | **~45** | **7 s** |
+| Agrupado, 4 ao mesmo tempo | ~45 | 7 s |
+
+O banco tem ~3.100 arquivos, quase todos pequenos (cada tabela e índice tem os seus). 22 min ÷ ~3.100 envios ≈ 0,4 s por
+envio, o normal de um armazenamento pela internet: bate com a medida. A restauração tinha o mesmo problema (2.400
+downloads: 91 s com 4 ao mesmo tempo e 0,1 s de atraso; agrupada, 6 downloads e 2 s), e a restauração conta no RTO.
+**Correção:** `infra/backup/compose.yml` liga `PGBACKREST_REPO1_BUNDLE=y` e `PGBACKREST_PROCESS_MAX=2` no banco (no
+compose, não no `backup.env`, para valer também na homologação já ligada, sem mexer no arquivo dela). Vale para os backups
+novos; os antigos continuam legíveis. Conferido na sessão: diferencial agrupado em cima de um completo sem agrupar, e a
+restauração dele com os dados iguais aos do original; a verificação (`pgbackrest verify`) acusa um arquivo agrupado
+estragado ("checksum invalid"); restauração de backup agrupado. O `ensaio-falhas.sh` estraga agora o maior arquivo de
+dados do backup (agrupado ou não). Estimativa (não medida no B2): ~45 pedidos × 0,4 s + o envio de ~6 MB, menos de 1 min.
+👉 Conferir no próximo backup completo da homologação (domingo de madrugada; `erp backup situacao` ou o registro do
+`erp-backup@completo`) quanto tempo levou.
+
