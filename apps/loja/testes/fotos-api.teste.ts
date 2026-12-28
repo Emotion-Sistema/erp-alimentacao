@@ -223,8 +223,9 @@ describe("fotos no cardápio da loja online (ideia 27)", () => {
   it("dois produtos com o mesmo endereço no site: cada um recebe a própria foto, no cardápio e na rota (revisão do PR 394)", async () => {
     const slugs = (await sql<{ id: number; slug: string }>`SELECT id, slug FROM site_produto_publico WHERE id = ANY(${Object.values(colisao)}::integer[])`.execute(db)).rows;
     const slugDe = new Map(slugs.map((x) => [x.id, x.slug]));
-    // A colisão existe de verdade no site (senão o teste não prova nada).
-    expect(slugDe.get(colisao.xas)).toBe(slugDe.get(colisao.xas2));
+    // Até a migração 0172 os dois tinham o mesmo endereço no site; desde ela o mais novo ganhou "--2". A loja liga pelo id e
+    // não depende do endereço (a colisão de antes está provada em packages/banco/testes/migracao-0172.teste.ts).
+    expect(slugDe.get(colisao.xas2)).toBe(`${slugDe.get(colisao.xas)}--2`);
     const propria = new Map(
       (await sql<{ produto_id: number; v: string; conteudo: Buffer }>`
         SELECT produto_id, left(sha256, 16) AS v, conteudo FROM produto_foto WHERE ativa AND produto_id = ANY(${Object.values(colisao)}::integer[])`.execute(db)).rows.map((x) => [x.produto_id, x]),

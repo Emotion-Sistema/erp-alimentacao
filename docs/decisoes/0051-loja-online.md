@@ -133,8 +133,11 @@ Fatos:
    **Nunca pelo endereço do site (slug):** a primeira versão ligava a `vitrine_foto` pelo slug, que não é único ("Xås" e
    "Xas 2" viram os dois "xas-2"); um produto mostrava a foto do outro, com cache imutável (revisão do PR 394, achado
    médio). O teste de colisão (`fotos-api.teste.ts` e `migracao-0096.teste.ts`) falha com a ligação pelo slug. A leitura do
-   arquivo exige exatamente uma linha (nunca a primeira de várias). O site tem a mesma colisão em `vitrine_foto`
-   (pendência fora desta mudança).
+   arquivo exige exatamente uma linha (nunca a primeira de várias). O site tinha a mesma colisão em `vitrine_foto`;
+   corrigida na migração **0172** (28/12/2026): o endereço de cada produto e categoria continua o mesmo de antes, e só
+   quando dois dariam o mesmo o cadastro mais antigo fica com ele e o mais novo ganha `--2` (o `site_slug` nunca gera
+   `--`, então não bate com outro; o id nunca aparece). A leitura da foto no site também exige exatamente uma linha.
+   Testes: `migracao-0172.teste.ts` e `apps/site/testes/endereco-unico.teste.ts`.
    Hipótese: o "escondido só no site" do painel (CMS, decisão 0052) vale só para o site, como o nome diz; o produto
    escondido no site continua na loja, com a foto dele.
 2. **O cardápio** (`GET /api/loja/cardapio`) leva em cada produto `foto: { versao, largura, altura }` ou `null`. A versão são

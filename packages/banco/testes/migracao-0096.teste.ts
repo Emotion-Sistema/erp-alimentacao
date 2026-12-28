@@ -56,8 +56,10 @@ describe("migração 0096: a visão das fotos da loja; ida, volta e ida", () => 
 
     await ida();
     expect(await existe()).toBe(true);
+    // Os dois tinham o mesmo endereço no site até a 0172 (que a ida também aplica: o mais novo ganhou "--2"); a loja liga pelo
+    // id e não dependia disso (migracao-0172.teste.ts confere a colisão de antes).
     const enderecos = await q<{ slug: string }>("SELECT slug FROM site_produto_publico WHERE id = ANY($1) ORDER BY id", [[xasAcento, xas2]]);
-    expect(enderecos[0]!.slug).toBe(enderecos[1]!.slug);
+    expect(enderecos.map((e) => e.slug)).toEqual(["xas-m96-2", "xas-m96-2--2"]);
     // Só o necessário: nada de quem enviou, de quando, do id da foto ou do sha256 inteiro.
     expect(await colunas()).toEqual(["produto_id", "versao", "largura", "altura", "conteudo"]);
     expect(await linhas()).toEqual(esperado);
