@@ -15,6 +15,14 @@ services:
       dockerfile: Dockerfile
     env_file:
       - ${ERP_BACKUP_ENV:-/opt/erp/segredos/backup.env}
+    # Velocidade do backup (medido em 28/12/2026, decisão 0049, "Backup lento"): o banco tem ~3.100 arquivos, quase todos
+    # pequenos, e cada um virava um envio separado ao destino; pela internet cada envio leva uns 0,4 s, e o 1º backup
+    # completo da homologação levou 22 min para 58 MB. Agrupados (bundle), viram ~20 envios, e a restauração também baixa
+    # poucos arquivos. Até 2 envios ao mesmo tempo. Vale para todo backup novo; os antigos continuam legíveis como estão.
+    # Ficam aqui (e não no backup.env) para valer também nos servidores já ligados, sem ninguém mexer no arquivo deles.
+    environment:
+      PGBACKREST_REPO1_BUNDLE: "y"
+      PGBACKREST_PROCESS_MAX: ${ERP_BACKUP_PROCESSOS:-2}
     command:
       - postgres
       - -c
