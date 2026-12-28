@@ -213,9 +213,12 @@ só o `erp_totem` executa; a volta repõe a da 0162 letra por letra).
   enviadas (`pedido_rodada_enviada_em`, 0056), os pedidos com alguma rodada enviada nas **últimas 12 horas**, e lê o pedido e o
   `pedido_fim` só pela chave (menos de 1 ms com os mesmos dados). Consequência: a rodada que fica pronta mais de 12 horas
   depois de enviada não leva a mesa à TV (não acontece num dia de loja; a senha também só vale no dia).
-- **A ordem na publicação (L4).** Na ida, o banco (0162 e 0171) entra antes do app; na volta, o app sai antes do banco, e a
-  0171 e a 0162 voltam logo em seguida. O app de antes do PR 665 não convive com a 0162 (mostra um cartão "null" por mesa
-  pronta). Registrado na skill `publicar`.
+- **A ordem na publicação (L4).** Na ida, o banco (0162 e 0171) entra antes do app; na volta, o app sai antes do banco. O app
+  de antes do PR 665 não convive com a 0162 (mostra um cartão "null" por mesa pronta). Em produção, a volta do banco **não** é
+  pelo `pnpm banco:reverter` (ele recusa com `NODE_ENV=production` e desfaz sempre a última migração aplicada, levando junto
+  as que entraram entre a 0162 e a 0171): conserta-se para a frente com uma migração nova ou, se não der, a volta é manual e
+  só da função, pela skill `migracao-segura`. O `.down.sql` da 0171 (que repõe a da 0162) vale nos testes e na homologação.
+  Registrado na skill `publicar`.
 
 ### Hipóteses (para o "ok" do responsável)
 - **H15** **Rodada nova com a anterior pronta e não entregue:** a mesa **sai** da TV até a rodada nova ficar pronta, e volta
@@ -225,4 +228,6 @@ só o `erp_totem` executa; a volta repõe a da 0162 letra por letra).
   mesa é a mais nova entre o último toque da produção e o envio dessa rodada; assim a mesa volta ao Pronto por 5 minutos a cada
   rodada nova (H11), mesmo com a anterior pronta há mais de 5 minutos e não entregue. Antes, nesse caso, valia a hora do toque
   antigo e a mesa não voltava (com a anterior entregue, já voltava). As senhas não mudam: a senha sem toque continua com a hora
-  da senha.
+  da senha. **Caso raro, aceito:** a rodada nova com **todos** os itens da cozinha cancelados passa a contar como "sem
+  produção" (pronta no envio), e a mesa pode voltar ao Pronto por até 5 minutos sem nada novo a levar. Sai sozinha nos 5
+  minutos (ou com o "Entregue"), e não vale complicar a regra por isso (revisão do PR 677).
