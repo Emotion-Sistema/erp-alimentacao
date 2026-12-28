@@ -57,7 +57,8 @@ números reais (pico do almoço, pedidos por minuto, delivery da noite), troque 
 - **(b) Loja online:** cardápio, revisar, Pagar com Pix simulado (às vezes clique duplo), e três caminhos do pagamento:
   o botão do simulador; o aviso assinado do "banco" na rota pública da gestão (às vezes repetido 3 vezes, como provedor
   faz); e o aviso perdido, que só a conferência do worker (30 s) acha. O link de acompanhamento é lido a cada 5 s.
-- **(c) QR da mesa:** vários celulares na mesma mesa lendo a mesa a cada 2 s, marcando itens, pedindo para confirmar;
+- **(c) QR da mesa:** vários celulares na mesma mesa lendo a mesa a cada 2 s (como a página: o estado, `?cardapio=0`, e o
+  cardápio inteiro ao abrir e a cada 30 s), marcando itens, pedindo para confirmar;
   30% ligam o Clube (conta fictícia). O atendente envia, entrega e o caixa fecha (com o desconto do Clube na conta).
 - **(d) Site:** visitantes nas páginas principais, o formulário de orçamento (8 envios seguidos do mesmo endereço: o
   limite de 5 por minuto tem de barrar) e uma rajada de 330 páginas de um endereço só (o limite de 300 por minuto tem de

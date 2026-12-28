@@ -283,8 +283,15 @@ export async function qrDaMesa(ctx: Contexto): Promise<Contagem> {
     const codigo = e.qr[mesa.codigo]!;
     const a = equipe.atendentes[k % equipe.atendentes.length]!;
     await esperar(sorteio(0, 10_000));
-    // Grupos seguidos na mesma mesa até o fim da chegada.
+    // Grupos seguidos na mesma mesa até o fim da chegada. Entre o começo de um grupo e o do seguinte, pelo menos 30 s (a mesa
+    // é limpa e outro grupo senta; no máximo 2 grupos por minuto): sem isso, com a leitura rápida (G2 no 5x, 28/12/2026),
+    // três grupos de 12 entravam na mesma mesa no mesmo minuto e o limite de entradas por mesa (30 por minuto, decisão 0034)
+    // barrava, como deve.
+    let grupoEm = 0;
     while (Date.now() < fimDaChegada) {
+      await esperar(Math.max(0, grupoEm + 30_000 - Date.now()));
+      if (Date.now() >= fimDaChegada) break;
+      grupoEm = Date.now();
       const ab = await a.pedir<{ pedidoId: number }>("gestao POST /api/pedidos", "/api/pedidos", { corpo: { chave: chave("carga-abrir"), tipo: "mesa", mesa: mesa.codigo } });
       if (!ab.dados) return;
       const pedidoId = ab.dados.pedidoId;
@@ -303,10 +310,18 @@ export async function qrDaMesa(ctx: Contexto): Promise<Contagem> {
           if (l.status === 200) c.clubeLigado = (c.clubeLigado ?? 0) + 1;
         }
       }
-      // Cada página do celular lê a mesa a cada 2 s enquanto o grupo está na mesa.
-      const leituras = celulares.map((cel) =>
-        emLaco(() => fim, 2_000, () => cel.pedir("loja GET /api/mesa/[codigo]", `/api/mesa/${codigo}`), () => grupoAcabou),
-      );
+      // Cada página do celular lê a mesa a cada 2 s enquanto o grupo está na mesa: como a página, o estado (`?cardapio=0`)
+      // e o cardápio inteiro ao abrir e a cada 30 s (Portão 3, G2 no 5x).
+      const leituras = celulares.map((cel) => {
+        let cardapioEm = 0;
+        const ler = async () => {
+          if (Date.now() - cardapioEm < 30_000) return cel.pedir("loja GET /api/mesa/[codigo]", `/api/mesa/${codigo}?cardapio=0`);
+          const r = await cel.pedir("loja GET /api/mesa/[codigo] (com cardápio)", `/api/mesa/${codigo}`);
+          if (r.status === 200) cardapioEm = Date.now();
+          return r;
+        };
+        return emLaco(() => fim, 2_000, ler, () => grupoAcabou);
+      });
       try {
         for (let r = 0; r < 2 && Date.now() < fim; r++) {
           // Cada celular marca 1 ou 2 itens (com chave), e um deles pede para confirmar com o atendente.
