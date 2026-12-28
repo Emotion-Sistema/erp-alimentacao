@@ -26,6 +26,7 @@ import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
 import { calcularConta } from "./caixa-conta";
+import type { ContaNoCaixa } from "./caixa-comum";
 import { contaDaSessao } from "./cliente-conta";
 import {
   CLUBE_NA_MESA_DESLIGADO,
@@ -37,7 +38,6 @@ import {
   clubeDaSessaoDaMesa,
   FUNCIONARIO_EM_SERVICO,
   clubeNoCelular,
-  descontosDoClubeNaMesa,
   PARA_OUTRA_SO_ANTES,
   type ClubeNoCelular,
 } from "./clube-mesa";
@@ -231,11 +231,60 @@ export type MesaPublica = {
 export type CardapioDaMesa = (db: Banco, unidadeId: number) => Promise<ItemDoCardapio[]>;
 
 /**
- * De onde vem a comanda montada na leitura da mesa (Portão 3, G2 no 5x): ela é a MESMA para todos os celulares da comanda
- * (`montarComanda` sem ator; o que é de cada celular sai depois, nesta leitura), e custa ~20 consultas (rodadas, preços,
- * disponibilidade, produção, previsão). O servidor da loja passa a guardada por até 2 s, uma por comanda.
+ * O retrato da comanda que a página da mesa mostra: a comanda montada (`montarComanda` sem ator), a CONTA DO CAIXA
+ * (`calcularConta`: o total cobrado, com o Clube, os prêmios, o desconto do caixa, o serviço e a divisão) e o que falta de
+ * cada item (prêmio trocado, "para outra pessoa"), tudo lido numa foto só do banco (REPEATABLE READ). Os valores da página
+ * saem daqui, da mesma fonte do caixa, e nunca misturam momentos diferentes (revisão do PR 678: o "Mesa:" sem o Clube; a
+ * parte dividida somada a um item ainda "não foi"). É o MESMO para todos os celulares da comanda; o que é de cada celular
+ * (quem é, a prévia e o Clube dele) sai depois, na hora.
  */
-export type ComandaDaMesa = (db: Banco, pedidoId: number) => Promise<ComandaDoPedido>;
+export type RetratoDaComanda = {
+  comanda: ComandaDoPedido;
+  conta: ContaNoCaixa;
+  /** Os itens com prêmio do Clube trocado (vigente), enviados ou não. */
+  premios: number[];
+  /** Os itens marcados "É para outra pessoa". */
+  paraOutra: number[];
+  /** A versão do retrato (rodadas enviadas e itens que valem): a leitura confere e, se mudou, lê um retrato novo. */
+  versao: string;
+};
+
+/**
+ * De onde vem o retrato na leitura da mesa (Portão 3, G2 no 5x): o servidor da loja passa o guardado por até 2 s, um por
+ * comanda. `fresco`: lê agora (a versão do banco mudou: o atendente enviou, lançou ou tirou um item).
+ */
+export type ComandaDaMesa = (db: Banco, pedidoId: number, fresco: boolean) => Promise<RetratoDaComanda>;
+
+/** A versão da comanda: o que muda os itens e os valores da página (enviar, lançar, tirar). Uma consulta pelos índices. */
+async function versaoDaComanda(db: Banco, pedidoId: number): Promise<string> {
+  const v = (
+    await sql<{ enviadas: number; itens: number }>`
+      SELECT (SELECT count(*) FROM pedido_rodada r WHERE r.pedido_id = ${pedidoId} AND r.estado = 'enviada')::int AS enviadas,
+        (SELECT count(*) FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} AND i.removido_em IS NULL)::int AS itens`.execute(db)
+  ).rows[0]!;
+  return `${v.enviadas}/${v.itens}`;
+}
+
+/** Lê o retrato da comanda numa foto só do banco (dentro de uma transação de quem chama, usa a dela). */
+export async function retratoDaComanda(db: Banco, pedidoId: number): Promise<RetratoDaComanda> {
+  const ler = async (foto: Banco): Promise<RetratoDaComanda> => {
+    const versao = await versaoDaComanda(foto, pedidoId);
+    const comanda = await montarComanda(foto, null, pedidoId, { semAberta: true });
+    const conta = await calcularConta(foto, pedidoId, { semPessoaDoConvenio: true });
+    // Os mesmos prêmios que a conta usa (clube_resgate_item sem "resgate_desfeito"), também os da rodada aberta.
+    const premios = (
+      await sql<{ id: number }>`SELECT ri.pedido_item_id AS id FROM clube_resgate_item ri WHERE ri.pedido_id = ${pedidoId}
+        AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.pedido_item_id = ri.pedido_item_id AND x.tipo = 'resgate_desfeito')`.execute(foto)
+    ).rows.map((x) => x.id);
+    const itens = comanda.rodadas.flatMap((r) => r.itens.map((i) => i.id));
+    const paraOutra = itens.length
+      ? (await sql<{ id: number }>`SELECT pedido_item_id AS id FROM pedido_item_para_quem WHERE para = 'outra' AND pedido_item_id = ANY(${itens}::int[])`.execute(foto)).rows.map((x) => x.id)
+      : [];
+    return { comanda, conta, premios, paraOutra, versao };
+  };
+  if (db.isTransaction) return ler(db);
+  return db.transaction().setIsolationLevel("repeatable read").execute(ler);
+}
 
 /** A leitura leve (a cada 2 s): tudo da mesa menos o cardápio, que a página lê à parte, de tempos em tempos. */
 export type EstadoDaMesa = Omit<MesaPublica, "cardapio">;
@@ -285,30 +334,22 @@ async function estadoDaMesa(db: Banco, m: { qrId: number; unidadeId: number; mes
   if (await contaQuitada(db, pedidoId)) return { ...vazio, aberta: false, contaPaga: true };
   const s = await sessaoDoCelular(db, m.qrId, segredo);
   if (!s || s.pedidoId !== pedidoId) return vazio;
-  // Conta dividida (RC-20 §5b): a parte do celular vem da conta, lida agora. A comanda então é montada agora também, do mesmo
-  // retrato: com a guardada (até 2 s), o item que acabou de ir para a cozinha entrava na parte E no "ainda não foi", e o
-  // total saía dobrado (revisão do PR 678, B1). Uma consulta só quando não há divisão (o celular pergunta a cada 2 s).
-  const dividida = (await sql`SELECT 1 FROM pedido_divisao WHERE pedido_id = ${pedidoId} LIMIT 1`.execute(db)).rows.length > 0;
-  // A comanda só é lida depois de conferir que este celular está nela (a guardada também).
-  const c = comandaDe && !dividida ? await comandaDe(db, pedidoId) : await montarComanda(db, null, pedidoId, { semAberta: true });
+  // O retrato só é lido depois de conferir que este celular está na comanda (o guardado também). O guardado vale enquanto a
+  // versão da comanda não muda: o atendente enviou, lançou ou tirou um item, e a leitura lê um retrato novo na hora (a prévia
+  // do Clube, lida agora, não desencontra dos itens; antes a linha do desconto previsto sumia por até 2 s depois do envio).
+  const lerRetrato = comandaDe ?? ((d: Banco, id: number) => retratoDaComanda(d, id));
+  let retrato = await lerRetrato(db, pedidoId, false);
+  if (comandaDe && retrato.versao !== (await versaoDaComanda(db, pedidoId))) retrato = await lerRetrato(db, pedidoId, true);
+  const c = retrato.comanda;
+  const conta = retrato.conta;
   const eu = c.clientes.find((x) => x.sessaoId === s.id);
   const rotulo = (i: { sessaoId: number | null; origem: string }) =>
     i.sessaoId === s.id ? "Você" : i.sessaoId ? (c.clientes.find((x) => x.sessaoId === i.sessaoId)?.rotulo ?? "Outro cliente") : "Atendente";
   const aberta = c.rodadas.find((r) => r.estado !== "enviada");
-  // O Clube (parte 5e): os prêmios trocados e o "para outra pessoa" dos itens deste celular; o desconto do envio, por item.
-  const meusIds = c.rodadas.flatMap((r) => r.itens.filter((i) => i.sessaoId === s.id).map((i) => i.id));
-  const premios = new Set(
-    meusIds.length
-      ? (
-          await sql<{ id: number }>`SELECT ri.pedido_item_id AS id FROM clube_resgate_item ri WHERE ri.pedido_item_id = ANY(${meusIds}::int[])
-            AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.pedido_item_id = ri.pedido_item_id AND x.tipo = 'resgate_desfeito')`.execute(db)
-        ).rows.map((x) => x.id)
-      : [],
-  );
-  const paraOutra = new Set(
-    meusIds.length ? (await sql<{ id: number }>`SELECT pedido_item_id AS id FROM pedido_item_para_quem WHERE para = 'outra' AND pedido_item_id = ANY(${meusIds}::int[])`.execute(db)).rows.map((x) => x.id) : [],
-  );
-  const descontos = await descontosDoClubeNaMesa(db, pedidoId);
+  // O Clube (parte 5e): os prêmios trocados e o "para outra pessoa"; o desconto do envio, por item, é o da conta do caixa.
+  const premios = new Set(retrato.premios);
+  const paraOutra = new Set(retrato.paraOutra);
+  const descontos = new Map(conta.linhas.map((l) => [l.itemId, l.clubeDescontoCentavos ?? 0]));
   const naComanda = (aberta?.itens ?? []).map((i) => ({
     // O id só vai no item do próprio celular (é o único em que ele mexe).
     id: i.sessaoId === s.id ? i.id : null,
@@ -358,9 +399,9 @@ async function estadoDaMesa(db: Banco, m: { qrId: number; unidadeId: number; mes
   const valorMeu = (i: { meu: boolean; premio?: boolean; totalCentavos: number | null; clubeCentavos?: number }) =>
     i.meu && !i.premio ? (i.totalCentavos ?? 0) - (i.clubeCentavos ?? 0) : 0;
   let meuTotal = [...naComanda, ...naCozinha].reduce((t, i) => t + valorMeu(i), 0);
-  // Conta dividida: o celular mostra a parte dele na divisão do que foi para a cozinha, mais o que ele marcou e ainda não foi.
-  if (dividida) {
-    const conta = await calcularConta(db, pedidoId, { semPessoaDoConvenio: true });
+  // Conta dividida (RC-20 §5b): o celular mostra a parte dele na divisão do que foi para a cozinha, mais o que ele marcou e
+  // ainda não foi; a parte e os itens vêm do mesmo retrato (revisão do PR 678, B1).
+  if (conta.divisao) {
     const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).toLowerCase();
     const minhaParte = conta.pagadores.find((x) => x.pagador.toLowerCase() === rotuloEu);
     // Quem não está na divisão (o caixa usou outro nome) continua vendo os próprios itens.
@@ -395,7 +436,9 @@ async function estadoDaMesa(db: Banco, m: { qrId: number; unidadeId: number; mes
     naCozinha,
     previsoes,
     servicoPorcento: c.servicoPorcento,
-    totalDaMesaCentavos: c.contas.total,
+    // O total da conta do caixa (o que já foi para a cozinha, com o Clube, os prêmios, o desconto e o serviço): o total visto
+    // é o cobrado. O que ainda não foi não entra (o caixa também não cobra), e a página avisa.
+    totalDaMesaCentavos: conta.totalCentavos,
     meuTotalCentavos: meuTotal,
     clube,
   };

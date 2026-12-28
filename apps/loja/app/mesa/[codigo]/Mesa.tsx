@@ -440,8 +440,10 @@ export function Mesa({ codigo }: { codigo: string }) {
             </p>
           )}
           <p className="mq-total">
-            Seu total: <b data-testid="mq-meu-total">{textoDosCentavos(mesa.meuTotalCentavos)}</b> · Mesa: {textoDosCentavos(mesa.totalDaMesaCentavos)}
+            {/* "Mesa:" é a conta do caixa (o que já foi para a cozinha, com o Clube, os prêmios e o serviço): o total visto é o cobrado. */}
+            Seu total: <b data-testid="mq-meu-total">{textoDosCentavos(mesa.meuTotalCentavos)}</b> · Mesa: <span data-testid="mq-total-mesa">{textoDosCentavos(mesa.totalDaMesaCentavos)}</span>
             {mesa.servicoPorcento > 0 ? ` (com ${mesa.servicoPorcento}% de serviço)` : ""}
+            {mesa.naComanda.length > 0 ? " · na conta só o que já foi para a cozinha" : ""}
           </p>
           {travado ? (
             <p className="mq-aviso" role="status">

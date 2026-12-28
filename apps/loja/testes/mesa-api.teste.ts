@@ -22,7 +22,7 @@ import {
   entrarNaMesa as entrarNaMesaPeloDominio,
   ENTRADAS_POR_MINUTO_NA_COMANDA,
   lancarItem,
-  montarComanda,
+  retratoDaComanda,
   receberPagamento,
   SENHA_DE_TESTE,
   situacaoDoCaixa,
@@ -827,7 +827,7 @@ describe("leitura leve e comanda na memória (G2 no 5x)", () => {
     montagens = [];
     api.usarMontagemDaComanda((d, pedidoId) => {
       montagens.push(pedidoId);
-      return montarComanda(d, null, pedidoId, { semAberta: true });
+      return retratoDaComanda(d, pedidoId);
     });
   });
   afterEach(() => {
@@ -836,7 +836,7 @@ describe("leitura leve e comanda na memória (G2 no 5x)", () => {
   afterAll(() => {
     if (cacheAntes === undefined) delete process.env.LOJA_CACHE_SEGUNDOS;
     else process.env.LOJA_CACHE_SEGUNDOS = cacheAntes;
-    api.usarMontagemDaComanda((d, pedidoId) => montarComanda(d, null, pedidoId, { semAberta: true }));
+    api.usarMontagemDaComanda((d, pedidoId) => retratoDaComanda(d, pedidoId));
   });
 
   /** Mesa da loja do bloco com comanda aberta e `n` celulares dentro (o cookie de cada um). */
@@ -984,7 +984,9 @@ describe("leitura leve e comanda na memória (G2 no 5x)", () => {
     const tirado = (await verPedido(db, da(atendente), t.pedidoId)).clientes.find((c) => c.rotulo === "G2 0")!.sessaoId;
     await cuidarDoCelular(db, da(atendente), "removida", { pedidoId: t.pedidoId, sessaoId: tirado });
     expect(await ler(t.codigo, t.cookies[0])).toMatchObject({ aberta: true, ...vazio });
-    expect((await ler(t.codigo, t.cookies[1])).naComanda).toMatchObject([{ meu: false }]);
+    // O que o tirado marcou sai junto (o atendente tira o celular e os itens dele da rodada aberta): a versão da comanda
+    // mudou, e o outro celular já lê o retrato novo, sem o item.
+    expect(await ler(t.codigo, t.cookies[1])).toMatchObject({ eu: { rotulo: "G2 1" }, naComanda: [] });
 
     // Paga pelo caixa (RC-21): a mesa fecha para o celular.
     const p = await mesaCom("m8", 1);

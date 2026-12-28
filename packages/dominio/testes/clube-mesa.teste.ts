@@ -84,6 +84,10 @@ import {
   VERSAO_DO_ACEITE_DAS_ALERGIAS,
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
+  retratoDaComanda,
+  tirarItem,
+  type ComandaDaMesa,
+  type RetratoDaComanda,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, comNotaFiscal, complementoDeTeste, dadosPessoaisNaResposta, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
 
@@ -1286,5 +1290,105 @@ describe("a linha da troca só com a saída dos pontos na mesma transação (014
       expect(await saldo(m.contaId)).toBe(10);
       expect(await linhas(pedidoId)).toBe(1);
     }
+  });
+});
+
+/**
+ * O "Mesa:" da página do QR é a conta do caixa (revisão do PR 678): antes saía da soma dos preços cheios da comanda e não
+ * descontava o Clube (prato de R$ 45,50 com 10%: a página dizia R$ 45,50 e o caixa cobrava R$ 40,95). Agora a página mostra o
+ * `calcularConta` lido junto com a comanda, num retrato só; com o retrato guardado (como o servidor da loja), ele é lido de
+ * novo quando a versão da comanda muda (enviar, lançar, tirar), e os valores nunca misturam dois momentos.
+ */
+describe('o "Mesa:" do celular é a conta do caixa (revisão do PR 678)', () => {
+  /** Uma fonte guardada como a do servidor da loja (sem prazo: só lê de novo quando a leitura pede, `fresco`). */
+  const guardado = () => {
+    let r: RetratoDaComanda | null = null;
+    let leituras = 0;
+    const fonte: ComandaDaMesa = async (d, pedidoId, fresco) => {
+      if (!r || fresco) {
+        r = await retratoDaComanda(d, pedidoId);
+        leituras++;
+      }
+      return r;
+    };
+    return { fonte, leituras: () => leituras };
+  };
+  const ver = (codigo: string, c: Celular, fonte?: ComandaDaMesa) => verMesaPublica(loja, codigo, c.segredo, c.conta?.segredo ?? null, fonte ? { comanda: fonte } : {});
+
+  it("sem Clube e com serviço: o Mesa é o total da conta do caixa; o que ainda não foi para a cozinha não entra", async () => {
+    const x = await mesaAberta(MESAS[2]!, { servico: 10 });
+    const bia = await celular(x.codigo, "Bia");
+    await marcar(x.codigo, bia, prato);
+    await enviar(x.pedidoId);
+    await marcar(x.codigo, bia, suco);
+    const conta = await calcularConta(app, x.pedidoId);
+    expect(conta.servicoCentavos).toBeGreaterThan(0);
+    const v = await ver(x.codigo, bia);
+    expect(v.totalDaMesaCentavos).toBe(conta.totalCentavos);
+    expect(v.naComanda).toHaveLength(1);
+  });
+
+  it("com o Clube: o Mesa desconta o Clube como o caixa (R$ 45,50 com 10% = R$ 40,95), também com o retrato guardado, e a prévia não some depois do envio", async () => {
+    const x = await mesaAberta(MESAS[3]!, { servico: 0 });
+    const ana = await membro();
+    const a = await celular(x.codigo, "Ana", ana);
+    await marcar(x.codigo, a, prato);
+    const g = guardado();
+    const antes = await ver(x.codigo, a, g.fonte);
+    expect(antes.clube).toMatchObject({ situacao: "ligado", previstoCentavos: 455 });
+    expect(antes.meuTotalCentavos).toBe(4550);
+    // O atendente envia pela gestão (nada esquece o retrato guardado): a versão mudou, a leitura lê um retrato novo.
+    await enviar(x.pedidoId);
+    const conta = await calcularConta(app, x.pedidoId);
+    expect(conta.totalCentavos).toBe(4095);
+    const depois = await ver(x.codigo, a, g.fonte);
+    expect(g.leituras()).toBe(2);
+    expect(depois.totalDaMesaCentavos).toBe(conta.totalCentavos);
+    expect(depois.naCozinha).toMatchObject([{ meu: true, totalCentavos: 4550, clubeCentavos: 455 }]);
+    expect(depois.meuTotalCentavos).toBe(4095);
+    expect(depois.naComanda).toEqual([]);
+    expect(depois.clube).toMatchObject({ situacao: "ligado", previstoCentavos: 0 });
+    // Sem a fonte guardada (calcula na hora), o mesmo.
+    expect((await ver(x.codigo, a)).totalDaMesaCentavos).toBe(4095);
+  });
+
+  it("com a conta dividida: o Mesa é o total da conta e o meu total é a minha parte, do mesmo retrato", async () => {
+    const x = await mesaAberta(MESAS[4]!, { servico: 0 });
+    const ana = await membro();
+    const a = await celular(x.codigo, "Ana", ana);
+    const it = await marcar(x.codigo, a, prato);
+    await enviar(x.pedidoId);
+    await dividirConta(app, caixa, { pedidoId: x.pedidoId, regras: [{ itemId: it.itemId, modo: "iguais", pagadores: ["Ana", "Bia"], pesos: null }], chave: ch() });
+    const conta = await calcularConta(app, x.pedidoId);
+    const g = guardado();
+    const v = await ver(x.codigo, a, g.fonte);
+    expect(v.totalDaMesaCentavos).toBe(conta.totalCentavos);
+    expect(v.meuTotalCentavos).toBe(conta.pagadores.find((p) => p.pagador === "Ana")!.totalCentavos);
+  });
+
+  it("com prêmio: o Mesa é o da conta (o prêmio sai pelos pontos); o prêmio tirado pelo atendente nunca aparece com preço cheio, nem com o retrato guardado", async () => {
+    const x = await mesaAberta(MESAS[0]!, { servico: 0 });
+    const ana = await membro();
+    await darPontos(ana.contaId, 100);
+    const a = await celular(x.codigo, "Ana", ana);
+    await trocarPontosPelaMesa(loja, x.codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() });
+    await marcar(x.codigo, a, prato);
+    await enviar(x.pedidoId);
+    const conta = await calcularConta(app, x.pedidoId);
+    const g = guardado();
+    const v = await ver(x.codigo, a, g.fonte);
+    expect(v.totalDaMesaCentavos).toBe(conta.totalCentavos);
+    expect(v.naCozinha.filter((i) => i.premio)).toHaveLength(1);
+    expect(v.meuTotalCentavos).toBe(conta.totalCentavos);
+    // Outro prêmio na rodada aberta, lido no retrato guardado; o atendente tira o item: a leitura seguinte já não o mostra.
+    await trocarPontosPelaMesa(loja, x.codigo, a.segredo, ana.segredo, { premioId: premioSuco, pontosVistos: 40, chave: ch() });
+    const comPremio = await ver(x.codigo, a, g.fonte);
+    const premio = comPremio.naComanda.find((i) => i.premio)!;
+    expect(premio).toBeDefined();
+    expect(comPremio.meuTotalCentavos).toBe(conta.totalCentavos);
+    await tirarItem(app, atendente, { pedidoId: x.pedidoId, itemId: premio.id });
+    const semPremio = await ver(x.codigo, a, g.fonte);
+    expect(semPremio.naComanda).toEqual([]);
+    expect(semPremio.meuTotalCentavos).toBe(conta.totalCentavos);
   });
 });
