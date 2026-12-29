@@ -108,7 +108,7 @@ describe("permissões (RC-12, decisão 0041): caixa e gerente que não é sócio
   it("os sócios, o administrador, o financeiro e o programador lançam e veem", { timeout: 90_000 }, async () => {
     for (const a of [socio, await atorDoCargo(db, "dono"), adm, financeiro, programador]) {
       const c = await lancarContaAPagar(db, a, umaConta(nome("Conta de")));
-      expect(c.situacao).toBe("aberta");
+      expect(c.situacao).toBe("a_aprovar");
       expect(c.podeMudar).toBe(true);
       expect((await verContaAPagar(db, a, { id: c.id })).atual.descricao).toBe(c.atual.descricao);
     }
@@ -138,7 +138,7 @@ describe("lançar", () => {
     expect(c.anteriores).toEqual([]);
     const aud = (await sql<{ d: { operacao: string; valorCentavos: number } }>`SELECT detalhes AS d FROM auditoria WHERE alvo_tipo = 'fin_conta_pagar' AND alvo_id = ${String(c.id)}`.execute(db)).rows;
     expect(aud.map((l) => [l.d.operacao, l.d.valorCentavos])).toEqual([["lancar_conta_a_pagar", 30_001]]);
-    const lista = await listarContasAPagar(db, financeiro, { situacao: "aberta" });
+    const lista = await listarContasAPagar(db, financeiro, { situacao: "a_aprovar" });
     expect(lista.contas.find((x) => x.id === c.id)).toMatchObject({ valorCentavos: 30_001, parcelas: 3, primeiroVencimento: hoje, fornecedor: expect.stringContaining("energia") });
   });
 
@@ -264,7 +264,7 @@ describe("mudar e cancelar (nada se apaga)", () => {
     const pdf = Buffer.from("%PDF-1.4\n% fictício\n").toString("base64");
     expect((await erroDe(anexarNaContaAPagar(db, socio, { contaId: c.id, arquivo: pdf }))).message).toContain("cancelada");
     expect((await listarContasAPagar(db, socio, { situacao: "cancelada" })).contas.some((y) => y.id === c.id)).toBe(true);
-    expect((await listarContasAPagar(db, socio, { situacao: "aberta" })).contas.some((y) => y.id === c.id)).toBe(false);
+    expect((await listarContasAPagar(db, socio, { situacao: "a_aprovar" })).contas.some((y) => y.id === c.id)).toBe(false);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE alvo_tipo = 'fin_conta_pagar' AND alvo_id = ${String(c.id)} AND detalhes->>'operacao' = 'cancelar_conta_a_pagar'`.execute(db)).rows[0]!.n).toBe(1);
   });
 

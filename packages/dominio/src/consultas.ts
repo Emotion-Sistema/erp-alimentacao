@@ -163,6 +163,14 @@ export function ehDoFinanceiro(l: { alvoTipo: string | null }): boolean {
  * financeiro, também não vê). A recusa continua com o cargo e o motivo (quem tentou o quê). Uma regra só para as ações que
  * vierem (decisões 0011 e 0041).
  */
+/**
+ * Ações financeiras cujo registro quem tem `financeiro.ver` vê inteiro, mesmo sem a ação (revisão do PR 736, L5, decisão do
+ * coordenador): a aprovação da conta a pagar, porque quem aprovou, a versão e o valor já aparecem no detalhe da conta. As
+ * outras continuam pedindo a própria ação (a regra do motoboy). O gerente que não é sócio continua sem ver (não tem o
+ * financeiro).
+ */
+export const ACOES_FINANCEIRAS_A_QUEM_VE: readonly string[] = ["financeiro.contas_pagar_aprovar"];
+
 export function ehDeAcaoFinanceira(l: { acao: string; resultado?: string }): boolean {
   return l.resultado === "permitido" && (ACOES_FINANCEIRAS as readonly string[]).includes(l.acao);
 }
@@ -230,7 +238,8 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
   // vier) é dado do financeiro. Sem financeiro.ver (hoje, pela matriz, só o gerente que não é sócio), o registro continua (quem, o quê,
   // quando), sem os detalhes (valor, motivo, a frase com o valor, o nome e o banco da conta).
   const veFinanceiro = pode(quem.cargoAtivo, "financeiro.ver");
-  const veAcaoFinanceira = (acao: string) => veFinanceiro && pode(quem.cargoAtivo, acao as (typeof ACOES_FINANCEIRAS)[number]);
+  const veAcaoFinanceira = (acao: string) =>
+    veFinanceiro && (ACOES_FINANCEIRAS_A_QUEM_VE.includes(acao) || pode(quem.cargoAtivo, acao as (typeof ACOES_FINANCEIRAS)[number]));
   const veClube = veDinheiroDoClube(quem.cargoAtivo);
   const veTodasAsFinanceiras = ACOES_FINANCEIRAS.every((a) => veAcaoFinanceira(a));
   if (veConta && veFaturamento && veConvenio && veFinanceiro && veTodasAsFinanceiras && veClube) return linhas;

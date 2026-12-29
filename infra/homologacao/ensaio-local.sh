@@ -139,7 +139,7 @@ como_loja() { como_papel erp_loja ERP_SENHA_LOJA "$1"; }
 senha_do_papel_conferida erp_loja como_loja
 como_loja "SELECT count(*) FROM produto" >/dev/null || falha "a loja não lê o cardápio"
 como_loja "SELECT count(*) FROM loja_pedido" >/dev/null || falha "a loja não lê os pedidos online"
-for t in auditoria sessao caixa_sessao caixa_config fin_lancamento fin_conta fin_conta_saldo_inicial fin_categoria fin_conta_pagar fin_conta_pagar_versao fin_conta_pagar_parcela fin_conta_pagar_cancelamento fin_conta_pagar_anexo convenio_fatura_quitacao empresa_orcamento loja_estorno aparelho_conhecido aparelho_qr aparelho_portao; do
+for t in auditoria sessao caixa_sessao caixa_config fin_lancamento fin_conta fin_conta_saldo_inicial fin_categoria fin_conta_pagar fin_conta_pagar_versao fin_conta_pagar_parcela fin_conta_pagar_cancelamento fin_conta_pagar_anexo fin_conta_pagar_aprovacao convenio_fatura_quitacao empresa_orcamento loja_estorno aparelho_conhecido aparelho_qr aparelho_portao; do
   como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja conseguiu ler a tabela interna $t"
 done
 como_loja "SELECT totp_segredo FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o segundo fator"
