@@ -126,6 +126,20 @@ async function desfazerPronto(pedidoId: number) {
   expect(prontos.length).toBeGreaterThan(0);
   for (const ev of prontos) await desfazerToque(db, cozinha.token, { eventoId: ev.id });
 }
+/** O dia seguinte a uma data "AAAA-MM-DD". */
+const dataSeguinte = (dia: string) => new Date(Date.parse(`${dia}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+/**
+ * Só no teste: um fuso POSIX em que agora é meio-dia do dia seguinte a `dia` ("TBB-hh:mm:ss" é a leste do UTC; o PostgreSQL
+ * aceita até 167 h, como o fuso escolhido na hora de senha-do-balcao.teste.ts). Meio-dia: longe das duas meias-noites.
+ */
+async function fusoNoDiaSeguinte(dia: string): Promise<string> {
+  const k = Math.round(
+    Number((await sql<{ s: number }>`SELECT extract(epoch FROM ((${dia}::date + 1) + time '12:00') AT TIME ZONE 'UTC' - clock_timestamp())::float8 AS s`.execute(db)).rows[0]!.s),
+  );
+  expect(k).toBeGreaterThan(0);
+  const dois = (x: number) => String(x).padStart(2, "0");
+  return `TBB-${dois(Math.floor(k / 3600))}:${dois(Math.floor((k % 3600) / 60))}:${dois(k % 60)}`;
+}
 /** Liga o aviso de um aparelho novo pela loja (papel erp_loja). */
 async function ligar(segredo: string, a: AparelhoFalso = aparelhoFalso()) {
   push.conhecer(a);
@@ -363,23 +377,35 @@ describe("o envio pelo worker (uma vez só por senha pronta)", () => {
     expect(push.textosDe(y.aparelho)).toEqual([]);
     expect(await envios(b.pedidoId)).toEqual(["superado"]);
     expect((await inscricoes(b.pedidoId)).map((i) => [i.fim_motivo, i.limpa])).toEqual([["pedido_terminou", true]]);
-    // O link venceu (a senha é de ontem, no fuso da unidade): encerrada como "venceu" e esvaziada. Só neste pedido do teste.
+    // O link venceu (passou a meia-noite do dia da senha, no fuso da unidade): encerrada como "venceu" e esvaziada.
+    // A senha fica como o sistema a deu (hoje, na sequência do dia); quem anda é o relógio da loja: só no teste, a unidade vai
+    // para um fuso em que agora já é o dia seguinte ao da senha, e volta no fim. Antes o teste empurrava a senha para ontem por
+    // fora dos gatilhos, o que deixava um buraco na sequência de hoje e um número solto na de ontem, e o "sem buraco" da
+    // senha-do-balcao.teste.ts caía quando este arquivo rodava antes (PR do teste da sequência da senha, 29/12/2026).
     const c = await balcao();
     await ligar(c.segredo);
-    await db.transaction().execute(async (trx) => {
-      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-      await sql`UPDATE pedido_senha SET dia = dia - 1 WHERE pedido_id = ${c.pedidoId}`.execute(trx);
-    });
-    await volta();
-    expect((await inscricoes(c.pedidoId)).map((i) => [i.fim_motivo, i.limpa])).toEqual([["venceu", true]]);
-    // E o link vencido não liga mais nada (o mesmo "não achei").
-    expect((await erroDe(ligar(c.segredo))).codigo).toBe("nao_encontrado");
-    // A função do banco direto, no papel da loja, sem passar pelo domínio (revisão do PR 684, L4): recusa o link vencido.
-    const a2 = aparelhoFalso().inscricao;
-    expect(
-      (await sql<{ ref: string | null; resultado: string }>`SELECT ref, resultado FROM acompanhe_aviso_ligar(${resumoDoAcompanhe(c.segredo)}, ${a2.endpoint}, ${a2.keys.p256dh}, ${a2.keys.auth}, sha256(${a2.endpoint}::bytea))`.execute(loja)).rows,
-    ).toEqual([{ ref: null, resultado: "nao_encontrado" }]);
-    expect((await sql<{ ok: boolean }>`SELECT acompanhe_aviso_parar(${resumoDoAcompanhe(c.segredo)}, sha256(${a2.endpoint}::bytea)) AS ok`.execute(loja)).rows).toEqual([{ ok: false }]);
-    expect(await inscricoes(c.pedidoId)).toHaveLength(1);
+    const daSenha = (
+      await sql<{ unidade: number; fuso: string; dia: string }>`SELECT s.unidade_id AS unidade, u.fuso_horario AS fuso, to_char(s.dia, 'YYYY-MM-DD') AS dia
+        FROM pedido_senha s JOIN unidade u ON u.id = s.unidade_id WHERE s.pedido_id = ${c.pedidoId}`.execute(db)
+    ).rows[0]!;
+    await sql`UPDATE unidade SET fuso_horario = ${await fusoNoDiaSeguinte(daSenha.dia)} WHERE id = ${daSenha.unidade}`.execute(db);
+    try {
+      expect(
+        (await sql<{ d: string }>`SELECT to_char(now() AT TIME ZONE fuso_horario, 'YYYY-MM-DD HH24') AS d FROM unidade WHERE id = ${daSenha.unidade}`.execute(db)).rows[0]!.d,
+      ).toMatch(new RegExp(`^${dataSeguinte(daSenha.dia)} 1[12]$`));
+      await volta();
+      expect((await inscricoes(c.pedidoId)).map((i) => [i.fim_motivo, i.limpa])).toEqual([["venceu", true]]);
+      // E o link vencido não liga mais nada (o mesmo "não achei").
+      expect((await erroDe(ligar(c.segredo))).codigo).toBe("nao_encontrado");
+      // A função do banco direto, no papel da loja, sem passar pelo domínio (revisão do PR 684, L4): recusa o link vencido.
+      const a2 = aparelhoFalso().inscricao;
+      expect(
+        (await sql<{ ref: string | null; resultado: string }>`SELECT ref, resultado FROM acompanhe_aviso_ligar(${resumoDoAcompanhe(c.segredo)}, ${a2.endpoint}, ${a2.keys.p256dh}, ${a2.keys.auth}, sha256(${a2.endpoint}::bytea))`.execute(loja)).rows,
+      ).toEqual([{ ref: null, resultado: "nao_encontrado" }]);
+      expect((await sql<{ ok: boolean }>`SELECT acompanhe_aviso_parar(${resumoDoAcompanhe(c.segredo)}, sha256(${a2.endpoint}::bytea)) AS ok`.execute(loja)).rows).toEqual([{ ok: false }]);
+      expect(await inscricoes(c.pedidoId)).toHaveLength(1);
+    } finally {
+      await sql`UPDATE unidade SET fuso_horario = ${daSenha.fuso} WHERE id = ${daSenha.unidade}`.execute(db);
+    }
   });
 });

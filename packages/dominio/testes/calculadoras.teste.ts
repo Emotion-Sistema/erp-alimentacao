@@ -12,6 +12,7 @@ import {
   calculadorasDoCargo,
   converterNaCalculadora,
   exigirCalculadora,
+  exigirCalculadoraDoCatalogo,
   IDS_DAS_CALCULADORAS,
   opcoesDoConversor,
   podeVerCalculadora,
@@ -109,6 +110,16 @@ describe("quem vê cada calculadora, conferido no servidor (H1)", () => {
     expect((await exigirCalculadora(db, quem("gerente"), "desperdicio")).comValores).toBe(true);
   });
 
+  it("calculadora por área sem área nenhuma: recusa com a calculadora como alvo na auditoria (revisão do PR 702, N3)", async () => {
+    // Nenhum cargo de hoje chega aqui (quem abre as calculadoras por área cuida de uma área ou lê todas). Uma calculadora de
+    // teste, aberta pelo atendente (pedidos.lancar), sem área do estoque e sem custos.ver_estoque:
+    const e = await erroDe(exigirCalculadoraDoCatalogo(db, quem("atendente"), { id: "mercadoria", quemVe: { umaDe: ["pedidos.lancar"], porArea: true } }));
+    expect(e.codigo).toBe("sem_permissao");
+    expect(await ultimaRecusa(quem("atendente").usuarioId)).toMatchObject({ acao: "estoque.cozinha", alvo_tipo: "calculadora", alvo_id: "mercadoria" });
+    // Sem porArea, a mesma calculadora de teste abre, sem áreas.
+    expect((await exigirCalculadoraDoCatalogo(db, quem("atendente"), { id: "mercadoria", quemVe: { umaDe: ["pedidos.lancar"] } })).areas).toBeNull();
+  });
+
   it("sem sessão: entre com seu usuário", async () => {
     expect((await erroDe(exigirCalculadora(db, null, "conversor"))).codigo).toBe("nao_autenticado");
     expect((await erroDe(verCalculadorasDoCargo(db, null))).codigo).toBe("nao_autenticado");
@@ -177,6 +188,20 @@ describe("conversor de unidades e embalagens", () => {
       converterNaCalculadora(db, quem("cozinheira"), { quantidade: "1", de: "simulada", para: "un", simulada: { nome: "caixa", quantidade: "1.500", unidade: "un" } }),
     );
     expect(s.message).toContain("sem ponto de milhar");
+  });
+
+  it("passo intermediário menor que a última casa também sai \"menos de 0,0001\", nunca \"cerca de 0\" (revisão do PR 702, N4)", async () => {
+    // 1 pitada = 0,0001 g (simulada); 0,0001 pitada = 0,00000001 g: o passo em gramas e o resultado são "menos de".
+    const r = await converterNaCalculadora(db, quem("cozinheira"), {
+      quantidade: "0,0001",
+      de: "simulada",
+      para: "g",
+      simulada: { nome: "pitada", quantidade: "0,0001", unidade: "g" },
+    });
+    const textos = [r.valor, ...r.conta.map((p) => `${p.texto} ${p.valor}`)].join(" | ");
+    expect(textos).not.toMatch(/cerca de 0 /);
+    expect(r.conta.map((p) => p.valor)).toContain("menos de 0,0001 g");
+    expect(r.valor).toBe("menos de 0,0001 g");
   });
 
   it("10 kg de farinha = 0,4 saco de 25 kg", async () => {
