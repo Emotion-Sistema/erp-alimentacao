@@ -284,6 +284,11 @@ describe("mudar e cancelar (nada se apaga)", () => {
     expect((await erroDe(mudarContaAPagar(db, socio, { ...umaConta("Da loja B"), id: deFora, versao: 1, motivo: "Pegar" }))).codigo).toBe("nao_encontrado");
     expect((await erroDe(cancelarContaAPagar(db, socio, { id: deFora, motivo: "Pegar" }))).codigo).toBe("nao_encontrado");
     expect((await erroDe(anexarNaContaAPagar(db, socio, { contaId: deFora, arquivo: Buffer.from("%PDF-1.4\n").toString("base64") }))).codigo).toBe("nao_encontrado");
+    // O anexo da outra loja não se baixa daqui (L2).
+    const anexoDeFora = (
+      await sql<{ id: number }>`INSERT INTO fin_conta_pagar_anexo (conta_id, tipo, conteudo, sha256, por) VALUES (${deFora}, 'application/pdf', ${Buffer.from("%PDF-1.4 de fora")}, ${"f".repeat(64)}, ${socio.usuarioId}) RETURNING id`.execute(db)
+    ).rows[0]!.id;
+    expect((await erroDe(arquivoDoAnexoDaConta(db, socio, String(anexoDeFora)))).codigo).toBe("nao_encontrado");
   });
 });
 
@@ -292,9 +297,11 @@ describe("anexos (H5)", () => {
     const c = await lancarContaAPagar(db, financeiro, umaConta(nome("Com anexos")));
     const jpeg = (await sharp({ create: { width: 600, height: 900, channels: 3, background: "#e0e0e0" } }).jpeg().toBuffer()).toString("base64");
     const foto = await anexarNaContaAPagar(db, financeiro, { contaId: c.id, arquivo: jpeg, nome: "boleto.jpg" });
-    expect([foto.tipo, foto.nome, foto.repetido]).toEqual(["image/webp", "boleto.jpg", false]);
+    // O nome termina com a extensão do que foi guardado (L4): a foto refeita é WebP.
+    expect([foto.tipo, foto.nome, foto.repetido]).toEqual(["image/webp", "boleto.webp", false]);
     const pdfBytes = Buffer.from(`%PDF-1.4\n% boleto fictício ${sufixo}\n%%EOF\n`);
-    const pdf = await anexarNaContaAPagar(db, financeiro, { contaId: c.id, arquivo: pdfBytes.toString("base64"), nome: "nota.pdf" });
+    const pdf = await anexarNaContaAPagar(db, financeiro, { contaId: c.id, arquivo: pdfBytes.toString("base64"), nome: "nota.html" });
+    expect(pdf.nome).toBe("nota.pdf");
     expect([pdf.tipo, pdf.bytes]).toEqual(["application/pdf", pdfBytes.length]);
     expect((await anexarNaContaAPagar(db, socio, { contaId: c.id, arquivo: pdfBytes.toString("base64") })).repetido).toBe(true);
     const baixado = await arquivoDoAnexoDaConta(db, socio, String(pdf.id));
@@ -331,5 +338,109 @@ describe("auditoria (regra fin_ da 0079): sem financeiro.ver, os registros das c
       expect(vistos.length, cargo).toBe(2);
       for (const segredo of [descricao, "Motivo secreto", "98765432", "valorCentavos"]) expect(JSON.stringify(vistos), `${cargo}: ${segredo}`).not.toContain(segredo);
     }
+  });
+});
+
+describe("revisão do PR 727: mesmo envio com outros dados, mesmo boleto, item desativado, conta sem versão, texto quebrado", () => {
+  it("L5: a mesma chave com outros dados é recusada (409), ao lançar e ao mudar; com os mesmos dados devolve a conta", async () => {
+    const pedido = umaConta(nome("Chave igual"));
+    const a = await lancarContaAPagar(db, socio, pedido);
+    const outros = await erroDe(lancarContaAPagar(db, socio, { ...pedido, descricao: nome("Outra descrição") }));
+    expect([outros.codigo, outros.message]).toEqual(["conflito", "Este lançamento já foi gravado com outros dados. Abra a conta de novo."]);
+    expect((await lancarContaAPagar(db, socio, pedido)).id).toBe(a.id);
+    const mudanca = { ...umaConta(pedido.descricao, { parcelas: [{ vencimento: hoje, valorCentavos: 20_000 }] }), id: a.id, versao: 1, motivo: "Valor certo" };
+    await mudarContaAPagar(db, socio, mudanca);
+    expect((await erroDe(mudarContaAPagar(db, socio, { ...mudanca, parcelas: [{ vencimento: hoje, valorCentavos: 30_000 }] }))).message).toBe("Este lançamento já foi gravado com outros dados. Abra a conta de novo.");
+    expect((await erroDe(mudarContaAPagar(db, socio, { ...mudanca, motivo: "Outro motivo" }))).codigo).toBe("conflito");
+    expect((await mudarContaAPagar(db, socio, mudanca)).atual).toMatchObject({ versao: 2, valorCentavos: 20_000 });
+  });
+
+  it("L6: o mesmo boleto não entra em duas contas abertas nem duas vezes na mesma; conta cancelada libera; a própria conta mantém", async () => {
+    const vence = await somarDias(20);
+    const linha = linhaDeBanco(await fatorDe(vence), 33_333);
+    const comBoleto = (descricao: string) => umaConta(descricao, { parcelas: [{ vencimento: vence, valorCentavos: 33_333, linhaDigitavel: linha }] });
+    const a = await lancarContaAPagar(db, financeiro, comBoleto(nome("Boleto 1")));
+    const repetido = await erroDe(lancarContaAPagar(db, socio, comBoleto(nome("Boleto 2"))));
+    expect(repetido.message).toBe(`Este boleto já está lançado na conta ${a.id}. Confira antes de lançar de novo.`);
+    // A própria conta muda e mantém o boleto.
+    expect((await mudarContaAPagar(db, socio, { ...comBoleto(a.atual.descricao), id: a.id, versao: 1, motivo: "Descrição nova", descricao: nome("Boleto 1b") })).atual.versao).toBe(2);
+    // Duas parcelas com o mesmo boleto.
+    const duas = umaConta(nome("Duas iguais"), { parcelas: [{ vencimento: vence, valorCentavos: 33_333, linhaDigitavel: linha }, { vencimento: vence, valorCentavos: 33_333, linhaDigitavel: linha }] });
+    expect((await erroDe(lancarContaAPagar(db, socio, duas))).message).toContain("já está");
+    // Cancelada, libera o boleto.
+    await cancelarContaAPagar(db, socio, { id: a.id, motivo: "Lançada errada" });
+    expect((await lancarContaAPagar(db, socio, comBoleto(nome("Boleto 3")))).atual.parcelas[0]!.linhaDigitavel).toBe(linha);
+  });
+
+  it("L6: dois lançamentos do mesmo boleto ao mesmo tempo: só um entra (trava por loja e boleto)", { timeout: 60_000 }, async () => {
+    const vence = await somarDias(25);
+    const linha = linhaDeBanco(await fatorDe(vence), 44_444);
+    const comBoleto = () => umaConta(nome("Corrida do boleto"), { parcelas: [{ vencimento: vence, valorCentavos: 44_444, linhaDigitavel: linha }] });
+    const resultados = await db.connection().execute(async (segura) => {
+      await sql`BEGIN`.execute(segura);
+      await sql`SELECT id FROM fin_categoria WHERE id = ${energia} FOR UPDATE`.execute(segura);
+      const envios = [lancarContaAPagar(db, socio, comBoleto()), lancarContaAPagar(db, adm, comBoleto())].map((p) =>
+        p.then(
+          (c) => `ok ${c.id}`,
+          (e: Error) => e.message,
+        ),
+      );
+      for (let i = 0; i < 200; i++) {
+        await sql`SELECT pg_stat_clear_snapshot()`.execute(segura);
+        const esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`.execute(segura)).rows[0]!.n;
+        if (esperando >= 2) break;
+        if (i === 199) throw new Error(`só ${esperando} dos 2 lançamentos chegaram à espera`);
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      await sql`COMMIT`.execute(segura);
+      return Promise.all(envios);
+    });
+    expect(resultados.filter((x) => x.startsWith("ok "))).toHaveLength(1);
+    expect(resultados.filter((x) => x.includes("Este boleto já está lançado na conta"))).toHaveLength(1);
+  });
+
+  it("L9: mudar só o vencimento mantém a categoria e o fornecedor desativados depois; escolher um desativado novo é recusado", async () => {
+    const grupo = (await salvarCategoriaDoPlano(db, socio, { tipo: "despesa", nome: nome("Grupo L9") })).grupos.find((g) => g.nome.startsWith(`Grupo L9 ${sufixo}`))!;
+    const plano = await salvarCategoriaDoPlano(db, socio, { grupoId: grupo.id, nome: nome("Categoria L9") });
+    const cat = plano.grupos.find((g) => g.id === grupo.id)!.categorias[0]!;
+    const gerente = await atorDoCargo(db, "gerente");
+    const nomeDoFornecedor = nome("Fornecedor L9");
+    const forn = (await salvarFornecedor(db, gerente, { nome: nomeDoFornecedor })).id;
+    const c = await lancarContaAPagar(db, socio, umaConta(nome("Conta L9"), { categoriaId: cat.id, fornecedorId: forn }));
+    await salvarCategoriaDoPlano(db, socio, { id: cat.id, ativa: false });
+    await salvarFornecedor(db, gerente, { id: forn, nome: nomeDoFornecedor, ativo: false });
+    const adiada = await mudarContaAPagar(db, socio, { ...umaConta(c.atual.descricao, { categoriaId: cat.id, fornecedorId: forn, parcelas: [{ vencimento: await somarDias(40), valorCentavos: 15_090 }] }), id: c.id, versao: 1, motivo: "Adiado" });
+    expect(adiada.atual).toMatchObject({ versao: 2, categoriaId: cat.id, fornecedorId: forn });
+    // Outra conta não pode escolher os desativados.
+    expect((await erroDe(lancarContaAPagar(db, socio, umaConta(nome("Nova L9"), { categoriaId: cat.id })))).message).toContain("categoria ativa");
+    expect((await erroDe(lancarContaAPagar(db, socio, umaConta(nome("Nova L9b"), { fornecedorId: forn })))).message).toContain("Fornecedor desativado");
+  });
+
+  it("L7: a conta sem versão (só por fora das regras) não derruba a lista e não abre; o banco não deixa nascer assim", async () => {
+    await expect(
+      db.transaction().execute(async (trx) => {
+        await sql`INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES (${socio.unidadeId}, ${socio.usuarioId})`.execute(trx);
+      }),
+    ).rejects.toThrow(/nasce com a primeira versão/);
+    // Por fora das regras (gatilhos desligados nesta conexão, só no banco de teste): a lista continua.
+    const semVersao = await db.connection().execute(async (x) => {
+      await sql`SET session_replication_role = replica`.execute(x);
+      const id = (await sql<{ id: number }>`INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES (${socio.unidadeId}, ${socio.usuarioId}) RETURNING id`.execute(x)).rows[0]!.id;
+      await sql`SET session_replication_role = DEFAULT`.execute(x);
+      return id;
+    });
+    const lista = await listarContasAPagar(db, socio);
+    expect(lista.contas.some((c) => c.id === semVersao)).toBe(false);
+    expect(lista.contas.length).toBeGreaterThan(0);
+    expect((await erroDe(verContaAPagar(db, socio, { id: semVersao }))).codigo).toBe("nao_encontrado");
+  });
+
+  it("L10: caractere quebrado (meio emoji) na descrição, no motivo ou no nome do arquivo vira recusa clara, não erro interno", async () => {
+    expect((await erroDe(lancarContaAPagar(db, socio, umaConta("abc\ud800")))).message).toContain("caractere quebrado");
+    const c = await lancarContaAPagar(db, socio, umaConta(nome("Texto")));
+    expect((await erroDe(cancelarContaAPagar(db, socio, { id: c.id, motivo: "motivo \udc00" }))).message).toContain("caractere quebrado");
+    expect((await erroDe(anexarNaContaAPagar(db, socio, { contaId: c.id, arquivo: Buffer.from("%PDF-1.4\n").toString("base64"), nome: "nota\ud800.pdf" }))).message).toContain("caractere quebrado");
+    // O emoji inteiro passa.
+    expect((await lancarContaAPagar(db, socio, umaConta(nome("Com emoji 😀")))).atual.descricao).toContain("😀");
   });
 });

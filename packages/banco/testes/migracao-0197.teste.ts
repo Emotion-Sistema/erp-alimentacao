@@ -66,8 +66,10 @@ describe("migração 0197: contas a pagar", () => {
     // Gatilho adiado (o ensaio da homologação confere): o caminho de busca fixo, as temporárias por último.
     expect(
       await q(`SELECT p.proname, p.proconfig FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
-        WHERE t.tgdeferrable AND NOT t.tgisinternal AND t.tgrelid::regclass::text LIKE 'fin_conta_pagar%'`),
-    ).toEqual([{ proname: "fin_conta_pagar_versao_soma", proconfig: ["search_path=pg_catalog, public, pg_temp"] }]);
+        WHERE t.tgdeferrable AND NOT t.tgisinternal AND t.tgrelid::regclass::text LIKE 'fin_conta_pagar%' ORDER BY p.proname`),
+    ).toEqual(
+      ["fin_conta_pagar_parcela_soma", "fin_conta_pagar_tem_versao", "fin_conta_pagar_versao_soma"].map((proname) => ({ proname, proconfig: ["search_path=pg_catalog, public, pg_temp"] })),
+    );
     expect(await reverterUltima(URL, calado)).toBe("0197");
     expect(await tabelas()).toEqual([]);
     await ida();
@@ -127,6 +129,51 @@ describe("migração 0197: contas a pagar", () => {
         await expect(x.query("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES ($1, 'Isolamento', $2)", [outra.conta, b.pessoa])).rejects.toThrow(/READ COMMITTED/);
         await x.query("ROLLBACK");
       }
+      // L1 (revisão do PR 727): antecipar as conferências depois da primeira parcela não deixa acrescentar outra fora da soma.
+      await x.query("BEGIN");
+      const c3 = (await x.query<{ id: number }>("INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES ($1, $2) RETURNING id", [b.unidade, b.pessoa])).rows[0]!.id;
+      const v3 = (
+        await x.query<{ id: string }>(
+          "INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, chave, por) VALUES ($1, 1, $2, 'Soma M197', '2026-12-01', 1000, 1, $3, $4) RETURNING id",
+          [c3, b.energia, chave(), b.pessoa],
+        )
+      ).rows[0]!.id;
+      await x.query("INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) VALUES ($1, 1, '2026-12-20', 1000)", [v3]);
+      await x.query("SET CONSTRAINTS ALL IMMEDIATE");
+      const segunda = await x.query("INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) VALUES ($1, 2, '2026-12-21', 99999)", [v3]).then(
+        () => x.query("COMMIT").then(() => "gravou"),
+        (e: Error) => e.message,
+      );
+      expect(segunda).toMatch(/não batem/);
+      await x.query("ROLLBACK");
+      expect((await q("SELECT count(*)::int AS n FROM fin_conta_pagar_versao WHERE descricao = 'Soma M197'"))[0]).toEqual({ n: 0 });
+      // L7: a conta não nasce sem versão.
+      await x.query("BEGIN");
+      await x.query("INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES ($1, $2)", [b.unidade, b.pessoa]);
+      await expect(x.query("COMMIT")).rejects.toThrow(/nasce com a primeira versão/);
+      // L8: a gestão não escolhe o número nem a hora do registro.
+      await expect(x.query("INSERT INTO fin_conta_pagar (id, unidade_id, criado_por) OVERRIDING SYSTEM VALUE VALUES (999999, $1, $2)", [b.unidade, b.pessoa])).rejects.toThrow(/permission denied/);
+      await expect(x.query("INSERT INTO fin_conta_pagar (unidade_id, criado_por, criado_em) VALUES ($1, $2, now() - interval '1 year')", [b.unidade, b.pessoa])).rejects.toThrow(/permission denied/);
+      await expect(x.query("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por, em) VALUES ($1, 'Hora', $2, now())", [outra.conta, b.pessoa])).rejects.toThrow(/permission denied/);
+      await expect(x.query("INSERT INTO fin_conta_pagar_anexo (id, conta_id, tipo, conteudo, sha256, por) OVERRIDING SYSTEM VALUE VALUES (999999, $1, 'application/pdf', '%PDF-1', $2, $3)", [outra.conta, "b".repeat(64), b.pessoa])).rejects.toThrow(/permission denied/);
+      // L6: o mesmo boleto em outra conta aberta da loja, por SQL direto.
+      const boleto = "0".repeat(47);
+      const comBoleto = async () => {
+        await x.query("BEGIN");
+        const c = (await x.query<{ id: number }>("INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES ($1, $2) RETURNING id", [b.unidade, b.pessoa])).rows[0]!.id;
+        const v = (
+          await x.query<{ id: string }>(
+            "INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, chave, por) VALUES ($1, 1, $2, 'Boleto M197', '2026-12-01', 500, 1, $3, $4) RETURNING id",
+            [c, b.energia, chave(), b.pessoa],
+          )
+        ).rows[0]!.id;
+        await x.query("INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos, linha_digitavel) VALUES ($1, 1, '2026-12-20', 500, $2)", [v, boleto]);
+        await x.query("COMMIT");
+        return c;
+      };
+      const primeira = await comBoleto();
+      await expect(comBoleto()).rejects.toThrow(new RegExp(`lançado na conta ${primeira}`));
+      await x.query("ROLLBACK");
     });
     await expect(q("DELETE FROM fin_conta_pagar_parcela")).rejects.toThrow(/não pode ser alterado nem apagado/);
   });
@@ -139,8 +186,15 @@ describe("migração 0197: contas a pagar", () => {
         [t],
       );
       expect(p, t).toEqual({ ler: true, inserir: false, mudar: false, apagar: false });
-      const [g] = await q<{ inserir: boolean; apagar: boolean }>("SELECT has_table_privilege('erp_app', $1, 'INSERT') AS inserir, has_table_privilege('erp_app', $1, 'DELETE') AS apagar", [t]);
-      expect(g, t).toEqual({ inserir: true, apagar: false });
+      // A gestão grava por coluna (L8 da revisão do PR 727): sem o número (id) nem a hora do registro.
+      const [g] = await q<{ inserir: boolean; apagar: boolean; numero: boolean; hora: boolean }>(
+        `SELECT has_table_privilege('erp_app', $1, 'INSERT') AS inserir, has_table_privilege('erp_app', $1, 'DELETE') AS apagar,
+           EXISTS (SELECT 1 FROM information_schema.columns k WHERE k.table_name = $1 AND k.column_name = 'id' AND has_column_privilege('erp_app', $1, k.column_name, 'INSERT')) AS numero,
+           EXISTS (SELECT 1 FROM information_schema.columns k WHERE k.table_name = $1 AND k.column_name IN ('criado_em', 'em') AND has_column_privilege('erp_app', $1, k.column_name, 'INSERT')) AS hora`,
+        [t],
+      );
+      expect(g, t).toEqual({ inserir: false, apagar: false, numero: false, hora: false });
+      expect((await q<{ ok: boolean }>("SELECT has_any_column_privilege('erp_app', $1, 'INSERT') AS ok", [t]))[0]!.ok, t).toBe(true);
     }
     await comoPapel("erp_worker", async (x) => {
       expect((await x.query("SELECT 1 FROM fin_conta_pagar LIMIT 1")).rows).toHaveLength(1);
@@ -157,7 +211,14 @@ describe("migração 0197: contas a pagar", () => {
     const outra = await conectarComo("");
     try {
       await outra.query("BEGIN");
-      await outra.query("INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES ($1, $2)", [b.unidade, b.pessoa]);
+      const nova = (await outra.query<{ id: number }>("INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES ($1, $2) RETURNING id", [b.unidade, b.pessoa])).rows[0]!.id;
+      const v = (
+        await outra.query<{ id: string }>(
+          "INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, chave, por) VALUES ($1, 1, $2, 'Ao mesmo tempo M197', '2026-12-01', 100, 1, $3, $4) RETURNING id",
+          [nova, b.energia, chave(), b.pessoa],
+        )
+      ).rows[0]!.id;
+      await outra.query("INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) VALUES ($1, 1, '2026-12-20', 100)", [v]);
       const pid = (await outra.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
       const voltar = reverterUltima(URL, calado).then(
         (v) => `voltou ${v}`,

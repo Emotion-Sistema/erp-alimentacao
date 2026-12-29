@@ -98,6 +98,7 @@ CREATE TRIGGER fin_conta_pagar_anexo_sem_truncate BEFORE TRUNCATE ON fin_conta_p
 CREATE FUNCTION fin_conta_pagar_versao_regra() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   cat fin_categoria;
+  anterior fin_conta_pagar_versao;
 BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'A conta a pagar só muda em READ COMMITTED.' USING ERRCODE = 'check_violation';
@@ -109,11 +110,16 @@ BEGIN
   IF NEW.versao <> coalesce((SELECT max(versao) FROM fin_conta_pagar_versao WHERE conta_id = NEW.conta_id), 0) + 1 THEN
     RAISE EXCEPTION 'Versão da conta fora de ordem.' USING ERRCODE = 'check_violation';
   END IF;
+  -- A categoria e o fornecedor que já estavam na versão anterior continuam aceitos, mesmo desativados depois (mudar só o
+  -- vencimento não obriga a reclassificar); uma escolha NOVA tem de ser de item ativo.
+  SELECT * INTO anterior FROM fin_conta_pagar_versao WHERE conta_id = NEW.conta_id AND versao = NEW.versao - 1;
   SELECT * INTO cat FROM fin_categoria WHERE id = NEW.categoria_id;
-  IF cat.pai_id IS NULL OR NOT cat.ativa OR cat.tipo NOT IN ('custo', 'despesa', 'investimento') THEN
+  IF cat.pai_id IS NULL OR cat.tipo NOT IN ('custo', 'despesa', 'investimento')
+     OR (NOT cat.ativa AND NEW.categoria_id IS DISTINCT FROM anterior.categoria_id) THEN
     RAISE EXCEPTION 'Escolha uma categoria ativa de custo, despesa ou investimento (não um grupo).' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.fornecedor_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM fornecedor WHERE id = NEW.fornecedor_id AND ativo) THEN
+  IF NEW.fornecedor_id IS NOT NULL AND NEW.fornecedor_id IS DISTINCT FROM anterior.fornecedor_id
+     AND NOT EXISTS (SELECT 1 FROM fornecedor WHERE id = NEW.fornecedor_id AND ativo) THEN
     RAISE EXCEPTION 'Fornecedor desativado ou não encontrado.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
@@ -121,10 +127,35 @@ END $$;
 CREATE TRIGGER fin_conta_pagar_versao_regra BEFORE INSERT ON fin_conta_pagar_versao FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_versao_regra();
 
 -- A parcela só entra junto da sua versão (na mesma transação): ninguém acrescenta parcela numa versão já gravada.
+-- O mesmo boleto (a linha digitável) não entra duas vezes (hipótese do coordenador na revisão do PR 727, L6): nem em outra
+-- parcela desta versão, nem na versão que vale de outra conta da loja que não esteja cancelada. Uma trava por loja e boleto
+-- põe dois lançamentos do mesmo boleto em fila: o segundo vê o primeiro e é recusado.
 CREATE FUNCTION fin_conta_pagar_parcela_regra() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  v fin_conta_pagar_versao;
+  loja integer;
+  outra integer;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM fin_conta_pagar_versao WHERE id = NEW.versao_id AND xmin = pg_current_xact_id()::xid) THEN
+  SELECT * INTO v FROM fin_conta_pagar_versao WHERE id = NEW.versao_id AND xmin = pg_current_xact_id()::xid;
+  IF v.id IS NULL THEN
     RAISE EXCEPTION 'As parcelas entram junto da versão da conta.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.linha_digitavel IS NOT NULL THEN
+    SELECT unidade_id INTO loja FROM fin_conta_pagar WHERE id = v.conta_id;
+    PERFORM pg_advisory_xact_lock(hashtext('fin_conta_pagar_boleto:' || loja || ':' || NEW.linha_digitavel));
+    IF EXISTS (SELECT 1 FROM fin_conta_pagar_parcela WHERE versao_id = NEW.versao_id AND linha_digitavel = NEW.linha_digitavel) THEN
+      RAISE EXCEPTION 'Este boleto já está em outra parcela desta conta.' USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT c.id INTO outra
+    FROM fin_conta_pagar c
+    JOIN fin_conta_pagar_versao x ON x.conta_id = c.id AND x.versao = (SELECT max(y.versao) FROM fin_conta_pagar_versao y WHERE y.conta_id = c.id)
+    JOIN fin_conta_pagar_parcela p ON p.versao_id = x.id
+    WHERE c.unidade_id = loja AND c.id <> v.conta_id AND p.linha_digitavel = NEW.linha_digitavel
+      AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento k WHERE k.conta_id = c.id)
+    LIMIT 1;
+    IF outra IS NOT NULL THEN
+      RAISE EXCEPTION 'Este boleto já está lançado na conta %. Confira antes de lançar de novo.', outra USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
@@ -147,6 +178,35 @@ BEGIN
 END $$;
 CREATE CONSTRAINT TRIGGER fin_conta_pagar_versao_soma AFTER INSERT ON fin_conta_pagar_versao
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_versao_soma();
+-- A mesma conferência pela parcela (revisão do PR 727, L1): quem antecipa as conferências (SET CONSTRAINTS ALL IMMEDIATE)
+-- depois da primeira parcela não consegue acrescentar outra fora da soma.
+CREATE FUNCTION fin_conta_pagar_parcela_soma() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v public.fin_conta_pagar_versao;
+  n integer;
+  soma bigint;
+  maior integer;
+BEGIN
+  SELECT * INTO v FROM public.fin_conta_pagar_versao WHERE id = NEW.versao_id;
+  SELECT count(*), coalesce(sum(valor_centavos), 0), coalesce(max(numero), 0) INTO n, soma, maior
+  FROM public.fin_conta_pagar_parcela WHERE versao_id = NEW.versao_id;
+  IF n <> v.parcelas OR maior <> v.parcelas OR soma <> v.valor_centavos THEN
+    RAISE EXCEPTION 'As parcelas não batem com a conta (quantidade ou soma).' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER fin_conta_pagar_parcela_soma AFTER INSERT ON fin_conta_pagar_parcela
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_parcela_soma();
+-- A conta nunca fica sem versão (revisão do PR 727, L7): conferido no fim da transação que a criou.
+CREATE FUNCTION fin_conta_pagar_tem_versao() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.fin_conta_pagar_versao WHERE conta_id = NEW.id) THEN
+    RAISE EXCEPTION 'A conta a pagar nasce com a primeira versão.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER fin_conta_pagar_tem_versao AFTER INSERT ON fin_conta_pagar
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_tem_versao();
 -- Cancelar: a conta travada e com versão (a mudança e o cancelamento ao mesmo tempo entram um depois do outro).
 CREATE FUNCTION fin_conta_pagar_cancelamento_regra() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

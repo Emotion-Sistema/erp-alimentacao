@@ -15,3 +15,8 @@
 - Tela no PR 5 (manda a chave por envio).
 - CI (ensaio da homologação) apontou: a função do gatilho adiado (`fin_conta_pagar_versao_soma`) estava sem o caminho de busca
   fixo (regra da 2ª rodada da 0083 para gatilhos adiados). Corrigida na própria 0197, com teste na migração.
+- Revisão do PR 727 (aprovado com leves L1 a L11): soma também pela parcela (adiado), mesmo boleto recusado (trava por loja e
+  boleto), chave com outros dados recusada (409), item desativado mantido ao mudar, conta exige versão, extensão do anexo
+  pelo tipo, INSERT por coluna da gestão, caractere quebrado recusado, download testado pela rota, cancelamento na lista do
+  ensaio. Linhas públicas de arrecadação no teste do boleto. Nota do SAVEPOINT para os PRs 6 a 8.
+

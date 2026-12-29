@@ -158,9 +158,31 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - **D13.** Mudar a conta é mandar a conta inteira de novo (a tela manda o formulário todo); mudar depois de aprovada ou paga
   é regra dos PRs 3 e 4.
 
+### Revisão do PR 727 (aprovado com leves; decisões do coordenador)
+- **H-C1 (hipótese do coordenador, L6):** o mesmo boleto (a linha digitável) não entra numa parcela ainda aberta de outra conta
+  da loja que não esteja cancelada, nem duas vezes na mesma conta: "Este boleto já está lançado na conta X. Confira antes de
+  lançar de novo." O gatilho da parcela confere com uma trava por loja e boleto (dois lançamentos ao mesmo tempo: só um entra).
+  Hoje toda parcela está aberta; quando o pagamento existir (PR 4), "aberta" passa a ser "não paga".
+- **H-C2 (decisão do coordenador, L5):** a mesma chave de envio com outros dados é recusada (409): "Este lançamento já foi
+  gravado com outros dados. Abra a conta de novo." Vale para lançar e mudar. A tela troca a chave só depois de uma resposta 2xx
+  (regra do PR 711).
+- **L9:** mudar a conta aceita a categoria e o fornecedor que já estavam na versão anterior, mesmo desativados depois (adiar o
+  vencimento não obriga a reclassificar); uma escolha nova continua exigindo item ativo.
+- **L1 e L7:** a soma das parcelas é conferida também por um gatilho adiado na parcela (antecipar as conferências com
+  `SET CONSTRAINTS ALL IMMEDIATE` não deixa acrescentar parcela fora da soma); a conta não nasce sem versão (gatilho adiado na
+  conta); a lista e a tela da conta toleram uma conta sem versão (fica de fora).
+- **L4:** o nome do anexo termina sempre com a extensão do que foi guardado (`.pdf` ou `.webp`). **L8:** a gestão grava por
+  coluna, sem o número nem a hora do registro (fecha o `OVERRIDING SYSTEM VALUE`). **L10:** metade de caractere (meio emoji)
+  na descrição, no motivo ou no nome do arquivo vira recusa clara.
+- **Para os PRs 6 a 8 (compra recebida, despesas fixas, motoboys):** uma versão gravada dentro de um SAVEPOINT faz as
+  parcelas serem recusadas (a regra "parcela junto da versão" compara com a transação de agora, e o SAVEPOINT tem outra).
+  Grave a versão e as parcelas no mesmo nível, sem SAVEPOINT entre elas.
+- As duas linhas públicas de arrecadação conferidas na revisão (módulo 10, R$ 143,59; módulo 11, R$ 46.052,46) entraram no
+  teste do boleto.
+
 ### Pergunta ao responsável
 - Um boleto de banco e uma conta de consumo de verdade (pode ser antigo, já pago), para conferir a leitura. O boleto de banco
-  foi conferido com o exemplo público da documentação; a conta de consumo pelo módulo 11 só com linhas inventadas aqui.
+  foi conferido com o exemplo público da documentação; a conta de consumo, com duas linhas públicas (módulo 10 e 11).
 
 ### Evidência
 - `packages/dominio/testes/financeiro-contas-a-pagar.teste.ts` (PostgreSQL real): permissões cargo por cargo, com a recusa na

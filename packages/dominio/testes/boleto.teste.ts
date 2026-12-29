@@ -1,7 +1,7 @@
 /**
  * Linha digitável do boleto (E30 PR 2, H6; decisão 0079), sem banco. O exemplo de boleto de banco é o da documentação
- * pública (Banco do Brasil, valor R$ 1,00), conferido por fora do código; as outras linhas são montadas aqui, inventadas,
- * com os dígitos do padrão. Errar qualquer número tem de ser recusado.
+ * pública (Banco do Brasil, valor R$ 1,00), conferido por fora do código; as duas de arrecadação (módulo 10 e 11) são
+ * linhas públicas conferidas na revisão do PR 727; as outras são montadas aqui, inventadas, com os dígitos do padrão. Errar qualquer número tem de ser recusado.
  */
 import { describe, expect, it } from "vitest";
 import { lerLinhaDigitavel, modulo10, modulo11Arrecadacao, modulo11Banco, vencimentoDoFator } from "../src/boleto-comum";
@@ -72,6 +72,18 @@ describe("boleto: dígitos e leitura", () => {
     }
     // Tipo 7 e 9: o valor é de referência (não é o valor a pagar): fica sem leitura.
     expect(lerLinhaDigitavel(linhaDeArrecadacao("2", "7", 98_765, resto), HOJE)).toMatchObject({ valorCentavos: null });
+  });
+
+  it("arrecadação: as duas linhas públicas conferidas na revisão do PR 727 (módulo 10 e módulo 11)", () => {
+    const mod10 = "846700000017435900240209024050002435842210108119";
+    const mod11 = "858900004609524601791605607593050865831483000010";
+    expect(lerLinhaDigitavel(mod10, HOJE)).toEqual({ tipo: "arrecadacao", linha: mod10, valorCentavos: 14_359, vencimento: null });
+    expect(lerLinhaDigitavel(mod11, HOJE)).toEqual({ tipo: "arrecadacao", linha: mod11, valorCentavos: 4_605_246, vencimento: null });
+    for (const l of [mod10, mod11])
+      for (let i = 0; i < l.length; i++) {
+        const trocado = l.slice(0, i) + String((Number(l[i]) + 1) % 10) + l.slice(i + 1);
+        expect("erro" in lerLinhaDigitavel(trocado, HOJE), `${l.slice(0, 4)} posição ${i + 1}`).toBe(true);
+      }
   });
 
   it("formato: só números (pontos e espaços podem ficar); código de barras e tamanho errado têm aviso próprio", () => {

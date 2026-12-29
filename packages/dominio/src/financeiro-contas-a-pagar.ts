@@ -57,6 +57,9 @@ const LIMITES_DA_FOTO = {
 
 // ---------------------------------------------------------------- campos
 
+/** Sem metade de caractere (uma metade de emoji sozinha): o banco não aceita e daria erro interno. */
+const bemFormado = (v: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(v);
+
 const texto = (oQue: string, min: number, max: number) =>
   z
     .string({ error: `${oQue} inválido.` })
@@ -64,7 +67,9 @@ const texto = (oQue: string, min: number, max: number) =>
     .min(min, `${oQue}: pelo menos ${min} letras.`)
     .max(max, `${oQue}: no máximo ${max} letras.`)
     // eslint-disable-next-line no-control-regex
-    .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), `${oQue} com caractere inválido.`);
+    .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), `${oQue} com caractere inválido.`)
+    // Metade de um caractere (emoji cortado ao meio): o banco recusaria com erro interno; aqui vira recusa clara.
+    .refine(bemFormado, `${oQue} com caractere quebrado. Apague e digite de novo.`);
 const id = (oQue: string) => z.number({ error: `${oQue} inválido.` }).int(`${oQue} inválido.`).min(1, `${oQue} inválido.`).max(MAIOR_ID, `${oQue} inválido.`);
 const dataValida = (v: string) => {
   const d = new Date(`${v}T00:00:00Z`);
@@ -157,8 +162,13 @@ const resumoDosCampos = (c: Campos) => ({
   parcelas: c.parcelas.map((p) => ({ vencimento: p.vencimento, valorCentavos: p.valorCentavos, boleto: p.linhaDigitavel !== null })),
 });
 
-async function gravarVersao(trx: Banco, contaId: number, versao: number, c: Campos, motivoDaMudanca: string | null, chaveDoEnvio: string, por: number) {
+async function gravarVersao(trx: Banco, contaId: number, versao: number, c: Campos, motivoDaMudanca: string | null, chaveDoEnvio: string, por: number, unidadeId: number) {
   const total = c.parcelas.reduce((s, p) => s + p.valorCentavos, 0);
+  // O mesmo boleto não entra duas vezes (o gatilho da parcela confere, com uma trava por loja e boleto). As travas em ordem,
+  // antes das parcelas: dois lançamentos com os mesmos boletos em outra ordem não se travam um ao outro.
+  const linhas = [...new Set(c.parcelas.map((p) => p.linhaDigitavel).filter((l): l is string => l !== null))].sort();
+  if (linhas.length !== c.parcelas.filter((p) => p.linhaDigitavel !== null).length) throw new ErroDeRegra("dados_invalidos", "Este boleto já está em outra parcela desta conta.");
+  for (const l of linhas) await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_conta_pagar_boleto:${unidadeId}:${l}`}))`.execute(trx);
   const v = (
     await sql<{ id: string }>`
       INSERT INTO fin_conta_pagar_versao (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por)
@@ -170,14 +180,24 @@ async function gravarVersao(trx: Banco, contaId: number, versao: number, c: Camp
       VALUES (${v.id}, ${p.numero}, ${p.vencimento}::date, ${p.valorCentavos}, ${p.linhaDigitavel})`.execute(trx);
 }
 
-/** A conta que já tem este envio (a chave), ou null. */
-async function contaDoEnvio(trx: Banco, chaveDoEnvio: string): Promise<{ conta_id: number; unidade_id: number } | null> {
+/** A conta e a versão que já têm este envio (a chave), ou null. */
+async function contaDoEnvio(trx: Banco, chaveDoEnvio: string): Promise<{ conta_id: number; unidade_id: number; versao: number; motivo: string | null } | null> {
   return (
     (
-      await sql<{ conta_id: number; unidade_id: number }>`
-        SELECT v.conta_id, c.unidade_id FROM fin_conta_pagar_versao v JOIN fin_conta_pagar c ON c.id = v.conta_id WHERE v.chave = ${chaveDoEnvio}`.execute(trx)
+      await sql<{ conta_id: number; unidade_id: number; versao: number; motivo: string | null }>`
+        SELECT v.conta_id, c.unidade_id, v.versao, v.motivo FROM fin_conta_pagar_versao v JOIN fin_conta_pagar c ON c.id = v.conta_id WHERE v.chave = ${chaveDoEnvio}`.execute(trx)
     ).rows[0] ?? null
   );
+}
+
+/**
+ * O mesmo envio (a chave) só devolve o que já foi gravado se os dados forem os mesmos (revisão do PR 727, L5): a chave com
+ * outros dados é recusada (409), para a tela não achar que gravou o que não gravou.
+ */
+async function conferirMesmoEnvio(trx: Banco, ja: { conta_id: number; versao: number; motivo: string | null }, campos: Campos, motivoDaMudanca: string | null) {
+  const gravada = (await versoes(trx, [ja.conta_id])).find((v) => v.versao === ja.versao)!;
+  if (JSON.stringify(camposDaVersao(gravada)) !== JSON.stringify(campos) || ja.motivo !== motivoDaMudanca)
+    throw new ErroDeRegra("conflito", "Este lançamento já foi gravado com outros dados. Abra a conta de novo.");
 }
 const travarEnvio = (trx: Banco, chaveDoEnvio: string) => sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_conta_pagar_envio:${chaveDoEnvio}`}))`.execute(trx);
 
@@ -194,11 +214,12 @@ export async function lancarContaAPagar(db: Banco, ator: Ator | null, dados: unk
       await travarEnvio(trx, d.chave);
       const ja = await contaDoEnvio(trx, d.chave);
       if (ja) {
-        if (ja.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Este envio já foi usado em outra conta. Recarregue a tela.");
+        if (ja.unidade_id !== quem.unidadeId || ja.versao !== 1) throw new ErroDeRegra("conflito", "Este envio já foi usado em outra conta. Recarregue a tela.");
+        await conferirMesmoEnvio(trx, ja, campos, null);
         return ja.conta_id;
       }
       const c = (await sql<{ id: number }>`INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES (${quem.unidadeId}, ${quem.usuarioId}) RETURNING id`.execute(trx)).rows[0]!;
-      await gravarVersao(trx, c.id, 1, campos, null, d.chave, quem.usuarioId);
+      await gravarVersao(trx, c.id, 1, campos, null, d.chave, quem.usuarioId, quem.unidadeId);
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "financeiro.gerenciar", resultado: "permitido", alvoTipo: ALVO, alvoId: c.id, detalhes: { operacao: "lancar_conta_a_pagar", versao: 1, ...resumoDosCampos(campos) }, ip: quem.ip });
       return c.id;
     });
@@ -222,6 +243,7 @@ export async function mudarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
       const ja = await contaDoEnvio(trx, d.chave);
       if (ja) {
         if (ja.conta_id !== d.id || ja.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Este envio já foi usado em outra conta. Recarregue a tela.");
+        await conferirMesmoEnvio(trx, ja, campos, d.motivo);
         return;
       }
       const conta = (await sql<{ id: number }>`SELECT id FROM fin_conta_pagar WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
@@ -232,7 +254,7 @@ export async function mudarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
       if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você editava. Abra de novo para ver a versão atual.");
       const antes = camposDaVersao(atual);
       if (JSON.stringify(antes) === JSON.stringify(campos)) return;
-      await gravarVersao(trx, d.id, atual.versao + 1, campos, d.motivo, d.chave, quem.usuarioId);
+      await gravarVersao(trx, d.id, atual.versao + 1, campos, d.motivo, d.chave, quem.usuarioId, quem.unidadeId);
       await auditar(trx, {
         usuarioId: quem.usuarioId,
         acao: "financeiro.gerenciar",
@@ -363,13 +385,15 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, pode
       SELECT a.id, a.tipo, a.nome, octet_length(a.conteudo) AS bytes, u.nome AS por, to_char(a.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em
       FROM fin_conta_pagar_anexo a JOIN usuario u ON u.id = a.por WHERE a.conta_id = ${contaId} ORDER BY a.id`.execute(db)
   ).rows;
+  // Conta sem versão (o banco não deixa nascer assim; revisão do PR 727, L7): como se não existisse.
+  if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
   const tirar = ({ contaId: _c, ...v }: VersaoDaContaAPagar & { contaId: number }): VersaoDaContaAPagar => v;
   const cancelada = conta.motivo !== null;
   return {
     id: conta.id,
     situacao: cancelada ? "cancelada" : "aberta",
     origem: "manual",
-    atual: tirar(atual!),
+    atual: tirar(atual),
     anteriores: anteriores.map(tirar),
     anexos,
     cancelamento: cancelada ? { motivo: conta.motivo!, por: conta.cancelou!, em: conta.cancelado_em! } : null,
@@ -417,10 +441,12 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
   ))
     if (!atuais.has(v.contaId)) atuais.set(v.contaId, v);
   return {
-    contas: contas.map((c) => {
-      const v = atuais.get(c.id)!;
+    // Conta sem versão ou sem parcela (o banco não deixa nascer assim; revisão do PR 727, L7): fica fora da lista, sem quebrá-la.
+    contas: contas.flatMap((c) => {
+      const v = atuais.get(c.id);
+      if (!v || v.parcelas.length === 0) return [];
       const situacao: SituacaoDaContaAPagar = c.cancelada ? "cancelada" : "aberta";
-      return {
+      return [{
         id: c.id,
         situacao,
         versao: v.versao,
@@ -432,7 +458,7 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
         parcelas: v.parcelas.length,
         primeiroVencimento: v.parcelas[0]!.vencimento,
         anexos: c.anexos,
-      };
+      }];
     }),
     podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar"),
   };
@@ -451,6 +477,7 @@ const esquemaAnexo = z
       .max(L.nomeDoArquivoMaximo, "Nome do arquivo comprido demais.")
       // eslint-disable-next-line no-control-regex
       .refine((v) => !/[\u0000-\u001f\u007f/\\]/.test(v), "Nome do arquivo inválido.")
+      .refine(bemFormado, "Nome do arquivo com caractere quebrado. Mude o nome do arquivo e envie de novo.")
       .nullable()
       .optional(),
   })
@@ -483,6 +510,10 @@ export async function anexarNaContaAPagar(db: Banco, ator: Ator | null, dados: u
     gravar = { tipo: "image/webp", conteudo: foto.conteudo, largura: foto.largura, altura: foto.altura };
   } else throw new ErroDeRegra("dados_invalidos", "Envie uma foto (JPEG, PNG ou WebP) ou um PDF.");
   const sha256 = createHash("sha256").update(gravar.conteudo).digest("hex");
+  // O nome termina sempre com a extensão do que foi guardado (revisão do PR 727, L4): "nota.html" com PDF vira "nota.pdf";
+  // "boleto.jpg" refeito vira "boleto.webp". Quem baixa nunca recebe um nome que finge outro tipo.
+  const extensao = gravar.tipo === "application/pdf" ? ".pdf" : ".webp";
+  const nomeGravado = d.nome ? `${(d.nome.replace(/\.[^.]*$/, "").trim() || "anexo").slice(0, L.nomeDoArquivoMaximo - extensao.length)}${extensao}` : null;
   try {
     return await db.transaction().execute(async (trx) => {
       const conta = (await sql<{ id: number }>`SELECT id FROM fin_conta_pagar WHERE id = ${d.contaId} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
@@ -493,7 +524,7 @@ export async function anexarNaContaAPagar(db: Banco, ator: Ator | null, dados: u
         anexoId = (
           await sql<{ id: number }>`
             INSERT INTO fin_conta_pagar_anexo (conta_id, tipo, conteudo, largura, altura, sha256, nome, por)
-            VALUES (${d.contaId}, ${gravar.tipo}, ${gravar.conteudo}, ${gravar.largura}, ${gravar.altura}, ${sha256}, ${d.nome ?? null}, ${quem.usuarioId}) RETURNING id`.execute(trx)
+            VALUES (${d.contaId}, ${gravar.tipo}, ${gravar.conteudo}, ${gravar.largura}, ${gravar.altura}, ${sha256}, ${nomeGravado}, ${quem.usuarioId}) RETURNING id`.execute(trx)
         ).rows[0]!.id;
         await auditar(trx, {
           usuarioId: quem.usuarioId,
@@ -501,7 +532,7 @@ export async function anexarNaContaAPagar(db: Banco, ator: Ator | null, dados: u
           resultado: "permitido",
           alvoTipo: ALVO_DO_ANEXO,
           alvoId: anexoId,
-          detalhes: { operacao: "anexar_na_conta_a_pagar", contaId: d.contaId, tipo: gravar.tipo, bytes: gravar.conteudo.length, nome: d.nome ?? null },
+          detalhes: { operacao: "anexar_na_conta_a_pagar", contaId: d.contaId, tipo: gravar.tipo, bytes: gravar.conteudo.length, nome: nomeGravado },
           ip: quem.ip,
         });
       }
