@@ -306,16 +306,17 @@ export function conferenciaDoWorker(worker: Banco, provedores: { pix?: ProvedorD
 
 /**
  * Uma conexão no papel do totem de autoatendimento (`erp_totem`, decisão 0066, migração 0118), com as MESMAS permissões
- * que a implantação aplica (permissoesDoTotem), como `bancoDaLoja`.
+ * que a implantação aplica (permissoesDoTotem), como `bancoDaLoja`. Com `url`, no banco dessa url (o banco só do teste de
+ * `abrirBancoSoDoTeste`, com `db` sendo ele mesmo); sem, no banco de teste da suíte.
  */
-export async function bancoDoTotem(db: Banco): Promise<Banco> {
+export async function bancoDoTotem(db: Banco, url = urlDoBancoDeTeste()): Promise<Banco> {
   const { permissoesDoTotem } = await import("../../banco/src/papeis-regras");
   await sql`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN CREATE ROLE erp_totem NOLOGIN; END IF;
     END $$`.execute(db);
   await sql`GRANT erp_totem TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
   await sql.raw(permissoesDoTotem()).execute(db);
-  const u = new URL(urlDoBancoDeTeste());
+  const u = new URL(url);
   u.searchParams.set("options", "-c role=erp_totem -c plan_cache_mode=force_generic_plan");
   return criarBanco(u.href, 5);
 }
