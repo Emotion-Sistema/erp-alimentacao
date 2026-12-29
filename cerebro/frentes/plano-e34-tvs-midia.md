@@ -1,6 +1,8 @@
 # Plano da E34: TVs e mídia
 
 - Data: 29/12/2026. Situação: **proposta; nada é construído antes do "ok" do responsável.**
+- 29/12/2026: o responsável respondeu as perguntas 2 e 7 (seção "Respostas do responsável (29/12)", antes da seção 4). A
+  pergunta 1 continua aberta.
 - Pedido: `docs/03-roteiro-de-fases.md` (E34: "piloto em duas telas"). Requisito: RC-02 (central de mídia e TVs) e RC-04
   (equipamentos: "tela e player dedicado por tela, 2 no piloto"; fixos em rede cabeada sempre que possível).
 - Decisões que valem aqui: **0077** (a porta da TV de retirada: pareamento, cookie e limite), **0066** (totem e o app que
@@ -89,10 +91,19 @@
   pessoa da equipe pede a autorização de imagem dela (0055); retirada a autorização, o arquivo sai das TVs na próxima
   conversa. **Recomendo:** assim.
 - **H9 Nada se apaga:** arquivo tirado fica inativo; versão antiga fica no histórico (RC-17).
-- **H10 Sem som por padrão:** os vídeos passam sem som, a não ser que o grupo seja marcado "com som". **Recomendo:** assim
-  (para não brigar com o "plim" da TV de senhas e com o salão).
+- **H10 Sem som: (ajustada pela resposta "SEM som")** os vídeos passam sem som. A opção de marcar um grupo "com som" sai
+  da E34.
+
+## Respostas do responsável (29/12)
+- **Onde ficam as TVs:** no **salão**, onde há mais mesas. São **3 TVs no total: 1 de senhas e 2 de mídia**. A principal e
+  maior mostra as **senhas** (é a TV de retirada da decisão 0077, que já existe). As outras duas (as do piloto de mídia)
+  podem ficar **em pé ou deitadas** (a orientação de cada arquivo da biblioteca, item 1 da seção 1, atende os dois casos).
+- **Vídeos:** **SEM som**. H10 ajustada.
+- **Qual aparelho vai em cada TV:** ele perguntou "Como assim?". A pergunta 1 **continua aberta**; o coordenador vai
+  explicar as opções a ele.
 
 ## 4. Perguntas
+(2 e 7 respondidas em 29/12; ver acima. A 1 continua aberta.)
 **Para o responsável** (não presumir compatibilidade de equipamento):
 1. Qual aparelho vai ligado a cada TV (TV box, mini computador ou outro)? É o mesmo tipo do aparelho da TV de retirada?
    Ele abre um navegador em modo quiosque sem apagar os dados ao reiniciar (o mesmo cuidado do totem)?

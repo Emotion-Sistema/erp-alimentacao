@@ -1,6 +1,8 @@
 # Plano da E32: calculadoras
 
 - Data: 29/12/2026. Situação: **proposta; nada é construído antes do "ok" do responsável.**
+- 29/12/2026: o responsável respondeu as perguntas 2 e 6 (seção "Respostas do responsável (29/12)", antes da seção 4). As
+  hipóteses afetadas estão marcadas **"ajustada pela resposta"**.
 - Pedido: `docs/03-roteiro-de-fases.md` (E32: "CMV real e teórico, custo, preço, mercadoria e demais"; pronto quando "cada
   uma conferida com exemplo à mão"). Requisito: RC-16 (as 16 calculadoras, quem vê, regras e critérios).
 - Sugestões aprovadas que caem aqui (`cerebro/agenda-de-sugestoes.md`, ideia nº 15): **D4b** desperdício por fornecedor,
@@ -28,13 +30,15 @@
 2. Em toda calculadora dá para **trocar um número à mão e simular**; o resultado fica marcado "Simulação".
 3. **Cozinha:** custo do prato, rendimento (fator de correção e de cocção), escala de receita (ingredientes para X porções)
    e conversor de unidades e embalagens.
-4. **CMV:** CMV real, CMV % e CMV teórico x real (a diferença entre a receita e a prática). O sistema **recusa** o período
-   sem inventário de abertura e de fechamento, em vez de mostrar número errado.
+4. **CMV:** o **CMV teórico** sempre (pela ficha técnica e pelas baixas); o **CMV real**, o CMV % real e o teórico x real só
+   nos períodos que tiverem contagem de estoque (a casa não faz inventário todo fim de mês). Sem contagem, a tela mostra o
+   teórico e explica por que o real não aparece, em vez de mostrar número errado.
 5. **Preço:** preço de venda, preço por canal (salão, delivery próprio, iFood), margem de contribuição e simulador de
    promoção e combo. A sugestão de preço **nunca muda o preço sozinha**.
 6. **Negócio:** ponto de equilíbrio e custo de mão de obra (folha informada ÷ faturamento).
 7. **Compras e entrega:** mercadoria (quanto comprar, arredondado pela embalagem do fornecedor) e custo de cada entrega.
-8. **Desperdício:** quanto se perde e em quê, por motivo e por fornecedor (D4b), com meta mensal e aviso ao passar (D5).
+8. **Desperdício:** quanto se perde e em quê, por motivo e por fornecedor (D4b), com a **tendência** mês a mês e os
+   **maiores desperdícios** (sem meta fixa: o responsável quer o "mínimo possível").
 
 **Fica de fora da E32:**
 - Calcular imposto por conta própria: o preço usa só a porcentagem **informada** pelo contador (M1; regra do RC-15).
@@ -47,8 +51,8 @@
 |---|---|---|---|
 | 1 | `feat/e32-calculadoras-base` | Decisão nova; quem vê cada calculadora (matriz do RC-16, H1); o formato comum do resultado (valor, a conta, fonte, período, data, "Simulação"); a tela "Calculadoras" no visual Balcão (skill `tela-da-gestao`) já com o **conversor de unidades e embalagens** | **Sim** (permissão) |
 | 2 | `feat/e32-cozinha` | Escala de receita e rendimento (fator de correção e de cocção), da ficha e das conversões; cada uma com exemplo feito à mão no teste | Não (só lê); **sim** se a H4 for gravar o fator |
-| 3 | `feat/e32-custo-e-desperdicio` | Custo do prato (com embalagem e rendimento) e desperdício por motivo, área e fornecedor (D4b), com a meta mensal e o aviso uma vez por mês a quem cuida (D5) | **Sim** (dinheiro; o aviso D5 grava) |
-| 4 | `feat/e32-cmv` | CMV real, CMV % e CMV teórico x real; recusa sem inventário de abertura e de fechamento (H2); exemplo à mão com compras, perdas e transferências entre áreas | **Sim** (dinheiro; Opus 5.6) |
+| 3 | `feat/e32-custo-e-desperdicio` | Custo do prato (com embalagem e rendimento) e desperdício por motivo, área e fornecedor (D4b), com a tendência e os maiores desperdícios (H9 ajustada pela resposta: sem meta fixa) | **Sim** (dinheiro) |
+| 4 | `feat/e32-cmv` | CMV teórico sempre (H3); CMV real, CMV % e teórico x real só com contagem de abertura e de fechamento (H2, ajustada pela resposta); exemplo à mão com compras, perdas e transferências entre áreas | **Sim** (dinheiro; Opus 5.6) |
 | 5 | `feat/e32-preco` | Preço de venda, preço por canal, margem de contribuição e simulador de promoção e combo; e a D2 (os pratos que usam o que está perto de vencer, com o simulador; só sugestão) | **Sim** (dinheiro; Opus 5.6) |
 | 6 | `feat/e32-negocio` | Ponto de equilíbrio e custo de mão de obra, com os custos fixos e a folha que a E30 grava (ou informados à mão, H6) | **Sim** (dinheiro, permissão do faturamento) |
 | 7 | `feat/e32-compras-e-entrega` | Mercadoria (quanto comprar) reaproveitando a conta da reposição, e custo da entrega por região | **Sim** (dinheiro) |
@@ -71,13 +75,17 @@ e de decisão são reservados na hora.
   - Ação nova `calculadoras.negocio` (o que usa faturamento: CMV %, margem, preço, equilíbrio, mão de obra), só dos sócios,
     administrador, financeiro e programador; o resto usa as ações que já existem (`custos.ver`, áreas do estoque).
   **Recomendo:** assim.
-- **H2 CMV real:** estoque inicial (inventário de abertura) + compras do período − estoque final (inventário de
-  fechamento), por área e no total. "Inventário de abertura" = o inventário da área fechado no primeiro dia do período (ou
-  no último dia do anterior); "de fechamento" = o fechado no último dia. Sem os dois, a calculadora **recusa** e diz qual
-  falta. Transferência entre áreas não conta como compra. **Recomendo:** assim, e aceitar inventário até 1 dia antes ou
-  depois, avisando na conta (pergunta 2).
-- **H3 CMV teórico:** custo, pela **versão da ficha gravada em cada pedido**, do que foi vendido no período (não a ficha de
-  hoje). Diferença teórico x real mostrada em R$ e %, sem acusar ninguém: "perda, porção maior, erro ou desvio".
+- **H2 CMV real: (ajustada pela resposta: a casa não faz inventário todo fim de mês)** estoque inicial (inventário de
+  abertura) + compras do período − estoque final (inventário de fechamento), por área e no total. "Inventário de abertura"
+  = o inventário da área fechado no primeiro dia do período (ou no último dia do anterior); "de fechamento" = o fechado no
+  último dia. Transferência entre áreas não conta como compra. O **CMV real só aparece quando houver contagem**; sem ela,
+  a tela mostra o **CMV teórico** (H3) e explica, em linguagem simples: *"O CMV real é o que de fato saiu do estoque. Para
+  saber, é preciso contar o estoque no começo e no fim do período. Sem essa contagem, mostramos o CMV teórico: o que
+  deveria ter saído, pelas fichas técnicas e pelas baixas de cada venda. A diferença entre os dois (perdas, porção maior,
+  erro) só aparece nos meses com contagem."* **Recomendo:** assim, e aceitar contagem até 1 dia antes ou depois, avisando
+  na conta.
+- **H3 CMV teórico: (ajustada pela resposta: passa a ser o número principal)** custo, pela **versão da ficha gravada em
+  cada pedido** e pelas baixas, do que foi vendido no período (não a ficha de hoje); aparece sempre, com ou sem contagem. Diferença teórico x real mostrada em R$ e %, sem acusar ninguém: "perda, porção maior, erro ou desvio".
   **Recomendo:** assim.
 - **H4 Rendimento só calcula e mostra**, sem gravar: "peso bruto ÷ peso limpo" e "peso cru ÷ peso pronto" e quanto o
   custo real do ingrediente sobe. Passar o fator para o cadastro do ingrediente (mudando o custo das fichas) fica num
@@ -93,8 +101,9 @@ e de decisão são reservados na hora.
   responsável se a casa usa algum padrão (por exemplo, terminar em ,90).
 - **H8 Custo da entrega por região:** o que a casa paga ao motoboy no período (E29) ÷ entregas, por faixa de distância da
   área de entrega. **Recomendo:** assim; combustível e moto próprios ficam fora (não estão no sistema).
-- **H9 Meta de desperdício (D5):** perda ÷ compras do mês, meta em % definida pelos sócios (sem meta, sem aviso); um aviso
-  por mês por área a quem cuida dela e aos sócios. **Recomendo:** assim.
+- **H9 Desperdício sem meta fixa (D5): (ajustada pela resposta "Mínimo possível")** sem meta em %: a tela mostra a
+  **tendência** (perda ÷ compras, mês a mês, subindo ou descendo) e os **maiores desperdícios** (itens, motivos e
+  fornecedores que mais pesam). Sem meta, não há aviso de "passou da meta". **Recomendo:** assim.
 - **H10 Mercadoria:** reaproveita a conta da reposição (consumo dos últimos dias, prazo do fornecedor e folga) e arredonda
   pela embalagem do fornecedor; não cria a lista de compras (é da frente lista-de-compras). **Recomendo:** assim.
 - **H11 Dinheiro sempre exato:** centavos inteiros ou frações exatas (o `Fracao` das fichas), arredondamento só no fim e
@@ -106,7 +115,13 @@ e de decisão são reservados na hora.
 2. O CMV que ele usa é por área (cozinha, salão) ou da casa toda? O inventário precisa ser no último dia do mês exato?
 3. Na margem de contribuição, que custos ele considera variáveis (taxa de cartão, embalagem, comissão do motoboy)?
 
-**Para o responsável:**
+## Respostas do responsável (29/12)
+- **Inventário completo todo fim de mês:** "Não". O CMV real precisa de inventário. H2 e H3 ajustadas: a tela mostra o CMV
+  teórico (pela ficha técnica e pelas baixas) e o CMV real só quando houver contagem, explicando em linguagem simples.
+- **Meta de desperdício:** "Mínimo possível". H9 ajustada: sem meta fixa; a tela mostra a tendência e os maiores
+  desperdícios.
+
+**Para o responsável:** (2 e 6 respondidas em 29/12; ver acima)
 1. Quem pode ver cada calculadora: confirma a lista da H1? O gerente (não sócio) vê o CMV em R$ da área dele?
 2. A casa faz inventário completo no fim de todo mês? Se não, o CMV só existirá nos meses que tiverem (H2).
 3. O rendimento deve só mostrar a conta, ou também mudar o custo do ingrediente com um botão (H4)?
