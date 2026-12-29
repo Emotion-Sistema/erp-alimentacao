@@ -525,6 +525,23 @@ describe("migração 0175: a conta paga do resto zero só pela função estreita
     expect((await comTroca(async (trx) => {
       await sql`UPDATE convenio SET unidade_id = ${await outraUnidade(trx)} WHERE id = ${x.c.convenioId}`.execute(trx);
     })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // A rodada ainda não enviada (sem a baixa, sem os tickets): a conta paga não vem antes da cozinha (revisão do PR 691, L2).
+    expect((await comTroca(async (trx) => {
+      await sql`UPDATE pedido_rodada SET estado = 'aberta', enviada_em = NULL, enviada_por = NULL, movimento_id = NULL WHERE pedido_id = ${x.pedido}`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // O pedido já encerrado (aqui, cancelado sem o estorno da fatura): nada de conta paga depois do fim.
+    expect((await comTroca(async (trx) => {
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${x.pedido}, 'cancelado', ${atendente.usuarioId})`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // Com uma cobrança online aberta (o cliente paga uma parte pelo provedor: não é resto zero).
+    expect((await comTroca(async (trx) => {
+      await sql`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${x.loja}, 'pix', 'simulador', 100)`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // Para pagar na entrega (o Pago é do caixa, pelo que o motoboy trouxe).
+    expect((await comTroca(async (trx) => {
+      await sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id)
+        VALUES (${x.loja}, 'pix', 2000, (SELECT max(id) FROM loja_online_config))`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
     // O pedido do totem: nem dá para montar o caso. O próprio banco recusa pedido do totem com fatura da empresa (regra
     // loja_pedido_do_totem, 0120; o totem paga só pelo provedor), e a função recusaria de novo (o ponto de venda e a fatura).
     expect((await comTroca(async (trx) => {

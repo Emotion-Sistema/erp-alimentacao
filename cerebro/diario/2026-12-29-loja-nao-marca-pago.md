@@ -28,6 +28,10 @@ Confirmar se o papel `erp_loja` ainda consegue gravar "pago" e, se sim, fechar p
 - Sabotagens: sem o isolamento (B1 vermelho), sem a trava (L1 vermelho), sem a unidade (L3 vermelho); desfeitas.
 - Para montar as sondas, o teste apaga a conta paga do resto zero só no banco de teste, sem gatilhos (como pedidoPagoDeTeste).
 
+- 2ª rodada (aprovada com 2 leves): main juntada (0178: `clube_pontos_algum_vencido` na lista da loja, sem SECURITY
+  DEFINER); casos e sabotagens para rodada não enviada, pedido encerrado, cobrança online aberta e pagar na entrega. Testes
+  num PostgreSQL só meu (outra porta), por causa dos papéis compartilhados.
+
 ## O que ficou pendente
 Nada desta correção. O revisor deve olhar as condições da função (resto zero) e se algum outro papel público insere em tabela
 que decide "pago" (o totem não insere em `pedido_conta_evento`).

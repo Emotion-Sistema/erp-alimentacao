@@ -548,7 +548,9 @@ confere também a unidade (o pedido é da unidade da loja online, `site_unidade`
 Testes novos em `loja-convenio.teste.ts`: os 3 cenários do revisor em REPEATABLE READ (e SERIALIZABLE) recusados; duas
 chamadas sobrepostas em READ COMMITTED, duas conexões: uma aceita, a outra espera a trava e é recusada; recusas da mesa, do
 balcão, do convênio parcial (esperando e pago), do cancelado, de outra unidade (pedido e convênio) e do totem. Sabotagens (sem
-a regra do isolamento; sem a trava do pedido; sem a unidade) deixaram os testes vermelhos; desfeitas.
+a regra do isolamento; sem a trava do pedido; sem a unidade) deixaram os testes vermelhos; desfeitas. Na 2ª rodada (aprovada, L2), casos para as condições
+que faltavam: rodada não enviada, pedido encerrado sem estorno, cobrança online aberta e pagar na entrega, cada um com a sua
+sabotagem (a linha tirada deixou o caso vermelho; desfeita).
 
 **Ordem da publicação (L4).** Na ida, a 0175 entra junto com a loja nova. Com a loja antiga e o banco novo (a janela da troca,
 ou a volta automática da homologação, `infra/homologacao/atualizar.sh`, função `voltar`, que troca o código e não desfaz o
