@@ -468,8 +468,11 @@ rara; a espera não pesa na loja. Só
 - A tela Funcionários mostra os botões "Dar cargo", "Tirar", "Desligar", zerar o segundo fator, definir o código e
   "Definir nova senha" na linha de um sócio investidor; para o programador eles funcionam (19/12/2026; o programador
   novo, só depois da quarentena, H7). Ao sócio
-  investidor em quarentena também aparecem, e o servidor recusa com a mensagem da quarentena (esconder para ele fica para
-  depois; a quarentena dura 24 h).
+  investidor em quarentena ~~também aparecem, e o servidor recusa com a mensagem da quarentena (esconder para ele fica para
+  depois; a quarentena dura 24 h)~~ não aparecem desde 29/12/2026 (nem ao Programador novo, H7): na linha de quem é sócio
+  ou Programador, a gaveta mostra só a frase da quarentena; "Definir nova senha" não aparece para ninguém; e o sócio
+  investidor em quarentena não vê o cargo de Programador em "Dar cargo" nem no cadastro. A página pergunta ao domínio
+  (`quarentenaDeQuemVe`); o servidor continua conferindo cada ação.
 
 **Definir nova senha (19/12/2026; perda de senha).** Responsável: "Programador pode conseguir excluir qualquer um,
 inclusive em casos de perda de celular ou senha." Antes não havia rota para a senha de outra pessoa (só a readmissão
@@ -707,9 +710,30 @@ Cada gestor só mexe em gente da própria unidade (criar, dar cargo, desligar, d
    por categoria e canal: RC-09, seção 2a.
 
 ## Limites conhecidos
-- O aviso "bloqueado" só aparece para login que existe: com 5 tentativas dá para saber se um
-  login existe. Aceito para o sistema interno (logins seguem o nome das pessoas). Medir a
-  diferença de tempo de resposta continua pendente (0010).
+- Pela porta pública (a tela de entrada), o login que existe e o que não existe respondem igual:
+  4 recusas "Usuário ou senha incorretos" e, da 5ª em diante, "bloqueado" (o teto de 5 por
+  endereço e pessoa, `LIMITE_DE_FORA.alvoEndereco10min`, conta também o login digitado que não
+  existe; conferido em `conferirLoginESenha`, 29/12/2026). O aviso "bloqueado" só aparece para
+  login que existe nos caminhos de quem já está dentro (a liberação na hora no caixa e no pedido,
+  o desbloqueio da tela do caixa) e na porta pública sem o endereço de quem pede (fora do nosso
+  proxy): ali, com 5 tentativas, dá para saber se um login existe. Aceito para o sistema interno
+  (precisa de alguém já logado; logins seguem o nome das pessoas). ~~Medir a
+  diferença de tempo de resposta continua pendente (0010).~~ **Medido em 29/12/2026** (função
+  `entrar` do domínio, banco de teste com a semente, senha errada, contadores zerados a cada
+  tentativa, 100 a 150 tentativas intercaladas por caso): o login que não existe já confere a
+  senha contra um hash falso do mesmo argon2 (`hashParaTempoConstante`), que é quase todo o tempo
+  da resposta. Pela porta pública (a tela de entrada) a mediana ficou em 26 a 32 ms para o login
+  que existe e 28 a 36 ms para o que não existe (o que não existe é 2 a 3 ms MAIS lento, pela
+  conta do teto dos inexistentes), com variação de 9 a 19 ms entre o 1º e o 3º quartil na mesma
+  máquina. O revisor mediu de novo (120 tentativas por caso, outra carga na máquina): mediana de
+  68,9 ms (existe) e 69,5 ms (não existe), com uns 26 ms entre os quartis. Pelos caminhos de
+  dentro (liberação no caixa, com alguém já logado) o que existe é 3 a 4 ms mais lento (a reserva
+  do erro). Conclusão: risco baixo; nada mudou no código. A diferença é menor que a variação de
+  uma mesma resposta, antes ainda da rede, e de fora cada login aceita no máximo 20 tentativas por
+  hora e 50 por dia (`LIMITE_DE_FORA`): as 50 amostras de um dia não separam 2 a 3 ms. Somadas
+  por muitos dias (o mesmo login tentado por semanas), em teoria poderiam separar. O que isso
+  revelaria é no máximo que um login existe (não a senha, nem acesso). Medir de novo se o argon2
+  ou os tetos mudarem.
 - O gerente geral não dá cargo a si mesmo, mas pode criar um login de caixa com senha que ele
   conhece. A auditoria registra quem criou; a conferência é do dono.
 - Recusas anônimas (sem sessão, tablet não cadastrado) são registradas; sem o limite de
