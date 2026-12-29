@@ -59,6 +59,12 @@
 | 7 | ~~`feat/e31-area-do-contador`~~ | **Fora do escopo por ora (resposta do responsável, 29/12):** o contador recebe o pacote por fora, sem login. Fica para depois | — |
 | 8 | `feat/e31-guias-do-mes` | O administrador (e o financeiro e os sócios) anexa a guia e o protocolo que o contador manda por fora, em PDF conferido pelos bytes; situações separadas: guia recebida, guia paga, declaração entregue (regra do RC-15) | **Sim** (migração, envio de arquivo, permissão) |
 
+**Ordem nova (29/12/2026):** a ordem que vale é a da decisão 0082, parte 3 (banco e permissões; dados da empresa na tela;
+números; PDF; ZIP; tela; planilhas; foto do estoque; seções da E30; guias; aviso). PR 1 = PR 701, PR 2 = PR 712.
+**Para o PR da tela do pacote:** quando faltar a razão social ou o CNPJ, a mensagem diz **a quem pedir** ("Peça a um sócio,
+ao administrador ou ao programador para preencher em Configurações → Empresa"), com o link para a seção; e a observação do
+envio passa pela mesma limpeza dos dados da empresa (`limparTextoDaEmpresa`).
+
 Cada PR segue a skill `checklist-pr`; os de migração, a `migracao-segura`; os de permissão, a `matriz-de-permissoes`.
 Números de migração e de decisão são reservados na hora de construir.
 

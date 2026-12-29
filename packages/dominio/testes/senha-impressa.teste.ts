@@ -18,7 +18,6 @@ import {
   enviarRodada,
   lancarItem,
   linkDoAcompanhe,
-  MESAS_DA_LOJA,
   registrarEntrada,
   salvarCategoria,
   salvarFicha,
@@ -30,7 +29,7 @@ import {
   verConta,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, mesaLivreDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
 let app: Banco;
@@ -75,18 +74,12 @@ afterAll(async () => {
 });
 
 async function pedido(tipo: "balcao" | "retirada" | "mesa", enviar = true): Promise<number> {
-  const abrir = tipo === "mesa" ? { tipo, mesa: await mesaLivre() } : { tipo, nome: "Cliente Papel" };
+  const abrir = tipo === "mesa" ? { tipo, mesa: await mesaLivreDeTeste(db, { unidadeId: atendente.unidadeId ?? undefined, dosMeus: criados }) } : { tipo, nome: "Cliente Papel" };
   const pedidoId = (await abrirPedido(app, atendente, abrir)).pedidoId;
   criados.push(pedidoId);
   const { rodadaId } = await lancarItem(app, atendente, { pedidoId, produtoId: prato, quantidade: 1 });
   if (enviar) await enviarRodada(app, atendente, { pedidoId, rodadaId });
   return pedidoId;
-}
-async function mesaLivre(): Promise<string> {
-  const abertas = new Set(
-    (await sql<{ mesa: string }>`SELECT p.mesa FROM pedido p WHERE p.mesa IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db)).rows.map((x) => x.mesa),
-  );
-  return [...MESAS_DA_LOJA].reverse().find((m) => !abertas.has(m.codigo))!.codigo;
 }
 /** O que o RC-01 não deixa repetir: tickets, baixas, rodadas, eventos da outbox e senhas. */
 async function contagens() {

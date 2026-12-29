@@ -432,8 +432,8 @@ for (const cargo of ["administrador", "gerente_geral"] as const) {
     await page.goto("/configuracoes");
     await expect(secoes(page)).toHaveText(
       cargo === "gerente_geral"
-        ? ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Motoboys", "Totens e TVs", "Aparelhos", "Nota fiscal"]
-        : ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Totens e TVs", "Aparelhos", "Nota fiscal"],
+        ? ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Motoboys", "Totens e TVs", "Aparelhos", "Nota fiscal", "Empresa"]
+        : ["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Totens e TVs", "Aparelhos", "Nota fiscal", "Empresa"],
     );
     await expect(page.getByTestId("porcento-funcionario")).toBeVisible();
     await expect(page.getByTestId("desconto-so-leitura")).toHaveCount(0);
@@ -481,5 +481,28 @@ test("celular (390 px): uma coluna, seções que rolam e a barra fixa embaixo", 
   // As seções rolam para o lado e trocam a seção.
   await page.getByTestId("secao-cardapio").click();
   await expect(page.getByTestId("preco-inicio")).toBeVisible();
+  await semEstouroDeLargura(page);
+});
+
+// Dados da empresa da capa do pacote contábil (E31 PR 2, decisão 0082, H11): o administrador preenche; o CNPJ errado volta
+// com frase simples no próprio campo; a gravação fica no histórico e no banco. Só dados fictícios.
+test("administrador: Configurações → Empresa preenche a razão social e o CNPJ; o errado volta no campo; a mudança fica no histórico", async ({ page }) => {
+  await entrar(page, "administrador", true);
+  await page.goto("/configuracoes?secao=empresa");
+  const razao = `EMPRESA FICTICIA TELA ${Date.now()} LTDA`;
+  const antes = Number(consultar("SELECT count(*) FROM empresa_cadastro"));
+  await page.getByTestId("empresa-razao-social").fill(razao);
+  await page.getByTestId("empresa-cnpj").fill("11.222.333/0001-80");
+  await barra(page).getByRole("button", { name: "Salvar" }).click();
+  await expect(page.locator("#bloco-empresa-cnpj")).toContainText("CNPJ inválido");
+  expect(Number(consultar("SELECT count(*) FROM empresa_cadastro"))).toBe(antes);
+  // Colado com espaços na frente e atrás: o campo não corta (folga no tamanho) e o servidor limpa.
+  await page.getByTestId("empresa-cnpj").fill("   11.222.333/0001-81  ");
+  await barra(page).getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByTestId("configuracoes-salvas")).toContainText("Dados da empresa");
+  await expect(page.getByTestId("empresa-situacao")).toContainText("Preenchido");
+  await expect(page.getByTestId("empresa-historico")).toContainText(razao);
+  await expect(page.getByTestId("empresa-historico")).toContainText("11.222.333/0001-81");
+  expect(consultar("SELECT razao_social || ' ' || cnpj FROM empresa_cadastro ORDER BY id DESC LIMIT 1")).toBe(`${razao} 11222333000181`);
   await semEstouroDeLargura(page);
 });

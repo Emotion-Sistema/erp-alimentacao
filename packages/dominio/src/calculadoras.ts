@@ -16,9 +16,10 @@ import {
   montarResultado,
   SIGLA_DA_BASE,
   textoDaFracao,
+  textoDaQuantidade,
   UNIDADES_PADRAO_DO_CONVERSOR,
-  veValoresDaCalculadora,
   type BaseDaUnidade,
+  type Calculadora,
   type CalculadoraNaTela,
   type FonteDoNumero,
   type IdDaCalculadora,
@@ -26,9 +27,9 @@ import {
   type ResultadoDaCalculadora,
   type UnidadeDoConversor,
 } from "./calculadoras-comum";
-import { decimalLimpo, type AreaEstoque } from "./cadastros";
+import { AREAS_ESTOQUE, decimalLimpo, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
-import { exigirAreasDosCustos } from "./estoque";
+import { areasDoAtor } from "./estoque";
 import { Fracao } from "./fichas-comum";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -48,10 +49,31 @@ export async function exigirCalculadora(
 ): Promise<{ ator: Ator; comValores: boolean; areas: AreaEstoque[] | null }> {
   const c = calculadoraPorId(id);
   if (!c) throw new ErroDeRegra("nao_encontrado", "Calculadora não encontrada.");
+  return exigirCalculadoraDoCatalogo(db, ator, c);
+}
+
+/**
+ * A conferência de `exigirCalculadora`, para uma calculadora do catálogo. Exportada só para o teste poder conferir um caso que
+ * nenhum cargo de hoje alcança (abrir uma calculadora por área sem cuidar de nenhuma área). A recusa por falta de área grava
+ * a CALCULADORA como alvo na auditoria (revisão do PR 702, N3), como a recusa por cargo.
+ */
+export async function exigirCalculadoraDoCatalogo(
+  db: Banco,
+  ator: Ator | null,
+  c: Pick<Calculadora, "id" | "quemVe">,
+): Promise<{ ator: Ator; comValores: boolean; areas: AreaEstoque[] | null }> {
+  const alvo = { tipo: "calculadora", id: c.id };
   const acao = (ator && c.quemVe.umaDe.find((a) => pode(ator.cargoAtivo, a))) || c.quemVe.umaDe[0]!;
-  const quem = await exigir(db, ator, acao, { tipo: "calculadora", id });
-  const areas = c.quemVe.porArea ? (await exigirAreasDosCustos(db, quem)).areas : null;
-  return { ator: quem, comValores: veValoresDaCalculadora(quem.cargoAtivo, id), areas };
+  const quem = await exigir(db, ator, acao, alvo);
+  let areas: AreaEstoque[] | null = null;
+  if (c.quemVe.porArea) {
+    // Todas com custos.ver_estoque (só leitura, decisão 0064); senão as áreas de que a pessoa cuida (as mesmas de
+    // `exigirAreasDosCustos`). Sem nenhuma: a recusa sai pela ação da cozinha, com a calculadora como alvo.
+    areas = pode(quem.cargoAtivo, "custos.ver_estoque") ? [...AREAS_ESTOQUE] : areasDoAtor(quem);
+    if (areas.length === 0) await exigir(db, quem, "estoque.cozinha", alvo);
+  }
+  const comValores = c.quemVe.valoresCom ? pode(quem.cargoAtivo, c.quemVe.valoresCom) : true;
+  return { ator: quem, comValores, areas };
 }
 
 /**
@@ -201,15 +223,15 @@ export async function converterNaCalculadora(db: Banco, ator: Ator | null, dados
   const r = converterQuantidade(quantidade, de, para);
 
   const qtdTexto = textoDaFracao(quantidade).texto;
-  const naBase = textoDaFracao(r.naBase);
-  // Resultado menor que a última casa mostrada: "menos de 0,0001 kg", nunca "cerca de 0 kg".
+  // Resultado e passos menores que a última casa mostrada: "menos de 0,0001 kg", nunca "cerca de 0 kg" (revisão do PR 702, N4).
   const quaseZero = r.texto === "0" && !r.exato.ehZero();
-  const resultado = quaseZero ? `menos de 0,0001 ${para.nome}` : `${r.aproximado ? "cerca de " : ""}${r.texto} ${para.nome}`;
+  const resultado = textoDaQuantidade(r.exato, para.nome);
+  const naBaseTexto = textoDaQuantidade(r.naBase, SIGLA_DA_BASE[de.base]);
   const conta: PassoDaConta[] = [];
   for (const u of de.codigo === para.codigo ? [de] : [de, para])
     if (u.quantidadeBase !== "1") conta.push({ texto: `Quanto vale ${u.origem === "simulacao" ? "a embalagem simulada" : "cada unidade"}`, valor: equivalencia(u), simulado: u.origem === "simulacao" });
-  if (de.quantidadeBase !== "1") conta.push({ texto: `${qtdTexto} ${de.nome} em ${SIGLA_DA_BASE[de.base]}`, valor: `${naBase.exato ? "" : "cerca de "}${naBase.texto} ${SIGLA_DA_BASE[de.base]}` });
-  if (para.quantidadeBase !== "1") conta.push({ texto: `${naBase.texto} ${SIGLA_DA_BASE[de.base]} ÷ ${textoDaFracao(Fracao.decimal(para.quantidadeBase)).texto} ${SIGLA_DA_BASE[para.base]}`, valor: resultado });
+  if (de.quantidadeBase !== "1") conta.push({ texto: `${qtdTexto} ${de.nome} em ${SIGLA_DA_BASE[de.base]}`, valor: naBaseTexto });
+  if (para.quantidadeBase !== "1") conta.push({ texto: `${naBaseTexto} ÷ ${textoDaFracao(Fracao.decimal(para.quantidadeBase)).texto} ${SIGLA_DA_BASE[para.base]}`, valor: resultado });
 
   const fontes: FonteDoNumero[] = [];
   for (const u of de.codigo === para.codigo ? [de] : [de, para]) {

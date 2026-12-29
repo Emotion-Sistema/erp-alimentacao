@@ -13,6 +13,20 @@ Atualizado em: 29/12/2026
   717 item 9 do painel do caixa; 718 E32 PR 2; 719 G2; 720 E34 N1/N2; E30 PR 2 em construção. Fila: preço com obrigatória nos
   cartões (`menorPreco`), S3/S4, G-chaves, `painel-rotas.teste`, testes de tela do totem lentos.
 - CI: a `main` falhou em 19ec2ad3 (`painel-rotas.teste`); a homologação ficou em 1928ee52 (verde) até a `main` voltar a ficar verde.
+- NOITE, JUNTADOS (conferido no GitHub): 705 (E33 PR 1), 709 (S1; 0182), 712 (E31 PR 2), 717 (painel do caixa, Clube), 720 (E34 N1/N2),
+  721 (cérebro), 722 (testes, `mesaLivreDeTeste`).
+- DECISÃO (a), 29/12: boas-vindas do Clube também no Pago do caixa no "pagar na entrega": SIM (PR depois do 714; migração 0198).
+- DECISÃO (b), 29/12: contas do financeiro e saldo inicial (E30 D1): só administrador e sócios.
+- DECISÃO (c), 29/12: H1 E32/E33 confirmada: gerente vê CMV em R$ da área dele e vendas em R$ de Hoje/Ontem/7 dias; Mês e período livre só sócios.
+- DECISÃO (d), 29/12: chamado do garçom aprovado: 1º na hora; "pedir a conta" sempre na hora; outros motivos juntos a cada 2 min; 3 min sem
+  resposta = reaviso + supervisor/gerente; 6 min urgente; repetido = um; o cliente vê o estado verdadeiro (710 + PR próprio, 0199).
+- ORDEM NOVA (responsável, 29/12): "a todo vapor, mas finalizar etapas e não dividir tudo para acabar junto": fechar o quase pronto
+  (696, 710, pequenos, E34); E33 até o fim; E30 linha principal (PR "contas só ADM e sócios", depois contas a pagar 0197); E31 em pausa
+  após o PR 2 (712); E32 em pausa após o PR 2 (718).
+- RESERVAS DE MIGRAÇÃO (noite): `main` até 0185, mais a 0182 (709). Abertas: 0183 S2 (715), 0190 (714), 0195 G2 (719), 0196 (710),
+  0197 E30 PR 2, 0198 boas-vindas no Pago do caixa, 0199 escalonamento do chamado. 0184 = branch guardada (não usar). Livres:
+  0186-0189, 0191-0194. Decisão 0078 livre.
+- LIÇÕES: chave de idempotência troca só no 2xx (no 4xx grava em dobro; fila G-chaves cancelada); nunca apagar o scratchpad com curinga.
 
 **29/12, tarde (vale sobre os itens abaixo)**: diário `diario/2026-12-29-tarde.md`. Nada publicado em produção.
 - JUNTADOS: 683 (mesa pelo QR = conta do caixa), 684 (aviso "Senha pronta" no celular; 0173 e 0174), 685 (0061 aprovada), 686 (cérebro 28-29),

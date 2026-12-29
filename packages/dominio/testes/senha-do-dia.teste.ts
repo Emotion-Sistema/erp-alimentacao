@@ -317,9 +317,14 @@ describe("a ordem das travas (revisão do PR T2b)", () => {
       // A própria senha do pedido do app pago inteiro pelo convênio (0147, H133): no "quitada", a penúltima instrução da
       // liberação. No pago pelo provedor ele sai sem travar nada (quem dá a senha é o gatilho da cobrança, logo acima).
       { tabela: "pedido_conta_evento", nome: "pedido_conta_evento_senha_do_dia", adiado: true },
-      // A rodada que vira 'enviada': os três de antes só leem; a senha do balcão (0155) por último.
+      // O que a loja pública grava direto no item (0182, sondagem de 29/12/2026): só lê, e só entra na fila quando quem grava é
+      // a loja (erp_loja); o item é gravado antes da rodada virar 'enviada'.
+      { tabela: "pedido_item", nome: "loja_so_o_proprio", adiado: true },
+      // A rodada que vira 'enviada': os quatro de antes só leem (o da 0182 só para a loja pública); a senha do balcão (0155) por
+      // último.
       { tabela: "pedido_rodada", nome: "loja_rodada_presente_confere", adiado: true },
       { tabela: "pedido_rodada", nome: "loja_rodada_so_com_pagamento", adiado: true },
+      { tabela: "pedido_rodada", nome: "loja_so_o_proprio", adiado: true },
       { tabela: "pedido_rodada", nome: "totem_rodada_sem_falta", adiado: true },
       { tabela: "pedido_rodada", nome: "ultima_trava_senha_do_balcao", adiado: true },
     ]);
