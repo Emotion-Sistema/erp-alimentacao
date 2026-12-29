@@ -47,6 +47,17 @@ async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
 }
 
 const novaChave = () => `m-${crypto.randomUUID()}`;
+
+/**
+ * O estado de verdade do chamado (regra 7 do responsável, 29/12/2026): o que aconteceu, sem prometer quando o atendente chega.
+ * Sem aviso ainda (um motivo novo que sai junto daqui a pouco): só que foi registrado.
+ */
+function textoDoChamado(c: NonNullable<EstadoDaMesa["eu"]>["chamado"], motivo: string): string {
+  if (!c) return `Seu chamado (${motivo}) foi registrado.`;
+  if (c.situacao === "visto") return `A equipe viu seu chamado (${motivo}).`;
+  if (c.situacao === "reforcado") return `A casa está cheia, reforçamos seu chamado (${motivo}).`;
+  return `Chamado enviado às ${c.enviadoAs} (${motivo}).`;
+}
 const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
@@ -161,7 +172,7 @@ export function Mesa({ codigo }: { codigo: string }) {
                 type="button"
                 className="mq-botao mq-botao--secundario"
                 disabled={ocupado}
-                onClick={() => void fazer("/chamar", { motivo: m }, "O atendente foi chamado. Ele já vem.").then((x) => x && setChamando(false))}
+                onClick={() => void fazer("/chamar", { motivo: m }, "Chamado enviado.").then((x) => x && setChamando(false))}
               >
                 {NOME_DO_CHAMADO[m]}
               </button>
@@ -169,7 +180,11 @@ export function Mesa({ codigo }: { codigo: string }) {
           </div>
         </section>
       )}
-      {eu?.chamou && <p className="mq-aviso" role="status">Você chamou o atendente ({NOME_DO_CHAMADO[eu.chamou].toLocaleLowerCase("pt-BR")}). Ele já vem.</p>}
+      {eu?.chamou && (
+        <p className="mq-aviso" role="status">
+          {textoDoChamado(eu.chamado, NOME_DO_CHAMADO[eu.chamou].toLocaleLowerCase("pt-BR"))}
+        </p>
+      )}
       {erro && (
         <p className="mq-erro" role="alert">
           {erro}

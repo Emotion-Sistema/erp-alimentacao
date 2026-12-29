@@ -291,7 +291,10 @@ export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 't
   THEN (SELECT coalesce(lp.encerrado_em, a.criado_em) FROM loja_pagamento lp
         WHERE lp.id = (a.dados->>'lojaPagamentoId')::int AND lp.estado IN ('pago', 'estorno_pendente', 'estornado'))
   WHEN a.tipo = 'totem.chamado'
-  THEN (SELECT c.fim_em FROM totem_chamado c WHERE c.id = (a.dados->>'chamado')::bigint AND c.unidade_id = a.unidade_id) END)`;
+  THEN (SELECT c.fim_em FROM totem_chamado c WHERE c.id = (a.dados->>'chamado')::bigint AND c.unidade_id = a.unidade_id)
+  -- O chamado da mesa e os reforços dele (migração 0199): respondido por qualquer aviso da cadeia ("Li e entendi" de alguém) ou
+  -- pelo "Atendi" na comanda, o cartão sai para todos que o receberam.
+  WHEN a.tipo IN ('mesa.chamado', 'mesa.chamado_reforco') THEN mesa_chamado_respondido_em(a.id) END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins

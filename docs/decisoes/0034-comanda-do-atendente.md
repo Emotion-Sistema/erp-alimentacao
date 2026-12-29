@@ -303,7 +303,7 @@ a H-G4-2 (o chamado do garçom) foi **decidida pelo responsável em 29/12/2026**
    estado verdadeiro em vez de "Ele já vem": "Chamado enviado às HH:MM", "A equipe viu seu chamado" e, passados 3 minutos,
    "A casa está cheia, reforçamos seu chamado". Os itens 4, 5 e 7 ficam para um PR próprio (migração reservada 0199), com
    os tempos (2, 3 e 6 minutos) em constantes fáceis de ajustar.
-   **Para o PR da 0199 (decisão do coordenador, 3ª rodada do PR 710, L4):** a regra 2 vale também para quem só abriu a página
+   **Feito no PR da 0199 (abaixo).** **Para o PR da 0199 (decisão do coordenador, 3ª rodada do PR 710, L4):** a regra 2 vale também para quem só abriu a página
    do QR, sem entrar na comanda (hoje lá vale um aviso por mesa e motivo a cada 5 minutos, também para a conta).
    **Aceito como está (3ª rodada):** o "Atendi" da comanda não passa pela trava do celular; um "Atendi" no mesmo instante de
    uma volta do worker pode gerar um aviso a mais (o atendente vê de novo o chamado que acabou de atender), nunca um a menos.
@@ -333,6 +333,48 @@ contador dele), `packages/dominio/testes/mesa-qr.teste.ts` (20, com o relógio d
 `apps/loja/testes/loja-online-api.teste.ts` e `apps/loja/testes/origem-das-rotas.teste.ts` (18). Também no servidor da loja de
 verdade (`next dev`, papel `erp_loja`): 40 entradas com QR velho e inventado do mesmo IP deram 404 e a entrada certa desse IP
 deu 200; POST sem Origin deu 403 e com `Sec-Fetch-Site: same-origin` deu 200; três motivos seguidos deram 1 aviso.
+
+## Atualização: o escalonamento do chamado do garçom (migração 0199, 29/12/2026)
+As regras 4, 5 e 7 do responsável (29/12/2026; a regra inteira no item 2 da atualização G4, acima) e o L4 da revisão do PR 710.
+
+1. **A resposta.** Um chamado está respondido quando alguém toca "Li e entendi" em qualquer aviso da **cadeia** dele, ou quando
+   o atendente toca "Atendi" na comanda (regra decidida na revisão do PR 710). A cadeia começa na hora do aviso: os avisos do
+   mesmo celular nascidos desde então (o aviso que juntou os motivos depois traz os pendentes), os reforços dele e, sem
+   celular (quem só abriu a página do QR), só o próprio aviso e os reforços dele. O "Desfazer" conta (vale a última resolução
+   de cada pessoa). Uma função só diz isso (`mesa_chamado_respondido_em`), e vale para tudo: o escalonamento, as regras (a) e
+   (c) do toque (o aviso respondido pela cadeia não segura o próximo chamado) e a central de alertas, onde o cartão do chamado
+   e os dos reforços **saem para todos** que os receberam quando a cadeia é respondida (resolvido pelo sistema, como o
+   "Chamar atendente" do totem).
+2. **Regra 4 (3 minutos sem resposta):** o worker, na mesma volta de 30 s dos chamados calados, manda o **reforço**
+   (`mesa.chamado_reforco`, "Mesa 5: Ana espera há 3 min sem resposta (pedir a conta)") ao **atendente, ao supervisor e ao
+   gerente** da loja (o cargo `gerente`; o sócio gerente geral não). Só recebe quem está no turno: os avisos operacionais já
+   são entregues assim. Com celular, o tempo conta do aviso **mais antigo em aberto** dele (a âncora): quem troca o motivo de
+   2 em 2 minutos não adia o reforço, e o reforço leva os motivos pendentes juntos. Celular que saiu da mesa não é reforçado.
+3. **Regra 5 (6 minutos sem resposta):** o mesmo reforço, **urgente** (dois bipes). **H-G4-3 (aguarda o "ok" do
+   responsável):** para a regra 5 ter efeito, o primeiro aviso do chamado e o reforço dos 3 minutos saem "normal" (Atenção:
+   um bipe, vibração e notificação), e não mais urgentes como antes. Os tempos ficam em `CHAMADO_REFORCO_MINUTOS` (3) e
+   `CHAMADO_URGENTE_MINUTOS` (6), em `mesa-qr.ts`.
+4. **Uma vez só por degrau:** a tabela `mesa_chamado_degrau` (chave: o chamado e o degrau; só inserção, RC-17; só o worker
+   grava; a loja não lê nem grava). Sob a trava do celular (a mesma do toque e dos calados), e travando as linhas de quem
+   recebeu os avisos da cadeia, as mesmas que o "Li e entendi" trava: dois workers não mandam o mesmo degrau, e um "Li e
+   entendi" no mesmo instante ou vem antes (nada sai) ou depois (o reforço saiu e sai junto da central, respondido). O
+   "Atendi" continua sem essa trava (aceito na 3ª rodada do PR 710: no máximo um aviso a mais, que já nasce respondido).
+5. **Regra 7, o que o cliente vê** (na página da mesa, no lugar de "Ele já vem"): "Chamado enviado às HH:MM (motivo)"; "A
+   equipe viu seu chamado" depois da resposta; "A casa está cheia, reforçamos seu chamado" depois do reforço sem resposta;
+   "Seu chamado foi registrado" enquanto o motivo novo espera para sair junto. Só a situação e a hora no fuso da loja
+   (`mesa_chamado_situacao`, SECURITY DEFINER, caminho de busca fixo, só para a loja; nada de funcionário nem de id), lido na
+   hora a cada leitura (fora do retrato guardado da comanda). Depois do "Atendi", a página não mostra mais o chamado. Ao
+   tocar, a página diz só "Chamado enviado.".
+6. **L4, a conta sem ter entrado:** "Pedir a conta" de quem só abriu a página do QR também sai na hora; os toques da mesma
+   mesa se juntam por `CONTA_SEM_ENTRAR_SEGUNDOS` (30 s), para um robô não inundar a central (o limite de requisições da rota
+   continua na frente). Os outros motivos sem ter entrado continuam um aviso por mesa e motivo a cada 5 minutos. A regra 6
+   (toques repetidos, um chamado só) continua.
+
+A migração 0199 também cria o índice `aviso_mesa_chamado_em` (a volta de 30 s não varre todos os avisos), com `lock_timeout`
+de 5 s, e troca a `mesa_chamados_em_aberto` da 0196 (a volta a devolve letra por letra; com degraus gravados, a volta é
+recusada). Testes (PostgreSQL real, com sabotagens): `packages/dominio/testes/mesa-qr.teste.ts`,
+`apps/loja/testes/mesa-api.teste.ts` e `packages/banco/testes/migracao-0199.teste.ts`.
+**Fica para depois:** o cartão do reforço não abre direto a comanda daquela mesa (abre o atendimento, como o do chamado).
 
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).
