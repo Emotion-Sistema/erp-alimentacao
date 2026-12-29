@@ -47,7 +47,7 @@ import { travarConveniosDaConta } from "./cliente-conta";
 import { gravarItensDePremio, premioNaEntregaRecusado, PREMIOS_SO_NA_LOJA, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
 import { PRESENTE_MUDOU_AGORA, PRESENTE_SO_NA_LOJA, presenteNaEntregaRecusado, presenteRecusado } from "./clube-presentes";
 import { textoDosPontos } from "./clube-pontos-comum";
-import { resumoCurto } from "./limite-tentativa";
+import { resumoDoIpParaOPedido } from "./loja-ip-resumo";
 import { resumoDoTelefoneNaEntrega } from "./loja-na-entrega-telefone";
 import {
   acompanhamentoDoPedido,
@@ -520,7 +520,8 @@ export async function pagarPedidoOnline(
     if (!contato) throw new ErroDeRegra("conflito", "Informe seu nome e telefone (ou entre na sua conta).");
     // 4b. Pedidos esperando o pagamento por cliente (telefone, conta e IP; decisão 0057): ninguém segura o estoque com
     // muitos pedidos sem pagar. Travas em ordem (depois da chave e da faixa): dois "Pagar" do mesmo cliente não passam.
-    const ipResumo = opcoes.ip ? resumoCurto("ip", opcoes.ip) : null;
+    // O resumo do IP com a chave própria da loja, fora do banco (decisão 0053, B4): nunca o resumo sem sal.
+    const ipResumo = resumoDoIpParaOPedido(opcoes.ip);
     const doCliente = [`tel:${contato.telefone}`, ...(opcoes.contaId ? [`conta:${opcoes.contaId}`] : []), ...(ipResumo ? [`ip:${ipResumo}`] : [])].sort();
     for (const k of doCliente) await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_cliente:${k}`}))`.execute(trx);
     const abertos = (
@@ -923,6 +924,74 @@ async function avisarPixNaoConferido(db: Banco, pagamentoId: number): Promise<vo
       texto: `Pix não conferido: confira no banco. O banco não respondeu se o Pix de ${reais(lp.valor)} do pedido ${lp.ponto === "totem" ? "do totem" : "online"} ${lp.pedido_id} foi pago, e o pedido não foi feito. Se foi pago, devolva pelo banco; antes, veja em Devoluções online se o sistema já devolveu.`,
       dados: { lojaPagamentoId: pagamentoId, pedidoId: lp.pedido_id, valorCentavos: lp.valor },
     });
+  });
+}
+
+/**
+ * Quantos erros a conferência do worker aceita num mesmo pagamento em aberto antes de desistir (revisão das filas, PR 461,
+ * pendência 3). Com a volta a cada 30 s, uns 5 minutos de erro. Erro aqui é o que a conferência não consegue tratar (ex.: o
+ * provedor diz "paga" com dados que o sistema não aceita); o provedor que não responde não conta (ele tem o caminho dele:
+ * vence, ou fica incerto até o prazo).
+ */
+export const ERROS_ATE_DESISTIR = 10;
+
+/**
+ * Conta um erro da conferência no pagamento e, no limite, desiste dele (`desistirDaConferencia`). Uma soma atômica no banco:
+ * dois workers ao mesmo tempo não perdem a conta e só um desiste. Devolve se desistiu agora.
+ */
+async function contarErroDaConferencia(db: Banco, pagamentoId: number, limite: number): Promise<boolean> {
+  const t = (
+    await sql<{ tentativas: number; desistiu: boolean }>`
+      INSERT INTO loja_pagamento_erro (loja_pagamento_id) VALUES (${pagamentoId})
+      ON CONFLICT (loja_pagamento_id) DO UPDATE SET tentativas = loja_pagamento_erro.tentativas + 1,
+        ultima_em = greatest(loja_pagamento_erro.ultima_em, clock_timestamp())
+      RETURNING tentativas, desistiu_em IS NOT NULL AS desistiu`.execute(db)
+  ).rows[0]!;
+  return t.tentativas >= limite && !t.desistiu && (await desistirDaConferencia(db, pagamentoId));
+}
+
+/**
+ * A conferência desistiu do pagamento (o erro se repetiu até o limite). Numa transação, uma vez só (a marca da desistência é
+ * gravada junto): o pagamento ainda em aberto (ou o cartão incerto) é encerrado SEM pagamento confirmado ("falhou", motivo
+ * "sem_confirmacao": o cliente lê "Não conseguimos confirmar o pagamento e o pedido não foi feito"), a reserva é solta, o pedido
+ * é cancelado (nada vai para a cozinha nem baixa estoque) e a gerência recebe um alerta para conferir no provedor. Se, no meio,
+ * o pagamento foi confirmado, venceu ou foi encerrado, não faz nada (segue o caminho dele).
+ * Pix: a janela das encerradas continua (30 minutos): se o provedor disser "paga" com dados válidos, ou o aviso assinado
+ * chegar, o dinheiro vai para a devolução sozinho, como em todo pagamento que chega depois de encerrar. A marca do alerta do
+ * Pix (`sem_resposta_em`) é gravada junto: a gerência já foi avisada, e o "Pix não conferido" não sai de novo no fim da janela.
+ */
+async function desistirDaConferencia(db: Banco, pagamentoId: number): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    const lp = (
+      await sql<{ estado: string; forma: string; pedido_id: number; unidade_id: number; valor: number; ponto: PontoDeVenda }>`
+        SELECT lp.estado, lp.forma, o.pedido_id, p.unidade_id, lp.valor_centavos AS valor, o.ponto_de_venda AS ponto
+        FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
+        WHERE lp.id = ${pagamentoId} AND lp.estado IN ('criando', 'aguardando', 'incerto') AND lp.forma IN ('pix', 'cartao') FOR UPDATE OF lp`.execute(trx)
+    ).rows[0];
+    if (!lp) return false;
+    const marca = (
+      await sql<{ tentativas: number }>`UPDATE loja_pagamento_erro SET desistiu_em = clock_timestamp()
+        WHERE loja_pagamento_id = ${pagamentoId} AND desistiu_em IS NULL RETURNING tentativas`.execute(trx)
+    ).rows[0];
+    if (!marca) return false;
+    const semResposta = sql.raw(lp.forma === "pix" ? ", sem_resposta_em = clock_timestamp()" : "");
+    if (lp.estado === "incerto") {
+      // O cartão incerto já soltou a reserva e encerrou o pedido (encerrarSemPagamento): só o estado.
+      await sql`UPDATE loja_pagamento SET estado = 'falhou', motivo = 'sem_confirmacao'${semResposta} WHERE id = ${pagamentoId}`.execute(trx);
+    } else {
+      const ator = await atorDoMotor(trx, lp.ponto, lp.unidade_id);
+      await sql`UPDATE loja_pagamento SET estado = 'falhou', motivo = 'sem_confirmacao', encerrado_em = clock_timestamp()${semResposta} WHERE id = ${pagamentoId}`.execute(trx);
+      await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId, lp.ponto);
+    }
+    const oQue = lp.forma === "pix" ? "Pix" : "cartão";
+    await criarAlerta(trx, {
+      unidadeId: lp.unidade_id,
+      paraCargos: PARA_A_GERENCIA,
+      tipo: "loja_online.pagamento_sem_conferir",
+      texto: `Pagamento não conferido: confira no ${lp.forma === "pix" ? "banco" : "painel do provedor"}. A conferência do ${oQue} de ${reais(lp.valor)} do pedido ${lp.ponto === "totem" ? "do totem" : "online"} ${lp.pedido_id} deu erro ${marca.tentativas} vezes (por exemplo: o provedor diz que foi pago, mas com dados que o sistema não aceita) e o sistema parou de tentar. O pedido não foi feito e nada foi para a cozinha. Se foi pago, devolva por lá; antes, veja em Devoluções online se o sistema já devolveu.`,
+      dados: { lojaPagamentoId: pagamentoId, pedidoId: lp.pedido_id, valorCentavos: lp.valor, tentativas: marca.tentativas },
+    });
+    return true;
   });
 }
 
@@ -1337,13 +1406,33 @@ export async function conferirPagamentosOnline(
     prazoDaDuvidaMinutos?: number;
     /** O worker está encerrando: para entre um pagamento e outro. */
     parar?: () => boolean;
+    /** Quantos erros num mesmo pagamento em aberto até desistir dele (padrão: ERROS_ATE_DESISTIR). */
+    errosAteDesistir?: number;
   } = {},
-): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number; incertos: number }> {
-  const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0 };
+): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number; incertos: number; desistidos: number }> {
+  const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0, desistidos: 0 };
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   const cartao = opcoes.cartao ?? null;
   const cada = umDeCadaVezAteParar(r, opcoes.parar);
+  const limite = opcoes.errosAteDesistir ?? ERROS_ATE_DESISTIR;
+  // Os pagamentos em aberto (e o cartão incerto) contam o erro (revisão das filas, PR 461, pendência 3): antes, o pagamento em
+  // que o provedor dizia "paga" com dados inválidos dava erro em toda volta, para sempre, sem ninguém saber. No limite, a
+  // conferência desiste dele com um alerta (desistirDaConferencia). O erro continua indo ao registro (umDeCadaVez); a conta
+  // que falhar também vai ao registro e não esconde o erro original. As encerradas não contam: a janela delas acaba sozinha.
+  const contando = (pagamentoId: number, fazer: () => Promise<void>) =>
+    cada(pagamentoId, async () => {
+      try {
+        await fazer();
+      } catch (erro) {
+        try {
+          if (await contarErroDaConferencia(db, pagamentoId, limite)) r.desistidos++;
+        } catch (e) {
+          console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao contar o erro de um pagamento online", lojaPagamentoId: pagamentoId, erro: mensagemDoErro(e) }));
+        }
+        throw erro;
+      }
+    });
   // As encerradas desta volta são escolhidas ANTES das abertas e consultadas por último: a que vencer nesta volta (já
   // consultada nela) só volta a ser perguntada na próxima. Só Pix: o cartão tem o caminho do "incerto", mais abaixo.
   const encerradas = pix
@@ -1361,13 +1450,16 @@ export async function conferirPagamentosOnline(
   // Cartão preso em "gerando" sem o provedor dele ligado neste worker: fica de fora da busca (revisão das filas, PR 461).
   // Antes ele entrava, não mudava nada e, por ser o mais antigo, voltava primeiro em toda volta: com `porVolta` deles, o Pix
   // preso em "gerando" nunca era encerrado e a reserva do estoque nunca era solta.
+  // Pela hora da última conferência, como as outras filas (revisão do PR 461, BAIXO 2): antes, pela ordem do número, o preso
+  // que dava erro em toda volta voltava sempre na frente e, com `porVolta` deles, os mais novos não tinham vez.
   const presos = (
     await sql<{ id: number; forma: string; provedor: string }>`SELECT id, forma, provedor FROM loja_pagamento WHERE estado = 'criando'
       AND criado_em < now() - make_interval(secs => ${opcoes.gerandoNoMaximoSegundos ?? GERANDO_NO_MAXIMO_SEGUNDOS})
-      AND (forma = 'pix' OR (forma = 'cartao' AND provedor = ${cartao?.nome ?? null})) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
+      AND (forma = 'pix' OR (forma = 'cartao' AND provedor = ${cartao?.nome ?? null}))
+      ORDER BY coalesce(conferida_em, criado_em), id LIMIT ${C.porVolta}`.execute(db)
   ).rows;
   for (const x of presos)
-    await cada(x.id, async () => {
+    await contando(x.id, async () => {
       // Cartão preso em "gerando": a cobrança pode ter passado. Pergunta pela nossa referência. Sem confirmação nem recusa:
       // incerto (o pedido não é feito; o dinheiro continua vigiado).
       if (x.forma === "cartao") {
@@ -1383,6 +1475,10 @@ export async function conferirPagamentosOnline(
         else if (s !== "ativa" && (await encerrarSemPagamento(db, x.id, "incerto"))) r.incertos++;
         return;
       }
+      // O Pix preso: a hora da tentativa vai antes (o cartão a marca na consulta): se o encerramento der erro, ele vai para o
+      // fim da fila dos presos. Sem esperar trava: com a linha presa, a marca fica para a próxima volta.
+      await sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp()
+        WHERE id IN (SELECT y.id FROM loja_pagamento y WHERE y.id = ${x.id} AND y.estado = 'criando' FOR NO KEY UPDATE SKIP LOCKED)`.execute(db);
       if (await encerrarSemPagamento(db, x.id, "falhou")) r.falhas++;
     });
   for (const prov of [pix, cartao]) {
@@ -1395,7 +1491,7 @@ export async function conferirPagamentosOnline(
         ORDER BY coalesce(conferida_em, criado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
     for (const x of lista)
-      await cada(x.id, async () => {
+      await contando(x.id, async () => {
         const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
         if (s === "paga") r.pagos++;
         else if (s === "recusada") r.falhas++;
@@ -1420,7 +1516,7 @@ export async function conferirPagamentosOnline(
         ORDER BY coalesce(conferida_em, encerrado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
     for (const x of incertos)
-      await cada(x.id, async () => {
+      await contando(x.id, async () => {
         const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
         if (s === "paga") r.pagos++;
         else if (s === "recusada") r.falhas++;

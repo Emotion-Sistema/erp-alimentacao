@@ -1,0 +1,15 @@
+# 29/12/2026: G2, pagamento online preso (itens 12 e 3b do levantamento)
+
+Branch `fix/g2-pagamento-online-preso`, migração 0195.
+
+- **Item 12 (PR 461, pendências 3 e 4):** a conferência do worker conta os erros de cada pagamento em aberto
+  (`loja_pagamento_erro`) e, no 10º, desiste uma vez: "falhou / sem_confirmacao", reserva solta, pedido cancelado, alerta
+  "Pagamento online não conferido" para a gerência. O Pix desistido segue na janela das encerradas (pago depois com dados
+  certos vai para a devolução sozinho), sem repetir o "Pix não conferido". Os presos em "gerando" vão pela última conferência.
+  Decisão 0057, atualização de 29/12.
+- **Item 3b (LGPD B4):** `ip_resumo` com HMAC e chave própria da loja (`ERP_CHAVE_IP_LOJA`). Sem chave: de mentira nos testes;
+  na produção a loja não sobe; nos outros ambientes não grava resumo. Infra da homologação já cria e passa a chave. Decisão
+  0053, atualização de 29/12.
+- Pendência para a E23: `infra/producao/` precisa passar `ERP_CHAVE_IP_LOJA` à loja.
+- Testes contra PostgreSQL próprio (porta 5797), 5 sabotagens vermelhas (contagem, desistência dupla na corrida, ordem dos
+  presos, marca do Pix, resumo sem sal).

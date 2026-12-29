@@ -630,3 +630,19 @@ telefone.
   exatamente a mesma resposta; o motivo exato fica só na auditoria;
 - a migração: ida (os pedidos de antes sem resumo), volta letra por letra, ida, volta recusada com resumo de pedido
   anonimizado.
+
+## Atualização de 29/12/2026 (pendência B4 da revisão do PR 493, só o `ip_resumo`)
+- `loja_pedido.ip_resumo` passa a ser um **HMAC-SHA256 com uma chave própria da loja**, fora do banco (`ERP_CHAVE_IP_LOJA`:
+  32 bytes em base64, no cofre, só no serviço da loja; `packages/dominio/src/loja-ip-resumo.ts`). Antes era um SHA-256 do IP
+  sem sal: com uma cópia do banco, quem conhece um IP conferia se ele fez pedidos. O formato no banco não muda (32 letras
+  hexadecimais); serve só para o teto de pedidos esperando o pagamento por IP (decisão 0057).
+- Os resumos antigos ficam como estão (não se recalcula dado gravado). Efeito da troca: por alguns minutos, um pedido de antes
+  ainda esperando o pagamento não conta no teto por IP do mesmo cliente (o de telefone e o de conta continuam).
+- Sem a chave: nos testes e no desenvolvimento, uma chave de mentira; na **produção** (`ERP_AMBIENTE=producao`) a loja **não
+  sobe** (mensagem clara na partida); nos outros ambientes (homologação sem a chave, treino, testes de tela) o "Pagar" funciona
+  e não grava resumo nenhum (nunca o sem sal), e o registro avisa que o teto por IP está desligado. Chave torta: a loja não sobe.
+- Na homologação, o `atualizar.sh` e o `preparar-servidor.sh` criam a chave em `segredos/erp.env` e o compose a passa só à loja.
+  Fica fora do kit de recuperação (`infra/backup/kit.sh`): trocar a chave só tem o efeito descrito acima.
+- **Pendência para a implantação da produção (E23):** a pasta `infra/producao/` precisa passar `ERP_CHAVE_IP_LOJA` à loja (sem
+  ela, a loja de produção não sobe).
+- Continua pendente da B4: `pedido_item.observacao` (texto livre) não é anonimizada.

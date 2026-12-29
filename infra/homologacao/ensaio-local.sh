@@ -39,6 +39,7 @@ $(chaves_web_push)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
 ERP_CHAVE_ACOMPANHE=$(openssl rand -base64 32)
+ERP_CHAVE_IP_LOJA=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
@@ -784,6 +785,7 @@ compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && fa
 [ "$(compose exec -T gestao printenv ERP_CHAVE_ACOMPANHE 2>/dev/null)" = "$(grep '^ERP_CHAVE_ACOMPANHE=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "a gestão não recebeu a chave do Acompanhe"
 [ "$(compose exec -T totem printenv ERP_CHAVE_ACOMPANHE 2>/dev/null)" = "$(grep '^ERP_CHAVE_ACOMPANHE=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "o totem não recebeu a chave do Acompanhe (decisão 0076, adendo do totem)"
 compose exec -T loja printenv ERP_CHAVE_ACOMPANHE >/dev/null 2>&1 && falha "a chave do Acompanhe chegou à loja"
+[ "$(compose exec -T loja printenv ERP_CHAVE_IP_LOJA 2>/dev/null)" = "$(grep '^ERP_CHAVE_IP_LOJA=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "a loja não recebeu a chave do resumo do IP (decisão 0053, B4)"
 for _ in $(seq 1 30); do
   compose logs worker 2>/dev/null | grep -q "avisos no celular ligados" && break
   sleep 2

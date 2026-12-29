@@ -372,3 +372,20 @@ A conferência do worker também pergunta pelo Pix online (e do totem) já encer
 vier por último. Achou pago: uma devolução, pelo caminho que já existe; o pedido não reabre. Se o provedor ficar mudo até o fim, a gerência
 recebe um alerta por cobrança ("Pix não conferido: confira no banco"). O alerta é regra nova, decidida pela coordenação com a autorização dada
 pelo responsável em 26/12/2026 ("Pode aprovar tudo que julgar necessário").
+
+## Atualização de 29/12/2026 (revisão das filas, PR 461, pendências 3 e 4; migração 0195)
+- **Erro repetido na conferência:** quando o provedor diz "paga" com dados que o sistema não aceita (ou a conferência de um
+  pagamento em aberto dá erro por outro motivo), o worker conta cada erro (tabela `loja_pagamento_erro`, só sobe, nada se
+  apaga). Antes o pagamento ficava "aguardando" para sempre, segurando a reserva e o telefone do cliente, sem ninguém saber.
+  No **10º erro** (cerca de 5 minutos; hipótese reversível, `ERROS_ATE_DESISTIR`) a conferência desiste, uma vez só, numa
+  transação: o pagamento fica "falhou" com o motivo "sem_confirmacao" (o cliente lê "Não conseguimos confirmar o pagamento e o
+  pedido não foi feito"), a reserva é solta, o pedido é cancelado (nada vai para a cozinha nem baixa estoque) e a gerência recebe
+  o alerta "Pagamento online não conferido" para conferir no banco (Pix) ou no painel do provedor (cartão) e, se foi pago,
+  devolver por lá. Vale para o Pix da loja e do totem e para o cartão online (também o incerto).
+- O Pix desistido continua na janela das encerradas (30 minutos depois da validade): se o provedor disser "paga" com dados
+  certos, ou o aviso assinado chegar, o dinheiro vai para a devolução sozinho, como em todo pagamento que chega depois de
+  encerrar. O "Pix não conferido" do fim da janela não sai de novo (a gerência já foi avisada).
+- "Paga" com dados certos depois de erros, antes do limite: confirma normalmente (uma baixa, um ticket). Dois workers ao mesmo
+  tempo: os dois contam, só um desiste, um alerta.
+- **Ordem dos presos em "gerando":** pela hora da última conferência (o mais antigo primeiro), não mais pelo número; o Pix
+  preso marca a hora antes de tentar encerrar. Assim o preso que dá erro em toda volta não tira a vez dos outros.
