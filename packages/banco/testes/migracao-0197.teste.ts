@@ -63,6 +63,11 @@ describe("migração 0197: contas a pagar", () => {
     expect(await tabelas()).toEqual([]);
     await ida();
     expect(await tabelas()).toEqual(TABELAS);
+    // Gatilho adiado (o ensaio da homologação confere): o caminho de busca fixo, as temporárias por último.
+    expect(
+      await q(`SELECT p.proname, p.proconfig FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+        WHERE t.tgdeferrable AND NOT t.tgisinternal AND t.tgrelid::regclass::text LIKE 'fin_conta_pagar%'`),
+    ).toEqual([{ proname: "fin_conta_pagar_versao_soma", proconfig: ["search_path=pg_catalog, public, pg_temp"] }]);
     expect(await reverterUltima(URL, calado)).toBe("0197");
     expect(await tabelas()).toEqual([]);
     await ida();

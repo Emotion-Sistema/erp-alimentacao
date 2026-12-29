@@ -13,3 +13,5 @@
 ## O que ficou pendente
 - D9 a D13 da 0079 para o "ok" do responsável; pedir um boleto e uma conta de consumo de verdade para conferir a leitura.
 - Tela no PR 5 (manda a chave por envio).
+- CI (ensaio da homologação) apontou: a função do gatilho adiado (`fin_conta_pagar_versao_soma`) estava sem o caminho de busca
+  fixo (regra da 2ª rodada da 0083 para gatilhos adiados). Corrigida na própria 0197, com teste na migração.

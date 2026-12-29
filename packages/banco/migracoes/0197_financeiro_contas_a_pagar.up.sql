@@ -130,8 +130,9 @@ BEGIN
 END $$;
 CREATE TRIGGER fin_conta_pagar_parcela_regra BEFORE INSERT ON fin_conta_pagar_parcela FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_parcela_regra();
 
--- No fim da transação: a versão tem as parcelas 1 a N, e a soma delas é o valor da versão.
-CREATE FUNCTION fin_conta_pagar_versao_soma() RETURNS trigger LANGUAGE plpgsql AS $$
+-- No fim da transação: a versão tem as parcelas 1 a N, e a soma delas é o valor da versão. Gatilho adiado: com o caminho de
+-- busca fixo, as temporárias por último (2ª rodada da 0083: ninguém troca a tabela por uma temporária com o mesmo nome).
+CREATE FUNCTION fin_conta_pagar_versao_soma() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   n integer;
   soma bigint;
