@@ -118,3 +118,57 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   com duas conexões, um cofre, dias só no cartão, saldo de amanhã e em conta desativada); o worker só lê; a volta recusada
   com dados e com o plano inicial mudado, e aceita num banco sem dados.
 - `apps/gestao/testes/matriz-api.teste.ts`: as 5 rotas novas, cargo por cargo.
+
+## Adendo do PR 2 (29/12/2026): contas a pagar, lançar
+### Decisão
+- Migração **0197**: `fin_conta_pagar` (a conta, da loja, com a origem: hoje só `manual`), `fin_conta_pagar_versao` (a
+  conta inteira em cada versão: fornecedor do cadastro da E07, opcional; categoria do plano; descrição; mês de competência;
+  valor = soma das parcelas; motivo a partir da 2; a chave do envio), `fin_conta_pagar_parcela` (número, vencimento, valor,
+  linha do boleto), `fin_conta_pagar_cancelamento` (uma vez por conta, com motivo) e `fin_conta_pagar_anexo`. Tudo só por
+  inserção (gatilhos recusam mudar e apagar).
+- **Mudar** grava a versão seguinte, inteira, com motivo; a pessoa diz qual versão estava vendo e, se outra mudou antes, é
+  recusada ("abra de novo"). Conteúdo igual ao atual não grava. **Cancelar** grava o cancelamento, uma vez só; depois a conta
+  não muda nem recebe anexo. A aprovação (PR 3) e o pagamento (PR 4) vêm depois.
+- **Chave por envio** (revisão do PR 700, L5): cada envio leva uma chave sorteada pela tela, única no banco; o mesmo envio
+  repetido (clique duplo, reenvio atrasado) devolve o que já foi gravado. Uma trava pela chave põe envios iguais em fila.
+- **Banco confere:** soma e números das parcelas no fim da transação; parcela só junto da sua versão; versões em ordem;
+  categoria de segundo nível, ativa, de custo, despesa ou investimento; fornecedor ativo; conta cancelada não muda; até 5
+  anexos; PDF pelo começo do arquivo; só READ COMMITTED; a conta travada em cada mudança.
+- **Boleto (H6):** a linha digitável é conferida pelo padrão público (FEBRABAN): boleto de banco (47 números: três campos pelo
+  módulo 10, dígito geral pelo módulo 11, fator de vencimento e valor) e arrecadação (48, começa com 8: blocos pelo módulo
+  10 ou 11). Valor e vencimento que a linha traz têm de bater com a parcela. Grava só os números. Não paga nada.
+- **Anexos (H5):** foto refeita em WebP pelo servidor (sem dados escondidos) ou PDF guardado como veio, até 5 MB; outro
+  arquivo é recusado; só para baixar (`content-disposition: attachment`, sem o navegador adivinhar o tipo); até 5 por conta;
+  o mesmo arquivo não duplica.
+- **Permissões (H3 do plano):** ver, listar e baixar o anexo com `financeiro.ver`; lançar, mudar, cancelar, anexar e conferir
+  o boleto com `financeiro.gerenciar` (sócios, administrador, financeiro e programador). A D1 (contas e saldo inicial só dos
+  sócios e do administrador) não muda as contas a pagar. Auditoria com o alvo `fin_conta_pagar` e `fin_conta_pagar_anexo`
+  (regra `fin_`). O worker só lê as cinco tabelas.
+- Rotas: `GET/POST /api/financeiro/contas-a-pagar`, `GET .../conta`, `POST .../mudar`, `POST .../cancelar`, `POST .../boleto`,
+  `GET/POST .../anexo`. Sem tela (a tela é o PR 5).
+
+### Hipóteses deste PR (aguardam o "ok" do responsável)
+- **D9.** O fornecedor é opcional (conta de energia, guia de imposto, aluguel de pessoa física nem sempre estão no cadastro); a
+  descrição é obrigatória.
+- **D10.** Conta a pagar só em categoria de custo, despesa ou investimento. Receita não é conta a pagar; o pró-labore, as
+  retiradas e os aportes ficam no movimento dos sócios (PR 9), que só os sócios veem (R6).
+- **D11.** Até 60 parcelas, em ordem de vencimento; competência e vencimento de 2020 até 10 anos à frente.
+- **D12.** O fator de vencimento do boleto recomeçou em 1000 em 22/02/2025: vale a data mais perto de hoje entre as duas
+  contagens. A arrecadação (48 números) não tem vencimento em lugar padrão: fica sem leitura.
+- **D13.** Mudar a conta é mandar a conta inteira de novo (a tela manda o formulário todo); mudar depois de aprovada ou paga
+  é regra dos PRs 3 e 4.
+
+### Pergunta ao responsável
+- Um boleto de banco e uma conta de consumo de verdade (pode ser antigo, já pago), para conferir a leitura. O boleto de banco
+  foi conferido com o exemplo público da documentação; a conta de consumo pelo módulo 11 só com linhas inventadas aqui.
+
+### Evidência
+- `packages/dominio/testes/financeiro-contas-a-pagar.teste.ts` (PostgreSQL real): permissões cargo por cargo, com a recusa na
+  auditoria; lançar com parcelas; recusas (grupo, receita, sócios, categoria e fornecedor desativados, datas, ordem,
+  centavos); boleto batendo e não batendo; o mesmo envio de novo e três ao mesmo tempo (uma conta só); mudar com versão,
+  motivo e reenvio; duas mudanças ao mesmo tempo (uma passa); cancelar; outra loja; anexos; a auditoria sem os detalhes para
+  quem não vê o financeiro.
+- `packages/dominio/testes/boleto.teste.ts`: o exemplo da documentação, cada número trocado recusado, fator de vencimento e
+  arrecadação.
+- `packages/banco/testes/migracao-0197.teste.ts`: ida e volta sem dados; as regras por SQL direto como `erp_app`; o worker só
+  lê; a volta recusada com dados e com uma conta gravada ao mesmo tempo.
