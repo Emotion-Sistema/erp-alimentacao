@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Quais partes do CI o PR precisa rodar? (29/12/2026: o plano gratuito do GitHub roda no máximo 20 trabalhos ao mesmo tempo e
-# cada PR pedia 14; com 8 a 10 PRs abertos a fila travava.) Responde, uma por linha, no formato do $GITHUB_OUTPUT:
+# Quais partes do CI o PR precisa rodar? (29/12/2026: o GitHub limita os trabalhos ao mesmo tempo, 20 no plano gratuito e 40
+# no Pro, assinado em 29/12; cada PR pedia 14 e, com 8 a 10 PRs abertos, a fila travava.) Responde, uma por linha, no formato do $GITHUB_OUTPUT:
 #   gestao_tela=sim|nao   testes de tela 1 a 4 e o treino (gestão, loja e site sobem juntos nesses testes)
 #   totem=sim|nao         testes de tela do totem
 #   homologacao=sim|nao   o ensaio da homologação (a imagem inteira, os 5 aplicativos, os papéis do banco, as conferências)
@@ -60,8 +60,13 @@ decidir() {
   local arquivo quantos=0 areas g=nao t=nao h=nao b=nao partes=""
   while IFS= read -r -d '' arquivo; do
     quantos=$((quantos + 1))
-    areas="$(areas_do_arquivo "$arquivo")"
-    if [ "$areas" = tudo ]; then tudo "afeta tudo: $(printf %q "$arquivo")"; return; fi
+    # Só uma resposta conhecida vale. A regra que falhou ou respondeu outra coisa (revisão do PR 704, L1): tudo.
+    if ! areas="$(areas_do_arquivo "$arquivo")"; then tudo "a regra falhou em $(printf %q "$arquivo")"; return; fi
+    case "$areas" in
+      - | g | t | h | gh | th | hb) ;;
+      tudo) tudo "afeta tudo: $(printf %q "$arquivo")"; return ;;
+      *) tudo "resposta inesperada da regra ($(printf %q "$areas")) em $(printf %q "$arquivo")"; return ;;
+    esac
     [[ "$areas" == *g* ]] && g=sim
     [[ "$areas" == *t* ]] && t=sim
     [[ "$areas" == *h* ]] && h=sim
@@ -82,11 +87,13 @@ if [ "${GITHUB_BASE_REF:-}" != main ]; then tudo "a base do PR não é a main ($
 # Como em so-texto.sh: o GitHub testa a junção do PR com a main; a diferença para o primeiro pai é o que o PR muda.
 # --no-renames: arquivo movido aparece também no lugar de onde saiu.
 if ! git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then tudo "o commit não é a junção do PR"; exit 0; fi
-mudancas="$(mktemp)"; lista="$(mktemp)"; trap 'rm -f "$mudancas" "$lista"' EXIT
+mudancas=""; lista=""; trap 'rm -f "$mudancas" "$lista"' EXIT
+if ! mudancas="$(mktemp)" || ! lista="$(mktemp)"; then tudo "não consegui criar os arquivos temporários"; exit 0; fi
 if ! git diff --raw --no-abbrev --no-renames -z 'HEAD^1' HEAD >"$mudancas"; then tudo "não consegui comparar com a main"; exit 0; fi
 # Só arquivo comum (100644, 100755) ou nenhum (000000: criado ou apagado); link simbólico e submódulo: tudo.
 while IFS= read -r -d '' dados && IFS= read -r -d '' arquivo; do
   if [[ ! "$dados" =~ ^:(000000|100644|100755)\ (000000|100644|100755)\  ]]; then tudo "não é arquivo comum: $(printf %q "$arquivo")"; exit 0; fi
-  printf '%s\0' "$arquivo" >>"$lista"
+  # Gravação que falhou (disco cheio...) deixaria a lista pela metade: tudo (revisão do PR 704, L1).
+  if ! printf '%s\0' "$arquivo" >>"$lista"; then tudo "não consegui gravar a lista dos arquivos"; exit 0; fi
 done <"$mudancas"
 decidir <"$lista"

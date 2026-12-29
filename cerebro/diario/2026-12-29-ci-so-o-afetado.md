@@ -1,7 +1,7 @@
 # 29/12/2026: CI roda só o afetado (menos trabalhos por PR)
 
-- Assunto: o plano gratuito do GitHub roda no máximo 20 trabalhos ao mesmo tempo; cada PR pedia 14 e, com 8 a 10 PRs
-  abertos, a fila travava. Agora cada PR roda só as telas e os ensaios da área que ele muda.
+- Assunto: o GitHub limita os trabalhos ao mesmo tempo (20 no plano gratuito; o responsável assinou o Pro em 29/12, que
+  dá 40); cada PR pedia 14 e, com 8 a 10 PRs abertos, a fila travava. Agora cada PR roda só as telas e os ensaios da área que ele muda.
 - Branch: `ci/rodar-so-o-afetado`.
 
 ## O que foi feito
@@ -19,6 +19,9 @@
     (`package.json`, `pnpm-lock.yaml`, `tsconfig*`, `docker-compose.yml`, `.dockerignore`...), o resto de `infra/`, aplicativo
     novo, pasta desconhecida, link ou submódulo, PR empilhado, lista vazia, push na main.
   - Nenhuma área: texto de `cerebro/` e `docs/`, `.claude/` e os testes do vitest dos aplicativos (`apps/*/testes/`).
+- Revisão do PR 704 (aprovado, com 5 ajustes): a regra que falha ou dá resposta desconhecida, a criação dos temporários e a
+  gravação da lista que falham, tudo isso agora roda tudo (antes, uma regra quebrada pulava as telas e a homologação em
+  silêncio); o teste confere as condições exatas dos trabalhos e o "verificar" inteiro (sabotagens ficaram vermelhas).
 - `scripts/ci/areas.teste.sh` (roda na base): 45 casos de lista, 14 de PR de mentira e conferências que ficam vermelhas se a
   regra ficar para trás: destinos dos imports das 3 suítes de tela, nenhum aplicativo importa de outro, quais aplicativos
   cada tela sobe, quem lê `docs/` ou `cerebro/`, e que o `ci.yml` usa a lista inteira no push da main. Sabotagens feitas
@@ -50,11 +53,10 @@ PRs de totem e de testes de tela (6 a 7 trabalhos a menos cada). `packages/` con
 a imagem usam o domínio e o banco).
 
 ## O que ficou pendente
-- `Testes de tela (1)` falhou neste PR em `avisos.spec.ts:33` (linha 49: "Li e entendi" não deixa o comunicado
-  "resolvido"). NÃO é deste PR (só CI): o mesmo teste falhou igual no PR `feat/e32-calculadoras-base`, na mesma main, e a
-  ordem dos testes antes dele é a mesma da última rodada verde da main. Passou às 08h33 (horário de Brasília) e falhou às
-  09h48 e 09h59; nenhum código de avisos mudou desde a última main verde. Hipótese a investigar em tarefa própria: algo
-  depende da hora (UTC × Brasília, janela 09h a 12h). Na tela, o erro do "Li e entendi" some porque a releitura seguinte
-  limpa a mensagem (`carregar` faz `setErro("")`), então a falha fica muda.
+- A falha da `Testes de tela (1)` no 1º head (`avisos.spec.ts:33`, "Li e entendi" sem efeito) não era deste PR: causa
+  achada e corrigida no PR 702 (`resolverAviso` com `greatest(now(), visto_em)`).
+- Pendência conhecida (revisão do PR 704, L5): no push na main, o ensaio de restauração do backup só olha o último commit
+  (`HEAD~1`). Com a fila da main (as rodadas do meio saem), uma migração que entrou numa rodada que saiu da fila não liga o
+  ensaio na rodada seguinte. Não mexido aqui.
 - Ver o próprio PR rodar tudo (mexe em `.github/`) e o primeiro PR de totem ou de texto rodar só a sua parte.
 - Se a fila ainda travar: o próximo passo é olhar `packages/` (hoje sempre "tudo"), não afrouxar esta regra.

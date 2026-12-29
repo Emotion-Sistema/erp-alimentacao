@@ -57,7 +57,7 @@ caso "$TUDO" "quebra de linha no nome" $'apps/site/a.ts\npackages/a.ts'
 caso "$TUDO" "caminho absoluto" /etc/passwd
 
 echo "== PR de mentira, como o GitHub monta"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)"; trap 'rm -rf "$T" "$T.raso"' EXIT
 g() { git -C "$T" -c user.name=teste -c user.email=teste@exemplo.invalid -c commit.gpgsign=false "$@"; }
 montar() { # <nome do ramo> <comando que muda os arquivos>: sai da main, muda, a main anda e o GitHub junta os dois.
   g checkout -q -b "$1" base; (cd "$T" && eval "$2"); g add -A; g commit -qm "$1"
@@ -90,8 +90,31 @@ montar apaga "rm apps/totem/a.ts"
 conferir "nao sim sim nao [\"totem\"]" "PR que apaga um arquivo do totem" "$(veio)"
 g checkout -q --detach site
 conferir "$TUDO" "commit que não é junção" "$(veio)"
-git clone -q --depth 1 "file://$T" "$T/raso"
-conferir "$TUDO" "checkout sem o commit anterior" "$(cd "$T/raso" && GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main bash "$REGRA" 2>/dev/null | resumo)"
+git clone -q --depth 1 "file://$T" "$T.raso"
+conferir "$TUDO" "checkout sem o commit anterior" "$(cd "$T.raso" && GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main bash "$REGRA" 2>/dev/null | resumo)"
+
+echo "== a regra quebrada roda tudo (revisão do PR 704, L1)"
+# Cópias estragadas do areas.sh: a resposta de cada arquivo e a gravação da lista não podem virar "nao" em silêncio.
+sabotada() { # <nome> <programa python que troca o texto do areas.sh>
+  python3 -c "import sys; s = open(sys.argv[1]).read(); $2; open(sys.argv[2], 'w').write(s)" "$REGRA" "$T/$1.sh"
+}
+sabotada falha "s = s.replace('areas_do_arquivo() {\n', 'areas_do_arquivo() {\n  return 1\n', 1)"
+conferir "$TUDO" "a regra do arquivo falha sem responder" "$(printf '%s\0' packages/a.ts | bash "$T/falha.sh" --lista 2>/dev/null | resumo)"
+sabotada falha-com-resposta "s = s.replace('areas_do_arquivo() {\n', 'areas_do_arquivo() {\n  echo -; return 1\n', 1)"
+conferir "$TUDO" "a regra do arquivo responde \"-\" mas falha" "$(printf '%s\0' packages/a.ts | bash "$T/falha-com-resposta.sh" --lista 2>/dev/null | resumo)"
+sabotada estranha "s = s.replace('areas_do_arquivo() {\n', 'areas_do_arquivo() {\n  echo nada; return 0\n', 1)"
+conferir "$TUDO" "a regra do arquivo responde algo desconhecido" "$(printf '%s\0' apps/site/a.ts | bash "$T/estranha.sh" --lista 2>/dev/null | resumo)"
+sabotada vazia "s = s.replace('areas_do_arquivo() {\n', 'areas_do_arquivo() {\n  return 0\n', 1)"
+conferir "$TUDO" "a regra do arquivo não responde nada" "$(printf '%s\0' apps/site/a.ts | bash "$T/vazia.sh" --lista 2>/dev/null | resumo)"
+# A gravação da lista falha depois do primeiro arquivo (disco que enche no meio): o PR muda o site e packages/, e a lista
+# ficaria só com o site. Tem de rodar tudo, não só a tela da gestão.
+sabotada disco-cheio "s = s.replace('set -uo pipefail\n', 'set -uo pipefail\ngravar() { [ -s \"\$lista\" ] && return 1; printf \"%s\\\\0\" \"\$1\" >>\"\$lista\"; }\n', 1).replace('printf \'%s\\\\0\' \"\$arquivo\" >>\"\$lista\"', 'gravar \"\$arquivo\"', 1)"
+conferir 1 "a sabotagem da gravação mudou mesmo a cópia" "$(grep -c '^ *if ! gravar "\$arquivo"\|^ *gravar "\$arquivo"$' "$T/disco-cheio.sh")"
+montar site-e-pacote "echo c >apps/site/a.ts; echo c >packages/dominio/a.ts"
+conferir "$TUDO" "a lista dos arquivos não grava inteira" \
+  "$(cd "$T" && GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main bash "$T/disco-cheio.sh" 2>/dev/null | resumo)"
+conferir "$TUDO" "não dá para criar os arquivos temporários" \
+  "$(cd "$T" && TMPDIR="$T/nao-existe" GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF=main bash "$REGRA" 2>/dev/null | resumo)"
 
 echo "== o ci.yml usa a regra do jeito certo"
 CI=.github/workflows/ci.yml
@@ -100,6 +123,42 @@ conferir 1 "no push da main, a matriz da tela é a inteira (a mesma do areas.sh)
 conferir 1 "o push na main não é cancelado pela junção seguinte (a rede de segurança termina)" \
   "$(grep -cxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$CI")"
 conferir 1 "o trabalho \"O que mudou\" grava as áreas" "$(grep -cF 'bash scripts/ci/areas.sh >> "$GITHUB_OUTPUT"' "$CI")"
+# As travas (revisão do PR 704, L2): cada condição que pula um trabalho, e o "verificar" inteiro (sem os comentários), têm
+# de ser exatamente estas. Mudou de propósito? Mude aqui também, com o mesmo cuidado.
+trabalho() { awk -v j="  $1:" '$0 == j { dentro = 1; print; next } dentro && /^  [a-z_]+:$/ { exit } dentro' "$CI"; }
+condicao() { trabalho "$1" | grep -m1 '^    if: '; }
+conferir "    if: \${{ !cancelled() && needs.mudou.outputs.so_texto != 'sim' }}" "condição dos testes do vitest" "$(condicao testes)"
+conferir "    if: \${{ !cancelled() && (github.event_name != 'pull_request' || (needs.mudou.outputs.so_texto != 'sim' && needs.mudou.outputs.partes_tela != '[]')) }}" \
+  "condição da tela" "$(condicao tela)"
+conferir "    if: \${{ !cancelled() && (github.event_name != 'pull_request' || needs.mudou.outputs.homologacao != 'nao') }}" \
+  "condição da homologação" "$(condicao homologacao)"
+conferir "    if: \${{ !cancelled() && (github.event_name != 'pull_request' || needs.mudou.outputs.backup != 'nao') }}" \
+  "condição do backup" "$(condicao backup)"
+VERIFICAR='  verificar:
+    name: Lint, tipos, testes e build
+    runs-on: ubuntu-latest
+    needs: [mudou, base, testes, tela]
+    if: always()
+    steps:
+      - name: Tudo passou?
+        env:
+          MUDOU: ${{ needs.mudou.result }}
+          SO_TEXTO: ${{ needs.mudou.outputs.so_texto }}
+          PARTES_TELA: ${{ needs.mudou.outputs.partes_tela }}
+          EVENTO: ${{ github.event_name }}
+          BASE: ${{ needs.base.result }}
+          TESTES: ${{ needs.testes.result }}
+          TELA: ${{ needs.tela.result }}
+        run: |
+          echo "o que mudou: $MUDOU (só texto: ${SO_TEXTO:-sem resposta}; partes da tela: ${PARTES_TELA:-sem resposta}) | base: $BASE | testes: $TESTES | tela: $TELA"
+          test "$MUDOU" = "success"
+          test "$BASE" = "success"
+          esperado=success
+          if [ "$SO_TEXTO" = "sim" ] && [ "$EVENTO" = "pull_request" ]; then esperado=skipped; fi
+          test "$TESTES" = "$esperado"
+          if [ "$PARTES_TELA" = "[]" ] && [ "$EVENTO" = "pull_request" ]; then esperado=skipped; fi
+          test "$TELA" = "$esperado"'
+conferir "$VERIFICAR" "o \"verificar\" (teste obrigatório) aceita pulado só onde a regra manda" "$(trabalho verificar | grep -v '^[[:space:]]*#' | sed '/^$/d')"
 
 echo "== as telas e os ensaios não usam nada que a regra deixe de fora"
 # 1. Para onde apontam os import/require relativos das três suítes de tela (pasta de cima: apps/<app>[/<testes...>] ou

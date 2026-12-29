@@ -27,8 +27,8 @@ permissions:
 # continuam aparecendo com o mesmo nome. A regra é scripts/ci/so-texto.sh (casos provados em so-texto.teste.sh, na base):
 # texto misturado com código, qualquer dúvida e todo push na main rodam TUDO.
 #
-# Só o afetado (29/12/2026): o plano gratuito do GitHub roda no máximo 20 trabalhos ao mesmo tempo e cada PR pedia 14; com 8 a
-# 10 PRs abertos a fila travava. Num PR, as telas e os ensaios rodam só quando a área deles muda (scripts/ci/areas.sh, casos e
+# Só o afetado (29/12/2026): o GitHub limita os trabalhos ao mesmo tempo (20 no plano gratuito, 40 no Pro, assinado em 29/12)
+# e cada PR pedia 14; com 8 a 10 PRs abertos a fila travava. Num PR, as telas e os ensaios rodam só quando a área deles muda (scripts/ci/areas.sh, casos e
 # conferências em areas.teste.sh, na base): telas 1 a 4 e treino (gestão, loja e site), tela do totem, ensaio da homologação
 # e ensaio do backup. packages/, scripts/, a configuração da raiz, o próprio CI, PR empilhado e qualquer dúvida rodam TUDO.
 # A base e os testes do vitest não mudam (rodam em todo PR que não é só de texto). No push na main roda TUDO, sem filtro
@@ -266,9 +266,9 @@ jobs:
 
   homologacao:
     name: Ensaio da homologação (Docker)
-    # Obrigatório para a main. Num PR que não mexe na área dele (scripts/ci/areas.sh: a imagem leva os 5 aplicativos, então
-    # só texto, testes, o worker... ver a regra) é pulado: trabalho pulado conta como aprovado no teste obrigatório. Só é
-    # pulado com a resposta "nao": se "O que mudou" falhar, o ensaio roda.
+    # Obrigatório para a main. Num PR que não mexe na área dele, é pulado (scripts/ci/areas.sh). A imagem leva os 5 aplicativos:
+    # só um PR de texto, de testes ou de .claude/ fica de fora; um PR só do worker, por exemplo, roda o ensaio. Trabalho pulado
+    # conta como aprovado no teste obrigatório. Só é pulado com a resposta "nao": se "O que mudou" falhar, o ensaio roda.
     needs: mudou
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.mudou.outputs.homologacao != 'nao') }}
     runs-on: ubuntu-latest
