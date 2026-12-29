@@ -677,6 +677,24 @@ describe("o papel do totem (erp_totem): só o mínimo", () => {
 });
 
 describe("revisão do PR T2a: o papel do totem só alcança o próprio pedido (A1), o link é só do online (M1), a lista da equipe (L1)", () => {
+  it("revisão do PR 694 (2ª rodada, L2): o totem não grava o pedido do totem num pedido alheio (o worker o anonimizaria); o dele, pelo Pagar, sim", async () => {
+    const b = await base("10");
+    const { pedidoId: balcao } = await abrirPedido(db, atendente, { tipo: "balcao", nome: "Balcão Alheio Fictício" });
+    const gravar = (ponto: string) =>
+      sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
+        VALUES (${balcao}, ${`l2-${randomUUID()}`}, 'retirada', 2500, 0, 0, 2500, ${ponto}, ${totem.id})`.execute(totemDb);
+    // Num pedido aberto pela equipe (do totem pareado): recusado pela conferência do pedido do totem (0120); como online, também.
+    await expect(gravar("totem")).rejects.toThrow(/aberto pelo totem/);
+    await expect(gravar("online")).rejects.toThrow(/só grava pedido do totem/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE pedido_id = ${balcao}`.execute(db)).rows[0]!.n).toBe(0);
+    // O caminho de verdade: o Pagar do totem grava o pedido do totem no pedido que ele mesmo abriu.
+    const x = await daCobranca((await pagar(corpo(b.prato, 1))).cobrancaId);
+    const autor = (await sql<{ id: number }>`SELECT id FROM totem_autor_tecnico()`.execute(db)).rows[0]!.id;
+    expect(
+      (await sql<{ ponto: string; aberto_por: number }>`SELECT o.ponto_de_venda AS ponto, p.aberto_por FROM loja_pedido o JOIN pedido p ON p.id = o.pedido_id WHERE o.pedido_id = ${x.pedido}`.execute(db)).rows[0],
+    ).toEqual({ ponto: "totem", aberto_por: autor });
+  });
+
   it("o papel do totem não muda estoque, não reserva nem solta reserva de outro pedido, não mexe em comanda do salão", async () => {
     const b = await base("10");
     // Uma comanda do salão aberta, com item, e um pedido do totem esperando o Pix.

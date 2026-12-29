@@ -649,7 +649,9 @@ export async function pagarPedidoOnline(
       const conta = await calcularConta(trx, pedidoId);
       if (conta.totalCentavos !== rev.totalCentavos || conta.pagoCentavos !== rev.totalCentavos)
         throw new ErroDeRegra("conflito", "O pedido mudou agora. Confira o pedido e toque em Pagar de novo.");
-      await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${pedidoId}, 'quitada', ${conta.totalCentavos}, ${ator.usuarioId})`.execute(trx);
+      // A conta paga pela função estreita do banco (migração 0175): a loja não insere a conta paga direto; o banco confere o
+      // pedido online pago inteiro na fatura da empresa, já enviado, e grava com o total do pedido e o sistema da loja.
+      await sql`SELECT loja_conta_quitada_na_fatura(${pedidoId})`.execute(trx);
       await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('loja_online.na_fatura', 'loja_pedido', ${String(lojaPedidoId)},
         ${JSON.stringify({ pedidoId, faturaCentavos: rev.faturaEmpresaCentavos })}::jsonb)`.execute(trx);
       return { semCobranca: true as const };

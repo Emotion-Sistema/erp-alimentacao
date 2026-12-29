@@ -217,6 +217,11 @@ export const ACOES = [
   "financeiro.gerenciar",
   "faturamento.ver",
   "contabil.ver",
+  // Painéis (E33, decisão 0081, H1): abrir a área "Painéis" (os indicadores do RC-16). O que cada cargo vê DENTRO dela vem
+  // das ações que já protegem cada dado: o dinheiro com `caixa.fechamentos_ver`, os pedidos com `pedidos.ver_todos`, Mês e
+  // Personalizado com `faturamento.ver` e a margem com `custos.ver` e `faturamento.ver`. Sócios, administrador, gerente,
+  // financeiro, supervisor e programador; caixa, atendente, cozinha, motoboy e contador não.
+  "paineis.ver",
   // Pacote contábil (E31, decisão 0082; H4 ajustada pela resposta do responsável de 29/12/2026: "quem gera e manda o pacote
   // é o administrador"). contabil.gerar: gerar o pacote do mês (nova versão só se algo mudou), marcar "Enviado" e marcar
   // "Recebido" quando o contador confirmar por fora (o contador não entra no sistema). contabil.anexar: anexar ao mês a guia
@@ -225,6 +230,11 @@ export const ACOES = [
   // (contabil.ver), sem gerar nem anexar.
   "contabil.gerar",
   "contabil.anexar",
+  // Calculadoras que usam o faturamento ou o dinheiro da empresa (E32, decisão 0083, H1; RC-16 "Quem vê"): CMV %, preço de
+  // venda, preço por canal, margem de contribuição, simulador de promoção e combo, ponto de equilíbrio, custo de mão de obra
+  // e custo da entrega. Só os sócios, o administrador, o financeiro e o programador (fica entre as financeiras: o gerente,
+  // que não é sócio, nunca tem). As outras calculadoras usam as ações que já existem (`calculadoras-comum.ts`).
+  "calculadoras.negocio",
 ] as const;
 export type Acao = (typeof ACOES)[number];
 
@@ -240,6 +250,7 @@ export const ACOES_FINANCEIRAS: readonly Acao[] = [
   "contabil.ver",
   "contabil.gerar",
   "contabil.anexar",
+  "calculadoras.negocio",
   "funcionarios.consumo",
   "funcionarios.aviso_conta",
   "convenios.gerenciar",
@@ -338,6 +349,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "contabil.ver",
     "contabil.gerar", // o pacote contábil do mês: gerar, marcar Enviado e Recebido (decisão 0082, H4)
     "contabil.anexar", // a guia e o protocolo do mês, que o contador manda por fora (decisão 0082, H4)
+    "calculadoras.negocio", // decisão 0083 (E32, H1): as calculadoras de preço, margem e negócio
     "custos.ver",
     "custos.ver_estoque", // decisão 0064: os Custos do estoque de todas as áreas, só para ler (sem nenhuma área)
     "compras.materiais",
@@ -346,6 +358,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "fiscal.ver",
     "pagamento_online.ver_devolucoes", // decisão 0058 (hipótese H7): vê as devoluções, sem tentar de novo nem cancelar
     "loja_online.ligar_minha_conta",
+    "paineis.ver", // decisão 0081 (H1): os painéis com o dinheiro, sem os pedidos (como no Relatório de vendas)
   ],
   supervisor: [
     "usuarios.ver",
@@ -366,6 +379,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "fiscal.emitir", // reenviar e emitir de novo a nota (decisão 0048, H2 respondida em 18/12/2026)
     "clube.identificar_na_comanda", // o Clube na comanda (decisão 0072, parte 5b)
     "clube.atender_na_comanda",
+    "paineis.ver", // decisão 0081 (H1): os painéis do salão em quantidade, sem valor em R$ (não tem caixa.fechamentos_ver)
   ],
   // Atendente altera pedido; os supervisores são avisados e o gerente vê numa aba própria (14/11/2026).
   // O Clube na comanda (decisão 0072, parte 5b): identifica o membro e lança a troca, a cortesia e o "para outra pessoa".

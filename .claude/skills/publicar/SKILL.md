@@ -84,6 +84,16 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    **Nunca reverter para uma versão de antes do PR 625** (nome na TV só por escolha, migração 0156; decisão 0066, adendo
    de 26/12/2026): o código de antes mostra na TV o primeiro nome de todos os pedidos com nome, mesmo de quem não marcou o
    sim (LGPD). Depois desse PR, o conserto é sempre para a frente.
+   **Ordem da loja e a conta paga (migração 0175; decisão 0059, adendo de 29/12/2026):** na ida, a 0175 entra JUNTO com a
+   loja nova (o atualizador aplica as migrações e logo troca a versão). Com a loja ANTIGA e o banco NOVO (a janela entre a
+   migração e a troca, ou depois da volta automática do atualizador, que troca o código e NÃO desfaz o banco:
+   `infra/homologacao/atualizar.sh`, função `voltar`), o "Pagar" do resto zero do convênio (a empresa paga tudo) falha
+   inteiro, sem gravar nada (nem pedido, nem fatura, nem baixa): a loja antiga insere a conta paga direto e o banco recusa.
+   Nenhum dinheiro é cobrado; o cliente vê o erro e pode pedir de novo depois. **Homologação:** risco aceito (o resto zero
+   fica indisponível até o conserto para a frente). **Produção:** publique a loja e a 0175 na mesma implantação e confira
+   um resto zero em modo de teste logo depois; se a versão nova voltar sozinha, conserte para a frente. A volta manual da
+   0175 (só permissões e a função, sem apagar dado) reabre o furo da loja marcando "pago": só com a confirmação do
+   responsável, pela skill `migracao-segura`, e registrada no cérebro.
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 

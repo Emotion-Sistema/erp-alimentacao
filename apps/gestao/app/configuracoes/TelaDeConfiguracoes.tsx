@@ -24,6 +24,7 @@ import { AvisoComDesfazer, type AvisoRapido } from "../pecas/AvisoComDesfazer";
 import { ContextoDasConfiguracoes, ContextoDoLugar, emFrase, type AvisoDaTela, type InfoDoBloco, type Pendencia } from "./contexto";
 import { SecaoCaixa } from "./SecaoCaixa";
 import { SecaoFiscal } from "./SecaoFiscal";
+import { SecaoEmpresa } from "./SecaoEmpresa";
 import { PrecosNoSite } from "./SecaoCardapio";
 import { LojaOnline } from "./SecaoLojaOnline";
 import { PagamentoDosMotoboys } from "./SecaoMotoboys";
@@ -31,6 +32,7 @@ import { Totens } from "./SecaoTotens";
 import { Maquininhas } from "./SecaoMaquininhas";
 import { PixDosTotens } from "./SecaoPixDosTotens";
 import { Tvs } from "./SecaoTvs";
+import { VideoDoPendrive } from "./SecaoPendrive";
 import { Aparelhos } from "./SecaoAparelhos";
 import { Estacoes, TiposDeProducao } from "./SecaoCozinha";
 import { HorariosDeVenda, Turnos } from "./SecaoLoja";
@@ -66,10 +68,14 @@ function conteudoDaTela(tela: CodigoDaTela, p: PermissoesDaTela): ReactNode {
       );
     case "tvs":
       return <Tvs />;
+    case "tvs-pendrive":
+      return <VideoDoPendrive />;
     case "aparelhos":
       return <Aparelhos />;
     case "fiscal":
       return <SecaoFiscal />;
+    case "empresa":
+      return <SecaoEmpresa />;
   }
 }
 

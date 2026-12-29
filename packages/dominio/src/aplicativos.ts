@@ -70,7 +70,9 @@ export type IconeDoMenu =
   | "lupa"
   | "cofre"
   | "livro"
-  | "engrenagem";
+  | "engrenagem"
+  // Calculadoras (E32, decisão 0083).
+  | "calculadora";
 
 /** Ação principal do aplicativo: o botão redondo grande no meio da barra de baixo, no celular. */
 export type AcaoPrincipal = { texto: string; caminho: string; acao: Acao };
@@ -362,6 +364,15 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "etiqueta",
       },
       {
+        // Calculadoras (E32, decisão 0083): a cozinheira (que tem cadastros.ver e não usa o menu agrupado) chega por aqui;
+        // cada calculadora confere a regra dela (H1). Quem usa a gestão inteira vê pelo menu agrupado.
+        caminho: "/calculadoras",
+        texto: "Calculadoras",
+        curto: "Calcular",
+        acao: "cadastros.ver",
+        icone: "calculadora",
+      },
+      {
         // Horários de venda e Tipos de produção viraram seções de Configurações (decisão 0042, parte 8). Quem tem só
         // cadastros.ver (cozinheira, financeiro) vê nelas só o que já via, para ler.
         caminho: "/configuracoes",
@@ -428,6 +439,14 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "grafico",
       },
       {
+        // Painéis (E33, decisão 0081). Como no Relatório de vendas, no aplicativo Financeiro o item segue o faturamento (o
+        // gerente e o supervisor veem pelo menu agrupado); a página confere paineis.ver, e o financeiro vê o dinheiro sem os pedidos.
+        caminho: "/relatorios/paineis",
+        texto: "Painéis",
+        acao: "faturamento.ver",
+        icone: "painel",
+      },
+      {
         // No aplicativo Financeiro o item segue o acesso ao financeiro (o gerente geral vê pela Gestão e
         // não pode ganhar o aplicativo Financeiro); a página confere funcionarios.consumo.
         caminho: "/consumo-funcionarios",
@@ -452,6 +471,15 @@ const ESCRITOS: readonly Aplicativo[] = [
         texto: "Cofre",
         acao: "financeiro.ver",
         icone: "cofre",
+      },
+      {
+        // Calculadoras (E32, decisão 0083): no aplicativo Financeiro o item segue as calculadoras de negócio (o gerente, que
+        // tem cadastros.ver, não pode ganhar o aplicativo Financeiro); a página confere cadastros.ver e cada calculadora a dela.
+        caminho: "/calculadoras",
+        texto: "Calculadoras",
+        curto: "Calcular",
+        acao: "calculadoras.negocio",
+        icone: "calculadora",
       },
       {
         caminho: "/financeiro/contabil",

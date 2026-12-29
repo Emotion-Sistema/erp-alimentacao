@@ -1,0 +1,20 @@
+/* Calculadoras (E32, decisão 0083): a lista de cada bloco e o resultado na gaveta. Só variáveis do tema. */
+.calc-lista { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.calc-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-3); padding: var(--espaco-3) 0; }
+.calc-item + .calc-item { border-top: 1px solid var(--cor-linha); }
+.calc-item__texto { display: grid; gap: 2px; min-width: 0; flex: 1 1 18rem; }
+.calc-item__texto > span { color: var(--cor-texto-suave); font-size: 0.9375rem; line-height: 1.4; }
+.calc-item__depende { font-size: 0.8125rem !important; }
+.calc-item__lado { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.calc-item__lado .erp-botao { min-height: 44px; }
+.calc-conta { display: grid; gap: var(--espaco-3); }
+.calc-resultado__selos { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.calc-fontes { margin: 0; padding-left: 1.2em; color: var(--cor-texto-suave); font-size: 0.9375rem; line-height: 1.5; }
+@media (max-width: 640px) {
+  .calc-item__lado .erp-botao { min-height: 48px; }
+}
+.calc-detalhe { font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.calc-peso { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--espaco-3); align-items: start; }
+@media (max-width: 640px) {
+  .calc-peso { grid-template-columns: minmax(0, 1fr); }
+}

@@ -10,6 +10,7 @@
 import { CANAIS, type Canal } from "@erp/dominio/horarios";
 import {
   acrescimoNoCanal,
+  obrigatoriasMaisBaratas,
   precoDoAdicionalNoCanal,
   precoDoItem,
   textoDosCentavos,
@@ -35,21 +36,13 @@ function escolhaDoCombo(produto: Produto, porId: Map<number, Produto>, canal: Ca
   return { escolha, parte: "" };
 }
 
-/** As escolhas obrigatórias mais baratas no canal (para o "a partir de"). */
-function obrigatoriasMaisBaratas(oferecidos: GrupoDeAdicionais[], canal: Canal) {
-  const escolhas: { id: number; quantidade: number }[] = [];
-  for (const g of oferecidos) {
-    let falta = g.minimo;
-    const itens = g.itens.filter((i) => i.ativo).sort((a, b) => precoDoAdicionalNoCanal(a, canal) - precoDoAdicionalNoCanal(b, canal) || a.ordem - b.ordem);
-    for (const i of itens) {
-      if (falta <= 0) break;
-      const q = Math.min(falta, i.maximoPorItem);
-      escolhas.push({ id: i.id, quantidade: q });
-      falta -= q;
-    }
-  }
-  return escolhas;
-}
+/** As escolhas obrigatórias mais baratas no canal (para o "a partir de"): a conta de `obrigatoriasMaisBaratas` (a mesma do vídeo do pendrive). */
+const obrigatorias = (oferecidos: GrupoDeAdicionais[], canal: Canal) =>
+  obrigatoriasMaisBaratas(
+    oferecidos.map((g) => ({ minimo: g.minimo, itens: g.itens.filter((i) => i.ativo) })),
+    (i) => precoDoAdicionalNoCanal(i, canal),
+    (i) => i.ordem,
+  ).escolhas;
 
 /**
  * `produto`: como está na janela agora (tamanhos com ids provisórios); nulo quando algum preço
@@ -80,12 +73,12 @@ export function PreviaDoPreco({
           precos: CANAIS.map((canal) => {
             const { escolha, parte } = escolhaDoCombo(produto, produtosPorId, canal, extremo);
             if (!escolha) return { ok: false as const, motivo: TP.janela.previaParteSemOpcao(parte) };
-            return precoDoItem(produto, grupos, canal, { adicionais: obrigatoriasMaisBaratas(obrigatorios, canal), combo: escolha }, produtos);
+            return precoDoItem(produto, grupos, canal, { adicionais: obrigatorias(obrigatorios, canal), combo: escolha }, produtos);
           }),
         }))
       : (produto.tamanhos.length ? produto.tamanhos : [null]).map((t) => ({
           nome: t ? t.nome : TP.janela.previaSemTamanho,
-          precos: CANAIS.map((canal) => precoDoItem(produto, grupos, canal, { tamanhoId: t?.id ?? null, adicionais: obrigatoriasMaisBaratas(obrigatorios, canal) })),
+          precos: CANAIS.map((canal) => precoDoItem(produto, grupos, canal, { tamanhoId: t?.id ?? null, adicionais: obrigatorias(obrigatorios, canal) })),
         }));
     const falha = linhas.flatMap((l) => l.precos).find((r) => !r.ok);
     // No combo, a linha já diz "A partir de" ou "Até": o valor vai sem o prefixo.

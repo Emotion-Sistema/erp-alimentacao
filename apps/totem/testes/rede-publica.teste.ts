@@ -44,6 +44,7 @@ describe.each([
       segundo_fator: 401,
       confirmar_codigo: 401,
       trocar_senha: 409,
+      desatualizado: 409,
     };
     for (const [codigo, status] of Object.entries(codigos)) {
       const r = http.respostaDeErro(new ErroDeRegra(codigo as CodigoDeErro, "Frase.", { segredo: "interno" }));

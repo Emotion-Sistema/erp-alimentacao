@@ -1440,3 +1440,21 @@ export async function publicoDasFichasDosProdutos(db: Banco, produtoIds: number[
     if (!saida.has(id)) saida.set(id, { situacao: "em_conferencia", contem: [], tracos: [], opcionais: [], codigos: { contem: [], tracos: [], opcionais: [] }, ingredientes: [] });
   return saida;
 }
+
+/** Uma ficha ativa com receita, para escolher na calculadora de escala de receita (E32, decisão 0083). Sem custo. */
+export type FichaParaCalculadora = { id: number; tipo: TipoDeFicha; nome: string; unidadeRendimento: UnidadeDaFicha | null; rende: string | null };
+
+/**
+ * USO INTERNO DO SERVIDOR (não confere permissão; quem chama já conferiu a calculadora): as fichas ATIVAS com versão atual,
+ * com o nome do que descrevem e quanto a versão atual rende. Sem custo, sem item.
+ */
+export async function fichasParaCalculadora(db: Banco): Promise<FichaParaCalculadora[]> {
+  const linhas = (await linhasDasFichas(db)).filter((l) => l.ativo && l.versaoAtualId !== null);
+  const nomes = await nomesDosAlvos(db, linhas);
+  const ids = linhas.map((l) => l.versaoAtualId!);
+  const rendes = ids.length ? await db.selectFrom("ficha_versao").select(["id", "rende"]).where("id", "in", ids).execute() : [];
+  const rendePorVersao = new Map(rendes.map((r) => [r.id, r.rende === null ? null : Fracao.decimal(r.rende).texto(4)]));
+  return linhas
+    .map((l) => ({ id: l.id, tipo: l.tipo, nome: nomes.get(l.id) ?? "?", unidadeRendimento: l.unidadeRendimento, rende: rendePorVersao.get(l.versaoAtualId!) ?? null }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || a.id - b.id);
+}

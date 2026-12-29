@@ -266,20 +266,45 @@ export function GraficoDeLinha({
   );
 }
 
-/** Barras deitadas (mais vendidos, perdas por motivo...): nome, valor à direita e a barra embaixo. */
-export function BarrasDoPainel({ rotulo, linhas, cor = "atual" }: { rotulo: string; linhas: { chave: string; nome: string; valor: number; texto: string }[]; cor?: "atual" | "neutra" }) {
+/**
+ * Barras deitadas (mais vendidos, perdas por motivo...): nome, valor à direita e a barra embaixo. Com `aoAbrir`, a linha
+ * inteira é um botão que abre o detalhe (nos Painéis, a lista que forma o número; decisão 0081).
+ */
+export function BarrasDoPainel({
+  rotulo,
+  linhas,
+  cor = "atual",
+}: {
+  rotulo: string;
+  linhas: { chave: string; nome: string; valor: number; texto: string; apoio?: string; aoAbrir?: () => void }[];
+  cor?: "atual" | "neutra";
+}) {
   const maior = Math.max(1, ...linhas.map((l) => l.valor));
   return (
     <ul className="pn-barras" aria-label={rotulo}>
-      {linhas.map((l) => (
-        <li key={l.chave} className="pn-barras__linha">
-          <span className="pn-barras__nome">{l.nome}</span>
-          <strong className="pn-barras__valor">{l.texto}</strong>
-          <span className="pn-barras__trilho" aria-hidden="true">
-            <span className={`pn-barras__barra pn-barras__barra--${cor}`} style={{ width: `${Math.max(0, Math.min(100, (l.valor / maior) * 100))}%` }} />
-          </span>
-        </li>
-      ))}
+      {linhas.map((l) => {
+        const corpo = (
+          <>
+            <span className="pn-barras__nome">{l.nome}</span>
+            <strong className="pn-barras__valor">{l.texto}</strong>
+            <span className="pn-barras__trilho" aria-hidden="true">
+              <span className={`pn-barras__barra pn-barras__barra--${cor}`} style={{ width: `${Math.max(0, Math.min(100, (l.valor / maior) * 100))}%` }} />
+            </span>
+            {l.apoio && <span className="pn-barras__apoio">{l.apoio}</span>}
+          </>
+        );
+        return l.aoAbrir ? (
+          <li key={l.chave} data-chave={l.chave}>
+            <button type="button" className="pn-barras__linha pn-barras__botao" onClick={l.aoAbrir} aria-haspopup="dialog">
+              {corpo}
+            </button>
+          </li>
+        ) : (
+          <li key={l.chave} className="pn-barras__linha" data-chave={l.chave}>
+            {corpo}
+          </li>
+        );
+      })}
     </ul>
   );
 }
