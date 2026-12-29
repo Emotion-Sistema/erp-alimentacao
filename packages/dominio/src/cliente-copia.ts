@@ -21,7 +21,8 @@ import { decifrarCom } from "./segredos";
 import { validar } from "./validar";
 
 /** Versão do formato do arquivo (muda quando o conteúdo muda). */
-export const VERSAO_DA_COPIA = "2026-12-24";
+/** 2026-12-29: "pontosGanhos" de cada pedido vem do extrato (o ganho menos o estorno dele), não do previsto no pedido. */
+export const VERSAO_DA_COPIA = "2026-12-29";
 /** Tetos por conta (H92). */
 export const LIMITES_DA_COPIA = { contaHora: 3, contaDia: 10 } as const;
 /** Pedidos na cópia (proteção do servidor; a casa não chega perto disso por pessoa). */
@@ -190,14 +191,18 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
         taxa_entrega_centavos: number;
         desconto_centavos: number;
         total_centavos: number;
-        clube_pontos: number;
         resgate_pontos: number;
+        pontos_ganhos: number;
         pagamento: string | null;
         encerrado: string | null;
         itens: { produto: string; quantidade: number; totalCentavos: number | null; para: string | null }[];
       }>`
         SELECT o.pedido_id, o.criado_em, o.receber, k.nome, k.telefone, k.endereco, o.subtotal_centavos, o.taxa_entrega_centavos,
-          o.desconto_centavos, o.total_centavos, o.clube_pontos, o.resgate_pontos,
+          o.desconto_centavos, o.total_centavos, o.resgate_pontos,
+          -- Os pontos que o pedido de fato deu (o extrato, revisão do PR 714, L5): o ganho dele menos o estorno desse ganho.
+          -- O previsto no "Pagar" (loja_pedido.clube_pontos) não serve: o pedido não pago ou cancelado não deu nada.
+          (SELECT coalesce(sum(m.pontos), 0)::int FROM clube_ponto_movimento g JOIN clube_ponto_movimento m ON m.id = g.id OR (m.lote_id = g.id AND m.tipo = 'estorno')
+             WHERE g.loja_pedido_id = o.id AND g.tipo = 'ganho') AS pontos_ganhos,
           (SELECT lp.estado FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id ORDER BY lp.id DESC LIMIT 1) AS pagamento,
           (SELECT f.situacao FROM pedido_fim f WHERE f.pedido_id = o.pedido_id) AS encerrado,
           (SELECT coalesce(jsonb_agg(jsonb_build_object('produto', pr.nome, 'quantidade', i.quantidade, 'totalCentavos', i.total_centavos,
@@ -217,7 +222,7 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
       taxaEntregaCentavos: p.taxa_entrega_centavos,
       descontoCentavos: p.desconto_centavos,
       totalCentavos: p.total_centavos,
-      pontosGanhos: p.clube_pontos,
+      pontosGanhos: p.pontos_ganhos,
       pontosUsados: p.resgate_pontos,
       pagamento: p.pagamento,
       encerrado: p.encerrado,

@@ -286,7 +286,7 @@ export async function verFoto(req: Request, produto: string): Promise<Response> 
 
 export async function revisar(req: Request): Promise<Response> {
   try {
-    conferirOrigem(req);
+    conferirOrigem(req, { exigir: true });
     const db = obterBanco();
     const corpo = await corpoJson(req, CORPO_MAXIMO);
     const chave = chaveDoCorpo(corpo);
