@@ -21,6 +21,24 @@
   vermelhas e desfeitas: sem tirar os acentos; sem diferenciar o repetido; sem recusar os reservados; sem o serviço no que não
   foi; o seu total sem o serviço, como antes.
 
+## Revisão do PR 689 (aprovado, com ajustes antes de juntar)
+1. **Emoji partido:** o número do nome repetido cortava o nome com `slice`, que podia partir um emoji ao meio; o banco gravava
+   "�" e os nomes seguintes saíam IGUAIS (o caixa juntava as partes). Agora o corte é por grafema (`Intl.Segmenter`). Teste:
+   um nome de 30 posições quase só de emojis, 4 entradas, 4 nomes diferentes e sem "�". Com o `slice`, vermelho.
+2. **Concorrência:** teste com 8 entradas ao mesmo tempo, "Ana" e "ÁNA": 8 nomes diferentes. Tirando a trava da mesa, o teste
+   fica vermelho (em 3 de 3 rodadas), e o que aparece é a regra do banco `mesa_sessao_numero` (dois celulares com o mesmo
+   número). O contador de entradas por minuto da comanda (uma linha travada na mesma transação) também enfileira as entradas;
+   a trava da mesa é quem garante a ordem antes de tudo.
+3. **Letras parecidas:** a comparação usa NFKD (era NFD): "Ｍｅｓａ", "𝐌𝐞𝐬𝐚" e "Cliente ２" são recusados. **Aceito:** o
+   "Меsа" com letras cirílicas continua entrando (é outro alfabeto; o caixa também o vê como outro nome).
+4. **Estimativa do que ainda não foi:** sai com o desconto do caixa por porcentagem (o comum e o de funcionário), como o caixa
+   vai cobrar. Teste: 20% e 10% de serviço; a estimativa bate com a parte cobrada depois do envio (até 2 centavos do
+   arredondamento da partilha). **Leve, anotado:** o desconto de convênio (por categoria) não entra na estimativa; o de valor
+   fixo e a cortesia não mudam com itens novos.
+5. **Quem perde o cookie, ou é tirado e entra de novo, vira "Ana 2":** os itens já enviados ficam com "Ana" (outro pagador no
+   caixa), e o "Seu total" do celular novo recomeça só com os itens novos. O atendente vê os dois na lista e pode juntar no
+   caixa pela divisão. Aceito.
+
 ## O que foi decidido (e por quê)
 - **Hipótese (escolha de exibição, dá para voltar atrás):** o "Seu total" mostra o serviço, igual ao caixa (recomendação do
   revisor). Voltar atrás é trocar uma linha no domínio (`meuTotal`) e o texto da página.

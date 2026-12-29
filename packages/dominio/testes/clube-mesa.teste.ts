@@ -1569,13 +1569,60 @@ describe("o seu total com o serviço e os nomes que não se repetem na comanda (
   it('"Mesa" e "Cliente N" (os nomes da conta do caixa) são recusados no servidor, também com acento e maiúsculas; nada é gravado', async () => {
     const x = await mesaAberta(MESAS[2]!, { servico: 0 });
     const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_sessao WHERE pedido_id = ${x.pedidoId}`.execute(db)).rows[0]!.n;
-    for (const nome of ["Mesa", "mêsa", " MESA ", "Cliente 3", "cliente  12"]) {
+    // Também as letras de compatibilidade (larga, negrito matemático, o "２" largo), pelo NFKD (revisão do PR 689).
+    for (const nome of ["Mesa", "mêsa", " MESA ", "Cliente 3", "cliente  12", "Ｍｅｓａ", "𝐌𝐞𝐬𝐚", "Cliente ２"]) {
       const e = await erroDe(entrarNaMesa(loja, x.codigo, { nome }));
       expect(e.codigo, nome).toBe("dados_invalidos");
       expect(e.message).toMatch(/usado pela conta da mesa/);
     }
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_sessao WHERE pedido_id = ${x.pedidoId}`.execute(db)).rows[0]!.n).toBe(antes);
-    // Parecidos, mas não reservados: entram.
-    for (const nome of ["Mesa 5 da Ana", "Clientela", "Cliente"]) expect((await entrarNaMesa(loja, x.codigo, { nome })).numero).toBeGreaterThan(0);
+    // Parecidos, mas não reservados: entram. O "Меsа" com letras cirílicas também entra (aceito: diário de 29/12/2026).
+    for (const nome of ["Mesa 5 da Ana", "Clientela", "Cliente", "Меsа"]) expect((await entrarNaMesa(loja, x.codigo, { nome })).numero).toBeGreaterThan(0);
+  });
+
+  it("nome de 30 posições quase só de emojis, usado 4 vezes: 4 nomes diferentes, sem emoji partido ao meio (revisão do PR 689)", async () => {
+    const x = await mesaAberta(MESAS[3]!, { servico: 0 });
+    // 1 + 14 emojis (2 posições cada) + 1 = 30: cortar em 28 posições no meio da string partiria o 14º emoji.
+    const nome = `A${"😀".repeat(14)}b`;
+    expect(nome.length).toBe(30);
+    const nomes: string[] = [];
+    for (let i = 0; i < 4; i++) nomes.push(await rotulo(x.codigo, await celular(x.codigo, nome)));
+    expect(new Set(nomes).size).toBe(4);
+    for (const n of nomes) {
+      expect(n).not.toMatch(/\uFFFD/);
+      expect(n.length).toBeLessThanOrEqual(30);
+      expect(Buffer.from(n, "utf8").toString("utf8")).toBe(n);
+    }
+    expect(nomes[0]).toBe(nome);
+    expect(nomes.slice(1)).toEqual([`A${"😀".repeat(13)} 2`, `A${"😀".repeat(13)} 3`, `A${"😀".repeat(13)} 4`]);
+  });
+
+  it('8 entradas ao mesmo tempo com "Ana" e "ÁNA": 8 nomes diferentes (a trava da mesa)', async () => {
+    const x = await mesaAberta(MESAS[4]!, { servico: 0 });
+    const cels = await Promise.all(Array.from({ length: 8 }, (_, i) => celular(x.codigo, i % 2 ? "ÁNA" : "Ana")));
+    const nomes = await Promise.all(cels.map((c) => rotulo(x.codigo, c)));
+    const comparar = (n: string) => n.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+    expect(new Set(nomes.map(comparar)).size).toBe(8);
+  });
+
+  it("com o desconto do caixa por porcentagem, a estimativa do que ainda não foi já sai com ele (revisão do PR 689)", async () => {
+    const x = await mesaAberta(MESAS[0]!, { servico: 10 });
+    const ana = await celular(x.codigo, "Ana");
+    const bia = await celular(x.codigo, "Bia");
+    await marcar(x.codigo, ana, prato);
+    await marcar(x.codigo, bia, prato);
+    await enviar(x.pedidoId);
+    await aplicarDesconto(app, caixa, { pedidoId: x.pedidoId, tipo: "porcento", porcento: 20, motivo: "Cliente da casa", autorizacao: sup, chave: ch() });
+    const parte = async () => (await calcularConta(app, x.pedidoId)).pagadores.find((p) => p.pagador === "Ana")!.totalCentavos;
+    await marcar(x.codigo, ana, cafe);
+    const v = await verMesaPublica(loja, x.codigo, ana.segredo, null);
+    const precoCafe = v.naComanda.find((i) => i.meu)!.totalCentavos!;
+    const comDesconto = precoCafe - parteEmCentavos(precoCafe, 20);
+    expect(v.meuTotalCentavos).toBe((await parte()) + comDesconto + parteEmCentavos(comDesconto, 10));
+    // Depois do envio, a parte cobrada pelo caixa: a estimativa bate (até 2 centavos do arredondamento da partilha).
+    await enviar(x.pedidoId);
+    const depois = (await verMesaPublica(loja, x.codigo, ana.segredo, null)).meuTotalCentavos;
+    expect(depois).toBe(await parte());
+    expect(Math.abs(depois - v.meuTotalCentavos)).toBeLessThanOrEqual(2);
   });
 });

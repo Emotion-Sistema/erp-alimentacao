@@ -422,7 +422,12 @@ async function estadoDaMesa(db: Banco, m: { qrId: number; unidadeId: number; mes
   const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).trim().toLowerCase();
   const minhaParte = conta.pagadores.find((x) => x.pagador.trim().toLowerCase() === rotuloEu);
   const comServico = (itens: number) => itens + parteEmCentavos(itens, conta.servicoPorcento);
-  const abertoMeu = naComanda.reduce((t, i) => t + valorMeu(i), 0);
+  // O desconto do caixa por porcentagem (o comum e o de funcionário) vale também para o que for enviado depois: a estimativa
+  // do que ainda não foi já sai com ele, pela mesma conta do caixa (revisão do PR 689, item 4). O de valor fixo e a cortesia
+  // não mudam com itens novos; o do convênio (por categoria) fica de fora da estimativa (anotado no diário).
+  const porcentoDoCaixa = conta.desconto && (conta.desconto.tipo === "porcento" || conta.desconto.tipo === "funcionario") ? conta.desconto.porcento : 0;
+  const comDescontoDoCaixa = (itens: number) => itens - Math.min(itens, parteEmCentavos(itens, porcentoDoCaixa));
+  const abertoMeu = comDescontoDoCaixa(naComanda.reduce((t, i) => t + valorMeu(i), 0));
   // Sem parte na conta (nada enviado ainda, ou a divisão usou outro nome): os próprios itens, como antes, com o serviço.
   const meuTotal = minhaParte ? minhaParte.totalCentavos + comServico(abertoMeu) : comServico([...naComanda, ...naCozinha].reduce((t, i) => t + valorMeu(i), 0));
   // A prévia só nos itens do membro e nas unidades dele (o banco diz: B7 e BAIXO 3 da revisão do PR 419).
@@ -469,10 +474,21 @@ const textoDoNome = z
   .max(30, "Nome com no máximo 30 letras.")
   .refine(semInvisiveis, "Nome com caractere inválido.");
 
+const grafemas = new Intl.Segmenter("pt-BR", { granularity: "grapheme" });
+/** Corta o nome em até `maximo` posições (as mesmas do limite do nome) sem partir um caractere: nem emoji nem acento ao meio. */
+const cortarNome = (nome: string, maximo: number) => {
+  let r = "";
+  for (const { segment } of grafemas.segment(nome)) {
+    if (r.length + segment.length > maximo) break;
+    r += segment;
+  }
+  return r;
+};
 /** O nome para comparar: sem maiúsculas, sem acentos e com um espaço só entre as palavras ("Ána  Paula" = "ana paula"). */
 const nomeParaComparar = (nome: string) =>
   nome
-    .normalize("NFD")
+    // NFKD (revisão do PR 689): também as letras de compatibilidade ("Ｍｅｓａ", "𝐌𝐞𝐬𝐚", "Cliente ２") viram as comuns.
+    .normalize("NFKD")
     .replace(/\p{M}/gu, "")
     .toLocaleLowerCase("pt-BR")
     .replace(/\s+/g, " ")
@@ -501,7 +517,8 @@ async function nomeLivreNaComanda(trx: Banco, pedidoId: number, nome: string): P
   if (!usados.has(nomeParaComparar(nome))) return nome;
   for (let n = 2; ; n++) {
     const fim = ` ${n}`;
-    const candidato = `${nome.slice(0, 30 - fim.length).trimEnd()}${fim}`;
+    // Corta por grafema (revisão do PR 689): o slice partia o emoji ao meio, o banco gravava "�" e os nomes saíam iguais.
+    const candidato = `${cortarNome(nome, 30 - fim.length).trimEnd()}${fim}`;
     if (!usados.has(nomeParaComparar(candidato))) return candidato;
   }
 }
