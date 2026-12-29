@@ -713,16 +713,18 @@ export async function encerrarPelaMesa(db: Banco, codigo: unknown, segredo: unkn
 }
 
 /**
- * Quantos minutos entre dois avisos do mesmo celular quando ele troca o motivo sem ter sido atendido (G4, item 20; hipótese
- * H-G4-2 da decisão 0034). Antes, cada troca de motivo (conta, ajustar, outro, de novo conta) era um aviso urgente novo
- * no aparelho do atendente.
+ * Quantos minutos entre dois avisos do mesmo celular quando ele troca o motivo com um aviso ainda em aberto (G4, item 20;
+ * hipótese H-G4-2 da decisão 0034). Antes, cada troca de motivo (conta, ajustar, outro, de novo conta) era um aviso urgente
+ * novo no aparelho do atendente.
  */
 export const CHAMADO_DO_CELULAR_MINUTOS = 2;
 
 /**
  * Chamar o atendente (ajustar o pedido, pedir a conta, outra coisa). Funciona também sem ter entrado
- * (mesa ainda não aberta). O mesmo motivo de novo, sem ter sido atendido, não repete o aviso; outro motivo, só depois de
- * CHAMADO_DO_CELULAR_MINUTOS do último aviso deste celular. `agora`: só nos testes, o relógio (sem ele, o do banco).
+ * (mesa ainda não aberta). Com o celular na mesa (H-G4-2, revisão do PR 710): (a) o motivo que já tem aviso em aberto (nem
+ * "Li e entendi", nem "Atendi", nem vencido) não avisa de novo; (b) outro motivo até CHAMADO_DO_CELULAR_MINUTOS de um aviso em
+ * aberto deste celular fica gravado sem aviso novo, e o toque seguinte depois disso avisa; (c) o aviso resolvido não segura o
+ * próximo. `agora`: só nos testes, o relógio (sem ele, o do banco).
  */
 export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknown, dados: unknown, agora?: Date): Promise<{ chamou: true }> {
   const d = validar(z.object({ motivo: z.enum(MOTIVOS_DO_CHAMADO, { error: "Escolha o motivo." }) }).strict(), dados);
@@ -730,21 +732,31 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
   return db.transaction().execute(async (trx) => {
     const s = await sessaoDoCelular(trx, m.qrId, segredo);
     if (s) {
+      // Um chamado por vez de cada celular (revisão do PR 710, L1): toques ao mesmo tempo esperam aqui, e o segundo já vê o aviso
+      // do primeiro. Sem a trava, 9 toques juntos davam 3 avisos urgentes.
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado_cel:${s.id}`}))`.execute(trx);
       const ultimo = (
         await sql<{ tipo: string; motivo: string | null }>`
           SELECT tipo, motivo FROM mesa_sessao_evento WHERE sessao_id = ${s.id} AND tipo IN ('chamou', 'atendido') ORDER BY id DESC LIMIT 1`.execute(trx)
       ).rows[0];
-      if (ultimo?.tipo === "chamou" && ultimo.motivo === d.motivo) return { chamou: true };
-      await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${s.id}, 'chamou', ${d.motivo})`.execute(trx);
-      // Trocou o motivo antes de ser atendido (G4, item 20; hipótese H-G4-2 da decisão 0034): fica gravado (a comanda do
-      // atendente mostra o motivo novo), mas o aviso urgente sai no máximo 1 por celular a cada CHAMADO_DO_CELULAR_MINUTOS.
-      // Depois do "Atendi" o próximo chamado avisa na hora.
-      if (ultimo?.tipo === "chamou") {
-        const avisou = await sql`
-          SELECT 1 FROM aviso WHERE unidade_id = ${m.unidadeId} AND tipo = 'mesa.chamado' AND dados->>'sessaoId' = ${String(s.id)}
-            AND criado_em > coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_DO_CELULAR_MINUTOS}) LIMIT 1`.execute(trx);
-        if (avisou.rows.length) return { chamou: true };
+      // Os avisos deste celular que ainda valem: depois do último "Atendi" da comanda, sem "Li e entendi" de ninguém e não
+      // vencidos (migração 0183; a loja não lê quem recebeu nem quem resolveu). `recente`: nasceu há menos de 2 minutos.
+      const abertos = (
+        await sql<{ motivo: string; recente: boolean }>`
+          SELECT motivo, criado_em > coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_DO_CELULAR_MINUTOS}) AS recente
+          FROM mesa_chamados_em_aberto(${s.id})`.execute(trx)
+      ).rows;
+      const mudouOMotivo = ultimo?.tipo !== "chamou" || ultimo.motivo !== d.motivo;
+      // (a) Este motivo já tem aviso em aberto: não avisa de novo. Se o último chamado era outro motivo, grava (a comanda
+      // mostra o mais novo).
+      if (abertos.some((a) => a.motivo === d.motivo)) {
+        if (mudouOMotivo) await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${s.id}, 'chamou', ${d.motivo})`.execute(trx);
+        return { chamou: true };
       }
+      await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${s.id}, 'chamou', ${d.motivo})`.execute(trx);
+      // (b) Outro motivo até 2 minutos de um aviso em aberto deste celular (H-G4-2): gravado, sem aviso urgente novo. O toque
+      // seguinte, passados os 2 minutos, avisa com o motivo dele. (c) Aviso resolvido ("Li e entendi") ou atendido não segura.
+      if (abertos.some((a) => a.recente)) return { chamou: true };
     } else {
       // Sem ter entrado (ou foto do QR): um aviso por mesa e motivo a cada 5 minutos.
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado:${m.unidadeId}:${m.mesa}`}))`.execute(trx);

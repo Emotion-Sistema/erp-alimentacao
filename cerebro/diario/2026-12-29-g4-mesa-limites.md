@@ -33,3 +33,17 @@ Branch `fix/g4-mesa-limites`. Sem migração. Detalhes na decisão 0034, "Atuali
   transação que começou depois deixava o `now()` do resolver para trás, e o banco recusava. Correção em
   `packages/dominio/src/avisos.ts`: `resolvido_em = greatest(now(), visto_em)`. Teste novo em `avisos.teste.ts` (o visto à
   frente do now() do resolver); sabotagem (voltar ao `now()`) deu exatamente o erro do CI.
+
+## Revisão do PR 710 (reprovado: B1 no item 20; leves L1 a L4)
+- **B1:** o chamado calado virava o "último motivo" e calava as repetições até o "Atendi": o "Pedir a conta" podia nunca
+  avisar. Regra nova decidida pelo revisor (a, b, c na 0034, H-G4-2): cala só o motivo com aviso em aberto (sem "Li e
+  entendi", sem "Atendi", não vencido); outro motivo até 2 min de um aviso em aberto é gravado sem aviso, e o toque depois
+  dos 2 min avisa; aviso resolvido não segura. A loja não lê quem resolveu: migração **0183**, função estreita
+  `mesa_chamados_em_aberto(sessão)` (só o motivo e a hora), no `erp_loja` (papeis-regras e ensaio atualizados).
+- **L1:** trava por celular no chamado (9 toques juntos davam 3 avisos; agora 1). Teste de concorrência; sem a trava, 5 avisos.
+- **L2:** a guarda das rotas virou função testada: reconhece só duas formas de rota, cobre PUT, PATCH e DELETE, e ignora
+  comentários (sem confundir o "//" de um endereço dentro de texto). Sabotagens reais (reexportação, PUT sem origem,
+  conferirOrigem só em comentário): vermelhas.
+- **L3:** anotado na 0034: o fusível do QR inválido não poupa o banco (a leitura e o contador vêm antes da recusa).
+- **L4:** o PR 702 tem a mesma correção de `avisos.ts`; se ele entrar antes, fica a versão dele.
+- Testes num PostgreSQL só meu (porta 5744), por causa das senhas dos papéis no servidor compartilhado.

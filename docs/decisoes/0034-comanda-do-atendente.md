@@ -271,12 +271,23 @@ responsável**.
    26/12/2026), como o `loja:<rota>:todos` da loja online, que também é por rota. Um teto único somando os grupos não foi
    criado: abaixo da soma dos fusíveis (96.000), um ataque só ao ler (17 redes) passaria a barrar o entrar de quem ainda
    não está na mesa, que hoje exige 150 redes; igual à soma, não muda nada. O código que não vale ganhou o fusível dele.
-2. **Item 20, um aviso por celular a cada 2 minutos ao trocar o motivo.** Antes só o mesmo motivo repetido era juntado;
-   trocar (conta, ajustar, outro, conta) gerava um aviso urgente novo a cada toque. Agora, se o último chamado do celular
-   ainda não foi atendido e ele avisou há menos de `CHAMADO_DO_CELULAR_MINUTOS` (**H-G4-2: 2 minutos**), o chamado novo
-   fica gravado (a comanda do atendente mostra o motivo mais novo, e o histórico guarda todos, RC-17), mas não sai aviso
-   novo. Depois do "Atendi", o próximo chamado avisa na hora. O mesmo motivo continua sem aviso novo até o "Atendi". Cada
-   celular tem a própria conta. Sem ter entrado (foto do QR) continua um aviso por mesa e motivo a cada 5 minutos.
+   **Limite conhecido (revisão do PR 710, L3):** o fusível do QR inválido não poupa o banco. Antes de recusar, a rota já leu o
+   código (`situacaoNaMesa`) e gravou o contador; ele só limita o que vem depois (a regra da rota). Contra um ataque grande, o
+   que poupa o banco é o limite na frente da loja (o proxy).
+2. **Item 20, o chamado do garçom (H-G4-2, refeita na revisão do PR 710).** Antes só o mesmo motivo repetido era juntado;
+   trocar (conta, ajustar, outro, conta) gerava um aviso urgente novo a cada toque. A 1ª versão calava demais: o chamado
+   gravado sem aviso virava o "último motivo" e calava as repetições até o "Atendi", e o "Pedir a conta" podia nunca chegar
+   ao atendente (o cliente lia "Ele já vem"). **Regra (decidida na revisão):**
+   - (a) a repetição só é calada se **aquele motivo** já gerou um aviso que ainda está **em aberto**: ninguém tocou "Li e
+     entendi" nele (com o "Desfazer" contando), o atendente não tocou "Atendi" na comanda depois dele, e ele não venceu;
+   - (b) motivo diferente até **2 minutos** (`CHAMADO_DO_CELULAR_MINUTOS`) de um aviso em aberto desse celular é gravado sem
+     aviso novo; o toque seguinte, passados os 2 minutos (do mesmo motivo ou de outro), avisa com o motivo dele, o mais novo;
+   - (c) o aviso já resolvido ("Li e entendi") não segura o próximo.
+   Todo chamado fica gravado (a comanda mostra o motivo mais novo; o histórico guarda todos, RC-17). Cada celular tem a
+   própria conta, e os toques do mesmo celular ao mesmo tempo esperam numa trava (`mesa_chamado_cel:<sessão>`; antes, 9 toques
+   juntos davam 3 avisos). Sem ter entrado (foto do QR) continua um aviso por mesa e motivo a cada 5 minutos.
+   A loja não lê quem recebeu nem quem resolveu o aviso: a **migração 0183** cria `mesa_chamados_em_aberto(sessão)`, função
+   estreita (SECURITY DEFINER, só do `erp_loja`), que devolve só o motivo e a hora dos avisos em aberto do celular.
 3. **Item 18, todo POST da loja exige a origem.** A mesa e o "revisar" da loja online aceitavam o POST sem o cabeçalho
    Origin. Agora todas as rotas POST da loja passam `exigir` em `conferirOrigem` (`apps/loja/src/servidor/http.ts`):
    - sem Origin e sem `Sec-Fetch-Site`: recusado (403, "Requisição sem origem recusada.");
