@@ -7,6 +7,8 @@
  * - Contador: sem desconto, sem conta, e o cargo de contador não fica junto com outro cargo (nem para um lado, nem para o
  *   outro). O dado antigo (contador com outro cargo, de antes desta regra) também fica sem desconto e sem conta.
  * - Sócios e administrador: como antes (desconto com o código; conta de funcionário, não).
+ * - Trava no banco (migração 0176): o cargo de contador não fica junto com outro cargo nem gravado direto no banco (INSERT
+ *   ou UPDATE, em qualquer unidade, também na corrida); tirar cargo e o dado antigo continuam como estão.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -213,6 +215,109 @@ describe("contador: empresa terceirizada, não é funcionário", () => {
     const g = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Func dois ${sufixo}`, login: `finc.cad.dois.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "atendente" });
     await darCargo(db, adm, g.id, { cargo: "caixa" });
     expect(await cargosDe(g.id)).toEqual(["atendente", "caixa"]);
+  });
+});
+
+describe("contador: a trava no banco (migração 0176), além da do servidor", () => {
+  /** O código do PostgreSQL da recusa ("23514" é a do gatilho), ou "aceito". */
+  const doBanco = (p: Promise<unknown>) => p.then(
+    () => "aceito",
+    (e: { code?: string }) => e.code ?? String(e),
+  );
+  const cargosDe = async (id: number) =>
+    (await sql<{ c: string }>`SELECT perfil_codigo AS c FROM usuario_perfil WHERE usuario_id = ${id} AND removido_em IS NULL ORDER BY perfil_codigo`.execute(db)).rows.map((r) => r.c);
+  const unidadeDe = async (id: number) => (await sql<{ u: number }>`SELECT unidade_id AS u FROM usuario_perfil WHERE usuario_id = ${id} ORDER BY id LIMIT 1`.execute(db)).rows[0]!.u;
+  /** Grava o cargo direto no banco, por fora do `darCargo` (como faria um erro no código ou um comando à mão). */
+  const direto = async (id: number, cargo: string, unidade?: number) =>
+    doBanco(sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${id}, ${cargo}, ${unidade ?? (await unidadeDe(id))}, ${adm.usuarioId})`.execute(db));
+  const nova = (cargo: Cargo, nome: string) =>
+    criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Trava ${nome} ${sufixo}`, login: `finc.trava.${nome}.${sufixo}.${++n}`, senha: SENHA_DE_TESTE, cargo });
+  const tirarDireto = (linhaId: number) => sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${adm.usuarioId} WHERE id = ${linhaId}`.execute(db);
+  const linha = async (id: number, cargo: string) =>
+    (await sql<{ id: number }>`SELECT id FROM usuario_perfil WHERE usuario_id = ${id} AND perfil_codigo = ${cargo} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+
+  it("cargo novo gravado direto no banco: recusado pelos dois lados, até em outra unidade; dois cargos de funcionário, como antes", async () => {
+    const c = await nova("contador", "contador");
+    for (const cargo of ["caixa", "financeiro", "dono"]) expect(await direto(c.id, cargo), cargo).toBe("23514");
+    expect(await cargosDe(c.id)).toEqual(["contador"]);
+    const f = await nova("atendente", "atendente");
+    expect(await direto(f.id, "contador")).toBe("23514");
+    // Outra unidade (criada só dentro da transação, que volta inteira com a recusa: ninguém de fora a vê).
+    const emOutra = await doBanco(
+      db.transaction().execute(async (trx) => {
+        const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Trava ${sufixo}`} FROM unidade ORDER BY id LIMIT 1 RETURNING id`.execute(trx)).rows[0]!.id;
+        await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${f.id}, 'contador', ${u}, ${adm.usuarioId})`.execute(trx);
+      }),
+    );
+    expect(emOutra).toBe("23514");
+    expect(await cargosDe(f.id)).toEqual(["atendente"]);
+    expect(await direto(f.id, "caixa")).toBe("aceito");
+    expect(await cargosDe(f.id)).toEqual(["atendente", "caixa"]);
+  });
+
+  it("UPDATE: trazer de volta o cargo de contador ou trocar um cargo por ele é recusado; tirar cargo, nunca; o dado antigo fica", async () => {
+    // O dado antigo (atendente e contador, de antes de 26/12/2026) continua gravado e o cargo sai normalmente.
+    const p = await nova("atendente", "antigo");
+    await cargoDeDadoAntigo(db, p.id, "contador", adm.usuarioId);
+    expect(await cargosDe(p.id)).toEqual(["atendente", "contador"]);
+    // Nem um terceiro cargo entra (como no servidor: quem tem o de contador não ganha outro).
+    expect(await direto(p.id, "caixa")).toBe("23514");
+    const contador = await linha(p.id, "contador");
+    await tirarDireto(contador);
+    expect(await cargosDe(p.id)).toEqual(["atendente"]);
+    // De volta (removido_em nulo outra vez): recusado.
+    expect(await doBanco(sql`UPDATE usuario_perfil SET removido_em = NULL, removido_por = NULL WHERE id = ${contador}`.execute(db))).toBe("23514");
+    // Trocar o cargo de uma linha pelo de contador, com outro cargo junto: recusado.
+    const g = await nova("atendente", "troca");
+    expect(await direto(g.id, "caixa")).toBe("aceito");
+    expect(await doBanco(sql`UPDATE usuario_perfil SET perfil_codigo = 'contador' WHERE id = ${await linha(g.id, "caixa")}`.execute(db))).toBe("23514");
+    expect(await cargosDe(g.id)).toEqual(["atendente", "caixa"]);
+    // Tirar o outro cargo de quem é dado antigo: pode, e fica só o de contador.
+    const q = await nova("caixa", "antigo.dois");
+    await cargoDeDadoAntigo(db, q.id, "contador", adm.usuarioId);
+    await tirarDireto(await linha(q.id, "caixa"));
+    expect(await cargosDe(q.id)).toEqual(["contador"]);
+  });
+
+  it("cargo tirado (no histórico) não conta: sem cargo vigente, o de contador entra", async () => {
+    const p = await nova("atendente", "historico");
+    await tirarDireto(await linha(p.id, "atendente"));
+    expect(await direto(p.id, "contador")).toBe("aceito");
+    expect(await cargosDe(p.id)).toEqual(["contador"]);
+  });
+
+  it("corrida: o cargo de contador e outro gravados ao mesmo tempo na mesma pessoa; o segundo espera o primeiro e é recusado", { timeout: 30_000 }, async () => {
+    for (const [primeiro, segundo] of [["contador", "caixa"], ["caixa", "contador"]] as const) {
+      const p = await nova("atendente", `corrida.${primeiro}`);
+      await tirarDireto(await linha(p.id, "atendente"));
+      const unidade = await unidadeDe(p.id);
+      const marca = `corrida-${sufixo}-${++n}`;
+      let soltar!: () => void;
+      const segura = new Promise<void>((r) => (soltar = r));
+      let avisar!: () => void;
+      const gravou = new Promise<void>((r) => (avisar = r));
+      const um = db.transaction().execute(async (trx) => {
+        await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${p.id}, ${primeiro}, ${unidade}, ${adm.usuarioId})`.execute(trx);
+        avisar();
+        await segura;
+      });
+      await gravou;
+      const dois = doBanco(
+        sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) SELECT ${p.id}, ${segundo}, ${unidade}, ${adm.usuarioId} WHERE ${marca}::text IS NOT NULL`.execute(db),
+      );
+      // Espera o segundo ficar parado na trava da pessoa (no máximo 3 s; sem a trava ele nem para).
+      for (let i = 0; i < 30; i++) {
+        const esperando = (
+          await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE ${`%${marca}%`} AND pid <> pg_backend_pid()`.execute(db)
+        ).rows[0]!.n;
+        if (esperando > 0) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      soltar();
+      await um;
+      expect(await dois, `${primeiro} e depois ${segundo}`).toBe("23514");
+      expect(await cargosDe(p.id), `${primeiro} e depois ${segundo}`).toEqual([primeiro]);
+    }
   });
 });
 

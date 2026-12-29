@@ -442,6 +442,18 @@ const motivoDaQuarentena = (q: "dono" | "programador") => (q === "dono" ? "socio
 const nomeNaQuarentena = (q: "dono" | "programador") => (q === "dono" ? "sócio investidor" : "Programador");
 
 /**
+ * A quarentena de quem VÊ a tela Funcionários (decisão 0011, H5 e H7): o cargo ativo em quarentena ("dono" ou
+ * "programador") e as horas dela, ou nulo. Só para a tela esconder o que o servidor recusaria (dar ou tirar cargo,
+ * desligar, código e segundo fator de quem é sócio ou Programador; senha nova de qualquer pessoa; dar o cargo de
+ * Programador, para o sócio investidor em quarentena). Cada ação continua conferida de novo na API, na transação.
+ */
+export async function quarentenaDeQuemVe(db: Banco, quem: Ator): Promise<{ cargo: "dono" | "programador"; horas: number } | null> {
+  const horas = horasDaQuarentenaDoSocio();
+  const cargo = await quarentenaDeQuemAge(db, quem, horas);
+  return cargo ? { cargo, horas } : null;
+}
+
+/**
  * A quarentena de quem AGE (sócio investidor ou Programador novo; H5 e H7 da decisão 0011) para "Definir nova senha", que
  * vale sobre QUALQUER pessoa: a senha nova entrega a conta de quem a recebe a quem define. O programador e o sócio
  * investidor que já passaram da quarentena definem.
