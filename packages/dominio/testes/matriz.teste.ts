@@ -56,8 +56,8 @@ const CONTABIL: Acao[] = ["contabil.gerar", "contabil.anexar"];
 /** Decisão 0083 (E32, H1): as calculadoras que usam o faturamento vão com o financeiro (sócios, administrador e financeiro). */
 const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", ...CONTABIL, "funcionarios.consumo", "calculadoras.negocio"];
 /**
- * Aprovar a conta a pagar (decisão 0079, H3; resposta R3: "Só Sócios"): os dois sócios. O programador também, como hipótese
- * da P1 (ele recebe o catálogo inteiro; tirá-lo é trocar a linha `programador` abaixo e a da matriz).
+ * Aprovar a conta a pagar (decisão 0079, H3; resposta R3: "Só Sócios"; P1 respondida em 29/12/2026: "Programador aprova"):
+ * os dois sócios e o programador (que recebe o catálogo inteiro).
  */
 const APROVAR: Acao = "financeiro.contas_pagar_aprovar";
 /** Decisão 0062 (responsável, 15/12/2026): a chave "Desconto de funcionário" só pelos sócios e pelo administrador. */

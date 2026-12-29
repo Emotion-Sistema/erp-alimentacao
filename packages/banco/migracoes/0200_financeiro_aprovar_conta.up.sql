@@ -2,11 +2,19 @@
 --
 -- A conta a pagar é aprovada antes de ser paga (H3, resposta R3): a aprovação vale para UMA versão da conta. Mudou a conta
 -- depois (valor, data, categoria), volta a "a aprovar". Quem criou a conta e quem gravou a versão que vale não a aprovam.
--- Só os sócios aprovam; o programador também, como HIPÓTESE ligada à pergunta P1 do plano (regra geral da 0011, "Programador
--- pode fazer tudo"), à espera do "ok" do responsável. Nada se apaga nem muda (RC-17).
+-- Aprovam os sócios e o programador (resposta R3, "Só Sócios", e a pergunta P1 do plano, respondida pelo responsável em
+-- 29/12/2026: "Programador aprova"). Nada se apaga nem muda (RC-17).
+
+-- Criar o índice abaixo pede a tabela das parcelas só para leitura: desiste em 5 segundos em vez de esperar (e segurar quem
+-- lança uma conta) para sempre.
+SET LOCAL lock_timeout = '5s';
+
+-- A busca do boleto repetido (gatilho da parcela, 0197; revisão do PR 727, N3) pela linha digitável, só nas parcelas que têm
+-- boleto.
+CREATE INDEX fin_conta_pagar_parcela_boleto ON fin_conta_pagar_parcela (linha_digitavel) WHERE linha_digitavel IS NOT NULL;
 
 -- Quem aprova, pelo cargo vigente na loja: a mesma lista do aplicativo (`financeiro.contas_pagar_aprovar`); o teste da
--- migração confere que as duas batem. Tirar o programador (P1) é tirá-lo desta lista e da matriz.
+-- migração confere que as duas batem.
 CREATE FUNCTION fin_pode_aprovar_conta(p_usuario integer, p_unidade integer) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM usuario_perfil up WHERE up.usuario_id = p_usuario AND up.unidade_id = p_unidade

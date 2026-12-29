@@ -216,7 +216,7 @@ export const ACOES = [
   "financeiro.ver",
   "financeiro.gerenciar",
   // Aprovar a conta a pagar antes de ser paga (E30 PR 3, decisão 0079, H3; resposta R3 do responsável: "Só Sócios"). Só os
-  // dois sócios; o programador também, como HIPÓTESE ligada à pergunta P1 do plano (regra geral da 0011), à espera do "ok".
+  // dois sócios e o programador (pergunta P1 do plano, respondida pelo responsável em 29/12/2026: "Programador aprova").
   // Quem lançou ou mudou a conta não a aprova (domínio e banco). Exclusiva: não vai ao administrador pelo TUDO.
   "financeiro.contas_pagar_aprovar",
   "faturamento.ver",
@@ -284,9 +284,8 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   // administrador (fica entre as exclusivas, como as de quem faz o trabalho, para não ir ao administrador pelo TUDO). O
   // programador também define (responsável, 18/12/2026: "Programador pode fazer tudo no sistema").
   "funcionarios.aviso_conta": ["dono", "gerente_geral", "programador"],
-  // Aprovar a conta a pagar (decisão 0079, H3): só os sócios; o programador como hipótese da P1. Tirar o programador: tirar
-  // daqui e da lista da função do banco fin_pode_aprovar_conta (migração 0200), e trocar `programador: ACOES` por
-  // `sem(ACOES, "financeiro.contas_pagar_aprovar")` (o teste da matriz e o da 0200 conferem as duas listas).
+  // Aprovar a conta a pagar (decisão 0079, H3): os sócios e o programador (P1: "Programador aprova", 29/12/2026). A lista
+  // do banco (fin_pode_aprovar_conta, migração 0200) é a mesma; o teste da 0200 confere as duas.
   "financeiro.contas_pagar_aprovar": ["dono", "gerente_geral", "programador"],
   // A regra de quanto o motoboy recebe (decisão 0073, E29 parte 3): só os sócios e o programador; nem o administrador nem o
   // gerente (não sócio). Fica entre as exclusivas pelo mesmo motivo do aviso da conta (não ir ao administrador pelo TUDO).

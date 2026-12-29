@@ -13,3 +13,4 @@ END $$;
 DROP TABLE fin_conta_pagar_aprovacao;
 DROP FUNCTION fin_conta_pagar_aprovacao_regra();
 DROP FUNCTION fin_pode_aprovar_conta(integer, integer);
+DROP INDEX fin_conta_pagar_parcela_boleto;

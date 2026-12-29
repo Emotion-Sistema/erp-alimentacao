@@ -194,3 +194,35 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   arrecadação.
 - `packages/banco/testes/migracao-0197.teste.ts`: ida e volta sem dados; as regras por SQL direto como `erp_app`; o worker só
   lê; a volta recusada com dados e com uma conta gravada ao mesmo tempo.
+
+## Adendo do PR 3 (29/12/2026): contas a pagar, aprovar
+### Decisão
+- **Quem aprova:** os dois sócios e o programador, numa ação nova e exclusiva, `financeiro.contas_pagar_aprovar`. Respostas do
+  responsável: R3 ("Só Sócios") e **P1, decidida pelo responsável em 29/12/2026: "Programador aprova"**. O administrador, o
+  financeiro e o gerente (não sócio) não aprovam.
+- Migração **0200**: `fin_conta_pagar_aprovacao` (conta, versão aprovada, autor, hora), só por inserção, uma por conta e versão;
+  a função `fin_pode_aprovar_conta` (a mesma lista de cargos do aplicativo; o teste confere as duas); o gatilho confere, com a
+  conta travada e só em READ COMMITTED, que a versão é a que vale, que a conta não está cancelada, que quem aprova tem o cargo
+  e que não criou a conta nem gravou a versão. A gestão grava por coluna; o worker só lê.
+- **Situação** da conta: "a aprovar", "aprovada" ou "cancelada"; a lista filtra por elas. Aprovada = há aprovação da versão
+  que vale.
+- **Índice parcial** `fin_conta_pagar_parcela_boleto` (só as parcelas com boleto) para a busca do boleto repetido (conferência
+  do PR 727, N3), criado com `lock_timeout`.
+- Rota `POST /api/financeiro/contas-a-pagar/aprovar`; auditoria no alvo `fin_conta_pagar` (regra `fin_`).
+- Leves da conferência do PR 727: o corte do nome do anexo conta caracteres inteiros (N1); a ordem das travas dos boletos tem
+  teste (N2).
+
+### Hipóteses deste PR (aprovadas como hipótese pelo coordenador; aguardam o "ok" do responsável)
+- **D14.** "Quem lançou não aprova a própria" vale para quem criou a conta e para quem gravou a versão que vale.
+- **D15.** A aprovação vale para uma versão: qualquer mudança pede aprovação de novo; cancelar não.
+- **D16.** Sem "desfazer aprovação" neste PR: quem quiser reavaliar muda a conta (com motivo) ou cancela.
+- **D17.** O banco confere de novo o cargo de quem aprova.
+- **D18.** A exceção da despesa fixa cujo modelo um sócio aprovou (H13) fica para o PR 7.
+
+### Evidência
+- `packages/dominio/testes/financeiro-contas-a-pagar-aprovar.teste.ts`: quem aprova e quem é recusado (com a recusa na
+  auditoria); D14, D15; versão vista desatualizada, cancelada, outra conta, repetida; mudar e aprovar ao mesmo tempo; N1; N2
+  (dois lançamentos com os boletos A,B e B,A terminam sem se travar).
+- `packages/banco/testes/migracao-0200.teste.ts`: ida e volta sem dados (com o índice); a lista do banco igual à do
+  aplicativo; as regras por SQL direto como `erp_app`; o worker só lê; a volta recusada com aprovação.
+
