@@ -1,4 +1,4 @@
--- Volta da 0183: a loja volta a gravar qualquer evento na fila interna e qualquer aviso, e o gatilho do Pago que pede a
+-- Volta da 0198: a loja volta a gravar qualquer evento na fila interna e qualquer aviso, e o gatilho do Pago que pede a
 -- nota volta a rodar com o papel de quem grava (o caminho de busca fixo continua, como na 0083).
 SET LOCAL lock_timeout = '5s';
 DO $$

@@ -1,7 +1,7 @@
 # 2026-12-29: a loja pública e a fila interna (sondagem do papel da loja, S2)
 
 - Assunto: fechar B1, B2, B3, B5 e B6 da sondagem do papel `erp_loja` (parte b, a outbox e os avisos). Correção de segurança.
-- Branch / PR: `fix/seg-loja-outbox`. Migração 0183 (a 0182 é do S1, em paralelo).
+- Branch / PR: `fix/seg-loja-outbox`. Migração 0198 (era 0183; renumerada porque a main passou da 0185 e os PRs abertos reservaram até a 0197).
 
 ## O que foi pedido
 Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `erp_loja`), sem mexer em
@@ -23,7 +23,7 @@ Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `
 ## Testes
 - `loja-outbox-aviso.teste.ts` (novo, papéis reais da loja e do worker): B1 (4 casos), B2, B3, B5, B6 e os caminhos
   verdadeiros (envio do balcão, Pix pago pelo worker, Pago do caixa com a nota ligada, fechamento lançado).
-- `loja-convenio.teste.ts`: a fatura inteira com a nota ligada (a nota sai). `migracao-0183.teste.ts`: ida, volta exata, ida.
+- `loja-convenio.teste.ts`: a fatura inteira com a nota ligada (a nota sai). `migracao-0198.teste.ts`: ida, volta exata, ida.
 - 5 sabotagens (lista aberta, sem a regra do pedido que a loja manda, aviso da saída na lista, nota sem SECURITY DEFINER,
   financeiro sem esperar): todas vermelhas; desfeitas.
 

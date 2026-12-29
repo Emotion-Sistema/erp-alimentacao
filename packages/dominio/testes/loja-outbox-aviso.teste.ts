@@ -1,5 +1,5 @@
 /**
- * Sondagem de segurança do papel da loja pública, parte (b): a fila interna (outbox) e os avisos (migração 0183; adendo da
+ * Sondagem de segurança do papel da loja pública, parte (b): a fila interna (outbox) e os avisos (migração 0198; adendo da
  * decisão 0059). Condição de todos os ataques: alguém executar SQL como `erp_loja` (o processo da loja invadido). Aqui, com o
  * papel REAL da loja (as permissões da implantação, bancoDaLoja), contra PostgreSQL real e só com dados fictícios:
  *   B1 o evento plantado antes do fato (4 casos: a rodada, o ticket seguinte, o Pago do caixa com a nota ligada e o Pix
