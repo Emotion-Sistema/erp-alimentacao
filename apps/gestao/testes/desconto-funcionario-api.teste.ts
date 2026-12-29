@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { CARGOS, CONTADOR_SEM_OUTRO_CARGO, cpfFicticio, pode, semear, SENHA_DE_TESTE } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
+import { cargoDeDadoAntigo } from "../../../packages/dominio/testes/apoio";
 import { entrarPelaApi, req } from "./ajudas-da-api";
 
 let db: Banco;
@@ -100,9 +101,10 @@ describe("POST /api/usuarios/[id]/desconto, cada cargo", () => {
     expect(dar.status).toBe(403);
     expect(await dar.json()).toMatchObject({ erro: "sem_permissao", mensagem: CONTADOR_SEM_OUTRO_CARGO });
     expect((await sql<{ c: string }>`SELECT perfil_codigo AS c FROM usuario_perfil WHERE usuario_id = ${id} AND removido_em IS NULL`.execute(db)).rows).toEqual([{ c: "atendente" }]);
-    // O dado antigo (de antes da regra), direto no banco: a regra estrita do desconto continua valendo para ele.
-    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
-      SELECT ${id}, 'contador', unidade_id, criado_por FROM usuario_perfil WHERE usuario_id = ${id}`.execute(db);
+    // O dado antigo (de antes da regra), direto no banco: a regra estrita do desconto continua valendo para ele. Desde a
+    // 0176 o banco também recusa; `cargoDeDadoAntigo` tira e põe a trava na mesma transação (ninguém de fora a vê desligada).
+    const quemDeu = (await sql<{ por: number }>`SELECT criado_por AS por FROM usuario_perfil WHERE usuario_id = ${id}`.execute(db)).rows[0]!.por;
+    await cargoDeDadoAntigo(db, id, "contador", quemDeu);
     expect((await mudar(socio, false, id)).status).toBe(200);
     const resposta = await mudar(socio, true, id);
     expect(resposta.status).toBe(403);

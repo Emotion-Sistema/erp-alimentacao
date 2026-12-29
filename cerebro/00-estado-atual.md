@@ -2,7 +2,33 @@
 
 Atualizado em: 29/12/2026
 
+**29/12, tarde (vale sobre os itens abaixo)**: diário `diario/2026-12-29-tarde.md`. Nada publicado em produção.
+- JUNTADOS: 683 (mesa pelo QR = conta do caixa), 684 (aviso "Senha pronta" no celular; 0173 e 0174), 685 (0061 aprovada), 686 (cérebro 28-29),
+  687 (plano E30), 688 (planos E31-E34), 692 (fatura e prévia do Clube), 693 (estoque; 0179), 697 (respostas nos planos), 699 (pesquisa das TVs).
+- EM ANDAMENTO: 689 mesa nomes/serviço (em ajustes); 690 Clube vencido (0178; aprovado, resolvendo conflito); 691 loja não marca pago (0175;
+  reprovado por isolamento, em correção); 694 LGPD (0177; H33 aprovada, no revisor); 695 permissões (0176; no revisor); 696 L13/L14 do totem;
+  698 senha nas telas (esperando a CI); S1 e S2 de segurança; CI só do que foi afetado (`ci/rodar-so-o-afetado`); causa do `entregas-p4`;
+  E30 a E34, PR 1 de cada (abertos: 700 E30 com 0180; 701 E31 com 0181; E32, E33 e E34 em construção).
+- DECISÕES do responsável (29/12): E30 "Pode construir tudo!" e E31-E34 "Ok para construir", com R1-R9 em `frentes/plano-e30-financeiro.md`;
+  o Programador também aprova contas; E33 com todos os indicadores e filtros livres; H33 de 90 dias (0053) aprovada.
+  TVs: as 2 de mídia tocam um VÍDEO MP4 pelo pendrive, gerado pela gestão no navegador; a de senhas é Smart TV (vai testar o navegador dela);
+  o player web fica guardado na branch `feat/e34-midia-biblioteca` (a 0184 existe só ali, não vai para a `main`).
+- BACKUP conferido no servidor pelo responsável: completo em 6 s (antes 22-24 min); diferencial em 7 s.
+- SEGURANÇA (sondagem dos papéis, condição: alguém executar SQL como `erp_loja`; totem bem travado):
+  - ALTA: a loja marca rodada de balcão/mesa como enviada sem baixa e sem ticket (o gatilho sai sem conferir quando não há `loja_pedido`).
+  - ALTA: a loja cria ticket de cozinha sem baixa (até em pedido do totem com Pix aguardando); a cozinha recebe.
+  - ALTA: a loja zera saldo de estoque direto e pode "engolir" a baixa com um movimento vazio plantado antes.
+  - ALTA: evento plantado na outbox derruba o fato verdadeiro (envio, Pago, Pix ficam travados).
+  - ALTA: `caixa.fechamento_conferido` plantado faz o worker desistir e o fechamento verdadeiro some; `quitada` pela loja (fecha no 691).
+  - Plano: S1 (envio para a cozinha) e S2 (outbox da loja) em obra; S3 (tirar escrita de estoque da loja, envio por função) depois do 691.
+    O item (c), simuladores, entra na E23.
+- MIGRAÇÕES: na `main` até a 0179 (entraram 0173, 0174 e 0179). Abertas: 0175, 0176, 0177, 0178 (e 0180, 0181 nos PRs da E30/E31). O migrador
+  aplica em qualquer ordem (teste `migracoes-em-qualquer-ordem`). PR novo usa o próximo número livre acima da `main` e dos PRs abertos.
+- CI: a conta pessoal Free roda 20 jobs ao mesmo tempo e cada PR usa 14. GitHub Pro dá 40 (preço não confirmado); decisão do responsável.
+- O coordenador faz o push dos construtores do tipo "construtor", que por papel não fazem push.
+
 **28-29/12 (vale sobre os itens abaixo)**: diário `diario/2026-12-29-coordenacao.md`.
+- GitHub Pro assinado (29/12); domínio: 3 cuidados feitos (29/12).
 - JUNTADOS na `main` (nada publicado em produção):
   - 672: roteiro do ensaio do Portão 3 atualizado (totem real, senha para todos, Mesa na TV). Só docs.
   - 673: carga de novo depois do G3 (G1, G3, G4 resolvidos; G2 a vigiar).
@@ -49,7 +75,6 @@ Atualizado em: 29/12/2026
 - **PR que só mexe em `cerebro/` ou `docs/` roda só o básico** (cerca de 4 min). Na dúvida, roda tudo.
 - **Totem dividido em arquivos** (`apps/totem/app/partes/`: conta, desconto, pix, revisão, rede, inatividade, tempos); o formato das respostas mora em
   `apps/totem/servidor/formato.ts`. Branch de totem aberto antes de 26/12, 23h30 UTC: juntar a `main` e levar a mudança para a parte certa.
-- Uma linha para quem mexer em `packages/banco/src/papeis-regras.ts`: o comentário do começo cita um teste que não existe (`papeis-permissoes.teste.ts`).
 - Notado e não mexido: a prévia do desconto do Clube na gestão (`momentoDe`, `clube/contas.ts`) usa a hora do aparelho; o valor cobrado é o do servidor.
 - **Totem (T3a):** o defeito que impedia ligar a fonte real foi corrigido (PR 562). Antes de ligar, cumprir a lista "Para o T3a, da faxina", na decisão 0066.
 - **Totem com desconto e pontos:** seis defeitos no encontro do 562 com o 567 corrigidos (decisão 0066, adendo "quando a internet cai ou o preço muda"). Regra: nunca cobrar valor diferente do último total visto.
@@ -965,6 +990,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 29/12/2026 (tarde) | Coordenação: senha, mesa, planos E30-E34, sondagem de segurança, TVs | 10 PRs juntados (683 a 699); 9 abertos; E30-E34 aprovadas; backup em 6 s | `diario/2026-12-29-tarde.md` |
 | 27/12/2026 | Totem: fila da manhã (desde o PR 655) | 17 PRs juntados (654 a 639); 660 em conserto, 662 em revisão, A6 e A7 em construção; chave do Mercado Pago espera decisão | `diario/2026-12-27-totem-fila-da-manha.md` |
 | 24/12/2026 | Clube fechado (troca e cortesia só na loja), E29 começou, pessoas de teste | PR 398 pronto e em revisão; E29 parte 1 em construção; pessoas de teste criadas | `diario/2026-12-24-clube-troca-na-loja.md` |
 | 23/12/2026 | Clube parte 4, backup ligado, pessoas de teste, fotos na loja, ajustes do Clube | PRs 385 (Clube 4, 3ª rodada), 393, 389, 391, 392, 390, 394 (fotos na loja) e 396 (H44 a H59) juntados; backup contínuo ligado na homologação; guia de testes publicado | `diario/2026-12-23-clube-p4-e-backup.md` |

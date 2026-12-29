@@ -97,6 +97,8 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "financeiro.gerenciar": { grupo: "Financeiro", frase: "Lançar e mudar contas no financeiro" },
   "faturamento.ver": { grupo: "Financeiro", frase: "Ver o faturamento do mês" },
   "contabil.ver": { grupo: "Financeiro", frase: "Ver e baixar o pacote para o contador" },
+  "contabil.gerar": { grupo: "Financeiro", frase: "Gerar o pacote do mês para o contador e marcar quando foi enviado e recebido" },
+  "contabil.anexar": { grupo: "Financeiro", frase: "Anexar ao mês a guia e o protocolo que o contador mandou" },
   "funcionarios.consumo": { grupo: "Financeiro", frase: "Ver o consumo, o saldo e o extrato da conta dos funcionários" },
   "funcionarios.aviso_conta": { grupo: "Financeiro", frase: "Definir o valor que gera o aviso da conta do funcionário" },
   "motoboys.regra_pagamento": { grupo: "Financeiro", frase: "Definir quanto o motoboy recebe (por entrega, por bairro ou diária)" },

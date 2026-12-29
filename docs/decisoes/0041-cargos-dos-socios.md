@@ -75,6 +75,8 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
      (`motivo: contador_externo`). No cadastro, o cargo de contador não fica junto com outro cargo: o contador não ganha
      outro cargo, e quem já tem outro cargo não ganha o de contador (recusa na auditoria). O contador se cadastra só com
      o cargo de contador, que é o acesso dele ao sistema. A chave do desconto dele já não ligava (migração 0084).
+     Desde 29/12/2026 o banco também recusa (migração 0176, gatilho `usuario_perfil_contador_sozinho`): nem um cargo
+     gravado por fora do servidor junta o de contador com outro, em qualquer unidade; o dado antigo continua como está.
    - **Sócios, administrador e programador:** como antes (desconto com a senha e o código; conta de funcionário, não,
      mesmo se tiverem também o cargo de financeiro).
    - As frases da tela e do servidor saem das listas (`QUEM_TEM_SEGUNDO_FATOR`, `QUEM_DIGITA_O_CODIGO_NO_DESCONTO`,

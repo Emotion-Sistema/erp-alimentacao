@@ -25,7 +25,7 @@ import {
   type Cargo,
 } from "../src/index";
 import { erroDe } from "./ajudas";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, cargoDeDadoAntigo, prepararDados } from "./apoio";
 
 let db: Banco;
 let adm: Ator;
@@ -318,7 +318,7 @@ describe("o contador externo não vai ao site (decisão 0055, adendo de 28/12/20
     const outra = (await sql<{ id: number }>`
       INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Escritório de teste ${marca} ${n}`} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
     // O cadastro recusa juntar o contador com outro cargo (decisão 0041, item 9); aqui é o dado antigo, gravado direto.
-    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${id}, 'contador', ${outra}, ${adm.usuarioId})`.execute(db);
+    await cargoDeDadoAntigo(db, id, "contador", adm.usuarioId, outra);
     // A pessoa continua com o cargo de atendente na loja do site, mas é contador (em outra unidade): não vai ao site.
     expect((await noSite()).some((m) => m.nome === nome)).toBe(false);
     expect((await fotosNoSite()).some((f) => f.codigo === codigo)).toBe(false);
@@ -370,7 +370,7 @@ describe("o contador externo não vai ao site (decisão 0055, adendo de 28/12/20
     const nome = `Rui ${marca}`;
     await autorizar(id, { nomeExibicao: nome });
     const codigo = (await noSite()).find((m) => m.nome === nome)!.foto;
-    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${id}, 'contador', ${unidadeId}, ${adm.usuarioId})`.execute(db);
+    await cargoDeDadoAntigo(db, id, "contador", adm.usuarioId, unidadeId);
     await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${adm.usuarioId} WHERE usuario_id = ${id} AND perfil_codigo = 'atendente' AND removido_em IS NULL`.execute(db);
     const site = await noSite();
     expect(site.some((m) => m.nome === nome)).toBe(false);
@@ -383,7 +383,8 @@ describe("o contador externo não vai ao site (decisão 0055, adendo de 28/12/20
       LEFT JOIN equipe_autorizacao_retirada r ON r.autorizacao_id = a.id WHERE a.usuario_id = ${id}`.execute(db);
     expect(r.rows[0]).toEqual({ n: 1, retiradas: 0 });
     // O que tira do site é o cargo de contador: com ele tirado (e o de atendente de volta), o cartão volta.
-    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${id}, 'atendente', ${unidadeId}, ${adm.usuarioId})`.execute(db);
+    // (o atendente entra antes de o contador sair: dado antigo de novo, por fora da trava da migração 0176)
+    await cargoDeDadoAntigo(db, id, "atendente", adm.usuarioId, unidadeId);
     await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${adm.usuarioId} WHERE usuario_id = ${id} AND perfil_codigo = 'contador' AND removido_em IS NULL`.execute(db);
     expect((await noSite()).some((m) => m.nome === nome)).toBe(true);
   });

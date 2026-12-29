@@ -41,6 +41,7 @@ import {
   darCargo,
   horasDaQuarentenaDoSocio,
   painelDeHoje,
+  quarentenaDeQuemVe,
   reiniciarSegundoFator,
   semear,
   zerarSegundoFatorPeloServidor,
@@ -875,6 +876,18 @@ describe("H5: aviso e quarentena do sócio investidor (decisão 0011, revisão d
         [String(real.id), "readmitir"],
       ]);
     });
+  });
+
+  it("a tela Funcionários sabe da quarentena de quem vê (quarentenaDeQuemVe): a conta nova de sócio investidor e o Programador novo, sim; passadas as 24 h, o da semente e os outros cargos, não", async () => {
+    const atorDe = async (cookie: string) => (await atorDaSessao(db, decodeURIComponent(cookie.split("=").slice(1).join("="))))!;
+    const f = await contaEmQuarentena();
+    expect(await quarentenaDeQuemVe(db, await atorDe(f.cookie))).toEqual({ cargo: "dono", horas: 24 });
+    const p = await pessoaCom("programador");
+    const ep = await entrarComo(p.login, SENHA_DO_CADASTRO);
+    expect(await quarentenaDeQuemVe(db, await atorDe(ep.cookie))).toEqual({ cargo: "programador", horas: 24 });
+    await cargoDeSocioHa(f.id, 25);
+    expect(await quarentenaDeQuemVe(db, await atorDe(f.cookie))).toBeNull();
+    for (const login of ["dono", "programador", "gerente.geral", "administrador"]) expect(await quarentenaDeQuemVe(db, await atorDe((await entrarComo(login)).cookie)), login).toBeNull();
   });
 
   it("a quarentena é configurável no servidor (ERP_QUARENTENA_SOCIO_HORAS); vazio ou inválido fica em 24 h", async () => {
