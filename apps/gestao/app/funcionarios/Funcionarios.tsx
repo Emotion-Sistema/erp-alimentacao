@@ -102,7 +102,18 @@ type Props = {
   /** Último acesso é dado de auditoria: só com `auditoria.ver` (o servidor manda `null` para os outros). */
   verUltimoAcesso: boolean;
   tabela: TabelaDeCargos;
+  /**
+   * Quem vê está em quarentena (sócio investidor ou Programador novo, decisão 0011, H5 e H7), ou nulo. A tela esconde o que
+   * o servidor recusaria: em quem é sócio ou Programador (`cargosProtegidosPelaQuarentena`), dar ou tirar cargo, desligar,
+   * código e segundo fator; em qualquer pessoa, a senha nova; e, para o sócio investidor (`semDarProgramador`), dar o
+   * cargo de Programador. A API confere de novo.
+   */
+  quarentena: { nome: string; horas: number; semDarProgramador: boolean } | null;
+  cargosProtegidosPelaQuarentena: string[];
 };
+
+/** Os cargos que quem vê pode dar agora: QUEM_ATRIBUI, menos o de Programador para o sócio investidor em quarentena. */
+const cargosQueDaAgora = (p: Pick<Props, "cargosQueDa" | "quarentena">) => (p.quarentena?.semDarProgramador ? p.cargosQueDa.filter((c) => c !== "programador") : p.cargosQueDa);
 
 /** O que fica guardado neste aparelho, por pessoa. */
 const PADRAO: PreferenciasDaLista<VisaoDeFuncionarios> = { visao: "todos", escondidas: ["codigo", "segundoFator"], ordem: null };
@@ -470,7 +481,7 @@ export function Funcionarios(props: Props) {
       </Abas>
       {gaveta === "novo" && (
         <NovoFuncionario
-          cargos={cargos.filter((c) => props.cargosQueDa.includes(c.valor))}
+          cargos={cargos.filter((c) => cargosQueDaAgora(props).includes(c.valor))}
           aoFechar={() => setGaveta(null)}
           aoCriar={async (texto) => {
             await carregar();
@@ -663,6 +674,8 @@ function GavetaDaPessoa({
   podeDesbloquear,
   podeMudarDesconto,
   podeDefinirSenha,
+  quarentena,
+  cargosProtegidosPelaQuarentena,
   recarregar,
 }: Props & { u: Usuario; nomeDoCargo: (c: string) => string; agir: Agir; recarregar: () => Promise<void>; aoFechar: () => void }) {
   const [aba, setAba] = useState<AbaDaPessoa>("dados");
@@ -673,9 +686,12 @@ function GavetaDaPessoa({
   const prefixo = useId();
   const rota = `/api/usuarios/${u.id}`;
   const propria = u.id === usuarioId;
-  // A tela só esconde o que o servidor recusaria (QUEM_ATRIBUI e "ninguém mexe nos próprios cargos").
-  const podeMexer = podeGerenciar && u.ativo && !propria && u.cargos.every((c) => cargosQueDa.includes(c));
-  const paraDar = cargos.filter((c) => cargosQueDa.includes(c.valor) && !u.cargos.includes(c.valor));
+  // A tela só esconde o que o servidor recusaria (QUEM_ATRIBUI, "ninguém mexe nos próprios cargos" e a quarentena de quem
+  // vê sobre quem é sócio ou Programador, decisão 0011, H7).
+  const naQuarentena = !!quarentena && u.cargos.some((c) => cargosProtegidosPelaQuarentena.includes(c));
+  const podeMexer = podeGerenciar && u.ativo && !propria && !naQuarentena && u.cargos.every((c) => cargosQueDa.includes(c));
+  const daAgora = cargosQueDaAgora({ cargosQueDa, quarentena });
+  const paraDar = cargos.filter((c) => daAgora.includes(c.valor) && !u.cargos.includes(c.valor));
   const [cargoNovo, setCargoNovo] = useState(paraDar.some((c) => c.valor === "atendente") ? "atendente" : (paraDar[0]?.valor ?? ""));
   const cargoNovoValido = paraDar.some((c) => c.valor === cargoNovo) ? cargoNovo : (paraDar[0]?.valor ?? "");
   const exigeSegundoFator = u.cargos.some((c) => cargosComSegundoFator.includes(c));
@@ -701,9 +717,11 @@ function GavetaDaPessoa({
     ? `${u.nome} está desligado(a). Nada é apagado: o histórico continua.`
     : propria
       ? "Você não muda os seus próprios cargos nem se desliga. Peça a outra pessoa da gerência."
-      : podeGerenciar
-        ? "Seu cargo não mexe nesta pessoa: ela tem um cargo que o seu cargo não dá."
-        : null;
+      : naQuarentena && quarentena
+        ? `Você recebeu o cargo de ${quarentena.nome} há menos de ${quarentena.horas} horas. Até completar ${quarentena.horas} horas, você não mexe em quem é sócio ou Programador.`
+        : podeGerenciar
+          ? "Seu cargo não mexe nesta pessoa: ela tem um cargo que o seu cargo não dá."
+          : null;
 
   return (
     <JanelaModal
@@ -881,7 +899,13 @@ function GavetaDaPessoa({
               )}
             </>
           )}
-          {podeDefinirSenha && podeMexer && <NovaSenhaDaPessoa u={u} rota={rota} />}
+          {podeDefinirSenha && podeMexer && !quarentena && <NovaSenhaDaPessoa u={u} rota={rota} />}
+          {podeDefinirSenha && podeMexer && quarentena && (
+            <p className="fun-nota" data-testid="senha-na-quarentena">
+              Até completar {quarentena.horas} horas no cargo de {quarentena.nome}, você não define senha nova para ninguém.
+            </p>
+          )}
+          {!podeMexer && naQuarentena && u.ativo && !propria && <p className="fun-nota">{porQueNaoMexe}</p>}
           {propria && <p className="fun-nota">Para trocar o seu código da cozinha, use Minha conta.</p>}
         </PainelDaAba>
       </AjudaRecolhida>

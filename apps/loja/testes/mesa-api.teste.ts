@@ -316,6 +316,13 @@ describe("API pública da mesa", () => {
       expect((await r.json()).mensagem).toBe("Nome com caractere inválido.");
     }
     expect(await sessoes()).toBe(antes);
+    // Os nomes da conta do caixa ("Mesa", "Cliente N"): recusados no servidor, com a frase e sem gravar (revisão do PR 683).
+    for (const nome of ["Mesa", "mêsa", "Cliente 2"]) {
+      const r = await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome }) });
+      expect(r.status, nome).toBe(400);
+      expect((await r.json()).mensagem).toBe("Este nome é usado pela conta da mesa. Escolha outro nome.");
+    }
+    expect(await sessoes()).toBe(antes);
     const ok = await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome: "José 👨‍👩‍👧 🏳️‍🌈" }) });
     expect(ok.status).toBe(200);
     const cookie = ok.headers.get("set-cookie")!.split(";")[0]!;

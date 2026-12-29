@@ -1,4 +1,5 @@
-import { CARGOS, CARGOS_COM_SEGUNDO_FATOR, ehCargo, NOME_DO_CARGO, pode, QUEM_ATRIBUI, tabelaDeCargos } from "@erp/dominio";
+import { banco } from "@erp/banco";
+import { CARGOS, CARGOS_COM_SEGUNDO_FATOR, CARGOS_PROTEGIDOS_PELA_QUARENTENA, ehCargo, NOME_DO_CARGO, pode, quarentenaDeQuemVe, QUEM_ATRIBUI, tabelaDeCargos } from "@erp/dominio";
 import { Casca } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
 import { Funcionarios } from "./Funcionarios";
@@ -15,6 +16,8 @@ export default async function PaginaFuncionarios({ searchParams }: { searchParam
   const ator = await carregarAtor();
   const podeVer = pode(ator.cargoAtivo, "usuarios.ver");
   const aba = (await searchParams).aba === "cargos" ? "cargos" : "funcionarios";
+  // Sócio investidor ou Programador novo em quarentena (decisão 0011, H5 e H7): a tela esconde o que o servidor recusaria.
+  const quarentena = podeVer && pode(ator.cargoAtivo, "usuarios.gerenciar") ? await quarentenaDeQuemVe(banco(), ator) : null;
   return (
     <Casca ator={ator} app="gestao" exige="usuarios.ver">
       {podeVer && (
@@ -31,6 +34,8 @@ export default async function PaginaFuncionarios({ searchParams }: { searchParam
           podeMudarDesconto={pode(ator.cargoAtivo, "funcionarios.desconto")}
           podeDefinirSenha={pode(ator.cargoAtivo, "usuarios.nova_senha")}
           verUltimoAcesso={pode(ator.cargoAtivo, "auditoria.ver")}
+          quarentena={quarentena ? { nome: NOME_DO_CARGO[quarentena.cargo], horas: quarentena.horas, semDarProgramador: quarentena.cargo === "dono" } : null}
+          cargosProtegidosPelaQuarentena={[...CARGOS_PROTEGIDOS_PELA_QUARENTENA]}
           tabela={tabelaDeCargos()}
         />
       )}
