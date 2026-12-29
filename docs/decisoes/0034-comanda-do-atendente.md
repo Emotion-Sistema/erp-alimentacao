@@ -274,7 +274,7 @@ responsável**.
    **Limite conhecido (revisão do PR 710, L3):** o fusível do QR inválido não poupa o banco. Antes de recusar, a rota já leu o
    código (`situacaoNaMesa`) e gravou o contador; ele só limita o que vem depois (a regra da rota). Contra um ataque grande, o
    que poupa o banco é o limite na frente da loja (o proxy).
-2. **Item 20, o chamado do garçom (H-G4-2, refeita na revisão do PR 710).** Antes só o mesmo motivo repetido era juntado;
+2. **Item 20, o chamado do garçom (H-G4-2, refeita na revisão do PR 710; DECIDIDA PELO RESPONSÁVEL em 29/12/2026).** Antes só o mesmo motivo repetido era juntado;
    trocar (conta, ajustar, outro, conta) gerava um aviso urgente novo a cada toque. A 1ª versão calava demais: o chamado
    gravado sem aviso virava o "último motivo" e calava as repetições até o "Atendi", e o "Pedir a conta" podia nunca chegar
    ao atendente (o cliente lia "Ele já vem"). **Regra (decidida na revisão):**
@@ -282,12 +282,32 @@ responsável**.
      entendi" nele (com o "Desfazer" contando), o atendente não tocou "Atendi" na comanda depois dele, e ele não venceu;
    - (b) motivo diferente até **2 minutos** (`CHAMADO_DO_CELULAR_MINUTOS`) de um aviso em aberto desse celular é gravado sem
      aviso novo; o toque seguinte, passados os 2 minutos (do mesmo motivo ou de outro), avisa com o motivo dele, o mais novo;
-   - (c) o aviso já resolvido ("Li e entendi") não segura o próximo.
-   Todo chamado fica gravado (a comanda mostra o motivo mais novo; o histórico guarda todos, RC-17). Cada celular tem a
+   - (c) o aviso já resolvido ("Li e entendi") não segura o próximo;
+   - (d) **ninguém fica calado sem aviso** (revisão do PR 710, 2ª rodada; decisão do coordenador): o último chamado de um
+     celular gravado sem aviso pela regra (b) que fique sem nenhum aviso em aberto que o segure (o anterior foi resolvido,
+     atendido ou venceu, ou passaram os 2 minutos) ganha o aviso com o motivo dele, o mais novo, mesmo que o cliente não toque
+     de novo. Quem faz é o worker, a cada 30 s (`avisarChamadosCalados`): as mesmas regras do toque, conferidas de novo sob a
+     trava do celular; o aviso guarda o chamado que cobre (`chamadoId`), então nem dois workers, nem a volta e um toque ao
+     mesmo tempo, nem o aviso já resolvido fazem repetir. Celular que saiu da mesa (tirado, comanda fechada ou paga, QR
+     trocado) e chamado já atendido na comanda não avisam. Demora: até 30 s depois do "Li e entendi", ou dos 2 minutos.
+   **Decisão do responsável (29/12/2026)**, a regra inteira do chamado: (1) o primeiro chamado da mesa avisa na hora;
+   (2) **"Pedir a conta" sai sempre na hora**, mesmo dentro dos 2 minutos de outro aviso (feito neste PR); (3) outro motivo em
+   menos de 2 minutos **junta num aviso só, com os motivos juntos** ("Mesa 5: Ana chamou o atendente (ajustar o pedido + outra
+   coisa)"), que sai assim que não houver aviso em aberto daquele celular ou passados os 2 minutos (a regra d; feito neste
+   PR): o aviso leva, na ordem dos toques e sem repetir, os chamados depois do último "Atendi" que têm aviso em aberto ou que
+   nenhum aviso cobriu ainda (os já vistos não), e guarda os motivos (`motivos`), e a função da 0196 devolve uma linha por
+   motivo; (4) sem resposta em 3 minutos, reaviso ao atendente e aviso ao supervisor ou ao gerente do salão; (5) sem resposta
+   em 6 minutos, o aviso vira urgente; (6) toques repetidos no mesmo motivo são um chamado só (a regra a); (7) o cliente vê o
+   estado verdadeiro em vez de "Ele já vem": "Chamado enviado às HH:MM", "A equipe viu seu chamado" e, passados 3 minutos,
+   "A casa está cheia, reforçamos seu chamado". Os itens 4, 5 e 7 ficam para um PR próprio (migração reservada 0199), com
+   os tempos (2, 3 e 6 minutos) em constantes fáceis de ajustar.
+   A repetição do motivo que tem aviso em aberto (a) não é gravada de novo: o último chamado gravado, se for outro motivo ainda
+   sem aviso, continua sendo o que a regra (d) avisa (e o que a comanda mostra).
+   Todo chamado novo fica gravado (a comanda mostra o último gravado; o histórico guarda todos, RC-17). Cada celular tem a
    própria conta, e os toques do mesmo celular ao mesmo tempo esperam numa trava (`mesa_chamado_cel:<sessão>`; antes, 9 toques
    juntos davam 3 avisos). Sem ter entrado (foto do QR) continua um aviso por mesa e motivo a cada 5 minutos.
-   A loja não lê quem recebeu nem quem resolveu o aviso: a **migração 0196** cria `mesa_chamados_em_aberto(sessão)`, função
-   estreita (SECURITY DEFINER, só do `erp_loja`), que devolve só o motivo e a hora dos avisos em aberto do celular.
+   A loja não lê quem recebeu nem quem resolveu o aviso: a **migração 0196** cria `mesa_chamados_em_aberto(sessão)` (e um índice dos chamados pela hora, para a volta do worker), função
+   estreita (SECURITY DEFINER; executam a loja, por permissão própria, e a gestão e o worker, pela regra geral de que eles executam todas as funções), que devolve só o motivo e a hora dos avisos em aberto do celular.
 3. **Item 18, todo POST da loja exige a origem.** A mesa e o "revisar" da loja online aceitavam o POST sem o cabeçalho
    Origin. Agora todas as rotas POST da loja passam `exigir` em `conferirOrigem` (`apps/loja/src/servidor/http.ts`):
    - sem Origin e sem `Sec-Fetch-Site`: recusado (403, "Requisição sem origem recusada.");

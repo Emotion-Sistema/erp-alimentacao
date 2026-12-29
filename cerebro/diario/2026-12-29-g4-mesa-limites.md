@@ -52,3 +52,18 @@ Branch `fix/g4-mesa-limites`. Sem migração. Detalhes na decisão 0034, "Atuali
 - **Lição:** o número da migração se confere na main **e** nos PRs abertos e branches (a 0183 já era do PR 715).
 - O PR 702 entrou na main com a mesma correção de `avisos.ts`: fica a versão dele (o teste reproduz a corrida com trava real);
   a minha duplicata saiu na junção.
+
+## Revisão do PR 710, 2ª rodada (aprovado com um buraco: L1)
+- **Regra (d):** ajustar, conta aos 30 s (calada), "Li e entendi" no ajustar: a conta nunca avisava se o cliente não tocasse
+  de novo. Agora o worker, a cada 30 s, avisa o último chamado calado sem aviso em aberto que o segure (`avisarChamadosCalados`;
+  trava do celular; o aviso guarda o `chamadoId`). Índice novo na 0196 (`mesa_sessao_evento_chamado_em`). A repetição do motivo
+  com aviso em aberto deixou de ser gravada (senão ela tomava o lugar do chamado calado).
+- **L2:** testes do "Desfazer" e do vencimento na função da 0196, com sabotagem de cada. **L3:** a função não é "só do
+  erp_loja" (a gestão e o worker executam pela regra geral); frase corrigida.
+- **Surpresa:** um teste ordenava `id::text` pelo apelido (texto): "100" vinha antes de "99" e o teste passava ou falhava ao
+  acaso. Ordenar pela coluna da tabela (`ORDER BY a.id`).
+- **Regra do responsável (29/12):** neste PR entraram a 2 ("Pedir a conta" sempre na hora) e a 3 (os motivos juntos num aviso
+  só, `dados.motivos`; a função da 0196 devolve uma linha por motivo). A 4, a 5 e a 7 (reaviso aos 3 min com o supervisor ou o
+  gerente do salão, urgente aos 6 min, o estado na tela do cliente) vão num PR próprio, migração reservada 0199.
+- **Quase perdi trabalho:** numa sabotagem, ia restaurar a migração com `git checkout` (que apagaria as mudanças ainda sem
+  commit); o modo automático barrou. Restaurar sabotagem sempre por cópia de segurança (`cp`), nunca por `git checkout`.
