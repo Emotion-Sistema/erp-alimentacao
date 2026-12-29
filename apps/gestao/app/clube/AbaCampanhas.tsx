@@ -41,6 +41,7 @@ import { formatarDataHora } from "../formatar";
 import { ChavesDasCampanhas } from "./ChavesDasCampanhas";
 import { TEN } from "./EnvioDaCampanha";
 import { JanelaDaCampanha } from "./JanelaDaCampanha";
+import { usarMexido } from "./mexido";
 import type { PropsDaAba } from "./TelaDoClube";
 import { TC, textoDoEnvio } from "./textos";
 
@@ -90,6 +91,7 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuari
   const [prefs, setPrefs] = usarPreferenciaDaLista(`clube-campanhas.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
   const n = inteiroDoTexto(limite, 1, 7);
+  usarMexido(n !== painel.regras.campanhasPorSemana || janela !== null);
   const campanhas = ordenarCampanhas(painel.campanhas);
   const variasUnidades = painel.unidades.length > 1;
   const nomeDaUnidade = (id: number) => painel.unidades.find((u) => u.id === id)?.nome ?? "";
