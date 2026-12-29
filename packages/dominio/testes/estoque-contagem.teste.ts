@@ -321,3 +321,89 @@ describe("regras da contagem", () => {
     expect((await estoqueDoItem(db, gerente, { ingredienteId: x })).total).toBe("400");
   });
 });
+
+describe("chave ao abrir a contagem (0179)", () => {
+  const contagensDaChave = async (chave: string) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_contagem WHERE chave = ${chave}`.execute(db)).rows[0]!.n;
+
+  it("toque duplo: a mesma chave devolve a mesma contagem; sem chave abre outra; outro conteúdo com a chave é recusado", async () => {
+    const x = await ingrediente("Queijo", "g");
+    await entrada(x, "300");
+    const chave = `contagem-${randomUUID()}`;
+    const corpo = { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }], motivo: "conferir", chave };
+    const c1 = await abrirContagem(db, cozinheira, corpo);
+    const c2 = await abrirContagem(db, cozinheira, corpo);
+    expect(c2.id).toBe(c1.id);
+    expect(c2.linhas.map((l) => l.contagemItemId)).toEqual(c1.linhas.map((l) => l.contagemItemId));
+    // O reenvio por outra pessoa da mesma área é a mesma abertura (a assinatura não leva o autor).
+    expect((await abrirContagem(db, gerente, corpo)).id).toBe(c1.id);
+    expect(await contagensDaChave(chave)).toBe(1);
+    // Mesmo item e área, mas com outro local ou outro motivo: a chave já foi usada, recusa (não abre outra).
+    const outroLocal = await erroDe(abrirContagem(db, cozinheira, { ...corpo, itens: [{ ingredienteId: x, local: "guardado" }] }));
+    expect(outroLocal.codigo).toBe("conflito");
+    expect(outroLocal.message).toMatch(/já foi aberta com outros dados/);
+    expect((await erroDe(abrirContagem(db, cozinheira, { ...corpo, motivo: "outro" }))).codigo).toBe("conflito");
+    expect(await contagensDaChave(chave)).toBe(1);
+    // Quem não é da área não abre nem vê pela chave.
+    expect((await erroDe(abrirContagem(db, supervisor, corpo))).codigo).toBe("sem_permissao");
+    // Sem chave, como antes: cada envio abre uma contagem.
+    const semChave = { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }] };
+    const s1 = await abrirContagem(db, cozinheira, semChave);
+    const s2 = await abrirContagem(db, cozinheira, semChave);
+    expect(s2.id).not.toBe(s1.id);
+    // Chave em formato inválido.
+    expect((await erroDe(abrirContagem(db, cozinheira, { ...semChave, chave: "curta" }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(abrirContagem(db, cozinheira, { ...semChave, chave: "chave\ncom-quebra" }))).codigo).toBe("dados_invalidos");
+  });
+
+  it("inventário com chave: duas chamadas ao mesmo tempo abrem um só (as duas esperam a trava da chave)", async () => {
+    const area = "cafeteria";
+    const y = await ingrediente("Café em grão", "g", area);
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: y, quantidade: "1000", local: "guardado", area }] });
+    const chave = `inventario-${randomUUID()}`;
+    const corpo = { tipo: "inventario", area, chave };
+    const outra = bancoDeTeste();
+    const trava = bancoDeTeste();
+    try {
+      // Uma terceira conexão segura a trava da chave para as duas chamadas chegarem juntas a ela.
+      let soltar!: () => void;
+      const solto = new Promise<void>((r) => (soltar = r));
+      let pronto!: () => void;
+      const travado = new Promise<void>((r) => (pronto = r));
+      const segura = trava.transaction().execute(async (trx) => {
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${"estoque_contagem:" + chave}))`.execute(trx);
+        pronto();
+        await solto;
+      });
+      await travado;
+      const juntas = Promise.allSettled([abrirContagem(db, gerente, corpo), abrirContagem(outra, gerente, corpo)]);
+      let esperando = 0;
+      for (let k = 0; k < 120 && esperando < 2; k++) {
+        await new Promise((r) => setTimeout(r, 25));
+        const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'`.execute(db);
+        esperando = r.rows[0]!.n;
+      }
+      soltar();
+      await segura;
+      const [a, b] = await juntas;
+      expect(esperando).toBe(2);
+      expect(a.status).toBe("fulfilled");
+      expect(b.status).toBe("fulfilled");
+      const ca = (a as PromiseFulfilledResult<ContagemVista>).value;
+      const cb = (b as PromiseFulfilledResult<ContagemVista>).value;
+      expect(cb.id).toBe(ca.id);
+      const nomeY = await nomeDe(y);
+      expect(ca.linhas.filter((l) => l.nome === nomeY).map((l) => l.local).sort()).toEqual(["em_uso", "guardado"]);
+      // Sem trava: cinco ao mesmo tempo, ainda uma só.
+      const chave2 = `inventario-${randomUUID()}`;
+      const cinco = await Promise.all([db, outra, db, outra, db].map((b2) => abrirContagem(b2, gerente, { ...corpo, chave: chave2 })));
+      expect(new Set(cinco.map((c) => c.id)).size).toBe(1);
+      expect(await contagensDaChave(chave2)).toBe(1);
+    } finally {
+      await outra.destroy();
+      await trava.destroy();
+    }
+    expect(await contagensDaChave(chave)).toBe(1);
+  });
+});

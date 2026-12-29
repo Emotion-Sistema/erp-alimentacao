@@ -582,6 +582,8 @@ export const TE = {
     faltou: (t: string) => `Faltou: ${t}`,
     sobrou: (t: string) => `Sobrou: ${t}`,
     linhaDif: (esperado: string, contado: string, dif: string) => `Esperado ${esperado}, contado ${contado}, diferença ${dif}`,
+    /** O ajuste lançou outra quantidade (a falta passou do que havia no fechamento: tirou só o que havia; o valor é desse ajuste). */
+    aplicadoLimitado: (aplicado: string, falta: boolean) => `Lançado no estoque: ${aplicado}${falta ? " (não havia mais para tirar no fechamento)" : ""}`,
     valor: "Valor do estoque por área",
     valorIntro: "Quanto vale o que está no estoque agora, pelo custo médio.",
     itens: (n: number) => plural(n, "item", "itens"),

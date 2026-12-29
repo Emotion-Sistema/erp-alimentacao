@@ -361,6 +361,16 @@ A mesma espera máxima do PR 3 (por trava de linha, ERP_ESPERA_ESTOQUE_MS, padr�
   rotas (`apps/loja/testes/fila-do-envio-api.teste.ts`,
   `apps/totem/testes/rotas.teste.ts`: 409 só com o erro e a frase; a partida com a variável errada), com sabotagens.
 
+### Adendo de 29/12/2026: chave ao abrir a contagem (migração 0179)
+- `abrirContagem` (itens ou inventário) aceita `chave`, como os lançamentos do motor: trava a chave
+  (`pg_advisory_xact_lock`), e a mesma chave com o mesmo conteúdo (tipo, área, motivo, itens; sem o autor) devolve a
+  contagem já aberta; com outro conteúdo recusa ("já foi aberta com outros dados"). Colunas `chave` e `assinatura` em
+  `estoque_contagem`, com índice único parcial (garantia final). Sem chave, como antes. A rápida do dia não usa chave (já é
+  uma por área e dia). A tela manda a chave e troca depois de cada abertura.
+- Evidência: `estoque-contagem.teste.ts` ("chave ao abrir a contagem (0179)": toque duplo, outro conteúdo, quem não é da
+  área, duas chamadas presas na mesma trava e cinco ao mesmo tempo abrem uma só). Sabotagens: sem a trava, as duas
+  chamadas não esperam; sem devolver a já aberta, o índice único recusa a segunda (23505).
+
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com
   a linha ao lado dá as duas coisas.
