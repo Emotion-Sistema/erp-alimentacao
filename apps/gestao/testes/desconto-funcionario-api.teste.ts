@@ -100,9 +100,14 @@ describe("POST /api/usuarios/[id]/desconto, cada cargo", () => {
     expect(dar.status).toBe(403);
     expect(await dar.json()).toMatchObject({ erro: "sem_permissao", mensagem: CONTADOR_SEM_OUTRO_CARGO });
     expect((await sql<{ c: string }>`SELECT perfil_codigo AS c FROM usuario_perfil WHERE usuario_id = ${id} AND removido_em IS NULL`.execute(db)).rows).toEqual([{ c: "atendente" }]);
-    // O dado antigo (de antes da regra), direto no banco: a regra estrita do desconto continua valendo para ele.
-    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
-      SELECT ${id}, 'contador', unidade_id, criado_por FROM usuario_perfil WHERE usuario_id = ${id}`.execute(db);
+    // O dado antigo (de antes da regra), direto no banco: a regra estrita do desconto continua valendo para ele. Desde a
+    // 0176 o banco também recusa; a trava sai e volta na mesma transação (ninguém de fora a vê desligada).
+    await db.transaction().execute(async (trx) => {
+      await sql`ALTER TABLE usuario_perfil DISABLE TRIGGER usuario_perfil_contador_sozinho`.execute(trx);
+      await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
+        SELECT ${id}, 'contador', unidade_id, criado_por FROM usuario_perfil WHERE usuario_id = ${id}`.execute(trx);
+      await sql`ALTER TABLE usuario_perfil ENABLE TRIGGER usuario_perfil_contador_sozinho`.execute(trx);
+    });
     expect((await mudar(socio, false, id)).status).toBe(200);
     const resposta = await mudar(socio, true, id);
     expect(resposta.status).toBe(403);
