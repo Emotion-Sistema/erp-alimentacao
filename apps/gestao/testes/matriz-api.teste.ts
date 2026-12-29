@@ -11,10 +11,13 @@ import { TOTP } from "otpauth";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { CARGOS, CODIGO_DE_TESTE, pode, semear, SENHA_DE_TESTE, type Acao } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
+import { bancoDoPapel } from "../../../packages/dominio/testes/apoio";
 
 const BASE = "http://gestao.teste";
 const INEXISTENTE = "999999";
 let db: Banco;
+/** A conexão das rotas: o papel erp_app (veja o beforeAll). */
+let app: Banco;
 
 type Chamada = (cookie: string) => Promise<Response>;
 interface Rota {
@@ -544,10 +547,29 @@ const loginDo = (cargo: string) => cargo.replace("_", ".");
 
 beforeAll(async () => {
   db = criarBanco(urlDoBancoDeTeste(), 5);
-  r.usarBanco(() => db);
   await semear(db);
+  // As rotas rodam no papel da gestão (`erp_app`), com as MESMAS permissões que a implantação aplica
+  // (PERMISSOES_DAS_TABELAS), e não como superusuário (decisão 0014, "Limites conhecidos"): um DELETE ou UPDATE novo numa
+  // tabela que o aplicativo não pode mexer falha aqui, no CI, e não só na homologação. `db` (o dono) só prepara e confere.
+  app = await bancoDoPapel(db, "erp_app");
+  r.usarBanco(() => app);
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  await app?.destroy();
+  await db.destroy();
+});
+
+describe("o papel das rotas neste teste", () => {
+  it("é o erp_app, sem superusuário: apagar a auditoria (só de inserção) é recusado pelo banco", async () => {
+    const quem = (await sql<{ papel: string; super: boolean }>`SELECT current_user AS papel, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS super`.execute(app)).rows[0]!;
+    expect(quem).toEqual({ papel: "erp_app", super: false });
+    const e = await sql`DELETE FROM auditoria WHERE id = 0`.execute(app).then(
+      () => "aceito",
+      (x: { code?: string }) => x.code,
+    );
+    expect(e).toBe("42501");
+  });
+});
 
 describe("matriz pela API: cada cargo x cada rota protegida", () => {
   const protegidas = ROTAS.filter((x): x is Rota & { acao: Acao; chamar: Chamada } => !!x.chamar);

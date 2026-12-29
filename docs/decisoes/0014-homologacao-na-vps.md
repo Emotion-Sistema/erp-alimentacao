@@ -114,8 +114,11 @@ computador dele.
   privado (decisão 0009): a barreira é a trava do repositório e o CI. Rever antes da E23.
 - O ensaio exercita o papel `erp_app` no login e no primeiro acesso; a suíte de testes roda
   como superusuário. Um `DELETE` novo no domínio passaria no CI e só falharia na
-  homologação (a volta automática segura). Pendente: rodar a matriz da API com um papel
-  igual ao `erp_app`.
+  homologação (a volta automática segura). ~~Pendente: rodar a matriz da API com um papel
+  igual ao `erp_app`.~~ Feito em 29/12/2026: `apps/gestao/testes/matriz-api.teste.ts` chama
+  todas as rotas, de todos os cargos, numa conexão no papel `erp_app` com as permissões da
+  implantação (`bancoDoPapel`, `PERMISSOES_DAS_TABELAS`); um teste confere que é esse papel e
+  que ele não apaga a auditoria. Nenhuma rota dependia de ser superusuário.
 
 ## SSH só por chave (15/11/2026)
 O responsável cadastrou a chave dele no painel e entrou com ela. Desde então o atualizador
