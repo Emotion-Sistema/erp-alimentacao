@@ -162,6 +162,12 @@ como_loja "SELECT funcionario_tem_desconto(1)" 2>/dev/null && falha "a loja exec
 # Revisão da 0062: em pedido_desconto a loja só grava o convênio do próprio pedido online (o gatilho recusa o resto).
 saida_desconto="$(como_loja "INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, chave, por) VALUES (2147483647, 'porcento', 90, 'Ensaio', 1, 'ensaio-loja-desconto', 1)" 2>&1 || true)"
 grep -q "só grava o desconto do convênio" <<<"$saida_desconto" || falha "a loja gravou desconto direto no pedido sem o gatilho da 0080"
+# Sondagem do papel da loja, B1 a B6 (migração 0183): na outbox, só os 4 eventos do envio do próprio pedido online; nos avisos,
+# só os tipos da loja (o gatilho recusa antes de qualquer outra conferência).
+saida_outbox="$(como_loja "INSERT INTO outbox_evento (tipo, agregado, agregado_id) VALUES ('caixa.fechamento_conferido', 'caixa_sessao', '1')" 2>&1 || true)"
+grep -q "não grava este evento na fila interna" <<<"$saida_outbox" || falha "a loja gravou um evento do caixa na fila interna sem o gatilho da 0183"
+saida_aviso="$(como_loja "INSERT INTO aviso (unidade_id, para_cargos, tipo, texto) VALUES (1, '{motoboy}', 'entrega.saida_nova', 'Ensaio')" 2>&1 || true)"
+grep -q "não grava este aviso" <<<"$saida_aviso" || falha "a loja gravou um aviso da entrega sem o gatilho da 0183"
 # Revisão da 0061: os vínculos só se apagam pela função da exclusão a pedido (nem com o parâmetro da exclusão ligado).
 for t in cliente_funcionario cliente_funcionario_fim cliente_convenio_pedido cliente_convenio_decisao cliente_convenio_fim; do
   como_loja "SET erp.exclusao_lgpd = 'sim'; DELETE FROM $t WHERE false" 2>/dev/null && falha "a loja conseguiu apagar em $t"
@@ -200,7 +206,7 @@ for coluna in conteudo enviada_por sha256; do
   como_loja "SELECT $coluna FROM produto_foto LIMIT 1" 2>/dev/null && falha "a loja leu $coluna da foto do produto"
 done
 como_loja "SELECT * FROM vitrine_foto LIMIT 1" 2>/dev/null && falha "a loja leu a vitrine do site"
-ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
+ok "loja pública (erp_loja) lê o cardápio, não grava evento interno fora do envio do próprio pedido nem aviso fora dos dela, não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas, menos as do Clube
 # que são de um caminho só (migração 0097, H44 e H55 da 0072): entrar no Clube é da loja; liberar e recusar a entrada, da

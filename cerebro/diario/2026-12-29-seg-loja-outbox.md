@@ -1,0 +1,46 @@
+# 2026-12-29: a loja pública e a fila interna (sondagem do papel da loja, S2)
+
+- Assunto: fechar B1, B2, B3, B5 e B6 da sondagem do papel `erp_loja` (parte b, a outbox e os avisos). Correção de segurança.
+- Branch / PR: `fix/seg-loja-outbox`. Migração 0183 (a 0182 é do S1, em paralelo).
+
+## O que foi pedido
+Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `erp_loja`), sem mexer em
+`pedido_conta_evento`, `loja-pagamento.ts` (PR 691), na rodada, no ticket nem no consumo (S1).
+
+## O que foi feito
+- `fiscal_pedir_nota_no_pago` (0065) virou SECURITY DEFINER: o pedido de nota nasce como o dono.
+- Gatilho na outbox para a loja: só os 4 eventos do envio do próprio pedido online (`producao.ticket_criado`,
+  `pedido.rodada_enviada`, `loja_online.na_entrega`, `loja_online.na_fatura`), agregado fixo, fato existente do pedido online
+  e os dados do fato, só do pedido que a própria loja manda à cozinha (pagar na entrega ou fatura inteira).
+- Gatilho nos avisos: a loja só grava os 10 tipos dela (mesa, "Pagar", código de entrada, reposição do estoque).
+- Consumidores: o fiscal confere que o evento é o Pago (ou o estorno) daquele pedido; a produção filtra o agregado; o
+  financeiro espera a conferência do caixa sem contar tentativa e dá uma nova chance ao evento desistido antes da conferência
+  (`financeiro-fila.ts`, o mesmo filtro na saúde do banco).
+- Os tipos foram conferidos no código e com um registro temporário (gatilho só local, apagado) rodando os 73 arquivos de teste
+  que usam o papel da loja: só apareceram os 4 eventos e 8 dos 10 avisos (os outros 2, `estoque.repor` e `estoque.esgotado`,
+  saem da mesma função da reposição que gravou os outros 3 do estoque).
+
+## Testes
+- `loja-outbox-aviso.teste.ts` (novo, papéis reais da loja e do worker): B1 (4 casos), B2, B3, B5, B6 e os caminhos
+  verdadeiros (envio do balcão, Pix pago pelo worker, Pago do caixa com a nota ligada, fechamento lançado).
+- `loja-convenio.teste.ts`: a fatura inteira com a nota ligada (a nota sai). `migracao-0183.teste.ts`: ida, volta exata, ida.
+- 5 sabotagens (lista aberta, sem a regra do pedido que a loja manda, aviso da saída na lista, nota sem SECURITY DEFINER,
+  financeiro sem esperar): todas vermelhas; desfeitas.
+
+## O que foi decidido (e por quê)
+- Financeiro: esperar a conferência (e não lançar pela conferência), porque não põe o financeiro no caminho do fechamento do
+  caixa e não muda nada para o evento verdadeiro. Detalhes no adendo da decisão 0059.
+
+## O que ficou pendente
+- A coluna `fiscal_documento.pedido_id` da loja não é mais necessária (limpeza das permissões, depois).
+
+## O que deu errado ou surpreendeu
+- O evento do envio é gravado ANTES de a rodada virar enviada (`pedidos.ts`). A primeira versão conferia "enviada" num
+  gatilho adiado; o teste da senha do dia (`senha-do-dia.teste.ts`, 0123) recusa gatilho adiado novo na outbox (a trava do
+  contador da senha tem de ser a última do COMMIT). Troquei pela regra "só o pedido que a loja manda à cozinha" (pagar na
+  entrega ou fatura inteira), que já fecha o plantio antes do fato, sem nada no COMMIT.
+- A máquina estava muito carregada: o `loja-avisos.teste.ts` passou do tempo (20 s) na rodada de descoberta; rodado de novo
+  sozinho (veja o PR).
+
+## Skills usadas / skill que valeria criar
+`migracao-segura`, `checklist-pr`, `teste-idempotencia-estoque` (as regras de outbox).
