@@ -104,14 +104,35 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
 - **Por dia da semana:** somado nos dias do período, na mesma medida do "por hora" (R$ ou pedidos). Abre `diaDaSemana`.
 - **Por atendente (H2, "Sim!" do responsável):** quem lançou o item (`pedido_item.lancado_por`): vendas, pedidos (em que ele
   lançou item), tíquete e o que se cancelou dos itens dele no período. Cada célula abre a lista com o atendente como filtro.
-- **Cancelamentos:** os feitos no período (pela hora do cancelamento), de item (`pedido_item_cancelamento`, pelo tipo do motivo)
-  e de pedido inteiro depois de enviado (`pedido_fim` cancelado, com o que ainda valia de cada item). Quantos, unidades e R$;
-  por motivo e por quem cancelou. Abre `cancelamentos` (com `motivo` e `pessoaId`).
+- **Cancelamentos:** os feitos no período (pela hora do cancelamento, não da venda), de item (`pedido_item_cancelamento`, pelo
+  tipo do motivo) e de pedido inteiro. Quantos, unidades e R$; por motivo e por quem cancelou. Abre `cancelamentos` (com
+  `motivo` e `pessoaId`).
+  - **Pedido inteiro (B2 da revisão do PR 730):** o único caminho real que cancela um pedido já enviado é o cancelamento do
+    pedido online pago pela gerência (`cancelarPedidoOnlinePago`). Ele cancela cada item com o motivo "outro", NA MESMA
+    TRANSAÇÃO, com a chave `loja-online-<pedido online>-<item>`, e depois grava o fim "cancelado". Os Painéis reconhecem esses
+    cancelamentos pela chave (com o fim "cancelado" do pedido) e os contam como UM cancelamento "Pedido inteiro cancelado", na
+    hora do fim, por quem cancelou, com o motivo escrito no cancelamento online; as unidades e o R$ são os dos itens. Por que a
+    chave: a hora não serve (cada linha grava a do relógio, alguns milissegundos depois da outra) e o número da transação
+    (`xmin`) muda num restauro de cópia de segurança. O comentário no `loja-estorno.ts` avisa que mudar a chave muda o painel.
+  - **Defesa:** um fim "cancelado" com itens enviados que ainda valiam (caminho que hoje não existe) entra no mesmo evento,
+    com o que ainda valia de cada item; o que já estava cancelado não conta de novo.
 - **Descontos:** quantos foram lançados no período (os mesmos tipos que os Fechamentos do caixa contam), por tipo e por quem
   autorizou. Abre `descontos`. O motivo do convênio fica escondido como nos Fechamentos do caixa.
-- **Filtros novos:** atendente (`atendenteId`) e categoria (`categoriaId`), além de período e canal; todos juntos.
+  - **Quem autorizou (L2):** só quem de fato autorizou. O desconto de funcionário grava o próprio beneficiado como
+    "autorizado por": vai para "Sem autorização de outra pessoa"; o autor técnico (loja online, totem) vai para "Sistema".
+    Nenhum dos dois abre a lista por pessoa.
+  - **Filtro de atendente (L4):** o desconto conta para o atendente se ele tem no pedido um item que valeu no instante
+    (enviado, não tirado e não cancelado por inteiro até o instante).
+- **Filtros novos:** atendente (`atendenteId`) e categoria (`categoriaId`), além de período e canal; todos juntos. O atendente
+  que vem do endereço tem de ser uma pessoa da equipe com cargo nesta unidade, nunca o autor técnico (L5). As opções das
+  pílulas são as categorias e os atendentes com venda OU cancelamento no período, sem os filtros de atendente e de categoria
+  (com um deles ligado, as outras opções continuam; L6).
+- **Texto livre (B1 da revisão do PR 730):** o motivo escrito do cancelamento e o do desconto (o de funcionário grava
+  "Funcionário NOME, 15%" e, ao trocar, "maior que o desconto anterior de R$ X") só vai para quem tem `usuarios.gerenciar`.
+  Para os outros (o supervisor), o servidor nem lê o texto do banco: vai o motivo padronizado ("Outro motivo") ou o tipo do
+  desconto ("Desconto de funcionário").
 - **Quem vê (sem ação nova):** o desempenho de cada pessoa pelo nome (a tabela por atendente, "por quem cancelou", "por quem
-  autorizou" e o filtro de atendente) pede **`usuarios.gerenciar`**, a ação de quem já gerencia a equipe (sócios,
+  autorizou", o filtro de atendente e o texto livre dos motivos) pede **`usuarios.gerenciar`**, a ação de quem já gerencia a equipe (sócios,
   administrador, gerente e programador). O supervisor e o financeiro não veem o desempenho dos colegas; o atendente, o caixa e
   a cozinha nem abrem os Painéis. Filtro de atendente ou pessoa sem a ação: recusado e na auditoria.
 - **Hipóteses novas:**
@@ -123,7 +144,7 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   - **H14:** atendente = quem lançou o item. Pedidos do totem e da loja online (autores técnicos) não têm atendente e ficam
     fora da tabela (a soma das linhas pode ser menor que o total). Um pedido com itens de duas pessoas conta para as duas.
   - **H15:** o cancelamento conta no período em que foi feito (não no da venda). O pedido inteiro cancelado entra como um
-    cancelamento, com o motivo "Pedido inteiro cancelado" (o sistema não pede texto nesse caso).
+    cancelamento, com o motivo "Pedido inteiro cancelado" e o texto do cancelamento online (ver acima).
   - **H16:** cada desconto lançado conta, mesmo que depois trocado por outro; "tirar o desconto" (tipo "nenhum") não conta.
   - **H17:** com o filtro de categoria, os descontos somem (o desconto é do pedido inteiro) e a tela diz por quê.
 
@@ -138,8 +159,13 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
 - Cada PR seguinte da E33 só acrescenta números e o `alvo` da origem deles, com a mesma regra e o mesmo teste.
 - `paineis.ver` entra na matriz (decisão 0011) e na tabela de cargos.
 - Custo: duas consultas por gaveta aberta (soma e página), só leitura, com tempo máximo de 15 s.
-- **Ponto a vigiar (desempenho):** na revisão, o Personalizado de 366 dias levou de 5 a 12 s, perto do limite de 15 s (que
-  vira o aviso "tente um período menor"). Medir de novo com semanas de venda real; se passar, índice ou resumo por dia.
+- **Ponto a vigiar (desempenho):** na revisão do PR 1, o Personalizado de 366 dias levou de 5 a 12 s, perto do limite de 15 s
+  (que vira o aviso "tente um período menor"). Medido de novo no PR 2 (29/12/2026), num PostgreSQL só da medida, com 146.400
+  pedidos num ano (400 por dia, 2 itens cada, 1 em 20 itens cancelado, 1 em 30 pedidos com desconto, 1 em 100 cancelado) e a
+  máquina ocupada por outros processos: o painel levava 12 a 14,6 s, porque as opções dos filtros liam as vendas do ano de
+  novo; com a consulta leve das opções, 7,8 a 8,6 s. A lista das vendas de 366 dias, 4,7 a 5,1 s; a dos cancelamentos, 0,5 s;
+  a dos descontos, 0,1 s. Sem índice novo: `pedido_desconto` e `pedido_fim` ainda são pequenos (medir de novo com dados reais;
+  se a lista dos descontos ou dos cancelamentos passar de 1 s, índice por data nessas tabelas).
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/paineis.teste.ts` (PostgreSQL real): cada número do painel (vendas, pedidos, tíquete, cada hora,

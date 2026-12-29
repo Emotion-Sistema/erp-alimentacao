@@ -10,6 +10,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  cpfFicticio,
+  criarUsuario,
+  SENHA_DE_TESTE,
   origemDoNumero,
   paineisDeVendas,
   relatorioDeVendas,
@@ -33,6 +36,9 @@ let supervisor: Ator;
 let atendente: Ator;
 let caixa: Ator;
 let lojaOnline: number;
+/** Duas atendentes só deste arquivo (com cargo também nas lojas de teste: o filtro de atendente confere a unidade). */
+let ana: number;
+let bia: number;
 let cafe: number;
 let pao: number;
 let lanche: number;
@@ -53,6 +59,10 @@ beforeAll(async () => {
   atendente = await atorDoCargo(db, "atendente");
   caixa = await atorDoCargo(db, "caixa");
   lojaOnline = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
+  const adm = await atorDoCargo(db, "administrador");
+  const pessoa = async (base: string) => (await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `${base} ${sufixo}`, login: `pe.${base.toLowerCase()}.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
+  ana = await pessoa("Ana");
+  bia = await pessoa("Bia");
   catBebida = (await salvarCategoria(db, dono, { nome: nome("Bebidas") })).id;
   catLanche = (await salvarCategoria(db, dono, { nome: nome("Lanches") })).id;
   const tp = (await sql<{ id: number }>`SELECT id FROM tipo_producao ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
@@ -66,7 +76,9 @@ afterAll(async () => {
 });
 
 async function loja(): Promise<number> {
-  return (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja equipe")} FROM unidade WHERE id = ${dono.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+  const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja equipe")} FROM unidade WHERE id = ${dono.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+  for (const id of [ana, bia]) await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES (${id}, 'atendente', ${u})`.execute(db);
+  return u;
 }
 const na = (a: Ator, u: number): Ator => ({ ...a, unidadeId: u });
 
@@ -74,9 +86,9 @@ type Tipo = "mesa" | "balcao" | "retirada" | "delivery";
 type Item = { produto: number; centavos: number; qtd?: number; por?: number };
 
 /** Só no teste: um pedido enviado num instante, com quem lançou cada item. Devolve o pedido e os itens. */
-async function venda(u: number, em: string, itens: Item[], o: { tipo?: Tipo } = {}): Promise<{ pedido: number; itens: number[] }> {
+async function venda(u: number, em: string, itens: Item[], o: { tipo?: Tipo; abertoPor?: number } = {}): Promise<{ pedido: number; itens: number[] }> {
   const tipo = o.tipo ?? "balcao";
-  const autor = itens[0]?.por ?? atendente.usuarioId;
+  const autor = o.abertoPor ?? itens[0]?.por ?? ana;
   const p = (
     await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, mesa, nome, canal, aberto_por, aberto_em)
       VALUES (${u}, ${tipo === "delivery" ? "retirada" : tipo}, ${tipo === "mesa" ? "m1" : null}, ${tipo === "mesa" ? null : "Cliente Fictício"},
@@ -89,7 +101,7 @@ async function venda(u: number, em: string, itens: Item[], o: { tipo?: Tipo } = 
     ids.push(
       (
         await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por, lancado_em, unitario_centavos, total_centavos, preco)
-          VALUES (${r}, ${i.produto}, ${q}, ${i.por ?? atendente.usuarioId}, ${em}::timestamptz, ${i.centavos}, ${i.centavos * q}, '{}'::jsonb) RETURNING id`.execute(db)
+          VALUES (${r}, ${i.produto}, ${q}, ${i.por ?? ana}, ${em}::timestamptz, ${i.centavos}, ${i.centavos * q}, '{}'::jsonb) RETURNING id`.execute(db)
       ).rows[0]!.id,
     );
   }
@@ -175,18 +187,15 @@ describe("canal, dia da semana, atendente, cancelamentos e descontos: o número 
   let u: number;
   let p1: { pedido: number; itens: number[] };
   let p2: { pedido: number; itens: number[] };
-  let p3: { pedido: number; itens: number[] };
   beforeAll(async () => {
     u = await loja();
-    // Hoje (sábado 14/11): o atendente lança uma mesa (café e x-salada, este com 1 cancelado como "cliente trocou"); o supervisor
-    // lança um balcão; a loja online, um delivery; um balcão do atendente é cancelado inteiro depois de enviado.
+    // Hoje (sábado 14/11): a Ana lança uma mesa (café e x-salada, este com 1 cancelado como "cliente trocou"); a Bia lança um
+    // balcão; a loja online, um delivery. O pedido inteiro cancelado está em paineis-equipe-reais.teste.ts (com a função real).
     p1 = await venda(u, "2026-11-14T13:00:00Z", [{ produto: cafe, centavos: 600, qtd: 2 }, { produto: lanche, centavos: 2590, qtd: 2 }], { tipo: "mesa" });
     await cancelarItem(p1.itens[1]!, 1, "2026-11-14T13:10:00Z", supervisor.usuarioId, "cliente_trocou");
-    p2 = await venda(u, "2026-11-14T14:00:00Z", [{ produto: pao, centavos: 550, qtd: 3, por: supervisor.usuarioId }]);
+    p2 = await venda(u, "2026-11-14T14:00:00Z", [{ produto: pao, centavos: 550, qtd: 3, por: bia }]);
     await cancelarItem(p2.itens[0]!, 1, "2026-11-14T14:05:00Z", gerente.usuarioId, "lancado_errado");
     await venda(u, "2026-11-14T15:00:00Z", [{ produto: lanche, centavos: 2990, por: lojaOnline }], { tipo: "delivery" });
-    p3 = await venda(u, "2026-11-14T15:10:00Z", [{ produto: cafe, centavos: 600 }, { produto: pao, centavos: 550 }]);
-    await cancelarPedido(p3.pedido, "2026-11-14T15:20:00Z", gerente.usuarioId);
     await desconto(p1.pedido, "2026-11-14T13:30:00Z", "porcento", gerente.usuarioId);
     await desconto(p2.pedido, "2026-11-14T14:30:00Z", "valor", supervisor.usuarioId);
     await desconto(p2.pedido, "2026-11-14T14:31:00Z", "nenhum", supervisor.usuarioId); // tirar o desconto não conta
@@ -200,7 +209,7 @@ describe("canal, dia da semana, atendente, cancelamentos e descontos: o número 
 
   it("os números de hoje: canal, atendente, cancelamentos e descontos", async () => {
     const p = await paineisDeVendas(db, na(dono, u), {}, agora);
-    // Vendas: 1200 + 2590 (o x-salada que ficou) + 1100 + 2990; o balcão cancelado inteiro não conta.
+    // Vendas: 1200 + 2590 (o x-salada que ficou) + 1100 + 2990.
     expect(p.vendasCentavos!.atual).toBe(1200 + 2590 + 1100 + 2990);
     expect(p.porCanal.map((c) => [c.canal, c.valorCentavos, c.pedidos])).toEqual([
       ["mesa", 1200 + 2590, 1],
@@ -211,29 +220,28 @@ describe("canal, dia da semana, atendente, cancelamentos e descontos: o número 
     expect(p.porDiaDaSemana).toEqual([{ dia: 6, nome: "Sábado", atual: 1200 + 2590 + 1100 + 2990, anterior: 700 }]);
     // Por atendente: sem a loja online; o cancelamento conta para quem lançou o item.
     expect(p.porAtendente!.map((a) => [a.usuarioId, a.valorCentavos, a.pedidos, a.cancelamentos, a.unidadesCanceladas, a.canceladoCentavos])).toEqual([
-      [atendente.usuarioId, 1200 + 2590, 1, 2, 1 + 2, 2590 + 600 + 550],
-      [supervisor.usuarioId, 1100, 1, 1, 1, 550],
+      [ana, 1200 + 2590, 1, 1, 1, 2590],
+      [bia, 1100, 1, 1, 1, 550],
     ]);
     expect(p.porAtendente!.some((a) => a.usuarioId === lojaOnline)).toBe(false);
-    // Cancelamentos: 2 de item e 1 pedido inteiro (2 unidades).
-    expect(p.cancelamentos!.eventos).toEqual({ atual: 3, anterior: 1 });
-    expect(p.cancelamentos!.unidades).toEqual({ atual: 4, anterior: 1 });
-    expect(p.cancelamentos!.centavos).toEqual({ atual: 2590 + 550 + 1150, anterior: 700 });
+    // Cancelamentos: 2 de item.
+    expect(p.cancelamentos!.eventos).toEqual({ atual: 2, anterior: 1 });
+    expect(p.cancelamentos!.unidades).toEqual({ atual: 2, anterior: 1 });
+    expect(p.cancelamentos!.centavos).toEqual({ atual: 2590 + 550, anterior: 700 });
     expect(p.cancelamentos!.porMotivo.map((g) => [g.chave, g.eventos, g.unidades, g.centavos])).toEqual([
       ["cliente_trocou", 1, 1, 2590],
-      ["pedido_cancelado", 1, 2, 1150],
       ["lancado_errado", 1, 1, 550],
     ]);
     expect(p.cancelamentos!.porPessoa!.map((g) => [g.pessoaId, g.eventos])).toEqual([
       [supervisor.usuarioId, 1],
-      [gerente.usuarioId, 2],
+      [gerente.usuarioId, 1],
     ]);
     // Descontos: 2 lançados hoje (o "nenhum" não conta), por tipo e por quem autorizou.
     expect(p.descontos!.eventos).toEqual({ atual: 2, anterior: 1 });
     expect(p.descontos!.porTipo.map((g) => [g.chave, g.eventos]).sort()).toEqual([["porcento", 1], ["valor", 1]]);
     expect(p.descontos!.porPessoa!.map((g) => g.pessoaId).sort()).toEqual([gerente.usuarioId, supervisor.usuarioId].sort());
     expect(p.opcoes.categorias.map((c) => c.id).sort()).toEqual([catBebida, catLanche].sort());
-    expect(p.opcoes.atendentes!.map((a) => a.id).sort()).toEqual([atendente.usuarioId, supervisor.usuarioId].sort());
+    expect(p.opcoes.atendentes!.map((a) => a.id).sort()).toEqual([ana, bia].sort());
   });
 
   it("dono e gerente, hoje e 7 dias: cada número novo é a soma da lista que ele abre", async () => {
@@ -255,11 +263,13 @@ describe("canal, dia da semana, atendente, cancelamentos e descontos: o número 
   });
 
   it("filtro de atendente: os números são os dele, e a lista também", async () => {
-    const p = await paineisDeVendas(db, na(gerente, u), { atendenteId: atendente.usuarioId }, agora);
-    expect(p.filtro.atendenteId).toBe(atendente.usuarioId);
-    expect(p.nomesDoFiltro.atendente).toBeTruthy();
+    const p = await paineisDeVendas(db, na(gerente, u), { atendenteId: ana }, agora);
+    expect(p.filtro.atendenteId).toBe(ana);
+    expect(p.nomesDoFiltro.atendente).toBe(`Ana ${sufixo}`);
     expect(p.vendasCentavos!.atual).toBe(1200 + 2590);
-    expect(p.cancelamentos!.eventos.atual).toBe(2);
+    expect(p.cancelamentos!.eventos.atual).toBe(1);
+    // L6: com o filtro ligado, as opções continuam todas.
+    expect(p.opcoes.atendentes!.map((a) => a.id).sort()).toEqual([ana, bia].sort());
     expect(p.descontos!.eventos.atual).toBe(1); // o desconto do pedido em que ele lançou item
     await conferirNumerosDoPr2(na(gerente, u), p);
   });
@@ -267,7 +277,8 @@ describe("canal, dia da semana, atendente, cancelamentos e descontos: o número 
   it("filtro de categoria: vendas e cancelamentos só da categoria; os descontos (do pedido inteiro) somem", async () => {
     const p = await paineisDeVendas(db, na(dono, u), { categoriaId: catBebida }, agora);
     expect(p.vendasCentavos!.atual).toBe(1200);
-    expect(p.cancelamentos!.unidades.atual).toBe(1); // o café do pedido cancelado inteiro
+    expect(p.cancelamentos!.unidades.atual).toBe(0);
+    expect(p.opcoes.categorias.map((c) => c.id).sort()).toEqual([catBebida, catLanche].sort()); // L6
     expect(p.descontos).toBeNull();
     expect(p.nomesDoFiltro.categoria).toContain("Bebidas");
     await conferirNumerosDoPr2(na(dono, u), p);
@@ -318,9 +329,9 @@ describe("canal, dia da semana, atendente, cancelamentos e descontos: o número 
       expect(JSON.stringify([p, o])).not.toMatch(/"valorCentavos":\d|"centavos":\d|"canceladoCentavos"/);
       // O desempenho de uma pessoa (filtro de atendente, cancelamentos por pessoa): recusado e na auditoria.
       const antes = await recusas(supervisor.usuarioId, "usuarios.gerenciar");
-      expect((await erroDe(paineisDeVendas(db, na(supervisor, u), { atendenteId: atendente.usuarioId }, agora))).codigo).toBe("sem_permissao");
+      expect((await erroDe(paineisDeVendas(db, na(supervisor, u), { atendenteId: ana }, agora))).codigo).toBe("sem_permissao");
       expect((await erroDe(origemDoNumero(db, na(supervisor, u), { alvo: "cancelamentos", pessoaId: gerente.usuarioId }, agora))).codigo).toBe("sem_permissao");
-      expect((await erroDe(origemDoNumero(db, na(supervisor, u), { alvo: "vendas", atendenteId: atendente.usuarioId }, agora))).codigo).toBe("sem_permissao");
+      expect((await erroDe(origemDoNumero(db, na(supervisor, u), { alvo: "vendas", atendenteId: ana }, agora))).codigo).toBe("sem_permissao");
       expect(await recusas(supervisor.usuarioId, "usuarios.gerenciar")).toBe(antes + 3);
     });
 
@@ -332,11 +343,11 @@ describe("canal, dia da semana, atendente, cancelamentos e descontos: o número 
       const antes = await recusas(financeiro.usuarioId, "pedidos.ver_todos");
       for (const alvo of ["cancelamentos", "descontos"] as const) expect((await erroDe(origemDoNumero(db, na(financeiro, u), { alvo }, agora))).codigo).toBe("sem_permissao");
       expect(await recusas(financeiro.usuarioId, "pedidos.ver_todos")).toBe(antes + 2);
-      expect((await erroDe(paineisDeVendas(db, na(financeiro, u), { atendenteId: atendente.usuarioId }, agora))).codigo).toBe("sem_permissao");
+      expect((await erroDe(paineisDeVendas(db, na(financeiro, u), { atendenteId: ana }, agora))).codigo).toBe("sem_permissao");
     });
 
     it("o atendente não abre os painéis (nem o próprio desempenho, nem o dos colegas)", async () => {
-      expect((await erroDe(paineisDeVendas(db, na(atendente, u), { atendenteId: atendente.usuarioId }, agora))).codigo).toBe("sem_permissao");
+      expect((await erroDe(paineisDeVendas(db, na(atendente, u), { atendenteId: ana }, agora))).codigo).toBe("sem_permissao");
       expect((await erroDe(origemDoNumero(db, na(atendente, u), { alvo: "cancelamentos" }, agora))).codigo).toBe("sem_permissao");
     });
 
@@ -352,3 +363,91 @@ describe("canal, dia da semana, atendente, cancelamentos e descontos: o número 
     });
   });
 });
+
+describe("o que as sabotagens da revisão mostraram (L1, L2, L4 e L5 da revisão do PR 730)", () => {
+  const nomeDe = async (id: number) => (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE id = ${id}`.execute(db)).rows[0]!.nome;
+
+  it("caminho de defesa do pedido inteiro: a unidade já cancelada antes do fim não conta de novo", async () => {
+    // Hoje nenhum caminho real grava o fim "cancelado" num pedido com itens enviados que ainda valem (o pedido online pago
+    // cancela item por item antes; ver paineis-equipe-reais.teste.ts). Se um dia gravar, conta só o que ainda valia.
+    const u = await loja();
+    const x = await venda(u, "2026-11-14T14:00:00Z", [{ produto: lanche, centavos: 2590, qtd: 3 }]);
+    await cancelarItem(x.itens[0]!, 1, "2026-11-14T14:10:00Z", gerente.usuarioId, "lancado_errado");
+    await cancelarPedido(x.pedido, "2026-11-14T14:20:00Z", gerente.usuarioId);
+    const p = await paineisDeVendas(db, na(dono, u), {}, agora);
+    expect(p.cancelamentos!.porMotivo.map((g) => [g.chave, g.eventos, g.unidades, g.centavos])).toEqual([
+      ["pedido_cancelado", 1, 2, 2 * 2590],
+      ["lancado_errado", 1, 1, 2590],
+    ]);
+    expect(p.cancelamentos!.unidades.atual).toBe(3);
+    await conferirNumerosDoPr2(na(dono, u), p);
+  });
+
+  it("o cancelamento conta no dia em que foi feito, não no dia da venda", async () => {
+    const u = await loja();
+    const x = await venda(u, "2026-11-13T14:00:00Z", [{ produto: cafe, centavos: 600, qtd: 2 }]);
+    await cancelarItem(x.itens[0]!, 1, "2026-11-14T14:10:00Z", gerente.usuarioId, "outro");
+    expect((await paineisDeVendas(db, na(dono, u), {}, agora)).cancelamentos!.eventos.atual).toBe(1);
+    expect((await paineisDeVendas(db, na(dono, u), { periodo: "ontem" }, agora)).cancelamentos!.eventos.atual).toBe(0);
+  });
+
+  it("o atendente é quem lançou o item, não quem abriu o pedido", async () => {
+    const u = await loja();
+    await venda(u, "2026-11-14T14:00:00Z", [{ produto: cafe, centavos: 600, por: ana }], { abertoPor: bia });
+    const p = await paineisDeVendas(db, na(gerente, u), {}, agora);
+    expect(p.porAtendente!.map((a) => [a.usuarioId, a.valorCentavos])).toEqual([[ana, 600]]);
+    expect((await paineisDeVendas(db, na(gerente, u), { atendenteId: bia }, agora)).vendasCentavos!.atual).toBe(0);
+  });
+
+  it("o supervisor não recebe o nome de quem autorizou nem o texto do motivo", async () => {
+    const u = await loja();
+    const x = await venda(u, "2026-11-14T14:00:00Z", [{ produto: cafe, centavos: 600 }]);
+    await desconto(x.pedido, "2026-11-14T14:30:00Z", "valor", gerente.usuarioId);
+    await cancelarItem(x.itens[0]!, 1, "2026-11-14T14:40:00Z", gerente.usuarioId, "outro");
+    const p = await paineisDeVendas(db, na(supervisor, u), {}, agora);
+    const d = await origemDoNumero(db, na(supervisor, u), { alvo: "descontos", instante: p.agora }, agora);
+    const c = await origemDoNumero(db, na(supervisor, u), { alvo: "cancelamentos", instante: p.agora }, agora);
+    const tudo = JSON.stringify([p, d, c]);
+    expect(tudo).not.toContain(await nomeDe(gerente.usuarioId));
+    expect(tudo).not.toContain("no teste");
+    expect(d.linhas).toEqual([expect.objectContaining({ tipoDoDesconto: "Desconto em R$", motivo: "Desconto em R$", pessoa: null })]);
+    expect(c.linhas).toEqual([expect.objectContaining({ motivo: "Outro motivo", texto: null, pessoa: null })]);
+    // O gerente (equipe) vê o texto e quem autorizou.
+    const g = await origemDoNumero(db, na(gerente, u), { alvo: "descontos", instante: p.agora }, agora);
+    expect(g.linhas).toEqual([expect.objectContaining({ motivo: "Desconto no teste", pessoa: await nomeDe(gerente.usuarioId) })]);
+  });
+
+  it("por quem autorizou: o autor técnico vira \"Sistema\", sem abrir a lista por pessoa", async () => {
+    const u = await loja();
+    const x = await venda(u, "2026-11-14T14:00:00Z", [{ produto: cafe, centavos: 600 }]);
+    await desconto(x.pedido, "2026-11-14T14:30:00Z", "valor", lojaOnline);
+    const p = await paineisDeVendas(db, na(gerente, u), {}, agora);
+    expect(p.descontos!.porPessoa).toEqual([expect.objectContaining({ nome: "Sistema (loja online ou totem)", eventos: 1, pessoaId: null })]);
+    const o = await origemDoNumero(db, na(gerente, u), { alvo: "descontos", instante: p.agora }, agora);
+    expect(o.linhas).toEqual([expect.objectContaining({ pessoa: "Sistema (loja online ou totem)" })]);
+    expect((await origemDoNumero(db, na(gerente, u), { alvo: "descontos", pessoaId: lojaOnline, instante: p.agora }, agora)).soma.eventos).toBe(0);
+  });
+
+  it("filtro de atendente nos descontos: só com item dele que valeu no instante", async () => {
+    const u = await loja();
+    const x = await venda(u, "2026-11-14T12:00:00Z", [{ produto: cafe, centavos: 600 }, { produto: pao, centavos: 550, por: bia }]);
+    await desconto(x.pedido, "2026-11-14T12:30:00Z", "valor", gerente.usuarioId);
+    // Às 15h UTC o café da Ana é cancelado por inteiro: no painel das 16h o desconto já não é "do pedido da Ana"; no das 14h30
+    // (antes do cancelamento) ainda era.
+    await cancelarItem(x.itens[0]!, 1, "2026-11-14T15:00:00Z", gerente.usuarioId, "cliente_trocou");
+    expect((await paineisDeVendas(db, na(gerente, u), { atendenteId: ana }, agora)).descontos!.eventos.atual).toBe(0);
+    expect((await paineisDeVendas(db, na(gerente, u), { atendenteId: bia }, agora)).descontos!.eventos.atual).toBe(1);
+    const antes = await paineisDeVendas(db, na(gerente, u), { atendenteId: ana }, { agora: new Date("2026-11-14T14:30:00Z") });
+    expect(antes.descontos!.eventos.atual).toBe(1);
+    // A lista do painel das 14h30, lida às 16h (com o cancelamento já feito), ainda é a daquele instante.
+    await conferirNumerosDoPr2(na(gerente, u), antes, T);
+  });
+
+  it("o atendente do endereço: da unidade e nunca o autor técnico", async () => {
+    const u = await loja();
+    for (const id of [lojaOnline, supervisor.usuarioId, 2_000_000_000])
+      expect((await erroDe(paineisDeVendas(db, na(gerente, u), { atendenteId: id }, agora))).message, String(id)).toBe("Atendente não encontrado nesta unidade.");
+    expect((await erroDe(origemDoNumero(db, na(gerente, u), { alvo: "vendas", atendenteId: lojaOnline }, agora))).codigo).toBe("dados_invalidos");
+  });
+});
+

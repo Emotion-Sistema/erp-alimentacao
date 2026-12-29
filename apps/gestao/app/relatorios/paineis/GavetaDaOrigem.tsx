@@ -141,6 +141,9 @@ export function GavetaDaOrigem({
   const esperadoDaSerie = esperado[serie];
   const somaDaLista = o ? somaNaMedida(o, esperado.medida) : null;
   const bate = !o || esperadoDaSerie === null || somaDaLista === null || somaDaLista === esperadoDaSerie;
+  // Só afirma que a lista soma o número quando conferiu (L3 da revisão do PR 730): sem o número do painel para comparar (a
+  // comparação de uma linha de tabela, por exemplo), não diz nada sobre a soma.
+  const conferido = !!o && esperadoDaSerie !== null && somaDaLista !== null && somaDaLista === esperadoDaSerie;
   useEffect(() => {
     if (!bate) atualizar.current();
   }, [bate, instante]);
@@ -203,9 +206,9 @@ export function GavetaDaOrigem({
                 ? parado
                   ? "A soma desta lista é diferente do número do painel."
                   : "A soma desta lista é diferente do número do painel: o painel está sendo atualizado."
-                : o.forma === "dias"
-                  ? "A soma por dia (seu cargo vê o valor sem a lista dos pedidos). A lista inteira soma o número do painel."
-                  : "A lista inteira soma o número do painel. Toque num pedido para ver a linha do tempo dele."}
+                : `${o.forma === "dias" ? "A soma por dia (seu cargo vê o valor sem a lista dos pedidos)." : "Toque num pedido para ver a linha do tempo dele."}${
+                    conferido ? " A lista inteira soma o número do painel." : ""
+                  }`}
             </p>
             {o.alvo === "ticket" && o.soma.centavos !== null && o.soma.pedidos ? (
               <div className="pn-detalhe__parte">
