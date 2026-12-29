@@ -436,6 +436,9 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.verTvs(req("/api/tvs", "GET", c)) },
   { metodo: "POST", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.novaTv(req("/api/tvs", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/tvs/[id]/codigo", acao: "tvs.gerenciar", chamar: (c) => r.novoCodigoDaTv(req(`/api/tvs/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
+  // O vídeo das TVs de produtos pelo pendrive (E34, decisão 0080): a mesma ação das TVs de senhas.
+  { metodo: "GET", caminho: "/api/tvs/pendrive", acao: "tvs.gerenciar", chamar: (c) => r.verProdutosParaOPendrive(req("/api/tvs/pendrive", "GET", c)) },
+  { metodo: "GET", caminho: "/api/tvs/pendrive/foto/[id]", acao: "tvs.gerenciar", chamar: (c) => r.verFotoParaOPendrive(req(`/api/tvs/pendrive/foto/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/tvs/[id]/revogar", acao: "tvs.gerenciar", chamar: (c) => r.revogarATv(req(`/api/tvs/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
   // Aparelho liberado pelo QR do sócio (decisão 0075): a situação e a leitura do QR são públicas (o aparelho novo ainda não
   // entrou; testes em aparelho-liberado-api.teste.ts); o resto pede a ação. Corpo vazio é recusado depois da permissão.

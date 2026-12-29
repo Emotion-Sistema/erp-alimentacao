@@ -61,6 +61,10 @@
   responsável): ação nova **`tvs.gerenciar`** (cadastrar a TV, gerar o código de pareamento, ver e revogar; por enquanto só
   pela API `/api/tvs`). Fica no TUDO (sócios, administrador e, como toda ação, o programador); o gerente (não sócio) não tem,
   como no totem.
+- Atualizada em 29/12/2026 (E34, decisão 0080; mudança de escopo do responsável): **nenhuma ação nova.** O vídeo
+  do pendrive das TVs de produtos usa **`tvs.gerenciar`**, a mesma das TVs de senhas (sócios, administrador e programador): é
+  cuidar das TVs, com os mesmos cargos que o plano da E34 previa para `midia.publicar` (H5). A frase da tabela de cargos ganhou
+  "e gerar o vídeo do pendrive das TVs de produtos".
 - Atualizada em 26/12/2026 (decisão 0075, aparelho liberado pelo QR do sócio; H2 **APROVADA pelo responsável em
   26/12/2026**): duas ações novas. **`aparelhos.liberar`** (gerar o QR de liberação de 2 minutos e, em preparação, "Liberar
   este aparelho") e **`aparelhos.gerenciar`** (Configurações, Aparelhos: ver os liberados, revogar e ligar ou desligar
@@ -103,7 +107,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ligar ou desligar o desconto de funcionário de cada pessoa (chave do cadastro, vale no caixa e na loja online; decisão 0062; `funcionarios.desconto`; ninguém muda a própria) | ✓ | | | | | | | | | |
 | Cadastrar estações / ver estações | ✓ / ✓ | ✓ / ✓ | | – / ✓ | | | | | | |
 | Totens de autoatendimento: cadastrar, gerar o código de pareamento, ver e revogar (`totens.gerenciar`; decisão 0066, PR T1a; **hipótese H35**; e o programador) | ✓ | | | | | | | | | |
-| TVs de retirada (senhas Preparando e Pronto): cadastrar, gerar o código de pareamento, ver e revogar (`tvs.gerenciar`; decisão 0077; **hipótese H1**; e o programador) | ✓ | | | | | | | | | |
+| TVs de retirada (senhas Preparando e Pronto): cadastrar, gerar o código de pareamento, ver e revogar; e fazer o vídeo do pendrive das TVs de produtos (E34, decisão 0080) (`tvs.gerenciar`; decisão 0077; **hipótese H1**; e o programador) | ✓ | | | | | | | | | |
 | Aparelho liberado pelo QR: gerar o QR de liberação e, em preparação, liberar o próprio aparelho (`aparelhos.liberar`); ver os liberados, revogar e ligar ou desligar "Exigir aparelho liberado" (`aparelhos.gerenciar`) (decisão 0075; H2 aprovada em 26/12/2026; e o programador) | ✓ | | | | | | | | | |
 | Ver auditoria | ✓ | ✓ | | | | | | | | |
 | Configuração do sistema | ✓ | | | | | | | | | |

@@ -35,6 +35,8 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
       ["motoboys", "motoboys.regra_pagamento"],
       ["totens", "totens.gerenciar"],
       ["tvs", "tvs.gerenciar"],
+      // O vídeo do pendrive das TVs de produtos (E34, decisão 0080): a mesma ação das TVs de senhas.
+      ["tvs-pendrive", "tvs.gerenciar"],
       ["aparelhos", "aparelhos.gerenciar"],
       ["fiscal", "fiscal.configurar"],
     ]);
@@ -49,7 +51,7 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     }
     // Escrito à mão (matriz de permissoes.ts, decisões 0011 e 0041).
     expect(secoesDoCargo("gerente").map((s) => s.codigo)).toEqual(["caixa", "loja", "cozinha", "cardapio", "loja-online"]);
-    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "aparelhos", "fiscal"]);
+    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "tvs-pendrive", "aparelhos", "fiscal"]);
     // Os aparelhos liberados (decisão 0075, H2): sócios, administrador e programador; o gerente (não sócio), não.
     expect(telasDo("administrador")).toContain("aparelhos");
     expect(telasDo("gerente")).not.toContain("aparelhos");
@@ -60,6 +62,8 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     expect(telasDo("administrador")).toContain("tvs");
     expect(telasDo("gerente")).not.toContain("tvs");
     expect(telasDo("supervisor")).not.toContain("tvs");
+    expect(telasDo("administrador")).toContain("tvs-pendrive");
+    expect(telasDo("gerente")).not.toContain("tvs-pendrive");
     // A regra de quanto o motoboy recebe (decisão 0073): só os sócios (e o programador); o administrador não.
     expect(telasDo("administrador")).not.toContain("motoboys");
     expect(telasDo("supervisor")).toEqual(["horarios", "tipos-producao", "estacoes"]);
@@ -80,6 +84,7 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     expect(enderecoDaTela("motoboys")).toBe("/configuracoes?secao=motoboys&tela=motoboys");
     expect(enderecoDaTela("totens")).toBe("/configuracoes?secao=totens&tela=totens");
     expect(enderecoDaTela("tvs")).toBe("/configuracoes?secao=totens&tela=tvs");
+    expect(enderecoDaTela("tvs-pendrive")).toBe("/configuracoes?secao=totens&tela=tvs-pendrive");
   });
 
   it("quem muda o desconto de funcionário e quem é avisado da tolerância: os nomes reais dos cargos", () => {
