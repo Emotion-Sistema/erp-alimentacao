@@ -704,6 +704,29 @@ Quem sobra sozinha na tela vira a ativa. Cadastrar o tablet encerra, na mesma re
 sessão do gestor que fez o cadastro. A própria pessoa troca o código, mas não se desbloqueia.
 Cada gestor só mexe em gente da própria unidade (criar, dar cargo, desligar, desbloquear, listar).
 
+### 7. Auditoria sem o financeiro (29/12/2026; achado de uma sondagem, regras das decisões 0041, 0044, 0047 e 0073)
+Quem vê a Auditoria e não tem `financeiro.ver` (hoje, só o gerente que não é sócio) lê todo registro (quem, o quê,
+quando, o resultado), mas sem os detalhes quando eles são dinheiro da empresa. Regras (`packages/dominio/src/consultas.ts`):
+- **Pela ação:** registro permitido de uma ação de `ACOES_FINANCEIRAS` (regra de pagamento do motoboy, ajuste da
+  prestação em `financeiro.gerenciar`, financeiro, contábil, convênio, conta do funcionário e as que vierem) sai sem os
+  detalhes para quem não tem `financeiro.ver` **e** a própria ação. Por isso o administrador, que tem o financeiro mas
+  não a regra do motoboy ("só os sócios e o programador", tabela acima), também não lê essa regra na Auditoria. A
+  recusa continua com o cargo e o motivo (quem tentou o quê).
+- **Pelo alvo:** `fin_*` (financeiro completo, 0079); a conta do funcionário (0044, item 10) e o convênio (0047, item 7),
+  agora também pela forma do estorno pedido pelo celular; o valor de referência do ponto do Clube
+  (`clube_ponto_referencia`), pela mesma regra da tela do Clube (`veDinheiroDoClube`: só `clube.gerenciar`, sócios e
+  programador; o gerente e o administrador não).
+- **Guarda** (`packages/dominio/testes/guarda-auditoria.ts`): no fim de cada rodada da suíte (`scripts/testes-preparar.ts`)
+  e no `auditoria-sem-financeiro.teste.ts`, a auditoria inteira é lida como o gerente; um campo em centavos, um campo
+  "valor..." ou um texto com "R$" num par ação e alvo fora da lista aprovada faz a rodada falhar. A lista aprovada é o
+  que a decisão 0041 deixa o gerente ver, cada par com o motivo (o caixa: abertura, fechamento, conferência, contagem
+  surpresa, recontagem dos envelopes, sangria e suprimento, cegos até a recontagem pela 0069; o pedido e a resposta da
+  autorização pelo celular; pagamento, estorno e desconto do pedido comum; preços do cardápio e dos adicionais; taxas,
+  mínimos e limites da loja online; regras e presentes do Clube; o recebimento e a falta do motoboy; a devolução do
+  pedido online, com a parte da fatura como incoerência conhecida da 0047). A conta do funcionário e a fatura da
+  empresa (pela forma ou pelo resumo) contam como vazamento mesmo num par aprovado. Par novo com dinheiro só entra na
+  lista com a decisão que deixa o gerente ver; senão, a Auditoria esconde.
+
 ## Respostas do responsável (14/11/2026)
 1. **Atendente altera pedido** (não cancela). Toda alteração feita por atendente **avisa os
    supervisores** e aparece para o gerente numa **aba própria de alterações**, para ele entender

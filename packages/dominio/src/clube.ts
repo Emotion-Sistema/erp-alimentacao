@@ -25,7 +25,7 @@ import {
   type RegrasDoClube,
 } from "./clube-comum";
 import { membrosDoClube } from "./clube-membro";
-import { pontosNaGestao, type PontosNaGestao } from "./clube-premios";
+import { pontosNaGestao, veDinheiroDoClube, type PontosNaGestao } from "./clube-premios";
 import { presentesDeDescontoNaGestao, type PresenteDeDesconto } from "./clube-presentes";
 import { chavesNaGestao, disparosDasCampanhas, type ChavesNaGestao, type DisparoDaCampanha } from "./clube-campanhas";
 import { PONTOS_VALIDADE_MAXIMA_MESES, PONTOS_VALIDADE_MINIMA_MESES } from "./clube-pontos-comum";
@@ -489,7 +489,7 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
   const quem = await exigir(db, ator, "clube.ver", { tipo: "clube" });
   // O dinheiro dos pontos (o valor de referência, o valor em aberto e os preços) só para quem muda o Clube (revisão do
   // PR 385, item 5): o gerente e o administrador, só com `clube.ver`, não recebem (dado financeiro, decisão 0041).
-  const financeiro = pode(quem.cargoAtivo, "clube.gerenciar");
+  const financeiro = veDinheiroDoClube(quem.cargoAtivo);
   const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos, presentesDeDesconto, chaves, disparos, agoraNaLoja] = await Promise.all([
     carregarRegras(db),
     carregarPremios(db),
