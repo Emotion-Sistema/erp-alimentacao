@@ -1,5 +1,5 @@
 /**
- * Rotas da base do financeiro completo (E30 PR 1, decisão 0078): as contas onde o dinheiro fica, o saldo inicial e o plano de
+ * Rotas da base do financeiro completo (E30 PR 1, decisão 0079): as contas onde o dinheiro fica, o saldo inicial e o plano de
  * contas. Ver com `financeiro.ver`; mudar com `financeiro.gerenciar` (conferido no domínio, antes de qualquer outra coisa).
  */
 import { lancarSaldoInicial, listarContasFinanceiras, salvarCategoriaDoPlano, salvarContaFinanceira, verPlanoDeContas } from "@erp/dominio";

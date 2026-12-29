@@ -1,5 +1,5 @@
 /**
- * Base do financeiro completo (E30 PR 1; RC-15; decisão 0078; migração 0180), contra PostgreSQL real: as contas onde o
+ * Base do financeiro completo (E30 PR 1; RC-15; decisão 0079; migração 0180), contra PostgreSQL real: as contas onde o
  * dinheiro fica (banco, cartão de crédito da empresa e cofre), o saldo inicial lançado à mão (vale o último, nada se apaga,
  * o mesmo envio duas vezes grava uma vez só, também ao mesmo tempo) e o plano de contas em dois níveis (só se desativa; a
  * fixa não se desativa; o banco confere as mesmas regras). Permissões: ver com financeiro.ver, mudar com

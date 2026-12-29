@@ -1,5 +1,5 @@
 /**
- * Base do financeiro completo (E30 PR 1; RC-15; decisão 0078; migração 0180).
+ * Base do financeiro completo (E30 PR 1; RC-15; decisão 0079; migração 0180).
  *
  * Contas onde o dinheiro fica (H9, ajustada pelas respostas R1, R7 e R9):
  * - Conta no banco (Itaú, Unicred, Mercado Pago), cartão de crédito da empresa (a fatura vira conta a pagar num próximo PR)

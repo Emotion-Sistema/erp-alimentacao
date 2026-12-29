@@ -1,5 +1,5 @@
 /**
- * Migração 0180 (base do financeiro completo, E30 PR 1, decisão 0078), com o executor de verdade, num banco só deste
+ * Migração 0180 (base do financeiro completo, E30 PR 1, decisão 0079), com o executor de verdade, num banco só deste
  * arquivo, apagado no fim. O banco do arquivo nasce com todas as migrações (a 0180 rodou sem arquivo: o plano inicial, 12
  * grupos e 37 categorias) e a volta de verdade dela, que guardou o plano numa tabela de arquivo. Depois: a ida traz o plano
  * de volta do arquivo; a volta junta no arquivo as linhas novas (nada se perde, o arquivo continua sem apagar); a ida de novo

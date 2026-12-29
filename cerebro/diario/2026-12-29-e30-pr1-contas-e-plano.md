@@ -1,7 +1,7 @@
 # 29/12/2026: E30 PR 1, base do financeiro (contas e plano de contas)
 
 - Assunto da sessão: E30 (Financeiro completo), PR 1 do plano `cerebro/frentes/plano-e30-financeiro.md`.
-- Branch / PR: `feat/e30-pr1-contas-e-plano`. Migração **0180**. Decisão nova **0078** (`docs/decisoes/0078-financeiro-completo.md`).
+- Branch / PR: `feat/e30-pr1-contas-e-plano`. Migração **0180**. Decisão nova **0079** (`docs/decisoes/0079-financeiro-completo.md`).
 
 ## O que foi feito
 - Contas onde o dinheiro fica (`fin_conta`): banco, cartão de crédito da empresa (dias da fatura opcionais) e cofre (um por
@@ -17,5 +17,5 @@
   fixa: o banco aceita desativar Juros).
 
 ## O que ficou pendente
-- Hipóteses D1 a D8 da 0078 para o "ok" do responsável (a principal: D1, o cargo Financeiro também lança o saldo inicial).
+- Hipóteses D1 a D8 da 0079 para o "ok" do responsável (a principal: D1, o cargo Financeiro também lança o saldo inicial).
 - P3 do plano (banco de cada cartão da empresa) continua aberta.

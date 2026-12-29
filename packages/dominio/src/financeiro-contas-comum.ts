@@ -1,5 +1,5 @@
 /**
- * Base do financeiro completo (E30 PR 1; RC-15; decisão 0078): o que a tela e o servidor dividem. Sem banco.
+ * Base do financeiro completo (E30 PR 1; RC-15; decisão 0079): o que a tela e o servidor dividem. Sem banco.
  *
  * - Contas onde o dinheiro fica: banco (Itaú, Unicred, Mercado Pago), cartão de crédito da empresa e o cofre da loja.
  * - Saldo inicial: lançamento manual com data, valor, motivo, autor e hora; vale o último.

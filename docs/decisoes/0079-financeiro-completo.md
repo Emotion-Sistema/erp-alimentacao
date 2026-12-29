@@ -1,4 +1,4 @@
-# 0078: Financeiro completo (E30): contas, plano de contas e o que vem depois
+# 0079: Financeiro completo (E30): contas, plano de contas e o que vem depois
 
 - Data: 29/12/2026
 - Status: aceita em parte. O plano da E30 (`cerebro/frentes/plano-e30-financeiro.md`, hipóteses H1 a H26 do plano) teve o

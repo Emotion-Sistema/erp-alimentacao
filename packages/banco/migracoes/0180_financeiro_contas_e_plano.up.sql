@@ -1,4 +1,4 @@
--- 0180: base do financeiro completo (E30 PR 1; RC-15; decisão 0078). Só adiciona.
+-- 0180: base do financeiro completo (E30 PR 1; RC-15; decisão 0079). Só adiciona.
 --
 -- 1. Contas onde o dinheiro fica (H9 da E30, ajustada pelas respostas R1, R7 e R9): conta no banco ou de pagamento (Itaú,
 --    Unicred, Mercado Pago), cartão de crédito da empresa (a fatura vira conta a pagar, R9) e o cofre da loja (um por
