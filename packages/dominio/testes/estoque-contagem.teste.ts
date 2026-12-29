@@ -371,7 +371,7 @@ describe("chave ao abrir a contagem (0179)", () => {
       let pronto!: () => void;
       const travado = new Promise<void>((r) => (pronto = r));
       const segura = trava.transaction().execute(async (trx) => {
-        await sql`SELECT pg_advisory_xact_lock(hashtext(${"estoque_contagem:" + chave}))`.execute(trx);
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${"estoque_contagem_chave:" + chave}))`.execute(trx);
         pronto();
         await solto;
       });
@@ -402,6 +402,35 @@ describe("chave ao abrir a contagem (0179)", () => {
       expect(await contagensDaChave(chave2)).toBe(1);
     } finally {
       await outra.destroy();
+      await trava.destroy();
+    }
+    expect(await contagensDaChave(chave)).toBe(1);
+  });
+
+  it("a trava da chave não é a da contagem aberta: chave \"12345678\" não espera quem conta ou fecha a contagem 12345678 (revisão do PR 693)", async () => {
+    const x = await ingrediente("Orégano", "g");
+    await entrada(x, "100");
+    const chave = String(10_000_000 + Math.floor(Math.random() * 89_999_999));
+    const trava = bancoDeTeste();
+    let soltar!: () => void;
+    const solto = new Promise<void>((r) => (soltar = r));
+    let pronto!: () => void;
+    const travado = new Promise<void>((r) => (pronto = r));
+    // A trava que `contar` e `fecharContagem` seguram para a contagem de id igual à chave.
+    const segura = trava.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`estoque_contagem:${chave}`}))`.execute(trx);
+      pronto();
+      await solto;
+    });
+    try {
+      await travado;
+      const abrir = abrirContagem(db, cozinheira, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }], chave });
+      const r = await Promise.race([abrir.then(() => "abriu"), new Promise((ok) => setTimeout(() => ok("esperou a trava da contagem"), 3000))]);
+      expect(r).toBe("abriu");
+      await abrir;
+    } finally {
+      soltar();
+      await segura;
       await trava.destroy();
     }
     expect(await contagensDaChave(chave)).toBe(1);
