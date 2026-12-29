@@ -41,6 +41,9 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
   alerta aos sócios e ao administrador (como a tolerância do caixa, decisão 0041 item 5).
 - **H8. Desligado com saldo:** aparece em destaque para o financeiro (aviso no alto, selo e visão própria). O acerto
   (desconto em folha ou outro) é com o contador; o sistema não decide (RC-13 §3a).
+- **H9. Estorno na conta do funcionário sem o valor para quem não tem o financeiro** (29/12/2026, para o "ok" do
+  responsável): o pedido de autorização desse estorno aparece ao supervisor e ao gerente (não sócio) sem o valor, e eles
+  continuam aprovando (item 10). Se o responsável preferir que quem aprova veja o valor, volta a ser só a Auditoria.
 
 ## Decisão
 1. **Lançamento com origem e versão (migração 0062, `packages/dominio/src/financeiro.ts`).**
@@ -104,6 +107,15 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
      `funcionarios.consumo` (os sócios) vê de quem é e a forma, montado na hora. Alertas antigos com o nome não aparecem
      para quem não tem a ação; na Auditoria, o pedido e a resposta dessas autorizações ficam sem o resumo e o contexto.
      A tentativa de identificação errada na compra na conta (operação `conta_funcionario`) também fica sem os detalhes.
+   - **Autorização pelo celular do estorno de um pagamento na conta do funcionário** (29/12/2026, achado da sondagem da
+     auditoria; **hipótese H9, espera o "ok"**): o resumo gravado é "Estorno de Conta do funcionário R$ X da comanda N" e
+     ia igual ao gerente e ao supervisor. Agora a forma do pagamento vai junto no registro (`forma` no pedido e na
+     resposta da autorização) e a Auditoria esconde por ela (os resumos antigos, sem a forma, pelo próprio texto). Na
+     tela Autorizações, no Hoje e no alerta `caixa.autorizacao`, quem não tem `financeiro.ver` (o supervisor e o gerente
+     que não é sócio) lê "Estorno de conta do funcionário da comanda N (valor só para o financeiro)" e **continua
+     aprovando ou recusando como hoje** (nada sai da gaveta: a conta é paga depois); os sócios e o programador veem com o
+     valor. O caixa que pediu acompanha o próprio pedido com o valor (é o pagamento que ele tem na tela). O alerta é um só
+     para os cargos que aprovam: leva o texto pronto sem o valor (`dados.textoSemValor`) e cada um lê o seu.
    - Na tabela "Pode / Não pode" dos cargos, a nota dessa ação é "Só os sócios" (não "só quem faz o trabalho").
    - Alterações, Histórico, busca e Hoje não mostram nada da conta (conferido no código: nenhum lê pagamentos na conta,
      quitações nem saldo).

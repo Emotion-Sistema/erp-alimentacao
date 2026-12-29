@@ -213,6 +213,29 @@ describe("permissões do Clube", () => {
     }
   });
 
+  it("a hora da loja é a da unidade de quem pede; sessão sem unidade (nulo) fica com a primeira unidade (revisão do PR 692)", async () => {
+    const emp = (await db.selectFrom("unidade").select("empresa_id").where("id", "=", unidade).executeTakeFirstOrThrow()).empresa_id;
+    // Tóquio fica 12 horas longe de São Paulo: a hora do painel diz de qual unidade ela veio.
+    const longe = (await db.insertInto("unidade").values({ empresa_id: emp, nome: `Teste Tóquio ${sufixo}`, fuso_horario: "Asia/Tokyo" }).returning("id").executeTakeFirstOrThrow()).id;
+    const primeira = (await db.selectFrom("unidade").select(["id", "fuso_horario"]).orderBy("id").executeTakeFirstOrThrow());
+    /** O painel de `quem` e se a hora dele bate com o fuso dado (entre o antes e o depois da leitura). */
+    const bateCom = async (quem: Ator, fuso: string) => {
+      const antes = (await sql<{ s: number }>`SELECT extract(epoch FROM now())::float8 AS s`.execute(db)).rows[0]!.s;
+      const { dia, hora } = (await verClube(db, quem)).agoraNaLoja!;
+      const depois = (await sql<{ s: number }>`SELECT extract(epoch FROM now())::float8 AS s`.execute(db)).rows[0]!.s;
+      return (
+        await sql<{ ok: boolean }>`
+          SELECT bool_or(extract(isodow FROM t AT TIME ZONE ${fuso})::int = ${dia} AND to_char(t AT TIME ZONE ${fuso}, 'HH24:MI') = ${hora}) AS ok
+          FROM generate_series(to_timestamp(floor(${antes}::float8)), to_timestamp(ceil(${depois}::float8)), interval '1 second') AS t`.execute(db)
+      ).rows[0]!.ok;
+    };
+    expect(primeira.fuso_horario).not.toBe("Asia/Tokyo");
+    expect(await bateCom({ ...gerente, unidadeId: longe }, "Asia/Tokyo")).toBe(true);
+    expect(await bateCom({ ...gerente, unidadeId: longe }, primeira.fuso_horario)).toBe(false);
+    expect(await bateCom({ ...gerente, unidadeId: null }, primeira.fuso_horario)).toBe(true);
+    expect(await bateCom({ ...gerente, unidadeId: null }, "Asia/Tokyo")).toBe(false);
+  });
+
   it("nada de dado de cliente: o painel só tem regras, catálogo e campanhas", async () => {
     const p = await verClube(db, gerente);
     // Decisão 0072: a versão das regras em vigor e só o NÚMERO de membros (nunca a lista nem dado de cliente).

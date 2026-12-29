@@ -8,6 +8,7 @@ import { criarBanco, urlDoBancoDeTesteParaPreparar } from "../packages/banco/src
 import { apagarMolde } from "../packages/banco/src/molde-de-teste";
 import { recriarBancoDeTeste } from "../packages/banco/src/migrar";
 import { semear, turnosDoDiaTodo } from "../packages/dominio/src/semente";
+import { gerenteDaGuarda, resumoDosVazamentos, vazamentosDaAuditoria } from "../packages/dominio/testes/guarda-auditoria";
 
 export default async function preparar() {
   const url = urlDoBancoDeTesteParaPreparar(process.env);
@@ -21,5 +22,38 @@ export default async function preparar() {
   } finally {
     await db.destroy();
   }
-  return () => apagarMolde(url);
+  return async () => {
+    await apagarMolde(url);
+    await guardaDaAuditoria(url);
+  };
+}
+
+/**
+ * Guarda da auditoria sem o financeiro (decisão 0011): no fim da rodada, a auditoria que os testes gravaram é lida como o
+ * gerente (sem `financeiro.ver`); dinheiro num par ação e alvo fora da lista aprovada (packages/dominio/testes/
+ * guarda-auditoria.ts) faz a rodada falhar, com a lista do que vazou. Falha no fim não aparece como teste vermelho: por
+ * isso a mensagem começa com "GUARDA DA AUDITORIA" e a saída do vitest vira 1.
+ * Limite: lê só este banco (o principal da rodada). Os arquivos com banco só deles (comBancoSoDoTeste, abrirBancoSoDoTeste:
+ * cerca de 36 hoje) não são lidos.
+ */
+async function guardaDaAuditoria(url: string) {
+  const db = criarBanco(url, 2);
+  try {
+    const gerente = await gerenteDaGuarda(db);
+    if (!gerente) throw new Error("sem o gerente da semente no banco de teste");
+    const vazou = await vazamentosDaAuditoria(db, gerente);
+    if (vazou.length) {
+      console.error(
+        `\nGUARDA DA AUDITORIA: o gerente (sem financeiro.ver) vê dinheiro em ${vazou.length} registro(s) fora da lista aprovada.\n` +
+          "Esconda na auditoria (packages/dominio/src/consultas.ts) ou aprove o par em packages/dominio/testes/guarda-auditoria.ts, com a decisão:\n  " +
+          resumoDosVazamentos(vazou).join("\n  "),
+      );
+      process.exitCode = 1;
+    }
+  } catch (e) {
+    console.error(`\nGUARDA DA AUDITORIA: não rodou (${e instanceof Error ? e.message : String(e)}).`);
+    process.exitCode = 1;
+  } finally {
+    await db.destroy();
+  }
 }

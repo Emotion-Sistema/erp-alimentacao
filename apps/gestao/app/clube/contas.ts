@@ -48,7 +48,7 @@ export type PainelDoClube = {
   podeEnviarCampanhas?: boolean;
   /** Agora na loja pelo relógio do servidor (a prévia do desconto parte daqui, nunca do relógio do aparelho). */
   agoraNaLoja?: MomentoDaLoja | null;
-  /** Só no navegador: `performance.now()` quando a resposta chegou (para a prévia contar o tempo desde então). */
+  /** Só no navegador: `Date.now()` quando a resposta chegou (para a prévia contar o tempo desde então; `passadosDesde`). */
   recebidoEm?: number;
 };
 
@@ -149,9 +149,19 @@ export function corpoDoDesconto(
 const SEGUNDOS_DA_SEMANA = 7 * 24 * 60 * 60;
 
 /**
+ * Quanto tempo passou desde `recebidoEm` (o `Date.now()` de quando o painel chegou). Usa a DIFERENÇA do relógio do
+ * aparelho, nunca o dia e a hora dele: ela continua contando com a tela apagada ou a aba suspensa (o `performance.now()`
+ * para quando o celular dorme e a prévia ficaria parada na hora de antes). Se o relógio do aparelho for atrasado com a
+ * tela aberta, a conta não volta (fica em zero; a prévia mostra a hora que o servidor mandou).
+ */
+export function passadosDesde(recebidoEm: number | undefined, agora: number = Date.now()): number {
+  return recebidoEm === undefined ? 0 : Math.max(0, agora - recebidoEm);
+}
+
+/**
  * Dia da semana de 1 (segunda) a 7 (domingo) e "HH:MM" na loja, `passadosMs` depois do momento que o servidor mandou
- * (`agoraNaLoja` do painel). O tempo passado vem de um contador do navegador que não segue o relógio do aparelho
- * (`performance.now()`): aparelho com dia ou hora errados mostra a mesma prévia que o valor cobrado (hora do servidor).
+ * (`agoraNaLoja` do painel). O tempo passado é só uma diferença (`passadosDesde`): aparelho com dia ou hora errados
+ * mostra a mesma prévia que o valor cobrado (hora do servidor).
  */
 export function momentoNaLoja(base: MomentoDaLoja, passadosMs: number): { dia: number; hora: string } {
   const [h, m] = base.hora.split(":").map(Number) as [number, number];

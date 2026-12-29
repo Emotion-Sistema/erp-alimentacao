@@ -15,6 +15,7 @@ import {
   anonimizarPedidosDaLoja,
   vencerResumosDoTelefone,
   atualizarVitrine,
+  avisarChamadosCalados,
   avisarContasDosFuncionarios,
   avisarParados,
   avisarPotes,
@@ -461,6 +462,19 @@ repetir({
   fazer: async () => {
     const r = await vigiarSinalDosTotens(db);
     if (r.semSinal + r.voltaram + r.lembretes > 0) log("info", "sinal dos totens", r);
+  },
+});
+
+// Os chamados do garçom pela mesa que ficaram gravados sem aviso (decisão 0034, H-G4-2, regra d; revisão do PR 710): a cada
+// 30 s (e ao subir), nunca duas voltas juntas neste worker; dois workers, ou a volta e um toque do cliente ao mesmo tempo, não
+// avisam duas vezes (a trava do celular e o chamado que o aviso cobre). Só o número no registro. Erro não para o worker.
+repetir({
+  aCadaMs: 30_000,
+  aoSubir: true,
+  aoFalhar: "falha ao avisar os chamados da mesa sem aviso",
+  fazer: async () => {
+    const r = await avisarChamadosCalados(db);
+    if (r.avisados > 0) log("info", "chamados da mesa avisados depois", r);
   },
 });
 

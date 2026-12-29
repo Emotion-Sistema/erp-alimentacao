@@ -14,7 +14,16 @@ import { criarAlerta } from "./avisos";
 import { sessaoAbertaDe } from "./caixa";
 import { leitorDoCaixa, type LeitorDoCaixa } from "./caixa-cego";
 import { calcularConta } from "./caixa-conta";
-import { NOME_DA_FORMA, parteEmCentavos, reais, SANGRIA_SEM_VALOR, type FormaDePagamento, type PedidoDeAutorizacao } from "./caixa-comum";
+import {
+  estornoAReceberSemValor,
+  FORMAS_A_RECEBER_DEPOIS,
+  NOME_DA_FORMA,
+  parteEmCentavos,
+  reais,
+  SANGRIA_SEM_VALOR,
+  type FormaDePagamento,
+  type PedidoDeAutorizacao,
+} from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { pode } from "./permissoes";
@@ -150,12 +159,15 @@ export async function pedirAutorizacao(db: Banco, ator: Ator | null, dados: unkn
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
   if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes.");
   const resumo = await resumir(db, quem.unidadeId, c.data);
+  // A forma do pagamento estornado vai junto na auditoria e no alerta: o estorno na conta do funcionário e na fatura da
+  // empresa é dado do financeiro (decisões 0044, item 10, e 0047, item 7).
+  const forma = c.data.operacao === "estorno" ? await formaDoPagamento(db, c.data.pagamentoId) : null;
+  const pedidoDoEstorno = c.data.operacao === "estorno" && forma && aReceberDepois(forma) ? await pedidoDoPagamento(db, c.data.pagamentoId) : null;
   // Decisão 0069: o alerta de uma operação de dinheiro da gaveta sai sem o valor (quem aprova vê em "Ver o valor").
   const deDinheiro =
     c.data.operacao === "sangria" ||
     c.data.operacao === "suprimento" ||
-    (c.data.operacao === "estorno" &&
-      (await sql<{ d: boolean }>`SELECT EXISTS (SELECT 1 FROM pedido_pagamento WHERE id = ${c.data.pagamentoId} AND forma = 'dinheiro') AS d`.execute(db)).rows[0]!.d) ||
+    (c.data.operacao === "estorno" && forma === "dinheiro") ||
     (c.data.operacao === "estorno_quitacao" &&
       (await sql<{ d: boolean }>`SELECT EXISTS (SELECT 1 FROM funcionario_conta_quitacao WHERE id = ${c.data.quitacaoId} AND forma = 'dinheiro') AS d`.execute(db)).rows[0]!.d);
   const id = await db.transaction().execute(async (trx) => {
@@ -175,14 +187,35 @@ export async function pedirAutorizacao(db: Banco, ator: Ator | null, dados: unkn
       texto: deDinheiro
         ? `${quem.nome} (${terminal}) pede autorização: ${rotuloSemValor(c.data.operacao).toLocaleLowerCase("pt-BR")}. Abra Atendimento, Autorizações, para ver o valor.`
         : `${quem.nome} (${terminal}) pede autorização: ${resumo}. Abra Atendimento, Autorizações.`,
-      dados: { pedidoId: r.rows[0].id },
+      // Estorno na conta do funcionário ou na fatura da empresa: o texto sem o valor, para quem não tem financeiro.ver.
+      dados: {
+        pedidoId: r.rows[0].id,
+        ...(forma ? { forma } : {}),
+        ...(forma && pedidoDoEstorno !== null && aReceberDepois(forma)
+          ? { textoSemValor: `${quem.nome} (${terminal}) pede autorização: ${estornoAReceberSemValor(forma, pedidoDoEstorno)}. Abra Atendimento, Autorizações.` }
+          : {}),
+      },
       validadeMinutos: MINUTOS_DA_AUTORIZACAO,
     });
-    await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.operar", resultado: "permitido", alvoTipo: "caixa_autorizacao", alvoId: r.rows[0].id, detalhes: { pedirAutorizacao: c.data }, ip: quem.ip });
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "caixa.operar",
+      resultado: "permitido",
+      alvoTipo: "caixa_autorizacao",
+      alvoId: r.rows[0].id,
+      detalhes: { pedirAutorizacao: c.data, ...(forma ? { forma } : {}) },
+      ip: quem.ip,
+    });
     return r.rows[0].id;
   });
   return lerPedido(db, id);
 }
+
+const aReceberDepois = (forma: FormaDePagamento): forma is "conta_funcionario" | "fatura_empresa" => FORMAS_A_RECEBER_DEPOIS.includes(forma);
+const formaDoPagamento = async (db: Banco, pagamentoId: number): Promise<FormaDePagamento | null> =>
+  (await sql<{ forma: FormaDePagamento }>`SELECT forma FROM pedido_pagamento WHERE id = ${pagamentoId}`.execute(db)).rows[0]?.forma ?? null;
+const pedidoDoPagamento = async (db: Banco, pagamentoId: number): Promise<number | null> =>
+  (await sql<{ pedido_id: number }>`SELECT pedido_id FROM pedido_pagamento WHERE id = ${pagamentoId}`.execute(db)).rows[0]?.pedido_id ?? null;
 
 /**
  * O resumo do estorno de quitação: com a pessoa e a forma só para quem tem `funcionarios.consumo` (decisão 0044); para
@@ -200,19 +233,28 @@ function resumoDaQuitacao(completo: { nome: string; forma: FormaDePagamento } | 
  */
 type Leitor = LeitorDoCaixa;
 
-/** `verConta`: quem lê tem funcionarios.consumo (vê de quem é a quitação no estorno de quitação). */
+/**
+ * `verConta`: quem lê tem funcionarios.consumo (vê de quem é a quitação no estorno de quitação). `verFinanceiro`: quem lê
+ * tem financeiro.ver (vê o valor do estorno na conta do funcionário e na fatura da empresa; decisões 0044 e 0047). Sem
+ * leitor (o próprio caixa acompanhando o pedido dele e as leituras internas), nada se esconde.
+ */
 async function lerPedidos(
   db: Banco,
   filtro: ReturnType<typeof sql>,
   verConta = false,
   leitor: Leitor | null = null,
-): Promise<(PedidoDeAutorizacao & { pedidoPorId: number; unidadeId: number; operacao: string; sessaoId: number; recebeValorAgora: boolean })[]> {
+  verFinanceiro = true,
+): Promise<
+  (PedidoDeAutorizacao & { pedidoPorId: number; unidadeId: number; operacao: string; sessaoId: number; recebeValorAgora: boolean; forma: FormaDePagamento | null })[]
+> {
   const r = await sql<{
     id: number;
     resumo: string;
     q_nome: string | null;
     q_forma: FormaDePagamento | null;
     q_valor: number | null;
+    e_forma: FormaDePagamento | null;
+    e_pedido: number | null;
     pedido_por: number;
     nome: string;
     terminal: string;
@@ -229,12 +271,12 @@ async function lerPedidos(
     liberado: boolean;
     conhece: boolean;
   }>`
-    SELECT p.id, p.resumo, fu.nome AS q_nome, q.forma AS q_forma, q.valor_centavos AS q_valor, p.operacao, p.sessao_id,
+    SELECT p.id, p.resumo, fu.nome AS q_nome, q.forma AS q_forma, q.valor_centavos AS q_valor, p.operacao, p.sessao_id, pe.forma AS e_forma, pe.pedido_id AS e_pedido,
       -- Decisão 0069: operação que mexe no dinheiro da gaveta (sangria, suprimento, estorno em dinheiro, estorno de quitação
       -- em dinheiro). O valor dela volta a aparecer quando o caixa fecha e deixa de estar cego (todos os envelopes dele, e
       -- dos vizinhos do terminal, recontados), como na auditoria.
       (p.operacao IN ('sangria', 'suprimento')
-        OR (p.operacao = 'estorno' AND EXISTS (SELECT 1 FROM pedido_pagamento pg WHERE pg.id = (p.contexto ->> 'pagamentoId')::int AND pg.forma = 'dinheiro'))
+        OR (p.operacao = 'estorno' AND pe.forma = 'dinheiro')
         OR (p.operacao = 'estorno_quitacao' AND q.forma = 'dinheiro')) IS TRUE AS dinheiro,
       (NOT caixa_cego(s.id)) AS liberado,
       -- Quem lê já viu o valor (respondeu ou tocou em "Ver o valor"): não reconta esse envelope, então não há o que esconder.
@@ -250,13 +292,23 @@ async function lerPedidos(
     -- Estorno de quitação: o resumo é montado aqui, conforme quem lê (também os gravados antes, que tinham o nome).
     LEFT JOIN funcionario_conta_quitacao q ON p.operacao = 'estorno_quitacao' AND q.id = (p.contexto ->> 'quitacaoId')::int
     LEFT JOIN usuario fu ON fu.id = q.funcionario_id
+    -- Estorno de um pagamento: a forma (o da conta do funcionário e o da fatura da empresa saem sem o valor para quem não tem o financeiro).
+    LEFT JOIN pedido_pagamento pe ON p.operacao = 'estorno' AND pe.id = (p.contexto ->> 'pagamentoId')::int
     WHERE ${filtro} ORDER BY p.id DESC LIMIT 50`.execute(db);
   return r.rows.map((x) => {
     // Os sócios veem tudo sobre dinheiro (responsável, 18/12/2026): nada escondido e nada gravado como "viu".
     const escondido = !!leitor?.reconta && !leitor.socio && x.dinheiro && !x.liberado && !x.conhece;
+    const aReceberSemValor = !!leitor && !verFinanceiro && x.e_forma !== null && x.e_pedido !== null && aReceberDepois(x.e_forma);
     return {
     id: x.id,
-    resumo: escondido ? rotuloSemValor(x.operacao) : x.q_valor !== null ? resumoDaQuitacao(verConta && x.q_nome && x.q_forma ? { nome: x.q_nome, forma: x.q_forma } : null, x.q_valor) : x.resumo,
+    resumo: escondido
+      ? rotuloSemValor(x.operacao)
+      : aReceberSemValor
+        ? estornoAReceberSemValor(x.e_forma as "conta_funcionario" | "fatura_empresa", x.e_pedido!)
+        : x.q_valor !== null
+          ? resumoDaQuitacao(verConta && x.q_nome && x.q_forma ? { nome: x.q_nome, forma: x.q_forma } : null, x.q_valor)
+          : x.resumo,
+    forma: x.e_forma,
     valorEscondido: escondido,
     // O valor vai a quem lê antes da recontagem e não reconta (como o supervisor): fica gravado também.
     recebeValorAgora: !!leitor && !leitor.socio && x.dinheiro && !x.liberado && !x.conhece && !escondido,
@@ -293,8 +345,8 @@ const publico = (x: PedidoDeAutorizacao): PedidoDeAutorizacao => ({
   respondidoPor: x.respondidoPor,
   valorEscondido: x.valorEscondido,
 });
-const lerPedido = async (db: Banco, id: number, verConta = false, leitor: Leitor | null = null): Promise<PedidoDeAutorizacao> =>
-  publico((await lerPedidos(db, sql`p.id = ${id}`, verConta, leitor))[0]!);
+const lerPedido = async (db: Banco, id: number, verConta = false, leitor: Leitor | null = null, verFinanceiro = true): Promise<PedidoDeAutorizacao> =>
+  publico((await lerPedidos(db, sql`p.id = ${id}`, verConta, leitor, verFinanceiro))[0]!);
 
 /** O caixa acompanha o próprio pedido (a tela pergunta a cada poucos segundos). */
 export async function verMinhaAutorizacao(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoDeAutorizacao> {
@@ -322,6 +374,7 @@ export async function listarAutorizacoes(db: Banco, ator: Ator | null): Promise<
     sql`p.unidade_id = ${quem.unidadeId} AND p.pedido_por <> ${quem.usuarioId} AND p.criado_em > clock_timestamp() - interval '1 day'`,
     pode(quem.cargoAtivo, "funcionarios.consumo"),
     await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId),
+    pode(quem.cargoAtivo, "financeiro.ver"),
   );
   // Quem recebeu o valor de uma sangria antes da recontagem fica entre os que viram (se um dia puder recontar, não
   // reconta esse envelope).
@@ -344,9 +397,10 @@ export async function verValorDaAutorizacao(db: Banco, ator: Ator | null, dados:
   const id = p.data.id;
   const leitor = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
   const verConta = pode(quem.cargoAtivo, "funcionarios.consumo");
+  const verFinanceiro = pode(quem.cargoAtivo, "financeiro.ver");
   return db.transaction().execute(async (trx) => {
     await sql`SELECT 1 FROM caixa_autorizacao_pedido WHERE id = ${id} FOR UPDATE`.execute(trx);
-    const x = (await lerPedidos(trx, sql`p.id = ${id}`, verConta, leitor))[0];
+    const x = (await lerPedidos(trx, sql`p.id = ${id}`, verConta, leitor, verFinanceiro))[0];
     if (!x || x.unidadeId !== quem.unidadeId || x.pedidoPorId === quem.usuarioId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
     if (!x.valorEscondido) {
       // Quem não reconta (o supervisor) recebe o valor direto: fica gravado como quem viu (H5). Os sócios, não.
@@ -363,7 +417,7 @@ export async function verValorDaAutorizacao(db: Banco, ator: Ator | null, dados:
     if (x.situacao !== "esperando") throw new ErroDeRegra("conflito", "Este pedido já foi respondido ou venceu. O valor aparece depois da recontagem do envelope.");
     await sql`INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) VALUES (${id}, ${quem.usuarioId}) ON CONFLICT DO NOTHING`.execute(trx);
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "permitido", alvoTipo: "caixa_autorizacao", alvoId: id, detalhes: { operacao: "ver_valor" }, ip: quem.ip });
-    return publico((await lerPedidos(trx, sql`p.id = ${id}`, verConta, leitor))[0]!);
+    return publico((await lerPedidos(trx, sql`p.id = ${id}`, verConta, leitor, verFinanceiro))[0]!);
   });
 }
 
@@ -391,9 +445,9 @@ export async function responderAutorizacao(db: Banco, ator: Ator | null, dados: 
     await sql`INSERT INTO caixa_autorizacao_resposta (pedido_id, aprovado, por) VALUES (${d.id}, ${d.aprovado}, ${quem.usuarioId})`.execute(trx);
     // Quem responde a uma sangria conhece o valor (decisão 0069): também fica entre os que viram.
     if (x.operacao === "sangria" && !leitorDeQuemResponde.socio) await sql`INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) VALUES (${d.id}, ${quem.usuarioId}) ON CONFLICT DO NOTHING`.execute(trx);
-    await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "permitido", alvoTipo: "caixa_autorizacao", alvoId: d.id, detalhes: { aprovado: d.aprovado, resumo: x.resumo, pedidoPor: x.pedidoPorId }, ip: quem.ip });
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "permitido", alvoTipo: "caixa_autorizacao", alvoId: d.id, detalhes: { aprovado: d.aprovado, resumo: x.resumo, pedidoPor: x.pedidoPorId, ...(x.forma ? { forma: x.forma } : {}) }, ip: quem.ip });
   });
-  return lerPedido(db, d.id, pode(quem.cargoAtivo, "funcionarios.consumo"), leitorDeQuemResponde);
+  return lerPedido(db, d.id, pode(quem.cargoAtivo, "funcionarios.consumo"), leitorDeQuemResponde, pode(quem.cargoAtivo, "financeiro.ver"));
 }
 
 /**
