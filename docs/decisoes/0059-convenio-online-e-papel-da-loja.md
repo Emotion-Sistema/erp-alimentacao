@@ -517,3 +517,53 @@ executam as funções. `clube-alergias.teste.ts` (revisão do PR 470, BAIXO 2): 
 devolve nulo (não falso), e a sessão que termina no meio do "Pagar" o recusa ("sua sessão terminou"), sem pedido nem cobrança.
 `packages/banco/testes/migracao-0133.teste.ts`: ida, volta (devolve à loja exatamente as permissões de antes, sem apagar
 dado) e ida. `infra/homologacao/ensaio-local.sh` e `loja-papel.teste.ts`: as listas novas.
+
+## Adendo S1 (29/12/2026, migração 0182): a loja só manda para a cozinha o próprio pedido online (RC-01)
+
+**Origem.** Sondagem de segurança dos papéis `erp_loja` e `erp_totem` (29/12/2026, parte (a)). Condição: alguém executa SQL
+como a loja (processo da loja invadido ou injeção). Achados fechados aqui (prioridade ALTA, RC-01):
+- **A1.** A loja marcava "enviada" em rodada de balcão ou mesa (o gatilho `loja_rodada_so_com_pagamento`, 0077/0110, sai
+  sem conferir quando o pedido não tem `loja_pedido`): sem baixa e sem ticket, e o envio verdadeiro depois respondia
+  "repetido" sem fazer nada. Também inseria rodada já enviada em pedido alheio.
+- **A3.** Antes do envio, a loja mudava quantidade e preço (1 centavo) de item de balcão (o envio só grava o preço vazio).
+- **A4.** A loja inseria ticket, item do ticket e consumo em balcão (e no pedido do totem com o Pix aguardando): o worker
+  oferecia às telas sem baixa, e o envio verdadeiro depois falhava (`producao_ticket_um_por_tipo`).
+
+**Decisão (curto prazo da sondagem, no molde da 0120 e da 0132).** Gatilhos só para `current_user = 'erp_loja'`, sem
+SECURITY DEFINER (o usuário corrente é o de quem grava) e sem EXECUTE para ninguém:
+1. Na hora (`loja_rodada_so_aberta_ou_envio`, BEFORE na rodada): a loja só insere rodada **aberta** e só muda rodada para
+   mandá-la para a cozinha.
+2. No fim da transação (`loja_so_o_proprio`, gatilho de restrição DEFERRABLE INITIALLY DEFERRED na rodada, no item, no
+   ticket, no item do ticket e no consumo, com `WHEN (current_user = 'erp_loja')`). O WHEN é avaliado na hora da gravação,
+   então só entra na fila o que a loja gravou diretamente: o que as funções do sistema (SECURITY DEFINER, ex.: a troca do
+   Clube na mesa) gravam roda como o dono e não entra. Fica para o fim porque o "Pagar" grava o `loja_pedido` depois dos itens.
+   - Rodada aberta e item: só no pedido **online da própria loja** ou, no pedido de **mesa**, o item do **próprio celular**
+     (origem cliente, sessão da mesa daquele pedido, QR da mesma mesa e unidade), sem preço e sem "tirado por funcionário".
+   - Rodada enviada, ticket, item do ticket e consumo: só no pedido online da própria loja **"na entrega"** ou com a
+     **"fatura inteira"** da empresa (sem cobrança online), com a rodada **enviada** no fim e **com a baixa**: todo item vivo
+     com o consumo e, quando a ficha baixa algo, o movimento de consumo daquele pedido. O item do ticket é da rodada do ticket.
+   - "Online da própria loja": `loja_pedido` com ponto de venda `online`, pedido do canal `delivery` aberto pelo autor técnico
+     da loja (um `loja_pedido` que a loja insira num pedido de balcão ou num delivery lançado pela equipe não vale).
+   - O nome do gatilho vem depois de `loja_rodada_so_com_pagamento` na ordem alfabética: no evento da rodada, a recusa do
+     pagamento (a mensagem que a loja traduz) continua aparecendo primeiro.
+3. Defesa extra nas telas de produção (`producao-telas.ts`, `itensDaUnidade`): só ticket de rodada **enviada**.
+
+**Hipóteses (explícitas, reversíveis).**
+- **S1-H1.** O pedido dizia "a loja não grava nem muda preço, quantidade nem item em pedido que não seja online da própria
+  loja". O QR da mesa roda no papel da loja e o celular marca, muda a quantidade e tira o PRÓPRIO item (mesa-qr.ts). Isso
+  continua valendo, só para o item do próprio celular e sem preço (o preço é gravado no envio, pelo atendente, na gestão).
+  Sem essa exceção o QR da mesa pararia.
+- **S1-H2.** Os dois casos em que a loja manda para a cozinha são os de hoje (loja-pagamento.ts: "na entrega" e "fatura
+  inteira"). Um caso novo pela loja precisa de outro adendo.
+
+**Fora daqui (continua aberto na sondagem).** A5 e A6 (saldo e movimento de estoque gravados direto pela loja), a outbox e
+o aviso (S2, em paralelo), o `pedido_conta_evento` (PR 691) e o definitivo: o envio desses dois casos por função estreita
+(SECURITY DEFINER) ou pelo worker, tirando da loja o INSERT direto em ticket, consumo e estoque.
+
+**Testes.** `packages/dominio/testes/loja-so-envia-o-proprio.teste.ts`, com o papel real da loja: cada ataque A1, A3 e A4
+recusado (balcão, mesa, totem com o Pix aguardando, online com o Pix aguardando; ticket, item e consumo juntos e sozinhos;
+rodada enviada sem a baixa); os caminhos legítimos (o "na entrega" pela loja, o QR da mesa, o envio da gestão) com UMA baixa
+e UM ticket; a defesa das telas. `loja-convenio.teste.ts` (a "fatura inteira" pela loja) e `totem-pedido.teste.ts` (o totem)
+continuam verdes sem mudança. `packages/banco/testes/migracao-0182.teste.ts`: ida, volta e ida. Uma sabotagem por regra
+(cada uma deixou o teste dela vermelho e foi desfeita): no diário de 29/12/2026 (`seg-loja-envio-cozinha`).
+Permissões dos papéis: nenhuma muda (`papeis-regras.ts` e `ensaio-local.sh` iguais).
