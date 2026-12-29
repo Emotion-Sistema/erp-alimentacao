@@ -33,8 +33,10 @@ Gravações (todas pedem `clube.gerenciar`; erro volta como `{ mensagem }` e apa
   quem confere é o servidor.
 - `POST /api/clube/campanhas/cancelar`: `{ id, motivo }`.
 
-A prévia do desconto usa o relógio do aparelho como "agora" e o que está na tela (mesmo antes de
-salvar); com o Clube desligado, mostra quanto daria quando for ligado.
+A prévia do desconto usa como "agora" a hora da loja que o `GET /api/clube` manda (`agoraNaLoja`, relógio do
+servidor no fuso da unidade, o mesmo do valor cobrado) mais o tempo passado no contador do navegador; nunca o
+relógio do aparelho. Usa o que está na tela (mesmo antes de salvar); com o Clube desligado, mostra quanto daria
+quando for ligado.
 Teste de tela: `apps/gestao/testes-tela/clube.spec.ts` (e a ajuda nos campos em `ajuda-nos-campos.spec.ts`).
 
 Versões das regras (decisão 0072): cada `POST /api/clube/regras` grava também uma versão só de inserção

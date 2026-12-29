@@ -208,3 +208,48 @@ describe("o Acompanhe público pela API (decisão 0076)", () => {
     expect(100 * porMinuto).toBeLessThanOrEqual(api.LIMITES.acompanhe.ip);
   });
 });
+
+describe("o aviso da senha pela API (plano da senha, PR 10)", () => {
+  const aparelho = () => ({
+    endpoint: `https://fcm.googleapis.com/fcm/send/${randomUUID()}`,
+    keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" },
+  });
+  const post = (caminho: string, corpo: unknown, o: { origem?: string | null; ip?: string } = {}) =>
+    new Request(`${BASE}${caminho}`, {
+      method: "POST",
+      headers: { host: "localhost:3001", "content-type": "application/json", "x-forwarded-for": o.ip ?? ipNovo(), ...(o.origem === null ? {} : { origin: o.origem ?? BASE }) },
+      body: JSON.stringify(corpo),
+    });
+  const ligar = (segredo: string, corpo: unknown, o: { origem?: string | null; ip?: string } = {}) => api.ligarAvisoDoAcompanhe(post(`/api/loja/acompanhe/${segredo}/avisos`, corpo, o), segredo);
+  const parar = (segredo: string, corpo: unknown, o: { origem?: string | null; ip?: string } = {}) => api.pararAvisoDoAcompanhe(post(`/api/loja/acompanhe/${segredo}/avisos/parar`, corpo, o), segredo);
+  const publica = () => "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM";
+
+  it("ligar e parar: Origin obrigatório; o mesmo 404 do Acompanhe para todo 'não achei'; só a ref volta; sem chave, 409", async () => {
+    api.usarChavePublica(publica);
+    try {
+      const certo = await linkNovo();
+      expect((await ligar(certo, aparelho(), { origem: null })).status).toBe(403);
+      expect((await ligar(certo, aparelho(), { origem: "https://outro.exemplo" })).status).toBe(403);
+      const naoAchou = await Promise.all([randomBytes(32).toString("base64url"), "curto", await linkVencido()].map((x) => ligar(x, aparelho())));
+      for (const r of naoAchou) {
+        expect(r.status).toBe(404);
+        expect(await r.json()).toEqual({ erro: "nao_encontrado", mensagem: ACOMPANHE_NAO_ENCONTRADO });
+      }
+      const a = aparelho();
+      const r = await ligar(certo, a);
+      expect(r.status).toBe(200);
+      const j = (await r.json()) as Record<string, unknown>;
+      expect(Object.keys(j)).toEqual(["ref"]);
+      expect((await parar(certo, { endpoint: a.endpoint })).status).toBe(200);
+      expect((await parar(randomBytes(32).toString("base64url"), { endpoint: a.endpoint })).status).toBe(404);
+      api.usarChavePublica(() => null);
+      expect((await ligar(certo, aparelho())).status).toBe(409);
+    } finally {
+      api.usarChavePublica(() => null);
+    }
+  });
+
+  it("limite próprio: 20 por minuto por IP e 10 por código", () => {
+    expect(api.LIMITES.acompanheAvisos).toEqual({ ip: 20, carrinho: 0, link: 10, todos: 3_000 });
+  });
+});
