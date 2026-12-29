@@ -34,6 +34,7 @@ import {
   faturasDoMes,
   FATURA_DESFEITA,
   ligarContaAoConvenio,
+  MESAS_DA_LOJA,
   pagarPedidoOnline,
   processarDevolucoesOnline,
   pausarVenda,
@@ -290,6 +291,18 @@ describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)"
     expect(de2.pedido.situacao).toBe("na_fatura");
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${pedir.chave})`.execute(db)).rows[0]!.n).toBe(1);
+    // Migração 0175: a conta paga veio da função estreita (o sistema da loja, o total do pedido); a loja não grava outra por
+    // cima, nem pela função (uma vez só) nem direto (sem permissão de inserir), nem reabre a conta.
+    const sistema = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(db)).rows[0]!.id;
+    expect((await sql<{ tipo: string; total: number; por: number }>`SELECT tipo, total_centavos AS total, por FROM pedido_conta_evento WHERE pedido_id = ${x.pedido}`.execute(db)).rows).toEqual([
+      { tipo: "quitada", total: 4000, por: sistema },
+    ]);
+    await expect(sql`SELECT loja_conta_quitada_na_fatura(${x.pedido})`.execute(loja)).rejects.toThrow(/só marca a conta paga do pedido online pago inteiro na fatura da empresa/);
+    for (const tipo of ["quitada", "reaberta"])
+      await expect(sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${x.pedido}, ${tipo}, 4000, ${sistema})`.execute(loja)).rejects.toThrow(
+        /permission denied|permissão negada/,
+      );
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, conta: "quitada:4000" });
   });
 
   it("a baixa feita pela loja (papel restrito) usa o guardado e cruza as linhas do estoque: os avisos nascem (RC-09)", async () => {
@@ -322,6 +335,224 @@ describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)"
     const rev = await revisarPedidoOnline(db, { chave: `rev-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }] }, { contaId: soSalao.contaId, pagamentoNoAmbiente: true });
     expect(rev).toMatchObject({ descontoCentavos: 0, faturaEmpresaCentavos: 0 });
     expect(rev.avisos.join(" ")).toMatch(/não vale em delivery/);
+  });
+});
+
+describe("migração 0175: a conta paga do resto zero só pela função estreita (revisão do PR 691)", () => {
+  const QUITADA_SO_NA_FATURA = /só marca a conta paga do pedido online pago inteiro na fatura da empresa/;
+  const SO_READ_COMMITTED = /só marca a conta paga do resto zero em READ COMMITTED/;
+  const contas = async (pedidoId: number) =>
+    (await sql<{ tipo: string }>`SELECT tipo FROM pedido_conta_evento WHERE pedido_id = ${pedidoId} ORDER BY id`.execute(db)).rows.map((r) => r.tipo);
+  const quitar = (banco: Banco, pedidoId: number) => sql`SELECT loja_conta_quitada_na_fatura(${pedidoId})`.execute(banco);
+  let bairro: number | null = null;
+
+  /**
+   * O pedido do resto zero como a loja comprometida o deixaria: o "Pagar" de verdade (a fatura do valor inteiro, a baixa, o
+   * ticket) e, só no banco de teste e sem os gatilhos (como pedidoPagoDeTeste), sem a conta paga, como se a loja tivesse
+   * pulado a função. É o ponto de partida das sondas do revisor.
+   */
+  async function semContaPaga(receber: "retirada" | "entrega" = "retirada") {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    if (receber === "entrega" && bairro === null) {
+      const nomeDoBairro = `Bairro 0175 ${s}`;
+      bairro = (await salvarBairroDaLojaOnline(db, socio, { nome: nomeDoBairro, taxaCentavos: 0, minutosEntrega: 15 })).bairros.find((y) => y.nome === nomeDoBairro)!.id;
+    }
+    const extra = receber === "entrega" ? { receber: "entrega", bairroId: bairro, endereco: { rua: "Rua da Sonda", numero: "75" } } : {};
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0, extra);
+    expect((await pagar(c, pedir)).pedido.situacao).toBe("na_fatura");
+    const x = await doCarrinho(pedir.chave);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`DELETE FROM pedido_conta_evento WHERE pedido_id = ${x.pedido}`.execute(trx);
+    });
+    expect(await contas(x.pedido)).toEqual([]);
+    return { ...x, c };
+  }
+  /** Duas transações da loja, cada uma na sua conexão, com a foto tirada antes de qualquer uma chamar a função. */
+  async function emRepeatableRead<T>(banco: Banco, entre: Promise<unknown>, chamar: (trx: Banco) => Promise<T>) {
+    return banco
+      .transaction()
+      .setIsolationLevel("repeatable read")
+      .execute(async (trx) => {
+        await sql`SELECT count(*) FROM pedido_conta_evento`.execute(trx);
+        await entre;
+        return chamar(trx);
+      });
+  }
+
+  it("B1: em REPEATABLE READ a função recusa os 3 cenários do revisor (entrega dupla, cancelado com foto velha, retirada dupla)", async () => {
+    // 1. Entrega com resto zero: duas transações com a foto antiga, uma depois da outra. As duas são recusadas (antes, as duas
+    //    gravavam: "quitada,quitada").
+    const ent = await semContaPaga("entrega");
+    let soltar!: () => void;
+    const solta = new Promise<void>((ok) => (soltar = ok));
+    const a = emRepeatableRead(loja, solta, (trx) => quitar(trx, ent.pedido));
+    const b = emRepeatableRead(outraLoja, solta, (trx) => quitar(trx, ent.pedido));
+    a.catch(() => undefined);
+    b.catch(() => undefined);
+    await new Promise((ok) => setTimeout(ok, 200));
+    soltar();
+    await expect(a).rejects.toThrow(SO_READ_COMMITTED);
+    await expect(b).rejects.toThrow(SO_READ_COMMITTED);
+    expect(await contas(ent.pedido)).toEqual([]);
+    // O mesmo pedido em READ COMMITTED: uma vez, e só uma.
+    await quitar(loja, ent.pedido);
+    await expect(quitar(loja, ent.pedido)).rejects.toThrow(QUITADA_SO_NA_FATURA);
+    expect(await contas(ent.pedido)).toEqual(["quitada"]);
+
+    // 2. Retirada cancelada pela gerência depois da foto da loja: recusada (antes: "cancelado" com a conta "quitada:2000").
+    const canc = await semContaPaga();
+    let cancelou!: () => void;
+    const cancelado = new Promise<void>((ok) => (cancelou = ok));
+    const velha = emRepeatableRead(loja, cancelado, (trx) => quitar(trx, canc.pedido));
+    velha.catch(() => undefined);
+    await new Promise((ok) => setTimeout(ok, 100));
+    await cancelarPedidoOnlinePago(db, gerente, { pedidoId: canc.pedido, motivo: "Sonda 0175 (teste)", materialServe: true, chave: `canc-${randomUUID()}` }, null);
+    cancelou();
+    await expect(velha).rejects.toThrow(SO_READ_COMMITTED);
+    // E em READ COMMITTED o cancelado também é recusado (L2).
+    await expect(quitar(loja, canc.pedido)).rejects.toThrow(QUITADA_SO_NA_FATURA);
+    expect(await contas(canc.pedido)).toEqual([]);
+    expect(await efeitos(canc.pedido)).toMatchObject({ fim: "cancelado", conta: null });
+
+    // 3. Retirada: duas transações com a foto antiga. As duas são recusadas pela regra, não por um erro de serialização.
+    const ret = await semContaPaga();
+    let vai!: () => void;
+    const vamos = new Promise<void>((ok) => (vai = ok));
+    const r1 = emRepeatableRead(loja, vamos, (trx) => quitar(trx, ret.pedido));
+    const r2 = emRepeatableRead(outraLoja, vamos, (trx) => quitar(trx, ret.pedido));
+    r1.catch(() => undefined);
+    r2.catch(() => undefined);
+    await new Promise((ok) => setTimeout(ok, 200));
+    vai();
+    await expect(r1).rejects.toThrow(SO_READ_COMMITTED);
+    await expect(r2).rejects.toThrow(SO_READ_COMMITTED);
+    // SERIALIZABLE também.
+    await expect(loja.transaction().setIsolationLevel("serializable").execute((trx) => quitar(trx, ret.pedido))).rejects.toThrow(SO_READ_COMMITTED);
+    expect(await contas(ret.pedido)).toEqual([]);
+    await quitar(loja, ret.pedido);
+    expect(await contas(ret.pedido)).toEqual(["quitada"]);
+  });
+
+  it("L1: duas chamadas sobrepostas em READ COMMITTED (duas conexões): a segunda espera a trava do pedido, vê a primeira e é recusada", async () => {
+    const x = await semContaPaga();
+    let soltar!: () => void;
+    const solta = new Promise<void>((ok) => (soltar = ok));
+    let gravou!: () => void;
+    const gravada = new Promise<void>((ok) => (gravou = ok));
+    const primeira = loja.transaction().execute(async (trx) => {
+      await quitar(trx, x.pedido);
+      gravou();
+      await solta;
+    });
+    await gravada;
+    let terminou = false;
+    const segunda = outraLoja
+      .transaction()
+      .execute((trx) => quitar(trx, x.pedido))
+      .finally(() => (terminou = true));
+    segunda.catch(() => undefined);
+    await new Promise((ok) => setTimeout(ok, 500));
+    // A segunda está esperando a trava do pedido (sem ela, já teria gravado a segunda conta paga).
+    expect(terminou).toBe(false);
+    soltar();
+    await primeira;
+    await expect(segunda).rejects.toThrow(QUITADA_SO_NA_FATURA);
+    expect(await contas(x.pedido)).toEqual(["quitada"]);
+  });
+
+  it("L2 e L3: recusa mesa, balcão, convênio parcial (esperando e pago), pedido de outra unidade, convênio de outra unidade e o totem", async () => {
+    const atendente = await atorDoCargo(db, "atendente");
+    const b = await cardapio();
+    // A mesa e o balcão (o salão): não são pedido online.
+    const abertas = new Set(
+      (await sql<{ mesa: string }>`SELECT p.mesa FROM pedido p WHERE p.mesa IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db)).rows.map(
+        (x) => x.mesa,
+      ),
+    );
+    const livre = [...MESAS_DA_LOJA].reverse().find((m) => !abertas.has(m.codigo))!.codigo;
+    const daMesa = await abrirPedido(db, atendente, { tipo: "mesa", mesa: livre });
+    const mesa = daMesa.pedidoId;
+    const balcao = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId: balcao, produtoId: b.prato, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId: balcao, rodadaId });
+    for (const p of [mesa, balcao]) await expect(quitar(loja, p)).rejects.toThrow(QUITADA_SO_NA_FATURA);
+    // O convênio parcial: a empresa paga parte, o cliente paga o resto online (esperando o Pix e depois de pago).
+    const c = await convenioComConta();
+    await c.aprovar();
+    const parcial = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    await pagar(c, parcial);
+    const p = await doCarrinho(parcial.chave);
+    await expect(quitar(loja, p.pedido)).rejects.toThrow(QUITADA_SO_NA_FATURA);
+    expect(await contas(p.pedido)).toEqual([]);
+    await pagarNoBanco(parcial.chave);
+    expect(await contas(p.pedido)).toEqual(["quitada"]);
+    await expect(quitar(loja, p.pedido)).rejects.toThrow(QUITADA_SO_NA_FATURA);
+    expect(await contas(p.pedido)).toEqual(["quitada"]);
+    for (const l of [mesa, balcao]) expect(await contas(l)).toEqual([]);
+    // Os pedidos do salão deste teste ficam encerrados (cancelados), para não aparecerem nos outros arquivos (a mesa, só se
+    // foi este teste que a abriu).
+    for (const l of daMesa.jaAberto ? [balcao] : [mesa, balcao])
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${l}, 'cancelado', ${atendente.usuarioId})`.execute(db);
+
+    // L3 e o totem: o mesmo pedido do resto zero, que seria aceito, com uma coisa trocada por vez numa transação desfeita no
+    // fim (só no banco de teste, sem os gatilhos), e a chamada no papel da loja dentro dela.
+    const x = await semContaPaga();
+    const comTroca = (trocar: (trx: Banco) => Promise<void>) =>
+      db
+        .transaction()
+        .execute(async (trx) => {
+          await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+          await trocar(trx);
+          await sql`SET LOCAL ROLE erp_loja`.execute(trx);
+          await quitar(trx, x.pedido);
+          throw new Error("aceita (e desfeita)");
+        })
+        .then(
+          () => new Error("não chegou ao fim"),
+          (e: Error) => e,
+        );
+    const outraUnidade = async (trx: Banco) =>
+      (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Outra loja 0175")} FROM unidade WHERE id = (SELECT id FROM site_unidade) RETURNING id`.execute(trx))
+        .rows[0]!.id;
+    // O pedido de outra unidade (não a da loja online).
+    expect((await comTroca(async (trx) => {
+      await sql`UPDATE pedido SET unidade_id = ${await outraUnidade(trx)} WHERE id = ${x.pedido}`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // O convênio da fatura de outra unidade.
+    expect((await comTroca(async (trx) => {
+      await sql`UPDATE convenio SET unidade_id = ${await outraUnidade(trx)} WHERE id = ${x.c.convenioId}`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // A rodada ainda não enviada (sem a baixa, sem os tickets): a conta paga não vem antes da cozinha (revisão do PR 691, L2).
+    expect((await comTroca(async (trx) => {
+      await sql`UPDATE pedido_rodada SET estado = 'aberta', enviada_em = NULL, enviada_por = NULL, movimento_id = NULL WHERE pedido_id = ${x.pedido}`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // O pedido já encerrado (aqui, cancelado sem o estorno da fatura): nada de conta paga depois do fim.
+    expect((await comTroca(async (trx) => {
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${x.pedido}, 'cancelado', ${atendente.usuarioId})`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // Com uma cobrança online aberta (o cliente paga uma parte pelo provedor: não é resto zero).
+    expect((await comTroca(async (trx) => {
+      await sql`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${x.loja}, 'pix', 'simulador', 100)`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // Para pagar na entrega (o Pago é do caixa, pelo que o motoboy trouxe).
+    expect((await comTroca(async (trx) => {
+      await sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id)
+        VALUES (${x.loja}, 'pix', 2000, (SELECT max(id) FROM loja_online_config))`.execute(trx);
+    })).message).toMatch(QUITADA_SO_NA_FATURA);
+    // O pedido do totem: nem dá para montar o caso. O próprio banco recusa pedido do totem com fatura da empresa (regra
+    // loja_pedido_do_totem, 0120; o totem paga só pelo provedor), e a função recusaria de novo (o ponto de venda e a fatura).
+    expect((await comTroca(async (trx) => {
+      const totem = (await sql<{ id: number }>`INSERT INTO totem (unidade_id, nome, criado_por) VALUES ((SELECT id FROM site_unidade), ${`Totem 0175 ${s}`}, ${atendente.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+      await sql`UPDATE loja_pedido SET ponto_de_venda = 'totem', totem_id = ${totem} WHERE pedido_id = ${x.pedido}`.execute(trx);
+    })).message).toMatch(/loja_pedido_do_totem/);
+    // Sem troca nenhuma (a prova de que o pedido seria aceito): a função grava.
+    expect((await comTroca(async () => undefined)).message).toBe("aceita (e desfeita)");
+    expect(await contas(x.pedido)).toEqual([]);
+    await quitar(loja, x.pedido);
+    expect(await contas(x.pedido)).toEqual(["quitada"]);
   });
 });
 
