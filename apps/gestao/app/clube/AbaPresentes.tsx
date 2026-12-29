@@ -27,6 +27,7 @@ import { AreaDeTexto, Campo, Marcador, Selecao } from "../Campo";
 import { inteiroDoTexto, type PainelDoClube } from "./contas";
 import { opcoesDeProduto } from "./JanelaDoPremio";
 import { PresentesDeDesconto } from "./PresentesDeDesconto";
+import { usarMexido } from "./mexido";
 import type { PropsDaAba } from "./TelaDoClube";
 import { reaisNoCampo } from "../formatar";
 import { TC } from "./textos";
@@ -75,6 +76,10 @@ function CartaoDoPresente({
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const leitura = !podeGerenciar;
+  // Mexido: algum campo diferente de quando o cartão abriu (ao salvar, o cartão recomeça com o que foi gravado).
+  const agora = JSON.stringify([ligado, beneficio, pct, reais, pontos, produto, validade, dias, mensagem]);
+  const [inicial] = useState(agora);
+  usarMexido(agora !== inicial);
 
   function valorDoBeneficio(): Valor {
     switch (beneficio) {

@@ -215,6 +215,11 @@ export const ACOES = [
   // Financeiro (nunca para caixa nem gerente; os sócios têm, decisão 0041)
   "financeiro.ver",
   "financeiro.gerenciar",
+  // As contas onde o dinheiro fica (bancos, cartão de crédito da empresa e cofre) e o saldo inicial de cada uma (E30, decisão
+  // 0079, D1 decidida pelo responsável em 29/12/2026: "Administrador e sócios"): cadastrar, mudar e lançar o saldo inicial.
+  // Os sócios, o administrador e, como toda ação, o programador (decisão 0011). O cargo Financeiro NÃO (vê as contas com
+  // financeiro.ver). Fica em ACOES_FINANCEIRAS: o gerente (não sócio) nunca tem.
+  "financeiro.contas_gerenciar",
   // Aprovar a conta a pagar antes de ser paga (E30 PR 3, decisão 0079, H3; resposta R3 do responsável: "Só Sócios"). Só os
   // dois sócios e o programador (pergunta P1 do plano, respondida pelo responsável em 29/12/2026: "Programador aprova").
   // Quem lançou ou mudou a conta não a aprova (domínio e banco). Exclusiva: não vai ao administrador pelo TUDO.
@@ -250,6 +255,7 @@ export type Acao = (typeof ACOES)[number];
 export const ACOES_FINANCEIRAS: readonly Acao[] = [
   "financeiro.ver",
   "financeiro.gerenciar",
+  "financeiro.contas_gerenciar",
   "financeiro.contas_pagar_aprovar",
   "faturamento.ver",
   "contabil.ver",

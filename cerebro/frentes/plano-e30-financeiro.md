@@ -212,6 +212,10 @@ Todas reversíveis. "Recomendo" é a escolha que o plano segue se vier o "ok".
   `financeiro.gerenciar` (os sócios, o administrador, o financeiro e o programador já têm; gerente, caixa e supervisor
   não). **(ajustada pela resposta R6)** Como só os sócios veem o movimento dos sócios, entra uma ação própria para ele
   (o financeiro e o administrador têm `financeiro.ver` e não podem ver esse movimento). **Recomendo: sim.**
+  **(ajustada pela D1 da decisão 0079; responsável, 29/12/2026: "Administrador e sócios")** Cadastrar e mudar as contas
+  (bancos, cartão de crédito da empresa e cofre) e lançar o saldo inicial ganhou ação própria, `financeiro.contas_gerenciar`:
+  os sócios, o administrador e o programador; o cargo Financeiro só vê as contas (`financeiro.ver`). O plano de contas e o
+  resto continuam com `financeiro.gerenciar`.
 
 ## Respostas do responsável (29/12)
 Nas palavras dele, com o que muda no plano.

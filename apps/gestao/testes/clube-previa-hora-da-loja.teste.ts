@@ -1,13 +1,14 @@
 /**
  * Prévia do desconto do Clube na gestão com o relógio do aparelho ERRADO: ela usa a hora da loja que o `GET /api/clube`
- * manda (`agoraNaLoja`, relógio do servidor, o mesmo do valor cobrado), mais o tempo passado no contador do navegador
- * (`performance.now()`), nunca a data e a hora do aparelho. Só dados fictícios.
+ * manda (`agoraNaLoja`, relógio do servidor, o mesmo do valor cobrado), mais o tempo passado desde a resposta (só a
+ * DIFERENÇA do relógio do aparelho, `Date.now()`, que continua contando com o celular dormindo; o `performance.now()`
+ * para), nunca a data e a hora do aparelho. Só dados fictícios.
  */
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AbaDesconto } from "../app/clube/AbaDesconto";
-import { momentoNaLoja, type PainelDoClube } from "../app/clube/contas";
+import { momentoNaLoja, passadosDesde, type PainelDoClube } from "../app/clube/contas";
 import type { PropsDaAba } from "../app/clube/TelaDoClube";
 
 /** Desconto de 10% só na quarta (dia 3), das 11:00 às 14:00; nos outros dias, sem desconto. */
@@ -51,10 +52,31 @@ describe("Clube: a prévia do desconto usa a hora da loja (servidor), não a do 
     expect(frase({ dia: 7, hora: "12:00", segundo: 0 })).toBe("Num pedido de R$ 50,00 agora: sem desconto, hoje o desconto não vale.");
   });
 
-  it("o tempo passado desde a resposta conta pelo contador do navegador: 13:59:30 + 40 s = 14:00:10, já fora da janela", () => {
-    const agora = performance.now();
+  it("o tempo passado desde a resposta conta pela diferença do relógio do aparelho: 13:59:30 + 40 s = 14:00:10, já fora da janela", () => {
+    const agora = Date.now();
     expect(frase({ dia: 3, hora: "13:59", segundo: 30 }, agora)).toBe("Num pedido de R$ 50,00 agora: desconto de R$ 5,00");
     expect(frase({ dia: 3, hora: "13:59", segundo: 30 }, agora - 40_000)).toBe("Num pedido de R$ 50,00 agora: sem desconto, agora está fora do horário do desconto.");
+  });
+
+  it("celular dormindo: o performance.now() fica parado, mas o tempo passado continua contando (revisão do PR 692)", () => {
+    // O contador do navegador congelado (como na tela apagada); o relógio do aparelho anda 3 horas.
+    const parado = performance.now();
+    const espia = vi.spyOn(performance, "now").mockReturnValue(parado);
+    try {
+      const chegou = Date.now();
+      vi.setSystemTime(chegou + 3 * 60 * 60 * 1000);
+      // Chegou quarta 11:30 (dentro da janela); 3 horas depois é 14:30, fora: a prévia acompanha.
+      expect(frase({ dia: 3, hora: "11:30", segundo: 0 }, chegou)).toBe("Num pedido de R$ 50,00 agora: sem desconto, agora está fora do horário do desconto.");
+      expect(passadosDesde(chegou)).toBe(3 * 60 * 60 * 1000);
+    } finally {
+      espia.mockRestore();
+    }
+  });
+
+  it("passadosDesde: sem a hora de chegada é zero; relógio do aparelho atrasado com a tela aberta não volta a hora", () => {
+    expect(passadosDesde(undefined)).toBe(0);
+    expect(passadosDesde(10_000, 25_000)).toBe(15_000);
+    expect(passadosDesde(10_000, 4_000)).toBe(0);
   });
 
   it("sem a hora da loja na resposta, não mostra prévia nenhuma (nunca cai no relógio do aparelho)", () => {
