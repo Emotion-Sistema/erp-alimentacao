@@ -291,3 +291,34 @@ export function centavosDoTexto(texto: string): number | null {
 
 /** 1250 -> "R$ 12,50"; 123456 -> "R$ 1.234,56". */
 export { reais as textoDosCentavos } from "./dinheiro-comum";
+
+/**
+ * As escolhas OBRIGATÓRIAS mais baratas de um item (grupos de adicionais com mínimo 1 ou mais; decisão 0015): em cada grupo,
+ * os itens do mais barato para o mais caro (no empate, na ordem dada), cada um até o `maximoPorItem`, até completar o mínimo.
+ * É o "a partir de" do preço: a prévia "Quanto fica" do cadastro e o vídeo do pendrive das TVs (decisão 0080) usam a mesma
+ * conta. Quem chama entrega só os itens que valem (ativos e, quando importa, não esgotados) e o preço no canal.
+ * `completo` falso: algum grupo obrigatório não tem itens que bastem para o mínimo (o item não pode ser vendido assim).
+ */
+export function obrigatoriasMaisBaratas<T extends { id: number; maximoPorItem: number }>(
+  grupos: readonly { minimo: number; itens: readonly T[] }[],
+  preco: (item: T) => number,
+  ordem: (item: T, posicao: number) => number = (_i, posicao) => posicao,
+): { escolhas: { id: number; quantidade: number }[]; totalCentavos: number; completo: boolean } {
+  const escolhas: { id: number; quantidade: number }[] = [];
+  let totalCentavos = 0;
+  let completo = true;
+  for (const g of grupos) {
+    let falta = g.minimo;
+    const itens = g.itens.map((item, posicao) => ({ item, posicao })).sort((a, b) => preco(a.item) - preco(b.item) || ordem(a.item, a.posicao) - ordem(b.item, b.posicao));
+    for (const { item } of itens) {
+      if (falta <= 0) break;
+      const q = Math.min(falta, Math.max(0, item.maximoPorItem));
+      if (q <= 0) continue;
+      escolhas.push({ id: item.id, quantidade: q });
+      totalCentavos += preco(item) * q;
+      falta -= q;
+    }
+    if (falta > 0) completo = false;
+  }
+  return { escolhas, totalCentavos, completo };
+}

@@ -12,7 +12,7 @@ import { CARGOS, NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes
 export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "motoboys", "totens", "aparelhos", "fiscal"] as const;
 export type CodigoDaSecao = (typeof CODIGOS_DAS_SECOES)[number];
 
-export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "aparelhos", "fiscal"] as const;
+export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "tvs-pendrive", "aparelhos", "fiscal"] as const;
 export type CodigoDaTela = (typeof CODIGOS_DAS_TELAS)[number];
 
 export type TelaDeConfiguracao = {
@@ -92,6 +92,9 @@ export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
     telas: [
       { codigo: "totens", nome: "Totens de autoatendimento", caminhoAntigo: null, acao: "totens.gerenciar" },
       { codigo: "tvs", nome: "TVs de senhas", caminhoAntigo: null, acao: "tvs.gerenciar" },
+      // As TVs de produtos (E34, decisão 0080): tocam um vídeo do pendrive, no USB da própria TV. A tela monta
+      // o vídeo com as fotos dos produtos à venda. A mesma ação das TVs de senhas (quem cuida das TVs).
+      { codigo: "tvs-pendrive", nome: "TVs de produtos (pendrive)", caminhoAntigo: null, acao: "tvs.gerenciar" },
     ],
   },
   {
