@@ -91,6 +91,7 @@ export * from "./funcionario-desconto";
 export * from "./loja-pagamento";
 export * from "./loja-acompanhar";
 export * from "./acompanhe";
+export * from "./acompanhe-avisos";
 export * from "./loja-avisos";
 export * from "./loja-pedir-de-novo";
 export * from "./loja-estorno";

@@ -25,6 +25,8 @@ import { bancoDaLoja, bancoDasFotosDaLoja, bancoDoEnvioDaLoja } from "./banco";
 import {
   ACOMPANHE_NAO_ENCONTRADO,
   acompanhePublico,
+  ligarAvisoDaSenha,
+  pararAvisoDaSenha,
   cardapioOnline,
   chaveDoLimite,
   chavePublicaDoWebPush,
@@ -168,6 +170,9 @@ export const LIMITES = {
   // Wi-Fi da loja (e a rede do celular) junta muitos clientes num IP só: uns 100 aparelhos acompanhando juntos. O segredo tem
   // 256 bits: o limite não é contra adivinhar (impossível), é para o banco não virar alvo.
   acompanhe: { ip: 600, carrinho: 0, link: 30, todos: 60_000 },
+  // O aviso "Senha 047 pronta" pelo Acompanhe (plano da senha, PR 10): ligar e parar são toques raros, como os avisos do link do
+  // pedido. Por código: 10 por minuto (uns 3 aparelhos tentando de novo); por IP: 20.
+  acompanheAvisos: { ip: 20, carrinho: 0, link: 10, todos: 3_000 },
   // "Não quero mais ofertas" na notificação do Clube (decisão 0072, parte 6b): um toque raro, sem login (o código do aviso).
   pararOfertas: { ip: 30, carrinho: 0, todos: 3_000 },
 } satisfies Record<string, Limites>;
@@ -499,6 +504,34 @@ export async function pararAvisosDoAparelho(req: Request, segredo: string): Prom
     const db = obterBanco();
     await limitar(db, "avisos", req, null, segredo);
     return json(await pararAvisos(db, segredo, await corpoJson(req, CORPO_DOS_AVISOS)));
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/**
+ * POST /api/loja/acompanhe/<segredo>/avisos: liga o aviso "Senha 047 pronta" deste aparelho (o corpo é a inscrição do
+ * navegador), só depois do toque do cliente (plano da senha, PR 10). Link errado ou vencido: a mesma resposta 404 do Acompanhe.
+ */
+export async function ligarAvisoDoAcompanhe(req: Request, segredo: string): Promise<Response> {
+  try {
+    conferirOrigem(req, { exigir: true });
+    const db = obterBanco();
+    await limitar(db, "acompanheAvisos", req, null, segredo);
+    if (!obterChavePublica()) return json({ erro: "conflito", mensagem: "Os avisos no celular não estão disponíveis agora." }, 409);
+    return json(await ligarAvisoDaSenha(db, segredo, await corpoJson(req, CORPO_DOS_AVISOS)));
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/** POST /api/loja/acompanhe/<segredo>/avisos/parar: desliga o aviso da senha deste aparelho (o corpo traz o endereço). */
+export async function pararAvisoDoAcompanhe(req: Request, segredo: string): Promise<Response> {
+  try {
+    conferirOrigem(req, { exigir: true });
+    const db = obterBanco();
+    await limitar(db, "acompanheAvisos", req, null, segredo);
+    return json(await pararAvisoDaSenha(db, segredo, await corpoJson(req, CORPO_DOS_AVISOS)));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

@@ -18,7 +18,8 @@ import { impedimentosDeVenda, primeiroImpedimento } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
-import { rotuloDoCliente, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type MesaOcupada, type MotivoDoChamado, type PedidoAbertoDaLista, type PrevisaoNaTela, type RodadaDaComanda } from "./pedidos-comum";
+import { rotuloDoCliente, textoDaSenha, type ClienteNaMesa, type ComandaDaGestao, type ComandaDoPedido, type ItemDaComanda, type MesaOcupada, type MotivoDoChamado, type PedidoAbertoDaLista, type PrevisaoNaTela, type RodadaDaComanda } from "./pedidos-comum";
+import { SENHA_DO_PEDIDO, senhaDoPedido } from "./pedido-origem";
 import { servicoPorcentoDaUnidade } from "./pedidos";
 import { pode, type Acao } from "./permissoes";
 import { calcularPrecosDosItens, type PrecoCalculado } from "./preco-do-item";
@@ -65,9 +66,11 @@ type LinhaDoItem = {
 };
 
 /** A comanda inteira de um pedido: rodadas enviadas e a aberta, com a conta. */
-export async function verPedido(db: Banco, ator: Ator | null, pedidoId: unknown): Promise<ComandaDoPedido> {
+export async function verPedido(db: Banco, ator: Ator | null, pedidoId: unknown): Promise<ComandaDaGestao> {
   const quem = await exigirUma(db, ator, ["pedidos.lancar", "pedidos.ver_todos"], { tipo: "pedido" });
-  return montarComanda(db, quem, pedidoId);
+  const comanda = await montarComanda(db, quem, pedidoId);
+  // A senha do dia só depois de conferir quem pede e o pedido (montarComanda); a página da mesa não a recebe.
+  return { ...comanda, senha: (await senhaDoPedido(db, comanda.id))?.texto ?? null };
 }
 
 /**
@@ -218,7 +221,7 @@ export async function pedidoDaMesa(db: Banco, ator: Ator | null, codigo: unknown
   return { pedidoId: r.rows[0]?.id ?? null };
 }
 
-type LinhaAberta = { id: number; tipo: PedidoAbertoDaLista["tipo"]; mesa: string | null; nome: string | null; aberto_em: Date; aberto_por: string; enviados: number; esperando: number; enviado_centavos: number };
+type LinhaAberta = { id: number; tipo: PedidoAbertoDaLista["tipo"]; mesa: string | null; nome: string | null; aberto_em: Date; aberto_por: string; enviados: number; esperando: number; enviado_centavos: number; senha: number | null };
 
 /**
  * Contagens de um conjunto de pedidos abertos da unidade (enviados, esperando, total enviado).
@@ -243,7 +246,9 @@ async function abertosDaUnidade(db: Banco, unidadeId: number, filtro: ReturnType
                   WHERE r.pedido_id = p.id AND r.estado <> 'enviada' AND i.removido_em IS NULL), 0)::int AS esperando,
         coalesce((SELECT sum(i.unitario_centavos * (i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)))
                   FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
-                  WHERE r.pedido_id = p.id AND r.estado = 'enviada' AND i.removido_em IS NULL), 0)::int AS enviado_centavos
+                  WHERE r.pedido_id = p.id AND r.estado = 'enviada' AND i.removido_em IS NULL), 0)::int AS enviado_centavos,
+        -- A senha do dia na mesma consulta da lista (plano da senha para todos, PR 2), pela chave do pedido_senha: nada de pedir à parte por pedido.
+        ${SENHA_DO_PEDIDO} AS senha
       FROM abertos p JOIN usuario u ON u.id = p.aberto_por
       WHERE ${filtro}
         -- O pedido do totem esperando o Pix não é da equipe (revisão do PR T2a, L1): só aparece depois de pago (na cozinha).
@@ -275,6 +280,7 @@ export async function listarPedidosAbertos(db: Banco, ator: Ator | null): Promis
     enviados: l.enviados,
     esperando: l.esperando,
     enviadoCentavos: l.enviado_centavos,
+    senha: l.senha === null ? null : textoDaSenha(l.senha),
   }));
 }
 

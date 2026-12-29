@@ -16,7 +16,7 @@ import {
   type Presente,
   type RegrasDoClube,
 } from "@erp/dominio/clube";
-import type { PontosNaGestao } from "@erp/dominio";
+import type { MomentoDaLoja, PontosNaGestao } from "@erp/dominio";
 import type { PresenteDeDesconto } from "@erp/dominio/clube-presentes";
 import type { ChavesNaGestao, DisparoDaCampanha } from "@erp/dominio/clube-campanhas";
 import { horaValida } from "@erp/dominio/horarios";
@@ -46,6 +46,10 @@ export type PainelDoClube = {
   chaves?: ChavesNaGestao;
   disparos?: Record<number, DisparoDaCampanha>;
   podeEnviarCampanhas?: boolean;
+  /** Agora na loja pelo relógio do servidor (a prévia do desconto parte daqui, nunca do relógio do aparelho). */
+  agoraNaLoja?: MomentoDaLoja | null;
+  /** Só no navegador: `performance.now()` quando a resposta chegou (para a prévia contar o tempo desde então). */
+  recebidoEm?: number;
 };
 
 /** Um dia do horário do desconto como a tela edita (horas em texto). */
@@ -142,11 +146,22 @@ export function corpoDoDesconto(
   };
 }
 
-/** Dia da semana de 1 (segunda) a 7 (domingo) e "HH:MM" de uma data, no relógio deste aparelho. */
-export function momentoDe(agora: Date): { dia: number; hora: string } {
-  const dia = agora.getDay() === 0 ? 7 : agora.getDay();
-  const hora = `${String(agora.getHours()).padStart(2, "0")}:${String(agora.getMinutes()).padStart(2, "0")}`;
-  return { dia, hora };
+const SEGUNDOS_DA_SEMANA = 7 * 24 * 60 * 60;
+
+/**
+ * Dia da semana de 1 (segunda) a 7 (domingo) e "HH:MM" na loja, `passadosMs` depois do momento que o servidor mandou
+ * (`agoraNaLoja` do painel). O tempo passado vem de um contador do navegador que não segue o relógio do aparelho
+ * (`performance.now()`): aparelho com dia ou hora errados mostra a mesma prévia que o valor cobrado (hora do servidor).
+ */
+export function momentoNaLoja(base: MomentoDaLoja, passadosMs: number): { dia: number; hora: string } {
+  const [h, m] = base.hora.split(":").map(Number) as [number, number];
+  const inicio = (base.dia - 1) * 86_400 + h * 3600 + m * 60 + base.segundo;
+  const agora = (((inicio + Math.floor(Math.max(0, passadosMs) / 1000)) % SEGUNDOS_DA_SEMANA) + SEGUNDOS_DA_SEMANA) % SEGUNDOS_DA_SEMANA;
+  const minutoDoDia = Math.floor((agora % 86_400) / 60);
+  return {
+    dia: Math.floor(agora / 86_400) + 1,
+    hora: `${String(Math.floor(minutoDoDia / 60)).padStart(2, "0")}:${String(minutoDoDia % 60).padStart(2, "0")}`,
+  };
 }
 
 /**
