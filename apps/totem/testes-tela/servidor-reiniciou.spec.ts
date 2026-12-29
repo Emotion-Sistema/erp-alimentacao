@@ -341,6 +341,9 @@ test("a senha de antes chega com a conta do próximo cliente ligada: aparece por
   s.pagarNoBanco();
   s.falhasDaSituacao = 1;
   await s.reiniciar();
+  // O relógio da página para aqui e só anda no `passar` (até a senha aparecer): com a máquina lenta, o relógio que corre sozinho
+  // fazia a nova tentativa da retomada (5 s) chegar antes de a Bia conectar, e a senha não vinha por cima (falha de 29/12).
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
   await descanso(page).click();
   await page.getByRole("region", { name: "Tem o app?" }).getByRole("button", { name: "Tenho o app" }).click();
   s.conta = { primeiroNome: "Bia", pontos: 90, confirmada: false };
@@ -349,6 +352,7 @@ test("a senha de antes chega com a conta do próximo cliente ligada: aparece por
   await expect(page.getByRole("region", { name: "Conta do app conectada" })).toBeVisible();
   await s.passar(6_000);
   await expect(deAntes(page)).toContainText("047");
+  await page.clock.resume();
   await page.getByRole("button", { name: "Continuar o pedido" }).click();
   await expect(page.getByRole("region", { name: "Conta do app conectada" })).toContainText("Olá, Bia!");
   await page.getByRole("button", { name: /^Levar/ }).click();

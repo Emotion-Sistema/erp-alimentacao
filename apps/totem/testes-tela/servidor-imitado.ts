@@ -62,6 +62,8 @@ export class ServidorImitado {
   cobrancas: Cobranca[] = [];
   /** T5-2c: a maquininha ligada a este totem (o "Cartão" aparece no Pagar). */
   cartao = false;
+  /** L13: o proxy responde 504 ao "Pagar com cartão" (o pedido não chegou ao servidor, ou ainda vai chegar: nada gravado agora). */
+  cartao504 = false;
   /** A pessoa está pagando na maquininha: o cancelar não vale (409). */
   maquininhaSegura = false;
   /** A maquininha não reconhece mais a cobrança: o cancelar a deixa "sem confirmação" (incerta). */
@@ -178,6 +180,7 @@ export class ServidorImitado {
     }
     // O cartão na maquininha (T5-2c, rotas-cartao.ts), com as mesmas regras de chave e de total do Pix.
     if (rota === "cartao/pagar") {
+      if (this.cartao504) return erro(504, "Algo deu errado. Chame o atendente, por favor.");
       await this.segurarChegada;
       let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
       const total = (corpo!.itens as { quantidade: number }[]).reduce((t, i) => t + i.quantidade * this.preco, 0);

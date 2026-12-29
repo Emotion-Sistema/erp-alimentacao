@@ -274,3 +274,33 @@ test("L12: o cartão sem confirmação da pessoa A, resolvido no descanso, não 
   await expect(s.tela("Pedido cancelado")).toBeVisible();
   await expect(s.tela("Não conseguimos confirmar o pagamento")).toHaveCount(0);
 });
+
+test("L13: depois de um 504 no 'Pagar com cartão', o Pix e o Recomeçar dizem que estão conferindo o cartão (com quanto falta); passado 1 minuto, 'Pedido cancelado'", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  s.cartao = true;
+  await s.abrir();
+  await s.irAoPagamento();
+  s.cartao504 = true;
+  await page.getByRole("button", { name: /^Cartão/ }).click();
+  await expect(page.locator(".totem").getByRole("alert")).toContainText("Algo deu errado");
+  s.cartao504 = false;
+  const conferindo = "Estamos conferindo o pagamento no cartão. Espere 1 minuto e tente de novo, ou chame o atendente.";
+  // Dentro da janela da H305: o Pix não sai, e a frase diz por quê e quanto falta.
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(page.locator(".totem").getByRole("alert")).toContainText(conferindo);
+  await expect(page.locator(".totem").getByRole("alert")).toContainText(/Faltam \d+ s\./);
+  await expect(page.getByText("Sem resposta agora")).toHaveCount(0);
+  expect(s.cobrancas).toHaveLength(0);
+  // O Recomeçar também espera, com a mesma frase (no aviso de baixo e no da tela), sem dizer "nada foi cobrado".
+  await page.getByRole("button", { name: "Recomeçar" }).click();
+  await expect(page.locator(".toast--alerta")).toContainText(conferindo);
+  await expect(page.locator(".totem .aviso--alerta")).toContainText(conferindo);
+  await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+  await expect(page.getByText(/Nada foi cobrado/)).toHaveCount(0);
+  // Passado o minuto, o "Pagar" não chega mais: nada foi cobrado, e o Recomeçar segue.
+  await s.passar(61_000);
+  await page.getByRole("button", { name: "Recomeçar" }).click();
+  await expect(s.tela("Pedido cancelado")).toBeVisible();
+  await expect(page.getByText(conferindo)).toHaveCount(0);
+});
+

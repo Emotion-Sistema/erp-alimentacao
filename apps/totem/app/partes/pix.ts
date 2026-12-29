@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FonteDaTela } from "../../fonte";
 import { CartaoSemConfirmacao, EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes } from "../../fonte/retomada";
-import { ErroDoServidor } from "../../fonte/servidor";
+import { ConferindoOCartao, ErroDoServidor } from "../../fonte/servidor";
 import { ehDoCartao, type CobrancaNaTela, type FormaDePagar, type ModoDeComer, type MotivoParaDesconectar, type PedidoDoTotem, type RevisaoDoPedido, type SituacaoDoPagamento } from "../../fonte/tipos";
 import type { ContextoDoTotem, FimDeAntes, FimDoCartao, Janela, Montagem, Pago, PedidoFeito, Tela } from "../contexto";
 import { reais } from "../comum";
@@ -414,9 +414,10 @@ export function acoesDoPix({
       guardarCobranca(r.cobranca);
       setTela(ehDoCartao(r.cobranca) ? "cartao" : "pix");
       return false;
-    } catch {
-      // Em qualquer tela (L6): o Recomeçar fica no topo de todas, e nem todas mostram o erro.
-      const aviso = "Não deu para conferir o pagamento agora. Tente de novo. Se você já pagou, espere a senha aqui.";
+    } catch (e) {
+      // Em qualquer tela (L6): o Recomeçar fica no topo de todas, e nem todas mostram o erro. Na espera da H305 (o "Pagar com
+      // cartão" sem resposta ainda pode chegar à maquininha), a frase diz que está conferindo o cartão e quanto falta (L13).
+      const aviso = e instanceof ConferindoOCartao ? e.message : "Não deu para conferir o pagamento agora. Tente de novo. Se você já pagou, espere a senha aqui.";
       setErro(aviso);
       avisar(aviso);
       return false;
