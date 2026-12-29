@@ -351,7 +351,7 @@ export function useConsultaDoPix({
 export function acoesDoPix({
   fonte,
   daCobranca: {
-    guardarCobranca, cobrancaRef, setPedidoPago, setFeito, setFimDoCartao, formaRef, semConfirmacao, sincronizarSemConfirmacao, pagarEmCursoRef, mostrarFimDeAntes,
+    guardarCobranca, cobrancaRef, setPedidoPago, setFeito, setFimDoCartao, formaRef, sincronizarSemConfirmacao, pagarEmCursoRef, mostrarFimDeAntes,
     esperandoADeAntes, setEsperandoADeAntes, vezRef, pagandoRef, descarteRef,
   },
   daConta: { contaRef, desconectar },
@@ -458,6 +458,11 @@ export function acoesDoPix({
     }
     setTela(para);
   };
+  /**
+   * Há alguém no totem agora (um pedido em montagem, ou fora do descanso): a resposta do "Pagar com cartão" que chega depois de o
+   * pedido zerar marca o "sem confirmação" (pode ser a mesma pessoa); no descanso vazio, não (B1 e L2 das revisões do PR 696).
+   */
+  const alguemAli = () => !(telaRef.current === "descanso" && pedidoRef.current.itens.length === 0);
   /** Este toque começou um Pagar de verdade (marcado de forma síncrona, logo depois da checagem abaixo). */
   let comecou = false;
   const pagar = async (forma: FormaDePagar) => {
@@ -472,7 +477,9 @@ export function acoesDoPix({
         setEsperandoADeAntes(false);
         // A confirmação já usada (num Pix que não foi pago) sai junto.
         if (pedido.autorizacaoId && !revisao.beneficios?.autorizada) esquecerConfirmacao();
-        setErro(`${visto.comConta && !contaRef.current ? "Sua conta do app saiu deste totem, e o" : "O"} total mudou para ${reais(revisao.totalCentavos)}. Confira o pedido antes de pagar. ${semConfirmacao ? "Nada foi cobrado nesta tentativa." : "Nada foi cobrado."}`);
+        // A marca lida da fonte agora (L1 da 3ª revisão do PR 696): a revisão pode ter achado um cartão sem confirmação.
+        const semConfirmacaoAgora = sincronizarSemConfirmacao();
+        setErro(`${visto.comConta && !contaRef.current ? "Sua conta do app saiu deste totem, e o" : "O"} total mudou para ${reais(revisao.totalCentavos)}. Confira o pedido antes de pagar. ${semConfirmacaoAgora ? "Nada foi cobrado nesta tentativa." : "Nada foi cobrado."}`);
         return setTela("pedido");
       }
       pagandoRef.current = vez;
@@ -484,14 +491,13 @@ export function acoesDoPix({
         await descarteRef.current;
         const comConta = contaRef.current !== null;
         // O mesmo total visto nas duas formas (o servidor recusa se não for o dele).
-        const c = forma === "cartao" ? await fonte.pagarComCartao(pedido, revisao.totalCentavos, comConta) : await fonte.pagarComPix(pedido, revisao.totalCentavos, comConta);
+        const c = forma === "cartao" ? await fonte.pagarComCartao(pedido, revisao.totalCentavos, comConta, { alguemAli }) : await fonte.pagarComPix(pedido, revisao.totalCentavos, comConta);
         // O Pix demorou e o cliente recomeçou, voltou ou mudou o pedido (DF10): não aparece, e a cobrança é cancelada (ninguém
         // viu o QR; no cartão, pergunta à maquininha). A rede caiu nesse meio-tempo: a cobrança fica guardada e a tela volta com ela.
         if (vezRef.current !== vez || pedidoRef.current !== pedido || ![...DE_PAGAR, "semrede"].includes(telaRef.current)) {
           // Cancelada, o ponto da troca volta: revisa de novo, para a tela mostrar o saldo certo.
           // No cartão, a fonte decide a marca de "sem confirmação" com quem está ali na hora da resposta (B1 da 2ª revisão do PR 696):
           // um pedido em montagem marca (pode ser a mesma pessoa); o descanso vazio não (a retomada resolve a cobrança).
-          const alguemAli = () => !(telaRef.current === "descanso" && pedidoRef.current.itens.length === 0);
           descarteRef.current = (ehDoCartao(c) ? fonte.cancelarCartao(c.id, { descarte: { alguemAli } }) : fonte.cancelar(c.id))
             .then(() => undefined, () => undefined)
             .finally(() => {

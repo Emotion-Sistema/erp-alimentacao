@@ -1771,17 +1771,23 @@ na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define)
   - **o Recomeçar, a porta do Pagar e a revisão** marcam SEMPRE o cartão sem confirmação que descobrirem (o "Pagar" perdido, ou o
     cartão guardado no aparelho), seja de quem for a cobrança: depois de a página reabrir ou de o pedido zerar (a internet caiu e
     voltou), não dá para saber se é outra pessoa ou a mesma, e a regra de ouro é nunca dizer "Nada foi cobrado" quando o cartão
-    pode ter cobrado (B1 da revisão do PR 696). O Recomeçar também respeita o "sem confirmação" que ele mesmo achou;
-  - **a retomada no descanso** (ninguém pediu nada ainda; L12) só marca a cobrança do número do pedido de agora;
+    pode ter cobrado (B1 da revisão do PR 696). O Recomeçar também respeita o "sem confirmação" que ele mesmo achou, e resolve o
+    cartão guardado no aparelho como a porta do Pagar (3ª revisão): ainda na maquininha, cancela perguntando a ela (se ela não
+    deixa, a tela fica com o aviso); sem confirmação, marca e leva à frase da H303; pago, mostra o fim. O Pix guardado fica como antes;
+  - **a retomada com um pedido em montagem** (`soNaTela`; 3ª revisão) segue a regra de quem está ali: o cartão guardado sem
+    confirmação marca este pedido antes de sair do aparelho;
+  - **só a retomada do descanso** (ninguém pediu nada ainda; L12) marca apenas a cobrança do número do pedido de agora;
   - **as perguntas da tela** (a consulta do cartão, o Cancelar dele, o cancelar da cobrança que chegou tarde) marcam a cobrança do
     pedido de agora: a do "Pagar" dele, ou a que a retomada trouxe e a tela mostrou (`assumida`: ela troca de dono para o pedido
     de agora, tenha o dono que tiver).
   - **o cancelar do "Pagar com cartão" que respondeu depois de o pedido zerar** (a internet caiu e voltou com o Pagar a caminho;
     B1 da 2ª revisão do PR 696): se já há um pedido em montagem no totem (alguém está ali, que pode ser a mesma pessoa), marca. Se
     a tela está no descanso sem pedido em montagem, não marca (a próxima pessoa não herda), e a chave fica guardada para a
-    retomada resolver, como antes.
+    retomada resolver, como antes. A mesma regra vale quando a própria resposta tardia do Pagar já diz "sem confirmação" (L2 da 3ª
+    revisão): com alguém ali, marca; no descanso vazio, a chave fica (se o cancelar seguinte cair, nada se perde).
   - Depois de cada Pagar, a tela lê a marca da fonte (L4 da 2ª revisão): a porta pode ter achado um cartão guardado sem
-    confirmação e seguido ao Pix; se o Pix vencer, a tela diz "Nada foi cobrado nesta tentativa.".
+    confirmação e seguido ao Pix; se o Pix vencer, a tela diz "Nada foi cobrado nesta tentativa.". A frase "O total mudou... Nada
+    foi cobrado" também lê a marca da fonte na hora (L1 da 3ª revisão).
 - **L6:** o aviso do Recomeçar sem conferir aparece em qualquer tela (o aviso de baixo). **L7:** depois de um cartão sem
   confirmação no mesmo pedido, as telas dizem "Nada foi cobrado nesta tentativa".
 

@@ -31,3 +31,13 @@ Branch `fix/totem-cartao-l13-l14`, sem migração, sem hipótese nova (só ajust
   build do totem levou 4,5 min (o `webServer` espera 5 min): rodei a suíte de tela com o servidor já montado (`REUSAR_SERVIDOR=1`).
 - PostgreSQL próprio na porta 5547 (UTF-8, `erp` superusuário), em `/var/lib/postgresql/l13-totem`.
 
+## 3ª revisão do PR 696 (corrigido no mesmo PR)
+- **B1:** o Recomeçar (`resolverSemResposta`) resolve também o cartão guardado no aparelho (na maquininha: cancela; sem
+  confirmação: marca; pago: o fim). A retomada com pedido em montagem (`soNaTela`) marca o cartão guardado sem confirmação; só a do
+  descanso segue a exceção do L12.
+- **L1:** a frase "O total mudou..." lê a marca da fonte. **L2:** a resposta tardia do Pagar que já diz "sem confirmação" segue a
+  regra do descarte (`pagarComCartao(..., { alguemAli })`).
+- Testes: unidade (Recomeçar direto com o guardado sem confirmação e na maquininha em 3 respostas; retomada com `soNaTela` e
+  depois Recomeçar ou Pagar; retomada do descanso; L2 nos 2 casos) e tela (Recomeçar direto; retomada de 5 s e Recomeçar;
+  retomada, Pix e Recomeçar). Sabotagens vermelhas e desfeitas por cópia de segurança.
+

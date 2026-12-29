@@ -875,3 +875,80 @@ describe("L13 e L14 (antes do cartão real, T5-2c parte 2)", () => {
     expect(fonte.semConfirmacaoNoPedido()).toBe(false);
   });
 });
+
+describe("3ª revisão do PR 696: o cartão GUARDADO no aparelho e a resposta tardia sem confirmação", () => {
+  /** O cartão na tela ("Pague no cartão") e o totem reinicia: ele fica guardado no aparelho, sem dono nesta página. */
+  const guardarOCartaoEReiniciar = async () => {
+    const a = await fonte.pagarComCartao(novoPedido(), 2500);
+    fonte.mostrada(a, "aqui");
+    reiniciar();
+    return a;
+  };
+
+  it("B1 a): o Recomeçar resolve o cartão guardado sem confirmação: diz e marca", async () => {
+    const a = await guardarOCartaoEReiniciar();
+    await deixarSemConfirmacao(await txidDe(a.id));
+    expect(await fonte.resolverSemResposta()).toEqual({ semConfirmacao: true });
+    expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+    expect(fonte.pendente()).toBe(false);
+  });
+
+  for (const maquininhaDiz of ["cancela", "não deixa", "não reconhece"] as const)
+    it(`B1 a): o Recomeçar resolve o cartão guardado ainda na maquininha, que ${maquininhaDiz}`, async () => {
+      await guardarOCartaoEReiniciar();
+      maquininhaSegura = maquininhaDiz === "não deixa";
+      maquininhaEsquece = maquininhaDiz === "não reconhece";
+      if (maquininhaDiz === "cancela") {
+        expect(await fonte.resolverSemResposta()).toBeNull();
+        expect(fonte.semConfirmacaoNoPedido()).toBe(false);
+        expect(fonte.pendente()).toBe(false);
+        expect((await cobrancas()).map((x) => x.estado)).not.toContain("aguardando");
+      } else if (maquininhaDiz === "não deixa") {
+        expect(await erroDe(fonte.resolverSemResposta())).toMatchObject({ codigo: "sem_resposta" });
+        expect(fonte.pendente()).toBe(true);
+      } else {
+        expect(await fonte.resolverSemResposta()).toEqual({ semConfirmacao: true });
+        expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+        expect(fonte.pendente()).toBe(false);
+      }
+    });
+
+  for (const depois of ["Recomeçar", "Pagar"] as const)
+    it(`B1 b): a retomada com um pedido em montagem (soNaTela) acha o cartão guardado sem confirmação: marca, e o ${depois} seguinte não perde a marca`, async () => {
+      const a = await guardarOCartaoEReiniciar();
+      await deixarSemConfirmacao(await txidDe(a.id));
+      expect(await fonte.retomar({ soNaTela: true })).toBeNull();
+      expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+      if (depois === "Recomeçar") expect(await fonte.resolverSemResposta()).toBeNull();
+      else await fonte.pagarComPix(novoPedido(2), 5000);
+      expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+    });
+
+  it("L12: a retomada do DESCANSO (sem soNaTela) com o cartão guardado sem confirmação não marca o pedido de agora", async () => {
+    const a = await guardarOCartaoEReiniciar();
+    await deixarSemConfirmacao(await txidDe(a.id));
+    expect(await fonte.retomar()).toBeNull();
+    expect(fonte.semConfirmacaoNoPedido()).toBe(false);
+    expect(fonte.pendente()).toBe(false);
+  });
+
+  for (const alguemAli of [true, false])
+    it(`L2: a resposta do 'Pagar com cartão' chega depois de o pedido zerar e já diz 'sem confirmação': ${alguemAli ? "com alguém ali, marca" : "no descanso vazio, não marca e a chave fica para a retomada"}`, async () => {
+      const p = novoPedido();
+      const a = await perderOCartao(p);
+      await deixarSemConfirmacao(a.txid!);
+      let soltar!: () => void;
+      segurarAntes = new Promise<void>((ok) => (soltar = ok));
+      const pagar = fonte.pagarComCartao(p, 2500, false, { alguemAli: () => alguemAli });
+      await vi.waitFor(() => expect(caminhos.filter((x) => x === "/api/totem/cartao/pagar")).toHaveLength(2));
+      fonte.novoPedido();
+      soltar();
+      expect(await pagar).toMatchObject({ id: String(a.id) });
+      expect(fonte.semConfirmacaoNoPedido()).toBe(alguemAli);
+      expect(fonte.pendente()).toBe(!alguemAli);
+      if (alguemAli) return;
+      expect(await fonte.retomar()).toBeNull();
+      expect(fonte.pendente()).toBe(false);
+      expect(fonte.semConfirmacaoNoPedido()).toBe(false);
+    });
+});

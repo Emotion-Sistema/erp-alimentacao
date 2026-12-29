@@ -61,14 +61,17 @@ export interface RetomaCobranca {
   /**
    * A cobrança que ficou de antes: aberta (volta para a tela do Pix), paga ou devolvida (mostra o fim), ou nenhuma. Antes disso
    * acerta o "Pagar" cuja resposta se perdeu: acha a cobrança pela chave e a cancela (o QR dela nunca apareceu). `soNaTela`: não
-   * mexe nele, porque alguém está com um pedido aberto e pode estar pagando agora. Sem resposta do servidor: erro.
+   * mexe nele, porque alguém está com um pedido aberto e pode estar pagando agora; e o cartão guardado sem confirmação marca este
+   * pedido (só a retomada do descanso, sem `soNaTela`, não marca o de outra pessoa: L12). Sem resposta do servidor: erro.
    */
   retomar(o?: { soNaTela?: boolean }): Promise<Retomada | null>;
   /**
    * Só o "Pagar" desta tela que ficou sem resposta (B2 da revisão do PR 660): acha a cobrança pela chave e a cancela pela rota da
    * forma (o cartão, perguntando à maquininha). Paga ou devolvida: o fim dela, para a tela mostrar. Sem confirmação: `semConfirmacao`
    * (nunca "nada foi cobrado"). Cancelada (ou nenhuma): nulo, e aí "nada foi cobrado" é verdade. Ainda esperando, um "Pagar" no
-   * caminho (espera por ele), não achada logo depois do "Pagar" (H305) ou sem resposta do servidor: erro. Não mexe na de antes.
+   * caminho (espera por ele), não achada logo depois do "Pagar" (H305) ou sem resposta do servidor: erro. Depois, o cartão guardado
+   * no aparelho (B1 da 3ª revisão do PR 696): na maquininha, cancela perguntando a ela (não deixou: erro); sem confirmação, marca e diz;
+   * pago, o fim. O Pix guardado não mexe.
    */
   resolverSemResposta(): Promise<Retomada | { semConfirmacao: true } | null>;
   /** Há cobrança guardada (ou um "Pagar" sem resposta) por resolver agora. O fim antigo não: espera calado o próximo Pagar. */

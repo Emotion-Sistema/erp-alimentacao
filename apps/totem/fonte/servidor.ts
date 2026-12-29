@@ -834,11 +834,15 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       return { id, valorCentavos: c.valorCentavos, venceEm: noRelogioDaqui(c.venceEm), qrImagem: c.qrImagem };
     },
 
-    async pagarComCartao(pedido: PedidoDoTotem, totalVistoCentavos: number, comConta = false): Promise<CobrancaNoCartao> {
+    async pagarComCartao(pedido: PedidoDoTotem, totalVistoCentavos: number, comConta = false, { alguemAli }: { alguemAli?: () => boolean } = {}): Promise<CobrancaNoCartao> {
       // A mesma porta, a mesma chave por pedido e o mesmo total visto do Pix (T5-2c): o valor vai à maquininha deste totem.
       const c = await pagarPelaPorta(pedido, totalVistoCentavos, comConta, "cartao", (corpo) => chamar<CobrancaDoCartaoNaResposta>("cartao/pagar", corpo));
       const id = String(c.cobrancaId);
-      anotar(id, c.situacao.estado);
+      // A resposta chegou depois de o pedido zerar e já diz "sem confirmação" (L2 da 3ª revisão): a regra do descarte. Com alguém ali,
+      // marca; no descanso vazio (ou sem saber), a chave fica para a retomada (ou o Recomeçar) resolver, e nada se perde se o cancelar
+      // da tela cair.
+      const zerou = donos.get(id) !== vezDoPedido;
+      anotar(id, c.situacao.estado, zerou ? { descarte: { alguemAli: alguemAli ?? (() => false) } } : {});
       // Já acabou na resposta (ex.: não chegou à maquininha): a tela do cartão mostra o fim na primeira pergunta, pelo servidor.
       const venceEm = "venceEm" in c.situacao ? c.situacao.venceEm : c.agora;
       vencimentos.set(id, venceEm);
@@ -885,21 +889,53 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
 
     async resolverSemResposta(): Promise<Retomada | { semConfirmacao: true } | null> {
       await pagarAcabar();
-      if (naTela.pagando === null) return null;
-      const fim = await acertarSemResposta();
-      if (fim === "sem_confirmacao") return { semConfirmacao: true };
-      if (fim !== "pago") return null;
-      const { tela, g } = await verGuardada();
-      return g && tela && (tela.estado === "pago" || tela.estado === "devolvido") ? { modo: g.modo, fim: tela } : null;
+      if (naTela.pagando !== null) {
+        const fim = await acertarSemResposta();
+        if (fim === "sem_confirmacao") return { semConfirmacao: true };
+        if (fim === "pago") {
+          const { tela, g } = await verGuardada();
+          return g && tela && (tela.estado === "pago" || tela.estado === "devolvido") ? { modo: g.modo, fim: tela } : null;
+        }
+      }
+      // O cartão guardado no aparelho (B1 da 3ª revisão do PR 696): o Recomeçar também o resolve, como a porta do Pagar, antes de
+      // dizer "nada foi cobrado". Na maquininha: cancela perguntando a ela (se ela não deixa, erro: a tela fica, com o aviso). Sem
+      // confirmação: marca este pedido (seja de quem for) e diz. Pago: o fim, para a tela mostrar. O Pix guardado fica como antes.
+      if (naTela.atual?.forma !== "cartao") return null;
+      for (let jaTentouCancelar = false; ; jaTentouCancelar = true) {
+        const { situacao, antiga, tela, g } = await verGuardada();
+        if (situacao === "sem_resposta") throw NADA_SEI();
+        if (!g || !tela) return null;
+        if (tela.estado === "sem_confirmacao") return { semConfirmacao: true };
+        if (tela.estado === "pago" || tela.estado === "devolvido") {
+          if (!antiga) return { modo: g.modo, fim: tela };
+          avisarNaPorta = g;
+          return null;
+        }
+        if (situacao !== "na_maquininha") return null;
+        if (jaTentouCancelar) throw NADA_SEI();
+        // Cancela perguntando à maquininha. Recusado (409: ela não deixou, ou já aprovou) é resposta: a volta seguinte diz o fim.
+        let estado: CartaoNaResposta["estado"] | null = null;
+        try {
+          estado = (await chamar<CartaoNaResposta>(`cartao/${encodeURIComponent(g.cobrancaId)}/cancelar`, {})).estado;
+        } catch (e) {
+          if (!(e instanceof ErroDoServidor && e.status === 409)) throw NADA_SEI();
+        }
+        // O cancelar já diz "sem confirmação" (e o aparelho esquece a cobrança em `anotar`): marca antes, para não se perder.
+        if (estado === "sem_confirmacao") semConfirmacaoNoPedido = true;
+        if (estado !== null) anotar(g.cobrancaId, estado);
+        if (estado === "sem_confirmacao") return { semConfirmacao: true };
+      }
     },
 
     async retomar({ soNaTela = false } = {}): Promise<Retomada | null> {
-      // L12 e L14: a retomada (no descanso, ninguém pediu nada) resolve a cobrança de quem já foi: o "sem confirmação" dela não passa
-      // para a próxima pessoa. Aqui só marca a cobrança do número do pedido de agora (o Pagar dele, a que a tela assumiu); o Recomeçar,
-      // o Pagar e a revisão marcam sempre o que descobrirem (B1 da revisão do PR 696).
+      // L12 e L14: a retomada do descanso (ninguém pediu nada) resolve a cobrança de quem já foi: o "sem confirmação" dela não passa
+      // para a próxima pessoa. Aí só marca a cobrança do número do pedido de agora (o Pagar dele, a que a tela assumiu). O Recomeçar,
+      // o Pagar, a revisão e a retomada com um pedido em montagem marcam sempre o que descobrirem (B1 das revisões do PR 696).
       await acharAUltima();
       if (!soNaTela) await acertarSemResposta(undefined, { daRetomada: true });
-      const { situacao, antiga, tela, pix: s, cartao, g } = await verGuardada({ comQr: true, daRetomada: true });
+      // A exceção (não marcar) vale só para a retomada do descanso (B1 da 3ª revisão): com um pedido em montagem (`soNaTela`), segue a
+      // regra de quem está ali, e o cartão guardado sem confirmação marca este pedido antes de sair do aparelho.
+      const { situacao, antiga, tela, pix: s, cartao, g } = await verGuardada({ comQr: true, daRetomada: !soNaTela });
       if (situacao === "sem_resposta") throw NADA_SEI();
       if (!g || !tela) return null;
       // O cartão ainda na maquininha (T5-2c, H302): volta para a tela do cartão, pelas rotas dele (o Cancelar pergunta à maquininha).

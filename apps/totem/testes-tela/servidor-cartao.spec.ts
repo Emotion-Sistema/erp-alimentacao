@@ -418,3 +418,44 @@ test("L4 (2ª revisão do PR 696): a porta do Pagar acha o cartão guardado sem 
   await expect(page.getByText("Nada foi cobrado nesta tentativa.")).toBeVisible();
 });
 
+test.describe("B1 (3ª revisão do PR 696): o cartão GUARDADO no aparelho fica sem confirmação depois de o totem reiniciar", () => {
+  for (const caso of ["Recomeçar direto", "retomada de 5 s e Recomeçar", "retomada de 5 s, Pix e Recomeçar"] as const)
+    test(`na tela 'Pague no cartão' o totem reinicia; a pessoa monta o pedido de novo; ${caso}: nunca 'Nada foi cobrado'`, async ({ page }) => {
+      const s = new ServidorImitado(page);
+      s.cartao = true;
+      await s.abrir();
+      await s.irAoPagamento();
+      await page.getByRole("button", { name: /^Cartão/ }).click();
+      await expect(s.tela("Pague no cartão")).toBeVisible();
+      // O totem reinicia; a 1ª pergunta da retomada fica sem resposta. O relógio para (só anda no `passar`).
+      s.falhasDoCartao = 1;
+      await s.reiniciar();
+      await expect.poll(() => s.falhasDoCartao).toBe(0);
+      for (let vez = 0; ; vez++) {
+        try {
+          await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 200);
+          break;
+        } catch (e) {
+          if (vez >= 4 || !/to the past/.test(String(e))) throw e;
+        }
+      }
+      await s.irAoPagamento();
+      // A maquininha encerra sem confirmar.
+      s.cobrancas[0]!.estado = "sem_confirmacao";
+      if (caso !== "Recomeçar direto") {
+        // A nova tentativa da retomada (5 s), com o pedido em montagem: acha o cartão sem confirmação e marca.
+        const antes = s.chamadas("cartao/N");
+        await s.passar(6_000);
+        await expect.poll(() => s.chamadas("cartao/N")).toBeGreaterThan(antes);
+      }
+      if (caso === "retomada de 5 s, Pix e Recomeçar") {
+        await page.getByRole("button", { name: /^Pix/ }).click();
+        await expect(s.tela("Pague com Pix")).toBeVisible();
+      }
+      await page.getByRole("button", { name: "Recomeçar" }).click();
+      await expect(s.tela("Não conseguimos confirmar o pagamento")).toBeVisible();
+      await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+      await expect(page.getByText(/Nada foi cobrado/)).toHaveCount(0);
+    });
+});
+

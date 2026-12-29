@@ -364,7 +364,8 @@ export interface FonteDoTotem {
    * T5-2c: "Cartão" (só quando `formasDePagar` tem "cartao": a maquininha ligada a este totem e o provedor no servidor). O mesmo
    * pedido, o mesmo total visto e a mesma porta do Pagar do Pix; o valor vai à maquininha ao lado.
    */
-  pagarComCartao(pedido: PedidoDoTotem, totalVistoCentavos: number, comConta?: boolean): Promise<CobrancaNoCartao>;
+  /** `alguemAli`: a resposta que chega depois de o pedido zerar segue a regra do descarte (ver `cancelarCartao`). */
+  pagarComCartao(pedido: PedidoDoTotem, totalVistoCentavos: number, comConta?: boolean, o?: { alguemAli?: () => boolean }): Promise<CobrancaNoCartao>;
   /** A situação do pagamento no cartão (só lê: só o provedor confirma). "aguardando": a maquininha espera o cartão. */
   situacaoDoCartao(cobrancaId: string): Promise<SituacaoDoPagamento>;
   /**
