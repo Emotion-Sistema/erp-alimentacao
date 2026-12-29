@@ -57,6 +57,11 @@ for (const [aparelho, width, height] of [["celular", 390, 844], ["computador", 1
 
     // O caminho muda os dois tamanhos do mesmo jeito (é o arquivo carregado): no celular basta a medida acima.
     if (aparelho === "celular") return;
+    // Uma sessão nova para as duas voltas pelo menu: as três voltas juntas fazem cerca de 1.190 pedidos à API (contados em
+    // 29/12/2026, com ~80 telas), e no CI elas cabem em pouco mais de um minuto, no limite do fusível de 1.200 por sessão por
+    // minuto (limites.ts). Passando do fusível, a tela recebe "Muitos pedidos seguidos" e a medida falha (PR 730). O limite é
+    // de produção e fica como está; o teste é que não pode depender de caber nele.
+    await entrar(page, "programador", true);
     // Na mesma aba, sem recarregar: a primeira volta carrega o estilo de cada tela; a segunda mede com tudo carregado.
     const ir = async (c: string) => {
       await page.evaluate((x) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(x), c);
