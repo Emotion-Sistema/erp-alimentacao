@@ -9,10 +9,10 @@
 import type { IconeDoMenu } from "./aplicativos";
 import { CARGOS, NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes";
 
-export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "motoboys", "totens", "aparelhos", "fiscal"] as const;
+export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "motoboys", "totens", "aparelhos", "fiscal", "empresa"] as const;
 export type CodigoDaSecao = (typeof CODIGOS_DAS_SECOES)[number];
 
-export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "aparelhos", "fiscal"] as const;
+export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "aparelhos", "fiscal", "empresa"] as const;
 export type CodigoDaTela = (typeof CODIGOS_DAS_TELAS)[number];
 
 export type TelaDeConfiguracao = {
@@ -110,6 +110,15 @@ export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
     nome: "Nota fiscal",
     icone: "documento",
     telas: [{ codigo: "fiscal", nome: "Configuração fiscal", caminhoAntigo: null, acao: "fiscal.configurar" }],
+  },
+  {
+    // Dados da empresa (E31 PR 2, decisão 0082, H11): razão social, CNPJ e nome fantasia, que vão na capa do pacote contábil,
+    // com o histórico. Nasceu aqui, sem endereço antigo. Quem cuida das configurações (configuracao.gerenciar: sócios,
+    // administrador e programador) vê e muda.
+    codigo: "empresa",
+    nome: "Empresa",
+    icone: "maleta",
+    telas: [{ codigo: "empresa", nome: "Dados da empresa", caminhoAntigo: null, acao: "configuracao.gerenciar" }],
   },
 ];
 

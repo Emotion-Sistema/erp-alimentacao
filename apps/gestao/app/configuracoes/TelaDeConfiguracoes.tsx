@@ -24,6 +24,7 @@ import { AvisoComDesfazer, type AvisoRapido } from "../pecas/AvisoComDesfazer";
 import { ContextoDasConfiguracoes, ContextoDoLugar, emFrase, type AvisoDaTela, type InfoDoBloco, type Pendencia } from "./contexto";
 import { SecaoCaixa } from "./SecaoCaixa";
 import { SecaoFiscal } from "./SecaoFiscal";
+import { SecaoEmpresa } from "./SecaoEmpresa";
 import { PrecosNoSite } from "./SecaoCardapio";
 import { LojaOnline } from "./SecaoLojaOnline";
 import { PagamentoDosMotoboys } from "./SecaoMotoboys";
@@ -70,6 +71,8 @@ function conteudoDaTela(tela: CodigoDaTela, p: PermissoesDaTela): ReactNode {
       return <Aparelhos />;
     case "fiscal":
       return <SecaoFiscal />;
+    case "empresa":
+      return <SecaoEmpresa />;
   }
 }
 

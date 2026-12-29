@@ -96,6 +96,8 @@ const PALAVRAS_DA_CONFIGURACAO: Readonly<Record<CodigoDaTela, string>> = {
   aparelhos: "aparelho aparelhos celular tablet computador liberar liberado qr revogar exigir seguranca entrada",
   // Configuração fiscal (E20 parte 1, decisão 0048).
   fiscal: "nota notas fiscal fiscais nfce emissor regime serie numeracao numero cancelamento prazo homologacao",
+  // Dados da empresa da capa do pacote contábil (E31 PR 2, decisão 0082).
+  empresa: "empresa razao social cnpj nome fantasia dados contabil contador pacote capa",
 };
 
 /** Um atalho da busca: uma tela que não é item do menu, com outras palavras que também a acham. */

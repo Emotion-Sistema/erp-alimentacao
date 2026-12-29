@@ -37,8 +37,9 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
       ["tvs", "tvs.gerenciar"],
       ["aparelhos", "aparelhos.gerenciar"],
       ["fiscal", "fiscal.configurar"],
+      ["empresa", "configuracao.gerenciar"],
     ]);
-    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["aparelhos.gerenciar", "cadastros.ver", "caixa.configurar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "motoboys.regra_pagamento", "site.precos", "totens.gerenciar", "tvs.gerenciar"]);
+    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["aparelhos.gerenciar", "cadastros.ver", "caixa.configurar", "configuracao.gerenciar", "delivery.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "motoboys.regra_pagamento", "site.precos", "totens.gerenciar", "tvs.gerenciar"]);
   });
 
   it("cada cargo vê só as telas que já abria; seção sem tela some", () => {
@@ -49,7 +50,10 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     }
     // Escrito à mão (matriz de permissoes.ts, decisões 0011 e 0041).
     expect(secoesDoCargo("gerente").map((s) => s.codigo)).toEqual(["caixa", "loja", "cozinha", "cardapio", "loja-online"]);
-    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "aparelhos", "fiscal"]);
+    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "motoboys", "totens", "tvs", "aparelhos", "fiscal", "empresa"]);
+    // Os dados da empresa da capa do pacote contábil (decisão 0082, H11): quem cuida das configurações (sócios, administrador
+    // e programador); nem o gerente (não sócio), nem o financeiro, nem o contador.
+    expect(CARGOS.filter((c) => telasDo(c).includes("empresa"))).toEqual(["dono", "administrador", "gerente_geral", "programador"]);
     // Os aparelhos liberados (decisão 0075, H2): sócios, administrador e programador; o gerente (não sócio), não.
     expect(telasDo("administrador")).toContain("aparelhos");
     expect(telasDo("gerente")).not.toContain("aparelhos");

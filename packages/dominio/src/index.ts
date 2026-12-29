@@ -108,6 +108,8 @@ export * from "./site-google";
 export * from "./site-almoco";
 export * from "./site-equipe";
 export * from "./site-medicao";
+export * from "./empresa-cadastro";
+export * from "./empresa-cadastro-comum";
 export * from "./empresas";
 export * from "./empresas-comum";
 export * from "./alergenicos";
