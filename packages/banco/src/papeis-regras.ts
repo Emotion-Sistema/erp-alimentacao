@@ -247,6 +247,12 @@ export const PERMISSOES_DAS_TABELAS = `
       IF to_regclass('public.fin_conta') IS NOT NULL THEN
         REVOKE INSERT, UPDATE ON fin_conta, fin_conta_saldo_inicial, fin_categoria FROM erp_worker;
       END IF;
+      -- Contas a pagar (migração 0197, E30 PR 2): a gestão lança, muda, cancela e anexa; o worker só lê (a compra recebida do
+      -- PR 6 diz depois se ele passa a lançar). A gestão fica com o UPDATE em fin_conta_pagar: os gatilhos travam a linha
+      -- (FOR UPDATE) e o de "nada muda" recusa qualquer mudança de verdade.
+      IF to_regclass('public.fin_conta_pagar') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta_pagar, fin_conta_pagar_versao, fin_conta_pagar_parcela, fin_conta_pagar_cancelamento, fin_conta_pagar_anexo FROM erp_worker;
+      END IF;
     END $fin0185$;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
