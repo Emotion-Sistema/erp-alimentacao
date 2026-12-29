@@ -101,7 +101,7 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
   }, [recarregar]);
 
   const termo = busca.trim();
-  const daBusca = (contas ?? []).filter((c) => !termo || achaNaBusca(termo, c.rotulo) || String(c.pedidoId) === termo);
+  const daBusca = (contas ?? []).filter((c) => !termo || achaNaBusca(termo, c.rotulo) || String(c.pedidoId) === termo || (!!c.senha && c.senha === termo));
   const visiveis = daBusca.filter((c) => daVisao(c, filtro));
   const abrir = (c: ContaNoPainel) => (setOk(""), setAberta(c.pedidoId));
   const acao = (c: ContaNoPainel) => (c.situacao === "pago_aguardando_entrega" ? "Ver" : "Receber");
@@ -117,6 +117,8 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
 
   const colunas: ColunaDaLista<ContaNoPainel>[] = [
     { id: "conta", titulo: "Conta", fixa: true, celula: (c) => <strong className="cx-conta-nome">{c.rotulo}</strong>, ordenar: (c) => c.rotulo },
+    // A senha do dia do balcão (plano da senha, PR 2), como no Histórico: vem na mesma leitura do painel; a mesa não tem.
+    { id: "senha", titulo: "Senha", celula: (c) => (c.senha ? <span className="lp-numero">{c.senha}</span> : "—"), ordenar: (c) => c.senha ?? "" },
     { id: "situacao", titulo: "Situação", celula: (c) => selo(c, minutosDesde(c.esperandoDesde, agora)) },
     {
       id: "espera",
@@ -166,7 +168,7 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
         controla={ID_DA_LISTA}
       />
       <BarraDaLista>
-        <BuscaDaLista valor={busca} aoMudar={mudarBusca} rotulo="Procurar conta" exemplo="ex.: Mesa 4, nome ou número" />
+        <BuscaDaLista valor={busca} aoMudar={mudarBusca} rotulo="Procurar conta" exemplo="ex.: Mesa 4, nome, número ou senha" />
       </BarraDaLista>
       <EstadoDaLista
         id={ID_DA_LISTA}
@@ -191,7 +193,8 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
                   <CartaoQueAbre titulo={c.rotulo} rotulo={`Abrir a conta ${c.rotulo}`} depois={botao(c)}>
                     {selo(c, min)}
                     <span>
-                      Total {reais(c.totalCentavos)}
+                      {c.senha ? `Senha ${c.senha}, total ` : "Total "}
+                      {reais(c.totalCentavos)}
                       {min !== null ? `, esperando ${espera(min)}` : ""}
                     </span>
                     <span className="cx-cartao__falta">

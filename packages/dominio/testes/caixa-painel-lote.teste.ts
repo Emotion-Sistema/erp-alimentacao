@@ -37,6 +37,7 @@ import {
   salvarPessoaDoConvenio,
   salvarProduto,
   salvarTipoDeProducao,
+  senhaDoPedido,
   situacaoDoCaixa,
   tentarFecharPedido,
   ultimaEntrega,
@@ -382,7 +383,7 @@ async function painelDeAntes(ator: Ator): Promise<ContaNoPainel[]> {
     const entregueEm = c.entregue ? await ultimaEntrega(db, a.id) : null;
     const situacao = c.quitada ? "pago_aguardando_entrega" : c.contaPedidaEm ? "conta_pedida" : c.entregue ? "aguardando_pagamento" : "em_atendimento";
     const desde = situacao === "conta_pedida" ? c.contaPedidaEm : situacao === "aguardando_pagamento" ? entregueEm : null;
-    saida.push({ pedidoId: a.id, rotulo: c.rotulo, tipo: a.tipo, situacao, totalCentavos: c.totalCentavos, saldoCentavos: c.saldoCentavos, abertoEm: a.aberto_em.toISOString(), esperandoDesde: desde });
+    saida.push({ pedidoId: a.id, rotulo: c.rotulo, tipo: a.tipo, situacao, totalCentavos: c.totalCentavos, saldoCentavos: c.saldoCentavos, abertoEm: a.aberto_em.toISOString(), esperandoDesde: desde, senha: (await senhaDoPedido(db, a.id))?.texto ?? null });
   }
   const peso = { conta_pedida: 0, aguardando_pagamento: 0, em_atendimento: 1, pago_aguardando_entrega: 2 } as const;
   return saida.sort(
