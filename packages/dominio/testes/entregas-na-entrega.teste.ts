@@ -41,6 +41,7 @@ import {
   dinheiroEsperado,
   entrar,
   entregarRetirada,
+  fichaDoMembro,
   fecharPrestacao,
   liberarCodigo,
   decidirPagarNaEntrega,
@@ -1203,6 +1204,23 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
     expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1, recebimentos: 1, movimentos: 1, tickets: 1 });
     // As regras voltam às do começo (2 pontos por real).
     await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+  });
+
+  it("na ficha do membro (gestão), o pedido para pagar na entrega aparece como \"A pagar na entrega\" e, depois do Pago do caixa, \"Pago na entrega\"", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const conta = await membroDoClube();
+    const r = await pedirNaEntrega(conta, { forma: "dinheiro" });
+    const o = await doPedido(r.pedidoId);
+    const naFicha = async () => (await fichaDoMembro(db, socio, { contaId: conta })).compras.find((c) => c.pedidoId === r.pedidoId)!;
+    expect(await naFicha()).toMatchObject({ situacao: "A pagar na entrega", pontosGanhos: 0 });
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: o.total });
+    expect(await naFicha()).toMatchObject({ situacao: "A pagar na entrega" });
+    await receber(caixa, x.entregas[0]!, { valorVistoCentavos: o.total });
+    expect(await naFicha()).toMatchObject({ situacao: "Pago na entrega", pontosGanhos: o.p });
+    // Nunca o rótulo do convênio (o pedido para pagar na entrega não tem cobrança online).
+    expect(JSON.stringify(await fichaDoMembro(db, socio, { contaId: conta }))).not.toContain("Na fatura do convênio");
   });
 
   it("dois caixas marcando Pago ao mesmo tempo (5 rodadas): um Pago só e um ganho só, sem impasse", async () => {
