@@ -66,6 +66,10 @@
   responsável): ação nova **`tvs.gerenciar`** (cadastrar a TV, gerar o código de pareamento, ver e revogar; por enquanto só
   pela API `/api/tvs`). Fica no TUDO (sócios, administrador e, como toda ação, o programador); o gerente (não sócio) não tem,
   como no totem.
+- Atualizada em 29/12/2026 (E34, decisão 0080; mudança de escopo do responsável): **nenhuma ação nova.** O vídeo
+  do pendrive das TVs de produtos usa **`tvs.gerenciar`**, a mesma das TVs de senhas (sócios, administrador e programador): é
+  cuidar das TVs, com os mesmos cargos que o plano da E34 previa para `midia.publicar` (H5). A frase da tabela de cargos ganhou
+  "e gerar o vídeo do pendrive das TVs de produtos".
 - Atualizada em 26/12/2026 (decisão 0075, aparelho liberado pelo QR do sócio; H2 **APROVADA pelo responsável em
   26/12/2026**): duas ações novas. **`aparelhos.liberar`** (gerar o QR de liberação de 2 minutos e, em preparação, "Liberar
   este aparelho") e **`aparelhos.gerenciar`** (Configurações, Aparelhos: ver os liberados, revogar e ligar ou desligar
@@ -108,7 +112,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ligar ou desligar o desconto de funcionário de cada pessoa (chave do cadastro, vale no caixa e na loja online; decisão 0062; `funcionarios.desconto`; ninguém muda a própria) | ✓ | | | | | | | | | |
 | Cadastrar estações / ver estações | ✓ / ✓ | ✓ / ✓ | | – / ✓ | | | | | | |
 | Totens de autoatendimento: cadastrar, gerar o código de pareamento, ver e revogar (`totens.gerenciar`; decisão 0066, PR T1a; **hipótese H35**; e o programador) | ✓ | | | | | | | | | |
-| TVs de retirada (senhas Preparando e Pronto): cadastrar, gerar o código de pareamento, ver e revogar (`tvs.gerenciar`; decisão 0077; **hipótese H1**; e o programador) | ✓ | | | | | | | | | |
+| TVs de retirada (senhas Preparando e Pronto): cadastrar, gerar o código de pareamento, ver e revogar; e fazer o vídeo do pendrive das TVs de produtos (E34, decisão 0080) (`tvs.gerenciar`; decisão 0077; **hipótese H1**; e o programador) | ✓ | | | | | | | | | |
 | Aparelho liberado pelo QR: gerar o QR de liberação e, em preparação, liberar o próprio aparelho (`aparelhos.liberar`); ver os liberados, revogar e ligar ou desligar "Exigir aparelho liberado" (`aparelhos.gerenciar`) (decisão 0075; H2 aprovada em 26/12/2026; e o programador) | ✓ | | | | | | | | | |
 | Ver auditoria | ✓ | ✓ | | | | | | | | |
 | Configuração do sistema | ✓ | | | | | | | | | |
@@ -148,6 +152,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | **Entregas próprias** | | | | | | | | | ✓ | |
 | Liberar o código da entrega na rua depois de falar com o cliente: mais 3 tentativas (travado) ou entregar sem o código, com o motivo (`entregas.liberar_codigo`; E29 parte 2, decisão 0073, H23; o supervisor só recebe o aviso) | ✓ | ✓ | | | | ✓ | | | | |
 | Fechamentos do caixa e movimento do dia: ver (E18, decisão 0039) | ✓ | ✓ | ✓ | | | | | | | |
+| Abrir os Painéis (E33, decisão 0081; `paineis.ver`; H1 confirmada pelo responsável em 29/12/2026; e o programador). Dentro, o valor em R$ pede `caixa.fechamentos_ver` (o supervisor vê em quantidade), a lista dos pedidos pede `pedidos.ver_todos` (o financeiro vê a soma por dia), Mês e Personalizado pedem `faturamento.ver`, e o supervisor vê só o salão | ✓ | ✓ | ✓ | ✓ | | | | | | |
 | Conferir fechamento com diferença, com justificativa (E18, decisão 0039) | ✓ | ✓ | | | | | | | | |
 | Ligar ou desligar o preço em cada página do site (E25.2, decisão 0040 item 4; `site.precos`) | ✓ | ✓ | | | | | | | | |
 | Painel do site: mudar textos, fotos e páginas, rascunho, prévia, pedir a publicação (E25.4, decisão 0052; `site.editar`) | ✓ | ✓ | | | | | | | | |
@@ -159,7 +164,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ver os pedidos de orçamento de empresas, com os contatos (E25.3, RC-07 §3.3; `empresas.ver`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Trocar a situação de um pedido de orçamento, com histórico (E25.3; `empresas.gerenciar`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Financeiro e faturamento | ✓ | | ✓ | | | | | | | |
-| Calculadoras que usam o faturamento ou o dinheiro da empresa: CMV %, preço de venda, preço por canal, margem de contribuição, simulador de promoção e combo, ponto de equilíbrio, custo de mão de obra e custo da entrega (`calculadoras.negocio`; E32, decisão 0083, **hipótese H1**). A tela Calculadoras pede `cadastros.ver`; as outras calculadoras usam as ações que já existem (decisão 0083) | ✓ | | ✓ | | | | | | | |
+| Calculadoras que usam o faturamento ou o dinheiro da empresa: CMV %, preço de venda, preço por canal, margem de contribuição, simulador de promoção e combo, ponto de equilíbrio, custo de mão de obra e custo da entrega (`calculadoras.negocio`; E32, decisão 0083, H1 confirmada pelo responsável em 29/12/2026). A tela Calculadoras pede `cadastros.ver`; as outras calculadoras usam as ações que já existem (decisão 0083) | ✓ | | ✓ | | | | | | | |
 | Convênios de almoço das empresas: cadastrar e mudar as regras e a lista de pessoas (E21 parte 4, decisão 0047; `convenios.gerenciar`; hipótese) | ✓ | | | | | | | | | |
 | Faturas dos convênios: ver (`financeiro.ver`); fechar o mês e registrar o pagamento da empresa (`financeiro.gerenciar`) (decisão 0047) | ✓ | | ✓ | | | | | | | |
 | Pacote contábil: ver e baixar (`contabil.ver`) | ✓ | | ✓ | | | | | | | ✓ |

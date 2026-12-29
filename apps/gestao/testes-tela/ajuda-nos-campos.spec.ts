@@ -186,6 +186,21 @@ test.describe("telas internas do administrador", () => {
     await semEstouroDeLargura(page);
   });
 
+  test("calculadoras: a escala de receita e o rendimento na gaveta (E32 PR 2, decisão 0083)", async ({ page }) => {
+    await page.goto("/calculadoras");
+    await page.getByRole("button", { name: "Abrir Escala de receita" }).click();
+    const escala = page.getByTestId("calculadora-aberta-escala_de_receita");
+    await expect(escala.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "calculadoras (escala de receita)", 3);
+    await escala.getByRole("button", { name: "Fechar" }).first().click();
+    await page.getByRole("button", { name: "Abrir Rendimento (fator de correção e de cocção)" }).click();
+    const rendimento = page.getByTestId("calculadora-aberta-rendimento");
+    await expect(rendimento.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    // Ingrediente, 4 pesos com a unidade de cada um e o custo para simular (o administrador vê custos).
+    await conferirAjuda(page, "calculadoras (rendimento)", 10);
+    await semEstouroDeLargura(page);
+  });
+
   test("cadastros: horários de venda (grades e janelas) e categorias", async ({ page }) => {
     await page.goto("/cadastros/horarios");
     await expect(page.getByTestId("semana-da-loja")).toBeVisible();
@@ -451,6 +466,15 @@ test.describe("telas internas do administrador", () => {
     await formato.selectOption("por_bairro");
     await conferirAjuda(page, "configurações (motoboys, por bairro)", 3);
     await formato.selectOption("a_definir");
+  });
+
+  test("TVs de produtos (Configurações, decisão 0080): posição da TV, segundos, passagem, nome e preço", async ({ page }) => {
+    // O vídeo do pendrive (E34): os campos do vídeo, cada um com a explicação e o exemplo (a lista dos produtos usa a do grupo).
+    await page.context().clearCookies();
+    await entrar(page, "gerente.geral", true);
+    await page.goto("/configuracoes?secao=totens&tela=tvs-pendrive");
+    await expect(page.getByTestId("segundos-por-produto")).toBeVisible();
+    await conferirAjuda(page, "configurações (TVs de produtos, pendrive)", 6);
   });
 
   test("Aparelhos (Configurações, decisão 0075): nome deste aparelho, nome do aparelho novo, motivo de revogar, motivo e código de desligar", async ({ page }) => {

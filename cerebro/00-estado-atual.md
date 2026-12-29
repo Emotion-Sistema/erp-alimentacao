@@ -2,6 +2,32 @@
 
 Atualizado em: 29/12/2026
 
+**29/12, tarde parte 2 (vale sobre os itens abaixo)**: diário `diario/2026-12-29-coordenacao-tarde-2.md`. Nada publicado em produção.
+- JUNTADOS: 690 (0178), 691 (0175), 694 (0177), 695 (0176), 700 (E30 PR 1; 0185), 701 (E31 PR 1; 0181), 702 (E32 PR 1), 704 (CI só
+  do afetado), 706 (causa `entregas-p4`), 707 (cérebro), 708 (E34 vídeo do pendrive), 713 (causa `painel.spec:84`).
+- MIGRAÇÕES na `main`: até a 0185 (entraram 0175, 0176, 0177, 0178, 0181 e 0185; a 0180 não existe). Reservas abertas: 0182 S1 (PR 709),
+  0183 S2 (PR 715), 0190 (PR 714), 0195 G2 (PR 719), 0196 (PR 710), 0197 E30 PR 2. A 0184 é da branch guardada `feat/e34-midia-biblioteca`
+  (não usar). Número de decisão 0078 livre. Só usar número reservado pelo coordenador.
+- EM ANDAMENTO: 696 totem L13/L14 (reprovado 2x, em correção); 705 E33 PR 1 (aprovado, ajustes); 709 S1; 710 G4 mesa (aprovado); 711
+  leves 692+693; 712 E31 PR 2 (aprovado); 714 Clube no pagar na entrega (aprovado); 715 S2 (reprovado); 716 teste do link vencido;
+  717 item 9 do painel do caixa; 718 E32 PR 2; 719 G2; 720 E34 N1/N2; E30 PR 2 em construção. Fila: preço com obrigatória nos
+  cartões (`menorPreco`), S3/S4, G-chaves, `painel-rotas.teste`, testes de tela do totem lentos.
+- CI: a `main` falhou em 19ec2ad3 (`painel-rotas.teste`); a homologação ficou em 1928ee52 (verde) até a `main` voltar a ficar verde.
+- NOITE, JUNTADOS (conferido no GitHub): 705 (E33 PR 1), 709 (S1; 0182), 712 (E31 PR 2), 717 (painel do caixa, Clube), 720 (E34 N1/N2),
+  721 (cérebro), 722 (testes, `mesaLivreDeTeste`).
+- DECISÃO (a), 29/12: boas-vindas do Clube também no Pago do caixa no "pagar na entrega": SIM (PR depois do 714; migração 0198).
+- DECISÃO (b), 29/12: contas do financeiro e saldo inicial (E30 D1): só administrador e sócios.
+- DECISÃO (c), 29/12: H1 E32/E33 confirmada: gerente vê CMV em R$ da área dele e vendas em R$ de Hoje/Ontem/7 dias; Mês e período livre só sócios.
+- DECISÃO (d), 29/12: chamado do garçom aprovado: 1º na hora; "pedir a conta" sempre na hora; outros motivos juntos a cada 2 min; 3 min sem
+  resposta = reaviso + supervisor/gerente; 6 min urgente; repetido = um; o cliente vê o estado verdadeiro (710 + PR próprio, 0199).
+- ORDEM NOVA (responsável, 29/12): "a todo vapor, mas finalizar etapas e não dividir tudo para acabar junto": fechar o quase pronto
+  (696, 710, pequenos, E34); E33 até o fim; E30 linha principal (PR "contas só ADM e sócios", depois contas a pagar 0197); E31 em pausa
+  após o PR 2 (712); E32 em pausa após o PR 2 (718).
+- RESERVAS DE MIGRAÇÃO (noite): `main` até 0185, mais a 0182 (709). Abertas: 0183 S2 (715), 0190 (714), 0195 G2 (719), 0196 (710),
+  0197 E30 PR 2, 0198 boas-vindas no Pago do caixa, 0199 escalonamento do chamado. 0184 = branch guardada (não usar). Livres:
+  0186-0189, 0191-0194. Decisão 0078 livre.
+- LIÇÕES: chave de idempotência troca só no 2xx (no 4xx grava em dobro; fila G-chaves cancelada); nunca apagar o scratchpad com curinga.
+
 **29/12, tarde (vale sobre os itens abaixo)**: diário `diario/2026-12-29-tarde.md`. Nada publicado em produção.
 - JUNTADOS: 683 (mesa pelo QR = conta do caixa), 684 (aviso "Senha pronta" no celular; 0173 e 0174), 685 (0061 aprovada), 686 (cérebro 28-29),
   687 (plano E30), 688 (planos E31-E34), 692 (fatura e prévia do Clube), 693 (estoque; 0179), 697 (respostas nos planos), 699 (pesquisa das TVs).
@@ -24,7 +50,7 @@ Atualizado em: 29/12/2026
     O item (c), simuladores, entra na E23.
 - MIGRAÇÕES: na `main` até a 0179 (entraram 0173, 0174 e 0179). Abertas: 0175, 0176, 0177, 0178 (e 0180, 0181 nos PRs da E30/E31). O migrador
   aplica em qualquer ordem (teste `migracoes-em-qualquer-ordem`). PR novo usa o próximo número livre acima da `main` e dos PRs abertos.
-- CI: a conta pessoal Free roda 20 jobs ao mesmo tempo e cada PR usa 14. GitHub Pro dá 40 (preço não confirmado); decisão do responsável.
+- CI: a conta pessoal Free roda 20 jobs ao mesmo tempo e cada PR usa 14. GitHub Pro dá 40; assinado em 29/12.
 - O coordenador faz o push dos construtores do tipo "construtor", que por papel não fazem push.
 
 **28-29/12 (vale sobre os itens abaixo)**: diário `diario/2026-12-29-coordenacao.md`.
@@ -990,6 +1016,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 29/12/2026 (tarde, parte 2) | Coordenação: E30-E34 PR 1, segurança da loja, CI, LGPD | 12 PRs juntados (690 a 713); 13 em revisão; GitHub Pro assinado | `diario/2026-12-29-coordenacao-tarde-2.md` |
 | 29/12/2026 (tarde) | Coordenação: senha, mesa, planos E30-E34, sondagem de segurança, TVs | 10 PRs juntados (683 a 699); 9 abertos; E30-E34 aprovadas; backup em 6 s | `diario/2026-12-29-tarde.md` |
 | 27/12/2026 | Totem: fila da manhã (desde o PR 655) | 17 PRs juntados (654 a 639); 660 em conserto, 662 em revisão, A6 e A7 em construção; chave do Mercado Pago espera decisão | `diario/2026-12-27-totem-fila-da-manha.md` |
 | 24/12/2026 | Clube fechado (troca e cortesia só na loja), E29 começou, pessoas de teste | PR 398 pronto e em revisão; E29 parte 1 em construção; pessoas de teste criadas | `diario/2026-12-24-clube-troca-na-loja.md` |
