@@ -114,11 +114,16 @@ computador dele.
   privado (decisão 0009): a barreira é a trava do repositório e o CI. Rever antes da E23.
 - O ensaio exercita o papel `erp_app` no login e no primeiro acesso; a suíte de testes roda
   como superusuário. Um `DELETE` novo no domínio passaria no CI e só falharia na
-  homologação (a volta automática segura). ~~Pendente: rodar a matriz da API com um papel
-  igual ao `erp_app`.~~ Feito em 29/12/2026: `apps/gestao/testes/matriz-api.teste.ts` chama
-  todas as rotas, de todos os cargos, numa conexão no papel `erp_app` com as permissões da
-  implantação (`bancoDoPapel`, `PERMISSOES_DAS_TABELAS`); um teste confere que é esse papel e
-  que ele não apaga a auditoria. Nenhuma rota dependia de ser superusuário.
+  homologação (a volta automática segura). Desde 29/12/2026 `apps/gestao/testes/matriz-api.teste.ts`
+  chama todas as rotas, de todos os cargos, numa conexão no papel `erp_app` com as permissões da
+  implantação (`bancoDoPapel`, `PERMISSOES_DAS_TABELAS`); um teste confere que é esse papel e que
+  ele não apaga a auditoria. Isso cobre de verdade o login, a sessão e o segundo fator, a
+  gravação na auditoria, as leituras e o que cada rota faz antes de validar o corpo. **Não cobre
+  as gravações**: a matriz chama as rotas de escrita com corpo vazio ou alvo inexistente, e elas
+  param na validação antes do SQL (o revisor pôs um `DELETE` sem permissão dentro de uma rota
+  de gravação e a matriz passou 30 de 30). **Pendente (aberta):** uma gravação nova sem
+  permissão ainda passa no CI e só falha na homologação. Próximo passo sugerido: rodar no papel
+  `erp_app` os testes da API que gravam de verdade (com corpo válido e alvo existente).
 
 ## SSH só por chave (15/11/2026)
 O responsável cadastrou a chave dele no painel e entrou com ela. Desde então o atualizador

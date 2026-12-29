@@ -549,8 +549,12 @@ beforeAll(async () => {
   db = criarBanco(urlDoBancoDeTeste(), 5);
   await semear(db);
   // As rotas rodam no papel da gestão (`erp_app`), com as MESMAS permissões que a implantação aplica
-  // (PERMISSOES_DAS_TABELAS), e não como superusuário (decisão 0014, "Limites conhecidos"): um DELETE ou UPDATE novo numa
-  // tabela que o aplicativo não pode mexer falha aqui, no CI, e não só na homologação. `db` (o dono) só prepara e confere.
+  // (PERMISSOES_DAS_TABELAS), e não como superusuário (decisão 0014, "Limites conhecidos"). Isso cobre o que a matriz
+  // executa de verdade: o login, a sessão e o segundo fator, a gravação na auditoria, as leituras e o que cada rota faz
+  // ANTES de validar o corpo. NÃO cobre as gravações: as rotas de escrita são chamadas com corpo vazio ou alvo inexistente
+  // e param na validação antes do SQL (o revisor pôs um DELETE sem permissão dentro de uma rota de gravação e a matriz
+  // continuou verde). Gravação nova sem permissão ainda só aparece na homologação; pendência aberta na 0014.
+  // `db` (o dono) só prepara e confere.
   app = await bancoDoPapel(db, "erp_app");
   r.usarBanco(() => app);
 });

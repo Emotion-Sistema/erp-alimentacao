@@ -261,7 +261,9 @@ test("contador com outro cargo (revisão do PR 343): o cargo de contador não va
   expect(await dar.json()).toMatchObject({ erro: "sem_permissao", mensagem: expect.stringContaining("o cargo de contador não fica junto com outro cargo") });
   expect(consultar(`SELECT string_agg(perfil_codigo, ',') FROM usuario_perfil WHERE usuario_id = ${id} AND removido_em IS NULL`)).toBe("atendente");
   // O dado antigo (de antes da regra), direto no banco: a regra estrita do desconto continua valendo para ele. Desde a 0176
-  // o banco também recusa; a trava sai e volta no mesmo comando (uma transação só: ninguém de fora a vê desligada).
+  // o banco também recusa; a trava sai e volta no mesmo comando (uma transação só: ninguém de fora a vê desligada). É o
+  // mesmo que `cargoDeDadoAntigo` (packages/dominio/testes/apoio.ts) faz, repetido aqui porque o teste de tela fala com o
+  // banco pelo psql (`sql` das ajudas), sem a conexão `Banco` que o helper recebe.
   sql(`ALTER TABLE usuario_perfil DISABLE TRIGGER usuario_perfil_contador_sozinho;
        INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) SELECT ${id}, 'contador', unidade_id, criado_por FROM usuario_perfil WHERE usuario_id = ${id};
        ALTER TABLE usuario_perfil ENABLE TRIGGER usuario_perfil_contador_sozinho`);

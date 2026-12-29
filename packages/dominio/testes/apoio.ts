@@ -286,6 +286,10 @@ export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app"): 
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
     END $$`.execute(db);
   await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+  // Sem tabela temporária, como na implantação: o papeis.ts tira tudo do PUBLIC no banco (`REVOKE ALL ON DATABASE ... FROM
+  // PUBLIC`, fica só o CONNECT de cada papel). O PostgreSQL dá TEMP ao PUBLIC em todo banco novo; sem isto o papel do
+  // teste poderia criar uma temporária que o de verdade não pode (o mesmo que permissoesDaLoja faz para a loja).
+  await sql`DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, erp_app, erp_worker', current_database()); END $$`.execute(db);
   const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
   return criarBanco(u.href, 4);
