@@ -1,6 +1,8 @@
 # Plano da E31: pacote contábil
 
 - Data: 29/12/2026. Situação: **proposta; nada é construído antes do "ok" do responsável.**
+- 29/12/2026: o responsável respondeu as perguntas 1 a 3 dele (seção "Respostas do responsável (29/12)", antes da seção 4).
+  As hipóteses afetadas estão marcadas **"ajustada pela resposta"**.
 - Pedido: `docs/03-roteiro-de-fases.md` (E31: "PDF, planilhas e XML por mês, com versão e controle de envio"; pronto quando
   "os totais batem com a origem"). Requisito: RC-15, seção "Pacote para a contabilidade" e critérios 3, 4 e 5; RC-06,
   "Evolução", item 2 (área do contador).
@@ -33,10 +35,12 @@
    lista do que mudou.
 6. **Controle da entrega:** fica registrado quando foi gerado, quando foi enviado e quando o contador confirmou.
 7. **Aviso** aos sócios e ao financeiro quando um mês já enviado muda depois (por exemplo, um estorno lançado atrasado).
-8. **Área do contador:** ele entra com o login dele, baixa o pacote, confirma o recebimento e devolve guias e protocolos,
-   que ficam anexados ao mês.
+8. ~~Área do contador~~ **(fora do escopo da E31 por ora, resposta do responsável):** o contador recebe o pacote por
+   fora, sem login no sistema; a área dele fica para depois.
 
 **Fica de fora da E31:**
+- **Área do contador com login** (PR 7) e o anexo de guias pelo contador (parte do PR 8): o contador recebe o pacote por
+  fora (resposta do responsável, 29/12). Fica para depois, se um dia for pedido.
 - Exportar no formato do programa do escritório contábil (pendência 43: só depois de o contador dizer qual é).
 - Calcular imposto ou classificar operação (RC-15 e RC-06: é do contador).
 - Mandar o pacote por e-mail pelo sistema (o sistema não tem serviço de e-mail; contratar um é "confirmação específica").
@@ -52,8 +56,8 @@
 | 4 | `feat/e31-pacote-pdf` | O PDF de apresentação (capa, índice, um resumo de página por seção, "Pendências e observações"), com `pdf-lib`, sem data escondida que mude o arquivo; a mesma fotografia gera o mesmo PDF | Não |
 | 5 | `feat/e31-pacote-zip` | O ZIP com PDF, planilhas e XML em subpastas; download só com permissão, conferida antes de montar; teto de tamanho; biblioteca de ZIP nova registrada na decisão das bibliotecas | **Sim** (permissão, arquivo servido) |
 | 6 | `feat/e31-pacote-tela` | A tela "Pacote contábil" no visual Balcão (skill `tela-da-gestao`): meses, versões, "o que mudou", gerar, baixar, marcar "Enviado" (com data e por onde); o aviso "o mês mudou depois do envio" (worker) | Não, salvo ação nova |
-| 7 | `feat/e31-area-do-contador` | O contador vê só os pacotes enviados a ele, baixa, confirma o recebimento; tudo registrado | **Sim** (permissão, acesso de fora) |
-| 8 | `feat/e31-guias-do-mes` | O contador (e o financeiro) anexa guia e protocolo ao mês, em PDF conferido pelos bytes; situações separadas: guia recebida, guia paga, declaração entregue (regra do RC-15) | **Sim** (migração, envio de arquivo, permissão) |
+| 7 | ~~`feat/e31-area-do-contador`~~ | **Fora do escopo por ora (resposta do responsável, 29/12):** o contador recebe o pacote por fora, sem login. Fica para depois | — |
+| 8 | `feat/e31-guias-do-mes` | O administrador (e o financeiro e os sócios) anexa a guia e o protocolo que o contador manda por fora, em PDF conferido pelos bytes; situações separadas: guia recebida, guia paga, declaração entregue (regra do RC-15) | **Sim** (migração, envio de arquivo, permissão) |
 
 Cada PR segue a skill `checklist-pr`; os de migração, a `migracao-segura`; os de permissão, a `matriz-de-permissoes`.
 Números de migração e de decisão são reservados na hora de construir.
@@ -61,7 +65,8 @@ Números de migração e de decisão são reservados na hora de construir.
 ### 🤖 Plano de modelos (para o "ok")
 - PR 1 e PR 2 (banco, somas, idempotência): **Opus 5.6** (decisão 0074), com o `revisor` em Opus 5.6.
 - PR 3, 4 e 6 (planilhas, PDF, tela): **Opus 5.5**.
-- PR 5, 7 e 8 (arquivo servido, acesso do contador, anexos): **Opus 5.6** na regra de permissão; telas em 5.5; `revisor`.
+- PR 5 e 8 (arquivo servido, anexos): **Opus 5.6** na regra de permissão; telas em 5.5; `revisor`. (O PR 7, área do
+  contador, saiu do escopo pela resposta de 29/12.)
 
 ## 3. Hipóteses (cada uma com a recomendação)
 - **H1 Uma "fotografia" por versão, e não só o arquivo.** Cada versão guarda os números de cada seção (os dados, não o
@@ -72,14 +77,15 @@ Números de migração e de decisão são reservados na hora de construir.
   igual, devolve a mesma versão (mesmo número, nada novo gravado); diferente, cria a próxima. **Recomendo:** assim.
 - **H3 Competência = mês do calendário no fuso da loja**, do dia 1 às 23h59 do último dia, pela data da venda (do Pago),
   da nota, do fechamento e do lançamento. **Recomendo:** assim, até o contador dizer outra regra (pergunta C1).
-- **H4 Quem faz o quê:** ver os pacotes: `contabil.ver` (como hoje). Gerar e marcar "Enviado": ação nova
-  `contabil.gerar` para os sócios, o administrador, o financeiro e o programador. Confirmar o recebimento: ação nova
-  `contabil.receber`, só do cargo `contador` (e do programador). Anexar guia ou protocolo ao mês: ação nova
-  `contabil.anexar`, para o contador, o financeiro, os sócios, o administrador e o programador (a guia às vezes chega ao
-  financeiro por fora). **Recomendo:** assim.
-- **H5 Primeira versão sem e-mail:** o financeiro baixa o ZIP e manda ao contador do jeito de hoje (e-mail ou WhatsApp) e
-  toca "Enviado"; se o contador usar a área dele (PR 7), o sistema registra sozinho quando ele baixou e confirmou.
-  **Recomendo:** assim; e-mail pelo sistema só se o responsável quiser contratar um serviço depois.
+- **H4 Quem faz o quê: (ajustada pela resposta)** quem gera e manda o pacote é o **administrador**. Ver os pacotes:
+  `contabil.ver` (como hoje). Gerar e marcar "Enviado": ação nova `contabil.gerar` para o administrador (e os sócios, o
+  financeiro e o programador, que já têm o financeiro). A ação `contabil.receber` (confirmação pelo contador) sai, junto
+  com a área do contador. Anexar guia ou protocolo ao mês: ação nova `contabil.anexar`, para o administrador, o
+  financeiro, os sócios e o programador (a guia chega por fora). **Recomendo:** assim.
+- **H5 Primeira versão sem e-mail: (ajustada pela resposta)** o **administrador** baixa o ZIP e manda ao contador por
+  fora (e-mail ou WhatsApp) e toca "Enviado"; o contador não entra no sistema. A confirmação de recebimento, se houver, é
+  marcada pelo administrador. **Recomendo:** assim; e-mail pelo sistema só se o responsável quiser contratar um serviço
+  depois.
 - **H6 Planilha em XLSX** (abre no Excel brasileiro com número de verdade), com uma cópia CSV de cada uma no ZIP para o
   programa do escritório. **Recomendo:** XLSX + CSV, até o contador dizer o formato (pergunta C2).
 - **H7 Estoque no último dia do mês:** o sistema tira uma "foto" automática do estoque (quantidade e valor pelo custo
@@ -92,11 +98,15 @@ Números de migração e de decisão são reservados na hora de construir.
 - **H9 Notas de simulação nunca vão ao pacote de verdade:** na homologação o pacote mostra o selo "SIMULAÇÃO, SEM VALOR
   FISCAL" na capa e em cada planilha. **Recomendo:** assim.
 - **H10 Sorveteria 60 Sabores:** entra só como "linha própria" no faturamento e nas observações (decisão 0046), sem notas
-  (são do sistema da franquia). **Recomendo:** assim até a resposta da L1 (CNPJ próprio ou não).
+  (são do sistema da franquia). **Recomendo:** assim até a resposta da L1 (CNPJ próprio ou não). A razão social da casa
+  cita "SORVETERIA" (resposta do responsável): a L1 vai ao contador com esse dado.
 - **H11 Dados da empresa na capa** (razão social e CNPJ): campos novos em Configurações, preenchidos pelos sócios. Sem
   eles o pacote não é gerado (melhor do que capa errada). **Recomendo:** assim, se a E30 ainda não os tiver criado.
-- **H12 O contador entra de fora da loja:** com login próprio, segundo fator e o computador dele liberado pelo QR de um
-  sócio (decisão 0075), uma vez. **Recomendo:** assim; se ficar complicado para ele, o PR 7 e o PR 8 esperam e vale a H5.
+  **(ajustada pela resposta)** Os dados já são conhecidos: **CAFETERIA GRILL HAMBURGUERIA E SORVETERIA STATION LTDA**, CNPJ
+  **66.776.259/0001-37** (gravados em `cerebro/empresa/perfil.md`). Os testes continuam com dados fictícios.
+- **H12 O contador entra de fora da loja: (ajustada pela resposta: fora do escopo por ora)** o contador recebe o pacote por
+  fora, sem login no sistema; vale a H5. Login próprio, segundo fator e computador liberado pelo QR (decisão 0075) ficam
+  para depois, se um dia for pedido.
 - **H13 Nada se apaga:** versão errada não some; fica marcada "substituída pela versão N", com o motivo.
 
 ## 4. Perguntas
@@ -107,12 +117,26 @@ Números de migração e de decisão são reservados na hora de construir.
    descontos e taxas à parte?
 3. (K2) As compras com nota (XML) e as com cupom comum (sem XML) vão juntas, separadas, ou só as com nota?
 4. Os XML das notas canceladas e rejeitadas também vão? E o XML do evento de cancelamento?
-5. Ele prefere baixar pela área dele no sistema (com login) ou receber o arquivo por e-mail ou WhatsApp?
+5. ~~Ele prefere baixar pela área dele no sistema (com login) ou receber o arquivo por e-mail ou WhatsApp?~~ Respondida
+   pelo responsável: recebe por fora, sem login. Fica só: por e-mail ou por WhatsApp?
 6. Que guias e protocolos ele devolve todo mês, e quais situações quer acompanhar (recebida, paga, entregue)?
 7. (K3) Por quanto tempo os pacotes e os XML precisam ficar guardados?
-8. (L1) A sorveteria tem CNPJ próprio? Se sim, vai num pacote à parte ou fica fora?
+8. (L1) A sorveteria tem CNPJ próprio? Se sim, vai num pacote à parte ou fica fora? **Dado novo (29/12):** a razão social
+   da casa é "CAFETERIA GRILL HAMBURGUERIA E SORVETERIA STATION LTDA" e cita "SORVETERIA". A sorveteria 60 Sabores
+   (franquia, RC-11) está no mesmo CNPJ ou tem CNPJ próprio? A resposta do contador responde a L1.
 
-**Para o responsável:**
+## Respostas do responsável (29/12)
+- **Quem gera e manda o pacote:** o **ADMINISTRADOR**. H4 e H5 ajustadas.
+- **Contador com login ou por fora:** o contador recebe o pacote **POR FORA**, sem login no sistema. A área do contador
+  (PR 7, H12) sai do escopo e fica para depois.
+- **Razão social e CNPJ da capa:** **CAFETERIA GRILL HAMBURGUERIA E SORVETERIA STATION LTDA**, CNPJ **66.776.259/0001-37**
+  (dados públicos da empresa, gravados em `cerebro/empresa/perfil.md`). H11 ajustada. O nome do escritório de
+  contabilidade não veio.
+- **Pergunta nova para o contador:** a razão social cita "SORVETERIA". A sorveteria 60 Sabores (franquia, RC-11) está no
+  mesmo CNPJ ou tem CNPJ próprio? Responde a L1 (pergunta 8 acima e `docs/contador/pendencias-consolidadas.md`).
+- Segue aberta: a pergunta 4 (quem recebe o aviso "o mês mudou depois do envio") e o nome do escritório de contabilidade.
+
+**Para o responsável:** (1 a 3 respondidas em 29/12; ver acima)
 1. Quem gera e manda o pacote todo mês: o financeiro, um dos sócios, ou tanto faz (H4)?
 2. O contador vai entrar no sistema com login dele (H12), ou o pacote vai por fora (H5)?
 3. Razão social e CNPJ que vão na capa (H11), e o nome do escritório de contabilidade.

@@ -298,6 +298,9 @@ Nada em aberto além do que já está em B (as perguntas do Clube foram respondi
 **L1. A sorveteria tem CNPJ próprio ou é o mesmo da casa?**
 - Por que importa: muda o fiscal e a soma do financeiro.
 - Hoje: hipótese "CNPJ e caixa separados"; o sorvete fica no sistema da franquia.
+- Dado novo (29/12/2026, responsável): a razão social da casa é "CAFETERIA GRILL HAMBURGUERIA E SORVETERIA STATION LTDA"
+  (CNPJ 66.776.259/0001-37) e cita "SORVETERIA". A sorveteria 60 Sabores (franquia, RC-11) está no mesmo CNPJ ou tem CNPJ
+  próprio?
 - Fonte: `docs/04-pendencias.md`, nº 33; RC-11; página, "Mensagem da nota fiscal" (dono, item 3); 0048 "O que falta"
   (dono).
 
