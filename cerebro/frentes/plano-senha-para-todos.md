@@ -12,6 +12,8 @@ Aprovado pelo responsável em 26/12/2026 (S1 a S6). Plano do planejador sobre a 
 0. Documentos (este plano e a ideia 28).
 1. Senha no balcão (banco; concorrência; revisor; migração): gatilho adiado quando a rodada vira 'enviada', só `canal='loja'`, `tipo IN ('balcao','retirada')`, sem `loja_pedido`, criado depois da migração; último gatilho adiado. Depois do PR 600.
 2. Senha visível no balcão (telas da gestão: NovoPedido, MeusPedidos, caixa, Histórico).
+   **Construído em 29/12/2026** (branch `feat/g8-senha-nas-telas`, sem migração): coluna Senha em Meus pedidos e no Receber do
+   caixa (na mesma consulta da lista), e "Senha 047" junto do botão "Imprimir senha" no Novo pedido. O Histórico já mostrava.
 3. Nome na TV só por escolha (S3; LGPD; revisor; migração): `pedido.nome_na_tv` padrão falso, gravado só ao nascer.
 4. Porta da TV (T4 real 1; permissão; revisor; migração): pareamento da TV, função estreita `painel_fila`, rota com limite.
    **Construído em 26/12/2026** (branch `feat/porta-da-tv`, migração **0157**, decisão **0077**; aguarda o revisor). Tabelas e

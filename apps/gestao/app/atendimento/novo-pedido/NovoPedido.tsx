@@ -32,7 +32,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
-import { tituloDoPedido, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type PrevisaoNaTela, type RecusaPorFalta } from "@erp/dominio/pedidos";
+import { tituloDoPedido, type ClienteNaMesa, type ComandaDaGestao, type ItemDaComanda, type PrevisaoNaTela, type RecusaPorFalta } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo, Marcador } from "../../Campo";
@@ -100,7 +100,7 @@ export function NovoPedido({
   }, []);
   /** A comanda anterior da mesa fechou com a tela aberta e a tela voltou à mesa (aviso até o próximo toque). */
   const [anteriorFechada, setAnteriorFechada] = useState(false);
-  const [comanda, setComanda] = useState<ComandaDoPedido | null>(null);
+  const [comanda, setComanda] = useState<ComandaDaGestao | null>(null);
   const [carregandoComanda, setCarregandoComanda] = useState(pedidoInicial !== null || mesa !== null);
   /** A primeira leitura da comanda (ou do pedido da mesa) falhou: sem ela, um toque lançaria uma linha repetida. */
   const [erroDaComanda, setErroDaComanda] = useState("");
@@ -237,7 +237,7 @@ export function NovoPedido({
   const recarregar = useCallback(
     async (id: number) => {
       const vale = novaLeitura();
-      const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
+      const r = await chamar<ComandaDaGestao>(`/api/pedidos/comanda?id=${id}`);
       // Resposta de um pedido que já não é o da tela (a tela voltou à mesa, ou abriu outro): não vale mais.
       if (id !== pedidoAtual.current) return;
       // Lançar o primeiro item faz duas leituras juntas: a mais antiga (a comanda ainda vazia) pode chegar por último.
@@ -322,8 +322,11 @@ export function NovoPedido({
   const titulo = comanda ? tituloDoPedido(comanda) : mesa ? mesa.nome : "Novo pedido";
   const contas = comanda?.contas ?? { itens: 0, servico: 0, total: 0, quantidade: 0 };
   const precisaDoTipo = !mesa && pedidoId === null;
-  /** Balcão ou retirada já na cozinha: a senha nasceu no 1º envio e pode ir para o papel (PR 9 do plano da senha). */
-  const temSenha = !!comanda && comanda.tipo !== "mesa" && comanda.rodadas.some((r) => r.estado === "enviada");
+  /**
+   * Balcão ou retirada já na cozinha: a senha nasceu no 1º envio (0155). Ela vem do servidor, na leitura da comanda, e aparece
+   * junto do botão do papel (PRs 2 e 9 do plano da senha). Mesa não tem senha.
+   */
+  const senha = comanda && comanda.tipo !== "mesa" ? comanda.senha : null;
 
   /** Garante o pedido (cria no primeiro item). */
   async function garantirPedido(): Promise<number | null> {
@@ -832,10 +835,15 @@ export function NovoPedido({
               {enviado.liberacao ? ` Liberado sem saldo por ${enviado.liberacao.nome}: a contagem foi pedida.` : ""}
             </p>
           )}
-          {temSenha && pedidoId !== null && (
-            <Botao variante="secundario" className="np-imprimir-senha" data-testid="imprimir-senha" onClick={() => abrirPapelDaSenha(pedidoId)}>
-              Imprimir senha
-            </Botao>
+          {senha && pedidoId !== null && (
+            <p className="np-senha" data-testid="senha-do-pedido">
+              <span>
+                Senha <b>{senha}</b>
+              </span>
+              <Botao variante="secundario" data-testid="imprimir-senha" onClick={() => abrirPapelDaSenha(pedidoId)}>
+                Imprimir senha
+              </Botao>
+            </p>
           )}
           {liberar && (
             <form

@@ -89,6 +89,12 @@ export type ComandaDoPedido = {
   seEnviarAgora: PrevisaoNaTela | null;
 };
 
+/**
+ * A comanda como a gestão a lê (`verPedido`): a mesma, com a senha do dia ("047"; plano da senha para todos, PR 2). Nula sem
+ * senha (mesa, ou ainda não enviado). A página da mesa (RC-20) usa a `ComandaDoPedido`, sem a senha.
+ */
+export type ComandaDaGestao = ComandaDoPedido & { senha: string | null };
+
 /** Um celular na comanda da mesa (RC-20). */
 export type ClienteNaMesa = {
   sessaoId: number;
@@ -122,6 +128,8 @@ export type PedidoAbertoDaLista = {
   esperando: number;
   /** Total do que já foi enviado (preço aplicado, sem serviço). */
   enviadoCentavos: number;
+  /** A senha do dia ("047"; plano da senha para todos, PR 2): o balcão e a retirada no 1º envio, o totem no pagamento. Nula na mesa. */
+  senha: string | null;
 };
 
 /** Situação de cada mesa com comanda aberta (para o mapa). */

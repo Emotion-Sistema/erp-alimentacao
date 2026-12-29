@@ -237,6 +237,8 @@ export type ContaNoPainel = {
   abertoEm: string;
   /** Desde quando espera o pagamento (entregue ou conta pedida); nulo se ainda em atendimento. */
   esperandoDesde: string | null;
+  /** A senha do dia do balcão ou da retirada ("047"; plano da senha para todos, PR 2). Nula na mesa. */
+  senha: string | null;
 };
 
 // ---------------------------------------------------------------- dividir a conta (parte 3; RC-20 §5b)
