@@ -13,8 +13,10 @@
  * tipo e a chave, não. Nada se apaga: só se desativa. As que o sistema vai usar sozinho (juros, taxas de cartão, aporte...)
  * são "fixas" e não se desativam. O banco confere as mesmas regras (gatilho da 0185), sob a mesma trava.
  *
- * Permissões (sem ação nova, H26): ver com `financeiro.ver`; cadastrar, mudar e lançar o saldo inicial com
- * `financeiro.gerenciar` (sócios, administrador, financeiro e programador). Gerente que não é sócio, caixa, supervisor e
+ * Permissões: ver com `financeiro.ver`. Cadastrar e mudar as contas e lançar o saldo inicial com `financeiro.contas_gerenciar`
+ * (D1 da 0079, decidida pelo responsável em 29/12/2026: "Administrador e sócios"; o programador também, decisão 0011; o
+ * cargo Financeiro não). O plano de contas segue com `financeiro.gerenciar` (H1 do plano: "editável pelos sócios e pelo
+ * financeiro"), com o financeiro e o programador. Gerente que não é sócio, caixa, supervisor e
  * contador: recusados (RC-12, decisão 0041).
  */
 import { z } from "zod";
@@ -77,7 +79,7 @@ function traduzir(e: unknown, repetidos: Readonly<Record<string, string>>): neve
   throw e;
 }
 
-async function daUnidade(db: Banco, ator: Ator | null, acao: "financeiro.ver" | "financeiro.gerenciar", alvo: string) {
+async function daUnidade(db: Banco, ator: Ator | null, acao: "financeiro.ver" | "financeiro.contas_gerenciar", alvo: string) {
   const quem = await exigir(db, ator, acao, { tipo: alvo });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   return { ...quem, unidadeId: quem.unidadeId };
@@ -139,7 +141,7 @@ async function contasDaLoja(db: Banco, unidadeId: number): Promise<ContaFinancei
 /** As contas da loja, com o saldo inicial que vale e os anteriores. */
 export async function listarContasFinanceiras(db: Banco, ator: Ator | null): Promise<ContasFinanceiras> {
   const quem = await daUnidade(db, ator, "financeiro.ver", "fin_conta");
-  return { contas: await contasDaLoja(db, quem.unidadeId), podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar") };
+  return { contas: await contasDaLoja(db, quem.unidadeId), podeMudar: pode(quem.cargoAtivo, "financeiro.contas_gerenciar") };
 }
 
 const esquemaConta = z
@@ -173,7 +175,7 @@ function conferirCampos(tipo: TipoDeConta, c: CamposDaConta) {
  * diferente, nada gravado. Desativar não apaga: a conta e o histórico continuam.
  */
 export async function salvarContaFinanceira(db: Banco, ator: Ator | null, dados: unknown): Promise<ContasFinanceiras> {
-  const quem = await daUnidade(db, ator, "financeiro.gerenciar", "fin_conta");
+  const quem = await daUnidade(db, ator, "financeiro.contas_gerenciar", "fin_conta");
   const d = validar(esquemaConta, dados);
   try {
     await db.transaction().execute(async (trx) => {
@@ -189,7 +191,7 @@ export async function salvarContaFinanceira(db: Banco, ator: Ator | null, dados:
             VALUES (${quem.unidadeId}, ${d.tipo}, ${campos.nome}, ${campos.instituicao}, ${campos.diaFechamento}, ${campos.diaVencimento}, ${quem.usuarioId}, ${quem.usuarioId})
             RETURNING id`.execute(trx)
         ).rows[0]!;
-        await auditar(trx, { usuarioId: quem.usuarioId, acao: "financeiro.gerenciar", resultado: "permitido", alvoTipo: "fin_conta", alvoId: nova.id, detalhes: { operacao: "criar_conta", tipo: d.tipo, ...campos }, ip: quem.ip });
+        await auditar(trx, { usuarioId: quem.usuarioId, acao: "financeiro.contas_gerenciar", resultado: "permitido", alvoTipo: "fin_conta", alvoId: nova.id, detalhes: { operacao: "criar_conta", tipo: d.tipo, ...campos }, ip: quem.ip });
         return;
       }
       if (d.tipo !== undefined) throw new ErroDeRegra("dados_invalidos", "O tipo da conta não muda: cadastre outra conta.");
@@ -216,7 +218,7 @@ export async function salvarContaFinanceira(db: Banco, ator: Ator | null, dados:
         WHERE id = ${d.id}`.execute(trx);
       await auditar(trx, {
         usuarioId: quem.usuarioId,
-        acao: "financeiro.gerenciar",
+        acao: "financeiro.contas_gerenciar",
         resultado: "permitido",
         alvoTipo: "fin_conta",
         alvoId: d.id,
@@ -250,7 +252,7 @@ const esquemaSaldo = z
  * grava outra linha. O banco também recusa o dia que ainda não chegou e a conta desativada.
  */
 export async function lancarSaldoInicial(db: Banco, ator: Ator | null, dados: unknown): Promise<ContasFinanceiras> {
-  const quem = await daUnidade(db, ator, "financeiro.gerenciar", "fin_conta_saldo_inicial");
+  const quem = await daUnidade(db, ator, "financeiro.contas_gerenciar", "fin_conta_saldo_inicial");
   const d = validar(esquemaSaldo, dados);
   if (d.data < L.dataMinima) throw new ErroDeRegra("dados_invalidos", "Data antiga demais.");
   try {
@@ -278,7 +280,7 @@ export async function lancarSaldoInicial(db: Banco, ator: Ator | null, dados: un
       ).rows[0]!;
       await auditar(trx, {
         usuarioId: quem.usuarioId,
-        acao: "financeiro.gerenciar",
+        acao: "financeiro.contas_gerenciar",
         resultado: "permitido",
         alvoTipo: "fin_conta_saldo_inicial",
         alvoId: novo.id,

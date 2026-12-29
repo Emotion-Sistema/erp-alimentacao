@@ -2,8 +2,10 @@
  * Base do financeiro completo (E30 PR 1; RC-15; decisão 0079; migração 0185), contra PostgreSQL real: as contas onde o
  * dinheiro fica (banco, cartão de crédito da empresa e cofre), o saldo inicial lançado à mão (vale o último, nada se apaga,
  * o mesmo envio duas vezes grava uma vez só, também ao mesmo tempo) e o plano de contas em dois níveis (só se desativa; a
- * fixa não se desativa; o banco confere as mesmas regras). Permissões: ver com financeiro.ver, mudar com
- * financeiro.gerenciar; gerente (não sócio), caixa, supervisor, atendente e contador recusados, com a recusa na auditoria.
+ * fixa não se desativa; o banco confere as mesmas regras). Permissões: ver com financeiro.ver; cadastrar e mudar as contas e
+ * lançar o saldo inicial com financeiro.contas_gerenciar (D1: sócios, administrador e programador; o cargo Financeiro não);
+ * mudar o plano de contas com financeiro.gerenciar. Gerente (não sócio), caixa, supervisor, atendente e contador recusados,
+ * com a recusa na auditoria.
  * Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
@@ -85,8 +87,8 @@ describe("permissões (RC-12, decisão 0041): caixa e gerente que não é sócio
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_categoria WHERE nome LIKE ${`Intrusa ${sufixo}%`}`.execute(db)).rows[0]!.n).toBe(0);
   });
 
-  it("os sócios, o administrador, o financeiro e o programador veem e cadastram", async () => {
-    for (const a of [socio, investidor, adm, financeiro, programador]) {
+  it("os sócios, o administrador e o programador veem e cadastram as contas", async () => {
+    for (const a of [socio, investidor, adm, programador]) {
       const nome = nomeNovo("Conta de");
       const c = await novaConta(a, { tipo: "banco", nome, instituicao: "Banco fictício" });
       expect(c.ativa).toBe(true);
@@ -96,6 +98,21 @@ describe("permissões (RC-12, decisão 0041): caixa e gerente que não é sócio
       const plano = await verPlanoDeContas(db, a);
       expect(plano.podeMudar).toBe(true);
     }
+  });
+
+  it("D1 (responsável, 29/12/2026: \"Administrador e sócios\"): o cargo Financeiro vê as contas e mexe no plano, mas não cadastra conta nem lança saldo inicial", async () => {
+    const c = await novaConta(socio, { tipo: "banco", nome: nomeNovo("Só dos sócios"), instituicao: "Banco fictício" });
+    const lista = await listarContasFinanceiras(db, financeiro);
+    expect(lista.podeMudar).toBe(false);
+    expect(lista.contas.some((x) => x.id === c.id)).toBe(true);
+    const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${financeiro.usuarioId} AND resultado = 'recusado' AND acao = 'financeiro.contas_gerenciar'`.execute(db)).rows[0]!.n;
+    expect((await erroDe(salvarContaFinanceira(db, financeiro, { tipo: "banco", nome: nomeNovo("Do financeiro") }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(salvarContaFinanceira(db, financeiro, { id: c.id, nome: nomeNovo("Mudada pelo financeiro") }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(lancarSaldoInicial(db, financeiro, { contaId: c.id, data: hoje, valorCentavos: 1, motivo: "Do financeiro" }))).codigo).toBe("sem_permissao");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${financeiro.usuarioId} AND resultado = 'recusado' AND acao = 'financeiro.contas_gerenciar'`.execute(db)).rows[0]!.n).toBe(antes + 3);
+    expect(await saldosNoBanco(c.id)).toBe(0);
+    // O plano de contas continua com o financeiro (H1 do plano: "editável pelos sócios e pelo financeiro").
+    expect((await verPlanoDeContas(db, financeiro)).podeMudar).toBe(true);
   });
 });
 
@@ -123,7 +140,7 @@ describe("contas onde o dinheiro fica", () => {
     expect((await erroDe(salvarContaFinanceira(db, socio, { tipo: "banco", nome: nomeNovo("Extra"), saldo: 10 }))).codigo).toBe("dados_invalidos");
     const nome = nomeNovo("Unicred fictícia");
     await novaConta(socio, { tipo: "banco", nome });
-    const repetida = await erroDe(salvarContaFinanceira(db, financeiro, { tipo: "banco", nome: `  ${nome.toUpperCase()} ` }));
+    const repetida = await erroDe(salvarContaFinanceira(db, adm, { tipo: "banco", nome: `  ${nome.toUpperCase()} ` }));
     expect(repetida.codigo).toBe("conflito");
     expect(repetida.message).toContain("Já existe uma conta com esse nome");
   });
@@ -131,18 +148,18 @@ describe("contas onde o dinheiro fica", () => {
   it("mudar só o que veio, com o antes e o depois na auditoria; desativar não apaga; o banco recusa apagar", async () => {
     const c = await novaConta(socio, { tipo: "cartao_credito", nome: nomeNovo("Cartão a mudar"), instituicao: "Banco A" });
     const novoNome = nomeNovo("Cartão mudado");
-    const depois = contaPorNome((await salvarContaFinanceira(db, financeiro, { id: c.id, nome: novoNome, diaVencimento: 20 })).contas, novoNome);
+    const depois = contaPorNome((await salvarContaFinanceira(db, adm, { id: c.id, nome: novoNome, diaVencimento: 20 })).contas, novoNome);
     expect([depois.instituicao, depois.diaFechamento, depois.diaVencimento, depois.ativa]).toEqual(["Banco A", null, 20, true]);
     const aud = (
       await sql<{ usuario_id: number; detalhes: { operacao: string; antes: Record<string, unknown>; depois: Record<string, unknown> } }>`
         SELECT usuario_id, detalhes FROM auditoria WHERE alvo_tipo = 'fin_conta' AND alvo_id = ${String(c.id)} AND resultado = 'permitido' ORDER BY id`.execute(db)
     ).rows;
     expect(aud.map((l) => l.detalhes.operacao)).toEqual(["criar_conta", "mudar_conta"]);
-    expect(aud[1]!.usuario_id).toBe(financeiro.usuarioId);
+    expect(aud[1]!.usuario_id).toBe(adm.usuarioId);
     expect(aud[1]!.detalhes.antes).toEqual({ nome: c.nome, diaVencimento: null });
     expect(aud[1]!.detalhes.depois).toEqual({ nome: novoNome, diaVencimento: 20 });
     // Nada diferente, nada gravado.
-    await salvarContaFinanceira(db, financeiro, { id: c.id, nome: novoNome });
+    await salvarContaFinanceira(db, adm, { id: c.id, nome: novoNome });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE alvo_tipo = 'fin_conta' AND alvo_id = ${String(c.id)} AND resultado = 'permitido'`.execute(db)).rows[0]!.n).toBe(2);
     // null limpa; desativar não apaga.
     const desativada = contaPorNome((await salvarContaFinanceira(db, socio, { id: c.id, instituicao: null, ativa: false })).contas, novoNome);
@@ -178,7 +195,7 @@ describe("saldo inicial (resposta R7: manual)", () => {
     await db.connection().execute(async (segura) => {
       await sql`BEGIN`.execute(segura);
       await sql`SELECT id FROM fin_conta WHERE id = ${c.id} FOR UPDATE`.execute(segura);
-      const envios = [lancarSaldoInicial(db, socio, envio), lancarSaldoInicial(db, financeiro, envio), lancarSaldoInicial(db, adm, envio)];
+      const envios = [lancarSaldoInicial(db, socio, envio), lancarSaldoInicial(db, programador, envio), lancarSaldoInicial(db, adm, envio)];
       for (let i = 0; i < 200; i++) {
         // A visão da atividade é tirada uma vez por transação: limpa antes de cada olhada.
         await sql`SELECT pg_stat_clear_snapshot()`.execute(segura);

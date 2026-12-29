@@ -1,6 +1,8 @@
 /**
  * Rotas da base do financeiro completo (E30 PR 1, decisão 0079): as contas onde o dinheiro fica, o saldo inicial e o plano de
- * contas. Ver com `financeiro.ver`; mudar com `financeiro.gerenciar` (conferido no domínio, antes de qualquer outra coisa).
+ * contas. Ver com `financeiro.ver`. Cadastrar e mudar as contas e lançar o saldo inicial com `financeiro.contas_gerenciar` (D1 da
+ * 0079: sócios, administrador e programador); mudar o plano de contas com `financeiro.gerenciar`. Tudo conferido no domínio,
+ * antes de qualquer outra coisa.
  */
 import { lancarSaldoInicial, listarContasFinanceiras, salvarCategoriaDoPlano, salvarContaFinanceira, verPlanoDeContas } from "@erp/dominio";
 import { corpoJsonLimitado, json } from "../http";

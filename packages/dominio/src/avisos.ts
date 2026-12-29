@@ -16,7 +16,7 @@ import { CONTAGEM_ABERTA } from "./contagem-aberta";
 import { auditarSemQuem } from "./entrada-limite";
 import { CIENCIA_MAXIMO, CIENCIA_MINIMO, comoSaiDoAviso, destinoDoAviso, MINUTOS_PARA_DESFAZER } from "./central-de-alertas-comum";
 import { caixasCegos, leitorDoCaixa } from "./caixa-cego";
-import { ALERTAS_COM_A_DIFERENCA, semValorDaDiferenca, semValorDaSangria } from "./caixa-comum";
+import { ALERTAS_COM_A_DIFERENCA, semValorDaDiferenca, semValorDaSangria, semValorDoEstornoAReceber } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -148,6 +148,14 @@ export async function exigirQuemEntrou(db: Banco, ator: Ator | null, acao: strin
  * 0044). Quem não tem `funcionarios.consumo` não recebe nem vê, mesmo um alerta antigo que tenha ido ao cargo dele.
  */
 export const TIPOS_DA_CONTA_DO_FUNCIONARIO = "funcionario.conta%";
+/**
+ * O texto do alerta `caixa.autorizacao` para quem não tem `financeiro.ver`: o estorno na conta do funcionário e na fatura da
+ * empresa sem o valor (decisões 0044, item 10, e 0047, item 7). O alerta novo leva o texto pronto (`dados.textoSemValor`);
+ * o gravado antes desta regra perde o valor pelo próprio texto. `contador`: o fim que a caixa de avisos põe no texto.
+ */
+export function textoDoAlertaSemOFinanceiro(texto: string, textoSemValor: unknown, contador = ""): string {
+  return typeof textoSemValor === "string" ? textoSemValor + contador : semValorDoEstornoAReceber(texto);
+}
 /** O texto antigo do pedido de autorização do estorno de quitação, que trazia o nome ("Estorno da quitação de Fulana (Pix R$ ...)"). */
 export const TEXTO_ANTIGO_DA_QUITACAO = "%Estorno da quitação de %";
 
@@ -226,6 +234,7 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
       sql<Date | null>`coalesce(${RESOLVIDO_EM}, ${RESOLVIDO_PELO_SISTEMA_EM})`.as("resolvidoEm"),
       sql<string | null>`a.dados->>'area'`.as("area"),
       sql<string | null>`a.dados->>'sessaoId'`.as("sessaoDoAviso"),
+      sql<string | null>`a.dados->>'textoSemValor'`.as("textoSemValor"),
     ])
     .where("d.usuario_id", "=", ator.usuarioId)
     .where("a.unidade_id", "=", quem.unidadeId)
@@ -251,14 +260,16 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
   // Decisão 0069: alerta com a diferença de um caixa que ainda espera a recontagem sai sem o valor para quem não é sócio.
   const comDiferenca = linhas.filter((l) => ALERTAS_COM_A_DIFERENCA.includes(l.tipo)).map((l) => Number(l.sessaoDoAviso));
   const cegos = comDiferenca.length && !(await leitorDoCaixa(db, ator.usuarioId, quem.unidadeId)).socio ? await caixasCegos(db, comDiferenca) : new Set<number>();
+  const veFinanceiro = pode(quem.cargoAtivo, "financeiro.ver");
   return linhas
     .filter((l) => destinoDoAviso(quem.cargoAtivo, l.tipo, l.natureza, { area: l.area ?? undefined }).visivel)
-    .map(({ area: _area, sessaoDoAviso, ...l }) => ({
+    .map(({ area: _area, sessaoDoAviso, textoSemValor, ...l }) => ({
       ...l,
-      // Pedido de autorização antigo com o valor da sangria no texto (decisão 0069): sai sem o valor.
+      // Pedido de autorização antigo com o valor da sangria no texto (decisão 0069): sai sem o valor. O estorno na conta do
+      // funcionário e na fatura da empresa, sem o valor para quem não tem o financeiro (decisões 0044 e 0047).
       texto:
         l.tipo === "caixa.autorizacao"
-          ? semValorDaSangria(l.texto)
+          ? semValorDaSangria(veFinanceiro ? l.texto : textoDoAlertaSemOFinanceiro(l.texto, textoSemValor, l.contador))
           : ALERTAS_COM_A_DIFERENCA.includes(l.tipo) && cegos.has(Number(sessaoDoAviso))
             ? semValorDaDiferenca(l.texto)
             : l.texto,

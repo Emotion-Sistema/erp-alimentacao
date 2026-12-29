@@ -774,6 +774,9 @@ describe("fatura da empresa", () => {
           (e: unknown) => e,
         );
         await ate(async () => (await esperando()) >= antes + 1);
+        // A quitação está mesmo presa na chave única (esperando a 3ª conexão): sem isso, o teste passaria mesmo que ela
+        // nunca chegasse a disputar a chave (revisão do PR 692).
+        expect(await esperando()).toBeGreaterThanOrEqual(antes + 1);
         // Num objeto: devolver a promessa sozinha faria a transação esperar por ela (e ela espera a transação terminar).
         return { tentativa };
       });

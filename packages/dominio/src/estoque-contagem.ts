@@ -113,6 +113,13 @@ const esquemaAbrir = z
   .refine((c) => c.tipo === "inventario" || (c.itens?.length ?? 0) > 0, "Escolha os itens para contar.");
 
 /**
+ * Prefixo da trava da chave ao abrir (revisão do PR 693): `<assunto>_chave:`, como `pedido_chave:` e
+ * `funcionario_desconto_chave:`. Não pode ser `estoque_contagem:`, que é a trava da contagem aberta pelo id (contar,
+ * fechar): uma chave só com algarismos (ex. "12345678") cairia na mesma trava da contagem de mesmo número.
+ */
+const TRAVA_DA_CHAVE = "estoque_contagem_chave:";
+
+/**
  * Abre uma contagem de itens escolhidos ou o inventário da área inteira. Com chave: trava a chave e,
  * se ela já abriu uma contagem, devolve a mesma (mesmo conteúdo) ou recusa (outro conteúdo), como os
  * lançamentos do estoque; dois envios ao mesmo tempo abrem uma contagem só.
@@ -125,7 +132,7 @@ export async function abrirContagem(db: Banco, ator: Ator | null, dados: unknown
   const assinatura = m.assinar("contagem_abrir", { tipo: d.tipo, area: d.area, motivo: d.motivo ?? null, itens: d.tipo === "item" ? d.itens : null });
   const id = await db.transaction().execute(async (trx) => {
     if (chaveDoEnvio) {
-      await sql`SELECT pg_advisory_xact_lock(hashtext(${"estoque_contagem:" + chaveDoEnvio}))`.execute(trx);
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${TRAVA_DA_CHAVE + chaveDoEnvio}))`.execute(trx);
       const ja = await trx.selectFrom("estoque_contagem").select(["id", "assinatura"]).where("chave", "=", chaveDoEnvio).executeTakeFirst();
       if (ja) {
         if (ja.assinatura !== assinatura) throw new ErroDeRegra("conflito", "Esta contagem já foi aberta com outros dados. Abra a tela de novo.");

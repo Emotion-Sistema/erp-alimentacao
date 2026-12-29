@@ -75,6 +75,16 @@ Fatos (definição do responsável, 09/12/2026):
    é sócio, o caixa e o supervisor não têm). Na Auditoria, quem não tem `financeiro.ver` nem `convenios.gerenciar` (o
    gerente não sócio) vê que o registro existe, sem os detalhes. Tela e API conferem no servidor; as 12 rotas novas estão
    na matriz da API.
+   **Estorno na fatura da empresa pelo celular** (29/12/2026, achado da sondagem da auditoria; **hipótese H13, espera o
+   "ok"**): o pedido de autorização desse estorno ("Estorno de Fatura da empresa R$ X da comanda N") ia com o valor ao
+   gerente e ao supervisor, na tela Autorizações, no alerta `caixa.autorizacao` e na Auditoria. Agora a forma vai junto no
+   registro da autorização e a Auditoria esconde por ela (os resumos antigos, pelo texto); na tela, no Hoje e no alerta,
+   quem não tem `financeiro.ver` lê "Estorno de fatura da empresa da comanda N (valor só para o financeiro)" e continua
+   aprovando ou recusando; os sócios e o programador veem com o valor (como a conta do funcionário, decisão 0044, item 10).
+   **Incoerência conhecida (fica como está):** no cancelamento de um pedido online com convênio, a Auditoria guarda a
+   parte da fatura (`faturaCentavos`, `loja-estorno.ts`) e o gerente a lê, porque a tela de cancelar já mostra esse
+   valor a ele (cancelar pedido online é dele). Esconder só na Auditoria não protege nada; se o valor da fatura deve
+   sumir para o gerente, a mudança é na tela de cancelar (PR próprio, com o "ok" do responsável).
 8. **Telas** (visual Balcão, layout novo, decisão 0042): Convênios de empresas (`/convenios`, lista padrão + gaveta com as
    abas Acordo, Regras, Caixa e pagamento, Pessoas e Histórico, e "Revisar e salvar"), a conta no caixa (Convênio em
    Desconto ou cortesia; Fatura da empresa no Receber) e Faturas das empresas (`/financeiro/faturas`, lista padrão +
@@ -112,6 +122,8 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
   tela já vem com o item marcado quando só um item (uma unidade) vale; com mais, o caixa escolhe, e o servidor recusa
   sem a escolha. Desconto, limite e fatura valem só sobre esses itens; o resto da comanda paga na hora.
 - **H12. Lista de até 2000 pessoas ativas** por convênio (o lote cola até 500 de uma vez).
+- **H13. Estorno na fatura da empresa sem o valor para quem não tem o financeiro** (29/12/2026, para o "ok" do
+  responsável): ver o item 7. Se o responsável preferir que quem aprova veja o valor, volta a ser só a Auditoria.
 
 ## Alternativas descartadas
 - **Ligar o convênio ao cadastro Empresas (orçamentos do site):** misturaria lead com prazo de guarda e contrato.
