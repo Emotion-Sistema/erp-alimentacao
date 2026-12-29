@@ -30,24 +30,26 @@ import { PedirAoGerente } from "./PedirAoGerente";
 
 
 /**
- * O lançamento que ficou sem resposta (a internet caiu, ou o servidor deu erro depois de receber): pode ter entrado. A janela
- * do mesmo tipo, aberta de novo, volta com o MESMO conteúdo e a MESMA chave e avisa (revisão do PR 732): com o mesmo conteúdo,
- * o servidor devolve o já gravado; com outro, recusa (409, o anterior já entrou) e a janela leva a fechar e conferir. A
- * pendência só some quando o servidor responde sobre a chave (2xx ou 409). Vale só no mesmo turno e só na memória da tela:
- * recarregar a página (F5) a perde (limite conhecido). `repetida`: já é a segunda janela com ela.
+ * Um lançamento de sangria ou de suprimento que pode ter entrado (revisões do PR 732): guardado ANTES de enviar e mantido
+ * enquanto o servidor não disser o que houve com a chave (sem resposta, resposta presa, janela fechada durante o envio).
+ * Um por tipo (sangria e suprimento separados). A janela do mesmo tipo, aberta de novo, volta com o MESMO conteúdo e a MESMA
+ * chave e avisa: com o mesmo conteúdo, o servidor devolve o já gravado; com outro, recusa (409, o anterior já entrou) e a
+ * janela leva a fechar e conferir. Some quando o servidor responde sobre a chave (2xx ou 409; ou outra recusa, se esta chave
+ * nunca ficou sem resposta). Vale só no mesmo turno e só na memória da tela: recarregar a página (F5) a perde (limite
+ * conhecido).
  */
-type SemResposta = {
+type Pendencia = {
   chave: string;
   conteudo: string;
-  repetida?: true;
-  tipo: "sangria" | "suprimento";
   valor: string;
   motivo: string;
   envelope: string;
   centavos: number;
-  /** Quando ficou sem resposta (para o aviso "às HH:MM"). */
+  /** Quando foi enviado (para o aviso "às HH:MM"). */
   em: number;
 };
+type TipoDeMovimento = "sangria" | "suprimento";
+type Pendencias = Record<TipoDeMovimento, Pendencia | null>;
 
 type Movimento = NonNullable<SituacaoDoCaixa["sessao"]>["movimentos"][number];
 
@@ -73,7 +75,7 @@ export function InicioDoTurno() {
     };
   }, [recarregar]);
 
-  const semResposta = useRef<SemResposta | null>(null);
+  const pendencias = useRef<Pendencias>({ sangria: null, suprimento: null });
   // Fechou a janela com algo sem resposta: relê o caixa, para a tela mostrar o que o servidor gravou (o lançamento, o caixa
   // já fechado).
   const fecharJanela = (perdeuResposta: boolean) => {
@@ -85,7 +87,7 @@ export function InicioDoTurno() {
   // Outro turno (abriu ou fechou o caixa, com ou sem resposta): o que ficou sem resposta era do anterior.
   const sessaoId = s?.id ?? null;
   useEffect(() => {
-    semResposta.current = null;
+    pendencias.current = { sangria: null, suprimento: null };
   }, [sessaoId]);
   const abrirJanela = (j: "sangria" | "suprimento" | "fechar") => (setOk(""), setJanela(j));
   return (
@@ -166,13 +168,15 @@ export function InicioDoTurno() {
       {janela && janela !== "fechar" && (
         <JanelaDoMovimento
           tipo={janela}
-          semResposta={semResposta}
+          pendencias={pendencias}
           aoFechar={fecharJanela}
           aoSalvo={(d, texto) => {
             setJanela(null);
             setDados(d);
             setOk(texto);
           }}
+          // A resposta de uma janela que já fechou: só relê a lista (nunca fecha nem mexe na janela que estiver aberta).
+          aoRespostaAtrasada={() => void recarregar()}
         />
       )}
       {janela === "fechar" && (
@@ -392,18 +396,28 @@ function AbrirCaixa({ dados, aoAbrir }: { dados: SituacaoDoCaixa; aoAbrir: (d: S
 
 function JanelaDoMovimento({
   tipo,
-  semResposta,
+  pendencias,
   aoFechar,
   aoSalvo,
+  aoRespostaAtrasada,
 }: {
-  tipo: "sangria" | "suprimento";
-  semResposta: RefObject<SemResposta | null>;
+  tipo: TipoDeMovimento;
+  pendencias: RefObject<Pendencias>;
+  aoRespostaAtrasada: () => void;
   aoFechar: (perdeuResposta: boolean) => void;
   aoSalvo: (d: SituacaoDoCaixa, texto: string) => void;
 }) {
   const [sujo, setSujo] = useState(false);
   // Um envio deste tipo ficou sem resposta: a janela abre com o mesmo conteúdo e a mesma chave (pode ter entrado).
-  const [pendente] = useState(() => (semResposta.current?.tipo === tipo ? semResposta.current : null));
+  const [pendente] = useState(() => pendencias.current[tipo]);
+  // A resposta que chega depois de a janela fechar não mexe na tela (nem na janela nova que estiver aberta).
+  const aberta = useRef(true);
+  useEffect(() => {
+    aberta.current = true;
+    return () => {
+      aberta.current = false;
+    };
+  }, []);
   const [avisoPendente, setAvisoPendente] = useState(pendente !== null);
   const [valor, setValor] = useState(pendente?.valor ?? "");
   const [motivo, setMotivo] = useState(pendente?.motivo ?? "");
@@ -428,10 +442,12 @@ function JanelaDoMovimento({
     const centavos = centavosDoTexto(valor);
     if (!centavos) return setErro("Digite o valor em reais, como 50,00.");
     const conteudo = JSON.stringify([tipo, centavos, motivo.trim(), tipo === "sangria" ? envelope.trim().toUpperCase() : ""]);
-    // O mesmo lançamento que ficou sem resposta numa janela já fechada: a mesma chave (se entrou, não entra de novo).
-    const guardada = semResposta.current?.conteudo === conteudo ? semResposta.current : null;
-    const deAntes = guardada !== null && (guardada.chave !== chave || guardada.repetida === true);
-    const chaveUsada = guardada?.chave ?? chave;
+    const chaveUsada = chave;
+    // Guarda ANTES de enviar: se a janela fechar com o envio no ar (ou a resposta se perder), a pendência fica. Se esta chave
+    // já estava pendente (uma tentativa anterior pode ter entrado), fica a de antes.
+    const antes = pendencias.current[tipo];
+    const jaPendente = antes?.chave === chaveUsada;
+    if (!jaPendente) pendencias.current[tipo] = { chave: chaveUsada, conteudo, valor, motivo, envelope, centavos, em: Date.now() };
     setGravando(true);
     const r = await chamarComRepeticao<RespostaDoMovimento>("/api/caixa/movimento", {
       tipo,
@@ -441,44 +457,31 @@ function JanelaDoMovimento({
       autorizacao,
       chave: chaveUsada,
     });
+    // A resposta só mexe na pendência se ela ainda é a desta chave.
+    const minha = pendencias.current[tipo]?.chave === chaveUsada;
+    // 2xx (gravou ou devolveu o já gravado) e 409 (o anterior já entrou) dizem o que houve com a chave: a pendência some. Outra
+    // recusa (senha errada, dado inválido) só a apaga se esta chave nunca ficou sem resposta (nada pode ter entrado com ela).
+    if (minha && (r.ok || r.status === 409 || (servidorRespondeu(r) && !jaPendente))) pendencias.current[tipo] = null;
+    if (!aberta.current) {
+      // A janela fechou durante o envio: só relê a lista, se a resposta resolveu a pendência deste tipo.
+      if (minha && servidorRespondeu(r)) aoRespostaAtrasada();
+      return;
+    }
     setGravando(false);
-    // A chave troca SÓ quando o servidor grava (2xx). Na recusa (4xx) ela fica: o 409 "O lançamento anterior já tinha
-    // entrado..." quer dizer que a 1ª tentativa GRAVOU (a resposta se perdeu); com chave nova, o toque seguinte, com o
-    // valor corrigido, lançaria outra sangria ou outro suprimento. A recusa comum (senha errada, valor alto) desfaz tudo e
-    // não guarda a chave: reenviar com ela, corrigido, grava normal (mesma regra do estoque, revisão do PR 711).
-    const eraSemResposta = semResposta.current?.chave === chaveUsada;
-    // O servidor disse o que houve com a chave pendente (gravou, devolveu o já gravado, ou 409: o anterior já entrou): a
-    // pendência some. Outras recusas (dado inválido) não dizem: ela fica.
-    if (eraSemResposta && (r.ok || r.status === 409)) {
-      semResposta.current = null;
-      setAvisoPendente(false);
-    }
+    if (minha && (r.ok || r.status === 409)) setAvisoPendente(false);
+    // A chave troca SÓ quando o servidor grava (2xx). Na recusa (4xx) e sem resposta ela fica: o 409 "O lançamento anterior
+    // já tinha entrado..." quer dizer que uma tentativa com ela GRAVOU; com chave nova, o toque seguinte, com o valor
+    // corrigido, lançaria outro movimento (mesma regra do estoque, revisão do PR 711).
     if (r.ok) setChave(novaChave(`caixa-${tipo}`));
-    else {
-      if (!servidorRespondeu(r))
-        semResposta.current = {
-          chave: chaveUsada,
-          conteudo,
-          ...(deAntes ? { repetida: true } : {}),
-          tipo,
-          valor,
-          motivo,
-          envelope,
-          centavos,
-          em: semResposta.current?.chave === chaveUsada ? semResposta.current.em : Date.now(),
-        };
-      setChave(chaveUsada);
-    }
     if (!r.ok || !r.dados) {
       setSenha("");
-      // A recusa depois de uma tentativa sem resposta: a 1ª já entrou. Leva a pessoa a fechar e conferir a lista.
-      // Fica até a janela fechar: um novo toque (mesma chave) é recusado de novo, mas a pendência já sumiu no 1º 409.
-      if (eraSemResposta && r.status === 409) setConferir(true);
+      // O 409 de uma chave que podia ter entrado: leva a pessoa a fechar e conferir a lista (fica até a janela fechar).
+      if (r.status === 409 && (jaPendente || chaveUsada === pendente?.chave)) setConferir(true);
       return setErro(r.mensagem);
     }
     aoSalvo(
       r.dados,
-      (deAntes || chaveUsada === pendente?.chave) && r.dados.repetido
+      chaveUsada === pendente?.chave && r.dados.repetido
         ? `${nome} de ${reais(centavos)}: a tentativa anterior já tinha entrado, e nada foi lançado de novo. Confira a lista; se for outro lançamento, lance mais uma vez.`
         : `${nome} de ${reais(centavos)} lançada.`,
     );
@@ -515,7 +518,7 @@ function JanelaDoMovimento({
       }
       sujo={sujo}
       aoMexer={() => setSujo(true)}
-      aoFechar={() => aoFechar(semResposta.current !== null)}
+      aoFechar={() => aoFechar(pendencias.current[tipo] !== null)}
       data-testid="janela-movimento"
     >
       <AjudaRecolhida>

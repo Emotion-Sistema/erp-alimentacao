@@ -34,5 +34,16 @@ saldo certo (R$ 200,00 no suprimento; R$ 100,00 na sangria). Sabotagem (trocar a
   aviso) e da troca de envelope (um movimento só). Sabotagem: reabrir com chave nova deixou o teste vermelho (entraram R$
   50,00 + R$ 60,00). Domínio do caixa: 165 testes verdes.
 
+**Conferência do PR 732 (reprovado em 9daefaff, dois caminhos de lançamento em dobro):**
+- B1: fechar a janela durante "Lançando..." (o servidor gravou, a resposta presa) e reabrir abria vazio, com chave nova: R$
+  50,00 + R$ 60,00. Agora a pendência (chave e conteúdo) é guardada ANTES de enviar; fechar durante o envio a mantém e relê
+  o caixa; ao reabrir vale o aviso, com a mesma chave.
+- B2: só havia lugar para uma pendência; a sangria sem resposta apagava a do suprimento. Agora é uma por tipo.
+- Resposta atrasada (de uma janela já fechada): só age se a chave é a da pendência atual daquele tipo; um 2xx (ou 409) limpa
+  a pendência e relê a lista, sem fechar nem mexer na janela nova aberta.
+- A pendência some com 2xx ou 409; outra recusa (senha errada, dado inválido) só a apaga se a chave nunca ficou sem
+  resposta (nada pode ter entrado com ela).
+- Testes de tela novos: B1, B2 e a resposta atrasada com a janela nova aberta, cada um com sabotagem.
+
 **Pendente:** o teste `caixa.spec.ts:541` ("o caixa parado bloqueia...") falha às vezes (falhou aqui sob carga, sem relação
-com esta mudança): vai num PR separado (`fix/teste-caixa-parado-relogio`). Sem migração.
+com esta mudança): corrigido no PR 738 (já na main, juntada aqui). Sem migração.
