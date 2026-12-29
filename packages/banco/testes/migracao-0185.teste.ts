@@ -168,7 +168,7 @@ describe("migração 0185: contas, saldo inicial e plano de contas", () => {
     });
   });
 
-  it("com dados, a volta é recusada; plano inicial mudado também; num banco novo sem dados, volta", { timeout: 120_000 }, async () => {
+  it("com dados, a volta é recusada (plano inicial mudado, categoria sem autor, conta gravada ao mesmo tempo); num banco novo sem dados, volta", { timeout: 120_000 }, async () => {
     // Este banco tem contas, saldo e categorias criadas pelos testes de cima.
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0185 não volta/);
     expect(await tabelas()).toEqual(TABELAS);
@@ -176,6 +176,37 @@ describe("migração 0185: contas, saldo inicial e plano de contas", () => {
     await recomecar();
     await q("UPDATE fin_categoria SET nome = 'Aluguel da loja' WHERE chave = 'ocupacao.aluguel'");
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0185 não volta/);
+    // Banco novo: uma categoria criada por SQL direto, sem autor e com as horas iguais, também segura (não tem chave).
+    await recomecar();
+    await q("INSERT INTO fin_categoria (tipo, nome, ordem, criado_em, atualizado_em) VALUES ('despesa', 'Sem autor M185', 904, now(), now())");
+    await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0185 não volta/);
+    expect(await tabelas()).toEqual(TABELAS);
+    // Banco novo: uma conta gravada ao mesmo tempo (transação aberta noutra conexão). A volta trava as tabelas antes de
+    // conferir: espera a outra terminar e é recusada, em vez de não ver a conta e apagá-la.
+    await recomecar();
+    const b = await base();
+    const outra = new pg.Client({ connectionString: URL });
+    await outra.connect();
+    try {
+      await outra.query("BEGIN");
+      await outra.query("INSERT INTO fin_conta (unidade_id, tipo, nome, criado_por, atualizado_por) VALUES ($1, 'banco', 'Ao mesmo tempo M185', $2, $2)", [b.unidade, b.pessoa]);
+      const pidOutra = (await outra.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+      const voltar = reverterUltima(URL, calado).then(
+        (v) => `voltou ${v}`,
+        (e: Error) => e.message,
+      );
+      let esperando = false;
+      for (let i = 0; i < 200 && !esperando; i++) {
+        esperando = (await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> $1 AND pid <> pg_backend_pid()", [pidOutra]))[0]!.n > 0;
+        if (!esperando) await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(esperando).toBe(true);
+      await outra.query("COMMIT");
+      expect(await voltar).toMatch(/A 0185 não volta/);
+    } finally {
+      await outra.end();
+    }
+    expect(await q("SELECT nome FROM fin_conta")).toEqual([{ nome: "Ao mesmo tempo M185" }]);
     // Banco novo sem mudança nenhuma: volta, e o plano inicial sai junto.
     await recomecar();
     expect(await reverterUltima(URL, calado)).toBe("0185");

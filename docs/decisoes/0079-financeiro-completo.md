@@ -52,9 +52,12 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   (RC-12, decisão 0041). Rotas novas: `GET/POST /api/financeiro/contas`, `POST /api/financeiro/contas/saldo-inicial`,
   `GET/POST /api/financeiro/plano-de-contas` (no `matriz-api.teste.ts`).
 - **Auditoria (revisão do PR 700, B1):** todo registro cujo alvo começa com `fin_` (contas, saldo inicial, plano de contas e o
-  que os próximos PRs gravarem) é dado do financeiro. Quem vê a auditoria sem `financeiro.ver` (o gerente que não é sócio, o
-  supervisor) vê quem, o quê e quando, sem os detalhes: sem valor, motivo, a frase com o valor, o nome e o banco da conta
-  (`consultarAuditoria`, regra `ehDoFinanceiro`, uma só para a E30 inteira).
+  que os próximos PRs gravarem) é dado do financeiro. Quem vê a auditoria sem `financeiro.ver` (pela matriz de hoje, só o
+  gerente que não é sócio) vê quem, o quê e quando, sem os detalhes: sem valor, motivo, a frase com o valor, o nome e o banco
+  da conta (`consultarAuditoria`, regra `ehDoFinanceiro`, uma só para a E30 inteira).
+- **Regra para os próximos PRs da E30 (revisão do PR 700, N3):** todo registro da auditoria que leva valor ou dado do
+  financeiro tem de ter o alvo começando por `fin_` (ex.: `fin_conta_pagar`, `fin_baixa`, `fin_extrato`). Alvo com outro
+  nome passa pela auditoria com os detalhes à vista do gerente que não é sócio.
 - O worker só lê as três tabelas (`papeis-regras.ts`); quem grava é a gestão.
 - Fornecedores: os da E07 (`fornecedor`), sem tabela nova; o financeiro já os lê (`cadastros.ver`).
 - Sem tela neste PR: a tela das contas entra no PR 12 do plano (Valores a receber, taxas e contas bancárias).
@@ -98,7 +101,9 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   nunca pelo nome).
 - A volta da 0185 (só em desenvolvimento) é **recusada** quando há conta, saldo inicial ou categoria criada ou mudada por
   alguém (o histórico não se apaga, RC-17), como a 0181. Sem nada disso, ela tira as tabelas e o plano inicial sai junto
-  (o plano inicial nasce com a hora da criação igual à da mudança; o gatilho troca a hora a cada mudança).
+  (o plano inicial nasce com chave e com a hora da criação igual à da mudança; o gatilho troca a hora a cada mudança; uma
+  categoria sem chave, mesmo sem autor, segura a volta). A volta trava as três tabelas antes de conferir: uma conta gravada
+  ao mesmo tempo (transação aberta) faz a volta esperar e ser recusada, em vez de ser apagada.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/financeiro-contas.teste.ts` (PostgreSQL real): permissões cargo por cargo com a recusa na

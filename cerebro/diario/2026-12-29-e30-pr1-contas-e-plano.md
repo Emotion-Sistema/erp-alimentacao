@@ -27,3 +27,10 @@
   recusado no banco; plano só em READ COMMITTED. L3: o worker só lê. L4: motivo novo grava outra linha. L2: textos da R7
   corrigidos na 0079. L5 anotado na D6 para o PR da tela.
 - 9 sabotagens vermelhas (uma por item) e desfeitas; testes rodados num PostgreSQL só desta obra, em outra porta.
+
+## Revisão do PR 700, 3ª rodada (aprovado com ajustes N1 a N4)
+- N1: a volta da 0185 trava as três tabelas antes de conferir (conta gravada ao mesmo tempo: a volta espera e é recusada).
+- N2: categoria sem chave (criada por SQL direto, sem autor) também segura a volta.
+- N3: regra no plano e na 0079: alvo da auditoria com valor do financeiro começa por `fin_`.
+- N4: pela matriz, só o gerente (não sócio) vê a auditoria sem o financeiro; textos corrigidos.
+- 2 sabotagens vermelhas (sem a trava; sem a checagem da chave) e desfeitas.

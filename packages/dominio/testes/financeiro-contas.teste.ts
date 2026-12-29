@@ -342,7 +342,7 @@ describe("auditoria (RC-12, decisão 0041): sem financeiro.ver, o registro do fi
     expect(doSocio.map((l) => l.alvoTipo)).toEqual(expect.arrayContaining(["fin_conta", "fin_conta_saldo_inicial", "fin_categoria"]));
     expect(JSON.stringify(doSocio)).toContain("Banco Escondido");
     expect(JSON.stringify(doSocio)).toContain("R$ 987.654,32");
-    // Todo cargo que vê a auditoria e não vê o financeiro (o gerente que não é sócio, o supervisor...).
+    // Todo cargo que vê a auditoria e não vê o financeiro (pela matriz de hoje, só o gerente que não é sócio).
     const semFinanceiro = CARGOS.filter((cargo) => pode(cargo, "auditoria.ver") && !pode(cargo, "financeiro.ver"));
     expect(semFinanceiro).toContain("gerente");
     for (const cargo of semFinanceiro) {

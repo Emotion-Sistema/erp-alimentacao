@@ -195,7 +195,7 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
   const veFaturamento = pode(quem.cargoAtivo, "faturamento.ver");
   const veConvenio = pode(quem.cargoAtivo, "financeiro.ver") || pode(quem.cargoAtivo, "convenios.gerenciar");
   // O financeiro completo (E30, decisão 0079): todo alvo que começa com "fin_" (contas, saldo inicial, plano de contas e o que
-  // vier) é dado do financeiro. Sem financeiro.ver (o gerente que não é sócio, o supervisor), o registro continua (quem, o quê,
+  // vier) é dado do financeiro. Sem financeiro.ver (hoje, pela matriz, só o gerente que não é sócio), o registro continua (quem, o quê,
   // quando), sem os detalhes (valor, motivo, a frase com o valor, o nome e o banco da conta).
   const veFinanceiro = pode(quem.cargoAtivo, "financeiro.ver");
   if (veConta && veFaturamento && veConvenio && veFinanceiro) return linhas;
