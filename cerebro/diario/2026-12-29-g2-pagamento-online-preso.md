@@ -24,3 +24,9 @@ Branch `fix/g2-pagamento-online-preso`, migração 0195.
 - L5: a 0195 muda a regra da 0177 (Pix desistido segura 30 dias), com a volta exata. L6: lock_timeout. L7: permissão por coluna
   (só o worker). L8: o ensaio confere que gestão, worker e totem não recebem a chave do IP. L9: teste da partida da loja.
 - 11 sabotagens vermelhas (B1, L1, L2, L3 x2, L4, corrida, L5, L9, ordem dos presos, IP sem sal).
+
+## 2ª revisão do PR 719 (reprovado: B2 e N1 a N4)
+- B2: "sem resposta" não conta mais (só o "paga" inválido); teste do cenário do revisor (10 voltas sem resposta e o aviso
+  assinado depois: pago, 1 baixa, 1 ticket) e sabotagem.
+- N1: só liga provedor da lista; teste liga a lista a provedorPixDoAmbiente. N2: Pix desligado: registro de hora em hora e um
+  alerta por episódio. N3: anotado na 0057. N4: uma contagem por consulta (janela de 20 s), teste com dois workers.

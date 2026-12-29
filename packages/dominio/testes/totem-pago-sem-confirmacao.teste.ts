@@ -218,7 +218,7 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
     // Muito além do limite, e também "vencido" (a margem uma hora no futuro).
     for (let i = 0; i < 6; i++) {
       // (Os Pix online que outros arquivos deixaram abertos no banco de teste também recebem esta resposta: a conta é só deste.)
-      await conferirPagamentosOnline(workers[0]!, incompleto, { ...TODAS, errosAteDesistir: 2, conferencia: { ...TODAS.conferencia, margemDeExpiracaoSegundos: -3600 } });
+      await conferirPagamentosOnline(workers[0]!, incompleto, { ...TODAS, errosAteDesistir: 2, conferencia: { ...TODAS.conferencia, margemDeExpiracaoSegundos: -3600, contagemMinimaSegundos: -1 } });
     }
     // Contou os erros seguidos, mas não desistiu.
     expect((await sql<{ seguidos: number; desistiu: boolean }>`SELECT seguidos, desistiu_em IS NOT NULL AS desistiu FROM loja_pagamento_erro WHERE loja_pagamento_id = ${c.id}`.execute(db)).rows[0]).toEqual({ seguidos: 6, desistiu: false });

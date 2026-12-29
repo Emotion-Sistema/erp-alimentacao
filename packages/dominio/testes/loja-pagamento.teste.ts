@@ -23,6 +23,8 @@ import {
   pagarPedidoOnline,
   pausarVenda,
   provedorPixDoAmbiente,
+  esquecerRegistroDoPixDesligado,
+  PROVEDORES_PIX_CONHECIDOS,
   ProvedorPixSimulado,
   registrarEntrada,
   resumoDoIpDaLoja,
@@ -872,7 +874,8 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
 
   /** O "paga" com dados inválidos (valor 0): tratarPagamentoPix recusa e lança erro. */
   const pagaInvalida = (txid: string): SituacaoNoProvedor => ({ situacao: "paga", pagamento: { idPagamento: `RUIM${randomBytes(6).toString("hex")}`, txid, valorCentavos: 0, pagoEm: new Date() } });
-  const TODA = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: TODA_A_FILA } };
+  /** Toda a fila, a cada volta; e cada volta conta (sem a janela de 20 s entre duas contagens, que tem o teste dela). */
+  const TODA = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: TODA_A_FILA, contagemMinimaSegundos: -1 } };
   const erros = async (pagamentoId: number) =>
     (await sql<{ seguidos: number; total: number; desistiu: boolean }>`SELECT seguidos, total, desistiu_em IS NOT NULL AS desistiu FROM loja_pagamento_erro WHERE loja_pagamento_id = ${pagamentoId}`.execute(db)).rows[0] ?? null;
   const alertas = async (pagamentoId: number, tipo = "loja_online.pagamento_sem_conferir") =>
@@ -918,7 +921,7 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, pagos: 0, quitadas: 0, eventos: 0, cancelado: 1 });
     const [alerta, ...outros] = await alertas(x.pagamento);
     expect(outros).toEqual([]);
-    expect(alerta!.texto).toMatch(/^Pagamento não conferido: confira no banco\. O banco respondeu com erro \(ou não respondeu\) 3 vezes seguidas sobre o Pix de R\$ 25,00 do pedido online \d+/);
+    expect(alerta!.texto).toMatch(/^Pagamento não conferido: confira no banco\. O banco disse 3 vezes seguidas que o Pix de R\$ 25,00 do pedido online \d+ foi pago, mas com dados que o sistema não aceita/);
     expect(alerta!.dados).toMatchObject({ lojaPagamentoId: x.pagamento, pedidoId: x.pedido, valorCentavos: 2500, seguidos: 3 });
     // Depois: não volta às abertas; nas encerradas (a janela de 30 min) continua perguntado, sem contar nem avisar de novo, e o
     // "Pix não conferido" do fim da janela não sai (a gerência já foi avisada).
@@ -1086,7 +1089,7 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, pagos: 0, cancelado: 1 });
   });
 
-  it("G2 (L3): só os erros SEGUIDOS do provedor contam; a resposta válida zera; o erro nosso (banco) não conta", async () => {
+  it("G2 (L3, B2): só o 'paga' inválido SEGUIDO conta; a resposta válida zera; sem resposta não soma nem zera; o erro nosso (banco) não conta", async () => {
     const b = await base("10");
     const respostas: ("ruim" | "mudo" | "ativa")[] = ["ruim", "mudo", "ativa", "ruim", "ruim", "ativa", "mudo", "ruim", "ativa"];
     let vez = 0;
@@ -1104,8 +1107,9 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
       expect(await calado(() => conferirPagamentosOnline(db, prov, LIMITE))).toMatchObject({ desistidos: 0 });
       seguidos.push((await erros(x.pagamento))!.seguidos);
     }
-    expect(seguidos).toEqual([1, 2, 0, 1, 2, 0, 1, 2, 0]);
-    expect(await erros(x.pagamento)).toEqual({ seguidos: 0, total: 6, desistiu: false });
+    // ruim 1, mudo (fica) 1, ativa 0, ruim 1, ruim 2, ativa 0, mudo (fica) 0, ruim 1, ativa 0.
+    expect(seguidos).toEqual([1, 1, 0, 1, 2, 0, 0, 1, 0]);
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 0, total: 4, desistiu: false });
     expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "aguardando" });
     expect(await alertas(x.pagamento)).toEqual([]);
     // O erro nosso: o banco pago com dados certos, mas a confirmação esbarra numa trava e desiste (lock_timeout). Não conta.
@@ -1142,6 +1146,44 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
     } finally {
       await curto.destroy();
     }
+  });
+
+  it("G2 (B2): o banco sem resposta 10 voltas dentro da validade não cancela nada: o aviso assinado depois confirma (1 baixa, 1 ticket)", async () => {
+    const b = await base("10");
+    const ca = corpo(b.prato, 1);
+    await pagar(ca);
+    const x = await doCarrinho(ca.chave);
+    // A consulta ao banco fora do ar (a credencial vencida daria o mesmo): o mesmo provedor, sem resposta.
+    const mudo: ProvedorPix = { ...pixDaFila(async () => { throw new Error("o banco não respondeu (teste)"); }), nome: pix.nome };
+    for (let i = 0; i < 10; i++) expect(await conferirPagamentosOnline(db, mudo, { ...TODA })).toMatchObject({ desistidos: 0 });
+    expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "aguardando" });
+    expect(await erros(x.pagamento)).toBeNull();
+    expect(await alertas(x.pagamento)).toEqual([]);
+    // O cliente paga e o aviso assinado chega, com os dados certos: vai para a cozinha.
+    await (await bancoPaga(x.txid!)).tratar();
+    expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "pago" });
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: 1, cancelado: 0 });
+  });
+
+  it("G2 (N4): dois workers consultando a mesma cobrança na mesma volta contam uma vez só", async () => {
+    const b = await base("10");
+    let ruim = "";
+    const prov = pixDaFila(async (txid) => (txid === ruim ? pagaInvalida(txid) : { situacao: "ativa" }));
+    const ca = corpo(b.prato, 1);
+    await pagar(ca, prov);
+    const x = await doCarrinho(ca.chave);
+    ruim = x.txid!;
+    // A janela de sempre (20 s entre duas contagens da mesma cobrança).
+    const DE_SEMPRE = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: TODA_A_FILA }, errosAteDesistir: 3 };
+    await calado(() => Promise.all([conferirPagamentosOnline(db, prov, DE_SEMPRE), conferirPagamentosOnline(conferente, prov, DE_SEMPRE)]));
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 1, total: 1, desistiu: false });
+    await calado(() => Promise.all([conferirPagamentosOnline(db, prov, DE_SEMPRE), conferirPagamentosOnline(conferente, prov, DE_SEMPRE)]));
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 1, total: 1, desistiu: false });
+    // Passada a janela (aqui, sem ela), a consulta seguinte conta.
+    await calado(() => conferirPagamentosOnline(conferente, prov, { ...DE_SEMPRE, conferencia: { ...DE_SEMPRE.conferencia, contagemMinimaSegundos: -1 } }));
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 2, total: 2, desistiu: false });
+    expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "aguardando" });
+    await encerrarSemPagamento(db, x.pagamento, "expirado");
   });
 
   it("G2 (BAIXO 2): os presos em 'gerando' vão pela hora da última conferência, não pelo número", async () => {
@@ -1265,6 +1307,7 @@ describe("G2 (acréscimo): o Pix de um provedor que não está mais ligado não 
     // Um erro de digitação no nome do provedor: o worker fica sem Pix (o nome não é de provedor nenhum).
     const digitado = provedorPixDoAmbiente(db, { NODE_ENV: "test", ERP_PIX_PROVEDOR: "simuladr" });
     expect(digitado).toMatchObject({ provedor: null, motivo: "provedor_desconhecido" });
+    esquecerRegistroDoPixDesligado();
     const e = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       expect(await conferirPagamentosOnline(db, digitado.provedor, conhecendo(antigo))).toMatchObject({ deOutroProvedor: 0, expirados: 0 });
@@ -1284,6 +1327,54 @@ describe("G2 (acréscimo): o Pix de um provedor que não está mais ligado não 
     expect(await marca(xa.pagamento)).toEqual({ estado: "aguardando", marcado: false });
     expect(await avisos(xb.pagamento)).toBe(0);
     await encerrarSemPagamento(db, xa.pagamento, "expirado");
+  });
+
+  it("N2: Pix desligado com Pix antigo sem conferência: o registro no máximo uma vez por hora e UM alerta à gerência, sem dado do cliente", async () => {
+    const b = await base("10");
+    const antigo = provedorAntigo();
+    const c = corpo(b.prato, 1);
+    await pagar(c, antigo);
+    const x = await doCarrinho(c.chave);
+    const unidade = (await sql<{ u: number }>`SELECT unidade_id AS u FROM pedido WHERE id = ${x.pedido}`.execute(db)).rows[0]!.u;
+    const alertasDaLoja = async () =>
+      (await sql<{ texto: string; dados: unknown }>`SELECT texto, dados FROM aviso WHERE unidade_id = ${unidade} AND tipo = 'loja_online.pix_desligado' ORDER BY id`.execute(db)).rows;
+    esquecerRegistroDoPixDesligado();
+    const e = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      for (let i = 0; i < 3; i++) await conferirPagamentosOnline(db, null, DEPOIS);
+      const ditas = e.mock.calls.map((cc) => String(cc[0])).filter((m) => m.includes("Pix desligado neste worker"));
+      expect(ditas).toHaveLength(1);
+    } finally {
+      e.mockRestore();
+    }
+    const depois1 = await alertasDaLoja();
+    expect(depois1.length).toBeGreaterThanOrEqual(1);
+    const ultimo = depois1.at(-1)!;
+    expect(ultimo.texto).toMatch(/^Pix online sem conferência: o Pix integrado está desligado/);
+    expect(ultimo.texto).not.toMatch(new RegExp(`${x.txid}|Cliente Pix Teste`));
+    expect(ultimo.dados).toEqual({ pix: expect.any(Number) });
+    // Enquanto o episódio dura, nenhum alerta a mais (nem com outro worker).
+    await conferirPagamentosOnline(conferente, null, DEPOIS);
+    await conferirPagamentosOnline(db, null, DEPOIS);
+    expect(await alertasDaLoja()).toHaveLength(depois1.length);
+    // Nada foi encerrado.
+    expect(await marca(x.pagamento)).toEqual({ estado: "aguardando", marcado: false });
+    await encerrarSemPagamento(db, x.pagamento, "expirado");
+  });
+
+  it("N1: todo provedor de Pix que o ambiente liga está em PROVEDORES_PIX_CONHECIDOS, com o mesmo nome; fora da lista, nenhum liga", () => {
+    const ambientes = [{ NODE_ENV: "test" }, { ERP_AMBIENTE: "homologacao" }, { ERP_AMBIENTE: "desenvolvimento" }, { ERP_AMBIENTE: "treino" }, { ERP_AMBIENTE: "producao" }];
+    const candidatos = [...PROVEDORES_PIX_CONHECIDOS, "itau", "mercado_pago", "banco_do_brasil", "simuladr", "SIMULADOR", " simulador ", "outro"];
+    for (const env of ambientes)
+      for (const nome of candidatos) {
+        const r = provedorPixDoAmbiente(db, { ...env, ERP_PIX_PROVEDOR: nome });
+        if (r.provedor) {
+          expect(PROVEDORES_PIX_CONHECIDOS, `${nome} ligou e não está na lista`).toContain(r.provedor.nome);
+          expect(r.provedor.nome).toBe(nome.trim());
+        }
+      }
+    // E cada nome da lista liga em algum ambiente (a lista não tem nome morto).
+    for (const nome of PROVEDORES_PIX_CONHECIDOS) expect(ambientes.some((env) => provedorPixDoAmbiente(db, { ...env, ERP_PIX_PROVEDOR: nome }).provedor?.nome === nome), nome).toBe(true);
   });
 });
 async function calado2<T>(fazer: () => Promise<T>): Promise<T> {
