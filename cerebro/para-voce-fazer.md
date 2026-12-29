@@ -27,6 +27,16 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   1. Abrir o navegador da TV e entrar em `/painel`; parear com o código que aparece.
   2. Ver se as senhas aparecem.
   3. Tirar a TV da tomada, religar e ver se o painel volta sozinho, ainda pareado. Se falhar, a alternativa é 1 aparelho Izy Play (pesquisa no PR 699).
+- [ ] 👉 Testar o vídeo de exemplo do pendrive numa TV de produtos (o coordenador mandou o arquivo):
+  1. Copiar o vídeo para um pendrive e ligar o pendrive na TV de produtos.
+  2. Abrir o vídeo pelo reprodutor da TV e deixar tocar até o fim, sem travar.
+  3. Ver se as cores aparecem certas. Contar ao Claude o que viu.
+- [ ] 👉 Responder 4 perguntas (responda "ok" ou o que quer mudar em cada uma):
+  1. Clube: o presente de boas-vindas também entra quando o caixa marca Pago num pedido "pagar na entrega"? (PR 714)
+  2. E30 D1: o cargo Financeiro também cadastra contas e o saldo inicial, ou só os sócios e o ADM?
+  3. E32/E33 H1: quem vê cada calculadora e cada painel? Proposta: o gerente vê o CMV em R$ da área dele e os R$ dos painéis
+     de Hoje, Ontem e 7 dias.
+  4. H-G4-2, chamado do garçom pela mesa: 1 aviso por celular a cada 2 min; um pedido guardado vira aviso sozinho. Ok assim?
 - [x] ✔ 29/12/2026 (assinado pelo responsável; o limite de jobs do Actions ao mesmo tempo passa de 20 para 40, pela documentação do GitHub) 👉 (Opcional) Decidir se assina o GitHub Pro: hoje a conta Free roda 20 jobs ao mesmo tempo e cada PR usa 14; o Pro dá 40. O preço não foi confirmado.
 
 ## Portão 3 (27/12)
@@ -226,8 +236,6 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   (5) em "Meu pedido", tocar "Pedir de novo".
 
 ### Itens técnicos para outro PR (do Claude; nada para você fazer)
-- [ ] (em PR 690, migração 0178) (23/12, PR 393) Para decidir depois: dar EXECUTE ao `erp_loja` na função `clube_pontos_algum_vencido` e tirar a
-  cópia do SQL (`algumLoteVencido`) de `saldoParaTrocar`. É mudança de permissão: não foi feita.
 - [x] ✔ 28/12 (PR 679: cada arquivo era um envio; agora vão agrupados) Investigar por que o 1º backup completo da homologação levou 22 min para 58 MB.
 
 - [x] (respondida em 18/12: "ok") 👉 (18/12) Responder à H8 da decisão 0069 na página: esconder também fundo, troco e dinheiro recebido até a recontagem? "ok" ou "não esconder".

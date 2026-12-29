@@ -109,6 +109,11 @@ paralelo; **3**; **4**; depois **5, 6, 7, 8, 9 e 11** (cada um no seu PR, até d
 | Telas (5, 12, 15) e a parte de tela do 17 e do 18 | `construtor` | Opus 5.5 |
 | Documentos, decisão e cérebro (19) | sessão principal ou `ajudante` | Opus 5.5 |
 
+### Regra da auditoria para todos os PRs (revisão do PR 700, N3; decisão 0079)
+Todo registro da auditoria que leva valor ou dado do financeiro tem de ter o **alvo começando por `fin_`** (ex.:
+`fin_conta_pagar`, `fin_baixa`, `fin_extrato`). A auditoria esconde os detalhes desses alvos de quem não tem `financeiro.ver`
+(o gerente que não é sócio); alvo com outro nome vaza os valores para ele.
+
 ## 3. Hipóteses para o responsável aprovar
 Todas reversíveis. "Recomendo" é a escolha que o plano segue se vier o "ok".
 

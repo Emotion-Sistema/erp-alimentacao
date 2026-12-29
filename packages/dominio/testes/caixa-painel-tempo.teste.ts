@@ -1,6 +1,6 @@
 /**
  * Medida do painel de contas do caixa (G4 do teste de carga de 25/12/2026, docs/portao3/carga-2026-12-25.md): o tempo do
- * `painelDeContas` com 30 e com 60 comandas abertas, uma chamada por vez e 5 caixas ao mesmo tempo, e quantas consultas ao
+ * `painelDeContas` com 30, 60 e 120 comandas abertas, uma chamada por vez e 5 caixas ao mesmo tempo, e quantas consultas ao
  * banco cada chamada faz. Não é regra (o tempo depende da máquina): fica desligado na suíte e liga com ERP_MEDIR_PAINEL=1.
  *   ERP_MEDIR_PAINEL=1 ERP_MEDIR_PAINEL_ARQUIVO=/tmp/medida.jsonl DATABASE_URL_TESTE=... pnpm teste packages/dominio/testes/caixa-painel-tempo.teste.ts
  * A regra (o painel em lote bate com a conta de cada pedido) e o número de consultas que não cresce com as contas estão em
@@ -155,14 +155,18 @@ describe.skipIf(!LIGADO)("medida do painel de contas do caixa (ERP_MEDIR_PAINEL=
     await db.destroy();
   });
 
-  it("30 e 60 comandas abertas", { timeout: 600_000 }, async () => {
+  it("30, 60 e 120 comandas abertas", { timeout: 900_000 }, async () => {
     const abertas = async () => (await painelDeContas(db, caixa)).length;
     let k = 0;
     while ((await abertas()) < 30) await comanda(k++);
     const trinta = await medir("30 comandas");
     while ((await abertas()) < 60) await comanda(k++);
     const sessenta = await medir("60 comandas");
+    // Muitas contas abertas (o almoço cheio, com sobra): 120.
+    while ((await abertas()) < 120) await comanda(k++);
+    const cento = await medir("120 comandas");
     expect(trinta.contas).toBeGreaterThanOrEqual(30);
     expect(sessenta.contas).toBeGreaterThanOrEqual(60);
+    expect(cento.contas).toBeGreaterThanOrEqual(120);
   });
 });
