@@ -488,8 +488,9 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
 - **A cópia dos dados do cliente** (`cliente-copia.ts`, LGPD) passa a mostrar em "pontos ganhos" os pontos do extrato (o
   ganho menos o estorno), não os previstos no pedido: o pedido não pago ou cancelado mostra 0 (revisão do PR 714, L5; o
   mesmo valia para o online).
-- **Fora deste PR (anotado):** o presente de boas-vindas (0072, parte 4) continua só no pagamento online; o pedido para pagar na
-  entrega pago no caixa conta como "um pedido anterior" na conferência das boas-vindas. Fica para decisão (pergunta no PR).
+- **Boas-vindas (decidido pelo responsável em 29/12/2026; migração 0201):** o Pago do caixa no pagar na entrega também dá o
+  presente de boas-vindas do Clube, com a mesma regra do online (uma vez por conta, no primeiro pedido enviado à cozinha, sem
+  os cancelados; sem retroativo). Detalhes e hipóteses H209 e H210 na decisão 0072, seção "As boas-vindas no Pago do caixa".
 
 ### Pendências da parte 5
 - **Perguntas ao contador** (nenhuma regra fiscal nova foi inventada; a nota é pedida no Pago do caixa, o mesmo gatilho da

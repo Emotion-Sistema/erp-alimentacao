@@ -25,7 +25,9 @@ import {
   entrarNoClube,
   enviadorSimulado,
   pedirCodigoDeEntrada,
+  salvarPresente,
   salvarRegrasDoClube,
+  tratarAvisoPix,
   VERSAO_DO_ACEITE,
   VERSAO_DO_ACEITE_DO_CLUBE,
   chaveDaEntrega,
@@ -1127,7 +1129,8 @@ async function membroDoClube(): Promise<number> {
       endereco: { rua: "Rua dos Pontos", numero: "12", complemento: complementoDeTeste(), bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" },
       aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE },
     },
-    { ip: "198.51.100.78" },
+    // Um IP de documentação só deste arquivo, um por membro: o limite de entradas por IP (20 por dia) é do banco inteiro da suíte.
+    { ip: `2001:db8:29e5::${++n}` },
   );
   return conta;
 }
@@ -1377,5 +1380,144 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
     // Na cópia dos dados: o pedido não deu mais nada (o ganho menos o estorno).
     expect(await ganhosNaCopia(c2, r2.pedidoId)).toBe(0);
     expect((await erroDoBanco(sql`DELETE FROM clube_ponto_movimento WHERE loja_pedido_id = ${o2.id}`.execute(db))).message).toMatch(/RC-17/);
+  });
+});
+
+// ---------------------------------------------------------------- boas-vindas no Pago do caixa (migração 0201)
+
+describe("boas-vindas do Clube no pagar na entrega: no Pago do caixa, no primeiro pedido enviado, uma vez por conta (migração 0201)", () => {
+  const BOAS_VINDAS = 50;
+  beforeAll(async () => {
+    await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    await salvarPresente(db, socio, { tipo: "boas_vindas", ligado: true, beneficio: "pontos", valor: BOAS_VINDAS, validadeDias: 30 });
+  });
+  afterAll(async () => {
+    await salvarPresente(db, socio, { tipo: "boas_vindas", ligado: false, beneficio: "pontos", valor: 1, validadeDias: 30 });
+    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, ligado: false, pontosPorReal: 0 });
+  });
+
+  /** As boas-vindas da conta no extrato: [pedido online, pontos, autor, estornado?]. */
+  const boasVindas = async (conta: number) =>
+    (
+      await sql<{ loja_pedido_id: number; pontos: number; por: number; estornado: boolean }>`
+        SELECT m.loja_pedido_id, m.pontos, m.por, EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = m.id AND e.tipo = 'estorno') AS estornado
+        FROM clube_ponto_movimento m WHERE m.conta_id = ${conta} AND m.tipo = 'presente' AND m.presente = 'boas_vindas' ORDER BY m.id`.execute(db)
+    ).rows;
+  /** Um pedido online da conta, pago pelo Pix e confirmado (o aviso do provedor). */
+  async function onlinePago(conta: number) {
+    const corpo = corpoDe();
+    const rev = await revisarPedidoOnline(loja, corpo, { contaId: conta, pagamentoNoAmbiente: true, simulacao: true });
+    await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: conta, segredoDaConta: segredoDe(conta) }, pix);
+    const o = (await sql<{ id: number; pedido_id: number; txid: string }>`SELECT o.id, o.pedido_id, lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+      WHERE o.chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!;
+    expect((await tratarAvisoPix(db, pix, (await pix.pagar(o.txid)).aviso)).resultados).toEqual(["pago"]);
+    return o;
+  }
+  /** O pedido para pagar na entrega na rua e entregue (o dinheiro com o motoboy, falta o Pago). */
+  async function naEntregaEntregue(m: Ator, conta: number) {
+    const r = await pedirNaEntrega(conta, { forma: "dinheiro" });
+    const o = await doPedido(r.pedidoId);
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: o.total });
+    return { r, o, entrega: x.entregas[0]! };
+  }
+
+  it("o primeiro pedido é o pagar na entrega: as boas-vindas entram no Pago do caixa (autor, validade), uma vez; toque repetido e outro caixa não dão outra", { timeout: 90_000 }, async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const conta = await membroDoClube();
+    const a = await naEntregaEntregue(m, conta);
+    // Entregue e sem Pago: nada ainda.
+    expect(await boasVindas(conta)).toEqual([]);
+    const chave = randomUUID();
+    await receber(caixa, a.entrega, { valorVistoCentavos: a.o.total }, chave);
+    expect(await boasVindas(conta)).toEqual([{ loja_pedido_id: a.o.id, pontos: BOAS_VINDAS, por: caixa.usuarioId, estornado: false }]);
+    const dias = (
+      await sql<{ d: number }>`SELECT extract(day FROM expira_em - em)::int AS d FROM clube_ponto_movimento WHERE loja_pedido_id = ${a.o.id} AND tipo = 'presente'`.execute(db)
+    ).rows[0]!.d;
+    expect(dias).toBe(30);
+    // Os pontos do pedido (0190) e as boas-vindas, juntos no saldo.
+    expect(await saldoDe(conta)).toBe(a.o.p + BOAS_VINDAS);
+    // O mesmo toque, outro caixa e um "quitada" a mais direto no banco: uma vez só.
+    expect(await receber(caixa, a.entrega, { valorVistoCentavos: a.o.total }, chave)).toMatchObject({ repetido: true });
+    expect((await erroDe(receber(caixa2, a.entrega, { valorVistoCentavos: a.o.total }))).message).toMatch(/já foi (marcado Pago|fechado)/);
+    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${a.r.pedidoId}, 'quitada', ${a.o.total}, ${caixa.usuarioId})`.execute(db);
+    expect(await boasVindas(conta)).toHaveLength(1);
+    // O próximo pedido pago (online) não ganha de novo.
+    await onlinePago(conta);
+    expect(await boasVindas(conta)).toHaveLength(1);
+  });
+
+  it("o pagar na entrega em aberto e depois um online pago: o online não ganha (não é o primeiro enviado); o pagar na entrega ganha no Pago", { timeout: 90_000 }, async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const conta = await membroDoClube();
+    const a = await naEntregaEntregue(m, conta);
+    const online = await onlinePago(conta);
+    expect(await boasVindas(conta)).toEqual([]);
+    expect((await movimentosDoPedido(online.id)).map((y) => y.tipo)).toEqual(["ganho"]);
+    await receber(caixa, a.entrega, { valorVistoCentavos: a.o.total });
+    expect(await boasVindas(conta)).toEqual([{ loja_pedido_id: a.o.id, pontos: BOAS_VINDAS, por: caixa.usuarioId, estornado: false }]);
+  });
+
+  it("o pagar na entrega cancelado não conta como o primeiro: o próximo pedido pago ganha (H59); o cancelamento depois das boas-vindas as tira (estorno)", { timeout: 90_000 }, async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const conta = await membroDoClube();
+    // Cancelado antes do Saí: não ganha, e não conta.
+    const r1 = await pedirNaEntrega(conta, { forma: "dinheiro" });
+    await cancelarTudo(r1.pedidoId, false);
+    const b = await naEntregaEntregue(m, conta);
+    await receber(caixa, b.entrega, { valorVistoCentavos: b.o.total });
+    expect(await boasVindas(conta)).toEqual([{ loja_pedido_id: b.o.id, pontos: BOAS_VINDAS, por: caixa.usuarioId, estornado: false }]);
+    // O cancelamento gravado depois (o estorno à mão, com o financeiro): as boas-vindas saem junto com os pontos do pedido.
+    await sql`INSERT INTO loja_pedido_cancelamento (loja_pedido_id, chave, motivo, material_serve, producao, por)
+      VALUES (${b.o.id}, ${`cancela-${randomUUID()}`}, 'Estorno feito à mão com o financeiro', false, 'depois', ${gerente.usuarioId})`.execute(db);
+    expect(await boasVindas(conta)).toEqual([{ loja_pedido_id: b.o.id, pontos: BOAS_VINDAS, por: caixa.usuarioId, estornado: true }]);
+    expect(await saldoDe(conta)).toBe(0);
+    // O presente volta a valer no próximo pedido pago (H59), aqui um online.
+    const c = await onlinePago(conta);
+    expect((await boasVindas(conta)).map((y) => [y.loja_pedido_id, y.estornado])).toEqual([
+      [b.o.id, true],
+      [c.id, false],
+    ]);
+  });
+
+  it("dois caixas marcando Pago ao mesmo tempo (3 rodadas): um Pago e uma vez as boas-vindas, sem impasse", { timeout: 90_000 }, async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    for (let i = 0; i < 3; i++) {
+      const conta = await membroDoClube();
+      const a = await naEntregaEntregue(m, conta);
+      const res = await Promise.allSettled([receber(caixa, a.entrega, { valorVistoCentavos: a.o.total }), receber(caixa2, a.entrega, { valorVistoCentavos: a.o.total })]);
+      const erros = res.filter((y) => y.status === "rejected").map((y) => (y as PromiseRejectedResult).reason as { code?: string; message: string });
+      expect(erros.filter((e) => e.code === "40P01" || /Atualize a tela/.test(e.message))).toEqual([]);
+      expect(res.filter((y) => y.status === "fulfilled")).toHaveLength(1);
+      expect(await boasVindas(conta)).toHaveLength(1);
+    }
+  });
+
+  it("sem retroativo: o pagar na entrega pago sem as boas-vindas (antes da 0201) segue como o primeiro; o próximo pedido pago não ganha. O banco recusa as boas-vindas forjadas", { timeout: 90_000 }, async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const conta = await membroDoClube();
+    const a = await naEntregaEntregue(m, conta);
+    // Forjada antes do Pago: recusada pela conferência do extrato.
+    const forjar = (lojaPedidoId: number) =>
+      sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, expira_em, presente, presente_ref, por)
+        VALUES (${conta}, 'presente', ${BOAS_VINDAS}, ${lojaPedidoId}, 'infinity', 'boas_vindas', ${`pedido:${lojaPedidoId}`}, ${caixa.usuarioId})`.execute(db);
+    expect((await erroDoBanco(forjar(a.o.id))).message).toMatch(/fora do primeiro pedido pago/);
+    // O Pago como antes desta migração (o gatilho das boas-vindas desligado só neste trecho).
+    await sql`ALTER TABLE pedido_conta_evento DISABLE TRIGGER pedido_conta_evento_boas_vindas_na_entrega`.execute(db);
+    try {
+      await receber(caixa, a.entrega, { valorVistoCentavos: a.o.total });
+    } finally {
+      await sql`ALTER TABLE pedido_conta_evento ENABLE TRIGGER pedido_conta_evento_boas_vindas_na_entrega`.execute(db);
+    }
+    expect(await boasVindas(conta)).toEqual([]);
+    // O próximo pedido pago: não é o primeiro enviado, não ganha; forjada nele, recusada.
+    const online = await onlinePago(conta);
+    expect(await boasVindas(conta)).toEqual([]);
+    expect((await erroDoBanco(forjar(online.id))).message).toMatch(/fora do primeiro pedido pago/);
   });
 });

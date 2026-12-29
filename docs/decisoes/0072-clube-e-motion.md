@@ -2142,3 +2142,31 @@ também não; com o pedido fechado, aparece e entra uma vez; o pedido de outra c
 (revisão do PR 493, M2 e M4): não contam o cancelado, a comanda de onde a conta foi tirada, o de R$ 0 e o devolvido; a
 comanda e a loja respondem "a partir do primeiro pedido pago"; o fechado e pago conta. Os testes antigos do
 aniversário ganharam um pedido pago de teste (`pedidoPagoDeTeste`, em `apoio.ts`).
+
+## As boas-vindas no Pago do caixa do pagar na entrega (decidido pelo responsável em 29/12/2026; migração 0201)
+- **Decisão do responsável (29/12/2026):** o pedido para pagar na entrega pago no caixa (o caixa recebe do motoboy; decisão
+  0073, seção 2j) também dá o presente de boas-vindas, como o pedido pago online, com a mesma regra (H54 e H59): uma vez por
+  conta, no primeiro pedido desde a entrada no Clube, sem contar os cancelados; o cancelamento depois tira o presente por
+  estorno e ele volta a valer no próximo pedido pago.
+- **H209 (hipótese do coordenador, 29/12/2026). Sem retroativo:** quem já teve o primeiro pedido (um pagar na entrega pago
+  antes da 0201, sem o presente) não ganha as boas-vindas depois: o primeiro pedido já passou. A chave do pagar na entrega
+  nasce desligada em produção; na homologação são só pedidos de teste.
+- **H210 (hipótese do coordenador, 29/12/2026). "Primeiro pedido" é o primeiro enviado à cozinha** desde a entrada no Clube
+  (sem os cancelados e o do totem em serviço), como já era no online. Escrito como "nenhum outro pedido da conta enviado ANTES
+  deste" (`clube_boas_vindas_outro_antes`, pela hora do primeiro envio de cada pedido; na mesma hora, pelo número), nos dois
+  caminhos e na conferência do extrato. No online é o mesmo de antes (a cobrança paga envia o pedido na hora). No pagar na
+  entrega, o pedido vai à cozinha no "Pagar" e o Pago vem depois: com um pagar na entrega em aberto, o pedido online pago
+  feito depois não ganha (não é o primeiro), e o pagar na entrega ganha no Pago; se o pagar na entrega for cancelado, o
+  próximo pedido pago ganha.
+  **Caso de canto (anotado):** com o pagar na entrega em aberto, o online pago depois não ganha; se o pagar na entrega for
+  cancelado só DEPOIS disso, o online (já pago) não ganha mais e o pedido seguinte também não (o online é o primeiro enviado
+  que ficou). O presente se perde nesse caso, como já podia acontecer no online com dois pedidos quase juntos.
+- **Como:** o gatilho `pedido_conta_evento_boas_vindas_na_entrega` (no "quitada" do pedido para pagar na entrega, com o Pago
+  do caixa de pé, `loja_na_entrega_pago_do_caixa`); autor: o caixa que marcou Pago (RC-17); um presente que não confere nunca
+  derruba o Pago (como no online). A conferência do extrato aceita as boas-vindas pelo Pago do caixa.
+- **Testes** (`entregas-na-entrega.teste.ts`, PostgreSQL real): o primeiro pedido é o pagar na entrega (uma vez; toque
+  repetido, outro caixa e um "quitada" a mais não dão outra; o online seguinte não ganha); o pagar na entrega em aberto e
+  depois o online pago; o cancelado antes do Pago e o próximo pago ganha; o cancelamento depois tira o presente e ele volta no
+  próximo pedido pago; dois caixas ao mesmo tempo; sem retroativo e a forjada recusada. `migracao-0201.teste.ts`: ida, volta
+  letra por letra e ida. Sabotagens: o "antes" trocado por "qualquer outro" e a conferência sem o Pago do caixa (vermelhos).
+
