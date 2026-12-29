@@ -26,7 +26,7 @@ export default async function PaginaDosPaineis({ searchParams }: { searchParams:
   // Sem a ação da tela, ou quando nem o de hoje pôde ser lido: a Casca mostra a recusa ou o aviso, sem erro 500 (a recusa
   // do domínio já ficou na auditoria).
   const soAviso = (texto: string) => (
-    <Casca ator={ator} app={app} exige={ACAO_DOS_PAINEIS}>
+    <Casca ator={ator} app={app} exige="paineis.ver">
       <p className="hor-vazio">{texto}</p>
     </Casca>
   );
@@ -46,7 +46,7 @@ export default async function PaginaDosPaineis({ searchParams }: { searchParams:
     }
   }
   return (
-    <Casca ator={ator} app={app} exige={ACAO_DOS_PAINEIS}>
+    <Casca ator={ator} app={app} exige="paineis.ver">
       <TelaDosPaineis p={p} erro={erro} />
     </Casca>
   );

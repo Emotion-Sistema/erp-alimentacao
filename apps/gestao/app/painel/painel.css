@@ -168,3 +168,6 @@
   .pn__botoes, .pn__filtros, .pn-bloco__mais { display: none !important; }
   .pn-numero, .pn-bloco { box-shadow: none; border: 1px solid var(--cor-linha); break-inside: avoid; }
 }
+
+/* O canal escolhido e "Só o salão" ao lado do período (Painéis, decisão 0081): selos, nunca resumo em linha corrida. */
+.pn__selos { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: var(--espaco-2); vertical-align: middle; }

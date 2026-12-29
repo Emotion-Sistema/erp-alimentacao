@@ -7,7 +7,7 @@
  */
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Aviso, Botao } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import {
   DATA_MINIMA_DO_RELATORIO,
@@ -74,9 +74,13 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
           <h1>Painéis</h1>
           <span className="pn__intervalo" data-testid="intervalo">
             {intervalo}
-            {f.canal ? ` · ${NOME_DO_CANAL_DOS_PAINEIS[f.canal]}` : ""}
-            {p.vista.soSalao ? " · só o salão" : ""}
           </span>
+          {(f.canal || p.vista.soSalao) && (
+            <span className="pn__selos">
+              {f.canal && <SeloDeSituacao situacao="info">{NOME_DO_CANAL_DOS_PAINEIS[f.canal]}</SeloDeSituacao>}
+              {p.vista.soSalao && <SeloDeSituacao situacao="info">Só o salão</SeloDeSituacao>}
+            </span>
+          )}
           <p className="hor-tela__intro">Os números da loja no período, comparados com o período anterior. Toque em qualquer número para ver a lista que o forma.</p>
         </div>
         <div className="pn__botoes">
@@ -141,7 +145,7 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
                 nome: textoDaHora(h.hora),
                 valor: h.atual,
                 texto: valorDaHora(h.atual),
-                apoio: `${p.comparacao}: ${valorDaHora(h.anterior)}`,
+                apoio: `${p.comparacao.charAt(0).toUpperCase()}${p.comparacao.slice(1)}: ${valorDaHora(h.anterior)}.`,
                 aoAbrir: () => abrir("hora", `Às ${textoDaHora(h.hora)}`, { hora: h.hora }),
               }))}
             />
@@ -159,7 +163,7 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
                   nome: m.nome,
                   valor: m.quantidade,
                   texto: `${numero(m.quantidade)} un`,
-                  apoio: `${m.valorCentavos !== null ? `${reais(m.valorCentavos)} · ` : ""}${p.comparacao}: ${numero(m.anterior)} un`,
+                  apoio: `${m.valorCentavos !== null ? `Vendas: ${reais(m.valorCentavos)}. ` : ""}${p.comparacao.charAt(0).toUpperCase()}${p.comparacao.slice(1)}: ${numero(m.anterior)} un.`,
                   aoAbrir: () => abrir("produto", m.nome, { produtoId: m.produtoId }),
                 }))}
               />

@@ -70,7 +70,7 @@ export function GavetaDaOrigem({
   return (
     <JanelaModal
       titulo={`De onde vem: ${aberto.titulo}`}
-      tituloVisivel={<TopoDaGaveta olho="Painéis · de onde vem este número" titulo={aberto.titulo} />}
+      tituloVisivel={<TopoDaGaveta olho="Painéis: de onde vem este número" titulo={aberto.titulo} />}
       sujo={false}
       aoMexer={() => undefined}
       aoFechar={aoFechar}
