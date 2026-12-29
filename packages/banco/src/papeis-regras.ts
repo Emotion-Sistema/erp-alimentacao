@@ -241,8 +241,13 @@ export const PERMISSOES_DAS_TABELAS = `
     -- gatilhos de "nada muda" recusam qualquer mudança de verdade.
     REVOKE INSERT, UPDATE ON empresa_cadastro, contabil_pacote, contabil_pacote_versao, contabil_pacote_entrega FROM erp_worker;
     -- Os degraus do escalonamento do chamado da mesa (migração 0199, revisão do PR 735, L3): só o worker grava; a gestão só lê.
-    REVOKE INSERT, UPDATE ON mesa_chamado_degrau FROM erp_app;
-    REVOKE UPDATE ON mesa_chamado_degrau FROM erp_worker;
+    -- Com a condição: os testes de migrações de antes aplicam estas permissões sem a 0199.
+    DO $mesa0199$ BEGIN
+      IF to_regclass('public.mesa_chamado_degrau') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON mesa_chamado_degrau FROM erp_app;
+        REVOKE UPDATE ON mesa_chamado_degrau FROM erp_worker;
+      END IF;
+    END $mesa0199$;
     -- Base do financeiro completo (migração 0185, decisão 0079): contas, saldo inicial e plano de contas são da gestão (com
     -- financeiro.gerenciar). O worker só lê (os lançamentos automáticos dos próximos PRs apontam para elas, não as mudam).
     -- Com a condição: os testes de migrações de antes (ex.: o da 0181) aplicam estas permissões sem a 0185.

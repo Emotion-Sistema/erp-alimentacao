@@ -34,3 +34,5 @@ Branch `feat/mesa-chamado-escalonar` (da main com o PR 710). Detalhes na decisã
   antigo. **L5:** atrasado, só o urgente. **L6:** travas na ordem (aviso, pessoa), também no "marcar vistos".
 - O teste de tela do espaço das telas saiu do PR (a correção é do PR 734).
 - **Lição:** um CTE com o nome de uma tabela (`aviso`) esconde a tabela nas subconsultas seguintes; dei outro nome.
+- **CI:** os testes das migrações de antes (0181, 0197) aplicam o `papeis-regras.ts` sem a 0199: o REVOKE da tabela nova falhava
+  ("relation does not exist"). Ficou com a condição `to_regclass`, como o das tabelas do financeiro.
