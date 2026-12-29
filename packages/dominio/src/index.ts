@@ -73,6 +73,7 @@ export * from "./loja-codigo-funcionario";
 export * from "./totens";
 export * from "./totem-pago-sem-confirmacao";
 export * from "./paineis-tv";
+export * from "./midia";
 export * from "./totem-pedido";
 export * from "./totem-vitrine";
 export * from "./totem-cartao";

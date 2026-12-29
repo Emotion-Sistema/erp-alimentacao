@@ -253,6 +253,17 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/site/equipe/retirar", acao: "equipe.site", chamar: (c) => r.retirarAutorizacaoNoSite(req("/api/site/equipe/retirar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/site/equipe/modelo", acao: "equipe.site", chamar: (c) => r.salvarModeloDaAutorizacaoNoSite(req("/api/site/equipe/modelo", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/site/equipe/foto", acao: "equipe.site", chamar: (c) => r.verFotoDaEquipe(req("/api/site/equipe/foto?codigo=0000000000000000000a", "GET", c)) },
+  // Biblioteca de mídia das TVs (E34, PR 1; decisão 0081; H5): midia.editar (sócios, administrador, gerente e programador).
+  { metodo: "GET", caminho: "/api/midia", acao: "midia.editar", chamar: (c) => r.verMidia(req("/api/midia", "GET", c)) },
+  { metodo: "POST", caminho: "/api/midia/imagem", acao: "midia.editar", chamar: (c) => r.enviarImagemDaBiblioteca(req("/api/midia/imagem", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/midia/video", acao: "midia.editar", chamar: (c) => r.iniciarVideoDaBiblioteca(req("/api/midia/video", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/midia/[id]/pedaco", acao: "midia.editar", chamar: (c) => r.enviarPedacoDaBiblioteca(req(`/api/midia/${INEXISTENTE}/pedaco`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/midia/[id]/concluir", acao: "midia.editar", chamar: (c) => r.concluirVideoDaBiblioteca(req(`/api/midia/${INEXISTENTE}/concluir`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/midia/[id]/desistir", acao: "midia.editar", chamar: (c) => r.desistirDoVideoDaBiblioteca(req(`/api/midia/${INEXISTENTE}/desistir`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/midia/[id]/alterar", acao: "midia.editar", chamar: (c) => r.alterarArquivoDaBiblioteca(req(`/api/midia/${INEXISTENTE}/alterar`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/midia/[id]/tirar", acao: "midia.editar", chamar: (c) => r.tirarArquivoDaBiblioteca(req(`/api/midia/${INEXISTENTE}/tirar`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "GET", caminho: "/api/midia/[id]/miniatura", acao: "midia.editar", chamar: (c) => r.verMiniaturaDaBiblioteca(req(`/api/midia/${INEXISTENTE}/miniatura`, "GET", c), { id: INEXISTENTE }) },
+  { metodo: "GET", caminho: "/api/midia/[id]/arquivo", acao: "midia.editar", chamar: (c) => r.verArquivoDaBiblioteca(req(`/api/midia/${INEXISTENTE}/arquivo`, "GET", c), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/caixa/terminais", acao: "caixa.configurar", chamar: (c) => r.criarTerminalDoCaixa(req("/api/caixa/terminais", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/terminais/ativo", acao: "caixa.configurar", chamar: (c) => r.ativarTerminalDoCaixa(req("/api/caixa/terminais/ativo", "POST", c, {})) },
   // E17: conta e recebimento.

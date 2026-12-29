@@ -218,6 +218,16 @@ export const PERMISSOES_DAS_TABELAS = `
       INSERT (unidade_id, nome, criado_por), UPDATE (revogado_em, revogado_por) ON painel_tv TO erp_app;
     GRANT SELECT (id, tv_id, criado_em, criado_por, expira_em, encerrado_em, encerramento),
       INSERT (tv_id, sal, resumo, criado_por), UPDATE (encerrado_em, encerramento) ON painel_tv_codigo TO erp_app;
+    -- A biblioteca de mídia das TVs (migração 0184, decisão 0081; E34, PR 1): só a gestão. Ela grava o arquivo só nas colunas
+    -- dela (a hora, o prazo do envio e a situação inicial são do banco; o que é lido do arquivo e o fim, só na mudança de
+    -- situação, que o gatilho confere) e os pedaços, que nunca mudam; apaga só pedaço de envio abandonado (o gatilho confere).
+    -- O worker não lê nada (a TV de mídia recebe a programação por uma função estreita, PR 2).
+    REVOKE ALL ON midia_arquivo, midia_pedaco FROM erp_app, erp_worker;
+    GRANT SELECT,
+      INSERT (unidade_id, tipo, nome, bytes, sha256, criado_por, uso_autorizado_por, valido_de, valido_ate),
+      UPDATE (nome, valido_de, valido_ate, situacao, largura, altura, duracao_ms, codificacao, tem_audio, miniatura, abandono, inativado_por)
+      ON midia_arquivo TO erp_app;
+    GRANT SELECT, INSERT (arquivo_id, ordem, conteudo), DELETE ON midia_pedaco TO erp_app;
     -- Batimento do totem (migração 0121, PR T1b): a última conexão só a batida grava (função do papel do totem); os episódios
     -- "sem sinal" e os lembretes só a vigia grava (função do worker). A gestão só LÊ a última conexão (Configurações, Totens)
     -- e, dos episódios, o número e quando acabaram (o alerta do episódio que acabou aparece resolvido pelo sistema). O worker,

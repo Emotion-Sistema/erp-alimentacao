@@ -17,6 +17,9 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "caixa.fechamentos_ver", "caixa.conferir", "site.precos", "empresas.ver", "empresas.gerenciar",
   // Painel do site (decisão 0052; RC-07 §4.2, 18/11/2026): a gerência edita; publicar é dos sócios e do administrador.
   "site.editar",
+  // Mídia das TVs (decisão 0081, H5 do plano da E34): a gerência monta a biblioteca e as playlists; publicar é dos sócios e do
+  // administrador (como o site).
+  "midia.editar",
   // "Hoje no almoço" (S2, decisão 0054, hipótese): quem muda os cadastros.
   "almoco.escolher",
   // Loja online (E26, decisão 0051, hipótese): área, taxa e limites, da gerência para cima.
@@ -69,6 +72,8 @@ const NA_ENTREGA: Acao = "delivery.pagar_na_entrega";
 const TOTENS: Acao = "totens.gerenciar";
 /** Gerenciar as TVs de retirada (decisão 0077, H1, hipótese): os mesmos do totem (sócios, administrador e programador). */
 const TVS: Acao = "tvs.gerenciar";
+/** Publicar nas TVs de mídia (decisão 0081, H5 do plano da E34): os sócios, o administrador e o programador; o gerente monta, não publica. */
+const MIDIA_PUBLICAR: Acao = "midia.publicar";
 /** Aparelho liberado pelo QR (decisão 0075, H2 aprovada em 26/12/2026): gerar o QR, ver e revogar; os sócios, o administrador e o programador. */
 const APARELHOS: Acao[] = ["aparelhos.liberar", "aparelhos.gerenciar"];
 
@@ -83,11 +88,11 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0047 (hipótese): o cadastro dos convênios de empresas é dos sócios e do administrador.
   // Decisão 0048 (hipótese): a configuração fiscal e o cadastro fiscal dos produtos, só sócios e administrador.
   // Decisão 0011 (responsável, 19/12/2026): "Definir nova senha" de outra pessoa, só o sócio investidor e o programador.
-  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, "usuarios.nova_senha", REGRA_MOTOBOY, NA_ENTREGA, TOTENS, TVS, ...APARELHOS],
-  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "convenios.gerenciar", CHAVE, TOTENS, TVS, ...APARELHOS],
+  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, "usuarios.nova_senha", REGRA_MOTOBOY, NA_ENTREGA, TOTENS, TVS, ...APARELHOS, MIDIA_PUBLICAR],
+  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "convenios.gerenciar", CHAVE, TOTENS, TVS, ...APARELHOS, MIDIA_PUBLICAR],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, REGRA_MOTOBOY, NA_ENTREGA, TOTENS, TVS, ...APARELHOS],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, REGRA_MOTOBOY, NA_ENTREGA, TOTENS, TVS, ...APARELHOS, MIDIA_PUBLICAR],
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: [...GESTAO_SEM_FINANCEIRO, CAFE, ENTRADAS],
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.

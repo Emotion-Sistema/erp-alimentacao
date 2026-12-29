@@ -19,6 +19,7 @@ export * from "./rotas/financeiro";
 export * from "./rotas/fiscal";
 export * from "./rotas/importar";
 export * from "./rotas/loja-e-site";
+export * from "./rotas/midia";
 export * from "./rotas/pedidos";
 export * from "./rotas/producao";
 export * from "./rotas/saude";

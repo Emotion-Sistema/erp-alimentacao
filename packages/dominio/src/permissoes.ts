@@ -154,6 +154,12 @@ export const ACOES = [
   // publicação; quem publica (sócios e administrador) publica, agenda, tira do ar e tira o selo de provisório.
   "site.editar",
   "site.publicar",
+  // Mídia das TVs (E34, decisão 0081; HIPÓTESE H5 do plano, aprovada pelo "ok para construir" de 29/12/2026), no molde do site:
+  // quem monta (sócios, administrador, gerente e programador) envia vídeos e imagens para a biblioteca, muda o nome e a
+  // validade, tira da biblioteca e, depois, monta as playlists; quem publica (sócios, administrador e programador) publica,
+  // volta para a versão anterior e cuida das TVs de mídia. O gerente (não sócio) monta, mas não publica.
+  "midia.editar",
+  "midia.publicar",
   // "Hoje no almoço" (S2, E25.5, decisão 0054; HIPÓTESE do RC-07 estrutura §5: quem já muda os cadastros): escolher os pratos
   // do almoço de cada dia da semana. Vale na hora (é a rotina do dia, sem passar pela publicação), com autor e hora.
   "almoco.escolher",
@@ -314,12 +320,12 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.
-  // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica.
+  // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica. Decisão 0081 (H5 do plano da E34): o mesmo na mídia das TVs.
   // Decisão 0062 (15/12/2026): a chave do desconto de funcionário é só dos sócios e do administrador.
   // Decisão 0064: opera a tela da cafeteria.
   // Decisão 0066 (H35, hipótese): não gerencia os totens. Decisão 0077 (H1, hipótese): nem as TVs de retirada.
   // Decisão 0075 (H2, aprovada em 26/12/2026): não gera o QR de liberação de aparelho nem revoga aparelhos.
-  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto", "totens.gerenciar", "tvs.gerenciar", "aparelhos.liberar", "aparelhos.gerenciar"), "producao.cafeteria", "clube.conferir_entradas"],
+  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "midia.publicar", "equipe.site", "funcionarios.desconto", "totens.gerenciar", "tvs.gerenciar", "aparelhos.liberar", "aparelhos.gerenciar"), "producao.cafeteria", "clube.conferir_entradas"],
   financeiro: [
     "financeiro.ver",
     "financeiro.gerenciar",
