@@ -79,6 +79,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- do banco gravam (SECURITY DEFINER: o ganho na confirmação do pagamento, o estorno no cancelamento, o vencimento e a
     -- conta apagada); o aplicativo e o worker só leem (só números, sem dado pessoal).
     REVOKE INSERT, UPDATE ON clube_ponto_movimento FROM erp_app, erp_worker;
+    -- Boas-vindas adiadas do Clube (migração 0201, decisão 0072, "Ganha no próximo"): só os gatilhos do banco gravam a marca
+    -- (SECURITY DEFINER); o aplicativo e o worker só leem.
+    REVOKE INSERT, UPDATE ON clube_boas_vindas_adiada FROM erp_app, erp_worker;
     -- Prêmios e troca do Clube (migração 0095, decisão 0072, parte 4): as versões dos prêmios só o banco grava (o gatilho do
     -- catálogo, a cada gravação na gestão); os itens de prêmio do pedido só a loja grava, no "Pagar" (o banco confere). O
     -- valor de referência do ponto é da gestão (só de inserção); o worker não precisa dele. Desde a 0146, a linha da troca de

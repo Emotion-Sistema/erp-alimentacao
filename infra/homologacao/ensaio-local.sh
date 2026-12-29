@@ -404,6 +404,12 @@ for papel in como_app como_worker; do
   "$papel" "INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, por) SELECT 1, 'resgate', -1, 1 WHERE false" 2>/dev/null && falha "$papel: gravou direto no extrato de pontos do Clube"
   "$papel" "UPDATE clube_ponto_movimento SET pontos = 1 WHERE false" 2>/dev/null && falha "$papel: mudou o extrato de pontos do Clube"
 done
+# Decisão 0072 (migração 0201, "Ganha no próximo"): a marca das boas-vindas adiadas só pelos gatilhos do banco; o aplicativo e
+# o worker só leem.
+for papel in como_app como_worker; do
+  "$papel" "SELECT count(*) FROM clube_boas_vindas_adiada" >/dev/null || falha "$papel: não lê as boas-vindas adiadas do Clube"
+  "$papel" "INSERT INTO clube_boas_vindas_adiada (loja_pedido_id, conta_id) SELECT 1, 1 WHERE false" 2>/dev/null && falha "$papel: gravou direto as boas-vindas adiadas do Clube"
+done
 # Decisão 0072, parte 4 (migração 0095): as versões dos prêmios só o banco grava (gatilho do catálogo); os itens de prêmio
 # do pedido só a loja grava no "Pagar" (o banco confere); o valor de referência do ponto é só da gestão (o worker e a loja
 # nem leem). A loja continua sem nenhuma função nova (a troca e a troca desfeita são gatilhos SECURITY DEFINER).

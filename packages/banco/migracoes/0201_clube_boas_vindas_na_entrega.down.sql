@@ -1,6 +1,13 @@
--- Volta da 0201: as funções da 0141 (boas-vindas do online) e da 0190 (a conferência do extrato), sem o gatilho e as funções
--- novas. Os presentes já gravados ficam no extrato (só de inserção, RC-17).
+-- Volta da 0201: as funções da 0141 (boas-vindas do online) e da 0190 (a conferência do extrato), sem o gatilho, as funções
+-- novas e a tabela das marcas de adiado. Os presentes já gravados ficam no extrato (só de inserção, RC-17).
 SET LOCAL lock_timeout = '5s';
+
+-- As marcas de adiado são histórico (RC-17): com alguma gravada, a volta é recusada (trate à mão, pela skill migracao-segura).
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM clube_boas_vindas_adiada) THEN
+    RAISE EXCEPTION 'A 0201 não volta: há boas-vindas adiadas gravadas (clube_boas_vindas_adiada).';
+  END IF;
+END $$;
 
 DROP TRIGGER pedido_conta_evento_boas_vindas_na_entrega ON pedido_conta_evento;
 DROP FUNCTION pedido_conta_evento_boas_vindas_na_entrega();
@@ -187,4 +194,6 @@ BEGIN
 END $$;
 
 
-DROP FUNCTION clube_boas_vindas_outro_antes(integer, integer, timestamptz);
+DROP FUNCTION clube_boas_vindas_vez(integer, integer, timestamptz);
+DROP TABLE clube_boas_vindas_adiada;
+DROP FUNCTION clube_boas_vindas_adiada_confere();

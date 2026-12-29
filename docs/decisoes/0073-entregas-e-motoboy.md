@@ -490,7 +490,8 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
   mesmo valia para o online).
 - **Boas-vindas (decidido pelo responsável em 29/12/2026; migração 0201):** o Pago do caixa no pagar na entrega também dá o
   presente de boas-vindas do Clube, com a mesma regra do online (uma vez por conta, no primeiro pedido enviado à cozinha, sem
-  os cancelados; sem retroativo). Detalhes e hipóteses H209 e H210 na decisão 0072, seção "As boas-vindas no Pago do caixa".
+  os cancelados; sem retroativo; e "Ganha no próximo" quando só um pedido anterior em aberto segurava, decisão do responsável
+  de 29/12/2026). Detalhes e hipóteses H209 e H210 na decisão 0072, seção "As boas-vindas no Pago do caixa".
 
 ### Pendências da parte 5
 - **Perguntas ao contador** (nenhuma regra fiscal nova foi inventada; a nota é pedida no Pago do caixa, o mesmo gatilho da

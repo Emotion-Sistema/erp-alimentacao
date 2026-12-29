@@ -2,38 +2,91 @@
 -- H59; decisão 0073, seção 2j): o pedido para pagar na entrega de um membro, pago no caixa (o caixa recebe do motoboy), dá o
 -- presente de boas-vindas como o pedido pago online, com a mesma regra:
 --   - uma vez por conta (só um presente de boas-vindas de pé; o do pedido cancelado sai por estorno e volta a valer, H59);
---   - no "primeiro pedido": o primeiro enviado à cozinha desde a entrada no Clube, sem contar os cancelados e o do totem em
---     serviço (hipótese do coordenador, 29/12/2026, registrada na 0072). "Primeiro" passa a ser escrito como "nenhum outro
---     enviado ANTES deste" (`clube_boas_vindas_outro_antes`), nos dois caminhos: no online é o mesmo de antes (a cobrança paga
---     envia o pedido na hora); no pagar na entrega, o pedido foi enviado no "Pagar" e o Pago vem depois, e um pedido feito
---     no meio tempo não lhe tira o presente (é ele que não é o primeiro);
---   - sem retroativo: quem já teve o pedido para pagar na entrega pago antes desta migração não ganha depois (hipótese do
---     coordenador, 29/12/2026; a chave do pagar na entrega nasce desligada em produção);
+--   - no "primeiro pedido" desde a entrada no Clube, sem contar os cancelados e o do totem em serviço (H210), com a decisão do
+--     responsável de 29/12/2026 para o caso de canto ("Ganha no próximo"): o pedido pago que não ganhou SÓ porque havia um
+--     pedido anterior da conta em aberto (um pagar na entrega enviado à cozinha, sem Pago e sem cancelamento) fica marcado como
+--     "adiado" (`clube_boas_vindas_adiada`); o próximo pedido pago ganha se não houver pedido anterior em aberto e todos os
+--     anteriores pagos forem adiados. "Anterior" é pela hora do primeiro envio à cozinha (na mesma hora, pelo número);
+--   - sem retroativo (H54 e H209): a marca só nasce com esta migração, no pagamento de um pedido com o presente ligado e o
+--     membro ativo. Pedido pago antes da 0201 (ou com o presente desligado) não tem a marca e continua segurando: quem já teve
+--     um pedido pago sem o presente não ganha depois;
 --   - um presente que não confere nunca derruba o Pago (como no online: o aviso fica no registro do banco).
 -- O presente sai junto no cancelamento gravado, pelo gatilho de sempre (`loja_pedido_cancelamento_tira_pontos`).
--- Reversível: a volta devolve as funções da 0141 e da 0190 e tira as duas novas (os presentes gravados ficam no extrato).
+-- Reversível: a volta devolve as funções da 0141 e da 0190, tira as novas e a tabela das marcas (só sem marcas gravadas: as
+-- marcas são histórico, RC-17); os presentes gravados ficam no extrato.
 
 -- O gatilho novo é em pedido_conta_evento (tabela da venda): desiste em 5 s em vez de fazer fila.
 SET LOCAL lock_timeout = '5s';
 
--- 1. Há outro pedido da conta enviado à cozinha antes deste (desde `p_desde`, a entrada no Clube; sem os cancelados e os do
---    totem em serviço)? "Antes" pela hora do primeiro envio de cada pedido; na mesma hora, pelo número do pedido.
-CREATE FUNCTION clube_boas_vindas_outro_antes(p_conta integer, p_loja_pedido integer, p_desde timestamptz) RETURNS boolean
+-- 1. A marca do pedido pago que não ganhou as boas-vindas só porque havia um pedido anterior em aberto. Só de inserção; só as
+--    funções do banco gravam (o aplicativo e o worker só leem; papeis-regras.ts).
+CREATE TABLE clube_boas_vindas_adiada (
+  loja_pedido_id integer PRIMARY KEY REFERENCES loja_pedido (id),
+  conta_id       integer NOT NULL,
+  em             timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TRIGGER clube_boas_vindas_adiada_imutavel BEFORE UPDATE OR DELETE ON clube_boas_vindas_adiada FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER clube_boas_vindas_adiada_sem_truncate BEFORE TRUNCATE ON clube_boas_vindas_adiada FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON clube_boas_vindas_adiada FROM PUBLIC;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON clube_boas_vindas_adiada FROM erp_app;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON clube_boas_vindas_adiada FROM erp_worker;
+  END IF;
+END $$;
+
+-- 2. A vez das boas-vindas do pedido `p_loja_pedido` da conta (desde `p_desde`, a entrada no Clube), olhando os pedidos
+--    anteriores (enviados à cozinha antes dele, sem os cancelados e os do totem em serviço):
+--      'nao'    algum anterior foi pago (ou está fora de um pagamento) sem a marca de adiado: este não é o primeiro;
+--      'adiada' nenhum assim, mas há um anterior em aberto (pagar na entrega sem o Pago do caixa): este espera;
+--      'ganha'  nenhum anterior em aberto e todo anterior pago foi adiado: este é o primeiro pedido.
+--    Não olha o presente ligado, o membro nem o presente de pé: quem chama confere.
+CREATE FUNCTION clube_boas_vindas_vez(p_conta integer, p_loja_pedido integer, p_desde timestamptz) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT EXISTS (
-    SELECT 1
+  WITH este AS (
+    SELECT (SELECT min(y.enviada_em) FROM loja_pedido o JOIN pedido_rodada y ON y.pedido_id = o.pedido_id AND y.estado = 'enviada'
+            WHERE o.id = p_loja_pedido) AS em
+  ), anteriores AS (
+    SELECT EXISTS (SELECT 1 FROM loja_pedido_na_entrega n WHERE n.loja_pedido_id = x.id) AND loja_na_entrega_pago_do_caixa(x.id) IS NULL AS aberto,
+           EXISTS (SELECT 1 FROM clube_boas_vindas_adiada a WHERE a.loja_pedido_id = x.id) AS adiado
     FROM loja_pedido x
     CROSS JOIN LATERAL (SELECT min(y.enviada_em) AS em FROM pedido_rodada y WHERE y.pedido_id = x.pedido_id AND y.estado = 'enviada') xe
-    CROSS JOIN LATERAL (SELECT min(y.enviada_em) AS em FROM loja_pedido o JOIN pedido_rodada y ON y.pedido_id = o.pedido_id AND y.estado = 'enviada'
-                        WHERE o.id = p_loja_pedido) oe
+    CROSS JOIN este e
     WHERE x.conta_id = p_conta AND x.id <> p_loja_pedido AND x.criado_em >= p_desde AND NOT x.totem_em_servico
       AND xe.em IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM loja_pedido_cancelamento c WHERE c.loja_pedido_id = x.id)
-      AND (oe.em IS NULL OR xe.em < oe.em OR (xe.em = oe.em AND x.id < p_loja_pedido)))
+      AND (e.em IS NULL OR xe.em < e.em OR (xe.em = e.em AND x.id < p_loja_pedido))
+  )
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM anteriores a WHERE NOT a.aberto AND NOT a.adiado) THEN 'nao'
+              WHEN EXISTS (SELECT 1 FROM anteriores a WHERE a.aberto) THEN 'adiada'
+              ELSE 'ganha' END
 $$;
-REVOKE ALL ON FUNCTION clube_boas_vindas_outro_antes(integer, integer, timestamptz) FROM PUBLIC;
+REVOKE ALL ON FUNCTION clube_boas_vindas_vez(integer, integer, timestamptz) FROM PUBLIC;
 
--- 2. As boas-vindas no Pago do caixa do pagar na entrega: a regra do online (loja_pagamento_presente_boas_vindas), com o Pago
+-- 2b. A marca só entra para um pedido pago cuja vez é 'adiada' agora (defesa: só as funções do banco gravam).
+CREATE FUNCTION clube_boas_vindas_adiada_confere() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  o record;
+  mb record;
+BEGIN
+  SELECT x.id, x.pedido_id, x.conta_id INTO o FROM loja_pedido x WHERE x.id = NEW.loja_pedido_id;
+  SELECT x.id, x.entrou_em INTO mb FROM clube_membro x WHERE x.id = clube_membro_ativo(NEW.conta_id);
+  IF o.id IS NULL OR o.conta_id IS DISTINCT FROM NEW.conta_id OR mb.id IS NULL
+     OR NOT (EXISTS (SELECT 1 FROM loja_pagamento lp JOIN pedido_pagamento p ON p.loja_pagamento_id = lp.id AND p.pedido_id = o.pedido_id
+                     WHERE lp.loja_pedido_id = o.id AND lp.estado = 'pago')
+             OR loja_na_entrega_pago_do_caixa(o.id) IS NOT NULL)
+     OR clube_boas_vindas_vez(NEW.conta_id, o.id, mb.entrou_em) <> 'adiada' THEN
+    RAISE EXCEPTION 'Boas-vindas adiadas sem um pedido anterior em aberto: nada é gravado.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION clube_boas_vindas_adiada_confere() FROM PUBLIC;
+CREATE TRIGGER clube_boas_vindas_adiada_confere BEFORE INSERT ON clube_boas_vindas_adiada FOR EACH ROW EXECUTE FUNCTION clube_boas_vindas_adiada_confere();
+
+-- 3. As boas-vindas no Pago do caixa do pagar na entrega: a regra do online (loja_pagamento_presente_boas_vindas), com o Pago
 --    do caixa de pé no lugar da cobrança paga; o autor é o caixa que marcou Pago (RC-17).
 CREATE FUNCTION pedido_conta_evento_boas_vindas_na_entrega() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -42,6 +95,7 @@ DECLARE
   cfg record;
   mb record;
   autor integer;
+  vez text;
 BEGIN
   SELECT x.id, x.pedido_id, x.conta_id, x.criado_em, x.totem_em_servico INTO o
     FROM loja_pedido x JOIN loja_pedido_na_entrega n ON n.loja_pedido_id = x.id WHERE x.pedido_id = NEW.pedido_id;
@@ -62,8 +116,20 @@ BEGIN
      OR EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = o.conta_id)
      OR NOT coalesce((SELECT x.ligado FROM clube_regras_versao x WHERE x.id = clube_versao_vigente()), false)
      OR EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.conta_id = o.conta_id AND x.tipo = 'presente' AND x.presente = 'boas_vindas'
-                AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = x.id AND e.tipo = 'estorno'))
-     OR clube_boas_vindas_outro_antes(o.conta_id, o.id, mb.entrou_em) THEN
+                AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = x.id AND e.tipo = 'estorno')) THEN
+    RETURN NULL;
+  END IF;
+  -- 0201: a vez das boas-vindas (decisão do responsável de 29/12/2026, "Ganha no próximo"): o pedido que espera um anterior em
+  -- aberto fica marcado como adiado, e o próximo pedido pago pode ganhar.
+  vez := clube_boas_vindas_vez(o.conta_id, o.id, mb.entrou_em);
+  IF vez = 'adiada' THEN
+    BEGIN
+      INSERT INTO clube_boas_vindas_adiada (loja_pedido_id, conta_id) VALUES (o.id, o.conta_id) ON CONFLICT DO NOTHING;
+    EXCEPTION WHEN check_violation THEN
+      RAISE WARNING 'Boas-vindas adiadas do Clube não entraram (pedido %).', o.id;
+    END;
+  END IF;
+  IF vez <> 'ganha' THEN
     RETURN NULL;
   END IF;
   BEGIN
@@ -79,12 +145,13 @@ REVOKE ALL ON FUNCTION pedido_conta_evento_boas_vindas_na_entrega() FROM PUBLIC;
 CREATE TRIGGER pedido_conta_evento_boas_vindas_na_entrega AFTER INSERT ON pedido_conta_evento
   FOR EACH ROW WHEN (NEW.tipo = 'quitada') EXECUTE FUNCTION pedido_conta_evento_boas_vindas_na_entrega();
 
--- 3. As boas-vindas do online: a da 0141, com o "primeiro enviado" pela função comum.
+-- 4. As boas-vindas do online: a da 0141, com a vez pela função comum (e a marca de adiado).
 CREATE OR REPLACE FUNCTION loja_pagamento_presente_boas_vindas() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   o record;
   cfg record;
   mb record;
+  vez text;
 BEGIN
   SELECT x.id, x.pedido_id, x.conta_id, x.criado_em, x.totem_em_servico INTO o FROM loja_pedido x WHERE x.id = NEW.loja_pedido_id;
   -- 0141 (revisão do PR 538, M1): o pedido do totem feito em serviço não dá o presente de boas-vindas.
@@ -106,9 +173,20 @@ BEGIN
      OR EXISTS (SELECT 1 FROM cliente_conta_fim f WHERE f.conta_id = o.conta_id)
      OR NOT coalesce((SELECT x.ligado FROM clube_regras_versao x WHERE x.id = clube_versao_vigente()), false)
      OR EXISTS (SELECT 1 FROM clube_ponto_movimento x WHERE x.conta_id = o.conta_id AND x.tipo = 'presente' AND x.presente = 'boas_vindas'
-                AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = x.id AND e.tipo = 'estorno'))
-     -- 0201: outro pedido enviado à cozinha ANTES deste (o "primeiro enviado"; a mesma regra do Pago do caixa).
-     OR clube_boas_vindas_outro_antes(o.conta_id, o.id, mb.entrou_em) THEN
+                AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = x.id AND e.tipo = 'estorno')) THEN
+    RETURN NULL;
+  END IF;
+  -- 0201: a vez das boas-vindas (decisão do responsável de 29/12/2026, "Ganha no próximo"): o pedido que espera um anterior em
+  -- aberto fica marcado como adiado, e o próximo pedido pago pode ganhar.
+  vez := clube_boas_vindas_vez(o.conta_id, o.id, mb.entrou_em);
+  IF vez = 'adiada' THEN
+    BEGIN
+      INSERT INTO clube_boas_vindas_adiada (loja_pedido_id, conta_id) VALUES (o.id, o.conta_id) ON CONFLICT DO NOTHING;
+    EXCEPTION WHEN check_violation THEN
+      RAISE WARNING 'Boas-vindas adiadas do Clube não entraram (pedido %).', o.id;
+    END;
+  END IF;
+  IF vez <> 'ganha' THEN
     RETURN NULL;
   END IF;
   BEGIN
@@ -122,7 +200,7 @@ BEGIN
 END $$;
 
 
--- 4. A conferência do extrato: a da 0190, com as boas-vindas também pelo Pago do caixa e o "primeiro enviado" pela função comum.
+-- 5. A conferência do extrato: a da 0190, com as boas-vindas também pelo Pago do caixa e a vez pela função comum.
 CREATE OR REPLACE FUNCTION clube_ponto_movimento_confere() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -218,16 +296,17 @@ BEGIN
       SELECT x.id, x.pedido_id, x.conta_id, x.criado_em, x.totem_em_servico INTO o FROM loja_pedido x WHERE x.id = NEW.loja_pedido_id;
       -- 0141 (revisão do PR 538, M1): o pedido do totem feito em serviço não dá o presente nem conta como o primeiro pedido.
       IF o.id IS NULL OR NEW.presente_ref <> 'pedido:' || o.id OR o.conta_id <> NEW.conta_id OR o.criado_em < mb.entrou_em OR o.totem_em_servico
-         -- 0201: pago online (a cobrança "pago" com o Pago dela) OU, no pagar na entrega, o Pago do caixa de pé.
+         -- 0201: pago online (a cobrança "pago" com o Pago dela) OU, no pagar na entrega, o Pago do caixa de pé, por quem o marcou
+         -- (o mesmo do ganho; revisão do PR 737, L1).
          OR NOT (EXISTS (SELECT 1 FROM loja_pagamento lp JOIN pedido_pagamento p ON p.loja_pagamento_id = lp.id AND p.pedido_id = o.pedido_id
                          WHERE lp.loja_pedido_id = o.id AND lp.estado = 'pago')
-                 OR loja_na_entrega_pago_do_caixa(o.id) IS NOT NULL)
+                 OR (NEW.por IS NOT NULL AND loja_na_entrega_pago_do_caixa(o.id) IS NOT DISTINCT FROM NEW.por))
          OR NOT EXISTS (SELECT 1 FROM pedido_rodada y WHERE y.pedido_id = o.pedido_id AND y.estado = 'enviada')
          OR EXISTS (SELECT 1 FROM loja_pedido_cancelamento c WHERE c.loja_pedido_id = o.id)
          OR EXISTS (SELECT 1 FROM clube_ponto_movimento b WHERE b.conta_id = NEW.conta_id AND b.tipo = 'presente' AND b.presente = 'boas_vindas'
                     AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = b.id AND e.tipo = 'estorno'))
-         -- 0201: outro pedido enviado à cozinha ANTES deste (o "primeiro enviado").
-         OR clube_boas_vindas_outro_antes(NEW.conta_id, o.id, mb.entrou_em) THEN
+         -- 0201: a vez das boas-vindas é deste pedido (nenhum anterior em aberto; todo anterior pago, adiado).
+         OR clube_boas_vindas_vez(NEW.conta_id, o.id, mb.entrou_em) <> 'ganha' THEN
         RAISE EXCEPTION 'Presente de boas-vindas do Clube fora do primeiro pedido pago: nada é gravado.' USING ERRCODE = 'check_violation';
       END IF;
     ELSIF NEW.presente = 'aniversario' THEN

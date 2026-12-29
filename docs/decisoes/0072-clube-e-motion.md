@@ -2148,25 +2148,39 @@ aniversário ganharam um pedido pago de teste (`pedidoPagoDeTeste`, em `apoio.ts
   0073, seção 2j) também dá o presente de boas-vindas, como o pedido pago online, com a mesma regra (H54 e H59): uma vez por
   conta, no primeiro pedido desde a entrada no Clube, sem contar os cancelados; o cancelamento depois tira o presente por
   estorno e ele volta a valer no próximo pedido pago.
-- **H209 (hipótese do coordenador, 29/12/2026). Sem retroativo:** quem já teve o primeiro pedido (um pagar na entrega pago
-  antes da 0201, sem o presente) não ganha as boas-vindas depois: o primeiro pedido já passou. A chave do pagar na entrega
-  nasce desligada em produção; na homologação são só pedidos de teste.
+- **H209 (hipótese do coordenador, 29/12/2026). Sem retroativo:** quem já teve o primeiro pedido pago sem o presente (um pagar
+  na entrega pago antes da 0201, ou qualquer pedido pago com o presente desligado, H54) não ganha as boas-vindas depois. A
+  chave do pagar na entrega nasce desligada em produção; na homologação são só pedidos de teste.
 - **H210 (hipótese do coordenador, 29/12/2026). "Primeiro pedido" é o primeiro enviado à cozinha** desde a entrada no Clube
-  (sem os cancelados e o do totem em serviço), como já era no online. Escrito como "nenhum outro pedido da conta enviado ANTES
-  deste" (`clube_boas_vindas_outro_antes`, pela hora do primeiro envio de cada pedido; na mesma hora, pelo número), nos dois
-  caminhos e na conferência do extrato. No online é o mesmo de antes (a cobrança paga envia o pedido na hora). No pagar na
-  entrega, o pedido vai à cozinha no "Pagar" e o Pago vem depois: com um pagar na entrega em aberto, o pedido online pago
-  feito depois não ganha (não é o primeiro), e o pagar na entrega ganha no Pago; se o pagar na entrega for cancelado, o
-  próximo pedido pago ganha.
-  **Caso de canto (anotado):** com o pagar na entrega em aberto, o online pago depois não ganha; se o pagar na entrega for
-  cancelado só DEPOIS disso, o online (já pago) não ganha mais e o pedido seguinte também não (o online é o primeiro enviado
-  que ficou). O presente se perde nesse caso, como já podia acontecer no online com dois pedidos quase juntos.
+  (sem os cancelados e o do totem em serviço), como já era no online. "Anterior" é pela hora do primeiro envio de cada pedido
+  (na mesma hora, pelo número). No pagar na entrega, o pedido vai à cozinha no "Pagar" e o Pago vem depois: com um pagar na
+  entrega em aberto, o pedido online pago feito depois não ganha, e o pagar na entrega ganha no Pago.
+- **Caso de canto: decidido pelo responsável em 29/12/2026, "Ganha no próximo"** (substitui a anotação do coordenador "sem
+  presente"): uma conta que ainda não tem presente de boas-vindas de pé ganha no próximo pedido pago se nenhum pedido anterior
+  dela estiver em aberto (enviado à cozinha, sem pagar e sem cancelar), mesmo que outros pedidos tenham ido à cozinha antes.
+  Exemplo: (1) um pagar na entrega fica em aberto; (2) um online pago não ganha (há um anterior em aberto); (3) o primeiro é
+  cancelado; (4) o próximo pedido pago ganha. Continua: nunca mais de um presente de pé por conta; o cancelado não conta.
+- **Como a H209 fica garantida (a escolha mais simples que é segura):** o pedido pago que não ganhou SÓ porque havia um pedido
+  anterior em aberto ganha uma **marca de adiado** (`clube_boas_vindas_adiada`, só de inserção, gravada pelo próprio gatilho
+  das boas-vindas, com o presente ligado e o membro ativo). A vez de um pedido (`clube_boas_vindas_vez`) é:
+  "não" se algum anterior foi pago sem a marca; "adiada" se há anterior em aberto; "ganha" se nenhum anterior está em aberto e
+  todo anterior pago foi adiado. Como a marca só nasce com a 0201 e só com o presente ligado, todo pedido pago antes (ou com o
+  presente desligado) continua sem a marca e segura o presente: ninguém ganha por pedido antigo. Uma data de corte não bastaria
+  para o presente desligado e ligado de novo depois. A marca forjada é recusada pelo banco (só entra com um anterior em aberto),
+  a gestão e o worker só leem, e a volta da 0201 é recusada com marca gravada (histórico, RC-17).
 - **Como:** o gatilho `pedido_conta_evento_boas_vindas_na_entrega` (no "quitada" do pedido para pagar na entrega, com o Pago
   do caixa de pé, `loja_na_entrega_pago_do_caixa`); autor: o caixa que marcou Pago (RC-17); um presente que não confere nunca
-  derruba o Pago (como no online). A conferência do extrato aceita as boas-vindas pelo Pago do caixa.
+  derruba o Pago (como no online). As boas-vindas do online usam a mesma vez (e gravam a mesma marca). A conferência do extrato
+  aceita as boas-vindas pelo Pago do caixa só com esse autor (o mesmo do ganho; revisão do PR 737, L1) e só na vez "ganha".
+- **O texto para o cliente** (regras dos prêmios, versão 2026-12-29): "Presente de boas-vindas: {pontos} no seu primeiro pedido
+  pelo app depois de entrar no Clube, quando ele for pago (online ou na entrega), válidos por {dias}..." (antes: "no seu
+  primeiro pedido pago pelo app", que não valia para o pagar na entrega). **O dossiê jurídico precisa receber o texto novo**
+  (`docs/juridico/clube-premios/modelo.html`, a linha dos presentes).
 - **Testes** (`entregas-na-entrega.teste.ts`, PostgreSQL real): o primeiro pedido é o pagar na entrega (uma vez; toque
   repetido, outro caixa e um "quitada" a mais não dão outra; o online seguinte não ganha); o pagar na entrega em aberto e
   depois o online pago; o cancelado antes do Pago e o próximo pago ganha; o cancelamento depois tira o presente e ele volta no
-  próximo pedido pago; dois caixas ao mesmo tempo; sem retroativo e a forjada recusada. `migracao-0201.teste.ts`: ida, volta
-  letra por letra e ida. Sabotagens: o "antes" trocado por "qualquer outro" e a conferência sem o Pago do caixa (vermelhos).
-
+  próximo pedido pago; dois caixas ao mesmo tempo; sem retroativo e a forjada recusada; o autor conferido pelo banco; o caso
+  de canto ("ganha no próximo"); a marca só com o presente ligado, a marca forjada recusada; a corrida entre o Pago do caixa e
+  a confirmação de um online da mesma conta (um presente só). `migracao-0201.teste.ts`: ida, volta recusada com marca, volta
+  letra por letra e ida. Sabotagens: a vez sem a marca (o caso de canto fica vermelho), toda anterior paga como adiada (sem
+  retroativo e presente desligado vermelhos), a conferência sem o Pago do caixa e sem o autor (vermelhos).
