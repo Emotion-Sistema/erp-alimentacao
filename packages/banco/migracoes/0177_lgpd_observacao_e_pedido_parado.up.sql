@@ -24,6 +24,10 @@
 --     "Pix não conferido" (sem_resposta_em), para a gerência conferir no banco e, se foi pago, devolver ao cliente. Depois dos
 --     30 dias, libera (revisão do PR 694, 2ª rodada, L1; decisão do coordenador de 29/12/2026, adendo da 0053). Vale para o
 --     pedido concluído, o parado e a conta apagada (a exclusão não tira o contato na hora; o worker tira depois).
+--   - o cartão online sem confirmação da operadora: enquanto o sistema confere ('incerto', acima) e, depois que o prazo da
+--     conferência acaba ('falhou' com motivo 'sem_confirmacao', com o alerta "Cartão online sem confirmação" para a gerência
+--     conferir no painel do provedor e, se foi cobrado, devolver), por 30 DIAS depois do alerta. Mesmo princípio do Pix,
+--     mesma decisão do coordenador (29/12/2026); vale para o concluído, o parado e a conta apagada.
 -- E, só no pedido PARADO, também conta como em aberto (o dinheiro ou a cobrança existem e o pedido não terminou: alguém
 -- precisa resolver, e pode precisar falar com o cliente):
 --   - a cobrança online 'pago';
@@ -66,7 +70,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
       -- dias depois do alerta "Pix não conferido" (o cabeçalho).
       AND NOT EXISTS (SELECT 1 FROM loja_pagamento g WHERE g.loja_pedido_id = o.id AND g.forma = 'pix' AND g.estado IN ('expirado', 'falhou')
                         AND g.txid IS NOT NULL AND (g.respondida_em IS NULL OR g.respondida_em < g.expira_em)
-                        AND (g.sem_resposta_em IS NULL OR g.sem_resposta_em > now() - interval '30 days')))
+                        AND (g.sem_resposta_em IS NULL OR g.sem_resposta_em > now() - interval '30 days'))
+      -- O cartão online sem confirmação da operadora: enquanto o sistema confere, já segura ('incerto', acima); depois que o
+      -- prazo da conferência acaba ('falhou' com 'sem_confirmacao' e o alerta para a gerência), por 30 dias depois do alerta
+      -- (o cabeçalho). O alerta é gravado junto com o 'falhou' e sempre depois do encerramento: com o encerramento de menos
+      -- de 30 dias, segura sem procurar o alerta.
+      AND NOT EXISTS (SELECT 1 FROM loja_pagamento g WHERE g.loja_pedido_id = o.id AND g.forma = 'cartao' AND g.estado = 'falhou'
+                        AND g.motivo = 'sem_confirmacao'
+                        AND (g.encerrado_em > now() - interval '30 days'
+                             OR EXISTS (SELECT 1 FROM aviso a WHERE a.unidade_id = p.unidade_id AND a.criado_em > now() - interval '30 days'
+                                          AND a.criado_em >= g.encerrado_em AND a.tipo = 'loja_online.cartao_sem_confirmacao'
+                                          AND a.dados ->> 'lojaPagamentoId' = g.id::text))))
 $$;
 
 -- A descrição do ticket sem o pedaço da observação (" · Obs.: <texto>", como o envio monta em pedidos.ts: depois do produto,

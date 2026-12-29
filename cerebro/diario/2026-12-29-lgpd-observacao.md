@@ -60,3 +60,8 @@
 - L3: anotado na pendência L4 da 0053 (um pedido que muda no meio derruba a rodada inteira do worker).
 - L4: o corte da descrição do ticket em 500 passou a ser por caractere de verdade (`descricaoDoTicket`), sem partir emoji.
 - L5: corpo do PR atualizado.
+- Depois da 2ª rodada (pedido do coordenador): a mesma guarda para o cartão online sem confirmação da operadora
+  (`falhou`/`sem_confirmacao`, com alerta para a gerência): segura enquanto o sistema confere (`incerto`) e por 30 dias depois
+  do alerta (a hora do alerta; encerramento de menos de 30 dias segura direto). Teste nos três momentos (concluído, parado,
+  conta apagada), com um caso de worker atrasado (encerrada há 35 dias, alerta de 29). Sabotagens: sem a guarda e sem a
+  busca do alerta, as duas vermelhas.

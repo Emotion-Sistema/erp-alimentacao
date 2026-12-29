@@ -56,6 +56,7 @@ import {
   pedirCodigoDeEntrada,
   relatorioDeVendas,
   verPedido,
+  criarAlerta,
   abrirCaixa,
   criarTerminal,
   criarUsuario,
@@ -1174,6 +1175,75 @@ describe("LGPD (revisão do PR 694, B1 e L1): cada guarda do dinheiro em aberto 
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE pedido_id = ${balcao}`.execute(db)).rows[0]!.n).toBe(0);
     await anonimizarPedidosDaLoja(conferente, 10000);
     expect((await sql<{ nome: string }>`SELECT nome FROM pedido WHERE id = ${balcao}`.execute(db)).rows[0]!.nome).toBe("Balcão Alheio Fictício");
+  });
+
+  it("cartão online sem confirmação da operadora: segura o contato enquanto o sistema confere e por 30 dias depois do alerta; depois libera (concluído, parado e conta apagada)", async () => {
+    const cancelar = (pedidoId: number) =>
+      replica((t) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${atendente.usuarioId})`.execute(t));
+    /**
+     * Só no banco de teste: a cobrança do pedido vira cartão online. `"conferindo"`: incerto (o sistema ainda pergunta à
+     * operadora); com número: o prazo acabou ("falhou", "sem_confirmacao") e o alerta para a gerência saiu há tantos dias;
+     * a cobrança foi encerrada há `encerrada` dias (o alerta sai depois: com o worker parado, bem depois).
+     */
+    const cartao = async (pedidoId: number, momento: "conferindo" | number, encerrada = 35) => {
+      const lp = await lpDe(pedidoId);
+      await replica(async (t) => {
+        if (momento === "conferindo")
+          await sql`UPDATE loja_pagamento SET forma = 'cartao', copia_e_cola = NULL, estado = 'incerto', motivo = 'sem_confirmacao',
+            encerrado_em = now() - interval '10 minutes', expira_em = NULL WHERE loja_pedido_id = ${lp}`.execute(t);
+        else {
+          await sql`UPDATE loja_pagamento SET forma = 'cartao', copia_e_cola = NULL, estado = 'falhou', motivo = 'sem_confirmacao',
+            encerrado_em = now() - make_interval(days => ${encerrada}), expira_em = NULL WHERE loja_pedido_id = ${lp}`.execute(t);
+          const g = (await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE loja_pedido_id = ${lp}`.execute(t)).rows[0]!.id;
+          // O alerta é só de inserção: no banco de teste, sem os gatilhos, a hora dele recua junto.
+          const mudou = await sql`UPDATE aviso SET criado_em = now() - make_interval(days => ${momento}) WHERE tipo = 'loja_online.cartao_sem_confirmacao'
+            AND dados ->> 'lojaPagamentoId' = ${String(g)}`.execute(t);
+          if (!Number(mudou.numAffectedRows ?? 0)) {
+            // Como o worker grava (encerrarIncerto): o alerta para a gerência, com o pagamento nos dados.
+            const id = await criarAlerta(t, { unidadeId, paraCargos: ["gerente_geral"], tipo: "loja_online.cartao_sem_confirmacao",
+              texto: "Cartão online sem confirmação (teste fictício).", dados: { lojaPagamentoId: g } });
+            await sql`UPDATE aviso SET criado_em = now() - make_interval(days => ${momento}) WHERE id = ${id}::bigint`.execute(t);
+          }
+        }
+      });
+    };
+    const concluido = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Cartão Sem Confirmação Concluído" });
+    await cancelar(concluido.pedidoId);
+    await recuarOFim(concluido.pedidoId, 91);
+    const parado = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Cartão Sem Confirmação Parado" });
+    await recuarACriacao(parado.pedidoId, 91);
+    const eu = await novaConta();
+    const daConta = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], contaId: eu.contaId, segredoDaConta: eu.segredo });
+    await cancelar(daConta.pedidoId);
+    const todos = [concluido, parado, daConta];
+    const situacao = async () => {
+      const r: { anonimizavel: boolean; anonimizado: boolean }[] = [];
+      for (const x of todos) r.push({ anonimizavel: await anonimizavel(x.pedidoId), anonimizado: (await contatoDoPedido(x.pedidoId)).anonimizado });
+      return r;
+    };
+    const NADA = { anonimizavel: false, anonimizado: false };
+
+    // 1. O sistema ainda confere com a operadora (incerto): fica, e a exclusão da conta não tira na hora.
+    for (const x of todos) await cartao(x.pedidoId, "conferindo");
+    await apagarContaDoCliente(loja, eu.segredo, { confirmar: true });
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    // 2. O alerta saiu há 29 dias (a cobrança foi encerrada há 35: o worker demorou a avisar): fica, pela hora do alerta; e
+    //    com o encerramento de 29 dias, também.
+    for (const x of todos) await cartao(x.pedidoId, 29);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    for (const x of todos) await cartao(x.pedidoId, 29, 29);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    // 3. O alerta saiu há 31 dias: libera; o worker tira o contato, o nome e a observação dos três.
+    for (const x of todos) await cartao(x.pedidoId, 31);
+    for (const x of todos) expect(await anonimizavel(x.pedidoId)).toBe(true);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    for (const x of todos) {
+      expect(await contatoDoPedido(x.pedidoId)).toMatchObject(SEM_CONTATO);
+      expect((await observacoesDoPedido(x.pedidoId)).itens).toEqual([null]);
+    }
   });
 
   it("L1 (2ª rodada): o Pix vencido sem a resposta do provedor segura o contato enquanto o worker pergunta e por 30 dias depois do alerta; depois libera (concluído, parado e conta apagada)", async () => {

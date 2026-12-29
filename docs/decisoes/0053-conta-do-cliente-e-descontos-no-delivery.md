@@ -672,6 +672,12 @@ sem conta e o da conta apagada (o da conta que continua existindo, nunca, como a
   concluído, o parado e o da conta apagada (a exclusão não tira o contato desse pedido na hora; o worker tira depois).
   **Decisão do coordenador em 29/12/2026** (revisão do PR 694, 2ª rodada, L1): antes, esse pedido saía com o prazo normal e,
   com a conta apagada, na hora, até dentro dos 30 minutos em que o sistema ainda pergunta ao provedor.
+- o cartão online sem confirmação da operadora: enquanto o sistema ainda confere (`incerto`) e, depois que o prazo da
+  conferência acaba (`falhou` com o motivo `sem_confirmacao` e o alerta "Cartão online sem confirmação" para a gerência
+  conferir no painel do provedor e, se foi cobrado, devolver), por **30 dias depois do alerta** (a hora do alerta; com a
+  cobrança encerrada há menos de 30 dias, segura sem procurar o alerta). Mesmo princípio e mesma decisão do coordenador do
+  Pix (29/12/2026); vale para o concluído, o parado e a conta apagada. Fica de fora o cartão presencial do totem, que tem a
+  conferência dele.
 - E, só no pedido parado: a cobrança online `pago`, um pagamento registrado no pedido que não foi devolvido, e o "pagar na
   entrega" (a entrega não aconteceu). Nesses casos o dinheiro entrou ou a cobrança existe e o pedido não terminou: alguém
   precisa resolver, e pode precisar falar com o cliente. O pedido fica com o contato até a gestão fechar ou cancelar;
@@ -716,6 +722,8 @@ pedido e a do pedido online.
   que ele mesmo abre) (L1 e L2 das revisões);
 - o Pix vencido sem a resposta do provedor: ainda perguntando e com o alerta de 29 dias, o contato fica (concluído, parado e
   conta apagada, que não sai na hora); com o alerta de 31 dias, sai;
+- o cartão online sem confirmação, nos mesmos três momentos: conferindo (`incerto`) e com o alerta de 29 dias (também com a
+  cobrança encerrada há 35 dias, o worker atrasado), o contato fica; com o alerta de 31 dias, sai;
 - a descrição do ticket cortada no limite: só sai o pedaço que é mesmo o começo da observação, procurando do fim para o
   começo (`Pão · Obs.: vegano (G) · + Bacon · Obs.: sem s` com a observação "sem sal" fica `Pão · Obs.: vegano (G) · + Bacon`;
   L2);
