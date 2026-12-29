@@ -6,6 +6,7 @@
  *
  * Se o navegador não tiver o codificador de H.264, a tela avisa para usar o Chrome atualizado no computador.
  */
+import { CORES_DO_VIDEO_DO_PENDRIVE as COR } from "@erp/interface";
 import {
   montarMp4,
   QUADROS_DO_ESMAECER,
@@ -95,7 +96,7 @@ function linhasDoNome(ctx: Tela, texto: string, largura: number): string[] {
 function desenharSlide(ctx: Tela, s: SlideDoVideo, largura: number, altura: number, comNomeEPreco: boolean) {
   const { foto } = s;
   ctx.save();
-  ctx.fillStyle = "#1c1714";
+  ctx.fillStyle = COR.fundo;
   ctx.fillRect(0, 0, largura, altura);
   // Fundo: a foto cobrindo a tela toda, desfocada e escurecida (nada de faixa preta em volta da foto).
   const cobre = Math.max(largura / foto.width, altura / foto.height);
@@ -114,9 +115,9 @@ function desenharSlide(ctx: Tela, s: SlideDoVideo, largura: number, altura: numb
   ctx.drawImage(foto, (largura - w) / 2, margem + (caixaA - h) / 2, w, h);
   if (comNomeEPreco) {
     const g = ctx.createLinearGradient(0, altura - faixa - margem, 0, altura);
-    g.addColorStop(0, "rgba(0,0,0,0)");
-    g.addColorStop(0.35, "rgba(0,0,0,0.72)");
-    g.addColorStop(1, "rgba(0,0,0,0.85)");
+    g.addColorStop(0, COR.faixaInicio);
+    g.addColorStop(0.35, COR.faixaMeio);
+    g.addColorStop(1, COR.faixaFim);
     ctx.fillStyle = g;
     ctx.fillRect(0, altura - faixa - margem, largura, faixa + margem);
     const tamNome = Math.round(menor * 0.065);
@@ -130,11 +131,11 @@ function desenharSlide(ctx: Tela, s: SlideDoVideo, largura: number, altura: numb
     ctx.font = `800 ${tamPreco}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
     const larguraPreco = ctx.measureText(s.preco).width;
     const folga = Math.round(tamPreco * 0.35);
-    ctx.fillStyle = "#cf5f12"; // o laranja da casa, um pouco mais escuro, para a letra branca ler bem de longe
+    ctx.fillStyle = COR.preco;
     ctx.beginPath();
     ctx.roundRect(margem, basePreco - tamPreco - folga, larguraPreco + 2 * folga, tamPreco + 2 * folga * 0.9, folga);
     ctx.fill();
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = COR.texto;
     ctx.fillText(s.preco, margem + folga, basePreco - folga * 0.35);
     ctx.font = `700 ${tamNome}px system-ui, "Segoe UI", Roboto, Arial, sans-serif`;
     let base = basePreco - tamPreco - folga * 2.4;

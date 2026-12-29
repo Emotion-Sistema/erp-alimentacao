@@ -235,9 +235,7 @@ export function VideoDoPendrive() {
                       conteudo={
                         <span className="cfg-pendrive__nome">
                           {dentro && <span className="cfg-pendrive__posicao">{posicao + 1}.</span>} {p.nome}{" "}
-                          <span className="cfg-nota">
-                            {p.categoria} · {textoDoPreco(p)}
-                          </span>{" "}
+                          <span className="cfg-nota">{p.categoria}</span> <strong>{textoDoPreco(p)}</strong>{" "}
                           {p.situacao === "ultimas" && <SeloDeSituacao situacao="atencao">Últimas</SeloDeSituacao>}
                         </span>
                       }
