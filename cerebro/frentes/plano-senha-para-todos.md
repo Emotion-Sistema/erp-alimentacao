@@ -12,6 +12,8 @@ Aprovado pelo responsável em 26/12/2026 (S1 a S6). Plano do planejador sobre a 
 0. Documentos (este plano e a ideia 28).
 1. Senha no balcão (banco; concorrência; revisor; migração): gatilho adiado quando a rodada vira 'enviada', só `canal='loja'`, `tipo IN ('balcao','retirada')`, sem `loja_pedido`, criado depois da migração; último gatilho adiado. Depois do PR 600.
 2. Senha visível no balcão (telas da gestão: NovoPedido, MeusPedidos, caixa, Histórico).
+   **Construído em 29/12/2026** (branch `feat/g8-senha-nas-telas`, sem migração): coluna Senha em Meus pedidos e no Receber do
+   caixa (na mesma consulta da lista), e "Senha 047" junto do botão "Imprimir senha" no Novo pedido. O Histórico já mostrava.
 3. Nome na TV só por escolha (S3; LGPD; revisor; migração): `pedido.nome_na_tv` padrão falso, gravado só ao nascer.
 4. Porta da TV (T4 real 1; permissão; revisor; migração): pareamento da TV, função estreita `painel_fila`, rota com limite.
    **Construído em 26/12/2026** (branch `feat/porta-da-tv`, migração **0157**, decisão **0077**; aguarda o revisor). Tabelas e
@@ -27,6 +29,10 @@ Aprovado pelo responsável em 26/12/2026 (S1 a S6). Plano do planejador sobre a 
    senha" no pedido de balcão ou retirada já enviado e na conta do caixa; página `/imprimir-senha` em 80 mm com a senha, o tipo, a
    hora e o QR do Acompanhe. Testado só pela impressão do Chrome em PDF de 80 mm; a impressora térmica da loja precisa ser conferida.
 10. Avisos no celular com a senha (S6; revisor).
+   **Construído em 28/12/2026** (branch `feat/senha-aviso-celular`, PR 684, migrações **0173** e **0174**, adendo na 0077, H21 a H25; revisor aprovou, leves L1 a L5 corrigidos): no Acompanhe,
+   "Avisar no celular" enquanto o pedido espera; na senha Pronta, UM aviso "Senha 047 pronta" (só a senha) pelo Web Push da 0071;
+   a inscrição termina no aviso, no fim do pedido ou na meia-noite e perde endereço e chaves. No app, o aviso de pronto para
+   retirada leva a senha. Falta conferir num celular de verdade na homologação.
 
 ## Paralelo
 Já: 0 e 5b. Depois do 600: 1, depois 2 e 3. Depois do 574: 4 e 7. Depois: 5a, 6, 8, 9, 10.

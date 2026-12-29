@@ -20,7 +20,7 @@ import { NOME_DA_AREA, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque as m } from "./estoque";
 import { LOCAIS, q4, q4DoBanco, QUANTIDADE_MAXIMA, textoQ4, type LocalDoEstoque } from "./estoque-comum";
-import { area, id, local, MSG_UM_ITEM, referencia, umItem } from "./estoque-esquemas";
+import { area, chave, id, local, MSG_UM_ITEM, referencia, umItem } from "./estoque-esquemas";
 import { pode } from "./permissoes";
 import { type Ator } from "./sessao";
 import { validar } from "./validar";
@@ -88,6 +88,8 @@ const esquemaAbrir = z
     {
       tipo: z.enum(["item", "inventario"], { error: "Tipo de contagem: de itens ou inventário." }),
       area,
+      /** Contra toque duplo e reenvio: a mesma chave com o mesmo conteúdo devolve a contagem já aberta (0179). */
+      chave: chave.optional(),
       motivo: textoCurto("Motivo", 200).optional(),
       itens: z
         .array(
@@ -110,12 +112,26 @@ const esquemaAbrir = z
   )
   .refine((c) => c.tipo === "inventario" || (c.itens?.length ?? 0) > 0, "Escolha os itens para contar.");
 
-/** Abre uma contagem de itens escolhidos ou o inventário da área inteira. */
+/**
+ * Abre uma contagem de itens escolhidos ou o inventário da área inteira. Com chave: trava a chave e,
+ * se ela já abriu uma contagem, devolve a mesma (mesmo conteúdo) ou recusa (outro conteúdo), como os
+ * lançamentos do estoque; dois envios ao mesmo tempo abrem uma contagem só.
+ */
 export async function abrirContagem(db: Banco, ator: Ator | null, dados: unknown): Promise<ContagemVista> {
   if (!ator) await m.exigirAlgumaArea(db, ator);
-  const d = validar(esquemaAbrir, dados);
+  const { chave: chaveDoEnvio, ...d } = validar(esquemaAbrir, dados);
   const quem = await m.exigirAreas(db, ator, [d.area]);
+  // Sem o autor (como no motor): o reenvio da mesma chave é a mesma abertura.
+  const assinatura = m.assinar("contagem_abrir", { tipo: d.tipo, area: d.area, motivo: d.motivo ?? null, itens: d.tipo === "item" ? d.itens : null });
   const id = await db.transaction().execute(async (trx) => {
+    if (chaveDoEnvio) {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${"estoque_contagem:" + chaveDoEnvio}))`.execute(trx);
+      const ja = await trx.selectFrom("estoque_contagem").select(["id", "assinatura"]).where("chave", "=", chaveDoEnvio).executeTakeFirst();
+      if (ja) {
+        if (ja.assinatura !== assinatura) throw new ErroDeRegra("conflito", "Esta contagem já foi aberta com outros dados. Abra a tela de novo.");
+        return ja.id;
+      }
+    }
     let linhas: { itemId: number; local: LocalDoEstoque }[];
     if (d.tipo === "item") {
       const ids = await m.garantirItens(trx, d.itens!);
@@ -146,7 +162,14 @@ export async function abrirContagem(db: Banco, ator: Ator | null, dados: unknown
     }
     const c = await trx
       .insertInto("estoque_contagem")
-      .values({ tipo: d.tipo, area: d.area, motivo: d.motivo ?? null, aberta_por: quem.usuarioId })
+      .values({
+        tipo: d.tipo,
+        area: d.area,
+        motivo: d.motivo ?? null,
+        aberta_por: quem.usuarioId,
+        chave: chaveDoEnvio ?? null,
+        assinatura: chaveDoEnvio ? assinatura : null,
+      })
       .returning("id")
       .executeTakeFirstOrThrow();
     const unicas = [...new Map(linhas.map((l) => [`${l.itemId}:${l.local}`, l])).values()];

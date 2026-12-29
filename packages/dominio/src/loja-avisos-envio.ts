@@ -39,6 +39,7 @@ import { primeiroNome } from "./loja-acompanhar-comum";
 import { avisoAindaVale, encerrarELimparAvisos, endpointPermitido, passoDoPedido, prepararAvisos, servicoDePush, type ChavesDoWebPush, type ServicoDePush } from "./loja-avisos";
 import { textoDoAviso, TITULO_DO_AVISO, type ConteudoDoAviso, type EtapaComAviso } from "./loja-avisos-comum";
 import { alertarOperacaoAvulsa } from "./operacao";
+import { textoDaSenha } from "./pedidos-comum";
 
 /** Quantas vezes cada aviso tenta sair. */
 export const TENTATIVAS = 5;
@@ -85,6 +86,8 @@ type Pego = {
   estado: EstadoDoPagamentoOnline | null;
   motivo: string | null;
   fim: "fechado" | "cancelado" | null;
+  /** O número da senha do dia (o app para retirar e o totem; 0147), ou nulo. */
+  senha: number | null;
 };
 
 /** O pedido HTTP de um aviso (cifrado para o aparelho e assinado com a chave do servidor). */
@@ -99,12 +102,12 @@ export function montarAviso(chaves: ChavesDoWebPush, p: { endpoint: string; p256
 }
 
 /** O conteúdo de um aviso: o primeiro nome e a etapa (nada de endereço, telefone, valores ou itens). */
-export function conteudoDoAviso(p: { ref: string; etapa: EtapaComAviso; nome: string | null; conta: boolean; naFatura: boolean; saida?: number }): ConteudoDoAviso {
+export function conteudoDoAviso(p: { ref: string; etapa: EtapaComAviso; nome: string | null; conta: boolean; naFatura: boolean; saida?: number; senha?: number | null }): ConteudoDoAviso {
   // A 2ª saída em diante (E29 parte 4, nota B4): "saiu de novo para entrega", com etiqueta própria (o aparelho toca de novo).
   const novaSaida = p.etapa === "saiu_para_entrega" && (p.saida ?? 1) > 1;
   return {
     titulo: TITULO_DO_AVISO,
-    texto: textoDoAviso(primeiroNome(p.nome), p.etapa, p.naFatura, novaSaida),
+    texto: textoDoAviso(primeiroNome(p.nome), p.etapa, p.naFatura, novaSaida, p.senha != null ? textoDaSenha(p.senha) : null),
     etapa: p.etapa,
     ref: p.ref,
     conta: p.conta,
@@ -141,7 +144,8 @@ export async function enviarAvisosPendentes(
           SELECT x.id ${naVez} AND x.id = ${id} FOR UPDATE OF x SKIP LOCKED)
         RETURNING e.id, e.inscricao_id, e.etapa, e.saida, e.tentativas, e.resposta, e.resposta_em)
       SELECT pg.id, pg.inscricao_id, pg.etapa, pg.saida, pg.tentativas, pg.resposta AS resposta_antes, pg.resposta_em AS resposta_antes_em, i.ref, i.endpoint, i.p256dh, i.auth, i.sessao_id IS NOT NULL AS conta,
-        p.nome, (lp.id IS NULL) AS na_fatura, o.pedido_id, p.unidade_id, o.receber, lp.estado, lp.motivo, f.situacao AS fim
+        p.nome, (lp.id IS NULL) AS na_fatura, o.pedido_id, p.unidade_id, o.receber, lp.estado, lp.motivo, f.situacao AS fim,
+        (SELECT s.numero FROM pedido_senha s WHERE s.pedido_id = o.pedido_id) AS senha
       FROM pegos pg JOIN loja_aviso_inscricao i ON i.id = pg.inscricao_id JOIN loja_pedido o ON o.id = i.loja_pedido_id
         JOIN pedido p ON p.id = o.pedido_id LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
         LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id`.execute(db)
@@ -165,7 +169,7 @@ export async function enviarAvisosPendentes(
       return;
     }
     // Sem resposta (rede, tempo esgotado, erro ao montar): 0.
-    const conteudo = () => conteudoDoAviso({ ref: a.ref, etapa: a.etapa, nome: a.nome, conta: a.conta, naFatura: a.na_fatura, saida: a.saida });
+    const conteudo = () => conteudoDoAviso({ ref: a.ref, etapa: a.etapa, nome: a.nome, conta: a.conta, naFatura: a.na_fatura, saida: a.saida, senha: a.senha });
     const status = await mandarAoCelular(() => montarAviso(chaves, a, conteudo()), opcoes.enviar);
     if (status >= 200 && status < 300) {
       await terminar("enviado", status);

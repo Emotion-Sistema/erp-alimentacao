@@ -182,6 +182,9 @@ describe("avisos no celular no service worker (E28 parte 3, decisão 0071)", () 
     expect(await tocar({ [`/__avisos/${ref}`]: { url: `/pedido/${segredo}` } }, ref)).toEqual([`/pedido/${segredo}`]);
     expect(await tocar({}, ref)).toEqual(["/meu-pedido"]);
     expect(await tocar({ [`/__avisos/${ref}`]: { url: "https://outro.exemplo/pedido/x" } }, ref)).toEqual(["/meu-pedido"]);
+    // O aviso da senha (plano da senha, PR 10): o toque abre o Acompanhe guardado; outro caminho da loja, não.
+    expect(await tocar({ [`/__avisos/${ref}`]: { url: `/acompanhe/${segredo}` } }, ref)).toEqual([`/acompanhe/${segredo}`]);
+    expect(await tocar({ [`/__avisos/${ref}`]: { url: `/conta/${segredo}` } }, ref)).toEqual(["/meu-pedido"]);
     expect(await tocar({ [`/__avisos/${ref}`]: { url: "/conta" } }, ref)).toEqual(["/meu-pedido"]);
     expect(await tocar({ "/__avisos/../x": { url: `/pedido/${segredo}` } }, "../x")).toEqual(["/meu-pedido"]);
     let focou = 0;

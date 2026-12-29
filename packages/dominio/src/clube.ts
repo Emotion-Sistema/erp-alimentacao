@@ -463,7 +463,26 @@ export type PainelDoClube = {
   disparos: Record<number, DisparoDaCampanha>;
   /** Quem vê pode ligar a chave e enviar (`clube.enviar_campanhas`: sócios e programador). */
   podeEnviarCampanhas: boolean;
+  /**
+   * Agora na loja, pelo relógio do servidor e no fuso da unidade (o mesmo que o valor cobrado usa, `clube-membro.ts`):
+   * dia de 1 (segunda) a 7 (domingo), "HH:MM" e o segundo. A prévia do desconto na gestão parte daqui, nunca do relógio
+   * do aparelho. Nulo só sem unidade cadastrada.
+   */
+  agoraNaLoja: MomentoDaLoja | null;
 };
+
+export type MomentoDaLoja = { dia: number; hora: string; segundo: number };
+
+/** Agora na unidade de quem pede (ou na primeira, se a sessão não tem unidade), pelo relógio do servidor. */
+async function momentoDaLoja(db: Banco, unidadeId: number | null): Promise<MomentoDaLoja | null> {
+  const m = (
+    await sql<MomentoDaLoja>`
+      SELECT extract(isodow FROM now() AT TIME ZONE u.fuso_horario)::int AS dia, to_char(now() AT TIME ZONE u.fuso_horario, 'HH24:MI') AS hora,
+        floor(extract(second FROM now() AT TIME ZONE u.fuso_horario))::int AS segundo
+      FROM unidade u ORDER BY (u.id = ${unidadeId ?? 0}) DESC, u.id LIMIT 1`.execute(db)
+  ).rows[0];
+  return m ?? null;
+}
 
 /** Tudo o que a tela do Clube mostra. */
 export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoClube> {
@@ -471,7 +490,7 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
   // O dinheiro dos pontos (o valor de referência, o valor em aberto e os preços) só para quem muda o Clube (revisão do
   // PR 385, item 5): o gerente e o administrador, só com `clube.ver`, não recebem (dado financeiro, decisão 0041).
   const financeiro = pode(quem.cargoAtivo, "clube.gerenciar");
-  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos, presentesDeDesconto, chaves, disparos] = await Promise.all([
+  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos, presentesDeDesconto, chaves, disparos, agoraNaLoja] = await Promise.all([
     carregarRegras(db),
     carregarPremios(db),
     carregarPresentes(db),
@@ -484,6 +503,7 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
     presentesDeDescontoNaGestao(db),
     chavesNaGestao(db),
     disparosDasCampanhas(db),
+    momentoDaLoja(db, quem.unidadeId),
   ]);
   return {
     regras,
@@ -499,6 +519,7 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
     chaves,
     disparos: Object.fromEntries(disparos),
     podeEnviarCampanhas: pode(quem.cargoAtivo, "clube.enviar_campanhas"),
+    agoraNaLoja,
   };
 }
 

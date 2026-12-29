@@ -57,6 +57,7 @@ import {
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 import { rodarAvisosDaEquipe } from "@erp/dominio/equipe-avisos-envio";
+import { rodarAvisosDaSenha } from "@erp/dominio/acompanhe-avisos-envio";
 import { agendarTarefas } from "./agendadas";
 import { criarTemporizadores, registradorDeErro } from "./temporizador";
 
@@ -483,15 +484,22 @@ async function avisosDaEquipe() {
   const r = await rodarAvisosDaEquipe(db, webPush.chaves, { parar });
   if (r.criados + r.enviados + r.falhas + r.recusados + r.desistiu + r.vencidos + r.encerradas > 0) log(r.desistiu > 0 ? "erro" : "info", "avisos no celular da equipe", r);
 }
+// O aviso "Senha 047 pronta" pelo Acompanhe (plano da senha, PR 10; migração 0173), também com o mesmo par e independente dos
+// outros dois.
+async function avisosDaSenha() {
+  const r = await rodarAvisosDaSenha(db, webPush.chaves, { parar });
+  if (r.criados + r.enviados + r.falhas + r.recusados + r.desistiu + r.vencidos + r.encerradas > 0) log(r.desistiu > 0 ? "erro" : "info", "avisos da senha no celular", r);
+}
 const falhaDaLoja = registradorDeErro(log, "falha nos avisos no celular");
 const falhaDaEquipe = registradorDeErro(log, "falha nos avisos no celular da equipe");
+const falhaDaSenha = registradorDeErro(log, "falha nos avisos da senha no celular");
 repetir({
   aCadaMs: 5_000,
   aoSubir: true,
   aoFalhar: "falha nos avisos no celular",
-  // Cada um trata o próprio erro AQUI: a volta só acaba quando os DOIS acabam. Se o erro de um encerrasse a volta, a próxima
+  // Cada um trata o próprio erro AQUI: a volta só acaba quando TODOS acabam. Se o erro de um encerrasse a volta, a próxima
   // começaria com o outro ainda mandando.
-  fazer: () => Promise.all([avisosDaEquipe().catch(falhaDaEquipe), avisosDaLoja().catch(falhaDaLoja)]),
+  fazer: () => Promise.all([avisosDaEquipe().catch(falhaDaEquipe), avisosDaLoja().catch(falhaDaLoja), avisosDaSenha().catch(falhaDaSenha)]),
 });
 
 // As ofertas do Clube (decisão 0072, parte 6b): as campanhas que um sócio enviou (com a chave geral ligada) e o aviso antes
