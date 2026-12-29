@@ -95,6 +95,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "financeiro.ver": { grupo: "Financeiro", frase: "Ver o financeiro (contas)" },
   "financeiro.gerenciar": { grupo: "Financeiro", frase: "Lançar e mudar contas no financeiro" },
   "faturamento.ver": { grupo: "Financeiro", frase: "Ver o faturamento do mês" },
+  "calculadoras.negocio": { grupo: "Financeiro", frase: "Usar as calculadoras que mostram o faturamento ou o dinheiro da empresa (CMV %, preço, margem, promoção, ponto de equilíbrio, mão de obra e custo da entrega)" },
   "contabil.ver": { grupo: "Financeiro", frase: "Ver e baixar o pacote para o contador" },
   "funcionarios.consumo": { grupo: "Financeiro", frase: "Ver o consumo, o saldo e o extrato da conta dos funcionários" },
   "funcionarios.aviso_conta": { grupo: "Financeiro", frase: "Definir o valor que gera o aviso da conta do funcionário" },

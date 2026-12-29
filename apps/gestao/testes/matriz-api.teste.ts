@@ -371,6 +371,11 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/horarios/datas/cancelar", acao: "horarios.gerenciar", chamar: (c) => r.cancelarData(req("/api/horarios/datas/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/horarios/pausas", acao: "horarios.gerenciar", chamar: (c) => r.pausar(req("/api/horarios/pausas", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/horarios/pausas/retomar", acao: "horarios.gerenciar", chamar: (c) => r.retomar(req("/api/horarios/pausas/retomar", "POST", c, {})) },
+  // Calculadoras (E32, decisão 0083): a tela e o conversor pedem cadastros.ver (H1); cada calculadora confere de novo a regra
+  // dela no domínio (calculadoras.teste.ts, cargo por cargo). O conversor não grava nada: corpo vazio é recusado depois da permissão.
+  { metodo: "GET", caminho: "/api/calculadoras", acao: "cadastros.ver", chamar: (c) => r.verCalculadoras(req("/api/calculadoras", "GET", c)) },
+  { metodo: "GET", caminho: "/api/calculadoras/conversor", acao: "cadastros.ver", chamar: (c) => r.verOpcoesDoConversor(req("/api/calculadoras/conversor", "GET", c)) },
+  { metodo: "POST", caminho: "/api/calculadoras/conversor", acao: "cadastros.ver", chamar: (c) => r.converterUnidades(req("/api/calculadoras/conversor", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/embalagens", acao: "cadastros.ver", chamar: (c) => r.verEmbalagens(req("/api/cadastros/embalagens", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/embalagens", acao: "cadastros.gerenciar", chamar: (c) => r.gravarEmbalagem(req("/api/cadastros/embalagens", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/ingredientes", acao: "cadastros.ver", chamar: (c) => r.verIngredientes(req("/api/cadastros/ingredientes", "GET", c)) },

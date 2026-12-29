@@ -174,6 +174,18 @@ test.describe("telas internas do administrador", () => {
     await semEstouroDeLargura(page);
   });
 
+  test("calculadoras: o conversor na gaveta, com e sem a embalagem simulada (E32, decisão 0083)", async ({ page }) => {
+    await page.goto("/calculadoras");
+    await page.getByRole("button", { name: "Abrir Conversor de unidades e embalagens" }).click();
+    const gaveta = page.getByTestId("calculadora-aberta-conversor");
+    await expect(gaveta.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "calculadoras (conversor)", 4);
+    await gaveta.getByLabel("De", { exact: true }).selectOption("simulada");
+    await expect(gaveta.getByLabel("Quanto vem nela", { exact: true })).toBeVisible();
+    await conferirAjuda(page, "calculadoras (conversor com embalagem simulada)", 7);
+    await semEstouroDeLargura(page);
+  });
+
   test("cadastros: horários de venda (grades e janelas) e categorias", async ({ page }) => {
     await page.goto("/cadastros/horarios");
     await expect(page.getByTestId("semana-da-loja")).toBeVisible();
