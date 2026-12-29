@@ -4,10 +4,13 @@
  * - "Vendas" é a mesma definição da tela Hoje e do Relatório de vendas (`itensVendidos`): os itens enviados para a produção,
  *   pelo preço aplicado no envio, sem as unidades canceladas, sem a taxa de serviço e antes dos descontos; pedido cancelado
  *   não conta. Hoje, Ontem, 7 dias e Mês usam os mesmos limites (`intervalosDoPainel`): o número é o mesmo nas três telas.
- * - O número e a origem vêm da MESMA consulta das linhas vendidas, com o MESMO filtro (período, canal, salão do supervisor):
- *   a soma da lista é o número (o teste confere cada um).
+ * - O número e a origem vêm da MESMA consulta das linhas vendidas, com o MESMO filtro (período, canal, salão do supervisor)
+ *   e o MESMO instante: o painel devolve o instante em que foi calculado (`agora`) e a gaveta o manda à origem, que lê as
+ *   vendas e os cancelamentos até ele. Assim a lista soma o número mesmo com a loja vendendo (o teste confere cada um). O
+ *   servidor só aceita um instante que não é futuro e que é do mesmo dia da loja de agora; fora disso, "desatualizado".
  * - Permissão sempre no servidor, antes de ler (recusa na auditoria, `exigir`): a área pede `paineis.ver`; dentro dela, cada
- *   número pede a ação que já protege aquele dado (`paineis-comum.ts`). O que o cargo não vê nem é consultado.
+ *   número pede a ação que já protege aquele dado (`paineis-comum.ts`). O que o cargo não vê não é somado (a consulta põe
+ *   zero no lugar) nem enviado, e nem serve de desempate na ordem dos mais vendidos.
  * - Sem dado pessoal de cliente (H9): a lista mostra o número do pedido, a hora, o canal, as unidades e o valor; o pedido
  *   abre no Histórico, com a regra do Histórico para quem está olhando.
  * - Só leitura, com tempo máximo: um período pesado não segura o banco (vira o aviso "tente um período menor").
@@ -85,6 +88,7 @@ const esquemaDaOrigem = z
       hora: z.int({ error: "Hora inválida." }).min(0, { error: "Hora inválida." }).max(23, { error: "Hora inválida." }).optional(),
       produtoId: z.int({ error: "Produto inválido." }).positive({ error: "Produto inválido." }).max(2_147_483_647, { error: "Produto inválido." }).optional(),
       pagina: z.int({ error: "Página inválida." }).min(1, { error: "Página inválida." }).max(100_000, { error: "Página inválida." }).optional(),
+      instante: z.iso.datetime({ error: "Instante inválido." }).optional(),
     },
     { error: "Pedido inválido." },
   )
@@ -143,16 +147,21 @@ async function soLeitura<T>(db: Banco, tempoMaximoMs: number | undefined, fazer:
 }
 
 /** Os limites do período (e do anterior) e o dia de hoje, no fuso da loja. */
-async function intervalos(db: Banco, unidadeId: number, f: FiltroDosPaineis, agoraDoTeste: Date | undefined): Promise<{ i: IntervalosDoPainel; hoje: string; agora: Date }> {
-  const agora = agoraDoTeste ?? (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
+async function intervalos(db: Banco, unidadeId: number, f: FiltroDosPaineis, agora: Date): Promise<{ i: IntervalosDoPainel; hoje: string; agora: Date }> {
   if (f.periodo === "personalizado") {
     const p = await intervalosPersonalizados(db, unidadeId, f.de!, f.ate!, agora);
     if (p.diaAte > p.hoje) throw new ErroDeRegra("dados_invalidos", "A data final não pode passar de hoje.");
-    return { i: p, hoje: p.hoje, agora };
+    // O personalizado que acaba hoje vai até o instante do cálculo (não até a meia-noite): o que entrar depois não muda o número.
+    return { i: { ...p, ate: p.ate > agora ? agora : p.ate }, hoje: p.hoje, agora };
   }
   const i = await intervalosDoPainel(db, unidadeId, f.periodo, agora);
   const hoje = f.periodo === "ontem" ? (await intervalosDoPainel(db, unidadeId, "hoje", agora)).diaAte : i.diaAte;
   return { i, hoje, agora };
+}
+
+/** O relógio do banco (ou o do teste). */
+async function relogio(db: Banco, agoraDoTeste: Date | undefined): Promise<Date> {
+  return agoraDoTeste ?? (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
 }
 
 /** O filtro das linhas vendidas (`x`, de `itensVendidos`): o canal escolhido e o salão do supervisor. */
@@ -167,28 +176,33 @@ type LinhaDoPainel = { tipo: "total" | "hora" | "produto"; serie: SerieDaOrigem;
  * mais vendidos. `dados`: `{ periodo?, de?, ate?, canal? }`. `opcoes.agora` só para testes.
  */
 export async function paineisDeVendas(db: Banco, ator: Ator | null, dados: unknown = {}, opcoes: { agora?: Date; tempoMaximoMs?: number } = {}): Promise<PaineisDeVendas> {
+  // A área antes de tudo: quem não abre os painéis é recusado (e auditado) mesmo com o filtro malformado.
+  const quem0 = await exigir(db, ator, ACAO_DOS_PAINEIS, { tipo: "paineis" });
   const d = lerDados(esquemaDoPainel, dados);
-  const { quem, vista } = await conferirFiltro(db, ator, d);
+  const { quem, vista } = await conferirFiltro(db, quem0, d);
   const filtro: FiltroDosPaineis = { periodo: d.periodo ?? "hoje", ...(d.de ? { de: d.de } : {}), ...(d.ate ? { ate: d.ate } : {}), ...(d.canal ? { canal: d.canal } : {}) };
   return soLeitura(db, opcoes.tempoMaximoMs, async (trx) => {
-    const { i, hoje, agora } = await intervalos(trx, quem.unidadeId, filtro, opcoes.agora);
+    const { i, hoje, agora } = await intervalos(trx, quem.unidadeId, filtro, await relogio(trx, opcoes.agora));
+    // O que o cargo não vê não é somado: zero no lugar (R$ sem o dinheiro; contagem de pedidos sem os pedidos).
+    const valor = (t: TrechoSql) => (vista.dinheiro ? sql`coalesce(sum(${t}.valor), 0)::text` : sql`'0'`);
+    const contagem = (t: TrechoSql) => (vista.pedidos ? sql`count(DISTINCT ${t}.pedido_id)::int` : sql`0`);
     const r = await sql<LinhaDoPainel>`
       WITH v AS MATERIALIZED (
         SELECT s.serie, s.ate, x.pedido_id, x.enviada_em, x.produto_id, x.quantidade, x.valor,
           extract(hour FROM x.enviada_em AT TIME ZONE ${i.fuso})::int AS hora
         FROM (VALUES ('atual', ${i.de}::timestamptz, ${i.ate}::timestamptz, ${i.ate}::timestamptz),
                      ('anterior', ${i.antDe}::timestamptz, ${i.antAte}::timestamptz, ${i.antAteGrafico}::timestamptz)) AS s(serie, de, ate, ate_g)
-        JOIN LATERAL (${itensVendidos(quem.unidadeId, sql`s.de`, sql`s.ate_g`)}) x ON true
+        JOIN LATERAL (${itensVendidos(quem.unidadeId, sql`s.de`, sql`s.ate_g`, { cancelamentosAte: sql`${agora}::timestamptz` })}) x ON true
         WHERE ${filtroDasLinhas(filtro, vista)}
       ), n AS (SELECT * FROM v WHERE v.enviada_em < v.ate)
-      SELECT 'total' AS tipo, t.serie, NULL::text AS chave, coalesce(sum(n.valor), 0)::text AS centavos,
-        count(DISTINCT n.pedido_id)::int AS pedidos, coalesce(sum(n.quantidade), 0)::int AS quantidade
+      SELECT 'total' AS tipo, t.serie, NULL::text AS chave, ${valor(sql`n`)} AS centavos,
+        ${contagem(sql`n`)} AS pedidos, coalesce(sum(n.quantidade), 0)::int AS quantidade
       FROM (VALUES ('atual'), ('anterior')) AS t(serie) LEFT JOIN n ON n.serie = t.serie
       GROUP BY t.serie
       UNION ALL
-      SELECT 'hora', v.serie, v.hora::text, sum(v.valor)::text, count(DISTINCT v.pedido_id)::int, 0 FROM v GROUP BY 2, 3
+      SELECT 'hora', v.serie, v.hora::text, ${valor(sql`v`)}, ${contagem(sql`v`)}, 0 FROM v GROUP BY 2, 3
       ${vista.pedidos ? sql`UNION ALL
-      SELECT 'produto', n.serie, n.produto_id::text, sum(n.valor)::text, 0, sum(n.quantidade)::int FROM n GROUP BY 2, 3` : sql``}`.execute(trx);
+      SELECT 'produto', n.serie, n.produto_id::text, ${valor(sql`n`)}, 0, sum(n.quantidade)::int FROM n GROUP BY 2, 3` : sql``}`.execute(trx);
     const linhas = r.rows;
     const total = (serie: SerieDaOrigem) => linhas.find((x) => x.tipo === "total" && x.serie === serie)!;
     const a = total("atual");
@@ -196,7 +210,8 @@ export async function paineisDeVendas(db: Banco, ator: Ator | null, dados: unkno
     const vendas: NumeroComparado = { atual: Number(a.centavos), anterior: Number(b.centavos) };
     const pedidos: NumeroComparado = { atual: a.pedidos, anterior: b.pedidos };
 
-    // Por hora do dia: as horas com venda (no período ou no anterior); sem venda, nada (a tela mostra o vazio).
+    // Por hora do dia: as horas com venda (no período ou no anterior); sem venda, nada (a tela mostra o vazio). Em Hoje, a
+    // hora que ainda não chegou fica nula ("ainda não chegou"), como no Relatório de vendas.
     const porHoraEm = vista.dinheiro ? "centavos" : "pedidos";
     const daHora = (x: LinhaDoPainel) => (porHoraEm === "centavos" ? Number(x.centavos) : x.pedidos);
     const horas = [...new Set(linhas.filter((x) => x.tipo === "hora").map((x) => Number(x.chave)))].sort((p, q) => p - q);
@@ -204,7 +219,8 @@ export async function paineisDeVendas(db: Banco, ator: Ator | null, dados: unkno
       const de = (serie: SerieDaOrigem) => linhas.find((x) => x.tipo === "hora" && x.serie === serie && Number(x.chave) === h);
       const at = de("atual");
       const an = de("anterior");
-      return { hora: h, atual: at ? daHora(at) : 0, anterior: an ? daHora(an) : 0 };
+      const futura = filtro.periodo === "hoje" && h > i.horaAgora;
+      return { hora: h, atual: futura ? null : at ? daHora(at) : 0, anterior: an ? daHora(an) : 0 };
     });
 
     let maisVendidos: MaisVendidoDoPainel[] | null = null;
@@ -214,7 +230,8 @@ export async function paineisDeVendas(db: Banco, ator: Ator | null, dados: unkno
       const anterior = doProduto("anterior");
       const primeiros = [...atual.values()]
         .map((x) => ({ produtoId: Number(x.chave), quantidade: x.quantidade, centavos: Number(x.centavos) }))
-        .sort((p, q) => q.quantidade - p.quantidade || q.centavos - p.centavos || p.produtoId - q.produtoId)
+        // Desempate pelo valor só para quem vê o dinheiro (para os outros a consulta nem soma: zero); depois, pelo produto.
+        .sort((p, q) => q.quantidade - p.quantidade || (vista.dinheiro ? q.centavos - p.centavos : 0) || p.produtoId - q.produtoId)
         .slice(0, MAIS_VENDIDOS_DOS_PAINEIS);
       const nomes = await nomesDosProdutos(trx, primeiros.map((p) => p.produtoId));
       maisVendidos = primeiros.map((p) => ({
@@ -273,6 +290,11 @@ const NOME_DO_ALVO: Readonly<Record<Exclude<AlvoDaOrigem, "hora" | "produto">, s
  * pedidos, ticket, hora com `hora`, produto com `produtoId`), `serie` ("anterior" para a lista do período comparado) e
  * `pagina`. Pede a mesma permissão do número; quem vê os pedidos recebe os pedidos, quem vê só o dinheiro (o financeiro)
  * recebe a soma por dia. A `soma` é da lista inteira (todas as páginas) e é igual ao número do painel.
+ *
+ * `instante`: o `agora` do painel (ISO). A lista é a do painel naquele instante (vendas enviadas e cancelamentos feitos até
+ * ele). Só vale do mesmo dia da loja de agora e nunca do futuro: fora disso, `desatualizado` (a tela recalcula o painel). Não
+ * é recusa de cargo (não vai para a auditoria): sem essa conferência, um instante antigo faria um dia velho passar por "Hoje"
+ * e furaria o `faturamento.ver` do Mês e do Personalizado. Sem `instante`, o de agora.
  */
 export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknown, opcoes: { agora?: Date; tempoMaximoMs?: number } = {}): Promise<ListaDeOrigem> {
   // A área antes de tudo: quem não abre os painéis é recusado mesmo com o pedido malformado.
@@ -290,7 +312,19 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
   const forma = vista.pedidos ? "pedidos" : "dias";
 
   return soLeitura(db, opcoes.tempoMaximoMs, async (trx) => {
-    const { i } = await intervalos(trx, quem.unidadeId, filtro, opcoes.agora);
+    const agora = await relogio(trx, opcoes.agora);
+    let instante = agora;
+    if (d.instante) {
+      instante = new Date(d.instante);
+      const c = (
+        await sql<{ ok: boolean }>`
+          SELECT (${instante}::timestamptz <= ${agora}::timestamptz
+            AND (${instante}::timestamptz AT TIME ZONE u.fuso_horario)::date = (${agora}::timestamptz AT TIME ZONE u.fuso_horario)::date) AS ok
+          FROM unidade u WHERE u.id = ${quem.unidadeId}`.execute(trx)
+      ).rows[0];
+      if (!c?.ok) throw new ErroDeRegra("desatualizado", "O painel ficou desatualizado. Atualize a tela.", { motivo: "painel_desatualizado" });
+    }
+    const { i } = await intervalos(trx, quem.unidadeId, filtro, instante);
     // Os mesmos limites do número: o período (ou o anterior); "por hora" no anterior de Hoje vai até o fim do dia comparado.
     const de = serie === "atual" ? i.de : i.antDe;
     const ate = serie === "atual" ? i.ate : d.alvo === "hora" ? i.antAteGrafico : i.antAte;
@@ -300,13 +334,16 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
         : d.alvo === "produto"
           ? sql`x.produto_id = ${d.produtoId!}`
           : sql`true`;
-    const linhasVendidas = sql`SELECT x.* FROM (${itensVendidos(quem.unidadeId, sql`${de}::timestamptz`, sql`${ate}::timestamptz`)}) x
+    const linhasVendidas = sql`SELECT x.* FROM (${itensVendidos(quem.unidadeId, sql`${de}::timestamptz`, sql`${ate}::timestamptz`, { cancelamentosAte: sql`${instante}::timestamptz` })}) x
       WHERE ${filtroDasLinhas(filtro, vista)} AND ${doAlvo}`;
+    // O que o cargo não vê não é somado (zero no lugar).
+    const valor = vista.dinheiro ? sql`coalesce(sum(v.valor), 0)::text` : sql`'0'`;
 
     const s = (
-      await sql<{ centavos: string; pedidos: number; quantidade: number; dias: number }>`
-        SELECT coalesce(sum(v.valor), 0)::text AS centavos, count(DISTINCT v.pedido_id)::int AS pedidos, coalesce(sum(v.quantidade), 0)::int AS quantidade,
-          count(DISTINCT (v.enviada_em AT TIME ZONE ${i.fuso})::date)::int AS dias
+      await sql<{ centavos: string; pedidos: number; quantidade: number; dias: number; ate_as: string }>`
+        SELECT ${valor} AS centavos, count(DISTINCT v.pedido_id)::int AS pedidos, coalesce(sum(v.quantidade), 0)::int AS quantidade,
+          count(DISTINCT (v.enviada_em AT TIME ZONE ${i.fuso})::date)::int AS dias,
+          to_char(${ate}::timestamptz AT TIME ZONE ${i.fuso}, 'HH24:MI') AS ate_as
         FROM (${linhasVendidas}) v`.execute(trx)
     ).rows[0]!;
     const quantasLinhas = forma === "pedidos" ? s.pedidos : s.dias;
@@ -316,7 +353,7 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
     let linhas: LinhaDaListaDeOrigem[];
     if (forma === "pedidos") {
       const r = await sql<{ pedido_id: number; quando: Date; origem: CanalDoRelatorio; quantidade: number; centavos: string }>`
-        SELECT v.pedido_id, min(v.enviada_em) AS quando, v.origem, sum(v.quantidade)::int AS quantidade, sum(v.valor)::text AS centavos
+        SELECT v.pedido_id, min(v.enviada_em) AS quando, v.origem, sum(v.quantidade)::int AS quantidade, ${valor} AS centavos
         FROM (${linhasVendidas}) v
         GROUP BY v.pedido_id, v.origem
         ORDER BY min(v.enviada_em), v.pedido_id
@@ -346,6 +383,9 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
       alvo: d.alvo,
       serie,
       titulo,
+      instante: instante.toISOString(),
+      // Até que hora do último dia a lista vai (Hoje: agora; a comparação de Hoje: a mesma hora da semana passada); nulo no dia inteiro.
+      ateAs: s.ate_as === "00:00" ? null : s.ate_as,
       de: serie === "atual" ? i.diaDe : i.antDiaDe,
       ate: serie === "atual" ? i.diaAte : i.antDiaAte,
       forma,

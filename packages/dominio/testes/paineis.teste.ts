@@ -115,7 +115,7 @@ async function pedido(u: number, rodadas: { em: string; itens: Item[] }[], o: { 
       await sql`INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, chave, por, em)
         VALUES (${c.item}, ${c.quantidade}, false, 'Cancelado no teste', ${`teste-paineis-${sufixo}-${++n}`}, ${autor}, ${rd.em}::timestamptz)`.execute(db);
   }
-  if (o.cancelado) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${p}, 'cancelado', ${autor})`.execute(db);
+  if (o.cancelado) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por, em) VALUES (${p}, 'cancelado', ${autor}, ${rodadas.at(-1)!.em}::timestamptz)`.execute(db);
   return p;
 }
 const venda = (u: number, em: string, itens: Item[], o: { tipo?: Tipo; cancelado?: boolean } = {}) => pedido(u, [{ em, itens }], o);
@@ -124,11 +124,11 @@ const venda = (u: number, em: string, itens: Item[], o: { tipo?: Tipo; cancelado
 const SABADO_13H = new Date("2026-11-14T16:00:00Z");
 const agora = { agora: SABADO_13H };
 
-/** Todas as páginas da origem de um número (a soma e as linhas inteiras). */
-async function origemInteira(a: Ator, pedido: PedidoDaOrigem): Promise<{ primeira: ListaDeOrigem; linhas: ListaDeOrigem["linhas"] }> {
-  const primeira = await origemDoNumero(db, a, pedido, agora);
+/** Todas as páginas da origem de um número (a soma e as linhas inteiras). `quando`: o relógio do servidor na hora da leitura. */
+async function origemInteira(a: Ator, pedido: PedidoDaOrigem, quando: { agora: Date } = agora): Promise<{ primeira: ListaDeOrigem; linhas: ListaDeOrigem["linhas"] }> {
+  const primeira = await origemDoNumero(db, a, pedido, quando);
   const linhas = [...primeira.linhas];
-  for (let p = 2; p <= primeira.paginas; p++) linhas.push(...(await origemDoNumero(db, a, { ...pedido, pagina: p }, agora)).linhas);
+  for (let p = 2; p <= primeira.paginas; p++) linhas.push(...(await origemDoNumero(db, a, { ...pedido, pagina: p }, quando)).linhas);
   return { primeira, linhas };
 }
 const somaDosValores = (linhas: ListaDeOrigem["linhas"]) => linhas.reduce((t, l) => t + (l.valorCentavos ?? 0), 0);
@@ -138,41 +138,45 @@ const quantidadeDasLinhas = (linhas: ListaDeOrigem["linhas"]) => linhas.reduce((
  * O critério do PR 1: cada número do painel abre a lista que o forma, e a lista soma o número (período e anterior). Para
  * quem vê os pedidos, a lista é de pedidos (um por linha, sem repetir); para quem só vê o dinheiro, é por dia.
  */
-async function conferirTodosOsNumeros(a: Ator, p: PaineisDeVendas) {
-  const f: FiltroDosPaineis = p.filtro;
+async function conferirTodosOsNumeros(a: Ator, p: PaineisDeVendas, leituraEm: Date = new Date(p.agora)) {
+  // Como a tela: a gaveta manda o instante do painel; a leitura pode ser depois (`leituraEm`), com a loja vendendo.
+  const f: FiltroDosPaineis & { instante: string } = { ...p.filtro, instante: p.agora };
+  const origemInteira_ = (pedido: PedidoDaOrigem) => origemInteira(a, pedido, { agora: leituraEm });
   for (const serie of ["atual", "anterior"] as const) {
     if (p.vendasCentavos) {
-      const { primeira, linhas } = await origemInteira(a, { ...f, alvo: "vendas", serie });
+      const { primeira, linhas } = await origemInteira_({ ...f, alvo: "vendas", serie });
       expect(primeira.soma.centavos, `vendas ${serie}`).toBe(p.vendasCentavos[serie]);
       expect(somaDosValores(linhas), `linhas de vendas ${serie}`).toBe(p.vendasCentavos[serie]);
     }
     if (p.pedidos) {
-      const { primeira, linhas } = await origemInteira(a, { ...f, alvo: "pedidos", serie });
+      const { primeira, linhas } = await origemInteira_({ ...f, alvo: "pedidos", serie });
       expect(primeira.soma.pedidos, `pedidos ${serie}`).toBe(p.pedidos[serie]);
       expect(linhas, `linhas de pedidos ${serie}`).toHaveLength(p.pedidos[serie]);
       expect(new Set(linhas.map((l) => (l.tipo === "pedido" ? l.pedidoId : 0))).size).toBe(linhas.length);
     }
     if (p.ticketCentavos) {
-      const { primeira } = await origemInteira(a, { ...f, alvo: "ticket", serie });
+      const { primeira } = await origemInteira_({ ...f, alvo: "ticket", serie });
       expect(ticketMedio(primeira.soma.centavos!, primeira.soma.pedidos!), `tíquete ${serie}`).toBe(p.ticketCentavos[serie]);
     }
     for (const h of p.porHora) {
-      const { primeira, linhas } = await origemInteira(a, { ...f, alvo: "hora", hora: h.hora, serie });
+      // Em Hoje, a hora que ainda não chegou vem nula (e a lista dela, vazia).
+      if (h.atual === null) expect(p.filtro.periodo).toBe("hoje");
+      const { primeira, linhas } = await origemInteira_({ ...f, alvo: "hora", hora: h.hora, serie });
       if (p.porHoraEm === "centavos") {
-        expect(primeira.soma.centavos, `${h.hora}h ${serie}`).toBe(h[serie]);
-        expect(somaDosValores(linhas)).toBe(h[serie]);
+        expect(primeira.soma.centavos, `${h.hora}h ${serie}`).toBe(h[serie] ?? 0);
+        expect(somaDosValores(linhas)).toBe(h[serie] ?? 0);
       } else {
-        expect(primeira.soma.pedidos, `${h.hora}h ${serie}`).toBe(h[serie]);
-        expect(linhas).toHaveLength(h[serie]);
+        expect(primeira.soma.pedidos, `${h.hora}h ${serie}`).toBe(h[serie] ?? 0);
+        expect(linhas).toHaveLength(h[serie] ?? 0);
       }
     }
   }
   for (const m of p.maisVendidos ?? []) {
-    const { primeira, linhas } = await origemInteira(a, { ...f, alvo: "produto", produtoId: m.produtoId });
+    const { primeira, linhas } = await origemInteira_({ ...f, alvo: "produto", produtoId: m.produtoId });
     expect(primeira.soma.quantidade, `produto ${m.nome}`).toBe(m.quantidade);
     expect(quantidadeDasLinhas(linhas)).toBe(m.quantidade);
     if (m.valorCentavos !== null) expect(primeira.soma.centavos).toBe(m.valorCentavos);
-    const anterior = await origemInteira(a, { ...f, alvo: "produto", produtoId: m.produtoId, serie: "anterior" });
+    const anterior = await origemInteira_({ ...f, alvo: "produto", produtoId: m.produtoId, serie: "anterior" });
     expect(anterior.primeira.soma.quantidade, `produto ${m.nome} anterior`).toBe(m.anterior);
   }
 }
@@ -214,7 +218,7 @@ describe("o número abre a origem (a lista soma o número)", () => {
       { hora: 10, atual: 600, anterior: 0 },
       { hora: 11, atual: 5780 + 1650, anterior: 4000 },
       { hora: 12, atual: 1800 + 2990 + 1100, anterior: 0 },
-      { hora: 15, atual: 0, anterior: 1000 },
+      { hora: 15, atual: null, anterior: 1000 }, // ainda não chegou (Hoje, 13h)
     ]);
     const as12 = await origemDoNumero(db, na(dono, u), { alvo: "hora", hora: 12 }, agora);
     expect(as12.titulo).toBe("Às 12h");
@@ -389,8 +393,9 @@ describe("quem vê o quê (H1 da decisão 0081)", () => {
     expect(p.porHoraEm).toBe("pedidos");
     expect(p.porHora).toEqual([{ hora: 11, atual: 2, anterior: 0 }]);
     expect(p.maisVendidos!.map((m) => [m.produtoId, m.quantidade, m.valorCentavos])).toEqual([
-      [lanche, 2, null],
+      // Empate em unidades: para quem não vê R$, o desempate é pelo produto (nunca pelo valor, que nem é somado).
       [pao, 2, null],
+      [lanche, 2, null],
     ]);
     await conferirTodosOsNumeros(na(supervisor, u), p);
     const o = await origemDoNumero(db, na(supervisor, u), { alvo: "pedidos" }, agora);
@@ -426,5 +431,144 @@ describe("quem vê o quê (H1 da decisão 0081)", () => {
   it("nenhum dado de custo, margem ou lucro vai na resposta (a margem é do PR 5, com a E32)", async () => {
     const p = await paineisDeVendas(db, na(dono, u), {}, agora);
     expect(JSON.stringify(p)).not.toMatch(/custo|lucro|"margem[A-Z]/i);
+  });
+});
+
+describe("o instante do painel: com a loja vendendo, a lista continua sendo a do número (B1 da revisão)", () => {
+  let u: number;
+  let pedidoA: number;
+  const T1 = new Date("2026-11-14T16:00:00Z"); // 13h em São Paulo: o painel é calculado
+  const T2 = new Date("2026-11-14T16:05:00Z"); // 13h05: a gaveta é aberta
+  const recusasDoGerente = async () =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${gerente.usuarioId} AND resultado = 'recusado' AND alvo_tipo = 'paineis'`.execute(db)).rows[0]!.n;
+  beforeAll(async () => {
+    u = await loja();
+    pedidoA = await venda(u, "2026-11-14T14:00:00Z", [{ produto: lanche, centavos: 2590 }, { produto: cafe, centavos: 600, qtd: 2 }], { tipo: "mesa" }); // 11h: 3790
+    await venda(u, "2026-11-14T15:00:00Z", [{ produto: pao, centavos: 550, qtd: 2 }]); // 12h: 1100 (cancelado às 13h03)
+    await venda(u, "2026-11-07T14:00:00Z", [{ produto: cafe, centavos: 700 }]); // sábado passado, 11h
+  });
+
+  it("venda e cancelamentos depois do instante não mudam a lista daquele instante", async () => {
+    const p1 = await paineisDeVendas(db, na(gerente, u), {}, { agora: T1 });
+    expect(p1.agora).toBe(T1.toISOString());
+    expect(p1.vendasCentavos).toEqual({ atual: 3790 + 1100, anterior: 700 });
+    // Depois de T1: uma venda (13h01), um item cancelado no pedido A (13h02) e o pedido B cancelado (13h03).
+    await venda(u, "2026-11-14T16:01:00Z", [{ produto: lanche, centavos: 2990 }]);
+    const itemDoCafe = (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoA} AND i.produto_id = ${cafe}`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, chave, por, em)
+      VALUES (${itemDoCafe}, 1, false, 'Cancelado no teste', ${`teste-paineis-${sufixo}-instante`}, ${socioGerente.usuarioId}, '2026-11-14T16:02:00Z')`.execute(db);
+    const pedidoB = (await sql<{ id: number }>`SELECT id FROM pedido WHERE unidade_id = ${u} AND tipo = 'balcao' ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por, em) VALUES (${pedidoB}, 'cancelado', ${socioGerente.usuarioId}, '2026-11-14T16:03:00Z')`.execute(db);
+
+    // A gaveta aberta às 13h05 com o instante do painel: cada número ainda é a soma da lista.
+    await conferirTodosOsNumeros(na(gerente, u), p1, T2);
+    const o = await origemDoNumero(db, na(gerente, u), { alvo: "vendas", instante: p1.agora }, { agora: T2 });
+    expect(o.instante).toBe(T1.toISOString());
+    expect(o.ateAs).toBe("13:00");
+    expect(o.soma.centavos).toBe(3790 + 1100);
+
+    // O painel de agora (13h05) é outro, e a lista sem instante (ou com o novo) é a dele.
+    const p2 = await paineisDeVendas(db, na(gerente, u), {}, { agora: T2 });
+    expect(p2.vendasCentavos!.atual).toBe(2590 + 600 + 2990);
+    expect((await origemDoNumero(db, na(gerente, u), { alvo: "vendas" }, { agora: T2 })).soma.centavos).toBe(p2.vendasCentavos!.atual);
+    await conferirTodosOsNumeros(na(gerente, u), p2, T2);
+  });
+
+  it("a comparação de Hoje vai até a mesma hora da semana passada; o \"por hora\" dela, até o fim do dia", async () => {
+    const p = await paineisDeVendas(db, na(gerente, u), {}, { agora: T1 });
+    const comparacao = await origemDoNumero(db, na(gerente, u), { alvo: "vendas", serie: "anterior", instante: p.agora }, { agora: T1 });
+    expect([comparacao.de, comparacao.ate, comparacao.ateAs]).toEqual(["2026-11-07", "2026-11-07", "13:00"]);
+    const daHora = await origemDoNumero(db, na(gerente, u), { alvo: "hora", hora: 11, serie: "anterior", instante: p.agora }, { agora: T1 });
+    expect(daHora.ateAs).toBeNull();
+    const ontem = await origemDoNumero(db, na(gerente, u), { periodo: "ontem", alvo: "vendas", instante: p.agora }, { agora: T1 });
+    expect(ontem.ateAs).toBeNull();
+  });
+
+  it("instante do futuro, de outro dia da loja (virada da meia-noite) ou malformado: recusado como desatualizado, sem auditoria de cargo", async () => {
+    const antes = await recusasDoGerente();
+    const futuro = await erroDe(origemDoNumero(db, na(gerente, u), { alvo: "vendas", instante: new Date(T2.getTime() + 60_000).toISOString() }, { agora: T2 }));
+    expect([futuro.codigo, futuro.dados]).toEqual(["desatualizado", { motivo: "painel_desatualizado" }]);
+    // Tela aberta às 23h59 de sábado e tocada às 00h05 de domingo (São Paulo): o "Hoje" do painel era outro dia.
+    const p = await paineisDeVendas(db, na(gerente, u), {}, { agora: new Date("2026-11-15T02:59:00Z") });
+    expect(p.de).toBe("2026-11-14");
+    const virada = await erroDe(origemDoNumero(db, na(gerente, u), { alvo: "vendas", instante: p.agora }, { agora: new Date("2026-11-15T03:05:00Z") }));
+    expect(virada.codigo).toBe("desatualizado");
+    // Um dia antigo nunca passa por "Hoje" (o Mês e o Personalizado seguem pedindo o faturamento).
+    const antigo = await erroDe(origemDoNumero(db, na(gerente, u), { alvo: "vendas", instante: "2026-10-01T15:00:00.000Z" }, { agora: T2 }));
+    expect(antigo.codigo).toBe("desatualizado");
+    expect((await erroDe(origemDoNumero(db, na(gerente, u), { alvo: "vendas", instante: "ontem" }, { agora: T2 }))).codigo).toBe("dados_invalidos");
+    expect(await recusasDoGerente()).toBe(antes);
+    // O mesmo instante, ainda no mesmo dia: aceito.
+    const mesmoDia = await origemDoNumero(db, na(gerente, u), { alvo: "vendas", instante: p.agora }, { agora: new Date("2026-11-15T02:59:30Z") });
+    expect(mesmoDia.de).toBe("2026-11-14");
+  });
+});
+
+describe("a ordem dos mais vendidos e a ordem das conferências", () => {
+  it("empate em unidades: quem vê R$ desempata pelo valor; quem não vê, pelo produto", async () => {
+    const u = await loja();
+    await venda(u, "2026-11-14T14:00:00Z", [{ produto: lanche, centavos: 2590, qtd: 2 }], { tipo: "mesa" });
+    await venda(u, "2026-11-14T14:30:00Z", [{ produto: pao, centavos: 550, qtd: 2 }]);
+    const g = await paineisDeVendas(db, na(gerente, u), {}, agora);
+    expect(g.maisVendidos!.map((m) => m.produtoId)).toEqual([lanche, pao]);
+    const s = await paineisDeVendas(db, na(supervisor, u), {}, agora);
+    expect(s.maisVendidos!.map((m) => m.produtoId)).toEqual([pao, lanche].sort((a, b) => a - b));
+  });
+
+  it("caixa com filtro malformado: recusado pela área (e na auditoria), não pelo filtro", async () => {
+    const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${caixa.usuarioId} AND acao = 'paineis.ver' AND resultado = 'recusado'`.execute(db)).rows[0]!.n;
+    expect((await erroDe(paineisDeVendas(db, caixa, { canal: "x" }, agora))).codigo).toBe("sem_permissao");
+    const depois = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${caixa.usuarioId} AND acao = 'paineis.ver' AND resultado = 'recusado'`.execute(db)).rows[0]!.n;
+    expect(depois).toBe(antes + 1);
+  });
+});
+
+describe("os mesmos números do Relatório de vendas, também na virada do dia e do mês", () => {
+  /** Painéis x Relatório: os números, o "por hora" (num dia só) e os mais vendidos. */
+  async function igualAoRelatorio(u: number, filtro: Record<string, string | undefined>, quando: { agora: Date }) {
+    const p = await paineisDeVendas(db, na(dono, u), filtro, quando);
+    const r = await relatorioDeVendas(db, na(dono, u), filtro, quando);
+    const rotulo = JSON.stringify(filtro);
+    expect([p.de, p.ate, p.anteriorDe, p.anteriorAte], rotulo).toEqual([r.de, r.ate, r.anteriorDe, r.anteriorAte]);
+    expect(p.vendasCentavos, rotulo).toEqual(r.vendasCentavos);
+    expect(p.pedidos, rotulo).toEqual(r.pedidos);
+    expect(p.ticketCentavos, rotulo).toEqual(r.ticketCentavos);
+    if (r.grafico.tipo === "hora")
+      for (const h of p.porHora) {
+        const ponto = r.grafico.pontos.find((x) => x.rotulo === `${h.hora}h`)!;
+        expect({ atual: h.atual, anterior: h.anterior }, `${rotulo} ${h.hora}h`).toEqual({ atual: ponto.atual, anterior: ponto.anterior });
+      }
+    const doRelatorio = r.maisVendidos!.slice(0, p.maisVendidos!.length).map((m) => [m.produtoId, m.quantidade, m.valorCentavos]);
+    expect(p.maisVendidos!.map((m) => [m.produtoId, m.quantidade, m.valorCentavos]), rotulo).toEqual(doRelatorio);
+    await conferirTodosOsNumeros(na(dono, u), p);
+    return p;
+  }
+
+  it("sábado 13h: Hoje, Ontem, 7 dias, Mês e Personalizado (sem hoje)", async () => {
+    const u = await loja();
+    await venda(u, "2026-11-14T14:00:00Z", [{ produto: lanche, centavos: 2590, qtd: 2 }, { produto: cafe, centavos: 600 }], { tipo: "mesa" });
+    await venda(u, "2026-11-14T15:20:00Z", [{ produto: pao, centavos: 550, qtd: 3, cancelados: 1 }], { tipo: "delivery" });
+    await venda(u, "2026-11-13T13:00:00Z", [{ produto: cafe, centavos: 650, qtd: 2 }]);
+    await venda(u, "2026-11-07T14:10:00Z", [{ produto: cafe, centavos: 700 }]);
+    await venda(u, "2026-11-07T19:00:00Z", [{ produto: lanche, centavos: 2990 }]);
+    await venda(u, "2026-10-20T15:00:00Z", [{ produto: pao, centavos: 550 }]);
+    for (const f of [{}, { periodo: "ontem" }, { periodo: "7dias" }, { periodo: "mes" }, { periodo: "personalizado", de: "2026-11-01", ate: "2026-11-13" }, { periodo: "personalizado", de: "2026-11-07", ate: "2026-11-07" }])
+      await igualAoRelatorio(u, f, agora);
+  });
+
+  it("00h30 de 1º de dezembro (São Paulo): Hoje é só depois da meia-noite, Ontem é 30/11, Mês é só dezembro", async () => {
+    const u = await loja();
+    const quando = { agora: new Date("2026-12-01T03:30:00Z") }; // terça, 01/12, 00h30
+    await venda(u, "2026-12-01T02:50:00Z", [{ produto: cafe, centavos: 600 }]); // 30/11, 23h50
+    await venda(u, "2026-12-01T03:10:00Z", [{ produto: pao, centavos: 550, qtd: 2 }]); // 01/12, 00h10
+    await venda(u, "2026-11-24T03:05:00Z", [{ produto: lanche, centavos: 2590 }]); // terça passada, 00h05
+    await venda(u, "2026-11-01T03:10:00Z", [{ produto: cafe, centavos: 800 }]); // 01/11, 00h10 (o mês passado até a mesma hora)
+    const hoje = await igualAoRelatorio(u, {}, quando);
+    expect([hoje.de, hoje.vendasCentavos!.atual, hoje.vendasCentavos!.anterior]).toEqual(["2026-12-01", 1100, 2590]);
+    const ontem = await igualAoRelatorio(u, { periodo: "ontem" }, quando);
+    expect([ontem.de, ontem.vendasCentavos!.atual]).toEqual(["2026-11-30", 600]);
+    const mes = await igualAoRelatorio(u, { periodo: "mes" }, quando);
+    expect([mes.de, mes.vendasCentavos!.atual, mes.vendasCentavos!.anterior]).toEqual(["2026-12-01", 1100, 800]);
+    await igualAoRelatorio(u, { periodo: "7dias" }, quando);
   });
 });

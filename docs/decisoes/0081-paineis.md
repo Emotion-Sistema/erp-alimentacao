@@ -46,7 +46,9 @@ supervisor. Nenhuma ação que já existia mudou. Dentro da área, cada dado ped
 | Margem e lucro (PR 5, com a E32) | `custos.ver` e `faturamento.ver` (`podeVerLucroBruto`) | sócios, administrador, programador, financeiro (o gerente não) |
 
 Caixa, atendente, cozinheira, auxiliar, motoboy e contador: recusados (página e rota), com a recusa na auditoria.
-O que o cargo não vê nem é consultado (vem nulo do servidor). O supervisor vê "por hora" em pedidos; o financeiro, em R$.
+O que o cargo não vê não é somado (a consulta põe zero no lugar do valor ou da contagem) nem enviado (vem nulo do servidor),
+e não serve de desempate: na ordem dos mais vendidos, o empate em unidades desempata pelo valor só para quem vê R$; para os
+outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o financeiro, em R$.
 
 ### 3. "O número abre a origem"
 - Todo número do painel é um botão que abre uma **gaveta** com a lista que o forma, lida da rota
@@ -61,12 +63,37 @@ O que o cargo não vê nem é consultado (vem nulo do servidor). O supervisor v�
   vendidas, com o mesmo filtro e os mesmos limites; no "por hora" de Hoje, o período comparado vai até o fim do dia.
 - **H9:** nenhum dado pessoal de cliente na lista (nem nome, nem telefone).
 
+### 3a. O número e a lista no mesmo instante (B1 da revisão, 29/12/2026)
+- **Fato:** com a loja vendendo, o painel calculado às 13h00 e a gaveta aberta às 13h05 liam "agora" cada um: a lista
+  trazia a venda das 13h01 e deixava de somar o número da tela (e, aberta antes da meia-noite e tocada depois, o "Hoje" da
+  gaveta era o dia seguinte).
+- **Decisão:** o painel devolve o instante em que foi calculado (`agora`); a gaveta manda esse instante (`instante`) à
+  origem, que lê as vendas enviadas **e os cancelamentos** (de item e de pedido) feitos até ele (`itensVendidos` com
+  `cancelamentosAte`; sem a opção, a tela Hoje e o Relatório continuam como antes). Assim a lista do instante reconstrói o
+  que valia naquele instante, mesmo com venda ou cancelamento depois. No Personalizado que acaba hoje, o período vai até o
+  instante (não até a meia-noite).
+- **O servidor valida o instante:** não pode ser do futuro e tem de ser do mesmo dia da loja de agora (fuso da loja). Fora
+  disso, recusa com o código novo **`desatualizado`** (HTTP 409, `dados.motivo = "painel_desatualizado"`), sem auditoria de
+  permissão (não é recusa de cargo). Nunca aceita instante arbitrário: um dia antigo passaria por "Hoje" e furaria o
+  `faturamento.ver` do Mês e do Personalizado. Sem `instante`, vale o de agora.
+- **A tela confere antes de afirmar:** compara a soma que chegou com o número do painel. Se a origem recusar o instante ou a
+  soma diferir (ex.: uma gravação que terminou depois do cálculo com horário de antes), a gaveta atualiza o painel
+  (`router.refresh`), avisa "O painel foi atualizado: entraram vendas desde que você abriu." e lê a lista de novo com o
+  instante novo (uma vez por instante). Só diz "a lista inteira soma o número do painel" quando bate.
+- A gaveta mostra até que hora a lista vai ("29/12/2026, até 13:05"; a comparação de Hoje vai até a mesma hora da semana
+  passada; o "por hora" da comparação, até o fim do dia). Em Hoje, a hora que ainda não chegou fica "ainda não chegou"
+  (nula), como no Relatório de vendas. Ao trocar de período ou de página, a lista velha some e aparece "Carregando"; a
+  resposta atrasada é descartada.
+
 ### 4. Hipóteses novas deste PR
 - **H10:** a rodada de um pedido conta na hora em que foi enviada para a produção. Um pedido de mesa com rodadas em horas
   diferentes aparece em cada uma delas no "por hora" (em pedidos, conta uma vez em cada hora); no total do período, conta
   uma vez. Reversível.
 - **H11:** a origem do financeiro é a soma por dia (não a lista dos pedidos). Reversível; se o responsável quiser que o
-  financeiro veja os pedidos, muda a regra da decisão 0042 (parte 10) junto.
+  financeiro veja os pedidos, muda a regra da decisão 0042 (parte 10) junto. **Recorte fino (limite conhecido):** com os
+  filtros de canal e de hora, um dia com um pedido só mostra o valor daquele pedido (a soma de 1 pedido é o valor dele), e o
+  financeiro pode deduzir que houve um pedido. É o mesmo que o Relatório de vendas já mostra por canal e por hora; a regra
+  da 0042 esconde a contagem e a lista dos pedidos, não o valor do canal ou da hora.
 
 ## Alternativas descartadas
 - **Usar só ações que já existem para abrir a área:** nenhuma junta exatamente sócios, administrador, gerente, financeiro e
@@ -79,6 +106,8 @@ O que o cargo não vê nem é consultado (vem nulo do servidor). O supervisor v�
 - Cada PR seguinte da E33 só acrescenta números e o `alvo` da origem deles, com a mesma regra e o mesmo teste.
 - `paineis.ver` entra na matriz (decisão 0011) e na tabela de cargos.
 - Custo: duas consultas por gaveta aberta (soma e página), só leitura, com tempo máximo de 15 s.
+- **Ponto a vigiar (desempenho):** na revisão, o Personalizado de 366 dias levou de 5 a 12 s, perto do limite de 15 s (que
+  vira o aviso "tente um período menor"). Medir de novo com semanas de venda real; se passar, índice ou resumo por dia.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/paineis.teste.ts` (PostgreSQL real): cada número do painel (vendas, pedidos, tíquete, cada hora,
@@ -86,6 +115,12 @@ O que o cargo não vê nem é consultado (vem nulo do servidor). O supervisor v�
   que ele abre, em todas as páginas; o mesmo número do Relatório de vendas; a vista de cada cargo (tabela escrita à parte);
   as recusas por cargo, por número, por período e por canal, na auditoria; nenhum dado de cliente na lista. Sabotagens
   (vermelhas e desfeitas): sem a permissão do número; a origem sem o filtro de canal e do salão; o anterior da hora sem o
-  dia inteiro.
+  dia inteiro. Depois da revisão (B1, L1, L2, L7): dois instantes com venda, item cancelado e pedido cancelado entre eles (a
+  lista do primeiro instante ainda soma o número dele); instante do futuro, de outro dia (virada da meia-noite), antigo e
+  malformado, sem auditoria de cargo; desempate dos mais vendidos por cargo; a área antes do filtro; os números, o "por
+  hora" e os mais vendidos iguais aos do Relatório de vendas em Hoje, Ontem, 7 dias, Mês e Personalizado, também às 00h30
+  de 1º de dezembro. Sabotagens: sem a conferência do mesmo dia; a origem sem o corte dos cancelamentos; o desempate pelo
+  valor para todos.
 - `apps/gestao/testes/matriz-api.teste.ts`: a rota `/api/paineis/origem` cargo por cargo.
-- `apps/gestao/testes-tela/paineis.spec.ts`: o item no menu, os números do cargo e a gaveta com a soma igual ao número.
+- `apps/gestao/testes-tela/paineis.spec.ts`: o item no menu, os números do cargo e a gaveta com a soma igual ao número,
+  também com uma venda nova depois de o painel abrir; a recusa `desatualizado` atualiza o painel e avisa; o celular em 390 px.

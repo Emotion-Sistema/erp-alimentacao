@@ -11,8 +11,9 @@
  * - Mês e Personalizado (os filtros livres dos sócios): `faturamento.ver`, como no Relatório de vendas;
  * - margem e lucro (PR 5 da E33): `custos.ver` E `faturamento.ver` (`podeVerLucroBruto`): o gerente (não sócio) fica de fora.
  *
- * O mesmo número e a mesma lista: a origem de cada número pede a MESMA permissão que o número e soma exatamente o que o
- * número mostra (o teste confere cada um contra a lista).
+ * O mesmo número e a mesma lista: a origem de cada número pede a MESMA permissão que o número e, no mesmo instante (o
+ * `agora` do painel), soma exatamente o que o número mostra (o teste confere cada um contra a lista). A tela ainda confere a
+ * soma que chegou com o número e, se diferirem, atualiza o painel e avisa.
  */
 import { pode, type Acao } from "./permissoes";
 import type { NumeroComparado } from "./painel-hoje-comum";
@@ -82,7 +83,8 @@ export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto"
 export type AlvoDaOrigem = (typeof ALVOS_DA_ORIGEM)[number];
 export type SerieDaOrigem = "atual" | "anterior";
 
-export type PedidoDaOrigem = FiltroDosPaineis & { alvo: AlvoDaOrigem; serie?: SerieDaOrigem; hora?: number; produtoId?: number; pagina?: number };
+/** `instante`: o `agora` do painel (ISO), para a lista ser a do número que está na tela (decisão 0081, B1 da revisão). */
+export type PedidoDaOrigem = FiltroDosPaineis & { alvo: AlvoDaOrigem; serie?: SerieDaOrigem; hora?: number; produtoId?: number; pagina?: number; instante?: string };
 
 /**
  * As permissões de cada número (as mesmas da origem): R$ pede o dinheiro; pedidos, tíquete e mais vendidos pedem os
@@ -109,8 +111,11 @@ export const MAIS_VENDIDOS_DOS_PAINEIS = 10;
 
 export type MaisVendidoDoPainel = { produtoId: number; nome: string; categoria: string; quantidade: number; anterior: number; valorCentavos: number | null };
 
-/** Um ponto de "por hora": a hora do dia e o valor do período e do anterior (centavos ou pedidos, ver `porHoraEm`). */
-export type HoraDoPainel = { hora: number; atual: number; anterior: number };
+/**
+ * Um ponto de "por hora": a hora do dia e o valor do período e do anterior (centavos ou pedidos, ver `porHoraEm`). `atual`
+ * nulo: em Hoje, a hora ainda não chegou.
+ */
+export type HoraDoPainel = { hora: number; atual: number | null; anterior: number };
 
 export type PaineisDeVendas = {
   filtro: FiltroDosPaineis;
@@ -122,7 +127,10 @@ export type PaineisDeVendas = {
   anteriorAte: string;
   /** Com o que se compara ("sábado passado", "7 dias antes"...). */
   comparacao: string;
-  /** Agora (ISO), o fuso da loja e hoje no fuso da loja (o limite do personalizado). */
+  /**
+   * O instante em que o painel foi calculado (ISO), o fuso da loja e hoje no fuso da loja (o limite do personalizado). A
+   * gaveta manda `agora` à origem (`instante`), para a lista ser a deste número.
+   */
   agora: string;
   fuso: string;
   hoje: string;
@@ -147,6 +155,10 @@ export type ListaDeOrigem = {
   serie: SerieDaOrigem;
   /** "Vendas", "Pedidos", "11h", o nome do produto. */
   titulo: string;
+  /** O instante da lista (o do painel, ISO). */
+  instante: string;
+  /** Até que hora do último dia a lista vai ("13:05"); nulo quando vai até o fim do dia. */
+  ateAs: string | null;
   de: string;
   ate: string;
   forma: "pedidos" | "dias";
@@ -182,20 +194,21 @@ export function enderecoDosPaineis(f: FiltroDosPaineis): string {
 }
 
 /** O endereço da rota que devolve a lista que forma um número (o mesmo filtro do painel). */
-export function enderecoDaOrigem(f: FiltroDosPaineis, alvo: { alvo: AlvoDaOrigem; serie?: SerieDaOrigem; hora?: number; produtoId?: number; pagina?: number }): string {
+export function enderecoDaOrigem(f: FiltroDosPaineis, alvo: { alvo: AlvoDaOrigem; serie?: SerieDaOrigem; hora?: number; produtoId?: number; pagina?: number; instante?: string }): string {
   const p = parametrosDoFiltro(f);
   p.set("alvo", alvo.alvo);
   if (alvo.serie === "anterior") p.set("serie", "anterior");
   if (alvo.hora !== undefined) p.set("hora", String(alvo.hora));
   if (alvo.produtoId !== undefined) p.set("produto", String(alvo.produtoId));
   if (alvo.pagina && alvo.pagina > 1) p.set("pagina", String(alvo.pagina));
+  if (alvo.instante) p.set("instante", alvo.instante);
   return `/api/paineis/origem?${p.toString()}`;
 }
 
 /** Lê os parâmetros do endereço (tela e rota) para o pedido ao domínio, sem validar (o domínio valida). */
 export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
   const o: Record<string, unknown> = {};
-  for (const k of ["periodo", "de", "ate", "canal", "alvo", "serie"]) {
+  for (const k of ["periodo", "de", "ate", "canal", "alvo", "serie", "instante"]) {
     const v = sp.get(k);
     if (v !== null) o[k] = v;
   }

@@ -11,7 +11,7 @@ const texto = (v: string | string[] | undefined) => (typeof v === "string" ? v :
 /**
  * Painéis (E33, decisão 0081). Montado no servidor: o domínio confere `paineis.ver`, o período (Mês e Personalizado pedem
  * `faturamento.ver`) e o canal (o supervisor só vê o salão), com a recusa na auditoria; o que o cargo não vê (R$, pedidos)
- * nem é consultado. O filtro vem do endereço (`?periodo=7dias&canal=mesa`); trocar é um link. Filtro que o cargo não pode
+ * não é somado (zero no lugar) nem enviado. O filtro vem do endereço (`?periodo=7dias&canal=mesa`); trocar é um link. Filtro que o cargo não pode
  * ou inválido volta ao Hoje com o aviso. Cada número abre a lista que o forma (gaveta, pela rota `/api/paineis/origem`).
  * O financeiro, que não usa o menu agrupado, acha a tela no aplicativo Financeiro.
  */

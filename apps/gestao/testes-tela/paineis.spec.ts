@@ -79,6 +79,58 @@ test("gerente: o item no menu, os números do dia e cada número abre a lista qu
   await semEstouroDeLargura(page);
 });
 
+test("gerente: a gaveta é a do número na tela, mesmo com venda nova; recusa de instante velho atualiza o painel e avisa", async ({ page }) => {
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  const vendas = (await page.getByTestId("numero-vendas").textContent())!.trim();
+  // Venda nova depois de o painel abrir: a gaveta ainda soma o número que está na tela (o instante do painel).
+  const autor = `(SELECT id FROM usuario WHERE login = 'gerente.geral')`;
+  const loja = `(SELECT id FROM unidade ORDER BY id LIMIT 1)`;
+  const produto = `(SELECT id FROM produto WHERE ativo AND NOT combo ORDER BY id LIMIT 1)`;
+  sql(`WITH p AS (INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por, aberto_em) VALUES (${loja}, 'balcao', 'Painéis tela nova', 'loja', ${autor}, now()) RETURNING id),
+      r AS (INSERT INTO pedido_rodada (pedido_id, numero, criada_por, criada_em) SELECT id, 1, ${autor}, now() FROM p RETURNING id)
+      INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por, lancado_em, unitario_centavos, total_centavos, preco)
+      SELECT r.id, ${produto}, 1, ${autor}, now(), 777, 777, '{}'::jsonb FROM r`);
+  sql(`UPDATE pedido_rodada r SET estado = 'enviada', enviada_por = p.aberto_por, enviada_em = now()
+       FROM pedido p WHERE p.id = r.pedido_id AND p.nome = 'Painéis tela nova' AND r.estado <> 'enviada'`);
+  await page.locator('[data-numero="vendas"] button').click();
+  const gaveta = page.getByTestId("origem");
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(vendas);
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await expect(gaveta.getByTestId("origem-intervalo")).toContainText(/, até \d\d:\d\d$/);
+  await page.keyboard.press("Escape");
+
+  // O servidor recusa o instante (como na virada da meia-noite): a tela atualiza o painel, avisa e lê a lista de novo.
+  let recusou = false;
+  await page.route("**/api/paineis/origem?*", async (rota) => {
+    if (recusou) return rota.continue();
+    recusou = true;
+    await rota.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ erro: "desatualizado", mensagem: "O painel ficou desatualizado. Atualize a tela." }) });
+  });
+  await page.locator('[data-numero="vendas"] button').click();
+  await expect(page.getByTestId("origem-atualizado")).toHaveText("O painel foi atualizado: entraram vendas desde que você abriu.");
+  // O painel novo (com a venda nova) chega pelo refresh: espera o número mudar.
+  await expect(page.getByTestId("numero-vendas")).not.toHaveText(vendas);
+  const depois = (await page.getByTestId("numero-vendas").textContent())!.trim();
+  await expect(page.getByTestId("origem").getByTestId("origem-soma")).toContainText(depois);
+  await page.unroute("**/api/paineis/origem?*");
+});
+
+test("celular (390 px): a lista da gaveta em cartões, sem estourar a largura", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  await page.locator('[data-numero="vendas"] button').click();
+  const lista = page.getByTestId("origem").getByTestId("origem-lista");
+  await expect(lista).toBeVisible();
+  const largura = await lista.evaluate((t) => ({ tabela: t.scrollWidth, caixa: (t.parentElement as HTMLElement).clientWidth }));
+  expect(largura.tabela).toBeLessThanOrEqual(largura.caixa);
+  const link = lista.getByRole("link").first();
+  // "Pedido 123" numa linha só (o link não quebra em duas caixas).
+  expect(await link.evaluate((a) => a.getClientRects().length)).toBe(1);
+  await expect(lista.locator("td[data-rotulo='Valor']").first()).toBeInViewport();
+});
+
 test("supervisor: os painéis do salão, em quantidade, sem R$ e sem o delivery", async ({ page }) => {
   await entrar(page, "supervisor");
   expect(await itensDoMenuAgrupado(page)).toContain("Painéis");

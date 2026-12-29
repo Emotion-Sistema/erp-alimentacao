@@ -171,3 +171,6 @@
 
 /* O canal escolhido e "Só o salão" ao lado do período (Painéis, decisão 0081): selos, nunca resumo em linha corrida. */
 .pn__selos { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: var(--espaco-2); vertical-align: middle; }
+
+/* A lista da origem (Painéis, decisão 0081): "Pedido 123" numa linha só; no celular a tabela vira cartões (pn-tabela--cartoes). */
+.pn-origem__pedido { white-space: nowrap; }

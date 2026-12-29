@@ -23,7 +23,7 @@ import type { NumeroComparado } from "@erp/dominio/painel";
 import { Campo } from "../../Campo";
 import { JanelaModal } from "../../pecas/JanelaModal";
 import { BarrasDoPainel, BlocoDoPainel, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../../painel/Painel";
-import { GavetaDaOrigem, type NumeroAberto } from "./GavetaDaOrigem";
+import { GavetaDaOrigem, type NumeroAberto, type NumeroEsperado } from "./GavetaDaOrigem";
 
 type Metrica = "vendas" | "pedidos" | "ticket";
 const NOME_DA_METRICA: Record<Metrica, string> = { vendas: "Vendas", pedidos: "Pedidos", ticket: "Tíquete médio" };
@@ -34,6 +34,30 @@ function variacao(n: NumeroComparado): Variacao {
   const d = variacaoEmDecimos(n);
   if (d === null) return { texto: n.atual === 0 ? "sem movimento, como o período anterior" : "sem venda no período anterior", bom: null };
   return { texto: textoDecimos(d, true), bom: d >= 0 };
+}
+
+/**
+ * O número do painel (deste cálculo) que a lista aberta tem de somar: a gaveta compara e, se diferir, atualiza o painel. Depois
+ * de atualizar, o número sai do painel novo (a hora ou o produto que sumiu do painel fica sem conferência).
+ */
+function esperadoDoNumero(p: PaineisDeVendas, a: NumeroAberto): NumeroEsperado {
+  const de = (medida: NumeroEsperado["medida"], n: { atual: number | null; anterior: number } | null | undefined): NumeroEsperado => ({ medida, atual: n?.atual ?? null, anterior: n?.anterior ?? null });
+  switch (a.alvo) {
+    case "vendas":
+      return de("centavos", p.vendasCentavos);
+    case "pedidos":
+      return de("pedidos", p.pedidos);
+    case "ticket":
+      return de("ticket", p.ticketCentavos);
+    case "hora": {
+      const h = p.porHora.find((x) => x.hora === a.hora);
+      return de(p.porHoraEm, h ? { atual: h.atual ?? 0, anterior: h.anterior } : { atual: 0, anterior: 0 });
+    }
+    case "produto": {
+      const m = p.maisVendidos?.find((x) => x.produtoId === a.produtoId);
+      return de("quantidade", m ? { atual: m.quantidade, anterior: m.anterior } : null);
+    }
+  }
 }
 
 export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string }) {
@@ -143,8 +167,8 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
               linhas={p.porHora.map((h) => ({
                 chave: String(h.hora),
                 nome: textoDaHora(h.hora),
-                valor: h.atual,
-                texto: valorDaHora(h.atual),
+                valor: h.atual ?? 0,
+                texto: h.atual === null ? "ainda não chegou" : valorDaHora(h.atual),
                 apoio: `${p.comparacao.charAt(0).toUpperCase()}${p.comparacao.slice(1)}: ${valorDaHora(h.anterior)}.`,
                 aoAbrir: () => abrir("hora", `Às ${textoDaHora(h.hora)}`, { hora: h.hora }),
               }))}
@@ -172,7 +196,18 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
         )}
       </div>
 
-      {aberto && <GavetaDaOrigem filtro={f} numero={aberto} comparacao={p.comparacao} fuso={p.fuso} dinheiro={p.vista.dinheiro} aoFechar={() => setAberto(null)} />}
+      {aberto && (
+        <GavetaDaOrigem
+          filtro={f}
+          numero={aberto}
+          esperado={esperadoDoNumero(p, aberto)}
+          instante={p.agora}
+          comparacao={p.comparacao}
+          fuso={p.fuso}
+          dinheiro={p.vista.dinheiro}
+          aoFechar={() => setAberto(null)}
+        />
+      )}
 
       {personalizado && (
         <JanelaModal
