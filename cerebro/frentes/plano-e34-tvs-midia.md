@@ -16,6 +16,10 @@
   a repetição, conferir na TV na primeira vez). O servidor só entrega a lista com o preço e as fotos. Quem pode:
   **`tvs.gerenciar`** (a mesma das TVs de senhas: sócios, administrador e programador). Registro: **decisão 0080**
   (número reservado para a E34).
+- **Andamento:** PR 1 juntado (#708, a3e9c46a). Os leves da 2ª revisão (N1 e N2) vão num PR pequeno
+  (`fix/e34-pendrive-leves`). No escopo novo **não há outro PR de código**: o que sobra é do responsável, o teste na TV de
+  verdade (copiar o vídeo, tocar em repetição nas duas TVs de produtos, conferir as cores e o volta-ao-começo) e o "ok" das
+  hipóteses H1 a H6 da decisão 0080.
 - **Fica para depois (se um dia quiserem):** o player web da seção 1 abaixo (biblioteca de vídeos e imagens, grupos de telas,
   playlists, agenda por faixa de horário, publicar e voltar versão, situação de cada TV), um aparelho ligado no HDMI, vídeos
   enviados pela equipe, preço ao vivo na tela e troca sozinha quando o produto acaba.

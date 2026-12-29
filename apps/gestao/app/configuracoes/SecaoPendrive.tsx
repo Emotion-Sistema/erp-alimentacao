@@ -13,6 +13,7 @@ import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import {
   duracaoDoVideo,
   ErroDoVideoDoPendrive,
+  mensagemDoErroDoVideo,
   mudancasNosEscolhidos,
   nomeDoArquivoDoVideo,
   PRODUTOS_NO_VIDEO_MAXIMO,
@@ -21,6 +22,7 @@ import {
   SEGUNDOS_POR_PRODUTO_PADRAO,
   textoDeProdutos,
   textoDoPreco,
+  textoDosQueFicaramDeFora,
   type ListaParaOPendrive,
   type OrientacaoDoVideo,
   type ProdutoParaOPendrive,
@@ -36,15 +38,6 @@ type Pronto = { url: string; nome: string; bytes: number; segundos: number; prod
 
 const emMinutos = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`);
 const emMb = (b: number) => `${(b / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
-
-/** A frase certa para cada erro (revisão do PR 708, L3): a do próprio vídeo, a de memória ou a geral. */
-function mensagemDoErro(e: unknown): string {
-  if (e instanceof ErroDoVideoDoPendrive) return e.message;
-  const nome = (e as { name?: string } | null)?.name;
-  if (e instanceof RangeError || nome === "QuotaExceededError" || nome === "EncodingError" || nome === "OperationError")
-    return "Este computador não deu conta deste vídeo (falta de memória). Escolha menos produtos ou menos segundos por produto e tente de novo.";
-  return "Não foi possível fazer o vídeo. Tente com menos produtos ou menos segundos por produto; se continuar, use o Google Chrome atualizado, no computador.";
-}
 
 async function carregarFoto(p: ProdutoParaOPendrive): Promise<ImageBitmap> {
   const r = await fetch(`/api/tvs/pendrive/foto/${encodeURIComponent(p.fotoVersao)}`);
@@ -152,7 +145,7 @@ export function VideoDoPendrive() {
       a.download = nome;
       a.click();
     } catch (e) {
-      if (!controle.signal.aborted) setErro(mensagemDoErro(e));
+      if (!controle.signal.aborted) setErro(mensagemDoErroDoVideo(e));
     } finally {
       for (const f of fotos) f.close();
       cancelar.current = null;
@@ -245,7 +238,7 @@ export function VideoDoPendrive() {
           <div className="cfg-pendrive__cabeca">
             <p className="cfg-nota" data-testid="pendrive-resumo">
               {escolhidos.length} de {textoDeProdutos(lista.produtos.length)} no vídeo{duracao !== null && `, ${emMinutos(duracao)} no total`}. Lista de {formatarDataHora(lista.lidoEm)}
-              {lista.semFoto > 0 && `; ${lista.semFoto} à venda sem foto ficaram de fora`}.
+              {(lista.semFoto > 0 || lista.semEscolha > 0) && `; ${textoDosQueFicaramDeFora(lista.semFoto, lista.semEscolha)}`}.
             </p>
             <div className="cfg-botoes">
               <Botao variante="secundario" disabled={gerando} onClick={() => (setPronto(null), setEscolhidos(lista.produtos.slice(0, PRODUTOS_NO_VIDEO_MAXIMO).map((p) => p.id)))} data-testid="marcar-todos">
