@@ -10,6 +10,8 @@
  * Conferência final do layout novo: um nome só ("Custos do estoque", o do menu), a área também em pílulas, carregando
  * com o esqueleto e erro com "Tentar de novo" em cada bloco (sem ele quando o servidor recusa por permissão) e o
  * detalhe com a frase quando uma parte está vazia.
+ * Diferenças: quando a falta passou do que havia no fechamento, a linha diz quanto o ajuste lançou de fato
+ * ("Lançado no estoque") e a planilha traz a coluna "Lançado no estoque" (agenda de sugestões, revisão do PR 137).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, Selo } from "@erp/interface";
@@ -314,7 +316,7 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
                 baixarArquivo(
                   `diferencas-${periodoTexto}.csv`,
                   linhasParaCsv([
-                    ["Contagem", "Tipo", "Área", "Fechada em", "Item", "Local", "Esperado", "Contado", "Diferença", "Unidade", ...(contexto.podeVerCusto ? ["Valor (R$)"] : [])],
+                    ["Contagem", "Tipo", "Área", "Fechada em", "Item", "Local", "Esperado", "Contado", "Diferença", "Lançado no estoque", "Unidade", ...(contexto.podeVerCusto ? ["Valor (R$)"] : [])],
                     ...difs.dados!.linhas.map((l) => [
                       String(l.contagemId),
                       NOME_DO_TIPO_DE_CONTAGEM[l.tipo] ?? l.tipo,
@@ -325,6 +327,7 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
                       qtdNaPlanilha(l.esperado),
                       qtdNaPlanilha(l.contado),
                       qtdNaPlanilha(l.diferenca),
+                      qtdNaPlanilha(l.aplicado),
                       l.unidade,
                       ...(contexto.podeVerCusto ? [reaisNaPlanilha(l.valorCentavos)] : []),
                     ]),
@@ -518,6 +521,7 @@ function ListaDeDiferencas({ linhas, contexto }: { linhas: LinhaDeDiferenca[]; c
           </span>
           <span className="pn-lista__texto">
             {T.linhaDif(qtd(l.esperado, l.unidade), qtd(l.contado, l.unidade), qtdComSinal(l.diferenca, l.unidade))}. {contexto.nomeDaArea[l.area]}, {dia(l.fechadaEm.slice(0, 10))}
+            {l.aplicado !== l.diferenca && <span data-testid="diferenca-limitada">. {T.aplicadoLimitado(qtdComSinal(l.aplicado, l.unidade), l.diferenca.startsWith("-"))}</span>}
           </span>
         </li>
       ))}
