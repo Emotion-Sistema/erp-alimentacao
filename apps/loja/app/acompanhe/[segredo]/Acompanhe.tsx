@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ACOMPANHE_NAO_ENCONTRADO,
+  acompanheAindaAvisa,
   NOME_DA_SITUACAO_DO_ACOMPANHE,
   proximaLeituraDoAcompanhe,
   textoDaPosicao,
@@ -18,6 +19,8 @@ import {
   type AcompanhePublico,
   type SituacaoDoAcompanhe,
 } from "@erp/dominio/acompanhe";
+import { marcarLigacaoDaSenhaUsada } from "../../meu-pedido/avisos";
+import { AvisarSenha } from "./AvisarSenha";
 
 const ESPERA_DO_LIMITE_MS = 60_000;
 const ESPERA_DO_ERRO_MS = 10_000;
@@ -86,6 +89,14 @@ export function Acompanhe({ segredo }: { segredo: string }) {
     };
   }, [ler]);
 
+  // O aviso da senha é um só (H21): passou da espera (pronto, entregue, cancelado), o aviso já saiu ou não sai mais, e a ligação
+  // guardada neste aparelho fica marcada como usada (o toque no aviso ainda abre o Acompanhe). Numa rodada nova (de volta à
+  // fila), o cartão oferece "Avisar no celular" de novo, e não "Aviso ligado" (revisão do PR 684, L2).
+  const situacao = dados?.situacao;
+  useEffect(() => {
+    if (situacao && !acompanheAindaAvisa(situacao)) void marcarLigacaoDaSenhaUsada(segredo);
+  }, [situacao, segredo]);
+
   if (naoAchou)
     return (
       <div className="lo">
@@ -153,6 +164,8 @@ export function Acompanhe({ segredo }: { segredo: string }) {
         </p>
       </section>
       <div aria-live="polite">{erro && <p className="lo-aviso">{erro}</p>}</div>
+      {/* O aviso "Senha 047 pronta" (plano da senha, PR 10): só enquanto o pedido espera. */}
+      {acompanheAindaAvisa(dados.situacao) && <AvisarSenha segredo={segredo} />}
       <p className="lo-suave">Quando o pedido ficar pronto, chamamos pela sua senha. Este link mostra só a senha e a situação do pedido.</p>
     </div>
   );

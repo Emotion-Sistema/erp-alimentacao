@@ -50,6 +50,8 @@ import {
 } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { senhaQueSeImprime } from "./senha-impressa";
+import { SENHA_DO_PEDIDO } from "./pedido-origem";
+import { textoDaSenha } from "./pedidos-comum";
 import { PREMIO_NA_COMANDA, premiosValendoNaComanda } from "./clube-comanda";
 import { AUTOR_DA_FATURA_ONLINE, AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { descontoDoConvenio } from "./convenios-comum";
@@ -782,8 +784,9 @@ export async function painelDeContas(db: Banco, ator: Ator | null): Promise<Cont
   // Os pedidos abertos e as contas deles na mesma foto do banco; o fechamento (abaixo) fica fora, na transação dele.
   const { abertos, lote } = await numaFotoSo(db, async (foto) => {
     const abertos = (
-      await sql<{ id: number; tipo: "mesa" | "balcao" | "retirada"; aberto_em: Date }>`
-        SELECT p.id, p.tipo, p.aberto_em FROM pedido_aberto l JOIN pedido p ON p.id = l.pedido_id
+      // A senha do dia na mesma consulta (plano da senha para todos, PR 2), pela chave do pedido_senha: nada à parte por conta.
+      await sql<{ id: number; tipo: "mesa" | "balcao" | "retirada"; aberto_em: Date; senha: number | null }>`
+        SELECT p.id, p.tipo, p.aberto_em, ${SENHA_DO_PEDIDO} AS senha FROM pedido_aberto l JOIN pedido p ON p.id = l.pedido_id
         WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
           AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
           AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
@@ -813,7 +816,7 @@ export async function painelDeContas(db: Banco, ator: Ator | null): Promise<Cont
     }
     const situacao = c.quitada ? "pago_aguardando_entrega" : c.contaPedidaEm ? "conta_pedida" : c.entregue ? "aguardando_pagamento" : "em_atendimento";
     const desde = situacao === "conta_pedida" ? c.contaPedidaEm : situacao === "aguardando_pagamento" ? entregueEm : null;
-    saida.push({ pedidoId: a.id, rotulo: c.rotulo, tipo: a.tipo, situacao, totalCentavos: c.totalCentavos, saldoCentavos: c.saldoCentavos, abertoEm: a.aberto_em.toISOString(), esperandoDesde: desde });
+    saida.push({ pedidoId: a.id, rotulo: c.rotulo, tipo: a.tipo, situacao, totalCentavos: c.totalCentavos, saldoCentavos: c.saldoCentavos, abertoEm: a.aberto_em.toISOString(), esperandoDesde: desde, senha: a.senha === null ? null : textoDaSenha(a.senha) });
   }
   const peso = { conta_pedida: 0, aguardando_pagamento: 0, em_atendimento: 1, pago_aguardando_entrega: 2 } as const;
   return saida.sort(

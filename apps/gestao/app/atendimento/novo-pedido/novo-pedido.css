@@ -197,3 +197,8 @@
 .np-previsao b { color: var(--cor-texto); }
 .np-previsao--piorou { color: var(--cor-perigo); font-weight: var(--peso-forte); }
 
+
+/* A senha do balcão depois do envio, junto do botão do papel (plano da senha, PRs 2 e 9), como na conta do caixa. */
+.np-senha { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.np-senha > span { white-space: nowrap; }
+.casca .np-total .np-senha .erp-botao { width: auto; margin-top: 0; }

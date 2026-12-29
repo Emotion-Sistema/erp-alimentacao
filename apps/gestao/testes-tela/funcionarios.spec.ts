@@ -269,6 +269,59 @@ test("programador (19/12/2026): Definir nova senha na gaveta da pessoa (aba Aces
   await expect(gaveta.getByTestId("nova-senha-da-pessoa")).toHaveCount(0);
 });
 
+test("sócio investidor em quarentena (decisão 0011, H5 e H7): a gaveta não mostra o que o servidor recusaria", async ({ page }) => {
+  // A conta nova de sócio investidor, criada pelo programador, nasce na quarentena de 24 h.
+  await entrar(page, "programador", true);
+  const login = `quarentena.tela.${Date.now() % 1_000_000}`;
+  const criada = await page.request.post("/api/usuarios", { data: { nome: `Sócio Quarentena ${login.slice(-6)}`, login, senha: SENHA, cargo: "dono", cpf: cpfFicticio() } });
+  expect(criada.status()).toBe(201);
+  const { id } = (await criada.json()) as { id: number };
+  await entrar(page, login, true);
+  await abrirFuncionarios(page);
+  const gaveta = page.getByTestId("gaveta-da-pessoa");
+  const frase = "Até completar 24 horas, você não mexe em quem é sócio ou Programador.";
+
+  // Novo funcionário: o cargo de Programador não aparece (o servidor recusa dar na quarentena); os de sócio, sim.
+  await page.getByRole("button", { name: "Novo funcionário" }).click();
+  const doCadastro = await page.getByLabel("Cargo", { exact: true }).locator("option").allTextContents();
+  expect(doCadastro).not.toContain("Programador");
+  for (const sim of ["Sócio investidor", "Sócio gerente", "Caixa"]) expect(doCadastro).toContain(sim);
+  await page.getByRole("button", { name: "Cancelar" }).click();
+
+  // Quem é sócio (o sócio gerente, o sócio investidor) ou Programador: só para ler, com a frase da quarentena.
+  for (const alvo of ["gerente.geral", "dono", "programador"]) {
+    await page.getByTestId(`linha-${alvo}`).click();
+    await gaveta.getByRole("tab", { name: "Cargos" }).click();
+    await expect(gaveta.getByRole("button", { name: /^Tirar/ }), alvo).toHaveCount(0);
+    await expect(gaveta.getByRole("button", { name: "Dar cargo" }), alvo).toHaveCount(0);
+    await expect(gaveta.getByRole("button", { name: "Desligar" }), alvo).toHaveCount(0);
+    await expect(gaveta.getByText(frase).first(), alvo).toBeVisible();
+    await gaveta.getByRole("tab", { name: "Acesso" }).click();
+    await expect(gaveta.getByRole("button", { name: "Definir código" }), alvo).toHaveCount(0);
+    await expect(gaveta.getByRole("button", { name: "Reiniciar segundo fator" }), alvo).toHaveCount(0);
+    await expect(gaveta.getByTestId("nova-senha-da-pessoa"), alvo).toHaveCount(0);
+    await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+  }
+
+  // Os outros: dar e tirar cargo e desligar continuam; o cargo de Programador não aparece; a senha nova, para ninguém.
+  await page.getByTestId("linha-caixa").click();
+  await gaveta.getByRole("tab", { name: "Cargos" }).click();
+  await expect(gaveta.getByRole("button", { name: /^Tirar/ }).first()).toBeVisible();
+  await expect(gaveta.getByRole("button", { name: "Desligar" })).toBeVisible();
+  const paraDar = await gaveta.getByLabel("Dar cargo a Teste caixa").locator("option").allTextContents();
+  expect(paraDar).not.toContain("Programador");
+  expect(paraDar).toContain("Sócio gerente");
+  await gaveta.getByRole("tab", { name: "Acesso" }).click();
+  await expect(gaveta.getByTestId("nova-senha-da-pessoa")).toHaveCount(0);
+  await expect(gaveta.getByTestId("senha-na-quarentena")).toContainText("você não define senha nova para ninguém");
+  await semEstouroDeLargura(page);
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // A conta sai (o programador desliga; nada é apagado), para não ficar um sócio investidor a mais nos outros testes.
+  await entrar(page, "programador", true);
+  expect((await page.request.post(`/api/usuarios/${id}/desligar`)).status()).toBe(200);
+});
+
 test("desconto de funcionário (decisão 0062): coluna e selo; o sócio gerente liga e desliga na gaveta; não muda o próprio", async ({ page }) => {
   await entrar(page, "gerente.geral", true);
   await abrirFuncionarios(page);

@@ -235,6 +235,11 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho da confirmação do totem grava (SECURITY DEFINER); a
     -- gestão e o worker só leem (a senha e o contador do dia, sem dado pessoal).
     REVOKE INSERT, UPDATE ON pedido_senha, pedido_senha_dia FROM erp_app, erp_worker;
+    -- Pacote contábil (migração 0181, decisão 0082): quem gera, marca o envio e cadastra os dados da empresa é a gestão (com
+    -- contabil.gerar e configuracao.gerenciar). O worker só lê (o aviso "o mês mudou depois do envio" vem num PR seguinte).
+    -- A gestão fica com o UPDATE em contabil_pacote e contabil_pacote_versao: os gatilhos travam a linha (FOR UPDATE), e os
+    -- gatilhos de "nada muda" recusam qualquer mudança de verdade.
+    REVOKE INSERT, UPDATE ON empresa_cadastro, contabil_pacote, contabil_pacote_versao, contabil_pacote_entrega FROM erp_worker;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -293,6 +298,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- como as outras); o worker não precisa dela.
     REVOKE EXECUTE ON FUNCTION acompanhe_do_link(bytea), acompanhe_do_link_em(bytea, timestamptz) FROM erp_app, erp_worker;
     REVOKE ALL ON pedido_acompanhe FROM erp_worker;
+    -- Migração 0173 (o aviso "Senha 047 pronta" pelo Acompanhe; plano da senha, PR 10): a loja liga e para só pelas duas funções
+    -- estreitas (FUNCOES_DA_LOJA), pelo resumo do segredo do link. A gestão não tem acesso nenhum. O worker lê, termina e esvazia
+    -- a inscrição (não cria) e cria e anda os envios.
+    REVOKE ALL ON acompanhe_aviso_inscricao, acompanhe_aviso_envio FROM erp_app;
+    REVOKE INSERT ON acompanhe_aviso_inscricao FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION acompanhe_aviso_ligar(bytea, text, text, text, bytea), acompanhe_aviso_parar(bytea, bytea) FROM erp_app, erp_worker;
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
     REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
@@ -571,6 +582,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).
   "clube_conta_em_conferencia(integer)",
+  // Se a conta tem lote de pontos vencido (migração 0095, item 5b; da loja desde a 0178): só lê o extrato, que a loja já lê,
+  // e devolve só sim ou não (não é SECURITY DEFINER). O saldo para trocar (saldoParaTrocar) usa esta, sem cópia do SQL.
+  "clube_pontos_algum_vencido(integer)",
   "clube_pontos_lotes(integer)",
   "clube_pontos_vencer(integer)",
   // A cortesia de aniversário (migração 0098, H73): se ela está à disposição da própria conta agora (só a data) e pedir
@@ -621,6 +635,10 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O "Acompanhe" público sem conta (migração 0158, decisão 0076): pelo resumo do segredo do link, só o pedido, a unidade, a
   // senha e o fim, e só com o link valendo (SECURITY DEFINER, estreita). A loja não lê pedido_acompanhe nem pedido_senha.
   "acompanhe_do_link(bytea)",
+  // O aviso "Senha 047 pronta" (migração 0173, plano da senha, PR 10): ligar e parar o aviso deste aparelho, pelo resumo do
+  // segredo do link (SECURITY DEFINER, estreitas). A loja não lê nem grava as tabelas dos avisos da senha.
+  "acompanhe_aviso_ligar(bytea, text, text, text, bytea)",
+  "acompanhe_aviso_parar(bytea, bytea)",
   // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),
   // que monta o endereço de cada produto com esta função, mesmo sem a loja usar o endereço (a foto liga pelo id). O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.

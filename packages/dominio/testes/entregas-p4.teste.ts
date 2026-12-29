@@ -520,7 +520,13 @@ describe("a saída e a entrega na linha do tempo do pedido (RC-17)", () => {
     await passoNaEntrega(db, motoboy, { entregaId: await entregaDe(p.pedidoId), passo: "nao_entregue", motivo: "ausente" });
     await naRua(motoboy2, [p.pedidoId]);
     const e2 = await entregaDe(p.pedidoId);
-    await passoNaEntrega(db, motoboy2, { entregaId: e2, passo: "entregue", codigo: "0000", chave: randomUUID() }).catch(() => undefined);
+    // Um código ERRADO de verdade: o código é sorteado (1 em 10 mil dá "0000"), então "0000" fixo às vezes era o certo, o
+    // Entregue passava e a liberação seguinte ouvia "Esta entrega já terminou" (falha do CI no PR 690). E o erro é conferido,
+    // não engolido.
+    const sal = (await sql<{ sal: Buffer }>`SELECT sal FROM entrega_codigo WHERE entrega_id = ${e2}`.execute(db)).rows[0]!.sal;
+    const certo = codigoDaEntrega(chaveDaEntrega()!, e2, sal);
+    const errado = String((Number(certo) + 1) % 10_000).padStart(4, "0");
+    expect((await erroDe(passoNaEntrega(db, motoboy2, { entregaId: e2, passo: "entregue", codigo: errado, chave: randomUUID() }))).dados).toEqual({ codigo: "errado", restam: 2 });
     await entregarSemCodigo(motoboy2, e2);
     const l = await linhaDoTempo(db, gerente, p.pedidoId);
     const textos = l.eventos.map((e) => `${e.texto} | ${e.quem ?? ""}`);

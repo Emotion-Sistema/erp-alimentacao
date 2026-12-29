@@ -29,7 +29,7 @@ import {
   type Ator,
   type ResultadoDasPessoasDeTeste,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, passarSegundoFator } from "./apoio";
+import { abrirSempre, atorDoCargo, cargoDeDadoAntigo, passarSegundoFator } from "./apoio";
 import { semear } from "../src/semente";
 
 const URL_TESTE = urlDoBancoDeTeste();
@@ -281,7 +281,8 @@ describe("cria e acerta", () => {
     await desligarUsuario(db, admin, await idDe("teste.financeiro"));
     const contador = await idDe("teste.contador");
     // Um "teste." que virou sócio investidor (só aqui, direto no banco): a senha dele não é trocada pelo terminal.
-    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) SELECT ${contador}, 'dono', min(id) FROM unidade`.execute(db);
+    // (o contador com outro cargo é dado antigo: hoje o darCargo e o banco, migração 0176, recusam)
+    await cargoDeDadoAntigo(db, contador, "dono", null, (await sql<{ id: number }>`SELECT min(id)::int AS id FROM unidade`.execute(db)).rows[0]!.id);
     await sql`UPDATE usuario SET senha_hash = ${await hashSenha("senha-do-socio-1")} WHERE login IN ('teste.contador', 'teste.financeiro')`.execute(db);
     const antes = (await sql<{ senha_hash: string }>`SELECT senha_hash FROM usuario WHERE login IN ('teste.contador', 'teste.financeiro') ORDER BY login`.execute(db)).rows;
     const r = await prepararPessoasDeTeste(db, SENHA, HOMOLOGACAO);

@@ -44,6 +44,8 @@ const AO_SUBIR = [
   "falha na vigia do sinal dos totens",
   "falha nos avisos no celular da equipe",
   "falha nos avisos no celular",
+  // O aviso "Senha 047 pronta" pelo Acompanhe (plano da senha, PR 10; migração 0173), na mesma volta de 5 s.
+  "falha nos avisos da senha no celular",
   "falha nas ofertas do Clube no celular",
   "falha ao vencer os pontos do Clube",
   "falha ao dar os presentes do Clube",
