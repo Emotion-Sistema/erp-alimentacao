@@ -171,6 +171,7 @@ export * from "./caixa-autorizacao";
 export * from "./caixa-vigia";
 export * from "./financeiro";
 export * from "./financeiro-contas";
+export * from "./financeiro-contas-a-pagar";
 export * from "./sorveteria";
 export * from "./pix-comum";
 export * from "./pix-provedor";
