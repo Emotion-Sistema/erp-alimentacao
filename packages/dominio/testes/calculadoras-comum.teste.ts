@@ -67,8 +67,8 @@ describe("catálogo das calculadoras (RC-16)", () => {
     }
   });
 
-  it("no PR 1 só o conversor está pronto (as outras aparecem como em construção)", () => {
-    expect(CALCULADORAS.filter((c) => c.pronta).map((c) => c.id)).toEqual(["conversor"]);
+  it("prontas até o PR 2: o conversor, a escala de receita e o rendimento (as outras aparecem como em construção)", () => {
+    expect(CALCULADORAS.filter((c) => c.pronta).map((c) => c.id)).toEqual(["conversor", "escala_de_receita", "rendimento"]);
   });
 
   it("respostas de 29/12/2026: CMV real só com contagem, teórico sempre; desperdício sem meta; preço nunca muda sozinho", () => {
@@ -182,6 +182,8 @@ describe("conversor de unidades e embalagens (exemplos feitos à mão)", () => {
     expect(valor("0,500")).toBe("0,5");
     expect(valor("1,5")).toBe("1,5");
     expect(valor("1500")).toBe("1.500");
+    // Revisão do PR 702 (N1): só três dígitos depois do ponto podem ser milhar; um, dois ou quatro são decimais.
+    for (const t of ["1.5", "1.50", "1.5000"]) expect(valor(t), t).toBe("1,5");
     for (const milhar of ["1.500", "12.250", "2.500", "1.000.000", "1.500,5", "0.500,5"]) {
       const e = await erroDe(Promise.resolve().then(() => lerQuantidade(milhar)));
       expect(e.codigo, milhar).toBe("dados_invalidos");

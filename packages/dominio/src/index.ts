@@ -65,6 +65,7 @@ export * from "./fichas";
 export * from "./fichas-comum";
 export * from "./calculadoras";
 export * from "./calculadoras-comum";
+export * from "./calculadoras-cozinha";
 export * from "./fichas-importar";
 export * from "./site-precos";
 export * from "./loja-online";

@@ -393,6 +393,10 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/calculadoras", acao: "cadastros.ver", chamar: (c) => r.verCalculadoras(req("/api/calculadoras", "GET", c)) },
   { metodo: "GET", caminho: "/api/calculadoras/conversor", acao: "cadastros.ver", chamar: (c) => r.verOpcoesDoConversor(req("/api/calculadoras/conversor", "GET", c)) },
   { metodo: "POST", caminho: "/api/calculadoras/conversor", acao: "cadastros.ver", chamar: (c) => r.converterUnidades(req("/api/calculadoras/conversor", "POST", c, {})) },
+  // Escala de receita e rendimento (E32 PR 2): cadastros.ver (H1); o R$ do rendimento só com custos.ver, no domínio.
+  { metodo: "GET", caminho: "/api/calculadoras/escala", acao: "cadastros.ver", chamar: (c) => r.verOpcoesDaEscala(req("/api/calculadoras/escala", "GET", c)) },
+  { metodo: "POST", caminho: "/api/calculadoras/escala", acao: "cadastros.ver", chamar: (c) => r.calcularEscala(req("/api/calculadoras/escala", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/calculadoras/rendimento", acao: "cadastros.ver", chamar: (c) => r.calcularOsFatores(req("/api/calculadoras/rendimento", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/embalagens", acao: "cadastros.ver", chamar: (c) => r.verEmbalagens(req("/api/cadastros/embalagens", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/embalagens", acao: "cadastros.gerenciar", chamar: (c) => r.gravarEmbalagem(req("/api/cadastros/embalagens", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/ingredientes", acao: "cadastros.ver", chamar: (c) => r.verIngredientes(req("/api/cadastros/ingredientes", "GET", c)) },
