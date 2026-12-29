@@ -118,10 +118,12 @@ e de decisão são reservados na hora.
 ## Respostas do responsável (29/12)
 - **Inventário completo todo fim de mês:** "Não". O CMV real precisa de inventário. H2 e H3 ajustadas: a tela mostra o CMV
   teórico (pela ficha técnica e pelas baixas) e o CMV real só quando houver contagem, explicando em linguagem simples.
+- **Quem vê cada calculadora (pergunta 1, H1):** "Sim!" (29/12/2026). O gerente (não sócio) vê o custo da mercadoria em R$
+  da área dele nas calculadoras; o resto como na H1. Registrado na decisão 0083 (item 2) e na tabela da 0011.
 - **Meta de desperdício:** "Mínimo possível". H9 ajustada: sem meta fixa; a tela mostra a tendência e os maiores
   desperdícios.
 
-**Para o responsável:** (2 e 6 respondidas em 29/12; ver acima)
+**Para o responsável:** (1, 2 e 6 respondidas em 29/12; ver acima)
 1. Quem pode ver cada calculadora: confirma a lista da H1? O gerente (não sócio) vê o CMV em R$ da área dele?
 2. A casa faz inventário completo no fim de todo mês? Se não, o CMV só existirá nos meses que tiverem (H2).
 3. O rendimento deve só mostrar a conta, ou também mudar o custo do ingrediente com um botão (H4)?

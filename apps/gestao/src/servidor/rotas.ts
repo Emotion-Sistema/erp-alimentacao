@@ -13,6 +13,7 @@ export * from "./rotas/calculadoras";
 export * from "./rotas/caixa";
 export * from "./rotas/cartao-presencial";
 export * from "./rotas/clube";
+export * from "./rotas/contabil";
 export * from "./rotas/entregas";
 export * from "./rotas/equipe";
 export * from "./rotas/estoque";

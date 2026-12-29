@@ -334,6 +334,10 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/fiscal/nota/emitir-de-novo", acao: "fiscal.emitir", chamar: (c) => r.emitirNotaFiscalDeNovo(req("/api/fiscal/nota/emitir-de-novo", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/fiscal/config", acao: "fiscal.ver", chamar: (c) => r.verConfiguracaoFiscal(req("/api/fiscal/config", "GET", c)) },
   { metodo: "POST", caminho: "/api/fiscal/config", acao: "fiscal.configurar", chamar: (c) => r.gravarConfiguracaoFiscal(req("/api/fiscal/config", "POST", c, {})) },
+  // Dados da empresa da capa do pacote contábil (E31 PR 2, decisão 0082, H11): quem cuida das configurações. O corpo vazio
+  // é recusado pelo domínio sem gravar nada.
+  { metodo: "GET", caminho: "/api/empresa/dados", acao: "configuracao.gerenciar", chamar: (c) => r.verDadosDaEmpresaDaLoja(req("/api/empresa/dados", "GET", c)) },
+  { metodo: "POST", caminho: "/api/empresa/dados", acao: "configuracao.gerenciar", chamar: (c) => r.gravarDadosDaEmpresaDaLoja(req("/api/empresa/dados", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/produtos/fiscal", acao: "cadastros.ver", chamar: (c) => r.verFiscalDeProduto(req(`/api/cadastros/produtos/fiscal?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/produtos/fiscal", acao: "fiscal.configurar", chamar: (c) => r.gravarFiscalDeProduto(req("/api/cadastros/produtos/fiscal", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/caixa/conta-funcionario/aviso", acao: "caixa.configurar", chamar: (c) => r.verAvisoDaContaDoFuncionario(req("/api/caixa/conta-funcionario/aviso", "GET", c)) },
@@ -389,6 +393,10 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/calculadoras", acao: "cadastros.ver", chamar: (c) => r.verCalculadoras(req("/api/calculadoras", "GET", c)) },
   { metodo: "GET", caminho: "/api/calculadoras/conversor", acao: "cadastros.ver", chamar: (c) => r.verOpcoesDoConversor(req("/api/calculadoras/conversor", "GET", c)) },
   { metodo: "POST", caminho: "/api/calculadoras/conversor", acao: "cadastros.ver", chamar: (c) => r.converterUnidades(req("/api/calculadoras/conversor", "POST", c, {})) },
+  // Escala de receita e rendimento (E32 PR 2): cadastros.ver (H1); o R$ do rendimento só com custos.ver, no domínio.
+  { metodo: "GET", caminho: "/api/calculadoras/escala", acao: "cadastros.ver", chamar: (c) => r.verOpcoesDaEscala(req("/api/calculadoras/escala", "GET", c)) },
+  { metodo: "POST", caminho: "/api/calculadoras/escala", acao: "cadastros.ver", chamar: (c) => r.calcularEscala(req("/api/calculadoras/escala", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/calculadoras/rendimento", acao: "cadastros.ver", chamar: (c) => r.calcularOsFatores(req("/api/calculadoras/rendimento", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/embalagens", acao: "cadastros.ver", chamar: (c) => r.verEmbalagens(req("/api/cadastros/embalagens", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/embalagens", acao: "cadastros.gerenciar", chamar: (c) => r.gravarEmbalagem(req("/api/cadastros/embalagens", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/ingredientes", acao: "cadastros.ver", chamar: (c) => r.verIngredientes(req("/api/cadastros/ingredientes", "GET", c)) },
