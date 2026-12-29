@@ -156,6 +156,9 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/producao/venda", acao: "producao.ver", chamar: (c) => r.verPainelDeVenda(req("/api/producao/venda", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/painel", acao: "producao.ver", chamar: (c) => r.verPainelDaProducao(req("/api/producao/painel", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/tempos", acao: "producao.ver", chamar: (c) => r.verRelatorioDosTempos(req("/api/producao/tempos?dias=7", "GET", c)) },
+  // Painéis (E33, decisão 0081): a lista que forma um número. O número da hora abre para todos que abrem os painéis (em R$
+  // ou em pedidos; o financeiro recebe a soma por dia); os outros números pedem também o dinheiro ou os pedidos (domínio).
+  { metodo: "GET", caminho: "/api/paineis/origem", acao: "paineis.ver", chamar: (c) => r.verOrigemDoNumero(req("/api/paineis/origem?alvo=hora&hora=12", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/fila", acao: "pedidos.lancar", ou: ["producao.ver", "pedidos.ver_todos"], chamar: (c) => r.verFila(req("/api/producao/fila", "GET", c)) },
   { metodo: "GET", caminho: "/api/estacoes/telas", acao: "estacoes.ver", chamar: (c) => r.verTelasDasEstacoes(req("/api/estacoes/telas", "GET", c)) },
   { metodo: "POST", caminho: "/api/estacoes/telas", acao: "estacoes.gerenciar", chamar: (c) => r.escolherTela(req("/api/estacoes/telas", "POST", c, {})) },

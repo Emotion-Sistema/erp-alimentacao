@@ -217,6 +217,11 @@ export const ACOES = [
   "financeiro.gerenciar",
   "faturamento.ver",
   "contabil.ver",
+  // Painéis (E33, decisão 0081, H1): abrir a área "Painéis" (os indicadores do RC-16). O que cada cargo vê DENTRO dela vem
+  // das ações que já protegem cada dado: o dinheiro com `caixa.fechamentos_ver`, os pedidos com `pedidos.ver_todos`, Mês e
+  // Personalizado com `faturamento.ver` e a margem com `custos.ver` e `faturamento.ver`. Sócios, administrador, gerente,
+  // financeiro, supervisor e programador; caixa, atendente, cozinha, motoboy e contador não.
+  "paineis.ver",
 ] as const;
 export type Acao = (typeof ACOES)[number];
 
@@ -334,6 +339,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "fiscal.ver",
     "pagamento_online.ver_devolucoes", // decisão 0058 (hipótese H7): vê as devoluções, sem tentar de novo nem cancelar
     "loja_online.ligar_minha_conta",
+    "paineis.ver", // decisão 0081 (H1): os painéis com o dinheiro, sem os pedidos (como no Relatório de vendas)
   ],
   supervisor: [
     "usuarios.ver",
@@ -354,6 +360,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "fiscal.emitir", // reenviar e emitir de novo a nota (decisão 0048, H2 respondida em 18/12/2026)
     "clube.identificar_na_comanda", // o Clube na comanda (decisão 0072, parte 5b)
     "clube.atender_na_comanda",
+    "paineis.ver", // decisão 0081 (H1): os painéis do salão em quantidade, sem valor em R$ (não tem caixa.fechamentos_ver)
   ],
   // Atendente altera pedido; os supervisores são avisados e o gerente vê numa aba própria (14/11/2026).
   // O Clube na comanda (decisão 0072, parte 5b): identifica o membro e lança a troca, a cortesia e o "para outra pessoa".

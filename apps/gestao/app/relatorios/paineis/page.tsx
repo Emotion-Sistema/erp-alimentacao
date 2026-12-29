@@ -1,0 +1,53 @@
+import { banco } from "@erp/banco";
+import { ErroDeRegra, paineisDeVendas, pedidoDoEndereco, pode, usaMenuAgrupado, ACAO_DOS_PAINEIS } from "@erp/dominio";
+import { Casca } from "../../Casca";
+import { carregarAtor } from "../../sessao-servidor";
+import { TelaDosPaineis } from "./TelaDosPaineis";
+
+export const dynamic = "force-dynamic";
+
+const texto = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+
+/**
+ * Painéis (E33, decisão 0081). Montado no servidor: o domínio confere `paineis.ver`, o período (Mês e Personalizado pedem
+ * `faturamento.ver`) e o canal (o supervisor só vê o salão), com a recusa na auditoria; o que o cargo não vê (R$, pedidos)
+ * nem é consultado. O filtro vem do endereço (`?periodo=7dias&canal=mesa`); trocar é um link. Filtro que o cargo não pode
+ * ou inválido volta ao Hoje com o aviso. Cada número abre a lista que o forma (gaveta, pela rota `/api/paineis/origem`).
+ * O financeiro, que não usa o menu agrupado, acha a tela no aplicativo Financeiro.
+ */
+export default async function PaginaDosPaineis({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const ator = await carregarAtor();
+  const app = usaMenuAgrupado(ator.cargoAtivo) ? undefined : "financeiro";
+  const sp = await searchParams;
+  const pedido = pedidoDoEndereco(
+    new URLSearchParams(Object.entries({ periodo: texto(sp.periodo), de: texto(sp.de), ate: texto(sp.ate), canal: texto(sp.canal) }).filter((x): x is [string, string] => x[1] !== undefined)),
+  );
+  const db = banco();
+  // Sem a ação da tela, ou quando nem o de hoje pôde ser lido: a Casca mostra a recusa ou o aviso, sem erro 500 (a recusa
+  // do domínio já ficou na auditoria).
+  const soAviso = (texto: string) => (
+    <Casca ator={ator} app={app} exige={ACAO_DOS_PAINEIS}>
+      <p className="hor-vazio">{texto}</p>
+    </Casca>
+  );
+  let erro: string | undefined;
+  let p;
+  try {
+    p = await paineisDeVendas(db, ator, pedido);
+  } catch (e) {
+    if (!(e instanceof ErroDeRegra)) throw e;
+    if (!pode(ator.cargoAtivo, ACAO_DOS_PAINEIS) || Object.keys(pedido).length === 0) return soAviso(e.message);
+    erro = e.codigo === "sem_permissao" ? `${e.message === "Seu cargo vê só os pedidos do salão." ? e.message : "Seu cargo não vê este período."} Mostrando o de hoje.` : `${e.message} Mostrando o de hoje.`;
+    try {
+      p = await paineisDeVendas(db, ator, {});
+    } catch (e2) {
+      if (!(e2 instanceof ErroDeRegra)) throw e2;
+      return soAviso(e2.message);
+    }
+  }
+  return (
+    <Casca ator={ator} app={app} exige={ACAO_DOS_PAINEIS}>
+      <TelaDosPaineis p={p} erro={erro} />
+    </Casca>
+  );
+}

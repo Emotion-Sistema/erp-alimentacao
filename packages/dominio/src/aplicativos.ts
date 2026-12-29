@@ -428,6 +428,14 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "grafico",
       },
       {
+        // Painéis (E33, decisão 0081). Como no Relatório de vendas, no aplicativo Financeiro o item segue o faturamento (o
+        // gerente e o supervisor veem pelo menu agrupado); a página confere paineis.ver, e o financeiro vê o dinheiro sem os pedidos.
+        caminho: "/relatorios/paineis",
+        texto: "Painéis",
+        acao: "faturamento.ver",
+        icone: "painel",
+      },
+      {
         // No aplicativo Financeiro o item segue o acesso ao financeiro (o gerente geral vê pela Gestão e
         // não pode ganhar o aplicativo Financeiro); a página confere funcionarios.consumo.
         caminho: "/consumo-funcionarios",

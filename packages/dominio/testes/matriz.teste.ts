@@ -35,6 +35,8 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   // O Clube na mesa e no balcão (decisão 0072, parte 5b): identificar o membro na comanda e atender (troca, cortesia, "para
   // outra pessoa").
   "clube.identificar_na_comanda", "clube.atender_na_comanda",
+  // Painéis (E33, decisão 0081, H1): a gerência para cima abre a área; o que aparece dentro segue as ações de cada dado.
+  "paineis.ver",
 ];
 /** Tela da cafeteria (decisão 0064, respostas de 15 e 16/12/2026): cozinha, atendente, supervisor e gerentes (gerente e sócio gerente). */
 const CAFE: Acao = "producao.cafeteria";
@@ -93,8 +95,8 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.
   // Decisão 0058 (hipótese H7): o financeiro vê as devoluções online, sem tentar de novo nem cancelar.
   // Decisão 0064: os Custos do estoque só para ler (custos.ver_estoque), sem nenhuma área do estoque.
-  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "custos.ver_estoque", "compras.materiais", "cadastros.ver", "fiscal.ver", "pagamento_online.ver_devolucoes", LOJA],
-  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", CAFE, "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar", LOJA, EMITIR, "clube.identificar_na_comanda", "clube.atender_na_comanda"],
+  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "custos.ver_estoque", "compras.materiais", "cadastros.ver", "fiscal.ver", "pagamento_online.ver_devolucoes", LOJA, "paineis.ver"],
+  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", CAFE, "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar", LOJA, EMITIR, "clube.identificar_na_comanda", "clube.atender_na_comanda", "paineis.ver"],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", CAFE, LOJA, "clube.identificar_na_comanda", "clube.atender_na_comanda"],
   // O caixa identifica o membro na comanda; a troca e a cortesia são de quem lança (decisão 0072, parte 5b).
   caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "entregas.liberar_codigo", "pedidos.ver_todos", LOJA, EMITIR, "clube.identificar_na_comanda"],
