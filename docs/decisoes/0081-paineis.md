@@ -3,8 +3,9 @@
 - Data: 29/12/2026
 - Status: aceita em parte. O "ok para construir" da E33 é do responsável (29/12/2026), com as respostas: quer o desempenho
   de cada atendente ("Sim!", H2), quer **todos** os indicadores, com **filtros livres para os sócios** ("que os sócios
-  possam escolher filtrar como quiserem"), e a ordem fica por nossa conta. A tabela de quem vê o quê (H1, abaixo) é
-  **hipótese** do plano, à espera da confirmação dele (pergunta 1 do plano).
+  possam escolher filtrar como quiserem"), e a ordem fica por nossa conta. A tabela de quem vê o quê (H1, abaixo) foi
+  **confirmada pelo responsável em 29/12/2026**: o gerente (não sócio) vê as vendas em R$ de Hoje, Ontem e 7 dias; Mês e
+  o período livre, só os sócios (e quem já tem o faturamento). H10 e H11 seguem hipóteses.
 - Assunto da sessão: E33, PR 1 (base). Plano: `cerebro/frentes/plano-e33-paineis.md`.
 
 ## Contexto
@@ -32,7 +33,7 @@ próximos PRs da E33 acrescentam os filtros do assunto deles (atendente, categor
 **Primeiros números (PR 1):** vendas, pedidos e tíquete médio contra o mesmo dia da semana passada; vendas por hora do dia
 (somadas nos dias do período); os 10 mais vendidos, com o anterior. Escolhidos por não dependerem da margem (E32).
 
-### 2. Quem vê o quê (H1, hipótese do plano; uma ação nova só para abrir a área)
+### 2. Quem vê o quê (H1, confirmada pelo responsável em 29/12/2026; uma ação nova só para abrir a área)
 Ação nova **`paineis.ver`** (abrir a área e a rota da origem): sócios, administrador, programador, gerente, financeiro e
 supervisor. Nenhuma ação que já existia mudou. Dentro da área, cada dado pede a ação que **já** o protege nas outras telas:
 
