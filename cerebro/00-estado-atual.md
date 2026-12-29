@@ -28,6 +28,7 @@ Atualizado em: 29/12/2026
 - O coordenador faz o push dos construtores do tipo "construtor", que por papel não fazem push.
 
 **28-29/12 (vale sobre os itens abaixo)**: diário `diario/2026-12-29-coordenacao.md`.
+- GitHub Pro assinado (29/12); domínio: 3 cuidados feitos (29/12).
 - JUNTADOS na `main` (nada publicado em produção):
   - 672: roteiro do ensaio do Portão 3 atualizado (totem real, senha para todos, Mesa na TV). Só docs.
   - 673: carga de novo depois do G3 (G1, G3, G4 resolvidos; G2 a vigiar).
@@ -74,7 +75,6 @@ Atualizado em: 29/12/2026
 - **PR que só mexe em `cerebro/` ou `docs/` roda só o básico** (cerca de 4 min). Na dúvida, roda tudo.
 - **Totem dividido em arquivos** (`apps/totem/app/partes/`: conta, desconto, pix, revisão, rede, inatividade, tempos); o formato das respostas mora em
   `apps/totem/servidor/formato.ts`. Branch de totem aberto antes de 26/12, 23h30 UTC: juntar a `main` e levar a mudança para a parte certa.
-- Uma linha para quem mexer em `packages/banco/src/papeis-regras.ts`: o comentário do começo cita um teste que não existe (`papeis-permissoes.teste.ts`).
 - Notado e não mexido: a prévia do desconto do Clube na gestão (`momentoDe`, `clube/contas.ts`) usa a hora do aparelho; o valor cobrado é o do servidor.
 - **Totem (T3a):** o defeito que impedia ligar a fonte real foi corrigido (PR 562). Antes de ligar, cumprir a lista "Para o T3a, da faxina", na decisão 0066.
 - **Totem com desconto e pontos:** seis defeitos no encontro do 562 com o 567 corrigidos (decisão 0066, adendo "quando a internet cai ou o preço muda"). Regra: nunca cobrar valor diferente do último total visto.
