@@ -4,6 +4,8 @@
 
 SET LOCAL lock_timeout = '5s';
 
+DROP TRIGGER loja_pedido_so_em_pedido_online ON loja_pedido;
+DROP FUNCTION loja_pedido_so_em_pedido_online();
 DROP TRIGGER producao_ticket_item_so_anonimiza ON producao_ticket_item;
 DROP TRIGGER producao_ticket_item_imutavel ON producao_ticket_item;
 CREATE TRIGGER producao_ticket_item_imutavel BEFORE UPDATE OR DELETE ON producao_ticket_item FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();

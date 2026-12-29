@@ -645,7 +645,7 @@ do fim; e o pedido parado (B5, abaixo). Vale para a loja online e o totem.
   leva a observação).
 - A observação também estava copiada na descrição do ticket da produção (o pedaço " · Obs.: ..."). Esse pedaço sai junto;
   o resto da descrição (o produto, o tamanho, os adicionais) fica. Se a descrição tinha sido cortada no limite de 500
-  letras no meio da observação, sai do " · Obs.: " até o fim.
+  letras no meio da observação, sai do último " · Obs.: " até o fim, só se o que sobrou for o começo da observação.
 - O banco só aceita essa troca (tirar a observação, nada mais) num pedido que já pode ser anonimizado, para qualquer papel.
   Os pedidos anonimizados antes desta mudança perdem a observação na próxima volta do worker (de hora em hora).
 - Fica de fora: a observação da comanda da mesa e do balcão (não é pedido online; entra com a pendência do nome da mesa,
@@ -672,8 +672,21 @@ sem conta e o da conta apagada (o da conta que continua existindo, nunca, como a
 - Terminadas e sem dinheiro (`expirado`, `falhou`, `estornado`): o parado é anonimizado no prazo.
 
 **Riscos.** A hora da criação é gravada por quem cria o pedido (a loja, o totem). Como no B1, quem tem acesso de escrita
-poderia criar um pedido "antigo" e ele perderia o contato cedo (estraga o próprio pedido; não expõe dado). O banco usa a
-hora mais nova entre a do pedido e a do pedido online.
+poderia criar um pedido "antigo" e ele perderia o contato cedo (não expõe dado). O banco usa a hora mais nova entre a do
+pedido e a do pedido online.
+- **Corrigido na revisão do PR 694 (L1):** o texto antes dizia "estraga o próprio pedido", e não era só isso. A loja
+  comprometida conseguia gravar um pedido online apontando para um pedido ALHEIO que não é online (um balcão de 100 dias,
+  por exemplo), e o worker anonimizava esse pedido (o nome dele virava "Cliente" e a observação dos itens saía). Agora o
+  banco recusa, num gatilho da 0177 (`loja_pedido_so_em_pedido_online`): a loja pública só grava o pedido online num pedido
+  do canal delivery (o que ela mesma abre; um pedido online por pedido), e o totem só o do totem num pedido aberto pelo
+  autor técnico do totem. A gestão, o worker e o dono do banco não passam por essa conferência.
+- **Pendência:** a recusa vale para a loja e o totem. A regra completa ("o pedido online só existe em pedido online, para
+  qualquer papel") pediria conferir também a gestão e o dono, e muitos testes antigos montam pedidos online direto no banco;
+  fica para depois.
+- **Pendência (revisão do PR 694, L4):** um pedido que o banco recusasse anonimizar faria a volta inteira do worker falhar
+  (uma transação só), de hora em hora, e a gerência não recebe aviso; só o registro do worker mostra a falha. O caso conhecido
+  (o item já tirado da rodada aberta) foi corrigido e tem teste. Falta o aviso (ou pular o pedido com problema e avisar);
+  fica para depois.
 
 **Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/loja-acompanhar.teste.ts` e
 `packages/banco/testes/migracao-0177.teste.ts`):
@@ -684,4 +697,12 @@ hora mais nova entre a do pedido e a do pedido online.
 - rodar duas e três vezes não muda nada (nem a hora da anonimização, nem o ticket, nem os itens);
 - o banco recusa tirar a observação antes do prazo, trocar por outra, mudar outra coluna junto, mexer no ticket de outro
   jeito e apagar; a gestão e o worker não executam os ajudantes;
+- cada guarda do dinheiro em aberto segura sozinha (revisão do PR 694, B1): cobrança `incerto`, `estorno_pendente`,
+  devolução `a_conferir` e Pix do caixa `aguardando` em pedidos CONCLUÍDOS há 91 dias; cobrança `pago` (sem pagamento
+  registrado), pagamento registrado não devolvido (sem o `pago`) e "pagar na entrega" em pedidos PARADOS há 91 dias. Cada
+  pedido podia ser anonimizado sem a guarda; com ela, nada sai. Sabotagem: sem as 6 guardas, os 6 casos ficam vermelhos;
+- a loja não grava um pedido online num balcão de 100 dias (L1);
+- a descrição do ticket cortada no limite: só sai o pedaço que é mesmo o começo da observação, procurando do fim para o
+  começo (`Pão · Obs.: vegano (G) · + Bacon · Obs.: sem s` com a observação "sem sal" fica `Pão · Obs.: vegano (G) · + Bacon`;
+  L2);
 - a migração: ida, volta (as funções da 0137 e as do item letra por letra) e ida.

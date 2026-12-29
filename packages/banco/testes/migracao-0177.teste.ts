@@ -58,8 +58,8 @@ const ida = async () => {
   expect(await migrar(URL, calado)).toEqual(["0177", ...[...depois].reverse()]);
   for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
 };
-const NOVAS = ["loja_pedido_parado_prazo()", "pedido_item_tira_observacao(pedido_item,pedido_item)", "producao_descricao_sem_observacao(text,text)", "producao_ticket_item_so_anonimiza()"];
-const AJUDANTES = NOVAS.filter((f) => !f.endsWith("_so_anonimiza()"));
+const NOVAS = ["loja_pedido_parado_prazo()", "loja_pedido_so_em_pedido_online()", "pedido_item_tira_observacao(pedido_item,pedido_item)", "producao_descricao_sem_observacao(text,text)", "producao_ticket_item_so_anonimiza()"];
+const AJUDANTES = NOVAS.filter((f) => !f.endsWith("_so_anonimiza()") && f !== "loja_pedido_so_em_pedido_online()");
 const TROCADAS = ["loja_pedido_anonimizar(integer)", "loja_pedido_anonimizavel(integer)", "loja_pedidos_anonimizar(integer)", "pedido_item_do_pedido_online()", "pedido_item_trava()"];
 const novas = async () => (await q<{ f: string }>("SELECT p.oid::regprocedure::text AS f FROM pg_proc p WHERE p.oid::regprocedure::text = ANY($1)", [NOVAS])).map((x) => x.f).sort();
 const definicoes = async () =>
@@ -108,6 +108,12 @@ describe("migração 0177: a observação do item e o pedido parado (LGPD); ida,
     expect(await sem("X-Burger · + Bacon", "sem cebola")).toBe("X-Burger · + Bacon");
     expect(await sem("X-Burger · Obs.: sem cebola", null)).toBe("X-Burger · Obs.: sem cebola");
     expect(await sem("Obs.: começo", "começo")).toBe("Obs.: começo");
+    // Revisão do PR 694, L2: cortado, só sai o que é mesmo o começo da observação (do fim para o começo); o " · Obs.: " do
+    // nome do produto fica.
+    expect(await sem("Pão · Obs.: vegano (G) · + Bacon · Obs.: sem s", "sem sal")).toBe("Pão · Obs.: vegano (G) · + Bacon");
+    expect(await sem("Pão · Obs.: vegano (G) · + Bacon · Obs.: com s", "sem sal")).toBe("Pão · Obs.: vegano (G) · + Bacon · Obs.: com s");
+    expect(await sem("Pão · Obs.: vegano (G) · + Bacon · Obs.: sem sal", "sem sal")).toBe("Pão · Obs.: vegano (G) · + Bacon");
+    expect(await sem("Pão · Obs.: sem sal (G) · + Bacon · Obs.: sem sal · Cliente: Ana", "sem sal")).toBe("Pão · Obs.: sem sal (G) · + Bacon · Cliente: Ana");
 
     // 2. Volta: as funções da 0137 (e as do item) letra por letra, os gatilhos de antes, os ajudantes fora.
     expect(await reverterUltima(URL, calado)).toBe("0177");

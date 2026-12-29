@@ -58,16 +58,41 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
       AND NOT EXISTS (SELECT 1 FROM pix_cobranca c WHERE c.pedido_id = o.pedido_id AND c.estado = 'aguardando'))
 $$;
 
--- A descrição do ticket sem o pedaço da observação (" · Obs.: <texto>", como o envio monta em pedidos.ts). Se o texto foi
--- cortado no limite de 500 caracteres, sai do " · Obs.: " até o fim. Sem a observação no texto, a descrição fica igual.
+-- A descrição do ticket sem o pedaço da observação (" · Obs.: <texto>", como o envio monta em pedidos.ts: depois do produto,
+-- do combo e dos adicionais; antes só do " · Cliente: "). Procura do fim para o começo (o nome do produto ou de um adicional
+-- pode ter " · Obs.: " no meio):
+--   1. o pedaço inteiro, no fim do texto ou logo antes do " · Cliente: ": sai só ele;
+--   2. o texto cortado no limite de 500 no meio da observação: sai do " · Obs.: " até o fim, SÓ se o que sobrou depois dele
+--      for o começo da observação (revisão do PR 694, L2);
+--   3. senão, a descrição fica igual.
 CREATE FUNCTION producao_descricao_sem_observacao(p_descricao text, p_observacao text) RETURNS text
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT CASE
-    WHEN p_observacao IS NULL OR p_descricao IS NULL THEN p_descricao
-    WHEN strpos(p_descricao, ' · Obs.: ' || p_observacao) > 1 THEN replace(p_descricao, ' · Obs.: ' || p_observacao, '')
-    WHEN strpos(p_descricao, ' · Obs.: ') > 1 THEN left(p_descricao, strpos(p_descricao, ' · Obs.: ') - 1)
-    ELSE p_descricao END
-$$;
+LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  marca constant text := ' · Obs.: ';
+  cliente constant text := ' · Cliente: ';
+  pedaco text;
+  fim integer;
+BEGIN
+  IF p_observacao IS NULL OR p_descricao IS NULL THEN
+    RETURN p_descricao;
+  END IF;
+  pedaco := marca || p_observacao;
+  FOR i IN REVERSE length(p_descricao) - length(pedaco) + 1 .. 2 LOOP
+    fim := i + length(pedaco);
+    IF substr(p_descricao, i, length(pedaco)) = pedaco
+       AND (fim > length(p_descricao) OR substr(p_descricao, fim, length(cliente)) = cliente) THEN
+      RETURN left(p_descricao, i - 1) || substr(p_descricao, fim);
+    END IF;
+  END LOOP;
+  FOR i IN REVERSE length(p_descricao) - length(marca) + 1 .. 2 LOOP
+    IF substr(p_descricao, i, length(marca)) = marca
+       AND length(substr(p_descricao, i + length(marca))) < length(p_observacao)
+       AND starts_with(p_observacao, substr(p_descricao, i + length(marca))) THEN
+      RETURN left(p_descricao, i - 1);
+    END IF;
+  END LOOP;
+  RETURN p_descricao;
+END $$;
 REVOKE ALL ON FUNCTION producao_descricao_sem_observacao(text, text) FROM PUBLIC;
 
 -- A mudança no item é SÓ tirar a observação (todo o resto igual), num pedido online que pode ser anonimizado?
@@ -169,6 +194,30 @@ REVOKE ALL ON FUNCTION producao_ticket_item_so_anonimiza() FROM PUBLIC;
 DROP TRIGGER producao_ticket_item_imutavel ON producao_ticket_item;
 CREATE TRIGGER producao_ticket_item_imutavel BEFORE DELETE ON producao_ticket_item FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER producao_ticket_item_so_anonimiza BEFORE UPDATE ON producao_ticket_item FOR EACH ROW EXECUTE FUNCTION producao_ticket_item_so_anonimiza();
+
+-- O pedido online só nasce em pedido online (revisão do PR 694, L1): a loja pública só grava o pedido online ("online") num
+-- pedido do canal delivery (o que ela mesma abre, na mesma transação: um pedido online por pedido), e o totem só o do totem
+-- ("totem") num pedido aberto pelo autor técnico do totem. Sem isso, a loja comprometida apontava um pedido online para um
+-- pedido alheio (um balcão de 100 dias, por exemplo) e o worker anonimizava esse pedido. Sem SECURITY DEFINER de propósito:
+-- o usuário corrente tem de ser o de quem grava (como o gatilho da 0132). A gestão, o worker e o dono não mudam.
+CREATE FUNCTION loja_pedido_so_em_pedido_online() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  -- Um IF por papel: cada conferência só é montada para o papel dela (a loja não executa a função do autor do totem).
+  IF current_user = 'erp_loja' THEN
+    IF NEW.ponto_de_venda IS DISTINCT FROM 'online'
+       OR NOT EXISTS (SELECT 1 FROM pedido p WHERE p.id = NEW.pedido_id AND p.canal = 'delivery') THEN
+      RAISE EXCEPTION 'O pedido online só nasce num pedido do canal delivery.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  ELSIF current_user = 'erp_totem' THEN
+    IF NEW.ponto_de_venda IS DISTINCT FROM 'totem'
+       OR NOT EXISTS (SELECT 1 FROM pedido p WHERE p.id = NEW.pedido_id AND p.aberto_por = (SELECT a.id FROM totem_autor_tecnico() a)) THEN
+      RAISE EXCEPTION 'O pedido do totem só nasce num pedido aberto pelo totem.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION loja_pedido_so_em_pedido_online() FROM PUBLIC;
+CREATE TRIGGER loja_pedido_so_em_pedido_online BEFORE INSERT ON loja_pedido FOR EACH ROW EXECUTE FUNCTION loja_pedido_so_em_pedido_online();
 
 -- Anonimiza um pedido online: o contato (loja online), o nome do pedido (também o "nome para chamar" do totem) e, agora, a
 -- observação dos itens (primeiro a cópia no ticket, depois o item). Só o que pode; devolve se mudou algo. O contato em uso

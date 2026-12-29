@@ -31,3 +31,22 @@
 ## Para o responsável
 - H33 (90 dias para o pedido parado): APROVADA pelo responsável em 29/12/2026 ("Pode aprovar os 90 dias"). Registrada no
   adendo de 29/12 da 0053. Nada pendente dele neste assunto.
+
+## Revisão do PR 694 (reprovado só por falta de testes; o código da 0177 estava certo)
+- Juntada a `origin/main` por merge (0173, 0174 e 0179 entraram); as listas do `ensaio-local.sh` ficaram as da `main` mais os
+  3 ajudantes, em ordem; conferidas contra o banco com todas as migrações. A 0179 não mexe no que a 0177 troca (a ordem não muda
+  o banco: `migracoes-em-qualquer-ordem` verde).
+- **B1:** um teste por guarda do dinheiro em aberto, cada pedido anonimizável sem ela: `incerto`, `estorno_pendente`,
+  devolução `a_conferir` e Pix do caixa `aguardando` (CONCLUÍDOS há 91 dias); `pago` e pagamento registrado em casos
+  separados, e "pagar na entrega" (PARADOS há 91 dias). Sabotagem: sem as 6 guardas de uma vez, os 6 casos ficaram vermelhos
+  (com `expect.soft`, cada um aparece).
+- **L1 (feito):** a loja apontava um pedido online para um pedido alheio (um balcão de 100 dias) e o worker o anonimizava.
+  Gatilho novo na 0177: a loja só grava pedido online em pedido do canal delivery; o totem, só em pedido aberto pelo totem.
+  Texto da 0053 corrigido ("estraga o próprio pedido" não era verdade). Sabotagem: sem o gatilho, a loja gravou (vermelho).
+  Lição: no PL/pgSQL, a conferência de um papel em IF separado (o plano monta a consulta inteira e pede EXECUTE de tudo).
+- **L2 (feito):** o corte no limite de 500 só tira o pedaço se o que sobrou for o começo da observação, do fim para o começo.
+  Sabotagem: cortar sem conferir deixou o caso "com s" vermelho.
+- **L3 (só anotado):** a gestão (`erp_app`) que tenta tirar a observação de um item enviado recebe "permission denied" (42501,
+  a função ajudante é fechada para ela) em vez da mensagem da regra ("O item já foi enviado..."). É recusa do mesmo jeito.
+- **L4 (pendência, para depois):** um pedido que o banco recusasse anonimizar faria a volta do worker falhar de hora em hora,
+  sem aviso para a gerência (só no registro do worker). Anotado na 0053.

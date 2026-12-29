@@ -56,6 +56,12 @@ import {
   pedirCodigoDeEntrada,
   relatorioDeVendas,
   verPedido,
+  abrirCaixa,
+  criarTerminal,
+  criarUsuario,
+  entrar,
+  SENHA_DE_TESTE,
+  situacaoDoCaixa,
   pegarRetirada,
   processarDevolucoesOnline,
   ProvedorPixSimulado,
@@ -1049,6 +1055,108 @@ describe("LGPD (decisão 0053, B4 e B5; migração 0177): a observação do item
     } finally {
       await app.destroy();
     }
+  });
+});
+
+describe("LGPD (revisão do PR 694, B1 e L1): cada guarda do dinheiro em aberto segura a anonimização; a loja não aponta para pedido alheio", () => {
+  const replica = (f: (trx: Banco) => Promise<unknown>) =>
+    db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await f(trx as unknown as Banco);
+    });
+  const lpDe = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+  const anonimizavel = async (pedidoId: number) =>
+    (await sql<{ ok: boolean }>`SELECT loja_pedido_anonimizavel(${await lpDe(pedidoId)}) AS ok`.execute(db)).rows[0]!.ok;
+  const alnum = () => randomUUID().replace(/-/g, "").slice(0, 30);
+  /** Concluído há 91 dias, sem conta: sem a guarda, já pode ser anonimizado. */
+  async function concluidoAntigo(quem: string) {
+    const p = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: quem });
+    await concluirRetirada(p.pedidoId);
+    await recuarOFim(p.pedidoId, 91);
+    expect(await anonimizavel(p.pedidoId), quem).toBe(true);
+    return p;
+  }
+  /** Parado há 91 dias, sem conta, com o Pix vencido: sem a guarda, já pode ser anonimizado. */
+  async function paradoAntigo(quem: string) {
+    const p = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: quem });
+    await cobrancaVenceu(p.pedidoId);
+    await recuarACriacao(p.pedidoId, 91);
+    expect(await anonimizavel(p.pedidoId), quem).toBe(true);
+    return p;
+  }
+  /** Um caixa aberto só deste teste (o Pix do caixa precisa da sessão). */
+  async function sessaoDeCaixa(): Promise<{ sessaoId: number; usuarioId: number }> {
+    const adm = await atorDoCargo(db, "administrador");
+    const login = `lgpd694.caixa.${s}.${++n}`;
+    await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Caixa ${login}`, login, senha: SENHA_DE_TESTE, cargo: "caixa", unidadeId });
+    const eu = (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+    const t = (await criarTerminal(db, gerente, { nome: nome("Terminal LGPD 694") })).id;
+    await abrirCaixa(db, eu, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, eu)).checklist, chave: `lgpd694-${randomUUID()}` });
+    const sessaoId = (await sql<{ id: number }>`SELECT id FROM caixa_sessao WHERE operador_id = ${eu.usuarioId} AND fechada_em IS NULL`.execute(db)).rows[0]!.id;
+    return { sessaoId, usuarioId: eu.usuarioId };
+  }
+
+  it("B1: incerto, a devolver, devolução não terminada e Pix do caixa aguardando (pedidos CONCLUÍDOS há 91 dias); pago, pagamento registrado e pagar na entrega (PARADOS há 91 dias), cada um sozinho", async () => {
+    const casos: { nome: string; pedidoId: number }[] = [];
+    // Concluídos há mais de 90 dias, com o dinheiro em aberto.
+    const incerto = await concluidoAntigo("Guarda Incerto");
+    await replica(async (t) => sql`UPDATE loja_pagamento SET forma = 'cartao', copia_e_cola = NULL, estado = 'incerto' WHERE loja_pedido_id = ${await lpDe(incerto.pedidoId)}`.execute(t));
+    casos.push({ nome: "cobrança incerto", pedidoId: incerto.pedidoId });
+    const aDevolver = await concluidoAntigo("Guarda A Devolver");
+    await replica(async (t) => sql`UPDATE loja_pagamento SET estado = 'estorno_pendente' WHERE loja_pedido_id = ${await lpDe(aDevolver.pedidoId)}`.execute(t));
+    casos.push({ nome: "cobrança estorno_pendente", pedidoId: aDevolver.pedidoId });
+    const devolucao = await concluidoAntigo("Guarda Devolução");
+    await replica(async (t) =>
+      sql`INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos, estado)
+        SELECT g.id, g.provedor, g.forma, g.id_pagamento, g.valor_centavos, 'a_conferir' FROM loja_pagamento g WHERE g.loja_pedido_id = ${await lpDe(devolucao.pedidoId)}`.execute(t));
+    casos.push({ nome: "loja_estorno a_conferir", pedidoId: devolucao.pedidoId });
+    const pixDoCaixa = await concluidoAntigo("Guarda Pix do Caixa");
+    const cx = await sessaoDeCaixa();
+    await replica((t) =>
+      sql`INSERT INTO pix_cobranca (unidade_id, pedido_id, sessao_id, valor_centavos, provedor, txid, copia_e_cola, expira_em, gerada_por, chave)
+        VALUES (${unidadeId}, ${pixDoCaixa.pedidoId}, ${cx.sessaoId}, 1000, 'simulado', ${alnum()}, ${`copia-e-cola-${alnum()}`}, now() + interval '1 hour', ${cx.usuarioId}, ${`lgpd694-${randomUUID()}`})`.execute(t));
+    casos.push({ nome: "pix_cobranca aguardando", pedidoId: pixDoCaixa.pedidoId });
+    // Parados há mais de 90 dias, cada guarda sozinha (o "pago" sem pagamento registrado; o pagamento registrado sem o "pago").
+    const pago = await paradoAntigo("Guarda Pago");
+    await replica(async (t) =>
+      sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${alnum()}, pago_em = now(), valor_pago_centavos = valor_centavos
+        WHERE loja_pedido_id = ${await lpDe(pago.pedidoId)}`.execute(t));
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_pagamento WHERE pedido_id = ${pago.pedidoId}`.execute(db)).rows[0]!.n).toBe(0);
+    casos.push({ nome: "parado: cobrança pago", pedidoId: pago.pedidoId });
+    const registrado = await paradoAntigo("Guarda Registrado");
+    await replica(async (t) =>
+      sql`INSERT INTO pedido_pagamento (pedido_id, forma, valor_centavos, chave, loja_pagamento_id)
+        SELECT ${registrado.pedidoId}, 'pix', g.valor_centavos, ${`lgpd694-${randomUUID()}`}, g.id FROM loja_pagamento g WHERE g.loja_pedido_id = ${await lpDe(registrado.pedidoId)}`.execute(t));
+    expect(await estadoDaCobranca(registrado.pedidoId)).toEqual(["expirado"]);
+    casos.push({ nome: "parado: pedido_pagamento não devolvido", pedidoId: registrado.pedidoId });
+    const naEntrega = await paradoAntigo("Guarda Na Entrega");
+    await replica(async (t) =>
+      sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id)
+        VALUES (${await lpDe(naEntrega.pedidoId)}, 'dinheiro', 1000, (SELECT max(id) FROM loja_online_config))`.execute(t));
+    casos.push({ nome: "parado: pagar na entrega", pedidoId: naEntrega.pedidoId });
+
+    // Cada guarda segura sozinha: o banco diz que não pode, e o worker não tira nada (nem o contato, nem o nome, nem a observação).
+    // expect.soft: com uma guarda a menos, o teste lista cada caso que deixou de segurar (não só o primeiro).
+    for (const c of casos) expect.soft(await anonimizavel(c.pedidoId), c.nome).toBe(false);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    for (const c of casos) {
+      expect.soft((await contatoDoPedido(c.pedidoId)).anonimizado, c.nome).toBe(false);
+      expect.soft((await observacoesDoPedido(c.pedidoId)).itens, c.nome).toEqual([OBS]);
+    }
+  });
+
+  it("L1: a loja não grava um pedido online num pedido que não é dela (um balcão de 100 dias), e o worker não chega nele", async () => {
+    const { pedidoId: balcao } = await abrirPedido(db, atendente, { tipo: "balcao", nome: "Balcão Alheio Fictício" });
+    await replica((t) => sql`UPDATE pedido SET aberto_em = now() - interval '100 days' WHERE id = ${balcao}`.execute(t));
+    const gravar = (ponto: string) =>
+      sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda)
+        VALUES (${balcao}, ${`l1-${randomUUID()}`}, 'retirada', 100, 0, 0, 100, ${ponto})`.execute(loja);
+    await expect(gravar("online")).rejects.toThrow(/só nasce num pedido do canal delivery/);
+    // Como pedido do totem, a loja já era recusada (gatilho de antes).
+    await expect(gravar("totem")).rejects.toThrow(/só grava pedido online|só nasce num pedido/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE pedido_id = ${balcao}`.execute(db)).rows[0]!.n).toBe(0);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect((await sql<{ nome: string }>`SELECT nome FROM pedido WHERE id = ${balcao}`.execute(db)).rows[0]!.nome).toBe("Balcão Alheio Fictício");
   });
 });
 
