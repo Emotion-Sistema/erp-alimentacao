@@ -241,6 +241,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",
+      // Migração 0175: a conta paga do resto zero do convênio (só o pedido online pago inteiro na fatura da empresa, já
+      // enviado, uma vez; a loja não insere a conta paga direto).
+      "loja_conta_quitada_na_fatura(integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
@@ -293,6 +296,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_mesa_trocar(text,text,integer,integer)",
       // Migração 0108: as ofertas (acima).
       "clube_ofertas_descadastrar(text)",
+      // Migração 0178 (pendência do PR 393): se a conta tem lote de pontos vencido (só lê o extrato e devolve sim ou não; não
+      // é SECURITY DEFINER), no lugar da cópia do SQL que o domínio tinha.
+      "clube_pontos_algum_vencido(integer)",
       // Parte 3 (migração 0094): os lotes de pontos da conta (só lê o extrato) e o vencimento (acima).
       "clube_pontos_lotes(integer)",
       "clube_pontos_vencer(integer)",
@@ -322,6 +328,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",
+      "loja_conta_quitada_na_fatura(integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",

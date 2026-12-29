@@ -45,7 +45,14 @@ const CAFE: Acao = "producao.cafeteria";
 const LOJA: Acao = "loja_online.ligar_minha_conta";
 /** Decisão 0048, H2 respondida pelo responsável em 18/12/2026: "Supervisor e caixa podem emitir". Cancelar, não. */
 const EMITIR: Acao = "fiscal.emitir";
-const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", "funcionarios.consumo"];
+/**
+ * Pacote contábil (decisão 0082, H4 ajustada pela resposta do responsável de 29/12/2026: quem gera e manda é o
+ * administrador): gerar, marcar Enviado e Recebido, e anexar a guia do mês. O administrador, os sócios, o financeiro e o
+ * programador; o contador só vê.
+ */
+const CONTABIL: Acao[] = ["contabil.gerar", "contabil.anexar"];
+/** Decisão 0083 (E32, H1): as calculadoras que usam o faturamento vão com o financeiro (sócios, administrador e financeiro). */
+const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", ...CONTABIL, "funcionarios.consumo", "calculadoras.negocio"];
 /** Decisão 0062 (responsável, 15/12/2026): a chave "Desconto de funcionário" só pelos sócios e pelo administrador. */
 const CHAVE: Acao = "funcionarios.desconto";
 /** Só os sócios (e o programador) mudam o Clube (adendo da 0024; decisão 0072, parte 2): o administrador e o gerente só veem. */
@@ -148,6 +155,11 @@ describe("matriz de permissões", () => {
     for (const a of ["estoque.cozinha", "estoque.salao", "estoque.desfazer", "compras.gerenciar", "cadastros.gerenciar"] as const) expect(pode("financeiro", a), a).toBe(false);
   });
 
+  it("calculadoras de negócio (CMV %, preço, margem, equilíbrio, mão de obra, entrega): sócios, administrador, financeiro e programador (decisão 0083, H1)", () => {
+    expect(CARGOS.filter((c) => pode(c, "calculadoras.negocio"))).toEqual(["dono", "administrador", "gerente_geral", "financeiro", "programador"]);
+    expect(ACOES_FINANCEIRAS).toContain("calculadoras.negocio");
+  });
+
   it("ações exclusivas ficam só com quem faz o trabalho (nem o dono as tem pelo cargo)", () => {
     for (const [acao, donos] of Object.entries(ACOES_EXCLUSIVAS)) {
       expect(CARGOS.filter((c) => pode(c, acao as Acao)).sort(), acao).toEqual([...donos!].sort());
@@ -163,6 +175,14 @@ describe("matriz de permissões", () => {
     expect(CARGOS.filter((c) => pode(c, "fiscal.cancelar"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "programador"]);
     expect(CARGOS.filter((c) => pode(c, "fiscal.ver"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "financeiro", "contador", "programador"]);
     for (const a of ["fiscal.emitir", "fiscal.cancelar", "fiscal.ver"] as const) expect(ACOES_FINANCEIRAS, a).not.toContain(a);
+  });
+
+  it("pacote contábil: gera, marca o envio e anexa a guia o administrador, os sócios, o financeiro e o programador; o contador só vê (decisão 0082, H4)", () => {
+    for (const a of CONTABIL) {
+      expect(CARGOS.filter((c) => pode(c, a)), a).toEqual(["dono", "administrador", "gerente_geral", "financeiro", "programador"]);
+      expect(ACOES_FINANCEIRAS, a).toContain(a);
+    }
+    expect(CARGOS.filter((c) => pode(c, "contabil.ver"))).toEqual(["dono", "administrador", "gerente_geral", "financeiro", "contador", "programador"]);
   });
 
   it("motoboy e contador só têm o que é deles", () => {

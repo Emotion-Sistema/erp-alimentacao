@@ -20,7 +20,9 @@ export {
   MINUTOS_DO_AGRUPAMENTO_DA_RECUSA,
   MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO,
   OPERACAO_LOGIN_BLOQUEADO,
+  CARGOS_PROTEGIDOS_PELA_QUARENTENA,
   QUARENTENA_DO_SOCIO_PADRAO_HORAS,
+  quarentenaDeQuemVe,
   TIPO_DO_AVISO_DO_SOCIO,
   zerarSegundoFatorPeloServidor,
 } from "./socio-investidor";
@@ -61,6 +63,8 @@ export * from "./clube-membros";
 export * from "./clube-worker";
 export * from "./fichas";
 export * from "./fichas-comum";
+export * from "./calculadoras";
+export * from "./calculadoras-comum";
 export * from "./fichas-importar";
 export * from "./site-precos";
 export * from "./loja-online";

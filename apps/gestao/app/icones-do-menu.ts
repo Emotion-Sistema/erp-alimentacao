@@ -53,6 +53,8 @@ export const ICONES_DO_MENU: Record<IconeDoMenu, string> = {
   livro: "M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z",
   engrenagem:
     "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1",
+  // Calculadora (E32, decisão 0083): o visor em cima e as teclas embaixo.
+  calculadora: "M6 3h12v18H6zM9 6h6v3H9zM9 13h.01M12 13h.01M15 13h.01M9 17h.01M12 17h.01M15 17h.01",
 };
 
 /** Estrela cheia (favorito marcado) e olho (esconder ou mostrar no menu). */

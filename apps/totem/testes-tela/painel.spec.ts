@@ -14,6 +14,10 @@ const senha = (onde: ReturnType<typeof preparando>, s: string) => onde.locator(`
 async function abrirPainel(page: Page, busca = "") {
   await page.clock.install({ time: new Date(QUANDO.noite) });
   await page.goto(`/painel${busca}`);
+  // Espera a primeira leitura da fonte: as colunas (com rede) ou o aviso "Sem conexão" (sem). A fonte fictícia conta o roteiro
+  // a partir de quando ELA nasce, depois que a página acorda; avançar o relógio antes disso não conta (com a máquina carregada,
+  // o teste do balcão avançava 31 s antes de a fonte nascer e a 051 nunca entrava na cozinha).
+  await expect(page.locator(".painel-colunas, .painel-sem-conexao").first()).toBeVisible();
 }
 
 /** Avança o relógio e deixa a TV fazer a leitura que venceu. */
