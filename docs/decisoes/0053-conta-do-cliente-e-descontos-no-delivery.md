@@ -481,15 +481,18 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
   - **B1:** o prazo conta do `pedido_fim.em`. Quem tem acesso de escrita à gestão (o papel `erp_app`) pode pôr esse fim no
     passado e adiantar a anonimização de um pedido sem conta (estraga o contato antes do prazo; não expõe dado).
   - **B4:** `pedido_item.observacao` (texto livre do cliente, pode ter nome ou telefone) não é anonimizada, e o
-    `loja_pedido.ip_resumo` é um resumo sem sal (um IP conhecido se confere contra ele).
+    `loja_pedido.ip_resumo` é um resumo sem sal (um IP conhecido se confere contra ele). **A observação: construída em
+    29/12/2026 (migração 0177; adendo no fim).** O `ip_resumo` continua pendente.
   - **B5:** o pedido parado (sem fim) nunca é anonimizado; falta uma regra para ele (por exemplo, 90 dias depois de criado).
+    **Construída em 29/12/2026 com 90 dias (H33, aprovada pelo responsável em 29/12/2026; migração 0177; adendo no fim).**
   - **B6:** os backups guardam os dados de antes da anonimização por cerca de 4 semanas (o tempo de retenção dos backups).
 
 **Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/loja-acompanhar.teste.ts` e
 `packages/banco/testes/migracao-0137.teste.ts`):
 - excluir a conta: o pedido entregue fica sem o contato na hora, com os itens e o valor iguais; o em andamento só quando
   conclui; o pedido de outra pessoa não muda;
-- sem conta: nada com 89 dias, sim com 91; a conta que existe, nunca; o pedido parado (sem fim), nunca; uma vez só; o do
+- sem conta: nada com 89 dias, sim com 91; a conta que existe, nunca; o pedido parado e pago (sem fim), nunca (o
+  parado sem dinheiro: adendo de 29/12/2026); uma vez só; o do
   totem (`totem-pedido.teste.ts`): o nome para chamar vira "Cliente" com 91 dias, não com 89;
 - o aviso gravado do pedido parado não leva o nome (loja online e totem); ninguém insere contato já anonimizado;
 - o banco recusa, para o dono e para a gestão, anonimizar antes do prazo, trocar por outro nome ou telefone, anonimizar sem
@@ -630,3 +633,98 @@ telefone.
   exatamente a mesma resposta; o motivo exato fica só na auditoria;
 - a migração: ida (os pedidos de antes sem resumo), volta letra por letra, ida, volta recusada com resumo de pedido
   anonimizado.
+
+## Adendo de 29/12/2026: a observação do item e o pedido parado (pendências B4 e B5; migração 0177)
+
+**B4, a observação do item (construída).** A observação que o cliente escreve no item (`pedido_item.observacao`, texto
+livre: "sem cebola, é da Maria do apto 12") agora sai junto com o contato, com a **mesma regra e o mesmo prazo** dos outros
+dados do pedido (a função `loja_pedido_anonimizavel`): da conta apagada, quando o pedido conclui; sem conta, 90 dias depois
+do fim; e o pedido parado (B5, abaixo). Vale para a loja online e o totem.
+- A observação vira vazia (nula), que é o "sem observação" de sempre. O item fica: produto, quantidade, escolhas, preço
+  aplicado, o que foi tirado. Os valores, os pagamentos, o fim, a baixa do estoque e a nota fiscal não mudam (a nota não
+  leva a observação).
+- A observação também estava copiada na descrição do ticket da produção (o pedaço " · Obs.: ..."). Esse pedaço sai junto;
+  o resto da descrição (o produto, o tamanho, os adicionais) fica. Se a descrição tinha sido cortada no limite de 500
+  letras no meio da observação, sai do último " · Obs.: " até o fim, só se o que sobrou for o começo da observação.
+- O banco só aceita essa troca (tirar a observação, nada mais) num pedido que já pode ser anonimizado, para qualquer papel.
+  Os pedidos anonimizados antes desta mudança perdem a observação na próxima volta do worker (de hora em hora).
+- Fica de fora: a observação da comanda da mesa e do balcão (não é pedido online; entra com a pendência do nome da mesa,
+  acima) e o papel impresso.
+
+**B5, o pedido parado: H33. APROVADA pelo responsável em 29/12/2026 ("Pode aprovar os 90 dias").** O pedido online que
+nunca termina (nem fechado nem cancelado) nunca era anonimizado. **Prazo: 90 dias depois de criado**, como o exemplo da revisão, para o pedido
+sem conta e o da conta apagada (o da conta que continua existindo, nunca, como antes).
+- **Recomendação da sessão (aceita):** aprovar os 90 dias. É o mesmo prazo do pedido concluído sem conta; um pedido online parado há 3 meses
+  é carrinho abandonado (o Pix venceu) ou esquecimento; e o pedido com dinheiro ou cobrança pendente fica de fora (abaixo).
+- O prazo fica num lugar só (a função `loja_pedido_parado_prazo()` no banco). Para mudar: uma migração nova troca só essa
+  função.
+
+**Nunca com o pagamento em aberto ou em conferência** (vale para todo pedido online, concluído ou parado; o banco confere):
+- a cobrança online `criando` ou `aguardando` (o cliente ainda pode pagar), `incerto` (o cartão que o provedor não
+  confirmou nem negou) ou `estorno_pendente` (a devolver), ou com a consulta ao provedor pedida e ainda sem resposta;
+- a devolução ainda não terminada (`pendente`, `enviado`, `falhou`, `a_conferir`; terminadas: `estornado` e
+  `resolvido_a_mao`);
+- o Pix do caixa `aguardando`;
+- o Pix online vencido ou que falhou depois de gerado (`expirado`/`falhou`) que o provedor ainda não confirmou como não pago
+  depois da validade (migração 0139): enquanto o worker ainda pergunta ao provedor (os 30 minutos da 0139, até ele marcar) e
+  por **30 dias** depois do alerta "Pix não conferido" para a gerência. Se o cliente pagou e o banco não avisou, a gerência
+  precisa achar o pedido e devolver. Depois dos 30 dias, libera (o alerta já mandou conferir no banco). Vale para o pedido
+  concluído, o parado e o da conta apagada (a exclusão não tira o contato desse pedido na hora; o worker tira depois).
+  **Decisão do coordenador em 29/12/2026** (revisão do PR 694, 2ª rodada, L1): antes, esse pedido saía com o prazo normal e,
+  com a conta apagada, na hora, até dentro dos 30 minutos em que o sistema ainda pergunta ao provedor.
+- o cartão online sem confirmação da operadora: enquanto o sistema ainda confere (`incerto`) e, depois que o prazo da
+  conferência acaba (`falhou` com o motivo `sem_confirmacao` e o alerta "Cartão online sem confirmação" para a gerência
+  conferir no painel do provedor e, se foi cobrado, devolver), por **30 dias depois do alerta** (a hora do alerta; com a
+  cobrança encerrada há menos de 30 dias, segura sem procurar o alerta). Mesmo princípio e mesma decisão do coordenador do
+  Pix (29/12/2026); vale para o concluído, o parado e a conta apagada. Fica de fora o cartão presencial do totem, que tem a
+  conferência dele.
+- E, só no pedido parado: a cobrança online `pago`, um pagamento registrado no pedido que não foi devolvido, e o "pagar na
+  entrega" (a entrega não aconteceu). Nesses casos o dinheiro entrou ou a cobrança existe e o pedido não terminou: alguém
+  precisa resolver, e pode precisar falar com o cliente. O pedido fica com o contato até a gestão fechar ou cancelar;
+  depois vale a regra do concluído.
+- Terminadas e sem dinheiro (`expirado`, `falhou`, `estornado`): o parado é anonimizado no prazo.
+
+**Riscos.** A hora da criação é gravada por quem cria o pedido (a loja, o totem). Como no B1, quem tem acesso de escrita
+poderia criar um pedido "antigo" e ele perderia o contato cedo (não expõe dado). O banco usa a hora mais nova entre a do
+pedido e a do pedido online.
+- **Corrigido na revisão do PR 694 (L1):** o texto antes dizia "estraga o próprio pedido", e não era só isso. A loja
+  comprometida conseguia gravar um pedido online apontando para um pedido ALHEIO que não é online (um balcão de 100 dias,
+  por exemplo), e o worker anonimizava esse pedido (o nome dele virava "Cliente" e a observação dos itens saía). Agora o
+  banco recusa, num gatilho da 0177 (`loja_pedido_so_em_pedido_online`): a loja pública só grava o pedido online num pedido
+  do canal delivery (o que ela mesma abre; um pedido online por pedido), e o totem só o do totem num pedido aberto pelo
+  autor técnico do totem. A gestão, o worker e o dono do banco não passam por essa conferência.
+- **Pendência:** a recusa vale para a loja e o totem. A regra completa ("o pedido online só existe em pedido online, para
+  qualquer papel") pediria conferir também a gestão e o dono, e muitos testes antigos montam pedidos online direto no banco;
+  fica para depois.
+- **Pendência (revisão do PR 694, L4):** um pedido que o banco recusasse anonimizar faria a volta inteira do worker falhar
+  (uma transação só), de hora em hora, e a gerência não recebe aviso; só o registro do worker mostra a falha. O caso conhecido
+  (o item já tirado da rodada aberta) foi corrigido e tem teste. Outra causa (2ª rodada da revisão, L3): um pedido que muda
+  no meio (outra transação mexe nele entre a escolha da volta e a anonimização, e o banco recusa a troca) derruba a rodada
+  inteira, com até 500 pedidos. Falta o aviso (ou pular o pedido com problema e avisar); fica para depois.
+- **Corrigido na 2ª rodada (L4):** a descrição do ticket era cortada no limite de 500 por unidade de 16 bits e podia partir um
+  emoji ao meio; aí a anonimização não reconhecia o começo da observação. Agora o corte é por caractere de verdade
+  (`descricaoDoTicket`, em `pedidos-comum.ts`). Só muda o texto cortado; o ticket, a baixa e o envio são os mesmos.
+
+**Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/loja-acompanhar.teste.ts` e
+`packages/banco/testes/migracao-0177.teste.ts`):
+- a observação e o pedaço dela no ticket somem com 91 dias do fim, não com 89; o pedido, os itens, os valores, o
+  pagamento, o fim, a baixa e o ticket continuam; a comanda na gestão abre igual e o relatório de vendas dá o mesmo;
+- o parado sem conta: com 89 dias de criado, não; com 91, sim (o contato, o nome e a observação, também a do item já
+  tirado); com a cobrança aguardando, em conferência ou paga, nunca;
+- rodar duas e três vezes não muda nada (nem a hora da anonimização, nem o ticket, nem os itens);
+- o banco recusa tirar a observação antes do prazo, trocar por outra, mudar outra coluna junto, mexer no ticket de outro
+  jeito e apagar; a gestão e o worker não executam os ajudantes;
+- cada guarda do dinheiro em aberto segura sozinha (revisão do PR 694, B1): cobrança `incerto`, `estorno_pendente`,
+  devolução `a_conferir` e Pix do caixa `aguardando` em pedidos CONCLUÍDOS há 91 dias; cobrança `pago` (sem pagamento
+  registrado), pagamento registrado não devolvido (sem o `pago`) e "pagar na entrega" em pedidos PARADOS há 91 dias. Cada
+  pedido podia ser anonimizado sem a guarda; com ela, nada sai. Sabotagem: sem as 6 guardas, os 6 casos ficam vermelhos;
+- a loja não grava um pedido online num balcão de 100 dias, e o totem não grava o pedido do totem num pedido alheio (só no
+  que ele mesmo abre) (L1 e L2 das revisões);
+- o Pix vencido sem a resposta do provedor: ainda perguntando e com o alerta de 29 dias, o contato fica (concluído, parado e
+  conta apagada, que não sai na hora); com o alerta de 31 dias, sai;
+- o cartão online sem confirmação, nos mesmos três momentos: conferindo (`incerto`) e com o alerta de 29 dias (também com a
+  cobrança encerrada há 35 dias, o worker atrasado), o contato fica; com o alerta de 31 dias, sai;
+- a descrição do ticket cortada no limite: só sai o pedaço que é mesmo o começo da observação, procurando do fim para o
+  começo (`Pão · Obs.: vegano (G) · + Bacon · Obs.: sem s` com a observação "sem sal" fica `Pão · Obs.: vegano (G) · + Bacon`;
+  L2);
+- a migração: ida, volta (as funções da 0137 e as do item letra por letra) e ida.
