@@ -40,6 +40,9 @@ no molde da 0120 e da 0132. Sem mexer em loja-pagamento.ts, `pedido_conta_evento
 ## O que deu errado ou surpreendeu
 - Na primeira versão, o evento da inserção da rodada conferia o envio e passou na frente do gatilho do pagamento
   (loja-preco.teste.ts pegou: mensagem trocada). Corrigido como acima.
+- O CI (parte 1) pegou o inventário dos gatilhos adiados de `senha-do-dia.teste.ts` (a senha do balcão tem de ser a última e
+  todos os adiados da rodada no mesmo evento): o da rodada passou a `INSERT OR UPDATE OF estado` e o inventário ganhou os
+  dois da 0182 (só leem, só para a loja). Esse arquivo não estava na minha lista local; rodado depois, verde.
 - A primeira sabotagem S1 estava errada (deixava uma condição de pé) e ficou verde; refeita, ficou vermelha.
 
 ## 👉 Ficou para o responsável

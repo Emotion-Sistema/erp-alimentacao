@@ -545,7 +545,9 @@ SECURITY DEFINER (o usuário corrente é o de quem grava) e sem EXECUTE para nin
    - "Online da própria loja": `loja_pedido` com ponto de venda `online`, pedido do canal `delivery` aberto pelo autor técnico
      da loja (um `loja_pedido` que a loja insira num pedido de balcão ou num delivery lançado pela equipe não vale).
    - O nome do gatilho vem depois de `loja_rodada_so_com_pagamento` na ordem alfabética: no evento da rodada, a recusa do
-     pagamento (a mensagem que a loja traduz) continua aparecendo primeiro.
+     pagamento (a mensagem que a loja traduz) continua aparecendo primeiro; e antes da senha do balcão
+     (`ultima_trava_senha_do_balcao`), no mesmo evento dos outros adiados da rodada (INSERT ou UPDATE da coluna estado).
+     Só lê (nenhuma trava). O inventário de `senha-do-dia.teste.ts` foi atualizado com ele.
 3. Defesa extra nas telas de produção (`producao-telas.ts`, `itensDaUnidade`): só ticket de rodada **enviada**.
 
 **Hipóteses (explícitas, reversíveis).**

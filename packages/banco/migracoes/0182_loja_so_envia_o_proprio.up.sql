@@ -131,7 +131,10 @@ END $$;
 REVOKE ALL ON FUNCTION loja_so_o_proprio() FROM PUBLIC;
 -- O nome vem depois de loja_rodada_so_com_pagamento (0077/0110) na ordem alfabética: no mesmo evento da rodada, o PostgreSQL
 -- roda os gatilhos nessa ordem, e a recusa do pagamento (a mensagem que a loja traduz) continua aparecendo primeiro.
-CREATE CONSTRAINT TRIGGER loja_so_o_proprio AFTER INSERT OR UPDATE ON pedido_rodada DEFERRABLE INITIALLY DEFERRED
+-- Na rodada, o MESMO evento dos outros adiados dela (INSERT ou UPDATE da coluna estado; senha-do-dia.teste.ts confere): a mudança
+-- de rodada pela loja sempre passa pelo estado (o gatilho da hora recusa a que não manda para a cozinha). Só lê, e roda antes da
+-- senha do balcão (ultima_trava_senha_do_balcao, a última pelo nome).
+CREATE CONSTRAINT TRIGGER loja_so_o_proprio AFTER INSERT OR UPDATE OF estado ON pedido_rodada DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (current_user = 'erp_loja') EXECUTE FUNCTION loja_so_o_proprio();
 CREATE CONSTRAINT TRIGGER loja_so_o_proprio AFTER INSERT OR UPDATE ON pedido_item DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (current_user = 'erp_loja') EXECUTE FUNCTION loja_so_o_proprio();
