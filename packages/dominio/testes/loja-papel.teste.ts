@@ -241,6 +241,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",
+      // Migração 0175: a conta paga do resto zero do convênio (só o pedido online pago inteiro na fatura da empresa, já
+      // enviado, uma vez; a loja não insere a conta paga direto).
+      "loja_conta_quitada_na_fatura(integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
@@ -325,6 +328,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",
+      "loja_conta_quitada_na_fatura(integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
