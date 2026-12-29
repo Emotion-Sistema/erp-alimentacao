@@ -247,6 +247,20 @@ export const PERMISSOES_DAS_TABELAS = `
       IF to_regclass('public.fin_conta') IS NOT NULL THEN
         REVOKE INSERT, UPDATE ON fin_conta, fin_conta_saldo_inicial, fin_categoria FROM erp_worker;
       END IF;
+      -- Contas a pagar (migração 0197, E30 PR 2): a gestão lança, muda, cancela e anexa; o worker só lê (a compra recebida do
+      -- PR 6 diz depois se ele passa a lançar). A gestão fica com o UPDATE em fin_conta_pagar: os gatilhos travam a linha
+      -- (FOR UPDATE) e o de "nada muda" recusa qualquer mudança de verdade.
+      IF to_regclass('public.fin_conta_pagar') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta_pagar, fin_conta_pagar_versao, fin_conta_pagar_parcela, fin_conta_pagar_cancelamento, fin_conta_pagar_anexo FROM erp_worker;
+        -- A gestão grava por coluna, sem o número nem a hora (revisão do PR 727, L8): ninguém escolhe o id (OVERRIDING SYSTEM
+        -- VALUE) nem a hora do registro; o banco põe os dois.
+        REVOKE INSERT ON fin_conta_pagar, fin_conta_pagar_versao, fin_conta_pagar_parcela, fin_conta_pagar_cancelamento, fin_conta_pagar_anexo FROM erp_app;
+        GRANT INSERT (unidade_id, origem, criado_por) ON fin_conta_pagar TO erp_app;
+        GRANT INSERT (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por) ON fin_conta_pagar_versao TO erp_app;
+        GRANT INSERT (versao_id, numero, vencimento, valor_centavos, linha_digitavel) ON fin_conta_pagar_parcela TO erp_app;
+        GRANT INSERT (conta_id, motivo, por) ON fin_conta_pagar_cancelamento TO erp_app;
+        GRANT INSERT (conta_id, tipo, conteudo, largura, altura, sha256, nome, por) ON fin_conta_pagar_anexo TO erp_app;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das

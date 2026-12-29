@@ -319,6 +319,16 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/financeiro/contas/saldo-inicial", acao: "financeiro.gerenciar", chamar: (c) => r.gravarSaldoInicial(req("/api/financeiro/contas/saldo-inicial", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/financeiro/plano-de-contas", acao: "financeiro.ver", chamar: (c) => r.verOPlanoDeContas(req("/api/financeiro/plano-de-contas", "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/plano-de-contas", acao: "financeiro.gerenciar", chamar: (c) => r.gravarCategoriaDoPlano(req("/api/financeiro/plano-de-contas", "POST", c, {})) },
+  // Contas a pagar (E30 PR 2, decisão 0079): ver, listar e baixar o anexo com financeiro.ver; lançar, mudar, cancelar, anexar e
+  // conferir o boleto com financeiro.gerenciar. Corpo vazio ou alvo inexistente: a permissão vem antes e nada é gravado.
+  { metodo: "GET", caminho: "/api/financeiro/contas-a-pagar", acao: "financeiro.ver", chamar: (c) => r.verContasAPagar(req("/api/financeiro/contas-a-pagar", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar", acao: "financeiro.gerenciar", chamar: (c) => r.lancarUmaContaAPagar(req("/api/financeiro/contas-a-pagar", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/financeiro/contas-a-pagar/conta", acao: "financeiro.ver", chamar: (c) => r.verUmaContaAPagar(req(`/api/financeiro/contas-a-pagar/conta?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/mudar", acao: "financeiro.gerenciar", chamar: (c) => r.mudarUmaContaAPagar(req("/api/financeiro/contas-a-pagar/mudar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/cancelar", acao: "financeiro.gerenciar", chamar: (c) => r.cancelarUmaContaAPagar(req("/api/financeiro/contas-a-pagar/cancelar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/boleto", acao: "financeiro.gerenciar", chamar: (c) => r.conferirUmBoleto(req("/api/financeiro/contas-a-pagar/boleto", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/financeiro/contas-a-pagar/anexo", acao: "financeiro.ver", chamar: (c) => r.baixarAnexoDaContaAPagar(req(`/api/financeiro/contas-a-pagar/anexo?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/anexo", acao: "financeiro.gerenciar", chamar: (c) => r.anexarNaContaAPagarRota(req("/api/financeiro/contas-a-pagar/anexo", "POST", c, {})) },
   // Núcleo fiscal (E20 parte 1, decisão 0048): ver com fiscal.ver (gerência, financeiro e contador) ou, só as notas de hoje
   // e sem valores, com fiscal.emitir (supervisor e caixa); reenviar e emitir de novo com fiscal.emitir (gerência,
   // supervisor e caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (sócios, administrador e
