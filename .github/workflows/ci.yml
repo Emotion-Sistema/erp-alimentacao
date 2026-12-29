@@ -23,6 +23,13 @@ permissions:
 # lê, roda só o básico: a base inteira e as conferências rápidas dos scripts do servidor. Os dois testes obrigatórios da main
 # continuam aparecendo com o mesmo nome. A regra é scripts/ci/so-texto.sh (casos provados em so-texto.teste.sh, na base):
 # texto misturado com código, qualquer dúvida e todo push na main rodam TUDO.
+#
+# Só o afetado (29/12/2026): o plano gratuito do GitHub roda no máximo 20 trabalhos ao mesmo tempo e cada PR pedia 14; com 8 a
+# 10 PRs abertos a fila travava. Num PR, as telas e os ensaios rodam só quando a área deles muda (scripts/ci/areas.sh, casos e
+# conferências em areas.teste.sh, na base): telas 1 a 4 e treino (gestão, loja e site), tela do totem, ensaio da homologação
+# e ensaio do backup. packages/, scripts/, a configuração da raiz, o próprio CI, PR empilhado e qualquer dúvida rodam TUDO.
+# A base e os testes do vitest não mudam (rodam em todo PR que não é só de texto). No push na main roda TUDO, sem filtro
+# (as condições abaixo conferem o evento, além da regra): é a rede de segurança.
 jobs:
   mudou:
     name: O que mudou
@@ -30,6 +37,11 @@ jobs:
     timeout-minutes: 5
     outputs:
       so_texto: ${{ steps.regra.outputs.so_texto }}
+      gestao_tela: ${{ steps.areas.outputs.gestao_tela }}
+      totem: ${{ steps.areas.outputs.totem }}
+      homologacao: ${{ steps.areas.outputs.homologacao }}
+      backup: ${{ steps.areas.outputs.backup }}
+      partes_tela: ${{ steps.areas.outputs.partes_tela }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -38,6 +50,9 @@ jobs:
       - name: Só texto?
         id: regra
         run: echo "so_texto=$(bash scripts/ci/so-texto.sh)" >> "$GITHUB_OUTPUT"
+      - name: Áreas afetadas
+        id: areas
+        run: bash scripts/ci/areas.sh >> "$GITHUB_OUTPUT"
 
   # Antes (até 25/12/2026) a base fazia também os testes, um arquivo por vez: com 3.150 testes em 222 arquivos ela
   # levava 24 min (testes 20 min, lint 0,5, tipos 1,5, build 2) e o PR 440 foi cancelado pelo limite de 25 min sem
@@ -50,6 +65,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Regra do PR só de texto
         run: bash scripts/ci/so-texto.teste.sh
+      - name: Regra das áreas afetadas
+        run: bash scripts/ci/areas.teste.sh
       - uses: ./.github/actions/preparar
       - name: Lint
         run: pnpm lint
@@ -112,9 +129,10 @@ jobs:
 
   tela:
     name: Testes de tela (${{ matrix.parte }})
-    # Só é pulado com a resposta "sim": se "O que mudou" falhar, os testes rodam.
+    # Só é pulado num PR com a resposta "sim" do só texto ou com a lista de partes vazia: se "O que mudou" falhar, os testes
+    # rodam (todas as partes).
     needs: mudou
-    if: ${{ !cancelled() && needs.mudou.outputs.so_texto != 'sim' }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (needs.mudou.outputs.so_texto != 'sim' && needs.mudou.outputs.partes_tela != '[]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -123,7 +141,8 @@ jobs:
         # 1 a 4: as telas, divididas em quatro partes (playwright --shard=parte/4; em 26/12/2026 eram duas, de 17 e 19 min,
         # e a mais lenta segurava o CI inteiro). treino: os roteiros do treino feitos na tela e a faixa (E24, 0050).
         # totem: as telas do totem de autoatendimento (decisão 0066; T3a), sem banco (fonte fictícia por enquanto).
-        parte: ["1", "2", "3", "4", "treino", "totem"]
+        # Num PR, só as partes da área afetada (scripts/ci/areas.sh); no push na main (ou sem resposta), a lista inteira.
+        parte: ${{ fromJSON(github.event_name == 'pull_request' && needs.mudou.outputs.partes_tela || '["1","2","3","4","treino","totem"]') }}
     services:
       postgres:
         # Pelo espelho do Google (mirror.gcr.io), não pelo Docker Hub: em 16/12/2026 o Docker Hub recusou os runners
@@ -225,22 +244,30 @@ jobs:
         env:
           MUDOU: ${{ needs.mudou.result }}
           SO_TEXTO: ${{ needs.mudou.outputs.so_texto }}
+          PARTES_TELA: ${{ needs.mudou.outputs.partes_tela }}
           EVENTO: ${{ github.event_name }}
           BASE: ${{ needs.base.result }}
           TESTES: ${{ needs.testes.result }}
           TELA: ${{ needs.tela.result }}
         run: |
-          echo "o que mudou: $MUDOU (só texto: ${SO_TEXTO:-sem resposta}) | base: $BASE | testes: $TESTES | tela: $TELA"
+          echo "o que mudou: $MUDOU (só texto: ${SO_TEXTO:-sem resposta}; partes da tela: ${PARTES_TELA:-sem resposta}) | base: $BASE | testes: $TESTES | tela: $TELA"
           test "$MUDOU" = "success"
           test "$BASE" = "success"
-          # PR só de texto: os testes e a tela foram pulados de propósito. Em todo o resto, têm de ter passado.
+          # PR só de texto: os testes e a tela foram pulados de propósito. PR sem nenhuma área de tela afetada: a tela foi
+          # pulada de propósito (e as partes que rodaram têm de ter passado). Em todo o resto, têm de ter passado.
           esperado=success
           if [ "$SO_TEXTO" = "sim" ] && [ "$EVENTO" = "pull_request" ]; then esperado=skipped; fi
           test "$TESTES" = "$esperado"
+          if [ "$PARTES_TELA" = "[]" ] && [ "$EVENTO" = "pull_request" ]; then esperado=skipped; fi
           test "$TELA" = "$esperado"
 
   homologacao:
     name: Ensaio da homologação (Docker)
+    # Obrigatório para a main. Num PR que não mexe na área dele (scripts/ci/areas.sh: a imagem leva os 5 aplicativos, então
+    # só texto, testes, o worker... ver a regra) é pulado: trabalho pulado conta como aprovado no teste obrigatório. Só é
+    # pulado com a resposta "nao": se "O que mudou" falhar, o ensaio roda.
+    needs: mudou
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.mudou.outputs.homologacao != 'nao') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     # Imagens base (Node na montagem; banco e Caddy nos compose da homologação e do treino) pelo espelho, não pelo
@@ -252,7 +279,8 @@ jobs:
         with:
           # O ensaio do atualizador precisa da versão anterior (o commit antes deste, ou a main antes do PR).
           fetch-depth: 0
-      # PR só de texto: este teste é obrigatório, então aparece e passa sempre, só com as conferências rápidas dos scripts.
+      # PR só de texto: hoje o trabalho inteiro já é pulado pela regra das áreas (acima); esta resposta fica como segunda trava,
+      # e com ela o ensaio roda só as conferências rápidas dos scripts.
       - name: Só texto?
         id: mudou
         run: echo "so_texto=$(bash scripts/ci/so-texto.sh)" >> "$GITHUB_OUTPUT"
@@ -284,8 +312,12 @@ jobs:
   # Backup e recuperação (E22, decisão 0049). Sempre: os scripts sem erro. Só quando o PR mexe no backup, nas
   # migrações ou na imagem/compose da homologação: o ensaio de restauração em versão curta (servidor original, backup,
   # ponto no tempo, outro servidor, impressão digital igual, login, perda medida). Não é obrigatório para a main.
+  # Num PR que não mexe em infra/, packages/, scripts/, na configuração nem no CI (scripts/ci/areas.sh), o trabalho inteiro
+  # é pulado (só com a resposta "nao"; se "O que mudou" falhar, roda).
   backup:
     name: Ensaio do backup (pgBackRest)
+    needs: mudou
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.mudou.outputs.backup != 'nao') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
