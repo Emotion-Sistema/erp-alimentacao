@@ -30,11 +30,24 @@ import { PedirAoGerente } from "./PedirAoGerente";
 
 
 /**
- * O lançamento que ficou sem resposta (a internet caiu, ou o servidor deu erro depois de receber): pode ter entrado. Se a
- * pessoa fecha a janela, abre de novo e lança o MESMO (valor, motivo e envelope iguais), vai com a mesma chave; qualquer
- * diferença é outro lançamento, com chave própria. Vale só no mesmo turno. `repetida`: já é a segunda janela com ela.
+ * O lançamento que ficou sem resposta (a internet caiu, ou o servidor deu erro depois de receber): pode ter entrado. A janela
+ * do mesmo tipo, aberta de novo, volta com o MESMO conteúdo e a MESMA chave e avisa (revisão do PR 732): com o mesmo conteúdo,
+ * o servidor devolve o já gravado; com outro, recusa (409, o anterior já entrou) e a janela leva a fechar e conferir. A
+ * pendência só some quando o servidor responde sobre a chave (2xx ou 409). Vale só no mesmo turno e só na memória da tela:
+ * recarregar a página (F5) a perde (limite conhecido). `repetida`: já é a segunda janela com ela.
  */
-type SemResposta = { chave: string; conteudo: string; repetida?: true };
+type SemResposta = {
+  chave: string;
+  conteudo: string;
+  repetida?: true;
+  tipo: "sangria" | "suprimento";
+  valor: string;
+  motivo: string;
+  envelope: string;
+  centavos: number;
+  /** Quando ficou sem resposta (para o aviso "às HH:MM"). */
+  em: number;
+};
 
 type Movimento = NonNullable<SituacaoDoCaixa["sessao"]>["movimentos"][number];
 
@@ -389,14 +402,17 @@ function JanelaDoMovimento({
   aoSalvo: (d: SituacaoDoCaixa, texto: string) => void;
 }) {
   const [sujo, setSujo] = useState(false);
-  const [valor, setValor] = useState("");
-  const [motivo, setMotivo] = useState("");
-  const [envelope, setEnvelope] = useState("");
+  // Um envio deste tipo ficou sem resposta: a janela abre com o mesmo conteúdo e a mesma chave (pode ter entrado).
+  const [pendente] = useState(() => (semResposta.current?.tipo === tipo ? semResposta.current : null));
+  const [avisoPendente, setAvisoPendente] = useState(pendente !== null);
+  const [valor, setValor] = useState(pendente?.valor ?? "");
+  const [motivo, setMotivo] = useState(pendente?.motivo ?? "");
+  const [envelope, setEnvelope] = useState(pendente?.envelope ?? "");
   const [login, setLogin] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
-  const [chave, setChave] = useState(() => novaChave(`caixa-${tipo}`));
+  const [chave, setChave] = useState(() => pendente?.chave ?? novaChave(`caixa-${tipo}`));
   // A tentativa sem resposta já tinha entrado (409 do servidor): o caminho é fechar e conferir a lista.
   const [conferir, setConferir] = useState(false);
   const idDoForm = useId();
@@ -431,22 +447,38 @@ function JanelaDoMovimento({
     // valor corrigido, lançaria outra sangria ou outro suprimento. A recusa comum (senha errada, valor alto) desfaz tudo e
     // não guarda a chave: reenviar com ela, corrigido, grava normal (mesma regra do estoque, revisão do PR 711).
     const eraSemResposta = semResposta.current?.chave === chaveUsada;
-    if (r.ok) {
-      if (eraSemResposta) semResposta.current = null;
-      setChave(novaChave(`caixa-${tipo}`));
-    } else {
-      if (!servidorRespondeu(r)) semResposta.current = { chave: chaveUsada, conteudo, ...(deAntes ? { repetida: true } : {}) };
+    // O servidor disse o que houve com a chave pendente (gravou, devolveu o já gravado, ou 409: o anterior já entrou): a
+    // pendência some. Outras recusas (dado inválido) não dizem: ela fica.
+    if (eraSemResposta && (r.ok || r.status === 409)) {
+      semResposta.current = null;
+      setAvisoPendente(false);
+    }
+    if (r.ok) setChave(novaChave(`caixa-${tipo}`));
+    else {
+      if (!servidorRespondeu(r))
+        semResposta.current = {
+          chave: chaveUsada,
+          conteudo,
+          ...(deAntes ? { repetida: true } : {}),
+          tipo,
+          valor,
+          motivo,
+          envelope,
+          centavos,
+          em: semResposta.current?.chave === chaveUsada ? semResposta.current.em : Date.now(),
+        };
       setChave(chaveUsada);
     }
     if (!r.ok || !r.dados) {
       setSenha("");
       // A recusa depois de uma tentativa sem resposta: a 1ª já entrou. Leva a pessoa a fechar e conferir a lista.
-      setConferir(eraSemResposta && r.status === 409);
+      // Fica até a janela fechar: um novo toque (mesma chave) é recusado de novo, mas a pendência já sumiu no 1º 409.
+      if (eraSemResposta && r.status === 409) setConferir(true);
       return setErro(r.mensagem);
     }
     aoSalvo(
       r.dados,
-      deAntes && r.dados.repetido
+      (deAntes || chaveUsada === pendente?.chave) && r.dados.repetido
         ? `${nome} de ${reais(centavos)}: a tentativa anterior já tinha entrado, e nada foi lançado de novo. Confira a lista; se for outro lançamento, lance mais uma vez.`
         : `${nome} de ${reais(centavos)} lançada.`,
     );
@@ -488,6 +520,12 @@ function JanelaDoMovimento({
     >
       <AjudaRecolhida>
         <form id={idDoForm} className="hor-form" onSubmit={(e) => void salvar(e)}>
+          {avisoPendente && pendente && (
+            <Aviso tipo="atencao" data-testid="aviso-pendente">
+              O lançamento anterior ({reais(pendente.centavos)} às {horaNaLoja(new Date(pendente.em))}) pode ter entrado. Toque em
+              Lançar para conferir: se já entrou, nada é lançado de novo.
+            </Aviso>
+          )}
           <Campo
             rotulo="Valor (R$)"
             explicacao="Quanto sai da gaveta (sangria) ou entra nela (suprimento)."
