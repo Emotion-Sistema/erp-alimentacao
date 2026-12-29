@@ -54,6 +54,15 @@ import {
   pausarVenda,
   pedidosDaConta,
   pedirCodigoDeEntrada,
+  relatorioDeVendas,
+  verPedido,
+  criarAlerta,
+  abrirCaixa,
+  criarTerminal,
+  criarUsuario,
+  entrar,
+  SENHA_DE_TESTE,
+  situacaoDoCaixa,
   pegarRetirada,
   processarDevolucoesOnline,
   ProvedorPixSimulado,
@@ -166,7 +175,7 @@ afterAll(async () => {
 });
 
 const ENDERECO = { rua: "Rua das Acácias Secretas", numero: "987", complemento: "Apto 654", referencia: "Ao lado da padaria escondida", cep: "36099123" };
-type Itens = { produtoId: number; quantidade: number }[];
+type Itens = { produtoId: number; quantidade: number; observacao?: string }[];
 
 /** O "Pagar" pela loja (papel erp_loja), como a tela faz: revisa, paga e devolve o segredo do link e o pedido. */
 async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; segredoDaConta?: string; nomeDoCliente?: string; tel?: string; chave?: string }) {
@@ -767,7 +776,7 @@ describe("LGPD (decisão do responsável, 26/12/2026; Portão 3, M3): o contato 
     const viva = await novaConta();
     const daConta = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], contaId: viva.contaId, segredoDaConta: viva.segredo });
     await concluirRetirada(daConta.pedidoId);
-    // Sem fim não conta: um pedido de convidado parado (pago, sem concluir) com 200 dias de criado também fica.
+    // Pago e sem fim (o dinheiro entrou e o pedido não terminou): fica, mesmo parado há muito tempo (0177, B5; o teste do parado abaixo).
     const parado = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], nomeDoCliente: "Paulo Parado" });
     await anonimizarPedidosDaLoja(conferente);
     expect((await contatoDoPedido(convidado.pedidoId)).anonimizado).toBe(false);
@@ -852,6 +861,432 @@ describe("LGPD (decisão do responsável, 26/12/2026; Portão 3, M3): o contato 
       await expect(sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco) VALUES (${lp}, 'Alguém', NULL, NULL)`.execute(b)).rejects.toThrow(/nasce com o nome e o telefone/);
     }
   });
+});
+
+/** A observação dos itens do pedido e o pedaço dela nos tickets da produção, como estão no banco. */
+const observacoesDoPedido = async (pedidoId: number) =>
+  (
+    await sql<{ itens: (string | null)[]; tickets: string[] }>`
+      SELECT (SELECT coalesce(array_agg(i.observacao ORDER BY i.id), '{}') FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId}) AS itens,
+        (SELECT coalesce(array_agg(t.descricao ORDER BY t.id), '{}') FROM producao_ticket_item t JOIN pedido_item i ON i.id = t.pedido_item_id
+           JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId}) AS tickets`.execute(db)
+  ).rows[0]!;
+/** O que não pode mudar com a anonimização: os itens (produto, quantidade, escolhas, preço), os valores, os pagamentos, o fim e o estoque. */
+const historicoDoPedido = async (pedidoId: number) =>
+  (
+    await sql<{ itens: unknown; total: number; pagos: number; fim: string; baixas: number; tickets: number }>`
+      SELECT (SELECT jsonb_agg(jsonb_build_object('produto', i.produto_id, 'qtd', i.quantidade, 'escolha', i.escolha, 'unitario', i.unitario_centavos,
+                'total', i.total_centavos, 'preco', i.preco, 'removido', i.removido_em IS NOT NULL) ORDER BY i.id)
+              FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId}) AS itens,
+        (SELECT o.total_centavos FROM loja_pedido o WHERE o.pedido_id = ${pedidoId}) AS total,
+        (SELECT coalesce(sum(g.valor_centavos), 0)::int FROM pedido_pagamento g WHERE g.pedido_id = ${pedidoId}) AS pagos,
+        (SELECT f.situacao || '@' || f.em::text FROM pedido_fim f WHERE f.pedido_id = ${pedidoId}) AS fim,
+        (SELECT count(*)::int FROM pedido_rodada r JOIN estoque_movimento m ON m.id = r.movimento_id WHERE r.pedido_id = ${pedidoId}) AS baixas,
+        (SELECT count(*)::int FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}) AS tickets`.execute(db)
+  ).rows[0]!;
+/** Só no banco de teste, sem os gatilhos: o pedido (e o pedido online) criado há tantos dias (o prazo do pedido parado). */
+async function recuarACriacao(pedidoId: number, dias: number) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE pedido SET aberto_em = now() - make_interval(days => ${dias}) WHERE id = ${pedidoId}`.execute(trx);
+    await sql`UPDATE loja_pedido SET criado_em = now() - make_interval(days => ${dias}) WHERE pedido_id = ${pedidoId}`.execute(trx);
+  });
+}
+/**
+ * Só no banco de teste, sem os gatilhos: a cobrança online do pedido terminou sem dinheiro (o Pix venceu há uma hora) e o
+ * provedor já respondeu, depois da validade, que não foi pago (0139).
+ */
+async function cobrancaVenceu(pedidoId: number) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE loja_pagamento g SET estado = 'expirado', motivo = 'expirado', expira_em = now() - interval '1 hour',
+        encerrado_em = now() - interval '1 hour', respondida_em = now() FROM loja_pedido o
+      WHERE o.id = g.loja_pedido_id AND o.pedido_id = ${pedidoId}`.execute(trx);
+  });
+}
+/**
+ * Só no banco de teste: o Pix venceu e o provedor NÃO respondeu que não foi pago. `dias` nulo: o worker ainda pergunta (sem o
+ * alerta); com número: o alerta "Pix não conferido" saiu há tantos dias (sem_resposta_em).
+ */
+async function pixSemResposta(pedidoId: number, dias: number | null) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE loja_pagamento g SET estado = 'expirado', motivo = 'expirado', expira_em = now() - interval '1 hour',
+        encerrado_em = now() - interval '1 hour', respondida_em = NULL,
+        sem_resposta_em = CASE WHEN ${dias}::int IS NULL THEN NULL ELSE now() - make_interval(days => ${dias}::int) END
+      FROM loja_pedido o WHERE o.id = g.loja_pedido_id AND o.pedido_id = ${pedidoId}`.execute(trx);
+  });
+}
+const estadoDaCobranca = async (pedidoId: number) =>
+  (await sql<{ e: string }>`SELECT g.estado AS e FROM loja_pagamento g JOIN loja_pedido o ON o.id = g.loja_pedido_id WHERE o.pedido_id = ${pedidoId}`.execute(db)).rows.map((x) => x.e);
+const OBS = "Sem cebola; deixar com a Mariana Fictícia do apto 12, tel 32999990000";
+const semObservacaoNaComanda = (c: unknown) => JSON.parse(JSON.stringify(c, (k, v) => (k === "observacao" ? undefined : v)));
+
+describe("LGPD (decisão 0053, B4 e B5; migração 0177): a observação do item sai junto, e o pedido parado também é anonimizado", () => {
+  it("B4: a observação (e a cópia no ticket) sai com a mesma regra e o mesmo prazo do contato; o pedido, os itens e os valores continuam", async () => {
+    const p = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 2, observacao: OBS }, { produtoId: refri, quantidade: 1 }], nomeDoCliente: "Mariana Observação" });
+    await concluirRetirada(p.pedidoId);
+    const antes = await observacoesDoPedido(p.pedidoId);
+    expect(antes.itens).toEqual([OBS, null]);
+    expect(antes.tickets).toHaveLength(1);
+    expect(antes.tickets[0]).toContain(`Obs.: ${OBS}`);
+    const historico = await historicoDoPedido(p.pedidoId);
+    expect(historico).toMatchObject({ tickets: 1, baixas: 1 });
+    expect(historico.pagos).toBe(historico.total);
+    // Como a regra do contato: 89 dias depois do fim, nada; 91, sai.
+    await recuarOFim(p.pedidoId, 89);
+    const fim89 = await historicoDoPedido(p.pedidoId);
+    const comandaAntes = await verPedido(db, gerente, p.pedidoId);
+    const agora = new Date();
+    const relatorioAntes = await relatorioDeVendas(db, gerente, { periodo: "hoje" }, { agora });
+    await anonimizarPedidosDaLoja(conferente);
+    expect(await observacoesDoPedido(p.pedidoId)).toEqual(antes);
+    expect((await contatoDoPedido(p.pedidoId)).anonimizado).toBe(false);
+    await recuarOFim(p.pedidoId, 91);
+    const fim91 = await historicoDoPedido(p.pedidoId);
+    expect({ ...fim91, fim: null }).toEqual({ ...fim89, fim: null });
+    expect(await anonimizarPedidosDaLoja(conferente)).toBeGreaterThanOrEqual(1);
+    const depois = await observacoesDoPedido(p.pedidoId);
+    expect(depois.itens).toEqual([null, null]);
+    expect(depois.tickets).toHaveLength(1);
+    expect(depois.tickets[0]).not.toMatch(/Obs\.|Mariana|32999990000|cebola/);
+    // O resto da descrição do ticket fica (o que se fez).
+    expect(depois.tickets[0]).toBe(antes.tickets[0]!.replace(` · Obs.: ${OBS}`, ""));
+    expect(await contatoDoPedido(p.pedidoId)).toMatchObject(SEM_CONTATO);
+    // O pedido, os itens, os valores, o pagamento, o fim e a baixa: iguais (relatórios e fiscal leem daqui).
+    expect(await historicoDoPedido(p.pedidoId)).toEqual(fim91);
+    // A comanda na gestão abre igual (só sem a observação) e o relatório de vendas dá o mesmo.
+    const comandaDepois = await verPedido(db, gerente, p.pedidoId);
+    expect(semObservacaoNaComanda(comandaDepois)).toEqual(semObservacaoNaComanda({ ...comandaAntes, nome: "Cliente" }));
+    expect(JSON.stringify(comandaDepois)).not.toContain("Mariana");
+    expect(await relatorioDeVendas(db, gerente, { periodo: "hoje" }, { agora })).toEqual(relatorioAntes);
+  });
+
+  it("B5: o pedido parado (sem fim) sem conta: com 89 dias, não; com 91, sim; com o pagamento em aberto, em conferência ou pago, nunca", async () => {
+    // Pix vencido (terminou sem dinheiro): o carrinho abandonado.
+    const vencido = await pagar({ receber: "entrega", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }, { produtoId: refri, quantidade: 1, observacao: OBS }], nomeDoCliente: "Paula Parada Vencida" });
+    await cobrancaVenceu(vencido.pedidoId);
+    // Um dos itens foi tirado da rodada aberta (como o totem tira): ele também perde a observação.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE pedido_item i SET removido_por = i.lancado_por, removido_em = now(), unitario_centavos = NULL, total_centavos = NULL, preco = NULL
+        FROM pedido_rodada r WHERE r.id = i.rodada_id AND r.pedido_id = ${vencido.pedidoId} AND i.produto_id = ${refri}`.execute(trx);
+    });
+    // Pix ainda aguardando (em aberto).
+    const aguardando = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Paula Parada Aguardando" });
+    // Pix vencido, mas com a consulta ao provedor pedida e sem resposta (em conferência).
+    const conferindo = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], nomeDoCliente: "Paula Parada Conferindo" });
+    await cobrancaVenceu(conferindo.pedidoId);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE loja_pagamento g SET conferir_pedido_em = now() FROM loja_pedido o WHERE o.id = g.loja_pedido_id AND o.pedido_id = ${conferindo.pedidoId}`.execute(trx);
+    });
+    // Pago e foi para a cozinha, mas nunca concluiu (o dinheiro entrou e o pedido não terminou).
+    const pago = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Paula Parada Paga" });
+    expect(await estadoDaCobranca(vencido.pedidoId)).toEqual(["expirado"]);
+    expect(await estadoDaCobranca(aguardando.pedidoId)).toEqual(["aguardando"]);
+    expect(await estadoDaCobranca(pago.pedidoId)).toEqual(["pago"]);
+    const todos = [vencido, aguardando, conferindo, pago];
+    for (const x of todos) expect(await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_fim WHERE pedido_id = ${x.pedidoId}`.execute(db).then((r) => r.rows[0]!.n)).toBe(0);
+
+    for (const x of todos) await recuarACriacao(x.pedidoId, 89);
+    await anonimizarPedidosDaLoja(conferente);
+    for (const x of todos) expect((await contatoDoPedido(x.pedidoId)).anonimizado, x.corpo.cliente.nome).toBe(false);
+
+    for (const x of todos) await recuarACriacao(x.pedidoId, 91);
+    const historico = await historicoDoPedido(vencido.pedidoId);
+    expect(await anonimizarPedidosDaLoja(conferente)).toBeGreaterThanOrEqual(1);
+    // O vencido: sem o contato, sem o nome e sem a observação; o pedido e os itens ficam (e continua sem fim).
+    expect(await contatoDoPedido(vencido.pedidoId)).toMatchObject(SEM_CONTATO);
+    expect((await observacoesDoPedido(vencido.pedidoId)).itens).toEqual([null, null]);
+    expect(await historicoDoPedido(vencido.pedidoId)).toEqual(historico);
+    // Os outros: nada muda (nem o contato, nem o nome, nem a observação).
+    expect(await contatoDoPedido(aguardando.pedidoId)).toMatchObject({ anonimizado: false, nome: "Paula Parada Aguardando", pedido_nome: "Paula Parada Aguardando" });
+    expect(await contatoDoPedido(conferindo.pedidoId)).toMatchObject({ anonimizado: false, nome: "Paula Parada Conferindo" });
+    expect(await contatoDoPedido(pago.pedidoId)).toMatchObject({ anonimizado: false, nome: "Paula Parada Paga" });
+    for (const x of [aguardando, pago]) expect((await observacoesDoPedido(x.pedidoId)).itens).toEqual([OBS]);
+    expect((await observacoesDoPedido(pago.pedidoId)).tickets[0]).toContain(`Obs.: ${OBS}`);
+    // O banco também recusa direto, para o dono: o pedido com o pagamento em aberto não é anonimizável.
+    for (const x of [aguardando, conferindo, pago])
+      expect((await sql<{ ok: boolean }>`SELECT loja_pedido_anonimizavel(o.id) AS ok FROM loja_pedido o WHERE o.pedido_id = ${x.pedidoId}`.execute(db)).rows[0]!.ok).toBe(false);
+  });
+
+  it("rodar duas vezes não estraga nada: a segunda volta não acha os mesmos pedidos e não muda a hora, o ticket nem os itens", async () => {
+    const a = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Ivo Idempotente" });
+    await concluirRetirada(a.pedidoId);
+    const b = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Ivo Idempotente Parado" });
+    await cobrancaVenceu(b.pedidoId);
+    await recuarOFim(a.pedidoId, 91);
+    await recuarACriacao(b.pedidoId, 91);
+    const lps = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id IN (${a.pedidoId}, ${b.pedidoId}) ORDER BY id`.execute(db)).rows.map((x) => x.id);
+    const retrato = async () => ({
+      a: { ...(await contatoDoPedido(a.pedidoId)), ...(await observacoesDoPedido(a.pedidoId)), h: await historicoDoPedido(a.pedidoId) },
+      b: { ...(await contatoDoPedido(b.pedidoId)), ...(await observacoesDoPedido(b.pedidoId)), h: await historicoDoPedido(b.pedidoId) },
+      horas: (await sql<{ em: Date }>`SELECT anonimizado_em AS em FROM loja_pedido_contato WHERE loja_pedido_id = ANY(${lps}::int[]) ORDER BY loja_pedido_id`.execute(db)).rows.map((x) => x.em),
+    });
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    const uma = await retrato();
+    expect(uma.a).toMatchObject({ ...SEM_CONTATO, itens: [null] });
+    expect(uma.b).toMatchObject({ ...SEM_CONTATO, itens: [null] });
+    expect(uma.a.tickets[0]).not.toContain("Obs.");
+    // A segunda (e a terceira) volta: nada destes muda; direto, a função de um pedido diz que não mudou nada.
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await retrato()).toEqual(uma);
+    for (const lp of lps) expect((await sql<{ m: boolean }>`SELECT loja_pedido_anonimizar(${lp}) AS m`.execute(db)).rows[0]!.m).toBe(false);
+    expect(await retrato()).toEqual(uma);
+  });
+
+  it("o banco só deixa tirar a observação na anonimização: nem antes do prazo, nem trocar por outra, nem mudar outra coluna, nem mexer no ticket", async () => {
+    const app = await bancoDoPapel(db, "erp_app");
+    try {
+      const p = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Sara Sabotagem" });
+      await concluirRetirada(p.pedidoId);
+      const item = (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.id;
+      const tirar = sql`UPDATE pedido_item SET observacao = NULL WHERE id = ${item}`;
+      const ticket = sql`UPDATE producao_ticket_item SET descricao = producao_descricao_sem_observacao(descricao, ${OBS}) WHERE pedido_item_id = ${item}`;
+      // Antes do prazo: recusado para o dono das tabelas e para a gestão.
+      await expect(tirar.execute(db)).rejects.toThrow(/já foi enviado|não mudam/);
+      await expect(tirar.execute(app)).rejects.toThrow(/já foi enviado|não mudam|permission denied|permissão negada/);
+      await expect(ticket.execute(db)).rejects.toThrow(/não pode ser alterado/);
+      // A gestão e o worker não executam os ajudantes (só as funções do banco).
+      for (const b of [app, conferente]) {
+        await expect(sql`SELECT loja_pedido_parado_prazo()`.execute(b)).rejects.toThrow(/permission denied|permissão negada/);
+        await expect(sql`SELECT producao_descricao_sem_observacao('a', 'b')`.execute(b)).rejects.toThrow(/permission denied|permissão negada/);
+      }
+      // No prazo: trocar por outro texto, mudar outra coluna junto, ou mexer na descrição de outro jeito, continua recusado.
+      await recuarOFim(p.pedidoId, 91);
+      for (const troca of [
+        sql`UPDATE pedido_item SET observacao = 'Outra observação' WHERE id = ${item}`,
+        sql`UPDATE pedido_item SET observacao = NULL, quantidade = 2 WHERE id = ${item}`,
+        sql`UPDATE producao_ticket_item SET descricao = 'Outra coisa' WHERE pedido_item_id = ${item}`,
+        sql`UPDATE producao_ticket_item SET descricao = producao_descricao_sem_observacao(descricao, ${OBS}), quantidade = 2 WHERE pedido_item_id = ${item}`,
+        sql`DELETE FROM producao_ticket_item WHERE pedido_item_id = ${item}`,
+        sql`DELETE FROM pedido_item WHERE id = ${item}`,
+      ])
+        await expect(troca.execute(db)).rejects.toThrow(/já foi enviado|não mudam|não pode ser alterado/);
+      // A troca certa passa (primeiro o ticket, depois o item); depois, o ticket não muda mais.
+      await ticket.execute(db);
+      await tirar.execute(db);
+      expect(await observacoesDoPedido(p.pedidoId)).toMatchObject({ itens: [null] });
+      await expect(sql`UPDATE producao_ticket_item SET descricao = descricao || ' ' WHERE pedido_item_id = ${item}`.execute(db)).rejects.toThrow(/não pode ser alterado/);
+    } finally {
+      await app.destroy();
+    }
+  });
+});
+
+describe("LGPD (revisão do PR 694, B1 e L1): cada guarda do dinheiro em aberto segura a anonimização; a loja não aponta para pedido alheio", () => {
+  const replica = (f: (trx: Banco) => Promise<unknown>) =>
+    db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await f(trx as unknown as Banco);
+    });
+  const lpDe = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+  const anonimizavel = async (pedidoId: number) =>
+    (await sql<{ ok: boolean }>`SELECT loja_pedido_anonimizavel(${await lpDe(pedidoId)}) AS ok`.execute(db)).rows[0]!.ok;
+  const alnum = () => randomUUID().replace(/-/g, "").slice(0, 30);
+  /** Concluído há 91 dias, sem conta: sem a guarda, já pode ser anonimizado. */
+  async function concluidoAntigo(quem: string) {
+    const p = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: quem });
+    await concluirRetirada(p.pedidoId);
+    await recuarOFim(p.pedidoId, 91);
+    expect(await anonimizavel(p.pedidoId), quem).toBe(true);
+    return p;
+  }
+  /** Parado há 91 dias, sem conta, com o Pix vencido: sem a guarda, já pode ser anonimizado. */
+  async function paradoAntigo(quem: string) {
+    const p = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: quem });
+    await cobrancaVenceu(p.pedidoId);
+    await recuarACriacao(p.pedidoId, 91);
+    expect(await anonimizavel(p.pedidoId), quem).toBe(true);
+    return p;
+  }
+  /** Um caixa aberto só deste teste (o Pix do caixa precisa da sessão). */
+  async function sessaoDeCaixa(): Promise<{ sessaoId: number; usuarioId: number }> {
+    const adm = await atorDoCargo(db, "administrador");
+    const login = `lgpd694.caixa.${s}.${++n}`;
+    await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Caixa ${login}`, login, senha: SENHA_DE_TESTE, cargo: "caixa", unidadeId });
+    const eu = (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+    const t = (await criarTerminal(db, gerente, { nome: nome("Terminal LGPD 694") })).id;
+    await abrirCaixa(db, eu, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, eu)).checklist, chave: `lgpd694-${randomUUID()}` });
+    const sessaoId = (await sql<{ id: number }>`SELECT id FROM caixa_sessao WHERE operador_id = ${eu.usuarioId} AND fechada_em IS NULL`.execute(db)).rows[0]!.id;
+    return { sessaoId, usuarioId: eu.usuarioId };
+  }
+
+  it("B1: incerto, a devolver, devolução não terminada e Pix do caixa aguardando (pedidos CONCLUÍDOS há 91 dias); pago, pagamento registrado e pagar na entrega (PARADOS há 91 dias), cada um sozinho", async () => {
+    const casos: { nome: string; pedidoId: number }[] = [];
+    // Concluídos há mais de 90 dias, com o dinheiro em aberto.
+    const incerto = await concluidoAntigo("Guarda Incerto");
+    await replica(async (t) => sql`UPDATE loja_pagamento SET forma = 'cartao', copia_e_cola = NULL, estado = 'incerto' WHERE loja_pedido_id = ${await lpDe(incerto.pedidoId)}`.execute(t));
+    casos.push({ nome: "cobrança incerto", pedidoId: incerto.pedidoId });
+    const aDevolver = await concluidoAntigo("Guarda A Devolver");
+    await replica(async (t) => sql`UPDATE loja_pagamento SET estado = 'estorno_pendente' WHERE loja_pedido_id = ${await lpDe(aDevolver.pedidoId)}`.execute(t));
+    casos.push({ nome: "cobrança estorno_pendente", pedidoId: aDevolver.pedidoId });
+    const devolucao = await concluidoAntigo("Guarda Devolução");
+    await replica(async (t) =>
+      sql`INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos, estado)
+        SELECT g.id, g.provedor, g.forma, g.id_pagamento, g.valor_centavos, 'a_conferir' FROM loja_pagamento g WHERE g.loja_pedido_id = ${await lpDe(devolucao.pedidoId)}`.execute(t));
+    casos.push({ nome: "loja_estorno a_conferir", pedidoId: devolucao.pedidoId });
+    const pixDoCaixa = await concluidoAntigo("Guarda Pix do Caixa");
+    const cx = await sessaoDeCaixa();
+    await replica((t) =>
+      sql`INSERT INTO pix_cobranca (unidade_id, pedido_id, sessao_id, valor_centavos, provedor, txid, copia_e_cola, expira_em, gerada_por, chave)
+        VALUES (${unidadeId}, ${pixDoCaixa.pedidoId}, ${cx.sessaoId}, 1000, 'simulado', ${alnum()}, ${`copia-e-cola-${alnum()}`}, now() + interval '1 hour', ${cx.usuarioId}, ${`lgpd694-${randomUUID()}`})`.execute(t));
+    casos.push({ nome: "pix_cobranca aguardando", pedidoId: pixDoCaixa.pedidoId });
+    // Parados há mais de 90 dias, cada guarda sozinha (o "pago" sem pagamento registrado; o pagamento registrado sem o "pago").
+    const pago = await paradoAntigo("Guarda Pago");
+    await replica(async (t) =>
+      sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${alnum()}, pago_em = now(), valor_pago_centavos = valor_centavos
+        WHERE loja_pedido_id = ${await lpDe(pago.pedidoId)}`.execute(t));
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_pagamento WHERE pedido_id = ${pago.pedidoId}`.execute(db)).rows[0]!.n).toBe(0);
+    casos.push({ nome: "parado: cobrança pago", pedidoId: pago.pedidoId });
+    const registrado = await paradoAntigo("Guarda Registrado");
+    await replica(async (t) =>
+      sql`INSERT INTO pedido_pagamento (pedido_id, forma, valor_centavos, chave, loja_pagamento_id)
+        SELECT ${registrado.pedidoId}, 'pix', g.valor_centavos, ${`lgpd694-${randomUUID()}`}, g.id FROM loja_pagamento g WHERE g.loja_pedido_id = ${await lpDe(registrado.pedidoId)}`.execute(t));
+    expect(await estadoDaCobranca(registrado.pedidoId)).toEqual(["expirado"]);
+    casos.push({ nome: "parado: pedido_pagamento não devolvido", pedidoId: registrado.pedidoId });
+    const naEntrega = await paradoAntigo("Guarda Na Entrega");
+    await replica(async (t) =>
+      sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id)
+        VALUES (${await lpDe(naEntrega.pedidoId)}, 'dinheiro', 1000, (SELECT max(id) FROM loja_online_config))`.execute(t));
+    casos.push({ nome: "parado: pagar na entrega", pedidoId: naEntrega.pedidoId });
+
+    // Cada guarda segura sozinha: o banco diz que não pode, e o worker não tira nada (nem o contato, nem o nome, nem a observação).
+    // expect.soft: com uma guarda a menos, o teste lista cada caso que deixou de segurar (não só o primeiro).
+    for (const c of casos) expect.soft(await anonimizavel(c.pedidoId), c.nome).toBe(false);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    for (const c of casos) {
+      expect.soft((await contatoDoPedido(c.pedidoId)).anonimizado, c.nome).toBe(false);
+      expect.soft((await observacoesDoPedido(c.pedidoId)).itens, c.nome).toEqual([OBS]);
+    }
+  });
+
+  it("L1: a loja não grava um pedido online num pedido que não é dela (um balcão de 100 dias), e o worker não chega nele", async () => {
+    const { pedidoId: balcao } = await abrirPedido(db, atendente, { tipo: "balcao", nome: "Balcão Alheio Fictício" });
+    await replica((t) => sql`UPDATE pedido SET aberto_em = now() - interval '100 days' WHERE id = ${balcao}`.execute(t));
+    const gravar = (ponto: string) =>
+      sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda)
+        VALUES (${balcao}, ${`l1-${randomUUID()}`}, 'retirada', 100, 0, 0, 100, ${ponto})`.execute(loja);
+    await expect(gravar("online")).rejects.toThrow(/só nasce num pedido do canal delivery/);
+    // Como pedido do totem, a loja já era recusada (gatilho de antes).
+    await expect(gravar("totem")).rejects.toThrow(/só grava pedido online|só nasce num pedido/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE pedido_id = ${balcao}`.execute(db)).rows[0]!.n).toBe(0);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect((await sql<{ nome: string }>`SELECT nome FROM pedido WHERE id = ${balcao}`.execute(db)).rows[0]!.nome).toBe("Balcão Alheio Fictício");
+  });
+
+  it("cartão online sem confirmação da operadora: segura o contato enquanto o sistema confere e por 30 dias depois do alerta; depois libera (concluído, parado e conta apagada)", async () => {
+    const cancelar = (pedidoId: number) =>
+      replica((t) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${atendente.usuarioId})`.execute(t));
+    /**
+     * Só no banco de teste: a cobrança do pedido vira cartão online. `"conferindo"`: incerto (o sistema ainda pergunta à
+     * operadora); com número: o prazo acabou ("falhou", "sem_confirmacao") e o alerta para a gerência saiu há tantos dias;
+     * a cobrança foi encerrada há `encerrada` dias (o alerta sai depois: com o worker parado, bem depois).
+     */
+    const cartao = async (pedidoId: number, momento: "conferindo" | number, encerrada = 35) => {
+      const lp = await lpDe(pedidoId);
+      await replica(async (t) => {
+        if (momento === "conferindo")
+          await sql`UPDATE loja_pagamento SET forma = 'cartao', copia_e_cola = NULL, estado = 'incerto', motivo = 'sem_confirmacao',
+            encerrado_em = now() - interval '10 minutes', expira_em = NULL WHERE loja_pedido_id = ${lp}`.execute(t);
+        else {
+          await sql`UPDATE loja_pagamento SET forma = 'cartao', copia_e_cola = NULL, estado = 'falhou', motivo = 'sem_confirmacao',
+            encerrado_em = now() - make_interval(days => ${encerrada}), expira_em = NULL WHERE loja_pedido_id = ${lp}`.execute(t);
+          const g = (await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE loja_pedido_id = ${lp}`.execute(t)).rows[0]!.id;
+          // O alerta é só de inserção: no banco de teste, sem os gatilhos, a hora dele recua junto.
+          const mudou = await sql`UPDATE aviso SET criado_em = now() - make_interval(days => ${momento}) WHERE tipo = 'loja_online.cartao_sem_confirmacao'
+            AND dados ->> 'lojaPagamentoId' = ${String(g)}`.execute(t);
+          if (!Number(mudou.numAffectedRows ?? 0)) {
+            // Como o worker grava (encerrarIncerto): o alerta para a gerência, com o pagamento nos dados.
+            const id = await criarAlerta(t, { unidadeId, paraCargos: ["gerente_geral"], tipo: "loja_online.cartao_sem_confirmacao",
+              texto: "Cartão online sem confirmação (teste fictício).", dados: { lojaPagamentoId: g } });
+            await sql`UPDATE aviso SET criado_em = now() - make_interval(days => ${momento}) WHERE id = ${id}::bigint`.execute(t);
+          }
+        }
+      });
+    };
+    const concluido = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Cartão Sem Confirmação Concluído" });
+    await cancelar(concluido.pedidoId);
+    await recuarOFim(concluido.pedidoId, 91);
+    const parado = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Cartão Sem Confirmação Parado" });
+    await recuarACriacao(parado.pedidoId, 91);
+    const eu = await novaConta();
+    const daConta = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], contaId: eu.contaId, segredoDaConta: eu.segredo });
+    await cancelar(daConta.pedidoId);
+    const todos = [concluido, parado, daConta];
+    const situacao = async () => {
+      const r: { anonimizavel: boolean; anonimizado: boolean }[] = [];
+      for (const x of todos) r.push({ anonimizavel: await anonimizavel(x.pedidoId), anonimizado: (await contatoDoPedido(x.pedidoId)).anonimizado });
+      return r;
+    };
+    const NADA = { anonimizavel: false, anonimizado: false };
+
+    // 1. O sistema ainda confere com a operadora (incerto): fica, e a exclusão da conta não tira na hora.
+    for (const x of todos) await cartao(x.pedidoId, "conferindo");
+    await apagarContaDoCliente(loja, eu.segredo, { confirmar: true });
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    // 2. O alerta saiu há 29 dias (a cobrança foi encerrada há 35: o worker demorou a avisar): fica, pela hora do alerta; e
+    //    com o encerramento de 29 dias, também.
+    for (const x of todos) await cartao(x.pedidoId, 29);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    for (const x of todos) await cartao(x.pedidoId, 29, 29);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    // 3. O alerta saiu há 31 dias: libera; o worker tira o contato, o nome e a observação dos três.
+    for (const x of todos) await cartao(x.pedidoId, 31);
+    for (const x of todos) expect(await anonimizavel(x.pedidoId)).toBe(true);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    for (const x of todos) {
+      expect(await contatoDoPedido(x.pedidoId)).toMatchObject(SEM_CONTATO);
+      expect((await observacoesDoPedido(x.pedidoId)).itens).toEqual([null]);
+    }
+  });
+
+  it("L1 (2ª rodada): o Pix vencido sem a resposta do provedor segura o contato enquanto o worker pergunta e por 30 dias depois do alerta; depois libera (concluído, parado e conta apagada)", async () => {
+    const cancelar = (pedidoId: number) =>
+      replica((t) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${atendente.usuarioId})`.execute(t));
+    // Concluído (cancelado) sem conta, há 91 dias.
+    const concluido = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Pix Sem Resposta Concluído" });
+    await cancelar(concluido.pedidoId);
+    await recuarOFim(concluido.pedidoId, 91);
+    // Parado sem conta, há 91 dias.
+    const parado = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Pix Sem Resposta Parado" });
+    await recuarACriacao(parado.pedidoId, 91);
+    // Da conta que vai ser apagada, concluído (cancelado) agora: sem a guarda, sairia na hora da exclusão.
+    const eu = await novaConta();
+    const daConta = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], contaId: eu.contaId, segredoDaConta: eu.segredo });
+    await cancelar(daConta.pedidoId);
+    const todos = [concluido, parado, daConta];
+    const situacao = async () => {
+      const r: { anonimizavel: boolean; anonimizado: boolean }[] = [];
+      for (const x of todos) r.push({ anonimizavel: await anonimizavel(x.pedidoId), anonimizado: (await contatoDoPedido(x.pedidoId)).anonimizado });
+      return r;
+    };
+    const NADA = { anonimizavel: false, anonimizado: false };
+
+    // 1. Ainda perguntando ao provedor (sem o alerta; os 30 minutos da 0139): fica, e a exclusão da conta não tira na hora.
+    for (const x of todos) await pixSemResposta(x.pedidoId, null);
+    await apagarContaDoCliente(loja, eu.segredo, { confirmar: true });
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    // 2. O alerta saiu há 29 dias: fica.
+    for (const x of todos) await pixSemResposta(x.pedidoId, 29);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    // 3. O alerta saiu há 31 dias: libera; o worker tira o contato, o nome e a observação dos três.
+    for (const x of todos) await pixSemResposta(x.pedidoId, 31);
+    for (const x of todos) expect(await anonimizavel(x.pedidoId)).toBe(true);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    for (const x of todos) {
+      expect(await contatoDoPedido(x.pedidoId)).toMatchObject(SEM_CONTATO);
+      expect((await observacoesDoPedido(x.pedidoId)).itens).toEqual([null]);
+    }
+  });
+
 });
 
 describe("aniversário (decisão do responsável, 26/12/2026; Portão 3, M4): o presente só com pelo menos 1 pedido pago", () => {
