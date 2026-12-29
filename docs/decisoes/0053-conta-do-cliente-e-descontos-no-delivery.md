@@ -645,4 +645,4 @@ telefone.
   Fica fora do kit de recuperação (`infra/backup/kit.sh`): trocar a chave só tem o efeito descrito acima.
 - **Pendência para a implantação da produção (E23):** a pasta `infra/producao/` precisa passar `ERP_CHAVE_IP_LOJA` à loja (sem
   ela, a loja de produção não sobe).
-- Continua pendente da B4: `pedido_item.observacao` (texto livre) não é anonimizada.
+- A outra parte da B4 (`pedido_item.observacao`) é do PR 694 (migração 0177).

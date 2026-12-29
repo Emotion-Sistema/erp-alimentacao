@@ -10,6 +10,8 @@ Branch `fix/g2-pagamento-online-preso`, migração 0195.
 - **Item 3b (LGPD B4):** `ip_resumo` com HMAC e chave própria da loja (`ERP_CHAVE_IP_LOJA`). Sem chave: de mentira nos testes;
   na produção a loja não sobe; nos outros ambientes não grava resumo. Infra da homologação já cria e passa a chave. Decisão
   0053, atualização de 29/12.
+- Acréscimo do coordenador: o Pix de provedor que não está mais ligado no worker encerra (vencido) e alerta uma vez (encerrado
+  sem resposta), marcando `sem_resposta_em`; assim a 0177 libera o contato 30 dias depois. Sem migração nova.
 - Pendência para a E23: `infra/producao/` precisa passar `ERP_CHAVE_IP_LOJA` à loja.
-- Testes contra PostgreSQL próprio (porta 5797), 5 sabotagens vermelhas (contagem, desistência dupla na corrida, ordem dos
-  presos, marca do Pix, resumo sem sal).
+- Testes contra PostgreSQL próprio (porta 5797), 7 sabotagens vermelhas (contagem, desistência dupla na corrida, ordem dos
+  presos, marca do Pix, resumo sem sal, provedor desligado: sem o laço e sem as encerradas).

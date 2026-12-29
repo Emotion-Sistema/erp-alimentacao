@@ -389,3 +389,10 @@ pelo responsável em 26/12/2026 ("Pode aprovar tudo que julgar necessário").
   tempo: os dois contam, só um desiste, um alerta.
 - **Ordem dos presos em "gerando":** pela hora da última conferência (o mais antigo primeiro), não mais pelo número; o Pix
   preso marca a hora antes de tentar encerrar. Assim o preso que dá erro em toda volta não tira a vez dos outros.
+- **Pix de um provedor que não está mais ligado** (trocado ou desligado no worker): ninguém mais perguntava por ele. O vencido
+  ficava "aguardando" para sempre (com a reserva) e o encerrado sem a resposta de "não pago" nunca tinha o alerta, então o contato
+  do cliente ficava preso para sempre (a anonimização da 0177 espera o `sem_resposta_em`). Agora segue a mesma regra do Pix sem
+  resposta: vencido (com a margem), encerra e solta a reserva; encerrado sem resposta, um alerta "Pix não conferido" (que marca o
+  `sem_resposta_em`; daí contam os 30 dias da 0177). Sem consulta possível, não espera a janela dos 30 minutos. Escolhido em vez de
+  um teto na regra da 0177 por ser mais simples e não mexer na anonimização. O cartão incerto de um provedor desligado continua
+  como estava (pendência 1 do PR 461, pede decisão).

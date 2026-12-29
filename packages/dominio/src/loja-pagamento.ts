@@ -1477,8 +1477,7 @@ export async function conferirPagamentosOnline(
       }
       // O Pix preso: a hora da tentativa vai antes (o cartão a marca na consulta): se o encerramento der erro, ele vai para o
       // fim da fila dos presos. Sem esperar trava: com a linha presa, a marca fica para a próxima volta.
-      await sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp()
-        WHERE id IN (SELECT y.id FROM loja_pagamento y WHERE y.id = ${x.id} AND y.estado = 'criando' FOR NO KEY UPDATE SKIP LOCKED)`.execute(db);
+      await marcarTentativa(db, x.id);
       if (await encerrarSemPagamento(db, x.id, "falhou")) r.falhas++;
     });
   for (const prov of [pix, cartao]) {
@@ -1536,8 +1535,41 @@ export async function conferirPagamentosOnline(
           if (x.acabou) await avisarPixNaoConferido(db, x.id);
         }
       });
+  // O Pix de um provedor que não está ligado neste worker (trocado ou desligado; G2, acréscimo do coordenador): ninguém mais
+  // pergunta por ele. Antes, o vencido ficava "aguardando" para sempre (com a reserva) e o encerrado sem resposta nunca tinha o
+  // alerta: o contato do cliente ficava preso para sempre (a anonimização da 0177 espera o `sem_resposta_em`). Agora segue a
+  // mesma regra do Pix sem resposta do provedor ligado: vencido (com a margem), encerra e solta a reserva; encerrado e sem a
+  // resposta de "não pago", alerta uma vez ("Pix não conferido: confira no banco"), que marca o `sem_resposta_em` (a partir
+  // dele, os 30 dias da 0177). Sem consulta, não espera a janela dos 30 minutos. Se o aviso assinado de um pagamento chegar
+  // depois, vai para a devolução, como sempre. Um por vez; a hora da tentativa vai antes (o que der erro vai para o fim).
+  const semProvedor = pix?.nome ?? null;
+  const deOutroProvedor = [
+    ...(
+      await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE estado = 'aguardando' AND forma = 'pix'
+        AND (${semProvedor}::text IS NULL OR provedor <> ${semProvedor}::text)
+        AND expira_em < now() - make_interval(secs => ${C.margemDeExpiracaoSegundos})
+        ORDER BY coalesce(conferida_em, criado_em), id LIMIT ${C.porVolta}`.execute(db)
+    ).rows,
+    ...(
+      await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE estado IN ('expirado', 'falhou') AND forma = 'pix' AND txid IS NOT NULL
+        AND sem_resposta_em IS NULL AND (respondida_em IS NULL OR respondida_em < expira_em)
+        AND (${semProvedor}::text IS NULL OR provedor <> ${semProvedor}::text)
+        ORDER BY coalesce(conferida_em, encerrado_em), id LIMIT ${C.porVolta}`.execute(db)
+    ).rows,
+  ];
+  for (const x of deOutroProvedor)
+    await cada(x.id, async () => {
+      await marcarTentativa(db, x.id);
+      if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
+      await avisarPixNaoConferido(db, x.id);
+    });
   return r;
 }
+
+/** A hora da tentativa, sem esperar trava (com a linha presa, fica para a próxima volta): o que der erro vai para o fim da fila. */
+const marcarTentativa = (db: Banco, pagamentoId: number) =>
+  sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp()
+    WHERE id IN (SELECT y.id FROM loja_pagamento y WHERE y.id = ${pagamentoId} FOR NO KEY UPDATE SKIP LOCKED)`.execute(db);
 
 /**
  * UMA conferência pedida pela loja (Portão 3, M2): consulta o provedor da cobrança e trata o que achou pelo mesmo caminho

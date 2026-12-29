@@ -1069,6 +1069,80 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
   });
 });
 
+describe("G2 (acréscimo): o Pix de um provedor que não está mais ligado não prende a reserva nem o contato para sempre", () => {
+  /** Um Pix de um provedor só deste teste (o nome de um provedor "antigo"), gerado pelo banco simulado. */
+  let antigos = 0;
+  const provedorAntigo = (): ProvedorPix => ({
+    nome: `antigo_${sufixo}_${++antigos}`,
+    simulacao: true,
+    criarCobranca: (e) => pix.criarCobranca(e),
+    consultarCobranca: async () => {
+      throw new Error("este provedor não está mais ligado (teste)");
+    },
+    conferirAviso: (a) => pix.conferirAviso(a),
+    devolver: (e) => pix.devolver(e),
+    consultarDevolucao: (c) => pix.consultarDevolucao(c),
+  });
+  const avisos = async (pagamentoId: number) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'loja_online.pix_sem_confirmacao' AND (dados ->> 'lojaPagamentoId')::int = ${pagamentoId}`.execute(db)).rows[0]!.n;
+  const marca = async (pagamentoId: number) =>
+    (await sql<{ estado: string; marcado: boolean }>`SELECT estado, sem_resposta_em IS NOT NULL AS marcado FROM loja_pagamento WHERE id = ${pagamentoId}`.execute(db)).rows[0]!;
+  /** "Uma hora no futuro": vencido e com a janela das encerradas acabada. */
+  const DEPOIS = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: TODA_A_FILA, encerradasMinutos: -24 * 60 } };
+
+  it("vencido de um provedor trocado: encerra, solta a reserva e avisa a gerência uma vez (marca o sem_resposta_em)", async () => {
+    const b = await base("10");
+    const antigo = provedorAntigo();
+    const c = corpo(b.prato, 1);
+    await pagar(c, antigo);
+    const x = await doCarrinho(c.chave);
+    expect(x.estado).toBe("aguardando");
+    // Ainda dentro da validade: ninguém mexe (o cliente pode estar pagando; o aviso assinado ainda pode chegar).
+    await conferirPagamentosOnline(db, pix, { conferencia: { ...DEPOIS.conferencia, margemDeExpiracaoSegundos: 60 } });
+    expect(await marca(x.pagamento)).toEqual({ estado: "aguardando", marcado: false });
+    expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
+    // O worker com OUTRO provedor ligado: vencido, encerra e avisa.
+    await conferirPagamentosOnline(db, pix, DEPOIS);
+    expect(await marca(x.pagamento)).toEqual({ estado: "expirado", marcado: true });
+    expect(await avisos(x.pagamento)).toBe(1);
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, pagos: 0, cancelado: 1 });
+    // De novo (e com o Pix desligado no worker): nada muda, nenhum aviso a mais.
+    await conferirPagamentosOnline(db, pix, DEPOIS);
+    await conferirPagamentosOnline(db, null, DEPOIS);
+    expect(await avisos(x.pagamento)).toBe(1);
+  });
+
+  it("encerrado sem resposta de um provedor trocado, e com o Pix desligado no worker: o alerta sai uma vez", async () => {
+    const b = await base("10");
+    const antigo = provedorAntigo();
+    const c = corpo(b.prato, 1);
+    await pagar(c, antigo);
+    const x = await doCarrinho(c.chave);
+    // Encerrado quando o provedor ainda estava ligado (ex.: venceu), sem a resposta de "não pago".
+    await encerrarSemPagamento(db, x.pagamento, "expirado");
+    expect(await marca(x.pagamento)).toEqual({ estado: "expirado", marcado: false });
+    // O provedor LIGADO não confere o Pix dos outros: o worker com o antigo ligado é o caminho normal (consulta, janela).
+    await calado2(() => conferirPagamentosOnline(db, antigo, { conferencia: { ...DEPOIS.conferencia, encerradasMinutos: 30, encerradasIntervaloSegundos: 86_400 } }));
+    expect(await marca(x.pagamento)).toEqual({ estado: "expirado", marcado: false });
+    // Sem Pix nenhum ligado: avisa.
+    await conferirPagamentosOnline(db, null, DEPOIS);
+    expect(await marca(x.pagamento)).toEqual({ estado: "expirado", marcado: true });
+    expect(await avisos(x.pagamento)).toBe(1);
+    await conferirPagamentosOnline(db, null, DEPOIS);
+    await conferirPagamentosOnline(db, pix, DEPOIS);
+    expect(await avisos(x.pagamento)).toBe(1);
+  });
+});
+async function calado2<T>(fazer: () => Promise<T>): Promise<T> {
+  const e = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    return await fazer();
+  } finally {
+    e.mockRestore();
+  }
+}
+
 describe("o resumo do IP gravado no pedido tem sal (decisão 0053, B4)", () => {
   it("o Pagar grava o resumo com a chave da loja, nunca o sem sal; o mesmo IP, o mesmo resumo", async () => {
     const b = await base("10");
