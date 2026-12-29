@@ -156,6 +156,12 @@ describe("telas pelos nomes de antes (conferência final da 0042): Configuraçõ
     expect(await caminhos(gerente, "nota fiscal")).not.toContain("/configuracoes?secao=fiscal&tela=fiscal");
     expect(await caminhos(gerente, "notas fiscais")).toContain("/notas-fiscais");
   });
+
+  it("a seção Empresa (E31 PR 2, decisão 0082): o sócio acha pela razão social ou pelo CNPJ; o gerente (sem configuracao.gerenciar), não", async () => {
+    expect(await caminhos(dono, "cnpj")).toContain("/configuracoes?secao=empresa&tela=empresa");
+    expect(await caminhos(dono, "razao social")).toContain("/configuracoes?secao=empresa&tela=empresa");
+    expect(await caminhos(gerente, "cnpj")).not.toContain("/configuracoes?secao=empresa&tela=empresa");
+  });
 });
 
 describe("produtos, fichas e pessoas: com a ação de cada tela", () => {

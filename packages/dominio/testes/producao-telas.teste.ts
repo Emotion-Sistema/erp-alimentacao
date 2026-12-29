@@ -179,6 +179,12 @@ describe("situações do item (critérios 2, 3 e 10)", () => {
       const item = (await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por) VALUES (${rodada}, ${produto}, 1, ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
       const ticket = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodada}, ${chapa}) RETURNING id`.execute(db)).rows[0]!.id;
       await sql`INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao) VALUES (${ticket}, ${item}, ${produto}, 1, 'Burger')`.execute(db);
+      // A rodada enviada (as telas só mostram ticket de rodada enviada desde a 0182): direto, sem os gatilhos do envio (a senha
+      // do balcão), porque este teste confere só o rótulo do cartão. Só no banco de teste, pelo usuário dos testes.
+      await db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = ${gerente.usuarioId}, enviada_em = now() WHERE id = ${rodada}`.execute(trx);
+      });
     }
     const cartoes = (await filaDaTela(db, token)).cartoes;
     const retirada = cartoes.at(-1)!.pedidoId;
