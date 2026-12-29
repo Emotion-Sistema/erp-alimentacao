@@ -28,6 +28,9 @@ import { ErroDeRegra } from "./erros";
 import {
   LIMITES_DA_CONTA_A_PAGAR as L,
   type AnexoDaConta,
+  type BaixaDaConta,
+  type PagoDaParcela,
+  situacaoDaContaAPagar,
   type ContaAPagarNaLista,
   type DetalheDaContaAPagar,
   type ParcelaDaConta,
@@ -440,7 +443,10 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
       FROM fin_conta_pagar_aprovacao a JOIN usuario u ON u.id = a.por WHERE a.conta_id = ${contaId} ORDER BY a.versao DESC`.execute(db)
   ).rows;
   const aprovacao = aprovacoes.find((a) => a.versao === atual.versao) ?? null;
-  const situacao: SituacaoDaContaAPagar = cancelada ? "cancelada" : aprovacao ? "aprovada" : "a_aprovar";
+  const baixas = (await baixasDasContas(db, [contaId])).map(({ contaId: _c, ...b }) => b);
+  const pagoPorParcela = pagoDasParcelas(atual, baixas);
+  const situacao: SituacaoDaContaAPagar = situacaoDaContaAPagar({ cancelada, aprovada: aprovacao !== null, parcelas: pagoPorParcela });
+  const emVigor = baixas.some((b) => b.estorno === null);
   return {
     id: conta.id,
     situacao,
@@ -451,7 +457,8 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     cancelamento: cancelada ? { motivo: conta.motivo!, por: conta.cancelou!, em: conta.cancelado_em! } : null,
     criadoPor: conta.criado_por,
     criadoEm: conta.criado_em,
-    podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar") && !cancelada,
+    // Conta com pagamento em vigor não muda nem é cancelada (D20): estorne o pagamento antes.
+    podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar") && !cancelada && !emVigor,
     aprovacao,
     aprovacoes,
     // Aprova quem tem a ação, a conta ainda a aprovar e a pessoa não criou a conta nem gravou nenhuma versão dela (D14).
@@ -460,7 +467,83 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
       pode(quem.cargoAtivo, "financeiro.contas_pagar_aprovar") &&
       quem.usuarioId !== conta.criado_por_id &&
       !todasAsVersoes.some((v) => v.porId === quem.usuarioId),
+    baixas,
+    pagoPorParcela,
+    podePagar: pode(quem.cargoAtivo, "financeiro.gerenciar") && (situacao === "aprovada" || situacao === "paga_em_parte"),
   };
+}
+
+type LinhaDaBaixa = {
+  id: string;
+  conta_id: number;
+  versao: number;
+  parcela: number;
+  conta_financeira_id: number;
+  conta_financeira: string;
+  dia: string;
+  principal: string;
+  juros: string;
+  multa: string;
+  desconto: string;
+  comprovante_tipo: "image/webp" | "application/pdf" | null;
+  comprovante_nome: string | null;
+  por: string;
+  em: string;
+  estorno_motivo: string | null;
+  estorno_por: string | null;
+  estorno_em: string | null;
+};
+
+/** Os pagamentos das contas (com os estornados), do mais novo para o mais antigo. */
+async function baixasDasContas(db: Banco, contas: number[]): Promise<(BaixaDaConta & { contaId: number })[]> {
+  if (contas.length === 0) return [];
+  const linhas = (
+    await sql<LinhaDaBaixa>`
+      SELECT b.id, b.conta_id, b.versao, b.parcela, b.conta_financeira_id, f.nome AS conta_financeira, to_char(b.dia, 'YYYY-MM-DD') AS dia,
+        b.principal_centavos::text AS principal, b.juros_centavos::text AS juros, b.multa_centavos::text AS multa, b.desconto_centavos::text AS desconto,
+        k.tipo AS comprovante_tipo, k.nome AS comprovante_nome, u.nome AS por, to_char(b.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em,
+        e.motivo AS estorno_motivo, ue.nome AS estorno_por, to_char(e.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS estorno_em
+      FROM fin_conta_pagar_baixa b
+      JOIN fin_conta f ON f.id = b.conta_financeira_id
+      JOIN usuario u ON u.id = b.por
+      LEFT JOIN fin_conta_pagar_baixa_comprovante k ON k.baixa_id = b.id
+      LEFT JOIN fin_conta_pagar_baixa_estorno e ON e.baixa_id = b.id
+      LEFT JOIN usuario ue ON ue.id = e.por
+      WHERE b.conta_id = ANY(${contas}::int[])
+      ORDER BY b.id DESC`.execute(db)
+  ).rows;
+  return linhas.map((l) => {
+    const principal = Number(l.principal);
+    const juros = Number(l.juros);
+    const multa = Number(l.multa);
+    const desconto = Number(l.desconto);
+    return {
+      id: Number(l.id),
+      contaId: l.conta_id,
+      versao: l.versao,
+      parcela: l.parcela,
+      contaFinanceiraId: l.conta_financeira_id,
+      contaFinanceira: l.conta_financeira,
+      dia: l.dia,
+      principalCentavos: principal,
+      jurosCentavos: juros,
+      multaCentavos: multa,
+      descontoCentavos: desconto,
+      totalCentavos: principal + juros + multa - desconto,
+      comprovante: l.comprovante_tipo ? { tipo: l.comprovante_tipo, nome: l.comprovante_nome ?? `comprovante-${l.id}${l.comprovante_tipo === "application/pdf" ? ".pdf" : ".webp"}` } : null,
+      por: l.por,
+      em: l.em,
+      estorno: l.estorno_motivo !== null ? { motivo: l.estorno_motivo, por: l.estorno_por!, em: l.estorno_em! } : null,
+    };
+  });
+}
+
+/** O que está pago de cada parcela da versão mostrada: só os pagamentos em vigor dessa versão. */
+function pagoDasParcelas(v: VersaoDaContaAPagar, baixas: readonly Pick<BaixaDaConta, "versao" | "parcela" | "principalCentavos" | "estorno">[]): PagoDaParcela[] {
+  return v.parcelas.map((p) => {
+    const pago = baixas.filter((b) => b.versao === v.versao && b.parcela === p.numero && b.estorno === null).reduce((s, b) => s + b.principalCentavos, 0);
+    return { numero: p.numero, valorCentavos: p.valorCentavos, pagoCentavos: pago, faltaCentavos: Math.max(p.valorCentavos - pago, 0) };
+  });
 }
 
 /** Uma conta, com as versões, as parcelas, os anexos (sem o arquivo) e o cancelamento. */
@@ -472,7 +555,7 @@ export async function verContaAPagar(db: Banco, ator: Ator | null, dados: { id: 
 
 const esquemaLista = z
   .object({
-    situacao: z.enum(["a_aprovar", "aprovada", "cancelada"], { error: "Situação inválida." }).optional(),
+    situacao: z.enum(["a_aprovar", "aprovada", "paga_em_parte", "paga", "cancelada"], { error: "Situação inválida." }).optional(),
     limite: z
       .string()
       .regex(/^[0-9]{1,3}$/, "Limite inválido.")
@@ -492,7 +575,7 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
   const filtro =
     d.situacao === "cancelada"
       ? sql`AND x.conta_id IS NOT NULL`
-      : d.situacao === "aprovada"
+      : d.situacao === "aprovada" || d.situacao === "paga_em_parte" || d.situacao === "paga"
         ? sql`AND x.conta_id IS NULL AND ${aprovadaSql}`
         : d.situacao === "a_aprovar"
           ? sql`AND x.conta_id IS NULL AND NOT ${aprovadaSql}`
@@ -506,6 +589,10 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
       WHERE c.unidade_id = ${quem.unidadeId} ${filtro}
       ORDER BY c.id DESC LIMIT ${d.limite ?? 200}`.execute(db)
   ).rows;
+  const baixasDaLista = await baixasDasContas(
+    db,
+    contas.map((c) => c.id),
+  );
   const atuais = new Map<number, VersaoDaContaAPagar>();
   for (const v of await versoes(
     db,
@@ -520,7 +607,11 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
       // "Aprovada" pela versão MOSTRADA (revisão do PR 736, L1): as versões e as aprovações vêm de duas leituras; se a conta mudou
       // entre elas, a versão nova (ainda sem aprovação) aparece "a aprovar", nunca "aprovada". Quem paga (PR 4) confere a
       // aprovação no banco, com a conta travada, nunca pela lista.
-      const situacao: SituacaoDaContaAPagar = c.cancelada ? "cancelada" : c.aprovadas.includes(v.versao) ? "aprovada" : "a_aprovar";
+      const pagos = pagoDasParcelas(
+        v,
+        baixasDaLista.filter((b) => b.contaId === c.id),
+      );
+      const situacao: SituacaoDaContaAPagar = situacaoDaContaAPagar({ cancelada: c.cancelada, aprovada: c.aprovadas.includes(v.versao), parcelas: pagos });
       // O filtro da situação foi feito na primeira leitura; a conta que mudou entre as duas fica de fora do filtro dela.
       if (d.situacao && d.situacao !== situacao) return [];
       return [{
@@ -535,6 +626,7 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
         parcelas: v.parcelas.length,
         primeiroVencimento: v.parcelas[0]!.vencimento,
         anexos: c.anexos,
+        pagoCentavos: pagos.reduce((soma, x) => soma + x.pagoCentavos, 0),
       }];
     }),
     podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar"),
@@ -543,22 +635,48 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
 
 // ---------------------------------------------------------------- anexos
 
+const nomeDoArquivo = z
+  .string({ error: "Nome do arquivo inválido." })
+  .trim()
+  .min(1, "Nome do arquivo inválido.")
+  .max(L.nomeDoArquivoMaximo, "Nome do arquivo comprido demais.")
+  // eslint-disable-next-line no-control-regex
+  .refine((v) => !/[\u0000-\u001f\u007f/\\]/.test(v), "Nome do arquivo inválido.")
+  .refine(bemFormado, "Nome do arquivo com caractere quebrado. Mude o nome do arquivo e envie de novo.")
+  .nullable()
+  .optional();
+
 const esquemaAnexo = z
   .object({
     contaId: id("Conta"),
     arquivo: z.string({ error: "Envie o arquivo." }).min(1, "Envie o arquivo."),
-    nome: z
-      .string({ error: "Nome do arquivo inválido." })
-      .trim()
-      .min(1, "Nome do arquivo inválido.")
-      .max(L.nomeDoArquivoMaximo, "Nome do arquivo comprido demais.")
-      // eslint-disable-next-line no-control-regex
-      .refine((v) => !/[\u0000-\u001f\u007f/\\]/.test(v), "Nome do arquivo inválido.")
-      .refine(bemFormado, "Nome do arquivo com caractere quebrado. Mude o nome do arquivo e envie de novo.")
-      .nullable()
-      .optional(),
+    nome: nomeDoArquivo,
   })
   .strict();
+
+type ArquivoPronto = { tipo: "image/webp" | "application/pdf"; conteudo: Buffer; largura: number | null; altura: number | null; sha256: string; nome: string | null };
+
+/**
+ * O arquivo como vai ser guardado (anexo da conta e comprovante do pagamento): foto refeita em WebP; PDF como veio, conferido
+ * pelo começo ("%PDF-"), até 5 MB; outro arquivo, recusado. O nome termina com a extensão do que foi guardado.
+ */
+async function prepararArquivo(arquivo: string, nome: string | null | undefined): Promise<ArquivoPronto> {
+  const original = decodificar(arquivo);
+  let gravar: Omit<ArquivoPronto, "sha256" | "nome">;
+  if (ehPdf(original)) {
+    if (original.length > L.pdfBytesMaximo) throw new ErroDeRegra("dados_invalidos", "PDF grande demais: o máximo é 5 MB.");
+    gravar = { tipo: "application/pdf", conteudo: original, largura: null, altura: null };
+  } else if (formatoPelosBytes(original)) {
+    const foto = await refazerFoto(original, QUALIDADES, LIMITES_DA_FOTO);
+    gravar = { tipo: "image/webp", conteudo: foto.conteudo, largura: foto.largura, altura: foto.altura };
+  } else throw new ErroDeRegra("dados_invalidos", "Envie uma foto (JPEG, PNG ou WebP) ou um PDF.");
+  // O nome termina sempre com a extensão do que foi guardado (revisão do PR 727, L4): "nota.html" com PDF vira "nota.pdf";
+  // "boleto.jpg" refeito vira "boleto.webp". Quem baixa nunca recebe um nome que finge outro tipo.
+  const extensao = gravar.tipo === "application/pdf" ? ".pdf" : ".webp";
+  // O corte conta caracteres inteiros (revisão do PR 727, N1): cortar no meio de um emoji deixaria metade dele e daria erro.
+  const nomeGravado = nome ? `${[...(nome.replace(/\.[^.]*$/, "").trim() || "anexo")].slice(0, L.nomeDoArquivoMaximo - extensao.length).join("")}${extensao}` : null;
+  return { ...gravar, sha256: createHash("sha256").update(gravar.conteudo).digest("hex"), nome: nomeGravado };
+}
 
 function decodificar(base64: string): Buffer {
   const limpo = base64.replace(/\s+/g, "");
@@ -577,21 +695,8 @@ const ehPdf = (b: Uint8Array) => b.length >= 5 && b[0] === 0x25 && b[1] === 0x50
 export async function anexarNaContaAPagar(db: Banco, ator: Ator | null, dados: unknown): Promise<AnexoDaConta & { repetido: boolean }> {
   const quem = await daUnidade(db, ator, "financeiro.gerenciar", ALVO_DO_ANEXO);
   const d = validar(esquemaAnexo, dados);
-  const original = decodificar(d.arquivo);
-  let gravar: { tipo: "image/webp" | "application/pdf"; conteudo: Buffer; largura: number | null; altura: number | null };
-  if (ehPdf(original)) {
-    if (original.length > L.pdfBytesMaximo) throw new ErroDeRegra("dados_invalidos", "PDF grande demais: o máximo é 5 MB.");
-    gravar = { tipo: "application/pdf", conteudo: original, largura: null, altura: null };
-  } else if (formatoPelosBytes(original)) {
-    const foto = await refazerFoto(original, QUALIDADES, LIMITES_DA_FOTO);
-    gravar = { tipo: "image/webp", conteudo: foto.conteudo, largura: foto.largura, altura: foto.altura };
-  } else throw new ErroDeRegra("dados_invalidos", "Envie uma foto (JPEG, PNG ou WebP) ou um PDF.");
-  const sha256 = createHash("sha256").update(gravar.conteudo).digest("hex");
-  // O nome termina sempre com a extensão do que foi guardado (revisão do PR 727, L4): "nota.html" com PDF vira "nota.pdf";
-  // "boleto.jpg" refeito vira "boleto.webp". Quem baixa nunca recebe um nome que finge outro tipo.
-  const extensao = gravar.tipo === "application/pdf" ? ".pdf" : ".webp";
-  // O corte conta caracteres inteiros (revisão do PR 727, N1): cortar no meio de um emoji deixaria metade dele e daria erro.
-  const nomeGravado = d.nome ? `${[...(d.nome.replace(/\.[^.]*$/, "").trim() || "anexo")].slice(0, L.nomeDoArquivoMaximo - extensao.length).join("")}${extensao}` : null;
+  const gravar = await prepararArquivo(d.arquivo, d.nome);
+  const { sha256, nome: nomeGravado } = gravar;
   try {
     return await db.transaction().execute(async (trx) => {
       const conta = (await sql<{ id: number }>`SELECT id FROM fin_conta_pagar WHERE id = ${d.contaId} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
@@ -641,3 +746,164 @@ export async function arquivoDoAnexoDaConta(db: Banco, ator: Ator | null, texto:
   const padrao = a.tipo === "application/pdf" ? `anexo-${anexoId}.pdf` : `anexo-${anexoId}.webp`;
   return { conteudo: a.conteudo, tipo: a.tipo, nome: a.nome ?? padrao, sha256: a.sha256 };
 }
+
+// ---------------------------------------------------------------- pagar (baixa) e estornar
+
+const ALVO_DA_BAIXA = "fin_conta_pagar_baixa";
+const centavos = (oQue: string, min: number) =>
+  z
+    .number({ error: `${oQue} inválido.` })
+    .int(`${oQue} em centavos, sem vírgula.`)
+    .min(min, min > 0 ? `${oQue}: pelo menos R$ 0,01.` : `${oQue} inválido.`)
+    .max(L.valorMaximoCentavos, `${oQue} grande demais.`);
+
+const esquemaPagar = z
+  .object({
+    chave,
+    id: id("Conta"),
+    versao: z.number({ error: "Versão inválida." }).int("Versão inválida.").min(1, "Versão inválida.").max(1000, "Versão inválida."),
+    parcela: z.number({ error: "Parcela inválida." }).int("Parcela inválida.").min(1, "Parcela inválida.").max(L.parcelasMaximo, "Parcela inválida."),
+    contaFinanceiraId: id("Conta de onde saiu o dinheiro"),
+    dia: data("Dia do pagamento"),
+    valorCentavos: centavos("Valor pago da parcela", 1),
+    jurosCentavos: centavos("Juros", 0).optional(),
+    multaCentavos: centavos("Multa", 0).optional(),
+    descontoCentavos: centavos("Desconto", 0).optional(),
+    comprovante: z.object({ arquivo: z.string({ error: "Envie o arquivo." }).min(1, "Envie o arquivo."), nome: nomeDoArquivo }).strict().nullable().optional(),
+  })
+  .strict()
+  .refine((d) => (d.descontoCentavos ?? 0) <= d.valorCentavos, "O desconto não passa do valor pago da parcela.");
+
+const esquemaEstornar = z.object({ baixaId: z.number({ error: "Pagamento inválido." }).int("Pagamento inválido.").min(1, "Pagamento inválido.").max(Number.MAX_SAFE_INTEGER, "Pagamento inválido."), motivo }).strict();
+
+/**
+ * Registra o pagamento de uma parcela (a baixa; o pagamento em si é feito no aplicativo do banco). Só conta aprovada (a versão
+ * que vale; o banco confere com a conta travada, nunca pela lista). `versao` é a que a pessoa via. Pagamento parcial: o resto
+ * fica em aberto. A chave do envio: o mesmo envio de novo devolve a conta; a mesma chave com outros dados é recusada (409).
+ */
+export async function pagarContaAPagar(db: Banco, ator: Ator | null, dados: unknown): Promise<DetalheDaContaAPagar> {
+  const quem = await daUnidade(db, ator, "financeiro.gerenciar", ALVO_DA_BAIXA);
+  const d = validar(esquemaPagar, dados);
+  if (d.dia < "2020-01-01" || d.dia > (await hojeNaLoja(db, quem.unidadeId))) throw new ErroDeRegra("dados_invalidos", "O pagamento é de hoje ou de um dia que já passou.");
+  const comprovante = d.comprovante ? await prepararArquivo(d.comprovante.arquivo, d.comprovante.nome) : null;
+  const valores = { principal: d.valorCentavos, juros: d.jurosCentavos ?? 0, multa: d.multaCentavos ?? 0, desconto: d.descontoCentavos ?? 0 };
+  try {
+    await db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_conta_pagar_baixa_envio:${d.chave}`}))`.execute(trx);
+      const ja = (
+        await sql<{ conta_id: number; versao: number; parcela: number; conta_financeira_id: number; dia: string; principal: string; juros: string; multa: string; desconto: string; sha: string | null; unidade_id: number }>`
+          SELECT b.conta_id, b.versao, b.parcela, b.conta_financeira_id, to_char(b.dia, 'YYYY-MM-DD') AS dia, b.principal_centavos::text AS principal,
+            b.juros_centavos::text AS juros, b.multa_centavos::text AS multa, b.desconto_centavos::text AS desconto, k.sha256 AS sha, c.unidade_id
+          FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id LEFT JOIN fin_conta_pagar_baixa_comprovante k ON k.baixa_id = b.id
+          WHERE b.chave = ${d.chave}`.execute(trx)
+      ).rows[0];
+      if (ja) {
+        const igual =
+          ja.unidade_id === quem.unidadeId &&
+          ja.conta_id === d.id &&
+          ja.versao === d.versao &&
+          ja.parcela === d.parcela &&
+          ja.conta_financeira_id === d.contaFinanceiraId &&
+          ja.dia === d.dia &&
+          Number(ja.principal) === valores.principal &&
+          Number(ja.juros) === valores.juros &&
+          Number(ja.multa) === valores.multa &&
+          Number(ja.desconto) === valores.desconto &&
+          ja.sha === (comprovante?.sha256 ?? null);
+        if (!igual) throw new ErroDeRegra("conflito", "Este pagamento já foi gravado com outros dados. Abra a conta de novo.");
+        return;
+      }
+      const conta = (await sql<{ id: number }>`SELECT id FROM fin_conta_pagar WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
+      if (!conta) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
+      const atual = (await versoes(trx, [d.id]))[0];
+      if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
+      if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você olhava. Abra de novo antes de pagar.");
+      // A aprovação é conferida aqui, com a conta travada (e de novo no banco); nunca pela lista (revisão do PR 736, L1).
+      if (!(await sql`SELECT 1 FROM fin_conta_pagar_aprovacao WHERE conta_id = ${d.id} AND versao = ${d.versao}`.execute(trx)).rows.length)
+        throw new ErroDeRegra("dados_invalidos", "A conta ainda não foi aprovada: só conta aprovada é paga.");
+      const b = (
+        await sql<{ id: string }>`
+          INSERT INTO fin_conta_pagar_baixa (conta_id, versao, parcela, conta_financeira_id, dia, principal_centavos, juros_centavos, multa_centavos, desconto_centavos, chave, por)
+          VALUES (${d.id}, ${d.versao}, ${d.parcela}, ${d.contaFinanceiraId}, ${d.dia}::date, ${valores.principal}, ${valores.juros}, ${valores.multa}, ${valores.desconto}, ${d.chave}, ${quem.usuarioId})
+          RETURNING id`.execute(trx)
+      ).rows[0]!;
+      if (comprovante)
+        await sql`INSERT INTO fin_conta_pagar_baixa_comprovante (baixa_id, tipo, conteudo, largura, altura, sha256, nome)
+          VALUES (${b.id}, ${comprovante.tipo}, ${comprovante.conteudo}, ${comprovante.largura}, ${comprovante.altura}, ${comprovante.sha256}, ${comprovante.nome})`.execute(trx);
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "financeiro.gerenciar",
+        resultado: "permitido",
+        alvoTipo: ALVO_DA_BAIXA,
+        alvoId: b.id,
+        detalhes: {
+          operacao: "pagar_conta_a_pagar",
+          contaId: d.id,
+          versao: d.versao,
+          parcela: d.parcela,
+          contaFinanceiraId: d.contaFinanceiraId,
+          dia: d.dia,
+          principalCentavos: valores.principal,
+          jurosCentavos: valores.juros,
+          multaCentavos: valores.multa,
+          descontoCentavos: valores.desconto,
+          totalCentavos: valores.principal + valores.juros + valores.multa - valores.desconto,
+          comprovante: comprovante ? comprovante.tipo : null,
+        },
+        ip: quem.ip,
+      });
+    });
+  } catch (e) {
+    traduzir(e);
+  }
+  return montarDetalhe(db, quem.unidadeId, d.id, quem);
+}
+
+/**
+ * Estorna um pagamento (um registro contrário, com motivo; a parcela volta a ficar em aberto). Quem registrou o pagamento pode
+ * estorná-lo (D23, hipótese). Já estornado: devolve a conta como está.
+ */
+export async function estornarPagamentoDaConta(db: Banco, ator: Ator | null, dados: unknown): Promise<DetalheDaContaAPagar> {
+  const quem = await daUnidade(db, ator, "financeiro.gerenciar", ALVO_DA_BAIXA);
+  const d = validar(esquemaEstornar, dados);
+  const baixa = (
+    await sql<{ conta_id: number }>`SELECT b.conta_id FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id WHERE b.id = ${d.baixaId} AND c.unidade_id = ${quem.unidadeId}`.execute(db)
+  ).rows[0];
+  if (!baixa) throw new ErroDeRegra("nao_encontrado", "Pagamento não encontrado.");
+  try {
+    await db.transaction().execute(async (trx) => {
+      await sql`SELECT id FROM fin_conta_pagar WHERE id = ${baixa.conta_id} FOR UPDATE`.execute(trx);
+      const r = await sql`INSERT INTO fin_conta_pagar_baixa_estorno (baixa_id, motivo, por) VALUES (${d.baixaId}, ${d.motivo}, ${quem.usuarioId}) ON CONFLICT (baixa_id) DO NOTHING`.execute(trx);
+      if (!r.numAffectedRows) return;
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "financeiro.gerenciar",
+        resultado: "permitido",
+        alvoTipo: ALVO_DA_BAIXA,
+        alvoId: d.baixaId,
+        detalhes: { operacao: "estornar_pagamento_da_conta", contaId: baixa.conta_id, motivo: d.motivo },
+        ip: quem.ip,
+      });
+    });
+  } catch (e) {
+    traduzir(e);
+  }
+  return montarDetalhe(db, quem.unidadeId, baixa.conta_id, quem);
+}
+
+/** O comprovante de um pagamento, para quem vê o financeiro da loja dele. */
+export async function arquivoDoComprovanteDaBaixa(db: Banco, ator: Ator | null, texto: string | null): Promise<{ conteudo: Buffer; tipo: string; nome: string; sha256: string }> {
+  const quem = await daUnidade(db, ator, "financeiro.ver", ALVO_DA_BAIXA);
+  const baixaId = typeof texto === "string" && /^[1-9][0-9]{0,15}$/.test(texto) && Number(texto) <= Number.MAX_SAFE_INTEGER ? Number(texto) : 0;
+  const k = baixaId
+    ? (
+        await sql<{ conteudo: Buffer; tipo: string; nome: string | null; sha256: string }>`
+          SELECT k.conteudo, k.tipo, k.nome, k.sha256 FROM fin_conta_pagar_baixa_comprovante k
+          JOIN fin_conta_pagar_baixa b ON b.id = k.baixa_id JOIN fin_conta_pagar c ON c.id = b.conta_id
+          WHERE k.baixa_id = ${baixaId} AND c.unidade_id = ${quem.unidadeId}`.execute(db)
+      ).rows[0]
+    : undefined;
+  if (!k) throw new ErroDeRegra("nao_encontrado", "Comprovante não encontrado.");
+  return { conteudo: k.conteudo, tipo: k.tipo, nome: k.nome ?? `comprovante-${baixaId}${k.tipo === "application/pdf" ? ".pdf" : ".webp"}`, sha256: k.sha256 };
+}
+

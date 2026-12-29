@@ -5,6 +5,9 @@
  */
 import {
   anexarNaContaAPagar,
+  arquivoDoComprovanteDaBaixa,
+  estornarPagamentoDaConta,
+  pagarContaAPagar,
   aprovarContaAPagar,
   arquivoDoAnexoDaConta,
   cancelarContaAPagar,
@@ -45,9 +48,8 @@ export const anexarNaContaAPagarRota = seguro(async (req) => {
   const corpo = await corpoJsonLimitado(req, LIMITE_DA_FOTO, "Arquivo grande demais: foto até 8 MB, PDF até 5 MB.");
   return json(await anexarNaContaAPagar(db, a, corpo), 201);
 });
-/** O anexo, só para baixar (nunca aberto dentro da gestão): sem o navegador adivinhar o tipo nem executar nada. */
-export const baixarAnexoDaContaAPagar = seguro(async (req) => {
-  const f = await arquivoDoAnexoDaConta(obterBanco(), await ator(req), new URL(req.url).searchParams.get("id"));
+/** Um arquivo da conta (anexo ou comprovante), só para baixar (nunca aberto dentro da gestão): sem o navegador adivinhar o tipo nem executar nada. */
+function respostaDeArquivo(f: { conteudo: Buffer; tipo: string; nome: string }): Response {
   const nome = f.nome.replace(/[^0-9A-Za-z._ -]/g, "_");
   return new Response(new Uint8Array(f.conteudo), {
     status: 200,
@@ -60,4 +62,16 @@ export const baixarAnexoDaContaAPagar = seguro(async (req) => {
       "content-disposition": `attachment; filename="${nome}"; filename*=UTF-8''${encodeURIComponent(f.nome)}`,
     },
   });
+}
+export const baixarAnexoDaContaAPagar = seguro(async (req) => respostaDeArquivo(await arquivoDoAnexoDaConta(obterBanco(), await ator(req), new URL(req.url).searchParams.get("id"))));
+/** Pagar (E30 PR 4): o comprovante vem em base64; a permissão é conferida ANTES de ler o corpo; o domínio confere de novo. */
+export const pagarUmaContaAPagar = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await exigir(db, a, "financeiro.gerenciar", { tipo: "fin_conta_pagar_baixa" });
+  const corpo = await corpoJsonLimitado(req, LIMITE_DA_FOTO, "Arquivo grande demais: foto até 8 MB, PDF até 5 MB.");
+  return json(await pagarContaAPagar(db, a, corpo), 201);
+});
+export const estornarPagamentoDeUmaConta = seguro(async (req) => json(await estornarPagamentoDaConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const baixarComprovanteDoPagamento = seguro(async (req) => respostaDeArquivo(await arquivoDoComprovanteDaBaixa(obterBanco(), await ator(req), new URL(req.url).searchParams.get("id"))));
 });

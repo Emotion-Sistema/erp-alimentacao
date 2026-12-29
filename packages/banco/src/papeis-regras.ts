@@ -267,6 +267,14 @@ export const PERMISSOES_DAS_TABELAS = `
         REVOKE INSERT ON fin_conta_pagar_aprovacao FROM erp_app;
         GRANT INSERT (conta_id, versao, por) ON fin_conta_pagar_aprovacao TO erp_app;
       END IF;
+      -- Pagar (migração 0202, E30 PR 4): a gestão grava por coluna (sem o número nem a hora); o worker só lê.
+      IF to_regclass('public.fin_conta_pagar_baixa') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta_pagar_baixa, fin_conta_pagar_baixa_comprovante, fin_conta_pagar_baixa_estorno FROM erp_worker;
+        REVOKE INSERT ON fin_conta_pagar_baixa, fin_conta_pagar_baixa_comprovante, fin_conta_pagar_baixa_estorno FROM erp_app;
+        GRANT INSERT (conta_id, versao, parcela, conta_financeira_id, dia, principal_centavos, juros_centavos, multa_centavos, desconto_centavos, chave, por) ON fin_conta_pagar_baixa TO erp_app;
+        GRANT INSERT (baixa_id, tipo, conteudo, largura, altura, sha256, nome) ON fin_conta_pagar_baixa_comprovante TO erp_app;
+        GRANT INSERT (baixa_id, motivo, por) ON fin_conta_pagar_baixa_estorno TO erp_app;
+      END IF;
     END $fin0185$;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois

@@ -240,3 +240,42 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - `packages/banco/testes/migracao-0200.teste.ts`: ida e volta sem dados (com o índice); a lista do banco igual à do
   aplicativo; as regras por SQL direto como `erp_app`; o worker só lê; a volta recusada com aprovação.
 
+
+## Adendo do PR 4 (29/12/2026): contas a pagar, pagar (baixa)
+### Decisão
+- O pagamento continua no aplicativo do banco; aqui ele é **registrado** (a baixa). Migração **0202**: `fin_conta_pagar_baixa`
+  (a parcela da versão paga, a conta de onde saiu o dinheiro, o dia, o valor da parcela coberto e, à parte, juros, multa e
+  desconto, H20; a chave do envio; autor e hora), `fin_conta_pagar_baixa_comprovante` (foto refeita em WebP ou PDF, um por
+  baixa, só junto dela) e `fin_conta_pagar_baixa_estorno` (uma vez por baixa, com motivo). Tudo só por inserção.
+- **Só conta aprovada é paga**: o domínio e o gatilho conferem a aprovação da versão que vale, com a conta travada, nunca pela
+  lista (revisão do PR 736, L1). Pagamento parcial: o que falta fica em aberto; nunca passa do que falta da parcela (também
+  com dois pagamentos ao mesmo tempo). O total pago = coberto + juros + multa − desconto. Juros, multa e desconto entram nas
+  categorias fixas Juros, Multas e Descontos obtidos (grupo Financeiras) quando o resultado do mês as ler (PR 18).
+- **Situação** da conta: "a aprovar", "aprovada", "paga em parte", "paga" ou "cancelada" (pelo que está pago em cada parcela
+  da versão mostrada, sem os estornados). O detalhe mostra os pagamentos, o que está pago e o que falta de cada parcela.
+- **Estorno**: com motivo, uma vez; a parcela volta a ficar em aberto.
+- Rotas `POST /api/financeiro/contas-a-pagar/pagar`, `POST .../estornar-pagamento` e `GET .../comprovante`; `financeiro.gerenciar`
+  para pagar e estornar, `financeiro.ver` para baixar o comprovante. Auditoria no alvo `fin_conta_pagar_baixa` (regra `fin_`).
+- Leve do PR 736: a frase da recusa da aprovação passa a ser "Só os sócios e o programador aprovam contas a pagar." (0202
+  recria a função da 0200; a volta devolve a antiga).
+
+### Hipóteses deste PR (aprovadas como hipótese pelo coordenador; aguardam o "ok" do responsável)
+- **D19 (H4).** Registra o pagamento quem tem `financeiro.gerenciar`, sempre depois da aprovação; quem lançou a conta pode
+  registrar, desde que outra pessoa tenha aprovado.
+- **D20.** Conta com pagamento em vigor não muda nem é cancelada: estorne o pagamento antes (o banco confere).
+- **D21.** O dia do pagamento é hoje ou um dia que já passou (no dia da loja; o banco confere).
+- **D22.** O desconto não passa do valor coberto da parcela.
+- **D23 (pergunta ao responsável).** Quem registrou o pagamento pode estorná-lo, sempre com motivo e autor. Se ele preferir o
+  estorno só com os sócios, entra a regra na rota e no gatilho do estorno (`fin_conta_pagar_baixa_estorno_regra`).
+- **D24.** O comprovante é opcional e não se troca depois (o banco recusa comprovante fora da transação da baixa): para trocar,
+  estorne e pague de novo.
+- **D25 (pergunta ao responsável, R9).** Pago no cartão de crédito da empresa, a conta fica "paga" no dia; a fatura do cartão
+  vira uma conta a pagar própria. De onde o dinheiro pode sair está numa lista só, `fin_conta_pagar_pode_sair_de` (banco,
+  cofre e cartão de crédito): tirar o cartão é tirá-lo de lá.
+
+### Evidência
+- `packages/dominio/testes/financeiro-contas-a-pagar-pagar.teste.ts`: permissões; só aprovada; parcial, quitação, o que falta,
+  juros, multa e desconto; recusas (desconto, centavos, dia futuro, conta desativada ou de outra loja); cartão da empresa (D25);
+  a chave do envio; dois pagamentos ao mesmo tempo (só um entra); D20 e o estorno (D23); cancelada; comprovante; auditoria.
+- `packages/banco/testes/migracao-0202.teste.ts`: ida e volta (com a frase da aprovação); as regras por SQL direto como
+  `erp_app`; dois pagamentos ao mesmo tempo pelo gatilho; o worker só lê; a volta recusada com pagamento.

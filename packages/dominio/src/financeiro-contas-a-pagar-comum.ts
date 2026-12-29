@@ -3,10 +3,21 @@
  */
 
 /**
- * A aprovar, aprovada (a versão que vale foi aprovada; mudou depois, volta a "a aprovar") ou cancelada. O pagamento (PR 4)
- * acrescenta as outras.
+ * A aprovar, aprovada (a versão que vale foi aprovada; mudou depois, volta a "a aprovar"), paga em parte (há pagamento em vigor
+ * e falta pagar), paga (todas as parcelas pagas) ou cancelada.
  */
-export type SituacaoDaContaAPagar = "a_aprovar" | "aprovada" | "cancelada";
+export type SituacaoDaContaAPagar = "a_aprovar" | "aprovada" | "paga_em_parte" | "paga" | "cancelada";
+
+/**
+ * A situação da conta pelo que está pago em cada parcela da versão MOSTRADA (só os pagamentos em vigor, sem os estornados).
+ * Pagamento só existe em versão aprovada (o banco confere): com pagamento, a conta está paga ou paga em parte.
+ */
+export function situacaoDaContaAPagar(c: { cancelada: boolean; aprovada: boolean; parcelas: readonly { valorCentavos: number; pagoCentavos: number }[] }): SituacaoDaContaAPagar {
+  if (c.cancelada) return "cancelada";
+  if (c.parcelas.length > 0 && c.parcelas.every((p) => p.pagoCentavos >= p.valorCentavos)) return "paga";
+  if (c.parcelas.some((p) => p.pagoCentavos > 0)) return "paga_em_parte";
+  return c.aprovada ? "aprovada" : "a_aprovar";
+}
 
 export const LIMITES_DA_CONTA_A_PAGAR = {
   parcelasMaximo: 60,
@@ -29,6 +40,28 @@ export type ParcelaDaConta = {
   vencimento: string;
   valorCentavos: number;
   linhaDigitavel: string | null;
+};
+
+/** O que está pago e o que falta de cada parcela da versão que vale (só os pagamentos em vigor). */
+export type PagoDaParcela = { numero: number; valorCentavos: number; pagoCentavos: number; faltaCentavos: number };
+
+/** Um pagamento registrado (a baixa), com o estorno se houver. Total = coberto + juros + multa − desconto. */
+export type BaixaDaConta = {
+  id: number;
+  versao: number;
+  parcela: number;
+  contaFinanceiraId: number;
+  contaFinanceira: string;
+  dia: string;
+  principalCentavos: number;
+  jurosCentavos: number;
+  multaCentavos: number;
+  descontoCentavos: number;
+  totalCentavos: number;
+  comprovante: { tipo: "image/webp" | "application/pdf"; nome: string } | null;
+  por: string;
+  em: string;
+  estorno: { motivo: string; por: string; em: string } | null;
 };
 
 export type VersaoDaContaAPagar = {
@@ -63,6 +96,8 @@ export type ContaAPagarNaLista = {
   /** O vencimento da primeira parcela. */
   primeiroVencimento: string;
   anexos: number;
+  /** Quanto já está pago (pagamentos em vigor, só o que cobre as parcelas). */
+  pagoCentavos: number;
 };
 
 export type DetalheDaContaAPagar = {
@@ -83,4 +118,10 @@ export type DetalheDaContaAPagar = {
   aprovacoes: { versao: number; por: string; em: string }[];
   /** Quem está vendo pode aprovar agora (tem a ação, a conta está a aprovar e não foi a pessoa que a lançou ou mudou). */
   podeAprovar: boolean;
+  /** Os pagamentos registrados (com os estornados), do mais novo para o mais antigo (nada se apaga). */
+  baixas: BaixaDaConta[];
+  /** O que está pago e o que falta de cada parcela da versão que vale. */
+  pagoPorParcela: PagoDaParcela[];
+  /** Quem está vendo pode registrar um pagamento agora (tem a ação, a conta está aprovada e falta pagar). */
+  podePagar: boolean;
 };
