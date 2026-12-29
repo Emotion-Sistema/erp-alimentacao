@@ -34,8 +34,9 @@ Gravações (todas pedem `clube.gerenciar`; erro volta como `{ mensagem }` e apa
 - `POST /api/clube/campanhas/cancelar`: `{ id, motivo }`.
 
 A prévia do desconto usa como "agora" a hora da loja que o `GET /api/clube` manda (`agoraNaLoja`, relógio do
-servidor no fuso da unidade, o mesmo do valor cobrado) mais o tempo passado no contador do navegador; nunca o
-relógio do aparelho. Usa o que está na tela (mesmo antes de salvar); com o Clube desligado, mostra quanto daria
+servidor no fuso da unidade, o mesmo do valor cobrado) mais o tempo passado desde a resposta. O tempo passado é a
+diferença do relógio do aparelho (`Date.now()`, que continua contando com a tela apagada; o `performance.now()` para
+quando o celular dorme); o dia e a hora do aparelho nunca entram. Ao voltar para a tela, a prévia renova na hora. Usa o que está na tela (mesmo antes de salvar); com o Clube desligado, mostra quanto daria
 quando for ligado.
 Teste de tela: `apps/gestao/testes-tela/clube.spec.ts` (e a ajuda nos campos em `ajuda-nos-campos.spec.ts`).
 

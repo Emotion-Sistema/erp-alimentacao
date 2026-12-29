@@ -9,7 +9,8 @@
  * quando a tela tem uma área só ou, com itens marcados, o "Começar a contar"; na tela de contar, o "Fechar e acertar o
  * estoque". Carregando e erro da lista com "Tentar de novo". As chamadas e os corpos são os mesmos de antes.
  * Abrir contagem de itens ou inventário leva uma chave (0179): o toque duplo e o reenvio abrem uma contagem só no
- * servidor; a chave troca depois de cada abertura (a rápida do dia já é uma por área e dia).
+ * servidor; a chave troca depois de cada abertura e de cada recusa do servidor (4xx); sem resposta, fica (a rápida do dia
+ * já é uma por área e dia).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, Selo, varianteDaArea } from "@erp/interface";
@@ -66,8 +67,11 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
     setErro("");
     const r = await chamar<ContagemVista>(url, "POST", comChave ? { ...corpo, chave } : corpo);
     setOcupado(false);
+    // Chave nova quando o servidor respondeu: abriu (2xx) ou recusou (4xx; a recusa não grava nada, e o próximo toque,
+    // já corrigido, não pode ficar preso na chave da tentativa recusada). Sem resposta (sem conexão, 5xx) a chave fica:
+    // o reenvio é a mesma abertura (como no caixa, `servidorRespondeu`; revisão do PR 693).
+    if (comChave && (r.ok || (r.status >= 400 && r.status < 500))) setChave(novaChave());
     if (!r.ok || !r.dados) return setErro(r.mensagem);
-    if (comChave) setChave(novaChave());
     mostrar(r.dados);
     void recarregar();
   }

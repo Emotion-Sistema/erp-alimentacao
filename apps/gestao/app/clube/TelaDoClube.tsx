@@ -39,8 +39,9 @@ export function TelaDoClube({ podeGerenciar, usuarioId }: { podeGerenciar: boole
     const r = await chamar<PainelDoClube>("/api/clube");
     if (!vivo()) return;
     if (r.ok && r.dados) {
-      // A hora de chegada pelo contador do navegador (não pelo relógio do aparelho): a prévia do desconto conta dali.
-      setPainel({ ...r.dados, recebidoEm: performance.now() });
+      // Quando a resposta chegou (relógio do aparelho, só para a diferença): a prévia do desconto conta o tempo dali, a
+      // partir da hora da loja que o servidor mandou.
+      setPainel({ ...r.dados, recebidoEm: Date.now() });
       setErro("");
     } else setErro(r.mensagem);
   }, []);

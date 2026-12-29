@@ -370,6 +370,13 @@ A mesma espera máxima do PR 3 (por trava de linha, ERP_ESPERA_ESTOQUE_MS, padr�
 - Evidência: `estoque-contagem.teste.ts` ("chave ao abrir a contagem (0179)": toque duplo, outro conteúdo, quem não é da
   área, duas chamadas presas na mesma trava e cinco ao mesmo tempo abrem uma só). Sabotagens: sem a trava, as duas
   chamadas não esperam; sem devolver a já aberta, o índice único recusa a segunda (23505).
+- Revisão do PR 693 (29/12/2026): a trava da chave usa o prefixo `estoque_contagem_chave:` (padrão `<assunto>_chave:`
+  do projeto, como `pedido_chave:` e `funcionario_desconto_chave:`). O `estoque_contagem:<id>` é só da contagem aberta
+  (contar e fechar): com o mesmo prefixo, uma chave só de algarismos ("12345678") esperaria quem conta a contagem de
+  mesmo número. Sem migração (a trava é só no código). Na tela, a chave troca também quando o servidor recusa (4xx): o
+  novo toque, já corrigido, não fica preso na chave da tentativa recusada; sem resposta (sem conexão, 5xx) a chave fica,
+  para o reenvio ser a mesma abertura. Evidência: `estoque-contagem.teste.ts` ("a trava da chave não é a da contagem
+  aberta") e `apps/gestao/testes-tela/estoque-contagem-chave-e-lancado.spec.ts`.
 
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com

@@ -14,7 +14,7 @@ import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { Campo, CampoDoGrupo, Grupo, Marcador, OpcaoDoGrupo } from "../Campo";
 import { arrumarHora } from "../cadastros/horarios/contas";
-import { corpoDoDesconto, formDoDesconto, fraseDaPrevia, momentoNaLoja, problemaDoDia, type FormDoDesconto } from "./contas";
+import { corpoDoDesconto, formDoDesconto, fraseDaPrevia, momentoNaLoja, passadosDesde, problemaDoDia, type FormDoDesconto } from "./contas";
 import type { PropsDaAba } from "./TelaDoClube";
 import { TC } from "./textos";
 
@@ -24,8 +24,10 @@ export function AbaDesconto({ painel, podeGerenciar, avisar, recarregar }: Props
   const [exemplo, setExemplo] = useState("50,00");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
-  // Quanto tempo passou desde que o painel chegou (com a hora da loja, do servidor), no contador do navegador.
-  const passadosAgora = () => (painel.recebidoEm === undefined ? 0 : Math.max(0, performance.now() - painel.recebidoEm));
+  // Quanto tempo passou desde que o painel chegou (com a hora da loja, do servidor): a diferença do relógio do aparelho,
+  // que continua contando com a tela apagada (o `performance.now()` para quando o celular dorme). Só a diferença:
+  // o dia e a hora do aparelho nunca entram.
+  const passadosAgora = () => passadosDesde(painel.recebidoEm);
   const [passadosMs, setPassadosMs] = useState(passadosAgora);
   // "Começa a valer em" (decisão 0072, parte 2): vazio = agora; o valor do datetime-local, na hora da loja.
   const [quando, setQuando] = useState("");
@@ -37,9 +39,18 @@ export function AbaDesconto({ painel, podeGerenciar, avisar, recarregar }: Props
   // A prévia é "agora" na loja: a hora do servidor (painel.agoraNaLoja) mais o tempo passado; renova a cada 15 s (nunca
   // pelo relógio do aparelho, que pode estar errado; o valor cobrado usa a hora do servidor).
   useEffect(() => {
-    setPassadosMs(passadosAgora());
-    const t = window.setInterval(() => setPassadosMs(passadosAgora()), 15_000);
-    return () => window.clearInterval(t);
+    const renovar = () => setPassadosMs(passadosAgora());
+    renovar();
+    const t = window.setInterval(renovar, 15_000);
+    // Ao voltar para a tela (celular acordou, aba de volta), renova na hora, sem esperar a próxima volta de 15 s.
+    const aoVoltar = () => {
+      if (document.visibilityState === "visible") renovar();
+    };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", aoVoltar);
+    };
   }, [painel.recebidoEm]);
 
   const mudarDia = (dia: number, parte: Partial<FormDoDesconto["dias"][number]>) =>

@@ -473,13 +473,16 @@ export type PainelDoClube = {
 
 export type MomentoDaLoja = { dia: number; hora: string; segundo: number };
 
-/** Agora na unidade de quem pede (ou na primeira, se a sessão não tem unidade), pelo relógio do servidor. */
+/**
+ * Agora na unidade de quem pede (ou na primeira, se a sessão não tem unidade), pelo relógio do servidor. Sessão sem
+ * unidade vai como nulo de verdade (`IS NOT DISTINCT FROM ...::int`, como o resto do arquivo), nunca um id de mentira.
+ */
 async function momentoDaLoja(db: Banco, unidadeId: number | null): Promise<MomentoDaLoja | null> {
   const m = (
     await sql<MomentoDaLoja>`
       SELECT extract(isodow FROM now() AT TIME ZONE u.fuso_horario)::int AS dia, to_char(now() AT TIME ZONE u.fuso_horario, 'HH24:MI') AS hora,
         floor(extract(second FROM now() AT TIME ZONE u.fuso_horario))::int AS segundo
-      FROM unidade u ORDER BY (u.id = ${unidadeId ?? 0}) DESC, u.id LIMIT 1`.execute(db)
+      FROM unidade u ORDER BY (u.id IS NOT DISTINCT FROM ${unidadeId ?? null}::int) DESC, u.id LIMIT 1`.execute(db)
   ).rows[0];
   return m ?? null;
 }
