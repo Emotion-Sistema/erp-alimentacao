@@ -106,8 +106,10 @@ describe("B1 e L2: o texto livre do motivo e quem autorizou", () => {
       itens.push(r.itemId);
     }
     await enviarRodada(db, atendente, { pedidoId, rodadaId });
-    // Texto livre que cita uma pessoa e um valor.
-    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itens[1]!, materialServe: false, motivoTipo: "outro", motivo: "Cliente Joana Fictícia pediu, devolver R$ 10,00", chave: ch() });
+    // Texto livre que cita uma pessoa e um valor. Sem o símbolo "R$" aqui: o cancelamento vai para a auditoria com o motivo, e
+    // a guarda da auditoria (guarda-auditoria.ts) não deixa o gerente ver "R$" num registro de pedido_item. O "R$" do B1 vem
+    // do motivo que o desconto de funcionário grava (abaixo), que não vai para a auditoria com o texto.
+    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itens[1]!, materialServe: false, motivoTipo: "outro", motivo: "Cliente Joana Fictícia pediu, devolver 10 reais", chave: ch() });
     // Um desconto comum (autorizado pelo supervisor) e, depois, o de funcionário, maior: o motivo dele cita o nome da Ana e o
     // valor do anterior em R$.
     await aplicarDesconto(db, caixa, { pedidoId, tipo: "porcento", porcento: 5, motivo: "Casa", autorizacao: sup, chave: ch() });
@@ -131,7 +133,7 @@ describe("B1 e L2: o texto livre do motivo e quem autorizou", () => {
       ["Outro motivo", null, null],
     ]);
     const tudo = JSON.stringify([p, d, c]);
-    for (const proibido of [NOME_DA_ANA, NOME_DO_SUP, "Joana", "devolver R$", "maior que o desconto anterior"]) expect(tudo, proibido).not.toContain(proibido);
+    for (const proibido of [NOME_DA_ANA, NOME_DO_SUP, "Joana", "10 reais", "R$", "maior que o desconto anterior"]) expect(tudo, proibido).not.toContain(proibido);
   });
 
   it("gerente (equipe): o texto e quem autorizou; o desconto de funcionário fica sem autorização de outra pessoa", async () => {
@@ -142,7 +144,7 @@ describe("B1 e L2: o texto livre do motivo e quem autorizou", () => {
       expect.objectContaining({ tipoDoDesconto: "Desconto em %", motivo: "Casa", pessoa: NOME_DO_SUP }),
       expect.objectContaining({ tipoDoDesconto: "Desconto de funcionário", motivo: expect.stringContaining(NOME_DA_ANA), pessoa: "Sem autorização de outra pessoa" }),
     ]);
-    expect(doPedido(c.linhas, pedidoId)).toEqual([expect.objectContaining({ motivo: "Outro motivo", texto: "Cliente Joana Fictícia pediu, devolver R$ 10,00" })]);
+    expect(doPedido(c.linhas, pedidoId)).toEqual([expect.objectContaining({ motivo: "Outro motivo", texto: "Cliente Joana Fictícia pediu, devolver 10 reais" })]);
     // A Ana (a beneficiada) nunca aparece como quem autorizou.
     expect(p.descontos!.porPessoa!.some((g) => g.nome === NOME_DA_ANA)).toBe(false);
     expect(p.descontos!.porPessoa!.find((g) => g.nome === "Sem autorização de outra pessoa")).toMatchObject({ pessoaId: null });
