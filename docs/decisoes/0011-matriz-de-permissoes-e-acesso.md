@@ -57,6 +57,11 @@
   para pagar na entrega continua só com **`pagamento.marcar_pago`** (caixa e programador), na prestação de contas; a falta de
   dinheiro do motoboy é registrada por quem organiza os motoboys (`motoboys.organizar`). Quem entregou nunca marca Pago nem
   registra a falta do pedido que entregou (domínio e banco).
+- Atualizada em 29/12/2026 (decisão 0082, pacote contábil; H4 do plano da E31 ajustada pela resposta do responsável de
+  29/12/2026: **"quem gera e manda o pacote é o ADMINISTRADOR"**; o contador recebe por fora, sem login): duas ações novas,
+  **`contabil.gerar`** (gerar o pacote do mês, marcar "Enviado" e "Recebido") e **`contabil.anexar`** (anexar ao mês a guia e
+  o protocolo que o contador manda por fora). As duas: administrador, sócios, financeiro e programador; ficam em
+  `ACOES_FINANCEIRAS` (nem o gerente não sócio, nem o caixa, nem o supervisor). O contador continua só vendo (`contabil.ver`).
 - Atualizada em 26/12/2026 (decisão 0077, a porta da TV de retirada; **HIPÓTESE H1 da 0077**, a confirmar pelo
   responsável): ação nova **`tvs.gerenciar`** (cadastrar a TV, gerar o código de pareamento, ver e revogar; por enquanto só
   pela API `/api/tvs`). Fica no TUDO (sócios, administrador e, como toda ação, o programador); o gerente (não sócio) não tem,
@@ -156,7 +161,9 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Financeiro e faturamento | ✓ | | ✓ | | | | | | | |
 | Convênios de almoço das empresas: cadastrar e mudar as regras e a lista de pessoas (E21 parte 4, decisão 0047; `convenios.gerenciar`; hipótese) | ✓ | | | | | | | | | |
 | Faturas dos convênios: ver (`financeiro.ver`); fechar o mês e registrar o pagamento da empresa (`financeiro.gerenciar`) (decisão 0047) | ✓ | | ✓ | | | | | | | |
-| Pacote contábil | ✓ | | ✓ | | | | | | | ✓ |
+| Pacote contábil: ver e baixar (`contabil.ver`) | ✓ | | ✓ | | | | | | | ✓ |
+| Pacote contábil: gerar o pacote do mês, marcar "Enviado" e "Recebido" (decisão 0082; `contabil.gerar`; quem gera e manda é o administrador, resposta do responsável de 29/12/2026) | ✓ | | ✓ | | | | | | | |
+| Pacote contábil: anexar ao mês a guia e o protocolo que o contador manda por fora (decisão 0082; `contabil.anexar`) | ✓ | | ✓ | | | | | | | |
 | Notas fiscais: ver a lista inteira, a situação, o motivo da rejeição, a venda e o histórico (E20 parte 1, decisão 0048; `fiscal.ver`; o caixa vê também a situação na conta do pedido) | ✓ | ✓ | ✓ | | | | | | | ✓ |
 | Notas fiscais: reenviar a nota rejeitada e "Emitir de novo" (decisão 0048, H2 respondida pelo responsável em 18/12/2026; `fiscal.emitir`). Sem `fiscal.ver` (supervisor e caixa): só as notas de hoje da loja (fuso da unidade), sem valores (sem total, sem a venda, sem as conversas com o emissor e com os valores do motivo escondidos); "Emitir de novo" só da nota descartada pelo sistema (a cancelada ou descartada pela gerência pede `fiscal.cancelar`, hipótese 12 revista e aprovada pelo responsável em 18/12/2026) | ✓ | ✓ | | ✓ | | ✓ | | | | |
 | Notas fiscais: pedir o cancelamento dentro do prazo e descartar a nota nunca autorizada; emitir de novo a nota que a gerência cancelou ou descartou; recebe os alertas do fiscal (decisão 0048, H2 e H3 de 18/12/2026, hipótese 12 aprovada em 18/12/2026; `fiscal.cancelar`) | ✓ | ✓ | | | | | | | | |
