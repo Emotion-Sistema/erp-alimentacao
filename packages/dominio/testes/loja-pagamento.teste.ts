@@ -8,7 +8,7 @@
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { criarBanco, sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   calcularConta,
@@ -45,6 +45,7 @@ import {
   pedidosNaFaixa,
   estornarPagamento,
   lancarItem as lancarItemNoPedido,
+  nomeDoMotivoDaDevolucao,
   mudarItem,
   PEDIDO_DA_LOJA_ONLINE,
   receberPagamento,
@@ -873,7 +874,7 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
   const pagaInvalida = (txid: string): SituacaoNoProvedor => ({ situacao: "paga", pagamento: { idPagamento: `RUIM${randomBytes(6).toString("hex")}`, txid, valorCentavos: 0, pagoEm: new Date() } });
   const TODA = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: TODA_A_FILA } };
   const erros = async (pagamentoId: number) =>
-    (await sql<{ tentativas: number; desistiu: boolean }>`SELECT tentativas, desistiu_em IS NOT NULL AS desistiu FROM loja_pagamento_erro WHERE loja_pagamento_id = ${pagamentoId}`.execute(db)).rows[0] ?? null;
+    (await sql<{ seguidos: number; total: number; desistiu: boolean }>`SELECT seguidos, total, desistiu_em IS NOT NULL AS desistiu FROM loja_pagamento_erro WHERE loja_pagamento_id = ${pagamentoId}`.execute(db)).rows[0] ?? null;
   const alertas = async (pagamentoId: number, tipo = "loja_online.pagamento_sem_conferir") =>
     (await sql<{ texto: string; dados: Record<string, unknown> }>`SELECT texto, dados FROM aviso WHERE tipo = ${tipo} AND (dados ->> 'lojaPagamentoId')::int = ${pagamentoId}`.execute(db)).rows;
   /** A volta sem os erros no registro do worker (o teste confere o que importa: a contagem, o estado e o alerta). */
@@ -904,21 +905,21 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
     for (let i = 1; i <= 2; i++) {
       const r = await calado(() => conferirPagamentosOnline(db, prov, LIMITE));
       expect(r).toMatchObject({ falhas: 1, desistidos: 0 });
-      expect(await erros(x.pagamento)).toEqual({ tentativas: i, desistiu: false });
+      expect(await erros(x.pagamento)).toEqual({ seguidos: i, total: i, desistiu: false });
       expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "aguardando" });
     }
     expect(await alertas(x.pagamento)).toEqual([]);
     // No limite: desiste. Encerrado sem pagamento confirmado ("Não conseguimos confirmar o pagamento"), a reserva solta, o
     // pedido cancelado, nada na cozinha, nenhum Pago; um alerta para a gerência.
     expect(await calado(() => conferirPagamentosOnline(db, prov, LIMITE))).toMatchObject({ falhas: 1, desistidos: 1 });
-    expect(await erros(x.pagamento)).toEqual({ tentativas: 3, desistiu: true });
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 3, total: 3, desistiu: true });
     expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "falhou", motivo: "sem_confirmacao" });
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, pagos: 0, quitadas: 0, eventos: 0, cancelado: 1 });
     const [alerta, ...outros] = await alertas(x.pagamento);
     expect(outros).toEqual([]);
-    expect(alerta!.texto).toMatch(/^Pagamento não conferido: confira no banco\. A conferência do Pix de R\$ 25,00 do pedido online \d+ deu erro 3 vezes/);
-    expect(alerta!.dados).toMatchObject({ lojaPagamentoId: x.pagamento, pedidoId: x.pedido, valorCentavos: 2500, tentativas: 3 });
+    expect(alerta!.texto).toMatch(/^Pagamento não conferido: confira no banco\. O banco respondeu com erro \(ou não respondeu\) 3 vezes seguidas sobre o Pix de R\$ 25,00 do pedido online \d+/);
+    expect(alerta!.dados).toMatchObject({ lojaPagamentoId: x.pagamento, pedidoId: x.pedido, valorCentavos: 2500, seguidos: 3 });
     // Depois: não volta às abertas; nas encerradas (a janela de 30 min) continua perguntado, sem contar nem avisar de novo, e o
     // "Pix não conferido" do fim da janela não sai (a gerência já foi avisada).
     const antes = consultados.length;
@@ -927,7 +928,7 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
     // A janela acabou (ela conta da validade do Pix: aqui, "um dia no futuro"): sai da busca, sem o "Pix não conferido".
     await calado(() => conferirPagamentosOnline(db, prov, { ...LIMITE, conferencia: { ...LIMITE.conferencia, encerradasIntervaloSegundos: -1, encerradasMinutos: -24 * 60 } }));
     expect(consultados.slice(antes)).toEqual([ruim]);
-    expect(await erros(x.pagamento)).toEqual({ tentativas: 3, desistiu: true });
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 3, total: 3, desistiu: true });
     expect(await alertas(x.pagamento)).toHaveLength(1);
     expect(await alertas(x.pagamento, "loja_online.pix_sem_confirmacao")).toEqual([]);
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, pagos: 0, cancelado: 1 });
@@ -942,7 +943,7 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
     const x = await doCarrinho(ca.chave);
     const LIMITE = { ...TODA, errosAteDesistir: 3 };
     for (let i = 0; i < 2; i++) await calado(() => conferirPagamentosOnline(db, prov, LIMITE));
-    expect(await erros(x.pagamento)).toEqual({ tentativas: 2, desistiu: false });
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 2, total: 2, desistiu: false });
     // O banco simulado recebe o pagamento (o aviso se perdeu): a consulta seguinte acha "paga" com dados certos.
     await pix.pagar(x.txid!);
     expect(await conferirPagamentosOnline(db, prov, LIMITE)).toMatchObject({ pagos: 1, falhas: 0, desistidos: 0 });
@@ -950,9 +951,10 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: 1, cancelado: 0 });
     expect(await saldos(b)).toEqual({ F: 9, R: 0, L: 9 });
     expect(await alertas(x.pagamento)).toEqual([]);
-    // A contagem fica como estava (histórico), sem desistência; a volta seguinte não mexe mais nele.
+    // A resposta válida zerou os seguidos (o total fica, como histórico); sem desistência; a volta seguinte não mexe mais nele.
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 0, total: 2, desistiu: false });
     await conferirPagamentosOnline(db, prov, LIMITE);
-    expect(await erros(x.pagamento)).toEqual({ tentativas: 2, desistiu: false });
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 0, total: 2, desistiu: false });
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: 1 });
   });
 
@@ -975,7 +977,7 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
         outroDb.transaction().execute(async (trx) => {
           await sql`SELECT id FROM loja_pagamento WHERE id = ${x.pagamento} FOR NO KEY UPDATE`.execute(trx);
           voltas = Promise.all([conferirPagamentosOnline(db, prov, LIMITE), conferirPagamentosOnline(conferente, prov, LIMITE)]);
-          for (let i = 0; i < 500 && (await sql<{ n: number }>`SELECT tentativas AS n FROM loja_pagamento_erro WHERE loja_pagamento_id = ${x.pagamento}`.execute(espia)).rows[0]!.n < 3; i++)
+          for (let i = 0; i < 500 && (await sql<{ n: number }>`SELECT total AS n FROM loja_pagamento_erro WHERE loja_pagamento_id = ${x.pagamento}`.execute(espia)).rows[0]!.n < 3; i++)
             await new Promise((ok) => setTimeout(ok, 20));
         }),
       );
@@ -984,7 +986,7 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
     } finally {
       await espia.destroy();
     }
-    expect(await erros(x.pagamento)).toEqual({ tentativas: 3, desistiu: true });
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 3, total: 3, desistiu: true });
     expect(await alertas(x.pagamento)).toHaveLength(1);
     expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "falhou", motivo: "sem_confirmacao" });
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, pagos: 0, cancelado: 1 });
@@ -992,39 +994,154 @@ describe("revisão das filas (PR 461): a conferência do worker não deixa ningu
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
   });
 
-  it("G2: o cartão incerto cuja conferência dá erro até o limite: desiste (falhou, sem confirmação) com o alerta do cartão", async () => {
-    const b = await base("10");
+  /** Um cartão online "aguardando" (a operadora recebeu): a consulta responde pelo modo do teste (ativa, inválida ou a real). */
+  async function cartaoAguardando(prato: number) {
     const simulado = new ProvedorCartaoSimulado(db);
-    let ruim = "";
+    const modo = { agora: "ativa" as "ativa" | "ruim" | "real" };
     const cartao: ProvedorCartao = {
       nome: `cfila_${sufixo}_${++filas}`,
       simulacao: true,
       tokenValido: (t) => simulado.tokenValido(t),
-      cobrarCartao: () => Promise.reject(new Error("a operadora não respondeu (teste)")),
-      consultarCobranca: async (t) => (t === ruim ? pagaInvalida(t) : null),
+      cobrarCartao: (e) => simulado.cobrarCartao(e),
+      consultarCobranca: async (t) => (modo.agora === "ativa" ? { situacao: "ativa" } : modo.agora === "ruim" ? pagaInvalida(t) : simulado.consultarCobranca(t)),
       conferirAviso: (a) => simulado.conferirAviso(a),
       devolver: (e) => simulado.devolver(e),
       consultarDevolucao: (c) => simulado.consultarDevolucao(c),
     };
-    const cc = { ...corpo(b.prato, 1, { forma: "cartao" }), cartaoToken: `SIMTOKA${randomBytes(12).toString("hex")}` };
-    // A operadora não respondeu ao cobrar e a consulta não conhece a cobrança: incerto (o pedido não é feito).
-    await calado(() => pagarPedidoOnline(db, cc, { contaId: null, esperaDoProvedorMs: 2_000, conferencia: conferenciaDoWorker(conferente, { pix, cartao }) }, pix, cartao).catch((e: unknown) => e));
+    const cc = { ...corpo(prato, 1, { forma: "cartao" }), cartaoToken: `SIMTOKA${randomBytes(12).toString("hex")}` };
+    await pagarPedidoOnline(db, cc, { contaId: null, esperaDoProvedorMs: 2_000, conferencia: conferenciaDoWorker(conferente, { pix, cartao }) }, pix, cartao);
     const x = await doCarrinho(cc.chave);
-    expect(x.estado).toBe("incerto");
-    ruim = x.txid!;
+    expect(x.estado).toBe("aguardando");
+    return { cartao, modo, x, cc };
+  }
+
+  it("G2 (L1): o cartão no limite de erros vai para incerto (sem alerta), segue consultado e, cobrado com dados certos, vai para a devolução sozinho", async () => {
+    const b = await base("10");
+    const { cartao, modo, x, cc } = await cartaoAguardando(b.prato);
+    modo.agora = "ruim";
     const LIMITE = { ...TODA, cartao, errosAteDesistir: 2 };
-    expect(await calado(() => conferirPagamentosOnline(db, null, LIMITE))).toMatchObject({ desistidos: 0 });
-    expect(await doCarrinho(cc.chave)).toMatchObject({ estado: "incerto" });
-    expect(await calado(() => conferirPagamentosOnline(db, null, LIMITE))).toMatchObject({ desistidos: 1 });
-    expect(await doCarrinho(cc.chave)).toMatchObject({ estado: "falhou", motivo: "sem_confirmacao" });
-    const [alerta, ...outros] = await alertas(x.pagamento);
-    expect(outros).toEqual([]);
-    expect(alerta!.texto).toMatch(/^Pagamento não conferido: confira no painel do provedor\. A conferência do cartão de R\$ 25,00/);
-    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, pagos: 0, cancelado: 1 });
+    expect(await calado(() => conferirPagamentosOnline(db, null, LIMITE))).toMatchObject({ desistidos: 0, incertos: 0 });
+    expect(await doCarrinho(cc.chave)).toMatchObject({ estado: "aguardando" });
+    expect(await calado(() => conferirPagamentosOnline(db, null, LIMITE))).toMatchObject({ desistidos: 0, incertos: 1 });
+    // Incerto: o pedido não é feito (a reserva solta), o cliente lê "não conseguimos confirmar"; nenhum alerta ainda.
+    expect(await doCarrinho(cc.chave)).toMatchObject({ estado: "incerto", motivo: "sem_confirmacao" });
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
-    // Depois de desistir, o cartão não é mais consultado (falhou não entra em nenhuma busca do cartão).
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, pagos: 0, cancelado: 1 });
+    expect(await alertas(x.pagamento)).toEqual([]);
+    // Continua consultado: mais respostas inválidas não mudam nada (o prazo da dúvida cuida dele)...
     await calado(() => conferirPagamentosOnline(db, null, LIMITE));
-    expect(await erros(x.pagamento)).toEqual({ tentativas: 2, desistiu: true });
+    expect(await doCarrinho(cc.chave)).toMatchObject({ estado: "incerto" });
+    // ...e a operadora volta a responder "paga" com dados certos: vai para a devolução sozinho, com o texto do cartão.
+    modo.agora = "real";
+    expect(await conferirPagamentosOnline(db, null, LIMITE)).toMatchObject({ pagos: 1 });
+    expect(await doCarrinho(cc.chave)).toMatchObject({ estado: "estorno_pendente" });
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, pagos: 0, cancelado: 1 });
+    const devolver = await alertas(x.pagamento, "loja_online.a_devolver");
+    expect(devolver).toHaveLength(1);
+    expect(devolver[0]!.texto).toMatch(/^Cartão de R\$ 25,00 recebido no pedido online \d+, mas a operadora só confirmou depois/);
+    expect(await alertas(x.pagamento)).toEqual([]);
+  });
+
+  it("G2 (L1): o cartão incerto com respostas inválidas até o fim do prazo da dúvida: o caminho de sempre (falhou e o alerta do cartão)", async () => {
+    const b = await base("10");
+    const { cartao, modo, x, cc } = await cartaoAguardando(b.prato);
+    modo.agora = "ruim";
+    const LIMITE = { ...TODA, cartao, errosAteDesistir: 1 };
+    await calado(() => conferirPagamentosOnline(db, null, LIMITE));
+    expect(await doCarrinho(cc.chave)).toMatchObject({ estado: "incerto" });
+    // Dentro do prazo: continua incerto.
+    await calado(() => conferirPagamentosOnline(db, null, LIMITE));
+    expect(await doCarrinho(cc.chave)).toMatchObject({ estado: "incerto" });
+    // Acabou o prazo (aqui, "no futuro"): falhou, com o alerta "Cartão online sem confirmação", uma vez.
+    await calado(() => conferirPagamentosOnline(db, null, { ...LIMITE, prazoDaDuvidaMinutos: -1 }));
+    expect(await doCarrinho(cc.chave)).toMatchObject({ estado: "falhou", motivo: "sem_confirmacao" });
+    expect(await alertas(x.pagamento, "loja_online.cartao_sem_confirmacao")).toHaveLength(1);
+    await calado(() => conferirPagamentosOnline(db, null, { ...LIMITE, prazoDaDuvidaMinutos: -1 }));
+    expect(await alertas(x.pagamento, "loja_online.cartao_sem_confirmacao")).toHaveLength(1);
+    expect(await alertas(x.pagamento)).toEqual([]);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, pagos: 0, cancelado: 1 });
+  });
+
+  it("G2 (L2): o Pix desistido que o banco confirma depois vai para a devolução com o texto e o motivo do Pix (não do cartão)", async () => {
+    const b = await base("10");
+    let ruim = true;
+    const prov = pixDaFila(async (txid) => (ruim ? pagaInvalida(txid) : pix.consultarCobranca(txid)));
+    const ca = corpo(b.prato, 1);
+    await pagar(ca, prov);
+    const x = await doCarrinho(ca.chave);
+    await calado(() => conferirPagamentosOnline(db, prov, { ...TODA, errosAteDesistir: 1 }));
+    expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "falhou", motivo: "sem_confirmacao" });
+    // O banco recebe o pagamento e passa a responder com dados certos: a janela das encerradas acha e devolve.
+    await pix.pagar(x.txid!);
+    ruim = false;
+    expect(await conferirPagamentosOnline(db, prov, { conferencia: { ...TODA.conferencia, encerradasIntervaloSegundos: -1 } })).toMatchObject({ pagos: 1 });
+    expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "estorno_pendente", motivo: "cobrado_apos_conferencia" });
+    const devolver = await alertas(x.pagamento, "loja_online.a_devolver");
+    expect(devolver).toHaveLength(1);
+    expect(devolver[0]!.texto).toMatch(/^Pix de R\$ 25,00 do pedido online \d+ pago, mas a confirmação do banco só chegou depois que o sistema desistiu de conferir/);
+    expect(devolver[0]!.texto).not.toMatch(/Cartão|cartão|operadora/);
+    expect(nomeDoMotivoDaDevolucao("cobrado_apos_conferencia", "pix")).toBe("Pix confirmado depois de o sistema desistir de conferir");
+    expect(nomeDoMotivoDaDevolucao("cobrado_apos_conferencia", "cartao")).toBe("Cartão cobrado depois do prazo de conferência");
+    expect(nomeDoMotivoDaDevolucao("cobrado_apos_conferencia")).toBe("Cartão cobrado depois do prazo de conferência");
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, pagos: 0, cancelado: 1 });
+  });
+
+  it("G2 (L3): só os erros SEGUIDOS do provedor contam; a resposta válida zera; o erro nosso (banco) não conta", async () => {
+    const b = await base("10");
+    const respostas: ("ruim" | "mudo" | "ativa")[] = ["ruim", "mudo", "ativa", "ruim", "ruim", "ativa", "mudo", "ruim", "ativa"];
+    let vez = 0;
+    const prov = pixDaFila(async (txid) => {
+      const r = respostas[vez++] ?? "ativa";
+      if (r === "mudo") throw new Error("o banco não respondeu (teste)");
+      return r === "ruim" ? pagaInvalida(txid) : { situacao: "ativa" };
+    });
+    const ca = corpo(b.prato, 1);
+    await pagar(ca, prov);
+    const x = await doCarrinho(ca.chave);
+    const LIMITE = { ...TODA, errosAteDesistir: 3 };
+    const seguidos: number[] = [];
+    for (let i = 0; i < respostas.length; i++) {
+      expect(await calado(() => conferirPagamentosOnline(db, prov, LIMITE))).toMatchObject({ desistidos: 0 });
+      seguidos.push((await erros(x.pagamento))!.seguidos);
+    }
+    expect(seguidos).toEqual([1, 2, 0, 1, 2, 0, 1, 2, 0]);
+    expect(await erros(x.pagamento)).toEqual({ seguidos: 0, total: 6, desistiu: false });
+    expect(await doCarrinho(ca.chave)).toMatchObject({ estado: "aguardando" });
+    expect(await alertas(x.pagamento)).toEqual([]);
+    // O erro nosso: o banco pago com dados certos, mas a confirmação esbarra numa trava e desiste (lock_timeout). Não conta.
+    const b2 = await base("10");
+    const prov2 = pixDaFila(async (txid) => pix.consultarCobranca(txid));
+    const c2 = corpo(b2.prato, 1);
+    await pagar(c2, prov2);
+    const y = await doCarrinho(c2.chave);
+    await pix.pagar(y.txid!);
+    const u = new URL(urlDoBancoDeTeste());
+    u.searchParams.set("options", "-c lock_timeout=300");
+    const curto = criarBanco(u.href, 2);
+    try {
+      let soltar!: () => void;
+      const solta = new Promise<void>((ok) => (soltar = ok));
+      let pronto!: () => void;
+      const presa = new Promise<void>((ok) => (pronto = ok));
+      const t = outroDb.transaction().execute(async (trx) => {
+        await sql`SELECT id FROM loja_pagamento WHERE id = ${y.pagamento} FOR UPDATE`.execute(trx);
+        pronto();
+        await solta;
+      });
+      await presa;
+      for (let i = 0; i < 4; i++) {
+        const r = await calado(() => conferirPagamentosOnline(curto, prov2, { ...LIMITE, errosAteDesistir: 1 }));
+        expect(r.falhas).toBeGreaterThanOrEqual(1);
+      }
+      soltar();
+      await t;
+      expect(await erros(y.pagamento)).toBeNull();
+      expect(await doCarrinho(c2.chave)).toMatchObject({ estado: "aguardando" });
+      expect(await conferirPagamentosOnline(curto, prov2, LIMITE)).toMatchObject({ pagos: 1 });
+      expect(await efeitos(y.pedido)).toMatchObject({ baixas: 1, pagos: 1 });
+    } finally {
+      await curto.destroy();
+    }
   });
 
   it("G2 (BAIXO 2): os presos em 'gerando' vão pela hora da última conferência, não pelo número", async () => {
@@ -1090,7 +1207,10 @@ describe("G2 (acréscimo): o Pix de um provedor que não está mais ligado não 
   /** "Uma hora no futuro": vencido e com a janela das encerradas acabada. */
   const DEPOIS = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: TODA_A_FILA, encerradasMinutos: -24 * 60 } };
 
-  it("vencido de um provedor trocado: encerra, solta a reserva e avisa a gerência uma vez (marca o sem_resposta_em)", async () => {
+  /** As opções da volta com o provedor antigo entre os que o sistema conhece (nos testes, cada um dá os seus). */
+  const conhecendo = (antigo: ProvedorPix, base: Record<string, unknown> = DEPOIS) => ({ ...base, provedoresPixConhecidos: [pix.nome, antigo.nome] });
+
+  it("vencido de um provedor conhecido e trocado: encerra, solta a reserva e avisa a gerência uma vez (marca o sem_resposta_em)", async () => {
     const b = await base("10");
     const antigo = provedorAntigo();
     const c = corpo(b.prato, 1);
@@ -1098,22 +1218,21 @@ describe("G2 (acréscimo): o Pix de um provedor que não está mais ligado não 
     const x = await doCarrinho(c.chave);
     expect(x.estado).toBe("aguardando");
     // Ainda dentro da validade: ninguém mexe (o cliente pode estar pagando; o aviso assinado ainda pode chegar).
-    await conferirPagamentosOnline(db, pix, { conferencia: { ...DEPOIS.conferencia, margemDeExpiracaoSegundos: 60 } });
+    await conferirPagamentosOnline(db, pix, conhecendo(antigo, { conferencia: { ...DEPOIS.conferencia, margemDeExpiracaoSegundos: 60 } }));
     expect(await marca(x.pagamento)).toEqual({ estado: "aguardando", marcado: false });
     expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
     // O worker com OUTRO provedor ligado: vencido, encerra e avisa (contado à parte, não nos "expirados" do provedor ligado).
-    expect((await conferirPagamentosOnline(db, pix, DEPOIS)).deOutroProvedor).toBeGreaterThanOrEqual(1);
+    expect((await conferirPagamentosOnline(db, pix, conhecendo(antigo))).deOutroProvedor).toBeGreaterThanOrEqual(1);
     expect(await marca(x.pagamento)).toEqual({ estado: "expirado", marcado: true });
     expect(await avisos(x.pagamento)).toBe(1);
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, pagos: 0, cancelado: 1 });
-    // De novo (e com o Pix desligado no worker): nada muda, nenhum aviso a mais.
-    await conferirPagamentosOnline(db, pix, DEPOIS);
-    await conferirPagamentosOnline(db, null, DEPOIS);
+    // De novo: nada muda, nenhum aviso a mais.
+    await conferirPagamentosOnline(db, pix, conhecendo(antigo));
     expect(await avisos(x.pagamento)).toBe(1);
   });
 
-  it("encerrado sem resposta de um provedor trocado, e com o Pix desligado no worker: o alerta sai uma vez", async () => {
+  it("encerrado sem resposta de um provedor conhecido e trocado: o alerta sai uma vez; com o próprio provedor ligado, o caminho normal", async () => {
     const b = await base("10");
     const antigo = provedorAntigo();
     const c = corpo(b.prato, 1);
@@ -1122,16 +1241,49 @@ describe("G2 (acréscimo): o Pix de um provedor que não está mais ligado não 
     // Encerrado quando o provedor ainda estava ligado (ex.: venceu), sem a resposta de "não pago".
     await encerrarSemPagamento(db, x.pagamento, "expirado");
     expect(await marca(x.pagamento)).toEqual({ estado: "expirado", marcado: false });
-    // O provedor LIGADO não confere o Pix dos outros: o worker com o antigo ligado é o caminho normal (consulta, janela).
-    await calado2(() => conferirPagamentosOnline(db, antigo, { conferencia: { ...DEPOIS.conferencia, encerradasMinutos: 30, encerradasIntervaloSegundos: 86_400 } }));
+    // O worker com o PRÓPRIO provedor dele ligado: é o caminho normal (consulta, janela), não o "de outro provedor".
+    await calado2(() => conferirPagamentosOnline(db, antigo, conhecendo(antigo, { conferencia: { ...DEPOIS.conferencia, encerradasMinutos: 30, encerradasIntervaloSegundos: 86_400 } })));
     expect(await marca(x.pagamento)).toEqual({ estado: "expirado", marcado: false });
-    // Sem Pix nenhum ligado: avisa.
-    await conferirPagamentosOnline(db, null, DEPOIS);
+    // Com outro provedor conhecido ligado: avisa, uma vez.
+    await conferirPagamentosOnline(db, pix, conhecendo(antigo));
     expect(await marca(x.pagamento)).toEqual({ estado: "expirado", marcado: true });
     expect(await avisos(x.pagamento)).toBe(1);
-    await conferirPagamentosOnline(db, null, DEPOIS);
-    await conferirPagamentosOnline(db, pix, DEPOIS);
+    await conferirPagamentosOnline(db, pix, conhecendo(antigo));
     expect(await avisos(x.pagamento)).toBe(1);
+  });
+
+  it("L4: sem o Pix ligado (sem configuração, ou um erro de digitação em ERP_PIX_PROVEDOR) nada é encerrado nem avisado; o registro diz", async () => {
+    const b = await base("10");
+    const antigo = provedorAntigo();
+    const ca = corpo(b.prato, 1);
+    await pagar(ca, antigo);
+    const xa = await doCarrinho(ca.chave);
+    const cb = corpo(b.prato, 1);
+    await pagar(cb, antigo);
+    const xb = await doCarrinho(cb.chave);
+    await encerrarSemPagamento(db, xb.pagamento, "expirado");
+    // Um erro de digitação no nome do provedor: o worker fica sem Pix (o nome não é de provedor nenhum).
+    const digitado = provedorPixDoAmbiente(db, { NODE_ENV: "test", ERP_PIX_PROVEDOR: "simuladr" });
+    expect(digitado).toMatchObject({ provedor: null, motivo: "provedor_desconhecido" });
+    const e = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await conferirPagamentosOnline(db, digitado.provedor, conhecendo(antigo))).toMatchObject({ deOutroProvedor: 0, expirados: 0 });
+      const ditas = e.mock.calls.map((c) => String(c[0]));
+      expect(ditas.some((m) => m.includes("Pix desligado neste worker") && m.includes("ERP_PIX_PROVEDOR"))).toBe(true);
+      // Sem dado do cliente: nem telefone, nem nome, nem txid.
+      for (const m of ditas) expect(m).not.toMatch(new RegExp(`${xa.txid}|${xb.txid}|Cliente Pix Teste`));
+    } finally {
+      e.mockRestore();
+    }
+    expect(await marca(xa.pagamento)).toEqual({ estado: "aguardando", marcado: false });
+    expect(await marca(xb.pagamento)).toEqual({ estado: "expirado", marcado: false });
+    expect(await avisos(xa.pagamento)).toBe(0);
+    expect(await avisos(xb.pagamento)).toBe(0);
+    // Um provedor ligado, mas o do Pix NÃO é um provedor que o sistema conhece: também nada.
+    await conferirPagamentosOnline(db, pix, DEPOIS);
+    expect(await marca(xa.pagamento)).toEqual({ estado: "aguardando", marcado: false });
+    expect(await avisos(xb.pagamento)).toBe(0);
+    await encerrarSemPagamento(db, xa.pagamento, "expirado");
   });
 });
 async function calado2<T>(fazer: () => Promise<T>): Promise<T> {

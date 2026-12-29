@@ -744,3 +744,8 @@ pedido e a do pedido online.
 - **Pendência para a implantação da produção (E23):** a pasta `infra/producao/` precisa passar `ERP_CHAVE_IP_LOJA` à loja (sem
   ela, a loja de produção não sobe).
 - A outra parte da B4 (`pedido_item.observacao`) é do PR 694 (migração 0177).
+- **Na anonimização (0177), mudança da 0195 (revisão do PR 719, L5):** o pedido cujo Pix online a conferência do worker
+  desistiu de conferir (decisão 0057, atualização de 29/12: "falhou" sem confirmação e o alerta "Pagamento online não conferido")
+  segura o contato por **30 dias depois do alerta**, como o cartão sem confirmação: a gerência pode precisar achar o cliente para
+  devolver. A volta da 0195 devolve a função da 0177 letra por letra.
+- O ensaio da homologação confere que só a loja recebe `ERP_CHAVE_IP_LOJA` (a gestão, o worker e o totem não).

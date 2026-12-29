@@ -15,3 +15,12 @@ Branch `fix/g2-pagamento-online-preso`, migração 0195.
 - Pendência para a E23: `infra/producao/` precisa passar `ERP_CHAVE_IP_LOJA` à loja.
 - Testes contra PostgreSQL próprio (porta 5797), 7 sabotagens vermelhas (contagem, desistência dupla na corrida, ordem dos
   presos, marca do Pix, resumo sem sal, provedor desligado: sem o laço e sem as encerradas).
+
+## Revisão do PR 719 (reprovado: 1 bloqueante e 9 leves), corrigido no mesmo branch
+- B1: a desistência não vale para o totem (H270); teste e sabotagem no totem-pago-sem-confirmacao.
+- L1: cartão no limite vai para incerto e segue até o prazo da dúvida. L2: textos e motivo pela forma (Pix/cartão) e canal.
+- L3: só erros seguidos do provedor (inválida ou sem resposta); resposta válida zera; erro de banco não conta.
+- L4: sem Pix ligado (ou nome desconhecido) nada é "de outro provedor"; só provedor conhecido e diferente.
+- L5: a 0195 muda a regra da 0177 (Pix desistido segura 30 dias), com a volta exata. L6: lock_timeout. L7: permissão por coluna
+  (só o worker). L8: o ensaio confere que gestão, worker e totem não recebem a chave do IP. L9: teste da partida da loja.
+- 11 sabotagens vermelhas (B1, L1, L2, L3 x2, L4, corrida, L5, L9, ordem dos presos, IP sem sal).

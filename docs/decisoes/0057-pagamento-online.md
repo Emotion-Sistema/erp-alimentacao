@@ -373,26 +373,32 @@ vier por último. Achou pago: uma devolução, pelo caminho que já existe; o pe
 recebe um alerta por cobrança ("Pix não conferido: confira no banco"). O alerta é regra nova, decidida pela coordenação com a autorização dada
 pelo responsável em 26/12/2026 ("Pode aprovar tudo que julgar necessário").
 
-## Atualização de 29/12/2026 (revisão das filas, PR 461, pendências 3 e 4; migração 0195)
-- **Erro repetido na conferência:** quando o provedor diz "paga" com dados que o sistema não aceita (ou a conferência de um
-  pagamento em aberto dá erro por outro motivo), o worker conta cada erro (tabela `loja_pagamento_erro`, só sobe, nada se
-  apaga). Antes o pagamento ficava "aguardando" para sempre, segurando a reserva e o telefone do cliente, sem ninguém saber.
-  No **10º erro** (cerca de 5 minutos; hipótese reversível, `ERROS_ATE_DESISTIR`) a conferência desiste, uma vez só, numa
-  transação: o pagamento fica "falhou" com o motivo "sem_confirmacao" (o cliente lê "Não conseguimos confirmar o pagamento e o
-  pedido não foi feito"), a reserva é solta, o pedido é cancelado (nada vai para a cozinha nem baixa estoque) e a gerência recebe
-  o alerta "Pagamento online não conferido" para conferir no banco (Pix) ou no painel do provedor (cartão) e, se foi pago,
-  devolver por lá. Vale para o Pix da loja e do totem e para o cartão online (também o incerto).
-- O Pix desistido continua na janela das encerradas (30 minutos depois da validade): se o provedor disser "paga" com dados
-  certos, ou o aviso assinado chegar, o dinheiro vai para a devolução sozinho, como em todo pagamento que chega depois de
-  encerrar. O "Pix não conferido" do fim da janela não sai de novo (a gerência já foi avisada).
-- "Paga" com dados certos depois de erros, antes do limite: confirma normalmente (uma baixa, um ticket). Dois workers ao mesmo
-  tempo: os dois contam, só um desiste, um alerta.
-- **Ordem dos presos em "gerando":** pela hora da última conferência (o mais antigo primeiro), não mais pelo número; o Pix
-  preso marca a hora antes de tentar encerrar. Assim o preso que dá erro em toda volta não tira a vez dos outros.
-- **Pix de um provedor que não está mais ligado** (trocado ou desligado no worker): ninguém mais perguntava por ele. O vencido
-  ficava "aguardando" para sempre (com a reserva) e o encerrado sem a resposta de "não pago" nunca tinha o alerta, então o contato
-  do cliente ficava preso para sempre (a anonimização da 0177 espera o `sem_resposta_em`). Agora segue a mesma regra do Pix sem
-  resposta: vencido (com a margem), encerra e solta a reserva; encerrado sem resposta, um alerta "Pix não conferido" (que marca o
-  `sem_resposta_em`; daí contam os 30 dias da 0177). Sem consulta possível, não espera a janela dos 30 minutos. Escolhido em vez de
-  um teto na regra da 0177 por ser mais simples e não mexer na anonimização. O cartão incerto de um provedor desligado continua
-  como estava (pendência 1 do PR 461, pede decisão).
+## Atualização de 29/12/2026 (revisão das filas, PR 461, pendências 3 e 4; migração 0195; revisão do PR 719)
+- **Erros seguidos do provedor:** a conferência do worker conta, por pagamento em aberto, os erros SEGUIDOS do provedor (ele
+  disse "paga" com dados que o sistema não aceita, ou não respondeu) na tabela `loja_pagamento_erro`. Uma resposta válida, mesmo
+  "ainda não pago", zera a conta (o total fica, como histórico; nada se apaga). Erro nosso (banco, código) não conta: vai só ao
+  registro. Antes, o pagamento com "paga" inválida ficava "aguardando" para sempre, segurando a reserva e o telefone do cliente.
+  O "paga" inválido nunca confirma nem encerra nada (nem vencido): pode estar pago. Decisões do coordenador (revisão do PR 719).
+- **No 10º erro seguido** (`ERROS_ATE_DESISTIR`, cerca de 5 minutos; hipótese reversível) a conferência desiste, uma vez só, numa
+  transação com a cobrança travada:
+  - **Pix da loja online:** "falhou" com o motivo "sem_confirmacao" (o cliente lê "Não conseguimos confirmar o pagamento e o pedido
+    não foi feito"), reserva solta, pedido cancelado (nada vai para a cozinha nem baixa estoque) e o alerta "Pagamento online não
+    conferido" para a gerência conferir no banco. Ele continua na janela das encerradas (30 minutos depois da validade): se o banco
+    disser "paga" com dados certos, ou o aviso assinado chegar, vai para a devolução sozinho (motivo "Pix confirmado depois de o
+    sistema desistir de conferir"). O "Pix não conferido" não sai de novo.
+  - **Cartão online:** vai para "incerto" (o caminho de sempre do cartão sem confirmação): pedido não feito, reserva solta, e
+    continua consultado até o prazo da dúvida (60 minutos). Cobrado com dados certos: devolução sozinho. Acabou o prazo: "falhou"
+    com o alerta "Cartão online sem confirmação", como antes.
+  - **Pix do totem: a desistência NÃO vale.** Ele fica "aguardando" de propósito (decisão 0066, H270): o totem espera na tela do
+    Pix para não cobrar duas vezes, e o aviso ao salão diz "não cobre de novo". Antes desta revisão, o totem mostraria "Nada foi
+    cobrado" e "Gerar novo Pix" a quem já tinha pago.
+- **Efeito a saber:** como "sem resposta" conta, um banco fora do ar por mais de uns 5 minutos faz a conferência desistir dos Pix
+  online em aberto naquela hora (um alerta para cada). Se o cliente pagou, o dinheiro volta sozinho quando o banco responder.
+- **Ordem dos presos em "gerando":** pela hora da última conferência (o mais antigo primeiro), não mais pelo número.
+- **Pix de um provedor trocado** (conhecido do sistema, `PROVEDORES_PIX_CONHECIDOS`, e diferente do ligado no worker): ninguém mais
+  perguntava por ele. Agora segue a regra do Pix sem resposta: vencido (com a margem), encerra e solta a reserva; encerrado sem a
+  resposta de "não pago", um alerta "Pix não conferido" (que marca o `sem_resposta_em`; daí os 30 dias da 0177). O Pix do totem que
+  o banco já disse pago fica como está (H270). **Sem o Pix ligado no worker** (sem configuração, ou um nome desconhecido em
+  `ERP_PIX_PROVEDOR`, como um erro de digitação): nada é encerrado nem avisado; o registro diz quantos Pix ficam sem conferência.
+- **Anonimização (0177):** o pedido do Pix online desistido segura o contato por 30 dias depois do alerta "Pagamento online não
+  conferido" (como o cartão sem confirmação); a função mudou na 0195, com a volta exata para a da 0177.

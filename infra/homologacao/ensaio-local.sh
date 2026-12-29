@@ -786,6 +786,9 @@ compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && fa
 [ "$(compose exec -T totem printenv ERP_CHAVE_ACOMPANHE 2>/dev/null)" = "$(grep '^ERP_CHAVE_ACOMPANHE=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "o totem não recebeu a chave do Acompanhe (decisão 0076, adendo do totem)"
 compose exec -T loja printenv ERP_CHAVE_ACOMPANHE >/dev/null 2>&1 && falha "a chave do Acompanhe chegou à loja"
 [ "$(compose exec -T loja printenv ERP_CHAVE_IP_LOJA 2>/dev/null)" = "$(grep '^ERP_CHAVE_IP_LOJA=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "a loja não recebeu a chave do resumo do IP (decisão 0053, B4)"
+for servico in gestao worker totem; do
+  compose exec -T "$servico" printenv ERP_CHAVE_IP_LOJA >/dev/null 2>&1 && falha "a chave do resumo do IP chegou ao serviço $servico (só a loja a recebe)"
+done
 for _ in $(seq 1 30); do
   compose logs worker 2>/dev/null | grep -q "avisos no celular ligados" && break
   sleep 2

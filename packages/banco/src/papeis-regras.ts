@@ -248,6 +248,16 @@ export const PERMISSOES_DAS_TABELAS = `
         REVOKE INSERT, UPDATE ON fin_conta, fin_conta_saldo_inicial, fin_categoria FROM erp_worker;
       END IF;
     END $fin0185$;
+    -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
+    -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das
+    -- migrações de antes aplicam estas permissões sem a 0195.
+    DO $lpe0195$ BEGIN
+      IF to_regclass('public.loja_pagamento_erro') IS NOT NULL THEN
+        REVOKE ALL ON loja_pagamento_erro FROM erp_app, erp_worker;
+        GRANT SELECT (loja_pagamento_id, seguidos, total, ultima_em, desistiu_em), INSERT (loja_pagamento_id),
+          UPDATE (seguidos, total, ultima_em, desistiu_em) ON loja_pagamento_erro TO erp_worker;
+      END IF;
+    END $lpe0195$;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
