@@ -223,12 +223,21 @@ export async function atorDoCargo(db: Banco, cargo: string, login = cargo.replac
 
 /**
  * Dá mais um cargo direto no banco, por fora do `darCargo`: o DADO ANTIGO de antes de 26/12/2026, quando o contador ainda
- * podia ter outro cargo junto (hoje o `darCargo` recusa; decisão 0041, item 9). Os gatilhos do banco rodam (a chave do
- * desconto). Mesma unidade do primeiro cargo da pessoa; `por` é o autor gravado.
+ * podia ter outro cargo junto (hoje o `darCargo` recusa; decisão 0041, item 9). Mesma unidade do primeiro cargo da pessoa;
+ * `por` é o autor gravado. Desde a migração 0176 o banco também recusa juntar o cargo de contador com outro: só aqui (teste,
+ * como dono da tabela) a trava `usuario_perfil_contador_sozinho` sai, na mesma transação do INSERT, e volta antes do fim
+ * (ninguém de fora a vê desligada). Os outros gatilhos do banco rodam (a chave do desconto).
  */
-export async function cargoDeDadoAntigo(db: Banco, usuarioId: number, cargo: string, por: number): Promise<void> {
-  await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
-    SELECT ${usuarioId}, ${cargo}, unidade_id, ${por} FROM usuario_perfil WHERE usuario_id = ${usuarioId} ORDER BY criado_em LIMIT 1`.execute(db);
+export async function cargoDeDadoAntigo(db: Banco, usuarioId: number, cargo: string, por: number | null, unidadeId?: number): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await sql`ALTER TABLE usuario_perfil DISABLE TRIGGER usuario_perfil_contador_sozinho`.execute(trx);
+    if (unidadeId !== undefined)
+      await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${usuarioId}, ${cargo}, ${unidadeId}, ${por})`.execute(trx);
+    else
+      await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
+        SELECT ${usuarioId}, ${cargo}, unidade_id, ${por} FROM usuario_perfil WHERE usuario_id = ${usuarioId} ORDER BY criado_em LIMIT 1`.execute(trx);
+    await sql`ALTER TABLE usuario_perfil ENABLE TRIGGER usuario_perfil_contador_sozinho`.execute(trx);
+  });
 }
 
 /**
@@ -277,6 +286,10 @@ export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app"): 
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
     END $$`.execute(db);
   await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+  // Sem tabela temporária, como na implantação: o papeis.ts tira tudo do PUBLIC no banco (`REVOKE ALL ON DATABASE ... FROM
+  // PUBLIC`, fica só o CONNECT de cada papel). O PostgreSQL dá TEMP ao PUBLIC em todo banco novo; sem isto o papel do
+  // teste poderia criar uma temporária que o de verdade não pode (o mesmo que permissoesDaLoja faz para a loja).
+  await sql`DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, erp_app, erp_worker', current_database()); END $$`.execute(db);
   const u = new URL(urlDoBancoDeTeste());
   u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
   return criarBanco(u.href, 4);

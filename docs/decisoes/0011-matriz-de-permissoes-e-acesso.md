@@ -57,6 +57,11 @@
   para pagar na entrega continua só com **`pagamento.marcar_pago`** (caixa e programador), na prestação de contas; a falta de
   dinheiro do motoboy é registrada por quem organiza os motoboys (`motoboys.organizar`). Quem entregou nunca marca Pago nem
   registra a falta do pedido que entregou (domínio e banco).
+- Atualizada em 29/12/2026 (decisão 0082, pacote contábil; H4 do plano da E31 ajustada pela resposta do responsável de
+  29/12/2026: **"quem gera e manda o pacote é o ADMINISTRADOR"**; o contador recebe por fora, sem login): duas ações novas,
+  **`contabil.gerar`** (gerar o pacote do mês, marcar "Enviado" e "Recebido") e **`contabil.anexar`** (anexar ao mês a guia e
+  o protocolo que o contador manda por fora). As duas: administrador, sócios, financeiro e programador; ficam em
+  `ACOES_FINANCEIRAS` (nem o gerente não sócio, nem o caixa, nem o supervisor). O contador continua só vendo (`contabil.ver`).
 - Atualizada em 26/12/2026 (decisão 0077, a porta da TV de retirada; **HIPÓTESE H1 da 0077**, a confirmar pelo
   responsável): ação nova **`tvs.gerenciar`** (cadastrar a TV, gerar o código de pareamento, ver e revogar; por enquanto só
   pela API `/api/tvs`). Fica no TUDO (sócios, administrador e, como toda ação, o programador); o gerente (não sócio) não tem,
@@ -157,7 +162,9 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Calculadoras que usam o faturamento ou o dinheiro da empresa: CMV %, preço de venda, preço por canal, margem de contribuição, simulador de promoção e combo, ponto de equilíbrio, custo de mão de obra e custo da entrega (`calculadoras.negocio`; E32, decisão 0083, **hipótese H1**). A tela Calculadoras pede `cadastros.ver`; as outras calculadoras usam as ações que já existem (decisão 0083) | ✓ | | ✓ | | | | | | | |
 | Convênios de almoço das empresas: cadastrar e mudar as regras e a lista de pessoas (E21 parte 4, decisão 0047; `convenios.gerenciar`; hipótese) | ✓ | | | | | | | | | |
 | Faturas dos convênios: ver (`financeiro.ver`); fechar o mês e registrar o pagamento da empresa (`financeiro.gerenciar`) (decisão 0047) | ✓ | | ✓ | | | | | | | |
-| Pacote contábil | ✓ | | ✓ | | | | | | | ✓ |
+| Pacote contábil: ver e baixar (`contabil.ver`) | ✓ | | ✓ | | | | | | | ✓ |
+| Pacote contábil: gerar o pacote do mês, marcar "Enviado" e "Recebido" (decisão 0082; `contabil.gerar`; quem gera e manda é o administrador, resposta do responsável de 29/12/2026) | ✓ | | ✓ | | | | | | | |
+| Pacote contábil: anexar ao mês a guia e o protocolo que o contador manda por fora (decisão 0082; `contabil.anexar`) | ✓ | | ✓ | | | | | | | |
 | Notas fiscais: ver a lista inteira, a situação, o motivo da rejeição, a venda e o histórico (E20 parte 1, decisão 0048; `fiscal.ver`; o caixa vê também a situação na conta do pedido) | ✓ | ✓ | ✓ | | | | | | | ✓ |
 | Notas fiscais: reenviar a nota rejeitada e "Emitir de novo" (decisão 0048, H2 respondida pelo responsável em 18/12/2026; `fiscal.emitir`). Sem `fiscal.ver` (supervisor e caixa): só as notas de hoje da loja (fuso da unidade), sem valores (sem total, sem a venda, sem as conversas com o emissor e com os valores do motivo escondidos); "Emitir de novo" só da nota descartada pelo sistema (a cancelada ou descartada pela gerência pede `fiscal.cancelar`, hipótese 12 revista e aprovada pelo responsável em 18/12/2026) | ✓ | ✓ | | ✓ | | ✓ | | | | |
 | Notas fiscais: pedir o cancelamento dentro do prazo e descartar a nota nunca autorizada; emitir de novo a nota que a gerência cancelou ou descartou; recebe os alertas do fiscal (decisão 0048, H2 e H3 de 18/12/2026, hipótese 12 aprovada em 18/12/2026; `fiscal.cancelar`) | ✓ | ✓ | | | | | | | | |
@@ -469,8 +476,11 @@ rara; a espera não pesa na loja. Só
 - A tela Funcionários mostra os botões "Dar cargo", "Tirar", "Desligar", zerar o segundo fator, definir o código e
   "Definir nova senha" na linha de um sócio investidor; para o programador eles funcionam (19/12/2026; o programador
   novo, só depois da quarentena, H7). Ao sócio
-  investidor em quarentena também aparecem, e o servidor recusa com a mensagem da quarentena (esconder para ele fica para
-  depois; a quarentena dura 24 h).
+  investidor em quarentena ~~também aparecem, e o servidor recusa com a mensagem da quarentena (esconder para ele fica para
+  depois; a quarentena dura 24 h)~~ não aparecem desde 29/12/2026 (nem ao Programador novo, H7): na linha de quem é sócio
+  ou Programador, a gaveta mostra só a frase da quarentena; "Definir nova senha" não aparece para ninguém; e o sócio
+  investidor em quarentena não vê o cargo de Programador em "Dar cargo" nem no cadastro. A página pergunta ao domínio
+  (`quarentenaDeQuemVe`); o servidor continua conferindo cada ação.
 
 **Definir nova senha (19/12/2026; perda de senha).** Responsável: "Programador pode conseguir excluir qualquer um,
 inclusive em casos de perda de celular ou senha." Antes não havia rota para a senha de outra pessoa (só a readmissão
@@ -708,9 +718,30 @@ Cada gestor só mexe em gente da própria unidade (criar, dar cargo, desligar, d
    por categoria e canal: RC-09, seção 2a.
 
 ## Limites conhecidos
-- O aviso "bloqueado" só aparece para login que existe: com 5 tentativas dá para saber se um
-  login existe. Aceito para o sistema interno (logins seguem o nome das pessoas). Medir a
-  diferença de tempo de resposta continua pendente (0010).
+- Pela porta pública (a tela de entrada), o login que existe e o que não existe respondem igual:
+  4 recusas "Usuário ou senha incorretos" e, da 5ª em diante, "bloqueado" (o teto de 5 por
+  endereço e pessoa, `LIMITE_DE_FORA.alvoEndereco10min`, conta também o login digitado que não
+  existe; conferido em `conferirLoginESenha`, 29/12/2026). O aviso "bloqueado" só aparece para
+  login que existe nos caminhos de quem já está dentro (a liberação na hora no caixa e no pedido,
+  o desbloqueio da tela do caixa) e na porta pública sem o endereço de quem pede (fora do nosso
+  proxy): ali, com 5 tentativas, dá para saber se um login existe. Aceito para o sistema interno
+  (precisa de alguém já logado; logins seguem o nome das pessoas). ~~Medir a
+  diferença de tempo de resposta continua pendente (0010).~~ **Medido em 29/12/2026** (função
+  `entrar` do domínio, banco de teste com a semente, senha errada, contadores zerados a cada
+  tentativa, 100 a 150 tentativas intercaladas por caso): o login que não existe já confere a
+  senha contra um hash falso do mesmo argon2 (`hashParaTempoConstante`), que é quase todo o tempo
+  da resposta. Pela porta pública (a tela de entrada) a mediana ficou em 26 a 32 ms para o login
+  que existe e 28 a 36 ms para o que não existe (o que não existe é 2 a 3 ms MAIS lento, pela
+  conta do teto dos inexistentes), com variação de 9 a 19 ms entre o 1º e o 3º quartil na mesma
+  máquina. O revisor mediu de novo (120 tentativas por caso, outra carga na máquina): mediana de
+  68,9 ms (existe) e 69,5 ms (não existe), com uns 26 ms entre os quartis. Pelos caminhos de
+  dentro (liberação no caixa, com alguém já logado) o que existe é 3 a 4 ms mais lento (a reserva
+  do erro). Conclusão: risco baixo; nada mudou no código. A diferença é menor que a variação de
+  uma mesma resposta, antes ainda da rede, e de fora cada login aceita no máximo 20 tentativas por
+  hora e 50 por dia (`LIMITE_DE_FORA`): as 50 amostras de um dia não separam 2 a 3 ms. Somadas
+  por muitos dias (o mesmo login tentado por semanas), em teoria poderiam separar. O que isso
+  revelaria é no máximo que um login existe (não a senha, nem acesso). Medir de novo se o argon2
+  ou os tetos mudarem.
 - O gerente geral não dá cargo a si mesmo, mas pode criar um login de caixa com senha que ele
   conhece. A auditoria registra quem criou; a conferência é do dono.
 - Recusas anônimas (sem sessão, tablet não cadastrado) são registradas; sem o limite de

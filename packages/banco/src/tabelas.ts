@@ -746,6 +746,9 @@ export interface EstoqueContagemTabela {
   motivo: string | null;
   aberta_por: number;
   aberta_em: Instante;
+  /** Chave contra repetição da abertura (0179) e a assinatura do conteúdo; as duas ou nenhuma. */
+  chave: ColumnType<string | null, string | null | undefined, never>;
+  assinatura: ColumnType<string | null, string | null | undefined, never>;
 }
 export interface EstoqueContagemItemTabela {
   id: Generated<number>;

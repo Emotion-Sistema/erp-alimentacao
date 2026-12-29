@@ -8,6 +8,8 @@
  * ajuda no "?", os itens para contar com borda fina (sem as peças da tela de horários) e um laranja só: o "Contar hoje"
  * quando a tela tem uma área só ou, com itens marcados, o "Começar a contar"; na tela de contar, o "Fechar e acertar o
  * estoque". Carregando e erro da lista com "Tentar de novo". As chamadas e os corpos são os mesmos de antes.
+ * Abrir contagem de itens ou inventário leva uma chave (0179): o toque duplo e o reenvio abrem uma contagem só no
+ * servidor; a chave troca depois de cada abertura (a rápida do dia já é uma por área e dia).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, Selo, varianteDaArea } from "@erp/interface";
@@ -17,7 +19,7 @@ import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, Campo, CampoDoGrupo, Grupo, OpcaoDoGrupo, Selecao, SelecaoDoGrupo } from "../Campo";
 import { formatarDataHora } from "../formatar";
 import { EstadoDaLista } from "../lista-padrao";
-import { podeTentarDeNovo, qtd, qtdComSinal, reais, unidadesDoItem } from "./comum";
+import { novaChave, podeTentarDeNovo, qtd, qtdComSinal, reais, unidadesDoItem } from "./comum";
 import type { ContextoDoEstoque, Opcao } from "./contexto";
 import { chaveDoItem } from "./PainelDoEstoque";
 import { MOTIVO_DO_ITEM_NA_RAPIDA, NOME_DA_SITUACAO, NOME_DO_LOCAL, NOME_DO_TIPO_DE_CONTAGEM, TE } from "./textos";
@@ -33,6 +35,7 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
   const [aberta, setAberta] = useState<ContagemVista | null>(null);
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [chave, setChave] = useState(novaChave);
   // A escolha dos itens fica aqui (e não no bloco) para o botão forte saber se há itens marcados.
   const [area, setArea] = useState(areas[0]!.valor);
   const [marcados, setMarcados] = useState<Set<string>>(() => new Set());
@@ -57,13 +60,14 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
     setMarcados(new Set());
   }
 
-  async function abrir(url: string, corpo: unknown) {
+  async function abrir(url: string, corpo: Record<string, unknown>, comChave = true) {
     if (ocupado) return;
     setOcupado(true);
     setErro("");
-    const r = await chamar<ContagemVista>(url, "POST", corpo);
+    const r = await chamar<ContagemVista>(url, "POST", comChave ? { ...corpo, chave } : corpo);
     setOcupado(false);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
+    if (comChave) setChave(novaChave());
     mostrar(r.dados);
     void recarregar();
   }
@@ -111,7 +115,7 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
           <p className="hor-secao__intro">{T.rapidaIntro}</p>
           <div className="est-contagem__botoes">
             {areas.map((a) => (
-              <Botao key={a.valor} variante={forteNaRapida ? "primario" : "secundario"} disabled={ocupado} onClick={() => void abrir("/api/estoque/contagens/rapida", { area: a.valor })}>
+              <Botao key={a.valor} variante={forteNaRapida ? "primario" : "secundario"} disabled={ocupado} onClick={() => void abrir("/api/estoque/contagens/rapida", { area: a.valor }, false)}>
                 {T.rapidaDe(a.texto)}
               </Botao>
             ))}
@@ -214,7 +218,7 @@ function EscolherItens({
   aoMarcar: (chave: string, marcado: boolean) => void;
   escolhidos: ItemDoPainel[];
   ocupado: boolean;
-  aoAbrir: (corpo: unknown) => void;
+  aoAbrir: (corpo: Record<string, unknown>) => void;
 }) {
   const [busca, setBusca] = useState("");
   const [motivo, setMotivo] = useState("");
