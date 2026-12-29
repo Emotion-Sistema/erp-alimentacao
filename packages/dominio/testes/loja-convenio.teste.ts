@@ -290,6 +290,18 @@ describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)"
     expect(de2.pedido.situacao).toBe("na_fatura");
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = loja_chave_resumo(${pedir.chave})`.execute(db)).rows[0]!.n).toBe(1);
+    // Migração 0175: a conta paga veio da função estreita (o sistema da loja, o total do pedido); a loja não grava outra por
+    // cima, nem pela função (uma vez só) nem direto (sem permissão de inserir), nem reabre a conta.
+    const sistema = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(db)).rows[0]!.id;
+    expect((await sql<{ tipo: string; total: number; por: number }>`SELECT tipo, total_centavos AS total, por FROM pedido_conta_evento WHERE pedido_id = ${x.pedido}`.execute(db)).rows).toEqual([
+      { tipo: "quitada", total: 4000, por: sistema },
+    ]);
+    await expect(sql`SELECT loja_conta_quitada_na_fatura(${x.pedido})`.execute(loja)).rejects.toThrow(/só marca a conta paga do pedido online pago inteiro na fatura da empresa/);
+    for (const tipo of ["quitada", "reaberta"])
+      await expect(sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${x.pedido}, ${tipo}, 4000, ${sistema})`.execute(loja)).rejects.toThrow(
+        /permission denied|permissão negada/,
+      );
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, conta: "quitada:4000" });
   });
 
   it("a baixa feita pela loja (papel restrito) usa o guardado e cruza as linhas do estoque: os avisos nascem (RC-09)", async () => {

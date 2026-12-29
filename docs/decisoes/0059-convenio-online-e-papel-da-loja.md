@@ -517,3 +517,26 @@ executam as funções. `clube-alergias.teste.ts` (revisão do PR 470, BAIXO 2): 
 devolve nulo (não falso), e a sessão que termina no meio do "Pagar" o recusa ("sua sessão terminou"), sem pedido nem cobrança.
 `packages/banco/testes/migracao-0133.teste.ts`: ida, volta (devolve à loja exatamente as permissões de antes, sem apagar
 dado) e ida. `infra/homologacao/ensaio-local.sh` e `loja-papel.teste.ts`: as listas novas.
+
+## A loja não marca a conta paga sozinha (29/12/2026, migração 0175)
+
+**O furo (recomendação pendente desde a 0132).** A "conta paga" de um pedido é o último evento dele em `pedido_conta_evento`
+ser `quitada`: o caixa tira o pedido de "a receber", a mesa fecha, o Clube dá os pontos da comanda, a nota fiscal é pedida
+(`fiscal_pedir_nota_no_pago`) e o pedido pode ser concluído. Desde esta decisão (parte 3) o `erp_loja` inseria nessa tabela
+sem nenhuma conferência, só por causa do resto zero do convênio. Com o processo da loja comprometido, ele gravava `quitada`
+em qualquer pedido (balcão, mesa, totem, o próprio pedido online esperando o Pix) e `reaberta` em pedido já pago (os pontos do
+Clube saíam e o caixa voltava a cobrar). A 0132 tinha fechado o "pago" da cobrança online (`loja_pagamento`); faltava este.
+
+**Agora.** O `erp_loja` só lê `pedido_conta_evento` (`TABELAS_DA_LOJA.ler`). A conta paga do resto zero passa pela função
+estreita `loja_conta_quitada_na_fatura(pedido)` (SECURITY DEFINER, só da loja; a gestão e o worker não executam), que confere
+no banco: pedido online (não do totem), sem cobrança online e sem pagar na entrega, a fatura da empresa do valor inteiro sem
+estorno (e nada além dela pago), a rodada já enviada, sem fim e sem nenhuma conta paga ou reaberta antes. Grava com o total do
+pedido online e o sistema da loja (`loja_autor_tecnico`): de quem chama, só o número do pedido. O Pago com dinheiro continua só
+do caixa (`erp_app`) e o Pago online só do provedor (o worker pela consulta, a gestão pelo aviso assinado), sem mudança.
+
+**Testes.** `loja-pago-so-provedor.teste.ts` (papéis reais): a loja não insere `quitada` nem `reaberta` em pedido nenhum, e a
+função recusa balcão, online esperando e online pago; a gestão e o worker não executam a função; o aviso do provedor três vezes
+em paralelo e mais uma, e a consulta do worker depois, dão um só pago, uma baixa, um ticket e uma conta paga (RC-01).
+`loja-convenio.teste.ts`: o resto zero continua, com a conta paga do sistema da loja, e a segunda chamada é recusada.
+`migracao-0175.teste.ts`: ida, volta exata das permissões e ida. `ensaio-local.sh` e `loja-papel.teste.ts`: as listas novas.
+Sabotagem (a tabela de volta na lista de inserção da loja; a função sem a regra "uma vez") deixou os testes vermelhos; desfeita.

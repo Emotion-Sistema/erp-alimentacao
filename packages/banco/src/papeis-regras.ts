@@ -292,6 +292,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DA_LOJA); a regra com o instante, de ninguém (só a função sem instante e os testes). A gestão dá o link (a tabela,
     -- como as outras); o worker não precisa dela.
     REVOKE EXECUTE ON FUNCTION acompanhe_do_link(bytea), acompanhe_do_link_em(bytea, timestamptz) FROM erp_app, erp_worker;
+    -- Migração 0175: a conta paga do resto zero do convênio pela loja é só da loja (FUNCOES_DA_LOJA). A gestão (caixa) e o worker
+    -- (provedor) gravam a conta paga direto, pelos caminhos deles.
+    REVOKE EXECUTE ON FUNCTION loja_conta_quitada_na_fatura(integer) FROM erp_app, erp_worker;
     REVOKE ALL ON pedido_acompanhe FROM erp_worker;
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
@@ -392,7 +395,7 @@ export const TABELAS_DA_LOJA = {
     // o tamanho e o arquivo da foto ativa de produto à venda. Nem quem enviou, nem as fotos inativas.
     "loja_foto", "loja_online_bairro",
     "loja_online_bairro_versao", "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr",
-    "pausa_venda", "pedido_conta_pedida", "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento",
+    "pausa_venda", "pedido_conta_evento", "pedido_conta_pedida", "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento",
     "pedido_prioridade", "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber",
     "pedido_servico_config", "pix_cobranca", "producao_item_evento", "produto", "produto_acabou",
     "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
@@ -419,7 +422,9 @@ export const TABELAS_DA_LOJA = {
     // sócios, a conta, o valor, o máximo, o histórico e o pedido em aberto) e lê na página do pedido. Nunca o recebimento do
     // motoboy nem o Pago do caixa.
     "loja_pedido_na_entrega",
-    "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
+    // A conta paga (pedido_conta_evento) NÃO (migração 0175): a loja só lê; a do resto zero do convênio só pela função
+    // loja_conta_quitada_na_fatura. Com a inserção, a loja marcava "quitada" (pago) em qualquer pedido.
+    "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
     // O registro dos avisos de pagamento (pix_aviso) NÃO (Portão 3, M2): a loja não trata aviso nem confirma pagamento (quem
     // confirma é o worker ou a rota do aviso na gestão). Com a inserção, a loja gravaria um "já tratado" falso para o
     // identificador de um pagamento de verdade, e o aviso verdadeiro viraria "repetido".
@@ -604,6 +609,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "loja_conta_anonimizar_pedidos(integer)",
   // A exclusão a pedido (LGPD): os vínculos da conta já apagada (revisão da 0061).
   "loja_conta_apagar_vinculos(integer)",
+  // A conta paga do resto zero do convênio (migração 0175; SECURITY DEFINER, estreita): só o pedido online pago inteiro na
+  // fatura da empresa, já enviado, uma vez, com o total do pedido e o sistema da loja. A loja não insere a conta paga direto.
+  "loja_conta_quitada_na_fatura(integer)",
   "loja_convenio_para_conferir(integer, text)",
   "loja_convenio_pessoa_ativa(integer, integer)",
   "loja_convenio_pessoa_do_resumo(integer, text, text, text)",
