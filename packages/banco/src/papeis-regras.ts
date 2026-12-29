@@ -240,6 +240,14 @@ export const PERMISSOES_DAS_TABELAS = `
     -- A gestão fica com o UPDATE em contabil_pacote e contabil_pacote_versao: os gatilhos travam a linha (FOR UPDATE), e os
     -- gatilhos de "nada muda" recusam qualquer mudança de verdade.
     REVOKE INSERT, UPDATE ON empresa_cadastro, contabil_pacote, contabil_pacote_versao, contabil_pacote_entrega FROM erp_worker;
+    -- Base do financeiro completo (migração 0185, decisão 0079): contas, saldo inicial e plano de contas são da gestão (com
+    -- financeiro.gerenciar). O worker só lê (os lançamentos automáticos dos próximos PRs apontam para elas, não as mudam).
+    -- Com a condição: os testes de migrações de antes (ex.: o da 0181) aplicam estas permissões sem a 0185.
+    DO $fin0185$ BEGIN
+      IF to_regclass('public.fin_conta') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta, fin_conta_saldo_inicial, fin_categoria FROM erp_worker;
+      END IF;
+    END $fin0185$;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
