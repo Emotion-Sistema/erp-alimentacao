@@ -33,6 +33,10 @@ conversor de unidades e embalagens. Sem nada que dependa da E30 (que está sendo
 ## O que deu errado ou surpreendeu
 - A decisão começou como 0078, mas a E30 (PR 700) já usa 0078 e a E31 (PR 701) usa 0082: ficou 0083 (o próximo livre
   acima dos PRs abertos). Sem migração neste PR.
+- O CI do PR (Testes de tela 1) falhou no `avisos.spec.ts`, fora das calculadoras: o "Li e entendi" gravava o resolvido
+  com o `now()` do início da transação, e a central tinha gravado o visto no meio, mais novo; a regra do banco
+  (`aviso_destino_check2`) recusava. Corrigido em `resolverAviso` (o resolvido fica no mais novo dos dois), com teste que
+  reproduz a corrida contra o PostgreSQL (vermelho sem a correção, com o mesmo erro do CI).
 - O nome `Conversao` já existia nos cadastros: o tipo do conversor virou `ConversaoDaCalculadora`.
 
 ## 👉 Ficou para o responsável
