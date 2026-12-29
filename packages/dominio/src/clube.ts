@@ -25,7 +25,7 @@ import {
   type RegrasDoClube,
 } from "./clube-comum";
 import { membrosDoClube } from "./clube-membro";
-import { pontosNaGestao, type PontosNaGestao } from "./clube-premios";
+import { pontosNaGestao, veDinheiroDoClube, type PontosNaGestao } from "./clube-premios";
 import { presentesDeDescontoNaGestao, type PresenteDeDesconto } from "./clube-presentes";
 import { chavesNaGestao, disparosDasCampanhas, type ChavesNaGestao, type DisparoDaCampanha } from "./clube-campanhas";
 import { PONTOS_VALIDADE_MAXIMA_MESES, PONTOS_VALIDADE_MINIMA_MESES } from "./clube-pontos-comum";
@@ -473,13 +473,16 @@ export type PainelDoClube = {
 
 export type MomentoDaLoja = { dia: number; hora: string; segundo: number };
 
-/** Agora na unidade de quem pede (ou na primeira, se a sessão não tem unidade), pelo relógio do servidor. */
+/**
+ * Agora na unidade de quem pede (ou na primeira, se a sessão não tem unidade), pelo relógio do servidor. Sessão sem
+ * unidade vai como nulo de verdade (`IS NOT DISTINCT FROM ...::int`, como o resto do arquivo), nunca um id de mentira.
+ */
 async function momentoDaLoja(db: Banco, unidadeId: number | null): Promise<MomentoDaLoja | null> {
   const m = (
     await sql<MomentoDaLoja>`
       SELECT extract(isodow FROM now() AT TIME ZONE u.fuso_horario)::int AS dia, to_char(now() AT TIME ZONE u.fuso_horario, 'HH24:MI') AS hora,
         floor(extract(second FROM now() AT TIME ZONE u.fuso_horario))::int AS segundo
-      FROM unidade u ORDER BY (u.id = ${unidadeId ?? 0}) DESC, u.id LIMIT 1`.execute(db)
+      FROM unidade u ORDER BY (u.id IS NOT DISTINCT FROM ${unidadeId ?? null}::int) DESC, u.id LIMIT 1`.execute(db)
   ).rows[0];
   return m ?? null;
 }
@@ -489,7 +492,7 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
   const quem = await exigir(db, ator, "clube.ver", { tipo: "clube" });
   // O dinheiro dos pontos (o valor de referência, o valor em aberto e os preços) só para quem muda o Clube (revisão do
   // PR 385, item 5): o gerente e o administrador, só com `clube.ver`, não recebem (dado financeiro, decisão 0041).
-  const financeiro = pode(quem.cargoAtivo, "clube.gerenciar");
+  const financeiro = veDinheiroDoClube(quem.cargoAtivo);
   const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm, pontos, presentesDeDesconto, chaves, disparos, agoraNaLoja] = await Promise.all([
     carregarRegras(db),
     carregarPremios(db),

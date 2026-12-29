@@ -215,6 +215,11 @@ export const ACOES = [
   // Financeiro (nunca para caixa nem gerente; os sócios têm, decisão 0041)
   "financeiro.ver",
   "financeiro.gerenciar",
+  // As contas onde o dinheiro fica (bancos, cartão de crédito da empresa e cofre) e o saldo inicial de cada uma (E30, decisão
+  // 0079, D1 decidida pelo responsável em 29/12/2026: "Administrador e sócios"): cadastrar, mudar e lançar o saldo inicial.
+  // Os sócios, o administrador e, como toda ação, o programador (decisão 0011). O cargo Financeiro NÃO (vê as contas com
+  // financeiro.ver). Fica em ACOES_FINANCEIRAS: o gerente (não sócio) nunca tem.
+  "financeiro.contas_gerenciar",
   "faturamento.ver",
   "contabil.ver",
   // Painéis (E33, decisão 0081, H1): abrir a área "Painéis" (os indicadores do RC-16). O que cada cargo vê DENTRO dela vem
@@ -246,6 +251,7 @@ export type Acao = (typeof ACOES)[number];
 export const ACOES_FINANCEIRAS: readonly Acao[] = [
   "financeiro.ver",
   "financeiro.gerenciar",
+  "financeiro.contas_gerenciar",
   "faturamento.ver",
   "contabil.ver",
   "contabil.gerar",

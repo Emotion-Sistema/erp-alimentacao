@@ -38,6 +38,7 @@ import {
 } from "../lista-padrao";
 import { inteiroDoTexto } from "./contas";
 import { JanelaDoPremio } from "./JanelaDoPremio";
+import { usarMexido } from "./mexido";
 import type { PropsDaAba } from "./TelaDoClube";
 import { TC } from "./textos";
 
@@ -56,7 +57,8 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
   const [erro, setErro] = useState("");
   const [erroPremio, setErroPremio] = useState("");
   const ref0 = painel.pontos?.referencia ?? null;
-  const [referencia, setReferencia] = useState(ref0 === null ? "" : textoDaReferencia(ref0).replace("R$ ", ""));
+  const referenciaNoCampo = ref0 === null ? "" : textoDaReferencia(ref0).replace("R$ ", "");
+  const [referencia, setReferencia] = useState(referenciaNoCampo);
   const [erroReferencia, setErroReferencia] = useState("");
   const [gravando, setGravando] = useState(false);
   const [janela, setJanela] = useState<{ premio?: Premio } | null>(null);
@@ -92,6 +94,7 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
 
   // O valor de referência do ponto (parte 4 da 0072, H14): só para a gestão.
   const refDigitada = referencia.trim() === "" ? null : (centesimosDeCentavoDoTexto(referencia) ?? undefined);
+  usarMexido(mudou || referencia !== referenciaNoCampo || janela !== null);
   async function salvarReferencia() {
     setErroReferencia("");
     if (refDigitada === undefined) return setErroReferencia(TC.pontos.erroReferencia);

@@ -163,7 +163,8 @@ conferir "$VERIFICAR" "o \"verificar\" (teste obrigatório) aceita pulado só on
 echo "== as telas e os ensaios não usam nada que a regra deixe de fora"
 # 1. Para onde apontam os import/require relativos das três suítes de tela (pasta de cima: apps/<app>[/<testes...>] ou
 # packages/<pacote>). Apareceu um destino novo: ajuste areas_do_arquivo (areas.sh) e ponha o destino aqui.
-CONHECIDOS="apps/gestao/testes-tela -> apps/gestao/testes-tela
+CONHECIDOS="apps/gestao/testes-tela -> apps/gestao
+apps/gestao/testes-tela -> apps/gestao/testes-tela
 apps/gestao/testes-tela -> packages/banco
 apps/gestao/testes-tela -> packages/dominio
 apps/gestao/testes-treino -> apps/gestao/testes-treino
