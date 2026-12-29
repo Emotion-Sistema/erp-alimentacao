@@ -26,7 +26,8 @@ import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
 import { calcularConta } from "./caixa-conta";
-import type { ContaNoCaixa } from "./caixa-comum";
+import { PAGADOR_DA_MESA, type ContaNoCaixa } from "./caixa-comum";
+import { parteEmCentavos } from "./dinheiro-comum";
 import { contaDaSessao } from "./cliente-conta";
 import {
   CLUBE_NA_MESA_DESLIGADO,
@@ -414,16 +415,16 @@ async function estadoDaMesa(db: Banco, m: { qrId: number; unidadeId: number; mes
   // Meu total: o prêmio é coberto pelos pontos; o desconto do Clube do envio já sai (o da rodada aberta é só a prévia).
   const valorMeu = (i: { meu: boolean; premio?: boolean; totalCentavos: number | null; clubeCentavos?: number }) =>
     i.meu && !i.premio ? (i.totalCentavos ?? 0) - (i.clubeCentavos ?? 0) : 0;
-  // Seu total (revisão do PR 683, item 3): o que já foi para a cozinha é a PARTE do celular na conta do caixa (a de quem pediu
-  // cada item, ou a da divisão gravada), com o desconto do caixa, o do Clube e os prêmios, como o caixa cobra; mais o que ele
-  // marcou e ainda não foi (a estimativa). O serviço fica fora nos dois casos, com e sem divisão (a página diz "sem o
-  // serviço"; o total da mesa diz "com N% de serviço"). Antes, sem divisão, a soma dos itens ignorava o desconto do caixa.
-  const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).toLowerCase();
-  const minhaParte = conta.pagadores.find((x) => x.pagador.toLowerCase() === rotuloEu);
-  // Sem parte na conta (nada enviado ainda, ou a divisão usou outro nome): os próprios itens, como antes.
-  const meuTotal = minhaParte
-    ? minhaParte.totalCentavos - minhaParte.servicoCentavos + naComanda.reduce((t, i) => t + valorMeu(i), 0)
-    : [...naComanda, ...naCozinha].reduce((t, i) => t + valorMeu(i), 0);
+  // Seu total: o que já foi para a cozinha é a PARTE do celular na conta do caixa (a de quem pediu cada item, ou a da divisão
+  // gravada), com o desconto do caixa, o do Clube, os prêmios e o SERVIÇO, como o caixa cobra (hipótese de exibição da revisão
+  // do PR 683: igual ao caixa); mais o que ele marcou e ainda não foi, com a estimativa do serviço pela mesma regra do caixa
+  // (`parteEmCentavos` sobre os itens). Com e sem divisão, do mesmo jeito.
+  const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).trim().toLowerCase();
+  const minhaParte = conta.pagadores.find((x) => x.pagador.trim().toLowerCase() === rotuloEu);
+  const comServico = (itens: number) => itens + parteEmCentavos(itens, conta.servicoPorcento);
+  const abertoMeu = naComanda.reduce((t, i) => t + valorMeu(i), 0);
+  // Sem parte na conta (nada enviado ainda, ou a divisão usou outro nome): os próprios itens, como antes, com o serviço.
+  const meuTotal = minhaParte ? minhaParte.totalCentavos + comServico(abertoMeu) : comServico([...naComanda, ...naCozinha].reduce((t, i) => t + valorMeu(i), 0));
   // A prévia só nos itens do membro e nas unidades dele (o banco diz: B7 e BAIXO 3 da revisão do PR 419).
   const doMembro = new Map(
     (await sql<{ pedido_item_id: number; quantidade: number }>`SELECT pedido_item_id, quantidade FROM clube_mesa_previa(${segredo as string})`.execute(db)).rows.map((x) => [
@@ -468,6 +469,43 @@ const textoDoNome = z
   .max(30, "Nome com no máximo 30 letras.")
   .refine(semInvisiveis, "Nome com caractere inválido.");
 
+/** O nome para comparar: sem maiúsculas, sem acentos e com um espaço só entre as palavras ("Ána  Paula" = "ana paula"). */
+const nomeParaComparar = (nome: string) =>
+  nome
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLocaleLowerCase("pt-BR")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** O nome reservado pela conta do caixa: "Mesa" (o que não tem dono, PAGADOR_DA_MESA) e "Cliente N" (o celular sem nome). */
+const NOME_RESERVADO_NA_MESA = "Este nome é usado pela conta da mesa. Escolha outro nome.";
+const nomeReservado = (n: string) => n === nomeParaComparar(PAGADOR_DA_MESA) || /^cliente \d+$/.test(n);
+
+/**
+ * O nome do celular na comanda, sem repetir o de outra pessoa (revisão do PR 683): o caixa junta pelo nome quem paga cada
+ * item ("Ana" e "ana" viravam um pagador só, e as duas viam a soma das duas partes). Ignorando maiúsculas e acentos, o nome
+ * que já está na comanda (outro celular, um item lançado com esse nome, a divisão gravada ou um pagamento) ganha o número
+ * seguinte: a segunda "Ana" vira "Ana 2". Roda sob a trava da mesa, na transação da entrada.
+ */
+async function nomeLivreNaComanda(trx: Banco, pedidoId: number, nome: string): Promise<string> {
+  const usados = new Set(
+    (
+      await sql<{ nome: string }>`
+        SELECT coalesce(s.nome, 'Cliente ' || s.numero) AS nome FROM mesa_sessao s WHERE s.pedido_id = ${pedidoId}
+        UNION SELECT i.cliente FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} AND i.cliente IS NOT NULL
+        UNION SELECT unnest(g.pagadores) FROM pedido_divisao_regra g JOIN pedido_divisao d ON d.id = g.divisao_id WHERE d.pedido_id = ${pedidoId}
+        UNION SELECT p.pagador FROM pedido_pagamento p WHERE p.pedido_id = ${pedidoId} AND p.pagador IS NOT NULL`.execute(trx)
+    ).rows.map((x) => nomeParaComparar(x.nome)),
+  );
+  if (!usados.has(nomeParaComparar(nome))) return nome;
+  for (let n = 2; ; n++) {
+    const fim = ` ${n}`;
+    const candidato = `${nome.slice(0, 30 - fim.length).trimEnd()}${fim}`;
+    if (!usados.has(nomeParaComparar(candidato))) return candidato;
+  }
+}
+
 /**
  * O celular entra na comanda aberta da mesa. Devolve o segredo (vai para o cookie; o banco guarda o
  * resumo). Celular que já está na comanda (cookie válido) continua o mesmo: repetir não cria outro.
@@ -492,6 +530,8 @@ export async function entrarNaMesa(
 async function entrarNaMesaSemClube(db: Banco, codigo: unknown, dados: unknown, segredoAtual: unknown, agora?: Date): Promise<{ segredo: string; numero: number }> {
   const m = await mesaDoCodigo(db, codigo);
   const d = validar(z.object({ nome: textoDoNome.optional() }).strict(), dados ?? {});
+  // "Mesa" e "Cliente N" são da conta do caixa: recusados (sem acento e sem maiúsculas também), no servidor.
+  if (d.nome !== undefined && nomeReservado(nomeParaComparar(d.nome))) throw new ErroDeRegra("dados_invalidos", NOME_RESERVADO_NA_MESA);
   const segredo = segredoNovo();
   return db.transaction().execute(async (trx) => {
     // A trava da mesa (a mesma do abrir pedido): a numeração "Cliente N" não repete.
@@ -518,9 +558,10 @@ async function entrarNaMesaSemClube(db: Banco, codigo: unknown, dados: unknown, 
       RETURNING contagem`.execute(trx);
     if (noMinuto.rows[0]!.contagem > ENTRADAS_POR_MINUTO_NA_COMANDA)
       throw new ErroDeRegra("bloqueado", "Muitas entradas seguidas nesta mesa. Espere um minuto e tente de novo.");
+    const nome = d.nome === undefined ? null : await nomeLivreNaComanda(trx, pedidoId, d.nome);
     const r = await sql<{ numero: number }>`
       INSERT INTO mesa_sessao (pedido_id, mesa_qr_id, resumo, numero, nome)
-      VALUES (${pedidoId}, ${m.qrId}, ${resumo(segredo)}, ${c.total + 1}, ${d.nome ?? null}) RETURNING numero`.execute(trx);
+      VALUES (${pedidoId}, ${m.qrId}, ${resumo(segredo)}, ${c.total + 1}, ${nome}) RETURNING numero`.execute(trx);
     return { segredo, numero: r.rows[0]!.numero };
   });
 }
