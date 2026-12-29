@@ -32,6 +32,7 @@ import { Totens } from "./SecaoTotens";
 import { Maquininhas } from "./SecaoMaquininhas";
 import { PixDosTotens } from "./SecaoPixDosTotens";
 import { Tvs } from "./SecaoTvs";
+import { VideoDoPendrive } from "./SecaoPendrive";
 import { Aparelhos } from "./SecaoAparelhos";
 import { Estacoes, TiposDeProducao } from "./SecaoCozinha";
 import { HorariosDeVenda, Turnos } from "./SecaoLoja";
@@ -67,6 +68,8 @@ function conteudoDaTela(tela: CodigoDaTela, p: PermissoesDaTela): ReactNode {
       );
     case "tvs":
       return <Tvs />;
+    case "tvs-pendrive":
+      return <VideoDoPendrive />;
     case "aparelhos":
       return <Aparelhos />;
     case "fiscal":

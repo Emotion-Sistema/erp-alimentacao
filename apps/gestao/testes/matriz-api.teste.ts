@@ -309,6 +309,13 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/financeiro/faturas/fechar", acao: "financeiro.gerenciar", chamar: (c) => r.fecharFaturaDaEmpresa(req("/api/financeiro/faturas/fechar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/faturas/quitar", acao: "financeiro.gerenciar", chamar: (c) => r.quitarFaturaDaEmpresa(req("/api/financeiro/faturas/quitar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/faturas/estornar", acao: "financeiro.gerenciar", chamar: (c) => r.estornarQuitacaoDaFaturaDaEmpresa(req("/api/financeiro/faturas/estornar", "POST", c, {})) },
+  // Base do financeiro completo (E30 PR 1, decisão 0079): contas, saldo inicial e plano de contas. Ver com financeiro.ver;
+  // mudar com financeiro.gerenciar. Corpo vazio: a permissão vem antes e nada é gravado.
+  { metodo: "GET", caminho: "/api/financeiro/contas", acao: "financeiro.ver", chamar: (c) => r.verContasFinanceiras(req("/api/financeiro/contas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/contas", acao: "financeiro.gerenciar", chamar: (c) => r.gravarContaFinanceira(req("/api/financeiro/contas", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/contas/saldo-inicial", acao: "financeiro.gerenciar", chamar: (c) => r.gravarSaldoInicial(req("/api/financeiro/contas/saldo-inicial", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/financeiro/plano-de-contas", acao: "financeiro.ver", chamar: (c) => r.verOPlanoDeContas(req("/api/financeiro/plano-de-contas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/plano-de-contas", acao: "financeiro.gerenciar", chamar: (c) => r.gravarCategoriaDoPlano(req("/api/financeiro/plano-de-contas", "POST", c, {})) },
   // Núcleo fiscal (E20 parte 1, decisão 0048): ver com fiscal.ver (gerência, financeiro e contador) ou, só as notas de hoje
   // e sem valores, com fiscal.emitir (supervisor e caixa); reenviar e emitir de novo com fiscal.emitir (gerência,
   // supervisor e caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (sócios, administrador e
@@ -448,6 +455,9 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.verTvs(req("/api/tvs", "GET", c)) },
   { metodo: "POST", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.novaTv(req("/api/tvs", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/tvs/[id]/codigo", acao: "tvs.gerenciar", chamar: (c) => r.novoCodigoDaTv(req(`/api/tvs/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
+  // O vídeo das TVs de produtos pelo pendrive (E34, decisão 0080): a mesma ação das TVs de senhas.
+  { metodo: "GET", caminho: "/api/tvs/pendrive", acao: "tvs.gerenciar", chamar: (c) => r.verProdutosParaOPendrive(req("/api/tvs/pendrive", "GET", c)) },
+  { metodo: "GET", caminho: "/api/tvs/pendrive/foto/[id]", acao: "tvs.gerenciar", chamar: (c) => r.verFotoParaOPendrive(req(`/api/tvs/pendrive/foto/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/tvs/[id]/revogar", acao: "tvs.gerenciar", chamar: (c) => r.revogarATv(req(`/api/tvs/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
   // Aparelho liberado pelo QR do sócio (decisão 0075): a situação e a leitura do QR são públicas (o aparelho novo ainda não
   // entrou; testes em aparelho-liberado-api.teste.ts); o resto pede a ação. Corpo vazio é recusado depois da permissão.

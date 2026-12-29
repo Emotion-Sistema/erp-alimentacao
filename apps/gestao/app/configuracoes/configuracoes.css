@@ -216,3 +216,21 @@
 .apl-portao > p { margin: 0; }
 .apl-este { margin-bottom: var(--espaco-3); }
 .cfg-maquininha__numero { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; color: var(--cor-texto); }
+
+/* TVs de produtos (pendrive), E34: as escolhas do vídeo, a lista em ordem e o passo a passo. */
+.cfg-pendrive__opcoes { display: grid; gap: var(--espaco-3); }
+.cfg-pendrive__cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+.cfg-pendrive__produto { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); padding: var(--espaco-2) 0; border-bottom: 1px solid var(--cor-linha); }
+.cfg-pendrive__produto:last-child { border-bottom: 0; }
+.cfg-pendrive__nome { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1); }
+.cfg-pendrive__posicao { font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
+.cfg-pendrive__andamento { display: grid; gap: var(--espaco-2); }
+.cfg-pendrive__andamento progress { width: 100%; height: 12px; accent-color: var(--cor-marca); }
+.cfg-pendrive__pronto { display: grid; gap: var(--espaco-2); }
+.cfg-pendrive__pronto h4 { margin: 0; }
+.cfg-pendrive__passos { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--espaco-1); }
+/* Os grupos do vídeo sem a moldura do navegador (Visual Balcão): título forte, opções com alvo de toque e espaço entre elas. */
+.cfg-pendrive__grupo { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--espaco-1); }
+.cfg-pendrive__grupo > legend { padding: 0; margin-bottom: var(--espaco-1); font-weight: var(--peso-forte); }
+.cfg-pendrive__grupo .cadastros__opcao { min-height: var(--alvo-toque); }
+.cfg-pendrive__mudancas { margin: var(--espaco-1) 0 0; padding-left: 1.25rem; }

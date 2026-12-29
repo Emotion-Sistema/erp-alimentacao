@@ -34,7 +34,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "estacoes.ver": { grupo: "Pessoas e acesso", frase: "Ver quem está em cada tablet da cozinha (estações)" },
   "estacoes.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar e desligar os tablets da cozinha (estações)" },
   "totens.gerenciar": { grupo: "Configurações", frase: "Parear, ver e revogar os totens de autoatendimento" },
-  "tvs.gerenciar": { grupo: "Configurações", frase: "Parear, ver e revogar as TVs de retirada (senhas Preparando e Pronto)" },
+  "tvs.gerenciar": { grupo: "Configurações", frase: "Parear, ver e revogar as TVs de retirada (senhas Preparando e Pronto) e gerar o vídeo do pendrive das TVs de produtos" },
   "aparelhos.liberar": { grupo: "Pessoas e acesso", frase: "Mostrar o QR que libera um aparelho novo para entrar na gestão" },
   "aparelhos.gerenciar": { grupo: "Pessoas e acesso", frase: "Ver e revogar os aparelhos liberados e ligar ou desligar \"Exigir aparelho liberado\"" },
   "auditoria.ver": { grupo: "Pessoas e acesso", frase: "Ver a auditoria: quem fez o quê e quando" },

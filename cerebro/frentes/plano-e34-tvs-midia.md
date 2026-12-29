@@ -1,6 +1,27 @@
 # Plano da E34: TVs e mídia
 
-- Data: 29/12/2026. Situação: **proposta; nada é construído antes do "ok" do responsável.**
+- Data: 29/12/2026. Situação: **ESCOPO MUDADO pelo responsável em 29/12/2026 (seção logo abaixo).** O que vem depois dela é o
+  plano antigo (player web), guardado para o futuro.
+
+## Escopo novo (decisão do responsável, 29/12/2026): o vídeo do pendrive
+- **O que ele disse:** as duas TVs de mídia mostram só os produtos e tocam **pelo pendrive, no USB da própria TV**, como a casa
+  já faz hoje ("não dá para só colocar um pendrive e deixar algo rodando, pois já fizeram isso antes nessas TVs"). Não vai haver
+  player web nem aparelho ligado no HDMI dessas TVs. A TV maior, das senhas, é **Smart TV** e usa a página `/painel` que já
+  existe (decisão 0077). Depois ele corrigiu: as TVs de mídia rodam **um vídeo**, não uma apresentação de fotos.
+- **O que a E34 entrega agora (PR 1, `feat/e34-pr1-pacote-pendrive`, sem migração):** em Configurações, Totens e TVs, a tela
+  **"TVs de produtos (pendrive)"**. A pessoa escolhe os produtos (só os à venda agora na loja, com foto) e a ordem, a posição
+  da TV (deitada 1920 x 1080 ou em pé 1080 x 1920), os segundos de cada produto (padrão 6), a passagem (esmaecer ou corte) e
+  se mostra o nome e o preço da loja sobre a foto. O **vídeo é feito no navegador** (WebCodecs, H.264, 30 quadros por segundo,
+  sem som e sem trilha de áudio) e baixado como MP4; depois, o passo a passo do pendrive (FAT32 ou exFAT, abrir o vídeo, ligar
+  a repetição, conferir na TV na primeira vez). O servidor só entrega a lista com o preço e as fotos. Quem pode:
+  **`tvs.gerenciar`** (a mesma das TVs de senhas: sócios, administrador e programador). Registro: **decisão 0080**
+  (número reservado para a E34).
+- **Fica para depois (se um dia quiserem):** o player web da seção 1 abaixo (biblioteca de vídeos e imagens, grupos de telas,
+  playlists, agenda por faixa de horário, publicar e voltar versão, situação de cada TV), um aparelho ligado no HDMI, vídeos
+  enviados pela equipe, preço ao vivo na tela e troca sozinha quando o produto acaba.
+- **O trabalho do player web ficou guardado** na branch `feat/e34-midia-biblioteca` (GitHub, sem PR): biblioteca de mídia com a
+  migração **0184** (vídeos e imagens no banco, em pedaços, tetos de 50 MB e 2 GB), as ações `midia.editar` e `midia.publicar`
+  e as rotas `/api/midia`. **Sem teste, para o futuro**; o número 0184 terá de ser revisto se um dia for retomada.
 - 29/12/2026: o responsável respondeu as perguntas 2 e 7 (seção "Respostas do responsável (29/12)", antes da seção 4). A
   pergunta 1 continua aberta.
 - Pedido: `docs/03-roteiro-de-fases.md` (E34: "piloto em duas telas"). Requisito: RC-02 (central de mídia e TVs) e RC-04

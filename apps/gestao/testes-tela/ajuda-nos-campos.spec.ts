@@ -453,6 +453,15 @@ test.describe("telas internas do administrador", () => {
     await formato.selectOption("a_definir");
   });
 
+  test("TVs de produtos (Configurações, decisão 0080): posição da TV, segundos, passagem, nome e preço", async ({ page }) => {
+    // O vídeo do pendrive (E34): os campos do vídeo, cada um com a explicação e o exemplo (a lista dos produtos usa a do grupo).
+    await page.context().clearCookies();
+    await entrar(page, "gerente.geral", true);
+    await page.goto("/configuracoes?secao=totens&tela=tvs-pendrive");
+    await expect(page.getByTestId("segundos-por-produto")).toBeVisible();
+    await conferirAjuda(page, "configurações (TVs de produtos, pendrive)", 6);
+  });
+
   test("Aparelhos (Configurações, decisão 0075): nome deste aparelho, nome do aparelho novo, motivo de revogar, motivo e código de desligar", async ({ page }) => {
     // Este navegador ainda não tem aparelho liberado: em preparação, o formulário "Liberar este aparelho".
     await page.goto("/configuracoes?secao=aparelhos");

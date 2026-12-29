@@ -92,6 +92,8 @@ const PALAVRAS_DA_CONFIGURACAO: Readonly<Record<CodigoDaTela, string>> = {
   totens: "totem totens autoatendimento aparelho parear pareamento codigo revogar quiosque",
   // TVs de senhas (decisão 0077, PR 5a do plano da senha).
   tvs: "tv tvs televisao painel senha senhas retirada pronto preparando parear pareamento codigo revogar",
+  // TVs de produtos: o vídeo do pendrive (E34, decisão 0080).
+  "tvs-pendrive": "tv tvs televisao pendrive usb video videos produto produtos fotos foto propaganda midia cardapio salao",
   // Aparelhos liberados pelo QR do sócio (decisão 0075).
   aparelhos: "aparelho aparelhos celular tablet computador liberar liberado qr revogar exigir seguranca entrada",
   // Configuração fiscal (E20 parte 1, decisão 0048).
