@@ -27,16 +27,20 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   1. Abrir o navegador da TV e entrar em `/painel`; parear com o código que aparece.
   2. Ver se as senhas aparecem.
   3. Tirar a TV da tomada, religar e ver se o painel volta sozinho, ainda pareado. Se falhar, a alternativa é 1 aparelho Izy Play (pesquisa no PR 699).
-- [ ] 👉 Testar o vídeo de exemplo do pendrive numa TV de produtos (o coordenador mandou o arquivo):
-  1. Copiar o vídeo para um pendrive e ligar o pendrive na TV de produtos.
-  2. Abrir o vídeo pelo reprodutor da TV e deixar tocar até o fim, sem travar.
-  3. Ver se as cores aparecem certas. Contar ao Claude o que viu.
-- [ ] 👉 Responder 4 perguntas (responda "ok" ou o que quer mudar em cada uma):
-  1. Clube: o presente de boas-vindas também entra quando o caixa marca Pago num pedido "pagar na entrega"? (PR 714)
-  2. E30 D1: o cargo Financeiro também cadastra contas e o saldo inicial, ou só os sócios e o ADM?
-  3. E32/E33 H1: quem vê cada calculadora e cada painel? Proposta: o gerente vê o CMV em R$ da área dele e os R$ dos painéis
-     de Hoje, Ontem e 7 dias.
-  4. H-G4-2, chamado do garçom pela mesa: 1 aviso por celular a cada 2 min; um pedido guardado vira aviso sozinho. Ok assim?
+- [ ] 👉 Testar os vídeos do pendrive numa TV de produtos (o coordenador mandou no chat o ZIP com 6 variantes, TESTE1 a TESTE6):
+  1. Descompactar o ZIP e copiar os 6 vídeos para um pendrive; ligar o pendrive na TV de produtos.
+  2. Abrir cada vídeo (TESTE1 a TESTE6) pelo reprodutor da TV e deixar tocar até o fim.
+  3. Anotar, para cada um, se abriu, se travou e se as cores aparecem certas. Contar ao Claude o que viu.
+- [ ] 👉 (Quando quiser) Dar o "ok" (ou corrigir) nas hipóteses H1 a H6 da decisão 0080 (vídeo do pendrive das TVs).
+- [ ] 👉 (Quando quiser) Dar o "ok" (ou corrigir) na hipótese H-G4-1 da decisão 0034 (limites da página do QR inválido da mesa; texto no PR 710).
+- [x] ✔ 29/12/2026 (respondidas pelo responsável) 4 perguntas:
+  1. Clube: o presente de boas-vindas também entra quando o caixa marca Pago num pedido "pagar na entrega"? **SIM.**
+  2. E30 D1: contas e saldo inicial: **só administrador e sócios.**
+  3. E32/E33 H1: **confirmada** (o gerente vê o CMV em R$ da área dele e as vendas em R$ de Hoje, Ontem e 7 dias; Mês e período
+     livre só os sócios).
+  4. Chamado do garçom pela mesa: **aprovado** na versão nova: o primeiro chamado na hora; "pedir a conta" sempre na hora; outros
+     motivos juntos a cada 2 min; sem resposta em 3 min, reaviso e supervisor/gerente; 6 min urgente; repetido conta como um; o
+     cliente vê o estado verdadeiro do chamado.
 - [x] ✔ 29/12/2026 (assinado pelo responsável; o limite de jobs do Actions ao mesmo tempo passa de 20 para 40, pela documentação do GitHub) 👉 (Opcional) Decidir se assina o GitHub Pro: hoje a conta Free roda 20 jobs ao mesmo tempo e cada PR usa 14; o Pro dá 40. O preço não foi confirmado.
 
 ## Portão 3 (27/12)
