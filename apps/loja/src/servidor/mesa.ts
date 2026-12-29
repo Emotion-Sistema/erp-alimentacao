@@ -11,7 +11,8 @@ import { type Banco } from "@erp/banco";
 import { bancoDaLoja } from "./banco";
 import {
   cardapioDaUnidade,
-  celularEstaNaMesa,
+  erroDoQrInvalido,
+  situacaoNaMesa,
   chamarPelaMesa,
   ligarClubePelaMesa,
   paraOutraPessoaPelaMesa,
@@ -145,6 +146,16 @@ export const LIMITES_DA_MESA = {
 type GrupoDaRota = keyof typeof LIMITES_DA_MESA;
 
 /**
+ * O código do QR que não vale (não existe ou foi trocado) conta num contador só dele (G4, item 17; risco B1 da decisão 0034,
+ * hipótese H-G4-1), e não no limite do grupo: um celular no Wi-Fi da loja que insiste num QR velho ou inventado não gasta mais
+ * o entrar (20 por IP) do salão inteiro. Por IP, 600 por minuto: a página com um QR velho continua perguntando a cada 2 s
+ * (30 por minuto), então cabem 20 celulares assim na mesma rede (uma mesa cheia cujo QR foi trocado com a página aberta).
+ * "todos" é o fusível geral dele, como o de cada grupo. Não é teto de quem tem o código certo: um IP barrado aqui ainda
+ * entra, lê e chama na mesa de verdade.
+ */
+export const LIMITES_DO_QR_INVALIDO = { ip: 600, todos: 30_000 };
+
+/**
  * O contador da mesa inteira só conta quem está nela (revisão do PR 464, M2): pedido sem sessão valendo nesta mesa (sem
  * cookie, cookie inventado, de outra mesa ou de comanda fechada) conta só por celular e por IP. Exceções:
  * - entrar: ainda não há sessão, então a mesa conta todos; por isso lá o limite por IP (20) é menor que o da mesa (30), e
@@ -163,10 +174,11 @@ export function usarRelogioDoLimite(fn: () => Date | undefined) {
 /**
  * Embrulha cada rota: confere a origem do POST e o limite do grupo antes de qualquer regra. Quem passou de um limite para
  * ali e não gasta o contador seguinte, como a loja online faz com o teto geral.
+ * - Código do QR que não vale (não existe ou foi trocado): só o contador do QR inválido (LIMITES_DO_QR_INVALIDO) e 404.
  * - Celular com sessão valendo nesta mesa: celular, IP e mesa, nessa ordem (o celular abusado não gasta o IP do Wi-Fi da
  *   loja). Ele NÃO passa pelo fusível geral (revisão do PR 486, M2): já tem o próprio limite e o teto de 30 por comanda, e
  *   um ataque espalhado que esgote o fusível não para a página de quem está sentado.
- * - Sem sessão valendo (sem cookie, cookie inventado, mesa que não existe): IP antes do celular (revisão do PR 486, B1),
+ * - Sem sessão valendo (sem cookie, cookie inventado, de outra mesa ou comanda fechada): IP antes do celular (revisão do PR 486, B1),
  *   para o IP barrado não gravar a linha do celular inventado; depois a mesa (só no entrar ou sem IP) e o fusível geral.
  * Conferir a sessão vem antes dos limites: é uma leitura pelo índice, mais barata que as gravações dos contadores.
  */
@@ -174,7 +186,7 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
   const limites = LIMITES_DA_MESA[grupo];
   return async (req: Request, { params }: { params: Promise<{ codigo: string }> }): Promise<Response> => {
     try {
-      if (req.method !== "GET") conferirOrigem(req);
+      if (req.method !== "GET") conferirOrigem(req, { exigir: true });
       const { codigo } = await params;
       // Código fora do formato: 404 sem tocar no banco (B1), nem no contador do limite.
       exigirFormatoDoQr(codigo);
@@ -182,7 +194,14 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
       const db = obterBanco();
       const quem = ip(req);
       const agora = relogioDoLimite();
-      const naMesa = segredo ? await celularEstaNaMesa(db, codigo, segredo) : false;
+      const situacao = await situacaoNaMesa(db, codigo, segredo);
+      if (situacao === "qr_invalido") {
+        // O código que não vale (G4, item 17): o contador dele, por IP e o fusível; nunca o limite do grupo nem o da mesa.
+        const porIp = quem ? [{ chave: chaveDoLimite("mesa:invalido:ip", quem), maximo: LIMITES_DO_QR_INVALIDO.ip }] : [];
+        await limitarRequisicoes(db, [...porIp, { chave: "mesa:invalido:todos", maximo: LIMITES_DO_QR_INVALIDO.todos }], agora);
+        throw erroDoQrInvalido();
+      }
+      const naMesa = situacao === "na_mesa";
       const doCelular = segredo ? [{ chave: chaveDoLimite(`mesa:${grupo}:cel`, segredo), maximo: limites.celular }] : [];
       const doIp = quem ? [{ chave: chaveDoLimite(`mesa:${grupo}:ip`, quem), maximo: limites.ip }] : [];
       await limitarRequisicoes(db, naMesa ? [...doCelular, ...doIp] : [...doIp, ...doCelular], agora);

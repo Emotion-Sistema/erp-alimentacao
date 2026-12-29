@@ -70,3 +70,20 @@ export async function confirmarMesa(page: Page, numero = MESA_DOS_TESTES) {
   await page.getByRole("button", { name: "Sim", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Como você quer pagar?" })).toBeVisible();
 }
+
+/**
+ * Para o relógio da página: daqui em diante ele só anda quando o teste manda (`clock.runFor`, `passar`). Com a máquina lenta, o
+ * relógio que corre sozinho põe as esperas da tela (a nova tentativa em 5 s, a consulta da conta de 5 em 5 s, o aviso de 2,2 s)
+ * fora do ponto que o teste espera. A pausa fica um pouco à frente da hora da página (como em painel-servidor.spec.ts); se a
+ * máquina demorar e esse ponto ficar no passado, tenta de novo.
+ */
+export async function pararORelogio(page: Page) {
+  for (let vez = 0; ; vez++) {
+    try {
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 200);
+      return;
+    } catch (e) {
+      if (vez >= 4 || !/to the past/.test(String(e))) throw e;
+    }
+  }
+}

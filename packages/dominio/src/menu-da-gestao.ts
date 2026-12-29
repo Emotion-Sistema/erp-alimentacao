@@ -146,6 +146,9 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
     itens: [
       // Relatório de vendas (parte 10): a mesma ação das vendas da tela Hoje; Mês, Personalizado e o lucro a página confere.
       { caminho: "/relatorios/vendas", texto: "Relatório de vendas", curto: "Vendas", acao: "caixa.fechamentos_ver", icone: "grafico" },
+      // Painéis (E33, decisão 0081): os indicadores do RC-16; cada número abre a lista que o forma. O que cada cargo vê dentro
+      // (R$, pedidos, só o salão, Mês e Personalizado) a página e a rota da origem conferem.
+      { caminho: "/relatorios/paineis", texto: "Painéis", acao: "paineis.ver", icone: "painel" },
       { caminho: "/estoque/custos", texto: "Custos do estoque", curto: "Custos", acao: "custos.ver", icone: "moeda" },
       { caminho: "/consumo-funcionarios", texto: "Consumo dos funcionários", curto: "Consumo", acao: "funcionarios.consumo", icone: "recibo" },
       { caminho: "/alteracoes", texto: "Alterações de pedidos", curto: "Alterações", acao: "auditoria.ver", icone: "recibo" },

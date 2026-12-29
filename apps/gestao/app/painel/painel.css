@@ -98,6 +98,15 @@
 .pn-barras__barra { display: block; height: 100%; border-radius: 3px; }
 .pn-barras__barra--atual { background: var(--grafico-atual); }
 .pn-barras__barra--neutra { background: var(--grafico-anterior); }
+.pn-barras__apoio { grid-column: 1 / -1; font-size: 0.75rem; color: var(--cor-texto-suave); }
+/* A linha que abre o detalhe (Painéis, decisão 0081): o botão ocupa a linha toda, com o alvo de 44 px. */
+.pn-barras__botao {
+  width: 100%; min-height: var(--alvo-controle); margin: -4px 0; padding: 4px var(--espaco-2); border: 0; border-radius: var(--raio-controle);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.pn-barras__botao:hover { background: color-mix(in srgb, var(--cor-texto) 3%, transparent); }
+.pn-barras__botao:hover .pn-barras__valor { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.pn-barras__botao:focus-visible { outline: none; box-shadow: var(--anel-foco); }
 
 /* ---------- Tabela do painel (canais, consumo) ---------- */
 .pn-tabela { width: 100%; border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
@@ -159,3 +168,9 @@
   .pn__botoes, .pn__filtros, .pn-bloco__mais { display: none !important; }
   .pn-numero, .pn-bloco { box-shadow: none; border: 1px solid var(--cor-linha); break-inside: avoid; }
 }
+
+/* O canal escolhido e "Só o salão" ao lado do período (Painéis, decisão 0081): selos, nunca resumo em linha corrida. */
+.pn__selos { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: var(--espaco-2); vertical-align: middle; }
+
+/* A lista da origem (Painéis, decisão 0081): "Pedido 123" numa linha só; no celular a tabela vira cartões (pn-tabela--cartoes). */
+.pn-origem__pedido { white-space: nowrap; }

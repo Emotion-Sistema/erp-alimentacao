@@ -85,7 +85,7 @@ validade, vencido bloqueado sozinho. Não mexe no RC-01; cada item é só leitur
 - ~~E14/E16: mostrar ao cliente da mesa as etapas do preparo.~~ Feito na E16 (04/12/2026).
 - E17: dividir a conta por cliente da mesa (ordem "Cliente N" já gravada) e derrubar o celular quando a conta for paga.
 - Segurança: papel do banco só da loja (hoje a loja usa `erp_app`, que alcança todas as tabelas), com acesso só às tabelas da mesa e do pedido.
-- Chamado pela mesa: limitar a um aviso por celular a cada poucos minutos (hoje trocar o motivo gera aviso novo).
+- ~~Chamado pela mesa: limitar a um aviso por celular a cada poucos minutos (hoje trocar o motivo gera aviso novo).~~ Feito no G4 (29/12/2026, 2 minutos, H-G4-2 da 0034).
 
 ## Da E14 (revisor, 04/12/2026)
 - Ajustar pela tela (sem programação) os limites das cores e o tempo do aviso de pedido parado.
@@ -100,3 +100,9 @@ validade, vencido bloqueado sozinho. Não mexe no RC-01; cada item é só leitur
 - S13: tempo de espera no site, depois de semanas de dados reais.
 - Tablet: a fila de cada tela mostra no máximo 200 tickets (`filaDaEstacao`); se a casa passar disso num dia, rever.
 - Previsão: item do próprio pedido já em preparo ainda conta a fila dos outros (pelo lado seguro); refinar se a casa achar a previsão alta.
+
+## Fila técnica da coordenação (29/12/2026)
+- S3/S4 segurança da loja (depois de 709 e 715): INSERT por coluna, sem escolher o `id` (nada de OVERRIDING SYSTEM VALUE), em todas
+  as tabelas que `erp_loja`, `erp_totem` e `erp_site` inserem; `loja_pedido` colado em delivery da equipe; consumo conforme
+  a ficha; A5/A6 (estoque direto).
+- Preço com escolha obrigatória nos cartões da loja online e do totem (`menorPreco`), depois do 696.
