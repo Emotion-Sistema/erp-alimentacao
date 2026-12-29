@@ -36,11 +36,14 @@ A E31 começa pelo que não depende delas.
   preencher vem no PR 2 (Configurações, com a ação que já existe, `configuracao.gerenciar`: sócios, administrador e
   programador).
 - **`contabil_pacote`**: um por loja e mês (competência = 1º dia do mês, H3). **H14:** só de mês que **já acabou** no fuso
-  da loja (o banco recusa o mês corrente): um pacote de mês pela metade sairia com números que ainda vão mudar.
+  da loja (o banco recusa o mês corrente): um pacote de mês pela metade sairia com números que ainda vão mudar. O fuso da
+  loja fica só em duas funções com o instante como parâmetro (`contabil_dia_da_loja` e `contabil_mes_acabou`), que as
+  regras chamam com a hora do banco e o teste chama com o relógio fixado na virada do mês (revisão do PR 701, L1).
 - **`contabil_pacote_versao`**: a versão (1, 2, 3..., sem pular), a **fotografia** (H1: os números de cada seção, como o
   servidor os reuniu, em JSON), a **impressão** (sha256 do texto da fotografia, calculada pelo banco), os dados da empresa
-  usados (a linha do cadastro que vale agora, e a fotografia tem de dizer a mesma razão social, CNPJ e nome fantasia), quem
-  gerou e quando. O PDF, as planilhas e o ZIP saem sempre da fotografia: a versão 1 continua igual mesmo que o mês mude.
+  usados (a linha do cadastro que vale agora; o bloco `empresa` da fotografia tem de ser exatamente o do cadastro, com as três
+  chaves e o nome fantasia vazio como null, nunca ausente: assim a mesma empresa é sempre o mesmo JSON; revisão do PR 701,
+  L4), quem gerou e quando. O PDF, as planilhas e o ZIP saem sempre da fotografia: a versão 1 continua igual mesmo que o mês mude.
   - **H2 no banco:** uma versão nova com a fotografia igual à da última é recusada ("Nada mudou desde a versão N"). O
     servidor compara antes e devolve a versão que já existe; gerar de novo sem mudança não grava nada. A comparação é com a
     **última** versão: se o mês muda e depois volta ao que era, nasce a versão seguinte (igual à antiga nos números).
@@ -55,6 +58,11 @@ A E31 começa pelo que não depende delas.
   "Recebido" (quando o contador confirmou por fora, marcado por quem enviou; H5). O dia vai do dia em que a versão foi gerada
   até hoje (marcar depois é normal; no futuro, não). Dois toques no mesmo envio não viram dois; reenviar por outro meio ou em
   outro dia é outro envio. "Recebido" só depois de um envio da versão, uma vez por versão.
+- Textos (razão social, nome fantasia, observação do envio) sem caractere de controle nem invisível, pela
+  `empresa_texto_limpo` da 0053 (revisão do PR 701, L5).
+- **Papéis:** a gestão (`erp_app`) grava; o worker (`erp_worker`) só lê as quatro tabelas (para o aviso do PR 11). A gestão
+  mantém o UPDATE em `contabil_pacote` e `contabil_pacote_versao` porque os gatilhos travam a linha (FOR UPDATE); os
+  gatilhos de "nada muda" recusam qualquer mudança de verdade (revisão do PR 701, L3).
 - A hora de toda linha é a do banco (ninguém grava com outra data). A volta da migração é recusada se houver qualquer pacote
   ou dado da empresa (o histórico não se apaga).
 
@@ -111,6 +119,9 @@ pacote não é gerado (H11).
 - `packages/banco/testes/migracao-0181.teste.ts` (PostgreSQL real): ida, volta e ida; CNPJ conferido; mês corrente recusado;
   versões em ordem; a mesma fotografia recusada (inclusive com as chaves em outra ordem); A, B, A vira versão 3; impressão =
   sha256 da fotografia; dados da empresa de agora e da mesma loja; duas gerações ao mesmo tempo; envio e recebido; nada muda
-  nem se apaga; volta com dados recusada. Sabotagens (ficaram vermelhas e foram desfeitas): sem o "nada mudou", sem a trava
-  do pacote, recebido sem envio, mês corrente aceito.
+  nem se apaga (TRUNCATE recusado pelo gatilho de cada tabela); volta com dados recusada; o fuso da loja na virada do mês
+  com a sessão em UTC, em Tóquio e em São Paulo; o worker só lê; nome fantasia ausente recusado; caractere invisível
+  recusado. Sabotagens (ficaram vermelhas e foram desfeitas): sem o "nada mudou", sem a trava do pacote, recebido sem envio,
+  mês corrente aceito, fuso trocado por UTC, fuso da sessão, sem o gatilho de TRUNCATE do pacote, sem o REVOKE do worker,
+  comparação antiga do nome fantasia, conferência antiga de caractere.
 - `packages/dominio/testes/matriz.teste.ts`: as duas ações novas só com administrador, sócios, financeiro e programador.

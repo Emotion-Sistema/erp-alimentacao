@@ -24,10 +24,11 @@ SET LOCAL lock_timeout = '5s';
 CREATE TABLE empresa_cadastro (
   id            integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   unidade_id    integer NOT NULL REFERENCES unidade (id),
-  razao_social  text NOT NULL CHECK (length(razao_social) BETWEEN 3 AND 150 AND razao_social = btrim(razao_social) AND razao_social !~ '[[:cntrl:]]'),
+  razao_social  text NOT NULL CHECK (length(razao_social) BETWEEN 3 AND 150 AND razao_social = btrim(razao_social) AND empresa_texto_limpo(razao_social, false)),
+  -- Sem caractere de controle nem invisível (espaço de largura zero, troca de direção...): a mesma empresa_texto_limpo da 0053.
   -- Só os 14 números, com os dígitos verificadores conferidos (a mesma função do formulário Para empresas, migração 0053).
   cnpj          text NOT NULL CHECK (empresa_cnpj_valido(cnpj)),
-  nome_fantasia text CHECK (length(nome_fantasia) BETWEEN 2 AND 80 AND nome_fantasia = btrim(nome_fantasia) AND nome_fantasia !~ '[[:cntrl:]]'),
+  nome_fantasia text CHECK (length(nome_fantasia) BETWEEN 2 AND 80 AND nome_fantasia = btrim(nome_fantasia) AND empresa_texto_limpo(nome_fantasia, false)),
   por           integer NOT NULL REFERENCES usuario (id),
   em            timestamptz NOT NULL DEFAULT clock_timestamp()
 );
@@ -54,12 +55,22 @@ CREATE TABLE contabil_pacote (
 CREATE TRIGGER contabil_pacote_imutavel BEFORE UPDATE OR DELETE ON contabil_pacote FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER contabil_pacote_sem_truncate BEFORE TRUNCATE ON contabil_pacote FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
+-- O dia da loja num instante, pelo fuso DELA (nunca o da sessão nem o do servidor), e se um mês já acabou nesse instante.
+-- O instante é parâmetro para o teste fixar o relógio na virada do mês; as regras abaixo passam a hora do banco. O fuso
+-- da loja só aparece aqui.
+CREATE FUNCTION contabil_dia_da_loja(p_unidade integer, p_em timestamptz) RETURNS date
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT (p_em AT TIME ZONE u.fuso_horario)::date FROM unidade u WHERE u.id = p_unidade
+$$;
+CREATE FUNCTION contabil_mes_acabou(p_unidade integer, p_competencia date, p_em timestamptz) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce(p_competencia < date_trunc('month', contabil_dia_da_loja(p_unidade, p_em))::date, false)
+$$;
+
 -- Só mês que já acabou no fuso da loja (H14): o pacote de um mês pela metade sairia com números que ainda vão mudar.
 CREATE FUNCTION contabil_pacote_regra() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE v_mes_de_hoje date;
 BEGIN
-  SELECT date_trunc('month', clock_timestamp() AT TIME ZONE u.fuso_horario)::date INTO v_mes_de_hoje FROM unidade u WHERE u.id = NEW.unidade_id;
-  IF NEW.competencia >= v_mes_de_hoje THEN
+  IF NOT contabil_mes_acabou(NEW.unidade_id, NEW.competencia, clock_timestamp()) THEN
     RAISE EXCEPTION 'O pacote é de um mês que já acabou: % ainda não terminou na loja.', to_char(NEW.competencia, 'MM/YYYY') USING ERRCODE = 'check_violation';
   END IF;
   NEW.criado_em := clock_timestamp();
@@ -97,12 +108,10 @@ DECLARE
   v_pacote contabil_pacote;
   v_ultima contabil_pacote_versao;
   v_cadastro empresa_cadastro;
-  v_mes_de_hoje date;
   f jsonb := NEW.fotografia;
 BEGIN
   SELECT * INTO v_pacote FROM contabil_pacote WHERE id = NEW.pacote_id FOR UPDATE;
-  SELECT date_trunc('month', clock_timestamp() AT TIME ZONE u.fuso_horario)::date INTO v_mes_de_hoje FROM unidade u WHERE u.id = v_pacote.unidade_id;
-  IF v_pacote.competencia >= v_mes_de_hoje THEN
+  IF NOT contabil_mes_acabou(v_pacote.unidade_id, v_pacote.competencia, clock_timestamp()) THEN
     RAISE EXCEPTION 'O pacote é de um mês que já acabou.' USING ERRCODE = 'check_violation';
   END IF;
   SELECT * INTO v_ultima FROM contabil_pacote_versao WHERE pacote_id = NEW.pacote_id ORDER BY versao DESC LIMIT 1;
@@ -117,15 +126,14 @@ BEGIN
   IF v_cadastro.id IS NULL OR v_cadastro.id <> NEW.empresa_cadastro_id THEN
     RAISE EXCEPTION 'O pacote usa os dados da empresa de agora (razão social e CNPJ em Configurações).' USING ERRCODE = 'check_violation';
   END IF;
-  -- A forma da fotografia e o que ela diz do mês e da empresa.
+  -- A forma da fotografia e o que ela diz do mês e da empresa. O bloco da empresa é exatamente o do cadastro, com as três
+  -- chaves (nome fantasia vazio = null, nunca ausente) e nada mais: assim a mesma empresa é sempre o mesmo JSON, e "nada
+  -- mudou" não depende de como o servidor escreveu (ausente e null seriam uma versão nova sem mudança).
   IF jsonb_typeof(f -> 'formato') IS DISTINCT FROM 'number' OR (f ->> 'formato') !~ '^[1-9][0-9]?$'
      OR f ->> 'competencia' IS DISTINCT FROM to_char(v_pacote.competencia, 'YYYY-MM')
      OR jsonb_typeof(f -> 'simulacao') IS DISTINCT FROM 'boolean'
      OR jsonb_typeof(f -> 'secoes') IS DISTINCT FROM 'object'
-     OR jsonb_typeof(f -> 'empresa') IS DISTINCT FROM 'object'
-     OR f -> 'empresa' ->> 'razaoSocial' IS DISTINCT FROM v_cadastro.razao_social
-     OR f -> 'empresa' ->> 'cnpj' IS DISTINCT FROM v_cadastro.cnpj
-     OR f -> 'empresa' ->> 'nomeFantasia' IS DISTINCT FROM v_cadastro.nome_fantasia THEN
+     OR f -> 'empresa' IS DISTINCT FROM jsonb_build_object('razaoSocial', v_cadastro.razao_social, 'cnpj', v_cadastro.cnpj, 'nomeFantasia', v_cadastro.nome_fantasia) THEN
     RAISE EXCEPTION 'A fotografia do pacote não bate com o mês ou com os dados da empresa.' USING ERRCODE = 'check_violation';
   END IF;
   NEW.impressao := encode(sha256(convert_to(NEW.fotografia::text, 'UTF8')), 'hex');
@@ -143,7 +151,7 @@ CREATE TABLE contabil_pacote_entrega (
   tipo        text NOT NULL CHECK (tipo IN ('enviado', 'recebido')),
   meio        text NOT NULL CHECK (meio IN ('email', 'whatsapp', 'em_maos', 'outro')),
   dia         date NOT NULL,
-  observacao  text CHECK (length(observacao) BETWEEN 1 AND 300 AND observacao = btrim(observacao) AND observacao !~ '[[:cntrl:]]'),
+  observacao  text CHECK (length(observacao) BETWEEN 1 AND 300 AND observacao = btrim(observacao) AND empresa_texto_limpo(observacao, false)),
   por         integer NOT NULL REFERENCES usuario (id),
   em          timestamptz NOT NULL DEFAULT clock_timestamp(),
   -- "Outro" meio pede a observação (qual foi).
@@ -162,8 +170,8 @@ DECLARE
   v_hoje date;
 BEGIN
   -- A trava da versão: o envio e o recebido da mesma versão, um de cada vez.
-  SELECT (v.gerada_em AT TIME ZONE u.fuso_horario)::date, (clock_timestamp() AT TIME ZONE u.fuso_horario)::date INTO v_gerada, v_hoje
-  FROM contabil_pacote_versao v JOIN contabil_pacote p ON p.id = v.pacote_id JOIN unidade u ON u.id = p.unidade_id
+  SELECT contabil_dia_da_loja(p.unidade_id, v.gerada_em), contabil_dia_da_loja(p.unidade_id, clock_timestamp()) INTO v_gerada, v_hoje
+  FROM contabil_pacote_versao v JOIN contabil_pacote p ON p.id = v.pacote_id
   WHERE v.id = NEW.versao_id FOR UPDATE OF v;
   IF NEW.dia < v_gerada OR NEW.dia > v_hoje THEN
     RAISE EXCEPTION 'O dia vai de % (quando a versão foi gerada) até hoje.', to_char(v_gerada, 'DD/MM/YYYY') USING ERRCODE = 'check_violation';

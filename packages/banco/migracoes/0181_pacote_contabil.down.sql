@@ -17,5 +17,7 @@ DROP TABLE contabil_pacote_versao;
 DROP FUNCTION contabil_pacote_versao_regra();
 DROP TABLE contabil_pacote;
 DROP FUNCTION contabil_pacote_regra();
+DROP FUNCTION contabil_mes_acabou(integer, date, timestamptz);
+DROP FUNCTION contabil_dia_da_loja(integer, timestamptz);
 DROP TABLE empresa_cadastro;
 DROP FUNCTION empresa_cadastro_hora_do_banco();
