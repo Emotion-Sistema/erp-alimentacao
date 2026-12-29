@@ -25,3 +25,4 @@ export * from "./rotas/producao";
 export * from "./rotas/saude";
 export * from "./rotas/sessao";
 export * from "./rotas/totens-pix";
+export * from "./rotas/tvs-pendrive";
