@@ -387,9 +387,9 @@ export async function resolverAviso(db: Banco, ator: Ator | null, avisoId: numbe
       await atenderChamadoNaTrx(trx, ator, linha.dados ?? {});
     }
     await sql`INSERT INTO aviso_resolucao (aviso_id, usuario_id, resolvido) VALUES (${String(avisoId)}, ${ator.usuarioId}, true)`.execute(trx);
-    // O resolvido nunca antes do visto (CHECK da migração 0004): se outra aba marcou o visto numa transação que começou depois
-    // desta (o sino da mesma pessoa, ao mesmo tempo que o "Li e entendi"), o now() daqui é anterior ao visto já gravado, e o
-    // banco recusava o "Li e entendi" (CI do PR 710). `greatest` ignora o visto nulo.
+    // `now()` é a hora em que ESTA transação começou. Se a central marcou o aviso como visto enquanto esta esperava a trava
+    // (o "visto" e o "Li e entendi" chegam juntos), o visto gravado é mais novo que o nosso `now()`: o resolvido fica no mais
+    // novo dos dois, para nunca ficar antes do visto (a regra do banco recusa; CI do PR 702, avisos.spec).
     await sql`UPDATE aviso_destino SET visto_em = coalesce(visto_em, now()), resolvido_em = coalesce(resolvido_em, greatest(now(), visto_em))
       WHERE usuario_id = ${ator.usuarioId} AND aviso_id = ${String(avisoId)} AND resolvido_em IS NULL`.execute(trx);
   });
