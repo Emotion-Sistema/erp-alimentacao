@@ -27,7 +27,7 @@ export const NOME_DO_TIPO_DE_CATEGORIA: Readonly<Record<TipoDeCategoria, string>
   socios: "Sócios (fora do resultado da operação)",
 };
 
-/** Limites dos campos (os mesmos do banco, migração 0180). */
+/** Limites dos campos (os mesmos do banco, migração 0185). */
 export const LIMITES_DO_FINANCEIRO_BASE = {
   nomeMinimo: 2,
   nomeMaximo: 60,

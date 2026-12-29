@@ -1,5 +1,5 @@
 /**
- * Base do financeiro completo (E30 PR 1; RC-15; decisão 0079; migração 0180), contra PostgreSQL real: as contas onde o
+ * Base do financeiro completo (E30 PR 1; RC-15; decisão 0079; migração 0185), contra PostgreSQL real: as contas onde o
  * dinheiro fica (banco, cartão de crédito da empresa e cofre), o saldo inicial lançado à mão (vale o último, nada se apaga,
  * o mesmo envio duas vezes grava uma vez só, também ao mesmo tempo) e o plano de contas em dois níveis (só se desativa; a
  * fixa não se desativa; o banco confere as mesmas regras). Permissões: ver com financeiro.ver, mudar com
@@ -10,6 +10,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  CARGOS,
+  consultarAuditoria,
+  pode,
   lancarSaldoInicial,
   listarContasFinanceiras,
   salvarCategoriaDoPlano,
@@ -192,6 +195,11 @@ describe("saldo inicial (resposta R7: manual)", () => {
     expect(await saldosNoBanco(c.id)).toBe(1);
     await lancarSaldoInicial(db, socio, envio);
     expect(await saldosNoBanco(c.id)).toBe(1);
+    // Mesmo dia e valor com motivo NOVO: é outro lançamento (grava, e o motivo novo é o que vale).
+    const conta = contaPorNome((await lancarSaldoInicial(db, adm, { ...envio, motivo: "Conferido com o extrato" })).contas, c.nome);
+    expect(await saldosNoBanco(c.id)).toBe(2);
+    expect(conta.saldoInicial).toMatchObject({ valorCentavos: 50_000_00, motivo: "Conferido com o extrato" });
+    expect(conta.saldosAnteriores.map((x) => x.motivo)).toEqual(["Saldo do dia"]);
   });
 
   it("recusa: dia que ainda não chegou, centavos quebrados, conta desativada (também no banco), conta de outra loja, valor grande demais", async () => {
@@ -318,6 +326,34 @@ describe("plano de contas gerencial (H1): dois níveis, só se desativa", () => 
         await sql<{ ativa: boolean; filhas: number }>`SELECT g.ativa, (SELECT count(*)::int FROM fin_categoria c WHERE c.pai_id = g.id AND c.ativa) AS filhas FROM fin_categoria g WHERE g.id = ${g.id}`.execute(db)
       ).rows[0]!;
       expect(r.ativa || r.filhas === 0).toBe(true);
+    }
+  });
+});
+
+describe("auditoria (RC-12, decisão 0041): sem financeiro.ver, o registro do financeiro fica sem os detalhes", () => {
+  it("quem vê a auditoria e não o financeiro vê quem, o quê e quando, sem valor, motivo, frase, nome nem banco da conta", async () => {
+    const nome = nomeNovo("Conta secreta");
+    const c = await novaConta(socio, { tipo: "banco", nome, instituicao: "Banco Escondido" });
+    await lancarSaldoInicial(db, socio, { contaId: c.id, data: hoje, valorCentavos: 987_654_32, motivo: "Motivo escondido" });
+    await salvarCategoriaDoPlano(db, socio, { tipo: "despesa", nome: nomeNovo("Grupo escondido") });
+    const doFinanceiro = (l: { alvoTipo: string | null }) => typeof l.alvoTipo === "string" && l.alvoTipo.startsWith("fin_");
+    // Os sócios veem tudo.
+    const doSocio = (await consultarAuditoria(db, investidor, { usuarioId: socio.usuarioId, limite: 200 })).filter(doFinanceiro);
+    expect(doSocio.map((l) => l.alvoTipo)).toEqual(expect.arrayContaining(["fin_conta", "fin_conta_saldo_inicial", "fin_categoria"]));
+    expect(JSON.stringify(doSocio)).toContain("Banco Escondido");
+    expect(JSON.stringify(doSocio)).toContain("R$ 987.654,32");
+    // Todo cargo que vê a auditoria e não vê o financeiro (o gerente que não é sócio, o supervisor...).
+    const semFinanceiro = CARGOS.filter((cargo) => pode(cargo, "auditoria.ver") && !pode(cargo, "financeiro.ver"));
+    expect(semFinanceiro).toContain("gerente");
+    for (const cargo of semFinanceiro) {
+      const a = await atorDoCargo(db, cargo);
+      const vistos = (await consultarAuditoria(db, a, { usuarioId: socio.usuarioId, limite: 200 })).filter(doFinanceiro);
+      const ids = new Set(doSocio.map((l) => l.id));
+      const mesmos = vistos.filter((l) => ids.has(l.id));
+      expect(mesmos.length, cargo).toBe(doSocio.length);
+      for (const l of mesmos) expect(Object.keys(l.detalhes as object).sort(), cargo).toEqual(["oculto", "operacao"]);
+      const texto = JSON.stringify(mesmos);
+      for (const segredo of ["Banco Escondido", "Conta secreta", "987.654", "98765432", "Motivo escondido", "Grupo escondido", "valorCentavos"]) expect(texto, `${cargo}: ${segredo}`).not.toContain(segredo);
     }
   });
 });

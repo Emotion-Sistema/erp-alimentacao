@@ -135,6 +135,11 @@ async function situacaoDosCaixas(db: Banco, deps: { tipo: string; id: number }[]
   return new Map(r.rows.map((x) => [x.chave, { unidadeId: x.unidade_id, livre: x.livre }]));
 }
 
+/** Registro do financeiro completo (E30, decisão 0079): o alvo começa com "fin_". Uma regra só para os PRs que vierem. */
+export function ehDoFinanceiro(l: { alvoTipo: string | null }): boolean {
+  return typeof l.alvoTipo === "string" && l.alvoTipo.startsWith("fin_");
+}
+
 /**
  * Auditoria (RC-17). Sangria cega (decisão 0069): para quem pode recontar envelopes (qualquer cargo vigente com
  * `caixa.conferir`) e não é sócio, os valores em espécie de um caixa saem sem o valor até a recontagem (H8); o registro continua na
@@ -189,8 +194,14 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
   // O fechamento da sorveteria (decisão 0046): o motivo da correção pode ter um valor escrito; só quem vê o faturamento.
   const veFaturamento = pode(quem.cargoAtivo, "faturamento.ver");
   const veConvenio = pode(quem.cargoAtivo, "financeiro.ver") || pode(quem.cargoAtivo, "convenios.gerenciar");
-  if (veConta && veFaturamento && veConvenio) return linhas;
+  // O financeiro completo (E30, decisão 0079): todo alvo que começa com "fin_" (contas, saldo inicial, plano de contas e o que
+  // vier) é dado do financeiro. Sem financeiro.ver (o gerente que não é sócio, o supervisor), o registro continua (quem, o quê,
+  // quando), sem os detalhes (valor, motivo, a frase com o valor, o nome e o banco da conta).
+  const veFinanceiro = pode(quem.cargoAtivo, "financeiro.ver");
+  if (veConta && veFaturamento && veConvenio && veFinanceiro) return linhas;
   return linhas.map((l) => {
+    if (!veFinanceiro && ehDoFinanceiro(l))
+      return { ...l, detalhes: { operacao: ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null, oculto: "Financeiro: só os sócios e o financeiro veem os detalhes." } };
     if (!veConta && ehDaContaDoFuncionario(l))
       return {
         ...l,

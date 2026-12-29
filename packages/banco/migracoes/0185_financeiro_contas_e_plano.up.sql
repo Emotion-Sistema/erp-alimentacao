@@ -1,4 +1,4 @@
--- 0180: base do financeiro completo (E30 PR 1; RC-15; decisão 0079). Só adiciona.
+-- 0185: base do financeiro completo (E30 PR 1; RC-15; decisão 0079). Só adiciona.
 --
 -- 1. Contas onde o dinheiro fica (H9 da E30, ajustada pelas respostas R1, R7 e R9): conta no banco ou de pagamento (Itaú,
 --    Unicred, Mercado Pago), cartão de crédito da empresa (a fatura vira conta a pagar, R9) e o cofre da loja (um por
@@ -67,11 +67,19 @@ CREATE INDEX fin_conta_saldo_inicial_conta ON fin_conta_saldo_inicial (conta_id,
 CREATE TRIGGER fin_conta_saldo_inicial_imutavel BEFORE UPDATE OR DELETE ON fin_conta_saldo_inicial FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_conta_saldo_inicial_sem_truncate BEFORE TRUNCATE ON fin_conta_saldo_inicial FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- O saldo inicial só entra em conta ativa.
+-- O saldo inicial só entra em conta ativa e é de hoje ou de um dia que já passou, no dia da loja (fuso dela).
 CREATE FUNCTION fin_conta_saldo_inicial_regra() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  conta_ativa boolean;
+  hoje date;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM fin_conta WHERE id = NEW.conta_id AND ativa) THEN
+  SELECT c.ativa, (clock_timestamp() AT TIME ZONE u.fuso_horario)::date INTO conta_ativa, hoje
+  FROM fin_conta c JOIN unidade u ON u.id = c.unidade_id WHERE c.id = NEW.conta_id;
+  IF NOT coalesce(conta_ativa, false) THEN
     RAISE EXCEPTION 'A conta está desativada: reative antes de lançar o saldo inicial.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.data > hoje THEN
+    RAISE EXCEPTION 'O saldo inicial é de hoje ou de um dia que já passou.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
@@ -107,11 +115,17 @@ CREATE INDEX fin_categoria_pai ON fin_categoria (pai_id, ordem);
 -- As regras do plano, no banco (a tela e o domínio conferem antes, com a mesma trava):
 -- dois níveis só; a categoria tem o tipo do grupo; grupo desativado não recebe categoria ativa; grupo com categoria ativa
 -- não se desativa; a fixa não se desativa; grupo, tipo, chave, "fixa" e quem criou nunca mudam. Uma trava só para o plano:
--- duas mudanças ao mesmo tempo (desativar o grupo e reativar uma categoria dele) entram uma depois da outra.
+-- duas mudanças ao mesmo tempo (desativar o grupo e reativar uma categoria dele) entram uma depois da outra (só em READ
+-- COMMITTED, para a consulta depois da trava ver o que a outra gravou).
 CREATE FUNCTION fin_categoria_regra() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   grupo fin_categoria;
 BEGIN
+  -- A trava só põe em fila quem vê o que o outro gravou: em REPEATABLE READ ou SERIALIZABLE a consulta seguinte usaria a
+  -- foto do começo da transação e deixaria passar uma categoria ativa num grupo desativado. Só READ COMMITTED.
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'O plano de contas só muda em READ COMMITTED.' USING ERRCODE = 'check_violation';
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtext('fin_categoria'));
   IF TG_OP = 'UPDATE' THEN
     IF NEW.id <> OLD.id OR NEW.pai_id IS DISTINCT FROM OLD.pai_id OR NEW.tipo <> OLD.tipo OR NEW.chave IS DISTINCT FROM OLD.chave
@@ -147,31 +161,8 @@ CREATE TRIGGER fin_categoria_sem_apagar BEFORE DELETE ON fin_categoria FOR EACH 
 CREATE TRIGGER fin_categoria_sem_truncate BEFORE TRUNCATE ON fin_categoria FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- O plano inicial (H1 da E30). Os sócios e o financeiro mudam os nomes, criam e desativam depois; se o contador mandar o
--- plano dele (pergunta C1), ajustamos os nomes. "fixa" = o sistema vai usar sozinho num próximo PR.
--- Ida depois de uma volta (só em desenvolvimento): o plano, as contas e os saldos voltam do arquivo, com os mesmos números,
--- no lugar do plano inicial (nada se perde; o arquivo continua). Sem arquivo, o plano inicial.
-DO $$
-BEGIN
-  IF to_regclass('fin_categoria_arquivo_0180') IS NOT NULL THEN
-    EXECUTE 'INSERT INTO fin_categoria (id, pai_id, tipo, nome, chave, fixa, ordem, ativa, criado_por, criado_em, atualizado_por, atualizado_em)
-      OVERRIDING SYSTEM VALUE
-      SELECT id, pai_id, tipo, nome, chave, fixa, ordem, ativa, criado_por, criado_em, atualizado_por, atualizado_em
-      FROM fin_categoria_arquivo_0180 ORDER BY pai_id IS NOT NULL, id';
-    EXECUTE 'INSERT INTO fin_conta (id, unidade_id, tipo, nome, instituicao, dia_fechamento, dia_vencimento, ativa, criado_por, criado_em, atualizado_por, atualizado_em)
-      OVERRIDING SYSTEM VALUE
-      SELECT id, unidade_id, tipo, nome, instituicao, dia_fechamento, dia_vencimento, ativa, criado_por, criado_em, atualizado_por, atualizado_em
-      FROM fin_conta_arquivo_0180 ORDER BY id';
-    -- O saldo de uma conta desativada depois volta também (a regra "só em conta ativa" vale para o lançamento novo).
-    ALTER TABLE fin_conta_saldo_inicial DISABLE TRIGGER fin_conta_saldo_inicial_regra;
-    EXECUTE 'INSERT INTO fin_conta_saldo_inicial (id, conta_id, data, valor_centavos, motivo, por, em) OVERRIDING SYSTEM VALUE
-      SELECT id, conta_id, data, valor_centavos, motivo, por, em FROM fin_conta_saldo_inicial_arquivo_0180 ORDER BY id';
-    ALTER TABLE fin_conta_saldo_inicial ENABLE TRIGGER fin_conta_saldo_inicial_regra;
-    PERFORM setval(pg_get_serial_sequence('fin_categoria', 'id'), max(id)) FROM fin_categoria HAVING count(*) > 0;
-    PERFORM setval(pg_get_serial_sequence('fin_conta', 'id'), max(id)) FROM fin_conta HAVING count(*) > 0;
-    PERFORM setval(pg_get_serial_sequence('fin_conta_saldo_inicial', 'id'), max(id)) FROM fin_conta_saldo_inicial HAVING count(*) > 0;
-  END IF;
-END $$;
-
+-- plano dele (pergunta C1), ajustamos os nomes. "fixa" = o sistema vai usar sozinho num próximo PR. Criado e mudado na
+-- mesma hora: a volta reconhece o plano que ninguém mexeu (o gatilho troca a hora a cada mudança).
 WITH grupos (chave, tipo, nome, ordem) AS (
   VALUES
     ('receitas', 'receita', 'Receitas', 10),
@@ -187,8 +178,8 @@ WITH grupos (chave, tipo, nome, ordem) AS (
     ('investimentos', 'investimento', 'Investimentos', 110),
     ('socios', 'socios', 'Sócios', 120)
 )
-INSERT INTO fin_categoria (pai_id, tipo, nome, chave, fixa, ordem)
-SELECT NULL, tipo, nome, chave, false, ordem FROM grupos WHERE to_regclass('fin_categoria_arquivo_0180') IS NULL ORDER BY ordem;
+INSERT INTO fin_categoria (pai_id, tipo, nome, chave, fixa, ordem, criado_em, atualizado_em)
+SELECT NULL, tipo, nome, chave, false, ordem, now(), now() FROM grupos ORDER BY ordem;
 
 WITH categorias (grupo, chave, nome, fixa, ordem) AS (
   VALUES
@@ -230,8 +221,7 @@ WITH categorias (grupo, chave, nome, fixa, ordem) AS (
     ('socios', 'socios.retiradas', 'Retiradas', true, 2),
     ('socios', 'socios.aportes', 'Aportes', true, 3)
 )
-INSERT INTO fin_categoria (pai_id, tipo, nome, chave, fixa, ordem)
-SELECT g.id, g.tipo, c.nome, c.chave, c.fixa, c.ordem
+INSERT INTO fin_categoria (pai_id, tipo, nome, chave, fixa, ordem, criado_em, atualizado_em)
+SELECT g.id, g.tipo, c.nome, c.chave, c.fixa, c.ordem, now(), now()
 FROM categorias c JOIN fin_categoria g ON g.chave = c.grupo AND g.pai_id IS NULL
-WHERE to_regclass('fin_categoria_arquivo_0180') IS NULL
 ORDER BY g.ordem, c.ordem;

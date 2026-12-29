@@ -1,17 +1,17 @@
 /**
- * Base do financeiro completo (E30 PR 1; RC-15; decisão 0079; migração 0180).
+ * Base do financeiro completo (E30 PR 1; RC-15; decisão 0079; migração 0185).
  *
  * Contas onde o dinheiro fica (H9, ajustada pelas respostas R1, R7 e R9):
  * - Conta no banco (Itaú, Unicred, Mercado Pago), cartão de crédito da empresa (a fatura vira conta a pagar num próximo PR)
  *   e o cofre da loja (um por loja). O tipo nunca muda; o resto muda com autor e hora, e a auditoria guarda o antes e o
  *   depois. Conta nunca se apaga: só se desativa.
  * - Saldo inicial: lançamento manual (R7: "deixe manual"), com data, valor em centavos, motivo, autor e hora. Só inserção:
- *   corrigir é lançar outro, e vale o último. O mesmo saldo mandado duas vezes (clique duplo, a tela que reenvia) grava uma
- *   vez só: a trava da conta põe os dois em fila e o segundo vê que já está lançado.
+ *   corrigir é lançar outro, e vale o último. O mesmo saldo (dia, valor e motivo) mandado duas vezes (clique duplo, a tela
+ *   que reenvia) grava uma vez só: a trava da conta põe os dois em fila e o segundo vê que já está lançado.
  *
  * Plano de contas gerencial (H1): dois níveis (grupo e categoria), com o plano inicial na migração. O nome muda; o grupo, o
  * tipo e a chave, não. Nada se apaga: só se desativa. As que o sistema vai usar sozinho (juros, taxas de cartão, aporte...)
- * são "fixas" e não se desativam. O banco confere as mesmas regras (gatilho da 0180), sob a mesma trava.
+ * são "fixas" e não se desativam. O banco confere as mesmas regras (gatilho da 0185), sob a mesma trava.
  *
  * Permissões (sem ação nova, H26): ver com `financeiro.ver`; cadastrar, mudar e lançar o saldo inicial com
  * `financeiro.gerenciar` (sócios, administrador, financeiro e programador). Gerente que não é sócio, caixa, supervisor e
@@ -42,7 +42,7 @@ import { validar } from "./validar";
 export * from "./financeiro-contas-comum";
 
 const MAIOR_ID = 2_147_483_647;
-/** A trava do plano de contas: a mesma do gatilho da 0180 (hashtext('fin_categoria')). */
+/** A trava do plano de contas: a mesma do gatilho da 0185 (hashtext('fin_categoria')). */
 const TRAVA_DO_PLANO = "fin_categoria";
 
 // ---------------------------------------------------------------- campos
@@ -245,8 +245,9 @@ const esquemaSaldo = z
   .strict();
 
 /**
- * Lança o saldo inicial de uma conta (R7: manual). Vale o último; o anterior fica no histórico. O mesmo dia e o mesmo valor
- * do que já vale não grava de novo (clique duplo): a trava da conta (FOR UPDATE) põe dois envios iguais em fila.
+ * Lança o saldo inicial de uma conta (R7: manual). Vale o último; o anterior fica no histórico. O mesmo dia, valor e motivo
+ * do que já vale não grava de novo (clique duplo): a trava da conta (FOR UPDATE) põe dois envios iguais em fila. Motivo novo
+ * grava outra linha. O banco também recusa o dia que ainda não chegou e a conta desativada.
  */
 export async function lancarSaldoInicial(db: Banco, ator: Ator | null, dados: unknown): Promise<ContasFinanceiras> {
   const quem = await daUnidade(db, ator, "financeiro.gerenciar", "fin_conta_saldo_inicial");
@@ -264,11 +265,12 @@ export async function lancarSaldoInicial(db: Banco, ator: Ator | null, dados: un
       if (!conta.ativa) throw new ErroDeRegra("dados_invalidos", "A conta está desativada: reative antes de lançar o saldo inicial.");
       if (d.data > conta.hoje) throw new ErroDeRegra("dados_invalidos", "O saldo inicial é de hoje ou de um dia que já passou.");
       const ultimo = (
-        await sql<{ data: string; valor: string }>`
-          SELECT to_char(data, 'YYYY-MM-DD') AS data, valor_centavos AS valor FROM fin_conta_saldo_inicial
+        await sql<{ data: string; valor: string; motivo: string }>`
+          SELECT to_char(data, 'YYYY-MM-DD') AS data, valor_centavos AS valor, motivo FROM fin_conta_saldo_inicial
           WHERE conta_id = ${d.contaId} ORDER BY id DESC LIMIT 1`.execute(trx)
       ).rows[0];
-      if (ultimo && ultimo.data === d.data && Number(ultimo.valor) === d.valorCentavos) return;
+      // O mesmo envio de novo (dia, valor e motivo iguais ao que vale): nada a gravar. Motivo novo grava outra linha.
+      if (ultimo && ultimo.data === d.data && Number(ultimo.valor) === d.valorCentavos && ultimo.motivo === d.motivo) return;
       const novo = (
         await sql<{ id: string }>`
           INSERT INTO fin_conta_saldo_inicial (conta_id, data, valor_centavos, motivo, por)
