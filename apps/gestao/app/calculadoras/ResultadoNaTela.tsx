@@ -15,7 +15,13 @@ export function ResultadoNaTela({ r }: { r: ResultadoDaCalculadora }) {
     <section className="pn-detalhe__parte calc-conta" aria-live="polite" data-testid="resultado-da-calculadora" data-simulacao={r.simulacao ? "sim" : "nao"}>
       <h3>Resultado</h3>
       <div className="calc-resultado__selos">
-        {r.simulacao ? <SeloDeSituacao situacao="atencao">Simulação</SeloDeSituacao> : <SeloDeSituacao situacao="ok">Números do sistema</SeloDeSituacao>}
+        {r.simulacao ? (
+          <SeloDeSituacao situacao="atencao">Simulação</SeloDeSituacao>
+        ) : r.entradaDigitada ? (
+          <SeloDeSituacao situacao="info">{r.entradaDigitada}</SeloDeSituacao>
+        ) : (
+          <SeloDeSituacao situacao="ok">Números do sistema</SeloDeSituacao>
+        )}
       </div>
       <p className="pn-detalhe__valor" data-testid="resultado-valor">
         {r.valor}

@@ -144,6 +144,9 @@ test("rendimento sem custos.ver (supervisor): os fatores sim; nenhum campo nem v
   await gaveta.getByLabel("Peso pronto", { exact: true }).fill("1250");
   await gaveta.getByRole("button", { name: "Calcular" }).click();
   await expect(gaveta.getByTestId("resultado-valor")).toHaveText("Fator de cocção 0,4");
+  // Só pesos digitados: o selo não diz "Números do sistema" (revisão do PR 718, L1).
+  await expect(gaveta.getByTestId("resultado-da-calculadora")).toContainText("Pesos que você digitou");
+  await expect(gaveta.getByTestId("resultado-da-calculadora")).not.toContainText("Números do sistema");
   await expect(gaveta.getByTestId("rendimento-custo")).toHaveCount(0);
   await expect(gaveta).not.toContainText("R$");
 });

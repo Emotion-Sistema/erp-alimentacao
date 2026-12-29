@@ -151,6 +151,15 @@ describe("rendimento (fator de correção e de cocção)", () => {
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE resultado = 'permitido'`.execute(db)).rows[0]!.n).toBe(auditoriaAntes);
   });
 
+  it("custo digitado sem ingrediente: a medida é a do primeiro peso preenchido (cru 10 un, pronto 8 un → R$ por un) (PR 718, L2)", async () => {
+    const r = await calcularRendimentoNaCalculadora(db, gerente, { cru: { quantidade: "10", unidade: "un" }, pronto: { quantidade: "8", unidade: "un" }, custoSimulado: "2,00" });
+    // À mão: fator de cocção 10 ÷ 8 = 1,25; R$ 2,00 por un × 1,25 = R$ 2,50 por un pronto.
+    expect(r.grupos!.find((x) => x.titulo.startsWith("Custo"))!.linhas.map((l) => [l.nome, l.valor])).toEqual([
+      ["Comprado (bruto), por un", "R$ 2,00"],
+      ["Pronto, por un", "R$ 2,50"],
+    ]);
+  });
+
   it("recusas: medida diferente do ingrediente, ingrediente que não existe, custo torto, peso com ponto de milhar", async () => {
     const casos: [unknown, string][] = [
       [{ ingredienteId: leite, ...medidas }, "conta em volume"],

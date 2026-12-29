@@ -7,7 +7,7 @@
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { Aviso, Botao } from "@erp/interface";
-import type { BaseDaUnidade, UnidadeDoConversor } from "@erp/dominio/calculadoras";
+import { baseDoCustoDoRendimento, type BaseDaUnidade, type UnidadeDoConversor } from "@erp/dominio/calculadoras";
 import { chamar } from "../chamar";
 import { BotaoExemplos, Campo, Selecao } from "../Campo";
 import { EstadoDaLista } from "../lista-padrao";
@@ -49,7 +49,9 @@ export function Rendimento({ aoFechar, comValores }: { aoFechar: () => void; com
 
   const ingrediente = opcoes?.ingredientes.find((i) => String(i.id) === ingredienteId) ?? null;
   const daMedida = (opcoes?.unidades ?? []).filter((u) => !ingrediente || u.base === ingrediente.base);
-  const baseDoCusto: BaseDaUnidade = ingrediente?.base ?? daMedida.find((u) => u.codigo === unidades.bruto)?.base ?? "g";
+  // A mesma regra do servidor (PR 718, L2): a medida do ingrediente ou a do primeiro peso preenchido.
+  const pesosNaOrdem = (["bruto", "limpo", "cru", "pronto"] as const).map((p) => ({ quantidade: valores[p], unidade: unidades[p] }));
+  const baseDoCusto: BaseDaUnidade = baseDoCustoDoRendimento(ingrediente?.base ?? null, pesosNaOrdem);
   const escolherIngrediente = (id: string) => {
     setIngredienteId(id);
     const ing = opcoes?.ingredientes.find((i) => String(i.id) === id);

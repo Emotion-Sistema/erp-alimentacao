@@ -13,6 +13,7 @@
 import { z } from "zod";
 import type { Banco } from "@erp/banco";
 import {
+  baseDoCustoDoRendimento,
   lerQuantidade,
   montarResultado,
   NOME_DA_BASE,
@@ -46,8 +47,13 @@ export function quantidadeLegivel(f: Fracao, base: BaseDaUnidade): string {
   return textoDaQuantidade(f, SIGLA_DA_BASE[base]);
 }
 
-/** "31,25%" (2 casas). */
-const porcento = (f: Fracao) => `${textoDaFracao(f.vezes(CEM), 2).exato ? "" : "cerca de "}${textoDaFracao(f.vezes(CEM), 2).texto}%`;
+/** "31,25%" (2 casas); "cerca de 33,33%"; "menos de 0,01%" quando é maior que zero e menor que a última casa (PR 718, L4). */
+export function porcento(f: Fracao): string {
+  const p = f.vezes(CEM);
+  const { texto, exato } = textoDaFracao(p, 2);
+  if (texto === "0" && !p.ehZero()) return "menos de 0,01%";
+  return `${exato ? "" : "cerca de "}${texto}%`;
+}
 /** O fator com até 4 casas: "2,5", "cerca de 1,3333". */
 const fator = (f: Fracao) => textoDaQuantidade(f, "").trim();
 
@@ -60,6 +66,8 @@ export type FichaParaEscala = {
   versao: { numero: number; rende: string | null; criadaEm: string; itens: ItemDaFicha[] };
   /** A ficha não tem pendência (os preparos abrem até os ingredientes crus). */
   completa: boolean;
+  /** As pendências da ficha, em palavras (para o aviso dizer qual falta). */
+  pendencias?: string[];
   /** Ingredientes crus por UMA unidade do rendimento, frações exatas ("n/d"), com a unidade de cada um. */
   consumo: { nome: string; exata: string; unidade: BaseDaUnidade }[];
 };
@@ -115,7 +123,12 @@ export function escalarReceita(ficha: FichaParaEscala, desejado: Fracao, rendeSi
       titulo: "Ingredientes crus (com os preparos abertos)",
       linhas: ficha.consumo.map((c) => ({ nome: c.nome, valor: quantidadeLegivel(Fracao.deTexto(c.exata).vezes(desejado).vezes(porReceita), c.unidade) })),
     });
-  } else if (!ficha.completa) avisos.push("A ficha tem pendências: os ingredientes dos preparos não foram abertos. Complete a ficha para ver os crus.");
+  } else if (!ficha.completa) {
+    // Diz QUAL pendência (PR 718, L6): as 3 primeiras, e quantas faltam.
+    const p = ficha.pendencias ?? [];
+    const quais = p.length ? ` (${p.slice(0, 3).join("; ")}${p.length > 3 ? `; e mais ${p.length - 3}` : ""})` : "";
+    avisos.push(`A ficha tem pendências${quais}: os ingredientes dos preparos não foram abertos. Complete a ficha para ver os crus.`);
+  }
   if (semQuantidade > 0) avisos.push(`${semQuantidade === 1 ? "1 item está" : `${semQuantidade} itens estão`} sem quantidade na ficha e ficaram fora da conta.`);
   if (comMedidaCaseira) avisos.push("A medida caseira é a da receita de 1x: ela não é multiplicada.");
 
@@ -223,7 +236,12 @@ export function calcularRendimento(e: EntradaDoRendimento, calculadoEm?: Date): 
     // Custo por 1 kg, 1 L ou 1 un (a base vezes mil para g e ml), arredondado só no fim, meio para cima.
     const ref = base === "un" ? { nome: "un", vezes: Fracao.UM } : { nome: base === "g" ? "kg" : "L", vezes: MIL };
     const comprado = e.custo.porBase.vezes(ref.vezes);
-    const r = (f: Fracao) => reais(Number(f.arredondado()));
+    // O mesmo teto do custo da ficha (`centavosSeguros`): acima do maior número exato, a conta não é de verdade (PR 718, L3).
+    const r = (f: Fracao) => {
+      const c = f.arredondado();
+      if (c > BigInt(Number.MAX_SAFE_INTEGER)) throw new ErroDeRegra("dados_invalidos", "Os números ficaram grandes demais para uma conta de verdade: confira os pesos e o custo.");
+      return reais(Number(c));
+    };
     const linhas: LinhaDoResultado[] = [{ nome: `Comprado (bruto), por ${ref.nome}`, valor: r(comprado) }];
     if (fc) linhas.push({ nome: `Limpo, por ${ref.nome}`, valor: r(comprado.vezes(fc)), detalhe: `${r(comprado)} × ${fator(fc)}` });
     if (fcoc) linhas.push({ nome: `Pronto, por ${ref.nome}`, valor: r(comprado.vezes(fc ?? Fracao.UM).vezes(fcoc)), detalhe: `${fc ? `${r(comprado)} × ${fator(fc)} × ` : `${r(comprado)} × `}${fator(fcoc)}` });
@@ -246,6 +264,7 @@ export function calcularRendimento(e: EntradaDoRendimento, calculadoEm?: Date): 
     numerosTrocados,
     avisos,
     grupos,
+    entradaDigitada: "Pesos que você digitou",
     calculadoEm,
   });
 }
@@ -284,6 +303,7 @@ export async function escalarReceitaNaCalculadora(db: Banco, ator: Ator | null, 
       unidadeRendimento: f.resumo.unidadeRendimento,
       versao: { numero: f.versao.numero, rende: f.versao.rende, criadaEm: f.versao.criadaEm, itens: f.versao.itens },
       completa: f.resumo.completa,
+      pendencias: f.pendencias.map((x) => x.texto),
       consumo: f.consumo.map((c) => ({ nome: c.nome, exata: c.exata, unidade: baseDe.get(c.ingredienteId) ?? "un" })),
     },
     desejado,
@@ -347,7 +367,7 @@ export async function calcularRendimentoNaCalculadora(db: Banco, ator: Ator | nu
   if (d.custoSimulado !== null) {
     const centavos = centavosDoTexto(d.custoSimulado);
     if (centavos === null || centavos <= 0) throw new ErroDeRegra("dados_invalidos", "Escreva o custo em reais, com vírgula nos centavos (ex.: 12,50).");
-    const base = ingrediente?.base ?? baseDosPesos([d.bruto, d.limpo, d.cru, d.pronto]);
+    const base = baseDoCustoDoRendimento(ingrediente?.base ?? null, [d.bruto, d.limpo, d.cru, d.pronto]);
     custo = { porBase: Fracao.inteiro(centavos).dividido(base === "un" ? Fracao.UM : MIL), origem: "simulacao", quando: null };
   }
   return calcularRendimento({
@@ -359,10 +379,4 @@ export async function calcularRendimentoNaCalculadora(db: Banco, ator: Ator | nu
     comValores,
     custo,
   });
-}
-
-/** A medida (g, ml ou un) do primeiro peso informado, para o custo digitado sem ingrediente. */
-function baseDosPesos(pesos: ({ unidade: string } | null)[]): BaseDaUnidade {
-  const u = pesos.find((p) => p);
-  return UNIDADES_PADRAO_DO_CONVERSOR.find((x) => x.codigo === u?.unidade)?.base ?? "g";
 }

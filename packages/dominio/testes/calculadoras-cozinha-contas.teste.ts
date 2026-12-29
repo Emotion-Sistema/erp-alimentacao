@@ -3,7 +3,7 @@
  * do RC-16): escala de receita e rendimento (fator de correção e de cocção, com o custo real).
  */
 import { describe, expect, it } from "vitest";
-import { calcularRendimento, escalarReceita, Fracao, lerQuantidade, type FichaParaEscala, type ItemDaFicha } from "../src/index";
+import { baseDoCustoDoRendimento, calcularRendimento, escalarReceita, Fracao, lerQuantidade, porcento, type FichaParaEscala, type ItemDaFicha } from "../src/index";
 import { erroDe } from "./ajudas";
 
 const q = (t: string) => lerQuantidade(t);
@@ -113,6 +113,13 @@ describe("escala de receita (exemplos à mão)", () => {
     expect(r.avisos.join(" ")).toMatch(/pendências.*1 item está sem quantidade/s);
   });
 
+  it("o aviso da ficha com pendência diz qual falta (revisão do PR 718, L6)", () => {
+    const pendencias = ["Item sem quantidade: Sal", "Preparo em ciclo: Molho", "Ingrediente desativado: Cebola", "Pendência anotada: conferir"];
+    const r = escalarReceita(bolo({ completa: false, consumo: [], pendencias }), q("10"), null);
+    const aviso = r.avisos.find((a) => a.startsWith("A ficha tem pendências"))!;
+    expect(aviso).toContain("(Item sem quantidade: Sal; Preparo em ciclo: Molho; Ingrediente desativado: Cebola; e mais 1)");
+  });
+
   it("ficha sem rendimento: recusa e pede o rendimento para simular", async () => {
     const e = await erroDe(Promise.resolve().then(() => escalarReceita(bolo({ versao: { ...bolo().versao, rende: null } }), q("10"), null)));
     expect(e.message).toContain("não diz quanto rende");
@@ -186,6 +193,34 @@ describe("rendimento (exemplos à mão)", () => {
     const r = calcularRendimento({ ...vazio, comValores: false, bruto: kg("1"), limpo: g("800"), custo: { porBase: Fracao.UM, origem: "cadastro", quando: null } });
     expect(JSON.stringify(r)).not.toContain("R$");
     expect(r.grupos!.map((x) => x.titulo)).toEqual(["Limpeza (fator de correção)"]);
+  });
+
+  it("só com os pesos digitados o selo diz \"Pesos que você digitou\", não \"Números do sistema\" (PR 718, L1)", () => {
+    expect(calcularRendimento({ ...vazio, bruto: kg("1"), limpo: g("800") }).entradaDigitada).toBe("Pesos que você digitou");
+  });
+
+  it("porcentagem minúscula: \"menos de 0,01%\", nunca \"cerca de 0%\" (PR 718, L4)", () => {
+    expect(porcento(new Fracao(1n, 100_000n))).toBe("menos de 0,01%");
+    expect(porcento(new Fracao(1n, 3n))).toBe("cerca de 33,33%");
+    expect(porcento(Fracao.ZERO)).toBe("0%");
+    const r = calcularRendimento({ ...vazio, bruto: kg("10000"), limpo: g("0,0001") });
+    expect(grupo(r, "Limpeza")[3]).toEqual(["Aproveitamento", "menos de 0,01%"]);
+  });
+
+  it("custo irreal (acima do maior número exato) é recusado com frase simples, nunca \"R$ 9.9.999...e+22\" (PR 718, L3)", async () => {
+    const e = await erroDe(
+      Promise.resolve().then(() => calcularRendimento({ ...vazio, bruto: kg("10000000"), limpo: g("0,0001"), custo: { porBase: new Fracao(10n ** 12n), origem: "simulacao", quando: null } })),
+    );
+    expect(e.codigo).toBe("dados_invalidos");
+    expect(e.message).toContain("grandes demais");
+  });
+
+  it("a medida do custo: a do ingrediente; sem ele, a do primeiro peso preenchido (cru 10 un → por un) (PR 718, L2)", () => {
+    const p = (quantidade: string, unidade: string) => ({ quantidade, unidade });
+    expect(baseDoCustoDoRendimento(null, [p("", "kg"), p("", "g"), p("10", "un"), p("8", "un")])).toBe("un");
+    expect(baseDoCustoDoRendimento(null, [null, null, p("2", "l"), null])).toBe("ml");
+    expect(baseDoCustoDoRendimento("ml", [p("1", "kg"), null, null, null])).toBe("ml");
+    expect(baseDoCustoDoRendimento(null, [null, null, null, null])).toBe("g");
   });
 
   it("recusas: nada informado, par incompleto, limpo maior que bruto, medidas misturadas, medida diferente do ingrediente", async () => {

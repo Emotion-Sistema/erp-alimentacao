@@ -79,7 +79,7 @@ export function EscalaDeReceita({ aoFechar }: { aoFechar: () => void }) {
             }}
             opcoes={[
               { valor: "", texto: fichas.length ? "Escolha a ficha" : "Nenhuma ficha com receita" },
-              ...fichas.map((f) => ({ valor: String(f.id), texto: `${f.nome} (rende ${f.rende ? `${numero(f.rende)} ${unidade(f)}` : "sem rendimento"})` })),
+              ...fichas.map((f) => ({ valor: String(f.id), texto: `${f.nome} (${f.rende ? `rende ${numero(f.rende)} ${unidade(f)}` : "sem rendimento cadastrado"})` })),
             ]}
             data-testid="escala-ficha"
           />

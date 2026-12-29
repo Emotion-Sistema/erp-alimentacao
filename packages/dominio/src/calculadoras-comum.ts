@@ -288,6 +288,11 @@ export type ResultadoDaCalculadora = {
   avisos: string[];
   /** Tabelas do resultado, quando ele tem várias linhas (os ingredientes da escala, as partes do rendimento). */
   grupos?: GrupoDoResultado[];
+  /**
+   * Quando a conta parte de números que a pessoa digitou (os pesos do rendimento), e não dos números do sistema: o selo diz
+   * isso (ex.: "Pesos que você digitou") no lugar de "Números do sistema". A "Simulação" continua valendo por cima.
+   */
+  entradaDigitada?: string;
 };
 
 /** Uma linha de tabela do resultado: o nome, o valor e, se houver, uma observação curta. */
@@ -406,6 +411,16 @@ export function textoDaQuantidade(f: Fracao, unidade: string, casas = CASAS_DO_C
   const { texto, exato } = textoDaFracao(f, casas);
   if (/^-?0$/.test(texto) && !f.ehZero()) return `menos de ${textoDaFracao(new Fracao(1n, 10n ** BigInt(casas)), casas).texto} ${unidade}`;
   return `${exato ? "" : "cerca de "}${texto} ${unidade}`;
+}
+
+/**
+ * A medida do custo no rendimento ("R$ por kg", "por L" ou "por un"), a MESMA na tela e no servidor (revisão do PR 718, L2): a
+ * do ingrediente escolhido; sem ingrediente, a do primeiro peso PREENCHIDO, na ordem bruto, limpo, cru e pronto; sem nenhum, g.
+ */
+export function baseDoCustoDoRendimento(baseDoIngrediente: BaseDaUnidade | null, pesos: readonly ({ quantidade: string; unidade: string } | null)[]): BaseDaUnidade {
+  if (baseDoIngrediente) return baseDoIngrediente;
+  const primeiro = pesos.find((p) => p && p.quantidade.trim());
+  return UNIDADES_PADRAO_DO_CONVERSOR.find((u) => u.codigo === primeiro?.unidade)?.base ?? "g";
 }
 
 /** "1 caixa = 12 un" (a linha da conta que diz quanto vale cada unidade). */
