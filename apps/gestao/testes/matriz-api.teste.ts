@@ -313,7 +313,8 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/financeiro/faturas/quitar", acao: "financeiro.gerenciar", chamar: (c) => r.quitarFaturaDaEmpresa(req("/api/financeiro/faturas/quitar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/faturas/estornar", acao: "financeiro.gerenciar", chamar: (c) => r.estornarQuitacaoDaFaturaDaEmpresa(req("/api/financeiro/faturas/estornar", "POST", c, {})) },
   // Base do financeiro completo (E30 PR 1, decisão 0079): contas, saldo inicial e plano de contas. Ver com financeiro.ver;
-  // mudar com financeiro.gerenciar. Corpo vazio: a permissão vem antes e nada é gravado.
+  // as contas e o saldo inicial com financeiro.contas_gerenciar (D1); o plano de contas com financeiro.gerenciar. Corpo
+  // vazio: a permissão vem antes e nada é gravado.
   { metodo: "GET", caminho: "/api/financeiro/contas", acao: "financeiro.ver", chamar: (c) => r.verContasFinanceiras(req("/api/financeiro/contas", "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/contas", acao: "financeiro.contas_gerenciar", chamar: (c) => r.gravarContaFinanceira(req("/api/financeiro/contas", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/contas/saldo-inicial", acao: "financeiro.contas_gerenciar", chamar: (c) => r.gravarSaldoInicial(req("/api/financeiro/contas/saldo-inicial", "POST", c, {})) },

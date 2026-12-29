@@ -45,7 +45,7 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   SERIALIZABLE a consulta depois da trava veria a foto do começo da transação, então o gatilho recusa (como as migrações
   0079, 0080 e 0175).
 
-### 3. Permissões (sem ação nova; H26 do plano)
+### 3. Permissões (ação nova `financeiro.contas_gerenciar`, pela D1; ajusta a H26 do plano)
 - Ver as contas, os saldos e o plano: `financeiro.ver`. Cadastrar e mudar as contas e lançar o saldo inicial:
   `financeiro.contas_gerenciar` (os dois sócios, o administrador e o programador; D1). Mexer no plano de contas:
   `financeiro.gerenciar` (os sócios, o administrador, o financeiro e o programador).
@@ -63,11 +63,13 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - Fornecedores: os da E07 (`fornecedor`), sem tabela nova; o financeiro já os lê (`cadastros.ver`).
 - Sem tela neste PR: a tela das contas entra no PR 12 do plano (Valores a receber, taxas e contas bancárias).
 
-## Hipóteses deste PR (aguardam o "ok" do responsável)
+## Decidido pelo responsável neste PR
 - **D1. Decidida pelo responsável em 29/12/2026: "Administrador e sócios".** Cadastrar e mudar as contas (bancos, cartão e
   cofre) e lançar o saldo inicial: ação própria `financeiro.contas_gerenciar`, dos sócios, do administrador e do programador
   (decisão 0011: "Programador pode tudo"). O cargo Financeiro vê as contas e os saldos (`financeiro.ver`), mas não cadastra
   nem lança. O plano de contas continua com `financeiro.gerenciar` (H1 do plano: "editável pelos sócios e pelo financeiro").
+
+## Hipóteses deste PR (aguardam o "ok" do responsável)
 - **D2.** O cartão de débito não é uma conta própria: o débito sai da conta do banco do cartão. Quando a P3 for respondida,
   o cartão de débito aponta para a conta do banco dele (no PR da compra recebida).
 - **D3.** Categorias "fixas": as que o sistema vai usar sozinho nos próximos PRs não se desativam (o nome muda): Vendas da
