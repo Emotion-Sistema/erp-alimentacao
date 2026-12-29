@@ -582,6 +582,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).
   "clube_conta_em_conferencia(integer)",
+  // Se a conta tem lote de pontos vencido (migração 0095, item 5b; da loja desde a 0178): só lê o extrato, que a loja já lê,
+  // e devolve só sim ou não (não é SECURITY DEFINER). O saldo para trocar (saldoParaTrocar) usa esta, sem cópia do SQL.
+  "clube_pontos_algum_vencido(integer)",
   "clube_pontos_lotes(integer)",
   "clube_pontos_vencer(integer)",
   // A cortesia de aniversário (migração 0098, H73): se ela está à disposição da própria conta agora (só a data) e pedir
