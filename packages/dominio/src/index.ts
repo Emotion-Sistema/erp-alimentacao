@@ -63,6 +63,8 @@ export * from "./clube-membros";
 export * from "./clube-worker";
 export * from "./fichas";
 export * from "./fichas-comum";
+export * from "./calculadoras";
+export * from "./calculadoras-comum";
 export * from "./fichas-importar";
 export * from "./site-precos";
 export * from "./loja-online";
