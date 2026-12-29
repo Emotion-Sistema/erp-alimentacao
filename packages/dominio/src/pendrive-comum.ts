@@ -50,6 +50,12 @@ export type ListaParaOPendrive = {
   produtos: ProdutoParaOPendrive[];
   /** Produtos à venda agora sem foto (não entram no vídeo): só a contagem, para a tela lembrar de cadastrar. */
   semFoto: number;
+  /**
+   * Produtos à venda agora que não têm, neste momento, uma escolha que dê para vender (todos os tamanhos esgotados, uma parte
+   * do combo sem opção à venda, ou a escolha obrigatória sem itens que bastem): ficam de fora e a tela diz quantos (revisão do
+   * PR 708, N2).
+   */
+  semEscolha: number;
   /** Quando a lista foi lida (hora do servidor). O preço fica gravado no vídeo: mudou o preço, gera de novo. */
   lidoEm: string;
 };
@@ -274,3 +280,33 @@ export function mudancasNosEscolhidos(antes: readonly ProdutoParaOPendrive[], ag
 
 /** "1 produto", "3 produtos". */
 export const textoDeProdutos = (n: number) => `${n} ${n === 1 ? "produto" : "produtos"}`;
+
+// ---------------------------------------------------------------- a frase do erro
+
+/**
+ * A frase certa para cada erro ao fazer o vídeo (revisões do PR 708, L3 e N1): a do próprio vídeo (`ErroDoVideoDoPendrive`), a
+ * de memória (RangeError ou QuotaExceededError: faltou memória mesmo), a do codificador que não conseguiu (EncodingError ou
+ * OperationError: nem sempre é memória) e a geral.
+ */
+export function mensagemDoErroDoVideo(e: unknown): string {
+  if (e instanceof ErroDoVideoDoPendrive) return e.message;
+  const nome = (e as { name?: string } | null)?.name;
+  if (e instanceof RangeError || nome === "QuotaExceededError")
+    return "Este computador ficou sem memória para fazer este vídeo. Escolha menos produtos ou menos segundos por produto e tente de novo.";
+  if (nome === "EncodingError" || nome === "OperationError") return "Este computador não conseguiu fazer este vídeo. Tente com menos produtos ou menos segundos.";
+  return "Não foi possível fazer o vídeo. Tente com menos produtos ou menos segundos por produto; se continuar, use o Google Chrome atualizado, no computador.";
+}
+
+/**
+ * Quantos produtos à venda ficaram de fora do vídeo e por quê, numa frase (revisão do PR 708, N2): sem foto e sem escolha que
+ * dê para vender agora. Vazio: nenhum ficou de fora.
+ */
+export function textoDosQueFicaramDeFora(semFoto: number, semEscolha: number): string {
+  const parte = (n: number, motivo: string) => (n === 1 ? `1 produto à venda ${motivo} ficou de fora` : `${n} produtos à venda ${motivo} ficaram de fora`);
+  return [
+    semFoto > 0 ? parte(semFoto, "sem foto") : "",
+    semEscolha > 0 ? parte(semEscolha, "sem escolha que dê para vender agora (tamanho, opção do combo ou escolha obrigatória esgotada)") : "",
+  ]
+    .filter(Boolean)
+    .join("; ");
+}

@@ -14,7 +14,10 @@ import { ORIGEM_DO_PEDIDO } from "./pedido-origem";
 /** Um pedaço de SQL (o que `sql`...`` devolve). */
 type TrechoSql = ReturnType<typeof sql.raw>;
 
-export function itensVendidos(unidadeId: number, de: TrechoSql, ate: TrechoSql) {
+export function itensVendidos(unidadeId: number, de: TrechoSql, ate: TrechoSql, opcoes: { cancelamentosAte?: TrechoSql } = {}) {
+  // Painéis (decisão 0081): com `cancelamentosAte`, só contam os cancelamentos (de item e de pedido) feitos até aquele
+  // instante: a lista que forma um número, lida depois, mostra o que valia quando o número foi calculado. Sem ele, todos.
+  const ate_ = opcoes.cancelamentosAte;
   return sql`
     SELECT r.pedido_id, p.canal, p.tipo, ${ORIGEM_DO_PEDIDO} AS origem, r.enviada_em, it.produto_id,
       (it.quantidade - c.cancelado)::int AS quantidade,
@@ -22,8 +25,9 @@ export function itensVendidos(unidadeId: number, de: TrechoSql, ate: TrechoSql) 
     FROM pedido_rodada r
     JOIN pedido p ON p.id = r.pedido_id
     JOIN pedido_item it ON it.rodada_id = r.id
-    CROSS JOIN LATERAL (SELECT coalesce(sum(k.quantidade), 0) AS cancelado FROM pedido_item_cancelamento k WHERE k.pedido_item_id = it.id) c
+    CROSS JOIN LATERAL (SELECT coalesce(sum(k.quantidade), 0) AS cancelado FROM pedido_item_cancelamento k
+      WHERE k.pedido_item_id = it.id ${ate_ ? sql`AND k.em <= ${ate_}` : sql``}) c
     WHERE r.estado = 'enviada' AND r.enviada_em >= ${de} AND r.enviada_em < ${ate} AND p.unidade_id = ${unidadeId}
       AND it.unitario_centavos IS NOT NULL AND it.quantidade > c.cancelado
-      AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id AND f.situacao = 'cancelado')`;
+      AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id AND f.situacao = 'cancelado' ${ate_ ? sql`AND f.em <= ${ate_}` : sql``})`;
 }

@@ -11,6 +11,8 @@ import { Botao, SeloDeSituacao } from "@erp/interface";
 import { GRUPOS_DAS_CALCULADORAS, type CalculadoraNaTela, type IdDaCalculadora } from "@erp/dominio/calculadoras";
 import { BlocoDoPainel } from "../painel/Painel";
 import { Conversor } from "./Conversor";
+import { EscalaDeReceita } from "./EscalaDeReceita";
+import { Rendimento } from "./Rendimento";
 
 /** Id sem espaço nem acento para o `aria-labelledby` do bloco ("Compras e entrega" vira "compras-e-entrega"). */
 const idDoGrupo = (g: string) =>
@@ -59,6 +61,8 @@ export function Calculadoras({ calculadoras }: { calculadoras: CalculadoraNaTela
         </BlocoDoPainel>
       ))}
       {aberta === "conversor" && <Conversor aoFechar={() => setAberta(null)} />}
+      {aberta === "escala_de_receita" && <EscalaDeReceita aoFechar={() => setAberta(null)} />}
+      {aberta === "rendimento" && <Rendimento aoFechar={() => setAberta(null)} comValores={calculadoras.find((c) => c.id === "rendimento")?.comValores ?? false} />}
     </div>
   );
 }

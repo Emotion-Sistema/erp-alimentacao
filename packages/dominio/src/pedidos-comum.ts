@@ -288,3 +288,15 @@ export function textoDaDuracao(segundos: number): string {
   if (min < 60) return `${min} min ${String(s % 60).padStart(2, "0")} s`;
   return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
 }
+
+/** O tamanho máximo da descrição do item no ticket da produção (producao_ticket_item.descricao, em caracteres). */
+export const LIMITE_DA_DESCRICAO_DO_TICKET = 500;
+
+/**
+ * A descrição do item no ticket ("Produto (tamanho) · do combo X · + adicional · Obs.: ... · Cliente: ..."), cortada no limite
+ * por caractere de verdade (ponto de código), como o banco conta: nunca parte um emoji ao meio (revisão do PR 694, 2ª rodada,
+ * L4). Partido, o banco gravaria um caractere trocado e a anonimização (0177) não reconheceria o começo da observação.
+ */
+export function descricaoDoTicket(pedacos: string[]): string {
+  return Array.from(pedacos.join(" · ")).slice(0, LIMITE_DA_DESCRICAO_DO_TICKET).join("");
+}

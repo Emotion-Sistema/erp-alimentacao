@@ -13,3 +13,8 @@
 @media (max-width: 640px) {
   .calc-item__lado .erp-botao { min-height: 48px; }
 }
+.calc-detalhe { font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.calc-peso { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--espaco-3); align-items: start; }
+@media (max-width: 640px) {
+  .calc-peso { grid-template-columns: minmax(0, 1fr); }
+}

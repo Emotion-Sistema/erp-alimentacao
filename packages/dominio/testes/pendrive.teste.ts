@@ -19,7 +19,9 @@ import {
   removerFotoDoProduto,
   salvarCategoria,
   salvarGrupoDeAdicionais,
+  salvarFicha,
   salvarFotoDoProduto,
+  salvarIngrediente,
   salvarProduto,
   type Ator,
 } from "../src/index";
@@ -121,6 +123,20 @@ describe("o preço com escolha (revisão do PR 708, B1 e L2): o menor que a loja
     const l = await meus();
     expect(l.produtos.find((p) => p.id === combo.id)).toMatchObject({ precoCentavos: 3250, aPartirDe: true });
     expect(l.produtos.find((p) => p.id === soUmaOpcao.id)).toMatchObject({ precoCentavos: 1150, aPartirDe: false });
+  });
+
+  it("à venda sem escolha que dê para vender agora: fica de fora e é contado (revisão do PR 708, N2)", async () => {
+    const antes = (await produtosParaOPendrive(db, socio)).semEscolha;
+    // Escolha obrigatória que não fecha agora: mínimo 2, cada item entra 1 vez, e um dos dois esgotou (a ficha dele pede um
+    // ingrediente sem estoque). O cardápio deixa o produto à venda (o outro item tem estoque), mas não há escolha que a loja
+    // aceite: fica de fora do vídeo, contado.
+    const semEstoque = (await salvarIngrediente(db, socio, { nome: `Sem estoque ${s}`, unidadeBase: "g", area: "cozinha" })).id;
+    const grupoQueNaoFecha = await salvarGrupoDeAdicionais(db, socio, { nome: `Dois ${s}`, minimo: 2, maximo: 2, itens: [{ nome: "A", precoCentavos: 100, maximoPorItem: 1 }, { nome: "B", precoCentavos: 200, maximoPorItem: 1 }] });
+    await salvarFicha(db, socio, { tipo: "adicional", adicionalId: grupoQueNaoFecha.itens[0]!.id, receita: { rende: "1", itens: [{ ingredienteId: semEstoque, quantidade: "10" }] } });
+    const semEscolha = await produto({ precoCentavos: 3000, precoDeliveryCentavos: 3500, gruposAdicionais: [grupoQueNaoFecha.id] });
+    const l = await produtosParaOPendrive(db, socio);
+    expect(l.produtos.map((p) => p.id)).not.toContain(semEscolha.id);
+    expect(l.semEscolha).toBe(antes + 1);
   });
 
   // A regra com o que o cardápio da loja diz que esgotou (o cálculo do esgotado pelo estoque já é testado no cardápio).
