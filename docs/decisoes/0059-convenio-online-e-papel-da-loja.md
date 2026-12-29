@@ -710,6 +710,9 @@ desfeitas.
 - **L4.** O pedido do evento tem de ser do canal delivery e aberto pelo autor técnico da loja (como a 0182): um `loja_pedido` colado
   num pedido da equipe não conta.
 
+- **A ordem das chaves e dos cargos** é a dos bytes (`COLLATE "C"`): no banco em en_US (o do CI) "emergencia" vem antes de
+  "emUso" (em bytes, o contrário), e o aviso de emergência verdadeiro da loja era recusado. Conferido num banco ICU en-US: sem o
+  `COLLATE` fica vermelho; com ele, verde.
 **Testes.** `loja-outbox-aviso.teste.ts`: o número e a hora recusados pela permissão (e o `RETURNING id` sem eles); o fusível e o
 preço divergente certos passam e 8 variações de cada são recusadas; o chamado inventado da mesa (L1) e variações; o aviso do
 estoque com `{"itemId":"abc"}` e validade de 10 anos recusado, e o mesmo aviso gravado antes não derruba a subida; as listas do

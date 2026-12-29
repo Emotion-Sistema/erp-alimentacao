@@ -55,7 +55,9 @@ BEGIN
     RAISE EXCEPTION 'A loja pública só grava na fila interna o evento de um fato que existe.' USING ERRCODE = 'insufficient_privilege';
   END IF;
   v_id := NEW.agregado_id::integer;
-  SELECT coalesce(array_agg(k ORDER BY k), '{}') INTO v_chaves FROM jsonb_object_keys(NEW.dados) k;
+  -- As chaves em ordem de bytes (COLLATE "C"): a ordem não pode depender do idioma do banco ("emUso" e "emergencia" trocam de
+  -- lugar em en_US; o CI da revisão do PR 715 achou).
+  SELECT coalesce(array_agg(k ORDER BY k COLLATE "C"), '{}') INTO v_chaves FROM jsonb_object_keys(NEW.dados) k;
   IF NEW.tipo = 'producao.ticket_criado' THEN
     SELECT r.pedido_id INTO v_pedido FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id
     WHERE t.id = v_id AND r.estado <> 'enviada' AND NEW.agregado = 'producao_ticket'
@@ -147,8 +149,8 @@ BEGIN
      OR NEW.para_cargos IS NULL OR array_position(NEW.para_cargos, NULL) IS NOT NULL THEN
     RAISE EXCEPTION 'A loja pública não grava este aviso.' USING ERRCODE = 'insufficient_privilege';
   END IF;
-  SELECT coalesce(array_agg(k ORDER BY k), '{}') INTO v_chaves FROM jsonb_object_keys(d) k;
-  SELECT coalesce(array_agg(DISTINCT c ORDER BY c), '{}') INTO v_cargos FROM unnest(NEW.para_cargos) c;
+  SELECT coalesce(array_agg(k ORDER BY k COLLATE "C"), '{}') INTO v_chaves FROM jsonb_object_keys(d) k;
+  SELECT coalesce(array_agg(DISTINCT c COLLATE "C" ORDER BY c COLLATE "C"), '{}') INTO v_cargos FROM unnest(NEW.para_cargos) c;
   IF cardinality(v_cargos) <> cardinality(NEW.para_cargos) THEN
     RAISE EXCEPTION 'A loja pública não grava este aviso.' USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -208,7 +210,7 @@ BEGIN
       AND v_chaves = ARRAY['itens'] AND jsonb_typeof(d -> 'itens') = 'array' AND jsonb_array_length(d -> 'itens') BETWEEN 1 AND 100
       AND NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements(d -> 'itens') x(e)
-        WHERE jsonb_typeof(x.e) <> 'object' OR (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(x.e) k) <> ARRAY['produtoId', 'unitarioCentavos']
+        WHERE jsonb_typeof(x.e) <> 'object' OR (SELECT array_agg(k ORDER BY k COLLATE "C") FROM jsonb_object_keys(x.e) k) <> ARRAY['produtoId', 'unitarioCentavos']
            OR jsonb_typeof(x.e -> 'produtoId') <> 'number' OR jsonb_typeof(x.e -> 'unitarioCentavos') <> 'number'
            OR (x.e ->> 'produtoId') !~ '^[1-9][0-9]{0,8}$' OR (x.e ->> 'unitarioCentavos') !~ '^[0-9]{1,9}$'
            OR NOT EXISTS (SELECT 1 FROM produto pr WHERE pr.id = (CASE WHEN (x.e ->> 'produtoId') ~ '^[1-9][0-9]{0,8}$' THEN (x.e ->> 'produtoId')::integer END)))
@@ -271,7 +273,7 @@ BEGIN
         AND substr(NEW.texto, length('Emergência: "' || v_nome || '" (' || v_lugar || ') está abaixo da linha de emergência: há ') + 1)
             ~ '^-?[0-9.,]{1,20} [^ [:cntrl:]]{1,20}, linha -?[0-9.,]{1,20} [^ [:cntrl:]]{1,20}\. Comprar agora\.$'
       WHEN 'estoque.esgotado' THEN NEW.prioridade = 'urgente' AND NOT v_cheio
-        AND v_cargos = (SELECT array_agg(c ORDER BY c) FROM unnest(ARRAY['gerente_geral', 'gerente'] || (CASE v_area WHEN 'cozinha' THEN ARRAY['cozinheira'] ELSE ARRAY['supervisor'] END)) c)
+        AND v_cargos = (SELECT array_agg(c ORDER BY c COLLATE "C") FROM unnest(ARRAY['gerente_geral', 'gerente'] || (CASE v_area WHEN 'cozinha' THEN ARRAY['cozinheira'] ELSE ARRAY['supervisor'] END)) c)
         AND v_chaves = ARRAY['acao', 'area', 'estado', 'itemId', 'movimentoId'] AND d ->> 'estado' = 'esgotado' AND d ->> 'acao' = 'ver_produtos_afetados'
         AND NEW.texto = '"' || v_nome || '" esgotou (' || v_lugar || '). Registre a entrada ou confira os produtos afetados.'
       WHEN 'estoque.usando_guardado' THEN NEW.prioridade IN ('urgente', 'normal', 'informativo') AND v_cargos = ARRAY['gerente', 'gerente_geral'] AND v_cheio

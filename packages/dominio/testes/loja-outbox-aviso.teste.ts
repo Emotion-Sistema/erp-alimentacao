@@ -377,7 +377,7 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
     await expect(gravar(loja, { ...base, tipo: "clube_mesa_funcionario", cargos: ["dono", "gerente_geral", "programador"], natureza: "alerta", prioridade: "normal", texto: "Clube", dados: { pedidoId: "1", contaId: 1 } })).rejects.toThrow(NAO);
   });
 
-  it("B2: o aviso do estoque com os dados ruins é recusado; e o que já estava lá não derruba a subida dos urgentes", async () => {
+  it("B2: o aviso do estoque com os dados ruins é recusado", async () => {
     const ruim: Aviso = { cargos: ["gerente_geral", "gerente"], tipo: "estoque.emergencia", texto: "Emergência fictícia", prioridade: "urgente", natureza: "operacional", dados: { itemId: "abc" } };
     await expect(gravar(loja, ruim)).rejects.toThrow(NAO);
     await expect(gravar(loja, { ...ruim, expira: "2036-12-31T00:00:00Z" })).rejects.toThrow(NAO);
@@ -385,15 +385,19 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
     const item = (await sql<{ id: number }>`SELECT id FROM estoque_item ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
     for (const tipo of ["estoque.repor", "estoque.emergencia", "estoque.esgotado", "estoque.usando_guardado", "estoque.abastecer"])
       await expect(gravar(loja, { ...ruim, tipo, dados: { itemId: item, area: "cozinha", estado: "esgotado", movimentoId: null, acao: "ver_produtos_afetados" } }), tipo).rejects.toThrow(NAO);
-    // O que ficou de antes (gravado aqui pelo dono, como a loja gravava): a rotina continua e não sobe esse aviso.
-    const velho = (
-      await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em)
-        VALUES (1, '{gerente_geral,gerente}', 'estoque.emergencia', 'Emergência fictícia de antes', 'urgente', 'operacional', '{"itemId":"abc","area":"cozinha"}', now() + interval '10 years')
-        RETURNING id::text AS id`.execute(db)
-    ).rows[0]!.id;
-    await expect(subirAvisosNaoVistos(db, { agora: new Date(Date.now() + 60 * 60_000) })).resolves.toMatchObject({ subiram: expect.any(Number) });
-    expect((await sql`SELECT 1 FROM aviso_subida WHERE aviso_id = ${velho}::bigint`.execute(db)).rows).toEqual([]);
   });
+
+  it("B2: o aviso com o número ruim que já estava lá (de antes) não derruba a subida dos urgentes", { timeout: 60_000 }, () =>
+    // Num banco só deste teste: o aviso não se apaga, e os outros arquivos leem os avisos do banco de teste.
+    comBancoSoDoTeste(db, "avisoruim", async (banco) => {
+      const velho = (
+        await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em)
+          VALUES (1, '{gerente_geral,gerente}', 'estoque.emergencia', 'Emergência fictícia de antes', 'urgente', 'operacional', '{"itemId":"abc","area":"cozinha"}', now() + interval '10 years')
+          RETURNING id::text AS id`.execute(banco)
+      ).rows[0]!.id;
+      await expect(subirAvisosNaoVistos(banco, { agora: new Date(Date.now() + 60 * 60_000) })).resolves.toMatchObject({ subiram: expect.any(Number) });
+      expect((await sql`SELECT 1 FROM aviso_subida WHERE aviso_id = ${velho}::bigint`.execute(banco)).rows).toEqual([]);
+    }));
 
   it("as listas do gatilho são as do código: os cargos de cada tipo, os nomes das áreas e os motivos do chamado", async () => {
     expect(AREAS_ESTOQUE.map((a) => quemCuidaDaArea(a).join(","))).toEqual(AREAS_ESTOQUE.map((a) => (a === "cozinha" ? "cozinheira" : "supervisor")));

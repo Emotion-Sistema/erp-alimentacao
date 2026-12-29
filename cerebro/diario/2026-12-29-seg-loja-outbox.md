@@ -53,3 +53,6 @@ Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `
 - Testes num PostgreSQL só meu (porta 5731, com senha). Sabotagens em outro worktree (`wt-seg-s2-sab`), para não mexer nos
   arquivos que a rodada grande estava lendo.
 - Lição: "pode inserir" na tabela inteira inclui escolher a chave da identidade; GRANT por coluna sem o id.
+- O CI pegou o que o meu banco (C.UTF-8) escondia: a ordem das chaves com `ORDER BY` depende do idioma do banco (en_US no CI).
+  Agora `COLLATE "C"`; testado num banco ICU en-US. E um teste meu deixava um aviso ruim no banco compartilhado e escalava os
+  urgentes dos outros arquivos (quebrou o `estoque-avisos-subir`): foi para um banco só do teste.
