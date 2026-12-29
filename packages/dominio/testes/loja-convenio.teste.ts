@@ -34,7 +34,6 @@ import {
   faturasDoMes,
   FATURA_DESFEITA,
   ligarContaAoConvenio,
-  MESAS_DA_LOJA,
   pagarPedidoOnline,
   processarDevolucoesOnline,
   pausarVenda,
@@ -65,7 +64,7 @@ import {
 import { cpfFicticio } from "../src/matricula-comum";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { erroDe } from "./ajudas";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, comNotaFiscal, conferenciaDoWorker, bancoDeTeste, notaEnviadaDoPedido, prepararDados, TODA_A_FILA, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, comNotaFiscal, conferenciaDoWorker, bancoDeTeste, mesaLivreDeTeste, notaEnviadaDoPedido, prepararDados, TODA_A_FILA, telefoneDeTeste } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
 /** Desliga os convênios que o teste criou (apoio-convenios). */
@@ -489,12 +488,9 @@ describe("migração 0175: a conta paga do resto zero só pela função estreita
     const atendente = await atorDoCargo(db, "atendente");
     const b = await cardapio();
     // A mesa e o balcão (o salão): não são pedido online.
-    const abertas = new Set(
-      (await sql<{ mesa: string }>`SELECT p.mesa FROM pedido p WHERE p.mesa IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db)).rows.map(
-        (x) => x.mesa,
-      ),
-    );
-    const livre = [...MESAS_DA_LOJA].reverse().find((m) => !abertas.has(m.codigo))!.codigo;
+    // A mesa pela ajuda comum (apoio.ts): com as 11 mesas ocupadas por comandas de outros arquivos (banco de teste único, ordem
+    // sorteada), ela libera uma; antes, o find vazio derrubava o teste (CI do PR 716, seed 1798558601432).
+    const livre = await mesaLivreDeTeste(db, { unidadeId: atendente.unidadeId ?? undefined });
     const daMesa = await abrirPedido(db, atendente, { tipo: "mesa", mesa: livre });
     const mesa = daMesa.pedidoId;
     const balcao = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
