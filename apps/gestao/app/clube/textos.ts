@@ -31,6 +31,9 @@ export const TC = {
     carregando: "Carregando o Clube...",
     soLer: "Só para ver: seu cargo não muda as regras do Clube. Quem muda são os sócios, o administrador ou o gerente.",
     abas: "Partes do Clube",
+    /** A leitura ao voltar achou regras novas, mas há algo digitado (revisão do PR 711, L2). */
+    mudouFora: "As regras do Clube mudaram enquanto você estava fora. Salve ou descarte para ver as novas.",
+    verAsNovas: "Descartar e ver as regras novas",
   },
   abas: {
     desconto: "Desconto do app",
@@ -100,7 +103,7 @@ export const TC = {
     erroValidade: "Validade: um número inteiro de 1 a 36 meses (ou vazio para deixar os pontos desligados).",
     semValidade: "Para ligar os pontos, escolha também por quantos meses eles valem.",
     ligados: (porReal: number, meses: number) =>
-      `Pontos ligados: ${porReal === 1 ? "1 ponto" : `${porReal} pontos`} por real, valendo ${meses === 1 ? "1 mês" : `${meses} meses`}. Entram quando o pagamento online é confirmado; o pedido cancelado tira os pontos que deu.`,
+      `Pontos ligados: ${porReal === 1 ? "1 ponto" : `${porReal} pontos`} por real, valendo ${meses === 1 ? "1 mês" : `${meses} meses`}. Entram quando o pagamento online é confirmado (no pagar na entrega, quando o caixa marca Pago); o pedido cancelado tira os pontos que deu.`,
     desligados: "Pontos desligados: nenhum pedido dá pontos. Para ligar, escolha os pontos por real e a validade (e deixe o Clube ligado).",
     clubeDesligado: "O Clube está desligado: nenhum pedido dá pontos, mesmo com os números abaixo.",
     salvar: "Salvar pontos",

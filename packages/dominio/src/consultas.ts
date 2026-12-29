@@ -1,10 +1,11 @@
 /** Consultas de leitura: auditoria (RC-17, base). Avisos ficam em avisos.ts. */
 import { sql, type Banco } from "@erp/banco";
 import { caixaCego, CARGOS_QUE_VEEM_TUDO } from "./caixa-cego";
-import { SANGRIA_SEM_VALOR } from "./caixa-comum";
+import { NOME_DA_FORMA, SANGRIA_SEM_VALOR } from "./caixa-comum";
+import { veDinheiroDoClube } from "./clube-premios";
 import { z } from "zod";
 import { ErroDeRegra } from "./erros";
-import { pode } from "./permissoes";
+import { ACOES_FINANCEIRAS, pode } from "./permissoes";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 
 const filtrosAuditoria = z.object({
@@ -28,7 +29,9 @@ export function ehDaContaDoFuncionario(r: { acao: string; alvoTipo: string | nul
   const d = (r.detalhes ?? {}) as Record<string, unknown>;
   // Autorização pelo celular de um estorno de quitação: o pedido (contexto) e a resposta (resumo, que antes tinha o nome).
   const pedido = (d.pedirAutorizacao ?? {}) as Record<string, unknown>;
-  const resumoDaQuitacao = typeof d.resumo === "string" && d.resumo.startsWith("Estorno da quitação");
+  // A resposta de um estorno de pagamento na conta do funcionário gravada antes de a forma ir junto (decisão 0044, item 10):
+  // o resumo traz a forma e o valor ("Estorno de Conta do funcionário R$ 19,87 da comanda 2").
+  const resumoDaQuitacao = typeof d.resumo === "string" && (d.resumo.startsWith("Estorno da quitação") || d.resumo.startsWith(RESUMO_DO_ESTORNO_NA_CONTA));
   return (
     r.alvoTipo === "funcionario_conta" ||
     r.acao === "funcionarios.consumo" ||
@@ -38,6 +41,10 @@ export function ehDaContaDoFuncionario(r: { acao: string; alvoTipo: string | nul
     resumoDaQuitacao
   );
 }
+
+/** Começo do resumo do pedido de autorização de um estorno na conta do funcionário e na fatura da empresa. */
+const RESUMO_DO_ESTORNO_NA_CONTA = `Estorno de ${NOME_DA_FORMA.conta_funcionario} `;
+const RESUMO_DO_ESTORNO_NA_FATURA = `Estorno de ${NOME_DA_FORMA.fatura_empresa} `;
 
 /** Operações do convênio de empresas (decisão 0047): desconto no caixa, identificação e fatura. */
 const OPERACOES_DO_CONVENIO = new Set(["desconto_convenio", "identificar_convenio"]);
@@ -49,7 +56,16 @@ const OPERACOES_DO_CONVENIO = new Set(["desconto_convenio", "identificar_conveni
  */
 export function ehDoConvenio(r: { acao: string; alvoTipo: string | null; detalhes: unknown }): boolean {
   const d = (r.detalhes ?? {}) as Record<string, unknown>;
-  return r.alvoTipo === "convenio" || r.alvoTipo === "convenio_fatura" || r.acao === "convenios.gerenciar" || OPERACOES_DO_CONVENIO.has(String(d.operacao)) || d.forma === "fatura_empresa";
+  // A resposta de um estorno na fatura da empresa gravada antes de a forma ir junto (decisão 0047, item 7): o resumo traz o valor.
+  const resumoDaFatura = typeof d.resumo === "string" && d.resumo.startsWith(RESUMO_DO_ESTORNO_NA_FATURA);
+  return (
+    r.alvoTipo === "convenio" ||
+    r.alvoTipo === "convenio_fatura" ||
+    r.acao === "convenios.gerenciar" ||
+    OPERACOES_DO_CONVENIO.has(String(d.operacao)) ||
+    d.forma === "fatura_empresa" ||
+    resumoDaFatura
+  );
 }
 
 type LinhaDaAuditoria = { acao: string; alvoTipo: string | null; alvoId: string | null; detalhes: unknown };
@@ -141,6 +157,22 @@ export function ehDoFinanceiro(l: { alvoTipo: string | null }): boolean {
 }
 
 /**
+ * Registro feito com uma ação do dinheiro da empresa (`ACOES_FINANCEIRAS`: a regra de pagamento do motoboy, o ajuste da
+ * prestação, a conta do funcionário, o convênio, o financeiro...), permitido. Os detalhes só para quem tem `financeiro.ver`
+ * E a própria ação (a regra do motoboy é só dos sócios e do programador, decisão 0011: o administrador, que tem o
+ * financeiro, também não vê). A recusa continua com o cargo e o motivo (quem tentou o quê). Uma regra só para as ações que
+ * vierem (decisões 0011 e 0041).
+ */
+export function ehDeAcaoFinanceira(l: { acao: string; resultado?: string }): boolean {
+  return l.resultado === "permitido" && (ACOES_FINANCEIRAS as readonly string[]).includes(l.acao);
+}
+
+/** O valor de referência do ponto do Clube (H14 da 0072): dinheiro dos pontos, só para quem vê o dinheiro do Clube. */
+export function ehDoDinheiroDoClube(l: { alvoTipo: string | null; resultado?: string }): boolean {
+  return l.resultado === "permitido" && l.alvoTipo === "clube_ponto_referencia";
+}
+
+/**
  * Auditoria (RC-17). Sangria cega (decisão 0069): para quem pode recontar envelopes (qualquer cargo vigente com
  * `caixa.conferir`) e não é sócio, os valores em espécie de um caixa saem sem o valor até a recontagem (H8); o registro continua na
  * lista (quem fez, o quê, quando, o motivo). A conta do funcionário é dado do financeiro (decisão 0044): para quem não tem
@@ -198,7 +230,11 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
   // vier) é dado do financeiro. Sem financeiro.ver (hoje, pela matriz, só o gerente que não é sócio), o registro continua (quem, o quê,
   // quando), sem os detalhes (valor, motivo, a frase com o valor, o nome e o banco da conta).
   const veFinanceiro = pode(quem.cargoAtivo, "financeiro.ver");
-  if (veConta && veFaturamento && veConvenio && veFinanceiro) return linhas;
+  const veAcaoFinanceira = (acao: string) => veFinanceiro && pode(quem.cargoAtivo, acao as (typeof ACOES_FINANCEIRAS)[number]);
+  const veClube = veDinheiroDoClube(quem.cargoAtivo);
+  const veTodasAsFinanceiras = ACOES_FINANCEIRAS.every((a) => veAcaoFinanceira(a));
+  if (veConta && veFaturamento && veConvenio && veFinanceiro && veTodasAsFinanceiras && veClube) return linhas;
+  const operacao = (l: { detalhes: unknown }) => ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null;
   return linhas.map((l) => {
     if (!veFinanceiro && ehDoFinanceiro(l))
       return { ...l, detalhes: { operacao: ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null, oculto: "Financeiro: só os sócios e o financeiro veem os detalhes." } };
@@ -210,6 +246,17 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
       };
     if (!veConvenio && ehDoConvenio(l))
       return { ...l, detalhes: { operacao: ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null, oculto: "Convênio de empresa: só o financeiro e os sócios veem os detalhes." } };
+    // Depois da conta do funcionário e do convênio (que têm a frase própria e as regras de quem vê de cada um).
+    // Quem tem o financeiro e não a ação (o administrador e a regra do motoboy, 0011): a ação é só dos sócios e do programador.
+    if (ehDeAcaoFinanceira(l) && !veAcaoFinanceira(l.acao))
+      return {
+        ...l,
+        detalhes: {
+          operacao: operacao(l),
+          oculto: veFinanceiro ? "Financeiro: só os sócios e o programador veem os detalhes." : "Financeiro: só os sócios e o financeiro veem os detalhes.",
+        },
+      };
+    if (!veClube && ehDoDinheiroDoClube(l)) return { ...l, detalhes: { operacao: operacao(l), oculto: "Valor do ponto do Clube: só os sócios veem." } };
     if (!veFaturamento && l.acao === "sorveteria.lancar" && l.resultado === "permitido" && l.detalhes && typeof l.detalhes === "object" && "motivo" in l.detalhes) {
       const resto = { ...(l.detalhes as Record<string, unknown>) };
       delete resto.motivo;

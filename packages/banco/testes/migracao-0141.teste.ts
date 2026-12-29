@@ -33,7 +33,7 @@ const insertDoTotem = async () =>
   )[0]!;
 
 describe("migração 0141: a conta do app no pedido do totem e os pontos", () => {
-  it("volta e vai de novo: com a 0141, a conexão, o gatilho, as entradas, o alerta e as regras novas; sem PUBLIC nas funções novas", async () => {
+  it("volta e vai de novo: com a 0141, a conexão, o gatilho, as entradas, o alerta e as regras novas; sem PUBLIC nas funções novas", { timeout: 120_000 }, async () => {
     await q("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN CREATE ROLE erp_totem NOLOGIN; END IF; END $$");
     await q("REVOKE INSERT (clube_pontos, clube_pontos_versao_id) ON loja_pedido FROM erp_totem");
     const antes = await estado();

@@ -34,9 +34,15 @@ Gravações (todas pedem `clube.gerenciar`; erro volta como `{ mensagem }` e apa
 - `POST /api/clube/campanhas/cancelar`: `{ id, motivo }`.
 
 A prévia do desconto usa como "agora" a hora da loja que o `GET /api/clube` manda (`agoraNaLoja`, relógio do
-servidor no fuso da unidade, o mesmo do valor cobrado) mais o tempo passado no contador do navegador; nunca o
-relógio do aparelho. Usa o que está na tela (mesmo antes de salvar); com o Clube desligado, mostra quanto daria
+servidor no fuso da unidade, o mesmo do valor cobrado) mais o tempo passado desde a resposta. O tempo passado é a
+diferença do relógio do aparelho (`Date.now()`, que continua contando com a tela apagada; o `performance.now()` para
+quando o celular dorme); o dia e a hora do aparelho nunca entram. Ao voltar para a tela, a tela lê o painel de novo
+(hora da loja e regras atualizadas) e a prévia renova na hora. Usa o que está na tela (mesmo antes de salvar); com o Clube desligado, mostra quanto daria
 quando for ligado.
+A leitura ao voltar não apaga o que está digitado: cada formulário (e a janela de prêmio ou campanha aberta) avisa a
+tela por `usarMexido` (`mexido.ts`); com algo mexido e regras mudadas fora, a tela mantém as abas (só renova a hora da
+loja) e avisa, com o botão "Descartar e ver as regras novas"; ao salvar ou descartar, mostra as novas. As leituras levam
+um número: uma resposta atrasada nunca cobre a de uma leitura mais nova (revisão do PR 711).
 Teste de tela: `apps/gestao/testes-tela/clube.spec.ts` (e a ajuda nos campos em `ajuda-nos-campos.spec.ts`).
 
 Versões das regras (decisão 0072): cada `POST /api/clube/regras` grava também uma versão só de inserção
