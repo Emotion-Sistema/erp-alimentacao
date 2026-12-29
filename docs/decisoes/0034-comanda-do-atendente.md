@@ -164,6 +164,7 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
      por um IP só). Um aparelho nessa rede que insista no entrar (20 por minuto) barra a entrada de todo o salão por até
      1 minuto. Continua como risco aceito. **Sugestão para depois:** contar os códigos inválidos (QR que não existe ou não
      vale mais) num contador separado, para quem erra o código não gastar o limite de entrar do salão.
+     **Feito em 29/12/2026 (G4, item 17, abaixo):** o contador `mesa:invalido`.
    - **B2:** 3600 leituras por minuto por IP deixam uma rede abusiva ler muito mais que antes. Cada leitura agora é barata
      (cardápio na memória) e o contador da mesa só conta quem está nela; medir de novo no cenário (c) da carga.
    - **B5:** a exceção "sem IP conhecido" (a mesa conta todos) só fica fora da produção se o serviço da loja no ar tiver
@@ -252,6 +253,86 @@ Testes (PostgreSQL real, cada um com sabotagem que o deixa vermelho; o B3 també
 B4), `packages/dominio/testes/mesa-qr.teste.ts` (B2), `apps/loja/testes/loja-online-api.teste.ts` (B3),
 `packages/dominio/testes/texto-invisivel.teste.ts` (B3, a lista de casos e o esquema do totem) e
 `apps/loja/testes/conta-api.teste.ts` (B5).
+
+## Atualização: G4, limites da mesa e origem do POST da loja (29/12/2026)
+Três sugestões guardadas da revisão (itens 17, 20 e 18 do G4). A hipótese nova H-G4-1 **aguarda o "ok" do responsável**;
+a H-G4-2 (o chamado do garçom) foi **decidida pelo responsável em 29/12/2026** (item 2, abaixo).
+
+1. **Item 17, o QR que não vale num contador só dele.** Antes, o código no formato certo mas que não existe (ou de um QR já
+   trocado) contava no limite do grupo: um celular no Wi-Fi da loja insistindo num QR velho gastava o entrar (20 por IP) do
+   salão inteiro, e ainda gravava a linha do contador da mesa inventada (risco do item 1 acima). Agora a rota olha o código
+   primeiro, numa leitura só (`situacaoNaMesa`, no domínio: o QR vigente e, se houver cookie, a sessão), e o que não vale
+   conta só em `mesa:invalido:ip` e no fusível `mesa:invalido:todos`; responde o mesmo 404 ("Este QR Code não vale mais").
+   Nunca toca o limite do grupo, o da mesa nem o fusível do grupo: o IP barrado no QR inválido ainda entra, lê e chama na
+   mesa de verdade. **H-G4-1:** 600 por minuto por IP (a página com um QR velho pergunta a cada 2 s, 30 por minuto: cabem
+   20 celulares assim numa rede, uma mesa cheia cujo QR foi trocado com a página aberta) e 30.000 no fusível (como o do
+   marcar). Passou, 429 só para o código que não vale.
+   **O teto geral para todas as rotas da mesa já existia:** é o fusível de cada grupo (`mesa:<grupo>:todos`, item 1 acima,
+   26/12/2026), como o `loja:<rota>:todos` da loja online, que também é por rota. Um teto único somando os grupos não foi
+   criado: abaixo da soma dos fusíveis (96.000), um ataque só ao ler (17 redes) passaria a barrar o entrar de quem ainda
+   não está na mesa, que hoje exige 150 redes; igual à soma, não muda nada. O código que não vale ganhou o fusível dele.
+   **Limite conhecido (revisão do PR 710, L3):** o fusível do QR inválido não poupa o banco. Antes de recusar, a rota já leu o
+   código (`situacaoNaMesa`) e gravou o contador; ele só limita o que vem depois (a regra da rota). Contra um ataque grande, o
+   que poupa o banco é o limite na frente da loja (o proxy).
+2. **Item 20, o chamado do garçom (H-G4-2, refeita na revisão do PR 710; DECIDIDA PELO RESPONSÁVEL em 29/12/2026).** Antes só o mesmo motivo repetido era juntado;
+   trocar (conta, ajustar, outro, conta) gerava um aviso urgente novo a cada toque. A 1ª versão calava demais: o chamado
+   gravado sem aviso virava o "último motivo" e calava as repetições até o "Atendi", e o "Pedir a conta" podia nunca chegar
+   ao atendente (o cliente lia "Ele já vem"). **Regra (decidida na revisão):**
+   - (a) a repetição só é calada se **aquele motivo** já gerou um aviso que ainda está **em aberto**: ninguém tocou "Li e
+     entendi" nele (com o "Desfazer" contando), o atendente não tocou "Atendi" na comanda depois dele, e ele não venceu;
+   - (b) motivo diferente até **2 minutos** (`CHAMADO_DO_CELULAR_MINUTOS`) de um aviso em aberto desse celular é gravado sem
+     aviso novo; o toque seguinte, passados os 2 minutos (do mesmo motivo ou de outro), ou a volta do worker (d), avisa com
+     os motivos pendentes juntos num aviso só (regra 3 do responsável, abaixo), na ordem dos toques; "Pedir a conta" nunca
+     espera (regra 2);
+   - (c) o aviso já resolvido ("Li e entendi") não segura o próximo;
+   - (d) **ninguém fica calado sem aviso** (revisão do PR 710, 2ª rodada; decisão do coordenador): o último chamado de um
+     celular gravado sem aviso pela regra (b) que fique sem nenhum aviso em aberto que o segure (o anterior foi resolvido,
+     atendido ou venceu, ou passaram os 2 minutos) ganha o aviso com o motivo dele, o mais novo, mesmo que o cliente não toque
+     de novo. Quem faz é o worker, a cada 30 s (`avisarChamadosCalados`): as mesmas regras do toque, conferidas de novo sob a
+     trava do celular; o aviso guarda o chamado que cobre (`chamadoId`), então nem dois workers, nem a volta e um toque ao
+     mesmo tempo, nem o aviso já resolvido fazem repetir. Celular que saiu da mesa (tirado, comanda fechada ou paga, QR
+     trocado) e chamado já atendido na comanda não avisam. Demora: até 30 s depois do "Li e entendi", ou dos 2 minutos.
+   **Decisão do responsável (29/12/2026)**, a regra inteira do chamado: (1) o primeiro chamado da mesa avisa na hora;
+   (2) **"Pedir a conta" sai sempre na hora**, mesmo dentro dos 2 minutos de outro aviso (feito neste PR); (3) outro motivo em
+   menos de 2 minutos **junta num aviso só, com os motivos juntos** ("Mesa 5: Ana chamou o atendente (ajustar o pedido + outra
+   coisa)"), que sai assim que não houver aviso em aberto daquele celular ou passados os 2 minutos (a regra d; feito neste
+   PR): o aviso leva, na ordem dos toques e sem repetir, os chamados depois do último "Atendi" que têm aviso em aberto ou que
+   nenhum aviso cobriu ainda (os já vistos não), e guarda os motivos (`motivos`), e a função da 0196 devolve uma linha por
+   motivo; (4) sem resposta em 3 minutos, reaviso ao atendente e aviso ao supervisor ou ao gerente do salão; (5) sem resposta
+   em 6 minutos, o aviso vira urgente; (6) toques repetidos no mesmo motivo são um chamado só (a regra a); (7) o cliente vê o
+   estado verdadeiro em vez de "Ele já vem": "Chamado enviado às HH:MM", "A equipe viu seu chamado" e, passados 3 minutos,
+   "A casa está cheia, reforçamos seu chamado". Os itens 4, 5 e 7 ficam para um PR próprio (migração reservada 0199), com
+   os tempos (2, 3 e 6 minutos) em constantes fáceis de ajustar.
+   **Para o PR da 0199 (decisão do coordenador, 3ª rodada do PR 710, L4):** a regra 2 vale também para quem só abriu a página
+   do QR, sem entrar na comanda (hoje lá vale um aviso por mesa e motivo a cada 5 minutos, também para a conta).
+   **Aceito como está (3ª rodada):** o "Atendi" da comanda não passa pela trava do celular; um "Atendi" no mesmo instante de
+   uma volta do worker pode gerar um aviso a mais (o atendente vê de novo o chamado que acabou de atender), nunca um a menos.
+   **O aviso de antes desta versão** (sem `chamadoId`) cobre o chamado do mesmo motivo nascido na mesma transação (3ª rodada,
+   L1): o chamado antigo já visto não avisa de novo ao subir o worker novo. E a volta já escolhe só celulares que ainda estão
+   na mesa (L2), para os de comandas fechadas ou pagas, tirados ou de QR trocado não ocuparem a fila de 200.
+   A repetição do motivo que tem aviso em aberto (a) não é gravada de novo: o último chamado gravado, se for outro motivo ainda
+   sem aviso, continua sendo o que a regra (d) avisa (e o que a comanda mostra).
+   Todo chamado novo fica gravado (a comanda mostra o último gravado; o histórico guarda todos, RC-17). Cada celular tem a
+   própria conta, e os toques do mesmo celular ao mesmo tempo esperam numa trava (`mesa_chamado_cel:<sessão>`; antes, 9 toques
+   juntos davam 3 avisos). Sem ter entrado (foto do QR) continua um aviso por mesa e motivo a cada 5 minutos.
+   A loja não lê quem recebeu nem quem resolveu o aviso: a **migração 0196** cria `mesa_chamados_em_aberto(sessão)` (e um índice dos chamados pela hora, para a volta do worker), função
+   estreita (SECURITY DEFINER; executam a loja, por permissão própria, e a gestão e o worker, pela regra geral de que eles executam todas as funções), que devolve só o motivo e a hora dos avisos em aberto do celular.
+3. **Item 18, todo POST da loja exige a origem.** A mesa e o "revisar" da loja online aceitavam o POST sem o cabeçalho
+   Origin. Agora todas as rotas POST da loja passam `exigir` em `conferirOrigem` (`apps/loja/src/servidor/http.ts`):
+   - sem Origin e sem `Sec-Fetch-Site`: recusado (403, "Requisição sem origem recusada.");
+   - `Sec-Fetch-Site` diferente de `same-origin` (outro site, outro subdomínio, `none`): recusado, com ou sem Origin;
+   - sem Origin mas com `Sec-Fetch-Site: same-origin` (o navegador diz que é da própria loja): passa.
+   Conferido antes: o service worker da loja (o "Não quero mais ofertas" da notificação) já mandava Origin e já era exigido;
+   o push não faz POST na loja; **a loja não recebe webhook** (o aviso do Pix chega à gestão), então nada legítimo é
+   barrado. O script de carga já manda Origin. Uma guarda (`apps/loja/testes/origem-das-rotas.teste.ts`) lê cada rota POST
+   da loja e falha se alguma não exigir a origem antes do banco, do corpo e do limite, ou se for webhook.
+
+Testes (PostgreSQL real; cada item com sabotagem que o deixou vermelho e depois desfeita): `apps/loja/testes/mesa-api.teste.ts`
+(17, 18 e 20 pela API; os testes dos limites dos grupos passaram a usar QRs de verdade, porque o código inventado agora vai para o
+contador dele), `packages/dominio/testes/mesa-qr.teste.ts` (20, com o relógio de teste, e `situacaoNaMesa`),
+`apps/loja/testes/loja-online-api.teste.ts` e `apps/loja/testes/origem-das-rotas.teste.ts` (18). Também no servidor da loja de
+verdade (`next dev`, papel `erp_loja`): 40 entradas com QR velho e inventado do mesmo IP deram 404 e a entrada certa desse IP
+deu 200; POST sem Origin deu 403 e com `Sec-Fetch-Site: same-origin` deu 200; três motivos seguidos deram 1 aviso.
 
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).

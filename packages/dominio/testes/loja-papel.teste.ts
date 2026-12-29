@@ -255,6 +255,8 @@ describe("o papel da loja pública (erp_loja)", () => {
       // Migração 0147 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
       "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
+      // Migração 0196 (G4, revisão do PR 710): os chamados do garçom em aberto do próprio celular da mesa (só o motivo e a hora).
+      "mesa_chamados_em_aberto(integer)",
       // Revisão do PR 567, L2 (migração 0151): o gatilho do pedido pergunta se o autor é o técnico do totem (só sim ou não).
       "pedido_autor_e_do_totem(integer)",
       // Migração 0124 (PR T3b): a conta do app no totem, pelo segredo da sessão da conta: a prévia, conectar (uso único, só
@@ -338,6 +340,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       // Migração 0147 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
       "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
+      "mesa_chamados_em_aberto(integer)",
       "pedido_autor_e_do_totem(integer)",
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
       "site_slug(text)",

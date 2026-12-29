@@ -55,6 +55,11 @@ const EMITIR: Acao = "fiscal.emitir";
 const CONTABIL: Acao[] = ["contabil.gerar", "contabil.anexar"];
 /** Decisão 0083 (E32, H1): as calculadoras que usam o faturamento vão com o financeiro (sócios, administrador e financeiro). */
 const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", ...CONTABIL, "funcionarios.consumo", "calculadoras.negocio"];
+/**
+ * As contas do financeiro (bancos, cartão e cofre) e o saldo inicial (decisão 0079, D1 decidida pelo responsável em
+ * 29/12/2026: "Administrador e sócios"): os sócios, o administrador e o programador. O cargo Financeiro não.
+ */
+const CONTAS: Acao = "financeiro.contas_gerenciar";
 /** Decisão 0062 (responsável, 15/12/2026): a chave "Desconto de funcionário" só pelos sócios e pelo administrador. */
 const CHAVE: Acao = "funcionarios.desconto";
 /** Só os sócios (e o programador) mudam o Clube (adendo da 0024; decisão 0072, parte 2): o administrador e o gerente só veem. */
@@ -92,11 +97,11 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0047 (hipótese): o cadastro dos convênios de empresas é dos sócios e do administrador.
   // Decisão 0048 (hipótese): a configuração fiscal e o cadastro fiscal dos produtos, só sócios e administrador.
   // Decisão 0011 (responsável, 19/12/2026): "Definir nova senha" de outra pessoa, só o sócio investidor e o programador.
-  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, "usuarios.nova_senha", REGRA_MOTOBOY, NA_ENTREGA, TOTENS, TVS, ...APARELHOS],
-  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "convenios.gerenciar", CHAVE, TOTENS, TVS, ...APARELHOS],
+  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, CONTAS, "funcionarios.aviso_conta", "convenios.gerenciar", CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, "usuarios.nova_senha", REGRA_MOTOBOY, NA_ENTREGA, TOTENS, TVS, ...APARELHOS],
+  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, CONTAS, "convenios.gerenciar", CHAVE, TOTENS, TVS, ...APARELHOS],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, REGRA_MOTOBOY, NA_ENTREGA, TOTENS, TVS, ...APARELHOS],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, CONTAS, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE, CHAVE, CLUBE, ENTRADAS, MEMBROS, CAMPANHAS, REGRA_MOTOBOY, NA_ENTREGA, TOTENS, TVS, ...APARELHOS],
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: [...GESTAO_SEM_FINANCEIRO, CAFE, ENTRADAS],
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.

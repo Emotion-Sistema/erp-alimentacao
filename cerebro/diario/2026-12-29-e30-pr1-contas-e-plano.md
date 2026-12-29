@@ -34,3 +34,9 @@
 - N3: regra no plano e na 0079: alvo da auditoria com valor do financeiro começa por `fin_`.
 - N4: pela matriz, só o gerente (não sócio) vê a auditoria sem o financeiro; textos corrigidos.
 - 2 sabotagens vermelhas (sem a trava; sem a checagem da chave) e desfeitas.
+
+## D1 decidida (29/12, noite): contas do financeiro só dos sócios e do administrador
+- Responsável: "Administrador e sócios". Ação nova `financeiro.contas_gerenciar` (sócios, administrador, programador; o cargo
+  Financeiro só vê) para cadastrar e mudar as contas e lançar o saldo inicial. O plano de contas segue com
+  `financeiro.gerenciar` (H1 do plano: "editável pelos sócios e pelo financeiro"). Sem migração.
+- Sabotagem: dar a ação ao Financeiro deixa vermelhos o teste da D1 e a matriz.

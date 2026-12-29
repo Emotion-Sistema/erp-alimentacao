@@ -3,7 +3,7 @@
 - Data: 29/12/2026
 - Status: aceita em parte. O plano da E30 (`cerebro/frentes/plano-e30-financeiro.md`, hipóteses H1 a H26 do plano) teve o
   "ok para construir" do responsável em 29/12/2026, com as respostas R1 a R9 (seção "Respostas do responsável (29/12)" do
-  plano). As hipóteses D1 a D8 abaixo, deste PR, aguardam o "ok" dele.
+  plano). A D1 foi decidida pelo responsável em 29/12/2026; as hipóteses D2 a D8 abaixo, deste PR, aguardam o "ok" dele.
 - Assunto da sessão: E30, PR 1 (base: contas e plano de contas). Os próximos PRs da E30 acrescentam adendos aqui, cada um
   com o seu cabeçalho.
 
@@ -45,9 +45,10 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   SERIALIZABLE a consulta depois da trava veria a foto do começo da transação, então o gatilho recusa (como as migrações
   0079, 0080 e 0175).
 
-### 3. Permissões (sem ação nova; H26 do plano)
-- Ver as contas, os saldos e o plano: `financeiro.ver`. Cadastrar, mudar e lançar o saldo inicial: `financeiro.gerenciar`
-  (os dois sócios, o administrador, o financeiro e o programador).
+### 3. Permissões (ação nova `financeiro.contas_gerenciar`, pela D1; ajusta a H26 do plano)
+- Ver as contas, os saldos e o plano: `financeiro.ver`. Cadastrar e mudar as contas e lançar o saldo inicial:
+  `financeiro.contas_gerenciar` (os dois sócios, o administrador e o programador; D1). Mexer no plano de contas:
+  `financeiro.gerenciar` (os sócios, o administrador, o financeiro e o programador).
 - Gerente que não é sócio, caixa, supervisor, atendente, cozinha, motoboy e contador: recusados, com a recusa na auditoria
   (RC-12, decisão 0041). Rotas novas: `GET/POST /api/financeiro/contas`, `POST /api/financeiro/contas/saldo-inicial`,
   `GET/POST /api/financeiro/plano-de-contas` (no `matriz-api.teste.ts`).
@@ -62,11 +63,13 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - Fornecedores: os da E07 (`fornecedor`), sem tabela nova; o financeiro já os lê (`cadastros.ver`).
 - Sem tela neste PR: a tela das contas entra no PR 12 do plano (Valores a receber, taxas e contas bancárias).
 
+## Decidido pelo responsável neste PR
+- **D1. Decidida pelo responsável em 29/12/2026: "Administrador e sócios".** Cadastrar e mudar as contas (bancos, cartão e
+  cofre) e lançar o saldo inicial: ação própria `financeiro.contas_gerenciar`, dos sócios, do administrador e do programador
+  (decisão 0011: "Programador pode tudo"). O cargo Financeiro vê as contas e os saldos (`financeiro.ver`), mas não cadastra
+  nem lança. O plano de contas continua com `financeiro.gerenciar` (H1 do plano: "editável pelos sócios e pelo financeiro").
+
 ## Hipóteses deste PR (aguardam o "ok" do responsável)
-- **D1.** Quem lança o saldo inicial e mexe nas contas e no plano: `financeiro.gerenciar` (sócios, administrador,
-  financeiro e programador), como o plano diz para o PR 1. A R7 não diz quem lança; a R5 fala em "sócios e ADM" para as
-  despesas fixas e o rateio. **Pergunta ao responsável:** o cargo Financeiro também lança o saldo inicial? Se não, entra uma
-  ação própria só para isso.
 - **D2.** O cartão de débito não é uma conta própria: o débito sai da conta do banco do cartão. Quando a P3 for respondida,
   o cartão de débito aponta para a conta do banco dele (no PR da compra recebida).
 - **D3.** Categorias "fixas": as que o sistema vai usar sozinho nos próximos PRs não se desativam (o nome muda): Vendas da
@@ -118,3 +121,79 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   com duas conexões, um cofre, dias só no cartão, saldo de amanhã e em conta desativada); o worker só lê; a volta recusada
   com dados e com o plano inicial mudado, e aceita num banco sem dados.
 - `apps/gestao/testes/matriz-api.teste.ts`: as 5 rotas novas, cargo por cargo.
+
+## Adendo do PR 2 (29/12/2026): contas a pagar, lançar
+### Decisão
+- Migração **0197**: `fin_conta_pagar` (a conta, da loja, com a origem: hoje só `manual`), `fin_conta_pagar_versao` (a
+  conta inteira em cada versão: fornecedor do cadastro da E07, opcional; categoria do plano; descrição; mês de competência;
+  valor = soma das parcelas; motivo a partir da 2; a chave do envio), `fin_conta_pagar_parcela` (número, vencimento, valor,
+  linha do boleto), `fin_conta_pagar_cancelamento` (uma vez por conta, com motivo) e `fin_conta_pagar_anexo`. Tudo só por
+  inserção (gatilhos recusam mudar e apagar).
+- **Mudar** grava a versão seguinte, inteira, com motivo; a pessoa diz qual versão estava vendo e, se outra mudou antes, é
+  recusada ("abra de novo"). Conteúdo igual ao atual não grava. **Cancelar** grava o cancelamento, uma vez só; depois a conta
+  não muda nem recebe anexo. A aprovação (PR 3) e o pagamento (PR 4) vêm depois.
+- **Chave por envio** (revisão do PR 700, L5): cada envio leva uma chave sorteada pela tela, única no banco; o mesmo envio
+  repetido (clique duplo, reenvio atrasado) devolve o que já foi gravado. Uma trava pela chave põe envios iguais em fila.
+- **Banco confere:** soma e números das parcelas no fim da transação; parcela só junto da sua versão; versões em ordem;
+  categoria de segundo nível, ativa, de custo, despesa ou investimento; fornecedor ativo; conta cancelada não muda; até 5
+  anexos; PDF pelo começo do arquivo; só READ COMMITTED; a conta travada em cada mudança.
+- **Boleto (H6):** a linha digitável é conferida pelo padrão público (FEBRABAN): boleto de banco (47 números: três campos pelo
+  módulo 10, dígito geral pelo módulo 11, fator de vencimento e valor) e arrecadação (48, começa com 8: blocos pelo módulo
+  10 ou 11). Valor e vencimento que a linha traz têm de bater com a parcela. Grava só os números. Não paga nada.
+- **Anexos (H5):** foto refeita em WebP pelo servidor (sem dados escondidos) ou PDF guardado como veio, até 5 MB; outro
+  arquivo é recusado; só para baixar (`content-disposition: attachment`, sem o navegador adivinhar o tipo); até 5 por conta;
+  o mesmo arquivo não duplica.
+- **Permissões (H3 do plano):** ver, listar e baixar o anexo com `financeiro.ver`; lançar, mudar, cancelar, anexar e conferir
+  o boleto com `financeiro.gerenciar` (sócios, administrador, financeiro e programador). A D1 (contas e saldo inicial só dos
+  sócios e do administrador) não muda as contas a pagar. Auditoria com o alvo `fin_conta_pagar` e `fin_conta_pagar_anexo`
+  (regra `fin_`). O worker só lê as cinco tabelas.
+- Rotas: `GET/POST /api/financeiro/contas-a-pagar`, `GET .../conta`, `POST .../mudar`, `POST .../cancelar`, `POST .../boleto`,
+  `GET/POST .../anexo`. Sem tela (a tela é o PR 5).
+
+### Hipóteses deste PR (aguardam o "ok" do responsável)
+- **D9.** O fornecedor é opcional (conta de energia, guia de imposto, aluguel de pessoa física nem sempre estão no cadastro); a
+  descrição é obrigatória.
+- **D10.** Conta a pagar só em categoria de custo, despesa ou investimento. Receita não é conta a pagar; o pró-labore, as
+  retiradas e os aportes ficam no movimento dos sócios (PR 9), que só os sócios veem (R6).
+- **D11.** Até 60 parcelas, em ordem de vencimento; competência e vencimento de 2020 até 10 anos à frente.
+- **D12.** O fator de vencimento do boleto recomeçou em 1000 em 22/02/2025: vale a data mais perto de hoje entre as duas
+  contagens. A arrecadação (48 números) não tem vencimento em lugar padrão: fica sem leitura.
+- **D13.** Mudar a conta é mandar a conta inteira de novo (a tela manda o formulário todo); mudar depois de aprovada ou paga
+  é regra dos PRs 3 e 4.
+
+### Revisão do PR 727 (aprovado com leves; decisões do coordenador)
+- **H-C1 (hipótese do coordenador, L6):** o mesmo boleto (a linha digitável) não entra numa parcela ainda aberta de outra conta
+  da loja que não esteja cancelada, nem duas vezes na mesma conta: "Este boleto já está lançado na conta X. Confira antes de
+  lançar de novo." O gatilho da parcela confere com uma trava por loja e boleto (dois lançamentos ao mesmo tempo: só um entra).
+  Hoje toda parcela está aberta; quando o pagamento existir (PR 4), "aberta" passa a ser "não paga".
+- **H-C2 (decisão do coordenador, L5):** a mesma chave de envio com outros dados é recusada (409): "Este lançamento já foi
+  gravado com outros dados. Abra a conta de novo." Vale para lançar e mudar. A tela troca a chave só depois de uma resposta 2xx
+  (regra do PR 711).
+- **L9:** mudar a conta aceita a categoria e o fornecedor que já estavam na versão anterior, mesmo desativados depois (adiar o
+  vencimento não obriga a reclassificar); uma escolha nova continua exigindo item ativo.
+- **L1 e L7:** a soma das parcelas é conferida também por um gatilho adiado na parcela (antecipar as conferências com
+  `SET CONSTRAINTS ALL IMMEDIATE` não deixa acrescentar parcela fora da soma); a conta não nasce sem versão (gatilho adiado na
+  conta); a lista e a tela da conta toleram uma conta sem versão (fica de fora).
+- **L4:** o nome do anexo termina sempre com a extensão do que foi guardado (`.pdf` ou `.webp`). **L8:** a gestão grava por
+  coluna, sem o número nem a hora do registro (fecha o `OVERRIDING SYSTEM VALUE`). **L10:** metade de caractere (meio emoji)
+  na descrição, no motivo ou no nome do arquivo vira recusa clara.
+- **Para os PRs 6 a 8 (compra recebida, despesas fixas, motoboys):** uma versão gravada dentro de um SAVEPOINT faz as
+  parcelas serem recusadas (a regra "parcela junto da versão" compara com a transação de agora, e o SAVEPOINT tem outra).
+  Grave a versão e as parcelas no mesmo nível, sem SAVEPOINT entre elas.
+- As duas linhas públicas de arrecadação conferidas na revisão (módulo 10, R$ 143,59; módulo 11, R$ 46.052,46) entraram no
+  teste do boleto.
+
+### Pergunta ao responsável
+- Um boleto de banco e uma conta de consumo de verdade (pode ser antigo, já pago), para conferir a leitura. O boleto de banco
+  foi conferido com o exemplo público da documentação; a conta de consumo, com duas linhas públicas (módulo 10 e 11).
+
+### Evidência
+- `packages/dominio/testes/financeiro-contas-a-pagar.teste.ts` (PostgreSQL real): permissões cargo por cargo, com a recusa na
+  auditoria; lançar com parcelas; recusas (grupo, receita, sócios, categoria e fornecedor desativados, datas, ordem,
+  centavos); boleto batendo e não batendo; o mesmo envio de novo e três ao mesmo tempo (uma conta só); mudar com versão,
+  motivo e reenvio; duas mudanças ao mesmo tempo (uma passa); cancelar; outra loja; anexos; a auditoria sem os detalhes para
+  quem não vê o financeiro.
+- `packages/dominio/testes/boleto.teste.ts`: o exemplo da documentação, cada número trocado recusado, fator de vencimento e
+  arrecadação.
+- `packages/banco/testes/migracao-0197.teste.ts`: ida e volta sem dados; as regras por SQL direto como `erp_app`; o worker só
+  lê; a volta recusada com dados e com uma conta gravada ao mesmo tempo.
