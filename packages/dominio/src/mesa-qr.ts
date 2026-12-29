@@ -740,7 +740,7 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
           SELECT tipo, motivo FROM mesa_sessao_evento WHERE sessao_id = ${s.id} AND tipo IN ('chamou', 'atendido') ORDER BY id DESC LIMIT 1`.execute(trx)
       ).rows[0];
       // Os avisos deste celular que ainda valem: depois do último "Atendi" da comanda, sem "Li e entendi" de ninguém e não
-      // vencidos (migração 0183; a loja não lê quem recebeu nem quem resolveu). `recente`: nasceu há menos de 2 minutos.
+      // vencidos (migração 0196; a loja não lê quem recebeu nem quem resolveu). `recente`: nasceu há menos de 2 minutos.
       const abertos = (
         await sql<{ motivo: string; recente: boolean }>`
           SELECT motivo, criado_em > coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_DO_CELULAR_MINUTOS}) AS recente

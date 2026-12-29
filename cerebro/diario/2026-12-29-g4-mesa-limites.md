@@ -38,7 +38,7 @@ Branch `fix/g4-mesa-limites`. Sem migração. Detalhes na decisão 0034, "Atuali
 - **B1:** o chamado calado virava o "último motivo" e calava as repetições até o "Atendi": o "Pedir a conta" podia nunca
   avisar. Regra nova decidida pelo revisor (a, b, c na 0034, H-G4-2): cala só o motivo com aviso em aberto (sem "Li e
   entendi", sem "Atendi", não vencido); outro motivo até 2 min de um aviso em aberto é gravado sem aviso, e o toque depois
-  dos 2 min avisa; aviso resolvido não segura. A loja não lê quem resolveu: migração **0183**, função estreita
+  dos 2 min avisa; aviso resolvido não segura. A loja não lê quem resolveu: migração **0196** (renumerada da 0183, que é do PR 715), função estreita
   `mesa_chamados_em_aberto(sessão)` (só o motivo e a hora), no `erp_loja` (papeis-regras e ensaio atualizados).
 - **L1:** trava por celular no chamado (9 toques juntos davam 3 avisos; agora 1). Teste de concorrência; sem a trava, 5 avisos.
 - **L2:** a guarda das rotas virou função testada: reconhece só duas formas de rota, cobre PUT, PATCH e DELETE, e ignora
@@ -47,3 +47,8 @@ Branch `fix/g4-mesa-limites`. Sem migração. Detalhes na decisão 0034, "Atuali
 - **L3:** anotado na 0034: o fusível do QR inválido não poupa o banco (a leitura e o contador vêm antes da recusa).
 - **L4:** o PR 702 tem a mesma correção de `avisos.ts`; se ele entrar antes, fica a versão dele.
 - Testes num PostgreSQL só meu (porta 5744), por causa das senhas dos papéis no servidor compartilhado.
+- **Lição:** função nova da loja entra nas três listas exatas do `erp_loja`: `packages/banco/src/papeis-regras.ts`,
+  `infra/homologacao/ensaio-local.sh` e `packages/dominio/testes/loja-papel.teste.ts` (o CI pegou a terceira).
+- **Lição:** o número da migração se confere na main **e** nos PRs abertos e branches (a 0183 já era do PR 715).
+- O PR 702 entrou na main com a mesma correção de `avisos.ts`: fica a versão dele (o teste reproduz a corrida com trava real);
+  a minha duplicata saiu na junção.

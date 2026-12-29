@@ -1,4 +1,4 @@
--- 0183: os chamados do garçom ainda em aberto de um celular da mesa (G4, item 20, revisão do PR 710; decisão 0034, H-G4-2).
+-- 0196: os chamados do garçom ainda em aberto de um celular da mesa (G4, item 20, revisão do PR 710; decisão 0034, H-G4-2).
 --
 -- A loja (erp_loja) precisa saber, ao receber um chamado pelo celular da mesa, se este celular já tem aviso de chamado que
 -- ninguém resolveu ("Li e entendi" na central de alertas) e que ainda não foi atendido na comanda ("Atendi"). A loja lê o

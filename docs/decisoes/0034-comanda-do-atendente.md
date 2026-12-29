@@ -286,7 +286,7 @@ responsável**.
    Todo chamado fica gravado (a comanda mostra o motivo mais novo; o histórico guarda todos, RC-17). Cada celular tem a
    própria conta, e os toques do mesmo celular ao mesmo tempo esperam numa trava (`mesa_chamado_cel:<sessão>`; antes, 9 toques
    juntos davam 3 avisos). Sem ter entrado (foto do QR) continua um aviso por mesa e motivo a cada 5 minutos.
-   A loja não lê quem recebeu nem quem resolveu o aviso: a **migração 0183** cria `mesa_chamados_em_aberto(sessão)`, função
+   A loja não lê quem recebeu nem quem resolveu o aviso: a **migração 0196** cria `mesa_chamados_em_aberto(sessão)`, função
    estreita (SECURITY DEFINER, só do `erp_loja`), que devolve só o motivo e a hora dos avisos em aberto do celular.
 3. **Item 18, todo POST da loja exige a origem.** A mesa e o "revisar" da loja online aceitavam o POST sem o cabeçalho
    Origin. Agora todas as rotas POST da loja passam `exigir` em `conferirOrigem` (`apps/loja/src/servidor/http.ts`):
