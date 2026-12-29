@@ -11,7 +11,8 @@ import { type Banco } from "@erp/banco";
 import { bancoDaLoja } from "./banco";
 import {
   cardapioDaUnidade,
-  celularEstaNaMesa,
+  erroDoQrInvalido,
+  situacaoNaMesa,
   chamarPelaMesa,
   ligarClubePelaMesa,
   paraOutraPessoaPelaMesa,
@@ -26,13 +27,13 @@ import {
   limitarRequisicoes,
   mudarPelaMesa,
   tirarPelaMesa,
-  montarComanda,
+  retratoDaComanda,
   verMesaPublica,
   type CardapioDaMesa,
   type ComandaDaMesa,
+  type RetratoDaComanda,
   type ItemDoCardapio,
 } from "@erp/dominio";
-import type { ComandaDoPedido } from "@erp/dominio/pedidos";
 import { lerCookieDoCliente } from "./conta";
 import { conferirOrigem, corpoJson, ipDe, json, lerCookie, respostaDeErro } from "./http";
 import { cacheMs, MemoriaCurta } from "./memoria-curta";
@@ -72,27 +73,29 @@ const cardapioGuardado: CardapioDaMesa = (db, unidadeId) => cardapios.ler(unidad
  * de cada celular ainda montava a comanda inteira (~20 das ~38 consultas da leitura, metade do tempo), e ela é a MESMA
  * para todos os celulares da comanda. No 5x da hipótese (12 celulares por comanda) as 10 conexões da loja enchiam disso.
  * Uma por comanda, por até COMANDA_MS (e nunca mais que LOJA_CACHE_SEGUNDOS: 0 = sem memória, como nos testes de tela).
- * O que é de cada celular (quem é, o Clube, os prêmios, a parte dele na conta) continua lido na hora, e só depois de
- * conferir que o celular está na comanda. Toque deste celular (marcar, mudar, tirar, confirmar, chamar, o Clube) esquece a
- * comanda da mesa, e a leitura logo depois já mostra o que ele fez; o que o atendente e a cozinha mudam aparece em até 2 s
- * a mais.
+ * Guarda o RETRATO da comanda (`retratoDaComanda`: a comanda, a conta do caixa, os prêmios, numa foto só do banco), lido só
+ * depois de conferir que o celular está na comanda; o que é só do celular (quem é, a prévia e o Clube dele) é lido na hora.
+ * Toque deste celular (marcar, mudar, tirar, confirmar, chamar, o Clube) esquece o retrato da mesa, e a leitura logo depois
+ * já mostra o que ele fez. Enviar, lançar ou tirar pelo atendente muda a versão da comanda, e a leitura seguinte já lê um
+ * retrato novo; o resto (a etapa na cozinha, um cancelamento, o caixa) aparece em até 2 s a mais.
  */
 export const COMANDA_MS = 2_000;
-const comandas = new MemoriaCurta<number, ComandaDoPedido>(() => Math.min(cacheMs(), COMANDA_MS));
+const comandas = new MemoriaCurta<number, RetratoDaComanda>(() => Math.min(cacheMs(), COMANDA_MS));
 /** A última comanda lida de cada mesa (pelo código do QR): o toque do celular sabe qual comanda esquecer. */
 const comandaDaMesa = new Map<string, number>();
-let montarAComanda: ComandaDaMesa = (db, pedidoId) => montarComanda(db, null, pedidoId, { semAberta: true });
+type MontagemDoRetrato = (db: Banco, pedidoId: number) => Promise<RetratoDaComanda>;
+let montarAComanda: MontagemDoRetrato = (db, pedidoId) => retratoDaComanda(db, pedidoId);
 /** Os testes trocam a montagem (por exemplo, por uma que conta quantas vezes montou). */
-export function usarMontagemDaComanda(fn: ComandaDaMesa) {
+export function usarMontagemDaComanda(fn: MontagemDoRetrato) {
   montarAComanda = fn;
   comandas.limpar();
 }
 const comandaGuardada =
   (codigo: string): ComandaDaMesa =>
-  (db, pedidoId) => {
+  (db, pedidoId, fresco) => {
     if (comandaDaMesa.size >= 1_000) comandaDaMesa.clear();
     comandaDaMesa.set(codigo, pedidoId);
-    return comandas.ler(pedidoId, () => montarAComanda(db, pedidoId));
+    return comandas.ler(pedidoId, () => montarAComanda(db, pedidoId), fresco);
   };
 function esquecerComandaDaMesa(codigo: string) {
   const pedidoId = comandaDaMesa.get(codigo);
@@ -143,6 +146,16 @@ export const LIMITES_DA_MESA = {
 type GrupoDaRota = keyof typeof LIMITES_DA_MESA;
 
 /**
+ * O código do QR que não vale (não existe ou foi trocado) conta num contador só dele (G4, item 17; risco B1 da decisão 0034,
+ * hipótese H-G4-1), e não no limite do grupo: um celular no Wi-Fi da loja que insiste num QR velho ou inventado não gasta mais
+ * o entrar (20 por IP) do salão inteiro. Por IP, 600 por minuto: a página com um QR velho continua perguntando a cada 2 s
+ * (30 por minuto), então cabem 20 celulares assim na mesma rede (uma mesa cheia cujo QR foi trocado com a página aberta).
+ * "todos" é o fusível geral dele, como o de cada grupo. Não é teto de quem tem o código certo: um IP barrado aqui ainda
+ * entra, lê e chama na mesa de verdade.
+ */
+export const LIMITES_DO_QR_INVALIDO = { ip: 600, todos: 30_000 };
+
+/**
  * O contador da mesa inteira só conta quem está nela (revisão do PR 464, M2): pedido sem sessão valendo nesta mesa (sem
  * cookie, cookie inventado, de outra mesa ou de comanda fechada) conta só por celular e por IP. Exceções:
  * - entrar: ainda não há sessão, então a mesa conta todos; por isso lá o limite por IP (20) é menor que o da mesa (30), e
@@ -161,10 +174,11 @@ export function usarRelogioDoLimite(fn: () => Date | undefined) {
 /**
  * Embrulha cada rota: confere a origem do POST e o limite do grupo antes de qualquer regra. Quem passou de um limite para
  * ali e não gasta o contador seguinte, como a loja online faz com o teto geral.
+ * - Código do QR que não vale (não existe ou foi trocado): só o contador do QR inválido (LIMITES_DO_QR_INVALIDO) e 404.
  * - Celular com sessão valendo nesta mesa: celular, IP e mesa, nessa ordem (o celular abusado não gasta o IP do Wi-Fi da
  *   loja). Ele NÃO passa pelo fusível geral (revisão do PR 486, M2): já tem o próprio limite e o teto de 30 por comanda, e
  *   um ataque espalhado que esgote o fusível não para a página de quem está sentado.
- * - Sem sessão valendo (sem cookie, cookie inventado, mesa que não existe): IP antes do celular (revisão do PR 486, B1),
+ * - Sem sessão valendo (sem cookie, cookie inventado, de outra mesa ou comanda fechada): IP antes do celular (revisão do PR 486, B1),
  *   para o IP barrado não gravar a linha do celular inventado; depois a mesa (só no entrar ou sem IP) e o fusível geral.
  * Conferir a sessão vem antes dos limites: é uma leitura pelo índice, mais barata que as gravações dos contadores.
  */
@@ -172,7 +186,7 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
   const limites = LIMITES_DA_MESA[grupo];
   return async (req: Request, { params }: { params: Promise<{ codigo: string }> }): Promise<Response> => {
     try {
-      if (req.method !== "GET") conferirOrigem(req);
+      if (req.method !== "GET") conferirOrigem(req, { exigir: true });
       const { codigo } = await params;
       // Código fora do formato: 404 sem tocar no banco (B1), nem no contador do limite.
       exigirFormatoDoQr(codigo);
@@ -180,7 +194,14 @@ function rota(acao: Acao, grupo: GrupoDaRota) {
       const db = obterBanco();
       const quem = ip(req);
       const agora = relogioDoLimite();
-      const naMesa = segredo ? await celularEstaNaMesa(db, codigo, segredo) : false;
+      const situacao = await situacaoNaMesa(db, codigo, segredo);
+      if (situacao === "qr_invalido") {
+        // O código que não vale (G4, item 17): o contador dele, por IP e o fusível; nunca o limite do grupo nem o da mesa.
+        const porIp = quem ? [{ chave: chaveDoLimite("mesa:invalido:ip", quem), maximo: LIMITES_DO_QR_INVALIDO.ip }] : [];
+        await limitarRequisicoes(db, [...porIp, { chave: "mesa:invalido:todos", maximo: LIMITES_DO_QR_INVALIDO.todos }], agora);
+        throw erroDoQrInvalido();
+      }
+      const naMesa = situacao === "na_mesa";
       const doCelular = segredo ? [{ chave: chaveDoLimite(`mesa:${grupo}:cel`, segredo), maximo: limites.celular }] : [];
       const doIp = quem ? [{ chave: chaveDoLimite(`mesa:${grupo}:ip`, quem), maximo: limites.ip }] : [];
       await limitarRequisicoes(db, naMesa ? [...doCelular, ...doIp] : [...doIp, ...doCelular], agora);

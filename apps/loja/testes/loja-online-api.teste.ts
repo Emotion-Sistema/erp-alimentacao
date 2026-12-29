@@ -43,10 +43,11 @@ afterAll(async () => {
   await db.destroy();
 });
 
-function chamar(rota: (req: Request) => Promise<Response>, caminho: string, opcoes: { metodo?: string; corpo?: string; origem?: string | null; ip?: string } = {}) {
+function chamar(rota: (req: Request) => Promise<Response>, caminho: string, opcoes: { metodo?: string; corpo?: string; origem?: string | null; ip?: string; site?: string } = {}) {
   const metodo = opcoes.metodo ?? "POST";
   const headers: Record<string, string> = { host: "localhost:3001" };
   if (opcoes.origem !== null && metodo !== "GET") headers.origin = opcoes.origem ?? BASE;
+  if (opcoes.site) headers["sec-fetch-site"] = opcoes.site;
   if (opcoes.corpo !== undefined) headers["content-type"] = "application/json";
   if (opcoes.ip) headers["x-forwarded-for"] = opcoes.ip;
   return rota(new Request(`${BASE}${caminho}`, { method: metodo, headers, body: opcoes.corpo }));
@@ -243,6 +244,19 @@ describe("API pública da loja online", () => {
     expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: "{" })).status).toBe(400);
   });
 
+  it("G4, item 18: o revisar também recusa o POST sem Origin e sem Sec-Fetch-Site, e o Sec-Fetch-Site de fora; o navegador da loja passa", async () => {
+    const sem = await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido(), origem: null });
+    expect(sem.status).toBe(403);
+    expect(await sem.json()).toEqual({ erro: "sem_permissao", mensagem: "Requisição sem origem recusada." });
+    for (const site of ["cross-site", "same-site", "none"]) {
+      expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido(), origem: null, site })).status, site).toBe(403);
+      expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido(), site })).status, `${site} com Origin`).toBe(403);
+    }
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido() })).status).toBe(200);
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido(), site: "same-origin" })).status).toBe(200);
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido(), origem: null, site: "same-origin" })).status).toBe(200);
+  });
+
   it("pagar com o pagamento online desligado na loja: recusado (409) com o aviso, cinco vezes seguidas, e nada é gravado", async () => {
     const contar = async () =>
       (await sql<{ n: string }>`SELECT (SELECT count(*) FROM pedido) + (SELECT count(*) FROM producao_ticket) + (SELECT count(*) FROM estoque_movimento) + (SELECT count(*) FROM outbox_evento) AS n`.execute(db)).rows[0]!.n;
@@ -320,9 +334,9 @@ describe("API pública da loja online", () => {
     }
   });
 
-  it("pagar sem o cabeçalho Origin é recusado (403); revisar sem Origin continua respondendo", async () => {
+  it("pagar e revisar sem o cabeçalho Origin (e sem Sec-Fetch-Site) são recusados (403; o revisar desde o G4, item 18)", async () => {
     expect((await chamar(api.pedir, "/api/loja/pedir", { corpo: pedido(), origem: null })).status).toBe(403);
-    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido(), origem: null })).status).toBe(200);
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido(), origem: null })).status).toBe(403);
   });
 
   it("o mesmo carrinho com outra chave: a mesma conta, devolvida com a chave de quem pediu", async () => {

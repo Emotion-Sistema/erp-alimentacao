@@ -511,7 +511,7 @@ describe("a cópia dos dados (H24)", () => {
       { produtoId: suco, quantidade: 1, para: "outra" },
     ]);
     const c = await copiaDosDadosDaConta(loja, m.segredo, {});
-    expect(c.formato.versao).toBe("2026-12-24");
+    expect(c.formato.versao).toBe("2026-12-29");
     expect(c.conta).toMatchObject({ nome: `Cliente Alergias ${s}`, email: m.email, funcionario: false });
     expect(c.aceites.map((a) => a.tipo).sort()).toEqual(["alergias", "clube", "conta"]);
     expect(c.clube.cadastro).toMatchObject({

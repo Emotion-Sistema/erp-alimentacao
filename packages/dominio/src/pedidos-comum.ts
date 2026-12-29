@@ -89,6 +89,12 @@ export type ComandaDoPedido = {
   seEnviarAgora: PrevisaoNaTela | null;
 };
 
+/**
+ * A comanda como a gestão a lê (`verPedido`): a mesma, com a senha do dia ("047"; plano da senha para todos, PR 2). Nula sem
+ * senha (mesa, ou ainda não enviado). A página da mesa (RC-20) usa a `ComandaDoPedido`, sem a senha.
+ */
+export type ComandaDaGestao = ComandaDoPedido & { senha: string | null };
+
 /** Um celular na comanda da mesa (RC-20). */
 export type ClienteNaMesa = {
   sessaoId: number;
@@ -122,6 +128,8 @@ export type PedidoAbertoDaLista = {
   esperando: number;
   /** Total do que já foi enviado (preço aplicado, sem serviço). */
   enviadoCentavos: number;
+  /** A senha do dia ("047"; plano da senha para todos, PR 2): o balcão e a retirada no 1º envio, o totem no pagamento. Nula na mesa. */
+  senha: string | null;
 };
 
 /** Situação de cada mesa com comanda aberta (para o mapa). */
@@ -279,4 +287,16 @@ export function textoDaDuracao(segundos: number): string {
   const min = Math.floor(s / 60);
   if (min < 60) return `${min} min ${String(s % 60).padStart(2, "0")} s`;
   return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
+}
+
+/** O tamanho máximo da descrição do item no ticket da produção (producao_ticket_item.descricao, em caracteres). */
+export const LIMITE_DA_DESCRICAO_DO_TICKET = 500;
+
+/**
+ * A descrição do item no ticket ("Produto (tamanho) · do combo X · + adicional · Obs.: ... · Cliente: ..."), cortada no limite
+ * por caractere de verdade (ponto de código), como o banco conta: nunca parte um emoji ao meio (revisão do PR 694, 2ª rodada,
+ * L4). Partido, o banco gravaria um caractere trocado e a anonimização (0177) não reconheceria o começo da observação.
+ */
+export function descricaoDoTicket(pedacos: string[]): string {
+  return Array.from(pedacos.join(" · ")).slice(0, LIMITE_DA_DESCRICAO_DO_TICKET).join("");
 }

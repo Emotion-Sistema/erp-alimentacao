@@ -4,7 +4,8 @@
  *   - no "Pagar", o pedido online grava quantos pontos vai dar e a versão das regras (`pontosDoClubeNoPedido`, aqui; o
  *     gatilho confere a conta);
  *   - o ganho entra uma vez, quando a cobrança online passa a "pago" (o aviso do provedor, a consulta do worker ou a
- *     confirmação do cartão; aviso repetido não grava de novo);
+ *     confirmação do cartão; aviso repetido não grava de novo) ou, no pagar na entrega, no Pago do caixa que recebe do
+ *     motoboy (migração 0190; Pago repetido não grava de novo);
  *   - o cancelamento (ou a devolução) do pedido pago tira o que ele deu e ainda não venceu, mesmo que já usado (o saldo
  *     pode ficar negativo, H17 "A");
  *   - o vencimento por lote: o worker, de hora em hora, e a conta da pessoa ao abrir;
@@ -54,25 +55,14 @@ export async function saldoDePontos(db: Banco, contaId: number): Promise<number>
 }
 
 /**
- * A MESMA checagem da função do banco `clube_pontos_algum_vencido` (migração 0095, item 5b): algum lote (ganho ou presente)
- * da conta, não estornado, já venceu? Copiada aqui porque a loja (papel `erp_loja`) não tem EXECUTE nessa função e chama
- * `saldoParaTrocar`. Mudou uma, mude a outra: o teste "a cópia da checagem de lote vencido" (clube-pontos-vencido.teste.ts)
- * compara as duas em vários cenários.
- */
-export function algumLoteVencido(contaId: number) {
-  return sql<boolean>`EXISTS (SELECT 1 FROM clube_ponto_movimento x
-    WHERE x.conta_id = ${contaId} AND x.tipo IN ('ganho', 'presente') AND x.expira_em <= clock_timestamp()
-      AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento e WHERE e.lote_id = x.id AND e.tipo = 'estorno'))`;
-}
-
-/**
  * O saldo que dá para trocar AGORA (parte 4): o do extrato menos o que já venceu e o banco ainda não gravou (a troca grava
  * o vencimento devido antes de tirar os pontos). Só lê: a revisão do carrinho não grava nada.
  */
 export async function saldoParaTrocar(db: Banco, contaId: number): Promise<number> {
-  // Sem lote vencido (o caso da conta nova), nem refaz os lotes (revisão 2 do PR 385, item B): a mesma conta rápida do banco.
+  // Sem lote vencido (o caso da conta nova), nem refaz os lotes (revisão 2 do PR 385, item B): a conta rápida do banco
+  // (clube_pontos_algum_vencido, migração 0095; a loja executa desde a 0178, e o SQL não tem mais cópia aqui).
   const vencido = (
-    await sql<{ v: number }>`SELECT CASE WHEN ${algumLoteVencido(contaId)}
+    await sql<{ v: number }>`SELECT CASE WHEN clube_pontos_algum_vencido(${contaId})
                               THEN (SELECT coalesce(sum(l.restante), 0)::int FROM clube_pontos_lotes(${contaId}) l
                                     WHERE l.expira_em <= clock_timestamp() AND l.restante > 0)
                               ELSE 0 END AS v`.execute(db)

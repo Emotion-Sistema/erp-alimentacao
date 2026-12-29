@@ -4,15 +4,26 @@
  * resposta só com o nome; sem IP, sem origem ou de outra origem, recusado), a fila (sem cookie, com o cookie do totem, com
  * token inventado, com a TV revogada: 401; de outra unidade: 403), o limite por TV (30 por minuto) e sem cookie por IP (antes
  * do banco), a resposta sem cache e sem nada interno, e o erro sem detalhe. Só dados fictícios.
+ *
+ * Num banco só deste arquivo (`abrirBancoSoDoTeste`, a semente e nada mais). No banco da suíte, a fila da TV da primeira
+ * unidade traz as contas de balcão do dia, com senha, que os outros arquivos deixam abertas, e a consulta da fila
+ * (`painel_fila`) fica mais lenta quanto mais contas abertas houver (no PostgreSQL local: 267 abertas, 0,1 s por chamada;
+ * 3.017, 5,5 s). O teste do limite chama a fila 35 vezes seguidas: no CI da main de 29/12/2026 (commit 19ec2ad3, parte 1)
+ * passou dos 20 s e caiu por tempo, e as chamadas que sobraram bateram no banco já fechado ("driver has already been
+ * destroyed"). Aqui o que se mede é a rota e o limite, que não dependem do que os outros arquivos deixaram.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { cadastrarTotem, cadastrarTv, revogarTv, TV_NAO_PAREADA, zerarRecusasDaTv, type Ator } from "@erp/dominio";
-import { atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
+import { abrirBancoSoDoTeste, atorDoCargo, bancoDeTeste, bancoDoTotem, zerarJanelaDoTotem } from "../../../packages/dominio/testes/apoio";
 import * as api from "../servidor/rotas";
 
+/** O banco de teste da suíte: só para abrir e fechar o banco deste arquivo. */
+let suite: Banco;
+/** O banco só deste arquivo (já com a semente e a loja sempre aberta). */
 let db: Banco;
+let fecharDb: () => Promise<void>;
 let totemDb: Banco;
 let gerente: Ator;
 const BASE = "http://totem.local";
@@ -21,9 +32,11 @@ let ips = 0;
 const ambiente = { ...process.env };
 
 beforeAll(async () => {
-  db = bancoDeTeste();
-  await prepararDados(db);
-  totemDb = await bancoDoTotem(db);
+  suite = bancoDeTeste();
+  const proprio = await abrirBancoSoDoTeste(suite, "painelrotas");
+  db = proprio.isolado;
+  fecharDb = proprio.fechar;
+  totemDb = await bancoDoTotem(db, proprio.url);
   api.usarBanco(() => totemDb);
   gerente = await atorDoCargo(db, "gerente_geral");
   process.env.CONFIAR_PROXY = "1";
@@ -34,10 +47,11 @@ beforeEach(() => {
   zerarRecusasDaTv();
 });
 afterAll(async () => {
-  await sql`DELETE FROM limite_tentativa WHERE chave LIKE 'painel_codigo:gerar:%' OR chave LIKE 'totem_codigo:gerar:%'`.execute(db);
   process.env = ambiente;
-  await totemDb.destroy();
-  await db.destroy();
+  await totemDb?.destroy();
+  // Fecha a conexão do banco deste arquivo e o apaga (esperando as conexões terminarem).
+  await fecharDb?.();
+  await suite.destroy();
 });
 
 type Opcoes = { metodo?: "GET" | "POST"; corpo?: unknown; cookie?: string | null; origem?: string | null; ip?: string };

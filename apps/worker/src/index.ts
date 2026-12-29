@@ -15,6 +15,7 @@ import {
   anonimizarPedidosDaLoja,
   vencerResumosDoTelefone,
   atualizarVitrine,
+  avisarChamadosCalados,
   avisarContasDosFuncionarios,
   avisarParados,
   avisarPotes,
@@ -57,6 +58,7 @@ import {
 import { rodarOfertasDoClube } from "@erp/dominio/clube-avisos-envio";
 import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 import { rodarAvisosDaEquipe } from "@erp/dominio/equipe-avisos-envio";
+import { rodarAvisosDaSenha } from "@erp/dominio/acompanhe-avisos-envio";
 import { agendarTarefas } from "./agendadas";
 import { criarTemporizadores, registradorDeErro } from "./temporizador";
 
@@ -395,7 +397,7 @@ repetir({
 
 // LGPD (decisão do responsável, 26/12/2026; migração 0137): de hora em hora (e ao subir), os pedidos online da conta apagada
 // que concluíram e os sem conta (loja online e totem) concluídos há 90 dias ficam com o nome "Cliente", sem telefone e sem
-// endereço. Volta própria (revisão do PR 493, B3): se a limpeza curta falhar, esta roda, e o contrário também. A função do
+// endereço; desde a 0177, também sem a observação dos itens, e o pedido parado há 90 dias sem pagamento em aberto. Volta própria (revisão do PR 493, B3): se a limpeza curta falhar, esta roda, e o contrário também. A função do
 // banco pula o contato em uso por outra transação, mas o nome do pedido pode esperar quem segura a linha do pedido. Só o
 // número no registro. Erro não para o worker.
 repetir({
@@ -463,6 +465,19 @@ repetir({
   },
 });
 
+// Os chamados do garçom pela mesa que ficaram gravados sem aviso (decisão 0034, H-G4-2, regra d; revisão do PR 710): a cada
+// 30 s (e ao subir), nunca duas voltas juntas neste worker; dois workers, ou a volta e um toque do cliente ao mesmo tempo, não
+// avisam duas vezes (a trava do celular e o chamado que o aviso cobre). Só o número no registro. Erro não para o worker.
+repetir({
+  aCadaMs: 30_000,
+  aoSubir: true,
+  aoFalhar: "falha ao avisar os chamados da mesa sem aviso",
+  fazer: async () => {
+    const r = await avisarChamadosCalados(db);
+    if (r.avisados > 0) log("info", "chamados da mesa avisados depois", r);
+  },
+});
+
 // Avisos no celular da loja online (E28 parte 3, decisão 0071): a cada 5 s (e ao subir), nunca duas voltas juntas. O motivo
 // de estar desligado vai ao log; a chave, nunca.
 const webPush = chavesDoWebPush();
@@ -483,15 +498,22 @@ async function avisosDaEquipe() {
   const r = await rodarAvisosDaEquipe(db, webPush.chaves, { parar });
   if (r.criados + r.enviados + r.falhas + r.recusados + r.desistiu + r.vencidos + r.encerradas > 0) log(r.desistiu > 0 ? "erro" : "info", "avisos no celular da equipe", r);
 }
+// O aviso "Senha 047 pronta" pelo Acompanhe (plano da senha, PR 10; migração 0173), também com o mesmo par e independente dos
+// outros dois.
+async function avisosDaSenha() {
+  const r = await rodarAvisosDaSenha(db, webPush.chaves, { parar });
+  if (r.criados + r.enviados + r.falhas + r.recusados + r.desistiu + r.vencidos + r.encerradas > 0) log(r.desistiu > 0 ? "erro" : "info", "avisos da senha no celular", r);
+}
 const falhaDaLoja = registradorDeErro(log, "falha nos avisos no celular");
 const falhaDaEquipe = registradorDeErro(log, "falha nos avisos no celular da equipe");
+const falhaDaSenha = registradorDeErro(log, "falha nos avisos da senha no celular");
 repetir({
   aCadaMs: 5_000,
   aoSubir: true,
   aoFalhar: "falha nos avisos no celular",
-  // Cada um trata o próprio erro AQUI: a volta só acaba quando os DOIS acabam. Se o erro de um encerrasse a volta, a próxima
+  // Cada um trata o próprio erro AQUI: a volta só acaba quando TODOS acabam. Se o erro de um encerrasse a volta, a próxima
   // começaria com o outro ainda mandando.
-  fazer: () => Promise.all([avisosDaEquipe().catch(falhaDaEquipe), avisosDaLoja().catch(falhaDaLoja)]),
+  fazer: () => Promise.all([avisosDaEquipe().catch(falhaDaEquipe), avisosDaLoja().catch(falhaDaLoja), avisosDaSenha().catch(falhaDaSenha)]),
 });
 
 // As ofertas do Clube (decisão 0072, parte 6b): as campanhas que um sócio enviou (com a chave geral ligada) e o aviso antes

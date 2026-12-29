@@ -37,6 +37,7 @@ import {
   salvarPessoaDoConvenio,
   salvarProduto,
   salvarTipoDeProducao,
+  senhaDoPedido,
   situacaoDoCaixa,
   tentarFecharPedido,
   ultimaEntrega,
@@ -68,6 +69,8 @@ let convenioEmpresa: { id: number; pessoaId: number };
 let dividida2x = 0;
 let pedida2x = 0;
 let convenioPessoa: { id: number; pessoaId: number };
+/** Os pedidos do filtro "tem Clube na mesa" (item 9) e o desconto do Clube na mesa que cada um tem de dar. */
+const doFiltro: { nome: string; pedidoId: number; centavos: number }[] = [];
 const CRACHA_EMPRESA = `EMP${s}`.toUpperCase();
 const CRACHA_PESSOA = `PES${s}`.toUpperCase();
 
@@ -132,6 +135,27 @@ async function clubeNaMesa(itens: { itemId: number; pb: number; quantidade: numb
     for (const x of itens)
       await sql`INSERT INTO pedido_item_clube (pedido_item_id, link_id, conta_id, versao_id, desconto_pb, teto_centavos, quantidade)
         VALUES (${x.itemId}, ${900_000_000 + ++n}, ${conta}, 1, ${x.pb}, ${x.teto ?? null}, ${x.quantidade})`.execute(trx);
+  });
+}
+/**
+ * Um celular de membro ligado à comanda (mesa_sessao_clube) e, se pedido, um presente do Clube usado num item dele pelo
+ * celular (clube_presente_uso, com o item marcado sem desconto do Clube: desconto_pb 0) e o desconto do Clube em outros itens.
+ * Pedidos para o filtro "tem Clube na mesa" do lote (PR do item 9): o lote só chama a função do Clube para esses.
+ */
+async function celularNaMesa(pedidoId: number, o: { presente?: { itemId: number; centavos: number; desfeito?: boolean }; clube?: { itemId: number; pb: number }[] } = {}) {
+  await direto(async (trx) => {
+    const conta = (await sql<{ id: number }>`INSERT INTO cliente_conta DEFAULT VALUES RETURNING id`.execute(trx)).rows[0]!.id;
+    const link = (
+      await sql<{ id: number }>`INSERT INTO mesa_sessao_clube (sessao_id, pedido_id, conta_id) VALUES (${900_000_000 + ++n}, ${pedidoId}, ${conta}) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    if (o.presente) {
+      const unit = (await sql<{ u: number }>`SELECT unitario_centavos AS u FROM pedido_item WHERE id = ${o.presente.itemId}`.execute(trx)).rows[0]!.u;
+      await sql`INSERT INTO pedido_item_clube (pedido_item_id, link_id, conta_id, versao_id, desconto_pb, quantidade) VALUES (${o.presente.itemId}, ${link}, ${conta}, NULL, 0, 1)`.execute(trx);
+      await sql`INSERT INTO clube_presente_uso (presente_id, conta_id, pedido_item_id, unitario_centavos, desconto_centavos, percentual_pb, mesa_link_id, desfeito_em)
+        VALUES (1, ${conta}, ${o.presente.itemId}, ${unit}, ${Math.min(o.presente.centavos, unit)}, 1000, ${link}, ${o.presente.desfeito ? new Date(Date.now() + 1000) : null})`.execute(trx);
+    }
+    for (const x of o.clube ?? [])
+      await sql`INSERT INTO pedido_item_clube (pedido_item_id, link_id, conta_id, versao_id, desconto_pb, quantidade) VALUES (${x.itemId}, ${link}, ${conta}, 1, ${x.pb}, 1)`.execute(trx);
   });
 }
 /** Um prêmio do Clube trocado por pontos na comanda (clube_resgate_item); `desfeito`: a troca foi desfeita. */
@@ -352,6 +376,32 @@ async function montarOsPedidos() {
   await online({ receber: "entrega", enviado: true, itens: [[3, 1], [1, 1]], taxa: 700, desconto: 455, tipo: "funcionario", pago: true });
   await online({ receber: "entrega", enviado: false, itens: [[1, 2]], taxa: 500, desconto: 300, tipo: "convenio" });
   await online({ receber: "retirada", enviado: true, itens: [[6, 1]], desconto: 400, tipo: "presente" });
+  // O filtro "tem Clube na mesa" do lote (item 9): celular ligado sem nada marcado; presente na mesa; presente desfeito; presente
+  // e Clube do mesmo membro (vale o maior); Clube na mesa com desconto do caixa por cima (a função não dá nada); Clube na mesa
+  // com o item cancelado por inteiro.
+  const soCelular = await pedido([[0, 1], [2, 1]], { tipo: "mesa", mesa: "m7" });
+  await celularNaMesa(soCelular.pedidoId);
+  const presenteMesa = await pedido([[3, 1], [1, 1]], { tipo: "mesa", mesa: "m8", servico: 10 });
+  await celularNaMesa(presenteMesa.pedidoId, { presente: { itemId: presenteMesa.itemIds[1]!, centavos: 700 } });
+  const presenteDesfeito = await pedido([[6, 1], [5, 1]]);
+  await celularNaMesa(presenteDesfeito.pedidoId, { presente: { itemId: presenteDesfeito.itemIds[0]!, centavos: 500, desfeito: true } });
+  const presenteEClube = await pedido([[0, 1], [3, 1], [4, 1]], { tipo: "mesa", mesa: "m9" });
+  await celularNaMesa(presenteEClube.pedidoId, { presente: { itemId: presenteEClube.itemIds[2]!, centavos: 1000 }, clube: [{ itemId: presenteEClube.itemIds[0]!, pb: 1000 }, { itemId: presenteEClube.itemIds[1]!, pb: 1000 }] });
+  const clubeEDesconto = await pedido([[3, 1], [1, 1]]);
+  await clubeNaMesa([{ itemId: clubeEDesconto.itemIds[0]!, pb: 1000, quantidade: 1 }]);
+  await desconto(clubeEDesconto.pedidoId, { tipo: "porcento", porcento: 20 });
+  const clubeTudoCancelado = await pedido([[1, 1], [2, 1]]);
+  await clubeNaMesa([{ itemId: clubeTudoCancelado.itemIds[0]!, pb: 1000, quantidade: 1 }]);
+  await cancelar(clubeTudoCancelado.pedidoId, clubeTudoCancelado.itemIds[0]!);
+  doFiltro.push(
+    { nome: "só o celular", pedidoId: soCelular.pedidoId, centavos: 0 },
+    { nome: "presente na mesa", pedidoId: presenteMesa.pedidoId, centavos: 700 },
+    { nome: "presente desfeito", pedidoId: presenteDesfeito.pedidoId, centavos: 0 },
+    // O Clube (10% de R$ 29,90 + R$ 45,50 = R$ 7,54) perde para o presente de R$ 10,00 do mesmo membro.
+    { nome: "presente e Clube", pedidoId: presenteEClube.pedidoId, centavos: 1000 },
+    { nome: "Clube com desconto do caixa", pedidoId: clubeEDesconto.pedidoId, centavos: 0 },
+    { nome: "Clube com o item cancelado", pedidoId: clubeTudoCancelado.pedidoId, centavos: 0 },
+  );
   // Mais algumas comandas comuns, misturadas.
   const m6 = await pedido([[1, 1], [2, 2], [5, 3]], { tipo: "mesa", mesa: "m6" });
   await pagar(m6.pedidoId, "pix", 999);
@@ -382,7 +432,7 @@ async function painelDeAntes(ator: Ator): Promise<ContaNoPainel[]> {
     const entregueEm = c.entregue ? await ultimaEntrega(db, a.id) : null;
     const situacao = c.quitada ? "pago_aguardando_entrega" : c.contaPedidaEm ? "conta_pedida" : c.entregue ? "aguardando_pagamento" : "em_atendimento";
     const desde = situacao === "conta_pedida" ? c.contaPedidaEm : situacao === "aguardando_pagamento" ? entregueEm : null;
-    saida.push({ pedidoId: a.id, rotulo: c.rotulo, tipo: a.tipo, situacao, totalCentavos: c.totalCentavos, saldoCentavos: c.saldoCentavos, abertoEm: a.aberto_em.toISOString(), esperandoDesde: desde });
+    saida.push({ pedidoId: a.id, rotulo: c.rotulo, tipo: a.tipo, situacao, totalCentavos: c.totalCentavos, saldoCentavos: c.saldoCentavos, abertoEm: a.aberto_em.toISOString(), esperandoDesde: desde, senha: (await senhaDoPedido(db, a.id))?.texto ?? null });
   }
   const peso = { conta_pedida: 0, aguardando_pagamento: 0, em_atendimento: 1, pago_aguardando_entrega: 2 } as const;
   return saida.sort(
@@ -479,6 +529,35 @@ describe("todas as contas de uma vez = a conta de cada pedido (G4)", () => {
       entregue: true,
       tudoCancelado: true,
     });
+  });
+
+  it("Clube na mesa (item 9): o lote só chama a função do Clube para o pedido com celular ligado ou item marcado, e dá o mesmo", async () => {
+    // Cada caso do filtro dá o desconto esperado, no lote igual a um por um (o teste acima compara o objeto inteiro).
+    const lote = await calcularContas(db, doFiltro.map((x) => x.pedidoId));
+    for (const x of doFiltro) {
+      expect(lote.get(x.pedidoId)!.clubeDaMesaCentavos ?? 0, x.nome).toBe(x.centavos);
+      expect(lote.get(x.pedidoId), x.nome).toStrictEqual(await calcularConta(db, x.pedidoId));
+    }
+    // Nenhum pedido sem celular ligado nem item marcado tem desconto pela função do banco (o atalho do lote não esconde nada).
+    const escondidos = await sql<{ id: number }>`
+      SELECT x.id FROM unnest(${todos}::int[]) AS x(id)
+      WHERE EXISTS (SELECT 1 FROM clube_mesa_descontos(x.id))
+        AND NOT EXISTS (SELECT 1 FROM mesa_sessao_clube l WHERE l.pedido_id = x.id)
+        AND NOT EXISTS (SELECT 1 FROM pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id JOIN pedido_item_clube k ON k.pedido_item_id = i.id WHERE r.pedido_id = x.id)`.execute(db);
+    expect(escondidos.rows).toEqual([]);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM unnest(${todos}::int[]) AS x(id) WHERE EXISTS (SELECT 1 FROM clube_mesa_descontos(x.id))`.execute(db)).rows[0]!.n).toBeGreaterThanOrEqual(6);
+    // A impressão digital das funções do Clube na mesa (o texto delas, das migrações 0112 e 0115). Mudou? Uma migração mudou de
+    // onde o desconto sai: confira o filtro PODE_TER_CLUBE_NA_MESA (caixa-conta.ts) antes de atualizar estes valores.
+    const digitais = (
+      await sql<{ f: string; d: string }>`SELECT proname AS f, md5(prosrc) AS d FROM pg_proc
+        WHERE proname IN ('clube_mesa_descontos', 'clube_mesa_descontos_por_conta', 'clube_mesa_descontos_so_do_clube', 'clube_mesa_presentes_da_comanda') ORDER BY proname`.execute(db)
+    ).rows;
+    expect(digitais).toEqual([
+      { f: "clube_mesa_descontos", d: "e5e3d4f709bca796b89a0e3302f3670d" },
+      { f: "clube_mesa_descontos_por_conta", d: "f04417136327c1254a2257d974734fb5" },
+      { f: "clube_mesa_descontos_so_do_clube", d: "2d97e914d1e4aff79ec992c19bc49559" },
+      { f: "clube_mesa_presentes_da_comanda", d: "bf87f4db3860fa357bf4c086956eb20d" },
+    ]);
   });
 
   it("o nome da pessoa do convênio é o de quando o convênio entrou na conta, no lote também", async () => {

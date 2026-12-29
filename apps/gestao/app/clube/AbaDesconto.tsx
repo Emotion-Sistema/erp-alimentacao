@@ -14,7 +14,7 @@ import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { Campo, CampoDoGrupo, Grupo, Marcador, OpcaoDoGrupo } from "../Campo";
 import { arrumarHora } from "../cadastros/horarios/contas";
-import { corpoDoDesconto, formDoDesconto, fraseDaPrevia, momentoDe, problemaDoDia, type FormDoDesconto } from "./contas";
+import { corpoDoDesconto, formDoDesconto, fraseDaPrevia, momentoNaLoja, problemaDoDia, type FormDoDesconto } from "./contas";
 import type { PropsDaAba } from "./TelaDoClube";
 import { TC } from "./textos";
 
@@ -24,7 +24,9 @@ export function AbaDesconto({ painel, podeGerenciar, avisar, recarregar }: Props
   const [exemplo, setExemplo] = useState("50,00");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
-  const [agora, setAgora] = useState<Date | null>(null);
+  // Quanto tempo passou desde que o painel chegou (com a hora da loja, do servidor), no contador do navegador.
+  const passadosAgora = () => (painel.recebidoEm === undefined ? 0 : Math.max(0, performance.now() - painel.recebidoEm));
+  const [passadosMs, setPassadosMs] = useState(passadosAgora);
   // "Começa a valer em" (decisão 0072, parte 2): vazio = agora; o valor do datetime-local, na hora da loja.
   const [quando, setQuando] = useState("");
   const original = JSON.stringify(formDoDesconto(painel.regras));
@@ -32,12 +34,13 @@ export function AbaDesconto({ painel, podeGerenciar, avisar, recarregar }: Props
   const ativas = painel.categorias.filter((c) => c.ativo);
   const desligado = !podeGerenciar;
 
-  // O relógio só no navegador (a prévia é "agora"); renova a cada minuto.
+  // A prévia é "agora" na loja: a hora do servidor (painel.agoraNaLoja) mais o tempo passado; renova a cada 15 s (nunca
+  // pelo relógio do aparelho, que pode estar errado; o valor cobrado usa a hora do servidor).
   useEffect(() => {
-    setAgora(new Date());
-    const t = window.setInterval(() => setAgora(new Date()), 60_000);
+    setPassadosMs(passadosAgora());
+    const t = window.setInterval(() => setPassadosMs(passadosAgora()), 15_000);
     return () => window.clearInterval(t);
-  }, []);
+  }, [painel.recebidoEm]);
 
   const mudarDia = (dia: number, parte: Partial<FormDoDesconto["dias"][number]>) =>
     setF((x) => ({ ...x, dias: x.dias.map((d) => (d.dia === dia ? { ...d, ...parte } : d)) }));
@@ -61,7 +64,11 @@ export function AbaDesconto({ painel, podeGerenciar, avisar, recarregar }: Props
 
   const exemploCentavos = centavosDoTexto(exemplo);
   const frase =
-    agora === null ? "" : exemploCentavos === null || exemploCentavos > 99_999_999 ? TC.desconto.erroExemplo : fraseDaPrevia(f, exemploCentavos, momentoDe(agora));
+    !painel.agoraNaLoja
+      ? ""
+      : exemploCentavos === null || exemploCentavos > 99_999_999
+        ? TC.desconto.erroExemplo
+        : fraseDaPrevia(f, exemploCentavos, momentoNaLoja(painel.agoraNaLoja, passadosMs));
   const semCategoriaAtiva = painel.regras.ligado && !painel.regras.todasAsCategorias && painel.regras.categorias.length === 0;
 
   return (

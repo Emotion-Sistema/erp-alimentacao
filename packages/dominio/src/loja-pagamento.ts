@@ -570,7 +570,8 @@ export async function pagarPedidoOnline(
       esperaMaximaMs,
     });
     if ("faltam" in reserva) throw new ErroDeRegra("conflito", SEM_ESTOQUE_PARA_O_CARRINHO);
-    // 7. O pedido online, o contato e a cobrança em "criando".
+    // 7. O pedido online, o contato e a cobrança em "criando". Os pontos do Clube são os da revisão também no pagar na entrega
+    // (entram no Pago do caixa; migração 0190, H71 da decisão 0073).
     const lojaPedidoId = (
       await sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, ip_resumo, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos,
@@ -580,7 +581,7 @@ export async function pagarPedidoOnline(
           ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos},
           ${convenio?.convenioId ?? null}, ${convenio?.pessoaId ?? null}, ${rev.faturaEmpresaCentavos},
           ${rev.desconto?.tipo === "clube" ? (clube?.versaoId ?? null) : null},
-          ${naEntrega ? 0 : (pontos?.pontos ?? 0)}, ${naEntrega ? null : (pontos?.versaoId ?? null)}, ${troca.pontos}, ${troca.centavos},
+          ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}, ${troca.pontos}, ${troca.centavos},
           ${rev.desconto?.tipo === "presente" ? (presente?.presenteId ?? null) : null}, ${corpoResumo})
         RETURNING id`.execute(trx)
     ).rows[0]!.id;
@@ -649,7 +650,9 @@ export async function pagarPedidoOnline(
       const conta = await calcularConta(trx, pedidoId);
       if (conta.totalCentavos !== rev.totalCentavos || conta.pagoCentavos !== rev.totalCentavos)
         throw new ErroDeRegra("conflito", "O pedido mudou agora. Confira o pedido e toque em Pagar de novo.");
-      await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${pedidoId}, 'quitada', ${conta.totalCentavos}, ${ator.usuarioId})`.execute(trx);
+      // A conta paga pela função estreita do banco (migração 0175): a loja não insere a conta paga direto; o banco confere o
+      // pedido online pago inteiro na fatura da empresa, já enviado, e grava com o total do pedido e o sistema da loja.
+      await sql`SELECT loja_conta_quitada_na_fatura(${pedidoId})`.execute(trx);
       await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('loja_online.na_fatura', 'loja_pedido', ${String(lojaPedidoId)},
         ${JSON.stringify({ pedidoId, faturaCentavos: rev.faturaEmpresaCentavos })}::jsonb)`.execute(trx);
       return { semCobranca: true as const };

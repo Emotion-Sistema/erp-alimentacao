@@ -123,6 +123,20 @@ function situacaoDaEtapa(etapa: EtapaDoPedido): SituacaoDoAcompanhe {
 }
 
 /**
+ * A situação do pedido como o "Acompanhe" mostra (a mesma leitura das telas da cozinha, das retiradas e do fim do pedido).
+ * Usada pela página e pelo aviso "Senha 047 pronta" (plano da senha, PR 10): os dois dizem "pronto" no mesmo instante.
+ */
+export async function situacaoNoAcompanhe(
+  db: Banco,
+  o: { pedidoId: number; unidadeId: number; fim: "fechado" | "cancelado" | null },
+): Promise<{ situacao: SituacaoDoAcompanhe; rodadas: number[]; agora: Date }> {
+  if (o.fim === "cancelado") return { situacao: "cancelado", rodadas: [], agora: new Date() };
+  // Balcão, totem e app para retirar: o cliente busca o pedido (a linha de etapas da retirada).
+  const { etapa, rodadas, agora } = await lerEtapaDoPedido(db, { pedidoId: o.pedidoId, unidadeId: o.unidadeId, receber: "retirada", fechado: o.fim === "fechado" });
+  return { situacao: situacaoDaEtapa(etapa), rodadas, agora };
+}
+
+/**
  * A página pública pelo segredo. Nulo para todo "não achei" (errado, fora do formato, vencido, inexistente). `agora` só nos
  * testes, pelo dono do banco (a regra com o instante não é de nenhum papel).
  */
@@ -146,9 +160,7 @@ export async function acompanhePublico(
   if (o.fim === "cancelado") return respostaDoAcompanhe({ senha, situacao: "cancelado", aFrente: null, previsao: null, calculadoEm: new Date().toISOString() });
 
   const cenario = opcoes.cenario ?? ((u: number) => lerCenario(db, u));
-  // Balcão, totem e app para retirar: o cliente busca o pedido (a linha de etapas da retirada).
-  const { etapa, rodadas, agora } = await lerEtapaDoPedido(db, { pedidoId: o.pedido_id, unidadeId: o.unidade_id, receber: "retirada", fechado: o.fim === "fechado" });
-  const situacao = situacaoDaEtapa(etapa);
+  const { situacao, rodadas, agora } = await situacaoNoAcompanhe(db, { pedidoId: o.pedido_id, unidadeId: o.unidade_id, fim: o.fim });
   let aFrente: number | null = null;
   let previsao: AcompanhePublico["previsao"] = null;
   if (situacao === "na_fila" || situacao === "preparando") {

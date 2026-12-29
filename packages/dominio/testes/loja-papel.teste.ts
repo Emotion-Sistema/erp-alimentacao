@@ -179,6 +179,9 @@ describe("o papel da loja pública (erp_loja)", () => {
     expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
       // Migração 0158 (decisão 0076): o "Acompanhe" público, pelo resumo do segredo do link; só o pedido, a unidade, a senha e
       // o fim, e só com o link valendo.
+      // Migração 0173 (plano da senha, PR 10): ligar e parar o aviso "Senha 047 pronta" deste aparelho, pelo mesmo resumo.
+      "acompanhe_aviso_ligar(bytea,text,text,text,bytea)",
+      "acompanhe_aviso_parar(bytea,bytea)",
       "acompanhe_do_link(bytea)",
       // Decisão 0065 (migração 0082): só números (quantas pessoas em cada tipo), para a previsão do carrinho.
       "capacidade_por_quem_entrou(integer)",
@@ -238,6 +241,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",
+      // Migração 0175: a conta paga do resto zero do convênio (só o pedido online pago inteiro na fatura da empresa, já
+      // enviado, uma vez; a loja não insere a conta paga direto).
+      "loja_conta_quitada_na_fatura(integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
@@ -249,6 +255,8 @@ describe("o papel da loja pública (erp_loja)", () => {
       // Migração 0147 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
       "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
+      // Migração 0196 (G4, revisão do PR 710): os chamados do garçom em aberto do próprio celular da mesa (só o motivo e a hora).
+      "mesa_chamados_em_aberto(integer)",
       // Revisão do PR 567, L2 (migração 0151): o gatilho do pedido pergunta se o autor é o técnico do totem (só sim ou não).
       "pedido_autor_e_do_totem(integer)",
       // Migração 0124 (PR T3b): a conta do app no totem, pelo segredo da sessão da conta: a prévia, conectar (uso único, só
@@ -262,7 +270,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "totem_conta_sair_celular(text)",
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
-      // Migração 0158: o "Acompanhe" público (acima).
+      // Migração 0158: o "Acompanhe" público (acima). Migração 0173: o aviso da senha (acima).
+      "acompanhe_aviso_ligar(bytea,text,text,text,bytea)",
+      "acompanhe_aviso_parar(bytea,bytea)",
       "acompanhe_do_link(bytea)",
       "capacidade_por_quem_entrou(integer)",
       // Migração 0100: o carrinho do membro (acima).
@@ -288,6 +298,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_mesa_trocar(text,text,integer,integer)",
       // Migração 0108: as ofertas (acima).
       "clube_ofertas_descadastrar(text)",
+      // Migração 0178 (pendência do PR 393): se a conta tem lote de pontos vencido (só lê o extrato e devolve sim ou não; não
+      // é SECURITY DEFINER), no lugar da cópia do SQL que o domínio tinha.
+      "clube_pontos_algum_vencido(integer)",
       // Parte 3 (migração 0094): os lotes de pontos da conta (só lê o extrato) e o vencimento (acima).
       "clube_pontos_lotes(integer)",
       "clube_pontos_vencer(integer)",
@@ -317,6 +330,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",
+      "loja_conta_quitada_na_fatura(integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
@@ -326,6 +340,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       // Migração 0147 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
       "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
+      "mesa_chamados_em_aberto(integer)",
       "pedido_autor_e_do_totem(integer)",
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
       "site_slug(text)",

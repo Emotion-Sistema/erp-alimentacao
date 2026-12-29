@@ -25,7 +25,7 @@ import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
 import { consumosDasFichas } from "./fichas";
-import type { RecusaPorFalta } from "./pedidos-comum";
+import { descricaoDoTicket, type RecusaPorFalta } from "./pedidos-comum";
 import { CARGOS, exigeSegundoFator, pode, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { calcularPrecoDoItem, calcularPrecosDosItens } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
@@ -646,7 +646,7 @@ export async function enviarRodadaNaTrx(
           i.cliente ? `Cliente: ${i.cliente}` : null,
         ].filter(Boolean);
         const lista = porTipo.get(t.tipoId) ?? [];
-        lista.push({ pedidoItemId: i.id, produtoId: pt.produtoId, quantidade: pt.quantidade, descricao: pedacos.join(" · ").slice(0, 500) });
+        lista.push({ pedidoItemId: i.id, produtoId: pt.produtoId, quantidade: pt.quantidade, descricao: descricaoDoTicket(pedacos as string[]) });
         porTipo.set(t.tipoId, lista);
       }
     }
@@ -933,6 +933,9 @@ const esquemaReservar = z
 
 export type ResultadoDaReserva = { reservaId: number; rodadaId: number; expiraEm: Date; repetido: boolean };
 
+/** A recusa da reserva por falta de saldo (a auditoria dela é gravada depois da transação, em `reservarRodada`). */
+class ReservaSemSaldo extends ErroDeRegra {}
+
 /** Prazo padrão da reserva (hipótese da decisão 0031: o tempo de pagar online). */
 export const MINUTOS_DA_RESERVA = 15;
 
@@ -946,6 +949,26 @@ export const MINUTOS_DA_RESERVA = 15;
 export async function reservarRodada(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDaReserva> {
   const quem = await quemLanca(db, ator);
   const d = validar(esquemaReservar, dados);
+  try {
+    return await reservarNaTransacao(db, quem, d);
+  } catch (e) {
+    // A recusa por falta fica na auditoria DEPOIS do fim da transação (que voltou), como no envio: nunca por outra
+    // conexão enquanto o pedido e a rodada estão travados. Se a auditoria falhar, quem reserva ainda vê o motivo.
+    if (e instanceof ReservaSemSaldo)
+      await auditar(db, {
+        usuarioId: quem.usuarioId,
+        acao: "pedidos.lancar",
+        resultado: "recusado",
+        alvoTipo: "pedido_rodada",
+        alvoId: d.rodadaId,
+        detalhes: { motivo: "sem_saldo", operacao: "reservar", pedidoId: d.pedidoId, mensagem: e.message.slice(0, 1000) },
+        ip: quem.ip,
+      }).catch(() => undefined);
+    throw e;
+  }
+}
+
+async function reservarNaTransacao(db: Banco, quem: Ator & { unidadeId: number }, d: z.infer<typeof esquemaReservar>): Promise<ResultadoDaReserva> {
   return db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId);
     const rodada = (await sql<{ id: number; estado: string }>`SELECT id, estado FROM pedido_rodada WHERE id = ${d.rodadaId} AND pedido_id = ${p.id} FOR UPDATE`.execute(trx)).rows[0];
@@ -954,20 +977,7 @@ export async function reservarRodada(db: Banco, ator: Ator | null, dados: unknow
     const ja = await reservaAtiva(trx, rodada.id);
     if (ja) return { reservaId: ja.id, rodadaId: rodada.id, expiraEm: ja.expiraEm, repetido: true };
     const r = await reservarRodadaNaTrx(trx, quem, p, rodada.id, d.minutos ?? MINUTOS_DA_RESERVA);
-    if ("faltam" in r) {
-      const msg = `Não dá para reservar: sem saldo de ${r.faltam.join("; ")}.`;
-      // Recusa fica na auditoria (fora da transação que vai ser desfeita), como no envio.
-      await auditar(db, {
-        usuarioId: quem.usuarioId,
-        acao: "pedidos.lancar",
-        resultado: "recusado",
-        alvoTipo: "pedido_rodada",
-        alvoId: rodada.id,
-        detalhes: { motivo: "sem_saldo", operacao: "reservar", pedidoId: p.id, mensagem: msg.slice(0, 1000) },
-        ip: quem.ip,
-      }).catch(() => undefined);
-      throw new ErroDeRegra("conflito", msg);
-    }
+    if ("faltam" in r) throw new ReservaSemSaldo("conflito", `Não dá para reservar: sem saldo de ${r.faltam.join("; ")}.`);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "pedidos.lancar",

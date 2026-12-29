@@ -101,6 +101,7 @@ describe("menu agrupado (decisão 0042)", () => {
       "Produção agora",
       "Estoque do salão",
       "Potes de sorvete", // E21 parte 2 (RC-11): o supervisor cuida dos potes
+      "Calculadoras", // E32 (decisão 0083, H1): conversor, escala de receita, rendimento e desperdício da área, sem R$
       "Produtos",
       "Fichas técnicas",
       "Adicionais",
@@ -109,9 +110,11 @@ describe("menu agrupado (decisão 0042)", () => {
       "Embalagens",
       "Fornecedores",
       "Funcionários",
+      "Painéis", // E33, decisão 0081 (H1): os painéis do salão, em quantidade, sem R$
       "Configurações",
     ]);
-    expect(menuAgrupadoDoCargo("supervisor").map((g) => g.nome)).not.toContain("Relatórios");
+    // Dos Relatórios, o supervisor só tem os Painéis (sem o Relatório de vendas, que é em R$).
+    expect(menuAgrupadoDoCargo("supervisor").find((g) => g.nome === "Relatórios")!.itens.map((i) => i.caminho)).toEqual(["/relatorios/paineis"]);
   });
 
   it("atalho ★: o primeiro favorito que o cargo vê; sem favorito, o Estoque (o supervisor fica com o Novo pedido)", () => {
@@ -168,6 +171,7 @@ describe("menu agrupado (decisão 0042)", () => {
       ["/estoque/sorvete", "Potes de sorvete", "sorvete", "Sorvete"],
       ["/estoque/compras", "Compras do estoque", "carrinho", "Compras"],
       ["/estoque/materiais", "Compras de materiais", "ferramenta", "Materiais"],
+      ["/calculadoras", "Calculadoras", "calculadora", "Calcular"],
       ["/cadastros/produtos", "Produtos", "xicara", ""],
       ["/cadastros/fichas", "Fichas técnicas", "receita", "Fichas"],
       ["/cadastros/adicionais", "Adicionais", "adicional", ""],
@@ -185,6 +189,7 @@ describe("menu agrupado (decisão 0042)", () => {
       ["/funcionarios", "Funcionários", "pessoas", ""],
       ["/comunicados", "Comunicados", "megafone", ""],
       ["/relatorios/vendas", "Relatório de vendas", "grafico", "Vendas"],
+      ["/relatorios/paineis", "Painéis", "painel", ""],
       ["/estoque/custos", "Custos do estoque", "moeda", "Custos"],
       ["/consumo-funcionarios", "Consumo dos funcionários", "recibo", "Consumo"],
       ["/alteracoes", "Alterações de pedidos", "recibo", "Alterações"],
@@ -237,6 +242,7 @@ describe("menu agrupado (decisão 0042)", () => {
         ["/cadastros/fichas", "Fichas técnicas", "receita", "Fichas"],
         ["/cadastros/adicionais", "Adicionais", "adicional", ""],
         ["/cadastros/categorias", "Categorias", "etiqueta", ""],
+        ["/calculadoras", "Calculadoras", "calculadora", "Calcular"],
         ["/configuracoes", "Configurações", "engrenagem", "Ajustes"],
       ],
       financeiro: [
@@ -245,9 +251,11 @@ describe("menu agrupado (decisão 0042)", () => {
         ["/financeiro/motoboys", "A pagar aos motoboys", "moto", "Motoboys"],
         ["/financeiro/faturamento", "Faturamento", "recibo", ""],
         ["/relatorios/vendas", "Relatório de vendas", "grafico", "Vendas"],
+        ["/relatorios/paineis", "Painéis", "painel", ""],
         ["/consumo-funcionarios", "Consumo dos funcionários", "pessoas", "Consumo"],
         ["/fechamentos-do-caixa", "Fechamentos do caixa", "dinheiro", "Fechamentos"],
         ["/cofre", "Cofre", "cofre", ""],
+        ["/calculadoras", "Calculadoras", "calculadora", "Calcular"],
         ["/financeiro/contabil", "Pacote contábil", "documento", "Contábil"],
         ["/notas-fiscais", "Notas fiscais", "lista", "Notas"],
         ["/devolucoes-online", "Devoluções online", "entrega", "Devoluções"],

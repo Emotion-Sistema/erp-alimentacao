@@ -14,7 +14,34 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Backup mais rápido (28/12, PR 679)
 
-- [ ] 👉 Na segunda-feira de manhã, depois do backup completo de domingo, conferir o tempo que ele levou na homologação; o Claude pode olhar o log se você pedir.
+- [x] ✔ 29/12 (conferido no servidor: completo em 6 s; antes 22-24 min) Na segunda-feira de manhã, depois do backup completo de domingo, conferir o tempo que ele levou na homologação; o Claude pode olhar o log se você pedir.
+
+## Testes e decisões de 29/12
+
+- [ ] 👉 Testar a senha impressa com a impressora do balcão: fazer um pedido no balcão e ver se o papel de 80 mm sai com a senha e o QR do Acompanhe legíveis.
+- [ ] 👉 Testar o aviso "Senha pronta" no celular, num Android e num iPhone:
+  1. Fazer um pedido no balcão e abrir no celular o QR do Acompanhe da senha impressa (no iPhone, com o app instalado na Tela de Início).
+  2. Tocar "Avisar no celular" e aceitar o aviso.
+  3. Deixar a senha Pronta na cozinha e ver se chega "Senha ... pronta" e se o toque no aviso abre o Acompanhe.
+- [ ] 👉 Testar o navegador da Smart TV das senhas:
+  1. Abrir o navegador da TV e entrar em `/painel`; parear com o código que aparece.
+  2. Ver se as senhas aparecem.
+  3. Tirar a TV da tomada, religar e ver se o painel volta sozinho, ainda pareado. Se falhar, a alternativa é 1 aparelho Izy Play (pesquisa no PR 699).
+- [ ] 👉 Testar os vídeos do pendrive numa TV de produtos (o coordenador mandou no chat o ZIP com 6 variantes, TESTE1 a TESTE6):
+  1. Descompactar o ZIP e copiar os 6 vídeos para um pendrive; ligar o pendrive na TV de produtos.
+  2. Abrir cada vídeo (TESTE1 a TESTE6) pelo reprodutor da TV e deixar tocar até o fim.
+  3. Anotar, para cada um, se abriu, se travou e se as cores aparecem certas. Contar ao Claude o que viu.
+- [ ] 👉 (Quando quiser) Dar o "ok" (ou corrigir) nas hipóteses H1 a H6 da decisão 0080 (vídeo do pendrive das TVs).
+- [ ] 👉 (Quando quiser) Dar o "ok" (ou corrigir) na hipótese H-G4-1 da decisão 0034 (limites da página do QR inválido da mesa; texto no PR 710).
+- [x] ✔ 29/12/2026 (respondidas pelo responsável) 4 perguntas:
+  1. Clube: o presente de boas-vindas também entra quando o caixa marca Pago num pedido "pagar na entrega"? **SIM.**
+  2. E30 D1: contas e saldo inicial: **só administrador e sócios.**
+  3. E32/E33 H1: **confirmada** (o gerente vê o CMV em R$ da área dele e as vendas em R$ de Hoje, Ontem e 7 dias; Mês e período
+     livre só os sócios).
+  4. Chamado do garçom pela mesa: **aprovado** na versão nova: o primeiro chamado na hora; "pedir a conta" sempre na hora; outros
+     motivos juntos a cada 2 min; sem resposta em 3 min, reaviso e supervisor/gerente; 6 min urgente; repetido conta como um; o
+     cliente vê o estado verdadeiro do chamado.
+- [x] ✔ 29/12/2026 (assinado pelo responsável; o limite de jobs do Actions ao mesmo tempo passa de 20 para 40, pela documentação do GitHub) 👉 (Opcional) Decidir se assina o GitHub Pro: hoje a conta Free roda 20 jobs ao mesmo tempo e cada PR usa 14; o Pro dá 40. O preço não foi confirmado.
 
 ## Portão 3 (27/12)
 
@@ -213,13 +240,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   (5) em "Meu pedido", tocar "Pedir de novo".
 
 ### Itens técnicos para outro PR (do Claude; nada para você fazer)
-- [ ] (23/12, PR 393) Para decidir depois: dar EXECUTE ao `erp_loja` na função `clube_pontos_algum_vencido` e tirar a
-  cópia do SQL (`algumLoteVencido`) de `saldoParaTrocar`. É mudança de permissão: não foi feita.
 - [x] ✔ 28/12 (PR 679: cada arquivo era um envio; agora vão agrupados) Investigar por que o 1º backup completo da homologação levou 22 min para 58 MB.
-- [ ] (18/12, revisão do PR 358, item 4) Conferência dos pagamentos online: quando o provedor não responde, o worker não
-  atualiza `conferida_em` (`packages/dominio/src/loja-pagamento.ts`, `conferirUmPagamentoOnline`, o `catch` que devolve
-  "sem_resposta"). A volta trata até 20 por vez, do mais antigo: até 20 pagamentos sem resposta ficam sempre na frente da
-  fila e os de trás esperam. Corrigir em PR próprio (marcar a tentativa também sem resposta) com teste contra PostgreSQL.
 
 - [x] (respondida em 18/12: "ok") 👉 (18/12) Responder à H8 da decisão 0069 na página: esconder também fundo, troco e dinheiro recebido até a recontagem? "ok" ou "não esconder".
 - [ ] 👉 (18/12) Testar na homologação o acompanhamento do pedido (E28 parte 1): pedido pelo celular, página do link aberta, tablet da cozinha, Peguei e Entregue.
@@ -309,7 +330,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Perguntar à franqueadora 60 Sabores: quando o caixa da E-MOTION sair do Mollsales, o sorvete precisa continuar sendo vendido no Mollsales? (Mollsales é o sistema por assinatura da Mollbyte, confirmado no site; perguntar à Mollbyte se existe API ou exportação de vendas, e se emite nota fiscal; lista em `docs/referencias/mollsales.md`.)
 - [ ] 👉 Conta do funcionário: fecha no fim do mês? Tem limite de valor? Alguém já desconta do salário (se sim, confirmar com o contador)? Lista única: `docs/contador/pendencias-consolidadas.md`.
 - [x] 👉 (guia B2) Comprar o domínio emotionjf.com.br no Registro.br (feito em 26/12/2026).
-- [ ] 👉 Domínio: conferir no Registro.br que o titular é o CNPJ da empresa, ligar a verificação em duas etapas da conta e guardar o login num cofre de senhas; não mexer no DNS até a publicação (os registros vêm junto do "Publique tudo").
+- [x] ✔ 29/12/2026 (respondido "tudo certo!": titular é o CNPJ, verificação em duas etapas ligada no Registro.br, login guardado em cofre de senhas; o DNS continua parado até o "Publique tudo") 👉 Domínio: conferir no Registro.br que o titular é o CNPJ da empresa, ligar a verificação em duas etapas da conta e guardar o login num cofre de senhas; não mexer no DNS até a publicação (os registros vêm junto do "Publique tudo").
 - [ ] 👉 Fotos da pasta "E-MOTION": pedir ao marketing para renomear as 16 "IMG_" com o nome do produto (e o sabor dos sucos) e fotografar os produtos que faltam. ✔ 19/11/2026: fotos com IA aceitas, divergências ficam, preço do prato do dia é o da arte, executivos do dia escolhidos à mão (S2).
 - [ ] 👉 Juntar para o site: fotos da casa, dos pratos e de eventos feitos; texto da história; links do iFood, WhatsApp e Instagram; endereço; autorização das empresas que aparecerem no portfólio (pasta do Drive "06 Cardápio e produtos" ou nova "10 Site").
 - [x] ✔ 25/12 (missão, visão e 8 valores recebidos no documento de cultura do RH; no site pelo PR 433, juntado em 25/12,

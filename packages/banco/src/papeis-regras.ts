@@ -235,6 +235,19 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Senha do dia (migração 0123, decisão 0066, PR T2b): só o gatilho da confirmação do totem grava (SECURITY DEFINER); a
     -- gestão e o worker só leem (a senha e o contador do dia, sem dado pessoal).
     REVOKE INSERT, UPDATE ON pedido_senha, pedido_senha_dia FROM erp_app, erp_worker;
+    -- Pacote contábil (migração 0181, decisão 0082): quem gera, marca o envio e cadastra os dados da empresa é a gestão (com
+    -- contabil.gerar e configuracao.gerenciar). O worker só lê (o aviso "o mês mudou depois do envio" vem num PR seguinte).
+    -- A gestão fica com o UPDATE em contabil_pacote e contabil_pacote_versao: os gatilhos travam a linha (FOR UPDATE), e os
+    -- gatilhos de "nada muda" recusam qualquer mudança de verdade.
+    REVOKE INSERT, UPDATE ON empresa_cadastro, contabil_pacote, contabil_pacote_versao, contabil_pacote_entrega FROM erp_worker;
+    -- Base do financeiro completo (migração 0185, decisão 0079): contas, saldo inicial e plano de contas são da gestão (com
+    -- financeiro.gerenciar). O worker só lê (os lançamentos automáticos dos próximos PRs apontam para elas, não as mudam).
+    -- Com a condição: os testes de migrações de antes (ex.: o da 0181) aplicam estas permissões sem a 0185.
+    DO $fin0185$ BEGIN
+      IF to_regclass('public.fin_conta') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta, fin_conta_saldo_inicial, fin_categoria FROM erp_worker;
+      END IF;
+    END $fin0185$;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -292,7 +305,16 @@ export const PERMISSOES_DAS_TABELAS = `
     -- (FUNCOES_DA_LOJA); a regra com o instante, de ninguém (só a função sem instante e os testes). A gestão dá o link (a tabela,
     -- como as outras); o worker não precisa dela.
     REVOKE EXECUTE ON FUNCTION acompanhe_do_link(bytea), acompanhe_do_link_em(bytea, timestamptz) FROM erp_app, erp_worker;
+    -- Migração 0175: a conta paga do resto zero do convênio pela loja é só da loja (FUNCOES_DA_LOJA). A gestão (caixa) e o worker
+    -- (provedor) gravam a conta paga direto, pelos caminhos deles.
+    REVOKE EXECUTE ON FUNCTION loja_conta_quitada_na_fatura(integer) FROM erp_app, erp_worker;
     REVOKE ALL ON pedido_acompanhe FROM erp_worker;
+    -- Migração 0173 (o aviso "Senha 047 pronta" pelo Acompanhe; plano da senha, PR 10): a loja liga e para só pelas duas funções
+    -- estreitas (FUNCOES_DA_LOJA), pelo resumo do segredo do link. A gestão não tem acesso nenhum. O worker lê, termina e esvazia
+    -- a inscrição (não cria) e cria e anda os envios.
+    REVOKE ALL ON acompanhe_aviso_inscricao, acompanhe_aviso_envio FROM erp_app;
+    REVOKE INSERT ON acompanhe_aviso_inscricao FROM erp_worker;
+    REVOKE EXECUTE ON FUNCTION acompanhe_aviso_ligar(bytea, text, text, text, bytea), acompanhe_aviso_parar(bytea, bytea) FROM erp_app, erp_worker;
     -- Migração 0121: a batida é só do papel do totem (FUNCOES_DO_TOTEM); a vigia do sinal (sem parâmetro), só do worker; a
     -- regra com o instante (totem_sinal_vigiar_em), de nenhum papel (revisão do PR 440, B1: só a vigia e os testes, como dono).
     REVOKE EXECUTE ON FUNCTION totem_batimento(text), totem_sinal_vigiar_em(timestamptz) FROM erp_app, erp_worker;
@@ -346,6 +368,10 @@ export const PERMISSOES_DAS_TABELAS = `
       loja_na_entrega_telefone_conferir(integer), loja_na_entrega_telefone_prazo(), loja_na_entrega_telefone_venceu(integer) FROM erp_app, erp_worker;
     -- O prazo máximo do resumo (H32): a volta de hora em hora é do worker; a gestão não executa.
     REVOKE EXECUTE ON FUNCTION loja_na_entrega_telefones_vencer(integer) FROM erp_app;
+    -- Migração 0177 (LGPD, a observação do item e o pedido parado; pendências B4 e B5 da 0053): os ajudantes novos (o prazo do
+    -- pedido parado, a descrição do ticket sem a observação, "a mudança é só tirar a observação?") são só das funções do banco.
+    REVOKE EXECUTE ON FUNCTION loja_pedido_parado_prazo(), producao_descricao_sem_observacao(text, text),
+      pedido_item_tira_observacao(pedido_item, pedido_item) FROM erp_app, erp_worker;
 `;
 
 /**
@@ -392,7 +418,7 @@ export const TABELAS_DA_LOJA = {
     // o tamanho e o arquivo da foto ativa de produto à venda. Nem quem enviou, nem as fotos inativas.
     "loja_foto", "loja_online_bairro",
     "loja_online_bairro_versao", "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr",
-    "pausa_venda", "pedido_conta_pedida", "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento",
+    "pausa_venda", "pedido_conta_evento", "pedido_conta_pedida", "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento",
     "pedido_prioridade", "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber",
     "pedido_servico_config", "pix_cobranca", "producao_item_evento", "produto", "produto_acabou",
     "produto_acabou_fim", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
@@ -419,7 +445,9 @@ export const TABELAS_DA_LOJA = {
     // sócios, a conta, o valor, o máximo, o histórico e o pedido em aberto) e lê na página do pedido. Nunca o recebimento do
     // motoboy nem o Pago do caixa.
     "loja_pedido_na_entrega",
-    "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
+    // A conta paga (pedido_conta_evento) NÃO (migração 0175): a loja só lê; a do resto zero do convênio só pela função
+    // loja_conta_quitada_na_fatura. Com a inserção, a loja marcava "quitada" (pago) em qualquer pedido.
+    "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
     // O registro dos avisos de pagamento (pix_aviso) NÃO (Portão 3, M2): a loja não trata aviso nem confirma pagamento (quem
     // confirma é o worker ou a rota do aviso na gestão). Com a inserção, a loja gravaria um "já tratado" falso para o
     // identificador de um pagamento de verdade, e o aviso verdadeiro viraria "repetido".
@@ -537,6 +565,9 @@ export const TABELAS_DA_LOJA = {
  * (nunca a que confirma a devolução nem as do site). Nenhuma devolve dado de senha da equipe (decisão 0061).
  */
 export const FUNCOES_DA_LOJA: string[] = [
+  // Os chamados do garçom ainda em aberto do próprio celular da mesa (migração 0196, G4 item 20; SECURITY DEFINER, estreita:
+  // só o motivo e quando nasceu; a loja não lê quem recebeu nem quem resolveu o aviso).
+  "mesa_chamados_em_aberto(integer)",
   // A capacidade da cozinha por quem entrou nos tablets (decisão 0065, migração 0082): a previsão do carrinho. Só números.
   "capacidade_por_quem_entrou(integer)",
   // Clube E-MOTION (migração 0090, decisão 0072): a versão das regras que vale agora e o membro ativo da conta (só leem o
@@ -571,6 +602,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Se a própria conta tem uma entrada esperando a conferência (SECURITY DEFINER, estreita: só um sim ou não; a loja não lê a
   // tabela das entradas; revisão do PR 396, item 7).
   "clube_conta_em_conferencia(integer)",
+  // Se a conta tem lote de pontos vencido (migração 0095, item 5b; da loja desde a 0178): só lê o extrato, que a loja já lê,
+  // e devolve só sim ou não (não é SECURITY DEFINER). O saldo para trocar (saldoParaTrocar) usa esta, sem cópia do SQL.
+  "clube_pontos_algum_vencido(integer)",
   "clube_pontos_lotes(integer)",
   "clube_pontos_vencer(integer)",
   // A cortesia de aniversário (migração 0098, H73): se ela está à disposição da própria conta agora (só a data) e pedir
@@ -604,6 +638,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "loja_conta_anonimizar_pedidos(integer)",
   // A exclusão a pedido (LGPD): os vínculos da conta já apagada (revisão da 0061).
   "loja_conta_apagar_vinculos(integer)",
+  // A conta paga do resto zero do convênio (migração 0175; SECURITY DEFINER, estreita): só o pedido online pago inteiro na
+  // fatura da empresa, já enviado, uma vez, com o total do pedido e o sistema da loja. A loja não insere a conta paga direto.
+  "loja_conta_quitada_na_fatura(integer)",
   "loja_convenio_para_conferir(integer, text)",
   "loja_convenio_pessoa_ativa(integer, integer)",
   "loja_convenio_pessoa_do_resumo(integer, text, text, text)",
@@ -621,6 +658,10 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O "Acompanhe" público sem conta (migração 0158, decisão 0076): pelo resumo do segredo do link, só o pedido, a unidade, a
   // senha e o fim, e só com o link valendo (SECURITY DEFINER, estreita). A loja não lê pedido_acompanhe nem pedido_senha.
   "acompanhe_do_link(bytea)",
+  // O aviso "Senha 047 pronta" (migração 0173, plano da senha, PR 10): ligar e parar o aviso deste aparelho, pelo resumo do
+  // segredo do link (SECURITY DEFINER, estreitas). A loja não lê nem grava as tabelas dos avisos da senha.
+  "acompanhe_aviso_ligar(bytea, text, text, text, bytea)",
+  "acompanhe_aviso_parar(bytea, bytea)",
   // As fotos do cardápio online (migração 0096): a visão loja_foto lê a site_produto_publico (os produtos que o site mostra),
   // que monta o endereço de cada produto com esta função, mesmo sem a loja usar o endereço (a foto liga pelo id). O PostgreSQL confere a permissão das FUNÇÕES de uma visão em quem consulta (as tabelas, no dono da visão).
   // Só troca letras de um texto (sem tabela, sem SECURITY DEFINER): a única função do site que a loja executa.

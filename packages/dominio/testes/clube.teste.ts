@@ -3,7 +3,7 @@
  * pontos, prêmios, presentes e campanhas. Contra PostgreSQL real. Nenhum dado de cliente.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   agendarCampanha,
@@ -187,10 +187,36 @@ describe("permissões do Clube", () => {
     await verClube(db, dono);
   });
 
+  it("o painel manda a hora da loja pelo relógio do servidor (a prévia da gestão não usa o do aparelho), no fuso da unidade", async () => {
+    // O processo acha que é outro dia e outra hora: não muda nada (a hora vem do banco, no fuso da unidade).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2031-03-09T03:00:00Z"));
+    try {
+      const fuso = (await sql<{ fuso: string }>`SELECT fuso_horario AS fuso FROM unidade WHERE id = ${gerente.unidadeId ?? unidade}`.execute(db)).rows[0]!.fuso;
+      const antes = (await sql<{ s: number }>`SELECT extract(epoch FROM now())::float8 AS s`.execute(db)).rows[0]!.s;
+      const p = await verClube(db, gerente);
+      const depois = (await sql<{ s: number }>`SELECT extract(epoch FROM now())::float8 AS s`.execute(db)).rows[0]!.s;
+      expect(p.agoraNaLoja).not.toBeNull();
+      const { dia, hora, segundo } = p.agoraNaLoja!;
+      expect(Number.isInteger(segundo) && segundo >= 0 && segundo <= 59).toBe(true);
+      // O mesmo momento, conferido pelo banco: dia (1 = segunda) e hora na unidade, entre o antes e o depois da leitura.
+      const confere = (
+        await sql<{ ok: boolean }>`
+          SELECT bool_or(extract(isodow FROM t AT TIME ZONE ${fuso})::int = ${dia} AND to_char(t AT TIME ZONE ${fuso}, 'HH24:MI') = ${hora}
+            AND floor(extract(second FROM t AT TIME ZONE ${fuso}))::int = ${segundo}) AS ok
+          FROM generate_series(to_timestamp(floor(${antes}::float8)), to_timestamp(ceil(${depois}::float8)), interval '1 second') AS t`.execute(db)
+      ).rows[0]!.ok;
+      expect(confere).toBe(true);
+      expect(new Date().getUTCFullYear()).toBe(2031);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("nada de dado de cliente: o painel só tem regras, catálogo e campanhas", async () => {
     const p = await verClube(db, gerente);
     // Decisão 0072: a versão das regras em vigor e só o NÚMERO de membros (nunca a lista nem dado de cliente).
-    expect(Object.keys(p).sort()).toEqual(["agendada", "campanhas", "categorias", "chaves", "disparos", "membros", "podeEnviarCampanhas", "pontos", "premios", "presentes", "presentesDeDesconto", "produtos", "regras", "unidades", "versao"]);
+    expect(Object.keys(p).sort()).toEqual(["agendada", "agoraNaLoja", "campanhas", "categorias", "chaves", "disparos", "membros", "podeEnviarCampanhas", "pontos", "premios", "presentes", "presentesDeDesconto", "produtos", "regras", "unidades", "versao"]);
     // Parte 6b da 0072: das campanhas enviadas, só quem enviou, quando e números; das chaves, a situação e quem mudou.
     expect(Object.keys(p.chaves).sort()).toEqual(["avisoVencimento", "campanhas"]);
     for (const d of Object.values(p.disparos)) expect(Object.keys(d).sort()).toEqual(["aparelhos", "destinatarios", "em", "entregues", "pendentes", "por", "pulados"]);

@@ -3,12 +3,19 @@
  * dados fictícios. Critérios: o celular só marca com a comanda aberta, só mexe no que é dele, trava
  * no "Confirmar com o atendente" (antes "Encerrei"), nunca envia; o envio do atendente baixa uma vez; código ou sessão inválidos não gravam.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  avisarChamadoCaladoDoCelular,
+  avisarChamadosCalados,
+  caixaDeAvisos,
   chamarPelaMesa,
+  desfazerResolucao,
+  CHAMADO_DO_CELULAR_MINUTOS,
+  resolverAviso,
+  situacaoNaMesa,
   conferirEstoque,
   cuidarDoCelular,
   encerrarPelaMesa,
@@ -239,6 +246,294 @@ describe("cada celular é um cliente", () => {
     const depois = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado'`.execute(db)).rows[0]!.n;
     expect(depois - antes).toBe(2);
     expect((await erroDe(chamarPelaMesa(db, codigo, cel.segredo, { motivo: "x" }))).codigo).toBe("dados_invalidos");
+  });
+
+  it("G4, item 20: trocar o motivo antes de ser atendido avisa no máximo 1 vez por celular a cada CHAMADO_DO_CELULAR_MINUTOS; o motivo novo fica na comanda", async () => {
+    expect(CHAMADO_DO_CELULAR_MINUTOS).toBe(2);
+    const codigo = await mesaComQr("m5");
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m5" });
+    const cel = await entrarNaMesa(db, codigo, { nome: "Duda" });
+    const outro = await entrarNaMesa(db, codigo, { nome: "Enzo" });
+    const sessaoDe = async (rotulo: string) => (await verPedido(db, atendente, pedidoId)).clientes.find((c) => c.rotulo === rotulo)!;
+    const sessaoId = (await sessaoDe("Duda")).sessaoId;
+    const avisos = async (id: number) =>
+      (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'sessaoId' = ${String(id)} ORDER BY id`.execute(db)).rows.map((r) => r.texto);
+    const agora = new Date((await sql<{ t: Date }>`SELECT now() AS t`.execute(db)).rows[0]!.t);
+    const depoisDe = (min: number) => new Date(agora.getTime() + min * 60_000);
+    // conta, ajustar, outro, conta de novo: um aviso só (o primeiro); as trocas ficam gravadas.
+    for (const motivo of ["conta", "ajustar", "outro", "conta"] as const) await chamarPelaMesa(db, codigo, cel.segredo, { motivo });
+    expect(await avisos(sessaoId)).toHaveLength(1);
+    // A última "conta" é só a repetição do motivo com aviso em aberto (a): não é gravada; a comanda mostra "outro", o último
+    // chamado ainda sem aviso (que a volta dos calados avisa, regra d).
+    expect((await sessaoDe("Duda")).chamou).toBe("outro");
+    const eventos = await sql<{ motivo: string }>`SELECT motivo FROM mesa_sessao_evento WHERE sessao_id = ${sessaoId} AND tipo = 'chamou' ORDER BY id`.execute(db);
+    expect(eventos.rows.map((e) => e.motivo)).toEqual(["conta", "ajustar", "outro"]);
+    // Outro celular da mesma mesa tem a própria conta: o chamado dele avisa.
+    await chamarPelaMesa(db, codigo, outro.segredo, { motivo: "ajustar" });
+    expect(await avisos((await sessaoDe("Enzo")).sessaoId)).toHaveLength(1);
+    // Ainda dentro dos 2 minutos: outro motivo não avisa.
+    await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "outro" }, depoisDe(1.5));
+    expect(await avisos(sessaoId)).toHaveLength(1);
+    // Passados os 2 minutos do último aviso: o motivo novo avisa de novo.
+    await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "ajustar" }, depoisDe(2.5));
+    expect(await avisos(sessaoId)).toHaveLength(2);
+    expect((await avisos(sessaoId)).at(-1)).toMatch(/ajustar/);
+    // Depois do "Atendi", o próximo chamado avisa na hora, mesmo dentro dos 2 minutos.
+    await cuidarDoCelular(db, atendente, "atendido", { pedidoId, sessaoId });
+    await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "conta" });
+    expect(await avisos(sessaoId)).toHaveLength(3);
+    // O mesmo motivo repetido continua sem aviso novo, por mais tempo que passe (até alguém tocar "Atendi").
+    await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "conta" }, depoisDe(30));
+    expect(await avisos(sessaoId)).toHaveLength(3);
+  });
+
+  describe("G4, item 20, revisão do PR 710 (B1, L1): o pedido de conta sempre chega ao atendente", () => {
+    // Um celular numa mesa aberta, e o que o atendente vê: os avisos dele e o motivo na comanda.
+    async function celularNaMesa(mesa: string, nome: string) {
+      const codigo = await mesaComQr(mesa);
+      const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa });
+      const cel = await entrarNaMesa(db, codigo, { nome });
+      const sessaoId = (await verPedido(db, atendente, pedidoId)).clientes.find((c) => c.rotulo === nome)!.sessaoId;
+      const avisos = async () =>
+        (await sql<{ id: string; texto: string }>`SELECT a.id::text AS id, a.texto FROM aviso a WHERE a.tipo = 'mesa.chamado' AND a.dados->>'sessaoId' = ${String(sessaoId)} ORDER BY a.id`.execute(db)).rows;
+      const agora = new Date((await sql<{ t: Date }>`SELECT now() AS t`.execute(db)).rows[0]!.t);
+      const aos = (min: number) => new Date(agora.getTime() + min * 60_000);
+      const chamar = (motivo: "ajustar" | "conta" | "outro", min?: number) => chamarPelaMesa(db, codigo, cel.segredo, { motivo }, min === undefined ? undefined : aos(min));
+      // "Li e entendi" na central de alertas do atendente (não o "Atendi" da comanda).
+      const liEEntendi = async (id: string) => {
+        await caixaDeAvisos(db, atendente);
+        await resolverAviso(db, atendente, Number(id));
+      };
+      return { codigo, cel, pedidoId, sessaoId, avisos, chamar, liEEntendi, aos };
+    }
+
+    it("roteiro 1: ajustar, o atendente toca 'Li e entendi', e o 'Pedir a conta' logo depois avisa (c); as insistências não repetem enquanto a conta está em aberto", async () => {
+      const m = await celularNaMesa("m7", "Gina");
+      expect(await m.chamar("ajustar")).toEqual({ chamou: true });
+      expect(await m.avisos()).toHaveLength(1);
+      await m.liEEntendi((await m.avisos())[0]!.id);
+      await m.chamar("conta", 1);
+      expect((await m.avisos()).map((a) => a.texto)).toEqual([expect.stringMatching(/ajustar o pedido/), expect.stringMatching(/pedir a conta/)]);
+      for (const min of [1.5, 3, 10, 30]) await m.chamar("conta", min);
+      expect(await m.avisos()).toHaveLength(2);
+      expect((await verPedido(db, atendente, m.pedidoId)).clientes.find((c) => c.rotulo === "Gina")!.chamou).toBe("conta");
+      // Resolvido o da conta também, a próxima insistência avisa de novo.
+      await m.liEEntendi((await m.avisos())[1]!.id);
+      await m.chamar("conta", 31);
+      expect(await m.avisos()).toHaveLength(3);
+    });
+
+    it("roteiro 2 (com 'outra coisa', porque a conta agora sai sempre na hora): ajustar, outro aos 30 s (calado) e outro aos 10 min: sai um aviso com os motivos juntos", async () => {
+      const m = await celularNaMesa("m8", "Hana");
+      await m.chamar("ajustar");
+      await m.chamar("outro", 0.5);
+      expect(await m.avisos()).toHaveLength(1);
+      expect((await verPedido(db, atendente, m.pedidoId)).clientes.find((c) => c.rotulo === "Hana")!.chamou).toBe("outro");
+      await m.chamar("outro", 10);
+      // O ajustar ainda está em aberto (ninguém tocou "Li e entendi"): vai junto (regra 3 do responsável).
+      expect((await m.avisos()).map((a) => a.texto)).toEqual([expect.stringMatching(/\(ajustar o pedido\)/), expect.stringMatching(/Hana chamou o atendente \(ajustar o pedido \+ outra coisa\)/)]);
+      // O outro agora tem aviso em aberto: repetir não avisa (regra 6: um chamado só).
+      await m.chamar("outro", 20);
+      expect(await m.avisos()).toHaveLength(2);
+      // Visto só o primeiro aviso (o do ajustar sozinho), o aviso junto continua em aberto, e ele também tem o ajustar.
+      await m.liEEntendi((await m.avisos())[0]!.id);
+      await m.chamar("ajustar", 21);
+      expect(await m.avisos()).toHaveLength(2);
+    });
+
+    it("regra 2 do responsável: 'Pedir a conta' sai SEMPRE na hora, mesmo dentro dos 2 minutos de outro aviso; repetida, um chamado só", async () => {
+      const m = await celularNaMesa("m8", "Ivo");
+      await m.chamar("ajustar");
+      await m.chamar("outro", 0.3);
+      await m.chamar("conta", 0.5);
+      // A conta leva também o que estava pendente (o ajustar em aberto e o outro calado), na ordem dos toques.
+      expect((await m.avisos()).map((a) => a.texto)).toEqual([expect.stringMatching(/\(ajustar o pedido\)/), expect.stringMatching(/\(ajustar o pedido \+ outra coisa \+ pedir a conta\)/)]);
+      await m.chamar("conta", 0.7);
+      await m.chamar("conta", 5);
+      // O outro foi coberto pelo aviso da conta: a volta dos calados não o repete.
+      await avisarChamadosCalados(db, m.aos(6));
+      expect(await m.avisos()).toHaveLength(2);
+    });
+
+    it("(c) o aviso já resolvido não segura o próximo: o mesmo motivo depois do 'Li e entendi' avisa na hora", async () => {
+      const m = await celularNaMesa("m9", "Iago");
+      await m.chamar("outro");
+      await m.chamar("outro");
+      expect(await m.avisos()).toHaveLength(1);
+      await m.liEEntendi((await m.avisos())[0]!.id);
+      await m.chamar("outro");
+      expect(await m.avisos()).toHaveLength(2);
+      // E motivo diferente com o único aviso resolvido, dentro dos 2 minutos: também avisa.
+      await m.liEEntendi((await m.avisos())[1]!.id);
+      await m.chamar("ajustar", 0.5);
+      expect(await m.avisos()).toHaveLength(3);
+    });
+
+    // A regra (d), revisão do PR 710, 2ª rodada: ninguém fica calado sem aviso. A volta do worker (avisarChamadosCalados).
+    it("(d) roteiro do revisor (com 'outra coisa'; a conta agora sai na hora): ajustar, outro aos 30 s (calado), 'Li e entendi' no ajustar: a volta avisa o outro, uma vez", async () => {
+      const m = await celularNaMesa("m7", "Lia");
+      await m.chamar("ajustar");
+      await m.chamar("outro", 0.5);
+      expect(await m.avisos()).toHaveLength(1);
+      // Com o ajustar ainda em aberto e recente, a volta não avisa (a regra b segura).
+      await avisarChamadosCalados(db);
+      expect(await m.avisos()).toHaveLength(1);
+      await m.liEEntendi((await m.avisos())[0]!.id);
+      await avisarChamadosCalados(db);
+      // O ajustar já foi visto ("Li e entendi"): sai só o outro.
+      expect((await m.avisos()).map((a) => a.texto)).toEqual([expect.stringMatching(/\(ajustar o pedido\)/), expect.stringMatching(/Lia chamou o atendente \(outra coisa\)/)]);
+      // Idempotente: as voltas seguintes não repetem, e o toque de novo no outro também não (ele tem aviso em aberto).
+      await avisarChamadosCalados(db);
+      await m.chamar("outro", 5);
+      await avisarChamadosCalados(db, m.aos(10));
+      expect(await m.avisos()).toHaveLength(2);
+      // Resolvido o aviso da conta, a volta não avisa de novo o mesmo chamado (ele já foi avisado; só um toque novo avisa).
+      await m.liEEntendi((await m.avisos())[1]!.id);
+      await avisarChamadosCalados(db, m.aos(11));
+      expect(await m.avisos()).toHaveLength(2);
+      // A corrida: uma volta que escolheu este celular antes de outra avisar (e de o atendente resolver) confere de novo sob a
+      // trava e não repete.
+      expect(await avisarChamadoCaladoDoCelular(db, m.sessaoId, m.aos(12))).toBe(false);
+      expect(await m.avisos()).toHaveLength(2);
+    });
+
+    it("(d) o cliente não toca de novo: passados os 2 minutos do ajustar (ainda em aberto), a volta avisa o calado, com os motivos juntos", async () => {
+      const m = await celularNaMesa("m8", "Malu");
+      await m.chamar("ajustar");
+      await m.chamar("outro", 0.5);
+      await avisarChamadosCalados(db, m.aos(1.5));
+      expect(await m.avisos()).toHaveLength(1);
+      await avisarChamadosCalados(db, m.aos(2.5));
+      expect((await m.avisos()).map((a) => a.texto)).toEqual([expect.stringMatching(/\(ajustar o pedido\)/), expect.stringMatching(/\(ajustar o pedido \+ outra coisa\)/)]);
+      await avisarChamadosCalados(db, m.aos(30));
+      expect(await m.avisos()).toHaveLength(2);
+    });
+
+    it("(d) o chamado calado que o atendente já atendeu na comanda, ou de celular tirado da mesa, não avisa", async () => {
+      const m = await celularNaMesa("m9", "Nara");
+      await m.chamar("ajustar");
+      await m.chamar("outro", 0.5);
+      await cuidarDoCelular(db, atendente, "atendido", { pedidoId: m.pedidoId, sessaoId: m.sessaoId });
+      await avisarChamadosCalados(db, m.aos(5));
+      expect(await m.avisos()).toHaveLength(1);
+      // Outro celular: calado e depois tirado da mesa.
+      const outro = await entrarNaMesa(db, m.codigo, { nome: "Otto" });
+      await chamarPelaMesa(db, m.codigo, outro.segredo, { motivo: "ajustar" });
+      await chamarPelaMesa(db, m.codigo, outro.segredo, { motivo: "outro" });
+      const sessaoOtto = (await verPedido(db, atendente, m.pedidoId)).clientes.find((c) => c.rotulo === "Otto")!.sessaoId;
+      await cuidarDoCelular(db, atendente, "removida", { pedidoId: m.pedidoId, sessaoId: sessaoOtto });
+      await avisarChamadosCalados(db, m.aos(5));
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'sessaoId' = ${String(sessaoOtto)}`.execute(db)).rows[0]!.n).toBe(1);
+    });
+
+    it("(d) duas voltas ao mesmo tempo (dois workers) e um toque junto: 1 aviso só para o chamado calado", async () => {
+      const m = await celularNaMesa("m10", "Pia");
+      await m.chamar("ajustar");
+      await m.chamar("outro", 0.5);
+      await m.liEEntendi((await m.avisos())[0]!.id);
+      await Promise.all([avisarChamadosCalados(db), avisarChamadosCalados(db), avisarChamadosCalados(db), m.chamar("outro")]);
+      expect(await m.avisos()).toHaveLength(2);
+    });
+
+    it("L2: a função da 0196 conta o 'Desfazer' (o aviso volta a ficar em aberto) e o vencimento (o vencido não segura)", async () => {
+      const m = await celularNaMesa("m11", "Quim");
+      const abertos = async () => (await sql<{ motivo: string }>`SELECT motivo FROM mesa_chamados_em_aberto(${m.sessaoId})`.execute(db)).rows.map((r) => r.motivo);
+      await m.chamar("ajustar");
+      expect(await abertos()).toEqual(["ajustar"]);
+      const id = (await m.avisos())[0]!.id;
+      await m.liEEntendi(id);
+      expect(await abertos()).toEqual([]);
+      // "Desfazer" logo depois: o aviso volta a ficar em aberto (resolvido_em continua gravado; vale a última resolução).
+      await desfazerResolucao(db, atendente, Number(id));
+      expect(await abertos()).toEqual(["ajustar"]);
+      // Um aviso do celular que já venceu não conta; um que ainda vale, conta.
+      const unidade = (await sql<{ u: number }>`SELECT unidade_id AS u FROM pedido WHERE id = ${m.pedidoId}`.execute(db)).rows[0]!.u;
+      const avisoDireto = (motivo: string, expira: string) =>
+        sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, natureza, prioridade, expira_em, dados)
+          VALUES (${unidade}, ARRAY['atendente'], 'mesa.chamado', 'teste', 'operacional', 'urgente', now() + ${expira}::interval,
+            ${JSON.stringify({ mesa: "m11", motivo, pedidoId: m.pedidoId, sessaoId: m.sessaoId, chamadoId: 0 })}::jsonb)`.execute(db);
+      await avisoDireto("conta", "-1 minute");
+      await avisoDireto("outro", "1 hour");
+      expect((await abertos()).sort()).toEqual(["ajustar", "outro"]);
+    });
+
+    // Revisão do PR 710, 3ª rodada (L1, L2, L3).
+    /** Um celular com um chamado calado pronto para a volta avisar: ajustar (visto com "Li e entendi") e outro aos 30 s. */
+    async function comCalado(mesa: string, nome: string) {
+      const m = await celularNaMesa(mesa, nome);
+      await m.chamar("ajustar");
+      await m.chamar("outro", 0.5);
+      await m.liEEntendi((await m.avisos())[0]!.id);
+      return m;
+    }
+
+    it("L1 (3ª rodada): o chamado de antes desta versão (aviso sem chamadoId), já visto, não avisa de novo ao subir o worker novo", async () => {
+      const m = await celularNaMesa("m7", "Sara");
+      const unidade = (await sql<{ u: number }>`SELECT unidade_id AS u FROM pedido WHERE id = ${m.pedidoId}`.execute(db)).rows[0]!.u;
+      // Como a versão de antes gravava: o chamado e o aviso na mesma transação, o aviso sem chamadoId.
+      await db.transaction().execute(async (trx) => {
+        await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${m.sessaoId}, 'chamou', 'conta')`.execute(trx);
+        await sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, natureza, prioridade, expira_em, dados)
+          VALUES (${unidade}, ARRAY['atendente', 'supervisor'], 'mesa.chamado', 'Mesa 7: Sara chamou o atendente (pedir a conta).', 'operacional', 'urgente',
+            fim_do_aviso(${unidade}, now()), ${JSON.stringify({ mesa: "m7", motivo: "conta", pedidoId: m.pedidoId, sessaoId: m.sessaoId })}::jsonb)`.execute(trx);
+      });
+      await m.liEEntendi((await m.avisos())[0]!.id);
+      expect(await avisarChamadoCaladoDoCelular(db, m.sessaoId, m.aos(10))).toBe(false);
+      await avisarChamadosCalados(db, m.aos(10));
+      expect(await m.avisos()).toHaveLength(1);
+    });
+
+    it("L2 (3ª rodada): um celular vivo atrás de mais de 200 celulares mortos (comanda fechada) recebe o aviso", async () => {
+      // Os mortos: 201 celulares com chamado calado numa comanda que já fechou, numa loja só deste teste.
+      const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Loja L2 ${sufixo}`} FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+      await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00')`.execute(db);
+      await gerarQrDaMesa(db, { ...supervisor, unidadeId: u }, { mesa: "m1" });
+      const { pedidoId } = await abrirPedido(db, { ...atendente, unidadeId: u }, { tipo: "mesa", mesa: "m1" });
+      await sql`
+        WITH s AS (
+          INSERT INTO mesa_sessao (pedido_id, mesa_qr_id, resumo, numero)
+          SELECT ${pedidoId}, (SELECT max(id) FROM mesa_qr WHERE unidade_id = ${u}), decode(md5(${randomBytes(8).toString("hex")} || i) || md5(i::text), 'hex'), i
+          FROM generate_series(1, 201) i RETURNING id)
+        INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) SELECT id, 'chamou', 'outro' FROM s ORDER BY id`.execute(db);
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'fechado', ${gerente.usuarioId})`.execute(db);
+      const m = await comCalado("m8", "Tais");
+      await avisarChamadosCalados(db, m.aos(1));
+      expect((await m.avisos()).map((a) => a.texto)).toEqual([expect.stringMatching(/\(ajustar o pedido\)/), expect.stringMatching(/Tais chamou o atendente \(outra coisa\)/)]);
+    });
+
+    it("L3 (3ª rodada): comanda fechada, conta paga e QR trocado não avisam o chamado calado", async () => {
+      const casos: [string, string, (m: Awaited<ReturnType<typeof comCalado>>) => Promise<unknown>][] = [
+        ["m9", "Ugo", (m) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${m.pedidoId}, 'fechado', ${gerente.usuarioId})`.execute(db)],
+        ["m10", "Vera", (m) => sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${m.pedidoId}, 'quitada', 0, ${gerente.usuarioId})`.execute(db)],
+        ["m11", "Wil", () => gerarQrDaMesa(db, supervisor, { mesa: "m11" })],
+      ];
+      for (const [mesa, nome, matar] of casos) {
+        const m = await comCalado(mesa, nome);
+        await matar(m);
+        expect(await avisarChamadoCaladoDoCelular(db, m.sessaoId, m.aos(5)), nome).toBe(false);
+        expect(await m.avisos(), nome).toHaveLength(1);
+      }
+    });
+
+    it("L1: 9 chamados ao mesmo tempo do mesmo celular dão 1 aviso só (a trava do celular)", async () => {
+      const m = await celularNaMesa("m10", "Jonas");
+      // Sem a conta (ela sai sempre na hora, regra 2): ajustar e outro, misturados.
+      const motivos = ["ajustar", "outro", "ajustar"] as const;
+      const r = await Promise.all(Array.from({ length: 9 }, (_, i) => chamarPelaMesa(db, m.codigo, m.cel.segredo, { motivo: motivos[i % 3]! })));
+      expect(r.every((x) => x.chamou)).toBe(true);
+      expect(await m.avisos()).toHaveLength(1);
+    });
+  });
+
+  it("G4, item 17: situacaoNaMesa diz se o código não vale (não existe, foi trocado, fora do formato), se o celular está na mesa ou não", async () => {
+    const antigo = await mesaComQr("m9");
+    const codigo = await mesaComQr("m9");
+    await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m9" });
+    const cel = await entrarNaMesa(db, codigo, { nome: "Fabi" });
+    expect(await situacaoNaMesa(db, codigo, cel.segredo)).toBe("na_mesa");
+    expect(await situacaoNaMesa(db, codigo, null)).toBe("fora");
+    expect(await situacaoNaMesa(db, codigo, "x".repeat(32))).toBe("fora");
+    for (const c of [antigo, "a".repeat(32), "curto", null]) expect(await situacaoNaMesa(db, c, cel.segredo), String(c)).toBe("qr_invalido");
   });
 });
 

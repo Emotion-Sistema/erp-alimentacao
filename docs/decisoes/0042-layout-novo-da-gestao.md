@@ -160,6 +160,8 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 70 | `/financeiro/motoboys` | A pagar aos motoboys (o que a casa deve aos motoboys pelas prestações de contas fechadas no caixa, só leitura; E29 parte 3, decisão 0073) | 11 | Painel (tabelas do período) |
 | 71 | `/liberar-aparelho` | Liberar este aparelho (o endereço que o QR de liberação abre no aparelho novo; o código vem depois do #, sem sessão; decisão 0075) | 12 | Sem casca |
 | 72 | `/imprimir-senha` | Imprimir senha (o papel da senha do balcão em 80 mm, com o QR do Acompanhe; abre pelo botão "Imprimir senha" do pedido e da conta no caixa; plano da senha para todos, PR 9, decisão 0077) | 12 | Sem casca (página de impressão) |
+| 73 | `/calculadoras` | Calculadoras (as 16 do RC-16 por assunto, cada uma com a conta feita, de onde vieram os números e a marca "Simulação"; só as que o cargo vê; a pronta abre na gaveta: o conversor de unidades e embalagens; E32 PR 1, decisão 0083) | 11 | Painel + gaveta (a calculadora) |
+| 74 | `/relatorios/paineis` | Painéis (os indicadores do RC-16 com o filtro de período e de canal; todo número abre a lista que o forma, numa gaveta; o que cada cargo vê segue a H1; E33, decisão 0081) | 10 | Painel |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem

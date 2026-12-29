@@ -20,7 +20,9 @@ export {
   MINUTOS_DO_AGRUPAMENTO_DA_RECUSA,
   MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO,
   OPERACAO_LOGIN_BLOQUEADO,
+  CARGOS_PROTEGIDOS_PELA_QUARENTENA,
   QUARENTENA_DO_SOCIO_PADRAO_HORAS,
+  quarentenaDeQuemVe,
   TIPO_DO_AVISO_DO_SOCIO,
   zerarSegundoFatorPeloServidor,
 } from "./socio-investidor";
@@ -61,6 +63,9 @@ export * from "./clube-membros";
 export * from "./clube-worker";
 export * from "./fichas";
 export * from "./fichas-comum";
+export * from "./calculadoras";
+export * from "./calculadoras-comum";
+export * from "./calculadoras-cozinha";
 export * from "./fichas-importar";
 export * from "./site-precos";
 export * from "./loja-online";
@@ -73,6 +78,7 @@ export * from "./loja-codigo-funcionario";
 export * from "./totens";
 export * from "./totem-pago-sem-confirmacao";
 export * from "./paineis-tv";
+export * from "./pendrive";
 export * from "./totem-pedido";
 export * from "./totem-vitrine";
 export * from "./totem-cartao";
@@ -89,6 +95,7 @@ export * from "./funcionario-desconto";
 export * from "./loja-pagamento";
 export * from "./loja-acompanhar";
 export * from "./acompanhe";
+export * from "./acompanhe-avisos";
 export * from "./loja-avisos";
 export * from "./loja-pedir-de-novo";
 export * from "./loja-estorno";
@@ -105,6 +112,8 @@ export * from "./site-google";
 export * from "./site-almoco";
 export * from "./site-equipe";
 export * from "./site-medicao";
+export * from "./empresa-cadastro";
+export * from "./empresa-cadastro-comum";
 export * from "./empresas";
 export * from "./empresas-comum";
 export * from "./alergenicos";
@@ -161,6 +170,7 @@ export * from "./caixa-fechamento";
 export * from "./caixa-autorizacao";
 export * from "./caixa-vigia";
 export * from "./financeiro";
+export * from "./financeiro-contas";
 export * from "./sorveteria";
 export * from "./pix-comum";
 export * from "./pix-provedor";
@@ -172,6 +182,7 @@ export * from "./fiscal";
 export * from "./fiscal-caixa";
 export * from "./painel-hoje";
 export * from "./relatorio-vendas";
+export * from "./paineis";
 export * from "./central-de-alertas";
 export * from "./busca-geral";
 // Saúde da operação, batimento do worker e alertas do vigia do servidor (E22, decisão 0049).

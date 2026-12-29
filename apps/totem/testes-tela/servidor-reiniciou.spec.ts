@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { pararORelogio } from "./ajudas";
 import { ServidorImitado } from "./servidor-imitado";
 
 /** O totem reinicia (ou a página recarrega) com o Pix aberto: quem pagou ainda vê a senha (defeito 11 da faxina). */
@@ -79,9 +80,14 @@ test("pago, reiniciou e a volta falhou: o Pagar mostra a senha de antes, não ge
   const s = new ServidorImitado(page);
   await s.abrir();
   await s.irAoPix();
+  // O relógio para antes do pagamento: a nova tentativa da volta (5 s) só sai quando o teste mandar. Correndo sozinho, com a
+  // máquina lenta, ela chegava enquanto o teste ia ao Pagar, e a senha aparecia antes do toque no Pix (falha de 29/12).
+  await pararORelogio(page);
   s.pagarNoBanco();
   s.falhasDaSituacao = 1;
   await s.reiniciar();
+  // A primeira pergunta da volta sai num setTimeout(0) (pix.ts): o relógio anda 1 ms por vez até ela falhar, longe dos 5 s.
+  await expect.poll(async () => (await page.clock.runFor(1), s.falhasDaSituacao)).toBe(0);
   await s.irAoPagamento();
   await page.getByRole("button", { name: /^Pix/ }).click();
   await expect(deAntes(page)).toContainText("047");
@@ -138,9 +144,13 @@ test("o próximo cliente desiste sem que a senha de antes tenha aparecido: ela n
   const s = new ServidorImitado(page);
   await s.abrir();
   await s.irAoPix();
+  // Como no teste "pago, reiniciou e a volta falhou": o relógio só anda no teste, e a senha de antes não aparece antes de a
+  // pessoa desistir (com a máquina lenta, ela vinha por cima do "Voltar ao início" e o toque não chegava; falha de 29/12).
+  await pararORelogio(page);
   s.pagarNoBanco();
   s.falhasDaSituacao = 1;
   await s.reiniciar();
+  await expect.poll(async () => (await page.clock.runFor(1), s.falhasDaSituacao)).toBe(0);
   await s.irAoProduto();
   await page.getByRole("button", { name: /^Adicionar · / }).click();
   await page.getByRole("button", { name: "Recomeçar" }).click();

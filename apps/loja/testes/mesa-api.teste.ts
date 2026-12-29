@@ -22,7 +22,7 @@ import {
   entrarNaMesa as entrarNaMesaPeloDominio,
   ENTRADAS_POR_MINUTO_NA_COMANDA,
   lancarItem,
-  montarComanda,
+  retratoDaComanda,
   receberPagamento,
   SENHA_DE_TESTE,
   situacaoDoCaixa,
@@ -122,12 +122,15 @@ function chamar(
     caminho?: string;
     /** O IP do cliente (como o nosso proxy manda); só conta com CONFIAR_PROXY=1. */
     ip?: string;
+    /** O `Sec-Fetch-Site` que o navegador põe sozinho (G4, item 18). */
+    site?: string;
   } = {},
 ) {
   const metodo = opcoes.metodo ?? "POST";
   const headers: Record<string, string> = { host: "localhost:3001" };
   if (opcoes.cookie) headers.cookie = opcoes.cookie;
   if (opcoes.ip) headers["x-forwarded-for"] = opcoes.ip;
+  if (opcoes.site) headers["sec-fetch-site"] = opcoes.site;
   if (opcoes.origem !== null && metodo !== "GET")
     headers.origin = opcoes.origem ?? BASE;
   if (opcoes.corpo !== undefined) headers["content-type"] = "application/json";
@@ -139,6 +142,15 @@ function chamar(
   return rota(req, { params: Promise.resolve({ codigo }) });
 }
 const codigoQualquer = () => randomBytes(24).toString("base64url");
+/**
+ * Um QR que vale, numa loja nova só dele, sem comanda aberta (G4, item 17): o código que não vale agora conta só no contador
+ * do QR inválido, então os testes dos limites dos grupos usam códigos de verdade. Cada um tem o próprio contador da mesa.
+ */
+async function qrNumaLojaNova(): Promise<{ codigo: string; unidadeId: number }> {
+  const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Loja de um QR da API da mesa ${randomBytes(6).toString("hex")}`} FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+  return { codigo: (await gerarQrDaMesa(db, { ...supervisor, unidadeId: u }, { mesa: "m1" })).codigo, unidadeId: u };
+}
+const qrDeVerdade = async () => (await qrNumaLojaNova()).codigo;
 
 describe("API pública da mesa", () => {
   it("entrar grava o cookie HttpOnly; a resposta não traz dado interno", async () => {
@@ -206,6 +218,38 @@ describe("API pública da mesa", () => {
     expect([401, 404]).toContain(falso.status);
     const corpo = (await falso.json()) as Record<string, unknown>;
     expect(Object.keys(corpo).sort()).toEqual(["erro", "mensagem"]);
+  });
+
+  it("G4, item 18: POST sem Origin e sem Sec-Fetch-Site é recusado em toda rota da mesa; Sec-Fetch-Site de fora também; o do navegador da loja passa", async () => {
+    // Uma loja só deste teste (os chamados daqui não entram na conta dos avisos dos outros testes).
+    const { codigo, unidadeId: u } = await qrNumaLojaNova();
+    await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00')`.execute(db);
+    await abrirPedido(db, { ...atendente, unidadeId: u }, { tipo: "mesa", mesa: "m1" });
+    // Sem IP conhecido (aqui não há o nosso proxy), a mesa conta todos: se a origem não barrasse, o contador da mesa subiria.
+    const chaves = Object.keys(api.LIMITES_DA_MESA).map((g) => chaveDoLimite(`mesa:${g}:mesa`, codigo));
+    const linhas = async () => (await sql<{ n: number }>`SELECT coalesce(sum(contagem), 0)::int AS n FROM limite_publico WHERE chave = ANY(${chaves})`.execute(db)).rows[0]!.n;
+    const rotas = { entrar: api.entrar, lancar: api.lancar, mudar: api.mudar, tirar: api.tirar, encerrei: api.encerrei, chamar: api.chamar, clubeLigar: api.clubeLigar, clubeTrocar: api.clubeTrocar, clubeParaOutra: api.clubeParaOutra, clubePresente: api.clubePresente };
+    const antes = await linhas();
+    for (const [nome, rota] of Object.entries(rotas)) {
+      // Sem Origin e sem Sec-Fetch-Site (não é navegador atual, ou alguém tirou os dois): 403 antes do limite e da regra.
+      const sem = await chamar(rota, codigo, { origem: null, corpo: JSON.stringify({ nome: "Lu", motivo: "conta" }) });
+      expect(sem.status, nome).toBe(403);
+      expect(await sem.json(), nome).toEqual({ erro: "sem_permissao", mensagem: "Requisição sem origem recusada." });
+      // Sec-Fetch-Site de fora (outro site, outro subdomínio, "none"): 403 com ou sem Origin.
+      for (const site of ["cross-site", "same-site", "none"]) {
+        expect((await chamar(rota, codigo, { origem: null, site, corpo: "{}" })).status, `${nome} ${site}`).toBe(403);
+        expect((await chamar(rota, codigo, { site, corpo: "{}" })).status, `${nome} ${site} com Origin`).toBe(403);
+      }
+    }
+    expect(await linhas()).toBe(antes);
+    // O navegador da loja: Origin da loja (com ou sem Sec-Fetch-Site "same-origin"), ou só o "same-origin".
+    for (const o of [{}, { site: "same-origin" }, { origem: null, site: "same-origin" }]) {
+      const r = await chamar(api.entrar, codigo, { ...o, corpo: JSON.stringify({ nome: `Lu ${randomBytes(3).toString("hex")}` }) });
+      expect(r.status, JSON.stringify(o)).toBe(200);
+      expect((await chamar(api.chamar, codigo, { ...o, cookie: r.headers.get("set-cookie")!.split(";")[0]!, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
+    }
+    // A leitura (GET) não pede origem.
+    expect((await chamar(api.verMesa, codigo, { metodo: "GET" })).status).toBe(200);
   });
 
   it("POST de outra origem é recusado antes de qualquer regra", async () => {
@@ -316,6 +360,13 @@ describe("API pública da mesa", () => {
       expect((await r.json()).mensagem).toBe("Nome com caractere inválido.");
     }
     expect(await sessoes()).toBe(antes);
+    // Os nomes da conta do caixa ("Mesa", "Cliente N"): recusados no servidor, com a frase e sem gravar (revisão do PR 683).
+    for (const nome of ["Mesa", "mêsa", "Cliente 2"]) {
+      const r = await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome }) });
+      expect(r.status, nome).toBe(400);
+      expect((await r.json()).mensagem).toBe("Este nome é usado pela conta da mesa. Escolha outro nome.");
+    }
+    expect(await sessoes()).toBe(antes);
     const ok = await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome: "José 👨‍👩‍👧 🏳️‍🌈" }) });
     expect(ok.status).toBe(200);
     const cookie = ok.headers.get("set-cookie")!.split(";")[0]!;
@@ -342,11 +393,12 @@ describe("API pública da mesa", () => {
   });
 
   it("corpo grande demais e JSON quebrado são recusados", async () => {
-    const grande = await chamar(api.chamar, codigoQualquer(), {
+    const codigo = await qrDeVerdade();
+    const grande = await chamar(api.chamar, codigo, {
       corpo: JSON.stringify({ motivo: "x".repeat(9000) }),
     });
     expect(grande.status).toBe(400);
-    const quebrado = await chamar(api.chamar, codigoQualquer(), { corpo: "{" });
+    const quebrado = await chamar(api.chamar, codigo, { corpo: "{" });
     expect(quebrado.status).toBe(400);
   });
 
@@ -357,10 +409,10 @@ describe("API pública da mesa", () => {
     api.usarRelogioDoLimite(() => new Date(Date.UTC(2098, 0, 1, 0, 0, 30)));
     try {
       const maximo = api.LIMITES_DA_MESA.chamar.mesa;
-      const codigo = codigoQualquer();
+      const codigo = await qrDeVerdade();
       const st: number[] = [];
       for (let i = 0; i <= maximo; i++) st.push((await chamar(api.chamar, codigo, { corpo: JSON.stringify({ motivo: "conta" }) })).status);
-      expect(st.slice(0, maximo).every((x) => x === 404)).toBe(true);
+      expect(st.slice(0, maximo).every((x) => x === 200)).toBe(true);
       expect(st[maximo]).toBe(429);
     } finally {
       api.usarRelogioDoLimite(() => undefined);
@@ -460,26 +512,27 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     expect(L.entrar.ip).toBeLessThan(L.entrar.mesa);
     const ipDoEntrar = novoIp();
     const cel = cookieFalso();
-    const mesaDoEntrar = codigoQualquer();
     const entrar = (codigo: string, o: { ip?: string; cookie?: string }) => chamar(api.entrar, codigo, { ...o, corpo: JSON.stringify({ nome: "Eva" }) });
-    // Código que não existe: 404 até passar do limite (o limite vem antes da regra). Um código novo em cada um, para contar
-    // só o IP ou só o celular; um IP novo em cada um, para contar só a mesa.
-    const entrarIp = await vezes(L.entrar.ip + 1, () => entrar(codigoQualquer(), { ip: ipDoEntrar }));
-    const entrarCel = await vezes(L.entrar.celular + 1, () => entrar(codigoQualquer(), { cookie: cel, ip: novoIp() }));
+    // Mesa que ainda não foi aberta: 409 até passar do limite (o limite vem antes da regra). Uma mesa para cada contador:
+    // abaixo do máximo da mesa, o IP e o celular barram primeiro; um IP novo em cada um, para contar só a mesa.
+    const [mesaDoIp, mesaDoCel, mesaDoEntrar] = [await qrDeVerdade(), await qrDeVerdade(), await qrDeVerdade()];
+    const entrarIp = await vezes(L.entrar.ip + 1, () => entrar(mesaDoIp, { ip: ipDoEntrar }));
+    const entrarCel = await vezes(L.entrar.celular + 1, () => entrar(mesaDoCel, { cookie: cel, ip: novoIp() }));
     const entrarMesa = await vezes(L.entrar.mesa + 1, () => entrar(mesaDoEntrar, { ip: novoIp() }));
     for (const [nome, st] of Object.entries({ entrarIp, entrarCel, entrarMesa })) {
-      expect(st.slice(0, -1).every((x) => x === 404), nome).toBe(true);
+      expect(st.slice(0, -1).every((x) => x === 409), nome).toBe(true);
       expect(st.at(-1), nome).toBe(429);
     }
     // O IP barrado no entrar ainda lê e chama.
-    expect((await chamar(api.verMesa, codigoQualquer(), { metodo: "GET", ip: ipDoEntrar })).status).toBe(404);
-    expect((await chamar(api.chamar, codigoQualquer(), { ip: ipDoEntrar, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(404);
+    expect((await chamar(api.verMesa, mesaDoIp, { metodo: "GET", ip: ipDoEntrar })).status).toBe(200);
+    expect((await chamar(api.chamar, mesaDoIp, { ip: ipDoEntrar, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
   });
 
   it("chamar: barrado por IP e, entre os celulares da mesa, pelo contador da mesa", async () => {
     const ipDoChamar = novoIp();
-    const chamarIp = await vezes(L.chamar.ip + 1, () => chamar(api.chamar, codigoQualquer(), { ip: ipDoChamar, corpo: JSON.stringify({ motivo: "conta" }) }));
-    expect(chamarIp.slice(0, -1).every((x) => x === 404)).toBe(true);
+    const mesaDoChamar = await qrDeVerdade();
+    const chamarIp = await vezes(L.chamar.ip + 1, () => chamar(api.chamar, mesaDoChamar, { ip: ipDoChamar, corpo: JSON.stringify({ motivo: "conta" }) }));
+    expect(chamarIp.slice(0, -1).every((x) => x === 200)).toBe(true);
     expect(chamarIp.at(-1)).toBe(429);
     // Celulares da mesa, cada um do seu IP, cada um até o próprio máximo: juntos chegam ao máximo da mesa, e o chamado
     // seguinte, de outro celular, é barrado.
@@ -571,10 +624,11 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     const cel = await entrarNaMesa(codigoDaMesa, "Mel");
     await contadorEm(chaveDoLimite("mesa:ler:ip", rede), L.ler.ip - 2);
     await contadorEm(chaveDoLimite("mesa:ler:mesa", codigoDaMesa), L.ler.mesa - 2);
-    expect(await vezes(3, () => chamar(api.verMesa, codigoQualquer(), { metodo: "GET", ip: rede }))).toEqual([404, 404, 429]);
+    const deFora = await qrDeVerdade();
+    expect(await vezes(3, () => chamar(api.verMesa, deFora, { metodo: "GET", ip: rede }))).toEqual([200, 200, 429]);
     expect(await vezes(3, () => chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: novoIp(), cookie: cel }))).toEqual([200, 200, 429]);
     // O IP barrado no ler ainda chama (o chamar tem o próprio contador).
-    expect((await chamar(api.chamar, codigoQualquer(), { ip: rede, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(404);
+    expect((await chamar(api.chamar, deFora, { ip: rede, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
   });
 
   it("quem não está na mesa (sem cookie, cookie inventado ou de outra mesa) não esgota o contador da mesa: o cliente dela ainda lê e chama (M2)", async () => {
@@ -609,10 +663,12 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     // O cliente da mesa: 200 no ler e no chamar, com os dois fusíveis esgotados (M2).
     expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: novoIp(), cookie: cel })).status).toBe(200);
     expect((await chamar(api.chamar, codigoDaMesa, { ip: novoIp(), cookie: cel, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
-    // Quem não está na mesa (sem cookie, cookie inventado, código inventado): 429.
+    // Quem não está na mesa (sem cookie, cookie inventado, a mesa de outra loja): 429.
     expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: novoIp() })).status).toBe(429);
     expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: novoIp(), cookie: cookieFalso() })).status).toBe(429);
-    expect((await chamar(api.chamar, codigoQualquer(), { ip: novoIp(), corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(429);
+    expect((await chamar(api.chamar, await qrDeVerdade(), { ip: novoIp(), corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(429);
+    // O código que não vale tem o contador dele (G4, item 17): 404, e não gasta nem esbarra no fusível do grupo.
+    expect((await chamar(api.chamar, codigoQualquer(), { ip: novoIp(), corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(404);
     // Contado por último: quem foi barrado antes (no IP) não gasta o fusível.
     const rede = novoIp();
     await contadorEm(chaveDoLimite("mesa:marcar:ip", rede), L.marcar.ip);
@@ -625,9 +681,9 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     await contadorEm(chaveDoLimite("mesa:ler:ip", rede), L.ler.ip);
     const cookie = cookieFalso();
     const segredo = cookie.split("=")[1]!;
-    // Um código no formato certo, mas que não existe, e outro de uma mesa que existe.
-    for (const codigo of [codigoQualquer(), codigoDaMesa])
-      expect((await chamar(api.verMesa, codigo, { metodo: "GET", ip: rede, cookie })).status).toBe(429);
+    // Uma mesa que existe: 429 no IP. Um código no formato certo que não existe: 404 pelo contador do QR inválido (G4).
+    expect((await chamar(api.verMesa, codigoDaMesa, { metodo: "GET", ip: rede, cookie })).status).toBe(429);
+    expect((await chamar(api.verMesa, codigoQualquer(), { metodo: "GET", ip: rede, cookie })).status).toBe(404);
     expect(await contagemDe(chaveDoLimite("mesa:ler:cel", segredo))).toBe(0);
     // O celular de verdade, com sessão, continua contando o celular antes do IP: barrado no próprio limite, não gasta o IP.
     const cel = await entrarNaMesa(codigoDaMesa, "Rita");
@@ -655,13 +711,61 @@ describe("limite da mesa por grupo de rota (G1)", () => {
   it("sem IP conhecido (fora do nosso proxy) o pedido sem sessão conta na mesa, como antes: nunca fica sem limite", async () => {
     process.env.CONFIAR_PROXY = "0";
     try {
-      const mesa = codigoQualquer();
+      const mesa = await qrDeVerdade();
       const st = await vezes(L.chamar.mesa + 1, () => chamar(api.chamar, mesa, { ip: novoIp(), corpo: JSON.stringify({ motivo: "conta" }) }));
-      expect(st.slice(0, -1).every((x) => x === 404)).toBe(true);
+      expect(st.slice(0, -1).every((x) => x === 200)).toBe(true);
       expect(st.at(-1)).toBe(429);
     } finally {
       process.env.CONFIAR_PROXY = "1";
     }
+  });
+
+  it("G4, item 17: o QR que não vale (inventado ou trocado) conta num contador só dele: quem insiste nele não gasta o entrar do salão", async () => {
+    // Uma comanda aberta numa loja só deste teste, e um QR velho (a mesa ganhou um QR novo depois).
+    const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja G4 da API da mesa' FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00')`.execute(db);
+    const velho = (await gerarQrDaMesa(db, { ...supervisor, unidadeId: u }, { mesa: "m1" })).codigo;
+    const { codigo } = await gerarQrDaMesa(db, { ...supervisor, unidadeId: u }, { mesa: "m1" });
+    await abrirPedido(db, { ...atendente, unidadeId: u }, { tipo: "mesa", mesa: "m1" });
+    const wifi = novoIp();
+    // Bem mais que o entrar do IP (20), em todas as rotas, com o QR velho e com códigos inventados: 404, com a frase.
+    const rotas = [[api.entrar, "POST"], [api.verMesa, "GET"], [api.chamar, "POST"], [api.lancar, "POST"]] as const;
+    const st: number[] = [];
+    for (let i = 0; i < 3 * L.entrar.ip; i++) {
+      const [rota, metodo] = rotas[i % rotas.length]!;
+      const r = await chamar(rota, i % 2 ? velho : codigoQualquer(), { metodo, ip: wifi, cookie: i % 3 ? cookieFalso() : undefined, corpo: metodo === "POST" ? JSON.stringify({ nome: "Gabi", motivo: "conta" }) : undefined });
+      st.push(r.status);
+      expect((await r.json()).mensagem).toBe("Este QR Code não vale mais. Peça ao atendente.");
+    }
+    expect(st.every((x) => x === 404)).toBe(true);
+    // Contou só no contador do QR inválido: nada no entrar, no ler, no chamar nem no marcar do IP, nem na mesa.
+    expect(await contagemDe(chaveDoLimite("mesa:invalido:ip", wifi))).toBe(3 * L.entrar.ip);
+    for (const grupo of Object.keys(L)) expect(await contagemDe(chaveDoLimite(`mesa:${grupo}:ip`, wifi)), grupo).toBe(0);
+    expect(await contagemDe(chaveDoLimite("mesa:entrar:mesa", velho))).toBe(0);
+    // O salão, no mesmo Wi-Fi, ainda entra na mesa de verdade.
+    const cel = await entrarNaMesa(codigo, "Hugo", wifi);
+    expect((await chamar(api.verMesa, codigo, { metodo: "GET", ip: wifi, cookie: cel })).status).toBe(200);
+    // O contador do QR inválido tem limite: passou, 429 só para o código que não vale; o código certo do mesmo IP passa.
+    const rede = novoIp();
+    await contadorEm(chaveDoLimite("mesa:invalido:ip", rede), api.LIMITES_DO_QR_INVALIDO.ip - 1);
+    expect(await vezes(2, () => chamar(api.verMesa, velho, { metodo: "GET", ip: rede }))).toEqual([404, 429]);
+    expect((await chamar(api.entrar, codigo, { ip: rede, corpo: JSON.stringify({ nome: "Iris" }) })).status).toBe(200);
+    // E o fusível geral dele (todos os IPs): esgotado, o código que não vale recebe 429 de qualquer rede; a mesa de verdade, não.
+    await sql`UPDATE limite_publico SET contagem = ${api.LIMITES_DO_QR_INVALIDO.todos} WHERE chave = 'mesa:invalido:todos' AND janela = date_trunc('minute', ${janela}::timestamptz)`.execute(db);
+    expect((await chamar(api.chamar, codigoQualquer(), { ip: novoIp(), corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(429);
+    expect((await chamar(api.chamar, codigo, { ip: novoIp(), corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
+    expect((await chamar(api.entrar, codigo, { ip: novoIp(), corpo: JSON.stringify({ nome: "Jade" }) })).status).toBe(200);
+  });
+
+  it("G4, item 20: pela API, trocar o motivo do chamado logo depois não gera aviso novo; o motivo novo aparece na comanda", async () => {
+    const { codigo, unidadeId: unidade } = await qrNumaLojaNova();
+    await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${unidade}, 'Dia todo', '00:00', '24:00')`.execute(db);
+    const { pedidoId } = await abrirPedido(db, { ...atendente, unidadeId: unidade }, { tipo: "mesa", mesa: "m1" });
+    const cel = await entrarNaMesa(codigo, "Kiko");
+    for (const motivo of ["conta", "ajustar", "outro"]) expect((await chamar(api.chamar, codigo, { ip: novoIp(), cookie: cel, corpo: JSON.stringify({ motivo }) })).status).toBe(200);
+    const avisos = await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'mesa.chamado' AND unidade_id = ${unidade} AND dados ? 'sessaoId'`.execute(db);
+    expect(avisos.rows.map((a) => a.texto)).toEqual([expect.stringMatching(/\(pedir a conta\)/)]);
+    expect((await verPedido(db, { ...atendente, unidadeId: unidade }, pedidoId)).clientes[0]!.chamou).toBe("outro");
   });
 });
 
@@ -827,7 +931,7 @@ describe("leitura leve e comanda na memória (G2 no 5x)", () => {
     montagens = [];
     api.usarMontagemDaComanda((d, pedidoId) => {
       montagens.push(pedidoId);
-      return montarComanda(d, null, pedidoId, { semAberta: true });
+      return retratoDaComanda(d, pedidoId);
     });
   });
   afterEach(() => {
@@ -836,7 +940,7 @@ describe("leitura leve e comanda na memória (G2 no 5x)", () => {
   afterAll(() => {
     if (cacheAntes === undefined) delete process.env.LOJA_CACHE_SEGUNDOS;
     else process.env.LOJA_CACHE_SEGUNDOS = cacheAntes;
-    api.usarMontagemDaComanda((d, pedidoId) => montarComanda(d, null, pedidoId, { semAberta: true }));
+    api.usarMontagemDaComanda((d, pedidoId) => retratoDaComanda(d, pedidoId));
   });
 
   /** Mesa da loja do bloco com comanda aberta e `n` celulares dentro (o cookie de cada um). */
@@ -984,7 +1088,9 @@ describe("leitura leve e comanda na memória (G2 no 5x)", () => {
     const tirado = (await verPedido(db, da(atendente), t.pedidoId)).clientes.find((c) => c.rotulo === "G2 0")!.sessaoId;
     await cuidarDoCelular(db, da(atendente), "removida", { pedidoId: t.pedidoId, sessaoId: tirado });
     expect(await ler(t.codigo, t.cookies[0])).toMatchObject({ aberta: true, ...vazio });
-    expect((await ler(t.codigo, t.cookies[1])).naComanda).toMatchObject([{ meu: false }]);
+    // O que o tirado marcou sai junto (o atendente tira o celular e os itens dele da rodada aberta): a versão da comanda
+    // mudou, e o outro celular já lê o retrato novo, sem o item.
+    expect(await ler(t.codigo, t.cookies[1])).toMatchObject({ eu: { rotulo: "G2 1" }, naComanda: [] });
 
     // Paga pelo caixa (RC-21): a mesa fecha para o celular.
     const p = await mesaCom("m8", 1);

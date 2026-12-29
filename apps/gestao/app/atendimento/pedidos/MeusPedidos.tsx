@@ -78,7 +78,7 @@ export function MeusPedidos({ veTodos, usuarioId }: { veTodos: boolean; usuarioI
   }, [carregar]);
 
   const todos = lista ?? [];
-  const achados = todos.filter((p) => achaNaBusca(busca, tituloDoPedido(p), String(p.id), p.abertoPor));
+  const achados = todos.filter((p) => achaNaBusca(busca, tituloDoPedido(p), String(p.id), p.abertoPor, p.senha ?? ""));
   const visao = prefs.visao;
   const naAba = achados.filter((p) => naVisao(p, visao));
 
@@ -108,6 +108,8 @@ export function MeusPedidos({ veTodos, usuarioId }: { veTodos: boolean; usuarioI
       ),
       ordenar: (p) => titulo(p),
     },
+    // A senha do dia (plano da senha, PR 2), como no Histórico: vem na mesma leitura da lista; a mesa não tem.
+    { id: "senha", titulo: "Senha", celula: (p) => (p.senha ? <span className="lp-numero">{p.senha}</span> : "—"), ordenar: (p) => p.senha ?? "" },
     { id: "situacao", titulo: "Situação", celula: (p) => <Situacao p={p} />, ordenar: (p) => (p.esperando > 0 ? 0 : p.enviados > 0 ? 1 : 2) },
     { id: "aberta", titulo: "Aberta há", celula: (p) => <span className="lp-numero">{tempoDesde(p.abertoEm)}</span>, ordenar: (p) => p.abertoEm },
     ...(veTodos ? [{ id: "quem", titulo: "Quem abriu", celula: (p: PedidoAbertoDaLista) => p.abertoPor, ordenar: (p: PedidoAbertoDaLista) => p.abertoPor }] : []),
@@ -153,7 +155,7 @@ export function MeusPedidos({ veTodos, usuarioId }: { veTodos: boolean; usuarioI
         }
       />
       <BarraDaLista>
-        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar pedido" exemplo="Buscar, ex.: Mesa 5" />
+        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar pedido" exemplo="Buscar, ex.: Mesa 5 ou a senha" />
       </BarraDaLista>
       <AbasDeVisoes
         rotulo="Tipos de pedido"
@@ -213,7 +215,8 @@ export function MeusPedidos({ veTodos, usuarioId }: { veTodos: boolean; usuarioI
                 }
               >
                 <span className="lp-suave">
-                  Comanda {p.id}. Aberta há {tempoDesde(p.abertoEm)}
+                  Comanda {p.id}
+                  {p.senha ? `, senha ${p.senha}` : ""}. Aberta há {tempoDesde(p.abertoEm)}
                   {veTodos ? ` por ${p.abertoPor}` : ""}.
                 </span>
                 <span>Na cozinha: {naCozinha(p)}</span>
