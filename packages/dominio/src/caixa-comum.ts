@@ -636,6 +636,26 @@ export const semValorDaSangria = (texto: string) =>
     .replace(/Suprimento de R\$\s?[\d.]+,\d{2}/g, "Suprimento")
     .replace(/Estorno de Dinheiro R\$\s?[\d.]+,\d{2}/g, "Estorno em dinheiro")
     .replace(/(Estorno da quitação[^,]*,) R\$\s?[\d.]+,\d{2}/g, "$1 valor escondido");
+/** O aviso no lugar do valor de um estorno na conta do funcionário ou na fatura da empresa (decisões 0044 e 0047). */
+export const VALOR_SO_PARA_O_FINANCEIRO = "valor só para o financeiro";
+/**
+ * O pedido de autorização do estorno de um pagamento na conta do funcionário ou na fatura da empresa, sem o valor, para
+ * quem não tem `financeiro.ver` (o supervisor e o gerente que não é sócio; decisão 0044, item 10, e 0047, item 7; hipótese):
+ * "Estorno de conta do funcionário da comanda 2 (valor só para o financeiro)". Quem aprova continua aprovando.
+ */
+export function estornoAReceberSemValor(forma: "conta_funcionario" | "fatura_empresa", pedidoId: number): string {
+  return `Estorno de ${NOME_DA_FORMA[forma].toLocaleLowerCase("pt-BR")} da comanda ${pedidoId} (${VALOR_SO_PARA_O_FINANCEIRO})`;
+}
+/**
+ * O mesmo num texto já gravado com o valor (o alerta `caixa.autorizacao` é um só para todos os cargos que aprovam, e os
+ * gravados antes desta regra): "Estorno de Conta do funcionário R$ 19,87 da comanda 2" fica sem o valor.
+ */
+export const semValorDoEstornoAReceber = (texto: string) =>
+  texto.replace(new RegExp(`Estorno de (${NOME_DA_FORMA.conta_funcionario}|${NOME_DA_FORMA.fatura_empresa}) R\\$\\s?[\\d.]+,\\d{2}( da comanda (\\d+))?`, "g"), (_t, nome: string, _c, pedido: string | undefined) =>
+    pedido
+      ? estornoAReceberSemValor(nome === NOME_DA_FORMA.conta_funcionario ? "conta_funcionario" : "fatura_empresa", Number(pedido))
+      : `Estorno de ${nome.toLocaleLowerCase("pt-BR")} (${VALOR_SO_PARA_O_FINANCEIRO})`,
+  );
 /**
  * Tira "sobra/falta de R$ X" de um alerta do caixa (diferença do fechamento ou da contagem surpresa) gravado antes da
  * decisão 0069, enquanto aquele caixa espera a recontagem e quem lê não é sócio.
