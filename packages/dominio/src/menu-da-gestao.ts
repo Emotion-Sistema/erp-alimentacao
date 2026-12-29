@@ -98,6 +98,9 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/estoque/sorvete", texto: "Potes de sorvete", curto: "Sorvete", acao: "estoque.salao", icone: "sorvete" },
       { caminho: "/estoque/compras", texto: "Compras do estoque", curto: "Compras", acao: "compras.gerenciar", icone: "carrinho" },
       { caminho: "/estoque/materiais", texto: "Compras de materiais", curto: "Materiais", acao: "compras.materiais", icone: "ferramenta" },
+      // Calculadoras (E32, decisão 0083): as 16 do RC-16; a tela pede cadastros.ver e cada calculadora confere a regra dela (H1). Fica
+      // aqui, e não em Relatórios, porque o supervisor também usa (conversor, escala, rendimento e desperdício).
+      { caminho: "/calculadoras", texto: "Calculadoras", curto: "Calcular", acao: "cadastros.ver", icone: "calculadora" },
     ],
   },
   {
