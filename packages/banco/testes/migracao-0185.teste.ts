@@ -12,7 +12,10 @@ import { reverterUltima } from "../src/index";
 import { PERMISSOES_DAS_TABELAS } from "../src/papeis-regras";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, c, q, idaSoDela: ida, volta, recomecar } = bancoDaMigracao("0185");
+const { URL, c, q, idaSoDela: ida, recomecar } = bancoDaMigracao("0185");
+// A `ida` aqui é a `idaSoDela` (as de depois já voltaram): a volta é só a da própria 0185. A `volta` do apoio volta também as de
+// depois, e com uma migração mais nova na main (a 0196 do PR 710) ela tentava voltar uma que já não estava lá.
+const volta = async () => expect(await reverterUltima(URL, calado)).toBe("0185");
 
 const TABELAS = ["fin_categoria", "fin_conta", "fin_conta_saldo_inicial"];
 const tabelas = async () =>
