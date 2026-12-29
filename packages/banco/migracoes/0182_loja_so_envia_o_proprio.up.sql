@@ -23,7 +23,7 @@
 --      loja_pedido nasce depois dos itens no "Pagar". Ela confere:
 --        - rodada e item: o pedido é online da própria loja, ou é o item do celular na mesa (regras do QR acima);
 --        - rodada enviada, ticket, item do ticket e consumo: o pedido é online da própria loja, "na entrega" ou "fatura inteira",
---          a rodada terminou ENVIADA e com a baixa (todo item vivo com o consumo e, quando a ficha baixa algo, o movimento de
+--          a rodada terminou ENVIADA, com pelo menos um item, e com a baixa (todo item vivo com o consumo e, quando a ficha baixa algo, o movimento de
 --          consumo deste pedido). O item do ticket é da rodada do ticket.
 -- "Online da própria loja" = loja_pedido com ponto de venda 'online', pedido do canal delivery aberto pelo autor técnico da loja
 -- (um loja_pedido inserido pela loja num pedido de balcão ou num delivery lançado pela equipe não vale).
@@ -115,10 +115,16 @@ BEGIN
     RAISE EXCEPTION 'A loja pública só manda para a cozinha o próprio pedido online para pagar na entrega ou com a fatura inteira da empresa.'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
-  -- ... e a rodada terminou enviada, com a baixa (RC-01): todo item vivo com o consumo e o movimento de consumo deste pedido
-  -- quando a ficha baixa algo.
-  IF r.estado <> 'enviada'
-     OR EXISTS (SELECT 1 FROM pedido_item x WHERE x.rodada_id = r.id AND x.removido_em IS NULL
+  -- ... a rodada terminou enviada (ticket e consumo nascem só no envio)...
+  IF r.estado <> 'enviada' THEN
+    RAISE EXCEPTION 'Ticket, consumo ou envio sem a rodada enviada com a baixa do estoque: a loja pública não grava.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  -- ... com pelo menos um item vivo (revisão do PR 709, L2: a rodada vazia não vai para a cozinha, nem com ticket sem item)...
+  IF NOT EXISTS (SELECT 1 FROM pedido_item x WHERE x.rodada_id = r.id AND x.removido_em IS NULL) THEN
+    RAISE EXCEPTION 'Rodada sem item: a loja pública não manda para a cozinha.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  -- ... e com a baixa (RC-01): todo item vivo com o consumo e o movimento de consumo deste pedido quando a ficha baixa algo.
+  IF EXISTS (SELECT 1 FROM pedido_item x WHERE x.rodada_id = r.id AND x.removido_em IS NULL
                   AND NOT EXISTS (SELECT 1 FROM pedido_item_consumo c WHERE c.pedido_item_id = x.id))
      OR (EXISTS (SELECT 1 FROM pedido_item_consumo c JOIN pedido_item x ON x.id = c.pedido_item_id
                    WHERE x.rodada_id = r.id AND c.sem_baixa IS NULL AND c.quantidade > 0)

@@ -76,6 +76,9 @@ const SO_MUDA_PARA_ENVIAR = /só muda a rodada para mandar o próprio pedido onl
 const SO_PROPRIO = /só grava rodada e item no próprio pedido online ou na rodada aberta da mesa/;
 const SO_CELULAR = /só grava o item do próprio celular, sem preço/;
 const SEM_BAIXA = /sem a rodada enviada com a baixa do estoque/;
+const SEM_ITEM = /Rodada sem item: a loja pública não manda para a cozinha/;
+/** A recusa do pedido online fora do delivery (PR 694, migração 0177), que vem antes quando estiver na main. */
+const SO_DELIVERY = /O pedido online só nasce num pedido do canal delivery/;
 
 async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
   try {
@@ -117,8 +120,8 @@ async function balcaoAberto(quantidade = 1) {
   return { pedidoId, rodadaId, itemId };
 }
 /** Uma mesa do mapa sem pedido aberto (as que outros arquivos deixaram abertas são fechadas antes), com o QR novo. */
-async function mesaComQr() {
-  const mesa = MESAS_DA_LOJA[MESAS_DA_LOJA.length - 1]!.codigo;
+async function mesaComQr(dasUltimas = 1) {
+  const mesa = MESAS_DA_LOJA[MESAS_DA_LOJA.length - dasUltimas]!.codigo;
   await sql`INSERT INTO pedido_fim (pedido_id, situacao, por)
     SELECT p.id, 'fechado', ${socio.usuarioId} FROM pedido p WHERE p.unidade_id = ${unidadeId} AND p.mesa = ${mesa}
       AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db);
@@ -271,6 +274,29 @@ describe("A1: a loja não manda para a cozinha o que não é o envio do próprio
     await recusado(sql`UPDATE pedido_rodada SET estado = 'em_conferencia' WHERE id = ${c.rodadaId}`.execute(loja), SO_MUDA_PARA_ENVIAR);
     expect(await efeitos(b.pedidoId)).toEqual(UM_ENVIO);
   });
+
+  it("revisão do PR 709 (B1a): o pedido online plantado pela loja num balcão vazio ou num delivery da equipe não vale como 'online da própria loja'", async () => {
+    // A loja grava um loja_pedido "online" no pedido alheio e abre a rodada dele, na mesma transação: recusado.
+    const plantar = (pedidoId: number) =>
+      loja.transaction().execute(async (trx) => {
+        await sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos)
+          VALUES (${pedidoId}, ${`plantado-${randomUUID()}`}, 'retirada', 2500, 0, 0, 2500)`.execute(trx);
+        await sql`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pedidoId}, 1, (SELECT t.id FROM loja_autor_tecnico() t))`.execute(trx);
+      });
+    const { pedidoId: balcao } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const e = await erroDoBanco(plantar(balcao));
+    expect(e.message).toMatch(new RegExp(`${SO_PROPRIO.source}|${SO_DELIVERY.source}`));
+    expect(e.code).toBe("42501");
+    // O delivery lançado pela equipe (canal delivery, aberto por um funcionário): só a 0182 recusa.
+    const delivery = (
+      await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidadeId}, 'retirada', 'delivery', 'Delivery da equipe', ${atendente.usuarioId}) RETURNING id`.execute(db)
+    ).rows[0]!.id;
+    await recusado(plantar(delivery), SO_PROPRIO);
+    for (const id of [balcao, delivery]) {
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE pedido_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
+    }
+  });
 });
 
 describe("A3: a loja não mexe em item de pedido que não é online dela (na mesa, só o do próprio celular, sem preço)", () => {
@@ -319,6 +345,20 @@ describe("A3: a loja não mexe em item de pedido que não é online dela (na mes
     ]);
     expect(await efeitos(m.pedidoId)).toEqual({ enviadas: 1, movimentos: 1, tickets: 1, itensDeTicket: 2, consumos: 2 });
   });
+
+  it("revisão do PR 709 (B1b): na mesa B, o item com a sessão de um celular da mesa A é recusado", async () => {
+    const a = await mesaComQr(1);
+    const b = await mesaComQr(2);
+    const { segredo } = await entrarNaMesa(loja, a.codigo, { nome: "Caio" });
+    const meu = await lancarPelaMesa(loja, a.codigo, segredo, { produtoId: burger, quantidade: 1, chave: `sondagem-mesa-a-${randomUUID()}` });
+    const sessaoDeA = (await sql<{ id: number }>`SELECT sessao_id AS id FROM pedido_item WHERE id = ${meu.itemId}`.execute(db)).rows[0]!.id;
+    const { rodadaId: rodadaDeB } = await lancarItem(db, atendente, { pedidoId: b.pedidoId, produtoId: burger, quantidade: 1 });
+    await recusado(
+      sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, cliente, sessao_id) VALUES (${rodadaDeB}, ${burger}, 3, 'cliente', 'Caio', ${sessaoDeA})`.execute(loja),
+      SO_CELULAR,
+    );
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item WHERE rodada_id = ${rodadaDeB}`.execute(db)).rows[0]!.n).toBe(1);
+  });
 });
 
 describe("A4: ticket, item do ticket e consumo só no envio do próprio pedido online, com a rodada enviada e a baixa", () => {
@@ -356,6 +396,9 @@ describe("A4: ticket, item do ticket e consumo só no envio do próprio pedido o
     });
     // O ticket sem mandar a rodada: recusado.
     await recusado(plantarTicket(rodadaId, itemId, { ticket: true, item: true }), SEM_BAIXA);
+    // Revisão do PR 709 (B1c): ticket, item do ticket e o consumo "sem ficha" de todo item, sem mandar a rodada: recusado só
+    // porque a rodada não foi enviada (o consumo existe e nada baixa estoque).
+    await recusado(plantarTicket(rodadaId, itemId), SEM_BAIXA);
     // A rodada enviada com o consumo de quem baixa, mas sem o movimento: recusada (antes da conferência do pagamento).
     const ficha = (await sql<{ ficha: number; versao: number; carne: number }>`
       SELECT c.ficha_id AS ficha, c.ficha_versao_id AS versao, c.ingrediente_id AS carne FROM pedido_item_consumo c JOIN pedido_item i ON i.id = c.pedido_item_id
@@ -379,6 +422,22 @@ describe("A4: ticket, item do ticket e consumo só no envio do próprio pedido o
     ).rejects.toThrow(/Item do ticket de outra rodada|A rodada já foi enviada/);
     // Nada novo: a primeira rodada continua com UMA baixa e UM ticket; a segunda, nada.
     expect(await efeitos(pedidoId)).toEqual(UM_ENVIO);
+  });
+
+  it("revisão do PR 709 (L2): no próprio na entrega já enviado, a loja não manda para a cozinha uma 2ª rodada vazia (com ou sem ticket)", async () => {
+    const pedidoId = await naEntregaPelaLoja();
+    const vazia = (comTicket: boolean) =>
+      loja.transaction().execute(async (trx) => {
+        const r = (
+          await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pedidoId}, 2, (SELECT t.id FROM loja_autor_tecnico() t)) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        if (comTicket) await sql`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${r}, ${chapa})`.execute(trx);
+        await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = (SELECT t.id FROM loja_autor_tecnico() t), enviada_em = clock_timestamp() WHERE id = ${r}`.execute(trx);
+      });
+    await recusado(vazia(true), SEM_ITEM);
+    await recusado(vazia(false), SEM_ITEM);
+    expect(await efeitos(pedidoId)).toEqual(UM_ENVIO);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe(1);
   });
 });
 

@@ -540,7 +540,8 @@ SECURITY DEFINER (o usuário corrente é o de quem grava) e sem EXECUTE para nin
    - Rodada aberta e item: só no pedido **online da própria loja** ou, no pedido de **mesa**, o item do **próprio celular**
      (origem cliente, sessão da mesa daquele pedido, QR da mesma mesa e unidade), sem preço e sem "tirado por funcionário".
    - Rodada enviada, ticket, item do ticket e consumo: só no pedido online da própria loja **"na entrega"** ou com a
-     **"fatura inteira"** da empresa (sem cobrança online), com a rodada **enviada** no fim e **com a baixa**: todo item vivo
+     **"fatura inteira"** da empresa (sem cobrança online), com a rodada **enviada** no fim, com **pelo menos um item vivo**
+     (revisão do PR 709, L2: a rodada vazia não vai para a cozinha, nem com ticket sem item) e **com a baixa**: todo item vivo
      com o consumo e, quando a ficha baixa algo, o movimento de consumo daquele pedido. O item do ticket é da rodada do ticket.
    - "Online da própria loja": `loja_pedido` com ponto de venda `online`, pedido do canal `delivery` aberto pelo autor técnico
      da loja (um `loja_pedido` que a loja insira num pedido de balcão ou num delivery lançado pela equipe não vale).
@@ -558,6 +559,17 @@ SECURITY DEFINER (o usuário corrente é o de quem grava) e sem EXECUTE para nin
 - **S1-H2.** Os dois casos em que a loja manda para a cozinha são os de hoje (loja-pagamento.ts: "na entrega" e "fatura
   inteira"). Um caso novo pela loja precisa de outro adendo.
 
+**Limites conhecidos (revisão do PR 709; ficam para o conserto definitivo, S3).**
+- **L1.** "Com a baixa" não confere que o consumo segue a ficha: a loja grava um consumo `sem_ficha` inventado para um
+  produto que tem ficha (sem ticket), ou um consumo de 0,0001 com um movimento sem linhas, e passa. É o mesmo nível da
+  conferência da 0110 e vai junto de A5 e A6 (estoque gravado direto pela loja).
+- **L3.** Um `loja_pedido` plantado pela loja num delivery lançado pela equipe não vira "online da própria loja" (a 0182
+  recusa), mas trava o envio daquele pedido (um pedido online por pedido). O gatilho do PR 694 (0177) fecha balcão e mesa,
+  não esse caso.
+- **L4.** O banco não distingue um celular de outro da mesma mesa (a sessão é conferida pelo pedido e pelo QR da mesa, não
+  pelo segredo do celular), e a loja muda a quantidade do item do celular depois do "Confirmar com o atendente" ou com a
+  rodada em conferência (na revisão, 1 virou 8 e foi enviado pelo atendente). É o limite da S1-H1.
+
 **Fora daqui (continua aberto na sondagem).** A5 e A6 (saldo e movimento de estoque gravados direto pela loja), a outbox e
 o aviso (S2, em paralelo), o `pedido_conta_evento` (PR 691) e o definitivo: o envio desses dois casos por função estreita
 (SECURITY DEFINER) ou pelo worker, tirando da loja o INSERT direto em ticket, consumo e estoque.
@@ -566,6 +578,10 @@ o aviso (S2, em paralelo), o `pedido_conta_evento` (PR 691) e o definitivo: o en
 recusado (balcão, mesa, totem com o Pix aguardando, online com o Pix aguardando; ticket, item e consumo juntos e sozinhos;
 rodada enviada sem a baixa); os caminhos legítimos (o "na entrega" pela loja, o QR da mesa, o envio da gestão) com UMA baixa
 e UM ticket; a defesa das telas. `loja-convenio.teste.ts` (a "fatura inteira" pela loja) e `totem-pedido.teste.ts` (o totem)
-continuam verdes sem mudança. `packages/banco/testes/migracao-0182.teste.ts`: ida, volta e ida. Uma sabotagem por regra
-(cada uma deixou o teste dela vermelho e foi desfeita): no diário de 29/12/2026 (`seg-loja-envio-cozinha`).
+continuam verdes sem mudança. `packages/banco/testes/migracao-0182.teste.ts`: ida, volta e ida. Revisão do PR 709 (B1): o
+revisor apagou três regras e os testes continuaram verdes ("online da própria loja", a sessão e o QR da mesma mesa, e a rodada
+enviada no ticket com consumo); entraram os testes do `loja_pedido` plantado num balcão e num delivery da equipe, do item na
+mesa B com a sessão da mesa A, do ticket com consumo sem enviar e da rodada vazia (L2). Sabotagens, cada uma vermelha e
+desfeita: as 11 do diário de 29/12/2026 (`seg-loja-envio-cozinha`), uma por regra do gatilho; o ramo "item do ticket de
+outra rodada" é defesa a mais, sem teste que o deixe vermelho sozinho.
 Permissões dos papéis: nenhuma muda (`papeis-regras.ts` e `ensaio-local.sh` iguais).
