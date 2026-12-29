@@ -90,6 +90,7 @@ import {
   type ComandaDaMesa,
   type RetratoDaComanda,
 } from "../src/index";
+import { parteEmCentavos } from "../src/dinheiro-comum";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, comNotaFiscal, complementoDeTeste, dadosPessoaisNaResposta, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
@@ -1483,22 +1484,145 @@ describe("o retrato do celular: foto só, versão e o seu total da conta do caix
     expect(va.totalDaMesaCentavos).toBe(conta.totalCentavos);
   });
 
-  it("com serviço, sem e com divisão: o seu total entra do mesmo jeito (a parte da conta sem o serviço)", async () => {
+  it("com serviço, sem e com divisão: o seu total entra do mesmo jeito (a parte da conta, com o serviço, como o caixa)", async () => {
     const x = await mesaAberta(MESAS[4]!, { servico: 10 });
     const ana = await celular(x.codigo, "Ana");
     const bia = await celular(x.codigo, "Bia");
     const pa = await marcar(x.codigo, ana, prato);
     await marcar(x.codigo, bia, cafe);
     await enviar(x.pedidoId);
-    const semServico = async (nome: string) => {
+    const comServico = async (nome: string) => {
       const p = (await calcularConta(app, x.pedidoId)).pagadores.find((y) => y.pagador === nome)!;
       expect(p.servicoCentavos).toBeGreaterThan(0);
-      return p.totalCentavos - p.servicoCentavos;
+      return p.totalCentavos;
     };
     const g = guardado();
-    expect((await ver(x.codigo, ana, g.fonte)).meuTotalCentavos).toBe(await semServico("Ana"));
+    expect((await ver(x.codigo, ana, g.fonte)).meuTotalCentavos).toBe(await comServico("Ana"));
     await dividirConta(app, caixa, { pedidoId: x.pedidoId, regras: [{ itemId: pa.itemId, modo: "iguais", pagadores: ["Ana", "Bia"], pesos: null }], chave: ch() });
-    expect((await ver(x.codigo, ana, g.fonte)).meuTotalCentavos).toBe(await semServico("Ana"));
-    expect((await ver(x.codigo, bia, g.fonte)).meuTotalCentavos).toBe(await semServico("Bia"));
+    expect((await ver(x.codigo, ana, g.fonte)).meuTotalCentavos).toBe(await comServico("Ana"));
+    expect((await ver(x.codigo, bia, g.fonte)).meuTotalCentavos).toBe(await comServico("Bia"));
+  });
+});
+
+describe("o seu total com o serviço e os nomes que não se repetem na comanda (revisão do PR 683, leves)", () => {
+  const rotulo = async (codigo: string, c: Celular) => (await verMesaPublica(loja, codigo, c.segredo, null)).eu!.rotulo;
+
+  it("Ana e Bia com 10% de serviço, sem e com divisão: o seu total é a parte cobrada pelo caixa; o que ainda não foi ganha a estimativa do serviço", async () => {
+    const x = await mesaAberta(MESAS[0]!, { servico: 10 });
+    const ana = await celular(x.codigo, "Ana");
+    const bia = await celular(x.codigo, "Bia");
+    const pa = await marcar(x.codigo, ana, prato);
+    await marcar(x.codigo, bia, cafe);
+    await enviar(x.pedidoId);
+    const parte = async (nome: string) => (await calcularConta(app, x.pedidoId)).pagadores.find((p) => p.pagador === nome)!.totalCentavos;
+    const meu = async (c: Celular) => (await verMesaPublica(loja, x.codigo, c.segredo, null)).meuTotalCentavos;
+    expect(await meu(ana)).toBe(await parte("Ana"));
+    expect(await meu(bia)).toBe(await parte("Bia"));
+    expect((await meu(ana)) + (await meu(bia))).toBe((await calcularConta(app, x.pedidoId)).totalCentavos);
+    // O que a Ana marcou e ainda não foi: o preço mais o serviço pela regra do caixa (parteEmCentavos).
+    await marcar(x.codigo, ana, suco);
+    const precoSuco = (await verMesaPublica(loja, x.codigo, ana.segredo, null)).naComanda.find((i) => i.meu)!.totalCentavos!;
+    expect(await meu(ana)).toBe((await parte("Ana")) + precoSuco + parteEmCentavos(precoSuco, 10));
+    // Com divisão (o prato da Ana em partes iguais entre as duas): cada uma vê a parte da divisão, com o serviço.
+    await enviar(x.pedidoId);
+    await dividirConta(app, caixa, { pedidoId: x.pedidoId, regras: [{ itemId: pa.itemId, modo: "iguais", pagadores: ["Ana", "Bia"], pesos: null }], chave: ch() });
+    expect(await meu(ana)).toBe(await parte("Ana"));
+    expect(await meu(bia)).toBe(await parte("Bia"));
+    expect((await meu(ana)) + (await meu(bia))).toBe((await calcularConta(app, x.pedidoId)).totalCentavos);
+  });
+
+  it('nome repetido (sem maiúsculas e sem acentos) ganha o número seguinte: "Ana", "ána" e "ANA" são três pagadores, e cada uma vê só a sua parte', async () => {
+    const x = await mesaAberta(MESAS[1]!, { servico: 0 });
+    const a1 = await celular(x.codigo, "Ana");
+    const a2 = await celular(x.codigo, "ána");
+    const a3 = await celular(x.codigo, " ANA ");
+    expect([await rotulo(x.codigo, a1), await rotulo(x.codigo, a2), await rotulo(x.codigo, a3)]).toEqual(["Ana", "ána 2", "ANA 3"]);
+    // O nome de um item lançado pelo atendente também conta: a Bia do celular vira "Bia 2".
+    await lancarItem(app, atendente, { pedidoId: x.pedidoId, produtoId: cafe, quantidade: 1, cliente: "Bia" });
+    const b = await celular(x.codigo, "bia");
+    expect(await rotulo(x.codigo, b)).toBe("bia 2");
+    // Nome comprido repetido: o número cabe nos 30 caracteres.
+    const longo = "Maria Eduarda Albuquerque Sil";
+    await celular(x.codigo, longo);
+    const l2 = await celular(x.codigo, longo);
+    const r2 = await rotulo(x.codigo, l2);
+    expect(r2.length).toBeLessThanOrEqual(30);
+    expect(r2).toMatch(/ 2$/);
+    for (const c of [a1, a2, a3]) await marcar(x.codigo, c, prato);
+    await enviar(x.pedidoId);
+    const conta = await calcularConta(app, x.pedidoId);
+    expect(conta.pagadores.map((p) => p.pagador)).toEqual(expect.arrayContaining(["Ana", "ána 2", "ANA 3", "Bia"]));
+    for (const c of [a1, a2, a3]) {
+      const nome = await rotulo(x.codigo, c);
+      expect((await verMesaPublica(loja, x.codigo, c.segredo, null)).meuTotalCentavos).toBe(conta.pagadores.find((p) => p.pagador === nome)!.totalCentavos);
+    }
+    // A divisão e o pagamento por nome continuam certos: a "ána 2" paga a parte dela e as outras não mudam.
+    await dividirConta(app, caixa, { pedidoId: x.pedidoId, regras: [{ itemId: null, modo: "iguais", pagadores: ["Ana", "ána 2", "ANA 3", "Bia"], pesos: null }], chave: ch() });
+    let c = await calcularConta(app, x.pedidoId);
+    const antes = Object.fromEntries(c.pagadores.map((p) => [p.pagador, p.saldoCentavos]));
+    const dela = c.pagadores.find((p) => p.pagador === "ána 2")!;
+    c = await receberPagamento(app, caixa, { pedidoId: x.pedidoId, forma: "pix", valorCentavos: dela.saldoCentavos, pagador: "ána 2", chave: ch() });
+    expect(Object.fromEntries(c.pagadores.map((p) => [p.pagador, p.saldoCentavos]))).toEqual({ ...antes, "ána 2": 0 });
+    expect((await verMesaPublica(loja, x.codigo, a1.segredo, null)).meuTotalCentavos).toBe(c.pagadores.find((p) => p.pagador === "Ana")!.totalCentavos);
+  });
+
+  it('"Mesa" e "Cliente N" (os nomes da conta do caixa) são recusados no servidor, também com acento e maiúsculas; nada é gravado', async () => {
+    const x = await mesaAberta(MESAS[2]!, { servico: 0 });
+    const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_sessao WHERE pedido_id = ${x.pedidoId}`.execute(db)).rows[0]!.n;
+    // Também as letras de compatibilidade (larga, negrito matemático, o "２" largo), pelo NFKD (revisão do PR 689).
+    for (const nome of ["Mesa", "mêsa", " MESA ", "Cliente 3", "cliente  12", "Ｍｅｓａ", "𝐌𝐞𝐬𝐚", "Cliente ２"]) {
+      const e = await erroDe(entrarNaMesa(loja, x.codigo, { nome }));
+      expect(e.codigo, nome).toBe("dados_invalidos");
+      expect(e.message).toMatch(/usado pela conta da mesa/);
+    }
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_sessao WHERE pedido_id = ${x.pedidoId}`.execute(db)).rows[0]!.n).toBe(antes);
+    // Parecidos, mas não reservados: entram. O "Меsа" com letras cirílicas também entra (aceito: diário de 29/12/2026).
+    for (const nome of ["Mesa 5 da Ana", "Clientela", "Cliente", "Меsа"]) expect((await entrarNaMesa(loja, x.codigo, { nome })).numero).toBeGreaterThan(0);
+  });
+
+  it("nome de 30 posições quase só de emojis, usado 4 vezes: 4 nomes diferentes, sem emoji partido ao meio (revisão do PR 689)", async () => {
+    const x = await mesaAberta(MESAS[3]!, { servico: 0 });
+    // 1 + 14 emojis (2 posições cada) + 1 = 30: cortar em 28 posições no meio da string partiria o 14º emoji.
+    const nome = `A${"😀".repeat(14)}b`;
+    expect(nome.length).toBe(30);
+    const nomes: string[] = [];
+    for (let i = 0; i < 4; i++) nomes.push(await rotulo(x.codigo, await celular(x.codigo, nome)));
+    expect(new Set(nomes).size).toBe(4);
+    for (const n of nomes) {
+      expect(n).not.toMatch(/\uFFFD/);
+      expect(n.length).toBeLessThanOrEqual(30);
+      expect(Buffer.from(n, "utf8").toString("utf8")).toBe(n);
+    }
+    expect(nomes[0]).toBe(nome);
+    expect(nomes.slice(1)).toEqual([`A${"😀".repeat(13)} 2`, `A${"😀".repeat(13)} 3`, `A${"😀".repeat(13)} 4`]);
+  });
+
+  it('8 entradas ao mesmo tempo com "Ana" e "ÁNA": 8 nomes diferentes (a trava da mesa)', async () => {
+    const x = await mesaAberta(MESAS[4]!, { servico: 0 });
+    const cels = await Promise.all(Array.from({ length: 8 }, (_, i) => celular(x.codigo, i % 2 ? "ÁNA" : "Ana")));
+    const nomes = await Promise.all(cels.map((c) => rotulo(x.codigo, c)));
+    const comparar = (n: string) => n.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+    expect(new Set(nomes.map(comparar)).size).toBe(8);
+  });
+
+  it("com o desconto do caixa por porcentagem, a estimativa do que ainda não foi já sai com ele (revisão do PR 689)", async () => {
+    const x = await mesaAberta(MESAS[0]!, { servico: 10 });
+    const ana = await celular(x.codigo, "Ana");
+    const bia = await celular(x.codigo, "Bia");
+    await marcar(x.codigo, ana, prato);
+    await marcar(x.codigo, bia, prato);
+    await enviar(x.pedidoId);
+    await aplicarDesconto(app, caixa, { pedidoId: x.pedidoId, tipo: "porcento", porcento: 20, motivo: "Cliente da casa", autorizacao: sup, chave: ch() });
+    const parte = async () => (await calcularConta(app, x.pedidoId)).pagadores.find((p) => p.pagador === "Ana")!.totalCentavos;
+    await marcar(x.codigo, ana, cafe);
+    const v = await verMesaPublica(loja, x.codigo, ana.segredo, null);
+    const precoCafe = v.naComanda.find((i) => i.meu)!.totalCentavos!;
+    const comDesconto = precoCafe - parteEmCentavos(precoCafe, 20);
+    expect(v.meuTotalCentavos).toBe((await parte()) + comDesconto + parteEmCentavos(comDesconto, 10));
+    // Depois do envio, a parte cobrada pelo caixa: a estimativa bate (até 2 centavos do arredondamento da partilha).
+    await enviar(x.pedidoId);
+    const depois = (await verMesaPublica(loja, x.codigo, ana.segredo, null)).meuTotalCentavos;
+    expect(depois).toBe(await parte());
+    expect(Math.abs(depois - v.meuTotalCentavos)).toBeLessThanOrEqual(2);
   });
 });
