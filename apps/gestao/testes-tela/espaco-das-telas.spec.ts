@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { itensVisiveis, APLICATIVOS } from "../../../packages/dominio/src/aplicativos";
 import { menuAgrupadoDoCargo } from "../../../packages/dominio/src/menu-da-gestao";
+import { LIMITES_PADRAO_DA_GESTAO } from "../src/servidor/limites";
 import { entrar } from "./ajudas";
 
 /**
@@ -42,14 +43,45 @@ async function medir(page: Page) {
   );
 }
 
+/**
+ * O fusível da gestão (limites.ts): no máximo `geralPorSessao` pedidos à API por sessão em cada minuto do relógio (a
+ * janela é o minuto cheio, `date_trunc('minute')`). Abrir todas as telas três vezes com a mesma sessão em menos de um
+ * minuto passava dele e a última tela mostrava "Muitos pedidos seguidos" (CI do PR 728): o limite é proteção real e não
+ * muda para o teste. O teste conta os próprios pedidos à API no minuto e, quando chega a 3/4 do limite, espera o minuto
+ * virar (a sobra cobre o que as telas abertas ainda pedem durante a espera). Cresce junto com o número de telas.
+ */
+const ORCAMENTO_POR_MINUTO = Math.floor((LIMITES_PADRAO_DA_GESTAO.geralPorSessao * 3) / 4);
+
+function contarPedidosDaApi(page: Page) {
+  const base = new URL(test.info().project.use.baseURL!).origin;
+  const minuto = () => Math.floor(Date.now() / 60_000);
+  const porMinuto = new Map<number, number>();
+  page.context().on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.origin === base && u.pathname.startsWith("/api/")) porMinuto.set(minuto(), (porMinuto.get(minuto()) ?? 0) + 1);
+  });
+  return {
+    /** Sessão nova: a conta do limite começa do zero. */
+    zerar: () => porMinuto.clear(),
+    /** Antes de abrir mais uma tela: perto do limite, espera o próximo minuto (1 s de folga). */
+    async respeitarLimite() {
+      const m = minuto();
+      if ((porMinuto.get(m) ?? 0) >= ORCAMENTO_POR_MINUTO) await page.waitForTimeout((m + 1) * 60_000 - Date.now() + 1_000);
+    },
+  };
+}
+
 for (const [aparelho, width, height] of [["celular", 390, 844], ["computador", 1440, 900]] as const) {
   test(`12 px em toda tela (${aparelho})`, async ({ page }) => {
-    test.setTimeout(240_000);
+    // Até uns 3 min numa máquina carregada, mais a espera do minuto se as telas passarem do orçamento.
+    test.setTimeout(360_000);
     await page.setViewportSize({ width, height });
+    const pedidos = contarPedidosDaApi(page);
     await entrar(page, "programador", true);
 
     const direto = new Map<string, Awaited<ReturnType<typeof medir>>>();
     for (const c of TELAS) {
+      await pedidos.respeitarLimite();
       await page.goto(c);
       direto.set(c, await medir(page));
     }
@@ -57,13 +89,14 @@ for (const [aparelho, width, height] of [["celular", 390, 844], ["computador", 1
 
     // O caminho muda os dois tamanhos do mesmo jeito (é o arquivo carregado): no celular basta a medida acima.
     if (aparelho === "celular") return;
-    // Uma sessão nova para as duas voltas pelo menu: as três voltas juntas fazem cerca de 1.190 pedidos à API (contados em
-    // 29/12/2026, com ~80 telas), e no CI elas cabem em pouco mais de um minuto, no limite do fusível de 1.200 por sessão por
-    // minuto (limites.ts). Passando do fusível, a tela recebe "Muitos pedidos seguidos" e a medida falha (PR 730). O limite é
-    // de produção e fica como está; o teste é que não pode depender de caber nele.
+    // As duas voltas pelo menu numa sessão nova (a conta do limite começa do zero). Elas não se separam em duas sessões:
+    // têm de ser na mesma aba, sem recarregar. Por isso a conta acima, que não depende de quantos pedidos cada volta faz.
+    await page.context().clearCookies();
+    pedidos.zerar();
     await entrar(page, "programador", true);
     // Na mesma aba, sem recarregar: a primeira volta carrega o estilo de cada tela; a segunda mede com tudo carregado.
     const ir = async (c: string) => {
+      await pedidos.respeitarLimite();
       await page.evaluate((x) => (window as unknown as { next: { router: { push(u: string): void } } }).next.router.push(x), c);
       await page.waitForURL((u) => u.pathname === c);
     };
