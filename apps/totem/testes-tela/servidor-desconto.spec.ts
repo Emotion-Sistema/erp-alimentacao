@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { pararORelogio } from "./ajudas";
 import { ServidorImitado } from "./servidor-imitado";
 
 /**
@@ -55,11 +56,16 @@ async function confirmar(s: ServidorImitado, comDesconto = "R$ 28,50") {
 
 test("a conta sai pelo celular com o prêmio já confirmado: o pedido segue sem ele, no preço cheio, e não passa para a conta seguinte", async ({ page }) => {
   const s = await comAna(page);
+  // O relógio só anda no `passar`: o aviso "Sua conta saiu" fica 2,2 s, e a conta é conferida de 5 em 5 s. Com o relógio correndo
+  // sozinho e a máquina lenta, o aviso já tinha sumido quando o teste olhava (falha de 29/12). Agora o tempo anda de 1 em 1 s até
+  // a conferência seguinte mostrar o aviso.
+  await pararORelogio(page);
   await premio(page).click();
   await confirmar(s);
   s.conta = null;
-  await s.passar(6_000);
-  await expect(page.getByRole("status").filter({ hasText: "Sua conta saiu deste totem" })).toBeVisible();
+  const saiu = page.getByRole("status").filter({ hasText: "Sua conta saiu deste totem" });
+  for (let t = 0; t < 10 && !(await saiu.isVisible()); t++) await s.passar(1_000);
+  await expect(saiu).toBeVisible();
   await expect(total(page)).toHaveText("R$ 30,00");
   await expect(page.getByRole("button", { name: "Continuar" })).toBeEnabled();
   await entrar(s, "Bia");

@@ -190,6 +190,9 @@ export async function itensDaUnidade(
     LEFT JOIN LATERAL (
       SELECT CASE WHEN x.ligada THEN x.em END AS ligada_em FROM pedido_prioridade x WHERE x.pedido_id = p.id ORDER BY x.id DESC LIMIT 1) pp ON true
     WHERE p.unidade_id = ${unidadeId}
+      -- Só ticket de rodada ENVIADA (defesa extra da sondagem de 29/12/2026, A4; migração 0182): o ticket nasce no envio, na
+      -- mesma transação; um ticket gravado fora do envio (rodada ainda aberta) nunca aparece nas telas.
+      AND ro.estado = 'enviada'
       AND t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
       -- Pedido encerrado (entregue e pago, ou cancelado inteiro) sai das telas.
       AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)

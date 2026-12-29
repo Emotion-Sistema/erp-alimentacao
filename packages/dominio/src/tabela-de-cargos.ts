@@ -52,6 +52,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "entregas.liberar_codigo": { grupo: "Vendas e atendimento", frase: "Liberar o código da entrega depois de falar com o cliente" },
   "empresas.ver": { grupo: "Vendas e atendimento", frase: "Ver os pedidos de orçamento das empresas (site)" },
   "empresas.gerenciar": { grupo: "Vendas e atendimento", frase: "Mudar a situação dos pedidos de orçamento das empresas" },
+  "paineis.ver": { grupo: "Vendas e atendimento", frase: "Abrir os Painéis (indicadores); o valor em R$ e a lista dos pedidos seguem as permissões de cada um" },
   // Caixa
   "caixa.operar": { grupo: "Caixa", frase: "Trabalhar no caixa: abrir, receber e fechar" },
   "pagamento.marcar_pago": { grupo: "Caixa", frase: "Marcar um pedido como pago" },
@@ -111,7 +112,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   // Configurações
   "fiscal.configurar": { grupo: "Configurações", frase: "Mudar a configuração fiscal da loja e o cadastro fiscal dos produtos (NCM, CFOP, CST e origem)" },
   "horarios.gerenciar": { grupo: "Configurações", frase: "Mudar os horários da loja e de venda, pausar a venda e mudar a margem de troca de turno" },
-  "configuracao.gerenciar": { grupo: "Configurações", frase: "Mudar as configurações do sistema (taxa de serviço e desconto de funcionário)" },
+  "configuracao.gerenciar": { grupo: "Configurações", frase: "Mudar as configurações do sistema (taxa de serviço, desconto de funcionário e os dados da empresa: razão social e CNPJ)" },
 };
 
 /** Uma linha da tabela: a frase e, na ordem de `cargos`, se cada cargo pode. */

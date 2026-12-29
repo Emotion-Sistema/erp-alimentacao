@@ -74,7 +74,8 @@ describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volt
       { c: "pagar_na_entrega", d: "false" },
     ]);
     expect(await daCozinha()).toMatch(/loja_pedido_na_entrega/);
-    expect(await dosPontos()).toMatch(/loja_pedido_na_entrega/);
+    // O "0 aceito" da 0110 (H75) saiu na 0190 (os pontos do Clube no Pago do caixa): a ida aplica as de depois também.
+    expect(await dosPontos()).not.toMatch(/loja_pedido_na_entrega/);
     // Só um sócio (ou o programador) liga: o gerente não; o sócio sim.
     await expect(ligar(u!.id)).rejects.toThrow(/loja_online_config_na_entrega_socio/);
     const [socio] = await q<{ id: number }>("INSERT INTO usuario (login, nome, senha_hash) VALUES ('m110.socio', 'Sócio M110', 'x') RETURNING id");

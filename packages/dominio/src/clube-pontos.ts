@@ -4,7 +4,8 @@
  *   - no "Pagar", o pedido online grava quantos pontos vai dar e a versão das regras (`pontosDoClubeNoPedido`, aqui; o
  *     gatilho confere a conta);
  *   - o ganho entra uma vez, quando a cobrança online passa a "pago" (o aviso do provedor, a consulta do worker ou a
- *     confirmação do cartão; aviso repetido não grava de novo);
+ *     confirmação do cartão; aviso repetido não grava de novo) ou, no pagar na entrega, no Pago do caixa que recebe do
+ *     motoboy (migração 0190; Pago repetido não grava de novo);
  *   - o cancelamento (ou a devolução) do pedido pago tira o que ele deu e ainda não venceu, mesmo que já usado (o saldo
  *     pode ficar negativo, H17 "A");
  *   - o vencimento por lote: o worker, de hora em hora, e a conta da pessoa ao abrir;

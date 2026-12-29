@@ -987,7 +987,6 @@ export function Loja() {
                         <span className="lo-suave">O entregador leva no máximo {textoDosCentavos(TROCO_MAXIMO_CENTAVOS)} de troco.</span>
                       </label>
                     )}
-                    {revisao.pontosDoClube ? <p className="lo-suave">Os pontos do Clube, por enquanto, só entram no pagamento online (Pix ou cartão).</p> : null}
                     {!revisao.naEntrega.pode && revisao.naEntrega.motivo && (
                       <p className="lo-aviso" data-testid="na-entrega-motivo">
                         {revisao.naEntrega.motivo}
