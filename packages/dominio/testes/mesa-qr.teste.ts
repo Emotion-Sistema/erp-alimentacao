@@ -639,7 +639,11 @@ describe("cada celular é um cliente", () => {
       expect(await reforcosDe(m.sessaoId)).toEqual([]);
       const codigo = await mesaComQr("m6");
       await chamarPelaMesa(db, codigo, null, { motivo: "outro" });
-      const id = (await sql<{ id: string }>`SELECT id::text FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm6' AND NOT (dados ? 'sessaoId') ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+      // O aviso deste chamado: o da loja do teste (outros arquivos têm uma "m6" na loja deles), nascido agora.
+      const id = (
+        await sql<{ id: string }>`SELECT id::text FROM aviso WHERE tipo = 'mesa.chamado' AND unidade_id = ${supervisor.unidadeId} AND dados->>'mesa' = 'm6'
+          AND NOT (dados ? 'sessaoId') AND criado_em > now() - interval '1 minute' ORDER BY id DESC LIMIT 1`.execute(db)
+      ).rows[0]!.id;
       expect(await reforcarChamadoDoAviso(db, id, m.aos(5))).toBe(true);
       expect(await reforcarChamadoDoAviso(db, id, m.aos(5.5))).toBe(false);
       const r = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'mesa.chamado_reforco' AND (dados->>'ancoraId')::bigint = ${id}::bigint`.execute(db)).rows;
@@ -649,7 +653,8 @@ describe("cada celular é um cliente", () => {
     it("L4: sem ter entrado, 'Pedir a conta' sai na hora mesmo com outro aviso da conta da mesma mesa há 1 min; só junta os toques de 30 s", async () => {
       expect(CONTA_SEM_ENTRAR_SEGUNDOS).toBe(30);
       const codigo = await mesaComQr("m10");
-      const unidade = (await sql<{ u: number }>`SELECT unidade_id AS u FROM mesa_qr WHERE mesa = 'm10' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.u;
+      // A loja do teste (o QR é gerado pelo supervisor dela; outros arquivos têm uma "m10" na loja deles).
+      const unidade = supervisor.unidadeId!;
       const conta = async (motivo: string) =>
         (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND unidade_id = ${unidade} AND dados->>'mesa' = 'm10' AND dados->>'motivo' = ${motivo} AND NOT (dados ? 'sessaoId')`.execute(db)).rows[0]!.n;
       // Um aviso da conta e um de outra coisa de 1 min atrás, sem celular (como se outra pessoa tivesse chamado).
