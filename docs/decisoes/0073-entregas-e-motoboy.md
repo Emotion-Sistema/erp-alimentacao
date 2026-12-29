@@ -459,6 +459,27 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
   junto do fim "cancelado" do pedido na mesma transação (pelo número da transação, `xmin`, não pela hora: imune a ajuste de
   relógio; revisão do PR 421).
 
+### 2j. Os pontos do Clube no Pago do caixa (pendência H71; migração 0190, 29/12/2026)
+- **A regra é a de todo pedido online** (decisão 0072, H36 e H37; nenhuma regra nova): os pontos e a versão das regras ficam
+  gravados no pedido no "Pagar" e entram na confirmação do pagamento, que no pagar na entrega é o **Pago do caixa** (o caixa
+  recebe do motoboy). Por isso o pedido para pagar na entrega passa a gravar os **pontos exatos** no "Pagar" (sai o 0 da H75,
+  que valia só enquanto o ganho não existia; o banco volta a recusar o 0 com pontos esperados em qualquer pedido online), e a
+  loja não diz mais "os pontos só entram no pagamento online".
+- **O ganho:** no Pago do caixa (o evento "quitada" da conta, na mesma transação do pagamento do recebimento), com os pontos e a
+  versão gravados no "Pagar" (a regra mudando antes do Pago não muda nada), com **o caixa que marcou Pago como autor** e a
+  validade da versão (RC-17). **Uma vez só por pedido** (a chave única de um ganho por pedido da 0094): o toque repetido, outro
+  caixa, dois caixas ao mesmo tempo e um "quitada" a mais não dão outro ganho. Sem Clube, com os pontos desligados no "Pagar"
+  (sem retroativo, H42) ou com a conta apagada antes do Pago (H37), nada entra; o Pago passa normalmente.
+- **O banco confere** (`clube_ponto_movimento_confere`): o ganho de um pedido para pagar na entrega só entra com o Pago do caixa
+  de pé (o pagamento do recebimento sem estorno e a conta quitada) e pelo mesmo caixa que o marcou
+  (`loja_na_entrega_pago_do_caixa`); a gestão continua sem gravar no extrato.
+- **Cancelamento e estorno:** o caminho de sempre dos pedidos online. Antes do Pago, o pedido cancelado não ganha nada. Depois
+  do Pago (o pedido já foi entregue e fechou), ele não cancela pelo sistema (H70; o estorno é à mão, com o financeiro, como no
+  pedido online entregue); se um cancelamento for gravado, o gatilho de sempre (`loja_pedido_cancelamento_tira_pontos`) tira o
+  que o pedido deu e ainda não venceu (H16, H40).
+- **Fora deste PR (anotado):** o presente de boas-vindas (0072, parte 4) continua só no pagamento online; o pedido para pagar na
+  entrega pago no caixa conta como "um pedido anterior" na conferência das boas-vindas. Fica para decisão (pergunta no PR).
+
 ### Pendências da parte 5
 - **Perguntas ao contador** (nenhuma regra fiscal nova foi inventada; a nota é pedida no Pago do caixa, o mesmo gatilho da
   E20, na forma que o caixa marcou; H72):
@@ -472,6 +493,7 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
   5. A taxa de entrega recebida na porta entra na nota como nos pedidos online pagos?
 - **Pontos do Clube** (H71): o pedido para pagar na entrega de um membro não ganha os pontos nesta parte (o ganho de hoje é na
   confirmação do pagamento online); a loja avisa. O crédito no Pago do caixa fica para um PR próprio, junto do Clube.
+  **Feito em 29/12/2026 (migração 0190; seção 2j).**
 - **Fundo de troco do motoboy**: quanto ele leva de troco do caixa (sangria ou suprimento para ele) fica fora do sistema nesta
   parte; ele devolve ao caixa o valor de cada pedido (o troco dado sai do fundo e volta com o que o cliente deu).
 - **Maquininha do motoboy no fechamento**: o fechamento cego confere só o dinheiro (decisão 0039); conferir o relatório da
@@ -648,12 +670,14 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
 - **H70 (P5). Cancelamento**: antes do Saí, sim; com o motoboy na rua, não; depois de entregue, não (M1). Recomendo: sim.
   **Aprovada pela autorização de 24/12, noite.**
 - **H71 (P5). Pontos do Clube**: não entram no pagar na entrega nesta parte (a loja avisa); o crédito no Pago do caixa num PR
-  próprio. Recomendo: sim (o Clube está em obra nas partes 5b e 6). **Aprovada pela autorização de 24/12, noite.**
+  próprio. Recomendo: sim (o Clube está em obra nas partes 5b e 6). **Aprovada pela autorização de 24/12, noite.** **O crédito
+  no Pago do caixa foi feito em 29/12/2026 (migração 0190, seção 2j).**
 - **H73 (P5, revisão do PR 414, M1). Forma diferente**: só com justificativa de 10 letras e alerta à gerência e ao financeiro;
   o Pix da maquininha com o comprovante. **Aprovada pela autorização de 24/12.**
 - **H74 (P5, M2). Conta suspensa**: Não entregue ou cancelado suspende a conta e o telefone até um sócio liberar, com motivo.
   **Aprovada pela autorização de 24/12.**
-- **H75 (P5, BAIXO 1). 0 pontos** no pedido para pagar na entrega. **Aprovada pela autorização de 24/12.**
+- **H75 (P5, BAIXO 1). 0 pontos** no pedido para pagar na entrega. **Aprovada pela autorização de 24/12.** **Substituída em
+  29/12/2026 pela migração 0190 (seção 2j):** com o ganho no Pago do caixa (H71), o pedido grava os pontos exatos do "Pagar".
 - **H76 (P5, BAIXO 2). A trava da prestação no banco.** **Aprovada pela autorização de 24/12.**
 - **H77 (P5, BAIXO 3). Comprovante sem cara de cartão.** **Aprovada pela autorização de 24/12.**
 - **H78 (P5, 2ª rodada da revisão do PR 414). Só a culpa do cliente suspende**: o Não entregue por motivo do cliente sem entrega

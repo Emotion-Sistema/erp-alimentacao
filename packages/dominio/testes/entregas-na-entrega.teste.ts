@@ -80,7 +80,7 @@ import {
 import { entrarNaEstacao } from "../src/estacao";
 import { resumoDoTelefoneNaEntrega } from "../src/loja-na-entrega-telefone";
 import { erroDe } from "./ajudas";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, complementoDeTeste, prepararDados, sessaoDeTeste, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, complementoDeTeste, prepararDados, sessaoDeTeste, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -769,7 +769,7 @@ describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa
     await cancelarTudo(p3.pedidoId);
   });
 
-  it("BAIXO 2 e 6 e H75: a prestação não aceita, no banco, entrega com dinheiro sem receber; o pedido em aberto é pago depois de a chave desligar; 0 pontos gravados", async () => {
+  it("BAIXO 2 e 6: a prestação não aceita, no banco, entrega com dinheiro sem receber; o pedido em aberto é pago depois de a chave desligar; sem Clube, 0 pontos", async () => {
     await ligar();
     const m = await pessoa("motoboy");
     const r = await pedirNaEntrega(await contaNova(), { forma: "dinheiro" });
@@ -797,7 +797,7 @@ describe("revisão do PR 414: a forma diferente, o comprovante, a conta suspensa
   });
 });
 
-describe("2ª rodada da revisão do PR 414: sem culpa do cliente, não suspende (H78); os pontos do membro (H75)", () => {
+describe("2ª rodada da revisão do PR 414: sem culpa do cliente, não suspende (H78); os pontos do membro (H75, mudada pela 0190)", () => {
   const suspensa = async (contaId: number) => (await sql<{ s: boolean }>`SELECT suspensa AS s FROM loja_na_entrega_da_conta(${contaId}, NULL)`.execute(loja)).rows[0]!.s;
 
   it("cancelado por motivo da loja não suspende; a pedido do cliente suspende; o cancelamento sem dizer quem pediu é recusado (servidor e banco)", async () => {
@@ -851,7 +851,7 @@ describe("2ª rodada da revisão do PR 414: sem culpa do cliente, não suspende 
     await cancelarTudo(p3.pedidoId, false);
   });
 
-  it("H75: o membro do Clube com pontos ligados paga na entrega e o pedido grava 0 pontos (o adiado aceita); fora do pagar na entrega, o 0 é recusado", async () => {
+  it("0190 (antes H75): o membro do Clube com pontos ligados paga na entrega e o pedido grava os pontos do Pagar; o 0 é recusado, com ou sem o pagar na entrega", async () => {
     await ligar();
     const TODO_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
     const REGRAS = { ligado: true, descontoPb: 500, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, pontosPorReal: 2, pontosValidadeMeses: 12, horarios: TODO_DIA };
@@ -879,8 +879,8 @@ describe("2ª rodada da revisão do PR 414: sem culpa do cliente, não suspende 
       expect(rev.pontosDoClube).toBeGreaterThan(0);
       const p = await pedirNaEntrega(conta);
       const o = (await sql<{ id: number; total: number; p: number; v: number | null }>`SELECT id, total_centavos AS total, clube_pontos AS p, clube_pontos_versao_id AS v FROM loja_pedido WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!;
-      expect({ p: o.p, v: o.v }).toEqual({ p: 0, v: null });
-      // O mesmo membro, um pedido online gravado direto com 0 pontos e SEM o pagar na entrega: o adiado recusa no fim.
+      expect({ p: o.p, v: o.v }).toEqual({ p: rev.pontosDoClube, v: (await sql<{ id: number }>`SELECT clube_versao_vigente() AS id`.execute(db)).rows[0]!.id });
+      // O mesmo membro, um pedido online gravado direto com 0 pontos: o banco recusa já no INSERT (o "0 aceito" da 0110 saiu).
       expect(
         (
           await erroDoBanco(
@@ -1101,5 +1101,230 @@ describe("espera máxima pela trava do estoque no Pagar (plano G3, PR 5): pagar 
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+// ---------------------------------------------------------------- pontos do Clube no Pago do caixa (migração 0190, H71)
+
+const TODO_O_DIA = [1, 2, 3, 4, 5, 6, 7].map((dia) => ({ dia, modo: "todo_horario", inicio: null, fim: null }));
+const REGRAS_DO_CLUBE = { ligado: true, descontoPb: 500, todasAsCategorias: true, categorias: [], tetoDescontoCentavos: null, pontosPorReal: 2, pontosValidadeMeses: 12, horarios: TODO_O_DIA };
+/** Uma conta nova que entra no Clube pela loja (dados fictícios). */
+async function membroDoClube(): Promise<number> {
+  const email = `na.entrega.pontos.${randomUUID()}@exemplo.com`;
+  const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email }, enviadorSimulado);
+  const r = await entrarComCodigo(loja, { email, codigo: codigoDeTeste, cadastro: { nome: "Membro Pontos Na Entrega", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  if (!r.entrou) throw new Error("não entrou");
+  const conta = (await contaDaSessao(loja, r.segredo))!.contaId;
+  segredos.set(conta, r.segredo);
+  await entrarNoClube(
+    loja,
+    r.segredo,
+    {
+      cpf: cpfFicticio(),
+      nascimento: "1990-07-21",
+      cep: "36010-010",
+      endereco: { rua: "Rua dos Pontos", numero: "12", complemento: complementoDeTeste(), bairro: "Centro", cidade: "Juiz de Fora", uf: "MG" },
+      aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE },
+    },
+    { ip: "198.51.100.78" },
+  );
+  return conta;
+}
+type Movimento = { tipo: string; pontos: number; loja_pedido_id: number | null; versao_id: number | null; por: number; meses: number | null; lote_id: number | null };
+const movimentosDoPedido = async (lojaPedidoId: number) =>
+  (
+    await sql<Movimento>`
+      SELECT tipo, pontos, loja_pedido_id, versao_id, por, lote_id,
+        CASE WHEN expira_em IS NULL OR expira_em = 'infinity' THEN NULL ELSE (extract(year FROM age(expira_em, em)) * 12 + extract(month FROM age(expira_em, em)))::int END AS meses
+      FROM clube_ponto_movimento WHERE loja_pedido_id = ${lojaPedidoId} OR lote_id IN (SELECT id FROM clube_ponto_movimento WHERE loja_pedido_id = ${lojaPedidoId}) ORDER BY id`.execute(db)
+  ).rows;
+const doPedido = async (pedidoId: number) =>
+  (await sql<{ id: number; total: number; p: number; v: number | null }>`SELECT id, total_centavos AS total, clube_pontos AS p, clube_pontos_versao_id AS v FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!;
+const saldoDe = async (conta: number) => (await sql<{ s: number }>`SELECT clube_pontos_saldo(${conta}) AS s`.execute(db)).rows[0]!.s;
+const vigenteAgora = async () => (await sql<{ id: number }>`SELECT clube_versao_vigente() AS id`.execute(db)).rows[0]!.id;
+
+describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez só (migração 0190, H71 e H37)", () => {
+  beforeAll(async () => {
+    await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+  });
+  afterAll(async () => {
+    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, ligado: false, pontosPorReal: 0 });
+  });
+
+  it("o membro paga na entrega: os pontos do Pagar ficam no pedido; nada entra até o Pago; o Pago do caixa dá o ganho (autor, validade); o toque repetido e outro caixa não dão outro", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const conta = await membroDoClube();
+    const r = await pedirNaEntrega(conta, { forma: "dinheiro" });
+    const o = await doPedido(r.pedidoId);
+    // R$ 25,00 com 5% do Clube = R$ 23,75 + R$ 5,00 de taxa; os pontos: 23 reais inteiros x 2 (sem a taxa).
+    expect(o).toMatchObject({ total: 2875, p: 46, v: await vigenteAgora() });
+    expect(r.rev.pontosDoClube).toBe(46);
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: o.total });
+    // Entregue e com o dinheiro na mão do motoboy: ainda não é Pago, nenhum ponto.
+    expect(await movimentosDoPedido(o.id)).toEqual([]);
+    expect(await saldoDe(conta)).toBe(0);
+    // H37: a regra muda entre o Pagar e o Pago (3 pontos por real): vale a do Pagar.
+    const versaoDoPagar = o.v;
+    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, pontosPorReal: 3 });
+    const chaveDoCaixa = randomUUID();
+    expect(await receber(caixa, x.entregas[0]!, { valorVistoCentavos: o.total }, chaveDoCaixa)).toMatchObject({ fechado: true, repetido: false });
+    expect(await movimentosDoPedido(o.id)).toEqual([{ tipo: "ganho", pontos: 46, loja_pedido_id: o.id, versao_id: versaoDoPagar, por: caixa.usuarioId, meses: 12, lote_id: null }]);
+    expect(await saldoDe(conta)).toBe(46);
+    // O mesmo toque de novo, outro caixa, e um "quitada" a mais gravado direto no banco: um ganho só.
+    expect(await receber(caixa, x.entregas[0]!, { valorVistoCentavos: o.total }, chaveDoCaixa)).toMatchObject({ repetido: true });
+    expect((await erroDe(receber(caixa2, x.entregas[0]!, { valorVistoCentavos: o.total }))).message).toMatch(/já foi (marcado Pago|fechado)/);
+    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${r.pedidoId}, 'quitada', ${o.total}, ${caixa.usuarioId})`.execute(db);
+    expect((await movimentosDoPedido(o.id)).filter((y) => y.tipo === "ganho")).toHaveLength(1);
+    expect(await saldoDe(conta)).toBe(46);
+    expect(await estado(r.pedidoId)).toMatchObject({ fim: "fechado", pagamentos: 1, recebimentos: 1, movimentos: 1, tickets: 1 });
+    // As regras voltam às do começo (2 pontos por real).
+    await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+  });
+
+  it("dois caixas marcando Pago ao mesmo tempo (5 rodadas): um Pago só e um ganho só, sem impasse", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    for (let i = 0; i < 5; i++) {
+      const conta = await membroDoClube();
+      const r = await pedirNaEntrega(conta, { forma: "pix" });
+      const o = await doPedido(r.pedidoId);
+      const x = await naRua(m, [r.pedidoId]);
+      await entregue(m, x.entregas[0]!, { forma: "pix" });
+      const res = await Promise.allSettled([
+        receber(caixa, x.entregas[0]!, { ...PIX, valorVistoCentavos: o.total }),
+        receber(caixa2, x.entregas[0]!, { ...PIX, valorVistoCentavos: o.total }),
+      ]);
+      const erros = res.filter((y) => y.status === "rejected").map((y) => (y as PromiseRejectedResult).reason as { code?: string; message: string });
+      expect(erros.filter((e) => e.code === "40P01" || /Atualize a tela/.test(e.message))).toEqual([]);
+      expect(res.filter((y) => y.status === "fulfilled")).toHaveLength(1);
+      const ganhos = (await movimentosDoPedido(o.id)).filter((y) => y.tipo === "ganho");
+      const quem = res[0]!.status === "fulfilled" ? caixa : caixa2;
+      expect(ganhos).toEqual([expect.objectContaining({ pontos: o.p, por: quem.usuarioId })]);
+      expect(await saldoDe(conta)).toBe(o.p);
+    }
+  });
+
+  it("sem Clube não ganha; com os pontos desligados no Pagar não ganha, mesmo ligando antes do Pago (H42); conta apagada antes do Pago não ganha (H37)", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    // Conta sem Clube: 0 pontos e nada no Pago.
+    const semClube = await contaNova();
+    const r1 = await pedirNaEntrega(semClube, { forma: "dinheiro" });
+    const o1 = await doPedido(r1.pedidoId);
+    expect(o1).toMatchObject({ p: 0, v: null });
+    // Membro com os pontos desligados no Pagar: 0 pontos; os sócios ligam antes do Pago, e nada entra (sem retroativo).
+    const membro = await membroDoClube();
+    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, pontosPorReal: 0 });
+    const r2 = await pedirNaEntrega(membro, { forma: "dinheiro" });
+    const o2 = await doPedido(r2.pedidoId);
+    expect(o2).toMatchObject({ p: 0, v: null });
+    await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    // Membro com pontos, mas a conta é apagada (LGPD, gravado como na exclusão) antes do Pago: o Pago passa e nada entra.
+    const apagada = await membroDoClube();
+    const r3 = await pedirNaEntrega(apagada, { forma: "dinheiro" });
+    const o3 = await doPedido(r3.pedidoId);
+    expect(o3.p).toBeGreaterThan(0);
+    const x = await naRua(m, [r1.pedidoId, r2.pedidoId, r3.pedidoId]);
+    for (const [i, o] of [o1, o2, o3].entries()) await entregue(m, x.entregas[i]!, { forma: "dinheiro", recebidoCentavos: o.total });
+    await sql`INSERT INTO cliente_conta_fim (conta_id) VALUES (${apagada})`.execute(db);
+    for (const [i, o] of [o1, o2, o3].entries()) {
+      await receber(caixa, x.entregas[i]!, { valorVistoCentavos: o.total });
+      expect(await movimentosDoPedido(o.id)).toEqual([]);
+    }
+    expect(await saldoDe(semClube)).toBe(0);
+    expect(await saldoDe(membro)).toBe(0);
+  });
+
+  it("o banco: o ganho do pagar na entrega só com o Pago do caixa de pé e pelo caixa que marcou (o forjado é recusado; a gestão não grava o extrato)", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const conta = await membroDoClube();
+    const r = await pedirNaEntrega(conta, { forma: "dinheiro" });
+    const o = await doPedido(r.pedidoId);
+    const forjar = (por: number) =>
+      sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, versao_id, expira_em, por)
+        VALUES (${conta}, 'ganho', ${o.p}, ${o.id}, ${o.v}, 'infinity', ${por})`.execute(db);
+    // Antes do Pago (o pedido foi para a cozinha, mas ninguém recebeu): recusado.
+    expect((await erroDoBanco(forjar(caixa.usuarioId))).message).toMatch(/Ganho de pontos do Clube que não confere com o pedido pago/);
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: o.total });
+    expect((await erroDoBanco(forjar(caixa.usuarioId))).message).toMatch(/não confere com o pedido pago/);
+    // Um ganho que não é o do pedido (o Pago ainda não existe; e com outro número de pontos).
+    expect(
+      (
+        await erroDoBanco(
+          sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, versao_id, expira_em, por)
+            VALUES (${conta}, 'ganho', ${o.p + 10}, ${o.id}, ${o.v}, 'infinity', ${caixa.usuarioId})`.execute(db),
+        )
+      ).message,
+    ).toMatch(/não confere com o pedido pago/);
+    // A gestão (erp_app) não grava no extrato.
+    const app = await bancoDoPapel(db, "erp_app");
+    try {
+      expect((await erroDoBanco(sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, versao_id, expira_em, por) VALUES (${conta}, 'ganho', ${o.p}, ${o.id}, ${o.v}, 'infinity', ${caixa.usuarioId})`.execute(app))).message).toMatch(/permission denied|permissão negada/);
+    } finally {
+      await app.destroy();
+    }
+    // O Pago do caixa: o ganho entra (pelo gatilho); outro ganho, mesmo por quem marcou, não entra (um por pedido).
+    await receber(caixa, x.entregas[0]!, { valorVistoCentavos: o.total });
+    expect((await movimentosDoPedido(o.id)).filter((y) => y.tipo === "ganho")).toHaveLength(1);
+    expect((await erroDoBanco(forjar(caixa.usuarioId))).message).toMatch(/clube_ponto_um_ganho|duplicate key|duplicada/);
+    // Com o Pago do caixa de pé e ainda sem o ganho (o gatilho do ganho desligado só neste trecho): o ganho com outro autor
+    // que não o caixa que marcou Pago é recusado; o do caixa que marcou entra.
+    const r2 = await pedirNaEntrega(await membroDoClube(), { forma: "dinheiro" });
+    const o2 = await doPedido(r2.pedidoId);
+    const conta2 = (await sql<{ c: number }>`SELECT conta_id AS c FROM loja_pedido WHERE id = ${o2.id}`.execute(db)).rows[0]!.c;
+    const x2 = await naRua(m, [r2.pedidoId]);
+    await entregue(m, x2.entregas[0]!, { forma: "dinheiro", recebidoCentavos: o2.total });
+    await sql`ALTER TABLE pedido_conta_evento DISABLE TRIGGER pedido_conta_evento_pontos_na_entrega`.execute(db);
+    try {
+      await receber(caixa, x2.entregas[0]!, { valorVistoCentavos: o2.total });
+    } finally {
+      await sql`ALTER TABLE pedido_conta_evento ENABLE TRIGGER pedido_conta_evento_pontos_na_entrega`.execute(db);
+    }
+    expect(await movimentosDoPedido(o2.id)).toEqual([]);
+    const forjar2 = (por: number) =>
+      sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, versao_id, expira_em, por)
+        VALUES (${conta2}, 'ganho', ${o2.p}, ${o2.id}, ${o2.v}, 'infinity', ${por})`.execute(db);
+    expect((await erroDoBanco(forjar2(gerente.usuarioId))).message).toMatch(/não confere com o pedido pago/);
+    await forjar2(caixa.usuarioId);
+    expect((await movimentosDoPedido(o2.id)).map((y) => [y.tipo, y.pontos, y.por])).toEqual([["ganho", o2.p, caixa.usuarioId]]);
+  });
+
+  it("o cancelamento: antes do Pago, cancelado sem pontos; depois do Pago (entregue), não cancela e os pontos ficam (como no pedido online entregue); o estorno do cancelamento gravado tira os pontos, pelo caminho de sempre", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    // Antes do Saí: a gerência cancela; nenhum ponto entrou nem entra.
+    const c1 = await membroDoClube();
+    const r1 = await pedirNaEntrega(c1, { forma: "dinheiro" });
+    const o1 = await doPedido(r1.pedidoId);
+    expect(o1.p).toBeGreaterThan(0);
+    await cancelarTudo(r1.pedidoId, false);
+    expect(await estado(r1.pedidoId)).toMatchObject({ fim: "cancelado", pagamentos: 0 });
+    expect(await movimentosDoPedido(o1.id)).toEqual([]);
+    expect(await saldoDe(c1)).toBe(0);
+    // Depois do Pago: o pedido entregue e fechado não cancela por aqui (o estorno é à mão, com o financeiro) e os pontos ficam.
+    const c2 = await membroDoClube();
+    const r2 = await pedirNaEntrega(c2, { forma: "dinheiro" });
+    const o2 = await doPedido(r2.pedidoId);
+    const x2 = await naRua(m, [r2.pedidoId]);
+    await entregue(m, x2.entregas[0]!, { forma: "dinheiro", recebidoCentavos: o2.total });
+    await receber(caixa, x2.entregas[0]!, { valorVistoCentavos: o2.total });
+    expect(await saldoDe(c2)).toBe(o2.p);
+    expect((await erroDe(cancelarTudo(r2.pedidoId))).message).toMatch(/já entregou|encerrado/);
+    expect(await saldoDe(c2)).toBe(o2.p);
+    // O caminho do estorno dos pontos é o de todo pedido online (o cancelamento gravado): gravado direto no banco, tira o que o
+    // pedido deu, com quem cancelou como autor; o extrato só ganha linhas (RC-17).
+    await sql`INSERT INTO loja_pedido_cancelamento (loja_pedido_id, chave, motivo, material_serve, producao, por)
+      VALUES (${o2.id}, ${`cancela-${randomUUID()}`}, 'Estorno feito à mão com o financeiro', false, 'depois', ${gerente.usuarioId})`.execute(db);
+    const mv = await movimentosDoPedido(o2.id);
+    expect(mv.map((y) => [y.tipo, y.pontos, y.por])).toEqual([
+      ["ganho", o2.p, caixa.usuarioId],
+      ["estorno", -o2.p, gerente.usuarioId],
+    ]);
+    expect(await saldoDe(c2)).toBe(0);
+    expect((await erroDoBanco(sql`DELETE FROM clube_ponto_movimento WHERE loja_pedido_id = ${o2.id}`.execute(db))).message).toMatch(/RC-17/);
   });
 });
