@@ -7,6 +7,12 @@
  * Roda em dois lugares: no fim de cada rodada da suíte (scripts/testes-preparar.ts, sobre tudo o que os testes gravaram na
  * auditoria naquela parte) e no próprio teste (auditoria-sem-financeiro.teste.ts). Registro novo com dinheiro fora da lista:
  * ou a regra da auditoria esconde (consultas.ts), ou o par entra aqui com a decisão que deixa o gerente ver.
+ *
+ * Dinheiro que não tem cara de dinheiro (um número em `{antes, depois}`, como o valor de referência do ponto): os alvos de
+ * `ALVOS_SEMPRE_OCULTOS` têm de chegar ao gerente só com a operação e o aviso, seja qual for o nome dos campos.
+ *
+ * Limite conhecido: a guarda lê só o banco de teste principal da rodada. Os arquivos que trabalham num banco só deles
+ * (`comBancoSoDoTeste`, `abrirBancoSoDoTeste`: cerca de 36 hoje) não são lidos; o que eles gravam na auditoria fica de fora.
  */
 import { sql, type Banco } from "@erp/banco";
 import { consultarAuditoria, type Ator } from "../src/index";
@@ -25,6 +31,9 @@ export const PARES_APROVADOS: readonly ParAprovado[] = [
   { acao: "caixa.operar", alvo: "caixa_autorizacao", porque: "pedido de autorização pelo celular (sangria, suprimento, desconto): 0039 e 0041, cego até a recontagem (0069)" },
   { acao: "caixa.autorizar", alvo: "caixa_autorizacao", porque: "resposta do gerente à autorização (sangria, suprimento, desconto, estorno do pedido comum): 0039, 0041; cego até a recontagem (0069)" },
   { acao: "caixa.autorizar", alvo: "caixa_sessao", porque: "senha de quem autoriza (certa ou errada) com o valor da sangria ou do suprimento: 0039, 0041; cego até a recontagem (0069)" },
+  // Hipótese do coordenador (29/12/2026, revisão do PR 728, L2): o histórico do limite do aviso da conta do funcionário
+  // (`{antes, depois}` em centavos) fica visível ao gerente, que já lê o limite atual em Configurações (caixa.configurar, 0044 H7).
+  { acao: "caixa.configurar", alvo: "funcionario_conta_aviso", porque: "histórico do limite do aviso da conta do funcionário: o gerente já vê o limite atual (0044 H7; hipótese do coordenador, 0011 seção 7)" },
   { acao: "caixa.configurar", alvo: "caixa_config", porque: "tolerância da diferença e limite da gaveta: o gerente configura o caixa (0039, 0041 item 5)" },
   { acao: "caixa.autorizar", alvo: "pedido", porque: "recusa da autorização pelo celular com a operação pedida (desconto do pedido comum): 0039" },
   { acao: "caixa.conferir", alvo: "caixa_sessao", porque: "conferência do fechamento e contagem surpresa (esperado, contado): 0041 item 4, 0069" },
@@ -57,6 +66,20 @@ export function dinheiroSempreProibido(detalhes: unknown): boolean {
   const texto = JSON.stringify(detalhes ?? null);
   return /"forma":"(conta_funcionario|fatura_empresa)"/.test(texto) || /(Conta do funcionário|Fatura da empresa) R\$/.test(texto);
 }
+
+/**
+ * Alvos cujo registro permitido chega ao gerente SEMPRE só com a operação e o aviso (`{ operacao, oculto }`), seja qual for o
+ * nome dos campos: o valor de referência do ponto do Clube (`{antes, depois}`, 0072 H14), a regra de pagamento do motoboy
+ * (0073), a conta do funcionário (0044), o convênio e a fatura da empresa (0047). E todo alvo do financeiro completo (`fin_`).
+ * Não entram: `entrega_prestacao` (o fechamento da prestação só com quantidades é da operação, 0073) e
+ * `funcionario_conta_aviso` (o histórico do limite do aviso; ver o par aprovado acima).
+ */
+export const ALVOS_SEMPRE_OCULTOS: readonly string[] = ["clube_ponto_referencia", "entrega_regra", "funcionario_conta", "convenio", "convenio_fatura"];
+const sempreOculto = (alvo: string | null) => !!alvo && (ALVOS_SEMPRE_OCULTOS.includes(alvo) || alvo.startsWith("fin_"));
+const soOAviso = (detalhes: unknown) => {
+  const chaves = Object.keys(detalhes && typeof detalhes === "object" ? detalhes : {});
+  return chaves.every((k) => k === "operacao" || k === "oculto") && chaves.includes("oculto");
+};
 
 const ehChaveDeDinheiro = (chave: string) => /centavos/i.test(chave) || /^valor/i.test(chave);
 
@@ -98,6 +121,10 @@ export async function vazamentosDaAuditoria(db: Banco, gerente: Ator, opcoes: { 
     const pagina = await consultarAuditoria(db, gerente, { limite: 200, ...(antesDe ? { antesDe } : {}) });
     for (const l of pagina) {
       if (opcoes.desde !== undefined && Number(l.id) < opcoes.desde) return achados;
+      if (l.resultado === "permitido" && sempreOculto(l.alvoTipo) && !soOAviso(l.detalhes)) {
+        achados.push({ acao: l.acao, alvo: l.alvoTipo, resultado: l.resultado, id: String(l.id), campos: Object.keys((l.detalhes ?? {}) as object).map((k) => `${k} (alvo sempre oculto)`) });
+        continue;
+      }
       const campos = dinheiroNoRegistro(l.detalhes);
       if (campos.length && (dinheiroSempreProibido(l.detalhes) || !aprovado(lista, l.acao, l.alvoTipo))) achados.push({ acao: l.acao, alvo: l.alvoTipo, resultado: l.resultado, id: String(l.id), campos });
     }

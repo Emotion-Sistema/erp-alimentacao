@@ -33,6 +33,8 @@ export default async function preparar() {
  * gerente (sem `financeiro.ver`); dinheiro num par ação e alvo fora da lista aprovada (packages/dominio/testes/
  * guarda-auditoria.ts) faz a rodada falhar, com a lista do que vazou. Falha no fim não aparece como teste vermelho: por
  * isso a mensagem começa com "GUARDA DA AUDITORIA" e a saída do vitest vira 1.
+ * Limite: lê só este banco (o principal da rodada). Os arquivos com banco só deles (comBancoSoDoTeste, abrirBancoSoDoTeste:
+ * cerca de 36 hoje) não são lidos.
  */
 async function guardaDaAuditoria(url: string) {
   const db = criarBanco(url, 2);

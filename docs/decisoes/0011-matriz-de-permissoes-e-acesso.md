@@ -728,7 +728,14 @@ quando, o resultado), mas sem os detalhes quando eles são dinheiro da empresa. 
   mínimos e limites da loja online; regras e presentes do Clube; o recebimento e a falta do motoboy; a devolução do
   pedido online, com a parte da fatura como incoerência conhecida da 0047). A conta do funcionário e a fatura da
   empresa (pela forma ou pelo resumo) contam como vazamento mesmo num par aprovado. Par novo com dinheiro só entra na
-  lista com a decisão que deixa o gerente ver; senão, a Auditoria esconde.
+  lista com a decisão que deixa o gerente ver; senão, a Auditoria esconde. Alvos que chegam ao gerente **sempre** só com a
+  operação e o aviso, seja qual for o nome dos campos (o valor em `{antes, depois}` não tem cara de dinheiro):
+  `clube_ponto_referencia`, `entrega_regra`, `funcionario_conta`, `convenio`, `convenio_fatura` e todo `fin_*`.
+  Limite: a guarda lê só o banco de teste principal de cada rodada; os arquivos com banco só deles (cerca de 36) ficam de fora.
+- **Hipótese do coordenador (29/12/2026, revisão do PR 728):** o histórico do limite do aviso da conta do funcionário
+  (gravado como `caixa.configurar`, alvo `funcionario_conta_aviso`, com `{antes, depois}` em centavos) continua visível
+  ao gerente: ele já lê o limite atual em Configurações (0044 H7), então o histórico não é vazamento novo. O par fica
+  aprovado na guarda. Espera o "ok" do responsável.
 
 ## Respostas do responsável (14/11/2026)
 1. **Atendente altera pedido** (não cancela). Toda alteração feita por atendente **avisa os

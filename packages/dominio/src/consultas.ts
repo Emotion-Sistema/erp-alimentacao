@@ -247,8 +247,15 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
     if (!veConvenio && ehDoConvenio(l))
       return { ...l, detalhes: { operacao: ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null, oculto: "Convênio de empresa: só o financeiro e os sócios veem os detalhes." } };
     // Depois da conta do funcionário e do convênio (que têm a frase própria e as regras de quem vê de cada um).
+    // Quem tem o financeiro e não a ação (o administrador e a regra do motoboy, 0011): a ação é só dos sócios e do programador.
     if (ehDeAcaoFinanceira(l) && !veAcaoFinanceira(l.acao))
-      return { ...l, detalhes: { operacao: operacao(l), oculto: "Financeiro: só os sócios e o financeiro veem os detalhes." } };
+      return {
+        ...l,
+        detalhes: {
+          operacao: operacao(l),
+          oculto: veFinanceiro ? "Financeiro: só os sócios e o programador veem os detalhes." : "Financeiro: só os sócios e o financeiro veem os detalhes.",
+        },
+      };
     if (!veClube && ehDoDinheiroDoClube(l)) return { ...l, detalhes: { operacao: operacao(l), oculto: "Valor do ponto do Clube: só os sócios veem." } };
     if (!veFaturamento && l.acao === "sorveteria.lancar" && l.resultado === "permitido" && l.detalhes && typeof l.detalhes === "object" && "motivo" in l.detalhes) {
       const resto = { ...(l.detalhes as Record<string, unknown>) };

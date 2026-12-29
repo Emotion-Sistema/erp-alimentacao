@@ -27,6 +27,7 @@ import {
   enviarRodada,
   lancarItem,
   listarAutorizacoes,
+  painelDeHoje,
   pedirAutorizacao,
   receberPagamento,
   responderAutorizacao,
@@ -120,6 +121,9 @@ describe("ações do dinheiro da empresa (ACOES_FINANCEIRAS)", () => {
       const vistos = await auditoria(quem, daRegra);
       expect(vistos.length).toBe(doSocio.length);
       expect(ocultos(vistos), quem.cargoAtivo!).toBe(true);
+      // O administrador tem o financeiro, mas a regra do motoboy é só dos sócios e do programador (0011): a frase diz isso.
+      const frase = quem === administrador ? "Financeiro: só os sócios e o programador veem os detalhes." : "Financeiro: só os sócios e o financeiro veem os detalhes.";
+      for (const l of vistos) expect((l.detalhes as { oculto: string }).oculto, quem.cargoAtivo!).toBe(frase);
       expect(JSON.stringify(vistos)).not.toMatch(/R\$|7,31|731/);
       // Quem, o quê e quando continuam.
       expect(vistos[0]).toMatchObject({ usuarioId: socio.usuarioId, acao: "motoboys.regra_pagamento", resultado: "permitido" });
@@ -180,6 +184,11 @@ describe("estorno na conta do funcionário e na fatura da empresa (pedido de aut
     }
     expect((await caixaDeAvisos(db, socio)).some((a) => a.tipo === "caixa.autorizacao" && /R\$\s?19,87/.test(a.texto))).toBe(true);
     expect(JSON.stringify(await centralDeAlertas(db, socio, {}))).toMatch(/R\$\s?19,87/);
+    // A tela Hoje (a linha da autorização esperando): o gerente sem o valor; o sócio com.
+    const hojeDoGerente = JSON.stringify(await painelDeHoje(db, gerente));
+    expect(hojeDoGerente).toContain(`Autorização: ${semValor}`);
+    expect(hojeDoGerente).not.toMatch(/19,87/);
+    expect(JSON.stringify(await painelDeHoje(db, socio))).toMatch(/Autorização: Estorno de Conta do funcionário R\$\s?19,87/);
     // O gerente aprova como antes (sem ver o valor).
     const respondido = await responderAutorizacao(db, gerente, { id: p.id, aprovado: true });
     expect(respondido).toMatchObject({ situacao: "aprovada", resumo: semValor });
@@ -228,6 +237,10 @@ describe("estorno na conta do funcionário e na fatura da empresa (pedido de aut
       expect((await caixaDeAvisos(db, quem)).filter((a) => a.tipo === "caixa.autorizacao" && a.texto.includes(`comanda ${pedidoId}`)).every((a) => a.texto.includes(semValor))).toBe(true);
     }
     expect((await listarAutorizacoes(db, socio)).find((x) => x.id === p.id)!.resumo).toMatch(/^Estorno de Fatura da empresa R\$\s?18,00/);
+    const hojeDoGerente = JSON.stringify(await painelDeHoje(db, gerente));
+    expect(hojeDoGerente).toContain(`Autorização: ${semValor}`);
+    expect(hojeDoGerente).not.toMatch(/18,00/);
+    expect(JSON.stringify(await painelDeHoje(db, socio))).toMatch(/Autorização: Estorno de Fatura da empresa R\$\s?18,00/);
     await responderAutorizacao(db, supervisor, { id: p.id, aprovado: false });
     const doPedido = (l: Linha) => l.alvoTipo === "caixa_autorizacao" && l.alvoId === String(p.id);
     const doGerente = await auditoria(gerente, doPedido);
@@ -247,12 +260,23 @@ describe("estorno na conta do funcionário e na fatura da empresa (pedido de aut
     // O alerta antigo, sem o texto pronto: o valor sai pelo próprio texto.
     const pedidoAntigo = 1_999_999_000 + Math.floor(Math.random() * 999);
     const texto = `Caixa antigo (T1) pede autorização: Estorno de Conta do funcionário R$ 1.234,56 da comanda ${pedidoAntigo}. Abra Atendimento, Autorizações.`;
-    await criarAlerta(db, { unidadeId: gerente.unidadeId!, paraCargos: ["supervisor", "gerente_geral", "gerente"], tipo: "caixa.autorizacao", texto, dados: { pedidoId: pedidoAntigo } });
+    // A central mostra o alerta enquanto o pedido de autorização espera: um pedido de verdade (de um Pix), com o texto antigo.
+    const { pedidoId: comanda } = await pedidoEnviado(1000);
+    const pix = await receberPagamento(db, caixa, { pedidoId: comanda, forma: "pix", valorCentavos: 1000, chave: ch() });
+    const esperando = await pedirAutorizacao(db, caixa, { contexto: { operacao: "estorno", pagamentoId: pix.pagamentos[0]!.id }, chave: ch() });
+    await criarAlerta(db, { unidadeId: gerente.unidadeId!, paraCargos: ["supervisor", "gerente_geral", "gerente"], tipo: "caixa.autorizacao", texto, dados: { pedidoId: esperando.id } });
     const doAlerta = (await caixaDeAvisos(db, gerente)).filter((a) => a.texto.includes(`comanda ${pedidoAntigo}`));
     expect(doAlerta.map((a) => a.texto)).toEqual([
       `Caixa antigo (T1) pede autorização: Estorno de conta do funcionário da comanda ${pedidoAntigo} (valor só para o financeiro). Abra Atendimento, Autorizações.`,
     ]);
     expect((await caixaDeAvisos(db, socio)).some((a) => a.texto === texto)).toBe(true);
+    // Na central de alertas também.
+    const naCentral = (c: Awaited<ReturnType<typeof centralDeAlertas>>) => JSON.stringify(c).includes(`comanda ${pedidoAntigo}`);
+    const centralDoGerente = await centralDeAlertas(db, gerente, {});
+    expect(naCentral(centralDoGerente)).toBe(true);
+    expect(JSON.stringify(centralDoGerente)).toContain(`Estorno de conta do funcionário da comanda ${pedidoAntigo} (valor só para o financeiro)`);
+    expect(JSON.stringify(centralDoGerente)).not.toMatch(/1\.234,56/);
+    expect(JSON.stringify(await centralDeAlertas(db, socio, {}))).toMatch(/R\$\s?1\.234,56/);
   });
 });
 
@@ -285,6 +309,13 @@ describe("guarda: dinheiro que o gerente vê na auditoria", () => {
     expect(dinheiroSempreProibido({ resumo: "Estorno de Conta do funcionário R$ 19,87 da comanda 2" })).toBe(true);
     expect(dinheiroSempreProibido({ forma: "fatura_empresa", valorCentavos: 100 })).toBe(true);
     expect(dinheiroSempreProibido({ resumo: "Estorno de Pix R$ 35,00 da comanda 2", forma: "pix" })).toBe(false);
+  });
+
+  it("alvo sempre oculto: com o valor em {antes, depois} o gerente não lê nada além da operação e do aviso", async () => {
+    // Um registro do valor de referência sem esconder (como se a regra do Clube faltasse), lido como o sócio (que vê tudo).
+    const vazou = await vazamentosDaAuditoria(db, socio, { desde: desdeId });
+    expect(vazou.some((v) => v.alvo === "clube_ponto_referencia" && v.campos.some((c) => c.includes("alvo sempre oculto")))).toBe(true);
+    expect(vazou.some((v) => v.alvo === "entrega_regra")).toBe(true);
   });
 
   it("cada par aprovado tem o motivo e não se repete", () => {
