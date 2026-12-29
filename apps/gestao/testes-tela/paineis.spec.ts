@@ -108,12 +108,35 @@ test("gerente: a gaveta é a do número na tela, mesmo com venda nova; recusa de
     await rota.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ erro: "desatualizado", mensagem: "O painel ficou desatualizado. Atualize a tela." }) });
   });
   await page.locator('[data-numero="vendas"] button').click();
-  await expect(page.getByTestId("origem-atualizado")).toHaveText("O painel foi atualizado: entraram vendas desde que você abriu.");
+  await expect(page.getByTestId("origem-atualizado")).toHaveText("O painel foi atualizado.");
   // O painel novo (com a venda nova) chega pelo refresh: espera o número mudar.
   await expect(page.getByTestId("numero-vendas")).not.toHaveText(vendas);
   const depois = (await page.getByTestId("numero-vendas").textContent())!.trim();
   await expect(page.getByTestId("origem").getByTestId("origem-soma")).toContainText(depois);
   await page.unroute("**/api/paineis/origem?*");
+});
+
+test("a gaveta atualiza o painel no máximo 2 vezes por abertura; depois para e pede para fechar e abrir", async ({ page }) => {
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  // O servidor recusa todo instante (forçado): cada atualização traz um instante novo e seria recusada de novo, sem fim.
+  let leituras = 0;
+  await page.route("**/api/paineis/origem?*", async (rota) => {
+    leituras += 1;
+    await rota.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ erro: "desatualizado", mensagem: "O painel ficou desatualizado." }) });
+  });
+  await page.locator('[data-numero="vendas"] button').click();
+  await expect(page.getByTestId("origem-parou")).toHaveText("Os números mudaram enquanto você olhava. Feche e abra de novo.");
+  await page.waitForTimeout(3000);
+  // A primeira leitura e uma depois de cada uma das 2 atualizações: 3, e para.
+  expect(leituras).toBe(3);
+  await expect(page.getByTestId("origem-carregando")).toHaveCount(0);
+  await page.unroute("**/api/paineis/origem?*");
+  // Fechar e abrir de novo: lê outra vez (com o painel de agora).
+  await page.keyboard.press("Escape");
+  await page.locator('[data-numero="vendas"] button').click();
+  await expect(page.getByTestId("origem").getByTestId("origem-soma")).toBeVisible();
+  await expect(page.getByTestId("origem-parou")).toHaveCount(0);
 });
 
 test("celular (390 px): a lista da gaveta em cartões, sem estourar a largura", async ({ page }) => {

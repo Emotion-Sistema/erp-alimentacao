@@ -336,12 +336,15 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
           : sql`true`;
     const linhasVendidas = sql`SELECT x.* FROM (${itensVendidos(quem.unidadeId, sql`${de}::timestamptz`, sql`${ate}::timestamptz`, { cancelamentosAte: sql`${instante}::timestamptz` })}) x
       WHERE ${filtroDasLinhas(filtro, vista)} AND ${doAlvo}`;
-    // O que o cargo não vê não é somado (zero no lugar).
+    // O que o cargo não vê não é somado nem contado (zero no lugar): o valor sem o dinheiro; a contagem de pedidos e as unidades
+    // sem os pedidos (o financeiro: a lista dele é por dia, e as páginas contam os dias).
     const valor = vista.dinheiro ? sql`coalesce(sum(v.valor), 0)::text` : sql`'0'`;
+    const contagem = vista.pedidos ? sql`count(DISTINCT v.pedido_id)::int` : sql`0`;
+    const unidades = vista.pedidos ? sql`coalesce(sum(v.quantidade), 0)::int` : sql`0`;
 
     const s = (
       await sql<{ centavos: string; pedidos: number; quantidade: number; dias: number; ate_as: string }>`
-        SELECT ${valor} AS centavos, count(DISTINCT v.pedido_id)::int AS pedidos, coalesce(sum(v.quantidade), 0)::int AS quantidade,
+        SELECT ${valor} AS centavos, ${contagem} AS pedidos, ${unidades} AS quantidade,
           count(DISTINCT (v.enviada_em AT TIME ZONE ${i.fuso})::date)::int AS dias,
           to_char(${ate}::timestamptz AT TIME ZONE ${i.fuso}, 'HH24:MI') AS ate_as
         FROM (${linhasVendidas}) v`.execute(trx)

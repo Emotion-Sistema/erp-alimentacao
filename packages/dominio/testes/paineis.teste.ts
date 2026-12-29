@@ -474,6 +474,24 @@ describe("o instante do painel: com a loja vendendo, a lista continua sendo a do
     await conferirTodosOsNumeros(na(gerente, u), p2, T2);
   });
 
+  it("Personalizado que termina hoje vai só até o instante do painel (venda depois dele fica de fora)", async () => {
+    const v = await loja();
+    await venda(v, "2026-11-13T15:00:00Z", [{ produto: cafe, centavos: 900 }]); // ontem
+    await venda(v, "2026-11-14T15:00:00Z", [{ produto: pao, centavos: 550 }]); // hoje, 12h
+    const f = { periodo: "personalizado", de: "2026-11-13", ate: "2026-11-14" } as const;
+    const p1 = await paineisDeVendas(db, na(dono, v), f, { agora: T1 });
+    expect(p1.vendasCentavos!.atual).toBe(900 + 550);
+    // Venda às 13h02, entre o painel (13h) e a gaveta (13h05): não entra na lista do painel das 13h.
+    await venda(v, "2026-11-14T16:02:00Z", [{ produto: lanche, centavos: 2990 }]);
+    const o = await origemDoNumero(db, na(dono, v), { ...f, alvo: "vendas", instante: p1.agora }, { agora: T2 });
+    expect([o.soma.centavos, o.ateAs]).toEqual([900 + 550, "13:00"]);
+    await conferirTodosOsNumeros(na(dono, v), p1, T2);
+    // O painel de 13h05 já tem a venda nova, e a lista dele também.
+    const p2 = await paineisDeVendas(db, na(dono, v), f, { agora: T2 });
+    expect(p2.vendasCentavos!.atual).toBe(900 + 550 + 2990);
+    await conferirTodosOsNumeros(na(dono, v), p2, T2);
+  });
+
   it("a comparação de Hoje vai até a mesma hora da semana passada; o \"por hora\" dela, até o fim do dia", async () => {
     const p = await paineisDeVendas(db, na(gerente, u), {}, { agora: T1 });
     const comparacao = await origemDoNumero(db, na(gerente, u), { alvo: "vendas", serie: "anterior", instante: p.agora }, { agora: T1 });

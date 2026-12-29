@@ -8,8 +8,9 @@
  * dinheiro (o financeiro), a soma por dia.
  *
  * A tela não afirma que a soma bate sem conferir: compara a soma que chegou com o número do painel. Se o servidor recusar o
- * instante (outro dia: "desatualizado") ou a soma diferir, atualiza o painel (`router.refresh`), avisa e lê a lista de novo
- * com o instante novo (uma vez por instante, para não repetir sem fim).
+ * instante (outro dia: "desatualizado") ou a soma diferir, atualiza o painel (`router.refresh`), avisa, volta à página 1 e lê
+ * a lista de novo com o instante novo. No máximo `ATUALIZACOES_POR_ABERTURA` vezes por abertura da gaveta (cada atualização
+ * traz um instante novo; com a loja vendendo sem parar, isso não pode virar um laço): depois para e pede para fechar e abrir.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -28,7 +29,10 @@ export type NumeroAberto = { alvo: AlvoDaOrigem; titulo: string; hora?: number; 
 /** O número do painel que a lista tem de somar, em cada período, e em que medida. Nulo: o painel não tem esse número. */
 export type NumeroEsperado = { medida: "centavos" | "pedidos" | "quantidade" | "ticket"; atual: number | null; anterior: number | null };
 
-export const AVISO_DO_PAINEL_ATUALIZADO = "O painel foi atualizado: entraram vendas desde que você abriu.";
+export const AVISO_DO_PAINEL_ATUALIZADO = "O painel foi atualizado.";
+export const AVISO_DOS_NUMEROS_MUDARAM = "Os números mudaram enquanto você olhava. Feche e abra de novo.";
+/** Quantas vezes a gaveta atualiza o painel numa abertura, no máximo. */
+export const ATUALIZACOES_POR_ABERTURA = 2;
 
 const numero = (n: number) => n.toLocaleString("pt-BR");
 
@@ -75,20 +79,27 @@ export function GavetaDaOrigem({
   const [serie, setSerie] = useState<SerieDaOrigem>("atual");
   const [pagina, setPagina] = useState(1);
   const [avisoAtualizado, setAvisoAtualizado] = useState(false);
+  const [parado, setParado] = useState(false);
   const atualizadoPara = useRef<string | null>(null);
+  const atualizacoes = useRef(0);
   const endereco = enderecoDaOrigem(filtro, { alvo: aberto.alvo, serie, hora: aberto.hora, produtoId: aberto.produtoId, pagina, instante });
   const [estado, setEstado] = useState<Estado>({ erro: "", o: null, chave: "" });
 
-  // Atualiza o painel uma vez por instante: o painel novo traz outro instante, e a lista é lida de novo com ele.
+  // Atualiza o painel uma vez por instante (o painel novo traz outro instante, e a lista é lida de novo com ele, da página 1),
+  // no máximo ATUALIZACOES_POR_ABERTURA vezes; depois para.
   const atualizar = useRef(() => undefined as void);
   atualizar.current = () => {
-    setAvisoAtualizado(true);
     if (atualizadoPara.current === instante) return;
+    if (atualizacoes.current >= ATUALIZACOES_POR_ABERTURA) return setParado(true);
+    atualizacoes.current += 1;
     atualizadoPara.current = instante;
+    setAvisoAtualizado(true);
+    setPagina(1);
     router.refresh();
   };
 
   useEffect(() => {
+    if (parado) return;
     let vale = true;
     void chamar<ListaDeOrigem>(endereco).then((r) => {
       if (!vale) return;
@@ -99,7 +110,7 @@ export function GavetaDaOrigem({
       // Troca de período ou de página: a resposta que chegar atrasada é descartada.
       vale = false;
     };
-  }, [endereco]);
+  }, [endereco, parado]);
 
   // Só vale a resposta do endereço de agora: enquanto a nova não chega, "carregando" (nunca a lista velha).
   const atual = estado.chave === endereco ? estado : null;
@@ -136,13 +147,19 @@ export function GavetaDaOrigem({
             { id: "anterior", texto: `Comparação (${comparacao})`, aoEscolher: () => trocarSerie("anterior") },
           ]}
         />
-        {avisoAtualizado && (
-          <Aviso tipo="info" data-testid="origem-atualizado">
-            {AVISO_DO_PAINEL_ATUALIZADO}
+        {parado ? (
+          <Aviso tipo="atencao" data-testid="origem-parou">
+            {AVISO_DOS_NUMEROS_MUDARAM}
           </Aviso>
+        ) : (
+          avisoAtualizado && (
+            <Aviso tipo="info" data-testid="origem-atualizado">
+              {AVISO_DO_PAINEL_ATUALIZADO}
+            </Aviso>
+          )
         )}
         {atual?.erro && <Aviso tipo="perigo">{atual.erro}</Aviso>}
-        {!o && !atual?.erro && (
+        {!o && !atual?.erro && !parado && (
           <p className="hor-vazio" data-testid="origem-carregando">
             Carregando a lista…
           </p>
@@ -160,7 +177,9 @@ export function GavetaDaOrigem({
             </div>
             <p data-testid="origem-confere">
               {!bate
-                ? "A soma desta lista é diferente do número do painel: o painel está sendo atualizado."
+                ? parado
+                  ? "A soma desta lista é diferente do número do painel."
+                  : "A soma desta lista é diferente do número do painel: o painel está sendo atualizado."
                 : o.forma === "pedidos"
                   ? "A lista inteira soma o número do painel. Toque num pedido para ver a linha do tempo dele."
                   : "A soma por dia (seu cargo vê o valor sem a lista dos pedidos). A lista inteira soma o número do painel."}

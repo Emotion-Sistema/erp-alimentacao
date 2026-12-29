@@ -78,8 +78,10 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   `faturamento.ver` do Mês e do Personalizado. Sem `instante`, vale o de agora.
 - **A tela confere antes de afirmar:** compara a soma que chegou com o número do painel. Se a origem recusar o instante ou a
   soma diferir (ex.: uma gravação que terminou depois do cálculo com horário de antes), a gaveta atualiza o painel
-  (`router.refresh`), avisa "O painel foi atualizado: entraram vendas desde que você abriu." e lê a lista de novo com o
-  instante novo (uma vez por instante). Só diz "a lista inteira soma o número do painel" quando bate.
+  (`router.refresh`), avisa "O painel foi atualizado." (aviso neutro: vale também para a virada da meia-noite e para um
+  cancelamento), volta à página 1 e lê a lista de novo com o instante novo. **No máximo 2 atualizações por abertura da
+  gaveta** (cada atualização traz um instante novo; com a loja vendendo sem parar isso viraria um laço): depois para e mostra
+  "Os números mudaram enquanto você olhava. Feche e abra de novo." Só diz "a lista inteira soma o número do painel" quando bate.
 - A gaveta mostra até que hora a lista vai ("29/12/2026, até 13:05"; a comparação de Hoje vai até a mesma hora da semana
   passada; o "por hora" da comparação, até o fim do dia). Em Hoje, a hora que ainda não chegou fica "ainda não chegou"
   (nula), como no Relatório de vendas. Ao trocar de período ou de página, a lista velha some e aparece "Carregando"; a

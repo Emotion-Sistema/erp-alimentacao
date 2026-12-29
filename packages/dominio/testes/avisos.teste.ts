@@ -174,6 +174,30 @@ describe("situação de cada aviso: novo, visto, resolvido", () => {
     expect(x.situacao).toBe("resolvido");
   });
 
+  it("visto e \"Li e entendi\" ao mesmo tempo: o resolvido nunca fica antes do visto (CI do PR 702)", async () => {
+    const a = await pessoa("supervisor");
+    const id = await criarAviso(db, { unidadeId, paraCargos: ["supervisor"], tipo: "teste", texto: `Ao mesmo tempo ${marca()}` });
+    await caixaDeAvisos(db, a);
+    let resolvendo: Promise<void> | null = null;
+    await db.transaction().execute(async (trava) => {
+      await sql`SELECT 1 FROM aviso_destino WHERE usuario_id = ${a.usuarioId} AND aviso_id = ${id} FOR UPDATE`.execute(trava);
+      // O "Li e entendi" começa (a transação dele já tem a hora dela) e espera a trava da linha.
+      resolvendo = resolverAviso(db, a, Number(id));
+      for (let i = 0; i < 100; i++) {
+        const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE OF d%'`.execute(db);
+        if (r.rows[0]!.n > 0) break;
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      // O visto (a central marcando os vistos) grava DEPOIS que o resolver começou, e solta a trava.
+      await sql`UPDATE aviso_destino SET visto_em = clock_timestamp() WHERE usuario_id = ${a.usuarioId} AND aviso_id = ${id}`.execute(trava);
+    });
+    await resolvendo;
+    const x = (await caixaDeAvisos(db, a)).find((v) => v.id === id)!;
+    expect(x.situacao).toBe("resolvido");
+    expect(x.resolvidoEm!.getTime()).toBeGreaterThanOrEqual(x.vistoEm!.getTime());
+  });
+
   it("o banco não deixa voltar atrás nem apagar (RC-17)", async () => {
     const a = await pessoa("supervisor");
     const id = await criarAviso(db, { unidadeId, paraCargos: ["supervisor"], tipo: "teste", texto: `Banco ${marca()}` });

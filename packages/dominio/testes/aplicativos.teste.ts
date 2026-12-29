@@ -80,12 +80,12 @@ describe("aplicativos por cargo", () => {
   });
 
   // Faxina, item 63: um catálogo só. As telas da Gestão vêm do menu agrupado; os aplicativos de função são escritos à mão.
-  const CADASTROS = ["/cadastros", "/cadastros/embalagens", "/cadastros/fornecedores", "/cadastros/produtos", "/cadastros/fichas", "/cadastros/adicionais", "/cadastros/categorias", "/configuracoes"];
+  const CADASTROS = ["/cadastros", "/cadastros/embalagens", "/cadastros/fornecedores", "/cadastros/produtos", "/cadastros/fichas", "/cadastros/adicionais", "/cadastros/categorias", "/calculadoras", "/configuracoes"];
   const MENU_DE_FUNCAO: Partial<Record<Cargo, Record<string, string[]>>> = {
     financeiro: {
       estoque: ["/estoque/materiais", "/estoque/custos"],
       cadastros: CADASTROS,
-      financeiro: ["/financeiro", "/financeiro/faturas", "/financeiro/motoboys", "/financeiro/faturamento", "/relatorios/vendas", "/relatorios/paineis", "/consumo-funcionarios", "/fechamentos-do-caixa", "/cofre", "/financeiro/contabil", "/notas-fiscais", "/devolucoes-online"],
+      financeiro: ["/financeiro", "/financeiro/faturas", "/financeiro/motoboys", "/financeiro/faturamento", "/relatorios/vendas", "/relatorios/paineis", "/consumo-funcionarios", "/fechamentos-do-caixa", "/cofre", "/calculadoras", "/financeiro/contabil", "/notas-fiscais", "/devolucoes-online"],
     },
     atendente: { atendimento: ["/atendimento", "/atendimento/novo-pedido", "/atendimento/pedidos", "/historico"] },
     caixa: { caixa: ["/caixa", "/caixa/mesas", "/historico", "/caixa/receber", "/caixa/funcionario", "/caixa/motoboys", "/notas-fiscais"] },

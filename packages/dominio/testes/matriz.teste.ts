@@ -53,7 +53,8 @@ const EMITIR: Acao = "fiscal.emitir";
  * programador; o contador só vê.
  */
 const CONTABIL: Acao[] = ["contabil.gerar", "contabil.anexar"];
-const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", ...CONTABIL, "funcionarios.consumo"];
+/** Decisão 0083 (E32, H1): as calculadoras que usam o faturamento vão com o financeiro (sócios, administrador e financeiro). */
+const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", ...CONTABIL, "funcionarios.consumo", "calculadoras.negocio"];
 /** Decisão 0062 (responsável, 15/12/2026): a chave "Desconto de funcionário" só pelos sócios e pelo administrador. */
 const CHAVE: Acao = "funcionarios.desconto";
 /** Só os sócios (e o programador) mudam o Clube (adendo da 0024; decisão 0072, parte 2): o administrador e o gerente só veem. */
@@ -154,6 +155,11 @@ describe("matriz de permissões", () => {
   it("Custos do estoque só para ler: o financeiro vê sem nenhuma área do estoque (decisão 0064)", () => {
     expect(CARGOS.filter((c) => pode(c, "custos.ver_estoque"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "financeiro", "programador"]);
     for (const a of ["estoque.cozinha", "estoque.salao", "estoque.desfazer", "compras.gerenciar", "cadastros.gerenciar"] as const) expect(pode("financeiro", a), a).toBe(false);
+  });
+
+  it("calculadoras de negócio (CMV %, preço, margem, equilíbrio, mão de obra, entrega): sócios, administrador, financeiro e programador (decisão 0083, H1)", () => {
+    expect(CARGOS.filter((c) => pode(c, "calculadoras.negocio"))).toEqual(["dono", "administrador", "gerente_geral", "financeiro", "programador"]);
+    expect(ACOES_FINANCEIRAS).toContain("calculadoras.negocio");
   });
 
   it("ações exclusivas ficam só com quem faz o trabalho (nem o dono as tem pelo cargo)", () => {

@@ -377,6 +377,11 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/horarios/datas/cancelar", acao: "horarios.gerenciar", chamar: (c) => r.cancelarData(req("/api/horarios/datas/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/horarios/pausas", acao: "horarios.gerenciar", chamar: (c) => r.pausar(req("/api/horarios/pausas", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/horarios/pausas/retomar", acao: "horarios.gerenciar", chamar: (c) => r.retomar(req("/api/horarios/pausas/retomar", "POST", c, {})) },
+  // Calculadoras (E32, decisão 0083): a tela e o conversor pedem cadastros.ver (H1); cada calculadora confere de novo a regra
+  // dela no domínio (calculadoras.teste.ts, cargo por cargo). O conversor não grava nada: corpo vazio é recusado depois da permissão.
+  { metodo: "GET", caminho: "/api/calculadoras", acao: "cadastros.ver", chamar: (c) => r.verCalculadoras(req("/api/calculadoras", "GET", c)) },
+  { metodo: "GET", caminho: "/api/calculadoras/conversor", acao: "cadastros.ver", chamar: (c) => r.verOpcoesDoConversor(req("/api/calculadoras/conversor", "GET", c)) },
+  { metodo: "POST", caminho: "/api/calculadoras/conversor", acao: "cadastros.ver", chamar: (c) => r.converterUnidades(req("/api/calculadoras/conversor", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/embalagens", acao: "cadastros.ver", chamar: (c) => r.verEmbalagens(req("/api/cadastros/embalagens", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/embalagens", acao: "cadastros.gerenciar", chamar: (c) => r.gravarEmbalagem(req("/api/cadastros/embalagens", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/ingredientes", acao: "cadastros.ver", chamar: (c) => r.verIngredientes(req("/api/cadastros/ingredientes", "GET", c)) },
@@ -442,6 +447,9 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.verTvs(req("/api/tvs", "GET", c)) },
   { metodo: "POST", caminho: "/api/tvs", acao: "tvs.gerenciar", chamar: (c) => r.novaTv(req("/api/tvs", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/tvs/[id]/codigo", acao: "tvs.gerenciar", chamar: (c) => r.novoCodigoDaTv(req(`/api/tvs/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
+  // O vídeo das TVs de produtos pelo pendrive (E34, decisão 0080): a mesma ação das TVs de senhas.
+  { metodo: "GET", caminho: "/api/tvs/pendrive", acao: "tvs.gerenciar", chamar: (c) => r.verProdutosParaOPendrive(req("/api/tvs/pendrive", "GET", c)) },
+  { metodo: "GET", caminho: "/api/tvs/pendrive/foto/[id]", acao: "tvs.gerenciar", chamar: (c) => r.verFotoParaOPendrive(req(`/api/tvs/pendrive/foto/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/tvs/[id]/revogar", acao: "tvs.gerenciar", chamar: (c) => r.revogarATv(req(`/api/tvs/${INEXISTENTE}/revogar`, "POST", c, {}), { id: INEXISTENTE }) },
   // Aparelho liberado pelo QR do sócio (decisão 0075): a situação e a leitura do QR são públicas (o aparelho novo ainda não
   // entrou; testes em aparelho-liberado-api.teste.ts); o resto pede a ação. Corpo vazio é recusado depois da permissão.
