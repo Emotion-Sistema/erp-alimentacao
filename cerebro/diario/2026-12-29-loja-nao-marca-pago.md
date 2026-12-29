@@ -18,6 +18,16 @@ Confirmar se o papel `erp_loja` ainda consegue gravar "pago" e, se sim, fechar p
 - Função estreita em vez de gatilho: a loja não tem mais o poder de inserir; o banco decide o valor e o autor.
 - Números: 0173 é do PR 684; 0174 pode estar reservada; usei 0175 (livre na main e nos PRs abertos em 29/12).
 
+## Revisão do PR 691 (reprovado com 1 bloqueador; corrigido no mesmo PR)
+- B1: a função travava e depois conferia, o que só vale em READ COMMITTED; em REPEATABLE READ a loja comprometida gravava
+  `quitada,quitada` ou a conta paga de um pedido cancelado. Agora recusa fora de READ COMMITTED (como 0079/0080).
+- L1: teste de duas conexões sobrepostas (uma aceita, a outra espera a trava e é recusada). L2: recusas da mesa, balcão,
+  convênio parcial, cancelado e totem (o banco nem deixa montar totem com fatura, regra loja_pedido_do_totem). L3: a função
+  confere a unidade (pedido da `site_unidade` e convênio da mesma unidade). L4: ordem da publicação na skill `publicar` e
+  na 0059 (loja antiga + banco novo: o resto zero falha sem gravar nada; risco aceito na homologação).
+- Sabotagens: sem o isolamento (B1 vermelho), sem a trava (L1 vermelho), sem a unidade (L3 vermelho); desfeitas.
+- Para montar as sondas, o teste apaga a conta paga do resto zero só no banco de teste, sem gatilhos (como pedidoPagoDeTeste).
+
 ## O que ficou pendente
 Nada desta correção. O revisor deve olhar as condições da função (resto zero) e se algum outro papel público insere em tabela
 que decide "pago" (o totem não insere em `pedido_conta_evento`).

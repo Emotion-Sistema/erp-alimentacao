@@ -12,7 +12,8 @@
 -- Agora:
 --   1. o erp_loja só LÊ pedido_conta_evento (a mesa e a página do pedido conferem se a conta está paga);
 --   2. a única conta paga que a loja grava é a do resto zero, pela função estreita loja_conta_quitada_na_fatura (SECURITY
---      DEFINER, só do erp_loja), que confere no banco: pedido online (não do totem), sem cobrança online e sem pagar na
+--      DEFINER, só do erp_loja, só em READ COMMITTED), que confere no banco: pedido online (não do totem) da unidade da loja,
+--      com o convênio dessa unidade, sem cobrança online e sem pagar na
 --      entrega, a fatura da empresa do valor inteiro sem estorno (e nada além dela pago), a rodada já enviada (com a baixa,
 --      conferida pelo gatilho da 0078), sem fim e sem nenhuma conta paga ou reaberta antes. O autor é o sistema da loja
 --      (loja_autor_tecnico) e o valor é o total do pedido online: nada vem de quem chama, além do número do pedido;
@@ -26,13 +27,27 @@ DECLARE
   o record;
   v_id bigint;
 BEGIN
-  -- O pedido travado (no "Pagar" ele nasceu nesta mesma transação; a trava não espera ninguém).
+  -- Só em READ COMMITTED (revisão do PR 691, B1; como a 0079 e a 0080): em REPEATABLE READ ou SERIALIZABLE, a conferência
+  -- depois da trava leria a foto do começo da transação (sem a conta paga, o cancelamento ou o estorno que outra transação
+  -- gravou e confirmou enquanto esta esperava), e a loja comprometida gravaria duas contas pagas ou a conta paga de um pedido
+  -- cancelado.
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'A loja pública só marca a conta paga do resto zero em READ COMMITTED.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  -- O pedido travado (no "Pagar" ele nasceu nesta mesma transação; a trava não espera ninguém). Em READ COMMITTED, cada
+  -- consulta seguinte já vê o que a outra chamada gravou antes de soltar a trava (a segunda é recusada pela conta paga).
   PERFORM 1 FROM pedido p WHERE p.id = p_pedido FOR UPDATE;
-  SELECT x.id, x.total_centavos, x.fatura_centavos, x.ponto_de_venda INTO o FROM loja_pedido x WHERE x.pedido_id = p_pedido;
-  IF NOT FOUND OR o.ponto_de_venda IS DISTINCT FROM 'online' OR o.fatura_centavos <= 0 OR o.fatura_centavos <> o.total_centavos
+  SELECT x.id, x.total_centavos, x.fatura_centavos, x.ponto_de_venda, p.unidade_id, p.canal INTO o
+    FROM loja_pedido x JOIN pedido p ON p.id = x.pedido_id WHERE x.pedido_id = p_pedido;
+  -- A unidade (revisão do PR 691, L3): o pedido é da unidade da loja online (site_unidade, a mesma do "Pagar") e o convênio
+  -- da fatura é dessa unidade (o acordo é por unidade, decisão 0047).
+  IF NOT FOUND OR o.ponto_de_venda IS DISTINCT FROM 'online' OR o.canal IS DISTINCT FROM 'delivery'
+     OR o.unidade_id IS DISTINCT FROM (SELECT s.id FROM site_unidade s)
+     OR o.fatura_centavos <= 0 OR o.fatura_centavos <> o.total_centavos
      OR EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id)
      OR EXISTS (SELECT 1 FROM loja_pedido_na_entrega n WHERE n.loja_pedido_id = o.id)
-     OR NOT EXISTS (SELECT 1 FROM pedido_pagamento p WHERE p.loja_pedido_id = o.id AND p.pedido_id = p_pedido AND p.forma = 'fatura_empresa'
+     OR NOT EXISTS (SELECT 1 FROM pedido_pagamento p JOIN convenio c ON c.id = p.convenio_id
+                    WHERE p.loja_pedido_id = o.id AND p.pedido_id = p_pedido AND p.forma = 'fatura_empresa' AND c.unidade_id = o.unidade_id
                       AND p.valor_centavos = o.total_centavos AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id))
      OR (SELECT coalesce(sum(p.valor_centavos), 0) FROM pedido_pagamento p WHERE p.pedido_id = p_pedido
            AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)) <> o.total_centavos

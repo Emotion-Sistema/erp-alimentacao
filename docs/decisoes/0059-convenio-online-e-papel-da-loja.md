@@ -540,3 +540,18 @@ em paralelo e mais uma, e a consulta do worker depois, dão um só pago, uma bai
 `loja-convenio.teste.ts`: o resto zero continua, com a conta paga do sistema da loja, e a segunda chamada é recusada.
 `migracao-0175.teste.ts`: ida, volta exata das permissões e ida. `ensaio-local.sh` e `loja-papel.teste.ts`: as listas novas.
 Sabotagem (a tabela de volta na lista de inserção da loja; a função sem a regra "uma vez") deixou os testes vermelhos; desfeita.
+
+**Revisão do PR 691 (29/12/2026).** B1: a função travava o pedido e só depois conferia, o que só vale em READ COMMITTED; uma
+loja comprometida que abrisse a transação em REPEATABLE READ conferia a foto antiga (o revisor gravou `quitada,quitada` numa
+entrega e a conta paga de um pedido cancelado). Agora a função recusa fora de READ COMMITTED, como as da 0079 e da 0080. L3:
+confere também a unidade (o pedido é da unidade da loja online, `site_unidade`, e o convênio da fatura é dessa unidade).
+Testes novos em `loja-convenio.teste.ts`: os 3 cenários do revisor em REPEATABLE READ (e SERIALIZABLE) recusados; duas
+chamadas sobrepostas em READ COMMITTED, duas conexões: uma aceita, a outra espera a trava e é recusada; recusas da mesa, do
+balcão, do convênio parcial (esperando e pago), do cancelado, de outra unidade (pedido e convênio) e do totem. Sabotagens (sem
+a regra do isolamento; sem a trava do pedido; sem a unidade) deixaram os testes vermelhos; desfeitas.
+
+**Ordem da publicação (L4).** Na ida, a 0175 entra junto com a loja nova. Com a loja antiga e o banco novo (a janela da troca,
+ou a volta automática da homologação, `infra/homologacao/atualizar.sh`, função `voltar`, que troca o código e não desfaz o
+banco), o "Pagar" do resto zero falha inteiro sem gravar nada (nem cobra). Na homologação é risco aceito; na produção, loja
+e 0175 na mesma implantação, conferência de um resto zero em modo de teste logo depois e conserto para a frente (a volta
+manual da 0175 reabre o furo). Registrado na skill `publicar`.
