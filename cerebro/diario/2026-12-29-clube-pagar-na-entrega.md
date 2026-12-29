@@ -24,3 +24,16 @@
 ## Aberto
 - Presente de boas-vindas no pagar na entrega (hoje só no pagamento online): pergunta para o coordenador/responsável.
 - Item 9 (painel do caixa chamar a função do Clube só para quem tem Clube): outro PR.
+
+## Revisão do PR 714 (aprovado sem bloqueador; L1 a L6 feitos no mesmo branch)
+- L1: ordem da publicação na skill `publicar` e na 0073 2j (banco e loja juntos, banco primeiro; a janela do "O total mudou
+  agora"; se voltar sozinho, desligar a chave do pagar na entrega ou consertar para a frente; loja nova com banco antigo: Pago
+  sem pontos).
+- L2: texto da gestão ("Pontos ligados...") e comentário de `clube-pontos.ts` com o Pago do caixa no pagar na entrega.
+- L3: testes do ganho forjado com o Pago estornado e com a conta reaberta; sabotagem de cada condição (cada uma vermelha no
+  seu caso).
+- L4: na 2j, estorno ou reabertura sem cancelamento não tiram os pontos (hoje só por banco direto).
+- L5: a cópia dos dados (`cliente-copia.ts`, LGPD) lê "pontos ganhos" do extrato (ganho menos o estorno dele); versão da cópia
+  2026-12-29. Sabotagem (o previsto do pedido): vermelho.
+- L6: `migracao-0190.teste.ts` compara a definição inteira dos gatilhos e o texto das funções na ida e na volta.
+- Servidor PostgreSQL próprio com senha (scram, porta 5742).

@@ -477,6 +477,17 @@ Decisões do coordenador, seguindo a recomendação do revisor (H73 a H77, **apr
   do Pago (o pedido já foi entregue e fechou), ele não cancela pelo sistema (H70; o estorno é à mão, com o financeiro, como no
   pedido online entregue); se um cancelamento for gravado, o gatilho de sempre (`loja_pedido_cancelamento_tira_pontos`) tira o
   que o pedido deu e ainda não venceu (H16, H40).
+- **Estorno ou reabertura sem cancelamento não tiram os pontos:** o estorno do Pago e a conta reaberta não passam pelo
+  cancelamento gravado, que é o único caminho que tira os pontos do pedido online. Hoje isso só acontece por banco direto: o
+  caixa não estorna pagamento de pedido online (canal delivery) e o pedido pago na entrega já fechou no Pago. Se um dia houver
+  esse caminho, ele precisa do estorno dos pontos (regra a decidir).
+- **A ordem da publicação** (revisão do PR 714): o banco e a loja entram juntos, o banco primeiro (`infra/homologacao/
+  atualizar.sh` migra antes de trocar os apps). Na janela curta, o membro com pontos no "Pagar na entrega" recebe "O total
+  mudou agora..." (nada é gravado). Se a versão nova voltar sozinha, desligar a chave do pagar na entrega ou consertar para a
+  frente. A loja nova com o banco antigo grava os pontos e o Pago não dá nada. Na skill `publicar`.
+- **A cópia dos dados do cliente** (`cliente-copia.ts`, LGPD) passa a mostrar em "pontos ganhos" os pontos do extrato (o
+  ganho menos o estorno), não os previstos no pedido: o pedido não pago ou cancelado mostra 0 (revisão do PR 714, L5; o
+  mesmo valia para o online).
 - **Fora deste PR (anotado):** o presente de boas-vindas (0072, parte 4) continua só no pagamento online; o pedido para pagar na
   entrega pago no caixa conta como "um pedido anterior" na conferência das boas-vindas. Fica para decisão (pergunta no PR).
 

@@ -20,6 +20,7 @@ import {
   calcularConta,
   cancelarPedidoOnlinePago,
   contaDaSessao,
+  copiaDosDadosDaConta,
   entrarComCodigo,
   entrarNoClube,
   enviadorSimulado,
@@ -1142,6 +1143,24 @@ const doPedido = async (pedidoId: number) =>
   (await sql<{ id: number; total: number; p: number; v: number | null }>`SELECT id, total_centavos AS total, clube_pontos AS p, clube_pontos_versao_id AS v FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!;
 const saldoDe = async (conta: number) => (await sql<{ s: number }>`SELECT clube_pontos_saldo(${conta}) AS s`.execute(db)).rows[0]!.s;
 const vigenteAgora = async () => (await sql<{ id: number }>`SELECT clube_versao_vigente() AS id`.execute(db)).rows[0]!.id;
+/** Os "pontos ganhos" do pedido na cópia dos dados que a própria conta baixa (LGPD; revisão do PR 714, L5). */
+const ganhosNaCopia = async (conta: number, pedidoId: number) =>
+  (await copiaDosDadosDaConta(loja, segredos.get(conta)!, {})).pedidos.find((x) => x.pedido === pedidoId)!.pontosGanhos;
+/** Grava direto no banco sem os gatilhos (só para montar um estado que o caminho de verdade não deixa: o forjado). */
+const semGatilhos = (fn: (trx: Banco) => Promise<unknown>) =>
+  db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await fn(trx);
+  });
+/** O Pago do caixa SEM o gatilho do ganho (só neste trecho): o pedido fica pago e sem os pontos, para forjar o ganho. */
+async function pagoSemGanho(entregaId: number, total: number) {
+  await sql`ALTER TABLE pedido_conta_evento DISABLE TRIGGER pedido_conta_evento_pontos_na_entrega`.execute(db);
+  try {
+    await receber(caixa, entregaId, { valorVistoCentavos: total });
+  } finally {
+    await sql`ALTER TABLE pedido_conta_evento ENABLE TRIGGER pedido_conta_evento_pontos_na_entrega`.execute(db);
+  }
+}
 
 describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez só (migração 0190, H71 e H37)", () => {
   beforeAll(async () => {
@@ -1165,6 +1184,8 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
     // Entregue e com o dinheiro na mão do motoboy: ainda não é Pago, nenhum ponto.
     expect(await movimentosDoPedido(o.id)).toEqual([]);
     expect(await saldoDe(conta)).toBe(0);
+    // A cópia dos dados da pessoa diz o que o pedido de fato deu (o extrato): nada ainda, mesmo com os 46 previstos no pedido.
+    expect(await ganhosNaCopia(conta, r.pedidoId)).toBe(0);
     // H37: a regra muda entre o Pagar e o Pago (3 pontos por real): vale a do Pagar.
     const versaoDoPagar = o.v;
     await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, pontosPorReal: 3 });
@@ -1172,6 +1193,7 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
     expect(await receber(caixa, x.entregas[0]!, { valorVistoCentavos: o.total }, chaveDoCaixa)).toMatchObject({ fechado: true, repetido: false });
     expect(await movimentosDoPedido(o.id)).toEqual([{ tipo: "ganho", pontos: 46, loja_pedido_id: o.id, versao_id: versaoDoPagar, por: caixa.usuarioId, meses: 12, lote_id: null }]);
     expect(await saldoDe(conta)).toBe(46);
+    expect(await ganhosNaCopia(conta, r.pedidoId)).toBe(46);
     // O mesmo toque de novo, outro caixa, e um "quitada" a mais gravado direto no banco: um ganho só.
     expect(await receber(caixa, x.entregas[0]!, { valorVistoCentavos: o.total }, chaveDoCaixa)).toMatchObject({ repetido: true });
     expect((await erroDe(receber(caixa2, x.entregas[0]!, { valorVistoCentavos: o.total }))).message).toMatch(/já foi (marcado Pago|fechado)/);
@@ -1278,12 +1300,7 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
     const conta2 = (await sql<{ c: number }>`SELECT conta_id AS c FROM loja_pedido WHERE id = ${o2.id}`.execute(db)).rows[0]!.c;
     const x2 = await naRua(m, [r2.pedidoId]);
     await entregue(m, x2.entregas[0]!, { forma: "dinheiro", recebidoCentavos: o2.total });
-    await sql`ALTER TABLE pedido_conta_evento DISABLE TRIGGER pedido_conta_evento_pontos_na_entrega`.execute(db);
-    try {
-      await receber(caixa, x2.entregas[0]!, { valorVistoCentavos: o2.total });
-    } finally {
-      await sql`ALTER TABLE pedido_conta_evento ENABLE TRIGGER pedido_conta_evento_pontos_na_entrega`.execute(db);
-    }
+    await pagoSemGanho(x2.entregas[0]!, o2.total);
     expect(await movimentosDoPedido(o2.id)).toEqual([]);
     const forjar2 = (por: number) =>
       sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, versao_id, expira_em, por)
@@ -1291,6 +1308,36 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
     expect((await erroDoBanco(forjar2(gerente.usuarioId))).message).toMatch(/não confere com o pedido pago/);
     await forjar2(caixa.usuarioId);
     expect((await movimentosDoPedido(o2.id)).map((y) => [y.tipo, y.pontos, y.por])).toEqual([["ganho", o2.p, caixa.usuarioId]]);
+  });
+
+  it("o banco: o ganho forjado é recusado com o Pago do caixa estornado e com a conta reaberta (cada condição do Pago de pé)", async () => {
+    await ligar();
+    const m = await pessoa("motoboy");
+    const pago = async () => {
+      const conta = await membroDoClube();
+      const r = await pedirNaEntrega(conta, { forma: "dinheiro" });
+      const o = await doPedido(r.pedidoId);
+      const x = await naRua(m, [r.pedidoId]);
+      await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: o.total });
+      await pagoSemGanho(x.entregas[0]!, o.total);
+      const pagamento = (await sql<{ id: number }>`SELECT id FROM pedido_pagamento WHERE pedido_id = ${r.pedidoId}`.execute(db)).rows[0]!.id;
+      const forjar = () =>
+        sql`INSERT INTO clube_ponto_movimento (conta_id, tipo, pontos, loja_pedido_id, versao_id, expira_em, por)
+          VALUES (${conta}, 'ganho', ${o.p}, ${o.id}, ${o.v}, 'infinity', ${caixa.usuarioId})`.execute(db);
+      return { r, o, pagamento, forjar };
+    };
+    // O Pago estornado (a conta continua "quitada" por último): recusado.
+    const a = await pago();
+    await semGatilhos((trx) => sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
+      VALUES (${a.pagamento}, NULL, 'Estorno forjado no teste', ${gerente.usuarioId}, ${gerente.usuarioId})`.execute(trx));
+    expect((await erroDoBanco(a.forjar())).message).toMatch(/não confere com o pedido pago/);
+    // A conta reaberta depois do Pago (o pagamento sem estorno): recusado; quitada de novo, o ganho do caixa entra.
+    const b = await pago();
+    await semGatilhos((trx) => sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${b.r.pedidoId}, 'reaberta', ${b.o.total}, ${gerente.usuarioId})`.execute(trx));
+    expect((await erroDoBanco(b.forjar())).message).toMatch(/não confere com o pedido pago/);
+    await semGatilhos((trx) => sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${b.r.pedidoId}, 'quitada', ${b.o.total}, ${caixa.usuarioId})`.execute(trx));
+    await b.forjar();
+    expect((await movimentosDoPedido(b.o.id)).map((y) => [y.tipo, y.pontos, y.por])).toEqual([["ganho", b.o.p, caixa.usuarioId]]);
   });
 
   it("o cancelamento: antes do Pago, cancelado sem pontos; depois do Pago (entregue), não cancela e os pontos ficam (como no pedido online entregue); o estorno do cancelamento gravado tira os pontos, pelo caminho de sempre", async () => {
@@ -1305,6 +1352,7 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
     expect(await estado(r1.pedidoId)).toMatchObject({ fim: "cancelado", pagamentos: 0 });
     expect(await movimentosDoPedido(o1.id)).toEqual([]);
     expect(await saldoDe(c1)).toBe(0);
+    expect(await ganhosNaCopia(c1, r1.pedidoId)).toBe(0);
     // Depois do Pago: o pedido entregue e fechado não cancela por aqui (o estorno é à mão, com o financeiro) e os pontos ficam.
     const c2 = await membroDoClube();
     const r2 = await pedirNaEntrega(c2, { forma: "dinheiro" });
@@ -1313,6 +1361,7 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
     await entregue(m, x2.entregas[0]!, { forma: "dinheiro", recebidoCentavos: o2.total });
     await receber(caixa, x2.entregas[0]!, { valorVistoCentavos: o2.total });
     expect(await saldoDe(c2)).toBe(o2.p);
+    expect(await ganhosNaCopia(c2, r2.pedidoId)).toBe(o2.p);
     expect((await erroDe(cancelarTudo(r2.pedidoId))).message).toMatch(/já entregou|encerrado/);
     expect(await saldoDe(c2)).toBe(o2.p);
     // O caminho do estorno dos pontos é o de todo pedido online (o cancelamento gravado): gravado direto no banco, tira o que o
@@ -1325,6 +1374,8 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
       ["estorno", -o2.p, gerente.usuarioId],
     ]);
     expect(await saldoDe(c2)).toBe(0);
+    // Na cópia dos dados: o pedido não deu mais nada (o ganho menos o estorno).
+    expect(await ganhosNaCopia(c2, r2.pedidoId)).toBe(0);
     expect((await erroDoBanco(sql`DELETE FROM clube_ponto_movimento WHERE loja_pedido_id = ${o2.id}`.execute(db))).message).toMatch(/RC-17/);
   });
 });
