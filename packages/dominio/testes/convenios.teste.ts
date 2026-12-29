@@ -693,6 +693,98 @@ describe("fatura da empresa", () => {
     expect(agora.linhas).toEqual([expect.objectContaining({ tipo: "estorno", pedidoId: p, valorCentavos: -4500 })]);
   });
 
+  it("quitação com a mesma chave ao mesmo tempo: a 2ª leitura (depois da trava) confere de quem é e de qual fatura; nunca paga duas vezes", async () => {
+    /** Uma fatura fechada de R$ 45,00 no mês de `mesesAtras` (consumo plantado com a data mudada, como no teste acima). */
+    const faturaFechadaCom = async (convenioId: number, mesesAtras: number) => {
+      const p = await pedido([[5000, almoco]]);
+      const c = await aplicarConvenio(db, caixa, { pedidoId: p, convenioId, identificacao: { cpf: CPF_MARIA }, chave: ch() });
+      const pessoaId = c.desconto!.tipo === "convenio" ? c.desconto!.convenio.pessoaId : 0;
+      const mes = new Date(Date.UTC(Number(hoje.mes.slice(0, 4)), Number(hoje.mes.slice(5, 7)) - 1 - mesesAtras, 15)).toISOString().slice(0, 7);
+      await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, convenio_id, convenio_pessoa_id, em)
+        VALUES (${p}, ${sessaoId}, 'fatura_empresa', 4500, ${ch()}, ${caixa.usuarioId}, ${convenioId}, ${pessoaId}, ${`${mes}-15T15:00:00Z`}::timestamptz)`.execute(db);
+      return (await fecharFatura(db, financeiro, { convenioId, mes })).faturaId!;
+    };
+    const id = await convenioCom(base({ quemPaga: "empresa" }));
+    const outroConvenio = await convenioCom(base({ quemPaga: "empresa" }));
+    const [antiga, recente, deOutroConvenio] = [await faturaFechadaCom(id, 2), await faturaFechadaCom(id, 1), await faturaFechadaCom(outroConvenio, 1)];
+    const trava = bancoDeTeste();
+    const terceiro = bancoDeTeste();
+    // Quantas conexões deste banco esperam uma trava agora (a da fatura ou a da chave única).
+    const esperando = async () =>
+      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(trava)).rows[0]!.n;
+    const ate = async (cond: () => Promise<boolean>) => {
+      for (let i = 0; i < 150 && !(await cond()); i++) await new Promise((ok) => setTimeout(ok, 20));
+    };
+    const quitar = (banco: Banco, quem: Ator, faturaId: number, chave: string) => quitarFatura(banco, quem, { faturaId, forma: "pix", valorCentavos: 1000, recebidoEm: hoje.data, chave });
+    const comChave = async (chave: string) =>
+      (await sql<{ fatura_id: number; por: number }>`SELECT fatura_id, por FROM convenio_fatura_quitacao WHERE chave = ${chave}`.execute(db)).rows;
+    /** Segura a trava do convênio numa 3ª conexão até as duas quitações terem passado pela 1ª leitura e esperarem por ela. */
+    const juntas = async <A, B>(convenioId: number, a: () => Promise<A>, b: () => Promise<B>) => {
+      const antes = await esperando();
+      let soltar!: () => void;
+      let segurando!: () => void;
+      const segura = new Promise<void>((ok) => (segurando = ok));
+      const solta = new Promise<void>((ok) => (soltar = ok));
+      const t = trava.transaction().execute(async (trx) => {
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_fatura:${convenioId}`}))`.execute(trx);
+        segurando();
+        await solta;
+      });
+      await segura;
+      const r = Promise.allSettled([a(), b()]);
+      await ate(async () => (await esperando()) >= antes + 2);
+      expect(await esperando()).toBeGreaterThanOrEqual(antes + 2);
+      soltar();
+      await t;
+      return r;
+    };
+    try {
+      // Outra pessoa, a mesma fatura: uma grava; a outra é recusada (antes, a 2ª leitura respondia como se fosse o toque duplo dela).
+      const k1 = ch();
+      const r1 = await juntas(id, () => quitar(db, financeiro, recente, k1), () => quitar(outro, dono, recente, k1));
+      expect(r1.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const recusa1 = r1.find((r) => r.status === "rejected") as PromiseRejectedResult;
+      expect(recusa1.reason).toBeInstanceOf(ErroDeRegra);
+      expect(recusa1.reason).toMatchObject({ codigo: "conflito", message: "Chave já usada." });
+      expect(await comChave(k1)).toHaveLength(1);
+      // A mesma pessoa, outra fatura do mesmo convênio: recusada; a fatura antiga continua sem nada pago.
+      const k2 = ch();
+      const r2 = await juntas(id, () => quitar(db, financeiro, recente, k2), () => quitar(outro, financeiro, antiga, k2));
+      expect(r2.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect((r2.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({ codigo: "conflito", message: "Chave já usada." });
+      const gravada2 = await comChave(k2);
+      expect(gravada2).toHaveLength(1);
+      const naoPaga = gravada2[0]!.fatura_id === recente ? antiga : recente;
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM convenio_fatura_quitacao WHERE fatura_id = ${naoPaga}`.execute(db)).rows[0]!.n).toBe(naoPaga === antiga ? 0 : 1);
+      // O toque duplo de verdade (mesma pessoa, mesma fatura, ao mesmo tempo): as duas respondem, mas paga UMA vez.
+      const k3 = ch();
+      const antesDoDuplo = (await extratoDaFatura(db, financeiro, { convenioId: id, mes: (await sql<{ mes: string }>`SELECT mes FROM convenio_fatura WHERE id = ${antiga}`.execute(db)).rows[0]!.mes })).quitadoCentavos;
+      const r3 = await juntas(id, () => quitar(db, financeiro, antiga, k3), () => quitar(outro, financeiro, antiga, k3));
+      expect(r3.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+      expect(await comChave(k3)).toHaveLength(1);
+      for (const r of r3) expect((r as PromiseFulfilledResult<{ quitadoCentavos: number }>).value.quitadoCentavos).toBe(antesDoDuplo + 1000);
+      // A mesma chave, ao mesmo tempo, na fatura de OUTRO convênio (outra trava, nenhuma leitura a vê ainda): a chave única do
+      // banco recusa, e a recusa chega como "Chave já usada." (não como erro do banco).
+      const k4 = ch();
+      const solta = await terceiro.transaction().execute(async (trx) => {
+        await sql`INSERT INTO convenio_fatura_quitacao (fatura_id, forma, valor_centavos, recebido_em, chave, por) VALUES (${deOutroConvenio}, 'pix', 1000, ${hoje.data}::date, ${k4}, ${financeiro.usuarioId})`.execute(trx);
+        const antes = await esperando();
+        const tentativa = quitar(db, financeiro, recente, k4).then(
+          () => null,
+          (e: unknown) => e,
+        );
+        await ate(async () => (await esperando()) >= antes + 1);
+        // Num objeto: devolver a promessa sozinha faria a transação esperar por ela (e ela espera a transação terminar).
+        return { tentativa };
+      });
+      expect(await solta.tentativa).toMatchObject({ codigo: "conflito", message: "Chave já usada." });
+      expect(await comChave(k4)).toEqual([{ fatura_id: deOutroConvenio, por: financeiro.usuarioId }]);
+    } finally {
+      await trava.destroy();
+      await terceiro.destroy();
+    }
+  });
+
   it("permissões: ver a fatura é do financeiro e dos sócios; fechar e quitar, de quem gerencia o financeiro; gerente, caixa, supervisor e contador recusados", async () => {
     for (const quem of [dono, admin, financeiro]) expect((await faturasDoMes(db, quem, {})).mes).toBe(hoje.mes);
     for (const quem of [gerente, caixa, supervisorAtor, contador, atendente]) {
