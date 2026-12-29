@@ -34,7 +34,6 @@ import {
   colunasDaLista,
 } from "../../lista-padrao";
 import { consulta, dia, novaChave, qtd, reais } from "../comum";
-import { servidorRespondeu } from "../envio";
 import type { ContextoDoEstoque } from "../contexto";
 import { TE } from "../textos";
 import { AnexarFoto } from "./AnexarFoto";
@@ -327,9 +326,12 @@ function CorrigirCusto({ entrada: e, aoGravar }: { entrada: EntradaDaLista; aoGr
     setOcupado(true);
     const r = await chamar<{ aplicadoCentavos: string; repetido: boolean }>("/api/estoque/entradas/custo", "POST", { chave, movimentoId: e.movimentoId, itens });
     setOcupado(false);
-    // Chave nova no 2xx e no 4xx; sem resposta (5xx, sem conexão) fica (`servidorRespondeu`; revisão do PR 693).
-    if (servidorRespondeu(r)) setChave(novaChave());
+    // A chave troca SÓ quando o servidor grava (2xx). Na recusa (4xx), no 5xx e sem conexão ela fica: o 409 "já foi
+    // gravado com outros dados" quer dizer que a 1ª tentativa GRAVOU (a resposta se perdeu); com chave nova, o toque seguinte
+    // gravaria de novo. A recusa comum desfaz a transação e não guarda a chave: reenviar com ela, corrigido, grava normal
+    // (revisão do PR 711).
     if (!r.ok || !r.dados) return setErro(r.mensagem);
+    setChave(novaChave());
     setFeito(r.dados.repetido ? TE.form.repetido : T.custoGravado(reais(r.dados.aplicadoCentavos)));
     aoGravar();
   }

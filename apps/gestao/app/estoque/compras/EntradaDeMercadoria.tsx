@@ -19,7 +19,6 @@ import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
 import { EstadoDaLista } from "../../lista-padrao";
 import { dia, novaChave, podeTentarDeNovo, unidadesDoItem } from "../comum";
-import { servidorRespondeu } from "../envio";
 import type { ContextoDoEstoque } from "../contexto";
 import { NOME_DO_LOCAL, TE } from "../textos";
 import { EscrevaNaEtiqueta } from "../EscrevaNaEtiqueta";
@@ -109,9 +108,10 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
     });
     travado.current = false;
     setOcupado(false);
-    // Chave nova quando o servidor respondeu (gravou ou recusou, 4xx): o próximo envio, já corrigido, não fica preso na
-    // chave da tentativa recusada. Sem resposta (5xx, sem conexão) fica: o reenvio é a mesma entrada (revisão do PR 693).
-    if (servidorRespondeu(r)) setChave(novaChave());
+    // A chave troca SÓ quando o servidor grava (2xx), em `outra()`. Na recusa (4xx), no 5xx e sem conexão ela fica: o 409 "já foi
+    // gravado com outros dados" quer dizer que a 1ª tentativa GRAVOU (a resposta se perdeu); com chave nova, o toque seguinte
+    // gravaria de novo. A recusa comum desfaz a transação e não guarda a chave: reenviar com ela, corrigido, grava normal
+    // (revisão do PR 711).
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     setGravada({ ...r.dados, itens: itens.length, validadeCurta: r.dados.validadeCurta ?? [], etiquetas: r.dados.etiquetas ?? [] });
     aoGravar();

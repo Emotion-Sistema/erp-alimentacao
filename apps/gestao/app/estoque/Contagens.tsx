@@ -9,8 +9,7 @@
  * quando a tela tem uma área só ou, com itens marcados, o "Começar a contar"; na tela de contar, o "Fechar e acertar o
  * estoque". Carregando e erro da lista com "Tentar de novo". As chamadas e os corpos são os mesmos de antes.
  * Abrir contagem de itens ou inventário leva uma chave (0179): o toque duplo e o reenvio abrem uma contagem só no
- * servidor; a chave troca depois de cada abertura e de cada recusa do servidor (4xx); sem resposta, fica (a rápida do dia
- * já é uma por área e dia).
+ * servidor; a chave troca depois de cada abertura (a rápida do dia já é uma por área e dia).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, Selo, varianteDaArea } from "@erp/interface";
@@ -22,7 +21,6 @@ import { formatarDataHora } from "../formatar";
 import { EstadoDaLista } from "../lista-padrao";
 import { novaChave, podeTentarDeNovo, qtd, qtdComSinal, reais, unidadesDoItem } from "./comum";
 import type { ContextoDoEstoque, Opcao } from "./contexto";
-import { servidorRespondeu } from "./envio";
 import { chaveDoItem } from "./PainelDoEstoque";
 import { MOTIVO_DO_ITEM_NA_RAPIDA, NOME_DA_SITUACAO, NOME_DO_LOCAL, NOME_DO_TIPO_DE_CONTAGEM, TE } from "./textos";
 
@@ -68,11 +66,12 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
     setErro("");
     const r = await chamar<ContagemVista>(url, "POST", comChave ? { ...corpo, chave } : corpo);
     setOcupado(false);
-    // Chave nova quando o servidor respondeu: abriu (2xx) ou recusou (4xx; a recusa não grava nada, e o próximo toque,
-    // já corrigido, não pode ficar preso na chave da tentativa recusada). Sem resposta (sem conexão, 5xx) a chave fica:
-    // o reenvio é a mesma abertura (`servidorRespondeu`, como no caixa e no `useEnvio`; revisão do PR 693).
-    if (comChave && servidorRespondeu(r)) setChave(novaChave());
     if (!r.ok || !r.dados) return setErro(r.mensagem);
+    // A chave troca SÓ quando o servidor grava (2xx). Na recusa (4xx), no 5xx e sem conexão ela fica: o 409 "já foi
+    // gravado com outros dados" quer dizer que a 1ª tentativa GRAVOU (a resposta se perdeu); com chave nova, o toque seguinte
+    // gravaria de novo. A recusa comum desfaz a transação e não guarda a chave: reenviar com ela, corrigido, grava normal
+    // (revisão do PR 711).
+    if (comChave) setChave(novaChave());
     mostrar(r.dados);
     void recarregar();
   }

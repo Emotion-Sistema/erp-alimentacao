@@ -54,6 +54,24 @@ export function TelaDoClube({ podeGerenciar, usuarioId }: { podeGerenciar: boole
     };
   }, [recarregar]);
 
+  // Ao voltar para a tela (celular acordou, aba de volta): lê o painel de novo. Traz a hora da loja do servidor de novo
+  // (corrige o relógio do aparelho acertado com a tela fechada) e as regras que outra pessoa mudou. Se a leitura falhar
+  // (a internet ainda voltando), fica o painel que já estava, sem trocar a tela por erro (revisão do PR 711).
+  useEffect(() => {
+    let vivo = true;
+    const aoVoltar = async () => {
+      if (document.visibilityState !== "visible") return;
+      const r = await chamar<PainelDoClube>("/api/clube");
+      if (vivo && r.ok && r.dados) setPainel({ ...r.dados, recebidoEm: Date.now() });
+    };
+    const ouvinte = () => void aoVoltar();
+    document.addEventListener("visibilitychange", ouvinte);
+    return () => {
+      vivo = false;
+      document.removeEventListener("visibilitychange", ouvinte);
+    };
+  }, []);
+
   const props = { podeGerenciar, avisar, recarregar: () => recarregar(), usuarioId };
 
   return (

@@ -1,16 +1,16 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { consultar, entrar, sql } from "./ajudas";
 
 /**
- * Revisão do PR 693 (29/12/2026), na tela do Estoque:
- * - Contagem: a chave contra toque duplo troca quando o servidor responde, também na recusa (4xx), para o próximo toque
- *   não ficar preso na chave da tentativa recusada; sem resposta (5xx, sem conexão) a chave fica (o reenvio é a mesma
- *   abertura).
- * - Os outros formulários do estoque (`useEnvio`, aqui o de Perda) e o Dar entrada (chave própria, mesma função
- *   `servidorRespondeu`): a mesma regra da chave.
+ * Revisões dos PRs 693 e 711 (29/12/2026), na tela do Estoque e do Clube:
+ * - A chave contra toque duplo troca SÓ quando o servidor grava. O caso real: a 1ª tentativa grava e a resposta se
+ *   perde ("Sem conexão"); a pessoa corrige um campo e toca de novo; o servidor responde 409 ("já foi gravado com outros
+ *   dados"), porque a 1ª GRAVOU. A tela mantém a chave, mostra a frase e o toque seguinte continua recusado: uma gravação
+ *   só. Na contagem, na Perda (`useEnvio`, o hook dos formulários do estoque) e no Dar entrada (chave própria).
  * - Custos do estoque, "Diferenças das contagens": a linha em que a falta passou do que havia mostra "Lançado no
  *   estoque" (e a frase da falta); a planilha tem a coluna "Lançado no estoque".
+ * - Clube: ao voltar para a tela, o painel é lido de novo (hora da loja e regras atualizadas).
  * Só dados fictícios.
  */
 test.describe.configure({ mode: "serial" });
@@ -26,63 +26,67 @@ test.beforeAll(() => {
   sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) VALUES ('${ITEM_ENTRADA}', 'g', 'g', 'cozinha')`);
 });
 
-test("contagem: a chave troca na recusa do servidor (4xx) e fica sem resposta (5xx, sem conexão)", async ({ page }) => {
+/**
+ * Na rota dada (POST): a 1ª chamada CHEGA ao servidor (que grava) e a resposta é cortada (a tela vê "Sem conexão"); as
+ * outras vão ao servidor de verdade. Guarda a chave de cada chamada e o status que o servidor deu à 1ª.
+ */
+async function respostaPerdidaNa(page: Page, caminho: string) {
+  const chaves: string[] = [];
+  const primeira = { status: 0 };
+  await page.route(
+    (u) => u.pathname === caminho,
+    async (rota) => {
+      if (rota.request().method() !== "POST") return rota.continue();
+      chaves.push(String((rota.request().postDataJSON() as { chave?: unknown }).chave));
+      if (chaves.length > 1) return rota.continue();
+      primeira.status = (await rota.fetch()).status();
+      return rota.abort("connectionfailed");
+    },
+  );
+  return { chaves, primeira };
+}
+
+/** A frase do servidor no 409 em que a 1ª tentativa já gravou (com outros dados): pede para abrir a tela de novo. */
+const OUTROS_DADOS = /já foi (gravado|aberta) com outros dados\. Abra a tela de novo\./;
+
+test("contagem: gravou e a resposta se perdeu; com o motivo corrigido o servidor recusa (409) e a tela mantém a chave: abre uma só", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await entrar(page, "gerente");
   await page.goto("/estoque");
   await page.getByRole("tab", { name: "Contagem" }).click();
   await page.getByLabel("Buscar item para contar").fill(ITEM);
   await page.getByRole("checkbox", { name: ITEM, exact: true }).check();
-
-  // As aberturas de contagem: 1ª recusada (409), 2ª erro do servidor (500), 3ª sem conexão; a 4ª vai ao servidor de verdade.
-  const chaves: string[] = [];
-  await page.route(
-    (u) => u.pathname === "/api/estoque/contagens",
-    async (rota) => {
-      if (rota.request().method() !== "POST") return rota.continue();
-      chaves.push(String((rota.request().postDataJSON() as { chave?: unknown }).chave));
-      const n = chaves.length;
-      if (n === 1) return rota.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ mensagem: "Recusa de teste da contagem." }) });
-      if (n === 2) return rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ mensagem: "Falha de teste do servidor." }) });
-      if (n === 3) return rota.abort("connectionfailed");
-      return rota.continue();
-    },
-  );
+  await page.getByLabel("Motivo da contagem").fill("Conferir o pote");
+  const { chaves, primeira } = await respostaPerdidaNa(page, "/api/estoque/contagens");
   const comecar = page.getByRole("button", { name: "Começar a contar 1 item" });
   await comecar.click();
-  await expect(page.getByText("Recusa de teste da contagem.")).toBeVisible();
-  await comecar.click();
-  await expect(page.getByText("Falha de teste do servidor.")).toBeVisible();
-  await comecar.click();
   await expect(page.getByText("Sem conexão com o servidor.", { exact: false })).toBeVisible();
+  expect(primeira.status).toBeLessThan(300);
+  // A pessoa corrige o motivo e toca de novo: a 1ª já abriu a contagem, então o servidor recusa (e a tela explica).
+  await page.getByLabel("Motivo da contagem").fill("Conferir o pote grande");
   await comecar.click();
-  const tela = page.getByTestId("tela-de-contar");
-  await expect(tela.getByTestId("situacao-da-contagem")).toHaveText("Aberta");
-  expect(chaves).toHaveLength(4);
-  // Depois da recusa (4xx): chave nova. Depois do 500 e da falta de conexão: a mesma (o reenvio é a mesma abertura).
-  expect(chaves[1]).not.toBe(chaves[0]);
-  expect(chaves[2]).toBe(chaves[1]);
-  expect(chaves[3]).toBe(chaves[2]);
-  for (const c of chaves) expect(c).toMatch(/^[0-9a-f-]{36}$/);
+  await expect(page.getByText(OUTROS_DADOS)).toBeVisible();
+  await comecar.click();
+  await expect(page.getByText(OUTROS_DADOS)).toBeVisible();
+  await expect.poll(() => chaves.length).toBe(3);
+  // A mesma chave nas três (a recusa não troca): uma contagem só aberta para o item.
+  expect(new Set(chaves).size).toBe(1);
+  const contagens = () => consultar(`SELECT count(*) FROM estoque_contagem WHERE chave = '${chaves[0]}'`);
+  expect(contagens()).toBe("1");
+  const id = consultar(`SELECT id FROM estoque_contagem WHERE chave = '${chaves[0]}'`);
   await page.unrouteAll({ behavior: "ignoreErrors" });
-
-  // A contagem aberta pela 4ª fica com a chave dela (a da tentativa recusada não foi gravada).
-  await expect.poll(() => Number(consultar(`SELECT count(*) FROM estoque_contagem WHERE chave = '${chaves[3]}'`))).toBe(1);
-  await expect.poll(() => Number(consultar(`SELECT count(*) FROM estoque_contagem WHERE chave = '${chaves[0]}'`))).toBe(0);
-
   // Deixa o teste limpo: cancela a contagem aberta.
-  await tela.getByRole("button", { name: "Cancelar a contagem" }).click();
-  await tela.getByLabel("Por que cancelar").fill("Teste da chave da contagem (fictício)");
-  await tela.locator("form").getByRole("button", { name: "Cancelar a contagem" }).click();
-  await expect(tela.getByTestId("situacao-da-contagem")).toHaveText("Cancelada");
+  const r = await page.request.post("/api/estoque/contagens/cancelar", { data: { contagemId: Number(id), observacao: "Teste da chave da contagem (fictício)" } });
+  expect(r.status(), await r.text()).toBeLessThan(300);
 });
 
-test("formulários do estoque (useEnvio, Perda): a chave troca na recusa (4xx) e fica sem resposta (5xx, sem conexão)", async ({ page }) => {
+test("perda (useEnvio): gravou e a resposta se perdeu; corrigida de 10 g para 12 g, o servidor recusa (409) e a tela mantém a chave: uma perda só", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await entrar(page, "gerente");
   const id = Number(consultar(`SELECT id FROM ingrediente WHERE nome = '${ITEM_PERDA}'`));
   const entrada = await page.request.post("/api/estoque/entradas", { data: { chave: crypto.randomUUID(), itens: [{ ingredienteId: id, quantidade: "500", unidade: "g", local: "em_uso" }] } });
   expect(entrada.status(), await entrada.text()).toBe(201);
+  const saldo = () => consultar(`SELECT sum(s.quantidade)::numeric::text FROM estoque_saldo s JOIN estoque_item e ON e.id = s.item_id WHERE e.ingrediente_id = ${id}`);
   await page.goto("/estoque");
   await page.getByLabel("Buscar item").fill(ITEM_PERDA);
   await page.getByTestId(`item-${ITEM_PERDA}`).getByRole("button", { name: `Abrir ${ITEM_PERDA}` }).click();
@@ -92,78 +96,56 @@ test("formulários do estoque (useEnvio, Perda): a chave troca na recusa (4xx) e
   await form.getByLabel("Onde está").selectOption("em_uso");
   await form.getByLabel("Quantidade").fill("10");
   await form.getByLabel("Unidade").selectOption("g");
-
-  // As perdas: 1ª recusada (409), 2ª erro do servidor (500), 3ª sem conexão; a 4ª vai ao servidor de verdade.
-  const chaves: string[] = [];
-  await page.route(
-    (u) => u.pathname === "/api/estoque/perda",
-    async (rota) => {
-      chaves.push(String((rota.request().postDataJSON() as { chave?: unknown }).chave));
-      const n = chaves.length;
-      if (n === 1) return rota.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ mensagem: "Recusa de teste da perda." }) });
-      if (n === 2) return rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ mensagem: "Falha de teste da perda." }) });
-      if (n === 3) return rota.abort("connectionfailed");
-      return rota.continue();
-    },
-  );
+  const { chaves, primeira } = await respostaPerdidaNa(page, "/api/estoque/perda");
   const gravar = form.getByRole("button", { name: "Gravar" });
   await gravar.click();
-  await expect(gaveta.getByText("Recusa de teste da perda.")).toBeVisible();
-  await gravar.click();
-  await expect(gaveta.getByText("Falha de teste da perda.")).toBeVisible();
-  await gravar.click();
   await expect(gaveta.getByText("Sem conexão com o servidor.", { exact: false })).toBeVisible();
+  expect(primeira.status).toBeLessThan(300);
+  const depoisDaPrimeira = saldo();
+  expect(Number(depoisDaPrimeira)).toBe(490);
+  // Corrige para 12 g e toca: a 1ª já gravou os 10 g, o servidor recusa e a tela explica; tocar de novo continua recusado.
+  await form.getByLabel("Quantidade").fill("12");
   await gravar.click();
-  await expect(gaveta.getByTestId("lancamento-feito")).toBeVisible();
-  expect(chaves).toHaveLength(4);
-  expect(chaves[1]).not.toBe(chaves[0]);
-  expect(chaves[2]).toBe(chaves[1]);
-  expect(chaves[3]).toBe(chaves[2]);
+  await expect(gaveta.getByText(OUTROS_DADOS)).toBeVisible();
+  await gravar.click();
+  await expect(gaveta.getByText(OUTROS_DADOS)).toBeVisible();
+  await expect.poll(() => chaves.length).toBe(3);
+  expect(new Set(chaves).size).toBe(1);
+  // Uma perda só (a de 10 g): o saldo continua 490 (com chave nova no 409 seria 478, com duas perdas).
+  expect(Number(saldo())).toBe(490);
+  expect(consultar(`SELECT count(*) FROM estoque_movimento WHERE chave = '${chaves[0]}'`)).toBe("1");
   await page.unrouteAll({ behavior: "ignoreErrors" });
-  // Uma perda só, com a chave da 4ª tentativa: 500 g - 10 g.
-  await expect.poll(() => consultar(`SELECT (sum(s.quantidade) = 490)::text FROM estoque_saldo s JOIN estoque_item e ON e.id = s.item_id WHERE e.ingrediente_id = ${id}`)).toBe("true");
 });
 
-test("dar entrada (chave própria): a chave troca na recusa (4xx), fica no 500 e a entrada é gravada uma vez só", async ({ page }) => {
+test("dar entrada (chave própria): gravou e a resposta se perdeu; corrigida de 3 para 4, o servidor recusa (409) e a tela mantém a chave: uma entrada só", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await entrar(page, "gerente");
+  const id = Number(consultar(`SELECT id FROM ingrediente WHERE nome = '${ITEM_ENTRADA}'`));
+  const saldo = () => consultar(`SELECT coalesce(sum(s.quantidade), 0)::numeric::text FROM estoque_saldo s JOIN estoque_item e ON e.id = s.item_id WHERE e.ingrediente_id = ${id}`);
   await page.goto("/estoque");
   await page.getByRole("tab", { name: "Dar entrada" }).click();
-  const form = page.getByTestId("form-entrada");
   const item1 = page.getByTestId("linha-da-entrada-1");
   await item1.getByLabel("Ingrediente", { exact: true }).selectOption({ label: ITEM_ENTRADA });
   await item1.getByLabel("Quantidade", { exact: true }).fill("3");
-
-  // As entradas: 1ª recusada (409), 2ª erro do servidor (500); a 3ª vai ao servidor de verdade.
-  const chaves: string[] = [];
-  await page.route(
-    (u) => u.pathname === "/api/estoque/entradas",
-    async (rota) => {
-      if (rota.request().method() !== "POST") return rota.continue();
-      chaves.push(String((rota.request().postDataJSON() as { chave?: unknown }).chave));
-      const n = chaves.length;
-      if (n === 1) return rota.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ mensagem: "Recusa de teste da entrada." }) });
-      if (n === 2) return rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ mensagem: "Falha de teste da entrada." }) });
-      return rota.continue();
-    },
-  );
+  const { chaves, primeira } = await respostaPerdidaNa(page, "/api/estoque/entradas");
   const darEntrada = page.getByRole("complementary", { name: "Para dar entrada" }).getByRole("button", { name: "Dar entrada em 1 item" });
   await darEntrada.click();
-  await expect(page.getByText("Recusa de teste da entrada.")).toBeVisible();
+  await expect(page.getByText("Sem conexão com o servidor.", { exact: false })).toBeVisible();
+  expect(primeira.status).toBeLessThan(300);
+  const depoisDaPrimeira = saldo();
+  expect(Number(depoisDaPrimeira)).toBeGreaterThan(0);
+  // Corrige para 4 e toca: a 1ª já gravou, o servidor recusa e a tela explica; tocar de novo continua recusado.
+  await item1.getByLabel("Quantidade", { exact: true }).fill("4");
   await darEntrada.click();
-  await expect(page.getByText("Falha de teste da entrada.")).toBeVisible();
+  await expect(page.getByText(OUTROS_DADOS)).toBeVisible();
   await darEntrada.click();
-  await expect(page.getByTestId("entrada-gravada")).toHaveText("Entrada gravada: 1 item.");
-  expect(chaves).toHaveLength(3);
-  expect(chaves[1]).not.toBe(chaves[0]);
-  expect(chaves[2]).toBe(chaves[1]);
-  await expect(form).toHaveCount(0);
+  await expect(page.getByText(OUTROS_DADOS)).toBeVisible();
+  await expect.poll(() => chaves.length).toBe(3);
+  expect(new Set(chaves).size).toBe(1);
+  // Uma entrada só: o saldo é o da 1ª (com chave nova no 409 entraria a 2ª, com o valor em dobro).
+  expect(saldo()).toBe(depoisDaPrimeira);
+  expect(consultar(`SELECT count(*) FROM estoque_movimento WHERE chave = '${chaves[0]}'`)).toBe("1");
   await page.unrouteAll({ behavior: "ignoreErrors" });
-  // Uma entrada só, com a chave da 3ª tentativa; a da recusada nunca chegou ao banco.
-  const id = Number(consultar(`SELECT id FROM ingrediente WHERE nome = '${ITEM_ENTRADA}'`));
-  await expect.poll(() => consultar(`SELECT count(*) FROM estoque_movimento WHERE chave = '${chaves[2]}'`)).toBe("1");
-  expect(consultar(`SELECT count(*) FROM estoque_movimento WHERE chave = '${chaves[0]}'`)).toBe("0");
-  expect(consultar(`SELECT (sum(s.quantidade) > 0)::text FROM estoque_saldo s JOIN estoque_item e ON e.id = s.item_id WHERE e.ingrediente_id = ${id}`)).toBe("true");
 });
 
 test("custos do estoque: a falta limitada mostra 'Lançado no estoque' na linha e na planilha", async ({ page }) => {
@@ -217,4 +199,26 @@ test("custos do estoque: a falta limitada mostra 'Lançado no estoque' na linha 
   expect(daLinha(`Falta limitada ${SUFIXO}`)[col]).toBe("-200");
   expect(daLinha(`Sobra comum ${SUFIXO}`)[col]).toBe("50");
   await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("clube: ao voltar para a tela, o painel é lido de novo (hora da loja e regras atualizadas)", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  let leituras = 0;
+  page.on("request", (r) => {
+    if (r.method() === "GET" && new URL(r.url()).pathname === "/api/clube") leituras++;
+  });
+  await page.goto("/clube");
+  await expect(page.getByTestId("frase-da-previa")).toBeVisible();
+  await expect.poll(() => leituras).toBe(1);
+  // A aba some (celular dormindo) e volta.
+  const mudar = (estado: "hidden" | "visible") =>
+    page.evaluate((e) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => e });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, estado);
+  await mudar("hidden");
+  await page.waitForTimeout(300);
+  expect(leituras).toBe(1);
+  await mudar("visible");
+  await expect.poll(() => leituras).toBe(2);
 });
