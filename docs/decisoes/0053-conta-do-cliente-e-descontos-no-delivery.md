@@ -664,7 +664,14 @@ sem conta e o da conta apagada (o da conta que continua existindo, nunca, como a
   confirmou nem negou) ou `estorno_pendente` (a devolver), ou com a consulta ao provedor pedida e ainda sem resposta;
 - a devolução ainda não terminada (`pendente`, `enviado`, `falhou`, `a_conferir`; terminadas: `estornado` e
   `resolvido_a_mao`);
-- o Pix do caixa `aguardando`.
+- o Pix do caixa `aguardando`;
+- o Pix online vencido ou que falhou depois de gerado (`expirado`/`falhou`) que o provedor ainda não confirmou como não pago
+  depois da validade (migração 0139): enquanto o worker ainda pergunta ao provedor (os 30 minutos da 0139, até ele marcar) e
+  por **30 dias** depois do alerta "Pix não conferido" para a gerência. Se o cliente pagou e o banco não avisou, a gerência
+  precisa achar o pedido e devolver. Depois dos 30 dias, libera (o alerta já mandou conferir no banco). Vale para o pedido
+  concluído, o parado e o da conta apagada (a exclusão não tira o contato desse pedido na hora; o worker tira depois).
+  **Decisão do coordenador em 29/12/2026** (revisão do PR 694, 2ª rodada, L1): antes, esse pedido saía com o prazo normal e,
+  com a conta apagada, na hora, até dentro dos 30 minutos em que o sistema ainda pergunta ao provedor.
 - E, só no pedido parado: a cobrança online `pago`, um pagamento registrado no pedido que não foi devolvido, e o "pagar na
   entrega" (a entrega não aconteceu). Nesses casos o dinheiro entrou ou a cobrança existe e o pedido não terminou: alguém
   precisa resolver, e pode precisar falar com o cliente. O pedido fica com o contato até a gestão fechar ou cancelar;
@@ -685,8 +692,12 @@ pedido e a do pedido online.
   fica para depois.
 - **Pendência (revisão do PR 694, L4):** um pedido que o banco recusasse anonimizar faria a volta inteira do worker falhar
   (uma transação só), de hora em hora, e a gerência não recebe aviso; só o registro do worker mostra a falha. O caso conhecido
-  (o item já tirado da rodada aberta) foi corrigido e tem teste. Falta o aviso (ou pular o pedido com problema e avisar);
-  fica para depois.
+  (o item já tirado da rodada aberta) foi corrigido e tem teste. Outra causa (2ª rodada da revisão, L3): um pedido que muda
+  no meio (outra transação mexe nele entre a escolha da volta e a anonimização, e o banco recusa a troca) derruba a rodada
+  inteira, com até 500 pedidos. Falta o aviso (ou pular o pedido com problema e avisar); fica para depois.
+- **Corrigido na 2ª rodada (L4):** a descrição do ticket era cortada no limite de 500 por unidade de 16 bits e podia partir um
+  emoji ao meio; aí a anonimização não reconhecia o começo da observação. Agora o corte é por caractere de verdade
+  (`descricaoDoTicket`, em `pedidos-comum.ts`). Só muda o texto cortado; o ticket, a baixa e o envio são os mesmos.
 
 **Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/loja-acompanhar.teste.ts` e
 `packages/banco/testes/migracao-0177.teste.ts`):
@@ -701,7 +712,10 @@ pedido e a do pedido online.
   devolução `a_conferir` e Pix do caixa `aguardando` em pedidos CONCLUÍDOS há 91 dias; cobrança `pago` (sem pagamento
   registrado), pagamento registrado não devolvido (sem o `pago`) e "pagar na entrega" em pedidos PARADOS há 91 dias. Cada
   pedido podia ser anonimizado sem a guarda; com ela, nada sai. Sabotagem: sem as 6 guardas, os 6 casos ficam vermelhos;
-- a loja não grava um pedido online num balcão de 100 dias (L1);
+- a loja não grava um pedido online num balcão de 100 dias, e o totem não grava o pedido do totem num pedido alheio (só no
+  que ele mesmo abre) (L1 e L2 das revisões);
+- o Pix vencido sem a resposta do provedor: ainda perguntando e com o alerta de 29 dias, o contato fica (concluído, parado e
+  conta apagada, que não sai na hora); com o alerta de 31 dias, sai;
 - a descrição do ticket cortada no limite: só sai o pedaço que é mesmo o começo da observação, procurando do fim para o
   começo (`Pão · Obs.: vegano (G) · + Bacon · Obs.: sem s` com a observação "sem sal" fica `Pão · Obs.: vegano (G) · + Bacon`;
   L2);

@@ -891,12 +891,29 @@ async function recuarACriacao(pedidoId: number, dias: number) {
     await sql`UPDATE loja_pedido SET criado_em = now() - make_interval(days => ${dias}) WHERE pedido_id = ${pedidoId}`.execute(trx);
   });
 }
-/** Só no banco de teste, sem os gatilhos: a cobrança online do pedido terminou sem dinheiro (o Pix venceu). */
+/**
+ * Só no banco de teste, sem os gatilhos: a cobrança online do pedido terminou sem dinheiro (o Pix venceu há uma hora) e o
+ * provedor já respondeu, depois da validade, que não foi pago (0139).
+ */
 async function cobrancaVenceu(pedidoId: number) {
   await db.transaction().execute(async (trx) => {
     await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-    await sql`UPDATE loja_pagamento g SET estado = 'expirado', motivo = 'expirado', encerrado_em = now() FROM loja_pedido o
+    await sql`UPDATE loja_pagamento g SET estado = 'expirado', motivo = 'expirado', expira_em = now() - interval '1 hour',
+        encerrado_em = now() - interval '1 hour', respondida_em = now() FROM loja_pedido o
       WHERE o.id = g.loja_pedido_id AND o.pedido_id = ${pedidoId}`.execute(trx);
+  });
+}
+/**
+ * Só no banco de teste: o Pix venceu e o provedor NÃO respondeu que não foi pago. `dias` nulo: o worker ainda pergunta (sem o
+ * alerta); com número: o alerta "Pix não conferido" saiu há tantos dias (sem_resposta_em).
+ */
+async function pixSemResposta(pedidoId: number, dias: number | null) {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE loja_pagamento g SET estado = 'expirado', motivo = 'expirado', expira_em = now() - interval '1 hour',
+        encerrado_em = now() - interval '1 hour', respondida_em = NULL,
+        sem_resposta_em = CASE WHEN ${dias}::int IS NULL THEN NULL ELSE now() - make_interval(days => ${dias}::int) END
+      FROM loja_pedido o WHERE o.id = g.loja_pedido_id AND o.pedido_id = ${pedidoId}`.execute(trx);
   });
 }
 const estadoDaCobranca = async (pedidoId: number) =>
@@ -1158,6 +1175,48 @@ describe("LGPD (revisão do PR 694, B1 e L1): cada guarda do dinheiro em aberto 
     await anonimizarPedidosDaLoja(conferente, 10000);
     expect((await sql<{ nome: string }>`SELECT nome FROM pedido WHERE id = ${balcao}`.execute(db)).rows[0]!.nome).toBe("Balcão Alheio Fictício");
   });
+
+  it("L1 (2ª rodada): o Pix vencido sem a resposta do provedor segura o contato enquanto o worker pergunta e por 30 dias depois do alerta; depois libera (concluído, parado e conta apagada)", async () => {
+    const cancelar = (pedidoId: number) =>
+      replica((t) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${atendente.usuarioId})`.execute(t));
+    // Concluído (cancelado) sem conta, há 91 dias.
+    const concluido = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Pix Sem Resposta Concluído" });
+    await cancelar(concluido.pedidoId);
+    await recuarOFim(concluido.pedidoId, 91);
+    // Parado sem conta, há 91 dias.
+    const parado = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], nomeDoCliente: "Pix Sem Resposta Parado" });
+    await recuarACriacao(parado.pedidoId, 91);
+    // Da conta que vai ser apagada, concluído (cancelado) agora: sem a guarda, sairia na hora da exclusão.
+    const eu = await novaConta();
+    const daConta = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1, observacao: OBS }], contaId: eu.contaId, segredoDaConta: eu.segredo });
+    await cancelar(daConta.pedidoId);
+    const todos = [concluido, parado, daConta];
+    const situacao = async () => {
+      const r: { anonimizavel: boolean; anonimizado: boolean }[] = [];
+      for (const x of todos) r.push({ anonimizavel: await anonimizavel(x.pedidoId), anonimizado: (await contatoDoPedido(x.pedidoId)).anonimizado });
+      return r;
+    };
+    const NADA = { anonimizavel: false, anonimizado: false };
+
+    // 1. Ainda perguntando ao provedor (sem o alerta; os 30 minutos da 0139): fica, e a exclusão da conta não tira na hora.
+    for (const x of todos) await pixSemResposta(x.pedidoId, null);
+    await apagarContaDoCliente(loja, eu.segredo, { confirmar: true });
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    // 2. O alerta saiu há 29 dias: fica.
+    for (const x of todos) await pixSemResposta(x.pedidoId, 29);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    expect(await situacao()).toEqual([NADA, NADA, NADA]);
+    // 3. O alerta saiu há 31 dias: libera; o worker tira o contato, o nome e a observação dos três.
+    for (const x of todos) await pixSemResposta(x.pedidoId, 31);
+    for (const x of todos) expect(await anonimizavel(x.pedidoId)).toBe(true);
+    await anonimizarPedidosDaLoja(conferente, 10000);
+    for (const x of todos) {
+      expect(await contatoDoPedido(x.pedidoId)).toMatchObject(SEM_CONTATO);
+      expect((await observacoesDoPedido(x.pedidoId)).itens).toEqual([null]);
+    }
+  });
+
 });
 
 describe("aniversário (decisão do responsável, 26/12/2026; Portão 3, M4): o presente só com pelo menos 1 pedido pago", () => {

@@ -25,7 +25,7 @@ import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
 import { consumosDasFichas } from "./fichas";
-import type { RecusaPorFalta } from "./pedidos-comum";
+import { descricaoDoTicket, type RecusaPorFalta } from "./pedidos-comum";
 import { CARGOS, exigeSegundoFator, pode, QUEM_TEM_SEGUNDO_FATOR } from "./permissoes";
 import { calcularPrecoDoItem, calcularPrecosDosItens } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
@@ -646,7 +646,7 @@ export async function enviarRodadaNaTrx(
           i.cliente ? `Cliente: ${i.cliente}` : null,
         ].filter(Boolean);
         const lista = porTipo.get(t.tipoId) ?? [];
-        lista.push({ pedidoItemId: i.id, produtoId: pt.produtoId, quantidade: pt.quantidade, descricao: pedacos.join(" · ").slice(0, 500) });
+        lista.push({ pedidoItemId: i.id, produtoId: pt.produtoId, quantidade: pt.quantidade, descricao: descricaoDoTicket(pedacos as string[]) });
         porTipo.set(t.tipoId, lista);
       }
     }

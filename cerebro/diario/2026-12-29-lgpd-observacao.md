@@ -50,3 +50,13 @@
   a função ajudante é fechada para ela) em vez da mensagem da regra ("O item já foi enviado..."). É recusa do mesmo jeito.
 - **L4 (pendência, para depois):** um pedido que o banco recusasse anonimizar faria a volta do worker falhar de hora em hora,
   sem aviso para a gerência (só no registro do worker). Anotado na 0053.
+
+## Revisão do PR 694, 2ª rodada (aprovado sem bloqueador; leves feitos no mesmo branch, a 0177 ainda não está na main)
+- Main juntada de novo (até 0181; nenhuma mexe no que a 0177 troca). Testes num PostgreSQL só meu (porta 5755).
+- L1: o Pix vencido sem a resposta do provedor (0139) agora segura o contato enquanto o worker pergunta e por 30 dias depois
+  do alerta "Pix não conferido" (decisão do coordenador); vale para concluído, parado e conta apagada. Teste: ainda
+  perguntando e 29 dias, fica; 31 dias, sai. Os testes antigos do "Pix vencido" passaram a gravar a resposta do provedor.
+- L2: teste do ramo do totem no gatilho novo (pedido alheio recusado; o que ele abre, aceito).
+- L3: anotado na pendência L4 da 0053 (um pedido que muda no meio derruba a rodada inteira do worker).
+- L4: o corte da descrição do ticket em 500 passou a ser por caractere de verdade (`descricaoDoTicket`), sem partir emoji.
+- L5: corpo do PR atualizado.

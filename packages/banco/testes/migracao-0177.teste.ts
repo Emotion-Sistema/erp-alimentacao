@@ -114,6 +114,8 @@ describe("migração 0177: a observação do item e o pedido parado (LGPD); ida,
     expect(await sem("Pão · Obs.: vegano (G) · + Bacon · Obs.: com s", "sem sal")).toBe("Pão · Obs.: vegano (G) · + Bacon · Obs.: com s");
     expect(await sem("Pão · Obs.: vegano (G) · + Bacon · Obs.: sem sal", "sem sal")).toBe("Pão · Obs.: vegano (G) · + Bacon");
     expect(await sem("Pão · Obs.: sem sal (G) · + Bacon · Obs.: sem sal · Cliente: Ana", "sem sal")).toBe("Pão · Obs.: sem sal (G) · + Bacon · Cliente: Ana");
+    // L4 da 2ª rodada: o corte por caractere de verdade (emoji inteiro) é reconhecido pelo banco.
+    expect(await sem("X-Burger · Obs.: 😀😀😀", "😀😀😀 sem sal")).toBe("X-Burger");
 
     // 2. Volta: as funções da 0137 (e as do item) letra por letra, os gatilhos de antes, os ajudantes fora.
     expect(await reverterUltima(URL, calado)).toBe("0177");

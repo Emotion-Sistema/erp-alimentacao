@@ -17,7 +17,13 @@
 --     sem resposta (conferir_pedido_em);
 --   - a devolução (loja_estorno) ainda não terminada: 'pendente', 'enviado', 'falhou' ou 'a_conferir' (terminadas:
 --     'estornado' e 'resolvido_a_mao');
---   - o Pix do caixa (pix_cobranca) em 'aguardando'.
+--   - o Pix do caixa (pix_cobranca) em 'aguardando';
+--   - o Pix online encerrado sem pagamento ('expirado' ou 'falhou', com cobrança gerada) que o provedor ainda não confirmou
+--     como não pago depois da validade (respondida_em vazia ou antes da validade; migração 0139): enquanto o worker ainda
+--     pergunta ao provedor (sem_resposta_em vazia, os 30 minutos da 0139 e até ele marcar) e por 30 DIAS depois do alerta
+--     "Pix não conferido" (sem_resposta_em), para a gerência conferir no banco e, se foi pago, devolver ao cliente. Depois dos
+--     30 dias, libera (revisão do PR 694, 2ª rodada, L1; decisão do coordenador de 29/12/2026, adendo da 0053). Vale para o
+--     pedido concluído, o parado e a conta apagada (a exclusão não tira o contato na hora; o worker tira depois).
 -- E, só no pedido PARADO, também conta como em aberto (o dinheiro ou a cobrança existem e o pedido não terminou: alguém
 -- precisa resolver, e pode precisar falar com o cliente):
 --   - a cobrança online 'pago';
@@ -55,7 +61,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
                         AND (g.estado IN ('criando', 'aguardando', 'incerto', 'estorno_pendente') OR g.conferir_pedido_em IS NOT NULL))
       AND NOT EXISTS (SELECT 1 FROM loja_pagamento g JOIN loja_estorno e ON e.loja_pagamento_id = g.id
                       WHERE g.loja_pedido_id = o.id AND e.estado NOT IN ('estornado', 'resolvido_a_mao'))
-      AND NOT EXISTS (SELECT 1 FROM pix_cobranca c WHERE c.pedido_id = o.pedido_id AND c.estado = 'aguardando'))
+      AND NOT EXISTS (SELECT 1 FROM pix_cobranca c WHERE c.pedido_id = o.pedido_id AND c.estado = 'aguardando')
+      -- O Pix online encerrado que o provedor ainda não confirmou como não pago (0139): enquanto o worker pergunta e por 30
+      -- dias depois do alerta "Pix não conferido" (o cabeçalho).
+      AND NOT EXISTS (SELECT 1 FROM loja_pagamento g WHERE g.loja_pedido_id = o.id AND g.forma = 'pix' AND g.estado IN ('expirado', 'falhou')
+                        AND g.txid IS NOT NULL AND (g.respondida_em IS NULL OR g.respondida_em < g.expira_em)
+                        AND (g.sem_resposta_em IS NULL OR g.sem_resposta_em > now() - interval '30 days')))
 $$;
 
 -- A descrição do ticket sem o pedaço da observação (" · Obs.: <texto>", como o envio monta em pedidos.ts: depois do produto,
@@ -195,23 +206,19 @@ DROP TRIGGER producao_ticket_item_imutavel ON producao_ticket_item;
 CREATE TRIGGER producao_ticket_item_imutavel BEFORE DELETE ON producao_ticket_item FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER producao_ticket_item_so_anonimiza BEFORE UPDATE ON producao_ticket_item FOR EACH ROW EXECUTE FUNCTION producao_ticket_item_so_anonimiza();
 
--- O pedido online só nasce em pedido online (revisão do PR 694, L1): a loja pública só grava o pedido online ("online") num
--- pedido do canal delivery (o que ela mesma abre, na mesma transação: um pedido online por pedido), e o totem só o do totem
--- ("totem") num pedido aberto pelo autor técnico do totem. Sem isso, a loja comprometida apontava um pedido online para um
--- pedido alheio (um balcão de 100 dias, por exemplo) e o worker anonimizava esse pedido. Sem SECURITY DEFINER de propósito:
--- o usuário corrente tem de ser o de quem grava (como o gatilho da 0132). A gestão, o worker e o dono não mudam.
+-- O pedido online só nasce em pedido online (revisão do PR 694, L1): a loja pública só grava o pedido online num pedido do
+-- canal delivery (o que ela mesma abre, na mesma transação; um pedido online por pedido). Sem isso, a loja comprometida
+-- apontava um pedido online para um pedido alheio (um balcão de 100 dias, por exemplo) e o worker anonimizava esse pedido.
+-- O totem já era conferido (0120: loja_pedido_ponto_confere e totem_pedido_confere recusam o pedido do totem que não foi
+-- aberto pelo autor técnico do totem, nesta unidade, no canal da loja), e esse gatilho roda antes deste: aqui só a loja.
+-- Sem SECURITY DEFINER de propósito: o usuário corrente tem de ser o de quem grava (como o gatilho da 0132). A gestão, o
+-- worker e o dono não mudam.
 CREATE FUNCTION loja_pedido_so_em_pedido_online() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  -- Um IF por papel: cada conferência só é montada para o papel dela (a loja não executa a função do autor do totem).
   IF current_user = 'erp_loja' THEN
     IF NEW.ponto_de_venda IS DISTINCT FROM 'online'
        OR NOT EXISTS (SELECT 1 FROM pedido p WHERE p.id = NEW.pedido_id AND p.canal = 'delivery') THEN
       RAISE EXCEPTION 'O pedido online só nasce num pedido do canal delivery.' USING ERRCODE = 'insufficient_privilege';
-    END IF;
-  ELSIF current_user = 'erp_totem' THEN
-    IF NEW.ponto_de_venda IS DISTINCT FROM 'totem'
-       OR NOT EXISTS (SELECT 1 FROM pedido p WHERE p.id = NEW.pedido_id AND p.aberto_por = (SELECT a.id FROM totem_autor_tecnico() a)) THEN
-      RAISE EXCEPTION 'O pedido do totem só nasce num pedido aberto pelo totem.' USING ERRCODE = 'insufficient_privilege';
     END IF;
   END IF;
   RETURN NEW;
