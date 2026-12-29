@@ -721,7 +721,9 @@ quando, o resultado), mas sem os detalhes quando eles são dinheiro da empresa. 
   "valor..." ou um texto com "R$" num par ação e alvo fora da lista aprovada faz a rodada falhar. A lista aprovada é o
   que a decisão 0041 deixa o gerente ver, cada par com o motivo (o caixa: abertura, fechamento, conferência, contagem
   surpresa, recontagem dos envelopes, sangria e suprimento, cegos até a recontagem pela 0069; o pedido e a resposta da
-  autorização pelo celular; pagamento, estorno e desconto do pedido comum; preços do cardápio e dos adicionais; taxas,
+  autorização pelo celular e a senha de quem autoriza; a tolerância e o limite da gaveta; pagamento, estorno e desconto do
+  pedido comum (e o Pix simulado do totem na homologação); preços do cardápio e dos adicionais; o custo do ingrediente
+  (`custos.ver`, 0025); taxas,
   mínimos e limites da loja online; regras e presentes do Clube; o recebimento e a falta do motoboy; a devolução do
   pedido online, com a parte da fatura como incoerência conhecida da 0047). A conta do funcionário e a fatura da
   empresa (pela forma ou pelo resumo) contam como vazamento mesmo num par aprovado. Par novo com dinheiro só entra na

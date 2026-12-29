@@ -24,6 +24,8 @@ export const PARES_APROVADOS: readonly ParAprovado[] = [
   { acao: "caixa.operar", alvo: "caixa_movimento", porque: "sangria e suprimento: 0041 item 4, cego até a recontagem (0069)" },
   { acao: "caixa.operar", alvo: "caixa_autorizacao", porque: "pedido de autorização pelo celular (sangria, suprimento, desconto): 0039 e 0041, cego até a recontagem (0069)" },
   { acao: "caixa.autorizar", alvo: "caixa_autorizacao", porque: "resposta do gerente à autorização (sangria, suprimento, desconto, estorno do pedido comum): 0039, 0041; cego até a recontagem (0069)" },
+  { acao: "caixa.autorizar", alvo: "caixa_sessao", porque: "senha de quem autoriza (certa ou errada) com o valor da sangria ou do suprimento: 0039, 0041; cego até a recontagem (0069)" },
+  { acao: "caixa.configurar", alvo: "caixa_config", porque: "tolerância da diferença e limite da gaveta: o gerente configura o caixa (0039, 0041 item 5)" },
   { acao: "caixa.autorizar", alvo: "pedido", porque: "recusa da autorização pelo celular com a operação pedida (desconto do pedido comum): 0039" },
   { acao: "caixa.conferir", alvo: "caixa_sessao", porque: "conferência do fechamento e contagem surpresa (esperado, contado): 0041 item 4, 0069" },
   { acao: "caixa.conferir", alvo: "caixa_envelope", porque: "recontagem dos envelopes da sangria (contado e diferença): 0069, depois da recontagem" },
@@ -31,6 +33,7 @@ export const PARES_APROVADOS: readonly ParAprovado[] = [
   { acao: "pagamento.marcar_pago", alvo: "pedido", porque: "pagamento e estorno do pedido comum (Pix, cartão, dinheiro): 0041 item 4; a conta do funcionário e a fatura têm regra própria" },
   // Cardápio e delivery (o gerente cadastra produtos e configura a loja online; 0011, 0041).
   { acao: "cadastros.gerenciar", alvo: "produto", porque: "preço de venda, tamanhos e combos do cardápio: o gerente cadastra (0011)" },
+  { acao: "cadastros.gerenciar", alvo: "ingrediente_custo", porque: "custo do ingrediente: o gerente tem custos.ver (0025)" },
   { acao: "cadastros.gerenciar", alvo: "grupo_adicional", porque: "preço dos adicionais do cardápio: o gerente cadastra (0011)" },
   { acao: "delivery.configurar", alvo: "loja_online_bairro", porque: "taxa de entrega por bairro: o gerente configura a loja online (0073 H14)" },
   { acao: "delivery.configurar", alvo: "loja_online_config", porque: "pedido mínimo e limites da loja online: o gerente configura (0053, 0073)" },
@@ -40,6 +43,8 @@ export const PARES_APROVADOS: readonly ParAprovado[] = [
   { acao: "clube.gerenciar", alvo: "clube_regras", porque: "teto do desconto das regras do Clube: o gerente vê na tela (0072)" },
   // Entregas (0073): o recebimento e a falta do motoboy são da operação do caixa e da gerência.
   { acao: "motoboys.organizar", alvo: "entrega_recebimento", porque: "o dinheiro que o motoboy trouxe e a falta: prestação de contas da operação (0073 H32, H68)" },
+  // Totem (0066): o Pix simulado de um pedido do totem (só na homologação) leva o valor do pedido, como o pagamento comum.
+  { acao: "totens.gerenciar", alvo: "pedido", porque: "Pix simulado de um pedido do totem (homologação): o valor do pedido, como o pagamento do pedido comum (0041 item 4; 0066)" },
   // Incoerência conhecida (0047, item 7): o gerente cancela pedido online e a tela de cancelar já mostra a parte da fatura.
   { acao: "pagamento_online.devolver", alvo: "pedido", porque: "devolução e cancelamento do pedido online: o gerente cancela e a tela mostra o valor (0058; faturaCentavos: incoerência conhecida da 0047)" },
 ];
