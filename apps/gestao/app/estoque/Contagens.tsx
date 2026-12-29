@@ -67,6 +67,10 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
     const r = await chamar<ContagemVista>(url, "POST", comChave ? { ...corpo, chave } : corpo);
     setOcupado(false);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
+    // A chave troca SÓ quando o servidor grava (2xx). Na recusa (4xx), no 5xx e sem conexão ela fica: o 409 "já foi
+    // gravado com outros dados" quer dizer que a 1ª tentativa GRAVOU (a resposta se perdeu); com chave nova, o toque seguinte
+    // gravaria de novo. A recusa comum desfaz a transação e não guarda a chave: reenviar com ela, corrigido, grava normal
+    // (revisão do PR 711).
     if (comChave) setChave(novaChave());
     mostrar(r.dados);
     void recarregar();
