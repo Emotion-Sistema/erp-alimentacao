@@ -117,6 +117,15 @@ describe("migração 0200: aprovar a conta a pagar", () => {
       await x.query("COMMIT");
       await expect(aprovar(x, conta, 2, p.programador!)).rejects.toThrow(/Quem lançou ou mudou/);
       await aprovar(x, conta, 2, p.dono!);
+      // L2 (revisão do PR 736): quem gravou QUALQUER versão não aprova, mesmo que outra pessoa mexa depois.
+      const tres = await lancar(x, loja, p.financeiro!);
+      for (const [v, por] of [[2, p.dono!], [3, p.financeiro!]] as const) {
+        await x.query("BEGIN");
+        await versao(x, loja, tres, v, por);
+        await x.query("COMMIT");
+      }
+      await expect(aprovar(x, tres, 3, p.dono!)).rejects.toThrow(/Quem lançou ou mudou/);
+      await aprovar(x, tres, 3, p.gerente_geral!);
       // Cancelada não se aprova.
       const cancelada = await lancar(x, loja, p.financeiro!);
       await x.query("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES ($1, 'Em dobro', $2)", [cancelada, p.financeiro]);
@@ -139,6 +148,35 @@ describe("migração 0200: aprovar a conta a pagar", () => {
       await expect(x.query("INSERT INTO fin_conta_pagar_aprovacao (conta_id, versao, por) VALUES (1, 1, 1)")).rejects.toThrow(/permission denied/);
     });
     await expect(q("DELETE FROM fin_conta_pagar_aprovacao")).rejects.toThrow(/não pode ser alterado nem apagado/);
+  });
+
+  it("L3 (caminho do banco): a aprovação por SQL espera a mudança aberta noutra conexão (a conta travada) e é recusada", { timeout: 60_000 }, async () => {
+    await c.query(PERMISSOES_DAS_TABELAS);
+    const b = (await q<{ unidade: number }>("SELECT max(id) AS unidade FROM unidade"))[0]!;
+    const p = Object.fromEntries((await q<{ login: string; id: number }>("SELECT login, id FROM usuario WHERE login LIKE 'm200.%' AND login <> 'm200.ex'")).map((x) => [x.login.slice(5), x.id]));
+    const energia = (await q<{ id: number }>("SELECT id FROM fin_categoria WHERE chave = 'ocupacao.energia'"))[0]!.id;
+    const loja = { unidade: b.unidade, pessoas: p, energia };
+    await comoPapel("erp_app", async (muda) => {
+      await comoPapel("erp_app", async (aprova) => {
+        const conta = await lancar(muda, loja, p.financeiro!);
+        await muda.query("BEGIN");
+        await versao(muda, loja, conta, 2, p.administrador!);
+        const pid = (await aprova.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+        const r = aprovar(aprova, conta, 1, p.dono!).then(
+          () => "aprovou",
+          (e: Error) => e.message,
+        );
+        let esperando = false;
+        for (let i = 0; i < 200 && !esperando; i++) {
+          esperando = (await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock'", [pid]))[0]!.n === 1;
+          if (!esperando) await new Promise((x) => setTimeout(x, 25));
+        }
+        await muda.query("COMMIT");
+        expect(esperando).toBe(true);
+        expect(await r).toMatch(/A conta mudou/);
+        expect(await q("SELECT count(*)::int AS n FROM fin_conta_pagar_aprovacao WHERE conta_id = $1", [conta])).toEqual([{ n: 0 }]);
+      });
+    });
   });
 
   it("com aprovação, a volta é recusada; sem, volta (o índice sai junto)", { timeout: 120_000 }, async () => {

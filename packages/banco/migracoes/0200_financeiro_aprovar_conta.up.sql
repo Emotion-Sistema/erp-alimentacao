@@ -1,7 +1,7 @@
 -- 0200: contas a pagar, aprovar (E30 PR 3; RC-15; decisão 0079, adendo do PR 3). Só adiciona.
 --
 -- A conta a pagar é aprovada antes de ser paga (H3, resposta R3): a aprovação vale para UMA versão da conta. Mudou a conta
--- depois (valor, data, categoria), volta a "a aprovar". Quem criou a conta e quem gravou a versão que vale não a aprovam.
+-- depois (valor, data, categoria), volta a "a aprovar". Quem criou a conta ou gravou qualquer versão dela não a aprova.
 -- Aprovam os sócios e o programador (resposta R3, "Só Sócios", e a pergunta P1 do plano, respondida pelo responsável em
 -- 29/12/2026: "Programador aprova"). Nada se apaga nem muda (RC-17).
 
@@ -34,7 +34,7 @@ CREATE TRIGGER fin_conta_pagar_aprovacao_imutavel BEFORE UPDATE OR DELETE ON fin
 CREATE TRIGGER fin_conta_pagar_aprovacao_sem_truncate BEFORE TRUNCATE ON fin_conta_pagar_aprovacao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- A aprovação: a conta travada (a mudança e a aprovação ao mesmo tempo entram uma depois da outra), só READ COMMITTED; a
--- versão é a que vale; a conta não está cancelada; quem aprova tem o cargo e não criou a conta nem gravou a versão.
+-- versão é a que vale; a conta não está cancelada; quem aprova tem o cargo e não criou a conta nem gravou versão dela.
 CREATE FUNCTION fin_conta_pagar_aprovacao_regra() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   conta fin_conta_pagar;
@@ -54,7 +54,8 @@ BEGIN
   IF NOT fin_pode_aprovar_conta(NEW.por, conta.unidade_id) THEN
     RAISE EXCEPTION 'Só os sócios aprovam contas a pagar.' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.por = conta.criado_por OR NEW.por = atual.por THEN
+  -- Quem criou a conta ou gravou QUALQUER versão dela não aprova (revisão do PR 736, L2).
+  IF NEW.por = conta.criado_por OR EXISTS (SELECT 1 FROM fin_conta_pagar_versao WHERE conta_id = NEW.conta_id AND por = NEW.por) THEN
     RAISE EXCEPTION 'Quem lançou ou mudou a conta não a aprova: peça a outro sócio.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;

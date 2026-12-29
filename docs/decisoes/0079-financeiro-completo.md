@@ -216,11 +216,22 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   teste (N2).
 
 ### Hipóteses deste PR (aprovadas como hipótese pelo coordenador; aguardam o "ok" do responsável)
-- **D14.** "Quem lançou não aprova a própria" vale para quem criou a conta e para quem gravou a versão que vale.
+- **D14. (decisão do coordenador na revisão do PR 736, L2)** Quem criou a conta ou gravou QUALQUER versão dela não a aprova
+  (o sócio que mudou o valor não aprova o valor que ele mesmo pôs, mesmo que outra pessoa mexa depois só na descrição).
+  Conferido no domínio e no banco.
 - **D15.** A aprovação vale para uma versão: qualquer mudança pede aprovação de novo; cancelar não.
 - **D16.** Sem "desfazer aprovação" neste PR: quem quiser reavaliar muda a conta (com motivo) ou cancela.
 - **D17.** O banco confere de novo o cargo de quem aprova.
 - **D18.** A exceção da despesa fixa cujo modelo um sócio aprovou (H13) fica para o PR 7.
+
+### Revisão do PR 736 (aprovado com leves; escolhas do coordenador)
+- **L1:** a lista e o detalhe mostram "aprovada" só quando a versão MOSTRADA foi aprovada (as versões e as aprovações vêm
+  de leituras separadas; se a conta mudou entre elas, aparece "a aprovar"). **Para o PR 4:** o pagamento confere a aprovação
+  no banco, com a conta travada, nunca pela lista.
+- **L3:** a trava da conta tem teste nos dois caminhos (o domínio e o gatilho), com a mudança aberta noutra conexão.
+- **L5:** na auditoria, a aprovação da conta a pagar aparece inteira para quem tem `financeiro.ver` (o administrador), porque
+  os mesmos dados já estão no detalhe da conta (`ACOES_FINANCEIRAS_A_QUEM_VE` em `consultas.ts`); as outras ações financeiras
+  continuam pedindo a própria ação (a regra do motoboy), e o gerente que não é sócio continua sem ver.
 
 ### Evidência
 - `packages/dominio/testes/financeiro-contas-a-pagar-aprovar.teste.ts`: quem aprova e quem é recusado (com a recusa na

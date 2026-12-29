@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   anexarNaContaAPagar,
+  consultarAuditoria,
   aprovarContaAPagar,
   cancelarContaAPagar,
   lancarContaAPagar,
@@ -186,3 +187,82 @@ describe("leves da conferência do PR 727", () => {
     expect(resultados.join(" ")).not.toMatch(/deadlock/i);
   });
 });
+
+describe("revisão do PR 736", () => {
+  it("L1: lendo a lista e a conta enquanto ela muda, \"aprovada\" só aparece na versão que foi aprovada", { timeout: 120_000 }, async () => {
+    const c = await lancarContaAPagar(db, financeiro, umaConta(nome("Lida enquanto muda")));
+    await aprovarContaAPagar(db, socio, { id: c.id, versao: 1 });
+    let parar = false;
+    const erradas: string[] = [];
+    let leituras = 0;
+    const ler = async () => {
+      while (!parar) {
+        const l = (await listarContasAPagar(db, investidor)).contas.find((x) => x.id === c.id);
+        if (l && l.situacao === "aprovada" && l.versao !== 1) erradas.push(`lista: versão ${l.versao} aprovada`);
+        const d = await verContaAPagar(db, investidor, { id: c.id });
+        if (d.situacao === "aprovada" && d.atual.versao !== 1) erradas.push(`detalhe: versão ${d.atual.versao} aprovada`);
+        leituras++;
+      }
+    };
+    const mudar = async () => {
+      for (let v = 1; v <= 15; v++)
+        await mudarContaAPagar(db, adm, { ...umaConta(c.atual.descricao, { parcelas: [{ vencimento: hoje, valorCentavos: 9_900 + v }] }), id: c.id, versao: v, motivo: `Mudança ${v}` });
+      parar = true;
+    };
+    await Promise.all([ler(), ler(), ler(), mudar()]);
+    expect(leituras).toBeGreaterThan(10);
+    expect(erradas).toEqual([]);
+    expect((await verContaAPagar(db, investidor, { id: c.id })).situacao).toBe("a_aprovar");
+  });
+
+  it("L2: quem gravou qualquer versão não aprova, mesmo que outra pessoa mexa depois só na descrição", async () => {
+    const c = await lancarContaAPagar(db, financeiro, umaConta(nome("R$ 10"), { parcelas: [{ vencimento: hoje, valorCentavos: 1_000 }] }));
+    await mudarContaAPagar(db, socio, { ...umaConta(c.atual.descricao, { parcelas: [{ vencimento: hoje, valorCentavos: 900_000 }] }), id: c.id, versao: 1, motivo: "Valor certo" });
+    const v3 = await mudarContaAPagar(db, financeiro, { ...umaConta(nome("Só a descrição"), { parcelas: [{ vencimento: hoje, valorCentavos: 900_000 }] }), id: c.id, versao: 2, motivo: "Descrição" });
+    expect(v3.atual.versao).toBe(3);
+    expect((await verContaAPagar(db, socio, { id: c.id })).podeAprovar).toBe(false);
+    const recusa = await erroDe(aprovarContaAPagar(db, socio, { id: c.id, versao: 3 }));
+    expect([recusa.codigo, recusa.message]).toEqual(["sem_permissao", "Quem lançou ou mudou a conta não a aprova: peça a outro sócio."]);
+    expect((await aprovarContaAPagar(db, investidor, { id: c.id, versao: 3 })).situacao).toBe("aprovada");
+  });
+
+  it("L3 (caminho do domínio): a aprovação espera a mudança aberta noutra conexão e é recusada como \"a conta mudou\"", { timeout: 60_000 }, async () => {
+    const c = await lancarContaAPagar(db, financeiro, umaConta(nome("Mudança aberta")));
+    const resultado = await db.connection().execute(async (outra) => {
+      await sql`BEGIN`.execute(outra);
+      const v = (
+        await sql<{ id: string }>`INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por)
+          VALUES (${c.id}, 2, ${energia}, ${c.atual.descricao}, ${`${hoje.slice(0, 7)}-01`}::date, 5000, 1, 'Mudança aberta', ${chave()}, ${adm.usuarioId}) RETURNING id`.execute(outra)
+      ).rows[0]!.id;
+      await sql`INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) VALUES (${v}, 1, ${hoje}::date, 5000)`.execute(outra);
+      const aprovar = aprovarContaAPagar(db, socio, { id: c.id, versao: 1 }).then(
+        () => "aprovou",
+        (e: Error & { codigo?: string }) => `${e.codigo}: ${e.message}`,
+      );
+      let esperando = false;
+      for (let i = 0; i < 200 && !esperando; i++) {
+        await sql`SELECT pg_stat_clear_snapshot()`.execute(outra);
+        esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`.execute(outra)).rows[0]!.n > 0;
+        if (!esperando) await new Promise((r) => setTimeout(r, 25));
+      }
+      await sql`COMMIT`.execute(outra);
+      return { esperando, r: await aprovar };
+    });
+    expect(resultado.esperando).toBe(true);
+    expect(resultado.r).toBe("conflito: A conta mudou enquanto você olhava. Abra de novo para aprovar a versão que vale agora.");
+    expect(await aprovacoes(c.id)).toBe(0);
+  });
+
+  it("L5: na auditoria da aprovação, o administrador (tem o financeiro, não a ação) vê os detalhes; o gerente não", async () => {
+    const c = await lancarContaAPagar(db, financeiro, umaConta(nome("Auditoria da aprovação"), { parcelas: [{ vencimento: hoje, valorCentavos: 7_777 }] }));
+    await aprovarContaAPagar(db, socio, { id: c.id, versao: 1 });
+    const daAprovacao = (l: { acao: string; alvoId: string | null }) => l.acao === "financeiro.contas_pagar_aprovar" && l.alvoId === String(c.id);
+    const doAdm = (await consultarAuditoria(db, adm, { acao: "financeiro.contas_pagar_aprovar", limite: 200 })).filter(daAprovacao);
+    expect(doAdm).toHaveLength(1);
+    expect(doAdm[0]!.detalhes).toMatchObject({ operacao: "aprovar_conta_a_pagar", versao: 1, valorCentavos: 7_777 });
+    const doGerente = (await consultarAuditoria(db, await atorDoCargo(db, "gerente"), { acao: "financeiro.contas_pagar_aprovar", limite: 200 })).filter(daAprovacao);
+    expect(doGerente).toHaveLength(1);
+    expect(Object.keys(doGerente[0]!.detalhes as object).sort()).toEqual(["oculto", "operacao"]);
+  });
+});
+

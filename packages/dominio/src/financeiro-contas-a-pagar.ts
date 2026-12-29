@@ -312,7 +312,7 @@ const esquemaAprovar = z.object({ id: id("Conta"), versao: z.number({ error: "Ve
 /**
  * Aprova a conta (H3; resposta R3: "Só Sócios"; P1 respondida em 29/12/2026: "Programador aprova"). `versao` é a que a pessoa estava vendo:
  * se a conta mudou, recusa (a aprovação vale para uma versão; mudou depois, volta a "a aprovar"). Quem criou a conta ou gravou
- * a versão que vale não a aprova (D14). Aprovar de novo a mesma versão devolve a conta como está. O banco confere tudo de novo.
+ * qualquer versão dela não a aprova (D14). Aprovar de novo a mesma versão devolve a conta como está. O banco confere tudo de novo.
  */
 export async function aprovarContaAPagar(db: Banco, ator: Ator | null, dados: unknown): Promise<DetalheDaContaAPagar> {
   const quem = await daUnidade(db, ator, "financeiro.contas_pagar_aprovar");
@@ -326,7 +326,10 @@ export async function aprovarContaAPagar(db: Banco, ator: Ator | null, dados: un
       const atual = (await versoes(trx, [d.id]))[0];
       if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
       if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você olhava. Abra de novo para aprovar a versão que vale agora.");
-      if (quem.usuarioId === conta.criado_por || quem.usuarioId === atual.porId)
+      // Quem criou a conta ou gravou QUALQUER versão dela não aprova (revisão do PR 736, L2: o sócio que mudou o valor não aprova
+      // o valor que ele mesmo pôs, mesmo que outra pessoa mexa depois só na descrição).
+      const todas = await versoes(trx, [d.id]);
+      if (quem.usuarioId === conta.criado_por || todas.some((v) => v.porId === quem.usuarioId))
         throw new ErroDeRegra("sem_permissao", "Quem lançou ou mudou a conta não a aprova: peça a outro sócio.");
       const r = await sql`INSERT INTO fin_conta_pagar_aprovacao (conta_id, versao, por) VALUES (${d.id}, ${d.versao}, ${quem.usuarioId}) ON CONFLICT (conta_id, versao) DO NOTHING`.execute(trx);
       if (!r.numAffectedRows) return;
@@ -420,7 +423,8 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
       WHERE c.id = ${contaId} AND c.unidade_id = ${unidadeId}`.execute(db)
   ).rows[0];
   if (!conta) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
-  const [atual, ...anteriores] = await versoes(db, [contaId]);
+  const todasAsVersoes = await versoes(db, [contaId]);
+  const [atual, ...anteriores] = todasAsVersoes;
   const anexos = (
     await sql<{ id: number; tipo: "image/webp" | "application/pdf"; nome: string | null; bytes: number; por: string; em: string }>`
       SELECT a.id, a.tipo, a.nome, octet_length(a.conteudo) AS bytes, u.nome AS por, to_char(a.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em
@@ -450,9 +454,12 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar") && !cancelada,
     aprovacao,
     aprovacoes,
-    // Aprova quem tem a ação, a conta ainda a aprovar e a pessoa não criou a conta nem gravou a versão que vale (D14).
+    // Aprova quem tem a ação, a conta ainda a aprovar e a pessoa não criou a conta nem gravou nenhuma versão dela (D14).
     podeAprovar:
-      situacao === "a_aprovar" && pode(quem.cargoAtivo, "financeiro.contas_pagar_aprovar") && quem.usuarioId !== conta.criado_por_id && quem.usuarioId !== atual.porId,
+      situacao === "a_aprovar" &&
+      pode(quem.cargoAtivo, "financeiro.contas_pagar_aprovar") &&
+      quem.usuarioId !== conta.criado_por_id &&
+      !todasAsVersoes.some((v) => v.porId === quem.usuarioId),
   };
 }
 
@@ -491,8 +498,9 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
           ? sql`AND x.conta_id IS NULL AND NOT ${aprovadaSql}`
           : sql``;
   const contas = (
-    await sql<{ id: number; cancelada: boolean; aprovada: boolean; anexos: number }>`
-      SELECT c.id, x.conta_id IS NOT NULL AS cancelada, ${aprovadaSql} AS aprovada,
+    await sql<{ id: number; cancelada: boolean; aprovadas: number[]; anexos: number }>`
+      SELECT c.id, x.conta_id IS NOT NULL AS cancelada,
+        ARRAY(SELECT ap.versao FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = c.id) AS aprovadas,
         (SELECT count(*)::int FROM fin_conta_pagar_anexo a WHERE a.conta_id = c.id) AS anexos
       FROM fin_conta_pagar c LEFT JOIN fin_conta_pagar_cancelamento x ON x.conta_id = c.id
       WHERE c.unidade_id = ${quem.unidadeId} ${filtro}
@@ -509,7 +517,12 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
     contas: contas.flatMap((c) => {
       const v = atuais.get(c.id);
       if (!v || v.parcelas.length === 0) return [];
-      const situacao: SituacaoDaContaAPagar = c.cancelada ? "cancelada" : c.aprovada ? "aprovada" : "a_aprovar";
+      // "Aprovada" pela versão MOSTRADA (revisão do PR 736, L1): as versões e as aprovações vêm de duas leituras; se a conta mudou
+      // entre elas, a versão nova (ainda sem aprovação) aparece "a aprovar", nunca "aprovada". Quem paga (PR 4) confere a
+      // aprovação no banco, com a conta travada, nunca pela lista.
+      const situacao: SituacaoDaContaAPagar = c.cancelada ? "cancelada" : c.aprovadas.includes(v.versao) ? "aprovada" : "a_aprovar";
+      // O filtro da situação foi feito na primeira leitura; a conta que mudou entre as duas fica de fora do filtro dela.
+      if (d.situacao && d.situacao !== situacao) return [];
       return [{
         id: c.id,
         situacao,

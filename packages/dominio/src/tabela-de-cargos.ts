@@ -94,7 +94,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "pagamento_online.devolver": { grupo: "Caixa", frase: "Tentar de novo uma devolução online e cancelar um pedido online pago, devolvendo o dinheiro pelo provedor" },
   // Financeiro
   "financeiro.ver": { grupo: "Financeiro", frase: "Ver o financeiro (contas)" },
-  "financeiro.gerenciar": { grupo: "Financeiro", frase: "Mudar o plano de contas, fechar as faturas dos convênios e registrar o pagamento delas, e registrar a diferença em dinheiro da prestação do motoboy" },
+  "financeiro.gerenciar": { grupo: "Financeiro", frase: "Lançar, mudar e cancelar contas a pagar, mudar o plano de contas, fechar as faturas dos convênios e registrar o pagamento delas, e registrar a diferença em dinheiro da prestação do motoboy" },
   "financeiro.contas_gerenciar": { grupo: "Financeiro", frase: "Cadastrar os bancos, o cartão da empresa e o cofre, e lançar o saldo inicial de cada um" },
   "financeiro.contas_pagar_aprovar": { grupo: "Financeiro", frase: "Aprovar as contas a pagar antes do pagamento (nunca a que a própria pessoa lançou ou mudou)" },
   "faturamento.ver": { grupo: "Financeiro", frase: "Ver o faturamento do mês" },
