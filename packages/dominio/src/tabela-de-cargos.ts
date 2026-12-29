@@ -52,6 +52,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "entregas.liberar_codigo": { grupo: "Vendas e atendimento", frase: "Liberar o código da entrega depois de falar com o cliente" },
   "empresas.ver": { grupo: "Vendas e atendimento", frase: "Ver os pedidos de orçamento das empresas (site)" },
   "empresas.gerenciar": { grupo: "Vendas e atendimento", frase: "Mudar a situação dos pedidos de orçamento das empresas" },
+  "paineis.ver": { grupo: "Vendas e atendimento", frase: "Abrir os Painéis (indicadores); o valor em R$ e a lista dos pedidos seguem as permissões de cada um" },
   // Caixa
   "caixa.operar": { grupo: "Caixa", frase: "Trabalhar no caixa: abrir, receber e fechar" },
   "pagamento.marcar_pago": { grupo: "Caixa", frase: "Marcar um pedido como pago" },

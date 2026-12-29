@@ -8,7 +8,8 @@ export type CodigoDeErro =
   | "bloqueado" // muitas tentativas erradas
   | "segundo_fator" // falta confirmar o código do aplicativo autenticador
   | "confirmar_codigo" // ação sensível na estação: digite o código pessoal de novo
-  | "trocar_senha"; // entrou com a senha provisória: crie a senha nova (decisão 0011, "Definir nova senha")
+  | "trocar_senha" // entrou com a senha provisória: crie a senha nova (decisão 0011, "Definir nova senha")
+  | "desatualizado"; // o que a tela mostra ficou velho (ex.: o painel foi calculado em outro dia; decisão 0081): atualize a tela
 
 export class ErroDeRegra extends Error {
   constructor(
