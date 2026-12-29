@@ -97,6 +97,8 @@ echo "== o ci.yml usa a regra do jeito certo"
 CI=.github/workflows/ci.yml
 conferir 1 "no push da main, a matriz da tela é a inteira (a mesma do areas.sh)" \
   "$(grep -cF "fromJSON(github.event_name == 'pull_request' && needs.mudou.outputs.partes_tela || '[\"1\",\"2\",\"3\",\"4\",\"treino\",\"totem\"]')" "$CI")"
+conferir 1 "o push na main não é cancelado pela junção seguinte (a rede de segurança termina)" \
+  "$(grep -cxF "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$CI")"
 conferir 1 "o trabalho \"O que mudou\" grava as áreas" "$(grep -cF 'bash scripts/ci/areas.sh >> "$GITHUB_OUTPUT"' "$CI")"
 
 echo "== as telas e os ensaios não usam nada que a regra deixe de fora"

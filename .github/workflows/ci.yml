@@ -5,9 +5,12 @@ on:
   push:
     branches: [main]
 
+# PR: o commit novo cancela a rodada antiga. Push na main (29/12/2026): NÃO cancela a rodada em andamento, senão cada junção
+# cancelava a anterior e a rede de segurança (tudo, sem filtro) quase nunca terminava; o GitHub deixa uma em andamento e só a
+# mais nova esperando (as do meio saem da fila).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

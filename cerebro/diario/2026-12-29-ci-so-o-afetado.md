@@ -23,6 +23,9 @@
   regra ficar para trás: destinos dos imports das 3 suítes de tela, nenhum aplicativo importa de outro, quais aplicativos
   cada tela sobe, quem lê `docs/` ou `cerebro/`, e que o `ci.yml` usa a lista inteira no push da main. Sabotagens feitas
   (site sem área, import do totem na loja, tela lendo docs): ficaram vermelhas e foram desfeitas.
+- Achado: a cada junção na main o CI anterior da main era CANCELADO (`cancel-in-progress: true`); na manhã de 29/12, 7
+  rodadas seguidas da main foram canceladas e a última que terminou foi a `e92ad246`. A "rede de segurança" quase nunca
+  terminava. Agora só o PR cancela a rodada antiga; na main fica uma em andamento e só a mais nova esperando.
 - `.github/workflows/ci.yml`: a matriz da tela vem do "O que mudou" num PR (lista inteira no push na main); homologação e
   backup são pulados quando a área deles não muda. O "Lint, tipos, testes e build" aceita a tela pulada só num PR com a
   lista vazia. No push na main as condições conferem o evento: roda tudo, sem filtro.
@@ -47,5 +50,11 @@ PRs de totem e de testes de tela (6 a 7 trabalhos a menos cada). `packages/` con
 a imagem usam o domínio e o banco).
 
 ## O que ficou pendente
+- `Testes de tela (1)` falhou neste PR em `avisos.spec.ts:33` (linha 49: "Li e entendi" não deixa o comunicado
+  "resolvido"). NÃO é deste PR (só CI): o mesmo teste falhou igual no PR `feat/e32-calculadoras-base`, na mesma main, e a
+  ordem dos testes antes dele é a mesma da última rodada verde da main. Passou às 08h33 (horário de Brasília) e falhou às
+  09h48 e 09h59; nenhum código de avisos mudou desde a última main verde. Hipótese a investigar em tarefa própria: algo
+  depende da hora (UTC × Brasília, janela 09h a 12h). Na tela, o erro do "Li e entendi" some porque a releitura seguinte
+  limpa a mensagem (`carregar` faz `setErro("")`), então a falha fica muda.
 - Ver o próprio PR rodar tudo (mexe em `.github/`) e o primeiro PR de totem ou de texto rodar só a sua parte.
 - Se a fila ainda travar: o próximo passo é olhar `packages/` (hoje sempre "tudo"), não afrouxar esta regra.
