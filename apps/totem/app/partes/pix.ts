@@ -489,7 +489,15 @@ export function acoesDoPix({
         // viu o QR; no cartão, pergunta à maquininha). A rede caiu nesse meio-tempo: a cobrança fica guardada e a tela volta com ela.
         if (vezRef.current !== vez || pedidoRef.current !== pedido || ![...DE_PAGAR, "semrede"].includes(telaRef.current)) {
           // Cancelada, o ponto da troca volta: revisa de novo, para a tela mostrar o saldo certo.
-          descarteRef.current = (ehDoCartao(c) ? fonte.cancelarCartao(c.id) : fonte.cancelar(c.id)).then(() => undefined, () => undefined).finally(() => setRecusas((n) => n + 1));
+          // No cartão, a fonte decide a marca de "sem confirmação" com quem está ali na hora da resposta (B1 da 2ª revisão do PR 696):
+          // um pedido em montagem marca (pode ser a mesma pessoa); o descanso vazio não (a retomada resolve a cobrança).
+          const alguemAli = () => !(telaRef.current === "descanso" && pedidoRef.current.itens.length === 0);
+          descarteRef.current = (ehDoCartao(c) ? fonte.cancelarCartao(c.id, { descarte: { alguemAli } }) : fonte.cancelar(c.id))
+            .then(() => undefined, () => undefined)
+            .finally(() => {
+              setRecusas((n) => n + 1);
+              sincronizarSemConfirmacao();
+            });
           return;
         }
         setEsperandoADeAntes(false);
@@ -542,6 +550,9 @@ export function acoesDoPix({
         setErro(e instanceof Error ? e.message : forma === "cartao" ? "Não deu para mandar à maquininha agora. Tente de novo ou pague no caixa." : "Não deu para gerar o Pix agora. Tente de novo ou pague no caixa.");
       } finally {
         if (pagandoRef.current === vez) pagandoRef.current = 0;
+        // A porta do Pagar pode ter achado um cartão sem confirmação guardado no aparelho e seguido (L4 da 2ª revisão do PR 696): a
+        // marca está na fonte, e a tela passa a saber antes de mostrar o fim (o Pix vencido nunca diz só "Nada foi cobrado.").
+        if (vezRef.current === vez) sincronizarSemConfirmacao();
       }
   };
   return {

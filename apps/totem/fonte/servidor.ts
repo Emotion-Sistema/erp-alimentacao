@@ -325,17 +325,26 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
    * O servidor disse como a cobrança está. Acabou sem pagamento: o aparelho esquece (no cartão também recusado, não mandado e sem
    * confirmação, que nunca libera e devolve sozinho se a maquininha cobrar). Acabou (com a devolução também): a chave é trocada.
    */
-  function anotar(cobrancaId: string, estado: CancelamentoNaResposta["estado"] | CartaoNaResposta["estado"]) {
+  function anotar(cobrancaId: string, estado: CancelamentoNaResposta["estado"] | CartaoNaResposta["estado"], { descarte }: { descarte?: { alguemAli: () => boolean } } = {}) {
     const semPagamento = SEM_PAGAMENTO.has(estado);
-    // Um cartão DO PEDIDO DE AGORA sem confirmação: anotado para o pedido inteiro (B2). O dono é o número do pedido do Pagar (ou de
-    // quando a tela assumiu a cobrança); a de outra pessoa, resolvida ao mesmo tempo, não marca (L14).
-    if (estado === "sem_confirmacao" && donos.get(cobrancaId) === vezDoPedido) semConfirmacaoNoPedido = true;
+    /** O "Pagar" atrasado acabou sem confirmação com o totem no descanso, sem ninguém: a chave fica para a retomada resolver. */
+    let chaveParaARetomada = false;
+    if (estado === "sem_confirmacao") {
+      // Um cartão DO PEDIDO DE AGORA sem confirmação: anotado para o pedido inteiro (B2). O dono é o número do pedido do Pagar (ou de
+      // quando a tela assumiu a cobrança); a de outra pessoa, resolvida ao mesmo tempo, não marca (L14).
+      if (donos.get(cobrancaId) === vezDoPedido) semConfirmacaoNoPedido = true;
+      // O cancelar do "Pagar com cartão" que respondeu depois de o pedido zerar (B1 da 2ª revisão do PR 696): com um pedido em
+      // montagem, alguém está ali (pode ser a mesma pessoa, depois de a internet cair e voltar): marca. No descanso, sem pedido, não
+      // marca (a próxima pessoa não herda), e a chave fica guardada para a retomada resolver.
+      else if (descarte?.alguemAli()) semConfirmacaoNoPedido = true;
+      else if (descarte) chaveParaARetomada = true;
+    }
     if (naTela.atual?.cobrancaId === cobrancaId && semPagamento) naTela.guardar(null);
     const t = porCobranca.get(cobrancaId);
     if (!t || (!semPagamento && estado !== "devolvido")) return;
     t.acabou = true;
     porCobranca.delete(cobrancaId);
-    if (naTela.pagando === t.chave) naTela.guardarPagando(null);
+    if (naTela.pagando === t.chave && !chaveParaARetomada) naTela.guardarPagando(null);
   }
   const NADA_SEI = () => new ErroDoServidor("sem_resposta", "Sem resposta agora. Tente de novo.", 0);
   /**
@@ -846,9 +855,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       return comAntiga(cobrancaId, cartaoNaTela(s), s);
     },
 
-    async cancelarCartao(cobrancaId: string): Promise<void> {
+    async cancelarCartao(cobrancaId: string, { descarte }: { descarte?: { alguemAli: () => boolean } } = {}): Promise<void> {
       // Pergunta à maquininha (H243). Não valeu: o erro (409) com a frase, e o pagamento continua esperando.
-      anotar(cobrancaId, (await chamar<CartaoNaResposta>(`cartao/${encodeURIComponent(cobrancaId)}/cancelar`, {})).estado);
+      anotar(cobrancaId, (await chamar<CartaoNaResposta>(`cartao/${encodeURIComponent(cobrancaId)}/cancelar`, {})).estado, { descarte });
     },
 
     mostrada(c: CobrancaNaTela, modo) {

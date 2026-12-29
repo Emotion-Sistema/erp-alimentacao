@@ -369,9 +369,10 @@ export interface FonteDoTotem {
   situacaoDoCartao(cobrancaId: string): Promise<SituacaoDoPagamento>;
   /**
    * Cancelar o pagamento no cartão: pergunta à maquininha. Não valeu (o cliente está pagando nela, ou ela não respondeu): erro
-   * com a frase para a tela, e o pagamento continua esperando.
+   * com a frase para a tela, e o pagamento continua esperando. `descarte`: é o cancelar do "Pagar com cartão" que respondeu depois de
+   * o pedido zerar (B1 da 2ª revisão do PR 696); `alguemAli` diz, na hora da resposta, se há um pedido em montagem no totem.
    */
-  cancelarCartao(cobrancaId: string): Promise<void>;
+  cancelarCartao(cobrancaId: string, o?: { descarte?: { alguemAli: () => boolean } }): Promise<void>;
   /**
    * Este pedido teve um cartão "sem confirmação" (B2 da 3ª revisão do PR 660; num lugar só): a tela nunca diz "nada foi cobrado"
    * sem mais nada (H303). A fonte marca quando a maquininha não confirma uma cobrança DESTE pedido (L14: a de quem já foi

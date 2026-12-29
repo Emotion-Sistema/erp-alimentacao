@@ -22,3 +22,12 @@ Branch `fix/totem-cartao-l13-l14`, sem migração, sem hipótese nova (só ajust
 - Testes novos: unidade (B1 nos 4 casos, guardada no aparelho, L1/L2 nos 2 casos, a não mostrada, retomada segurada no `ultima`
   enquanto B paga) e tela (B1: reinício e queda de rede, pelo Recomeçar e pelo Pix). Sabotagens vermelhas e desfeitas.
 
+## 2ª revisão do PR 696 (corrigido no mesmo PR)
+- **B1 (resto):** o cancelar do "Pagar com cartão" que respondeu depois de o pedido zerar (internet caiu e voltou) marca se há
+  pedido em montagem; no descanso vazio não marca e guarda a chave para a retomada (`cancelarCartao(id, { descarte: { alguemAli } })`).
+- **L4:** a tela lê a marca da fonte no fim de cada Pagar.
+- Testes: unidade (os dois casos do descarte) e tela (B1 nos dois casos; L4 com o Pix vencido). Sabotagens vermelhas e desfeitas.
+- Com a máquina sobrecarregada (carga 35 a 52), o navegador caiu ("Target crashed") 2 vezes no teste L4; repetido, passou. O
+  build do totem levou 4,5 min (o `webServer` espera 5 min): rodei a suíte de tela com o servidor já montado (`REUSAR_SERVIDOR=1`).
+- PostgreSQL próprio na porta 5547 (UTF-8, `erp` superusuário), em `/var/lib/postgresql/l13-totem`.
+

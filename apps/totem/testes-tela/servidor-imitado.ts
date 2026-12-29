@@ -51,6 +51,8 @@ export class ServidorImitado {
   cancelarSemRede = false;
   /** As próximas perguntas da situação do pagamento que ficam sem resposta. */
   falhasDaSituacao = 0;
+  /** As próximas perguntas da situação do cartão (sem cancelar) que ficam sem resposta. */
+  falhasDoCartao = 0;
   /** O QR do "Acompanhe" do pedido pago (decisão 0076): nulo, o servidor não dá link (sem chave, vencido). */
   acompanheQr: string | null = null;
   /** O "pagar" chega e grava, mas a resposta se perde. */
@@ -193,6 +195,10 @@ export class ServidorImitado {
     if (doCartao) {
       const c = this.cobrancas.find((x) => x.id === Number(doCartao[1]) && x.forma === "cartao");
       if (!c) return r.fulfill({ status: 404, json: { erro: "nao_encontrado", mensagem: "Pagamento não encontrado." } });
+      if (!doCartao[2] && this.falhasDoCartao > 0) {
+        this.falhasDoCartao -= 1;
+        return r.abort();
+      }
       if (doCartao[2]) {
         if (c.estado === "pago") return erro(409, "O cartão já foi aprovado. O pedido vai para a cozinha.");
         if (c.estado === "aguardando" && this.maquininhaSegura) return erro(409, "A maquininha está terminando o pagamento e não deu para cancelar agora. Se ela cobrar, o valor volta sozinho.");

@@ -842,11 +842,31 @@ describe("L13 e L14 (antes do cartão real, T5-2c parte 2)", () => {
     expect(fonte.semConfirmacaoNoPedido()).toBe(false);
   });
 
-  it("L14: o 'Pagar com cartão' que acaba depois de o pedido zerar fica da pessoa de antes: o sem confirmação dele não marca a seguinte", async () => {
+  for (const alguemAli of [true, false])
+    it(`B1 (2ª revisão do PR 696): o 'Pagar com cartão' responde depois de o pedido zerar e a tela o cancela sem confirmação: ${alguemAli ? "com um pedido em montagem, marca" : "no descanso vazio, não marca, e a chave fica para a retomada"}`, async () => {
+      let soltar!: () => void;
+      segurarAntes = new Promise<void>((ok) => (soltar = ok));
+      const pagar = fonte.pagarComCartao(novoPedido(), 2500);
+      // A internet caiu e voltou com o Pagar a caminho: a tela zerou o pedido. A resposta chega depois, e a tela cancela a cobrança.
+      fonte.novoPedido();
+      soltar();
+      const c = await pagar;
+      maquininhaEsquece = true;
+      await fonte.cancelarCartao(c.id, { descarte: { alguemAli: () => alguemAli } });
+      expect(fonte.semConfirmacaoNoPedido()).toBe(alguemAli);
+      expect(fonte.pendente()).toBe(!alguemAli);
+      if (alguemAli) return;
+      // No descanso, a retomada resolve a chave guardada sem marcar o pedido de agora (L12), e ela sai.
+      expect(await fonte.retomar()).toBeNull();
+      expect(fonte.pendente()).toBe(false);
+      expect(fonte.semConfirmacaoNoPedido()).toBe(false);
+      expect(caminhos.filter((x) => x.endsWith("/procurar"))).toHaveLength(1);
+    });
+
+  it("L14: a própria tela cancela (não é o descarte) o cartão de um pedido que já zerou: o dono é o de antes, não marca", async () => {
     let soltar!: () => void;
     segurarAntes = new Promise<void>((ok) => (soltar = ok));
     const pagar = fonte.pagarComCartao(novoPedido(), 2500);
-    // A tela zerou o pedido (inatividade) com o Pagar a caminho; a resposta chega depois, e a tela cancela a cobrança que ninguém viu.
     fonte.novoPedido();
     soltar();
     const c = await pagar;

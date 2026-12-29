@@ -1775,7 +1775,13 @@ na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define)
   - **a retomada no descanso** (ninguém pediu nada ainda; L12) só marca a cobrança do número do pedido de agora;
   - **as perguntas da tela** (a consulta do cartão, o Cancelar dele, o cancelar da cobrança que chegou tarde) marcam a cobrança do
     pedido de agora: a do "Pagar" dele, ou a que a retomada trouxe e a tela mostrou (`assumida`: ela troca de dono para o pedido
-    de agora, tenha o dono que tiver). A do "Pagar" que terminou depois de o pedido zerar fica com a pessoa de antes.
+    de agora, tenha o dono que tiver).
+  - **o cancelar do "Pagar com cartão" que respondeu depois de o pedido zerar** (a internet caiu e voltou com o Pagar a caminho;
+    B1 da 2ª revisão do PR 696): se já há um pedido em montagem no totem (alguém está ali, que pode ser a mesma pessoa), marca. Se
+    a tela está no descanso sem pedido em montagem, não marca (a próxima pessoa não herda), e a chave fica guardada para a
+    retomada resolver, como antes.
+  - Depois de cada Pagar, a tela lê a marca da fonte (L4 da 2ª revisão): a porta pode ter achado um cartão guardado sem
+    confirmação e seguido ao Pix; se o Pix vencer, a tela diz "Nada foi cobrado nesta tentativa.".
 - **L6:** o aviso do Recomeçar sem conferir aparece em qualquer tela (o aviso de baixo). **L7:** depois de um cartão sem
   confirmação no mesmo pedido, as telas dizem "Nada foi cobrado nesta tentativa".
 

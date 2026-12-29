@@ -346,3 +346,75 @@ test.describe("B1 (revisão do PR 696): a mesma pessoa depois de a página reabr
       });
 });
 
+test.describe("B1 (2ª revisão do PR 696): o 'Pagar com cartão' responde depois de a internet cair e voltar", () => {
+  for (const alguem of [true, false])
+    test(`a tela cancela a cobrança atrasada, e a maquininha não confirma: ${alguem ? "a mesma pessoa já montou o pedido de novo: o Recomeçar dá a frase da H303" : "no descanso vazio, não marca: a retomada resolve, e a próxima pessoa lê 'Pedido cancelado'"}`, async ({ page }) => {
+      const s = new ServidorImitado(page);
+      s.cartao = true;
+      await s.abrir();
+      await s.irAoPagamento();
+      let soltar = () => {};
+      s.segurarChegada = new Promise<void>((ok) => (soltar = ok));
+      await page.getByRole("button", { name: /^Cartão/ }).click();
+      // A internet cai e volta com o Pagar a caminho: o totem volta ao descanso, e o pedido zera.
+      await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await expect(page.locator(".totem")).toHaveAttribute("data-tela", "descanso");
+      if (alguem) await s.irAoPagamento();
+      // A resposta chega; a tela cancela a cobrança que ninguém viu, e a maquininha não confirma.
+      s.maquininhaEsquece = true;
+      s.segurarChegada = null;
+      soltar();
+      await expect.poll(() => s.chamadas("cartao/N/cancelar")).toBeGreaterThan(0);
+      expect(s.cobrancas.map((c) => c.estado)).toEqual(["sem_confirmacao"]);
+      if (!alguem) {
+        // A retomada (no descanso) resolve a cobrança pela chave; depois chega a próxima pessoa.
+        await s.passar(6_000);
+        await expect.poll(() => s.chamadas("pagamento/procurar")).toBeGreaterThan(0);
+        await s.irAoProduto();
+        await page.getByRole("button", { name: /^Adicionar · / }).click();
+      }
+      await page.getByRole("button", { name: "Recomeçar" }).click();
+      if (alguem) {
+        await expect(s.tela("Não conseguimos confirmar o pagamento")).toBeVisible();
+        await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+        await expect(page.getByText(/Nada foi cobrado/)).toHaveCount(0);
+        // A marca veio do próprio cancelar (alguém ali): a chave já saiu, e o Recomeçar não precisou procurar.
+        expect(s.chamadas("pagamento/procurar")).toBe(0);
+      } else {
+        await expect(s.tela("Pedido cancelado")).toBeVisible();
+        await expect(s.tela("Não conseguimos confirmar o pagamento")).toHaveCount(0);
+      }
+    });
+});
+
+test("L4 (2ª revisão do PR 696): a porta do Pagar acha o cartão guardado sem confirmação e segue ao Pix; o Pix vence: 'Nada foi cobrado nesta tentativa.'", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  s.cartao = true;
+  await s.abrir();
+  await s.irAoPagamento();
+  await page.getByRole("button", { name: /^Cartão/ }).click();
+  await expect(s.tela("Pague no cartão")).toBeVisible();
+  // O totem reinicia com o cartão guardado; a primeira pergunta da retomada fica sem resposta, e o relógio para (a nova tentativa não
+  // leva a tela para o cartão): a próxima pessoa monta o pedido.
+  s.falhasDoCartao = 1;
+  await s.reiniciar();
+  await expect.poll(() => s.falhasDoCartao).toBe(0);
+  for (let vez = 0; ; vez++) {
+    try {
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 200);
+      break;
+    } catch (e) {
+      if (vez >= 4 || !/to the past/.test(String(e))) throw e;
+    }
+  }
+  await s.irAoPagamento();
+  s.cobrancas[0]!.estado = "sem_confirmacao";
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(s.tela("Pague com Pix")).toBeVisible();
+  s.cobrancas[1]!.estado = "vencido";
+  await s.passar(3_000);
+  await expect(s.tela("O tempo do Pix acabou")).toBeVisible();
+  await expect(page.getByText("Nada foi cobrado nesta tentativa.")).toBeVisible();
+});
+
