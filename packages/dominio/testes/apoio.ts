@@ -10,6 +10,7 @@ import {
   entrar,
   exigeSegundoFator,
   iniciarSegundoFator,
+  MESAS_DA_LOJA,
   pedidosNaFaixa,
   ProvedorPixSimulado,
   recontarEnvelope,
@@ -843,4 +844,34 @@ export async function contandoLeituras<T>(
     }
     return { r, lidas };
   });
+}
+
+/**
+ * Uma mesa do mapa da loja sem pedido aberto na unidade, para o teste abrir a comanda dele (`abrirPedido` com `tipo: "mesa"`).
+ * O banco de teste é um só e a ordem dos arquivos é sorteada: as mesas do mapa (MESAS_DA_LOJA, fixas no código) podem estar
+ * todas ocupadas por comandas que outros arquivos deixaram abertas (falha do CI do PR 711, seed 1798558601432). Sem mesa
+ * livre, libera a última do mapa que não tem pedido aberto deste arquivo (`dosMeus`), fechando as comandas que sobraram nela,
+ * como o caixa faria (o mesmo de pedidos-comanda, caixa-conta e mesa-qr). Os arquivos rodam um de cada vez
+ * (`fileParallelism: false`): a comanda fechada é sobra de um arquivo que já terminou. Só no banco de teste.
+ */
+export async function mesaLivreDeTeste(db: Banco, opcoes: { unidadeId?: number; dosMeus?: readonly number[] } = {}): Promise<string> {
+  if (!/_teste(\?|$)/.test(urlDoBancoDeTeste())) throw new Error("Só no banco de teste.");
+  const unidade = opcoes.unidadeId ?? (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+  const abertas = (
+    await sql<{ mesa: string; id: number }>`SELECT p.mesa, p.id FROM pedido p WHERE p.unidade_id = ${unidade} AND p.mesa IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db)
+  ).rows;
+  const ocupadas = new Set(abertas.map((x) => x.mesa));
+  const mapa = [...MESAS_DA_LOJA].reverse();
+  const livre = mapa.find((m) => !ocupadas.has(m.codigo));
+  if (livre) return livre.codigo;
+  const meus = new Set(opcoes.dosMeus ?? []);
+  const comMeus = new Set(abertas.filter((x) => meus.has(x.id)).map((x) => x.mesa));
+  const liberar = mapa.find((m) => !comMeus.has(m.codigo));
+  if (!liberar) throw new Error("Todas as mesas do mapa têm pedido aberto deste arquivo: feche um antes de abrir outro.");
+  const por = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'gerente'`.execute(db)).rows[0]!.id;
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por)
+    SELECT p.id, 'fechado', ${por} FROM pedido p WHERE p.unidade_id = ${unidade} AND p.mesa = ${liberar.codigo}
+      AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db);
+  return liberar.codigo;
 }

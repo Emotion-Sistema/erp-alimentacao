@@ -68,7 +68,10 @@ export function precoParaOPendrive(i: Pick<ItemDoCardapio, "precoCentavos" | "es
   return { precoCentavos: preco, aPartirDe };
 }
 
-/** Os produtos à venda agora na loja, com foto, na ordem do cardápio; e quantos à venda ficaram de fora por não ter foto. */
+/**
+ * Os produtos à venda agora na loja, com foto, na ordem do cardápio; e quantos à venda ficaram de fora por não ter foto e por
+ * não ter, agora, uma escolha que dê para vender (revisão do PR 708, N2).
+ */
 export async function produtosParaOPendrive(db: Banco, ator: Ator | null): Promise<ListaParaOPendrive> {
   const a = await exigirQuemCuidaDasTvs(db, ator);
   const lidoEm = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
@@ -76,10 +79,14 @@ export async function produtosParaOPendrive(db: Banco, ator: Ator | null): Promi
   const aVenda = cardapio.filter((i) => vendavel(i.situacao));
   const produtos: ProdutoParaOPendrive[] = [];
   let semFoto = 0;
+  let semEscolha = 0;
   for (const i of aVenda) {
     const preco = precoParaOPendrive(i);
     // Sem escolha que dê para vender agora (tamanhos esgotados, parte do combo sem opção, escolha obrigatória sem item): fora.
-    if (!preco) continue;
+    if (!preco) {
+      semEscolha++;
+      continue;
+    }
     if (i.fotoId === null) {
       semFoto++;
       continue;
@@ -93,7 +100,7 @@ export async function produtosParaOPendrive(db: Banco, ator: Ator | null): Promi
       fotoVersao: String(i.fotoId),
     });
   }
-  return { produtos, semFoto, lidoEm: new Date(lidoEm).toISOString() };
+  return { produtos, semFoto, semEscolha, lidoEm: new Date(lidoEm).toISOString() };
 }
 
 /**

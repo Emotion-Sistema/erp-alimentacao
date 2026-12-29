@@ -111,6 +111,8 @@ export * from "./site-google";
 export * from "./site-almoco";
 export * from "./site-equipe";
 export * from "./site-medicao";
+export * from "./empresa-cadastro";
+export * from "./empresa-cadastro-comum";
 export * from "./empresas";
 export * from "./empresas-comum";
 export * from "./alergenicos";
@@ -180,6 +182,7 @@ export * from "./fiscal";
 export * from "./fiscal-caixa";
 export * from "./painel-hoje";
 export * from "./relatorio-vendas";
+export * from "./paineis";
 export * from "./central-de-alertas";
 export * from "./busca-geral";
 // Saúde da operação, batimento do worker e alertas do vigia do servidor (E22, decisão 0049).

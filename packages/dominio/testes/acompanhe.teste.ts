@@ -29,7 +29,6 @@ import {
   entregarRetirada,
   lancarItem,
   linkDoAcompanhe,
-  MESAS_DA_LOJA,
   pagarPedidoOnline,
   pegarRetirada,
   ProvedorPixSimulado,
@@ -55,7 +54,7 @@ import {
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
 import { textoDaSenha } from "../src/pedidos-comum";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, conferenciaDoWorker, mesaLivreDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -132,18 +131,6 @@ async function balcao(o: { enviar?: boolean; produtoId?: number } = {}): Promise
   expect((await efeitos(pedidoId)).senhas).toBe(1);
   return pedidoId;
 }
-/** Uma mesa do mapa da loja sem pedido aberto. */
-async function mesaLivre(): Promise<string> {
-  const abertas = new Set(
-    (
-      await sql<{ mesa: string }>`SELECT p.mesa FROM pedido p WHERE p.unidade_id = ${unidadeId} AND p.mesa IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db)
-    ).rows.map((x) => x.mesa),
-  );
-  const livre = [...MESAS_DA_LOJA].reverse().find((m) => !abertas.has(m.codigo));
-  expect(livre).toBeDefined();
-  return livre!.codigo;
-}
 const ticketItens = async (pedidoId: number) =>
   (
     await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id
@@ -206,7 +193,7 @@ describe("o link do Acompanhe (um por pedido, só o resumo no banco)", () => {
     expect(await linkDoAcompanhe(app, antesDoEnvio)).toBeNull();
     expect(await efeitos(antesDoEnvio)).toMatchObject({ senhas: 0, links: 0 });
     // A mesa enviada à cozinha: nunca ganha senha (0155, D2), nunca tem link.
-    const mesa = (await abrirPedido(db, atendente, { tipo: "mesa", mesa: await mesaLivre() })).pedidoId;
+    const mesa = (await abrirPedido(db, atendente, { tipo: "mesa", mesa: await mesaLivreDeTeste(db, { unidadeId, dosMeus: criados }) })).pedidoId;
     criados.push(mesa);
     const daMesa = await lancarItem(db, atendente, { pedidoId: mesa, produtoId: cafe, quantidade: 1 });
     await enviarRodada(db, atendente, { pedidoId: mesa, rodadaId: daMesa.rodadaId });
