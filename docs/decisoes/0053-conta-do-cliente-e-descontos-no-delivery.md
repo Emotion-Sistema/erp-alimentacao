@@ -484,7 +484,7 @@ vínculos somem". Os pedidos de convidado não tinham prazo nenhum.
     `loja_pedido.ip_resumo` é um resumo sem sal (um IP conhecido se confere contra ele). **A observação: construída em
     29/12/2026 (migração 0177; adendo no fim).** O `ip_resumo` continua pendente.
   - **B5:** o pedido parado (sem fim) nunca é anonimizado; falta uma regra para ele (por exemplo, 90 dias depois de criado).
-    **Construída em 29/12/2026 com 90 dias como hipótese H33 (migração 0177; adendo no fim).**
+    **Construída em 29/12/2026 com 90 dias (H33, aprovada pelo responsável em 29/12/2026; migração 0177; adendo no fim).**
   - **B6:** os backups guardam os dados de antes da anonimização por cerca de 4 semanas (o tempo de retenção dos backups).
 
 **Testes** (PostgreSQL real, papéis reais; `packages/dominio/testes/loja-acompanhar.teste.ts` e
@@ -651,10 +651,10 @@ do fim; e o pedido parado (B5, abaixo). Vale para a loja online e o totem.
 - Fica de fora: a observação da comanda da mesa e do balcão (não é pedido online; entra com a pendência do nome da mesa,
   acima) e o papel impresso.
 
-**B5, o pedido parado: H33 (HIPÓTESE para o "ok" do responsável).** O pedido online que nunca termina (nem fechado nem
-cancelado) nunca era anonimizado. **Hipótese adotada: 90 dias depois de criado**, como o exemplo da revisão, para o pedido
+**B5, o pedido parado: H33. APROVADA pelo responsável em 29/12/2026 ("Pode aprovar os 90 dias").** O pedido online que
+nunca termina (nem fechado nem cancelado) nunca era anonimizado. **Prazo: 90 dias depois de criado**, como o exemplo da revisão, para o pedido
 sem conta e o da conta apagada (o da conta que continua existindo, nunca, como antes).
-- **Recomendação:** aprovar os 90 dias. É o mesmo prazo do pedido concluído sem conta; um pedido online parado há 3 meses
+- **Recomendação da sessão (aceita):** aprovar os 90 dias. É o mesmo prazo do pedido concluído sem conta; um pedido online parado há 3 meses
   é carrinho abandonado (o Pix venceu) ou esquecimento; e o pedido com dinheiro ou cobrança pendente fica de fora (abaixo).
 - O prazo fica num lugar só (a função `loja_pedido_parado_prazo()` no banco). Para mudar: uma migração nova troca só essa
   função.

@@ -29,4 +29,5 @@
 - Fora: a observação da comanda da mesa e do balcão (não é pedido online).
 
 ## Para o responsável
-- H33 (90 dias para o pedido parado) espera o "ok" (recomendação: aprovar).
+- H33 (90 dias para o pedido parado): APROVADA pelo responsável em 29/12/2026 ("Pode aprovar os 90 dias"). Registrada no
+  adendo de 29/12 da 0053. Nada pendente dele neste assunto.
