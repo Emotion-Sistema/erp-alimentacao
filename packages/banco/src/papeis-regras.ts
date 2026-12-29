@@ -261,6 +261,12 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (conta_id, motivo, por) ON fin_conta_pagar_cancelamento TO erp_app;
         GRANT INSERT (conta_id, tipo, conteudo, largura, altura, sha256, nome, por) ON fin_conta_pagar_anexo TO erp_app;
       END IF;
+      -- Aprovar a conta a pagar (migração 0200, E30 PR 3): a gestão grava por coluna (sem o número nem a hora); o worker só lê.
+      IF to_regclass('public.fin_conta_pagar_aprovacao') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta_pagar_aprovacao FROM erp_worker;
+        REVOKE INSERT ON fin_conta_pagar_aprovacao FROM erp_app;
+        GRANT INSERT (conta_id, versao, por) ON fin_conta_pagar_aprovacao TO erp_app;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das

@@ -5,6 +5,7 @@
  */
 import {
   anexarNaContaAPagar,
+  aprovarContaAPagar,
   arquivoDoAnexoDaConta,
   cancelarContaAPagar,
   conferirBoleto,
@@ -33,6 +34,8 @@ export const verUmaContaAPagar = seguro(async (req) => json(await verContaAPagar
 export const lancarUmaContaAPagar = seguro(async (req) => json(await lancarContaAPagar(obterBanco(), await ator(req), await corpoJsonLimitado(req, 65536, "Dados inválidos.")), 201));
 export const mudarUmaContaAPagar = seguro(async (req) => json(await mudarContaAPagar(obterBanco(), await ator(req), await corpoJsonLimitado(req, 65536, "Dados inválidos."))));
 export const cancelarUmaContaAPagar = seguro(async (req) => json(await cancelarContaAPagar(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+/** Aprovar (E30 PR 3): só os sócios e o programador (P1: "Programador aprova"); o domínio e o banco conferem. */
+export const aprovarUmaContaAPagar = seguro(async (req) => json(await aprovarContaAPagar(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const conferirUmBoleto = seguro(async (req) => json(await conferirBoleto(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 /** O arquivo vem em base64: a permissão é conferida ANTES de ler o corpo; o domínio confere de novo, com a loja. */
 export const anexarNaContaAPagarRota = seguro(async (req) => {
