@@ -20,3 +20,6 @@ Branch `feat/mesa-chamado-escalonar` (da main com o PR 710). Detalhes na decisã
 
 ## Pendente
 - O "ok" do responsável para a H-G4-3.
+- **CI do PR 735 (não era da mesa):** o teste de tela `espaco-das-telas.spec.ts` (computador) abriu `/site/inicio` com "Muitos
+  pedidos seguidos": as três voltas pelas ~100 telas, na mesma sessão e no mesmo minuto, passavam do fusível da gestão (1.200
+  por minuto por sessão). A volta medida agora começa num minuto novo do limite (espera a virada do minuto); prazo do teste 330 s.
