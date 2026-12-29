@@ -228,11 +228,14 @@ export async function atorDoCargo(db: Banco, cargo: string, login = cargo.replac
  * como dono da tabela) a trava `usuario_perfil_contador_sozinho` sai, na mesma transação do INSERT, e volta antes do fim
  * (ninguém de fora a vê desligada). Os outros gatilhos do banco rodam (a chave do desconto).
  */
-export async function cargoDeDadoAntigo(db: Banco, usuarioId: number, cargo: string, por: number): Promise<void> {
+export async function cargoDeDadoAntigo(db: Banco, usuarioId: number, cargo: string, por: number | null, unidadeId?: number): Promise<void> {
   await db.transaction().execute(async (trx) => {
     await sql`ALTER TABLE usuario_perfil DISABLE TRIGGER usuario_perfil_contador_sozinho`.execute(trx);
-    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
-      SELECT ${usuarioId}, ${cargo}, unidade_id, ${por} FROM usuario_perfil WHERE usuario_id = ${usuarioId} ORDER BY criado_em LIMIT 1`.execute(trx);
+    if (unidadeId !== undefined)
+      await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${usuarioId}, ${cargo}, ${unidadeId}, ${por})`.execute(trx);
+    else
+      await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
+        SELECT ${usuarioId}, ${cargo}, unidade_id, ${por} FROM usuario_perfil WHERE usuario_id = ${usuarioId} ORDER BY criado_em LIMIT 1`.execute(trx);
     await sql`ALTER TABLE usuario_perfil ENABLE TRIGGER usuario_perfil_contador_sozinho`.execute(trx);
   });
 }
