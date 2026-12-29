@@ -22,6 +22,7 @@ import { formatarDataHora } from "../formatar";
 import { EstadoDaLista } from "../lista-padrao";
 import { novaChave, podeTentarDeNovo, qtd, qtdComSinal, reais, unidadesDoItem } from "./comum";
 import type { ContextoDoEstoque, Opcao } from "./contexto";
+import { servidorRespondeu } from "./envio";
 import { chaveDoItem } from "./PainelDoEstoque";
 import { MOTIVO_DO_ITEM_NA_RAPIDA, NOME_DA_SITUACAO, NOME_DO_LOCAL, NOME_DO_TIPO_DE_CONTAGEM, TE } from "./textos";
 
@@ -69,8 +70,8 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
     setOcupado(false);
     // Chave nova quando o servidor respondeu: abriu (2xx) ou recusou (4xx; a recusa não grava nada, e o próximo toque,
     // já corrigido, não pode ficar preso na chave da tentativa recusada). Sem resposta (sem conexão, 5xx) a chave fica:
-    // o reenvio é a mesma abertura (como no caixa, `servidorRespondeu`; revisão do PR 693).
-    if (comChave && (r.ok || (r.status >= 400 && r.status < 500))) setChave(novaChave());
+    // o reenvio é a mesma abertura (`servidorRespondeu`, como no caixa e no `useEnvio`; revisão do PR 693).
+    if (comChave && servidorRespondeu(r)) setChave(novaChave());
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     mostrar(r.dados);
     void recarregar();
