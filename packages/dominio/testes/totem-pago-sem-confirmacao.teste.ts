@@ -217,9 +217,11 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
     incompleto.consultarCobranca = async () => ({ situacao: "paga" }) as Awaited<ReturnType<ProvedorPix["consultarCobranca"]>>;
     // Muito além do limite, e também "vencido" (a margem uma hora no futuro).
     for (let i = 0; i < 6; i++) {
-      const r = await conferirPagamentosOnline(workers[0]!, incompleto, { ...TODAS, errosAteDesistir: 2, conferencia: { ...TODAS.conferencia, margemDeExpiracaoSegundos: -3600 } });
-      expect(r.desistidos).toBe(0);
+      // (Os Pix online que outros arquivos deixaram abertos no banco de teste também recebem esta resposta: a conta é só deste.)
+      await conferirPagamentosOnline(workers[0]!, incompleto, { ...TODAS, errosAteDesistir: 2, conferencia: { ...TODAS.conferencia, margemDeExpiracaoSegundos: -3600 } });
     }
+    // Contou os erros seguidos, mas não desistiu.
+    expect((await sql<{ seguidos: number; desistiu: boolean }>`SELECT seguidos, desistiu_em IS NOT NULL AS desistiu FROM loja_pagamento_erro WHERE loja_pagamento_id = ${c.id}`.execute(db)).rows[0]).toEqual({ seguidos: 6, desistiu: false });
     expect(await estado(c.id)).toBe("aguardando");
     // O totem continua na tela do Pix (o "Gerar novo Pix" e o "Nada foi cobrado" só aparecem com "vencido").
     expect((await situacaoNoTotem(totemDb, doTotem, c.id)).estado).toBe("aguardando");
