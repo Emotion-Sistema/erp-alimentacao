@@ -402,7 +402,8 @@ describe("Pix online pago com o aviso perdido e o provedor fora do ar no vencime
     await volta();
     for (let i = 0; i < 3; i++) {
       await passar(x.id, 2);
-      expect(await volta()).toEqual({ pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0, desistidos: 0 });
+      // Sem `deOutroProvedor`: os Pix de outros provedores que outros arquivos deixaram vencer no banco de teste não são deste teste.
+      expect(await volta()).toMatchObject({ pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0, desistidos: 0 });
     }
     expect(await situacao(x.id)).toEqual({ ...PARADO, estado: "expirado", motivo: "expirado" });
   });

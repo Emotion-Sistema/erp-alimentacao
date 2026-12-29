@@ -1409,8 +1409,9 @@ export async function conferirPagamentosOnline(
     /** Quantos erros num mesmo pagamento em aberto até desistir dele (padrão: ERROS_ATE_DESISTIR). */
     errosAteDesistir?: number;
   } = {},
-): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number; incertos: number; desistidos: number }> {
-  const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0, desistidos: 0 };
+): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number; incertos: number; desistidos: number; deOutroProvedor: number }> {
+  // `deOutroProvedor`: os Pix de provedor que não está ligado neste worker encerrados (vencidos) nesta volta (contados à parte).
+  const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0, desistidos: 0, deOutroProvedor: 0 };
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   const cartao = opcoes.cartao ?? null;
@@ -1560,7 +1561,7 @@ export async function conferirPagamentosOnline(
   for (const x of deOutroProvedor)
     await cada(x.id, async () => {
       await marcarTentativa(db, x.id);
-      if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
+      if (await encerrarSemPagamento(db, x.id, "expirado")) r.deOutroProvedor++;
       await avisarPixNaoConferido(db, x.id);
     });
   return r;

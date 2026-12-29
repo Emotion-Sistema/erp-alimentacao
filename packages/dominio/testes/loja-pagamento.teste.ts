@@ -1101,8 +1101,8 @@ describe("G2 (acréscimo): o Pix de um provedor que não está mais ligado não 
     await conferirPagamentosOnline(db, pix, { conferencia: { ...DEPOIS.conferencia, margemDeExpiracaoSegundos: 60 } });
     expect(await marca(x.pagamento)).toEqual({ estado: "aguardando", marcado: false });
     expect(await saldos(b)).toEqual({ F: 10, R: 1, L: 9 });
-    // O worker com OUTRO provedor ligado: vencido, encerra e avisa.
-    await conferirPagamentosOnline(db, pix, DEPOIS);
+    // O worker com OUTRO provedor ligado: vencido, encerra e avisa (contado à parte, não nos "expirados" do provedor ligado).
+    expect((await conferirPagamentosOnline(db, pix, DEPOIS)).deOutroProvedor).toBeGreaterThanOrEqual(1);
     expect(await marca(x.pagamento)).toEqual({ estado: "expirado", marcado: true });
     expect(await avisos(x.pagamento)).toBe(1);
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
