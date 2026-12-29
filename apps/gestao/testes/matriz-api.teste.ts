@@ -312,8 +312,8 @@ const ROTAS: Rota[] = [
   // Base do financeiro completo (E30 PR 1, decisão 0079): contas, saldo inicial e plano de contas. Ver com financeiro.ver;
   // mudar com financeiro.gerenciar. Corpo vazio: a permissão vem antes e nada é gravado.
   { metodo: "GET", caminho: "/api/financeiro/contas", acao: "financeiro.ver", chamar: (c) => r.verContasFinanceiras(req("/api/financeiro/contas", "GET", c)) },
-  { metodo: "POST", caminho: "/api/financeiro/contas", acao: "financeiro.gerenciar", chamar: (c) => r.gravarContaFinanceira(req("/api/financeiro/contas", "POST", c, {})) },
-  { metodo: "POST", caminho: "/api/financeiro/contas/saldo-inicial", acao: "financeiro.gerenciar", chamar: (c) => r.gravarSaldoInicial(req("/api/financeiro/contas/saldo-inicial", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/contas", acao: "financeiro.contas_gerenciar", chamar: (c) => r.gravarContaFinanceira(req("/api/financeiro/contas", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/contas/saldo-inicial", acao: "financeiro.contas_gerenciar", chamar: (c) => r.gravarSaldoInicial(req("/api/financeiro/contas/saldo-inicial", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/financeiro/plano-de-contas", acao: "financeiro.ver", chamar: (c) => r.verOPlanoDeContas(req("/api/financeiro/plano-de-contas", "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/plano-de-contas", acao: "financeiro.gerenciar", chamar: (c) => r.gravarCategoriaDoPlano(req("/api/financeiro/plano-de-contas", "POST", c, {})) },
   // Núcleo fiscal (E20 parte 1, decisão 0048): ver com fiscal.ver (gerência, financeiro e contador) ou, só as notas de hoje

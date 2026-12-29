@@ -3,7 +3,7 @@
 - Data: 29/12/2026
 - Status: aceita em parte. O plano da E30 (`cerebro/frentes/plano-e30-financeiro.md`, hipóteses H1 a H26 do plano) teve o
   "ok para construir" do responsável em 29/12/2026, com as respostas R1 a R9 (seção "Respostas do responsável (29/12)" do
-  plano). As hipóteses D1 a D8 abaixo, deste PR, aguardam o "ok" dele.
+  plano). A D1 foi decidida pelo responsável em 29/12/2026; as hipóteses D2 a D8 abaixo, deste PR, aguardam o "ok" dele.
 - Assunto da sessão: E30, PR 1 (base: contas e plano de contas). Os próximos PRs da E30 acrescentam adendos aqui, cada um
   com o seu cabeçalho.
 
@@ -46,8 +46,9 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   0079, 0080 e 0175).
 
 ### 3. Permissões (sem ação nova; H26 do plano)
-- Ver as contas, os saldos e o plano: `financeiro.ver`. Cadastrar, mudar e lançar o saldo inicial: `financeiro.gerenciar`
-  (os dois sócios, o administrador, o financeiro e o programador).
+- Ver as contas, os saldos e o plano: `financeiro.ver`. Cadastrar e mudar as contas e lançar o saldo inicial:
+  `financeiro.contas_gerenciar` (os dois sócios, o administrador e o programador; D1). Mexer no plano de contas:
+  `financeiro.gerenciar` (os sócios, o administrador, o financeiro e o programador).
 - Gerente que não é sócio, caixa, supervisor, atendente, cozinha, motoboy e contador: recusados, com a recusa na auditoria
   (RC-12, decisão 0041). Rotas novas: `GET/POST /api/financeiro/contas`, `POST /api/financeiro/contas/saldo-inicial`,
   `GET/POST /api/financeiro/plano-de-contas` (no `matriz-api.teste.ts`).
@@ -63,10 +64,10 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - Sem tela neste PR: a tela das contas entra no PR 12 do plano (Valores a receber, taxas e contas bancárias).
 
 ## Hipóteses deste PR (aguardam o "ok" do responsável)
-- **D1.** Quem lança o saldo inicial e mexe nas contas e no plano: `financeiro.gerenciar` (sócios, administrador,
-  financeiro e programador), como o plano diz para o PR 1. A R7 não diz quem lança; a R5 fala em "sócios e ADM" para as
-  despesas fixas e o rateio. **Pergunta ao responsável:** o cargo Financeiro também lança o saldo inicial? Se não, entra uma
-  ação própria só para isso.
+- **D1. Decidida pelo responsável em 29/12/2026: "Administrador e sócios".** Cadastrar e mudar as contas (bancos, cartão e
+  cofre) e lançar o saldo inicial: ação própria `financeiro.contas_gerenciar`, dos sócios, do administrador e do programador
+  (decisão 0011: "Programador pode tudo"). O cargo Financeiro vê as contas e os saldos (`financeiro.ver`), mas não cadastra
+  nem lança. O plano de contas continua com `financeiro.gerenciar` (H1 do plano: "editável pelos sócios e pelo financeiro").
 - **D2.** O cartão de débito não é uma conta própria: o débito sai da conta do banco do cartão. Quando a P3 for respondida,
   o cartão de débito aponta para a conta do banco dele (no PR da compra recebida).
 - **D3.** Categorias "fixas": as que o sistema vai usar sozinho nos próximos PRs não se desativam (o nome muda): Vendas da
