@@ -159,6 +159,9 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/producao/venda", acao: "producao.ver", chamar: (c) => r.verPainelDeVenda(req("/api/producao/venda", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/painel", acao: "producao.ver", chamar: (c) => r.verPainelDaProducao(req("/api/producao/painel", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/tempos", acao: "producao.ver", chamar: (c) => r.verRelatorioDosTempos(req("/api/producao/tempos?dias=7", "GET", c)) },
+  // Painéis (E33, decisão 0081): a lista que forma um número. O número da hora abre para todos que abrem os painéis (em R$
+  // ou em pedidos; o financeiro recebe a soma por dia); os outros números pedem também o dinheiro ou os pedidos (domínio).
+  { metodo: "GET", caminho: "/api/paineis/origem", acao: "paineis.ver", chamar: (c) => r.verOrigemDoNumero(req("/api/paineis/origem?alvo=hora&hora=12", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/fila", acao: "pedidos.lancar", ou: ["producao.ver", "pedidos.ver_todos"], chamar: (c) => r.verFila(req("/api/producao/fila", "GET", c)) },
   { metodo: "GET", caminho: "/api/estacoes/telas", acao: "estacoes.ver", chamar: (c) => r.verTelasDasEstacoes(req("/api/estacoes/telas", "GET", c)) },
   { metodo: "POST", caminho: "/api/estacoes/telas", acao: "estacoes.gerenciar", chamar: (c) => r.escolherTela(req("/api/estacoes/telas", "POST", c, {})) },
@@ -309,6 +312,13 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/financeiro/faturas/fechar", acao: "financeiro.gerenciar", chamar: (c) => r.fecharFaturaDaEmpresa(req("/api/financeiro/faturas/fechar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/faturas/quitar", acao: "financeiro.gerenciar", chamar: (c) => r.quitarFaturaDaEmpresa(req("/api/financeiro/faturas/quitar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/faturas/estornar", acao: "financeiro.gerenciar", chamar: (c) => r.estornarQuitacaoDaFaturaDaEmpresa(req("/api/financeiro/faturas/estornar", "POST", c, {})) },
+  // Base do financeiro completo (E30 PR 1, decisão 0079): contas, saldo inicial e plano de contas. Ver com financeiro.ver;
+  // mudar com financeiro.gerenciar. Corpo vazio: a permissão vem antes e nada é gravado.
+  { metodo: "GET", caminho: "/api/financeiro/contas", acao: "financeiro.ver", chamar: (c) => r.verContasFinanceiras(req("/api/financeiro/contas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/contas", acao: "financeiro.gerenciar", chamar: (c) => r.gravarContaFinanceira(req("/api/financeiro/contas", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/contas/saldo-inicial", acao: "financeiro.gerenciar", chamar: (c) => r.gravarSaldoInicial(req("/api/financeiro/contas/saldo-inicial", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/financeiro/plano-de-contas", acao: "financeiro.ver", chamar: (c) => r.verOPlanoDeContas(req("/api/financeiro/plano-de-contas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/plano-de-contas", acao: "financeiro.gerenciar", chamar: (c) => r.gravarCategoriaDoPlano(req("/api/financeiro/plano-de-contas", "POST", c, {})) },
   // Núcleo fiscal (E20 parte 1, decisão 0048): ver com fiscal.ver (gerência, financeiro e contador) ou, só as notas de hoje
   // e sem valores, com fiscal.emitir (supervisor e caixa); reenviar e emitir de novo com fiscal.emitir (gerência,
   // supervisor e caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (sócios, administrador e

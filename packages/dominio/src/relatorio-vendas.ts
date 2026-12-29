@@ -68,8 +68,8 @@ const esquema = z
     if (dias > DIAS_MAXIMOS_DO_RELATORIO) ctx.addIssue({ code: "custom", message: `Período de no máximo ${DIAS_MAXIMOS_DO_RELATORIO} dias.` });
   });
 
-/** Os limites do período personalizado (dias inteiros) e dos mesmos tantos dias logo antes. */
-async function intervalosPersonalizados(db: Banco, unidadeId: number, de: string, ate: string, agora: Date): Promise<IntervalosDoPainel & { hoje: string }> {
+/** Os limites do período personalizado (dias inteiros) e dos mesmos tantos dias logo antes (também nos Painéis, decisão 0081). */
+export async function intervalosPersonalizados(db: Banco, unidadeId: number, de: string, ate: string, agora: Date): Promise<IntervalosDoPainel & { hoje: string }> {
   const r = await sql<{ fuso: string; de: Date; ate: Date; ant_de: Date; ant_ate: Date; dias: number; hoje: string; ant_dia_de: string; ant_dia_ate: string }>`
     WITH b AS (SELECT u.fuso_horario AS fuso, ${de}::date AS de, ${ate}::date AS ate FROM unidade u WHERE u.id = ${unidadeId})
     SELECT fuso, de::timestamp AT TIME ZONE fuso AS de, (ate + 1)::timestamp AT TIME ZONE fuso AS ate,

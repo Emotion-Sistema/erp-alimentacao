@@ -72,6 +72,15 @@ dependência de dados. As fotos dos produtos já estão no banco, refeitas em We
   abriu a lista fica só no registro de acesso de sempre.
 - **H6** No máximo **60 produtos** e **30 segundos** por produto (até 30 minutos de vídeo).
 
+### Adendo (29/12/2026): os leves da 2ª revisão do PR 708 (N1 e N2)
+- **N1:** o codificador que não conseguiu (EncodingError ou OperationError) nem sempre é falta de memória: a tela diz "Este
+  computador não conseguiu fazer este vídeo. Tente com menos produtos ou menos segundos." A frase de memória fica só para a
+  falta de memória de verdade (RangeError ou QuotaExceededError). A regra está em `mensagemDoErroDoVideo`
+  (`pendrive-comum.ts`), testada.
+- **N2:** o produto à venda que não tem, agora, uma escolha que a loja aceite (todos os tamanhos esgotados, parte do combo sem
+  opção à venda, escolha obrigatória sem itens que bastem) fica de fora do vídeo **e é contado** (`semEscolha` na lista), e a
+  tela diz quantos e por quê, como já fazia com os sem foto (`textoDosQueFicaramDeFora`, com o singular e o plural certos).
+
 ## Alternativas descartadas
 - **Fazer o vídeo no servidor com o ffmpeg:** muda a imagem do servidor e põe trabalho pesado ao lado do caixa; a 0003 e o RC-02
   não deixam converter vídeo no servidor. Só se o navegador fosse inviável (não foi).

@@ -10,11 +10,13 @@ import {
   duracaoDoVideo,
   ErroDoVideoDoPendrive,
   montarMp4,
+  mensagemDoErroDoVideo,
   mudancasNosEscolhidos,
   nomeDoArquivoDoVideo,
   quadroEmFaixaLimitada,
   textoDeProdutos,
   textoDoPreco,
+  textoDosQueFicaramDeFora,
   type ProdutoParaOPendrive,
   type QuadroCodificado,
 } from "../src/pendrive-comum";
@@ -185,7 +187,29 @@ describe("a lista mudou antes de fazer o vídeo (revisão do PR 708, L1)", () =>
   });
 });
 
+describe("a frase do erro ao fazer o vídeo (revisões do PR 708, L3 e N1)", () => {
+  it("do vídeo, de memória, do codificador e a geral", () => {
+    expect(mensagemDoErroDoVideo(new ErroDoVideoDoPendrive("Vídeo grande demais. Escolha menos produtos."))).toBe("Vídeo grande demais. Escolha menos produtos.");
+    expect(mensagemDoErroDoVideo(new RangeError("Array buffer allocation failed"))).toContain("ficou sem memória");
+    expect(mensagemDoErroDoVideo({ name: "QuotaExceededError" })).toContain("ficou sem memória");
+    // O codificador que não conseguiu nem sempre é falta de memória (N1).
+    for (const name of ["EncodingError", "OperationError"])
+      expect(mensagemDoErroDoVideo({ name })).toBe("Este computador não conseguiu fazer este vídeo. Tente com menos produtos ou menos segundos.");
+    expect(mensagemDoErroDoVideo(new Error("x"))).toContain("Não foi possível fazer o vídeo");
+    expect(mensagemDoErroDoVideo(null)).toContain("Não foi possível fazer o vídeo");
+  });
+});
+
 describe("os textos da tela", () => {
+  it("quem ficou de fora: singular, plural, os dois motivos e nenhum", () => {
+    expect(textoDosQueFicaramDeFora(0, 0)).toBe("");
+    expect(textoDosQueFicaramDeFora(1, 0)).toBe("1 produto à venda sem foto ficou de fora");
+    expect(textoDosQueFicaramDeFora(2, 1)).toBe(
+      "2 produtos à venda sem foto ficaram de fora; 1 produto à venda sem escolha que dê para vender agora (tamanho, opção do combo ou escolha obrigatória esgotada) ficou de fora",
+    );
+    expect(textoDosQueFicaramDeFora(0, 3)).toMatch(/^3 produtos à venda sem escolha .* ficaram de fora$/);
+  });
+
   it("preço, duração, plural e nome do arquivo", () => {
     expect(textoDeProdutos(1)).toBe("1 produto");
     expect(textoDeProdutos(3)).toBe("3 produtos");
