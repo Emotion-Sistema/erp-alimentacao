@@ -496,7 +496,8 @@ test("administrador: Configurações → Empresa preenche a razão social e o CN
   await barra(page).getByRole("button", { name: "Salvar" }).click();
   await expect(page.locator("#bloco-empresa-cnpj")).toContainText("CNPJ inválido");
   expect(Number(consultar("SELECT count(*) FROM empresa_cadastro"))).toBe(antes);
-  await page.getByTestId("empresa-cnpj").fill("11.222.333/0001-81");
+  // Colado com espaços na frente e atrás: o campo não corta (folga no tamanho) e o servidor limpa.
+  await page.getByTestId("empresa-cnpj").fill("   11.222.333/0001-81  ");
   await barra(page).getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByTestId("configuracoes-salvas")).toContainText("Dados da empresa");
   await expect(page.getByTestId("empresa-situacao")).toContainText("Preenchido");

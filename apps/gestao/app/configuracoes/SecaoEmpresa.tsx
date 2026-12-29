@@ -1,6 +1,9 @@
 "use client";
 
 /**
+ * Os campos aceitam mais letras que o limite (maxLength com folga): o que é colado com espaço ou caractere invisível na
+ * frente não é cortado calado; a conferência limpa e avisa o tamanho.
+ *
  * Seção Empresa (E31 PR 2, decisão 0082, H11): a razão social, o CNPJ e o nome fantasia que vão na capa do pacote contábil,
  * com o histórico das mudanças. Lê e grava em /api/empresa/dados (configuracao.gerenciar: sócios, administrador e
  * programador; o servidor confere de novo). Gravar é uma linha nova (a antiga fica no histórico); gravar o mesmo não muda
@@ -80,6 +83,14 @@ export function SecaoEmpresa() {
 
   return (
     <>
+      {/* O erro do servidor que não é de um campo (sem conexão, sem permissão, recusa do banco): aviso da seção inteira. */}
+      <div aria-live="polite">
+        {erro && (
+          <Aviso tipo="perigo" data-testid="empresa-erro">
+            {erro}
+          </Aviso>
+        )}
+      </div>
       <Bloco id="empresa-situacao" titulo="Para o pacote contábil" explicacao="A razão social e o CNPJ vão na capa do pacote do mês para o contador. Sem eles, o pacote não é gerado.">
         <p className="cfg-fiscal__valor" data-testid="empresa-situacao">
           {dados.atual ? (
@@ -98,7 +109,7 @@ export function SecaoEmpresa() {
           rotulo="Razão social"
           explicacao="Copie do cartão do CNPJ ou do contrato social."
           exemplo="PADARIA EXEMPLO LTDA"
-          maxLength={150}
+          maxLength={300}
           value={form.razaoSocial}
           disabled={!pode}
           onChange={(e) => mudar({ razaoSocial: e.target.value })}
@@ -111,19 +122,19 @@ export function SecaoEmpresa() {
           explicacao="Com ou sem pontos, barra e traço."
           exemplo="11.222.333/0001-81"
           inputMode="numeric"
-          maxLength={18}
+          maxLength={40}
           value={form.cnpj}
           disabled={!pode}
           onChange={(e) => mudar({ cnpj: e.target.value })}
           data-testid="empresa-cnpj"
         />
       </Bloco>
-      <Bloco id="empresa-nome-fantasia" titulo="Nome fantasia" explicacao="O nome que o cliente conhece. Opcional: vazio, a capa mostra só a razão social." erro={erros.nomeFantasia ?? erro}>
+      <Bloco id="empresa-nome-fantasia" titulo="Nome fantasia" explicacao="O nome que o cliente conhece. Opcional: vazio, a capa mostra só a razão social." erro={erros.nomeFantasia}>
         <Campo
           rotulo="Nome fantasia (opcional)"
           explicacao="Deixe em branco se for igual à razão social."
           exemplo="Padaria Exemplo"
-          maxLength={80}
+          maxLength={160}
           value={form.nomeFantasia}
           disabled={!pode}
           onChange={(e) => mudar({ nomeFantasia: e.target.value })}

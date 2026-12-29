@@ -111,7 +111,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   // Configurações
   "fiscal.configurar": { grupo: "Configurações", frase: "Mudar a configuração fiscal da loja e o cadastro fiscal dos produtos (NCM, CFOP, CST e origem)" },
   "horarios.gerenciar": { grupo: "Configurações", frase: "Mudar os horários da loja e de venda, pausar a venda e mudar a margem de troca de turno" },
-  "configuracao.gerenciar": { grupo: "Configurações", frase: "Mudar as configurações do sistema (taxa de serviço e desconto de funcionário)" },
+  "configuracao.gerenciar": { grupo: "Configurações", frase: "Mudar as configurações do sistema (taxa de serviço, desconto de funcionário e os dados da empresa: razão social e CNPJ)" },
 };
 
 /** Uma linha da tabela: a frase e, na ordem de `cargos`, se cada cargo pode. */

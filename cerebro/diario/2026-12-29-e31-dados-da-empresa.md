@@ -19,6 +19,13 @@ banco.
 - Testes: domínio contra PostgreSQL (5 casos) e 4 sabotagens vermelhas (permissão, "o mesmo não grava", trava, limpeza);
   teste de tela da seção (roda no CI).
 
+## Rodada 2 (revisão do PR 712)
+- Campos com folga no tamanho (o colado não é cortado calado); metade solta de par sai (antes derrubava a auditoria); NFC
+  (acento separado e junto são o mesmo texto); separadores de linha e página viram espaço; letra no CNPJ recusada com frase
+  própria; erro geral do servidor num aviso da seção; testes de "só o nome fantasia" e de duas lojas; sabotagem de cada.
+- Anotado na 0082: a última gravação vence (o histórico mostra) e a pendência do CNPJ com letras.
+- Banco de teste próprio na porta 5466 (pedido do coordenador).
+
 ## O que ficou pendente
 - PR 3 (números): gravar sempre as 3 chaves do bloco `empresa` (nomeFantasia null quando vazio), usando
   `dadosDaEmpresaDaUnidade`.

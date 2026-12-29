@@ -108,6 +108,58 @@ describe("dados da empresa (capa do pacote contábil)", () => {
     expect(limparTextoDaEmpresa("Café São João Ltda")).toBe("Café São João Ltda");
   });
 
+  it("metade solta de um par (surrogate) sai; o acento separado vira o junto (NFC); separadores de linha e página viram espaço", async () => {
+    // Surrogate solto: antes passava e derrubava a auditoria (o JSON do banco recusa).
+    expect(limparTextoDaEmpresa("EMPRESA \ud800 LTDA")).toBe("EMPRESA LTDA");
+    expect(limparTextoDaEmpresa("EMPRESA\udfff\ud83d LTDA \u{1F600}")).toBe("EMPRESA LTDA \u{1F600}");
+    const t = await salvarDadosDaEmpresa(db, administrador, { razaoSocial: "EMPRESA \ud800 FICTICIA SOLTA LTDA", cnpj: CNPJ, nomeFantasia: "Casa\udc00 Solta" });
+    expect(t.atual).toMatchObject({ razaoSocial: "EMPRESA FICTICIA SOLTA LTDA", nomeFantasia: "Casa Solta" });
+    // NFC: "é" com o acento separado (e + U+0301) é o mesmo texto que "é" junto: gravar de um jeito e depois do outro não
+    // vira duas linhas no histórico.
+    const separado = "CAFE\u0301 FICTI\u0301CIO LTDA";
+    const junto = "CAFÉ FICTÍCIO LTDA";
+    expect(limparTextoDaEmpresa(separado)).toBe(junto);
+    await salvarDadosDaEmpresa(db, administrador, { razaoSocial: separado, cnpj: CNPJ, nomeFantasia: "" });
+    const depoisDoSeparado = await linhas();
+    await salvarDadosDaEmpresa(db, administrador, { razaoSocial: junto, cnpj: CNPJ, nomeFantasia: "" });
+    expect(await linhas()).toBe(depoisDoSeparado);
+    expect((await dadosDaEmpresaDaUnidade(db, unidadeId))!.razaoSocial).toBe(junto);
+    // Separadores viram espaço (não grudam as palavras).
+    for (const sep of ["\u2028", "\u2029", "\u0085", "\v", "\f", "\t", "\n", "\r\n"]) expect(limparTextoDaEmpresa(`EMPRESA${sep}FICTICIA`), JSON.stringify(sep)).toBe("EMPRESA FICTICIA");
+  });
+
+  it("mudar só o nome fantasia grava uma linha nova; voltar a vazio também", async () => {
+    await salvarDadosDaEmpresa(db, administrador, { razaoSocial: "EMPRESA FICTICIA FANTASIA LTDA", cnpj: CNPJ, nomeFantasia: "" });
+    const antes = await linhas();
+    await salvarDadosDaEmpresa(db, administrador, { razaoSocial: "EMPRESA FICTICIA FANTASIA LTDA", cnpj: CNPJ, nomeFantasia: "Casa Nova" });
+    expect(await linhas()).toBe(antes + 1);
+    expect((await dadosDaEmpresaDaUnidade(db, unidadeId))!.nomeFantasia).toBe("Casa Nova");
+    await salvarDadosDaEmpresa(db, administrador, { razaoSocial: "EMPRESA FICTICIA FANTASIA LTDA", cnpj: CNPJ, nomeFantasia: "" });
+    expect(await linhas()).toBe(antes + 2);
+    expect((await dadosDaEmpresaDaUnidade(db, unidadeId))!.nomeFantasia).toBeNull();
+  });
+
+  it("cada loja tem o seu cadastro: a outra loja não aparece no histórico nem nos dados de agora (o pacote de cada loja)", async () => {
+    const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja 2 Fictícia Empresa' FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO empresa_cadastro (unidade_id, razao_social, cnpj, nome_fantasia, por) VALUES (${outra}, 'OUTRA LOJA FICTICIA LTDA', ${OUTRO_CNPJ}, NULL, ${administrador.usuarioId})`.execute(db);
+    const daOutra = await dadosDaEmpresaDaUnidade(db, outra);
+    expect(daOutra).toMatchObject({ razaoSocial: "OUTRA LOJA FICTICIA LTDA", cnpj: OUTRO_CNPJ });
+    const desta = await dadosDaEmpresaDaUnidade(db, unidadeId);
+    expect(desta!.razaoSocial).not.toBe("OUTRA LOJA FICTICIA LTDA");
+    const t = await verDadosDaEmpresa(db, administrador);
+    expect(t.historico.map((h) => h.razaoSocial)).not.toContain("OUTRA LOJA FICTICIA LTDA");
+    expect(t.atual!.razaoSocial).toBe(desta!.razaoSocial);
+    // Gravar nesta loja o que a outra tem não é "o mesmo": grava aqui.
+    const antes = await linhas();
+    await salvarDadosDaEmpresa(db, administrador, { razaoSocial: "OUTRA LOJA FICTICIA LTDA", cnpj: OUTRO_CNPJ, nomeFantasia: "" });
+    expect(await linhas()).toBe(antes + 1);
+  });
+
+  it("CNPJ colado com espaço ou caractere invisível na frente é aceito (a tela não corta e o servidor limpa)", async () => {
+    const t = await salvarDadosDaEmpresa(db, administrador, { razaoSocial: "EMPRESA FICTICIA COLADA LTDA", cnpj: ` \u200b${CNPJ_PONTUADO}\u00a0`, nomeFantasia: "" });
+    expect(t.atual!.cnpj).toBe(CNPJ);
+  });
+
   it("dados errados voltam com frase simples, campo por campo, e nada é gravado", async () => {
     const antes = await linhas();
     const casos: [Record<string, unknown>, RegExp][] = [
@@ -119,6 +171,9 @@ describe("dados da empresa (capa do pacote contábil)", () => {
       [{ razaoSocial: "EMPRESA FICTICIA LTDA", cnpj: "123" }, /14 números; este tem 3/],
       [{ razaoSocial: "EMPRESA FICTICIA LTDA", cnpj: `${CNPJ.slice(0, 13)}${(Number(CNPJ[13]) + 1) % 10}` }, /CNPJ inválido/],
       [{ razaoSocial: "EMPRESA FICTICIA LTDA", cnpj: "11111111111111" }, /CNPJ inválido/],
+      // Letra no CNPJ não some calada (o CNPJ com letras da Receita ainda não é aceito: pendência na decisão 0082).
+      [{ razaoSocial: "EMPRESA FICTICIA LTDA", cnpj: `${CNPJ.slice(0, 2)}A${CNPJ.slice(2)}` }, /O CNPJ tem só números/],
+      [{ razaoSocial: "EMPRESA FICTICIA LTDA", cnpj: "12.ABC.345/0001-90" }, /O CNPJ tem só números/],
       [{ razaoSocial: "EMPRESA FICTICIA LTDA", cnpj: CNPJ, nomeFantasia: "A" }, /nome fantasia vai de 2 a 80/],
       [{ razaoSocial: "EMPRESA FICTICIA LTDA", cnpj: CNPJ, outro: 1 }, /Dados inválidos/],
       [{ razaoSocial: 12, cnpj: CNPJ }, /Escreva a razão social/],

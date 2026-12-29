@@ -20,23 +20,34 @@ export type TelaDosDadosDaEmpresa = {
   podeMudar: boolean;
 };
 
+/** Os que separam palavras (tabulação, quebras de linha e de página, separadores de linha e de parágrafo): viram espaço. */
+const SEPARAM = /[\t\n\v\f\r\u0085\u2028\u2029]/u;
+/** Metade de um par (surrogate solto): não é letra nenhuma e o banco recusa o texto (o JSON da auditoria dá erro). */
+const METADE_SOLTA = /^[\uD800-\uDFFF]$/u;
+
 /**
- * Limpa o texto digitado ou colado: tira os caracteres que não aparecem (de controle, de largura zero, de direção, a mesma
- * lista da `empresa_texto_limpo` do banco, migração 0053), junta os espaços repetidos e tira os das pontas. Assim o banco
- * nunca recusa por um caractere que a pessoa nem vê (comum ao copiar a razão social de um site ou de um PDF).
+ * Limpa o texto digitado ou colado:
+ * - tira a metade solta de um par (surrogate sem o outro lado);
+ * - junta o acento à letra (NFC): "é" digitado de um jeito ou de outro é o mesmo texto, e não vira mudança no histórico;
+ * - os que separam palavras (quebra de linha, tabulação, separador de linha...) viram espaço;
+ * - tira os que não aparecem (de controle, de largura zero, de direção: a mesma lista da `empresa_texto_limpo` do banco,
+ *   migração 0053);
+ * - junta os espaços repetidos e tira os das pontas.
+ * Assim o banco nunca recusa por um caractere que a pessoa nem vê (comum ao copiar de um site ou de um PDF).
  */
 export function limparTextoDaEmpresa(t: string): string {
+  let inteiro = "";
+  for (const ch of t) if (!METADE_SOLTA.test(ch)) inteiro += ch;
   let saida = "";
-  for (const ch of t) {
-    if (temCaractereDeControle(ch)) {
-      // Tabulação e quebra de linha viram espaço; o resto some.
-      if (ch === "\t" || ch === "\n" || ch === "\r") saida += " ";
-      continue;
-    }
-    saida += ch;
+  for (const ch of inteiro.normalize("NFC")) {
+    if (SEPARAM.test(ch)) saida += " ";
+    else if (!temCaractereDeControle(ch)) saida += ch;
   }
   return saida.replace(/\s+/gu, " ").trim();
 }
+
+/** No CNPJ, além dos números, só pontos, barra, traço e espaço. */
+const SO_NUMEROS_DO_CNPJ = /^[0-9./\- ]*$/;
 
 /** Só os números do CNPJ ("66.776.259/0001-37" vira "66776259000137"). */
 export const digitosDoCnpj = (t: string) => t.replace(/\D/g, "");
@@ -61,8 +72,11 @@ export function conferirDadosDaEmpresa(campos: { razaoSocial?: unknown; cnpj?: u
   const { min, max } = LIMITES_DA_EMPRESA.razaoSocial;
   if (!razaoSocial) erros.razaoSocial = "Escreva a razão social (o nome da empresa no CNPJ).";
   else if ([...razaoSocial].length < min || [...razaoSocial].length > max) erros.razaoSocial = `A razão social vai de ${min} a ${max} letras.`;
-  const cnpj = digitosDoCnpj(texto(campos.cnpj));
-  if (!cnpj) erros.cnpj = "Escreva o CNPJ (os 14 números; os pontos, a barra e o traço são opcionais).";
+  const cnpjDigitado = limparTextoDaEmpresa(texto(campos.cnpj));
+  const cnpj = digitosDoCnpj(cnpjDigitado);
+  // Letra no CNPJ não some calada (o CNPJ com letras da Receita ainda não é aceito: pendência na decisão 0082).
+  if (!SO_NUMEROS_DO_CNPJ.test(cnpjDigitado)) erros.cnpj = "O CNPJ tem só números (e, se quiser, pontos, barra e traço). Confira se não entrou uma letra.";
+  else if (!cnpj) erros.cnpj = "Escreva o CNPJ (os 14 números; os pontos, a barra e o traço são opcionais).";
   else if (cnpj.length !== 14) erros.cnpj = `O CNPJ tem 14 números; este tem ${cnpj.length}.`;
   else if (!cnpjValido(cnpj)) erros.cnpj = "CNPJ inválido: confira os 14 números (os dois últimos não batem com os outros).";
   const fantasia = limparTextoDaEmpresa(texto(campos.nomeFantasia));

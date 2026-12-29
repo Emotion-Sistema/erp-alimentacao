@@ -96,6 +96,16 @@ Antes era planilhas, PDF e ZIP, e a tela no fim. O PDF e o ZIP vêm antes das pl
 XML que já existem; as planilhas entram no ZIP quando ficarem prontas. Os dados da empresa entram cedo porque, sem eles, o
 pacote não é gerado (H11).
 
+### 4. Dados da empresa na tela (PR 2, Configurações → Empresa)
+- O texto é limpo antes de gravar (metade solta de par sai, acento junto à letra em NFC, separadores de linha viram espaço,
+  invisível sai, espaços repetidos viram um) e conferido com a mesma regra do banco; o erro chega em frase simples.
+- **Duas pessoas com a tela aberta:** a última gravação vence; a anterior fica no histórico, com quem e quando (nada se
+  perde, e a capa usa a que vale ao gerar). Sem aviso de "alguém mudou antes de você" nesta versão (revisão do PR 712, L7).
+- **Pendência: CNPJ com letras.** A Receita Federal prevê um CNPJ alfanumérico (com letras) para inscrições novas; a norma, a
+  data e a conta do dígito ficam a confirmar com o contador. Hoje o sistema só aceita os 14 números, aqui e no banco (`empresa_cnpj_valido`, migração 0053): letra no
+  CNPJ é recusada com frase própria, nunca descartada calada. Quando a empresa (ou um fornecedor) tiver um CNPJ com letras,
+  muda a conta do dígito nos dois lados, com teste (revisão do PR 712, L5). Não inventar a regra antes de ler a norma oficial.
+
 ## Alternativas descartadas
 - **Guardar o ZIP (ou o PDF) de cada versão no banco:** o banco encheria com arquivos repetidos e a prova do critério 4
   dependeria de bytes de bibliotecas. A fotografia é pequena, e os arquivos saem dela sempre iguais.
