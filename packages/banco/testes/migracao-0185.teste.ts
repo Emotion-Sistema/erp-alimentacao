@@ -12,7 +12,7 @@ import { reverterUltima } from "../src/index";
 import { PERMISSOES_DAS_TABELAS } from "../src/papeis-regras";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, c, q, idaSoDela: ida, volta, recomecar } = bancoDaMigracao("0185");
+const { URL, c, q, idaSoDela: ida, recomecar } = bancoDaMigracao("0185");
 
 const TABELAS = ["fin_categoria", "fin_conta", "fin_conta_saldo_inicial"];
 const tabelas = async () =>
@@ -53,7 +53,9 @@ describe("migração 0185: contas, saldo inicial e plano de contas", () => {
     expect(await q("SELECT count(*)::int AS n FROM fin_categoria WHERE pai_id IS NULL")).toEqual([{ n: 12 }]);
     expect(await q("SELECT count(*)::int AS n FROM fin_categoria c JOIN fin_categoria g ON g.id = c.pai_id WHERE c.tipo <> g.tipo")).toEqual([{ n: 0 }]);
     expect(await q("SELECT count(*)::int AS n FROM fin_categoria WHERE fixa AND chave IS NOT NULL")).toEqual([{ n: 15 }]);
-    await volta();
+    // A volta só dela (a `ida` aqui é a idaSoDela: as de depois já voltaram; o `volta` do apoio voltaria as de depois de novo e
+    // quebrava assim que entrou uma migração depois da 0185, como a 0195).
+    expect(await reverterUltima(URL, calado)).toBe("0185");
     expect(await tabelas()).toEqual([]);
     expect(await q("SELECT count(*)::int AS n FROM pg_proc WHERE proname IN ('fin_conta_regra', 'fin_conta_saldo_inicial_regra', 'fin_categoria_regra')")).toEqual([{ n: 0 }]);
     await ida();
