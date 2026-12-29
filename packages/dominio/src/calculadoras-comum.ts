@@ -85,7 +85,7 @@ export const CALCULADORAS: readonly Calculadora[] = [
     pergunta: "Quanto de cada ingrediente para fazer X porções?",
     conta: "A ficha técnica multiplicada pelas porções, com a conversão de unidades.",
     quemVe: COZINHA,
-    pronta: false,
+    pronta: true,
   },
   {
     id: "rendimento",
@@ -94,7 +94,7 @@ export const CALCULADORAS: readonly Calculadora[] = [
     pergunta: "Quanto sobra depois de limpar e de cozinhar?",
     conta: "Peso bruto ÷ peso limpo; peso cru ÷ peso pronto; e quanto o custo real do ingrediente sobe. Só calcula: não muda o cadastro.",
     quemVe: { umaDe: ["cadastros.ver"], valoresCom: "custos.ver" },
-    pronta: false,
+    pronta: true,
   },
   {
     id: "custo_do_prato",
@@ -286,7 +286,13 @@ export type ResultadoDaCalculadora = {
   /** Os números trocados à mão, em palavras (vazio quando não é simulação). */
   numerosTrocados: string[];
   avisos: string[];
+  /** Tabelas do resultado, quando ele tem várias linhas (os ingredientes da escala, as partes do rendimento). */
+  grupos?: GrupoDoResultado[];
 };
+
+/** Uma linha de tabela do resultado: o nome, o valor e, se houver, uma observação curta. */
+export type LinhaDoResultado = { nome: string; valor: string; detalhe?: string };
+export type GrupoDoResultado = { titulo: string; linhas: LinhaDoResultado[] };
 
 /**
  * Monta o resultado no formato comum. `simulacao` sai SEMPRE dos números trocados (nunca é informada à parte): se um número
@@ -331,7 +337,7 @@ export const CASAS_DO_CONVERSOR = 4;
 /** Maior quantidade aceita (o estoque guarda até 10 dígitos inteiros). */
 const QUANTIDADE_MAXIMA = new Fracao(10_000_000n);
 
-/** A mesma recusa das importações (estoque e fichas): ponto de milhar é ambíguo, a vírgula é que separa os decimais. */
+/** A mesma orientação das importações (estoque e fichas): ponto de milhar é ambíguo, a vírgula é que separa os decimais. */
 export const MENSAGEM_DO_PONTO_DE_MILHAR = "Use vírgula para os decimais (ex.: 1,5) e escreva sem ponto de milhar (ex.: 1500).";
 
 /**
@@ -390,6 +396,16 @@ export function converterQuantidade(quantidade: Fracao, de: UnidadeDoConversor, 
   const exato = naBase.dividido(fatorPara);
   const { texto, exato: fecha } = textoDaFracao(exato);
   return { exato, texto, aproximado: !fecha, naBase };
+}
+
+/**
+ * Uma quantidade pronta para ler, com a unidade: "2.500 g"; "cerca de 0,0833 dz" quando arredonda; "menos de 0,0001 g" quando
+ * é maior que zero mas menor que a última casa mostrada (nunca "cerca de 0"). Vale para o resultado e para cada passo da conta.
+ */
+export function textoDaQuantidade(f: Fracao, unidade: string, casas = CASAS_DO_CONVERSOR): string {
+  const { texto, exato } = textoDaFracao(f, casas);
+  if (/^-?0$/.test(texto) && !f.ehZero()) return `menos de ${textoDaFracao(new Fracao(1n, 10n ** BigInt(casas)), casas).texto} ${unidade}`;
+  return `${exato ? "" : "cerca de "}${texto} ${unidade}`;
 }
 
 /** "1 caixa = 12 un" (a linha da conta que diz quanto vale cada unidade). */

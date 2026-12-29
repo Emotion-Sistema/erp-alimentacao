@@ -33,8 +33,9 @@ conversor de unidades e embalagens. Sem nada que dependa da E30 (que está sendo
 ## O que deu errado ou surpreendeu
 - A decisão começou como 0078; a E30 (PR 700) reservou a 0079 e a E31 (PR 701) usa a 0082: ficou 0083 (o próximo livre
   acima dos PRs abertos; a 0078 ficou livre). Sem migração neste PR.
-- Revisão do PR 702 (1 bloqueador e 10 leves), corrigidos no mesmo branch: "0.250" virava 250 (o ponto agora só é decimal
-  com zero à esquerda; "1.500" e "1.500,5" são recusados, como nas importações); "menos de 0,0001" no resultado minúsculo;
+- Revisão do PR 702 (1 bloqueador e 10 leves), corrigidos no mesmo branch: "0.250" virava 250 (o ponto é decimal com zero à
+  esquerda, como "0.250", e quando não vêm três dígitos depois dele: "1.5", "1.50" e "1.5000" valem 1,5; "1.500" e
+  "1.500,5" são recusados, com a mesma orientação das importações); "menos de 0,0001" no resultado minúsculo;
   aviso sem dizer que algo fica guardado; as áreas (`porArea`) ligadas em `exigirCalculadora`, com teste cargo por cargo;
   custo do prato por área; a API e a tela sem a regra interna de quem vê; id sem espaço no bloco; resposta antiga do
   conversor descartada.

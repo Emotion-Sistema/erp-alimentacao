@@ -186,6 +186,21 @@ test.describe("telas internas do administrador", () => {
     await semEstouroDeLargura(page);
   });
 
+  test("calculadoras: a escala de receita e o rendimento na gaveta (E32 PR 2, decisão 0083)", async ({ page }) => {
+    await page.goto("/calculadoras");
+    await page.getByRole("button", { name: "Abrir Escala de receita" }).click();
+    const escala = page.getByTestId("calculadora-aberta-escala_de_receita");
+    await expect(escala.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "calculadoras (escala de receita)", 3);
+    await escala.getByRole("button", { name: "Fechar" }).first().click();
+    await page.getByRole("button", { name: "Abrir Rendimento (fator de correção e de cocção)" }).click();
+    const rendimento = page.getByTestId("calculadora-aberta-rendimento");
+    await expect(rendimento.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    // Ingrediente, 4 pesos com a unidade de cada um e o custo para simular (o administrador vê custos).
+    await conferirAjuda(page, "calculadoras (rendimento)", 10);
+    await semEstouroDeLargura(page);
+  });
+
   test("cadastros: horários de venda (grades e janelas) e categorias", async ({ page }) => {
     await page.goto("/cadastros/horarios");
     await expect(page.getByTestId("semana-da-loja")).toBeVisible();

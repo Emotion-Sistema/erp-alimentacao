@@ -51,13 +51,28 @@
    para cima. O conversor mostra até 4 casas, diz "cerca de" quando arredonda e "menos de 0,0001" quando o resultado é menor
    que a última casa.
    **Números digitados:** a vírgula separa os decimais ("1,5", "0,500"); o ponto com zero à esquerda também é decimal
-   ("0.5", "0.250"). O que pode ser ponto de milhar ("1.500", "12.250") e o milhar com vírgula ("1.500,5") são recusados
-   com a mesma mensagem das importações ("Use vírgula para os decimais (ex.: 1,5) e escreva sem ponto de milhar (ex.:
+   ("0.5", "0.250"), e o ponto seguido de um, dois ou quatro dígitos também ("1.5", "1.50" e "1.5000" valem 1,5): só
+   três dígitos depois do ponto podem ser milhar. O que pode ser ponto de milhar ("1.500", "12.250") e o milhar com vírgula ("1.500,5") são recusados
+   com a mesma orientação das importações ("Use vírgula para os decimais (ex.: 1,5) e escreva sem ponto de milhar (ex.:
    1500)"): o sistema nunca adivinha se "1.500" é mil e quinhentos ou um e meio.
 7. **Conversor (PR 1):** sem ingrediente, só as unidades padrão (kg e g, L e ml, un e dz); com ingrediente, também as
    embalagens **ativas** dele (as conversões de compra do cadastro). Medidas diferentes (quilo em litro) são recusadas: o
    conversor nunca chuta densidade. Uma embalagem digitada à mão ("1 caixa grande = 10 L") faz o resultado ser simulação,
    sem mudar o cadastro. "Porção" fica para a escala de receita (PR 2), que lê a ficha técnica.
+
+## PR 2: escala de receita e rendimento (29/12/2026)
+8. **Escala de receita** (`calculadoras-cozinha.ts`): a versão ATUAL da ficha técnica × (quanto se quer ÷ quanto a ficha
+   rende), item por item, e os ingredientes crus com os preparos abertos (a mesma análise da ficha). A unidade é "porções"
+   (produto, tamanho, adicional) ou a do preparo (g, ml, un). A medida caseira é a da receita de 1x (não é multiplicada).
+   Item sem quantidade fica fora, com aviso; ficha com pendência não abre os preparos. Trocar o rendimento é simulação.
+   Sem custo. É aqui que entra a "porção" do RC-16 (item 7).
+9. **Rendimento (H4: só calcula e mostra):** fator de correção = peso bruto ÷ peso limpo (aproveitamento e perda em %),
+   fator de cocção = peso cru ÷ peso pronto (rende pronto em %). O custo real: comprado × fator de correção (limpo), × fator
+   de cocção também (pronto), por kg, L ou un, arredondado só no fim. O custo de referência do cadastro só é LIDO para quem
+   tem `custos.ver`; o custo digitado (simulação) só é aceito de quem tem (a recusa vai para a auditoria). Nada é gravado:
+   o fator não vai para o cadastro (o botão de gravar fica para quando o responsável pedir, como no plano).
+   **Hipótese nova:** os pesos que a cozinha mediu e digitou são a ENTRADA da calculadora, não números trocados do sistema:
+   não marcam "Simulação". Só o custo digitado no lugar do custo de referência marca.
 
 ## Ordem dos PRs (do plano), com a explicação do PR 1
 O PR 1 do plano (decisão, quem vê, formato comum, tela e conversor) **não depende da E30**: não precisou ser reordenado.
