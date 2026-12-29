@@ -47,13 +47,20 @@ export function ipLargoDe(req: Request): string | null {
 
 /**
  * POST de outra origem (outro site tentando usar o navegador do cliente) é recusado. `exigir`: sem o cabeçalho Origin
- * também é recusado (o "pagar" da loja online, que na E27 cria pedido e cobrança; todo navegador atual manda o Origin
- * num POST feito pela página).
+ * também é recusado; todas as rotas da loja passam `exigir` (G4, item 18: antes a mesa e o "revisar" aceitavam o POST sem
+ * Origin). Todo navegador atual manda o Origin num POST feito pela página, e também o service worker da loja (o "Não quero
+ * mais ofertas" da notificação). A loja não recebe webhook de provedor: o aviso do Pix chega à gestão.
+ *
+ * `Sec-Fetch-Site` (o navegador põe sozinho; a página não consegue mudar): qualquer valor diferente de "same-origin"
+ * (outro site, outro subdomínio, "none") é recusado, com ou sem Origin. Sem Origin mas com "same-origin", o navegador disse
+ * que é da própria loja: passa. Sem os dois, não é navegador atual: com `exigir`, recusado.
  */
 export function conferirOrigem(req: Request, { exigir = false }: { exigir?: boolean } = {}) {
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null && site.trim().toLowerCase() !== "same-origin") throw new ErroDeRegra("sem_permissao", "Requisição de outra origem recusada.");
   const origem = req.headers.get("origin");
   if (!origem) {
-    if (exigir) throw new ErroDeRegra("sem_permissao", "Requisição sem origem recusada.");
+    if (exigir && site === null) throw new ErroDeRegra("sem_permissao", "Requisição sem origem recusada.");
     return;
   }
   const host = URL.canParse(origem) ? new URL(origem).host : null;

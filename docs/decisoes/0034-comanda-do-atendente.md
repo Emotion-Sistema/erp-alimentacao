@@ -164,6 +164,7 @@ O teste de carga do Portão 3 (`docs/portao3/carga-2026-12-25.md`, gargalos G1 e
      por um IP só). Um aparelho nessa rede que insista no entrar (20 por minuto) barra a entrada de todo o salão por até
      1 minuto. Continua como risco aceito. **Sugestão para depois:** contar os códigos inválidos (QR que não existe ou não
      vale mais) num contador separado, para quem erra o código não gastar o limite de entrar do salão.
+     **Feito em 29/12/2026 (G4, item 17, abaixo):** o contador `mesa:invalido`.
    - **B2:** 3600 leituras por minuto por IP deixam uma rede abusiva ler muito mais que antes. Cada leitura agora é barata
      (cardápio na memória) e o contador da mesa só conta quem está nela; medir de novo no cenário (c) da carga.
    - **B5:** a exceção "sem IP conhecido" (a mesa conta todos) só fica fora da produção se o serviço da loja no ar tiver
@@ -252,6 +253,46 @@ Testes (PostgreSQL real, cada um com sabotagem que o deixa vermelho; o B3 també
 B4), `packages/dominio/testes/mesa-qr.teste.ts` (B2), `apps/loja/testes/loja-online-api.teste.ts` (B3),
 `packages/dominio/testes/texto-invisivel.teste.ts` (B3, a lista de casos e o esquema do totem) e
 `apps/loja/testes/conta-api.teste.ts` (B5).
+
+## Atualização: G4, limites da mesa e origem do POST da loja (29/12/2026)
+Três sugestões guardadas da revisão (itens 17, 20 e 18 do G4). Hipóteses novas H-G4-1 e H-G4-2 **aguardam o "ok" do
+responsável**.
+
+1. **Item 17, o QR que não vale num contador só dele.** Antes, o código no formato certo mas que não existe (ou de um QR já
+   trocado) contava no limite do grupo: um celular no Wi-Fi da loja insistindo num QR velho gastava o entrar (20 por IP) do
+   salão inteiro, e ainda gravava a linha do contador da mesa inventada (risco do item 1 acima). Agora a rota olha o código
+   primeiro, numa leitura só (`situacaoNaMesa`, no domínio: o QR vigente e, se houver cookie, a sessão), e o que não vale
+   conta só em `mesa:invalido:ip` e no fusível `mesa:invalido:todos`; responde o mesmo 404 ("Este QR Code não vale mais").
+   Nunca toca o limite do grupo, o da mesa nem o fusível do grupo: o IP barrado no QR inválido ainda entra, lê e chama na
+   mesa de verdade. **H-G4-1:** 600 por minuto por IP (a página com um QR velho pergunta a cada 2 s, 30 por minuto: cabem
+   20 celulares assim numa rede, uma mesa cheia cujo QR foi trocado com a página aberta) e 30.000 no fusível (como o do
+   marcar). Passou, 429 só para o código que não vale.
+   **O teto geral para todas as rotas da mesa já existia:** é o fusível de cada grupo (`mesa:<grupo>:todos`, item 1 acima,
+   26/12/2026), como o `loja:<rota>:todos` da loja online, que também é por rota. Um teto único somando os grupos não foi
+   criado: abaixo da soma dos fusíveis (96.000), um ataque só ao ler (17 redes) passaria a barrar o entrar de quem ainda
+   não está na mesa, que hoje exige 150 redes; igual à soma, não muda nada. O código que não vale ganhou o fusível dele.
+2. **Item 20, um aviso por celular a cada 2 minutos ao trocar o motivo.** Antes só o mesmo motivo repetido era juntado;
+   trocar (conta, ajustar, outro, conta) gerava um aviso urgente novo a cada toque. Agora, se o último chamado do celular
+   ainda não foi atendido e ele avisou há menos de `CHAMADO_DO_CELULAR_MINUTOS` (**H-G4-2: 2 minutos**), o chamado novo
+   fica gravado (a comanda do atendente mostra o motivo mais novo, e o histórico guarda todos, RC-17), mas não sai aviso
+   novo. Depois do "Atendi", o próximo chamado avisa na hora. O mesmo motivo continua sem aviso novo até o "Atendi". Cada
+   celular tem a própria conta. Sem ter entrado (foto do QR) continua um aviso por mesa e motivo a cada 5 minutos.
+3. **Item 18, todo POST da loja exige a origem.** A mesa e o "revisar" da loja online aceitavam o POST sem o cabeçalho
+   Origin. Agora todas as rotas POST da loja passam `exigir` em `conferirOrigem` (`apps/loja/src/servidor/http.ts`):
+   - sem Origin e sem `Sec-Fetch-Site`: recusado (403, "Requisição sem origem recusada.");
+   - `Sec-Fetch-Site` diferente de `same-origin` (outro site, outro subdomínio, `none`): recusado, com ou sem Origin;
+   - sem Origin mas com `Sec-Fetch-Site: same-origin` (o navegador diz que é da própria loja): passa.
+   Conferido antes: o service worker da loja (o "Não quero mais ofertas" da notificação) já mandava Origin e já era exigido;
+   o push não faz POST na loja; **a loja não recebe webhook** (o aviso do Pix chega à gestão), então nada legítimo é
+   barrado. O script de carga já manda Origin. Uma guarda (`apps/loja/testes/origem-das-rotas.teste.ts`) lê cada rota POST
+   da loja e falha se alguma não exigir a origem antes do banco, do corpo e do limite, ou se for webhook.
+
+Testes (PostgreSQL real; cada item com sabotagem que o deixou vermelho e depois desfeita): `apps/loja/testes/mesa-api.teste.ts`
+(17, 18 e 20 pela API; os testes dos limites dos grupos passaram a usar QRs de verdade, porque o código inventado agora vai para o
+contador dele), `packages/dominio/testes/mesa-qr.teste.ts` (20, com o relógio de teste, e `situacaoNaMesa`),
+`apps/loja/testes/loja-online-api.teste.ts` e `apps/loja/testes/origem-das-rotas.teste.ts` (18). Também no servidor da loja de
+verdade (`next dev`, papel `erp_loja`): 40 entradas com QR velho e inventado do mesmo IP deram 404 e a entrada certa desse IP
+deu 200; POST sem Origin deu 403 e com `Sec-Fetch-Site: same-origin` deu 200; três motivos seguidos deram 1 aviso.
 
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).

@@ -9,6 +9,8 @@ import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   chamarPelaMesa,
+  CHAMADO_DO_CELULAR_MINUTOS,
+  situacaoNaMesa,
   conferirEstoque,
   cuidarDoCelular,
   encerrarPelaMesa,
@@ -239,6 +241,54 @@ describe("cada celular é um cliente", () => {
     const depois = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado'`.execute(db)).rows[0]!.n;
     expect(depois - antes).toBe(2);
     expect((await erroDe(chamarPelaMesa(db, codigo, cel.segredo, { motivo: "x" }))).codigo).toBe("dados_invalidos");
+  });
+
+  it("G4, item 20: trocar o motivo antes de ser atendido avisa no máximo 1 vez por celular a cada CHAMADO_DO_CELULAR_MINUTOS; o motivo novo fica na comanda", async () => {
+    expect(CHAMADO_DO_CELULAR_MINUTOS).toBe(2);
+    const codigo = await mesaComQr("m5");
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m5" });
+    const cel = await entrarNaMesa(db, codigo, { nome: "Duda" });
+    const outro = await entrarNaMesa(db, codigo, { nome: "Enzo" });
+    const sessaoDe = async (rotulo: string) => (await verPedido(db, atendente, pedidoId)).clientes.find((c) => c.rotulo === rotulo)!;
+    const sessaoId = (await sessaoDe("Duda")).sessaoId;
+    const avisos = async (id: number) =>
+      (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'sessaoId' = ${String(id)} ORDER BY id`.execute(db)).rows.map((r) => r.texto);
+    const agora = new Date((await sql<{ t: Date }>`SELECT now() AS t`.execute(db)).rows[0]!.t);
+    const depoisDe = (min: number) => new Date(agora.getTime() + min * 60_000);
+    // conta, ajustar, outro, conta de novo: um aviso só (o primeiro); cada troca fica gravada e a comanda mostra a última.
+    for (const motivo of ["conta", "ajustar", "outro", "conta"] as const) await chamarPelaMesa(db, codigo, cel.segredo, { motivo });
+    expect(await avisos(sessaoId)).toHaveLength(1);
+    expect((await sessaoDe("Duda")).chamou).toBe("conta");
+    const eventos = await sql<{ motivo: string }>`SELECT motivo FROM mesa_sessao_evento WHERE sessao_id = ${sessaoId} AND tipo = 'chamou' ORDER BY id`.execute(db);
+    expect(eventos.rows.map((e) => e.motivo)).toEqual(["conta", "ajustar", "outro", "conta"]);
+    // Outro celular da mesma mesa tem a própria conta: o chamado dele avisa.
+    await chamarPelaMesa(db, codigo, outro.segredo, { motivo: "ajustar" });
+    expect(await avisos((await sessaoDe("Enzo")).sessaoId)).toHaveLength(1);
+    // Ainda dentro dos 2 minutos: outro motivo não avisa.
+    await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "outro" }, depoisDe(1.5));
+    expect(await avisos(sessaoId)).toHaveLength(1);
+    // Passados os 2 minutos do último aviso: o motivo novo avisa de novo.
+    await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "ajustar" }, depoisDe(2.5));
+    expect(await avisos(sessaoId)).toHaveLength(2);
+    expect((await avisos(sessaoId)).at(-1)).toMatch(/ajustar/);
+    // Depois do "Atendi", o próximo chamado avisa na hora, mesmo dentro dos 2 minutos.
+    await cuidarDoCelular(db, atendente, "atendido", { pedidoId, sessaoId });
+    await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "conta" });
+    expect(await avisos(sessaoId)).toHaveLength(3);
+    // O mesmo motivo repetido continua sem aviso novo, por mais tempo que passe (até alguém tocar "Atendi").
+    await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "conta" }, depoisDe(30));
+    expect(await avisos(sessaoId)).toHaveLength(3);
+  });
+
+  it("G4, item 17: situacaoNaMesa diz se o código não vale (não existe, foi trocado, fora do formato), se o celular está na mesa ou não", async () => {
+    const antigo = await mesaComQr("m9");
+    const codigo = await mesaComQr("m9");
+    await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m9" });
+    const cel = await entrarNaMesa(db, codigo, { nome: "Fabi" });
+    expect(await situacaoNaMesa(db, codigo, cel.segredo)).toBe("na_mesa");
+    expect(await situacaoNaMesa(db, codigo, null)).toBe("fora");
+    expect(await situacaoNaMesa(db, codigo, "x".repeat(32))).toBe("fora");
+    for (const c of [antigo, "a".repeat(32), "curto", null]) expect(await situacaoNaMesa(db, c, cel.segredo), String(c)).toBe("qr_invalido");
   });
 });
 

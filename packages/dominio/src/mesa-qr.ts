@@ -132,15 +132,24 @@ export function exigirFormatoDoQr(codigo: unknown): asserts codigo is string {
   if (typeof codigo !== "string" || !FORMATO_DO_CODIGO.test(codigo)) throw new ErroDeRegra("nao_encontrado", QR_INVALIDO);
 }
 
-async function mesaDoCodigo(db: Banco, codigo: unknown): Promise<{ qrId: number; unidadeId: number; mesa: string; nome: string }> {
-  exigirFormatoDoQr(codigo);
+/** O QR vigente deste código (o último gerado para a mesa), ou nulo: não existe ou foi trocado. */
+async function qrVigente(db: Banco, codigo: string): Promise<{ id: number; unidade_id: number; mesa: string } | null> {
   const q = (
     await sql<{ id: number; unidade_id: number; mesa: string; vigente: boolean }>`
       SELECT q.id, q.unidade_id, q.mesa,
         NOT EXISTS (SELECT 1 FROM mesa_qr n WHERE n.unidade_id = q.unidade_id AND n.mesa = q.mesa AND n.id > q.id) AS vigente
       FROM mesa_qr q WHERE q.resumo = ${resumo(codigo)}`.execute(db)
   ).rows[0];
-  if (!q || !q.vigente) throw new ErroDeRegra("nao_encontrado", QR_INVALIDO);
+  return q && q.vigente ? { id: q.id, unidade_id: q.unidade_id, mesa: q.mesa } : null;
+}
+
+/** O erro do QR que não existe ou não vale mais (a mesma resposta para os dois: quem tenta códigos não aprende nada). */
+export const erroDoQrInvalido = () => new ErroDeRegra("nao_encontrado", QR_INVALIDO);
+
+async function mesaDoCodigo(db: Banco, codigo: unknown): Promise<{ qrId: number; unidadeId: number; mesa: string; nome: string }> {
+  exigirFormatoDoQr(codigo);
+  const q = await qrVigente(db, codigo);
+  if (!q) throw erroDoQrInvalido();
   const m = aplicarNumeros(await numerosGravados(db, q.unidade_id)).find((x) => x.codigo === q.mesa);
   return { qrId: q.id, unidadeId: q.unidade_id, mesa: q.mesa, nome: m ? nomeDaMesa(m) : "Mesa" };
 }
@@ -704,10 +713,18 @@ export async function encerrarPelaMesa(db: Banco, codigo: unknown, segredo: unkn
 }
 
 /**
- * Chamar o atendente (ajustar o pedido, pedir a conta, outra coisa). Funciona também sem ter entrado
- * (mesa ainda não aberta). O mesmo motivo de novo, sem ter sido atendido, não repete o aviso.
+ * Quantos minutos entre dois avisos do mesmo celular quando ele troca o motivo sem ter sido atendido (G4, item 20; hipótese
+ * H-G4-2 da decisão 0034). Antes, cada troca de motivo (conta, ajustar, outro, de novo conta) era um aviso urgente novo
+ * no aparelho do atendente.
  */
-export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknown, dados: unknown): Promise<{ chamou: true }> {
+export const CHAMADO_DO_CELULAR_MINUTOS = 2;
+
+/**
+ * Chamar o atendente (ajustar o pedido, pedir a conta, outra coisa). Funciona também sem ter entrado
+ * (mesa ainda não aberta). O mesmo motivo de novo, sem ter sido atendido, não repete o aviso; outro motivo, só depois de
+ * CHAMADO_DO_CELULAR_MINUTOS do último aviso deste celular. `agora`: só nos testes, o relógio (sem ele, o do banco).
+ */
+export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknown, dados: unknown, agora?: Date): Promise<{ chamou: true }> {
   const d = validar(z.object({ motivo: z.enum(MOTIVOS_DO_CHAMADO, { error: "Escolha o motivo." }) }).strict(), dados);
   const m = await mesaDoCodigo(db, codigo);
   return db.transaction().execute(async (trx) => {
@@ -719,6 +736,15 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
       ).rows[0];
       if (ultimo?.tipo === "chamou" && ultimo.motivo === d.motivo) return { chamou: true };
       await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${s.id}, 'chamou', ${d.motivo})`.execute(trx);
+      // Trocou o motivo antes de ser atendido (G4, item 20; hipótese H-G4-2 da decisão 0034): fica gravado (a comanda do
+      // atendente mostra o motivo novo), mas o aviso urgente sai no máximo 1 por celular a cada CHAMADO_DO_CELULAR_MINUTOS.
+      // Depois do "Atendi" o próximo chamado avisa na hora.
+      if (ultimo?.tipo === "chamou") {
+        const avisou = await sql`
+          SELECT 1 FROM aviso WHERE unidade_id = ${m.unidadeId} AND tipo = 'mesa.chamado' AND dados->>'sessaoId' = ${String(s.id)}
+            AND criado_em > coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_DO_CELULAR_MINUTOS}) LIMIT 1`.execute(trx);
+        if (avisou.rows.length) return { chamou: true };
+      }
     } else {
       // Sem ter entrado (ou foto do QR): um aviso por mesa e motivo a cada 5 minutos.
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado:${m.unidadeId}:${m.mesa}`}))`.execute(trx);
@@ -912,6 +938,18 @@ export async function celularEstaNaMesa(db: Banco, codigo: unknown, segredo: unk
     throw e;
   }
   return (await sessaoDoCelular(db, m.qrId, segredo)) !== null;
+}
+
+/**
+ * Onde está quem chamou a rota da mesa (G4, item 17), numa leitura só: o código não vale (não existe ou o QR foi trocado),
+ * o celular tem sessão valendo nesta mesa, ou não tem. A rota conta o código que não vale num contador separado (quem erra
+ * o código não gasta o limite de entrar do salão inteiro, que pode estar todo num IP só pelo Wi-Fi da loja).
+ */
+export async function situacaoNaMesa(db: Banco, codigo: unknown, segredo: unknown): Promise<"qr_invalido" | "na_mesa" | "fora"> {
+  if (typeof codigo !== "string" || !FORMATO_DO_CODIGO.test(codigo)) return "qr_invalido";
+  const q = await qrVigente(db, codigo);
+  if (!q) return "qr_invalido";
+  return (await sessaoDoCelular(db, q.id, segredo)) ? "na_mesa" : "fora";
 }
 
 /** Resumo curto do segredo/código para a chave do limite (sem guardar o segredo em texto). */
