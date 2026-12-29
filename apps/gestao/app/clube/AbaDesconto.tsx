@@ -15,6 +15,7 @@ import { chamar } from "../chamar";
 import { Campo, CampoDoGrupo, Grupo, Marcador, OpcaoDoGrupo } from "../Campo";
 import { arrumarHora } from "../cadastros/horarios/contas";
 import { corpoDoDesconto, formDoDesconto, fraseDaPrevia, momentoNaLoja, passadosDesde, problemaDoDia, type FormDoDesconto } from "./contas";
+import { usarMexido } from "./mexido";
 import type { PropsDaAba } from "./TelaDoClube";
 import { TC } from "./textos";
 
@@ -33,6 +34,7 @@ export function AbaDesconto({ painel, podeGerenciar, avisar, recarregar }: Props
   const [quando, setQuando] = useState("");
   const original = JSON.stringify(formDoDesconto(painel.regras));
   const mudou = JSON.stringify(f) !== original;
+  usarMexido(mudou || quando !== "");
   const ativas = painel.categorias.filter((c) => c.ativo);
   const desligado = !podeGerenciar;
 

@@ -10,7 +10,10 @@ import { consultar, entrar, sql } from "./ajudas";
  *   só. Na contagem, na Perda (`useEnvio`, o hook dos formulários do estoque) e no Dar entrada (chave própria).
  * - Custos do estoque, "Diferenças das contagens": a linha em que a falta passou do que havia mostra "Lançado no
  *   estoque" (e a frase da falta); a planilha tem a coluna "Lançado no estoque".
- * - Clube: ao voltar para a tela, o painel é lido de novo (hora da loja e regras atualizadas).
+ * - Clube: ao voltar para a tela, o painel é lido de novo (hora da loja e regras atualizadas); o erro de antes some quando
+ *   a leitura dá certo (L1); o que a pessoa digitou não se perde quando as regras mudam fora (L2); e uma resposta
+ *   atrasada não cobre a de uma leitura mais nova (L4).
+ * - Corrigir o custo de uma entrada (L3): o mesmo cenário real da chave (uma correção só).
  * Só dados fictícios.
  */
 test.describe.configure({ mode: "serial" });
@@ -19,11 +22,13 @@ const SUFIXO = Math.random().toString(36).slice(2, 9).replace(/[0-9]/g, (c) => "
 const ITEM = `Cominho chave ${SUFIXO}`;
 const ITEM_PERDA = `Páprica chave ${SUFIXO}`;
 const ITEM_ENTRADA = `Cúrcuma chave ${SUFIXO}`;
+const ITEM_CUSTO = `Canela chave ${SUFIXO}`;
 
 test.beforeAll(() => {
   sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) VALUES ('${ITEM}', 'g', 'g', 'cozinha')`);
   sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) VALUES ('${ITEM_PERDA}', 'g', 'g', 'cozinha')`);
   sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) VALUES ('${ITEM_ENTRADA}', 'g', 'g', 'cozinha')`);
+  sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) VALUES ('${ITEM_CUSTO}', 'g', 'g', 'cozinha')`);
 });
 
 /**
@@ -148,6 +153,42 @@ test("dar entrada (chave própria): gravou e a resposta se perdeu; corrigida de 
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+test("corrigir o custo (chave própria): gravou e a resposta se perdeu; corrigido de 10,00 para 12,00, o servidor recusa (409) e a tela mantém a chave: uma correção só", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await entrar(page, "gerente");
+  const id = Number(consultar(`SELECT id FROM ingrediente WHERE nome = '${ITEM_CUSTO}'`));
+  const entrada = await page.request.post("/api/estoque/entradas", {
+    data: { chave: crypto.randomUUID(), itens: [{ ingredienteId: id, quantidade: "500", unidade: "g", local: "em_uso", valorCentavos: 800 }] },
+  });
+  expect(entrada.status(), await entrada.text()).toBe(201);
+  const entradaId = String(((await entrada.json()) as { movimentoId: string | number }).movimentoId);
+  await page.goto("/estoque/compras");
+  await page.getByRole("tab", { name: "Entradas" }).click();
+  await page.getByTestId(`entrada-${entradaId}`).getByRole("button", { name: /^Abrir compra de/ }).click();
+  const gaveta = page.getByTestId("gaveta-da-entrada");
+  await gaveta.getByRole("button", { name: "Corrigir o custo" }).click();
+  const valor = gaveta.getByLabel(`Valor certo de ${ITEM_CUSTO} (R$)`);
+  await valor.fill("10,00");
+  const { chaves, primeira } = await respostaPerdidaNa(page, "/api/estoque/entradas/custo");
+  const gravar = gaveta.getByRole("button", { name: "Gravar o custo certo" });
+  await gravar.click();
+  await expect(gaveta.getByText("Sem conexão com o servidor.", { exact: false })).toBeVisible();
+  expect(primeira.status).toBeLessThan(300);
+  // Corrige para 12,00 e toca: a 1ª já gravou os 10,00, o servidor recusa e a tela explica; tocar de novo continua recusado.
+  await valor.fill("12,00");
+  await gravar.click();
+  await expect(gaveta.getByText(OUTROS_DADOS)).toBeVisible();
+  await gravar.click();
+  await expect(gaveta.getByText(OUTROS_DADOS)).toBeVisible();
+  await expect.poll(() => chaves.length).toBe(3);
+  // A mesma chave nas três (a recusa não troca): uma correção só, a de 10,00 (com chave nova no 409, entraria a de 12,00).
+  expect(new Set(chaves).size).toBe(1);
+  expect(consultar(`SELECT count(*) FROM estoque_movimento WHERE chave = '${chaves[0]}' AND tipo = 'custo'`)).toBe("1");
+  expect(consultar(`SELECT count(*) FROM estoque_movimento WHERE tipo = 'custo' AND corrige_custo_de = ${entradaId}`)).toBe("1");
+  expect(consultar(`SELECT ci.valor_informado::text FROM estoque_movimento_item ci JOIN estoque_movimento c ON c.id = ci.movimento_id WHERE c.chave = '${chaves[0]}'`)).toBe("1000");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("custos do estoque: a falta limitada mostra 'Lançado no estoque' na linha e na planilha", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   // Duas linhas fictícias: uma falta que passou do que havia (diferença -500 g, lançado só -200 g) e uma sobra comum.
@@ -221,4 +262,144 @@ test("clube: ao voltar para a tela, o painel é lido de novo (hora da loja e reg
   expect(leituras).toBe(1);
   await mudar("visible");
   await expect.poll(() => leituras).toBe(2);
+});
+
+/** A aba some (celular dormindo) e volta: o navegador avisa a tela, que lê o painel de novo. */
+const sairEVoltar = async (page: Page) => {
+  const mudar = (estado: "hidden" | "visible") =>
+    page.evaluate((e) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => e });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, estado);
+  await mudar("hidden");
+  await mudar("visible");
+};
+
+/** O painel do Clube como se outra pessoa tivesse mudado as regras: o desconto e a hora da última mudança. */
+const comRegrasNovas = (corpo: string, descontoPb: number, atualizadoEm: string, versao?: number) => {
+  const p = JSON.parse(corpo) as { regras: Record<string, unknown>; versao?: { numero: number; valeDesde: string } | null };
+  p.regras.descontoPb = descontoPb;
+  p.regras.atualizadoEm = atualizadoEm;
+  if (versao !== undefined) p.versao = { numero: versao, valeDesde: p.versao?.valeDesde ?? atualizadoEm };
+  return JSON.stringify(p);
+};
+
+test("clube (L1): abriu sem conexão e a internet voltou; ao voltar para a tela o painel chega e o erro some", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  let cortar = true;
+  await page.route(
+    (u) => u.pathname === "/api/clube",
+    (rota) => (cortar && rota.request().method() === "GET" ? rota.abort("connectionfailed") : rota.continue()),
+  );
+  await page.goto("/clube");
+  await expect(page.getByText("Sem conexão com o servidor.", { exact: false })).toBeVisible();
+  cortar = false;
+  await sairEVoltar(page);
+  await expect(page.getByTestId("frase-da-previa")).toBeVisible();
+  await expect(page.getByText("Sem conexão com o servidor.", { exact: false })).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("clube (L2): com o desconto digitado, regras mudadas fora não apagam o digitado; avisa, e o botão mostra as novas", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube");
+  const percentual = page.getByTestId("aba-desconto").getByLabel("Desconto (%)");
+  await expect(percentual).toBeVisible();
+  // O que a pessoa digita: diferente do que está salvo (o clube.spec pode ter deixado 17%).
+  const digitado = (await percentual.inputValue()) === "17" ? "18" : "17";
+  // Outra pessoa salvou (a resposta do servidor com regras novas: 23%), enquanto esta pessoa digitava.
+  await page.route(
+    (u) => u.pathname === "/api/clube",
+    async (rota) => {
+      if (rota.request().method() !== "GET") return rota.continue();
+      const r = await rota.fetch();
+      return rota.fulfill({ response: r, body: comRegrasNovas(await r.text(), 2300, "2026-12-29T18:00:00.000Z") });
+    },
+  );
+  await percentual.fill(digitado);
+  await sairEVoltar(page);
+  const aviso = page.getByTestId("regras-mudaram");
+  await expect(aviso).toContainText("As regras do Clube mudaram enquanto você estava fora. Salve ou descarte para ver as novas.");
+  // O que a pessoa digitou continua (antes, a aba recomeçava com o valor salvo).
+  await expect(percentual).toHaveValue(digitado);
+  // "Descartar e ver as regras novas": a aba recomeça com as regras novas e o aviso some.
+  await aviso.getByRole("button", { name: "Descartar e ver as regras novas" }).click();
+  await expect(percentual).toHaveValue("23");
+  await expect(aviso).toHaveCount(0);
+  // Sem nada digitado, a leitura ao voltar troca direto, sem aviso (as regras mudaram de novo: 25%).
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.route(
+    (u) => u.pathname === "/api/clube",
+    async (rota) => {
+      if (rota.request().method() !== "GET") return rota.continue();
+      const r = await rota.fetch();
+      return rota.fulfill({ response: r, body: comRegrasNovas(await r.text(), 2500, "2026-12-29T19:00:00.000Z") });
+    },
+  );
+  await sairEVoltar(page);
+  await expect(percentual).toHaveValue("25");
+  await expect(page.getByTestId("regras-mudaram")).toHaveCount(0);
+  // Descartar pelo "Desfazer mudanças" também mostra as novas (31%), sem precisar do botão do aviso.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.route(
+    (u) => u.pathname === "/api/clube",
+    async (rota) => {
+      if (rota.request().method() !== "GET") return rota.continue();
+      const r = await rota.fetch();
+      return rota.fulfill({ response: r, body: comRegrasNovas(await r.text(), 3100, "2026-12-29T20:00:00.000Z") });
+    },
+  );
+  await percentual.fill("19");
+  await sairEVoltar(page);
+  await expect(page.getByTestId("regras-mudaram")).toBeVisible();
+  await expect(percentual).toHaveValue("19");
+  await page.getByTestId("aba-desconto").getByRole("button", { name: "Desfazer mudanças" }).click();
+  await expect(percentual).toHaveValue("31");
+  await expect(page.getByTestId("regras-mudaram")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("clube (L4): a leitura ao voltar chega atrasada, depois da leitura de depois de salvar; a mais nova fica na tela", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/clube");
+  const percentual = page.getByTestId("aba-desconto").getByLabel("Desconto (%)");
+  await expect(percentual).toBeVisible();
+  const versao = page.getByTestId("versao-do-clube");
+  // Diferente do que está salvo, para o "Salvar desconto" ficar ligado.
+  const digitado = (await percentual.inputValue()) === "17" ? "18" : "17";
+  let leitura = 0;
+  let salvou = false;
+  await page.route(
+    (u) => u.pathname === "/api/clube" || u.pathname === "/api/clube/regras",
+    async (rota) => {
+      const pedido = rota.request();
+      // O salvar não grava de verdade (as regras do Clube ficam como estão para os outros testes): responde que gravou.
+      if (new URL(pedido.url()).pathname === "/api/clube/regras") {
+        salvou = true;
+        return rota.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+      }
+      if (pedido.method() !== "GET") return rota.continue();
+      const n = ++leitura;
+      const r = await rota.fetch();
+      const corpo = await r.text();
+      // 1ª: a leitura ao voltar, com o painel de antes de salvar, chega 2 s depois. 2ª: a de depois de salvar, na hora.
+      if (n === 1) {
+        await new Promise((ok) => setTimeout(ok, 2_000));
+        return rota.fulfill({ response: r, body: corpo });
+      }
+      return rota.fulfill({ response: r, body: comRegrasNovas(corpo, Number(digitado) * 100, "2026-12-29T21:00:00.000Z", 777) });
+    },
+  );
+  await percentual.fill(digitado);
+  await sairEVoltar(page);
+  await expect.poll(() => leitura).toBe(1);
+  await page.getByTestId("aba-desconto").getByRole("button", { name: "Salvar desconto" }).click();
+  await expect.poll(() => salvou).toBe(true);
+  await expect.poll(() => leitura).toBe(2);
+  await expect(versao).toContainText("versão 777");
+  // Passou a hora da resposta atrasada: a tela continua com a mais nova.
+  await page.waitForTimeout(2_500);
+  await expect(versao).toContainText("versão 777");
+  await expect(percentual).toHaveValue(digitado);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

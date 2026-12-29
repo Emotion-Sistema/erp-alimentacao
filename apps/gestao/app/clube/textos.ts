@@ -31,6 +31,9 @@ export const TC = {
     carregando: "Carregando o Clube...",
     soLer: "Só para ver: seu cargo não muda as regras do Clube. Quem muda são os sócios, o administrador ou o gerente.",
     abas: "Partes do Clube",
+    /** A leitura ao voltar achou regras novas, mas há algo digitado (revisão do PR 711, L2). */
+    mudouFora: "As regras do Clube mudaram enquanto você estava fora. Salve ou descarte para ver as novas.",
+    verAsNovas: "Descartar e ver as regras novas",
   },
   abas: {
     desconto: "Desconto do app",
