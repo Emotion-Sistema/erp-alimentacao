@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, semEstouroDeLargura } from "./ajudas";
+import { entrar, semEstouroDeLargura, sql } from "./ajudas";
 import { lerDados } from "./rodar-dados";
 
 /**
@@ -92,18 +92,42 @@ test("sócio: escolhe três produtos e a ordem, faz o vídeo no navegador e baix
   expect(c.duracaoMs).toBe(18_000);
   let ffprobe: string | null = null;
   try {
-    ffprobe = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames:format=duration", "-of", "json", caminho], { encoding: "utf8" });
+    ffprobe = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height,r_frame_rate,nb_frames,pix_fmt,color_range,color_space:format=duration", "-of", "json", caminho], { encoding: "utf8" });
   } catch (e) {
     if ((e as { code?: string }).code !== "ENOENT") throw e;
   }
   if (ffprobe) {
-    const info = JSON.parse(ffprobe) as { streams: { codec_type: string; codec_name: string; width: number; height: number; r_frame_rate: string; nb_frames: string }[]; format: { duration: string } };
+    const info = JSON.parse(ffprobe) as { streams: Record<string, string | number>[]; format: { duration: string } };
     expect(info.streams).toHaveLength(1);
-    expect(info.streams[0]).toMatchObject({ codec_type: "video", codec_name: "h264", width: 1920, height: 1080, r_frame_rate: "30/1", nb_frames: "540" });
+    // Faixa limitada (tv), BT.709: o padrão do vídeo para TV (revisão do PR 708, L5).
+    expect(info.streams[0]).toMatchObject({ codec_type: "video", codec_name: "h264", width: 1920, height: 1080, r_frame_rate: "30/1", nb_frames: "540", pix_fmt: "yuv420p", color_range: "tv", color_space: "bt709" });
     expect(Number(info.format.duration)).toBeCloseTo(18, 1);
     // E ele toca do começo ao fim sem erro (decodifica todos os quadros).
     execFileSync("ffmpeg", ["-v", "error", "-xerror", "-i", caminho, "-f", "null", "-"], { stdio: "pipe" });
   }
+});
+
+test("a lista mudou depois que a tela abriu: ao tocar Fazer o vídeo, avisa o que mudou e mostra a lista nova (revisão do PR 708, L1)", async ({ page }) => {
+  test.setTimeout(240_000);
+  await entrar(page, "gerente.geral", true);
+  await page.goto("/configuracoes?secao=totens&tela=tvs-pendrive");
+  await page.getByTestId("desmarcar-todos").click();
+  await page.getByTestId(`pendrive-produto-${feitos[0]!.id}`).getByRole("checkbox").check();
+  await page.getByTestId("segundos-por-produto").fill("3");
+  // O preço muda no cadastro com a tela aberta (direto no banco de tela; só dado fictício).
+  sql(`UPDATE produto SET preco_centavos = 3490 WHERE id = ${feitos[0]!.id}`);
+  let baixou = false;
+  page.on("download", () => (baixou = true));
+  await page.getByTestId("fazer-video").click();
+  await expect(page.getByTestId("pendrive-mudou")).toContainText(`O preço de ${feitos[0]!.nome} mudou: de R$ 32,90 para R$ 34,90.`);
+  await expect(page.getByTestId(`pendrive-produto-${feitos[0]!.id}`)).toContainText("R$ 34,90");
+  expect(baixou).toBe(false);
+  // Conferido, toca de novo: agora faz o vídeo (com o preço novo).
+  const download = page.waitForEvent("download", { timeout: 200_000 });
+  await page.getByTestId("fazer-video").click();
+  await download;
+  await expect(page.getByTestId("pendrive-mudou")).toHaveCount(0);
+  await expect(page.getByTestId("pendrive-pronto")).toContainText("Vídeo pronto: 1 produto, 3 s");
 });
 
 test("navegador sem o codificador de vídeo: o aviso do Chrome, e o botão desligado", async ({ page }) => {

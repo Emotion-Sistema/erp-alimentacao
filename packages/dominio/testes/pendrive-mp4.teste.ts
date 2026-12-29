@@ -6,7 +6,18 @@
  * conferido no teste de tela (pendrive.spec.ts).
  */
 import { describe, expect, it } from "vitest";
-import { duracaoDoVideo, montarMp4, nomeDoArquivoDoVideo, textoDoPreco, type QuadroCodificado } from "../src/pendrive-comum";
+import {
+  duracaoDoVideo,
+  ErroDoVideoDoPendrive,
+  montarMp4,
+  mudancasNosEscolhidos,
+  nomeDoArquivoDoVideo,
+  quadroEmFaixaLimitada,
+  textoDeProdutos,
+  textoDoPreco,
+  type ProdutoParaOPendrive,
+  type QuadroCodificado,
+} from "../src/pendrive-comum";
 
 type Caixa = { tipo: string; inicio: number; corpo: number; fim: number };
 function caixas(b: Buffer, de: number, ate: number): Caixa[] {
@@ -31,7 +42,7 @@ const dentro = (b: Buffer, c: Caixa, ...caminho: string[]): Caixa => {
 };
 
 const AVCC = new Uint8Array([1, 0x64, 0, 0x28, 0xff, 0xe1, 0, 4, 0x67, 0x64, 0, 0x28, 1, 0, 2, 0x68, 0xee]);
-const quadro = (n: number, chave: boolean, tamanho = 10 + n): QuadroCodificado => ({ dados: Uint8Array.from({ length: tamanho }, (_, i) => (n * 7 + i) & 0xff), chave });
+const quadro = (n: number, chave: boolean, tamanho = 10 + n): QuadroCodificado => ({ dados: Uint8Array.from({ length: tamanho }, (_, i) => (n * 7 + i) & 0xff), chave, tempo: Math.round((n * 1_000_000) / 30) });
 
 function montar(quadros: QuadroCodificado[], largura = 1920, altura = 1080) {
   return Buffer.concat(montarMp4({ largura, altura, quadrosPorSegundo: 30, avcC: AVCC, quadros }));
@@ -98,7 +109,18 @@ describe("montar o MP4", () => {
     expect([b.readUInt32BE(tkhd.corpo + 76) >>> 16, b.readUInt32BE(tkhd.corpo + 80) >>> 16]).toEqual([1080, 1920]);
   });
 
+  it("quadros fora de ordem (instante igual ou anterior ao de antes): recusa com a frase para a pessoa (revisão do PR 708, L4)", () => {
+    const fora = [quadro(0, true), quadro(2, false), quadro(1, false)];
+    expect(() => montar(fora)).toThrow(ErroDoVideoDoPendrive);
+    expect(() => montar(fora)).toThrow("numa ordem que o sistema não monta");
+    const repetido = [quadro(0, true), quadro(1, false), { ...quadro(2, false), tempo: quadro(1, false).tempo }];
+    expect(() => montar(repetido)).toThrow("numa ordem que o sistema não monta");
+    // Em ordem, mesmo com o instante pulando, monta.
+    expect(() => montar([quadro(0, true), quadro(5, false), quadro(9, false)])).not.toThrow();
+  });
+
   it("recusa: sem quadro, sem configuração, começar sem quadro inteiro, tamanho torto", () => {
+    expect(() => montar([])).toThrow(ErroDoVideoDoPendrive);
     expect(() => montar([])).toThrow("sem nenhum quadro");
     expect(() => montarMp4({ largura: 1920, altura: 1080, quadrosPorSegundo: 30, avcC: new Uint8Array(), quadros: [quadro(0, true)] })).toThrow("Configuração");
     expect(() => montar([quadro(0, false), quadro(1, true)])).toThrow("quadro inteiro");
@@ -107,8 +129,66 @@ describe("montar o MP4", () => {
   });
 });
 
+describe("o quadro em faixa limitada (BT.709, 16 a 235; revisão do PR 708, L5)", () => {
+  const cor = (r: number, g: number, b: number, l = 4, a = 2) => {
+    const rgba = new Uint8Array(l * a * 4);
+    for (let i = 0; i < l * a; i++) rgba.set([r, g, b, 255], i * 4);
+    return quadroEmFaixaLimitada(rgba, l, a);
+  };
+  it("branco 235, preto 16, cinza sem cor (128); o tamanho do I420 certo", () => {
+    const branco = cor(255, 255, 255);
+    expect(branco.length).toBe(4 * 2 * 1.5);
+    expect([...branco.subarray(0, 8)].every((v) => v === 235)).toBe(true);
+    expect([...branco.subarray(8)].every((v) => v === 128)).toBe(true);
+    const preto = cor(0, 0, 0);
+    expect([...preto.subarray(0, 8)].every((v) => v === 16)).toBe(true);
+    expect([...preto.subarray(8)].every((v) => v === 128)).toBe(true);
+  });
+  it("o laranja do preço volta quase igual (BT.709 de ida e volta)", () => {
+    const [y, u, v] = [cor(0xb8, 0x47, 0x0e)[0]!, cor(0xb8, 0x47, 0x0e)[8]!, cor(0xb8, 0x47, 0x0e)[10]!];
+    const yy = (y - 16) * (255 / 219);
+    const uu = (u - 128) * (255 / 224);
+    const vv = (v - 128) * (255 / 224);
+    const r = yy + 1.5748 * vv;
+    const g = yy - 0.1873 * uu - 0.4681 * vv;
+    const b = yy + 1.8556 * uu;
+    for (const [obtido, alvo] of [[r, 0xb8], [g, 0x47], [b, 0x0e]] as const) expect(Math.abs(obtido - alvo)).toBeLessThanOrEqual(3);
+  });
+  it("tamanho ímpar ou dados que não batem: recusa", () => {
+    expect(() => quadroEmFaixaLimitada(new Uint8Array(3 * 2 * 4), 3, 2)).toThrow(ErroDoVideoDoPendrive);
+    expect(() => quadroEmFaixaLimitada(new Uint8Array(10), 4, 2)).toThrow(ErroDoVideoDoPendrive);
+  });
+});
+
+describe("a lista mudou antes de fazer o vídeo (revisão do PR 708, L1)", () => {
+  const p = (id: number, precoCentavos: number, extra: Partial<ProdutoParaOPendrive> = {}): ProdutoParaOPendrive => ({
+    id,
+    nome: `Produto ${id}`,
+    categoria: "Lanches",
+    precoCentavos,
+    aPartirDe: false,
+    situacao: "disponivel",
+    fotoVersao: `${id}0`,
+    ...extra,
+  });
+  it("nada mudou: vazio; saiu da venda, preço, nome e foto: uma frase cada", () => {
+    expect(mudancasNosEscolhidos([p(1, 1000), p(2, 2000)], [p(2, 2000), p(1, 1000), p(3, 500)])).toEqual([]);
+    expect(
+      mudancasNosEscolhidos([p(1, 1000), p(2, 2000), p(3, 900), p(4, 700)], [p(2, 2500), p(3, 900, { nome: "Novo 3" }), p(4, 700, { fotoVersao: "99" })]),
+    ).toEqual([
+      "Produto 1 não está mais à venda agora (ou ficou sem foto) e saiu do vídeo.",
+      "O preço de Produto 2 mudou: de R$ 20,00 para R$ 25,00.",
+      "Produto 3 agora se chama Novo 3.",
+      "A foto de Produto 4 mudou.",
+    ]);
+    expect(mudancasNosEscolhidos([p(1, 1000)], [p(1, 1000, { aPartirDe: true })])).toEqual(["O preço de Produto 1 mudou: de R$ 10,00 para a partir de R$ 10,00."]);
+  });
+});
+
 describe("os textos da tela", () => {
-  it("preço, duração e nome do arquivo", () => {
+  it("preço, duração, plural e nome do arquivo", () => {
+    expect(textoDeProdutos(1)).toBe("1 produto");
+    expect(textoDeProdutos(3)).toBe("3 produtos");
     expect(textoDoPreco({ precoCentavos: 3290, aPartirDe: false })).toBe("R$ 32,90");
     expect(textoDoPreco({ precoCentavos: 123456, aPartirDe: true })).toBe("a partir de R$ 1.234,56");
     expect(duracaoDoVideo(12, 6)).toBe(72);

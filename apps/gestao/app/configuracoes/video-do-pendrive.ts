@@ -8,7 +8,9 @@
  */
 import { CORES_DO_VIDEO_DO_PENDRIVE as COR } from "@erp/interface";
 import {
+  ErroDoVideoDoPendrive,
   montarMp4,
+  quadroEmFaixaLimitada,
   QUADROS_DO_ESMAECER,
   QUADROS_ENTRE_CHAVES,
   QUADROS_POR_SEGUNDO,
@@ -20,7 +22,8 @@ import {
 
 export const SEM_CODIFICADOR = "Este navegador não consegue fazer o vídeo. Use o Google Chrome atualizado, no computador.";
 
-export class ErroDoVideo extends Error {}
+/** O erro com a frase para a pessoa (o mesmo da montagem do MP4). */
+export { ErroDoVideoDoPendrive as ErroDoVideo };
 
 export type SlideDoVideo = { foto: ImageBitmap; nome: string; preco: string };
 
@@ -49,7 +52,7 @@ export function temCodificador(): boolean {
 }
 
 async function configuracao(largura: number, altura: number): Promise<VideoEncoderConfig> {
-  if (!temCodificador()) throw new ErroDoVideo(SEM_CODIFICADOR);
+  if (!temCodificador()) throw new ErroDoVideoDoPendrive(SEM_CODIFICADOR);
   for (const codec of PERFIS) {
     const c: VideoEncoderConfig = { codec, width: largura, height: altura, bitrate: BITS_POR_SEGUNDO, framerate: QUADROS_POR_SEGUNDO, avc: { format: "avc" }, latencyMode: "quality" };
     try {
@@ -59,7 +62,7 @@ async function configuracao(largura: number, altura: number): Promise<VideoEncod
       // Configuração que o navegador nem entende: tenta a próxima.
     }
   }
-  throw new ErroDoVideo(SEM_CODIFICADOR);
+  throw new ErroDoVideoDoPendrive(SEM_CODIFICADOR);
 }
 
 type Tela = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
@@ -67,8 +70,9 @@ type Tela = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 function novaTela(largura: number, altura: number): { canvas: OffscreenCanvas | HTMLCanvasElement; ctx: Tela } {
   const canvas: OffscreenCanvas | HTMLCanvasElement =
     typeof OffscreenCanvas === "function" ? new OffscreenCanvas(largura, altura) : Object.assign(document.createElement("canvas"), { width: largura, height: altura });
-  const ctx = canvas.getContext("2d") as Tela | null;
-  if (!ctx) throw new ErroDoVideo(SEM_CODIFICADOR);
+  // Lido a cada quadro (getImageData): o navegador guarda a imagem do jeito mais rápido para ler.
+  const ctx = canvas.getContext("2d", { willReadFrequently: true }) as Tela | null;
+  if (!ctx) throw new ErroDoVideoDoPendrive(SEM_CODIFICADOR);
   return { canvas, ctx };
 }
 
@@ -147,6 +151,14 @@ function desenharSlide(ctx: Tela, s: SlideDoVideo, largura: number, altura: numb
   ctx.restore();
 }
 
+/** BT.709 em faixa limitada: o padrão do vídeo para TV (revisão do PR 708, L5). */
+const FAIXA_LIMITADA: VideoColorSpaceInit = { primaries: "bt709", transfer: "bt709", matrix: "bt709", fullRange: false };
+
+/** O que está desenhado na tela, em I420 de faixa limitada (quadroEmFaixaLimitada). */
+function emFaixaLimitada(ctx: Tela, largura: number, altura: number): Uint8Array {
+  return quadroEmFaixaLimitada(ctx.getImageData(0, 0, largura, altura).data, largura, altura);
+}
+
 /** Espera a fila do codificador baixar (sem segurar milhares de quadros na memória). */
 async function esperarVez(e: VideoEncoder) {
   while (e.encodeQueueSize > 8) await new Promise<void>((r) => e.addEventListener("dequeue", () => r(), { once: true }));
@@ -154,23 +166,20 @@ async function esperarVez(e: VideoEncoder) {
 
 /** Faz o vídeo e devolve o arquivo MP4. */
 export async function fazerVideo(p: PedidoDoVideo): Promise<Blob> {
-  if (!p.slides.length) throw new ErroDoVideo("Escolha pelo menos um produto.");
+  if (!p.slides.length) throw new ErroDoVideoDoPendrive("Escolha pelo menos um produto.");
   const { largura, altura } = TAMANHOS_DO_VIDEO[p.orientacao];
   const config = await configuracao(largura, altura);
   const quadros: QuadroCodificado[] = [];
   // Guardado num objeto: a configuração chega pela função de saída do codificador.
   const recebido: { avcC: Uint8Array | null; falha: unknown } = { avcC: null, falha: null };
-  let ultimoTempo = -1;
   const codificador = new VideoEncoder({
     output: (pedaco, meta) => {
       const desc = meta?.decoderConfig?.description;
       if (desc && !recebido.avcC) recebido.avcC = ArrayBuffer.isView(desc) ? new Uint8Array(desc.buffer, desc.byteOffset, desc.byteLength).slice() : new Uint8Array(desc).slice();
-      // O MP4 montado aqui não tem reordenação de quadros: se o navegador entregar fora da ordem, recusa (não monta errado).
-      if (pedaco.timestamp <= ultimoTempo) recebido.falha ??= new ErroDoVideo("Este navegador fez os quadros numa ordem que o sistema não monta. Use o Google Chrome atualizado, no computador.");
-      ultimoTempo = pedaco.timestamp;
       const dados = new Uint8Array(pedaco.byteLength);
       pedaco.copyTo(dados);
-      quadros.push({ dados, chave: pedaco.type === "key" });
+      // O instante vai junto: o montarMp4 recusa quadro fora de ordem (o MP4 daqui não tem reordenação).
+      quadros.push({ dados, chave: pedaco.type === "key", tempo: pedaco.timestamp });
     },
     error: (e) => {
       recebido.falha ??= e;
@@ -191,20 +200,29 @@ export async function fazerVideo(p: PedidoDoVideo): Promise<Blob> {
       desenharSlide(atual.ctx, p.slides[s]!, largura, altura, p.comNomeEPreco);
       // O próximo (no fim, o primeiro de novo: a repetição da TV emenda sem salto).
       if (proximo && esmaecer) desenharSlide(proximo.ctx, p.slides[(s + 1) % p.slides.length]!, largura, altura, p.comNomeEPreco);
+      // O quadro parado do produto, já em faixa limitada, uma vez só; os do esmaecer, um por um.
+      const parado = emFaixaLimitada(atual.ctx, largura, altura);
       for (let q = 0; q < porSlide; q++, i++) {
-        if (p.sinal?.aborted) throw new ErroDoVideo("Vídeo cancelado.");
+        if (p.sinal?.aborted) throw new ErroDoVideoDoPendrive("Vídeo cancelado.");
         if (recebido.falha) throw recebido.falha;
         const noFim = q - (porSlide - esmaecer);
-        let fonte: OffscreenCanvas | HTMLCanvasElement = atual.canvas;
+        let dados = parado;
         if (proximo && noFim >= 0) {
           saida.ctx.globalAlpha = 1;
           saida.ctx.drawImage(atual.canvas, 0, 0);
           saida.ctx.globalAlpha = (noFim + 1) / (esmaecer + 1);
           saida.ctx.drawImage(proximo.canvas, 0, 0);
           saida.ctx.globalAlpha = 1;
-          fonte = saida.canvas;
+          dados = emFaixaLimitada(saida.ctx, largura, altura);
         }
-        const quadro = new VideoFrame(fonte, { timestamp: Math.round(i * microPorQuadro), duration: Math.round(microPorQuadro) });
+        const quadro = new VideoFrame(dados, {
+          format: "I420",
+          codedWidth: largura,
+          codedHeight: altura,
+          timestamp: Math.round(i * microPorQuadro),
+          duration: Math.round(microPorQuadro),
+          colorSpace: FAIXA_LIMITADA,
+        });
         try {
           codificador.encode(quadro, { keyFrame: i % QUADROS_ENTRE_CHAVES === 0 });
         } finally {
@@ -220,7 +238,7 @@ export async function fazerVideo(p: PedidoDoVideo): Promise<Blob> {
   }
   if (recebido.falha) throw recebido.falha;
   const avcC = recebido.avcC;
-  if (!avcC || quadros.length !== total) throw new ErroDoVideo("O vídeo não saiu inteiro. Tente de novo.");
+  if (!avcC || quadros.length !== total) throw new ErroDoVideoDoPendrive("O vídeo não saiu inteiro. Tente de novo.");
   p.aoProgredir?.(1);
   const partes = montarMp4({ largura, altura, quadrosPorSegundo: QUADROS_POR_SEGUNDO, avcC, quadros });
   return new Blob(partes as BlobPart[], { type: "video/mp4" });

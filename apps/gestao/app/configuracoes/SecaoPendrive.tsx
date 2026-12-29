@@ -12,11 +12,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import {
   duracaoDoVideo,
+  ErroDoVideoDoPendrive,
+  mudancasNosEscolhidos,
   nomeDoArquivoDoVideo,
   PRODUTOS_NO_VIDEO_MAXIMO,
   SEGUNDOS_POR_PRODUTO_MAXIMO,
   SEGUNDOS_POR_PRODUTO_MINIMO,
   SEGUNDOS_POR_PRODUTO_PADRAO,
+  textoDeProdutos,
   textoDoPreco,
   type ListaParaOPendrive,
   type OrientacaoDoVideo,
@@ -27,16 +30,25 @@ import { chamar } from "../chamar";
 import { Campo, Grupo, Marcador, OpcaoDoGrupo } from "../Campo";
 import { formatarDataHora } from "../formatar";
 import { Bloco, ErroDaLeitura } from "./contexto";
-import { ErroDoVideo, fazerVideo, SEM_CODIFICADOR, temCodificador, type SlideDoVideo } from "./video-do-pendrive";
+import { fazerVideo, SEM_CODIFICADOR, temCodificador, type SlideDoVideo } from "./video-do-pendrive";
 
 type Pronto = { url: string; nome: string; bytes: number; segundos: number; produtos: number };
 
 const emMinutos = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`);
 const emMb = (b: number) => `${(b / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
 
+/** A frase certa para cada erro (revisão do PR 708, L3): a do próprio vídeo, a de memória ou a geral. */
+function mensagemDoErro(e: unknown): string {
+  if (e instanceof ErroDoVideoDoPendrive) return e.message;
+  const nome = (e as { name?: string } | null)?.name;
+  if (e instanceof RangeError || nome === "QuotaExceededError" || nome === "EncodingError" || nome === "OperationError")
+    return "Este computador não deu conta deste vídeo (falta de memória). Escolha menos produtos ou menos segundos por produto e tente de novo.";
+  return "Não foi possível fazer o vídeo. Tente com menos produtos ou menos segundos por produto; se continuar, use o Google Chrome atualizado, no computador.";
+}
+
 async function carregarFoto(p: ProdutoParaOPendrive): Promise<ImageBitmap> {
   const r = await fetch(`/api/tvs/pendrive/foto/${encodeURIComponent(p.fotoVersao)}`);
-  if (!r.ok) throw new ErroDoVideo(`Não foi possível abrir a foto de ${p.nome}. Recarregue a página e tente de novo.`);
+  if (!r.ok) throw new ErroDoVideoDoPendrive(`Não foi possível abrir a foto de ${p.nome}. Recarregue a página e tente de novo.`);
   return createImageBitmap(await r.blob());
 }
 
@@ -53,6 +65,8 @@ export function VideoDoPendrive() {
   const [erro, setErro] = useState("");
   const [pronto, setPronto] = useState<Pronto | null>(null);
   const [codificador, setCodificador] = useState<boolean | null>(null);
+  /** O que mudou na lista desde que a tela abriu (lida de novo ao tocar "Fazer o vídeo"). */
+  const [mudancas, setMudancas] = useState<string[]>([]);
   const cancelar = useRef<AbortController | null>(null);
 
   const carregar = useCallback(async () => {
@@ -100,12 +114,28 @@ export function VideoDoPendrive() {
     if (!escolhidos.length) return setErro("Escolha pelo menos um produto.");
     if (!segundosValem) return setErro(`Os segundos por produto vão de ${SEGUNDOS_POR_PRODUTO_MINIMO} a ${SEGUNDOS_POR_PRODUTO_MAXIMO}.`);
     if (!temCodificador()) return setErro(SEM_CODIFICADOR);
+    setMudancas([]);
     const controle = new AbortController();
     cancelar.current = controle;
     setProgresso(0);
     const fotos: ImageBitmap[] = [];
     try {
-      const produtos = escolhidos.map((id) => porId.get(id)).filter((p): p is ProdutoParaOPendrive => !!p);
+      // Lê a lista de novo: o preço e o que está à venda podem ter mudado desde que a tela abriu (revisão do PR 708, L1).
+      const r = await chamar<ListaParaOPendrive>("/api/tvs/pendrive");
+      if (!r.ok || !r.dados) return setErro(r.mensagem);
+      const nova = r.dados;
+      const antes = escolhidos.map((id) => porId.get(id)).filter((p): p is ProdutoParaOPendrive => !!p);
+      const mudou = mudancasNosEscolhidos(antes, nova.produtos);
+      if (mudou.length) {
+        // Mostra a lista nova (sem o que saiu da venda) e pede para conferir antes de fazer o vídeo.
+        const ids = new Set(nova.produtos.map((p) => p.id));
+        setLista(nova);
+        setEscolhidos((e) => e.filter((id) => ids.has(id)));
+        setMudancas(mudou);
+        return;
+      }
+      const novaPorId = new Map(nova.produtos.map((p) => [p.id, p]));
+      const produtos = escolhidos.map((id) => novaPorId.get(id)).filter((p): p is ProdutoParaOPendrive => !!p);
       const slides: SlideDoVideo[] = [];
       for (const p of produtos) {
         const foto = await carregarFoto(p);
@@ -122,7 +152,7 @@ export function VideoDoPendrive() {
       a.download = nome;
       a.click();
     } catch (e) {
-      if (!controle.signal.aborted) setErro(e instanceof ErroDoVideo ? e.message : "Não foi possível fazer o vídeo. Tente de novo; se continuar, use o Google Chrome atualizado, no computador.");
+      if (!controle.signal.aborted) setErro(mensagemDoErro(e));
     } finally {
       for (const f of fotos) f.close();
       cancelar.current = null;
@@ -148,16 +178,29 @@ export function VideoDoPendrive() {
           {SEM_CODIFICADOR}
         </Aviso>
       )}
-      <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
+      <div aria-live="polite">
+        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+        {mudancas.length > 0 && (
+          <Aviso tipo="atencao" data-testid="pendrive-mudou">
+            <p>A lista mudou desde que a tela abriu. Confira e toque em Fazer o vídeo de novo:</p>
+            <ul className="cfg-pendrive__mudancas">
+              {mudancas.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          </Aviso>
+        )}
+      </div>
       {erroLeitura && <ErroDaLeitura mensagem={erroLeitura} aoTentarDeNovo={() => void carregar()} testid="erro-do-pendrive" />}
       <div className="cfg-pendrive__opcoes">
         <Grupo
+          className="cfg-pendrive__grupo"
           legenda="Posição da TV"
           explicacao="Como a TV fica na parede. Deitada: 1920 x 1080. Em pé: 1080 x 1920."
           exemplo="A TV ao lado do caixa fica em pé: escolha Em pé."
         >
-          <OpcaoDoGrupo tipo="radio" name="pendrive-posicao" rotulo="Deitada (1920 x 1080)" checked={orientacao === "deitado"} onChange={() => (setPronto(null), setOrientacao("deitado"))} disabled={gerando} data-testid="posicao-deitada" />
-          <OpcaoDoGrupo tipo="radio" name="pendrive-posicao" rotulo="Em pé (1080 x 1920)" checked={orientacao === "em_pe"} onChange={() => (setPronto(null), setOrientacao("em_pe"))} disabled={gerando} data-testid="posicao-em-pe" />
+          <OpcaoDoGrupo className="cadastros__opcao" tipo="radio" name="pendrive-posicao" rotulo="Deitada (1920 x 1080)" checked={orientacao === "deitado"} onChange={() => (setPronto(null), setOrientacao("deitado"))} disabled={gerando} data-testid="posicao-deitada" />
+          <OpcaoDoGrupo className="cadastros__opcao" tipo="radio" name="pendrive-posicao" rotulo="Em pé (1080 x 1920)" checked={orientacao === "em_pe"} onChange={() => (setPronto(null), setOrientacao("em_pe"))} disabled={gerando} data-testid="posicao-em-pe" />
         </Grupo>
         <Campo
           rotulo="Segundos por produto"
@@ -172,9 +215,9 @@ export function VideoDoPendrive() {
           disabled={gerando}
           data-testid="segundos-por-produto"
         />
-        <Grupo legenda="Passagem de um produto para o outro" explicacao="Esmaecer: uma foto vira a outra aos poucos (meio segundo). Corte: troca de uma vez." exemplo="Esmaecer fica mais suave no salão.">
-          <OpcaoDoGrupo tipo="radio" name="pendrive-passagem" rotulo="Esmaecer" checked={transicao === "esmaecer"} onChange={() => (setPronto(null), setTransicao("esmaecer"))} disabled={gerando} data-testid="passagem-esmaecer" />
-          <OpcaoDoGrupo tipo="radio" name="pendrive-passagem" rotulo="Corte" checked={transicao === "corte"} onChange={() => (setPronto(null), setTransicao("corte"))} disabled={gerando} data-testid="passagem-corte" />
+        <Grupo className="cfg-pendrive__grupo" legenda="Passagem de um produto para o outro" explicacao="Esmaecer: uma foto vira a outra aos poucos (meio segundo). Corte: troca de uma vez." exemplo="Esmaecer fica mais suave no salão.">
+          <OpcaoDoGrupo className="cadastros__opcao" tipo="radio" name="pendrive-passagem" rotulo="Esmaecer" checked={transicao === "esmaecer"} onChange={() => (setPronto(null), setTransicao("esmaecer"))} disabled={gerando} data-testid="passagem-esmaecer" />
+          <OpcaoDoGrupo className="cadastros__opcao" tipo="radio" name="pendrive-passagem" rotulo="Corte" checked={transicao === "corte"} onChange={() => (setPronto(null), setTransicao("corte"))} disabled={gerando} data-testid="passagem-corte" />
         </Grupo>
         <Marcador
           rotulo="Mostrar o nome e o preço sobre a foto"
@@ -201,7 +244,7 @@ export function VideoDoPendrive() {
         <>
           <div className="cfg-pendrive__cabeca">
             <p className="cfg-nota" data-testid="pendrive-resumo">
-              {escolhidos.length} de {lista.produtos.length} produtos no vídeo{duracao !== null && `, ${emMinutos(duracao)} no total`}. Lista de {formatarDataHora(lista.lidoEm)}
+              {escolhidos.length} de {textoDeProdutos(lista.produtos.length)} no vídeo{duracao !== null && `, ${emMinutos(duracao)} no total`}. Lista de {formatarDataHora(lista.lidoEm)}
               {lista.semFoto > 0 && `; ${lista.semFoto} à venda sem foto ficaram de fora`}.
             </p>
             <div className="cfg-botoes">
@@ -217,7 +260,7 @@ export function VideoDoPendrive() {
             legenda="Produtos no vídeo, na ordem"
             explicacao={`Só os produtos à venda agora na loja, com foto, e o preço da loja. Marque os que entram (até ${PRODUTOS_NO_VIDEO_MAXIMO}) e use Subir e Descer para a ordem.`}
             exemplo="Marque o X-Bacon e o Suco de laranja e suba o X-Bacon para ele aparecer primeiro."
-            className="cfg-pendrive__produtos"
+            className="cfg-pendrive__grupo cfg-pendrive__produtos"
             ajudaNoTopo
           >
             <ul className="cfg-linhas" data-testid="pendrive-produtos">
@@ -271,7 +314,7 @@ export function VideoDoPendrive() {
       {pronto && (
         <div className="cfg-pendrive__pronto" data-testid="pendrive-pronto">
           <Aviso tipo="sucesso">
-            Vídeo pronto: {pronto.produtos} produtos, {emMinutos(pronto.segundos)}, {emMb(pronto.bytes)}. O download começou.{" "}
+            Vídeo pronto: {textoDeProdutos(pronto.produtos)}, {emMinutos(pronto.segundos)}, {emMb(pronto.bytes)}. O download começou.{" "}
             <a href={pronto.url} download={pronto.nome} data-testid="baixar-video">
               Baixar de novo ({pronto.nome})
             </a>
@@ -279,12 +322,12 @@ export function VideoDoPendrive() {
           <h4>Como colocar na TV</h4>
           <ol className="cfg-pendrive__passos" data-testid="pendrive-passos">
             <li>O vídeo vai para a pasta Downloads deste computador.</li>
-            <li>Coloque o pendrive no computador. Ele precisa estar em FAT32 ou exFAT (o jeito que a maioria dos pendrives já vem).</li>
+            <li>Coloque o pendrive no computador. Use o formato que o manual da TV aceita (em geral FAT32 ou exFAT, o jeito que a maioria dos pendrives já vem).</li>
             <li>Apague do pendrive o vídeo antigo e copie o novo para ele, fora de pastas.</li>
             <li>Tire o pendrive com segurança e ligue no USB da TV.</li>
             <li>Na TV, abra o pendrive (botão Source, Fonte ou Entrada, e então USB), escolha o vídeo e ligue a repetição (Repetir ou Repeat, no menu do vídeo).</li>
             <li>
-              Na primeira vez, confira na TV: o vídeo abre, as fotos aparecem inteiras e ele volta ao começo sozinho. Se a TV não abrir o arquivo, avise o programador com a marca
+              Na primeira vez, confira na TV: o vídeo abre, as fotos aparecem inteiras, as cores estão boas e ele volta ao começo sozinho. Se a TV não abrir o arquivo, avise o programador com a marca
               e o modelo da TV.
             </li>
           </ol>

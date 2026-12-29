@@ -8,14 +8,17 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
+import type { EscolhasDoCardapio } from "../src/cardapio-comum";
 import {
   CARGOS,
   fotoParaOPendrive,
   marcarAcabou,
   pode,
+  precoParaOPendrive,
   produtosParaOPendrive,
   removerFotoDoProduto,
   salvarCategoria,
+  salvarGrupoDeAdicionais,
   salvarFotoDoProduto,
   salvarProduto,
   type Ator,
@@ -81,6 +84,77 @@ describe("os produtos do vídeo", () => {
     const p = await produto();
     await salvarProduto(db, socio, { id: p.id, nome: `Pendrive ${s} preço`, categoriaId: cat, precoCentavos: 4100, precoDeliveryCentavos: 4500 });
     expect((await meus()).produtos.find((x) => x.id === p.id)).toMatchObject({ nome: `Pendrive ${s} preço`, precoCentavos: 4100 });
+  });
+});
+
+describe("o preço com escolha (revisão do PR 708, B1 e L2): o menor que a loja cobra", () => {
+  it("escolha obrigatória paga: soma a mais barata e vira \"a partir de\"; a opcional não muda o preço", async () => {
+    // O caso da revisão: R$ 20,00 com "Proteína" (mínimo 1): Frango +5, Picanha +15. A loja cobra no mínimo R$ 25,00.
+    const proteina = await salvarGrupoDeAdicionais(db, socio, { nome: `Proteína ${s}`, minimo: 1, maximo: 1, itens: [{ nome: "Picanha", precoCentavos: 1500, maximoPorItem: 1 }, { nome: "Frango", precoCentavos: 500, maximoPorItem: 1 }] });
+    const extras = await salvarGrupoDeAdicionais(db, socio, { nome: `Extras ${s}`, maximo: 2, itens: [{ nome: "Bacon", precoCentavos: 300, maximoPorItem: 2 }] });
+    // Mínimo 2, cada item no máximo 1 vez: os dois mais baratos (100 + 200).
+    const molhos = await salvarGrupoDeAdicionais(db, socio, { nome: `Molhos ${s}`, minimo: 2, maximo: 3, itens: [{ nome: "Alho", precoCentavos: 300, maximoPorItem: 1 }, { nome: "Ervas", precoCentavos: 100, maximoPorItem: 1 }, { nome: "Picante", precoCentavos: 200, maximoPorItem: 1 }] });
+    const comProteina = await produto({ precoCentavos: 2000, precoDeliveryCentavos: 2600, gruposAdicionais: [proteina.id, extras.id] });
+    const soExtras = await produto({ precoCentavos: 2000, precoDeliveryCentavos: 2600, gruposAdicionais: [extras.id] });
+    const comMolhos = await produto({ precoCentavos: 2000, precoDeliveryCentavos: 2600, gruposAdicionais: [molhos.id] });
+    const l = await meus();
+    expect(l.produtos.find((p) => p.id === comProteina.id)).toMatchObject({ precoCentavos: 2500, aPartirDe: true });
+    expect(l.produtos.find((p) => p.id === soExtras.id)).toMatchObject({ precoCentavos: 2000, aPartirDe: false });
+    expect(l.produtos.find((p) => p.id === comMolhos.id)).toMatchObject({ precoCentavos: 2300, aPartirDe: true });
+  });
+
+  it("combo: a opção mais barata de cada parte; opções de preço diferente fazem \"a partir de\"", async () => {
+    const lanche = await produto();
+    const suco = await produto();
+    const refri = await produto();
+    const combo = await produto({
+      precoCentavos: 3000,
+      precoDeliveryCentavos: 3500,
+      combo: {
+        partes: [
+          { nome: "Lanche", opcoes: [{ produtoId: lanche.id, tamanhoId: null, acrescimoCentavos: 250 }] },
+          { nome: "Bebida", opcoes: [{ produtoId: suco.id, tamanhoId: null, acrescimoCentavos: 400 }, { produtoId: refri.id, tamanhoId: null, acrescimoCentavos: 0 }] },
+        ],
+      },
+    });
+    const soUmaOpcao = await produto({ precoCentavos: 1000, precoDeliveryCentavos: 1200, combo: { partes: [{ nome: "Lanche", opcoes: [{ produtoId: lanche.id, tamanhoId: null, acrescimoCentavos: 150 }] }] } });
+    const l = await meus();
+    expect(l.produtos.find((p) => p.id === combo.id)).toMatchObject({ precoCentavos: 3250, aPartirDe: true });
+    expect(l.produtos.find((p) => p.id === soUmaOpcao.id)).toMatchObject({ precoCentavos: 1150, aPartirDe: false });
+  });
+
+  // A regra com o que o cardápio da loja diz que esgotou (o cálculo do esgotado pelo estoque já é testado no cardápio).
+  const escolhas = (e: Partial<EscolhasDoCardapio>): EscolhasDoCardapio => ({ tamanhos: [], grupos: [], combo: null, ...e });
+  const grupo = (minimo: number, itens: [number, boolean, number?][]) => ({
+    id: 1,
+    nome: "G",
+    minimo,
+    maximo: 5,
+    itens: itens.map(([precoCentavos, esgotado, maximoPorItem], i) => ({ id: i + 1, nome: `I${i}`, precoCentavos, maximoPorItem: maximoPorItem ?? 1, esgotado })),
+  });
+
+  it("obrigatória com a mais barata esgotada: a próxima que não esgotou; todas esgotadas: fora do vídeo", () => {
+    expect(precoParaOPendrive({ precoCentavos: 2000, escolhas: escolhas({ grupos: [grupo(1, [[500, true], [800, false], [1500, false]])] }) })).toEqual({ precoCentavos: 2800, aPartirDe: true });
+    expect(precoParaOPendrive({ precoCentavos: 2000, escolhas: escolhas({ grupos: [grupo(1, [[500, true], [800, true]])] }) })).toBeNull();
+    // Mínimo 3 com um item que entra até 2 vezes: 2 x 100 + 1 x 400.
+    expect(precoParaOPendrive({ precoCentavos: 0, escolhas: escolhas({ grupos: [grupo(3, [[400, false], [100, false, 2], [900, false]])] }) })).toEqual({ precoCentavos: 600, aPartirDe: true });
+    // Não dá para completar o mínimo: fora.
+    expect(precoParaOPendrive({ precoCentavos: 0, escolhas: escolhas({ grupos: [grupo(3, [[400, false], [100, false]])] }) })).toBeNull();
+    // Opcional (mínimo 0) não entra no preço.
+    expect(precoParaOPendrive({ precoCentavos: 2000, escolhas: escolhas({ grupos: [grupo(0, [[300, false]])] }) })).toEqual({ precoCentavos: 2000, aPartirDe: false });
+  });
+
+  it("tamanho esgotado: o menor que não esgotou; todos esgotados: fora; combo com parte sem opção à venda: fora", () => {
+    const t = (acrescimoCentavos: number, esgotado: boolean, id: number) => ({ id, nome: `T${id}`, acrescimoCentavos, esgotado });
+    expect(precoParaOPendrive({ precoCentavos: 1000, escolhas: escolhas({ tamanhos: [t(0, true, 1), t(300, false, 2), t(700, false, 3)] }) })).toEqual({ precoCentavos: 1300, aPartirDe: true });
+    expect(precoParaOPendrive({ precoCentavos: 1000, escolhas: escolhas({ tamanhos: [t(0, true, 1), t(300, false, 2)] }) })).toEqual({ precoCentavos: 1300, aPartirDe: false });
+    expect(precoParaOPendrive({ precoCentavos: 1000, escolhas: escolhas({ tamanhos: [t(0, true, 1), t(300, true, 2)] }) })).toBeNull();
+    const o = (acrescimoCentavos: number, vendavel: boolean, id: number) => ({ id, nome: `O${id}`, acrescimoCentavos, vendavel });
+    expect(precoParaOPendrive({ precoCentavos: 3000, escolhas: escolhas({ combo: [{ id: 1, nome: "Bebida", opcoes: [o(0, false, 1), o(400, true, 2)] }] }) })).toEqual({ precoCentavos: 3400, aPartirDe: false });
+    expect(precoParaOPendrive({ precoCentavos: 3000, escolhas: escolhas({ combo: [{ id: 1, nome: "Bebida", opcoes: [o(0, false, 1)] }] }) })).toBeNull();
+    // Tamanho e escolha obrigatória juntos.
+    expect(precoParaOPendrive({ precoCentavos: 1000, escolhas: escolhas({ tamanhos: [t(200, false, 1)], grupos: [grupo(1, [[500, false]])] }) })).toEqual({ precoCentavos: 1700, aPartirDe: true });
+    expect(precoParaOPendrive({ precoCentavos: 1000, escolhas: null })).toEqual({ precoCentavos: 1000, aPartirDe: false });
   });
 });
 

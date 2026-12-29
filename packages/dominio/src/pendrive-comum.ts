@@ -72,8 +72,17 @@ export function nomeDoArquivoDoVideo(orientacao: OrientacaoDoVideo, dia: Date): 
 
 // ---------------------------------------------------------------- montar o MP4
 
-/** Um quadro já codificado pelo navegador (H.264 no formato "avc": cada parte com o tamanho na frente). */
-export type QuadroCodificado = { dados: Uint8Array; chave: boolean };
+/**
+ * Um erro do vídeo com a frase para a pessoa (a tela mostra a mensagem como está): vídeo grande demais, quadros fora de
+ * ordem, navegador sem codificador...
+ */
+export class ErroDoVideoDoPendrive extends Error {}
+
+/**
+ * Um quadro já codificado pelo navegador (H.264 no formato "avc": cada parte com o tamanho na frente) e o instante dele, em
+ * microssegundos, na ordem em que o navegador entregou.
+ */
+export type QuadroCodificado = { dados: Uint8Array; chave: boolean; tempo: number };
 
 export type VideoParaMontar = {
   largura: number;
@@ -130,12 +139,18 @@ const MATRIZ = juntar([u32(0x00010000), u32(0), u32(0), u32(0), u32(0x00010000),
  */
 export function montarMp4(v: VideoParaMontar): Uint8Array[] {
   const n = v.quadros.length;
-  if (!n) throw new Error("Vídeo sem nenhum quadro.");
-  if (!v.avcC.length || v.avcC[0] !== 1) throw new Error("Configuração do H.264 inválida.");
-  if (!v.quadros[0]!.chave) throw new Error("O vídeo precisa começar por um quadro inteiro.");
+  const erro = (m: string) => new ErroDoVideoDoPendrive(m);
+  if (!n) throw erro("Vídeo sem nenhum quadro.");
+  if (!v.avcC.length || v.avcC[0] !== 1) throw erro("Configuração do H.264 inválida.");
+  if (!v.quadros[0]!.chave) throw erro("O vídeo precisa começar por um quadro inteiro.");
   if (!Number.isInteger(v.largura) || !Number.isInteger(v.altura) || v.largura < 16 || v.altura < 16 || v.largura > 4096 || v.altura > 4096)
-    throw new Error("Tamanho do vídeo inválido.");
-  if (!Number.isInteger(v.quadrosPorSegundo) || v.quadrosPorSegundo < 1 || v.quadrosPorSegundo > 120) throw new Error("Quadros por segundo inválidos.");
+    throw erro("Tamanho do vídeo inválido.");
+  if (!Number.isInteger(v.quadrosPorSegundo) || v.quadrosPorSegundo < 1 || v.quadrosPorSegundo > 120) throw erro("Quadros por segundo inválidos.");
+  // Este MP4 não tem a tabela de reordenação (ctts): cada quadro sai na ordem em que é mostrado. Se o navegador entregar um
+  // quadro com instante igual ou anterior ao do quadro antes dele, recusa em vez de montar um vídeo que a TV toca errado.
+  for (let i = 1; i < n; i++)
+    if (!(v.quadros[i]!.tempo > v.quadros[i - 1]!.tempo))
+      throw erro("Este navegador fez os quadros numa ordem que o sistema não monta. Use o Google Chrome atualizado, no computador.");
   const dadosBytes = v.quadros.reduce((s, q) => s + q.dados.length, 0);
   const escala = v.quadrosPorSegundo * DURACAO_DO_QUADRO;
   const duracaoNaTrilha = n * DURACAO_DO_QUADRO;
@@ -184,8 +199,78 @@ export function montarMp4(v: VideoParaMontar): Uint8Array[] {
   const tamanhoDoMoov = moovCom(0).length;
   const inicioDosQuadros = ftyp.length + tamanhoDoMoov + 8;
   const total = inicioDosQuadros + dadosBytes;
-  if (total > VIDEO_BYTES_MAXIMO) throw new Error("Vídeo grande demais. Escolha menos produtos ou menos segundos por produto.");
+  if (total > VIDEO_BYTES_MAXIMO) throw erro("Vídeo grande demais. Escolha menos produtos ou menos segundos por produto.");
   const moov = moovCom(inicioDosQuadros);
   const mdat = juntar([u32(8 + dadosBytes), ascii("mdat")]);
   return [ftyp, moov, mdat, ...v.quadros.map((q) => q.dados)];
 }
+
+// ---------------------------------------------------------------- cores do quadro
+
+/**
+ * Um quadro do canvas (RGBA) em YUV 4:2:0 (I420) na FAIXA LIMITADA (16 a 235), na regra BT.709: o padrão do vídeo para TV.
+ * O canvas entregue direto ao codificador sai em faixa completa (0 a 255), que algumas TVs mostram com o preto acinzentado ou
+ * as cores lavadas; com o quadro já em faixa limitada, o codificador marca o vídeo como "tv" (revisão do PR 708, L5). A cor de
+ * cada 2 x 2 pixels é a média deles. Largura e altura pares.
+ */
+export function quadroEmFaixaLimitada(rgba: Uint8Array | Uint8ClampedArray, largura: number, altura: number): Uint8Array {
+  if (largura % 2 || altura % 2 || rgba.length !== largura * altura * 4) throw new ErroDoVideoDoPendrive("Tamanho do quadro inválido.");
+  const area = largura * altura;
+  const saida = new Uint8Array(area + area / 2);
+  const inicioU = area;
+  const inicioV = area + area / 4;
+  const ky = 219 / 255;
+  const kc = 224 / 255;
+  for (let y = 0; y < altura; y += 2) {
+    for (let x = 0; x < largura; x += 2) {
+      let sr = 0;
+      let sg = 0;
+      let sb = 0;
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const i = (y + dy) * largura + x + dx;
+          const p = i * 4;
+          const r = rgba[p]!;
+          const g = rgba[p + 1]!;
+          const b = rgba[p + 2]!;
+          saida[i] = Math.round(16 + (0.2126 * r + 0.7152 * g + 0.0722 * b) * ky);
+          sr += r;
+          sg += g;
+          sb += b;
+        }
+      }
+      const r = sr / 4;
+      const g = sg / 4;
+      const b = sb / 4;
+      const c = (y / 2) * (largura / 2) + x / 2;
+      saida[inicioU + c] = Math.round(128 + (-0.1146 * r - 0.3854 * g + 0.5 * b) * kc);
+      saida[inicioV + c] = Math.round(128 + (0.5 * r - 0.4542 * g - 0.0458 * b) * kc);
+    }
+  }
+  return saida;
+}
+
+// ---------------------------------------------------------------- a lista mudou?
+
+/**
+ * O que mudou nos produtos escolhidos entre a lista que a tela tinha e a lida agora, na hora de fazer o vídeo (revisão do PR
+ * 708, L1): saiu da venda, mudou o preço, o nome ou a foto. Vazio: nada mudou, pode fazer o vídeo com a lista de agora.
+ */
+export function mudancasNosEscolhidos(antes: readonly ProdutoParaOPendrive[], agora: readonly ProdutoParaOPendrive[]): string[] {
+  const novos = new Map(agora.map((p) => [p.id, p]));
+  const linhas: string[] = [];
+  for (const p of antes) {
+    const n = novos.get(p.id);
+    if (!n) {
+      linhas.push(`${p.nome} não está mais à venda agora (ou ficou sem foto) e saiu do vídeo.`);
+      continue;
+    }
+    if (n.precoCentavos !== p.precoCentavos || n.aPartirDe !== p.aPartirDe) linhas.push(`O preço de ${n.nome} mudou: de ${textoDoPreco(p)} para ${textoDoPreco(n)}.`);
+    if (n.nome !== p.nome) linhas.push(`${p.nome} agora se chama ${n.nome}.`);
+    if (n.fotoVersao !== p.fotoVersao) linhas.push(`A foto de ${n.nome} mudou.`);
+  }
+  return linhas;
+}
+
+/** "1 produto", "3 produtos". */
+export const textoDeProdutos = (n: number) => `${n} ${n === 1 ? "produto" : "produtos"}`;

@@ -6,16 +6,18 @@
  * - Só entra produto À VENDA agora na loja (RC-09): ativo, de categoria ativa, com a situação "disponível" ou "últimas" do
  *   cardápio da loja (o mesmo cálculo do Novo pedido: estoque, "acabou" e horário). E só com foto (a foto ativa do cadastro, a
  *   mesma do cardápio da loja online e do totem).
- * - O preço é o do canal da loja, do cadastro, agora (`cardapioDaUnidade` com o canal "loja"): nunca digitado na tela. Produto
- *   com tamanhos de preço diferente vai como "a partir de" o menor.
+ * - O preço é o do canal da loja, do cadastro, agora (`cardapioDaUnidade` com o canal "loja"): nunca digitado na tela. É o
+ *   menor que a loja cobra (com o tamanho, as opções do combo e as escolhas obrigatórias mais baratas; `precoParaOPendrive`),
+ *   como "a partir de" quando a escolha muda o preço ou é obrigatória.
  * - Quem pode: `tvs.gerenciar` (quem cuida das TVs: os sócios, o administrador e o programador; H1 da 0077), na unidade do
  *   cargo ativo. A ação é a mesma das TVs de senhas: não nasce ação nova (decisão 0080).
  */
 import { sql, type Banco } from "@erp/banco";
 import { cardapioDaUnidade } from "./cardapio";
-import { vendavel } from "./cardapio-comum";
+import { vendavel, type ItemDoCardapio } from "./cardapio-comum";
 import { ErroDeRegra } from "./erros";
 import type { ListaParaOPendrive, ProdutoParaOPendrive } from "./pendrive-comum";
+import { obrigatoriasMaisBaratas } from "./produtos-comum";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./pendrive-comum";
@@ -29,6 +31,43 @@ async function exigirQuemCuidaDasTvs(db: Banco, ator: Ator | null): Promise<Ator
   return a as Ator & { unidadeId: number };
 }
 
+/**
+ * O menor preço que a loja cobra pelo item agora, no canal da loja (o mesmo do cardápio do Novo pedido), e se é "a partir de":
+ * o tamanho mais barato que não esgotou; no combo, a opção à venda de menor acréscimo em cada parte; e as escolhas
+ * OBRIGATÓRIAS mais baratas que não esgotaram (grupo de adicionais com mínimo 1 ou mais; a mesma conta da prévia "Quanto
+ * fica", `obrigatoriasMaisBaratas`). "A partir de" quando há escolha obrigatória ou quando o tamanho ou a opção do combo muda
+ * o preço. Adicional opcional não muda o preço que aparece. Nulo: não há escolha que dê para vender agora.
+ */
+export function precoParaOPendrive(i: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">): { precoCentavos: number; aPartirDe: boolean } | null {
+  const e = i.escolhas;
+  if (!e) return { precoCentavos: i.precoCentavos, aPartirDe: false };
+  let preco = i.precoCentavos;
+  let aPartirDe = false;
+  if (e.tamanhos.length) {
+    const valem = e.tamanhos.filter((t) => !t.esgotado).map((t) => t.acrescimoCentavos);
+    if (!valem.length) return null;
+    preco += Math.min(...valem);
+    if (new Set(valem).size > 1) aPartirDe = true;
+  }
+  for (const parte of e.combo ?? []) {
+    const valem = parte.opcoes.filter((o) => o.vendavel).map((o) => o.acrescimoCentavos);
+    if (!valem.length) return null;
+    preco += Math.min(...valem);
+    if (new Set(valem).size > 1) aPartirDe = true;
+  }
+  const obrigatorios = e.grupos.filter((g) => g.minimo > 0);
+  if (obrigatorios.length) {
+    const r = obrigatoriasMaisBaratas(
+      obrigatorios.map((g) => ({ minimo: g.minimo, itens: g.itens.filter((x) => !x.esgotado) })),
+      (x) => x.precoCentavos,
+    );
+    if (!r.completo) return null;
+    preco += r.totalCentavos;
+    aPartirDe = true;
+  }
+  return { precoCentavos: preco, aPartirDe };
+}
+
 /** Os produtos à venda agora na loja, com foto, na ordem do cardápio; e quantos à venda ficaram de fora por não ter foto. */
 export async function produtosParaOPendrive(db: Banco, ator: Ator | null): Promise<ListaParaOPendrive> {
   const a = await exigirQuemCuidaDasTvs(db, ator);
@@ -36,27 +75,25 @@ export async function produtosParaOPendrive(db: Banco, ator: Ator | null): Promi
   const cardapio = await cardapioDaUnidade(db, a.unidadeId, "loja");
   const aVenda = cardapio.filter((i) => vendavel(i.situacao));
   const produtos: ProdutoParaOPendrive[] = [];
+  let semFoto = 0;
   for (const i of aVenda) {
-    if (i.fotoId === null) continue;
-    // Tamanhos que valem: o menor preço entre eles; com preços diferentes, "a partir de".
-    // No combo, cada parte soma o menor acréscimo das opções à venda (a escolha mais barata); opções de preço diferente
-    // também fazem "a partir de". Adicionais são à parte (opcionais): não mudam o preço que aparece.
-    const faixas = [
-      (i.escolhas?.tamanhos ?? []).filter((t) => !t.esgotado).map((t) => t.acrescimoCentavos),
-      ...(i.escolhas?.combo ?? []).map((parte) => parte.opcoes.filter((o) => o.vendavel).map((o) => o.acrescimoCentavos)),
-    ].filter((f) => f.length > 0);
-    const menor = faixas.reduce((s, f) => s + Math.min(...f), 0);
+    const preco = precoParaOPendrive(i);
+    // Sem escolha que dê para vender agora (tamanhos esgotados, parte do combo sem opção, escolha obrigatória sem item): fora.
+    if (!preco) continue;
+    if (i.fotoId === null) {
+      semFoto++;
+      continue;
+    }
     produtos.push({
       id: i.id,
       nome: i.nome,
       categoria: i.categoria.nome,
-      precoCentavos: i.precoCentavos + menor,
-      aPartirDe: faixas.some((f) => new Set(f).size > 1),
+      ...preco,
       situacao: i.situacao as ProdutoParaOPendrive["situacao"],
       fotoVersao: String(i.fotoId),
     });
   }
-  return { produtos, semFoto: aVenda.length - produtos.length, lidoEm: new Date(lidoEm).toISOString() };
+  return { produtos, semFoto, lidoEm: new Date(lidoEm).toISOString() };
 }
 
 /**
