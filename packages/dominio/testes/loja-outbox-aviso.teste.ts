@@ -338,8 +338,11 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
   });
 
   it("o fusível do código e o preço divergente: o aviso do código passa; cargo, prioridade, natureza, validade, texto, dados ou loja diferentes não", async () => {
+    // O fusível é um a cada 10 minutos: com um de verdade nesta janela (de outro arquivo), o certo também é recusado.
+    const fusivelNaJanela = (await sql`SELECT 1 FROM aviso WHERE tipo = 'loja_online.codigo_fusivel'
+      AND criado_em >= date_bin(interval '10 minutes', now(), timestamptz '2000-01-01 00:00:00+00')`.execute(db)).rows.length > 0;
     for (const certo of [await fusivel(), await preco()]) {
-      await expect(gravar(loja, certo), certo.tipo).rejects.toThrow(ACEITO);
+      await expect(gravar(loja, certo), certo.tipo).rejects.toThrow(certo.tipo === "loja_online.codigo_fusivel" && fusivelNaJanela ? NAO : ACEITO);
       const errados: Aviso[] = [
         { ...certo, cargos: [...certo.cargos, "motoboy"] },
         { ...certo, cargos: certo.cargos.slice(1) },
@@ -419,11 +422,13 @@ describe("B1 da revisão do PR 715: a loja não escolhe o número nem a hora", (
     await expect(sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, criado_em) VALUES (${unidade}, '{gerente}', 'loja_online.codigo_fusivel', ${TEXTO_DO_FUSIVEL}, now() - interval '1 day')`.execute(loja)).rejects.toThrow(negado);
     await expect(sql`INSERT INTO outbox_evento (id, tipo, agregado, agregado_id) OVERRIDING SYSTEM VALUE VALUES (${await proximo("outbox_evento")}::bigint, 'pedido.rodada_enviada', 'pedido_rodada', '1')`.execute(loja)).rejects.toThrow(negado);
     await expect(sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, criado_em) VALUES ('pedido.rodada_enviada', 'pedido_rodada', '1', now())`.execute(loja)).rejects.toThrow(negado);
-    // Sem o id: o aviso do fusível passa (desfeito) e devolve o número que o banco deu.
+    // Sem o id: o aviso do preço divergente passa (desfeito) e devolve o número que o banco deu.
     await expect(
       loja.transaction().execute(async (trx) => {
         const r = await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em)
-          VALUES (${unidade}, '{dono,administrador,gerente_geral,gerente}', 'loja_online.codigo_fusivel', ${TEXTO_DO_FUSIVEL}, 'urgente', 'alerta', '{}', now() + make_interval(days => 7))
+          VALUES (${unidade}, '{gerente_geral,gerente,dono,administrador}', 'loja_online.preco_divergente',
+            ${`A loja online recusou um pedido porque o preço calculado pelo sistema não conferiu com o banco (produtos ${prato}). Nada foi cobrado. Avise o suporte do sistema.`},
+            'urgente', 'alerta', ${JSON.stringify({ itens: [{ produtoId: prato, unitarioCentavos: 2500 }] })}::jsonb, now() + make_interval(days => 7))
           RETURNING id`.execute(trx);
         expect(Number(r.rows[0]!.id)).toBeGreaterThan(0);
         throw new Error("desfeito pelo teste");
