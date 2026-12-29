@@ -26,7 +26,6 @@ import {
   enviarRodadaNaTrx,
   hashToken,
   lancarItem,
-  MESAS_DA_LOJA,
   pagarNoTotem,
   pagarPedidoOnline,
   painelDaProducao,
@@ -49,7 +48,7 @@ import {
   type Ator,
   type TotemNoServidor,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, bancoDoTotem, mesaLivreDeTeste, prepararDados, telefoneDeTeste, zerarJanelaDoTotem } from "./apoio";
 
 let db: Banco;
 let lojaDb: Banco;
@@ -154,23 +153,11 @@ async function pratoComFicha(estoque = 1000): Promise<{ produtoId: number; ingre
 
 /** Um pedido da equipe (balcão, retirada ou mesa) com um item lançado: a rodada aberta. */
 async function daEquipe(tipo: "balcao" | "retirada" | "mesa" = "balcao", produtoId = semFicha): Promise<DaEquipe> {
-  const abrir = tipo === "mesa" ? { tipo, mesa: await mesaLivre() } : { tipo, nome: "Cliente Balcão" };
+  const abrir = tipo === "mesa" ? { tipo, mesa: await mesaLivreDeTeste(db, { unidadeId: unidade, dosMeus: criados }) } : { tipo, nome: "Cliente Balcão" };
   const pedidoId = (await abrirPedido(db, atendente, abrir)).pedidoId;
   criados.push(pedidoId);
   const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 });
   return { pedidoId, rodadaId };
-}
-/** Uma mesa do mapa da loja sem pedido aberto (uma por pedido aberto). */
-async function mesaLivre(): Promise<string> {
-  const abertas = new Set(
-    (
-      await sql<{ mesa: string }>`SELECT p.mesa FROM pedido p WHERE p.unidade_id = ${unidade} AND p.mesa IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db)
-    ).rows.map((x) => x.mesa),
-  );
-  const livre = [...MESAS_DA_LOJA].reverse().find((m) => !abertas.has(m.codigo));
-  expect(livre).toBeDefined();
-  return livre!.codigo;
 }
 /** O envio de verdade (a rota da gestão, no papel dela). */
 const enviar = (x: DaEquipe, i = 0, extra: Record<string, unknown> = {}) => enviarRodada(gestao[i % gestao.length]!, atendente, { ...x, ...extra });

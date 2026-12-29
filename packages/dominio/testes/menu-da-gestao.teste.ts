@@ -110,9 +110,11 @@ describe("menu agrupado (decisão 0042)", () => {
       "Embalagens",
       "Fornecedores",
       "Funcionários",
+      "Painéis", // E33, decisão 0081 (H1): os painéis do salão, em quantidade, sem R$
       "Configurações",
     ]);
-    expect(menuAgrupadoDoCargo("supervisor").map((g) => g.nome)).not.toContain("Relatórios");
+    // Dos Relatórios, o supervisor só tem os Painéis (sem o Relatório de vendas, que é em R$).
+    expect(menuAgrupadoDoCargo("supervisor").find((g) => g.nome === "Relatórios")!.itens.map((i) => i.caminho)).toEqual(["/relatorios/paineis"]);
   });
 
   it("atalho ★: o primeiro favorito que o cargo vê; sem favorito, o Estoque (o supervisor fica com o Novo pedido)", () => {
@@ -187,6 +189,7 @@ describe("menu agrupado (decisão 0042)", () => {
       ["/funcionarios", "Funcionários", "pessoas", ""],
       ["/comunicados", "Comunicados", "megafone", ""],
       ["/relatorios/vendas", "Relatório de vendas", "grafico", "Vendas"],
+      ["/relatorios/paineis", "Painéis", "painel", ""],
       ["/estoque/custos", "Custos do estoque", "moeda", "Custos"],
       ["/consumo-funcionarios", "Consumo dos funcionários", "recibo", "Consumo"],
       ["/alteracoes", "Alterações de pedidos", "recibo", "Alterações"],
@@ -248,6 +251,7 @@ describe("menu agrupado (decisão 0042)", () => {
         ["/financeiro/motoboys", "A pagar aos motoboys", "moto", "Motoboys"],
         ["/financeiro/faturamento", "Faturamento", "recibo", ""],
         ["/relatorios/vendas", "Relatório de vendas", "grafico", "Vendas"],
+        ["/relatorios/paineis", "Painéis", "painel", ""],
         ["/consumo-funcionarios", "Consumo dos funcionários", "pessoas", "Consumo"],
         ["/fechamentos-do-caixa", "Fechamentos do caixa", "dinheiro", "Fechamentos"],
         ["/cofre", "Cofre", "cofre", ""],

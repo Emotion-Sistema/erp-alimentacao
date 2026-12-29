@@ -615,6 +615,16 @@ export async function verConta(db: Banco, ator: Ator | null, dados: unknown): Pr
 }
 
 /**
+ * O pedido `y.id` pode ter desconto do Clube pelo app na mesa? A função do banco (clube_mesa_descontos, migrações 0112 e
+ * 0115) só tira desconto de (a) itens do pedido marcados pelo celular de um membro (pedido_item_clube) e (b) presentes usados
+ * por um celular ligado à comanda (mesa_sessao_clube do pedido). Sem nenhum dos dois, ela não devolve nada: o lote do painel
+ * pula a chamada. Se uma migração mudar essas funções, o teste caixa-painel-lote confere a impressão digital delas e pede para
+ * rever este filtro (e o teste compara o lote com calcularConta, que chama a função sempre).
+ */
+const PODE_TER_CLUBE_NA_MESA = sql`(EXISTS (SELECT 1 FROM mesa_sessao_clube l WHERE l.pedido_id = y.id)
+  OR EXISTS (SELECT 1 FROM pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id JOIN pedido_item_clube k ON k.pedido_item_id = i.id WHERE r.pedido_id = y.id))`;
+
+/**
  * As contas de vários pedidos de uma vez (o painel do caixa; G4 do teste de carga de 25/12/2026): as mesmas de
  * `calcularConta`, campo a campo e centavo a centavo (a mesma regra, `montarConta`, e os mesmos SELECTs, só que para a lista),
  * em umas 16 consultas, quantos forem os pedidos. Sem a nota fiscal e sempre com o nome da pessoa do convênio (o caixa, na
@@ -676,13 +686,15 @@ async function contasEmLote(db: Banco, pedidoIds: readonly number[]): Promise<{ 
             AND NOT EXISTS (SELECT 1 FROM clube_ponto_movimento m WHERE m.pedido_item_id = ri.pedido_item_id AND m.tipo = 'resgate_desfeito')`.execute(db)
         ).rows,
   );
-  // A regra do Clube na mesa é a do banco (clube_mesa_descontos), pedido por pedido, numa consulta só.
+  // A regra do Clube na mesa é a do banco (clube_mesa_descontos), pedido por pedido, numa consulta só. A função só é chamada
+  // para o pedido que tem Clube na mesa (PODE_TER_CLUBE_NA_MESA); nos outros ela não devolve nada e custava ~1,5 ms cada.
   const clubeDaMesa = porPedido(
     daLoja.length === 0
       ? []
       : (
           await sql<ClubeDaMesaNoItem & { pedido: number }>`SELECT x.id AS pedido, d.pedido_item_id AS item, d.desconto_centavos AS centavos
-            FROM unnest(${daLoja}::int[]) AS x(id) CROSS JOIN LATERAL clube_mesa_descontos(x.id) d`.execute(db)
+            FROM (SELECT y.id FROM unnest(${daLoja}::int[]) AS y(id) WHERE ${PODE_TER_CLUBE_NA_MESA}) AS x
+            CROSS JOIN LATERAL clube_mesa_descontos(x.id) d`.execute(db)
         ).rows,
   );
   const descontos = new Map(
