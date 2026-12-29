@@ -136,12 +136,13 @@ export function SecaoEmpresa() {
           <ol className="cfg-empresa__historico" data-testid="empresa-historico">
             {dados.historico.map((h, i) => (
               <li key={`${h.em}-${i}`}>
-                <strong>{h.razaoSocial}</strong>, CNPJ {cnpjFormatado(h.cnpj)}
-                {h.nomeFantasia ? ` (${h.nomeFantasia})` : ""}
-                <span className="lp-suave">
-                  {" "}
-                  · {h.por}, {formatarDataHora(h.em)}
-                  {i === 0 ? " · vale agora" : ""}
+                <span>
+                  <strong>{h.razaoSocial}</strong>, CNPJ {cnpjFormatado(h.cnpj)}
+                  {h.nomeFantasia ? `, nome fantasia ${h.nomeFantasia}` : ""}.{" "}
+                </span>
+                {i === 0 && <SeloDeSituacao situacao="ok">Vale agora</SeloDeSituacao>}
+                <span className="lp-suave cfg-empresa__quem">
+                  Mudado por {h.por} em {formatarDataHora(h.em)}.
                 </span>
               </li>
             ))}
