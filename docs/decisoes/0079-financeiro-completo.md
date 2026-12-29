@@ -13,8 +13,10 @@ da sorveteria (`fin_lancamento`). Não há onde dizer em que conta o dinheiro es
 
 **Fato (respostas de 29/12):** as contas da empresa são as que o responsável já passou: Itaú, Mercado Pago e Unicred (todas
 recebem Pix), o cartão de crédito da empresa e o de débito (R1, R9), além do cofre da loja (decisões 0042 e 0069). O
-financeiro começa quando o sistema oficial for lançado; o saldo de cada conta ainda não é conhecido: "deixe manual" (R7).
-Despesas fixas, rateio, taxas e saldo inicial são lançados à mão pelos sócios e pelo administrador (R4, R5, R7). Só os
+financeiro começa quando o sistema oficial for lançado, e o saldo de cada conta ainda não é conhecido (R7, nas palavras dele:
+"Financeiro começa quando lançar o sistema oficial, sobre saldo não sei ainda. Deixe manual se possível"). As despesas fixas
+e o rateio são lançados à mão pelos sócios e pelo administrador (R5); as taxas, num cadastro manual que os sócios preenchem
+depois (R4). A R7 não diz quem lança o saldo inicial (ver a D1). Só os
 sócios aprovam contas (R3) e só os sócios veem as retiradas (R6). Compra paga com dinheiro do sócio investidor entra como
 aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 
@@ -22,14 +24,14 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 
 ## Decisão (PR 1: base)
 ### 1. Contas onde o dinheiro fica (H9 do plano, ajustada por R1, R7 e R9)
-- Migração **0180**: `fin_conta`, da loja, com três tipos: **conta no banco** (conta corrente ou de pagamento: Itaú, Unicred,
+- Migração **0185**: `fin_conta`, da loja, com três tipos: **conta no banco** (conta corrente ou de pagamento: Itaú, Unicred,
   Mercado Pago), **cartão de crédito da empresa** (com o dia de fechamento e o de vencimento da fatura, opcionais até a P3)
   e **cofre da loja** (um por loja; sem banco).
 - O tipo nunca muda; o nome, o banco, os dias do cartão e o "ativa" mudam com autor e hora, e a auditoria guarda o antes e
   o depois. Conta nunca se apaga (o banco recusa): só se desativa.
 - **Saldo inicial** (`fin_conta_saldo_inicial`): lançamento manual com o dia, o valor em centavos (pode ser negativo), o
-  motivo, o autor e a hora. Só inserção; corrigir é lançar outro, e vale o último. O dia é hoje ou um dia que já passou; só
-  em conta ativa (o banco também confere).
+  motivo, o autor e a hora. Só inserção; corrigir é lançar outro, e vale o último. O dia é hoje ou um dia que já passou (no
+  dia da loja, pelo fuso dela); só em conta ativa. O banco confere as duas coisas no gatilho, além do domínio.
 
 ### 2. Plano de contas gerencial em dois níveis (H1 do plano)
 - `fin_categoria`: grupo (primeiro nível) e categoria (segundo nível), da empresa (como o cadastro de fornecedores). O tipo
@@ -39,7 +41,9 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   Manutenção e materiais, Marketing, Serviços, Impostos, Financeiras, Investimentos, Sócios) e 37 categorias.
 - O nome muda; o grupo, o tipo e a chave, não. Nada se apaga (o banco recusa): só se desativa. Grupo com categoria ativa não
   se desativa; categoria não fica ativa em grupo desativado. O banco confere as mesmas regras, com uma trava só para o
-  plano (duas mudanças ao mesmo tempo entram uma depois da outra).
+  plano (duas mudanças ao mesmo tempo entram uma depois da outra) e só em READ COMMITTED: em REPEATABLE READ ou
+  SERIALIZABLE a consulta depois da trava veria a foto do começo da transação, então o gatilho recusa (como as migrações
+  0079, 0080 e 0175).
 
 ### 3. Permissões (sem ação nova; H26 do plano)
 - Ver as contas, os saldos e o plano: `financeiro.ver`. Cadastrar, mudar e lançar o saldo inicial: `financeiro.gerenciar`
@@ -47,13 +51,19 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - Gerente que não é sócio, caixa, supervisor, atendente, cozinha, motoboy e contador: recusados, com a recusa na auditoria
   (RC-12, decisão 0041). Rotas novas: `GET/POST /api/financeiro/contas`, `POST /api/financeiro/contas/saldo-inicial`,
   `GET/POST /api/financeiro/plano-de-contas` (no `matriz-api.teste.ts`).
+- **Auditoria (revisão do PR 700, B1):** todo registro cujo alvo começa com `fin_` (contas, saldo inicial, plano de contas e o
+  que os próximos PRs gravarem) é dado do financeiro. Quem vê a auditoria sem `financeiro.ver` (o gerente que não é sócio, o
+  supervisor) vê quem, o quê e quando, sem os detalhes: sem valor, motivo, a frase com o valor, o nome e o banco da conta
+  (`consultarAuditoria`, regra `ehDoFinanceiro`, uma só para a E30 inteira).
+- O worker só lê as três tabelas (`papeis-regras.ts`); quem grava é a gestão.
 - Fornecedores: os da E07 (`fornecedor`), sem tabela nova; o financeiro já os lê (`cadastros.ver`).
 - Sem tela neste PR: a tela das contas entra no PR 12 do plano (Valores a receber, taxas e contas bancárias).
 
 ## Hipóteses deste PR (aguardam o "ok" do responsável)
 - **D1.** Quem lança o saldo inicial e mexe nas contas e no plano: `financeiro.gerenciar` (sócios, administrador,
-  financeiro e programador), como o plano diz para o PR 1. A resposta R7 fala em "sócios e ADM"; se o cargo Financeiro não
-  deve lançar o saldo inicial, entra uma ação própria só para isso.
+  financeiro e programador), como o plano diz para o PR 1. A R7 não diz quem lança; a R5 fala em "sócios e ADM" para as
+  despesas fixas e o rateio. **Pergunta ao responsável:** o cargo Financeiro também lança o saldo inicial? Se não, entra uma
+  ação própria só para isso.
 - **D2.** O cartão de débito não é uma conta própria: o débito sai da conta do banco do cartão. Quando a P3 for respondida,
   o cartão de débito aponta para a conta do banco dele (no PR da compra recebida).
 - **D3.** Categorias "fixas": as que o sistema vai usar sozinho nos próximos PRs não se desativam (o nome muda): Vendas da
@@ -65,8 +75,10 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   Marketing), "Outras receitas", "Outros serviços" e "Equipamentos" (o item de Investimentos).
 - **D5.** Nome único: a conta, na loja; a categoria, dentro do grupo (e o grupo, entre os grupos); ativa ou desativada (a
   desativada se reativa; não se cadastra outra igual).
-- **D6.** O mesmo saldo inicial (mesmo dia e mesmo valor do que já vale) mandado de novo não grava outra linha (clique
-  duplo); a trava da conta põe dois envios iguais em fila.
+- **D6.** O mesmo saldo inicial (mesmo dia, valor e motivo do que já vale) mandado de novo não grava outra linha (clique
+  duplo); a trava da conta põe dois envios iguais em fila. Motivo diferente é outro lançamento: grava, e passa a valer.
+  Pendência para o PR da tela (revisão do PR 700, L5): um reenvio atrasado do envio antigo ainda pode chegar depois de um
+  novo e passar a valer; a tela manda uma chave por envio (como o caixa) e o servidor recusa a chave repetida.
 - **D7.** Desativar uma conta não confere saldo nem movimento por enquanto (não há movimento ainda). Quando as baixas e as
   transferências existirem (PRs 4 e 14), desativar conta com movimento em aberto passa a pedir confirmação.
 - **D8.** O plano de contas é da empresa (sem loja); as contas são da loja (o cofre é da loja). Várias lojas ficam fora da
@@ -84,13 +96,20 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 ## Consequências
 - Os próximos PRs apontam para `fin_conta` (de onde saiu o dinheiro, extrato) e para `fin_categoria` (pela chave estável,
   nunca pelo nome).
-- A volta da 0180 guarda tudo em tabelas de arquivo; a ida depois de uma volta traz tudo de volta, com os mesmos números.
+- A volta da 0185 (só em desenvolvimento) é **recusada** quando há conta, saldo inicial ou categoria criada ou mudada por
+  alguém (o histórico não se apaga, RC-17), como a 0181. Sem nada disso, ela tira as tabelas e o plano inicial sai junto
+  (o plano inicial nasce com a hora da criação igual à da mudança; o gatilho troca a hora a cada mudança).
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/financeiro-contas.teste.ts` (PostgreSQL real): permissões cargo por cargo com a recusa na
   auditoria; os três tipos de conta, um cofre por loja, tipo que não muda (no domínio e no banco), campos conferidos, antes
   e depois na auditoria, desativar sem apagar; saldo inicial (vale o último, histórico, nada muda nem se apaga no banco,
   três envios iguais ao mesmo tempo gravam um, recusas); plano inicial, criar, mudar, desativar e reativar, terceiro nível,
-  fixa e apagar recusados (no domínio e no banco), e desativar o grupo ao mesmo tempo em que se cria uma categoria nele.
-- `packages/banco/testes/migracao-0180.teste.ts`: ida, volta e ida, duas vezes, sem perder nada.
+  fixa e apagar recusados (no domínio e no banco), e desativar o grupo ao mesmo tempo em que se cria uma categoria nele; o
+  mesmo saldo com motivo novo grava; a auditoria sem os detalhes do financeiro para todo cargo com `auditoria.ver` e sem
+  `financeiro.ver`.
+- `packages/banco/testes/migracao-0185.teste.ts`: ida e volta sem dados; as regras por SQL direto como `erp_app` (dois
+  níveis, tipo do grupo, grupo com categoria ativa, grupo desativado, fixa, apagar, só READ COMMITTED, a trava do plano
+  com duas conexões, um cofre, dias só no cartão, saldo de amanhã e em conta desativada); o worker só lê; a volta recusada
+  com dados e com o plano inicial mudado, e aceita num banco sem dados.
 - `apps/gestao/testes/matriz-api.teste.ts`: as 5 rotas novas, cargo por cargo.

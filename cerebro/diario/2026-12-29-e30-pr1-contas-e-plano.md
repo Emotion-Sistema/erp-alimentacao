@@ -1,7 +1,7 @@
 # 29/12/2026: E30 PR 1, base do financeiro (contas e plano de contas)
 
 - Assunto da sessão: E30 (Financeiro completo), PR 1 do plano `cerebro/frentes/plano-e30-financeiro.md`.
-- Branch / PR: `feat/e30-pr1-contas-e-plano`. Migração **0180**. Decisão nova **0079** (`docs/decisoes/0079-financeiro-completo.md`).
+- Branch / PR: `feat/e30-pr1-contas-e-plano`. Migração **0185** (era 0180; renumerada na revisão). Decisão nova **0079** (`docs/decisoes/0079-financeiro-completo.md`).
 
 ## O que foi feito
 - Contas onde o dinheiro fica (`fin_conta`): banco, cartão de crédito da empresa (dias da fatura opcionais) e cofre (um por
@@ -19,3 +19,11 @@
 ## O que ficou pendente
 - Hipóteses D1 a D8 da 0079 para o "ok" do responsável (a principal: D1, o cargo Financeiro também lança o saldo inicial).
 - P3 do plano (banco de cada cartão da empresa) continua aberta.
+
+## Revisão do PR 700 (29/12, tarde)
+- B1: a auditoria esconde os detalhes de todo alvo `fin_` de quem não tem `financeiro.ver` (regra única `ehDoFinanceiro`).
+- B2: a volta da 0185 é recusada com dados (modelo da 0181), sem tabelas de arquivo.
+- L1, L6, L7: regras do gatilho testadas por SQL direto como `erp_app` (inclusive a trava com duas conexões); dia futuro
+  recusado no banco; plano só em READ COMMITTED. L3: o worker só lê. L4: motivo novo grava outra linha. L2: textos da R7
+  corrigidos na 0079. L5 anotado na D6 para o PR da tela.
+- 9 sabotagens vermelhas (uma por item) e desfeitas; testes rodados num PostgreSQL só desta obra, em outra porta.
