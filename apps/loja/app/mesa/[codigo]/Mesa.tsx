@@ -50,13 +50,14 @@ const novaChave = () => `m-${crypto.randomUUID()}`;
 
 /**
  * O estado de verdade do chamado (regra 7 do responsável, 29/12/2026): o que aconteceu, sem prometer quando o atendente chega.
- * Sem aviso ainda (um motivo novo que sai junto daqui a pouco): só que foi registrado.
+ * A situação, a hora e os motivos são sempre do mesmo chamado (revisão do PR 735, L1).
  */
-function textoDoChamado(c: NonNullable<EstadoDaMesa["eu"]>["chamado"], motivo: string): string {
-  if (!c) return `Seu chamado (${motivo}) foi registrado.`;
-  if (c.situacao === "visto") return `A equipe viu seu chamado (${motivo}).`;
-  if (c.situacao === "reforcado") return `A casa está cheia, reforçamos seu chamado (${motivo}).`;
-  return `Chamado enviado às ${c.enviadoAs} (${motivo}).`;
+function textoDoChamado(c: NonNullable<NonNullable<EstadoDaMesa["eu"]>["chamado"]>): string {
+  const motivos = c.motivos.map((m) => NOME_DO_CHAMADO[m].toLocaleLowerCase("pt-BR")).join(" + ");
+  if (c.situacao === "registrado") return `Chamado registrado às ${c.as} (${motivos}).`;
+  if (c.situacao === "visto") return `A equipe viu seu chamado (${motivos}).`;
+  if (c.situacao === "reforcado") return `A casa está cheia, reforçamos seu chamado (${motivos}).`;
+  return `Chamado enviado às ${c.as} (${motivos}).`;
 }
 const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -180,9 +181,9 @@ export function Mesa({ codigo }: { codigo: string }) {
           </div>
         </section>
       )}
-      {eu?.chamou && (
+      {eu?.chamado && (
         <p className="mq-aviso" role="status">
-          {textoDoChamado(eu.chamado, NOME_DO_CHAMADO[eu.chamou].toLocaleLowerCase("pt-BR"))}
+          {textoDoChamado(eu.chamado)}
         </p>
       )}
       {erro && (

@@ -771,11 +771,16 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
       // 2 do responsável, também aqui: L4 da revisão do PR 710), só juntando os toques da mesma mesa por CONTA_SEM_ENTRAR_SEGUNDOS
       // (um robô não inunda a central; o limite de requisições da rota continua na frente).
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado:${m.unidadeId}:${m.mesa}`}))`.execute(trx);
+      // A conta (revisão do PR 735, B2): com um aviso da conta desta mesa ainda em aberto (sem resposta, não vencido), o toque
+      // novo é o mesmo chamado (regra 6), e o escalonamento cuida dele; respondido, o próximo toque avisa na hora.
       const janela = d.motivo === "conta" ? `${CONTA_SEM_ENTRAR_SEGUNDOS} seconds` : "5 minutes";
       const recente = await sql`
         SELECT 1 FROM aviso WHERE unidade_id = ${m.unidadeId} AND tipo = 'mesa.chamado' AND dados->>'mesa' = ${m.mesa}
-          AND dados->>'motivo' = ${d.motivo} AND NOT (dados ? 'sessaoId') AND criado_em > now() - ${janela}::interval LIMIT 1`.execute(trx);
+          AND dados->>'motivo' = ${d.motivo} AND NOT (dados ? 'sessaoId') AND criado_em > now() - interval '12 hours'
+          AND criado_em > now() - ${janela}::interval LIMIT 1`.execute(trx);
       if (recente.rows.length) return { chamou: true };
+      if (d.motivo === "conta" && (await sql<{ ok: boolean }>`SELECT mesa_conta_sem_entrar_em_aberto(${m.unidadeId}, ${m.mesa}) AS ok`.execute(trx)).rows[0]!.ok)
+        return { chamou: true };
     }
     await criarAviso(trx, avisoDoChamado(m, null, [d.motivo], null));
     return { chamou: true };
@@ -924,15 +929,20 @@ const precisaDeDegrau = (agora: Date | undefined) => sql`a.tipo = 'mesa.chamado'
   AND a.criado_em <= coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_REFORCO_MINUTOS})
   AND (a.expira_em IS NULL OR a.expira_em > now())
   AND mesa_chamado_respondido_em(a.id) IS NULL
-  AND (NOT EXISTS (SELECT 1 FROM mesa_chamado_degrau g WHERE g.aviso_id = a.id AND g.degrau = 1)
-       OR (a.criado_em <= coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_URGENTE_MINUTOS})
-           AND NOT EXISTS (SELECT 1 FROM mesa_chamado_degrau g WHERE g.aviso_id = a.id AND g.degrau = 2)))
+  -- O degrau que falta: o 1 antes dos 6 minutos; o 2 depois deles. Passado dos 6 sem nenhum (o worker parado, a atualização),
+  -- só o urgente, uma vez (revisão do PR 735, L5).
+  AND NOT EXISTS (SELECT 1 FROM mesa_chamado_degrau g WHERE g.aviso_id = a.id AND g.degrau = 2)
+  AND (a.criado_em <= coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_URGENTE_MINUTOS})
+       OR NOT EXISTS (SELECT 1 FROM mesa_chamado_degrau g WHERE g.aviso_id = a.id AND g.degrau = 1))
   AND (NOT (a.dados ? 'sessaoId') OR (
     EXISTS (SELECT 1 FROM mesa_sessao s JOIN mesa_qr q ON q.id = s.mesa_qr_id WHERE s.id = (a.dados->>'sessaoId')::integer AND ${CELULAR_NA_MESA})
     AND NOT EXISTS (
       SELECT 1 FROM aviso b WHERE b.tipo = 'mesa.chamado' AND b.unidade_id = a.unidade_id AND b.dados->>'sessaoId' = a.dados->>'sessaoId'
         AND b.id < a.id AND b.criado_em > now() - interval '12 hours' AND (b.expira_em IS NULL OR b.expira_em > now())
-        AND mesa_chamado_respondido_em(b.id) IS NULL)))`;
+        AND mesa_chamado_respondido_em(b.id) IS NULL
+        -- O que já recebeu o urgente gastou os degraus: deixa de ser a âncora, e o mais novo em aberto ganha os dele (revisão
+        -- do PR 735, B1: senão, o chamado novo depois do urgente nunca era reforçado).
+        AND NOT EXISTS (SELECT 1 FROM mesa_chamado_degrau g WHERE g.aviso_id = b.id AND g.degrau = 2))))`;
 
 /**
  * A volta do escalonamento (no worker, junto com a dos calados, a cada 30 s): cada chamado sem resposta ganha o degrau que
@@ -963,16 +973,15 @@ export async function reforcarChamadoDoAviso(db: Banco, avisoId: string, agora?:
       SELECT 1 FROM aviso_destino d JOIN aviso q ON q.id = d.aviso_id
       WHERE q.unidade_id = ${a0.unidade_id} AND q.tipo IN ('mesa.chamado', 'mesa.chamado_reforco') AND q.id >= ${avisoId}::bigint
         AND (q.id = ${avisoId}::bigint OR q.dados->>'ancoraId' = ${avisoId} OR (${sessaoId !== null} AND q.dados->>'sessaoId' = ${String(sessaoId)}))
+      ORDER BY d.aviso_id, d.usuario_id
       FOR UPDATE OF d`.execute(trx);
     const a = (
-      await sql<{ criado_em: Date; urgente: boolean; tem1: boolean }>`
-        SELECT a.criado_em, a.criado_em <= coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_URGENTE_MINUTOS}) AS urgente,
-          EXISTS (SELECT 1 FROM mesa_chamado_degrau g WHERE g.aviso_id = a.id AND g.degrau = 1) AS tem1
+      await sql<{ urgente: boolean }>`
+        SELECT a.criado_em <= coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_URGENTE_MINUTOS}) AS urgente
         FROM aviso a WHERE a.id = ${avisoId}::bigint AND ${precisaDeDegrau(agora)}`.execute(trx)
     ).rows[0];
     if (!a) return false;
-    const degrau = a.tem1 ? 2 : 1;
-    if (degrau === 2 && !a.urgente) return false;
+    const degrau = a.urgente ? 2 : 1;
     // Os motivos: com celular, os pendentes de agora (os da âncora e os mais novos); sem, os do próprio aviso.
     const doAviso = (Array.isArray(a0.dados.motivos) ? a0.dados.motivos : [a0.dados.motivo]).filter((x): x is MotivoDoChamado => typeof x === "string" && x in NOME_DO_CHAMADO);
     let motivos = doAviso;
@@ -1005,13 +1014,17 @@ export async function reforcarChamadoDoAviso(db: Banco, avisoId: string, agora?:
   });
 }
 
-/** O que o celular vê do último chamado dele (regra 7 do responsável): sem prometer nada, só o que aconteceu. */
-export type SituacaoDoChamado = { situacao: "enviado" | "visto" | "reforcado"; enviadoAs: string };
+/**
+ * O que o celular vê do último chamado dele (regra 7 do responsável): sem prometer nada, só o que aconteceu, e sempre de um
+ * mesmo chamado (a situação, a hora e os motivos; revisão do PR 735, L1). "registrado": gravado, ainda sem aviso (sai junto
+ * daqui a pouco, regra b); `as` é a hora do toque. Nos outros, a hora do aviso que saiu.
+ */
+export type SituacaoDoChamado = { situacao: "registrado" | "enviado" | "visto" | "reforcado"; as: string; motivos: MotivoDoChamado[] };
 
 async function situacaoDoChamado(db: Banco, sessaoId: number): Promise<SituacaoDoChamado | null> {
-  const r = (await sql<{ enviado_as: string; visto: boolean; reforcado: boolean }>`SELECT enviado_as, visto, reforcado FROM mesa_chamado_situacao(${sessaoId})`.execute(db)).rows[0];
+  const r = (await sql<{ situacao: SituacaoDoChamado["situacao"]; as_hhmm: string; motivos: string[] }>`SELECT situacao, as_hhmm, motivos FROM mesa_chamado_situacao(${sessaoId})`.execute(db)).rows[0];
   if (!r) return null;
-  return { situacao: r.visto ? "visto" : r.reforcado ? "reforcado" : "enviado", enviadoAs: r.enviado_as };
+  return { situacao: r.situacao, as: r.as_hhmm, motivos: r.motivos.filter((x): x is MotivoDoChamado => x in NOME_DO_CHAMADO) };
 }
 
 // ---------------------------------------------------------------- o Clube E-MOTION na mesa (parte 5e da 0072)

@@ -350,8 +350,8 @@ As regras 4, 5 e 7 do responsável (29/12/2026; a regra inteira no item 2 da atu
    gerente** da loja (o cargo `gerente`; o sócio gerente geral não). Só recebe quem está no turno: os avisos operacionais já
    são entregues assim. Com celular, o tempo conta do aviso **mais antigo em aberto** dele (a âncora): quem troca o motivo de
    2 em 2 minutos não adia o reforço, e o reforço leva os motivos pendentes juntos. Celular que saiu da mesa não é reforçado.
-3. **Regra 5 (6 minutos sem resposta):** o mesmo reforço, **urgente** (dois bipes). **H-G4-3 (aguarda o "ok" do
-   responsável):** para a regra 5 ter efeito, o primeiro aviso do chamado e o reforço dos 3 minutos saem "normal" (Atenção:
+3. **Regra 5 (6 minutos sem resposta):** o mesmo reforço, **urgente** (dois bipes). **H-G4-3 (ok do coordenador; aguarda o
+   do responsável):** para a regra 5 ter efeito, o primeiro aviso do chamado e o reforço dos 3 minutos saem "normal" (Atenção:
    um bipe, vibração e notificação), e não mais urgentes como antes. Os tempos ficam em `CHAMADO_REFORCO_MINUTOS` (3) e
    `CHAMADO_URGENTE_MINUTOS` (6), em `mesa-qr.ts`.
 4. **Uma vez só por degrau:** a tabela `mesa_chamado_degrau` (chave: o chamado e o degrau; só inserção, RC-17; só o worker
@@ -361,8 +361,8 @@ As regras 4, 5 e 7 do responsável (29/12/2026; a regra inteira no item 2 da atu
    "Atendi" continua sem essa trava (aceito na 3ª rodada do PR 710: no máximo um aviso a mais, que já nasce respondido).
 5. **Regra 7, o que o cliente vê** (na página da mesa, no lugar de "Ele já vem"): "Chamado enviado às HH:MM (motivo)"; "A
    equipe viu seu chamado" depois da resposta; "A casa está cheia, reforçamos seu chamado" depois do reforço sem resposta;
-   "Seu chamado foi registrado" enquanto o motivo novo espera para sair junto. Só a situação e a hora no fuso da loja
-   (`mesa_chamado_situacao`, SECURITY DEFINER, caminho de busca fixo, só para a loja; nada de funcionário nem de id), lido na
+   "Chamado registrado às HH:MM" enquanto o motivo novo espera para sair junto. Só a situação, a hora no fuso da loja e os
+   motivos (`mesa_chamado_situacao`, SECURITY DEFINER, caminho de busca fixo, só para a loja; nada de funcionário nem de id), lido na
    hora a cada leitura (fora do retrato guardado da comanda). Depois do "Atendi", a página não mostra mais o chamado. Ao
    tocar, a página diz só "Chamado enviado.".
 6. **L4, a conta sem ter entrado:** "Pedir a conta" de quem só abriu a página do QR também sai na hora; os toques da mesma
@@ -370,6 +370,23 @@ As regras 4, 5 e 7 do responsável (29/12/2026; a regra inteira no item 2 da atu
    continua na frente). Os outros motivos sem ter entrado continuam um aviso por mesa e motivo a cada 5 minutos. A regra 6
    (toques repetidos, um chamado só) continua.
 
+7. **Revisão do PR 735 (reprovado com 2 bloqueantes; decisões do coordenador):**
+   - **B1:** o aviso que já recebeu o urgente (degrau 2) deixa de ser a âncora: o próximo aviso em aberto do celular passa a
+     ser a âncora e ganha os degraus dele, contando dele. Antes, depois do urgente sem resposta, o chamado novo do mesmo
+     celular nunca era reforçado.
+   - **B2:** sem ter entrado, com um aviso da conta da mesa ainda em aberto (sem resposta, não vencido), o toque novo é o
+     mesmo chamado (regra 6), e o escalonamento cuida dele; respondido, o próximo toque avisa na hora (L4). A janela de 30 s
+     continua só para juntar toques seguidos. Antes, tocar a cada 31 s por 5 minutos dava 30 cartões. A loja pergunta por uma
+     função estreita (`mesa_conta_sem_entrar_em_aberto`, só sim ou não).
+   - **L1:** o que o cliente lê é sempre de um mesmo chamado (a situação, a hora e os motivos). O chamado guardado, ainda sem
+     aviso, aparece como "Chamado registrado às HH:MM (motivo)".
+   - **L2:** a cadeia do chamado vai da hora dele até 12 horas depois (e não as 12 horas antes de agora): o cartão resolvido
+     continua resolvido depois de 12 horas.
+   - **L3:** só o worker grava os degraus; a gestão só lê (na migração e em `papeis-regras.ts`).
+   - **L5:** o aviso que já passou dos 6 minutos sem nenhum degrau (o worker parado, a atualização) recebe só o urgente, uma
+     vez, e não o "há 3 min" seguido do "há 6 min".
+   - **L6:** a volta trava as linhas de quem recebeu os avisos na ordem (aviso, pessoa), e o "marcar vistos" passou a travar
+     na mesma ordem: nunca se esperam em ordens trocadas.
 A migração 0199 também cria o índice `aviso_mesa_chamado_em` (a volta de 30 s não varre todos os avisos), com `lock_timeout`
 de 5 s, e troca a `mesa_chamados_em_aberto` da 0196 (a volta a devolve letra por letra; com degraus gravados, a volta é
 recusada). Testes (PostgreSQL real, com sabotagens): `packages/dominio/testes/mesa-qr.teste.ts`,

@@ -11,8 +11,10 @@
 --    quem chama (a gestão e o worker já leem; a loja só por dentro das funções 3 e 4, que rodam com o dono).
 -- 3. `mesa_chamados_em_aberto` (da 0196) passa a usar a 2: o aviso respondido por outro da cadeia (o reforço visto) não segura
 --    mais o próximo chamado (regra c).
--- 4. `mesa_chamado_situacao(sessão)`: o que o celular mostra (só a hora do envio no fuso da loja e dois sim ou não; nada de
+-- 4. `mesa_chamado_situacao(sessão)`: o que o celular mostra (a situação, a hora no fuso da loja e os motivos; nada de
 --    funcionário nem de id). SECURITY DEFINER, caminho de busca fixo, só para o erp_loja (e, pela regra geral, a gestão e o worker).
+-- 4b. `mesa_conta_sem_entrar_em_aberto(loja, mesa)`: se a mesa já tem a conta pedida sem celular ainda sem resposta (só sim ou
+--    não; SECURITY DEFINER, só para o erp_loja e, pela regra geral, a gestão e o worker).
 -- 5. Um índice dos avisos do chamado pela hora: a volta do worker (a cada 30 s) não varre todos os avisos. A tabela `aviso` é
 --    usada pelo sistema inteiro: a criação espera no máximo 5 s pela trava (a migração falha e é rodada de novo).
 --
@@ -34,9 +36,22 @@ CREATE TABLE mesa_chamado_degrau (
 );
 CREATE TRIGGER mesa_chamado_degrau_so_insercao BEFORE UPDATE OR DELETE ON mesa_chamado_degrau FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER mesa_chamado_degrau_sem_truncate BEFORE TRUNCATE ON mesa_chamado_degrau FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+-- Só o worker grava (revisão do PR 735, L3): a gestão só lê (a regra geral dá SELECT, INSERT e UPDATE a ela e ao worker).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
+    GRANT SELECT ON mesa_chamado_degrau TO erp_app;
+    REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON mesa_chamado_degrau FROM erp_app;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
+    GRANT SELECT, INSERT ON mesa_chamado_degrau TO erp_worker;
+    REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON mesa_chamado_degrau FROM erp_worker;
+  END IF;
+END $$;
 
--- Quando a cadeia do aviso `p_aviso_id` (um `mesa.chamado` ou um `mesa.chamado_reforco`) foi respondida. A cadeia começa na
--- hora do próprio aviso (no reforço, na do aviso que ele reforça, `ancoraId`): responde o "Li e entendi" (com o "Desfazer"
+-- Quando a cadeia do aviso `p_aviso_id` (um `mesa.chamado` ou um `mesa.chamado_reforco`) foi respondida. A cadeia vai da hora
+-- do aviso até 12 horas depois (o celular vale no máximo 12 horas; revisão do PR 735, L2: a janela é a do chamado, e não a de
+-- agora, para o cartão resolvido continuar resolvido depois de 12 horas). Começa na hora do próprio aviso (no reforço, na do aviso que ele reforça, `ancoraId`): responde o "Li e entendi" (com o "Desfazer"
 -- contando: vale a última resolução de cada pessoa) de qualquer aviso do mesmo celular nascido desde então (ele junta tudo o
 -- que estava pendente) ou de um reforço da mesma âncora, e o "Atendi" do celular desde então. Sem celular (quem só abriu a
 -- página do QR), só o próprio aviso e os reforços dele.
@@ -52,7 +67,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, pg_te
   ),
   cadeia AS (
     SELECT q.id FROM p JOIN aviso q ON q.unidade_id = p.unidade_id AND q.tipo IN ('mesa.chamado', 'mesa.chamado_reforco')
-      AND q.criado_em >= p.desde AND q.criado_em > now() - interval '12 hours'
+      AND q.criado_em >= p.desde AND q.criado_em <= p.desde + interval '12 hours'
     WHERE (p.sessao IS NOT NULL AND q.dados->>'sessaoId' = p.sessao)
        OR q.id = p.ancora OR (q.tipo = 'mesa.chamado_reforco' AND (q.dados->>'ancoraId')::bigint = p.ancora)
   ),
@@ -64,6 +79,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, pg_te
     FROM cadeia c JOIN aviso_destino d ON d.aviso_id = c.id
     UNION ALL
     SELECT e.em FROM p JOIN mesa_sessao_evento e ON e.sessao_id = p.sessao::integer AND e.tipo = 'atendido' AND e.em >= p.desde
+      AND e.em <= p.desde + interval '12 hours'
     WHERE p.sessao IS NOT NULL
   )
   SELECT min(em) FROM respostas
@@ -91,32 +107,67 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
   ORDER BY a.id, x.motivo
 $$;
 
--- O que o celular mostra do último chamado dele (regra 7): a hora do último aviso que saiu, no fuso da loja (HH:MM); se a cadeia
--- já foi respondida ("A equipe viu"); se houve reforço depois dele sem resposta ("A casa está cheia, reforçamos"). Sem linha:
--- nenhum chamado desde o último "Atendi" (ou só um que ainda não saiu).
+-- O que o celular mostra do último chamado dele (regra 7), sempre de um mesmo chamado (revisão do PR 735, L1): se o último
+-- chamado depois do "Atendi" ainda não saiu em nenhum aviso (gravado e esperando para sair junto: regra b), "registrado", com a
+-- hora e o motivo dele; senão, o do último aviso que saiu: a hora (no fuso da loja, HH:MM), os motivos dele e se foi visto (a
+-- cadeia respondida) ou reforçado (um reforço depois dele, sem resposta). Sem linha: nenhum chamado desde o último "Atendi".
+-- O chamado coberto por um aviso: o aviso guarda o chamado (`chamadoId`); o de antes da 0196, sem ele, cobre o do mesmo motivo
+-- da mesma transação (até 10 s antes ou depois), como em `mesa-qr.ts` (AVISO_COBRE_O_CHAMADO).
 CREATE FUNCTION mesa_chamado_situacao(p_sessao_id integer)
-RETURNS TABLE (enviado_as text, visto boolean, reforcado boolean)
+RETURNS TABLE (situacao text, as_hhmm text, motivos text[])
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  WITH ultimo AS (
-    SELECT a.id, a.criado_em, u.fuso_horario
-    FROM mesa_sessao s
-    JOIN pedido p ON p.id = s.pedido_id
-    JOIN unidade u ON u.id = p.unidade_id
-    JOIN aviso a ON a.unidade_id = p.unidade_id AND a.tipo = 'mesa.chamado' AND a.dados->>'sessaoId' = s.id::text
-    WHERE s.id = p_sessao_id AND a.criado_em > now() - interval '12 hours'
-      AND a.criado_em >= coalesce((SELECT max(e.em) FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo = 'atendido'), '-infinity'::timestamptz)
+  WITH s AS (
+    SELECT s.id, p.unidade_id, u.fuso_horario,
+      coalesce((SELECT max(e.em) FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo = 'atendido'), '-infinity'::timestamptz) AS atendido
+    FROM mesa_sessao s JOIN pedido p ON p.id = s.pedido_id JOIN unidade u ON u.id = p.unidade_id
+    WHERE s.id = p_sessao_id
+  ),
+  chamado AS (
+    SELECT e.id, e.motivo, e.em FROM s JOIN mesa_sessao_evento e ON e.sessao_id = s.id AND e.tipo = 'chamou' AND e.em > s.atendido
+    ORDER BY e.id DESC LIMIT 1
+  ),
+  ultimo_aviso AS (
+    SELECT a.id, a.criado_em, a.dados FROM s JOIN aviso a ON a.unidade_id = s.unidade_id AND a.tipo = 'mesa.chamado' AND a.dados->>'sessaoId' = s.id::text
+    WHERE a.criado_em > now() - interval '12 hours' AND a.criado_em >= s.atendido
     ORDER BY a.id DESC LIMIT 1
+  ),
+  coberto AS (
+    SELECT c.id FROM chamado c, s
+    WHERE EXISTS (
+      SELECT 1 FROM aviso a WHERE a.unidade_id = s.unidade_id AND a.tipo = 'mesa.chamado' AND a.dados->>'sessaoId' = s.id::text
+        AND a.criado_em > now() - interval '12 hours'
+        AND (CASE WHEN a.dados ? 'chamadoId' THEN (a.dados->>'chamadoId')::bigint >= c.id
+             ELSE a.dados->>'motivo' = c.motivo AND a.criado_em >= c.em - interval '10 seconds' END))
   )
-  SELECT to_char(x.criado_em AT TIME ZONE x.fuso_horario, 'HH24:MI'),
-    mesa_chamado_respondido_em(x.id) IS NOT NULL,
-    EXISTS (SELECT 1 FROM aviso r WHERE r.tipo = 'mesa.chamado_reforco' AND r.dados->>'sessaoId' = p_sessao_id::text AND r.criado_em >= x.criado_em
-              AND r.criado_em > now() - interval '12 hours')
-  FROM ultimo x
+  SELECT 'registrado', to_char(c.em AT TIME ZONE s.fuso_horario, 'HH24:MI'), ARRAY[c.motivo]
+  FROM chamado c, s WHERE NOT EXISTS (SELECT 1 FROM coberto)
+  UNION ALL
+  SELECT CASE WHEN mesa_chamado_respondido_em(x.id) IS NOT NULL THEN 'visto'
+              WHEN EXISTS (SELECT 1 FROM aviso r WHERE r.tipo = 'mesa.chamado_reforco' AND r.unidade_id = s.unidade_id
+                             AND r.dados->>'sessaoId' = s.id::text AND r.criado_em >= x.criado_em) THEN 'reforcado'
+              ELSE 'enviado' END,
+    to_char(x.criado_em AT TIME ZONE s.fuso_horario, 'HH24:MI'),
+    ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(x.dados->'motivos') = 'array' THEN x.dados->'motivos' ELSE jsonb_build_array(x.dados->>'motivo') END))
+  FROM ultimo_aviso x, s WHERE NOT EXISTS (SELECT 1 FROM chamado c WHERE NOT EXISTS (SELECT 1 FROM coberto))
 $$;
 REVOKE ALL ON FUNCTION mesa_chamado_situacao(integer) FROM PUBLIC;
+
+-- "Pedir a conta" sem ter entrado (revisão do PR 735, B2): se a mesa já tem um aviso da conta sem celular ainda em aberto (sem
+-- resposta da cadeia, não vencido), o toque novo é o mesmo chamado (regra 6). Só sim ou não; a loja não lê quem resolveu.
+CREATE FUNCTION mesa_conta_sem_entrar_em_aberto(p_unidade_id integer, p_mesa text)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM aviso a
+    WHERE a.unidade_id = p_unidade_id AND a.tipo = 'mesa.chamado' AND a.dados->>'mesa' = p_mesa AND a.dados->>'motivo' = 'conta'
+      AND NOT (a.dados ? 'sessaoId') AND a.criado_em > now() - interval '12 hours'
+      AND (a.expira_em IS NULL OR a.expira_em > now())
+      AND mesa_chamado_respondido_em(a.id) IS NULL)
+$$;
+REVOKE ALL ON FUNCTION mesa_conta_sem_entrar_em_aberto(integer, text) FROM PUBLIC;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
-    GRANT EXECUTE ON FUNCTION mesa_chamado_situacao(integer) TO erp_loja;
+    GRANT EXECUTE ON FUNCTION mesa_chamado_situacao(integer), mesa_conta_sem_entrar_em_aberto(integer, text) TO erp_loja;
   END IF;
 END $$;

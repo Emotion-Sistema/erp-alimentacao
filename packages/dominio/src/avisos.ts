@@ -346,15 +346,23 @@ export async function marcarVistos(db: Banco, ator: Ator | null, dados: unknown)
   const p = listaDeIds.safeParse(dados);
   if (!p.success) throw new ErroDeRegra("dados_invalidos", "Informe os avisos.");
   if (!ator.cargoAtivo || !ator.unidadeId) return 0;
-  const r = await db
-    .updateTable("aviso_destino")
-    .set({ visto_em: sql<Date>`now()` })
-    .where("usuario_id", "=", ator.usuarioId)
-    .where("aviso_id", "in", p.data.ids.map(String))
-    .where("visto_em", "is", null)
-    .where("aviso_id", "in", doCargoAtivo(db, ator.cargoAtivo, ator.unidadeId))
-    .executeTakeFirst();
-  return Number(r.numUpdatedRows);
+  const cargo = ator.cargoAtivo;
+  const unidadeId = ator.unidadeId;
+  return db.transaction().execute(async (trx) => {
+    // As linhas travadas na ordem do aviso (a mesma da volta do escalonamento do chamado da mesa, que trava as de vários
+    // avisos de uma vez; revisão do PR 735, L6): duas transações nunca se esperam em ordens trocadas.
+    await sql`SELECT 1 FROM aviso_destino WHERE usuario_id = ${ator.usuarioId} AND aviso_id = ANY(${p.data.ids.map(String)}::bigint[]) AND visto_em IS NULL
+      ORDER BY aviso_id, usuario_id FOR UPDATE`.execute(trx);
+    const r = await trx
+      .updateTable("aviso_destino")
+      .set({ visto_em: sql<Date>`now()` })
+      .where("usuario_id", "=", ator.usuarioId)
+      .where("aviso_id", "in", p.data.ids.map(String))
+      .where("visto_em", "is", null)
+      .where("aviso_id", "in", doCargoAtivo(trx, cargo, unidadeId))
+      .executeTakeFirst();
+    return Number(r.numUpdatedRows);
+  });
 }
 
 /** O aviso que chegou à pessoa, no cargo ativo, travado para a mudança (ou nada: "não encontrado"). */

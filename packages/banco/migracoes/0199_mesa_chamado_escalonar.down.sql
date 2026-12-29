@@ -6,6 +6,7 @@ BEGIN
     RAISE EXCEPTION 'A 0199 não volta: já há degraus de chamado gravados (histórico).';
   END IF;
 END $$;
+DROP FUNCTION mesa_conta_sem_entrar_em_aberto(integer, text);
 DROP FUNCTION mesa_chamado_situacao(integer);
 -- A da 0196, letra por letra.
 CREATE OR REPLACE FUNCTION mesa_chamados_em_aberto(p_sessao_id integer)

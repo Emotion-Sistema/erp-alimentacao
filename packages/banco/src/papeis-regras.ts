@@ -240,6 +240,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- A gestão fica com o UPDATE em contabil_pacote e contabil_pacote_versao: os gatilhos travam a linha (FOR UPDATE), e os
     -- gatilhos de "nada muda" recusam qualquer mudança de verdade.
     REVOKE INSERT, UPDATE ON empresa_cadastro, contabil_pacote, contabil_pacote_versao, contabil_pacote_entrega FROM erp_worker;
+    -- Os degraus do escalonamento do chamado da mesa (migração 0199, revisão do PR 735, L3): só o worker grava; a gestão só lê.
+    REVOKE INSERT, UPDATE ON mesa_chamado_degrau FROM erp_app;
+    REVOKE UPDATE ON mesa_chamado_degrau FROM erp_worker;
     -- Base do financeiro completo (migração 0185, decisão 0079): contas, saldo inicial e plano de contas são da gestão (com
     -- financeiro.gerenciar). O worker só lê (os lançamentos automáticos dos próximos PRs apontam para elas, não as mudam).
     -- Com a condição: os testes de migrações de antes (ex.: o da 0181) aplicam estas permissões sem a 0185.
@@ -584,6 +587,8 @@ export const FUNCOES_DA_LOJA: string[] = [
   "mesa_chamados_em_aberto(integer)",
   // O estado do último chamado do próprio celular (migração 0199, regra 7: a hora do envio e dois sim ou não; SECURITY DEFINER).
   "mesa_chamado_situacao(integer)",
+  // A conta pedida sem ter entrado ainda em aberto na mesa (migração 0199, revisão do PR 735, B2: só sim ou não).
+  "mesa_conta_sem_entrar_em_aberto(integer, text)",
   // A capacidade da cozinha por quem entrou nos tablets (decisão 0065, migração 0082): a previsão do carrinho. Só números.
   "capacidade_por_quem_entrou(integer)",
   // Clube E-MOTION (migração 0090, decisão 0072): a versão das regras que vale agora e o membro ativo da conta (só leem o

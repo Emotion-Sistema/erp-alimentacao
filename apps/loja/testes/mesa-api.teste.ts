@@ -777,8 +777,8 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     expect(await ler()).toBeNull();
     expect((await chamar(api.chamar, codigo, { ip: novoIp(), cookie: cel, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
     const c = (await ler()) as Record<string, unknown>;
-    expect(Object.keys(c).sort()).toEqual(["enviadoAs", "situacao"]);
-    expect(c).toEqual({ situacao: "enviado", enviadoAs: expect.stringMatching(/^\d\d:\d\d$/) });
+    expect(Object.keys(c).sort()).toEqual(["as", "motivos", "situacao"]);
+    expect(c).toEqual({ situacao: "enviado", as: expect.stringMatching(/^\d\d:\d\d$/), motivos: ["conta"] });
     // A leitura leve (a cada 2 s) também traz o estado, lido na hora (fora do retrato guardado da comanda).
     const leve = (await (await chamar(api.verMesa, codigo, { metodo: "GET", ip: novoIp(), cookie: cel, caminho: "?cardapio=0" })).json()) as { eu: { chamado: unknown } };
     expect(leve.eu.chamado).toEqual(c);

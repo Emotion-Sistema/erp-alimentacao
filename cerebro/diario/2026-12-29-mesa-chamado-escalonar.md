@@ -24,3 +24,13 @@ Branch `feat/mesa-chamado-escalonar` (da main com o PR 710). Detalhes na decisã
   pedidos seguidos": as três voltas pelas ~100 telas, na mesma sessão e no mesmo minuto, passavam do fusível da gestão (1.200
   por minuto por sessão). Corrigi aqui, mas a correção saiu deste PR: quem corrige esse teste é o PR 734 (conta os pedidos e
   espera o minuto virar); o arquivo ficou igual ao da main.
+
+## Revisão do PR 735 (reprovado: B1 e B2; leves L1 a L6)
+- **B1:** o aviso com o urgente já dado deixa de ser a âncora; o chamado novo do celular ganha os degraus dele.
+- **B2:** sem ter entrado, a conta com aviso em aberto é o mesmo chamado (`mesa_conta_sem_entrar_em_aberto`, função nova da
+  loja, nas três listas); o cenário do revisor (toques a cada 31 s) dá 1 aviso, 1 reforço e 1 urgente.
+- **L1:** "Chamado registrado às HH:MM" para o guardado; a situação, a hora e os motivos vêm do mesmo chamado. **L2:** a janela
+  da cadeia é a do chamado (até 12 h depois dele). **L3:** a gestão não grava degraus. **L4:** testes do vencido e do resolvido
+  antigo. **L5:** atrasado, só o urgente. **L6:** travas na ordem (aviso, pessoa), também no "marcar vistos".
+- O teste de tela do espaço das telas saiu do PR (a correção é do PR 734).
+- **Lição:** um CTE com o nome de uma tabela (`aviso`) esconde a tabela nas subconsultas seguintes; dei outro nome.
