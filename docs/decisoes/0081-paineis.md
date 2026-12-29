@@ -148,6 +148,35 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   - **H16:** cada desconto lançado conta, mesmo que depois trocado por outro; "tirar o desconto" (tipo "nenhum") não conta.
   - **H17:** com o filtro de categoria, os descontos somem (o desconto é do pedido inteiro) e a tela diz por quê.
 
+### 6. PR 3: Tempos (prometido x realizado da cozinha e da entrega; tempo real de preparo)
+- **Onde:** uma aba "Tempos" na área Painéis (`/relatorios/paineis?painel=tempos`), ao lado de "Vendas". Só os filtros de
+  período e de canal (o atendente e a categoria são da aba Vendas); o Personalizado fica só na aba Vendas por enquanto.
+- **Cozinha:** cada rodada enviada no período, com o prometido que a estimativa gravou no envio (decisão 0037) e o realizado
+  (quando o último item que valia ficou pronto). Rodadas, no prazo, atrasadas, atraso médio (só das atrasadas) e "ainda na
+  produção"; o período anterior ao lado. Abre `rodadas` (com `situacao`).
+- **Entrega (H5 do plano):** cada pedido da loja online entregue no período (o "Entregue" do motoboy, E29). O sistema não
+  guarda a previsão mostrada ao cliente (ela é calculada na hora); o prometido é refeito das partes gravadas (**H18**). Abre
+  `entregas` (com `situacao`); a lista mostra a parte da cozinha (pronto depois do prometido dela) e a da rua (viagem maior
+  que o tempo do bairro).
+- **Tempo real de preparo:** do último "Em preparo" que vale ao primeiro "Pronto" que vale, com a mesma regra da estimativa
+  (decisão 0037): só itens de 1 unidade (um lote não é o tempo de um) e medidas de 20 s até 3 vezes o cadastro (no máximo
+  3 h). Média por produto (com o tempo do cadastro ao lado), por estação (a do "Pronto") e por turno (o do início). Abre
+  `preparos` (com `produtoId`, `estacaoId` ou `turnoId`); a média do número é a soma da lista ÷ quantas medidas.
+- **No instante do painel:** os toques da cozinha, os "desfeitos", os cancelamentos e os passos da entrega depois dele não
+  contam; um "Pronto" desfeito até ele não vale (vale o seguinte).
+- **Hipóteses novas:**
+  - **H18:** prometido da entrega = o prometido da cozinha (o maior das rodadas) + o prazo a mais da casa + o tempo do bairro,
+    os dois como estavam no "Pagar", arredondado para cima de 5 em 5 minutos (como a tela do cliente mostra). Pedido sem o
+    prometido da cozinha fica fora.
+  - **H19:** os Tempos são listas de rodadas, entregas e itens de pedidos: pedem `pedidos.ver_todos`. O financeiro não vê; o
+    supervisor vê só o salão (sem entregas, que são do delivery). Sem R$ e sem nomes de pessoas.
+  - **H20:** o turno é o do cadastro de hoje (a tabela de turnos não guarda versões): mudar um turno muda o passado.
+  - **H21:** pedido cancelado não entra na cozinha (não fica "ainda na produção" para sempre).
+- **Desempenho (medido em 29/12/2026):** num PostgreSQL só da medida, com um ano de dados (146.400 pedidos, 2 itens cada, com
+  a estimativa do envio, o "Em preparo" e o "Pronto"): o painel de 7 dias em 1,8 a 2,3 s e o do Mês em 3,1 a 3,6 s; a lista
+  das rodadas do Mês em 1,2 s; a dos preparos do Mês em 2,4 s (era 4,3 s com a medida lida duas vezes; agora uma vez só). Sem
+  índice novo: os que a cozinha e a estimativa já têm (por situação e hora, por rodada) servem.
+
 ## Alternativas descartadas
 - **Usar só ações que já existem para abrir a área:** nenhuma junta exatamente sócios, administrador, gerente, financeiro e
   supervisor (`caixa.fechamentos_ver` deixa o supervisor de fora; `pedidos.ver_todos` deixa o financeiro de fora e entra o

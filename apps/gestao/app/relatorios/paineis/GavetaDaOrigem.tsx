@@ -19,19 +19,20 @@ import { Aviso, Botao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { ticketMedio } from "@erp/dominio/painel";
 import { diaLongo, textoDoIntervalo } from "@erp/dominio/relatorio-vendas";
-import { enderecoDaOrigem, type AlvoDaOrigem, type FiltroDosPaineis, type ListaDeOrigem, type PaineisDeVendas, type SerieDaOrigem } from "@erp/dominio/paineis";
+import { enderecoDaOrigem, textoDeSegundos, type AlvoDaOrigem, type FiltroDosPaineis, type ListaDeOrigem, type PaineisDeVendas, type SerieDaOrigem, type SituacaoDoPrazo } from "@erp/dominio/paineis";
 import { chamar } from "../../chamar";
 import { JanelaModal } from "../../pecas/JanelaModal";
 import { LinhaDoDetalhe, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Painel";
 
 /** O número do painel que a lista tem de somar, em cada período, e em que medida. Nulo: o painel não tem esse número. */
-export type NumeroEsperado = { medida: "centavos" | "pedidos" | "quantidade" | "ticket" | "eventos"; atual: number | null; anterior: number | null };
+/** `mediaS`: a média em segundos da lista (Tempos: a soma dos segundos ÷ quantos). */
+export type NumeroEsperado = { medida: "centavos" | "pedidos" | "quantidade" | "ticket" | "eventos" | "mediaS"; atual: number | null; anterior: number | null };
 
 /**
  * O número aberto: o alvo da origem, o recorte (hora, produto, dia, motivo, pessoa), o filtro a mais da linha da tabela (canal
  * ou atendente) e onde o número está no painel (`esperadoDe`, lido do painel atual a cada desenho: depois de atualizar, vale o novo).
  */
-export type NumeroAberto = {
+export type NumeroAberto<P = PaineisDeVendas> = {
   alvo: AlvoDaOrigem;
   titulo: string;
   hora?: number;
@@ -39,8 +40,12 @@ export type NumeroAberto = {
   diaDaSemana?: number;
   motivo?: string;
   pessoaId?: number;
+  situacao?: SituacaoDoPrazo;
+  estacaoId?: number;
+  turnoId?: number;
   filtroExtra?: Partial<FiltroDosPaineis>;
-  esperadoDe: (p: PaineisDeVendas) => NumeroEsperado;
+  /** O painel de onde o número veio (Vendas ou Tempos). */
+  esperadoDe(p: P): NumeroEsperado;
 };
 
 export const AVISO_DO_PAINEL_ATUALIZADO = "O painel foi atualizado.";
@@ -60,6 +65,16 @@ function textoDaSoma(o: ListaDeOrigem): string {
     return [...partes, `${numero(o.soma.quantidade ?? 0)} ${o.soma.quantidade === 1 ? "unidade" : "unidades"}`].join(" em ") + `, ${numero(ev)} ${ev === 1 ? "cancelamento" : "cancelamentos"}`;
   }
   if (o.forma === "descontos") return `${numero(o.soma.eventos ?? 0)} ${o.soma.eventos === 1 ? "desconto" : "descontos"}`;
+  if (o.forma === "rodadas" || o.forma === "entregas") {
+    const ev = o.soma.eventos ?? 0;
+    const atraso = o.soma.segundos ?? 0;
+    const nome = o.forma === "rodadas" ? (ev === 1 ? "rodada" : "rodadas") : ev === 1 ? "entrega" : "entregas";
+    return `${numero(ev)} ${nome}${atraso > 0 ? `, atraso médio ${textoDeSegundos(Math.round(atraso / Math.max(1, ev)))}` : ""}`;
+  }
+  if (o.forma === "preparos") {
+    const ev = o.soma.eventos ?? 0;
+    return `${numero(ev)} ${ev === 1 ? "medida" : "medidas"}, média ${textoDeSegundos(ev ? Math.round((o.soma.segundos ?? 0) / ev) : 0)}`;
+  }
   if (o.soma.pedidos !== null) partes.push(`${numero(o.soma.pedidos)} ${o.soma.pedidos === 1 ? "pedido" : "pedidos"}`);
   return partes.join(" em ");
 }
@@ -70,6 +85,7 @@ export function somaNaMedida(o: ListaDeOrigem, medida: NumeroEsperado["medida"])
   if (medida === "pedidos") return o.soma.pedidos;
   if (medida === "quantidade") return o.soma.quantidade;
   if (medida === "eventos") return o.soma.eventos;
+  if (medida === "mediaS") return o.soma.eventos === null ? null : o.soma.eventos > 0 ? Math.round((o.soma.segundos ?? 0) / o.soma.eventos) : 0;
   return o.soma.centavos !== null && o.soma.pedidos !== null ? ticketMedio(o.soma.centavos, o.soma.pedidos) : null;
 }
 
@@ -86,7 +102,7 @@ export function GavetaDaOrigem({
   aoFechar,
 }: {
   filtro: FiltroDosPaineis;
-  numero: NumeroAberto;
+  numero: NumeroAberto<never>;
   esperado: NumeroEsperado;
   /** O `agora` do painel. */
   instante: string;
@@ -104,7 +120,20 @@ export function GavetaDaOrigem({
   const atualizacoes = useRef(0);
   const endereco = enderecoDaOrigem(
     { ...filtro, ...aberto.filtroExtra },
-    { alvo: aberto.alvo, serie, hora: aberto.hora, produtoId: aberto.produtoId, diaDaSemana: aberto.diaDaSemana, motivo: aberto.motivo, pessoaId: aberto.pessoaId, pagina, instante },
+    {
+      alvo: aberto.alvo,
+      serie,
+      hora: aberto.hora,
+      produtoId: aberto.produtoId,
+      diaDaSemana: aberto.diaDaSemana,
+      motivo: aberto.motivo,
+      pessoaId: aberto.pessoaId,
+      situacao: aberto.situacao,
+      estacaoId: aberto.estacaoId,
+      turnoId: aberto.turnoId,
+      pagina,
+      instante,
+    },
   );
   const [estado, setEstado] = useState<Estado>({ erro: "", o: null, chave: "" });
 
@@ -245,6 +274,31 @@ export function GavetaDaOrigem({
                         <th scope="col">Tipo</th>
                         <th scope="col">Motivo</th>
                       </tr>
+                    ) : o.forma === "rodadas" ? (
+                      <tr>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Enviada</th>
+                        <th scope="col">Prometido</th>
+                        <th scope="col">Pronta</th>
+                        <th scope="col">Atraso</th>
+                      </tr>
+                    ) : o.forma === "entregas" ? (
+                      <tr>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Prometido</th>
+                        <th scope="col">Entregue</th>
+                        <th scope="col">Atraso</th>
+                        <th scope="col">Na cozinha</th>
+                        <th scope="col">Na rua</th>
+                      </tr>
+                    ) : o.forma === "preparos" ? (
+                      <tr>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Produto</th>
+                        <th scope="col">Estação</th>
+                        <th scope="col">Pronto</th>
+                        <th scope="col">Tempo</th>
+                      </tr>
                     ) : (
                       <tr>
                         <th scope="col">Dia</th>
@@ -295,6 +349,43 @@ export function GavetaDaOrigem({
                             {l.motivo}
                             {l.pessoa ? ` (autorizou ${l.pessoa})` : ""}
                           </td>
+                        </tr>
+                      ) : l.tipo === "rodada" ? (
+                        <tr key={`r${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
+                          <th scope="row">
+                            <Link className="pn-origem__pedido" href={`/historico?pedido=${l.pedidoId}`}>
+                              Pedido {l.pedidoId}
+                            </Link>
+                          </th>
+                          <td data-rotulo="Enviada">{quando(l.enviadaEm)}</td>
+                          <td data-rotulo="Prometido">{quando(l.prometidoPara)}</td>
+                          <td data-rotulo="Pronta">{l.prontaEm ? quando(l.prontaEm) : "ainda na produção"}</td>
+                          <td data-rotulo="Atraso">{l.atrasoS === null ? "" : l.atrasoS > 0 ? textoDeSegundos(l.atrasoS) : "no prazo"}</td>
+                        </tr>
+                      ) : l.tipo === "entrega" ? (
+                        <tr key={`e${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
+                          <th scope="row">
+                            <Link className="pn-origem__pedido" href={`/historico?pedido=${l.pedidoId}`}>
+                              Pedido {l.pedidoId}
+                            </Link>
+                          </th>
+                          <td data-rotulo="Prometido">{quando(l.prometidoPara)}</td>
+                          <td data-rotulo="Entregue">{quando(l.entregueEm)}</td>
+                          <td data-rotulo="Atraso">{l.atrasoS > 0 ? textoDeSegundos(l.atrasoS) : "no prazo"}</td>
+                          <td data-rotulo="Na cozinha">{l.cozinhaS > 0 ? textoDeSegundos(l.cozinhaS) : "no prazo"}</td>
+                          <td data-rotulo="Na rua">{l.ruaS > 0 ? textoDeSegundos(l.ruaS) : "no tempo do bairro"}</td>
+                        </tr>
+                      ) : l.tipo === "preparo" ? (
+                        <tr key={`p${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
+                          <th scope="row">
+                            <Link className="pn-origem__pedido" href={`/historico?pedido=${l.pedidoId}`}>
+                              Pedido {l.pedidoId}
+                            </Link>
+                          </th>
+                          <td data-rotulo="Produto">{l.produto}</td>
+                          <td data-rotulo="Estação">{l.estacao}</td>
+                          <td data-rotulo="Pronto">{quando(l.prontoEm)}</td>
+                          <td data-rotulo="Tempo">{textoDeSegundos(l.segundos)}</td>
                         </tr>
                       ) : (
                         <tr key={l.dia} data-dia={l.dia}>

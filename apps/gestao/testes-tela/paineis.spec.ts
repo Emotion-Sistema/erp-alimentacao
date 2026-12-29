@@ -48,7 +48,7 @@ test("gerente: o item no menu, os números do dia e cada número abre a lista qu
   const tela = page.getByTestId("paineis");
   await expect(tela).toHaveAttribute("data-periodo", "hoje");
   // O gerente (não sócio) não tem Mês nem Personalizado.
-  await expect(page.locator(".pn-periodos").first().locator(".pn-periodo")).toHaveText(["Hoje", "Ontem", "7 dias"]);
+  await expect(page.getByRole("navigation", { name: "Período", exact: true }).locator(".pn-periodo")).toHaveText(["Hoje", "Ontem", "7 dias"]);
   const vendas = (await page.getByTestId("numero-vendas").textContent())!.trim();
   expect(vendas).toMatch(/^R\$ [\d.]+,\d{2}$/);
   await expect(page.getByTestId("numero-pedidos")).toHaveText(/^\d[\d.]*$/);
@@ -247,6 +247,40 @@ test("financeiro: no aplicativo Financeiro, o dinheiro sem os pedidos; o número
   const gaveta = page.getByTestId("origem");
   await expect(gaveta.getByTestId("origem-lista")).toContainText("Dia");
   await expect(gaveta.getByTestId("origem-lista").getByRole("link")).toHaveCount(0);
+});
+
+test("aba Tempos: cozinha, entrega e preparo; o número abre a lista", async ({ page }) => {
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  await page.getByRole("navigation", { name: "Painel" }).getByRole("link", { name: "Tempos" }).click();
+  await expect(page).toHaveURL(/painel=tempos/, { timeout: 30_000 });
+  const tela = page.getByTestId("paineis-tempos");
+  await expect(tela).toBeVisible();
+  await expect(page.getByTestId("bloco-cozinha")).toBeVisible();
+  await expect(page.getByTestId("bloco-entregas")).toBeVisible();
+  await expect(page.getByTestId("bloco-preparo")).toBeVisible();
+  const total = (await page.getByTestId("numero-cozinha-total").textContent())!.trim();
+  await page.locator('[data-numero="cozinha-total"] button').click();
+  const gaveta = page.getByTestId("origem");
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(`${total} rodada`);
+  await page.keyboard.press("Escape");
+  await expect(gaveta).toBeHidden();
+  // De volta à aba Vendas.
+  await page.getByRole("navigation", { name: "Painel" }).getByRole("link", { name: "Vendas" }).click();
+  await expect(page.getByTestId("paineis")).toBeVisible({ timeout: 30_000 });
+});
+
+test("aba Tempos: o supervisor sem entregas (são do delivery)", async ({ page }) => {
+  await entrar(page, "supervisor");
+  await page.goto(`${TELA}?painel=tempos`);
+  await expect(page.getByTestId("bloco-cozinha")).toBeVisible();
+  await expect(page.getByTestId("bloco-entregas")).toHaveCount(0);
+});
+
+test("aba Tempos: o financeiro não vê os tempos (são listas de pedidos)", async ({ page }) => {
+  await entrar(page, "financeiro");
+  await page.goto(`${TELA}?painel=tempos`);
+  await expect(page.getByTestId("paineis-tempos")).toContainText("seu cargo não vê os pedidos");
 });
 
 for (const cargo of ["caixa", "atendente"] as const)
