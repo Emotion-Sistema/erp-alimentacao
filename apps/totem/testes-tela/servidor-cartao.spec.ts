@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { pararORelogio } from "./ajudas";
 import { ServidorImitado } from "./servidor-imitado";
 
 /**
@@ -395,19 +396,14 @@ test("L4 (2ª revisão do PR 696): a porta do Pagar acha o cartão guardado sem 
   await s.irAoPagamento();
   await page.getByRole("button", { name: /^Cartão/ }).click();
   await expect(s.tela("Pague no cartão")).toBeVisible();
-  // O totem reinicia com o cartão guardado; a primeira pergunta da retomada fica sem resposta, e o relógio para (a nova tentativa não
-  // leva a tela para o cartão): a próxima pessoa monta o pedido.
+  // O relógio para ANTES (a consulta do cartão, de 2 em 2 s, não gasta a falha antes do reinício) e só anda quando o teste manda (a
+  // nova tentativa da retomada não leva a tela para o cartão). O totem reinicia com o cartão guardado; a primeira pergunta da
+  // retomada fica sem resposta; a próxima pessoa monta o pedido.
+  await pararORelogio(page);
   s.falhasDoCartao = 1;
   await s.reiniciar();
-  await expect.poll(() => s.falhasDoCartao).toBe(0);
-  for (let vez = 0; ; vez++) {
-    try {
-      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 200);
-      break;
-    } catch (e) {
-      if (vez >= 4 || !/to the past/.test(String(e))) throw e;
-    }
-  }
+  // A primeira pergunta sai num setTimeout(0) (pix.ts): o relógio anda 1 ms por vez até ela falhar, longe dos 5 s.
+  await expect.poll(async () => (await page.clock.runFor(1), s.falhasDoCartao)).toBe(0);
   await s.irAoPagamento();
   s.cobrancas[0]!.estado = "sem_confirmacao";
   await page.getByRole("button", { name: /^Pix/ }).click();
@@ -427,18 +423,12 @@ test.describe("B1 (3ª revisão do PR 696): o cartão GUARDADO no aparelho fica 
       await s.irAoPagamento();
       await page.getByRole("button", { name: /^Cartão/ }).click();
       await expect(s.tela("Pague no cartão")).toBeVisible();
-      // O totem reinicia; a 1ª pergunta da retomada fica sem resposta. O relógio para (só anda no `passar`).
+      // O relógio para ANTES (só anda quando o teste manda: a consulta do cartão não gasta a falha antes do reinício, e a nova
+      // tentativa só sai no `passar`). O totem reinicia; a 1ª pergunta da retomada fica sem resposta.
+      await pararORelogio(page);
       s.falhasDoCartao = 1;
       await s.reiniciar();
-      await expect.poll(() => s.falhasDoCartao).toBe(0);
-      for (let vez = 0; ; vez++) {
-        try {
-          await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 200);
-          break;
-        } catch (e) {
-          if (vez >= 4 || !/to the past/.test(String(e))) throw e;
-        }
-      }
+      await expect.poll(async () => (await page.clock.runFor(1), s.falhasDoCartao)).toBe(0);
       await s.irAoPagamento();
       // A maquininha encerra sem confirmar.
       s.cobrancas[0]!.estado = "sem_confirmacao";

@@ -127,9 +127,14 @@ test("a senha de antes chega com o próximo cliente montando o pedido: aparece p
   const s = new ServidorImitado(page);
   await s.abrir();
   await s.irAoPix();
+  // Como no teste "pago, reiniciou e a volta falhou": o relógio só anda no teste. Correndo sozinho, com a máquina lenta, a consulta
+  // do Pix (2 s) achava o pagamento antes do reinício e gastava a falha da volta, e a senha vinha na tela cheia, não por cima do
+  // pedido (falha de 29/12).
+  await pararORelogio(page);
   s.pagarNoBanco();
   s.falhasDaSituacao = 1;
   await s.reiniciar();
+  await expect.poll(async () => (await page.clock.runFor(1), s.falhasDaSituacao)).toBe(0);
   await s.irAoProduto();
   await page.getByRole("button", { name: /^Adicionar · / }).click();
   await s.passar(6_000);
@@ -348,21 +353,15 @@ test("a senha de antes chega com a conta do próximo cliente ligada: aparece por
   const s = new ServidorImitado(page);
   await s.abrir();
   await s.irAoPix();
+  // O relógio para ANTES do pagamento e só anda quando o teste manda (até a senha aparecer). Correndo sozinho, com a máquina lenta:
+  // a consulta do Pix (2 s) podia achar o pagamento antes do reinício e gastar a falha da volta; e a nova tentativa da volta (5 s)
+  // podia chegar antes de a Bia conectar. Nos dois casos a senha não vinha por cima (falhas de 29/12).
+  await pararORelogio(page);
   s.pagarNoBanco();
   s.falhasDaSituacao = 1;
   await s.reiniciar();
-  // O relógio da página para aqui e só anda no `passar` (até a senha aparecer): com a máquina lenta, o relógio que corre sozinho
-  // fazia a nova tentativa da retomada (5 s) chegar antes de a Bia conectar, e a senha não vinha por cima (falha de 29/12). O ponto
-  // da pausa fica um pouco à frente da hora da página (como em painel-servidor.spec.ts); se a máquina demorar e ele ficar no
-  // passado, tenta de novo.
-  for (let vez = 0; ; vez++) {
-    try {
-      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 200);
-      break;
-    } catch (e) {
-      if (vez >= 4 || !/to the past/.test(String(e))) throw e;
-    }
-  }
+  // A primeira pergunta da volta sai num setTimeout(0) (pix.ts): o relógio anda 1 ms por vez até ela falhar, longe dos 5 s.
+  await expect.poll(async () => (await page.clock.runFor(1), s.falhasDaSituacao)).toBe(0);
   await descanso(page).click();
   await page.getByRole("region", { name: "Tem o app?" }).getByRole("button", { name: "Tenho o app" }).click();
   s.conta = { primeiroNome: "Bia", pontos: 90, confirmada: false };
