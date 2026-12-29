@@ -293,6 +293,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "clube_mesa_trocar(text,text,integer,integer)",
       // Migração 0108: as ofertas (acima).
       "clube_ofertas_descadastrar(text)",
+      // Migração 0178 (pendência do PR 393): se a conta tem lote de pontos vencido (só lê o extrato e devolve sim ou não; não
+      // é SECURITY DEFINER), no lugar da cópia do SQL que o domínio tinha.
+      "clube_pontos_algum_vencido(integer)",
       // Parte 3 (migração 0094): os lotes de pontos da conta (só lê o extrato) e o vencimento (acima).
       "clube_pontos_lotes(integer)",
       "clube_pontos_vencer(integer)",
