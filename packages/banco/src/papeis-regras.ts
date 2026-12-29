@@ -471,7 +471,7 @@ export const TABELAS_DA_LOJA = {
     // dele, só do pedido que a loja manda à cozinha: pagar na entrega ou fatura inteira) e os avisos da mesa, do "Pagar", do
     // código de entrada e da reposição do estoque (gatilhos outbox_evento_a_loja_confere e aviso_a_loja_confere). O pedido de
     // nota do Pago nasce pelo gatilho da 0065, como o dono.
-    "auditoria", "aviso", "cliente_evento", "estoque_reposicao_evento", "outbox_evento",
+    "auditoria", "cliente_evento", "estoque_reposicao_evento",
     "pedido_rodada_evento",
     // Avisos no celular (migração 0087, decisão 0071): a loja liga o aparelho ao pedido e encerra (o cliente parou, saiu da
     // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o
@@ -495,6 +495,15 @@ export const TABELAS_DA_LOJA = {
    * Nascer, trocar de conta ou de resumo, nunca (a sessão nasce só pela função de entrar; um gatilho recusa o resto).
    */
   mudarColunas: { cliente_sessao: ["encerrada_em"] } as Record<string, string[]>,
+  /**
+   * Só inserir, POR COLUNA (revisão do PR 715, B1): a outbox e os avisos sem o `id` nem a hora. Com o INSERT na tabela inteira a
+   * loja escolhia o número (OVERRIDING SYSTEM VALUE) dos próximos eventos e avisos, e a sequência não andava: o envio verdadeiro
+   * caía na chave primária (23505). O id e a hora vêm sempre do banco; o RETURNING id lê pela coluna de leitura (`colunas`).
+   */
+  inserirColunas: {
+    aviso: ["unidade_id", "para_cargos", "tipo", "texto", "prioridade", "natureza", "para_usuario_id", "expira_em", "dados"],
+    outbox_evento: ["tipo", "agregado", "agregado_id", "dados"],
+  } as Record<string, string[]>,
   /**
    * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca a senha, o segundo fator nem os bloqueios; do aviso
    * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min); e
@@ -714,6 +723,7 @@ export function permissoesDaLoja(): string {
   if (t.apagar.length) partes.push(`GRANT DELETE ON ${lista(t.apagar)} TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.colunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.mudarColunas)) partes.push(`GRANT UPDATE (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
+  for (const [tabela, cols] of Object.entries(t.inserirColunas)) partes.push(`GRANT INSERT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const f of FUNCOES_DA_LOJA) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_loja;`);
   return partes.join("\n");
 }

@@ -44,3 +44,12 @@ Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `
 
 ## Skills usadas / skill que valeria criar
 `migracao-segura`, `checklist-pr`, `teste-idempotencia-estoque` (as regras de outbox).
+
+## Revisão do PR 715 (reprovado e corrigido no mesmo branch)
+- B1: a loja escolhia o id da outbox e dos avisos (OVERRIDING SYSTEM VALUE). Agora insere só por coluna, sem id e sem hora.
+- B2/L1: o gatilho dos avisos confere cada tipo (cargos, prioridade, natureza, validade, hora, dados e texto); a subida dos
+  urgentes não cai com um número ruim.
+- L2: a volta do evento desistido tem as tentativas normais e alerta de novo na 5ª. L3/L4: testes e o canal e o autor da loja.
+- Testes num PostgreSQL só meu (porta 5731, com senha). Sabotagens em outro worktree (`wt-seg-s2-sab`), para não mexer nos
+  arquivos que a rodada grande estava lendo.
+- Lição: "pode inserir" na tabela inteira inclui escolher a chave da identidade; GRANT por coluna sem o id.

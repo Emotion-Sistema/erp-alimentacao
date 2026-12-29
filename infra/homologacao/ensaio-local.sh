@@ -174,6 +174,9 @@ saida_outbox="$(como_loja "INSERT INTO outbox_evento (tipo, agregado, agregado_i
 grep -q "não grava este evento na fila interna" <<<"$saida_outbox" || falha "a loja gravou um evento do caixa na fila interna sem o gatilho da 0183"
 saida_aviso="$(como_loja "INSERT INTO aviso (unidade_id, para_cargos, tipo, texto) VALUES (1, '{motoboy}', 'entrega.saida_nova', 'Ensaio')" 2>&1 || true)"
 grep -q "não grava este aviso" <<<"$saida_aviso" || falha "a loja gravou um aviso da entrega sem o gatilho da 0183"
+# Revisão do PR 715 (B1): a loja não escolhe o número nem a hora na outbox e nos avisos (só as colunas do código).
+[ "$(sql "SELECT has_table_privilege('erp_loja', 'aviso', 'INSERT') OR has_table_privilege('erp_loja', 'outbox_evento', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'criado_em', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'criado_em', 'INSERT')")" = f ] || falha "a loja escolhe o id ou a hora da outbox ou dos avisos"
+[ "$(sql "SELECT has_column_privilege('erp_loja', 'aviso', 'tipo', 'INSERT') AND has_column_privilege('erp_loja', 'outbox_evento', 'tipo', 'INSERT')")" = t ] || falha "a loja não grava a outbox ou os avisos pelas colunas"
 # Revisão da 0061: os vínculos só se apagam pela função da exclusão a pedido (nem com o parâmetro da exclusão ligado).
 for t in cliente_funcionario cliente_funcionario_fim cliente_convenio_pedido cliente_convenio_decisao cliente_convenio_fim; do
   como_loja "SET erp.exclusao_lgpd = 'sim'; DELETE FROM $t WHERE false" 2>/dev/null && falha "a loja conseguiu apagar em $t"

@@ -619,3 +619,35 @@ ida, volta exata e ida. `ensaio-local.sh`: a loja não grava o evento do caixa n
 outros tipos: 4 vermelhos; sem a regra do pedido que a loja manda à cozinha; o aviso da saída na lista; o gatilho da nota sem
 SECURITY DEFINER: a fatura inteira falha no "Pagar"; o financeiro sem a espera da conferência) deixaram os testes vermelhos;
 desfeitas.
+
+### Revisão do PR 715 (29/12/2026): o número, os dados dos avisos e a volta do financeiro
+
+- **B1 (o número escolhido).** Com o INSERT na tabela inteira, a loja escolhia o `id` (`OVERRIDING SYSTEM VALUE`) dos próximos
+  avisos e eventos sem a sequência andar: o envio verdadeiro caía na chave primária (`23505 aviso_pkey`). Agora a loja insere em
+  `outbox_evento` e `aviso` só pelas colunas do código, sem o `id` e sem a hora (`TABELAS_DA_LOJA.inserirColunas` em
+  `papeis-regras.ts`; a 0183 troca o GRANT quando o papel existe). O `RETURNING id` continua. Nenhum código da loja insere com o
+  número. Escolher o número nas outras tabelas em que a loja insere fica para a S3.
+- **B2 (dados ruins num tipo permitido).** O gatilho dos avisos confere, POR TIPO, o que o código grava: os cargos de destino, a
+  prioridade, a natureza, a validade (a do turno, `fim_do_aviso`, ou os 7 dias do alerta), a hora (a da transação), sem pessoa de
+  destino, as chaves e os tipos dos dados (com os números de fatos que existem) e o texto (o mesmo que o código monta; o nome da
+  mesa, pelo formato). Os da reposição pedem o movimento da baixa do PRÓPRIO pedido online, com o item do aviso; os da mesa, o
+  evento do celular na mesma transação; o do fusível, um a cada 10 minutos; o do Clube da mesa, um por dia. E a subida dos urgentes
+  (`estoque-avisos-subir.ts`) converte o número do item com proteção: um aviso antigo com o número ruim fica sem estado e não sobe,
+  sem derrubar a rotina.
+- **L1.** `mesa.chamado` só aos atendentes e supervisores, urgente, do turno, com o texto do código (o motivo e o cliente dos
+  dados; com o celular, a sessão daquele pedido e daquela mesa).
+- **L2.** O evento desistido antes da conferência volta com as tentativas normais (contadas desde a conferência, com a mesma
+  espera) e, na 5ª, alerta de novo (`anotarFalhaDoEvento` com `desde`). Um erro passageiro não perde o fechamento.
+- **L3.** Testes para cada condição do evento do envio (o movimento do pedido, as chaves e os valores do ticket, o ponto de venda).
+- **L4.** O pedido do evento tem de ser do canal delivery e aberto pelo autor técnico da loja (como a 0182): um `loja_pedido` colado
+  num pedido da equipe não conta.
+
+**Testes.** `loja-outbox-aviso.teste.ts`: o número e a hora recusados pela permissão (e o `RETURNING id` sem eles); o fusível e o
+preço divergente certos passam e 8 variações de cada são recusadas; o chamado inventado da mesa (L1) e variações; o aviso do
+estoque com `{"itemId":"abc"}` e validade de 10 anos recusado, e o mesmo aviso gravado antes não derruba a subida; as listas do
+gatilho iguais às do código (cargos por área, PARA_A_GERENCIA, o Clube, os nomes das áreas e dos motivos); L3 e L4 com um pedido
+online montado direto; L2 num banco só do teste (um erro passageiro e depois o lançamento; 5 erros e o alerta de novo).
+`migracao-0183.teste.ts`: as permissões da loja nas duas tabelas, ida, volta exata e ida. `ensaio-local.sh`: a loja sem o id e
+sem a hora. Sabotagens, uma por regra, todas vermelhas e desfeitas: sem a conferência do movimento; sem as chaves do ticket; sem o
+ponto de venda; sem o canal e o autor; a outbox e os avisos de volta na inserção da tabela inteira; sem as regras do chamado da
+mesa; a conversão sem proteção na subida; a volta sem contar desde a conferência.

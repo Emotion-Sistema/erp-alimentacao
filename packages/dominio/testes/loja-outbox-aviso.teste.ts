@@ -40,9 +40,18 @@ import {
   SENHA_DE_TESTE,
   situacaoDoCaixa,
   tratarPedidosDeNota,
+  AREAS_ESTOQUE,
+  CARGOS,
+  NOME_DA_AREA,
+  PARA_A_GERENCIA,
+  pode,
+  quemCuidaDaArea,
+  subirAvisosNaoVistos,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, comNotaFiscal, prepararDados, recontarEnvelopesDoCaixa, telefoneDeTeste, TODA_A_FILA } from "./apoio";
+import { TABELAS_DA_LOJA } from "../../banco/src/papeis-regras";
+import { MOTIVOS_DO_CHAMADO, NOME_DO_CHAMADO } from "../src/pedidos-comum";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, comBancoSoDoTeste, comNotaFiscal, prepararDados, recontarEnvelopesDoCaixa, telefoneDeTeste, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -58,6 +67,9 @@ const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos
 const recusado = /A loja pública|permission denied|permissão negada/;
 const SO_O_ENVIO = /A loja pública só grava/;
 const NAO_GRAVA = /A loja pública não grava este evento/;
+const negado = /permission denied|permissão negada/;
+const TEXTO_DO_FUSIVEL =
+  "Muitos códigos de entrada pedidos na loja online: a entrada por código parou por até 10 minutos. Pode ser um ataque à loja. Quem já entrou e o pedido sem conta seguem normais.";
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -286,22 +298,247 @@ describe("B5: o ticket repetido com outro agregado", () => {
   });
 });
 
-describe("B6: os avisos que a loja grava", () => {
-  const aviso = (banco: Banco, tipo: string) =>
+describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tipo como o código grava", () => {
+  type Aviso = { unidade?: number; cargos: string[]; tipo: string; texto: string; prioridade: string; natureza: "operacional" | "alerta"; dados: unknown; expira?: string };
+  /** Grava como o banco dado e desfaz (nada fica): "desfeito pelo teste" = aceito. */
+  const gravar = (banco: Banco, a: Aviso) =>
     banco.transaction().execute(async (trx) => {
-      await sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, dados, expira_em) VALUES (1, '{motoboy}', ${tipo}, 'Saída nova fictícia', '{}', now() + interval '1 hour')`.execute(trx);
-      // Nada fica gravado: o aviso aceito volta aqui.
+      const expira = a.expira ?? (a.natureza === "alerta" ? sql`now() + make_interval(days => 7)` : sql`fim_do_aviso(${a.unidade ?? 1}, now())`);
+      await sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em)
+        VALUES (${a.unidade ?? 1}, ${sql.val(a.cargos)}::text[], ${a.tipo}, ${a.texto}, ${a.prioridade}, ${a.natureza}, ${JSON.stringify(a.dados)}::jsonb,
+          ${typeof expira === "string" ? sql`${expira}::timestamptz` : expira})`.execute(trx);
       throw new Error("desfeito pelo teste");
     });
-  it("o aviso da saída do motoboy (e qualquer tipo fora da lista) é recusado; os da mesa, do Pagar, do código e da reposição passam", async () => {
-    for (const tipo of ["entrega.saida_nova", "caixa.pix", "fiscal.falhou", "producao.entrega_falhou", "operacao.normal"])
-      await expect(aviso(loja, tipo), tipo).rejects.toThrow(/A loja pública não grava este aviso/);
-    for (const tipo of ["mesa.chamado", "mesa.cliente_encerrou", "clube_mesa_funcionario", "loja_online.preco_divergente", "loja_online.codigo_fusivel",
-      "estoque.repor", "estoque.emergencia", "estoque.esgotado", "estoque.usando_guardado", "estoque.abastecer"])
-      await expect(aviso(loja, tipo), tipo).rejects.toThrow("desfeito pelo teste");
-    // A gestão e o worker gravam qualquer aviso, como antes.
-    await expect(aviso(worker, "entrega.saida_nova")).rejects.toThrow("desfeito pelo teste");
+  const NAO = /A loja pública não grava este aviso/;
+  const ACEITO = "desfeito pelo teste";
+  const unidadeDaLoja = async () => (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+  const fusivel = async (): Promise<Aviso> => ({
+    unidade: await unidadeDaLoja(),
+    cargos: ["dono", "administrador", "gerente_geral", "gerente"],
+    tipo: "loja_online.codigo_fusivel",
+    texto: TEXTO_DO_FUSIVEL,
+    prioridade: "urgente",
+    natureza: "alerta",
+    dados: {},
   });
+  const preco = async (): Promise<Aviso> => ({
+    unidade: await unidadeDaLoja(),
+    cargos: [...PARA_A_GERENCIA],
+    tipo: "loja_online.preco_divergente",
+    texto: `A loja online recusou um pedido porque o preço calculado pelo sistema não conferiu com o banco (produtos ${prato}). Nada foi cobrado. Avise o suporte do sistema.`,
+    prioridade: "urgente",
+    natureza: "alerta",
+    dados: { itens: [{ produtoId: prato, unitarioCentavos: 2500 }, { produtoId: prato, unitarioCentavos: 2400 }] },
+  });
+
+  it("o aviso da saída do motoboy e os tipos fora da lista são recusados; a gestão e o worker gravam qualquer um", async () => {
+    for (const tipo of ["entrega.saida_nova", "caixa.pix", "fiscal.falhou", "producao.entrega_falhou", "operacao.normal", "estoque.subiu"])
+      await expect(gravar(loja, { cargos: ["motoboy"], tipo, texto: "Saída nova fictícia", prioridade: "urgente", natureza: "operacional", dados: {} }), tipo).rejects.toThrow(NAO);
+    await expect(gravar(worker, { cargos: ["motoboy"], tipo: "entrega.saida_nova", texto: "Saída nova fictícia", prioridade: "urgente", natureza: "operacional", dados: {} })).rejects.toThrow(ACEITO);
+  });
+
+  it("o fusível do código e o preço divergente: o aviso do código passa; cargo, prioridade, natureza, validade, texto, dados ou loja diferentes não", async () => {
+    for (const certo of [await fusivel(), await preco()]) {
+      await expect(gravar(loja, certo), certo.tipo).rejects.toThrow(ACEITO);
+      const errados: Aviso[] = [
+        { ...certo, cargos: [...certo.cargos, "motoboy"] },
+        { ...certo, cargos: certo.cargos.slice(1) },
+        { ...certo, prioridade: "normal" },
+        { ...certo, natureza: "operacional", expira: undefined },
+        { ...certo, expira: "2036-12-31T00:00:00Z" },
+        { ...certo, texto: `${certo.texto} Ligue para o número fictício.` },
+        { ...certo, dados: { ...(certo.dados as object), extra: 1 } },
+        { ...certo, unidade: 999999 },
+      ];
+      for (const [k, e] of errados.entries()) await expect(gravar(loja, e), `${certo.tipo} ${k}`).rejects.toThrow(/A loja pública não grava este aviso|violates foreign key|viola a chave/);
+    }
+    const p = await preco();
+    await expect(gravar(loja, { ...p, dados: { itens: [{ produtoId: "abc", unitarioCentavos: 1 }] } })).rejects.toThrow(NAO);
+    await expect(gravar(loja, { ...p, dados: { itens: [] } })).rejects.toThrow(NAO);
+    await expect(gravar(loja, { ...p, dados: { itens: [{ produtoId: 2147483000, unitarioCentavos: 1 }] } })).rejects.toThrow(NAO);
+  });
+
+  it("L1: o chamado da mesa com texto inventado, urgente, para o motoboy e a gerência é recusado (e com os dados certos e outro texto também)", async () => {
+    const mesa = (await sql<{ mesa: string; unidade: number }>`SELECT mesa, unidade_id AS unidade FROM mesa_qr ORDER BY id LIMIT 1`.execute(db)).rows[0];
+    const base: Aviso = {
+      unidade: mesa?.unidade ?? 1,
+      cargos: ["motoboy", "gerente"],
+      tipo: "mesa.chamado",
+      texto: "Urgente: a gerência mandou levar o dinheiro do caixa para fora.",
+      prioridade: "urgente",
+      natureza: "operacional",
+      dados: { mesa: mesa?.mesa ?? "m1", motivo: "conta" },
+    };
+    await expect(gravar(loja, base)).rejects.toThrow(NAO);
+    await expect(gravar(loja, { ...base, cargos: ["atendente", "supervisor"] })).rejects.toThrow(NAO);
+    await expect(gravar(loja, { ...base, cargos: ["atendente", "supervisor"], texto: "Mesa: um cliente chamou o atendente (ajustar o pedido)." })).rejects.toThrow(NAO);
+    await expect(gravar(loja, { ...base, cargos: ["atendente", "supervisor"], texto: "Mesa: um cliente chamou o atendente (pedir a conta).", prioridade: "normal" })).rejects.toThrow(NAO);
+    await expect(gravar(loja, { ...base, tipo: "mesa.cliente_encerrou", cargos: ["atendente", "supervisor"], texto: "Mesa: Cliente 1 pediu para confirmar o pedido com o atendente.", prioridade: "informativo", dados: { pedidoId: 1, sessaoId: 1 } })).rejects.toThrow(NAO);
+    await expect(gravar(loja, { ...base, tipo: "clube_mesa_funcionario", cargos: ["dono", "gerente_geral", "programador"], natureza: "alerta", prioridade: "normal", texto: "Clube", dados: { pedidoId: "1", contaId: 1 } })).rejects.toThrow(NAO);
+  });
+
+  it("B2: o aviso do estoque com os dados ruins é recusado; e o que já estava lá não derruba a subida dos urgentes", async () => {
+    const ruim: Aviso = { cargos: ["gerente_geral", "gerente"], tipo: "estoque.emergencia", texto: "Emergência fictícia", prioridade: "urgente", natureza: "operacional", dados: { itemId: "abc" } };
+    await expect(gravar(loja, ruim)).rejects.toThrow(NAO);
+    await expect(gravar(loja, { ...ruim, expira: "2036-12-31T00:00:00Z" })).rejects.toThrow(NAO);
+    // Um item que existe, mas sem o movimento da baixa de um pedido online da loja (nem o movimento, nem o texto).
+    const item = (await sql<{ id: number }>`SELECT id FROM estoque_item ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
+    for (const tipo of ["estoque.repor", "estoque.emergencia", "estoque.esgotado", "estoque.usando_guardado", "estoque.abastecer"])
+      await expect(gravar(loja, { ...ruim, tipo, dados: { itemId: item, area: "cozinha", estado: "esgotado", movimentoId: null, acao: "ver_produtos_afetados" } }), tipo).rejects.toThrow(NAO);
+    // O que ficou de antes (gravado aqui pelo dono, como a loja gravava): a rotina continua e não sobe esse aviso.
+    const velho = (
+      await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em)
+        VALUES (1, '{gerente_geral,gerente}', 'estoque.emergencia', 'Emergência fictícia de antes', 'urgente', 'operacional', '{"itemId":"abc","area":"cozinha"}', now() + interval '10 years')
+        RETURNING id::text AS id`.execute(db)
+    ).rows[0]!.id;
+    await expect(subirAvisosNaoVistos(db, { agora: new Date(Date.now() + 60 * 60_000) })).resolves.toMatchObject({ subiram: expect.any(Number) });
+    expect((await sql`SELECT 1 FROM aviso_subida WHERE aviso_id = ${velho}::bigint`.execute(db)).rows).toEqual([]);
+  });
+
+  it("as listas do gatilho são as do código: os cargos de cada tipo, os nomes das áreas e os motivos do chamado", async () => {
+    expect(AREAS_ESTOQUE.map((a) => quemCuidaDaArea(a).join(","))).toEqual(AREAS_ESTOQUE.map((a) => (a === "cozinha" ? "cozinheira" : "supervisor")));
+    expect(CARGOS.filter((c) => pode(c, "clube.ver_membros")).sort()).toEqual(["dono", "gerente_geral", "programador"]);
+    expect([...PARA_A_GERENCIA].sort()).toEqual(["administrador", "dono", "gerente", "gerente_geral"]);
+    const fonte = (await sql<{ s: string }>`SELECT prosrc AS s FROM pg_proc WHERE proname = 'aviso_confere_loja'`.execute(db)).rows[0]!.s;
+    for (const a of AREAS_ESTOQUE) expect(fonte, a).toContain(`WHEN '${a}' THEN '${NOME_DA_AREA[a]}'`);
+    for (const m of MOTIVOS_DO_CHAMADO) expect(fonte, m).toContain(`'${NOME_DO_CHAMADO[m].toLocaleLowerCase("pt-BR")}'`);
+    expect(fonte).toContain(TEXTO_DO_FUSIVEL);
+  });
+});
+
+describe("B1 da revisão do PR 715: a loja não escolhe o número nem a hora", () => {
+  it("na outbox e nos avisos: com o id (OVERRIDING SYSTEM VALUE) ou a hora, sem permissão; sem eles, o RETURNING id funciona", async () => {
+    const proximo = async (t: string) => (await sql<{ v: string }>`SELECT (coalesce(max(id), 0) + 1)::text AS v FROM ${sql.table(t)}`.execute(db)).rows[0]!.v;
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+    await expect(sql`INSERT INTO aviso (id, unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em) OVERRIDING SYSTEM VALUE
+      VALUES (${await proximo("aviso")}::bigint, ${unidade}, '{gerente}', 'loja_online.codigo_fusivel', ${TEXTO_DO_FUSIVEL}, 'urgente', 'alerta', '{}', now() + interval '7 days')`.execute(loja)).rejects.toThrow(negado);
+    await expect(sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, criado_em) VALUES (${unidade}, '{gerente}', 'loja_online.codigo_fusivel', ${TEXTO_DO_FUSIVEL}, now() - interval '1 day')`.execute(loja)).rejects.toThrow(negado);
+    await expect(sql`INSERT INTO outbox_evento (id, tipo, agregado, agregado_id) OVERRIDING SYSTEM VALUE VALUES (${await proximo("outbox_evento")}::bigint, 'pedido.rodada_enviada', 'pedido_rodada', '1')`.execute(loja)).rejects.toThrow(negado);
+    await expect(sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, criado_em) VALUES ('pedido.rodada_enviada', 'pedido_rodada', '1', now())`.execute(loja)).rejects.toThrow(negado);
+    // Sem o id: o aviso do fusível passa (desfeito) e devolve o número que o banco deu.
+    await expect(
+      loja.transaction().execute(async (trx) => {
+        const r = await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em)
+          VALUES (${unidade}, '{dono,administrador,gerente_geral,gerente}', 'loja_online.codigo_fusivel', ${TEXTO_DO_FUSIVEL}, 'urgente', 'alerta', '{}', now() + make_interval(days => 7))
+          RETURNING id`.execute(trx);
+        expect(Number(r.rows[0]!.id)).toBeGreaterThan(0);
+        throw new Error("desfeito pelo teste");
+      }),
+    ).rejects.toThrow("desfeito pelo teste");
+    expect(TABELAS_DA_LOJA.soInserir).not.toContain("aviso");
+    expect(TABELAS_DA_LOJA.soInserir).not.toContain("outbox_evento");
+    expect(Object.values(TABELAS_DA_LOJA.inserirColunas).flat()).not.toContain("id");
+    expect(Object.values(TABELAS_DA_LOJA.inserirColunas).flat()).not.toContain("criado_em");
+  });
+});
+
+describe("L3 e L4 da revisão do PR 715: cada condição do evento do envio", () => {
+  /** Um pedido online pagar na entrega montado direto (sem os gatilhos), com a rodada ainda aberta, um ticket e a baixa. */
+  async function montado(mudar: { pontoDeVenda?: "online" | "totem"; canal?: "delivery" | "loja"; autorDaLoja?: boolean } = {}) {
+    return db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      const autor = mudar.autorDaLoja === false ? atendente.usuarioId : (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(trx)).rows[0]!.id;
+      const pedidoId = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (1, 'retirada', ${mudar.canal ?? "delivery"}, ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+      const totem = mudar.pontoDeVenda === "totem";
+      const lojaPedidoId = (
+        await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
+          VALUES (${pedidoId}, ${`montado${randomUUID().replace(/-/g, "")}`}, 'retirada', 2500, 0, 0, 2500, ${totem ? "totem" : "online"}, ${totem ? 1 : null}) RETURNING id`.execute(trx)
+      ).rows[0]!.id;
+      await sql`INSERT INTO loja_pedido_na_entrega (loja_pedido_id, forma, valor_centavos, config_id) VALUES (${lojaPedidoId}, 'dinheiro', 2500, 1)`.execute(trx);
+      const rodadaId = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pedidoId}, 1, ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+      const t = (await sql<{ id: number; tipo: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodadaId}, 1) RETURNING id, tipo_producao_id AS tipo`.execute(trx)).rows[0]!;
+      const mov = (await sql<{ id: string }>`INSERT INTO estoque_movimento (tipo, autor_id, origem_tipo, origem_id) VALUES ('consumo', ${autor}, 'pedido', ${String(pedidoId)}) RETURNING id::text AS id`.execute(trx)).rows[0]!.id;
+      const outro = (await sql<{ id: string }>`INSERT INTO estoque_movimento (tipo, autor_id, origem_tipo, origem_id) VALUES ('consumo', ${autor}, 'pedido', '1') RETURNING id::text AS id`.execute(trx)).rows[0]!.id;
+      return { pedidoId, rodadaId, ticketId: t.id, tipoProducaoId: t.tipo, mov, outro };
+    });
+  }
+  /** Grava pela loja e desfaz: "desfeito pelo teste" = aceito. */
+  const tentar = (tipo: string, agregado: string, agregadoId: number, dados: Record<string, unknown>) =>
+    loja.transaction().execute(async (trx) => {
+      await evento(trx, tipo, agregado, agregadoId, dados);
+      throw new Error("desfeito pelo teste");
+    });
+  const ticket = (m: Awaited<ReturnType<typeof montado>>) => ({ ticketId: m.ticketId, rodadaId: m.rodadaId, pedidoId: m.pedidoId, tipoProducaoId: m.tipoProducaoId });
+
+  it("o pedido online certo passa (o ticket e a rodada, com ou sem o movimento da baixa dele)", async () => {
+    const m = await montado();
+    await expect(tentar("producao.ticket_criado", "producao_ticket", m.ticketId, ticket(m))).rejects.toThrow("desfeito pelo teste");
+    await expect(tentar("pedido.rodada_enviada", "pedido_rodada", m.rodadaId, { rodadaId: m.rodadaId, pedidoId: m.pedidoId, movimentoId: m.mov })).rejects.toThrow("desfeito pelo teste");
+    await expect(tentar("pedido.rodada_enviada", "pedido_rodada", m.rodadaId, { rodadaId: m.rodadaId, pedidoId: m.pedidoId, movimentoId: null })).rejects.toThrow("desfeito pelo teste");
+  });
+
+  it("L3: o movimento de outro pedido, as chaves e os valores do ticket trocados, e o pedido do totem são recusados", async () => {
+    const m = await montado();
+    await expect(tentar("pedido.rodada_enviada", "pedido_rodada", m.rodadaId, { rodadaId: m.rodadaId, pedidoId: m.pedidoId, movimentoId: m.outro })).rejects.toThrow(SO_O_ENVIO);
+    await expect(tentar("pedido.rodada_enviada", "pedido_rodada", m.rodadaId, { rodadaId: m.rodadaId, pedidoId: m.pedidoId, movimentoId: "999999999999" })).rejects.toThrow(SO_O_ENVIO);
+    await expect(tentar("producao.ticket_criado", "producao_ticket", m.ticketId, { ...ticket(m), extra: 1 })).rejects.toThrow(SO_O_ENVIO);
+    await expect(tentar("producao.ticket_criado", "producao_ticket", m.ticketId, { ...ticket(m), tipoProducaoId: m.tipoProducaoId + 1 })).rejects.toThrow(SO_O_ENVIO);
+    await expect(tentar("producao.ticket_criado", "producao_ticket", m.ticketId, { ...ticket(m), pedidoId: m.pedidoId + 1 })).rejects.toThrow(SO_O_ENVIO);
+    const semTicket: Record<string, unknown> = { ...ticket(m) };
+    delete semTicket.ticketId;
+    await expect(tentar("producao.ticket_criado", "producao_ticket", m.ticketId, semTicket)).rejects.toThrow(SO_O_ENVIO);
+    const t = await montado({ pontoDeVenda: "totem" });
+    await expect(tentar("producao.ticket_criado", "producao_ticket", t.ticketId, ticket(t))).rejects.toThrow(SO_O_ENVIO);
+    await expect(tentar("pedido.rodada_enviada", "pedido_rodada", t.rodadaId, { rodadaId: t.rodadaId, pedidoId: t.pedidoId, movimentoId: null })).rejects.toThrow(SO_O_ENVIO);
+  });
+
+  it("L4: o loja_pedido colado num pedido da equipe (canal da loja, ou aberto por outra pessoa) é recusado", async () => {
+    for (const mudar of [{ canal: "loja" as const }, { autorDaLoja: false }]) {
+      const m = await montado(mudar);
+      await expect(tentar("producao.ticket_criado", "producao_ticket", m.ticketId, ticket(m)), JSON.stringify(mudar)).rejects.toThrow(SO_O_ENVIO);
+      await expect(tentar("pedido.rodada_enviada", "pedido_rodada", m.rodadaId, { rodadaId: m.rodadaId, pedidoId: m.pedidoId, movimentoId: null }), JSON.stringify(mudar)).rejects.toThrow(SO_O_ENVIO);
+    }
+  });
+});
+
+describe("L2 da revisão do PR 715: a volta do evento desistido tem as tentativas normais", () => {
+  it("um erro passageiro depois da volta não perde o fechamento; 5 erros depois da volta alertam de novo", { timeout: 60_000 }, () =>
+    comBancoSoDoTeste(db, "voltafin", async (banco) => {
+      const montar = async (sessao: number) => {
+        const ev = await banco.transaction().execute(async (trx) => {
+          await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+          // Um terminal e um operador só deste caixa (sem os gatilhos, a chave estrangeira não confere).
+          await sql`INSERT INTO caixa_sessao (id, unidade_id, terminal_id, operador_id, fundo_centavos, fundo_detalhe, checklist, chave) OVERRIDING SYSTEM VALUE
+            VALUES (${sessao}, 1, ${sessao}, ${sessao}, 0, '{}', '[]', ${`chave-da-volta-${sessao}`})`.execute(trx);
+          const id = (await sql<{ id: string }>`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('caixa.fechamento_conferido', 'caixa_sessao', ${String(sessao)}, '{}')
+            RETURNING id::text AS id`.execute(trx)).rows[0]!.id;
+          // Como era antes desta regra: 5 erros e a desistência com o caixa ainda aberto (3 horas atrás); a conferência, depois.
+          await sql`INSERT INTO outbox_falha (consumidor, evento_id, em, erro) SELECT 'financeiro', ${id}::bigint, now() - interval '3 hours', 'antigo' FROM generate_series(1, 5)`.execute(trx);
+          await sql`INSERT INTO outbox_tratado (consumidor, evento_id, em, resultado) VALUES ('financeiro', ${id}::bigint, now() - interval '3 hours', 'falhou')`.execute(trx);
+          await sql`INSERT INTO caixa_conferencia (sessao_id, automatica, em) VALUES (${sessao}, true, now() - interval '2 hours')`.execute(trx);
+          return id;
+        });
+        return ev;
+      };
+      const passarEspera = () =>
+        banco.transaction().execute(async (trx) => {
+          await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+          await sql`UPDATE outbox_falha SET em = em - interval '1 minute' WHERE erro <> 'antigo'`.execute(trx);
+        });
+      await sql.raw(`CREATE TABLE zz_libera (x int);
+        CREATE FUNCTION zz_falha_fin() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM zz_libera WHERE x = NEW.origem_id::int) THEN RAISE EXCEPTION 'erro passageiro do teste'; END IF; RETURN NEW; END $$;
+        CREATE TRIGGER aa_zz_falha_fin BEFORE INSERT ON fin_lancamento FOR EACH ROW EXECUTE FUNCTION zz_falha_fin();`).execute(banco);
+      const lancou = async (sessao: number) => (await sql`SELECT 1 FROM fin_lancamento WHERE origem_tipo = 'caixa_fechamento' AND origem_id = ${String(sessao)}`.execute(banco)).rows.length;
+      const alertas = async (id: string) => (await sql`SELECT 1 FROM aviso WHERE tipo = 'financeiro.lancamento_falhou' AND dados->>'eventoId' = ${id}`.execute(banco)).rows.length;
+      // 1. Um erro passageiro na volta: o evento continua na fila e entra na tentativa seguinte.
+      const a = await montar(900101);
+      expect(await lancarFechamentosConferidos(banco)).toMatchObject({ falhas: 1, desistidos: 0 });
+      await sql`INSERT INTO zz_libera VALUES (900101)`.execute(banco);
+      await passarEspera();
+      await lancarFechamentosConferidos(banco);
+      expect(await lancou(900101)).toBe(1);
+      expect(await alertas(a)).toBe(0);
+      // 2. Cinco erros depois da volta: desiste de novo e alerta (uma vez), e sai da fila.
+      const b = await montar(900102);
+      for (let i = 1; i <= 5; i++) {
+        expect(await lancarFechamentosConferidos(banco), `tentativa ${i}`).toMatchObject({ falhas: 1, desistidos: i === 5 ? 1 : 0 });
+        await passarEspera();
+      }
+      expect(await alertas(b)).toBe(1);
+      expect(await lancarFechamentosConferidos(banco)).toMatchObject({ falhas: 0 });
+      expect(await lancou(900102)).toBe(0);
+    }));
 });
 
 describe("as funções novas", () => {

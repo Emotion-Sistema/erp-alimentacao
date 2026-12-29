@@ -13,6 +13,12 @@ const { URL, q, idaSoDela: ida } = bancoDaMigracao("0183");
 
 const FUNCOES = ["aviso_confere_loja", "fiscal_pedir_nota_no_pago", "outbox_evento_confere_loja"];
 const retrato = async () => ({
+  // A loja na outbox e nos avisos (revisão do PR 715, B1): a tabela inteira antes; depois, só as colunas sem o id e sem a hora.
+  loja: await q<{ tabela: string; inteira: boolean; id: boolean; hora: boolean; tipo: boolean }>(
+    `SELECT t AS tabela, has_table_privilege('erp_loja', t, 'INSERT') AS inteira, has_column_privilege('erp_loja', t, 'id', 'INSERT') AS id,
+       has_column_privilege('erp_loja', t, 'criado_em', 'INSERT') AS hora, has_column_privilege('erp_loja', t, 'tipo', 'INSERT') AS tipo
+     FROM unnest(ARRAY['aviso', 'outbox_evento']) t ORDER BY 1`,
+  ),
   gatilhos: await q<{ tabela: string; nome: string; adiado: boolean }>(
     `SELECT c.relname AS tabela, t.tgname AS nome, t.tginitdeferred AS adiado FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
      WHERE NOT t.tgisinternal AND c.relname IN ('outbox_evento', 'aviso', 'pedido_conta_evento') ORDER BY 1, 2`,
@@ -26,7 +32,11 @@ const retrato = async () => ({
 
 describe("migração 0183: a fila interna e os avisos da loja pública", () => {
   it("ida: os 2 gatilhos e o gatilho da nota como o dono; a volta é exata; ida de novo", { timeout: 120_000 }, async () => {
+    // Como a implantação deixava (TABELAS_DA_LOJA.soInserir até a 0182): a loja insere nas duas tabelas inteiras.
+    await q(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF; END $$`);
+    await q("GRANT INSERT ON aviso, outbox_evento TO erp_loja");
     const antes = await retrato();
+    expect(antes.loja.every((x) => x.inteira && x.id && x.hora && x.tipo)).toBe(true);
     expect(antes.funcoes.map((f) => f.f)).toEqual(["fiscal_pedir_nota_no_pago"]);
     expect(antes.funcoes[0]).toMatchObject({ definidor: false, config: ["search_path=pg_catalog, public, pg_temp"] });
 
@@ -37,6 +47,10 @@ describe("migração 0183: a fila interna e os avisos da loja pública", () => {
       { f: "aviso_confere_loja", definidor: false, config: CAMINHO, publico: false },
       { f: "fiscal_pedir_nota_no_pago", definidor: true, config: CAMINHO, publico: antes.funcoes[0]!.publico },
       { f: "outbox_evento_confere_loja", definidor: false, config: CAMINHO, publico: false },
+    ]);
+    expect(depois.loja).toEqual([
+      { tabela: "aviso", inteira: false, id: false, hora: false, tipo: true },
+      { tabela: "outbox_evento", inteira: false, id: false, hora: false, tipo: true },
     ]);
     const novos = depois.gatilhos.filter((g) => !antes.gatilhos.some((a) => a.nome === g.nome && a.tabela === g.tabela));
     expect(novos).toEqual([
