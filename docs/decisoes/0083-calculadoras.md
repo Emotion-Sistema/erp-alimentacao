@@ -1,7 +1,8 @@
 # 0083: calculadoras do negócio (E32)
 
 - Data: 29/12/2026
-- Status: aceita (PR 1 da E32); as hipóteses marcadas continuam a confirmar com o responsável
+- Status: aceita (PR 1 da E32); H1 confirmada pelo responsável em 29/12/2026; as outras hipóteses marcadas continuam a
+  confirmar com o responsável
 - Assunto da sessão: E32, calculadoras (RC-16). Plano: `cerebro/frentes/plano-e32-calculadoras.md`, com as respostas do
   responsável de 29/12/2026.
 
@@ -19,7 +20,8 @@
    (Cozinha, Desperdício, CMV, Preço, Negócio, Compras e entrega), a pergunta, a conta e **quem vê**, escrito com as ações
    da matriz (nunca por cargo). A tela e o servidor leem a mesma regra; o servidor confere em cada chamada
    (`exigirCalculadora`, com a recusa na auditoria).
-2. **Quem vê (H1, hipótese do plano; o responsável ainda não confirmou):**
+2. **Quem vê (H1), confirmada pelo responsável em 29/12/2026:** o gerente, que não é sócio, vê o custo da mercadoria em R$
+   da área dele nas calculadoras; o resto como no catálogo abaixo.
    - Ação nova **`calculadoras.negocio`**, entre as financeiras (o gerente, que não é sócio, nunca tem): CMV %, preço de
      venda, preço por canal, margem de contribuição, simulador de promoção e combo, ponto de equilíbrio, custo de mão de
      obra e custo da entrega. Têm: os dois sócios, o administrador, o financeiro e o programador.
