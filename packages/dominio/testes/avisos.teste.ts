@@ -174,6 +174,18 @@ describe("situação de cada aviso: novo, visto, resolvido", () => {
     expect(x.situacao).toBe("resolvido");
   });
 
+  it("resolver enquanto outra aba marca o visto (corrida do CI do PR 710): o banco não recusa, e o resolvido nunca fica antes do visto", async () => {
+    const a = await pessoa("supervisor");
+    const id = await criarAviso(db, { unidadeId, paraCargos: ["supervisor"], tipo: "teste", texto: `Corrida ${marca()}` });
+    await caixaDeAvisos(db, a);
+    // O visto gravado por uma transação que começou depois da do resolver: à frente do now() dele.
+    await sql`UPDATE aviso_destino SET visto_em = now() + interval '2 seconds' WHERE aviso_id = ${id} AND usuario_id = ${a.usuarioId}`.execute(db);
+    await resolverAviso(db, a, Number(id));
+    const d = (await sql<{ certo: boolean }>`SELECT resolvido_em >= visto_em AS certo FROM aviso_destino WHERE aviso_id = ${id} AND usuario_id = ${a.usuarioId}`.execute(db)).rows[0]!;
+    expect(d.certo).toBe(true);
+    expect((await caixaDeAvisos(db, a)).find((v) => v.id === id)!.situacao).toBe("resolvido");
+  });
+
   it("o banco não deixa voltar atrás nem apagar (RC-17)", async () => {
     const a = await pessoa("supervisor");
     const id = await criarAviso(db, { unidadeId, paraCargos: ["supervisor"], tipo: "teste", texto: `Banco ${marca()}` });

@@ -26,3 +26,10 @@ Branch `fix/g4-mesa-limites`. Sem migração. Detalhes na decisão 0034, "Atuali
 
 ## Pendente
 - O "ok" do responsável para H-G4-1 e H-G4-2 (0034).
+
+## CI do PR 710: corrida no "Li e entendi" (não era da mesa)
+- O teste de tela `avisos.spec.ts` ("gerente envia, o caixa vê no sino, confirma") falhou com `aviso_destino_check2`
+  (resolvido antes do visto). Causa: o sino marca o visto ao mesmo tempo que o "Li e entendi"; o visto gravado por uma
+  transação que começou depois deixava o `now()` do resolver para trás, e o banco recusava. Correção em
+  `packages/dominio/src/avisos.ts`: `resolvido_em = greatest(now(), visto_em)`. Teste novo em `avisos.teste.ts` (o visto à
+  frente do now() do resolver); sabotagem (voltar ao `now()`) deu exatamente o erro do CI.
