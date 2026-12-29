@@ -22,6 +22,7 @@ import {
   fimAntigo,
   gavetaDoNavegador,
   type FimDaCobranca,
+  type FimNoRecomecar,
   type Gaveta,
   type Guardada,
   type Retomada,
@@ -887,14 +888,19 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       vezDoPedido += 1;
     },
 
-    async resolverSemResposta(): Promise<Retomada | { semConfirmacao: true } | null> {
+    async resolverSemResposta(): Promise<FimNoRecomecar | { semConfirmacao: true } | null> {
       await pagarAcabar();
       if (naTela.pagando !== null) {
+        // De quem é o "Pagar" perdido (B1 da 4ª revisão): o desta tela é a tentativa dele (a mesma chave) e do número do pedido de
+        // agora. O de outro pedido (a página reabriu, ou o pedido zerou) é cobrança de antes.
+        const chave = naTela.pagando;
+        const dela = semResposta;
+        const doPagarDestaTela = dela?.chave === chave && dela.vez === vezDoPedido;
         const fim = await acertarSemResposta();
         if (fim === "sem_confirmacao") return { semConfirmacao: true };
         if (fim === "pago") {
           const { tela, g } = await verGuardada();
-          return g && tela && (tela.estado === "pago" || tela.estado === "devolvido") ? { modo: g.modo, fim: tela } : null;
+          return g && tela && (tela.estado === "pago" || tela.estado === "devolvido") ? { modo: g.modo, fim: tela as FimDaCobranca, deAntes: !doPagarDestaTela } : null;
         }
       }
       // O cartão guardado no aparelho (B1 da 3ª revisão do PR 696): o Recomeçar também o resolve, como a porta do Pagar, antes de
@@ -906,10 +912,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         if (situacao === "sem_resposta") throw NADA_SEI();
         if (!g || !tela) return null;
         if (tela.estado === "sem_confirmacao") return { semConfirmacao: true };
+        // Paga ou devolvida: o fim dela, marcado como de antes se não é do pedido de agora (o dono é o número do Pagar que a criou, ou
+        // da tela que a assumiu; a guardada de antes de a página abrir não tem dono). Antiga: só o aviso, como na porta do Pagar.
         if (tela.estado === "pago" || tela.estado === "devolvido") {
-          if (!antiga) return { modo: g.modo, fim: tela };
-          avisarNaPorta = g;
-          return null;
+          const deAntes = donos.get(g.cobrancaId) !== vezDoPedido;
+          return antiga ? { modo: g.modo, fim: tela as FimDaCobranca, deAntes: true, antiga: true } : { modo: g.modo, fim: tela as FimDaCobranca, deAntes };
         }
         if (situacao !== "na_maquininha") return null;
         if (jaTentouCancelar) throw NADA_SEI();

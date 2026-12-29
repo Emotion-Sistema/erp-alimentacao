@@ -1773,7 +1773,12 @@ na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define)
     voltou), não dá para saber se é outra pessoa ou a mesma, e a regra de ouro é nunca dizer "Nada foi cobrado" quando o cartão
     pode ter cobrado (B1 da revisão do PR 696). O Recomeçar também respeita o "sem confirmação" que ele mesmo achou, e resolve o
     cartão guardado no aparelho como a porta do Pagar (3ª revisão): ainda na maquininha, cancela perguntando a ela (se ela não
-    deixa, a tela fica com o aviso); sem confirmação, marca e leva à frase da H303; pago, mostra o fim. O Pix guardado fica como antes;
+    deixa, a tela fica com o aviso); sem confirmação, marca e leva à frase da H303; pago ou devolvido, mostra o fim. O Pix guardado
+    fica como antes. **O fim de uma cobrança que não é a do "Pagar" desta tela** (a guardada de antes, ou o "Pagar" perdido de outro
+    pedido; 4ª revisão) vai pelo mesmo caminho da porta do Pagar e da retomada: a janela "Senha do pedido anterior… É seu?" com a
+    senha e o modo DELA (devolvida: "O pedido anterior não pôde ser feito"), sem os itens nem o total do pedido de agora, que
+    continua na tela. A fonte diz qual é qual (`deAntes`): o "Pagar" desta tela é a mesma chave e o mesmo número do pedido; a
+    guardada é deste pedido só se o dono dela for o número de agora. Nunca pela ordem dos acontecimentos;
   - **a retomada com um pedido em montagem** (`soNaTela`; 3ª revisão) segue a regra de quem está ali: o cartão guardado sem
     confirmação marca este pedido antes de sair do aparelho;
   - **só a retomada do descanso** (ninguém pediu nada ainda; L12) marca apenas a cobrança do número do pedido de agora;

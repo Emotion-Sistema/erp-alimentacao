@@ -12,6 +12,7 @@ import {
   cadastrarTotem,
   conferirCartoesDoTotem,
   ligarMaquininhaAoTotem,
+  processarDevolucoesOnline,
   ProvedorCartaoPresencialSimulado,
   ProvedorPixSimulado,
   registrarEntrada,
@@ -952,3 +953,58 @@ describe("3ª revisão do PR 696: o cartão GUARDADO no aparelho e a resposta ta
       expect(fonte.semConfirmacaoNoPedido()).toBe(false);
     });
 });
+
+describe("4ª revisão do PR 696: o fim que o Recomeçar acha diz se é do Pagar desta tela ou de uma cobrança de antes", () => {
+  const paraLevar = (): PedidoDoTotem => ({ ...novoPedido(), modo: "levar" });
+  const aprovar = async (txid: string) => avisar((await maquininha.aprovar(txid)).aviso);
+  /** O cartão (para levar) na tela e o totem reinicia: ele fica guardado no aparelho, sem dono nesta página. */
+  const guardarOCartaoEReiniciar = async () => {
+    const a = await fonte.pagarComCartao(paraLevar(), 2500);
+    fonte.mostrada(a, "levar");
+    reiniciar();
+    return a;
+  };
+
+  it("B1: o cartão guardado foi aprovado depois de o totem reiniciar: o fim é de antes, com o modo dele", async () => {
+    const a = await guardarOCartaoEReiniciar();
+    await aprovar(await txidDe(a.id));
+    expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: true, modo: "levar", fim: { estado: "pago", forma: "cartao" } });
+  });
+
+  it("B1: o cartão guardado foi devolvido (aprovado depois de ficar sem confirmação): o fim é de antes", async () => {
+    const a = await guardarOCartaoEReiniciar();
+    const txid = await txidDe(a.id);
+    await deixarSemConfirmacao(txid);
+    await aprovar(txid);
+    await processarDevolucoesOnline(worker, { pix: null, cartao: null, cartaoPresencial: new ProvedorCartaoPresencialSimulado(worker) }, { porVolta: 10_000 });
+    expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: true, modo: "levar", fim: { estado: "devolvido", forma: "cartao" } });
+  });
+
+  it("B1: o 'Pagar' perdido de antes de a página reabrir foi aprovado: o fim é de antes", async () => {
+    const a = await perderOCartao(paraLevar());
+    reiniciar();
+    await aprovar(a.txid!);
+    expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: true, modo: "levar", fim: { estado: "pago" } });
+  });
+
+  it("o 'Pagar' perdido DESTA tela (o mesmo pedido) foi aprovado: o fim é do Pagar desta tela", async () => {
+    const a = await perderOCartao(paraLevar());
+    await aprovar(a.txid!);
+    expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: false, modo: "levar", fim: { estado: "pago" } });
+  });
+
+  it("o cartão guardado deste pedido (o Pagar desta página, mostrado) foi aprovado: o fim é do Pagar desta tela", async () => {
+    const a = await fonte.pagarComCartao(paraLevar(), 2500);
+    fonte.mostrada(a, "levar");
+    await aprovar(await txidDe(a.id));
+    expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: false, modo: "levar", fim: { estado: "pago" } });
+  });
+
+  it("o 'Pagar' perdido de um pedido que já zerou foi aprovado: o fim é de antes", async () => {
+    const a = await perderOCartao(paraLevar());
+    fonte.novoPedido();
+    await aprovar(a.txid!);
+    expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: true, fim: { estado: "pago" } });
+  });
+});
+

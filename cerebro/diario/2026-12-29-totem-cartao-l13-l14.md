@@ -45,3 +45,12 @@ Branch `fix/totem-cartao-l13-l14`, sem migração, sem hipótese nova (só ajust
   montando o pedido" (`servidor-reiniciou.spec.ts:126`, da `main`) e os do cartão guardado agora param o relógio ANTES do pagamento
   (`pararORelogio`). Causa: com o relógio correndo sozinho, a consulta de 2 s gastava a falha da volta antes do reinício. Provado
   com uma espera real de 3 s antes do reinício: a versão antiga falha e a nova passa.
+
+## 4ª revisão do PR 696 (corrigido no mesmo PR)
+- **B1:** o fim que o Recomeçar acha traz `deAntes` (pela chave e pelo número do pedido, ou pelo dono da guardada). De antes: a
+  janela "Senha do pedido anterior" com o modo dela, e o pedido de agora continua; nunca a senha com a revisão e o modo de agora.
+- **L1:** teste de tela próprio da frase "O total mudou" (a retomada marca na fonte sem avisar a tela; a tentativa sozinha do Pagar
+  acha o total mudado). Os relógios da tela foram alinhados em passos de meio segundo, esperando a rede a cada passo.
+- Testes: unidade (guardado pago e devolvido, Pagar perdido de antes da página, do pedido zerado e desta tela; guardado deste
+  pedido) e tela (guardado pago e devolvido; L1). Sabotagens vermelhas e desfeitas por cópia de segurança.
+

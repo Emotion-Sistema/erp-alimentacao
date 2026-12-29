@@ -409,7 +409,14 @@ export function acoesDoPix({
         sincronizarSemConfirmacao();
         return "sem_confirmacao";
       }
-      // O fim é do "Pagar" desta tela: a senha com o pedido de agora.
+      // O fim de uma cobrança de antes (a guardada no aparelho, ou o "Pagar" perdido de outro pedido; B1 da 4ª revisão do PR 696): a
+      // senha de antes por cima, com o modo DELA, como na porta do Pagar e na retomada. O pedido de agora continua; a revisão e o modo
+      // dele nunca vão para a senha de outra cobrança.
+      if ("fim" in r && r.deAntes) {
+        mostrarFimDeAntes({ modo: r.modo, fim: r.fim, ...(r.antiga ? { antiga: true } : {}) });
+        return false;
+      }
+      // O fim é do "Pagar" desta tela (a fonte diz, pela chave e pelo número do pedido): a senha com o pedido de agora.
       if (revisao) setPedidoPago(revisao);
       setFeito({ modo: pedido.modo, nome: pedido.nome, talheres: pedido.talheres });
       if ("fim" in r) {

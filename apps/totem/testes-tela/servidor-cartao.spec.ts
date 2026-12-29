@@ -449,3 +449,118 @@ test.describe("B1 (3ª revisão do PR 696): o cartão GUARDADO no aparelho fica 
     });
 });
 
+test.describe("B1 (4ª revisão do PR 696): o Recomeçar acha o cartão GUARDADO de antes já pago ou devolvido", () => {
+  for (const fim of ["pago", "devolvido"] as const)
+    test(`${fim}: a janela da senha de antes (com o modo dela), nunca a senha com o pedido de agora; o pedido de agora continua`, async ({ page }) => {
+      const s = new ServidorImitado(page);
+      s.cartao = true;
+      await s.abrir();
+      // A pessoa A: 1× Cheddar para comer aqui, no cartão.
+      await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+      await page.getByRole("button", { name: /^Comer aqui/ }).click();
+      await page.locator(".produto", { hasText: "Cheddar" }).first().click();
+      await page.getByRole("button", { name: /^Adicionar · / }).click();
+      await page.getByRole("button", { name: /Ver pedido/ }).click();
+      await page.getByRole("button", { name: "Continuar" }).click();
+      await page.getByRole("button", { name: "Pular, só a senha" }).click();
+      await page.getByRole("button", { name: /^Cartão/ }).click();
+      await expect(s.tela("Pague no cartão")).toBeVisible();
+      expect(s.cobrancas[0]!.modo).toBe("aqui");
+      // O totem reinicia; a 1ª pergunta da retomada fica sem resposta; o relógio só anda no teste.
+      await pararORelogio(page);
+      s.falhasDoCartao = 1;
+      await s.reiniciar();
+      await expect.poll(async () => (await page.clock.runFor(1), s.falhasDoCartao)).toBe(0);
+      // A pessoa B monta 2× Cheddar para levar; enquanto isso, a maquininha aprova (ou o valor volta) o cartão de A.
+      await s.irAoProduto();
+      await page.getByRole("button", { name: /^Adicionar · / }).click();
+      await page.locator(".produto", { hasText: "Cheddar" }).first().click();
+      await page.getByRole("button", { name: /^Adicionar · / }).click();
+      await expect(page.locator(".barra")).toContainText("2 itens");
+      s.cobrancas[0]!.estado = fim;
+      await page.getByRole("button", { name: "Recomeçar" }).click();
+      const deAntes = page.getByRole("alertdialog", { name: fim === "pago" ? "Senha do pedido anterior" : "O pedido anterior não pôde ser feito" });
+      await expect(deAntes).toBeVisible();
+      if (fim === "pago") {
+        await expect(deAntes).toContainText("048");
+        // O modo da cobrança de antes (comer aqui), não o do pedido de agora (levar).
+        await expect(deAntes).toContainText("o atendente leva quando ficar pronto");
+        await expect(deAntes).not.toContainText("retire no caixa");
+      } else await expect(deAntes).toContainText("701");
+      // Nada do pedido de agora vai para a senha de outra cobrança.
+      await expect(page.locator(".totem")).not.toHaveAttribute("data-tela", "pronto");
+      await expect(s.tela("Pedido confirmado!")).toHaveCount(0);
+      await expect(deAntes).not.toContainText("R$");
+      await expect(deAntes).not.toContainText("Cheddar");
+      await expect(page.locator(".resumo-mini")).toHaveCount(0);
+      // O pedido de agora continua; depois, o Recomeçar o cancela (nada foi cobrado dele).
+      await page.getByRole("button", { name: "Continuar o pedido" }).click();
+      await expect(page.locator(".barra")).toContainText("2 itens");
+      await page.getByRole("button", { name: "Recomeçar" }).click();
+      await expect(s.tela("Pedido cancelado")).toBeVisible();
+      expect(s.cobrancas).toHaveLength(1);
+    });
+});
+
+test("L1 (4ª revisão do PR 696): 'O total mudou' lê a marca da fonte: a retomada achou o cartão de antes sem confirmação, e a frase diz 'nesta tentativa'", async ({ page }) => {
+  const s = new ServidorImitado(page);
+  s.cartao = true;
+  s.clube = true;
+  // Meio segundo do relógio por vez, esperando a rede responder ao que ele disparou (o `passar` anda 1 s e espera só 20 ms: com a
+  // máquina lenta, a conferência da conta e a tentativa do Pagar caíam no mesmo passo, e a ordem delas trocava).
+  const meioSegundo = async () => {
+    await page.clock.runFor(500);
+    await page.waitForTimeout(300);
+  };
+  await s.abrir();
+  // A: o cartão na tela; o totem reinicia; a 1ª pergunta da retomada fica sem resposta. O relógio só anda no teste.
+  await s.irAoPagamento();
+  await page.getByRole("button", { name: /^Cartão/ }).click();
+  await expect(s.tela("Pague no cartão")).toBeVisible();
+  await pararORelogio(page);
+  s.falhasDoCartao = 1;
+  await s.reiniciar();
+  await expect.poll(async () => (await page.clock.runFor(1), s.falhasDoCartao)).toBe(0);
+  // B, com a conta do app e o desconto confirmado (R$ 28,50), toca em Pix: o cartão de A ainda está na maquininha, e a tela espera.
+  await page.getByRole("button", { name: "Toque para começar o seu pedido" }).click();
+  await page.getByRole("button", { name: "Tenho o app" }).click();
+  s.conta = { primeiroNome: "Bia", pontos: 300, confirmada: false };
+  await s.passar(3_000);
+  await page.getByRole("alertdialog", { name: "Você é Bia?" }).getByRole("button", { name: "Sou eu", exact: true }).click();
+  await page.getByRole("button", { name: /^Levar/ }).click();
+  await page.locator(".produto", { hasText: "Cheddar" }).first().click();
+  await page.getByRole("button", { name: /^Adicionar · / }).click();
+  await page.getByRole("button", { name: /Ver pedido/ }).click();
+  await page.getByRole("button", { name: "Confirmar no celular" }).click();
+  await expect(page.getByTestId("digitos-do-totem")).toHaveText("47");
+  s.confirmacoes.at(-1)!.estado = "autorizada";
+  await s.passar(3_000);
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await page.getByRole("button", { name: "Pular, só a senha" }).click();
+  // O toque no Pix fica meio segundo depois. Os relógios da tela, contados do reinício: a retomada tenta de novo aos 5 e aos 15 s; a
+  // conta é conferida aos 7, 12 e 17 s; o Pagar que espera tenta sozinho de 5 em 5 s depois do toque (11,5 e 16,5 s). Assim cada um
+  // cai num passo seu: a tentativa dos 11,5 s ainda espera; a conta sai aos 12 s; a retomada marca aos 15 s; a tentativa dos 16,5 s
+  // acha o total mudado.
+  await page.clock.runFor(500);
+  await page.getByRole("button", { name: /^Pix/ }).click();
+  await expect(page.locator(".totem").getByRole("alert").first()).toContainText("pagamento no cartão em andamento");
+  // A próxima tentativa sozinha do Pagar ainda espera; logo depois, o cartão de A fica sem confirmação e a conta de B sai.
+  const perguntas = s.chamadas("cartao/N");
+  for (let i = 0; i < 24 && s.chamadas("cartao/N") === perguntas; i++) await meioSegundo();
+  expect(s.chamadas("cartao/N")).toBe(perguntas + 1);
+  s.cobrancas[0]!.estado = "sem_confirmacao";
+  s.conta = null;
+  // A retomada (com o pedido em montagem) acha o cartão sem confirmação e marca na fonte, sem avisar a tela; a conta sai e o total
+  // muda; a tentativa seguinte do Pagar não cobra o valor novo e diz o motivo, com "nesta tentativa" (a marca lida da fonte na hora).
+  const frase = page.locator(".totem").getByRole("alert").filter({ hasText: "total mudou para R$ 30,00" });
+  const revisoes = s.chamadas("revisar");
+  for (let i = 0; i < 12 && s.chamadas("revisar") === revisoes; i++) await meioSegundo();
+  expect(s.chamadas("revisar")).toBeGreaterThan(revisoes);
+  for (let i = 0; i < 12 && s.chamadas("cartao/N") === perguntas + 1; i++) await meioSegundo();
+  expect(s.chamadas("cartao/N")).toBe(perguntas + 2);
+  await expect(frase).toHaveCount(0);
+  for (let i = 0; i < 12 && (await frase.count()) === 0; i++) await meioSegundo();
+  await expect(frase).toContainText("Nada foi cobrado nesta tentativa.");
+  expect(s.cobrancas).toHaveLength(1);
+});
+

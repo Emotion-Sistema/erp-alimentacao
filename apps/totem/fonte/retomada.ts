@@ -8,6 +8,12 @@ import type { CobrancaNaTela, ModoDeComer, SituacaoDoPagamento } from "./tipos";
 export type FimDaCobranca = Extract<SituacaoDoPagamento, { estado: "pago" | "devolvido" }>;
 /** `cobranca`: a que ainda espera, o Pix (com o QR) ou o cartão na maquininha (T5-2c), que volta pelas rotas do cartão. */
 export type Retomada = { modo: ModoDeComer; cobranca: CobrancaNaTela } | { modo: ModoDeComer; fim: FimDaCobranca };
+/**
+ * O fim que o Recomeçar achou (B1 da 4ª revisão do PR 696). `deAntes`: a cobrança NÃO é a do "Pagar" desta tela (a guardada no
+ * aparelho, ou o "Pagar" perdido de outro pedido): a tela mostra a senha de antes por cima, com o modo dela, sem a revisão nem o
+ * modo do pedido de agora, e o pedido de agora continua. `antiga`: só o aviso, sem a senha.
+ */
+export type FimNoRecomecar = { modo: ModoDeComer; fim: FimDaCobranca; deAntes: boolean; antiga?: boolean };
 
 /** O Pagar achou uma cobrança de antes que já acabou e ninguém viu: em vez de gerar outra, a tela mostra o fim dela. */
 export class FimDaCobrancaDeAntes extends Error {
@@ -73,7 +79,7 @@ export interface RetomaCobranca {
    * no aparelho (B1 da 3ª revisão do PR 696): na maquininha, cancela perguntando a ela (não deixou: erro); sem confirmação, marca e diz;
    * pago, o fim. O Pix guardado não mexe.
    */
-  resolverSemResposta(): Promise<Retomada | { semConfirmacao: true } | null>;
+  resolverSemResposta(): Promise<FimNoRecomecar | { modo: ModoDeComer; cobranca: CobrancaNaTela } | { semConfirmacao: true } | null>;
   /** Há cobrança guardada (ou um "Pagar" sem resposta) por resolver agora. O fim antigo não: espera calado o próximo Pagar. */
   pendente(): boolean;
   /** A senha ou a devolução já esteve na tela e saiu: esquece. Só a tela sabe disso; saber o fim não basta. */
