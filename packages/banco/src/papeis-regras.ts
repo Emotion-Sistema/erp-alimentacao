@@ -565,6 +565,9 @@ export const TABELAS_DA_LOJA = {
  * (nunca a que confirma a devolução nem as do site). Nenhuma devolve dado de senha da equipe (decisão 0061).
  */
 export const FUNCOES_DA_LOJA: string[] = [
+  // Os chamados do garçom ainda em aberto do próprio celular da mesa (migração 0196, G4 item 20; SECURITY DEFINER, estreita:
+  // só o motivo e quando nasceu; a loja não lê quem recebeu nem quem resolveu o aviso).
+  "mesa_chamados_em_aberto(integer)",
   // A capacidade da cozinha por quem entrou nos tablets (decisão 0065, migração 0082): a previsão do carrinho. Só números.
   "capacidade_por_quem_entrou(integer)",
   // Clube E-MOTION (migração 0090, decisão 0072): a versão das regras que vale agora e o membro ativo da conta (só leem o

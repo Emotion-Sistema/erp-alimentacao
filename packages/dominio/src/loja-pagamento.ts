@@ -571,7 +571,8 @@ export async function pagarPedidoOnline(
       esperaMaximaMs,
     });
     if ("faltam" in reserva) throw new ErroDeRegra("conflito", SEM_ESTOQUE_PARA_O_CARRINHO);
-    // 7. O pedido online, o contato e a cobrança em "criando".
+    // 7. O pedido online, o contato e a cobrança em "criando". Os pontos do Clube são os da revisão também no pagar na entrega
+    // (entram no Pago do caixa; migração 0190, H71 da decisão 0073).
     const lojaPedidoId = (
       await sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, ip_resumo, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos,
@@ -581,7 +582,7 @@ export async function pagarPedidoOnline(
           ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos},
           ${convenio?.convenioId ?? null}, ${convenio?.pessoaId ?? null}, ${rev.faturaEmpresaCentavos},
           ${rev.desconto?.tipo === "clube" ? (clube?.versaoId ?? null) : null},
-          ${naEntrega ? 0 : (pontos?.pontos ?? 0)}, ${naEntrega ? null : (pontos?.versaoId ?? null)}, ${troca.pontos}, ${troca.centavos},
+          ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}, ${troca.pontos}, ${troca.centavos},
           ${rev.desconto?.tipo === "presente" ? (presente?.presenteId ?? null) : null}, ${corpoResumo})
         RETURNING id`.execute(trx)
     ).rows[0]!.id;
