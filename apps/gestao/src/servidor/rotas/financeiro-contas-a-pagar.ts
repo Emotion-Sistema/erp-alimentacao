@@ -74,4 +74,3 @@ export const pagarUmaContaAPagar = seguro(async (req) => {
 });
 export const estornarPagamentoDeUmaConta = seguro(async (req) => json(await estornarPagamentoDaConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const baixarComprovanteDoPagamento = seguro(async (req) => respostaDeArquivo(await arquivoDoComprovanteDaBaixa(obterBanco(), await ator(req), new URL(req.url).searchParams.get("id"))));
-});
