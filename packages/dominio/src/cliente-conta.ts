@@ -147,7 +147,9 @@ export const PEDIDOS_ANONIMIZADOS_POR_VOLTA = 500;
 /**
  * Os pedidos online que já podem perder o contato (decisão do responsável, 26/12/2026; Portão 3, M3): os da conta apagada
  * que concluíram depois da exclusão e os SEM conta concluídos há 90 dias ficam com o nome "Cliente", sem telefone e sem
- * endereço. Roda no worker de hora em hora; o banco decide quais (loja_pedidos_anonimizar). Devolve quantos.
+ * endereço. Desde a 0177 (B4 e B5), também sem a observação dos itens (e o pedaço dela no ticket), e o pedido parado (sem
+ * fim) há 90 dias, sem pagamento em aberto, também entra. Roda no worker de hora em hora; o banco decide quais
+ * (loja_pedidos_anonimizar). Devolve quantos.
  */
 export async function anonimizarPedidosDaLoja(db: Banco, limite = PEDIDOS_ANONIMIZADOS_POR_VOLTA): Promise<number> {
   return (await sql<{ n: number }>`SELECT loja_pedidos_anonimizar(${limite}) AS n`.execute(db)).rows[0]!.n;

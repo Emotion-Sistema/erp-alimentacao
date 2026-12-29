@@ -395,7 +395,7 @@ repetir({
 
 // LGPD (decisão do responsável, 26/12/2026; migração 0137): de hora em hora (e ao subir), os pedidos online da conta apagada
 // que concluíram e os sem conta (loja online e totem) concluídos há 90 dias ficam com o nome "Cliente", sem telefone e sem
-// endereço. Volta própria (revisão do PR 493, B3): se a limpeza curta falhar, esta roda, e o contrário também. A função do
+// endereço; desde a 0177, também sem a observação dos itens, e o pedido parado há 90 dias sem pagamento em aberto. Volta própria (revisão do PR 493, B3): se a limpeza curta falhar, esta roda, e o contrário também. A função do
 // banco pula o contato em uso por outra transação, mas o nome do pedido pode esperar quem segura a linha do pedido. Só o
 // número no registro. Erro não para o worker.
 repetir({

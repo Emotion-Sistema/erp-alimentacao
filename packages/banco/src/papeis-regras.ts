@@ -346,6 +346,10 @@ export const PERMISSOES_DAS_TABELAS = `
       loja_na_entrega_telefone_conferir(integer), loja_na_entrega_telefone_prazo(), loja_na_entrega_telefone_venceu(integer) FROM erp_app, erp_worker;
     -- O prazo máximo do resumo (H32): a volta de hora em hora é do worker; a gestão não executa.
     REVOKE EXECUTE ON FUNCTION loja_na_entrega_telefones_vencer(integer) FROM erp_app;
+    -- Migração 0177 (LGPD, a observação do item e o pedido parado; pendências B4 e B5 da 0053): os ajudantes novos (o prazo do
+    -- pedido parado, a descrição do ticket sem a observação, "a mudança é só tirar a observação?") são só das funções do banco.
+    REVOKE EXECUTE ON FUNCTION loja_pedido_parado_prazo(), producao_descricao_sem_observacao(text, text),
+      pedido_item_tira_observacao(pedido_item, pedido_item) FROM erp_app, erp_worker;
 `;
 
 /**
