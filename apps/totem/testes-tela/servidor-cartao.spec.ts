@@ -284,11 +284,10 @@ test("L13: depois de um 504 no 'Pagar com cartão', o Pix e o Recomeçar dizem q
   await page.getByRole("button", { name: /^Cartão/ }).click();
   await expect(page.locator(".totem").getByRole("alert")).toContainText("Algo deu errado");
   s.cartao504 = false;
-  const conferindo = "Estamos conferindo o pagamento no cartão. Espere 1 minuto e tente de novo, ou chame o atendente.";
+  const conferindo = /Estamos conferindo o pagamento no cartão\. Espere \d+ s e tente de novo, ou chame o atendente\./;
   // Dentro da janela da H305: o Pix não sai, e a frase diz por quê e quanto falta.
   await page.getByRole("button", { name: /^Pix/ }).click();
   await expect(page.locator(".totem").getByRole("alert")).toContainText(conferindo);
-  await expect(page.locator(".totem").getByRole("alert")).toContainText(/Faltam \d+ s\./);
   await expect(page.getByText("Sem resposta agora")).toHaveCount(0);
   expect(s.cobrancas).toHaveLength(0);
   // O Recomeçar também espera, com a mesma frase (no aviso de baixo e no da tela), sem dizer "nada foi cobrado".
@@ -302,5 +301,48 @@ test("L13: depois de um 504 no 'Pagar com cartão', o Pix e o Recomeçar dizem q
   await page.getByRole("button", { name: "Recomeçar" }).click();
   await expect(s.tela("Pedido cancelado")).toBeVisible();
   await expect(page.getByText(conferindo)).toHaveCount(0);
+  await expect(page.getByText("Espere 1 minuto")).toHaveCount(0);
+});
+
+test.describe("B1 (revisão do PR 696): a mesma pessoa depois de a página reabrir ou de a internet cair e voltar", () => {
+  for (const como of ["o totem reinicia", "a internet cai e volta"] as const)
+    for (const quem of ["Recomeçar", "Pix e depois Recomeçar"] as const)
+      test(`${como}; a maquininha segura o cartão perdido; ela monta o pedido de novo, o cartão fica sem confirmação, ${quem}: nunca 'Nada foi cobrado'`, async ({ page }) => {
+        const s = new ServidorImitado(page);
+        s.cartao = true;
+        await s.abrir();
+        await s.irAoPagamento();
+        // A toca Cartão e a resposta se perde; a maquininha não deixa cancelar (a pessoa pode estar pagando nela).
+        s.perderPagar = true;
+        await page.getByRole("button", { name: /^Cartão/ }).click();
+        await expect(page.locator(".totem").getByRole("alert")).toContainText("Sem resposta agora");
+        s.perderPagar = false;
+        s.maquininhaSegura = true;
+        if (como === "o totem reinicia") await s.reiniciar();
+        else {
+          await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+          await page.evaluate(() => window.dispatchEvent(new Event("online")));
+          await expect(page.locator(".totem")).toHaveAttribute("data-tela", "descanso");
+        }
+        // A retomada no descanso não resolve (a maquininha segura).
+        await s.passar(6_000);
+        await expect.poll(() => s.chamadas("cartao/N/cancelar")).toBeGreaterThan(0);
+        expect(s.cobrancas.map((c) => c.estado)).toEqual(["aguardando"]);
+        // A monta o pedido de novo; enquanto isso, a maquininha encerra sem confirmar.
+        await s.irAoPagamento();
+        s.maquininhaSegura = false;
+        s.cobrancas[0]!.estado = "sem_confirmacao";
+        if (quem === "Pix e depois Recomeçar") {
+          await page.getByRole("button", { name: /^Pix/ }).click();
+          await expect(s.tela("Não conseguimos confirmar o pagamento")).toBeVisible();
+          await page.getByRole("button", { name: "Pagar de outro jeito" }).click();
+          await expect(s.tela("Como você quer pagar?")).toBeVisible();
+        }
+        await page.getByRole("button", { name: "Recomeçar" }).click();
+        await expect(s.tela("Não conseguimos confirmar o pagamento")).toBeVisible();
+        await expect(s.tela("Pedido cancelado")).toHaveCount(0);
+        await expect(page.getByText(/Nada foi cobrado/)).toHaveCount(0);
+        expect(s.cobrancas).toHaveLength(1);
+      });
 });
 

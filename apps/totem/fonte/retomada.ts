@@ -54,6 +54,11 @@ export interface RetomaCobranca {
   /** O QR desta cobrança apareceu na tela: guarda a referência no aparelho. */
   mostrada(cobranca: CobrancaNaTela, modo: ModoDeComer): void;
   /**
+   * A tela mostrou a cobrança que a retomada trouxe (L14): ela passa a ser do pedido de agora, e o "sem confirmação" dela marca este
+   * pedido. Sem isto, a cobrança fica com o dono de antes (o pedido que a pagou, ou nenhum, se a página reabriu).
+   */
+  assumida?(cobrancaId: string): void;
+  /**
    * A cobrança que ficou de antes: aberta (volta para a tela do Pix), paga ou devolvida (mostra o fim), ou nenhuma. Antes disso
    * acerta o "Pagar" cuja resposta se perdeu: acha a cobrança pela chave e a cancela (o QR dela nunca apareceu). `soNaTela`: não
    * mexe nele, porque alguém está com um pedido aberto e pode estar pagando agora. Sem resposta do servidor: erro.

@@ -342,8 +342,17 @@ test("a senha de antes chega com a conta do próximo cliente ligada: aparece por
   s.falhasDaSituacao = 1;
   await s.reiniciar();
   // O relógio da página para aqui e só anda no `passar` (até a senha aparecer): com a máquina lenta, o relógio que corre sozinho
-  // fazia a nova tentativa da retomada (5 s) chegar antes de a Bia conectar, e a senha não vinha por cima (falha de 29/12).
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  // fazia a nova tentativa da retomada (5 s) chegar antes de a Bia conectar, e a senha não vinha por cima (falha de 29/12). O ponto
+  // da pausa fica um pouco à frente da hora da página (como em painel-servidor.spec.ts); se a máquina demorar e ele ficar no
+  // passado, tenta de novo.
+  for (let vez = 0; ; vez++) {
+    try {
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 200);
+      break;
+    } catch (e) {
+      if (vez >= 4 || !/to the past/.test(String(e))) throw e;
+    }
+  }
   await descanso(page).click();
   await page.getByRole("region", { name: "Tem o app?" }).getByRole("button", { name: "Tenho o app" }).click();
   s.conta = { primeiroNome: "Bia", pontos: 90, confirmada: false };

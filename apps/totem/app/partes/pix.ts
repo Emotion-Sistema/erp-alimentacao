@@ -236,6 +236,8 @@ export function useRetomada({
     if ("fim" in r) return concluirCobranca(r.fim);
     setJanela(null);
     guardarCobranca(r.cobranca);
+    // Na tela, ela é do pedido de agora (L14): o "sem confirmação" dela marca este pedido.
+    f.assumida?.(r.cobranca.id);
     // O cartão na maquininha volta para a tela do cartão (T5-2c, H302): o Cancelar dela pergunta à maquininha.
     setTela(ehDoCartao(r.cobranca) ? "cartao" : "pix");
   };
@@ -392,17 +394,20 @@ export function acoesDoPix({
   /**
    * Antes de dizer "nada foi cobrado" (B2 da revisão do PR 660): o "Pagar" que ficou sem resposta (o cartão pode estar na
    * maquininha) é resolvido pela fonte, que pergunta ao servidor e cancela pela rota da forma (o cartão, perguntando à maquininha).
-   * Pago: a senha. Ainda esperando: volta para a tela dele. Sem resposta: fica, com o aviso. Verdadeiro: nada por resolver.
+   * Pago: a senha. Ainda esperando: volta para a tela dele. Sem resposta: fica, com o aviso. "segue": nada por resolver;
+   * "sem_confirmacao": segue, mas com a frase da H303 (o cartão perdido pode ter cobrado).
    */
-  const resolverOPerdido = async (): Promise<boolean> => {
-    if (!fonte.resolverSemResposta) return true;
+  const resolverOPerdido = async (): Promise<"segue" | "sem_confirmacao" | false> => {
+    if (!fonte.resolverSemResposta) return "segue";
     try {
       const r = await fonte.resolverSemResposta();
-      if (!r) return true;
-      // O cartão perdido acabou sem confirmação: segue, mas com a frase da H303, nunca "nada foi cobrado" (B2 da re-revisão).
+      if (!r) return "segue";
+      // O cartão perdido acabou sem confirmação: segue, mas com a frase da H303, nunca "nada foi cobrado" (B2 da re-revisão). Vale o
+      // que o Recomeçar descobriu, seja de quem for a cobrança (B1 da revisão do PR 696: depois de a página reabrir ou de o pedido
+      // zerar, a mesma pessoa pode estar aqui).
       if ("semConfirmacao" in r) {
         sincronizarSemConfirmacao();
-        return true;
+        return "sem_confirmacao";
       }
       // O fim é do "Pagar" desta tela: a senha com o pedido de agora.
       if (revisao) setPedidoPago(revisao);
@@ -412,6 +417,7 @@ export function acoesDoPix({
         return false;
       }
       guardarCobranca(r.cobranca);
+      fonte.assumida?.(r.cobranca.id);
       setTela(ehDoCartao(r.cobranca) ? "cartao" : "pix");
       return false;
     } catch (e) {
@@ -438,10 +444,12 @@ export function acoesDoPix({
         avisarConferindo(false);
       }
     }
-    if (!(await encerrarCobranca()) || !(await resolverOPerdido())) return;
+    if (!(await encerrarCobranca())) return;
+    const perdido = await resolverOPerdido();
+    if (!perdido) return;
     // Por segurança (B6): uma cobrança que apareceu enquanto isso também é encerrada antes de sair (o cartão, na maquininha).
     if (cobrancaRef.current && !(await encerrarCobranca())) return;
-    const semConfirmacao = sincronizarSemConfirmacao();
+    const semConfirmacao = sincronizarSemConfirmacao() || perdido === "sem_confirmacao";
     desconectar("cancelar");
     zerarPedido();
     if (semConfirmacao && para === "cancelado") {

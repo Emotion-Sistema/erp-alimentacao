@@ -117,7 +117,7 @@ export class ErroDoServidor extends Error {
 export class ConferindoOCartao extends ErroDoServidor {
   constructor(readonly faltaMs: number) {
     const s = Math.max(1, Math.ceil(faltaMs / 1000));
-    super("sem_resposta", `Estamos conferindo o pagamento no cartão. Espere 1 minuto e tente de novo, ou chame o atendente. Falta${s === 1 ? "" : "m"} ${s} s.`, 0);
+    super("sem_resposta", `Estamos conferindo o pagamento no cartão. Espere ${s} s e tente de novo, ou chame o atendente.`, 0);
   }
 }
 
@@ -269,7 +269,7 @@ const chaveSorteada = () => {
   return `totem-${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 };
 
-export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTotem & RetomaCobranca {
+export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTotem & RetomaCobranca & Required<Pick<RetomaCobranca, "assumida">> {
   const buscar = o.buscar ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const agora = o.agora ?? (() => Date.now());
   /** Quanto o relógio do servidor está à frente do relógio do aparelho (a última resposta diz). */
@@ -354,7 +354,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
    * O "Pagar" que ficou sem resposta (ou chegou tarde e não apareceu): acha a cobrança pela chave e a cancela, senão ela
    * prende o estoque e uma das vagas do totem por 15 minutos. Sem conseguir, fica para a próxima (e ninguém paga antes).
    */
-  async function acertarSemResposta(menos?: string, { esperar = true } = {}): Promise<FimDoPerdido> {
+  async function acertarSemResposta(menos?: string, { esperar = true, daRetomada = false } = {}): Promise<FimDoPerdido> {
     // Um "Pagar" ainda no caminho (B4 da revisão do PR 660): a busca pela chave chegaria antes dele e não acharia nada. Espera
     // (menos o próprio "Pagar", que chama daqui de dentro da porta).
     if (esperar) await pagarAcabar();
@@ -380,11 +380,13 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       const estado = forma === "cartao" ? (await perguntarCartao(id)).estado : (await perguntar(id)).estado;
       if (estado === "aguardando" || estado === "enviando" || estado === "na_maquininha") throw NADA_SEI();
       // Sem confirmação (a maquininha não disse; B2 da re-revisão): NUNCA "nada foi cobrado". Nunca libera; se cobrar, volta sozinho.
-      // Fica anotado para o pedido inteiro (só zerar o pedido apaga), quem quer que tenha chamado daqui, mas só se o "Pagar" perdido
-      // é do pedido de agora (L14): o de quem já foi (outro número, ou de antes de a página abrir) não marca.
+      // Fica anotado para o pedido inteiro (só zerar o pedido apaga). Quem descobre é o pedido de agora (o Recomeçar, o Pagar, a
+      // revisão): marca sempre, seja de quem for a cobrança (não dá para saber se é outra pessoa ou a mesma, depois de a página
+      // reabrir ou de o pedido zerar; nunca "nada foi cobrado" se o cartão pode ter cobrado). Só a retomada (no descanso, ninguém
+      // pediu nada) marca apenas o "Pagar" do pedido de agora (L12 e L14).
       if (estado === "sem_confirmacao") {
         fim = "sem_confirmacao";
-        if (dela?.chave === chave && dela.vez === vezDoPedido) semConfirmacaoNoPedido = true;
+        if (!daRetomada || (dela?.chave === chave && dela.vez === vezDoPedido)) semConfirmacaoNoPedido = true;
       }
       // Paga ou devolvida (B1 da revisão do PR 660): vira a cobrança do aparelho ANTES de a chave sair, para a porta mostrar o fim
       // (a senha) e o retomar() também. Outra cobrança guardada no aparelho: não troca uma pela outra; fica para a próxima vez.
@@ -423,15 +425,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
    * "sem confirmação" (a da pessoa de antes, resolvida pela retomada ao mesmo tempo, não; a de quem paga agora, sim).
    */
   let vezDoPedido = 0;
-  /** De que pedido (número) é cada cobrança desta página: do Pagar que a criou, ou da tela que a assumiu (a retomada que a mostrou). */
+  /** De que pedido (número) é cada cobrança desta página: do Pagar que a criou, ou da tela que a mostrou depois da retomada (`assumida`). */
   const donos = new Map<string, number>();
-  /**
-   * A tela pergunta pela cobrança que ela mostra (a consulta do cartão, o Cancelar dela): sem dono nesta página (a retomada a trouxe
-   * de antes de a página abrir e a tela a mostrou), ela passa a ser do pedido de agora. Com dono (de um Pagar), fica a dele.
-   */
-  const assumir = (cobrancaId: string) => {
-    if (!donos.has(cobrancaId) && naTela.atual?.cobrancaId === cobrancaId) donos.set(cobrancaId, vezDoPedido);
-  };
   /**
    * O "Pagar" com a conta que ficou sem resposta já gastou os pontos da troca. A pessoa mudou o pedido (ou saiu e voltou): a
    * cobrança que ninguém viu acaba ANTES de o servidor dizer o saldo; senão o ponto só voltaria quando o Pix vencesse, e o prêmio
@@ -447,7 +442,7 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
    * Como está a cobrança guardada, com o que a porta do Pagar precisa saber, pela rota da forma dela (o cartão pelas do cartão,
    * T5-2c). `pix`/`cartao`: a resposta do servidor; `tela`: a mesma, no formato das telas.
    */
-  async function verGuardada({ comQr = false } = {}): Promise<{
+  async function verGuardada({ comQr = false, daRetomada = false } = {}): Promise<{
     situacao: CobrancaGuardada;
     antiga: boolean;
     tela: SituacaoDoPagamento | null;
@@ -461,6 +456,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     try {
       if (g.forma === "cartao") {
         const c = await perguntarCartao(g.cobrancaId);
+        // A porta do Pagar (o pedido de agora) achou o cartão guardado sem confirmação: marca, seja de quem for (depois de a página
+        // reabrir não dá para saber; B1 da revisão do PR 696). Só a retomada segue a regra do dono (L12 e L14).
+        if (c.estado === "sem_confirmacao" && !daRetomada) semConfirmacaoNoPedido = true;
         const tela = cartaoNaTela(c);
         const situacao: CobrancaGuardada = tela.estado === "aguardando" ? "na_maquininha" : tela.estado === "pago" || tela.estado === "devolvido" ? tela.estado : "vencido";
         return { situacao, antiga: fimAntigo(g, c), tela, pix: null, cartao: c, g };
@@ -844,13 +842,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async situacaoDoCartao(cobrancaId: string): Promise<SituacaoDoPagamento> {
-      assumir(cobrancaId);
       const s = await perguntarCartao(cobrancaId);
       return comAntiga(cobrancaId, cartaoNaTela(s), s);
     },
 
     async cancelarCartao(cobrancaId: string): Promise<void> {
-      assumir(cobrancaId);
       // Pergunta à maquininha (H243). Não valeu: o erro (409) com a frase, e o pagamento continua esperando.
       anotar(cobrancaId, (await chamar<CartaoNaResposta>(`cartao/${encodeURIComponent(cobrancaId)}/cancelar`, {})).estado);
     },
@@ -868,6 +864,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     semConfirmacaoNoPedido: () => semConfirmacaoNoPedido,
+    assumida(cobrancaId: string) {
+      // A tela mostrou a cobrança que a retomada trouxe (L14): ela passa a ser do pedido de agora, tenha o dono que tiver antes (a
+      // mesma página pode ter zerado o pedido no meio, ou a página reabriu e ela não tinha dono).
+      donos.set(cobrancaId, vezDoPedido);
+    },
     novoPedido() {
       semConfirmacaoNoPedido = false;
       vezDoPedido += 1;
@@ -884,11 +885,12 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
     },
 
     async retomar({ soNaTela = false } = {}): Promise<Retomada | null> {
-      // L12 e L14: a retomada resolve a cobrança de quem já foi: o "sem confirmação" dela não passa para a próxima pessoa, porque a
-      // cobrança não é do número do pedido de agora. Quem marca é a cobrança do pedido de agora (o Pagar dele, a tela que a assumiu).
+      // L12 e L14: a retomada (no descanso, ninguém pediu nada) resolve a cobrança de quem já foi: o "sem confirmação" dela não passa
+      // para a próxima pessoa. Aqui só marca a cobrança do número do pedido de agora (o Pagar dele, a que a tela assumiu); o Recomeçar,
+      // o Pagar e a revisão marcam sempre o que descobrirem (B1 da revisão do PR 696).
       await acharAUltima();
-      if (!soNaTela) await acertarSemResposta();
-      const { situacao, antiga, tela, pix: s, cartao, g } = await verGuardada({ comQr: true });
+      if (!soNaTela) await acertarSemResposta(undefined, { daRetomada: true });
+      const { situacao, antiga, tela, pix: s, cartao, g } = await verGuardada({ comQr: true, daRetomada: true });
       if (situacao === "sem_resposta") throw NADA_SEI();
       if (!g || !tela) return null;
       // O cartão ainda na maquininha (T5-2c, H302): volta para a tela do cartão, pelas rotas dele (o Cancelar pergunta à maquininha).

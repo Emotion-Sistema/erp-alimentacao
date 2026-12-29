@@ -66,8 +66,8 @@ let maquininhaSegura = false;
 let maquininhaEsquece = false;
 /** Cada caminho que a fonte pediu (para conferir que o cartão nunca passa pelas rotas do Pix). */
 let caminhos: string[] = [];
-/** L14: segura o PRÓXIMO cancelar do cartão (só um) antes de chegar ao servidor; `chegou` avisa que ele está segurado. */
-let segurarUmCancelar: { chegou: () => void; solta: Promise<void> } | null = null;
+/** L14: segura a PRÓXIMA pergunta da última cobrança (só uma) antes de chegar ao servidor; `chegou` avisa que ela está segurada. */
+let segurarUmaUltima: { chegou: () => void; solta: Promise<void> } | null = null;
 
 const buscar: typeof fetch = async (caminho, o) => {
   const req = new Request(`${BASE}${String(caminho)}`, {
@@ -78,9 +78,9 @@ const buscar: typeof fetch = async (caminho, o) => {
   const limpo = String(caminho).split("?")[0]!;
   caminhos.push(limpo);
   const [, rota, id, acao] = /^\/api\/totem\/(\w+)(?:\/(\w+))?(?:\/(\w+))?$/.exec(limpo)!;
-  if (rota === "cartao" && acao === "cancelar" && segurarUmCancelar) {
-    const s = segurarUmCancelar;
-    segurarUmCancelar = null;
+  if (rota === "ultima" && segurarUmaUltima) {
+    const s = segurarUmaUltima;
+    segurarUmaUltima = null;
     s.chegou();
     await s.solta;
   }
@@ -161,7 +161,7 @@ beforeEach(async () => {
   relogio = 0;
   segurarAntes = null;
   atrasado = null;
-  segurarUmCancelar = null;
+  segurarUmaUltima = null;
   maquininhaSegura = false;
   maquininhaEsquece = false;
   semProvedor = false;
@@ -743,20 +743,26 @@ describe("L11 e L12 (4ª revisão do PR 660)", () => {
   });
 });
 
+/** O worker passou do prazo com a cobrança na maquininha: ela fica incerta ("sem confirmação"). */
+const deixarSemConfirmacao = async (txid: string) => {
+  await maquininha.chegarAoTerminal(txid);
+  await conferirCartoesDoTotem(worker, new ProvedorCartaoPresencialSimulado(worker), { conferencia: { presoSegundos: -1, intervaloSegundos: -1, porVolta: 10_000, margemSegundos: -3600 } });
+};
+
 describe("L13 e L14 (antes do cartão real, T5-2c parte 2)", () => {
   it("L13: na janela da H305 depois de um 5xx, o Pix e o Recomeçar dizem que estão conferindo o cartão e quanto falta; fora dela, não", async () => {
     rede = "o proxy responde 504";
     expect(await erroDe(fonte.pagarComCartao(novoPedido(), 2500))).toMatchObject({ status: 504 });
     rede = "boa";
-    const conferindo = /^Estamos conferindo o pagamento no cartão\. Espere 1 minuto e tente de novo, ou chame o atendente\. Faltam (\d+) s\.$/;
+    const conferindo = /^Estamos conferindo o pagamento no cartão\. Espere (\d+) s e tente de novo, ou chame o atendente\.$/;
     const r = await erroDe(fonte.resolverSemResposta());
     expect(r).toBeInstanceOf(ConferindoOCartao);
     expect(r).toMatchObject({ codigo: "sem_resposta", status: 0 });
     expect(Number(conferindo.exec(r!.message)?.[1])).toBe(60);
-    relogio = 45_500;
+    relogio = 55_500;
     const pix = await erroDe(fonte.pagarComPix(novoPedido(2), 5000));
     expect(pix).toBeInstanceOf(ConferindoOCartao);
-    expect(Number(conferindo.exec(pix!.message)?.[1])).toBe(15);
+    expect(Number(conferindo.exec(pix!.message)?.[1])).toBe(5);
     expect(await cobrancas()).toEqual([]);
     // Passou o minuto: o "Pagar" não chega mais; nada foi cobrado, e o Recomeçar segue sem a frase da espera.
     relogio = 61_000;
@@ -764,34 +770,75 @@ describe("L13 e L14 (antes do cartão real, T5-2c parte 2)", () => {
     expect(fonte.pendente()).toBe(false);
   });
 
-  it("L14: com a retomada da pessoa A segurada, B paga: o cartão sem confirmação de A não marca B; o de B marca B", async () => {
-    // A: o "Pagar com cartão" sem resposta, e a maquininha não reconhece mais as cobranças (o cancelar as deixa sem confirmação).
-    // A vai embora (o pedido zera; a página fica).
-    await perderOCartao(novoPedido());
-    maquininhaEsquece = true;
-    fonte.novoPedido();
-    // A retomada (no descanso) resolve o "Pagar" de A e fica segurada no cancelar da maquininha.
+  it("L14: com a retomada (no descanso) segurada, B paga no cartão e a maquininha não confirma: a cobrança de B marca B", async () => {
     let chegou!: () => void;
     const segurada = new Promise<void>((ok) => (chegou = ok));
     let soltar!: () => void;
-    segurarUmCancelar = { chegou, solta: new Promise<void>((ok) => (soltar = ok)) };
+    segurarUmaUltima = { chegou, solta: new Promise<void>((ok) => (soltar = ok)) };
     const retomada = fonte.retomar();
     await segurada;
-    // B toca em Pagar enquanto isso: a porta acha o cartão de A sem confirmação e mostra a frase (H303), mas não marca B (A→B).
-    const pedidoDeB = novoPedido(2);
-    expect(await erroDe(fonte.pagarComCartao(pedidoDeB, 5000))).toBeInstanceOf(CartaoSemConfirmacao);
-    expect(fonte.semConfirmacaoNoPedido()).toBe(false);
-    // B paga no cartão, e a maquininha não confirma: a cobrança é de B (o número do pedido de agora) e marca B, com a retomada ainda segurada.
-    const b = await fonte.pagarComCartao(pedidoDeB, 5000);
+    const b = await fonte.pagarComCartao(novoPedido(2), 5000);
+    maquininhaEsquece = true;
     await fonte.cancelarCartao(b.id);
     expect(fonte.semConfirmacaoNoPedido()).toBe(true);
-    // A retomada termina (resolve o de A de novo, sem confirmação) e não apaga nem muda a marca de B.
     soltar();
     expect(await retomada).toBeNull();
     expect(fonte.semConfirmacaoNoPedido()).toBe(true);
-    expect((await cobrancas()).map((x) => x.estado)).toEqual(["incerto", "incerto"]);
-    // C (o pedido seguinte): sem marca.
     fonte.novoPedido();
+    expect(fonte.semConfirmacaoNoPedido()).toBe(false);
+  });
+
+  it("L12 e L14: a retomada no descanso que resolve o cartão sem confirmação de A, na mesma página com o pedido zerado, não marca B", async () => {
+    await perderOCartao(novoPedido());
+    maquininhaEsquece = true;
+    fonte.novoPedido();
+    expect(await fonte.retomar()).toBeNull();
+    expect(fonte.pendente()).toBe(false);
+    expect(fonte.semConfirmacaoNoPedido()).toBe(false);
+  });
+
+  for (const como of ["o pedido zerou", "a página reabriu"] as const)
+    for (const quem of ["a porta do Pagar", "o Recomeçar"] as const)
+      it(`B1 (revisão do PR 696): ${como}, e ${quem} descobre o cartão perdido sem confirmação: marca o pedido de agora (pode ser a mesma pessoa)`, async () => {
+        await perderOCartao(novoPedido());
+        maquininhaEsquece = true;
+        if (como === "o pedido zerou") fonte.novoPedido();
+        else reiniciar();
+        if (quem === "o Recomeçar") expect(await fonte.resolverSemResposta()).toEqual({ semConfirmacao: true });
+        else expect(await erroDe(fonte.pagarComCartao(novoPedido(2), 5000))).toBeInstanceOf(CartaoSemConfirmacao);
+        expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+      });
+
+  it("B1 (revisão do PR 696): a página reabriu com o cartão guardado; ele fica sem confirmação e a porta do Pagar o acha: marca", async () => {
+    const a = await fonte.pagarComCartao(novoPedido(), 2500);
+    fonte.mostrada(a, "aqui");
+    reiniciar();
+    await deixarSemConfirmacao(await txidDe(a.id));
+    await fonte.pagarComPix(novoPedido(2), 5000);
+    expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+  });
+
+  for (const como of ["o pedido zerou", "a página reabriu"] as const)
+    it(`L1 e L2: ${como}, a retomada devolve o cartão na maquininha e a tela o mostra (assumida): o sem confirmação dele marca o pedido de agora`, async () => {
+      const a = await fonte.pagarComCartao(novoPedido(), 2500);
+      fonte.mostrada(a, "aqui");
+      if (como === "o pedido zerou") fonte.novoPedido();
+      else reiniciar();
+      const r = await fonte.retomar();
+      expect(r).toMatchObject({ cobranca: { forma: "cartao", id: a.id } });
+      fonte.assumida(a.id);
+      maquininhaEsquece = true;
+      await fonte.cancelarCartao(a.id);
+      expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+    });
+
+  it("L14: a cobrança que a retomada devolveu e a tela NÃO mostrou fica com o dono de antes: não marca o pedido de agora", async () => {
+    const a = await fonte.pagarComCartao(novoPedido(), 2500);
+    fonte.mostrada(a, "aqui");
+    fonte.novoPedido();
+    expect(await fonte.retomar()).toMatchObject({ cobranca: { id: a.id } });
+    maquininhaEsquece = true;
+    await fonte.cancelarCartao(a.id);
     expect(fonte.semConfirmacaoNoPedido()).toBe(false);
   });
 

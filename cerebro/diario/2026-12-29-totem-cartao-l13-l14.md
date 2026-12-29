@@ -3,7 +3,7 @@
 Branch `fix/totem-cartao-l13-l14`, sem migração, sem hipótese nova (só ajustes da H305 e da L12 na 0066).
 
 - **L13:** na janela de 60 s da H305 (o "Pagar com cartão" sem resposta, ex.: 504 do proxy), o Pix e o Recomeçar dizem "Estamos
-  conferindo o pagamento no cartão. Espere 1 minuto e tente de novo, ou chame o atendente. Faltam N s." Fora da janela, o texto é o
+  conferindo o pagamento no cartão. Espere N s e tente de novo, ou chame o atendente." (L3 da revisão: sem prometer 1 minuto) Fora da janela, o texto é o
   de antes. Erro novo `ConferindoOCartao` em `apps/totem/fonte/servidor.ts` (continua `sem_resposta`, status 0); o Recomeçar
   (`app/partes/pix.ts`) usa a frase dele.
 - **L14:** a marca de "sem confirmação" é por pedido: `vezDoPedido` (o `novoPedido` aumenta), o número guardado em cada "Pagar" e
@@ -11,3 +11,14 @@ Branch `fix/totem-cartao-l13-l14`, sem migração, sem hipótese nova (só ajust
 - Testes: unidade (L13; L14 com a retomada de A segurada no cancelar enquanto B paga; Pagar que acaba depois de zerar o pedido) e
   tela (L13). Sabotagens: o código da `main` com os testes novos (3 vermelhos, o de B na linha da marca), a marca sem conferir o
   número (vermelho), a porta sem conferir o número (L12 e L14 vermelhos), a janela com o texto antigo (tela vermelha).
+
+## Revisão do PR 696 (reprovado; corrigido no mesmo PR)
+- **B1:** o Recomeçar, a porta do Pagar e a revisão marcam sempre o cartão sem confirmação que descobrem (o perdido pela chave, ou o
+  guardado no aparelho), seja de quem for: depois de a página reabrir ou de a internet cair e voltar, pode ser a mesma pessoa. Só a
+  retomada no descanso segue a regra do dono (L12). A tela também respeita o `semConfirmacao` que o Recomeçar devolve.
+- **B2:** o teste "a senha de antes chega com a conta" pausa o relógio 200 ms à frente (com nova tentativa), como o painel-servidor.
+- **L1 e L2:** o `assumir` implícito saiu; a tela chama `assumida(id)` ao mostrar a cobrança da retomada, e ela troca de dono.
+- **L3:** a frase da espera diz "Espere N s".
+- Testes novos: unidade (B1 nos 4 casos, guardada no aparelho, L1/L2 nos 2 casos, a não mostrada, retomada segurada no `ultima`
+  enquanto B paga) e tela (B1: reinício e queda de rede, pelo Recomeçar e pelo Pix). Sabotagens vermelhas e desfeitas.
+
