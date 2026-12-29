@@ -9,9 +9,11 @@ import {
   CARGOS,
   converterQuantidade,
   calculadorasDoCargo,
+  calculadorasParaATela,
   Fracao,
   IDS_DAS_CALCULADORAS,
   lerQuantidade,
+  MENSAGEM_DO_PONTO_DE_MILHAR,
   montarResultado,
   pode,
   podeVerCalculadora,
@@ -104,6 +106,19 @@ describe("quem vê cada calculadora (H1 da decisão 0083)", () => {
     }
   });
 
+  it("as calculadoras com conta por área (decisão 0083, item 2): custo do prato, desperdício, CMV e mercadoria", () => {
+    expect(CALCULADORAS.filter((c) => c.quemVe.porArea).map((c) => c.id).sort()).toEqual(["cmv_real", "cmv_teorico_x_real", "custo_do_prato", "desperdicio", "mercadoria"]);
+  });
+
+  it("a tela e a API recebem as calculadoras sem a regra interna (nomes das ações)", () => {
+    for (const c of CARGOS) {
+      const tela = calculadorasParaATela(c);
+      expect(tela.map((x) => x.id)).toEqual(calculadorasDoCargo(c).map((x) => x.id));
+      for (const x of tela) expect(Object.keys(x)).not.toContain("quemVe");
+      expect(JSON.stringify(tela)).not.toMatch(/\b(custos|cadastros|calculadoras|estoque|compras)\.[a-z_]+/);
+    }
+  });
+
   it("sem cargo ativo, nenhuma", () => {
     expect(calculadorasDoCargo(null)).toEqual([]);
     expect(podeVerCalculadora(undefined, "conversor")).toBe(false);
@@ -127,7 +142,7 @@ describe("conversor de unidades e embalagens (exemplos feitos à mão)", () => {
   it("2,5 kg = 2.500 g; 2.500 g = 2,5 kg", () => {
     // À mão: 2,5 × 1.000 = 2.500.
     expect(converterQuantidade(q("2,5"), u("kg"), u("g"))).toMatchObject({ texto: "2.500", aproximado: false });
-    expect(converterQuantidade(q("2.500"), u("g"), u("kg")).texto).toBe("2,5");
+    expect(converterQuantidade(q("2500"), u("g"), u("kg")).texto).toBe("2,5");
   });
   it("750 ml = 0,75 L; 1,25 L = 1.250 ml", () => {
     expect(converterQuantidade(q("750"), u("ml"), u("l")).texto).toBe("0,75");
@@ -158,9 +173,20 @@ describe("conversor de unidades e embalagens (exemplos feitos à mão)", () => {
     expect(e.codigo).toBe("dados_invalidos");
     expect(e.message).toContain("medidas diferentes");
   });
-  it("a quantidade: vírgula ou milhar brasileiro; recusa zero, negativa, texto e mais de 4 casas", async () => {
-    expect(textoDaFracao(q("1.000,5")).texto).toBe("1.000,5");
-    expect(textoDaFracao(q("0.5")).texto).toBe("0,5");
+  it("a quantidade: vírgula decimal; ponto com zero à esquerda é decimal; ponto de milhar recusado (revisão do PR 702)", async () => {
+    const valor = (t: string) => textoDaFracao(q(t)).texto;
+    expect(valor("0.5")).toBe("0,5");
+    expect(valor("0.500")).toBe("0,5");
+    expect(valor("0.250")).toBe("0,25");
+    expect(valor("00.500")).toBe("0,5");
+    expect(valor("0,500")).toBe("0,5");
+    expect(valor("1,5")).toBe("1,5");
+    expect(valor("1500")).toBe("1.500");
+    for (const milhar of ["1.500", "12.250", "2.500", "1.000.000", "1.500,5", "0.500,5"]) {
+      const e = await erroDe(Promise.resolve().then(() => lerQuantidade(milhar)));
+      expect(e.codigo, milhar).toBe("dados_invalidos");
+      expect(e.message, milhar).toBe(MENSAGEM_DO_PONTO_DE_MILHAR);
+    }
     for (const ruim of ["0", "-1", "abc", "1,23456", "", "1e3", "99999999999"]) {
       const e = await erroDe(Promise.resolve().then(() => lerQuantidade(ruim)));
       expect(e.codigo, ruim).toBe("dados_invalidos");

@@ -364,8 +364,6 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "etiqueta",
       },
       {
-        // Horários de venda e Tipos de produção viraram seções de Configurações (decisão 0042, parte 8). Quem tem só
-        // cadastros.ver (cozinheira, financeiro) vê nelas só o que já via, para ler.
         // Calculadoras (E32, decisão 0083): a cozinheira (que tem cadastros.ver e não usa o menu agrupado) chega por aqui;
         // cada calculadora confere a regra dela (H1). Quem usa a gestão inteira vê pelo menu agrupado.
         caminho: "/calculadoras",
@@ -375,6 +373,8 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "calculadora",
       },
       {
+        // Horários de venda e Tipos de produção viraram seções de Configurações (decisão 0042, parte 8). Quem tem só
+        // cadastros.ver (cozinheira, financeiro) vê nelas só o que já via, para ler.
         caminho: "/configuracoes",
         texto: "Configurações",
         acao: "cadastros.ver",

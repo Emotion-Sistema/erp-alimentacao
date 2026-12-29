@@ -102,7 +102,8 @@ export const CALCULADORAS: readonly Calculadora[] = [
     grupo: "Cozinha",
     pergunta: "Quanto custa fazer uma porção?",
     conta: "A soma dos ingredientes da ficha técnica, com rendimento e embalagem.",
-    quemVe: { umaDe: ["custos.ver"] },
+    // Só as fichas e os custos das áreas do estoque da pessoa (decisão 0083, item 2).
+    quemVe: { umaDe: ["custos.ver"], porArea: true },
     pronta: false,
   },
   {
@@ -246,6 +247,14 @@ export function calculadorasDoCargo(cargoAtivo: string | null | undefined): Calc
   return CALCULADORAS.filter((c) => podeVerCalculadora(cargoAtivo, c.id)).map((c) => ({ ...c, comValores: veValoresDaCalculadora(cargoAtivo, c.id) }));
 }
 
+/** A calculadora como vai para a tela: sem a regra interna de quem vê (os nomes das ações não saem do servidor). */
+export type CalculadoraNaTela = Omit<CalculadoraDoCargo, "quemVe">;
+
+/** As calculadoras do cargo, prontas para a tela e para a API (sem `quemVe`). */
+export function calculadorasParaATela(cargoAtivo: string | null | undefined): CalculadoraNaTela[] {
+  return calculadorasDoCargo(cargoAtivo).map(({ quemVe: _regra, ...c }) => c);
+}
+
 /**
  * A ação da tela Calculadoras (o item do menu): `cadastros.ver`. Todo cargo que vê alguma calculadora tem esta ação (o teste
  * `calculadoras-comum.teste.ts` confere), e quem a tem vê pelo menos o conversor.
@@ -322,11 +331,19 @@ export const CASAS_DO_CONVERSOR = 4;
 /** Maior quantidade aceita (o estoque guarda até 10 dígitos inteiros). */
 const QUANTIDADE_MAXIMA = new Fracao(10_000_000n);
 
-/** "2,5", "1.000,25", "0.5" → fração exata. Recusa vazio, zero, negativo, mais de 4 casas e o que não é número. */
+/** A mesma recusa das importações (estoque e fichas): ponto de milhar é ambíguo, a vírgula é que separa os decimais. */
+export const MENSAGEM_DO_PONTO_DE_MILHAR = "Use vírgula para os decimais (ex.: 1,5) e escreva sem ponto de milhar (ex.: 1500).";
+
+/**
+ * "2,5", "0,500", "1500" → fração exata. O ponto com zero à esquerda é decimal ("0.5", "0.250" = 0,25; "00.500" = 0,5). Recusa
+ * o que pode ser milhar ("1.500", "12.250", "1.000.000": ponto seguido de grupos de 3 dígitos, sem zero à esquerda) e o ponto
+ * de milhar com vírgula ("1.500,5"), com a mensagem das importações; e vazio, zero, negativo, mais de 4 casas e o que não é
+ * número. Nunca adivinha: "1.500" não vira 1500 nem 1,5 sem a pessoa dizer.
+ */
 export function lerQuantidade(texto: string, rotulo = "a quantidade"): Fracao {
   const t = String(texto ?? "").trim();
-  // Formato brasileiro com milhar ("1.000,5") ou simples ("1000,5" / "1000.5").
-  const limpo = /^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t) ? t.replace(/\./g, "").replace(",", ".") : t.replace(",", ".");
+  if ((t.includes(".") && t.includes(",")) || /^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) throw new ErroDeRegra("dados_invalidos", MENSAGEM_DO_PONTO_DE_MILHAR);
+  const limpo = t.replace(",", ".");
   if (!/^\d{1,10}(\.\d{1,4})?$/.test(limpo)) throw new ErroDeRegra("dados_invalidos", `Escreva ${rotulo} com números, até 4 casas depois da vírgula (ex.: 2,5).`);
   const f = Fracao.decimal(limpo);
   if (f.ehZero()) throw new ErroDeRegra("dados_invalidos", `${rotulo[0]!.toUpperCase()}${rotulo.slice(1)} precisa ser maior que zero.`);

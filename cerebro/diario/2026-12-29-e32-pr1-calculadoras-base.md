@@ -31,8 +31,13 @@ conversor de unidades e embalagens. Sem nada que dependa da E30 (que está sendo
 - PRs 2 a 7 da E32.
 
 ## O que deu errado ou surpreendeu
-- A decisão começou como 0078, mas a E30 (PR 700) já usa 0078 e a E31 (PR 701) usa 0082: ficou 0083 (o próximo livre
-  acima dos PRs abertos). Sem migração neste PR.
+- A decisão começou como 0078; a E30 (PR 700) reservou a 0079 e a E31 (PR 701) usa a 0082: ficou 0083 (o próximo livre
+  acima dos PRs abertos; a 0078 ficou livre). Sem migração neste PR.
+- Revisão do PR 702 (1 bloqueador e 10 leves), corrigidos no mesmo branch: "0.250" virava 250 (o ponto agora só é decimal
+  com zero à esquerda; "1.500" e "1.500,5" são recusados, como nas importações); "menos de 0,0001" no resultado minúsculo;
+  aviso sem dizer que algo fica guardado; as áreas (`porArea`) ligadas em `exigirCalculadora`, com teste cargo por cargo;
+  custo do prato por área; a API e a tela sem a regra interna de quem vê; id sem espaço no bloco; resposta antiga do
+  conversor descartada.
 - O CI do PR (Testes de tela 1) falhou no `avisos.spec.ts`, fora das calculadoras: o "Li e entendi" gravava o resolvido
   com o `now()` do início da transação, e a central tinha gravado o visto no meio, mais novo; a regra do banco
   (`aviso_destino_check2`) recusava. Corrigido em `resolverAviso` (o resolvido fica no mais novo dos dois), com teste que

@@ -9,7 +9,7 @@ import type { Banco } from "@erp/banco";
 import {
   CALCULADORAS,
   calculadoraPorId,
-  calculadorasDoCargo,
+  calculadorasParaATela,
   converterQuantidade,
   equivalencia,
   lerQuantidade,
@@ -19,15 +19,16 @@ import {
   UNIDADES_PADRAO_DO_CONVERSOR,
   veValoresDaCalculadora,
   type BaseDaUnidade,
-  type CalculadoraDoCargo,
+  type CalculadoraNaTela,
   type FonteDoNumero,
   type IdDaCalculadora,
   type PassoDaConta,
   type ResultadoDaCalculadora,
   type UnidadeDoConversor,
 } from "./calculadoras-comum";
-import { decimalLimpo } from "./cadastros";
+import { decimalLimpo, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
+import { exigirAreasDosCustos } from "./estoque";
 import { Fracao } from "./fichas-comum";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -35,23 +36,31 @@ import { validar } from "./validar";
 
 /**
  * Confere, no servidor, que o cargo ativo abre a calculadora: basta UMA das ações de `quemVe.umaDe`. Sem nenhuma, a
- * recusa (e a linha da auditoria) sai pela primeira ação da lista. Devolve quem pede e se ele vê os valores em R$.
+ * recusa (e a linha da auditoria) sai pela primeira ação da lista. Devolve quem pede, se ele vê os valores em R$ e, nas
+ * calculadoras com `porArea`, as áreas do estoque cujos números ela pode usar (`areas`; nas outras, null): todas com
+ * `custos.ver_estoque`, senão as áreas de que a pessoa cuida; sem nenhuma, recusa (auditado). A conta de cada calculadora
+ * com `porArea` usa SÓ estas áreas (decisão 0083, item 2); o teste `calculadoras.teste.ts` confere cargo por cargo.
  */
-export async function exigirCalculadora(db: Banco, ator: Ator | null, id: IdDaCalculadora): Promise<{ ator: Ator; comValores: boolean }> {
+export async function exigirCalculadora(
+  db: Banco,
+  ator: Ator | null,
+  id: IdDaCalculadora,
+): Promise<{ ator: Ator; comValores: boolean; areas: AreaEstoque[] | null }> {
   const c = calculadoraPorId(id);
   if (!c) throw new ErroDeRegra("nao_encontrado", "Calculadora não encontrada.");
   const acao = (ator && c.quemVe.umaDe.find((a) => pode(ator.cargoAtivo, a))) || c.quemVe.umaDe[0]!;
   const quem = await exigir(db, ator, acao, { tipo: "calculadora", id });
-  return { ator: quem, comValores: veValoresDaCalculadora(quem.cargoAtivo, id) };
+  const areas = c.quemVe.porArea ? (await exigirAreasDosCustos(db, quem)).areas : null;
+  return { ator: quem, comValores: veValoresDaCalculadora(quem.cargoAtivo, id), areas };
 }
 
 /**
- * A lista das calculadoras que o cargo ativo vê (a tela Calculadoras). A tela pede `cadastros.ver`; quem não vê nenhuma
- * calculadora é recusado como a tela.
+ * A lista das calculadoras que o cargo ativo vê (a tela Calculadoras), sem a regra interna de quem vê. A tela pede
+ * `cadastros.ver`; quem não a tem é recusado como a tela.
  */
-export async function verCalculadorasDoCargo(db: Banco, ator: Ator | null): Promise<{ calculadoras: CalculadoraDoCargo[]; total: number }> {
+export async function verCalculadorasDoCargo(db: Banco, ator: Ator | null): Promise<{ calculadoras: CalculadoraNaTela[]; total: number }> {
   const quem = await exigir(db, ator, "cadastros.ver", { tipo: "calculadora" });
-  return { calculadoras: calculadorasDoCargo(quem.cargoAtivo), total: CALCULADORAS.length };
+  return { calculadoras: calculadorasParaATela(quem.cargoAtivo), total: CALCULADORAS.length };
 }
 
 // ---------------------------------------------------------------- conversor
@@ -193,7 +202,9 @@ export async function converterNaCalculadora(db: Banco, ator: Ator | null, dados
 
   const qtdTexto = textoDaFracao(quantidade).texto;
   const naBase = textoDaFracao(r.naBase);
-  const resultado = `${r.aproximado ? "cerca de " : ""}${r.texto} ${para.nome}`;
+  // Resultado menor que a última casa mostrada: "menos de 0,0001 kg", nunca "cerca de 0 kg".
+  const quaseZero = r.texto === "0" && !r.exato.ehZero();
+  const resultado = quaseZero ? `menos de 0,0001 ${para.nome}` : `${r.aproximado ? "cerca de " : ""}${r.texto} ${para.nome}`;
   const conta: PassoDaConta[] = [];
   for (const u of de.codigo === para.codigo ? [de] : [de, para])
     if (u.quantidadeBase !== "1") conta.push({ texto: `Quanto vale ${u.origem === "simulacao" ? "a embalagem simulada" : "cada unidade"}`, valor: equivalencia(u), simulado: u.origem === "simulacao" });
@@ -209,7 +220,8 @@ export async function converterNaCalculadora(db: Banco, ator: Ator | null, dados
   if ([de, para].some((u) => u.origem === "padrao")) fontes.push({ nome: "Unidades padrão (1 kg = 1.000 g; 1 L = 1.000 ml; 1 dz = 12 un)", origem: "Lista pronta do estoque", quando: null });
 
   const avisos: string[] = [];
-  if (r.aproximado) avisos.push("A conta não fecha em 4 casas: o resultado foi arredondado (a conta exata continua guardada).");
+  if (quaseZero) avisos.push("O resultado é menor que 0,0001: escolha uma unidade menor para ver o número.");
+  else if (r.aproximado) avisos.push("A conta não fecha em 4 casas: o resultado mostrado foi arredondado.");
   return montarResultado({
     calculadora: "conversor",
     valor: resultado,

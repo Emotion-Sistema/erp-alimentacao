@@ -1,4 +1,4 @@
-import { calculadorasDoCargo, pode, usaMenuAgrupado } from "@erp/dominio";
+import { calculadorasParaATela, pode, usaMenuAgrupado } from "@erp/dominio";
 import { Casca } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
 import { Calculadoras } from "./Calculadoras";
@@ -17,7 +17,7 @@ export default async function Pagina() {
   const app = usaMenuAgrupado(ator.cargoAtivo) ? "gestao" : pode(ator.cargoAtivo, "financeiro.ver") ? "financeiro" : "cadastros";
   return (
     <Casca ator={ator} app={app} exige="cadastros.ver">
-      <Calculadoras calculadoras={calculadorasDoCargo(ator.cargoAtivo)} />
+      <Calculadoras calculadoras={calculadorasParaATela(ator.cargoAtivo)} />
     </Casca>
   );
 }

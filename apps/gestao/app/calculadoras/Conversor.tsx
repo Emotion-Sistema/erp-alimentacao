@@ -6,7 +6,7 @@
  * o resultado, a conta passo a passo, de onde vieram os números e a marca "Simulação" quando a pessoa digita uma embalagem à
  * mão. Não grava nada.
  */
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import type { BaseDaUnidade, ResultadoDaCalculadora, UnidadeDoConversor } from "@erp/dominio/calculadoras";
 import { chamar } from "../chamar";
@@ -36,6 +36,8 @@ export function Conversor({ aoFechar }: { aoFechar: () => void }) {
   const [resultado, setResultado] = useState<ResultadoDaCalculadora | null>(null);
   const [erro, setErro] = useState("");
   const [calculando, setCalculando] = useState(false);
+  // Número do último pedido de conta: a resposta de um pedido antigo (feito antes de mudar um campo) é descartada.
+  const pedido = useRef(0);
 
   const carregar = async () => {
     setErroAoCarregar("");
@@ -66,6 +68,8 @@ export function Conversor({ aoFechar }: { aoFechar: () => void }) {
   const unidadesDaSimulada = padrao.filter((u) => !ingrediente || u.base === ingrediente.base).map((u) => ({ valor: u.codigo, texto: u.nome }));
 
   const mudou = () => {
+    pedido.current++;
+    setCalculando(false);
     setResultado(null);
     setErro("");
   };
@@ -90,6 +94,7 @@ export function Conversor({ aoFechar }: { aoFechar: () => void }) {
 
   const calcular = async (e?: FormEvent) => {
     e?.preventDefault();
+    const este = ++pedido.current;
     setCalculando(true);
     setErro("");
     const r = await chamar<ResultadoDaCalculadora>("/api/calculadoras/conversor", "POST", {
@@ -99,6 +104,7 @@ export function Conversor({ aoFechar }: { aoFechar: () => void }) {
       para: paraValido,
       simulada: comSimulada ? { nome: simNome, quantidade: simQuantidade, unidade: simUnidade } : null,
     });
+    if (este !== pedido.current) return;
     setCalculando(false);
     if (r.ok && r.dados) setResultado(r.dados);
     else {

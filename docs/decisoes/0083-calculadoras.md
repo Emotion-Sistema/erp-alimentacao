@@ -27,6 +27,9 @@
      cozinheira e programador). O rendimento só mostra R$ com `custos.ver`.
    - Custo do prato, CMV real e CMV teórico x real: `custos.ver` (os da linha acima, menos o supervisor e a cozinheira),
      com os números só das áreas do estoque da pessoa (ou de todas, com `custos.ver_estoque`).
+   - **As áreas valem no servidor:** toda calculadora com `porArea` (custo do prato, desperdício, CMV real, CMV teórico x
+     real e mercadoria) recebe de `exigirCalculadora` as áreas que a pessoa pode usar (todas com `custos.ver_estoque`; senão
+     as de que ela cuida; nenhuma: recusa, na auditoria). A conta usa só essas áreas.
    - Desperdício: quem cuida de uma área do estoque ou lê os custos do estoque (`estoque.cozinha`, `estoque.salao` ou
      `custos.ver_estoque`), da própria área; R$ só com `custos.ver` (o supervisor e a cozinheira veem só as quantidades).
    - Mercadoria (quanto comprar): quem compra ou lê os custos do estoque (`compras.gerenciar` ou `custos.ver_estoque`), R$
@@ -34,8 +37,9 @@
    - **Hipótese nova:** o auxiliar de cozinha não vê nenhuma calculadora (hoje ele não vê ficha técnica nem cadastro).
      Atendente, caixa, motoboy e contador também não.
 3. **A tela Calculadoras** (`/calculadoras`, modelo Painel + gaveta, decisão 0042) pede `cadastros.ver`: todo cargo que vê
-   alguma calculadora tem essa ação, e quem a tem vê pelo menos o conversor (teste). Fica no menu agrupado (Relatórios), no
-   aplicativo Cadastros (a cozinheira) e no aplicativo Financeiro (pela ação `calculadoras.negocio`). Só aparecem as
+   alguma calculadora tem essa ação, e quem a tem vê pelo menos o conversor (teste). Fica no menu agrupado em **Cozinha e
+   estoque** (e não em Relatórios: o supervisor usa o conversor, a escala, o rendimento e o desperdício, e não vê o grupo
+   Relatórios), no aplicativo Cadastros (a cozinheira) e no aplicativo Financeiro (pela ação `calculadoras.negocio`). Só aparecem as
    calculadoras que o cargo vê; as que ainda não estão prontas aparecem como "Em construção", com o que falta.
 4. **Formato comum do resultado** (`ResultadoDaCalculadora`): o valor, uma frase, a conta passo a passo, as fontes (nome,
    origem e quando foi gravado), o período (quando houver), a hora da conta, os avisos e os números trocados à mão. A marca
@@ -44,7 +48,12 @@
 5. **Nenhuma calculadora grava ou muda nada** (preço, ficha, cadastro, estoque): só leem e calculam. Mudar é decisão de
    pessoa, na tela de cada cadastro. A sugestão de preço nunca muda o preço sozinha.
 6. **Dinheiro e quantidades exatos (H11):** frações de inteiros (`Fracao` das fichas), arredondamento só para mostrar, meio
-   para cima. O conversor mostra até 4 casas e diz "cerca de" quando arredonda (a conta exata continua guardada).
+   para cima. O conversor mostra até 4 casas, diz "cerca de" quando arredonda e "menos de 0,0001" quando o resultado é menor
+   que a última casa.
+   **Números digitados:** a vírgula separa os decimais ("1,5", "0,500"); o ponto com zero à esquerda também é decimal
+   ("0.5", "0.250"). O que pode ser ponto de milhar ("1.500", "12.250") e o milhar com vírgula ("1.500,5") são recusados
+   com a mesma mensagem das importações ("Use vírgula para os decimais (ex.: 1,5) e escreva sem ponto de milhar (ex.:
+   1500)"): o sistema nunca adivinha se "1.500" é mil e quinhentos ou um e meio.
 7. **Conversor (PR 1):** sem ingrediente, só as unidades padrão (kg e g, L e ml, un e dz); com ingrediente, também as
    embalagens **ativas** dele (as conversões de compra do cadastro). Medidas diferentes (quilo em litro) são recusadas: o
    conversor nunca chuta densidade. Uma embalagem digitada à mão ("1 caixa grande = 10 L") faz o resultado ser simulação,

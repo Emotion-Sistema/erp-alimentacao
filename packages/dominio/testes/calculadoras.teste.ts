@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   CARGOS,
+  calculadoraPorId,
   calculadorasDoCargo,
   converterNaCalculadora,
   exigirCalculadora,
@@ -81,6 +82,26 @@ describe("quem vê cada calculadora, conferido no servidor (H1)", () => {
     }
   });
 
+  it("calculadoras por área (porArea): o servidor devolve só as áreas da pessoa; as outras, nenhuma área (decisão 0083, item 2)", async () => {
+    const TODAS = ["cozinha", "bebidas_salao", "cafeteria", "sorvete"];
+    // Quem lê os custos de todas as áreas (custos.ver_estoque) recebe todas; o supervisor, as do salão; a cozinheira, a cozinha.
+    const ESPERADAS: Partial<Record<Cargo, string[]>> = {
+      dono: TODAS, administrador: TODAS, gerente_geral: TODAS, gerente: TODAS, financeiro: TODAS, programador: TODAS,
+      supervisor: ["bebidas_salao", "cafeteria", "sorvete"], cozinheira: ["cozinha"],
+    };
+    let porArea = 0;
+    for (const c of CARGOS)
+      for (const id of IDS_DAS_CALCULADORAS) {
+        if (!podeVerCalculadora(c, id)) continue;
+        const r = await exigirCalculadora(db, quem(c), id);
+        if (calculadoraPorId(id)!.quemVe.porArea) {
+          porArea++;
+          expect(r.areas, `${c} ${id}`).toEqual(ESPERADAS[c]);
+        } else expect(r.areas, `${c} ${id}`).toBeNull();
+      }
+    expect(porArea).toBeGreaterThan(0);
+  });
+
   it("desperdício: o supervisor e a cozinheira abrem sem R$; o financeiro (sem área, só leitura) abre com R$", async () => {
     expect((await exigirCalculadora(db, quem("supervisor"), "desperdicio")).comValores).toBe(false);
     expect((await exigirCalculadora(db, quem("cozinheira"), "desperdicio")).comValores).toBe(false);
@@ -100,6 +121,7 @@ describe("quem vê cada calculadora, conferido no servidor (H1)", () => {
         const r = await verCalculadorasDoCargo(db, quem(c));
         expect(r.calculadoras.map((x) => [x.id, x.comValores]), c).toEqual(esperado.map((x) => [x.id, x.comValores]));
         expect(r.total).toBe(16);
+        expect(JSON.stringify(r)).not.toContain("quemVe");
       } else {
         expect((await erroDe(verCalculadorasDoCargo(db, quem(c)))).codigo, c).toBe("sem_permissao");
       }
@@ -137,6 +159,24 @@ describe("conversor de unidades e embalagens", () => {
     const d = await converterNaCalculadora(db, quem("supervisor"), { quantidade: "1", de: "un", para: "dz" });
     expect(d.valor).toBe("cerca de 0,0833 dz");
     expect(d.avisos.join(" ")).toContain("arredondado");
+  });
+
+  it("resultado menor que a última casa: \"menos de 0,0001 kg\", nunca \"cerca de 0\"; o aviso não diz que algo fica guardado", async () => {
+    const r = await converterNaCalculadora(db, quem("cozinheira"), { quantidade: "0,0001", de: "g", para: "kg" });
+    expect(r.valor).toBe("menos de 0,0001 kg");
+    expect(r.avisos.join(" ")).toContain("unidade menor");
+    const d = await converterNaCalculadora(db, quem("cozinheira"), { quantidade: "1", de: "un", para: "dz" });
+    expect(d.avisos.join(" ")).not.toMatch(/guardad/);
+  });
+
+  it("\"0.250\" kg é 0,25 kg (250 g), não 250 kg; \"1.500\" é recusado com a mensagem das importações", async () => {
+    expect((await converterNaCalculadora(db, quem("cozinheira"), { quantidade: "0.250", de: "kg", para: "g" })).valor).toBe("250 g");
+    const e = await erroDe(converterNaCalculadora(db, quem("cozinheira"), { quantidade: "1.500", de: "kg", para: "g" }));
+    expect(e.message).toContain("sem ponto de milhar");
+    const s = await erroDe(
+      converterNaCalculadora(db, quem("cozinheira"), { quantidade: "1", de: "simulada", para: "un", simulada: { nome: "caixa", quantidade: "1.500", unidade: "un" } }),
+    );
+    expect(s.message).toContain("sem ponto de milhar");
   });
 
   it("10 kg de farinha = 0,4 saco de 25 kg", async () => {

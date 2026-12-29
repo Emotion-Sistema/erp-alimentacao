@@ -8,11 +8,19 @@
  */
 import { useState } from "react";
 import { Botao, SeloDeSituacao } from "@erp/interface";
-import { GRUPOS_DAS_CALCULADORAS, type CalculadoraDoCargo, type IdDaCalculadora } from "@erp/dominio/calculadoras";
+import { GRUPOS_DAS_CALCULADORAS, type CalculadoraNaTela, type IdDaCalculadora } from "@erp/dominio/calculadoras";
 import { BlocoDoPainel } from "../painel/Painel";
 import { Conversor } from "./Conversor";
 
-export function Calculadoras({ calculadoras }: { calculadoras: CalculadoraDoCargo[] }) {
+/** Id sem espaço nem acento para o `aria-labelledby` do bloco ("Compras e entrega" vira "compras-e-entrega"). */
+const idDoGrupo = (g: string) =>
+  g
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
+
+export function Calculadoras({ calculadoras }: { calculadoras: CalculadoraNaTela[] }) {
   const [aberta, setAberta] = useState<IdDaCalculadora | null>(null);
   const grupos = GRUPOS_DAS_CALCULADORAS.map((g) => ({ grupo: g, itens: calculadoras.filter((c) => c.grupo === g) })).filter((g) => g.itens.length > 0);
   return (
@@ -27,7 +35,7 @@ export function Calculadoras({ calculadoras }: { calculadoras: CalculadoraDoCarg
         </div>
       </div>
       {grupos.map(({ grupo, itens }) => (
-        <BlocoDoPainel key={grupo} id={`calc-${grupo}`} titulo={grupo} testid={`grupo-${grupo}`}>
+        <BlocoDoPainel key={grupo} id={`calc-${idDoGrupo(grupo)}`} titulo={grupo} testid={`grupo-${grupo}`}>
           <ul className="calc-lista">
             {itens.map((c) => (
               <li key={c.id} className="calc-item" data-testid={`calculadora-${c.id}`}>
