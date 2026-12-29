@@ -141,6 +141,7 @@ DECLARE
   v_pedido integer;
   v_cheio boolean;
   v_mov bigint;
+  v_motivos text[];
 BEGIN
   IF current_user <> 'erp_loja' THEN
     RETURN NEW;
@@ -161,24 +162,44 @@ BEGIN
   IF NEW.tipo IN ('mesa.chamado', 'mesa.cliente_encerrou') THEN
     -- O nome da mesa no começo do texto ("Mesa", "Mesa 4", "Mesa 4 (Varanda)"), como mesaDoCodigo/nomeDaMesa.
     IF NEW.tipo = 'mesa.chamado' THEN
+      -- Como avisoDoChamado (mesa-qr.ts, PR 710): o motivo (o último), os motivos juntos quando são mais de um, e, com o
+      -- celular, a sessão, o pedido e o chamado (o evento "chamou" gravado nesta transação).
       v_mesa := CASE WHEN jsonb_typeof(d -> 'mesa') = 'string' THEN d ->> 'mesa' END;
+      IF v_chaves @> ARRAY['motivos'] THEN
+        v_motivos := CASE WHEN jsonb_typeof(d -> 'motivos') = 'array' AND jsonb_array_length(d -> 'motivos') BETWEEN 2 AND 3
+                            AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(d -> 'motivos') x(e) WHERE jsonb_typeof(x.e) <> 'string')
+                          THEN ARRAY(SELECT x.e #>> '{}' FROM jsonb_array_elements(d -> 'motivos') WITH ORDINALITY x(e, n) ORDER BY x.n) END;
+      ELSE
+        v_motivos := ARRAY[d ->> 'motivo'];
+      END IF;
+      ok := v_motivos IS NOT NULL AND jsonb_typeof(d -> 'motivo') = 'string' AND v_motivos[cardinality(v_motivos)] = d ->> 'motivo'
+        AND v_motivos <@ ARRAY['ajustar', 'conta', 'outro']
+        AND cardinality(v_motivos) = (SELECT count(DISTINCT x) FROM unnest(v_motivos) x);
       IF v_chaves = ARRAY['mesa', 'motivo'] THEN
         v_rotulo := 'um cliente';
         -- Sem ter entrado: um por mesa e motivo a cada 5 minutos (a mesma regra do código, sob a trava dele).
-        ok := NOT EXISTS (SELECT 1 FROM aviso a WHERE a.unidade_id = NEW.unidade_id AND a.tipo = 'mesa.chamado' AND a.dados ->> 'mesa' = v_mesa
+        ok := ok AND NOT EXISTS (SELECT 1 FROM aviso a WHERE a.unidade_id = NEW.unidade_id AND a.tipo = 'mesa.chamado' AND a.dados ->> 'mesa' = v_mesa
                             AND a.dados ->> 'motivo' = d ->> 'motivo' AND NOT (a.dados ? 'sessaoId') AND a.criado_em > now() - interval '5 minutes');
-      ELSIF v_chaves = ARRAY['mesa', 'motivo', 'pedidoId', 'sessaoId'] THEN
+      ELSIF v_chaves IN (ARRAY['chamadoId', 'mesa', 'motivo', 'pedidoId', 'sessaoId'], ARRAY['chamadoId', 'mesa', 'motivo', 'motivos', 'pedidoId', 'sessaoId']) THEN
         SELECT coalesce(s.nome, 'Cliente ' || s.numero) INTO v_rotulo
         FROM mesa_sessao s JOIN mesa_qr q ON q.id = s.mesa_qr_id JOIN pedido p ON p.id = s.pedido_id
-        WHERE jsonb_typeof(d -> 'sessaoId') = 'number' AND jsonb_typeof(d -> 'pedidoId') = 'number'
+        WHERE jsonb_typeof(d -> 'sessaoId') = 'number' AND jsonb_typeof(d -> 'pedidoId') = 'number' AND jsonb_typeof(d -> 'chamadoId') = 'number'
           AND s.id::text = d ->> 'sessaoId' AND s.pedido_id::text = d ->> 'pedidoId' AND q.mesa = v_mesa AND p.unidade_id = NEW.unidade_id
-          AND EXISTS (SELECT 1 FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo = 'chamou' AND e.motivo = d ->> 'motivo' AND e.em >= now());
-        ok := v_rotulo IS NOT NULL;
+          -- O chamado deste aviso: o "chamou" deste celular gravado nesta transação, de um dos motivos.
+          AND EXISTS (SELECT 1 FROM mesa_sessao_evento e WHERE e.id::text = d ->> 'chamadoId' AND e.sessao_id = s.id AND e.tipo = 'chamou'
+                        AND e.motivo = ANY (v_motivos) AND e.em >= now())
+          -- Cada motivo junto: um "chamou" deste celular depois do último "Atendi".
+          AND NOT EXISTS (SELECT 1 FROM unnest(v_motivos) mo WHERE NOT EXISTS (
+                SELECT 1 FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo = 'chamou' AND e.motivo = mo
+                  AND e.id > coalesce((SELECT max(t.id) FROM mesa_sessao_evento t WHERE t.sessao_id = s.id AND t.tipo = 'atendido'), 0)));
+        ok := ok AND v_rotulo IS NOT NULL;
+      ELSE
+        ok := false;
       END IF;
-      ok := ok AND d ->> 'motivo' IN ('ajustar', 'conta', 'outro') AND NEW.prioridade = 'urgente'
-        AND EXISTS (SELECT 1 FROM mesa_qr q WHERE q.unidade_id = NEW.unidade_id AND q.mesa = v_mesa);
+      ok := ok AND NEW.prioridade = 'urgente' AND EXISTS (SELECT 1 FROM mesa_qr q WHERE q.unidade_id = NEW.unidade_id AND q.mesa = v_mesa);
       v_sufixo := ': ' || v_rotulo || ' chamou o atendente ('
-        || CASE d ->> 'motivo' WHEN 'ajustar' THEN 'ajustar o pedido' WHEN 'conta' THEN 'pedir a conta' ELSE 'outra coisa' END || ').';
+        || (SELECT string_agg(CASE x.mo WHEN 'ajustar' THEN 'ajustar o pedido' WHEN 'conta' THEN 'pedir a conta' ELSE 'outra coisa' END, ' + ' ORDER BY x.n)
+            FROM unnest(v_motivos) WITH ORDINALITY x(mo, n)) || ').';
     ELSE
       IF v_chaves = ARRAY['pedidoId', 'sessaoId'] THEN
         SELECT coalesce(s.nome, 'Cliente ' || s.numero) INTO v_rotulo
