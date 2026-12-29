@@ -54,8 +54,9 @@ const MENU: Record<string, Esperado> = {
   supervisor: {
     nome: "Supervisor",
     menu: {
-      grupos: GRUPOS.filter((g) => g !== "Relatórios"),
-      tem: ["Autorizações", "Estoque do salão", "Funcionários", "Histórico de pedidos", "Notas fiscais"],
+      // Relatórios: só os Painéis, do salão e sem R$ (E33, decisão 0081, H1).
+      grupos: GRUPOS,
+      tem: ["Autorizações", "Estoque do salão", "Funcionários", "Histórico de pedidos", "Notas fiscais", "Painéis"],
       naoTem: ["Auditoria", "Fechamentos do caixa", "Cofre", "Estoque da cozinha", "Turnos", "Contas"],
     },
     funcionarios: true,

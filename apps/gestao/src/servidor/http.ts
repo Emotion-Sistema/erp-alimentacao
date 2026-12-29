@@ -42,6 +42,7 @@ const STATUS: Record<ErroDeRegra["codigo"], number> = {
   segundo_fator: 401,
   confirmar_codigo: 401,
   trocar_senha: 409,
+  desatualizado: 409,
 };
 
 export function json(dados: unknown, status = 200, cabecalhos: HeadersInit = {}): Response {
