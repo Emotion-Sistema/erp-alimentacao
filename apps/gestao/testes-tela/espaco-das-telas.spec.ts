@@ -44,7 +44,7 @@ async function medir(page: Page) {
 
 for (const [aparelho, width, height] of [["celular", 390, 844], ["computador", 1440, 900]] as const) {
   test(`12 px em toda tela (${aparelho})`, async ({ page }) => {
-    test.setTimeout(330_000);
+    test.setTimeout(240_000);
     await page.setViewportSize({ width, height });
     await entrar(page, "programador", true);
 
@@ -63,10 +63,6 @@ for (const [aparelho, width, height] of [["celular", 390, 844], ["computador", 1
       await page.waitForURL((u) => u.pathname === c);
     };
     for (const c of TELAS) await ir(c);
-    // A volta medida começa num minuto novo do fusível da gestão (1.200 pedidos por minuto por sessão, contados no minuto do
-    // relógio; apps/gestao/src/servidor/limites.ts): as três voltas seguidas, com as telas que só crescem, passavam dele, e a
-    // tela abria com "Muitos pedidos seguidos" (CI do PR 735, /site/inicio). A espera é da virada do minuto do limite.
-    await page.waitForTimeout(60_000 - (Date.now() % 60_000) + 1_000);
     for (const c of TELAS) {
       await ir(c);
       // A espera é da tela nova terminar de montar (não de tempo): a medida tem de chegar à de quando abriu direto.
