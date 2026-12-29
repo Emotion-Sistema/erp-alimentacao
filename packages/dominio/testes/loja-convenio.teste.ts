@@ -472,7 +472,11 @@ describe("migração 0175: a conta paga do resto zero só pela função estreita
         (x) => x.mesa,
       ),
     );
-    const livre = [...MESAS_DA_LOJA].reverse().find((m) => !abertas.has(m.codigo))!.codigo;
+    // Com as 11 mesas ocupadas por pedidos de outros arquivos (o banco de teste é um só e a ordem dos arquivos é sorteada;
+    // falha do CI do PR 711), libera a última fechando o que estiver aberto nela, como o caixa faria (pedidos-comanda.teste.ts).
+    const livre = ([...MESAS_DA_LOJA].reverse().find((m) => !abertas.has(m.codigo)) ?? MESAS_DA_LOJA[MESAS_DA_LOJA.length - 1]!).codigo;
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por)
+      SELECT p.id, 'fechado', ${gerente.usuarioId} FROM pedido p WHERE p.mesa = ${livre} AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db);
     const daMesa = await abrirPedido(db, atendente, { tipo: "mesa", mesa: livre });
     const mesa = daMesa.pedidoId;
     const balcao = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
