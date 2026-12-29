@@ -205,7 +205,8 @@ describe("a chave no cadastro", () => {
     }
     // Dar outro cargo depois não mexe na chave (o contador continua "não").
     const c = await funcionario("contador");
-    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) SELECT ${c.id}, 'atendente', unidade_id, ${dono.usuarioId} FROM usuario_perfil WHERE usuario_id = ${c.id}`.execute(db);
+    // Dado antigo (de antes de 26/12/2026): hoje o darCargo e o banco (migração 0176) recusam.
+    await cargoDeDadoAntigo(db, c.id, "atendente", dono.usuarioId);
     expect((await chave(c.id))!.ligado).toBe(false);
     const tecnico = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
     expect((await chave(tecnico))?.ligado ?? false).toBe(false);
