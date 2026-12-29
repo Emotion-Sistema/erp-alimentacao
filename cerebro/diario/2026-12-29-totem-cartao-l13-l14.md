@@ -41,3 +41,7 @@ Branch `fix/totem-cartao-l13-l14`, sem migração, sem hipótese nova (só ajust
   depois Recomeçar ou Pagar; retomada do descanso; L2 nos 2 casos) e tela (Recomeçar direto; retomada de 5 s e Recomeçar;
   retomada, Pix e Recomeçar). Sabotagens vermelhas e desfeitas por cópia de segurança.
 
+- Merge da `main` (PRs 713 e 731) sem conflito. Os testes de tela "a senha de antes chega com a conta", "... com o próximo cliente
+  montando o pedido" (`servidor-reiniciou.spec.ts:126`, da `main`) e os do cartão guardado agora param o relógio ANTES do pagamento
+  (`pararORelogio`). Causa: com o relógio correndo sozinho, a consulta de 2 s gastava a falha da volta antes do reinício. Provado
+  com uma espera real de 3 s antes do reinício: a versão antiga falha e a nova passa.
