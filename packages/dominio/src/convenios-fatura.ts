@@ -305,16 +305,25 @@ export async function quitarFatura(db: Banco, ator: Ator | null, dados: unknown)
   const f = await faturaDaUnidade(db, quem.unidadeId, d.faturaId);
   const hoje = (await agoraNaLoja(db, quem.unidadeId)).data;
   if (d.recebidoEm > hoje) throw new ErroDeRegra("dados_invalidos", "A data do recebimento não pode ser depois de hoje.");
-  if (await chaveRepetida(db, "convenio_fatura_quitacao", d.chave, { por: quem.usuarioId, alvo: d.faturaId })) return montarExtrato(db, quem, f.convenio_id, f.mes);
+  const dono = { por: quem.usuarioId, alvo: d.faturaId };
+  if (await chaveRepetida(db, "convenio_fatura_quitacao", d.chave, dono)) return montarExtrato(db, quem, f.convenio_id, f.mes);
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_fatura:${f.convenio_id}`}))`.execute(trx);
-    if ((await sql`SELECT 1 FROM convenio_fatura_quitacao WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;
+    // A 2ª leitura confere o mesmo que a 1ª (de quem é a chave e de qual fatura): dois envios podem passar juntos por ela.
+    if (await chaveRepetida(trx, "convenio_fatura_quitacao", d.chave, dono)) return;
     const atual = (await faturaFechada(trx, f.convenio_id, f.mes))!;
     const falta = Number(atual.total) - Number(atual.quitado);
     if (falta <= 0) throw new ErroDeRegra("conflito", "Esta fatura não tem nada a receber.");
     if (d.valorCentavos > falta) throw new ErroDeRegra("conflito", `O valor é maior do que falta receber (${reais(falta)}).`);
-    await sql`INSERT INTO convenio_fatura_quitacao (fatura_id, forma, valor_centavos, recebido_em, observacao, chave, por)
-      VALUES (${d.faturaId}, ${d.forma}, ${d.valorCentavos}, ${d.recebidoEm}::date, ${d.observacao}, ${d.chave}, ${quem.usuarioId})`.execute(trx);
+    try {
+      await sql`INSERT INTO convenio_fatura_quitacao (fatura_id, forma, valor_centavos, recebido_em, observacao, chave, por)
+        VALUES (${d.faturaId}, ${d.forma}, ${d.valorCentavos}, ${d.recebidoEm}::date, ${d.observacao}, ${d.chave}, ${quem.usuarioId})`.execute(trx);
+    } catch (e) {
+      // A mesma chave gravada ao mesmo tempo para a fatura de OUTRO convênio (outra trava): a chave única do banco recusa.
+      if ((e as { code?: string; constraint?: string }).code === "23505" && (e as { constraint?: string }).constraint === "convenio_fatura_quitacao_chave_key")
+        throw new ErroDeRegra("conflito", "Chave já usada.");
+      throw e;
+    }
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "financeiro.gerenciar",

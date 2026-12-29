@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   bloquear,
@@ -224,5 +224,35 @@ describe("reserva de estoque (RC-01, L = F - B - R)", () => {
     await expect(
       sql`INSERT INTO estoque_reserva (rodada_id, expira_em, por) VALUES (${p.rodadaId}, clock_timestamp() + interval '5 minutes', ${atendente.usuarioId})`.execute(db),
     ).rejects.toThrow();
+  });
+});
+
+describe("recusa da reserva e a auditoria (item 14 da lista de pequenos, 29/12/2026)", () => {
+  it("com uma conexão só: a recusa por falta grava a auditoria depois da transação (não pede outra conexão no meio)", async () => {
+    const b = await base("5");
+    const p = await pedido(b.prato, 10);
+    // Um banco com UMA conexão: se a auditoria fosse gravada por outra conexão com a transação aberta, ficaria esperando
+    // a conexão que a própria transação segura (nunca termina).
+    const um = criarBanco(urlDoBancoDeTeste(), 1);
+    try {
+      const corrida = await Promise.race([
+        erroDe(reservarRodada(um, atendente, { pedidoId: p.pedidoId, rodadaId: p.rodadaId })),
+        new Promise<"travou">((r) => setTimeout(() => r("travou"), 5000)),
+      ]);
+      expect(corrida).not.toBe("travou");
+      const e = corrida as ErroDeRegra;
+      expect(e.codigo).toBe("conflito");
+      expect(e.message).toMatch(/^Não dá para reservar: sem saldo de /);
+      const aud = await sql<{ d: Record<string, unknown> }>`SELECT detalhes AS d FROM auditoria WHERE acao = 'pedidos.lancar' AND resultado = 'recusado'
+        AND alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(p.rodadaId)}`.execute(db);
+      expect(aud.rows.map((x) => x.d)).toEqual([{ motivo: "sem_saldo", operacao: "reservar", pedidoId: p.pedidoId, mensagem: e.message }]);
+      // Nada reservado e nenhuma trava sobrando: a mesma conexão reserva depois da entrada.
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_reserva WHERE rodada_id = ${p.rodadaId}`.execute(db)).rows[0]!.n).toBe(0);
+      await registrarEntrada(db, gerente, { itens: [{ ingredienteId: b.carne, quantidade: "5", local: "em_uso", valorCentavos: 1000 }] });
+      expect((await reservarRodada(um, atendente, { pedidoId: p.pedidoId, rodadaId: p.rodadaId })).repetido).toBe(false);
+      expect(await saldos(b)).toEqual({ F: 10, B: 0, R: 10, L: 0 });
+    } finally {
+      await um.destroy();
+    }
   });
 });

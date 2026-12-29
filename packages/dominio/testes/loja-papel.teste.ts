@@ -179,6 +179,9 @@ describe("o papel da loja pública (erp_loja)", () => {
     expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
       // Migração 0158 (decisão 0076): o "Acompanhe" público, pelo resumo do segredo do link; só o pedido, a unidade, a senha e
       // o fim, e só com o link valendo.
+      // Migração 0173 (plano da senha, PR 10): ligar e parar o aviso "Senha 047 pronta" deste aparelho, pelo mesmo resumo.
+      "acompanhe_aviso_ligar(bytea,text,text,text,bytea)",
+      "acompanhe_aviso_parar(bytea,bytea)",
       "acompanhe_do_link(bytea)",
       // Decisão 0065 (migração 0082): só números (quantas pessoas em cada tipo), para a previsão do carrinho.
       "capacidade_por_quem_entrou(integer)",
@@ -262,7 +265,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "totem_conta_sair_celular(text)",
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
-      // Migração 0158: o "Acompanhe" público (acima).
+      // Migração 0158: o "Acompanhe" público (acima). Migração 0173: o aviso da senha (acima).
+      "acompanhe_aviso_ligar(bytea,text,text,text,bytea)",
+      "acompanhe_aviso_parar(bytea,bytea)",
       "acompanhe_do_link(bytea)",
       "capacidade_por_quem_entrou(integer)",
       // Migração 0100: o carrinho do membro (acima).

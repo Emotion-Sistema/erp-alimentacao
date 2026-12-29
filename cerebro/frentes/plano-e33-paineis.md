@@ -1,6 +1,7 @@
 # Plano da E33: painéis
 
 - Data: 29/12/2026. Situação: **proposta; nada é construído antes do "ok" do responsável.**
+- 29/12/2026: o responsável respondeu as perguntas 2 e 4 (seção "Respostas do responsável (29/12)", antes da seção 4).
 - Pedido: `docs/03-roteiro-de-fases.md` (E33: "desempenho, prometido x realizado, venda perdida"; pronto quando "os números
   abrem a origem"). Requisito: RC-16, "Indicadores acompanhados".
 - Sugestões que caem aqui (`cerebro/ideias-do-cliente.md`, sugestões do Claude): **relatório do salão** (tempo por mesa,
@@ -65,7 +66,7 @@ Cada número tem teste que confere a soma contra a lista que ele abre (o número
   - Caixa, atendente e cozinha: nada dos painéis.
   **Recomendo:** assim, com as ações que já existem e uma nova só se faltar (decidido no PR 1 com a skill
   `matriz-de-permissoes`).
-- **H2 Desempenho por atendente** fica só para a gerência e os sócios; o atendente não vê ranking dos colegas. Mostra
+- **H2 Desempenho por atendente** (confirmado pelo responsável em 29/12: "Sim!") fica só para a gerência e os sócios; o atendente não vê ranking dos colegas. Mostra
   pedidos, vendas, tíquete, alterações e cancelamentos, nunca nota ou "nota de comportamento". **Recomendo:** assim.
 - **H3 Registro do "sem venda":** um trabalho do worker anota, a cada **5 minutos**, quais produtos estão sem venda em cada
   canal (pelo cálculo de disponibilidade que já existe, RC-09) e guarda só **início e fim** de cada período (não uma
@@ -87,7 +88,24 @@ Cada número tem teste que confere a soma contra a lista que ele abre (o número
 - **H9 Sem dado pessoal de cliente** nos painéis: nem nome, nem telefone; ao abrir a origem vale a mesma regra da tela de
   histórico de pedidos de quem está olhando.
 
+## Respostas do responsável (29/12)
+- **Desempenho de cada atendente:** "Sim!". Entra (PR 2, H2).
+- **Os 3 primeiros números:** ele perguntou "Quais as opções?". Lista de opções que o coordenador vai mandar a ele, para
+  escolher 3:
+  1. Vendas de hoje x mesmo dia da semana passada.
+  2. Ticket médio.
+  3. Vendas por hora.
+  4. Itens mais vendidos.
+  5. Margem por item.
+  6. Tempo de preparo real x prometido.
+  7. Cancelamentos e descontos.
+  8. Venda perdida por item esgotado.
+  9. Desempenho por atendente.
+  10. Giro do estoque.
+  A escolha dele continua aberta.
+
 ## 4. Perguntas para o responsável
+(2 respondida e 4 com as opções enviadas em 29/12; ver acima)
 1. Confirma quem vê cada painel (H1)? O gerente (não sócio) vê o desempenho por atendente (H2)?
 2. Ver o desempenho por atendente é desejado, ou prefere só o total da casa?
 3. Venda perdida: a estimativa pela média das 4 últimas semanas (H4) faz sentido para a casa?

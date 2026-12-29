@@ -68,3 +68,21 @@ export function proximaLeituraDoAcompanhe(situacao: SituacaoDoAcompanhe): number
   if (situacao === "entregue" || situacao === "cancelado") return null;
   return (situacao === "pronto" ? ACOMPANHE_PRONTO_A_CADA_S : ACOMPANHE_A_CADA_S) * 1000;
 }
+
+// ---------------------------------------------------------------- o aviso "Senha 047 pronta" (plano da senha, PR 10; S6 e D8)
+
+/**
+ * O texto do aviso no celular quando a senha fica pronta: SÓ a senha. Nunca nome, itens, valores, mesa ou número do pedido
+ * (quem vê a tela do celular bloqueado vê só isto).
+ */
+export const textoDoAvisoDaSenha = (senha: string) => `Senha ${senha} pronta`;
+
+/** O cartão "Avisar no celular" só aparece enquanto o pedido espera: na fila ou preparando (depois, não há o que avisar). */
+export const acompanheAindaAvisa = (situacao: SituacaoDoAcompanhe) => situacao === "na_fila" || situacao === "preparando";
+
+export const AVISO_DA_SENHA_EXPLICA =
+  "Receba um aviso neste aparelho quando a sua senha ficar pronta, mesmo com esta página fechada. O aviso mostra só a senha.";
+export const AVISO_DA_SENHA_LIGADO = "Pronto: você vai receber um aviso neste aparelho quando a sua senha ficar pronta.";
+export const AVISO_DA_SENHA_ESTA_LIGADO = "Aviso ligado neste aparelho: você recebe um aviso quando a senha ficar pronta.";
+export const AVISO_DA_SENHA_TERMINOU = "A senha já está pronta ou o pedido terminou: não há mais o que avisar.";
+export const AVISO_DA_SENHA_MUITOS = "Este pedido já tem o aviso ligado em muitos aparelhos. Desligue em um deles ou acompanhe por este link.";

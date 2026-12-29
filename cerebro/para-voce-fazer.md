@@ -14,7 +14,20 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Backup mais rápido (28/12, PR 679)
 
-- [ ] 👉 Na segunda-feira de manhã, depois do backup completo de domingo, conferir o tempo que ele levou na homologação; o Claude pode olhar o log se você pedir.
+- [x] ✔ 29/12 (conferido no servidor: completo em 6 s; antes 22-24 min) Na segunda-feira de manhã, depois do backup completo de domingo, conferir o tempo que ele levou na homologação; o Claude pode olhar o log se você pedir.
+
+## Testes e decisões de 29/12
+
+- [ ] 👉 Testar a senha impressa com a impressora do balcão: fazer um pedido no balcão e ver se o papel de 80 mm sai com a senha e o QR do Acompanhe legíveis.
+- [ ] 👉 Testar o aviso "Senha pronta" no celular, num Android e num iPhone:
+  1. Fazer um pedido no balcão e abrir no celular o QR do Acompanhe da senha impressa (no iPhone, com o app instalado na Tela de Início).
+  2. Tocar "Avisar no celular" e aceitar o aviso.
+  3. Deixar a senha Pronta na cozinha e ver se chega "Senha ... pronta" e se o toque no aviso abre o Acompanhe.
+- [ ] 👉 Testar o navegador da Smart TV das senhas:
+  1. Abrir o navegador da TV e entrar em `/painel`; parear com o código que aparece.
+  2. Ver se as senhas aparecem.
+  3. Tirar a TV da tomada, religar e ver se o painel volta sozinho, ainda pareado. Se falhar, a alternativa é 1 aparelho Izy Play (pesquisa no PR 699).
+- [ ] 👉 (Opcional) Decidir se assina o GitHub Pro: hoje a conta Free roda 20 jobs ao mesmo tempo e cada PR usa 14; o Pro dá 40. O preço não foi confirmado.
 
 ## Portão 3 (27/12)
 
@@ -213,7 +226,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   (5) em "Meu pedido", tocar "Pedir de novo".
 
 ### Itens técnicos para outro PR (do Claude; nada para você fazer)
-- [ ] (23/12, PR 393) Para decidir depois: dar EXECUTE ao `erp_loja` na função `clube_pontos_algum_vencido` e tirar a
+- [ ] (em PR 690, migração 0178) (23/12, PR 393) Para decidir depois: dar EXECUTE ao `erp_loja` na função `clube_pontos_algum_vencido` e tirar a
   cópia do SQL (`algumLoteVencido`) de `saldoParaTrocar`. É mudança de permissão: não foi feita.
 - [x] ✔ 28/12 (PR 679: cada arquivo era um envio; agora vão agrupados) Investigar por que o 1º backup completo da homologação levou 22 min para 58 MB.
 - [ ] (18/12, revisão do PR 358, item 4) Conferência dos pagamentos online: quando o provedor não responde, o worker não

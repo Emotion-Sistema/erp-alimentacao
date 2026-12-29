@@ -168,7 +168,8 @@ async function ligacaoGuardada(ref) {
   const r = await (await caches.open(AVISOS)).match(CAMINHO_DO_AVISO + ref);
   if (!r) return null;
   const j = await r.json().catch(() => null);
-  return j && typeof j.url === "string" && /^\\/pedido\\/[A-Za-z0-9_-]{43}$/.test(j.url) ? j : null;
+  // O link do pedido online (0071) ou o do Acompanhe sem conta (o aviso da senha, plano da senha PR 10): só caminho da loja.
+  return j && typeof j.url === "string" && /^\\/(pedido|acompanhe)\\/[A-Za-z0-9_-]{43}$/.test(j.url) ? j : null;
 }
 
 /**
