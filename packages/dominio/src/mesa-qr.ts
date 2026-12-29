@@ -132,15 +132,24 @@ export function exigirFormatoDoQr(codigo: unknown): asserts codigo is string {
   if (typeof codigo !== "string" || !FORMATO_DO_CODIGO.test(codigo)) throw new ErroDeRegra("nao_encontrado", QR_INVALIDO);
 }
 
-async function mesaDoCodigo(db: Banco, codigo: unknown): Promise<{ qrId: number; unidadeId: number; mesa: string; nome: string }> {
-  exigirFormatoDoQr(codigo);
+/** O QR vigente deste código (o último gerado para a mesa), ou nulo: não existe ou foi trocado. */
+async function qrVigente(db: Banco, codigo: string): Promise<{ id: number; unidade_id: number; mesa: string } | null> {
   const q = (
     await sql<{ id: number; unidade_id: number; mesa: string; vigente: boolean }>`
       SELECT q.id, q.unidade_id, q.mesa,
         NOT EXISTS (SELECT 1 FROM mesa_qr n WHERE n.unidade_id = q.unidade_id AND n.mesa = q.mesa AND n.id > q.id) AS vigente
       FROM mesa_qr q WHERE q.resumo = ${resumo(codigo)}`.execute(db)
   ).rows[0];
-  if (!q || !q.vigente) throw new ErroDeRegra("nao_encontrado", QR_INVALIDO);
+  return q && q.vigente ? { id: q.id, unidade_id: q.unidade_id, mesa: q.mesa } : null;
+}
+
+/** O erro do QR que não existe ou não vale mais (a mesma resposta para os dois: quem tenta códigos não aprende nada). */
+export const erroDoQrInvalido = () => new ErroDeRegra("nao_encontrado", QR_INVALIDO);
+
+async function mesaDoCodigo(db: Banco, codigo: unknown): Promise<{ qrId: number; unidadeId: number; mesa: string; nome: string }> {
+  exigirFormatoDoQr(codigo);
+  const q = await qrVigente(db, codigo);
+  if (!q) throw erroDoQrInvalido();
   const m = aplicarNumeros(await numerosGravados(db, q.unidade_id)).find((x) => x.codigo === q.mesa);
   return { qrId: q.id, unidadeId: q.unidade_id, mesa: q.mesa, nome: m ? nomeDaMesa(m) : "Mesa" };
 }
@@ -704,21 +713,48 @@ export async function encerrarPelaMesa(db: Banco, codigo: unknown, segredo: unkn
 }
 
 /**
- * Chamar o atendente (ajustar o pedido, pedir a conta, outra coisa). Funciona também sem ter entrado
- * (mesa ainda não aberta). O mesmo motivo de novo, sem ter sido atendido, não repete o aviso.
+ * Quantos minutos entre dois avisos do mesmo celular quando ele troca o motivo com um aviso ainda em aberto (G4, item 20;
+ * hipótese H-G4-2 da decisão 0034). Antes, cada troca de motivo (conta, ajustar, outro, de novo conta) era um aviso urgente
+ * novo no aparelho do atendente.
  */
-export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknown, dados: unknown): Promise<{ chamou: true }> {
+export const CHAMADO_DO_CELULAR_MINUTOS = 2;
+
+/**
+ * Chamar o atendente (ajustar o pedido, pedir a conta, outra coisa). Funciona também sem ter entrado
+ * (mesa ainda não aberta). Com o celular na mesa (H-G4-2, revisão do PR 710): (a) o motivo que já tem aviso em aberto (nem
+ * "Li e entendi", nem "Atendi", nem vencido) não avisa de novo; (b) outro motivo até CHAMADO_DO_CELULAR_MINUTOS de um aviso em
+ * aberto deste celular fica gravado sem aviso novo, e o toque seguinte depois disso avisa; (c) o aviso resolvido não segura o
+ * próximo. `agora`: só nos testes, o relógio (sem ele, o do banco).
+ */
+export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknown, dados: unknown, agora?: Date): Promise<{ chamou: true }> {
   const d = validar(z.object({ motivo: z.enum(MOTIVOS_DO_CHAMADO, { error: "Escolha o motivo." }) }).strict(), dados);
   const m = await mesaDoCodigo(db, codigo);
   return db.transaction().execute(async (trx) => {
     const s = await sessaoDoCelular(trx, m.qrId, segredo);
     if (s) {
-      const ultimo = (
-        await sql<{ tipo: string; motivo: string | null }>`
-          SELECT tipo, motivo FROM mesa_sessao_evento WHERE sessao_id = ${s.id} AND tipo IN ('chamou', 'atendido') ORDER BY id DESC LIMIT 1`.execute(trx)
-      ).rows[0];
-      if (ultimo?.tipo === "chamou" && ultimo.motivo === d.motivo) return { chamou: true };
-      await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${s.id}, 'chamou', ${d.motivo})`.execute(trx);
+      // Um chamado por vez de cada celular (revisão do PR 710, L1): toques ao mesmo tempo esperam aqui, e o segundo já vê o aviso
+      // do primeiro. Sem a trava, 9 toques juntos davam 3 avisos urgentes.
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado_cel:${s.id}`}))`.execute(trx);
+      // Os avisos deste celular que ainda valem: depois do último "Atendi" da comanda, sem "Li e entendi" de ninguém e não
+      // vencidos (migração 0196; a loja não lê quem recebeu nem quem resolveu). `recente`: nasceu há menos de 2 minutos.
+      const abertos = (
+        await sql<{ motivo: string; recente: boolean }>`
+          SELECT motivo, criado_em > coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_DO_CELULAR_MINUTOS}) AS recente
+          FROM mesa_chamados_em_aberto(${s.id})`.execute(trx)
+      ).rows;
+      // (a) Este motivo já tem aviso em aberto: é só a repetição dele, nada novo (nem gravado: o último chamado gravado, se for
+      // outro motivo ainda sem aviso, continua sendo o que a volta dos calados avisa).
+      if (abertos.some((a) => a.motivo === d.motivo)) return { chamou: true };
+      const chamadoId = (
+        await sql<{ id: string }>`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${s.id}, 'chamou', ${d.motivo}) RETURNING id::text`.execute(trx)
+      ).rows[0]!.id;
+      // (b) Outro motivo até 2 minutos de um aviso em aberto deste celular (H-G4-2): gravado, sem aviso urgente novo; ele sai
+      // junto com os outros pendentes num aviso só (regra 3) pela volta dos calados (d, avisarChamadosCalados, no worker), se
+      // ninguém o avisar antes. "Pedir a conta" sai SEMPRE na hora (regra 2 do responsável, 29/12/2026). (c) Aviso resolvido
+      // ("Li e entendi"), atendido ou vencido não segura.
+      if (d.motivo !== "conta" && abertos.some((a) => a.recente)) return { chamou: true };
+      await criarAviso(trx, avisoDoChamado(m, s, await motivosPendentes(trx, s.id, abertos), chamadoId));
+      return { chamou: true };
     } else {
       // Sem ter entrado (ou foto do QR): um aviso por mesa e motivo a cada 5 minutos.
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado:${m.unidadeId}:${m.mesa}`}))`.execute(trx);
@@ -727,15 +763,138 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
           AND dados->>'motivo' = ${d.motivo} AND NOT (dados ? 'sessaoId') AND criado_em > now() - interval '5 minutes' LIMIT 1`.execute(trx);
       if (recente.rows.length) return { chamou: true };
     }
-    await criarAviso(trx, {
-      unidadeId: m.unidadeId,
-      paraCargos: ["atendente", "supervisor"],
-      tipo: "mesa.chamado",
-      prioridade: "urgente",
-      texto: `${m.nome}: ${s ? rotuloDoCliente(s) : "um cliente"} chamou o atendente (${NOME_DO_CHAMADO[d.motivo].toLocaleLowerCase("pt-BR")}).`,
-      dados: { mesa: m.mesa, motivo: d.motivo, ...(s ? { pedidoId: s.pedidoId, sessaoId: s.id } : {}) },
-    });
+    await criarAviso(trx, avisoDoChamado(m, null, [d.motivo], null));
     return { chamou: true };
+  });
+}
+
+/**
+ * Os motivos que o próximo aviso do celular leva (regra 3 do responsável, 29/12/2026: "ajustar o pedido + outra coisa"): os
+ * chamados depois do último "Atendi" que ainda pedem atenção, na ordem em que o cliente tocou, sem repetir. Pedem atenção os
+ * que têm aviso em aberto e os que nenhum aviso cobriu ainda (os calados e o de agora); os já resolvidos ("Li e entendi") não.
+ */
+async function motivosPendentes(trx: Banco, sessaoId: number, abertos: { motivo: string }[]): Promise<MotivoDoChamado[]> {
+  const chamados = (
+    await sql<{ motivo: MotivoDoChamado; coberto: boolean }>`
+      SELECT e.motivo, EXISTS (
+          SELECT 1 FROM mesa_sessao s JOIN pedido p ON p.id = s.pedido_id
+          JOIN aviso a ON a.unidade_id = p.unidade_id AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '12 hours'
+            AND a.dados->>'sessaoId' = s.id::text
+          WHERE s.id = ${sessaoId} AND ${AVISO_COBRE_O_CHAMADO}) AS coberto
+      FROM mesa_sessao_evento e
+      WHERE e.sessao_id = ${sessaoId} AND e.tipo = 'chamou'
+        AND e.id > coalesce((SELECT max(t.id) FROM mesa_sessao_evento t WHERE t.sessao_id = ${sessaoId} AND t.tipo = 'atendido'), 0)
+      ORDER BY e.id`.execute(trx)
+  ).rows;
+  const emAberto = new Set(abertos.map((a) => a.motivo));
+  const motivos: MotivoDoChamado[] = [];
+  for (const c of chamados) if ((!c.coberto || emAberto.has(c.motivo)) && !motivos.includes(c.motivo)) motivos.push(c.motivo);
+  return motivos;
+}
+
+/**
+ * O aviso urgente do chamado, ao atendente e ao supervisor, com os motivos juntos (regra 3); `motivo` é o último (o mais novo).
+ * `chamadoId`: o evento do chamado que este aviso cobre (a volta dos calados sabe que ele e os de antes já foram avisados).
+ */
+function avisoDoChamado(m: { unidadeId: number; mesa: string; nome: string }, s: Sessao | null, motivos: MotivoDoChamado[], chamadoId: string | null) {
+  const motivo = motivos.at(-1)!;
+  const nomes = motivos.map((x) => NOME_DO_CHAMADO[x].toLocaleLowerCase("pt-BR")).join(" + ");
+  return {
+    unidadeId: m.unidadeId,
+    paraCargos: ["atendente", "supervisor"] as const,
+    tipo: "mesa.chamado",
+    prioridade: "urgente" as const,
+    texto: `${m.nome}: ${s ? rotuloDoCliente(s) : "um cliente"} chamou o atendente (${nomes}).`,
+    dados: { mesa: m.mesa, motivo, ...(motivos.length > 1 ? { motivos } : {}), ...(s ? { pedidoId: s.pedidoId, sessaoId: s.id, chamadoId: Number(chamadoId) } : {}) },
+  };
+}
+
+/**
+ * O aviso `a` já cobre o chamado `e` (os dois de um mesmo celular): o aviso guarda o chamado que cobriu (`chamadoId`) e cobre
+ * esse e os de antes. O aviso de antes desta versão (sem `chamadoId`; revisão do PR 710, 3ª rodada, L1) nascia na mesma
+ * transação do chamado, com o mesmo motivo: cobre o chamado do mesmo motivo de até 10 s antes dele (o `criado_em` é o começo
+ * da transação, um pouco antes da hora do evento) ou de depois. Sem isso, o chamado antigo já visto avisava de novo uma vez,
+ * ao subir o worker novo.
+ */
+const AVISO_COBRE_O_CHAMADO = sql`(CASE WHEN a.dados ? 'chamadoId' THEN (a.dados->>'chamadoId')::bigint >= e.id
+  ELSE a.dados->>'motivo' = e.motivo AND a.criado_em >= e.em - interval '10 seconds' END)`;
+
+/**
+ * O celular ainda está na mesa (com `s` a sessão, `q` o QR dela): a comanda não foi fechada nem paga, o celular não foi tirado e
+ * o QR não foi trocado (revisão do PR 710, 3ª rodada, L2: o mesmo filtro na escolha e sob a trava).
+ */
+const CELULAR_NA_MESA = sql`NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = s.pedido_id)
+  AND coalesce((SELECT k.tipo FROM pedido_conta_evento k WHERE k.pedido_id = s.pedido_id ORDER BY k.id DESC LIMIT 1), '') <> 'quitada'
+  AND NOT EXISTS (SELECT 1 FROM mesa_sessao_evento r WHERE r.sessao_id = s.id AND r.tipo = 'removida')
+  AND NOT EXISTS (SELECT 1 FROM mesa_qr n WHERE n.unidade_id = q.unidade_id AND n.mesa = q.mesa AND n.id > q.id)`;
+
+/** Quantos celulares a volta dos chamados calados olha de cada vez (o resto fica para a volta seguinte, 30 s depois). */
+const CALADOS_POR_VOLTA = 200;
+
+/**
+ * A volta dos chamados calados (regra d da H-G4-2, revisão do PR 710, 2ª rodada; no worker, a cada 30 s): ninguém fica calado
+ * sem aviso. O último chamado de um celular que foi gravado sem aviso (regra b) e que ficou sem nenhum aviso em aberto que o
+ * segure — o anterior foi resolvido ("Li e entendi"), atendido ("Atendi") ou venceu, ou passaram os 2 minutos — ganha o aviso,
+ * com o motivo dele (o mais novo). As mesmas regras do toque, conferidas de novo sob a mesma trava do celular: dois workers, ou
+ * a volta e um toque ao mesmo tempo, não avisam duas vezes (o aviso guarda o chamado que cobre). Celular que saiu da mesa
+ * (tirado, comanda fechada ou paga, QR trocado) não avisa. `agora`: só nos testes.
+ */
+export async function avisarChamadosCalados(db: Banco, agora?: Date): Promise<{ avisados: number }> {
+  const candidatos = (
+    await sql<{ sessao_id: number }>`
+      SELECT e.sessao_id FROM (
+        SELECT DISTINCT ON (x.sessao_id) x.sessao_id, x.id, x.tipo, x.motivo, x.em FROM mesa_sessao_evento x
+        WHERE x.tipo IN ('chamou', 'atendido') AND x.em > now() - interval '12 hours'
+        ORDER BY x.sessao_id, x.id DESC) e
+      JOIN mesa_sessao s ON s.id = e.sessao_id
+      JOIN pedido p ON p.id = s.pedido_id
+      JOIN mesa_qr q ON q.id = s.mesa_qr_id
+      WHERE e.tipo = 'chamou' AND ${CELULAR_NA_MESA}
+        AND NOT EXISTS (
+          SELECT 1 FROM aviso a WHERE a.unidade_id = p.unidade_id AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '12 hours'
+            AND a.dados->>'sessaoId' = s.id::text AND ${AVISO_COBRE_O_CHAMADO})
+      ORDER BY e.id LIMIT ${CALADOS_POR_VOLTA}`.execute(db)
+  ).rows;
+  let avisados = 0;
+  for (const { sessao_id } of candidatos) if (await avisarChamadoCaladoDoCelular(db, sessao_id, agora)) avisados++;
+  return { avisados };
+}
+
+/**
+ * Um celular da volta dos calados, sob a trava dele, tudo conferido de novo: a volta escolhe os celulares antes de travar, e
+ * entre a escolha e a trava outro worker pode ter avisado o mesmo chamado (e o atendente já resolvido o aviso). Exportada para
+ * o teste dessa corrida.
+ */
+export async function avisarChamadoCaladoDoCelular(db: Banco, sessaoId: number, agora?: Date): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado_cel:${sessaoId}`}))`.execute(trx);
+    // Tudo de novo, depois da trava: o último chamado, se o celular ainda está na mesa, e se alguém já o avisou.
+    const c = (
+      await sql<{ chamado_id: string; tipo: string; motivo: MotivoDoChamado | null; numero: number; nome: string | null; pedido_id: number; unidade_id: number; mesa: string; coberto: boolean }>`
+        SELECT e.id::text AS chamado_id, e.tipo, e.motivo, s.numero, s.nome, s.pedido_id, p.unidade_id, q.mesa,
+          EXISTS (
+            SELECT 1 FROM aviso a WHERE a.unidade_id = p.unidade_id AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '12 hours'
+              AND a.dados->>'sessaoId' = s.id::text AND ${AVISO_COBRE_O_CHAMADO}) AS coberto
+        FROM mesa_sessao s
+        JOIN pedido p ON p.id = s.pedido_id
+        JOIN mesa_qr q ON q.id = s.mesa_qr_id
+        CROSS JOIN LATERAL (
+          SELECT x.id, x.tipo, x.motivo, x.em FROM mesa_sessao_evento x WHERE x.sessao_id = s.id AND x.tipo IN ('chamou', 'atendido') ORDER BY x.id DESC LIMIT 1) e
+        WHERE s.id = ${sessaoId} AND ${CELULAR_NA_MESA}`.execute(trx)
+    ).rows[0];
+    if (!c || c.tipo !== "chamou" || !c.motivo || c.coberto) return false;
+    const abertos = (
+      await sql<{ motivo: string; recente: boolean }>`
+        SELECT motivo, criado_em > coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_DO_CELULAR_MINUTOS}) AS recente
+        FROM mesa_chamados_em_aberto(${sessaoId})`.execute(trx)
+    ).rows;
+    // As mesmas regras do toque: o motivo já tem aviso em aberto (a), ou um aviso em aberto de menos de 2 minutos segura (b).
+    if (abertos.some((a) => a.motivo === c.motivo || a.recente)) return false;
+    const numeros = aplicarNumeros(await numerosGravados(trx, c.unidade_id)).find((x) => x.codigo === c.mesa);
+    const m = { unidadeId: c.unidade_id, mesa: c.mesa, nome: numeros ? nomeDaMesa(numeros) : "Mesa" };
+    const motivos = await motivosPendentes(trx, sessaoId, abertos);
+    await criarAviso(trx, avisoDoChamado(m, { id: sessaoId, numero: c.numero, nome: c.nome, pedidoId: c.pedido_id }, motivos.length ? motivos : [c.motivo], c.chamado_id));
+    return true;
   });
 }
 
@@ -912,6 +1071,18 @@ export async function celularEstaNaMesa(db: Banco, codigo: unknown, segredo: unk
     throw e;
   }
   return (await sessaoDoCelular(db, m.qrId, segredo)) !== null;
+}
+
+/**
+ * Onde está quem chamou a rota da mesa (G4, item 17), numa leitura só: o código não vale (não existe ou o QR foi trocado),
+ * o celular tem sessão valendo nesta mesa, ou não tem. A rota conta o código que não vale num contador separado (quem erra
+ * o código não gasta o limite de entrar do salão inteiro, que pode estar todo num IP só pelo Wi-Fi da loja).
+ */
+export async function situacaoNaMesa(db: Banco, codigo: unknown, segredo: unknown): Promise<"qr_invalido" | "na_mesa" | "fora"> {
+  if (typeof codigo !== "string" || !FORMATO_DO_CODIGO.test(codigo)) return "qr_invalido";
+  const q = await qrVigente(db, codigo);
+  if (!q) return "qr_invalido";
+  return (await sessaoDoCelular(db, q.id, segredo)) ? "na_mesa" : "fora";
 }
 
 /** Resumo curto do segredo/código para a chave do limite (sem guardar o segredo em texto). */
