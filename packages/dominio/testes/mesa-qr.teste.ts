@@ -3,7 +3,7 @@
  * dados fictícios. Critérios: o celular só marca com a comanda aberta, só mexe no que é dele, trava
  * no "Confirmar com o atendente" (antes "Encerrei"), nunca envia; o envio do atendente baixa uma vez; código ou sessão inválidos não gravam.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
@@ -455,6 +455,64 @@ describe("cada celular é um cliente", () => {
       await avisoDireto("conta", "-1 minute");
       await avisoDireto("outro", "1 hour");
       expect((await abertos()).sort()).toEqual(["ajustar", "outro"]);
+    });
+
+    // Revisão do PR 710, 3ª rodada (L1, L2, L3).
+    /** Um celular com um chamado calado pronto para a volta avisar: ajustar (visto com "Li e entendi") e outro aos 30 s. */
+    async function comCalado(mesa: string, nome: string) {
+      const m = await celularNaMesa(mesa, nome);
+      await m.chamar("ajustar");
+      await m.chamar("outro", 0.5);
+      await m.liEEntendi((await m.avisos())[0]!.id);
+      return m;
+    }
+
+    it("L1 (3ª rodada): o chamado de antes desta versão (aviso sem chamadoId), já visto, não avisa de novo ao subir o worker novo", async () => {
+      const m = await celularNaMesa("m7", "Sara");
+      const unidade = (await sql<{ u: number }>`SELECT unidade_id AS u FROM pedido WHERE id = ${m.pedidoId}`.execute(db)).rows[0]!.u;
+      // Como a versão de antes gravava: o chamado e o aviso na mesma transação, o aviso sem chamadoId.
+      await db.transaction().execute(async (trx) => {
+        await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${m.sessaoId}, 'chamou', 'conta')`.execute(trx);
+        await sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, natureza, prioridade, expira_em, dados)
+          VALUES (${unidade}, ARRAY['atendente', 'supervisor'], 'mesa.chamado', 'Mesa 7: Sara chamou o atendente (pedir a conta).', 'operacional', 'urgente',
+            fim_do_aviso(${unidade}, now()), ${JSON.stringify({ mesa: "m7", motivo: "conta", pedidoId: m.pedidoId, sessaoId: m.sessaoId })}::jsonb)`.execute(trx);
+      });
+      await m.liEEntendi((await m.avisos())[0]!.id);
+      expect(await avisarChamadoCaladoDoCelular(db, m.sessaoId, m.aos(10))).toBe(false);
+      await avisarChamadosCalados(db, m.aos(10));
+      expect(await m.avisos()).toHaveLength(1);
+    });
+
+    it("L2 (3ª rodada): um celular vivo atrás de mais de 200 celulares mortos (comanda fechada) recebe o aviso", async () => {
+      // Os mortos: 201 celulares com chamado calado numa comanda que já fechou, numa loja só deste teste.
+      const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Loja L2 ${sufixo}`} FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+      await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00')`.execute(db);
+      await gerarQrDaMesa(db, { ...supervisor, unidadeId: u }, { mesa: "m1" });
+      const { pedidoId } = await abrirPedido(db, { ...atendente, unidadeId: u }, { tipo: "mesa", mesa: "m1" });
+      await sql`
+        WITH s AS (
+          INSERT INTO mesa_sessao (pedido_id, mesa_qr_id, resumo, numero)
+          SELECT ${pedidoId}, (SELECT max(id) FROM mesa_qr WHERE unidade_id = ${u}), decode(md5(${randomBytes(8).toString("hex")} || i) || md5(i::text), 'hex'), i
+          FROM generate_series(1, 201) i RETURNING id)
+        INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) SELECT id, 'chamou', 'outro' FROM s ORDER BY id`.execute(db);
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'fechado', ${gerente.usuarioId})`.execute(db);
+      const m = await comCalado("m8", "Tais");
+      await avisarChamadosCalados(db, m.aos(1));
+      expect((await m.avisos()).map((a) => a.texto)).toEqual([expect.stringMatching(/\(ajustar o pedido\)/), expect.stringMatching(/Tais chamou o atendente \(outra coisa\)/)]);
+    });
+
+    it("L3 (3ª rodada): comanda fechada, conta paga e QR trocado não avisam o chamado calado", async () => {
+      const casos: [string, string, (m: Awaited<ReturnType<typeof comCalado>>) => Promise<unknown>][] = [
+        ["m9", "Ugo", (m) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${m.pedidoId}, 'fechado', ${gerente.usuarioId})`.execute(db)],
+        ["m10", "Vera", (m) => sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${m.pedidoId}, 'quitada', 0, ${gerente.usuarioId})`.execute(db)],
+        ["m11", "Wil", () => gerarQrDaMesa(db, supervisor, { mesa: "m11" })],
+      ];
+      for (const [mesa, nome, matar] of casos) {
+        const m = await comCalado(mesa, nome);
+        await matar(m);
+        expect(await avisarChamadoCaladoDoCelular(db, m.sessaoId, m.aos(5)), nome).toBe(false);
+        expect(await m.avisos(), nome).toHaveLength(1);
+      }
     });
 
     it("L1: 9 chamados ao mesmo tempo do mesmo celular dão 1 aviso só (a trava do celular)", async () => {

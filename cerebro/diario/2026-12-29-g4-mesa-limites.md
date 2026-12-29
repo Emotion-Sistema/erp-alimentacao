@@ -1,6 +1,6 @@
 # 29/12/2026: G4, limites da mesa e origem do POST da loja
 
-Branch `fix/g4-mesa-limites`. Sem migração. Detalhes na decisão 0034, "Atualização: G4".
+Branch `fix/g4-mesa-limites`. Migração 0196 (desde a 1ª revisão: a função dos chamados em aberto e o índice dos chamados). Detalhes na decisão 0034, "Atualização: G4".
 
 ## O que mudou
 - **Item 17:** o QR que não vale (inventado ou trocado) conta só em `mesa:invalido:ip` (600/min) e `mesa:invalido:todos`
@@ -67,3 +67,10 @@ Branch `fix/g4-mesa-limites`. Sem migração. Detalhes na decisão 0034, "Atuali
   gerente do salão, urgente aos 6 min, o estado na tela do cliente) vão num PR próprio, migração reservada 0199.
 - **Quase perdi trabalho:** numa sabotagem, ia restaurar a migração com `git checkout` (que apagaria as mudanças ainda sem
   commit); o modo automático barrou. Restaurar sabotagem sempre por cópia de segurança (`cp`), nunca por `git checkout`.
+
+## Revisão do PR 710, 3ª rodada (aprovado; leves L1, L2, L3, L5)
+- **L1:** o aviso de antes desta versão (sem `chamadoId`) cobre o chamado do mesmo motivo da mesma transação (até 10 s antes
+  ou depois); sem isso, o chamado antigo já visto avisava de novo ao subir o worker novo. **L2:** a escolha da volta já tira os
+  celulares mortos (comanda fechada ou paga, tirado, QR trocado), com o mesmo filtro de sob a trava; teste com 201 mortos na
+  frente de um vivo. **L3:** testes de comanda fechada, conta paga e QR trocado (cada filtro com sabotagem vermelha).
+- **L4:** a conta sempre na hora também para quem não entrou na comanda vai para o PR da 0199 (anotado na 0034).

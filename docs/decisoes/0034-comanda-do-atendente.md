@@ -255,8 +255,8 @@ B4), `packages/dominio/testes/mesa-qr.teste.ts` (B2), `apps/loja/testes/loja-onl
 `apps/loja/testes/conta-api.teste.ts` (B5).
 
 ## Atualização: G4, limites da mesa e origem do POST da loja (29/12/2026)
-Três sugestões guardadas da revisão (itens 17, 20 e 18 do G4). Hipóteses novas H-G4-1 e H-G4-2 **aguardam o "ok" do
-responsável**.
+Três sugestões guardadas da revisão (itens 17, 20 e 18 do G4). A hipótese nova H-G4-1 **aguarda o "ok" do responsável**;
+a H-G4-2 (o chamado do garçom) foi **decidida pelo responsável em 29/12/2026** (item 2, abaixo).
 
 1. **Item 17, o QR que não vale num contador só dele.** Antes, o código no formato certo mas que não existe (ou de um QR já
    trocado) contava no limite do grupo: um celular no Wi-Fi da loja insistindo num QR velho gastava o entrar (20 por IP) do
@@ -281,7 +281,9 @@ responsável**.
    - (a) a repetição só é calada se **aquele motivo** já gerou um aviso que ainda está **em aberto**: ninguém tocou "Li e
      entendi" nele (com o "Desfazer" contando), o atendente não tocou "Atendi" na comanda depois dele, e ele não venceu;
    - (b) motivo diferente até **2 minutos** (`CHAMADO_DO_CELULAR_MINUTOS`) de um aviso em aberto desse celular é gravado sem
-     aviso novo; o toque seguinte, passados os 2 minutos (do mesmo motivo ou de outro), avisa com o motivo dele, o mais novo;
+     aviso novo; o toque seguinte, passados os 2 minutos (do mesmo motivo ou de outro), ou a volta do worker (d), avisa com
+     os motivos pendentes juntos num aviso só (regra 3 do responsável, abaixo), na ordem dos toques; "Pedir a conta" nunca
+     espera (regra 2);
    - (c) o aviso já resolvido ("Li e entendi") não segura o próximo;
    - (d) **ninguém fica calado sem aviso** (revisão do PR 710, 2ª rodada; decisão do coordenador): o último chamado de um
      celular gravado sem aviso pela regra (b) que fique sem nenhum aviso em aberto que o segure (o anterior foi resolvido,
@@ -301,6 +303,13 @@ responsável**.
    estado verdadeiro em vez de "Ele já vem": "Chamado enviado às HH:MM", "A equipe viu seu chamado" e, passados 3 minutos,
    "A casa está cheia, reforçamos seu chamado". Os itens 4, 5 e 7 ficam para um PR próprio (migração reservada 0199), com
    os tempos (2, 3 e 6 minutos) em constantes fáceis de ajustar.
+   **Para o PR da 0199 (decisão do coordenador, 3ª rodada do PR 710, L4):** a regra 2 vale também para quem só abriu a página
+   do QR, sem entrar na comanda (hoje lá vale um aviso por mesa e motivo a cada 5 minutos, também para a conta).
+   **Aceito como está (3ª rodada):** o "Atendi" da comanda não passa pela trava do celular; um "Atendi" no mesmo instante de
+   uma volta do worker pode gerar um aviso a mais (o atendente vê de novo o chamado que acabou de atender), nunca um a menos.
+   **O aviso de antes desta versão** (sem `chamadoId`) cobre o chamado do mesmo motivo nascido na mesma transação (3ª rodada,
+   L1): o chamado antigo já visto não avisa de novo ao subir o worker novo. E a volta já escolhe só celulares que ainda estão
+   na mesa (L2), para os de comandas fechadas ou pagas, tirados ou de QR trocado não ocuparem a fila de 200.
    A repetição do motivo que tem aviso em aberto (a) não é gravada de novo: o último chamado gravado, se for outro motivo ainda
    sem aviso, continua sendo o que a regra (d) avisa (e o que a comanda mostra).
    Todo chamado novo fica gravado (a comanda mostra o último gravado; o histórico guarda todos, RC-17). Cada celular tem a

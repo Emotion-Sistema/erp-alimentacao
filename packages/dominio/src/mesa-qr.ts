@@ -776,11 +776,11 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
 async function motivosPendentes(trx: Banco, sessaoId: number, abertos: { motivo: string }[]): Promise<MotivoDoChamado[]> {
   const chamados = (
     await sql<{ motivo: MotivoDoChamado; coberto: boolean }>`
-      SELECT e.motivo, coalesce(e.id <= (
-          SELECT max((a.dados->>'chamadoId')::bigint) FROM mesa_sessao s JOIN pedido p ON p.id = s.pedido_id
+      SELECT e.motivo, EXISTS (
+          SELECT 1 FROM mesa_sessao s JOIN pedido p ON p.id = s.pedido_id
           JOIN aviso a ON a.unidade_id = p.unidade_id AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '12 hours'
             AND a.dados->>'sessaoId' = s.id::text
-          WHERE s.id = ${sessaoId}), false) AS coberto
+          WHERE s.id = ${sessaoId} AND ${AVISO_COBRE_O_CHAMADO}) AS coberto
       FROM mesa_sessao_evento e
       WHERE e.sessao_id = ${sessaoId} AND e.tipo = 'chamou'
         AND e.id > coalesce((SELECT max(t.id) FROM mesa_sessao_evento t WHERE t.sessao_id = ${sessaoId} AND t.tipo = 'atendido'), 0)
@@ -809,6 +809,25 @@ function avisoDoChamado(m: { unidadeId: number; mesa: string; nome: string }, s:
   };
 }
 
+/**
+ * O aviso `a` já cobre o chamado `e` (os dois de um mesmo celular): o aviso guarda o chamado que cobriu (`chamadoId`) e cobre
+ * esse e os de antes. O aviso de antes desta versão (sem `chamadoId`; revisão do PR 710, 3ª rodada, L1) nascia na mesma
+ * transação do chamado, com o mesmo motivo: cobre o chamado do mesmo motivo de até 10 s antes dele (o `criado_em` é o começo
+ * da transação, um pouco antes da hora do evento) ou de depois. Sem isso, o chamado antigo já visto avisava de novo uma vez,
+ * ao subir o worker novo.
+ */
+const AVISO_COBRE_O_CHAMADO = sql`(CASE WHEN a.dados ? 'chamadoId' THEN (a.dados->>'chamadoId')::bigint >= e.id
+  ELSE a.dados->>'motivo' = e.motivo AND a.criado_em >= e.em - interval '10 seconds' END)`;
+
+/**
+ * O celular ainda está na mesa (com `s` a sessão, `q` o QR dela): a comanda não foi fechada nem paga, o celular não foi tirado e
+ * o QR não foi trocado (revisão do PR 710, 3ª rodada, L2: o mesmo filtro na escolha e sob a trava).
+ */
+const CELULAR_NA_MESA = sql`NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = s.pedido_id)
+  AND coalesce((SELECT k.tipo FROM pedido_conta_evento k WHERE k.pedido_id = s.pedido_id ORDER BY k.id DESC LIMIT 1), '') <> 'quitada'
+  AND NOT EXISTS (SELECT 1 FROM mesa_sessao_evento r WHERE r.sessao_id = s.id AND r.tipo = 'removida')
+  AND NOT EXISTS (SELECT 1 FROM mesa_qr n WHERE n.unidade_id = q.unidade_id AND n.mesa = q.mesa AND n.id > q.id)`;
+
 /** Quantos celulares a volta dos chamados calados olha de cada vez (o resto fica para a volta seguinte, 30 s depois). */
 const CALADOS_POR_VOLTA = 200;
 
@@ -823,17 +842,18 @@ const CALADOS_POR_VOLTA = 200;
 export async function avisarChamadosCalados(db: Banco, agora?: Date): Promise<{ avisados: number }> {
   const candidatos = (
     await sql<{ sessao_id: number }>`
-      SELECT u.sessao_id FROM (
-        SELECT DISTINCT ON (e.sessao_id) e.sessao_id, e.id, e.tipo FROM mesa_sessao_evento e
-        WHERE e.tipo IN ('chamou', 'atendido') AND e.em > now() - interval '12 hours'
-        ORDER BY e.sessao_id, e.id DESC) u
-      JOIN mesa_sessao s ON s.id = u.sessao_id
+      SELECT e.sessao_id FROM (
+        SELECT DISTINCT ON (x.sessao_id) x.sessao_id, x.id, x.tipo, x.motivo, x.em FROM mesa_sessao_evento x
+        WHERE x.tipo IN ('chamou', 'atendido') AND x.em > now() - interval '12 hours'
+        ORDER BY x.sessao_id, x.id DESC) e
+      JOIN mesa_sessao s ON s.id = e.sessao_id
       JOIN pedido p ON p.id = s.pedido_id
-      WHERE u.tipo = 'chamou'
+      JOIN mesa_qr q ON q.id = s.mesa_qr_id
+      WHERE e.tipo = 'chamou' AND ${CELULAR_NA_MESA}
         AND NOT EXISTS (
           SELECT 1 FROM aviso a WHERE a.unidade_id = p.unidade_id AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '12 hours'
-            AND a.dados->>'sessaoId' = s.id::text AND (a.dados->>'chamadoId')::bigint >= u.id)
-      ORDER BY u.id LIMIT ${CALADOS_POR_VOLTA}`.execute(db)
+            AND a.dados->>'sessaoId' = s.id::text AND ${AVISO_COBRE_O_CHAMADO})
+      ORDER BY e.id LIMIT ${CALADOS_POR_VOLTA}`.execute(db)
   ).rows;
   let avisados = 0;
   for (const { sessao_id } of candidatos) if (await avisarChamadoCaladoDoCelular(db, sessao_id, agora)) avisados++;
@@ -850,24 +870,19 @@ export async function avisarChamadoCaladoDoCelular(db: Banco, sessaoId: number, 
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado_cel:${sessaoId}`}))`.execute(trx);
     // Tudo de novo, depois da trava: o último chamado, se o celular ainda está na mesa, e se alguém já o avisou.
     const c = (
-      await sql<{ chamado_id: string; tipo: string; motivo: MotivoDoChamado | null; numero: number; nome: string | null; pedido_id: number; unidade_id: number; mesa: string }>`
-        SELECT e.id::text AS chamado_id, e.tipo, e.motivo, s.numero, s.nome, s.pedido_id, p.unidade_id, q.mesa
+      await sql<{ chamado_id: string; tipo: string; motivo: MotivoDoChamado | null; numero: number; nome: string | null; pedido_id: number; unidade_id: number; mesa: string; coberto: boolean }>`
+        SELECT e.id::text AS chamado_id, e.tipo, e.motivo, s.numero, s.nome, s.pedido_id, p.unidade_id, q.mesa,
+          EXISTS (
+            SELECT 1 FROM aviso a WHERE a.unidade_id = p.unidade_id AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '12 hours'
+              AND a.dados->>'sessaoId' = s.id::text AND ${AVISO_COBRE_O_CHAMADO}) AS coberto
         FROM mesa_sessao s
         JOIN pedido p ON p.id = s.pedido_id
         JOIN mesa_qr q ON q.id = s.mesa_qr_id
         CROSS JOIN LATERAL (
-          SELECT x.id, x.tipo, x.motivo FROM mesa_sessao_evento x WHERE x.sessao_id = s.id AND x.tipo IN ('chamou', 'atendido') ORDER BY x.id DESC LIMIT 1) e
-        WHERE s.id = ${sessaoId}
-          AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = s.pedido_id)
-          AND coalesce((SELECT k.tipo FROM pedido_conta_evento k WHERE k.pedido_id = s.pedido_id ORDER BY k.id DESC LIMIT 1), '') <> 'quitada'
-          AND NOT EXISTS (SELECT 1 FROM mesa_sessao_evento r WHERE r.sessao_id = s.id AND r.tipo = 'removida')
-          AND NOT EXISTS (SELECT 1 FROM mesa_qr n WHERE n.unidade_id = q.unidade_id AND n.mesa = q.mesa AND n.id > q.id)`.execute(trx)
+          SELECT x.id, x.tipo, x.motivo, x.em FROM mesa_sessao_evento x WHERE x.sessao_id = s.id AND x.tipo IN ('chamou', 'atendido') ORDER BY x.id DESC LIMIT 1) e
+        WHERE s.id = ${sessaoId} AND ${CELULAR_NA_MESA}`.execute(trx)
     ).rows[0];
-    if (!c || c.tipo !== "chamou" || !c.motivo) return false;
-    const coberto = await sql`
-      SELECT 1 FROM aviso a WHERE a.unidade_id = ${c.unidade_id} AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '12 hours'
-        AND a.dados->>'sessaoId' = ${String(sessaoId)} AND (a.dados->>'chamadoId')::bigint >= ${c.chamado_id}::bigint LIMIT 1`.execute(trx);
-    if (coberto.rows.length) return false;
+    if (!c || c.tipo !== "chamou" || !c.motivo || c.coberto) return false;
     const abertos = (
       await sql<{ motivo: string; recente: boolean }>`
         SELECT motivo, criado_em > coalesce(${agora ?? null}::timestamptz, now()) - make_interval(mins => ${CHAMADO_DO_CELULAR_MINUTOS}) AS recente
