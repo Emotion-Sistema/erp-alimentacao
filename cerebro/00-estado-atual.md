@@ -1,6 +1,31 @@
 # Estado atual do projeto
 
-Atualizado em: 27/12/2026
+Atualizado em: 29/12/2026
+
+**28-29/12 (vale sobre os itens abaixo)**: diário `diario/2026-12-29-coordenacao.md`.
+- JUNTADOS na `main` (nada publicado em produção):
+  - 672: roteiro do ensaio do Portão 3 atualizado (totem real, senha para todos, Mesa na TV). Só docs.
+  - 673: carga de novo depois do G3 (G1, G3, G4 resolvidos; G2 a vigiar).
+  - 674: carga do totem (cenário e, 2 totens e 1 TV, até 5x) e "não medido" no relatório.
+  - 675: Portão 3 fechado (cérebro; ensaio com a equipe DISPENSADO pelo responsável).
+  - 676: site, endereço único quando dois nomes colidem. Migração **0172**.
+  - 677: leves da Mesa 12 na TV (L1 custo, H15, H16, ordem da publicação na skill `publicar`). Migração **0171**.
+  - 678: mesa pelo QR, leitura leve e comanda em memória por 2 s (G2: p95 no 5x de 2,3 s para 142 ms).
+  - 679: backup com arquivos agrupados e 2 envios ao mesmo tempo (medido 339 s para 7 s).
+  - 680: skill `publicar`, a volta da mesa da TV em produção é manual (sem `banco:reverter`).
+  - 681: leves dos PRs 676 e 679.
+  - 682: senha impressa no balcão em 80 mm com o QR do Acompanhe (plano da senha, PR 9; 0077 H17-H20).
+  - 683: mesa pelo QR, "Mesa" e "Seu total" iguais à conta do caixa (com Clube).
+- EM ANDAMENTO: PR 684 (aviso "Senha pronta" no celular pelo Acompanhe, plano da senha PR 10, migração 0173 reservada);
+  L13/L14 do totem (antes do cartão real); planos da E30 e das E31-E34; `fix/mesa-qr-servico-e-nomes` (leves do 683: "Seu total"
+  sem serviço; nomes iguais na conta dividida). PR 685 (docs da decisão 0061) refaz o antigo 331.
+- Migrações: a última na `main` é a 0172; a 0173 está no PR 684. Livres a partir da 0174.
+- PRs antigos 318, 319 e 221 fechados (conteúdo já na `main` ou velho; podem ser reabertos). O 331 foi refeito (PR 685).
+- Lições:
+  - (a) o construtor rodou só um arquivo de testes e deixou passar falhas em testes vizinhos: rodar a pasta do assunto inteira.
+  - (b) o job "O que mudou" da CI do 678 foi cancelado porque o `git fetch` do checkout travou 5 min (rede do GitHub, não o
+    código); com a causa achada, rodou de novo só esse job.
+  - (c) em 28/12 o limite semanal de uso parou um agente no meio; nada pela metade foi para a `main`.
 
 **27/12, noite: Portão 3 FECHADO (vale sobre os itens abaixo)**
 - Parte 1 (segurança da área pública): feita; as 7 correções estão na `main` desde 26/12.
