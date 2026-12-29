@@ -10,7 +10,7 @@ import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib"
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ligarPapelDoSite, senhaLocalDoOrcamento, sql, type Banco } from "@erp/banco";
-import { cancelarDataEspecial, PRIVACIDADE_MEDICAO_DE_VISITAS, publicarVersaoDoSite, salvarDataDaUnidade, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe } from "@erp/dominio";
+import { cancelarDataEspecial, PRIVACIDADE_AVISOS_NO_CELULAR, PRIVACIDADE_MEDICAO_DE_VISITAS, publicarVersaoDoSite, salvarDataDaUnidade, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
 import { prepararSite, URL_TESTE, fecharConexoesDoSite } from "./apoio-site";
 
@@ -190,7 +190,16 @@ describe("política de privacidade", () => {
       SELECT n.numero AS versao, n.provisorios, v.nota FROM site_versao_no_ar n JOIN site_versao v ON v.id = n.versao_id WHERE n.chave = 'privacidade'`.execute(db)).rows[0]!;
     expect(noAr.versao).toBeGreaterThanOrEqual(2);
     expect(noAr.provisorios).toContain("secoes");
-    expect(noAr.nota).toMatch(/^E25\.7:/);
+    // A última versão do arquivo: a da 0075 ou a da 0174 (os avisos no celular), que parte da que estava no ar.
+    expect(noAr.nota).toMatch(/^(E25\.7|Plano da senha, PR 10):/);
+  });
+
+  it("explica os avisos no celular: o que guarda (sem nome), para quê, por quanto tempo e como parar (migração 0174)", async () => {
+    const html = await (await carregar()).privacidade();
+    expect(html).toContain(PRIVACIDADE_AVISOS_NO_CELULAR.titulo);
+    for (const p of PRIVACIDADE_AVISOS_NO_CELULAR.paragrafos) expect(html).toContain(p.replace(/"/g, "&quot;"));
+    // A medição continua lá (a 0174 parte da versão no ar).
+    for (const p of PRIVACIDADE_MEDICAO_DE_VISITAS.paragrafos) expect(html).toContain(p.replace(/"/g, "&quot;"));
   });
 });
 

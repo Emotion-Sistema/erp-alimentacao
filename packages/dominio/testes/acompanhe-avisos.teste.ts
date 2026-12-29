@@ -17,6 +17,7 @@ import {
   abrirPedido,
   abrirRetiradas,
   ACOMPANHE_NAO_ENCONTRADO,
+  AVISO_DA_SENHA_MUITOS,
   AVISO_DA_SENHA_TERMINOU,
   cadastrarEstacao,
   CODIGO_DE_TESTE,
@@ -29,6 +30,7 @@ import {
   linkDoAcompanhe,
   pararAvisoDaSenha,
   pegarRetirada,
+  resumoDoAcompanhe,
   revogarEstacao,
   salvarCategoria,
   salvarProduto,
@@ -37,7 +39,7 @@ import {
   type Ator,
   type ChavesDoWebPush,
 } from "../src/index";
-import { encerrarAvisosDaSenha, prepararAvisosDaSenha, rodarAvisosDaSenha } from "../src/acompanhe-avisos-envio";
+import { encerrarAvisosDaSenha, prepararAvisosDaSenha, rodarAvisosDaSenha, TENTATIVAS_DA_SENHA } from "../src/acompanhe-avisos-envio";
 import { entrarNaEstacao } from "../src/estacao";
 import { textoDaSenha } from "../src/pedidos-comum";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, prepararDados } from "./apoio";
@@ -185,6 +187,14 @@ describe("ligar o aviso pelo Acompanhe", () => {
     expect((await inscricoes(p.pedidoId)).map((i) => i.fim_motivo)).toEqual(["parou", null, null, null, null, null]);
     // Parar com o link errado: o mesmo "não achei".
     expect((await erroDe(pararAvisoDaSenha(loja, "y".repeat(43), { endpoint: a.aparelho.inscricao.endpoint }))).codigo).toBe("nao_encontrado");
+    // Teto total (revisão do PR 684, L3): ligar e parar em sequência não cria linhas sem fim; 20 por pedido.
+    const t = await balcao();
+    for (let i = 0; i < 20; i++) {
+      const x = await ligar(t.segredo);
+      await pararAvisoDaSenha(loja, t.segredo, { endpoint: x.aparelho.inscricao.endpoint });
+    }
+    expect(await erroDe(ligar(t.segredo))).toMatchObject({ codigo: "conflito", message: AVISO_DA_SENHA_MUITOS });
+    expect(await inscricoes(t.pedidoId)).toHaveLength(20);
     // Pronto: não há mais o que avisar.
     await tocar(p.pedidoId, "pronto");
     expect(await erroDe(ligar(p.segredo))).toMatchObject({ codigo: "conflito", message: AVISO_DA_SENHA_TERMINOU });
@@ -298,6 +308,42 @@ describe("o envio pelo worker (uma vez só por senha pronta)", () => {
     expect((await inscricoes(q.pedidoId)).map((i) => [i.fim_motivo, i.limpa])).toEqual([["pedido_terminou", true]]);
   });
 
+  it("o aviso que desiste (503 até o fim) ou vence sem sair: a inscrição termina e os dados do aparelho saem (revisão do PR 684, L1)", async () => {
+    const semDados = async (pedidoId: number) => expect(await inscricoes(pedidoId)).toEqual([{ fim_motivo: "nao_entregue", limpa: true, endpoint: null, p256dh: null, auth: null, resumo: null }]);
+    const agora = (pedidoId: number) =>
+      sql`UPDATE acompanhe_aviso_envio x SET proxima_em = now() FROM acompanhe_aviso_inscricao i WHERE i.id = x.inscricao_id AND i.pedido_id = ${pedidoId} AND x.situacao = 'pendente'`.execute(db);
+    // Desistiu: o servidor de push responde 503 em todas as tentativas.
+    const p = await balcao();
+    const { aparelho } = await ligar(p.segredo);
+    await tocar(p.pedidoId, "pronto");
+    push.responder = () => 503;
+    for (let i = 0; i < TENTATIVAS_DA_SENHA; i++) {
+      await agora(p.pedidoId);
+      await volta();
+    }
+    expect(await envios(p.pedidoId)).toEqual(["desistiu"]);
+    await entregar(p.pedidoId);
+    await volta();
+    await volta();
+    expect(push.textosDe(aparelho)).toEqual([]);
+    await semDados(p.pedidoId);
+    // Vencido: o aviso pendente passou de 15 min sem sair (a hora dele é recuada só neste pedido do teste).
+    const q = await balcao();
+    await ligar(q.segredo);
+    await tocar(q.pedidoId, "pronto");
+    expect(await volta()).toMatchObject({ falhas: 1 });
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE acompanhe_aviso_envio x SET criado_em = now() - interval '16 minutes' FROM acompanhe_aviso_inscricao i WHERE i.id = x.inscricao_id AND i.pedido_id = ${q.pedidoId}`.execute(trx);
+    });
+    push.responder = () => 201;
+    await entregar(q.pedidoId);
+    await volta();
+    await volta();
+    expect(await envios(q.pedidoId)).toEqual(["vencido"]);
+    await semDados(q.pedidoId);
+  });
+
   it("o fim (LGPD): entregue antes do aviso, pedido terminado e link vencido encerram sem aviso e esvaziam", async () => {
     // Entregue antes de o worker ver o pronto: nenhum aviso.
     const a = await balcao();
@@ -328,5 +374,12 @@ describe("o envio pelo worker (uma vez só por senha pronta)", () => {
     expect((await inscricoes(c.pedidoId)).map((i) => [i.fim_motivo, i.limpa])).toEqual([["venceu", true]]);
     // E o link vencido não liga mais nada (o mesmo "não achei").
     expect((await erroDe(ligar(c.segredo))).codigo).toBe("nao_encontrado");
+    // A função do banco direto, no papel da loja, sem passar pelo domínio (revisão do PR 684, L4): recusa o link vencido.
+    const a2 = aparelhoFalso().inscricao;
+    expect(
+      (await sql<{ ref: string | null; resultado: string }>`SELECT ref, resultado FROM acompanhe_aviso_ligar(${resumoDoAcompanhe(c.segredo)}, ${a2.endpoint}, ${a2.keys.p256dh}, ${a2.keys.auth}, sha256(${a2.endpoint}::bytea))`.execute(loja)).rows,
+    ).toEqual([{ ref: null, resultado: "nao_encontrado" }]);
+    expect((await sql<{ ok: boolean }>`SELECT acompanhe_aviso_parar(${resumoDoAcompanhe(c.segredo)}, sha256(${a2.endpoint}::bytea)) AS ok`.execute(loja)).rows).toEqual([{ ok: false }]);
+    expect(await inscricoes(c.pedidoId)).toHaveLength(1);
   });
 });

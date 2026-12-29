@@ -27,7 +27,7 @@ Aprovado pelo responsável em 26/12/2026 (S1 a S6). Plano do planejador sobre a 
    senha" no pedido de balcão ou retirada já enviado e na conta do caixa; página `/imprimir-senha` em 80 mm com a senha, o tipo, a
    hora e o QR do Acompanhe. Testado só pela impressão do Chrome em PDF de 80 mm; a impressora térmica da loja precisa ser conferida.
 10. Avisos no celular com a senha (S6; revisor).
-   **Construído em 28/12/2026** (branch `feat/senha-aviso-celular`, migração **0173**, adendo na 0077, H21 a H25): no Acompanhe,
+   **Construído em 28/12/2026** (branch `feat/senha-aviso-celular`, PR 684, migrações **0173** e **0174**, adendo na 0077, H21 a H25; revisor aprovou, leves L1 a L5 corrigidos): no Acompanhe,
    "Avisar no celular" enquanto o pedido espera; na senha Pronta, UM aviso "Senha 047 pronta" (só a senha) pelo Web Push da 0071;
    a inscrição termina no aviso, no fim do pedido ou na meia-noite e perde endereço e chaves. No app, o aviso de pronto para
    retirada leva a senha. Falta conferir num celular de verdade na homologação.

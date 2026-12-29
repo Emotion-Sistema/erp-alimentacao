@@ -13,7 +13,8 @@
  */
 import { CACHE_DOS_AVISOS, CAMINHO_DA_GERACAO, caminhoDoAviso } from "@erp/dominio/loja-avisos";
 
-type Ligacao = { url: string; daConta: boolean; g: string | null; em: string };
+/** `usada`: o aviso da senha deste link já saiu (ou não sai mais); a ligação fica só para o toque no aviso abrir o Acompanhe. */
+type Ligacao = { url: string; daConta: boolean; g: string | null; em: string; usada?: boolean };
 
 const VELHA_MS = 8 * 24 * 60 * 60 * 1000;
 const temCache = () => typeof caches !== "undefined";
@@ -119,10 +120,26 @@ export async function guardarLigacaoDaSenha(ref: string, segredo: string): Promi
   }
 }
 
-/** O aviso da senha está ligado neste aparelho para este link? (a ligação guardada) */
+/** O aviso da senha está ligado neste aparelho para este link? (a ligação guardada e ainda não usada) */
 export async function ligacaoDaSenha(segredo: string): Promise<string | null> {
   const url = urlDoAcompanhe(segredo);
-  return (await ligacoes()).find((x) => x.l.url === url)?.ref ?? null;
+  return (await ligacoes()).find((x) => x.l.url === url && !x.l.usada)?.ref ?? null;
+}
+
+/**
+ * O pedido passou da espera (pronto, entregue, cancelado): o aviso da senha é um só (H21), então a ligação deste link fica
+ * marcada como usada. Ela continua guardada para o toque no aviso (que pode chegar segundos depois) abrir o Acompanhe, mas a
+ * página não diz mais "Aviso ligado" numa rodada nova (revisão do PR 684, L2).
+ */
+export async function marcarLigacaoDaSenhaUsada(segredo: string): Promise<void> {
+  const url = urlDoAcompanhe(segredo);
+  try {
+    const c = temCache() ? await abrir() : null;
+    for (const x of await ligacoes())
+      if (x.l.url === url && !x.l.usada) await c?.put(x.chave, new Response(JSON.stringify({ ...x.l, usada: true }), { headers: { "content-type": "application/json" } }));
+  } catch {
+    /* sem cache: nada guardado */
+  }
 }
 
 export async function esquecerLigacaoDaSenha(segredo: string): Promise<void> {

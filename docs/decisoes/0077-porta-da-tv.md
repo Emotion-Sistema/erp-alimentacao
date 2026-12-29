@@ -275,7 +275,7 @@ comprovante impresso pelo caixa).
 - **H20** Cada impressão fica na **auditoria** (quem e quando), para saber quem reimprimiu uma senha.
 
 ## Adendo (28/12/2026): o aviso "Senha 047 pronta" no celular (plano da senha para todos, PR 10; S6 e D8)
-Branch `feat/senha-aviso-celular`, **migração 0173**. Revisor: superfície pública e LGPD. Nenhum serviço pago novo, nenhuma chave
+Branch `feat/senha-aviso-celular`, **migrações 0173 e 0174**. Revisor: superfície pública e LGPD. Nenhum serviço pago novo, nenhuma chave
 nova: o mesmo Web Push e o mesmo par VAPID da E28 (decisão 0071; `ERP_WEB_PUSH_CHAVE_*`, só no cofre).
 
 - **Quem já recebia (antes deste PR):** só quem pediu pelo **app** e tocou "Avisar no celular" na página do pedido
@@ -297,17 +297,28 @@ nova: o mesmo Web Push e o mesmo par VAPID da E28 (decisão 0071; `ERP_WEB_PUSH_
 - **O que fica guardado e por quanto tempo (LGPD):** a inscrição guarda o pedido, o endereço do servidor de push do navegador,
   as duas chaves públicas do aparelho e o resumo do endereço. **Termina** quando o aviso sai ("avisado"), quando o pedido é
   entregue, fechado ou cancelado, quando o servidor de push diz que a inscrição não existe (404/410), quando a pessoa toca
-  "Parar o aviso" ou quando o link vence (a regra única `pedido_acompanhe_vale`: no máximo a meia-noite do dia da senha, no fuso
+  "Parar o aviso", quando o aviso desiste ou vence sem sair, ou quando o link vence (a regra única `pedido_acompanhe_vale`: no máximo a meia-noite do dia da senha, no fuso
   da unidade). Terminada, o worker apaga na mesma volta (5 s) o endereço, as chaves **e o resumo**; ficam só o pedido, a hora e
   o motivo (RC-17: a linha não se apaga).
 - **Banco e permissões:** a loja só pelas funções estreitas `acompanhe_aviso_ligar` e `acompanhe_aviso_parar` (SECURITY DEFINER,
   pelo resumo do segredo do link; errado ou vencido: a mesma resposta 404 do Acompanhe); não lê nem grava as tabelas. A gestão
-  não tem acesso. O worker lê, termina e esvazia (não cria inscrição) e cria e anda os envios. No máximo 5 aparelhos por pedido.
+  não tem acesso. O worker lê, termina e esvazia (não cria inscrição) e cria e anda os envios. No máximo 5 aparelhos por pedido ao mesmo tempo e 20 inscrições no total.
 - **Rotas públicas:** `POST /api/loja/acompanhe/<segredo>/avisos` e `.../avisos/parar`, Origin obrigatório e da própria loja,
   limite próprio (`acompanheAvisos`: 20 por minuto por IP, 10 por código, fusível 3.000), corpo de até 4 KB.
 - **Nunca propaganda:** o texto é fixo (só a senha) e só nasce do "pronto" de um pedido em que a pessoa tocou "Avisar"; a
   inscrição acaba com o pedido. Campanhas continuam só pelo Clube (parte 6), com a chave geral.
 - **RC-01:** nada disso mexe em baixa, ticket, pagamento, senha, entrega ou fim do pedido (teste confere as contagens).
+
+- **Revisão do PR 684 (aprovado, com os leves corrigidos no mesmo PR):**
+  - **L1 (LGPD):** o aviso que desiste (5xx até a última tentativa) ou vence (15 min sem sair) também encerra a inscrição
+    (motivo novo `nao_entregue` na 0173), e o endereço e as chaves saem na mesma volta. Antes ficavam até o fim do pedido.
+  - **L2 (tela):** quando o pedido passa da espera, a ligação guardada no aparelho fica marcada como usada: numa rodada nova o
+    cartão volta a oferecer "Avisar no celular" (a H21), e o toque no aviso ainda abre o Acompanhe.
+  - **L3:** além dos 5 aparelhos ao mesmo tempo, no máximo **20 inscrições por pedido** no total (ligar e parar em sequência).
+  - **L4:** teste chama `acompanhe_aviso_ligar` e `acompanhe_aviso_parar` direto, no papel da loja, com o link vencido: recusam.
+  - **L5:** a Privacidade do site ganhou a seção **"Avisos no celular"** (migração **0174**, texto provisório para o jurídico,
+    espelho `PRIVACIDADE_AVISOS_NO_CELULAR`): o que é guardado (sem nome), para quê, por quanto tempo e como parar. O texto da
+    Privacidade mora no banco do site (CMS); a migração publica uma versão nova a partir da que está no ar.
 
 ### Hipóteses (para o "ok" do responsável)
 - **H21** **Um aviso só, no Pronto.** O Acompanhe não avisa "na fila" nem "preparando" (o app continua com as etapas dele, 0071):

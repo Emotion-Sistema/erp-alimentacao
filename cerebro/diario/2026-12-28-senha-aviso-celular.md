@@ -18,3 +18,8 @@ pública e LGPD.
   voltas juntas; sem a conferência na hora de enviar, o aviso sai depois do "desfazer". Desfeitas.
 - **Falta (do responsável, na homologação):** conferir num Android e num iPhone com o app instalado que o aviso chega e abre o
   Acompanhe.
+- **CI do 1º head:** o teste dos temporizadores do worker confere a lista exata das tarefas; faltava a nova. Corrigido.
+- **Revisão do PR 684 (aprovado; leves no mesmo PR):** L1 o aviso que desiste ou vence encerra a inscrição (`nao_entregue`) e
+  apaga os dados do aparelho; L2 a ligação no aparelho fica "usada" depois da espera (o cartão volta a oferecer o aviso numa
+  rodada nova); L3 teto de 20 inscrições por pedido; L4 teste da função direto com link vencido; L5 seção "Avisos no celular"
+  na Privacidade do site (migração 0174, provisória). Sabotagem do L1 ficou vermelha; desfeita.

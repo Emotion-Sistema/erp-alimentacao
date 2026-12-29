@@ -181,6 +181,20 @@ export const PRIVACIDADE_MEDICAO_DE_VISITAS = {
   ],
 } as const;
 
+/**
+ * Plano da senha para todos, PR 10 (migração 0174; revisão do PR 684, L5): a seção "Avisos no celular" da Privacidade. A
+ * migração publica uma versão nova com ela. PROVISÓRIO: o responsável revisa com o jurídico.
+ */
+export const PRIVACIDADE_AVISOS_NO_CELULAR = {
+  "titulo": "Avisos no celular",
+  "paragrafos": [
+    "Se você tocar em \"Avisar no celular\" na página que acompanha o seu pedido, guardamos só o que o navegador entrega para mandar o aviso: o endereço do serviço de avisos do próprio navegador (do Google, da Apple, da Mozilla ou da Microsoft) e as chaves do aparelho. Esses dados não trazem o seu nome.",
+    "Usamos esses dados só para avisar sobre aquele pedido: no acompanhamento pela senha, o aviso mostra só a senha (\"Senha 047 pronta\"); no pedido feito pelo aplicativo, o primeiro nome e a etapa. Nunca para propaganda.",
+    "No acompanhamento pela senha, os dados são apagados assim que o aviso sai, quando o pedido termina ou, no máximo, no fim do dia. No pedido feito pelo aplicativo, quando não há mais etapa para avisar, no máximo em 7 dias.",
+    "Para parar antes, toque em \"Parar o aviso\" (ou \"Parar os avisos\") na mesma página, ou bloqueie as notificações do site nas configurações do navegador."
+  ]
+} as const;
+
 const privacidade: ConteudoDe<"privacidade"> = {
   google: {
     titulo: "Política de privacidade",

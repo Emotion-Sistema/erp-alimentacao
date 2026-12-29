@@ -12,7 +12,8 @@
  * 3. manda os pendentes (pegos com SKIP LOCKED). Na hora de mandar, confere de novo a situação: a cozinha desfez o "pronto",
  *    o aviso vira "superado" (não sai; quando ficar pronto de novo, nasce outro, uma vez só); já entregue, também não sai. 2xx:
  *    enviado e a inscrição termina ("avisado"), já limpa; 404/410: a inscrição termina; outro erro: nova tentativa (15 s,
- *    1 min, 5 min), até `TENTATIVAS_DA_SENHA`; passou de 15 min, "vencido" (a pessoa já viu na TV ou foi chamada).
+ *    1 min, 5 min), até `TENTATIVAS_DA_SENHA`; passou de 15 min, "vencido" (a pessoa já viu na TV ou foi chamada). No
+ *    "desistiu" e no "vencido" a inscrição também termina ("nao_entregue") e perde os dados do aparelho.
  *    401/403 NÃO encerra (o alerta da chave recusada já vem dos avisos da loja, que usam o mesmo par): conta como falha.
  * Nunca propaganda: o conteúdo é fixo (só a senha) e nasce só do "pronto" de um pedido em que a pessoa tocou "Avisar".
  * Nada do endereço, das chaves ou do conteúdo vai para o log. RC-01: só grava nas duas tabelas dos avisos da senha.
@@ -98,10 +99,18 @@ export async function rodarAvisosDaSenha(db: Banco, chaves: ChavesDoWebPush | nu
   const r: ResultadoDaSenha = { ...(await encerrarAvisosDaSenha(db)), criados: 0, terminadas: 0, enviados: 0, falhas: 0, recusados: 0, desistiu: 0, vencidos: 0, voltaram: 0 };
   if (!chaves) return r;
   Object.assign(r, await prepararAvisosDaSenha(db));
-  const vencidos = await sql`
-    UPDATE acompanhe_aviso_envio SET situacao = 'vencido', terminado_em = clock_timestamp()
-    WHERE situacao = 'pendente' AND criado_em <= now() - make_interval(secs => ${VALIDADE_DO_AVISO_DA_SENHA_S})`.execute(db);
-  r.vencidos = Number(vencidos.numAffectedRows ?? 0);
+  // O aviso que passou da validade não sai mais. A inscrição dele termina junto ("nao_entregue", revisão do PR 684, L1): sem
+  // isso, os dados do aparelho ficavam guardados até o fim do pedido, e o worker nem olhava mais o pedido.
+  const vencidos = await sql<{ n: number }>`
+    WITH v AS (
+      UPDATE acompanhe_aviso_envio SET situacao = 'vencido', terminado_em = clock_timestamp()
+      WHERE situacao = 'pendente' AND criado_em <= now() - make_interval(secs => ${VALIDADE_DO_AVISO_DA_SENHA_S})
+      RETURNING inscricao_id),
+    f AS (
+      UPDATE acompanhe_aviso_inscricao i SET fim_em = clock_timestamp(), fim_motivo = 'nao_entregue'
+      WHERE i.id IN (SELECT inscricao_id FROM v) AND i.fim_em IS NULL)
+    SELECT count(*)::int AS n FROM v`.execute(db);
+  r.vencidos = vencidos.rows[0]?.n ?? 0;
   // Os da vez são escolhidos antes e PEGOS um a um (mais uma tentativa, e a próxima vez daqui a PEGO_POR_S: se este worker cair,
   // outro tenta depois). Dois workers não pegam o mesmo (a trava, e a vez conferida de novo ao pegar).
   const naVez = sql`
@@ -125,7 +134,7 @@ export async function rodarAvisosDaSenha(db: Banco, chaves: ChavesDoWebPush | nu
     if (!a) continue;
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu" | "superado", resposta: number | null) =>
       sql`UPDATE acompanhe_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
-    const fimDaInscricao = (motivo: "avisado" | "servidor_recusou" | "pedido_terminou") =>
+    const fimDaInscricao = (motivo: "avisado" | "servidor_recusou" | "pedido_terminou" | "nao_entregue") =>
       sql`UPDATE acompanhe_aviso_inscricao SET fim_em = clock_timestamp(), fim_motivo = ${motivo} WHERE id = ${a.inscricao_id} AND fim_em IS NULL`.execute(db);
     // Defesa: um endereço fora da lista (gravado por fora da loja) nunca recebe nada.
     if (!endpointPermitido(a.endpoint)) {
@@ -154,6 +163,8 @@ export async function rodarAvisosDaSenha(db: Banco, chaves: ChavesDoWebPush | nu
       r.recusados++;
     } else if (a.tentativas >= TENTATIVAS_DA_SENHA) {
       await terminar("desistiu", status);
+      // O aviso não vai sair mais: a inscrição termina e os dados do aparelho saem (revisão do PR 684, L1).
+      await fimDaInscricao("nao_entregue");
       r.desistiu++;
     } else {
       const espera = esperaDepoisDaTentativa(ESPERAS_S, a.tentativas);
@@ -161,7 +172,7 @@ export async function rodarAvisosDaSenha(db: Banco, chaves: ChavesDoWebPush | nu
       r.falhas++;
     }
   }
-  // As que terminaram nesta volta (avisadas, recusadas) já saem limpas.
+  // As que terminaram nesta volta (avisadas, recusadas, não entregues) já saem limpas.
   const depois = await encerrarAvisosDaSenha(db);
   r.encerradas += depois.encerradas;
   r.limpas += depois.limpas;

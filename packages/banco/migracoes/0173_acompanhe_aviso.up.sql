@@ -5,9 +5,11 @@
 --   - a inscrição liga o aparelho (o endereço do servidor de push do navegador e as duas chaves públicas dele) a UM pedido;
 --     o banco nunca guarda o segredo do link (só o resumo, em pedido_acompanhe, 0158);
 --   - só pelo link que vale (pedido_acompanhe_vale: o dia da senha, no fuso da unidade, e até 2 h depois do fim) e só com o
---     pedido ainda aberto; no máximo 5 aparelhos por pedido (H5 da 0071); o mesmo aparelho de novo fica com a mesma;
+--     pedido ainda aberto; no máximo 5 aparelhos por pedido (H5 da 0071) e 20 inscrições no total; o mesmo aparelho de
+--     novo fica com a mesma;
 --   - UM aviso por inscrição, para sempre (a chave única segura o evento repetido: duas voltas, reinício, dois workers);
---   - LGPD, só o mínimo e por pouco tempo: a inscrição termina quando o aviso sai, quando o pedido termina ou é entregue, ou
+--   - LGPD, só o mínimo e por pouco tempo: a inscrição termina quando o aviso sai (ou desiste de sair), quando o pedido termina
+--     ou é entregue, ou
 --     quando o link vence (no máximo a meia-noite do dia da senha); terminada, perde o endereço, as duas chaves e até o resumo
 --     do endereço (ficam só o pedido, a hora e o motivo). Nada se apaga (RC-17);
 --   - a loja (página pública) NÃO lê nem grava as tabelas: só as duas funções estreitas (SECURITY DEFINER, caminho de busca
@@ -30,7 +32,8 @@ CREATE TABLE acompanhe_aviso_inscricao (
   endpoint_resumo bytea CHECK (length(endpoint_resumo) = 32),
   criada_em       timestamptz NOT NULL DEFAULT clock_timestamp(),
   fim_em          timestamptz,
-  fim_motivo      text CHECK (fim_motivo IN ('parou', 'avisado', 'pedido_terminou', 'venceu', 'servidor_recusou')),
+  -- 'nao_entregue': o aviso desistiu ou venceu sem sair (revisão do PR 684, L1); a inscrição não guarda mais nada.
+  fim_motivo      text CHECK (fim_motivo IN ('parou', 'avisado', 'pedido_terminou', 'venceu', 'servidor_recusou', 'nao_entregue')),
   limpa_em        timestamptz,
   CONSTRAINT acompanhe_aviso_inscricao_fim CHECK ((fim_em IS NULL) = (fim_motivo IS NULL)),
   CONSTRAINT acompanhe_aviso_inscricao_limpa CHECK (limpa_em IS NULL OR fim_em IS NOT NULL),
@@ -106,7 +109,10 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('acompanhe_aviso:' || v_pedido));
   SELECT i.ref INTO v_ref FROM acompanhe_aviso_inscricao i WHERE i.pedido_id = v_pedido AND i.fim_em IS NULL AND i.endpoint_resumo = p_endpoint_resumo;
   IF v_ref IS NOT NULL THEN RETURN QUERY SELECT v_ref, 'ligado'::text; RETURN; END IF;
-  IF (SELECT count(*) FROM acompanhe_aviso_inscricao i WHERE i.pedido_id = v_pedido AND i.fim_em IS NULL) >= 5 THEN
+  -- No máximo 5 aparelhos ao mesmo tempo, e no máximo 20 inscrições no pedido inteiro (revisão do PR 684, L3: ligar e parar
+  -- em sequência criaria linhas sem fim).
+  IF (SELECT count(*) FROM acompanhe_aviso_inscricao i WHERE i.pedido_id = v_pedido AND i.fim_em IS NULL) >= 5
+     OR (SELECT count(*) FROM acompanhe_aviso_inscricao i WHERE i.pedido_id = v_pedido) >= 20 THEN
     RETURN QUERY SELECT NULL::uuid, 'muitos'::text; RETURN;
   END IF;
   INSERT INTO acompanhe_aviso_inscricao (pedido_id, endpoint, p256dh, auth, endpoint_resumo)

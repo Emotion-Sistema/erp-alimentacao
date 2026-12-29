@@ -19,6 +19,7 @@ import {
   type AcompanhePublico,
   type SituacaoDoAcompanhe,
 } from "@erp/dominio/acompanhe";
+import { marcarLigacaoDaSenhaUsada } from "../../meu-pedido/avisos";
 import { AvisarSenha } from "./AvisarSenha";
 
 const ESPERA_DO_LIMITE_MS = 60_000;
@@ -87,6 +88,14 @@ export function Acompanhe({ segredo }: { segredo: string }) {
       document.removeEventListener("visibilitychange", aoVoltar);
     };
   }, [ler]);
+
+  // O aviso da senha é um só (H21): passou da espera (pronto, entregue, cancelado), o aviso já saiu ou não sai mais, e a ligação
+  // guardada neste aparelho fica marcada como usada (o toque no aviso ainda abre o Acompanhe). Numa rodada nova (de volta à
+  // fila), o cartão oferece "Avisar no celular" de novo, e não "Aviso ligado" (revisão do PR 684, L2).
+  const situacao = dados?.situacao;
+  useEffect(() => {
+    if (situacao && !acompanheAindaAvisa(situacao)) void marcarLigacaoDaSenhaUsada(segredo);
+  }, [situacao, segredo]);
 
   if (naoAchou)
     return (
