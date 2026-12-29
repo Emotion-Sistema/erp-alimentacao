@@ -11,7 +11,7 @@ export { Selecao } from "./Selecao";
 export type { SelecaoProps } from "./Selecao";
 export { Ladrilho } from "./Ladrilho";
 export type { LadrilhoProps } from "./Ladrilho";
-export { CORES_DO_KIT_EM_PDF, CORES_DO_TEMA_CLARO, CORES_DO_TEMA_ESCURO } from "./cores";
+export { CORES_DO_KIT_EM_PDF, CORES_DO_TEMA_CLARO, CORES_DO_TEMA_ESCURO, CORES_DO_VIDEO_DO_PENDRIVE } from "./cores";
 export { iconeDoAplicativo } from "./icone-do-app";
 export { Icone } from "./Icone";
 export type { NomeDeIcone } from "./Icone";

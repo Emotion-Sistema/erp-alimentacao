@@ -101,6 +101,7 @@ describe("menu agrupado (decisão 0042)", () => {
       "Produção agora",
       "Estoque do salão",
       "Potes de sorvete", // E21 parte 2 (RC-11): o supervisor cuida dos potes
+      "Calculadoras", // E32 (decisão 0083, H1): conversor, escala de receita, rendimento e desperdício da área, sem R$
       "Produtos",
       "Fichas técnicas",
       "Adicionais",
@@ -168,6 +169,7 @@ describe("menu agrupado (decisão 0042)", () => {
       ["/estoque/sorvete", "Potes de sorvete", "sorvete", "Sorvete"],
       ["/estoque/compras", "Compras do estoque", "carrinho", "Compras"],
       ["/estoque/materiais", "Compras de materiais", "ferramenta", "Materiais"],
+      ["/calculadoras", "Calculadoras", "calculadora", "Calcular"],
       ["/cadastros/produtos", "Produtos", "xicara", ""],
       ["/cadastros/fichas", "Fichas técnicas", "receita", "Fichas"],
       ["/cadastros/adicionais", "Adicionais", "adicional", ""],
@@ -237,6 +239,7 @@ describe("menu agrupado (decisão 0042)", () => {
         ["/cadastros/fichas", "Fichas técnicas", "receita", "Fichas"],
         ["/cadastros/adicionais", "Adicionais", "adicional", ""],
         ["/cadastros/categorias", "Categorias", "etiqueta", ""],
+        ["/calculadoras", "Calculadoras", "calculadora", "Calcular"],
         ["/configuracoes", "Configurações", "engrenagem", "Ajustes"],
       ],
       financeiro: [
@@ -248,6 +251,7 @@ describe("menu agrupado (decisão 0042)", () => {
         ["/consumo-funcionarios", "Consumo dos funcionários", "pessoas", "Consumo"],
         ["/fechamentos-do-caixa", "Fechamentos do caixa", "dinheiro", "Fechamentos"],
         ["/cofre", "Cofre", "cofre", ""],
+        ["/calculadoras", "Calculadoras", "calculadora", "Calcular"],
         ["/financeiro/contabil", "Pacote contábil", "documento", "Contábil"],
         ["/notas-fiscais", "Notas fiscais", "lista", "Notas"],
         ["/devolucoes-online", "Devoluções online", "entrega", "Devoluções"],

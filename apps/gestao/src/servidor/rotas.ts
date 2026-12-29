@@ -9,6 +9,7 @@
 export { type Parametros, usarBanco, usarBancoDoEnvio } from "./rotas/base";
 export * from "./rotas/aparelhos";
 export * from "./rotas/cadastros";
+export * from "./rotas/calculadoras";
 export * from "./rotas/caixa";
 export * from "./rotas/cartao-presencial";
 export * from "./rotas/clube";
@@ -24,3 +25,4 @@ export * from "./rotas/producao";
 export * from "./rotas/saude";
 export * from "./rotas/sessao";
 export * from "./rotas/totens-pix";
+export * from "./rotas/tvs-pendrive";

@@ -225,6 +225,11 @@ export const ACOES = [
   // (contabil.ver), sem gerar nem anexar.
   "contabil.gerar",
   "contabil.anexar",
+  // Calculadoras que usam o faturamento ou o dinheiro da empresa (E32, decisão 0083, H1; RC-16 "Quem vê"): CMV %, preço de
+  // venda, preço por canal, margem de contribuição, simulador de promoção e combo, ponto de equilíbrio, custo de mão de obra
+  // e custo da entrega. Só os sócios, o administrador, o financeiro e o programador (fica entre as financeiras: o gerente,
+  // que não é sócio, nunca tem). As outras calculadoras usam as ações que já existem (`calculadoras-comum.ts`).
+  "calculadoras.negocio",
 ] as const;
 export type Acao = (typeof ACOES)[number];
 
@@ -240,6 +245,7 @@ export const ACOES_FINANCEIRAS: readonly Acao[] = [
   "contabil.ver",
   "contabil.gerar",
   "contabil.anexar",
+  "calculadoras.negocio",
   "funcionarios.consumo",
   "funcionarios.aviso_conta",
   "convenios.gerenciar",
@@ -338,6 +344,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "contabil.ver",
     "contabil.gerar", // o pacote contábil do mês: gerar, marcar Enviado e Recebido (decisão 0082, H4)
     "contabil.anexar", // a guia e o protocolo do mês, que o contador manda por fora (decisão 0082, H4)
+    "calculadoras.negocio", // decisão 0083 (E32, H1): as calculadoras de preço, margem e negócio
     "custos.ver",
     "custos.ver_estoque", // decisão 0064: os Custos do estoque de todas as áreas, só para ler (sem nenhuma área)
     "compras.materiais",

@@ -14,9 +14,12 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  abrirPedido,
   conferirEstoque,
   conferirPagamentoPedido,
   encerrarSemPagamento,
+  enviarRodada,
+  lancarItem,
   pedirConferencia,
   conferirPagamentosPedidos,
   ErroDeRegra,
@@ -354,6 +357,80 @@ describe("as conferências pedidas: um provedor que o worker não tem não trava
     expect(await efeitos(ruim.pedido)).toEqual({ baixas: 0, tickets: 0, pagos: 0 });
     expect(await conferirPagamentoPedido(worker, ruim.id, { pix })).toBe("paga");
     expect(await efeitos(ruim.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: 1 });
+  });
+});
+
+describe("migração 0175: a loja pública não marca a conta paga ('quitada') sozinha", () => {
+  /** As contas pagas e reabertas do pedido (a "conta paga" é o último evento ser 'quitada'). */
+  const contas = async (pedidoId: number) =>
+    (await sql<{ tipo: string }>`SELECT tipo FROM pedido_conta_evento WHERE pedido_id = ${pedidoId} ORDER BY id`.execute(db)).rows.map((r) => r.tipo);
+  /** As baixas de estoque (movimentos de consumo) da rodada do pedido: a baixa é uma vez só (RC-01). */
+  const movimentos = async (pedidoId: number) =>
+    (await sql<{ n: number }>`SELECT count(DISTINCT m.id)::int AS n FROM estoque_movimento m JOIN pedido_rodada r ON r.movimento_id = m.id WHERE r.pedido_id = ${pedidoId}`.execute(db))
+      .rows[0]!.n;
+  const sistemaDaLoja = async () => (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(db)).rows[0]!.id;
+  const QUITADA_SO_NA_FATURA = /só marca a conta paga do pedido online pago inteiro na fatura da empresa/;
+
+  it("sonda: o papel da loja não grava 'quitada' nem 'reaberta' direto em pedido nenhum (balcão, online esperando o Pix, online pago)", async () => {
+    const atendente = await atorDoCargo(db, "atendente");
+    const { pedidoId: balcao } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId: balcao, produtoId: prato, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId: balcao, rodadaId });
+    const esperando = retirada();
+    await pagarPedidoOnline(loja, esperando, { contaId: null }, pixDe(loja));
+    const e = await doCarrinho(esperando.chave);
+    const pago = retirada();
+    await pagarPedidoOnline(loja, pago, { contaId: null }, pixDe(loja));
+    const p = await doCarrinho(pago.chave);
+    await pixDe(loja).pagarNoBanco(p.txid!);
+    expect(await conferirPagamentoPedido(worker, p.pagamento, { pix: pixDe(worker) })).toBe("paga");
+    const sistema = await sistemaDaLoja();
+    const atendenteId = atendente.usuarioId;
+    // Direto na tabela: sem permissão nenhuma de inserir (nem em nome do sistema da loja, nem em nome de uma pessoa).
+    for (const [pedido, tipo, por] of [
+      [balcao, "quitada", sistema],
+      [balcao, "quitada", atendenteId],
+      [e.pedido, "quitada", sistema],
+      [p.pedido, "reaberta", sistema],
+      [p.pedido, "quitada", sistema],
+    ] as const)
+      expect((await erroDe(sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${pedido}, ${tipo}, 2500, ${por})`.execute(loja))).message).toMatch(
+        SEM_PERMISSAO,
+      );
+    // Pela função estreita: só o pedido online pago inteiro na fatura da empresa (resto zero); aqui, nenhum deles.
+    for (const pedido of [balcao, e.pedido, p.pedido])
+      expect((await erroDe(sql`SELECT loja_conta_quitada_na_fatura(${pedido})`.execute(loja))).message).toMatch(QUITADA_SO_NA_FATURA);
+    expect((await erroDe(sql`SELECT loja_conta_quitada_na_fatura(-1)`.execute(loja))).message).toMatch(QUITADA_SO_NA_FATURA);
+    // A gestão e o worker não precisam dela (eles gravam a conta paga pelo caminho do caixa e do provedor).
+    for (const papel of [app, worker]) expect((await erroDe(sql`SELECT loja_conta_quitada_na_fatura(${balcao})`.execute(papel))).message).toMatch(SEM_PERMISSAO);
+    // Nada mudou: o balcão e o online esperando continuam sem conta paga; o pago, com uma só (a do provedor).
+    expect(await contas(balcao)).toEqual([]);
+    expect(await contas(e.pedido)).toEqual([]);
+    expect(await contas(p.pedido)).toEqual(["quitada"]);
+    // A loja continua lendo a conta (a mesa e a página do pedido conferem se está paga).
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_conta_evento WHERE pedido_id = ${p.pedido}`.execute(loja)).rows[0]!.n).toBe(1);
+    await encerrarSemPagamento(worker, e.pagamento, "expirado");
+  });
+
+  it("o caminho legítimo (provedor confirmado, simulado): o aviso repetido e a consulta de novo não pagam duas vezes nem baixam duas vezes", async () => {
+    const c = retirada();
+    await pagarPedidoOnline(loja, c, { contaId: null }, pixDe(loja));
+    const x = await doCarrinho(c.chave);
+    const pixApp = pixDe(app);
+    const { aviso } = await pixApp.pagar(x.txid!);
+    // Três avisos iguais em paralelo (o provedor reenviando) e mais um depois: um só "pago".
+    const resultados = (await Promise.all([1, 2, 3].map(() => tratarAvisoPix(app, pixApp, aviso)))).flatMap((r) => r.resultados);
+    expect(resultados.filter((r) => r === "pago")).toHaveLength(1);
+    expect((await tratarAvisoPix(app, pixApp, aviso)).resultados).toEqual(["repetido"]);
+    // A consulta do worker depois do aviso: já pago, nada novo.
+    expect(await conferirPagamentoPedido(worker, x.pagamento, { pix: pixDe(worker) })).toBeNull();
+    expect(await doCarrinho(c.chave)).toMatchObject({ estado: "pago" });
+    expect(await efeitos(x.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: 1 });
+    expect(await movimentos(x.pedido)).toBe(1);
+    expect(await contas(x.pedido)).toEqual(["quitada"]);
+    // E a loja, depois do pago, não grava outra conta paga por cima (nem pela função).
+    expect((await erroDe(sql`SELECT loja_conta_quitada_na_fatura(${x.pedido})`.execute(loja))).message).toMatch(QUITADA_SO_NA_FATURA);
+    expect(await contas(x.pedido)).toEqual(["quitada"]);
   });
 });
 
