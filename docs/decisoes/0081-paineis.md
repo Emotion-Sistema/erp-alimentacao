@@ -6,7 +6,7 @@
   possam escolher filtrar como quiserem"), e a ordem fica por nossa conta. A tabela de quem vê o quê (H1, abaixo) foi
   **confirmada pelo responsável em 29/12/2026**: o gerente (não sócio) vê as vendas em R$ de Hoje, Ontem e 7 dias; Mês e
   o período livre, só os sócios (e quem já tem o faturamento). H10 e H11 seguem hipóteses.
-- Assunto da sessão: E33, PR 1 (base). Plano: `cerebro/frentes/plano-e33-paineis.md`.
+- Assunto da sessão: E33, PR 1 (base) e PR 2 (vendas, equipe, cancelamentos e descontos). Plano: `cerebro/frentes/plano-e33-paineis.md`.
 
 ## Contexto
 **Fato:** o roteiro pede a E33 pronta quando "os números abrem a origem" (RC-16, "Indicadores acompanhados"). A gestão já
@@ -97,6 +97,35 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   filtros de canal e de hora, um dia com um pedido só mostra o valor daquele pedido (a soma de 1 pedido é o valor dele), e o
   financeiro pode deduzir que houve um pedido. É o mesmo que o Relatório de vendas já mostra por canal e por hora; a regra
   da 0042 esconde a contagem e a lista dos pedidos, não o valor do canal ou da hora.
+
+### 5. PR 2: vendas por canal e por dia da semana, desempenho por atendente, cancelamentos e descontos (29/12/2026)
+- **Por canal:** vendas, pedidos, tíquete e participação de cada canal (os mesmos números do Relatório de vendas). A linha abre
+  a lista das vendas (ou dos pedidos, para quem não vê R$) com o canal como filtro.
+- **Por dia da semana:** somado nos dias do período, na mesma medida do "por hora" (R$ ou pedidos). Abre `diaDaSemana`.
+- **Por atendente (H2, "Sim!" do responsável):** quem lançou o item (`pedido_item.lancado_por`): vendas, pedidos (em que ele
+  lançou item), tíquete e o que se cancelou dos itens dele no período. Cada célula abre a lista com o atendente como filtro.
+- **Cancelamentos:** os feitos no período (pela hora do cancelamento), de item (`pedido_item_cancelamento`, pelo tipo do motivo)
+  e de pedido inteiro depois de enviado (`pedido_fim` cancelado, com o que ainda valia de cada item). Quantos, unidades e R$;
+  por motivo e por quem cancelou. Abre `cancelamentos` (com `motivo` e `pessoaId`).
+- **Descontos:** quantos foram lançados no período (os mesmos tipos que os Fechamentos do caixa contam), por tipo e por quem
+  autorizou. Abre `descontos`. O motivo do convênio fica escondido como nos Fechamentos do caixa.
+- **Filtros novos:** atendente (`atendenteId`) e categoria (`categoriaId`), além de período e canal; todos juntos.
+- **Quem vê (sem ação nova):** o desempenho de cada pessoa pelo nome (a tabela por atendente, "por quem cancelou", "por quem
+  autorizou" e o filtro de atendente) pede **`usuarios.gerenciar`**, a ação de quem já gerencia a equipe (sócios,
+  administrador, gerente e programador). O supervisor e o financeiro não veem o desempenho dos colegas; o atendente, o caixa e
+  a cozinha nem abrem os Painéis. Filtro de atendente ou pessoa sem a ação: recusado e na auditoria.
+- **Hipóteses novas:**
+  - **H12:** cancelamentos e descontos são listas de pedidos: pedem `pedidos.ver_todos`. O financeiro não os vê (vê o dinheiro
+    sem os pedidos, H11). O supervisor vê os do salão, em quantidade, sem R$ e sem nomes.
+  - **H13:** o desconto aparece em **quantidade**, sem R$: o valor do desconto é calculado pela conta do pedido no caixa (com
+    serviço, partilha, Clube e convênio) e não fica gravado num lugar só. Mostrar R$ pediria guardar o valor no fechamento da
+    conta (uma decisão à parte). Os Fechamentos do caixa também listam os descontos sem valor.
+  - **H14:** atendente = quem lançou o item. Pedidos do totem e da loja online (autores técnicos) não têm atendente e ficam
+    fora da tabela (a soma das linhas pode ser menor que o total). Um pedido com itens de duas pessoas conta para as duas.
+  - **H15:** o cancelamento conta no período em que foi feito (não no da venda). O pedido inteiro cancelado entra como um
+    cancelamento, com o motivo "Pedido inteiro cancelado" (o sistema não pede texto nesse caso).
+  - **H16:** cada desconto lançado conta, mesmo que depois trocado por outro; "tirar o desconto" (tipo "nenhum") não conta.
+  - **H17:** com o filtro de categoria, os descontos somem (o desconto é do pedido inteiro) e a tela diz por quê.
 
 ## Alternativas descartadas
 - **Usar só ações que já existem para abrir a área:** nenhuma junta exatamente sócios, administrador, gerente, financeiro e

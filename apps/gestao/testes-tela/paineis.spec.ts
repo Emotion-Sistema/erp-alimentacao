@@ -154,6 +154,58 @@ test("celular (390 px): a lista da gaveta em cartões, sem estourar a largura", 
   await expect(lista.locator("td[data-rotulo='Valor']").first()).toBeInViewport();
 });
 
+/** Só no teste: 1 unidade cancelada ("cliente trocou") e um desconto de 10% no balcão do teste, agora (uma vez só). */
+function cancelamentoEDescontoDoTeste() {
+  if (consultar(`SELECT count(*) FROM pedido_item_cancelamento WHERE chave = 'teste-tela-paineis-cancelamento'`) !== "0") return;
+  const gerente = `(SELECT id FROM usuario WHERE login = 'gerente')`;
+  const item = `(SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN pedido p ON p.id = r.pedido_id WHERE p.nome = 'Painéis tela' AND p.tipo = 'balcao' ORDER BY i.id LIMIT 1)`;
+  sql(`INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, motivo_tipo, chave, por)
+       VALUES (${item}, 1, false, 'Cliente trocou no teste', 'cliente_trocou', 'teste-tela-paineis-cancelamento', ${gerente})`);
+  sql(`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, chave, por)
+       SELECT p.id, 'porcento', 10, 'Desconto no teste', ${gerente}, 'teste-tela-paineis-desconto', ${gerente} FROM pedido p WHERE p.nome = 'Painéis tela' AND p.tipo = 'balcao' LIMIT 1`);
+}
+
+test("gerente: por atendente, por canal, cancelamentos e descontos; cada número abre a lista com a mesma soma", async ({ page }) => {
+  cancelamentoEDescontoDoTeste();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  // Por atendente (H2): a célula das vendas abre a lista com a mesma soma.
+  const tabela = page.getByTestId("tabela-atendentes");
+  await expect(tabela).toBeVisible();
+  const celula = tabela.locator("tbody tr").first().locator("td[data-rotulo='Vendas'] button");
+  const valor = (await celula.textContent())!.trim();
+  await celula.click();
+  const gaveta = page.getByTestId("origem");
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(valor);
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  // Cancelamentos: o total abre a lista dos cancelamentos, com o motivo e quem cancelou.
+  const cancelado = (await page.getByTestId("numero-cancelamentos").locator("strong").textContent())!.trim();
+  await page.getByTestId("numero-cancelamentos").click();
+  await expect(page.getByTestId("origem").getByTestId("origem-soma")).toContainText(cancelado);
+  await expect(page.getByTestId("origem").getByTestId("origem-lista")).toContainText("Cliente trocou");
+  await page.keyboard.press("Escape");
+  // Descontos: a contagem, por tipo e por quem autorizou.
+  await expect(page.getByTestId("bloco-descontos")).toContainText("Por quem autorizou");
+  await page.getByTestId("numero-descontos").click();
+  await expect(page.getByTestId("origem").getByTestId("origem-lista")).toContainText("Desconto em %");
+  await page.keyboard.press("Escape");
+  // Por canal: a linha abre as vendas daquele canal.
+  await page.getByTestId("bloco-por-canal").locator("button").first().click();
+  await expect(page.getByTestId("origem").getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("origem")).toBeHidden();
+  // Filtro de categoria: os descontos (do pedido inteiro) dão lugar ao aviso.
+  await page.getByRole("navigation", { name: "Categoria" }).locator(".pn-periodo").nth(1).click();
+  await expect(page).toHaveURL(/[?&]categoria=\d+/, { timeout: 30_000 });
+  await expect(page.getByTestId("bloco-descontos")).toContainText("tire o filtro de categoria");
+  // Filtro de atendente.
+  await page.getByRole("navigation", { name: "Atendente" }).locator(".pn-periodo").nth(1).click();
+  await expect(page).toHaveURL(/[?&]atendente=\d+/, { timeout: 30_000 });
+  await expect(page.getByTestId("tabela-atendentes").locator("tbody tr")).toHaveCount(1);
+});
+
 test("supervisor: os painéis do salão, em quantidade, sem R$ e sem o delivery", async ({ page }) => {
   await entrar(page, "supervisor");
   expect(await itensDoMenuAgrupado(page)).toContain("Painéis");
@@ -164,6 +216,15 @@ test("supervisor: os painéis do salão, em quantidade, sem R$ e sem o delivery"
   await expect(page.getByTestId("numero-ticket")).toHaveCount(0);
   await expect(page.locator(".casca__conteudo")).not.toContainText("R$");
   await expect(page.getByRole("navigation", { name: "Canal" })).not.toContainText("Delivery");
+  // O desempenho dos colegas pelo nome, não (H2): sem a tabela por atendente, sem "por quem", sem o filtro de atendente.
+  await expect(page.getByTestId("tabela-atendentes")).toHaveCount(0);
+  await expect(page.locator(".casca__conteudo")).not.toContainText(/Por quem cancelou|Por quem autorizou/);
+  await expect(page.getByRole("navigation", { name: "Atendente" })).toHaveCount(0);
+  await expect(page.getByTestId("numero-cancelamentos")).toContainText(/unidade/);
+  // O filtro de atendente pelo endereço: recusado no servidor (aviso e volta ao Hoje, sem o filtro).
+  await page.goto(`${TELA}?atendente=1`);
+  await expect(page.getByText("Seu cargo não vê o desempenho de cada pessoa. Mostrando o de hoje.")).toBeVisible();
+  await page.goto(TELA);
   await page.locator('[data-numero="pedidos"] button').click();
   const gaveta = page.getByTestId("origem");
   await expect(gaveta.getByTestId("origem-lista")).toBeVisible();
