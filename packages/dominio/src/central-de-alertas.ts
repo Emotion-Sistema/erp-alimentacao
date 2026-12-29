@@ -14,7 +14,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { entregarAvisos, exigirQuemEntrou, RESOLVIDO_EM, RESOLVIDO_PELO_SISTEMA_EM, TEXTO_ANTIGO_DA_QUITACAO, TEXTO_DO_AVISO, TIPOS_DA_CONTA_DO_FUNCIONARIO } from "./avisos";
+import { entregarAvisos, exigirQuemEntrou, RESOLVIDO_EM, RESOLVIDO_PELO_SISTEMA_EM, TEXTO_ANTIGO_DA_QUITACAO, TEXTO_DO_AVISO, textoDoAlertaSemOFinanceiro, TIPOS_DA_CONTA_DO_FUNCIONARIO } from "./avisos";
 import {
   aparenciaDoAviso,
   comoSaiDoAviso,
@@ -243,7 +243,7 @@ async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDo
       // Pedido de autorização antigo com o valor da sangria no texto (decisão 0069): sai sem o valor.
       texto:
         l.tipo === "caixa.autorizacao"
-          ? semValorDaSangria(l.texto)
+          ? semValorDaSangria(pode(cargo, "financeiro.ver") ? l.texto : textoDoAlertaSemOFinanceiro(l.texto, dados.textoSemValor))
           : ALERTAS_COM_A_DIFERENCA.includes(l.tipo) && cegos.has(numero(dados.sessaoId) ?? 0)
             ? semValorDaDiferenca(l.texto)
             : l.texto,
