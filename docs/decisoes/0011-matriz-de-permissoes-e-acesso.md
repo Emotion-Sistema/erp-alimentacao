@@ -57,6 +57,12 @@
   para pagar na entrega continua só com **`pagamento.marcar_pago`** (caixa e programador), na prestação de contas; a falta de
   dinheiro do motoboy é registrada por quem organiza os motoboys (`motoboys.organizar`). Quem entregou nunca marca Pago nem
   registra a falta do pedido que entregou (domínio e banco).
+- Atualizada em 29/12/2026 (decisão 0079, financeiro completo, **D1 decidida pelo responsável em 29/12/2026: "Administrador e
+  sócios"**): ação nova **`financeiro.contas_gerenciar`**: cadastrar e mudar as contas onde o dinheiro fica (bancos, cartão de
+  crédito da empresa e cofre) e lançar o saldo inicial de cada uma. Os sócios, o administrador e, como toda ação, o
+  programador; **o cargo Financeiro não** (vê as contas com `financeiro.ver`). Fica em `ACOES_FINANCEIRAS` (o gerente não
+  sócio nunca tem). O plano de contas continua com `financeiro.gerenciar` (H1 do plano da E30: "editável pelos sócios e pelo
+  financeiro").
 - Atualizada em 29/12/2026 (decisão 0082, pacote contábil; H4 do plano da E31 ajustada pela resposta do responsável de
   29/12/2026: **"quem gera e manda o pacote é o ADMINISTRADOR"**; o contador recebe por fora, sem login): duas ações novas,
   **`contabil.gerar`** (gerar o pacote do mês, marcar "Enviado" e "Recebido") e **`contabil.anexar`** (anexar ao mês a guia e
@@ -164,6 +170,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ver os pedidos de orçamento de empresas, com os contatos (E25.3, RC-07 §3.3; `empresas.ver`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Trocar a situação de um pedido de orçamento, com histórico (E25.3; `empresas.gerenciar`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Financeiro e faturamento | ✓ | | ✓ | | | | | | | |
+| Contas do financeiro (bancos, cartão de crédito da empresa e cofre): cadastrar, mudar e lançar o saldo inicial (`financeiro.contas_gerenciar`; decisão 0079, D1 decidida pelo responsável em 29/12/2026: "Administrador e sócios"; o cargo Financeiro só vê) | ✓ | | | | | | | | | |
 | Calculadoras que usam o faturamento ou o dinheiro da empresa: CMV %, preço de venda, preço por canal, margem de contribuição, simulador de promoção e combo, ponto de equilíbrio, custo de mão de obra e custo da entrega (`calculadoras.negocio`; E32, decisão 0083, H1 confirmada pelo responsável em 29/12/2026). A tela Calculadoras pede `cadastros.ver`; as outras calculadoras usam as ações que já existem (decisão 0083) | ✓ | | ✓ | | | | | | | |
 | Convênios de almoço das empresas: cadastrar e mudar as regras e a lista de pessoas (E21 parte 4, decisão 0047; `convenios.gerenciar`; hipótese) | ✓ | | | | | | | | | |
 | Faturas dos convênios: ver (`financeiro.ver`); fechar o mês e registrar o pagamento da empresa (`financeiro.gerenciar`) (decisão 0047) | ✓ | | ✓ | | | | | | | |
