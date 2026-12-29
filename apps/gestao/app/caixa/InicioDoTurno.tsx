@@ -397,6 +397,8 @@ function JanelaDoMovimento({
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave(`caixa-${tipo}`));
+  // A tentativa sem resposta já tinha entrado (409 do servidor): o caminho é fechar e conferir a lista.
+  const [conferir, setConferir] = useState(false);
   const idDoForm = useId();
   const nome = tipo === "sangria" ? "Sangria" : "Suprimento";
 
@@ -424,15 +426,22 @@ function JanelaDoMovimento({
       chave: chaveUsada,
     });
     setGravando(false);
-    if (servidorRespondeu(r)) {
-      if (semResposta.current?.chave === chaveUsada) semResposta.current = null;
+    // A chave troca SÓ quando o servidor grava (2xx). Na recusa (4xx) ela fica: o 409 "O lançamento anterior já tinha
+    // entrado..." quer dizer que a 1ª tentativa GRAVOU (a resposta se perdeu); com chave nova, o toque seguinte, com o
+    // valor corrigido, lançaria outra sangria ou outro suprimento. A recusa comum (senha errada, valor alto) desfaz tudo e
+    // não guarda a chave: reenviar com ela, corrigido, grava normal (mesma regra do estoque, revisão do PR 711).
+    const eraSemResposta = semResposta.current?.chave === chaveUsada;
+    if (r.ok) {
+      if (eraSemResposta) semResposta.current = null;
       setChave(novaChave(`caixa-${tipo}`));
     } else {
-      semResposta.current = { chave: chaveUsada, conteudo, ...(deAntes ? { repetida: true } : {}) };
+      if (!servidorRespondeu(r)) semResposta.current = { chave: chaveUsada, conteudo, ...(deAntes ? { repetida: true } : {}) };
       setChave(chaveUsada);
     }
     if (!r.ok || !r.dados) {
       setSenha("");
+      // A recusa depois de uma tentativa sem resposta: a 1ª já entrou. Leva a pessoa a fechar e conferir a lista.
+      setConferir(eraSemResposta && r.status === 409);
       return setErro(r.mensagem);
     }
     aoSalvo(
@@ -459,8 +468,15 @@ function JanelaDoMovimento({
           <div className="lp-gaveta-erro" aria-live="polite">
             {erro && <Aviso tipo="perigo">{erro}</Aviso>}
           </div>
-          <Cancelar />
-          <Botao type="submit" form={idDoForm} variante="primario" disabled={gravando}>
+          {/* Depois do 409 de "já tinha entrado": o forte é fechar e conferir; lançar de novo vai com a mesma chave (recusado). */}
+          {conferir ? (
+            <Botao variante="primario" onClick={() => aoFechar(true)} data-testid="fechar-e-conferir">
+              Fechar e conferir a lista
+            </Botao>
+          ) : (
+            <Cancelar />
+          )}
+          <Botao type="submit" form={idDoForm} variante={conferir ? "secundario" : "primario"} disabled={gravando}>
             {gravando ? "Lançando..." : `Lançar ${nome.toLowerCase()}`}
           </Botao>
         </>
