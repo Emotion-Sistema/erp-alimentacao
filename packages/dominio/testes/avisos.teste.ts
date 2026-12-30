@@ -164,6 +164,19 @@ describe("situação de cada aviso: novo, visto, resolvido", () => {
     expect((await erroDe(marcarVistos(db, caixa, { ids: [] }))).codigo).toBe("dados_invalidos");
   });
 
+  it("visto e resolvido nunca antes da entrega (a entrega gravada por uma transação que começou depois; revisão do PR 735, L4)", async () => {
+    const a = await pessoa("supervisor");
+    for (const fazer of ["ver", "resolver"] as const) {
+      const id = await criarAviso(db, { unidadeId, paraCargos: ["supervisor"], tipo: "teste", texto: `Entrega à frente ${marca()}` });
+      // A entrega com a hora à frente do now() de quem marca (como quando a transação dela começou depois).
+      await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, entregue_em) VALUES (${id}, ${a.usuarioId}, 'supervisor', now() + interval '2 seconds')`.execute(db);
+      if (fazer === "ver") expect(await marcarVistos(db, a, { ids: [Number(id)] })).toBe(1);
+      else await resolverAviso(db, a, Number(id));
+      const d = (await sql<{ ok: boolean }>`SELECT visto_em >= entregue_em AND (resolvido_em IS NULL OR resolvido_em >= visto_em) AS ok FROM aviso_destino WHERE aviso_id = ${id} AND usuario_id = ${a.usuarioId}`.execute(db)).rows[0]!;
+      expect(d.ok, fazer).toBe(true);
+    }
+  });
+
   it("resolver direto marca também como visto", async () => {
     const a = await pessoa("supervisor");
     const id = await criarAviso(db, { unidadeId, paraCargos: ["supervisor"], tipo: "teste", texto: `Direto ${marca()}` });

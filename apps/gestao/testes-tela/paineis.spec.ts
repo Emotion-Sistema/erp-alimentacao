@@ -48,7 +48,7 @@ test("gerente: o item no menu, os números do dia e cada número abre a lista qu
   const tela = page.getByTestId("paineis");
   await expect(tela).toHaveAttribute("data-periodo", "hoje");
   // O gerente (não sócio) não tem Mês nem Personalizado.
-  await expect(page.locator(".pn-periodos").first().locator(".pn-periodo")).toHaveText(["Hoje", "Ontem", "7 dias"]);
+  await expect(page.getByRole("navigation", { name: "Período", exact: true }).locator(".pn-periodo")).toHaveText(["Hoje", "Ontem", "7 dias"]);
   const vendas = (await page.getByTestId("numero-vendas").textContent())!.trim();
   expect(vendas).toMatch(/^R\$ [\d.]+,\d{2}$/);
   await expect(page.getByTestId("numero-pedidos")).toHaveText(/^\d[\d.]*$/);
@@ -154,6 +154,76 @@ test("celular (390 px): a lista da gaveta em cartões, sem estourar a largura", 
   await expect(lista.locator("td[data-rotulo='Valor']").first()).toBeInViewport();
 });
 
+/** Só no teste: 1 unidade cancelada ("cliente trocou") e um desconto de 10% no balcão do teste, agora (uma vez só). */
+function cancelamentoEDescontoDoTeste() {
+  if (consultar(`SELECT count(*) FROM pedido_item_cancelamento WHERE chave = 'teste-tela-paineis-cancelamento'`) !== "0") return;
+  const gerente = `(SELECT id FROM usuario WHERE login = 'gerente')`;
+  const item = `(SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN pedido p ON p.id = r.pedido_id WHERE p.nome = 'Painéis tela' AND p.tipo = 'balcao' ORDER BY i.id LIMIT 1)`;
+  sql(`INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, motivo_tipo, chave, por)
+       VALUES (${item}, 1, false, 'Cliente trocou no teste', 'cliente_trocou', 'teste-tela-paineis-cancelamento', ${gerente})`);
+  sql(`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, chave, por)
+       SELECT p.id, 'porcento', 10, 'Desconto no teste', ${gerente}, 'teste-tela-paineis-desconto', ${gerente} FROM pedido p WHERE p.nome = 'Painéis tela' AND p.tipo = 'balcao' LIMIT 1`);
+  // O desconto de funcionário grava o próprio beneficiado como "autorizado por": vai para "Sem autorização de outra pessoa"
+  // (sem pessoa, sem clique; N1 da revisão do PR 730).
+  const atendente = `(SELECT id FROM usuario WHERE login = 'atendente')`;
+  sql(`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, funcionario_id, motivo, autorizado_por, chave, por)
+       SELECT p.id, 'funcionario', 15, ${atendente}, 'Funcionário do teste, 15%', ${atendente}, 'teste-tela-paineis-desconto-funcionario', ${gerente}
+       FROM pedido p WHERE p.nome = 'Painéis tela' AND p.tipo = 'balcao' LIMIT 1`);
+}
+
+test("gerente: por atendente, por canal, cancelamentos e descontos; cada número abre a lista com a mesma soma", async ({ page }) => {
+  cancelamentoEDescontoDoTeste();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  // Por atendente (H2): a célula das vendas abre a lista com a mesma soma.
+  const tabela = page.getByTestId("tabela-atendentes");
+  await expect(tabela).toBeVisible();
+  const celula = tabela.locator("tbody tr").first().locator("td[data-rotulo='Vendas'] button");
+  const valor = (await celula.textContent())!.trim();
+  await celula.click();
+  const gaveta = page.getByTestId("origem");
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(valor);
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  // Cancelamentos: o total abre a lista dos cancelamentos, com o motivo e quem cancelou.
+  const cancelado = (await page.getByTestId("numero-cancelamentos").locator("strong").textContent())!.trim();
+  await page.getByTestId("numero-cancelamentos").click();
+  await expect(page.getByTestId("origem").getByTestId("origem-soma")).toContainText(cancelado);
+  await expect(page.getByTestId("origem").getByTestId("origem-lista")).toContainText("Cliente trocou");
+  await page.keyboard.press("Escape");
+  // Descontos: a contagem, por tipo e por quem autorizou.
+  await expect(page.getByTestId("bloco-descontos")).toContainText("Por quem autorizou");
+  await page.getByTestId("numero-descontos").click();
+  await expect(page.getByTestId("origem").getByTestId("origem-lista")).toContainText("Desconto em %");
+  await page.keyboard.press("Escape");
+  // "Sem autorização de outra pessoa" não tem pessoa: a linha aparece, mas sem clique (nada de pedir pessoa nula ao servidor).
+  const porQuem = page.getByRole("list", { name: "Descontos por quem autorizou" });
+  const semOutra = porQuem.locator("li", { hasText: "Sem autorização de outra pessoa" });
+  await expect(semOutra).toHaveCount(1);
+  await expect(semOutra.locator("button")).toHaveCount(0);
+  // Quem autorizou de verdade abre a lista dele, com a mesma contagem.
+  const doGerente = porQuem.locator("li button").first();
+  const quantos = (await doGerente.locator(".pn-barras__valor").textContent())!.trim();
+  await doGerente.click();
+  await expect(page.getByTestId("origem").getByTestId("origem-soma")).toContainText(quantos);
+  await expect(page.getByTestId("origem")).not.toContainText("Pessoa inválida");
+  await page.keyboard.press("Escape");
+  // Por canal: a linha abre as vendas daquele canal.
+  await page.getByTestId("bloco-por-canal").locator("button").first().click();
+  await expect(page.getByTestId("origem").getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("origem")).toBeHidden();
+  // Filtro de categoria: os descontos (do pedido inteiro) dão lugar ao aviso.
+  await page.getByRole("navigation", { name: "Categoria" }).locator(".pn-periodo").nth(1).click();
+  await expect(page).toHaveURL(/[?&]categoria=\d+/, { timeout: 30_000 });
+  await expect(page.getByTestId("bloco-descontos")).toContainText("tire o filtro de categoria");
+  // Filtro de atendente.
+  await page.getByRole("navigation", { name: "Atendente" }).locator(".pn-periodo").nth(1).click();
+  await expect(page).toHaveURL(/[?&]atendente=\d+/, { timeout: 30_000 });
+  await expect(page.getByTestId("tabela-atendentes").locator("tbody tr")).toHaveCount(1);
+});
+
 test("supervisor: os painéis do salão, em quantidade, sem R$ e sem o delivery", async ({ page }) => {
   await entrar(page, "supervisor");
   expect(await itensDoMenuAgrupado(page)).toContain("Painéis");
@@ -164,6 +234,15 @@ test("supervisor: os painéis do salão, em quantidade, sem R$ e sem o delivery"
   await expect(page.getByTestId("numero-ticket")).toHaveCount(0);
   await expect(page.locator(".casca__conteudo")).not.toContainText("R$");
   await expect(page.getByRole("navigation", { name: "Canal" })).not.toContainText("Delivery");
+  // O desempenho dos colegas pelo nome, não (H2): sem a tabela por atendente, sem "por quem", sem o filtro de atendente.
+  await expect(page.getByTestId("tabela-atendentes")).toHaveCount(0);
+  await expect(page.locator(".casca__conteudo")).not.toContainText(/Por quem cancelou|Por quem autorizou/);
+  await expect(page.getByRole("navigation", { name: "Atendente" })).toHaveCount(0);
+  await expect(page.getByTestId("numero-cancelamentos")).toContainText(/unidade/);
+  // O filtro de atendente pelo endereço: recusado no servidor (aviso e volta ao Hoje, sem o filtro).
+  await page.goto(`${TELA}?atendente=1`);
+  await expect(page.getByText("Seu cargo não vê o desempenho de cada pessoa. Mostrando o de hoje.")).toBeVisible();
+  await page.goto(TELA);
   await page.locator('[data-numero="pedidos"] button').click();
   const gaveta = page.getByTestId("origem");
   await expect(gaveta.getByTestId("origem-lista")).toBeVisible();
@@ -186,6 +265,91 @@ test("financeiro: no aplicativo Financeiro, o dinheiro sem os pedidos; o número
   const gaveta = page.getByTestId("origem");
   await expect(gaveta.getByTestId("origem-lista")).toContainText("Dia");
   await expect(gaveta.getByTestId("origem-lista").getByRole("link")).toHaveCount(0);
+});
+
+/**
+ * Só no teste: duas rodadas de hoje na loja da semente, com o prometido do envio e os toques da cozinha: uma pronta 5 min
+ * depois do prometido e outra no prazo (B1 da revisão do PR 742: o atraso médio é só das atrasadas). Gravadas sem os
+ * gatilhos (as horas são escolhidas).
+ */
+async function rodadasDosTemposDoTeste() {
+  if (consultar(`SELECT count(*) FROM pedido WHERE nome = 'Tempos tela'`) !== "0") return;
+  // As duas rodadas começam até 50 minutos antes e ficam prontas até 15 minutos depois: precisam caber no dia de hoje da loja.
+  // Logo depois da meia-noite, o teste espera dar 20 minutos do dia.
+  const fuso = `(SELECT coalesce(fuso_horario, 'America/Sao_Paulo') FROM unidade ORDER BY id LIMIT 1)`;
+  const segundos = Number(consultar(`SELECT extract(epoch FROM (now() AT TIME ZONE ${fuso}) - date_trunc('day', now() AT TIME ZONE ${fuso}))::int`));
+  if (segundos < 20 * 60) {
+    test.setTimeout((20 * 60 - segundos + 300) * 1000);
+    await new Promise((ok) => setTimeout(ok, (20 * 60 - segundos + 5) * 1000));
+  }
+  const atras = Math.min(50, Math.floor(Math.max(segundos, 20 * 60) / 60) - 1);
+  const autor = `(SELECT id FROM usuario WHERE login = 'gerente.geral')`;
+  const coz = `(SELECT id FROM usuario WHERE login = 'cozinheira')`;
+  const loja = `(SELECT id FROM unidade ORDER BY id LIMIT 1)`;
+  const produto = `(SELECT id FROM produto WHERE ativo AND NOT combo AND tipo_producao_id IS NOT NULL ORDER BY id LIMIT 1)`;
+  const tipo = `(SELECT tipo_producao_id FROM produto WHERE id = ${produto})`;
+  sql(`INSERT INTO estacao (unidade_id, nome, token_hash, criada_por) SELECT ${loja}, 'Tablet tempos tela', md5(random()::text), ${autor}
+       WHERE NOT EXISTS (SELECT 1 FROM estacao WHERE nome = 'Tablet tempos tela')`);
+  for (const [atrasoMin, minutosAtras] of [
+    [5, atras],
+    [-3, atras - 2],
+  ] as const)
+    sql(`SET session_replication_role = replica;
+      WITH p AS (INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por, aberto_em)
+          VALUES (${loja}, 'balcao', 'Tempos tela', 'loja', ${autor}, now() - interval '${minutosAtras} minutes') RETURNING id, aberto_em),
+        r AS (INSERT INTO pedido_rodada (pedido_id, numero, criada_por, criada_em, estado, enviada_por, enviada_em)
+          SELECT id, 1, ${autor}, aberto_em, 'enviada', ${autor}, aberto_em FROM p RETURNING id, enviada_em),
+        e AS (INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate, em)
+          SELECT id, 'envio', 600, enviada_em + interval '10 minutes', 5, 10, enviada_em FROM r),
+        i AS (INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por, lancado_em, unitario_centavos, total_centavos, preco)
+          SELECT r.id, ${produto}, 1, ${autor}, r.enviada_em, 1000, 1000, '{}'::jsonb FROM r RETURNING id, rodada_id),
+        t AS (INSERT INTO producao_ticket (rodada_id, tipo_producao_id, criado_em) SELECT r.id, ${tipo}, r.enviada_em FROM r RETURNING id, rodada_id, criado_em),
+        ti AS (INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao)
+          SELECT t.id, i.id, ${produto}, 1, 'Item do teste' FROM t JOIN i ON i.rodada_id = t.rodada_id RETURNING id, ticket_id)
+      INSERT INTO producao_item_evento (ticket_item_id, situacao, prazo_s, por, estacao_id, em)
+        SELECT ti.id, x.situacao, CASE WHEN x.situacao = 'preparo' THEN 600 END, ${coz}, (SELECT id FROM estacao WHERE nome = 'Tablet tempos tela'), t.criado_em + x.depois
+        FROM ti JOIN t ON t.id = ti.ticket_id
+        CROSS JOIN (VALUES ('preparo', interval '1 minute'), ('pronto', interval '${10 + atrasoMin} minutes')) AS x(situacao, depois)`);
+}
+
+test("aba Tempos: cozinha, entrega e preparo; o número abre a lista", async ({ page }) => {
+  await rodadasDosTemposDoTeste();
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  await page.getByRole("navigation", { name: "Painel" }).getByRole("link", { name: "Tempos" }).click();
+  await expect(page).toHaveURL(/painel=tempos/, { timeout: 30_000 });
+  const tela = page.getByTestId("paineis-tempos");
+  await expect(tela).toBeVisible();
+  await expect(page.getByTestId("bloco-cozinha")).toBeVisible();
+  await expect(page.getByTestId("bloco-entregas")).toBeVisible();
+  await expect(page.getByTestId("bloco-preparo")).toBeVisible();
+  const total = (await page.getByTestId("numero-cozinha-total").textContent())!.trim();
+  await page.locator('[data-numero="cozinha-total"] button').click();
+  const gaveta = page.getByTestId("origem");
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(`${total} rodada`);
+  // B1 da revisão do PR 742: a lista de todas as rodadas tem rodadas no prazo, e o atraso médio dela é o do painel (só das
+  // atrasadas), conferido pela gaveta.
+  const atrasoMedio = (await page.getByTestId("numero-cozinha-atraso-medio").textContent())!.trim();
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(`atraso médio ${atrasoMedio} (só d`);
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  await expect(gaveta).toBeHidden();
+  // De volta à aba Vendas.
+  await page.getByRole("navigation", { name: "Painel" }).getByRole("link", { name: "Vendas" }).click();
+  await expect(page.getByTestId("paineis")).toBeVisible({ timeout: 30_000 });
+});
+
+test("aba Tempos: o supervisor sem entregas (são do delivery)", async ({ page }) => {
+  await entrar(page, "supervisor");
+  await page.goto(`${TELA}?painel=tempos`);
+  await expect(page.getByTestId("bloco-cozinha")).toBeVisible();
+  await expect(page.getByTestId("bloco-entregas")).toHaveCount(0);
+});
+
+test("aba Tempos: o financeiro não vê os tempos (são listas de pedidos)", async ({ page }) => {
+  await entrar(page, "financeiro");
+  await page.goto(`${TELA}?painel=tempos`);
+  await expect(page.getByTestId("paineis-tempos")).toContainText("seu cargo não vê os pedidos");
 });
 
 for (const cargo of ["caixa", "atendente"] as const)

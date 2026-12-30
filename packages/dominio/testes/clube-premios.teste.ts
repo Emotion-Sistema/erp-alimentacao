@@ -363,7 +363,7 @@ describe("as regras dos prêmios para o cliente", () => {
       TEXTO_DO_PRESENTE_SENTIMOS_FALTA,
       TEXTOS_DOS_PREMIOS_PROVISORIOS,
     ].join("\n");
-    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-25c", r: resumo(todos) });
+    expect({ v: VERSAO_DAS_REGRAS_DOS_PREMIOS, r: resumo(todos) }).toEqual({ v: "2026-12-29", r: resumo(todos) });
     expect(resumo(todos)).toBe(RESUMO_DOS_TEXTOS_DOS_PREMIOS);
     const sem = regrasDosPremios([]);
     expect(sem).toContain(TEXTO_DOS_PONTOS_USADOS_NAO_VOLTAM);
@@ -379,7 +379,7 @@ describe("as regras dos prêmios para o cliente", () => {
       { tipo: "sentimos_falta", pontos: 1, validadeDias: 1, diasSemPedir: 45 },
     ]);
     expect(com).toContain(
-      "Presente de boas-vindas: 50 pontos no seu primeiro pedido pago pelo app depois de entrar no Clube, válidos por 30 dias. Se esse pedido for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, e o presente volta a valer no próximo pedido pago.",
+      "Presente de boas-vindas: 50 pontos no seu primeiro pedido pelo app depois de entrar no Clube, quando ele for pago (online ou na entrega), válidos por 30 dias. Se esse pedido for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, e o presente volta a valer no próximo pedido pago.",
     );
     expect(com).toContain("Sentimos sua falta: 1 ponto quando você fica 45 dias sem pedir pelo app, válidos por 1 dia.");
     // H55 e H73: a cortesia de aniversário vale na semana dele e só quando a pessoa pede (a validade em dias não entra).
@@ -1693,5 +1693,5 @@ describe("apagar a conta com troca em andamento", () => {
   });
 });
 
-/** O resumo dos textos dos prêmios na versão 2026-12-25c (o presente também pelo QR da mesa; mudou o texto, mude a versão e este resumo). */
-const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "924d1d41d6f3517e";
+/** O resumo dos textos dos prêmios na versão 2026-12-29 (as boas-vindas também no pagar na entrega; mudou o texto, mude a versão e este resumo). */
+const RESUMO_DOS_TEXTOS_DOS_PREMIOS = "5a55983a34463211";

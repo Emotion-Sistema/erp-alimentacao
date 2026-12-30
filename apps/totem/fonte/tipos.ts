@@ -297,10 +297,11 @@ export type SituacaoDoPagamento =
   /** Só do cartão (T5-2c): a maquininha recusou o cartão. Nada foi cobrado; dá para tentar de novo ou pagar com Pix. */
   | { estado: "recusado" }
   /**
-   * Só do cartão (T5-2c): a maquininha não confirmou nem negou. NUNCA "nada foi cobrado" e nunca a senha: se ela cobrar, o valor
-   * volta sozinho (o worker continua perguntando ao provedor).
+   * O cartão (T5-2c): a maquininha não confirmou nem negou. O Pix (`forma: "pix"`; revisão do PR 744): o banco disse que foi pago,
+   * mas a confirmação não chegou no prazo, e o pedido não foi feito. NUNCA "nada foi cobrado" nem "Gerar novo Pix", e nunca a
+   * senha: se o pagamento confirmar depois, o valor volta sozinho.
    */
-  | { estado: "sem_confirmacao" };
+  | { estado: "sem_confirmacao"; forma?: FormaDePagar };
 
 /**
  * A conta do app no totem (PR T3b; H11 a H16). O QR leva ao celular um código de uso único que vale 2 minutos e só para
@@ -364,17 +365,20 @@ export interface FonteDoTotem {
    * T5-2c: "Cartão" (só quando `formasDePagar` tem "cartao": a maquininha ligada a este totem e o provedor no servidor). O mesmo
    * pedido, o mesmo total visto e a mesma porta do Pagar do Pix; o valor vai à maquininha ao lado.
    */
-  pagarComCartao(pedido: PedidoDoTotem, totalVistoCentavos: number, comConta?: boolean): Promise<CobrancaNoCartao>;
+  /** `alguemAli`: a resposta que chega depois de o pedido zerar segue a regra do descarte (ver `cancelarCartao`). */
+  pagarComCartao(pedido: PedidoDoTotem, totalVistoCentavos: number, comConta?: boolean, o?: { alguemAli?: () => boolean }): Promise<CobrancaNoCartao>;
   /** A situação do pagamento no cartão (só lê: só o provedor confirma). "aguardando": a maquininha espera o cartão. */
   situacaoDoCartao(cobrancaId: string): Promise<SituacaoDoPagamento>;
   /**
    * Cancelar o pagamento no cartão: pergunta à maquininha. Não valeu (o cliente está pagando nela, ou ela não respondeu): erro
-   * com a frase para a tela, e o pagamento continua esperando.
+   * com a frase para a tela, e o pagamento continua esperando. `descarte`: é o cancelar do "Pagar com cartão" que respondeu depois de
+   * o pedido zerar (B1 da 2ª revisão do PR 696); `alguemAli` diz, na hora da resposta, se há um pedido em montagem no totem.
    */
-  cancelarCartao(cobrancaId: string): Promise<void>;
+  cancelarCartao(cobrancaId: string, o?: { descarte?: { alguemAli: () => boolean } }): Promise<void>;
   /**
    * Este pedido teve um cartão "sem confirmação" (B2 da 3ª revisão do PR 660; num lugar só): a tela nunca diz "nada foi cobrado"
-   * sem mais nada (H303). A fonte marca sempre que a maquininha não confirma; só `novoPedido` apaga.
+   * sem mais nada (H303). A fonte marca quando a maquininha não confirma uma cobrança DESTE pedido (L14: a de quem já foi
+   * não marca); só `novoPedido` apaga.
    */
   semConfirmacaoNoPedido(): boolean;
   /** O pedido foi zerado (Recomeçar, cancelar, voltar ao descanso): apaga o "sem confirmação" do pedido de antes. */

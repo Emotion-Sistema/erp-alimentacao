@@ -79,6 +79,14 @@ export const PERMISSOES_DAS_TABELAS = `
     -- do banco gravam (SECURITY DEFINER: o ganho na confirmação do pagamento, o estorno no cancelamento, o vencimento e a
     -- conta apagada); o aplicativo e o worker só leem (só números, sem dado pessoal).
     REVOKE INSERT, UPDATE ON clube_ponto_movimento FROM erp_app, erp_worker;
+    -- Boas-vindas adiadas do Clube (migração 0201, decisão 0072, "Ganha no próximo"): só os gatilhos do banco gravam a marca
+    -- (SECURITY DEFINER); o aplicativo e o worker só leem. Com a condição: os testes de migrações de antes (ex.: o da 0200)
+    -- aplicam estas permissões sem a 0201.
+    DO $clube0201$ BEGIN
+      IF to_regclass('public.clube_boas_vindas_adiada') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON clube_boas_vindas_adiada FROM erp_app, erp_worker;
+      END IF;
+    END $clube0201$;
     -- Prêmios e troca do Clube (migração 0095, decisão 0072, parte 4): as versões dos prêmios só o banco grava (o gatilho do
     -- catálogo, a cada gravação na gestão); os itens de prêmio do pedido só a loja grava, no "Pagar" (o banco confere). O
     -- valor de referência do ponto é da gestão (só de inserção); o worker não precisa dele. Desde a 0146, a linha da troca de
@@ -240,6 +248,14 @@ export const PERMISSOES_DAS_TABELAS = `
     -- A gestão fica com o UPDATE em contabil_pacote e contabil_pacote_versao: os gatilhos travam a linha (FOR UPDATE), e os
     -- gatilhos de "nada muda" recusam qualquer mudança de verdade.
     REVOKE INSERT, UPDATE ON empresa_cadastro, contabil_pacote, contabil_pacote_versao, contabil_pacote_entrega FROM erp_worker;
+    -- Os degraus do escalonamento do chamado da mesa (migração 0199, revisão do PR 735, L3): só o worker grava; a gestão só lê.
+    -- Com a condição: os testes de migrações de antes aplicam estas permissões sem a 0199.
+    DO $mesa0199$ BEGIN
+      IF to_regclass('public.mesa_chamado_degrau') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON mesa_chamado_degrau FROM erp_app;
+        REVOKE UPDATE ON mesa_chamado_degrau FROM erp_worker;
+      END IF;
+    END $mesa0199$;
     -- Base do financeiro completo (migração 0185, decisão 0079): contas, saldo inicial e plano de contas são da gestão (com
     -- financeiro.gerenciar). O worker só lê (os lançamentos automáticos dos próximos PRs apontam para elas, não as mudam).
     -- Com a condição: os testes de migrações de antes (ex.: o da 0181) aplicam estas permissões sem a 0185.
@@ -266,6 +282,14 @@ export const PERMISSOES_DAS_TABELAS = `
         REVOKE INSERT, UPDATE ON fin_conta_pagar_aprovacao FROM erp_worker;
         REVOKE INSERT ON fin_conta_pagar_aprovacao FROM erp_app;
         GRANT INSERT (conta_id, versao, por) ON fin_conta_pagar_aprovacao TO erp_app;
+      END IF;
+      -- Pagar (migração 0202, E30 PR 4): a gestão grava por coluna (sem o número nem a hora); o worker só lê.
+      IF to_regclass('public.fin_conta_pagar_baixa') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta_pagar_baixa, fin_conta_pagar_baixa_comprovante, fin_conta_pagar_baixa_estorno FROM erp_worker;
+        REVOKE INSERT ON fin_conta_pagar_baixa, fin_conta_pagar_baixa_comprovante, fin_conta_pagar_baixa_estorno FROM erp_app;
+        GRANT INSERT (conta_id, versao, parcela, conta_financeira_id, dia, principal_centavos, juros_centavos, multa_centavos, desconto_centavos, chave, por) ON fin_conta_pagar_baixa TO erp_app;
+        GRANT INSERT (baixa_id, tipo, conteudo, largura, altura, sha256, nome) ON fin_conta_pagar_baixa_comprovante TO erp_app;
+        GRANT INSERT (baixa_id, motivo, por) ON fin_conta_pagar_baixa_estorno TO erp_app;
       END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
@@ -669,6 +693,10 @@ export const FUNCOES_DA_LOJA: string[] = [
   // Os chamados do garçom ainda em aberto do próprio celular da mesa (migração 0196, G4 item 20; SECURITY DEFINER, estreita:
   // só o motivo e quando nasceu; a loja não lê quem recebeu nem quem resolveu o aviso).
   "mesa_chamados_em_aberto(integer)",
+  // O estado do último chamado do próprio celular (migração 0199, regra 7: a hora do envio e dois sim ou não; SECURITY DEFINER).
+  "mesa_chamado_situacao(integer)",
+  // A conta pedida sem ter entrado ainda em aberto na mesa (migração 0199, revisão do PR 735, B2: só sim ou não).
+  "mesa_sem_entrar_em_aberto(integer, text)",
   // A capacidade da cozinha por quem entrou nos tablets (decisão 0065, migração 0082): a previsão do carrinho. Só números.
   "capacidade_por_quem_entrou(integer)",
   // Clube E-MOTION (migração 0090, decisão 0072): a versão das regras que vale agora e o membro ativo da conta (só leem o
