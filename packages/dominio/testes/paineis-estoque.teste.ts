@@ -131,9 +131,10 @@ async function doItem(e: PaineisDeEstoque, itemId: number, ator: Ator = gerente,
 describe("giro e dias de estoque; sobra x produzido: o número abre a lista", () => {
   it("hoje: o consumo (produção, venda menos a devolução; a perda não), o estoque de agora, o giro e a sobra", async () => {
     const e = await paineisDeEstoque(db, gerente, {});
-    // Dias de estoque (L2 da revisão do PR 761): o livre ÷ o consumo por dia dos últimos 28 dias (como a reposição): 750 ÷ (200 ÷ 28).
-    expect(await doItem(e, itemA)).toMatchObject({ area: "cozinha", unidade: "g", emContagem: false, consumoQ4: 2_000_000, hojeQ4: 7_500_000, medioQ4: 7_500_000, giro: "0,27", dias: "105,0" });
-    expect(await doItem(e, itemP)).toMatchObject({ area: "cozinha", unidade: "g", consumoQ4: 1_500_000, hojeQ4: 7_500_000, medioQ4: 7_500_000, giro: "0,20", dias: "140,0" });
+    // Dias de estoque: o livre ÷ o consumo por dia (como a reposição). O item nasceu hoje: o consumo divide por 1 dia de
+    // movimento, não por 28 (L2 da 2ª revisão do PR 761): 750 ÷ 200 = 3,8 dias (acaba logo, mesmo na loja recém-aberta).
+    expect(await doItem(e, itemA)).toMatchObject({ area: "cozinha", unidade: "g", emContagem: false, consumoQ4: 2_000_000, hojeQ4: 7_500_000, medioQ4: 7_500_000, giro: "0,27", dias: "3,8", diasDeMovimento: 1 });
+    expect(await doItem(e, itemP)).toMatchObject({ area: "cozinha", unidade: "g", consumoQ4: 1_500_000, hojeQ4: 7_500_000, medioQ4: 7_500_000, giro: "0,20", dias: "5,0", diasDeMovimento: 1 });
     expect(e.diasDoConsumo).toBe(28);
     // D6: 1000 g produzidos, 100 g de sobra (a de 30 g foi desfeita): 10%; o valor, R$ 0,20 (o custo médio da massa).
     expect(e.sobra.find((s) => s.itemId === itemP)).toMatchObject({ produzidoQ4: 10_000_000, sobraQ4: 1_000_000, porcento: "10,0", sobraCentavos: 20 });
@@ -204,7 +205,7 @@ describe("o que as sabotagens da revisão do PR 761 mostraram", () => {
     await consumir(b, "100");
     await bloquear(db, gerente, { ingredienteId: b, quantidade: "300", area: "cozinha", local: "em_uso", motivo: "quarentena" });
     const e = await paineisDeEstoque(db, gerente, {});
-    expect(await doItem(e, await itemDe(b))).toMatchObject({ consumoQ4: 1_000_000, medioQ4: 9_000_000, hojeQ4: 6_000_000, dias: "168,0" });
+    expect(await doItem(e, await itemDe(b))).toMatchObject({ consumoQ4: 1_000_000, medioQ4: 9_000_000, hojeQ4: 6_000_000, dias: "6,0" });
     await conferirEstoque(gerente, e);
     // Vencido: o lote vence hoje; com o painel amanhã, o livre é zero e o item acaba "em 0 dias".
     const v = await ingrediente("Vencido");
@@ -259,6 +260,11 @@ describe("o que as sabotagens da revisão do PR 761 mostraram", () => {
         await sql`INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade) VALUES (${m}::bigint, ${item}, ${l}, 'cozinha', 'em_uso', false, ${q})`.execute(trx);
         await sql`INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois) VALUES (${m}::bigint, ${item}, ${q}, ${q}, ${depois}, ${depois})`.execute(trx);
       };
+      // Movimento antes dos 28 dias (setembro): o item já tem mais de 28 dias de movimento (L2 da 2ª revisão do PR 761).
+      const e00 = await mov("entrada", "2026-09-20T15:00:00Z");
+      const l00 = await lote(e00, "2026-09-20T15:00:00Z");
+      await passo(e00, l00, 100, 100);
+      await passo(await mov("consumo", "2026-09-25T15:00:00Z"), l00, -100, 0);
       const e0 = await mov("entrada", "2026-11-05T15:00:00Z");
       const l0 = await lote(e0, "2026-11-05T15:00:00Z");
       await passo(e0, l0, 400, 400);
@@ -274,8 +280,9 @@ describe("o que as sabotagens da revisão do PR 761 mostraram", () => {
     // 7 dias até sábado 21/11, 15h: o saldo no fim de cada dia é 120 (15 a 19), 1120 (sexta) e 920 (sábado, no instante).
     const agora = new Date("2026-11-21T18:00:00Z");
     const e = await paineisDeEstoque(db, gerente, { periodo: "7dias" }, { agora });
-    // Os dias de estoque usam os 28 dias de consumo (480 g), qualquer que seja o período: 920 ÷ (480 ÷ 28) = 53,7 (L2).
-    expect(await doItem(e, iz, gerente, { agora })).toMatchObject({ consumoQ4: 2_000_000, medioQ4: Math.round((2640 * 10_000) / 7), hojeQ4: 9_200_000, dias: "53,7" });
+    // Os dias de estoque usam os 28 dias de consumo (480 g), qualquer que seja o período: 920 ÷ (480 ÷ 28) = 53,7 (L2). O item
+    // tem movimento de setembro: divide por 28, não pelos dias desde o primeiro consumo dentro dos 28.
+    expect(await doItem(e, iz, gerente, { agora })).toMatchObject({ consumoQ4: 2_000_000, medioQ4: Math.round((2640 * 10_000) / 7), hojeQ4: 9_200_000, dias: "53,7", diasDeMovimento: 28 });
     // A lista do período anterior (8 a 14/11, com o consumo de 10/11) não tem "agora": nem o livre nem os dias (L3).
     const anterior = await origemInteira(gerente, { ...e.filtro, alvo: "estoqueItens", serie: "anterior", instante: e.agora }, { agora });
     expect(anterior.linhas.find((l) => l.tipo === "item_do_estoque" && l.itemId === iz)).toMatchObject({ consumoQ4: 2_800_000, hojeQ4: null, dias: null });

@@ -439,6 +439,10 @@ test("aba Estoque: o giro com a conta à mostra; o consumo abre os movimentos; o
   await expect(page.getByTestId("paineis-estoque")).toHaveAttribute("data-periodo", "ontem", { timeout: 30_000 });
   await expect(page.getByTestId("conta-do-giro")).toContainText("consumo do período ÷ estoque médio");
   await expect(page.getByTestId("conta-do-giro")).toContainText("últimos 28 dias");
+  // L3 da 2ª revisão do PR 761: o alerta é mais completo em 7 dias ou no Mês (o Hoje só lista o que teve consumo hoje).
+  await expect(page.locator('[data-numero="estoque-acabando"]')).toContainText("mais completo em 7 dias ou no Mês");
+  // L2: o item com menos de 28 dias de movimento avisa.
+  await expect(page.getByTestId("tabela-giro").locator("tr", { hasText: "Farinha painéis tela" })).toContainText("menos de 28 dias de movimento");
   const linha = page.getByTestId("tabela-giro").locator("tr", { hasText: "Farinha painéis tela" });
   await expect(linha).toContainText("200 g");
   await linha.locator("td[data-rotulo='Consumo'] button").click();
