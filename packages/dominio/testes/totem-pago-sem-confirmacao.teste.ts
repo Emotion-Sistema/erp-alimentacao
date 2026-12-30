@@ -37,6 +37,7 @@ import {
   tratarAvisoPix,
   tratarPagamentoOnlineNaTrx,
   tratarPagamentoPix,
+  situacaoNoTotem,
   type Ator,
   type ProvedorPix,
   type TotemNoServidor,
@@ -207,6 +208,34 @@ const conferir = (i = 0) => conferirPagamentosOnline(workers[i]!, pixDoWorker[i]
 const conferirCurto = () => conferirPagamentosOnline(curto, pixDoCurto, TODAS);
 
 describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
+  it("revisão do PR 719, B1: a conferência que dá erro até o limite NÃO desiste do Pix do totem: continua aguardando (sem 'Gerar novo Pix' nem o alerta de pedido não feito)", async () => {
+    const c = await cobrancaDoTotem();
+    const doTotem = totem;
+    await pixDoBanco.pagarNoBanco(c.txid);
+    // O banco diz "paga" sem os dados do pagamento, em toda volta (o erro do provedor que conta).
+    const incompleto = Object.create(pixDoWorker[0]!) as ProvedorPix;
+    incompleto.consultarCobranca = async () => ({ situacao: "paga" }) as Awaited<ReturnType<ProvedorPix["consultarCobranca"]>>;
+    // Muito além do limite, e também "vencido" (a margem uma hora no futuro).
+    for (let i = 0; i < 6; i++) {
+      // (Os Pix online que outros arquivos deixaram abertos no banco de teste também recebem esta resposta: a conta é só deste.)
+      await conferirPagamentosOnline(workers[0]!, incompleto, { ...TODAS, errosAteDesistir: 2, conferencia: { ...TODAS.conferencia, margemDeExpiracaoSegundos: -3600, contagemMinimaSegundos: -1 } });
+    }
+    // Contou os erros seguidos, mas não desistiu.
+    expect((await sql<{ seguidos: number; desistiu: boolean }>`SELECT seguidos, desistiu_em IS NOT NULL AS desistiu FROM loja_pagamento_erro WHERE loja_pagamento_id = ${c.id}`.execute(db)).rows[0]).toEqual({ seguidos: 6, desistiu: false });
+    expect(await estado(c.id)).toBe("aguardando");
+    // O totem continua na tela do Pix (o "Gerar novo Pix" e o "Nada foi cobrado" só aparecem com "vencido").
+    expect((await situacaoNoTotem(totemDb, doTotem, c.id)).estado).toBe("aguardando");
+    // Nenhum alerta de "pedido não feito"; o pedido não foi cancelado e a reserva continua.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'loja_online.pagamento_sem_conferir' AND (dados ->> 'lojaPagamentoId')::int = ${c.id}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_fim WHERE pedido_id = ${c.pedidoId}`.execute(db)).rows[0]!.n).toBe(0);
+    // O aviso ao salão (H270) continua sendo o que vale: "não cobre de novo".
+    expect((await visto(c.id))?.origem).toBe("conferencia");
+    // O banco volta a responder com os dados certos: confirmado pelo caminho de verdade.
+    await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, TODAS);
+    expect(await estado(c.id)).toBe("pago");
+  });
+
+
   it("o caminho normal: a conferência grava o fato e confirma na hora (nenhum aviso); pelo aviso do provedor, nem o fato", async () => {
     const c = await cobrancaDoTotem();
     await pixDoBanco.pagarNoBanco(c.txid);

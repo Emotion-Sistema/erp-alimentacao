@@ -41,6 +41,14 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   4. Chamado do garçom pela mesa: **aprovado** na versão nova: o primeiro chamado na hora; "pedir a conta" sempre na hora; outros
      motivos juntos a cada 2 min; sem resposta em 3 min, reaviso e supervisor/gerente; 6 min urgente; repetido conta como um; o
      cliente vê o estado verdadeiro do chamado.
+- [x] ✔ 29-30/12/2026 (respondidas pelo responsável) 6 perguntas:
+  1. E30 P1: quem aprova contas a pagar? **"Programador aprova"** (sócios e programador).
+  2. Clube, caso raro do brinde de boas-vindas: **"Ganha no próximo".**
+  3. Conta paga no cartão de crédito da empresa: **fica paga no dia** (a fatura do cartão vira outra conta a pagar).
+  4. Quem pode estornar o registro de um pagamento de conta: **quem registrou**, com motivo.
+  5. Chamado do garçom (H-G4-3): **"Normal no começo"** (1º aviso e reforço dos 3 min normais; urgente aos 6 min).
+  6. Registrar a correção do caixa (sangria e suprimento sem lançar em dobro, PR 732): **autorizado** ("Pode registrar o caixa").
+  Às ~03h de 30/12: "se aparecer alguma pergunta, responda o que vc recomendar e amanhã me fala".
 - [x] ✔ 29/12/2026 (assinado pelo responsável; o limite de jobs do Actions ao mesmo tempo passa de 20 para 40, pela documentação do GitHub) 👉 (Opcional) Decidir se assina o GitHub Pro: hoje a conta Free roda 20 jobs ao mesmo tempo e cada PR usa 14; o Pro dá 40. O preço não foi confirmado.
 
 ## Portão 3 (27/12)
