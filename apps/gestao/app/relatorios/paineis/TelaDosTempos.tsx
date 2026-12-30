@@ -49,8 +49,11 @@ export function TelaDosTempos({ p, erro }: { p: PaineisDeTempos; erro?: string }
       titulo,
       situacao,
       esperadoDe: (q) => {
-        const n: NumeroComparado | undefined = doPrazo(bloco, q)?.[campo];
-        return { medida: campo === "atrasoMedioS" ? "mediaS" : "eventos", atual: n?.atual ?? null, anterior: n?.anterior ?? null };
+        const b = doPrazo(bloco, q);
+        const n: NumeroComparado | undefined = b?.[campo];
+        // A lista com todas as atrasadas (todas ou só as atrasadas) confere também o atraso médio (B1 da revisão do PR 742).
+        const media = situacao === "todas" || situacao === "atrasadas" ? { atrasoMedioS: { atual: b?.atrasoMedioS.atual ?? null, anterior: b?.atrasoMedioS.anterior ?? null } } : {};
+        return { medida: campo === "atrasoMedioS" ? "mediaS" : "eventos", atual: n?.atual ?? null, anterior: n?.anterior ?? null, ...media };
       },
     });
 
@@ -123,7 +126,7 @@ export function TelaDosTempos({ p, erro }: { p: PaineisDeTempos; erro?: string }
               {p.vista.soSalao && <SeloDeSituacao situacao="info">Só o salão</SeloDeSituacao>}
             </span>
           )}
-          <p className="hor-tela__intro">O prometido e o realizado da cozinha e da entrega e o tempo real de preparo. Toque em qualquer número para ver a lista que o forma.</p>
+          <p className="hor-tela__intro">O prometido e o realizado da cozinha e da entrega e o tempo real de preparo. Toque num número para ver a lista que o forma.</p>
         </div>
       </div>
 

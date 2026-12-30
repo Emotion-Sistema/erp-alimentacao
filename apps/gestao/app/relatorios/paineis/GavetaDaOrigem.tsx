@@ -26,7 +26,16 @@ import { LinhaDoDetalhe, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Pai
 
 /** O número do painel que a lista tem de somar, em cada período, e em que medida. Nulo: o painel não tem esse número. */
 /** `mediaS`: a média em segundos da lista (Tempos: a soma dos segundos ÷ quantos). */
-export type NumeroEsperado = { medida: "centavos" | "pedidos" | "quantidade" | "ticket" | "eventos" | "mediaS"; atual: number | null; anterior: number | null };
+export type NumeroEsperado = {
+  medida: "centavos" | "pedidos" | "quantidade" | "ticket" | "eventos" | "mediaS";
+  atual: number | null;
+  anterior: number | null;
+  /**
+   * Tempos (B1 da revisão do PR 742): o atraso médio do painel (só das atrasadas), conferido junto com o número. Só nas listas
+   * que trazem todas as atrasadas do número (todas as rodadas ou entregas, ou só as atrasadas).
+   */
+  atrasoMedioS?: { atual: number | null; anterior: number | null };
+};
 
 /**
  * O número aberto: o alvo da origem, o recorte (hora, produto, dia, motivo, pessoa), o filtro a mais da linha da tabela (canal
@@ -67,9 +76,14 @@ function textoDaSoma(o: ListaDeOrigem): string {
   if (o.forma === "descontos") return `${numero(o.soma.eventos ?? 0)} ${o.soma.eventos === 1 ? "desconto" : "descontos"}`;
   if (o.forma === "rodadas" || o.forma === "entregas") {
     const ev = o.soma.eventos ?? 0;
-    const atraso = o.soma.segundos ?? 0;
+    const atrasadas = o.soma.atrasadas ?? 0;
     const nome = o.forma === "rodadas" ? (ev === 1 ? "rodada" : "rodadas") : ev === 1 ? "entrega" : "entregas";
-    return `${numero(ev)} ${nome}${atraso > 0 ? `, atraso médio ${textoDeSegundos(Math.round(atraso / Math.max(1, ev)))}` : ""}`;
+    // O atraso médio é sempre só das atrasadas (B1 da revisão do PR 742): com outras na lista, o texto diz de quantas.
+    if (atrasadas === 0) return `${numero(ev)} ${nome}, nenhuma atrasada`;
+    const media = textoDeSegundos(atrasoMedioDaLista(o) ?? 0);
+    return atrasadas === ev
+      ? `${numero(ev)} ${nome}, atraso médio ${media}`
+      : `${numero(ev)} ${nome}, atraso médio ${media} (só ${atrasadas === 1 ? "da 1 atrasada" : `das ${numero(atrasadas)} atrasadas`})`;
   }
   if (o.forma === "preparos") {
     const ev = o.soma.eventos ?? 0;
@@ -79,13 +93,22 @@ function textoDaSoma(o: ListaDeOrigem): string {
   return partes.join(" em ");
 }
 
+/** O atraso médio da lista de rodadas ou entregas: a soma dos atrasos ÷ as atrasadas (zero sem atrasada), como o painel. */
+export function atrasoMedioDaLista(o: ListaDeOrigem): number | null {
+  if (o.soma.atrasadas === undefined || o.soma.atrasadas === null) return null;
+  return o.soma.atrasadas > 0 ? Math.round((o.soma.segundos ?? 0) / o.soma.atrasadas) : 0;
+}
+
 /** A soma da lista na medida do número do painel. */
 export function somaNaMedida(o: ListaDeOrigem, medida: NumeroEsperado["medida"]): number | null {
   if (medida === "centavos") return o.soma.centavos;
   if (medida === "pedidos") return o.soma.pedidos;
   if (medida === "quantidade") return o.soma.quantidade;
   if (medida === "eventos") return o.soma.eventos;
-  if (medida === "mediaS") return o.soma.eventos === null ? null : o.soma.eventos > 0 ? Math.round((o.soma.segundos ?? 0) / o.soma.eventos) : 0;
+  if (medida === "mediaS") {
+    if (o.forma === "rodadas" || o.forma === "entregas") return atrasoMedioDaLista(o);
+    return o.soma.eventos === null ? null : o.soma.eventos > 0 ? Math.round((o.soma.segundos ?? 0) / o.soma.eventos) : 0;
+  }
   return o.soma.centavos !== null && o.soma.pedidos !== null ? ticketMedio(o.soma.centavos, o.soma.pedidos) : null;
 }
 
@@ -169,10 +192,14 @@ export function GavetaDaOrigem({
   const o = atual?.o ?? null;
   const esperadoDaSerie = esperado[serie];
   const somaDaLista = o ? somaNaMedida(o, esperado.medida) : null;
-  const bate = !o || esperadoDaSerie === null || somaDaLista === null || somaDaLista === esperadoDaSerie;
+  // A média do atraso também é conferida (B1 da revisão do PR 742): a lista de todas as rodadas tem de dar o mesmo atraso médio.
+  const mediaEsperada = esperado.atrasoMedioS ? esperado.atrasoMedioS[serie] : null;
+  const mediaDaLista = o && esperado.atrasoMedioS ? atrasoMedioDaLista(o) : null;
+  const mediaBate = mediaEsperada === null || mediaDaLista === null || mediaDaLista === mediaEsperada;
+  const bate = !o || ((esperadoDaSerie === null || somaDaLista === null || somaDaLista === esperadoDaSerie) && mediaBate);
   // Só afirma que a lista soma o número quando conferiu (L3 da revisão do PR 730): sem o número do painel para comparar (a
   // comparação de uma linha de tabela, por exemplo), não diz nada sobre a soma.
-  const conferido = !!o && esperadoDaSerie !== null && somaDaLista !== null && somaDaLista === esperadoDaSerie;
+  const conferido = !!o && esperadoDaSerie !== null && somaDaLista !== null && somaDaLista === esperadoDaSerie && mediaBate;
   useEffect(() => {
     if (!bate) atualizar.current();
   }, [bate, instante]);

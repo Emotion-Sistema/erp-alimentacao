@@ -62,20 +62,33 @@ export default async function PaginaDosPaineis({ searchParams }: { searchParams:
 async function paginaDosTempos(ator: Awaited<ReturnType<typeof carregarAtor>>, app: "financeiro" | undefined, pedido: Record<string, unknown>) {
   const db = banco();
   const filtro = Object.fromEntries(Object.entries(pedido).filter(([k]) => k === "periodo" || k === "de" || k === "ate" || k === "canal"));
+  const soAviso = (texto: string) => (
+    <Casca ator={ator} app={app} exige="paineis.ver">
+      <p className="hor-vazio">{texto}</p>
+    </Casca>
+  );
+  // A aba Tempos não tem o Personalizado (L2 da revisão do PR 742): cai para 7 dias, com a pílula de 7 dias marcada e o aviso.
   let erro: string | undefined;
+  if (filtro.periodo === "personalizado") {
+    delete filtro.de;
+    delete filtro.ate;
+    filtro.periodo = "7dias";
+    erro = "A aba Tempos não tem o período personalizado. Mostrando os últimos 7 dias.";
+  }
   let p;
   try {
     p = await paineisDeTempos(db, ator, filtro);
   } catch (e) {
     if (!(e instanceof ErroDeRegra)) throw e;
-    if (!pode(ator.cargoAtivo, ACAO_DOS_PAINEIS) || Object.keys(filtro).length === 0)
-      return (
-        <Casca ator={ator} app={app} exige="paineis.ver">
-          <p className="hor-vazio">{e.message}</p>
-        </Casca>
-      );
+    if (!pode(ator.cargoAtivo, ACAO_DOS_PAINEIS) || Object.keys(filtro).length === 0) return soAviso(e.message);
     erro = e.codigo === "sem_permissao" ? `${e.message === "Seu cargo vê só os pedidos do salão." ? e.message : "Seu cargo não vê este período."} Mostrando o de hoje.` : `${e.message} Mostrando o de hoje.`;
-    p = await paineisDeTempos(db, ator, {});
+    // A segunda leitura também dentro do try (L3 da revisão do PR 742), como na aba Vendas: a recusa vira o aviso, não um erro 500.
+    try {
+      p = await paineisDeTempos(db, ator, {});
+    } catch (e2) {
+      if (!(e2 instanceof ErroDeRegra)) throw e2;
+      return soAviso(e2.message);
+    }
   }
   return (
     <Casca ator={ator} app={app} exige="paineis.ver">

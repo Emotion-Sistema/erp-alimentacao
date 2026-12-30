@@ -21,6 +21,7 @@ import {
   type PaineisDeTempos,
   type PedidoDaOrigem,
 } from "../src/index";
+import { previsaoParaOCliente } from "../src/loja-acompanhar-comum";
 import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
@@ -80,7 +81,7 @@ async function lojaDoTeste() {
 /** Um pedido com uma rodada enviada, o prometido do envio e os toques da cozinha. Devolve o pedido. */
 async function rodada(
   loja: { u: number; estacao: number },
-  o: { tipo?: "mesa" | "balcao" | "delivery"; enviadaEm: string; previstoPara: string; itens: ItemDoTeste[] },
+  o: { tipo?: "mesa" | "balcao" | "delivery"; enviadaEm: string; previstoPara: string; itens: ItemDoTeste[]; prontoS?: number },
 ): Promise<number> {
   return semGatilhos(async (trx) => {
     const t = o.tipo ?? "balcao";
@@ -93,8 +94,10 @@ async function rodada(
       await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por, criada_em, estado, enviada_por, enviada_em)
         VALUES (${p}, 1, ${socio.usuarioId}, ${o.enviadaEm}::timestamptz, 'enviada', ${socio.usuarioId}, ${o.enviadaEm}::timestamptz) RETURNING id`.execute(trx)
     ).rows[0]!.id;
+    // Os segundos da estimativa: os dados, ou o intervalo até o prometido (o prometido da cozinha é o horário já arredondado).
+    const prontoS = o.prontoS ?? Math.round((Date.parse(o.previstoPara) - Date.parse(o.enviadaEm)) / 1000);
     await sql`INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate, em)
-      VALUES (${r}, 'envio', 600, ${o.previstoPara}::timestamptz, 10, 15, ${o.enviadaEm}::timestamptz)`.execute(trx);
+      VALUES (${r}, 'envio', ${prontoS}, ${o.previstoPara}::timestamptz, 10, 15, ${o.enviadaEm}::timestamptz)`.execute(trx);
     const ticket = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id, criado_em) VALUES (${r}, ${tipo}, ${o.enviadaEm}::timestamptz) RETURNING id`.execute(trx)).rows[0]!.id;
     for (const i of o.itens) {
       const q = i.qtd ?? 1;
@@ -155,6 +158,13 @@ async function conferirTempos(a: Ator, p: PaineisDeTempos, leituraEm: Date = new
     for (const serie of ["atual", "anterior"] as const) {
       const todas = await abrir({ alvo, serie });
       expect([todas.primeira.soma.eventos, todas.linhas.length], `${alvo} ${serie}`).toEqual([bloco.total[serie], bloco.total[serie]]);
+      // B1 da revisão do PR 742: a lista de todas dá o mesmo atraso médio do painel, só das atrasadas (não ÷ todas).
+      expect([todas.primeira.soma.atrasadas, media(todas.primeira.soma.segundos!, todas.primeira.soma.atrasadas!)], `${alvo} todas: atraso médio ${serie}`).toEqual([
+        bloco.atrasadas[serie],
+        bloco.atrasoMedioS[serie],
+      ]);
+      // L5: cada linha e o total somam o mesmo número (o atraso de cada linha vem do banco, em segundos inteiros).
+      expect(todas.linhas.reduce((t, l) => t + ("atrasoS" in l ? (l.atrasoS ?? 0) : 0), 0), `${alvo} linhas x total ${serie}`).toBe(todas.primeira.soma.segundos);
       expect((await abrir({ alvo, serie, situacao: "no_prazo" })).primeira.soma.eventos, `${alvo} no prazo ${serie}`).toBe(bloco.noPrazo[serie]);
       const atrasadas = await abrir({ alvo, serie, situacao: "atrasadas" });
       expect(atrasadas.primeira.soma.eventos, `${alvo} atrasadas ${serie}`).toBe(bloco.atrasadas[serie]);
@@ -312,5 +322,100 @@ describe("prometido x realizado e tempo de preparo: o número abre a lista", () 
     expect([f.cozinha, f.entregas, f.preparo]).toEqual([null, null, null]);
     expect((await erroDe(origemDoNumero(db, na(financeiro, loja.u), { alvo: "rodadas" }, agora))).codigo).toBe("sem_permissao");
     expect((await erroDe(paineisDeTempos(db, na(caixa, loja.u), {}, agora))).codigo).toBe("sem_permissao");
+  });
+});
+
+describe("o que as sabotagens da revisão do PR 742 mostraram", () => {
+  // Sábado, 21/11/2026, 15h em São Paulo (18h UTC).
+  const T2 = new Date("2026-11-21T18:00:00Z");
+  let loja: Awaited<ReturnType<typeof lojaDoTeste>>;
+  let bairro: number;
+  const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30 };
+  beforeAll(async () => {
+    loja = await lojaDoTeste();
+    await salvarConfigDaLojaOnline(db, na(socio, loja.u), { ...REGRAS, prazoExtraMin: 10 });
+    const nomeDoBairro = nome("Bairro revisão");
+    bairro = (await salvarBairroDaLojaOnline(db, na(socio, loja.u), { nome: nomeDoBairro, taxaCentavos: 500, minutosEntrega: 20 })).bairros.find((b) => b.nome === nomeDoBairro)!.id;
+  });
+  const prometidoDa = async (pedido: number, quando = T2) => {
+    const p = await paineisDeTempos(db, na(socio, loja.u), {}, { agora: quando });
+    const o = await origemInteira(na(socio, loja.u), { periodo: "hoje", alvo: "entregas", instante: p.agora }, quando);
+    return { p, linha: o.linhas.find((l) => "pedidoId" in l && l.pedidoId === pedido) as Extract<ListaDeOrigem["linhas"][number], { tipo: "entrega" }> | undefined };
+  };
+
+  it("B2: o prometido da entrega é o da página de acompanhamento (arredondado uma vez só); a entrega às 13:49 atrasou", async () => {
+    // Envio às 13:02 (16:02 UTC), a cozinha estima 11 min (o prometido da cozinha, arredondado, é 13:17); +10 da casa e +20 do bairro.
+    const pedido = await rodada(loja, {
+      tipo: "delivery",
+      enviadaEm: "2026-11-21T16:02:00Z",
+      previstoPara: "2026-11-21T16:17:00Z",
+      prontoS: 660,
+      itens: [{ produto: burger, toques: [{ situacao: "preparo", em: "2026-11-21T16:03:00Z" }, { situacao: "pronto", em: "2026-11-21T16:13:00Z" }] }],
+    });
+    // O "Entregue" com microssegundos (L5): o atraso é 240,0004 s, que vira 241 na linha e no total (o JavaScript, em
+    // milissegundos, veria 240).
+    await entregar(loja, pedido, bairro, "2026-11-21T16:20:00Z", "2026-11-21T16:49:00.000400Z");
+    const cliente = previsaoParaOCliente(Date.parse("2026-11-21T16:02:00Z"), 660 + 30 * 60);
+    expect(cliente.previstoPara).toBe("2026-11-21T16:45:00.000Z");
+    const { p, linha } = await prometidoDa(pedido);
+    expect(linha).toMatchObject({ prometidoPara: cliente.previstoPara, entregueEm: "2026-11-21T16:49:00.000Z", atrasoS: 241, cozinhaS: 0 });
+    expect(p.entregas!.atrasadas.atual).toBe(1);
+    await conferirTempos(na(socio, loja.u), p);
+  });
+
+  it('H18: vale o prazo da casa do "Pagar", não o de hoje', async () => {
+    const pedido = await rodada(loja, {
+      tipo: "delivery",
+      enviadaEm: "2026-11-21T15:00:00Z",
+      previstoPara: "2026-11-21T15:10:00Z",
+      itens: [{ produto: burger, toques: [{ situacao: "preparo", em: "2026-11-21T15:01:00Z" }, { situacao: "pronto", em: "2026-11-21T15:09:00Z" }] }],
+    });
+    await entregar(loja, pedido, bairro, "2026-11-21T15:12:00Z", "2026-11-21T15:35:00Z");
+    // Depois do "Pagar", a casa passa a pedir 40 min a mais: o prometido deste pedido continua com os 10 de antes (15:40).
+    await salvarConfigDaLojaOnline(db, na(socio, loja.u), { ...REGRAS, prazoExtraMin: 40 });
+    try {
+      const { linha } = await prometidoDa(pedido);
+      expect(linha).toMatchObject({ prometidoPara: "2026-11-21T15:40:00.000Z", atrasoS: 0 });
+    } finally {
+      await salvarConfigDaLojaOnline(db, na(socio, loja.u), { ...REGRAS, prazoExtraMin: 10 });
+    }
+  });
+
+  it('"Pronto" desfeito DEPOIS do instante: no instante ele ainda vale', async () => {
+    const pedido = await rodada(loja, {
+      enviadaEm: "2026-11-21T17:00:00Z",
+      previstoPara: "2026-11-21T17:15:00Z",
+      itens: [{ produto: fritas, toques: [{ situacao: "preparo", em: "2026-11-21T17:01:00Z" }, { situacao: "pronto", em: "2026-11-21T17:10:00Z", desfeitoEm: "2026-11-21T17:40:00Z" }] }],
+    });
+    const linhaEm = async (quando: Date) => {
+      const p = await paineisDeTempos(db, na(socio, loja.u), {}, { agora: quando });
+      const o = await origemInteira(na(socio, loja.u), { periodo: "hoje", alvo: "rodadas", instante: p.agora }, quando);
+      return o.linhas.find((l) => "pedidoId" in l && l.pedidoId === pedido);
+    };
+    expect(await linhaEm(new Date("2026-11-21T17:30:00Z"))).toMatchObject({ prontaEm: "2026-11-21T17:10:00.000Z", atrasoS: 0 });
+    expect(await linhaEm(new Date("2026-11-21T17:45:00Z"))).toMatchObject({ prontaEm: null, atrasoS: null });
+  });
+
+  it("H21: pedido cancelado não entra na cozinha; item cancelado por inteiro não segura a rodada", async () => {
+    const cancelado = await rodada(loja, { enviadaEm: "2026-11-21T17:05:00Z", previstoPara: "2026-11-21T17:20:00Z", itens: [{ produto: burger }] });
+    const comItemCancelado = await rodada(loja, {
+      enviadaEm: "2026-11-21T17:06:00Z",
+      previstoPara: "2026-11-21T17:20:00Z",
+      itens: [{ produto: burger, toques: [{ situacao: "preparo", em: "2026-11-21T17:07:00Z" }, { situacao: "pronto", em: "2026-11-21T17:18:00Z" }] }, { produto: fritas, qtd: 2 }],
+    });
+    await semGatilhos(async (trx) => {
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por, em) VALUES (${cancelado}, 'cancelado', ${socio.usuarioId}, '2026-11-21T17:10:00Z')`.execute(trx);
+      const fritasDoPedido = (
+        await sql<{ id: number }>`SELECT it.id FROM pedido_item it JOIN pedido_rodada r ON r.id = it.rodada_id WHERE r.pedido_id = ${comItemCancelado} AND it.produto_id = ${fritas}`.execute(trx)
+      ).rows[0]!.id;
+      await sql`INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, motivo_tipo, chave, por, em)
+        VALUES (${fritasDoPedido}, 2, false, 'Teste', 'outro', ${`tempos-cancel-${sufixo}`}, ${socio.usuarioId}, '2026-11-21T17:12:00Z')`.execute(trx);
+    });
+    const p = await paineisDeTempos(db, na(socio, loja.u), {}, { agora: T2 });
+    const o = await origemInteira(na(socio, loja.u), { periodo: "hoje", alvo: "rodadas", instante: p.agora }, T2);
+    const ids = o.linhas.map((l) => ("pedidoId" in l ? l.pedidoId : 0));
+    expect(ids).not.toContain(cancelado);
+    expect(o.linhas.find((l) => "pedidoId" in l && l.pedidoId === comItemCancelado)).toMatchObject({ prontaEm: "2026-11-21T17:18:00.000Z", atrasoS: 0 });
+    await conferirTempos(na(socio, loja.u), p);
   });
 });

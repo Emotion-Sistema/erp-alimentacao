@@ -51,6 +51,8 @@ export class ServidorImitado {
   cancelarSemRede = false;
   /** As próximas perguntas da situação do pagamento que ficam sem resposta. */
   falhasDaSituacao = 0;
+  /** As próximas perguntas da situação do cartão (sem cancelar) que ficam sem resposta. */
+  falhasDoCartao = 0;
   /** O QR do "Acompanhe" do pedido pago (decisão 0076): nulo, o servidor não dá link (sem chave, vencido). */
   acompanheQr: string | null = null;
   /** O "pagar" chega e grava, mas a resposta se perde. */
@@ -62,6 +64,8 @@ export class ServidorImitado {
   cobrancas: Cobranca[] = [];
   /** T5-2c: a maquininha ligada a este totem (o "Cartão" aparece no Pagar). */
   cartao = false;
+  /** L13: o proxy responde 504 ao "Pagar com cartão" (o pedido não chegou ao servidor, ou ainda vai chegar: nada gravado agora). */
+  cartao504 = false;
   /** A pessoa está pagando na maquininha: o cancelar não vale (409). */
   maquininhaSegura = false;
   /** A maquininha não reconhece mais a cobrança: o cancelar a deixa "sem confirmação" (incerta). */
@@ -178,6 +182,7 @@ export class ServidorImitado {
     }
     // O cartão na maquininha (T5-2c, rotas-cartao.ts), com as mesmas regras de chave e de total do Pix.
     if (rota === "cartao/pagar") {
+      if (this.cartao504) return erro(504, "Algo deu errado. Chame o atendente, por favor.");
       await this.segurarChegada;
       let c = this.cobrancas.find((x) => x.chave === corpo!.chave);
       const total = (corpo!.itens as { quantidade: number }[]).reduce((t, i) => t + i.quantidade * this.preco, 0);
@@ -190,6 +195,10 @@ export class ServidorImitado {
     if (doCartao) {
       const c = this.cobrancas.find((x) => x.id === Number(doCartao[1]) && x.forma === "cartao");
       if (!c) return r.fulfill({ status: 404, json: { erro: "nao_encontrado", mensagem: "Pagamento não encontrado." } });
+      if (!doCartao[2] && this.falhasDoCartao > 0) {
+        this.falhasDoCartao -= 1;
+        return r.abort();
+      }
       if (doCartao[2]) {
         if (c.estado === "pago") return erro(409, "O cartão já foi aprovado. O pedido vai para a cozinha.");
         if (c.estado === "aguardando" && this.maquininhaSegura) return erro(409, "A maquininha está terminando o pagamento e não deu para cancelar agora. Se ela cobrar, o valor volta sozinho.");

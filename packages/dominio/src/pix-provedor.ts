@@ -95,6 +95,14 @@ export function ambientePermiteSimulador(env: Ambiente = process.env as Ambiente
   return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined;
 }
 
+/**
+ * Os nomes de provedor de Pix que o sistema conhece (os que provedorPixDoAmbiente liga). Um adaptador novo entra aqui também:
+ * a conferência do worker trata o Pix de um provedor conhecido e diferente do ligado como "trocado" (encerra o vencido e avisa
+ * a gerência). Um nome fora desta lista (erro de digitação, provedor que nunca existiu) nunca é tratado assim (revisão do PR
+ * 719, L4).
+ */
+export const PROVEDORES_PIX_CONHECIDOS: readonly string[] = ["simulador"];
+
 /** Qual provedor a configuração pede. Só nos testes automáticos o simulador é o padrão; nos outros, é declarado. */
 export function provedorPedido(env: Ambiente = process.env as Ambiente): string | null {
   const v = env.ERP_PIX_PROVEDOR?.trim();
