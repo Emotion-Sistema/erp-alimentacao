@@ -440,7 +440,8 @@ export const TABELAS_DA_LOJA = {
     "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade", "usuario_perfil",
   ],
   /**
-   * Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox.
+   * Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox. A
+   * inserção é só pelas colunas de `inserirColunas` (sem o id e sem a hora; Segurança S3, migração 0203).
    * O vínculo de funcionário (`cliente_funcionario`) NÃO: desde a decisão 0061 ele só nasce pela função loja_codigo_usar,
    * com o código de uso único gerado na gestão (a loja só lê, desliga e apaga na exclusão a pedido).
    * Em `pedido_desconto` a loja só grava o desconto do convênio no próprio pedido online, com a regra da versão ATUAL do
@@ -473,7 +474,7 @@ export const TABELAS_DA_LOJA = {
     "cliente_aceite",
   ],
   /**
-   * Leitura, inserção e mudança. Algumas só para travar a linha (o PostgreSQL pede a permissão de mudar para o "FOR
+   * Leitura, inserção (pelas colunas de `inserirColunas`) e mudança. Algumas só para travar a linha (o PostgreSQL pede a permissão de mudar para o "FOR
    * UPDATE"): `pedido`, `estoque_reserva` e `pix_simulador_cobranca` têm gatilho que recusa qualquer mudança.
    */
   mudar: [
@@ -488,7 +489,7 @@ export const TABELAS_DA_LOJA = {
    */
   soMudar: [] as string[],
   /**
-   * Só inserir, sem ler o que já existe (o RETURNING lê só o id): a auditoria (a tentativa de ligar o funcionário pela
+   * Só inserir (pelas colunas de `inserirColunas`), sem ler o que já existe (o RETURNING lê só o id): a auditoria (a tentativa de ligar o funcionário pela
    * loja fica registrada, decisão 0053), os avisos e alertas internos, a outbox e os históricos que a loja só acrescenta.
    */
   soInserir: [
@@ -522,13 +523,67 @@ export const TABELAS_DA_LOJA = {
    */
   mudarColunas: { cliente_sessao: ["encerrada_em"] } as Record<string, string[]>,
   /**
-   * Só inserir, POR COLUNA (revisão do PR 715, B1): a outbox e os avisos sem o `id` nem a hora. Com o INSERT na tabela inteira a
-   * loja escolhia o número (OVERRIDING SYSTEM VALUE) dos próximos eventos e avisos, e a sequência não andava: o envio verdadeiro
-   * caía na chave primária (23505). O id e a hora vêm sempre do banco; o RETURNING id lê pela coluna de leitura (`colunas`).
+   * O que a loja INSERE, SEMPRE POR COLUNA (revisão do PR 715, B1, na outbox e nos avisos; Segurança S3, migração 0203, em todas):
+   * só as colunas que o código grava, NUNCA o `id` (identidade) nem a hora que o banco preenche (`criado_em`, `em`, `lancado_em`...).
+   * Com o INSERT na tabela inteira a loja escolhia o número (OVERRIDING SYSTEM VALUE) dos próximos registros, e a sequência não
+   * andava: o próximo INSERT verdadeiro (a baixa do balcão, a auditoria, o pedido, o ticket) caía na chave primária (23505); e
+   * gravava a hora que quisesse no histórico (RC-17). O id e a hora vêm sempre do banco; o RETURNING id lê pela coluna de leitura.
+   * TODA tabela de `inserir`, `mudar` e `soInserir` precisa estar aqui (permissoesDaLoja recusa a que faltar); a lista vazia quer
+   * dizer que a loja não insere (só lê, muda ou trava). Coluna nova que o código da loja grave entra aqui E numa migração nova.
    */
   inserirColunas: {
+    auditoria: ["usuario_id", "acao", "resultado", "alvo_tipo", "alvo_id", "detalhes", "ip"],
     aviso: ["unidade_id", "para_cargos", "tipo", "texto", "prioridade", "natureza", "para_usuario_id", "expira_em", "dados"],
+    cartao_simulador_cobranca: ["referencia", "valor_centavos", "resultado", "id_pagamento", "pago_em"],
+    cliente_aceite: ["conta_id", "tipo", "versao"],
+    cliente_codigo: ["email_resumo", "codigo_resumo", "aparelho_resumo", "expira_em"],
+    cliente_conta_fim: ["conta_id"],
+    cliente_convenio_fim: ["pedido_id", "motivo"],
+    cliente_convenio_pedido: ["conta_id", "convenio_id", "pessoa_id", "codigo"],
+    cliente_evento: ["conta_id", "tipo"],
+    cliente_funcionario_fim: ["vinculo_id", "motivo"],
+    clube_membro_fim: ["membro_id", "motivo"],
+    clube_ofertas_inscricao: ["conta_id", "sessao_id", "endpoint", "p256dh", "auth", "endpoint_resumo"],
+    clube_ofertas_inscricao_fim: ["inscricao_id", "motivo"],
+    clube_resgate_item: ["pedido_item_id", "pedido_id", "premio_id", "premio_versao_id", "pontos", "valor_centavos"],
+    estoque_item: ["ingrediente_id", "preparo_id", "area_preparo"],
+    estoque_movimento: ["tipo", "motivo", "observacao", "autor_id", "recebido_por", "estorno_de", "corrige_custo_de", "chave", "assinatura", "origem_tipo", "origem_id", "fornecedor_id", "nota_numero", "nota_data", "ficha_versao_id", "previsto", "contagem_id"],
+    estoque_movimento_item: ["movimento_id", "item_id", "quantidade", "valor_centavos", "quantidade_depois", "valor_depois", "faltou", "custo_estimado", "valor_informado"],
+    estoque_movimento_linha: ["movimento_id", "item_id", "lote_id", "area", "local", "bloqueado", "quantidade", "automatica"],
+    // A hora da última avaliação é do banco (o padrão clock_timestamp(); na mudança, o ON CONFLICT põe clock_timestamp()).
+    estoque_reposicao_estado: ["item_id", "area", "situacao", "usando_guardado", "abastecer", "quantidade", "em_uso", "guardado", "dia", "movimento_id"],
+    estoque_reposicao_evento: ["item_id", "area", "tipo", "de", "para", "quantidade", "em_uso", "movimento_id", "aviso_id"],
+    estoque_reserva: ["rodada_id", "expira_em", "por"],
+    estoque_reserva_fim: ["reserva_id", "situacao", "por", "movimento_id"],
+    estoque_reserva_linha: ["reserva_id", "item_id", "area", "quantidade"],
+    estoque_saldo: ["lote_id", "area", "local", "bloqueado", "item_id", "quantidade"],
+    limite_publico: ["chave", "janela", "contagem"],
+    limite_tentativa: ["chave", "janela", "contagem"],
+    loja_aviso_inscricao: ["loja_pedido_id", "sessao_id", "endpoint", "p256dh", "auth", "endpoint_resumo", "etapa_inicial"],
+    loja_aviso_inscricao_fim: ["inscricao_id", "motivo"],
+    loja_na_entrega_telefone: ["loja_pedido_id", "resumo"],
+    loja_pagamento: ["loja_pedido_id", "forma", "provedor", "valor_centavos", "txid", "expira_em"],
+    loja_pedido: ["pedido_id", "chave", "ip_resumo", "conta_id", "receber", "bairro_id", "subtotal_centavos", "taxa_entrega_centavos", "desconto_centavos", "desconto_tipo", "total_centavos", "convenio_id", "convenio_pessoa_id", "fatura_centavos", "clube_versao_id", "clube_pontos", "clube_pontos_versao_id", "resgate_pontos", "resgate_centavos", "clube_presente_id", "corpo_resumo"],
+    loja_pedido_contato: ["loja_pedido_id", "nome", "telefone", "endereco"],
+    loja_pedido_link: ["resumo", "loja_pedido_id"],
+    loja_pedido_na_entrega: ["loja_pedido_id", "forma", "valor_centavos", "troco_para_centavos", "config_id"],
+    mesa_sessao: ["pedido_id", "mesa_qr_id", "resumo", "numero", "nome"],
+    mesa_sessao_evento: ["sessao_id", "tipo", "motivo", "por"],
     outbox_evento: ["tipo", "agregado", "agregado_id", "dados"],
+    pedido: ["unidade_id", "tipo", "canal", "aberto_por", "nome", "nome_na_tv"],
+    pedido_desconto: ["pedido_id", "tipo", "porcento", "valor_centavos", "itens", "motivo", "autorizado_por", "chave", "por", "convenio_versao_id", "convenio_pessoa_id", "convenio_valor_centavos", "convenio_dia"],
+    pedido_fim: ["pedido_id", "situacao", "por"],
+    pedido_item: ["rodada_id", "produto_id", "quantidade", "escolha", "observacao", "origem", "cliente", "lancado_por", "chave", "unitario_centavos", "total_centavos", "preco", "sessao_id"],
+    pedido_item_consumo: ["pedido_item_id", "produto_id", "adicional_id", "ficha_id", "ficha_versao_id", "ingrediente_id", "preparo_id", "area", "quantidade", "exata", "sem_baixa", "motivo"],
+    pedido_item_para_quem: ["pedido_item_id", "para"],
+    pedido_pagamento: ["pedido_id", "sessao_id", "forma", "valor_centavos", "chave", "por", "convenio_id", "convenio_pessoa_id", "loja_pedido_id"],
+    pedido_pagamento_estorno: ["pagamento_id", "sessao_id", "motivo", "autorizado_por", "por"],
+    pedido_rodada: ["pedido_id", "numero", "criada_por"],
+    pedido_rodada_evento: ["rodada_id", "de", "para", "por"],
+    pix_simulador_cobranca: ["txid", "valor_centavos", "expira_em"],
+    pix_simulador_pagamento: ["id_pagamento", "txid", "valor_centavos"],
+    producao_ticket: ["rodada_id", "tipo_producao_id"],
+    producao_ticket_item: ["ticket_id", "pedido_item_id", "produto_id", "quantidade", "descricao"],
   } as Record<string, string[]>,
   /**
    * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca a senha, o segundo fator nem os bloqueios; do aviso
@@ -735,24 +790,24 @@ export function permissoesDaLoja(): string {
     // papel); aqui vale também nos testes e no desenvolvimento, e para qualquer implantação que chame só esta função.
     "DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, erp_loja', current_database()); END $$;",
     "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_loja;",
+    // Nenhuma sequência (Segurança S3, migração 0203): a identidade (GENERATED ALWAYS) não pede permissão na sequência a quem
+    // insere sem o id. Com o USAGE a loja gastava números com nextval() até o fim de uma sequência integer (2.147.483.647) e
+    // nenhum pedido, rodada ou ticket nascia mais. Nem a matrícula da equipe (decisão 0063).
     "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_loja;",
     "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM erp_loja;",
     "GRANT USAGE ON SCHEMA public TO erp_loja;",
-    "GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO erp_loja;",
-    // A matrícula da equipe (decisão 0063): a loja não lê nem gasta números (quem dá é o gatilho do cadastro).
-    "REVOKE ALL ON SEQUENCE usuario_matricula_seq FROM erp_loja;",
   ];
   const todas = [...new Set([...t.ler, ...t.inserir, ...t.mudar, ...t.soMudar, ...t.apagar, ...Object.keys(t.mudarColunas)])];
-  if (t.soInserir.length) partes.push(`GRANT INSERT ON ${lista(t.soInserir)} TO erp_loja;`);
   if (todas.length) partes.push(`GRANT SELECT ON ${lista(todas)} TO erp_loja;`);
-  const inserir = [...new Set([...t.inserir, ...t.mudar])];
-  if (inserir.length) partes.push(`GRANT INSERT ON ${lista(inserir)} TO erp_loja;`);
+  // Nunca INSERT na tabela inteira (Segurança S3): toda tabela em que a loja insere tem as colunas em inserirColunas.
+  const faltam = [...new Set([...t.inserir, ...t.mudar, ...t.soInserir])].filter((n) => !Object.hasOwn(t.inserirColunas, n));
+  if (faltam.length) throw new Error(`TABELAS_DA_LOJA: sem as colunas de inserção (inserirColunas) de ${faltam.join(", ")}.`);
   const mudar = [...new Set([...t.mudar, ...t.soMudar])];
   if (mudar.length) partes.push(`GRANT UPDATE ON ${lista(mudar)} TO erp_loja;`);
   if (t.apagar.length) partes.push(`GRANT DELETE ON ${lista(t.apagar)} TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.colunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.mudarColunas)) partes.push(`GRANT UPDATE (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
-  for (const [tabela, cols] of Object.entries(t.inserirColunas)) partes.push(`GRANT INSERT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
+  for (const [tabela, cols] of Object.entries(t.inserirColunas)) if (cols.length) partes.push(`GRANT INSERT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const f of FUNCOES_DA_LOJA) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_loja;`);
   return partes.join("\n");
 }
@@ -861,7 +916,8 @@ export const TABELAS_DO_TOTEM = {
     estoque_saldo: { mudar: ["quantidade"], ler: true },
     // A reserva: o "FOR UPDATE" pede a permissão de mudar o prazo; o gatilho recusa a mudança de verdade.
     estoque_reserva: { inserir: ["rodada_id", "expira_em", "por"], mudar: ["expira_em"], ler: true },
-    estoque_reserva_linha: { inserir: null, ler: true },
+    // Por coluna, como as outras (Segurança S3, migração 0203): nada de INSERT na tabela inteira.
+    estoque_reserva_linha: { inserir: ["reserva_id", "item_id", "area", "quantidade"], ler: true },
     estoque_reserva_fim: { inserir: ["reserva_id", "situacao", "por"], ler: true },
     // A conta do app (migração 0141, PR T3b parte 2a): o totem grava só o número da conexão confirmada e os pontos; a conta, o
     // banco preenche pela conexão (o totem não escreve nem lê o número da conta).
@@ -973,21 +1029,15 @@ export function permissoesDoTotem(): string {
     `GRANT SELECT ON ${lista(t.ler)} TO erp_totem;`,
   ];
   for (const [tabela, cols] of Object.entries(t.lerColunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_totem;`);
-  const comSequencia: string[] = [];
   for (const [tabela, g] of Object.entries(t.gravar)) {
     if (g.ler) partes.push(`GRANT SELECT ON "${tabela}" TO erp_totem;`);
-    if (g.inserir !== undefined) {
-      partes.push(g.inserir === null ? `GRANT INSERT ON "${tabela}" TO erp_totem;` : `GRANT INSERT (${lista(g.inserir)}) ON "${tabela}" TO erp_totem;`);
-      comSequencia.push(tabela);
-    }
+    // Só por coluna (Segurança S3, migração 0203): nunca a tabela inteira, que deixaria o totem escolher o id e a hora.
+    if (g.inserir === null) throw new Error(`TABELAS_DO_TOTEM: a inserção em ${tabela} precisa das colunas.`);
+    if (g.inserir !== undefined) partes.push(`GRANT INSERT (${lista(g.inserir)}) ON "${tabela}" TO erp_totem;`);
     if (g.mudar !== undefined) partes.push(g.mudar === null ? `GRANT UPDATE ON "${tabela}" TO erp_totem;` : `GRANT UPDATE (${lista(g.mudar)}) ON "${tabela}" TO erp_totem;`);
   }
-  // As sequências (identidades) das tabelas em que o totem insere: o PostgreSQL pede USAGE nelas (nada de gastar números alheios).
-  partes.push(
-    `DO $$ DECLARE s text; BEGIN FOR s IN SELECT pg_get_serial_sequence(format('%I', t), c.attname) FROM unnest(ARRAY[${comSequencia.map((n) => `'${n}'`).join(", ")}]) t
-      JOIN pg_attribute c ON c.attrelid = to_regclass(format('%I', t)) AND c.attnum > 0 AND NOT c.attisdropped
-      WHERE pg_get_serial_sequence(format('%I', t), c.attname) IS NOT NULL LOOP EXECUTE format('GRANT USAGE ON SEQUENCE %s TO erp_totem', s); END LOOP; END $$;`,
-  );
+  // Nenhuma sequência (Segurança S3, migração 0203): a identidade não pede USAGE a quem insere sem o id, e com o USAGE o totem
+  // gastava números com nextval() até o fim da sequência (nenhum pedido nascia mais). O REVOKE ALL lá em cima já tira tudo.
   for (const f of FUNCOES_DO_TOTEM) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_totem;`);
   return partes.join("\n");
 }
