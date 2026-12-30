@@ -213,7 +213,8 @@ async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
  * também não sugere o que ela tirou.
  */
 export async function itensDoTotem(db: Banco, unidadeId: number, opcoes: { publico?: boolean } = { publico: true }): Promise<ItemDoCardapio[]> {
-  const todos = await cardapioDaUnidade(db, unidadeId, "loja", { publico: opcoes.publico !== false });
+  // A tela do totem marca cada adicional uma vez (revisão do PR 758).
+  const todos = await cardapioDaUnidade(db, unidadeId, "loja", { publico: opcoes.publico !== false, cadaAdicionalUmaVez: true });
   const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
   return todos.filter((i) => marcados.has(i.id));
 }
@@ -272,7 +273,7 @@ async function premiosDaContaNoTotem(db: Banco, tokenResumo: string, unidadeId: 
   const noTotem = new Set(
     (await sql<{ id: number }>`SELECT p.id FROM produto p JOIN categoria c ON c.id = p.categoria_id WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo AND p.vende_no_totem`.execute(db)).rows.map((x) => x.id),
   );
-  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem], publico: true }) : new Map();
+  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem], publico: true, cadaAdicionalUmaVez: true }) : new Map();
   for (const x of r) {
     if (!noTotem.has(x.produto_id)) continue;
     let valor: number | null = null;

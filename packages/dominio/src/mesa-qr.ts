@@ -328,7 +328,8 @@ export type FontesDaMesa = { cardapio?: CardapioDaMesa; comanda?: ComandaDaMesa 
  */
 export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknown, segredoConta: unknown = null, fontes: FontesDaMesa = {}): Promise<MesaPublica> {
   const m = await mesaDoCodigo(db, codigo);
-  const cardapioDe = fontes.cardapio ?? ((d: Banco, unidadeId: number) => cardapioDaUnidade(d, unidadeId));
+  // A página da mesa marca cada adicional uma vez (revisão do PR 758): sem a regra das 3, com a conta das telas do público.
+  const cardapioDe = fontes.cardapio ?? ((d: Banco, unidadeId: number) => cardapioDaUnidade(d, unidadeId, "loja", { cadaAdicionalUmaVez: true }));
   // Só os campos públicos, um por um, como a loja online (B4): nada do cadastro (tempo de preparo, foto) vai junto.
   const cardapio: ItemDoCardapioNaMesa[] = (await cardapioDe(db, m.unidadeId)).map((i) => ({
     id: i.id,

@@ -232,7 +232,7 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
     configDaLojaOnline(db, u.id),
     situacaoDoDelivery(db, u),
     bairrosDaUnidade(db, u.id),
-    cardapioDaUnidade(db, u.id, "delivery", { publico: true }),
+    cardapioDaUnidade(db, u.id, "delivery", { publico: true, cadaAdicionalUmaVez: true }),
   ]);
   const cheia = await cozinhaCheiaAgora(db, u.id, config);
   // A foto que o site também pode mostrar (a mesma regra, pela visão loja_foto da migração 0096).

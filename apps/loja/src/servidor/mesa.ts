@@ -60,7 +60,8 @@ export function usarBanco(fn: () => Banco) {
  * novo no banco, na transação. Um por unidade (poucas); quem chega enquanto o cálculo anda espera o mesmo cálculo.
  */
 const cardapios = new MemoriaCurta<number, ItemDoCardapio[]>();
-let calcularCardapio: CardapioDaMesa = (db, unidadeId) => cardapioDaUnidade(db, unidadeId);
+// A página da mesa marca cada adicional uma vez (revisão do PR 758).
+let calcularCardapio: CardapioDaMesa = (db, unidadeId) => cardapioDaUnidade(db, unidadeId, "loja", { cadaAdicionalUmaVez: true });
 /** Os testes trocam o cálculo (por exemplo, por um que conta quantas vezes calculou). */
 export function usarCalculoDoCardapio(fn: CardapioDaMesa) {
   calcularCardapio = fn;
