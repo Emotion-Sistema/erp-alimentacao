@@ -6,6 +6,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  porcoesDoGrupo,
+  cardapioParaLancar,
   abrirPedido,
   bloquear,
   calcularDisponibilidade,
@@ -33,6 +35,7 @@ import {
 } from "../src/index";
 import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { comboComOLanche, produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 let gerente: Ator;
@@ -141,6 +144,62 @@ describe("disponibilidade calculada do estoque (RC-09 seção 2)", () => {
     expect(await disp(q.id)).toMatchObject({ situacao: "esgotado", porcoes: 0 });
     await entrada(bacon, "60");
     expect(await disp(q.id)).toMatchObject({ situacao: "ultimas", porcoes: 3 });
+  });
+
+  /**
+   * Os dois casos da revisão do PR 758, por canal: o balcão (e o pendrive) repete o adicional até as "vezes por item"; a loja online,
+   * o delivery, a mesa e o totem marcam cada adicional uma vez (`cadaAdicionalUmaVez`).
+   */
+  const grupoDoisMolhos = async (vezesDoA: number) => {
+    const molhoA = await ingrediente("Molho A");
+    const molhoB = await ingrediente("Molho B");
+    const g = await salvarGrupoDeAdicionais(db, gerente, {
+      nome: nome("Dois molhos"),
+      minimo: 2,
+      maximo: 2,
+      itens: [
+        { nome: "Molho A", precoCentavos: 200, maximoPorItem: vezesDoA },
+        { nome: "Molho B", precoCentavos: 300 },
+      ],
+    });
+    await ficha({ tipo: "adicional", adicionalId: g.itens[0]!.id }, [{ ingredienteId: molhoA, quantidade: "10" }]);
+    await ficha({ tipo: "adicional", adicionalId: g.itens[1]!.id }, [{ ingredienteId: molhoB, quantidade: "10" }]);
+    const queijo = await ingrediente("Queijo");
+    await entrada(queijo, "1000");
+    const p = await produto({ gruposAdicionais: [g.id] });
+    await ficha({ tipo: "produto", produtoId: p.id }, [{ ingredienteId: queijo, quantidade: "20" }]);
+    return { p, g, molhoA, molhoB };
+  };
+  const nosCanais = async (id: number) => ({
+    balcao: await disp(id),
+    delivery: (await calcularDisponibilidade(db, { unidadeId, canal: "delivery", produtoIds: [id], publico: true, cadaAdicionalUmaVez: true })).get(id)!,
+    totem: (await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [id], publico: true, cadaAdicionalUmaVez: true })).get(id)!,
+    mesa: (await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [id], cadaAdicionalUmaVez: true })).get(id)!,
+  });
+
+  it("caso 1: mínimo 2, só o Molho A ('até 2 vezes') à venda: o balcão vende 2x o A; as telas do público não montam (esgotado)", async () => {
+    const { p, g, molhoA } = await grupoDoisMolhos(2);
+    await entrada(molhoA, "100");
+    const c = await nosCanais(p.id);
+    // Balcão: 2x o A por porção (100 g / 20 g = 5 porções).
+    expect(c.balcao).toMatchObject({ situacao: "disponivel", porcoes: 5, adicionaisEsgotados: [g.itens[1]!.id] });
+    for (const canal of ["delivery", "totem", "mesa"] as const) expect(c[canal], canal).toMatchObject({ situacao: "esgotado", porcoes: 0 });
+  });
+
+  it("caso 2: mínimo 2, Molho A com 10 porções e Molho B com 3: nas telas do público valem as 3 do B (últimas); no balcão, o A repetido também", async () => {
+    const { p, molhoA, molhoB } = await grupoDoisMolhos(2);
+    await entrada(molhoA, "100");
+    await entrada(molhoB, "30");
+    const c = await nosCanais(p.id);
+    // Cada um uma vez: a 2ª melhor opção, o B (3 porções), e o selo de últimas unidades.
+    for (const canal of ["delivery", "totem", "mesa"] as const) expect(c[canal], canal).toMatchObject({ situacao: "ultimas", porcoes: 3 });
+    // Balcão: as vezes são A (10), A de novo (5) e B (3): a 2ª melhor, 5 porções (2x o A).
+    expect(c.balcao).toMatchObject({ situacao: "disponivel", porcoes: 5 });
+    // Com o A só uma vez também no balcão, valem as 3 do B.
+    const umaVezSo = await grupoDoisMolhos(1);
+    await entrada(umaVezSo.molhoA, "100");
+    await entrada(umaVezSo.molhoB, "30");
+    expect(await disp(umaVezSo.p.id)).toMatchObject({ situacao: "ultimas", porcoes: 3 });
   });
 
   it("combo: cada parte precisa de uma opção com estoque (vale a melhor opção)", async () => {
@@ -454,5 +513,37 @@ describe("revisão da E12: brechas fechadas", () => {
     } finally {
       await abrirSempre(db);
     }
+  });
+});
+
+describe("o caso 1 da revisão do PR 758 no balcão (o cardápio do Novo pedido)", () => {
+  it("o atendente repete o Molho A: o produto está à venda no cardápio do balcão", async () => {
+    const p = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+    expect((await cardapioParaLancar(db, atendente)).find((i) => i.id === p.id)?.situacao).toBe("disponivel");
+  });
+  it("porcoesDoGrupo: a N-ésima melhor vez (com mínimo 1, a melhor; sem vezes que bastem, 0; nulo, sem limite)", () => {
+    expect(porcoesDoGrupo([{ porcoes: 10, vezes: 1 }, { porcoes: 3, vezes: 1 }], 1)).toBe(10);
+    expect(porcoesDoGrupo([{ porcoes: 10, vezes: 1 }, { porcoes: 3, vezes: 1 }], 2)).toBe(3);
+    expect(porcoesDoGrupo([{ porcoes: 10, vezes: 2 }, { porcoes: 3, vezes: 1 }], 2)).toBe(5);
+    expect(porcoesDoGrupo([{ porcoes: 10, vezes: 2 }, { porcoes: 0, vezes: 1 }], 2)).toBe(5);
+    expect(porcoesDoGrupo([{ porcoes: 10, vezes: 1 }, { porcoes: 0, vezes: 1 }], 2)).toBe(0);
+    expect(porcoesDoGrupo([{ porcoes: 1, vezes: 2 }], 2)).toBe(0);
+    expect(porcoesDoGrupo([{ porcoes: null, vezes: 1 }, { porcoes: 4, vezes: 1 }], 2)).toBe(4);
+    expect(porcoesDoGrupo([{ porcoes: null, vezes: 2 }], 2)).toBeNull();
+  });
+});
+
+describe("2ª revisão do PR 758: o lanche dos 2 molhos dentro de um combo", () => {
+  it("os grupos do lanche não valem no combo: a opção e o combo à venda no balcão e nas telas do público", async () => {
+    const lanche = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+    const combo = await comboComOLanche(db, gerente, lanche.id, { categoriaId: cat });
+    for (const umaVez of [false, true]) {
+      const d = await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [lanche.id, combo.id], cadaAdicionalUmaVez: umaVez });
+      // Sozinho, o lanche só fecha no balcão (2x o A); como opção do combo, os molhos não são perguntados.
+      expect(d.get(lanche.id)).toMatchObject({ situacao: umaVez ? "esgotado" : "disponivel", situacaoNoCombo: "disponivel" });
+      expect(d.get(combo.id)?.situacao).toBe("disponivel");
+    }
+    const noBalcao = (await cardapioParaLancar(db, atendente)).find((i) => i.id === combo.id)!;
+    expect(noBalcao.escolhas?.combo?.[0]?.opcoes[0]?.vendavel).toBe(true);
   });
 });

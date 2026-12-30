@@ -49,6 +49,7 @@ import {
 } from "../src/index";
 import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, dadosPessoaisNaResposta, naMesmaJanela, prepararDados } from "./apoio";
+import { comboComOLanche, produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 let gerente: Ator;
@@ -927,5 +928,24 @@ describe("limite de requisições", () => {
     await responder();
     await chamarPelaMesa(db, codigo, null, { motivo: "conta" });
     expect((await conta()) - antes).toBe(2);
+  });
+});
+
+describe("o caso 1 da revisão do PR 758 na mesa (cada adicional uma vez)", () => {
+  it("mínimo 2 e só o Molho A ('até 2 vezes') à venda: a página da mesa não monta, o produto está esgotado", async () => {
+    const p = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+    const codigo = await mesaComQr("m6");
+    expect((await verMesaPublica(db, codigo, null)).cardapio.find((i) => i.id === p.id)?.situacao).toBe("esgotado");
+  });
+});
+
+describe("2ª revisão do PR 758: o lanche dos 2 molhos dentro de um combo, na mesa", () => {
+  it("o combo e a opção à venda na página da mesa", async () => {
+    const lanche = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+    const combo = await comboComOLanche(db, gerente, lanche.id, { categoriaId: cat });
+    const codigo = await mesaComQr("m7");
+    const item = (await verMesaPublica(db, codigo, null)).cardapio.find((i) => i.id === combo.id)!;
+    expect(item.situacao).toBe("disponivel");
+    expect(item.escolhas?.combo?.[0]?.opcoes[0]?.vendavel).toBe(true);
   });
 });

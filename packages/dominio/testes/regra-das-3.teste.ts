@@ -162,7 +162,7 @@ async function membroComPontos(pontos: number) {
 const doCardapioDoTotem = async (t: Totem, id: number) => (await cardapioDoTotem(totemDb, t, { pix: pixDoTotem })).itens.find((i) => i.id === id)!.situacao;
 /** O cardápio do app como a loja online monta (no papel da loja). */
 const naLojaOnline = async (id: number) => (await cardapioOnline(loja)).itens.find((i) => i.id === id)!.situacao;
-const revisarNoApp = (itens: { produtoId: number; quantidade: number }[], extra: Record<string, unknown> = {}, contaId: number | null = null) =>
+const revisarNoApp = (itens: { produtoId: number; quantidade: number; escolha?: { combo: { parteId: number; opcaoId: number }[] } }[], extra: Record<string, unknown> = {}, contaId: number | null = null) =>
   revisarPedidoOnline(loja, { chave: `r3-${randomUUID()}`, receber: "retirada", cliente: CLIENTE, itens, ...extra }, { contaId });
 
 describe("a regra das 3: some do app e do totem com 3 ou menos; o balcão vende até acabar", () => {
@@ -190,6 +190,37 @@ describe("a regra das 3: some do app e do totem com 3 ou menos; o balcão vende 
     expect((await cardapioDaUnidade(db, t.unidadeId, "loja")).find((i) => i.id === doce)!.situacao).toBe("ultimas");
     const balcao = await abrirPedido(db, atendente, { tipo: "balcao" });
     expect((await lancarItem(db, atendente, { pedidoId: balcao.pedidoId, produtoId: doce, quantidade: 3 })).repetido).toBe(false);
+  });
+
+  it("combo de outra categoria com a coxinha guardada (3 porções, N = 3): a avulsa esgota no app; o combo vende, e o Pagar de 3 combos passa (H162)", async () => {
+    // 3 coxinhas (a mesma conta do brownie: 1 g por porção) numa categoria que guarda 3 para o balcão.
+    const coxinha = await brownie("3");
+    const combo = await salvarProduto(db, socio, {
+      nome: nome("Combo da coxinha"),
+      categoriaId: catComum,
+      precoCentavos: 2000,
+      precoDeliveryCentavos: 2000,
+      tipoProducaoId: null,
+      tempoPreparoMin: null,
+      combo: { partes: [{ nome: "Salgado", opcoes: [{ produtoId: coxinha, acrescimoCentavos: 0 }] }] },
+    });
+    await sql`UPDATE produto SET vende_no_totem = true WHERE id = ${combo.id}`.execute(db);
+    const parte = combo.combo!.partes[0]!;
+    const escolha = { combo: [{ parteId: parte.id, opcaoId: parte.opcoes[0]!.id }] };
+    const t = await novoTotem();
+    // A avulsa: guardada para o balcão (N = 3), esgotada no app e no totem.
+    expect(await naLojaOnline(coxinha)).toBe("esgotado");
+    expect(await doCardapioDoTotem(t, coxinha)).toBe("esgotado");
+    // O combo não entra na soma da regra das 3 (H162): à venda, com a coxinha como opção à venda (vende abaixo de N).
+    for (const situacao of [await naLojaOnline(combo.id), await doCardapioDoTotem(t, combo.id)]) expect(["disponivel", "ultimas"]).toContain(situacao);
+    const opcaoNoApp = (await cardapioOnline(loja)).itens.find((i) => i.id === combo.id)!.escolhas!.combo![0]!.opcoes[0]!;
+    expect(opcaoNoApp.vendavel).toBe(true);
+    expect((await revisarNoApp([{ produtoId: combo.id, quantidade: 3, escolha }])).itens[0]!.problema).toBeNull();
+    // O Pagar de 3 combos no totem é aceito: reserva as 3 coxinhas. Só para quando o estoque chega a zero.
+    const tres = await pagarNoTotem(totemDb, t, { modo: "aqui", itens: [{ produtoId: combo.id, quantidade: 3, escolha }], chave: `totem-${randomUUID()}`, totalVistoCentavos: 6000 }, pixDoTotem);
+    expect(tres.valorCentavos).toBe(6000);
+    expect(await doCardapioDoTotem(t, combo.id)).toBe("esgotado");
+    expect((await revisarNoApp([{ produtoId: combo.id, quantidade: 1, escolha }])).itens[0]!.problema).not.toBeNull();
   });
 
   it("a categoria sem a marca: nada muda (o app e o totem vendem até acabar, como o balcão)", async () => {
