@@ -1044,8 +1044,12 @@ Testado em PostgreSQL real, com o papel `erp_loja`, num pagar na entrega de 2 bu
    e a reserva, não o detalhamento. Mesmo assim, cancelando o pedido inteiro (`cancelarPedidoOnlinePago`, com o material
    servindo), a carne voltou exatamente ao que era antes do pedido (9400 → 9700 g). A devolução nunca passa do que a rodada
    tirou de cada lote; o detalhamento só reparte isso entre os itens da rodada.
-**Resposta: não cria estoque.** Mas o detalhamento falso deixava errados a divisão entre os itens e os relatórios que leem
-`pedido_item_consumo` (custo por produto).
+**Resposta: não cria estoque.** Mas o detalhamento falso tinha dois efeitos:
+- deixava errados a divisão entre os itens e os relatórios que leem `pedido_item_consumo` (custo por produto);
+- uma fração com denominador zero ("x/0") impedia o cancelamento do pedido: a devolução parava em "Divisão por zero" e o pedido
+  não era cancelado (revisão do PR 769).
+A 0213 fecha os dois: o detalhamento só passa se for exatamente o da ficha, e a ficha nunca dá denominador zero (o rendimento é
+maior que zero).
 
 **Os furos fechados aqui.**
 - **Totem:** ele reserva no "Pagar" pelo código, no papel dele (`erp_totem`), e a 0211 só conferia a reserva da loja. Invadido, o
@@ -1075,8 +1079,32 @@ Testado em PostgreSQL real, com o papel `erp_loja`, num pagar na entrega de 2 bu
 recusa passa a ser a do consumo. A conferência da baixa (0211) continua testada pelo ataque que grava o detalhamento certo e a
 baixa sem linhas.
 
-**Limites.** A conta continua a do código (S5-H2): mudar `montarConsumo` pede mudar `loja_consumo_do_item` numa migração nova. O
-teste sorteado compara as duas, agora também linha por linha do detalhamento.
+**Limites.**
+- A conta continua a do código (S5-H2): mudar `montarConsumo` pede mudar `loja_consumo_do_item` numa migração nova. O teste
+  sorteado compara as duas, agora também linha por linha do detalhamento.
+- **O motivo da "ficha pendente" não é conferido** (revisão do PR 769, L3). É texto livre de até 500 caracteres (a pendência que o
+  código escreve), fica fora da comparação e não afeta o estoque: a linha pendente não baixa, não reserva e não devolve nada.
+
+**Revisão do PR 769 (30/12/2026).** A revisão sorteou 3550 rodadas, sem nenhuma diferença.
+- **L1 (desempenho):** a conferência do detalhamento sai logo quando a linha não é a de maior número do item. Assim ela roda uma vez
+  por item, e uma linha a mais gravada depois na mesma transação vira a de maior número e confere tudo de novo. Na revisão, um
+  carrinho de 30 linhas caiu de 1248 ms para 682 ms.
+- **L2 (alerta do totem):** a função estreita `totem_ficha_divergente_avisar(token, produtos)`, no modelo de
+  `totem_chamado_abrir`:
+  - grava em nome do totem o aviso `totem.ficha_divergente` para a gerência;
+  - recebe só os números dos produtos (de 1 a 100, sem repetir, existindo), nenhum dado do cliente;
+  - grava no máximo um aviso por hora por unidade;
+  - é SECURITY DEFINER, com o caminho fixo, e só `erp_totem` executa (`papeis-regras.ts` e `ensaio-local.sh`).
+  O "Pagar" do totem chama essa função quando a segunda tentativa falha.
+- **L3:** o motivo da ficha pendente (acima).
+- **Testes:**
+  - o alerta do totem no ataque x50;
+  - um por hora (o segundo, também de outro totem da unidade, não grava; passada a hora, grava);
+  - token inválido, produto repetido, inexistente ou nenhum não gravam;
+  - a loja, a gestão e o worker recebem "permission denied";
+  - o "x/0" da loja é recusado e nada é gravado.
+- **Sabotagens, vermelhas:** a conferência do consumo saindo na linha de maior número (o contrário do certo); sem o limite por
+  hora; sem a chamada do alerta no totem.
 
 **Testes.**
 - `packages/dominio/testes/loja-consumo-e-totem-pela-ficha.teste.ts` (papéis reais da loja e do totem):

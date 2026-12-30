@@ -6,6 +6,7 @@ SET LOCAL lock_timeout = '5s';
 DROP TRIGGER totem_reserva_pela_ficha ON estoque_reserva;
 DROP TRIGGER loja_so_o_proprio_consumo_pela_ficha ON pedido_item_consumo;
 DROP FUNCTION totem_reserva_pela_ficha();
+DROP FUNCTION totem_ficha_divergente_avisar(text, integer[]);
 DROP FUNCTION loja_so_o_proprio_consumo_pela_ficha();
 
 -- A conta da rodada volta a ser a da 0211 (antes de apagar a função do item, que a nova usa).

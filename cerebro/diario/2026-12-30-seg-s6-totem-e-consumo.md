@@ -35,5 +35,16 @@ Não cria estoque.
   `loja_so_o_proprio_consumo_pela_ficha`, depois da 0182, e a mensagem de sempre voltou. Os 9 arquivos principais, rodados de
   novo na main com o 764: 139 testes, verdes.
 
+## Revisão do PR 769 (aprovado; ajustes antes de juntar)
+- **L1:** a conferência do detalhamento sai se a linha não é a de maior número do item; roda uma vez por item.
+- **L2:** a função `totem_ficha_divergente_avisar` (no modelo de `totem_chamado_abrir`): o aviso `totem.ficha_divergente`, só os
+  produtos, um por hora por unidade, só o `erp_totem` executa.
+- **L3:** a 0059 registra que o motivo da ficha pendente não é conferido (texto livre, sem efeito no estoque).
+- **Adendo:** antes da 0213, um "x/0" no detalhamento impedia o cancelamento ("Divisão por zero"). Entrou o teste de que a loja
+  não grava mais "x/0".
+- Sabotagens (a conferência saindo na linha de maior número; sem o limite por hora; sem a chamada do alerta): vermelhas.
+- A suíte grande (174 arquivos) pegou o `migracao-0203`: as permissões de hoje aplicadas num banco sem a 0213 tentavam o GRANT
+  da função nova. O GRANT e o REVOKE dela ficaram com a condição (a função existe), como o da 0207.
+
 ## Pendências
 - A regra da baixa no código e no banco continua em dois lugares (S5-H2); o teste sorteado vigia.

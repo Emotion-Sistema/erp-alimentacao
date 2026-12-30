@@ -733,14 +733,19 @@ export async function pagarNoTotemPelo<T>(
     return { pagamentoId, pedidoId, valorCentavos: rev.totalCentavos };
   });
   // A conferência da ficha recusou a reserva (0213, Segurança S6; a ficha mudou no meio, S5-H1): mais UMA tentativa, numa
-  // transação nova (a primeira voltou inteira). Recusada de novo: nada gravado nem cobrado; o cliente confere e toca de novo. O
-  // totem não grava avisos: fica o registro (sem dado do cliente).
+  // transação nova (a primeira voltou inteira). Recusada de novo: nada gravado nem cobrado; o cliente confere e toca de novo e a
+  // gerência é avisada (revisão do PR 769, L2).
   const criado = await umaTentativa()
     .catch((e: unknown) => (fichaNaoConferiu(e) ? umaTentativa() : Promise.reject(e)))
-    .catch((e: unknown) => {
+    .catch(async (e: unknown) => {
       const ficha = fichaNaoConferiu(e);
       if (ficha) {
-        console.error(JSON.stringify({ nivel: "erro", mensagem: "a conferência da ficha recusou o pedido do totem duas vezes seguidas", motivo: ficha, produtos: [...new Set(d.itens.map((i) => i.produtoId))] }));
+        const produtos = [...new Set(d.itens.map((i) => i.produtoId))];
+        console.error(JSON.stringify({ nivel: "erro", mensagem: "a conferência da ficha recusou o pedido do totem duas vezes seguidas", motivo: ficha, produtos }));
+        // A gerência é avisada pela função estreita do banco (0213; um aviso por hora por unidade, só os produtos).
+        await sql`SELECT totem_ficha_divergente_avisar(${totem.tokenResumo}, ${produtos}::int[])`.execute(db).catch((x: unknown) => {
+          console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao gravar o alerta da ficha divergente do totem", erro: (x as { code?: string }).code ?? "desconhecido" }));
+        });
         throw new ErroDeRegra("conflito", CARDAPIO_MUDOU_AGORA);
       }
       // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido, reserva,

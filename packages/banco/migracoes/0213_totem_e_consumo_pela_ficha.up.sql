@@ -186,6 +186,12 @@ END $$;
 CREATE FUNCTION loja_so_o_proprio_consumo_pela_ficha() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
+  -- Uma conferência por item (revisão do PR 769, L1): só a linha de maior número do item confere todas as dele. No fim da
+  -- transação todas já estão gravadas, e uma linha a mais gravada depois na mesma transação vira a de maior número e confere de
+  -- novo. (Carrinho de 30 linhas: de 1248 ms para 682 ms na revisão.)
+  IF NEW.id <> (SELECT max(g.id) FROM pedido_item_consumo g WHERE g.pedido_item_id = NEW.pedido_item_id) THEN
+    RETURN NULL;
+  END IF;
   IF EXISTS (
        (SELECT c.pedido_item_id, c.produto_id, c.adicional_id, c.ficha_id, c.ficha_versao_id, c.ingrediente_id, c.preparo_id, c.area,
                CASE WHEN c.num IS NULL THEN NULL ELSE loja_fracao_em_q4(c.num, c.den)::numeric(16, 4) END,
@@ -230,5 +236,57 @@ REVOKE ALL ON FUNCTION totem_reserva_pela_ficha() FROM PUBLIC;
 -- do próprio pedido online continua aparecendo primeiro.
 CREATE CONSTRAINT TRIGGER loja_so_o_proprio_consumo_pela_ficha AFTER INSERT ON pedido_item_consumo DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (current_user = 'erp_loja') EXECUTE FUNCTION loja_so_o_proprio_consumo_pela_ficha();
+-- 3. O alerta do totem (revisão do PR 769, L2), no modelo de totem_chamado_abrir: o "Pagar" do totem recusado duas vezes pela
+--    conferência da ficha avisa a gerência por esta função estreita (o papel do totem não grava avisos). Pelo resumo do token do
+--    totem pareado; só os números dos produtos (nenhum dado do cliente), de 1 a 100, sem repetir, existindo; um aviso por hora por
+--    unidade (a segunda recusa na mesma hora não repete o aviso). Devolve se gravou.
+CREATE FUNCTION totem_ficha_divergente_avisar(p_token_resumo text, p_produtos integer[]) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_totem integer;
+  v_unid  integer;
+  v_nome  text;
+BEGIN
+  IF p_token_resumo IS NULL OR p_token_resumo !~ '^[0-9a-f]{64}$' OR p_produtos IS NULL OR cardinality(p_produtos) NOT BETWEEN 1 AND 100
+     OR array_position(p_produtos, NULL) IS NOT NULL
+     OR (SELECT count(DISTINCT x) FROM unnest(p_produtos) x) <> cardinality(p_produtos)
+     OR (SELECT count(*) FROM produto pr WHERE pr.id = ANY (p_produtos)) <> cardinality(p_produtos) THEN
+    RETURN false;
+  END IF;
+  SELECT t.id, t.unidade_id, t.nome INTO v_totem, v_unid, v_nome FROM totem t
+  WHERE t.token_resumo = p_token_resumo AND t.pareado_em IS NOT NULL AND t.revogado_em IS NULL;
+  IF v_totem IS NULL THEN
+    RETURN false;
+  END IF;
+  -- Um de cada vez por unidade: o segundo espera o primeiro e vê o aviso que ele gravou.
+  PERFORM pg_advisory_xact_lock(hashtext('totem_ficha_divergente'), v_unid);
+  IF EXISTS (SELECT 1 FROM aviso a WHERE a.unidade_id = v_unid AND a.tipo = 'totem.ficha_divergente' AND a.criado_em > now() - interval '1 hour') THEN
+    RETURN false;
+  END IF;
+  INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em, dados)
+  VALUES (
+    v_unid, ARRAY['administrador', 'dono', 'gerente', 'gerente_geral']::text[], 'totem.ficha_divergente',
+    left(v_nome || ': o totem recusou um pedido duas vezes seguidas porque a reserva do estoque calculada pelo sistema não conferiu com a ficha técnica no banco (produtos '
+      || array_to_string(p_produtos, ', ') || '). Nada foi cobrado. Confira se a ficha mudou nesse instante; se não, avise o suporte do sistema.', 500),
+    'urgente', 'alerta', now() + make_interval(days => 7),
+    jsonb_build_object('produtos', to_jsonb(p_produtos), 'totemId', v_totem)
+  );
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION totem_ficha_divergente_avisar(text, integer[]) FROM PUBLIC;
+-- Permissões (as mesmas listas do papeis-regras.ts, que o papeis.ts aplica a cada implantação): só o papel do totem executa.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
+    REVOKE EXECUTE ON FUNCTION totem_ficha_divergente_avisar(text, integer[]) FROM erp_app;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
+    REVOKE EXECUTE ON FUNCTION totem_ficha_divergente_avisar(text, integer[]) FROM erp_worker;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN
+    GRANT EXECUTE ON FUNCTION totem_ficha_divergente_avisar(text, integer[]) TO erp_totem;
+  END IF;
+END $$;
+
 CREATE CONSTRAINT TRIGGER totem_reserva_pela_ficha AFTER INSERT ON estoque_reserva DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (current_user = 'erp_totem') EXECUTE FUNCTION totem_reserva_pela_ficha();

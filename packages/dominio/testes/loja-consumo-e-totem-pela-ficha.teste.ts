@@ -38,7 +38,7 @@ import {
   type Ator,
   type TotemNoServidor,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, sessaoDeTeste, telefoneDeTeste, zerarJanelaDoTotem } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, sessaoDeTeste, telefoneDeTeste, zerarJanelaDoTotem } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -71,6 +71,11 @@ const consumoX1000 = (t: string) =>
         "x.area, x.quantidade, x.exata, x.sem_baixa",
         "x.area, CASE WHEN x.ordem = 1 THEN x.quantidade * 1000 ELSE x.quantidade END, CASE WHEN x.ordem = 1 AND x.exata IS NOT NULL THEN (split_part(x.exata, '/', 1)::numeric * 1000)::text || '/' || split_part(x.exata, '/', 2) ELSE x.exata END, x.sem_baixa",
       )
+    : t;
+/** O detalhamento com denominador zero ("x/0") no primeiro item: antes da 0213, o cancelamento parava em "Divisão por zero". */
+const consumoSobreZero = (t: string) =>
+  t.includes("INSERT INTO pedido_item_consumo")
+    ? t.replace("x.area, x.quantidade, x.exata, x.sem_baixa", "x.area, x.quantidade, CASE WHEN x.ordem = 1 AND x.exata IS NOT NULL THEN split_part(x.exata, '/', 1) || '/0' ELSE x.exata END, x.sem_baixa")
     : t;
 /** Cada linha do detalhamento gravada duas vezes (o consumo em dobro, com as linhas iguais às da ficha). */
 const consumoEmDobro = (t: string) =>
@@ -213,6 +218,12 @@ describe("o detalhamento do consumo que a loja grava", () => {
     await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: burger, quantidade: 1 }]), "consumo", true);
   });
 
+  it("o denominador zero (\"x/0\", que antes da 0213 impedia o cancelamento com \"Divisão por zero\"): recusado, nada gravado", async () => {
+    reescrever = consumoSobreZero;
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: burger, quantidade: 1 }]), "consumo", true);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item_consumo WHERE exata ~ '/0$'`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
   it("gravar depois do envio já era recusado (a rodada enviada não recebe nada novo)", async () => {
     const o = await naEntregaPelaLoja(loja, [{ produtoId: burger, quantidade: 1 }]);
     const c = (await sql<{ item: number; ficha: number; versao: number }>`SELECT c.pedido_item_id AS item, c.ficha_id AS ficha, c.ficha_versao_id AS versao FROM pedido_item_consumo c JOIN pedido_item i ON i.id = c.pedido_item_id WHERE i.rodada_id = ${o.rodadaId}`.execute(db)).rows[0]!;
@@ -249,6 +260,20 @@ describe("o cancelamento não cria estoque", () => {
   });
 });
 
+/** Os alertas da ficha divergente do totem nesta unidade, do mais antigo ao mais novo. */
+const alertasDoTotem = async () =>
+  (
+    await sql<{ texto: string; dados: unknown; prioridade: string; cargos: string[] }>`
+      SELECT texto, dados, prioridade, para_cargos AS cargos FROM aviso WHERE tipo = 'totem.ficha_divergente' AND unidade_id = ${socio.unidadeId!} ORDER BY id`.execute(db)
+  ).rows;
+/** Os alertas do totem de antes (de outro teste) saem da janela de 1 hora (só no banco de teste, com os gatilhos desligados). */
+async function semAlertaRecenteDoTotem() {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE aviso SET criado_em = criado_em - interval '61 minutes' WHERE tipo = 'totem.ficha_divergente'`.execute(trx);
+  });
+}
+
 describe("a reserva que o totem grava", () => {
   it("a de verdade passa (uma reserva, a da ficha)", async () => {
     const t = await totemNovo();
@@ -260,10 +285,20 @@ describe("a reserva que o totem grava", () => {
     expect(linhas).toEqual([{ q: "150.0000" }]);
   });
 
-  it("a ficha lida x50 (o totem invadido): recusado nas duas tentativas, com a frase e nada gravado; só na primeira, passa", async () => {
+  it("a ficha lida x50 (o totem invadido): recusado nas duas tentativas, com a frase, o alerta da gerência e nada gravado; só na primeira, passa", async () => {
+    await semAlertaRecenteDoTotem();
     const t = await totemNovo();
     reescrever = vezesNaFicha(50);
     await recusadoPelaFicha(pagarNoTotemPor(totemAtacante, t), "reserva", false);
+    // O alerta pela função estreita (revisão do PR 769, L2): só os produtos e o totem, nenhum dado do cliente.
+    expect(await alertasDoTotem()).toEqual([
+      {
+        texto: `${t.nome}: o totem recusou um pedido duas vezes seguidas porque a reserva do estoque calculada pelo sistema não conferiu com a ficha técnica no banco (produtos ${burger}). Nada foi cobrado. Confira se a ficha mudou nesse instante; se não, avise o suporte do sistema.`,
+        dados: { produtos: [burger], totemId: t.id },
+        prioridade: "urgente",
+        cargos: ["administrador", "dono", "gerente", "gerente_geral"],
+      },
+    ]);
     reescrever = soNaPrimeiraTentativa(vezesNaFicha(50));
     await pagarNoTotemPor(totemAtacante, t);
     const linhas = (
@@ -271,5 +306,40 @@ describe("a reserva que o totem grava", () => {
         JOIN pedido_rodada d ON d.id = r.rodada_id JOIN loja_pedido o ON o.pedido_id = d.pedido_id WHERE o.totem_id = ${t.id}`.execute(db)
     ).rows;
     expect(linhas).toEqual([{ q: "150.0000" }]);
+  });
+
+  it("o alerta do totem: um por hora por unidade; só o papel do totem executa; token, produto repetido, inexistente ou nenhum não grava", async () => {
+    await semAlertaRecenteDoTotem();
+    const antes = (await alertasDoTotem()).length;
+    const t = await totemNovo();
+    const avisar = (banco: Banco, token: string, produtos: number[]) =>
+      sql<{ ok: boolean }>`SELECT totem_ficha_divergente_avisar(${token}, ${produtos}::int[]) AS ok`.execute(banco).then((r) => r.rows[0]!.ok);
+    expect(await avisar(totemDb, t.tokenResumo, [burger])).toBe(true);
+    // Na mesma hora: nada novo (nem de outro totem da mesma unidade).
+    expect(await avisar(totemDb, t.tokenResumo, [burger])).toBe(false);
+    const outro = await totemNovo();
+    expect(await avisar(totemDb, outro.tokenResumo, [burger])).toBe(false);
+    expect((await alertasDoTotem()).length).toBe(antes + 1);
+    // Passada a hora: de novo.
+    await semAlertaRecenteDoTotem();
+    for (const [token, produtos] of [
+      ["0".repeat(64), [burger]],
+      ["nao-e-resumo", [burger]],
+      [t.tokenResumo, [burger, burger]],
+      [t.tokenResumo, [999999999]],
+      [t.tokenResumo, []],
+    ] as const)
+      expect(await avisar(totemDb, token, [...produtos])).toBe(false);
+    expect(await avisar(totemDb, t.tokenResumo, [burger])).toBe(true);
+    expect((await alertasDoTotem()).length).toBe(antes + 2);
+    // A permissão: só o papel do totem executa (a loja, a gestão e o worker não).
+    const app = await bancoDoPapel(db, "erp_app");
+    const worker = await bancoDoPapel(db, "erp_worker");
+    try {
+      for (const banco of [loja, app, worker]) await expect(avisar(banco, t.tokenResumo, [burger])).rejects.toThrow(/permission denied for function totem_ficha_divergente_avisar/);
+    } finally {
+      await app.destroy();
+      await worker.destroy();
+    }
   });
 });
