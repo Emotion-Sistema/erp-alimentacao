@@ -10,7 +10,7 @@ export default async function PaginaDoCaixa() {
   const ator = await carregarAtor();
   return (
     <Casca ator={ator} app="caixa" exige="caixa.operar">
-      <InicioDoTurno />
+      <InicioDoTurno usuarioId={ator?.usuarioId ?? null} />
     </Casca>
   );
 }

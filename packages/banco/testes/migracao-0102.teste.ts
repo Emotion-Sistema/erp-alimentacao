@@ -29,7 +29,8 @@ describe("migração 0102: o 'para quem', o alerta e a cópia; ida, volta recusa
     expect(await tipoDoEvento()).toContain("copia_baixada");
     const priv = (
       await q<Record<string, boolean>>(`SELECT
-        has_table_privilege('erp_loja', 'pedido_item_para_quem', 'INSERT') AS loja_insere,
+        -- Por coluna desde a Segurança S3 (migração 0203): a loja insere sem a hora.
+        has_any_column_privilege('erp_loja', 'pedido_item_para_quem', 'INSERT') AS loja_insere,
         has_table_privilege('erp_loja', 'pedido_item_para_quem', 'SELECT') AS loja_le,
         has_table_privilege('erp_loja', 'pedido_item_para_quem', 'UPDATE') AS loja_muda,
         has_table_privilege('erp_loja', 'pedido_item_para_quem', 'DELETE') AS loja_apaga,

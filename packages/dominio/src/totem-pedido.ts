@@ -819,7 +819,8 @@ export async function situacaoDaCobrancaNoTotem(db: Banco, totem: TotemNoServido
     case "estornado":
       return { estado: "devolvido", pedidoId: c.pedido_id };
     default:
-      return c.motivo === "cobranca_encerrada" ? { estado: "cancelado" } : { estado: "vencido" };
+      // O Pix que o banco disse pago e que não confirmou no prazo (revisão do PR 744): separado, nunca "vencido".
+      return c.motivo === "cobranca_encerrada" ? { estado: "cancelado" } : c.motivo === "sem_confirmacao" ? { estado: "sem_confirmacao" } : { estado: "vencido" };
   }
 }
 

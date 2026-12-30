@@ -574,7 +574,7 @@ const esquemaLista = z
   .strict();
 
 /** As contas da loja, da mais nova para a mais antiga, com a versão que vale. */
-export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: unknown = {}): Promise<{ contas: ContaAPagarNaLista[]; podeMudar: boolean }> {
+export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: unknown = {}): Promise<{ contas: ContaAPagarNaLista[]; podeMudar: boolean; maisContas: boolean }> {
   const quem = await daUnidade(db, ator, "financeiro.ver");
   const d = validar(esquemaLista, dados);
   // A situação calculada NA consulta, antes do limite (revisão do PR 740, L1): o corte de N contas nunca esconde a conta da
@@ -594,6 +594,13 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
       FROM fin_conta_pagar_versao v JOIN fin_conta_pagar_parcela p ON p.versao_id = v.id
       WHERE v.conta_id = c.id AND v.versao = (SELECT max(v2.versao) FROM fin_conta_pagar_versao v2 WHERE v2.conta_id = c.id)
     ) pg)`;
+  // O vencimento mais antigo que ainda falta pagar (a ordem de "em aberto"; revisão do PR 748, L2).
+  const maisAntigaSql = sql`(
+    SELECT min(p.vencimento) FROM fin_conta_pagar_versao v JOIN fin_conta_pagar_parcela p ON p.versao_id = v.id
+    WHERE v.conta_id = c.id AND v.versao = (SELECT max(v2.versao) FROM fin_conta_pagar_versao v2 WHERE v2.conta_id = c.id)
+      AND p.valor_centavos > coalesce((SELECT sum(b.principal_centavos) FROM fin_conta_pagar_baixa b WHERE b.conta_id = c.id AND b.versao = v.versao
+        AND b.parcela = p.numero AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)), 0))`;
+  const limite = d.limite ?? 200;
   const situacoes =
     d.situacao === undefined ? null : d.situacao === "em_aberto" ? ["a_aprovar", "aprovada", "paga_em_parte"] : [d.situacao];
   const contas = (
@@ -602,13 +609,20 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
         SELECT c.id, x.conta_id IS NOT NULL AS cancelada,
           ARRAY(SELECT ap.versao FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = c.id) AS aprovadas,
           (SELECT count(*)::int FROM fin_conta_pagar_anexo a WHERE a.conta_id = c.id) AS anexos,
-          ${situacaoSql} AS situacao
+          ${situacaoSql} AS situacao,
+          ${maisAntigaSql} AS mais_antiga
         FROM fin_conta_pagar c LEFT JOIN fin_conta_pagar_cancelamento x ON x.conta_id = c.id
         WHERE c.unidade_id = ${quem.unidadeId}
       ) q
       WHERE ${situacoes === null ? sql`true` : sql`q.situacao = ANY(${situacoes}::text[])`}
-      ORDER BY q.id DESC LIMIT ${d.limite ?? 200}`.execute(db)
+      ${
+        // Em aberto: o corte fica com as MAIS ANTIGAS (as mais atrasadas primeiro), nunca com as mais novas (revisão do PR 748,
+        // L2). As outras leituras: a mais nova primeiro. Uma a mais que o limite diz se ficou conta de fora.
+        d.situacao === "em_aberto" ? sql`ORDER BY q.mais_antiga ASC NULLS LAST, q.id ASC` : sql`ORDER BY q.id DESC`
+      } LIMIT ${limite + 1}`.execute(db)
   ).rows;
+  const maisContas = contas.length > limite;
+  if (maisContas) contas.length = limite;
   const baixasDaLista = await baixasDasContas(
     db,
     contas.map((c) => c.id),
@@ -649,9 +663,11 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
         pagoCentavos: pagos.reduce((soma, x) => soma + x.pagoCentavos, 0),
         faltaCentavos: situacao === "cancelada" ? 0 : pagos.reduce((soma, x) => soma + x.faltaCentavos, 0),
         proximoVencimento: situacao === "cancelada" ? null : (v.parcelas.find((p, i) => pagos[i]!.faltaCentavos > 0)?.vencimento ?? null),
+        emAberto: situacao === "cancelada" ? [] : v.parcelas.flatMap((p, i) => (pagos[i]!.faltaCentavos > 0 ? [{ numero: p.numero, vencimento: p.vencimento, faltaCentavos: pagos[i]!.faltaCentavos }] : [])),
       }];
     }),
     podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar"),
+    maisContas,
   };
 }
 

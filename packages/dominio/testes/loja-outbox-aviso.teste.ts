@@ -12,7 +12,7 @@
  * O envio da rodada pela loja (pagar na entrega e fatura inteira) está nos testes da loja que rodam neste papel
  * (entregas-na-entrega, loja-convenio, com a nota da fatura inteira).
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
@@ -51,6 +51,7 @@ import {
   encerrarPelaMesa,
   entrarNaMesa,
   gerarQrDaMesa,
+  MESAS_DA_LOJA,
   lancarPelaMesa,
   TEXTO_DO_FUSIVEL_DO_CODIGO,
   textoDoClubeDaMesaFuncionario,
@@ -306,6 +307,29 @@ describe("B5: o ticket repetido com outro agregado", () => {
   });
 });
 
+/**
+ * Uma mesa do mapa sem pedido aberto, sem chamado nos últimos 10 minutos e sem chamado sem celular ainda em aberto. O chamado sem
+ * ter entrado vale um por mesa e motivo a cada 5 minutos, e (0199) não se repete enquanto o da mesa estiver sem resposta, de
+ * qualquer idade: com o chamado que outro arquivo deixou na mesma mesa (o mesa-qr.teste chama na m3), o deste teste não nasceria
+ * e o texto lido seria o do outro, ou nenhum (o CI dos PRs 732, 737 e 753, 30/12/2026).
+ */
+async function mesaSemChamado(): Promise<string> {
+  const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+  const ocupadas = new Set(
+    (
+      await sql<{ mesa: string }>`
+        SELECT p.mesa FROM pedido p WHERE p.unidade_id = ${unidade} AND p.mesa IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
+        UNION SELECT a.dados->>'mesa' FROM aviso a WHERE a.unidade_id = ${unidade} AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '10 minutes'
+        -- E sem chamado sem celular ainda em aberto, de qualquer idade (a regra da 0199: enquanto houver um, o toque novo é o mesmo).
+        UNION SELECT m.mesa FROM (SELECT DISTINCT a.dados->>'mesa' AS mesa FROM aviso a WHERE a.unidade_id = ${unidade} AND a.tipo = 'mesa.chamado') m
+          WHERE mesa_sem_entrar_em_aberto(${unidade}, m.mesa)`.execute(db)
+    ).rows.map((x) => x.mesa),
+  );
+  const livre = [...MESAS_DA_LOJA].reverse().find((m) => !ocupadas.has(m.codigo));
+  if (!livre) throw new Error("Nenhuma mesa do mapa sem pedido aberto e sem chamado recente ou em aberto.");
+  return livre.codigo;
+}
+
 describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tipo como o código grava", () => {
   type Aviso = { unidade?: number; cargos: string[]; tipo: string; texto: string; prioridade: string; natureza: "operacional" | "alerta"; dados: unknown; expira?: string };
   /** Grava como o banco dado e desfaz (nada fica): "desfeito pelo teste" = aceito. */
@@ -372,16 +396,24 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
   it("L1 e L2: a mesa pelo QR Code, com os textos do código (sem celular, com celular, os motivos juntos, o Confirmar); o chamado inventado é recusado", { timeout: 60_000 }, async () => {
     // Um QR de verdade numa mesa livre (o gatilho confere a mesa no QR da unidade).
     const supervisor = await atorDoCargo(db, "supervisor");
-    const mesa = await mesaLivreDeTeste(db);
+    const mesa = await mesaSemChamado();
     const { codigo } = await gerarQrDaMesa(db, supervisor, { mesa });
     const unidade = (await sql<{ u: number }>`SELECT unidade_id AS u FROM mesa_qr WHERE mesa = ${mesa} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.u;
+    // Só os avisos que este teste grava (o banco de teste é um só; outros arquivos também chamam nas mesas).
+    const marcador = (await sql<{ id: string }>`SELECT coalesce(max(id), 0)::text AS id FROM aviso`.execute(db)).rows[0]!.id;
     const daMesa = async (tipo: string) =>
       (await sql<{ texto: string; dados: Record<string, unknown>; cargos: string[]; prioridade: string }>`
-        SELECT texto, dados, para_cargos AS cargos, prioridade FROM aviso WHERE tipo = ${tipo} AND unidade_id = ${unidade} AND dados->>'mesa' = ${mesa} ORDER BY id`.execute(db)).rows;
+        SELECT texto, dados, para_cargos AS cargos, prioridade FROM aviso
+        WHERE tipo = ${tipo} AND unidade_id = ${unidade} AND dados->>'mesa' = ${mesa} AND id > ${marcador}::bigint ORDER BY id`.execute(db)).rows;
     // 1. Sem ter entrado (o código monta o texto; a loja grava como erp_loja).
     await chamarPelaMesa(loja, codigo, null, { motivo: "outro" });
     const sem = (await daMesa("mesa.chamado")).at(-1)!;
     expect(sem.texto).toMatch(/: um cliente chamou o atendente \(outra coisa\)\.$/);
+    // Respondido (como antes da central gravava: só a data em aviso_destino), para o "certo" sem celular do item 4 não ser o
+    // mesmo chamado em aberto da mesa (revisão do PR 735, 2ª rodada, L3).
+    await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, visto_em, resolvido_em)
+      SELECT id, ${atendente.usuarioId}, 'atendente', now(), now() FROM aviso WHERE tipo = 'mesa.chamado' AND unidade_id = ${unidade} AND dados->>'mesa' = ${mesa}
+        AND NOT (dados ? 'sessaoId') ON CONFLICT DO NOTHING`.execute(db);
     // 2. Com o celular: o ajustar e, logo depois, a conta (sai sempre na hora, com os motivos juntos).
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa });
     const cel = await entrarNaMesa(loja, codigo, { nome: "Lia" });
@@ -406,8 +438,11 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
       dados: { mesa, motivo: "ajustar" },
     };
     await expect(gravar(loja, certo)).rejects.toThrow(ACEITO);
+    // Com a 0199 (H-G4-3, decidida pelo responsável), o código grava "normal"; "urgente" também passa, para a loja de antes da
+    // atualização (o banco é migrado antes de os apps trocarem; revisão do PR 735, 2ª rodada, L1). "informativo", não.
+    expect(certo.prioridade).toBe("normal");
+    await expect(gravar(loja, { ...certo, prioridade: "urgente" })).rejects.toThrow(ACEITO);
     for (const errado of [
-      { ...certo, prioridade: "normal" },
       { ...certo, prioridade: "informativo" },
       { ...certo, cargos: ["motoboy", "gerente"] },
       { ...certo, cargos: [...certo.cargos, "gerente"] },
@@ -451,6 +486,34 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
       { ...certo, prioridade: "urgente" },
     ])
       await expect(gravar(loja, errado)).rejects.toThrow(NAO);
+  });
+
+  it("0199 (escalonamento do chamado): sem ter entrado, a conta sai \"normal\"; com a conta da mesa ainda em aberto, a loja não grava outra", async () => {
+    // Uma mesa com QR só deste teste (o gatilho confere que a mesa tem QR na loja).
+    const mesa = { mesa: `t${randomBytes(3).toString("hex")}`, unidade: 1 };
+    await sql`INSERT INTO mesa_qr (unidade_id, mesa, resumo, criado_por) VALUES (1, ${mesa.mesa}, ${randomBytes(32)}, (SELECT min(id) FROM usuario))`.execute(db);
+    const conta: Aviso = {
+      unidade: mesa.unidade,
+      cargos: ["atendente", "supervisor"],
+      tipo: "mesa.chamado",
+      texto: "Mesa: um cliente chamou o atendente (pedir a conta).",
+      prioridade: "normal",
+      natureza: "operacional",
+      dados: { mesa: mesa.mesa, motivo: "conta" },
+    };
+    // Sem nenhuma conta desta mesa em aberto (as de antes, se houver, respondidas por este teste), a loja grava (e desfaz).
+    await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, visto_em, resolvido_em)
+      SELECT a.id, (SELECT min(id) FROM usuario), 'atendente', now(), now() FROM aviso a
+      WHERE a.tipo = 'mesa.chamado' AND a.unidade_id = ${mesa.unidade} AND a.dados ->> 'mesa' = ${mesa.mesa} AND a.dados ->> 'motivo' = 'conta'
+        AND NOT (a.dados ? 'sessaoId') ON CONFLICT DO NOTHING`.execute(db);
+    const janelaLivre = (await sql`SELECT 1 FROM aviso WHERE tipo = 'mesa.chamado' AND unidade_id = ${mesa.unidade} AND dados ->> 'mesa' = ${mesa.mesa}
+      AND dados ->> 'motivo' = 'conta' AND NOT (dados ? 'sessaoId') AND criado_em > now() - interval '30 seconds'`.execute(db)).rows.length === 0;
+    if (janelaLivre) await expect(gravar(loja, conta)).rejects.toThrow(ACEITO);
+    // Uma conta desta mesa há 1 min, sem resposta: a loja não grava outra (é o mesmo chamado; o escalonamento cuida dele).
+    await sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em, criado_em)
+      VALUES (${mesa.unidade}, '{atendente,supervisor}', 'mesa.chamado', ${conta.texto}, 'normal', 'operacional', ${JSON.stringify(conta.dados)}::jsonb,
+        now() + interval '1 hour', now() - interval '1 minute')`.execute(db);
+    await expect(gravar(loja, conta)).rejects.toThrow(NAO);
   });
 
   it("B2: o aviso do estoque com os dados ruins é recusado", async () => {

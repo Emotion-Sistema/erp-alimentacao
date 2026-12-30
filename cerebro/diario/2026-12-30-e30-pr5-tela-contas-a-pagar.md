@@ -14,3 +14,15 @@
   pode, Estornar só para quem pode); `cascas.spec.ts` e `menu-agrupado.spec.ts` passam com o item novo.
 - **Sabotagens:** 6 no domínio e 1 na tela (o Estornar para qualquer um), todas vermelhas, desfeitas por cópia.
 - **Hipóteses D27 a D32** na 0079. O alerta de vencimento (H23) vai no PR 5b, migração 0205 (reservada pelo coordenador).
+
+## Revisão do PR 748 (reprovado no head 2b900a65; decisões do coordenador)
+- **B1:** lançar, mudar e pagar guardados na aba ANTES de enviar (`pendencias-das-contas.ts`, a regra do caixa do PR 732): uma
+  pendência por ação e alvo (lançar por aba, mudar por conta, pagar por conta e parcela) e por pessoa; volta com o mesmo
+  conteúdo e a mesma chave; some só com 2xx ou 409; depois de qualquer falha a conta e a lista são lidas de novo. Testes de
+  tela com a resposta cortada (lançar e fechar a gaveta; pagar e tocar em Voltar): uma gravação só.
+- **B2:** a agenda é por parcela em aberto (`emAberto`, `parcelasDaVisao`, `faltaNaVisao`); D27 corrigida na 0079.
+- **Leves:** L1 último dia do mês seguinte; L2 o corte de 500 em aberto fica com as mais antigas e avisa, Pagas e Canceladas
+  leem à parte; L3 só custo, despesa e investimento; L4 boleto trava vencimento e valor (D29 corrigida); L5 número na gaveta e
+  na busca; L6 Lançar secundário com gaveta aberta; L7 paginação; L8 botões do pagamento no rodapé; L9 comentários das chaves.
+- O teste de tela das contas cancela (com motivo) as contas em aberto de outros arquivos antes dos dados: os números do topo
+  somam tudo que está em aberto.

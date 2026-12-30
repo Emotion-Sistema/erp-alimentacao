@@ -831,7 +831,7 @@ test.describe("telas do estoque (gerente)", () => {
     await expect(gaveta.getByTestId("form-pagar").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
     await conferirAjuda(page, "/financeiro/contas-a-pagar (pagar)", 7);
     await semEstouroDeLargura(page);
-    await gaveta.getByTestId("form-pagar").getByRole("button", { name: "Voltar" }).click();
+    await gaveta.getByRole("button", { name: "Voltar" }).click();
     await gaveta.getByTestId("cancelar-conta").click();
     await expect(gaveta.getByTestId("form-cancelar").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
     await conferirAjuda(page, "/financeiro/contas-a-pagar (cancelar)", 1);

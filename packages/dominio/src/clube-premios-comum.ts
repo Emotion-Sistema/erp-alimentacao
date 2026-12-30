@@ -31,8 +31,10 @@ export const PREMIOS_POR_PEDIDO = 3;
  * pedido pelo QR Code da mesa (um por pessoa na comanda; entra quando o atendente manda os itens para a cozinha, se for o
  * maior; desistiu antes da cozinha, fica guardado; depois, não volta; se o desconto do Clube passar o do presente depois, vale o
  * do Clube e o presente usado não volta, H201).
+ * 2026-12-29 (decidido pelo responsável em 29/12/2026; migração 0201; H210): as boas-vindas também no pedido para pagar na
+ * entrega, quando o caixa marca Pago: "no seu primeiro pedido pelo app ..., quando ele for pago (online ou na entrega)".
  */
-export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-25c";
+export const VERSAO_DAS_REGRAS_DOS_PREMIOS = "2026-12-29";
 export const TEXTO_DOS_PREMIOS_COMO_TROCA =
   "Troque seus pontos por prêmios do cardápio no próprio pedido pelo app, logado na sua conta: num pedido para retirar na loja, escolha o prêmio no carrinho e ele entra no pedido sem custo, junto com pelo menos um item pago. Na loja (mesa ou balcão), troque pelo app, no pedido pelo QR Code da mesa. Com o atendente, o código do Clube não troca pontos: serve para o aviso de alergia e a cortesia de aniversário.";
 export const TEXTO_DOS_PREMIOS_SO_NA_LOJA =
@@ -46,7 +48,7 @@ export const TEXTO_DOS_PREMIOS_QUANDO_SAEM =
 export const TEXTO_DOS_PREMIOS_SALDO = "Só dá para trocar quando o seu saldo cobre a troca inteira.";
 export const TEXTO_DOS_PREMIOS_NAO_ACUMULA =
   "O prêmio não muda o desconto do pedido pelo app: o desconto do Clube (ou o de funcionário ou de convênio) vale sobre os itens pagos, e o prêmio sai inteiro pelos pontos. Na mesa, pelo QR Code, é igual: o desconto do Clube continua nos seus outros itens; a troca não soma com desconto dado pelo caixa (funcionário, convênio ou outro).";
-export const TEXTO_DO_PRESENTE_BOAS_VINDAS = "Presente de boas-vindas: {pontos} no seu primeiro pedido pago pelo app depois de entrar no Clube, válidos por {dias}. Se esse pedido for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, e o presente volta a valer no próximo pedido pago.";
+export const TEXTO_DO_PRESENTE_BOAS_VINDAS = "Presente de boas-vindas: {pontos} no seu primeiro pedido pelo app depois de entrar no Clube, quando ele for pago (online ou na entrega), válidos por {dias}. Se esse pedido for cancelado ou devolvido, os pontos do presente que ainda não venceram saem junto, e o presente volta a valer no próximo pedido pago.";
 export const TEXTO_DO_PRESENTE_ANIVERSARIO =
   "Cortesia de aniversário: {pontos} na semana do seu aniversário (do dia do aniversário até o sexto dia depois), uma vez por ano, só quando você pedir. Pelo app, peça no carrinho de um pedido para retirar na loja, no botão “Quero minha cortesia de aniversário”, que aparece só na sua semana; na loja (mesa ou balcão), peça ao atendente com o seu código do Clube. Os pontos valem até o fim do sexto dia depois do aniversário (quem nasceu em 29 de fevereiro: nos anos sem esse dia, a semana começa em 28 de fevereiro).";
 export const TEXTO_DO_PRESENTE_SENTIMOS_FALTA = "Sentimos sua falta: {pontos} quando você fica {semPedir} sem pedir pelo app, válidos por {dias}.";

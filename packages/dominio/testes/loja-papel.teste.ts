@@ -256,7 +256,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
       // Migração 0196 (G4, revisão do PR 710): os chamados do garçom em aberto do próprio celular da mesa (só o motivo e a hora).
+      "mesa_chamado_situacao(integer)",
       "mesa_chamados_em_aberto(integer)",
+      "mesa_sem_entrar_em_aberto(integer,text)",
       // Revisão do PR 567, L2 (migração 0151): o gatilho do pedido pergunta se o autor é o técnico do totem (só sim ou não).
       "pedido_autor_e_do_totem(integer)",
       // Migração 0124 (PR T3b): a conta do app no totem, pelo segredo da sessão da conta: a prévia, conectar (uso único, só
@@ -340,7 +342,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       // Migração 0147 (H130 a H137): a senha do dia do pedido do app, pelo resumo do link (o "Acompanhe"); só o número.
       "loja_senha_do_pedido(bytea)",
       "loja_sessao_da_conta(text)",
+      "mesa_chamado_situacao(integer)",
       "mesa_chamados_em_aberto(integer)",
+      "mesa_sem_entrar_em_aberto(integer,text)",
       "pedido_autor_e_do_totem(integer)",
       // As fotos do cardápio online (migração 0096): a visão loja_foto lê a do site, que usa esta função (só troca letras).
       "site_slug(text)",
@@ -386,7 +390,8 @@ describe("o papel da loja pública (erp_loja)", () => {
         WITH grava AS (
           SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
-            AND (has_table_privilege('erp_loja', c.oid, 'INSERT') OR has_table_privilege('erp_loja', c.oid, 'UPDATE')
+            -- Por coluna também (a outbox e os avisos desde a 0198; todas as de inserção desde a 0203, Segurança S3).
+            AND (has_any_column_privilege('erp_loja', c.oid, 'INSERT') OR has_any_column_privilege('erp_loja', c.oid, 'UPDATE')
                  OR has_table_privilege('erp_loja', c.oid, 'DELETE'))
         ), funcoes AS (
           SELECT t.tgfoid AS oid FROM pg_trigger t WHERE NOT t.tgisinternal AND (t.tgrelid IN (SELECT oid FROM grava) OR t.tgdeferrable)

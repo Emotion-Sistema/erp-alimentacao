@@ -306,23 +306,39 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - Tela `/financeiro/contas-a-pagar` ("Contas a pagar", menu do Financeiro e menu agrupado, `financeiro.ver`), na lista padrão
   com gaveta (decisão 0042; linha 75 do inventário). Lista, formulário de lançar e mudar, aprovar, registrar e estornar o
   pagamento, anexos e histórico, todos pelas rotas dos PRs 2 a 4 (nenhuma regra nova de dinheiro na tela; o servidor confere).
-- A tela lê duas vezes: tudo que falta pagar (`situacao=em_aberto`, até 500, a situação separada antes do limite: L1 do PR 740)
-  e as 200 contas mais novas (para Pagas e Canceladas).
-- A lista ganhou `faltaCentavos` e `proximoVencimento` (a primeira parcela que ainda falta pagar); o detalhe ganhou
-  `podeEstornar` em cada pagamento (a mesma regra da D23: quem registrou, os sócios e o programador).
+- A tela lê, ao abrir, tudo que falta pagar (`situacao=em_aberto`, até 500, a situação separada antes do limite: L1 do PR 740);
+  com mais de 500, o corte fica com as MAIS ANTIGAS (as mais atrasadas) e a tela avisa (revisão do PR 748, L2). Pagas e
+  Canceladas fazem a própria leitura (as 200 mais novas) quando a pessoa abre a visão. 50 linhas por página (L7).
+- A lista ganhou `faltaCentavos`, `proximoVencimento` (a primeira parcela que ainda falta pagar) e `emAberto` (as parcelas que
+  faltam pagar, com o que falta de cada uma); o detalhe ganhou `podeEstornar` em cada pagamento (a mesma regra da D23: quem
+  registrou, os sócios e o programador).
+- **O envio que pode ter entrado (revisão do PR 748, B1; a regra do caixa, PR 732):** lançar, mudar e pagar são guardados na
+  aba (`sessionStorage`) ANTES de ir ao servidor, com a chave e o que foi preenchido (nada sensível; o arquivo do comprovante
+  não). Uma pendência por ação e alvo: lançar (por aba), mudar (por conta), pagar (por conta e parcela), e por pessoa. Se a
+  resposta se perde e a pessoa fecha a gaveta ou toca em Voltar, a tela avisa ("pode ter entrado") e, ao abrir de novo, volta
+  com o mesmo conteúdo e a mesma chave: tocar de novo confere sem gravar de novo. Só 2xx ou 409 apagam a pendência (um 401, um
+  5xx ou a falta de resposta, não); depois de qualquer falha, a conta e a lista são lidas de novo. Limite conhecido: outra aba e
+  outro aparelho não veem a pendência.
+- O formulário só oferece as categorias de custo, despesa e investimento (D10; L3). A gaveta mostra o número da conta e a
+  busca aceita o número (L5). Com uma gaveta aberta, "Lançar conta" vira o botão secundário (L6). Os botões do pagamento ficam
+  no rodapé da gaveta (L8).
 - O alerta de vencimento (H23, um por conta por dia, pelo worker) fica para o PR 5b: precisa de uma tabela para não repetir
   o aviso, ou seja, de uma migração (número a pedir ao coordenador).
 
 ### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
-- **D27. As visões da agenda.** A pagar (padrão; tudo que falta pagar), Atrasadas, Vence hoje, Próximos 7 dias (de hoje até
-  daqui a 6 dias), A aprovar, Pagas e Canceladas, pelo vencimento da primeira parcela que falta pagar e pelo dia da loja. Os
-  números do topo: atrasado, vence hoje, próximos 7 dias (em reais, o que falta pagar) e quantas esperam a aprovação; cada um
-  abre a visão dele.
+- **D27. As visões da agenda (corrigida na revisão do PR 748, B2, decisão do coordenador).** A pagar (padrão), Atrasadas, Vence
+  hoje, Próximos 7 dias (de hoje até daqui a 6 dias), A aprovar, Pagas e Canceladas, pelo dia da loja. A classificação é POR
+  PARCELA EM ABERTO: a conta aparece em toda visão em que tiver alguma parcela (uma conta com parcelas de ontem, de hoje e de
+  daqui a 20 dias está em Atrasadas, Vence hoje e Próximos 7 dias), e o número de cada visão soma só as parcelas daquela visão
+  (`parcelasDaVisao` e `faltaNaVisao`). Os números do topo: atrasado, vence hoje, próximos 7 dias (em reais) e quantas esperam
+  a aprovação; cada um abre a visão dele.
 - **D28. A ordem.** Sem ordem escolhida, a agenda vai pelo vencimento (o mais antigo primeiro); Pagas e Canceladas, a mais
   nova primeiro.
-- **D29. A linha do boleto preenche.** Ao colar a linha digitável na parcela, o vencimento e o valor que ela traz entram
-  sozinhos (a pessoa ainda pode mudar); a conferência é a mesma do servidor (`lerLinhaDigitavel`).
-- **D30. Mais uma parcela.** O botão copia o valor da última e põe o vencimento um mês depois.
+- **D29. A linha do boleto preenche e trava (texto corrigido na revisão do PR 748, L4).** Ao colar a linha digitável na
+  parcela, o vencimento e o valor que ela traz entram sozinhos e não podem ser diferentes dela (o servidor recusa): na tela os
+  dois ficam travados, com o aviso; para mudar, apague a linha. A conferência é a mesma do servidor (`lerLinhaDigitavel`).
+- **D30. Mais uma parcela.** O botão copia o valor da última e põe o vencimento um mês depois; quando o dia não existe no mês
+  seguinte, o último dia dele (31/01 vira 28/02; L1; `vencimentoDoMesSeguinte`).
 - **D31. Registrar pagamento** sugere a primeira parcela em aberto, o que falta dela e o dia de hoje; a origem é escolhida
   (sem padrão), só entre as contas ativas de banco, cofre e cartão da empresa (D25).
 - **D32. Anexos.** A conta cancelada não recebe anexo pela tela; a conta paga ainda recebe (a nota que chega depois).

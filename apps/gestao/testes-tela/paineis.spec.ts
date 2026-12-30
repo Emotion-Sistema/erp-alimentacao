@@ -48,7 +48,7 @@ test("gerente: o item no menu, os números do dia e cada número abre a lista qu
   const tela = page.getByTestId("paineis");
   await expect(tela).toHaveAttribute("data-periodo", "hoje");
   // O gerente (não sócio) não tem Mês nem Personalizado.
-  await expect(page.locator(".pn-periodos").first().locator(".pn-periodo")).toHaveText(["Hoje", "Ontem", "7 dias"]);
+  await expect(page.getByRole("navigation", { name: "Período", exact: true }).locator(".pn-periodo")).toHaveText(["Hoje", "Ontem", "7 dias"]);
   const vendas = (await page.getByTestId("numero-vendas").textContent())!.trim();
   expect(vendas).toMatch(/^R\$ [\d.]+,\d{2}$/);
   await expect(page.getByTestId("numero-pedidos")).toHaveText(/^\d[\d.]*$/);
@@ -265,6 +265,91 @@ test("financeiro: no aplicativo Financeiro, o dinheiro sem os pedidos; o número
   const gaveta = page.getByTestId("origem");
   await expect(gaveta.getByTestId("origem-lista")).toContainText("Dia");
   await expect(gaveta.getByTestId("origem-lista").getByRole("link")).toHaveCount(0);
+});
+
+/**
+ * Só no teste: duas rodadas de hoje na loja da semente, com o prometido do envio e os toques da cozinha: uma pronta 5 min
+ * depois do prometido e outra no prazo (B1 da revisão do PR 742: o atraso médio é só das atrasadas). Gravadas sem os
+ * gatilhos (as horas são escolhidas).
+ */
+async function rodadasDosTemposDoTeste() {
+  if (consultar(`SELECT count(*) FROM pedido WHERE nome = 'Tempos tela'`) !== "0") return;
+  // As duas rodadas começam até 50 minutos antes e ficam prontas até 15 minutos depois: precisam caber no dia de hoje da loja.
+  // Logo depois da meia-noite, o teste espera dar 20 minutos do dia.
+  const fuso = `(SELECT coalesce(fuso_horario, 'America/Sao_Paulo') FROM unidade ORDER BY id LIMIT 1)`;
+  const segundos = Number(consultar(`SELECT extract(epoch FROM (now() AT TIME ZONE ${fuso}) - date_trunc('day', now() AT TIME ZONE ${fuso}))::int`));
+  if (segundos < 20 * 60) {
+    test.setTimeout((20 * 60 - segundos + 300) * 1000);
+    await new Promise((ok) => setTimeout(ok, (20 * 60 - segundos + 5) * 1000));
+  }
+  const atras = Math.min(50, Math.floor(Math.max(segundos, 20 * 60) / 60) - 1);
+  const autor = `(SELECT id FROM usuario WHERE login = 'gerente.geral')`;
+  const coz = `(SELECT id FROM usuario WHERE login = 'cozinheira')`;
+  const loja = `(SELECT id FROM unidade ORDER BY id LIMIT 1)`;
+  const produto = `(SELECT id FROM produto WHERE ativo AND NOT combo AND tipo_producao_id IS NOT NULL ORDER BY id LIMIT 1)`;
+  const tipo = `(SELECT tipo_producao_id FROM produto WHERE id = ${produto})`;
+  sql(`INSERT INTO estacao (unidade_id, nome, token_hash, criada_por) SELECT ${loja}, 'Tablet tempos tela', md5(random()::text), ${autor}
+       WHERE NOT EXISTS (SELECT 1 FROM estacao WHERE nome = 'Tablet tempos tela')`);
+  for (const [atrasoMin, minutosAtras] of [
+    [5, atras],
+    [-3, atras - 2],
+  ] as const)
+    sql(`SET session_replication_role = replica;
+      WITH p AS (INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por, aberto_em)
+          VALUES (${loja}, 'balcao', 'Tempos tela', 'loja', ${autor}, now() - interval '${minutosAtras} minutes') RETURNING id, aberto_em),
+        r AS (INSERT INTO pedido_rodada (pedido_id, numero, criada_por, criada_em, estado, enviada_por, enviada_em)
+          SELECT id, 1, ${autor}, aberto_em, 'enviada', ${autor}, aberto_em FROM p RETURNING id, enviada_em),
+        e AS (INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate, em)
+          SELECT id, 'envio', 600, enviada_em + interval '10 minutes', 5, 10, enviada_em FROM r),
+        i AS (INSERT INTO pedido_item (rodada_id, produto_id, quantidade, lancado_por, lancado_em, unitario_centavos, total_centavos, preco)
+          SELECT r.id, ${produto}, 1, ${autor}, r.enviada_em, 1000, 1000, '{}'::jsonb FROM r RETURNING id, rodada_id),
+        t AS (INSERT INTO producao_ticket (rodada_id, tipo_producao_id, criado_em) SELECT r.id, ${tipo}, r.enviada_em FROM r RETURNING id, rodada_id, criado_em),
+        ti AS (INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao)
+          SELECT t.id, i.id, ${produto}, 1, 'Item do teste' FROM t JOIN i ON i.rodada_id = t.rodada_id RETURNING id, ticket_id)
+      INSERT INTO producao_item_evento (ticket_item_id, situacao, prazo_s, por, estacao_id, em)
+        SELECT ti.id, x.situacao, CASE WHEN x.situacao = 'preparo' THEN 600 END, ${coz}, (SELECT id FROM estacao WHERE nome = 'Tablet tempos tela'), t.criado_em + x.depois
+        FROM ti JOIN t ON t.id = ti.ticket_id
+        CROSS JOIN (VALUES ('preparo', interval '1 minute'), ('pronto', interval '${10 + atrasoMin} minutes')) AS x(situacao, depois)`);
+}
+
+test("aba Tempos: cozinha, entrega e preparo; o número abre a lista", async ({ page }) => {
+  await rodadasDosTemposDoTeste();
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  await page.getByRole("navigation", { name: "Painel" }).getByRole("link", { name: "Tempos" }).click();
+  await expect(page).toHaveURL(/painel=tempos/, { timeout: 30_000 });
+  const tela = page.getByTestId("paineis-tempos");
+  await expect(tela).toBeVisible();
+  await expect(page.getByTestId("bloco-cozinha")).toBeVisible();
+  await expect(page.getByTestId("bloco-entregas")).toBeVisible();
+  await expect(page.getByTestId("bloco-preparo")).toBeVisible();
+  const total = (await page.getByTestId("numero-cozinha-total").textContent())!.trim();
+  await page.locator('[data-numero="cozinha-total"] button').click();
+  const gaveta = page.getByTestId("origem");
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(`${total} rodada`);
+  // B1 da revisão do PR 742: a lista de todas as rodadas tem rodadas no prazo, e o atraso médio dela é o do painel (só das
+  // atrasadas), conferido pela gaveta.
+  const atrasoMedio = (await page.getByTestId("numero-cozinha-atraso-medio").textContent())!.trim();
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(`atraso médio ${atrasoMedio} (só d`);
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  await expect(gaveta).toBeHidden();
+  // De volta à aba Vendas.
+  await page.getByRole("navigation", { name: "Painel" }).getByRole("link", { name: "Vendas" }).click();
+  await expect(page.getByTestId("paineis")).toBeVisible({ timeout: 30_000 });
+});
+
+test("aba Tempos: o supervisor sem entregas (são do delivery)", async ({ page }) => {
+  await entrar(page, "supervisor");
+  await page.goto(`${TELA}?painel=tempos`);
+  await expect(page.getByTestId("bloco-cozinha")).toBeVisible();
+  await expect(page.getByTestId("bloco-entregas")).toHaveCount(0);
+});
+
+test("aba Tempos: o financeiro não vê os tempos (são listas de pedidos)", async ({ page }) => {
+  await entrar(page, "financeiro");
+  await page.goto(`${TELA}?painel=tempos`);
+  await expect(page.getByTestId("paineis-tempos")).toContainText("seu cargo não vê os pedidos");
 });
 
 for (const cargo of ["caixa", "atendente"] as const)
