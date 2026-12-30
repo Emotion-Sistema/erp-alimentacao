@@ -1734,6 +1734,54 @@ describe("boas-vindas do Clube no pagar na entrega: no Pago do caixa, no primeir
     expect((await boasVindas(conta)).map((z) => z.loja_pedido_id)).toEqual([y.id]);
     expect((await sql<{ m: string }>`SELECT motivo AS m FROM clube_boas_vindas_adiada WHERE loja_pedido_id = ${x}`.execute(db)).rows).toEqual([{ m: "convenio" }]);
   });
+
+  it("revisão 3 do PR 737, L1 (migração 0206): com o Clube desligado, o pedido pago inteiro pelo convênio não ganha a marca (a regra do online)", { timeout: 120_000 }, async () => {
+    await ligar();
+    const conta = await membroDoClube();
+    const dono = await atorDoCargo(db, "dono");
+    const categoria = (await sql<{ c: number }>`SELECT categoria_id AS c FROM produto WHERE id = ${burger}`.execute(db)).rows[0]!.c;
+    const cpf = cpfFicticio();
+    const regras = {
+      empresa: nome("Empresa Clube desligado"),
+      cnpj: null,
+      contato: null,
+      ativo: true,
+      vigenciaInicio: "2026-01-01",
+      vigenciaFim: null,
+      desconto: { tipo: "porcento", porcento: 20 },
+      categorias: [categoria],
+      dias: [0, 1, 2, 3, 4, 5, 6],
+      horario: null,
+      identificacao: "cpf",
+      quemPaga: "empresa",
+      limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 },
+      canais: ["salao", "balcao", "delivery"],
+      unidadesOnline: 5,
+    };
+    const convenioId = (await salvarConvenio(db, dono, { regras })).id;
+    await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Clube desligado"), cpf });
+    await ligarContaAoConvenio(loja, segredoDe(conta), { cpf });
+    const vinculo = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${conta} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
+    await decidirPedidoDeVinculo(db, dono, { pedidoId: vinculo.id, aprovar: true, codigo: vinculo.codigo });
+    // O Clube desligado pelos sócios (o presente de boas-vindas continua ligado): o pedido do convênio é pago inteiro pela empresa.
+    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, ligado: false });
+    let x: number;
+    try {
+      const corpo = { chave: `bv-conv-off-${randomUUID()}`, receber: "retirada" as const, itens: [{ produtoId: burger, quantidade: 1 }] };
+      const rev = await revisarPedidoOnline(loja, corpo, { contaId: conta, pagamentoNoAmbiente: true, simulacao: true });
+      expect(rev).toMatchObject({ aPagarCentavos: 0 });
+      await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos, aPagarVistoCentavos: 0 }, { contaId: conta, segredoDaConta: segredoDe(conta) }, pix);
+      x = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.id;
+      expect((await sql<{ q: string }>`SELECT (SELECT e.tipo FROM pedido_conta_evento e WHERE e.pedido_id = o.pedido_id ORDER BY e.id DESC LIMIT 1) AS q FROM loja_pedido o WHERE o.id = ${x}`.execute(db)).rows).toEqual([{ q: "quitada" }]);
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    }
+    // Sem a marca (como o online, que com o Clube desligado não grava nada do Clube): o pedido do convênio segura o presente.
+    expect((await sql`SELECT 1 FROM clube_boas_vindas_adiada WHERE loja_pedido_id = ${x}`.execute(db)).rows).toEqual([]);
+    await salvarConvenio(db, dono, { id: convenioId, regras: { ...regras, ativo: false }, motivo: "Fim do teste do Clube desligado" });
+    await onlinePago(conta);
+    expect(await boasVindas(conta)).toEqual([]);
+  });
 });
 
 describe("os avisos da reposição que a baixa do pagar na entrega cruza, gravados pela loja (revisão do PR 715, 2ª rodada, L1, L3 e L4)", () => {

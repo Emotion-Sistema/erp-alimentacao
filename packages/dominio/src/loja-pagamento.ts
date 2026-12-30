@@ -581,6 +581,11 @@ export async function pagarPedidoOnline(
       esperaMaximaMs,
     });
     if ("faltam" in reserva) throw new ErroDeRegra("conflito", SEM_ESTOQUE_PARA_O_CARRINHO);
+    // ORDEM DAS TRAVAS (a única de todos os caminhos; revisão do PR 752, B1): a cobrança, o pedido, o estoque (a reserva,
+    // acima), a fatura do convênio e, por último, a conta do Clube. O pedido online gravado abaixo trava a conta quando tem
+    // troca de pontos (o gatilho que tira os pontos), e a quitação do resto zero também (as boas-vindas): a fatura da empresa
+    // é travada ANTES, aqui (a mesma trava do caixa e do fechamento do mês; o mês de agora nunca está fechado).
+    if (rev.faturaEmpresaCentavos > 0) await travarMesDoConvenio(trx, convenio!.convenioId);
     // 7. O pedido online, o contato e a cobrança em "criando". Os pontos do Clube são os da revisão também no pagar na entrega
     // (entram no Pago do caixa; migração 0190, H71 da decisão 0073).
     const lojaPedidoId = (
@@ -619,9 +624,8 @@ export async function pagarPedidoOnline(
           ${ator.usuarioId}, ${`loja-convenio-${lojaPedidoId}`}, ${ator.usuarioId}, ${convenio.versaoId}, ${convenio.pessoaId}, ${convenio.noConvenioCentavos}, ${convenio.dia}::date)`.execute(trx);
     }
     if (rev.faturaEmpresaCentavos > 0) {
-      // A trava da fatura do convênio (a mesma do caixa e do fechamento do mês): o lançamento e o fechamento nunca se
-      // cruzam. O mês de agora nunca está fechado (só fecha depois do último dia); se estiver, recusa como no caixa.
-      await travarMesDoConvenio(trx, convenio!.convenioId);
+      // A trava da fatura do convênio já foi tomada antes do pedido online (a ordem das travas, acima): o lançamento e o
+      // fechamento do mês nunca se cruzam.
       await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
         VALUES (${pedidoId}, NULL, 'fatura_empresa', ${rev.faturaEmpresaCentavos}, ${`loja-fatura-${lojaPedidoId}`}, NULL, ${lojaPedidoId},
           ${convenio!.convenioId}, ${convenio!.pessoaId})`.execute(trx);
@@ -1010,6 +1014,8 @@ async function desistirDaConferencia(db: Banco, pagamentoId: number): Promise<"c
     ).rows[0];
     if (!marca) return "contou";
     const ator = await atorDoMotor(trx, lp.ponto, lp.unidade_id);
+    // A fatura antes da conta (a troca desfeita pelo gatilho da cobrança trava a conta; revisão do PR 752, B1).
+    await travarFaturaDoPedidoOnline(trx, lp.pedido_id);
     if (lp.forma === "cartao") {
       await sql`UPDATE loja_pagamento SET estado = 'incerto', motivo = 'sem_confirmacao', encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(trx);
       await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId, lp.ponto);
@@ -1066,7 +1072,11 @@ export async function encerrarSemPagamento(
     ).rows[0];
     if (!lp) return false;
     const ator = await atorDoMotor(trx, lp.ponto, lp.unidade_id);
+    // O motivo decidido com a cobrança já travada (o pago visto do cancelar do totem; revisão do PR 753, L2): só uma leitura, sem
+    // trava nova, então a ordem das travas do PR 752 (a cobrança, o pedido, o estoque, a fatura e a conta) não muda.
     const motivoFinal = decidirMotivo ? await decidirMotivo(trx) : motivo;
+    // A fatura antes da conta (a troca desfeita pelo gatilho da cobrança trava a conta; revisão do PR 752, B1).
+    if (lp.ponto === "online") await travarFaturaDoPedidoOnline(trx, lp.pedido_id);
     await sql`UPDATE loja_pagamento SET estado = ${estado}, motivo = ${motivoFinal}, encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(trx);
     await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId, lp.ponto);
     return true;
@@ -1092,6 +1102,22 @@ async function soltarEEncerrarPedido(trx: Banco, pedidoId: number, por: number, 
 
 /** O motivo gravado no estorno da fatura quando o pedido online não foi feito (venceu, falhou ou ficou para devolver). */
 export const FATURA_DESFEITA = "Pedido online não foi feito: a parte da empresa sai da fatura.";
+
+/**
+ * Trava a fatura do convênio do pedido online (a mesma trava consultiva de `travarMesDoConvenio`, sem conferir o mês: quem
+ * desfaz a fatura depois confere), se o pedido tem a parte da empresa na fatura. Para os caminhos que mexem na conta do Clube
+ * e depois na fatura travarem a fatura ANTES (a ordem única de todos os caminhos: a cobrança, o pedido, o estoque, a fatura do
+ * convênio e, por último, a conta do Clube; revisão do PR 752, B1).
+ */
+export async function travarFaturaDoPedidoOnline(trx: Banco, pedidoId: number): Promise<void> {
+  const conv = (
+    await sql<{ convenio_id: number }>`
+      SELECT p.convenio_id FROM pedido_pagamento p JOIN loja_pedido o ON o.id = p.loja_pedido_id
+      WHERE o.pedido_id = ${pedidoId} AND p.convenio_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)
+      ORDER BY p.convenio_id LIMIT 1`.execute(trx)
+  ).rows[0];
+  if (conv) await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_fatura:${conv.convenio_id}`}))`.execute(trx);
+}
 
 /**
  * A parte da empresa do pedido online sai da fatura do mês: um estorno sem caixa do Pago "fatura da empresa" (o banco só
@@ -1357,6 +1383,8 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   // Pagou e não dá para fazer: o dinheiro precisa voltar. O banco cria a devolução, e o worker devolve pela porta do
   // provedor (parte 2, decisão 0058). Um segundo pagamento da mesma cobrança não mexe no primeiro.
   if (desfecho !== "conta_ja_paga") {
+    // A fatura antes da conta (a troca desfeita pelo gatilho da cobrança trava a conta; revisão do PR 752, B1).
+    if (lp.ponto === "online") await travarFaturaDoPedidoOnline(trx, lp.pedido_id);
     await sql`UPDATE loja_pagamento SET estado = 'estorno_pendente',
       motivo = ${aposConferencia ? "cobrado_apos_conferencia" : noPrazo ? "confirmado_apos_encerrar" : cancelada ? "cobranca_encerrada" : MOTIVO_DO_DESFECHO[desfecho]}, id_pagamento = ${pg.idPagamento},
       valor_pago_centavos = ${pg.valorCentavos}, pago_em = ${pg.pagoEm}, encerrado_em = coalesce(encerrado_em, clock_timestamp()) WHERE id = ${lp.id}`.execute(trx);

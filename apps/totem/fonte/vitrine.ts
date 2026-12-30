@@ -55,9 +55,3 @@ export const produtoDaLinha = (linha: unknown): number | null => {
   return ehId(id) ? id : null;
 };
 
-/** "a partir de": algum tamanho ou opção do combo soma ao preço (as escolhas como o servidor manda). */
-export function aPartirDeNoServidor(
-  escolhas: { tamanhos: { acrescimoCentavos: number }[]; combo: { opcoes: { acrescimoCentavos: number }[] }[] | null } | null,
-): boolean {
-  return !!escolhas && (escolhas.tamanhos.some((t) => t.acrescimoCentavos > 0) || !!escolhas.combo?.some((p) => p.opcoes.some((x) => x.acrescimoCentavos > 0)));
-}

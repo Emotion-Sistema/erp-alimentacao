@@ -1,4 +1,5 @@
 import { expect, type Page, type Route } from "@playwright/test";
+import { precoDoCartao } from "@erp/dominio/cardapio";
 import { QUANDO } from "./ajudas";
 
 /**
@@ -136,8 +137,11 @@ export class ServidorImitado {
     const erro = (status: number, mensagem: string) => r.fulfill({ status, json: { erro: status === 429 ? "bloqueado" : "conflito", mensagem } });
     if (this.revogado) return r.fulfill({ status: 401, json: { erro: "nao_autenticado", mensagem: "Este aparelho não está pareado como totem." } });
     if (this.foraDoAr) return erro(500, "Algo deu errado. Chame o atendente, por favor.");
-    if (rota === "cardapio")
-      return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true, cartao: this.cartao }, itens: [this.item, ...this.extras], nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
+    if (rota === "cardapio") {
+      // O preço do cartão pela mesma conta do servidor (`precoDoCartao`, decisão 0080).
+      const itens = [this.item, ...this.extras].map((i) => ({ ...i, cartao: precoDoCartao(i as unknown as Parameters<typeof precoDoCartao>[0]) }));
+      return ok({ loja: { aberta: this.aberta, texto: "", pagamento: true, cartao: this.cartao }, itens, nomesDosAlergenicos: { leite: "Leite", gluten: "Glúten", soja: "Soja" } });
+    }
     if (rota.startsWith("combina/")) return this.combina === null ? erro(500, "Algo deu errado. Chame o atendente, por favor.") : ok({ ids: this.combina });
     if (rota === "revisar") {
       const e = this.errosDaRevisao.shift();
