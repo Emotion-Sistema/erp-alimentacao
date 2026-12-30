@@ -64,7 +64,10 @@ export async function subirAvisosNaoVistos(db: Banco, opcoes: { agora?: Date } =
       SELECT a.id::text AS id, a.unidade_id, a.para_cargos, a.tipo, a.texto, a.dados,
         st.situacao, st.usando_guardado AS usando
       FROM aviso a
-      LEFT JOIN estoque_reposicao_estado st ON st.item_id = (a.dados->>'itemId')::int AND st.area = a.dados->>'area'
+      -- O número do item com proteção (revisão do PR 715, B2): um aviso com o itemId fora do formato não derruba a rotina para
+      -- sempre (o aviso não se apaga); fica sem estado e não sobe.
+      LEFT JOIN estoque_reposicao_estado st ON st.item_id = (CASE WHEN a.dados->>'itemId' ~ '^[1-9][0-9]{0,8}$' THEN (a.dados->>'itemId')::int END)
+        AND st.area = a.dados->>'area'
       WHERE a.prioridade = 'urgente' AND a.natureza = 'operacional'
         AND a.tipo = ANY(${QUE_SOBEM}::text[])
         AND a.expira_em > coalesce(${agora}::timestamptz, now())
