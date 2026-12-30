@@ -103,6 +103,12 @@ beforeAll(async () => {
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true });
   pix = new ProvedorPixSimulado(loja);
   const coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
+  // Começa sem Elevador na unidade (outro arquivo pode ter deixado um; com ele, o Pronto da cozinha não abre a retirada e o
+  // teste do Entregue não acha a retirada: CI do PR 740, depois de producao-telas.teste.ts).
+  const elevadores = await sql<{ id: number }>`
+    SELECT e.id FROM estacao e JOIN LATERAL (SELECT tela FROM estacao_tela x WHERE x.estacao_id = e.id ORDER BY x.id DESC LIMIT 1) t ON true
+    WHERE e.unidade_id = ${unidadeId} AND e.revogada_em IS NULL AND t.tela = 'elevador'`.execute(db);
+  for (const e of elevadores.rows) await revogarEstacao(db, gerente, e.id);
   cozinha = await cadastrarEstacao(db, gerente, { nome: nome("Tablet Acompanhe") });
   await entrarNaEstacao(db, cozinha.token, { usuarioId: coz, codigo: CODIGO_DE_TESTE });
 });
