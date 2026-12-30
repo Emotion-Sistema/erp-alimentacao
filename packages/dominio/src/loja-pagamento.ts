@@ -1036,6 +1036,9 @@ function conferirCodigoDeTeste(codigo: unknown, env: AmbienteDoSimulador = proce
   if (certo.length < 12 || typeof codigo !== "string" || codigo.length > 200 || !iguais(codigo, certo)) throw new ErroDeRegra("sem_permissao", "Código de teste da homologação errado.");
 }
 
+/** Os motivos de um encerramento sem pagamento. */
+export type MotivoDoEncerramento = "falhou" | "expirado" | "cartao_recusado" | "sem_confirmacao" | "cobranca_encerrada";
+
 /**
  * Encerra sem pagamento (o provedor não gerou, ou venceu sem pagar): a cobrança, a reserva e o pedido, numa transação.
  * Só se ainda estiver aberta (repetir não faz nada).
@@ -1045,9 +1048,14 @@ export async function encerrarSemPagamento(
   pagamentoId: number,
   estado: "falhou" | "expirado" | "incerto",
   /** `cobranca_encerrada`: o cliente cancelou no totem antes de pagar (decisão 0066, H42). */
-  motivo: "falhou" | "expirado" | "cartao_recusado" | "sem_confirmacao" | "cobranca_encerrada" = estado === "incerto" ? "sem_confirmacao" : estado,
+  motivo: MotivoDoEncerramento = estado === "incerto" ? "sem_confirmacao" : estado,
   /** Só a cobrança deste totem (o cancelamento pelo próprio aparelho). */
   doTotem?: number,
+  /**
+   * O motivo decidido DENTRO da transação, com a cobrança já travada (revisão do PR 753, L2: o cancelar do totem lê o pago visto
+   * aqui, e um fato gravado no meio do caminho também é visto). Sem ele, vale `motivo`.
+   */
+  decidirMotivo?: (trx: Banco) => Promise<MotivoDoEncerramento>,
 ): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
     const lp = (
@@ -1058,7 +1066,8 @@ export async function encerrarSemPagamento(
     ).rows[0];
     if (!lp) return false;
     const ator = await atorDoMotor(trx, lp.ponto, lp.unidade_id);
-    await sql`UPDATE loja_pagamento SET estado = ${estado}, motivo = ${motivo}, encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(trx);
+    const motivoFinal = decidirMotivo ? await decidirMotivo(trx) : motivo;
+    await sql`UPDATE loja_pagamento SET estado = ${estado}, motivo = ${motivoFinal}, encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(trx);
     await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId, lp.ponto);
     return true;
   });
@@ -1739,9 +1748,12 @@ async function conferirPixDeOutroProvedor(
   for (const x of lista)
     await cada(x.id, async () => {
       await marcarTentativa(db, x.id);
-      // O pago visto passado o prazo encerra SEM confirmação (nunca "vencido", "nada foi cobrado"), como o do provedor ligado.
+      // Os três casos do pago visto, lidos agora (revisão do PR 753, L1): sem ele, encerra como vencido; passado o prazo, SEM
+      // confirmação (nunca "vencido", "nada foi cobrado"), como o do provedor ligado; ainda no prazo (o fato chegou depois da busca),
+      // não mexe: fica aguardando, como na H270.
       const visto = await lerPrazoDoPagoVisto(db, x.id, prazoDoPagoVisto);
-      if (await (visto ? encerrarSemPagamento(db, x.id, "falhou", "sem_confirmacao") : encerrarSemPagamento(db, x.id, "expirado"))) r.deOutroProvedor++;
+      if (visto === false) return;
+      if (await (visto === true ? encerrarSemPagamento(db, x.id, "falhou", "sem_confirmacao") : encerrarSemPagamento(db, x.id, "expirado"))) r.deOutroProvedor++;
       await avisarPixNaoConferido(db, x.id);
     });
 }

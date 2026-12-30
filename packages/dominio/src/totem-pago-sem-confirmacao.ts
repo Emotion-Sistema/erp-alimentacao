@@ -199,8 +199,9 @@ async function avisarAGerencia(db: Banco, id: number, minutos: number): Promise<
     ).rows.length;
     if (ja) return false;
     const x = (
-      await sql<{ estado: string; valor: number; unidade_id: number; fuso: string; totem: string; totem_id: number; pedido_id: number }>`
-        SELECT lp.estado, lp.valor_centavos AS valor, p.unidade_id, u.fuso_horario AS fuso, t.nome AS totem, t.id AS totem_id, o.pedido_id
+      await sql<{ estado: string; valor: number; unidade_id: number; fuso: string; totem: string; totem_id: number; pedido_id: number; cancelado: boolean }>`
+        SELECT lp.estado, lp.valor_centavos AS valor, p.unidade_id, u.fuso_horario AS fuso, t.nome AS totem, t.id AS totem_id, o.pedido_id,
+          EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.situacao = 'cancelado') AS cancelado
         FROM loja_pagamento lp
         JOIN loja_pedido o ON o.id = lp.loja_pedido_id
         JOIN pedido p ON p.id = o.pedido_id
@@ -215,7 +216,10 @@ async function avisarAGerencia(db: Banco, id: number, minutos: number): Promise<
       paraCargos: PARA_A_GERENCIA,
       tipo: TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA,
       prioridade: "urgente",
-      texto: `Pix do totem sem confirmação: no ${x.totem}, ${quando} (pedido do totem ${x.pedido_id}), e o sistema ainda não confirmou depois de ${minutos} minutos. O salão já foi avisado para não cobrar de novo, e o pedido não foi para a cozinha. O pedido foi cancelado. Confira no banco: se foi pago, veja em Devoluções online se já voltou; se não, devolva pelo banco.`,
+      texto: `Pix do totem sem confirmação: no ${x.totem}, ${quando} (pedido do totem ${x.pedido_id}), e o sistema ainda não confirmou depois de ${minutos} minutos. O salão já foi avisado para não cobrar de novo, e o pedido não foi para a cozinha. ${
+        // A frase pelo estado do pedido (revisão do PR 753, L3): "cancelado" só quando ele já foi cancelado.
+        x.cancelado ? "O pedido foi cancelado." : "O pedido não vai mais para a cozinha; se o banco confirmar, o valor volta ao cliente."
+      } Confira no banco: se foi pago, veja em Devoluções online se já voltou; se não, devolva pelo banco.`,
       dados: { lojaPagamentoId: id, totemId: x.totem_id, pedidoId: x.pedido_id, valorCentavos: x.valor },
     });
     return true;

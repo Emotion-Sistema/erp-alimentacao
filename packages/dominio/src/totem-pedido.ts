@@ -852,9 +852,11 @@ export async function cancelarNoTotem(
   }
   // O banco já disse que este Pix foi pago (o fato da H270), sem confirmar (revisão do PR 744, L1): o cancelar encerra "sem
   // confirmação" (o totem mostra "Não conseguimos confirmar o pagamento"; se confirmar depois, vai para a devolução), nunca
-  // "cancelado" ("nada foi cobrado"). O papel do totem pergunta pela função estreita (só sim ou não; migração 0207).
-  const pagoVisto = (await sql<{ v: boolean }>`SELECT totem_cobranca_pago_visto(${totem.tokenResumo}, ${id}) AS v`.execute(db)).rows[0]!.v;
-  await encerrarSemPagamento(db, id, "falhou", pagoVisto ? "sem_confirmacao" : "cobranca_encerrada", totem.id);
+  // "cancelado" ("nada foi cobrado"). O papel do totem pergunta pela função estreita (só sim ou não; migração 0207), DENTRO da
+  // transação que encerra, com a cobrança travada (revisão do PR 753, L2): o fato gravado no meio do caminho também é visto.
+  await encerrarSemPagamento(db, id, "falhou", "cobranca_encerrada", totem.id, async (trx) =>
+    (await sql<{ v: boolean }>`SELECT totem_cobranca_pago_visto(${totem.tokenResumo}, ${id}) AS v`.execute(trx)).rows[0]!.v ? "sem_confirmacao" : "cobranca_encerrada",
+  );
   const depois = await situacaoDaCobrancaNoTotem(db, totem, id);
   if (depois.estado === "pago") throw new ErroDeRegra("conflito", PIX_JA_PAGO);
   return depois;
