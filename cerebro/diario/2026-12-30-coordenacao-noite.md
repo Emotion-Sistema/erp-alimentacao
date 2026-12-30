@@ -148,3 +148,50 @@ reversível e precisa do "ok" ou da mudança dele.
 - Alguns testes só passavam numa certa ordem (calculadoras, loja-avisos, pedidos-comanda): cada teste deve criar o que usa.
 - O teste da mesa (`loja-outbox-aviso`) voltou a falhar depois do 735: a regra nova "em aberto" do chamado bate com a mesa sem
   chamado de 10 min do teste. Regra nova pode derrubar teste antigo de outra área: olhar o CI dos abertos depois de cada junção.
+
+## Manhã de 30/12 (depois do PR 757)
+
+### Juntados (conferido no GitHub pelo `merged_at`, horário UTC)
+- 757 cérebro do fim da madrugada (09:50), 756 teste da mesa "em aberto" (09:49), 755 testes que dependiam da ordem (09:47),
+  754 caixa com outra aba (10:10), 751 preço do cartão com a escolha obrigatória (10:14), 752 ordem única das travas no
+  cancelamento e convênio com o Clube ligado (0206; 10:43), 749 E33 PR 4, venda perdida (0204; 11:56).
+
+### Aprovados, à espera de ajuste ou do CI
+- 753 restos do Pix pago visto (0207): leves feitos, auto-merge ligado, ainda não entrou.
+- 748 E30 PR 5, tela das contas a pagar: aprovado na rodada 2; antes de juntar, L1 (409 com código `ja_gravado`), L2 (recusa clara
+  apaga a pendência, 1 envio, e botão Descartar), L3 e L4. L5 fica para depois. O E30 PR 5b (aviso de vencimento, 0205) espera o 748.
+- 760 S4 (0208): aprovado; antes de juntar, L3 (saldo por linha) e textos da 0059.
+- 762 presentes do Clube uma conta por transação (0210): aprovado; L1 a L4 na própria 0210 antes de juntar.
+
+### Em correção ou revisão
+- 758 disponibilidade com mínimo do grupo (RC-09) e 759 preço do site (`vitrine_preco`, 0209): reprovados na 1ª rodada (decisão 14),
+  corrigidos e de volta ao revisor (rodada 2).
+- 761 E33 PR 6, estoque (giro, dias de estoque, sobra de produção x produzido): em revisão.
+
+### S4 e S5 (segurança da loja)
+- **Achado grave da S4:** uma assinatura certa da loja mandava o pedido para a cozinha **sem baixa de estoque** (contra o RC-01).
+  Fechado no PR 760, que ainda não entrou na `main`. Limites L1 a L4 continuam abertos (o L3: a loja encerrava a cobrança de outro
+  cliente; vai no próprio 760).
+- **S5 em construção:** a reserva e a baixa da loja batendo com a ficha técnica (`fix/seg-s5-baixa-e-reserva-pela-ficha`, migração 0211).
+
+### Decisões da noite 12 a 14 (o responsável precisa dar "ok" ou mudar)
+12. **Caixa, 409 com código:** o servidor responde 409 `ja_lancado` quando a sangria ou o suprimento já foi lançado; a aba antiga
+    fica bloqueada se o operador mudou.
+13. **Venda perdida (E33 PR 4):** o tempo sem venda de um produto é a união dos intervalos (loja e delivery não contam em dobro); a
+    estimativa soma os canais; período aberto termina na última ronda do worker se ela tiver mais de 15 min; o financeiro vê só o
+    tempo e o valor em R$.
+14. **Mínimo do grupo obrigatório:** conta "vezes por item" no balcão e no pendrive; conta 1 vez na loja, delivery, mesa e totem;
+    nas porções vale a N-ésima melhor opção. O site recusa opção de combo inválida como o cardápio; o site sem estoque é aceito (frase corrigida).
+
+### Bloqueio: correção do caixa (409)
+- A correção "409 com código e aba antiga bloqueada" está pronta em `/home/user/wt-cx409`, sem commit. O modo automático barrou o
+  commit de novo. Não foi contornado: espera a autorização do responsável para registrar.
+
+### Pendências novas
+- E33 pergunta 5 ao responsável: a casa lança a sobra de produção como perda "Sobra descartada"?
+- Vigiar tempo esgotado sob carga: `migracao-0092` (o 749 subiu o limite para 120 s) e `operacao.teste` (alerta ao sócio em 6 h).
+- Limite para decidir depois (do 753): worker parado horas e Pix nunca consultado; a 1ª resposta "paga" manda o pedido para a cozinha.
+
+### Lições
+- "Juntado?" no registro precisa ser conferido no GitHub: o 752 tinha entrado (10:43).
+- Aviso de contexto em 70% e 80% durante a manhã: o cérebro foi atualizado em seguida.
