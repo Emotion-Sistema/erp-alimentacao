@@ -405,11 +405,13 @@ describe("busca (critério 3) e quem vê o quê", () => {
   });
 
   it("mesa: pelo número da mesa", async () => {
-    // Uma mesa livre (outros testes podem ter deixado mesa aberta).
+    // Uma mesa livre (outros testes podem ter deixado mesa aberta). A mesa já aberta não dá erro: o abrir devolve o pedido que
+    // está lá (jaAberto), com os celulares de outro arquivo; esse fica de fora (falha da ordem dos arquivos, 30/12/2026).
     let achado: { pedidoId: number; numero: number } | null = null;
     for (let numero = 2; numero <= 20 && !achado; numero++) {
       try {
-        achado = { pedidoId: (await abrirPedido(db, atendente, { tipo: "mesa", mesa: `m${numero}` })).pedidoId, numero };
+        const r = await abrirPedido(db, atendente, { tipo: "mesa", mesa: `m${numero}` });
+        if (!r.jaAberto) achado = { pedidoId: r.pedidoId, numero };
       } catch (e) {
         if (!(e instanceof ErroDeRegra)) throw e;
       }
