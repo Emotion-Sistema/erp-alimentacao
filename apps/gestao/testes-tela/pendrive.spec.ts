@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 import { lerDados } from "./rodar-dados";
 
 /**
@@ -38,8 +38,15 @@ function caixasDoMp4(b: Buffer) {
   return { topo: topo.map((c) => c.tipo), trilhas: trilhas.length, duracaoMs: b.readUInt32BE(mvhd.corpo + 16), temSom: b.includes(Buffer.from("soun")) };
 }
 
+// "À venda agora" depende do horário da loja: este arquivo abre a loja o dia todo enquanto roda e devolve o horário no fim. Sem
+// isso, rodado cedo (antes da abertura) e sem um arquivo antes que deixasse a loja aberta, a lista vinha vazia (CI do PR 748: o
+// arquivo passou a abrir o seu pedaço da rodada, às 7h).
 test.beforeAll(() => {
+  abrirLojaParaOTeste();
   feitos = lerDados<Feito[]>("pendrive-dados.ts", ["tres", s]);
+});
+test.afterAll(() => {
+  voltarHorarioDaLoja();
 });
 
 test("sócio: escolhe três produtos e a ordem, faz o vídeo no navegador e baixa um MP4 H.264 sem som", async ({ page }) => {

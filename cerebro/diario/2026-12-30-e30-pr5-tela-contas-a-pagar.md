@@ -26,3 +26,7 @@
   na busca; L6 Lançar secundário com gaveta aberta; L7 paginação; L8 botões do pagamento no rodapé; L9 comentários das chaves.
 - O teste de tela das contas cancela (com motivo) as contas em aberto de outros arquivos antes dos dados: os números do topo
   somam tudo que está em aberto.
+- CI do head 72931116, Testes de tela (4): com os testes novos, o `pendrive.spec` passou a abrir o seu pedaço da rodada, junto
+  do `site.spec`. Reproduzido rodando os dois sozinhos: o pendrive dependia de um arquivo antes deixar a loja aberta (às 7h a
+  lista "à venda agora" vinha vazia) e o produto dele com "bacon" no nome dava dois resultados na busca do site. Agora o
+  pendrive abre a loja enquanto roda (e devolve o horário) e o produto não tem mais "bacon". Os dois juntos: 38 passaram.
