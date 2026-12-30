@@ -49,5 +49,9 @@ Não cria estoque.
 - **Conferência do PR 769:** o alerta do totem só grava em READ COMMITTED (em REPEATABLE READ, 5 ao mesmo tempo gravavam 5),
   com teste e sabotagem. A 0213 explica que a saída antecipada do consumo depende do `FOR SHARE` em `pedido_so_no_envio`.
 
+- O CI do head 26e43d96 caiu em `producao-telas` "histórico grande": o tempo passou dos 20 s (aqui o teste leva 0,9 s; a main
+  passa). O teste não toca nada da S6: a montagem de 125 mil linhas com a máquina do CI carregada já tinha passado do limite no
+  PR 623. A regra medida é quantas linhas a consulta lê, não o tempo; esse teste ganhou um limite de 60 s, com o motivo escrito.
+
 ## Pendências
 - A regra da baixa no código e no banco continua em dois lugares (S5-H2); o teste sorteado vigia.

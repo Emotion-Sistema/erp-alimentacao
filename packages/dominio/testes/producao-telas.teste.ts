@@ -432,7 +432,9 @@ describe("concorrência, unidade e volume", () => {
     expect((await eventos(p.burgerItem)).map((e) => e.situacao)).toEqual(["pronto"]);
   });
 
-  it("histórico grande (100 mil toques em 25 mil itens antigos): a fila lê só o último toque de cada item, não o histórico", async () => {
+  // O limite de tempo maior é só da montagem (125 mil linhas): a regra medida é quantas linhas a consulta lê, não o tempo. Com a
+  // máquina do CI carregada, a montagem passou dos 20 s padrão duas vezes (PR 623 e PR 769, 30/12/2026: 20 s no CI, 0,9 s aqui).
+  it("histórico grande (100 mil toques em 25 mil itens antigos): a fila lê só o último toque de cada item, não o histórico", { timeout: 60_000 }, async () => {
     const p = await enviarPedido();
     const t = await tablet("tudo");
     // Meses de uso: 25 mil itens antigos (fora da janela de 12 h), 4 toques cada, gravados direto, sem os gatilhos (o teste
