@@ -1,0 +1,13 @@
+/* Despesas fixas (E30 PR 7b): só o que é desta tela, com as variáveis do tema (decisão 0028). */
+.df-rateio {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+}
+.df-rateio > legend {
+  padding: 0 4px;
+  font-weight: 600;
+}

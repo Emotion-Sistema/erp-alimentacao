@@ -163,6 +163,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 73 | `/calculadoras` | Calculadoras (as 16 do RC-16 por assunto, cada uma com a conta feita, de onde vieram os números e a marca "Simulação"; só as que o cargo vê; a pronta abre na gaveta: o conversor de unidades e embalagens; E32 PR 1, decisão 0083) | 11 | Painel + gaveta (a calculadora) |
 | 74 | `/relatorios/paineis` | Painéis (os indicadores do RC-16 com o filtro de período e de canal; todo número abre a lista que o forma, numa gaveta; o que cada cargo vê segue a H1; E33, decisão 0081) | 10 | Painel |
 | 75 | `/financeiro/contas-a-pagar` | Contas a pagar (a agenda: a pagar, atrasadas, vence hoje, próximos 7 dias, a aprovar, pagas e canceladas; lançar e mudar a conta, aprovar, registrar e estornar o pagamento, anexos e histórico, na gaveta; E30 PR 5, decisão 0079) | 11 | Lista padrão + gaveta |
+| 76 | `/financeiro/despesas-fixas` | Despesas fixas (o modelo de cada despesa de todo mês, com o rateio entre cozinha, cafeteria e delivery e o "repetir todo mês"; lançar e mudar, aprovar, lançar a conta de um mês, as contas e o histórico, na gaveta; E30 PR 7b, decisão 0079) | 11 | Lista padrão + gaveta |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem
