@@ -64,7 +64,7 @@ import {
 import { cpfFicticio } from "../src/matricula-comum";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { erroDe } from "./ajudas";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, mesaLivreDeTeste, prepararDados, TODA_A_FILA, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, comNotaFiscal, conferenciaDoWorker, bancoDeTeste, mesaLivreDeTeste, notaEnviadaDoPedido, prepararDados, TODA_A_FILA, telefoneDeTeste } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
 /** Desliga os convênios que o teste criou (apoio-convenios). */
@@ -302,6 +302,28 @@ describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)"
         /permission denied|permissão negada/,
       );
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, conta: "quitada:4000" });
+  });
+
+  it("resto zero com a nota ligada: o Pago da fatura pede a nota (o evento fiscal nasce pelo dono, migração 0198) e a nota sai", async () => {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    const semUso = { ...pix, nome: pix.nome, simulacao: true, criarCobranca: () => Promise.reject(new Error("não devia cobrar")) } as unknown as ProvedorPix;
+    // A emissão ligada do Pago até a nota sair (o worker só cria a nota com a emissão ligada).
+    await comNotaFiscal(db, socio.usuarioId, async () => {
+      const r = await pagar(c, pedir, semUso);
+      expect(r.pedido.situacao).toBe("na_fatura");
+      const x = await doCarrinho(pedir.chave);
+      expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:2000", conta: "quitada:2000" });
+      // Os eventos do envio (gravados pela loja, no papel dela) e o pedido de nota do Pago (pelo gatilho, como o dono).
+      const eventos = (
+        await sql<{ tipo: string }>`
+          SELECT e.tipo FROM outbox_evento e WHERE (e.dados->>'pedidoId') = ${String(x.pedido)} ORDER BY e.tipo`.execute(db)
+      ).rows.map((e) => e.tipo);
+      expect(eventos).toEqual(["fiscal.emissao_pedida", "loja_online.na_fatura", "pedido.rodada_enviada", "producao.ticket_criado"]);
+      expect((await notaEnviadaDoPedido(db, conferente, x.pedido, socio.usuarioId)).nota).toMatchObject({ totalCentavos: 2000 });
+    });
   });
 
   it("a baixa feita pela loja (papel restrito) usa o guardado e cruza as linhas do estoque: os avisos nascem (RC-09)", async () => {

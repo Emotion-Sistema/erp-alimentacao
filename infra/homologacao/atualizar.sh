@@ -124,6 +124,12 @@ if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_CHAVE_ACOMPANHE=" "$SEGREDOS"; then
   echo "ERP_CHAVE_ACOMPANHE=$(openssl rand -base64 32)" >> "$SEGREDOS"
   log "chave ERP_CHAVE_ACOMPANHE criada"
 fi
+# Chave própria do resumo do IP do "Pagar" da loja online (decisão 0053, B4): só na loja. Gerada uma vez; trocar só faz os
+# pedidos de antes, ainda esperando o pagamento, deixarem de contar no teto de pedidos por IP (o de telefone continua).
+if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_CHAVE_IP_LOJA=" "$SEGREDOS"; then
+  echo "ERP_CHAVE_IP_LOJA=$(openssl rand -base64 32)" >> "$SEGREDOS"
+  log "chave ERP_CHAVE_IP_LOJA criada"
+fi
 
 # Backup contínuo ligado (E22, decisão 0049): o banco vem com a peça infra/backup/compose.yml. Sem o arquivo, nada muda.
 BACKUP_ENV="$RAIZ/segredos/backup.env"

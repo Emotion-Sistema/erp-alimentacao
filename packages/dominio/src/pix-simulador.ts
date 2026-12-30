@@ -14,6 +14,7 @@ import { sql, type Banco } from "@erp/banco";
 import { reais } from "./caixa-comum";
 import {
   ambientePermiteSimulador,
+  PROVEDORES_PIX_CONHECIDOS,
   provedorPedido,
   type Ambiente,
   type AvisoConferido,
@@ -224,6 +225,9 @@ export function provedorPixDoAmbiente(db: Banco, env: Ambiente = process.env as 
   if (!nome) return { provedor: null, motivo: "nao_configurado" };
   // Ambiente de treino (E24, decisão 0050): só o simulador, nunca um banco de verdade, mesmo que a configuração peça.
   if (env.ERP_AMBIENTE === "treino" && nome !== "simulador") return { provedor: null, motivo: "treino_so_simulador" };
+  // Só um provedor da lista que o sistema conhece liga (revisão do PR 719, N1): o adaptador novo entra em PROVEDORES_PIX_CONHECIDOS
+  // (a conferência do worker usa a lista para reconhecer o Pix de um provedor trocado). Fora dela, nunca liga.
+  if (!PROVEDORES_PIX_CONHECIDOS.includes(nome)) return { provedor: null, motivo: "provedor_desconhecido" };
   if (nome === "simulador") {
     if (!ambientePermiteSimulador(env)) return { provedor: null, motivo: "simulador_em_producao" };
     return { provedor: new ProvedorPixSimulado(db, { env }), motivo: "ok" };
