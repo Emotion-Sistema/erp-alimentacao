@@ -29,7 +29,7 @@ import {
 import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, bancoDoPapel, prepararDados } from "./apoio";
 import { aparenciaDoAviso, destinoDoAviso } from "../src/central-de-alertas-comum";
-import { RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
+import { criarAlerta, RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
 
 let db: Banco;
 /** A gestão (`erp_app`) dá a entrada; o worker (`erp_worker`) lança a conta: com as permissões da implantação. */
@@ -293,7 +293,25 @@ describe("a compra recebida vira conta a pagar (H11)", () => {
     const tres = (await sql<{ texto: string }>`SELECT a.texto FROM fin_compra_falha_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows;
     expect(tres).toHaveLength(1);
     expect(tres[0]!.texto).toContain("Lance à mão em Contas a pagar.");
-    expect(await avisosDeDemora(e.movimentoId)).toHaveLength(1);
+    // O aviso de demora ("não lance à mão") se resolve sozinho quando vem o das 3 falhas (2ª rodada, L1).
+    const demora = await avisosDeDemora(e.movimentoId);
+    expect(demora).toHaveLength(1);
+    expect(demora[0]!.resolvido).toBeInstanceOf(Date);
+  });
+
+  it("com o aviso das 3 falhas, a conta nunca nasce depois, nem com dois workers que tinham a compra na lista (2ª rodada, L2)", { timeout: 60_000 }, async () => {
+    const e = await compra(1_900);
+    // O aviso das 3 falhas já dado (como se outro worker tivesse acabado de dar a 3ª falha): a compra ainda está na lista
+    // desta volta (nenhuma tentativa contada aqui), mas a trava confere de novo.
+    const unidade = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
+    const aviso = await criarAlerta(db, { unidadeId: unidade, paraCargos: ["financeiro"], tipo: "fin.conta_pagar.compra_falhou", texto: "Teste: a compra não virou conta." });
+    await sql`INSERT INTO fin_compra_falha_aviso (movimento_id, aviso_id) VALUES (${e.movimentoId}::bigint, ${aviso}::bigint)`.execute(db);
+    await Promise.all([lancarComprasRecebidas(worker), lancarComprasRecebidas(worker)]);
+    expect(await contasDaEntrada(e.movimentoId)).toBe(0);
+    // Nem o aviso de demora vem depois do das 3 falhas.
+    await lancarComprasRecebidas(worker, { agora: minutos(30 * 60) });
+    expect(await contasDaEntrada(e.movimentoId)).toBe(0);
+    expect(await avisosDeDemora(e.movimentoId)).toEqual([]);
   });
 
   it("antes de contar a falha, confere se a conta já existe, se a entrada foi desfeita ou se o acerto já entrou (L2)", { timeout: 60_000 }, async () => {

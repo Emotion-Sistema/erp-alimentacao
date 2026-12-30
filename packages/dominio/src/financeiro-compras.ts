@@ -140,7 +140,10 @@ async function criarContaDaCompra(trx: Banco, movimentoId: string): Promise<bool
       LEFT JOIN estoque_entrada_vencimento v ON v.movimento_id = m.id
       WHERE m.id = ${movimentoId}::bigint AND m.tipo = 'entrada'
         AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = m.id)
-        AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)`.execute(trx)
+        AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)
+        -- Já saiu da fila com o aviso das 3 falhas (lance à mão): nunca cria a conta depois dele, nem com outro worker que a
+        -- tinha na lista (revisão do PR 771, 2ª rodada, L2).
+        AND NOT EXISTS (SELECT 1 FROM fin_compra_falha_aviso f WHERE f.movimento_id = m.id)`.execute(trx)
   ).rows[0];
   if (!e) return false;
   const compra = lerCompra(e.compra);

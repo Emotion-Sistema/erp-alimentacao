@@ -522,7 +522,9 @@ async function registrarFalhaDoMes(db: Banco, despesaId: number, m: string, erro
       paraCargos: CARGOS_DO_AVISO_DA_DESPESA_FIXA,
       tipo: TIPO_DO_AVISO_DA_DESPESA_FIXA,
       prioridade: "urgente",
-      texto: `A despesa fixa "${textoDaConta(x.descricao, 120)}" não gerou a conta de ${mm}/${a}. Confira a despesa fixa (a categoria ou o fornecedor podem estar desativados) ou lance a conta à mão.`,
+      // O aviso não pede lançamento à mão (revisão do PR 771, 2ª rodada, B1): o sistema continua tentando, e uma conta avulsa
+      // entraria em dobro com a que ele gerar.
+      texto: `A despesa fixa "${textoDaConta(x.descricao, 120)}" ainda não gerou a conta de ${mm}/${a}. O sistema continua tentando: não lance conta avulsa. Confira a categoria e o fornecedor da despesa fixa ou avise um sócio ou o administrador.`,
       dados: { despesaFixaId: despesaId, mes: m },
     });
     await sql`INSERT INTO fin_despesa_fixa_falha (despesa_id, mes, erro, aviso_id) VALUES (${despesaId}, ${`${m}-01`}::date, ${textoDoErro}, ${avisoId}::bigint)`.execute(trx);
@@ -533,21 +535,34 @@ async function registrarFalhaDoMes(db: Banco, despesaId: number, m: string, erro
 /**
  * Uma volta do "repetir todo mês" (o worker, de hora em hora e ao subir): para cada modelo com o "repetir" ligado, o mês
  * anterior (a volta perdida na virada), o de hoje e o seguinte, desde o "desde", já no dia de gerar (dia 1 ou 10 dias antes do
- * vencimento) e ainda sem conta. Cada mês na sua transação: a falha de um não segura os outros. `hoje` (só para os testes) é o
- * dia da loja.
+ * vencimento) e ainda sem conta. Cada mês na sua transação: a falha de um não segura os outros. `hoje` e `agora` (só para os
+ * testes): o dia da loja e o instante da volta (só `hoje`: o meio-dia daquele dia na loja).
  */
 export async function gerarContasDasDespesasFixas(
   db: Banco,
-  opcoes: { hoje?: string } = {},
+  opcoes: { hoje?: string; agora?: Date } = {},
 ): Promise<{ criadas: number; aprovadas: number; falhas: number; passageiras: number; avisos: number }> {
+  const hoje = opcoes.hoje ?? null;
+  const agora = opcoes.agora ? opcoes.agora.toISOString() : null;
   const feitos = { criadas: 0, aprovadas: 0, falhas: 0, passageiras: 0, avisos: 0 };
   const meses = (
     await sql<{ despesa_id: number; mes: string; atrasado: boolean }>`
       SELECT d.id AS despesa_id, to_char(g.m, 'YYYY-MM') AS mes,
-        h.dia >= least(g.m::date, fin_vencimento_no_mes(g.m::date, v.dia_vencimento) - 10) + 1 AS atrasado
+        -- 24 horas depois do mais tarde entre o dia de gerar, o "repetir" ligado e a aprovação do modelo (2ª rodada, L3).
+        h.agora >= greatest(
+          (least(g.m::date, fin_vencimento_no_mes(g.m::date, v.dia_vencimento) - 10)::timestamp AT TIME ZONE u.fuso_horario),
+          ligado.em, aprovado.em) + interval '24 hours' AS atrasado
       FROM fin_despesa_fixa d JOIN unidade u ON u.id = d.unidade_id
       CROSS JOIN LATERAL (SELECT * FROM fin_despesa_fixa_versao v WHERE v.despesa_id = d.id ORDER BY v.versao DESC LIMIT 1) v
-      CROSS JOIN LATERAL (SELECT coalesce(${opcoes.hoje ?? null}::date, (clock_timestamp() AT TIME ZONE u.fuso_horario)::date) AS dia) h
+      -- Quando o "repetir" foi ligado: a versão mais nova com ele ligado cuja anterior estava desligada (ou a primeira).
+      CROSS JOIN LATERAL (
+        SELECT max(x.em) AS em FROM fin_despesa_fixa_versao x
+        LEFT JOIN fin_despesa_fixa_versao y ON y.despesa_id = x.despesa_id AND y.versao = x.versao - 1
+        WHERE x.despesa_id = d.id AND x.repetir AND NOT coalesce(y.repetir, false)) ligado
+      CROSS JOIN LATERAL (SELECT max(a.em) AS em FROM fin_despesa_fixa_aprovacao a WHERE a.despesa_id = d.id AND a.versao = v.versao) aprovado
+      CROSS JOIN LATERAL (
+        SELECT coalesce(${hoje}::date, (coalesce(${agora}::timestamptz, clock_timestamp()) AT TIME ZONE u.fuso_horario)::date) AS dia,
+          coalesce(${agora}::timestamptz, (${hoje}::date + time '12:00') AT TIME ZONE u.fuso_horario, clock_timestamp()) AS agora) h
       CROSS JOIN LATERAL generate_series(date_trunc('month', h.dia) - interval '1 month', date_trunc('month', h.dia) + interval '1 month', interval '1 month') AS g(m)
       WHERE v.repetir AND g.m::date >= v.desde
         AND h.dia >= least(g.m::date, fin_vencimento_no_mes(g.m::date, v.dia_vencimento) - 10)
