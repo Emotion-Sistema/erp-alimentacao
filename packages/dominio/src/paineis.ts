@@ -920,7 +920,10 @@ const prontoDoItem = (instante: TrechoSql) =>
 function rodadasComPrometido(unidadeId: number, de: TrechoSql, ate: TrechoSql, instante: TrechoSql, filtro: TrechoSql) {
   return sql`
     SELECT ro.id AS rodada_id, p.id AS pedido_id, ${ORIGEM_DO_PEDIDO} AS origem, ro.enviada_em, e.previsto_para,
-      max(it.pronto_em) AS pronta_em, count(*) FILTER (WHERE it.pronto_em IS NULL)::int AS faltam
+      max(it.pronto_em) AS pronta_em, count(*) FILTER (WHERE it.pronto_em IS NULL)::int AS faltam,
+      -- O atraso de cada rodada, em segundos inteiros (para cima), calculado UMA vez aqui: a linha da lista, o total da lista
+      -- e o do painel somam este mesmo número (L5 da revisão do PR 742). Nulo: ainda na produção.
+      CASE WHEN count(*) FILTER (WHERE it.pronto_em IS NULL) = 0 THEN greatest(0, ceil(extract(epoch FROM max(it.pronto_em) - e.previsto_para)))::int END AS atraso_s
     FROM pedido_rodada ro
     JOIN pedido p ON p.id = ro.pedido_id
     JOIN rodada_estimativa e ON e.rodada_id = ro.id AND e.motivo = 'envio' AND e.em <= ${instante}
@@ -950,7 +953,9 @@ function entregasComPrometido(unidadeId: number, de: TrechoSql, ate: TrechoSql, 
       ORDER BY en.pedido_id, ev.em
     ), partes AS (
       SELECT ent.*,
-        (SELECT max(e.previsto_para) FROM rodada_estimativa e JOIN pedido_rodada r ON r.id = e.rodada_id
+        -- O pronto que a cozinha estimou no envio (a hora do envio mais os segundos da estimativa, sem arredondar), da rodada que
+        -- fica pronta por último (B2 da revisão do PR 742).
+        (SELECT max(e.em + make_interval(secs => e.pronto_s)) FROM rodada_estimativa e JOIN pedido_rodada r ON r.id = e.rodada_id
           WHERE r.pedido_id = ent.pedido_id AND e.motivo = 'envio' AND e.em <= ${instante}) AS cozinha_para,
         (SELECT c.prazo_extra_min FROM loja_online_config c WHERE c.unidade_id = ${unidadeId} AND c.em <= o.criado_em ORDER BY c.id DESC LIMIT 1) AS extra_min,
         (SELECT v.minutos_entrega FROM loja_online_bairro_versao v WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1) AS bairro_min,
@@ -961,9 +966,17 @@ function entregasComPrometido(unidadeId: number, de: TrechoSql, ate: TrechoSql, 
           WHERE ro.pedido_id = ent.pedido_id AND ${itemValeEm(instante)}) x) AS pronto_em
       FROM ent JOIN loja_pedido o ON o.pedido_id = ent.pedido_id AND o.receber = 'entrega'
     )
-    SELECT partes.*,
-      to_timestamp(ceil(extract(epoch FROM partes.cozinha_para + make_interval(mins => coalesce(partes.extra_min, 0) + coalesce(partes.bairro_min, 0))) / 300) * 300) AS prometido
-    FROM partes WHERE partes.cozinha_para IS NOT NULL`;
+    SELECT y.*,
+      greatest(0, ceil(extract(epoch FROM y.entregue_em - y.prometido)))::int AS atraso_s,
+      CASE WHEN y.pronto_em IS NULL THEN 0 ELSE greatest(0, ceil(extract(epoch FROM y.pronto_em - y.cozinha_para)))::int END AS cozinha_s,
+      CASE WHEN y.saiu_em IS NULL THEN 0 ELSE greatest(0, ceil(extract(epoch FROM y.entregue_em - y.saiu_em))::int - coalesce(y.bairro_min, 0) * 60) END AS rua_s
+    FROM (
+      -- Arredondado UMA vez, para cima de 5 em 5 minutos no relógio, como a página de acompanhamento mostra ao cliente
+      -- (previsaoParaOCliente: o pronto estimado mais o prazo a mais da casa e o tempo do bairro).
+      SELECT partes.*,
+        to_timestamp(ceil(extract(epoch FROM partes.cozinha_para + make_interval(mins => coalesce(partes.extra_min, 0) + coalesce(partes.bairro_min, 0))) / 300) * 300) AS prometido
+      FROM partes WHERE partes.cozinha_para IS NOT NULL
+    ) y`;
 }
 
 /** Medidas de tempo de preparo válidas: de 20 s até 3 vezes o cadastro (no máximo 3 h), como a estimativa (decisão 0037). */
@@ -1036,7 +1049,7 @@ export async function paineisDeTempos(db: Banco, ator: Ator | null, dados: unkno
           count(*) FILTER (WHERE r.faltam = 0 AND r.pronta_em <= r.previsto_para)::int AS no_prazo,
           count(*) FILTER (WHERE r.faltam = 0 AND r.pronta_em > r.previsto_para)::int AS atrasadas,
           count(*) FILTER (WHERE r.faltam > 0)::int AS pendentes,
-          coalesce(sum(ceil(extract(epoch FROM r.pronta_em - r.previsto_para))) FILTER (WHERE r.faltam = 0 AND r.pronta_em > r.previsto_para), 0)::text AS atraso_s
+          coalesce(sum(r.atraso_s) FILTER (WHERE r.faltam = 0 AND r.pronta_em > r.previsto_para), 0)::text AS atraso_s
         FROM ${series} LEFT JOIN LATERAL (${rodadasComPrometido(quem.unidadeId, sql`s.de`, sql`s.ate`, instante, fx)}) r ON true
         GROUP BY s.serie`.execute(trx);
       cozinha = { ...prazo(rc.rows), pendentes: rc.rows.find((x) => x.serie === "atual")?.pendentes ?? 0 };
@@ -1047,9 +1060,9 @@ export async function paineisDeTempos(db: Banco, ator: Ator | null, dados: unkno
           SELECT s.serie, count(r.pedido_id)::int AS total,
             count(*) FILTER (WHERE r.entregue_em <= r.prometido)::int AS no_prazo,
             count(*) FILTER (WHERE r.entregue_em > r.prometido)::int AS atrasadas, 0 AS pendentes,
-            coalesce(sum(ceil(extract(epoch FROM r.entregue_em - r.prometido))) FILTER (WHERE r.entregue_em > r.prometido), 0)::text AS atraso_s,
-            coalesce(sum(greatest(0, ceil(extract(epoch FROM r.pronto_em - r.cozinha_para)))) FILTER (WHERE r.entregue_em > r.prometido), 0)::text AS cozinha_s,
-            coalesce(sum(greatest(0, ceil(extract(epoch FROM r.entregue_em - r.saiu_em)) - coalesce(r.bairro_min, 0) * 60)) FILTER (WHERE r.entregue_em > r.prometido), 0)::text AS rua_s
+            coalesce(sum(r.atraso_s) FILTER (WHERE r.entregue_em > r.prometido), 0)::text AS atraso_s,
+            coalesce(sum(r.cozinha_s) FILTER (WHERE r.entregue_em > r.prometido), 0)::text AS cozinha_s,
+            coalesce(sum(r.rua_s) FILTER (WHERE r.entregue_em > r.prometido), 0)::text AS rua_s
           FROM ${series} LEFT JOIN LATERAL (${entregasComPrometido(quem.unidadeId, sql`s.de`, sql`s.ate`, instante, fx)}) r ON true
           GROUP BY s.serie`.execute(trx);
         const a = re.rows.find((x) => x.serie === "atual");
@@ -1126,15 +1139,16 @@ async function listaDosTempos(
 
   if (d.alvo === "rodadas") {
     const r = sql`SELECT r.* FROM (${rodadasComPrometido(quem.unidadeId, de, ate, instante, fx)}) r WHERE ${situacaoDaRodada(situacao)}`;
-    const s = (await sql<{ n: number; atraso: string }>`
-      SELECT count(*)::int AS n, coalesce(sum(greatest(0, ceil(extract(epoch FROM r.pronta_em - r.previsto_para)))) FILTER (WHERE r.faltam = 0), 0)::text AS atraso FROM (${r}) r`.execute(db)).rows[0]!;
-    const linhas = await sql<{ pedido_id: number; origem: CanalDoRelatorio; enviada_em: Date; previsto_para: Date; pronta_em: Date | null; faltam: number }>`
-      SELECT r.pedido_id, r.origem, r.enviada_em, r.previsto_para, r.pronta_em, r.faltam FROM (${r}) r ORDER BY r.enviada_em, r.rodada_id
+    const s = (await sql<{ n: number; atraso: string; atrasadas: number }>`
+      SELECT count(*)::int AS n, coalesce(sum(r.atraso_s) FILTER (WHERE r.faltam = 0 AND r.pronta_em > r.previsto_para), 0)::text AS atraso,
+        count(*) FILTER (WHERE r.faltam = 0 AND r.pronta_em > r.previsto_para)::int AS atrasadas FROM (${r}) r`.execute(db)).rows[0]!;
+    const linhas = await sql<{ pedido_id: number; origem: CanalDoRelatorio; enviada_em: Date; previsto_para: Date; pronta_em: Date | null; faltam: number; atraso_s: number | null }>`
+      SELECT r.pedido_id, r.origem, r.enviada_em, r.previsto_para, r.pronta_em, r.faltam, r.atraso_s FROM (${r}) r ORDER BY r.enviada_em, r.rodada_id
       LIMIT ${LINHAS_DA_ORIGEM_POR_PAGINA} OFFSET ${pular}`.execute(db);
     return {
       ...comum,
       titulo: `Rodadas da cozinha${NOME_DA_SITUACAO[situacao]}`,
-      soma: { centavos: null, pedidos: null, quantidade: null, eventos: s.n, segundos: Number(s.atraso) },
+      soma: { centavos: null, pedidos: null, quantidade: null, eventos: s.n, segundos: Number(s.atraso), atrasadas: s.atrasadas },
       paginas: Math.max(1, Math.ceil(s.n / LINHAS_DA_ORIGEM_POR_PAGINA)),
       linhas: linhas.rows.map((x) => ({
         tipo: "rodada" as const,
@@ -1144,7 +1158,7 @@ async function listaDosTempos(
         enviadaEm: x.enviada_em.toISOString(),
         prometidoPara: x.previsto_para.toISOString(),
         prontaEm: x.faltam === 0 && x.pronta_em ? x.pronta_em.toISOString() : null,
-        atrasoS: x.faltam === 0 && x.pronta_em ? Math.max(0, Math.ceil((x.pronta_em.getTime() - x.previsto_para.getTime()) / 1000)) : null,
+        atrasoS: x.faltam === 0 && x.pronta_em ? x.atraso_s : null,
       })),
     };
   }
@@ -1152,16 +1166,16 @@ async function listaDosTempos(
   if (d.alvo === "entregas") {
     if (vista.soSalao || (filtro.canal && filtro.canal !== "delivery")) throw new ErroDeRegra("dados_invalidos", "A entrega é do delivery.");
     const r = sql`SELECT r.* FROM (${entregasComPrometido(quem.unidadeId, de, ate, instante, fx)}) r WHERE ${situacaoDaEntrega(situacao)}`;
-    const s = (await sql<{ n: number; atraso: string }>`
-      SELECT count(*)::int AS n, coalesce(sum(greatest(0, ceil(extract(epoch FROM r.entregue_em - r.prometido)))), 0)::text AS atraso FROM (${r}) r`.execute(db)).rows[0]!;
-    const linhas = await sql<{ pedido_id: number; prometido: Date; pronto_em: Date | null; saiu_em: Date | null; entregue_em: Date; cozinha_para: Date; bairro_min: number | null }>`
-      SELECT r.pedido_id, r.prometido, r.pronto_em, r.saiu_em, r.entregue_em, r.cozinha_para, r.bairro_min FROM (${r}) r ORDER BY r.entregue_em, r.pedido_id
+    const s = (await sql<{ n: number; atraso: string; atrasadas: number }>`
+      SELECT count(*)::int AS n, coalesce(sum(r.atraso_s) FILTER (WHERE r.entregue_em > r.prometido), 0)::text AS atraso,
+        count(*) FILTER (WHERE r.entregue_em > r.prometido)::int AS atrasadas FROM (${r}) r`.execute(db)).rows[0]!;
+    const linhas = await sql<{ pedido_id: number; prometido: Date; pronto_em: Date | null; saiu_em: Date | null; entregue_em: Date; atraso_s: number; cozinha_s: number; rua_s: number }>`
+      SELECT r.pedido_id, r.prometido, r.pronto_em, r.saiu_em, r.entregue_em, r.atraso_s, r.cozinha_s, r.rua_s FROM (${r}) r ORDER BY r.entregue_em, r.pedido_id
       LIMIT ${LINHAS_DA_ORIGEM_POR_PAGINA} OFFSET ${pular}`.execute(db);
-    const seg = (a: Date | null, b: Date | null) => (a && b ? Math.max(0, Math.ceil((a.getTime() - b.getTime()) / 1000)) : 0);
     return {
       ...comum,
       titulo: `Entregas${NOME_DA_SITUACAO[situacao]}`,
-      soma: { centavos: null, pedidos: null, quantidade: null, eventos: s.n, segundos: Number(s.atraso) },
+      soma: { centavos: null, pedidos: null, quantidade: null, eventos: s.n, segundos: Number(s.atraso), atrasadas: s.atrasadas },
       paginas: Math.max(1, Math.ceil(s.n / LINHAS_DA_ORIGEM_POR_PAGINA)),
       linhas: linhas.rows.map((x) => ({
         tipo: "entrega" as const,
@@ -1170,9 +1184,9 @@ async function listaDosTempos(
         prontoEm: x.pronto_em?.toISOString() ?? null,
         saiuEm: x.saiu_em?.toISOString() ?? null,
         entregueEm: x.entregue_em.toISOString(),
-        atrasoS: seg(x.entregue_em, x.prometido),
-        cozinhaS: seg(x.pronto_em, x.cozinha_para),
-        ruaS: x.saiu_em ? Math.max(0, seg(x.entregue_em, x.saiu_em) - (x.bairro_min ?? 0) * 60) : 0,
+        atrasoS: x.atraso_s,
+        cozinhaS: x.cozinha_s,
+        ruaS: x.rua_s,
       })),
     };
   }
@@ -1192,8 +1206,8 @@ async function listaDosTempos(
   const linhas = { rows: r.rows.filter((x): x is typeof x & { pedido_id: number; produto: string; estacao: string; inicio_em: Date; pronto_em: Date; s: number } => x.pedido_id !== null) };
   const nomes = [
     d.produtoId ? (await nomesDosProdutos(db, [d.produtoId])).get(d.produtoId)?.nome : null,
-    d.estacaoId ? (await sql<{ nome: string }>`SELECT nome FROM estacao WHERE id = ${d.estacaoId}`.execute(db)).rows[0]?.nome : null,
-    d.turnoId ? (await sql<{ nome: string }>`SELECT nome FROM turno WHERE id = ${d.turnoId}`.execute(db)).rows[0]?.nome : null,
+    d.estacaoId ? (await sql<{ nome: string }>`SELECT nome FROM estacao WHERE id = ${d.estacaoId} AND unidade_id = ${quem.unidadeId}`.execute(db)).rows[0]?.nome : null,
+    d.turnoId ? (await sql<{ nome: string }>`SELECT nome FROM turno WHERE id = ${d.turnoId} AND unidade_id = ${quem.unidadeId}`.execute(db)).rows[0]?.nome : null,
   ].filter(Boolean);
   return {
     ...comum,

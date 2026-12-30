@@ -334,7 +334,11 @@ export type ListaDeOrigem = {
    * A soma da lista inteira (todas as páginas): é o número do painel. Nulos quando o cargo não vê. `eventos`: quantos
    * cancelamentos ou descontos (nulo nas vendas).
    */
-  soma: { centavos: number | null; pedidos: number | null; quantidade: number | null; eventos: number | null; segundos?: number | null };
+  /**
+   * Tempos: `segundos` é a soma dos atrasos (rodadas, entregas) ou dos preparos; `atrasadas`, quantas da lista atrasaram (o
+   * atraso médio é sempre só delas: B1 da revisão do PR 742).
+   */
+  soma: { centavos: number | null; pedidos: number | null; quantidade: number | null; eventos: number | null; segundos?: number | null; atrasadas?: number | null };
   pagina: number;
   paginas: number;
   linhas: LinhaDaListaDeOrigem[];
