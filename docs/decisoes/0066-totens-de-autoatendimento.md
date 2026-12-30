@@ -1752,6 +1752,10 @@ na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define)
   ocupada), a janela não vale. **Só um 4xx conta como resposta** (L11, PR de seguimento): um 502 ou 504 vem do proxy e não diz se o
   pedido chegou; com 5xx a janela continua. A chave fica, porque alguns 409 gravam a cobrança, e a busca acha ou solta na hora. A hora do
   "Pagar" fica guardada no aparelho junto da chave (L8), e um reinício no meio não a apaga na primeira busca.
+  **O que a tela diz na janela (L13, antes do cartão real):** o Pix e o Recomeçar barrados pela janela dizem "Estamos conferindo o
+  pagamento no cartão. Espere N s e tente de novo, ou chame o atendente." (N é o que falta da janela, contado na hora do toque; a
+  frase não corre sozinha e nunca promete mais do que falta). Fora da janela, os textos continuam como antes ("Sem resposta agora. Tente de novo." e, no Recomeçar, "Não
+  deu para conferir o pagamento agora...").
 - **3ª revisão do PR 660:**
   - O "sem confirmação" do pedido fica num lugar só, na fonte (B2). Ela marca quando a maquininha não confirma, venha de onde vier:
     o cancelar da cobrança que chegou tarde, depois de "‹ Voltar", ou o pedido mudado com a conta do app. Só zerar o pedido apaga.
@@ -1760,6 +1764,40 @@ na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define)
 - **L12 (PR de seguimento):** a retomada que resolve, no descanso, o cartão sem confirmação de quem já foi não marca o "sem
   confirmação" do pedido de agora (a próxima pessoa nem usou cartão). Escolhida a opção (b): é o único caminho em que quem resolve
   não é o pedido de agora, e a opção (a) deixaria a marca ligar se a retomada resolvesse depois de a pessoa tocar para começar.
+- **L14 (antes do cartão real; substitui o jeito da L12, mesma regra):** a marca de "sem confirmação" é **por pedido**, não por
+  momento. A fonte guarda o número do pedido de agora (`novoPedido` aumenta) e, em cada "Pagar", o número do pedido daquele toque.
+  O contador de "retomada em andamento" saiu: com ele, a pessoa B que pagava no cartão e ficava "sem confirmação" bem na hora da
+  retomada perdia a marca, e o Recomeçar dela podia dizer "Nada foi cobrado". Quem marca:
+  - **o Recomeçar, a porta do Pagar e a revisão** marcam SEMPRE o cartão sem confirmação que descobrirem (o "Pagar" perdido, ou o
+    cartão guardado no aparelho), seja de quem for a cobrança: depois de a página reabrir ou de o pedido zerar (a internet caiu e
+    voltou), não dá para saber se é outra pessoa ou a mesma, e a regra de ouro é nunca dizer "Nada foi cobrado" quando o cartão
+    pode ter cobrado (B1 da revisão do PR 696). O Recomeçar também respeita o "sem confirmação" que ele mesmo achou, e resolve o
+    cartão guardado no aparelho como a porta do Pagar (3ª revisão): ainda na maquininha, cancela perguntando a ela (se ela não
+    deixa, a tela fica com o aviso); sem confirmação, marca e leva à frase da H303; pago ou devolvido, mostra o fim. O Pix guardado
+    fica como antes. **O fim de uma cobrança que não é a do "Pagar" desta tela** (a guardada de antes, ou o "Pagar" perdido de outro
+    pedido; 4ª revisão) vai pelo mesmo caminho da porta do Pagar e da retomada: a janela "Senha do pedido anterior… É seu?" com a
+    senha e o modo DELA (devolvida: "O pedido anterior não pôde ser feito"), sem os itens nem o total do pedido de agora, que
+    continua na tela. A fonte diz qual é qual (`deAntes`), e o fim só é "desta tela" se a cobrança for **do pedido como ele está
+    agora** (5ª revisão): a tela manda o pedido de agora, o total que ela mostra e se a conta está ligada, e a fonte compara com a
+    tentativa do "Pagar" (o mesmo pedido, já que cada item novo ou trocado faz outro; o mesmo número do pedido; o mesmo total; a
+    mesma conta), a regra com que a porta do Pagar reaproveita a chave. Vale para o "Pagar" perdido (a mesma chave) e para o cartão
+    guardado (a cobrança dessa tentativa). A pessoa aumentou ou trocou o pedido depois do "Pagar" perdido, a página reabriu, o pedido
+    zerou ou não há total na tela: o fim é de antes. O antigo (mais de 30 min) só avisa, sem a senha, nos dois caminhos. Nunca pela
+    ordem dos acontecimentos, e a revisão de agora nunca vai para uma cobrança de outra revisão;
+  - **a retomada com um pedido em montagem** (`soNaTela`; 3ª revisão) segue a regra de quem está ali: o cartão guardado sem
+    confirmação marca este pedido antes de sair do aparelho;
+  - **só a retomada do descanso** (ninguém pediu nada ainda; L12) marca apenas a cobrança do número do pedido de agora;
+  - **as perguntas da tela** (a consulta do cartão, o Cancelar dele, o cancelar da cobrança que chegou tarde) marcam a cobrança do
+    pedido de agora: a do "Pagar" dele, ou a que a retomada trouxe e a tela mostrou (`assumida`: ela troca de dono para o pedido
+    de agora, tenha o dono que tiver).
+  - **o cancelar do "Pagar com cartão" que respondeu depois de o pedido zerar** (a internet caiu e voltou com o Pagar a caminho;
+    B1 da 2ª revisão do PR 696): se já há um pedido em montagem no totem (alguém está ali, que pode ser a mesma pessoa), marca. Se
+    a tela está no descanso sem pedido em montagem, não marca (a próxima pessoa não herda), e a chave fica guardada para a
+    retomada resolver, como antes. A mesma regra vale quando a própria resposta tardia do Pagar já diz "sem confirmação" (L2 da 3ª
+    revisão): com alguém ali, marca; no descanso vazio, a chave fica (se o cancelar seguinte cair, nada se perde).
+  - Depois de cada Pagar, a tela lê a marca da fonte (L4 da 2ª revisão): a porta pode ter achado um cartão guardado sem
+    confirmação e seguido ao Pix; se o Pix vencer, a tela diz "Nada foi cobrado nesta tentativa.". A frase "O total mudou... Nada
+    foi cobrado" também lê a marca da fonte na hora (L1 da 3ª revisão).
 - **L6:** o aviso do Recomeçar sem conferir aparece em qualquer tela (o aviso de baixo). **L7:** depois de um cartão sem
   confirmação no mesmo pedido, as telas dizem "Nada foi cobrado nesta tentativa".
 

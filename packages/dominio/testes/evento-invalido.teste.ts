@@ -69,8 +69,10 @@ it("fiscal: o evento de um pedido de verdade que falha 5 vezes alerta quem cuida
     await banco.transaction().execute(async (trx) => {
       await sql`SET LOCAL session_replication_role = replica`.execute(trx);
       await sql`INSERT INTO pedido (id, unidade_id, tipo, canal, aberto_por) OVERRIDING SYSTEM VALUE VALUES (900001, 1, 'retirada', 'loja', 1)`.execute(trx);
+      // O Pago do pedido (o fiscal confere que o evento é o Pago daquele pedido): o erro vem do gatilho do teste.
+      await sql`INSERT INTO pedido_conta_evento (id, pedido_id, tipo, total_centavos, por) OVERRIDING SYSTEM VALUE VALUES (900001, 900001, 'quitada', 1000, 1)`.execute(trx);
     });
-    await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('fiscal.emissao_pedida', 'pedido_conta_evento', '1', '{"pedidoId": 900001, "unidadeId": 1}')`.execute(banco);
+    await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('fiscal.emissao_pedida', 'pedido_conta_evento', '900001', '{"pedidoId": 900001, "unidadeId": 1}')`.execute(banco);
     await sql.raw(`CREATE FUNCTION teste_falha() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'erro do teste'; END $$;
       CREATE TRIGGER zz_teste_falha BEFORE INSERT ON outbox_tratado FOR EACH ROW WHEN (NEW.resultado = 'entregue') EXECUTE FUNCTION teste_falha();`).execute(banco);
     for (let tentativa = 1; tentativa <= 5; tentativa++) {

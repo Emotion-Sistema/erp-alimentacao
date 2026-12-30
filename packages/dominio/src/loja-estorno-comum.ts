@@ -44,7 +44,12 @@ export const NOME_DO_MOTIVO_DA_DEVOLUCAO: Record<string, string> = {
   falhou: "Resposta do provedor perdida",
   cobrado_apos_conferencia: "Cartão cobrado depois do prazo de conferência",
 };
-export const nomeDoMotivoDaDevolucao = (m: string | null) => (m ? (NOME_DO_MOTIVO_DA_DEVOLUCAO[m] ?? m) : "—");
+/**
+ * O nome do motivo para a tela. Com a forma (revisão do PR 719, L2): o "pago depois do prazo de conferência" é do cartão incerto
+ * e também do Pix online de que a conferência desistiu (o Pix não diz "Cartão").
+ */
+export const nomeDoMotivoDaDevolucao = (m: string | null, forma?: "pix" | "cartao" | "cartao_presencial") =>
+  m === "cobrado_apos_conferencia" && forma === "pix" ? "Pix confirmado depois de o sistema desistir de conferir" : m ? (NOME_DO_MOTIVO_DA_DEVOLUCAO[m] ?? m) : "—";
 
 export const NOME_DA_FORMA_ONLINE: Record<"pix" | "cartao" | "cartao_presencial", string> = { pix: "Pix", cartao: "Cartão", cartao_presencial: "Cartão na maquininha do totem" };
 

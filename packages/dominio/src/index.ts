@@ -93,6 +93,7 @@ export * from "./totem-ultima-cobranca";
 export * from "./totem-pix-simulado";
 export * from "./funcionario-desconto";
 export * from "./loja-pagamento";
+export * from "./loja-ip-resumo";
 export * from "./loja-acompanhar";
 export * from "./acompanhe";
 export * from "./acompanhe-avisos";

@@ -626,6 +626,14 @@ export async function tratarPedidosDeNota(db: Banco, opcoes: { limite?: number }
         pego = { id: e.id, pedidoId: e.pedido_id, unidadeId: e.unidade_id };
         if (!/^\d{1,10}$/.test(e.agregado_id) || !/^\d{1,10}$/.test(e.pedido_id ?? "") || !/^\d{1,10}$/.test(e.unidade_id ?? "")) throw new Error(`Evento ${e.id} com dados inválidos.`);
         ev = { id: e.id, tipo: e.tipo, contaEventoId: Number(e.agregado_id), pedidoId: Number(e.pedido_id), unidadeId: Number(e.unidade_id) };
+        // O evento tem de ser o do próprio Pago (ou da reabertura) daquele pedido, na loja dele, como o gatilho da 0065 grava
+        // (sondagem do papel da loja, B3): um evento com o número de outra conta, de outro pedido ou de outra loja não pede nota.
+        // Conta tentativa como os dados inválidos: na 5ª, desiste e alerta quem cuida do fiscal.
+        const doPago = await sql`
+          SELECT 1 FROM pedido_conta_evento c JOIN pedido p ON p.id = c.pedido_id
+          WHERE c.id = ${ev.contaEventoId} AND c.pedido_id = ${ev.pedidoId} AND p.unidade_id = ${ev.unidadeId}
+            AND c.tipo = ${ev.tipo === "fiscal.emissao_pedida" ? "quitada" : "reaberta"}`.execute(trx);
+        if (doPago.rows.length === 0) throw new Error(`Evento ${e.id} não é o ${ev.tipo === "fiscal.emissao_pedida" ? "Pago" : "estorno"} daquele pedido.`);
         // Reserva o evento: se outro worker já o tratou (entre a leitura e a trava), não faz nada.
         const reservado = await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado) VALUES (${CONSUMIDOR}, ${e.id}::bigint, 'entregue')
           ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);

@@ -74,6 +74,8 @@ export async function entregarOutbox(
         const e = await sql<{ id: string; agregado_id: string; pedido_id: string | null }>`
           SELECT e.id::text AS id, e.agregado_id, e.dados->>'pedidoId' AS pedido_id FROM outbox_evento e
           WHERE e.tipo = 'producao.ticket_criado'
+            -- Só o evento do ticket (sondagem do papel da loja, B5): o mesmo ticket com outro agregado não volta às telas.
+            AND e.agregado = 'producao_ticket'
             AND e.criado_em > coalesce(${agora}::timestamptz, now()) - make_interval(hours => ${JANELA_HORAS})
             -- Subconsulta por linha (e não NOT EXISTS): o banco usa os índices em vez de ler toda a
             -- outbox_tratado, que só cresce (medido: 5 ms com 200 mil eventos antigos e 3 mil do dia).
