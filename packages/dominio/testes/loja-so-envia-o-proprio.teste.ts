@@ -71,7 +71,6 @@ const ENDERECO = { rua: "Rua da Sondagem Fictícia", numero: "182", complemento:
 
 /** Recusas da 0182 (o código de "sem permissão" do PostgreSQL). */
 const SO_ENVIA = /só manda para a cozinha o próprio pedido online para pagar na entrega ou com a fatura inteira/;
-const SO_ABRE = /só abre rodada \(nunca já enviada/;
 const SO_MUDA_PARA_ENVIAR = /só muda a rodada para mandar o próprio pedido online/;
 const SO_PROPRIO = /só grava rodada e item no próprio pedido online ou na rodada aberta da mesa/;
 const SO_CELULAR = /só grava o item do próprio celular, sem preço/;
@@ -260,12 +259,14 @@ describe("A1: a loja não manda para a cozinha o que não é o envio do próprio
   it("a loja não insere rodada já enviada (em pedido alheio), nem rodada aberta fora do próprio online e da mesa, nem muda rodada sem enviar", async () => {
     const b = await balcaoAberto();
     await enviarRodada(db, atendente, { pedidoId: b.pedidoId, rodadaId: b.rodadaId });
-    // Já enviada: recusada na hora.
+    // Já enviada: recusada na hora. Desde a Segurança S3 (migração 0203) a loja nem tem as colunas do estado e do envio (a rodada
+    // nasce aberta pelo padrão do banco): a permissão recusa antes do gatilho (loja_rodada_so_aberta_ou_envio, que fica de defesa).
     await recusado(
       sql`INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por, enviada_por, enviada_em)
         VALUES (${b.pedidoId}, 2, 'enviada', ${atendente.usuarioId}, ${atendente.usuarioId}, clock_timestamp())`.execute(loja),
-      SO_ABRE,
+      /permission denied|permissão negada/,
     );
+    await recusado(sql`INSERT INTO pedido_rodada (pedido_id, numero, estado, criada_por) VALUES (${b.pedidoId}, 2, 'enviada', ${atendente.usuarioId})`.execute(loja), /permission denied|permissão negada/);
     // Aberta no balcão: recusada no fim da transação.
     await recusado(sql`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${b.pedidoId}, 2, ${atendente.usuarioId})`.execute(loja), SO_PROPRIO);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${b.pedidoId}`.execute(db)).rows[0]!.n).toBe(1);

@@ -107,3 +107,44 @@ reversível e precisa do "ok" ou da mudança dele.
 - O "fim desta tela" do totem levou 6 rodadas: comparar o pedido inteiro (número, revisão e total), não só o número.
 - Uma pendência citada no resumo antigo ("Totem A1/19/21/22") perdeu a origem; procurar depois e sempre escrever de onde vem cada item.
 - A 0183 ficou livre (o 715 usa a 0198).
+
+## Fim da madrugada de 30/12 (depois do PR 746)
+
+### Juntados (conferido no GitHub pelo `merged_at`, horário UTC)
+- 746 cérebro da madrugada (07:39), 730 E33 PR 2, vendas (07:33), 740 E30 PR 4, pagar (0202; 07:40), 747 teste `loja-outbox-aviso`
+  com mesa sem chamado recente (07:54), 735 escalonamento do chamado do garçom (0199; 08:12), 737 boas-vindas no pagar na entrega
+  (0201; 08:14), 732 caixa, sangria e suprimento sem lançar em dobro (08:15), 744 Pix preso e pago visto com prazo de 30 min (08:21),
+  742 E33 PR 3, aba Tempos (08:32), 750 S3, a loja e o totem não escolhem o id nem a hora (0203; 09:43).
+
+### Aprovados, à espera do CI
+- 753 restos do Pix pago visto (0207): aprovado; leves L1 a L4 no mesmo branch. O CI caiu de novo no `loja-outbox-aviso`; a causa
+  vai no 756.
+- 755 testes que dependiam da ordem (calculadoras, loja-avisos, pedidos-comanda) e 756 teste da mesa "em aberto": só testes, auto-merge ligado.
+
+### Em correção ou revisão
+- 748 E30 PR 5, tela das contas a pagar: reprovado (pagamento ou conta em dobro ao fechar o formulário; visões pela 1ª parcela).
+- 751 preço do cartão com a escolha obrigatória: reprovado (adicional repetível contava 2 vezes no cartão).
+- 752 ordem das travas no cancelamento (0206): reprovado (conta do Clube x fatura do convênio).
+- 749 E33 PR 4, venda perdida (0204): aberto; recebe também os leves L1 a L3 do 742.
+- 754 caixa com outra aba (pendência não some com outro operador): em revisão.
+- Em construção: E30 PR 5b, aviso de vencimento (0205, depois do 748); S4, a loja planta a chave da baixa (0208, `fix/seg-s4-chave-da-baixa`,
+  falha GRAVE que já existia: trava a rodada do balcão e talvez pule a baixa).
+- Fila: `fix/disponibilidade-minimo-do-grupo` (RC-09), `fix/presentes-uma-conta-por-vez`, preço do site (`vitrine_preco`, 0052) que
+  soma só o tamanho (precisa de migração). Para decidir depois: worker parado horas e Pix nunca consultado: a 1ª resposta "paga"
+  manda o pedido para a cozinha.
+
+### Decisões da noite 8 a 11 (o responsável precisa dar "ok" ou mudar)
+- **PR 744 (decisão 5, já na `main`):** pago visto no totem espera no máximo 30 min; depois encerra "sem confirmação", cancela o pedido
+  e o pagamento tardio vai para devolução.
+8. **Aviso de vencimento das contas a pagar** também para "vence hoje" (a D36 mudou); hipóteses D27 a D32 e D33 a D35 pela recomendação.
+9. **Tela das contas a pagar** usa a mesma proteção do caixa (pendência guardada na aba, mesma chave ao reabrir); visões por parcela;
+   "Mais uma parcela" usa o último dia do mês.
+10. **Cartão do público:** cada adicional conta no máximo 1 vez no preço; o pendrive faz igual.
+11. **Cancelamento:** uma ordem única das travas em todos os caminhos: cobrança, pedido, estoque, fatura do convênio, conta do Clube.
+
+### Lições
+- O disco da sessão encheu. Foram limpos 113 worktrees antigos (já enviados ao GitHub) e o cache de compilação do Node. Limpar
+  worktrees depois de juntar cada PR.
+- Alguns testes só passavam numa certa ordem (calculadoras, loja-avisos, pedidos-comanda): cada teste deve criar o que usa.
+- O teste da mesa (`loja-outbox-aviso`) voltou a falhar depois do 735: a regra nova "em aberto" do chamado bate com a mesa sem
+  chamado de 10 min do teste. Regra nova pode derrubar teste antigo de outra área: olhar o CI dos abertos depois de cada junção.

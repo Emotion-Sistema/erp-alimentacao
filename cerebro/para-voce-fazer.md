@@ -54,7 +54,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 ## Decisões da noite de 30/12
 
 - [ ] 👉 Conferir as decisões tomadas por mim durante a noite de 30/12 (você autorizou: "responda o que vc recomendar e amanhã me fala").
-  Para cada uma, responda "ok" ou diga o que mudar (detalhe no diário `diario/2026-12-30-coordenacao-noite.md`, seção "Madrugada de 30/12"):
+  Para cada uma, responda "ok" ou diga o que mudar (detalhe no diário `diario/2026-12-30-coordenacao-noite.md`, seções "Madrugada de 30/12" e "Fim da madrugada de 30/12"):
   1. Brinde de boas-vindas: pedido pago enquanto o presente está de pé também ganha a marca; cancelado o 1º, o próximo pago ganha.
   2. Totem: "fim desta tela" só se a cobrança é do pedido exatamente como está; senão pergunta "Senha do pedido anterior… É seu?".
   3. Estorno do pagamento de conta: quem registrou OU os sócios e o programador.
@@ -62,6 +62,10 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   5. Pago visto no totem espera no máximo 30 min; depois cancela o pedido, o pagamento tardio vai para devolução e o totem libera.
   6. Chamado do garçom: aceita normal ou urgente no chamado da loja; um par de reforços por chamado.
   7. Conta a pagar com desconto de 100%: aceita.
+  8. Aviso de vencimento das contas a pagar também no dia em que a conta vence ("vence hoje").
+  9. Tela das contas a pagar com a mesma proteção do caixa contra lançar em dobro; visões por parcela; nova parcela no último dia do mês.
+  10. Cartão do público: cada adicional conta no máximo 1 vez no preço (o pendrive igual).
+  11. Cancelamento: uma ordem única das travas em todos os caminhos (cobrança, pedido, estoque, fatura do convênio, conta do Clube).
 
 ## Portão 3 (27/12)
 
