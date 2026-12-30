@@ -767,6 +767,22 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     expect(avisos.rows.map((a) => a.texto)).toEqual([expect.stringMatching(/\(pedir a conta\)/)]);
     expect((await verPedido(db, { ...atendente, unidadeId: unidade }, pedidoId)).clientes[0]!.chamou).toBe("outro");
   });
+
+  it("regra 7 do responsável (migração 0199): a página do celular mostra o estado do chamado, só com a situação e a hora (nada interno)", async () => {
+    const { codigo, unidadeId: unidade } = await qrNumaLojaNova();
+    await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${unidade}, 'Dia todo', '00:00', '24:00')`.execute(db);
+    await abrirPedido(db, { ...atendente, unidadeId: unidade }, { tipo: "mesa", mesa: "m1" });
+    const cel = await entrarNaMesa(codigo, "Lara");
+    const ler = async () => ((await (await chamar(api.verMesa, codigo, { metodo: "GET", ip: novoIp(), cookie: cel })).json()) as { eu: { chamado: unknown } }).eu.chamado;
+    expect(await ler()).toBeNull();
+    expect((await chamar(api.chamar, codigo, { ip: novoIp(), cookie: cel, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
+    const c = (await ler()) as Record<string, unknown>;
+    expect(Object.keys(c).sort()).toEqual(["as", "motivos", "situacao"]);
+    expect(c).toEqual({ situacao: "enviado", as: expect.stringMatching(/^\d\d:\d\d$/), motivos: ["conta"] });
+    // A leitura leve (a cada 2 s) também traz o estado, lido na hora (fora do retrato guardado da comanda).
+    const leve = (await (await chamar(api.verMesa, codigo, { metodo: "GET", ip: novoIp(), cookie: cel, caminho: "?cardapio=0" })).json()) as { eu: { chamado: unknown } };
+    expect(leve.eu.chamado).toEqual(c);
+  });
 });
 
 /**
