@@ -295,7 +295,13 @@ const esquemaDoLinkDaConta = z.object({ ref: z.number({ error: "Pedido inválido
  * conta apagada: "não encontrado", igual a inexistente. Mesmo teto de links do "Pagar", sob a mesma trava (o resumo da
  * chave do carrinho, que é o que fica em loja_pedido.chave desde a 0132). Quem chama já conferiu a sessão da conta.
  */
-export async function novoLinkDoPedidoDaConta(db: Banco, contaId: number, dados: unknown): Promise<{ acompanhar: string }> {
+export async function novoLinkDoPedidoDaConta(
+  db: Banco,
+  contaId: number,
+  dados: unknown,
+  /** O segredo da sessão da conta (migração 0215): só com ele a loja cria o link de um pedido da conta. */
+  segredoDaSessao: string,
+): Promise<{ acompanhar: string }> {
   const v = esquemaDoLinkDaConta.safeParse(dados);
   if (!v.success) throw new ErroDeRegra("dados_invalidos", "Pedido inválido.");
   const segredo = segredoNovo();
@@ -305,6 +311,7 @@ export async function novoLinkDoPedidoDaConta(db: Banco, contaId: number, dados:
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${o.chave}`}))`.execute(trx);
     const links = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link WHERE loja_pedido_id = ${o.id}`.execute(trx)).rows[0]!.n;
     if (links >= LINKS_POR_PEDIDO) throw new ErroDeRegra("conflito", "Este pedido já tem muitos links. Abra um link que você já recebeu.");
+    await sql`SELECT set_config('erp.loja_sessao', ${segredoDaSessao}, true)`.execute(trx);
     await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(segredo)}, ${o.id})`.execute(trx);
   });
   return { acompanhar: segredo };
