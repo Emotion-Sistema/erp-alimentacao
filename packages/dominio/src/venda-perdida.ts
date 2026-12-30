@@ -24,9 +24,12 @@ export const MINUTOS_SEM_RONDA = 15;
 
 export type ResultadoDaRonda = { unidades: number; abertos: number; fechados: number; semRonda: number };
 
-/** Uma ronda em todas as unidades. */
-export async function registrarSemVenda(db: Banco): Promise<ResultadoDaRonda> {
-  const unidades = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id`.execute(db)).rows.map((u) => u.id);
+/**
+ * Uma ronda em todas as unidades (o worker), ou só nas dadas (os testes: o banco de teste tem dezenas de lojas e milhares de
+ * produtos dos outros arquivos, e a ronda de todas passava do tempo do teste).
+ */
+export async function registrarSemVenda(db: Banco, opcoes: { unidadeIds?: number[] } = {}): Promise<ResultadoDaRonda> {
+  const unidades = opcoes.unidadeIds ?? (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id`.execute(db)).rows.map((u) => u.id);
   const total: ResultadoDaRonda = { unidades: 0, abertos: 0, fechados: 0, semRonda: 0 };
   for (const unidadeId of unidades) {
     const r = await rondaDaUnidade(db, unidadeId);
