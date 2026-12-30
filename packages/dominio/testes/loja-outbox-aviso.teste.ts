@@ -51,6 +51,7 @@ import {
   encerrarPelaMesa,
   entrarNaMesa,
   gerarQrDaMesa,
+  MESAS_DA_LOJA,
   lancarPelaMesa,
   TEXTO_DO_FUSIVEL_DO_CODIGO,
   textoDoClubeDaMesaFuncionario,
@@ -306,6 +307,25 @@ describe("B5: o ticket repetido com outro agregado", () => {
   });
 });
 
+/**
+ * Uma mesa do mapa sem pedido aberto e sem chamado nos últimos 10 minutos. O chamado sem ter entrado vale um por mesa e motivo a
+ * cada 5 minutos: com o chamado que outro arquivo deixou na mesma mesa (o mesa-qr.teste chama na m3), o deste teste não nasceria
+ * e o texto lido seria o do outro (o CI dos PRs 732 e 737, 30/12/2026).
+ */
+async function mesaSemChamado(): Promise<string> {
+  const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+  const ocupadas = new Set(
+    (
+      await sql<{ mesa: string }>`
+        SELECT p.mesa FROM pedido p WHERE p.unidade_id = ${unidade} AND p.mesa IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
+        UNION SELECT a.dados->>'mesa' FROM aviso a WHERE a.unidade_id = ${unidade} AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '10 minutes'`.execute(db)
+    ).rows.map((x) => x.mesa),
+  );
+  const livre = [...MESAS_DA_LOJA].reverse().find((m) => !ocupadas.has(m.codigo));
+  if (!livre) throw new Error("Nenhuma mesa do mapa sem pedido aberto e sem chamado nos últimos 10 minutos.");
+  return livre.codigo;
+}
+
 describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tipo como o código grava", () => {
   type Aviso = { unidade?: number; cargos: string[]; tipo: string; texto: string; prioridade: string; natureza: "operacional" | "alerta"; dados: unknown; expira?: string };
   /** Grava como o banco dado e desfaz (nada fica): "desfeito pelo teste" = aceito. */
@@ -372,12 +392,15 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
   it("L1 e L2: a mesa pelo QR Code, com os textos do código (sem celular, com celular, os motivos juntos, o Confirmar); o chamado inventado é recusado", { timeout: 60_000 }, async () => {
     // Um QR de verdade numa mesa livre (o gatilho confere a mesa no QR da unidade).
     const supervisor = await atorDoCargo(db, "supervisor");
-    const mesa = await mesaLivreDeTeste(db);
+    const mesa = await mesaSemChamado();
     const { codigo } = await gerarQrDaMesa(db, supervisor, { mesa });
     const unidade = (await sql<{ u: number }>`SELECT unidade_id AS u FROM mesa_qr WHERE mesa = ${mesa} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.u;
+    // Só os avisos que este teste grava (o banco de teste é um só; outros arquivos também chamam nas mesas).
+    const marcador = (await sql<{ id: string }>`SELECT coalesce(max(id), 0)::text AS id FROM aviso`.execute(db)).rows[0]!.id;
     const daMesa = async (tipo: string) =>
       (await sql<{ texto: string; dados: Record<string, unknown>; cargos: string[]; prioridade: string }>`
-        SELECT texto, dados, para_cargos AS cargos, prioridade FROM aviso WHERE tipo = ${tipo} AND unidade_id = ${unidade} AND dados->>'mesa' = ${mesa} ORDER BY id`.execute(db)).rows;
+        SELECT texto, dados, para_cargos AS cargos, prioridade FROM aviso
+        WHERE tipo = ${tipo} AND unidade_id = ${unidade} AND dados->>'mesa' = ${mesa} AND id > ${marcador}::bigint ORDER BY id`.execute(db)).rows;
     // 1. Sem ter entrado (o código monta o texto; a loja grava como erp_loja).
     await chamarPelaMesa(loja, codigo, null, { motivo: "outro" });
     const sem = (await daMesa("mesa.chamado")).at(-1)!;
