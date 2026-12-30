@@ -130,8 +130,9 @@ CREATE TRIGGER fin_automatico_aviso_sem_truncate BEFORE TRUNCATE ON fin_automati
 -- à mão).
 CREATE FUNCTION fin_motoboy_demora_resolvida_em(aviso bigint) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT least(
-    (SELECT max(c.criado_em) FROM fin_conta_pagar_motoboy l JOIN fin_conta_pagar c ON c.id = l.conta_id WHERE l.prestacao_id = d.alvo),
-    (SELECT f.em FROM fin_automatico_aviso f WHERE f.origem = d.origem AND f.alvo = d.alvo AND f.tipo = 'falha'))
+    -- Só a conta criada DEPOIS do aviso (revisão do PR 774, 2ª rodada, L2): a de uma geração anterior não resolve.
+    (SELECT min(c.criado_em) FROM fin_conta_pagar_motoboy l JOIN fin_conta_pagar c ON c.id = l.conta_id WHERE l.prestacao_id = d.alvo AND c.criado_em >= d.em),
+    (SELECT f.em FROM fin_automatico_aviso f WHERE f.origem = d.origem AND f.alvo = d.alvo AND f.tipo = 'falha' AND f.em >= d.em))
   FROM fin_automatico_aviso d WHERE d.aviso_id = aviso AND d.tipo = 'demora'
 $$;
 

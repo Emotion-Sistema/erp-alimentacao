@@ -128,8 +128,8 @@ test("regra a definir: o caixa confere e fecha as entregas sem ver valor; o fina
   await expect(ultima).toContainText(/não foi cadastrada|a definir/);
   await expect(ultima.getByRole("button", { name: /Registrar diferença/ })).toHaveCount(0);
   // "A definir" não vira conta a pagar (E30 PR 8): a tela diz que ainda está sem conta, e o pagamento é pela conta.
-  await expect(ultima.getByTestId(/^conta-da-prestacao-/)).toHaveText("Ainda sem conta: valor a definir");
-  await expect(page.getByTestId("a-pagar-aos-motoboys")).toContainText("O pagamento é feito pela conta em Contas a pagar. Não pague por fora.");
+  await expect(ultima.getByTestId(/^conta-da-prestacao-/)).toHaveText("Valor a definir: defina o valor da entrega para virar conta");
+  await expect(page.getByTestId("a-pagar-aos-motoboys")).toContainText('Pague pela conta em Contas a pagar. As de antes do financeiro e as "a definir" não viram conta sozinhas.');
 });
 
 test("o sócio cadastra a regra (nada vem preenchido); o caixa não abre a regra nem o financeiro", async ({ page }) => {
@@ -224,6 +224,14 @@ test("a prestação com valor vira conta a pagar: a tela mostra a conta, se já 
   const celula = page.getByTestId(`conta-da-prestacao-${prestacaoId}`);
   await expect(celula).toContainText(`Conta nº ${contaId}`);
   await expect(celula).toContainText("A pagar");
+  // A coluna "Conta a pagar" cabe em 1280 e no celular (o motivo longo quebra em mais de uma linha; L5).
+  await semEstouroDeLargura(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.getByTestId(`conta-da-prestacao-${prestacaoId}`)).toContainText(`Conta nº ${contaId}`);
+  await semEstouroDeLargura(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload();
   await celula.getByRole("link", { name: `Conta nº ${contaId}` }).click();
   const conta = page.getByTestId("janela-conta-a-pagar");
   await expect(conta.getByTestId("origem-da-conta")).toContainText(`Prestação de contas nº ${prestacaoId} do motoboy Teste motoboy`);

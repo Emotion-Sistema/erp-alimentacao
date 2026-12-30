@@ -660,6 +660,7 @@ type LinhaDoFinanceiro = LinhaFechada & {
   conta_paga: boolean | null;
   conta_cancelada: boolean | null;
   antes: boolean;
+  nao_virou: boolean;
   pela_regra: string | null;
   sem_regra: boolean;
   a_definir: boolean;
@@ -698,6 +699,7 @@ async function noFinanceiro(db: Banco, linhas: LinhaDoFinanceiro[]): Promise<Pre
       devidoCentavos: pela === null ? null : pela + ajustesCentavos,
       conta: l.conta_id === null ? null : { id: l.conta_id, paga: !!l.conta_paga, cancelada: !!l.conta_cancelada },
       antesDoFinanceiro: l.antes,
+      naoVirouConta: l.nao_virou,
     };
   });
 }
@@ -715,7 +717,10 @@ const LER_NO_FINANCEIRO = sql`
       WHERE i.prestacao_id = f.id AND i.regra_versao_id IS DISTINCT FROM entrega_regra_vigente_em(p2.unidade_id, i.fim_em)) AS posteriores,
     -- A conta a pagar que vale (a geração mais nova; E30 PR 8): paga (os pagamentos em vigor cobrem a versão que vale) e cancelada.
     cv.conta_id, cv.paga AS conta_paga, cv.cancelada AS conta_cancelada,
-    f.fechada_em < (SELECT desde FROM fin_motoboy_inicio) AS antes
+    f.fechada_em < (SELECT desde FROM fin_motoboy_inicio) AS antes,
+    -- Saiu da fila com o aviso das 3 falhas e sem conta em aberto (revisão do PR 774, 2ª rodada, L3): a tela pede o lançamento à mão.
+    (EXISTS (SELECT 1 FROM fin_automatico_aviso fa WHERE fa.origem = 'motoboy_conta' AND fa.alvo = f.id AND fa.tipo = 'falha')
+      AND (cv.conta_id IS NULL OR cv.cancelada)) AS nao_virou
   FROM (${LER_FECHADAS}) f
   LEFT JOIN LATERAL (
     SELECT l.conta_id,

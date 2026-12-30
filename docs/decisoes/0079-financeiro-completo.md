@@ -666,3 +666,13 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   lance outra." **L2:** a diferença que chega depois do aviso das 3 falhas gera um aviso novo com o devido atualizado ("se já
   lançou à mão, acerte o valor dessa conta"). **L3:** o aviso "Lance à mão" diz o número da prestação e o devido. **L4:** o
   comentário das permissões da prestação voltou ao lugar.
+
+### 2ª rodada da revisão do PR 774 (aprovado com leves; decisões do coordenador)
+- L1: a diferença depois das 3 falhas usa "sem conta em aberto" (não "nunca teve conta"): a 1ª conta cancelada pelo sistema,
+  3 falhas na 2ª e depois +R$ 6,00 dão o aviso. L2 (0219): o aviso de demora só se resolve pela conta criada depois dele (a
+  de uma geração anterior não conta). L3: a tela mostra "Não virou conta: lance à mão em Contas a pagar (devido R$ X)" depois
+  das 3 falhas. L4: "Valor a definir: defina o valor da entrega para virar conta"; "De antes do financeiro: confira se já foi
+  paga"; o topo: "Pague pela conta em Contas a pagar. As de antes do financeiro e as "a definir" não viram conta sozinhas."
+  L5: o motivo longo quebra em mais de uma linha (1280 e celular sem estouro). L6: com o devido zerado numa conta mudada ou
+  paga, o aviso diz para cancelar a conta (estornando antes, se já foi paga); os comentários de `papeis-regras.ts` e do
+  catálogo dos avisos corrigidos.

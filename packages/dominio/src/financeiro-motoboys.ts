@@ -194,9 +194,13 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"versao" | "cancelad
         trx,
         c.unidade_id,
         "diferenca",
-        `A prestação ${daPrestacao(p)} recebeu uma diferença: o devido agora é ${reais(novo)} e a conta a pagar está com ${reais(antes)}. ${
-          c.pago ? "Estorne o pagamento em Contas a pagar, depois acerte o valor desta mesma conta. Não lance outra." : "Confira e acerte o valor desta mesma conta. Não lance outra."
-        }`,
+        novo < 1
+          ? `A prestação ${daPrestacao(p)} recebeu uma diferença e o devido zerou (a conta a pagar está com ${reais(antes)}). Cancele esta conta em Contas a pagar${
+              c.pago ? ", estornando o pagamento antes" : ""
+            }. Não lance outra.`
+          : `A prestação ${daPrestacao(p)} recebeu uma diferença: o devido agora é ${reais(novo)} e a conta a pagar está com ${reais(antes)}. ${
+              c.pago ? "Estorne o pagamento em Contas a pagar, depois acerte o valor desta mesma conta. Não lance outra." : "Confira e acerte o valor desta mesma conta. Não lance outra."
+            }`,
         { contaId: a.conta_id, prestacaoId: a.prestacao_id, ajusteId: a.ajuste_id, devidoCentavos: novo, valorDaContaCentavos: antes },
       ),
     );
@@ -382,7 +386,7 @@ export async function lancarPrestacoesDosMotoboys(
       await sql<{ id: number; prestacao_id: number }>`
         SELECT a.id, a.prestacao_id FROM entrega_prestacao_ajuste a
         JOIN fin_automatico_aviso f ON f.origem = 'motoboy_conta' AND f.alvo = a.prestacao_id AND f.tipo = 'falha'
-        WHERE a.em > f.em AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy l WHERE l.prestacao_id = a.prestacao_id)
+        WHERE a.em > f.em AND ${semContaAberta(sql`a.prestacao_id`)}
           AND NOT EXISTS (SELECT 1 FROM fin_automatico_aviso d WHERE d.origem = 'motoboy_ajuste' AND d.alvo = a.id AND d.tipo = 'diferenca')
         ORDER BY a.id LIMIT ${PRESTACOES_POR_VOLTA}`.execute(db)
     ).rows;

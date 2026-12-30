@@ -51,8 +51,8 @@ export function APagarAosMotoboys() {
         <div className="pn__titulo">
           <h1>A pagar aos motoboys</h1>
           <p className="hor-tela__intro">
-            Vem sozinho das prestações de contas fechadas no caixa, pela regra que os sócios cadastraram. A diferença em dinheiro é registrada aqui, com justificativa. O
-            pagamento é feito pela conta em Contas a pagar. Não pague por fora.
+            Vem sozinho das prestações de contas fechadas no caixa, pela regra que os sócios cadastraram. A diferença em dinheiro é registrada aqui, com justificativa.
+            Pague pela conta em Contas a pagar. As de antes do financeiro e as &quot;a definir&quot; não viram conta sozinhas.
           </p>
         </div>
       </div>
@@ -181,7 +181,9 @@ export function APagarAosMotoboys() {
                       </td>
                       <td data-rotulo="Devido">{valorOuADefinir(p.devidoCentavos)}</td>
                       <td data-rotulo="Conta a pagar" data-testid={`conta-da-prestacao-${p.prestacaoId}`}>
-                        {p.conta ? (
+                        {p.naoVirouConta ? (
+                          <span className="mb-ajuste">{`Não virou conta: lance à mão em Contas a pagar (devido ${valorOuADefinir(p.devidoCentavos)})`}</span>
+                        ) : p.conta && !p.conta.cancelada ? (
                           <>
                             <a href={`/financeiro/contas-a-pagar?conta=${p.conta.id}`}>{`Conta nº ${p.conta.id}`}</a>{" "}
                             <SeloDeSituacao situacao={p.conta.cancelada ? "inativo" : p.conta.paga ? "ok" : "atencao"}>
@@ -189,13 +191,18 @@ export function APagarAosMotoboys() {
                             </SeloDeSituacao>
                           </>
                         ) : p.pelaRegraCentavos === null ? (
-                          <span className="lp-suave">Ainda sem conta: valor a definir</span>
+                          <span className="mb-ajuste lp-suave">Valor a definir: defina o valor da entrega para virar conta</span>
                         ) : p.antesDoFinanceiro ? (
-                          <span className="lp-suave">Ainda sem conta: de antes do financeiro</span>
+                          <span className="mb-ajuste lp-suave">De antes do financeiro: confira se já foi paga</span>
+                        ) : p.conta ? (
+                          <>
+                            <a href={`/financeiro/contas-a-pagar?conta=${p.conta.id}`}>{`Conta nº ${p.conta.id}`}</a>{" "}
+                            <SeloDeSituacao situacao="inativo">Cancelada</SeloDeSituacao>
+                          </>
                         ) : p.devidoCentavos === 0 ? (
-                          <span className="lp-suave">Nada a pagar</span>
+                          <span className="mb-ajuste lp-suave">Nada a pagar</span>
                         ) : (
-                          <span className="lp-suave">A conta entra em alguns minutos</span>
+                          <span className="mb-ajuste lp-suave">A conta entra em alguns minutos</span>
                         )}
                       </td>
                       {dados.podeAjustar && (
