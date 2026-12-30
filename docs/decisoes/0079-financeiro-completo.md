@@ -618,3 +618,34 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - L3: fica como está (a mesma regra das contas a pagar).
 - L4: testes: os códigos `chave_outra` e `mes_ja_lancado` no domínio; a resposta atrasada; a troca de mês com dois envios
   pendentes; o texto do "repetir".
+
+## Adendo do PR 9 (30/12/2026): o movimento dos sócios (H19 ajustada pelas respostas R6 e R9; H26)
+### Decisão
+- Aporte, retirada e pró-labore, sempre com o nome do sócio (o sócio investidor ou o sócio gerente da loja), o valor em
+  centavos, o dia (hoje ou antes), uma descrição e a conta do financeiro por onde o dinheiro entrou (aporte) ou saiu (retirada
+  e pró-labore) (migração 0220, `fin_socio_movimento`). Aporte e retirada ficam fora do resultado (só no fluxo de caixa); o
+  pró-labore, em linha própria abaixo do resultado da operação (H19; o fluxo e o resultado, PRs 17 e 18, leem daqui).
+- **Só os sócios veem e lançam** (resposta R6), numa ação nova e exclusiva, **`financeiro.socios`**: os dois sócios e, como
+  toda ação, o programador; nem o administrador nem o financeiro (que têm `financeiro.ver`). O banco confere a mesma lista
+  (`fin_pode_ver_socios`); a auditoria (alvo `fin_socio_movimento`) só mostra os detalhes a quem tem a ação; o worker nem lê.
+- Nada muda nem se apaga: desfazer é um estorno, com motivo, uma vez só. O mesmo envio (a chave) de novo devolve o já
+  lançado; com outros dados, 409 `ja_gravado`. Os totais por sócio e tipo somam o período inteiro, sem os estornados.
+- **O aporte que pagou uma conta a pagar** (a compra paga com o dinheiro do sócio investidor, resposta R9): leva a conta a
+  pagar e pode não ter conta do financeiro (o dinheiro não passou pela empresa). Nunca em dobro: um aporte em vigor por conta
+  (uma trava por conta; o estorno libera), nunca acima do valor da conta, nunca numa conta que já tem pagamento em vigor; e a
+  conta paga pelo sócio não recebe pagamento pela empresa (gatilho no pagamento, com a mesma trava) até o aporte ser estornado.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D57. P2 (quem lança o movimento dos sócios):** os próprios sócios (e o programador), os mesmos que veem (R6).
+- **D58. O aporte que pagou uma conta a pagar não registra o pagamento da conta:** a conta continua em aberto em Contas a pagar
+  (e não recebe outro pagamento) até o PR 6b, que registra o pagamento "pelo sócio" na própria conta, junto do "já pago" da
+  entrada de mercadoria (D42). Até lá, a pessoa vê a conta em aberto com o motivo na recusa do pagamento.
+- **D59. A tela do movimento dos sócios fica para um PR 9b** (só os sócios abrem): este PR entrega o servidor e as rotas, na
+  matriz de permissões.
+
+### Evidência
+- `packages/banco/testes/migracao-0220.teste.ts` (4 testes) e `packages/dominio/testes/financeiro-socios.teste.ts` (7 testes,
+  com a gestão no papel `erp_app`): quem vê e lança; o mesmo envio; por onde o dinheiro passou; o dia; o sócio é sócio; o
+  estorno e os totais; a auditoria; o aporte que paga uma conta nunca em dobro (de novo, ao mesmo tempo, acima do valor, com
+  a conta já paga, e o pagamento recusado na conta paga pelo sócio até o estorno). Rotas em `matriz-api.teste.ts`; a ação nova
+  em `matriz.teste.ts` e na 0011. 6 sabotagens, todas vermelhas e desfeitas por cópia.

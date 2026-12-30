@@ -9,7 +9,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  aprovarContaAPagar,
   estornarMovimentoDoSocio,
+  pagarContaAPagar,
   lancarContaAPagar,
   lancarMovimentoDoSocio,
   salvarContaFinanceira,
@@ -110,3 +112,45 @@ describe("o movimento dos sócios (H19; resposta R6: só os sócios)", () => {
     expect(ehDeAcaoFinanceira({ acao: "financeiro.socios", resultado: "permitido" })).toBe(true);
   });
 });
+
+describe("o aporte que paga uma conta a pagar (resposta R9): nunca em dobro", () => {
+  async function contaNova(valor = 20_000) {
+    const plano = await verPlanoDeContas(db, adm);
+    const categoria = plano.grupos.flatMap((g) => g.categorias).find((c) => c.tipo === "custo" && c.ativa)!.id;
+    return lancarContaAPagar(db, financeiro, { chave: chave(), categoriaId: categoria, descricao: `Compra no mercado ${++n}`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: valor }] });
+  }
+  const aporteDa = (contaId: number, extra: Record<string, unknown> = {}) => movimento({ contaFinanceiraId: null, contaPagarId: contaId, valorCentavos: 20_000, descricao: "Compra paga pelo sócio investidor", ...extra });
+
+  it("a mesma conta duas vezes: recusada; com o estorno, pode de novo; dois ao mesmo tempo, um só; nunca acima do valor", { timeout: 60_000 }, async () => {
+    const conta = await contaNova();
+    const a = await lancarMovimentoDoSocio(app, dono, aporteDa(conta.id));
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, aporteDa(conta.id)))).message).toContain("já foi paga por um aporte do sócio");
+    await estornarMovimentoDoSocio(app, dono, { id: a.id, motivo: "Foi o outro sócio que pagou" });
+    const b = await lancarMovimentoDoSocio(app, socio, aporteDa(conta.id, { socioId: socio.usuarioId }));
+    expect(b.contaPagarId).toBe(conta.id);
+    // Dois ao mesmo tempo para outra conta: um só entra.
+    const outra = await contaNova();
+    const r = await Promise.allSettled([lancarMovimentoDoSocio(app, dono, aporteDa(outra.id)), lancarMovimentoDoSocio(app, socio, aporteDa(outra.id))]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_socio_movimento WHERE conta_pagar_id = ${outra.id}`.execute(db)).rows[0]!.n).toBe(1);
+    // Acima do valor da conta: recusado.
+    const terceira = await contaNova(5_000);
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, aporteDa(terceira.id, { valorCentavos: 5_001 })))).message).toContain("passa do valor da conta");
+  });
+
+  it("a conta já paga pela empresa não recebe aporte; a conta paga pelo sócio não recebe pagamento (até o estorno do aporte)", { timeout: 60_000 }, async () => {
+    const nome = `Banco pagamento ${++n}`;
+    const conta = await contaNova();
+    await aprovarContaAPagar(db, socio, { id: conta.id, versao: 1 });
+    // A conta paga pelo sócio: o pagamento pela empresa é recusado.
+    const a = await lancarMovimentoDoSocio(app, dono, aporteDa(conta.id));
+    const pagar = () => pagarContaAPagar(db, financeiro, { chave: chave(), id: conta.id, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 20_000 });
+    expect((await erroDe(pagar())).message).toContain("já foi paga com o dinheiro do sócio");
+    // Estornado o aporte, a empresa paga; depois disso, o aporte é recusado.
+    await estornarMovimentoDoSocio(app, dono, { id: a.id, motivo: "A empresa vai pagar" });
+    expect((await pagar()).situacao).toBe("paga");
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, aporteDa(conta.id)))).message).toContain("já tem pagamento registrado");
+    expect(nome).toContain("Banco");
+  });
+});
+

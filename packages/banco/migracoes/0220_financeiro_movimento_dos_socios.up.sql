@@ -61,12 +61,41 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = c.id)) THEN
     RAISE EXCEPTION 'A conta a pagar é de outra loja ou está cancelada.' USING ERRCODE = 'check_violation';
   END IF;
+  -- A conta paga pelo sócio, uma vez só (o dobro): uma trava por conta; nenhum outro aporte em vigor (não estornado) para ela;
+  -- a conta sem pagamento em vigor (já paga pela empresa: não); o aporte não passa do valor da versão que vale.
+  IF NEW.conta_pagar_id IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext('fin_conta_pagar_socio:' || NEW.conta_pagar_id));
+    IF EXISTS (SELECT 1 FROM fin_socio_movimento m WHERE m.conta_pagar_id = NEW.conta_pagar_id
+               AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno x WHERE x.movimento_id = m.id)) THEN
+      RAISE EXCEPTION 'Esta conta a pagar já foi paga por um aporte do sócio (estorne aquele aporte antes).' USING ERRCODE = 'check_violation';
+    END IF;
+    IF EXISTS (SELECT 1 FROM fin_conta_pagar_baixa b WHERE b.conta_id = NEW.conta_pagar_id
+               AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)) THEN
+      RAISE EXCEPTION 'Esta conta a pagar já tem pagamento registrado: o sócio não paga de novo.' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.valor_centavos > (SELECT v.valor_centavos FROM fin_conta_pagar_versao v WHERE v.conta_id = NEW.conta_pagar_id ORDER BY v.versao DESC LIMIT 1) THEN
+      RAISE EXCEPTION 'O aporte passa do valor da conta a pagar.' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
   IF NEW.dia > (SELECT (clock_timestamp() AT TIME ZONE u.fuso_horario)::date FROM unidade u WHERE u.id = NEW.unidade_id) THEN
     RAISE EXCEPTION 'O dia do movimento não pode ser depois de hoje.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER fin_socio_movimento_regra BEFORE INSERT ON fin_socio_movimento FOR EACH ROW EXECUTE FUNCTION fin_socio_movimento_regra();
+
+-- O outro lado do dobro: a conta a pagar que o sócio pagou (aporte em vigor) não recebe pagamento pela empresa (até o PR 6b,
+-- que registra o pagamento "pelo sócio" na própria conta). Uma trava por conta, a mesma do aporte.
+CREATE FUNCTION fin_conta_pagar_baixa_sem_aporte() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('fin_conta_pagar_socio:' || NEW.conta_id));
+  IF EXISTS (SELECT 1 FROM fin_socio_movimento m WHERE m.conta_pagar_id = NEW.conta_id
+             AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno x WHERE x.movimento_id = m.id)) THEN
+    RAISE EXCEPTION 'Esta conta já foi paga com o dinheiro do sócio (aporte): não registre outro pagamento.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER fin_conta_pagar_baixa_sem_aporte BEFORE INSERT ON fin_conta_pagar_baixa FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_baixa_sem_aporte();
 
 -- Desfazer: um estorno, com motivo, uma vez só (a chave primária), por quem tem o cargo.
 CREATE TABLE fin_socio_movimento_estorno (
