@@ -555,7 +555,8 @@ export async function verContaAPagar(db: Banco, ator: Ator | null, dados: { id: 
 
 const esquemaLista = z
   .object({
-    situacao: z.enum(["a_aprovar", "aprovada", "paga_em_parte", "paga", "cancelada"], { error: "Situação inválida." }).optional(),
+    // "em_aberto": tudo que falta pagar (a aprovar, aprovada e paga em parte), para a agenda da tela.
+    situacao: z.enum(["a_aprovar", "aprovada", "paga_em_parte", "paga", "cancelada", "em_aberto"], { error: "Situação inválida." }).optional(),
     limite: z
       .string()
       .regex(/^[0-9]{1,3}$/, "Limite inválido.")
@@ -569,25 +570,37 @@ const esquemaLista = z
 export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: unknown = {}): Promise<{ contas: ContaAPagarNaLista[]; podeMudar: boolean }> {
   const quem = await daUnidade(db, ator, "financeiro.ver");
   const d = validar(esquemaLista, dados);
-  // Aprovada = há aprovação da versão que vale (mudou depois, volta a "a aprovar").
-  const aprovadaSql = sql`EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = c.id
-    AND ap.versao = (SELECT max(v.versao) FROM fin_conta_pagar_versao v WHERE v.conta_id = c.id))`;
-  const filtro =
-    d.situacao === "cancelada"
-      ? sql`AND x.conta_id IS NOT NULL`
-      : d.situacao === "aprovada" || d.situacao === "paga_em_parte" || d.situacao === "paga"
-        ? sql`AND x.conta_id IS NULL AND ${aprovadaSql}`
-        : d.situacao === "a_aprovar"
-          ? sql`AND x.conta_id IS NULL AND NOT ${aprovadaSql}`
-          : sql``;
+  // A situação calculada NA consulta, antes do limite (revisão do PR 740, L1): o corte de N contas nunca esconde a conta da
+  // situação pedida. A mesma regra de `situacaoDaContaAPagar` (comum): cancelada; paga (toda parcela da versão que vale paga
+  // com os pagamentos em vigor); paga em parte (algum pagamento); aprovada; a aprovar.
+  const situacaoSql = sql`(
+    SELECT CASE
+      WHEN x.conta_id IS NOT NULL THEN 'cancelada'
+      WHEN bool_and(pg.pago >= pg.valor) THEN 'paga'
+      WHEN bool_or(pg.pago > 0) THEN 'paga_em_parte'
+      WHEN EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = c.id AND ap.versao = max(pg.versao)) THEN 'aprovada'
+      ELSE 'a_aprovar' END
+    FROM (
+      SELECT v.versao, p.valor_centavos AS valor,
+        coalesce((SELECT sum(b.principal_centavos) FROM fin_conta_pagar_baixa b WHERE b.conta_id = c.id AND b.versao = v.versao AND b.parcela = p.numero
+          AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)), 0) AS pago
+      FROM fin_conta_pagar_versao v JOIN fin_conta_pagar_parcela p ON p.versao_id = v.id
+      WHERE v.conta_id = c.id AND v.versao = (SELECT max(v2.versao) FROM fin_conta_pagar_versao v2 WHERE v2.conta_id = c.id)
+    ) pg)`;
+  const situacoes =
+    d.situacao === undefined ? null : d.situacao === "em_aberto" ? ["a_aprovar", "aprovada", "paga_em_parte"] : [d.situacao];
   const contas = (
     await sql<{ id: number; cancelada: boolean; aprovadas: number[]; anexos: number }>`
-      SELECT c.id, x.conta_id IS NOT NULL AS cancelada,
-        ARRAY(SELECT ap.versao FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = c.id) AS aprovadas,
-        (SELECT count(*)::int FROM fin_conta_pagar_anexo a WHERE a.conta_id = c.id) AS anexos
-      FROM fin_conta_pagar c LEFT JOIN fin_conta_pagar_cancelamento x ON x.conta_id = c.id
-      WHERE c.unidade_id = ${quem.unidadeId} ${filtro}
-      ORDER BY c.id DESC LIMIT ${d.limite ?? 200}`.execute(db)
+      SELECT q.id, q.cancelada, q.aprovadas, q.anexos FROM (
+        SELECT c.id, x.conta_id IS NOT NULL AS cancelada,
+          ARRAY(SELECT ap.versao FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = c.id) AS aprovadas,
+          (SELECT count(*)::int FROM fin_conta_pagar_anexo a WHERE a.conta_id = c.id) AS anexos,
+          ${situacaoSql} AS situacao
+        FROM fin_conta_pagar c LEFT JOIN fin_conta_pagar_cancelamento x ON x.conta_id = c.id
+        WHERE c.unidade_id = ${quem.unidadeId}
+      ) q
+      WHERE ${situacoes === null ? sql`true` : sql`q.situacao = ANY(${situacoes}::text[])`}
+      ORDER BY q.id DESC LIMIT ${d.limite ?? 200}`.execute(db)
   ).rows;
   const baixasDaLista = await baixasDasContas(
     db,
@@ -613,7 +626,7 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
       );
       const situacao: SituacaoDaContaAPagar = situacaoDaContaAPagar({ cancelada: c.cancelada, aprovada: c.aprovadas.includes(v.versao), parcelas: pagos });
       // O filtro da situação foi feito na primeira leitura; a conta que mudou entre as duas fica de fora do filtro dela.
-      if (d.situacao && d.situacao !== situacao) return [];
+      if (situacoes !== null && !situacoes.includes(situacao)) return [];
       return [{
         id: c.id,
         situacao,
@@ -787,14 +800,17 @@ export async function pagarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
   if (d.dia < "2020-01-01" || d.dia > (await hojeNaLoja(db, quem.unidadeId))) throw new ErroDeRegra("dados_invalidos", "O pagamento é de hoje ou de um dia que já passou.");
   const comprovante = d.comprovante ? await prepararArquivo(d.comprovante.arquivo, d.comprovante.nome) : null;
   const valores = { principal: d.valorCentavos, juros: d.jurosCentavos ?? 0, multa: d.multaCentavos ?? 0, desconto: d.descontoCentavos ?? 0 };
+  let aviso: string | undefined;
   try {
     await db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_conta_pagar_baixa_envio:${d.chave}`}))`.execute(trx);
       const ja = (
-        await sql<{ conta_id: number; versao: number; parcela: number; conta_financeira_id: number; dia: string; principal: string; juros: string; multa: string; desconto: string; sha: string | null; unidade_id: number }>`
+        await sql<{ conta_id: number; versao: number; parcela: number; conta_financeira_id: number; dia: string; principal: string; juros: string; multa: string; desconto: string; sha: string | null; unidade_id: number; estornado_por: string | null; estornado_em: string | null }>`
           SELECT b.conta_id, b.versao, b.parcela, b.conta_financeira_id, to_char(b.dia, 'YYYY-MM-DD') AS dia, b.principal_centavos::text AS principal,
-            b.juros_centavos::text AS juros, b.multa_centavos::text AS multa, b.desconto_centavos::text AS desconto, k.sha256 AS sha, c.unidade_id
+            b.juros_centavos::text AS juros, b.multa_centavos::text AS multa, b.desconto_centavos::text AS desconto, k.sha256 AS sha, c.unidade_id,
+            ue.nome AS estornado_por, to_char(e.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS estornado_em
           FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id LEFT JOIN fin_conta_pagar_baixa_comprovante k ON k.baixa_id = b.id
+          LEFT JOIN fin_conta_pagar_baixa_estorno e ON e.baixa_id = b.id LEFT JOIN usuario ue ON ue.id = e.por
           WHERE b.chave = ${d.chave}`.execute(trx)
       ).rows[0];
       if (ja) {
@@ -811,6 +827,8 @@ export async function pagarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
           Number(ja.desconto) === valores.desconto &&
           ja.sha === (comprovante?.sha256 ?? null);
         if (!igual) throw new ErroDeRegra("conflito", "Este pagamento já foi gravado com outros dados. Abra a conta de novo.");
+        // Reenvio de um pagamento que já foi estornado (revisão do PR 740, L5): devolve a situação de agora, com o aviso.
+        if (ja.estornado_por) aviso = `Este pagamento foi estornado por ${ja.estornado_por}. A conta mostra a situação de agora.`;
         return;
       }
       const conta = (await sql<{ id: number }>`SELECT id FROM fin_conta_pagar WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
@@ -856,20 +874,40 @@ export async function pagarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
   } catch (e) {
     traduzir(e);
   }
-  return montarDetalhe(db, quem.unidadeId, d.id, quem);
+  const detalhe = await montarDetalhe(db, quem.unidadeId, d.id, quem);
+  return aviso ? { ...detalhe, aviso } : detalhe;
 }
 
 /**
- * Estorna um pagamento (um registro contrário, com motivo; a parcela volta a ficar em aberto). Quem registrou o pagamento pode
- * estorná-lo (D23, decidido pelo responsável em 30/12/2026: "Quem registrou"). Já estornado: devolve a conta como está.
+ * Estorna um pagamento (um registro contrário, com motivo; a parcela volta a ficar em aberto). Estorna quem registrou aquele
+ * pagamento OU os sócios e o programador (D23: decidido pelo responsável em 30/12/2026, "Quem registrou", com a leitura do
+ * coordenador na revisão do PR 740, B1: se quem registrou sair da empresa, um sócio resolve). Os outros com
+ * financeiro.gerenciar são recusados, com a recusa na auditoria. Já estornado: devolve a conta como está.
  */
 export async function estornarPagamentoDaConta(db: Banco, ator: Ator | null, dados: unknown): Promise<DetalheDaContaAPagar> {
   const quem = await daUnidade(db, ator, "financeiro.gerenciar", ALVO_DA_BAIXA);
   const d = validar(esquemaEstornar, dados);
   const baixa = (
-    await sql<{ conta_id: number }>`SELECT b.conta_id FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id WHERE b.id = ${d.baixaId} AND c.unidade_id = ${quem.unidadeId}`.execute(db)
+    await sql<{ conta_id: number; por: number; por_nome: string; parcela: number; versao: number; principal: string; juros: string; multa: string; desconto: string }>`
+      SELECT b.conta_id, b.por, u.nome AS por_nome, b.parcela, b.versao, b.principal_centavos::text AS principal, b.juros_centavos::text AS juros,
+        b.multa_centavos::text AS multa, b.desconto_centavos::text AS desconto
+      FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id JOIN usuario u ON u.id = b.por
+      WHERE b.id = ${d.baixaId} AND c.unidade_id = ${quem.unidadeId}`.execute(db)
   ).rows[0];
   if (!baixa) throw new ErroDeRegra("nao_encontrado", "Pagamento não encontrado.");
+  if (baixa.por !== quem.usuarioId && !pode(quem.cargoAtivo, "financeiro.contas_pagar_aprovar")) {
+    await auditar(db, {
+      usuarioId: quem.usuarioId,
+      acao: "financeiro.gerenciar",
+      resultado: "recusado",
+      alvoTipo: ALVO_DA_BAIXA,
+      alvoId: d.baixaId,
+      detalhes: { motivo: "nao_registrou_o_pagamento", contaId: baixa.conta_id, cargoAtivo: quem.cargoAtivo },
+      ip: quem.ip,
+    });
+    throw new ErroDeRegra("sem_permissao", "Só quem registrou o pagamento, os sócios ou o programador estornam.");
+  }
+  const valores = { principal: Number(baixa.principal), juros: Number(baixa.juros), multa: Number(baixa.multa), desconto: Number(baixa.desconto) };
   try {
     await db.transaction().execute(async (trx) => {
       await sql`SELECT id FROM fin_conta_pagar WHERE id = ${baixa.conta_id} FOR UPDATE`.execute(trx);
@@ -881,7 +919,20 @@ export async function estornarPagamentoDaConta(db: Banco, ator: Ator | null, dad
         resultado: "permitido",
         alvoTipo: ALVO_DA_BAIXA,
         alvoId: d.baixaId,
-        detalhes: { operacao: "estornar_pagamento_da_conta", contaId: baixa.conta_id, motivo: d.motivo },
+        // O valor, a parcela e quem tinha registrado o pagamento (revisão do PR 740, L3; regra fin_ da auditoria).
+        detalhes: {
+          operacao: "estornar_pagamento_da_conta",
+          contaId: baixa.conta_id,
+          versao: baixa.versao,
+          parcela: baixa.parcela,
+          principalCentavos: valores.principal,
+          jurosCentavos: valores.juros,
+          multaCentavos: valores.multa,
+          descontoCentavos: valores.desconto,
+          totalCentavos: valores.principal + valores.juros + valores.multa - valores.desconto,
+          registradoPor: { id: baixa.por, nome: baixa.por_nome },
+          motivo: d.motivo,
+        },
         ip: quem.ip,
       });
     });

@@ -133,6 +133,12 @@ describe("migração 0202: pagar a conta a pagar", () => {
       await expect(x.query("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES ($1, 'Errado', $2)", [conta, l.socio])).rejects.toThrow(/estorne o pagamento/);
       // Comprovante só junto da baixa; estorno uma vez; depois do estorno, muda.
       await expect(x.query("INSERT INTO fin_conta_pagar_baixa_comprovante (baixa_id, tipo, conteudo, sha256) VALUES ($1, 'application/pdf', '%PDF-1', $2)", [primeira, "d".repeat(64)])).rejects.toThrow(/junto do pagamento/);
+      // B1 (revisão do PR 740): estorna quem registrou ou um sócio (ou o programador); o administrador, não.
+      const adm = (await q<{ id: number }>("INSERT INTO usuario (login, nome, senha_hash) VALUES ('m202.adm', 'm202.adm', 'x') RETURNING id"))[0]!.id;
+      await q("INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES ($1, 'administrador', $2)", [adm, l.unidade]);
+      await expect(x.query("INSERT INTO fin_conta_pagar_baixa_estorno (baixa_id, motivo, por) VALUES ($1, 'Não fui eu', $2)", [primeira, adm])).rejects.toThrow(/Só quem registrou o pagamento, os sócios ou o programador estornam/);
+      const doSocio = (await pagar(x, l, conta, 100)).rows[0]!.id;
+      await x.query("INSERT INTO fin_conta_pagar_baixa_estorno (baixa_id, motivo, por) VALUES ($1, 'O sócio estorna', $2)", [doSocio, l.outro]);
       await x.query("INSERT INTO fin_conta_pagar_baixa_estorno (baixa_id, motivo, por) VALUES ($1, 'Errado', $2)", [primeira, l.financeiro]);
       await expect(x.query("INSERT INTO fin_conta_pagar_baixa_estorno (baixa_id, motivo, por) VALUES ($1, 'De novo', $2)", [primeira, l.financeiro])).rejects.toThrow(/fin_conta_pagar_baixa_estorno_pkey/);
       await x.query("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES ($1, 'Depois do estorno', $2)", [conta, l.socio]);

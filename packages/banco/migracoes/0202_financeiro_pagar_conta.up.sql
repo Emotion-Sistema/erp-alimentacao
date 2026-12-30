@@ -158,21 +158,32 @@ BEGIN
 END $$;
 CREATE TRIGGER fin_conta_pagar_baixa_comprovante_regra BEFORE INSERT ON fin_conta_pagar_baixa_comprovante FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_baixa_comprovante_regra();
 
--- O estorno: a conta travada, só READ COMMITTED (pagar e estornar ao mesmo tempo entram um depois do outro).
+-- O estorno: a conta travada, só READ COMMITTED (pagar e estornar ao mesmo tempo entram um depois do outro). Estorna quem
+-- registrou aquele pagamento OU os sócios e o programador (os mesmos da aprovação, fin_pode_aprovar_conta): D23, decidido
+-- pelo responsável em 30/12/2026 ("Quem registrou"), com a leitura do coordenador (se quem registrou sair, um sócio resolve).
 CREATE FUNCTION fin_conta_pagar_baixa_estorno_regra() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  registrou integer;
+  loja integer;
 BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'A conta a pagar só muda em READ COMMITTED.' USING ERRCODE = 'check_violation';
   END IF;
-  PERFORM 1 FROM fin_conta_pagar c JOIN fin_conta_pagar_baixa b ON b.conta_id = c.id WHERE b.id = NEW.baixa_id FOR UPDATE OF c;
+  SELECT b.por, c.unidade_id INTO registrou, loja
+  FROM fin_conta_pagar c JOIN fin_conta_pagar_baixa b ON b.conta_id = c.id WHERE b.id = NEW.baixa_id FOR UPDATE OF c;
+  IF NEW.por IS DISTINCT FROM registrou AND NOT fin_pode_aprovar_conta(NEW.por, loja) THEN
+    RAISE EXCEPTION 'Só quem registrou o pagamento, os sócios ou o programador estornam.' USING ERRCODE = 'check_violation';
+  END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER fin_conta_pagar_baixa_estorno_regra BEFORE INSERT ON fin_conta_pagar_baixa_estorno FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_baixa_estorno_regra();
 
--- Conta com pagamento em vigor (não estornado) não muda nem é cancelada (D20): estorne o pagamento antes. Gatilhos à parte,
--- depois das regras da 0197 (a ordem é a do nome: "regra" vem antes de "sem_pagamento"), que já travaram a conta.
+-- Conta com pagamento em vigor (não estornado) não muda nem é cancelada (D20): estorne o pagamento antes. Gatilhos à parte;
+-- cada um trava a conta (não depende da ordem dos gatilhos).
 CREATE FUNCTION fin_conta_pagar_sem_pagamento() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  -- A conta travada aqui também (revisão do PR 740, L6): a regra não depende da ordem dos nomes dos gatilhos.
+  PERFORM 1 FROM fin_conta_pagar WHERE id = NEW.conta_id FOR UPDATE;
   IF EXISTS (SELECT 1 FROM fin_conta_pagar_baixa b WHERE b.conta_id = NEW.conta_id
              AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)) THEN
     RAISE EXCEPTION 'A conta tem pagamento registrado: estorne o pagamento antes de mudar ou cancelar.' USING ERRCODE = 'check_violation';

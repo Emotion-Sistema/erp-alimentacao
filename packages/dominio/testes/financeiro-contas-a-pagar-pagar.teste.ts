@@ -244,3 +244,82 @@ describe("pagar: comprovante e auditoria", () => {
     expect(JSON.stringify(doGerente)).not.toMatch(/principalCentavos|totalCentavos/);
   });
 });
+
+describe("revisão do PR 740", () => {
+  it("B1: estorna quem registrou o pagamento ou um sócio (e o programador); outra pessoa com financeiro.gerenciar é recusada, com registro", { timeout: 60_000 }, async () => {
+    const c = await contaAprovada();
+    const d = await pagarContaAPagar(db, financeiro, pagamento(c, { valorCentavos: 1_000 }));
+    const baixaId = d.baixas[0]!.id;
+    // O administrador (tem financeiro.gerenciar, não é sócio nem registrou): recusado e na auditoria.
+    const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${adm.usuarioId} AND resultado = 'recusado' AND alvo_tipo = 'fin_conta_pagar_baixa'`.execute(db)).rows[0]!.n;
+    const recusa = await erroDe(estornarPagamentoDaConta(db, adm, { baixaId, motivo: "Não fui eu" }));
+    expect([recusa.codigo, recusa.message]).toEqual(["sem_permissao", "Só quem registrou o pagamento, os sócios ou o programador estornam."]);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${adm.usuarioId} AND resultado = 'recusado' AND alvo_tipo = 'fin_conta_pagar_baixa'`.execute(db)).rows[0]!.n).toBe(antes + 1);
+    // Quem registrou passa.
+    expect((await estornarPagamentoDaConta(db, financeiro, { baixaId, motivo: "Fui eu" })).baixas[0]!.estorno?.motivo).toBe("Fui eu");
+    // Um sócio estorna o pagamento que outra pessoa registrou.
+    const outro = (await pagarContaAPagar(db, financeiro, pagamento(c, { valorCentavos: 1_000 }))).baixas[0]!.id;
+    expect((await estornarPagamentoDaConta(db, investidor, { baixaId: outro, motivo: "Quem registrou saiu" })).baixas.find((b) => b.id === outro)!.estorno?.motivo).toBe("Quem registrou saiu");
+  });
+
+  it("L3: o estorno na auditoria traz o valor, a parcela e quem tinha registrado o pagamento", async () => {
+    const c = await contaAprovada();
+    const b = (await pagarContaAPagar(db, financeiro, pagamento(c, { parcela: 2, valorCentavos: 4_000, jurosCentavos: 10 }))).baixas[0]!;
+    await estornarPagamentoDaConta(db, socio, { baixaId: b.id, motivo: "Conta errada" });
+    const aud = (await sql<{ d: Record<string, unknown> }>`SELECT detalhes AS d FROM auditoria WHERE alvo_tipo = 'fin_conta_pagar_baixa' AND alvo_id = ${String(b.id)} AND detalhes->>'operacao' = 'estornar_pagamento_da_conta'`.execute(db)).rows;
+    expect(aud).toHaveLength(1);
+    expect(aud[0]!.d).toMatchObject({ parcela: 2, principalCentavos: 4_000, jurosCentavos: 10, totalCentavos: 4_010, registradoPor: { id: financeiro.usuarioId }, motivo: "Conta errada" });
+  });
+
+  it("L4 (hipótese): desconto igual ao valor pago, total zero, é aceito", async () => {
+    const c = await contaAprovada();
+    const d = await pagarContaAPagar(db, financeiro, pagamento(c, { valorCentavos: 500, descontoCentavos: 500 }));
+    expect(d.baixas[0]).toMatchObject({ principalCentavos: 500, descontoCentavos: 500, totalCentavos: 0 });
+  });
+
+  it("L5: o reenvio de um pagamento já estornado (mesma chave) devolve a situação de agora com o aviso", async () => {
+    const c = await contaAprovada();
+    const envio = pagamento(c, { valorCentavos: 2_500 });
+    const d = await pagarContaAPagar(db, financeiro, envio);
+    await estornarPagamentoDaConta(db, financeiro, { baixaId: d.baixas[0]!.id, motivo: "Errado" });
+    const reenvio = await pagarContaAPagar(db, financeiro, envio);
+    expect(reenvio.situacao).toBe("aprovada");
+    expect(reenvio.aviso).toContain("Este pagamento foi estornado");
+    expect(await baixas(c.id)).toBe(1);
+    expect((await pagarContaAPagar(db, financeiro, pagamento(c, { valorCentavos: 100 }))).aviso).toBeUndefined();
+  });
+
+  it("L1: a lista separa a situação antes do limite; com limite pequeno, a conta em aberto não some atrás das pagas", { timeout: 60_000 }, async () => {
+    const aberta = await contaAprovada(nome("Aberta antiga"));
+    // Três contas pagas mais novas que a aberta.
+    for (let i = 0; i < 3; i++) {
+      const c = await contaAprovada();
+      await pagarContaAPagar(db, financeiro, pagamento(c));
+      await pagarContaAPagar(db, financeiro, pagamento(c, { parcela: 2, valorCentavos: 5_000 }));
+    }
+    const emAberto = await listarContasAPagar(db, financeiro, { situacao: "em_aberto", limite: "1" });
+    expect(emAberto.contas.map((x) => x.id)).toEqual([expect.any(Number)]);
+    expect(emAberto.contas[0]!.situacao).not.toBe("paga");
+    const aprovadas = await listarContasAPagar(db, financeiro, { situacao: "aprovada", limite: "500" });
+    expect(aprovadas.contas.some((x) => x.id === aberta.id)).toBe(true);
+    const pagas = await listarContasAPagar(db, financeiro, { situacao: "paga", limite: "3" });
+    expect(pagas.contas).toHaveLength(3);
+    expect(pagas.contas.every((x) => x.situacao === "paga")).toBe(true);
+  });
+
+  it("L2: outra loja não paga, não estorna e não baixa o comprovante de uma conta desta", { timeout: 60_000 }, async () => {
+    const c = await contaAprovada();
+    const pdf = Buffer.from(`%PDF-1.4\n% L2 ${sufixo}\n`);
+    const b = (await pagarContaAPagar(db, financeiro, pagamento(c, { valorCentavos: 1_000, comprovante: { arquivo: pdf.toString("base64") } }))).baixas[0]!;
+    // Um sócio só da outra loja (cargo vigente lá).
+    const outraLoja = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja L2")} FROM unidade WHERE id = ${socio.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    const deFora = { ...investidor, unidadeId: outraLoja };
+    expect((await erroDe(pagarContaAPagar(db, deFora, pagamento(c, { valorCentavos: 1_000 })))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(estornarPagamentoDaConta(db, deFora, { baixaId: b.id, motivo: "De fora" }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(arquivoDoComprovanteDaBaixa(db, deFora, String(b.id)))).codigo).toBe("nao_encontrado");
+    // Nada gravado: nem outro pagamento, nem o estorno.
+    expect(await baixas(c.id)).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_conta_pagar_baixa_estorno WHERE baixa_id = ${b.id}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+});
+

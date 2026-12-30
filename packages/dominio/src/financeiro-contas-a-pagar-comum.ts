@@ -124,4 +124,6 @@ export type DetalheDaContaAPagar = {
   pagoPorParcela: PagoDaParcela[];
   /** Quem está vendo pode registrar um pagamento agora (tem a ação, a conta está aprovada e falta pagar). */
   podePagar: boolean;
+  /** Aviso do servidor sobre o envio (ex.: o reenvio de um pagamento que já foi estornado). A tela mostra a situação de agora. */
+  aviso?: string;
 };
