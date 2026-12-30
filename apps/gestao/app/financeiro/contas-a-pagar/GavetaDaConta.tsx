@@ -37,6 +37,7 @@ import {
   NOME_DO_TIPO_DE_CONTA,
   type ContasFinanceiras,
 } from "@erp/dominio/financeiro-contas";
+import { textoDoRateio } from "@erp/dominio/despesas-fixas";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import {
   AjudaRecolhida,
@@ -413,6 +414,26 @@ function AbaDaConta({
             <dt>Origem</dt>
             <dd>Compra recebida (entrada de mercadoria nº {conta.entradaId}): nasceu sozinha da entrada.</dd>
           </div>
+        )}
+        {conta.origem === "despesa_fixa" && conta.despesaFixa && (
+          <>
+            <div data-testid="origem-da-conta">
+              <dt>Origem</dt>
+              <dd>
+                Despesa fixa “{conta.despesaFixa.descricao}”, conta de{" "}
+                {conta.despesaFixa.mes.split("-").reverse().join("/")}
+                {conta.despesaFixa.automatica
+                  ? conta.despesaFixa.herdouAprovacao
+                    ? ": gerada pelo “repetir todo mês”, já aprovada com a despesa fixa."
+                    : ": gerada pelo “repetir todo mês”."
+                  : ": lançada à mão."}
+              </dd>
+            </div>
+            <div data-testid="rateio-da-conta">
+              <dt>Rateio</dt>
+              <dd>{textoDoRateio(conta.despesaFixa.rateio)}</dd>
+            </div>
+          </>
         )}
         <div>
           <dt>Categoria</dt>
@@ -1151,7 +1172,9 @@ function Historico({ conta }: { conta: DetalheDaContaAPagar }) {
         v.versao === 1
           ? conta.origem === "compra"
             ? `Nasceu da compra recebida (entrada de ${v.por}, ${reais(v.valorCentavos)})`
-            : `Lançada por ${v.por} (${reais(v.valorCentavos)})`
+            : conta.despesaFixa?.automatica
+              ? `Gerada pela despesa fixa, pelo “repetir todo mês” (${reais(v.valorCentavos)})`
+              : `Lançada por ${v.por} (${reais(v.valorCentavos)})`
           : `Mudada por ${v.por} (versão ${v.versao}, ${reais(v.valorCentavos)}): ${v.motivo ?? ""}`,
     })),
     ...conta.aprovacoes.map((a) => ({

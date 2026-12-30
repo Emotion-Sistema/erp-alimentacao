@@ -20,3 +20,8 @@
   a entrada antiga com custo novo não avisa na hora.
 - L1 a L4 na 0214 e no domínio (mês do "repetir" limitado; o worker longe da conta à mão; 24 horas do dia de gerar; o reenvio
   comparado com o que foi mandado). L5: D52 na 0079. Sabotagens vermelhas.
+
+## PR 7b: tela das despesas fixas
+- `/financeiro/despesas-fixas` na lista padrão com gaveta (visões, colunas, formulário com o rateio em % e a soma à vista,
+  aprovar, lançar a conta de um mês, contas e histórico); a gaveta da conta a pagar mostra a origem "despesa fixa" e o rateio.
+- Teste de tela com 7 casos; menu, aplicativo do financeiro e inventário (linha 76) atualizados.

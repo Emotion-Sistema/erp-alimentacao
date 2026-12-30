@@ -182,6 +182,23 @@ describe("a conta de cada mês", () => {
     expect((await erroDe(lancarContaDoMesDaDespesaFixa(app, adm, { ...envio, vencimento: vencimentoNoMes(seguinteMes(), 10) }))).dados).toMatchObject({ codigo: "ja_gravado" });
   });
 
+  it("os códigos do 409 da conta do mês: chave_outra (a chave já foi de outro mês) e mes_ja_lancado (o mês já tem conta) (revisão do PR 772)", { timeout: 60_000 }, async () => {
+    const d = await lancarDespesaFixa(app, adm, modelo());
+    const k = chave();
+    await lancarContaDoMesDaDespesaFixa(app, adm, { chave: k, id: d.id, versao: 1, mes });
+    const outraChave = await erroDe(lancarContaDoMesDaDespesaFixa(app, adm, { chave: k, id: d.id, versao: 1, mes: seguinteMes() }));
+    expect(outraChave.codigo).toBe("conflito");
+    expect(outraChave.dados).toMatchObject({ codigo: "chave_outra" });
+    const jaTem = await erroDe(lancarContaDoMesDaDespesaFixa(app, adm, { chave: chave(), id: d.id, versao: 1, mes }));
+    expect(jaTem.codigo).toBe("conflito");
+    expect(jaTem.dados).toMatchObject({ codigo: "mes_ja_lancado" });
+    // A chave de um modelo usada para mudar outro modelo: "chave_outra".
+    const outro = await lancarDespesaFixa(app, adm, modelo());
+    const k2 = chave();
+    await mudarDespesaFixa(app, adm, { id: d.id, versao: 1, chave: k2, motivo: "Reajuste", ...camposDe(d), valorCentavos: 260_000 });
+    expect((await erroDe(mudarDespesaFixa(app, adm, { id: outro.id, versao: 1, chave: k2, motivo: "Reajuste", ...camposDe(outro), valorCentavos: 1 }))).dados).toMatchObject({ codigo: "chave_outra" });
+  });
+
   it("repetir: no dia certo, uma vez só (quatro voltas ao mesmo tempo); a do modelo aprovado nasce aprovada (H3); a do não aprovado, a aprovar", { timeout: 90_000 }, async () => {
     const aprovado = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: mes, diaVencimento: 5, rateio: [{ frente: "cafeteria", centesimos: 10000 }] }));
     await aprovarDespesaFixa(app, socio, { id: aprovado.id, versao: 1 });
@@ -344,9 +361,71 @@ describe("o mês que o worker não gerou", () => {
     }
   });
 
+  it("as 24 horas contam da aprovação do modelo: \"repetir\" ligado há 3 dias e aprovado agora não avisa em 0 h nem em 23 h, e avisa em 25 h (PR 771, L3)", { timeout: 60_000 }, async () => {
+    const d = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: mes, diaVencimento: 15 }));
+    // O "repetir" ligado há 3 dias (só no banco de teste).
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE fin_despesa_fixa_versao SET em = em - interval '3 days' WHERE despesa_id = ${d.id}`.execute(trx);
+    });
+    await aprovarDespesaFixa(app, socio, { id: d.id, versao: 1 });
+    const f = `teste_erro_l3c_${sufixo}`;
+    await sql.raw(`CREATE FUNCTION ${f}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.despesa_id = ${d.id} THEN RAISE EXCEPTION 'erro simulado' USING ERRCODE = '40P01'; END IF; RETURN NEW; END $$`).execute(db);
+    await sql.raw(`CREATE TRIGGER ${f} BEFORE INSERT ON fin_conta_pagar_despesa_fixa FOR EACH ROW EXECUTE FUNCTION ${f}()`).execute(db);
+    const avisos = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_despesa_fixa_falha WHERE despesa_id = ${d.id}`.execute(db)).rows[0]!.n;
+    const em = (horas: number) => new Date(Date.now() + horas * 60 * 60_000);
+    try {
+      await gerarContasDasDespesasFixas(worker, { agora: em(0), hoje: `${mes}-15` });
+      expect(await avisos()).toBe(0);
+      await gerarContasDasDespesasFixas(worker, { agora: em(23), hoje: `${mes}-15` });
+      expect(await avisos()).toBe(0);
+      await gerarContasDasDespesasFixas(worker, { agora: em(25), hoje: `${mes}-15` });
+      expect(await avisos()).toBe(1);
+    } finally {
+      await sql.raw(`DROP TRIGGER ${f} ON fin_conta_pagar_despesa_fixa`).execute(db);
+      await sql.raw(`DROP FUNCTION ${f}()`).execute(db);
+    }
+  });
+
+  it("os meses sem conta, do \"a partir de\" até hoje: cada um pode ser lançado pela própria despesa fixa (PR 7b, L1)", { timeout: 60_000 }, async () => {
+    const d = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: mes, diaVencimento: 31 }));
+    const antes = await verDespesaFixa(app, financeiro, { id: d.id });
+    expect(antes.mesesSemConta[0]).toBe(mes);
+    expect(antes.mesesSemConta.every((m) => m >= mes && m <= seguinteMes())).toBe(true);
+    await lancarContaDoMesDaDespesaFixa(app, adm, { chave: chave(), id: d.id, versao: 1, mes });
+    expect((await verDespesaFixa(app, financeiro, { id: d.id })).mesesSemConta).not.toContain(mes);
+    // Com o "repetir" desligado, nenhum.
+    const semRepetir = await lancarDespesaFixa(app, adm, modelo());
+    expect(semRepetir.mesesSemConta).toEqual([]);
+  });
+
   it("o aviso no catálogo: título, ícone e o destino Contas a pagar, que exige financeiro.ver", () => {
     expect(aparenciaDoAviso("fin.despesa_fixa.falhou", "alerta").titulo).toBe("Despesa fixa sem a conta do mês");
     expect(destinoDoAviso("financeiro", "fin.despesa_fixa.falhou", "alerta", {}).destino?.caminho).toBe("/financeiro/contas-a-pagar");
     expect(destinoDoAviso("gerente", "fin.despesa_fixa.falhou", "alerta", {}).visivel).toBe(false);
+  });
+});
+
+describe("o que a tela usa (PR 7b)", () => {
+  it("o percentual digitado vira centésimos de ponto, sem número quebrado; o texto do rateio; as visões", async () => {
+    const { centesimosDoTexto, centesimosNoCampo, textoDoRateio, naVisaoDaDespesaFixa } = await import("../src/financeiro-despesas-fixas-comum");
+    expect(["33,33", "50", "12,5", "100%", "0,01", "", " 7 "].map(centesimosDoTexto)).toEqual([3333, 5000, 1250, 10000, 1, 0, 700]);
+    expect(["abc", "100,01", "1,234", "-5", "1000"].map(centesimosDoTexto)).toEqual([null, null, null, null, null]);
+    expect([3333, 5000, 1250, 1].map(centesimosNoCampo)).toEqual(["33,33", "50", "12,50", "0,01"]);
+    expect(textoDoRateio([{ frente: "cozinha", centesimos: 7000 }, { frente: "delivery", centesimos: 3000 }])).toBe("Cozinha 70% · Delivery 30%");
+    expect(textoDoRateio([])).toBe("Comum (sem rateio)");
+    const d = (aprovada: boolean, repetir: boolean) => ({ aprovada, atual: { repetir } as never });
+    expect(naVisaoDaDespesaFixa(d(true, true), "repetindo")).toBe(true);
+    expect(naVisaoDaDespesaFixa(d(true, true), "a_aprovar")).toBe(false);
+    expect(naVisaoDaDespesaFixa(d(false, false), "a_aprovar")).toBe(true);
+    expect(naVisaoDaDespesaFixa(d(false, false), "a_mao")).toBe(true);
+    expect(naVisaoDaDespesaFixa(d(false, true), "todas")).toBe(true);
+    const { mesesSemContaDoRepetir } = await import("../src/financeiro-despesas-fixas-comum");
+    // Do "a partir de" até hoje; o mês seguinte só depois do dia de gerar dele; no máximo 12 meses para trás.
+    expect(mesesSemContaDoRepetir("2027-01", 20, "2027-03-10", new Set(["2027-02"]))).toEqual(["2027-01", "2027-03"]);
+    expect(mesesSemContaDoRepetir("2027-01", 5, "2027-03-27", new Set())).toEqual(["2027-01", "2027-02", "2027-03", "2027-04"]);
+    expect(mesesSemContaDoRepetir("2025-01", 20, "2027-03-10", new Set())).toHaveLength(13);
+    expect(mesesSemContaDoRepetir(null, 20, "2027-03-10", new Set())).toEqual([]);
   });
 });
