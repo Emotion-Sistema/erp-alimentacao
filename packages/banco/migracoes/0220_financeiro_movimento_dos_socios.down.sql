@@ -10,6 +10,7 @@ BEGIN
 END $$;
 DROP TRIGGER fin_conta_pagar_baixa_sem_aporte ON fin_conta_pagar_baixa;
 DROP FUNCTION fin_conta_pagar_baixa_sem_aporte();
+DROP FUNCTION fin_conta_pagar_aviso_pelo_socio_em(bigint);
 DROP TABLE fin_socio_movimento_estorno;
 DROP FUNCTION fin_socio_movimento_estorno_regra();
 DROP TABLE fin_socio_movimento;

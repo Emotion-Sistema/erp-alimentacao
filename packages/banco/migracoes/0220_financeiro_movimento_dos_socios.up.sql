@@ -114,3 +114,11 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER fin_socio_movimento_estorno_regra BEFORE INSERT ON fin_socio_movimento_estorno FOR EACH ROW EXECUTE FUNCTION fin_socio_movimento_estorno_regra();
+
+-- O aviso de vencimento (0205) da conta que o sócio pagou (aporte em vigor) sai sozinho quando o aporte entra: a conta não
+-- parece devida (D58, decisão do coordenador). Estornado o aporte, a conta volta a ser devida (e o aviso a contar).
+CREATE FUNCTION fin_conta_pagar_aviso_pelo_socio_em(aviso bigint) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT min(m.em) FROM fin_conta_pagar_aviso x JOIN fin_socio_movimento m ON m.conta_pagar_id = x.conta_id
+  WHERE x.aviso_id = aviso AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id)
+$$;
+

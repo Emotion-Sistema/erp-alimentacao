@@ -110,7 +110,14 @@ export type ContaAPagarNaLista = {
   proximoVencimento: string | null;
   /** As parcelas que ainda faltam pagar (vazio na paga e na cancelada), na ordem: a agenda é por parcela (revisão do PR 748, B2). */
   emAberto: ParcelaEmAberto[];
+  /** Paga com o dinheiro do sócio (aporte em vigor; D58): aguardando o registro na conta. Não entra em atrasadas, hoje e semana. */
+  pagaPeloSocio: PagaPeloSocio | null;
 };
+
+/** A conta paga com o dinheiro do sócio (E30 PR 9, D58): quem e em que dia. */
+export type PagaPeloSocio = { socio: string; dia: string };
+/** "Paga pelo sócio Fulano em 30/12/2026. Aguardando o registro na conta." */
+export const textoDaPagaPeloSocio = (p: PagaPeloSocio) => `Paga pelo sócio ${p.socio} em ${p.dia.split("-").reverse().join("/")}. Aguardando o registro na conta.`;
 
 /** Uma parcela que ainda falta pagar (o que falta, sem os pagamentos estornados). */
 export type ParcelaEmAberto = {
@@ -149,7 +156,7 @@ export const NOME_DA_VISAO_DAS_CONTAS_A_PAGAR: Readonly<
   canceladas: "Canceladas",
 };
 
-type ContaDaVisao = Pick<ContaAPagarNaLista, "situacao" | "emAberto">;
+type ContaDaVisao = Pick<ContaAPagarNaLista, "situacao" | "emAberto"> & { pagaPeloSocio?: PagaPeloSocio | null };
 
 /** As parcelas em aberto da conta que entram na visão (vazio nas pagas e nas canceladas). */
 export function parcelasDaVisao(
@@ -161,6 +168,8 @@ export function parcelasDaVisao(
     c.situacao === "paga" || c.situacao === "cancelada"
       ? []
       : c.emAberto.filter((p) => p.faltaCentavos > 0);
+  // A conta paga pelo sócio (D58) não parece devida: fica fora de atrasadas, hoje e semana.
+  if (c.pagaPeloSocio && (visao === "atrasadas" || visao === "hoje" || visao === "semana")) return [];
   switch (visao) {
     case "a_pagar":
       return abertas;
@@ -256,6 +265,8 @@ export type DetalheDaContaAPagar = {
   pagoPorParcela: PagoDaParcela[];
   /** Quem está vendo pode registrar um pagamento agora (tem a ação, a conta está aprovada e falta pagar). */
   podePagar: boolean;
+  /** Paga com o dinheiro do sócio (aporte em vigor; D58). */
+  pagaPeloSocio: PagaPeloSocio | null;
   /** Aviso do servidor sobre o envio (ex.: o reenvio de um pagamento que já foi estornado). A tela mostra a situação de agora. */
   aviso?: string;
 };

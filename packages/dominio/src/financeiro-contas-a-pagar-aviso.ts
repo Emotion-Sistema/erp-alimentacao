@@ -60,6 +60,9 @@ function candidatas(db: Banco, opcoes: { contaId?: number; agora?: Date }) {
       JOIN atual a ON a.conta_id = c.id
       JOIN fin_conta_pagar_parcela p ON p.versao_id = a.versao_id
       WHERE NOT EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = c.id)
+        -- A conta paga pelo sócio (aporte em vigor; D58) não parece devida: não avisa.
+        AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento m WHERE m.conta_pagar_id = c.id
+          AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id))
         AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_aviso av WHERE av.conta_id = c.id AND av.dia = h.dia)
         ${opcoes.contaId === undefined ? sql`` : sql`AND c.id = ${opcoes.contaId}`}
     )

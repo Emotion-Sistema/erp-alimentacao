@@ -333,9 +333,13 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (despesa_id, mes, erro, aviso_id) ON fin_despesa_fixa_falha TO erp_worker;
       END IF;
       -- O movimento dos sócios (migração 0220, E30 PR 9): só a gestão grava, por coluna (sem o número nem a hora); o worker não
-      -- lê nem grava (só os sócios veem, resposta R6).
+      -- grava e só lê qual conta o sócio pagou (só os sócios veem o movimento, resposta R6).
       IF to_regclass('public.fin_socio_movimento') IS NOT NULL THEN
         REVOKE ALL ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_worker;
+        -- O aviso de vencimento (o worker) só precisa saber QUAL conta o sócio pagou (D58): a conta e o estorno, por coluna; nunca
+        -- o sócio, o valor nem o dia.
+        GRANT SELECT (id, conta_pagar_id, em) ON fin_socio_movimento TO erp_worker;
+        GRANT SELECT (movimento_id) ON fin_socio_movimento_estorno TO erp_worker;
         REVOKE INSERT, UPDATE ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_app;
         GRANT INSERT (unidade_id, socio_id, tipo, valor_centavos, dia, conta_financeira_id, conta_pagar_id, descricao, chave, por) ON fin_socio_movimento TO erp_app;
         GRANT INSERT (movimento_id, motivo, por) ON fin_socio_movimento_estorno TO erp_app;
