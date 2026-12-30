@@ -2178,6 +2178,9 @@ aniversário ganharam um pedido pago de teste (`pedidoPagoDeTeste`, em `apoio.ts
   - `convenio` (**decisão do coordenador em 29/12/2026**; revisão 2 do PR 737, L3): o pedido pago inteiro pela empresa do
     convênio (o "resto zero", 0175) não dá o presente (H54) e não segura: o próximo pedido pago ganha. A marca é gravada no
     evento "quitada" desse pedido (`pedido_conta_evento_boas_vindas_convenio`); nada muda no convênio nem na fatura.
+    **Migração 0206 (revisão 3 do PR 737, L1):** a marca de convênio só nasce com a mesma regra do online: o Clube ligado e o
+    presente em pontos com o valor. Com o Clube desligado, o pedido do convênio fica sem a marca e segura o presente como
+    qualquer pedido pago (sem retroativo).
 - **A janela entre a decisão e a marca** (revisão 2 do PR 737, L1): se o pedido anterior em aberto for cancelado (ou pago)
   noutra transação entre o cálculo da vez e a gravação da marca, a marca é recusada; a decisão (`clube_boas_vindas_decidir`)
   é feita de novo na mesma transação (até três vezes): ganha, se a vez virou "ganha", ou fica marcada. Assim o pedido nunca
