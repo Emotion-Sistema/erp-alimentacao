@@ -1021,6 +1021,16 @@ describe("a prestação vira conta a pagar ao motoboy (E30 PR 8; H35 da 0073)", 
     expect(await contaDa(prestacaoId)).toHaveLength(1);
   });
 
+  it("com o aviso das 3 falhas já dado, a conta nunca nasce, nem com dois workers que tinham a prestação na lista (a trava confere)", { timeout: 120_000 }, async () => {
+    const { prestacaoId } = await prestacaoFechada();
+    const { criarAlerta } = await import("../src/avisos");
+    const aviso = await criarAlerta(db, { unidadeId, paraCargos: ["financeiro"], tipo: "fin.conta_pagar.motoboy_falhou", texto: "Teste: a prestação não virou conta." });
+    await sql`INSERT INTO fin_automatico_aviso (origem, alvo, tipo, aviso_id) VALUES ('motoboy_conta', ${prestacaoId}, 'falha', ${aviso}::bigint)`.execute(db);
+    await Promise.all([lancarPrestacoesDosMotoboys(conferente), lancarPrestacoesDosMotoboys(conferente)]);
+    expect(await contaDa(prestacaoId)).toEqual([]);
+    expect(await tentativas("motoboy_conta", prestacaoId)).toBe(0);
+  });
+
   it("antes de contar a falha, confere se a conta já existe; a falha da diferença também conta e avisa (acerte esta mesma conta)", { timeout: 120_000 }, async () => {
     const fin = await atorDoCargo(db, "financeiro");
     const { prestacaoId } = await prestacaoFechada();
