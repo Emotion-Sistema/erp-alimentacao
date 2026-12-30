@@ -410,3 +410,36 @@ describe("com o worker parado, o tempo não cresce (B2 da revisão do PR 749; H2
     expect(depois.primeira.soma).toEqual(antes.primeira.soma);
   });
 });
+
+describe("a união dos canais: períodos encostados e encaixados (L1 da 2ª revisão do PR 749)", () => {
+  it("loja 10h-11h e delivery 11h-12h: 2 h, 1 vez; loja 10h-14h e delivery 11h-12h e 13h-15h: 5 h, 1 vez", async () => {
+    const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja união")} FROM unidade WHERE id = ${socio.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    const ronda = async (em: string) => (await sql<{ id: string }>`INSERT INTO produto_sem_venda_ronda (unidade_id, em) VALUES (${u}, ${em}::timestamptz) RETURNING id::text`.execute(db)).rows[0]!.id;
+    const periodo = async (produto: number, canal: "loja" | "delivery", inicio: string, fim: string) => {
+      const r = await ronda(inicio);
+      const id = (await sql<{ id: string }>`INSERT INTO produto_sem_venda (unidade_id, produto_id, canal, motivo, ronda_id, inicio) VALUES (${u}, ${produto}, ${canal}, 'esgotado', ${r}::bigint, ${inicio}::timestamptz) RETURNING id::text`.execute(db)).rows[0]!.id;
+      await sql`INSERT INTO produto_sem_venda_fim (sem_venda_id, motivo, ronda_id, em) VALUES (${id}::bigint, 'voltou', ${await ronda(fim)}::bigint, ${fim}::timestamptz)`.execute(db);
+    };
+    const encostado = (await salvarProduto(db, socio, { nome: nome("Encostado"), categoriaId: cat, precoCentavos: 1000 })).id;
+    const encaixado = (await salvarProduto(db, socio, { nome: nome("Encaixado"), categoriaId: cat, precoCentavos: 1000 })).id;
+    // Horas de São Paulo (UTC-3) em 21/11/2026.
+    await periodo(encostado, "loja", "2026-11-21T13:00:00Z", "2026-11-21T14:00:00Z");
+    await periodo(encostado, "delivery", "2026-11-21T14:00:00Z", "2026-11-21T15:00:00Z");
+    await periodo(encaixado, "loja", "2026-11-21T13:00:00Z", "2026-11-21T17:00:00Z");
+    await periodo(encaixado, "delivery", "2026-11-21T14:00:00Z", "2026-11-21T15:00:00Z");
+    await periodo(encaixado, "delivery", "2026-11-21T16:00:00Z", "2026-11-21T18:00:00Z");
+    await ronda("2026-11-21T18:55:00Z");
+    const quando = new Date("2026-11-21T19:00:00Z");
+    const p = await paineisDeVendaPerdida(db, na(socio, u), {}, { agora: quando });
+    expect(p.porProduto.map((g) => [g.produtoId, g.segundos, g.vezes]).sort((a, b) => a[0]! - b[0]!)).toEqual([
+      [encostado, 7200, 1],
+      [encaixado, 18000, 1],
+    ]);
+    const o = await origemInteira(na(socio, u), { periodo: "hoje", alvo: "semVenda", instante: p.agora }, quando);
+    expect(o.linhas.map((l) => (l.tipo === "sem_venda" ? [l.produtoId, l.nomeDoCanal, l.segundos] : null)).sort((a, b) => (a![0] as number) - (b![0] as number))).toEqual([
+      [encostado, "Loja e Delivery", 7200],
+      [encaixado, "Loja e Delivery", 18000],
+    ]);
+    await conferirVendaPerdida(na(socio, u), p, quando);
+  });
+});

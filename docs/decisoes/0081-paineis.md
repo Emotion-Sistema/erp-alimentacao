@@ -220,7 +220,10 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
     buraco: o tempo sem conferir não conta como "sem venda". Se ainda estiver sem venda, a ronda seguinte abre outro. O
     painel faz o mesmo enquanto o worker está parado (B2 da revisão do PR 749, decisão do coordenador): se a última ronda
     até o instante tem mais de 15 minutos, o período aberto termina nela (e não no instante). Assim a lista do mesmo
-    instante não muda depois que o worker volta e grava o fim.
+    instante não muda depois que o worker volta e grava o fim. Limite conhecido (L3 da 2ª revisão do PR 749): se o worker
+    parou logo depois de uma ronda e o painel foi lido antes de completar 15 minutos sem ronda, o aberto foi até o instante;
+    quando o worker volta, o fim fica na última ronda, e a lista do mesmo instante encolhe até 15 minutos. A gaveta percebe
+    (a soma difere do número), atualiza o painel e avisa.
   - **H27:** "Itens esgotados por dia" conta os produtos e os períodos pelo dia do começo (dentro do período do painel); o
     período que passa da meia-noite conta inteiro no dia em que começou.
 - **Tempo e vezes por produto, com os canais juntos (B1 da revisão do PR 749; decisão do coordenador):** sem o filtro de
@@ -228,8 +231,11 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   dos horários: sem venda na loja e no delivery na mesma hora conta uma vez (o produto X sem venda na loja das 13h30 às
   14h30 e no delivery das 13h às 15h ficou 2 h sem venda, uma vez). A estimativa desse período junto é a SOMA das dos
   canais (as vendas de cada canal são diferentes). A lista mostra os períodos juntos (escolhido por ser o mais claro: cada
-  linha soma no número, sem contar a mesma hora duas vezes), com os canais na linha ("Loja e Delivery"); com o filtro de
-  canal, cada linha é um período daquele canal.
+  linha soma no número, sem contar a mesma hora duas vezes), com os canais na linha ("Loja e Delivery"). Com o filtro de
+  canal, cada linha junta os períodos encostados daquele canal: na troca de motivo (de esgotado para "acabou"), os dois
+  períodos do mesmo canal se encostam e viram uma linha só, com os dois motivos (L2 da 2ª revisão do PR 749). Períodos
+  encostados (loja 10h-11h e delivery 11h-12h: 2 h, 1 vez) e encaixados (loja 10h-14h, delivery 11h-12h e 13h-15h: 5 h,
+  1 vez) contam como um só.
 - **Números:** tempo sem venda, vezes, produtos, a estimativa em unidades e (com o dinheiro) em R$, com o período anterior;
   por produto (os 20 com mais tempo sem venda) e por dia. Cada número abre `semVenda` (com `produtoId` ou `dia`), a lista dos
   períodos cortados no período e no instante do painel (o aberto vai até o instante e aparece "ainda sem venda").

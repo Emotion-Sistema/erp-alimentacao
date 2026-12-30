@@ -1307,8 +1307,10 @@ function periodosSemVenda(unidadeId: number, de: TrechoSql, ate: TrechoSql, inst
 /**
  * O tempo sem venda por produto, juntando os canais (B1 da revisão do PR 749; decisão do coordenador): os períodos do mesmo
  * produto que se sobrepõem (ou se encostam) entre a loja e o delivery viram um só ("ilha"), com a união dos horários. A
- * estimativa da ilha é a soma das estimativas dos períodos dela (as vendas de cada canal são diferentes). Sem o filtro de
- * canal cada ilha pode juntar os dois canais; com ele, cada ilha é um período.
+ * estimativa da ilha é a soma das estimativas dos períodos dela (as vendas de cada canal são diferentes). Cada período é
+ * comparado com o fim mais tarde de TODOS os anteriores (não só o do anterior), para o encaixado não abrir outra ilha. Sem o
+ * filtro de canal cada ilha pode juntar os dois canais; com ele, cada ilha junta os períodos encostados daquele canal (na troca
+ * de motivo, de esgotado para "acabou", os dois períodos se encostam e viram uma linha só).
  */
 function ilhasSemVenda(...a: Parameters<typeof periodosSemVenda>) {
   return sql`
