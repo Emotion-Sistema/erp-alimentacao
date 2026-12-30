@@ -356,5 +356,6 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - `packages/banco/testes/migracao-0205.teste.ts`: ida e volta; um por conta por dia; os CHECK; só o worker grava (por coluna,
   sem a hora); a gestão só lê; nada muda nem se apaga; a volta recusada com aviso.
 - `apps/worker/testes/agendadas.teste.ts`: a tarefa nova agendada no fuso da loja e rodando ao subir.
-- Sabotagens: 10, todas vermelhas (sem a marca do dia, sem a trava, cancelada entra, estornado conta como pago, vence hoje
-  não avisa, amanhã antes de hoje, amanhã antes da atrasada, o banco sem o tipo vence_hoje, chave por tipo, a gestão grava).
+- Sabotagens: 11, todas vermelhas (sem a marca do dia, sem a trava, cancelada entra, estornado conta como pago, vence hoje
+  não avisa, vence hoje marcado como amanhã, amanhã antes de hoje, amanhã antes da atrasada, o banco sem o tipo vence_hoje,
+  chave por tipo, a gestão grava).
