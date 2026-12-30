@@ -62,8 +62,28 @@ O pedido (E11) vai precisar de uma regra única e testada para o preço de cada 
 - No totem, quem calcula é o servidor: o cardápio do totem manda `cartao` em cada item (a tela do totem não importa o domínio). O
   cartão do totem guarda o preço base à parte (`precoCentavos`): a conta da tela do produto parte dele, e as escolhas somam.
 - **Hipótese do coordenador (30/12/2026), reversível:** quando nenhuma escolha está à venda agora (a conta não fecha), o cartão
-  mantém o preço base do cadastro, com "a partir de" se o produto tem tamanho, combo ou escolha obrigatória, e o selo de esgotado
-  que o cartão já mostra pela situação (`precoDoCartao`). O vídeo do pendrive continua deixando o produto de fora.
+  mantém o preço base do cadastro, com "a partir de" se o produto tem tamanho, combo ou escolha obrigatória (`precoDoCartao`). Nesse
+  caso o produto já sai como esgotado pela disponibilidade (RC-09, decisão 0033): tamanho, parte do combo ou grupo obrigatório sem
+  opções à venda que bastem. O cartão mostra o "Volta logo" (ou "indisponível") pela situação. O vídeo do pendrive continua
+  deixando o produto de fora.
+- **O mínimo do grupo obrigatório na disponibilidade, por canal** (decisão do coordenador, revisão do PR 758; RC-09, decisão
+  0033): as porções que o grupo deixa montar são as da N-ésima melhor "vez" de opção (N = o mínimo; a j-ésima vez de uma opção
+  rende as porções dela divididas por j). Na loja online, no delivery, na mesa, no totem e no site cada adicional conta uma vez
+  (caixa de marcar): com menos de N opções à venda, o produto esgota; com N ou mais, valem as porções da N-ésima melhor opção (o
+  selo "últimas unidades" e a regra das 3 seguem essa conta). No balcão e no vídeo do pendrive (o cardápio do balcão) o atendente
+  repete até as "vezes por item": mínimo 2 com o Arroz "até 2 vezes" e só ele à venda continua à venda ali (2x o Arroz). Com
+  mínimo 1, nada muda (a melhor opção). Quem chama a disponibilidade diz a regra (`cadaAdicionalUmaVez`), não a regra das 3.
+  - **A conta é cautelosa** (L2 da 2ª revisão do PR 758, anotado, sem mudar agora): ela supõe que todo cliente escolhe as mesmas
+    N opções; quando os clientes variam a escolha, dá para vender mais porções do que a conta mostra (ex.: mínimo 2 com A 10, B 3
+    e C 3 porções: a conta diz 3, mas misturando A+B e A+C dá 6). Erra para o lado seguro: nunca vende o que não dá para montar.
+  - **Opção de combo** (2ª revisão do PR 758, decisão do coordenador): no combo os grupos próprios do produto da opção não são
+    perguntados, nem cobrados, nem baixados. A opção vale pela situação dela como opção (`situacaoNoCombo`: só a ficha, o "acabou"
+    e o horário, como as porções do combo), no cardápio, no carrinho e na conferência do Pagar, na mesa e no totem. Corrige também
+    o caso antigo: mínimo 1 com todas as opções do lanche esgotadas tirava a opção do combo.
+  - **A opção do combo vende abaixo de N da regra das 3** (L1 da 3ª revisão do PR 758): o combo não entra na soma da regra das 3
+    (H162 da 0066), então a opção dele segue à venda no app e no totem mesmo com a avulsa "Acabou por hoje" (guardada para o
+    balcão), e só para quando o estoque chega a zero. Teste em `regra-das-3.teste.ts` (3 coxinhas, N = 3, o combo em outra
+    categoria: a avulsa esgota no app; o combo vende; o Pagar de 3 combos passa).
 - Teste: `packages/dominio/testes/menor-preco-a-venda.teste.ts` (a conta e a mesma resposta do vídeo de antes em 2.000 itens),
   `apps/totem/testes-tela/servidor-preco-do-cartao.spec.ts` e `apps/gestao/testes-tela/loja-preco-do-cartao.spec.ts`.
 

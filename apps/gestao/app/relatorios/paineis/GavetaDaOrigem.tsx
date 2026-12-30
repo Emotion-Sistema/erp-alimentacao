@@ -19,7 +19,7 @@ import { Aviso, Botao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { ticketMedio } from "@erp/dominio/painel";
 import { diaLongo, textoDoIntervalo } from "@erp/dominio/relatorio-vendas";
-import { enderecoDaOrigem, textoDeDecimos, textoDeSegundos, type AlvoDaOrigem, type FiltroDosPaineis, type ListaDeOrigem, type PaineisDeVendas, type SerieDaOrigem, type SituacaoDoPrazo } from "@erp/dominio/paineis";
+import { enderecoDaOrigem, textoDeDecimos, textoDeQ4, textoDeSegundos, type AreaDoEstoqueDoPainel, type AlvoDaOrigem, type FiltroDosPaineis, type ListaDeOrigem, type PaineisDeVendas, type SerieDaOrigem, type SituacaoDoPrazo } from "@erp/dominio/paineis";
 import { chamar } from "../../chamar";
 import { JanelaModal } from "../../pecas/JanelaModal";
 import { LinhaDoDetalhe, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Painel";
@@ -28,7 +28,8 @@ import { LinhaDoDetalhe, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Pai
 /** `mediaS`: a média em segundos da lista (Tempos: a soma dos segundos ÷ quantos). */
 export type NumeroEsperado = {
   /** `segundos` e `decimos`: a venda perdida (o tempo sem venda e a estimativa em décimos de unidade). */
-  medida: "centavos" | "pedidos" | "quantidade" | "ticket" | "eventos" | "mediaS" | "segundos" | "decimos";
+  /** `q4`: o estoque (quantidades em décimos de milésimo, como o estoque guarda). */
+  medida: "centavos" | "pedidos" | "quantidade" | "ticket" | "eventos" | "mediaS" | "segundos" | "decimos" | "q4";
   atual: number | null;
   anterior: number | null;
   /**
@@ -55,6 +56,10 @@ export type NumeroAberto<P = PaineisDeVendas> = {
   turnoId?: number;
   /** Venda perdida: os períodos que começaram neste dia. */
   dia?: string;
+  /** Estoque: a área, o item e (nos itens) só os que acabam logo. */
+  area?: AreaDoEstoqueDoPainel;
+  itemId?: number;
+  acabando?: boolean;
   filtroExtra?: Partial<FiltroDosPaineis>;
   /** O painel de onde o número veio (Vendas ou Tempos). */
   esperadoDe(p: P): NumeroEsperado;
@@ -88,6 +93,14 @@ function textoDaSoma(o: ListaDeOrigem): string {
       ? `${numero(ev)} ${nome}, atraso médio ${media}`
       : `${numero(ev)} ${nome}, atraso médio ${media} (só ${atrasadas === 1 ? "da 1 atrasada" : `das ${numero(atrasadas)} atrasadas`})`;
   }
+  if (o.forma === "estoqueItens") return `${numero(o.soma.eventos ?? 0)} ${o.soma.eventos === 1 ? "item" : "itens"}`;
+  if (o.forma === "estoqueMovimentos") {
+    const ev = o.soma.eventos ?? 0;
+    const mov = `${numero(ev)} ${ev === 1 ? "movimento" : "movimentos"}`;
+    return o.alvo === "estoqueSobra"
+      ? `Produzido ${textoDeQ4(o.soma.q4 ?? 0)}, sobra ${textoDeQ4(o.soma.sobraQ4 ?? 0)} (${mov})`
+      : `Consumo ${textoDeQ4(o.soma.q4 ?? 0)} (${mov})`;
+  }
   if (o.forma === "semVenda") {
     const ev = o.soma.eventos ?? 0;
     const d = o.soma.decimos ?? 0;
@@ -118,6 +131,7 @@ export function somaNaMedida(o: ListaDeOrigem, medida: NumeroEsperado["medida"])
   if (medida === "eventos") return o.soma.eventos;
   if (medida === "segundos") return o.soma.segundos ?? null;
   if (medida === "decimos") return o.soma.decimos ?? null;
+  if (medida === "q4") return o.soma.q4 ?? null;
   if (medida === "mediaS") {
     if (o.forma === "rodadas" || o.forma === "entregas") return atrasoMedioDaLista(o);
     return o.soma.eventos === null ? null : o.soma.eventos > 0 ? Math.round((o.soma.segundos ?? 0) / o.soma.eventos) : 0;
@@ -168,6 +182,9 @@ export function GavetaDaOrigem({
       estacaoId: aberto.estacaoId,
       turnoId: aberto.turnoId,
       dia: aberto.dia,
+      area: aberto.area,
+      itemId: aberto.itemId,
+      acabando: aberto.acabando,
       pagina,
       instante,
     },
@@ -279,7 +296,9 @@ export function GavetaDaOrigem({
                 : `${
                     o.forma === "dias"
                       ? "A soma por dia (seu cargo vê o valor sem a lista dos pedidos)."
-                      : o.forma === "semVenda"
+                      : o.forma === "estoqueItens" || o.forma === "estoqueMovimentos"
+                        ? "As quantidades na unidade do estoque do item (g, ml ou un.)."
+                        : o.forma === "semVenda"
                         ? "Cada linha é um período sem venda do produto, com os canais juntos (sem venda na loja e no delivery na mesma hora conta uma vez), cortado no período e na hora do painel."
                         : "Toque num pedido para ver a linha do tempo dele."
                   }${
@@ -337,6 +356,23 @@ export function GavetaDaOrigem({
                         <th scope="col">Atraso</th>
                         <th scope="col">Na cozinha</th>
                         <th scope="col">Na rua</th>
+                      </tr>
+                    ) : o.forma === "estoqueItens" ? (
+                      <tr>
+                        <th scope="col">Item</th>
+                        <th scope="col">Área</th>
+                        <th scope="col">Consumo</th>
+                        <th scope="col">Estoque médio</th>
+                        <th scope="col">Giro</th>
+                        {/* O período anterior não tem "agora" (L3 da revisão do PR 761). */}
+                        {o.serie === "atual" && <th scope="col">Livre agora</th>}
+                        {o.serie === "atual" && <th scope="col">Dias de estoque</th>}
+                      </tr>
+                    ) : o.forma === "estoqueMovimentos" ? (
+                      <tr>
+                        <th scope="col">Quando</th>
+                        <th scope="col">O quê</th>
+                        <th scope="col">Quantidade</th>
                       </tr>
                     ) : o.forma === "semVenda" ? (
                       <tr>
@@ -431,6 +467,24 @@ export function GavetaDaOrigem({
                           <td data-rotulo="Atraso">{l.atrasoS > 0 ? textoDeSegundos(l.atrasoS) : "no prazo"}</td>
                           <td data-rotulo="Na cozinha">{l.cozinhaS > 0 ? textoDeSegundos(l.cozinhaS) : "no prazo"}</td>
                           <td data-rotulo="Na rua">{l.ruaS > 0 ? textoDeSegundos(l.ruaS) : "no tempo do bairro"}</td>
+                        </tr>
+                      ) : l.tipo === "item_do_estoque" ? (
+                        <tr key={`i${k}-${l.itemId}-${l.area}`} data-item={l.itemId}>
+                          <th scope="row">{l.nome}</th>
+                          <td data-rotulo="Área">{l.nomeDaArea}</td>
+                          <td data-rotulo="Consumo">
+                            {textoDeQ4(l.consumoQ4)} {l.unidade}
+                          </td>
+                          <td data-rotulo="Estoque médio">{l.emContagem ? "em contagem" : l.medioQ4 === null ? "" : `${textoDeQ4(l.medioQ4)} ${l.unidade}`}</td>
+                          <td data-rotulo="Giro">{l.emContagem ? "em contagem" : (l.giro ?? "sem estoque médio")}</td>
+                          {o.serie === "atual" && <td data-rotulo="Livre agora">{l.emContagem ? "em contagem" : l.hojeQ4 === null ? "" : `${textoDeQ4(l.hojeQ4)} ${l.unidade}`}</td>}
+                          {o.serie === "atual" && <td data-rotulo="Dias de estoque">{l.emContagem ? "em contagem" : (l.dias ?? "")}</td>}
+                        </tr>
+                      ) : l.tipo === "movimento_do_estoque" ? (
+                        <tr key={`m${k}-${l.movimentoId}`} data-movimento={l.movimentoId}>
+                          <th scope="row">{quando(l.quando)}</th>
+                          <td data-rotulo="O quê">{l.oQue}</td>
+                          <td data-rotulo="Quantidade">{textoDeQ4(l.q4)}</td>
                         </tr>
                       ) : l.tipo === "sem_venda" ? (
                         <tr key={`s${k}-${l.produtoId}`} data-produto={l.produtoId}>

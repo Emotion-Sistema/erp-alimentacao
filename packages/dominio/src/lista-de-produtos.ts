@@ -60,7 +60,8 @@ export async function listaDeProdutosDaGestao(db: Banco, ator: Ator | null): Pro
   const [loja, delivery] = quem.unidadeId
     ? await Promise.all([
         calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal: "loja", produtoIds: ligados }),
-        calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal: "delivery", produtoIds: ligados }),
+        // O delivery (loja online) marca cada adicional uma vez; a loja (balcão) repete (revisão do PR 758).
+        calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal: "delivery", produtoIds: ligados, cadaAdicionalUmaVez: true }),
       ])
     : [null, null];
   const fichaDoProduto = new Map(fichas.filter((f) => f.tipo === "produto").map((f) => [f.produtoId, f]));
