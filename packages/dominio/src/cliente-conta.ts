@@ -338,7 +338,7 @@ export async function verContaDoCliente(db: Banco, segredo: unknown, opcoes: { b
  */
 export async function linkDoPedidoDaConta(db: Banco, segredo: unknown, dados: unknown): Promise<{ acompanhar: string }> {
   const { contaId } = await exigirConta(db, segredo);
-  return novoLinkDoPedidoDaConta(db, contaId, dados);
+  return novoLinkDoPedidoDaConta(db, contaId, dados, segredo as string);
 }
 
 const esquemaDados = z.object({ nome: texto("Nome", 2, 80), telefone: esquemaTelefone }, { error: "Dados em formato inválido." }).strict();
