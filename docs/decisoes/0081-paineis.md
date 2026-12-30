@@ -255,6 +255,8 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
     contagem aberta naquela área não mostra o estoque médio, o livre, o giro nem os dias ("em contagem"), não entra em
     "acabam logo" e vai para o fim da lista, sem influir na ordem. O consumo do item continua no painel, mas a gaveta dos
     movimentos e a da sobra desse item vêm vazias ("em contagem"), como o histórico do estoque (L1 da 2ª revisão do PR 761).
+    O bloco "Sobra de produção x produzido" também mostra só "em contagem" para esse preparo, sem as quantidades nem o R$
+    (L2 da revisão do PR 766).
 - **Giro e dias de estoque (H7 do plano), por item e área:**
   - **Consumo:** o que saiu da área pela venda e pelo uso (`consumo`), menos a devolução do cancelamento (`devolucao`), mais
     o que a produção de preparo gastou (`producao`, o lado dos ingredientes). Perda NÃO é consumo (tem o relatório dela).
@@ -266,7 +268,8 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   - **Dias de estoque e "acabam logo" (B2 e L2 da revisão do PR 761; decisão do coordenador):** como a reposição
     (`sugerirLinhas`): o LIVRE no instante (em uso e guardado, sem bloqueado e sem vencido) ÷ o consumo por dia dos
     últimos 28 dias, qualquer que seja o filtro (1 casa); a tela diz isso. O estoque médio do giro continua com tudo.
-    O consumo por dia divide pelos dias desde o primeiro consumo do item, até no máximo 28 (L2 da 2ª revisão do PR 761): a
+    O consumo por dia divide pelos dias desde o primeiro consumo do item NA ÁREA (sem o que foi desfeito; L1 da revisão do
+    PR 766), até no máximo 28 (L2 da 2ª revisão do PR 761): a
     loja recém-aberta já recebe o "acaba logo", e a tela avisa "menos de 28 dias de movimento". Item com consumo antes dos
     28 dias divide por 28. **Acabam logo (H29):** até 3 dias de estoque. Só aparecem os itens com consumo no período; a tela
     diz que o alerta é mais completo em 7 dias ou no Mês (L3).
@@ -284,6 +287,31 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
 - **Desempenho:** na 2ª revisão do PR 761, o painel do Mês levou de 4,8 a 5,6 s (abaixo do limite de 15 s; na 1ª, 3,7 a 4,1 s). A medida local da
   construção (num PostgreSQL só da medida, com 12 mil movimentos de consumo em 30 dias e 80 itens) tinha dado 0,4 a 0,5 s,
   com a máquina vazia: vale o número da revisão. Sem índice novo.
+
+### 9. PR 7: Salão (tempo médio por mesa, giro por horário, mesas mais usadas)
+- **Onde:** a aba "Salão" na área Painéis (`/relatorios/paineis?painel=salao`). Só o filtro de período (o Personalizado cai
+  para 7 dias, como nas outras abas). Sem migração e sem ação nova.
+- **Ocupação (H34, H35):** cada pedido de mesa aberto no período, do "abrir" (`pedido.aberto_em`) até fechar (`pedido_fim`
+  fechado: o pedido fecha quando está Pago e Entregue). O pedido de mesa cancelado não conta (a mesa foi aberta por engano
+  ou o cliente foi embora). O tempo é calculado uma vez, em segundos inteiros para cima.
+- **Contagem justa (B1 da revisão do PR 767, decisão do coordenador):** as ocupações e o giro contam pela abertura, com as
+  mesas ainda abertas, e tiram só as canceladas. O tempo médio usa só as mesas já fechadas. Hoje, tudo até o instante do
+  painel; o período anterior, até a mesma hora (o corte: o fim do anterior mais o que falta do instante ao fim do atual;
+  Hoje às 15h compara com o sábado passado às 15h). A mesa fechada ou cancelada depois do corte ainda estava aberta. A
+  lista segue a mesma regra; o tempo médio abre só as fechadas (`fechadas`). A tela diz quantas ainda estão sem fechar,
+  "abertas neste período".
+- **Números:** ocupações e tempo médio da mesa (com o período anterior); o giro por hora de abertura (no fuso da loja):
+  as ocupações daquela hora ÷ as mesas do mapa (11) ÷ os dias do período (H36). Em 7 dias e no Mês, divide por todos os
+  dias, inclusive os de loja fechada, e a tela avisa (L3). **Mapa das mesas:** o número de mesas vem do mapa atual; se o
+  mapa mudar, o giro dos meses antigos passa a usar o número novo de mesas. As mesas mais usadas (ocupações, tempo
+  somado e médio), com o número escolhido da mesa (`mesa_numero`). Cada número abre as ocupações (`ocupacoes`, com `hora`
+  ou `mesa`), e cada uma abre o pedido no Histórico.
+- **Quem vê (H37):** as ocupações são pedidos de mesa: pedem `pedidos.ver_todos`. O financeiro vê a aba vazia, com o porquê.
+  Sem R$ e sem nomes de pessoas. Cada loja vê só as suas mesas, com os seus números (teste com duas lojas; L4).
+- **Desempenho (medido em 30/12/2026):** num PostgreSQL só da medida, com um ano de pedidos (61 mil de mesa entre 146 mil):
+  o painel do Mês em menos de 0,1 s e a lista em 0,04 s, com a máquina vazia. Sem índice novo.
+- **Limite conhecido:** a mesa que muda de lugar no meio (ainda não existe "trocar de mesa") e a bancada (não é mesa do mapa)
+  não entram; as bancadas usam pedidos de balcão.
 
 ## Alternativas descartadas
 - **Usar só ações que já existem para abrir a área:** nenhuma junta exatamente sócios, administrador, gerente, financeiro e
