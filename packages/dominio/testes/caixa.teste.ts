@@ -208,7 +208,9 @@ describe("sangria e suprimento", () => {
       // pixAguardando (E19): só quantos Pix esperam pagamento, nenhum valor.
       expect(Object.keys(s2.sessao!).sort()).toEqual(["abertaEm", "gavetaCheia", "id", "movimentos", "pixAguardando", "terminal"]);
       expect(Object.keys(s2.sessao!.movimentos[0]!).sort()).toEqual(["autorizadoPor", "em", "id", "motivo", "tipo"]);
-      expect(Object.keys(s2).sort()).toEqual(["checklist", "limiteGavetaCentavos", "sessao", "terminais"]);
+      // operadorId: só o id de quem pede (a tela do caixa guarda as pendências por operador), nenhum valor.
+      expect(Object.keys(s2).sort()).toEqual(["checklist", "limiteGavetaCentavos", "operadorId", "sessao", "terminais"]);
+      expect(s2.operadorId).toBe(caixa.usuarioId);
     } finally {
       await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, checklist: antes.checklist });
     }

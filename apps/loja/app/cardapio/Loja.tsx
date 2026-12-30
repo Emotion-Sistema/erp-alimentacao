@@ -18,7 +18,7 @@
  *   do que mudou de preço e do que não entrou.
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { EscolhaNaTela, SituacaoDoProduto } from "@erp/dominio/cardapio";
+import { precoDoCartao, type EscolhaNaTela, type SituacaoDoProduto } from "@erp/dominio/cardapio";
 import {
   avisoDeAlergiaNoCardapio,
   LINHAS_NO_CARRINHO,
@@ -578,9 +578,10 @@ export function Loja() {
                     <FotoDoProduto produto={p} />
                     <div className="lo-produto__texto">
                       <span className="lo-produto__nome">{p.nome}</span>
+                      {/* O menor preço à venda agora, com o tamanho, o combo e as escolhas obrigatórias (`precoDoCartao`, decisão 0080). */}
                       <span className="lo-produto__preco">
-                        {p.escolhas?.tamanhos.length ? "a partir de " : ""}
-                        {textoDosCentavos(p.precoCentavos)}
+                        {precoDoCartao(p).aPartirDe ? "a partir de " : ""}
+                        {textoDosCentavos(precoDoCartao(p).precoCentavos)}
                       </span>
                       {situacao && <span className={vende ? "lo-selo" : "lo-selo lo-selo--fora"}>{situacao}</span>}
                       {avisoDeAlergia(p) && (

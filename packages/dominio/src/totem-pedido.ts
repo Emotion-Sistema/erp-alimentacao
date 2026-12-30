@@ -23,7 +23,7 @@ import { sql, type Banco } from "@erp/banco";
 import { esperaDoEstoqueMs, traduzirEsperaDoEstoque } from "./estoque-espera";
 import { cardapioDaUnidade } from "./cardapio";
 import { reais } from "./caixa-comum";
-import { vendavel, type ItemDoCardapio } from "./cardapio-comum";
+import { precoDoCartao, vendavel, type ItemDoCardapio } from "./cardapio-comum";
 import { conferirItensDoCarrinho, horaLocal } from "./carrinho-itens";
 import { calcularDisponibilidade, premiosAlemDaRegraDas3 } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
@@ -235,6 +235,8 @@ export async function cardapioDoTotem(db: Banco, totem: TotemDoAparelho, opcoes:
     voltaAs: i.voltaAs,
     escolhas: i.escolhas,
     alergenicos: alergenicosNoCardapio(fichas.get(i.id)),
+    // O preço do cartão, calculado aqui (a tela do totem não importa o domínio).
+    cartao: precoDoCartao(i),
   }));
   return {
     nomesDosAlergenicos: Object.fromEntries(nomes.map((x) => [x.codigo, x.nome])),

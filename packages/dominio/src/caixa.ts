@@ -260,6 +260,7 @@ export async function situacaoDoCaixa(db: Banco, ator: Ator | null): Promise<Sit
     terminais: terminais.map((t) => ({ ...t, ocupadoPor: ocupados.find((o) => o.terminal_id === t.id)?.nome ?? null })),
     checklist: config.checklist,
     limiteGavetaCentavos: config.limiteGavetaCentavos,
+    operadorId: quem.usuarioId,
   };
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
   if (!aberta || aberta.unidade_id !== quem.unidadeId) return { sessao: null, ...base };
