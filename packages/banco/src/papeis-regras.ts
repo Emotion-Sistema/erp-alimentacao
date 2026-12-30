@@ -291,6 +291,19 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (baixa_id, tipo, conteudo, largura, altura, sha256, nome) ON fin_conta_pagar_baixa_comprovante TO erp_app;
         GRANT INSERT (baixa_id, motivo, por) ON fin_conta_pagar_baixa_estorno TO erp_app;
       END IF;
+      -- A compra recebida vira conta a pagar (migração 0212, E30 PR 6): QUEM GRAVA A CONTA DA COMPRA É O WORKER, por coluna (sem
+      -- o número nem a hora): a conta, a versão, a parcela, o cancelamento da entrada desfeita, a ligação com a entrada e os
+      -- acertos. A gestão só lê a ligação e os acertos; o vencimento informado na entrada é da gestão (junto da entrada), por coluna.
+      IF to_regclass('public.fin_conta_pagar_compra') IS NOT NULL THEN
+        GRANT INSERT (unidade_id, origem, criado_por) ON fin_conta_pagar TO erp_worker;
+        GRANT INSERT (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por) ON fin_conta_pagar_versao TO erp_worker;
+        GRANT INSERT (versao_id, numero, vencimento, valor_centavos, linha_digitavel) ON fin_conta_pagar_parcela TO erp_worker;
+        GRANT INSERT (conta_id, motivo, por) ON fin_conta_pagar_cancelamento TO erp_worker;
+        REVOKE INSERT, UPDATE ON fin_conta_pagar_compra, fin_conta_pagar_compra_acerto, fin_compra_inicio, estoque_entrada_vencimento FROM erp_app, erp_worker;
+        GRANT INSERT (conta_id, movimento_id) ON fin_conta_pagar_compra TO erp_worker;
+        GRANT INSERT (conta_id, movimento_id, acao, aviso_id) ON fin_conta_pagar_compra_acerto TO erp_worker;
+        GRANT INSERT (movimento_id, vence_em, por) ON estoque_entrada_vencimento TO erp_app;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das

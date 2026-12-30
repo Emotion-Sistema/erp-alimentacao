@@ -642,6 +642,11 @@ const esquemaEntrada = z.object(
     fornecedorId: id("Fornecedor não encontrado.").optional(),
     notaNumero: textoCurto("Número da nota", 60).optional(),
     notaData: data.optional(),
+    /**
+     * Quando a compra vence (E30 PR 6, H11 e H12): opcional, informado por quem dá a entrada (o gerente informa e não vê a
+     * conta). A conta a pagar da compra nasce com ele (pelo worker); sem ele, vence no dia da entrada, para o financeiro completar.
+     */
+    venceEm: data.optional(),
     observacao: textoLivre("Observação", 500).optional(),
     itens: z
       .array(
@@ -713,6 +718,7 @@ async function lancarEntrada(db: Banco, ator: Ator | null, dados: unknown, tipo:
   if (d.itens.some((i) => i.valorCentavos !== undefined)) await exigir(db, ator, "custos.ver", { tipo: "estoque_entrada" });
   if (tipo === "entrada" && d.itens.some((i) => i.preparoId !== undefined))
     throw new ErroDeRegra("dados_invalidos", "Preparo da casa não entra por compra: registre a produção dele.");
+  if (d.venceEm !== undefined && tipo !== "entrada") throw new ErroDeRegra("dados_invalidos", "O vencimento é só da compra (entrada de mercadoria).");
   return db.transaction().execute(async (trx) => {
     const assinatura = assinar(tipo, d);
     const ja = await jaLancado(trx, d.chave, assinatura);
@@ -740,6 +746,12 @@ async function lancarEntrada(db: Banco, ator: Ator | null, dados: unknown, tipo:
       notaData: d.notaData ?? null,
       ...(resumoDaPlanilha ? { origemTipo: "planilha", origemId: resumoDaPlanilha } : {}),
     });
+    if (d.venceEm !== undefined) {
+      // O vencimento da compra (H11): de um dia de 2020 em diante até 10 anos à frente (os mesmos limites da conta a pagar).
+      const ate = `${Number(dia.slice(0, 4)) + 10}${dia.slice(4)}`;
+      if (d.venceEm < "2020-01-01" || d.venceEm > ate) throw new ErroDeRegra("dados_invalidos", "Vencimento da compra fora do permitido (até 10 anos à frente).");
+      await sql`INSERT INTO estoque_entrada_vencimento (movimento_id, vence_em, por) VALUES (${mov}::bigint, ${d.venceEm}::date, ${ator!.usuarioId})`.execute(trx);
+    }
     const l = new Lancamento(trx, mov, itens);
     for (const [k, linha] of d.itens.entries()) {
       const item = l.item(ids[k]!);
