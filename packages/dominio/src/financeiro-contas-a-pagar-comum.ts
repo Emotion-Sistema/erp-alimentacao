@@ -9,15 +9,28 @@
 import { somarDias } from "./empresas-comum";
 export { somarDias };
 
-export type SituacaoDaContaAPagar = "a_aprovar" | "aprovada" | "paga_em_parte" | "paga" | "cancelada";
+export type SituacaoDaContaAPagar =
+  | "a_aprovar"
+  | "aprovada"
+  | "paga_em_parte"
+  | "paga"
+  | "cancelada";
 
 /**
  * A situação da conta pelo que está pago em cada parcela da versão MOSTRADA (só os pagamentos em vigor, sem os estornados).
  * Pagamento só existe em versão aprovada (o banco confere): com pagamento, a conta está paga ou paga em parte.
  */
-export function situacaoDaContaAPagar(c: { cancelada: boolean; aprovada: boolean; parcelas: readonly { valorCentavos: number; pagoCentavos: number }[] }): SituacaoDaContaAPagar {
+export function situacaoDaContaAPagar(c: {
+  cancelada: boolean;
+  aprovada: boolean;
+  parcelas: readonly { valorCentavos: number; pagoCentavos: number }[];
+}): SituacaoDaContaAPagar {
   if (c.cancelada) return "cancelada";
-  if (c.parcelas.length > 0 && c.parcelas.every((p) => p.pagoCentavos >= p.valorCentavos)) return "paga";
+  if (
+    c.parcelas.length > 0 &&
+    c.parcelas.every((p) => p.pagoCentavos >= p.valorCentavos)
+  )
+    return "paga";
   if (c.parcelas.some((p) => p.pagoCentavos > 0)) return "paga_em_parte";
   return c.aprovada ? "aprovada" : "a_aprovar";
 }
@@ -46,7 +59,12 @@ export type ParcelaDaConta = {
 };
 
 /** O que está pago e o que falta de cada parcela da versão que vale (só os pagamentos em vigor). */
-export type PagoDaParcela = { numero: number; valorCentavos: number; pagoCentavos: number; faltaCentavos: number };
+export type PagoDaParcela = {
+  numero: number;
+  valorCentavos: number;
+  pagoCentavos: number;
+  faltaCentavos: number;
+};
 
 /** Um pagamento registrado (a baixa), com o estorno se houver. Total = coberto + juros + multa − desconto. */
 export type BaixaDaConta = {
@@ -86,7 +104,14 @@ export type VersaoDaContaAPagar = {
   em: string;
 };
 
-export type AnexoDaConta = { id: number; tipo: "image/webp" | "application/pdf"; nome: string | null; bytes: number; por: string; em: string };
+export type AnexoDaConta = {
+  id: number;
+  tipo: "image/webp" | "application/pdf";
+  nome: string | null;
+  bytes: number;
+  por: string;
+  em: string;
+};
 
 export type ContaAPagarNaLista = {
   id: number;
@@ -107,20 +132,38 @@ export type ContaAPagarNaLista = {
   faltaCentavos: number;
   /** O vencimento da primeira parcela que ainda falta pagar (null na paga e na cancelada). */
   proximoVencimento: string | null;
+  /** As parcelas que ainda faltam pagar (vazio na paga e na cancelada), na ordem: a agenda é por parcela (revisão do PR 748, B2). */
+  emAberto: ParcelaEmAberto[];
+};
+
+/** Uma parcela que ainda falta pagar (o que falta, sem os pagamentos estornados). */
+export type ParcelaEmAberto = {
+  numero: number;
+  vencimento: string;
+  faltaCentavos: number;
 };
 
 /**
- * As visões da tela Contas a pagar (E30 PR 5; agenda do plano: hoje, semana, atrasadas, a aprovar; hipótese D26 da 0079),
- * pelo vencimento da próxima parcela que falta pagar e pelo dia da loja (`hoje`, AAAA-MM-DD):
- * - a pagar: tudo que falta pagar (a aprovar, aprovada e paga em parte);
- * - atrasadas: falta pagar e o vencimento já passou;
- * - hoje: falta pagar e vence hoje;
- * - semana: falta pagar e vence de hoje até daqui a 6 dias;
- * - a aprovar, pagas e canceladas: pela situação.
+ * As visões da tela Contas a pagar (E30 PR 5; agenda do plano: hoje, semana, atrasadas, a aprovar; D27 corrigida na revisão do
+ * PR 748, B2). A classificação é POR PARCELA EM ABERTO, pelo dia da loja (`hoje`, AAAA-MM-DD): a conta aparece em toda visão em
+ * que tiver alguma parcela, e o número de cada visão soma só as parcelas daquela visão (`parcelasDaVisao`).
+ * - a pagar: toda parcela que falta pagar (a aprovar, aprovada e paga em parte);
+ * - atrasadas: as que venceram antes de hoje; vence hoje: as de hoje; próximos 7 dias: de hoje até daqui a 6 dias;
+ * - a aprovar: as que faltam pagar da conta a aprovar; pagas e canceladas: pela situação (sem parcela em aberto).
  */
-export const VISOES_DAS_CONTAS_A_PAGAR = ["a_pagar", "atrasadas", "hoje", "semana", "a_aprovar", "pagas", "canceladas"] as const;
+export const VISOES_DAS_CONTAS_A_PAGAR = [
+  "a_pagar",
+  "atrasadas",
+  "hoje",
+  "semana",
+  "a_aprovar",
+  "pagas",
+  "canceladas",
+] as const;
 export type VisaoDasContasAPagar = (typeof VISOES_DAS_CONTAS_A_PAGAR)[number];
-export const NOME_DA_VISAO_DAS_CONTAS_A_PAGAR: Readonly<Record<VisaoDasContasAPagar, string>> = {
+export const NOME_DA_VISAO_DAS_CONTAS_A_PAGAR: Readonly<
+  Record<VisaoDasContasAPagar, string>
+> = {
   a_pagar: "A pagar",
   atrasadas: "Atrasadas",
   hoje: "Vence hoje",
@@ -130,27 +173,70 @@ export const NOME_DA_VISAO_DAS_CONTAS_A_PAGAR: Readonly<Record<VisaoDasContasAPa
   canceladas: "Canceladas",
 };
 
-export function naVisaoDaContaAPagar(c: Pick<ContaAPagarNaLista, "situacao" | "proximoVencimento">, visao: VisaoDasContasAPagar, hoje: string): boolean {
-  const falta = c.proximoVencimento !== null && c.situacao !== "paga" && c.situacao !== "cancelada";
+type ContaDaVisao = Pick<ContaAPagarNaLista, "situacao" | "emAberto">;
+
+/** As parcelas em aberto da conta que entram na visão (vazio nas pagas e nas canceladas). */
+export function parcelasDaVisao(
+  c: ContaDaVisao,
+  visao: VisaoDasContasAPagar,
+  hoje: string,
+): ParcelaEmAberto[] {
+  const abertas =
+    c.situacao === "paga" || c.situacao === "cancelada"
+      ? []
+      : c.emAberto.filter((p) => p.faltaCentavos > 0);
   switch (visao) {
     case "a_pagar":
-      return falta;
+      return abertas;
     case "atrasadas":
-      return falta && c.proximoVencimento! < hoje;
+      return abertas.filter((p) => p.vencimento < hoje);
     case "hoje":
-      return falta && c.proximoVencimento === hoje;
-    case "semana":
-      return falta && c.proximoVencimento! >= hoje && c.proximoVencimento! <= somarDias(hoje, 6);
+      return abertas.filter((p) => p.vencimento === hoje);
+    case "semana": {
+      const fim = somarDias(hoje, 6);
+      return abertas.filter((p) => p.vencimento >= hoje && p.vencimento <= fim);
+    }
     case "a_aprovar":
-      return c.situacao === "a_aprovar";
+      return c.situacao === "a_aprovar" ? abertas : [];
     case "pagas":
-      return c.situacao === "paga";
     case "canceladas":
-      return c.situacao === "cancelada";
+      return [];
   }
 }
 
-export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<Record<SituacaoDaContaAPagar, string>> = {
+export function naVisaoDaContaAPagar(
+  c: ContaDaVisao,
+  visao: VisaoDasContasAPagar,
+  hoje: string,
+): boolean {
+  if (visao === "pagas") return c.situacao === "paga";
+  if (visao === "canceladas") return c.situacao === "cancelada";
+  return parcelasDaVisao(c, visao, hoje).length > 0;
+}
+
+/** O que falta pagar nas parcelas da visão (o número do topo de cada visão soma só elas). */
+export const faltaNaVisao = (
+  c: ContaDaVisao,
+  visao: VisaoDasContasAPagar,
+  hoje: string,
+): number =>
+  parcelasDaVisao(c, visao, hoje).reduce((t, p) => t + p.faltaCentavos, 0);
+
+/**
+ * O vencimento da parcela seguinte ("Mais uma parcela", D30): o mesmo dia no mês seguinte; quando o dia não existe nele, o
+ * último dia do mês (31/01 vira 28/02, ou 29/02 no ano bissexto; revisão do PR 748, L1).
+ */
+export function vencimentoDoMesSeguinte(dia: string): string {
+  const [a, m, d] = dia.split("-").map(Number) as [number, number, number];
+  const ano = m === 12 ? a + 1 : a;
+  const mes = m === 12 ? 1 : m + 1;
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  return `${ano}-${String(mes).padStart(2, "0")}-${String(Math.min(d, ultimo)).padStart(2, "0")}`;
+}
+
+export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<
+  Record<SituacaoDaContaAPagar, string>
+> = {
   a_aprovar: "A aprovar",
   aprovada: "Aprovada",
   paga_em_parte: "Paga em parte",

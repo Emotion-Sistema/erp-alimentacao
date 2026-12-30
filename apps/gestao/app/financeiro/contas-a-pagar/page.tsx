@@ -20,7 +20,11 @@ export const dynamic = "force-dynamic";
 export default async function Pagina() {
   const ator = await carregarAtor();
   return (
-    <Casca ator={ator} app={pode(ator.cargoAtivo, "auditoria.ver") ? "gestao" : "financeiro"} exige="financeiro.ver">
+    <Casca
+      ator={ator}
+      app={pode(ator.cargoAtivo, "auditoria.ver") ? "gestao" : "financeiro"}
+      exige="financeiro.ver"
+    >
       <ContasAPagar usuarioId={ator.usuarioId} />
     </Casca>
   );
