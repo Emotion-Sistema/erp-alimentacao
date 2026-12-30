@@ -354,3 +354,48 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - **D31. Registrar pagamento** sugere a primeira parcela em aberto, o que falta dela e o dia de hoje; a origem é escolhida
   (sem padrão), só entre as contas ativas de banco, cofre e cartão da empresa (D25).
 - **D32. Anexos.** A conta cancelada não recebe anexo pela tela; a conta paga ainda recebe (a nota que chega depois).
+
+## Adendo do PR 5b (30/12/2026): aviso de vencimento das contas a pagar (H23)
+### Decisão
+- O worker, de hora em hora (fila `financeiro-contas-a-pagar-vencimento`, minuto 20, também ao subir), avisa a conta
+  **atrasada**, a que **vence hoje** e a que **vence amanhã**, no dia da loja (fuso da unidade), **uma vez por conta por dia** (H23). A marca é a
+  tabela `fin_conta_pagar_aviso` (migração 0205; chave conta e dia), gravada na mesma transação do aviso, sob uma trava da conta
+  e do dia: dois workers ao mesmo tempo dão um aviso só. Só se acrescenta (RC-17); só o worker grava, por coluna; a gestão lê.
+- "Falta pagar" é o da versão que vale, sem os pagamentos estornados (a mesma conta da lista). A cancelada e a paga não avisam;
+  o pagamento estornado volta a avisar.
+- O aviso traz a descrição, a parcela, o vencimento e o que falta (sem fornecedor nem categoria), com a prioridade urgente na
+  atrasada e na de hoje e normal na de amanhã, e vale 24 horas (no dia seguinte sai outro, se ainda faltar pagar).
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
+- **D33. Quem recebe (com a decisão do coordenador na revisão do PR 765):** os sócios (dono e gerente geral), o
+  administrador, o financeiro e o programador (que também aprova as contas), escritos por extenso em
+  `CARGOS_DO_AVISO_DE_VENCIMENTO`. O H23 fala em "financeiro e sócios"; o administrador entrou porque também cuida das contas
+  (D1). O gerente que não é sócio não recebe (teste).
+- **D34. A conta a aprovar também avisa**, com "Ainda falta a aprovação de um sócio." no texto.
+- **D35. A ordem é atrasada, vence hoje, vence amanhã:** com uma parcela atrasada e outra vencendo hoje ou amanhã, sai o aviso
+  da atrasada; com uma vencendo hoje e outra amanhã, o de hoje (um por conta por dia).
+- **D36. "Vence hoje" também avisa** (decisão do coordenador de 30/12/2026, pela autorização do responsável para a noite: é o
+  aviso mais útil para quem paga), uma vez por conta no dia, urgente. A hipótese inicial (não avisar no dia) foi trocada.
+
+### Revisão do PR 765 (aprovado; decisões do coordenador)
+- L1: o sistema resolve o aviso sozinho (`fin_conta_pagar_aviso_resolvido_em`, lido por `RESOLVIDO_PELO_SISTEMA_EM`) quando a
+  parcela avisada recebe pagamento (inteiro ou em parte: o aviso do dia seguinte vem com o valor novo), a conta é cancelada
+  ou mudada (versão nova). A marca guarda a versão da conta.
+- L3: os três tipos estão no catálogo da central de alertas, com título, ícone e o destino `/financeiro/contas-a-pagar`
+  (exige `financeiro.ver`). L4: `lock_timeout` de 5 s na ida da 0205. L5: o aviso vale até o fim do dia da loja.
+- L6 (fica como está): um aviso por conta, como pede o H23; o coordenador pergunta ao responsável se ele prefere um resumo.
+- Terceira rodada (N1 a N5): a versão nova só resolve o aviso se a parcela avisada mudou de vencimento ou de valor (mudar só
+  o texto não resolve); o pagamento resolve por comparação de valores (o que falta agora na parcela, na versão avisada, menor
+  que o `falta_centavos` da marca), não por horário: o pagamento gravado no mesmo instante do aviso conta, e o estorno faz o
+  aviso voltar; o aviso da atrasada cita também a parcela que vence hoje; uma marca por aviso (`UNIQUE (aviso_id)`).
+
+### Evidência
+- `packages/dominio/testes/financeiro-contas-a-pagar-aviso.teste.ts`: atrasada, vence hoje e vence amanhã avisam; depois de
+  amanhã, paga e cancelada, não; um por dia (de novo no mesmo dia: nada; no dia seguinte: de novo); a ordem atrasada, hoje,
+  amanhã; o que falta sem o pago; estornado volta a avisar; quatro voltas ao mesmo tempo dão um aviso por conta; a marca não muda.
+- `packages/banco/testes/migracao-0205.teste.ts`: ida e volta; um por conta por dia; os CHECK; só o worker grava (por coluna,
+  sem a hora); a gestão só lê; nada muda nem se apaga; a volta recusada com aviso.
+- `apps/worker/testes/agendadas.teste.ts`: a tarefa nova agendada no fuso da loja e rodando ao subir.
+- Sabotagens: 11, todas vermelhas (sem a marca do dia, sem a trava, cancelada entra, estornado conta como pago, vence hoje
+  não avisa, vence hoje marcado como amanhã, amanhã antes de hoje, amanhã antes da atrasada, o banco sem o tipo vence_hoje,
+  chave por tipo, a gestão grava).

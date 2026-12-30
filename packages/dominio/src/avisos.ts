@@ -79,6 +79,8 @@ export async function criarAlerta(
     prioridade?: Prioridade;
     dados?: Record<string, unknown>;
     validadeMinutos?: number;
+    /** Até quando vale, num instante certo (ex.: o fim do dia da loja; tem prioridade sobre `validadeMinutos`). */
+    expiraEm?: string;
     /** Só para esta pessoa (alertas da operação, E22: um por pessoa, mesmo para quem vê várias unidades). */
     paraUsuarioId?: number;
   },
@@ -94,7 +96,11 @@ export async function criarAlerta(
       prioridade: a.prioridade ?? "urgente",
       natureza: "alerta",
       para_usuario_id: a.paraUsuarioId ?? null,
-      expira_em: a.validadeMinutos ? sql<Date>`now() + make_interval(mins => ${a.validadeMinutos})` : sql<Date>`now() + make_interval(days => ${DIAS_DO_ALERTA})`,
+      expira_em: a.expiraEm
+        ? sql<Date>`${a.expiraEm}::timestamptz`
+        : a.validadeMinutos
+          ? sql<Date>`now() + make_interval(mins => ${a.validadeMinutos})`
+          : sql<Date>`now() + make_interval(days => ${DIAS_DO_ALERTA})`,
       dados: JSON.stringify(a.dados ?? {}),
     })
     .returning("id")
@@ -312,7 +318,10 @@ export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 't
   THEN (SELECT c.fim_em FROM totem_chamado c WHERE c.id = (a.dados->>'chamado')::bigint AND c.unidade_id = a.unidade_id)
   -- O chamado da mesa e os reforços dele (migração 0199): respondido por qualquer aviso da cadeia ("Li e entendi" de alguém) ou
   -- pelo "Atendi" na comanda, o cartão sai para todos que o receberam.
-  WHEN a.tipo IN ('mesa.chamado', 'mesa.chamado_reforco') THEN mesa_chamado_respondido_em(a.id) END)`;
+  WHEN a.tipo IN ('mesa.chamado', 'mesa.chamado_reforco') THEN mesa_chamado_respondido_em(a.id)
+  -- O vencimento da conta a pagar (migração 0205; revisão do PR 765, L1): a parcela avisada recebeu pagamento (inteiro ou em
+  -- parte: o aviso do dia seguinte vem com o valor novo), a conta foi cancelada ou mudada (versão nova).
+  WHEN a.tipo IN ('fin.conta_pagar.atrasada', 'fin.conta_pagar.vence_hoje', 'fin.conta_pagar.vence_amanha') THEN fin_conta_pagar_aviso_resolvido_em(a.id) END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins
