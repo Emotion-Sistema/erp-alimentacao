@@ -7,8 +7,11 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
+import { aparenciaDoAviso, destinoDoAviso } from "../src/central-de-alertas-comum";
 import {
   aprovarContaAPagar,
+  centralDeAlertas,
+  mudarContaAPagar,
   avisarVencimentosDasContasAPagar,
   cancelarContaAPagar,
   CARGOS_DO_AVISO_DE_VENCIMENTO,
@@ -139,5 +142,80 @@ describe("aviso de vencimento (H23)", () => {
     expect(await marcas(c.id)).toHaveLength(1);
     await expect(sql`UPDATE fin_conta_pagar_aviso SET tipo = tipo WHERE conta_id = ${c.id}`.execute(db)).rejects.toThrow();
     await expect(sql`DELETE FROM fin_conta_pagar_aviso WHERE conta_id = ${c.id}`.execute(db)).rejects.toThrow();
+  });
+
+  it("os cargos que recebem, por extenso (D33): o gerente que não é sócio não vê nada na caixa de avisos (L2)", { timeout: 90_000 }, async () => {
+    expect([...CARGOS_DO_AVISO_DE_VENCIMENTO].sort()).toEqual(["administrador", "dono", "financeiro", "gerente_geral", "programador"]);
+    const c = await conta([{ vencimento: dia(1), valorCentavos: 4_321 }]);
+    await avisarVencimentosDasContasAPagar(db);
+    expect([...(await marcas(c.id))[0]!.para].sort()).toEqual(["administrador", "dono", "financeiro", "gerente_geral", "programador"]);
+    const doCartao = (ca: Awaited<ReturnType<typeof centralDeAlertas>>) => ca.cartoes.filter((x) => x.tipo.startsWith("fin.conta_pagar.") && x.texto.includes(`R$ 43,21`));
+    const gerente = await atorDoCargo(db, "gerente");
+    expect(doCartao(await centralDeAlertas(db, gerente))).toEqual([]);
+    // O financeiro vê, com o título, o ícone e o botão para as contas a pagar (L3).
+    const noFinanceiro = doCartao(await centralDeAlertas(db, financeiro));
+    expect(noFinanceiro).toHaveLength(1);
+    expect(noFinanceiro[0]).toMatchObject({ titulo: "Conta a pagar vence amanhã", acao: { caminho: "/financeiro/contas-a-pagar" } });
+  });
+
+  it("os três tipos no catálogo: título, ícone e o destino que exige financeiro.ver (L3)", () => {
+    for (const tipo of ["fin.conta_pagar.atrasada", "fin.conta_pagar.vence_hoje", "fin.conta_pagar.vence_amanha"]) {
+      expect(aparenciaDoAviso(tipo, "alerta").titulo, tipo).not.toBe("Aviso");
+      expect(destinoDoAviso("financeiro", tipo, "alerta", {}).destino?.caminho, tipo).toBe("/financeiro/contas-a-pagar");
+      expect(destinoDoAviso("gerente", tipo, "alerta", {}).visivel, tipo).toBe(false);
+    }
+  });
+
+  it("o fuso da loja, com hora fixa perto da meia-noite: às 23h59 vence amanhã; à 0h01 vence hoje; vale até o fim do dia (L2, L5)", { timeout: 90_000 }, async () => {
+    const fuso = (await sql<{ f: string }>`SELECT fuso_horario AS f FROM unidade WHERE id = ${socio.unidadeId}`.execute(db)).rows[0]!.f;
+    const instante = async (local: string) => new Date((await sql<{ t: string }>`SELECT to_char((${local}::timestamp AT TIME ZONE ${fuso}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS t`.execute(db)).rows[0]!.t);
+    const c = await conta([{ vencimento: "2027-03-10", valorCentavos: 1_234 }]);
+    await avisarVencimentosDasContasAPagar(db, { agora: await instante("2027-03-09 23:59:00") });
+    await avisarVencimentosDasContasAPagar(db, { agora: await instante("2027-03-10 00:01:00") });
+    expect((await marcas(c.id)).map((m) => [m.dia, m.tipo])).toEqual([
+      ["2027-03-09", "vence_amanha"],
+      ["2027-03-10", "vence_hoje"],
+    ]);
+    // Cada aviso vale até o fim do dia da loja em que saiu (a meia-noite seguinte, no fuso da unidade).
+    const expira = (await sql<{ dia: string; expira: string }>`SELECT to_char(m.dia, 'YYYY-MM-DD') AS dia, to_char(a.expira_em AT TIME ZONE ${fuso}, 'YYYY-MM-DD HH24:MI') AS expira
+      FROM fin_conta_pagar_aviso m JOIN aviso a ON a.id = m.aviso_id WHERE m.conta_id = ${c.id} ORDER BY m.dia`.execute(db)).rows;
+    expect(expira).toEqual([
+      { dia: "2027-03-09", expira: "2027-03-10 00:00" },
+      { dia: "2027-03-10", expira: "2027-03-11 00:00" },
+    ]);
+  });
+
+  it("o sistema resolve o aviso sozinho: pagamento da parcela (inteiro ou em parte), conta cancelada ou mudada (L1)", { timeout: 120_000 }, async () => {
+    const resolvido = async (contaId: number) =>
+      (await sql<{ r: string | null }>`SELECT fin_conta_pagar_aviso_resolvido_em(m.aviso_id)::text AS r FROM fin_conta_pagar_aviso m WHERE m.conta_id = ${contaId} ORDER BY m.dia DESC LIMIT 1`.execute(db)).rows[0]!.r;
+    const pagar = (c: { id: number }, valorCentavos: number, parcela = 1) =>
+      pagarContaAPagar(db, financeiro, { chave: chave(), id: c.id, versao: 1, parcela, contaFinanceiraId: banco, dia: hoje, valorCentavos });
+    // Inteira.
+    const inteira = await conta([{ vencimento: hoje, valorCentavos: 2_000 }]);
+    // Em parte (o aviso sai; o do dia seguinte vem com o que falta).
+    const emParte = await conta([{ vencimento: hoje, valorCentavos: 3_000 }]);
+    // Outra parcela paga não resolve o aviso desta.
+    const outraParcela = await conta([
+      { vencimento: hoje, valorCentavos: 1_000 },
+      { vencimento: dia(20), valorCentavos: 1_000 },
+    ]);
+    const cancelada = await conta([{ vencimento: hoje, valorCentavos: 1_500 }]);
+    const mudada = await conta([{ vencimento: hoje, valorCentavos: 1_700 }]);
+    await avisarVencimentosDasContasAPagar(db);
+    for (const c of [inteira, emParte, outraParcela, cancelada, mudada]) expect(await resolvido(c.id), String(c.id)).toBeNull();
+    await pagar(inteira, 2_000);
+    await pagar(emParte, 1_000);
+    await pagar(outraParcela, 1_000, 2);
+    await cancelarContaAPagar(db, financeiro, { id: cancelada.id, motivo: "Lançada em dobro" });
+    await mudarContaAPagar(db, financeiro, { chave: chave(), id: mudada.id, versao: 1, motivo: "Data nova", categoriaId: energia, descricao: `Aviso ${sufixo} mudada`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento: dia(5), valorCentavos: 1_700 }] });
+    for (const c of [inteira, emParte, cancelada, mudada]) expect(await resolvido(c.id), String(c.id)).not.toBeNull();
+    expect(await resolvido(outraParcela.id)).toBeNull();
+    // Na caixa de avisos do financeiro, os resolvidos pelo sistema saem dos abertos.
+    const abertos = (await centralDeAlertas(db, financeiro)).cartoes.filter((x) => x.estado === "aberto" && x.tipo.startsWith("fin.conta_pagar.")).map((x) => x.texto);
+    for (const c of [inteira, emParte, cancelada, mudada]) expect(abertos.some((t) => t.includes(c.atual.descricao)), c.atual.descricao).toBe(false);
+    expect(abertos.some((t) => t.includes(outraParcela.atual.descricao))).toBe(true);
+    // No dia seguinte, a paga em parte avisa de novo com o que falta.
+    await avisarVencimentosDasContasAPagar(db, { agora: daqui(1) });
+    expect((await marcas(emParte.id)).map((m) => m.falta)).toEqual(["3000", "2000"]);
   });
 });

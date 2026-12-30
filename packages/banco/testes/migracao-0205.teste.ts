@@ -48,7 +48,7 @@ async function base(): Promise<{ conta: number; aviso: number }> {
   return { conta, aviso: Number(aviso) };
 }
 const marcar = (x: { query: pg.Client["query"] } | pg.Client, b: { conta: number; aviso: number }, dia: string, extra: { tipo?: string; falta?: number; parcela?: number } = {}) =>
-  x.query("INSERT INTO fin_conta_pagar_aviso (conta_id, dia, tipo, parcela, vencimento, falta_centavos, aviso_id) VALUES ($1, $2, $3, $4, '2026-12-20', $5, $6)", [
+  x.query("INSERT INTO fin_conta_pagar_aviso (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id) VALUES ($1, $2, $3, 1, $4, '2026-12-20', $5, $6)", [
     b.conta,
     dia,
     extra.tipo ?? "atrasada",
@@ -62,8 +62,11 @@ describe("migração 0205: aviso de vencimento das contas a pagar", () => {
     expect(await existe("fin_conta_pagar_aviso")).toBe(false);
     await ida();
     expect(await existe("fin_conta_pagar_aviso")).toBe(true);
+    const funcao = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'fin_conta_pagar_aviso_resolvido_em'"))[0]!.n;
+    expect(await funcao()).toBe(1);
     expect(await reverterUltima(URL, calado)).toBe("0205");
     expect(await existe("fin_conta_pagar_aviso")).toBe(false);
+    expect(await funcao()).toBe(0);
     await ida();
   });
 
@@ -79,7 +82,7 @@ describe("migração 0205: aviso de vencimento das contas a pagar", () => {
       await expect(marcar(x, b, "2026-12-23", { falta: 0 })).rejects.toThrow(/check/);
       await expect(marcar(x, b, "2026-12-23", { parcela: 0 })).rejects.toThrow(/check/);
       await expect(
-        x.query("INSERT INTO fin_conta_pagar_aviso (conta_id, dia, tipo, parcela, vencimento, falta_centavos, aviso_id, em) VALUES ($1, '2026-12-24', 'atrasada', 1, '2026-12-20', 1, $2, now())", [b.conta, b.aviso]),
+        x.query("INSERT INTO fin_conta_pagar_aviso (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id, em) VALUES ($1, '2026-12-24', 'atrasada', 1, 1, '2026-12-20', 1, $2, now())", [b.conta, b.aviso]),
       ).rejects.toThrow(/permission denied/);
       await expect(x.query("UPDATE fin_conta_pagar_aviso SET tipo = 'atrasada'")).rejects.toThrow(/permission denied/);
     });

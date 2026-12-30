@@ -100,6 +100,8 @@ const NOTAS: DestinoDoAlerta = { texto: "Ver", caminho: "/notas-fiscais", exige:
 // Clube E-MOTION na comanda (decisão 0072, ajuste 5c; revisão do PR 416): a visão "Comandas do Clube" da aba dos sócios.
 const COMANDAS_DO_CLUBE: DestinoDoAlerta = { texto: "Ver comandas", caminho: "/clube/membros?visao=comandas", exige: ["clube.ver_membros"] };
 const DEVOLUCOES: DestinoDoAlerta = { texto: "Ver", caminho: "/devolucoes-online", exige: ["pagamento_online.ver_devolucoes"] };
+// Contas a pagar (E30 PR 5b, H23; revisão do PR 765, L3): o aviso de vencimento leva à agenda das contas.
+const CONTAS_A_PAGAR: DestinoDoAlerta = { texto: "Ver contas", caminho: "/financeiro/contas-a-pagar", exige: ["financeiro.ver"] };
 
 /** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
 const DA_AREA = "da_area" as const;
@@ -241,6 +243,11 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // O Pix do totem que o banco disse pago e o sistema ainda não confirmou (decisão 0066, H270 a H274): vai ao atendente e ao
   // supervisor da unidade. Some sozinho (o sistema resolve) quando a cobrança é confirmada ou vai para devolver.
   "totem.pago_sem_confirmacao": { icone: "dinheiro", titulo: "Pix do totem sem confirmação", comoSai: "mao", destinos: [] },
+  // Vencimento das contas a pagar (E30 PR 5b, H23): um por conta por dia; some sozinho (o sistema resolve) quando a parcela
+  // avisada recebe pagamento, a conta é cancelada ou mudada (revisão do PR 765, L1), e vale até o fim do dia da loja (L5).
+  "fin.conta_pagar.atrasada": { icone: "dinheiro", titulo: "Conta a pagar atrasada", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.vence_hoje": { icone: "dinheiro", titulo: "Conta a pagar vence hoje", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.vence_amanha": { icone: "relogio", titulo: "Conta a pagar vence amanhã", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */

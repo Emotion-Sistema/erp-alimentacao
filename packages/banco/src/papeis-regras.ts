@@ -294,7 +294,7 @@ export const PERMISSOES_DAS_TABELAS = `
       -- Aviso de vencimento (migração 0205, E30 PR 5b): só o worker grava a marca (por coluna, sem a hora); a gestão só lê.
       IF to_regclass('public.fin_conta_pagar_aviso') IS NOT NULL THEN
         REVOKE INSERT, UPDATE ON fin_conta_pagar_aviso FROM erp_app, erp_worker;
-        GRANT INSERT (conta_id, dia, tipo, parcela, vencimento, falta_centavos, aviso_id) ON fin_conta_pagar_aviso TO erp_worker;
+        GRANT INSERT (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id) ON fin_conta_pagar_aviso TO erp_worker;
       END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,

@@ -155,9 +155,9 @@ await agendarTarefas(boss, fuso, [
       if (r.avisados > 0) log("info", "contas de funcionário acima do limite avisadas", r);
     },
   },
-  // Vencimento das contas a pagar (E30 PR 5b, H23, decisão 0079): a atrasada, a que vence hoje e a que vence amanhã avisam o
-  // financeiro e os sócios, uma vez por conta por dia (chave primária de fin_conta_pagar_aviso, sob uma trava). De hora em hora: a conta
-  // lançada à tarde que vence amanhã também avisa no mesmo dia.
+  // Vencimento das contas a pagar (E30 PR 5b, H23, decisão 0079): a atrasada, a que vence hoje e a que vence amanhã avisam
+  // os sócios, o administrador, o financeiro e o programador, uma vez por conta por dia (chave primária de
+  // fin_conta_pagar_aviso, sob uma trava). De hora em hora: a conta lançada à tarde que vence amanhã também avisa no mesmo dia.
   {
     fila: "financeiro-contas-a-pagar-vencimento",
     horario: "20 * * * *",

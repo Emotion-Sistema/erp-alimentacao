@@ -9,4 +9,5 @@ BEGIN
     RAISE EXCEPTION 'A 0205 não volta: há aviso de vencimento de conta a pagar registrado (o histórico não se apaga).';
   END IF;
 END $$;
+DROP FUNCTION fin_conta_pagar_aviso_resolvido_em(bigint);
 DROP TABLE fin_conta_pagar_aviso;

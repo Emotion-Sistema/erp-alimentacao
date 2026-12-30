@@ -1,9 +1,11 @@
 /**
  * Aviso de vencimento das contas a pagar (E30 PR 5b; H23; decisão 0079). O worker chama de hora em hora:
- * - a conta ATRASADA, a que vence HOJE e a que vence AMANHÃ (no dia da loja, no fuso da unidade) geram um aviso aos cargos do
- *   financeiro
- *   (D33: sócios, administrador e financeiro, os mesmos do aviso da conta do funcionário), UM por conta por dia: a marca
- *   `fin_conta_pagar_aviso` (chave conta e dia) é gravada na mesma transação do aviso, sob uma trava da conta e do dia;
+ * - a conta ATRASADA, a que vence HOJE e a que vence AMANHÃ (no dia da loja, no fuso da unidade) geram um aviso aos sócios
+ *   (dono e gerente geral), ao administrador, ao financeiro e ao programador (D33; o programador também aprova as contas),
+ *   UM por conta por dia: a marca `fin_conta_pagar_aviso` (chave conta e dia) é gravada na mesma transação do aviso, sob uma
+ *   trava da conta e do dia;
+ * - o aviso vale até o fim do dia da loja (revisão do PR 765, L5) e o sistema o resolve sozinho quando a parcela avisada recebe
+ *   pagamento (inteiro ou em parte), a conta é cancelada ou mudada (L1; `fin_conta_pagar_aviso_resolvido_em`, migração 0205);
  * - conta a aprovar entra também (o aviso diz que ainda falta a aprovação); a cancelada e a paga, não;
  * - "falta pagar" é o da versão que vale, sem os pagamentos estornados (a mesma conta da lista);
  * - um por conta por dia, na ordem atrasada, vence hoje, vence amanhã (D35 e D36, decisão do coordenador de 30/12/2026): com
@@ -13,11 +15,10 @@
 import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
-import { CARGOS_DO_AVISO_DA_CONTA } from "./financeiro";
 import { ItensComErro } from "./itens-com-erro";
 
 /** Os cargos que recebem o aviso de vencimento (D33). */
-export const CARGOS_DO_AVISO_DE_VENCIMENTO = CARGOS_DO_AVISO_DA_CONTA;
+export const CARGOS_DO_AVISO_DE_VENCIMENTO = ["dono", "gerente_geral", "administrador", "financeiro", "programador"] as const;
 export const TIPO_DO_AVISO_DE_VENCIMENTO = { atrasada: "fin.conta_pagar.atrasada", vence_hoje: "fin.conta_pagar.vence_hoje", vence_amanha: "fin.conta_pagar.vence_amanha" } as const;
 
 type Candidata = {
@@ -25,7 +26,10 @@ type Candidata = {
   unidade_id: number;
   dia: string;
   tipo: "atrasada" | "vence_hoje" | "vence_amanha";
+  versao: number;
   parcela: number;
+  /** O fim do dia da loja (o aviso vale até lá; revisão do PR 765, L5). */
+  fim_do_dia: string;
   vencimento: string;
   falta: string;
   descricao: string;
@@ -40,11 +44,11 @@ function candidatas(db: Banco, opcoes: { contaId?: number; agora?: Date }) {
   const agora = opcoes.agora ? sql`${opcoes.agora.toISOString()}::timestamptz` : sql`clock_timestamp()`;
   return sql<Candidata>`
     WITH hoje AS (
-      SELECT u.id AS unidade_id, (${agora} AT TIME ZONE u.fuso_horario)::date AS dia FROM unidade u
+      SELECT u.id AS unidade_id, u.fuso_horario, (${agora} AT TIME ZONE u.fuso_horario)::date AS dia FROM unidade u
     ), atual AS (
       SELECT DISTINCT ON (v.conta_id) v.conta_id, v.id AS versao_id, v.versao, v.descricao FROM fin_conta_pagar_versao v ORDER BY v.conta_id, v.versao DESC
     ), falta AS (
-      SELECT c.id AS conta_id, c.unidade_id, h.dia, a.descricao, a.versao, p.numero AS parcela, p.vencimento,
+      SELECT c.id AS conta_id, c.unidade_id, h.dia, h.fuso_horario, a.descricao, a.versao, p.numero AS parcela, p.vencimento,
         p.valor_centavos - coalesce((SELECT sum(b.principal_centavos) FROM fin_conta_pagar_baixa b
           WHERE b.conta_id = c.id AND b.versao = a.versao AND b.parcela = p.numero
             AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)), 0) AS falta
@@ -58,7 +62,8 @@ function candidatas(db: Banco, opcoes: { contaId?: number; agora?: Date }) {
     )
     SELECT DISTINCT ON (f.conta_id) f.conta_id, f.unidade_id, to_char(f.dia, 'YYYY-MM-DD') AS dia,
       CASE WHEN f.vencimento < f.dia THEN 'atrasada' WHEN f.vencimento = f.dia THEN 'vence_hoje' ELSE 'vence_amanha' END AS tipo,
-      f.parcela, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento, f.falta::text AS falta, f.descricao,
+      f.versao, f.parcela, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento, f.falta::text AS falta, f.descricao,
+      to_char(((f.dia + 1)::timestamp AT TIME ZONE f.fuso_horario) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fim_do_dia,
       EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = f.conta_id AND ap.versao = f.versao) AS aprovada
     FROM falta f
     WHERE f.falta > 0 AND f.vencimento <= f.dia + 1
@@ -94,12 +99,12 @@ export async function avisarVencimentosDasContasAPagar(db: Banco, opcoes: { agor
           tipo: TIPO_DO_AVISO_DE_VENCIMENTO[c.tipo],
           prioridade: c.tipo === "vence_amanha" ? "normal" : "urgente",
           texto: texto(c),
-          // Vale o dia: amanhã sai outro, se ainda faltar pagar.
-          validadeMinutos: 24 * 60,
+          // Vale até o fim do dia da loja (L5): amanhã sai outro, se ainda faltar pagar.
+          expiraEm: c.fim_do_dia,
           dados: { contaId: c.conta_id, parcela: c.parcela, vencimento: c.vencimento, faltaCentavos: Number(c.falta) },
         });
-        await sql`INSERT INTO fin_conta_pagar_aviso (conta_id, dia, tipo, parcela, vencimento, falta_centavos, aviso_id)
-          VALUES (${c.conta_id}, ${c.dia}::date, ${c.tipo}, ${c.parcela}, ${c.vencimento}::date, ${Number(c.falta)}, ${avisoId}::bigint)`.execute(trx);
+        await sql`INSERT INTO fin_conta_pagar_aviso (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id)
+          VALUES (${c.conta_id}, ${c.dia}::date, ${c.tipo}, ${c.versao}, ${c.parcela}, ${c.vencimento}::date, ${Number(c.falta)}, ${avisoId}::bigint)`.execute(trx);
         return c.tipo;
       });
       if (feito === "atrasada") feitos.atrasadas++;

@@ -367,20 +367,28 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   atrasada e na de hoje e normal na de amanhã, e vale 24 horas (no dia seguinte sai outro, se ainda faltar pagar).
 
 ### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
-- **D33. Quem recebe:** os sócios (dono e gerente geral), o administrador e o financeiro, os mesmos do aviso da conta do
-  funcionário (`CARGOS_DO_AVISO_DA_CONTA`). O H23 fala em "financeiro e sócios"; o administrador entrou porque também cuida
-  das contas (D1).
+- **D33. Quem recebe (com a decisão do coordenador na revisão do PR 765):** os sócios (dono e gerente geral), o
+  administrador, o financeiro e o programador (que também aprova as contas), escritos por extenso em
+  `CARGOS_DO_AVISO_DE_VENCIMENTO`. O H23 fala em "financeiro e sócios"; o administrador entrou porque também cuida das contas
+  (D1). O gerente que não é sócio não recebe (teste).
 - **D34. A conta a aprovar também avisa**, com "Ainda falta a aprovação de um sócio." no texto.
 - **D35. A ordem é atrasada, vence hoje, vence amanhã:** com uma parcela atrasada e outra vencendo hoje ou amanhã, sai o aviso
   da atrasada; com uma vencendo hoje e outra amanhã, o de hoje (um por conta por dia).
 - **D36. "Vence hoje" também avisa** (decisão do coordenador de 30/12/2026, pela autorização do responsável para a noite: é o
   aviso mais útil para quem paga), uma vez por conta no dia, urgente. A hipótese inicial (não avisar no dia) foi trocada.
 
+### Revisão do PR 765 (aprovado; decisões do coordenador)
+- L1: o sistema resolve o aviso sozinho (`fin_conta_pagar_aviso_resolvido_em`, lido por `RESOLVIDO_PELO_SISTEMA_EM`) quando a
+  parcela avisada recebe pagamento (inteiro ou em parte: o aviso do dia seguinte vem com o valor novo), a conta é cancelada
+  ou mudada (versão nova). A marca guarda a versão da conta.
+- L3: os três tipos estão no catálogo da central de alertas, com título, ícone e o destino `/financeiro/contas-a-pagar`
+  (exige `financeiro.ver`). L4: `lock_timeout` de 5 s na ida da 0205. L5: o aviso vale até o fim do dia da loja.
+- L6 (fica como está): um aviso por conta, como pede o H23; o coordenador pergunta ao responsável se ele prefere um resumo.
+
 ### Evidência
 - `packages/dominio/testes/financeiro-contas-a-pagar-aviso.teste.ts`: atrasada, vence hoje e vence amanhã avisam; depois de
   amanhã, paga e cancelada, não; um por dia (de novo no mesmo dia: nada; no dia seguinte: de novo); a ordem atrasada, hoje,
-  amanhã;
-  o que falta sem o pago; estornado volta a avisar; quatro voltas ao mesmo tempo dão um aviso por conta; a marca não muda.
+  amanhã; o que falta sem o pago; estornado volta a avisar; quatro voltas ao mesmo tempo dão um aviso por conta; a marca não muda.
 - `packages/banco/testes/migracao-0205.teste.ts`: ida e volta; um por conta por dia; os CHECK; só o worker grava (por coluna,
   sem a hora); a gestão só lê; nada muda nem se apaga; a volta recusada com aviso.
 - `apps/worker/testes/agendadas.teste.ts`: a tarefa nova agendada no fuso da loja e rodando ao subir.
