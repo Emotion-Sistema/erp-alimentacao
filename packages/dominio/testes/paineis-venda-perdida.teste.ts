@@ -88,18 +88,18 @@ describe("a ronda do worker (registrarSemVenda, de verdade)", () => {
 
   it("esgotado abre nos dois canais; com estoque fecha (voltou); \"acabou\" abre com o outro motivo; repetir não duplica", async () => {
     // Sem estoque: esgotado na loja e no delivery.
-    await registrarSemVenda(db);
+    await registrarSemVenda(db, { unidadeIds: [u] });
     let p = await periodosDo(produto, u);
     expect(p.map((x) => [x.canal, x.motivo, x.fim])).toEqual([
       ["loja", "esgotado", null],
       ["delivery", "esgotado", null],
     ]);
     // Outra ronda logo depois: nada de novo.
-    await registrarSemVenda(db);
+    await registrarSemVenda(db, { unidadeIds: [u] });
     expect(await periodosDo(produto, u)).toHaveLength(2);
     // Chegou o queijo: as duas voltam, na hora da ronda.
     await registrarEntrada(db, socio, { itens: [{ ingredienteId: ingrediente, quantidade: "5000", local: "em_uso", valorCentavos: 1000 }] });
-    await registrarSemVenda(db);
+    await registrarSemVenda(db, { unidadeIds: [u] });
     p = await periodosDo(produto, u);
     expect(p.map((x) => [x.canal, x.fim_motivo])).toEqual([
       ["loja", "voltou"],
@@ -108,14 +108,14 @@ describe("a ronda do worker (registrarSemVenda, de verdade)", () => {
     expect(p[0]!.fim!.getTime()).toBeGreaterThan(p[0]!.inicio.getTime());
     // A produção toca "acabou": abre de novo, com o motivo "acabou"; "voltou" fecha.
     await marcarAcabou(db, cozinheira, { produtoId: produto });
-    await registrarSemVenda(db);
+    await registrarSemVenda(db, { unidadeIds: [u] });
     p = await periodosDo(produto, u);
     expect(p.slice(2).map((x) => [x.canal, x.motivo, x.fim])).toEqual([
       ["loja", "acabou", null],
       ["delivery", "acabou", null],
     ]);
     await marcarVoltou(db, cozinheira, { produtoId: produto });
-    await registrarSemVenda(db);
+    await registrarSemVenda(db, { unidadeIds: [u] });
     expect((await periodosDo(produto, u)).every((x) => x.fim_motivo === "voltou")).toBe(true);
   });
 
@@ -123,10 +123,10 @@ describe("a ronda do worker (registrarSemVenda, de verdade)", () => {
     const outro = (await salvarProduto(db, socio, { nome: nome("Empada"), categoriaId: cat, precoCentavos: 900 })).id;
     await salvarFicha(db, socio, { tipo: "produto", produtoId: outro, receita: { rende: "1", itens: [{ ingredienteId: ingrediente, quantidade: "999999" }] } });
     // Esgotado (a ficha pede mais do que tem); depois "acabou": o esgotado fecha e o "acabou" abre.
-    await registrarSemVenda(db);
+    await registrarSemVenda(db, { unidadeIds: [u] });
     await marcarAcabou(db, cozinheira, { produtoId: outro });
     try {
-      await registrarSemVenda(db);
+      await registrarSemVenda(db, { unidadeIds: [u] });
       const loja = (await periodosDo(outro, u)).filter((x) => x.canal === "loja");
       expect(loja.map((x) => [x.motivo, x.fim_motivo])).toEqual([
         ["esgotado", "voltou"],
@@ -134,26 +134,26 @@ describe("a ronda do worker (registrarSemVenda, de verdade)", () => {
       ]);
       // A loja fecha: fora do horário, o produto não está à venda de propósito; o período fecha e nada abre.
       await sql`UPDATE horario_unidade SET aberta = false, abre = NULL, ultimo_pedido = NULL, fecha = NULL WHERE unidade_id = ${u}`.execute(db);
-      await registrarSemVenda(db);
+      await registrarSemVenda(db, { unidadeIds: [u] });
       expect((await periodosDo(outro, u)).filter((x) => x.fim === null)).toEqual([]);
-      await registrarSemVenda(db);
+      await registrarSemVenda(db, { unidadeIds: [u] });
       expect((await periodosDo(outro, u)).filter((x) => x.fim === null)).toEqual([]);
     } finally {
       await abrirSempre(db);
       await marcarVoltou(db, cozinheira, { produtoId: outro });
-      await registrarSemVenda(db);
+      await registrarSemVenda(db, { unidadeIds: [u] });
     }
   });
 
   it("duas rondas ao mesmo tempo não abrem o mesmo período duas vezes", async () => {
     await marcarAcabou(db, cozinheira, { produtoId: produto });
     try {
-      await Promise.all([registrarSemVenda(db), registrarSemVenda(db), registrarSemVenda(db)]);
+      await Promise.all([registrarSemVenda(db, { unidadeIds: [u] }), registrarSemVenda(db, { unidadeIds: [u] }), registrarSemVenda(db, { unidadeIds: [u] })]);
       const abertos = (await periodosDo(produto, u)).filter((x) => x.fim === null);
       expect(abertos.map((x) => x.canal).sort()).toEqual(["delivery", "loja"]);
     } finally {
       await marcarVoltou(db, cozinheira, { produtoId: produto });
-      await registrarSemVenda(db);
+      await registrarSemVenda(db, { unidadeIds: [u] });
     }
   });
 
@@ -162,7 +162,7 @@ describe("a ronda do worker (registrarSemVenda, de verdade)", () => {
     const loja = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja buraco")} FROM unidade WHERE id = ${u} RETURNING id`.execute(db)).rows[0]!.id;
     const velha = (await sql<{ id: string; em: Date }>`INSERT INTO produto_sem_venda_ronda (unidade_id, em) VALUES (${loja}, now() - interval '20 minutes') RETURNING id::text, em`.execute(db)).rows[0]!;
     await sql`INSERT INTO produto_sem_venda (unidade_id, produto_id, canal, motivo, ronda_id, inicio) SELECT ${loja}, ${produto}, 'loja', 'acabou', id, em FROM produto_sem_venda_ronda WHERE id = ${velha.id}::bigint`.execute(db);
-    const r = await registrarSemVenda(db);
+    const r = await registrarSemVenda(db, { unidadeIds: [loja] });
     expect(r.semRonda).toBeGreaterThanOrEqual(1);
     const p = (await periodosDo(produto, loja)).find((x) => x.fim_motivo === "sem_ronda")!;
     expect((await sql<{ igual: boolean }>`SELECT f.em = r.em AS igual FROM produto_sem_venda_fim f JOIN produto_sem_venda_ronda r ON r.id = ${velha.id}::bigint WHERE f.sem_venda_id = ${p.id}::bigint`.execute(db)).rows[0]).toEqual({ igual: true });
