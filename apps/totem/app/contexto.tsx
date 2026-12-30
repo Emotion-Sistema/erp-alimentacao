@@ -72,8 +72,11 @@ export type PedidoFeito = { modo: ModoDeComer; nome: string; talheres: boolean }
 export type FimDeAntes = { modo: ModoDeComer; fim: FimDaCobranca; antiga?: boolean };
 
 export type Pago = Extract<SituacaoDoPagamento, { estado: "pago" }>;
-/** Como o pagamento no cartão acabou sem a senha: recusado ou vencido (nada cobrado) ou sem confirmação (nunca "nada cobrado"). */
-export type FimDoCartao = "recusado" | "vencido" | "sem_confirmacao";
+/**
+ * Como o pagamento acabou sem a senha: no cartão, recusado ou vencido (nada cobrado) ou sem confirmação (nunca "nada cobrado"); o
+ * Pix que o banco disse pago e não confirmou no prazo (revisão do PR 744), também nunca "nada cobrado".
+ */
+export type FimDoCartao = "recusado" | "vencido" | "sem_confirmacao" | "pix_sem_confirmacao";
 
 /** PR T3b parte 2b: a confirmação no celular que a tela pediu (os 2 números) e se o celular já confirmou. */
 export type ConfirmacaoNaTela = ConfirmacaoNoTotem & { estado: "aguardando" | "autorizada" };
