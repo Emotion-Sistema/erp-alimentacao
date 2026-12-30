@@ -199,8 +199,9 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
       }>`
         SELECT o.pedido_id, o.criado_em, o.receber, k.nome, k.telefone, k.endereco, o.subtotal_centavos, o.taxa_entrega_centavos,
           o.desconto_centavos, o.total_centavos, o.resgate_pontos,
-          -- Os pontos que o pedido de fato deu (o extrato, revisão do PR 714, L5): o ganho dele menos o estorno desse ganho.
-          -- O previsto no "Pagar" (loja_pedido.clube_pontos) não serve: o pedido não pago ou cancelado não deu nada.
+          -- Os pontos que o pedido de fato deu (o extrato, revisão do PR 714, L5): o ganho dele menos o estorno desse ganho
+          -- (o estorno tira só o que ainda não tinha vencido, H40). O previsto no "Pagar" (loja_pedido.clube_pontos) não serve: o
+          -- pedido não pago não deu nada.
           (SELECT coalesce(sum(m.pontos), 0)::int FROM clube_ponto_movimento g JOIN clube_ponto_movimento m ON m.id = g.id OR (m.lote_id = g.id AND m.tipo = 'estorno')
              WHERE g.loja_pedido_id = o.id AND g.tipo = 'ganho') AS pontos_ganhos,
           (SELECT lp.estado FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id ORDER BY lp.id DESC LIMIT 1) AS pagamento,
