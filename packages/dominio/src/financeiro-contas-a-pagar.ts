@@ -861,7 +861,7 @@ export async function pagarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
 
 /**
  * Estorna um pagamento (um registro contrário, com motivo; a parcela volta a ficar em aberto). Quem registrou o pagamento pode
- * estorná-lo (D23, hipótese). Já estornado: devolve a conta como está.
+ * estorná-lo (D23, decidido pelo responsável em 30/12/2026: "Quem registrou"). Já estornado: devolve a conta como está.
  */
 export async function estornarPagamentoDaConta(db: Banco, ator: Ator | null, dados: unknown): Promise<DetalheDaContaAPagar> {
   const quem = await daUnidade(db, ator, "financeiro.gerenciar", ALVO_DA_BAIXA);

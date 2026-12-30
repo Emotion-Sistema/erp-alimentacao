@@ -259,18 +259,18 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - Leve do PR 736: a frase da recusa da aprovação passa a ser "Só os sócios e o programador aprovam contas a pagar." (0202
   recria a função da 0200; a volta devolve a antiga).
 
-### Hipóteses deste PR (aprovadas como hipótese pelo coordenador; aguardam o "ok" do responsável)
+### Hipóteses deste PR (D19 a D22 e D24 aprovadas como hipótese pelo coordenador, aguardam o "ok" do responsável; D23 e D25 decididas pelo responsável em 30/12/2026)
 - **D19 (H4).** Registra o pagamento quem tem `financeiro.gerenciar`, sempre depois da aprovação; quem lançou a conta pode
   registrar, desde que outra pessoa tenha aprovado.
 - **D20.** Conta com pagamento em vigor não muda nem é cancelada: estorne o pagamento antes (o banco confere).
 - **D21.** O dia do pagamento é hoje ou um dia que já passou (no dia da loja; o banco confere).
 - **D22.** O desconto não passa do valor coberto da parcela.
-- **D23 (pergunta ao responsável).** Quem registrou o pagamento pode estorná-lo, sempre com motivo e autor. Se ele preferir o
-  estorno só com os sócios, entra a regra na rota e no gatilho do estorno (`fin_conta_pagar_baixa_estorno_regra`).
+- **D23. Decidido pelo responsável em 30/12/2026 ("Quem registrou").** Quem registrou o pagamento pode estorná-lo, sempre com
+  motivo e autor. A regra fica num lugar só (a rota e o gatilho do estorno, `fin_conta_pagar_baixa_estorno_regra`).
 - **D24.** O comprovante é opcional e não se troca depois (o banco recusa comprovante fora da transação da baixa): para trocar,
   estorne e pague de novo.
-- **D25 (pergunta ao responsável, R9).** Pago no cartão de crédito da empresa, a conta fica "paga" no dia; a fatura do cartão
-  vira uma conta a pagar própria. De onde o dinheiro pode sair está numa lista só, `fin_conta_pagar_pode_sair_de` (banco,
+- **D25. Decidido pelo responsável em 30/12/2026 ("Paga no dia"; resposta R9).** Pago no cartão de crédito da empresa, a conta
+  fica "paga" no dia; a fatura do cartão vira uma conta a pagar própria. De onde o dinheiro pode sair está numa lista só, `fin_conta_pagar_pode_sair_de` (banco,
   cofre e cartão de crédito): tirar o cartão é tirá-lo de lá.
 
 ### Evidência

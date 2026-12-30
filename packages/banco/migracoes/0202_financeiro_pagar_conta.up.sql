@@ -92,7 +92,7 @@ CREATE TRIGGER fin_conta_pagar_baixa_estorno_sem_truncate BEFORE TRUNCATE ON fin
 
 -- ---------------------------------------------------------------- regras no banco
 
--- De onde o dinheiro pode sair (D25/R9, hipótese): banco, cofre e cartão de crédito da empresa. Pago no cartão, a conta fica
+-- De onde o dinheiro pode sair (D25, decidido pelo responsável em 30/12/2026, "Paga no dia"; R9): banco, cofre e cartão de crédito da empresa. Pago no cartão, a conta fica
 -- paga no dia e a fatura do cartão vira uma conta a pagar própria. Tirar o cartão é tirá-lo desta lista (e da do aplicativo).
 CREATE FUNCTION fin_conta_pagar_pode_sair_de(p_tipo text) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT p_tipo IN ('banco', 'cofre', 'cartao_credito')
