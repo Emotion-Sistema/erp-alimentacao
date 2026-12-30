@@ -28,6 +28,8 @@ import { falhaPassageira, textoDaConta } from "./financeiro-compras";
 import { CODIGO_JA_GRAVADO, CODIGO_VERSAO_MUDOU, LIMITES_DA_CONTA_A_PAGAR as L, type DetalheDaContaAPagar } from "./financeiro-contas-a-pagar-comum";
 import { verContaAPagar } from "./financeiro-contas-a-pagar";
 import {
+  CODIGO_CHAVE_OUTRA,
+  CODIGO_MES_JA_LANCADO,
   FRENTES,
   mesesSemContaDoRepetir,
   RATEIO_INTEIRO,
@@ -127,9 +129,9 @@ type Campos = {
 function traduzir(e: unknown): never {
   const erro = e as { code?: string; message?: string; constraint?: string };
   if (e instanceof ErroDeRegra) throw e;
-  if (erro.code === "23505" && erro.constraint === "fin_conta_pagar_despesa_fixa_mes") throw new ErroDeRegra("conflito", "A conta deste mês já foi lançada para esta despesa fixa.");
+  if (erro.code === "23505" && erro.constraint === "fin_conta_pagar_despesa_fixa_mes") throw new ErroDeRegra("conflito", "A conta deste mês já foi lançada.", { codigo: CODIGO_MES_JA_LANCADO });
   if (erro.code === "23505" && (erro.constraint === "fin_despesa_fixa_versao_chave_key" || erro.constraint === "fin_conta_pagar_versao_chave_key"))
-    throw new ErroDeRegra("conflito", "Este envio já foi usado em outro lançamento. Recarregue a tela.");
+    throw new ErroDeRegra("conflito", "Este envio já foi usado em outro lançamento. Tente de novo.", { codigo: CODIGO_CHAVE_OUTRA });
   if (erro.code === "23505") throw new ErroDeRegra("conflito", "Já existe um registro igual.");
   if (erro.code === "23514" && erro.message && !erro.constraint) throw new ErroDeRegra("dados_invalidos", erro.message);
   if (erro.code === "23514") throw new ErroDeRegra("dados_invalidos", "Algum valor está fora do permitido. Confira os campos.");
@@ -228,7 +230,7 @@ export async function lancarDespesaFixa(db: Banco, ator: Ator | null, dados: unk
       await travarEnvio(trx, d.chave);
       const ja = await versaoDoEnvio(trx, d.chave);
       if (ja) {
-        if (ja.unidade_id !== quem.unidadeId || ja.versao !== 1) throw new ErroDeRegra("conflito", "Este envio já foi usado em outro lançamento. Recarregue a tela.");
+        if (ja.unidade_id !== quem.unidadeId || ja.versao !== 1) throw new ErroDeRegra("conflito", "Este envio já foi usado em outro lançamento. Tente de novo.", { codigo: CODIGO_CHAVE_OUTRA });
         await conferirMesmoEnvio(trx, ja, campos, null);
         return ja.despesa_id;
       }
@@ -256,7 +258,7 @@ export async function mudarDespesaFixa(db: Banco, ator: Ator | null, dados: unkn
       const todas = await versoes(trx, [d.id]);
       const ja = await versaoDoEnvio(trx, d.chave);
       if (ja) {
-        if (ja.despesa_id !== d.id) throw new ErroDeRegra("conflito", "Este envio já foi usado em outro lançamento. Recarregue a tela.");
+        if (ja.despesa_id !== d.id) throw new ErroDeRegra("conflito", "Este envio já foi usado em outro lançamento. Tente de novo.", { codigo: CODIGO_CHAVE_OUTRA });
         const anteriorDoEnvio = todas.find((v) => v.versao === ja.versao - 1);
         await conferirMesmoEnvio(trx, ja, conferirCampos(d, mesAtual, anteriorDoEnvio ? camposDaVersao(anteriorDoEnvio) : null), d.motivo);
         return;
@@ -449,7 +451,7 @@ export async function lancarContaDoMesDaDespesaFixa(db: Banco, ator: Ator | null
           FROM fin_conta_pagar_versao v LEFT JOIN fin_conta_pagar_despesa_fixa l ON l.conta_id = v.conta_id WHERE v.chave = ${d.chave}`.execute(trx)
       ).rows[0];
       if (ja) {
-        if (ja.despesa_id !== d.id || ja.mes !== d.mes) throw new ErroDeRegra("conflito", "Este envio já foi usado em outro lançamento. Recarregue a tela.");
+        if (ja.despesa_id !== d.id || ja.mes !== d.mes) throw new ErroDeRegra("conflito", "Este envio já foi usado em outro lançamento. Tente de novo.", { codigo: CODIGO_CHAVE_OUTRA });
         // O reenvio é comparado com o que foi mandado na primeira vez (guardado com a chave), nunca com o modelo de agora (L4).
         if ((ja.valor === null ? null : Number(ja.valor)) !== (d.valorCentavos ?? null) || ja.vencimento !== (d.vencimento ?? null))
           throw new ErroDeRegra("conflito", "Este lançamento já foi gravado com outros dados. Abra a conta de novo.", { codigo: CODIGO_JA_GRAVADO });
@@ -457,7 +459,7 @@ export async function lancarContaDoMesDaDespesaFixa(db: Banco, ator: Ator | null
       }
       if (agora.versao !== d.versao) throw new ErroDeRegra("conflito", "A despesa fixa mudou enquanto você olhava. Abra de novo.", { codigo: CODIGO_VERSAO_MUDOU });
       const outra = (await sql<{ conta_id: number }>`SELECT conta_id FROM fin_conta_pagar_despesa_fixa WHERE despesa_id = ${d.id} AND mes = ${`${d.mes}-01`}::date`.execute(trx)).rows[0];
-      if (outra) throw new ErroDeRegra("conflito", `A conta deste mês já foi lançada (conta ${outra.conta_id}). Para outra despesa no mesmo mês, lance uma conta avulsa.`, { contaId: outra.conta_id });
+      if (outra) throw new ErroDeRegra("conflito", `A conta deste mês já foi lançada (conta ${outra.conta_id}).`, { codigo: CODIGO_MES_JA_LANCADO, contaId: outra.conta_id });
       return gravarContaDoMes(trx, {
         despesaId: d.id,
         unidadeId: quem.unidadeId,

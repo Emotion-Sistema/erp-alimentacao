@@ -592,3 +592,21 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   lançou não, a conta do mês com a origem e o rateio na gaveta da conta, o financeiro só vê, gerente e caixa recusados na tela
   e na API, celular sem estouro); `contas-a-pagar.spec.ts`, `menu-agrupado.spec.ts` e `cascas.spec.ts` passando; os testes do
   menu e do inventário (linha 76 na 0042) e os de unidade do percentual e das visões.
+- **Meses sem conta (pedido do coordenador ao abrir o PR 7b, L1):** a aba Contas mostra os meses do "repetir" que ficaram sem
+  conta, do mês do "a partir de" (até 12 meses para trás) até o mês de hoje, e o seguinte se já passou o dia de gerar dele, e
+  não só os 3 meses que o worker olha (`mesesSemConta` no detalhe, `mesesSemContaDoRepetir`). Cada um tem "Lançar a conta deste
+  mês", que abre o lançamento da própria despesa fixa com o mês escolhido (um mês, uma conta; nunca em dobro).
+- O teste do prazo de 24 horas pela aprovação (L3 do PR 771) entrou: "repetir" ligado há 3 dias e o modelo aprovado agora não
+  avisa em 0 h nem em 23 h, e avisa em 25 h.
+
+### Revisão do PR 772 (reprovado no head 0749f259; decisões do coordenador)
+- B1: a pendência da conta do mês é guardada por despesa E mês: o botão de janeiro sempre abre janeiro, e a pendência de outro
+  mês não aparece nele. O 409 "este envio já foi usado em outro lançamento" vem com o código `chave_outra` (a tela gera uma
+  chave nova). "Descartar este envio" com confirmação, como nas contas a pagar (no formulário e na gaveta).
+- L1: o 409 do mês que já tem conta vem com o código `mes_ja_lancado`: a tela apaga a pendência (a mesma regra de "recusa
+  clara" das contas a pagar) e diz "A conta deste mês já foi lançada".
+- L2: a resposta atrasada não fecha nem troca outro formulário (a regra do L4 do PR 748).
+- L3: o texto do "Repetir todo mês" usa o "a partir de" e a data de gerar que ainda não passou.
+- L4: a gaveta mostra o envio pendente (a conta de um mês ou a mudança) fora do formulário, com Conferir e Descartar.
+- L5: testes de tela: o financeiro não vê o botão da aba Contas; duplo toque; resposta perdida no "Mudar"; e o roteiro do
+  revisor (o mês com a resposta perdida, recarregar e lançar o seguinte: o seguinte entra, o primeiro continua uma conta só).

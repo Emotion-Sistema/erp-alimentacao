@@ -9,19 +9,19 @@
  *   que já tem conta é recusado pelo servidor. A conta lançada à mão segue a aprovação de sempre.
  * O envio da conta do mês usa o mesmo cuidado do formulário (a pendência guardada antes de enviar, a mesma chave no reenvio).
  */
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { CODIGO_JA_GRAVADO, CODIGO_VERSAO_MUDOU, type DetalheDaContaAPagar } from "@erp/dominio/contas-a-pagar";
-import { diaDeGerar, textoDoRateio, vencimentoNoMes, type DetalheDaDespesaFixa } from "@erp/dominio/despesas-fixas";
+import { CODIGO_CHAVE_OUTRA, CODIGO_MES_JA_LANCADO, diaDeGerar, somarMesesAoMes, textoDoRateio, vencimentoNoMes, type DetalheDaDespesaFixa } from "@erp/dominio/despesas-fixas";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { AjudaRecolhida, Campo } from "../../Campo";
 import { chamar } from "../../chamar";
-import { formatarDataHora, horaNaLoja, mesNaLoja, reaisNoCampo } from "../../formatar";
+import { formatarDataHora, hojeNaLoja, horaNaLoja, mesNaLoja, reaisNoCampo } from "../../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import { codigoDaResposta, pendenciasDasContas } from "../contas-a-pagar/pendencias-das-contas";
-import { FormularioDaDespesaFixa } from "./FormularioDaDespesaFixa";
+import { alvoDeMudarDespesa, FormularioDaDespesaFixa } from "./FormularioDaDespesaFixa";
 
 type Aba = "despesa" | "contas" | "historico";
 const ABAS: { id: Aba; nome: string }[] = [
@@ -31,7 +31,9 @@ const ABAS: { id: Aba; nome: string }[] = [
 ];
 export const mesCurto = (m: string) => m.split("-").reverse().join("/");
 const dataCurta = (d: string) => d.split("-").reverse().join("/");
-const alvoDoMes = (id: number) => `despesa-fixa:mes:${id}`;
+/** A pendência da conta do mês é por despesa E mês (revisão do PR 772, B1). */
+const alvoDoMes = (id: number, mes: string) => `despesa-fixa:mes:${id}:${mes}`;
+const prefixoDosMeses = (id: number) => `despesa-fixa:mes:${id}:`;
 type MesGuardado = { mes: string; valor: string; vencimento: string; versao: number };
 
 function Fechar() {
@@ -170,6 +172,10 @@ export function GavetaDaDespesaFixa({
                   setAcao(a);
                 }}
                 mesEscolhido={mesEscolhido}
+                aoConferirMes={(m) => {
+                  setMesEscolhido(m);
+                  setAcao("mes");
+                }}
                 idDoMes={idDoMes}
                 setGravandoMes={setGravandoMes}
                 gravou={(d, texto) => {
@@ -210,6 +216,7 @@ function AbaDaDespesa({
   acao,
   setAcao,
   mesEscolhido,
+  aoConferirMes,
   idDoMes,
   setGravandoMes,
   gravou,
@@ -221,6 +228,8 @@ function AbaDaDespesa({
   acao: "mudar" | "mes" | null;
   setAcao: (a: "mudar" | "mes" | null) => void;
   mesEscolhido: string | null;
+  /** Abre o formulário da conta do mês com o mês do envio pendente. */
+  aoConferirMes: (mes: string) => void;
   idDoMes: string;
   setGravandoMes: (b: boolean) => void;
   gravou: (d: DetalheDaDespesaFixa, aviso?: string) => void;
@@ -241,10 +250,26 @@ function AbaDaDespesa({
       falhou();
     }
   }
-  const proximoMes = (() => {
-    const [y, m] = mesNaLoja().split("-").map(Number) as [number, number];
-    return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  /**
+   * A próxima conta que o "repetir" lança sozinho (revisão do PR 772, L3): o primeiro mês, do "a partir de" (ou do mês de hoje)
+   * em diante, ainda sem conta e cujo dia de gerar ainda não passou.
+   */
+  const proxima = (() => {
+    if (!a.repetir || !a.desde) return null;
+    const hoje = hojeNaLoja();
+    const comConta = new Set(despesa.contas.map((c) => c.mes));
+    let m = a.desde > mesNaLoja() ? a.desde : mesNaLoja();
+    for (let i = 0; i < 24; i++, m = somarMesesAoMes(m, 1)) {
+      const dia = diaDeGerar(m, a.diaVencimento);
+      if (!comConta.has(m) && dia >= hoje) return { mes: m, dia };
+    }
+    return null;
   })();
+  // O envio que pode ter entrado (L4): a conta de um mês ou a mudança, mostrado fora do formulário, como nas contas a pagar.
+  const [, setDescartados] = useState(0);
+  const [descartando, setDescartando] = useState<string | null>(null);
+  const pendenteDoMes = acao === null ? pendenciasDasContas.doPrefixo<MesGuardado>(usuarioId, prefixoDosMeses(despesa.id)) : null;
+  const pendenteDaMudanca = acao === null ? pendenciasDasContas.ler(usuarioId, alvoDeMudarDespesa(despesa.id)) : null;
   return (
     <div className="cad-form">
       <SeloDaDespesaFixa aprovada={despesa.aprovacao !== null} repetir={a.repetir} />
@@ -275,7 +300,7 @@ function AbaDaDespesa({
           <dt>Repetir todo mês</dt>
           <dd>
             {a.repetir && a.desde
-              ? `Ligado, a partir de ${mesCurto(a.desde)}. A conta de ${mesCurto(proximoMes)} sai sozinha em ${dataCurta(diaDeGerar(proximoMes, a.diaVencimento))}.`
+              ? `Ligado, a partir de ${mesCurto(a.desde)}.${proxima ? ` A conta de ${mesCurto(proxima.mes)} sai sozinha em ${dataCurta(proxima.dia)}.` : ""}`
               : "Desligado: a conta de cada mês é lançada à mão."}
           </dd>
         </div>
@@ -285,6 +310,51 @@ function AbaDaDespesa({
         </div>
       </dl>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      {[
+        pendenteDoMes && {
+          alvo: pendenteDoMes.alvo,
+          texto: `O lançamento da conta de ${mesCurto(pendenteDoMes.pendencia.campos.mes)} enviado às ${horaNaLoja(new Date(pendenteDoMes.pendencia.em))} pode ter entrado.`,
+          conferir: () => aoConferirMes(pendenteDoMes.pendencia.campos.mes),
+          testid: "aviso-mes-pendente-na-gaveta",
+        },
+        pendenteDaMudanca && {
+          alvo: alvoDeMudarDespesa(despesa.id),
+          texto: `A mudança enviada às ${horaNaLoja(new Date(pendenteDaMudanca.em))} pode ter entrado.`,
+          conferir: () => setAcao("mudar"),
+          testid: "aviso-mudanca-pendente-na-gaveta",
+        },
+      ]
+        .filter((x): x is { alvo: string; texto: string; conferir: () => void; testid: string } => !!x)
+        .map((x) => (
+          <Aviso key={x.alvo} tipo="atencao" data-testid={x.testid}>
+            {x.texto} Tocar em Conferir o envio confere sem gravar de novo.{" "}
+            <Botao variante="secundario" onClick={x.conferir} data-testid={`${x.testid}-conferir`}>
+              Conferir o envio
+            </Botao>{" "}
+            {descartando === x.alvo ? (
+              <>
+                Descartar? Se o envio entrou, ele já está gravado; descartar só tira este aviso.{" "}
+                <Botao
+                  variante="perigo"
+                  onClick={() => {
+                    pendenciasDasContas.descartar(usuarioId, x.alvo);
+                    setDescartando(null);
+                    setDescartados((n) => n + 1);
+                  }}
+                >
+                  Sim, descartar
+                </Botao>{" "}
+                <Botao variante="secundario" onClick={() => setDescartando(null)}>
+                  Não
+                </Botao>
+              </>
+            ) : (
+              <Botao variante="secundario" onClick={() => setDescartando(x.alvo)}>
+                Descartar este envio
+              </Botao>
+            )}
+          </Aviso>
+        ))}
       {acao === null && (
         <div className="cp-acoes">
           {despesa.podeAprovar && (
@@ -341,49 +411,75 @@ function ContaDoMes({
 }: {
   despesa: DetalheDaDespesaFixa;
   usuarioId: number;
-  /** O mês já escolhido (na lista dos meses sem conta); sem ele, o primeiro mês livre a partir de hoje. */
+  /** O mês já escolhido (na lista dos meses sem conta, ou o do envio pendente); sem ele, o primeiro mês livre a partir de hoje. */
   mesInicial: string | null;
   idDoForm: string;
   setGravando: (b: boolean) => void;
   aoLancar: (conta: DetalheDaContaAPagar) => void;
   falhou: () => void;
 }) {
-  const alvo = alvoDoMes(despesa.id);
-  const [pendente] = useState(() => pendenciasDasContas.ler<MesGuardado>(usuarioId, alvo));
   const ocupados = new Set(despesa.contas.map((c) => c.mes));
-  const primeiroLivre = mesInicial ?? (() => {
-    let m = mesNaLoja();
-    for (let i = 0; i < 13 && ocupados.has(m); i++) {
-      const [y, mm] = m.split("-").map(Number) as [number, number];
-      m = mm === 12 ? `${y + 1}-01` : `${y}-${String(mm + 1).padStart(2, "0")}`;
-    }
-    return m;
-  })();
-  const g = pendente?.campos;
-  const [mes, setMes] = useState(g?.mes ?? primeiroLivre);
-  const [valor, setValor] = useState(g?.valor ?? reaisNoCampo(despesa.atual.valorCentavos));
-  const [vencimento, setVencimento] = useState(g?.vencimento ?? vencimentoNoMes(primeiroLivre, despesa.atual.diaVencimento));
+  const primeiroLivre =
+    mesInicial ??
+    (() => {
+      let m = mesNaLoja();
+      for (let i = 0; i < 13 && ocupados.has(m); i++) m = somarMesesAoMes(m, 1);
+      return m;
+    })();
+  /** O envio pendente DESTE mês (revisão do PR 772, B1): a pendência é por despesa e mês; a de outro mês não aparece aqui. */
+  const lerPendente = (m: string) => pendenciasDasContas.ler<MesGuardado>(usuarioId, alvoDoMes(despesa.id, m));
+  const [pendente, setPendente] = useState(() => lerPendente(primeiroLivre));
+  const [mes, setMes] = useState(primeiroLivre);
+  const [valor, setValor] = useState(pendente?.campos.valor ?? reaisNoCampo(despesa.atual.valorCentavos));
+  const [vencimento, setVencimento] = useState(pendente?.campos.vencimento ?? vencimentoNoMes(primeiroLivre, despesa.atual.diaVencimento));
   const [chave, setChave] = useState(() => pendente?.chave ?? crypto.randomUUID());
   const [erro, setErro] = useState("");
   const [jaEntrou, setJaEntrou] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [descartando, setDescartando] = useState(false);
+  /** O formulário ainda está aberto (L2, a regra do L4 do PR 748): a resposta que chega depois de fechar só relê a gaveta. */
+  const aberto = useRef(true);
+  useEffect(() => {
+    aberto.current = true;
+    return () => {
+      aberto.current = false;
+    };
+  }, []);
 
+  /** Outro mês: os campos e a chave dele (a pendência daquele mês, se houver; senão, uma chave nova). */
   function escolherMes(m: string) {
     setMes(m);
-    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) setVencimento(vencimentoNoMes(m, despesa.atual.diaVencimento));
+    setErro("");
+    setJaEntrou(false);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) return;
+    const p = lerPendente(m);
+    setPendente(p);
+    setChave(p?.chave ?? crypto.randomUUID());
+    setValor(p?.campos.valor ?? reaisNoCampo(despesa.atual.valorCentavos));
+    setVencimento(p?.campos.vencimento ?? vencimentoNoMes(m, despesa.atual.diaVencimento));
+  }
+  function descartar() {
+    pendenciasDasContas.descartar(usuarioId, alvoDoMes(despesa.id, mes));
+    setPendente(null);
+    setDescartando(false);
+    setChave(crypto.randomUUID());
   }
   async function enviar(e: FormEvent) {
     e.preventDefault();
-    if (jaEntrou) return;
+    if (jaEntrou || enviando) return;
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return setErro("Escolha o mês.");
     const c = centavosDoTexto(valor);
     if (c === null || c < 1) return setErro("Valor inválido. Use o formato 1.250,90.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(vencimento)) return setErro("Escolha o vencimento.");
     setErro("");
+    setEnviando(true);
     setGravando(true);
-    const versao = g?.versao ?? despesa.atual.versao;
-    pendenciasDasContas.guardar<MesGuardado>(usuarioId, alvo, chave, { mes, valor, vencimento, versao });
+    const alvo = alvoDoMes(despesa.id, mes);
+    const chaveUsada = chave;
+    const versao = pendente?.campos.versao ?? despesa.atual.versao;
+    pendenciasDasContas.guardar<MesGuardado>(usuarioId, alvo, chaveUsada, { mes, valor, vencimento, versao });
     const r = await chamar<DetalheDaContaAPagar>("/api/financeiro/despesas-fixas/conta-do-mes", "POST", {
-      chave,
+      chave: chaveUsada,
       id: despesa.id,
       versao,
       mes,
@@ -391,14 +487,27 @@ function ContaDoMes({
       vencimento,
     });
     const codigo = codigoDaResposta(r);
-    pendenciasDasContas.responder(usuarioId, alvo, chave, r.status, codigo);
+    pendenciasDasContas.responder(usuarioId, alvo, chaveUsada, r.status, codigo);
+    // A resposta atrasada (o formulário já fechou ou trocou): só relê; não fecha nem troca outro formulário (L2).
+    if (!aberto.current) return falhou();
+    setEnviando(false);
     setGravando(false);
+    setPendente(lerPendente(mes));
     if (r.ok && r.dados) {
       setChave(crypto.randomUUID());
       return aoLancar(r.dados);
     }
-    if (r.status === 409 && (codigo === CODIGO_JA_GRAVADO || codigo === CODIGO_VERSAO_MUDOU)) setJaEntrou(true);
-    setErro(r.mensagem);
+    if (r.status === 409 && codigo === CODIGO_CHAVE_OUTRA) {
+      // A chave é de outro lançamento: uma chave nova; tocar de novo lança este mês (B1).
+      setChave(crypto.randomUUID());
+      setErro("Este envio já foi usado em outro lançamento. Toque de novo para lançar este mês.");
+    } else if (r.status === 409 && codigo === CODIGO_MES_JA_LANCADO) {
+      setJaEntrou(true);
+      setErro("A conta deste mês já foi lançada. Veja a aba Contas.");
+    } else if (r.status === 409 && (codigo === CODIGO_JA_GRAVADO || codigo === CODIGO_VERSAO_MUDOU)) {
+      setJaEntrou(true);
+      setErro(r.mensagem);
+    } else setErro(r.mensagem);
     falhou();
   }
   return (
@@ -407,8 +516,23 @@ function ContaDoMes({
         <h3>Lançar a conta de um mês</h3>
         {pendente && (
           <Aviso tipo="atencao" data-testid="aviso-mes-pendente">
-            O envio anterior (às {horaNaLoja(new Date(pendente.em))}) pode ter entrado. Tocar em Lançar a conta do mês confere sem
-            gravar de novo.
+            O envio da conta de {mesCurto(mes)} (às {horaNaLoja(new Date(pendente.em))}) pode ter entrado. Tocar em Lançar a conta do
+            mês confere sem gravar de novo.{" "}
+            {descartando ? (
+              <>
+                Descartar? Se o envio anterior entrou, a conta já está na lista; descartar só tira este aviso.{" "}
+                <Botao type="button" variante="perigo" onClick={descartar} data-testid="confirmar-descartar-envio">
+                  Sim, descartar
+                </Botao>{" "}
+                <Botao type="button" variante="secundario" onClick={() => setDescartando(false)}>
+                  Não
+                </Botao>
+              </>
+            ) : (
+              <Botao type="button" variante="secundario" onClick={() => setDescartando(true)} data-testid="descartar-envio">
+                Descartar este envio
+              </Botao>
+            )}
           </Aviso>
         )}
         <Campo
@@ -417,6 +541,7 @@ function ContaDoMes({
           exemplo="Janeiro de 2027"
           type="month"
           value={mes}
+          disabled={enviando}
           onChange={(e) => escolherMes(e.target.value)}
           data-testid="campo-mes"
         />
@@ -441,7 +566,11 @@ function ContaDoMes({
           onChange={(e) => setVencimento(e.target.value)}
           data-testid="campo-vencimento-do-mes"
         />
-        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+        {erro && (
+          <Aviso tipo="perigo" data-testid="erro-conta-do-mes">
+            {erro}
+          </Aviso>
+        )}
       </form>
     </AjudaRecolhida>
   );

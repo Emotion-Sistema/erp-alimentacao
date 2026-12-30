@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura } from "./ajudas";
+import { consultar, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura } from "./ajudas";
 
 // Despesas fixas (E30 PR 7b, decisão 0079, H13 com a resposta R5): a lista padrão com gaveta; o administrador lança a despesa
 // fixa com o rateio pelo formulário (a soma tem de dar 100%); o sócio aprova (quem lançou não); o administrador lança a conta
@@ -114,6 +114,134 @@ test("o financeiro vê a despesa fixa, mas não lança nem muda", async ({ page 
   await expect(gaveta.getByTestId("rateio-da-despesa")).toContainText("Cozinha 70%");
   await expect(gaveta.getByTestId("mudar-despesa-fixa")).toHaveCount(0);
   await expect(gaveta.getByTestId("lancar-conta-do-mes")).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------- revisão do PR 772
+
+const mesDaLoja = () => consultar("SELECT to_char(fin_mes_da_loja(id), 'YYYY-MM') FROM unidade ORDER BY id LIMIT 1");
+const somarMes = (m: string, n: number) => {
+  const [a, mm] = m.split("-").map(Number) as [number, number];
+  const t = a * 12 + mm - 1 + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+};
+const contasNoMes = (descricao: string, mes: string) =>
+  consultar(`SELECT count(*) FROM fin_conta_pagar_despesa_fixa l JOIN fin_despesa_fixa_versao v ON v.id = l.despesa_versao_id WHERE v.descricao = '${descricao}' AND l.mes = '${mes}-01'`);
+/** O envio chega ao servidor e grava, mas a resposta se perde (como a rede caindo na volta). */
+async function perderAResposta(page: Page, caminho: string) {
+  await page.route(`**${caminho}`, async (r) => {
+    if (r.request().method() !== "POST" || new URL(r.request().url()).pathname !== caminho) return r.fallback();
+    expect((await r.fetch()).ok()).toBe(true);
+    await r.abort("internetdisconnected");
+  });
+}
+/** Uma despesa fixa nova pelo formulário (o administrador já entrou), com a gaveta dela aberta no fim. */
+async function novaDespesa(page: Page, descricao: string, o: { repetir?: boolean } = {}) {
+  await page.goto("/financeiro/despesas-fixas");
+  await page.getByTestId("lancar-despesa-fixa").click();
+  const janela = page.getByTestId("janela-lancar-despesa-fixa");
+  await janela.getByTestId("campo-descricao").fill(descricao);
+  await janela.getByTestId("campo-categoria").selectOption({ index: 1 });
+  await janela.getByTestId("campo-valor").fill("200,00");
+  await janela.getByTestId("campo-dia").fill("10");
+  if (o.repetir) await janela.getByTestId("campo-repetir").check();
+  await janela.getByTestId("salvar-despesa-fixa").click();
+  const gaveta = page.getByTestId("janela-despesa-fixa");
+  await expect(gaveta.getByTestId("rateio-da-despesa")).toBeVisible();
+  return gaveta;
+}
+
+test("a conta de um mês com a resposta perdida, recarregar e lançar o mês seguinte: o seguinte entra e o primeiro continua uma conta só (B1)", async ({ page }) => {
+  const descricao = `Energia perdida ${sufixo}`;
+  const mes = mesDaLoja();
+  const seguinte = somarMes(mes, 1);
+  await entrar(page, loginDoCargo("administrador"), true);
+  let gaveta = await novaDespesa(page, descricao);
+  await gaveta.getByTestId("lancar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("campo-mes")).toHaveValue(mes);
+  await perderAResposta(page, "/api/financeiro/despesas-fixas/conta-do-mes");
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("erro-conta-do-mes")).toBeVisible();
+  expect(contasNoMes(descricao, mes)).toBe("1");
+  await page.unroute("**/api/financeiro/despesas-fixas/conta-do-mes");
+  await page.reload();
+  await page.getByRole("button", { name: `Abrir a despesa fixa ${descricao}` }).click();
+  gaveta = page.getByTestId("janela-despesa-fixa");
+  // O envio pendente aparece na gaveta, fora do formulário (L4).
+  await expect(gaveta.getByTestId("aviso-mes-pendente-na-gaveta")).toContainText(mes.split("-").reverse().join("/"));
+  // O mês seguinte: sem a pendência do outro mês, com uma chave só dele.
+  await gaveta.getByTestId("lancar-conta-do-mes").click();
+  await gaveta.getByTestId("campo-mes").fill(seguinte);
+  await expect(gaveta.getByTestId("aviso-mes-pendente")).toHaveCount(0);
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("aviso-conta-lancada")).toContainText(seguinte.split("-").reverse().join("/"));
+  expect(contasNoMes(descricao, seguinte)).toBe("1");
+  expect(contasNoMes(descricao, mes)).toBe("1");
+  // O primeiro mês de novo: o envio pendente confere sem gravar outra (o mesmo envio).
+  await gaveta.getByTestId("aviso-mes-pendente-na-gaveta-conferir").click();
+  await expect(gaveta.getByTestId("campo-mes")).toHaveValue(mes);
+  await expect(gaveta.getByTestId("aviso-mes-pendente")).toBeVisible();
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("aviso-conta-lancada")).toBeVisible();
+  expect(contasNoMes(descricao, mes)).toBe("1");
+  await expect(gaveta.getByTestId("aviso-mes-pendente-na-gaveta")).toHaveCount(0);
+});
+
+test("o mês que já tem conta: a tela diz que já foi lançada e apaga a pendência; duplo toque lança uma conta só (L1 e L5)", async ({ page }) => {
+  const descricao = `Água fictícia ${sufixo}`;
+  const mes = mesDaLoja();
+  await entrar(page, loginDoCargo("administrador"), true);
+  const gaveta = await novaDespesa(page, descricao);
+  await gaveta.getByTestId("lancar-conta-do-mes").click();
+  await page.getByTestId("confirmar-conta-do-mes").dblclick();
+  await expect(gaveta.getByTestId("aviso-conta-lancada")).toBeVisible();
+  expect(contasNoMes(descricao, mes)).toBe("1");
+  // De novo o mesmo mês (com outra chave): "A conta deste mês já foi lançada", sem pendência guardada.
+  await gaveta.getByTestId("lancar-conta-do-mes").click();
+  await gaveta.getByTestId("campo-mes").fill(mes);
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("erro-conta-do-mes")).toContainText("A conta deste mês já foi lançada");
+  await gaveta.getByRole("button", { name: "Voltar" }).click();
+  await expect(gaveta.getByTestId("aviso-mes-pendente-na-gaveta")).toHaveCount(0);
+  expect(contasNoMes(descricao, mes)).toBe("1");
+});
+
+test("mudar com a resposta perdida: a gaveta avisa, conferir abre o mesmo conteúdo e grava uma versão só (L5)", async ({ page }) => {
+  const descricao = `Internet perdida ${sufixo}`;
+  const versoes = () => consultar(`SELECT count(*) FROM fin_despesa_fixa_versao v WHERE v.despesa_id = (SELECT despesa_id FROM fin_despesa_fixa_versao WHERE descricao = '${descricao}' LIMIT 1)`);
+  await entrar(page, loginDoCargo("administrador"), true);
+  const gaveta = await novaDespesa(page, descricao);
+  await gaveta.getByTestId("mudar-despesa-fixa").click();
+  const form = page.getByTestId("janela-lancar-despesa-fixa");
+  await form.getByTestId("campo-valor").fill("230,00");
+  await form.getByTestId("campo-motivo").fill("Reajuste do plano");
+  await perderAResposta(page, "/api/financeiro/despesas-fixas/mudar");
+  await form.getByTestId("salvar-despesa-fixa").click();
+  await expect(form.getByText("Sem conexão com o servidor.", { exact: false })).toBeVisible();
+  expect(versoes()).toBe("2");
+  await page.unroute("**/api/financeiro/despesas-fixas/mudar");
+  await form.getByRole("button", { name: "Cancelar" }).click();
+  await form.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(gaveta.getByTestId("aviso-mudanca-pendente-na-gaveta")).toBeVisible();
+  await gaveta.getByTestId("aviso-mudanca-pendente-na-gaveta-conferir").click();
+  await expect(form.getByTestId("aviso-pendente")).toBeVisible();
+  await expect(form.getByTestId("campo-valor")).toHaveValue("230,00");
+  await form.getByTestId("salvar-despesa-fixa").click();
+  await expect(page.getByTestId("janela-despesa-fixa")).toContainText("R$ 230,00 por mês");
+  expect(versoes()).toBe("2");
+  await expect(page.getByTestId("janela-despesa-fixa").getByTestId("aviso-mudanca-pendente-na-gaveta")).toHaveCount(0);
+});
+
+test("o financeiro vê os meses sem conta, mas não o botão de lançar (L5)", async ({ page }) => {
+  const descricao = `Seguro fictício ${sufixo}`;
+  await entrar(page, loginDoCargo("administrador"), true);
+  await novaDespesa(page, descricao, { repetir: true });
+  await entrar(page, loginDoCargo("financeiro"));
+  await page.goto("/financeiro/despesas-fixas");
+  await page.getByRole("button", { name: `Abrir a despesa fixa ${descricao}` }).click();
+  const gaveta = page.getByTestId("janela-despesa-fixa");
+  await gaveta.getByRole("tab", { name: "Contas" }).click();
+  await expect(gaveta.getByTestId("meses-sem-conta")).toBeVisible();
+  await expect(gaveta.locator('[data-testid^="lancar-mes-"]')).toHaveCount(0);
 });
 
 for (const cargo of ["gerente", "caixa"])

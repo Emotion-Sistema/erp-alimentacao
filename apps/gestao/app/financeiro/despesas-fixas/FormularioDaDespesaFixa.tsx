@@ -14,6 +14,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Aviso, Botao, Icone } from "@erp/interface";
 import { CODIGO_JA_GRAVADO, CODIGO_VERSAO_MUDOU, LIMITES_DA_CONTA_A_PAGAR as L } from "@erp/dominio/contas-a-pagar";
 import {
+  CODIGO_CHAVE_OUTRA,
   FRENTES,
   NOME_DA_FRENTE,
   RATEIO_INTEIRO,
@@ -112,6 +113,7 @@ export function FormularioDaDespesaFixa({
   const mudar = <K extends keyof Campos>(k: K, v: Campos[K]) => setCampos((c) => ({ ...c, [k]: v }));
   const [avisoPendente, setAvisoPendente] = useState(pendente !== null);
   const [jaEntrou, setJaEntrou] = useState(false);
+  const [descartando, setDescartando] = useState(false);
   const aberta = useRef(true);
   useEffect(() => {
     aberta.current = true;
@@ -174,7 +176,11 @@ export function FormularioDaDespesaFixa({
       setChave(novaChave());
       return aoGravar(r.dados.id);
     }
-    if (r.status === 409 && codigo === CODIGO_JA_GRAVADO) {
+    if (r.status === 409 && codigo === CODIGO_CHAVE_OUTRA) {
+      // A chave é de outro lançamento (revisão do PR 772, B1): uma chave nova; tocar de novo grava este.
+      setChave(novaChave());
+      setErro("Este envio já foi usado em outro lançamento. Toque de novo para gravar este.");
+    } else if (r.status === 409 && codigo === CODIGO_JA_GRAVADO) {
       setJaEntrou(true);
       setErro(`${r.mensagem} O envio anterior já entrou: feche e confira na lista.`);
     } else if (r.status === 409 && codigo === CODIGO_VERSAO_MUDOU) {
@@ -234,7 +240,32 @@ export function FormularioDaDespesaFixa({
           {avisoPendente && pendente && (
             <Aviso tipo="atencao" data-testid="aviso-pendente">
               O envio anterior (às {horaNaLoja(new Date(pendente.em))}) pode ter entrado. Tocar em{" "}
-              {despesa ? "Salvar a mudança" : "Lançar despesa fixa"} confere sem gravar de novo.
+              {despesa ? "Salvar a mudança" : "Lançar despesa fixa"} confere sem gravar de novo.{" "}
+              {descartando ? (
+                <>
+                  Descartar? Se o envio anterior entrou, ele já está gravado; descartar só tira este aviso.{" "}
+                  <Botao
+                    type="button"
+                    variante="perigo"
+                    onClick={() => {
+                      pendenciasDasContas.descartar(usuarioId, alvo);
+                      setAvisoPendente(false);
+                      setDescartando(false);
+                      setChave(novaChave());
+                    }}
+                    data-testid="confirmar-descartar-envio"
+                  >
+                    Sim, descartar
+                  </Botao>{" "}
+                  <Botao type="button" variante="secundario" onClick={() => setDescartando(false)}>
+                    Não
+                  </Botao>
+                </>
+              ) : (
+                <Botao type="button" variante="secundario" onClick={() => setDescartando(true)} data-testid="descartar-envio">
+                  Descartar este envio
+                </Botao>
+              )}
             </Aviso>
           )}
           {despesa && (

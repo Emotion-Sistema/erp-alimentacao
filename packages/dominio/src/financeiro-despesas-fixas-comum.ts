@@ -168,3 +168,12 @@ export const centesimosNoCampo = (c: number): string => percentualDoRateio(c).re
 /** O rateio em texto ("Cozinha 70% · Delivery 30%"), ou "Comum (sem rateio)". */
 export const textoDoRateio = (rateio: readonly LinhaDoRateio[]): string =>
   rateio.length ? rateio.map((r) => `${NOME_DA_FRENTE[r.frente]} ${percentualDoRateio(r.centesimos)}`).join(" · ") : "Comum (sem rateio)";
+
+/**
+ * Os códigos do 409 da despesa fixa (revisão do PR 772), em `dados.codigo`: a tela decide por eles, nunca pelo texto.
+ * `chave_outra`: a chave do envio já foi usada em outro lançamento (a tela gera uma chave nova); `mes_ja_lancado`: o mês já
+ * tem conta desta despesa fixa (nada foi gravado por este envio).
+ */
+export const CODIGO_CHAVE_OUTRA = "chave_outra";
+export const CODIGO_MES_JA_LANCADO = "mes_ja_lancado";
+
