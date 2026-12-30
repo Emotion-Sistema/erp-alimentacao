@@ -39,6 +39,9 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
   const [fornecedorId, setFornecedorId] = useState("");
   const [numero, setNumero] = useState("");
   const [data, setData] = useState("");
+  // Quando a compra vence (E30 PR 6, H11 e H12): opcional; a conta a pagar da compra nasce com ele (quem dá a entrada não vê a
+  // conta). Sem ele, a conta vence no dia da entrada e o financeiro completa.
+  const [venceEm, setVenceEm] = useState("");
   const [linhas, setLinhas] = useState<Linha[]>(() => [linhaVazia()]);
   const [chave, setChave] = useState(novaChave);
   const [ocupado, setOcupado] = useState(false);
@@ -104,6 +107,7 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
       ...(fornecedorId ? { fornecedorId: Number(fornecedorId) } : {}),
       ...(numero.trim() ? { notaNumero: numero } : {}),
       ...(data ? { notaData: data } : {}),
+      ...(venceEm ? { venceEm } : {}),
       itens,
     });
     travado.current = false;
@@ -122,6 +126,7 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
     setFornecedorId("");
     setNumero("");
     setData("");
+    setVenceEm("");
     setLinhas([linhaVazia()]);
     setChave(novaChave());
     setErro("");
@@ -226,6 +231,17 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
               </div>
               <div className="est-entrada__campo est-entrada__campo--data">
                 <Campo rotulo={T.data} explicacao={T.dataAjuda} exemplo={T.dataExemplo} type="date" value={data} onChange={(e) => setData(e.target.value)} />
+              </div>
+              <div className="est-entrada__campo est-entrada__campo--data">
+                <Campo
+                  rotulo="Vence em (opcional)"
+                  explicacao="Quando a compra precisa ser paga (o boleto ou o prazo do fornecedor). Vai para o financeiro, que paga."
+                  exemplo="Boleto para daqui a 28 dias"
+                  type="date"
+                  value={venceEm}
+                  onChange={(e) => setVenceEm(e.target.value)}
+                  data-testid="vence-em"
+                />
               </div>
             </div>
           </section>

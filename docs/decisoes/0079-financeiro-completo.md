@@ -354,3 +354,49 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - **D31. Registrar pagamento** sugere a primeira parcela em aberto, o que falta dela e o dia de hoje; a origem é escolhida
   (sem padrão), só entre as contas ativas de banco, cofre e cartão da empresa (D25).
 - **D32. Anexos.** A conta cancelada não recebe anexo pela tela; a conta paga ainda recebe (a nota que chega depois).
+
+## Adendo do PR 6 (30/12/2026): a compra recebida vira conta a pagar (critério 1; H11 e H12)
+### Decisão
+- O worker, de 5 em 5 minutos (e ao subir; fila `financeiro-compras-recebidas`), transforma a entrada de mercadoria (E09) com
+  fornecedor e custo informado em UMA conta a pagar de origem "compra" (migração 0212): a entrada é a chave (ligação UNIQUE
+  `fin_conta_pagar_compra`, a chave da versão e uma trava por entrada; dois workers ao mesmo tempo dão uma conta só). A conta
+  nasce "a aprovar", com uma parcela, o valor pago pelos itens (o informado, ou o da correção de custo mais nova), o fornecedor
+  (se ainda ativo), a competência do mês da nota (ou da entrada) e "quem lançou" = quem deu a entrada.
+- Na entrada, quem dá a entrada (o gerente, que não vê o financeiro: H12) pode informar **"Vence em"** (opcional,
+  `estoque_entrada_vencimento`, gravado junto da entrada pela gestão).
+- **Acertos, um por movimento** (`fin_conta_pagar_compra_acerto`): a entrada desfeita cancela a conta sem pagamento (o motivo diz
+  que a entrada foi desfeita; o autor é quem desfez) e avisa o financeiro se a conta já tem pagamento; o custo corrigido dá a
+  versão nova à conta ou avisa (D39).
+- O worker passa a gravar a conta da compra, por coluna (sem o número nem a hora), e tem o UPDATE em `fin_conta_pagar` só para
+  as travas dos gatilhos (o de "nada muda" recusa qualquer mudança). A gestão só lê a ligação e os acertos.
+- A gaveta da conta mostra a origem ("Compra recebida, entrada de mercadoria nº X").
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
+- **D37. Sem "Vence em"**, a conta nasce vencendo no dia da entrada: aparece na agenda (vence hoje, depois atrasada) para o
+  financeiro completar a data certa (Mudar). Sem uma situação nova "a completar".
+- **D38. A categoria** é "Comida e ingredientes" (`custo.comida`); o financeiro muda na conta se for outra (bebidas,
+  embalagens).
+- **D39. Custo corrigido:** a conta que está como nasceu (só versões da compra, uma parcela, sem pagamento) ganha a versão com o
+  valor novo e volta a "a aprovar"; a que alguém mudou à mão (ex.: dividida em parcelas) ou que já tem pagamento fica como está
+  e o financeiro é avisado. O mesmo valor não muda nada.
+- **D40. Desde quando:** só as entradas dadas depois da 0212 (`fin_compra_inicio`) viram conta (R7: o financeiro começa quando
+  o sistema oficial for lançado); as de antes ficam como estavam.
+- **D41. O que não vira conta:** entrada sem fornecedor (doação, troca) e entrada só com custo estimado (nenhum dinheiro
+  informado). Se depois o custo for corrigido para um valor, a conta nasce na volta seguinte.
+- **D42. "Já pago" na entrada (H11, R9) fica para o PR 6b:** a forma (Pix, cartão da empresa com a fatura, débito, cofre ou o
+  dinheiro do sócio investidor como aporte, que depende do PR 9) precisa da escolha da conta de onde saiu o dinheiro e da
+  aprovação; até lá, o financeiro registra o pagamento na conta.
+- **D43. A conta da compra nasce "a aprovar"** e "quem lançou" é quem deu a entrada: se for um sócio, ele não aprova a própria
+  compra (D14); outro sócio ou o programador aprova.
+- **D44. A loja da conta** é a primeira unidade: o estoque é de uma loja só (como os avisos do estoque).
+- **D45. O aviso** da compra desfeita (com pagamento) e do custo corrigido (em conta mudada ou paga) vai aos sócios, ao
+  administrador, ao financeiro e ao programador (como o D33).
+
+### Evidência
+- `packages/dominio/testes/financeiro-compras.teste.ts` (a gestão e o worker nos papéis de verdade, `erp_app` e `erp_worker`):
+  uma conta por entrada (de novo e com quatro voltas ao mesmo tempo); o vencimento informado e o dia da entrada; a competência
+  da nota; sem fornecedor e só estimado, nada; o vencimento só na compra e dentro do permitido; o gerente não vê a conta;
+  entrada desfeita cancela (uma vez) ou avisa; custo corrigido dá a versão nova ou avisa; o mesmo valor não muda nada.
+- `packages/banco/testes/migracao-0212.teste.ts`: ida e volta; o vencimento só junto da entrada; a conta da compra nasce com a
+  entrada; uma por entrada; o acerto só de um movimento daquela entrada, um por movimento; quem grava o quê; nada muda nem se
+  apaga; a volta recusada com dados.

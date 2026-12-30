@@ -18,12 +18,16 @@
 import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
-import { CARGOS_DO_AVISO_DA_CONTA } from "./financeiro";
 import { ItensComErro } from "./itens-com-erro";
 
 /** Quantas entradas (e acertos) por volta: o resto fica para a volta seguinte. */
 export const COMPRAS_POR_VOLTA = 200;
 export const TIPO_DO_AVISO_DA_COMPRA = { desfeita: "fin.conta_pagar.compra_desfeita", corrigida: "fin.conta_pagar.compra_corrigida" } as const;
+/**
+ * Quem recebe o aviso da compra desfeita ou corrigida (D45): os sócios, o administrador, o financeiro e o programador, os
+ * mesmos do aviso de vencimento (D33, revisão do PR 765).
+ */
+export const CARGOS_DO_AVISO_DA_COMPRA = ["dono", "gerente_geral", "administrador", "financeiro", "programador"] as const;
 /** A categoria da conta da compra (D38): o financeiro muda na conta, se for outra. */
 export const CATEGORIA_DA_COMPRA = "custo.comida";
 
@@ -69,7 +73,7 @@ async function criarContaDaCompra(trx: Banco, movimentoId: string): Promise<bool
   const unidade = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id LIMIT 1`.execute(trx)).rows[0]!.id;
   const categoria = (
     await sql<{ id: number }>`
-      SELECT c.id FROM fin_categoria c WHERE c.tipo = 'custo' AND c.ativa AND c.grupo_id IS NOT NULL
+      SELECT c.id FROM fin_categoria c WHERE c.tipo = 'custo' AND c.ativa AND c.pai_id IS NOT NULL
       ORDER BY (c.chave = ${CATEGORIA_DA_COMPRA}) DESC, c.ordem, c.id LIMIT 1`.execute(trx)
   ).rows[0];
   if (!categoria) throw new Error("Nenhuma categoria de custo ativa para a conta da compra.");
@@ -112,7 +116,7 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"cancelada" | "versa
   const avisar = async (tipo: keyof typeof TIPO_DO_AVISO_DA_COMPRA, texto: string, dados: Record<string, unknown>) =>
     marcar(
       "avisada",
-      await criarAlerta(trx, { unidadeId: c.unidade_id, paraCargos: CARGOS_DO_AVISO_DA_CONTA, tipo: TIPO_DO_AVISO_DA_COMPRA[tipo], prioridade: "urgente", texto, dados: { contaId: a.conta_id, ...dados } }),
+      await criarAlerta(trx, { unidadeId: c.unidade_id, paraCargos: CARGOS_DO_AVISO_DA_COMPRA, tipo: TIPO_DO_AVISO_DA_COMPRA[tipo], prioridade: "urgente", texto, dados: { contaId: a.conta_id, ...dados } }),
     );
   if (c.cancelada) return marcar("nada");
   if (a.tipo === "estorno") {

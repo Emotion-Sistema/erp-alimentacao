@@ -296,6 +296,9 @@ export const PERMISSOES_DAS_TABELAS = `
       -- acertos. A gestão só lê a ligação e os acertos; o vencimento informado na entrada é da gestão (junto da entrada), por coluna.
       IF to_regclass('public.fin_conta_pagar_compra') IS NOT NULL THEN
         GRANT INSERT (unidade_id, origem, criado_por) ON fin_conta_pagar TO erp_worker;
+        -- Os gatilhos das contas travam a linha da conta (FOR UPDATE), que pede o UPDATE; o gatilho de "nada muda" recusa
+        -- qualquer mudança de verdade (como na gestão).
+        GRANT UPDATE ON fin_conta_pagar TO erp_worker;
         GRANT INSERT (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por) ON fin_conta_pagar_versao TO erp_worker;
         GRANT INSERT (versao_id, numero, vencimento, valor_centavos, linha_digitavel) ON fin_conta_pagar_parcela TO erp_worker;
         GRANT INSERT (conta_id, motivo, por) ON fin_conta_pagar_cancelamento TO erp_worker;

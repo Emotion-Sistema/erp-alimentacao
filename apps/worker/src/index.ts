@@ -18,6 +18,7 @@ import {
   avisarChamadosCalados,
   reforcarChamados,
   avisarContasDosFuncionarios,
+  lancarComprasRecebidas,
   avisarParados,
   avisarPotes,
   avisarValidades,
@@ -152,6 +153,18 @@ await agendarTarefas(boss, fuso, [
     fazer: async () => {
       const r = await avisarContasDosFuncionarios(db);
       if (r.avisados > 0) log("info", "contas de funcionário acima do limite avisadas", r);
+    },
+  },
+  // A compra recebida vira conta a pagar (E30 PR 6, critério 1 do RC-15, H11): a entrada de mercadoria com fornecedor e custo
+  // gera a conta dela uma vez só (a entrada é a chave, sob uma trava); a entrada desfeita cancela a conta sem pagamento e o custo
+  // corrigido dá a versão nova (ou avisa o financeiro). De 5 em 5 minutos e ao subir.
+  {
+    fila: "financeiro-compras-recebidas",
+    horario: "*/5 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await lancarComprasRecebidas(db);
+      if (r.criadas + r.canceladas + r.versoes + r.avisos > 0) log("info", "compras recebidas lançadas no financeiro", r);
     },
   },
   // Validade por lote (D1 e D7). Só avisa com a loja em turno (o aviso vale até o fim do turno); cada lote avisa uma vez por
