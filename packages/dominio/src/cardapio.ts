@@ -29,8 +29,12 @@ export async function cardapioDaUnidade(
   db: Banco,
   unidadeId: number | null,
   canal: Canal = "loja",
-  /** `publico`: o app (loja online) e o totem, com a regra das 3 (`calcularDisponibilidade`). O atendente e a mesa, sem. */
-  conta: { publico?: boolean } = {},
+  /**
+   * `publico`: o app (loja online) e o totem, com a regra das 3 (`calcularDisponibilidade`). O atendente e a mesa, sem.
+   * `cadaAdicionalUmaVez`: a tela que vende marca cada adicional uma vez (loja online, delivery, mesa e totem); o balcão e o
+   * pendrive repetem até as "vezes por item" (revisão do PR 758).
+   */
+  conta: { publico?: boolean; cadaAdicionalUmaVez?: boolean } = {},
 ): Promise<ItemDoCardapio[]> {
   const quem = { unidadeId };
   const linhas = await db
@@ -55,7 +59,7 @@ export async function cardapioDaUnidade(
     .execute();
   const fotos = await fotosAtivas(db, linhas.map((l) => l.id));
   // Sem unidade escolhida não há estoque nem horário para olhar: o lançamento é que recusa.
-  const disp = quem.unidadeId ? await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal, produtoIds: linhas.map((l) => l.id), publico: conta.publico === true }) : new Map();
+  const disp = quem.unidadeId ? await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal, produtoIds: linhas.map((l) => l.id), publico: conta.publico === true, cadaAdicionalUmaVez: conta.cadaAdicionalUmaVez === true }) : new Map();
   const fuso = quem.unidadeId
     ? ((await db.selectFrom("unidade").select("fuso_horario").where("id", "=", quem.unidadeId).executeTakeFirst())?.fuso_horario ?? "America/Sao_Paulo")
     : "America/Sao_Paulo";
@@ -67,7 +71,7 @@ export async function cardapioDaUnidade(
   for (const [k, v] of produtos) opcoes.set(k, v);
   const grupos = new Map((await gruposDeAdicionaisPorId(db, [...produtos.values()].flatMap((p) => p.gruposAdicionais))).map((g) => [g.id, g]));
   const dispDasOpcoes: Map<number, DisponibilidadeDoProduto> = quem.unidadeId
-    ? await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal, produtoIds: idsDasOpcoes.filter((i) => !disp.has(i)), publico: conta.publico === true })
+    ? await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal, produtoIds: idsDasOpcoes.filter((i) => !disp.has(i)), publico: conta.publico === true, cadaAdicionalUmaVez: conta.cadaAdicionalUmaVez === true })
     : new Map();
   for (const [k, v] of disp) dispDasOpcoes.set(k, v);
   return linhas.map((l) => ({

@@ -27,6 +27,7 @@ import {
 } from "../src/index";
 import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 let socio: Ator;
@@ -218,5 +219,14 @@ describe("quem pode: tvs.gerenciar (sócios, administrador e programador; a mesm
   it("o gerente (não sócio), o supervisor e o caixa não fazem o vídeo", () => {
     for (const c of ["gerente", "supervisor", "caixa", "atendente"] as const) expect(pode(c, "tvs.gerenciar"), c).toBe(false);
     for (const c of ["dono", "gerente_geral", "administrador", "programador"] as const) expect(pode(c, "tvs.gerenciar"), c).toBe(true);
+  });
+});
+
+describe("o caso 1 da revisão do PR 758 no vídeo do pendrive (o cardápio do balcão)", () => {
+  it("o balcão repete o Molho A: o produto está à venda e entra no vídeo, com 2x o A no preço", async () => {
+    const p = await produtoComDoisMolhos(db, socio, { categoriaId: cat });
+    await salvarFotoDoProduto(db, socio, { produtoId: p.id, arquivo: await foto() });
+    // Base 25,00 + 2x o Molho A (2,00): a escolha que o balcão monta.
+    expect((await produtosParaOPendrive(db, socio)).produtos.find((x) => x.id === p.id)).toMatchObject({ precoCentavos: 2900, aPartirDe: true });
   });
 });

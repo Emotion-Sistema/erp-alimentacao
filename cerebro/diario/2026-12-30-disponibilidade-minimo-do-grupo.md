@@ -7,3 +7,14 @@ Branch `fix/disponibilidade-minimo-do-grupo`, sem migração (L1 da revisão do 
 - Frase "o selo de esgotado diz o resto" trocada na 0021 e no comentário do `precoDoCartao`.
 - Teste novo em `disponibilidade.teste.ts` (mínimo 2 com 1 opção à venda: esgotado na loja e no delivery; com 2, volta). O teste
   do pendrive "sem escolha" mudou: o produto agora esgota e não conta mais como "sem escolha". Sabotagem vermelha e desfeita.
+
+## Revisão do PR 758 (reprovado; corrigido no mesmo PR, decisões do coordenador)
+- B1: o balcão perdia a venda de 2x o Arroz. Agora a regra é por canal: `calcularDisponibilidade(..., { cadaAdicionalUmaVez })` e
+  `cardapioDaUnidade(..., { cadaAdicionalUmaVez })`. Uma vez: loja online, delivery, mesa (as duas chamadas: domínio e servidor da
+  loja), totem, site, prêmios do Clube, carrinho. Repete: balcão (Novo pedido), pendrive, painel da produção e a lista de produtos no
+  canal loja.
+- L1: `porcoesDoGrupo` (a N-ésima melhor "vez"): últimas unidades e regra das 3 certas.
+- Testes: os 2 casos (caso 1: só o A "até 2 vezes"; caso 2: A 10 e B 3 porções) em cada canal, pelas funções de cada um
+  (`cardapioParaLancar`, `cardapioOnline`, `cardapioDoTotem`, `verMesaPublica`, `produtosParaOPendrive`, `atualizarVitrine`), e a
+  conta pura. Três sabotagens, vermelhas e desfeitas.
+

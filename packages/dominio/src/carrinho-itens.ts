@@ -73,7 +73,7 @@ export async function conferirItensDoCarrinho(db: Banco, onde: { ponto: keyof ty
   });
   const partes = precos.flatMap((p) => (p.ok ? p.preco.combo.map((c) => c.produtoId) : []));
   // A conta pública (o app e o totem): com a regra das 3 (decisão 0066, adendo de 26/12/2026).
-  const disp = await calcularDisponibilidade(db, { unidadeId: onde.unidadeId, canal, produtoIds: [...new Set([...noCardapio.keys(), ...partes])], publico: true });
+  const disp = await calcularDisponibilidade(db, { unidadeId: onde.unidadeId, canal, produtoIds: [...new Set([...noCardapio.keys(), ...partes])], publico: true, cadaAdicionalUmaVez: true });
 
   const paraEstimar: ItensConferidos["paraEstimar"] = [];
   // A regra das 3: do produto que guarda as últimas porções para o balcão e a mesa, o app e o totem vendem só o que passa delas,

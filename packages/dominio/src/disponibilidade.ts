@@ -64,14 +64,40 @@ type ConsumoPorItem = { ref: string; area: AreaEstoque; f: Fracao }[];
  * Disponibilidade de todos os produtos ativos (ou dos pedidos) no canal, agora. Só leitura; quem
  * chama já conferiu a permissão.
  */
+/**
+ * Quantas porções um grupo obrigatório deixa montar (RC-09; revisão do PR 758). Cada porção pede `minimo` escolhas; a opção que
+ * entra até `vezes` vezes oferece uma "vez" por repetição, e a j-ésima vez dela rende as porções dela divididas por j (a mesma
+ * ficha, j vezes na porção). As porções do grupo são as da `minimo`-ésima melhor vez: com mínimo 1, a melhor opção (como sempre);
+ * com cada adicional uma vez, a N-ésima melhor opção. Sem vezes que bastem para o mínimo: 0. `porcoes` nulo: sem limite.
+ */
+export function porcoesDoGrupo(opcoes: readonly { porcoes: number | null; vezes: number }[], minimo: number): number | null {
+  const vezes: (number | null)[] = [];
+  for (const o of opcoes) {
+    if (o.porcoes === 0) continue;
+    for (let j = 1; j <= Math.max(1, o.vezes); j++) {
+      const v = o.porcoes === null ? null : Math.floor(o.porcoes / j);
+      if (v === 0) break;
+      vezes.push(v);
+    }
+  }
+  if (vezes.length < minimo) return 0;
+  // Do melhor para o pior (nulo, sem limite, primeiro).
+  vezes.sort((x, y) => (x === null ? -1 : y === null ? 1 : y - x));
+  return vezes[minimo - 1]!;
+}
+
 export async function calcularDisponibilidade(
   db: Banco,
   /**
    * `publico` (regra das 3): a conta do app e do totem. O produto de categoria com "esconder do app e do totem com X ou menos"
    * guarda as últimas X porções para o balcão e a mesa (que vendem até acabar): com X ou menos, esgotado; acima, só o que passa
    * de X. Balcão, mesa e as telas internas chamam sem ela.
+   *
+   * `cadaAdicionalUmaVez`: como a tela que vende monta a escolha obrigatória (revisão do PR 758, decisão do coordenador). Na loja
+   * online, no delivery, na mesa e no totem cada adicional é uma caixa de marcar (uma vez); no balcão (e no vídeo do pendrive, que
+   * mostra o cardápio do balcão) o atendente repete até as "vezes por item". Sem ela: a regra do balcão.
    */
-  a: { unidadeId: number; canal: Canal; produtoIds?: number[]; publico?: boolean },
+  a: { unidadeId: number; canal: Canal; produtoIds?: number[]; publico?: boolean; cadaAdicionalUmaVez?: boolean },
 ): Promise<Map<number, DisponibilidadeDoProduto>> {
   const ids = a.produtoIds
     ? a.produtoIds.filter(idValido)
@@ -218,27 +244,25 @@ export async function calcularDisponibilidade(
     return { porcoes: porcoesDe(consumoDa(fichaProduto, area)), tamanhos: [] };
   };
   /**
-   * Adicionais dos grupos do produto (cada um pela sua ficha, da área dada; no combo, da área do item):
-   * grupo obrigatório limita pela melhor opção. No combo valem só os grupos do próprio combo (os das
-   * opções nunca são cobrados nem baixados). Grupo obrigatório com mínimo N e MENOS de N opções à venda
-   * (com estoque ou sem ficha que limite): não dá para montar o produto, ele esgota em todos os canais
-   * (as telas do público só deixam marcar cada adicional uma vez; RC-09, revisão do PR 751).
+   * Adicionais dos grupos do produto (cada um pela sua ficha, da área dada; no combo, da área do item). No combo valem só os grupos
+   * do próprio combo (os das opções nunca são cobrados nem baixados). O grupo obrigatório limita pelas porções que dá para montar
+   * com o mínimo dele (`porcoesDoGrupo`): com mínimo 1, a melhor opção; com mínimo N, a N-ésima melhor "vez" de opção, em que cada
+   * adicional conta uma vez nas telas do público e até as "vezes por item" no balcão. Sem vezes que bastem: 0, o produto esgota.
    */
+  const umaVez = a.cadaAdicionalUmaVez === true;
   const dosGrupos = (gruposIds: number[], area: AreaEstoque | undefined): { limite: number | null; adicionais: number[] } => {
     let limite: number | null = null;
     const adicionaisEsgotados: number[] = [];
     for (const gid of gruposIds) {
       const g = grupos.get(gid);
       if (!g || !g.ativo) continue;
-      let melhor: number | null = 0;
-      let aVenda = 0;
+      const opcoes: { porcoes: number | null; vezes: number }[] = [];
       for (const ad of g.itens.filter((i) => i.ativo)) {
         const pa = porcoesDe(consumoDa(fichaDe.get(`adicional:${ad.id}`), area));
         if (pa === 0) adicionaisEsgotados.push(ad.id);
-        else aVenda++;
-        melhor = max(melhor, pa);
+        opcoes.push({ porcoes: pa, vezes: umaVez ? 1 : ad.maximoPorItem });
       }
-      if (g.minimo > 0) limite = min(limite, aVenda < g.minimo ? 0 : melhor);
+      if (g.minimo > 0) limite = min(limite, porcoesDoGrupo(opcoes, g.minimo));
     }
     return { limite, adicionais: adicionaisEsgotados };
   };
@@ -317,7 +341,7 @@ export async function premiosAlemDaRegraDas3(
 ): Promise<Set<number>> {
   const saida = new Set<number>();
   if (!a.premios.length) return saida;
-  const disp = await calcularDisponibilidade(db, { unidadeId: a.unidadeId, canal: a.canal, produtoIds: [...new Set(a.premios.map((p) => p.produtoId))], publico: true });
+  const disp = await calcularDisponibilidade(db, { unidadeId: a.unidadeId, canal: a.canal, produtoIds: [...new Set(a.premios.map((p) => p.produtoId))], publico: true, cadaAdicionalUmaVez: true });
   const pedidos = new Map<number, number>();
   for (const i of a.itens) pedidos.set(i.produtoId, (pedidos.get(i.produtoId) ?? 0) + i.quantidade);
   a.premios.forEach((p, k) => {

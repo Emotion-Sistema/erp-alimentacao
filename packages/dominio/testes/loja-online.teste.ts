@@ -32,6 +32,7 @@ import {
 } from "../src/index";
 import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados } from "./apoio";
+import { produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 let gerente: Ator;
@@ -479,5 +480,12 @@ describe("o que o público recebe", () => {
     expect(c.loja).toMatchObject({ aberta: true, pagamentoOnline: false });
     // A revisão também não leva nome de quem configurou.
     expect(JSON.stringify(await revisar())).not.toContain(gerente.nome);
+  });
+});
+
+describe("o caso 1 da revisão do PR 758 na loja online (cada adicional uma vez)", () => {
+  it("mínimo 2 e só o Molho A ('até 2 vezes') à venda: a loja online não monta, o produto está esgotado", async () => {
+    const p = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10, precoDeliveryCentavos: 2900 });
+    expect((await cardapioOnline(db)).itens.find((i) => i.id === p.id)?.situacao).toBe("esgotado");
   });
 });

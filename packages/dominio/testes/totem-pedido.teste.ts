@@ -73,6 +73,7 @@ import {
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem, soEstesParados } from "./apoio";
+import { produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 /** Os papéis de produção: a gestão (erp_app, a rota do aviso do Pix) e o worker (erp_worker, a conferência). */
@@ -1456,5 +1457,12 @@ describe("espera máxima do estoque no Pagar do totem (plano G3, PR 5; decisão 
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("o caso 1 da revisão do PR 758 no totem (cada adicional uma vez)", () => {
+  it("mínimo 2 e só o Molho A ('até 2 vezes') à venda: o totem não monta, o produto está esgotado", async () => {
+    const p = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+    expect((await cardapioDoTotem(totemDb, totem, { pix: pixDoTotem })).itens.find((i) => i.id === p.id)?.situacao).toBe("esgotado");
   });
 });

@@ -29,7 +29,7 @@ export async function atualizarVitrine(db: Banco): Promise<number> {
   if (!ids.length) return 0;
   // A conta pública (a mesma do app e do totem): com a regra das 3, o site não diz "tem" quando o app diz "Acabou por hoje"
   // (revisão do PR 622, L3).
-  const [disp, fichas] = await Promise.all([calcularDisponibilidade(db, { unidadeId: unidade.id, canal: "loja", produtoIds: ids, publico: true }), publicoDasFichasDosProdutos(db, ids)]);
+  const [disp, fichas] = await Promise.all([calcularDisponibilidade(db, { unidadeId: unidade.id, canal: "loja", produtoIds: ids, publico: true, cadaAdicionalUmaVez: true }), publicoDasFichasDosProdutos(db, ids)]);
   const linhas = ids.map((id) => {
     const d = disp.get(id);
     const f = fichas.get(id)!;

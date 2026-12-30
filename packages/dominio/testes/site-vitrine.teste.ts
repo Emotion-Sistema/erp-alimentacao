@@ -24,6 +24,7 @@ import {
 } from "../src/index";
 import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 let gerente: Ator;
@@ -244,5 +245,13 @@ describe("o que está à venda (RC-09)", () => {
     expect(v.sem_gluten).toBe(true);
     expect(v.sem_lactose).toBe(false);
     expect(v.ingredientes).toEqual([...nomes]);
+  });
+});
+
+describe("o caso 1 da revisão do PR 758 no site (cada adicional uma vez, como a loja online)", () => {
+  it("mínimo 2 e só o Molho A ('até 2 vezes') à venda: o site mostra o produto fora de venda", async () => {
+    const p = await produtoComDoisMolhos(db, gerente, { categoriaId: catId, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+    await atualizarVitrine(db);
+    expect(await naVitrine(await slugDe(p.id))).toMatchObject({ acabou: true });
   });
 });

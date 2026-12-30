@@ -176,7 +176,8 @@ function menorPreco(
  * obrigatório uma vez só, porque é o que essas telas deixam montar (cada adicional é uma caixa de marcar; B1 da revisão do PR 751,
  * decisão do coordenador). Sem escolha que dê para vender agora (hipótese do coordenador, 30/12/2026, decisão 0021): o preço
  * base do cadastro, com "a partir de" se o produto tem tamanho, combo ou escolha obrigatória. Nesse caso a disponibilidade já põe o
- * produto como esgotado (RC-09: inclusive o grupo com mínimo N e menos de N opções à venda), e o cartão mostra o "Volta logo".
+ * produto como esgotado (RC-09: nas telas do público, com cada adicional uma vez, também o grupo com mínimo N e menos de N opções
+ * à venda), e o cartão mostra o "Volta logo".
  */
 export function precoDoCartao(i: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">): { precoCentavos: number; aPartirDe: boolean } {
   const e = i.escolhas;
