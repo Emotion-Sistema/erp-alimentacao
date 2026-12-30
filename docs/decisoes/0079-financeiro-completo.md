@@ -553,6 +553,20 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   ligação), nunca com o modelo de agora.
 - L5: D52 acima.
 
+### 2ª rodada da revisão do PR 771 (reprovado no head fe92e582; decisões do coordenador)
+- B1: o aviso do mês da despesa fixa que não foi gerado não pede mais lançamento à mão: "A despesa fixa "<nome>" ainda não
+  gerou a conta de <mês>. O sistema continua tentando: não lance conta avulsa. Confira a categoria e o fornecedor da despesa
+  fixa ou avise um sócio ou o administrador." (o nome da despesa vai na frente para a pessoa saber qual é).
+- L1: o aviso de demora da compra também se resolve sozinho quando vem o aviso das 3 falhas daquela entrada.
+- L2: dentro da trava, a conta da compra não nasce se já houver o aviso das 3 falhas daquela entrada (também com dois workers).
+- L3: as 24 horas do mês da despesa fixa contam do mais tarde entre o dia de gerar, o momento em que o "repetir" foi ligado e
+  a aprovação da versão que vale.
+- Conferência dos textos dos avisos novos (nenhum leva a lançar em dobro): "valor incompleto" (corrigir o custo ou mudar a
+  conta), entrada desfeita com pagamento (estornar e cancelar a mesma conta), custo corrigido (conferir a conta), compra
+  demorando (não lançar à mão), 3 falhas (lançar à mão: a compra saiu da fila e a conta não nasce mais, L2), acerto que falhou
+  (acertar a mesma conta à mão; o cancelamento e a versão automáticos não repetem o que a pessoa fez) e o mês da despesa fixa
+  (não lançar avulsa; a conta do mês à mão pela despesa fixa é a mesma chave, nunca em dobro).
+
 ### Evidência
 - Migração **0214** (reservada pelo coordenador; conferida livre): `fin_despesa_fixa`, `_versao`, `_rateio`, `_aprovacao`,
   `fin_conta_pagar_despesa_fixa`, `fin_despesa_fixa_falha`; a origem `despesa_fixa`; o worker passa a gravar também a conta

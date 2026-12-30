@@ -369,11 +369,13 @@ CREATE TABLE fin_compra_demora_aviso (
 CREATE TRIGGER fin_compra_demora_aviso_imutavel BEFORE UPDATE OR DELETE ON fin_compra_demora_aviso FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_compra_demora_aviso_sem_truncate BEFORE TRUNCATE ON fin_compra_demora_aviso FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- O aviso da compra que demora sai sozinho quando a conta dela nasce (ou quando a entrada é desfeita).
+-- O aviso da compra que demora sai sozinho quando a conta dela nasce, quando a entrada é desfeita, ou quando vem o aviso das 3
+-- falhas daquela entrada (que manda lançar à mão; revisão do PR 771, 2ª rodada, L1).
 CREATE FUNCTION fin_compra_demora_resolvida_em(aviso bigint) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT least(
     (SELECT c.criado_em FROM fin_conta_pagar_compra k JOIN fin_conta_pagar c ON c.id = k.conta_id WHERE k.movimento_id = d.movimento_id),
-    (SELECT min(x.criado_em) FROM estoque_movimento x WHERE x.estorno_de = d.movimento_id))
+    (SELECT min(x.criado_em) FROM estoque_movimento x WHERE x.estorno_de = d.movimento_id),
+    (SELECT f.em FROM fin_compra_falha_aviso f WHERE f.movimento_id = d.movimento_id))
   FROM fin_compra_demora_aviso d WHERE d.aviso_id = aviso
 $$;
 

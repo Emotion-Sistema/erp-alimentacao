@@ -265,7 +265,11 @@ describe("o mês que o worker não gerou", () => {
       FROM fin_despesa_fixa_falha f JOIN aviso a ON a.id = f.aviso_id WHERE f.despesa_id = ${d.id}`.execute(db)).rows;
     expect(avisos).toHaveLength(1);
     const [a, m] = mes.split("-");
-    expect(avisos[0]!.texto).toBe(`A despesa fixa "${d.atual.descricao}" não gerou a conta de ${m}/${a}. Confira a despesa fixa (a categoria ou o fornecedor podem estar desativados) ou lance a conta à mão.`);
+    // O aviso nunca pede lançamento à mão (2ª rodada, B1): uma conta avulsa entraria em dobro com a que o sistema gerar.
+    expect(avisos[0]!.texto).toBe(
+      `A despesa fixa "${d.atual.descricao}" ainda não gerou a conta de ${m}/${a}. O sistema continua tentando: não lance conta avulsa. Confira a categoria e o fornecedor da despesa fixa ou avise um sócio ou o administrador.`,
+    );
+    expect(avisos[0]!.texto).not.toMatch(/lance a conta à mão|lance à mão/);
     expect(avisos[0]!.para).toEqual(["dono", "gerente_geral", "administrador", "financeiro", "programador"]);
     expect(avisos[0]!.resolvido).toBeNull();
     await mudarDespesaFixa(app, adm, { id: d.id, versao: 1, chave: chave(), motivo: "Categoria certa", ...camposDe(d), categoriaId: categoria });
@@ -319,6 +323,25 @@ describe("o mês que o worker não gerou", () => {
     await gerarContasDasDespesasFixas(worker, { hoje: depois });
     expect(await contaDoMes(d.id, m)).toHaveLength(1);
     expect((await falhas())[0]!.resolvido).toBeInstanceOf(Date);
+  });
+
+  it("as 24 horas contam do mais tarde entre o dia de gerar e o \"repetir\" ligado (2ª rodada, L3)", { timeout: 60_000 }, async () => {
+    // O dia de gerar deste mês (dia 15: o dia 1) já passou faz tempo; o "repetir" foi ligado agora.
+    const d = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: mes, diaVencimento: 15 }));
+    const f = `teste_erro_l3b_${sufixo}`;
+    await sql.raw(`CREATE FUNCTION ${f}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.despesa_id = ${d.id} THEN RAISE EXCEPTION 'erro simulado' USING ERRCODE = '40P01'; END IF; RETURN NEW; END $$`).execute(db);
+    await sql.raw(`CREATE TRIGGER ${f} BEFORE INSERT ON fin_conta_pagar_despesa_fixa FOR EACH ROW EXECUTE FUNCTION ${f}()`).execute(db);
+    const avisos = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_despesa_fixa_falha WHERE despesa_id = ${d.id}`.execute(db)).rows[0]!.n;
+    try {
+      await gerarContasDasDespesasFixas(worker, { agora: new Date(Date.now() + 60 * 60_000) });
+      expect(await avisos()).toBe(0);
+      await gerarContasDasDespesasFixas(worker, { agora: new Date(Date.now() + 25 * 60 * 60_000), hoje: `${mes}-15` });
+      expect(await avisos()).toBe(1);
+    } finally {
+      await sql.raw(`DROP TRIGGER ${f} ON fin_conta_pagar_despesa_fixa`).execute(db);
+      await sql.raw(`DROP FUNCTION ${f}()`).execute(db);
+    }
   });
 
   it("o aviso no catálogo: título, ícone e o destino Contas a pagar, que exige financeiro.ver", () => {

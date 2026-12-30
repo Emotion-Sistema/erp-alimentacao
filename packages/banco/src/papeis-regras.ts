@@ -452,6 +452,13 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE ALL ON totem_chamado FROM erp_app, erp_worker;
     GRANT SELECT, UPDATE (fim, atendido_por) ON totem_chamado TO erp_app;
     REVOKE EXECUTE ON FUNCTION totem_chamado_abrir(text, text) FROM erp_app, erp_worker;
+    -- Migração 0213 (Segurança S6, revisão do PR 769, L2): o alerta da ficha divergente do "Pagar" do totem é só do papel do totem.
+    -- Com a condição: os testes das migrações de antes aplicam estas permissões sem a 0213.
+    DO $tfd0213$ BEGIN
+      IF to_regprocedure('totem_ficha_divergente_avisar(text, integer[])') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION totem_ficha_divergente_avisar(text, integer[]) FROM erp_app, erp_worker;
+      END IF;
+    END $tfd0213$;
     -- Migração 0160 (PR T3b parte 2c): o último pedido pago da conta conectada e confirmada é só do papel do totem
     -- (FUNCOES_DO_TOTEM). A gestão e o worker não executam.
     REVOKE EXECUTE ON FUNCTION totem_conta_ultimo_pedido(text), totem_repetir_itens(integer) FROM erp_app, erp_worker;
@@ -1066,6 +1073,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // "Chamar atendente" (migração 0163, H25): um chamado aberto por totem, um novo por minuto; o aviso vai aos cargos de
   // atendimento da unidade do totem. O papel não lê os chamados nem os avisos.
   "totem_chamado_abrir(text, text)",
+  // O alerta da ficha divergente (migração 0213, Segurança S6): o "Pagar" recusado duas vezes pela conferência da ficha avisa a
+  // gerência; só os números dos produtos, um aviso por hora por unidade. O papel não lê nem grava os avisos.
+  "totem_ficha_divergente_avisar(text, integer[])",
   // A conta do app no totem (migração 0124, PR T3b): o QR de uso único, a situação (só o primeiro nome e os pontos, H15) e
   // desconectar (H16). Pelo resumo do token do aparelho, como as de cima.
   "totem_conta_codigo_novo(text, bytea)",
@@ -1130,7 +1140,7 @@ export const FUNCOES_DO_TOTEM: string[] = [
  * o da 0203) aplicam estas permissões num banco sem elas, como a condição das tabelas da 0185 e da 0195. A implantação aplica
  * depois de todas as migrações, e o ensaio confere a lista exata.
  */
-const FUNCOES_DO_TOTEM_COM_CONDICAO = ["totem_cobranca_pago_visto(text, integer)"];
+const FUNCOES_DO_TOTEM_COM_CONDICAO = ["totem_cobranca_pago_visto(text, integer)", "totem_ficha_divergente_avisar(text, integer[])"];
 
 /** O SQL das permissões do papel do totem (o papeis.ts aplica a cada implantação; os testes também). */
 export function permissoesDoTotem(): string {

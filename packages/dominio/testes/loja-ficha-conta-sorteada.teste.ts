@@ -9,6 +9,7 @@
  *   30/12/2026).
  * - L3: o arredondamento (loja_fracao_em_q4) contra o do código (q4DaFracao), com denominadores enormes; o floor(x / y) de
  *   antes errava exatamente nesses.
+ * - S6 (0213): o detalhamento do consumo (pedido_item_consumo) linha a linha, nas mesmas rodadas.
  * Contra PostgreSQL real, só dados fictícios. Cada rodada é gravada numa transação que volta no fim (nada fica).
  */
 import { randomUUID } from "node:crypto";
@@ -173,6 +174,8 @@ describe("L1: a conta do banco é a do código em rodadas sorteadas", () => {
       });
       let codigo: Linha[] = [];
       let banco: Linha[] = [];
+      let detalheDoCodigo: string[] = [];
+      let detalheDoBanco: string[] = [];
       await db
         .transaction()
         .execute(async (trx) => {
@@ -188,7 +191,22 @@ describe("L1: a conta do banco é a do código em rodadas sorteadas", () => {
             ).rows[0]!.id;
             gravados.push({ id, produto_id: i.produtoId, quantidade: i.quantidade, escolha: i.escolha, observacao: null, cliente: null });
           }
-          const { paraBaixar } = await montarConsumo(trx, "delivery", gravados, false);
+          const { paraBaixar, linhas } = await montarConsumo(trx, "delivery", gravados, false);
+          // O detalhamento (pedido_item_consumo), linha a linha (0213, Segurança S6): o do código e o do banco, sem o motivo.
+          const linhaDoDetalhe = (x: unknown[]) => JSON.stringify(x);
+          detalheDoCodigo = linhas
+            .map((l) =>
+              linhaDoDetalhe([l.pedidoItemId, l.produtoId, l.adicionalId, l.fichaId, l.versaoId, l.ref?.ingredienteId ?? null, l.ref?.preparoId ?? null, l.ref?.area ?? null, l.f ? `${l.f.n}/${l.f.d}` : null, l.semBaixa]),
+            )
+            .sort();
+          detalheDoBanco = (
+            await sql<{ d: unknown[] }>`
+              SELECT json_build_array(c.pedido_item_id, c.produto_id, c.adicional_id, c.ficha_id, c.ficha_versao_id, c.ingrediente_id, c.preparo_id, c.area,
+                CASE WHEN c.num IS NULL THEN NULL ELSE c.num::text || '/' || c.den::text END, c.sem_baixa) AS d
+              FROM pedido_item i CROSS JOIN LATERAL loja_consumo_do_item(i.id) c WHERE i.rodada_id = ${rodadaId}`.execute(trx)
+          ).rows
+            .map((x) => linhaDoDetalhe(x.d))
+            .sort();
           codigo = emOrdem(
             paraBaixar.map((x) => ({
               chave: x.ingredienteId !== undefined ? `i${x.ingredienteId}` : `p${x.preparoId}`,
@@ -208,6 +226,7 @@ describe("L1: a conta do banco é a do código em rodadas sorteadas", () => {
           if (e !== VOLTA) throw e;
         });
       expect(banco, `rodada ${r + 1}: ${JSON.stringify(itens)}`).toEqual(codigo);
+      expect(detalheDoBanco, `detalhamento da rodada ${r + 1}: ${JSON.stringify(itens)}`).toEqual(detalheDoCodigo);
       if (codigo.length) comAlgo++;
     }
     // O sorteio não ficou trivial: a maioria das rodadas baixa alguma coisa.
