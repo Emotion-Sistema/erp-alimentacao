@@ -300,3 +300,29 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   a chave do envio; dois pagamentos ao mesmo tempo (só um entra); D20 e o estorno (D23); cancelada; comprovante; auditoria.
 - `packages/banco/testes/migracao-0202.teste.ts`: ida e volta (com a frase da aprovação); as regras por SQL direto como
   `erp_app`; dois pagamentos ao mesmo tempo pelo gatilho; o worker só lê; a volta recusada com pagamento.
+
+## Adendo do PR 5 (30/12/2026): tela das contas a pagar
+### Decisão
+- Tela `/financeiro/contas-a-pagar` ("Contas a pagar", menu do Financeiro e menu agrupado, `financeiro.ver`), na lista padrão
+  com gaveta (decisão 0042; linha 75 do inventário). Lista, formulário de lançar e mudar, aprovar, registrar e estornar o
+  pagamento, anexos e histórico, todos pelas rotas dos PRs 2 a 4 (nenhuma regra nova de dinheiro na tela; o servidor confere).
+- A tela lê duas vezes: tudo que falta pagar (`situacao=em_aberto`, até 500, a situação separada antes do limite: L1 do PR 740)
+  e as 200 contas mais novas (para Pagas e Canceladas).
+- A lista ganhou `faltaCentavos` e `proximoVencimento` (a primeira parcela que ainda falta pagar); o detalhe ganhou
+  `podeEstornar` em cada pagamento (a mesma regra da D23: quem registrou, os sócios e o programador).
+- O alerta de vencimento (H23, um por conta por dia, pelo worker) fica para o PR 5b: precisa de uma tabela para não repetir
+  o aviso, ou seja, de uma migração (número a pedir ao coordenador).
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
+- **D27. As visões da agenda.** A pagar (padrão; tudo que falta pagar), Atrasadas, Vence hoje, Próximos 7 dias (de hoje até
+  daqui a 6 dias), A aprovar, Pagas e Canceladas, pelo vencimento da primeira parcela que falta pagar e pelo dia da loja. Os
+  números do topo: atrasado, vence hoje, próximos 7 dias (em reais, o que falta pagar) e quantas esperam a aprovação; cada um
+  abre a visão dele.
+- **D28. A ordem.** Sem ordem escolhida, a agenda vai pelo vencimento (o mais antigo primeiro); Pagas e Canceladas, a mais
+  nova primeiro.
+- **D29. A linha do boleto preenche.** Ao colar a linha digitável na parcela, o vencimento e o valor que ela traz entram
+  sozinhos (a pessoa ainda pode mudar); a conferência é a mesma do servidor (`lerLinhaDigitavel`).
+- **D30. Mais uma parcela.** O botão copia o valor da última e põe o vencimento um mês depois.
+- **D31. Registrar pagamento** sugere a primeira parcela em aberto, o que falta dela e o dia de hoje; a origem é escolhida
+  (sem padrão), só entre as contas ativas de banco, cofre e cartão da empresa (D25).
+- **D32. Anexos.** A conta cancelada não recebe anexo pela tela; a conta paga ainda recebe (a nota que chega depois).
