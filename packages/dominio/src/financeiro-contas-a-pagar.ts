@@ -36,6 +36,8 @@ import {
   type ParcelaDaConta,
   type SituacaoDaContaAPagar,
   type VersaoDaContaAPagar,
+  CODIGO_JA_GRAVADO,
+  CODIGO_VERSAO_MUDOU,
 } from "./financeiro-contas-a-pagar-comum";
 import { formatoPelosBytes, refazerFoto, QUALIDADES } from "./fotos";
 import { pode } from "./permissoes";
@@ -200,7 +202,7 @@ async function contaDoEnvio(trx: Banco, chaveDoEnvio: string): Promise<{ conta_i
 async function conferirMesmoEnvio(trx: Banco, ja: { conta_id: number; versao: number; motivo: string | null }, campos: Campos, motivoDaMudanca: string | null) {
   const gravada = (await versoes(trx, [ja.conta_id])).find((v) => v.versao === ja.versao)!;
   if (JSON.stringify(camposDaVersao(gravada)) !== JSON.stringify(campos) || ja.motivo !== motivoDaMudanca)
-    throw new ErroDeRegra("conflito", "Este lançamento já foi gravado com outros dados. Abra a conta de novo.");
+    throw new ErroDeRegra("conflito", "Este lançamento já foi gravado com outros dados. Abra a conta de novo.", { codigo: CODIGO_JA_GRAVADO });
 }
 const travarEnvio = (trx: Banco, chaveDoEnvio: string) => sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_conta_pagar_envio:${chaveDoEnvio}`}))`.execute(trx);
 
@@ -254,7 +256,7 @@ export async function mudarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
       if ((await sql`SELECT 1 FROM fin_conta_pagar_cancelamento WHERE conta_id = ${d.id}`.execute(trx)).rows.length)
         throw new ErroDeRegra("dados_invalidos", "A conta está cancelada: não muda mais.");
       const atual = (await versoes(trx, [d.id]))[0]!;
-      if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você editava. Abra de novo para ver a versão atual.");
+      if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você editava. Abra de novo para ver a versão atual.", { codigo: CODIGO_VERSAO_MUDOU });
       const antes = camposDaVersao(atual);
       if (JSON.stringify(antes) === JSON.stringify(campos)) return;
       await gravarVersao(trx, d.id, atual.versao + 1, campos, d.motivo, d.chave, quem.usuarioId, quem.unidadeId);
@@ -328,7 +330,7 @@ export async function aprovarContaAPagar(db: Banco, ator: Ator | null, dados: un
         throw new ErroDeRegra("dados_invalidos", "A conta está cancelada: não se aprova.");
       const atual = (await versoes(trx, [d.id]))[0];
       if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
-      if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você olhava. Abra de novo para aprovar a versão que vale agora.");
+      if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você olhava. Abra de novo para aprovar a versão que vale agora.", { codigo: CODIGO_VERSAO_MUDOU });
       // Quem criou a conta ou gravou QUALQUER versão dela não aprova (revisão do PR 736, L2: o sócio que mudou o valor não aprova
       // o valor que ele mesmo pôs, mesmo que outra pessoa mexa depois só na descrição).
       const todas = await versoes(trx, [d.id]);
@@ -851,7 +853,7 @@ export async function pagarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
           Number(ja.multa) === valores.multa &&
           Number(ja.desconto) === valores.desconto &&
           ja.sha === (comprovante?.sha256 ?? null);
-        if (!igual) throw new ErroDeRegra("conflito", "Este pagamento já foi gravado com outros dados. Abra a conta de novo.");
+        if (!igual) throw new ErroDeRegra("conflito", "Este pagamento já foi gravado com outros dados. Abra a conta de novo.", { codigo: CODIGO_JA_GRAVADO });
         // Reenvio de um pagamento que já foi estornado (revisão do PR 740, L5): devolve a situação de agora, com o aviso.
         if (ja.estornado_por) aviso = `Este pagamento foi estornado por ${ja.estornado_por}. A conta mostra a situação de agora.`;
         return;
@@ -860,7 +862,7 @@ export async function pagarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
       if (!conta) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
       const atual = (await versoes(trx, [d.id]))[0];
       if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
-      if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você olhava. Abra de novo antes de pagar.");
+      if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você olhava. Abra de novo antes de pagar.", { codigo: CODIGO_VERSAO_MUDOU });
       // A aprovação é conferida aqui, com a conta travada (e de novo no banco); nunca pela lista (revisão do PR 736, L1).
       if (!(await sql`SELECT 1 FROM fin_conta_pagar_aprovacao WHERE conta_id = ${d.id} AND versao = ${d.versao}`.execute(trx)).rows.length)
         throw new ErroDeRegra("dados_invalidos", "A conta ainda não foi aprovada: só conta aprovada é paga.");

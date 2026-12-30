@@ -54,7 +54,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 ## Decisões da noite de 30/12
 
 - [ ] 👉 Conferir as decisões tomadas por mim durante a noite de 30/12 (você autorizou: "responda o que vc recomendar e amanhã me fala").
-  Para cada uma, responda "ok" ou diga o que mudar (detalhe no diário `diario/2026-12-30-coordenacao-noite.md`, seções "Madrugada de 30/12" e "Fim da madrugada de 30/12"):
+  Para cada uma, responda "ok" ou diga o que mudar (detalhe no diário `diario/2026-12-30-coordenacao-noite.md`, seções "Madrugada de 30/12", "Fim da madrugada de 30/12" e "Manhã de 30/12"):
   1. Brinde de boas-vindas: pedido pago enquanto o presente está de pé também ganha a marca; cancelado o 1º, o próximo pago ganha.
   2. Totem: "fim desta tela" só se a cobrança é do pedido exatamente como está; senão pergunta "Senha do pedido anterior… É seu?".
   3. Estorno do pagamento de conta: quem registrou OU os sócios e o programador.
@@ -66,6 +66,13 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   9. Tela das contas a pagar com a mesma proteção do caixa contra lançar em dobro; visões por parcela; nova parcela no último dia do mês.
   10. Cartão do público: cada adicional conta no máximo 1 vez no preço (o pendrive igual).
   11. Cancelamento: uma ordem única das travas em todos os caminhos (cobrança, pedido, estoque, fatura do convênio, conta do Clube).
+  12. Caixa: sangria ou suprimento já lançado responde 409 com o código `ja_lancado`; a aba antiga fica bloqueada se o operador mudou.
+  13. Venda perdida (E33): o tempo sem venda de um produto é a união dos intervalos (loja e delivery não contam em dobro); a estimativa
+      soma os canais; período aberto termina na última ronda se ela tiver mais de 15 min; o financeiro vê só o tempo e o valor em R$.
+  14. Mínimo do grupo obrigatório: conta "vezes por item" no balcão e no pendrive; 1 vez na loja, delivery, mesa e totem; nas porções
+      vale a N-ésima melhor opção. O site recusa opção de combo inválida como o cardápio; o site sem estoque é aceito.
+- [ ] 👉 Autorizar registrar a correção do caixa (409 com código e aba antiga bloqueada): o modo automático barrou o registro.
+- [ ] 👉 E33 pergunta 5: a casa lança a sobra de produção como perda "Sobra descartada"?
 
 ## Portão 3 (27/12)
 

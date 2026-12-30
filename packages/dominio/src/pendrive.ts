@@ -14,10 +14,9 @@
  */
 import { sql, type Banco } from "@erp/banco";
 import { cardapioDaUnidade } from "./cardapio";
-import { vendavel, type ItemDoCardapio } from "./cardapio-comum";
+import { menorPrecoAVenda, vendavel, type ItemDoCardapio } from "./cardapio-comum";
 import { ErroDeRegra } from "./erros";
 import type { ListaParaOPendrive, ProdutoParaOPendrive } from "./pendrive-comum";
-import { obrigatoriasMaisBaratas } from "./produtos-comum";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./pendrive-comum";
@@ -32,40 +31,12 @@ async function exigirQuemCuidaDasTvs(db: Banco, ator: Ator | null): Promise<Ator
 }
 
 /**
- * O menor preço que a loja cobra pelo item agora, no canal da loja (o mesmo do cardápio do Novo pedido), e se é "a partir de":
- * o tamanho mais barato que não esgotou; no combo, a opção à venda de menor acréscimo em cada parte; e as escolhas
- * OBRIGATÓRIAS mais baratas que não esgotaram (grupo de adicionais com mínimo 1 ou mais; a mesma conta da prévia "Quanto
- * fica", `obrigatoriasMaisBaratas`). "A partir de" quando há escolha obrigatória ou quando o tamanho ou a opção do combo muda
- * o preço. Adicional opcional não muda o preço que aparece. Nulo: não há escolha que dê para vender agora.
+ * O menor preço que a loja cobra pelo item agora, no canal da loja (o mesmo do cardápio do Novo pedido), e se é "a partir de".
+ * A conta é a de todos os cartões, `menorPrecoAVenda` (cardapio-comum.ts): o resultado do vídeo não muda. Nulo: não há escolha
+ * que dê para vender agora.
  */
 export function precoParaOPendrive(i: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">): { precoCentavos: number; aPartirDe: boolean } | null {
-  const e = i.escolhas;
-  if (!e) return { precoCentavos: i.precoCentavos, aPartirDe: false };
-  let preco = i.precoCentavos;
-  let aPartirDe = false;
-  if (e.tamanhos.length) {
-    const valem = e.tamanhos.filter((t) => !t.esgotado).map((t) => t.acrescimoCentavos);
-    if (!valem.length) return null;
-    preco += Math.min(...valem);
-    if (new Set(valem).size > 1) aPartirDe = true;
-  }
-  for (const parte of e.combo ?? []) {
-    const valem = parte.opcoes.filter((o) => o.vendavel).map((o) => o.acrescimoCentavos);
-    if (!valem.length) return null;
-    preco += Math.min(...valem);
-    if (new Set(valem).size > 1) aPartirDe = true;
-  }
-  const obrigatorios = e.grupos.filter((g) => g.minimo > 0);
-  if (obrigatorios.length) {
-    const r = obrigatoriasMaisBaratas(
-      obrigatorios.map((g) => ({ minimo: g.minimo, itens: g.itens.filter((x) => !x.esgotado) })),
-      (x) => x.precoCentavos,
-    );
-    if (!r.completo) return null;
-    preco += r.totalCentavos;
-    aPartirDe = true;
-  }
-  return { precoCentavos: preco, aPartirDe };
+  return menorPrecoAVenda(i);
 }
 
 /**

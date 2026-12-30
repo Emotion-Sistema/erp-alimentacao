@@ -19,12 +19,14 @@ import {
   estornarPagamentoDaConta,
   lancarContaAPagar,
   listarContasAPagar,
+  mudarContaAPagar,
   pagarContaAPagar,
   salvarContaFinanceira,
   verContaAPagar,
   verPlanoDeContas,
   type Ator,
 } from "../src/index";
+import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 describe("as visões da agenda (D27, por parcela em aberto: revisão do PR 748, B2)", () => {
@@ -351,4 +353,24 @@ describe("o que a tela lê", () => {
       expect(await pode(socio)).toBe(false);
     },
   );
+
+  it("o 409 traz o código (revisão do PR 748, L1): ja_gravado na mesma chave com outros dados; versao_mudou na conta que mudou", { timeout: 60_000 }, async () => {
+    const c = await lancarContaAPagar(db, financeiro, { chave: chave(), categoriaId: energia, descricao: `Códigos ${sufixo}`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: 10_000 }] });
+    await aprovarContaAPagar(db, socio, { id: c.id, versao: 1 });
+    // A conta mudou enquanto a pessoa olhava (zero pagamentos): versao_mudou, nada gravado.
+    await mudarContaAPagar(db, financeiro, { chave: chave(), id: c.id, versao: 1, motivo: "Valor certo", categoriaId: energia, descricao: `Códigos ${sufixo}`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: 9_000 }] });
+    const velha = await erroDe(pagarContaAPagar(db, financeiro, { chave: chave(), id: c.id, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 1_000 }));
+    expect([velha.codigo, velha.dados]).toEqual(["conflito", { codigo: "versao_mudou" }]);
+    expect((await verContaAPagar(db, financeiro, { id: c.id })).baixas).toHaveLength(0);
+    // A mesma chave com outros dados: ja_gravado.
+    await aprovarContaAPagar(db, socio, { id: c.id, versao: 2 });
+    const k = chave();
+    await pagarContaAPagar(db, financeiro, { chave: k, id: c.id, versao: 2, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 1_000 });
+    const outra = await erroDe(pagarContaAPagar(db, financeiro, { chave: k, id: c.id, versao: 2, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 2_000 }));
+    expect([outra.codigo, outra.dados]).toEqual(["conflito", { codigo: "ja_gravado" }]);
+    const lancada = chave();
+    await lancarContaAPagar(db, financeiro, { chave: lancada, categoriaId: energia, descricao: `Lançada ${sufixo}`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: 100 }] });
+    const outraConta = await erroDe(lancarContaAPagar(db, financeiro, { chave: lancada, categoriaId: energia, descricao: `Outra ${sufixo}`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: 100 }] }));
+    expect([outraConta.codigo, outraConta.dados]).toEqual(["conflito", { codigo: "ja_gravado" }]);
+  });
 });

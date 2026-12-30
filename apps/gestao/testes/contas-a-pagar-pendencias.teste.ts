@@ -45,23 +45,40 @@ afterEach(() => {
 });
 
 describe("pendências das contas a pagar (B1)", () => {
-  it("guardada antes de enviar; 401, 5xx e sem resposta não apagam; 2xx e 409 da mesma chave apagam", () => {
+  it("guardada antes de enviar; 401, 5xx, sem resposta e 409 sem código não apagam; 2xx e 409 ja_gravado apagam (L1)", () => {
     p.guardar(7, alvoDeLancar, "chave-1", { descricao: "Energia" });
-    for (const status of [0, 401, 500, 502]) {
-      expect(p.responder(7, alvoDeLancar, "chave-1", status)).toBe(false);
+    for (const [status, codigo] of [[0, null], [401, null], [500, null], [502, null], [409, null]] as const) {
+      expect(p.responder(7, alvoDeLancar, "chave-1", status, codigo)).toBeNull();
       expect(p.ler(7, alvoDeLancar)?.chave, String(status)).toBe("chave-1");
     }
-    expect(p.responder(7, alvoDeLancar, "chave-1", 201)).toBe(true);
+    expect(p.responder(7, alvoDeLancar, "chave-1", 201)).toBe("entrou");
     expect(p.ler(7, alvoDeLancar)).toBeNull();
     p.guardar(7, alvoDeLancar, "chave-2", { descricao: "Água" });
-    expect(p.responder(7, alvoDeLancar, "chave-2", 409)).toBe(true);
+    expect(p.responder(7, alvoDeLancar, "chave-2", 409, "ja_gravado")).toBe("entrou");
     expect(p.ler(7, alvoDeLancar)).toBeNull();
+  });
+
+  it("recusa clara (4xx que não é 401, e o 409 versao_mudou) apaga só com um envio da chave; com dois, fica (L2)", () => {
+    p.guardar(7, alvoDePagar(1, 1), "um", { valor: "1,00" });
+    expect(p.responder(7, alvoDePagar(1, 1), "um", 400)).toBe("recusada");
+    expect(p.ler(7, alvoDePagar(1, 1))).toBeNull();
+    p.guardar(7, alvoDePagar(1, 1), "versao", { valor: "1,00" });
+    expect(p.responder(7, alvoDePagar(1, 1), "versao", 409, "versao_mudou")).toBe("recusada");
+    expect(p.ler(7, alvoDePagar(1, 1))).toBeNull();
+    // A mesma chave enviada duas vezes: um envio anterior pode ter entrado; a recusa não apaga.
+    p.guardar(7, alvoDePagar(1, 1), "dois", { valor: "1,00" });
+    p.guardar(7, alvoDePagar(1, 1), "dois", { valor: "1,00" });
+    expect(p.responder(7, alvoDePagar(1, 1), "dois", 400)).toBeNull();
+    expect(p.ler(7, alvoDePagar(1, 1))?.chave).toBe("dois");
+    // Descartar (com confirmação na tela) tira sem perguntar ao servidor.
+    p.descartar(7, alvoDePagar(1, 1));
+    expect(p.ler(7, alvoDePagar(1, 1))).toBeNull();
   });
 
   it("a resposta de uma chave velha não apaga a pendência nova; a mesma chave de novo conta mais um envio e fica a hora do primeiro", () => {
     p.guardar(7, alvoDeMudar(3), "velha", { motivo: "a" });
     p.guardar(7, alvoDeMudar(3), "nova", { motivo: "b" });
-    p.responder(7, alvoDeMudar(3), "velha", 200);
+    expect(p.responder(7, alvoDeMudar(3), "velha", 200)).toBeNull();
     expect(p.ler<{ motivo: string }>(7, alvoDeMudar(3))).toMatchObject({
       chave: "nova",
       campos: { motivo: "b" },
@@ -91,7 +108,7 @@ describe("pendências das contas a pagar (B1)", () => {
     expect(armazenamento.dados.size).toBe(0);
     expect(p.doPagamento(7, 5)?.pendencia.chave).toBe("r");
     expect(p.ler(7, alvoDePagar(5, 1))?.chave).toBe("r");
-    p.responder(7, alvoDePagar(5, 1), "r", 200);
+    expect(p.responder(7, alvoDePagar(5, 1), "r", 200)).toBe("entrou");
     expect(p.ler(7, alvoDePagar(5, 1))).toBeNull();
   });
 });

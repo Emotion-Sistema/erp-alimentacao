@@ -39,6 +39,7 @@ import {
   contaDaSessao,
   cpfFicticio,
   darPresentesDoClube,
+  PresentesDoClubeFalharam,
   encerrarSemPagamento,
   entrarComCodigo,
   entrarNoClube,
@@ -1655,25 +1656,167 @@ describe("entrada liberada na conferência (H44)", () => {
   });
 });
 
-describe("os presentes do worker, um de cada vez (revisão do PR 385, item 9)", () => {
-  it("com a volta de outro worker em andamento, esta pula (0, sem esperar); duas ao mesmo tempo dão o presente uma vez", async () => {
-    // Desde 24/12/2026 o worker não dá mais o aniversário: a trava é conferida com o "sentimos sua falta".
-    const m = await membro();
+describe("os presentes do worker, uma conta por transação (migração 0210; revisões dos PRs 752, L2, e 762)", () => {
+  /** Contas que já podem receber o "sentimos sua falta" (entraram há 40 dias, sem pedido), em ordem de número. */
+  async function esquecidas(quantas: number) {
+    const ms: Awaited<ReturnType<typeof membro>>[] = [];
+    for (let i = 0; i < quantas; i++) ms.push(await membro());
     await db.transaction().execute(async (trx) => {
       await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-      await sql`UPDATE clube_membro SET entrou_em = entrou_em - interval '40 days' WHERE conta_id = ${m.contaId}`.execute(trx);
+      await sql`UPDATE clube_membro SET entrou_em = entrou_em - interval '40 days' WHERE conta_id = ANY(${ms.map((m) => m.contaId)}::int[])`.execute(trx);
     });
-    await salvarPresente(db, socio, { tipo: "sentimos_falta", ligado: true, beneficio: "pontos", valor: 7, validadeDias: 10, diasSemPedir: 20 });
+    return ms;
+  }
+  /**
+   * Um erro (não de conferência: SQLSTATE P0001) no presente das contas escolhidas, só neste banco de teste, durante `fazer`.
+   * `contas` é uma condição SQL sobre NEW.conta_id.
+   */
+  async function comErroNoPresente<T>(contas: string, fazer: () => Promise<T>): Promise<T> {
+    await sql.raw(`CREATE FUNCTION teste_erro_no_presente() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF (${contas}) AND NEW.tipo = 'presente' THEN RAISE EXCEPTION 'erro de teste numa conta'; END IF; RETURN NEW; END $$`).execute(db);
+    await sql`CREATE TRIGGER a_teste_erro_no_presente BEFORE INSERT ON clube_ponto_movimento FOR EACH ROW EXECUTE FUNCTION teste_erro_no_presente()`.execute(db);
     try {
-      await db.transaction().execute(async (trx) => {
-        await sql`SELECT pg_advisory_xact_lock(hashtext('clube_presentes_dar'))`.execute(trx);
-        const inicio = Date.now();
-        expect(await darPresentesDoClube(worker)).toBe(0);
-        expect(Date.now() - inicio).toBeLessThan(5000);
-      });
+      return await fazer();
+    } finally {
+      await sql`DROP TRIGGER a_teste_erro_no_presente ON clube_ponto_movimento`.execute(db);
+      await sql`DROP FUNCTION teste_erro_no_presente()`.execute(db);
+    }
+  }
+  const sentimos = async (conta: number) => (await presentes(conta)).filter((x) => x[0] === "sentimos_falta");
+  const LIGADO = { tipo: "sentimos_falta", ligado: true, beneficio: "pontos", valor: 7, validadeDias: 10, diasSemPedir: 20 } as const;
+
+  it("um erro numa conta não para as outras (o registro leva só os códigos); dois workers ao mesmo tempo dão o presente uma vez", async () => {
+    const [m1, m2] = await esquecidas(2);
+    await salvarPresente(db, socio, LIGADO);
+    try {
+      const registros: [number, string[]][] = [];
+      const n = await comErroNoPresente(`NEW.conta_id = ${m1!.contaId}`, () => darPresentesDoClube(worker, undefined, (f, c) => registros.push([f, c])));
+      expect(n).toBeGreaterThanOrEqual(1);
+      expect(registros).toEqual([[1, ["P0001"]]]);
+      expect(await sentimos(m1!.contaId)).toEqual([]);
+      expect(await sentimos(m2!.contaId)).toHaveLength(1);
+      // Dois workers ao mesmo tempo (cada conta na sua transação, uma trava só): a primeira conta recebe uma vez.
       const r = await Promise.all([darPresentesDoClube(worker), darPresentesDoClube(outroWorker)]);
       expect(r.every((x) => x >= 0)).toBe(true);
-      expect((await presentes(m.contaId)).filter((x) => x[0] === "sentimos_falta").length).toBe(1);
+      expect(await sentimos(m1!.contaId)).toHaveLength(1);
+      expect(await sentimos(m2!.contaId)).toHaveLength(1);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "sentimos_falta", ...PRESENTE_DESLIGADO });
+    }
+  });
+
+  it("L1 do PR 762: com o limite 2 e as contas com erro na frente, a lista continua a partir da última tentada, até acabar", async () => {
+    const [e1, e2, b1, b2, b3] = await esquecidas(5);
+    await salvarPresente(db, socio, LIGADO);
+    try {
+      // Todas as contas antes de b1 dão erro (e1, e2 e as que outros testes deixaram esperando): ficam na frente da lista.
+      const registros: [number, string[]][] = [];
+      const n = await comErroNoPresente(`NEW.conta_id < ${b1!.contaId}`, () => darPresentesDoClube(worker, 2, (f, c) => registros.push([f, c])));
+      expect(n).toBe(3);
+      for (const m of [b1, b2, b3]) expect(await sentimos(m!.contaId)).toHaveLength(1);
+      for (const m of [e1, e2]) expect(await sentimos(m!.contaId)).toEqual([]);
+      expect(registros).toHaveLength(1);
+      expect(registros[0]![0]).toBeGreaterThanOrEqual(2);
+      expect(registros[0]![1]).toEqual(["P0001"]);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "sentimos_falta", ...PRESENTE_DESLIGADO });
+    }
+  });
+
+  it("L2 do PR 762: com falha e nenhum presente dado, a volta termina como falha (só os códigos, sem dado da conta)", async () => {
+    const [m] = await esquecidas(1);
+    await salvarPresente(db, socio, LIGADO);
+    try {
+      const registros: [number, string[]][] = [];
+      const erro = await comErroNoPresente("true", () => darPresentesDoClube(worker, undefined, (f, c) => registros.push([f, c])).then(
+        () => null,
+        (e: unknown) => e,
+      ));
+      expect(erro).toBeInstanceOf(PresentesDoClubeFalharam);
+      expect((erro as PresentesDoClubeFalharam).codigos).toEqual(["P0001"]);
+      expect((erro as Error).message).not.toMatch(new RegExp(`\\b${m!.contaId}\\b`));
+      expect(registros).toHaveLength(1);
+      expect(registros[0]![1]).toEqual(["P0001"]);
+      // Depois, sem o erro: entra (e nenhuma falha).
+      expect(await darPresentesDoClube(worker)).toBeGreaterThanOrEqual(1);
+      expect(await sentimos(m!.contaId)).toHaveLength(1);
+      // Sem ninguém para receber e sem falha: zero, sem erro.
+      expect(await darPresentesDoClube(worker)).toBe(0);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "sentimos_falta", ...PRESENTE_DESLIGADO });
+    }
+  });
+
+  /**
+   * L3 e L4 do PR 762: a conferência e o valor do presente valem DEPOIS da trava da conta. A volta lista a conta; outra
+   * transação segura a trava dela; o presente começa e espera; no meio, muda o que a regra confere; a trava sai.
+   * `semAGuardaDoExtrato`: o presente roda sem os gatilhos do extrato (só neste banco de teste), para que só a conferência da
+   * própria função decida (a guarda do extrato, da 0201, também recusa o presente fora do prazo ou com o Clube desligado).
+   */
+  async function comMudancaNoMeio(conta: number, mudar: () => Promise<void>, semAGuardaDoExtrato = false) {
+    const ref = (await sql<{ ref: string }>`SELECT ref FROM clube_presentes_candidatas(1, ${conta})`.execute(worker)).rows[0]?.ref;
+    expect(ref).toBeDefined();
+    let dar: Promise<boolean> | null = null;
+    await db.connection().execute(async (c) => {
+      await sql`BEGIN`.execute(c);
+      await sql`SELECT pg_advisory_xact_lock(hashtext('clube_pontos:' || ${conta}::int))`.execute(c);
+      const presente = sql<{ ok: boolean }>`SELECT clube_presente_sentimos_falta_dar(${conta}, ${ref!}) AS ok`;
+      dar = (
+        semAGuardaDoExtrato
+          ? db.transaction().execute(async (trx) => {
+              await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+              return presente.execute(trx);
+            })
+          : presente.execute(worker)
+      ).then((r) => r.rows[0]!.ok);
+      // O presente esperando a trava da conta.
+      for (let i = 0; i < 500; i++) {
+        const esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory' AND datname = current_database()`.execute(db)).rows[0]!.n;
+        if (esperando > 0) break;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await mudar();
+      await sql`COMMIT`.execute(c);
+    });
+    return dar!;
+  }
+
+  it("L3 do PR 762: a conta que pediu depois da lista e o Clube desligado no meio não recebem (a conferência é depois da trava)", async () => {
+    const [m1, m2] = await esquecidas(2);
+    // A primeira já tem um pedido (de 40 dias atrás): "pediu depois da lista" é esse pedido voltar a ser de agora.
+    const a = await pagarEConfirmar(m1!);
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE loja_pedido SET criado_em = criado_em - interval '40 days' WHERE id = ${a.id}`.execute(trx);
+    });
+    await salvarPresente(db, socio, LIGADO);
+    try {
+      expect(
+        await comMudancaNoMeio(m1!.contaId, async () => {
+          await db.transaction().execute(async (trx) => {
+            await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+            await sql`UPDATE loja_pedido SET criado_em = clock_timestamp() WHERE id = ${a.id}`.execute(trx);
+          });
+        }, true),
+      ).toBe(false);
+      expect(await sentimos(m1!.contaId)).toEqual([]);
+      try {
+        expect(await comMudancaNoMeio(m2!.contaId, async () => void (await salvarRegrasDoClube(db, socio, { ...REGRAS, ligado: false })), true)).toBe(false);
+      } finally {
+        await salvarRegrasDoClube(db, socio, REGRAS);
+      }
+      expect(await sentimos(m2!.contaId)).toEqual([]);
+    } finally {
+      await salvarPresente(db, socio, { tipo: "sentimos_falta", ...PRESENTE_DESLIGADO });
+    }
+  });
+
+  it("L4 do PR 762: o valor do presente mudado no meio é o que entra (lido depois da trava)", async () => {
+    const [m] = await esquecidas(1);
+    await salvarPresente(db, socio, LIGADO);
+    try {
+      expect(await comMudancaNoMeio(m!.contaId, async () => void (await salvarPresente(db, socio, { ...LIGADO, valor: 11 })))).toBe(true);
+      expect((await sentimos(m!.contaId)).map((x) => x[1])).toEqual([11]);
     } finally {
       await salvarPresente(db, socio, { tipo: "sentimos_falta", ...PRESENTE_DESLIGADO });
     }

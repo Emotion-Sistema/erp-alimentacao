@@ -26,3 +26,16 @@
   na busca; L6 Lançar secundário com gaveta aberta; L7 paginação; L8 botões do pagamento no rodapé; L9 comentários das chaves.
 - O teste de tela das contas cancela (com motivo) as contas em aberto de outros arquivos antes dos dados: os números do topo
   somam tudo que está em aberto.
+- CI do head 72931116, Testes de tela (4): com os testes novos, o `pendrive.spec` passou a abrir o seu pedaço da rodada, junto
+  do `site.spec`. Reproduzido rodando os dois sozinhos: o pendrive dependia de um arquivo antes deixar a loja aberta (às 7h a
+  lista "à venda agora" vinha vazia) e o produto dele com "bacon" no nome dava dois resultados na busca do site. Agora o
+  pendrive abre a loja enquanto roda (e devolve o horário) e o produto não tem mais "bacon". Os dois juntos: 38 passaram.
+
+## Segunda rodada da revisão do PR 748 (aprovado; ajustes antes de juntar, decisões do coordenador)
+- L1: o 409 traz `dados.codigo` (`ja_gravado`, `versao_mudou`); a tela decide pelo código, nunca pelo texto.
+- L2: recusa clara (4xx que não é 401, inclusive o 409 `versao_mudou`) apaga a pendência quando a chave foi enviada uma vez
+  só (a contagem do caixa, #754); "Descartar este envio", com confirmação.
+- L3: a chave já enviada vai direto ao servidor (sem "passa do que falta"). L4: a resposta atrasada da gaveta fechada só relê.
+- L5 (busca de Pagas e Canceladas no servidor) anotado na 0079 para depois.
+- Testes de tela novos: versão mudou com zero pagamentos, parcela paga por outra pessoa, boleto repetido, Descartar, reenvio
+  direto e resposta atrasada; unidade da regra das pendências; domínio dos códigos do 409.

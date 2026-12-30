@@ -8,6 +8,18 @@ import {
   sql,
 } from "./ajudas";
 import { lerDados } from "./rodar-dados";
+import { modulo10, modulo11Banco } from "../../../packages/dominio/src/boleto-comum";
+
+/** Uma linha de boleto de banco inventada (como no teste do boleto): banco, fator, valor e 25 números livres. */
+function linhaDeBanco(banco: string, fator: number, valor: number, livre: string): string {
+  const f = String(fator).padStart(4, "0");
+  const v = String(valor).padStart(10, "0");
+  const dv = modulo11Banco(`${banco}9${f}${v}${livre}`);
+  const c1 = `${banco}9${livre.slice(0, 5)}`;
+  const c2 = livre.slice(5, 15);
+  const c3 = livre.slice(15, 25);
+  return `${c1}${modulo10(c1)}${c2}${modulo10(c2)}${c3}${modulo10(c3)}${dv}${f}${v}`;
+}
 
 // Contas a pagar (E30 PR 5, decisão 0079): a agenda em visões (lista padrão com gaveta), lançar pelo formulário, aprovar
 // (só sócio e programador), registrar e estornar o pagamento, a situação de agora no reenvio, estados carregando, erro e
@@ -25,6 +37,12 @@ type Dados = {
   semana: Conta;
   paga: Conta;
   tres: Conta;
+  bancoId: number;
+  energia: number;
+  paraMudar: Conta;
+  pagaPorOutro: Conta;
+  paraDescartar: Conta;
+  direto: Conta;
 };
 let d: Dados;
 
@@ -355,6 +373,147 @@ test("mais uma parcela no dia 31: o último dia do mês seguinte (L1)", async ({
     opcoes.some((o) => /\((Receita|Sócios)\)/i.test(o)),
     opcoes.join(" | "),
   ).toBe(false);
+});
+
+/** Abre a conta e o formulário de pagamento, com a conta do banco escolhida. */
+async function abrirPagamento(page: Page, c: Conta) {
+  await page.goto("/financeiro/contas-a-pagar");
+  await linha(page, c).getByRole("button", { name: `Abrir a conta ${c.descricao}` }).click();
+  const gaveta = page.getByTestId("janela-conta-a-pagar");
+  await gaveta.getByTestId("registrar-pagamento").click();
+  const form = gaveta.getByTestId("form-pagar");
+  await form.getByTestId("campo-origem").selectOption(String(d.bancoId));
+  return { gaveta, form };
+}
+const baixasDa = (c: Conta) => consultar(`SELECT count(*) || ':' || coalesce(sum(principal_centavos), 0) FROM fin_conta_pagar_baixa WHERE conta_id = ${c.id}`);
+const hojeNaLoja = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+
+test.describe("segunda rodada da revisão do PR 748", () => {
+  test("L1: a conta mudou enquanto a pessoa olhava (zero pagamentos): manda abrir de novo, nunca diz que o envio entrou", async ({ page }) => {
+    await entrar(page, loginDoCargo("financeiro"));
+    const { gaveta, form } = await abrirPagamento(page, d.paraMudar);
+    // Outra gaveta (a mesma pessoa, pela API) muda a conta: versão 2.
+    const mudou = await page.request.post("/api/financeiro/contas-a-pagar/mudar", {
+      data: { chave: `tela-mudar-${d.sufixo}`, id: d.paraMudar.id, versao: 1, motivo: "Valor certo", categoriaId: d.energia, descricao: d.paraMudar.descricao, competencia: hojeNaLoja().slice(0, 7), parcelas: [{ vencimento: hojeNaLoja(), valorCentavos: 9_000 }] },
+    });
+    expect(mudou.ok()).toBe(true);
+    await gaveta.getByTestId("confirmar-pagamento").click();
+    await expect(form.getByText("A conta mudou enquanto você olhava", { exact: false })).toBeVisible();
+    await expect(form.getByText("Toque em Voltar: a conta já foi lida de novo.", { exact: false })).toBeVisible();
+    await expect(form.getByText("já entrou", { exact: false })).toHaveCount(0);
+    expect(baixasDa(d.paraMudar)).toBe("0:0");
+    // A recusa clara com um envio só apaga a pendência (L2): ao voltar, nada pendente.
+    await gaveta.getByRole("button", { name: "Voltar" }).click();
+    await expect(gaveta.getByTestId("aviso-pagamento-pendente")).toHaveCount(0);
+  });
+
+  test("L2: a parcela que outra pessoa pagou: a recusa apaga a pendência (um envio só)", async ({ page }) => {
+    await entrar(page, loginDoCargo("financeiro"));
+    const { gaveta, form } = await abrirPagamento(page, d.pagaPorOutro);
+    // Outra pessoa paga a parcela inteira antes.
+    const pagou = await page.request.post("/api/financeiro/contas-a-pagar/pagar", {
+      data: { chave: `tela-outro-${d.sufixo}`, id: d.pagaPorOutro.id, versao: 1, parcela: 1, contaFinanceiraId: d.bancoId, dia: hojeNaLoja(), valorCentavos: 5_000 },
+    });
+    expect(pagou.ok()).toBe(true);
+    await gaveta.getByTestId("confirmar-pagamento").click();
+    await expect(form.getByText("O pagamento passa do que falta pagar desta parcela.")).toBeVisible();
+    expect(baixasDa(d.pagaPorOutro)).toBe("1:5000");
+    await gaveta.getByRole("button", { name: "Voltar" }).click();
+    await expect(gaveta.getByTestId("aviso-pagamento-pendente")).toHaveCount(0);
+    expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("erp-contas-a-pagar:")))).toEqual([]);
+  });
+
+  test("L2: o boleto repetido: a recusa apaga a pendência do lançamento (um envio só)", async ({ page }) => {
+    // Um boleto inventado, sem valor nem vencimento (fator 0, valor 0), diferente a cada rodada.
+    const livre = `${Date.now()}`.padStart(25, "7").slice(-25);
+    const linhaDoBoleto = linhaDeBanco("341", 0, 0, livre);
+    await entrar(page, loginDoCargo("financeiro"));
+    const primeira = await page.request.post("/api/financeiro/contas-a-pagar", {
+      data: { chave: `tela-boleto-${d.sufixo}`, categoriaId: d.energia, descricao: `Boleto primeiro ${d.sufixo}`, competencia: hojeNaLoja().slice(0, 7), parcelas: [{ vencimento: hojeNaLoja(), valorCentavos: 1_000, linhaDigitavel: linhaDoBoleto }] },
+    });
+    expect(primeira.status()).toBe(201);
+    await page.goto("/financeiro/contas-a-pagar");
+    await page.getByTestId("lancar-conta").click();
+    const form = page.getByTestId("janela-lancar-conta");
+    await form.getByTestId("campo-descricao").fill(`Boleto repetido ${d.sufixo}`);
+    await form.getByTestId("campo-categoria").selectOption(String(d.energia));
+    await form.getByLabel("Linha do boleto da parcela 1").fill(linhaDoBoleto);
+    await form.getByLabel("Valor da parcela 1").fill("10,00");
+    await form.getByTestId("salvar-conta").click();
+    await expect(form.locator(".lp-gaveta-erro")).toContainText("boleto");
+    await form.getByRole("button", { name: "Cancelar" }).click();
+    await form.getByRole("button", { name: "Descartar", exact: true }).click();
+    await expect(page.getByTestId("aviso-lancamento-pendente")).toHaveCount(0);
+    expect(consultar(`SELECT count(*) FROM fin_conta_pagar_versao WHERE descricao = 'Boleto repetido ${d.sufixo}'`)).toBe("0");
+  });
+
+  test('L2: "Descartar este envio", com confirmação, tira o aviso do pagamento que pode ter entrado', async ({ page }) => {
+    await entrar(page, loginDoCargo("financeiro"));
+    const { gaveta, form } = await abrirPagamento(page, d.paraDescartar);
+    await form.getByTestId("campo-valor-pago").fill("10,00");
+    await perderAResposta(page, "/api/financeiro/contas-a-pagar/pagar");
+    await gaveta.getByTestId("confirmar-pagamento").click();
+    await expect(form.getByText("Sem conexão com o servidor.", { exact: false })).toBeVisible();
+    await page.unroute("**/api/financeiro/contas-a-pagar/pagar");
+    await gaveta.getByRole("button", { name: "Voltar" }).click();
+    const aviso = gaveta.getByTestId("aviso-pagamento-pendente");
+    await aviso.getByTestId("descartar-envio").click();
+    await expect(aviso).toBeVisible();
+    await aviso.getByTestId("confirmar-descartar-envio").click();
+    await expect(aviso).toHaveCount(0);
+    await expect(gaveta.getByTestId("registrar-pagamento")).toBeVisible();
+    // O envio tinha entrado: descartar não desfaz nada (o pagamento está lá, uma vez só).
+    expect(baixasDa(d.paraDescartar)).toBe("1:1000");
+  });
+
+  test('L3: o reenvio com a mesma chave vai direto ao servidor (sem "passa do que falta")', async ({ page }) => {
+    await entrar(page, loginDoCargo("financeiro"));
+    const { gaveta, form } = await abrirPagamento(page, d.direto);
+    // A parcela inteira; a resposta se perde e a conta é lida de novo (falta zero).
+    await form.getByTestId("campo-valor-pago").fill("80,00");
+    const chaves = await perderAResposta(page, "/api/financeiro/contas-a-pagar/pagar");
+    await gaveta.getByTestId("confirmar-pagamento").click();
+    await expect(form.getByText("Sem conexão com o servidor.", { exact: false })).toBeVisible();
+    await page.unroute("**/api/financeiro/contas-a-pagar/pagar");
+    const depois: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && new URL(r.url()).pathname === "/api/financeiro/contas-a-pagar/pagar") depois.push((r.postDataJSON() as { chave: string }).chave);
+    });
+    // Toca de novo no mesmo formulário: vai ao servidor, que devolve o que já entrou.
+    await gaveta.getByTestId("confirmar-pagamento").click();
+    await expect(form).toHaveCount(0);
+    await expect(gaveta).toContainText("Paga");
+    expect(depois).toEqual(chaves);
+    expect(baixasDa(d.direto)).toBe("1:8000");
+  });
+
+  test("L4: a resposta que chega depois de fechar a gaveta de lançar só relê a lista; não abre a gaveta da conta", async ({ page }) => {
+    const descricao = `Resposta atrasada ${d.sufixo}`;
+    await entrar(page, loginDoCargo("financeiro"));
+    await page.goto("/financeiro/contas-a-pagar");
+    await page.getByTestId("lancar-conta").click();
+    const form = page.getByTestId("janela-lancar-conta");
+    await form.getByTestId("campo-descricao").fill(descricao);
+    await form.getByTestId("campo-categoria").selectOption(String(d.energia));
+    await form.getByLabel("Valor da parcela 1").fill("12,00");
+    let soltar: () => void = () => undefined;
+    const solto = new Promise<void>((r) => (soltar = r));
+    await page.route("**/api/financeiro/contas-a-pagar", async (r) => {
+      if (r.request().method() !== "POST") return r.fallback();
+      const resposta = await r.fetch();
+      await solto;
+      await r.fulfill({ response: resposta });
+    });
+    await form.getByTestId("salvar-conta").click();
+    await form.getByRole("button", { name: "Cancelar" }).click();
+    await form.getByRole("button", { name: "Descartar", exact: true }).click();
+    await expect(form).toBeHidden();
+    soltar();
+    // A lista relê e mostra a conta; nenhuma gaveta abre sozinha.
+    await expect(page.getByText(descricao).first()).toBeVisible();
+    await expect(page.getByTestId("janela-conta-a-pagar")).toHaveCount(0);
+    await page.unroute("**/api/financeiro/contas-a-pagar");
+  });
 });
 
 test('carregando, erro com "Tentar de novo" e vazio', async ({ page }) => {

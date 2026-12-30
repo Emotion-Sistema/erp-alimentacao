@@ -1000,6 +1000,20 @@ describe("3ª revisão do PR T2a: o preço por variação, a versão com os nome
     autor = (await sql<{ id: number }>`SELECT id FROM totem_autor_tecnico()`.execute(db)).rows[0]!.id;
   });
 
+  it("o cardápio manda o preço do cartão (decisão 0080): o menor à venda, com a escolha obrigatória mais barata", async () => {
+    const itens = (await cardapioDoTotem(totemDb, totem, { pix: pixDoTotem })).itens;
+    const cartao = (id: number) => itens.find((i) => i.id === id)?.cartao;
+    // 25,00 + o Queijo (3,00), o obrigatório mais barato.
+    expect(cartao(lancheComExtra)).toEqual({ precoCentavos: 2800, aPartirDe: true });
+    // Lata ou 600 ml (+3,00): a partir da lata.
+    expect(cartao(refri.id)).toEqual({ precoCentavos: 600, aPartirDe: true });
+    // Combo na loja: o lanche e a bebida mais barata (a lata, +0); a bebida muda o preço.
+    expect(cartao(combo.id)).toEqual({ precoCentavos: 3200, aPartirDe: true });
+    expect(cartao(suco)).toEqual({ precoCentavos: 900, aPartirDe: false });
+    // O preço base continua o do cadastro (a tela do produto soma as escolhas a partir dele).
+    expect(itens.find((i) => i.id === lancheComExtra)?.precoCentavos).toBe(2500);
+  });
+
   /** A versão do preço da LOJA que o domínio grava (o cálculo de verdade). */
   const precoDe = async (produtoId: number, escolha: Record<string, unknown>) => (await calcularPrecoDoItem(db, produtoId, "loja", escolha as never)) as unknown as Record<string, unknown>;
   const comboCom = (bebida: "refri" | "suco") => ({ combo: [{ parteId: combo.lanche.parte, opcaoId: combo.lanche.opcao }, { parteId: combo.bebida.parte, opcaoId: combo.bebida[bebida] }] });

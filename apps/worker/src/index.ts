@@ -47,6 +47,7 @@ import {
   provedorCartaoPresencialDoAmbiente,
   provedorPixDoAmbiente,
   reavaliarReposicao,
+  registrarSemVenda,
   repetirEAlertar,
   revisarRetiradas,
   rodarCadaTarefa,
@@ -101,6 +102,17 @@ await agendarTarefas(boss, fuso, [
     fazer: async () => {
       const r = await subirAvisosNaoVistos(db);
       if (r.subiram > 0) log("info", "avisos urgentes subiram para o superior", r);
+    },
+  },
+  // Venda perdida (E33 PR 4, decisão 0081): de 5 em 5 minutos, o que está sem venda em cada canal (esgotado ou "acabou", no
+  // horário de venda); grava só o começo e o fim de cada período. Duas rondas juntas não abrem o mesmo período (trava da unidade).
+  {
+    fila: "paineis-sem-venda",
+    horario: "*/5 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await registrarSemVenda(db);
+      if (r.abertos + r.fechados + r.semRonda > 0) log("info", "venda perdida: produtos sem venda atualizados", r);
     },
   },
   // Tempos reais medidos (E16): de hora em hora tenta; o próprio cálculo só refaz a cada 6 horas.

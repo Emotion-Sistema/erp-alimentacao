@@ -209,6 +209,15 @@ export function vencimentoDoMesSeguinte(dia: string): string {
   return `${ano}-${String(mes).padStart(2, "0")}-${String(Math.min(d, ultimo)).padStart(2, "0")}`;
 }
 
+/**
+ * Os códigos do 409 das contas a pagar (revisão do PR 748, L1), em `dados.codigo` da resposta: a tela decide por eles, nunca
+ * pelo texto. `ja_gravado`: a chave do envio já entrou (com outros dados); `versao_mudou`: a conta mudou enquanto a pessoa
+ * olhava (nada foi gravado; abra a conta de novo). O 409 sem código ("este envio já foi usado em outra conta") não diz o que
+ * houve com a chave.
+ */
+export const CODIGO_JA_GRAVADO = "ja_gravado";
+export const CODIGO_VERSAO_MUDOU = "versao_mudou";
+
 export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<Record<SituacaoDaContaAPagar, string>> = {
   a_aprovar: "A aprovar",
   aprovada: "Aprovada",

@@ -88,6 +88,18 @@ try {
     ],
   });
   await aprovarContaAPagar(db, socio, { id: tres.id, versao: 1 });
+  // As da segunda rodada da revisão do PR 748 (L1 a L4): aprovadas, sem pagamento, daqui a 10 dias.
+  const aprovada = async (descricao: string, valorCentavos: number) => {
+    const c = await lancar(`${descricao} ${s}`, somar(hoje, 10), valorCentavos);
+    await aprovarContaAPagar(db, socio, { id: c.id, versao: 1 });
+    return { id: c.id, descricao: c.atual.descricao };
+  };
+  const revisao = {
+    paraMudar: await aprovada("Para mudar", 10_000),
+    pagaPorOutro: await aprovada("Paga por outro", 5_000),
+    paraDescartar: await aprovada("Para descartar", 3_000),
+    direto: await aprovada("Direto", 8_000),
+  };
   const atrasada = await lancar(
     `Energia atrasada ${s}`,
     somar(hoje, -1),
@@ -121,6 +133,9 @@ try {
       semana: { id: semana.id, descricao: semana.atual.descricao },
       paga: { id: paga.id, descricao: paga.atual.descricao },
       tres: { id: tres.id, descricao: tres.atual.descricao },
+      ...revisao,
+      energia,
+      bancoId,
     }),
   );
 } finally {

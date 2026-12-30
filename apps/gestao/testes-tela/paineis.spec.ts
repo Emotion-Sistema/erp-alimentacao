@@ -274,15 +274,9 @@ test("financeiro: no aplicativo Financeiro, o dinheiro sem os pedidos; o número
  */
 async function rodadasDosTemposDoTeste() {
   if (consultar(`SELECT count(*) FROM pedido WHERE nome = 'Tempos tela'`) !== "0") return;
-  // As duas rodadas começam até 50 minutos antes e ficam prontas até 15 minutos depois: precisam caber no dia de hoje da loja.
-  // Logo depois da meia-noite, o teste espera dar 20 minutos do dia.
+  // Ontem ao meio-dia da loja (L3 da 2ª revisão do PR 742): o dia fica fixo e o teste não depende da hora em que roda.
   const fuso = `(SELECT coalesce(fuso_horario, 'America/Sao_Paulo') FROM unidade ORDER BY id LIMIT 1)`;
-  const segundos = Number(consultar(`SELECT extract(epoch FROM (now() AT TIME ZONE ${fuso}) - date_trunc('day', now() AT TIME ZONE ${fuso}))::int`));
-  if (segundos < 20 * 60) {
-    test.setTimeout((20 * 60 - segundos + 300) * 1000);
-    await new Promise((ok) => setTimeout(ok, (20 * 60 - segundos + 5) * 1000));
-  }
-  const atras = Math.min(50, Math.floor(Math.max(segundos, 20 * 60) / 60) - 1);
+  const meioDiaDeOntem = (minutos: number) => `((date_trunc('day', now() AT TIME ZONE ${fuso}) - interval '1 day' + interval '12 hours' + interval '${minutos} minutes') AT TIME ZONE ${fuso})`;
   const autor = `(SELECT id FROM usuario WHERE login = 'gerente.geral')`;
   const coz = `(SELECT id FROM usuario WHERE login = 'cozinheira')`;
   const loja = `(SELECT id FROM unidade ORDER BY id LIMIT 1)`;
@@ -290,13 +284,13 @@ async function rodadasDosTemposDoTeste() {
   const tipo = `(SELECT tipo_producao_id FROM produto WHERE id = ${produto})`;
   sql(`INSERT INTO estacao (unidade_id, nome, token_hash, criada_por) SELECT ${loja}, 'Tablet tempos tela', md5(random()::text), ${autor}
        WHERE NOT EXISTS (SELECT 1 FROM estacao WHERE nome = 'Tablet tempos tela')`);
-  for (const [atrasoMin, minutosAtras] of [
-    [5, atras],
-    [-3, atras - 2],
+  for (const [atrasoMin, minutos] of [
+    [5, 0],
+    [-3, 2],
   ] as const)
     sql(`SET session_replication_role = replica;
       WITH p AS (INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por, aberto_em)
-          VALUES (${loja}, 'balcao', 'Tempos tela', 'loja', ${autor}, now() - interval '${minutosAtras} minutes') RETURNING id, aberto_em),
+          VALUES (${loja}, 'balcao', 'Tempos tela', 'loja', ${autor}, ${meioDiaDeOntem(minutos)}) RETURNING id, aberto_em),
         r AS (INSERT INTO pedido_rodada (pedido_id, numero, criada_por, criada_em, estado, enviada_por, enviada_em)
           SELECT id, 1, ${autor}, aberto_em, 'enviada', ${autor}, aberto_em FROM p RETURNING id, enviada_em),
         e AS (INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate, em)
@@ -323,6 +317,9 @@ test("aba Tempos: cozinha, entrega e preparo; o número abre a lista", async ({ 
   await expect(page.getByTestId("bloco-cozinha")).toBeVisible();
   await expect(page.getByTestId("bloco-entregas")).toBeVisible();
   await expect(page.getByTestId("bloco-preparo")).toBeVisible();
+  // As rodadas do teste são de ontem (dia fixo): o número e a gaveta, no Ontem.
+  await page.getByRole("navigation", { name: "Período", exact: true }).getByRole("link", { name: "Ontem" }).click();
+  await expect(page.getByTestId("paineis-tempos")).toHaveAttribute("data-periodo", "ontem", { timeout: 30_000 });
   const total = (await page.getByTestId("numero-cozinha-total").textContent())!.trim();
   await page.locator('[data-numero="cozinha-total"] button').click();
   const gaveta = page.getByTestId("origem");
@@ -337,6 +334,75 @@ test("aba Tempos: cozinha, entrega e preparo; o número abre a lista", async ({ 
   // De volta à aba Vendas.
   await page.getByRole("navigation", { name: "Painel" }).getByRole("link", { name: "Vendas" }).click();
   await expect(page.getByTestId("paineis")).toBeVisible({ timeout: 30_000 });
+});
+
+/**
+ * Só no teste: dois períodos sem venda de ONTEM na loja da semente (dia fixo, sem espera), gravados com rondas (como o
+ * worker): o A das 12h às 12h20, fechado, e o B desde as 23h30, ainda aberto. Uma ronda de agora mostra o worker no ar (sem
+ * ela, o B terminaria na última ronda; H26).
+ */
+async function semVendaDoTeste() {
+  if (consultar(`SELECT count(*) FROM produto_sem_venda s JOIN produto p ON p.id = s.produto_id WHERE p.nome LIKE 'Sem venda tela%'`) !== "0") return;
+  // Ontem, em horas fixas da loja: o dia não depende da hora em que o teste roda.
+  const fuso = `(SELECT coalesce(fuso_horario, 'America/Sao_Paulo') FROM unidade ORDER BY id LIMIT 1)`;
+  const deOntem = (hora: string) => `((date_trunc('day', now() AT TIME ZONE ${fuso}) - interval '1 day' + interval '${hora}') AT TIME ZONE ${fuso})`;
+  const loja = `(SELECT id FROM unidade ORDER BY id LIMIT 1)`;
+  const categoria = `(SELECT id FROM categoria ORDER BY id LIMIT 1)`;
+  sql(`INSERT INTO produto (nome, categoria_id, preco_centavos) VALUES ('Sem venda tela A', ${categoria}, 1200), ('Sem venda tela B', ${categoria}, 900)`);
+  const periodo = (produto: string, inicio: string, fim: string | null) =>
+    sql(`WITH r AS (INSERT INTO produto_sem_venda_ronda (unidade_id, em) VALUES (${loja}, ${deOntem(inicio)}) RETURNING id, em),
+        s AS (INSERT INTO produto_sem_venda (unidade_id, produto_id, canal, motivo, ronda_id, inicio)
+          SELECT ${loja}, (SELECT id FROM produto WHERE nome = '${produto}'), 'loja', 'esgotado', r.id, r.em FROM r RETURNING id)
+        ${
+          fim
+            ? `, f AS (INSERT INTO produto_sem_venda_ronda (unidade_id, em) VALUES (${loja}, ${deOntem(fim)}) RETURNING id, em)
+        INSERT INTO produto_sem_venda_fim (sem_venda_id, motivo, ronda_id, em) SELECT s.id, 'voltou', f.id, f.em FROM s, f`
+            : "SELECT 1"
+        }`);
+  periodo("Sem venda tela A", "12 hours", "12 hours 20 minutes");
+  periodo("Sem venda tela B", "23 hours 30 minutes", null);
+  sql(`INSERT INTO produto_sem_venda_ronda (unidade_id) VALUES (${loja})`);
+}
+
+test("aba Venda perdida: o tempo sem venda, a estimativa com a conta à mostra; o número abre os períodos", async ({ page }) => {
+  await semVendaDoTeste();
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  await page.getByRole("navigation", { name: "Painel" }).getByRole("link", { name: "Venda perdida" }).click();
+  await expect(page).toHaveURL(/painel=venda-perdida/, { timeout: 30_000 });
+  await expect(page.getByTestId("paineis-venda-perdida")).toBeVisible();
+  // Os períodos do teste são de ontem (dia fixo).
+  await page.getByRole("navigation", { name: "Período", exact: true }).getByRole("link", { name: "Ontem" }).click();
+  await expect(page.getByTestId("paineis-venda-perdida")).toHaveAttribute("data-periodo", "ontem", { timeout: 30_000 });
+  await expect(page.getByTestId("conta-da-estimativa")).toContainText("4 semanas anteriores");
+  await expect(page.getByTestId("numero-sem-venda-reais")).toBeVisible();
+  const tempo = (await page.getByTestId("numero-sem-venda-tempo").textContent())!.trim();
+  await page.locator('[data-numero="sem-venda-tempo"] button').click();
+  const gaveta = page.getByTestId("origem");
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(`${tempo} sem venda`);
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await expect(gaveta.getByTestId("origem-lista")).toContainText("Sem venda tela A");
+  await expect(gaveta.getByTestId("origem-lista")).toContainText("ainda sem venda");
+  await page.keyboard.press("Escape");
+  await expect(gaveta).toBeHidden();
+  // O produto abre os períodos dele.
+  await page.getByRole("list", { name: "Tempo sem venda por produto" }).locator("li", { hasText: "Sem venda tela A" }).locator("button").click();
+  await expect(gaveta.getByTestId("origem-soma")).toContainText("1 vez, 20 min sem venda");
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  // Personalizado pelo endereço: cai para 7 dias, com a pílula marcada e o aviso.
+  await page.goto(`${TELA}?painel=venda-perdida&periodo=personalizado&de=2026-12-01&ate=2026-12-02`);
+  await expect(page.getByTestId("paineis-venda-perdida")).toHaveAttribute("data-periodo", "7dias");
+  await expect(page.getByTestId("paineis-venda-perdida")).toContainText("não tem o período personalizado");
+});
+
+test("aba Venda perdida: o supervisor sem R$", async ({ page }) => {
+  await semVendaDoTeste();
+  await entrar(page, "supervisor");
+  await page.goto(`${TELA}?painel=venda-perdida&periodo=ontem`);
+  await expect(page.getByTestId("numero-sem-venda-tempo")).toBeVisible();
+  await expect(page.getByTestId("numero-sem-venda-reais")).toHaveCount(0);
+  await expect(page.getByTestId("paineis-venda-perdida")).not.toContainText("R$");
 });
 
 test("aba Tempos: o supervisor sem entregas (são do delivery)", async ({ page }) => {

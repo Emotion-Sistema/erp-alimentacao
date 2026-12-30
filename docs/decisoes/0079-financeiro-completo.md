@@ -319,6 +319,18 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   com o mesmo conteúdo e a mesma chave: tocar de novo confere sem gravar de novo. Só 2xx ou 409 apagam a pendência (um 401, um
   5xx ou a falta de resposta, não); depois de qualquer falha, a conta e a lista são lidas de novo. Limite conhecido: outra aba e
   outro aparelho não veem a pendência.
+- **Segunda rodada da revisão do PR 748 (aprovado; decisões do coordenador, padrão do caixa):**
+  - L1: o 409 traz o código em `dados.codigo` (`ja_gravado`: a chave já entrou com outros dados; `versao_mudou`: a conta mudou
+    enquanto a pessoa olhava). A tela só diz "o envio anterior já entrou" com `ja_gravado`; com `versao_mudou`, manda abrir a
+    conta de novo.
+  - L2: uma recusa clara (4xx que não é 401, inclusive o 409 `versao_mudou`) apaga a pendência quando a chave foi enviada uma
+    vez só (a contagem do caixa, #754). Não contam: o 409 sem código, o 401, o 5xx e a falta de resposta. "Descartar este
+    envio", com confirmação, tira o aviso.
+  - L3: com a chave da gaveta já enviada, o reenvio vai direto ao servidor (sem a conferência "passa do que falta").
+  - L4: a resposta que chega com a gaveta de lançar já fechada (ou o pagamento depois de Voltar) só relê a lista e a conta;
+    não abre nem troca a gaveta.
+- **Para depois (L5 da segunda rodada):** a busca de Pagas e Canceladas é feita na tela, nas 200 mais novas lidas; buscar no
+  servidor (para achar uma conta paga mais antiga) fica para um próximo PR.
 - O formulário só oferece as categorias de custo, despesa e investimento (D10; L3). A gaveta mostra o número da conta e a
   busca aceita o número (L5). Com uma gaveta aberta, "Lançar conta" vira o botão secundário (L6). Os botões do pagamento ficam
   no rodapé da gaveta (L8).

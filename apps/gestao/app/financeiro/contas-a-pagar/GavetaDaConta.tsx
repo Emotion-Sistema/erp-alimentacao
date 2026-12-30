@@ -27,6 +27,8 @@ import {
 import { Aviso, Botao, Icone } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import {
+  CODIGO_JA_GRAVADO,
+  CODIGO_VERSAO_MUDOU,
   LIMITES_DA_CONTA_A_PAGAR as L,
   type BaixaDaConta,
   type DetalheDaContaAPagar,
@@ -54,6 +56,7 @@ import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import {
   alvoDePagar,
+  codigoDaResposta,
   pendenciasDasContas,
   type Pendencia,
 } from "./pendencias-das-contas";
@@ -126,6 +129,29 @@ function EscolherArquivo({
         onInput={(e) => e.stopPropagation()}
       />
     </>
+  );
+}
+
+/**
+ * "Descartar este envio" (revisão do PR 748, L2), com confirmação: tira o aviso do envio que pode ter entrado sem perguntar
+ * ao servidor (se o envio entrou, ele já está na conta; descartar não desfaz nada).
+ */
+function DescartarEnvio({ aoDescartar }: { aoDescartar: () => void }) {
+  const [confirmando, setConfirmando] = useState(false);
+  return confirmando ? (
+    <span>
+      Descartar? Se o envio anterior entrou, ele já está em Pagamentos; descartar só tira este aviso.{" "}
+      <Botao type="button" variante="perigo" onClick={aoDescartar} data-testid="confirmar-descartar-envio">
+        Sim, descartar
+      </Botao>{" "}
+      <Botao type="button" variante="secundario" onClick={() => setConfirmando(false)}>
+        Não
+      </Botao>
+    </span>
+  ) : (
+    <Botao type="button" variante="secundario" onClick={() => setConfirmando(true)} data-testid="descartar-envio">
+      Descartar este envio
+    </Botao>
   );
 }
 
@@ -344,6 +370,8 @@ function AbaDaConta({
   falhou: () => void;
   setGravandoPagamento: (b: boolean) => void;
 }) {
+  // Só para desenhar de novo depois de "Descartar este envio".
+  const [, setDescartados] = useState(0);
   // O pagamento desta conta que pode ter entrado (B1), lido de novo a cada desenho (some quando o servidor responde).
   const pendente =
     acao === null
@@ -444,7 +472,13 @@ function AbaDaConta({
             data-testid="conferir-pagamento"
           >
             Conferir o envio
-          </Botao>
+          </Botao>{" "}
+          <DescartarEnvio
+            aoDescartar={() => {
+              pendenciasDasContas.descartar(usuarioId, pendente.alvo);
+              setDescartados((n) => n + 1);
+            }}
+          />
         </Aviso>
       )}
       {acao === null && (
@@ -574,6 +608,14 @@ function Pagar({
     );
   }, []);
   useEffect(() => () => avisarGravando(false), [avisarGravando]);
+  /** O formulário ainda está na tela (L4). */
+  const montado = useRef(true);
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+    };
+  }, []);
   const origens = (contas?.contas ?? []).filter(
     (c) => (c.ativa && PODE_SAIR_DE.has(c.tipo)) || String(c.id) === origem,
   );
@@ -586,8 +628,10 @@ function Pagar({
     if (!parcela) return setErro("Escolha a parcela.");
     if (v === null || v < 1)
       return setErro("Valor pago da parcela inválido. Use o formato 1.250,90.");
-    // Conferindo o envio anterior, o servidor decide (ele devolve o que já entrou): "passa do que falta" seria o próprio envio.
-    if (!pendente && v > falta)
+    // A chave desta gaveta já foi enviada (L3): o reenvio vai direto ao servidor, que devolve o que já entrou; "passa do que
+    // falta" seria o próprio envio anterior.
+    const chaveJaEnviada = pendenciasDasContas.doPagamento(usuarioId, conta.id)?.pendencia.chave === chave;
+    if (!chaveJaEnviada && v > falta)
       return setErro(
         `O valor passa do que falta na parcela (${reais(falta)}).`,
       );
@@ -617,8 +661,8 @@ function Pagar({
     const versao = g?.versao ?? conta.atual.versao;
     const alvo = alvoDePagar(conta.id, Number(parcela));
     // Uma pendência por conta e parcela: trocar de parcela num reenvio troca o alvo (a anterior sai com a resposta da chave).
-    if (pendente && pendente.alvo !== alvo)
-      pendenciasDasContas.responder(usuarioId, pendente.alvo, chaveUsada, 200);
+    const anterior = pendenciasDasContas.doPagamento(usuarioId, conta.id);
+    if (anterior && anterior.alvo !== alvo && anterior.pendencia.chave === chaveUsada) pendenciasDasContas.descartar(usuarioId, anterior.alvo);
     // Guardado ANTES de enviar (B1).
     pendenciasDasContas.guardar<PagamentoGuardado>(
       usuarioId,
@@ -653,18 +697,24 @@ function Pagar({
         comprovante,
       },
     );
+    const codigo = codigoDaResposta(r);
+    pendenciasDasContas.responder(usuarioId, alvo, chaveUsada, r.status, codigo);
+    // A pessoa tocou em Voltar durante o envio (L4): a resposta atrasada só relê a conta e a lista.
+    if (!montado.current) return falhou();
     setGravando(false);
-    pendenciasDasContas.responder(usuarioId, alvo, chaveUsada, r.status);
     if (r.ok && r.dados) {
       setChave(novaChave());
       return gravou(r.dados);
     }
-    if (r.status === 409) {
+    // O 409 decide pelo código, nunca pelo texto (L1).
+    if (r.status === 409 && codigo === CODIGO_JA_GRAVADO) {
       setJaEntrou(true);
       avisarGravando(true);
-      setErro(
-        `${r.mensagem} O envio anterior já entrou: toque em Voltar e confira em Pagamentos.`,
-      );
+      setErro(`${r.mensagem} O envio anterior já entrou: toque em Voltar e confira em Pagamentos.`);
+    } else if (r.status === 409 && codigo === CODIGO_VERSAO_MUDOU) {
+      setJaEntrou(true);
+      avisarGravando(true);
+      setErro(`${r.mensagem} Toque em Voltar: a conta já foi lida de novo.`);
     } else setErro(r.mensagem);
     falhou();
   }
