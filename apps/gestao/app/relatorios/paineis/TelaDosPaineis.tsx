@@ -25,6 +25,7 @@ import { JanelaModal } from "../../pecas/JanelaModal";
 import { BarrasDoPainel, BlocoDoPainel, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../../painel/Painel";
 import { GavetaDaOrigem, type NumeroAberto, type NumeroEsperado } from "./GavetaDaOrigem";
 import { BlocosDaEquipe } from "./BlocosDaEquipe";
+import { AbasDosPaineis } from "./TelaDosTempos";
 
 type Metrica = "vendas" | "pedidos" | "ticket";
 const NOME_DA_METRICA: Record<Metrica, string> = { vendas: "Vendas", pedidos: "Pedidos", ticket: "Tíquete médio" };
@@ -122,6 +123,7 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
         </div>
       </div>
 
+      <AbasDosPaineis atual="vendas" filtro={f} />
       <div className="pn__filtros">
         <PeriodosDoPainel
           atual={f.periodo}

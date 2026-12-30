@@ -185,9 +185,9 @@ describe("sangria e suprimento", () => {
     const s = await situacaoDoCaixa(db, caixa);
     expect(s.sessao!.movimentos).toHaveLength(3);
     // A mesma chave com outro valor não diz "lançado" para o que não entrou (a resposta se perdeu e a pessoa mudou o valor).
-    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { ...d, valorCentavos: 3001 }))).message).toMatch(/já tinha entrado, com outro valor ou motivo/);
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { ...d, valorCentavos: 3001 }))).message).toMatch(/já tinha entrado, com outro valor, motivo ou envelope/);
     // Nem com outro motivo.
-    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { ...d, motivo: "Outro motivo" }))).message).toMatch(/já tinha entrado, com outro valor ou motivo/);
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { ...d, motivo: "Outro motivo" }))).message).toMatch(/já tinha entrado, com outro valor, motivo ou envelope/);
     // Nem com outro tipo.
     expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, chave: d.chave }))).message).toMatch(/Chave já usada/);
     expect((await situacaoDoCaixa(db, caixa)).sessao!.movimentos).toHaveLength(3);

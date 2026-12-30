@@ -16,6 +16,7 @@ import {
   vencerResumosDoTelefone,
   atualizarVitrine,
   avisarChamadosCalados,
+  reforcarChamados,
   avisarContasDosFuncionarios,
   avisarParados,
   avisarPotes,
@@ -314,7 +315,7 @@ repetir({
   aoFalhar: "falha no aviso do Pix do totem pago sem confirmação",
   fazer: async () => {
     const p = await avisarPagoSemConfirmacaoNoTotem(db);
-    if (p.avisos + p.falhas > 0) log(p.falhas > 0 ? "erro" : "aviso", "Pix do totem pago e sem confirmação: equipe avisada", p);
+    if (p.avisos + p.falhas + p.gerencia > 0) log(p.falhas > 0 ? "erro" : "aviso", "Pix do totem pago e sem confirmação: equipe avisada", p);
   },
 });
 
@@ -472,9 +473,20 @@ repetir({
   aCadaMs: 30_000,
   aoSubir: true,
   aoFalhar: "falha ao avisar os chamados da mesa sem aviso",
+  // Na mesma volta, o escalonamento (regras 4 e 5 do responsável; migração 0199): o chamado sem resposta em 3 min ganha o
+  // reforço (com o supervisor e o gerente), em 6 min o urgente. Um passo não segura o outro: o erro do primeiro só sobe depois
+  // de o segundo rodar.
   fazer: async () => {
-    const r = await avisarChamadosCalados(db);
-    if (r.avisados > 0) log("info", "chamados da mesa avisados depois", r);
+    let erro: unknown = null;
+    try {
+      const r = await avisarChamadosCalados(db);
+      if (r.avisados > 0) log("info", "chamados da mesa avisados depois", r);
+    } catch (e) {
+      erro = e;
+    }
+    const f = await reforcarChamados(db);
+    if (f.reforcados > 0) log("info", "chamados da mesa reforçados", f);
+    if (erro) throw erro;
   },
 });
 

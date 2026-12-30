@@ -97,7 +97,13 @@ export type FiltroDosPaineis = { periodo: PeriodoDoRelatorio; de?: string; ate?:
  * - `descontos`: os descontos lançados no período, com `motivo` (o tipo do desconto) e `pessoaId` (quem autorizou) opcionais.
  * O atendente e o canal de uma linha das tabelas vão como filtro (`atendenteId`, `canal`), com o mesmo alvo do número.
  */
-export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos"] as const;
+export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos", "rodadas", "entregas", "preparos"] as const;
+/** Os alvos do painel de Tempos (PR 3): só com o filtro de período e de canal. */
+export const ALVOS_DOS_TEMPOS = ["rodadas", "entregas", "preparos"] as const;
+export const ehAlvoDosTempos = (a: AlvoDaOrigem) => (ALVOS_DOS_TEMPOS as readonly string[]).includes(a);
+/** As rodadas ou entregas de um número de Tempos: todas, as no prazo, as atrasadas ou (rodadas) as que ainda não ficaram prontas. */
+export const SITUACOES_DO_PRAZO = ["todas", "no_prazo", "atrasadas", "pendentes"] as const;
+export type SituacaoDoPrazo = (typeof SITUACOES_DO_PRAZO)[number];
 export type AlvoDaOrigem = (typeof ALVOS_DA_ORIGEM)[number];
 export type SerieDaOrigem = "atual" | "anterior";
 
@@ -110,6 +116,10 @@ export type PedidoDaOrigem = FiltroDosPaineis & {
   diaDaSemana?: number;
   motivo?: string;
   pessoaId?: number;
+  /** Tempos: a situação no prazo (rodadas e entregas) e o recorte do preparo (produto, estação, turno). */
+  situacao?: SituacaoDoPrazo;
+  estacaoId?: number;
+  turnoId?: number;
   pagina?: number;
   instante?: string;
 };
@@ -153,8 +163,12 @@ export function acoesDoAlvo(alvo: AlvoDaOrigem): { todas: readonly Acao[]; umaDe
     case "diaDaSemana":
       return { todas: [], umaDelas: [ACAO_DO_DINHEIRO_DOS_PAINEIS, ACAO_DOS_PEDIDOS_DOS_PAINEIS] };
     // Cancelamentos e descontos: listas de pedidos (o R$ só com o dinheiro; a pessoa só com a equipe, conferida à parte).
+    // Tempos (H19): listas de rodadas, entregas e itens de pedidos, sem R$.
     case "cancelamentos":
     case "descontos":
+    case "rodadas":
+    case "entregas":
+    case "preparos":
       return { todas: [ACAO_DOS_PEDIDOS_DOS_PAINEIS] };
   }
 }
@@ -251,6 +265,31 @@ export type PaineisDeVendas = {
 
 /** Uma linha da origem: um pedido (quem vê os pedidos) ou um dia (quem vê só o dinheiro, o financeiro). */
 export type LinhaDaListaDeOrigem =
+  | {
+      tipo: "rodada";
+      pedidoId: number;
+      canal: CanalDoRelatorio;
+      nomeDoCanal: string;
+      enviadaEm: string;
+      prometidoPara: string;
+      /** Nulo: ainda na produção no instante do painel. */
+      prontaEm: string | null;
+      /** Quanto passou do prometido (0 no prazo; nulo se ainda não ficou pronta). */
+      atrasoS: number | null;
+    }
+  | {
+      tipo: "entrega";
+      pedidoId: number;
+      prometidoPara: string;
+      prontoEm: string | null;
+      saiuEm: string | null;
+      entregueEm: string;
+      atrasoS: number;
+      /** A parte da cozinha (pronto depois do prometido dela) e a da rua (viagem maior que o tempo do bairro). */
+      cozinhaS: number;
+      ruaS: number;
+    }
+  | { tipo: "preparo"; pedidoId: number; produto: string; estacao: string; inicioEm: string; prontoEm: string; segundos: number }
   | { tipo: "pedido"; pedidoId: number; quando: string; canal: CanalDoRelatorio; nomeDoCanal: string; quantidade: number; valorCentavos: number | null }
   | { tipo: "dia"; dia: string; valorCentavos: number }
   | {
@@ -290,12 +329,16 @@ export type ListaDeOrigem = {
   ateAs: string | null;
   de: string;
   ate: string;
-  forma: "pedidos" | "dias" | "cancelamentos" | "descontos";
+  forma: "pedidos" | "dias" | "cancelamentos" | "descontos" | "rodadas" | "entregas" | "preparos";
   /**
    * A soma da lista inteira (todas as páginas): é o número do painel. Nulos quando o cargo não vê. `eventos`: quantos
    * cancelamentos ou descontos (nulo nas vendas).
    */
-  soma: { centavos: number | null; pedidos: number | null; quantidade: number | null; eventos: number | null };
+  /**
+   * Tempos: `segundos` é a soma dos atrasos (rodadas, entregas) ou dos preparos; `atrasadas`, quantas da lista atrasaram (o
+   * atraso médio é sempre só delas: B1 da revisão do PR 742).
+   */
+  soma: { centavos: number | null; pedidos: number | null; quantidade: number | null; eventos: number | null; segundos?: number | null; atrasadas?: number | null };
   pagina: number;
   paginas: number;
   linhas: LinhaDaListaDeOrigem[];
@@ -337,6 +380,9 @@ export function enderecoDaOrigem(f: FiltroDosPaineis, alvo: Omit<PedidoDaOrigem,
   if (alvo.diaDaSemana !== undefined) p.set("dia", String(alvo.diaDaSemana));
   if (alvo.motivo !== undefined) p.set("motivo", alvo.motivo);
   if (alvo.pessoaId !== undefined) p.set("pessoa", String(alvo.pessoaId));
+  if (alvo.situacao !== undefined) p.set("situacao", alvo.situacao);
+  if (alvo.estacaoId !== undefined) p.set("estacao", String(alvo.estacaoId));
+  if (alvo.turnoId !== undefined) p.set("turno", String(alvo.turnoId));
   if (alvo.pagina && alvo.pagina > 1) p.set("pagina", String(alvo.pagina));
   if (alvo.instante) p.set("instante", alvo.instante);
   return `/api/paineis/origem?${p.toString()}`;
@@ -345,7 +391,7 @@ export function enderecoDaOrigem(f: FiltroDosPaineis, alvo: Omit<PedidoDaOrigem,
 /** Lê os parâmetros do endereço (tela e rota) para o pedido ao domínio, sem validar (o domínio valida). */
 export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
   const o: Record<string, unknown> = {};
-  for (const k of ["periodo", "de", "ate", "canal", "alvo", "serie", "instante", "motivo"]) {
+  for (const k of ["periodo", "de", "ate", "canal", "alvo", "serie", "instante", "motivo", "situacao"]) {
     const v = sp.get(k);
     if (v !== null) o[k] = v;
   }
@@ -357,6 +403,8 @@ export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
     ["categoria", "categoriaId"],
     ["dia", "diaDaSemana"],
     ["pessoa", "pessoaId"],
+    ["estacao", "estacaoId"],
+    ["turno", "turnoId"],
   ] as const) {
     const v = sp.get(k);
     if (v !== null) o[campo] = /^[0-9]{1,10}$/.test(v) ? Number(v) : v;
@@ -366,3 +414,65 @@ export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
 
 /** "11h" a partir de 11. */
 export const textoDaHora = (h: number) => `${h}h`;
+
+// ---------------------------------------------------------------- Tempos (PR 3 da E33)
+
+/** Um número de tempo com a comparação: quantos e, deles, quantos no prazo e atrasados; o atraso médio (só das atrasadas). */
+export type PrazoDoPainel = {
+  total: NumeroComparado;
+  noPrazo: NumeroComparado;
+  atrasadas: NumeroComparado;
+  /** Segundos, arredondados: soma dos atrasos ÷ atrasadas (zero sem atrasada). */
+  atrasoMedioS: NumeroComparado;
+};
+/** O tempo médio de preparo de um grupo (produto, estação ou turno): soma ÷ amostras, em segundos. */
+export type PreparoDoPainel = { chave: number | null; nome: string; amostras: number; mediaS: number; cadastroS?: number | null };
+
+export type PaineisDeTempos = {
+  filtro: FiltroDosPaineis;
+  vista: VistaDosPaineis;
+  de: string;
+  ate: string;
+  anteriorDe: string;
+  anteriorAte: string;
+  comparacao: string;
+  agora: string;
+  fuso: string;
+  hoje: string;
+  /** Prometido x realizado da cozinha, por rodada enviada no período (nulo sem os pedidos). */
+  cozinha: (PrazoDoPainel & { pendentes: number }) | null;
+  /**
+   * Prometido x realizado da entrega (loja online), por pedido entregue no período; o atraso médio da cozinha e da rua.
+   * Nulo sem os pedidos, para quem só vê o salão, ou com um canal que não é o delivery.
+   */
+  entregas: (PrazoDoPainel & { cozinhaMedioS: number; ruaMedioS: number }) | null;
+  /** O tempo real de preparo (do "Em preparo" ao "Pronto"), por produto, estação e turno (nulo sem os pedidos). */
+  preparo: { amostras: number; mediaS: number; porProduto: PreparoDoPainel[]; porEstacao: PreparoDoPainel[]; porTurno: PreparoDoPainel[] } | null;
+};
+
+/** "12 min 30 s", "45 s", "1 h 05 min". */
+export function textoDeSegundos(s: number): string {
+  const t = Math.max(0, Math.round(s));
+  if (t < 60) return `${t} s`;
+  if (t < 3600) {
+    const m = Math.floor(t / 60);
+    const r = t % 60;
+    return r ? `${m} min ${String(r).padStart(2, "0")} s` : `${m} min`;
+  }
+  const h = Math.floor(t / 3600);
+  const m = Math.round((t % 3600) / 60);
+  return `${h} h ${String(m).padStart(2, "0")} min`;
+}
+
+/** O endereço do painel de Tempos (só período e canal). */
+export function enderecoDosTempos(f: FiltroDosPaineis): string {
+  const p = new URLSearchParams();
+  p.set("painel", "tempos");
+  if (f.periodo !== "hoje") p.set("periodo", f.periodo);
+  if (f.periodo === "personalizado" && f.de && f.ate) {
+    p.set("de", f.de);
+    p.set("ate", f.ate);
+  }
+  if (f.canal) p.set("canal", f.canal);
+  return `/relatorios/paineis?${p.toString()}`;
+}

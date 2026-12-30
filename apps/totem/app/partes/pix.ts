@@ -119,7 +119,7 @@ export function useFimDaCobranca({
         if (s.estado === "sem_confirmacao") sincronizarSemConfirmacao();
         setJanela(null);
         setFolha(null);
-        setFimDoCartao(s.estado);
+        setFimDoCartao(s.estado === "sem_confirmacao" && s.forma === "pix" ? "pix_sem_confirmacao" : s.estado);
         return setTela("cartaoFim");
       }
       // O servidor ficou muito tempo fora com o Pix aberto: quem está aqui pode ser outro. Só o aviso, sem a senha.

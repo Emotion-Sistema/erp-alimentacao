@@ -131,6 +131,8 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "loja_online.pagamento_sem_conferir": { icone: "dinheiro", titulo: "Pagamento online não conferido", comoSai: "mao", destinos: [] },
   // O Pix integrado desligado no worker com Pix online antigos sem conferência (revisão do PR 719, N2): um por episódio.
   "loja_online.pix_desligado": { icone: "dinheiro", titulo: "Pix online sem conferência", comoSai: "mao", destinos: [] },
+  // O Pix do totem que o banco disse pago e que continua sem confirmar 30 minutos depois (revisão do PR 719, N3): a gerência confere.
+  "totem.pago_sem_confirmacao_gerencia": { icone: "dinheiro", titulo: "Pix do totem sem confirmação há 30 minutos", comoSai: "mao", destinos: [] },
   // Muitos códigos de funcionário errados na loja online (decisão 0061, revisão): o limite total foi atingido e ninguém
   // liga o desconto por até 15 minutos. Só avisa (pode ser um ataque à loja).
   "loja_online.codigo_limite_total": { icone: "escudo", titulo: "Muitos códigos errados na loja online", comoSai: "mao", destinos: [] },
@@ -165,6 +167,8 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "sorvete.vencimento": { icone: "relogio", titulo: "Pote perto do vencimento", comoSai: "mao", destinos: [POTES] },
   // Salão, cozinha e pedidos.
   "mesa.chamado": { icone: "mesa", titulo: "Mesa chamou", comoSai: "mao", destinos: [MESAS] },
+  // O reforço do chamado sem resposta (regras 4 e 5 do responsável; migração 0199): também ao gerente da loja.
+  "mesa.chamado_reforco": { icone: "mesa", titulo: "Mesa espera resposta", comoSai: "mao", destinos: [MESAS] },
   "mesa.cliente_encerrou": { icone: "mesa", titulo: "Cliente encerrou na mesa", comoSai: "mao", destinos: [MESAS] },
   "estimativa.piorou": { icone: "relogio", titulo: "Pedido vai atrasar", comoSai: "mao", destinos: [MEUS_PEDIDOS] },
   "estimativa.parte_esperando": { icone: "relogio", titulo: "Parte do pedido esperando", comoSai: "mao", destinos: [MEUS_PEDIDOS] },
