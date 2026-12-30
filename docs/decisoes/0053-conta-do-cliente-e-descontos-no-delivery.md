@@ -728,3 +728,24 @@ pedido e a do pedido online.
   começo (`Pão · Obs.: vegano (G) · + Bacon · Obs.: sem s` com a observação "sem sal" fica `Pão · Obs.: vegano (G) · + Bacon`;
   L2);
 - a migração: ida, volta (as funções da 0137 e as do item letra por letra) e ida.
+
+## Atualização de 29/12/2026 (pendência B4 da revisão do PR 493, só o `ip_resumo`)
+- `loja_pedido.ip_resumo` passa a ser um **HMAC-SHA256 com uma chave própria da loja**, fora do banco (`ERP_CHAVE_IP_LOJA`:
+  32 bytes em base64, no cofre, só no serviço da loja; `packages/dominio/src/loja-ip-resumo.ts`). Antes era um SHA-256 do IP
+  sem sal: com uma cópia do banco, quem conhece um IP conferia se ele fez pedidos. O formato no banco não muda (32 letras
+  hexadecimais); serve só para o teto de pedidos esperando o pagamento por IP (decisão 0057).
+- Os resumos antigos ficam como estão (não se recalcula dado gravado). Efeito da troca: por alguns minutos, um pedido de antes
+  ainda esperando o pagamento não conta no teto por IP do mesmo cliente (o de telefone e o de conta continuam).
+- Sem a chave: nos testes e no desenvolvimento, uma chave de mentira; na **produção** (`ERP_AMBIENTE=producao`) a loja **não
+  sobe** (mensagem clara na partida); nos outros ambientes (homologação sem a chave, treino, testes de tela) o "Pagar" funciona
+  e não grava resumo nenhum (nunca o sem sal), e o registro avisa que o teto por IP está desligado. Chave torta: a loja não sobe.
+- Na homologação, o `atualizar.sh` e o `preparar-servidor.sh` criam a chave em `segredos/erp.env` e o compose a passa só à loja.
+  Fica fora do kit de recuperação (`infra/backup/kit.sh`): trocar a chave só tem o efeito descrito acima.
+- **Pendência para a implantação da produção (E23):** a pasta `infra/producao/` precisa passar `ERP_CHAVE_IP_LOJA` à loja (sem
+  ela, a loja de produção não sobe).
+- A outra parte da B4 (`pedido_item.observacao`) é do PR 694 (migração 0177).
+- **Na anonimização (0177), mudança da 0195 (revisão do PR 719, L5):** o pedido cujo Pix online a conferência do worker
+  desistiu de conferir (decisão 0057, atualização de 29/12: "falhou" sem confirmação e o alerta "Pagamento online não conferido")
+  segura o contato por **30 dias depois do alerta**, como o cartão sem confirmação: a gerência pode precisar achar o cliente para
+  devolver. A volta da 0195 devolve a função da 0177 letra por letra.
+- O ensaio da homologação confere que só a loja recebe `ERP_CHAVE_IP_LOJA` (a gestão, o worker e o totem não).
