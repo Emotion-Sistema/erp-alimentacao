@@ -6,6 +6,9 @@ export default defineConfig({
   test: {
     include: ["{apps,packages}/*/testes/**/*.teste.ts"],
     globalSetup: ["./scripts/testes-preparar.ts"],
+    // Depois de cada arquivo: a senha do dia do banco de teste continua sem buraco; cai o arquivo que a quebrou, não os
+    // outros em cascata (falha solta de 29/12/2026).
+    setupFiles: ["./scripts/testes-senha-sem-buraco.ts"],
     // Testes de integração usam o mesmo banco de teste: um arquivo por vez.
     fileParallelism: false,
     // Ordem dos arquivos embaralhada a cada execução: teste que depende de outro rodar antes

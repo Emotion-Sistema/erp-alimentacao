@@ -740,3 +740,93 @@ describe("o caminho inteiro, perto da meia-noite e no teto", () => {
     expect(await situacaoNoTotem(totemDb, totem, x.cobrancaId)).toMatchObject({ estado: "pago", pedidoId: x.pedidoId, senha: String(x.pedidoId) });
   });
 });
+
+// ---------------------------------------------------------------- o dia da senha é contado uma vez só
+
+/**
+ * Só no teste: um pedido do balcão de uma unidade só deste teste, enviado à cozinha AGORA (o relógio do banco, como o envio de
+ * verdade, pedidos.ts) dentro de `trx`, sem chamar o miolo: quem dá a senha é o gatilho adiado do balcão (0155), no COMMIT.
+ * Devolve o pedido e o dia e a hora do envio no fuso `fuso`.
+ */
+async function enviadoAgora(trx: Banco, u: number, fuso: string): Promise<{ pedidoId: number; dia: string; hora: string }> {
+  const autor = gerente.usuarioId;
+  const pedidoId = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por) VALUES (${u}, 'balcao', 'Cliente Teste', 'loja', ${autor}) RETURNING id`.execute(trx))
+    .rows[0]!.id;
+  const r = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pedidoId}, 1, ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+  const e = (
+    await sql<{ dia: string; hora: string }>`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = ${autor}, enviada_em = clock_timestamp() WHERE id = ${r}
+      RETURNING to_char(enviada_em AT TIME ZONE ${fuso}, 'YYYY-MM-DD') AS dia, to_char(enviada_em AT TIME ZONE ${fuso}, 'HH24:MI') AS hora`.execute(trx)
+  ).rows[0]!;
+  // O gatilho é adiado: dentro da transação, ainda sem senha e sem contador andando.
+  expect((await sql`SELECT 1 FROM pedido_senha WHERE pedido_id = ${pedidoId}`.execute(trx)).rows).toEqual([]);
+  return { pedidoId, ...e };
+}
+const diaDaSenha = async (pedidoId: number, fuso: string) =>
+  (
+    await sql<{ dia: string; numero: number; dada: string }>`SELECT to_char(dia, 'YYYY-MM-DD') AS dia, numero, to_char(em AT TIME ZONE ${fuso}, 'YYYY-MM-DD') AS dada
+      FROM pedido_senha WHERE pedido_id = ${pedidoId}`.execute(db)
+  ).rows;
+
+describe("o dia da senha é contado uma vez só (a falha solta do 'sem buraco', 29/12/2026)", () => {
+  // O miolo (pedido_senha_dar) lê o fuso da unidade UMA vez e conta o dia UMA vez, do instante do envio (enviada_em, gravado
+  // pelo relógio do banco); o contador e a linha da senha usam esse mesmo dia, e a chave estrangeira (unidade, dia) da linha
+  // para o contador recusa os dois em dias diferentes. Estes casos mexem só em unidades criadas aqui.
+  it("envio às 23h59 e COMMIT depois da meia-noite da loja: a senha fica no dia do envio, o contador e a linha no mesmo dia", async () => {
+    const u = await loja();
+    // A loja marca 23h59min50s agora (a oeste); a transação do envio fica aberta até passar da meia-noite dela.
+    const fuso = await fusoParaMarcar(86390, "oeste");
+    await sql`UPDATE unidade SET fuso_horario = ${fuso} WHERE id = ${u}`.execute(db);
+    const r = await db.transaction().execute(async (trx) => {
+      const x = await enviadoAgora(trx, u, fuso);
+      const falta = Number(
+        (
+          await sql<{ s: number }>`SELECT extract(epoch FROM date_trunc('day', clock_timestamp() AT TIME ZONE ${fuso}) + interval '1 day' - clock_timestamp() AT TIME ZONE ${fuso})::float8 AS s`.execute(
+            trx,
+          )
+        ).rows[0]!.s,
+      );
+      await esperar(falta * 1000 + 1500);
+      return x;
+    });
+    const seguinte = (await sql<{ d: string }>`SELECT to_char(${r.dia}::date + 1, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+    expect(r.hora).toBe("23:59");
+    // A senha foi dada no COMMIT, já no dia seguinte da loja (em), mas o dia dela é o do envio, e o número é o 1º desse dia.
+    expect(await diaDaSenha(r.pedidoId, fuso)).toEqual([{ dia: r.dia, numero: 1, dada: seguinte }]);
+    expect(await contador(u, r.dia)).toBe(1);
+    expect(await contador(u, seguinte)).toBe(0);
+    await semBuraco(u, r.dia);
+  }, 60_000);
+
+  it("o fuso da unidade trocado por outra conexão entre o envio e o COMMIT: lido uma vez, o contador e a linha no mesmo dia", async () => {
+    const u = await loja();
+    const r = await db.transaction().execute(async (trx) => {
+      const x = await enviadoAgora(trx, u, "America/Sao_Paulo");
+      // Um fuso em que o instante do envio cai ao meio-dia do dia ANTERIOR ao de São Paulo (a oeste; acima de 24 h, que o
+      // PostgreSQL aceita no fuso POSIX).
+      const k = Math.round(
+        Number(
+          (
+            await sql<{ s: number }>`SELECT extract(epoch FROM r.enviada_em - (((${x.dia}::date - 1) + time '12:00') AT TIME ZONE 'UTC'))::float8 AS s
+              FROM pedido_rodada r WHERE r.pedido_id = ${x.pedidoId}`.execute(trx)
+          ).rows[0]!.s,
+        ),
+      );
+      expect(k).toBeGreaterThan(0);
+      const dois = (n: number) => String(n).padStart(2, "0");
+      const fuso = `TBB+${dois(Math.floor(k / 3600))}:${dois(Math.floor((k % 3600) / 60))}:${dois(k % 60)}`;
+      // A troca vem de outra conexão e é confirmada antes do COMMIT do envio (não espera por ele: o envio só trava o pedido).
+      await bancos[0]!.transaction().execute(async (outra) => {
+        await sql`SET LOCAL lock_timeout = '5s'`.execute(outra);
+        await sql`UPDATE unidade SET fuso_horario = ${fuso} WHERE id = ${u}`.execute(outra);
+      });
+      return { ...x, fuso };
+    });
+    const anterior = (await sql<{ d: string }>`SELECT to_char(${r.dia}::date - 1, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+    // O fuso é lido quando a senha é dada (no COMMIT): o dia do envio no fuso novo, o mesmo no contador e na linha.
+    const s = await diaDaSenha(r.pedidoId, r.fuso);
+    expect(s.map(({ dia, numero }) => ({ dia, numero }))).toEqual([{ dia: anterior, numero: 1 }]);
+    expect(await contador(u, anterior)).toBe(1);
+    expect(await contador(u, r.dia)).toBe(0);
+    await semBuraco(u, anterior);
+  });
+});
