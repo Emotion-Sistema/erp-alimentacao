@@ -25,5 +25,9 @@ no teste), o worker cria a devolução, então o dinheiro volta; só o pedido se
   `loja-estoque-so-da-propria-baixa` e no `loja-convenio` passam o link.
 - 9 sabotagens, todas vermelhas. Ajustados também: `loja-pago-so-provedor` e `loja-preco-revisao`.
 
+- O CI do head 8cea4bd3 caiu em `sangria-cega` (não é da S7a): o teste procurava "de R$ 30,00" no painel do gerente e achava os
+  alertas de Pix de R$ 30,00 de outros arquivos, conforme a ordem sorteada. Agora procura a frase da diferença ("falta/sobra de
+  R$ 30,00", como o caixa escreve).
+
 ## Pendências
 - S7b (reposição), S7c (UPDATE por coluna) e S7d (alarme de sequência), um PR por vez.

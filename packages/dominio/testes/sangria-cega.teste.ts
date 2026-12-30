@@ -528,7 +528,9 @@ describe("sangria cega até a recontagem (decisão 0069)", () => {
     // O "Precisa de você" do gerente não mostra a diferença (a linha dos envelopes pede a recontagem). O do sócio também não
     // mostra "Conferir" enquanto ele não pode conferir (envelope do próprio caixa no cofre; rodada 5, item 5); o caso em que
     // ele pode (só o seguinte segura) está em "rodada 5".
-    expect(vazou("hoje", await painelDeHoje(db, gerente2, {}), [], ["de R$ 30,00"])).toEqual([]);
+    // Pela frase da diferença (falta, sobra ou diferença de R$ 30,00): "de R$ 30,00" sozinho achava os alertas de outros arquivos
+    // ("Pix de R$ 30,00 recebido no pedido online ... depois que a cobrança venceu"), conforme a ordem sorteada (CI do PR 773).
+    expect(vazou("hoje", await painelDeHoje(db, gerente2, {}), [], ["falta de R$ 30,00", "sobra de R$ 30,00", "diferença de R$ 30,00"])).toEqual([]);
     expect((await painelDeHoje(db, socioGerente, {})).precisa.filter((p) => p.chave === `fechamento-${sessaoId}`)).toEqual([]);
     await recontarEnvelope(db, gerente2, { envelopeId: await idDoEnvelope(s1), encontrado: true, contado: { "2000": 1 } });
     expect(await alertas()).toEqual([doSocio]);
