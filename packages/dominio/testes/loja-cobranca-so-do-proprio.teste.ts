@@ -19,6 +19,7 @@ import {
   pagarPedidoOnline,
   PIX_NAO_GERADO,
   pedirConferencia,
+  ProvedorCartaoSimulado,
   ProvedorPixSimulado,
   registrarEntrada,
   salvarCategoria,
@@ -42,6 +43,7 @@ let pix: ProvedorPixSimulado;
 const s = randomUUID().slice(0, 6);
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const SO_DO_PROPRIO = /só muda a cobrança do próprio cliente \(com o link do pedido dele, nesta transação\)/;
+const FIM_SO_SEM_COBRANCA = /só encerra o pedido depois de encerrar a cobrança dele \(com o link do cliente\)/;
 const LINK_SO_DO_PROPRIO = /só cria o link do próprio pedido \(o que ela grava agora, o da chave do carrinho ou o da conta logada\)/;
 
 async function recusado(p: Promise<unknown>, motivo: RegExp) {
@@ -66,6 +68,26 @@ async function pixPelaLoja(provedor: ProvedorPix = pix): Promise<Pix> {
   ).rows[0]!;
   return { ...x, link: acompanhar, chave };
 }
+/** O cartão esperando a operadora: um provedor de simulação com o nome só deste arquivo (o worker dos outros não confere). */
+const cartaoDeste = () => Object.assign(Object.create(ProvedorCartaoSimulado.prototype) as ProvedorCartaoSimulado, new ProvedorCartaoSimulado(loja), { nome: "cartao_s7a_fim" });
+async function cartaoEsperando(): Promise<Omit<Pix, "txid" | "reservaId">> {
+  const chave = `s7a-k-${randomUUID()}`;
+  const token = `SIMTOKA${randomUUID().replace(/-/g, "").slice(0, 24)}`;
+  const r = await pagarPedidoOnline(
+    loja,
+    { chave, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], cliente: { nome: "Cliente S7 Fictício", telefone: telefoneDeTeste() }, forma: "cartao", cartaoToken: token, totalVistoCentavos: 2500 },
+    { contaId: null, esperaDoProvedorMs: 300 },
+    pix,
+    cartaoDeste(),
+  );
+  expect(r.pedido).toMatchObject({ situacao: "aguardando_pagamento", forma: "cartao" });
+  const x = (
+    await sql<{ pedidoId: number; lojaPedidoId: number; pagamentoId: number }>`SELECT o.pedido_id AS "pedidoId", o.id AS "lojaPedidoId", lp.id AS "pagamentoId"
+      FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
+  ).rows[0]!;
+  return { ...x, link: r.acompanhar, chave };
+}
+const fins = async (...pedidos: number[]) => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_fim WHERE pedido_id = ANY (${pedidos}::int[])`.execute(db)).rows[0]!.n;
 const cobranca = async (id: number) =>
   (await sql<{ estado: string; motivo: string | null; txid: string | null }>`SELECT estado, motivo, txid FROM loja_pagamento WHERE id = ${id}`.execute(db)).rows[0]!;
 const estornos = async (id: number) => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_estorno WHERE loja_pagamento_id = ${id}`.execute(db)).rows[0]!.n;
@@ -166,6 +188,49 @@ describe("o link de outro pedido (achado ao montar os testes)", () => {
     });
     expect(await cobranca(vitima.pagamentoId)).toMatchObject({ estado: "aguardando" });
     await encerrarSemPagamento(loja, vitima.pagamentoId, "falhou", undefined, undefined, undefined, vitima.link);
+  });
+});
+
+describe("o fim do pedido de outro cliente (revisão do PR 773, B1)", () => {
+  const cancelar = (...pedidos: number[]) =>
+    sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT x, 'cancelado', (SELECT t.id FROM loja_autor_tecnico() t) FROM unnest(${pedidos}::int[]) x`.execute(loja);
+
+  it("o Pix esperando o pagamento: o fim 'cancelado' direto é recusado; o cliente paga e o pedido vai para a cozinha", async () => {
+    const vitima = await pixPelaLoja();
+    await recusado(cancelar(vitima.pedidoId), FIM_SO_SEM_COBRANCA);
+    expect(await fins(vitima.pedidoId)).toBe(0);
+    await pix.pagar(vitima.txid);
+    await workerConfere();
+    expect(await cobranca(vitima.pagamentoId)).toMatchObject({ estado: "pago" });
+    expect((await sql<{ estado: string }>`SELECT estado FROM pedido_rodada WHERE pedido_id = ${vitima.pedidoId}`.execute(db)).rows).toEqual([{ estado: "enviada" }]);
+  });
+
+  it("o cartão esperando a operadora: recusado", async () => {
+    const k = await cartaoEsperando();
+    expect(await cobranca(k.pagamentoId)).toMatchObject({ estado: "aguardando" });
+    await recusado(cancelar(k.pedidoId), FIM_SO_SEM_COBRANCA);
+    expect(await fins(k.pedidoId)).toBe(0);
+    await encerrarSemPagamento(loja, k.pagamentoId, "falhou", "cartao_recusado", undefined, undefined, k.link);
+  });
+
+  it("vários pedidos de uma vez (dois Pix e um cartão, num INSERT só): recusado, nenhum termina", async () => {
+    const a = await pixPelaLoja();
+    const b = await pixPelaLoja();
+    const k = await cartaoEsperando();
+    await recusado(cancelar(a.pedidoId, b.pedidoId, k.pedidoId), FIM_SO_SEM_COBRANCA);
+    // Mesmo com um pedido que a loja poderia encerrar no meio (o de "a", com a cobrança encerrada de verdade): os outros seguram.
+    expect(await encerrarSemPagamento(loja, a.pagamentoId, "falhou", undefined, undefined, undefined, a.link)).toBe(true);
+    await recusado(cancelar(b.pedidoId, k.pedidoId), FIM_SO_SEM_COBRANCA);
+    expect(await fins(b.pedidoId, k.pedidoId)).toBe(0);
+    for (const o of [b, k]) expect(await cobranca(o.pagamentoId)).toMatchObject({ estado: "aguardando" });
+    await encerrarSemPagamento(loja, b.pagamentoId, "falhou", undefined, undefined, undefined, b.link);
+    await encerrarSemPagamento(loja, k.pagamentoId, "falhou", "cartao_recusado", undefined, undefined, k.link);
+  });
+
+  it("o encerramento de verdade (a cobrança muda antes, com o link) continua cancelando o pedido", async () => {
+    const o = await pixPelaLoja();
+    expect(await encerrarSemPagamento(loja, o.pagamentoId, "falhou", undefined, undefined, undefined, o.link)).toBe(true);
+    expect((await sql<{ situacao: string }>`SELECT situacao FROM pedido_fim WHERE pedido_id = ${o.pedidoId}`.execute(db)).rows).toEqual([{ situacao: "cancelado" }]);
   });
 });
 

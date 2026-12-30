@@ -1209,6 +1209,50 @@ Os dois estão testados. Nada novo foi preciso.
 - o "Pagar" repetido sem a chave;
 - o link da conta sem a sessão.
 
-**Limites.** O processo da loja invadido em memória vê os segredos dos pedidos em andamento naquele instante; isso é inerente a
-quem atende o cliente. Os passos seguintes da S7 estão em PRs separados (uma regra crítica por PR): a reposição (S7b, 0216),
-o UPDATE por coluna da loja (S7c, 0217) e o alarme de sequência (S7d).
+**Limites.**
+- O processo da loja invadido em memória vê os segredos dos pedidos em andamento naquele instante; isso é inerente a quem
+  atende o cliente.
+- **Entrar na conta da vítima** (revisão do PR 773, L2): quem tiver a sessão da conta do cliente (o cookie roubado, ou a
+  conta aberta num aparelho que não é dele) é, para o banco, o próprio cliente. Pela regra do "Acompanhar" da lista da conta,
+  ele cria um link dos pedidos daquela conta e, com o link, encerra a cobrança deles. A 0215 não separa o dono da conta de
+  quem entrou nela; isso é da proteção da sessão (o cookie e a saída da conta), não do papel da loja.
+- Os passos seguintes da S7 estão em PRs separados (uma regra crítica por PR): a reposição (S7b, 0216), o UPDATE por coluna
+  da loja (S7c, 0217) e o alarme de sequência (S7d).
+
+### Revisão do PR 773 (30/12/2026): o fim do pedido, a implantação e o limite da conta
+
+**B1, a outra porta: o fim do pedido.** Com a cobrança travada, o mesmo ataque ainda passava por `pedido_fim`: como `erp_loja`,
+`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (<pedido de outro cliente>, 'cancelado', <autor da loja>)` era aceito
+com a cobrança ainda "aguardando" (um INSERT só cancelava vários pedidos). O cliente pagava e não recebia o pedido.
+- **Correção (na própria 0215):** o gatilho `loja_pedido_fim_sem_cobranca_aberta` (BEFORE INSERT em `pedido_fim`, só para
+  `erp_loja`, SECURITY DEFINER com o caminho fixo) recusa o fim de um pedido com cobrança em "criando" ou "aguardando", linha
+  por linha. O encerramento de verdade muda a cobrança antes (com o link) e continua passando.
+- **Testes** (em `loja-cobranca-so-do-proprio.teste.ts`): o Pix esperando (recusado; o cliente paga e o pedido vai para a
+  cozinha); o cartão esperando a operadora (recusado); dois Pix e um cartão num INSERT só (recusado, nenhum termina, e de novo
+  depois de encerrar um deles de verdade); o encerramento de verdade continua cancelando.
+- **Sabotagens, vermelhas:** sem a conferência (os 3 testes do ataque caem: era o furo); só "criando" conferido (idem).
+
+**A procura de outros caminhos parecidos** (sondagem com o papel `erp_loja`, cada ataque numa transação com
+`SET CONSTRAINTS ALL IMMEDIATE`, desfeita no fim; um Pix de outro cliente esperando, um Pix pago e um cartão esperando):
+- **Já recusados:** soltar a reserva; o pagar na entrega no Pix de outro; o Pago (Pix ou fatura) no pedido de outro; o estorno
+  do Pago de outro; o ticket, a rodada enviada ou cancelada e o item zerado; o pedido mudado; um contato ou uma cobrança nova no
+  pedido de outro (a chave única); o valor, o provedor, a consulta e o pagamento da cobrança; o pedido online mudado.
+- **Aceito e sem efeito no destino:** o pedido da conferência (`conferir_pedido_em`) do pedido de outro: só pede ao worker que
+  consulte o provedor agora.
+- **Aceitos, para decidir (fora deste PR, uma regra por PR):**
+  - `pedido_item_para_quem`: a loja grava "outra" (para outra pessoa) no item do pedido de outro cliente. É a marcação de
+    para quem é o item quando a conta tem alergia: muda o que a cozinha lê sobre aquele item.
+  - `cliente_conta_fim`: a loja encerra (apaga) a conta de outro cliente; os gatilhos da exclusão rodam (os carrinhos do
+    Clube e os códigos).
+  - `cliente_funcionario_fim`: a loja desliga o vínculo de funcionário de outro cliente (ele perde o desconto).
+  - `mesa_sessao_evento`: a loja grava "encerrou" e "removida" na sessão da mesa de outro cliente (ele sai da comanda), sem o
+    segredo daquela sessão.
+  - `clube_membro_fim` e `cliente_convenio_fim`: o mesmo formato (só inserção, sem gatilho da loja); não deu para provar na
+    sondagem (sem membro nem pedido de convênio de teste), mas nada no banco segura.
+
+**L1, implantação.** Com a 0215 no banco, a loja antiga para de gerar Pix e cartão (e o "Pagar" repetido e o "Acompanhar" da
+lista da conta falham). A loja nova sobe junto com a migração; se a loja voltar para a versão antiga, rode a volta da 0215 (o
+`migrar` antigo não desfaz migração). Escrito na skill `publicar`, com a 0211 e a 0213, que não têm esse efeito (a loja e o
+totem antigos gravam o mesmo que o banco confere).
+
+**L2:** o limite de entrar na conta da vítima, acima. **L3:** o comentário de `pedirConferencia` voltou para cima dela.

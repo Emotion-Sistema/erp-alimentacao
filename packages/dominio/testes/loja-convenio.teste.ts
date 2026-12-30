@@ -1257,9 +1257,11 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     const x = await doCarrinho(pedir.chave);
     expect(x.estado).toBe("aguardando");
     expect(await usado()).toBe(antes + 2000);
-    // Sem o estorno: recusado (papel da loja com o autor técnico ou outra pessoa; autor técnico pelo aplicativo).
-    await expect(cancelarComo(loja, x.pedido, sistema, false)).rejects.toThrow(/só cancela o pedido junto com o estorno/);
-    await expect(cancelarComo(loja, x.pedido, gerente.usuarioId, false)).rejects.toThrow(/só cancela o pedido junto com o estorno/);
+    // Sem o estorno: recusado (papel da loja com o autor técnico ou outra pessoa; autor técnico pelo aplicativo). No papel da
+    // loja, com a cobrança ainda esperando, a recusa da 0215 vem antes (revisão do PR 773, B1: o fim só depois de encerrar a
+    // cobrança); pelo aplicativo, a da 0083.
+    await expect(cancelarComo(loja, x.pedido, sistema, false)).rejects.toThrow(/só encerra o pedido depois de encerrar a cobrança dele/);
+    await expect(cancelarComo(loja, x.pedido, gerente.usuarioId, false)).rejects.toThrow(/só encerra o pedido depois de encerrar a cobrança dele/);
     await expect(cancelarComo(app, x.pedido, sistema, false)).rejects.toThrow(/só cancela o pedido junto com o estorno/);
     expect(await efeitos(x.pedido)).toMatchObject({ fim: null });
     expect(await usado()).toBe(antes + 2000);

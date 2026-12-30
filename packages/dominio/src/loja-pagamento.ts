@@ -820,10 +820,6 @@ export const FOLGA_DA_CONFERENCIA_MS = 3_000;
 export const CONFERENCIA_PEDIDA_VALE_MINUTOS = 10;
 
 /**
- * A loja pede ao worker que consulte o provedor AGORA (Portão 3, M2): a loja só marca o pedido; quem consulta e confirma é
- * o worker. Só da cobrança ainda aberta.
- */
-/**
  * O link do cliente nesta transação (migração 0215, Segurança S7a): a loja só muda a cobrança (o estado, o motivo, o fim, o txid,
  * o copia e cola e a validade) do pedido cujo segredo do link ela tem. O banco confere o resumo contra os links daquele pedido; o
  * valor vale só até o fim da transação. O worker e o totem gravam em outro papel e não precisam dele.
@@ -832,6 +828,10 @@ export async function comOLinkDoCliente(trx: Banco, link: string | undefined): P
   if (link) await sql`SELECT set_config('erp.loja_link', ${link}, true)`.execute(trx);
 }
 
+/**
+ * A loja pede ao worker que consulte o provedor AGORA (Portão 3, M2): a loja só marca o pedido; quem consulta e confirma é
+ * o worker. Só da cobrança ainda aberta.
+ */
 export async function pedirConferencia(db: Banco, pagamentoId: number): Promise<void> {
   await sql`UPDATE loja_pagamento SET conferir_pedido_em = clock_timestamp() WHERE id = ${pagamentoId} AND estado IN ('criando', 'aguardando')`.execute(db);
 }
