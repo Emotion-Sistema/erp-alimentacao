@@ -49,6 +49,12 @@ export type DisponibilidadeDoProduto = {
   /** Adicionais esgotados (o grupo segue oferecendo os outros). */
   adicionaisEsgotados: number[];
   /**
+   * A situação do produto como OPÇÃO de um combo (revisão do PR 758, decisão do coordenador): no combo, os grupos próprios do
+   * produto não são perguntados, nem cobrados, nem baixados; vale só a ficha dele (a mesma conta das porções do combo), o "acabou"
+   * e o horário. O cardápio, o carrinho, a conferência do Pagar, a mesa e o totem usam esta na parte do combo.
+   */
+  situacaoNoCombo: SituacaoDoProduto;
+  /**
    * A regra das 3 (ideia aceita pelo responsável em 25/12/2026; migração 0159): só na conta PÚBLICA (o app e o totem), as porções
    * que a categoria guarda para o balcão e a mesa. Com ela, `porcoes` já vem sem essas (o que o app e o totem podem vender).
    */
@@ -60,10 +66,6 @@ const idValido = (v: unknown): v is number => Number.isSafeInteger(v) && (v as n
 
 type ConsumoPorItem = { ref: string; area: AreaEstoque; f: Fracao }[];
 
-/**
- * Disponibilidade de todos os produtos ativos (ou dos pedidos) no canal, agora. Só leitura; quem
- * chama já conferiu a permissão.
- */
 /**
  * Quantas porções um grupo obrigatório deixa montar (RC-09; revisão do PR 758). Cada porção pede `minimo` escolhas; a opção que
  * entra até `vezes` vezes oferece uma "vez" por repetição, e a j-ésima vez dela rende as porções dela divididas por j (a mesma
@@ -86,6 +88,10 @@ export function porcoesDoGrupo(opcoes: readonly { porcoes: number | null; vezes:
   return vezes[minimo - 1]!;
 }
 
+/**
+ * Disponibilidade de todos os produtos ativos (ou dos pedidos) no canal, agora. Só leitura; quem
+ * chama já conferiu a permissão.
+ */
 export async function calcularDisponibilidade(
   db: Banco,
   /**
@@ -281,6 +287,8 @@ export async function calcularDisponibilidade(
     if (!p) continue;
     let h = horarios.get(p.categoriaId);
     let r: { porcoes: number | null; tamanhos: number[]; adicionais: number[] };
+    /** As porções como opção de combo: só a ficha do produto, sem os grupos dele (nulo: sem limite). */
+    let noCombo: number | null;
     if (p.combo) {
       // Cada parte precisa de ao menos uma opção; vale a melhor opção de cada parte.
       let porcoes: number | null = acabou.has(p.id) ? 0 : null;
@@ -303,8 +311,10 @@ export async function calcularDisponibilidade(
       }
       const g = dosGrupos(p.gruposAdicionais, undefined);
       r = { porcoes: min(porcoes, g.limite), tamanhos: [], adicionais: g.adicionais };
+      noCombo = r.porcoes;
     } else {
       const b = doBasico(p, null);
+      noCombo = b.porcoes;
       const g = acabou.has(p.id) ? { limite: 0, adicionais: [] } : dosGrupos(p.gruposAdicionais, areaDoProduto.get(p.id));
       r = { porcoes: min(b.porcoes, g.limite), tamanhos: b.tamanhos, adicionais: g.adicionais };
     }
@@ -317,6 +327,16 @@ export async function calcularDisponibilidade(
     else if (r.porcoes === 0) situacao = "esgotado";
     else if (r.porcoes !== null && r.porcoes <= ULTIMAS_UNIDADES) situacao = "ultimas";
     else situacao = "disponivel";
+    // Como opção de combo: sem os grupos próprios e sem a regra das 3 (como as porções do combo, que só olham a ficha da opção).
+    const situacaoNoCombo: SituacaoDoProduto = acabou.has(p.id)
+      ? "acabou"
+      : h && !h.aberta
+        ? "fora_do_horario"
+        : noCombo === 0
+          ? "esgotado"
+          : noCombo !== null && noCombo <= ULTIMAS_UNIDADES
+            ? "ultimas"
+            : "disponivel";
     saida.set(id, {
       produtoId: id,
       situacao,
@@ -324,6 +344,7 @@ export async function calcularDisponibilidade(
       horario: h && !h.aberta ? { motivo: h.motivo ?? "fora_do_horario", abreAs: h.abre_as ? new Date(h.abre_as).toISOString() : null } : null,
       tamanhosEsgotados: r.tamanhos,
       adicionaisEsgotados: r.adicionais,
+      situacaoNoCombo,
       ...(x !== undefined ? { guardadasParaOBalcao: x } : {}),
     });
   }

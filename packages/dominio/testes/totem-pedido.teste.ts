@@ -73,7 +73,7 @@ import {
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem, soEstesParados } from "./apoio";
-import { produtoComDoisMolhos } from "./caso-dois-molhos";
+import { comboComOLanche, produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 /** Os papéis de produção: a gestão (erp_app, a rota do aviso do Pix) e o worker (erp_worker, a conferência). */
@@ -1464,5 +1464,18 @@ describe("o caso 1 da revisão do PR 758 no totem (cada adicional uma vez)", () 
   it("mínimo 2 e só o Molho A ('até 2 vezes') à venda: o totem não monta, o produto está esgotado", async () => {
     const p = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10 });
     expect((await cardapioDoTotem(totemDb, totem, { pix: pixDoTotem })).itens.find((i) => i.id === p.id)?.situacao).toBe("esgotado");
+  });
+});
+
+describe("2ª revisão do PR 758: o lanche dos 2 molhos dentro de um combo, no totem", () => {
+  it("o combo e a opção à venda no cardápio, e a revisão do Pagar deixa pagar", async () => {
+    const lanche = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+    const combo = await comboComOLanche(db, gerente, lanche.id, { categoriaId: cat });
+    const item = (await cardapioDoTotem(totemDb, totem, { pix: pixDoTotem })).itens.find((i) => i.id === combo.id)!;
+    expect(item.situacao).toBe("disponivel");
+    expect(item.escolhas?.combo?.[0]?.opcoes[0]?.vendavel).toBe(true);
+    const rev = await revisarNoTotem(totemDb, totem, { modo: "aqui", itens: [{ produtoId: combo.id, quantidade: 1, escolha: combo.escolha }] }, { pix: pixDoTotem });
+    expect(rev.itens[0]?.problema).toBeNull();
+    expect(rev.podePagar).toBe(true);
   });
 });

@@ -107,7 +107,8 @@ function oQueImpede(produtoId: number, preco: PrecoCalculado, disp: ReadonlyMap<
   if (adicionais.length) return `Acabou: ${adicionais.map((a) => a.nome).join(", ")}.`;
   const parte = preco.combo.find((c) => {
     const x = disp.get(c.produtoId);
-    return !x || !vendavel(x.situacao) || (c.tamanhoId !== null && x.tamanhosEsgotados.includes(c.tamanhoId));
+    // Dentro do combo, os grupos do produto não são perguntados: vale a situação dele como opção (revisão do PR 758).
+    return !x || !vendavel(x.situacaoNoCombo) || (c.tamanhoId !== null && x.tamanhosEsgotados.includes(c.tamanhoId));
   });
   return parte ? `${parte.parte}: ${parte.produto} acabou. Escolha outra opção.` : null;
 }

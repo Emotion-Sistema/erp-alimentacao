@@ -18,3 +18,9 @@ Branch `fix/disponibilidade-minimo-do-grupo`, sem migração (L1 da revisão do 
   (`cardapioParaLancar`, `cardapioOnline`, `cardapioDoTotem`, `verMesaPublica`, `produtosParaOPendrive`, `atualizarVitrine`), e a
   conta pura. Três sabotagens, vermelhas e desfeitas.
 
+## 2ª revisão do PR 758 (reprovado; corrigido no mesmo PR)
+- B1: a opção do combo usava a situação do lanche sozinho (com os grupos dele). Agora `situacaoNoCombo` (só a ficha, o "acabou" e o
+  horário), no cardápio (`cardapio.ts`) e no carrinho (`carrinho-itens.ts`: a conferência do Pagar da loja online e do totem).
+  Testes do lanche dos 2 molhos dentro de um combo no balcão, na loja online (com a revisão), no totem (podePagar) e na mesa; duas
+  sabotagens. L1: comentário no lugar. L2: anotado na 0021 que a conta é cautelosa. Merge da main.
+

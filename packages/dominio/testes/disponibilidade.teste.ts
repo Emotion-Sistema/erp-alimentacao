@@ -35,7 +35,7 @@ import {
 } from "../src/index";
 import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
-import { produtoComDoisMolhos } from "./caso-dois-molhos";
+import { comboComOLanche, produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 let gerente: Ator;
@@ -530,5 +530,20 @@ describe("o caso 1 da revisão do PR 758 no balcão (o cardápio do Novo pedido)
     expect(porcoesDoGrupo([{ porcoes: 1, vezes: 2 }], 2)).toBe(0);
     expect(porcoesDoGrupo([{ porcoes: null, vezes: 1 }, { porcoes: 4, vezes: 1 }], 2)).toBe(4);
     expect(porcoesDoGrupo([{ porcoes: null, vezes: 2 }], 2)).toBeNull();
+  });
+});
+
+describe("2ª revisão do PR 758: o lanche dos 2 molhos dentro de um combo", () => {
+  it("os grupos do lanche não valem no combo: a opção e o combo à venda no balcão e nas telas do público", async () => {
+    const lanche = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+    const combo = await comboComOLanche(db, gerente, lanche.id, { categoriaId: cat });
+    for (const umaVez of [false, true]) {
+      const d = await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [lanche.id, combo.id], cadaAdicionalUmaVez: umaVez });
+      // Sozinho, o lanche só fecha no balcão (2x o A); como opção do combo, os molhos não são perguntados.
+      expect(d.get(lanche.id)).toMatchObject({ situacao: umaVez ? "esgotado" : "disponivel", situacaoNoCombo: "disponivel" });
+      expect(d.get(combo.id)?.situacao).toBe("disponivel");
+    }
+    const noBalcao = (await cardapioParaLancar(db, atendente)).find((i) => i.id === combo.id)!;
+    expect(noBalcao.escolhas?.combo?.[0]?.opcoes[0]?.vendavel).toBe(true);
   });
 });

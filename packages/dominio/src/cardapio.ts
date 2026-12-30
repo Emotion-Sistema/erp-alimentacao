@@ -117,7 +117,8 @@ function escolhasDo(
             const op = opcoes.get(o.produtoId);
             const t = op && o.tamanhoId !== null ? op.tamanhos.find((y) => y.id === o.tamanhoId) : undefined;
             const existe = !!op && op.ativo && !op.combo && op.id !== p.id && (o.tamanhoId === null ? op.tamanhos.length === 0 : t !== undefined);
-            const situacao = disp.get(o.produtoId)?.situacao ?? "disponivel";
+            // Dentro do combo, os grupos do produto não são perguntados: vale a situação dele como opção (revisão do PR 758).
+            const situacao = disp.get(o.produtoId)?.situacaoNoCombo ?? "disponivel";
             const tamanhoEsgotado = t !== undefined && !!disp.get(o.produtoId)?.tamanhosEsgotados.includes(t.id);
             return {
               id: o.id,

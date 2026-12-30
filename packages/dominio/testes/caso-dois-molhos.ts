@@ -30,3 +30,22 @@ export async function produtoComDoisMolhos(db: Banco, ator: Ator, extra: Record<
   await salvarFicha(db, ator, { tipo: "produto", produtoId: p.id, receita: { rende: "1", itens: [{ ingredienteId: queijo, quantidade: "20" }] } });
   return { id: p.id, nome };
 }
+
+/**
+ * O cenário da 2ª revisão do PR 758: o lanche do caso 1 (2 molhos obrigatórios, só o A à venda) dentro de um combo. No combo os grupos
+ * do lanche não são perguntados, nem cobrados, nem baixados: o combo e a opção ficam à venda em todos os canais. Devolve o combo, a
+ * parte e a opção (para montar a escolha do pedido).
+ */
+export async function comboComOLanche(
+  db: Banco,
+  ator: Ator,
+  lancheId: number,
+  extra: Record<string, unknown>,
+): Promise<{ id: number; nome: string; parteId: number; opcaoId: number; escolha: { combo: { parteId: number; opcaoId: number }[] } }> {
+  const nome = `Combo dois molhos ${randomUUID().slice(0, 6)}`;
+  const c = await salvarProduto(db, ator, { nome, precoCentavos: 3000, tipoProducaoId: null, tempoPreparoMin: null, combo: { partes: [{ nome: "Lanche", opcoes: [{ produtoId: lancheId, acrescimoCentavos: 0 }] }] }, ...extra });
+  const parte = c.combo!.partes[0]!;
+  const opcao = parte.opcoes[0]!;
+  return { id: c.id, nome, parteId: parte.id, opcaoId: opcao.id, escolha: { combo: [{ parteId: parte.id, opcaoId: opcao.id }] } };
+}
+
