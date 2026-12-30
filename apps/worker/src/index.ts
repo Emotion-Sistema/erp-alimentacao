@@ -178,7 +178,9 @@ await agendarTarefas(boss, fuso, [
     aoSubir: true,
     fazer: async () => {
       const r = await lancarComprasRecebidas(db);
-      if (r.criadas + r.canceladas + r.versoes + r.avisos + r.falhas + r.passageiras > 0) log("info", "compras recebidas lançadas no financeiro", r);
+      // A compra com valor há mais de 24 horas sem virar conta é alerta no registro, não linha comum (3ª rodada do PR 768, L1).
+      if (r.atrasadas > 0) log("aviso", "compra com valor há mais de 24 horas sem virar conta a pagar: o financeiro foi avisado", r);
+      else if (r.criadas + r.canceladas + r.versoes + r.avisos + r.falhas + r.passageiras > 0) log("info", "compras recebidas lançadas no financeiro", r);
     },
   },
   // Despesas fixas, "repetir todo mês" (E30 PR 7, H13 com a resposta R5): a conta de cada mês de cada modelo com o "repetir"

@@ -226,6 +226,38 @@ describe("a compra recebida vira conta a pagar (H11)", () => {
     expect(await contaDa(e.movimentoId)).toHaveLength(1);
   });
 
+  it("a compra com valor que não vira conta por um erro passageiro que não para (40001) avisa o financeiro depois de 24 horas, uma vez (3ª rodada, L1)", { timeout: 60_000 }, async () => {
+    const e = await compra(1_700);
+    const avisos = async () =>
+      (await sql<{ texto: string }>`SELECT a.texto FROM fin_compra_falha_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows;
+    await comErroSimulado("fin_conta_pagar_compra", e.movimentoId, "40001", async () => {
+      await lancarComprasRecebidas(worker, { agora: minutos(23 * 60) });
+      expect(await avisos()).toEqual([]);
+      const r = await lancarComprasRecebidas(worker, { agora: minutos(25 * 60) });
+      expect(r.atrasadas).toBeGreaterThanOrEqual(1);
+      await lancarComprasRecebidas(worker, { agora: minutos(48 * 60) });
+    });
+    expect(await tentativas(e.movimentoId)).toBe(0);
+    const lista = await avisos();
+    expect(lista).toHaveLength(1);
+    expect(lista[0]!.texto).toMatch(/^A compra de .+ em \d{2}\/\d{2}\/\d{4} não virou conta a pagar\. Lance à mão em Contas a pagar\.$/);
+  });
+
+  it("24 horas sem virar conta avisam mesmo antes da 3ª falha; a 3ª falha depois não avisa de novo (um aviso por entrada; 3ª rodada, L1)", { timeout: 60_000 }, async () => {
+    const e = await compra(1_800);
+    await comErroSimulado("fin_conta_pagar_compra", e.movimentoId, "P0001", async () => {
+      await lancarComprasRecebidas(worker);
+      expect(await tentativas(e.movimentoId)).toBe(1);
+      await lancarComprasRecebidas(worker, { agora: minutos(25 * 60) });
+      expect(await tentativas(e.movimentoId)).toBe(2);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_falha_aviso WHERE movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows[0]!.n).toBe(1);
+      await lancarComprasRecebidas(worker, { agora: minutos(30 * 60) });
+    });
+    expect(await tentativas(e.movimentoId)).toBe(3);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_falha_aviso WHERE movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'fin.conta_pagar.compra_falhou' AND dados->>'entradaId' = ${e.movimentoId}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+
   it("antes de contar a falha, confere se a conta já existe, se a entrada foi desfeita ou se o acerto já entrou (L2)", { timeout: 60_000 }, async () => {
     const comConta = await compra(1_100);
     const desfeita = await compra(1_200);

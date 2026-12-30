@@ -434,6 +434,8 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   recebe o aviso "valor incompleto: X de Y linhas sem custo". O mesmo item em duas linhas, com valor numa só, leva o valor
   dessa linha (nunca zera): o custo informado de cada item fica à parte (`estoque_entrada_item_informado`), porque o estoque
   guarda o item já com o estimado das linhas sem valor.
+  **⚠ A confirmar com o responsável (3ª rodada da revisão do PR 768, L3): a compra COM fornecedor e SEM nenhum custo informado
+  (só o custo estimado) NÃO gera conta a pagar NEM aviso ao financeiro.** Ela só vira conta se o custo for corrigido depois.
 - **D42. "Já pago" na entrada (H11, R9) fica para o PR 6b:** a forma (Pix, cartão da empresa com a fatura, débito, cofre ou o
   dinheiro do sócio investidor como aporte, que depende do PR 9) precisa da escolha da conta de onde saiu o dinheiro e da
   aprovação; até lá, o financeiro registra o pagamento na conta.
@@ -469,6 +471,16 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - L5: os comentários sobre o vencimento sem "Vence em" (0212, `estoque.ts`, `EntradaDeMercadoria.tsx`) dizem 30 dias (D37).
 - L6: o aviso "valor incompleto" se resolve sozinho quando todo item que tinha linha sem custo recebe a correção de custo (ou
   quando a conta é cancelada): `fin_compra_incompleta_resolvida_em` na 0212, no `RESOLVIDO_PELO_SISTEMA_EM`.
+
+### 3ª rodada da revisão do PR 768 (aprovado e juntado; os leves no PR 7, decisões do coordenador)
+- L1: a compra com valor que passa de 24 horas sem virar conta avisa o financeiro, seja qual for o erro (inclusive o
+  passageiro que não para, como um 40001 permanente), uma vez por entrada (a mesma marca `fin_compra_falha_aviso` e o mesmo
+  texto do aviso da 3ª falha; quem avisa primeiro marca, o outro não avisa de novo). No registro do worker, a volta que avisou
+  entra como alerta ("aviso"), não como linha comum.
+- L2: **a compra que saiu da fila depois de 3 falhas não volta, mesmo se o custo for corrigido depois:** tem de ser lançada à
+  mão em Contas a pagar, como o aviso pede.
+- L3: a regra da compra com fornecedor e sem nenhum custo (nem conta, nem aviso) ficou em destaque na D41, para o coordenador
+  levar ao responsável.
 
 ### Evidência
 - `packages/dominio/testes/financeiro-compras.teste.ts` (a gestão e o worker nos papéis de verdade, `erp_app` e `erp_worker`):
