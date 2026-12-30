@@ -97,7 +97,7 @@ export type FiltroDosPaineis = { periodo: PeriodoDoRelatorio; de?: string; ate?:
  * - `descontos`: os descontos lançados no período, com `motivo` (o tipo do desconto) e `pessoaId` (quem autorizou) opcionais.
  * O atendente e o canal de uma linha das tabelas vão como filtro (`atendenteId`, `canal`), com o mesmo alvo do número.
  */
-export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos", "rodadas", "entregas", "preparos", "semVenda"] as const;
+export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos", "rodadas", "entregas", "preparos", "semVenda", "estoqueItens", "estoqueConsumo", "estoqueSobra"] as const;
 /** Os alvos do painel de Tempos (PR 3): só com o filtro de período e de canal. */
 export const ALVOS_DOS_TEMPOS = ["rodadas", "entregas", "preparos"] as const;
 export const ehAlvoDosTempos = (a: AlvoDaOrigem) => (ALVOS_DOS_TEMPOS as readonly string[]).includes(a);
@@ -122,6 +122,10 @@ export type PedidoDaOrigem = FiltroDosPaineis & {
   turnoId?: number;
   /** Venda perdida: os períodos que começaram neste dia da loja (AAAA-MM-DD). */
   dia?: string;
+  /** Estoque: a área, o item e (na lista dos itens) só os que acabam logo. */
+  area?: AreaDoEstoqueDoPainel;
+  itemId?: number;
+  acabando?: boolean;
   pagina?: number;
   instante?: string;
 };
@@ -168,6 +172,11 @@ export function acoesDoAlvo(alvo: AlvoDaOrigem): { todas: readonly Acao[]; umaDe
     // Tempos (H19): listas de rodadas, entregas e itens de pedidos, sem R$.
     // Venda perdida (H24): períodos de produto sem venda, sem pedido nem pessoa; o R$ da estimativa só com o dinheiro.
     case "semVenda":
+      return { todas: [] };
+    // Estoque (H30): itens e movimentos do estoque, sem pedido nem pessoa; a área é conferida à parte (a do cargo).
+    case "estoqueItens":
+    case "estoqueConsumo":
+    case "estoqueSobra":
       return { todas: [] };
     case "cancelamentos":
     case "descontos":
@@ -295,6 +304,16 @@ export type LinhaDaListaDeOrigem =
       ruaS: number;
     }
   | { tipo: "preparo"; pedidoId: number; produto: string; estacao: string; inicioEm: string; prontoEm: string; segundos: number }
+  | (ItemDoGiro & { tipo: "item_do_estoque" })
+  | {
+      tipo: "movimento_do_estoque";
+      movimentoId: number;
+      quando: string;
+      /** "Venda e uso", "Produção de preparo", "Devolução", "Sobra descartada". */
+      oQue: string;
+      /** Quanto conta no número (o consumo, ou o produzido e a sobra na lista da sobra), em q4. */
+      q4: number;
+    }
   | {
       tipo: "sem_venda";
       produtoId: number;
@@ -356,7 +375,7 @@ export type ListaDeOrigem = {
   ateAs: string | null;
   de: string;
   ate: string;
-  forma: "pedidos" | "dias" | "cancelamentos" | "descontos" | "rodadas" | "entregas" | "preparos" | "semVenda";
+  forma: "pedidos" | "dias" | "cancelamentos" | "descontos" | "rodadas" | "entregas" | "preparos" | "semVenda" | "estoqueItens" | "estoqueMovimentos";
   /**
    * A soma da lista inteira (todas as páginas): é o número do painel. Nulos quando o cargo não vê. `eventos`: quantos
    * cancelamentos ou descontos (nulo nas vendas).
@@ -365,7 +384,18 @@ export type ListaDeOrigem = {
    * Tempos: `segundos` é a soma dos atrasos (rodadas, entregas) ou dos preparos; `atrasadas`, quantas da lista atrasaram (o
    * atraso médio é sempre só delas: B1 da revisão do PR 742). Venda perdida: `segundos` sem venda e `decimos` da estimativa.
    */
-  soma: { centavos: number | null; pedidos: number | null; quantidade: number | null; eventos: number | null; segundos?: number | null; atrasadas?: number | null; decimos?: number | null };
+  soma: {
+    centavos: number | null;
+    pedidos: number | null;
+    quantidade: number | null;
+    eventos: number | null;
+    segundos?: number | null;
+    atrasadas?: number | null;
+    decimos?: number | null;
+    /** Estoque: a soma em q4 (o consumo do item ou, na sobra, o produzido) e a sobra em q4. */
+    q4?: number | null;
+    sobraQ4?: number | null;
+  };
   pagina: number;
   paginas: number;
   linhas: LinhaDaListaDeOrigem[];
@@ -411,6 +441,9 @@ export function enderecoDaOrigem(f: FiltroDosPaineis, alvo: Omit<PedidoDaOrigem,
   if (alvo.estacaoId !== undefined) p.set("estacao", String(alvo.estacaoId));
   if (alvo.turnoId !== undefined) p.set("turno", String(alvo.turnoId));
   if (alvo.dia !== undefined) p.set("data", alvo.dia);
+  if (alvo.area !== undefined) p.set("area", alvo.area);
+  if (alvo.itemId !== undefined) p.set("item", String(alvo.itemId));
+  if (alvo.acabando) p.set("acabando", "1");
   if (alvo.pagina && alvo.pagina > 1) p.set("pagina", String(alvo.pagina));
   if (alvo.instante) p.set("instante", alvo.instante);
   return `/api/paineis/origem?${p.toString()}`;
@@ -424,6 +457,8 @@ export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
     if (v !== null) o[k] = v;
   }
   if (sp.get("data") !== null) o.dia = sp.get("data");
+  if (sp.get("area") !== null) o.area = sp.get("area");
+  if (sp.get("acabando") !== null) o.acabando = sp.get("acabando") === "1";
   for (const [k, campo] of [
     ["hora", "hora"],
     ["produto", "produtoId"],
@@ -434,6 +469,7 @@ export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
     ["pessoa", "pessoaId"],
     ["estacao", "estacaoId"],
     ["turno", "turnoId"],
+    ["item", "itemId"],
   ] as const) {
     const v = sp.get(k);
     if (v !== null) o[campo] = /^[0-9]{1,10}$/.test(v) ? Number(v) : v;
@@ -571,5 +607,82 @@ export function enderecoDaVendaPerdida(f: FiltroDosPaineis): string {
     p.set("ate", f.ate);
   }
   if (f.canal) p.set("canal", f.canal);
+  return `/relatorios/paineis?${p.toString()}`;
+}
+
+// ---------------------------------------------------------------- Estoque (PR 6 da E33)
+
+/** Um item do estoque numa área: o consumo do período, o estoque médio, o giro, o de agora e para quantos dias dá. */
+export type ItemDoGiro = {
+  itemId: number;
+  area: AreaDoEstoqueDoPainel;
+  nomeDaArea: string;
+  nome: string;
+  /** g, ml ou un. */
+  unidade: string;
+  /** Quantidades em décimos de milésimo (q4, como o estoque guarda): o consumo é o número que a lista do item soma. */
+  consumoQ4: number;
+  medioQ4: number;
+  hojeQ4: number;
+  /** Consumo ÷ estoque médio, com 2 casas (texto); nulo sem estoque médio. */
+  giro: string | null;
+  /** Estoque de agora ÷ consumo médio por dia, com 1 casa (texto); nulo sem consumo. */
+  dias: string | null;
+};
+/** Sobra de produção x produzido (D6), por preparo da casa numa área. */
+export type SobraDoPreparo = {
+  itemId: number;
+  area: AreaDoEstoqueDoPainel;
+  nomeDaArea: string;
+  nome: string;
+  unidade: string;
+  produzidoQ4: number;
+  sobraQ4: number;
+  /** Sobra ÷ produzido, em décimos de por cento (texto "12,5"); nulo sem produção. */
+  porcento: string | null;
+  /** O valor da sobra descartada (custo médio do lançamento); nulo sem `custos.ver` e todas as áreas. */
+  sobraCentavos: number | null;
+};
+export type AreaDoEstoqueDoPainel = "cozinha" | "bebidas_salao" | "cafeteria" | "sorvete";
+/** Até quantos dias de estoque o item "acaba logo" (H29). */
+export const DIAS_PARA_ACABAR = 3;
+
+export type PaineisDeEstoque = {
+  filtro: FiltroDosPaineis & { area?: AreaDoEstoqueDoPainel };
+  vista: VistaDosPaineis;
+  de: string;
+  ate: string;
+  /** Com que a lista da gaveta compara (a lista do período anterior; o painel do estoque não tem o número anterior). */
+  comparacao: string;
+  agora: string;
+  fuso: string;
+  hoje: string;
+  /** As áreas que o cargo vê (vazio: não cuida de nenhuma área do estoque; o painel fica sem números). */
+  areas: AreaDoEstoqueDoPainel[];
+  /** Quantos itens tiveram consumo e, deles, quantos acabam em até `DIAS_PARA_ACABAR` dias. */
+  itensComConsumo: number;
+  acabando: number;
+  /** Os itens com consumo (os que acabam primeiro antes). */
+  giro: ItemDoGiro[];
+  sobra: SobraDoPreparo[];
+  /** A soma da sobra de todos os preparos, em R$ (nulo sem o valor). */
+  sobraCentavos: number | null;
+};
+
+/** "1.234,5" a partir de q4 (décimos de milésimo), até 4 casas, sem zeros à direita. */
+export function textoDeQ4(q4: number): string {
+  return (q4 / 10_000).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+}
+
+/** O endereço do painel do estoque (só período e área). */
+export function enderecoDoEstoque(f: FiltroDosPaineis & { area?: AreaDoEstoqueDoPainel }): string {
+  const p = new URLSearchParams();
+  p.set("painel", "estoque");
+  if (f.periodo !== "hoje") p.set("periodo", f.periodo);
+  if (f.periodo === "personalizado" && f.de && f.ate) {
+    p.set("de", f.de);
+    p.set("ate", f.ate);
+  }
+  if (f.area) p.set("area", f.area);
   return `/relatorios/paineis?${p.toString()}`;
 }

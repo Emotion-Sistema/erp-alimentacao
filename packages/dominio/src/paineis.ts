@@ -35,6 +35,10 @@ import {
   ehAlvoDosTempos,
   type PaineisDeTempos,
   type PaineisDeVendaPerdida,
+  type PaineisDeEstoque,
+  type ItemDoGiro,
+  type SobraDoPreparo,
+  DIAS_PARA_ACABAR,
   type ProdutoSemVenda,
   type DiaSemVenda,
   NOME_DO_CANAL_DO_SEM_VENDA,
@@ -75,6 +79,9 @@ import {
 import { intervalosPersonalizados } from "./relatorio-vendas";
 import { CANAIS_DO_RELATORIO, DATA_MINIMA_DO_RELATORIO, DIAS_MAXIMOS_DO_RELATORIO, PERIODOS_DO_RELATORIO, diaLongo, type CanalDoRelatorio } from "./relatorio-vendas-comum";
 import { exigir, type Ator } from "./sessao";
+import { AREAS_ESTOQUE, NOME_DA_AREA, type AreaEstoque } from "./cadastros";
+import { acaoDaArea } from "./estoque-comum";
+import { areasDoAtor } from "./estoque";
 import { itensVendidos } from "./vendas-itens";
 import { MINUTOS_SEM_RONDA } from "./venda-perdida";
 import { ORIGEM_DO_PEDIDO } from "./pedido-origem";
@@ -128,6 +135,9 @@ const esquemaDaOrigem = z
       estacaoId: z.int({ error: "Estação inválida." }).positive({ error: "Estação inválida." }).max(2_147_483_647, { error: "Estação inválida." }).optional(),
       turnoId: z.int({ error: "Turno inválido." }).positive({ error: "Turno inválido." }).max(2_147_483_647, { error: "Turno inválido." }).optional(),
       dia: data.optional(),
+      area: z.enum(AREAS_ESTOQUE, { error: "Área de estoque inválida." }).optional(),
+      itemId: z.int({ error: "Item inválido." }).positive({ error: "Item inválido." }).max(2_147_483_647, { error: "Item inválido." }).optional(),
+      acabando: z.boolean({ error: "Filtro inválido." }).optional(),
       instante: z.iso.datetime({ error: "Instante inválido." }).optional(),
     },
     { error: "Pedido inválido." },
@@ -150,6 +160,12 @@ const esquemaDaOrigem = z
     // Venda perdida (PR 4): só período e canal; o produto e o dia como recorte.
     if (d.alvo === "semVenda" && (d.atendenteId !== undefined || d.categoriaId !== undefined)) ctx.addIssue({ code: "custom", message: "A venda perdida tem só o filtro de período e de canal." });
     if (d.dia !== undefined && d.alvo !== "semVenda") ctx.addIssue({ code: "custom", message: "Dia só na venda perdida." });
+    // Estoque (PR 6): só período e área; o item nos movimentos; "acabando" na lista dos itens.
+    const estoque = d.alvo === "estoqueItens" || d.alvo === "estoqueConsumo" || d.alvo === "estoqueSobra";
+    if (estoque && (d.canal !== undefined || d.atendenteId !== undefined || d.categoriaId !== undefined)) ctx.addIssue({ code: "custom", message: "O estoque tem só o filtro de período e de área." });
+    if (!estoque && (d.area !== undefined || d.itemId !== undefined)) ctx.addIssue({ code: "custom", message: "Área e item só no estoque." });
+    if ((d.alvo === "estoqueConsumo" || d.alvo === "estoqueSobra") && d.itemId === undefined) ctx.addIssue({ code: "custom", message: "Escolha o item." });
+    if (d.alvo !== "estoqueItens" && d.acabando !== undefined) ctx.addIssue({ code: "custom", message: "Filtro inválido." });
     if (d.situacao !== undefined && d.alvo !== "rodadas" && d.alvo !== "entregas") ctx.addIssue({ code: "custom", message: "Situação só nas rodadas e entregas." });
     if (d.situacao === "pendentes" && d.alvo !== "rodadas") ctx.addIssue({ code: "custom", message: "Situação inválida." });
     if ((d.estacaoId !== undefined || d.turnoId !== undefined) && d.alvo !== "preparos") ctx.addIssue({ code: "custom", message: "Estação e turno só no preparo." });
@@ -705,9 +721,16 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
   const forma: ListaDeOrigem["forma"] =
     d.alvo === "cancelamentos" || d.alvo === "descontos" || d.alvo === "rodadas" || d.alvo === "entregas" || d.alvo === "preparos" || d.alvo === "semVenda"
       ? d.alvo
-      : vista.pedidos
+      : d.alvo === "estoqueItens"
+        ? "estoqueItens"
+        : d.alvo === "estoqueConsumo" || d.alvo === "estoqueSobra"
+          ? "estoqueMovimentos"
+          : vista.pedidos
         ? "pedidos"
         : "dias";
+
+  // Estoque: as áreas do cargo, conferidas fora da transação só de leitura (a recusa vai para a auditoria).
+  const areasDoEstoque = d.alvo === "estoqueItens" || d.alvo === "estoqueConsumo" || d.alvo === "estoqueSobra" ? await areasDaListaDoEstoque(db, quem, d.area) : null;
 
   return soLeitura(db, opcoes.tempoMaximoMs, async (trx) => {
     const agora = await relogio(trx, opcoes.agora);
@@ -730,6 +753,7 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
     if (eventos) return listaDeEventos(trx, quem, vista, filtro, d, { de, ate, instante, fuso: i.fuso }, base);
     if (ehAlvoDosTempos(d.alvo)) return listaDosTempos(trx, quem, vista, filtro, d, { de, ate, instante, fuso: i.fuso }, base);
     if (d.alvo === "semVenda") return listaDaVendaPerdida(trx, quem, vista, filtro, d, { de, ate, instante, fuso: i.fuso }, base);
+    if (areasDoEstoque) return listaDoEstoque(trx, areasDoEstoque, d, { de, ate, instante, fuso: i.fuso }, base);
     const doAlvo =
       d.alvo === "hora"
         ? sql`extract(hour FROM x.enviada_em AT TIME ZONE ${i.fuso})::int = ${d.hora!}`
@@ -1469,5 +1493,231 @@ async function listaDaVendaPerdida(
         decimos: vista.pedidos && x.sem_base !== true ? (x.l_decimos ?? 0) : null,
         centavos: vista.dinheiro && x.sem_base !== true && x.l_centavos !== null ? Number(x.l_centavos) : null,
       })),
+  };
+}
+
+// ---------------------------------------------------------------- Estoque (PR 6 da E33)
+// Giro e dias de estoque por item e área (H7 do plano) e a sobra de produção x produzido dos preparos (D6). Leitura do estoque
+// como ele é: os movimentos (`estoque_movimento`, `estoque_movimento_linha`) e o saldo de agora (`estoque_saldo`). Tudo no
+// instante do painel: o movimento e o desfazer depois dele não contam. Cada um vê as áreas do estoque que cuida (ou todas,
+// com `custos.ver_estoque`); o R$ da sobra só com `custos.ver` e todas as áreas, como o relatório de perdas.
+
+const esquemaDoEstoque = z
+  .strictObject(
+    { periodo: camposDoFiltro.periodo, de: camposDoFiltro.de, ate: camposDoFiltro.ate, area: z.enum(AREAS_ESTOQUE, { error: "Área de estoque inválida." }).optional() },
+    { error: "Filtro inválido." },
+  )
+  .superRefine(conferirPeriodo);
+
+/** As áreas do estoque que o cargo vê nos Painéis: as que cuida, ou todas com `custos.ver_estoque` (decisão 0064). */
+const areasDoEstoqueNoPainel = (quem: Ator): AreaEstoque[] => (pode(quem.cargoAtivo, "custos.ver_estoque") ? [...AREAS_ESTOQUE] : areasDoAtor(quem));
+
+/** A área pedida tem de ser uma das do cargo (a recusa vai para a auditoria). */
+async function areasPedidas(db: Banco, quem: Ator, area: AreaEstoque | undefined): Promise<AreaEstoque[]> {
+  const areas = areasDoEstoqueNoPainel(quem);
+  if (area && !areas.includes(area)) await exigir(db, quem, acaoDaArea(area), { tipo: "estoque", id: area });
+  return area ? [area] : areas;
+}
+
+/**
+ * O que cada movimento fez em cada item e área (a soma das linhas), no período e até o instante, sem os desfeitos até ele. A
+ * passagem automática do guardado para o em uso (no consumo) se anula na soma: conta só o que saiu da área.
+ */
+function liquidosDoEstoque(de: TrechoSql, ate: TrechoSql, instante: TrechoSql, areas: AreaEstoque[]) {
+  return sql`
+    SELECT m.id AS movimento_id, m.tipo, m.motivo, m.criado_em, l.item_id, l.area, sum(l.quantidade) AS net
+    FROM estoque_movimento m JOIN estoque_movimento_linha l ON l.movimento_id = m.id
+    WHERE m.criado_em >= ${de} AND m.criado_em < ${ate} AND m.criado_em <= ${instante} AND l.area = ANY(${areas}::text[])
+      AND m.tipo IN ('consumo', 'devolucao', 'producao', 'perda')
+      AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id AND x.criado_em <= ${instante})
+    GROUP BY m.id, m.tipo, m.motivo, m.criado_em, l.item_id, l.area`;
+}
+/** O consumo de uma linha de `liquidosDoEstoque` (v): a venda e o uso interno, menos a devolução, mais o que a produção gastou. */
+const CONSUMO_DO_LIQUIDO = sql`CASE WHEN v.tipo IN ('consumo', 'devolucao') THEN -v.net WHEN v.tipo = 'producao' AND v.net < 0 THEN -v.net ELSE 0 END`;
+const Q4 = (x: TrechoSql) => sql`round((${x}) * 10000)::bigint`;
+
+/**
+ * Os itens com consumo no período, por área: o consumo, o estoque médio (a média do saldo no fim de cada dia do período, até
+ * o instante), o saldo no instante, o giro (consumo ÷ médio) e os dias de estoque (saldo ÷ consumo por dia).
+ */
+function giroDoEstoque(de: TrechoSql, ate: TrechoSql, instante: TrechoSql, areas: AreaEstoque[], fuso: string) {
+  const fim = sql`least(${ate}, ${instante})`;
+  return sql`
+    WITH c AS (
+      SELECT v.item_id, v.area, sum(${CONSUMO_DO_LIQUIDO}) AS consumo FROM (${liquidosDoEstoque(de, ate, instante, areas)}) v
+      GROUP BY v.item_id, v.area HAVING sum(${CONSUMO_DO_LIQUIDO}) > 0
+    ), agora AS (
+      -- O que está na loja (em uso e guardado, com o bloqueado e o vencido); o "a receber" ainda não chegou.
+      SELECT s.item_id, s.area, sum(s.quantidade) AS q FROM estoque_saldo s JOIN c ON c.item_id = s.item_id AND c.area = s.area
+      WHERE s.local <> 'a_receber' GROUP BY s.item_id, s.area
+    ), linhas AS (
+      -- Tudo o que mexeu no saldo destes itens depois do começo do período (para voltar o saldo de agora a cada dia).
+      SELECT l.item_id, l.area, m.criado_em, l.quantidade FROM estoque_movimento m JOIN estoque_movimento_linha l ON l.movimento_id = m.id
+      JOIN c ON c.item_id = l.item_id AND c.area = l.area WHERE m.criado_em >= ${de} AND l.local <> 'a_receber'
+    ), pontas AS (
+      SELECT c.item_id, c.area, c.consumo,
+        coalesce(a.q, 0) - coalesce((SELECT sum(x.quantidade) FROM linhas x WHERE x.item_id = c.item_id AND x.area = c.area AND x.criado_em > ${instante}), 0) AS no_instante,
+        coalesce(a.q, 0) - coalesce((SELECT sum(x.quantidade) FROM linhas x WHERE x.item_id = c.item_id AND x.area = c.area AND x.criado_em > ${fim}), 0) AS no_fim
+      FROM c LEFT JOIN agora a ON a.item_id = c.item_id AND a.area = c.area
+    ), dias AS (
+      SELECT g::date AS dia FROM generate_series((${de} AT TIME ZONE ${fuso})::date, ((${fim} - interval '1 microsecond') AT TIME ZONE ${fuso})::date, interval '1 day') g
+    ), por_dia AS (
+      SELECT x.item_id, x.area, (x.criado_em AT TIME ZONE ${fuso})::date AS dia, sum(x.quantidade) AS q FROM linhas x WHERE x.criado_em <= ${fim} GROUP BY 1, 2, 3
+    ), saldos AS (
+      -- O saldo no fim de cada dia: o do fim do período menos o que entrou (e mais o que saiu) nos dias depois dele.
+      SELECT p.item_id, p.area, d.dia,
+        p.no_fim - coalesce(sum(coalesce(pd.q, 0)) OVER (PARTITION BY p.item_id, p.area ORDER BY d.dia DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS saldo
+      FROM pontas p CROSS JOIN dias d LEFT JOIN por_dia pd ON pd.item_id = p.item_id AND pd.area = p.area AND pd.dia = d.dia
+    ), medio AS (SELECT s.item_id, s.area, avg(s.saldo) AS medio FROM saldos s GROUP BY s.item_id, s.area)
+    SELECT p.item_id, p.area, coalesce(i.nome, f.nome) AS nome, coalesce(i.unidade_base, f.unidade_rendimento) AS unidade,
+      ${Q4(sql`p.consumo`)} AS consumo_q4, ${Q4(sql`greatest(md.medio, 0)`)} AS medio_q4, ${Q4(sql`greatest(p.no_instante, 0)`)} AS hoje_q4,
+      CASE WHEN md.medio > 0 THEN round(p.consumo / md.medio, 2) END AS giro,
+      round(greatest(p.no_instante, 0) / (p.consumo / (extract(epoch FROM ${fim} - ${de}) / 86400)), 1) AS dias
+    FROM pontas p JOIN medio md ON md.item_id = p.item_id AND md.area = p.area
+    JOIN estoque_item e ON e.id = p.item_id LEFT JOIN ingrediente i ON i.id = e.ingrediente_id LEFT JOIN ficha f ON f.id = e.preparo_id`;
+}
+
+type LinhaDoGiro = { item_id: number; area: AreaEstoque; nome: string; unidade: string; consumo_q4: string; medio_q4: string; hoje_q4: string; giro: string | null; dias: string | null };
+const itemDoGiro = (x: LinhaDoGiro): ItemDoGiro => ({
+  itemId: x.item_id,
+  area: x.area,
+  nomeDaArea: NOME_DA_AREA[x.area],
+  nome: x.nome,
+  unidade: x.unidade,
+  consumoQ4: Number(x.consumo_q4),
+  medioQ4: Number(x.medio_q4),
+  hojeQ4: Number(x.hoje_q4),
+  giro: x.giro === null ? null : Number(x.giro).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  dias: x.dias === null ? null : Number(x.dias).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+});
+/** Os que acabam primeiro antes; depois o maior consumo. */
+const ORDEM_DO_GIRO = sql`g.dias ASC NULLS LAST, g.consumo_q4 DESC, g.item_id, g.area`;
+const ACABANDO = sql`g.dias <= ${DIAS_PARA_ACABAR}`;
+
+/** A sobra de produção x produzido dos preparos da casa, por área (D6). */
+function sobraDosPreparos(de: TrechoSql, ate: TrechoSql, instante: TrechoSql, areas: AreaEstoque[], comValor: boolean) {
+  return sql`
+    SELECT v.item_id, v.area, f.nome, f.unidade_rendimento AS unidade,
+      ${Q4(sql`coalesce(sum(v.net) FILTER (WHERE v.tipo = 'producao' AND v.net > 0), 0)`)} AS produzido_q4,
+      ${Q4(sql`coalesce(sum(-v.net) FILTER (WHERE v.tipo = 'perda' AND v.motivo = 'sobra_descartada'), 0)`)} AS sobra_q4,
+      CASE WHEN ${comValor} THEN coalesce(sum(-mi.valor_centavos) FILTER (WHERE v.tipo = 'perda' AND v.motivo = 'sobra_descartada'), 0) END AS sobra_centavos
+    FROM (${liquidosDoEstoque(de, ate, instante, areas)}) v
+    JOIN estoque_item e ON e.id = v.item_id AND e.preparo_id IS NOT NULL JOIN ficha f ON f.id = e.preparo_id
+    LEFT JOIN estoque_movimento_item mi ON mi.movimento_id = v.movimento_id AND mi.item_id = v.item_id
+    GROUP BY v.item_id, v.area, f.nome, f.unidade_rendimento
+    HAVING coalesce(sum(v.net) FILTER (WHERE v.tipo = 'producao' AND v.net > 0), 0) > 0
+      OR coalesce(sum(-v.net) FILTER (WHERE v.tipo = 'perda' AND v.motivo = 'sobra_descartada'), 0) > 0`;
+}
+const porcentoDaSobra = (sobra: number, produzido: number) =>
+  produzido > 0 ? (Math.round((sobra * 1000) / produzido) / 10).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : null;
+
+export async function paineisDeEstoque(db: Banco, ator: Ator | null, dados: unknown = {}, opcoes: { agora?: Date; tempoMaximoMs?: number } = {}): Promise<PaineisDeEstoque> {
+  const quem0 = await exigir(db, ator, ACAO_DOS_PAINEIS, { tipo: "paineis" });
+  const d = lerDados(esquemaDoEstoque, dados);
+  const { quem, vista } = await conferirFiltro(db, quem0, d);
+  const areas = await areasPedidas(db, quem, d.area);
+  const filtro = { ...filtroDe(d), ...(d.area ? { area: d.area } : {}) };
+  const comValor = pode(quem.cargoAtivo, "custos.ver") && areasDoEstoqueNoPainel(quem).length === AREAS_ESTOQUE.length;
+  return soLeitura(db, opcoes.tempoMaximoMs, async (trx) => {
+    const { i, hoje, agora } = await intervalos(trx, quem.unidadeId, filtro, await relogio(trx, opcoes.agora));
+    const instante = sql`${agora}::timestamptz`;
+    const de = sql`${i.de}::timestamptz`;
+    const ate = sql`${i.ate}::timestamptz`;
+    const base = { filtro, vista, de: i.diaDe, ate: i.diaAte, comparacao: comparacaoDo(filtro, i), agora: agora.toISOString(), fuso: i.fuso, hoje, areas };
+    if (areas.length === 0) return { ...base, itensComConsumo: 0, acabando: 0, giro: [], sobra: [], sobraCentavos: null };
+    const g = await sql<LinhaDoGiro & { total: number; acabando: number }>`
+      WITH g AS MATERIALIZED (${giroDoEstoque(de, ate, instante, areas, i.fuso)})
+      SELECT g.*, count(*) OVER ()::int AS total, (count(*) FILTER (WHERE ${ACABANDO}) OVER ())::int AS acabando FROM g ORDER BY ${ORDEM_DO_GIRO}`.execute(trx);
+    const s = await sql<{ item_id: number; area: AreaEstoque; nome: string; unidade: string; produzido_q4: string; sobra_q4: string; sobra_centavos: string | null }>`
+      SELECT s.* FROM (${sobraDosPreparos(de, ate, instante, areas, comValor)}) s ORDER BY s.sobra_q4 DESC, s.produzido_q4 DESC, s.item_id, s.area`.execute(trx);
+    const sobra: SobraDoPreparo[] = s.rows.map((x) => ({
+      itemId: x.item_id,
+      area: x.area,
+      nomeDaArea: NOME_DA_AREA[x.area],
+      nome: x.nome,
+      unidade: x.unidade,
+      produzidoQ4: Number(x.produzido_q4),
+      sobraQ4: Number(x.sobra_q4),
+      porcento: porcentoDaSobra(Number(x.sobra_q4), Number(x.produzido_q4)),
+      sobraCentavos: comValor ? Number(x.sobra_centavos ?? 0) : null,
+    }));
+    return {
+      ...base,
+      itensComConsumo: g.rows[0]?.total ?? 0,
+      acabando: g.rows[0]?.acabando ?? 0,
+      giro: g.rows.slice(0, ITENS_NO_GIRO).map(itemDoGiro),
+      sobra,
+      sobraCentavos: comValor ? sobra.reduce((t, x) => t + (x.sobraCentavos ?? 0), 0) : null,
+    };
+  });
+}
+
+/** Quantos itens o painel do giro mostra (os que acabam primeiro); a lista mostra todos. */
+const ITENS_NO_GIRO = 30;
+const NOME_DO_MOVIMENTO: Readonly<Record<string, string>> = { consumo: "Venda e uso", devolucao: "Devolução", producao: "Produção de preparo", perda: "Sobra descartada" };
+
+/** As listas do estoque: os itens do giro, os movimentos do consumo de um item e os da sobra de um preparo. */
+async function areasDaListaDoEstoque(db: Banco, quem: Ator, area: AreaEstoque | undefined): Promise<AreaEstoque[]> {
+  if (areasDoEstoqueNoPainel(quem).length === 0) await exigir(db, quem, "estoque.cozinha", { tipo: "estoque" });
+  return areasPedidas(db, quem, area);
+}
+
+async function listaDoEstoque(
+  db: Banco,
+  areas: AreaEstoque[],
+  d: { alvo: AlvoDaOrigem; area?: AreaEstoque; itemId?: number; acabando?: boolean },
+  limites: { de: Date; ate: Date; instante: Date; fuso: string },
+  base: Omit<ListaDeOrigem, "titulo" | "ateAs" | "soma" | "paginas" | "linhas">,
+): Promise<ListaDeOrigem> {
+  const de = sql`${limites.de}::timestamptz`;
+  const ate = sql`${limites.ate}::timestamptz`;
+  const instante = sql`${limites.instante}::timestamptz`;
+  const pular = (base.pagina - 1) * LINHAS_DA_ORIGEM_POR_PAGINA;
+  const ateAs = (await sql<{ h: string }>`SELECT to_char(${ate} AT TIME ZONE ${limites.fuso}, 'HH24:MI') AS h`.execute(db)).rows[0]!.h;
+  const comum = { ...base, ateAs: ateAs === "00:00" ? null : ateAs };
+  const vazia = { centavos: null, pedidos: null, quantidade: null };
+
+  if (d.alvo === "estoqueItens") {
+    const r = await sql<LinhaDoGiro & { total: number }>`
+      WITH g AS MATERIALIZED (${giroDoEstoque(de, ate, instante, areas, limites.fuso)})
+      SELECT g.*, count(*) OVER ()::int AS total FROM g WHERE ${d.acabando ? ACABANDO : sql`true`}
+      ORDER BY ${ORDEM_DO_GIRO} LIMIT ${LINHAS_DA_ORIGEM_POR_PAGINA} OFFSET ${pular}`.execute(db);
+    const n = r.rows[0]?.total ?? (pular > 0 ? (await sql<{ n: number }>`SELECT count(*)::int AS n FROM (${giroDoEstoque(de, ate, instante, areas, limites.fuso)}) g WHERE ${d.acabando ? ACABANDO : sql`true`}`.execute(db)).rows[0]!.n : 0);
+    return {
+      ...comum,
+      titulo: d.acabando ? `Itens que acabam em até ${DIAS_PARA_ACABAR} dias` : "Itens com consumo",
+      soma: { ...vazia, eventos: n },
+      paginas: Math.max(1, Math.ceil(n / LINHAS_DA_ORIGEM_POR_PAGINA)),
+      linhas: r.rows.map((x) => ({ tipo: "item_do_estoque" as const, ...itemDoGiro(x) })),
+    };
+  }
+
+  // Os movimentos de um item numa área: o consumo (o que forma o número do giro) ou a produção e a sobra (D6).
+  const sobra = d.alvo === "estoqueSobra";
+  const parte = sobra
+    ? sql`CASE WHEN v.tipo = 'producao' AND v.net > 0 THEN v.net WHEN v.tipo = 'perda' AND v.motivo = 'sobra_descartada' THEN -v.net ELSE 0 END`
+    : CONSUMO_DO_LIQUIDO;
+  const r = await sql<{ n: number; q4: string; sobra_q4: string; movimento_id: string | null; tipo: string | null; criado_em: Date | null; l_q4: string | null }>`
+    WITH v AS MATERIALIZED (
+      SELECT v.*, ${Q4(parte)} AS q4 FROM (${liquidosDoEstoque(de, ate, instante, areas)}) v
+      WHERE v.item_id = ${d.itemId!} AND ${sobra ? sql`((v.tipo = 'producao' AND v.net > 0) OR (v.tipo = 'perda' AND v.motivo = 'sobra_descartada'))` : sql`v.tipo IN ('consumo', 'devolucao', 'producao')`}),
+      v2 AS (SELECT * FROM v WHERE v.q4 <> 0),
+      t AS (SELECT count(*)::int AS n, coalesce(sum(v2.q4) FILTER (WHERE v2.tipo <> 'perda'), 0)::text AS q4, coalesce(sum(v2.q4) FILTER (WHERE v2.tipo = 'perda'), 0)::text AS sobra_q4 FROM v2)
+    SELECT t.*, l.* FROM t LEFT JOIN LATERAL (
+      SELECT v2.movimento_id::text, v2.tipo, v2.criado_em, v2.q4::text AS l_q4 FROM v2 ORDER BY v2.criado_em, v2.movimento_id, v2.area LIMIT ${LINHAS_DA_ORIGEM_POR_PAGINA} OFFSET ${pular}
+    ) l ON true`.execute(db);
+  const s = r.rows[0]!;
+  const item = (
+    await sql<{ nome: string }>`SELECT coalesce(i.nome, f.nome) AS nome FROM estoque_item e LEFT JOIN ingrediente i ON i.id = e.ingrediente_id LEFT JOIN ficha f ON f.id = e.preparo_id WHERE e.id = ${d.itemId!}`.execute(db)
+  ).rows[0];
+  if (!item) throw new ErroDeRegra("nao_encontrado", "Item do estoque não encontrado.");
+  return {
+    ...comum,
+    titulo: `${sobra ? "Sobra x produzido" : "Consumo"}: ${item.nome}${d.area ? ` (${NOME_DA_AREA[d.area]})` : ""}`,
+    soma: { ...vazia, eventos: s.n, q4: Number(s.q4), sobraQ4: sobra ? Number(s.sobra_q4) : null },
+    paginas: Math.max(1, Math.ceil(s.n / LINHAS_DA_ORIGEM_POR_PAGINA)),
+    linhas: r.rows
+      .filter((x) => x.movimento_id !== null)
+      .map((x) => ({ tipo: "movimento_do_estoque" as const, movimentoId: Number(x.movimento_id), quando: x.criado_em!.toISOString(), oQue: NOME_DO_MOVIMENTO[x.tipo!] ?? x.tipo!, q4: Number(x.l_q4) })),
   };
 }
