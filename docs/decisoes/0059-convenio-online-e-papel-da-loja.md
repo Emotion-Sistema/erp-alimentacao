@@ -1212,10 +1212,12 @@ Os dois estão testados. Nada novo foi preciso.
 **Limites.**
 - O processo da loja invadido em memória vê os segredos dos pedidos em andamento naquele instante; isso é inerente a quem
   atende o cliente.
-- **Entrar na conta da vítima** (revisão do PR 773, L2): quem tiver a sessão da conta do cliente (o cookie roubado, ou a
-  conta aberta num aparelho que não é dele) é, para o banco, o próprio cliente. Pela regra do "Acompanhar" da lista da conta,
-  ele cria um link dos pedidos daquela conta e, com o link, encerra a cobrança deles. A 0215 não separa o dono da conta de
-  quem entrou nela; isso é da proteção da sessão (o cookie e a saída da conta), não do papel da loja.
+- **Entrar na conta da vítima** (revisão do PR 773, L2; corrigido na revisão da 2ª rodada): a própria loja invadida, sabendo
+  só o e-mail do cliente, gera o código de entrada (ela sorteia e grava o código em `cliente_codigo`), entra na conta dele e
+  ganha uma sessão de verdade. Com ela, pela regra do "Acompanhar" da lista da conta, cria um link dos pedidos daquela conta e,
+  com o link, encerra a cobrança deles. Para o banco, quem entrou é o próprio cliente. É um limite do papel da loja, AINDA
+  ABERTO: o M1 da revisão do PR 470 (acima, "entrar com um e-mail conhecido"), cuja solução é o worker sortear e enviar o
+  código. Vale só para quem tem conta (o convidado não tem sessão) e só com o e-mail dele. A 0215 não muda isso.
 - Os passos seguintes da S7 estão em PRs separados (uma regra crítica por PR): a reposição (S7b, 0216), o UPDATE por coluna
   da loja (S7c, 0217) e o alarme de sequência (S7d).
 
@@ -1256,3 +1258,35 @@ lista da conta falham). A loja nova sobe junto com a migração; se a loja volta
 totem antigos gravam o mesmo que o banco confere).
 
 **L2:** o limite de entrar na conta da vítima, acima. **L3:** o comentário de `pedirConferencia` voltou para cima dela.
+## Adendo S8a (30/12/2026, migração 0221): a loja só marca "para quem" no item do próprio pedido (alergia)
+
+**O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava
+`pedido_item_para_quem` 'outra' no item do pedido online de OUTRO cliente enquanto a rodada dele esperava (o Pix sem pagar).
+- A 0102 só recusava depois do envio à cozinha; a 0112 só conferia que o item é de um pedido da loja online, de qualquer cliente.
+- 'outra' diz à cozinha que o item é para outra pessoa: o alerta de alergia do membro do Clube não vai com ele.
+- O item fica sem a escolha quando a conta não tinha alergia no "Pagar" (ou é convidado) e o membro registra a alergia antes de
+  pagar. Com a escolha "titular" já gravada, a chave única do item segura.
+Mexe com a segurança de quem come: por isso a S8 começa por aqui.
+
+**A correção.** O gatilho `pedido_item_para_quem_so_do_proprio` (BEFORE INSERT, só para `erp_loja`, função
+`loja_para_quem_so_do_proprio`, SECURITY DEFINER com o caminho fixo) só aceita a escolha do item de um pedido online que a loja
+grava NESTA transação (o `loja_pedido` com o `xmin` da transação; a loja não muda `loja_pedido`, então é a linha inserida agora).
+- O "Pagar" grava o `loja_pedido` e logo depois as escolhas, na mesma transação: continua passando.
+- A escolha pela mesa continua pelas funções do banco (`clube_mesa_para_outra`, com o segredo da mesa e o da conta), que gravam
+  no papel do dono e não passam por este gatilho.
+- O nome vem depois dos gatilhos da 0102 e da 0112: as recusas de antes (depois do envio, fora da loja online) continuam
+  aparecendo primeiro.
+
+**Testes** (`packages/dominio/testes/clube-alergias.teste.ts`, papéis reais da loja e da gestão):
+- o ataque: um membro sem alergia no "Pagar" registra a alergia antes de pagar; 'outra' no item dele é recusado; pago, a
+  cozinha mostra "ALERGIA: glúten" no item;
+- vários itens de dois clientes (convidado e conta) num INSERT só: recusado, nenhum marcado; os dois pagam normalmente;
+- os caminhos de verdade (o "para outra pessoa" no "Pagar", o alerta na cozinha, a escolha pela mesa) seguem nos testes que já
+  existiam (clube-alergias, clube-mesa).
+- `packages/banco/testes/migracao-0221.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 2, vermelhas: sem o "desta transação" (a regra da 0112 sozinha: os 2
+testes do ataque caem, era o furo); sem a conferência.
+
+**Implantação.** Só gatilho novo, sem mudar permissão nem código: a loja antiga e a nova gravam a escolha do mesmo jeito,
+entram em qualquer ordem. A volta reabre o furo: só com a confirmação do responsável.
