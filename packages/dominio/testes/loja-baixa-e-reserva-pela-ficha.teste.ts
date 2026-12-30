@@ -81,14 +81,21 @@ const vezesNaFicha = (fator: number) => (t: string) => (t.includes('from "ficha_
 const semPendencia = (t: string) => (t.includes('from "ficha_pendencia"') ? t.replace('from "ficha_pendencia" where', 'from "ficha_pendencia" where false and') : t);
 /**
  * A baixa sem linhas, com o detalhamento do consumo certo: a linha do movimento não é gravada e o saldo "anda" zero (o resto da
- * baixa, o item do movimento e o total do item, segue). Só a conferência da baixa pela ficha (0211) recusa.
+ * baixa, o item do movimento e o total do item, segue). Só a conferência da baixa pela ficha (0211) recusa. A reposição dessa
+ * baixa também some (o estado e os eventos não são gravados): sem isso, a 0216 recusa antes, na hora, a reposição de um item que
+ * a baixa não tocou (Segurança S7b), e a conferência da 0211 não é medida.
  */
+const EVENTO_DA_REPOSICAO = /^insert into "estoque_reposicao_evento" \((.*)\) values \((.*)\)$/;
 const baixaSemLinhas = (t: string) =>
   t.includes("INSERT INTO estoque_movimento_linha")
     ? t.replace("ORDER BY x.ordem", "WHERE false ORDER BY x.ordem")
     : t.includes("UPDATE estoque_saldo s SET quantidade = s.quantidade + x.q")
       ? t.replace("SET quantidade = s.quantidade + x.q", "SET quantidade = s.quantidade + 0 * x.q")
-      : t;
+      : t.includes("INSERT INTO estoque_reposicao_estado")
+        ? t.replace(/ AS x\s+ON CONFLICT/, " AS x WHERE false ON CONFLICT")
+        : EVENTO_DA_REPOSICAO.test(t)
+          ? t.replace(EVENTO_DA_REPOSICAO, (_, _c, v: string) => `SELECT ${v.split(", ").map((x) => `${x}::text`).join(", ")}`)
+          : t;
 const semItensNaFicha = (t: string) => (t.includes('from "ficha_item" as "i"') ? t.replace('where "i"."versao_id" in', 'where false and "i"."versao_id" in') : t);
 const COMECO = /^\s*begin/i;
 /** Só depois da reserva (no envio), em cada tentativa: o "Pagar" reserva certo e o envio baixa errado. */
