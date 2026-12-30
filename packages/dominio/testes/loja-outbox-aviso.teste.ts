@@ -308,9 +308,10 @@ describe("B5: o ticket repetido com outro agregado", () => {
 });
 
 /**
- * Uma mesa do mapa sem pedido aberto e sem chamado nos últimos 10 minutos. O chamado sem ter entrado vale um por mesa e motivo a
- * cada 5 minutos: com o chamado que outro arquivo deixou na mesma mesa (o mesa-qr.teste chama na m3), o deste teste não nasceria
- * e o texto lido seria o do outro (o CI dos PRs 732 e 737, 30/12/2026).
+ * Uma mesa do mapa sem pedido aberto, sem chamado nos últimos 10 minutos e sem chamado sem celular ainda em aberto. O chamado sem
+ * ter entrado vale um por mesa e motivo a cada 5 minutos, e (0199) não se repete enquanto o da mesa estiver sem resposta, de
+ * qualquer idade: com o chamado que outro arquivo deixou na mesma mesa (o mesa-qr.teste chama na m3), o deste teste não nasceria
+ * e o texto lido seria o do outro, ou nenhum (o CI dos PRs 732, 737 e 753, 30/12/2026).
  */
 async function mesaSemChamado(): Promise<string> {
   const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
@@ -318,11 +319,14 @@ async function mesaSemChamado(): Promise<string> {
     (
       await sql<{ mesa: string }>`
         SELECT p.mesa FROM pedido p WHERE p.unidade_id = ${unidade} AND p.mesa IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
-        UNION SELECT a.dados->>'mesa' FROM aviso a WHERE a.unidade_id = ${unidade} AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '10 minutes'`.execute(db)
+        UNION SELECT a.dados->>'mesa' FROM aviso a WHERE a.unidade_id = ${unidade} AND a.tipo = 'mesa.chamado' AND a.criado_em > now() - interval '10 minutes'
+        -- E sem chamado sem celular ainda em aberto, de qualquer idade (a regra da 0199: enquanto houver um, o toque novo é o mesmo).
+        UNION SELECT m.mesa FROM (SELECT DISTINCT a.dados->>'mesa' AS mesa FROM aviso a WHERE a.unidade_id = ${unidade} AND a.tipo = 'mesa.chamado') m
+          WHERE mesa_sem_entrar_em_aberto(${unidade}, m.mesa)`.execute(db)
     ).rows.map((x) => x.mesa),
   );
   const livre = [...MESAS_DA_LOJA].reverse().find((m) => !ocupadas.has(m.codigo));
-  if (!livre) throw new Error("Nenhuma mesa do mapa sem pedido aberto e sem chamado nos últimos 10 minutos.");
+  if (!livre) throw new Error("Nenhuma mesa do mapa sem pedido aberto e sem chamado recente ou em aberto.");
   return livre.codigo;
 }
 
