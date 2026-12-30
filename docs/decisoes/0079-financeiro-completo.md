@@ -478,3 +478,54 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - `packages/banco/testes/migracao-0212.teste.ts`: ida e volta; o vencimento só junto da entrada; a conta da compra nasce com a
   entrada; uma por entrada; o acerto só de um movimento daquela entrada, um por movimento; quem grava o quê; nada muda nem se
   apaga; a volta recusada com dados.
+
+## Adendo do PR 7 (30/12/2026): despesas fixas e rateio (H13 ajustada pela resposta R5; a exceção da H3)
+### Decisão
+- **A despesa fixa é um modelo** (aluguel, energia, internet...): descrição, categoria do plano de contas, fornecedor
+  (opcional), valor de cada mês, dia do vencimento, o rateio por frente e o "repetir todo mês". Lançado e mudado à mão pelos
+  sócios, pelo administrador e pelo programador, numa ação nova, **`financeiro.despesas_fixas`** (resposta R5: "deixe de forma
+  manual para os sócios e ADM colocarem"); o cargo Financeiro vê e não lança; o gerente (não sócio) nem vê. Mudar é uma versão
+  nova, inteira, com motivo (nada se apaga, RC-17); quem muda diz a versão que estava vendo (mudou antes: 409 `versao_mudou`).
+- **Rateio (H13):** o percentual de cozinha, cafeteria e delivery, digitado pela pessoa, em centésimos de ponto (100% = 10000;
+  33,33% = 3333; inteiro, nunca número quebrado), somando 100% (conferido no domínio e no banco, no fim da transação). Sem
+  rateio, a despesa é "comum" no resultado. O rateio fica na versão do modelo; a conta do mês aponta para a versão que a gerou
+  (o Resultado do mês, PR 18, lê dali).
+- **Aprovar o modelo (H3):** os sócios e o programador (`financeiro.contas_pagar_aprovar`), nunca quem criou o modelo ou gravou
+  versão dele. Mudou depois, volta a "a aprovar".
+- **A conta de cada mês, uma vez só (a chave é o modelo e o mês):** origem nova `despesa_fixa` na conta a pagar, com a
+  ligação `fin_conta_pagar_despesa_fixa` (UNIQUE modelo e mês, uma trava por modelo e mês). A conta tem a categoria, o
+  fornecedor e a descrição do modelo e o mês como competência (o banco confere).
+  - **À mão** ("lançar a conta do mês"; `financeiro.despesas_fixas`): com o valor e o vencimento do mês (a energia muda todo
+    mês), até 12 meses para trás ou para a frente; segue a aprovação de sempre.
+  - **Pelo "repetir"** (o worker, de hora em hora e ao subir, fila `financeiro-despesas-fixas`): no dia 1 ou 10 dias antes do
+    vencimento, o que vier primeiro (H13), com o valor e o vencimento do modelo (o banco confere que é igual). Olha o mês
+    anterior (a volta perdida na virada), o de hoje e o seguinte, nunca antes do "desde".
+  - **A exceção da H3:** a conta gerada pelo "repetir" de um modelo cuja versão que vale está aprovada já nasce aprovada, pela
+    pessoa que aprovou o modelo (com a auditoria `aprovar_conta_a_pagar` marcada `pelaDespesaFixa`). O worker só grava essa
+    aprovação (gatilho `fin_conta_pagar_aprovacao_do_worker`); a conta lançada à mão nunca herda.
+- **O mês que o worker não gerou** (categoria ou fornecedor desativados, por exemplo): um aviso por modelo e mês aos sócios, ao
+  administrador, ao financeiro e ao programador ("Despesa fixa sem a conta do mês", destino Contas a pagar), sem o erro técnico
+  (que fica em `fin_despesa_fixa_falha`); o aviso sai sozinho quando a conta daquele mês nasce. O erro passageiro (deadlock,
+  serialização, trava, conexão) não avisa: a volta seguinte, uma hora depois, tenta de novo.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D46. Rateio só na despesa fixa.** A conta avulsa (lançada à mão em Contas a pagar) fica "comum" no resultado; ratear uma
+  conta avulsa fica para quando o responsável pedir.
+- **D47. "Repetir todo mês" começa num mês escolhido** ("a partir de"), deste mês até 2 anos à frente. Ligar de novo (ou mudar o
+  começo) pede um começo deste mês em diante: os meses que passaram desligados nunca são gerados (evita pagar em dobro a conta
+  que já foi lançada à mão).
+- **D48. Dia do vencimento de 1 a 31;** no mês sem esse dia (31 em abril, 30 em fevereiro), o último dia do mês.
+- **D49. O modelo mudado sem aprovação ainda gera a conta do mês** (para não faltar a conta), que nasce "a aprovar"; a
+  aprovação herdada só vem da versão que vale aprovada. Se quem aprovou perdeu o cargo, a conta nasce "a aprovar".
+- **D50. Um mês por modelo:** o mês que já tem conta (mesmo cancelada) não ganha outra pela despesa fixa; para uma segunda
+  despesa no mesmo mês, uma conta avulsa.
+- **D51. A tela das despesas fixas fica para o PR 7b** (visual Balcão, dentro do Financeiro): este PR entrega o servidor, as
+  rotas (na matriz de permissões) e o rateio no detalhe da conta a pagar.
+
+### Evidência
+- Migração **0214** (reservada pelo coordenador; conferida livre): `fin_despesa_fixa`, `_versao`, `_rateio`, `_aprovacao`,
+  `fin_conta_pagar_despesa_fixa`, `fin_despesa_fixa_falha`; a origem `despesa_fixa`; o worker passa a gravar também a conta
+  da despesa fixa (e só ela, além da compra). Volta recusada com dados.
+- `packages/banco/testes/migracao-0214.teste.ts` (5 testes) e `packages/dominio/testes/financeiro-despesas-fixas.teste.ts`
+  (8 testes, com a gestão e o worker nos papéis de verdade); rotas em `matriz-api.teste.ts`; a ação nova em `matriz.teste.ts`
+  e na 0011.

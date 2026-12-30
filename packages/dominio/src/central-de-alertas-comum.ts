@@ -255,6 +255,8 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fin.conta_pagar.compra_corrigida": { icone: "recibo", titulo: "Custo da compra corrigido", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   "fin.conta_pagar.compra_incompleta": { icone: "recibo", titulo: "Compra com valor incompleto", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   "fin.conta_pagar.compra_falhou": { icone: "recibo", titulo: "Compra não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // O mês que o "repetir" da despesa fixa não gerou (E30 PR 7): sai sozinho quando a conta daquele mês nasce (migração 0214).
+  "fin.despesa_fixa.falhou": { icone: "recibo", titulo: "Despesa fixa sem a conta do mês", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */
