@@ -91,9 +91,10 @@ function textoDaSoma(o: ListaDeOrigem): string {
   if (o.forma === "semVenda") {
     const ev = o.soma.eventos ?? 0;
     const d = o.soma.decimos ?? 0;
-    return `${numero(ev)} ${ev === 1 ? "vez" : "vezes"}, ${textoDeSegundos(o.soma.segundos ?? 0)} sem venda; estimativa ${textoDeDecimos(d)} ${d === 10 ? "unidade" : "unidades"}${
-      o.soma.centavos !== null ? ` (${reais(o.soma.centavos)})` : ""
-    }`;
+    const estimativa = [o.soma.decimos !== null && o.soma.decimos !== undefined ? `${textoDeDecimos(d)} ${d === 10 ? "unidade" : "unidades"}` : null, o.soma.centavos !== null ? reais(o.soma.centavos) : null]
+      .filter(Boolean)
+      .join(", ");
+    return `${numero(ev)} ${ev === 1 ? "vez" : "vezes"}, ${textoDeSegundos(o.soma.segundos ?? 0)} sem venda${estimativa ? `; estimativa ${estimativa}` : ""}`;
   }
   if (o.forma === "preparos") {
     const ev = o.soma.eventos ?? 0;
@@ -279,7 +280,7 @@ export function GavetaDaOrigem({
                     o.forma === "dias"
                       ? "A soma por dia (seu cargo vê o valor sem a lista dos pedidos)."
                       : o.forma === "semVenda"
-                        ? "Cada linha é um período sem venda (cortado no período e na hora do painel)."
+                        ? "Cada linha é um período sem venda do produto, com os canais juntos (sem venda na loja e no delivery na mesma hora conta uma vez), cortado no período e na hora do painel."
                         : "Toque num pedido para ver a linha do tempo dele."
                   }${
                     conferido ? " A lista inteira soma o número do painel." : ""
@@ -440,7 +441,9 @@ export function GavetaDaOrigem({
                           <td data-rotulo="Até">{l.fim ? quando(l.fim) : "ainda sem venda"}</td>
                           <td data-rotulo="Tempo">{textoDeSegundos(l.segundos)}</td>
                           <td data-rotulo="Estimativa">
-                            {l.decimos === null ? "sem base" : `${textoDeDecimos(l.decimos)} un.${l.centavos !== null ? ` (${reais(l.centavos)})` : ""}`}
+                            {l.semBase
+                              ? "sem base"
+                              : [l.decimos !== null ? `${textoDeDecimos(l.decimos)} un.` : null, l.centavos !== null ? reais(l.centavos) : null].filter(Boolean).join(", ")}
                           </td>
                         </tr>
                       ) : l.tipo === "preparo" ? (

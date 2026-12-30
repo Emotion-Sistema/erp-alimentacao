@@ -299,14 +299,20 @@ export type LinhaDaListaDeOrigem =
       tipo: "sem_venda";
       produtoId: number;
       produto: string;
-      canal: CanalDoSemVenda;
+      /**
+       * Os canais que ficaram sem venda nesse horário (B1 da revisão do PR 749): sem o filtro de canal, os períodos do produto
+       * que se sobrepõem entre a loja e o delivery vêm juntos numa linha só ("Loja e Delivery"), com a união dos horários.
+       */
+      canais: CanalDoSemVenda[];
       nomeDoCanal: string;
       motivo: string;
+      /** Sem base (produto com menos de 4 semanas de cadastro): fora da estimativa. */
+      semBase: boolean;
       /** O começo e o fim dentro do período do painel (o período sem venda pode ter começado antes); fim nulo: ainda sem venda. */
       inicio: string;
       fim: string | null;
       segundos: number;
-      /** A estimativa em décimos de unidade; nulo: sem base (produto com menos de 4 semanas de cadastro). */
+      /** A estimativa em décimos de unidade (a soma dos canais); nulo sem base ou sem os pedidos (o financeiro, L2). */
       decimos: number | null;
       /** A estimativa em R$ (nulo sem o dinheiro ou sem base). */
       centavos: number | null;
@@ -518,7 +524,8 @@ export type ProdutoSemVenda = {
   vezes: number;
   /** Quantas das vezes ficaram sem base (fora da estimativa). */
   semBase: number;
-  decimos: number;
+  /** Nulo sem os pedidos (o financeiro vê o tempo e o R$, sem unidades; L2 da revisão do PR 749). */
+  decimos: number | null;
   centavos: number | null;
 };
 export type DiaSemVenda = { dia: string; produtos: number; vezes: number; segundos: number };
@@ -534,11 +541,15 @@ export type PaineisDeVendaPerdida = {
   agora: string;
   fuso: string;
   hoje: string;
-  /** O tempo sem venda (segundos), quantas vezes, quantos produtos, e a estimativa (décimos de unidade e R$; sem as vezes sem base). */
+  /**
+   * O tempo sem venda (segundos) e quantas vezes, por produto, juntando os canais (a união dos horários; B1 da revisão do PR
+   * 749); quantos produtos; e a estimativa, que soma os canais (décimos de unidade, nulo sem os pedidos; e R$), sem as vezes
+   * sem base.
+   */
   segundos: NumeroComparado;
   vezes: NumeroComparado;
   produtos: NumeroComparado;
-  decimos: NumeroComparado;
+  decimos: NumeroComparado | null;
   /** Nulo sem o dinheiro. */
   centavos: NumeroComparado | null;
   /** Quantas vezes do período atual ficaram sem base. */

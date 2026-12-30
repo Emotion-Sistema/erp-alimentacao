@@ -16,7 +16,7 @@ CREATE TABLE produto_sem_venda_ronda (
   unidade_id integer NOT NULL REFERENCES unidade (id),
   em         timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-CREATE INDEX produto_sem_venda_ronda_unidade ON produto_sem_venda_ronda (unidade_id, id DESC);
+CREATE INDEX produto_sem_venda_ronda_unidade ON produto_sem_venda_ronda (unidade_id, em DESC);
 
 CREATE TABLE produto_sem_venda (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

@@ -210,12 +210,13 @@ async function conferirVendaPerdida(a: Ator, p: PaineisDeVendaPerdida, leituraEm
     expect([o.primeira.soma.segundos, o.primeira.soma.eventos, o.primeira.soma.decimos, o.primeira.soma.centavos], `total ${serie}`).toEqual([
       p.segundos[serie],
       p.vezes[serie],
-      p.decimos[serie],
+      p.decimos ? p.decimos[serie] : null,
       p.centavos ? p.centavos[serie] : null,
     ]);
     expect(o.linhas.length).toBe(p.vezes[serie]);
     expect(o.linhas.reduce((t, l) => t + ("segundos" in l ? l.segundos : 0), 0)).toBe(o.primeira.soma.segundos);
-    expect(o.linhas.reduce((t, l) => t + (l.tipo === "sem_venda" ? (l.decimos ?? 0) : 0), 0)).toBe(o.primeira.soma.decimos);
+    if (p.decimos) expect(o.linhas.reduce((t, l) => t + (l.tipo === "sem_venda" ? (l.decimos ?? 0) : 0), 0)).toBe(o.primeira.soma.decimos);
+    if (p.centavos) expect(o.linhas.reduce((t, l) => t + (l.tipo === "sem_venda" ? (l.centavos ?? 0) : 0), 0)).toBe(o.primeira.soma.centavos);
     expect(new Set(o.linhas.map((l) => (l.tipo === "sem_venda" ? l.produtoId : 0))).size).toBe(p.produtos[serie]);
   }
   for (const g of p.porProduto) {
@@ -244,11 +245,11 @@ describe("o painel da venda perdida: o número abre a lista", () => {
   }
   const fechar = async (id: string, fim: string) => sql`INSERT INTO produto_sem_venda_fim (sem_venda_id, motivo, ronda_id, em) VALUES (${id}::bigint, 'voltou', ${await ronda(fim)}::bigint, ${fim}::timestamptz)`.execute(db);
   /** Uma venda (enviada) do produto, na hora dada. */
-  const venda = (produto: number, qtd: number, em: string, tipo: "balcao" | "mesa" = "balcao") =>
+  const venda = (produto: number, qtd: number, em: string, tipo: "balcao" | "mesa" | "delivery" = "balcao") =>
     semGatilhos(async (trx) => {
       const p = (
         await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, mesa, nome, canal, aberto_por, aberto_em)
-          VALUES (${u}, ${tipo}, ${tipo === "mesa" ? "m1" : null}, ${tipo === "mesa" ? null : "Cliente Fictício"}, 'loja', ${socio.usuarioId}, ${em}::timestamptz) RETURNING id`.execute(trx)
+          VALUES (${u}, ${tipo === "delivery" ? "retirada" : tipo}, ${tipo === "mesa" ? "m1" : null}, ${tipo === "mesa" ? null : "Cliente Fictício"}, ${tipo === "delivery" ? "delivery" : "loja"}, ${socio.usuarioId}, ${em}::timestamptz) RETURNING id`.execute(trx)
       ).rows[0]!.id;
       const r = (
         await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por, criada_em, estado, enviada_por, enviada_em)
@@ -270,6 +271,8 @@ describe("o painel da venda perdida: o número abre a lista", () => {
     await venda(x, 2, "2026-11-07T16:40:00Z");
     await venda(x, 2, "2026-10-31T16:05:00Z");
     await venda(x, 1, "2026-11-14T17:30:00Z");
+    // No delivery, às 13h: 14/11 4 (1 por hora), pelo preço do delivery (R$ 25,00; L1 da revisão do PR 749).
+    await venda(x, 4, "2026-11-14T16:30:00Z", "delivery");
     // Uma venda da base que foi cancelada não conta.
     await venda(x, 9, "2026-10-24T16:10:00Z");
     await semGatilhos(async (trx) => {
@@ -279,7 +282,8 @@ describe("o painel da venda perdida: o número abre a lista", () => {
     });
     // P1: X sem venda na loja das 13:30 às 14:30: 30 min × 2 + 30 min × 0,25 = 1,125 unidade (11 décimos), R$ 22,50.
     await periodo(x, "loja", "esgotado", "2026-11-21T16:30:00Z", "2026-11-21T17:30:00Z");
-    // P2: X sem venda no delivery desde as 13h, ainda aberto às 15h (2 h): sem venda no delivery na base, estimativa 0.
+    // P2: X sem venda no delivery desde as 13h, ainda aberto às 15h (2 h): 1 h × 1 por hora (às 13h) = 1 unidade, R$ 25,00.
+    // Junto com o P1 (loja, 13:30 às 14:30), o X fica sem venda das 13h às 15h: 2 h, uma vez (B1 da revisão do PR 749).
     p2 = await periodo(x, "delivery", "esgotado", "2026-11-21T16:00:00Z");
     // P3: Y "acabou" na loja das 14:00 às 14:20: sem base (cadastrado há menos de 4 semanas).
     await periodo(y, "loja", "acabou", "2026-11-21T17:00:00Z", "2026-11-21T17:20:00Z");
@@ -287,34 +291,42 @@ describe("o painel da venda perdida: o número abre a lista", () => {
     await periodo(x, "loja", "esgotado", "2026-11-14T16:00:00Z", "2026-11-14T16:10:00Z");
     // Um período depois do instante do painel não entra.
     await periodo(y, "loja", "esgotado", "2026-11-21T18:30:00Z", "2026-11-21T18:40:00Z");
+    // O worker no ar: a última ronda antes do instante é de 5 minutos antes (com ela, o P2 aberto vai até o instante; B2).
+    await ronda("2026-11-21T17:55:00Z");
+    // L1 da revisão do PR 749: um período às 22h30 de sexta (01:30 UTC de sábado) é da sexta, no dia da loja.
+    await periodo(y, "loja", "esgotado", "2026-11-21T01:30:00Z", "2026-11-21T01:50:00Z");
   });
 
   it("os números de hoje: tempo sem venda, vezes, produtos e a estimativa (com e sem base)", async () => {
     const p = await paineisDeVendaPerdida(db, na(socio, u), {}, agora);
+    // O X das 13h às 15h (loja e delivery juntos): 2 h, uma vez; o Y, 20 min. A estimativa soma os canais: 11 + 10 décimos,
+    // R$ 22,50 + R$ 25,00.
     expect([p.segundos, p.vezes, p.produtos, p.decimos, p.centavos, p.semBase]).toEqual([
-      { atual: 3600 + 7200 + 1200, anterior: 600 },
-      { atual: 3, anterior: 1 },
+      { atual: 7200 + 1200, anterior: 600 },
       { atual: 2, anterior: 1 },
-      { atual: 11, anterior: 2 },
-      { atual: 2250, anterior: 333 },
+      { atual: 2, anterior: 1 },
+      { atual: 21, anterior: 2 },
+      { atual: 4750, anterior: 333 },
       1,
     ]);
     expect(p.porProduto.map((g) => [g.produtoId, g.segundos, g.vezes, g.semBase, g.decimos, g.centavos])).toEqual([
-      [x, 10800, 2, 0, 11, 2250],
+      [x, 7200, 1, 0, 21, 4750],
       [y, 1200, 1, 1, 0, 0],
     ]);
-    expect(p.porDia).toEqual([{ dia: "2026-11-21", produtos: 2, vezes: 3, segundos: 12000 }]);
+    expect(p.porDia).toEqual([{ dia: "2026-11-21", produtos: 2, vezes: 2, segundos: 8400 }]);
     await conferirVendaPerdida(na(socio, u), p);
   });
 
   it("a lista mostra o período cortado no instante (o aberto vai até ele), o canal, o motivo e a estimativa", async () => {
     const p = await paineisDeVendaPerdida(db, na(socio, u), {}, agora);
     const o = await origemInteira(na(socio, u), { periodo: "hoje", alvo: "semVenda", instante: p.agora }, T);
-    expect(o.linhas.map((l) => (l.tipo === "sem_venda" ? [l.produtoId, l.nomeDoCanal, l.motivo, l.inicio, l.fim, l.segundos, l.decimos, l.centavos] : null))).toEqual([
-      [x, "Delivery", "Esgotado (estoque)", "2026-11-21T16:00:00.000Z", null, 7200, 0, 0],
-      [x, "Loja", "Esgotado (estoque)", "2026-11-21T16:30:00.000Z", "2026-11-21T17:30:00.000Z", 3600, 11, 2250],
-      [y, "Loja", "Acabou (produção)", "2026-11-21T17:00:00.000Z", "2026-11-21T17:20:00.000Z", 1200, null, null],
+    expect(o.linhas.map((l) => (l.tipo === "sem_venda" ? [l.produtoId, l.nomeDoCanal, l.motivo, l.inicio, l.fim, l.segundos, l.semBase, l.decimos, l.centavos] : null))).toEqual([
+      [x, "Loja e Delivery", "Esgotado (estoque)", "2026-11-21T16:00:00.000Z", null, 7200, false, 21, 4750],
+      [y, "Loja", "Acabou (produção)", "2026-11-21T17:00:00.000Z", "2026-11-21T17:20:00.000Z", 1200, true, null, null],
     ]);
+    // Por canal (com o filtro), cada período é uma linha.
+    const d = await origemInteira(na(socio, u), { periodo: "hoje", canal: "delivery", alvo: "semVenda", instante: p.agora }, T);
+    expect(d.linhas.map((l) => (l.tipo === "sem_venda" ? [l.nomeDoCanal, l.segundos, l.decimos, l.centavos] : null))).toEqual([["Delivery", 7200, 10, 2500]]);
   });
 
   it("no instante do painel: o fim gravado depois dele não muda a lista", async () => {
@@ -325,40 +337,76 @@ describe("o painel da venda perdida: o número abre a lista", () => {
     const o = await origemInteira(na(socio, u), { periodo: "hoje", alvo: "semVenda", canal: "delivery", instante: p.agora }, new Date("2026-11-21T18:10:00Z"));
     expect(o.linhas).toEqual([expect.objectContaining({ tipo: "sem_venda", fim: null, segundos: 7200 })]);
     const depois = await paineisDeVendaPerdida(db, na(socio, u), {}, { agora: new Date("2026-11-21T18:10:00Z") });
-    expect(depois.segundos.atual).toBe(3600 + 7500 + 1200);
+    expect(depois.segundos.atual).toBe(7500 + 1200);
     await conferirVendaPerdida(na(socio, u), depois);
   });
 
   it("filtro de canal: o delivery só tem o P2; a mesa tem os da loja, com a base só da mesa (zero)", async () => {
     const d = await paineisDeVendaPerdida(db, na(socio, u), { canal: "delivery" }, agora);
-    expect([d.vezes.atual, d.decimos.atual]).toEqual([1, 0]);
+    expect([d.vezes.atual, d.decimos!.atual, d.centavos!.atual]).toEqual([1, 10, 2500]);
     await conferirVendaPerdida(na(socio, u), d);
     const m = await paineisDeVendaPerdida(db, na(socio, u), { canal: "mesa" }, agora);
-    expect([m.vezes.atual, m.segundos.atual, m.decimos.atual]).toEqual([2, 4800, 0]);
+    expect([m.vezes.atual, m.segundos.atual, m.decimos!.atual]).toEqual([2, 4800, 0]);
     await conferirVendaPerdida(na(socio, u), m);
     const b = await paineisDeVendaPerdida(db, na(socio, u), { canal: "balcao" }, agora);
-    expect([b.vezes.atual, b.decimos.atual, b.centavos!.atual]).toEqual([2, 11, 2250]);
+    expect([b.vezes.atual, b.decimos!.atual, b.centavos!.atual]).toEqual([2, 11, 2250]);
   });
 
   it("quem vê: supervisor só a loja e sem R$; financeiro com R$; caixa não", async () => {
     const s = await paineisDeVendaPerdida(db, na(supervisor, u), {}, agora);
-    expect([s.vezes.atual, s.decimos.atual, s.centavos]).toEqual([2, 11, null]);
+    expect([s.vezes.atual, s.decimos!.atual, s.centavos]).toEqual([2, 11, null]);
     expect(s.porProduto.every((g) => g.centavos === null)).toBe(true);
     await conferirVendaPerdida(na(supervisor, u), s);
     const o = await origemDoNumero(db, na(supervisor, u), { alvo: "semVenda", instante: s.agora }, agora);
-    expect(o.linhas.every((l) => l.tipo === "sem_venda" && l.centavos === null && l.canal === "loja")).toBe(true);
+    expect(o.linhas.every((l) => l.tipo === "sem_venda" && l.centavos === null && l.canais.join() === "loja")).toBe(true);
     expect((await erroDe(paineisDeVendaPerdida(db, na(supervisor, u), { canal: "delivery" }, agora))).codigo).toBe("sem_permissao");
+    // O financeiro: o tempo e o R$, sem unidades (L2 da revisão do PR 749; H24).
     const f = await paineisDeVendaPerdida(db, na(financeiro, u), {}, agora);
-    expect([f.vezes.atual, f.centavos!.atual]).toEqual([3, 2250]);
+    expect([f.vezes.atual, f.segundos.atual, f.centavos!.atual, f.decimos]).toEqual([2, 8400, 4750, null]);
+    expect(f.porProduto.every((g) => g.decimos === null && g.centavos !== null)).toBe(true);
+    const fo = await origemDoNumero(db, na(financeiro, u), { alvo: "semVenda", instante: f.agora }, agora);
+    expect([fo.soma.decimos, fo.linhas.every((l) => l.tipo === "sem_venda" && l.decimos === null)]).toEqual([null, true]);
+    await conferirVendaPerdida(na(financeiro, u), f);
     const g = await paineisDeVendaPerdida(db, na(gerente, u), {}, agora);
-    expect(g.vezes.atual).toBe(3);
+    expect(g.vezes.atual).toBe(2);
     expect((await erroDe(paineisDeVendaPerdida(db, na(caixa, u), {}, agora))).codigo).toBe("sem_permissao");
     expect((await erroDe(origemDoNumero(db, na(caixa, u), { alvo: "semVenda" }, agora))).codigo).toBe("sem_permissao");
+  });
+
+  it("o dia é o da loja: o período das 22h30 de sexta (01:30 UTC de sábado) fica na sexta (L1 da revisão do PR 749)", async () => {
+    const p = await paineisDeVendaPerdida(db, na(socio, u), { periodo: "7dias" }, agora);
+    expect(p.porDia.find((g) => g.dia === "2026-11-20")).toEqual({ dia: "2026-11-20", produtos: 1, vezes: 1, segundos: 1200 });
+    expect(p.porDia.find((g) => g.dia === "2026-11-21")).toEqual({ dia: "2026-11-21", produtos: 2, vezes: 2, segundos: 8400 });
+    await conferirVendaPerdida(na(socio, u), p);
   });
 
   it("pedido inválido: atendente ou categoria; dia fora da venda perdida", async () => {
     expect((await erroDe(paineisDeVendaPerdida(db, na(socio, u), { atendenteId: 1 }, agora))).codigo).toBe("dados_invalidos");
     expect((await erroDe(origemDoNumero(db, na(socio, u), { alvo: "semVenda", categoriaId: 1 }, agora))).message).toBe("A venda perdida tem só o filtro de período e de canal.");
     expect((await erroDe(origemDoNumero(db, na(socio, u), { alvo: "vendas", dia: "2026-11-21" }, agora))).message).toBe("Dia só na venda perdida.");
+  });
+});
+
+describe("com o worker parado, o tempo não cresce (B2 da revisão do PR 749; H26)", () => {
+  it("o aberto termina na última ronda; a lista do mesmo instante não muda depois que o worker volta", async () => {
+    const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja parada")} FROM unidade WHERE id = ${socio.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    const z = (await salvarProduto(db, socio, { nome: nome("Pastel Z"), categoriaId: cat, precoCentavos: 900 })).id;
+    // Sem venda no delivery desde as 13h (16h UTC), com rondas de 5 em 5 minutos até 13:30; depois o worker parou.
+    const r0 = (await sql<{ id: string }>`INSERT INTO produto_sem_venda_ronda (unidade_id, em) VALUES (${u}, '2026-11-21T16:00:00Z') RETURNING id::text`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO produto_sem_venda (unidade_id, produto_id, canal, motivo, ronda_id, inicio) VALUES (${u}, ${z}, 'delivery', 'esgotado', ${r0}::bigint, '2026-11-21T16:00:00Z')`.execute(db);
+    for (const m of [5, 10, 15, 20, 25, 30]) await sql`INSERT INTO produto_sem_venda_ronda (unidade_id, em) VALUES (${u}, ${`2026-11-21T16:${String(m).padStart(2, "0")}:00Z`}::timestamptz)`.execute(db);
+    const quando = new Date("2026-11-21T17:00:00Z");
+    const p = await paineisDeVendaPerdida(db, na(socio, u), {}, { agora: quando });
+    expect([p.segundos.atual, p.vezes.atual]).toEqual([1800, 1]);
+    const antes = await origemInteira(na(socio, u), { periodo: "hoje", alvo: "semVenda", instante: p.agora }, quando);
+    expect(antes.linhas).toEqual([expect.objectContaining({ fim: "2026-11-21T16:30:00.000Z", segundos: 1800 })]);
+    // O worker volta às 17:05 (a ronda fecha o período em 16:30, "sem_ronda"): a lista do instante das 17h é a mesma.
+    const r1 = (await sql<{ id: string }>`INSERT INTO produto_sem_venda_ronda (unidade_id, em) VALUES (${u}, '2026-11-21T17:05:00Z') RETURNING id::text`.execute(db)).rows[0]!.id;
+    void r1;
+    const r30 = (await sql<{ id: string }>`SELECT id::text FROM produto_sem_venda_ronda WHERE unidade_id = ${u} AND em = '2026-11-21T16:30:00Z'`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO produto_sem_venda_fim (sem_venda_id, motivo, ronda_id, em) SELECT s.id, 'sem_ronda', ${r30}::bigint, '2026-11-21T16:30:00Z' FROM produto_sem_venda s WHERE s.unidade_id = ${u}`.execute(db);
+    const depois = await origemInteira(na(socio, u), { periodo: "hoje", alvo: "semVenda", instante: p.agora }, new Date("2026-11-21T17:10:00Z"));
+    expect(depois.linhas).toEqual(antes.linhas);
+    expect(depois.primeira.soma).toEqual(antes.primeira.soma);
   });
 });

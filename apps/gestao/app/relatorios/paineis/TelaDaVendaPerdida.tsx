@@ -76,9 +76,10 @@ export function TelaDaVendaPerdida({ p, erro }: { p: PaineisDeVendaPerdida; erro
 
       <BlocoDoPainel id="venda-perdida" titulo="Venda perdida (estimativa)">
         <p className="pn__nota pn__nota--bloco" data-testid="conta-da-estimativa">
-          Estimativa: a média do que o produto vendeu nas {SEMANAS_DA_ESTIMATIVA} semanas anteriores, no mesmo dia da semana e na mesma hora, vezes o tempo
-          que ficou sem venda{dinheiro ? ", pelo preço de hoje do cardápio" : ""}. Produto cadastrado há menos de {SEMANAS_DA_ESTIMATIVA} semanas fica sem base e
-          fora da estimativa{p.semBase > 0 ? ` (${vezes(p.semBase)} neste período)` : ""}. A ronda confere de 5 em 5 minutos.
+          Estimativa: a média do que o produto vendeu nas {SEMANAS_DA_ESTIMATIVA} semanas anteriores, no mesmo dia da semana e na mesma hora, em cada canal,
+          vezes o tempo que ficou sem venda naquele canal{dinheiro ? ", pelo preço base de hoje do cardápio (sem tamanhos nem adicionais)" : ""}. Produto cadastrado há menos de{" "}
+          {SEMANAS_DA_ESTIMATIVA} semanas fica sem base e fora da estimativa{p.semBase > 0 ? ` (${vezes(p.semBase)} neste período)` : ""}. O tempo sem venda junta os canais: sem
+          venda na loja e no delivery na mesma hora conta uma vez. A ronda confere de 5 em 5 minutos.
         </p>
         <NumerosDoPainel rotulo="Venda perdida">
           <NumeroDoPainel
@@ -97,14 +98,16 @@ export function TelaDaVendaPerdida({ p, erro }: { p: PaineisDeVendaPerdida; erro
             apoio={`${numero(p.produtos.atual)} ${p.produtos.atual === 1 ? "produto" : "produtos"}. ${comparacao}: ${vezes(p.vezes.anterior)}.`}
             aoAbrir={() => abrirTotal("Vezes sem venda", "eventos")}
           />
-          <NumeroDoPainel
-            id="sem-venda-unidades"
-            rotulo="Estimativa em unidades"
-            icone="pacote"
-            valor={textoDeDecimos(p.decimos.atual)}
-            apoio={`${comparacao}: ${unidades(p.decimos.anterior)}.`}
-            aoAbrir={() => abrirTotal("Estimativa em unidades", "decimos")}
-          />
+          {p.decimos && (
+            <NumeroDoPainel
+              id="sem-venda-unidades"
+              rotulo="Estimativa em unidades"
+              icone="pacote"
+              valor={textoDeDecimos(p.decimos.atual)}
+              apoio={`${comparacao}: ${unidades(p.decimos.anterior)}.`}
+              aoAbrir={() => abrirTotal("Estimativa em unidades", "decimos")}
+            />
+          )}
           {dinheiro && (
             <NumeroDoPainel
               id="sem-venda-reais"
@@ -131,7 +134,9 @@ export function TelaDaVendaPerdida({ p, erro }: { p: PaineisDeVendaPerdida; erro
                 nome: g.nome,
                 valor: g.segundos,
                 texto: textoDeSegundos(g.segundos),
-                apoio: `${maiuscula(vezes(g.vezes))}; estimativa ${unidades(g.decimos)}${g.centavos !== null ? ` (${reais(g.centavos)})` : ""}${g.semBase ? `; ${vezes(g.semBase)} sem base` : ""}.`,
+                apoio: `${maiuscula(vezes(g.vezes))}; estimativa ${[g.decimos !== null ? unidades(g.decimos) : null, g.centavos !== null ? reais(g.centavos) : null].filter(Boolean).join(", ")}${
+                  g.semBase ? `; ${vezes(g.semBase)} sem base` : ""
+                }.`,
                 aoAbrir: () =>
                   setAberto({
                     alvo: "semVenda",

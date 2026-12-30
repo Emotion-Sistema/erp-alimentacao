@@ -206,17 +206,30 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   - **H23:** a conta da disponibilidade é a interna (a mesma da lista de produtos da gestão): as últimas porções que a "regra
     das 3" guarda para o balcão não são venda perdida no delivery, são escolha da casa.
   - **H24:** a venda perdida não lista pedidos nem pessoas: abre para quem abre os Painéis (`paineis.ver`); o R$ da
-    estimativa só com o dinheiro (`caixa.fechamentos_ver`); o supervisor vê só a loja (sem o delivery) e sem R$.
+    estimativa só com o dinheiro (`caixa.fechamentos_ver`); as unidades da estimativa só com os pedidos
+    (`pedidos.ver_todos`), como as quantidades no resto dos Painéis: o financeiro vê o tempo e o R$, sem unidades (L2 da
+    revisão do PR 749, decisão do coordenador); o supervisor vê só a loja (sem o delivery) e sem R$.
   - **H25:** a estimativa (H4 do plano) é hora a hora, no fuso da loja: a média do que o produto vendeu (os itens enviados,
     sem os cancelados) nas 4 semanas anteriores, no mesmo dia da semana e na mesma hora, no mesmo canal (e na mesma origem,
-    com o filtro de canal), vezes a parte da hora que ficou sem venda, pelo preço de HOJE do cardápio no canal. Arredondada
+    com o filtro de canal), vezes a parte da hora que ficou sem venda, pelo preço BASE de HOJE do cardápio no canal (o do
+    produto: sem tamanhos nem adicionais, que a estimativa não inclui; L3 da revisão do PR 749). Arredondada
     por período (décimos de unidade e centavos), para o painel e a lista somarem igual. "Sem base": produto cadastrado há
     menos de 4 semanas antes do começo do período (fica fora da estimativa, mas o tempo sem venda conta). Limite conhecido:
     se o produto também ficou sem venda numa semana da base, a média sai menor.
   - **H26:** um buraco do worker (mais de 15 minutos entre duas rondas) fecha os períodos abertos na última ronda antes do
-    buraco: o tempo sem conferir não conta como "sem venda". Se ainda estiver sem venda, a ronda seguinte abre outro.
+    buraco: o tempo sem conferir não conta como "sem venda". Se ainda estiver sem venda, a ronda seguinte abre outro. O
+    painel faz o mesmo enquanto o worker está parado (B2 da revisão do PR 749, decisão do coordenador): se a última ronda
+    até o instante tem mais de 15 minutos, o período aberto termina nela (e não no instante). Assim a lista do mesmo
+    instante não muda depois que o worker volta e grava o fim.
   - **H27:** "Itens esgotados por dia" conta os produtos e os períodos pelo dia do começo (dentro do período do painel); o
     período que passa da meia-noite conta inteiro no dia em que começou.
+- **Tempo e vezes por produto, com os canais juntos (B1 da revisão do PR 749; decisão do coordenador):** sem o filtro de
+  canal, os períodos do mesmo produto que se sobrepõem (ou se encostam) entre a loja e o delivery viram um só, com a união
+  dos horários: sem venda na loja e no delivery na mesma hora conta uma vez (o produto X sem venda na loja das 13h30 às
+  14h30 e no delivery das 13h às 15h ficou 2 h sem venda, uma vez). A estimativa desse período junto é a SOMA das dos
+  canais (as vendas de cada canal são diferentes). A lista mostra os períodos juntos (escolhido por ser o mais claro: cada
+  linha soma no número, sem contar a mesma hora duas vezes), com os canais na linha ("Loja e Delivery"); com o filtro de
+  canal, cada linha é um período daquele canal.
 - **Números:** tempo sem venda, vezes, produtos, a estimativa em unidades e (com o dinheiro) em R$, com o período anterior;
   por produto (os 20 com mais tempo sem venda) e por dia. Cada número abre `semVenda` (com `produtoId` ou `dia`), a lista dos
   períodos cortados no período e no instante do painel (o aberto vai até o instante e aparece "ainda sem venda").

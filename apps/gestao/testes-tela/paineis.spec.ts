@@ -337,8 +337,9 @@ test("aba Tempos: cozinha, entrega e preparo; o número abre a lista", async ({ 
 });
 
 /**
- * Só no teste: dois períodos sem venda de hoje na loja da semente, gravados com rondas (como o worker): um de 20 minutos,
- * fechado, e um aberto há 5 minutos. Logo depois da meia-noite, o teste espera dar 35 minutos do dia.
+ * Só no teste: dois períodos sem venda de ONTEM na loja da semente (dia fixo, sem espera), gravados com rondas (como o
+ * worker): o A das 12h às 12h20, fechado, e o B desde as 23h30, ainda aberto. Uma ronda de agora mostra o worker no ar (sem
+ * ela, o B terminaria na última ronda; H26).
  */
 async function semVendaDoTeste() {
   if (consultar(`SELECT count(*) FROM produto_sem_venda s JOIN produto p ON p.id = s.produto_id WHERE p.nome LIKE 'Sem venda tela%'`) !== "0") return;
@@ -360,6 +361,7 @@ async function semVendaDoTeste() {
         }`);
   periodo("Sem venda tela A", "12 hours", "12 hours 20 minutes");
   periodo("Sem venda tela B", "23 hours 30 minutes", null);
+  sql(`INSERT INTO produto_sem_venda_ronda (unidade_id) VALUES (${loja})`);
 }
 
 test("aba Venda perdida: o tempo sem venda, a estimativa com a conta à mostra; o número abre os períodos", async ({ page }) => {

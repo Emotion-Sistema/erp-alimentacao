@@ -76,6 +76,7 @@ import { intervalosPersonalizados } from "./relatorio-vendas";
 import { CANAIS_DO_RELATORIO, DATA_MINIMA_DO_RELATORIO, DIAS_MAXIMOS_DO_RELATORIO, PERIODOS_DO_RELATORIO, diaLongo, type CanalDoRelatorio } from "./relatorio-vendas-comum";
 import { exigir, type Ator } from "./sessao";
 import { itensVendidos } from "./vendas-itens";
+import { MINUTOS_SEM_RONDA } from "./venda-perdida";
 import { ORIGEM_DO_PEDIDO } from "./pedido-origem";
 
 export * from "./paineis-comum";
@@ -1265,14 +1266,21 @@ function periodosSemVenda(unidadeId: number, de: TrechoSql, ate: TrechoSql, inst
       CASE WHEN q.sem_base THEN NULL ELSE round(e.unidades * 10)::int END AS decimos,
       CASE WHEN q.sem_base OR NOT ${dinheiro} THEN NULL ELSE round(e.unidades * q.preco)::bigint END AS centavos
     FROM (
-      SELECT s.id, s.produto_id, s.canal, s.motivo, g.ini, g.fim, f.em IS NULL AS aberto,
+      SELECT s.id, s.produto_id, s.canal, s.motivo, g.ini, g.fim, f.em IS NULL AND NOT g.parado AS aberto,
         floor(extract(epoch FROM g.fim - g.ini))::int AS segundos,
         pr.criado_em > g.ini - make_interval(days => ${7 * SEMANAS_DA_ESTIMATIVA}) AS sem_base,
         CASE WHEN s.canal = 'delivery' THEN coalesce(pr.preco_delivery_centavos, pr.preco_centavos) ELSE pr.preco_centavos END AS preco
       FROM produto_sem_venda s
       JOIN produto pr ON pr.id = s.produto_id
       LEFT JOIN produto_sem_venda_fim f ON f.sem_venda_id = s.id AND f.em <= ${instante}
-      CROSS JOIN LATERAL (SELECT greatest(s.inicio, ${de}) AS ini, least(coalesce(f.em, ${instante}), ${ate}, ${instante}) AS fim) g
+      -- O aberto vai até o instante, salvo com o worker parado (B2 da revisão do PR 749; H26): se a última ronda até o
+      -- instante tem mais de 15 minutos, ele termina nela, como a ronda seguinte vai gravar ("sem_ronda").
+      CROSS JOIN LATERAL (
+        SELECT greatest(s.inicio, ${de}) AS ini,
+          least(coalesce(f.em, CASE WHEN u.em < ${instante} - make_interval(mins => ${MINUTOS_SEM_RONDA}) THEN u.em ELSE ${instante} END), ${ate}, ${instante}) AS fim,
+          f.em IS NULL AND u.em < ${instante} - make_interval(mins => ${MINUTOS_SEM_RONDA}) AS parado
+        FROM (SELECT max(r.em) AS em FROM produto_sem_venda_ronda r WHERE r.unidade_id = s.unidade_id AND r.em <= ${instante}) u
+      ) g
       WHERE s.unidade_id = ${unidadeId} AND s.inicio < ${ate} AND s.inicio <= ${instante} AND g.fim > g.ini AND ${fx.periodo}
     ) q
     CROSS JOIN LATERAL (
@@ -1296,6 +1304,28 @@ function periodosSemVenda(unidadeId: number, de: TrechoSql, ate: TrechoSql, inst
     ) e`;
 }
 
+/**
+ * O tempo sem venda por produto, juntando os canais (B1 da revisão do PR 749; decisão do coordenador): os períodos do mesmo
+ * produto que se sobrepõem (ou se encostam) entre a loja e o delivery viram um só ("ilha"), com a união dos horários. A
+ * estimativa da ilha é a soma das estimativas dos períodos dela (as vendas de cada canal são diferentes). Sem o filtro de
+ * canal cada ilha pode juntar os dois canais; com ele, cada ilha é um período.
+ */
+function ilhasSemVenda(...a: Parameters<typeof periodosSemVenda>) {
+  return sql`
+    SELECT j.produto_id, min(j.ini) AS ini, max(j.fim) AS fim, bool_or(j.aberto) AS aberto,
+      floor(extract(epoch FROM max(j.fim) - min(j.ini)))::int AS segundos, bool_and(j.sem_base) AS sem_base,
+      array_agg(DISTINCT j.canal ORDER BY j.canal DESC) AS canais, array_agg(DISTINCT j.motivo ORDER BY j.motivo DESC) AS motivos,
+      sum(j.decimos)::int AS decimos, sum(j.centavos)::bigint AS centavos, min(j.id) AS id
+    FROM (
+      SELECT k.*, sum(k.comeca) OVER (PARTITION BY k.produto_id ORDER BY k.ini, k.fim, k.id) AS ilha
+      FROM (
+        SELECT q.*, CASE WHEN max(q.fim) OVER (PARTITION BY q.produto_id ORDER BY q.ini, q.fim, q.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) >= q.ini THEN 0 ELSE 1 END AS comeca
+        FROM (${periodosSemVenda(...a)}) q
+      ) k
+    ) j
+    GROUP BY j.produto_id, j.ilha`;
+}
+
 export async function paineisDeVendaPerdida(db: Banco, ator: Ator | null, dados: unknown = {}, opcoes: { agora?: Date; tempoMaximoMs?: number } = {}): Promise<PaineisDeVendaPerdida> {
   const quem0 = await exigir(db, ator, ACAO_DOS_PAINEIS, { tipo: "paineis" });
   const d = lerDados(esquemaDosTempos, dados);
@@ -1311,17 +1341,17 @@ export async function paineisDeVendaPerdida(db: Banco, ator: Ator | null, dados:
     const totais = await sql<Total>`
       SELECT 'atual' AS serie, count(*)::int AS vezes, count(DISTINCT q.produto_id)::int AS produtos, coalesce(sum(q.segundos), 0)::text AS segundos,
         coalesce(sum(q.decimos), 0)::text AS decimos, coalesce(sum(q.centavos), 0)::text AS centavos, count(*) FILTER (WHERE q.sem_base)::int AS sem_base
-      FROM (${periodosSemVenda(quem.unidadeId, de, ate, instante, i.fuso, fx, vista.dinheiro)}) q
+      FROM (${ilhasSemVenda(quem.unidadeId, de, ate, instante, i.fuso, fx, vista.dinheiro)}) q
       UNION ALL
       SELECT 'anterior', count(*)::int, count(DISTINCT q.produto_id)::int, coalesce(sum(q.segundos), 0)::text, coalesce(sum(q.decimos), 0)::text,
         coalesce(sum(q.centavos), 0)::text, count(*) FILTER (WHERE q.sem_base)::int
-      FROM (${periodosSemVenda(quem.unidadeId, sql`${i.antDe}::timestamptz`, sql`${i.antAte}::timestamptz`, instante, i.fuso, fx, vista.dinheiro)}) q`.execute(trx);
+      FROM (${ilhasSemVenda(quem.unidadeId, sql`${i.antDe}::timestamptz`, sql`${i.antAte}::timestamptz`, instante, i.fuso, fx, vista.dinheiro)}) q`.execute(trx);
     const a = totais.rows.find((x) => x.serie === "atual")!;
     const b = totais.rows.find((x) => x.serie === "anterior")!;
     const par = (k: "segundos" | "decimos" | "centavos") => ({ atual: Number(a[k]), anterior: Number(b[k]) });
 
     const grupos = await sql<{ tipo: "produto" | "dia"; chave: string; nome: string | null; vezes: number; produtos: number; segundos: string; decimos: string; centavos: string; sem_base: number }>`
-      WITH q AS MATERIALIZED (${periodosSemVenda(quem.unidadeId, de, ate, instante, i.fuso, fx, vista.dinheiro)})
+      WITH q AS MATERIALIZED (${ilhasSemVenda(quem.unidadeId, de, ate, instante, i.fuso, fx, vista.dinheiro)})
       SELECT 'produto' AS tipo, q.produto_id::text AS chave, pr.nome, count(*)::int AS vezes, 1 AS produtos, sum(q.segundos)::text AS segundos,
         coalesce(sum(q.decimos), 0)::text AS decimos, coalesce(sum(q.centavos), 0)::text AS centavos, count(*) FILTER (WHERE q.sem_base)::int AS sem_base
       FROM q JOIN produto pr ON pr.id = q.produto_id GROUP BY q.produto_id, pr.nome
@@ -1336,7 +1366,7 @@ export async function paineisDeVendaPerdida(db: Banco, ator: Ator | null, dados:
         segundos: Number(x.segundos),
         vezes: x.vezes,
         semBase: x.sem_base,
-        decimos: Number(x.decimos),
+        decimos: vista.pedidos ? Number(x.decimos) : null,
         centavos: vista.dinheiro ? Number(x.centavos) : null,
       }))
       .sort((p, q) => q.segundos - p.segundos || p.nome.localeCompare(q.nome, "pt-BR") || p.produtoId - q.produtoId)
@@ -1360,7 +1390,7 @@ export async function paineisDeVendaPerdida(db: Banco, ator: Ator | null, dados:
       segundos: par("segundos"),
       vezes: { atual: a.vezes, anterior: b.vezes },
       produtos: { atual: a.produtos, anterior: b.produtos },
-      decimos: par("decimos"),
+      decimos: vista.pedidos ? par("decimos") : null,
       centavos: vista.dinheiro ? par("centavos") : null,
       semBase: a.sem_base,
       porProduto,
@@ -1394,8 +1424,9 @@ async function listaDaVendaPerdida(
     id: string | null;
     produto_id: number | null;
     produto: string | null;
-    canal: "loja" | "delivery" | null;
-    motivo: "esgotado" | "acabou" | null;
+    canais: ("loja" | "delivery")[] | null;
+    motivos: ("esgotado" | "acabou")[] | null;
+    sem_base: boolean | null;
     ini: Date | null;
     fim: Date | null;
     aberto: boolean | null;
@@ -1404,11 +1435,11 @@ async function listaDaVendaPerdida(
     l_centavos: string | null;
   }>`
     WITH q AS MATERIALIZED (
-      SELECT q.* FROM (${periodosSemVenda(quem.unidadeId, sql`${limites.de}::timestamptz`, sql`${limites.ate}::timestamptz`, sql`${limites.instante}::timestamptz`, limites.fuso, fx, vista.dinheiro)}) q
+      SELECT q.* FROM (${ilhasSemVenda(quem.unidadeId, sql`${limites.de}::timestamptz`, sql`${limites.ate}::timestamptz`, sql`${limites.instante}::timestamptz`, limites.fuso, fx, vista.dinheiro)}) q
       WHERE ${recorte}),
       t AS (SELECT count(*)::int AS n, coalesce(sum(q.segundos), 0)::text AS segundos, coalesce(sum(q.decimos), 0)::text AS decimos, coalesce(sum(q.centavos), 0)::text AS centavos FROM q)
     SELECT t.*, l.* FROM t LEFT JOIN LATERAL (
-      SELECT q.id::text, q.produto_id, pr.nome AS produto, q.canal, q.motivo, q.ini, q.fim, q.aberto, q.segundos AS s, q.decimos AS l_decimos, q.centavos::text AS l_centavos
+      SELECT q.id::text, q.produto_id, pr.nome AS produto, q.canais, q.motivos, q.sem_base, q.ini, q.fim, q.aberto, q.segundos AS s, q.decimos AS l_decimos, q.centavos::text AS l_centavos
       FROM q JOIN produto pr ON pr.id = q.produto_id
       ORDER BY q.ini, q.id LIMIT ${LINHAS_DA_ORIGEM_POR_PAGINA} OFFSET ${pular}
     ) l ON true`.execute(db);
@@ -1418,7 +1449,7 @@ async function listaDaVendaPerdida(
     ...base,
     ateAs: ateAs === "00:00" ? null : ateAs,
     titulo: ["Venda perdida", nome, d.dia ? diaLongo(d.dia) : null].filter(Boolean).join(": "),
-    soma: { centavos: vista.dinheiro ? Number(s.centavos) : null, pedidos: null, quantidade: null, eventos: s.n, segundos: Number(s.segundos), decimos: Number(s.decimos) },
+    soma: { centavos: vista.dinheiro ? Number(s.centavos) : null, pedidos: null, quantidade: null, eventos: s.n, segundos: Number(s.segundos), decimos: vista.pedidos ? Number(s.decimos) : null },
     paginas: Math.max(1, Math.ceil(s.n / LINHAS_DA_ORIGEM_POR_PAGINA)),
     linhas: r.rows
       .filter((x) => x.id !== null)
@@ -1426,14 +1457,15 @@ async function listaDaVendaPerdida(
         tipo: "sem_venda" as const,
         produtoId: x.produto_id!,
         produto: x.produto!,
-        canal: x.canal!,
-        nomeDoCanal: NOME_DO_CANAL_DO_SEM_VENDA[x.canal!],
-        motivo: NOME_DO_MOTIVO_DO_SEM_VENDA[x.motivo!],
+        canais: x.canais!,
+        nomeDoCanal: x.canais!.map((c) => NOME_DO_CANAL_DO_SEM_VENDA[c]).join(" e "),
+        motivo: x.motivos!.map((m) => NOME_DO_MOTIVO_DO_SEM_VENDA[m]).join(" e "),
+        semBase: x.sem_base === true,
         inicio: x.ini!.toISOString(),
         fim: x.aberto ? null : x.fim!.toISOString(),
         segundos: x.s!,
-        decimos: x.l_decimos,
-        centavos: vista.dinheiro && x.l_centavos !== null ? Number(x.l_centavos) : null,
+        decimos: vista.pedidos && x.sem_base !== true ? (x.l_decimos ?? 0) : null,
+        centavos: vista.dinheiro && x.sem_base !== true && x.l_centavos !== null ? Number(x.l_centavos) : null,
       })),
   };
 }

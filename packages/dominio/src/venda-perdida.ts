@@ -42,7 +42,7 @@ async function rondaDaUnidade(db: Banco, unidadeId: number): Promise<{ abertos: 
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext('produto_sem_venda'), ${unidadeId}::int)`.execute(trx);
     // As horas ficam no banco (microssegundos): o JavaScript (milissegundos) não as copia de volta.
-    const anterior = (await sql<{ id: string }>`SELECT id::text FROM produto_sem_venda_ronda WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0];
+    const anterior = (await sql<{ id: string }>`SELECT id::text FROM produto_sem_venda_ronda WHERE unidade_id = ${unidadeId} ORDER BY em DESC, id DESC LIMIT 1`.execute(trx)).rows[0];
     const ronda = (
       await sql<{ id: string; buraco: boolean }>`
         INSERT INTO produto_sem_venda_ronda (unidade_id) VALUES (${unidadeId})
