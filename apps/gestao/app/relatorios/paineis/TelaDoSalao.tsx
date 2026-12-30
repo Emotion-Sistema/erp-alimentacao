@@ -49,8 +49,12 @@ export function TelaDoSalao({ p, erro }: { p: PaineisDoSalao; erro?: string }) {
         <>
           <BlocoDoPainel id="salao" titulo="Mesas ocupadas">
             <p className="pn__nota pn__nota--bloco" data-testid="conta-do-salao">
-              Cada ocupação é um pedido de mesa, do &quot;abrir&quot; ao &quot;fechado&quot; do caixa (o pedido cancelado não conta). Giro: as ocupações que começaram naquela hora ÷{" "}
-              {numero(p.mesas)} mesas ÷ os dias do período.
+              Cada ocupação é um pedido de mesa, do &quot;abrir&quot; até fechar (o pedido fecha quando está Pago e Entregue). Contam as mesas abertas no período, mesmo as
+              que ainda não fecharam; o pedido cancelado não conta. O tempo médio usa só as mesas já fechadas. A comparação vai até a mesma hora. Giro: as ocupações que
+              começaram naquela hora ÷ {numero(p.mesas)} mesas ÷ os dias do período.
+              {f.periodo === "7dias" || f.periodo === "mes" || f.periodo === "personalizado"
+                ? " Em 7 dias e no Mês, o giro divide por todos os dias do período, inclusive os dias com a loja fechada."
+                : ""}
             </p>
             <NumerosDoPainel rotulo="Salão">
               <NumeroDoPainel
@@ -58,7 +62,7 @@ export function TelaDoSalao({ p, erro }: { p: PaineisDoSalao; erro?: string }) {
                 rotulo="Ocupações"
                 icone="mesa"
                 valor={numero(p.ocupacoes.atual)}
-                apoio={`${comparacao}: ${vezes(p.ocupacoes.anterior)}.${p.emAndamento ? ` Mais ${numero(p.emAndamento)} ainda ${p.emAndamento === 1 ? "aberta" : "abertas"}.` : ""}`}
+                apoio={`${comparacao}: ${vezes(p.ocupacoes.anterior)}.${p.emAndamento ? ` ${numero(p.emAndamento)} ainda sem fechar, ${p.emAndamento === 1 ? "aberta" : "abertas"} neste período.` : ""}`}
                 aoAbrir={() => setAberto({ alvo: "ocupacoes", titulo: "Mesas ocupadas", esperadoDe: (q) => ({ medida: "eventos", atual: q.ocupacoes?.atual ?? null, anterior: q.ocupacoes?.anterior ?? null }) })}
               />
               <NumeroDoPainel
@@ -67,12 +71,12 @@ export function TelaDoSalao({ p, erro }: { p: PaineisDoSalao; erro?: string }) {
                 icone="relogio"
                 valor={textoDeSegundos(p.mediaS.atual)}
                 apoio={`${comparacao}: ${textoDeSegundos(p.mediaS.anterior)}.`}
-                aoAbrir={() => setAberto({ alvo: "ocupacoes", titulo: "Tempo médio da mesa", esperadoDe: (q) => ({ medida: "mediaS", atual: q.mediaS?.atual ?? null, anterior: q.mediaS?.anterior ?? null }) })}
+                aoAbrir={() => setAberto({ alvo: "ocupacoes", titulo: "Tempo médio da mesa (mesas fechadas)", fechadas: true, esperadoDe: (q) => ({ medida: "mediaS", atual: q.mediaS?.atual ?? null, anterior: q.mediaS?.anterior ?? null }) })}
               />
             </NumerosDoPainel>
           </BlocoDoPainel>
           {p.ocupacoes.atual === 0 ? (
-            <p className="hor-vazio">Nenhuma mesa fechada neste período.</p>
+            <p className="hor-vazio">Nenhuma mesa aberta neste período.</p>
           ) : (
             <div className="pn__meio">
               <BlocoDoPainel id="salao-horas" titulo="Giro por horário">
@@ -104,7 +108,7 @@ export function TelaDoSalao({ p, erro }: { p: PaineisDoSalao; erro?: string }) {
                     nome: m.nome,
                     valor: m.ocupacoes,
                     texto: vezes(m.ocupacoes),
-                    apoio: `Tempo médio ${textoDeSegundos(m.mediaS)}.`,
+                    apoio: m.mediaS === null ? "Ainda sem fechar." : `Tempo médio ${textoDeSegundos(m.mediaS)}.`,
                     aoAbrir: () =>
                       setAberto({
                         alvo: "ocupacoes",

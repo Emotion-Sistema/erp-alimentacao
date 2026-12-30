@@ -493,10 +493,16 @@ test("aba Salão: as mesas ocupadas, o tempo médio, o giro por horário e as ma
   await page.getByRole("navigation", { name: "Período", exact: true }).getByRole("link", { name: "Ontem" }).click();
   await expect(page.getByTestId("paineis-salao")).toHaveAttribute("data-periodo", "ontem", { timeout: 30_000 });
   await expect(page.getByTestId("conta-do-salao")).toContainText("o pedido cancelado não conta");
+  await expect(page.getByTestId("conta-do-salao")).toContainText("Pago e Entregue");
   const ocupacoes = (await page.getByTestId("numero-salao-ocupacoes").textContent())!.trim();
-  await page.locator('[data-numero="salao-tempo-medio"] button').click();
   const gaveta = page.getByTestId("origem");
+  // As ocupações abrem a lista inteira (com as abertas); o tempo médio, só as fechadas.
+  await page.locator('[data-numero="salao-ocupacoes"] button').click();
   await expect(gaveta.getByTestId("origem-soma")).toContainText(`${ocupacoes} ocupaç`);
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  await page.locator('[data-numero="salao-tempo-medio"] button').click();
+  await expect(gaveta.getByTestId("origem-soma")).toContainText("tempo médio");
   await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
   await expect(gaveta.getByTestId("origem-lista")).toContainText("Mesão");
   await page.keyboard.press("Escape");
@@ -505,6 +511,10 @@ test("aba Salão: as mesas ocupadas, o tempo médio, o giro por horário e as ma
   await expect(gaveta.getByTestId("origem-soma")).toContainText("tempo médio 30 min");
   await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
   await page.keyboard.press("Escape");
+  // L3 da revisão do PR 767: em 7 dias, o giro divide por todos os dias, inclusive os de loja fechada.
+  await page.getByRole("navigation", { name: "Período", exact: true }).getByRole("link", { name: "7 dias" }).click();
+  await expect(page.getByTestId("paineis-salao")).toHaveAttribute("data-periodo", "7dias", { timeout: 30_000 });
+  await expect(page.getByTestId("conta-do-salao")).toContainText("inclusive os dias com a loja fechada");
   // O financeiro não vê os pedidos: a aba fica vazia, com o porquê.
   await entrar(page, "financeiro");
   await page.goto(`${TELA}?painel=salao&periodo=ontem`);

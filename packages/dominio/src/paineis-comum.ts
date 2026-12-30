@@ -128,6 +128,8 @@ export type PedidoDaOrigem = FiltroDosPaineis & {
   acabando?: boolean;
   /** Salão: o código da mesa (a posição no mapa; `mesa_numero.codigo`). */
   mesa?: string;
+  /** Salão: só as ocupações já fechadas (as do tempo médio; B1 da revisão do PR 767). */
+  fechadas?: boolean;
   pagina?: number;
   instante?: string;
 };
@@ -315,8 +317,9 @@ export type LinhaDaListaDeOrigem =
       /** "Mesa 9 (Mesão)". */
       mesa: string;
       abertaEm: string;
-      fechadaEm: string;
-      segundos: number;
+      /** Nulo: a mesa ainda estava aberta no instante (conta nas ocupações, fora do tempo médio). */
+      fechadaEm: string | null;
+      segundos: number | null;
     }
   | {
       tipo: "movimento_do_estoque";
@@ -406,6 +409,8 @@ export type ListaDeOrigem = {
     eventos: number | null;
     segundos?: number | null;
     atrasadas?: number | null;
+    /** Salão: das ocupações da lista, quantas já fecharam (os `segundos` são só delas; o tempo médio = segundos ÷ fechadas). */
+    fechadas?: number | null;
     decimos?: number | null;
     /** Estoque: a soma em q4 (o consumo do item ou, na sobra, o produzido) e a sobra em q4. */
     q4?: number | null;
@@ -460,6 +465,7 @@ export function enderecoDaOrigem(f: FiltroDosPaineis, alvo: Omit<PedidoDaOrigem,
   if (alvo.itemId !== undefined) p.set("item", String(alvo.itemId));
   if (alvo.acabando) p.set("acabando", "1");
   if (alvo.mesa !== undefined) p.set("mesa", alvo.mesa);
+  if (alvo.fechadas) p.set("fechadas", "1");
   if (alvo.pagina && alvo.pagina > 1) p.set("pagina", String(alvo.pagina));
   if (alvo.instante) p.set("instante", alvo.instante);
   return `/api/paineis/origem?${p.toString()}`;
@@ -476,6 +482,7 @@ export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
   if (sp.get("area") !== null) o.area = sp.get("area");
   if (sp.get("acabando") !== null) o.acabando = sp.get("acabando") === "1";
   if (sp.get("mesa") !== null) o.mesa = sp.get("mesa");
+  if (sp.get("fechadas") !== null) o.fechadas = sp.get("fechadas") === "1";
   for (const [k, campo] of [
     ["hora", "hora"],
     ["produto", "produtoId"],
@@ -723,7 +730,8 @@ export function enderecoDoEstoque(f: FiltroDosPaineis & { area?: AreaDoEstoqueDo
 // ---------------------------------------------------------------- Salão (PR 7 da E33)
 
 /** Uma mesa no período: quantas ocupações, o tempo somado e o médio. */
-export type MesaDoPainel = { mesa: string; nome: string; ocupacoes: number; segundos: number; mediaS: number };
+/** `segundos` e `mediaS`: só das ocupações já fechadas (`mediaS` nulo sem nenhuma fechada). */
+export type MesaDoPainel = { mesa: string; nome: string; ocupacoes: number; fechadas: number; segundos: number; mediaS: number | null };
 /** As ocupações que começaram naquela hora e o giro (ocupações ÷ mesas ÷ dias do período, 2 casas, texto). */
 export type HoraDoSalao = { hora: number; ocupacoes: number; giro: string };
 
@@ -742,9 +750,12 @@ export type PaineisDoSalao = {
   mesas: number;
   /** Nulos sem os pedidos (o financeiro): o salão são listas de pedidos de mesa. */
   ocupacoes: NumeroComparado | null;
-  /** Tempo médio da mesa ocupada (segundos; soma ÷ ocupações). */
+  /**
+   * Tempo médio da mesa ocupada (segundos), só das já fechadas: hoje, as fechadas até o instante; no anterior, as fechadas até
+   * a mesma hora (B1 da revisão do PR 767).
+   */
   mediaS: NumeroComparado | null;
-  /** Mesas que começaram no período e ainda estão abertas no instante (fora do tempo médio). */
+  /** Das ocupações do período, as ainda abertas no instante (contam nas ocupações, fora do tempo médio). */
   emAndamento: number | null;
   porHora: HoraDoSalao[] | null;
   porMesa: MesaDoPainel[] | null;
