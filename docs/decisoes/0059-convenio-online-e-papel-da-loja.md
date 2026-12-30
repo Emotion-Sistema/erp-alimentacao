@@ -1031,3 +1031,76 @@ Três ficaram verdes na primeira vez, e os testes foram reforçados:
 `packages/banco/testes/migracao-0211.teste.ts`: ida, volta EXATA (todos os gatilhos e funções do esquema) e ida de novo.
 `senha-do-dia.teste.ts`: o inventário dos adiados da rodada com o novo, no mesmo evento, antes da senha. Os caminhos da loja
 (cartão, convênio com combo e tamanhos, Clube, mesa, entregas, totem) passam sem mudança. Permissões dos papéis: nenhuma muda.
+
+## Adendo S6 (30/12/2026, migração 0213): a reserva do totem e o detalhamento do consumo da loja pela ficha técnica
+
+**A sondagem do cancelamento (pedida antes de corrigir).** Pergunta: a loja invadida consegue fazer o cancelamento criar estoque?
+Testado em PostgreSQL real, com o papel `erp_loja`, num pagar na entrega de 2 burgers de 150 g:
+1. Gravar um consumo a mais (150 kg) no item, numa transação depois do envio: já era recusado ("A rodada já foi enviada: nada
+   novo entra nela.", 23514).
+2. A equipe não cancela item a item um pedido online: `cancelarItemEnviado` recusa ("a equipe não muda os itens nem o pagamento
+   dele").
+3. Gravar o detalhamento falso DENTRO do envio passava: exata 150000/1 no primeiro item e 150/1 no segundo. A S5 confere a baixa
+   e a reserva, não o detalhamento. Mesmo assim, cancelando o pedido inteiro (`cancelarPedidoOnlinePago`, com o material
+   servindo), a carne voltou exatamente ao que era antes do pedido (9400 → 9700 g). A devolução nunca passa do que a rodada
+   tirou de cada lote; o detalhamento só reparte isso entre os itens da rodada.
+**Resposta: não cria estoque.** Mas o detalhamento falso deixava errados a divisão entre os itens e os relatórios que leem
+`pedido_item_consumo` (custo por produto).
+
+**Os furos fechados aqui.**
+- **Totem:** ele reserva no "Pagar" pelo código, no papel dele (`erp_totem`), e a 0211 só conferia a reserva da loja. Invadido, o
+  totem reservava a mais (o balcão parava de vender o item por até 25 minutos) ou zero.
+- **Detalhamento do consumo:** gravado pela loja no envio sem conferência. O totem não grava o detalhamento (não tem a
+  permissão); o worker e a gestão gravam pelo código, em outro papel.
+
+**A correção.**
+1. `loja_consumo_do_item(item)`: o detalhamento que a ficha pede para UM item, linha por linha, como o código grava
+   (montarConsumo):
+   - cada alvo (a parte, a parte do combo, o adicional) com a ficha e a versão dele;
+   - ou "sem_ficha", quando ele não tem ficha;
+   - ou "ficha_pendente", com a ficha e sem a versão;
+   - cada ingrediente ou preparo do consumo direto, com a área, a fração exata reduzida (`exata`) e a quantidade arredondada.
+2. `loja_consumo_da_rodada` (0211) passa a somar desse detalhamento. É uma conta só para a baixa, a reserva e o detalhamento.
+3. `loja_so_o_proprio_consumo_pela_ficha` (gatilho adiado no `pedido_item_consumo`, só para a loja): as linhas que a loja grava para o
+   item são EXATAMENTE as da ficha, com `EXCEPT ALL` nos dois sentidos (nem linha a menos, nem a mais, nem repetida). O motivo da
+   ficha pendente fica de fora, porque é o texto da pendência.
+4. `totem_reserva_pela_ficha` (gatilho adiado na `estoque_reserva`, só para o totem): a mesma conferência da reserva da loja.
+5. A recusa do detalhamento e a do totem entram no `fichaNaoConferiu`. O "Pagar" da loja e o do totem tentam mais uma vez
+   sozinhos, numa transação nova. Recusados de novo:
+   - o cliente recebe "O cardápio mudou agora. Confira e toque em Pagar de novo." (409);
+   - a loja grava o alerta da gerência; o totem não grava avisos (nem tem a permissão), fica o registro, sem dado do cliente;
+   - nada é gravado.
+
+**Ordem no fim da transação.** O detalhamento é gravado antes da baixa. Por isso, com a ficha lida errada no envio, a primeira
+recusa passa a ser a do consumo. A conferência da baixa (0211) continua testada pelo ataque que grava o detalhamento certo e a
+baixa sem linhas.
+
+**Limites.** A conta continua a do código (S5-H2): mudar `montarConsumo` pede mudar `loja_consumo_do_item` numa migração nova. O
+teste sorteado compara as duas, agora também linha por linha do detalhamento.
+
+**Testes.**
+- `packages/dominio/testes/loja-consumo-e-totem-pela-ficha.teste.ts` (papéis reais da loja e do totem):
+  - o detalhamento do pagar na entrega de verdade passa;
+  - o x1000 no primeiro item é recusado nas duas tentativas, com a frase, o alerta e nada gravado;
+  - cada linha gravada duas vezes é recusada;
+  - gravar depois do envio já era recusado;
+  - o consumo inventado numa transação montada à mão é recusado;
+  - o cancelamento do pedido inteiro devolve exatamente a baixa;
+  - a reserva de verdade do totem passa; a x50 é recusada nas duas tentativas, com a frase e nada gravado; errada só na
+    primeira tentativa, passa na segunda.
+- `loja-baixa-e-reserva-pela-ficha.teste.ts`: os ataques que leem a ficha errada no envio agora caem no consumo; entrou o da
+  baixa sem linhas com o detalhamento certo (cai na baixa).
+- `loja-ficha-conta-sorteada.teste.ts`: as 200 rodadas também comparam o detalhamento linha a linha.
+- `packages/banco/testes/migracao-0213.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 10, todas vermelhas:
+- sem a conferência do consumo;
+- o consumo conferido só num sentido;
+- `EXCEPT` sem o `ALL`;
+- sem a reserva do totem;
+- a fração sem reduzir;
+- sem a linha sem ficha;
+- sem a linha da ficha pendente;
+- o totem sem a segunda tentativa;
+- a recusa do totem fora do `fichaNaoConferiu`;
+- o consumo fora do `fichaNaoConferiu`.

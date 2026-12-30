@@ -170,11 +170,12 @@ async function avisarPrecoDivergente(db: Banco, unidadeId: number, precos: { pro
  * recebe esta frase (409, nunca 500) e a gerência um alerta (sem dado do cliente: só os produtos).
  */
 export const CARDAPIO_MUDOU_AGORA = "O cardápio mudou agora. Confira e toque em Pagar de novo.";
-/** A recusa da conferência da ficha (0211): "reserva" ou "baixa", ou nulo se não for ela. */
-export function fichaNaoConferiu(e: unknown): "reserva" | "baixa" | null {
+/** A recusa da conferência da ficha (0211 e 0213): "reserva", "baixa" ou "consumo" (o detalhamento), ou nulo se não for ela. */
+export function fichaNaoConferiu(e: unknown): "reserva" | "baixa" | "consumo" | null {
   if (!e || typeof e !== "object" || (e as { code?: unknown }).code !== "42501") return null;
   const m = String((e as { message?: unknown }).message);
-  if (/^A loja pública só reserva o que a ficha técnica do pedido pede\.$/.test(m)) return "reserva";
+  if (/^(A loja pública|O totem) só reserva o que a ficha técnica do pedido pede\.$/.test(m)) return "reserva";
+  if (/^A loja pública só grava o consumo que a ficha técnica do pedido pede\.$/.test(m)) return "consumo";
   if (/^A loja pública só manda para a cozinha com a baixa que a ficha técnica do pedido pede\.$/.test(m)) return "baixa";
   return null;
 }
@@ -182,7 +183,7 @@ export function fichaNaoConferiu(e: unknown): "reserva" | "baixa" | null {
 export const textoDaFichaDivergente = (produtoIds: number[]) =>
   `A loja online recusou um pedido duas vezes seguidas porque a reserva ou a baixa do estoque calculada pelo sistema não conferiu com a ficha técnica no banco (produtos ${produtoIds.join(", ")}). Nada foi cobrado. Confira se a ficha mudou nesse instante; se não, avise o suporte do sistema.`;
 
-async function avisarFichaDivergente(db: Banco, unidadeId: number, produtoIds: number[], motivo: "reserva" | "baixa"): Promise<void> {
+async function avisarFichaDivergente(db: Banco, unidadeId: number, produtoIds: number[], motivo: "reserva" | "baixa" | "consumo"): Promise<void> {
   const produtos = [...new Set(produtoIds)];
   console.error(JSON.stringify({ nivel: "erro", mensagem: "a conferência da ficha recusou o pedido online duas vezes seguidas", motivo, produtos }));
   if (!produtos.length) return;

@@ -34,7 +34,7 @@ import { previsaoParaOCliente } from "./loja-acompanhar-comum";
 import { alergenicosNoCardapio } from "./loja-online";
 import { CONFIG_PADRAO_DA_LOJA_ONLINE, LINHAS_NO_CARRINHO } from "./loja-online-comum";
 import { esquemaItem, textoOpcional } from "./loja-online-esquemas";
-import { atorDoTotemTecnico, encerrarSemPagamento, FOLGA_DA_RESERVA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
+import { atorDoTotemTecnico, CARDAPIO_MUDOU_AGORA, encerrarSemPagamento, fichaNaoConferiu, FOLGA_DA_RESERVA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import { PIX_NAO_GERADO } from "./loja-pagamento-comum";
 import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { textoDaSenha } from "./pedidos-comum";
@@ -624,7 +624,7 @@ export async function pagarNoTotemPelo<T>(
   // A espera máxima pela trava do estoque na reserva (plano G3, PR 5; decisão 0027): lida antes de abrir a transação.
   const esperaMaximaMs = esperaDoEstoqueMs();
   type Criado = { repetido: number } | { pagamentoId: number; pedidoId: number; valorCentavos: number };
-  const criado = await db.transaction().execute(async (trx): Promise<Criado> => {
+  const umaTentativa = () => db.transaction().execute(async (trx): Promise<Criado> => {
     // 1. A chave do carrinho: a mesma chave, no mesmo totem, devolve a mesma cobrança. No banco fica só o RESUMO da chave
     // (Portão 3, M5, migração 0132), como no pedido online; a trava também é pelo resumo (a mesma do "Pagar" da loja).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${chaveNoBanco}`}))`.execute(trx);
@@ -731,11 +731,22 @@ export async function pagarNoTotemPelo<T>(
           await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix!.nome}, ${rev.totalCentavos}) RETURNING id`.execute(trx)
         ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.totalCentavos };
-  }).catch((e: unknown) => {
-    // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido, reserva,
-    // cobrança, ponto do Clube nem confirmação do celular gasta). Só aqui, fora da transação, vira "Toque em Pagar de novo".
-    throw traduzirEsperaDoEstoque(e, "totem");
   });
+  // A conferência da ficha recusou a reserva (0213, Segurança S6; a ficha mudou no meio, S5-H1): mais UMA tentativa, numa
+  // transação nova (a primeira voltou inteira). Recusada de novo: nada gravado nem cobrado; o cliente confere e toca de novo. O
+  // totem não grava avisos: fica o registro (sem dado do cliente).
+  const criado = await umaTentativa()
+    .catch((e: unknown) => (fichaNaoConferiu(e) ? umaTentativa() : Promise.reject(e)))
+    .catch((e: unknown) => {
+      const ficha = fichaNaoConferiu(e);
+      if (ficha) {
+        console.error(JSON.stringify({ nivel: "erro", mensagem: "a conferência da ficha recusou o pedido do totem duas vezes seguidas", motivo: ficha, produtos: [...new Set(d.itens.map((i) => i.produtoId))] }));
+        throw new ErroDeRegra("conflito", CARDAPIO_MUDOU_AGORA);
+      }
+      // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido, reserva,
+      // cobrança, ponto do Clube nem confirmação do celular gasta). Só aqui, fora da transação, vira "Toque em Pagar de novo".
+      throw traduzirEsperaDoEstoque(e, "totem");
+    });
 
   if (cartao) return "repetido" in criado ? cartao.repetido(db, criado.repetido) : cartao.depois(db, criado);
   if (!pix) throw new ErroDeRegra("conflito", PIX_DO_TOTEM_INDISPONIVEL);
