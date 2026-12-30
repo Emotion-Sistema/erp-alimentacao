@@ -6,4 +6,4 @@
 - Hipóteses D33 a D35 na 0079 (quem recebe, a aprovar também avisa, a ordem atrasada, hoje, amanhã). D36 trocada pelo
   coordenador: "vence hoje" também avisa, uma vez por conta no dia, urgente.
 - Testes: 4 do domínio, 3 da migração, o das tarefas do worker; 11 sabotagens, todas vermelhas.
-- O branch parte do PR 5 (748); o PR 5b só abre depois que o 748 entrar.
+- O PR 5 (748) entrou na main; o PR 5b abriu depois, com a main juntada (as migrações 0204, 0208 e 0209 já na main: a 0205 entra fora da ordem sem problema, só depende da 0197, da 0202 e de `aviso`).
