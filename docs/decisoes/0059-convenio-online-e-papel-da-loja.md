@@ -1212,10 +1212,12 @@ Os dois estão testados. Nada novo foi preciso.
 **Limites.**
 - O processo da loja invadido em memória vê os segredos dos pedidos em andamento naquele instante; isso é inerente a quem
   atende o cliente.
-- **Entrar na conta da vítima** (revisão do PR 773, L2): quem tiver a sessão da conta do cliente (o cookie roubado, ou a
-  conta aberta num aparelho que não é dele) é, para o banco, o próprio cliente. Pela regra do "Acompanhar" da lista da conta,
-  ele cria um link dos pedidos daquela conta e, com o link, encerra a cobrança deles. A 0215 não separa o dono da conta de
-  quem entrou nela; isso é da proteção da sessão (o cookie e a saída da conta), não do papel da loja.
+- **Entrar na conta da vítima** (revisão do PR 773, L2; corrigido na revisão da 2ª rodada): a própria loja invadida, sabendo
+  só o e-mail do cliente, gera o código de entrada (ela sorteia e grava o código em `cliente_codigo`), entra na conta dele e
+  ganha uma sessão de verdade. Com ela, pela regra do "Acompanhar" da lista da conta, cria um link dos pedidos daquela conta e,
+  com o link, encerra a cobrança deles. Para o banco, quem entrou é o próprio cliente. É um limite do papel da loja, AINDA
+  ABERTO: o M1 da revisão do PR 470 (acima, "entrar com um e-mail conhecido"), cuja solução é o worker sortear e enviar o
+  código. Vale só para quem tem conta (o convidado não tem sessão) e só com o e-mail dele. A 0215 não muda isso.
 - Os passos seguintes da S7 estão em PRs separados (uma regra crítica por PR): a reposição (S7b, 0216), o UPDATE por coluna
   da loja (S7c, 0217) e o alarme de sequência (S7d).
 

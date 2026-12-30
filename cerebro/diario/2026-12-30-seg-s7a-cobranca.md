@@ -43,3 +43,11 @@ no teste), o worker cria a devolução, então o dinheiro volta; só o pedido se
 
 ## Pendências
 - S7b (reposição), S7c (UPDATE por coluna) e S7d (alarme de sequência), um PR por vez.
+
+## Revisão do PR 773, 2ª rodada (aprovado e juntado; 2 leves em texto, PR só de docs)
+- **L1:** a volta da 0215 na skill `publicar` não funcionava (`reverterUltima` recusa com `NODE_ENV=production` e desfaz sempre
+  a de número mais alto; a 0219 já está na frente). Agora: o `.down.sql` da 0215 como `erp_dono` e a linha `0215` apagada de
+  `migracao_aplicada`, numa transação só, pelo `psql` do contêiner do banco. Ensaiado num PostgreSQL de sessão com a versão de
+  hoje (0215 e 0219): sai só a 0215; com erro no meio, nada muda; o `migrar` seguinte aplica a 0215 de novo.
+- **L2:** o limite "entrar na conta da vítima" na 0059: a própria loja invadida, com o e-mail, gera o código e entra (o M1 da
+  revisão do PR 470, ainda aberto).
