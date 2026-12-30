@@ -27,6 +27,7 @@ import {
 } from "../src/index";
 import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, bancoDoPapel, prepararDados } from "./apoio";
+import { aparenciaDoAviso, destinoDoAviso } from "../src/central-de-alertas-comum";
 
 let db: Banco;
 /** A gestão (`erp_app`) dá a entrada; o worker (`erp_worker`) lança a conta: com as permissões da implantação. */
@@ -223,5 +224,15 @@ describe("textoDaConta (L6)", () => {
     expect(textoDaConta("a\nb\tc\r\nd", 50)).toBe("a b c d");
     expect(textoDaConta("😀😀😀", 2)).toBe("😀😀");
     expect(Array.from(textoDaConta("x".repeat(199) + "😀😀", 200))).toHaveLength(200);
+  });
+});
+
+describe("os avisos da compra no catálogo (L4)", () => {
+  it("título, ícone e o destino Contas a pagar, que exige financeiro.ver", () => {
+    for (const tipo of ["fin.conta_pagar.compra_desfeita", "fin.conta_pagar.compra_corrigida", "fin.conta_pagar.compra_incompleta", "fin.conta_pagar.compra_falhou"]) {
+      expect(aparenciaDoAviso(tipo, "alerta").titulo, tipo).not.toBe("Aviso");
+      expect(destinoDoAviso("financeiro", tipo, "alerta", {}).destino?.caminho, tipo).toBe("/financeiro/contas-a-pagar");
+      expect(destinoDoAviso("gerente", tipo, "alerta", {}).visivel, tipo).toBe(false);
+    }
   });
 });
