@@ -165,11 +165,11 @@ export function ehDoFinanceiro(l: { alvoTipo: string | null }): boolean {
  */
 /**
  * Ações financeiras cujo registro quem tem `financeiro.ver` vê inteiro, mesmo sem a ação (revisão do PR 736, L5, decisão do
- * coordenador): a aprovação da conta a pagar, porque quem aprovou, a versão e o valor já aparecem no detalhe da conta. As
- * outras continuam pedindo a própria ação (a regra do motoboy). O gerente que não é sócio continua sem ver (não tem o
- * financeiro).
+ * coordenador): a aprovação da conta a pagar, porque quem aprovou, a versão e o valor já aparecem no detalhe da conta; e as
+ * despesas fixas (E30 PR 7, hipótese): o financeiro vê o modelo e as contas que ele gera, só não lança nem muda. As outras
+ * continuam pedindo a própria ação (a regra do motoboy). O gerente que não é sócio continua sem ver (não tem o financeiro).
  */
-export const ACOES_FINANCEIRAS_A_QUEM_VE: readonly string[] = ["financeiro.contas_pagar_aprovar"];
+export const ACOES_FINANCEIRAS_A_QUEM_VE: readonly string[] = ["financeiro.contas_pagar_aprovar", "financeiro.despesas_fixas"];
 
 export function ehDeAcaoFinanceira(l: { acao: string; resultado?: string }): boolean {
   return l.resultado === "permitido" && (ACOES_FINANCEIRAS as readonly string[]).includes(l.acao);

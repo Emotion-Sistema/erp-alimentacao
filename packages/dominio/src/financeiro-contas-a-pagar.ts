@@ -39,6 +39,7 @@ import {
   CODIGO_JA_GRAVADO,
   CODIGO_VERSAO_MUDOU,
 } from "./financeiro-contas-a-pagar-comum";
+import type { DespesaFixaDaConta } from "./financeiro-despesas-fixas-comum";
 import { formatoPelosBytes, refazerFoto, QUALIDADES } from "./fotos";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -418,9 +419,20 @@ const camposDaVersao = (v: VersaoDaContaAPagar): Campos => ({
   parcelas: v.parcelas.map((p) => ({ numero: p.numero, vencimento: p.vencimento, valorCentavos: p.valorCentavos, linhaDigitavel: p.linhaDigitavel })),
 });
 
+async function despesaFixaDaConta(db: Banco, contaId: number): Promise<DespesaFixaDaConta | null> {
+  const l = (
+    await sql<{ id: number; descricao: string; mes: string; automatica: boolean; herdou: boolean; rateio: DespesaFixaDaConta["rateio"] | null }>`
+      SELECT l.despesa_id AS id, v.descricao, to_char(l.mes, 'YYYY-MM') AS mes, l.automatica, l.despesa_aprovacao_id IS NOT NULL AS herdou,
+        (SELECT json_agg(json_build_object('frente', r.frente, 'centesimos', r.centesimos)
+           ORDER BY array_position(ARRAY['cozinha', 'cafeteria', 'delivery'], r.frente)) FROM fin_despesa_fixa_rateio r WHERE r.versao_id = v.id) AS rateio
+      FROM fin_conta_pagar_despesa_fixa l JOIN fin_despesa_fixa_versao v ON v.id = l.despesa_versao_id WHERE l.conta_id = ${contaId}`.execute(db)
+  ).rows[0];
+  return l ? { id: l.id, descricao: l.descricao, mes: l.mes, automatica: l.automatica, herdouAprovacao: l.herdou, rateio: l.rateio ?? [] } : null;
+}
+
 async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem: Pick<Ator, "usuarioId" | "cargoAtivo">): Promise<DetalheDaContaAPagar> {
   const conta = (
-    await sql<{ id: number; origem: "manual" | "compra"; entrada: string | null; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
+    await sql<{ id: number; origem: "manual" | "compra" | "despesa_fixa"; entrada: string | null; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
       SELECT c.id, c.origem, (SELECT k.movimento_id::text FROM fin_conta_pagar_compra k WHERE k.conta_id = c.id) AS entrada, u.nome AS criado_por, c.criado_por AS criado_por_id, to_char(c.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS criado_em,
         x.motivo, ux.nome AS cancelou, to_char(x.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS cancelado_em
       FROM fin_conta_pagar c JOIN usuario u ON u.id = c.criado_por
@@ -460,6 +472,8 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     origem: conta.origem,
     // A entrada de mercadoria que gerou a conta (origem "compra", E30 PR 6).
     entradaId: conta.entrada === null ? null : Number(conta.entrada),
+    // A despesa fixa e o mês, com o rateio da versão do modelo que gerou a conta (origem "despesa_fixa", E30 PR 7).
+    despesaFixa: conta.origem === "despesa_fixa" ? await despesaFixaDaConta(db, contaId) : null,
     atual: tirar(atual),
     anteriores: anteriores.map(tirar),
     anexos,

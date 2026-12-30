@@ -434,6 +434,8 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   recebe o aviso "valor incompleto: X de Y linhas sem custo". O mesmo item em duas linhas, com valor numa só, leva o valor
   dessa linha (nunca zera): o custo informado de cada item fica à parte (`estoque_entrada_item_informado`), porque o estoque
   guarda o item já com o estimado das linhas sem valor.
+  **⚠ A confirmar com o responsável (3ª rodada da revisão do PR 768, L3): a compra COM fornecedor e SEM nenhum custo informado
+  (só o custo estimado) NÃO gera conta a pagar NEM aviso ao financeiro.** Ela só vira conta se o custo for corrigido depois.
 - **D42. "Já pago" na entrada (H11, R9) fica para o PR 6b:** a forma (Pix, cartão da empresa com a fatura, débito, cofre ou o
   dinheiro do sócio investidor como aporte, que depende do PR 9) precisa da escolha da conta de onde saiu o dinheiro e da
   aprovação; até lá, o financeiro registra o pagamento na conta.
@@ -470,6 +472,16 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - L6: o aviso "valor incompleto" se resolve sozinho quando todo item que tinha linha sem custo recebe a correção de custo (ou
   quando a conta é cancelada): `fin_compra_incompleta_resolvida_em` na 0212, no `RESOLVIDO_PELO_SISTEMA_EM`.
 
+### 3ª rodada da revisão do PR 768 (aprovado e juntado; os leves no PR 7, decisões do coordenador)
+- L1: a compra com valor que passa de 24 horas sem virar conta avisa o financeiro, seja qual for o erro (inclusive o
+  passageiro que não para, como um 40001 permanente), uma vez por entrada. No registro do worker, a volta que avisou entra
+  como alerta ("aviso"), não como linha comum. **Corrigido na revisão do PR 771 (B1), abaixo:** o aviso é outro e a compra
+  continua na fila.
+- L2: **a compra que saiu da fila depois de 3 falhas não volta, mesmo se o custo for corrigido depois:** tem de ser lançada à
+  mão em Contas a pagar, como o aviso pede.
+- L3: a regra da compra com fornecedor e sem nenhum custo (nem conta, nem aviso) ficou em destaque na D41, para o coordenador
+  levar ao responsável.
+
 ### Evidência
 - `packages/dominio/testes/financeiro-compras.teste.ts` (a gestão e o worker nos papéis de verdade, `erp_app` e `erp_worker`):
   uma conta por entrada (de novo e com quatro voltas ao mesmo tempo); o vencimento informado e o dia da entrada; a competência
@@ -478,3 +490,87 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - `packages/banco/testes/migracao-0212.teste.ts`: ida e volta; o vencimento só junto da entrada; a conta da compra nasce com a
   entrada; uma por entrada; o acerto só de um movimento daquela entrada, um por movimento; quem grava o quê; nada muda nem se
   apaga; a volta recusada com dados.
+
+## Adendo do PR 7 (30/12/2026): despesas fixas e rateio (H13 ajustada pela resposta R5; a exceção da H3)
+### Decisão
+- **A despesa fixa é um modelo** (aluguel, energia, internet...): descrição, categoria do plano de contas, fornecedor
+  (opcional), valor de cada mês, dia do vencimento, o rateio por frente e o "repetir todo mês". Lançado e mudado à mão pelos
+  sócios, pelo administrador e pelo programador, numa ação nova, **`financeiro.despesas_fixas`** (resposta R5: "deixe de forma
+  manual para os sócios e ADM colocarem"); o cargo Financeiro vê e não lança; o gerente (não sócio) nem vê. Mudar é uma versão
+  nova, inteira, com motivo (nada se apaga, RC-17); quem muda diz a versão que estava vendo (mudou antes: 409 `versao_mudou`).
+- **Rateio (H13):** o percentual de cozinha, cafeteria e delivery, digitado pela pessoa, em centésimos de ponto (100% = 10000;
+  33,33% = 3333; inteiro, nunca número quebrado), somando 100% (conferido no domínio e no banco, no fim da transação). Sem
+  rateio, a despesa é "comum" no resultado. O rateio fica na versão do modelo; a conta do mês aponta para a versão que a gerou
+  (o Resultado do mês, PR 18, lê dali).
+- **Aprovar o modelo (H3):** os sócios e o programador (`financeiro.contas_pagar_aprovar`), nunca quem criou o modelo ou gravou
+  versão dele. Mudou depois, volta a "a aprovar".
+- **A conta de cada mês, uma vez só (a chave é o modelo e o mês):** origem nova `despesa_fixa` na conta a pagar, com a
+  ligação `fin_conta_pagar_despesa_fixa` (UNIQUE modelo e mês, uma trava por modelo e mês). A conta tem a categoria, o
+  fornecedor e a descrição do modelo e o mês como competência (o banco confere).
+  - **À mão** ("lançar a conta do mês"; `financeiro.despesas_fixas`): com o valor e o vencimento do mês (a energia muda todo
+    mês), até 12 meses para trás ou para a frente; segue a aprovação de sempre.
+  - **Pelo "repetir"** (o worker, de hora em hora e ao subir, fila `financeiro-despesas-fixas`): no dia 1 ou 10 dias antes do
+    vencimento, o que vier primeiro (H13), com o valor e o vencimento do modelo (o banco confere que é igual). Olha o mês
+    anterior (a volta perdida na virada), o de hoje e o seguinte, nunca antes do "desde".
+  - **A exceção da H3:** a conta gerada pelo "repetir" de um modelo cuja versão que vale está aprovada já nasce aprovada, pela
+    pessoa que aprovou o modelo (com a auditoria `aprovar_conta_a_pagar` marcada `pelaDespesaFixa`). O worker só grava essa
+    aprovação (gatilho `fin_conta_pagar_aprovacao_do_worker`); a conta lançada à mão nunca herda.
+- **O mês que o worker não gerou** (categoria ou fornecedor desativados, por exemplo): um aviso por modelo e mês aos sócios, ao
+  administrador, ao financeiro e ao programador ("Despesa fixa sem a conta do mês", destino Contas a pagar), sem o erro técnico
+  (que fica em `fin_despesa_fixa_falha`); o aviso sai sozinho quando a conta daquele mês nasce. O erro passageiro (deadlock,
+  serialização, trava, conexão) não avisa: a volta seguinte, uma hora depois, tenta de novo.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D46. Rateio só na despesa fixa.** A conta avulsa (lançada à mão em Contas a pagar) fica "comum" no resultado; ratear uma
+  conta avulsa fica para quando o responsável pedir.
+- **D47. "Repetir todo mês" começa num mês escolhido** ("a partir de"), deste mês até 2 anos à frente. Ligar de novo (ou mudar o
+  começo) pede um começo deste mês em diante: os meses que passaram desligados nunca são gerados (evita pagar em dobro a conta
+  que já foi lançada à mão).
+- **D48. Dia do vencimento de 1 a 31;** no mês sem esse dia (31 em abril, 30 em fevereiro), o último dia do mês.
+- **D49. O modelo mudado sem aprovação ainda gera a conta do mês** (para não faltar a conta), que nasce "a aprovar"; a
+  aprovação herdada só vem da versão que vale aprovada. Se quem aprovou perdeu o cargo, a conta nasce "a aprovar".
+- **D50. Um mês por modelo:** o mês que já tem conta (mesmo cancelada) não ganha outra pela despesa fixa; para uma segunda
+  despesa no mesmo mês, uma conta avulsa.
+- **D52. O cargo Financeiro pode mudar e cancelar a conta gerada pela despesa fixa** (como qualquer conta a pagar,
+  `financeiro.gerenciar`; revisão do PR 771, L5). Se ele mudar, a conta volta para "a aprovar" (a aprovação herdada do modelo
+  vale só para a versão que nasceu). O modelo da despesa fixa continua só dos sócios e do administrador.
+- **D51. A tela das despesas fixas fica para o PR 7b** (visual Balcão, dentro do Financeiro): este PR entrega o servidor, as
+  rotas (na matriz de permissões) e o rateio no detalhe da conta a pagar.
+
+### Revisão do PR 771 (reprovado no head 23aadcf8; decisões do coordenador)
+- **B1: o aviso das 24 horas não pode fazer a compra entrar em dobro.** A compra com valor há mais de 24 horas sem conta
+  continua na fila; o aviso é outro (`fin.conta_pagar.compra_demorando`, marca própria `fin_compra_demora_aviso` na 0214): "A
+  compra de <fornecedor> em <data> ainda não virou conta a pagar. O sistema continua tentando: não lance à mão. Se o pagamento
+  for urgente, avise o programador." Ele sai sozinho quando a conta nasce (ou a entrada é desfeita;
+  `fin_compra_demora_resolvida_em`). As 24 horas contam de quando a compra passou a ter valor (a entrada com custo, ou a
+  primeira correção de custo com valor), não da entrada. O aviso das 3 falhas ("Lance à mão") fica como estava: a compra sai
+  da fila; depois dele, o das 24 horas não vem.
+- L1: o banco só aceita a conta do "repetir" do mês anterior até o mês seguinte (o mês da loja).
+- L2: o worker só grava a conta da despesa fixa do "repetir"; na lançada à mão, não grava versão, parcela nem cancelamento.
+- L3: o mês que passa 24 horas do dia de gerar sem a conta nascer avisa, seja qual for o erro (o passageiro também); o aviso
+  sai sozinho quando a conta nasce.
+- L4: o reenvio da conta do mês é comparado com o que foi mandado na 1ª vez (o valor e o vencimento enviados, guardados na
+  ligação), nunca com o modelo de agora.
+- L5: D52 acima.
+
+### 2ª rodada da revisão do PR 771 (reprovado no head fe92e582; decisões do coordenador)
+- B1: o aviso do mês da despesa fixa que não foi gerado não pede mais lançamento à mão: "A despesa fixa "<nome>" ainda não
+  gerou a conta de <mês>. O sistema continua tentando: não lance conta avulsa. Confira a categoria e o fornecedor da despesa
+  fixa ou avise um sócio ou o administrador." (o nome da despesa vai na frente para a pessoa saber qual é).
+- L1: o aviso de demora da compra também se resolve sozinho quando vem o aviso das 3 falhas daquela entrada.
+- L2: dentro da trava, a conta da compra não nasce se já houver o aviso das 3 falhas daquela entrada (também com dois workers).
+- L3: as 24 horas do mês da despesa fixa contam do mais tarde entre o dia de gerar, o momento em que o "repetir" foi ligado e
+  a aprovação da versão que vale.
+- Conferência dos textos dos avisos novos (nenhum leva a lançar em dobro): "valor incompleto" (corrigir o custo ou mudar a
+  conta), entrada desfeita com pagamento (estornar e cancelar a mesma conta), custo corrigido (conferir a conta), compra
+  demorando (não lançar à mão), 3 falhas (lançar à mão: a compra saiu da fila e a conta não nasce mais, L2), acerto que falhou
+  (acertar a mesma conta à mão; o cancelamento e a versão automáticos não repetem o que a pessoa fez) e o mês da despesa fixa
+  (não lançar avulsa; a conta do mês à mão pela despesa fixa é a mesma chave, nunca em dobro).
+
+### Evidência
+- Migração **0214** (reservada pelo coordenador; conferida livre): `fin_despesa_fixa`, `_versao`, `_rateio`, `_aprovacao`,
+  `fin_conta_pagar_despesa_fixa`, `fin_despesa_fixa_falha`; a origem `despesa_fixa`; o worker passa a gravar também a conta
+  da despesa fixa (e só ela, além da compra). Volta recusada com dados.
+- `packages/banco/testes/migracao-0214.teste.ts` (5 testes) e `packages/dominio/testes/financeiro-despesas-fixas.teste.ts`
+  (8 testes, com a gestão e o worker nos papéis de verdade); rotas em `matriz-api.teste.ts`; a ação nova em `matriz.teste.ts`
+  e na 0011.

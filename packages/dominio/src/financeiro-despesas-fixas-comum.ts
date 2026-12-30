@@ -1,0 +1,106 @@
+/**
+ * Despesas fixas e rateio (E30 PR 7; decisão 0079, H13 ajustada pela resposta R5): o que a tela e o servidor dividem (sem nada
+ * do servidor). O rateio vai em centésimos de ponto percentual: 100% = 10000; 33,33% = 3333 (inteiro, nunca número quebrado).
+ */
+
+/** As frentes do resultado (H14): cozinha, cafeteria e delivery. Sem rateio, a despesa é "comum". */
+export const FRENTES = ["cozinha", "cafeteria", "delivery"] as const;
+export type Frente = (typeof FRENTES)[number];
+export const NOME_DA_FRENTE: Readonly<Record<Frente, string>> = { cozinha: "Cozinha", cafeteria: "Cafeteria", delivery: "Delivery" };
+
+/** 100% em centésimos de ponto. */
+export const RATEIO_INTEIRO = 10_000;
+
+export type LinhaDoRateio = { frente: Frente; centesimos: number };
+
+/** "33,33%" a partir dos centésimos (3333). */
+export function percentualDoRateio(centesimos: number): string {
+  const inteiro = Math.floor(centesimos / 100);
+  const resto = centesimos % 100;
+  return resto === 0 ? `${inteiro}%` : `${inteiro},${String(resto).padStart(2, "0")}%`;
+}
+
+/** O vencimento no mês ("AAAA-MM"): o dia do modelo ou, no mês sem esse dia, o último dia do mês (a mesma regra do banco). */
+export function vencimentoNoMes(mes: string, dia: number): string {
+  const [a, m] = mes.split("-").map(Number) as [number, number];
+  const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  return `${mes}-${String(Math.min(dia, ultimo)).padStart(2, "0")}`;
+}
+
+/**
+ * O dia em que o "repetir todo mês" gera a conta do mês (H13): o dia 1 ou 10 dias antes do vencimento, o que vier primeiro.
+ */
+export function diaDeGerar(mes: string, dia: number): string {
+  const venc = vencimentoNoMes(mes, dia);
+  const antes = new Date(Date.parse(`${venc}T12:00:00Z`) - DIAS_ANTES_DO_VENCIMENTO * 86_400_000).toISOString().slice(0, 10);
+  const primeiro = `${mes}-01`;
+  return antes < primeiro ? antes : primeiro;
+}
+export const DIAS_ANTES_DO_VENCIMENTO = 10;
+
+export type VersaoDaDespesaFixa = {
+  versao: number;
+  fornecedorId: number | null;
+  fornecedor: string | null;
+  categoriaId: number;
+  categoria: string;
+  grupo: string;
+  descricao: string;
+  valorCentavos: number;
+  diaVencimento: number;
+  repetir: boolean;
+  /** O primeiro mês do "repetir" ("AAAA-MM"), ou null com ele desligado. */
+  desde: string | null;
+  /** Vazio: a despesa é "comum" (sem rateio). */
+  rateio: LinhaDoRateio[];
+  motivo: string | null;
+  por: string;
+  em: string;
+};
+
+export type DespesaFixaNaLista = {
+  id: number;
+  atual: VersaoDaDespesaFixa;
+  /** A versão que vale está aprovada (por um sócio ou o programador). */
+  aprovada: boolean;
+  /** O último mês com conta lançada ("AAAA-MM"), ou null. */
+  ultimoMes: string | null;
+};
+
+export type ContaDaDespesaFixa = {
+  mes: string;
+  contaId: number;
+  /** Gerada pelo "repetir" (verdadeiro) ou lançada à mão. */
+  automatica: boolean;
+  /** A conta gerada herdou a aprovação do modelo (H3). */
+  herdouAprovacao: boolean;
+  cancelada: boolean;
+};
+
+export type DetalheDaDespesaFixa = {
+  id: number;
+  atual: VersaoDaDespesaFixa;
+  /** Da mais nova para a mais antiga (nada se apaga). */
+  anteriores: VersaoDaDespesaFixa[];
+  /** A aprovação da versão que vale (null = a aprovar). */
+  aprovacao: { versao: number; por: string; em: string } | null;
+  aprovacoes: { versao: number; por: string; em: string }[];
+  /** As contas de cada mês, do mês mais novo para o mais antigo. */
+  contas: ContaDaDespesaFixa[];
+  criadoPor: string;
+  criadoEm: string;
+  podeMudar: boolean;
+  podeAprovar: boolean;
+  podeLancarMes: boolean;
+};
+
+/** A ligação da conta a pagar com a despesa fixa (no detalhe da conta). */
+export type DespesaFixaDaConta = {
+  id: number;
+  descricao: string;
+  mes: string;
+  automatica: boolean;
+  herdouAprovacao: boolean;
+  /** O rateio da versão do modelo que gerou a conta (vazio = comum). */
+  rateio: LinhaDoRateio[];
+};

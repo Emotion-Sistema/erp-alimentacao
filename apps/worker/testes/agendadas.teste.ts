@@ -28,12 +28,13 @@ const AGENDADAS = [
   { name: "financeiro-compras-recebidas", cron: "*/5 * * * *", missed: null },
   { name: "financeiro-conta-funcionario", cron: "*/5 * * * *", missed: null },
   { name: "financeiro-contas-a-pagar-vencimento", cron: "20 * * * *", missed: null },
+  { name: "financeiro-despesas-fixas", cron: "40 * * * *", missed: null },
   { name: "paineis-sem-venda", cron: "*/5 * * * *", missed: null },
   { name: "sorvete-potes", cron: "15 * * * *", missed: "once" },
 ];
-const AO_SUBIR = ["estoque-avisos-validade", "estoque-reposicao-virada", "financeiro-compras-recebidas", "financeiro-contas-a-pagar-vencimento", "paineis-sem-venda", "sorvete-potes"];
+const AO_SUBIR = ["estoque-avisos-validade", "estoque-reposicao-virada", "financeiro-compras-recebidas", "financeiro-contas-a-pagar-vencimento", "financeiro-despesas-fixas", "paineis-sem-venda", "sorvete-potes"];
 
-it("agenda as 11 tarefas no fuso da loja, roda 6 ao subir e encerra sem erro", { timeout: 120_000 }, () =>
+it("agenda as 12 tarefas no fuso da loja, roda 7 ao subir e encerra sem erro", { timeout: 120_000 }, () =>
   comBancoSoDoTeste(db, "agendadas", async (isolado, url) => {
     // Um fuso diferente do padrão prova que ele vem do cadastro da loja.
     await sql`UPDATE unidade SET fuso_horario = 'America/Manaus'`.execute(isolado);

@@ -38,6 +38,11 @@ import { ItensComErro } from "./itens-com-erro";
 export const COMPRAS_POR_VOLTA = 200;
 /** Depois de quantas falhas a entrada (ou o acerto) sai da fila (e o financeiro é avisado). */
 export const TENTATIVAS_DA_COMPRA = 3;
+/**
+ * A compra com valor que passa deste tempo (desde que passou a ter valor) sem virar conta avisa o financeiro, seja qual for o
+ * erro (mesmo o passageiro que não para), uma vez por entrada; ela continua na fila (revisão do PR 771, B1).
+ */
+export const HORAS_PARA_AVISAR_A_COMPRA = 24;
 /** Quanto esperar antes de tentar de novo, depois da 1ª e da 2ª falha (2ª rodada da revisão do PR 768, L1). */
 export const ESPERA_DEPOIS_DA_FALHA_MINUTOS = [30, 120] as const;
 /** Sem "Vence em", a conta vence tantos dias depois da entrada (D37, decisão do coordenador; a confirmar com o responsável). */
@@ -47,6 +52,7 @@ export const TIPO_DO_AVISO_DA_COMPRA = {
   corrigida: "fin.conta_pagar.compra_corrigida",
   incompleta: "fin.conta_pagar.compra_incompleta",
   falhou: "fin.conta_pagar.compra_falhou",
+  demorando: "fin.conta_pagar.compra_demorando",
 } as const;
 /**
  * Quem recebe os avisos da compra (D45): os sócios, o administrador, o financeiro e o programador, os mesmos do aviso de
@@ -134,7 +140,10 @@ async function criarContaDaCompra(trx: Banco, movimentoId: string): Promise<bool
       LEFT JOIN estoque_entrada_vencimento v ON v.movimento_id = m.id
       WHERE m.id = ${movimentoId}::bigint AND m.tipo = 'entrada'
         AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = m.id)
-        AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)`.execute(trx)
+        AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)
+        -- Já saiu da fila com o aviso das 3 falhas (lance à mão): nunca cria a conta depois dele, nem com outro worker que a
+        -- tinha na lista (revisão do PR 771, 2ª rodada, L2).
+        AND NOT EXISTS (SELECT 1 FROM fin_compra_falha_aviso f WHERE f.movimento_id = m.id)`.execute(trx)
   ).rows[0];
   if (!e) return false;
   const compra = lerCompra(e.compra);
@@ -329,13 +338,70 @@ export async function registrarFalhaDaCompra(db: Banco, f: FalhaDaCompra, erro: 
 }
 
 /**
+ * O instante em que a entrada passou a ter valor (revisão do PR 771, B1): a própria entrada, se trouxe algum custo informado;
+ * senão, a primeira correção de custo com valor. As 24 horas do aviso contam daí (a entrada antiga que recebe custo hoje não
+ * avisa na hora).
+ */
+const comValorDesde = (entrada: unknown) => sql<Date | null>`least(
+  (SELECT x.criado_em FROM estoque_movimento x WHERE x.id = ${entrada}
+     AND EXISTS (SELECT 1 FROM estoque_entrada_item_informado ii WHERE ii.movimento_id = x.id AND ii.valor_centavos > 0)),
+  (SELECT min(cm.criado_em) FROM estoque_movimento cm JOIN estoque_movimento_item ci ON ci.movimento_id = cm.id
+   WHERE cm.tipo = 'custo' AND cm.corrige_custo_de = ${entrada} AND ci.valor_informado > 0))`;
+
+/**
+ * A compra com valor há mais de 24 horas (desde que passou a ter valor) e ainda sem conta (nem desfeita, nem já avisada) avisa
+ * o financeiro uma vez, seja qual for o erro (revisão do PR 771, B1). A compra CONTINUA NA FILA: o aviso diz para não lançar à
+ * mão (senão a conta entraria em dobro) e sai sozinho quando a conta nasce (`fin_compra_demora_resolvida_em`, 0214). O aviso
+ * das 3 falhas (que tira a compra da fila e pede o lançamento à mão) continua separado. Devolve quantas avisou.
+ */
+async function avisarComprasDemorando(db: Banco, agora: unknown): Promise<number> {
+  const demorando = (
+    await sql<{ id: string }>`
+      SELECT m.id::text AS id FROM estoque_movimento m CROSS JOIN fin_compra_inicio i
+      WHERE m.tipo = 'entrada' AND m.fornecedor_id IS NOT NULL AND m.criado_em >= i.desde
+        AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)
+        AND NOT EXISTS (SELECT 1 FROM fin_compra_demora_aviso f WHERE f.movimento_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM fin_compra_falha_aviso f WHERE f.movimento_id = m.id)
+        AND ${comValorDesde(sql`m.id`)} <= ${agora}::timestamptz - make_interval(hours => ${HORAS_PARA_AVISAR_A_COMPRA}::int)
+      ORDER BY m.id LIMIT ${COMPRAS_POR_VOLTA}`.execute(db)
+  ).rows;
+  let avisadas = 0;
+  for (const a of demorando)
+    avisadas += await db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_compra:${a.id}`}))`.execute(trx);
+      const ainda = await sql`
+        SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = ${a.id}::bigint)
+          AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = ${a.id}::bigint)
+          AND NOT EXISTS (SELECT 1 FROM fin_compra_demora_aviso f WHERE f.movimento_id = ${a.id}::bigint)`.execute(trx);
+      if (!ainda.rows.length) return 0;
+      const e = (
+        await sql<{ unidade_id: number; fornecedor: string | null; dia: string }>`
+          SELECT u.id AS unidade_id, fo.nome AS fornecedor, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia
+          FROM estoque_movimento m CROSS JOIN LATERAL (SELECT id, fuso_horario FROM unidade ORDER BY id LIMIT 1) u
+          LEFT JOIN fornecedor fo ON fo.id = m.fornecedor_id WHERE m.id = ${a.id}::bigint`.execute(trx)
+      ).rows[0]!;
+      const avisoId = await avisar(
+        trx,
+        e.unidade_id,
+        "demorando",
+        `A compra de ${textoDaConta(e.fornecedor ?? "fornecedor", 120)} em ${e.dia} ainda não virou conta a pagar. O sistema continua tentando: não lance à mão. Se o pagamento for urgente, avise o programador.`,
+        { entradaId: a.id },
+      );
+      await sql`INSERT INTO fin_compra_demora_aviso (movimento_id, aviso_id) VALUES (${a.id}::bigint, ${avisoId}::bigint)`.execute(trx);
+      return 1;
+    });
+  return avisadas;
+}
+
+/**
  * Uma volta. `agora` (só para os testes) é o instante da volta para a espera entre as tentativas; sem ele, o relógio do banco.
  */
 export async function lancarComprasRecebidas(
   db: Banco,
   opcoes: { agora?: Date } = {},
-): Promise<{ criadas: number; canceladas: number; versoes: number; avisos: number; falhas: number; passageiras: number }> {
-  const feitos = { criadas: 0, canceladas: 0, versoes: 0, avisos: 0, falhas: 0, passageiras: 0 };
+): Promise<{ criadas: number; canceladas: number; versoes: number; avisos: number; falhas: number; passageiras: number; atrasadas: number }> {
+  const feitos = { criadas: 0, canceladas: 0, versoes: 0, avisos: 0, falhas: 0, passageiras: 0, atrasadas: 0 };
   const erros = new ItensComErro();
   const agora = sql`coalesce(${opcoes.agora ? opcoes.agora.toISOString() : null}::timestamptz, clock_timestamp())`;
   /** A falha passageira não conta (L1); a outra é registrada. */
@@ -384,6 +450,10 @@ export async function lancarComprasRecebidas(
     } catch (erro) {
       await falhou({ tipo: a.tipo, entrada: a.entrada, movimento: a.movimento, contaId: a.conta_id }, erro);
     }
+  // A compra com valor há mais de 24 horas sem conta: o financeiro é avisado, seja qual for o erro, e ela continua na fila (B1).
+  await erros.tentar("compras atrasadas", async () => {
+    feitos.atrasadas = await avisarComprasDemorando(db, agora);
+  });
   erros.conferir();
   return feitos;
 }

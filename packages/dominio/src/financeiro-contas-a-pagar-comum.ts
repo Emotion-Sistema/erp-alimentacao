@@ -6,6 +6,7 @@
  * A aprovar, aprovada (a versão que vale foi aprovada; mudou depois, volta a "a aprovar"), paga em parte (há pagamento em vigor
  * e falta pagar), paga (todas as parcelas pagas) ou cancelada.
  */
+import type { DespesaFixaDaConta } from "./financeiro-despesas-fixas-comum";
 import { somarDias } from "./empresas-comum";
 export { somarDias };
 
@@ -229,10 +230,12 @@ export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<Record<SituacaoDaContaA
 export type DetalheDaContaAPagar = {
   id: number;
   situacao: SituacaoDaContaAPagar;
-  /** De onde veio: lançada à mão ou a compra recebida (a entrada de mercadoria; E30 PR 6). */
-  origem: "manual" | "compra";
+  /** De onde veio: lançada à mão, a compra recebida (a entrada de mercadoria; E30 PR 6) ou a despesa fixa (E30 PR 7). */
+  origem: "manual" | "compra" | "despesa_fixa";
   /** A entrada de mercadoria que gerou a conta (só na origem "compra"). */
   entradaId: number | null;
+  /** A despesa fixa e o mês da conta, com o rateio por frente (só na origem "despesa_fixa"). */
+  despesaFixa: DespesaFixaDaConta | null;
   atual: VersaoDaContaAPagar;
   /** As anteriores, da mais nova para a mais antiga (nada se apaga). */
   anteriores: VersaoDaContaAPagar[];

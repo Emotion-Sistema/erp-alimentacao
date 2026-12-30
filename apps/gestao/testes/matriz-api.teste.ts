@@ -335,6 +335,14 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/boleto", acao: "financeiro.gerenciar", chamar: (c) => r.conferirUmBoleto(req("/api/financeiro/contas-a-pagar/boleto", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/financeiro/contas-a-pagar/anexo", acao: "financeiro.ver", chamar: (c) => r.baixarAnexoDaContaAPagar(req(`/api/financeiro/contas-a-pagar/anexo?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/anexo", acao: "financeiro.gerenciar", chamar: (c) => r.anexarNaContaAPagarRota(req("/api/financeiro/contas-a-pagar/anexo", "POST", c, {})) },
+  // Despesas fixas (E30 PR 7, decisão 0079, H13 com a resposta R5): lançar, mudar e a conta do mês com financeiro.despesas_fixas
+  // (sócios, administrador e programador); aprovar com financeiro.contas_pagar_aprovar; ver com financeiro.ver. Corpo vazio.
+  { metodo: "GET", caminho: "/api/financeiro/despesas-fixas", acao: "financeiro.ver", chamar: (c) => r.verDespesasFixas(req("/api/financeiro/despesas-fixas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/despesas-fixas", acao: "financeiro.despesas_fixas", chamar: (c) => r.lancarUmaDespesaFixa(req("/api/financeiro/despesas-fixas", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/financeiro/despesas-fixas/despesa", acao: "financeiro.ver", chamar: (c) => r.verUmaDespesaFixa(req(`/api/financeiro/despesas-fixas/despesa?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/despesas-fixas/mudar", acao: "financeiro.despesas_fixas", chamar: (c) => r.mudarUmaDespesaFixa(req("/api/financeiro/despesas-fixas/mudar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/despesas-fixas/aprovar", acao: "financeiro.contas_pagar_aprovar", chamar: (c) => r.aprovarUmaDespesaFixa(req("/api/financeiro/despesas-fixas/aprovar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/despesas-fixas/conta-do-mes", acao: "financeiro.despesas_fixas", chamar: (c) => r.lancarContaDoMesDeUmaDespesaFixa(req("/api/financeiro/despesas-fixas/conta-do-mes", "POST", c, {})) },
   // Núcleo fiscal (E20 parte 1, decisão 0048): ver com fiscal.ver (gerência, financeiro e contador) ou, só as notas de hoje
   // e sem valores, com fiscal.emitir (supervisor e caixa); reenviar e emitir de novo com fiscal.emitir (gerência,
   // supervisor e caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (sócios, administrador e
