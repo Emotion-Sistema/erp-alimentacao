@@ -178,6 +178,26 @@ grep -q "não grava este aviso" <<<"$saida_aviso" || falha "a loja gravou um avi
 # Revisão do PR 715 (B1): a loja não escolhe o número nem a hora na outbox e nos avisos (só as colunas do código).
 [ "$(sql "SELECT has_table_privilege('erp_loja', 'aviso', 'INSERT') OR has_table_privilege('erp_loja', 'outbox_evento', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'criado_em', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'criado_em', 'INSERT')")" = f ] || falha "a loja escolhe o id ou a hora da outbox ou dos avisos"
 [ "$(sql "SELECT has_column_privilege('erp_loja', 'aviso', 'tipo', 'INSERT') AND has_column_privilege('erp_loja', 'outbox_evento', 'tipo', 'INSERT')")" = t ] || falha "a loja não grava a outbox ou os avisos pelas colunas"
+# Segurança S3 (migração 0203): nenhum papel público (loja, totem, site) insere em tabela inteira, no id (identidade) ou na
+# hora que o banco preenche, nem tem permissão em sequência (nextval gastava os números; setval mudava o próximo).
+[ "$(sql "SELECT count(*) FROM pg_class c CROSS JOIN unnest(ARRAY['erp_loja', 'erp_totem', 'erp_site', 'erp_site_orcamento']) r
+  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND has_table_privilege(r, c.oid, 'INSERT')")" = 0 ] \
+  || falha "um papel público insere numa tabela inteira (escolhe o id e a hora)"
+[ "$(sql "SELECT count(*) FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+  LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum CROSS JOIN unnest(ARRAY['erp_loja', 'erp_totem', 'erp_site', 'erp_site_orcamento']) r
+  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+    AND (a.attidentity <> '' OR pg_get_expr(d.adbin, d.adrelid) ~* '(nextval|now\\(|clock_timestamp|current_timestamp)')
+    AND has_column_privilege(r, c.oid, a.attnum, 'INSERT')")" = 0 ] || falha "um papel público insere no id ou na hora do banco"
+[ "$(sql "SELECT count(*) FROM pg_class c CROSS JOIN unnest(ARRAY['erp_loja', 'erp_totem', 'erp_site', 'erp_site_orcamento']) r
+  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'S'
+    AND (has_sequence_privilege(r, c.oid, 'USAGE') OR has_sequence_privilege(r, c.oid, 'UPDATE') OR has_sequence_privilege(r, c.oid, 'SELECT'))")" = 0 ] \
+  || falha "um papel público tem permissão numa sequência"
+como_loja "INSERT INTO auditoria (id, usuario_id, acao, resultado) OVERRIDING SYSTEM VALUE SELECT 2147483000, 1, 'ensaio', 'recusado' WHERE false" 2>/dev/null \
+  && falha "a loja escolheu o id da auditoria"
+como_loja "INSERT INTO estoque_movimento (id, tipo, autor_id) OVERRIDING SYSTEM VALUE SELECT 2147483000, 'consumo', 1 WHERE false" 2>/dev/null \
+  && falha "a loja escolheu o id do movimento de estoque"
+como_loja "SELECT nextval('pedido_id_seq')" 2>/dev/null && falha "a loja gastou um número de pedido"
+como_loja "INSERT INTO auditoria (usuario_id, acao, resultado) SELECT 1, 'ensaio', 'recusado' WHERE false" >/dev/null || falha "a loja não grava a auditoria pelas colunas"
 # Revisão da 0061: os vínculos só se apagam pela função da exclusão a pedido (nem com o parâmetro da exclusão ligado).
 for t in cliente_funcionario cliente_funcionario_fim cliente_convenio_pedido cliente_convenio_decisao cliente_convenio_fim; do
   como_loja "SET erp.exclusao_lgpd = 'sim'; DELETE FROM $t WHERE false" 2>/dev/null && falha "a loja conseguiu apagar em $t"
@@ -216,7 +236,7 @@ for coluna in conteudo enviada_por sha256; do
   como_loja "SELECT $coluna FROM produto_foto LIMIT 1" 2>/dev/null && falha "a loja leu $coluna da foto do produto"
 done
 como_loja "SELECT * FROM vitrine_foto LIMIT 1" 2>/dev/null && falha "a loja leu a vitrine do site"
-ok "loja pública (erp_loja) lê o cardápio, não grava evento interno fora do envio do próprio pedido nem aviso fora dos dela, não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
+ok "loja pública (erp_loja) lê o cardápio, não escolhe id nem hora nem gasta números (nem o totem, nem o site), não grava evento interno fora do envio do próprio pedido nem aviso fora dos dela, não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas, menos as do Clube
 # que são de um caminho só (migração 0097, H44 e H55 da 0072): entrar no Clube é da loja; liberar e recusar a entrada, da
@@ -301,7 +321,8 @@ done
 # site_slug (PR A3, H215): a visão loja_foto a usa (só troca letras de um texto; sem tabela, sem SECURITY DEFINER), como na loja.
 [ "$(funcoes "has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,cartao_presencial_mp_enviar,cartao_presencial_mp_gravar_ordem,cartao_presencial_mp_linha,cartao_presencial_mp_pedir,cartao_presencial_simulador_cancelar,cartao_presencial_simulador_consultar,cartao_presencial_simulador_iniciar,hoje_na_loja,loja_autor_tecnico,painel_acesso_recusado,painel_do_token,painel_fila,painel_pareamento_tentar,painel_pareamento_usar,site_slug,situacao_de_venda,totem_acesso_recusado,totem_acompanhe_link,totem_alvo_proprio,totem_autor_tecnico,totem_batimento,totem_cartao_terminal,totem_chamado_abrir,totem_chave_usada,totem_cobranca,totem_cobranca_pago_visto,totem_combina_com,totem_conta_autorizacao_situacao,totem_conta_codigo_novo,totem_conta_confirmar,totem_conta_encerrar,totem_conta_entradas,totem_conta_pedir_confirmacao,totem_conta_premios,totem_conta_situacao,totem_conta_ultimo_pedido,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_pedido_confere,totem_pedidos_na_hora,totem_senha_do_pedido,turno_em" ] || falha "papel do totem executa outra função"
 [ "$(funcoes "p.prosecdef AND has_function_privilege('erp_totem', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,cartao_presencial_mp_enviar,cartao_presencial_mp_gravar_ordem,cartao_presencial_mp_linha,cartao_presencial_mp_pedir,cartao_presencial_simulador_cancelar,cartao_presencial_simulador_consultar,cartao_presencial_simulador_iniciar,loja_autor_tecnico,painel_acesso_recusado,painel_do_token,painel_fila,painel_pareamento_tentar,painel_pareamento_usar,totem_acesso_recusado,totem_acompanhe_link,totem_alvo_proprio,totem_autor_tecnico,totem_batimento,totem_cartao_terminal,totem_chamado_abrir,totem_chave_usada,totem_cobranca,totem_cobranca_pago_visto,totem_combina_com,totem_conta_autorizacao_situacao,totem_conta_codigo_novo,totem_conta_confirmar,totem_conta_encerrar,totem_conta_entradas,totem_conta_pedir_confirmacao,totem_conta_premios,totem_conta_situacao,totem_conta_ultimo_pedido,totem_do_token,totem_pareamento_tentar,totem_pareamento_usar,totem_pedido_confere,totem_pedidos_na_hora,totem_senha_do_pedido" ] || falha "papel do totem executa outra função do sistema (SECURITY DEFINER)"
-[ "$(tabelas_do_totem INSERT)" = "estoque_reserva_linha" ] || falha "o totem insere em outra tabela inteira"
+# Segurança S3 (migração 0203): nem a estoque_reserva_linha inteira (só por coluna, como as outras).
+[ "$(tabelas_do_totem INSERT)" = "" ] || falha "o totem insere numa tabela inteira"
 [ "$(tabelas_do_totem UPDATE)" = "" ] || falha "o totem muda outra tabela inteira"
 for privilegio in DELETE TRUNCATE; do
   [ "$(tabelas_do_totem $privilegio)" = "" ] || falha "o totem tem $privilegio em alguma tabela"
@@ -341,7 +362,7 @@ ok "papel do totem (erp_totem) entra só com a senha do servidor, com as funçõ
 [ "$(funcoes "p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))
   AND NOT coalesce('search_path=pg_catalog, public, pg_temp' = ANY (p.proconfig), false)
   AND (has_function_privilege('erp_loja', p.oid, 'EXECUTE') OR p.oid IN (SELECT t.tgfoid FROM pg_trigger t WHERE NOT t.tgisinternal
-    AND (t.tgdeferrable OR has_table_privilege('erp_loja', t.tgrelid, 'INSERT') OR has_table_privilege('erp_loja', t.tgrelid, 'UPDATE')
+    AND (t.tgdeferrable OR has_any_column_privilege('erp_loja', t.tgrelid, 'INSERT') OR has_any_column_privilege('erp_loja', t.tgrelid, 'UPDATE')
          OR has_table_privilege('erp_loja', t.tgrelid, 'DELETE'))))")" = "" ] || falha "função que a loja alcança sem o caminho de busca fixo"
 ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site e da loja só as suas; as que a loja alcança com o caminho de busca fixo"
 
