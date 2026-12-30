@@ -32,6 +32,7 @@ import {
 } from "../src/index";
 import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDeTeste, comBancoSoDoTeste, longeDaViradaDaFaixa, prepararDados } from "./apoio";
+import { comboComOLanche, produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 let gerente: Ator;
@@ -479,5 +480,24 @@ describe("o que o público recebe", () => {
     expect(c.loja).toMatchObject({ aberta: true, pagamentoOnline: false });
     // A revisão também não leva nome de quem configurou.
     expect(JSON.stringify(await revisar())).not.toContain(gerente.nome);
+  });
+});
+
+describe("o caso 1 da revisão do PR 758 na loja online (cada adicional uma vez)", () => {
+  it("mínimo 2 e só o Molho A ('até 2 vezes') à venda: a loja online não monta, o produto está esgotado", async () => {
+    const p = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10, precoDeliveryCentavos: 2900 });
+    expect((await cardapioOnline(db)).itens.find((i) => i.id === p.id)?.situacao).toBe("esgotado");
+  });
+});
+
+describe("2ª revisão do PR 758: o lanche dos 2 molhos dentro de um combo, na loja online", () => {
+  it("o combo e a opção à venda no cardápio, e a revisão do Pagar aceita", async () => {
+    const lanche = await produtoComDoisMolhos(db, gerente, { categoriaId: cat, tipoProducaoId: chapa, tempoPreparoMin: 10, precoDeliveryCentavos: 2900 });
+    const combo = await comboComOLanche(db, gerente, lanche.id, { categoriaId: cat, precoDeliveryCentavos: 3500 });
+    const item = (await cardapioOnline(db)).itens.find((i) => i.id === combo.id)!;
+    expect(item.situacao).toBe("disponivel");
+    expect(item.escolhas?.combo?.[0]?.opcoes[0]?.vendavel).toBe(true);
+    const r = await revisar({ itens: [{ produtoId: combo.id, quantidade: 1, escolha: combo.escolha }] });
+    expect(r.itens[0]?.problema).toBeNull();
   });
 });

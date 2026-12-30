@@ -27,6 +27,7 @@ import {
 } from "../src/index";
 import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { produtoComDoisMolhos } from "./caso-dois-molhos";
 
 let db: Banco;
 let socio: Ator;
@@ -125,18 +126,19 @@ describe("o preço com escolha (revisão do PR 708, B1 e L2): o menor que a loja
     expect(l.produtos.find((p) => p.id === soUmaOpcao.id)).toMatchObject({ precoCentavos: 1150, aPartirDe: false });
   });
 
-  it("à venda sem escolha que dê para vender agora: fica de fora e é contado (revisão do PR 708, N2)", async () => {
+  it("escolha obrigatória que não fecha agora: o produto esgota (RC-09) e fica de fora do vídeo, sem contar como 'sem escolha'", async () => {
     const antes = (await produtosParaOPendrive(db, socio)).semEscolha;
     // Escolha obrigatória que não fecha agora: mínimo 2, cada item entra 1 vez, e um dos dois esgotou (a ficha dele pede um
-    // ingrediente sem estoque). O cardápio deixa o produto à venda (o outro item tem estoque), mas não há escolha que a loja
-    // aceite: fica de fora do vídeo, contado.
+    // ingrediente sem estoque). Antes (revisão do PR 708, N2), o cardápio deixava o produto à venda e o vídeo o contava "sem
+    // escolha". Desde a revisão do PR 751, a disponibilidade esgota o produto (mínimo 2 com 1 opção à venda): ele não está à venda,
+    // fica de fora do vídeo, e a conta dos "sem escolha" não muda.
     const semEstoque = (await salvarIngrediente(db, socio, { nome: `Sem estoque ${s}`, unidadeBase: "g", area: "cozinha" })).id;
     const grupoQueNaoFecha = await salvarGrupoDeAdicionais(db, socio, { nome: `Dois ${s}`, minimo: 2, maximo: 2, itens: [{ nome: "A", precoCentavos: 100, maximoPorItem: 1 }, { nome: "B", precoCentavos: 200, maximoPorItem: 1 }] });
     await salvarFicha(db, socio, { tipo: "adicional", adicionalId: grupoQueNaoFecha.itens[0]!.id, receita: { rende: "1", itens: [{ ingredienteId: semEstoque, quantidade: "10" }] } });
     const semEscolha = await produto({ precoCentavos: 3000, precoDeliveryCentavos: 3500, gruposAdicionais: [grupoQueNaoFecha.id] });
     const l = await produtosParaOPendrive(db, socio);
     expect(l.produtos.map((p) => p.id)).not.toContain(semEscolha.id);
-    expect(l.semEscolha).toBe(antes + 1);
+    expect(l.semEscolha).toBe(antes);
   });
 
   // A regra com o que o cardápio da loja diz que esgotou (o cálculo do esgotado pelo estoque já é testado no cardápio).
@@ -217,5 +219,14 @@ describe("quem pode: tvs.gerenciar (sócios, administrador e programador; a mesm
   it("o gerente (não sócio), o supervisor e o caixa não fazem o vídeo", () => {
     for (const c of ["gerente", "supervisor", "caixa", "atendente"] as const) expect(pode(c, "tvs.gerenciar"), c).toBe(false);
     for (const c of ["dono", "gerente_geral", "administrador", "programador"] as const) expect(pode(c, "tvs.gerenciar"), c).toBe(true);
+  });
+});
+
+describe("o caso 1 da revisão do PR 758 no vídeo do pendrive (o cardápio do balcão)", () => {
+  it("o balcão repete o Molho A: o produto está à venda e entra no vídeo, com 2x o A no preço", async () => {
+    const p = await produtoComDoisMolhos(db, socio, { categoriaId: cat });
+    await salvarFotoDoProduto(db, socio, { produtoId: p.id, arquivo: await foto() });
+    // Base 25,00 + 2x o Molho A (2,00): a escolha que o balcão monta.
+    expect((await produtosParaOPendrive(db, socio)).produtos.find((x) => x.id === p.id)).toMatchObject({ precoCentavos: 2900, aPartirDe: true });
   });
 });

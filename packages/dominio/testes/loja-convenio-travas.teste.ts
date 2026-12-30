@@ -9,7 +9,7 @@
  * não serve, com o mesmo ingrediente e com ingredientes diferentes: nenhum 40P01 e nada pela metade.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
@@ -26,6 +26,7 @@ import {
   pagarPedidoOnline,
   pedirCodigoDeEntrada,
   ProvedorPixSimulado,
+  conferirPagamentosOnline,
   registrarEntrada,
   revisarPedidoOnline,
   salvarCategoria,
@@ -43,6 +44,8 @@ import {
   VERSAO_DO_ACEITE,
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
+  type ProvedorPix,
+  type SituacaoNoProvedor,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, chaveDe, complementoDeTeste, encerrarOsAbertos, prepararDados, telefoneDeTeste } from "./apoio";
 
@@ -165,7 +168,7 @@ async function membroDoConvenio() {
 type Conta = Awaited<ReturnType<typeof membroDoConvenio>>;
 
 /** O "Pagar" pela loja: os itens e os prêmios; devolve o pedido e, se houver cobrança online, o aviso do Pix pago. */
-async function pagar(c: Conta, itens: { produtoId: number; quantidade: number }[], premios: number[] = [], banco: Banco = loja) {
+async function pagar(c: Conta, itens: { produtoId: number; quantidade: number }[], premios: number[] = [], banco: Banco = loja, provedor: ProvedorPix = pix) {
   const chave = chaveDe(`fatura-${s}`);
   const extra = premios.length ? { premios: premios.map((premioId) => ({ premioId })) } : {};
   const rev = await revisarPedidoOnline(banco, { chave, receber: "retirada", itens, ...extra }, { contaId: c.contaId, pagamentoNoAmbiente: true });
@@ -173,7 +176,7 @@ async function pagar(c: Conta, itens: { produtoId: number; quantidade: number }[
     banco,
     { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, aPagarVistoCentavos: rev.aPagarCentavos, ...extra, ...(premios.length ? { pontosVistos: rev.resgatePontos } : {}) },
     { contaId: c.contaId, segredoDaConta: c.segredo },
-    pix,
+    provedor,
     null,
   );
   const o = (
@@ -358,6 +361,123 @@ describe("a fatura do convênio antes da conta do Clube, em todos os caminhos (r
           (SELECT count(*)::int FROM pedido_pagamento g JOIN pedido_pagamento_estorno e ON e.pagamento_id = g.id WHERE g.pedido_id = ${w.pedido_id} AND g.forma = 'fatura_empresa') AS "faturasEstornadas"`.execute(db)
       ).rows[0]!;
       expect(t).toEqual({ desfeitos: 1, faturasEstornadas: 1 });
+    }
+    expect(impasses).toEqual([]);
+  });
+
+  // ---- L1 da revisão 2 do PR 752: as duas travas novas que estavam sem teste (a conferência que desiste e o "a devolver").
+
+  /** Um Pix só deste caminho (outro nome: a conferência do worker só olha os pagamentos dele) que responde "paga" com dados inválidos. */
+  let provedores = 0;
+  function pixQueResponde(consultar: (txid: string) => Promise<SituacaoNoProvedor | null>): ProvedorPix {
+    return {
+      nome: `travas_${s}_${++provedores}`,
+      simulacao: true,
+      criarCobranca: (e) => pix.criarCobranca(e),
+      consultarCobranca: consultar,
+      conferirAviso: (a) => pix.conferirAviso(a),
+      devolver: (e) => pix.devolver(e),
+      consultarDevolucao: (c) => pix.consultarDevolucao(c),
+    };
+  }
+  const pagaInvalida = (txid: string): SituacaoNoProvedor => ({ situacao: "paga", pagamento: { idPagamento: `RUIM${randomUUID().slice(0, 8)}`, txid, valorCentavos: 0, pagoEm: new Date() } });
+  /** O pedido vencido ou desistido com troca e convênio: a troca desfeita e a fatura desfeita, uma vez cada. */
+  async function trocaEFaturaDesfeitas(w: { id: number; pedido_id: number }) {
+    const t = (
+      await sql<{ desfeitos: number; faturasEstornadas: number }>`SELECT (SELECT count(*)::int FROM clube_ponto_movimento WHERE loja_pedido_id = ${w.id} AND tipo = 'resgate_desfeito') AS desfeitos,
+        (SELECT count(*)::int FROM pedido_pagamento g JOIN pedido_pagamento_estorno e ON e.pagamento_id = g.id WHERE g.pedido_id = ${w.pedido_id} AND g.forma = 'fatura_empresa') AS "faturasEstornadas"`.execute(db)
+    ).rows[0]!;
+    expect(t).toEqual({ desfeitos: 1, faturasEstornadas: 1 });
+  }
+
+  it("L1: a conferência do worker que desiste de um pedido com troca e convênio e o cancelamento de outro pedido da mesma conta, juntos: nenhum impasse", { timeout: 900_000 }, async () => {
+    const impasses: string[] = [];
+    for (let rodada = 0; rodada < RODADAS; rodada++) {
+      const v = VARIACOES[rodada % VARIACOES.length]!;
+      const c = await membroDoConvenio();
+      await pagoComFaturaEPontos(c, doConvenio1);
+      const x = await pagoComFaturaEPontos(c, doConvenio1);
+      let ruim = "";
+      const prov = pixQueResponde(async (txid) => (txid === ruim ? pagaInvalida(txid) : { situacao: "ativa" }));
+      const w = await pagar(
+        c,
+        [
+          { produtoId: v.mesmo ? doConvenio1 : doConvenio2, quantidade: 1 },
+          { produtoId: pago3, quantidade: 1 },
+        ],
+        [premio],
+        loja,
+        prov,
+      );
+      ruim = w.txid!;
+      // A pausa ao soltar a reserva do pedido desistido (a conta travada pela troca desfeita; a fatura ainda não, na ordem antiga).
+      const e = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      let r: Awaited<ReturnType<typeof emSeguida>>;
+      try {
+        r = await comPausa(
+          "estoque_reserva_fim",
+          `EXISTS (SELECT 1 FROM estoque_reserva er JOIN pedido_rodada d ON d.id = er.rodada_id WHERE er.id = NEW.reserva_id AND d.pedido_id = ${w.pedido_id})`,
+          (pausado) =>
+            emSeguida(
+              () => conferirPagamentosOnline(db, prov, { errosAteDesistir: 1, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: 10_000, contagemMinimaSegundos: -1 } }),
+              () => cancelar(x.pedido_id, v.materialServe),
+              pausado,
+            ),
+        );
+      } finally {
+        e.mockRestore();
+      }
+      if (r.impasse) {
+        impasses.push(`rodada ${rodada} (${JSON.stringify(v)})`);
+        continue;
+      }
+      await canceladoPorInteiro(x);
+      expect((await sql<{ e: string; m: string }>`SELECT estado AS e, motivo AS m FROM loja_pagamento WHERE id = ${w.pagamento_id}`.execute(db)).rows[0]).toEqual({ e: "falhou", m: "sem_confirmacao" });
+      await trocaEFaturaDesfeitas(w);
+    }
+    expect(impasses).toEqual([]);
+  });
+
+  it("L1: o pagamento que chega depois do prazo (\"a devolver\") de um pedido com troca e convênio e o cancelamento de outro pedido da mesma conta, juntos: nenhum impasse", { timeout: 900_000 }, async () => {
+    const impasses: string[] = [];
+    for (let rodada = 0; rodada < RODADAS; rodada++) {
+      const v = VARIACOES[rodada % VARIACOES.length]!;
+      const c = await membroDoConvenio();
+      await pagoComFaturaEPontos(c, doConvenio1);
+      const x = await pagoComFaturaEPontos(c, doConvenio1);
+      const w = await pagar(
+        c,
+        [
+          { produtoId: v.mesmo ? doConvenio1 : doConvenio2, quantidade: 1 },
+          { produtoId: pago3, quantidade: 1 },
+        ],
+        [premio],
+      );
+      // A cobrança venceu (só neste banco de teste, sem os gatilhos) e o Pix chega depois: o dinheiro vai para a devolução.
+      await db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+        await sql`UPDATE loja_pagamento SET expira_em = clock_timestamp() - interval '1 minute' WHERE id = ${w.pagamento_id}`.execute(trx);
+      });
+      const aviso = (await pix.pagar(w.txid!)).aviso;
+      let resultado: string[] = [];
+      const r = await comPausa(
+        "estoque_reserva_fim",
+        `EXISTS (SELECT 1 FROM estoque_reserva er JOIN pedido_rodada d ON d.id = er.rodada_id WHERE er.id = NEW.reserva_id AND d.pedido_id = ${w.pedido_id})`,
+        (pausado) =>
+          emSeguida(
+            async () => (resultado = (await tratarAvisoPix(app, pix, aviso)).resultados),
+            () => cancelar(x.pedido_id, v.materialServe),
+            pausado,
+          ),
+      );
+      if (r.impasse) {
+        impasses.push(`rodada ${rodada} (${JSON.stringify(v)})`);
+        continue;
+      }
+      expect(resultado).toEqual(["cobranca_expirada"]);
+      await canceladoPorInteiro(x);
+      expect((await sql<{ e: string }>`SELECT estado AS e FROM loja_pagamento WHERE id = ${w.pagamento_id}`.execute(db)).rows[0]).toEqual({ e: "estorno_pendente" });
+      await trocaEFaturaDesfeitas(w);
     }
     expect(impasses).toEqual([]);
   });

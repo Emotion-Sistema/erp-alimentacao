@@ -243,6 +243,48 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   30 dias de períodos sem venda (até 20 por dia, de 40 min a 3 h): o painel de 7 dias em 1,8 a 2,0 s e o do Mês em 2,6 a
   3,7 s; a lista do Mês em 1,2 a 1,7 s. Sem índice novo nas vendas (a base usa o índice da hora do envio).
 
+### 8. PR 6: Estoque (giro e dias de estoque; sobra de produção x produzido, D6)
+- **Onde:** a aba "Estoque" na área Painéis (`/relatorios/paineis?painel=estoque`). Só os filtros de período (o
+  Personalizado cai para 7 dias, como nas abas Tempos e Venda perdida) e de área do estoque. Sem migração e sem ação nova.
+- **Quem vê (H30):** quem abre os Painéis vê as áreas do estoque que cuida (`estoque.cozinha`, `estoque.salao`), ou todas com
+  `custos.ver_estoque` (o financeiro, decisão 0064); pedir uma área que não cuida é recusado (na auditoria). Sem nenhuma
+  área, a aba fica vazia com o porquê. O R$ da sobra só com `custos.ver` e todas as áreas, como o relatório de perdas. Sem
+  pedido nem pessoa. Pedir os movimentos de um item de outra área é recusado sem dizer o nome do item (L4 da revisão do PR
+  761), também na auditoria.
+  - **Contagem cega (B1 da revisão do PR 761; decisão do coordenador):** para quem não tem `estoque.desfazer`, o item com
+    contagem aberta naquela área não mostra o estoque médio, o livre, o giro nem os dias ("em contagem"), não entra em
+    "acabam logo" e vai para o fim da lista, sem influir na ordem. O consumo do item continua no painel, mas a gaveta dos
+    movimentos e a da sobra desse item vêm vazias ("em contagem"), como o histórico do estoque (L1 da 2ª revisão do PR 761).
+- **Giro e dias de estoque (H7 do plano), por item e área:**
+  - **Consumo:** o que saiu da área pela venda e pelo uso (`consumo`), menos a devolução do cancelamento (`devolucao`), mais
+    o que a produção de preparo gastou (`producao`, o lado dos ingredientes). Perda NÃO é consumo (tem o relatório dela).
+    Movimento desfeito até o instante não conta. A passagem automática do guardado para o em uso se anula na soma.
+  - **Estoque médio (H31):** a média do saldo da área no fim de cada dia do período (o de hoje, no instante do painel),
+    refeito do saldo de agora menos os movimentos depois de cada dia. Em uso, guardado, bloqueado e vencido entram; o "a
+    receber" ainda não chegou e fica fora.
+  - **Giro:** consumo do período ÷ estoque médio (2 casas); segue o filtro de período.
+  - **Dias de estoque e "acabam logo" (B2 e L2 da revisão do PR 761; decisão do coordenador):** como a reposição
+    (`sugerirLinhas`): o LIVRE no instante (em uso e guardado, sem bloqueado e sem vencido) ÷ o consumo por dia dos
+    últimos 28 dias, qualquer que seja o filtro (1 casa); a tela diz isso. O estoque médio do giro continua com tudo.
+    O consumo por dia divide pelos dias desde o primeiro consumo do item, até no máximo 28 (L2 da 2ª revisão do PR 761): a
+    loja recém-aberta já recebe o "acaba logo", e a tela avisa "menos de 28 dias de movimento". Item com consumo antes dos
+    28 dias divide por 28. **Acabam logo (H29):** até 3 dias de estoque. Só aparecem os itens com consumo no período; a tela
+    diz que o alerta é mais completo em 7 dias ou no Mês (L3).
+  - **Período anterior (L3):** a lista não mostra o livre nem os dias (não há "agora" no período anterior).
+  - Só os itens com consumo no período; o painel mostra os 30 que acabam primeiro e "Itens com consumo" abre a lista
+    inteira; o consumo de cada item abre os movimentos que o formam.
+  - **H32:** sem o R$ no giro por enquanto: o valor do movimento é do item inteiro, não da área, e repartir por área seria
+    inventar conta. As quantidades são as do estoque (g, ml ou un.), em décimos de milésimo como o estoque guarda.
+  - **H33:** o painel do estoque não tem o número do período anterior (o giro é por item); a gaveta mostra a lista do
+    período anterior para comparar.
+- **Sobra de produção x produzido (D6), por preparo da casa e área:** o que a produção rendeu (`producao`, o lado do preparo)
+  e o que foi lançado como perda "Sobra descartada", e a porcentagem. Abre os movimentos (produção e sobra). Só dá número
+  útil depois de semanas de operação e se a cozinha lançar a sobra (pergunta 5 do plano, ainda aberta): a tela diz isso.
+- **No instante do painel:** os movimentos e os desfazer depois dele não contam, e o saldo é o do instante.
+- **Desempenho:** na 2ª revisão do PR 761, o painel do Mês levou de 4,8 a 5,6 s (abaixo do limite de 15 s; na 1ª, 3,7 a 4,1 s). A medida local da
+  construção (num PostgreSQL só da medida, com 12 mil movimentos de consumo em 30 dias e 80 itens) tinha dado 0,4 a 0,5 s,
+  com a máquina vazia: vale o número da revisão. Sem índice novo.
+
 ## Alternativas descartadas
 - **Usar só ações que já existem para abrir a área:** nenhuma junta exatamente sócios, administrador, gerente, financeiro e
   supervisor (`caixa.fechamentos_ver` deixa o supervisor de fora; `pedidos.ver_todos` deixa o financeiro de fora e entra o

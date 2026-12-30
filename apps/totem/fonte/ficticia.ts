@@ -18,6 +18,7 @@
  * O cartão na maquininha (T5-2c): `cartao` mostra o "Cartão" no Pagar e a maquininha de exemplo aprova 9 segundos depois;
  * `cartaorecusa` (recusa), `cartaoincerto` (não confirma nem nega: "sem confirmação") e `cartaosegura` (o Cancelar não vale,
  * como a maquininha com o cliente pagando nela). Os três também mostram o "Cartão". Sem nenhum deles, só o Pix (H10).
+ * `pixincerto`: o Pix que o banco disse pago e não confirmou no prazo (revisão do PR 744): "Não conseguimos confirmar o pagamento".
  * O desconto e a troca (PR T3b parte 2b): com a conta de exemplo confirmada e do Clube, o desconto do Clube (5% no app) e um
  * prêmio de exemplo ("Café coado do Clube", 100 pontos). "Confirmar no celular" mostra os números 47, e o celular de exemplo
  * "confirma" sozinho 6 segundos depois (como o QR).
@@ -80,6 +81,8 @@ export type OpcoesDaFonteFicticia = {
   celularSai?: boolean;
   qrPerdido?: boolean;
   souEuLento?: boolean;
+  /** O Pix de exemplo acaba "sem confirmação" (revisão do PR 744). */
+  pixIncerto?: boolean;
   /** T5-2c: a maquininha de exemplo (sem ela, o totem só tem o Pix). */
   cartao?: "aprova" | "recusa" | "incerto" | "segura" | null;
   /** Segundos até o QR de exemplo "conectar". */
@@ -101,6 +104,7 @@ export function opcoesDoEndereco(busca: string): OpcoesDaFonteFicticia {
     cozinhaCheia: simular.has("cheia"),
     semRede: simular.has("semrede"),
     pixVence: simular.has("pixvence"),
+    pixIncerto: simular.has("pixincerto"),
     devolucao: simular.has("devolucao"),
     semMesas: simular.has("semmesas"),
     appVence: simular.has("appvence"),
@@ -326,6 +330,10 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       const passou = agora() - c.criadaEm;
       if (o.pixVence) return passou >= QUINZE_MIN_MS ? { estado: "vencido" } : { estado: "aguardando" };
       if (passou < segundosAtePagar * 1000) return { estado: "aguardando" };
+      if (o.pixIncerto) {
+        semConfirmacao = true;
+        return { estado: "sem_confirmacao", forma: "pix" };
+      }
       if (o.devolucao) return { estado: "devolvido", numero: "D-1042" };
       // Uma senha por pagamento: perguntar de novo devolve a mesma resposta.
       if (!c.pago) {

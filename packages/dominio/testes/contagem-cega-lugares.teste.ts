@@ -1,6 +1,6 @@
 /**
  * Contagem cega nos lugares que não tinham teste próprio (faxina, item 50): a central de alertas, as linhas e a sugestão da
- * reposição e o aviso de validade. Com a contagem aberta naquela área, esconde de quem conta (a gestão continua vendo; o
+ * reposição, o aviso de validade e o giro do estoque nos Painéis (B1 da revisão do PR 761). Com a contagem aberta naquela área, esconde de quem conta (a gestão continua vendo; o
  * aviso de validade espera para todos); contagem de outra área não esconde; terminada, volta.
  */
 import { randomUUID } from "node:crypto";
@@ -11,9 +11,12 @@ import {
   avisarValidades,
   cancelarContagem,
   centralDeAlertas,
+  consumirNaTransacao,
   criarAviso,
   definirLinhas,
   linhasDoItem,
+  origemDoNumero,
+  paineisDeEstoque,
   registrarEntrada,
   salvarIngrediente,
   sugerirLinhas,
@@ -105,4 +108,46 @@ it("aviso de validade: espera a contagem da área fechar, para todos; contagem d
   await cancelarContagem(db, gerente, { contagemId: naCafeteria.id, observacao: "teste" });
   await avisar();
   expect([await avisos(segurado.itemId), await avisos(livre.itemId)]).toEqual([1, 1]);
+});
+
+it("Painéis, aba Estoque: o item em contagem na área não mostra o livre, o médio, o giro nem os dias para quem conta; fica no fim e fora de \"acabam logo\"", async () => {
+  // Um item da cafeteria (área do supervisor, que conta às cegas: sem estoque.desfazer) que acaba logo: 300 g, 290 consumidos.
+  const { ingredienteId, itemId } = await item();
+  await db.transaction().execute((trx) => consumirNaTransacao(trx, { autorId: gerente.usuarioId, chave: `cega-${randomUUID()}`, itens: [{ ingredienteId, quantidade: "290", area: "cafeteria" }] }));
+  // Outro item da cafeteria que dura muito (300 g, 10 consumidos): sem a contagem, o nosso vem antes dele; com ela, depois.
+  const outro = await item();
+  await db.transaction().execute((trx) => consumirNaTransacao(trx, { autorId: gerente.usuarioId, chave: `cega-${randomUUID()}`, itens: [{ ingredienteId: outro.ingredienteId, quantidade: "10", area: "cafeteria" }] }));
+  const supervisor = await atorDoCargo(db, "supervisor");
+  const ver = async (quem: Ator) => {
+    const e = await paineisDeEstoque(db, quem, { area: "cafeteria" });
+    const lista = await origemDoNumero(db, quem, { alvo: "estoqueItens", area: "cafeteria", instante: e.agora });
+    const linhas = lista.linhas.filter((l) => l.tipo === "item_do_estoque");
+    const doItem = linhas.find((l) => l.tipo === "item_do_estoque" && l.itemId === itemId);
+    const acabando = await origemDoNumero(db, quem, { alvo: "estoqueItens", area: "cafeteria", acabando: true, instante: e.agora });
+    // Os movimentos do item (a gaveta do consumo) também somem para quem conta (L1 da 2ª revisão do PR 761).
+    const movimentos = await origemDoNumero(db, quem, { alvo: "estoqueConsumo", itemId, area: "cafeteria", instante: e.agora });
+    return {
+      valores: doItem && doItem.tipo === "item_do_estoque" ? [doItem.emContagem, doItem.medioQ4 !== null, doItem.hojeQ4 !== null, doItem.giro !== null, doItem.dias !== null] : null,
+      noFim: linhas.at(-1)?.tipo === "item_do_estoque" && linhas.at(-1)!.itemId === itemId,
+      acabando: acabando.linhas.some((l) => l.tipo === "item_do_estoque" && l.itemId === itemId),
+      noPainel: e.giro.find((g) => g.itemId === itemId)?.emContagem ?? null,
+      movimentos: movimentos.emContagem ? "escondidos" : movimentos.linhas.length,
+    };
+  };
+  const vistas = { antes: [await ver(supervisor), await ver(gerente)] } as Record<string, unknown[]>;
+  const com = async (area: "cozinha" | "cafeteria") => {
+    const c = await abrirContagem(db, gerente, { tipo: "item", area, itens: [{ ingredienteId, local: "em_uso" }] });
+    const v = [await ver(supervisor), await ver(gerente)];
+    await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
+    return v;
+  };
+  vistas.outraArea = await com("cozinha");
+  vistas.aberta = await com("cafeteria");
+  vistas.depois = [await ver(supervisor), await ver(gerente)];
+  const ve = { valores: [false, true, true, true, true], noFim: false, acabando: true, movimentos: 1 };
+  const cego = { valores: [true, false, false, false, false], noFim: true, acabando: false, movimentos: "escondidos" };
+  expect(vistas.antes).toEqual([expect.objectContaining(ve), expect.objectContaining(ve)]);
+  expect(vistas.outraArea).toEqual([expect.objectContaining(ve), expect.objectContaining(ve)]);
+  expect(vistas.aberta).toEqual([expect.objectContaining(cego), expect.objectContaining(ve)]);
+  expect(vistas.depois).toEqual([expect.objectContaining(ve), expect.objectContaining(ve)]);
 });

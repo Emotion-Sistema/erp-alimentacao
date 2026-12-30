@@ -213,7 +213,8 @@ async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
  * também não sugere o que ela tirou.
  */
 export async function itensDoTotem(db: Banco, unidadeId: number, opcoes: { publico?: boolean } = { publico: true }): Promise<ItemDoCardapio[]> {
-  const todos = await cardapioDaUnidade(db, unidadeId, "loja", { publico: opcoes.publico !== false });
+  // A tela do totem marca cada adicional uma vez (revisão do PR 758).
+  const todos = await cardapioDaUnidade(db, unidadeId, "loja", { publico: opcoes.publico !== false, cadaAdicionalUmaVez: true });
   const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
   return todos.filter((i) => marcados.has(i.id));
 }
@@ -272,7 +273,7 @@ async function premiosDaContaNoTotem(db: Banco, tokenResumo: string, unidadeId: 
   const noTotem = new Set(
     (await sql<{ id: number }>`SELECT p.id FROM produto p JOIN categoria c ON c.id = p.categoria_id WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo AND p.vende_no_totem`.execute(db)).rows.map((x) => x.id),
   );
-  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem], publico: true }) : new Map();
+  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem], publico: true, cadaAdicionalUmaVez: true }) : new Map();
   for (const x of r) {
     if (!noTotem.has(x.produto_id)) continue;
     let valor: number | null = null;
@@ -852,7 +853,13 @@ export async function cancelarNoTotem(
     }
     if (paga) throw new ErroDeRegra("conflito", PIX_JA_PAGO);
   }
-  await encerrarSemPagamento(db, id, "falhou", "cobranca_encerrada", totem.id);
+  // O banco já disse que este Pix foi pago (o fato da H270), sem confirmar (revisão do PR 744, L1): o cancelar encerra "sem
+  // confirmação" (o totem mostra "Não conseguimos confirmar o pagamento"; se confirmar depois, vai para a devolução), nunca
+  // "cancelado" ("nada foi cobrado"). O papel do totem pergunta pela função estreita (só sim ou não; migração 0207), DENTRO da
+  // transação que encerra, com a cobrança travada (revisão do PR 753, L2): o fato gravado no meio do caminho também é visto.
+  await encerrarSemPagamento(db, id, "falhou", "cobranca_encerrada", totem.id, async (trx) =>
+    (await sql<{ v: boolean }>`SELECT totem_cobranca_pago_visto(${totem.tokenResumo}, ${id}) AS v`.execute(trx)).rows[0]!.v ? "sem_confirmacao" : "cobranca_encerrada",
+  );
   const depois = await situacaoDaCobrancaNoTotem(db, totem, id);
   if (depois.estado === "pago") throw new ErroDeRegra("conflito", PIX_JA_PAGO);
   return depois;

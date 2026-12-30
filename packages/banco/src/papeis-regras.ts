@@ -311,6 +311,13 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entrada_liberar(bigint, integer, text), clube_entrada_recusar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
+    -- Os presentes do worker, uma conta por transação (migração 0210): só o worker. Com a condição: os testes de migrações de
+    -- antes aplicam estas permissões sem a 0210.
+    DO $clube0210$ BEGIN
+      IF to_regprocedure('clube_presentes_candidatas(integer, integer, integer)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION clube_presentes_candidatas(integer, integer, integer), clube_presente_sentimos_falta_dar(integer, text) FROM erp_app;
+      END IF;
+    END $clube0210$;
     -- Migração 0098: pedir a cortesia de aniversário é da loja (o worker não dá mais o presente de aniversário); refazer a
     -- comparação é só dos gatilhos; "Está certo" e "Tirar do Clube", só da gestão.
     REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
@@ -353,6 +360,13 @@ export const PERMISSOES_DAS_TABELAS = `
       painel_acesso_recusado(text, integer, text), painel_fila(text) FROM erp_app, erp_worker;
     -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
     REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
+    -- Migração 0207: o pago visto do cancelar é só do papel do totem (FUNCOES_DO_TOTEM). Com a condição: os testes das migrações de
+    -- antes aplicam estas permissões sem a 0207.
+    DO $tpv0207$ BEGIN
+      IF to_regprocedure('totem_cobranca_pago_visto(text, integer)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION totem_cobranca_pago_visto(text, integer) FROM erp_app, erp_worker;
+      END IF;
+    END $tpv0207$;
     -- Migração 0147 (H130 a H137): ler a senha do pedido pelo link (o "Acompanhe" do app) é só da loja (FUNCOES_DA_LOJA).
     REVOKE EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) FROM erp_app, erp_worker;
     -- Migração 0158 (o "Acompanhe" público sem conta; decisão 0076): ler o pedido pelo link público é só da loja
@@ -1040,6 +1054,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // do carrinho já usada e os pedidos do totem na última hora (H40).
   "totem_alvo_proprio(text, bigint)",
   "totem_cobranca(text, integer)",
+  // O "Cancelar pedido" (migração 0207; revisão do PR 744, L1): se o banco já disse que o Pix da PRÓPRIA cobrança foi pago (só sim
+  // ou não). O totem continua sem ler totem_pago_visto.
+  "totem_cobranca_pago_visto(text, integer)",
   "totem_chave_usada(text)",
   "totem_pedidos_na_hora(integer)",
   // O cartão presencial (migração 0161, Totem T5-2a): o próprio terminal pelo token, e iniciar, consultar e cancelar no
@@ -1067,6 +1084,13 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "site_slug(text)",
 ];
 
+/**
+ * As funções do totem de migrações recentes, cujo GRANT vai com a condição (a função existe): os testes das migrações de antes (ex.:
+ * o da 0203) aplicam estas permissões num banco sem elas, como a condição das tabelas da 0185 e da 0195. A implantação aplica
+ * depois de todas as migrações, e o ensaio confere a lista exata.
+ */
+const FUNCOES_DO_TOTEM_COM_CONDICAO = ["totem_cobranca_pago_visto(text, integer)"];
+
 /** O SQL das permissões do papel do totem (o papeis.ts aplica a cada implantação; os testes também). */
 export function permissoesDoTotem(): string {
   const t = TABELAS_DO_TOTEM;
@@ -1090,6 +1114,11 @@ export function permissoesDoTotem(): string {
   }
   // Nenhuma sequência (Segurança S3, migração 0203): a identidade não pede USAGE a quem insere sem o id, e com o USAGE o totem
   // gastava números com nextval() até o fim da sequência (nenhum pedido nascia mais). O REVOKE ALL lá em cima já tira tudo.
-  for (const f of FUNCOES_DO_TOTEM) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_totem;`);
+  for (const f of FUNCOES_DO_TOTEM)
+    partes.push(
+      FUNCOES_DO_TOTEM_COM_CONDICAO.includes(f)
+        ? `DO $grant$ BEGIN IF to_regprocedure('${f}') IS NOT NULL THEN GRANT EXECUTE ON FUNCTION ${f} TO erp_totem; END IF; END $grant$;`
+        : `GRANT EXECUTE ON FUNCTION ${f} TO erp_totem;`,
+    );
   return partes.join("\n");
 }
