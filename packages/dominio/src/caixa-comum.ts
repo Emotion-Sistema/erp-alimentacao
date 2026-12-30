@@ -76,6 +76,11 @@ export type SituacaoDoCaixa = {
   terminais: { id: number; nome: string; ocupadoPor: string | null }[];
   checklist: string[];
   limiteGavetaCentavos: number;
+  /**
+   * Quem pediu a situação (o usuário desta sessão de login): a tela do caixa só descarta as pendências de um turno quando o
+   * operador é o mesmo (com outro operador entrando em outra aba do mesmo navegador, a tela de A recebe a situação de B).
+   */
+  operadorId: number;
 };
 /** `repetido`: a chave já tinha lançado este mesmo movimento; nada entrou de novo (a resposta de antes se perdeu). */
 export type RespostaDoMovimento = SituacaoDoCaixa & { repetido?: true };
