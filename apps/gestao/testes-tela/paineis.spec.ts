@@ -467,21 +467,24 @@ test("aba Estoque: o giro com a conta à mostra; o consumo abre os movimentos; o
 
 /**
  * Só no teste: duas mesas ocupadas ONTEM (dia fixo), em horas fixas da loja: a mesa 1 das 12h às 13h e o Mesão das 12h30 às
- * 13h. Gravadas sem os gatilhos (o salão de verdade é testado em packages/dominio/testes/paineis-salao.teste.ts).
+ * 13h. E uma no dia da comparação de Ontem (8 dias atrás), aberta às 12h e fechada só 2 dias depois: na comparação ela estava
+ * aberta até essa hora, sem nenhuma mesa fechada. Gravadas sem os gatilhos (o salão de verdade é testado em
+ * packages/dominio/testes/paineis-salao.teste.ts).
  */
 function salaoDoTeste() {
   const fuso = `(SELECT coalesce(fuso_horario, 'America/Sao_Paulo') FROM unidade ORDER BY id LIMIT 1)`;
-  const ontem = (h: string) => `((date_trunc('day', now() AT TIME ZONE ${fuso}) - interval '1 day' + interval '${h}') AT TIME ZONE ${fuso})`;
+  const ontem = (h: string, dias = 1) => `((date_trunc('day', now() AT TIME ZONE ${fuso}) - interval '${dias} days' + interval '${h}') AT TIME ZONE ${fuso})`;
   if (consultar(`SELECT count(*) FROM pedido WHERE tipo = 'mesa' AND mesa = 'm9' AND aberto_em = ${ontem("12 hours 30 minutes")}`) !== "0") return;
   const autor = `(SELECT id FROM usuario WHERE login = 'gerente.geral')`;
   const loja = `(SELECT id FROM unidade ORDER BY id LIMIT 1)`;
   for (const [mesa, de, ate] of [
-    ["m1", "12 hours", "13 hours"],
-    ["m9", "12 hours 30 minutes", "13 hours"],
+    ["m1", ontem("12 hours"), ontem("13 hours")],
+    ["m9", ontem("12 hours 30 minutes"), ontem("13 hours")],
+    ["m2", ontem("12 hours", 8), ontem("12 hours", 6)],
   ] as const)
     sql(`SET session_replication_role = replica;
-      WITH p AS (INSERT INTO pedido (unidade_id, tipo, mesa, canal, aberto_por, aberto_em) VALUES (${loja}, 'mesa', '${mesa}', 'loja', ${autor}, ${ontem(de)}) RETURNING id)
-      INSERT INTO pedido_fim (pedido_id, situacao, por, em) SELECT id, 'fechado', ${autor}, ${ontem(ate)} FROM p`);
+      WITH p AS (INSERT INTO pedido (unidade_id, tipo, mesa, canal, aberto_por, aberto_em) VALUES (${loja}, 'mesa', '${mesa}', 'loja', ${autor}, ${de}) RETURNING id)
+      INSERT INTO pedido_fim (pedido_id, situacao, por, em) SELECT id, 'fechado', ${autor}, ${ate} FROM p`);
 }
 
 test("aba Salão: as mesas ocupadas, o tempo médio, o giro por horário e as mais usadas; o número abre as ocupações", async ({ page }) => {
@@ -497,9 +500,18 @@ test("aba Salão: as mesas ocupadas, o tempo médio, o giro por horário e as ma
   const ocupacoes = (await page.getByTestId("numero-salao-ocupacoes").textContent())!.trim();
   const gaveta = page.getByTestId("origem");
   // As ocupações abrem a lista inteira (com as abertas); o tempo médio, só as fechadas.
+  // L1 da 2ª revisão do PR 767: na comparação nenhuma mesa tinha fechado: "Ainda sem fechar", não "0 s".
+  await expect(page.locator('[data-numero="salao-tempo-medio"]')).toContainText("Ainda sem fechar");
+  await expect(page.locator('[data-numero="salao-tempo-medio"]')).not.toContainText(": 0 s");
   await page.locator('[data-numero="salao-ocupacoes"] button').click();
   await expect(gaveta.getByTestId("origem-soma")).toContainText(`${ocupacoes} ocupaç`);
   await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await expect(gaveta.getByTestId("origem-lista")).not.toContainText("aberta até essa hora");
+  // L2: na lista da comparação, a mesa que fechou depois do corte estava "aberta até essa hora" (não "ainda aberta").
+  await gaveta.getByRole("button", { name: /^Comparação/ }).click();
+  await expect(gaveta.locator('[data-periodo="anterior"]')).toHaveAttribute("aria-current", "page");
+  await expect(gaveta.getByTestId("origem-lista")).toContainText("aberta até essa hora");
+  await expect(gaveta.getByTestId("origem-lista")).not.toContainText("ainda aberta");
   await page.keyboard.press("Escape");
   await page.locator('[data-numero="salao-tempo-medio"] button').click();
   await expect(gaveta.getByTestId("origem-soma")).toContainText("tempo médio");

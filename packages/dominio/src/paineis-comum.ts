@@ -755,6 +755,8 @@ export type PaineisDoSalao = {
    * a mesma hora (B1 da revisão do PR 767).
    */
   mediaS: NumeroComparado | null;
+  /** Quantas ocupações já fecharam (as do tempo médio); zero: a tela diz "Ainda sem fechar", não "0 s" (L1 da 2ª revisão do PR 767). */
+  fechadas: NumeroComparado | null;
   /** Das ocupações do período, as ainda abertas no instante (contam nas ocupações, fora do tempo médio). */
   emAndamento: number | null;
   porHora: HoraDoSalao[] | null;

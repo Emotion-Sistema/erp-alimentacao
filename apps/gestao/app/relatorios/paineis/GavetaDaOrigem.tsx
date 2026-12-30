@@ -505,7 +505,7 @@ export function GavetaDaOrigem({
                           </th>
                           <td data-rotulo="Mesa">{l.mesa}</td>
                           <td data-rotulo="Aberta">{quando(l.abertaEm)}</td>
-                          <td data-rotulo="Fechada">{l.fechadaEm === null ? "ainda aberta" : quando(l.fechadaEm)}</td>
+                          <td data-rotulo="Fechada">{l.fechadaEm === null ? (o.serie === "anterior" ? "aberta até essa hora" : "ainda aberta") : quando(l.fechadaEm)}</td>
                           <td data-rotulo="Tempo">{l.segundos === null ? "" : textoDeSegundos(l.segundos)}</td>
                         </tr>
                       ) : l.tipo === "item_do_estoque" ? (

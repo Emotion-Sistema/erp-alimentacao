@@ -250,6 +250,12 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fin.conta_pagar.atrasada": { icone: "dinheiro", titulo: "Conta a pagar atrasada", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   "fin.conta_pagar.vence_hoje": { icone: "dinheiro", titulo: "Conta a pagar vence hoje", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   "fin.conta_pagar.vence_amanha": { icone: "relogio", titulo: "Conta a pagar vence amanhã", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // A compra recebida que vira conta a pagar (E30 PR 6; revisão do PR 768, L4): a entrada desfeita com a conta já paga, o custo
+  // corrigido numa conta mudada ou paga, o valor incompleto e a compra que não virou conta. Saem à mão.
+  "fin.conta_pagar.compra_desfeita": { icone: "recibo", titulo: "Compra desfeita com conta paga", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_corrigida": { icone: "recibo", titulo: "Custo da compra corrigido", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_incompleta": { icone: "recibo", titulo: "Compra com valor incompleto", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_falhou": { icone: "recibo", titulo: "Compra não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */
