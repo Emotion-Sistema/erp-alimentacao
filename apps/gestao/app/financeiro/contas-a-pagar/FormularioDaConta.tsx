@@ -15,7 +15,7 @@ import { lerLinhaDigitavel } from "@erp/dominio/boleto";
 import { LIMITES_DA_CONTA_A_PAGAR as L, type DetalheDaContaAPagar } from "@erp/dominio/contas-a-pagar";
 import { NOME_DO_TIPO_DE_CATEGORIA, type PlanoDeContas } from "@erp/dominio/financeiro-contas";
 import { centavosDoTexto } from "@erp/dominio/produtos";
-import { AjudaRecolhida, AreaDeTexto, Campo, Selecao } from "../../Campo";
+import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../../Campo";
 import { chamar } from "../../chamar";
 import { hojeNaLoja, mesNaLoja, reaisNoCampo } from "../../formatar";
 import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
@@ -168,6 +168,7 @@ export function FormularioDaConta({ conta, aoFechar, aoGravar }: { conta?: Detal
     >
       <AjudaRecolhida>
         <form id={idDoForm} className="cad-form" onSubmit={(e) => void salvar(e)} noValidate>
+          <BotaoExemplos />
           {conta && <Aviso tipo="info">Mudar grava uma versão nova (a antiga fica no histórico) e a conta volta a esperar a aprovação de um sócio.</Aviso>}
           <Campo
             rotulo="Descrição"

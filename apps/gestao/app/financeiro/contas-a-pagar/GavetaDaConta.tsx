@@ -11,13 +11,13 @@
  * - Histórico: as versões (com o motivo), as aprovações e o cancelamento, do mais novo para o mais antigo (nada se apaga).
  * Cada envio leva a sua chave, que só muda depois de uma resposta 2xx (tocar de novo depois de uma falha manda a mesma).
  */
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { LIMITES_DA_CONTA_A_PAGAR as L, type BaixaDaConta, type DetalheDaContaAPagar } from "@erp/dominio/contas-a-pagar";
 import { NOME_DO_TIPO_DE_CONTA, type ContasFinanceiras } from "@erp/dominio/financeiro-contas";
 import { centavosDoTexto } from "@erp/dominio/produtos";
-import { AjudaRecolhida, AreaDeTexto, Campo, Selecao } from "../../Campo";
+import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../../Campo";
 import { chamar } from "../../chamar";
 import { formatarDataHora, hojeNaLoja, reaisNoCampo } from "../../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
@@ -45,6 +45,34 @@ function emBase64(arquivo: File): Promise<string> {
     leitor.onerror = () => recusar(new Error("Não foi possível ler o arquivo."));
     leitor.readAsDataURL(arquivo);
   });
+}
+
+/**
+ * Escolher um arquivo (foto ou PDF): o botão abre a escolha do aparelho; o campo de arquivo fica escondido (como a foto do
+ * produto), sem `capture`: no celular a pessoa escolhe entre a galeria e a câmera.
+ */
+function EscolherArquivo({ texto, rotulo, testid, desligado, aoEscolher }: { texto: string; rotulo: string; testid: string; desligado?: boolean; aoEscolher: (a: File | null) => void }) {
+  const campo = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Botao type="button" variante="secundario" disabled={desligado} onClick={() => campo.current?.click()}>
+        {texto}
+      </Botao>
+      <input
+        ref={campo}
+        type="file"
+        accept="image/*,application/pdf"
+        hidden
+        aria-label={rotulo}
+        data-testid={testid}
+        onChange={(e) => {
+          aoEscolher(e.target.files?.[0] ?? null);
+          e.target.value = "";
+        }}
+        onInput={(e) => e.stopPropagation()}
+      />
+    </>
+  );
 }
 
 function Fechar() {
@@ -326,6 +354,7 @@ function Pagar({ conta, aoCancelar, gravou }: { conta: DetalheDaContaAPagar; aoC
         <p>
           <strong>Registrar pagamento.</strong> Pague no aplicativo do banco e registre aqui o que foi pago.
         </p>
+        <BotaoExemplos />
         <Selecao
           rotulo="Parcela"
           explicacao="A parcela que foi paga."
@@ -351,10 +380,12 @@ function Pagar({ conta, aoCancelar, gravou }: { conta: DetalheDaContaAPagar; aoC
           onChange={(e) => setOrigem(e.target.value)}
           data-testid="campo-origem"
         />
-        <label className="erp-campo">
-          <span className="erp-campo__rotulo">Comprovante (opcional)</span>
-          <input type="file" accept="image/*,application/pdf" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} data-testid="arquivo-comprovante" />
-        </label>
+        <EscolherArquivo
+          texto={arquivo ? `Comprovante: ${arquivo.name} (trocar)` : "Anexar o comprovante (opcional, foto ou PDF)"}
+          rotulo="Comprovante do pagamento"
+          testid="arquivo-comprovante"
+          aoEscolher={setArquivo}
+        />
         <p className="lp-suave">Total que saiu: {reais(Math.max(total, 0))}</p>
         {erro && <Aviso tipo="perigo">{erro}</Aviso>}
         <div className="cp-acoes">
@@ -404,6 +435,7 @@ function ComMotivo({
     <AjudaRecolhida>
       <form className="cad-form cp-parcela" onSubmit={(e) => void enviar(e)} noValidate data-testid={testid}>
         <p>{titulo}</p>
+        <BotaoExemplos />
         <AreaDeTexto rotulo="Motivo" explicacao={explicacao} exemplo={exemplo} value={motivo} maxLength={L.motivoMaximo} onChange={(e) => setMotivo(e.target.value)} />
         {erro && <Aviso tipo="perigo">{erro}</Aviso>}
         <div className="cp-acoes">
@@ -553,10 +585,13 @@ function Anexos({ conta, podeGerenciar, aoAnexar }: { conta: DetalheDaContaAPaga
         </ul>
       )}
       {podeAnexar && conta.anexos.length < L.anexosPorConta && (
-        <label className="erp-campo">
-          <span className="erp-campo__rotulo">Anexar foto ou PDF (até {L.anexosPorConta} por conta)</span>
-          <input type="file" accept="image/*,application/pdf" disabled={enviando} onChange={(e) => void escolhido(e.target.files?.[0])} data-testid="arquivo-anexo" />
-        </label>
+        <EscolherArquivo
+          texto={enviando ? "Enviando…" : `Anexar foto ou PDF (até ${L.anexosPorConta} por conta)`}
+          rotulo="Anexo da conta"
+          testid="arquivo-anexo"
+          desligado={enviando}
+          aoEscolher={(a) => void escolhido(a ?? undefined)}
+        />
       )}
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
     </div>
