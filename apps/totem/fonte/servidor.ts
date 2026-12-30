@@ -440,7 +440,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         return { situacao, antiga: fimAntigo(g, c), tela, pix: null, cartao: c, g };
       }
       const s = await perguntar(g.cobrancaId, { comQr });
-      return { situacao: s.estado, antiga: fimAntigo(g, s), tela: pagamentoNaTela(s), pix: s, cartao: null, g };
+      // O Pix sem confirmação (revisão do PR 744) acabou sem pagamento confirmado: para a porta, como o cartão sem confirmação ("vencido").
+      return { situacao: s.estado === "sem_confirmacao" ? "vencido" : s.estado, antiga: fimAntigo(g, s), tela: pagamentoNaTela(s), pix: s, cartao: null, g };
     } catch (e) {
       // Não é deste totem (o aparelho foi pareado de novo): esquece. Sem resposta: fica guardada para a próxima.
       if (!(e instanceof ErroDoServidor && e.status === 404)) return { situacao: "sem_resposta", antiga: false, ...nada, g };
@@ -617,6 +618,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         return { estado: "devolvido", numero: String(s.pedidoId), forma: "pix" };
       case "aguardando":
         return { estado: "aguardando" };
+      // O Pix que o banco disse pago e que não confirmou no prazo (revisão do PR 744): nunca "vencido" ("nada foi cobrado").
+      case "sem_confirmacao":
+        return { estado: "sem_confirmacao", forma: "pix" };
       default:
         return { estado: "vencido" };
     }

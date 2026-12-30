@@ -406,10 +406,20 @@ pelo responsável em 26/12/2026 ("Pode aprovar tudo que julgar necessário").
 - **Anonimização (0177):** o pedido do Pix online desistido segura o contato por 30 dias depois do alerta "Pagamento online não
   conferido" (como o cartão sem confirmação); a função mudou na 0195, com a volta exata para a da 0177.
 - **Pix do totem que o banco já disse pago (H270; PR das pendências, 30/12/2026):**
-  - não encerra como vencido por uma consulta sem resposta (ou que não confirma): ficava "expirado" e o totem dizia "nada foi
-    cobrado" e oferecia "Gerar novo Pix" a quem já tinha pago. Agora fica "aguardando" (R3);
+  - nunca encerra como vencido por uma consulta sem resposta (ou que não confirma): ficava "expirado" e o totem dizia "nada foi
+    cobrado" e oferecia "Gerar novo Pix" a quem já tinha pago (R3). Fica "aguardando" **só por 30 minutos depois do fato**
+    (`PRAZO_DO_PAGO_VISTO_MINUTOS`, o mesmo prazo do aviso à gerência; revisão do PR 744, decisão do coordenador de 30/12/2026).
+    Passado o prazo, encerra **sem confirmação** ("falhou", motivo "sem_confirmacao"): o pedido é cancelado (nada na cozinha,
+    nenhuma baixa, a reserva solta), a vaga de "Pix aberto neste totem" volta (o cartão funciona de novo) e o totem mostra "Não
+    conseguimos confirmar o pagamento" (como o cartão sem confirmação), nunca "Nada foi cobrado" nem "Gerar novo Pix"; a tela
+    volta ao início pela inatividade. O pagamento que o banco confirmar depois vai para a devolução, pelo caminho que já existe.
+    Sem o prazo, o banco que voltasse horas depois mandaria o pedido à cozinha, e o "expirada" depois do "paga" travava o totem
+    para sempre;
+  - o aviso ao salão diz o prazo: "Se confirmar nos próximos minutos, o pedido vai sozinho para a cozinha; senão, o valor volta ao
+    cliente." (o texto citado na 0066 é o de antes);
   - se continua sem confirmar 30 minutos depois do fato (o salão é avisado aos 2), a gerência também recebe um alerta, uma vez
     por cobrança ("Pix do totem sem confirmação há 30 minutos"; hipótese reversível), resolvido sozinho quando o Pix confirma ou
-    vai para a devolução, como o do salão (N3).
+    vai para a devolução, como o do salão (N3). O texto manda conferir em Devoluções online se o sistema já devolveu, e cancelar
+    no totem antes de refazer o pedido.
 - **Pix desligado:** o alerta "Pix online sem conferência" também se repete uma vez por dia enquanto a situação durar (um Pix que
   nunca se resolve deixava o alerta mudo); um episódio novo continua tendo o seu alerta na hora (R1 e R2).

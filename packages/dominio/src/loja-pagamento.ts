@@ -24,7 +24,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
-import { marcarPagoVistoNoTotem } from "./totem-pago-sem-confirmacao";
+import { marcarPagoVistoNoTotem, MINUTOS_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA } from "./totem-pago-sem-confirmacao";
 import { PARA_A_GERENCIA } from "./caixa-cego";
 import { reais } from "./caixa-comum";
 import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
@@ -1444,14 +1444,18 @@ export async function conferirPagamentosOnline(
     parar?: () => boolean;
     /** Quantos erros SEGUIDOS do provedor num mesmo pagamento em aberto até desistir dele (padrão: ERROS_ATE_DESISTIR). */
     errosAteDesistir?: number;
+    /** Quanto tempo o Pix do totem que o banco disse pago fica aguardando a confirmação (padrão: PRAZO_DO_PAGO_VISTO_MINUTOS). */
+    prazoDoPagoVistoMinutos?: number;
     /** Com o Pix desligado, de quantas em quantas horas o alerta à gerência se repete (padrão: PIX_DESLIGADO_REPETE_HORAS). */
     pixDesligadoRepeteHoras?: number;
     /** Os nomes de provedor de Pix que o sistema conhece (padrão: PROVEDORES_PIX_CONHECIDOS; os testes dão os seus). */
     provedoresPixConhecidos?: readonly string[];
   } = {},
-): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number; incertos: number; desistidos: number; deOutroProvedor: number }> {
+): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number; incertos: number; desistidos: number; deOutroProvedor: number; semConfirmacao: number }> {
   // `deOutroProvedor`: os Pix de provedor que não está ligado neste worker encerrados (vencidos) nesta volta (contados à parte).
-  const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0, desistidos: 0, deOutroProvedor: 0 };
+  // `semConfirmacao`: os Pix do totem que o banco disse pagos e que não confirmaram no prazo (encerrados sem confirmação).
+  const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0, desistidos: 0, deOutroProvedor: 0, semConfirmacao: 0 };
+  const prazoDoPagoVisto_ = opcoes.prazoDoPagoVistoMinutos ?? PRAZO_DO_PAGO_VISTO_MINUTOS;
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   const cartao = opcoes.cartao ?? null;
@@ -1539,8 +1543,20 @@ export async function conferirPagamentosOnline(
       await cada(x.id, async () => {
         const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
         if (await anotar(x.id, s)) return;
+        // O fato "o banco disse pago" do Pix do totem, lido na hora (nulo: não disse; verdadeiro: o prazo depois dele acabou).
+        const visto = s !== "paga" && s !== "recusada" && x.forma === "pix" ? await prazoDoPagoVisto(db, x.id, prazoDoPagoVisto_) : null;
         if (s === "paga") r.pagos++;
         else if (s === "recusada") r.falhas++;
+        // O Pix do totem que o banco JÁ disse pago (totem_pago_visto, mesmo com dados inválidos), sem confirmar: fica aguardando
+        // só até PRAZO_DO_PAGO_VISTO_MINUTOS depois do fato, como na H270 (o totem espera na tela do Pix e o salão é avisado);
+        // nunca encerra como vencido ("nada foi cobrado", "Gerar novo Pix"). Passado o prazo (revisão do PR 744), encerra SEM
+        // confirmação: o pedido é cancelado (nada na cozinha, nenhuma baixa, a reserva solta), o totem fica livre e mostra "Não
+        // conseguimos confirmar o pagamento", e o pagamento que confirmar depois vai para a devolução sozinho.
+        else if (visto !== null) {
+          if (visto) {
+            if (await encerrarSemPagamento(db, x.id, "falhou", "sem_confirmacao")) r.semConfirmacao++;
+          } else if (s === "sem_resposta") r.semResposta++;
+        }
         // "Paga" inválida: nunca encerra às cegas, nem vencida (pode estar pago); o limite de erros cuida dela.
         else if (s === "invalida") return;
         else if (!x.vencida) {
@@ -1550,12 +1566,6 @@ export async function conferirPagamentosOnline(
         // devolução). Cartão: incerto, até o provedor dizer (nunca "nada cobrado" sem ele).
         else if (x.forma === "cartao") {
           if (await encerrarSemPagamento(db, x.id, "incerto")) r.incertos++;
-        }
-        // O Pix do totem que o banco JÁ disse pago (totem_pago_visto, mesmo com dados inválidos) não encerra como vencido por
-        // uma consulta sem resposta (ou que não confirma): o totem diria "nada foi cobrado" e ofereceria "Gerar novo Pix" a
-        // quem já pagou. Fica aguardando, como na H270 (decisão 0066): o salão e a gerência são avisados (revisão do PR 719, R3).
-        else if (await pagoVistoNoTotem(db, x.id)) {
-          if (s === "sem_resposta") r.semResposta++;
         } else if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
       });
   }
@@ -1597,9 +1607,18 @@ export async function conferirPagamentosOnline(
   return r;
 }
 
-/** O banco já disse que o Pix do totem foi pago (o fato da H270): lido na hora, antes de encerrar. */
-const pagoVistoNoTotem = async (db: Banco, pagamentoId: number) =>
-  (await sql`SELECT 1 FROM totem_pago_visto WHERE loja_pagamento_id = ${pagamentoId}`.execute(db)).rows.length > 0;
+/**
+ * Quanto tempo depois de o banco dizer que o Pix do totem foi pago (sem confirmar) ele ainda fica aguardando (revisão do PR 744):
+ * o mesmo prazo do aviso à gerência. Hipótese reversível.
+ */
+export const PRAZO_DO_PAGO_VISTO_MINUTOS = MINUTOS_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA;
+
+/**
+ * O banco já disse que o Pix do totem foi pago (o fato da H270), lido na hora: nulo se não disse; verdadeiro se o prazo depois do
+ * fato já acabou; falso se ainda está no prazo.
+ */
+const prazoDoPagoVisto = async (db: Banco, pagamentoId: number, minutos: number) =>
+  (await sql<{ acabou: boolean }>`SELECT visto_em < now() - make_interval(mins => ${minutos}) AS acabou FROM totem_pago_visto WHERE loja_pagamento_id = ${pagamentoId}`.execute(db)).rows[0]?.acabou ?? null;
 
 /** O provedor disse "paga" com dados que o sistema não aceita: vai ao registro (só o número do pagamento) e conta como falha. */
 function avisarInvalida(r: { falhas: number }, pagamentoId: number) {

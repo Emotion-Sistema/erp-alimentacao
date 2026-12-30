@@ -79,7 +79,7 @@ const horaNaLoja = (d: Date, fuso: string) => d.toLocaleTimeString("pt-BR", { ti
 /** O texto do aviso (H272): o nome do totem e a hora do pagamento (ou, sem ela, a hora em que o banco avisou). */
 export function textoDoPagoSemConfirmacao(totem: string, pagoEm: Date | null, vistoEm: Date, fuso: string): string {
   const quando = pagoEm ? `o Pix foi pago às ${horaNaLoja(pagoEm, fuso)}` : `o banco avisou às ${horaNaLoja(vistoEm, fuso)} que o Pix foi pago`;
-  return `${totem}: ${quando}, mas o sistema ainda não confirmou. O cliente está esperando no totem. Não cobre de novo: chame a gerência para conferir. Quando confirmar, o pedido vai sozinho para a cozinha.`;
+  return `${totem}: ${quando}, mas o sistema ainda não confirmou. O cliente está esperando no totem. Não cobre de novo: chame a gerência para conferir. Se confirmar nos próximos minutos, o pedido vai sozinho para a cozinha; senão, o valor volta ao cliente.`;
 }
 
 /** Uma cobrança: trava o fato, espera um pouco a confirmação em andamento e, se a cobrança continua sem resolver, avisa. */
@@ -215,7 +215,7 @@ async function avisarAGerencia(db: Banco, id: number, minutos: number): Promise<
       paraCargos: PARA_A_GERENCIA,
       tipo: TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA,
       prioridade: "urgente",
-      texto: `Pix do totem sem confirmação: no ${x.totem}, ${quando} (pedido do totem ${x.pedido_id}), e o sistema ainda não confirmou depois de ${minutos} minutos. O salão já foi avisado para não cobrar de novo. Confira no banco: se foi pago, resolva o pedido com o cliente; o pedido não foi para a cozinha.`,
+      texto: `Pix do totem sem confirmação: no ${x.totem}, ${quando} (pedido do totem ${x.pedido_id}), e o sistema ainda não confirmou depois de ${minutos} minutos. O salão já foi avisado para não cobrar de novo, e o pedido não foi para a cozinha. Confira em Devoluções online se o sistema já devolveu, e cancele no totem antes de refazer o pedido.`,
       dados: { lojaPagamentoId: id, totemId: x.totem_id, pedidoId: x.pedido_id, valorCentavos: x.valor },
     });
     return true;

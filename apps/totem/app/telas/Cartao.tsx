@@ -89,6 +89,7 @@ const TITULO = {
   recusado: "O cartão não foi aprovado",
   vencido: "O pagamento no cartão não foi feito",
   sem_confirmacao: "Não conseguimos confirmar o pagamento",
+  pix_sem_confirmacao: "Não conseguimos confirmar o pagamento",
 } as const;
 
 /**
@@ -100,7 +101,7 @@ export function TelaFimDoCartao() {
   const { fimDoCartao, carrinho, pagarComCartao, ir, cancelarPedido, voltarAoInicio, chamarAtendente, erro, situacao, semConfirmacaoNoPedido } = useTotem();
   const [tentando, setTentando] = useState(false);
   const fim = fimDoCartao ?? "sem_confirmacao";
-  const semConfirmacao = fim === "sem_confirmacao";
+  const semConfirmacao = fim === "sem_confirmacao" || fim === "pix_sem_confirmacao";
   const comPedido = carrinho.length > 0;
   const temCartao = !!situacao?.formasDePagar.includes("cartao");
   return (
@@ -111,7 +112,11 @@ export function TelaFimDoCartao() {
           <Icone nome={semConfirmacao ? "alerta" : "cartao"} />
         </div>
         <h1 className="titulo">{TITULO[fim]}</h1>
-        {semConfirmacao ? (
+        {fim === "pix_sem_confirmacao" ? (
+          <p>
+            O banco não confirmou o Pix a tempo, e o pedido não foi feito. <b>Se o valor foi pago, ele volta sozinho.</b> Chame o atendente para conferir.
+          </p>
+        ) : semConfirmacao ? (
           <p>
             A maquininha não confirmou nem negou o pagamento. <b>Se o valor for cobrado, ele volta sozinho.</b> Chame o atendente para conferir.
           </p>
