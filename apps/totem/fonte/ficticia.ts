@@ -187,6 +187,8 @@ export function criarFonteFicticia(o: OpcoesDaFonteFicticia = {}): FonteDoTotem 
       nome: p.nome,
       descricao: p.desc,
       precoCentavos: p.preco,
+      // Os dados de exemplo já trazem o preço do cartão como o cardápio mostra (o "a partir de" marcado à mão).
+      precoNoCartaoCentavos: p.preco,
       aPartirDe: !!p.aPartir,
       foto: p.foto ? FOTO(p.foto) : null,
       situacao: aviso ? "fora_do_horario" : p.esgotado ? "esgotado" : "a_venda",
