@@ -329,31 +329,32 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 
 ## Adendo do PR 5b (30/12/2026): aviso de vencimento das contas a pagar (H23)
 ### Decisão
-- O worker, de hora em hora (fila `financeiro-contas-a-pagar-vencimento`, minuto 20, também ao subir), avisa a conta que
-  **vence amanhã** e a conta **atrasada**, no dia da loja (fuso da unidade), **uma vez por conta por dia** (H23). A marca é a
+- O worker, de hora em hora (fila `financeiro-contas-a-pagar-vencimento`, minuto 20, também ao subir), avisa a conta
+  **atrasada**, a que **vence hoje** e a que **vence amanhã**, no dia da loja (fuso da unidade), **uma vez por conta por dia** (H23). A marca é a
   tabela `fin_conta_pagar_aviso` (migração 0205; chave conta e dia), gravada na mesma transação do aviso, sob uma trava da conta
   e do dia: dois workers ao mesmo tempo dão um aviso só. Só se acrescenta (RC-17); só o worker grava, por coluna; a gestão lê.
 - "Falta pagar" é o da versão que vale, sem os pagamentos estornados (a mesma conta da lista). A cancelada e a paga não avisam;
   o pagamento estornado volta a avisar.
 - O aviso traz a descrição, a parcela, o vencimento e o que falta (sem fornecedor nem categoria), com a prioridade urgente na
-  atrasada e normal na de amanhã, e vale 24 horas (no dia seguinte sai outro, se ainda faltar pagar).
+  atrasada e na de hoje e normal na de amanhã, e vale 24 horas (no dia seguinte sai outro, se ainda faltar pagar).
 
 ### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
 - **D33. Quem recebe:** os sócios (dono e gerente geral), o administrador e o financeiro, os mesmos do aviso da conta do
   funcionário (`CARGOS_DO_AVISO_DA_CONTA`). O H23 fala em "financeiro e sócios"; o administrador entrou porque também cuida
   das contas (D1).
 - **D34. A conta a aprovar também avisa**, com "Ainda falta a aprovação de um sócio." no texto.
-- **D35. Atrasada vem antes de "vence amanhã":** com uma parcela atrasada e outra vencendo amanhã, sai o aviso da atrasada (um
-  por conta por dia).
-- **D36. "Vence hoje" não avisa** (o H23 fala em amanhã e atrasada). A conta lançada hoje que vence hoje avisa amanhã, como
-  atrasada.
+- **D35. A ordem é atrasada, vence hoje, vence amanhã:** com uma parcela atrasada e outra vencendo hoje ou amanhã, sai o aviso
+  da atrasada; com uma vencendo hoje e outra amanhã, o de hoje (um por conta por dia).
+- **D36. "Vence hoje" também avisa** (decisão do coordenador de 30/12/2026, pela autorização do responsável para a noite: é o
+  aviso mais útil para quem paga), uma vez por conta no dia, urgente. A hipótese inicial (não avisar no dia) foi trocada.
 
 ### Evidência
-- `packages/dominio/testes/financeiro-contas-a-pagar-aviso.teste.ts`: vence amanhã e atrasada avisam; vence hoje, depois de
-  amanhã, paga e cancelada, não; um por dia (de novo no mesmo dia: nada; no dia seguinte: de novo); atrasada antes de amanhã;
+- `packages/dominio/testes/financeiro-contas-a-pagar-aviso.teste.ts`: atrasada, vence hoje e vence amanhã avisam; depois de
+  amanhã, paga e cancelada, não; um por dia (de novo no mesmo dia: nada; no dia seguinte: de novo); a ordem atrasada, hoje,
+  amanhã;
   o que falta sem o pago; estornado volta a avisar; quatro voltas ao mesmo tempo dão um aviso por conta; a marca não muda.
 - `packages/banco/testes/migracao-0205.teste.ts`: ida e volta; um por conta por dia; os CHECK; só o worker grava (por coluna,
   sem a hora); a gestão só lê; nada muda nem se apaga; a volta recusada com aviso.
 - `apps/worker/testes/agendadas.teste.ts`: a tarefa nova agendada no fuso da loja e rodando ao subir.
-- Sabotagens: 8, todas vermelhas (sem a marca do dia, sem a trava, cancelada entra, estornado conta como pago, vence hoje
-  avisa, amanhã antes da atrasada, chave por tipo, a gestão grava).
+- Sabotagens: 10, todas vermelhas (sem a marca do dia, sem a trava, cancelada entra, estornado conta como pago, vence hoje
+  não avisa, amanhã antes de hoje, amanhã antes da atrasada, o banco sem o tipo vence_hoje, chave por tipo, a gestão grava).

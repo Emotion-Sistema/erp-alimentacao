@@ -74,7 +74,8 @@ describe("migração 0205: aviso de vencimento das contas a pagar", () => {
       await marcar(x, b, "2026-12-21");
       await expect(marcar(x, b, "2026-12-21", { tipo: "vence_amanha" })).rejects.toThrow(/fin_conta_pagar_aviso_pkey/);
       await marcar(x, b, "2026-12-22");
-      await expect(marcar(x, b, "2026-12-23", { tipo: "vence_hoje" })).rejects.toThrow(/check/);
+      await marcar(x, b, "2026-12-23", { tipo: "vence_hoje" });
+      await expect(marcar(x, b, "2026-12-24", { tipo: "vence_ontem" })).rejects.toThrow(/check/);
       await expect(marcar(x, b, "2026-12-23", { falta: 0 })).rejects.toThrow(/check/);
       await expect(marcar(x, b, "2026-12-23", { parcela: 0 })).rejects.toThrow(/check/);
       await expect(
@@ -83,7 +84,7 @@ describe("migração 0205: aviso de vencimento das contas a pagar", () => {
       await expect(x.query("UPDATE fin_conta_pagar_aviso SET tipo = 'atrasada'")).rejects.toThrow(/permission denied/);
     });
     await comoPapel("erp_app", async (x) => {
-      expect((await x.query("SELECT 1 FROM fin_conta_pagar_aviso")).rows).toHaveLength(2);
+      expect((await x.query("SELECT 1 FROM fin_conta_pagar_aviso")).rows).toHaveLength(3);
       await expect(marcar(x, b, "2026-12-25")).rejects.toThrow(/permission denied/);
     });
     await expect(q("UPDATE fin_conta_pagar_aviso SET tipo = 'vence_amanha'")).rejects.toThrow(/não pode ser alterado nem apagado/);

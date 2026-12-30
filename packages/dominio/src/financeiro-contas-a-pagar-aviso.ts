@@ -1,11 +1,13 @@
 /**
  * Aviso de vencimento das contas a pagar (E30 PR 5b; H23; decisão 0079). O worker chama de hora em hora:
- * - a conta que vence AMANHÃ e a conta ATRASADA (no dia da loja, no fuso da unidade) geram um aviso aos cargos do financeiro
+ * - a conta ATRASADA, a que vence HOJE e a que vence AMANHÃ (no dia da loja, no fuso da unidade) geram um aviso aos cargos do
+ *   financeiro
  *   (D33: sócios, administrador e financeiro, os mesmos do aviso da conta do funcionário), UM por conta por dia: a marca
  *   `fin_conta_pagar_aviso` (chave conta e dia) é gravada na mesma transação do aviso, sob uma trava da conta e do dia;
  * - conta a aprovar entra também (o aviso diz que ainda falta a aprovação); a cancelada e a paga, não;
  * - "falta pagar" é o da versão que vale, sem os pagamentos estornados (a mesma conta da lista);
- * - atrasada vem antes de "vence amanhã": com uma parcela atrasada e outra vencendo amanhã, o aviso é o da atrasada.
+ * - um por conta por dia, na ordem atrasada, vence hoje, vence amanhã (D35 e D36, decisão do coordenador de 30/12/2026): com
+ *   uma parcela atrasada e outra vencendo hoje, o aviso é o da atrasada.
  * O texto não leva o fornecedor nem a categoria (só a descrição, o valor e o dia): quem vê o aviso já vê o financeiro.
  */
 import { sql, type Banco } from "@erp/banco";
@@ -16,13 +18,13 @@ import { ItensComErro } from "./itens-com-erro";
 
 /** Os cargos que recebem o aviso de vencimento (D33). */
 export const CARGOS_DO_AVISO_DE_VENCIMENTO = CARGOS_DO_AVISO_DA_CONTA;
-export const TIPO_DO_AVISO_DE_VENCIMENTO = { vence_amanha: "fin.conta_pagar.vence_amanha", atrasada: "fin.conta_pagar.atrasada" } as const;
+export const TIPO_DO_AVISO_DE_VENCIMENTO = { atrasada: "fin.conta_pagar.atrasada", vence_hoje: "fin.conta_pagar.vence_hoje", vence_amanha: "fin.conta_pagar.vence_amanha" } as const;
 
 type Candidata = {
   conta_id: number;
   unidade_id: number;
   dia: string;
-  tipo: "vence_amanha" | "atrasada";
+  tipo: "atrasada" | "vence_hoje" | "vence_amanha";
   parcela: number;
   vencimento: string;
   falta: string;
@@ -55,13 +57,13 @@ function candidatas(db: Banco, opcoes: { contaId?: number; agora?: Date }) {
         ${opcoes.contaId === undefined ? sql`` : sql`AND c.id = ${opcoes.contaId}`}
     )
     SELECT DISTINCT ON (f.conta_id) f.conta_id, f.unidade_id, to_char(f.dia, 'YYYY-MM-DD') AS dia,
-      CASE WHEN f.vencimento < f.dia THEN 'atrasada' ELSE 'vence_amanha' END AS tipo,
+      CASE WHEN f.vencimento < f.dia THEN 'atrasada' WHEN f.vencimento = f.dia THEN 'vence_hoje' ELSE 'vence_amanha' END AS tipo,
       f.parcela, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento, f.falta::text AS falta, f.descricao,
       EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = f.conta_id AND ap.versao = f.versao) AS aprovada
     FROM falta f
-    WHERE f.falta > 0 AND (f.vencimento < f.dia OR f.vencimento = f.dia + 1)
-    -- Atrasada antes de "vence amanhã"; entre as atrasadas, a mais antiga.
-    ORDER BY f.conta_id, (f.vencimento < f.dia) DESC, f.vencimento, f.parcela`.execute(db);
+    WHERE f.falta > 0 AND f.vencimento <= f.dia + 1
+    -- Atrasada, depois vence hoje, depois vence amanhã (é a ordem do vencimento); entre as atrasadas, a mais antiga.
+    ORDER BY f.conta_id, f.vencimento, f.parcela`.execute(db);
 }
 
 const dataCurta = (dia: string) => dia.slice(8, 10) + "/" + dia.slice(5, 7);
@@ -69,14 +71,15 @@ const dataCurta = (dia: string) => dia.slice(8, 10) + "/" + dia.slice(5, 7);
 function texto(c: Candidata): string {
   const falta = reais(Number(c.falta));
   const aprovar = c.aprovada ? "" : " Ainda falta a aprovação de um sócio.";
-  return c.tipo === "atrasada"
-    ? `A conta "${c.descricao}" está atrasada: a parcela ${c.parcela} venceu em ${dataCurta(c.vencimento)} e falta pagar ${falta}.${aprovar} Veja em Contas a pagar.`
-    : `A conta "${c.descricao}" vence amanhã (${dataCurta(c.vencimento)}): parcela ${c.parcela}, falta pagar ${falta}.${aprovar} Veja em Contas a pagar.`;
+  if (c.tipo === "atrasada")
+    return `A conta "${c.descricao}" está atrasada: a parcela ${c.parcela} venceu em ${dataCurta(c.vencimento)} e falta pagar ${falta}.${aprovar} Veja em Contas a pagar.`;
+  const quando = c.tipo === "vence_hoje" ? "vence hoje" : "vence amanhã";
+  return `A conta "${c.descricao}" ${quando} (${dataCurta(c.vencimento)}): parcela ${c.parcela}, falta pagar ${falta}.${aprovar} Veja em Contas a pagar.`;
 }
 
-export async function avisarVencimentosDasContasAPagar(db: Banco, opcoes: { agora?: Date } = {}): Promise<{ atrasadas: number; venceAmanha: number }> {
+export async function avisarVencimentosDasContasAPagar(db: Banco, opcoes: { agora?: Date } = {}): Promise<{ atrasadas: number; venceHoje: number; venceAmanha: number }> {
   const lista = (await candidatas(db, opcoes)).rows;
-  const feitos = { atrasadas: 0, venceAmanha: 0 };
+  const feitos = { atrasadas: 0, venceHoje: 0, venceAmanha: 0 };
   const erros = new ItensComErro();
   for (const primeira of lista)
     await erros.tentar(`conta a pagar ${primeira.conta_id}`, async () => {
@@ -89,7 +92,7 @@ export async function avisarVencimentosDasContasAPagar(db: Banco, opcoes: { agor
           unidadeId: c.unidade_id,
           paraCargos: CARGOS_DO_AVISO_DE_VENCIMENTO,
           tipo: TIPO_DO_AVISO_DE_VENCIMENTO[c.tipo],
-          prioridade: c.tipo === "atrasada" ? "urgente" : "normal",
+          prioridade: c.tipo === "vence_amanha" ? "normal" : "urgente",
           texto: texto(c),
           // Vale o dia: amanhã sai outro, se ainda faltar pagar.
           validadeMinutos: 24 * 60,
@@ -100,6 +103,7 @@ export async function avisarVencimentosDasContasAPagar(db: Banco, opcoes: { agor
         return c.tipo;
       });
       if (feito === "atrasada") feitos.atrasadas++;
+      else if (feito === "vence_hoje") feitos.venceHoje++;
       else if (feito === "vence_amanha") feitos.venceAmanha++;
     });
   erros.conferir();

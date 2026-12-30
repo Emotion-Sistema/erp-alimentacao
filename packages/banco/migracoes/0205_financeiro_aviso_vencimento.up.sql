@@ -1,4 +1,5 @@
--- Aviso de vencimento das contas a pagar (E30 PR 5b, H23, decisão 0079): a conta que vence amanhã e a conta atrasada geram
+-- Aviso de vencimento das contas a pagar (E30 PR 5b, H23, decisão 0079): a conta atrasada, a que vence hoje e a que vence
+-- amanhã geram
 -- um aviso ao financeiro e aos sócios, UM por conta por dia. Esta tabela é a marca do "já avisei hoje": a chave (conta, dia)
 -- garante um só, também com dois workers ao mesmo tempo. Só se acrescenta (nada muda, nada se apaga: RC-17). Quem grava é o
 -- worker; a gestão só lê.
@@ -6,7 +7,7 @@ CREATE TABLE fin_conta_pagar_aviso (
   conta_id   integer NOT NULL REFERENCES fin_conta_pagar (id),
   -- O dia da loja (no fuso da unidade) em que o aviso saiu.
   dia        date NOT NULL,
-  tipo       text NOT NULL CHECK (tipo IN ('vence_amanha', 'atrasada')),
+  tipo       text NOT NULL CHECK (tipo IN ('atrasada', 'vence_hoje', 'vence_amanha')),
   -- A parcela que gerou o aviso e o que faltava pagar dela (para conferir depois).
   parcela    integer NOT NULL CHECK (parcela >= 1),
   vencimento date NOT NULL,

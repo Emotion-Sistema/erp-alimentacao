@@ -1,8 +1,8 @@
 /**
  * Aviso de vencimento das contas a pagar (E30 PR 5b, H23, decisão 0079), contra PostgreSQL real e só com dados fictícios:
- * vence amanhã e atrasada avisam (a aprovar também, dizendo que falta a aprovação); vence hoje, depois de amanhã, paga e
- * cancelada, não; um por conta por dia (de novo no mesmo dia: nada; no dia seguinte: de novo); atrasada antes de "vence
- * amanhã"; o pagamento estornado volta a avisar; dois workers ao mesmo tempo dão um aviso só; os cargos do aviso (D33).
+ * atrasada, vence hoje e vence amanhã avisam (a aprovar também, dizendo que falta a aprovação); depois de amanhã, paga e
+ * cancelada, não; um por conta por dia (de novo no mesmo dia: nada; no dia seguinte: de novo); a ordem atrasada, vence hoje,
+ * vence amanhã (D35 e D36); o pagamento estornado volta a avisar; dois workers ao mesmo tempo dão um aviso só; os cargos do aviso (D33).
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -61,7 +61,7 @@ afterAll(async () => {
 });
 
 describe("aviso de vencimento (H23)", () => {
-  it("vence amanhã e atrasada avisam; vence hoje, depois de amanhã, paga e cancelada, não; um por conta por dia", { timeout: 90_000 }, async () => {
+  it("atrasada, vence hoje e vence amanhã avisam; depois de amanhã, paga e cancelada, não; um por conta por dia", { timeout: 90_000 }, async () => {
     const amanha = await conta([{ vencimento: dia(1), valorCentavos: 12_345 }], false);
     const atrasada = await conta([{ vencimento: dia(-2), valorCentavos: 5_000 }]);
     const deHoje = await conta([{ vencimento: hoje, valorCentavos: 1_000 }]);
@@ -81,22 +81,26 @@ describe("aviso de vencimento (H23)", () => {
     const [b] = await marcas(atrasada.id);
     expect(b).toMatchObject({ tipo: "atrasada", prioridade: "urgente" });
     expect(b!.texto).not.toContain("aprovação");
-    for (const c of [deHoje, depois, paga, cancelada]) expect(await marcas(c.id), String(c.id)).toEqual([]);
+    // Vence hoje (D36, decisão do coordenador): avisa, urgente.
+    const [h] = await marcas(deHoje.id);
+    expect(h).toMatchObject({ tipo: "vence_hoje", prioridade: "urgente" });
+    expect(h!.texto).toContain("vence hoje");
+    for (const c of [depois, paga, cancelada]) expect(await marcas(c.id), String(c.id)).toEqual([]);
 
     // De novo no mesmo dia: nada novo.
     await avisarVencimentosDasContasAPagar(db);
     expect(await marcas(amanha.id)).toHaveLength(1);
     expect(await marcas(atrasada.id)).toHaveLength(1);
-    // No dia seguinte: a de amanhã vence "hoje" (não avisa), a atrasada avisa de novo, a de depois de amanhã vence amanhã.
+    // No dia seguinte: a de amanhã vence hoje, a atrasada avisa de novo, a de depois de amanhã vence amanhã.
     await avisarVencimentosDasContasAPagar(db, { agora: daqui(1) });
-    expect(await marcas(amanha.id)).toHaveLength(1);
+    expect((await marcas(amanha.id)).map((m) => m.tipo)).toEqual(["vence_amanha", "vence_hoje"]);
     expect((await marcas(atrasada.id)).map((m) => m.dia)).toEqual([hoje, dia(1)]);
     expect((await marcas(depois.id)).map((m) => m.tipo)).toEqual(["vence_amanha"]);
     // E a de hoje, amanhã, já está atrasada.
-    expect((await marcas(deHoje.id)).map((m) => m.tipo)).toEqual(["atrasada"]);
+    expect((await marcas(deHoje.id)).map((m) => m.tipo)).toEqual(["vence_hoje", "atrasada"]);
   });
 
-  it("atrasada antes de vence amanhã; o que falta é sem o pago; o pagamento estornado volta a avisar", { timeout: 90_000 }, async () => {
+  it("a ordem: atrasada, vence hoje, vence amanhã; o que falta é sem o pago; o pagamento estornado volta a avisar", { timeout: 90_000 }, async () => {
     const duas = await conta([
       { vencimento: dia(-3), valorCentavos: 4_000 },
       { vencimento: dia(1), valorCentavos: 6_000 },
@@ -104,6 +108,13 @@ describe("aviso de vencimento (H23)", () => {
     await pagarContaAPagar(db, financeiro, { chave: chave(), id: duas.id, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 1_500 });
     await avisarVencimentosDasContasAPagar(db);
     expect(await marcas(duas.id)).toMatchObject([{ tipo: "atrasada", parcela: 1, falta: "2500" }]);
+    // Vence hoje antes de vence amanhã.
+    const hojeEAmanha = await conta([
+      { vencimento: hoje, valorCentavos: 1_000 },
+      { vencimento: dia(1), valorCentavos: 2_000 },
+    ]);
+    await avisarVencimentosDasContasAPagar(db);
+    expect(await marcas(hojeEAmanha.id)).toMatchObject([{ tipo: "vence_hoje", parcela: 1, falta: "1000" }]);
 
     const quitada = await conta([{ vencimento: dia(-1), valorCentavos: 7_000 }]);
     const b = (await pagarContaAPagar(db, financeiro, { chave: chave(), id: quitada.id, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 7_000 })).baixas[0]!;
