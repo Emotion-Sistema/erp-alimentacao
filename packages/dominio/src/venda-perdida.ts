@@ -41,13 +41,12 @@ export async function registrarSemVenda(db: Banco): Promise<ResultadoDaRonda> {
 async function rondaDaUnidade(db: Banco, unidadeId: number): Promise<{ abertos: number; fechados: number; semRonda: number }> {
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext('produto_sem_venda'), ${unidadeId}::int)`.execute(trx);
-    const anterior = (
-      await sql<{ id: string; em: Date }>`SELECT id::text, em FROM produto_sem_venda_ronda WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1`.execute(trx)
-    ).rows[0];
+    // As horas ficam no banco (microssegundos): o JavaScript (milissegundos) não as copia de volta.
+    const anterior = (await sql<{ id: string }>`SELECT id::text FROM produto_sem_venda_ronda WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0];
     const ronda = (
-      await sql<{ id: string; em: Date; buraco: boolean }>`
+      await sql<{ id: string; buraco: boolean }>`
         INSERT INTO produto_sem_venda_ronda (unidade_id) VALUES (${unidadeId})
-        RETURNING id::text, em, (${anterior?.em ?? null}::timestamptz IS NOT NULL AND em - ${anterior?.em ?? null}::timestamptz > make_interval(mins => ${MINUTOS_SEM_RONDA})) AS buraco`.execute(trx)
+        RETURNING id::text, coalesce(em - (SELECT a.em FROM produto_sem_venda_ronda a WHERE a.id = ${anterior?.id ?? null}::bigint) > make_interval(mins => ${MINUTOS_SEM_RONDA}), false) AS buraco`.execute(trx)
     ).rows[0]!;
 
     // O buraco: fecha o que estava aberto na última ronda antes dele.
@@ -55,7 +54,7 @@ async function rondaDaUnidade(db: Banco, unidadeId: number): Promise<{ abertos: 
     if (ronda.buraco && anterior) {
       const f = await sql`
         INSERT INTO produto_sem_venda_fim (sem_venda_id, motivo, ronda_id, em)
-        SELECT s.id, 'sem_ronda', ${anterior.id}::bigint, ${anterior.em}::timestamptz FROM produto_sem_venda s
+        SELECT s.id, 'sem_ronda', ${anterior.id}::bigint, (SELECT em FROM produto_sem_venda_ronda WHERE id = ${anterior.id}::bigint) FROM produto_sem_venda s
         WHERE s.unidade_id = ${unidadeId} AND NOT EXISTS (SELECT 1 FROM produto_sem_venda_fim f WHERE f.sem_venda_id = s.id)`.execute(trx);
       semRonda = Number(f.numAffectedRows ?? 0);
     }
@@ -78,13 +77,13 @@ async function rondaDaUnidade(db: Banco, unidadeId: number): Promise<{ abertos: 
     if (fechar.length)
       await sql`
         INSERT INTO produto_sem_venda_fim (sem_venda_id, motivo, ronda_id, em)
-        SELECT x::bigint, 'voltou', ${ronda.id}::bigint, ${ronda.em}::timestamptz FROM unnest(${fechar.map((a) => a.id)}::text[]) x`.execute(trx);
+        SELECT x::bigint, 'voltou', ${ronda.id}::bigint, (SELECT em FROM produto_sem_venda_ronda WHERE id = ${ronda.id}::bigint) FROM unnest(${fechar.map((a) => a.id)}::text[]) x`.execute(trx);
     const seguem = new Set(abertos.filter((a) => !fechar.includes(a)).map((a) => `${a.produto_id}:${a.canal}`));
     const abrir = [...agora].filter(([k]) => !seguem.has(k));
     if (abrir.length)
       await sql`
         INSERT INTO produto_sem_venda (unidade_id, produto_id, canal, motivo, ronda_id, inicio)
-        SELECT ${unidadeId}, split_part(x.k, ':', 1)::int, split_part(x.k, ':', 2), x.motivo, ${ronda.id}::bigint, ${ronda.em}::timestamptz
+        SELECT ${unidadeId}, split_part(x.k, ':', 1)::int, split_part(x.k, ':', 2), x.motivo, ${ronda.id}::bigint, (SELECT em FROM produto_sem_venda_ronda WHERE id = ${ronda.id}::bigint)
         FROM unnest(${abrir.map(([k]) => k)}::text[], ${abrir.map(([, m]) => m)}::text[]) AS x(k, motivo)`.execute(trx);
     return { abertos: abrir.length, fechados: fechar.length, semRonda };
   });

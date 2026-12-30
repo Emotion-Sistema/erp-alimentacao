@@ -31,7 +31,7 @@ CREATE TABLE produto_sem_venda (
   inicio     timestamptz NOT NULL
 );
 CREATE INDEX produto_sem_venda_unidade_inicio ON produto_sem_venda (unidade_id, inicio);
-CREATE INDEX produto_sem_venda_ronda ON produto_sem_venda (ronda_id);
+CREATE INDEX produto_sem_venda_da_ronda ON produto_sem_venda (ronda_id);
 
 CREATE TABLE produto_sem_venda_fim (
   sem_venda_id bigint PRIMARY KEY REFERENCES produto_sem_venda (id),

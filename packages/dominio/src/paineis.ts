@@ -34,6 +34,12 @@ import {
   SITUACOES_DO_PRAZO,
   ehAlvoDosTempos,
   type PaineisDeTempos,
+  type PaineisDeVendaPerdida,
+  type ProdutoSemVenda,
+  type DiaSemVenda,
+  NOME_DO_CANAL_DO_SEM_VENDA,
+  NOME_DO_MOTIVO_DO_SEM_VENDA,
+  SEMANAS_DA_ESTIMATIVA,
   type PrazoDoPainel,
   type PreparoDoPainel,
   type SituacaoDoPrazo,
@@ -1224,5 +1230,201 @@ async function listaDosTempos(
     soma: { centavos: null, pedidos: null, quantidade: null, eventos: s.n, segundos: Number(s.soma) },
     paginas: Math.max(1, Math.ceil(s.n / LINHAS_DA_ORIGEM_POR_PAGINA)),
     linhas: linhas.rows.map((x) => ({ tipo: "preparo" as const, pedidoId: x.pedido_id, produto: x.produto, estacao: x.estacao, inicioEm: x.inicio_em.toISOString(), prontoEm: x.pronto_em.toISOString(), segundos: x.s })),
+  };
+}
+
+// ---------------------------------------------------------------- Venda perdida (PR 4 da E33)
+// Quanto tempo cada produto ficou sem venda (os períodos que a ronda do worker grava, migração 0204) e a estimativa do que
+// se deixou de vender (H4): a média do que o produto vendeu nas 4 semanas anteriores, no mesmo dia da semana e na mesma hora,
+// vezes o tempo sem venda, pelo preço de hoje do cardápio no canal. Sempre com a palavra "estimativa" e a conta à mostra.
+// Produto cadastrado há menos de 4 semanas fica "sem base" (fora da estimativa). Só período e canal; sem pedido nem pessoa.
+
+/** O canal do filtro no "sem venda" (o delivery é o delivery; mesa, balcão, retirada e totem são a loja) e nas vendas da base. */
+function filtroDoSemVenda(f: FiltroDosPaineis, vista: VistaDosPaineis): { periodo: TrechoSql; venda: TrechoSql } {
+  const canal = f.canal ? (f.canal === "delivery" ? "delivery" : "loja") : vista.soSalao ? "loja" : null;
+  return { periodo: canal ? sql`s.canal = ${canal}` : sql`true`, venda: f.canal ? sql`x.origem = ${f.canal}` : sql`true` };
+}
+
+/**
+ * Os períodos sem venda dentro de [de, ate), cortados no período e no instante (o que ainda está aberto vai até o instante),
+ * com a estimativa de cada um. A estimativa é arredondada por período (décimos de unidade e centavos): o painel e a lista
+ * somam os mesmos números. Sem o dinheiro, o R$ nem é calculado.
+ */
+function periodosSemVenda(unidadeId: number, de: TrechoSql, ate: TrechoSql, instante: TrechoSql, fuso: string, fx: { periodo: TrechoSql; venda: TrechoSql }, dinheiro: boolean) {
+  return sql`
+    SELECT q.id, q.produto_id, q.canal, q.motivo, q.ini, q.fim, q.aberto, q.segundos, q.sem_base,
+      CASE WHEN q.sem_base THEN NULL ELSE round(e.unidades * 10)::int END AS decimos,
+      CASE WHEN q.sem_base OR NOT ${dinheiro} THEN NULL ELSE round(e.unidades * q.preco)::bigint END AS centavos
+    FROM (
+      SELECT s.id, s.produto_id, s.canal, s.motivo, g.ini, g.fim, f.em IS NULL AS aberto,
+        floor(extract(epoch FROM g.fim - g.ini))::int AS segundos,
+        pr.criado_em > g.ini - make_interval(days => ${7 * SEMANAS_DA_ESTIMATIVA}) AS sem_base,
+        CASE WHEN s.canal = 'delivery' THEN coalesce(pr.preco_delivery_centavos, pr.preco_centavos) ELSE pr.preco_centavos END AS preco
+      FROM produto_sem_venda s
+      JOIN produto pr ON pr.id = s.produto_id
+      LEFT JOIN produto_sem_venda_fim f ON f.sem_venda_id = s.id AND f.em <= ${instante}
+      CROSS JOIN LATERAL (SELECT greatest(s.inicio, ${de}) AS ini, least(coalesce(f.em, ${instante}), ${ate}, ${instante}) AS fim) g
+      WHERE s.unidade_id = ${unidadeId} AND s.inicio < ${ate} AND s.inicio <= ${instante} AND g.fim > g.ini AND ${fx.periodo}
+    ) q
+    CROSS JOIN LATERAL (
+      -- Hora a hora do período (no fuso da loja): a média das vendas das 4 semanas antes, naquela hora, vezes a parte da hora
+      -- que ficou sem venda.
+      SELECT coalesce(sum(t.taxa * extract(epoch FROM least(q.fim, h.b) - greatest(q.ini, h.a)) / 3600), 0) AS unidades
+      FROM generate_series(date_trunc('hour', q.ini AT TIME ZONE ${fuso}), q.fim AT TIME ZONE ${fuso}, interval '1 hour') AS hl(h)
+      CROSS JOIN LATERAL (SELECT hl.h AT TIME ZONE ${fuso} AS a, (hl.h + interval '1 hour') AT TIME ZONE ${fuso} AS b) h
+      CROSS JOIN LATERAL (
+        SELECT coalesce(sum(x.quantidade), 0)::numeric / ${SEMANAS_DA_ESTIMATIVA} AS taxa
+        FROM generate_series(1, ${SEMANAS_DA_ESTIMATIVA}) AS sem(n)
+        CROSS JOIN LATERAL (${itensVendidos(
+          unidadeId,
+          sql`(hl.h - make_interval(days => 7 * sem.n)) AT TIME ZONE ${fuso}`,
+          sql`(hl.h - make_interval(days => 7 * sem.n) + interval '1 hour') AT TIME ZONE ${fuso}`,
+          { cancelamentosAte: instante },
+        )}) x
+        WHERE x.produto_id = q.produto_id AND x.canal = q.canal AND ${fx.venda}
+      ) t
+      WHERE NOT q.sem_base AND least(q.fim, h.b) > greatest(q.ini, h.a)
+    ) e`;
+}
+
+export async function paineisDeVendaPerdida(db: Banco, ator: Ator | null, dados: unknown = {}, opcoes: { agora?: Date; tempoMaximoMs?: number } = {}): Promise<PaineisDeVendaPerdida> {
+  const quem0 = await exigir(db, ator, ACAO_DOS_PAINEIS, { tipo: "paineis" });
+  const d = lerDados(esquemaDosTempos, dados);
+  const { quem, vista } = await conferirFiltro(db, quem0, d);
+  const filtro = filtroDe(d);
+  return soLeitura(db, opcoes.tempoMaximoMs, async (trx) => {
+    const { i, hoje, agora } = await intervalos(trx, quem.unidadeId, filtro, await relogio(trx, opcoes.agora));
+    const instante = sql`${agora}::timestamptz`;
+    const fx = filtroDoSemVenda(filtro, vista);
+    const de = sql`${i.de}::timestamptz`;
+    const ate = sql`${i.ate}::timestamptz`;
+    type Total = { serie: SerieDaOrigem; vezes: number; produtos: number; segundos: string; decimos: string; centavos: string; sem_base: number };
+    const totais = await sql<Total>`
+      SELECT 'atual' AS serie, count(*)::int AS vezes, count(DISTINCT q.produto_id)::int AS produtos, coalesce(sum(q.segundos), 0)::text AS segundos,
+        coalesce(sum(q.decimos), 0)::text AS decimos, coalesce(sum(q.centavos), 0)::text AS centavos, count(*) FILTER (WHERE q.sem_base)::int AS sem_base
+      FROM (${periodosSemVenda(quem.unidadeId, de, ate, instante, i.fuso, fx, vista.dinheiro)}) q
+      UNION ALL
+      SELECT 'anterior', count(*)::int, count(DISTINCT q.produto_id)::int, coalesce(sum(q.segundos), 0)::text, coalesce(sum(q.decimos), 0)::text,
+        coalesce(sum(q.centavos), 0)::text, count(*) FILTER (WHERE q.sem_base)::int
+      FROM (${periodosSemVenda(quem.unidadeId, sql`${i.antDe}::timestamptz`, sql`${i.antAte}::timestamptz`, instante, i.fuso, fx, vista.dinheiro)}) q`.execute(trx);
+    const a = totais.rows.find((x) => x.serie === "atual")!;
+    const b = totais.rows.find((x) => x.serie === "anterior")!;
+    const par = (k: "segundos" | "decimos" | "centavos") => ({ atual: Number(a[k]), anterior: Number(b[k]) });
+
+    const grupos = await sql<{ tipo: "produto" | "dia"; chave: string; nome: string | null; vezes: number; produtos: number; segundos: string; decimos: string; centavos: string; sem_base: number }>`
+      WITH q AS MATERIALIZED (${periodosSemVenda(quem.unidadeId, de, ate, instante, i.fuso, fx, vista.dinheiro)})
+      SELECT 'produto' AS tipo, q.produto_id::text AS chave, pr.nome, count(*)::int AS vezes, 1 AS produtos, sum(q.segundos)::text AS segundos,
+        coalesce(sum(q.decimos), 0)::text AS decimos, coalesce(sum(q.centavos), 0)::text AS centavos, count(*) FILTER (WHERE q.sem_base)::int AS sem_base
+      FROM q JOIN produto pr ON pr.id = q.produto_id GROUP BY q.produto_id, pr.nome
+      UNION ALL
+      SELECT 'dia', to_char(q.ini AT TIME ZONE ${i.fuso}, 'YYYY-MM-DD'), NULL, count(*)::int, count(DISTINCT q.produto_id)::int, sum(q.segundos)::text, '0', '0', 0
+      FROM q GROUP BY 2`.execute(trx);
+    const porProduto: ProdutoSemVenda[] = grupos.rows
+      .filter((x) => x.tipo === "produto")
+      .map((x) => ({
+        produtoId: Number(x.chave),
+        nome: x.nome ?? "",
+        segundos: Number(x.segundos),
+        vezes: x.vezes,
+        semBase: x.sem_base,
+        decimos: Number(x.decimos),
+        centavos: vista.dinheiro ? Number(x.centavos) : null,
+      }))
+      .sort((p, q) => q.segundos - p.segundos || p.nome.localeCompare(q.nome, "pt-BR") || p.produtoId - q.produtoId)
+      .slice(0, PRODUTOS_NA_VENDA_PERDIDA);
+    const porDia: DiaSemVenda[] = grupos.rows
+      .filter((x) => x.tipo === "dia")
+      .map((x) => ({ dia: x.chave, produtos: x.produtos, vezes: x.vezes, segundos: Number(x.segundos) }))
+      .sort((p, q) => p.dia.localeCompare(q.dia));
+
+    return {
+      filtro,
+      vista,
+      de: i.diaDe,
+      ate: i.diaAte,
+      anteriorDe: i.antDiaDe,
+      anteriorAte: i.antDiaAte,
+      comparacao: comparacaoDo(filtro, i),
+      agora: agora.toISOString(),
+      fuso: i.fuso,
+      hoje,
+      segundos: par("segundos"),
+      vezes: { atual: a.vezes, anterior: b.vezes },
+      produtos: { atual: a.produtos, anterior: b.produtos },
+      decimos: par("decimos"),
+      centavos: vista.dinheiro ? par("centavos") : null,
+      semBase: a.sem_base,
+      porProduto,
+      porDia,
+    };
+  });
+}
+
+/** Quantos produtos a venda perdida mostra (os que ficaram mais tempo sem venda). */
+const PRODUTOS_NA_VENDA_PERDIDA = 20;
+
+/** A lista dos períodos sem venda que forma um número da venda perdida, no mesmo instante e filtro do painel. */
+async function listaDaVendaPerdida(
+  db: Banco,
+  quem: Quem,
+  vista: VistaDosPaineis,
+  filtro: FiltroDosPaineis,
+  d: { produtoId?: number; dia?: string },
+  limites: { de: Date; ate: Date; instante: Date; fuso: string },
+  base: Omit<ListaDeOrigem, "titulo" | "ateAs" | "soma" | "paginas" | "linhas">,
+): Promise<ListaDeOrigem> {
+  const fx = filtroDoSemVenda(filtro, vista);
+  const pular = (base.pagina - 1) * LINHAS_DA_ORIGEM_POR_PAGINA;
+  const ateAs = (await sql<{ h: string }>`SELECT to_char(${limites.ate}::timestamptz AT TIME ZONE ${limites.fuso}, 'HH24:MI') AS h`.execute(db)).rows[0]!.h;
+  const recorte = sql`${d.produtoId ? sql`q.produto_id = ${d.produtoId}` : sql`true`} AND ${d.dia ? sql`to_char(q.ini AT TIME ZONE ${limites.fuso}, 'YYYY-MM-DD') = ${d.dia}` : sql`true`}`;
+  const r = await sql<{
+    n: number;
+    segundos: string;
+    decimos: string;
+    centavos: string;
+    id: string | null;
+    produto_id: number | null;
+    produto: string | null;
+    canal: "loja" | "delivery" | null;
+    motivo: "esgotado" | "acabou" | null;
+    ini: Date | null;
+    fim: Date | null;
+    aberto: boolean | null;
+    s: number | null;
+    l_decimos: number | null;
+    l_centavos: string | null;
+  }>`
+    WITH q AS MATERIALIZED (
+      SELECT q.* FROM (${periodosSemVenda(quem.unidadeId, sql`${limites.de}::timestamptz`, sql`${limites.ate}::timestamptz`, sql`${limites.instante}::timestamptz`, limites.fuso, fx, vista.dinheiro)}) q
+      WHERE ${recorte}),
+      t AS (SELECT count(*)::int AS n, coalesce(sum(q.segundos), 0)::text AS segundos, coalesce(sum(q.decimos), 0)::text AS decimos, coalesce(sum(q.centavos), 0)::text AS centavos FROM q)
+    SELECT t.*, l.* FROM t LEFT JOIN LATERAL (
+      SELECT q.id::text, q.produto_id, pr.nome AS produto, q.canal, q.motivo, q.ini, q.fim, q.aberto, q.segundos AS s, q.decimos AS l_decimos, q.centavos::text AS l_centavos
+      FROM q JOIN produto pr ON pr.id = q.produto_id
+      ORDER BY q.ini, q.id LIMIT ${LINHAS_DA_ORIGEM_POR_PAGINA} OFFSET ${pular}
+    ) l ON true`.execute(db);
+  const s = r.rows[0]!;
+  const nome = d.produtoId ? (await nomesDosProdutos(db, [d.produtoId])).get(d.produtoId)?.nome : null;
+  return {
+    ...base,
+    ateAs: ateAs === "00:00" ? null : ateAs,
+    titulo: ["Venda perdida", nome, d.dia ? diaLongo(d.dia) : null].filter(Boolean).join(": "),
+    soma: { centavos: vista.dinheiro ? Number(s.centavos) : null, pedidos: null, quantidade: null, eventos: s.n, segundos: Number(s.segundos), decimos: Number(s.decimos) },
+    paginas: Math.max(1, Math.ceil(s.n / LINHAS_DA_ORIGEM_POR_PAGINA)),
+    linhas: r.rows
+      .filter((x) => x.id !== null)
+      .map((x) => ({
+        tipo: "sem_venda" as const,
+        produtoId: x.produto_id!,
+        produto: x.produto!,
+        canal: x.canal!,
+        nomeDoCanal: NOME_DO_CANAL_DO_SEM_VENDA[x.canal!],
+        motivo: NOME_DO_MOTIVO_DO_SEM_VENDA[x.motivo!],
+        inicio: x.ini!.toISOString(),
+        fim: x.aberto ? null : x.fim!.toISOString(),
+        segundos: x.s!,
+        decimos: x.l_decimos,
+        centavos: vista.dinheiro && x.l_centavos !== null ? Number(x.l_centavos) : null,
+      })),
   };
 }

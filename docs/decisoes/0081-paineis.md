@@ -186,6 +186,42 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   das rodadas do Mês em 1,2 s; a dos preparos do Mês em 2,4 s (era 4,3 s com a medida lida duas vezes; agora uma vez só). Sem
   índice novo: os que a cozinha e a estimativa já têm (por situação e hora, por rodada) servem.
 
+### 7. PR 4: Venda perdida (tempo sem venda e estimativa; migração 0204)
+- **Onde:** a aba "Venda perdida" na área Painéis (`/relatorios/paineis?painel=venda-perdida`), ao lado de "Vendas" e
+  "Tempos". Só os filtros de período e de canal; o Personalizado cai para 7 dias, como na aba Tempos.
+- **O registro (H3 do plano; migração 0204):** uma ronda do worker, de 5 em 5 minutos (`paineis-sem-venda`), olha a
+  disponibilidade de todos os produtos (RC-09, `calcularDisponibilidade`) nos dois canais dela, a loja (balcão, mesa,
+  retirada e totem) e o delivery, e grava só o começo e o fim de cada período "sem venda" (`produto_sem_venda` e
+  `produto_sem_venda_fim`), com a ronda (`produto_sem_venda_ronda`) que viu cada ponta. Fica fora da transação do pedido: não
+  mexe no RC-01 nem na baixa. Erro máximo de 5 minutos em cada ponta. O banco confere: o começo e o fim são a hora de uma
+  ronda da mesma unidade, um período aberto por produto, canal e unidade, e nada muda nem se apaga (RC-17). Só o worker
+  grava; a gestão só lê. A volta da migração é recusada com algum período gravado.
+- **Hipóteses novas:**
+  - **H22:** "sem venda" é esgotado pelo estoque ou "acabou" pela produção, SÓ no horário de venda: fora do horário o produto
+    não está à venda de propósito. O "acabou" também vem da ronda (não do registro do toque), pela mesma razão: o "acabou"
+    marcado à noite não conta as horas com a loja fechada. Troca de motivo (de esgotado para "acabou") fecha um período e
+    abre outro.
+  - **H23:** a conta da disponibilidade é a interna (a mesma da lista de produtos da gestão): as últimas porções que a "regra
+    das 3" guarda para o balcão não são venda perdida no delivery, são escolha da casa.
+  - **H24:** a venda perdida não lista pedidos nem pessoas: abre para quem abre os Painéis (`paineis.ver`); o R$ da
+    estimativa só com o dinheiro (`caixa.fechamentos_ver`); o supervisor vê só a loja (sem o delivery) e sem R$.
+  - **H25:** a estimativa (H4 do plano) é hora a hora, no fuso da loja: a média do que o produto vendeu (os itens enviados,
+    sem os cancelados) nas 4 semanas anteriores, no mesmo dia da semana e na mesma hora, no mesmo canal (e na mesma origem,
+    com o filtro de canal), vezes a parte da hora que ficou sem venda, pelo preço de HOJE do cardápio no canal. Arredondada
+    por período (décimos de unidade e centavos), para o painel e a lista somarem igual. "Sem base": produto cadastrado há
+    menos de 4 semanas antes do começo do período (fica fora da estimativa, mas o tempo sem venda conta). Limite conhecido:
+    se o produto também ficou sem venda numa semana da base, a média sai menor.
+  - **H26:** um buraco do worker (mais de 15 minutos entre duas rondas) fecha os períodos abertos na última ronda antes do
+    buraco: o tempo sem conferir não conta como "sem venda". Se ainda estiver sem venda, a ronda seguinte abre outro.
+  - **H27:** "Itens esgotados por dia" conta os produtos e os períodos pelo dia do começo (dentro do período do painel); o
+    período que passa da meia-noite conta inteiro no dia em que começou.
+- **Números:** tempo sem venda, vezes, produtos, a estimativa em unidades e (com o dinheiro) em R$, com o período anterior;
+  por produto (os 20 com mais tempo sem venda) e por dia. Cada número abre `semVenda` (com `produtoId` ou `dia`), a lista dos
+  períodos cortados no período e no instante do painel (o aberto vai até o instante e aparece "ainda sem venda").
+- **Desempenho (medido em 30/12/2026):** num PostgreSQL só da medida, com um ano de vendas (146.400 pedidos, 2 itens cada) e
+  30 dias de períodos sem venda (até 20 por dia, de 40 min a 3 h): o painel de 7 dias em 1,8 a 2,0 s e o do Mês em 2,6 a
+  3,7 s; a lista do Mês em 1,2 a 1,7 s. Sem índice novo nas vendas (a base usa o índice da hora do envio).
+
 ## Alternativas descartadas
 - **Usar só ações que já existem para abrir a área:** nenhuma junta exatamente sócios, administrador, gerente, financeiro e
   supervisor (`caixa.fechamentos_ver` deixa o supervisor de fora; `pedidos.ver_todos` deixa o financeiro de fora e entra o
