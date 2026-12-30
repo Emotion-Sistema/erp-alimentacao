@@ -676,3 +676,88 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   L5: o motivo longo quebra em mais de uma linha (1280 e celular sem estouro). L6: com o devido zerado numa conta mudada ou
   paga, o aviso diz para cancelar a conta (estornando antes, se já foi paga); os comentários de `papeis-regras.ts` e do
   catálogo dos avisos corrigidos.
+
+## Adendo do PR 10 (30/12/2026): os pagamentos sem caixa no financeiro (T6a; H17)
+### Decisão
+- Migração **0224** (reservada pelo coordenador; conferida livre na main, nos PRs abertos e nas branches): uma origem nova no
+  `fin_lancamento`, o **dia sem caixa** (`sem_caixa_dia`): o que a loja online e o totem receberam pelo provedor, sem passar por
+  nenhum caixa (o Pix online, o cartão online, o cartão presencial do totem e o convênio online na fatura da empresa), e as
+  devoluções desses pagamentos, por **loja, dia da loja (no fuso dela) e canal** (online ou totem). A chave do lançamento é
+  `loja-AAAA-MM-DD-canal`.
+- **A chave no próprio fato:** cada pagamento e cada devolução entra UMA vez (`fin_lancamento_sem_caixa`, chave primária no
+  fato), ligado ao lançamento que o levou, com a forma, o canal e o valor que ele levou. O worker (fila `financeiro-sem-caixa`, de
+  5 em 5 minutos e ao subir) lança o dia **depois que ele termina** (versão 1, com tudo o que havia), sob a trava do dia e do
+  canal (a mesma de `lancarOrigemNa`): dois workers lançam uma vez. O que aparecer depois (o pagamento gravado na virada, a
+  devolução confirmada depois) entra numa **versão nova só com ele** (compensação, com motivo), nunca relançando o dia inteiro.
+- **O banco confere** (gatilhos da 0224): o fato é mesmo sem caixa, da loja, do dia e do canal do lançamento, com o valor dele; o
+  lançamento nasce com os fatos dele e **as linhas batem com os fatos** (por dia, tipo, forma, bandeira e canal, a quantidade e o
+  valor), conferido no fim da transação ao nascer o lançamento, a cada linha e a cada fato (antecipar com SET CONSTRAINTS ALL
+  IMMEDIATE não deixa acrescentar nada fora da soma depois, a lição do PR 727); linhas e fatos só na transação que criou o
+  lançamento; a chave é uma loja, um dia de verdade que não está no futuro e o canal.
+- **Quem grava:** o dia sem caixa só o worker (a gestão é recusada por um gatilho); o worker só o fechamento do caixa (E21) e o
+  dia sem caixa (recusado na sorveteria e em qualquer outro). O lançamento e as linhas por coluna, sem o número nem a hora, para
+  os dois; os fatos, só o worker, por coluna. A gestão lê.
+- **O que falha** usa as tabelas gerais da 0219 (`fin_automatico_tentativa` e `fin_automatico_aviso`, CHECK ampliado com
+  `sem_caixa_dia`; o número do dia é `fin_sem_caixa_alvo`): o erro passageiro (40P01, 40001, 55P03, 57P0x, classe 08, a conexão
+  caída) não conta; espera de 30 minutos e de 2 horas; uma falha contada por volta; na 3ª, o aviso "Os pagamentos do totem de
+  29/12/2026 não entraram no Faturamento (3 tentativas com erro; N pagamentos e devoluções, R$ X). O sistema continua tentando a
+  cada 2 horas e lança o dia uma vez só: não lance nada à mão. Avise o programador."; o dia com algo pendente há mais de 24 horas
+  depois do fim avisa "... ainda não entraram no Faturamento (...). O sistema continua tentando e lança o dia uma vez só: não lance
+  nada à mão. Se precisar do número agora, avise o programador.". Os dois saem sozinhos quando o lançamento daquele dia nasce
+  (`fin_sem_caixa_aviso_resolvido_em`, no `RESOLVIDO_PELO_SISTEMA_EM`); o de demora sai também quando vem o das 3 falhas. Os dois
+  no catálogo da central, com o destino Faturamento (`faturamento.ver`).
+- **No Faturamento:** as linhas do dia sem caixa entram nos totais, por forma, por canal (o **totem vira canal próprio** da linha,
+  o mesmo do Histórico) e por dia. O número "Recebido nos caixas" passa a ser só dos caixas (`nosCaixasCentavos`, grupo
+  `caixas`); dois números novos, "Recebido na loja online" e "Recebido no totem" (só com valor no período); o bloco **"Loja online
+  e totem (sem caixa)"** mostra o "dia do online" e o "dia do totem" como origens próprias, ao lado dos fechamentos (pagamentos,
+  faturamento, devoluções, recebido, correções). O totem não entra no fechamento cego do operador (nunca entrou: ele não paga
+  pelo caixa). Todo número abre a origem: os pagamentos e as devoluções que entraram, com o pedido e o canal ("Totem (sem
+  caixa)"); a soma é a do número. Os avisos da tela dizem quando o de hoje entra ("depois que o dia termina") e quando um dia
+  está entrando ("O sistema lança sozinho, uma vez só: não lance nada à mão").
+- Rotas: nenhuma nova (`GET /api/financeiro/faturamento` e `.../origem`, com `faturamento.ver`, ganharam os grupos `caixas`,
+  `online` e `totem` e o filtro `semCaixa`).
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D60. O dia da devolução (H17):** a devolução do Pix ou do cartão entra no dia em que o provedor confirmou (`estornado_em`); a
+  resolvida à mão pela gerência ("Já devolvido à mão" ou "Resolvido no painel do provedor"), no dia em que foi resolvida; a da
+  fatura do convênio online (sem provedor), no dia do estorno. A devolução pedida e ainda não confirmada não entra: até a
+  confirmação, a venda continua no faturamento daquele dia.
+- **D61. Cobrança paga que não virou pedido** (pagou e não deu para fazer: a loja fechou, faltou estoque, o valor veio diferente)
+  não entra no Faturamento: não houve venda, o dinheiro entra e volta pelo provedor. A conferência com o extrato (PR 16) vê as
+  duas pontas.
+- **D62. O dia é o dia do calendário da loja** (no fuso dela, como o Faturamento da E21), não o turno (que vira às 00:30). O dia
+  entra **10 minutos depois de terminar** (o que estava sendo gravado na virada entra junto); o que chegar depois vira compensação.
+- **D63. O dia sem caixa nunca sai da fila:** não existe lançamento à mão no Faturamento, então, depois das 3 falhas, o worker
+  continua tentando de 2 em 2 horas (no motoboy e na compra, o item sai da fila porque a pessoa lança a conta à mão). Os textos
+  dizem "não lance nada à mão". Limite conhecido: um aviso de cada tipo (falha, demora) por dia e canal; uma compensação que
+  falhe depois de o aviso daquele dia já ter saído não ganha aviso novo (conta a tentativa e continua tentando).
+- **D64. Todos os dias entram**, desde o primeiro pagamento sem caixa (como os fechamentos de caixa: o financeiro não perde nenhum),
+  sem um "desde". As 24 horas do aviso contam do começo do financeiro (`fin_sem_caixa_inicio`, a 0224) para os dias de antes:
+  o primeiro lançamento dos dias velhos não chega como aviso.
+- **D65. As formas:** o Pix como `pix`; o cartão online e o cartão presencial do totem como crédito (H3 da 0058 e H246 da 0066),
+  até a T6b separar crédito, débito e vale pelo relatório da maquininha; o convênio online como `fatura_empresa` (vai para "Na
+  fatura das empresas", não para o recebido).
+- **D66. O canal da linha** é o mesmo do Histórico (`delivery`, `totem`, ou o tipo do pedido); a frente do resultado (PR 18) lê
+  dele (H14: o totem é venda da loja).
+- **D67. Quem grava (ajusta o pedido do coordenador):** o pedido era "o worker só a origem nova"; o worker já lança o fechamento do
+  caixa desde a E21, então ele fica com o fechamento e o dia sem caixa, e o gatilho o recusa em qualquer outro (a sorveteria
+  continua da gestão).
+- **D68. Quem recebe os avisos:** os mesmos das contas automáticas (os sócios, o administrador, o financeiro e o programador), todos
+  com `faturamento.ver`; o gerente que não é sócio não recebe nem abre.
+- **D69. O banco não confere que o dia terminou** (só que não está no futuro): quem espera o fim do dia é o worker; o que entrar
+  depois do lançamento vira compensação, sempre com a soma certa (a conferência das linhas com os fatos é do banco).
+
+### Evidência
+- `packages/banco/testes/migracao-0224.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual ao de antes; a chave
+  e o número do dia; as regras por SQL direto como `erp_worker` e `erp_app` (sem fatos, linhas que não batem, fato de outro dia,
+  canal ou loja, valor errado, devolução não confirmada, a chave inválida ou no futuro, SET CONSTRAINTS ALL IMMEDIATE com linha e
+  fato depois, o mesmo fato de novo, linha e fato noutra transação, por coluna, quem grava o quê, nada muda nem se apaga); os
+  avisos que saem sozinhos; a volta recusada com dados e com uma tentativa gravada ao mesmo tempo.
+- `packages/dominio/testes/financeiro-sem-caixa.teste.ts` (8 testes, num banco só do arquivo, a gestão e o worker nos papéis de
+  verdade): o critério da T6 pelo caminho de verdade (Pix e cartão online pagos, o cancelamento com a devolução confirmada; a soma
+  do lançado = a soma dos pagamentos e devoluções; o que chega depois só pela diferença); perto da meia-noite no fuso da loja
+  (23:59:59,999, 00:00, a folga de 10 minutos, a devolução no dia da confirmação); o convênio online; dois workers ao mesmo tempo;
+  o passageiro, as 3 falhas, a fila que continua e o aviso que sai sozinho; as 24 horas; o Faturamento e a origem de cada número;
+  quem vê; o catálogo.
+- `apps/gestao/testes-tela/financeiro.spec.ts`: o dia do totem ao lado dos fechamentos, a origem com a mesma soma, o totem como
+  canal, 390 sem estouro; `apps/worker/testes/agendadas.teste.ts`: a tarefa nova.
