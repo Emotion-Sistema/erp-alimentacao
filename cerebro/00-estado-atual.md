@@ -6,15 +6,20 @@ Atualizado em: 30/12/2026
 - ENTROU (conferido no GitHub): 710 (mesa QR; 0196), 711, 714 (Clube no pagar na entrega; 0190), 716, 718 (E32 PR 2), 723 (E30, contas
   só de sócios e ADM), 724, 725, 726, 727 (E30 PR 2, lançar; 0197), 728 (auditoria), 729, 731, 733, 734, 736 (E30 PR 3, aprovar; 0200),
   738, 739.
-- EM ANDAMENTO: 696 totem L13/L14 (reprovado na rodada 4); 715 S2 (0198, leves); 719 G2 (0195, aprovado, auto-merge ligado); 730 E33
-  PR 2 (reprovado 2x) e 742 E33 PR 3 (espera o 730); 732 caixa sem lançar em dobro (reprovado 2x); 735 chamado (0199, reprovado); 737
-  boas-vindas no pagar na entrega (0201) e 741; 740 E30 PR 4, pagar (0202); S3 em `fix/seg-s3-id-da-loja` (0203).
+- ENTROU NA MADRUGADA (depois do 743, conferido no GitHub): 741, 743 (cérebro), 719 (G2; 0195), 715 (S2; 0198), 696 (totem L13/L14),
+  745 (testes do totem). T5 ~98%.
+- EM ANDAMENTO: aprovados com auto-merge à espera do CI: 730 (E33 PR 2), 732 (caixa sem lançar em dobro), 735 (chamado; 0199), 737
+  (boas-vindas no pagar na entrega; 0201), 740 (E30 PR 4, pagar; 0202). O CI do 732 e do 737 caiu no teste `loja-outbox-aviso` (mesa,
+  veio do 715): causa em `fix/teste-loja-outbox-mesa`. Em correção: 742 (E33 PR 3, Tempos) e 744 (Pix preso, sobras do 719). Em
+  construção: S3 (0203), E33 PR 4 venda perdida (0204), E30 PR 5 (tela) e 5b alerta de vencimento (0205), `fix/cancelamento-ordem-das-travas`
+  (0206), `fix/caixa-pendencia-outra-aba`, `feat/cartao-menor-preco`.
 - DECISÕES do responsável: Programador aprova contas a pagar; brinde no caso raro "Ganha no próximo"; cartão da empresa = paga no dia;
   estorno do pagamento por quem registrou, com motivo; chamado "Normal no começo" (urgente aos 6 min); registrar a correção do caixa
-  (732). Às ~03h de 30/12: "responda o que vc recomendar e amanhã me fala"; cada decisão da noite vai para o relatório da manhã.
-- MIGRAÇÕES na `main`: até a 0200 (acima da 0180: 0181, 0182, 0185, 0190, 0196, 0197, 0200). Reservas: 0195 (719), 0198 (715), 0199
-  (735), 0201 (737), 0202 (740), 0203 (S3). 0184 = branch guardada (não usar). Livres: 0186-0189, 0191-0194. Só número reservado pelo
-  coordenador; migração que depende de tabela de outra precisa de número MAIOR.
+  (732). Ao dormir: "responda o que vc recomendar e amanhã me fala". As 7 decisões da noite estão no diário (seção "Madrugada de
+  30/12") e em `para-voce-fazer.md`, à espera do "ok" dele.
+- MIGRAÇÕES na `main`: até a 0200 (acima da 0180: 0181, 0182, 0185, 0190, 0195, 0196, 0197, 0198, 0200). Reservas: 0199 (735), 0201
+  (737), 0202 (740), 0203 (S3), 0204 (E33 PR 4), 0205 (E30 PR 5b), 0206 (L1 do 737). 0184 = branch guardada (não usar). Livres: 0183,
+  0186-0189, 0191-0194. Só número reservado pelo coordenador; migração que depende de tabela de outra precisa de número MAIOR.
 
 **29/12, tarde parte 2 (vale sobre os itens abaixo)**: diário `diario/2026-12-29-coordenacao-tarde-2.md`. Nada publicado em produção.
 - JUNTADOS: 690 (0178), 691 (0175), 694 (0177), 695 (0176), 700 (E30 PR 1; 0185), 701 (E31 PR 1; 0181), 702 (E32 PR 1), 704 (CI só
@@ -1007,6 +1012,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
 | 29-30/12/2026 (noite e madrugada) | Coordenação: E30 PR 2 e 3, auditoria, Clube, mesa, testes; decisões da E30 e do chamado | 18 PRs juntados (710 a 739); 10 abertos; responsável deixou o coordenador decidir pela recomendação | `diario/2026-12-30-coordenacao-noite.md` |
+| 30/12/2026 (madrugada, depois do 743) | Coordenação: totem, G2, S2, E30 PR 4, E33, caixa, chamado | 741, 743, 719, 715, 696 e 745 juntados; 5 aprovados à espera do CI; 7 decisões da noite para o responsável conferir | `diario/2026-12-30-coordenacao-noite.md` |
 | 29/12/2026 (tarde, parte 2) | Coordenação: E30-E34 PR 1, segurança da loja, CI, LGPD | 12 PRs juntados (690 a 713); 13 em revisão; GitHub Pro assinado | `diario/2026-12-29-coordenacao-tarde-2.md` |
 | 29/12/2026 (tarde) | Coordenação: senha, mesa, planos E30-E34, sondagem de segurança, TVs | 10 PRs juntados (683 a 699); 9 abertos; E30-E34 aprovadas; backup em 6 s | `diario/2026-12-29-tarde.md` |
 | 27/12/2026 | Totem: fila da manhã (desde o PR 655) | 17 PRs juntados (654 a 639); 660 em conserto, 662 em revisão, A6 e A7 em construção; chave do Mercado Pago espera decisão | `diario/2026-12-27-totem-fila-da-manha.md` |
