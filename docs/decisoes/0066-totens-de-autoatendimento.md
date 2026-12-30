@@ -1329,6 +1329,9 @@ Hipóteses (para o "ok" do responsável):
 - **H272** O texto: "Totem da entrada: o Pix foi pago às 14:03, mas o sistema ainda não confirmou. O cliente está esperando no totem.
   Não cobre de novo: chame a gerência para conferir. Quando confirmar, o pedido vai sozinho para a cozinha." Sem a hora do pagamento
   (o banco não informou): "o banco avisou às 14:05 que o Pix foi pago". Sem valor, sem nome do cliente, sem número do pedido.
+  **Atualizado em 30/12/2026 (PRs 744 e seguinte; decisão 0057, atualização de 29/12):** o fim do texto passou a ser "Se confirmar
+  nos próximos minutos, o pedido vai sozinho para a cozinha; senão, o valor volta ao cliente.", porque o Pix pago visto agora tem
+  prazo (30 minutos): passado, ele encerra sem confirmação, e esse encerramento também resolve o aviso (a H273 também mudou nisso).
 - **H273** O aviso some quando a cobrança fica paga ou vai para devolver; vencer ou cancelar não resolve. Se nada acontecer, ele vale 2
   horas na caixa de quem ainda não o recebeu.
 - **H274** **Só o Pix.** O cartão presencial do totem (PR 633, migração 0161, adendo acima) já tem os avisos dele ("conferir" na maquininha,
