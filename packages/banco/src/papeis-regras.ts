@@ -332,6 +332,14 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (conta_id, versao, por) ON fin_conta_pagar_aprovacao TO erp_worker;
         GRANT INSERT (despesa_id, mes, erro, aviso_id) ON fin_despesa_fixa_falha TO erp_worker;
       END IF;
+      -- O movimento dos sócios (migração 0220, E30 PR 9): só a gestão grava, por coluna (sem o número nem a hora); o worker não
+      -- lê nem grava (só os sócios veem, resposta R6).
+      IF to_regclass('public.fin_socio_movimento') IS NOT NULL THEN
+        REVOKE ALL ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_worker;
+        REVOKE INSERT, UPDATE ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_app;
+        GRANT INSERT (unidade_id, socio_id, tipo, valor_centavos, dia, conta_financeira_id, conta_pagar_id, descricao, chave, por) ON fin_socio_movimento TO erp_app;
+        GRANT INSERT (movimento_id, motivo, por) ON fin_socio_movimento_estorno TO erp_app;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das

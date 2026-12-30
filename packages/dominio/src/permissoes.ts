@@ -224,6 +224,10 @@ export const ACOES = [
   // dois sócios e o programador (pergunta P1 do plano, respondida pelo responsável em 29/12/2026: "Programador aprova").
   // Quem lançou ou mudou a conta não a aprova (domínio e banco). Exclusiva: não vai ao administrador pelo TUDO.
   "financeiro.contas_pagar_aprovar",
+  // O movimento dos sócios: aporte, retirada e pró-labore (E30 PR 9, decisão 0079, H19 e H26; resposta R6 do responsável:
+  // "Somente sócios"): ver e lançar. Os dois sócios e o programador; nem o administrador nem o financeiro (que têm
+  // financeiro.ver). Exclusiva: não vai ao administrador pelo TUDO. O banco confere a mesma lista (fin_pode_ver_socios, 0220).
+  "financeiro.socios",
   // As despesas fixas e o rateio por frente (E30 PR 7, decisão 0079, H13 ajustada pela resposta R5 do responsável: "deixe de
   // forma manual para os sócios e ADM colocarem"): lançar e mudar o modelo e lançar a conta do mês à mão. Os sócios, o
   // administrador e, como toda ação, o programador (decisão 0011). O cargo Financeiro NÃO (vê as despesas fixas com
@@ -262,6 +266,7 @@ export const ACOES_FINANCEIRAS: readonly Acao[] = [
   "financeiro.gerenciar",
   "financeiro.contas_gerenciar",
   "financeiro.contas_pagar_aprovar",
+  "financeiro.socios",
   "financeiro.despesas_fixas",
   "faturamento.ver",
   "contabil.ver",
@@ -299,6 +304,8 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   // Aprovar a conta a pagar (decisão 0079, H3): os sócios e o programador (P1: "Programador aprova", 29/12/2026). A lista
   // do banco (fin_pode_aprovar_conta, migração 0200) é a mesma; o teste da 0200 confere as duas.
   "financeiro.contas_pagar_aprovar": ["dono", "gerente_geral", "programador"],
+  // O movimento dos sócios (decisão 0079, PR 9; resposta R6: "Somente sócios"): ver e lançar.
+  "financeiro.socios": ["dono", "gerente_geral", "programador"],
   // A regra de quanto o motoboy recebe (decisão 0073, E29 parte 3): só os sócios e o programador; nem o administrador nem o
   // gerente (não sócio). Fica entre as exclusivas pelo mesmo motivo do aviso da conta (não ir ao administrador pelo TUDO).
   "motoboys.regra_pagamento": ["dono", "gerente_geral", "programador"],
@@ -348,10 +355,10 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 };
 
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
-  dono: [...TUDO, "financeiro.contas_pagar_aprovar", "funcionarios.aviso_conta", "motoboys.regra_pagamento", "delivery.pagar_na_entrega", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "clube.enviar_campanhas", "usuarios.nova_senha"], // Sócio investidor
+  dono: [...TUDO, "financeiro.contas_pagar_aprovar", "financeiro.socios", "funcionarios.aviso_conta", "motoboys.regra_pagamento", "delivery.pagar_na_entrega", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "clube.enviar_campanhas", "usuarios.nova_senha"], // Sócio investidor
   administrador: TUDO,
   // Sócio gerente: o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064).
-  gerente_geral: [...TUDO, "financeiro.contas_pagar_aprovar", "funcionarios.aviso_conta", "motoboys.regra_pagamento", "delivery.pagar_na_entrega", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "clube.enviar_campanhas", "producao.cafeteria"],
+  gerente_geral: [...TUDO, "financeiro.contas_pagar_aprovar", "financeiro.socios", "funcionarios.aviso_conta", "motoboys.regra_pagamento", "delivery.pagar_na_entrega", "clube.gerenciar", "clube.conferir_entradas", "clube.ver_membros", "clube.enviar_campanhas", "producao.cafeteria"],
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.

@@ -1,0 +1,112 @@
+/**
+ * O movimento dos sócios (E30 PR 9; decisão 0079, H19 com as respostas R6 e R9), contra PostgreSQL real e só com dados
+ * fictícios, com a gestão no papel de verdade (`erp_app`): só os sócios (e o programador) veem e lançam; o administrador, o
+ * financeiro e o gerente não; o mesmo envio devolve o mesmo; retirada e pró-labore saem de uma conta; o aporte entra numa
+ * conta ou pagou uma conta a pagar; o dia não é futuro; o sócio é sócio; o estorno com motivo, uma vez; os totais sem os
+ * estornados; a auditoria sem os detalhes para quem não é sócio.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql, type Banco } from "@erp/banco";
+import {
+  estornarMovimentoDoSocio,
+  lancarContaAPagar,
+  lancarMovimentoDoSocio,
+  salvarContaFinanceira,
+  verMovimentoDosSocios,
+  verPlanoDeContas,
+  type Ator,
+} from "../src/index";
+import { erroDe } from "./ajudas";
+import { atorDoCargo, bancoDeTeste, bancoDoPapel, prepararDados } from "./apoio";
+
+let db: Banco;
+let app: Banco;
+let dono: Ator;
+let socio: Ator;
+let adm: Ator;
+let financeiro: Ator;
+let gerente: Ator;
+let programador: Ator;
+let banco: number;
+let hoje: string;
+const sufixo = randomUUID().slice(0, 6);
+let n = 0;
+const chave = () => `teste-socio-${sufixo}-${++n}-${randomUUID().slice(0, 8)}`;
+const movimento = (extra: Record<string, unknown> = {}) => ({ chave: chave(), socioId: dono.usuarioId, tipo: "aporte", valorCentavos: 500_000, dia: hoje, contaFinanceiraId: banco, descricao: "Aporte para o capital de giro", ...extra });
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  app = await bancoDoPapel(db, "erp_app");
+  dono = await atorDoCargo(db, "dono");
+  socio = await atorDoCargo(db, "gerente_geral");
+  adm = await atorDoCargo(db, "administrador");
+  financeiro = await atorDoCargo(db, "financeiro");
+  gerente = await atorDoCargo(db, "gerente");
+  programador = await atorDoCargo(db, "programador");
+  const nome = `Banco sócios ${sufixo}`;
+  banco = (await salvarContaFinanceira(db, adm, { tipo: "banco", nome })).contas.find((c) => c.nome === nome)!.id;
+  hoje = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS d FROM unidade ORDER BY id LIMIT 1`.execute(db)).rows[0]!.d;
+});
+afterAll(async () => {
+  await app.destroy();
+  await db.destroy();
+});
+
+describe("o movimento dos sócios (H19; resposta R6: só os sócios)", () => {
+  it("os sócios e o programador lançam e veem; o administrador, o financeiro e o gerente, não", { timeout: 60_000 }, async () => {
+    const m = await lancarMovimentoDoSocio(app, socio, movimento());
+    expect(m).toMatchObject({ socioId: dono.usuarioId, tipo: "aporte", valorCentavos: 500_000, dia: hoje, contaFinanceiraId: banco, estorno: null });
+    expect((await lancarMovimentoDoSocio(app, programador, movimento({ tipo: "pro_labore", socioId: socio.usuarioId, valorCentavos: 300_000, descricao: "Pró-labore do mês" }))).tipo).toBe("pro_labore");
+    expect((await verMovimentoDosSocios(app, dono)).movimentos.some((x) => x.id === m.id)).toBe(true);
+    for (const quem of [adm, financeiro, gerente]) {
+      expect((await erroDe(verMovimentoDosSocios(app, quem))).codigo).toBe("sem_permissao");
+      expect((await erroDe(lancarMovimentoDoSocio(app, quem, movimento()))).codigo).toBe("sem_permissao");
+      expect((await erroDe(estornarMovimentoDoSocio(app, quem, { id: m.id, motivo: "Lançado errado" }))).codigo).toBe("sem_permissao");
+    }
+  });
+
+  it("o mesmo envio devolve o mesmo; com outros dados, 409 ja_gravado", { timeout: 60_000 }, async () => {
+    const dados = movimento({ tipo: "retirada", valorCentavos: 100_000, descricao: "Retirada de dezembro" });
+    const a = await lancarMovimentoDoSocio(app, dono, dados);
+    expect((await lancarMovimentoDoSocio(app, dono, dados)).id).toBe(a.id);
+    const outro = await erroDe(lancarMovimentoDoSocio(app, dono, { ...dados, valorCentavos: 1 }));
+    expect(outro.codigo).toBe("conflito");
+    expect(outro.dados).toMatchObject({ codigo: "ja_gravado" });
+  });
+
+  it("retirada e pró-labore saem de uma conta; o aporte entra numa conta ou pagou uma conta a pagar; o dia não é futuro; o sócio é sócio", { timeout: 60_000 }, async () => {
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, movimento({ tipo: "retirada", contaFinanceiraId: null })))).message).toContain("de onde o dinheiro saiu");
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, movimento({ contaFinanceiraId: null })))).message).toContain("conta em que o dinheiro entrou");
+    const amanha = new Date(Date.parse(`${hoje}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, movimento({ dia: amanha })))).message).toContain("depois de hoje");
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, movimento({ socioId: adm.usuarioId })))).message).toContain("sócio da loja");
+    // O aporte que pagou uma conta a pagar (a compra paga com o dinheiro do sócio investidor, R9), sem conta do financeiro.
+    const plano = await verPlanoDeContas(db, adm);
+    const categoria = plano.grupos.flatMap((g) => g.categorias).find((c) => c.tipo === "custo" && c.ativa)!.id;
+    const conta = await lancarContaAPagar(db, financeiro, { chave: chave(), categoriaId: categoria, descricao: "Compra no mercado", competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: 12_345 }] });
+    const aporte = await lancarMovimentoDoSocio(app, dono, movimento({ contaFinanceiraId: null, contaPagarId: conta.id, valorCentavos: 12_345, descricao: "Compra paga pelo sócio investidor" }));
+    expect(aporte).toMatchObject({ contaFinanceiraId: null, contaPagarId: conta.id });
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, movimento({ tipo: "retirada", contaPagarId: conta.id })))).message).toContain("Só o aporte");
+  });
+
+  it("o estorno com motivo, uma vez; os totais do período sem os estornados", { timeout: 60_000 }, async () => {
+    const m = await lancarMovimentoDoSocio(app, socio, movimento({ socioId: socio.usuarioId, tipo: "retirada", valorCentavos: 77_700, descricao: "Retirada que vai ser estornada" }));
+    const antes = (await verMovimentoDosSocios(app, dono)).totais.find((t) => t.socioId === socio.usuarioId)!.retiradaCentavos;
+    const e = await estornarMovimentoDoSocio(app, dono, { id: m.id, motivo: "Lançada em dobro" });
+    expect(e.estorno).toMatchObject({ motivo: "Lançada em dobro" });
+    expect((await estornarMovimentoDoSocio(app, socio, { id: m.id, motivo: "De novo" })).estorno!.motivo).toBe("Lançada em dobro");
+    const depois = (await verMovimentoDosSocios(app, dono)).totais.find((t) => t.socioId === socio.usuarioId)!.retiradaCentavos;
+    expect(antes - depois).toBe(77_700);
+    expect((await erroDe(verMovimentoDosSocios(app, dono, { de: hoje, ate: "2020-01-01" }))).codigo).toBe("dados_invalidos");
+  });
+
+  it("a auditoria do movimento: com os detalhes só para os sócios", { timeout: 60_000 }, async () => {
+    const m = await lancarMovimentoDoSocio(app, dono, movimento({ descricao: "Aporte auditado" }));
+    const aud = (await sql<{ acao: string; alvo: string; op: string }>`SELECT acao, alvo_tipo AS alvo, detalhes->>'operacao' AS op FROM auditoria WHERE alvo_tipo = 'fin_socio_movimento' AND alvo_id = ${String(m.id)}`.execute(db)).rows;
+    expect(aud).toEqual([{ acao: "financeiro.socios", alvo: "fin_socio_movimento", op: "lancar_movimento_do_socio" }]);
+    const { ehDeAcaoFinanceira } = await import("../src/consultas");
+    expect(ehDeAcaoFinanceira({ acao: "financeiro.socios", resultado: "permitido" })).toBe(true);
+  });
+});
