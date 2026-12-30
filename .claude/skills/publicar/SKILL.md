@@ -110,6 +110,9 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    **Ordem da 0208 (Segurança S4; decisão 0059, adendo S4):** só gatilhos novos, sem mudar permissão nem código. A loja
    antiga e a nova gravam o estoque do mesmo jeito: entram em qualquer ordem. A volta manual da 0208 reabre o furo da chave da
    baixa (a loja plantando a baixa de uma rodada que não é dela): só com a confirmação do responsável.
+   **Ordem da 0221 (Segurança S8a; decisão 0059, adendo S8a):** só gatilho novo, sem mudar permissão nem código. A loja
+   antiga e a nova gravam a escolha "para quem" do mesmo jeito: entram em qualquer ordem. A volta reabre o furo (a loja marcando
+   "para outra pessoa" no item de outro cliente, sem o alerta de alergia): só com a confirmação do responsável.
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 
