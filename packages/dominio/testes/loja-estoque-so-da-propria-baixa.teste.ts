@@ -71,6 +71,7 @@ const SO_O_ITEM = /só grava o item da baixa do próprio pedido online, na mesma
 const SO_O_TOTAL = /só muda o total do item pela baixa do próprio pedido online, na mesma transação/;
 const SO_O_SALDO = /só muda o saldo pelas linhas da baixa do próprio pedido online/;
 const PASSAGEM = /só passa do guardado para o em uso o que sai na mesma baixa/;
+const LINHA_COM_O_RESTO = /só grava a linha da baixa junto com o saldo, o item do movimento e o total do item/;
 const SO_RESERVA = /só reserva a rodada do pedido online que ela abre agora/;
 const SO_LINHA_DA_RESERVA = /só grava a linha da reserva que ela faz agora/;
 const SO_SOLTA = /só solta ou converte a reserva do próprio pedido online/;
@@ -336,6 +337,36 @@ describe("o estoque que a loja inventava (A5 e A6 da sondagem)", () => {
       }),
       PASSAGEM,
     );
+    await encerrarSemPagamento(loja, o.pagamentoId, "falhou");
+  });
+});
+
+describe("uma linha a mais na baixa (revisão do PR 760, L3)", () => {
+  it("-7 g de carne sem mexer no saldo, sem o item do movimento, com o item errado ou sem o total do item: recusados no fim", async () => {
+    // O ataque montado à mão (sem o código): a baixa do próprio pedido online, a linha a mais e a rodada marcada como enviada
+    // com a baixa, para a primeira recusa do fim ser a da linha.
+    const o = await onlineEsperandoPix();
+    const lote = await loteDaCarne();
+    const total = await carneAgora();
+    const ataque = (partes: { saldo?: boolean; item?: string; total?: boolean }) =>
+      loja.transaction().execute(async (trx) => {
+        const m = (await plantarBaixa(trx, await chaveDaRodada(o.rodadaId), "4".repeat(64), o.pedidoId)).rows[0]!.id;
+        await sql`INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade, automatica) VALUES (${m}, ${itemDaCarne}, ${lote}, 'cozinha', 'em_uso', false, -7, false)`.execute(trx);
+        if (partes.saldo) await sql`UPDATE estoque_saldo SET quantidade = quantidade - 7 WHERE lote_id = ${lote} AND area = 'cozinha' AND local = 'em_uso' AND NOT bloqueado`.execute(trx);
+        if (partes.item)
+          await sql`INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois, faltou, custo_estimado)
+            VALUES (${m}, ${itemDaCarne}, ${partes.item}::numeric, 0, ${total}::numeric + ${partes.item}::numeric, (SELECT valor_centavos FROM estoque_item WHERE id = ${itemDaCarne}), 0, false)`.execute(trx);
+        if (partes.total)
+          await sql`UPDATE estoque_item SET quantidade = quantidade - 7 WHERE id = ${itemDaCarne}`.execute(trx);
+        await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = ${autor}, enviada_em = clock_timestamp(), movimento_id = ${m}::bigint WHERE id = ${o.rodadaId}`.execute(trx);
+      });
+    await recusado(ataque({}), LINHA_COM_O_RESTO);
+    // Só o saldo fora (o item do movimento certo, o total do item sem mudar): a soma das linhas do pedaço não bate.
+    await recusado(ataque({ item: "-7" }), LINHA_COM_O_RESTO);
+    await recusado(ataque({ saldo: true }), LINHA_COM_O_RESTO);
+    await recusado(ataque({ saldo: true, item: "-1" }), LINHA_COM_O_RESTO);
+    await recusado(ataque({ saldo: true, item: "-7" }), LINHA_COM_O_RESTO);
+    expect(await carneAgora()).toBe(total);
     await encerrarSemPagamento(loja, o.pagamentoId, "falhou");
   });
 });

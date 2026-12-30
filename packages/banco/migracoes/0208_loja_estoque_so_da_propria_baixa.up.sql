@@ -27,7 +27,8 @@
 --     reserva só do pedido online da loja);
 --   - no fim da transação (gatilho de restrição adiado): o movimento terminou ligado à rodada enviada (o envio aconteceu nesta
 --     transação), o pedido é online da loja (o loja_pedido nasce depois dos itens e da reserva), cada passagem automática fecha
---     em zero no lote, o saldo que a loja mexeu é igual à soma das linhas daquele pedaço, a reserva só é convertida no envio
+--     em zero no lote, o saldo que a loja mexeu (e o de cada linha que ela gravou, com o item do movimento e o total do item:
+--     revisão do PR 760, L3) é igual à soma das linhas daquele pedaço, a reserva só é convertida no envio
 --     desta transação (com a baixa dele, ou sem baixa quando nada tem ficha) e só é solta com a cobrança encerrada.
 -- "Nesta transação": a linha foi gravada pela transação atual (xmin = pg_current_xact_id()). A loja não usa SAVEPOINT nesses
 -- caminhos (uma linha gravada dentro de um SAVEPOINT teria outro xmin e seria recusada: falha alta, nunca silenciosa).
@@ -190,6 +191,23 @@ BEGIN
         IF NOT ok THEN
           RAISE EXCEPTION 'A loja pública só passa do guardado para o em uso o que sai na mesma baixa.' USING ERRCODE = 'insufficient_privilege';
         END IF;
+      END IF;
+      -- Revisão do PR 760 (L3): toda linha anda junto com o resto. Uma linha a mais (ex.: -7 g de carne) sem mexer no saldo
+      -- passava, porque o saldo só era conferido quando a loja o mudava. Agora, para CADA linha gravada pela loja: o pedaço do
+      -- saldo dela é a soma das linhas dele; o item do movimento existe e é a soma das linhas do item no movimento; e o total do
+      -- item é a soma dos saldos dele.
+      ok := coalesce((SELECT s.quantidade FROM estoque_saldo s
+                      WHERE s.lote_id = NEW.lote_id AND s.area = NEW.area AND s.local = NEW.local AND s.bloqueado = NEW.bloqueado), 0)
+            = (SELECT coalesce(sum(l.quantidade), 0) FROM estoque_movimento_linha l
+               WHERE l.lote_id = NEW.lote_id AND l.area = NEW.area AND l.local = NEW.local AND l.bloqueado = NEW.bloqueado)
+        AND EXISTS (SELECT 1 FROM estoque_movimento_item mi WHERE mi.movimento_id = NEW.movimento_id AND mi.item_id = NEW.item_id
+                      AND mi.quantidade = (SELECT coalesce(sum(l.quantidade), 0) FROM estoque_movimento_linha l
+                                           WHERE l.movimento_id = NEW.movimento_id AND l.item_id = NEW.item_id))
+        AND (SELECT e.quantidade FROM estoque_item e WHERE e.id = NEW.item_id)
+            = (SELECT coalesce(sum(s.quantidade), 0) FROM estoque_saldo s WHERE s.item_id = NEW.item_id);
+      IF NOT ok THEN
+        RAISE EXCEPTION 'A loja pública só grava a linha da baixa junto com o saldo, o item do movimento e o total do item.'
+          USING ERRCODE = 'insufficient_privilege';
       END IF;
     WHEN 'estoque_saldo' THEN
       -- O pedaço do saldo que a loja mexeu é a soma das linhas dele (o saldo só anda com as linhas da baixa).

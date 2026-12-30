@@ -867,10 +867,12 @@ do da senha do balcão (o inventário de `senha-do-dia.teste.ts` não muda).
 
 **Limites conhecidos (ficam para depois).**
 - **L1.** Dentro do envio do próprio pedido online, a quantidade e o valor da baixa não são conferidos contra a ficha (o mesmo
-  limite L1 da S1): a loja pode baixar a mais, ou com o valor zerado (o custo médio do que sobra sobe). Só baixa; nunca cria
-  estoque.
-- **L2.** A reserva do próprio "Pagar" pode ter linhas maiores do que a ficha pede (segura o livre para venda por até 1 hora,
-  num pedido que aparece na gestão).
+  limite L1 da S1): a loja pode baixar a mais, ou com o valor zerado (o custo médio do que sobra sobe). E a baixa pode ser
+  ZERO (revisão do PR 760, L2): a loja grava a baixa sem nenhuma linha (ou não baixa o item) e o pedido dela vai para a cozinha
+  sem baixar o estoque. Nunca cria estoque. Fecha na S5 (a baixa e a reserva conferidas pela ficha).
+- **L2.** A reserva do próprio "Pagar" pode ter linhas maiores do que a ficha pede (revisão do PR 760, L1): uma reserva gigante
+  segura o livre para venda daquele item por até 1 hora (o teto da reserva), e o balcão para de vender o item nesse tempo (o
+  supervisor pode liberar a venda sem saldo, como em qualquer falta). O pedido aparece na gestão. Fecha na S5.
 - **L3.** A loja ainda muda o estado da cobrança de outro cliente (UPDATE em `loja_pagamento`; os gatilhos só recusam o "pago"):
   encerrando a cobrança, a reserva dele pode ser solta. É outra regra (a cobrança), fora daqui.
 - **L4.** `estoque_reposicao_estado` e `estoque_reposicao_evento` (a avaliação da reposição que a baixa chama) continuam sem
@@ -878,6 +880,18 @@ do da senha do balcão (o inventário de `senha-do-dia.teste.ts` não muda).
   por coluna (limite da S3).
 - O definitivo continua o mesmo da S1: o envio desses dois casos por função estreita (SECURITY DEFINER) ou pelo worker, tirando
   da loja o INSERT direto no estoque.
+- **Risco (revisão do PR 760, L4).** O saldo de cada pedaço que a baixa da loja toca tem de ser igual à soma das linhas dele, e o
+  total do item igual à soma dos saldos. Se um lote ficar diferente da soma por OUTRO motivo (um erro antigo, um conserto à mão
+  no banco), toda baixa da loja que tocar aquele pedaço é recusada: a loja para de vender aquele item (o "Pagar" falha inteiro,
+  sem gravar nem cobrar) até o estoque ser acertado. `conferirEstoque` mostra o pedaço diferente; o balcão continua vendendo.
+
+**Revisão do PR 760 (30/12/2026), L3: a linha a mais.** O revisor provou que uma linha a mais de carne (-7 g) na baixa da
+própria loja passava: o saldo só era conferido quando a loja o mudava. Agora, no fim da transação, para CADA linha gravada pela
+loja: o pedaço do saldo dela é a soma das linhas dele, o item do movimento existe e é a soma das linhas do item no movimento, e o
+total do item é a soma dos saldos dele. Teste: a linha de -7 g sozinha, só com o item do movimento, com o saldo e o item errado,
+e com o saldo e o item certos mas sem o total, todas recusadas. Sabotagens: sem o saldo da linha e sem o total do item ficam
+vermelhas; as duas do item do movimento (existir e ser a soma) ficam verdes sozinhas, porque o total do item só muda pelo item
+do movimento (o gatilho da hora) e tem de bater com os saldos: são defesa a mais, sem teste que as deixe vermelhas sozinhas.
 
 **Testes.** `packages/dominio/testes/loja-estoque-so-da-propria-baixa.teste.ts` (papéis reais `erp_loja` e `erp_worker`): os dois
 cenários do revisor recusados e o envio do atendente depois baixa UMA vez pela ficha (repetir não baixa de novo); a chave certa
