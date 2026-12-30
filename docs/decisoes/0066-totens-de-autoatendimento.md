@@ -1568,7 +1568,9 @@ Hipóteses, **APROVADAS pelo responsável em 26/12/2026, página Andamento do ER
   carrinho só o que passa de N, somado no carrinho todo (com 5 e N = 3, no máximo 2: "Restam poucas: peça no máximo 2."). **O combo não
   entra nessa soma**: só o produto da categoria pedido sozinho conta. Por isso vários combos que levam a sobremesa (ou combos junto
   com a sobremesa avulsa) podem passar de N e deixar menos para o balcão; o estoque continua garantido pela reserva. Recomendo: ok
-  (contar as partes dos combos fica para quando houver combo com sobremesa no cardápio). **APROVADA.**
+  (contar as partes dos combos fica para quando houver combo com sobremesa no cardápio). **APROVADA.** Desde a 3ª revisão do PR
+  758 (decisão 0021): a opção do combo vale pela situação dela no combo (só a ficha, o "acabou" e o horário, sem a regra das 3),
+  então ela vende abaixo de N no app e no totem e só para quando o estoque chega a zero.
 - **H163** O prêmio do Clube trocado por pontos é uma unidade a mais do produto e entra na soma (no totem e no app): o prêmio que
   passa do que sobra aparece "acabou por hoje".
 - **H164 (R)** Dois carrinhos ao mesmo tempo podem deixar menos de N para o balcão: a regra é conferida na revisão do carrinho,

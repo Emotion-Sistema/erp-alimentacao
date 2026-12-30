@@ -23,4 +23,7 @@ Branch `fix/disponibilidade-minimo-do-grupo`, sem migração (L1 da revisão do 
   horário), no cardápio (`cardapio.ts`) e no carrinho (`carrinho-itens.ts`: a conferência do Pagar da loja online e do totem).
   Testes do lanche dos 2 molhos dentro de um combo no balcão, na loja online (com a revisão), no totem (podePagar) e na mesa; duas
   sabotagens. L1: comentário no lugar. L2: anotado na 0021 que a conta é cautelosa. Merge da main.
+- 3ª revisão (aprovado; L1 no mesmo branch): teste em `regra-das-3.teste.ts` com o combo (3 coxinhas, N = 3, o combo em outra
+  categoria: a avulsa esgota no app e no totem; o combo e a opção vendem; o Pagar de 3 combos no totem passa e esgota o combo) e
+  sabotagem vermelha. Na 0021 e na H162 da 0066: a opção do combo vende abaixo de N e só para no estoque zero.
 

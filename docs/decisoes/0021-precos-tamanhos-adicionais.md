@@ -80,6 +80,10 @@ O pedido (E11) vai precisar de uma regra única e testada para o preço de cada 
     perguntados, nem cobrados, nem baixados. A opção vale pela situação dela como opção (`situacaoNoCombo`: só a ficha, o "acabou"
     e o horário, como as porções do combo), no cardápio, no carrinho e na conferência do Pagar, na mesa e no totem. Corrige também
     o caso antigo: mínimo 1 com todas as opções do lanche esgotadas tirava a opção do combo.
+  - **A opção do combo vende abaixo de N da regra das 3** (L1 da 3ª revisão do PR 758): o combo não entra na soma da regra das 3
+    (H162 da 0066), então a opção dele segue à venda no app e no totem mesmo com a avulsa "Acabou por hoje" (guardada para o
+    balcão), e só para quando o estoque chega a zero. Teste em `regra-das-3.teste.ts` (3 coxinhas, N = 3, o combo em outra
+    categoria: a avulsa esgota no app; o combo vende; o Pagar de 3 combos passa).
 - Teste: `packages/dominio/testes/menor-preco-a-venda.teste.ts` (a conta e a mesma resposta do vídeo de antes em 2.000 itens),
   `apps/totem/testes-tela/servidor-preco-do-cartao.spec.ts` e `apps/gestao/testes-tela/loja-preco-do-cartao.spec.ts`.
 
