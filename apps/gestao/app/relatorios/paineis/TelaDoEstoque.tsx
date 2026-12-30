@@ -162,21 +162,26 @@ export function TelaDoEstoque({ p, erro }: { p: PaineisDeEstoque; erro?: string 
               <BarrasDoPainel
                 rotulo="Sobra por preparo"
                 cor="neutra"
-                linhas={p.sobra.map((s) => ({
-                  chave: `${s.itemId}-${s.area}`,
-                  nome: `${s.nome} (${s.nomeDaArea})`,
-                  valor: s.sobraQ4,
-                  texto: s.porcento === null ? `${textoDeQ4(s.sobraQ4)} ${s.unidade}` : `${s.porcento}%`,
-                  apoio: `Sobra ${textoDeQ4(s.sobraQ4)} ${s.unidade} de ${textoDeQ4(s.produzidoQ4)} ${s.unidade} produzidos${s.sobraCentavos !== null ? ` (${reais(s.sobraCentavos)})` : ""}.`,
-                  aoAbrir: () =>
-                    setAberto({
-                      alvo: "estoqueSobra",
-                      titulo: `Sobra x produzido: ${s.nome}`,
-                      itemId: s.itemId,
-                      area: s.area,
-                      esperadoDe: (q) => ({ medida: "q4", atual: daSobra(s.itemId, s.area)(q), anterior: null }),
-                    }),
-                }))}
+                linhas={p.sobra.map((s) =>
+                  s.emContagem || s.sobraQ4 === null || s.produzidoQ4 === null
+                    ? // Contagem cega (L2 da revisão do PR 766): o preparo em contagem não mostra quantidades, como a gaveta.
+                      { chave: `${s.itemId}-${s.area}`, nome: `${s.nome} (${s.nomeDaArea})`, valor: 0, texto: "em contagem", apoio: "Os números voltam quando a contagem fechar." }
+                    : {
+                      chave: `${s.itemId}-${s.area}`,
+                      nome: `${s.nome} (${s.nomeDaArea})`,
+                      valor: s.sobraQ4,
+                      texto: s.porcento === null ? `${textoDeQ4(s.sobraQ4)} ${s.unidade}` : `${s.porcento}%`,
+                      apoio: `Sobra ${textoDeQ4(s.sobraQ4)} ${s.unidade} de ${textoDeQ4(s.produzidoQ4)} ${s.unidade} produzidos${s.sobraCentavos !== null ? ` (${reais(s.sobraCentavos)})` : ""}.`,
+                      aoAbrir: () =>
+                        setAberto({
+                          alvo: "estoqueSobra",
+                          titulo: `Sobra x produzido: ${s.nome}`,
+                          itemId: s.itemId,
+                          area: s.area,
+                          esperadoDe: (q) => ({ medida: "q4", atual: daSobra(s.itemId, s.area)(q), anterior: null }),
+                        }),
+                      },
+                )}
               />
             )}
           </BlocoDoPainel>

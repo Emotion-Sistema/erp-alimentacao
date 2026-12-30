@@ -665,8 +665,10 @@ export type SobraDoPreparo = {
   nomeDaArea: string;
   nome: string;
   unidade: string;
-  produzidoQ4: number;
-  sobraQ4: number;
+  /** Contagem aberta do preparo na área e o cargo conta às cegas: as quantidades vêm nulas ("em contagem"; L2 da revisão do PR 766). */
+  emContagem: boolean;
+  produzidoQ4: number | null;
+  sobraQ4: number | null;
   /** Sobra ÷ produzido, em décimos de por cento (texto "12,5"); nulo sem produção. */
   porcento: string | null;
   /** O valor da sobra descartada (custo médio do lançamento); nulo sem `custos.ver` e todas as áreas. */

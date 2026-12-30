@@ -255,6 +255,8 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
     contagem aberta naquela área não mostra o estoque médio, o livre, o giro nem os dias ("em contagem"), não entra em
     "acabam logo" e vai para o fim da lista, sem influir na ordem. O consumo do item continua no painel, mas a gaveta dos
     movimentos e a da sobra desse item vêm vazias ("em contagem"), como o histórico do estoque (L1 da 2ª revisão do PR 761).
+    O bloco "Sobra de produção x produzido" também mostra só "em contagem" para esse preparo, sem as quantidades nem o R$
+    (L2 da revisão do PR 766).
 - **Giro e dias de estoque (H7 do plano), por item e área:**
   - **Consumo:** o que saiu da área pela venda e pelo uso (`consumo`), menos a devolução do cancelamento (`devolucao`), mais
     o que a produção de preparo gastou (`producao`, o lado dos ingredientes). Perda NÃO é consumo (tem o relatório dela).
@@ -266,7 +268,8 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   - **Dias de estoque e "acabam logo" (B2 e L2 da revisão do PR 761; decisão do coordenador):** como a reposição
     (`sugerirLinhas`): o LIVRE no instante (em uso e guardado, sem bloqueado e sem vencido) ÷ o consumo por dia dos
     últimos 28 dias, qualquer que seja o filtro (1 casa); a tela diz isso. O estoque médio do giro continua com tudo.
-    O consumo por dia divide pelos dias desde o primeiro consumo do item, até no máximo 28 (L2 da 2ª revisão do PR 761): a
+    O consumo por dia divide pelos dias desde o primeiro consumo do item NA ÁREA (sem o que foi desfeito; L1 da revisão do
+    PR 766), até no máximo 28 (L2 da 2ª revisão do PR 761): a
     loja recém-aberta já recebe o "acaba logo", e a tela avisa "menos de 28 dias de movimento". Item com consumo antes dos
     28 dias divide por 28. **Acabam logo (H29):** até 3 dias de estoque. Só aparecem os itens com consumo no período; a tela
     diz que o alerta é mais completo em 7 dias ou no Mês (L3).

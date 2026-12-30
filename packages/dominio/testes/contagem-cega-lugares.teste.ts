@@ -17,7 +17,10 @@ import {
   linhasDoItem,
   origemDoNumero,
   paineisDeEstoque,
+  produzirPreparo,
   registrarEntrada,
+  registrarPerda,
+  salvarFicha,
   salvarIngrediente,
   sugerirLinhas,
   type Ator,
@@ -150,4 +153,36 @@ it("Painéis, aba Estoque: o item em contagem na área não mostra o livre, o m�
   expect(vistas.outraArea).toEqual([expect.objectContaining(ve), expect.objectContaining(ve)]);
   expect(vistas.aberta).toEqual([expect.objectContaining(cego), expect.objectContaining(ve)]);
   expect(vistas.depois).toEqual([expect.objectContaining(ve), expect.objectContaining(ve)]);
+});
+
+it("Painéis, aba Estoque: a sobra do preparo em contagem na área some do bloco e da gaveta para quem conta, e volta (L2 e L3 da revisão do PR 766)", async () => {
+  // Um preparo da cafeteria (área do supervisor, que conta às cegas): 1000 g produzidos, 100 g de sobra descartada.
+  const { ingredienteId } = await item();
+  const preparoId = (await salvarFicha(db, gerente, { tipo: "preparo", nome: `Calda cega ${sufixo}`, unidadeRendimento: "g", receita: { rende: "1000", itens: [{ ingredienteId, quantidade: "100" }] } })).resumo.id;
+  await sql`INSERT INTO estoque_item (preparo_id, area_preparo) VALUES (${preparoId}, 'cafeteria') ON CONFLICT (preparo_id) DO UPDATE SET area_preparo = 'cafeteria'`.execute(db);
+  await produzirPreparo(db, gerente, { preparoId, previsto: "1000", rendimento: "1000" });
+  await registrarPerda(db, gerente, { preparoId, quantidade: "100", area: "cafeteria", local: "em_uso", motivo: "sobra_descartada" });
+  const itemId = (await db.selectFrom("estoque_item").select("id").where("preparo_id", "=", preparoId).executeTakeFirstOrThrow()).id;
+  const supervisor = await atorDoCargo(db, "supervisor");
+  const ver = async (quem: Ator) => {
+    const e = await paineisDeEstoque(db, quem, { area: "cafeteria" });
+    const bloco = e.sobra.find((x) => x.itemId === itemId && x.area === "cafeteria");
+    const gaveta = await origemDoNumero(db, quem, { alvo: "estoqueSobra", itemId, area: "cafeteria", instante: e.agora });
+    return {
+      bloco: bloco ? (bloco.emContagem ? "em contagem" : [bloco.produzidoQ4, bloco.sobraQ4, bloco.porcento]) : null,
+      gaveta: gaveta.emContagem ? "em contagem" : [gaveta.linhas.length, gaveta.soma.q4],
+    };
+  };
+  const com = async (area: "cozinha" | "cafeteria") => {
+    const c = await abrirContagem(db, gerente, { tipo: "item", area, itens: [{ preparoId, local: "em_uso" }] });
+    const v = [await ver(supervisor), await ver(gerente)];
+    await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
+    return v;
+  };
+  const ve = { bloco: [10_000_000, 1_000_000, "10,0"], gaveta: [2, 10_000_000] };
+  const cego = { bloco: "em contagem", gaveta: "em contagem" };
+  expect([await ver(supervisor), await ver(gerente)]).toEqual([ve, ve]);
+  expect(await com("cozinha")).toEqual([ve, ve]);
+  expect(await com("cafeteria")).toEqual([cego, ve]);
+  expect([await ver(supervisor), await ver(gerente)]).toEqual([ve, ve]);
 });

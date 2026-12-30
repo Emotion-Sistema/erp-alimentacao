@@ -1589,9 +1589,12 @@ function giroDoEstoque(de: TrechoSql, ate: TrechoSql, instante: TrechoSql, areas
       SELECT c.item_id, c.area, c.consumo, coalesce(c28.consumo, 0) AS consumo28,
         -- Os dias de movimento (L2 da 2ª revisão do PR 761): desde o primeiro consumo do item, até no máximo 28. Com consumo
         -- antes da janela, são 28; a loja recém-aberta divide pelos dias que já teve.
+        -- Pela linha da área (o consumo de outra área não conta) e sem o desfeito até o instante (L1 da revisão do PR 766).
         CASE WHEN EXISTS (
             SELECT 1 FROM estoque_movimento_item mi JOIN estoque_movimento m ON m.id = mi.movimento_id
-            WHERE mi.item_id = c.item_id AND m.tipo IN ('consumo', 'producao') AND mi.quantidade < 0 AND m.criado_em < ${inicio28})
+            WHERE mi.item_id = c.item_id AND m.tipo IN ('consumo', 'producao') AND m.criado_em < ${inicio28}
+              AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id AND x.criado_em <= ${instante})
+              AND (SELECT sum(l.quantidade) FROM estoque_movimento_linha l WHERE l.movimento_id = m.id AND l.item_id = c.item_id AND l.area = c.area) < 0)
           THEN ${DIAS_DO_CONSUMO_DOS_DIAS}
           ELSE least(${DIAS_DO_CONSUMO_DOS_DIAS}, greatest(1, ${dia} - coalesce(c28.primeiro, ${dia}) + 1)) END AS dias_de_movimento,
         coalesce(a.livre, 0) - coalesce((SELECT sum(x.quantidade) FROM linhas x WHERE x.item_id = c.item_id AND x.area = c.area AND x.criado_em > ${instante} AND x.livre), 0) AS livre,
@@ -1653,9 +1656,12 @@ const ORDEM_DO_GIRO = sql`g.em_contagem, g.dias ASC NULLS LAST, g.consumo_q4 DES
 const ACABANDO = sql`NOT g.em_contagem AND g.dias <= ${DIAS_PARA_ACABAR}`;
 
 /** A sobra de produção x produzido dos preparos da casa, por área (D6). */
-function sobraDosPreparos(de: TrechoSql, ate: TrechoSql, instante: TrechoSql, areas: AreaEstoque[], comValor: boolean) {
+function sobraDosPreparos(de: TrechoSql, ate: TrechoSql, instante: TrechoSql, areas: AreaEstoque[], comValor: boolean, cego: boolean) {
   return sql`
     SELECT v.item_id, v.area, f.nome, f.unidade_rendimento AS unidade,
+      -- Contagem cega (L2 da revisão do PR 766): com contagem aberta do preparo na área, quem conta vê só "em contagem".
+      ${cego} AND EXISTS (SELECT 1 FROM estoque_contagem ct JOIN estoque_contagem_item ci ON ci.contagem_id = ct.id
+        WHERE ci.item_id = v.item_id AND ct.area = v.area AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim fim WHERE fim.contagem_id = ct.id)) AS em_contagem,
       ${Q4(sql`coalesce(sum(v.net) FILTER (WHERE v.tipo = 'producao' AND v.net > 0), 0)`)} AS produzido_q4,
       ${Q4(sql`coalesce(sum(-v.net) FILTER (WHERE v.tipo = 'perda' AND v.motivo = 'sobra_descartada'), 0)`)} AS sobra_q4,
       CASE WHEN ${comValor} THEN coalesce(sum(-mi.valor_centavos) FILTER (WHERE v.tipo = 'perda' AND v.motivo = 'sobra_descartada'), 0) END AS sobra_centavos
@@ -1687,18 +1693,20 @@ export async function paineisDeEstoque(db: Banco, ator: Ator | null, dados: unkn
     const g = await sql<LinhaDoGiro & { total: number; acabando: number }>`
       WITH g AS MATERIALIZED (${giroDoEstoque(de, ate, instante, areas, i.fuso, { cego, comAgora: true })})
       SELECT g.*, count(*) OVER ()::int AS total, (count(*) FILTER (WHERE ${ACABANDO}) OVER ())::int AS acabando FROM g ORDER BY ${ORDEM_DO_GIRO}`.execute(trx);
-    const s = await sql<{ item_id: number; area: AreaEstoque; nome: string; unidade: string; produzido_q4: string; sobra_q4: string; sobra_centavos: string | null }>`
-      SELECT s.* FROM (${sobraDosPreparos(de, ate, instante, areas, comValor)}) s ORDER BY s.sobra_q4 DESC, s.produzido_q4 DESC, s.item_id, s.area`.execute(trx);
+    const s = await sql<{ item_id: number; area: AreaEstoque; nome: string; unidade: string; em_contagem: boolean; produzido_q4: string; sobra_q4: string; sobra_centavos: string | null }>`
+      SELECT s.* FROM (${sobraDosPreparos(de, ate, instante, areas, comValor, cego)}) s
+      ORDER BY s.em_contagem, s.sobra_q4 DESC, s.produzido_q4 DESC, s.item_id, s.area`.execute(trx);
     const sobra: SobraDoPreparo[] = s.rows.map((x) => ({
       itemId: x.item_id,
       area: x.area,
       nomeDaArea: NOME_DA_AREA[x.area],
       nome: x.nome,
       unidade: x.unidade,
-      produzidoQ4: Number(x.produzido_q4),
-      sobraQ4: Number(x.sobra_q4),
-      porcento: porcentoDaSobra(Number(x.sobra_q4), Number(x.produzido_q4)),
-      sobraCentavos: comValor ? Number(x.sobra_centavos ?? 0) : null,
+      emContagem: x.em_contagem,
+      produzidoQ4: x.em_contagem ? null : Number(x.produzido_q4),
+      sobraQ4: x.em_contagem ? null : Number(x.sobra_q4),
+      porcento: x.em_contagem ? null : porcentoDaSobra(Number(x.sobra_q4), Number(x.produzido_q4)),
+      sobraCentavos: comValor && !x.em_contagem ? Number(x.sobra_centavos ?? 0) : null,
     }));
     return {
       ...base,
