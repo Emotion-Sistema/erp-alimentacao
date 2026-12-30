@@ -85,7 +85,7 @@ function Atalhos() {
                 )}
                 <b>{a.titulo}</b>
                 <small>{p.aPartirDe ? "a partir de" : a.subtitulo}</small>
-                <b className="preco-atalho">{reais(p.precoCentavos)}</b>
+                <b className="preco-atalho">{reais(p.precoNoCartaoCentavos)}</b>
               </span>
             </button>
           );
@@ -121,7 +121,7 @@ function CartaoDoProduto({ p }: { p: ProdutoDoTotem }) {
         <div className="produto-pe">
           <span className="preco">
             {p.aPartirDe && <small className="a-partir">a partir de </small>}
-            {reais(p.precoCentavos)}
+            {reais(p.precoNoCartaoCentavos)}
           </span>
           {p.situacao === "esgotado" ? (
             <span className="suave" style={{ fontSize: 22 }}>
