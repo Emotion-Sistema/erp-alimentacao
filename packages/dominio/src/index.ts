@@ -185,6 +185,7 @@ export * from "./fiscal-caixa";
 export * from "./painel-hoje";
 export * from "./relatorio-vendas";
 export * from "./paineis";
+export * from "./venda-perdida";
 export * from "./central-de-alertas";
 export * from "./busca-geral";
 // Saúde da operação, batimento do worker e alertas do vigia do servidor (E22, decisão 0049).
