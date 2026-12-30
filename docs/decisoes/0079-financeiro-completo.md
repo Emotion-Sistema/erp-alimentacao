@@ -453,6 +453,23 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   L5: a conta da compra gera a auditoria da manual (lançar, mudar, cancelar; alvo `fin_conta_pagar`). L6: os textos cortados por
   caractere inteiro.
 
+### 2ª rodada da revisão do PR 768 (reprovado no head 6795360a; decisões do coordenador)
+- B1: a fila só leva a entrada com algum dinheiro informado (na entrada ou numa correção de custo, pela mesma conta do valor da
+  compra): as compras só com custo estimado não ocupam mais o lugar das outras; a que recebe custo depois entra na fila.
+- L1: o erro passageiro (deadlock 40P01, serialização 40001, trava ocupada ou `lock_timeout` 55P03, o banco parando 57P01 a
+  57P03, a conexão, classe 08 ou caída do lado do Node) não conta como tentativa. No máximo uma falha contada por movimento a
+  cada volta; a 2ª tentativa só 30 minutos depois da 1ª falha, a 3ª só 2 horas depois da 2ª.
+- L2: antes de contar a falha, confere se a conta já existe, se a entrada foi desfeita ou se o acerto já entrou (outro worker
+  chegou antes): aí não conta nem avisa.
+- L3: o aviso diz só "A compra de <fornecedor> em <data> não virou conta a pagar. Lance à mão em Contas a pagar." (a data é a
+  da entrada, no fuso da loja); o erro técnico fica só em `fin_compra_tentativa`.
+- L4: o acerto que falha (a entrada desfeita que não cancelou a conta, o custo corrigido que não mudou a conta) tem a mesma
+  proteção: tentativas, espera e aviso (o texto diz o que houve e "Acerte à mão em Contas a pagar."). As tentativas e o aviso
+  usam as mesmas tabelas, pelo movimento que desfez ou corrigiu.
+- L5: os comentários sobre o vencimento sem "Vence em" (0212, `estoque.ts`, `EntradaDeMercadoria.tsx`) dizem 30 dias (D37).
+- L6: o aviso "valor incompleto" se resolve sozinho quando todo item que tinha linha sem custo recebe a correção de custo (ou
+  quando a conta é cancelada): `fin_compra_incompleta_resolvida_em` na 0212, no `RESOLVIDO_PELO_SISTEMA_EM`.
+
 ### Evidência
 - `packages/dominio/testes/financeiro-compras.teste.ts` (a gestão e o worker nos papéis de verdade, `erp_app` e `erp_worker`):
   uma conta por entrada (de novo e com quatro voltas ao mesmo tempo); o vencimento informado e o dia da entrada; a competência

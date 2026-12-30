@@ -16,10 +16,16 @@
  *   - custo corrigido: com outro valor, a conta que está como nasceu (só versões da compra, uma parcela, sem pagamento) ganha a
  *     versão nova (volta a "a aprovar"; o autor da correção é o da versão e não a aprova, D14); a que alguém mudou à mão ou que
  *     já tem pagamento gera aviso ao financeiro (D39).
- * - **A entrada que não vira conta** (revisão do PR 768, B1): cada falha fica registrada (`fin_compra_tentativa`) e a entrada vai
- *   para o fim da fila; depois de 3, sai da fila e o financeiro é avisado uma vez (lança a conta à mão). Uma falha nunca segura
- *   as outras. Os textos que vêm do estoque (o motivo de desfazer, o nome do fornecedor) têm as quebras de linha e as tabulações
- *   trocadas por espaço e são cortados por caractere inteiro (L6).
+ * - **A fila** (2ª rodada da revisão do PR 768, B1): só a entrada com algum dinheiro informado (na entrada ou numa correção de
+ *   custo) entra; a compra só com custo estimado não ocupa lugar (a que receber custo depois entra).
+ * - **A entrada (ou o acerto) que falha** (revisão do PR 768, B1; 2ª rodada, L1 a L4): cada falha fica registrada
+ *   (`fin_compra_tentativa`, com o erro técnico) e vai para o fim da fila; a 2ª tentativa só 30 minutos depois da 1ª falha e a
+ *   3ª só 2 horas depois da 2ª; no máximo uma falha contada por volta. Depois de 3, sai da fila e o financeiro é avisado uma vez
+ *   (lança ou acerta à mão; o aviso não traz o erro técnico). O erro passageiro (deadlock, serialização, trava ocupada ou
+ *   lock_timeout, conexão) não conta: a próxima volta tenta de novo. Antes de contar, confere se a conta já existe, se a entrada
+ *   foi desfeita ou se o acerto já entrou (outro worker): aí não conta nem avisa. Uma falha nunca segura as outras. Os textos que
+ *   vêm do estoque (o motivo de desfazer, o nome do fornecedor) têm as quebras de linha e as tabulações trocadas por espaço e
+ *   são cortados por caractere inteiro (L6).
  * Tudo com a auditoria da conta lançada à mão (alvo `fin_conta_pagar`; L5).
  */
 import { sql, type Banco } from "@erp/banco";
@@ -30,8 +36,10 @@ import { ItensComErro } from "./itens-com-erro";
 
 /** Quantas entradas (e acertos) por volta: o resto fica para a volta seguinte. */
 export const COMPRAS_POR_VOLTA = 200;
-/** Depois de quantas falhas a entrada sai da fila (e o financeiro é avisado). */
+/** Depois de quantas falhas a entrada (ou o acerto) sai da fila (e o financeiro é avisado). */
 export const TENTATIVAS_DA_COMPRA = 3;
+/** Quanto esperar antes de tentar de novo, depois da 1ª e da 2ª falha (2ª rodada da revisão do PR 768, L1). */
+export const ESPERA_DEPOIS_DA_FALHA_MINUTOS = [30, 120] as const;
 /** Sem "Vence em", a conta vence tantos dias depois da entrada (D37, decisão do coordenador; a confirmar com o responsável). */
 export const DIAS_PARA_VENCER_SEM_DATA = 30;
 export const TIPO_DO_AVISO_DA_COMPRA = {
@@ -79,6 +87,30 @@ const lerCompra = (texto: string): Compra => JSON.parse(texto) as Compra;
 export async function valorDaCompra(db: Banco, movimentoId: string): Promise<number> {
   return Number(lerCompra((await sql<{ c: string }>`SELECT ${compraSql(movimentoId)} AS c`.execute(db)).rows[0]!.c).valor);
 }
+
+/**
+ * O erro passageiro (2ª rodada da revisão do PR 768, L1): deadlock (40P01), serialização (40001), trava ocupada ou
+ * lock_timeout (55P03), o banco parando (57P01 a 57P03) e a conexão (classe 08, ou a conexão caída do lado do Node). Não conta
+ * como tentativa: a próxima volta tenta de novo.
+ */
+export function falhaPassageira(erro: unknown): boolean {
+  const e = (erro ?? {}) as { code?: unknown; message?: unknown };
+  const codigo = typeof e.code === "string" ? e.code : "";
+  if (["40P01", "40001", "55P03", "57P01", "57P02", "57P03"].includes(codigo) || /^08[0-9A-Z]{3}$/.test(codigo)) return true;
+  if (["ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH"].includes(codigo)) return true;
+  const mensagem = typeof e.message === "string" ? e.message : "";
+  return /Connection terminated|timeout exceeded when trying to connect|connection timeout/i.test(mensagem);
+}
+
+/**
+ * O movimento (a entrada, ou o que a desfez ou corrigiu) pronto para tentar: menos de 3 falhas e, depois de uma falha, a espera
+ * já passou (30 minutos depois da 1ª, 2 horas depois da 2ª). `agora` é o instante da volta.
+ */
+const falhasDo = (movimento: unknown, agora: unknown) => sql<{ n: number; pronto: boolean }>`LATERAL (
+  SELECT count(*)::int AS n,
+    count(*) < ${TENTATIVAS_DA_COMPRA}
+      AND (count(*) = 0 OR max(t.em) <= ${agora}::timestamptz - make_interval(mins => CASE count(*) WHEN 1 THEN ${ESPERA_DEPOIS_DA_FALHA_MINUTOS[0]}::int ELSE ${ESPERA_DEPOIS_DA_FALHA_MINUTOS[1]}::int END)) AS pronto
+  FROM fin_compra_tentativa t WHERE t.movimento_id = ${movimento})`;
 
 type Entrada = { id: string; autor_id: number; fornecedor_id: number | null; fornecedor: string | null; nota_numero: string | null; competencia: string; vencimento: string; compra: string; unidade_id: number };
 
@@ -246,68 +278,112 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"cancelada" | "versa
   return marcar("versao");
 }
 
-/** A falha de uma entrada (fora da transação que falhou): registra; na 3ª, avisa o financeiro uma vez e a entrada sai da fila. */
-async function registrarFalha(db: Banco, movimentoId: string, erro: unknown): Promise<void> {
+/** O que falhou: a conta da entrada, ou o acerto (a entrada desfeita ou o custo corrigido) da conta de uma entrada. */
+export type FalhaDaCompra = { tipo: "conta"; entrada: string } | { tipo: "estorno" | "custo"; entrada: string; movimento: string; contaId: number };
+
+/**
+ * A falha (fora da transação que falhou; 2ª rodada da revisão do PR 768, L1 a L4): registra a tentativa e, na 3ª, avisa o
+ * financeiro uma vez (o movimento sai da fila). Não registra: a conta já existe, a entrada foi desfeita ou o acerto já entrou
+ * (outro worker chegou antes, L2), nem a falha que outro worker já contou nesta volta (a última dentro da espera, L1).
+ */
+export async function registrarFalhaDaCompra(db: Banco, f: FalhaDaCompra, erro: unknown, agora: unknown = sql`clock_timestamp()`): Promise<void> {
   const texto = textoDaConta(erro instanceof Error ? erro.message : String(erro), 400) || "Erro sem mensagem.";
+  const movimento = f.tipo === "conta" ? f.entrada : f.movimento;
   await db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_compra:${movimentoId}`}))`.execute(trx);
-    await sql`INSERT INTO fin_compra_tentativa (movimento_id, erro) VALUES (${movimentoId}::bigint, ${texto})`.execute(trx);
-    const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_tentativa WHERE movimento_id = ${movimentoId}::bigint`.execute(trx)).rows[0]!.n;
-    if (n < TENTATIVAS_DA_COMPRA) return;
-    if ((await sql`SELECT 1 FROM fin_compra_falha_aviso WHERE movimento_id = ${movimentoId}::bigint`.execute(trx)).rows.length) return;
+    if (f.tipo === "conta") {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_compra:${f.entrada}`}))`.execute(trx);
+      const resolvida = await sql`
+        SELECT 1 WHERE EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = ${f.entrada}::bigint)
+          OR EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = ${f.entrada}::bigint)`.execute(trx);
+      if (resolvida.rows.length) return;
+    } else {
+      await sql`SELECT id FROM fin_conta_pagar WHERE id = ${f.contaId} FOR UPDATE`.execute(trx);
+      if ((await sql`SELECT 1 FROM fin_conta_pagar_compra_acerto WHERE movimento_id = ${f.movimento}::bigint`.execute(trx)).rows.length) return;
+    }
+    const antes = (await sql<{ n: number; pronto: boolean }>`SELECT falhas.n, falhas.pronto FROM ${falhasDo(sql`${movimento}::bigint`, agora)} falhas`.execute(trx)).rows[0]!;
+    if (!antes.pronto) return;
+    await sql`INSERT INTO fin_compra_tentativa (movimento_id, erro) VALUES (${movimento}::bigint, ${texto})`.execute(trx);
+    if (antes.n + 1 < TENTATIVAS_DA_COMPRA) return;
+    if ((await sql`SELECT 1 FROM fin_compra_falha_aviso WHERE movimento_id = ${movimento}::bigint`.execute(trx)).rows.length) return;
     const e = (
-      await sql<{ unidade_id: number; fornecedor: string | null; nota_numero: string | null }>`
-        SELECT (SELECT id FROM unidade ORDER BY id LIMIT 1) AS unidade_id, f.nome AS fornecedor, m.nota_numero
-        FROM estoque_movimento m LEFT JOIN fornecedor f ON f.id = m.fornecedor_id WHERE m.id = ${movimentoId}::bigint`.execute(trx)
+      await sql<{ unidade_id: number; fornecedor: string | null; dia: string }>`
+        SELECT u.id AS unidade_id, fo.nome AS fornecedor, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia
+        FROM estoque_movimento m CROSS JOIN LATERAL (SELECT id, fuso_horario FROM unidade ORDER BY id LIMIT 1) u
+        LEFT JOIN fornecedor fo ON fo.id = m.fornecedor_id WHERE m.id = ${f.entrada}::bigint`.execute(trx)
     ).rows[0]!;
-    const qual = textoDaConta(`${e.fornecedor ?? "fornecedor"}${e.nota_numero ? `, nota ${e.nota_numero}` : ""}`, 120);
+    // O aviso diz só o que fazer (L3); o erro técnico fica na tentativa.
+    const de = `${textoDaConta(e.fornecedor ?? "fornecedor", 120)} em ${e.dia}`;
     const avisoId = await avisar(
       trx,
       e.unidade_id,
       "falhou",
-      `A compra de ${qual} (entrada de mercadoria nº ${movimentoId}) não virou conta a pagar: ${texto} Lance a conta à mão em Contas a pagar.`,
-      { entradaId: movimentoId, erro: texto },
+      f.tipo === "conta"
+        ? `A compra de ${de} não virou conta a pagar. Lance à mão em Contas a pagar.`
+        : f.tipo === "estorno"
+          ? `A compra de ${de} foi desfeita, mas a conta a pagar dela não foi cancelada. Acerte à mão em Contas a pagar.`
+          : `O custo da compra de ${de} foi corrigido, mas a conta a pagar dela não mudou. Acerte à mão em Contas a pagar.`,
+      f.tipo === "conta" ? { entradaId: f.entrada } : { entradaId: f.entrada, movimentoId: f.movimento, contaId: f.contaId },
     );
-    await sql`INSERT INTO fin_compra_falha_aviso (movimento_id, aviso_id) VALUES (${movimentoId}::bigint, ${avisoId}::bigint)`.execute(trx);
+    await sql`INSERT INTO fin_compra_falha_aviso (movimento_id, aviso_id) VALUES (${movimento}::bigint, ${avisoId}::bigint)`.execute(trx);
   });
 }
 
-export async function lancarComprasRecebidas(db: Banco): Promise<{ criadas: number; canceladas: number; versoes: number; avisos: number; falhas: number }> {
-  const feitos = { criadas: 0, canceladas: 0, versoes: 0, avisos: 0, falhas: 0 };
+/**
+ * Uma volta. `agora` (só para os testes) é o instante da volta para a espera entre as tentativas; sem ele, o relógio do banco.
+ */
+export async function lancarComprasRecebidas(
+  db: Banco,
+  opcoes: { agora?: Date } = {},
+): Promise<{ criadas: number; canceladas: number; versoes: number; avisos: number; falhas: number; passageiras: number }> {
+  const feitos = { criadas: 0, canceladas: 0, versoes: 0, avisos: 0, falhas: 0, passageiras: 0 };
   const erros = new ItensComErro();
-  // A fila: as entradas sem falha primeiro, depois as que falharam menos (a que falhou vai para o fim); 3 falhas, fora (B1).
+  const agora = sql`coalesce(${opcoes.agora ? opcoes.agora.toISOString() : null}::timestamptz, clock_timestamp())`;
+  /** A falha passageira não conta (L1); a outra é registrada. */
+  const falhou = async (f: FalhaDaCompra, erro: unknown) => {
+    if (falhaPassageira(erro)) {
+      feitos.passageiras++;
+      return;
+    }
+    feitos.falhas++;
+    await erros.tentar(`falha do movimento ${f.tipo === "conta" ? f.entrada : f.movimento}`, () => registrarFalhaDaCompra(db, f, erro, agora));
+  };
+  // A fila: só a entrada com dinheiro informado (na entrada ou numa correção de custo; 2ª rodada, B1), pronta para tentar; as
+  // sem falha primeiro, depois as que falharam menos (a que falhou vai para o fim).
   const novas = (
     await sql<{ id: string }>`
       SELECT m.id::text AS id FROM estoque_movimento m CROSS JOIN fin_compra_inicio i
-      CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM fin_compra_tentativa t WHERE t.movimento_id = m.id) falhas
-      WHERE m.tipo = 'entrada' AND m.fornecedor_id IS NOT NULL AND m.criado_em >= i.desde AND falhas.n < ${TENTATIVAS_DA_COMPRA}
+      CROSS JOIN ${falhasDo(sql`m.id`, agora)} falhas
+      WHERE m.tipo = 'entrada' AND m.fornecedor_id IS NOT NULL AND m.criado_em >= i.desde AND falhas.pronto
         AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = m.id)
         AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)
-        AND EXISTS (SELECT 1 FROM estoque_entrada_item_informado ii WHERE ii.movimento_id = m.id)
+        AND ((${compraSql(sql`m.id`)})::json->>'valor')::bigint > 0
       ORDER BY falhas.n, m.id LIMIT ${COMPRAS_POR_VOLTA}`.execute(db)
   ).rows;
   for (const n of novas)
     try {
       if (await db.transaction().execute((trx) => criarContaDaCompra(trx, n.id))) feitos.criadas++;
     } catch (erro) {
-      feitos.falhas++;
-      await erros.tentar(`falha da entrada ${n.id}`, () => registrarFalha(db, n.id, erro));
+      await falhou({ tipo: "conta", entrada: n.id }, erro);
     }
+  // Os acertos com a mesma proteção (L4): tentativas, espera e aviso.
   const acertos = (
     await sql<Acerto>`
       SELECT c.conta_id, c.movimento_id::text AS entrada, x.id::text AS movimento, x.tipo, x.autor_id, coalesce(x.observacao, x.motivo) AS motivo
       FROM fin_conta_pagar_compra c
       JOIN estoque_movimento x ON (x.tipo = 'estorno' AND x.estorno_de = c.movimento_id) OR (x.tipo = 'custo' AND x.corrige_custo_de = c.movimento_id)
-      WHERE NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra_acerto a WHERE a.movimento_id = x.id)
-      ORDER BY x.id LIMIT ${COMPRAS_POR_VOLTA}`.execute(db)
+      CROSS JOIN ${falhasDo(sql`x.id`, agora)} falhas
+      WHERE falhas.pronto AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra_acerto a WHERE a.movimento_id = x.id)
+      ORDER BY falhas.n, x.id LIMIT ${COMPRAS_POR_VOLTA}`.execute(db)
   ).rows;
   for (const a of acertos)
-    await erros.tentar(`acerto ${a.movimento}`, async () => {
+    try {
       const feito = await db.transaction().execute((trx) => acertarConta(trx, a));
       if (feito === "cancelada") feitos.canceladas++;
       else if (feito === "versao") feitos.versoes++;
       else if (feito === "avisada") feitos.avisos++;
-    });
+    } catch (erro) {
+      await falhou({ tipo: a.tipo, entrada: a.entrada, movimento: a.movimento, contaId: a.conta_id }, erro);
+    }
   erros.conferir();
   return feitos;
 }

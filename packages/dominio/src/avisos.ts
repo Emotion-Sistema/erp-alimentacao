@@ -321,7 +321,9 @@ export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 't
   WHEN a.tipo IN ('mesa.chamado', 'mesa.chamado_reforco') THEN mesa_chamado_respondido_em(a.id)
   -- O vencimento da conta a pagar (migração 0205; revisão do PR 765, L1): a parcela avisada recebeu pagamento (inteiro ou em
   -- parte: o aviso do dia seguinte vem com o valor novo), a conta foi cancelada ou mudada (versão nova).
-  WHEN a.tipo IN ('fin.conta_pagar.atrasada', 'fin.conta_pagar.vence_hoje', 'fin.conta_pagar.vence_amanha') THEN fin_conta_pagar_aviso_resolvido_em(a.id) END)`;
+  WHEN a.tipo IN ('fin.conta_pagar.atrasada', 'fin.conta_pagar.vence_hoje', 'fin.conta_pagar.vence_amanha') THEN fin_conta_pagar_aviso_resolvido_em(a.id)
+  -- A compra com valor incompleto (migração 0212; 2ª rodada da revisão do PR 768, L6): o custo ficou completo ou a conta foi cancelada.
+  WHEN a.tipo = 'fin.conta_pagar.compra_incompleta' THEN fin_compra_incompleta_resolvida_em(a.id) END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins

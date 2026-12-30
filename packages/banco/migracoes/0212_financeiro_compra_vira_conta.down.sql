@@ -9,6 +9,7 @@ BEGIN
     RAISE EXCEPTION 'A 0212 não volta: há conta de compra ou vencimento informado numa entrada (o histórico não se apaga).';
   END IF;
 END $$;
+DROP FUNCTION fin_compra_incompleta_resolvida_em(bigint);
 DROP TRIGGER fin_conta_pagar_worker_so_compra ON fin_conta_pagar;
 DROP TRIGGER fin_conta_pagar_versao_worker_so_compra ON fin_conta_pagar_versao;
 DROP TRIGGER fin_conta_pagar_parcela_worker_so_compra ON fin_conta_pagar_parcela;

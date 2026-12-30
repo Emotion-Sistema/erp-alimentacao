@@ -40,7 +40,7 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
   const [numero, setNumero] = useState("");
   const [data, setData] = useState("");
   // Quando a compra vence (E30 PR 6, H11 e H12): opcional; a conta a pagar da compra nasce com ele (quem dá a entrada não vê a
-  // conta). Sem ele, a conta vence no dia da entrada e o financeiro completa.
+  // conta). Sem ele, a conta vence 30 dias depois da entrada (D37) e o financeiro confere.
   const [venceEm, setVenceEm] = useState("");
   const [linhas, setLinhas] = useState<Linha[]>(() => [linhaVazia()]);
   const [chave, setChave] = useState(novaChave);

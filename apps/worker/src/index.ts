@@ -177,7 +177,7 @@ await agendarTarefas(boss, fuso, [
     aoSubir: true,
     fazer: async () => {
       const r = await lancarComprasRecebidas(db);
-      if (r.criadas + r.canceladas + r.versoes + r.avisos > 0) log("info", "compras recebidas lançadas no financeiro", r);
+      if (r.criadas + r.canceladas + r.versoes + r.avisos + r.falhas + r.passageiras > 0) log("info", "compras recebidas lançadas no financeiro", r);
     },
   },
   // Validade por lote (D1 e D7). Só avisa com a loja em turno (o aviso vale até o fim do turno); cada lote avisa uma vez por

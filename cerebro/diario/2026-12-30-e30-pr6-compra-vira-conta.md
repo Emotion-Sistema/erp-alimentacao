@@ -20,3 +20,12 @@
   leva a linha com valor. D37: sem "Vence em", 30 dias depois da entrada. L2: gatilho recusa o worker em conta que não é da
   compra. L3 a L6 e L8 feitos; a main juntada (as permissões da 0205 e da 0212; 11 tarefas no worker; a junção tinha perdido um
   END IF nas permissões, achado pelos testes).
+
+## 2ª rodada da revisão do PR 768 (reprovado no head 6795360a; decisões do coordenador)
+- B1: a fila só leva a entrada com dinheiro informado (entrada ou correção de custo). Teste: 250 compras só estimadas e a com
+  custo no fim vira conta na 1ª volta; a que recebe custo depois entra na fila.
+- L1: erro passageiro (deadlock, serialização, trava, conexão) não gasta tentativa (teste com o erro simulado por gatilho de
+  teste); uma falha por volta; espera de 30 min e 2 h (as voltas do teste dizem o "agora"). L2: não conta se a conta já existe,
+  a entrada foi desfeita ou o acerto já entrou. L3: aviso sem o erro técnico. L4: o acerto com a mesma proteção. L5: comentários
+  do vencimento (30 dias). L6: o aviso de valor incompleto se resolve sozinho.
+- 11 sabotagens novas, todas vermelhas e desfeitas por cópia.

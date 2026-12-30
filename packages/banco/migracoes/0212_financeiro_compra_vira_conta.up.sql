@@ -2,7 +2,7 @@
 --
 -- A entrada de mercadoria (E09) com fornecedor e custo informado gera, pelo worker, a conta a pagar dela: UMA vez só (a
 -- entrada é a chave, também com dois workers). Quem dá a entrada (o gerente, que não vê o financeiro: H12) pode informar o
--- vencimento; sem ele, a conta nasce vencendo no dia da entrada, para o financeiro completar. A entrada desfeita cancela a conta
+-- vencimento; sem ele, a conta nasce vencendo 30 dias depois da entrada (D37), para o financeiro conferir. A entrada desfeita cancela a conta
 -- que não tem pagamento, e a correção do custo dá uma versão nova à conta que ainda está como nasceu; nos outros casos, um
 -- aviso ao financeiro. Cada um desses acertos é registrado uma vez só (a chave é o movimento que desfez ou corrigiu).
 -- Nada muda nem se apaga (RC-17). Só adiciona (e alarga a lista de origens da conta a pagar).
@@ -145,6 +145,23 @@ CREATE TABLE fin_compra_falha_aviso (
 );
 CREATE TRIGGER fin_compra_falha_aviso_imutavel BEFORE UPDATE OR DELETE ON fin_compra_falha_aviso FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_compra_falha_aviso_sem_truncate BEFORE TRUNCATE ON fin_compra_falha_aviso FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- ---------------------------------------------------------------- o aviso de valor incompleto se resolve sozinho (2ª rodada, L6)
+
+-- O aviso "valor incompleto" sai sozinho da lista quando o custo fica completo (cada item que tinha linha sem custo recebeu a
+-- correção de custo: a hora é a da última delas) ou quando a conta é cancelada (o que vier primeiro). A mesma regra do valor da
+-- compra (a correção de custo de um item dá o valor certo daquele item). Nada se apaga: o aviso continua, só resolvido.
+CREATE FUNCTION fin_compra_incompleta_resolvida_em(aviso bigint) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT least(
+    (SELECT x.em FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = (a.dados->>'contaId')::int),
+    (SELECT CASE WHEN count(*) > 0 AND bool_and(cor.em IS NOT NULL) THEN max(cor.em) END
+     FROM estoque_entrada_item_informado ii
+     CROSS JOIN LATERAL (
+       SELECT min(cm.criado_em) AS em FROM estoque_movimento cm JOIN estoque_movimento_item ci ON ci.movimento_id = cm.id
+       WHERE cm.tipo = 'custo' AND cm.corrige_custo_de = ii.movimento_id AND ci.item_id = ii.item_id) cor
+     WHERE ii.movimento_id = (a.dados->>'entradaId')::bigint AND ii.linhas_sem_custo > 0))
+  FROM aviso a WHERE a.id = aviso AND a.tipo = 'fin.conta_pagar.compra_incompleta'
+$$;
 
 -- ---------------------------------------------------------------- o worker só mexe na conta da compra (revisão do PR 768, L2)
 

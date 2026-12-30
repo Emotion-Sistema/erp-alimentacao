@@ -16,6 +16,7 @@ import {
   listarContasAPagar,
   mudarContaAPagar,
   pagarContaAPagar,
+  registrarFalhaDaCompra,
   registrarEntrada,
   registrarSaldoInicial,
   salvarContaFinanceira,
@@ -28,6 +29,7 @@ import {
 import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, bancoDoPapel, prepararDados } from "./apoio";
 import { aparenciaDoAviso, destinoDoAviso } from "../src/central-de-alertas-comum";
+import { RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
 
 let db: Banco;
 /** A gestão (`erp_app`) dá a entrada; o worker (`erp_worker`) lança a conta: com as permissões da implantação. */
@@ -53,6 +55,23 @@ async function compra(valorCentavos: number | undefined, extra: Record<string, u
 }
 const contaDa = async (movimentoId: string) =>
   (await sql<{ conta_id: number }>`SELECT conta_id FROM fin_conta_pagar_compra WHERE movimento_id = ${movimentoId}::bigint`.execute(db)).rows.map((r) => r.conta_id);
+const tentativas = async (movimentoId: string) =>
+  (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_tentativa WHERE movimento_id = ${movimentoId}::bigint`.execute(db)).rows[0]!.n;
+const minutos = (m: number) => new Date(Date.now() + m * 60_000);
+/** Um erro simulado no banco (gatilho só de teste, só para um movimento), desfeito no fim. */
+async function comErroSimulado(tabela: string, movimentoId: string, codigo: string, fazer: () => Promise<void>) {
+  const f = `teste_erro_${sufixo}_${++n}`;
+  const coluna = tabela === "fin_conta_pagar_compra" ? "movimento_id" : "movimento_id";
+  await sql.raw(`CREATE FUNCTION ${f}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    IF NEW.${coluna} = ${Number(movimentoId)} THEN RAISE EXCEPTION 'erro simulado ${codigo}' USING ERRCODE = '${codigo}'; END IF; RETURN NEW; END $$`).execute(db);
+  await sql.raw(`CREATE TRIGGER ${f} BEFORE INSERT ON ${tabela} FOR EACH ROW EXECUTE FUNCTION ${f}()`).execute(db);
+  try {
+    await fazer();
+  } finally {
+    await sql.raw(`DROP TRIGGER ${f} ON ${tabela}`).execute(db);
+    await sql.raw(`DROP FUNCTION ${f}()`).execute(db);
+  }
+}
 const acertos = async (contaId: number) => (await sql<{ acao: string }>`SELECT acao FROM fin_conta_pagar_compra_acerto WHERE conta_id = ${contaId} ORDER BY id`.execute(db)).rows.map((r) => r.acao);
 
 beforeAll(async () => {
@@ -122,9 +141,45 @@ describe("a compra recebida vira conta a pagar (H11)", () => {
     const avisos = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'fin.conta_pagar.compra_incompleta' AND (dados->>'contaId')::int = ${conta!}`.execute(db)).rows;
     expect(avisos).toHaveLength(1);
     expect(avisos[0]!.texto).toContain("valor incompleto: 2 de 3 linhas sem custo");
+    // O aviso se resolve sozinho quando o custo fica completo (2ª rodada, L6): com só o feijão corrigido, ainda não.
+    const resolvido = async () =>
+      (await sql<{ r: Date | null }>`SELECT ${RESOLVIDO_PELO_SISTEMA_EM} AS r FROM aviso a WHERE a.tipo = 'fin.conta_pagar.compra_incompleta' AND (a.dados->>'contaId')::int = ${conta!}`.execute(db)).rows[0]!.r;
+    expect(await resolvido()).toBeNull();
+    await corrigirCustoDaEntrada(db, socio, { movimentoId: e.movimentoId, itens: [{ ingredienteId: feijao, valorCentavos: 900 }] });
+    expect(await resolvido()).toBeNull();
+    await corrigirCustoDaEntrada(db, socio, { movimentoId: e.movimentoId, itens: [{ ingredienteId: carne, valorCentavos: 4_500 }] });
+    expect(await resolvido()).toBeInstanceOf(Date);
   });
 
-  it("a compra que a conta recusa (B1): três tentativas, um aviso, e a fila continua com as outras", { timeout: 90_000 }, async () => {
+  it("a conta cancelada também resolve o aviso de valor incompleto (L6)", { timeout: 60_000 }, async () => {
+    const feijao = (await salvarIngrediente(db, socio, { nome: nome("Feijão"), unidadeBase: "g", area: "cozinha" })).id;
+    const e = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, itens: [
+      { ingredienteId: carne, quantidade: "1000", local: "guardado", valorCentavos: 2_000 }, { ingredienteId: feijao, quantidade: "1000", local: "guardado" }] });
+    await lancarComprasRecebidas(worker);
+    const [conta] = await contaDa(e.movimentoId);
+    await desfazerMovimento(db, socio, { movimentoId: e.movimentoId, observacao: "Nota errada" });
+    await lancarComprasRecebidas(worker);
+    const r = (await sql<{ r: Date | null }>`SELECT ${RESOLVIDO_PELO_SISTEMA_EM} AS r FROM aviso a WHERE a.tipo = 'fin.conta_pagar.compra_incompleta' AND (a.dados->>'contaId')::int = ${conta!}`.execute(db)).rows[0]!.r;
+    expect(r).toBeInstanceOf(Date);
+  });
+
+  it("a fila não entope com compras sem custo (2ª rodada, B1): 250 só com custo estimado e a com custo no fim vira conta na 1ª volta", { timeout: 240_000 }, async () => {
+    const semCusto: string[] = [];
+    for (let lote = 0; lote < 25; lote++)
+      semCusto.push(...(await Promise.all(Array.from({ length: 10 }, () => compra(undefined)))).map((x) => x.movimentoId));
+    const boa = await compra(2_222);
+    await lancarComprasRecebidas(worker);
+    expect(await contaDa(boa.movimentoId)).toHaveLength(1);
+    // A que recebe o custo depois (correção de custo) entra na fila e vira conta.
+    const depois = semCusto[7]!;
+    expect(await contaDa(depois)).toEqual([]);
+    await corrigirCustoDaEntrada(db, socio, { movimentoId: depois, itens: [{ ingredienteId: carne, valorCentavos: 3_333 }] });
+    await lancarComprasRecebidas(worker);
+    const [c] = await contaDa(depois);
+    expect((await verContaAPagar(db, financeiro, { id: c! })).atual.valorCentavos).toBe(3_333);
+  });
+
+  it("a compra que a conta recusa (B1): três tentativas espaçadas (30 min, 2 h), uma por volta, um aviso sem o erro técnico, e a fila continua", { timeout: 90_000 }, async () => {
     // R$ 110 milhões: o estoque aceita (cada linha até R$ 100 milhões), a conta recusa (até R$ 1 bilhão... por linha da conta, R$ 1 bi).
     const linhas = Array.from({ length: 11 }, () => ({ ingredienteId: carne, quantidade: "1", local: "guardado", valorCentavos: 10_000_000_000 }));
     const grande = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, itens: linhas });
@@ -132,15 +187,89 @@ describe("a compra recebida vira conta a pagar (H11)", () => {
     const r1 = await lancarComprasRecebidas(worker);
     expect(r1.falhas).toBeGreaterThanOrEqual(1);
     expect(await contaDa(boa.movimentoId)).toHaveLength(1);
-    await lancarComprasRecebidas(worker);
-    await lancarComprasRecebidas(worker);
-    await lancarComprasRecebidas(worker);
+    expect(await tentativas(grande.movimentoId)).toBe(1);
+    // Antes da espera (30 min depois da 1ª falha), nem tenta; duas voltas ao mesmo tempo depois dela contam uma falha só (L1).
+    expect((await lancarComprasRecebidas(worker)).falhas).toBe(0);
+    await lancarComprasRecebidas(worker, { agora: minutos(29) });
+    expect(await tentativas(grande.movimentoId)).toBe(1);
+    await Promise.all([1, 2, 3].map(() => lancarComprasRecebidas(worker, { agora: minutos(31) })));
+    expect(await tentativas(grande.movimentoId)).toBe(2);
+    // A 3ª, só 2 horas depois da 2ª.
+    await lancarComprasRecebidas(worker, { agora: minutos(100) });
+    expect(await tentativas(grande.movimentoId)).toBe(2);
+    await lancarComprasRecebidas(worker, { agora: minutos(125) });
+    await lancarComprasRecebidas(worker, { agora: minutos(600) });
     expect(await contaDa(grande.movimentoId)).toEqual([]);
-    const tentativas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_tentativa WHERE movimento_id = ${grande.movimentoId}::bigint`.execute(db)).rows[0]!.n;
-    expect(tentativas).toBe(3);
-    const aviso = (await sql<{ tipo: string; texto: string }>`SELECT a.tipo, a.texto FROM fin_compra_falha_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${grande.movimentoId}::bigint`.execute(db)).rows;
+    expect(await tentativas(grande.movimentoId)).toBe(3);
+    const aviso = (await sql<{ texto: string; dia: string; dados: Record<string, unknown> }>`
+      SELECT a.texto, a.dados, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia
+      FROM fin_compra_falha_aviso f JOIN aviso a ON a.id = f.aviso_id JOIN estoque_movimento m ON m.id = f.movimento_id CROSS JOIN LATERAL (SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1) u
+      WHERE f.movimento_id = ${grande.movimentoId}::bigint`.execute(db)).rows;
     expect(aviso).toHaveLength(1);
-    expect(aviso[0]!.texto).toContain("não virou conta a pagar");
+    // Só o que fazer (L3): o erro técnico fica na tentativa.
+    const nomeDoFornecedor = (await sql<{ nome: string }>`SELECT nome FROM fornecedor WHERE id = ${fornecedor}`.execute(db)).rows[0]!.nome;
+    expect(aviso[0]!.texto).toBe(`A compra de ${nomeDoFornecedor} em ${aviso[0]!.dia} não virou conta a pagar. Lance à mão em Contas a pagar.`);
+    expect(aviso[0]!.dados).toEqual({ entradaId: grande.movimentoId });
+    const erro = (await sql<{ erro: string }>`SELECT erro FROM fin_compra_tentativa WHERE movimento_id = ${grande.movimentoId}::bigint ORDER BY id LIMIT 1`.execute(db)).rows[0]!.erro;
+    expect(erro.length).toBeGreaterThan(5);
+  });
+
+  it("o erro passageiro (deadlock, serialização, trava, conexão) não gasta tentativa (L1)", { timeout: 60_000 }, async () => {
+    const e = await compra(1_500);
+    for (const codigo of ["40P01", "40001", "55P03", "08006"])
+      await comErroSimulado("fin_conta_pagar_compra", e.movimentoId, codigo, async () => {
+        const r = await lancarComprasRecebidas(worker);
+        expect(r.passageiras, codigo).toBeGreaterThanOrEqual(1);
+      });
+    expect(await tentativas(e.movimentoId)).toBe(0);
+    await lancarComprasRecebidas(worker);
+    expect(await contaDa(e.movimentoId)).toHaveLength(1);
+  });
+
+  it("antes de contar a falha, confere se a conta já existe, se a entrada foi desfeita ou se o acerto já entrou (L2)", { timeout: 60_000 }, async () => {
+    const comConta = await compra(1_100);
+    const desfeita = await compra(1_200);
+    await lancarComprasRecebidas(worker);
+    const [c] = await contaDa(comConta.movimentoId);
+    await registrarFalhaDaCompra(worker, { tipo: "conta", entrada: comConta.movimentoId }, new Error("falhou"));
+    expect(await tentativas(comConta.movimentoId)).toBe(0);
+    const [cd] = await contaDa(desfeita.movimentoId);
+    const desfez = await desfazerMovimento(db, socio, { movimentoId: desfeita.movimentoId, observacao: "Devolvida" });
+    await lancarComprasRecebidas(worker);
+    expect(await acertos(cd!)).toEqual(["cancelada"]);
+    await registrarFalhaDaCompra(worker, { tipo: "estorno", entrada: desfeita.movimentoId, movimento: desfez.movimentoId, contaId: cd! }, new Error("falhou"));
+    expect(await tentativas(desfez.movimentoId)).toBe(0);
+    // A entrada desfeita antes de virar conta: a falha não conta.
+    const semConta = await compra(1_300);
+    await desfazerMovimento(db, socio, { movimentoId: semConta.movimentoId, observacao: "Errada" });
+    await registrarFalhaDaCompra(worker, { tipo: "conta", entrada: semConta.movimentoId }, new Error("falhou"));
+    expect(await tentativas(semConta.movimentoId)).toBe(0);
+    expect(c).toBeGreaterThan(0);
+  });
+
+  it("o acerto que falha tem a mesma proteção (L4): tentativas espaçadas, aviso, e os outros acertos seguem", { timeout: 90_000 }, async () => {
+    const ruim = await compra(5_000);
+    const outra = await compra(5_100);
+    await lancarComprasRecebidas(worker);
+    const [cr] = await contaDa(ruim.movimentoId);
+    const [co] = await contaDa(outra.movimentoId);
+    const desfez = await desfazerMovimento(db, socio, { movimentoId: ruim.movimentoId, observacao: "Devolvida" });
+    await desfazerMovimento(db, socio, { movimentoId: outra.movimentoId, observacao: "Devolvida" });
+    await comErroSimulado("fin_conta_pagar_compra_acerto", desfez.movimentoId, "P0001", async () => {
+      await lancarComprasRecebidas(worker);
+      expect(await tentativas(desfez.movimentoId)).toBe(1);
+      expect(await acertos(co!)).toEqual(["cancelada"]);
+      expect((await lancarComprasRecebidas(worker)).falhas).toBe(0);
+      expect(await tentativas(desfez.movimentoId)).toBe(1);
+      await lancarComprasRecebidas(worker, { agora: minutos(31) });
+      await lancarComprasRecebidas(worker, { agora: minutos(125) });
+      await lancarComprasRecebidas(worker, { agora: minutos(600) });
+    });
+    expect(await tentativas(desfez.movimentoId)).toBe(3);
+    expect(await acertos(cr!)).toEqual([]);
+    const aviso = (await sql<{ texto: string }>`SELECT a.texto FROM fin_compra_falha_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${desfez.movimentoId}::bigint`.execute(db)).rows;
+    expect(aviso).toHaveLength(1);
+    expect(aviso[0]!.texto).toMatch(/^A compra de .+ em \d{2}\/\d{2}\/\d{4} foi desfeita, mas a conta a pagar dela não foi cancelada\. Acerte à mão em Contas a pagar\.$/);
   });
 
   it("sem fornecedor, ou só com custo estimado: não vira conta; o vencimento só na compra e dentro do permitido", { timeout: 60_000 }, async () => {
