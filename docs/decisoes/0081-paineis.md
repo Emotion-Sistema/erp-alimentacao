@@ -299,7 +299,8 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   painel; o período anterior, até a mesma hora (o corte: o fim do anterior mais o que falta do instante ao fim do atual;
   Hoje às 15h compara com o sábado passado às 15h). A mesa fechada ou cancelada depois do corte ainda estava aberta. A
   lista segue a mesma regra; o tempo médio abre só as fechadas (`fechadas`). A tela diz quantas ainda estão sem fechar,
-  "abertas neste período".
+  "abertas neste período". Sem nenhuma mesa fechada, o tempo médio (e o da comparação) diz "Ainda sem fechar", não "0 s"; na
+  lista da comparação, a mesa que fechou depois do corte aparece como "aberta até essa hora" (L1 e L2 da 2ª revisão do PR 767).
 - **Números:** ocupações e tempo médio da mesa (com o período anterior); o giro por hora de abertura (no fuso da loja):
   as ocupações daquela hora ÷ as mesas do mapa (11) ÷ os dias do período (H36). Em 7 dias e no Mês, divide por todos os
   dias, inclusive os de loja fechada, e a tela avisa (L3). **Mapa das mesas:** o número de mesas vem do mapa atual; se o

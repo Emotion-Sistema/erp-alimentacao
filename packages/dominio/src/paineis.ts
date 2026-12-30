@@ -1890,7 +1890,7 @@ export async function paineisDoSalao(db: Banco, ator: Ator | null, dados: unknow
       hoje,
       mesas: MESAS_DA_LOJA.length,
     };
-    if (!vista.pedidos) return { ...base, ocupacoes: null, mediaS: null, emAndamento: null, porHora: null, porMesa: null };
+    if (!vista.pedidos) return { ...base, ocupacoes: null, mediaS: null, fechadas: null, emAndamento: null, porHora: null, porMesa: null };
     const t = await sql<{ serie: SerieDaOrigem; n: number; fechadas: number; s: string }>`
       SELECT 'atual' AS serie, count(*)::int AS n, count(o.s)::int AS fechadas, coalesce(sum(o.s), 0)::text AS s
       FROM (${ocupacoesDoSalao(quem.unidadeId, de, ate, corteDoSalao("atual", i, instante))}) o
@@ -1919,6 +1919,7 @@ export async function paineisDoSalao(db: Banco, ator: Ator | null, dados: unknow
       ...base,
       ocupacoes: { atual: a.n, anterior: b.n },
       mediaS: { atual: media(Number(a.s), a.fechadas), anterior: media(Number(b.s), b.fechadas) },
+      fechadas: { atual: a.fechadas, anterior: b.fechadas },
       emAndamento: a.n - a.fechadas,
       porHora,
       porMesa,
