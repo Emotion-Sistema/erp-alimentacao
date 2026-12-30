@@ -19,7 +19,7 @@ import { Aviso, Botao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { ticketMedio } from "@erp/dominio/painel";
 import { diaLongo, textoDoIntervalo } from "@erp/dominio/relatorio-vendas";
-import { enderecoDaOrigem, textoDeSegundos, type AlvoDaOrigem, type FiltroDosPaineis, type ListaDeOrigem, type PaineisDeVendas, type SerieDaOrigem, type SituacaoDoPrazo } from "@erp/dominio/paineis";
+import { enderecoDaOrigem, textoDeDecimos, textoDeSegundos, type AlvoDaOrigem, type FiltroDosPaineis, type ListaDeOrigem, type PaineisDeVendas, type SerieDaOrigem, type SituacaoDoPrazo } from "@erp/dominio/paineis";
 import { chamar } from "../../chamar";
 import { JanelaModal } from "../../pecas/JanelaModal";
 import { LinhaDoDetalhe, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Painel";
@@ -27,7 +27,8 @@ import { LinhaDoDetalhe, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Pai
 /** O número do painel que a lista tem de somar, em cada período, e em que medida. Nulo: o painel não tem esse número. */
 /** `mediaS`: a média em segundos da lista (Tempos: a soma dos segundos ÷ quantos). */
 export type NumeroEsperado = {
-  medida: "centavos" | "pedidos" | "quantidade" | "ticket" | "eventos" | "mediaS";
+  /** `segundos` e `decimos`: a venda perdida (o tempo sem venda e a estimativa em décimos de unidade). */
+  medida: "centavos" | "pedidos" | "quantidade" | "ticket" | "eventos" | "mediaS" | "segundos" | "decimos";
   atual: number | null;
   anterior: number | null;
   /**
@@ -52,6 +53,8 @@ export type NumeroAberto<P = PaineisDeVendas> = {
   situacao?: SituacaoDoPrazo;
   estacaoId?: number;
   turnoId?: number;
+  /** Venda perdida: os períodos que começaram neste dia. */
+  dia?: string;
   filtroExtra?: Partial<FiltroDosPaineis>;
   /** O painel de onde o número veio (Vendas ou Tempos). */
   esperadoDe(p: P): NumeroEsperado;
@@ -85,6 +88,14 @@ function textoDaSoma(o: ListaDeOrigem): string {
       ? `${numero(ev)} ${nome}, atraso médio ${media}`
       : `${numero(ev)} ${nome}, atraso médio ${media} (só ${atrasadas === 1 ? "da 1 atrasada" : `das ${numero(atrasadas)} atrasadas`})`;
   }
+  if (o.forma === "semVenda") {
+    const ev = o.soma.eventos ?? 0;
+    const d = o.soma.decimos ?? 0;
+    const estimativa = [o.soma.decimos !== null && o.soma.decimos !== undefined ? `${textoDeDecimos(d)} ${d === 10 ? "unidade" : "unidades"}` : null, o.soma.centavos !== null ? reais(o.soma.centavos) : null]
+      .filter(Boolean)
+      .join(", ");
+    return `${numero(ev)} ${ev === 1 ? "vez" : "vezes"}, ${textoDeSegundos(o.soma.segundos ?? 0)} sem venda${estimativa ? `; estimativa ${estimativa}` : ""}`;
+  }
   if (o.forma === "preparos") {
     const ev = o.soma.eventos ?? 0;
     return `${numero(ev)} ${ev === 1 ? "medida" : "medidas"}, média ${textoDeSegundos(ev ? Math.round((o.soma.segundos ?? 0) / ev) : 0)}`;
@@ -105,6 +116,8 @@ export function somaNaMedida(o: ListaDeOrigem, medida: NumeroEsperado["medida"])
   if (medida === "pedidos") return o.soma.pedidos;
   if (medida === "quantidade") return o.soma.quantidade;
   if (medida === "eventos") return o.soma.eventos;
+  if (medida === "segundos") return o.soma.segundos ?? null;
+  if (medida === "decimos") return o.soma.decimos ?? null;
   if (medida === "mediaS") {
     if (o.forma === "rodadas" || o.forma === "entregas") return atrasoMedioDaLista(o);
     return o.soma.eventos === null ? null : o.soma.eventos > 0 ? Math.round((o.soma.segundos ?? 0) / o.soma.eventos) : 0;
@@ -154,6 +167,7 @@ export function GavetaDaOrigem({
       situacao: aberto.situacao,
       estacaoId: aberto.estacaoId,
       turnoId: aberto.turnoId,
+      dia: aberto.dia,
       pagina,
       instante,
     },
@@ -262,7 +276,13 @@ export function GavetaDaOrigem({
                 ? parado
                   ? "A soma desta lista é diferente do número do painel."
                   : "A soma desta lista é diferente do número do painel: o painel está sendo atualizado."
-                : `${o.forma === "dias" ? "A soma por dia (seu cargo vê o valor sem a lista dos pedidos)." : "Toque num pedido para ver a linha do tempo dele."}${
+                : `${
+                    o.forma === "dias"
+                      ? "A soma por dia (seu cargo vê o valor sem a lista dos pedidos)."
+                      : o.forma === "semVenda"
+                        ? "Cada linha é um período sem venda do produto, com os canais juntos (sem venda na loja e no delivery na mesma hora conta uma vez), cortado no período e na hora do painel."
+                        : "Toque num pedido para ver a linha do tempo dele."
+                  }${
                     conferido ? " A lista inteira soma o número do painel." : ""
                   }`}
             </p>
@@ -317,6 +337,16 @@ export function GavetaDaOrigem({
                         <th scope="col">Atraso</th>
                         <th scope="col">Na cozinha</th>
                         <th scope="col">Na rua</th>
+                      </tr>
+                    ) : o.forma === "semVenda" ? (
+                      <tr>
+                        <th scope="col">Produto</th>
+                        <th scope="col">Canal</th>
+                        <th scope="col">Motivo</th>
+                        <th scope="col">De</th>
+                        <th scope="col">Até</th>
+                        <th scope="col">Tempo</th>
+                        <th scope="col">Estimativa</th>
                       </tr>
                     ) : o.forma === "preparos" ? (
                       <tr>
@@ -401,6 +431,20 @@ export function GavetaDaOrigem({
                           <td data-rotulo="Atraso">{l.atrasoS > 0 ? textoDeSegundos(l.atrasoS) : "no prazo"}</td>
                           <td data-rotulo="Na cozinha">{l.cozinhaS > 0 ? textoDeSegundos(l.cozinhaS) : "no prazo"}</td>
                           <td data-rotulo="Na rua">{l.ruaS > 0 ? textoDeSegundos(l.ruaS) : "no tempo do bairro"}</td>
+                        </tr>
+                      ) : l.tipo === "sem_venda" ? (
+                        <tr key={`s${k}-${l.produtoId}`} data-produto={l.produtoId}>
+                          <th scope="row">{l.produto}</th>
+                          <td data-rotulo="Canal">{l.nomeDoCanal}</td>
+                          <td data-rotulo="Motivo">{l.motivo}</td>
+                          <td data-rotulo="De">{quando(l.inicio)}</td>
+                          <td data-rotulo="Até">{l.fim ? quando(l.fim) : "ainda sem venda"}</td>
+                          <td data-rotulo="Tempo">{textoDeSegundos(l.segundos)}</td>
+                          <td data-rotulo="Estimativa">
+                            {l.semBase
+                              ? "sem base"
+                              : [l.decimos !== null ? `${textoDeDecimos(l.decimos)} un.` : null, l.centavos !== null ? reais(l.centavos) : null].filter(Boolean).join(", ")}
+                          </td>
                         </tr>
                       ) : l.tipo === "preparo" ? (
                         <tr key={`p${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
