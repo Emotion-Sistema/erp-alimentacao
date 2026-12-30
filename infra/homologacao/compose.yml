@@ -143,6 +143,9 @@ services:
       # Código da entrega (E29 parte 2, decisão 0073): a chave própria das entregas (a mesma da gestão), para mostrar ao
       # cliente o código de 4 números com o pedido na rua. Não é a chave geral do cofre (a loja não a recebe).
       ERP_CHAVE_ENTREGA: ${ERP_CHAVE_ENTREGA:-}
+      # O resumo do IP do "Pagar" (decisão 0053, B4): a chave PRÓPRIA, só na loja, gerada pelo atualizar.sh em segredos/erp.env.
+      # Sem ela, o "Pagar" não grava o resumo e o teto de pedidos por IP fica desligado (o registro avisa); nunca o resumo sem sal.
+      ERP_CHAVE_IP_LOJA: ${ERP_CHAVE_IP_LOJA:-}
 
   site:
     <<: *app

@@ -39,6 +39,7 @@ $(chaves_web_push)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
 ERP_CHAVE_ACOMPANHE=$(openssl rand -base64 32)
+ERP_CHAVE_IP_LOJA=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
@@ -139,7 +140,7 @@ como_loja() { como_papel erp_loja ERP_SENHA_LOJA "$1"; }
 senha_do_papel_conferida erp_loja como_loja
 como_loja "SELECT count(*) FROM produto" >/dev/null || falha "a loja não lê o cardápio"
 como_loja "SELECT count(*) FROM loja_pedido" >/dev/null || falha "a loja não lê os pedidos online"
-for t in auditoria sessao caixa_sessao caixa_config fin_lancamento fin_conta fin_conta_saldo_inicial fin_categoria fin_conta_pagar fin_conta_pagar_versao fin_conta_pagar_parcela fin_conta_pagar_cancelamento fin_conta_pagar_anexo convenio_fatura_quitacao empresa_orcamento loja_estorno aparelho_conhecido aparelho_qr aparelho_portao; do
+for t in auditoria sessao caixa_sessao caixa_config fin_lancamento fin_conta fin_conta_saldo_inicial fin_categoria fin_conta_pagar fin_conta_pagar_versao fin_conta_pagar_parcela fin_conta_pagar_cancelamento fin_conta_pagar_anexo fin_conta_pagar_aprovacao convenio_fatura_quitacao empresa_orcamento loja_estorno aparelho_conhecido aparelho_qr aparelho_portao; do
   como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja conseguiu ler a tabela interna $t"
 done
 como_loja "SELECT totp_segredo FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o segundo fator"
@@ -167,6 +168,16 @@ grep -q "só grava o desconto do convênio" <<<"$saida_desconto" || falha "a loj
 como_loja "INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) SELECT 1, 'quitada', 0, 1 WHERE false" 2>/dev/null && falha "a loja conseguiu gravar a conta paga direto"
 saida_quitada="$(como_loja "SELECT loja_conta_quitada_na_fatura(2147483647)" 2>&1 || true)"
 grep -q "só marca a conta paga do pedido online pago inteiro" <<<"$saida_quitada" || falha "a função da conta paga da loja aceitou um pedido que não existe"
+
+# Sondagem do papel da loja, B1 a B6 (migração 0198): na outbox, só os 4 eventos do envio do próprio pedido online; nos avisos,
+# só os tipos da loja (o gatilho recusa antes de qualquer outra conferência).
+saida_outbox="$(como_loja "INSERT INTO outbox_evento (tipo, agregado, agregado_id) VALUES ('caixa.fechamento_conferido', 'caixa_sessao', '1')" 2>&1 || true)"
+grep -q "não grava este evento na fila interna" <<<"$saida_outbox" || falha "a loja gravou um evento do caixa na fila interna sem o gatilho da 0198"
+saida_aviso="$(como_loja "INSERT INTO aviso (unidade_id, para_cargos, tipo, texto) VALUES (1, '{motoboy}', 'entrega.saida_nova', 'Ensaio')" 2>&1 || true)"
+grep -q "não grava este aviso" <<<"$saida_aviso" || falha "a loja gravou um aviso da entrega sem o gatilho da 0198"
+# Revisão do PR 715 (B1): a loja não escolhe o número nem a hora na outbox e nos avisos (só as colunas do código).
+[ "$(sql "SELECT has_table_privilege('erp_loja', 'aviso', 'INSERT') OR has_table_privilege('erp_loja', 'outbox_evento', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'criado_em', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'criado_em', 'INSERT')")" = f ] || falha "a loja escolhe o id ou a hora da outbox ou dos avisos"
+[ "$(sql "SELECT has_column_privilege('erp_loja', 'aviso', 'tipo', 'INSERT') AND has_column_privilege('erp_loja', 'outbox_evento', 'tipo', 'INSERT')")" = t ] || falha "a loja não grava a outbox ou os avisos pelas colunas"
 # Revisão da 0061: os vínculos só se apagam pela função da exclusão a pedido (nem com o parâmetro da exclusão ligado).
 for t in cliente_funcionario cliente_funcionario_fim cliente_convenio_pedido cliente_convenio_decisao cliente_convenio_fim; do
   como_loja "SET erp.exclusao_lgpd = 'sim'; DELETE FROM $t WHERE false" 2>/dev/null && falha "a loja conseguiu apagar em $t"
@@ -205,7 +216,7 @@ for coluna in conteudo enviada_por sha256; do
   como_loja "SELECT $coluna FROM produto_foto LIMIT 1" 2>/dev/null && falha "a loja leu $coluna da foto do produto"
 done
 como_loja "SELECT * FROM vitrine_foto LIMIT 1" 2>/dev/null && falha "a loja leu a vitrine do site"
-ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
+ok "loja pública (erp_loja) lê o cardápio, não grava evento interno fora do envio do próprio pedido nem aviso fora dos dela, não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas, menos as do Clube
 # que são de um caminho só (migração 0097, H44 e H55 da 0072): entrar no Clube é da loja; liberar e recusar a entrada, da
@@ -309,6 +320,9 @@ done
 # texto do aviso), nunca o token; grava o fato e marca o aviso; a gestão só grava o fato; a loja e o totem não tocam na tabela.
 [ "$(sql "SELECT has_column_privilege('erp_worker', 'totem', 'token_resumo', 'SELECT') OR has_column_privilege('erp_worker', 'totem_pago_visto', 'visto_em', 'UPDATE') OR has_column_privilege('erp_app', 'totem_pago_visto', 'aviso_id', 'UPDATE') OR has_table_privilege('erp_app', 'totem_pago_visto', 'DELETE') OR has_table_privilege('erp_worker', 'totem_pago_visto', 'DELETE') OR has_table_privilege('erp_loja', 'totem_pago_visto', 'SELECT') OR has_table_privilege('erp_totem', 'totem_pago_visto', 'SELECT')")" = f ] || falha "o worker lê o token do totem, alguém muda a hora do Pix pago visto, a gestão marca o aviso, alguém apaga o fato, ou a loja ou o totem leem a tabela"
 [ "$(sql "SELECT has_column_privilege('erp_worker', 'totem', 'nome', 'SELECT') AND has_column_privilege('erp_worker', 'totem_pago_visto', 'aviso_id', 'UPDATE') AND has_column_privilege('erp_worker', 'totem_pago_visto', 'origem', 'INSERT') AND has_column_privilege('erp_worker', 'totem_pago_visto', 'pago_em', 'INSERT') AND has_column_privilege('erp_app', 'totem_pago_visto', 'origem', 'INSERT') AND has_column_privilege('erp_app', 'totem_pago_visto', 'pago_em', 'INSERT')")" = t ] || falha "o worker sem o nome do totem ou sem marcar o aviso do Pix pago visto, ou a gestão sem gravar o fato"
+# Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker, só nas colunas que usa.
+[ "$(sql "SELECT has_any_column_privilege('erp_app', 'loja_pagamento_erro', 'SELECT') OR has_any_column_privilege('erp_app', 'loja_pagamento_erro', 'INSERT') OR has_any_column_privilege('erp_app', 'loja_pagamento_erro', 'UPDATE') OR has_any_column_privilege('erp_loja', 'loja_pagamento_erro', 'SELECT') OR has_any_column_privilege('erp_totem', 'loja_pagamento_erro', 'SELECT') OR has_table_privilege('erp_worker', 'loja_pagamento_erro', 'DELETE') OR has_column_privilege('erp_worker', 'loja_pagamento_erro', 'primeira_em', 'UPDATE')")" = f ] || falha "a gestão, a loja ou o totem mexem nos erros da conferência online, ou o worker apaga ou muda a primeira hora"
+[ "$(sql "SELECT has_column_privilege('erp_worker', 'loja_pagamento_erro', 'loja_pagamento_id', 'INSERT') AND has_column_privilege('erp_worker', 'loja_pagamento_erro', 'seguidos', 'UPDATE') AND has_column_privilege('erp_worker', 'loja_pagamento_erro', 'desistiu_em', 'UPDATE') AND has_column_privilege('erp_worker', 'loja_pagamento_erro', 'seguidos', 'SELECT')")" = t ] || falha "o worker sem contar, zerar ou desistir nos erros da conferência online"
 # As colunas do totem que o worker lê são EXATAMENTE o número e o nome (nada do pareamento, do token ou dos códigos).
 [ "$(sql "SELECT coalesce(string_agg(column_name, ',' ORDER BY column_name), '') FROM information_schema.column_privileges WHERE grantee = 'erp_worker' AND table_schema = 'public' AND table_name = 'totem' AND privilege_type = 'SELECT'")" = "id,nome" ] || falha "o worker lê do totem outras colunas além do número e do nome"
 # A TV de retirada (migração 0157, decisão 0077): o mesmo molde do totem. A gestão não lê o resumo do token nem o do código,
@@ -784,6 +798,10 @@ compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && fa
 [ "$(compose exec -T gestao printenv ERP_CHAVE_ACOMPANHE 2>/dev/null)" = "$(grep '^ERP_CHAVE_ACOMPANHE=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "a gestão não recebeu a chave do Acompanhe"
 [ "$(compose exec -T totem printenv ERP_CHAVE_ACOMPANHE 2>/dev/null)" = "$(grep '^ERP_CHAVE_ACOMPANHE=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "o totem não recebeu a chave do Acompanhe (decisão 0076, adendo do totem)"
 compose exec -T loja printenv ERP_CHAVE_ACOMPANHE >/dev/null 2>&1 && falha "a chave do Acompanhe chegou à loja"
+[ "$(compose exec -T loja printenv ERP_CHAVE_IP_LOJA 2>/dev/null)" = "$(grep '^ERP_CHAVE_IP_LOJA=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "a loja não recebeu a chave do resumo do IP (decisão 0053, B4)"
+for servico in gestao worker totem; do
+  compose exec -T "$servico" printenv ERP_CHAVE_IP_LOJA >/dev/null 2>&1 && falha "a chave do resumo do IP chegou ao serviço $servico (só a loja a recebe)"
+done
 for _ in $(seq 1 30); do
   compose logs worker 2>/dev/null | grep -q "avisos no celular ligados" && break
   sleep 2

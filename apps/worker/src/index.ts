@@ -302,7 +302,7 @@ repetir({
   aoFalhar: "falha na conferência dos pagamentos online",
   fazer: async () => {
     const r = await conferirPagamentosOnline(db, pix.provedor, { cartao: cartao.provedor, parar });
-    if (r.pagos + r.expirados + r.falhas > 0) log("info", "conferência dos pagamentos online", r);
+    if (r.pagos + r.expirados + r.falhas + r.desistidos + r.deOutroProvedor > 0) log("info", "conferência dos pagamentos online", r);
   },
 });
 

@@ -86,6 +86,7 @@ ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
 ERP_CHAVE_ACOMPANHE=$(openssl rand -base64 32)
+ERP_CHAVE_IP_LOJA=$(openssl rand -base64 32)
 FIM
 # Avisos no celular da loja online (E28 parte 3, decisão 0071): o par de chaves do Web Push. Uma pública sozinha não serve.
 # shellcheck source=infra/homologacao/chaves-web-push.sh

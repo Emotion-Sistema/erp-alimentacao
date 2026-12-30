@@ -60,7 +60,7 @@ afterAll(async () => {
 describe("o papel da loja pública (erp_loja)", () => {
   it("as listas só têm tabelas e funções que existem (uma tabela renomeada não abre nem fecha nada em silêncio)", async () => {
     const t = TABELAS_DA_LOJA;
-    const nomes = [...new Set([...t.ler, ...t.inserir, ...t.mudar, ...t.soMudar, ...t.soInserir, ...t.apagar, ...Object.keys(t.colunas)])];
+    const nomes = [...new Set([...t.ler, ...t.inserir, ...t.mudar, ...t.soMudar, ...t.soInserir, ...t.apagar, ...Object.keys(t.colunas), ...Object.keys(t.inserirColunas)])];
     const existem = (await sql<{ nome: string }>`SELECT c.relname AS nome FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v') AND c.relname = ANY(${nomes}::text[])`.execute(db)).rows.map((x) => x.nome);
     expect(nomes.filter((x) => !existem.includes(x))).toEqual([]);

@@ -129,7 +129,7 @@ export function DevolucoesOnline({ usuarioId }: { usuarioId: number }) {
   }, [dias, carregar]);
 
   const todos = lista ?? [];
-  const filtrados = todos.filter((d) => (!forma || d.forma === forma) && achaNaBusca(busca, String(d.pedidoId), nomeDoMotivoDaDevolucao(d.motivo), NOME_DA_FORMA_ONLINE[d.forma]));
+  const filtrados = todos.filter((d) => (!forma || d.forma === forma) && achaNaBusca(busca, String(d.pedidoId), nomeDoMotivoDaDevolucao(d.motivo, d.forma), NOME_DA_FORMA_ONLINE[d.forma]));
   const visao = prefs.visao;
   const naAba = filtrados.filter((d) => naVisao(d, visao));
 
@@ -140,7 +140,7 @@ export function DevolucoesOnline({ usuarioId }: { usuarioId: number }) {
       id: "pedido",
       titulo: "Pedido",
       fixa: true,
-      celula: (d) => <NomeQueAbre nome={rotuloDoPedido(d)} rotulo={`Abrir a devolução do ${rotuloDoPedido(d).toLowerCase()}`} aoAbrir={() => setAberta(d.id)} detalhe={nomeDoMotivoDaDevolucao(d.motivo)} />,
+      celula: (d) => <NomeQueAbre nome={rotuloDoPedido(d)} rotulo={`Abrir a devolução do ${rotuloDoPedido(d).toLowerCase()}`} aoAbrir={() => setAberta(d.id)} detalhe={nomeDoMotivoDaDevolucao(d.motivo, d.forma)} />,
       ordenar: (d) => d.pedidoId,
     },
     { id: "forma", titulo: "Forma", celula: (d) => NOME_DA_FORMA_ONLINE[d.forma], ordenar: (d) => d.forma },
@@ -254,7 +254,7 @@ export function DevolucoesOnline({ usuarioId }: { usuarioId: number }) {
                   <span className="lp-suave">{NOME_DA_FORMA_ONLINE[d.forma]}</span>
                 </span>
                 <span className="lp-suave">
-                  {nomeDoMotivoDaDevolucao(d.motivo)}. {quando(d)}.
+                  {nomeDoMotivoDaDevolucao(d.motivo, d.forma)}. {quando(d)}.
                 </span>
               </CartaoQueAbre>
             )}
@@ -470,7 +470,7 @@ function GavetaDaDevolucao({ id, aoFechar, aoMudar }: { id: number; aoFechar: ()
             <h3 id={`${idTitulo}-dados`}>A devolução</h3>
             <dl className="cad-gaveta__dados">
               <dt>Por quê</dt>
-              <dd data-testid="motivo-da-devolucao">{nomeDoMotivoDaDevolucao(d.motivo)}</dd>
+              <dd data-testid="motivo-da-devolucao">{nomeDoMotivoDaDevolucao(d.motivo, d.forma)}</dd>
               <dt>Valor</dt>
               <dd>{textoDosCentavos(d.valorCentavos)} (o mesmo valor pago)</dd>
               <dt>Desde</dt>

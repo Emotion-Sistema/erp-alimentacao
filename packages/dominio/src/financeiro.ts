@@ -29,6 +29,9 @@ import { CARGOS_AVISADOS_DA_TOLERANCIA, reais, type ExtratoDoFuncionario, type F
 import { extratoDoFuncionario } from "./caixa-funcionario";
 import { ErroDeRegra } from "./erros";
 import { alertarRegistroInvalido } from "./operacao";
+import { CONSUMIDOR_DO_FINANCEIRO, DESDE_DA_VOLTA, FALHAS_DO_FINANCEIRO_NO_MAXIMO, FECHAMENTO_A_LANCAR } from "./financeiro-fila";
+/** Erros seguidos de um evento antes de desistir e alertar (contados desde a volta, se houve: financeiro-fila.ts). */
+export { FALHAS_DO_FINANCEIRO_NO_MAXIMO };
 import { anotarFalhaDoEvento, textoDoErro } from "./outbox-falha";
 import { ItensComErro } from "./itens-com-erro";
 import {
@@ -60,9 +63,7 @@ import { validar } from "./validar";
 export * from "./financeiro-comum";
 
 const MAIOR_ID = 2_147_483_647;
-const CONSUMIDOR = "financeiro";
-/** Erros seguidos de um evento antes de desistir e alertar. */
-export const FALHAS_DO_FINANCEIRO_NO_MAXIMO = 5;
+const CONSUMIDOR = CONSUMIDOR_DO_FINANCEIRO;
 const LOTE = 200;
 
 const chaveDaLinha = (l: Pick<LinhaDoLancamento, "competencia" | "tipo" | "forma" | "bandeira" | "canal">) => [l.competencia, l.tipo, l.forma, l.bandeira ?? "", l.canal ?? ""].join("|");
@@ -236,12 +237,13 @@ export async function lancarFechamentosConferidos(db: Banco, opcoes: { limite?: 
         const e = (
           await sql<{ id: string; agregado_id: string }>`
             SELECT e.id::text AS id, e.agregado_id FROM outbox_evento e
-            WHERE e.tipo = 'caixa.fechamento_conferido' AND e.agregado = 'caixa_sessao'
-              AND NOT EXISTS (SELECT 1 FROM fin_lancamento l WHERE l.origem_tipo = 'caixa_fechamento' AND l.origem_id = e.agregado_id)
-              AND NOT EXISTS (SELECT 1 FROM outbox_tratado t WHERE t.consumidor = ${CONSUMIDOR} AND t.evento_id = e.id AND t.resultado = 'falhou')
+            -- O caixa ainda não conferido espera a conferência; o desistido antes dela volta, com as tentativas contadas desde a
+            -- conferência (financeiro-fila.ts).
+            WHERE ${FECHAMENTO_A_LANCAR}
               AND NOT (e.id = ANY(${pular}::bigint[]))
               AND coalesce((SELECT max(f.em) + make_interval(secs => 2 ^ count(*)) FROM outbox_falha f
-                            WHERE f.consumidor = ${CONSUMIDOR} AND f.evento_id = e.id), '-infinity') <= clock_timestamp()
+                            WHERE f.consumidor = ${CONSUMIDOR} AND f.evento_id = e.id AND f.em > coalesce(${DESDE_DA_VOLTA}, '-infinity')), '-infinity')
+                  <= clock_timestamp()
             ORDER BY e.id LIMIT 1
             FOR UPDATE OF e SKIP LOCKED`.execute(trx)
         ).rows[0];
@@ -268,7 +270,9 @@ export async function lancarFechamentosConferidos(db: Banco, opcoes: { limite?: 
 }
 
 async function registrarFalha(db: Banco, evento: { id: string; sessaoId: number | null }, erro: unknown): Promise<boolean> {
-  return anotarFalhaDoEvento(db, { consumidor: CONSUMIDOR, eventoId: evento.id, erro: textoDoErro(erro), maximo: FALHAS_DO_FINANCEIRO_NO_MAXIMO }, async (trx) => {
+  // A volta do evento desistido antes da conferência (financeiro-fila.ts): as tentativas contam de novo desde a conferência.
+  const desde = (await sql<{ desde: string | null }>`SELECT ${DESDE_DA_VOLTA}::text AS desde FROM outbox_evento e WHERE e.id = ${evento.id}::bigint`.execute(db)).rows[0]?.desde ?? null;
+  return anotarFalhaDoEvento(db, { consumidor: CONSUMIDOR, eventoId: evento.id, erro: textoDoErro(erro), maximo: FALHAS_DO_FINANCEIRO_NO_MAXIMO, desde }, async (trx) => {
     const u = evento.sessaoId === null ? undefined : (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_sessao WHERE id = ${evento.sessaoId}`.execute(trx)).rows[0];
     // Número inválido ou de um caixa que não existe: sem loja para avisar, o alerta vai a quem cuida da operação.
     if (!u)
