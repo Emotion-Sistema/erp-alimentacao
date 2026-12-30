@@ -120,6 +120,7 @@ const esquemaDaOrigem = z
       situacao: z.enum(SITUACOES_DO_PRAZO, { error: "Situação inválida." }).optional(),
       estacaoId: z.int({ error: "Estação inválida." }).positive({ error: "Estação inválida." }).max(2_147_483_647, { error: "Estação inválida." }).optional(),
       turnoId: z.int({ error: "Turno inválido." }).positive({ error: "Turno inválido." }).max(2_147_483_647, { error: "Turno inválido." }).optional(),
+      dia: data.optional(),
       instante: z.iso.datetime({ error: "Instante inválido." }).optional(),
     },
     { error: "Pedido inválido." },
@@ -139,10 +140,13 @@ const esquemaDaOrigem = z
     // Tempos (PR 3): só período e canal; a situação nas rodadas e entregas; produto, estação e turno no preparo.
     const tempos = ehAlvoDosTempos(d.alvo);
     if (tempos && (d.atendenteId !== undefined || d.categoriaId !== undefined)) ctx.addIssue({ code: "custom", message: "Os tempos têm só o filtro de período e de canal." });
+    // Venda perdida (PR 4): só período e canal; o produto e o dia como recorte.
+    if (d.alvo === "semVenda" && (d.atendenteId !== undefined || d.categoriaId !== undefined)) ctx.addIssue({ code: "custom", message: "A venda perdida tem só o filtro de período e de canal." });
+    if (d.dia !== undefined && d.alvo !== "semVenda") ctx.addIssue({ code: "custom", message: "Dia só na venda perdida." });
     if (d.situacao !== undefined && d.alvo !== "rodadas" && d.alvo !== "entregas") ctx.addIssue({ code: "custom", message: "Situação só nas rodadas e entregas." });
     if (d.situacao === "pendentes" && d.alvo !== "rodadas") ctx.addIssue({ code: "custom", message: "Situação inválida." });
     if ((d.estacaoId !== undefined || d.turnoId !== undefined) && d.alvo !== "preparos") ctx.addIssue({ code: "custom", message: "Estação e turno só no preparo." });
-    if (d.alvo !== "produto" && d.alvo !== "preparos" && d.produtoId !== undefined) ctx.addIssue({ code: "custom", message: "Produto só no número do produto." });
+    if (d.alvo !== "produto" && d.alvo !== "preparos" && d.alvo !== "semVenda" && d.produtoId !== undefined) ctx.addIssue({ code: "custom", message: "Produto só no número do produto." });
   });
 
 const lerDados = <T>(esquema: z.ZodType<T>, dados: unknown): T => {
@@ -692,7 +696,11 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
   const pagina = d.pagina ?? 1;
   const eventos = d.alvo === "cancelamentos" || d.alvo === "descontos";
   const forma: ListaDeOrigem["forma"] =
-    d.alvo === "cancelamentos" || d.alvo === "descontos" || d.alvo === "rodadas" || d.alvo === "entregas" || d.alvo === "preparos" ? d.alvo : vista.pedidos ? "pedidos" : "dias";
+    d.alvo === "cancelamentos" || d.alvo === "descontos" || d.alvo === "rodadas" || d.alvo === "entregas" || d.alvo === "preparos" || d.alvo === "semVenda"
+      ? d.alvo
+      : vista.pedidos
+        ? "pedidos"
+        : "dias";
 
   return soLeitura(db, opcoes.tempoMaximoMs, async (trx) => {
     const agora = await relogio(trx, opcoes.agora);
@@ -714,6 +722,7 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
     const base = { alvo: d.alvo, serie, instante: instante.toISOString(), de: serie === "atual" ? i.diaDe : i.antDiaDe, ate: serie === "atual" ? i.diaAte : i.antDiaAte, forma, pagina };
     if (eventos) return listaDeEventos(trx, quem, vista, filtro, d, { de, ate, instante, fuso: i.fuso }, base);
     if (ehAlvoDosTempos(d.alvo)) return listaDosTempos(trx, quem, vista, filtro, d, { de, ate, instante, fuso: i.fuso }, base);
+    if (d.alvo === "semVenda") return listaDaVendaPerdida(trx, quem, vista, filtro, d, { de, ate, instante, fuso: i.fuso }, base);
     const doAlvo =
       d.alvo === "hora"
         ? sql`extract(hour FROM x.enviada_em AT TIME ZONE ${i.fuso})::int = ${d.hora!}`

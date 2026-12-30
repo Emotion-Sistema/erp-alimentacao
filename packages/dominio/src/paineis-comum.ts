@@ -97,7 +97,7 @@ export type FiltroDosPaineis = { periodo: PeriodoDoRelatorio; de?: string; ate?:
  * - `descontos`: os descontos lançados no período, com `motivo` (o tipo do desconto) e `pessoaId` (quem autorizou) opcionais.
  * O atendente e o canal de uma linha das tabelas vão como filtro (`atendenteId`, `canal`), com o mesmo alvo do número.
  */
-export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos", "rodadas", "entregas", "preparos"] as const;
+export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos", "rodadas", "entregas", "preparos", "semVenda"] as const;
 /** Os alvos do painel de Tempos (PR 3): só com o filtro de período e de canal. */
 export const ALVOS_DOS_TEMPOS = ["rodadas", "entregas", "preparos"] as const;
 export const ehAlvoDosTempos = (a: AlvoDaOrigem) => (ALVOS_DOS_TEMPOS as readonly string[]).includes(a);
@@ -120,6 +120,8 @@ export type PedidoDaOrigem = FiltroDosPaineis & {
   situacao?: SituacaoDoPrazo;
   estacaoId?: number;
   turnoId?: number;
+  /** Venda perdida: os períodos que começaram neste dia da loja (AAAA-MM-DD). */
+  dia?: string;
   pagina?: number;
   instante?: string;
 };
@@ -164,6 +166,9 @@ export function acoesDoAlvo(alvo: AlvoDaOrigem): { todas: readonly Acao[]; umaDe
       return { todas: [], umaDelas: [ACAO_DO_DINHEIRO_DOS_PAINEIS, ACAO_DOS_PEDIDOS_DOS_PAINEIS] };
     // Cancelamentos e descontos: listas de pedidos (o R$ só com o dinheiro; a pessoa só com a equipe, conferida à parte).
     // Tempos (H19): listas de rodadas, entregas e itens de pedidos, sem R$.
+    // Venda perdida (H24): períodos de produto sem venda, sem pedido nem pessoa; o R$ da estimativa só com o dinheiro.
+    case "semVenda":
+      return { todas: [] };
     case "cancelamentos":
     case "descontos":
     case "rodadas":
@@ -290,6 +295,22 @@ export type LinhaDaListaDeOrigem =
       ruaS: number;
     }
   | { tipo: "preparo"; pedidoId: number; produto: string; estacao: string; inicioEm: string; prontoEm: string; segundos: number }
+  | {
+      tipo: "sem_venda";
+      produtoId: number;
+      produto: string;
+      canal: CanalDoSemVenda;
+      nomeDoCanal: string;
+      motivo: string;
+      /** O começo e o fim dentro do período do painel (o período sem venda pode ter começado antes); fim nulo: ainda sem venda. */
+      inicio: string;
+      fim: string | null;
+      segundos: number;
+      /** A estimativa em décimos de unidade; nulo: sem base (produto com menos de 4 semanas de cadastro). */
+      decimos: number | null;
+      /** A estimativa em R$ (nulo sem o dinheiro ou sem base). */
+      centavos: number | null;
+    }
   | { tipo: "pedido"; pedidoId: number; quando: string; canal: CanalDoRelatorio; nomeDoCanal: string; quantidade: number; valorCentavos: number | null }
   | { tipo: "dia"; dia: string; valorCentavos: number }
   | {
@@ -329,12 +350,12 @@ export type ListaDeOrigem = {
   ateAs: string | null;
   de: string;
   ate: string;
-  forma: "pedidos" | "dias" | "cancelamentos" | "descontos" | "rodadas" | "entregas" | "preparos";
+  forma: "pedidos" | "dias" | "cancelamentos" | "descontos" | "rodadas" | "entregas" | "preparos" | "semVenda";
   /**
    * A soma da lista inteira (todas as páginas): é o número do painel. Nulos quando o cargo não vê. `eventos`: quantos
    * cancelamentos ou descontos (nulo nas vendas).
    */
-  soma: { centavos: number | null; pedidos: number | null; quantidade: number | null; eventos: number | null; segundos?: number | null };
+  soma: { centavos: number | null; pedidos: number | null; quantidade: number | null; eventos: number | null; segundos?: number | null; decimos?: number | null };
   pagina: number;
   paginas: number;
   linhas: LinhaDaListaDeOrigem[];
@@ -379,6 +400,7 @@ export function enderecoDaOrigem(f: FiltroDosPaineis, alvo: Omit<PedidoDaOrigem,
   if (alvo.situacao !== undefined) p.set("situacao", alvo.situacao);
   if (alvo.estacaoId !== undefined) p.set("estacao", String(alvo.estacaoId));
   if (alvo.turnoId !== undefined) p.set("turno", String(alvo.turnoId));
+  if (alvo.dia !== undefined) p.set("data", alvo.dia);
   if (alvo.pagina && alvo.pagina > 1) p.set("pagina", String(alvo.pagina));
   if (alvo.instante) p.set("instante", alvo.instante);
   return `/api/paineis/origem?${p.toString()}`;
@@ -391,6 +413,7 @@ export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
     const v = sp.get(k);
     if (v !== null) o[k] = v;
   }
+  if (sp.get("data") !== null) o.dia = sp.get("data");
   for (const [k, campo] of [
     ["hora", "hora"],
     ["produto", "produtoId"],
@@ -464,6 +487,68 @@ export function textoDeSegundos(s: number): string {
 export function enderecoDosTempos(f: FiltroDosPaineis): string {
   const p = new URLSearchParams();
   p.set("painel", "tempos");
+  if (f.periodo !== "hoje") p.set("periodo", f.periodo);
+  if (f.periodo === "personalizado" && f.de && f.ate) {
+    p.set("de", f.de);
+    p.set("ate", f.ate);
+  }
+  if (f.canal) p.set("canal", f.canal);
+  return `/relatorios/paineis?${p.toString()}`;
+}
+
+// ---------------------------------------------------------------- Venda perdida (PR 4 da E33)
+
+/** Os canais do "sem venda" (os da disponibilidade, RC-09): a loja (balcão, mesa, retirada, totem) e o delivery. */
+export type CanalDoSemVenda = "loja" | "delivery";
+export const NOME_DO_CANAL_DO_SEM_VENDA: Readonly<Record<CanalDoSemVenda, string>> = { loja: "Loja", delivery: "Delivery" };
+export const NOME_DO_MOTIVO_DO_SEM_VENDA: Readonly<Record<"esgotado" | "acabou", string>> = { esgotado: "Esgotado (estoque)", acabou: "Acabou (produção)" };
+/** Quantas semanas a estimativa olha para trás (H4: as 4 últimas, no mesmo dia da semana e na mesma hora). */
+export const SEMANAS_DA_ESTIMATIVA = 4;
+
+/** Um produto que ficou sem venda no período: quanto tempo, quantas vezes e a estimativa (com base). */
+export type ProdutoSemVenda = {
+  produtoId: number;
+  nome: string;
+  segundos: number;
+  vezes: number;
+  /** Quantas das vezes ficaram sem base (fora da estimativa). */
+  semBase: number;
+  decimos: number;
+  centavos: number | null;
+};
+export type DiaSemVenda = { dia: string; produtos: number; vezes: number; segundos: number };
+
+export type PaineisDeVendaPerdida = {
+  filtro: FiltroDosPaineis;
+  vista: VistaDosPaineis;
+  de: string;
+  ate: string;
+  anteriorDe: string;
+  anteriorAte: string;
+  comparacao: string;
+  agora: string;
+  fuso: string;
+  hoje: string;
+  /** O tempo sem venda (segundos), quantas vezes, quantos produtos, e a estimativa (décimos de unidade e R$; sem as vezes sem base). */
+  segundos: NumeroComparado;
+  vezes: NumeroComparado;
+  produtos: NumeroComparado;
+  decimos: NumeroComparado;
+  /** Nulo sem o dinheiro. */
+  centavos: NumeroComparado | null;
+  /** Quantas vezes do período atual ficaram sem base. */
+  semBase: number;
+  porProduto: ProdutoSemVenda[];
+  porDia: DiaSemVenda[];
+};
+
+/** "12,5" a partir de 125 décimos. */
+export const textoDeDecimos = (d: number) => (d / 10).toLocaleString("pt-BR", { minimumFractionDigits: d % 10 === 0 ? 0 : 1, maximumFractionDigits: 1 });
+
+/** O endereço do painel da venda perdida (só período e canal). */
+export function enderecoDaVendaPerdida(f: FiltroDosPaineis): string {
+  const p = new URLSearchParams();
+  p.set("painel", "venda-perdida");
   if (f.periodo !== "hoje") p.set("periodo", f.periodo);
   if (f.periodo === "personalizado" && f.de && f.ate) {
     p.set("de", f.de);

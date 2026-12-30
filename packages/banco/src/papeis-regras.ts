@@ -392,6 +392,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- pedido parado, a descrição do ticket sem a observação, "a mudança é só tirar a observação?") são só das funções do banco.
     REVOKE EXECUTE ON FUNCTION loja_pedido_parado_prazo(), producao_descricao_sem_observacao(text, text),
       pedido_item_tira_observacao(pedido_item, pedido_item) FROM erp_app, erp_worker;
+    -- Migração 0204 (venda perdida, E33 PR 4, decisão 0081): o "sem venda" só o worker grava (a ronda de 5 em 5 minutos); a
+    -- gestão (os Painéis) só lê.
+    REVOKE INSERT, UPDATE ON produto_sem_venda_ronda, produto_sem_venda, produto_sem_venda_fim FROM erp_app;
 `;
 
 /**
