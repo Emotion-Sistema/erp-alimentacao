@@ -247,7 +247,7 @@ export function ContasAPagar({ usuarioId }: { usuarioId: number }) {
         )}
       </EstadoDaLista>
       {celular && podeLancar && <BotaoFlutuante rotulo="Lançar conta" aoClicar={lancar} />}
-      {aberta !== null && <GavetaDaConta contaId={aberta} aoFechar={() => setAberta(null)} aoMudar={() => void carregar()} />}
+      {aberta !== null && <GavetaDaConta contaId={aberta} podeGerenciar={podeLancar} aoFechar={() => setAberta(null)} aoMudar={() => void carregar()} />}
       {lancando && (
         <FormularioDaConta
           aoFechar={() => setLancando(false)}

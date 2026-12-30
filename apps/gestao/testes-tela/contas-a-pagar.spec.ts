@@ -83,7 +83,8 @@ test("o sócio aprova, registra o pagamento e estorna; o reenvio do pagamento es
   });
   await gaveta.getByTestId("registrar-pagamento").click();
   const form = gaveta.getByTestId("form-pagar");
-  await form.getByTestId("campo-origem").selectOption({ label: `${d.banco} (Banco)` });
+  const origem = await form.getByTestId("campo-origem").locator("option", { hasText: d.banco }).getAttribute("value");
+  await form.getByTestId("campo-origem").selectOption(origem!);
   await form.getByTestId("confirmar-pagamento").click();
   await expect(gaveta).toContainText("Paga");
   await gaveta.getByRole("tab", { name: "Pagamentos" }).click();
@@ -97,7 +98,7 @@ test("o sócio aprova, registra o pagamento e estorna; o reenvio do pagamento es
   // O reenvio do pagamento já estornado (mesma chave): o servidor devolve a situação de agora e o aviso (revisão do PR 740, L5).
   expect(envio).not.toBeNull();
   const r = await page.request.post("/api/financeiro/contas-a-pagar/pagar", { data: envio });
-  expect(r.status()).toBe(200);
+  expect(r.status()).toBe(201);
   const corpo = (await r.json()) as { situacao: string; aviso?: string };
   expect(corpo.situacao).toBe("aprovada");
   expect(corpo.aviso).toContain("Este pagamento foi estornado");
@@ -160,4 +161,22 @@ test.describe("quem pode", () => {
     await expect(gaveta).toContainText("A aprovar");
     await expect(gaveta.getByTestId("aprovar-conta")).toHaveCount(0);
   });
+
+  // Estornar só para quem pode (D23): quem registrou o pagamento (o financeiro, nos dados), os sócios e o programador. O
+  // administrador tem financeiro.gerenciar, mas não registrou: não vê o botão (e a API o recusaria).
+  for (const [cargo, doisFatores, ve] of [
+    ["administrador", true, false],
+    ["financeiro", true, true],
+    ["dono", true, true],
+  ] as const)
+    test(`${cargo} ${ve ? "vê" : "não vê"} o Estornar do pagamento que o financeiro registrou`, async ({ page }) => {
+      await entrar(page, loginDoCargo(cargo), doisFatores);
+      await page.goto("/financeiro/contas-a-pagar");
+      await visao(page, "Pagas").click();
+      await linha(page, d.paga).getByRole("button", { name: `Abrir a conta ${d.paga.descricao}` }).click();
+      const gaveta = page.getByTestId("janela-conta-a-pagar");
+      await gaveta.getByRole("tab", { name: "Pagamentos" }).click();
+      await expect(gaveta.getByTestId("pagamentos")).toContainText("R$ 40,00");
+      await expect(gaveta.getByRole("button", { name: "Estornar" })).toHaveCount(ve ? 1 : 0);
+    });
 });

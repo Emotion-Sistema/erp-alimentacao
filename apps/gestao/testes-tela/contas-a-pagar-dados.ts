@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { criarBanco, sql } from "@erp/banco";
-import { aprovarContaAPagar, entrar, lancarContaAPagar, pagarContaAPagar, salvarContaFinanceira, SENHA_DE_TESTE, verPlanoDeContas } from "@erp/dominio";
+import { aprovarContaAPagar, entrar, lancarContaAPagar, pagarContaAPagar, salvarContaFinanceira, SENHA_DE_TESTE, verPlanoDeContas, type Ator } from "@erp/dominio";
 
 const url = process.env.DATABASE_URL ?? "";
 if (!/_teste$/.test(url)) throw new Error("Só num banco de teste (nome terminado em _teste).");
@@ -14,7 +14,8 @@ const db = criarBanco(url, 2);
 const s = randomUUID().slice(0, 5);
 let n = 0;
 const ch = () => `tela-cp-${s}-${++n}-${randomUUID().slice(0, 8)}`;
-const ator = async (login: string) => (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+// Só aqui (dados de teste) o segundo fator conta como confirmado: a tela o pede de verdade.
+const ator = async (login: string): Promise<Ator> => ({ ...(await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator, segundoFator: "ok" });
 const somar = (dia: string, dias: number) => new Date(Date.parse(`${dia}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10);
 
 try {

@@ -56,7 +56,7 @@ function Fechar() {
   );
 }
 
-export function GavetaDaConta({ contaId, aoFechar, aoMudar }: { contaId: number; aoFechar: () => void; aoMudar: () => void }) {
+export function GavetaDaConta({ contaId, podeGerenciar, aoFechar, aoMudar }: { contaId: number; podeGerenciar: boolean; aoFechar: () => void; aoMudar: () => void }) {
   const [conta, setConta] = useState<DetalheDaContaAPagar | null>(null);
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
@@ -146,7 +146,7 @@ export function GavetaDaConta({ contaId, aoFechar, aoMudar }: { contaId: number;
               <Pagamentos conta={conta} gravou={gravou} />
             </PainelDaAba>
             <PainelDaAba id="anexos" atual={aba} prefixo={prefixo}>
-              <Anexos conta={conta} aoAnexar={() => void ler().then(aoMudar)} />
+              <Anexos conta={conta} podeGerenciar={podeGerenciar} aoAnexar={() => void ler().then(aoMudar)} />
             </PainelDaAba>
             <PainelDaAba id="historico" atual={aba} prefixo={prefixo}>
               <Historico conta={conta} />
@@ -512,11 +512,11 @@ function Pagamentos({ conta, gravou }: { conta: DetalheDaContaAPagar; gravou: (d
 
 // ---------------------------------------------------------------- aba Anexos
 
-function Anexos({ conta, aoAnexar }: { conta: DetalheDaContaAPagar; aoAnexar: () => void }) {
+function Anexos({ conta, podeGerenciar, aoAnexar }: { conta: DetalheDaContaAPagar; podeGerenciar: boolean; aoAnexar: () => void }) {
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
-  // Anexa quem pode mudar a conta; a conta paga ainda recebe anexo (a nota que chegou depois), quem tem financeiro.gerenciar.
-  const podeAnexar = conta.situacao !== "cancelada" && (conta.podeMudar || conta.podePagar || conta.baixas.some((b) => b.podeEstornar));
+  // Anexa quem tem financeiro.gerenciar (o servidor confere); a conta paga ainda recebe anexo (a nota que chegou depois, D32).
+  const podeAnexar = podeGerenciar && conta.situacao !== "cancelada";
   async function escolhido(arquivo: File | undefined) {
     if (!arquivo) return;
     setErro("");
