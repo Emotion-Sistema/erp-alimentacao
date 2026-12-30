@@ -625,3 +625,117 @@ mesa B com a sessão da mesa A, do ticket com consumo sem enviar e da rodada vaz
 desfeita: as 11 do diário de 29/12/2026 (`seg-loja-envio-cozinha`), uma por regra do gatilho; o ramo "item do ticket de
 outra rodada" é defesa a mais, sem teste que o deixe vermelho sozinho.
 Permissões dos papéis: nenhuma muda (`papeis-regras.ts` e `ensaio-local.sh` iguais).
+
+## Sondagem do papel da loja, parte (b): a fila interna e os avisos (migração 0198, 29/12/2026)
+
+**O furo.** Condição: alguém executar SQL como `erp_loja` (o processo da loja invadido ou uma injeção). A loja tinha INSERT
+livre em `outbox_evento` e em `aviso`. Como a outbox tem um evento por fato (`outbox_evento_um_por_fato`), um evento plantado
+ANTES do fato verdadeiro derrubava a transação verdadeira (B1): a rodada não ia para a cozinha, o ticket seguinte falhava, o
+caixa não marcava Pago com a nota ligada (o gatilho da 0065 grava `fiscal.emissao_pedida` no "quitada") e o Pix pago ficava
+"aguardando". Além disso: `caixa.fechamento_conferido` plantado com o caixa aberto fazia o financeiro desistir e o fechamento
+verdadeiro nunca entrava (B2); `fiscal.emissao_pedida` forjado criava nota de pedido pago antes de ligar a emissão (B3); o
+mesmo ticket com outro agregado voltava às telas (B5); e qualquer aviso (por exemplo `entrega.saida_nova`) chegava ao
+celular do motoboy (B6). O B4 (a conta paga pela loja) é o PR 691.
+
+**A correção.**
+1. `fiscal_pedir_nota_no_pago` (0065) virou SECURITY DEFINER (o caminho de busca fixo já vinha da 0083): o pedido de nota do
+   Pago nasce como o dono, qualquer que seja o papel que grava o "quitada". Feito ANTES de proibir `fiscal.*` à loja, para a
+   nota da fatura inteira do convênio continuar nascendo.
+2. Gatilho `outbox_evento_a_loja_confere` (BEFORE INSERT, só quando o `current_user` é o `erp_loja`): lista fechada com os 4
+   eventos que a loja grava hoje (conferido no código, `pedidos.ts` e `loja-pagamento.ts`, e com um registro temporário nos 73
+   arquivos de teste que rodam no papel da loja): `producao.ticket_criado`, `pedido.rodada_enviada`, `loja_online.na_entrega`
+   e `loja_online.na_fatura`. Cada um com o agregado fixo, o número no formato, o fato já existente e os dados (as chaves e os
+   valores) iguais aos do fato, e só de um pedido ONLINE (`ponto_de_venda = 'online'`) que a PRÓPRIA LOJA manda à cozinha no
+   "Pagar": o pagar na entrega (o registro dele existe) ou a fatura do valor inteiro na fatura da empresa, sem cobrança
+   online. Nem totem, nem balcão, nem mesa, nem o pedido online que espera o Pix ou o cartão (esse vai pelo worker). O ticket e
+   a rodada ainda não podem estar enviados (o envio grava os eventos antes de a rodada virar enviada); o movimento do evento da
+   rodada, se houver, é do pedido; o pagar na entrega e a fatura pedem a rodada enviada.
+3. Por que não dá para plantar antes: esses pedidos só ficam visíveis depois que o "Pagar" foi gravado, e o "Pagar" grava os
+   eventos verdadeiros na mesma transação; o plantado bate na chave única e é recusado. Por isso não há gatilho adiado (a
+   primeira versão tinha um, que conferia "enviada" no COMMIT; saiu porque o teste da senha do dia, 0123, recusa gatilho adiado
+   novo na outbox, que vem depois da confirmação do pagamento, e a regra de cima já basta).
+4. Gatilho `aviso_a_loja_confere`: a loja só grava os avisos dela (a mesa pelo QR Code, o preço que o banco recusou no
+   "Pagar", o fusível do código de entrada e a reposição do estoque que a baixa do pedido online cruza, RC-09). Tipo novo que a
+   loja precise gravar entra numa migração nova.
+5. Os consumidores (defesa a mais, no código): o fiscal confere que o `agregado_id` é o "quitada" (ou o "reaberta") daquele
+   pedido, na loja dele (senão conta tentativa e, na 5ª, alerta quem cuida do fiscal); a produção só lê
+   `agregado = 'producao_ticket'` (e a saúde do banco também); o financeiro (`financeiro-fila.ts`, o mesmo filtro na fila e na
+   saúde do banco) deixa o evento de um caixa que existe e ainda não foi conferido ESPERANDO, sem contar tentativa, e lança
+   quando a conferência existir; o evento que o worker já tinha desistido antes da conferência (de antes desta regra, ou de um
+   caixa que ainda não existia) volta UMA vez quando a conferência chega depois da desistência.
+
+**Por que esperar a conferência (e não lançar pela conferência).** Lançar na transação da conferência poria o financeiro no
+caminho do caixa (um erro do lançamento derrubaria o fechamento) e mudaria quem grava `fin_lancamento`. Esperar é uma
+condição a mais na consulta do worker: nada muda para o evento verdadeiro (que só nasce na conferência), o evento plantado
+deixa de "queimar" as 5 tentativas, e o lançamento acontece com o evento que estiver lá (é um por caixa). O número inválido e
+o caixa que não existe continuam no caminho do erro, com o alerta de sempre. A volta única do desistido evita repetir para
+sempre um erro de verdade (o alerta já saiu na primeira desistência).
+
+**O que fica para depois.** A coluna `fiscal_documento.pedido_id` da loja (só o gatilho da nota lia) não é mais necessária:
+sai na limpeza das permissões da loja. O S1 (o envio à cozinha, a rodada, o ticket e o consumo) está em outro PR.
+
+**Testes.** `loja-outbox-aviso.teste.ts` (papéis reais `erp_loja` e `erp_worker`): B1 nos 4 casos (o evento da rodada do
+balcão, do pedido online esperando o Pix e do número que ainda não existe; o próximo ticket, o ticket do balcão; o pedido de
+nota dos próximos Pagos; o Pix recebido e o pago online), recusados, e o caminho verdadeiro igual (o envio do balcão, o Pix
+pago confirmado pelo worker com uma baixa, um ticket e um evento, o Pago do caixa com a nota ligada pedindo a nota); B2 (a
+loja não grava; o evento que já estava lá espera e é lançado; o desistido antes da conferência volta e é lançado); B3 (a loja
+não grava `fiscal.*`; o Pago de outro pedido e o "quitada" como "reaberta" não criam nota); B5 (a loja não grava; o evento de
+outro agregado não reoferece o ticket); B6 (o aviso da saída do motoboy e outros tipos recusados; os 10 da loja passam; o
+worker grava qualquer um). `loja-convenio.teste.ts`: a fatura inteira com a nota ligada pede a nota e a nota sai.
+`falha-da-fila.teste.ts` e `evento-invalido.teste.ts`: o evento fiscal com o Pago de verdade do pedido. `migracao-0198.teste.ts`:
+ida, volta exata e ida. `ensaio-local.sh`: a loja não grava o evento do caixa nem o aviso da saída. Sabotagens (sem a recusa dos
+outros tipos: 4 vermelhos; sem a regra do pedido que a loja manda à cozinha; o aviso da saída na lista; o gatilho da nota sem
+SECURITY DEFINER: a fatura inteira falha no "Pagar"; o financeiro sem a espera da conferência) deixaram os testes vermelhos;
+desfeitas.
+
+### Revisão do PR 715 (29/12/2026): o número, os dados dos avisos e a volta do financeiro
+
+- **B1 (o número escolhido).** Com o INSERT na tabela inteira, a loja escolhia o `id` (`OVERRIDING SYSTEM VALUE`) dos próximos
+  avisos e eventos sem a sequência andar: o envio verdadeiro caía na chave primária (`23505 aviso_pkey`). Agora a loja insere em
+  `outbox_evento` e `aviso` só pelas colunas do código, sem o `id` e sem a hora (`TABELAS_DA_LOJA.inserirColunas` em
+  `papeis-regras.ts`; a 0198 troca o GRANT quando o papel existe). O `RETURNING id` continua. Nenhum código da loja insere com o
+  número. Escolher o número nas outras tabelas em que a loja insere fica para a S3.
+- **B2 (dados ruins num tipo permitido).** O gatilho dos avisos confere, POR TIPO, o que o código grava: os cargos de destino, a
+  prioridade, a natureza, a validade (a do turno, `fim_do_aviso`, ou os 7 dias do alerta), a hora (a da transação), sem pessoa de
+  destino, as chaves e os tipos dos dados (com os números de fatos que existem) e o texto (o mesmo que o código monta; o nome da
+  mesa, pelo formato). Os da reposição pedem o movimento da baixa do PRÓPRIO pedido online, com o item do aviso; os da mesa, o
+  evento do celular na mesma transação; o do fusível, um a cada 10 minutos; o do Clube da mesa, um por dia. E a subida dos urgentes
+  (`estoque-avisos-subir.ts`) converte o número do item com proteção: um aviso antigo com o número ruim fica sem estado e não sobe,
+  sem derrubar a rotina.
+- **L1.** `mesa.chamado` só aos atendentes e supervisores, urgente, do turno, com o texto do código (o motivo e o cliente dos
+  dados; com o celular, a sessão daquele pedido e daquela mesa).
+- **L2.** O evento desistido antes da conferência volta com as tentativas normais (contadas desde a conferência, com a mesma
+  espera) e, na 5ª, alerta de novo (`anotarFalhaDoEvento` com `desde`). Um erro passageiro não perde o fechamento.
+- **L3.** Testes para cada condição do evento do envio (o movimento do pedido, as chaves e os valores do ticket, o ponto de venda).
+- **L4.** O pedido do evento tem de ser do canal delivery e aberto pelo autor técnico da loja (como a 0182): um `loja_pedido` colado
+  num pedido da equipe não conta.
+
+- **A ordem das chaves e dos cargos** é a dos bytes (`COLLATE "C"`): no banco em en_US (o do CI) "emergencia" vem antes de
+  "emUso" (em bytes, o contrário), e o aviso de emergência verdadeiro da loja era recusado. Conferido num banco ICU en-US: sem o
+  `COLLATE` fica vermelho; com ele, verde.
+**Testes.** `loja-outbox-aviso.teste.ts`: o número e a hora recusados pela permissão (e o `RETURNING id` sem eles); o fusível e o
+preço divergente certos passam e 8 variações de cada são recusadas; o chamado inventado da mesa (L1) e variações; o aviso do
+estoque com `{"itemId":"abc"}` e validade de 10 anos recusado, e o mesmo aviso gravado antes não derruba a subida; as listas do
+gatilho iguais às do código (cargos por área, PARA_A_GERENCIA, o Clube, os nomes das áreas e dos motivos); L3 e L4 com um pedido
+online montado direto; L2 num banco só do teste (um erro passageiro e depois o lançamento; 5 erros e o alerta de novo).
+`migracao-0198.teste.ts`: as permissões da loja nas duas tabelas, ida, volta exata e ida. `ensaio-local.sh`: a loja sem o id e
+sem a hora. Sabotagens, uma por regra, todas vermelhas e desfeitas: sem a conferência do movimento; sem as chaves do ticket; sem o
+ponto de venda; sem o canal e o autor; a outbox e os avisos de volta na inserção da tabela inteira; sem as regras do chamado da
+mesa; a conversão sem proteção na subida; a volta sem contar desde a conferência.
+
+### Revisão do PR 715, 2ª rodada (30/12/2026): os leves antes de juntar
+
+- **A migração** fica na 0198 (por um momento passou para a 0203 e voltou): o executor aplica as que faltam pelo conjunto, não
+  só as acima da última (a 0195 entrou depois da 0200); a 0198 não depende de nada acima dela; a 0203 é do S3; e a 0199 do PR 735
+  roda depois desta e recria `aviso_confere_loja` na ordem certa.
+- **L1.** O aviso da reposição pede a baixa DESTA transação (o `criado_em` do movimento entre o começo da transação e agora): o
+  `estoque.emergencia` repetido de uma baixa antiga, com a quantidade inventada ou igual, é recusado.
+- **L2.** O teste do chamado da mesa cria o QR e tem o caso certo que passa (o texto do código); mudar só a prioridade, só os
+  cargos, só o texto, a natureza, os motivos ou a mesa é recusado.
+- **L3.** Os 5 avisos da reposição nascem num pagar na entrega de verdade, gravados pelo `erp_loja` (repor, emergência,
+  esgotado, usando o guardado e abastecer), com a baixa do pedido.
+- **L4.** Os textos saem do código: a mesa e a reposição pelos caminhos de verdade (`chamarPelaMesa`, `encerrarPelaMesa`, o
+  "Pagar"); o Clube da mesa, o preço divergente e o fusível por funções exportadas (`textoDoClubeDaMesaFuncionario`,
+  `textoDoPrecoDivergente`, `TEXTO_DO_FUSIVEL_DO_CODIGO`). Mudar uma frase no código sem migração nova deixa um teste
+  vermelho (e, no ar, o gatilho recusaria o aviso: o "Pagar" da loja falharia inteiro). Sabotagens: as 7 frases trocadas, uma
+  por vez, e as 3 regras (a baixa desta transação, a prioridade e os cargos do chamado) tiradas: todas vermelhas; desfeitas.

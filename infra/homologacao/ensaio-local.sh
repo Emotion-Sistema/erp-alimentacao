@@ -168,6 +168,16 @@ grep -q "só grava o desconto do convênio" <<<"$saida_desconto" || falha "a loj
 como_loja "INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) SELECT 1, 'quitada', 0, 1 WHERE false" 2>/dev/null && falha "a loja conseguiu gravar a conta paga direto"
 saida_quitada="$(como_loja "SELECT loja_conta_quitada_na_fatura(2147483647)" 2>&1 || true)"
 grep -q "só marca a conta paga do pedido online pago inteiro" <<<"$saida_quitada" || falha "a função da conta paga da loja aceitou um pedido que não existe"
+
+# Sondagem do papel da loja, B1 a B6 (migração 0198): na outbox, só os 4 eventos do envio do próprio pedido online; nos avisos,
+# só os tipos da loja (o gatilho recusa antes de qualquer outra conferência).
+saida_outbox="$(como_loja "INSERT INTO outbox_evento (tipo, agregado, agregado_id) VALUES ('caixa.fechamento_conferido', 'caixa_sessao', '1')" 2>&1 || true)"
+grep -q "não grava este evento na fila interna" <<<"$saida_outbox" || falha "a loja gravou um evento do caixa na fila interna sem o gatilho da 0198"
+saida_aviso="$(como_loja "INSERT INTO aviso (unidade_id, para_cargos, tipo, texto) VALUES (1, '{motoboy}', 'entrega.saida_nova', 'Ensaio')" 2>&1 || true)"
+grep -q "não grava este aviso" <<<"$saida_aviso" || falha "a loja gravou um aviso da entrega sem o gatilho da 0198"
+# Revisão do PR 715 (B1): a loja não escolhe o número nem a hora na outbox e nos avisos (só as colunas do código).
+[ "$(sql "SELECT has_table_privilege('erp_loja', 'aviso', 'INSERT') OR has_table_privilege('erp_loja', 'outbox_evento', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'criado_em', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'criado_em', 'INSERT')")" = f ] || falha "a loja escolhe o id ou a hora da outbox ou dos avisos"
+[ "$(sql "SELECT has_column_privilege('erp_loja', 'aviso', 'tipo', 'INSERT') AND has_column_privilege('erp_loja', 'outbox_evento', 'tipo', 'INSERT')")" = t ] || falha "a loja não grava a outbox ou os avisos pelas colunas"
 # Revisão da 0061: os vínculos só se apagam pela função da exclusão a pedido (nem com o parâmetro da exclusão ligado).
 for t in cliente_funcionario cliente_funcionario_fim cliente_convenio_pedido cliente_convenio_decisao cliente_convenio_fim; do
   como_loja "SET erp.exclusao_lgpd = 'sim'; DELETE FROM $t WHERE false" 2>/dev/null && falha "a loja conseguiu apagar em $t"
@@ -206,7 +216,7 @@ for coluna in conteudo enviada_por sha256; do
   como_loja "SELECT $coluna FROM produto_foto LIMIT 1" 2>/dev/null && falha "a loja leu $coluna da foto do produto"
 done
 como_loja "SELECT * FROM vitrine_foto LIMIT 1" 2>/dev/null && falha "a loja leu a vitrine do site"
-ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
+ok "loja pública (erp_loja) lê o cardápio, não grava evento interno fora do envio do próprio pedido nem aviso fora dos dela, não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio, nem o arquivo ou o autor da foto fora da visão das fotos; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas, menos as do Clube
 # que são de um caminho só (migração 0097, H44 e H55 da 0072): entrar no Clube é da loja; liberar e recusar a entrada, da

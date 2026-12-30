@@ -14,6 +14,7 @@
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { criarAlerta, type Prioridade } from "./avisos";
+import { FECHAMENTO_A_LANCAR } from "./financeiro-fila";
 import { CONSUMIDOR_DA_PRODUCAO, JANELA_HORAS } from "./producao-entrega";
 import type { Cargo } from "./permissoes";
 
@@ -73,13 +74,10 @@ export async function saudeDoBanco(db: Banco): Promise<SaudeDoBanco> {
         extract(epoch FROM clock_timestamp() - least(
           -- O mesmo que a entrega à produção procura (producao-entrega.ts): ticket criado na janela e não tratado.
           (SELECT min(e.criado_em) FROM outbox_evento e
-            WHERE e.tipo = 'producao.ticket_criado' AND e.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
+            WHERE e.tipo = 'producao.ticket_criado' AND e.agregado = 'producao_ticket' AND e.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
               AND (SELECT 1 FROM outbox_tratado t WHERE t.consumidor = ${CONSUMIDOR_DA_PRODUCAO} AND t.evento_id = e.id LIMIT 1) IS NULL),
-          -- O mesmo que o financeiro procura (financeiro.ts): fechamento conferido sem lançamento e sem desistência.
-          (SELECT min(e.criado_em) FROM outbox_evento e
-            WHERE e.tipo = 'caixa.fechamento_conferido' AND e.agregado = 'caixa_sessao'
-              AND NOT EXISTS (SELECT 1 FROM fin_lancamento l WHERE l.origem_tipo = 'caixa_fechamento' AND l.origem_id = e.agregado_id)
-              AND NOT EXISTS (SELECT 1 FROM outbox_tratado t WHERE t.consumidor = 'financeiro' AND t.evento_id = e.id))
+          -- O mesmo que o financeiro procura (financeiro-fila.ts): fechamento conferido sem lançamento e sem desistência.
+          (SELECT min(e.criado_em) FROM outbox_evento e WHERE ${FECHAMENTO_A_LANCAR})
         )) AS outbox,
         current_setting('archive_mode') <> 'off' AS arquivo_ligado,
         a.failed_count::text AS falhas,
