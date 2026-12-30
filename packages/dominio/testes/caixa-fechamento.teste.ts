@@ -429,10 +429,13 @@ describe("cofre: achados da revisão da parte 2", () => {
     const n = (await sql<{ n: string }>`SELECT count(*)::text AS n FROM caixa_movimento WHERE sessao_id = ${sessaoId}`.execute(db)).rows[0]!.n;
     expect(n).toBe("1");
     expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { ...d, valorCentavos: 2001, chave: ch() }))).message).toMatch(/Confira a lista de sangrias/);
-    // A mesma chave com outro envelope não é repetição.
+    // A mesma chave com outro envelope (a resposta se perdeu e a pessoa trocou o envelope): o anterior já entrou, nada entra de
+    // novo (revisão do PR 732; antes só dizia "Chave já usada.").
     const k = ch();
     await lancarMovimentoDoCaixa(db, ator, { ...d, envelope: env(), chave: k });
-    expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { ...d, envelope: env(), chave: k }))).message).toMatch(/Chave já usada/);
+    const antes = (await sql<{ n: string }>`SELECT count(*)::text AS n FROM caixa_movimento WHERE sessao_id = ${sessaoId}`.execute(db)).rows[0]!.n;
+    expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { ...d, envelope: env(), chave: k }))).message).toMatch(/já tinha entrado, com outro valor, motivo ou envelope/);
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM caixa_movimento WHERE sessao_id = ${sessaoId}`.execute(db)).rows[0]!.n).toBe(antes);
   });
 
   it("dois caixas com o mesmo número ao mesmo tempo: um só entra", async () => {
