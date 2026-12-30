@@ -18,18 +18,24 @@ const objetos = async () => ({
   funcoes: (await q<{ f: string }>("SELECT proname AS f FROM pg_proc WHERE proname = ANY($1) ORDER BY 1", [FUNCOES])).map((x) => x.f),
 });
 const emAberto = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('mesa_chamados_em_aberto(integer)'::regprocedure) AS d"))[0]!.d;
+const confereLoja = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('aviso_confere_loja()'::regprocedure) AS d"))[0]!.d;
 
 describe("migração 0199: o escalonamento do chamado", () => {
   it("ida e volta sem dados: tudo some e a mesa_chamados_em_aberto volta a ser a da 0196; ida de novo", { timeout: 120_000 }, async () => {
     expect(await objetos()).toEqual({ tabela: 0, indice: 0, funcoes: [] });
     const da0196 = await emAberto();
+    const da0198 = await confereLoja();
     await ida();
+    // A conferência dos avisos da loja (0198) com as regras do chamado: "normal" e a conta sem entrar.
+    expect(await confereLoja()).toMatch(/NEW\.prioridade = 'normal' AND EXISTS \(SELECT 1 FROM mesa_qr/);
+    expect(await confereLoja()).toMatch(/mesa_conta_sem_entrar_em_aberto/);
     expect(await objetos()).toEqual({ tabela: 1, indice: 1, funcoes: FUNCOES });
     expect(await emAberto()).not.toBe(da0196);
     expect(await emAberto()).toMatch(/mesa_chamado_respondido_em/);
     expect(await reverterUltima(URL, calado)).toBe("0199");
     expect(await objetos()).toEqual({ tabela: 0, indice: 0, funcoes: [] });
     expect(await emAberto()).toBe(da0196);
+    expect(await confereLoja()).toBe(da0198);
     await ida();
   });
 

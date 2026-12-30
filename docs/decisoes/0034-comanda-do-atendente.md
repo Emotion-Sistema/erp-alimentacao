@@ -350,8 +350,8 @@ As regras 4, 5 e 7 do responsável (29/12/2026; a regra inteira no item 2 da atu
    gerente** da loja (o cargo `gerente`; o sócio gerente geral não). Só recebe quem está no turno: os avisos operacionais já
    são entregues assim. Com celular, o tempo conta do aviso **mais antigo em aberto** dele (a âncora): quem troca o motivo de
    2 em 2 minutos não adia o reforço, e o reforço leva os motivos pendentes juntos. Celular que saiu da mesa não é reforçado.
-3. **Regra 5 (6 minutos sem resposta):** o mesmo reforço, **urgente** (dois bipes). **H-G4-3 (ok do coordenador; aguarda o
-   do responsável):** para a regra 5 ter efeito, o primeiro aviso do chamado e o reforço dos 3 minutos saem "normal" (Atenção:
+3. **Regra 5 (6 minutos sem resposta):** o mesmo reforço, **urgente** (dois bipes). **H-G4-3 (DECIDIDA PELO RESPONSÁVEL em
+   30/12/2026: "Normal no começo"):** para a regra 5 ter efeito, o primeiro aviso do chamado e o reforço dos 3 minutos saem "normal" (Atenção:
    um bipe, vibração e notificação), e não mais urgentes como antes. Os tempos ficam em `CHAMADO_REFORCO_MINUTOS` (3) e
    `CHAMADO_URGENTE_MINUTOS` (6), em `mesa-qr.ts`.
 4. **Uma vez só por degrau:** a tabela `mesa_chamado_degrau` (chave: o chamado e o degrau; só inserção, RC-17; só o worker
@@ -387,6 +387,10 @@ As regras 4, 5 e 7 do responsável (29/12/2026; a regra inteira no item 2 da atu
      vez, e não o "há 3 min" seguido do "há 6 min".
    - **L6:** a volta trava as linhas de quem recebeu os avisos na ordem (aviso, pessoa), e o "marcar vistos" passou a travar
      na mesma ordem: nunca se esperam em ordens trocadas.
+8. **Com a conferência dos avisos da loja (migração 0198, PR 715):** o gatilho `aviso_confere_loja` exigia o chamado
+   "urgente" e, sem ter entrado, um por mesa e motivo a cada 5 minutos. A 0199 o recria com as regras daqui: o chamado sai
+   "normal" (H-G4-3) e, sem ter entrado, "Pedir a conta" junta só os toques de 30 s e não repete com a conta da mesa ainda em
+   aberto (B2). O resto é o da 0198 letra por letra, e a volta devolve o dela inteiro.
 A migração 0199 também cria o índice `aviso_mesa_chamado_em` (a volta de 30 s não varre todos os avisos), com `lock_timeout`
 de 5 s, e troca a `mesa_chamados_em_aberto` da 0196 (a volta a devolve letra por letra; com degraus gravados, a volta é
 recusada). Testes (PostgreSQL real, com sabotagens): `packages/dominio/testes/mesa-qr.teste.ts`,

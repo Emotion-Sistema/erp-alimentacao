@@ -12,7 +12,7 @@
  * O envio da rodada pela loja (pagar na entrega e fatura inteira) está nos testes da loja que rodam neste papel
  * (entregas-na-entrega, loja-convenio, com a nota da fatura inteira).
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
@@ -407,7 +407,8 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
     };
     await expect(gravar(loja, certo)).rejects.toThrow(ACEITO);
     for (const errado of [
-      { ...certo, prioridade: "normal" },
+      // Com a 0199 (H-G4-3, decidida pelo responsável), o certo é "normal" (o do código): "urgente" e "informativo" não.
+      { ...certo, prioridade: "urgente" },
       { ...certo, prioridade: "informativo" },
       { ...certo, cargos: ["motoboy", "gerente"] },
       { ...certo, cargos: [...certo.cargos, "gerente"] },
@@ -451,6 +452,34 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
       { ...certo, prioridade: "urgente" },
     ])
       await expect(gravar(loja, errado)).rejects.toThrow(NAO);
+  });
+
+  it("0199 (escalonamento do chamado): sem ter entrado, a conta sai \"normal\"; com a conta da mesa ainda em aberto, a loja não grava outra", async () => {
+    // Uma mesa com QR só deste teste (o gatilho confere que a mesa tem QR na loja).
+    const mesa = { mesa: `t${randomBytes(3).toString("hex")}`, unidade: 1 };
+    await sql`INSERT INTO mesa_qr (unidade_id, mesa, resumo, criado_por) VALUES (1, ${mesa.mesa}, ${randomBytes(32)}, (SELECT min(id) FROM usuario))`.execute(db);
+    const conta: Aviso = {
+      unidade: mesa.unidade,
+      cargos: ["atendente", "supervisor"],
+      tipo: "mesa.chamado",
+      texto: "Mesa: um cliente chamou o atendente (pedir a conta).",
+      prioridade: "normal",
+      natureza: "operacional",
+      dados: { mesa: mesa.mesa, motivo: "conta" },
+    };
+    // Sem nenhuma conta desta mesa em aberto (as de antes, se houver, respondidas por este teste), a loja grava (e desfaz).
+    await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, visto_em, resolvido_em)
+      SELECT a.id, (SELECT min(id) FROM usuario), 'atendente', now(), now() FROM aviso a
+      WHERE a.tipo = 'mesa.chamado' AND a.unidade_id = ${mesa.unidade} AND a.dados ->> 'mesa' = ${mesa.mesa} AND a.dados ->> 'motivo' = 'conta'
+        AND NOT (a.dados ? 'sessaoId') ON CONFLICT DO NOTHING`.execute(db);
+    const janelaLivre = (await sql`SELECT 1 FROM aviso WHERE tipo = 'mesa.chamado' AND unidade_id = ${mesa.unidade} AND dados ->> 'mesa' = ${mesa.mesa}
+      AND dados ->> 'motivo' = 'conta' AND NOT (dados ? 'sessaoId') AND criado_em > now() - interval '30 seconds'`.execute(db)).rows.length === 0;
+    if (janelaLivre) await expect(gravar(loja, conta)).rejects.toThrow(ACEITO);
+    // Uma conta desta mesa há 1 min, sem resposta: a loja não grava outra (é o mesmo chamado; o escalonamento cuida dele).
+    await sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em, criado_em)
+      VALUES (${mesa.unidade}, '{atendente,supervisor}', 'mesa.chamado', ${conta.texto}, 'normal', 'operacional', ${JSON.stringify(conta.dados)}::jsonb,
+        now() + interval '1 hour', now() - interval '1 minute')`.execute(db);
+    await expect(gravar(loja, conta)).rejects.toThrow(NAO);
   });
 
   it("B2: o aviso do estoque com os dados ruins é recusado", async () => {

@@ -11,7 +11,7 @@ Branch `feat/mesa-chamado-escalonar` (da main com o PR 710). Detalhes na decisã
 - **Regra 7:** a página mostra "Chamado enviado às HH:MM", "A equipe viu", "A casa está cheia, reforçamos" (`mesa_chamado_situacao`,
   só a situação e a hora). Saiu o "Ele já vem".
 - **L4:** a conta sem ter entrado sai na hora (junta 30 s por mesa).
-- **H-G4-3 (aguarda o "ok"):** o primeiro aviso e o reforço dos 3 min saem "normal"; urgente só aos 6 min.
+- **H-G4-3 (decidida pelo responsável em 30/12: "Normal no começo"):** o primeiro aviso e o reforço dos 3 min saem "normal"; urgente só aos 6 min.
 
 ## O que surpreendeu
 - O aviso do chamado já era urgente: a regra 5 ("vira urgente") só tem efeito baixando o primeiro para normal (H-G4-3).
@@ -19,7 +19,7 @@ Branch `feat/mesa-chamado-escalonar` (da main com o PR 710). Detalhes na decisã
   de `aviso_destino`); o teste segura a linha numa transação e confere que a volta espera e não manda.
 
 ## Pendente
-- O "ok" do responsável para a H-G4-3.
+- ~~O "ok" do responsável para a H-G4-3.~~ Decidida em 30/12 ("Normal no começo").
 - **CI do PR 735 (não era da mesa):** o teste de tela `espaco-das-telas.spec.ts` (computador) abriu `/site/inicio` com "Muitos
   pedidos seguidos": as três voltas pelas ~100 telas, na mesma sessão e no mesmo minuto, passavam do fusível da gestão (1.200
   por minuto por sessão). Corrigi aqui, mas a correção saiu deste PR: quem corrige esse teste é o PR 734 (conta os pedidos e
@@ -36,3 +36,9 @@ Branch `feat/mesa-chamado-escalonar` (da main com o PR 710). Detalhes na decisã
 - **Lição:** um CTE com o nome de uma tabela (`aviso`) esconde a tabela nas subconsultas seguintes; dei outro nome.
 - **CI:** os testes das migrações de antes (0181, 0197) aplicam o `papeis-regras.ts` sem a 0199: o REVOKE da tabela nova falhava
   ("relation does not exist"). Ficou com a condição `to_regclass`, como o das tabelas do financeiro.
+
+## Depois do PR 715 (a conferência dos avisos da loja, migração 0198)
+- O gatilho `aviso_confere_loja` da 0198 recusava todos os chamados da loja (exigia "urgente") e a conta sem entrar (5 min). A
+  0199 o recria com as regras do chamado (normal; conta: 30 s e não repete em aberto); a volta devolve o da 0198. O teste do
+  715 que esperava a recusa do "normal" passou a esperar a do "informativo"; teste novo do gatilho com a conta em aberto.
+  Sabotagens: o gatilho exigindo "urgente" (17 vermelhos em `mesa-api`) e sem a conta em aberto (vermelho).
