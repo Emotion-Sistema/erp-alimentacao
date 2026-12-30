@@ -15,6 +15,8 @@ import { AbasDosPaineis } from "./TelaDosTempos";
 
 const numero = (n: number) => n.toLocaleString("pt-BR");
 const maiuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** O tempo médio; sem nenhuma mesa fechada, "Ainda sem fechar" (não "0 s"; L1 da 2ª revisão do PR 767). */
+const tempoMedio = (s: number, fechadas: number | undefined) => (fechadas ? textoDeSegundos(s) : "Ainda sem fechar");
 const vezes = (n: number) => `${numero(n)} ${n === 1 ? "ocupação" : "ocupações"}`;
 
 export function TelaDoSalao({ p, erro }: { p: PaineisDoSalao; erro?: string }) {
@@ -69,8 +71,8 @@ export function TelaDoSalao({ p, erro }: { p: PaineisDoSalao; erro?: string }) {
                 id="salao-tempo-medio"
                 rotulo="Tempo médio da mesa"
                 icone="relogio"
-                valor={textoDeSegundos(p.mediaS.atual)}
-                apoio={`${comparacao}: ${textoDeSegundos(p.mediaS.anterior)}.`}
+                valor={tempoMedio(p.mediaS.atual, p.fechadas?.atual)}
+                apoio={`${comparacao}: ${tempoMedio(p.mediaS.anterior, p.fechadas?.anterior)}.`}
                 aoAbrir={() => setAberto({ alvo: "ocupacoes", titulo: "Tempo médio da mesa (mesas fechadas)", fechadas: true, esperadoDe: (q) => ({ medida: "mediaS", atual: q.mediaS?.atual ?? null, anterior: q.mediaS?.anterior ?? null }) })}
               />
             </NumerosDoPainel>

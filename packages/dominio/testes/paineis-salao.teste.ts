@@ -104,6 +104,7 @@ describe("tempo médio por mesa, giro por horário e mesas mais usadas: o númer
     const p = await paineisDoSalao(db, na(socio), {}, agora);
     // 5 ocupações (as 3 fechadas e as 2 ainda abertas às 15h; a cancelada não); o tempo médio só das 3 fechadas.
     expect([p.mesas, p.ocupacoes, p.mediaS, p.emAndamento]).toEqual([11, { atual: 5, anterior: 1 }, { atual: media(3600 + 1800 + 5400, 3), anterior: 2700 }, 2]);
+    expect(p.fechadas).toEqual({ atual: 3, anterior: 1 });
     // As horas de abertura, no fuso da loja: 11h, 12h, 13h e 14h (as duas abertas); o giro é ocupações ÷ 11 mesas ÷ 1 dia.
     expect(p.porHora).toEqual([
       { hora: 11, ocupacoes: 1, giro: "0,09" },
