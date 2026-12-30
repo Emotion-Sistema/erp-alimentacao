@@ -612,8 +612,14 @@ describe("loja online: a mesma chave", () => {
     // A prova do revisor (L1): o desconto de funcionário de 100% de quem está com a chave "não", num pedido do salão.
     const funcionarioCem = (p: number) => sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, funcionario_id, chave, por)
       VALUES (${p}, 'funcionario', 100, 'Prova do revisor', ${contador.id}, ${contador.id}, ${`invasor-${randomUUID()}`}, ${autor})`;
-    await expect(gravar(funcionarioCem)).rejects.toThrow(SO_CONVENIO);
-    await expect(gravar(funcionarioCem, true)).rejects.toThrow(SO_CONVENIO);
+    // Com o funcionário: a loja nem tem a coluna (Segurança S3, migração 0203: ela insere só as colunas do convênio).
+    await expect(gravar(funcionarioCem)).rejects.toThrow(/permission denied|permissão negada/);
+    await expect(gravar(funcionarioCem, true)).rejects.toThrow(/permission denied|permissão negada/);
+    // Sem a coluna do funcionário, o tipo "funcionario" de 100%: o gatilho recusa.
+    const funcionarioSemQuem = (p: number) => sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, chave, por)
+      VALUES (${p}, 'funcionario', 100, 'Prova do revisor', ${contador.id}, ${`invasor-${randomUUID()}`}, ${autor})`;
+    await expect(gravar(funcionarioSemQuem)).rejects.toThrow(SO_CONVENIO);
+    await expect(gravar(funcionarioSemQuem, true)).rejects.toThrow(SO_CONVENIO);
     // Cortesia e percentual, no salão e no próprio pedido online.
     const cortesia = (p: number) => sql`INSERT INTO pedido_desconto (pedido_id, tipo, itens, motivo, autorizado_por, chave, por)
       VALUES (${p}, 'cortesia', ${JSON.stringify([{ itemId: item, quantidade: 1 }])}::jsonb, 'Cortesia forjada', ${autor}, ${`invasor-${randomUUID()}`}, ${autor})`;

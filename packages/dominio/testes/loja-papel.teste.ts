@@ -390,7 +390,8 @@ describe("o papel da loja pública (erp_loja)", () => {
         WITH grava AS (
           SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
-            AND (has_table_privilege('erp_loja', c.oid, 'INSERT') OR has_table_privilege('erp_loja', c.oid, 'UPDATE')
+            -- Por coluna também (a outbox e os avisos desde a 0198; todas as de inserção desde a 0203, Segurança S3).
+            AND (has_any_column_privilege('erp_loja', c.oid, 'INSERT') OR has_any_column_privilege('erp_loja', c.oid, 'UPDATE')
                  OR has_table_privilege('erp_loja', c.oid, 'DELETE'))
         ), funcoes AS (
           SELECT t.tgfoid AS oid FROM pg_trigger t WHERE NOT t.tgisinternal AND (t.tgrelid IN (SELECT oid FROM grava) OR t.tgdeferrable)

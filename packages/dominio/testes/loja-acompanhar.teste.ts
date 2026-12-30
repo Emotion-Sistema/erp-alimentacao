@@ -857,7 +857,10 @@ describe("LGPD (decisão do responsável, 26/12/2026; Portão 3, M3): o contato 
     const lp = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.id;
     // Na hora da inserção (o gatilho vem antes da chave primária): recusado para a loja e para o dono das tabelas.
     for (const b of [loja, db]) {
-      await expect(sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco, anonimizado_em) VALUES (${lp}, 'Cliente', NULL, NULL, now())`.execute(b)).rejects.toThrow(/nasce com o nome e o telefone/);
+      // A hora da anonimização a loja nem tem (Segurança S3, migração 0203): a permissão recusa antes do gatilho.
+      await expect(sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco, anonimizado_em) VALUES (${lp}, 'Cliente', NULL, NULL, now())`.execute(b)).rejects.toThrow(
+        b === loja ? /permission denied|permissão negada/ : /nasce com o nome e o telefone/,
+      );
       await expect(sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco) VALUES (${lp}, 'Alguém', NULL, NULL)`.execute(b)).rejects.toThrow(/nasce com o nome e o telefone/);
     }
   });
@@ -1166,12 +1169,17 @@ describe("LGPD (revisão do PR 694, B1 e L1): cada guarda do dinheiro em aberto 
   it("L1: a loja não grava um pedido online num pedido que não é dela (um balcão de 100 dias), e o worker não chega nele", async () => {
     const { pedidoId: balcao } = await abrirPedido(db, atendente, { tipo: "balcao", nome: "Balcão Alheio Fictício" });
     await replica((t) => sql`UPDATE pedido SET aberto_em = now() - interval '100 days' WHERE id = ${balcao}`.execute(t));
-    const gravar = (ponto: string) =>
-      sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda)
-        VALUES (${balcao}, ${`l1-${randomUUID()}`}, 'retirada', 100, 0, 0, 100, ${ponto})`.execute(loja);
-    await expect(gravar("online")).rejects.toThrow(/só nasce num pedido do canal delivery/);
-    // Como pedido do totem, a loja já era recusada (gatilho de antes).
-    await expect(gravar("totem")).rejects.toThrow(/só grava pedido online|só nasce num pedido/);
+    // Sem o ponto de venda (o padrão do banco é "online"; a loja nem tem a coluna desde a Segurança S3, migração 0203).
+    const gravar = (ponto?: string) =>
+      ponto === undefined
+        ? sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos)
+            VALUES (${balcao}, ${`l1-${randomUUID()}`}, 'retirada', 100, 0, 0, 100)`.execute(loja)
+        : sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda)
+            VALUES (${balcao}, ${`l1-${randomUUID()}`}, 'retirada', 100, 0, 0, 100, ${ponto})`.execute(loja);
+    await expect(gravar()).rejects.toThrow(/só nasce num pedido do canal delivery/);
+    // Como pedido do totem (ou com o ponto de venda escrito), a permissão recusa antes do gatilho.
+    await expect(gravar("totem")).rejects.toThrow(/permission denied|permissão negada/);
+    await expect(gravar("online")).rejects.toThrow(/permission denied|permissão negada/);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE pedido_id = ${balcao}`.execute(db)).rows[0]!.n).toBe(0);
     await anonimizarPedidosDaLoja(conferente, 10000);
     expect((await sql<{ nome: string }>`SELECT nome FROM pedido WHERE id = ${balcao}`.execute(db)).rows[0]!.nome).toBe("Balcão Alheio Fictício");
