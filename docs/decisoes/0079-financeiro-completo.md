@@ -574,3 +574,21 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - `packages/banco/testes/migracao-0214.teste.ts` (5 testes) e `packages/dominio/testes/financeiro-despesas-fixas.teste.ts`
   (8 testes, com a gestão e o worker nos papéis de verdade); rotas em `matriz-api.teste.ts`; a ação nova em `matriz.teste.ts`
   e na 0011.
+
+## Adendo do PR 7b (30/12/2026): tela das despesas fixas
+- Tela nova `/financeiro/despesas-fixas` (Financeiro, no menu agrupado e no aplicativo do financeiro), na lista padrão com
+  gaveta (decisão 0042, protótipo A): visões Todas, Repetem todo mês, A aprovar e Lançadas à mão; colunas despesa (com a
+  situação em palavra), categoria, fornecedor (escondida), rateio, dia do vencimento, valor por mês e o último mês lançado.
+- A gaveta da despesa: abas Despesa (os dados, o rateio, o "repetir todo mês" com o dia em que a conta do mês seguinte sai,
+  a aprovação; Aprovar, Lançar a conta de um mês e Mudar, cada uma só quando o servidor diz que pode), Contas (a conta de cada
+  mês) e Histórico (versões e aprovações). O formulário: descrição, categoria, fornecedor, valor, dia, o rateio em % nas três
+  frentes (com a soma à vista; tudo vazio é "comum") e o "repetir todo mês" com o mês de começo; mudar pede o motivo.
+- O envio que pode ter entrado (lançar, mudar e a conta do mês) usa o mesmo cuidado das contas a pagar (a pendência guardada
+  antes de enviar e a mesma chave no reenvio; revisão do PR 748, B1). Nenhum texto da tela leva a lançar em dobro: a conta do
+  mês é lançada pela própria despesa fixa (uma por mês).
+- A gaveta da conta a pagar mostra a origem "despesa fixa" (o modelo, o mês, se foi lançada à mão ou pelo "repetir", e se
+  já nasceu aprovada) e o rateio; o histórico diz "Gerada pela despesa fixa" na conta do "repetir".
+- Evidência: `testes-tela/despesas-fixas.spec.ts` (7 testes: lançar com a soma do rateio conferida, o sócio aprova e quem
+  lançou não, a conta do mês com a origem e o rateio na gaveta da conta, o financeiro só vê, gerente e caixa recusados na tela
+  e na API, celular sem estouro); `contas-a-pagar.spec.ts`, `menu-agrupado.spec.ts` e `cascas.spec.ts` passando; os testes do
+  menu e do inventário (linha 76 na 0042) e os de unidade do percentual e das visões.
