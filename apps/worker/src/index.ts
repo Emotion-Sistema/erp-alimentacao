@@ -19,6 +19,7 @@ import {
   reforcarChamados,
   avisarContasDosFuncionarios,
   lancarComprasRecebidas,
+  gerarContasDasDespesasFixas,
   avisarVencimentosDasContasAPagar,
   avisarParados,
   avisarPotes,
@@ -177,7 +178,21 @@ await agendarTarefas(boss, fuso, [
     aoSubir: true,
     fazer: async () => {
       const r = await lancarComprasRecebidas(db);
-      if (r.criadas + r.canceladas + r.versoes + r.avisos + r.falhas + r.passageiras > 0) log("info", "compras recebidas lançadas no financeiro", r);
+      // A compra com valor há mais de 24 horas sem virar conta é alerta no registro, não linha comum (3ª rodada do PR 768, L1).
+      if (r.atrasadas > 0) log("aviso", "compra com valor há mais de 24 horas sem virar conta a pagar: o financeiro foi avisado (ela continua na fila)", r);
+      else if (r.criadas + r.canceladas + r.versoes + r.avisos + r.falhas + r.passageiras > 0) log("info", "compras recebidas lançadas no financeiro", r);
+    },
+  },
+  // Despesas fixas, "repetir todo mês" (E30 PR 7, H13 com a resposta R5): a conta de cada mês de cada modelo com o "repetir"
+  // ligado, no dia 1 ou 10 dias antes do vencimento (o que vier primeiro), uma vez só (o modelo e o mês são a chave, sob uma
+  // trava); a do modelo aprovado já nasce aprovada (H3). De hora em hora e ao subir.
+  {
+    fila: "financeiro-despesas-fixas",
+    horario: "40 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await gerarContasDasDespesasFixas(db);
+      if (r.criadas + r.falhas + r.passageiras > 0) log("info", "contas das despesas fixas geradas", r);
     },
   },
   // Validade por lote (D1 e D7). Só avisa com a loja em turno (o aviso vale até o fim do turno); cada lote avisa uma vez por

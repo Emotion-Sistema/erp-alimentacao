@@ -29,7 +29,7 @@ import {
 import { erroDe } from "./ajudas";
 import { atorDoCargo, bancoDeTeste, bancoDoPapel, prepararDados } from "./apoio";
 import { aparenciaDoAviso, destinoDoAviso } from "../src/central-de-alertas-comum";
-import { RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
+import { criarAlerta, RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
 
 let db: Banco;
 /** A gestão (`erp_app`) dá a entrada; o worker (`erp_worker`) lança a conta: com as permissões da implantação. */
@@ -226,6 +226,94 @@ describe("a compra recebida vira conta a pagar (H11)", () => {
     expect(await contaDa(e.movimentoId)).toHaveLength(1);
   });
 
+  const avisosDeDemora = async (movimentoId: string) =>
+    (
+      await sql<{ texto: string; resolvido: Date | null }>`
+        SELECT a.texto, ${RESOLVIDO_PELO_SISTEMA_EM} AS resolvido FROM fin_compra_demora_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${movimentoId}::bigint`.execute(db)
+    ).rows;
+  const contasDaEntrada = async (movimentoId: string) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_conta_pagar_compra WHERE movimento_id = ${movimentoId}::bigint`.execute(db)).rows[0]!.n;
+
+  it("24 horas com valor sem virar conta (40001 que não para): um aviso, a compra continua na fila, nunca uma 2ª conta, e o aviso some quando a conta nasce (PR 771, B1)", { timeout: 60_000 }, async () => {
+    const e = await compra(1_700);
+    await comErroSimulado("fin_conta_pagar_compra", e.movimentoId, "40001", async () => {
+      await lancarComprasRecebidas(worker, { agora: minutos(23 * 60) });
+      expect(await avisosDeDemora(e.movimentoId)).toEqual([]);
+      const r = await lancarComprasRecebidas(worker, { agora: minutos(25 * 60) });
+      expect(r.atrasadas).toBeGreaterThanOrEqual(1);
+      await lancarComprasRecebidas(worker, { agora: minutos(48 * 60) });
+    });
+    expect(await tentativas(e.movimentoId)).toBe(0);
+    const [aviso] = await avisosDeDemora(e.movimentoId);
+    expect(aviso!.texto).toMatch(
+      /^A compra de .+ em \d{2}\/\d{2}\/\d{4} ainda não virou conta a pagar\. O sistema continua tentando: não lance à mão\. Se o pagamento for urgente, avise o programador\.$/,
+    );
+    expect(aviso!.resolvido).toBeNull();
+    // O aviso das 3 falhas (que tira da fila) não foi dado: a compra continua na fila.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_falha_aviso WHERE movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows[0]!.n).toBe(0);
+    await lancarComprasRecebidas(worker, { agora: minutos(49 * 60) });
+    expect(await contasDaEntrada(e.movimentoId)).toBe(1);
+    expect((await avisosDeDemora(e.movimentoId))[0]!.resolvido).toBeInstanceOf(Date);
+    // Nunca uma 2ª conta, com mais voltas (também ao mesmo tempo).
+    await Promise.all([1, 2, 3].map(() => lancarComprasRecebidas(worker, { agora: minutos(72 * 60) })));
+    expect(await contasDaEntrada(e.movimentoId)).toBe(1);
+    expect(await avisosDeDemora(e.movimentoId)).toHaveLength(1);
+  });
+
+  it("a entrada antiga que recebe custo hoje não é avisada na hora: as 24 horas contam de quando passou a ter valor (PR 771, B1)", { timeout: 60_000 }, async () => {
+    const e = await compra(undefined);
+    // A entrada (e o começo do financeiro) de 30 horas atrás, só no banco de teste.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE fin_compra_inicio SET desde = least(desde, clock_timestamp() - interval '3 days')`.execute(trx);
+      await sql`UPDATE estoque_movimento SET criado_em = criado_em - interval '30 hours' WHERE id = ${e.movimentoId}::bigint`.execute(trx);
+    });
+    await lancarComprasRecebidas(worker);
+    expect(await avisosDeDemora(e.movimentoId)).toEqual([]);
+    await comErroSimulado("fin_conta_pagar_compra", e.movimentoId, "40001", async () => {
+      await corrigirCustoDaEntrada(db, socio, { movimentoId: e.movimentoId, itens: [{ ingredienteId: carne, valorCentavos: 4_444 }] });
+      await lancarComprasRecebidas(worker, { agora: minutos(60) });
+      expect(await avisosDeDemora(e.movimentoId)).toEqual([]);
+      await lancarComprasRecebidas(worker, { agora: minutos(25 * 60) });
+      expect(await avisosDeDemora(e.movimentoId)).toHaveLength(1);
+    });
+  });
+
+  it("o aviso das 24 horas e o das 3 falhas são separados: depois das 3 falhas, a compra sai da fila com o aviso de lançar à mão (PR 771, B1)", { timeout: 60_000 }, async () => {
+    const e = await compra(1_800);
+    await comErroSimulado("fin_conta_pagar_compra", e.movimentoId, "P0001", async () => {
+      await lancarComprasRecebidas(worker);
+      expect(await tentativas(e.movimentoId)).toBe(1);
+      await lancarComprasRecebidas(worker, { agora: minutos(25 * 60) });
+      expect(await tentativas(e.movimentoId)).toBe(2);
+      expect(await avisosDeDemora(e.movimentoId)).toHaveLength(1);
+      await lancarComprasRecebidas(worker, { agora: minutos(30 * 60) });
+    });
+    expect(await tentativas(e.movimentoId)).toBe(3);
+    const tres = (await sql<{ texto: string }>`SELECT a.texto FROM fin_compra_falha_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows;
+    expect(tres).toHaveLength(1);
+    expect(tres[0]!.texto).toContain("Lance à mão em Contas a pagar.");
+    // O aviso de demora ("não lance à mão") se resolve sozinho quando vem o das 3 falhas (2ª rodada, L1).
+    const demora = await avisosDeDemora(e.movimentoId);
+    expect(demora).toHaveLength(1);
+    expect(demora[0]!.resolvido).toBeInstanceOf(Date);
+  });
+
+  it("com o aviso das 3 falhas, a conta nunca nasce depois, nem com dois workers que tinham a compra na lista (2ª rodada, L2)", { timeout: 60_000 }, async () => {
+    const e = await compra(1_900);
+    // O aviso das 3 falhas já dado (como se outro worker tivesse acabado de dar a 3ª falha): a compra ainda está na lista
+    // desta volta (nenhuma tentativa contada aqui), mas a trava confere de novo.
+    const unidade = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
+    const aviso = await criarAlerta(db, { unidadeId: unidade, paraCargos: ["financeiro"], tipo: "fin.conta_pagar.compra_falhou", texto: "Teste: a compra não virou conta." });
+    await sql`INSERT INTO fin_compra_falha_aviso (movimento_id, aviso_id) VALUES (${e.movimentoId}::bigint, ${aviso}::bigint)`.execute(db);
+    await Promise.all([lancarComprasRecebidas(worker), lancarComprasRecebidas(worker)]);
+    expect(await contasDaEntrada(e.movimentoId)).toBe(0);
+    // Nem o aviso de demora vem depois do das 3 falhas.
+    await lancarComprasRecebidas(worker, { agora: minutos(30 * 60) });
+    expect(await contasDaEntrada(e.movimentoId)).toBe(0);
+    expect(await avisosDeDemora(e.movimentoId)).toEqual([]);
+  });
+
   it("antes de contar a falha, confere se a conta já existe, se a entrada foi desfeita ou se o acerto já entrou (L2)", { timeout: 60_000 }, async () => {
     const comConta = await compra(1_100);
     const desfeita = await compra(1_200);
@@ -358,7 +446,7 @@ describe("textoDaConta (L6)", () => {
 
 describe("os avisos da compra no catálogo (L4)", () => {
   it("título, ícone e o destino Contas a pagar, que exige financeiro.ver", () => {
-    for (const tipo of ["fin.conta_pagar.compra_desfeita", "fin.conta_pagar.compra_corrigida", "fin.conta_pagar.compra_incompleta", "fin.conta_pagar.compra_falhou"]) {
+    for (const tipo of ["fin.conta_pagar.compra_desfeita", "fin.conta_pagar.compra_corrigida", "fin.conta_pagar.compra_incompleta", "fin.conta_pagar.compra_falhou", "fin.conta_pagar.compra_demorando"]) {
       expect(aparenciaDoAviso(tipo, "alerta").titulo, tipo).not.toBe("Aviso");
       expect(destinoDoAviso("financeiro", tipo, "alerta", {}).destino?.caminho, tipo).toBe("/financeiro/contas-a-pagar");
       expect(destinoDoAviso("gerente", tipo, "alerta", {}).visivel, tipo).toBe(false);
