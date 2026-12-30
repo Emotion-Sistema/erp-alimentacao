@@ -112,9 +112,10 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    baixa (a loja plantando a baixa de uma rodada que não é dela): só com a confirmação do responsável.
    **Ordem da 0222 (Segurança S8b; decisão 0059, adendo S8b): a loja NOVA sobe JUNTO com a migração.** Com a 0222 no banco,
    a loja antiga não desliga o funcionário nem o convênio, não sai do Clube e não apaga a conta (ela grava o fim sem a sessão
-   na transação e o banco recusa; nada é gravado). Se a loja voltar para a versão antiga, rode a volta da 0222 com a imagem da
-   versão nova (`reverter` do `packages/banco/src/cli.ts`, no serviço `migrar`, no papel dono; uma vez por migração depois
-   dela). O `migrar` antigo não desfaz migração. A volta reabre o furo: suba a loja nova de novo assim que der.
+   na transação e o banco recusa; nada é gravado). Se a loja voltar para a versão antiga, desfaça só a 0222 à mão, com a
+   mesma receita da 0215 (o `.down.sql` como `erp_dono` e a linha da versão apagada de `migracao_aplicada`, numa transação
+   só), trocando o arquivo por `0222_loja_vinculo_so_do_proprio.down.sql` (do commit do PR da S8b) e a versão por `'0222'`. O
+   `pnpm banco:reverter` e o `migrar` antigo não servem. A volta reabre o furo: suba a loja nova de novo assim que der.
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 
