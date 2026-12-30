@@ -105,7 +105,9 @@ export const pendenciasDasContas = {
     const agora = this.ler(usuarioId, alvo);
     if (agora?.chave !== chave) return null;
     const entrou = (status >= 200 && status < 300) || (status === 409 && codigo === "ja_gravado");
-    const clara = status >= 400 && status < 500 && status !== 401 && (status !== 409 || codigo === "versao_mudou");
+    // O 409 é recusa clara só com um código que diz que nada entrou: a versão mudou, o mês da despesa fixa já tem conta
+    // (`mes_ja_lancado`) ou a chave é de outro lançamento (`chave_outra`; revisão do PR 772).
+    const clara = status >= 400 && status < 500 && status !== 401 && (status !== 409 || ["versao_mudou", "mes_ja_lancado", "chave_outra"].includes(codigo ?? ""));
     const resultado = entrou ? "entrou" : clara && agora.envios === 1 ? "recusada" : null;
     if (resultado) gravarTexto(nomeDa(usuarioId, alvo), null);
     return resultado;
@@ -113,6 +115,17 @@ export const pendenciasDasContas = {
   /** A pessoa descartou o envio (com confirmação): some sem perguntar ao servidor. */
   descartar(usuarioId: number, alvo: string): void {
     gravarTexto(nomeDa(usuarioId, alvo), null);
+  },
+  /** A primeira pendência cujo alvo começa com `prefixo` (ex.: os meses de uma despesa fixa), com o alvo dela. */
+  doPrefixo<T>(usuarioId: number, prefixo: string): { alvo: string; pendencia: Pendencia<T> } | null {
+    const inicio = nomeDa(usuarioId, prefixo);
+    for (const nome of nomesGuardados())
+      if (nome.startsWith(inicio)) {
+        const alvo = nome.slice(nomeDa(usuarioId, "").length);
+        const pendencia = this.ler<T>(usuarioId, alvo);
+        if (pendencia) return { alvo, pendencia };
+      }
+    return null;
   },
   /** O pagamento pendente desta conta (de qualquer parcela), com o alvo dele. */
   doPagamento<T>(

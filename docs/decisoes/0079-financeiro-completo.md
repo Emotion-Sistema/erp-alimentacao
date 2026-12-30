@@ -575,6 +575,50 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   (8 testes, com a gestão e o worker nos papéis de verdade); rotas em `matriz-api.teste.ts`; a ação nova em `matriz.teste.ts`
   e na 0011.
 
+## Adendo do PR 7b (30/12/2026): tela das despesas fixas
+- Tela nova `/financeiro/despesas-fixas` (Financeiro, no menu agrupado e no aplicativo do financeiro), na lista padrão com
+  gaveta (decisão 0042, protótipo A): visões Todas, Repetem todo mês, A aprovar e Lançadas à mão; colunas despesa (com a
+  situação em palavra), categoria, fornecedor (escondida), rateio, dia do vencimento, valor por mês e o último mês lançado.
+- A gaveta da despesa: abas Despesa (os dados, o rateio, o "repetir todo mês" com o dia em que a conta do mês seguinte sai,
+  a aprovação; Aprovar, Lançar a conta de um mês e Mudar, cada uma só quando o servidor diz que pode), Contas (a conta de cada
+  mês) e Histórico (versões e aprovações). O formulário: descrição, categoria, fornecedor, valor, dia, o rateio em % nas três
+  frentes (com a soma à vista; tudo vazio é "comum") e o "repetir todo mês" com o mês de começo; mudar pede o motivo.
+- O envio que pode ter entrado (lançar, mudar e a conta do mês) usa o mesmo cuidado das contas a pagar (a pendência guardada
+  antes de enviar e a mesma chave no reenvio; revisão do PR 748, B1). Nenhum texto da tela leva a lançar em dobro: a conta do
+  mês é lançada pela própria despesa fixa (uma por mês).
+- A gaveta da conta a pagar mostra a origem "despesa fixa" (o modelo, o mês, se foi lançada à mão ou pelo "repetir", e se
+  já nasceu aprovada) e o rateio; o histórico diz "Gerada pela despesa fixa" na conta do "repetir".
+- Evidência: `testes-tela/despesas-fixas.spec.ts` (7 testes: lançar com a soma do rateio conferida, o sócio aprova e quem
+  lançou não, a conta do mês com a origem e o rateio na gaveta da conta, o financeiro só vê, gerente e caixa recusados na tela
+  e na API, celular sem estouro); `contas-a-pagar.spec.ts`, `menu-agrupado.spec.ts` e `cascas.spec.ts` passando; os testes do
+  menu e do inventário (linha 76 na 0042) e os de unidade do percentual e das visões.
+- **Meses sem conta (pedido do coordenador ao abrir o PR 7b, L1):** a aba Contas mostra os meses do "repetir" que ficaram sem
+  conta, do mês do "a partir de" (até 12 meses para trás) até o mês de hoje, e o seguinte se já passou o dia de gerar dele, e
+  não só os 3 meses que o worker olha (`mesesSemConta` no detalhe, `mesesSemContaDoRepetir`). Cada um tem "Lançar a conta deste
+  mês", que abre o lançamento da própria despesa fixa com o mês escolhido (um mês, uma conta; nunca em dobro).
+- O teste do prazo de 24 horas pela aprovação (L3 do PR 771) entrou: "repetir" ligado há 3 dias e o modelo aprovado agora não
+  avisa em 0 h nem em 23 h, e avisa em 25 h.
+
+### Revisão do PR 772 (reprovado no head 0749f259; decisões do coordenador)
+- B1: a pendência da conta do mês é guardada por despesa E mês: o botão de janeiro sempre abre janeiro, e a pendência de outro
+  mês não aparece nele. O 409 "este envio já foi usado em outro lançamento" vem com o código `chave_outra` (a tela gera uma
+  chave nova). "Descartar este envio" com confirmação, como nas contas a pagar (no formulário e na gaveta).
+- L1: o 409 do mês que já tem conta vem com o código `mes_ja_lancado`: a tela apaga a pendência (a mesma regra de "recusa
+  clara" das contas a pagar) e diz "A conta deste mês já foi lançada".
+- L2: a resposta atrasada não fecha nem troca outro formulário (a regra do L4 do PR 748).
+- L3: o texto do "Repetir todo mês" usa o "a partir de" e a data de gerar que ainda não passou.
+- L4: a gaveta mostra o envio pendente (a conta de um mês ou a mudança) fora do formulário, com Conferir e Descartar.
+- L5: testes de tela: o financeiro não vê o botão da aba Contas; duplo toque; resposta perdida no "Mudar"; e o roteiro do
+  revisor (o mês com a resposta perdida, recarregar e lançar o seguinte: o seguinte entra, o primeiro continua uma conta só).
+
+### 2ª rodada da revisão do PR 772 (aprovado com leves; decisões do coordenador)
+- L1: a resposta atrasada da conta do mês também desliga o "enviando" do botão, mas só se não houver um envio mais novo (um
+  número por envio, na gaveta): a resposta velha nunca religa nem desliga o botão de um envio novo.
+- L2: ao trocar o mês, sem pendência no mês novo, o valor digitado fica.
+- L3: fica como está (a mesma regra das contas a pagar).
+- L4: testes: os códigos `chave_outra` e `mes_ja_lancado` no domínio; a resposta atrasada; a troca de mês com dois envios
+  pendentes; o texto do "repetir".
+
 ## Adendo do PR 8 (30/12/2026): a prestação do motoboy vira conta a pagar (H35 da 0073)
 ### Decisão
 - A prestação de contas fechada no caixa (E29 parte 3) com valor (nenhuma entrega "a definir" e o devido acima de zero: o
