@@ -16,9 +16,10 @@
  */
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
+  CARDAPIO_MUDOU_AGORA,
   conferirEstoque,
   conferirPagamentosOnline,
   pagarPedidoOnline,
@@ -35,6 +36,7 @@ import {
   salvarPagarNaEntrega,
   salvarProduto,
   salvarTipoDeProducao,
+  textoDaFichaDivergente,
   type Ator,
 } from "../src/index";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, prepararDados, sessaoDeTeste, telefoneDeTeste, TODA_A_FILA } from "./apoio";
@@ -54,8 +56,6 @@ const LIGADO = { pagarNaEntrega: true, naEntregaMaximoCentavos: 15_000, naEntreg
 const DESLIGADO = { pagarNaEntrega: false, naEntregaMaximoCentavos: 15_000, naEntregaPedidosAntes: 1 };
 const ENDERECO = { rua: "Rua da Ficha Fictícia", numero: "211", complemento: "Casa 5", referencia: "Perto da praça", cep: "36099211" };
 
-const RESERVA_PELA_FICHA = /só reserva o que a ficha técnica do pedido pede/;
-const BAIXA_PELA_FICHA = /só manda para a cozinha com a baixa que a ficha técnica do pedido pede/;
 
 /** Ingredientes (cozinha, salvo dito) e produtos do cardápio deste arquivo. */
 const ing: Record<string, number> = {};
@@ -80,16 +80,57 @@ const vezesNaFicha = (fator: number) => (t: string) => (t.includes('from "ficha_
 /** A pendência anotada da ficha some da leitura: o código acha que a ficha pendente está completa e baixa o que ela não pede. */
 const semPendencia = (t: string) => (t.includes('from "ficha_pendencia"') ? t.replace('from "ficha_pendencia" where', 'from "ficha_pendencia" where false and') : t);
 const semItensNaFicha = (t: string) => (t.includes('from "ficha_item" as "i"') ? t.replace('where "i"."versao_id" in', 'where false and "i"."versao_id" in') : t);
-/** Só depois da reserva (no envio): o "Pagar" reserva certo e o envio baixa errado. */
+const COMECO = /^\s*begin/i;
+/** Só depois da reserva (no envio), em cada tentativa: o "Pagar" reserva certo e o envio baixa errado. */
 function depoisDaReserva(f: (t: string) => string) {
   let reservou = false;
   return (t: string) => {
+    if (COMECO.test(t)) reservou = false;
     if (/INSERT INTO estoque_reserva_linha/i.test(t)) {
       reservou = true;
       return t;
     }
     return reservou ? f(t) : t;
   };
+}
+
+/** Só na primeira transação do "Pagar" (a ficha "muda no meio" e a segunda tentativa já lê a de agora). */
+function soNaPrimeiraTentativa(f: (t: string) => string) {
+  let n = 0;
+  return (t: string) => {
+    if (COMECO.test(t)) n++;
+    return n === 1 ? f(t) : t;
+  };
+}
+/**
+ * O "Pagar" da loja invadida recusado pela conferência da ficha nas DUAS tentativas: a frase ao cliente (409, nunca 500), o
+ * motivo no registro (reserva ou baixa), o alerta da gerência com os produtos e nada gravado com a chave.
+ */
+async function recusadoPelaFicha(p: Promise<unknown>, motivo: "reserva" | "baixa", produtos: number[]) {
+  const registro = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'loja_online.ficha_divergente'`.execute(db)).rows[0]!.n;
+  const pedidos = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido`.execute(db)).rows[0]!.n;
+  let e: { code?: string; message: string } | null = null;
+  let chamadas: unknown[][];
+  try {
+    await p;
+  } catch (x) {
+    e = x as typeof e;
+  } finally {
+    chamadas = [...registro.mock.calls];
+    registro.mockRestore();
+  }
+  expect(e, "o banco aceitou e era para recusar").not.toBeNull();
+  expect(e!.message).toBe(CARDAPIO_MUDOU_AGORA);
+  expect((e as unknown as { codigo?: string }).codigo).toBe("conflito");
+  const logs = chamadas.map((c) => String(c[0])).filter((t) => t.includes("conferência da ficha recusou"));
+  expect(logs.map((t) => JSON.parse(t) as { motivo: string; produtos: number[] })).toEqual([{ nivel: "erro", mensagem: "a conferência da ficha recusou o pedido online duas vezes seguidas", motivo, produtos }]);
+  const alertas = (
+    await sql<{ texto: string; dados: unknown; prioridade: string }>`SELECT texto, dados, prioridade FROM aviso WHERE tipo = 'loja_online.ficha_divergente' ORDER BY id DESC LIMIT 1`.execute(db)
+  ).rows;
+  expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'loja_online.ficha_divergente'`.execute(db)).rows[0]!.n).toBe(antes + 1);
+  expect(alertas[0]).toEqual({ texto: textoDaFichaDivergente(produtos), dados: { produtos }, prioridade: "urgente" });
+  expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido`.execute(db)).rows[0]!.n).toBe(pedidos);
 }
 
 async function recusado(p: Promise<unknown>, motivo: RegExp) {
@@ -342,6 +383,38 @@ describe("a conta do banco é a do código, e os caminhos de verdade da loja pas
   }
 });
 
+describe("a ficha que muda no meio do 'Pagar' (revisão do PR 764, L2 e S5-H1)", () => {
+  it("recusado só na primeira tentativa: o 'Pagar' tenta de novo sozinho e o pedido sai com UMA reserva e UMA baixa, sem alerta", async () => {
+    const alertas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'loja_online.ficha_divergente'`.execute(db)).rows[0]!.n;
+    reescrever = soNaPrimeiraTentativa(depoisDaReserva(vezesNaFicha(2)));
+    const o = await naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]);
+    expect(await saidaDaBaixa(o.rodadaId)).toEqual(ordenar([{ item: item.carne!, area: "cozinha", q: "150.0000" }, { item: item.pao!, area: "cozinha", q: "1.0000" }]));
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_reserva WHERE rodada_id = ${o.rodadaId}`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(o.pedidoId)}`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'loja_online.ficha_divergente'`.execute(db)).rows[0]!.n).toBe(alertas);
+    // A reserva errada só na primeira tentativa do Pix também passa na segunda.
+    reescrever = soNaPrimeiraTentativa(vezesNaFicha(50));
+    const p = await pixPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]);
+    expect(await linhasDaReserva(p.rodadaId)).toEqual(ordenar([{ item: item.carne!, area: "cozinha", q: "150.0000" }, { item: item.pao!, area: "cozinha", q: "1.0000" }]));
+  });
+
+  it("o texto do alerta é o que o gatilho dos avisos da loja confere (e o gatilho recusa outro texto, produto repetido ou inexistente)", async () => {
+    const gravar = (texto: string, produtos: unknown) =>
+      sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em, dados)
+        SELECT su.id, '{administrador,dono,gerente,gerente_geral}', 'loja_online.ficha_divergente', ${texto}, 'urgente', 'alerta', now() + interval '7 days', ${JSON.stringify({ produtos })}::jsonb
+        FROM site_unidade su LIMIT 1`.execute(loja);
+    await gravar(textoDaFichaDivergente([prod.burger!.id, prod.torta!.id]), [prod.burger!.id, prod.torta!.id]);
+    for (const [texto, produtos] of [
+      [textoDaFichaDivergente([prod.burger!.id]) + " ", [prod.burger!.id]],
+      [textoDaFichaDivergente([prod.torta!.id]), [prod.burger!.id]],
+      [textoDaFichaDivergente([prod.burger!.id, prod.burger!.id]), [prod.burger!.id, prod.burger!.id]],
+      [textoDaFichaDivergente([999999999]), [999999999]],
+      [textoDaFichaDivergente([]), []],
+    ] as const)
+      await recusado(gravar(texto, produtos), /não grava este aviso/);
+  });
+});
+
 describe("a loja invadida (reescreve o que o código lê do banco)", () => {
   it("sem reescrever nada, a conexão do atacante passa (o controle do teste)", async () => {
     const o = await naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]);
@@ -351,38 +424,38 @@ describe("a loja invadida (reescreve o que o código lê do banco)", () => {
   it("reservar a mais (a ficha lida x 50) no Pix e no pagar na entrega: recusado, nada gravado", async () => {
     const antes = await somaDoEstoque();
     reescrever = vezesNaFicha(50);
-    await recusado(pixPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), RESERVA_PELA_FICHA);
-    await recusado(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), RESERVA_PELA_FICHA);
+    await recusadoPelaFicha(pixPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "reserva", [prod.burger!.id]);
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "reserva", [prod.burger!.id]);
     expect(await somaDoEstoque()).toBe(antes);
   });
 
   it("baixar ZERO no envio (a reserva certa, e o envio sem os itens da ficha): recusado, nada vai para a cozinha", async () => {
     const antes = await somaDoEstoque();
     reescrever = depoisDaReserva(semItensNaFicha);
-    await recusado(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), BAIXA_PELA_FICHA);
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "baixa", [prod.burger!.id]);
     expect(await somaDoEstoque()).toBe(antes);
   });
 
   it("baixar a mais (x 2) e a menos (x 0,5) no envio: recusado", async () => {
     const antes = await somaDoEstoque();
     reescrever = depoisDaReserva(vezesNaFicha(2));
-    await recusado(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), BAIXA_PELA_FICHA);
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "baixa", [prod.burger!.id]);
     reescrever = depoisDaReserva(vezesNaFicha(0.5));
-    await recusado(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), BAIXA_PELA_FICHA);
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "baixa", [prod.burger!.id]);
     expect(await somaDoEstoque()).toBe(antes);
   });
 
   it("reservar e baixar o que a ficha não pede (a ficha pendente lida como completa): recusado", async () => {
     const antes = await somaDoEstoque();
     reescrever = semPendencia;
-    await recusado(pixPelaLoja(atacante, [{ produtoId: prod.pendente!.id, quantidade: 1 }]), RESERVA_PELA_FICHA);
+    await recusadoPelaFicha(pixPelaLoja(atacante, [{ produtoId: prod.pendente!.id, quantidade: 1 }]), "reserva", [prod.pendente!.id]);
     reescrever = depoisDaReserva(semPendencia);
-    await recusado(naEntregaPelaLoja(atacante, [{ produtoId: prod.pendente!.id, quantidade: 1 }]), BAIXA_PELA_FICHA);
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.pendente!.id, quantidade: 1 }]), "baixa", [prod.pendente!.id]);
     expect(await somaDoEstoque()).toBe(antes);
   });
 
   it("reservar ZERO (a ficha lida sem itens no 'Pagar'): recusado", async () => {
     reescrever = semItensNaFicha;
-    await recusado(pixPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), RESERVA_PELA_FICHA);
+    await recusadoPelaFicha(pixPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "reserva", [prod.burger!.id]);
   });
 });

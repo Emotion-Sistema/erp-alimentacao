@@ -33,7 +33,7 @@ const daS5 = async () =>
        FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE t.tgname IN ('loja_reserva_pela_ficha', 'loja_so_o_proprio_baixa_pela_ficha') ORDER BY 1`,
     )
   ).map((x) => x.g);
-const FUNCOES = ["loja_consumo_da_rodada", "loja_consumo_por_item", "loja_ficha_completa", "loja_reserva_pela_ficha", "loja_so_o_proprio_baixa_pela_ficha"];
+const FUNCOES = ["loja_consumo_da_rodada", "loja_consumo_por_item", "loja_ficha_completa", "loja_fracao_em_q4", "loja_reserva_pela_ficha", "loja_so_o_proprio_baixa_pela_ficha"];
 const funcoes = async () =>
   q<{ f: string; definer: boolean; caminho: string | null; publico: boolean }>(
     `SELECT p.proname AS f, p.prosecdef AS definer, array_to_string(p.proconfig, ',') AS caminho,

@@ -951,8 +951,11 @@ itens comuns da rodada).
 
 **Hipóteses (explícitas, reversíveis).**
 - **S5-H1.** A conta usa a ficha de AGORA (a do fim da transação). Se a gestão salvar uma versão nova da ficha bem no meio de
-  um "Pagar", o banco pode achar uma conta diferente da do código e recusar: o "Pagar" falha inteiro, sem gravar nem cobrar, e o
-  cliente toca de novo. Raro e visível; nunca baixa errado em silêncio.
+  um "Pagar", o banco pode achar uma conta diferente da do código e recusar. Desde a revisão do PR 764 (L2), o "Pagar" tenta
+  mais uma vez sozinho, numa transação nova, e a segunda tentativa já lê a ficha nova. Recusado de novo, nada é gravado nem
+  cobrado, o cliente recebe "O cardápio mudou agora. Confira e toque em Pagar de novo." (409, nunca 500) e a gerência recebe o
+  alerta `loja_online.ficha_divergente`, como o do preço divergente, só com os números dos produtos (nenhum dado do cliente).
+  Nunca baixa errado em silêncio.
 - **S5-H2.** O banco e o código têm de fazer a MESMA conta. Mudar a regra da baixa no código (pedidos.ts, fichas.ts,
   fichas-comum.ts) sem mudar a função do banco numa migração nova deixa os testes vermelhos (e, no ar, a loja pararia de
   vender o que muda). Registrado aqui e no cabeçalho da 0211.
@@ -996,6 +999,34 @@ Três ficaram verdes na primeira vez, e os testes foram reforçados:
 - a soma sem o denominador comum dava certo no caso do meio exato: entrou a torta mais a meia (1/3 + 1/2);
 - a baixa e a reserva conferidas só num sentido: o valor errado já caía no outro sentido, e faltava o item a mais. Entrou a
   ficha pendente lida como completa.
+
+**Revisão do PR 764 (30/12/2026).**
+- **L3:** o arredondamento ficou numa função só, `loja_fracao_em_q4`, com divisão INTEIRA (`div`) e vezes 0,0001. Antes era
+  `floor(x / y)` e `/ 10000`: com denominador enorme (a soma de muitas frações), a divisão do numeric arredonda o quociente
+  antes do floor e erra. Num caso logo abaixo do meio, `floor` dava 0,0004 e o certo é 0,0003. E com um quociente grande o
+  `/ 10000` cortava as casas.
+- **L1:** `montarConsumo` (pedidos.ts) foi exportada. `loja-ficha-conta-sorteada.teste.ts` compara a conta do código com a do
+  banco em 200 rodadas sorteadas (semente fixa 20261230). O cardápio tem de tudo: rendimentos que não dividem exato, item
+  opcional na ficha, preparo completo e incompleto, tamanho com e sem ficha, adicionais com e sem ficha, adicional de
+  ingrediente de outra área, combo com adicionais, produto sem tipo, ficha pendente e produto sem ficha. Também compara o
+  arredondamento com o do código em 500 frações sorteadas, de pequenas a enormes, positivas e negativas.
+- **L2 e S5-H1:** a segunda tentativa do "Pagar", a frase ao cliente e o alerta da gerência (acima). O alerta é um tipo novo de
+  aviso da loja: a conferência dos avisos da loja (`aviso_confere_loja`, 0198 e 0199) passa a aceitá-lo com o texto do código
+  (`textoDaFichaDivergente`), os cargos da gerência, os produtos sem repetir e existindo. O resto da função fica letra por letra;
+  a volta devolve a da 0199.
+- **Testes:** a ficha errada só na primeira tentativa passa na segunda (o pagar na entrega com UMA reserva e UMA baixa, e o Pix),
+  sem alerta. Os ataques da loja invadida, recusados nas duas tentativas, levam a frase, o motivo no registro (reserva ou
+  baixa), o alerta com os produtos e nada gravado. O gatilho dos avisos recusa outro texto, produto repetido, inexistente ou
+  nenhum.
+- **Sabotagens, todas vermelhas:**
+  - sem a segunda tentativa;
+  - sem o alerta;
+  - sem a frase (o erro do banco sobe);
+  - o gatilho dos avisos sem o tipo novo;
+  - o arredondamento com `floor(x / y)`, ou dividindo por 10000;
+  - o ingrediente opcional que deixa de baixar;
+  - o adicional sempre pela área do ingrediente;
+  - no combo, o adicional pela área da parte (o item), e não pela do ingrediente.
 
 `packages/banco/testes/migracao-0211.teste.ts`: ida, volta EXATA (todos os gatilhos e funções do esquema) e ida de novo.
 `senha-do-dia.teste.ts`: o inventário dos adiados da rodada com o novo, no mesmo evento, antes da senha. Os caminhos da loja

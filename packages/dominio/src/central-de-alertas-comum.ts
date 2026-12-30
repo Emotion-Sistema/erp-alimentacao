@@ -138,6 +138,7 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "loja_online.codigo_limite_total": { icone: "escudo", titulo: "Muitos códigos errados na loja online", comoSai: "mao", destinos: [] },
   // O banco recusou o preço do cardápio que o código calculou, com o cardápio parado (decisão 0060): código e banco divergem.
   "loja_online.preco_divergente": { icone: "dinheiro", titulo: "Preço da loja online não conferiu", comoSai: "mao", destinos: [] },
+  "loja_online.ficha_divergente": { icone: "dinheiro", titulo: "Ficha técnica da loja online não conferiu", comoSai: "mao", destinos: [] },
   // Avisos do caixa que só informam.
   "caixa.pendencia": { icone: "recibo", titulo: "Caixa fechado com conta pela metade", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.sem_caixa_aberto": { icone: "dinheiro", titulo: "Loja sem caixa aberto", comoSai: "mao", destinos: [FECHAMENTOS] },

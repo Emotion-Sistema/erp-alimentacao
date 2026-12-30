@@ -31,6 +31,19 @@
   refaz o preço no banco, e usei a própria `loja_preco_do_item` para conferir a escolha.
 - A ficha de AGORA (S5-H1): salvar uma ficha no meio de um "Pagar" pode recusá-lo (raro, visível, sem gravar nada).
 
+## Revisão do PR 764 (aprovado; ajustes antes de juntar)
+- **L3:** o arredondamento ficou numa função só, com `div` e vezes 0,0001. O `floor(x / y)` errava com denominador enorme e o
+  `/ 10000` cortava as casas. Achei o segundo pelo teste das 500 frações.
+- **L1:** `montarConsumo` foi exportada, e entrou o teste sorteado de 200 rodadas (semente fixa). Com o combo sem tipo de
+  produção (o cadastro exige), o caso "pela área do item" é o do adicional no combo, pela área da parte.
+- **L2 e S5-H1:** o "Pagar" tenta mais uma vez sozinho. Se falhar de novo, o cliente recebe a frase, a gerência recebe o alerta
+  (tipo novo nos avisos da loja) e nada é gravado.
+- 9 sabotagens novas, todas vermelhas.
+- Caminhos da loja na main de agora: 141 arquivos e 2264 testes, verdes, menos um, que não é da S5. O
+  `pedidos-historico` "mesa: pelo número da mesa" procurava mesa livre esperando erro, mas o abrir devolve o pedido que já está
+  aberto (`jaAberto`). Com um pedido de mesa deixado aberto por outro arquivo (no banco: pedido aberto 2 minutos antes, com
+  outra "Lia"), a linha do tempo trazia os celulares dele. Consertado no teste: a mesa já aberta fica de fora.
+
 ## Pendências
 - O totem reserva pelo código no papel dele, sem a 0211.
 - O detalhamento do consumo (`pedido_item_consumo`) da loja sem conferência contra a ficha (o cancelamento usa).
