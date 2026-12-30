@@ -230,13 +230,17 @@ function BlocoDeDescontos({ p, abrir }: { p: PaineisDeVendas; abrir: (n: NumeroA
     nome: g.nome,
     valor: g.eventos,
     texto: plural(g.eventos, "desconto", "descontos"),
-    aoAbrir: () =>
-      abrir({
-        alvo: "descontos",
-        titulo: `Descontos: ${g.nome}`,
-        ...(de === "tipo" ? { motivo: g.chave } : { pessoaId: g.pessoaId! }),
-        esperadoDe: (q) => soAtual("eventos", (de === "tipo" ? q.descontos?.porTipo : q.descontos?.porPessoa)?.find((y) => y.chave === g.chave)?.eventos),
-      }),
+    // "Sem autorização de outra pessoa" e "Sistema" não têm pessoa: sem lista por pessoa, sem clique (0081, L2 do PR 730).
+    aoAbrir:
+      de === "pessoa" && !g.pessoaId
+        ? undefined
+        : () =>
+            abrir({
+              alvo: "descontos",
+              titulo: `Descontos: ${g.nome}`,
+              ...(de === "tipo" ? { motivo: g.chave } : { pessoaId: g.pessoaId! }),
+              esperadoDe: (q) => soAtual("eventos", (de === "tipo" ? q.descontos?.porTipo : q.descontos?.porPessoa)?.find((y) => y.chave === g.chave)?.eventos),
+            }),
   });
   return (
     <BlocoDoPainel id="descontos" titulo="Descontos">

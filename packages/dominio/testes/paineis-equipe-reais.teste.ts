@@ -152,7 +152,7 @@ describe("B1 e L2: o texto livre do motivo e quem autorizou", () => {
 });
 
 describe("B2: o pedido online pago cancelado pela gerência é um cancelamento do pedido inteiro", () => {
-  it("cancelarPedidoOnlinePago: 1 cancelamento \"Pedido inteiro cancelado\", com as unidades, o valor e o motivo escrito", async () => {
+  it("cancelarPedidoOnlinePago com 2 produtos: 1 cancelamento \"Pedido inteiro cancelado\" (no painel e na lista), com as unidades, o valor e o motivo", async () => {
     await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100 });
     const pix = new ProvedorPixSimulado(db);
     const cartao = new ProvedorCartaoSimulado(db);
@@ -160,10 +160,13 @@ describe("B2: o pedido online pago cancelado pela gerência é um cancelamento d
     await registrarEntrada(db, socio, { itens: [{ ingredienteId: carne, quantidade: "10", local: "em_uso", valorCentavos: 1000 }] });
     const prato = await salvarProduto(db, socio, { nome: `Burger painéis ${s}`, categoriaId: cat, precoCentavos: 2500, tipoProducaoId: tipo, tempoPreparoMin: 10 });
     await salvarFicha(db, socio, { tipo: "produto", produtoId: prato.id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+    // Dois produtos (N2 da 2ª revisão do PR 730): o caminho real grava um cancelamento por item; o painel conta um só.
+    const suco = await salvarProduto(db, socio, { nome: `Suco painéis ${s}`, categoriaId: cat, precoCentavos: 1200, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+    await salvarFicha(db, socio, { tipo: "produto", produtoId: suco.id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
     const chaveDoCarrinho = `pr-${randomUUID()}`;
     await pagarPedidoOnline(
       db,
-      { chave: chaveDoCarrinho, receber: "retirada", itens: [{ produtoId: prato.id, quantidade: 3 }], cliente: { nome: "Cliente Fictício Painéis", telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: 7500 },
+      { chave: chaveDoCarrinho, receber: "retirada", itens: [{ produtoId: prato.id, quantidade: 3 }, { produtoId: suco.id, quantidade: 1 }], cliente: { nome: "Cliente Fictício Painéis", telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: 8700 },
       { contaId: null },
       pix,
     );
@@ -172,15 +175,23 @@ describe("B2: o pedido online pago cancelado pela gerência é um cancelamento d
     ).rows[0]!;
     const { aviso } = await pix.pagar(x.txid);
     expect((await tratarAvisoPix(db, pix, aviso)).resultados).toEqual(["pago"]);
+    const antes = await paineisDeVendas(db, gerente, {});
     await cancelarPedidoOnlinePago(db, gerente, { pedidoId: x.pedido, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave: `cancelar-${randomUUID()}` }, { pix, cartao });
     // O caminho real cancela item por item ("outro") e depois grava o fim: o painel junta os dois num cancelamento só.
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item_cancelamento k JOIN pedido_item i ON i.id = k.pedido_item_id JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${x.pedido} AND k.motivo_tipo = 'outro'`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item_cancelamento k JOIN pedido_item i ON i.id = k.pedido_item_id JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${x.pedido} AND k.motivo_tipo = 'outro'`.execute(db)).rows[0]!.n).toBe(2);
 
     const p = await paineisDeVendas(db, gerente, {});
     const todos = await listaInteira(gerente, { alvo: "cancelamentos", instante: p.agora });
     expect(doPedido(todos.linhas, x.pedido)).toEqual([
-      expect.objectContaining({ tipo: "cancelamento", motivo: "Pedido inteiro cancelado", texto: "Cliente desistiu pelo telefone", quantidade: 3, valorCentavos: 7500 }),
+      expect.objectContaining({ tipo: "cancelamento", motivo: "Pedido inteiro cancelado", texto: "Cliente desistiu pelo telefone", quantidade: 4, valorCentavos: 8700 }),
     ]);
+    // No painel: 1 evento a mais (no total e no motivo), com as 4 unidades e o valor; nada a mais em "Outro motivo".
+    const doMotivoNo = (q: typeof p, chave: string) => q.cancelamentos!.porMotivo.find((g) => g.chave === chave) ?? { eventos: 0, unidades: 0, centavos: 0 };
+    expect(p.cancelamentos!.eventos.atual - antes.cancelamentos!.eventos.atual).toBe(1);
+    expect(p.cancelamentos!.unidades.atual - antes.cancelamentos!.unidades.atual).toBe(4);
+    expect(p.cancelamentos!.centavos!.atual - antes.cancelamentos!.centavos!.atual).toBe(8700);
+    expect(doMotivoNo(p, "pedido_cancelado").eventos - doMotivoNo(antes, "pedido_cancelado").eventos).toBe(1);
+    expect(doMotivoNo(p, "outro").eventos - doMotivoNo(antes, "outro").eventos).toBe(0);
     expect(doPedido((await listaInteira(gerente, { alvo: "cancelamentos", motivo: "outro", instante: p.agora })).linhas, x.pedido)).toEqual([]);
     const doMotivo = await listaInteira(gerente, { alvo: "cancelamentos", motivo: "pedido_cancelado", instante: p.agora });
     expect(doPedido(doMotivo.linhas, x.pedido)).toHaveLength(1);

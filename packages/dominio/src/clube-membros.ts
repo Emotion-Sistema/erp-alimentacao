@@ -176,7 +176,10 @@ export async function fichaDoMembro(db: Banco, ator: Ator | null, dados: unknown
       }>`
         SELECT o.id, o.pedido_id, o.criado_em, o.receber, o.total_centavos AS total, o.desconto_centavos AS desconto, o.desconto_tipo,
           o.resgate_pontos AS usados,
-          coalesce((SELECT sum(g.pontos)::int FROM clube_ponto_movimento g WHERE g.loja_pedido_id = o.id AND g.tipo = 'ganho'), 0) AS ganhos,
+          -- Os pontos que o pedido de fato deu, como no extrato e na cópia dos dados (cliente-copia.ts): o ganho dele menos o
+          -- estorno desse ganho (o pedido cancelado depois do ganho mostra 0).
+          (SELECT coalesce(sum(m.pontos), 0)::int FROM clube_ponto_movimento g JOIN clube_ponto_movimento m ON m.id = g.id OR (m.lote_id = g.id AND m.tipo = 'estorno')
+             WHERE g.loja_pedido_id = o.id AND g.tipo = 'ganho') AS ganhos,
           (SELECT lp.estado FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id ORDER BY lp.id DESC LIMIT 1) AS estado,
           EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = o.pedido_id AND pf.situacao = 'cancelado') AS cancelado,
           coalesce((SELECT jsonb_agg(jsonb_build_object('nome', p.nome, 'quantidade', i.quantidade) ORDER BY i.id)
