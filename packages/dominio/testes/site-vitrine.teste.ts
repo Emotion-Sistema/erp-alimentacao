@@ -222,6 +222,43 @@ describe("preço com a escolha obrigatória: a mesma conta do cartão (`precoDoC
     await mudarPrecoNoSite(db, gerente, { pagina: "produto", ligado: false });
   });
 
+  for (const caso of ["o tamanho da opção é desativado", "o produto da opção passa a ter tamanho"] as const)
+    it(`combo montado e, depois, ${caso}: a opção não vale mais no site, como no cardápio (revisão do PR 759)`, async () => {
+      await mudarPrecoNoSite(db, gerente, { pagina: "produto", ligado: true });
+      const lanche = await produto({ precoCentavos: 900 });
+      const lancheCaro = await produto({ precoCentavos: 1200 });
+      const refri = await produto({ precoCentavos: 600, tamanhos: [{ nome: "Lata", acrescimoCentavos: 0 }, { nome: "600 ml", acrescimoCentavos: 300 }] });
+      const [lata, grande] = refri.tamanhos;
+      const combo = await produto({
+        precoCentavos: 3000,
+        tipoProducaoId: null,
+        tempoPreparoMin: null,
+        combo: {
+          partes: [
+            { nome: "Lanche", opcoes: [{ produtoId: lanche.id, acrescimoCentavos: 0 }, { produtoId: lancheCaro.id, acrescimoCentavos: 200 }] },
+            { nome: "Bebida", opcoes: [{ produtoId: refri.id, tamanhoId: lata!.id, acrescimoCentavos: 0 }, { produtoId: refri.id, tamanhoId: grande!.id, acrescimoCentavos: 300 }] },
+          ],
+        },
+      });
+      const site = async () =>
+        (await comoSite<{ preco_centavos: number; a_partir_de: boolean }>(`SELECT preco_centavos, a_partir_de FROM vitrine_preco WHERE pagina = 'produto' AND produto = '${await slugDe(combo.id)}'`)).map(
+          (x) => ({ precoCentavos: Number(x.preco_centavos), aPartirDe: x.a_partir_de }),
+        )[0];
+      const cartao = async () => precoDoCartao((await cardapioDaUnidade(db, gerente.unidadeId, "loja")).find((i) => i.id === combo.id)!);
+      expect(await site()).toEqual({ precoCentavos: 3000, aPartirDe: true });
+      if (caso === "o tamanho da opção é desativado") {
+        // A Lata sai do refri (fica inativa): a opção "refri Lata" do combo não vale; a bebida mais barata passa a ser a de 600 ml.
+        await salvarProduto(db, gerente, { id: refri.id, tamanhos: [{ id: grande!.id, nome: "600 ml", acrescimoCentavos: 300 }] });
+        expect(await site()).toEqual({ precoCentavos: 3300, aPartirDe: true });
+      } else {
+        // O lanche passa a ter tamanho: a opção do combo sem tamanho não vale; o lanche mais barato passa a ser o caro (+2,00).
+        await salvarProduto(db, gerente, { id: lanche.id, tamanhos: [{ nome: "P", acrescimoCentavos: 0 }, { nome: "G", acrescimoCentavos: 400 }] });
+        expect(await site()).toEqual({ precoCentavos: 3200, aPartirDe: true });
+      }
+      expect(await site()).toEqual(await cartao());
+      await mudarPrecoNoSite(db, gerente, { pagina: "produto", ligado: false });
+    });
+
   it("em produtos sorteados (grupos obrigatórios de mínimo 1 a 3, adicionais até 2 vezes, tamanhos): o site é o cartão", async () => {
     await mudarPrecoNoSite(db, gerente, { pagina: "produto", ligado: true });
     let semente = 209;

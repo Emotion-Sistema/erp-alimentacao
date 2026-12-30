@@ -1,9 +1,12 @@
--- O preço do site (vitrine_preco, 0052) com a MESMA conta do cartão da loja online, da mesa e do totem (`precoDoCartao`,
--- cardapio-comum.ts; decisão 0021, adendo de 30/12/2026): o menor preço que dá para montar, com cada adicional uma vez.
+-- O preço do site (vitrine_preco, 0052) com a conta do cartão da loja online, da mesa e do totem (`precoDoCartao`,
+-- cardapio-comum.ts; decisão 0021, adendo de 30/12/2026), SEM o estoque (o site não lê estoque; decisão 0040): o menor preço que
+-- dá para montar com o cadastro de agora, com cada adicional uma vez.
 --
 -- Antes a visão somava só o tamanho mais barato. Agora, no preço da loja (o canal do site):
 --   - o tamanho ativo mais barato;
---   - em cada parte ativa do combo, a opção ativa (de produto ativo) de menor acréscimo;
+--   - em cada parte ativa do combo, a opção ativa de menor acréscimo, só a que o cardápio aceita (cardapio.ts): produto ativo,
+--     que não é combo nem o próprio produto, e o tamanho da opção ativo nesse produto (sem tamanho, só se o produto não tem
+--     tamanho ativo);
 --   - em cada grupo OBRIGATÓRIO ativo do produto (mínimo 1 ou mais), os `minimo` adicionais ativos mais baratos, cada um uma vez
 --     (as telas do público só marcam cada adicional uma vez).
 --   "A partir de" quando há escolha obrigatória ou quando o tamanho ou a opção do combo muda o preço. Adicional opcional não muda.
@@ -35,7 +38,12 @@ LEFT JOIN LATERAL (
   FROM (
     SELECT min(o.acrescimo_centavos) AS menor, count(DISTINCT o.acrescimo_centavos) > 1 AS varia, count(o.id) AS n
     FROM combo_parte cp
-    LEFT JOIN combo_opcao o ON o.parte_id = cp.id AND o.ativo AND EXISTS (SELECT 1 FROM produto op WHERE op.id = o.produto_id AND op.ativo)
+    LEFT JOIN combo_opcao o ON o.parte_id = cp.id AND o.ativo AND EXISTS (
+      SELECT 1 FROM produto op
+      WHERE op.id = o.produto_id AND op.ativo AND NOT op.combo AND op.id <> p.id
+        AND CASE WHEN o.tamanho_id IS NULL
+          THEN NOT EXISTS (SELECT 1 FROM produto_tamanho zt WHERE zt.produto_id = op.id AND zt.ativo)
+          ELSE EXISTS (SELECT 1 FROM produto_tamanho zt WHERE zt.id = o.tamanho_id AND zt.produto_id = op.id AND zt.ativo) END)
     WHERE cp.combo_id = p.id AND cp.ativo
     GROUP BY cp.id
   ) x
