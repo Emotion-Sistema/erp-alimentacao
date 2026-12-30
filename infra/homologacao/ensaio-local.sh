@@ -39,6 +39,7 @@ $(chaves_web_push)
 ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 ERP_CHAVE_ENTREGA=$(openssl rand -base64 32)
 ERP_CHAVE_ACOMPANHE=$(openssl rand -base64 32)
+ERP_CHAVE_IP_LOJA=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
@@ -319,6 +320,9 @@ done
 # texto do aviso), nunca o token; grava o fato e marca o aviso; a gestão só grava o fato; a loja e o totem não tocam na tabela.
 [ "$(sql "SELECT has_column_privilege('erp_worker', 'totem', 'token_resumo', 'SELECT') OR has_column_privilege('erp_worker', 'totem_pago_visto', 'visto_em', 'UPDATE') OR has_column_privilege('erp_app', 'totem_pago_visto', 'aviso_id', 'UPDATE') OR has_table_privilege('erp_app', 'totem_pago_visto', 'DELETE') OR has_table_privilege('erp_worker', 'totem_pago_visto', 'DELETE') OR has_table_privilege('erp_loja', 'totem_pago_visto', 'SELECT') OR has_table_privilege('erp_totem', 'totem_pago_visto', 'SELECT')")" = f ] || falha "o worker lê o token do totem, alguém muda a hora do Pix pago visto, a gestão marca o aviso, alguém apaga o fato, ou a loja ou o totem leem a tabela"
 [ "$(sql "SELECT has_column_privilege('erp_worker', 'totem', 'nome', 'SELECT') AND has_column_privilege('erp_worker', 'totem_pago_visto', 'aviso_id', 'UPDATE') AND has_column_privilege('erp_worker', 'totem_pago_visto', 'origem', 'INSERT') AND has_column_privilege('erp_worker', 'totem_pago_visto', 'pago_em', 'INSERT') AND has_column_privilege('erp_app', 'totem_pago_visto', 'origem', 'INSERT') AND has_column_privilege('erp_app', 'totem_pago_visto', 'pago_em', 'INSERT')")" = t ] || falha "o worker sem o nome do totem ou sem marcar o aviso do Pix pago visto, ou a gestão sem gravar o fato"
+# Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker, só nas colunas que usa.
+[ "$(sql "SELECT has_any_column_privilege('erp_app', 'loja_pagamento_erro', 'SELECT') OR has_any_column_privilege('erp_app', 'loja_pagamento_erro', 'INSERT') OR has_any_column_privilege('erp_app', 'loja_pagamento_erro', 'UPDATE') OR has_any_column_privilege('erp_loja', 'loja_pagamento_erro', 'SELECT') OR has_any_column_privilege('erp_totem', 'loja_pagamento_erro', 'SELECT') OR has_table_privilege('erp_worker', 'loja_pagamento_erro', 'DELETE') OR has_column_privilege('erp_worker', 'loja_pagamento_erro', 'primeira_em', 'UPDATE')")" = f ] || falha "a gestão, a loja ou o totem mexem nos erros da conferência online, ou o worker apaga ou muda a primeira hora"
+[ "$(sql "SELECT has_column_privilege('erp_worker', 'loja_pagamento_erro', 'loja_pagamento_id', 'INSERT') AND has_column_privilege('erp_worker', 'loja_pagamento_erro', 'seguidos', 'UPDATE') AND has_column_privilege('erp_worker', 'loja_pagamento_erro', 'desistiu_em', 'UPDATE') AND has_column_privilege('erp_worker', 'loja_pagamento_erro', 'seguidos', 'SELECT')")" = t ] || falha "o worker sem contar, zerar ou desistir nos erros da conferência online"
 # As colunas do totem que o worker lê são EXATAMENTE o número e o nome (nada do pareamento, do token ou dos códigos).
 [ "$(sql "SELECT coalesce(string_agg(column_name, ',' ORDER BY column_name), '') FROM information_schema.column_privileges WHERE grantee = 'erp_worker' AND table_schema = 'public' AND table_name = 'totem' AND privilege_type = 'SELECT'")" = "id,nome" ] || falha "o worker lê do totem outras colunas além do número e do nome"
 # A TV de retirada (migração 0157, decisão 0077): o mesmo molde do totem. A gestão não lê o resumo do token nem o do código,
@@ -794,6 +798,10 @@ compose exec -T gestao printenv ERP_WEB_PUSH_CHAVE_PRIVADA >/dev/null 2>&1 && fa
 [ "$(compose exec -T gestao printenv ERP_CHAVE_ACOMPANHE 2>/dev/null)" = "$(grep '^ERP_CHAVE_ACOMPANHE=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "a gestão não recebeu a chave do Acompanhe"
 [ "$(compose exec -T totem printenv ERP_CHAVE_ACOMPANHE 2>/dev/null)" = "$(grep '^ERP_CHAVE_ACOMPANHE=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "o totem não recebeu a chave do Acompanhe (decisão 0076, adendo do totem)"
 compose exec -T loja printenv ERP_CHAVE_ACOMPANHE >/dev/null 2>&1 && falha "a chave do Acompanhe chegou à loja"
+[ "$(compose exec -T loja printenv ERP_CHAVE_IP_LOJA 2>/dev/null)" = "$(grep '^ERP_CHAVE_IP_LOJA=' "$TEMP/erp.env" | cut -d= -f2-)" ] || falha "a loja não recebeu a chave do resumo do IP (decisão 0053, B4)"
+for servico in gestao worker totem; do
+  compose exec -T "$servico" printenv ERP_CHAVE_IP_LOJA >/dev/null 2>&1 && falha "a chave do resumo do IP chegou ao serviço $servico (só a loja a recebe)"
+done
 for _ in $(seq 1 30); do
   compose logs worker 2>/dev/null | grep -q "avisos no celular ligados" && break
   sleep 2

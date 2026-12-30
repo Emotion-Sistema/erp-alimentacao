@@ -1,6 +1,20 @@
 # Estado atual do projeto
 
-Atualizado em: 29/12/2026
+Atualizado em: 30/12/2026
+
+**29-30/12, noite e madrugada (vale sobre os itens abaixo)**: diário `diario/2026-12-30-coordenacao-noite.md`. Nada publicado em produção.
+- ENTROU (conferido no GitHub): 710 (mesa QR; 0196), 711, 714 (Clube no pagar na entrega; 0190), 716, 718 (E32 PR 2), 723 (E30, contas
+  só de sócios e ADM), 724, 725, 726, 727 (E30 PR 2, lançar; 0197), 728 (auditoria), 729, 731, 733, 734, 736 (E30 PR 3, aprovar; 0200),
+  738, 739.
+- EM ANDAMENTO: 696 totem L13/L14 (reprovado na rodada 4); 715 S2 (0198, leves); 719 G2 (0195, aprovado, auto-merge ligado); 730 E33
+  PR 2 (reprovado 2x) e 742 E33 PR 3 (espera o 730); 732 caixa sem lançar em dobro (reprovado 2x); 735 chamado (0199, reprovado); 737
+  boas-vindas no pagar na entrega (0201) e 741; 740 E30 PR 4, pagar (0202); S3 em `fix/seg-s3-id-da-loja` (0203).
+- DECISÕES do responsável: Programador aprova contas a pagar; brinde no caso raro "Ganha no próximo"; cartão da empresa = paga no dia;
+  estorno do pagamento por quem registrou, com motivo; chamado "Normal no começo" (urgente aos 6 min); registrar a correção do caixa
+  (732). Às ~03h de 30/12: "responda o que vc recomendar e amanhã me fala"; cada decisão da noite vai para o relatório da manhã.
+- MIGRAÇÕES na `main`: até a 0200 (acima da 0180: 0181, 0182, 0185, 0190, 0196, 0197, 0200). Reservas: 0195 (719), 0198 (715), 0199
+  (735), 0201 (737), 0202 (740), 0203 (S3). 0184 = branch guardada (não usar). Livres: 0186-0189, 0191-0194. Só número reservado pelo
+  coordenador; migração que depende de tabela de outra precisa de número MAIOR.
 
 **29/12, tarde parte 2 (vale sobre os itens abaixo)**: diário `diario/2026-12-29-coordenacao-tarde-2.md`. Nada publicado em produção.
 - JUNTADOS: 690 (0178), 691 (0175), 694 (0177), 695 (0176), 700 (E30 PR 1; 0185), 701 (E31 PR 1; 0181), 702 (E32 PR 1), 704 (CI só
@@ -53,31 +67,7 @@ Atualizado em: 29/12/2026
 - CI: a conta pessoal Free roda 20 jobs ao mesmo tempo e cada PR usa 14. GitHub Pro dá 40; assinado em 29/12.
 - O coordenador faz o push dos construtores do tipo "construtor", que por papel não fazem push.
 
-**28-29/12 (vale sobre os itens abaixo)**: diário `diario/2026-12-29-coordenacao.md`.
-- GitHub Pro assinado (29/12); domínio: 3 cuidados feitos (29/12).
-- JUNTADOS na `main` (nada publicado em produção):
-  - 672: roteiro do ensaio do Portão 3 atualizado (totem real, senha para todos, Mesa na TV). Só docs.
-  - 673: carga de novo depois do G3 (G1, G3, G4 resolvidos; G2 a vigiar).
-  - 674: carga do totem (cenário e, 2 totens e 1 TV, até 5x) e "não medido" no relatório.
-  - 675: Portão 3 fechado (cérebro; ensaio com a equipe DISPENSADO pelo responsável).
-  - 676: site, endereço único quando dois nomes colidem. Migração **0172**.
-  - 677: leves da Mesa 12 na TV (L1 custo, H15, H16, ordem da publicação na skill `publicar`). Migração **0171**.
-  - 678: mesa pelo QR, leitura leve e comanda em memória por 2 s (G2: p95 no 5x de 2,3 s para 142 ms).
-  - 679: backup com arquivos agrupados e 2 envios ao mesmo tempo (medido 339 s para 7 s).
-  - 680: skill `publicar`, a volta da mesa da TV em produção é manual (sem `banco:reverter`).
-  - 681: leves dos PRs 676 e 679.
-  - 682: senha impressa no balcão em 80 mm com o QR do Acompanhe (plano da senha, PR 9; 0077 H17-H20).
-  - 683: mesa pelo QR, "Mesa" e "Seu total" iguais à conta do caixa (com Clube).
-- EM ANDAMENTO: PR 684 (aviso "Senha pronta" no celular pelo Acompanhe, plano da senha PR 10, migração 0173 reservada);
-  L13/L14 do totem (antes do cartão real); planos da E30 e das E31-E34; `fix/mesa-qr-servico-e-nomes` (leves do 683: "Seu total"
-  sem serviço; nomes iguais na conta dividida). PR 685 (docs da decisão 0061) refaz o antigo 331.
-- Migrações: a última na `main` é a 0172; a 0173 está no PR 684. Livres a partir da 0174.
-- PRs antigos 318, 319 e 221 fechados (conteúdo já na `main` ou velho; podem ser reabertos). O 331 foi refeito (PR 685).
-- Lições:
-  - (a) o construtor rodou só um arquivo de testes e deixou passar falhas em testes vizinhos: rodar a pasta do assunto inteira.
-  - (b) o job "O que mudou" da CI do 678 foi cancelado porque o `git fetch` do checkout travou 5 min (rede do GitHub, não o
-    código); com a causa achada, rodou de novo só esse job.
-  - (c) em 28/12 o limite semanal de uso parou um agente no meio; nada pela metade foi para a `main`.
+**28-29/12**: resumo em `diario/2026-12-29-coordenacao.md` (PRs 672 a 683, GitHub Pro, domínio, lições).
 
 **27/12, noite: Portão 3 FECHADO (vale sobre os itens abaixo)**
 - Parte 1 (segurança da área pública): feita; as 7 correções estão na `main` desde 26/12.
@@ -1016,6 +1006,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 29-30/12/2026 (noite e madrugada) | Coordenação: E30 PR 2 e 3, auditoria, Clube, mesa, testes; decisões da E30 e do chamado | 18 PRs juntados (710 a 739); 10 abertos; responsável deixou o coordenador decidir pela recomendação | `diario/2026-12-30-coordenacao-noite.md` |
 | 29/12/2026 (tarde, parte 2) | Coordenação: E30-E34 PR 1, segurança da loja, CI, LGPD | 12 PRs juntados (690 a 713); 13 em revisão; GitHub Pro assinado | `diario/2026-12-29-coordenacao-tarde-2.md` |
 | 29/12/2026 (tarde) | Coordenação: senha, mesa, planos E30-E34, sondagem de segurança, TVs | 10 PRs juntados (683 a 699); 9 abertos; E30-E34 aprovadas; backup em 6 s | `diario/2026-12-29-tarde.md` |
 | 27/12/2026 | Totem: fila da manhã (desde o PR 655) | 17 PRs juntados (654 a 639); 660 em conserto, 662 em revisão, A6 e A7 em construção; chave do Mercado Pago espera decisão | `diario/2026-12-27-totem-fila-da-manha.md` |
