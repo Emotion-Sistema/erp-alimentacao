@@ -126,6 +126,11 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "loja_online.cartao_sem_confirmacao": { icone: "dinheiro", titulo: "Cartão online sem confirmação", comoSai: "mao", destinos: [] },
   // Pix online (ou do totem) encerrado e o banco não respondeu até o fim da janela (faxina, defeito 8): conferir no banco.
   "loja_online.pix_sem_confirmacao": { icone: "dinheiro", titulo: "Pix não conferido", comoSai: "mao", destinos: [] },
+  // Pagamento online (Pix ou cartão, da loja ou do totem) cuja conferência deu erro até o limite (revisão das filas, PR 461,
+  // pendência 3): o sistema desistiu, o pedido não foi feito; conferir no provedor e, se foi pago, devolver por lá.
+  "loja_online.pagamento_sem_conferir": { icone: "dinheiro", titulo: "Pagamento online não conferido", comoSai: "mao", destinos: [] },
+  // O Pix integrado desligado no worker com Pix online antigos sem conferência (revisão do PR 719, N2): um por episódio.
+  "loja_online.pix_desligado": { icone: "dinheiro", titulo: "Pix online sem conferência", comoSai: "mao", destinos: [] },
   // Muitos códigos de funcionário errados na loja online (decisão 0061, revisão): o limite total foi atingido e ninguém
   // liga o desconto por até 15 minutos. Só avisa (pode ser um ataque à loja).
   "loja_online.codigo_limite_total": { icone: "escudo", titulo: "Muitos códigos errados na loja online", comoSai: "mao", destinos: [] },
