@@ -625,7 +625,7 @@ export const FUNCOES_DA_LOJA: string[] = [
   // O estado do último chamado do próprio celular (migração 0199, regra 7: a hora do envio e dois sim ou não; SECURITY DEFINER).
   "mesa_chamado_situacao(integer)",
   // A conta pedida sem ter entrado ainda em aberto na mesa (migração 0199, revisão do PR 735, B2: só sim ou não).
-  "mesa_conta_sem_entrar_em_aberto(integer, text)",
+  "mesa_sem_entrar_em_aberto(integer, text)",
   // A capacidade da cozinha por quem entrou nos tablets (decisão 0065, migração 0082): a previsão do carrinho. Só números.
   "capacidade_por_quem_entrou(integer)",
   // Clube E-MOTION (migração 0090, decisão 0072): a versão das regras que vale agora e o membro ativo da conta (só leem o

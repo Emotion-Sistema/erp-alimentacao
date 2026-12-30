@@ -661,10 +661,11 @@ describe("cada celular é um cliente", () => {
       for (const motivo of ["conta", "outro"])
         await sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, natureza, prioridade, expira_em, dados, criado_em)
           VALUES (${unidade}, ARRAY['atendente'], 'mesa.chamado', 'teste', 'operacional', 'normal', now() + interval '1 hour', ${JSON.stringify({ mesa: "m10", motivo })}::jsonb, now() - interval '1 minute')`.execute(db);
-      // O aviso da conta de antes já foi respondido (revisão do PR 735, B2: em aberto, o toque novo seria o mesmo chamado).
+      // Os avisos de antes já foram respondidos (revisão do PR 735, B2 e L3: um chamado da mesa em aberto, de qualquer motivo,
+      // faria do toque novo o mesmo chamado).
       await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, visto_em, resolvido_em)
         SELECT id, ${atendente.usuarioId}, 'atendente', now(), now() FROM aviso
-        WHERE tipo = 'mesa.chamado' AND unidade_id = ${unidade} AND dados->>'mesa' = 'm10' AND dados->>'motivo' = 'conta' AND NOT (dados ? 'sessaoId')`.execute(db);
+        WHERE tipo = 'mesa.chamado' AND unidade_id = ${unidade} AND dados->>'mesa' = 'm10' AND NOT (dados ? 'sessaoId') ON CONFLICT DO NOTHING`.execute(db);
       const antes = { conta: await conta("conta"), outro: await conta("outro") };
       // A conta sai de novo (o de antes tem mais de 30 s e foi respondido); repetida logo depois, um aviso só; outra coisa espera os 5 min.
       await chamarPelaMesa(db, codigo, null, { motivo: "conta" });
@@ -765,6 +766,39 @@ describe("cada celular é um cliente", () => {
       const r = await reforcosDe(m.sessaoId);
       expect(r.map((x) => [x.degrau, x.prioridade])).toEqual([[2, "urgente"]]);
       expect(r[0]!.texto).toMatch(/espera há 6 min sem resposta/);
+    });
+
+    // Revisão do PR 735, 2ª rodada.
+    it("L2 (2ª rodada): ajustar e outra coisa junto: um reforço só e um urgente só (o aviso junto, que já existia, fica coberto pelo urgente)", async () => {
+      const m = await celularNaMesa("m7", "Lu R");
+      await m.chamar("ajustar");
+      await m.chamar("outro", 0.5);
+      await avisarChamadosCalados(db, m.aos(2.5));
+      expect(await m.avisos()).toHaveLength(2);
+      for (const min of [3.5, 6.5, 9, 12, 20]) await reforcarChamados(db, m.aos(min));
+      expect((await reforcosDe(m.sessaoId)).map((r) => r.degrau)).toEqual([1, 2]);
+    });
+
+    it("L3 (2ª rodada): sem ter entrado, 30 min de insistência em todos os motivos com o chamado da mesa em aberto: 1 aviso, 1 reforço e 1 urgente", async () => {
+      const codigo = await mesaComQr("m8");
+      const unidade = supervisor.unidadeId!;
+      const daMesa = async () =>
+        (await sql<{ id: string }>`SELECT id::text FROM aviso WHERE tipo = 'mesa.chamado' AND unidade_id = ${unidade} AND dados->>'mesa' = 'm8' AND NOT (dados ? 'sessaoId') AND criado_em > now() - interval '1 hour' ORDER BY id`.execute(db)).rows.map((r) => r.id);
+      // O primeiro toque há 31 s (fora da janela de 30 s da conta), como o aviso de verdade grava.
+      await sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, natureza, prioridade, expira_em, dados, criado_em)
+        VALUES (${unidade}, ARRAY['atendente', 'supervisor'], 'mesa.chamado', 'Mesa 8: um cliente chamou o atendente (pedir a conta).', 'operacional', 'normal',
+          now() + interval '1 hour', ${JSON.stringify({ mesa: "m8", motivo: "conta" })}::jsonb, now() - interval '31 seconds')`.execute(db);
+      const [primeiro] = await daMesa();
+      const agora = new Date((await sql<{ t: Date }>`SELECT now() AS t`.execute(db)).rows[0]!.t);
+      const aos = (min: number) => new Date(agora.getTime() + min * 60_000);
+      const motivos = ["conta", "ajustar", "outro"] as const;
+      for (const min of [1, 3.5, 5, 6.5, 10, 20, 30]) {
+        for (const motivo of motivos) await chamarPelaMesa(db, codigo, null, { motivo });
+        await reforcarChamados(db, aos(min));
+      }
+      expect(await daMesa()).toEqual([primeiro]);
+      const r = (await sql<{ degrau: number }>`SELECT (dados->>'degrau')::int AS degrau FROM aviso WHERE tipo = 'mesa.chamado_reforco' AND (dados->>'ancoraId')::bigint = ${primeiro}::bigint ORDER BY id`.execute(db)).rows;
+      expect(r.map((x) => x.degrau)).toEqual([1, 2]);
     });
 
     it("L1: 9 chamados ao mesmo tempo do mesmo celular dão 1 aviso só (a trava do celular)", async () => {
@@ -877,11 +911,20 @@ describe("limite de requisições", () => {
     expect((await entrarNaMesa(db, codigo, {}, null, null, minutoDoFuturo(501))).numero).toBe(ENTRADAS_POR_MINUTO_NA_COMANDA + 1);
   });
 
-  it("chamado sem ter entrado: um aviso por mesa e motivo a cada 5 minutos", async () => {
+  it("chamado sem ter entrado: com o chamado da mesa em aberto, qualquer toque é o mesmo chamado; respondido, a conta sai na hora", async () => {
     const codigo = await mesaComQr("m3");
     const conta = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm3' AND NOT (dados ? 'sessaoId')`.execute(db)).rows[0]!.n;
+    const responder = () =>
+      sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, visto_em, resolvido_em)
+        SELECT id, ${atendente.usuarioId}, 'atendente', now(), now() FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm3' AND NOT (dados ? 'sessaoId')
+        ON CONFLICT DO NOTHING`.execute(db);
+    await responder();
     const antes = await conta();
     for (let i = 0; i < 5; i++) await chamarPelaMesa(db, codigo, null, { motivo: "outro" });
+    // A conta com o "outro" ainda em aberto: o mesmo chamado (revisão do PR 735, 2ª rodada, L3).
+    await chamarPelaMesa(db, codigo, null, { motivo: "conta" });
+    expect((await conta()) - antes).toBe(1);
+    await responder();
     await chamarPelaMesa(db, codigo, null, { motivo: "conta" });
     expect((await conta()) - antes).toBe(2);
   });

@@ -355,7 +355,9 @@ export async function marcarVistos(db: Banco, ator: Ator | null, dados: unknown)
       ORDER BY aviso_id, usuario_id FOR UPDATE`.execute(trx);
     const r = await trx
       .updateTable("aviso_destino")
-      .set({ visto_em: sql<Date>`now()` })
+      // Nunca antes da entrega (o CHECK visto_em >= entregue_em, migração 0004; revisão do PR 735, 2ª rodada, L4): a entrega
+      // gravada por uma transação que começou depois desta tem a hora dela à frente do now() daqui.
+      .set({ visto_em: sql<Date>`greatest(now(), entregue_em)` })
       .where("usuario_id", "=", ator.usuarioId)
       .where("aviso_id", "in", p.data.ids.map(String))
       .where("visto_em", "is", null)
@@ -412,7 +414,7 @@ export async function resolverAviso(db: Banco, ator: Ator | null, avisoId: numbe
     // `now()` é a hora em que ESTA transação começou. Se a central marcou o aviso como visto enquanto esta esperava a trava
     // (o "visto" e o "Li e entendi" chegam juntos), o visto gravado é mais novo que o nosso `now()`: o resolvido fica no mais
     // novo dos dois, para nunca ficar antes do visto (a regra do banco recusa; CI do PR 702, avisos.spec).
-    await sql`UPDATE aviso_destino SET visto_em = coalesce(visto_em, now()), resolvido_em = coalesce(resolvido_em, greatest(now(), visto_em))
+    await sql`UPDATE aviso_destino SET visto_em = coalesce(visto_em, greatest(now(), entregue_em)), resolvido_em = coalesce(resolvido_em, greatest(now(), visto_em, entregue_em))
       WHERE usuario_id = ${ator.usuarioId} AND aviso_id = ${String(avisoId)} AND resolvido_em IS NULL`.execute(trx);
   });
 }

@@ -377,7 +377,7 @@ As regras 4, 5 e 7 do responsável (29/12/2026; a regra inteira no item 2 da atu
    - **B2:** sem ter entrado, com um aviso da conta da mesa ainda em aberto (sem resposta, não vencido), o toque novo é o
      mesmo chamado (regra 6), e o escalonamento cuida dele; respondido, o próximo toque avisa na hora (L4). A janela de 30 s
      continua só para juntar toques seguidos. Antes, tocar a cada 31 s por 5 minutos dava 30 cartões. A loja pergunta por uma
-     função estreita (`mesa_conta_sem_entrar_em_aberto`, só sim ou não).
+     função estreita (`mesa_sem_entrar_em_aberto`, só sim ou não; desde a 2ª rodada, para qualquer motivo).
    - **L1:** o que o cliente lê é sempre de um mesmo chamado (a situação, a hora e os motivos). O chamado guardado, ainda sem
      aviso, aparece como "Chamado registrado às HH:MM (motivo)".
    - **L2:** a cadeia do chamado vai da hora dele até 12 horas depois (e não as 12 horas antes de agora): o cartão resolvido
@@ -391,6 +391,19 @@ As regras 4, 5 e 7 do responsável (29/12/2026; a regra inteira no item 2 da atu
    "urgente" e, sem ter entrado, um por mesa e motivo a cada 5 minutos. A 0199 o recria com as regras daqui: o chamado sai
    "normal" (H-G4-3) e, sem ter entrado, "Pedir a conta" junta só os toques de 30 s e não repete com a conta da mesa ainda em
    aberto (B2). O resto é o da 0198 letra por letra, e a volta devolve o dela inteiro.
+9. **Revisão do PR 735, 2ª rodada (aprovado com 4 leves; decisões do coordenador):**
+   - **L1, a loja de antes com o banco novo:** o atualizador migra o banco antes de trocar os apps, e a loja de antes grava o
+     chamado "urgente". O gatilho da 0199 aceita "normal" ou "urgente" no `mesa.chamado` da loja; o código novo grava
+     "normal". **Risco aceito:** a loja pode gravar um chamado urgente; o resto da conferência (cargos, texto, dados, janela)
+     continua igual.
+   - **L2:** o aviso do celular que já existia quando o urgente de um mais antigo saiu fica coberto por ele (o urgente levou
+     os motivos dele) e não ganha degraus próprios. Antes, "ajustar" e "outra coisa" junto davam dois pares de reforço.
+   - **L3, sem ter entrado, qualquer motivo:** com um chamado da mesa sem celular ainda em aberto (de qualquer motivo), um
+     toque novo não cria outro aviso (é o mesmo chamado; `mesa_sem_entrar_em_aberto`, antes só da conta). Sem o celular não
+     há onde guardar o motivo novo para juntar: quem atende vai à mesa do mesmo jeito, e o reforço e o urgente cuidam dele.
+     Respondido, o próximo toque avisa (a conta na hora; os outros, passados os 5 minutos do mesmo motivo).
+   - **L4:** o "visto" (e o "resolvido") nunca fica antes da entrega (`greatest(now(), entregue_em)`): a entrega gravada por
+     uma transação que começou depois deixava o "marcar vistos" violar o CHECK da migração 0004.
 A migração 0199 também cria o índice `aviso_mesa_chamado_em` (a volta de 30 s não varre todos os avisos), com `lock_timeout`
 de 5 s, e troca a `mesa_chamados_em_aberto` da 0196 (a volta a devolve letra por letra; com degraus gravados, a volta é
 recusada). Testes (PostgreSQL real, com sabotagens): `packages/dominio/testes/mesa-qr.teste.ts`,

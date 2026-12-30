@@ -13,7 +13,7 @@
 --    mais o próximo chamado (regra c).
 -- 4. `mesa_chamado_situacao(sessão)`: o que o celular mostra (a situação, a hora no fuso da loja e os motivos; nada de
 --    funcionário nem de id). SECURITY DEFINER, caminho de busca fixo, só para o erp_loja (e, pela regra geral, a gestão e o worker).
--- 4b. `mesa_conta_sem_entrar_em_aberto(loja, mesa)`: se a mesa já tem a conta pedida sem celular ainda sem resposta (só sim ou
+-- 4b. `mesa_sem_entrar_em_aberto(loja, mesa)`: se a mesa já tem um chamado sem celular ainda sem resposta (só sim ou
 --    não; SECURITY DEFINER, só para o erp_loja e, pela regra geral, a gestão e o worker).
 -- 5. Um índice dos avisos do chamado pela hora: a volta do worker (a cada 30 s) não varre todos os avisos. A tabela `aviso` é
 --    usada pelo sistema inteiro: a criação espera no máximo 5 s pela trava (a migração falha e é rodada de novo).
@@ -152,23 +152,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 REVOKE ALL ON FUNCTION mesa_chamado_situacao(integer) FROM PUBLIC;
 
--- "Pedir a conta" sem ter entrado (revisão do PR 735, B2): se a mesa já tem um aviso da conta sem celular ainda em aberto (sem
--- resposta da cadeia, não vencido), o toque novo é o mesmo chamado (regra 6). Só sim ou não; a loja não lê quem resolveu.
-CREATE FUNCTION mesa_conta_sem_entrar_em_aberto(p_unidade_id integer, p_mesa text)
+-- O chamado sem ter entrado (revisão do PR 735, B2 e, na 2ª rodada, L3): se a mesa já tem um aviso do chamado sem celular, de
+-- qualquer motivo, ainda em aberto (sem resposta da cadeia, não vencido), o toque novo é o mesmo chamado (regra 6) e o
+-- escalonamento cuida dele. Só sim ou não; a loja não lê quem resolveu.
+CREATE FUNCTION mesa_sem_entrar_em_aberto(p_unidade_id integer, p_mesa text)
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM aviso a
-    WHERE a.unidade_id = p_unidade_id AND a.tipo = 'mesa.chamado' AND a.dados->>'mesa' = p_mesa AND a.dados->>'motivo' = 'conta'
+    WHERE a.unidade_id = p_unidade_id AND a.tipo = 'mesa.chamado' AND a.dados->>'mesa' = p_mesa
       AND NOT (a.dados ? 'sessaoId') AND a.criado_em > now() - interval '12 hours'
       AND (a.expira_em IS NULL OR a.expira_em > now())
       AND mesa_chamado_respondido_em(a.id) IS NULL)
 $$;
-REVOKE ALL ON FUNCTION mesa_conta_sem_entrar_em_aberto(integer, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION mesa_sem_entrar_em_aberto(integer, text) FROM PUBLIC;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
-    GRANT EXECUTE ON FUNCTION mesa_chamado_situacao(integer), mesa_conta_sem_entrar_em_aberto(integer, text) TO erp_loja;
+    GRANT EXECUTE ON FUNCTION mesa_chamado_situacao(integer), mesa_sem_entrar_em_aberto(integer, text) TO erp_loja;
   END IF;
 END $$;
 
@@ -229,13 +230,13 @@ BEGIN
         AND cardinality(v_motivos) = (SELECT count(DISTINCT x) FROM unnest(v_motivos) x);
       IF v_chaves = ARRAY['mesa', 'motivo'] THEN
         v_rotulo := 'um cliente';
-        -- Sem ter entrado: um por mesa e motivo a cada 5 minutos; "Pedir a conta" junta só os toques de 30 s e, com a conta da
-        -- mesa ainda em aberto (sem resposta), é o mesmo chamado (a mesma regra do código, sob a trava dele; 0199, regra 2 do
-        -- responsável e revisão do PR 735, B2).
+        -- Sem ter entrado: um por mesa e motivo a cada 5 minutos ("Pedir a conta": 30 s) e, com um chamado da mesa sem celular
+        -- ainda em aberto (sem resposta, de qualquer motivo), é o mesmo chamado (a mesma regra do código, sob a trava dele;
+        -- 0199, regra 2 do responsável e revisão do PR 735, B2 e L3).
         ok := ok AND NOT EXISTS (SELECT 1 FROM aviso a WHERE a.unidade_id = NEW.unidade_id AND a.tipo = 'mesa.chamado' AND a.dados ->> 'mesa' = v_mesa
                             AND a.dados ->> 'motivo' = d ->> 'motivo' AND NOT (a.dados ? 'sessaoId')
                             AND a.criado_em > now() - CASE WHEN d ->> 'motivo' = 'conta' THEN interval '30 seconds' ELSE interval '5 minutes' END)
-          AND (d ->> 'motivo' IS DISTINCT FROM 'conta' OR NOT mesa_conta_sem_entrar_em_aberto(NEW.unidade_id, v_mesa));
+          AND NOT mesa_sem_entrar_em_aberto(NEW.unidade_id, v_mesa);
       ELSIF v_chaves IN (ARRAY['chamadoId', 'mesa', 'motivo', 'pedidoId', 'sessaoId'], ARRAY['chamadoId', 'mesa', 'motivo', 'motivos', 'pedidoId', 'sessaoId']) THEN
         SELECT coalesce(s.nome, 'Cliente ' || s.numero) INTO v_rotulo
         FROM mesa_sessao s JOIN mesa_qr q ON q.id = s.mesa_qr_id JOIN pedido p ON p.id = s.pedido_id
@@ -254,7 +255,10 @@ BEGIN
       END IF;
       -- 0199 (H-G4-3, decidida pelo responsável em 30/12/2026): o aviso do chamado sai "normal"; o urgente é o degrau 2 do
       -- escalonamento, que o worker grava.
-      ok := ok AND NEW.prioridade = 'normal' AND EXISTS (SELECT 1 FROM mesa_qr q WHERE q.unidade_id = NEW.unidade_id AND q.mesa = v_mesa);
+      -- Aceita também "urgente" (revisão do PR 735, 2ª rodada, L1): o atualizador migra o banco antes de trocar os apps, e a loja
+      -- de antes grava "urgente"; sem isso, o "Chamar o atendente" quebrava até a loja nova subir (ou para sempre, se a
+      -- atualização voltasse só os apps). O resto da conferência (cargos, texto, dados, janela) é o mesmo.
+      ok := ok AND NEW.prioridade IN ('normal', 'urgente') AND EXISTS (SELECT 1 FROM mesa_qr q WHERE q.unidade_id = NEW.unidade_id AND q.mesa = v_mesa);
       v_sufixo := ': ' || v_rotulo || ' chamou o atendente ('
         || (SELECT string_agg(CASE x.mo WHEN 'ajustar' THEN 'ajustar o pedido' WHEN 'conta' THEN 'pedir a conta' ELSE 'outra coisa' END, ' + ' ORDER BY x.n)
             FROM unnest(v_motivos) WITH ORDINALITY x(mo, n)) || ').';

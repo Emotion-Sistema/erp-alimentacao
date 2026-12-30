@@ -382,6 +382,11 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
     await chamarPelaMesa(loja, codigo, null, { motivo: "outro" });
     const sem = (await daMesa("mesa.chamado")).at(-1)!;
     expect(sem.texto).toMatch(/: um cliente chamou o atendente \(outra coisa\)\.$/);
+    // Respondido (como antes da central gravava: só a data em aviso_destino), para o "certo" sem celular do item 4 não ser o
+    // mesmo chamado em aberto da mesa (revisão do PR 735, 2ª rodada, L3).
+    await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, visto_em, resolvido_em)
+      SELECT id, ${atendente.usuarioId}, 'atendente', now(), now() FROM aviso WHERE tipo = 'mesa.chamado' AND unidade_id = ${unidade} AND dados->>'mesa' = ${mesa}
+        AND NOT (dados ? 'sessaoId') ON CONFLICT DO NOTHING`.execute(db);
     // 2. Com o celular: o ajustar e, logo depois, a conta (sai sempre na hora, com os motivos juntos).
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa });
     const cel = await entrarNaMesa(loja, codigo, { nome: "Lia" });
@@ -406,9 +411,11 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
       dados: { mesa, motivo: "ajustar" },
     };
     await expect(gravar(loja, certo)).rejects.toThrow(ACEITO);
+    // Com a 0199 (H-G4-3, decidida pelo responsável), o código grava "normal"; "urgente" também passa, para a loja de antes da
+    // atualização (o banco é migrado antes de os apps trocarem; revisão do PR 735, 2ª rodada, L1). "informativo", não.
+    expect(certo.prioridade).toBe("normal");
+    await expect(gravar(loja, { ...certo, prioridade: "urgente" })).rejects.toThrow(ACEITO);
     for (const errado of [
-      // Com a 0199 (H-G4-3, decidida pelo responsável), o certo é "normal" (o do código): "urgente" e "informativo" não.
-      { ...certo, prioridade: "urgente" },
       { ...certo, prioridade: "informativo" },
       { ...certo, cargos: ["motoboy", "gerente"] },
       { ...certo, cargos: [...certo.cargos, "gerente"] },

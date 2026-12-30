@@ -771,16 +771,16 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
       // 2 do responsável, também aqui: L4 da revisão do PR 710), só juntando os toques da mesma mesa por CONTA_SEM_ENTRAR_SEGUNDOS
       // (um robô não inunda a central; o limite de requisições da rota continua na frente).
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado:${m.unidadeId}:${m.mesa}`}))`.execute(trx);
-      // A conta (revisão do PR 735, B2): com um aviso da conta desta mesa ainda em aberto (sem resposta, não vencido), o toque
-      // novo é o mesmo chamado (regra 6), e o escalonamento cuida dele; respondido, o próximo toque avisa na hora.
+      // Respondido o chamado em aberto, o próximo toque avisa na hora (a conta, por L4; os outros, passados os 5 minutos).
       const janela = d.motivo === "conta" ? `${CONTA_SEM_ENTRAR_SEGUNDOS} seconds` : "5 minutes";
       const recente = await sql`
         SELECT 1 FROM aviso WHERE unidade_id = ${m.unidadeId} AND tipo = 'mesa.chamado' AND dados->>'mesa' = ${m.mesa}
           AND dados->>'motivo' = ${d.motivo} AND NOT (dados ? 'sessaoId') AND criado_em > now() - interval '12 hours'
           AND criado_em > now() - ${janela}::interval LIMIT 1`.execute(trx);
       if (recente.rows.length) return { chamou: true };
-      if (d.motivo === "conta" && (await sql<{ ok: boolean }>`SELECT mesa_conta_sem_entrar_em_aberto(${m.unidadeId}, ${m.mesa}) AS ok`.execute(trx)).rows[0]!.ok)
-        return { chamou: true };
+      // Com um chamado da mesa sem celular ainda em aberto (de qualquer motivo; revisão do PR 735, 2ª rodada, L3), o toque novo é
+      // o mesmo chamado: sem o celular não há onde guardar o motivo novo para juntar, e quem atende vai à mesa do mesmo jeito.
+      if ((await sql<{ ok: boolean }>`SELECT mesa_sem_entrar_em_aberto(${m.unidadeId}, ${m.mesa}) AS ok`.execute(trx)).rows[0]!.ok) return { chamou: true };
     }
     await criarAviso(trx, avisoDoChamado(m, null, [d.motivo], null));
     return { chamou: true };
@@ -942,7 +942,13 @@ const precisaDeDegrau = (agora: Date | undefined) => sql`a.tipo = 'mesa.chamado'
         AND mesa_chamado_respondido_em(b.id) IS NULL
         -- O que já recebeu o urgente gastou os degraus: deixa de ser a âncora, e o mais novo em aberto ganha os dele (revisão
         -- do PR 735, B1: senão, o chamado novo depois do urgente nunca era reforçado).
-        AND NOT EXISTS (SELECT 1 FROM mesa_chamado_degrau g WHERE g.aviso_id = b.id AND g.degrau = 2))))`;
+        AND NOT EXISTS (SELECT 1 FROM mesa_chamado_degrau g WHERE g.aviso_id = b.id AND g.degrau = 2))
+    -- Mas o aviso que já existia quando o urgente de um mais antigo saiu fica coberto por ele (o urgente levou os motivos
+    -- dele): não ganha degraus próprios (revisão do PR 735, 2ª rodada, L2: eram dois pares de reforço).
+    AND NOT EXISTS (
+      SELECT 1 FROM aviso b JOIN mesa_chamado_degrau g ON g.aviso_id = b.id AND g.degrau = 2
+      WHERE b.tipo = 'mesa.chamado' AND b.unidade_id = a.unidade_id AND b.dados->>'sessaoId' = a.dados->>'sessaoId'
+        AND b.id < a.id AND g.em >= a.criado_em)))`;
 
 /**
  * A volta do escalonamento (no worker, junto com a dos calados, a cada 30 s): cada chamado sem resposta ganha o degrau que

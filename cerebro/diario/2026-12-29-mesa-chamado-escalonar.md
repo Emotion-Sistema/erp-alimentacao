@@ -42,3 +42,10 @@ Branch `feat/mesa-chamado-escalonar` (da main com o PR 710). Detalhes na decisã
   0199 o recria com as regras do chamado (normal; conta: 30 s e não repete em aberto); a volta devolve o da 0198. O teste do
   715 que esperava a recusa do "normal" passou a esperar a do "informativo"; teste novo do gatilho com a conta em aberto.
   Sabotagens: o gatilho exigindo "urgente" (17 vermelhos em `mesa-api`) e sem a conta em aberto (vermelho).
+
+## Revisão do PR 735, 2ª rodada (aprovado; leves L1 a L4)
+- **L1:** o gatilho aceita "normal" ou "urgente" (a loja de antes da atualização grava "urgente"). **L2:** aviso que já existia
+  quando o urgente saiu fica coberto por ele (um par de reforço só). **L3:** sem ter entrado, qualquer motivo com o chamado da
+  mesa em aberto é o mesmo chamado (a função virou `mesa_sem_entrar_em_aberto`). **L4:** visto e resolvido nunca antes da
+  entrega (`greatest(now(), entregue_em)`), no "marcar vistos" e no "Li e entendi".
+- Dois testes antigos mudaram com o L3 (os toques de outro motivo sem entrar, com um chamado em aberto, não avisam mais).

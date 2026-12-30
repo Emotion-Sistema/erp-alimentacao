@@ -11,7 +11,7 @@ import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL, q, idaSoDela: ida, semGatilhos } = bancoDaMigracao("0199");
 
-const FUNCOES = ["mesa_chamado_respondido_em", "mesa_chamado_situacao", "mesa_conta_sem_entrar_em_aberto"];
+const FUNCOES = ["mesa_chamado_respondido_em", "mesa_chamado_situacao", "mesa_sem_entrar_em_aberto"];
 const objetos = async () => ({
   tabela: (await q<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_name = 'mesa_chamado_degrau'"))[0]!.n,
   indice: (await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_indexes WHERE indexname = 'aviso_mesa_chamado_em'"))[0]!.n,
@@ -27,8 +27,8 @@ describe("migração 0199: o escalonamento do chamado", () => {
     const da0198 = await confereLoja();
     await ida();
     // A conferência dos avisos da loja (0198) com as regras do chamado: "normal" e a conta sem entrar.
-    expect(await confereLoja()).toMatch(/NEW\.prioridade = 'normal' AND EXISTS \(SELECT 1 FROM mesa_qr/);
-    expect(await confereLoja()).toMatch(/mesa_conta_sem_entrar_em_aberto/);
+    expect(await confereLoja()).toMatch(/NEW\.prioridade IN \('normal', 'urgente'\) AND EXISTS \(SELECT 1 FROM mesa_qr/);
+    expect(await confereLoja()).toMatch(/mesa_sem_entrar_em_aberto/);
     expect(await objetos()).toEqual({ tabela: 1, indice: 1, funcoes: FUNCOES });
     expect(await emAberto()).not.toBe(da0196);
     expect(await emAberto()).toMatch(/mesa_chamado_respondido_em/);
@@ -42,8 +42,8 @@ describe("migração 0199: o escalonamento do chamado", () => {
   it("permissões e caminho de busca: a loja só a situação; ninguém pelo PUBLIC; as SECURITY DEFINER com o caminho fixo", async () => {
     const pode = async (papel: string, f: string) => (await q<{ ok: boolean }>("SELECT has_function_privilege($1, $2, 'EXECUTE') AS ok", [papel, f]))[0]!.ok;
     expect(await pode("erp_loja", "mesa_chamado_situacao(integer)")).toBe(true);
-    expect(await pode("erp_loja", "mesa_conta_sem_entrar_em_aberto(integer, text)")).toBe(true);
-    expect(await pode("public", "mesa_conta_sem_entrar_em_aberto(integer, text)")).toBe(false);
+    expect(await pode("erp_loja", "mesa_sem_entrar_em_aberto(integer, text)")).toBe(true);
+    expect(await pode("public", "mesa_sem_entrar_em_aberto(integer, text)")).toBe(false);
     expect(await pode("erp_loja", "mesa_chamado_respondido_em(bigint)")).toBe(false);
     expect(await pode("public", "mesa_chamado_situacao(integer)")).toBe(false);
     expect(await pode("public", "mesa_chamado_respondido_em(bigint)")).toBe(false);
@@ -56,14 +56,14 @@ describe("migração 0199: o escalonamento do chamado", () => {
     ] as const)
       expect(await tabela(papel, t), `${papel} ${t}`).toBe(ok);
     const definidoras = await q<{ f: string; config: string[] | null }>(
-      "SELECT proname AS f, proconfig AS config FROM pg_proc WHERE proname IN ('mesa_chamado_situacao', 'mesa_chamados_em_aberto', 'mesa_chamado_respondido_em', 'mesa_conta_sem_entrar_em_aberto') ORDER BY 1",
+      "SELECT proname AS f, proconfig AS config FROM pg_proc WHERE proname IN ('mesa_chamado_situacao', 'mesa_chamados_em_aberto', 'mesa_chamado_respondido_em', 'mesa_sem_entrar_em_aberto') ORDER BY 1",
     );
     for (const d of definidoras) expect(d.config, d.f).toEqual(["search_path=pg_catalog, public, pg_temp"]);
     const seguranca = await q<{ f: string; definer: boolean }>("SELECT proname AS f, prosecdef AS definer FROM pg_proc WHERE proname = ANY($1) ORDER BY 1", [FUNCOES]);
     expect(seguranca).toEqual([
       { f: "mesa_chamado_respondido_em", definer: false },
       { f: "mesa_chamado_situacao", definer: true },
-      { f: "mesa_conta_sem_entrar_em_aberto", definer: true },
+      { f: "mesa_sem_entrar_em_aberto", definer: true },
     ]);
   });
 
