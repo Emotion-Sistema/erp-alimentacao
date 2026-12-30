@@ -1362,6 +1362,49 @@ describe("G2 (acréscimo): o Pix de um provedor que não está mais ligado não 
     await encerrarSemPagamento(db, x.pagamento, "expirado");
   });
 
+  /** "Religar" o Pix: o provedor ligado resolve todo Pix antigo pendente (aqui, direto no banco de teste, como ele deixaria). */
+  async function resolverOsPendentes() {
+    const abertos = (await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE forma = 'pix' AND estado = 'aguardando' AND txid IS NOT NULL`.execute(db)).rows;
+    for (const a of abertos) await encerrarSemPagamento(db, a.id, "expirado");
+    await sql`UPDATE loja_pagamento SET sem_resposta_em = clock_timestamp() WHERE forma = 'pix' AND estado IN ('expirado', 'falhou') AND txid IS NOT NULL AND sem_resposta_em IS NULL`.execute(db);
+  }
+
+  it("R1 e R2: com o Pix desligado, o alerta se repete uma vez por dia enquanto durar; e um episódio novo (religou e desligou de novo) tem o seu", async () => {
+    const b = await base("10");
+    const antigo = provedorAntigo();
+    await resolverOsPendentes();
+    const c = corpo(b.prato, 1);
+    await pagar(c, antigo);
+    const x = await doCarrinho(c.chave);
+    const unidade = (await sql<{ u: number }>`SELECT unidade_id AS u FROM pedido WHERE id = ${x.pedido}`.execute(db)).rows[0]!.u;
+    const n = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE unidade_id = ${unidade} AND tipo = 'loja_online.pix_desligado'`.execute(db)).rows[0]!.n;
+    const e = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // 1º episódio: um alerta; a volta seguinte, no mesmo dia, nenhum.
+      const antes = await n();
+      await conferirPagamentosOnline(db, null, DEPOIS);
+      expect(await n()).toBe(antes + 1);
+      await conferirPagamentosOnline(db, null, DEPOIS);
+      expect(await n()).toBe(antes + 1);
+      // R1: o Pix que nunca se resolve não deixa o alerta mudo: passado o dia (aqui, "0 horas"), sai de novo, uma vez por volta do dia.
+      await conferirPagamentosOnline(db, null, { ...DEPOIS, pixDesligadoRepeteHoras: 0 });
+      expect(await n()).toBe(antes + 2);
+      // R2: religou (tudo resolvido), desligou de novo e um Pix novo ficou pendente: o alerta do episódio novo sai na hora.
+      await resolverOsPendentes();
+      await conferirPagamentosOnline(db, null, DEPOIS);
+      expect(await n()).toBe(antes + 2);
+      const c2 = corpo(b.prato, 1);
+      await pagar(c2, antigo);
+      await conferirPagamentosOnline(db, null, DEPOIS);
+      expect(await n()).toBe(antes + 3);
+      await conferirPagamentosOnline(db, null, DEPOIS);
+      expect(await n()).toBe(antes + 3);
+      await encerrarSemPagamento(db, (await doCarrinho(c2.chave)).pagamento, "expirado");
+    } finally {
+      e.mockRestore();
+    }
+  });
+
   it("N1: todo provedor de Pix que o ambiente liga está em PROVEDORES_PIX_CONHECIDOS, com o mesmo nome; fora da lista, nenhum liga", () => {
     const ambientes = [{ NODE_ENV: "test" }, { ERP_AMBIENTE: "homologacao" }, { ERP_AMBIENTE: "desenvolvimento" }, { ERP_AMBIENTE: "treino" }, { ERP_AMBIENTE: "producao" }];
     const candidatos = [...PROVEDORES_PIX_CONHECIDOS, "itau", "mercado_pago", "banco_do_brasil", "simuladr", "SIMULADOR", " simulador ", "outro"];

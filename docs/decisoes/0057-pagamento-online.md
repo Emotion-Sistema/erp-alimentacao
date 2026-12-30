@@ -405,5 +405,11 @@ pelo responsável em 26/12/2026 ("Pode aprovar tudo que julgar necessário").
   está na lista `PROVEDORES_PIX_CONHECIDOS` (um teste liga a lista a `provedorPixDoAmbiente`; N1).
 - **Anonimização (0177):** o pedido do Pix online desistido segura o contato por 30 dias depois do alerta "Pagamento online não
   conferido" (como o cartão sem confirmação); a função mudou na 0195, com a volta exata para a da 0177.
-- **Pendência (N3, não feito agora):** o Pix do totem com "paga" inválido para sempre fica "aguardando" de propósito (H270) e só o
-  salão é avisado. Falta avisar também a gerência quando ele passa do aviso ao salão.
+- **Pix do totem que o banco já disse pago (H270; PR das pendências, 30/12/2026):**
+  - não encerra como vencido por uma consulta sem resposta (ou que não confirma): ficava "expirado" e o totem dizia "nada foi
+    cobrado" e oferecia "Gerar novo Pix" a quem já tinha pago. Agora fica "aguardando" (R3);
+  - se continua sem confirmar 30 minutos depois do fato (o salão é avisado aos 2), a gerência também recebe um alerta, uma vez
+    por cobrança ("Pix do totem sem confirmação há 30 minutos"; hipótese reversível), resolvido sozinho quando o Pix confirma ou
+    vai para a devolução, como o do salão (N3).
+- **Pix desligado:** o alerta "Pix online sem conferência" também se repete uma vez por dia enquanto a situação durar (um Pix que
+  nunca se resolve deixava o alerta mudo); um episódio novo continua tendo o seu alerta na hora (R1 e R2).

@@ -1440,6 +1440,8 @@ export async function conferirPagamentosOnline(
     parar?: () => boolean;
     /** Quantos erros SEGUIDOS do provedor num mesmo pagamento em aberto até desistir dele (padrão: ERROS_ATE_DESISTIR). */
     errosAteDesistir?: number;
+    /** Com o Pix desligado, de quantas em quantas horas o alerta à gerência se repete (padrão: PIX_DESLIGADO_REPETE_HORAS). */
+    pixDesligadoRepeteHoras?: number;
     /** Os nomes de provedor de Pix que o sistema conhece (padrão: PROVEDORES_PIX_CONHECIDOS; os testes dão os seus). */
     provedoresPixConhecidos?: readonly string[];
   } = {},
@@ -1544,6 +1546,12 @@ export async function conferirPagamentosOnline(
         // devolução). Cartão: incerto, até o provedor dizer (nunca "nada cobrado" sem ele).
         else if (x.forma === "cartao") {
           if (await encerrarSemPagamento(db, x.id, "incerto")) r.incertos++;
+        }
+        // O Pix do totem que o banco JÁ disse pago (totem_pago_visto, mesmo com dados inválidos) não encerra como vencido por
+        // uma consulta sem resposta (ou que não confirma): o totem diria "nada foi cobrado" e ofereceria "Gerar novo Pix" a
+        // quem já pagou. Fica aguardando, como na H270 (decisão 0066): o salão e a gerência são avisados (revisão do PR 719, R3).
+        else if (await pagoVistoNoTotem(db, x.id)) {
+          if (s === "sem_resposta") r.semResposta++;
         } else if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
       });
   }
@@ -1581,15 +1589,22 @@ export async function conferirPagamentosOnline(
           if (x.acabou) await avisarPixNaoConferido(db, x.id);
         }
       });
-  await conferirPixDeOutroProvedor(db, pix, opcoes.provedoresPixConhecidos ?? PROVEDORES_PIX_CONHECIDOS, C, r, cada);
+  await conferirPixDeOutroProvedor(db, pix, opcoes.provedoresPixConhecidos ?? PROVEDORES_PIX_CONHECIDOS, C, r, cada, opcoes.pixDesligadoRepeteHoras ?? PIX_DESLIGADO_REPETE_HORAS);
   return r;
 }
+
+/** O banco já disse que o Pix do totem foi pago (o fato da H270): lido na hora, antes de encerrar. */
+const pagoVistoNoTotem = async (db: Banco, pagamentoId: number) =>
+  (await sql`SELECT 1 FROM totem_pago_visto WHERE loja_pagamento_id = ${pagamentoId}`.execute(db)).rows.length > 0;
 
 /** O provedor disse "paga" com dados que o sistema não aceita: vai ao registro (só o número do pagamento) e conta como falha. */
 function avisarInvalida(r: { falhas: number }, pagamentoId: number) {
   r.falhas++;
   console.error(JSON.stringify({ nivel: "erro", mensagem: "o provedor disse 'paga' com dados que o sistema não aceita", lojaPagamentoId: pagamentoId }));
 }
+
+/** Enquanto o Pix desligado deixar Pix sem conferência, o alerta à gerência se repete no máximo uma vez a cada tantas horas (R1). */
+export const PIX_DESLIGADO_REPETE_HORAS = 24;
 
 /** Quando o "Pix desligado" foi ao registro neste processo (no máximo uma vez por hora; revisão do PR 719, N2). */
 let pixDesligadoRegistradoEm = 0;
@@ -1603,11 +1618,13 @@ export function esquecerRegistroDoPixDesligado(): void {
  * O Pix está desligado neste worker (sem configuração, ou um nome que o sistema não conhece em ERP_PIX_PROVEDOR) e há Pix online
  * antigos (vencidos, ainda aguardando ou encerrados sem a resposta de "não pago") que ninguém confere (revisão do PR 719, N2):
  * - o registro diz quantos, no máximo uma vez por hora por processo (antes, a cada 30 s, sem fim);
- * - a gerência de cada loja recebe UM alerta por episódio ("Pix online sem conferência"): sai de novo só se a loja ainda não
- *   tem um alerta desses criado depois da criação do mais antigo dos Pix que estão sem conferência agora. Sem dado do cliente.
+ * - a gerência de cada loja recebe UM alerta por episódio ("Pix online sem conferência"): sai de novo se a loja ainda não tem um
+ *   alerta desses criado depois da criação do mais antigo dos Pix que estão sem conferência agora (um episódio novo), e também
+ *   uma vez por dia enquanto a situação durar (revisão do PR 719, R1: um Pix que nunca se resolve não deixa o alerta mudo para
+ *   sempre). Sem dado do cliente.
  * Nada é encerrado nem marcado.
  */
-async function avisarPixDesligado(db: Banco, C: Record<keyof typeof CONFERENCIA_ONLINE, number>): Promise<void> {
+async function avisarPixDesligado(db: Banco, C: Record<keyof typeof CONFERENCIA_ONLINE, number>, repeteHoras = PIX_DESLIGADO_REPETE_HORAS): Promise<void> {
   const porLoja = (
     await sql<{ unidade_id: number; n: number; desde: Date }>`
       SELECT p.unidade_id, count(*)::int AS n, min(lp.criado_em) AS desde
@@ -1633,7 +1650,8 @@ async function avisarPixDesligado(db: Banco, C: Record<keyof typeof CONFERENCIA_
       // Uma vez por loja, mesmo com dois workers: a trava da loja nesta transação.
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_online.pix_desligado:${l.unidade_id}`}))`.execute(trx);
       const ja = (
-        await sql`SELECT 1 FROM aviso WHERE unidade_id = ${l.unidade_id} AND tipo = 'loja_online.pix_desligado' AND criado_em >= ${l.desde}::timestamptz LIMIT 1`.execute(trx)
+        await sql`SELECT 1 FROM aviso WHERE unidade_id = ${l.unidade_id} AND tipo = 'loja_online.pix_desligado'
+          AND criado_em >= greatest(${l.desde}::timestamptz, now() - make_interval(hours => ${repeteHoras})) LIMIT 1`.execute(trx)
       ).rows.length;
       if (ja) return;
       await criarAlerta(trx, {
@@ -1666,9 +1684,10 @@ async function conferirPixDeOutroProvedor(
   C: Record<keyof typeof CONFERENCIA_ONLINE, number>,
   r: { deOutroProvedor: number },
   cada: (pagamentoId: number, fazer: () => Promise<void>) => Promise<void>,
+  repeteHoras: number,
 ): Promise<void> {
   if (!pix) {
-    await avisarPixDesligado(db, C);
+    await avisarPixDesligado(db, C, repeteHoras);
     return;
   }
   const outros = conhecidos.filter((n) => n !== pix.nome);

@@ -20,10 +20,18 @@
  */
 import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
+import { PARA_A_GERENCIA } from "./caixa-cego";
+import { reais } from "./caixa-comum";
 import type { Cargo } from "./permissoes";
 
 /** H270: quanto tempo depois de o provedor dizer "pago" sem a confirmação a equipe é avisada. */
 export const MINUTOS_DO_PAGO_SEM_CONFIRMACAO = 2;
+/**
+ * Revisão do PR 719 (N3, pendência da 0057): o Pix do totem que o banco disse pago continua sem confirmar este tempo depois do
+ * fato (o salão já foi avisado aos 2 minutos): a gerência também é avisada, uma vez por cobrança. Hipótese reversível.
+ */
+export const MINUTOS_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA = 30;
+export const TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA = "totem.pago_sem_confirmacao_gerencia";
 /** H271: quem recebe o aviso: o atendente e o supervisor da unidade (quem fala com o cliente no salão). */
 export const PARA_O_PAGO_SEM_CONFIRMACAO: readonly Cargo[] = ["atendente", "supervisor"];
 export const TIPO_DO_PAGO_SEM_CONFIRMACAO = "totem.pago_sem_confirmacao";
@@ -131,7 +139,10 @@ async function avisarUma(db: Banco, id: number, minutos: number): Promise<boolea
  * não ficou paga nem foi para devolver. Cada cobrança na sua transação; o erro de uma não segura as outras (vai para o log e
  * conta em `falhas`). Só o último dia: o fato mais velho sem aviso não chama mais ninguém (e o índice não acumula leitura).
  */
-export async function avisarPagoSemConfirmacaoNoTotem(db: Banco, opcoes: { minutos?: number } = {}): Promise<{ avisos: number; falhas: number }> {
+export async function avisarPagoSemConfirmacaoNoTotem(
+  db: Banco,
+  opcoes: { minutos?: number; minutosParaAGerencia?: number } = {},
+): Promise<{ avisos: number; falhas: number; gerencia: number }> {
   const minutos = opcoes.minutos ?? MINUTOS_DO_PAGO_SEM_CONFIRMACAO;
   const candidatas = (
     await sql<{ id: number }>`
@@ -140,7 +151,7 @@ export async function avisarPagoSemConfirmacaoNoTotem(db: Banco, opcoes: { minut
         AND lp.estado NOT IN (${finais})
       ORDER BY v.visto_em LIMIT ${POR_VOLTA}`.execute(db)
   ).rows;
-  const r = { avisos: 0, falhas: 0 };
+  const r = { avisos: 0, falhas: 0, gerencia: 0 };
   for (const c of candidatas) {
     try {
       if (await avisarUma(db, c.id, minutos)) r.avisos++;
@@ -149,5 +160,64 @@ export async function avisarPagoSemConfirmacaoNoTotem(db: Banco, opcoes: { minut
       console.error(JSON.stringify({ nivel: "erro", mensagem: "totem: falha no aviso do Pix pago sem confirmação", lojaPagamentoId: c.id, erro: ((e as Error)?.message ?? String(e)).slice(0, 300) }));
     }
   }
+  // A gerência (N3): o salão já foi avisado e a cobrança continua sem resolver bem depois do fato. Uma vez por cobrança.
+  const daGerencia = opcoes.minutosParaAGerencia ?? MINUTOS_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA;
+  const paraAGerencia = (
+    await sql<{ id: number }>`
+      SELECT v.loja_pagamento_id AS id FROM totem_pago_visto v JOIN loja_pagamento lp ON lp.id = v.loja_pagamento_id
+      WHERE v.aviso_id IS NOT NULL AND v.visto_em > now() - interval '1 day' AND v.visto_em < now() - make_interval(mins => ${daGerencia})
+        AND lp.estado NOT IN (${finais})
+        AND NOT EXISTS (SELECT 1 FROM aviso a WHERE a.tipo = ${TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA} AND a.dados ->> 'lojaPagamentoId' = v.loja_pagamento_id::text)
+      ORDER BY v.visto_em LIMIT ${POR_VOLTA}`.execute(db)
+  ).rows;
+  for (const c of paraAGerencia) {
+    try {
+      if (await avisarAGerencia(db, c.id, daGerencia)) r.gerencia++;
+    } catch (e) {
+      r.falhas++;
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "totem: falha no aviso à gerência do Pix pago sem confirmação", lojaPagamentoId: c.id, erro: ((e as Error)?.message ?? String(e)).slice(0, 300) }));
+    }
+  }
   return r;
+}
+
+/**
+ * O aviso à gerência de UMA cobrança (N3): o fato travado (duas vigias passam uma de cada vez; a segunda já vê o aviso dado), a
+ * cobrança ainda sem resolver. Sem dado do cliente: o totem, a hora, o valor e o número do pedido.
+ */
+async function avisarAGerencia(db: Banco, id: number, minutos: number): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    const v = (
+      await sql<{ visto_em: Date; pago_em: Date | null }>`
+        SELECT visto_em, pago_em FROM totem_pago_visto
+        WHERE loja_pagamento_id = ${id} AND aviso_id IS NOT NULL AND visto_em < now() - make_interval(mins => ${minutos})
+        FOR UPDATE`.execute(trx)
+    ).rows[0];
+    if (!v) return false;
+    const ja = (
+      await sql`SELECT 1 FROM aviso WHERE tipo = ${TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA} AND dados ->> 'lojaPagamentoId' = ${String(id)} LIMIT 1`.execute(trx)
+    ).rows.length;
+    if (ja) return false;
+    const x = (
+      await sql<{ estado: string; valor: number; unidade_id: number; fuso: string; totem: string; totem_id: number; pedido_id: number }>`
+        SELECT lp.estado, lp.valor_centavos AS valor, p.unidade_id, u.fuso_horario AS fuso, t.nome AS totem, t.id AS totem_id, o.pedido_id
+        FROM loja_pagamento lp
+        JOIN loja_pedido o ON o.id = lp.loja_pedido_id
+        JOIN pedido p ON p.id = o.pedido_id
+        JOIN unidade u ON u.id = p.unidade_id
+        JOIN totem t ON t.id = o.totem_id
+        WHERE lp.id = ${id}`.execute(trx)
+    ).rows[0];
+    if (!x || (ESTADOS_QUE_RESOLVEM_O_PAGO_SEM_CONFIRMACAO as readonly string[]).includes(x.estado)) return false;
+    const quando = v.pago_em ? `o Pix de ${reais(x.valor)} foi pago às ${horaNaLoja(new Date(v.pago_em), x.fuso)}` : `o banco avisou às ${horaNaLoja(new Date(v.visto_em), x.fuso)} que o Pix de ${reais(x.valor)} foi pago`;
+    await criarAlerta(trx, {
+      unidadeId: x.unidade_id,
+      paraCargos: PARA_A_GERENCIA,
+      tipo: TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA,
+      prioridade: "urgente",
+      texto: `Pix do totem sem confirmação: no ${x.totem}, ${quando} (pedido do totem ${x.pedido_id}), e o sistema ainda não confirmou depois de ${minutos} minutos. O salão já foi avisado para não cobrar de novo. Confira no banco: se foi pago, resolva o pedido com o cliente; o pedido não foi para a cozinha.`,
+      dados: { lojaPagamentoId: id, totemId: x.totem_id, pedidoId: x.pedido_id, valorCentavos: x.valor },
+    });
+    return true;
+  });
 }

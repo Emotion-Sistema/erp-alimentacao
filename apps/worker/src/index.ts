@@ -314,7 +314,7 @@ repetir({
   aoFalhar: "falha no aviso do Pix do totem pago sem confirmação",
   fazer: async () => {
     const p = await avisarPagoSemConfirmacaoNoTotem(db);
-    if (p.avisos + p.falhas > 0) log(p.falhas > 0 ? "erro" : "aviso", "Pix do totem pago e sem confirmação: equipe avisada", p);
+    if (p.avisos + p.falhas + p.gerencia > 0) log(p.falhas > 0 ? "erro" : "aviso", "Pix do totem pago e sem confirmação: equipe avisada", p);
   },
 });
 

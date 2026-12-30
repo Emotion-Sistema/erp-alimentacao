@@ -38,6 +38,8 @@ import {
   tratarPagamentoOnlineNaTrx,
   tratarPagamentoPix,
   situacaoNoTotem,
+  MINUTOS_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA,
+  TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA,
   type Ator,
   type ProvedorPix,
   type TotemNoServidor,
@@ -208,6 +210,85 @@ const conferir = (i = 0) => conferirPagamentosOnline(workers[i]!, pixDoWorker[i]
 const conferirCurto = () => conferirPagamentosOnline(curto, pixDoCurto, TODAS);
 
 describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
+  it("revisão do PR 719, R3: o Pix do totem que o banco já disse pago não encerra como vencido por uma consulta sem resposta", async () => {
+    const c = await cobrancaDoTotem();
+    const doTotem = totem;
+    await pixDoBanco.pagarNoBanco(c.txid);
+    // O banco diz "paga" sem os dados: o fato fica (totem_pago_visto) e a cobrança continua aguardando.
+    const incompleto = Object.create(pixDoWorker[0]!) as ProvedorPix;
+    incompleto.consultarCobranca = async () => ({ situacao: "paga" }) as Awaited<ReturnType<ProvedorPix["consultarCobranca"]>>;
+    await conferirPagamentosOnline(workers[0]!, incompleto, TODAS);
+    expect((await visto(c.id))?.origem).toBe("conferencia");
+    // Depois o banco fica mudo (ou responde sem confirmar) e o Pix já venceu (a margem uma hora no futuro): continua aguardando.
+    const vencido = { ...TODAS, conferencia: { ...TODAS.conferencia, margemDeExpiracaoSegundos: -3600 } };
+    const mudo = Object.create(pixDoWorker[0]!) as ProvedorPix;
+    mudo.consultarCobranca = async () => {
+      throw new Error("o banco não respondeu (teste)");
+    };
+    await conferirPagamentosOnline(workers[0]!, mudo, vencido);
+    const ativa = Object.create(pixDoWorker[0]!) as ProvedorPix;
+    ativa.consultarCobranca = async () => ({ situacao: "ativa" });
+    await conferirPagamentosOnline(workers[0]!, ativa, vencido);
+    expect(await estado(c.id)).toBe("aguardando");
+    // O totem continua na tela do Pix: nada de "Nada foi cobrado" nem de "Gerar novo Pix" (que só aparecem com "vencido").
+    expect((await situacaoNoTotem(totemDb, doTotem, c.id)).estado).toBe("aguardando");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_fim WHERE pedido_id = ${c.pedidoId}`.execute(db)).rows[0]!.n).toBe(0);
+    // O banco volta com os dados certos: confirmado.
+    await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, TODAS);
+    expect(await estado(c.id)).toBe("pago");
+  });
+
+  it("revisão do PR 719, N3: o Pix do totem que continua sem confirmar além do aviso ao salão avisa também a gerência, uma vez, sem dado do cliente", async () => {
+    const c = await cobrancaDoTotem("Zuleica Cliente Fictícia");
+    await pixDoBanco.pagarNoBanco(c.txid);
+    const incompleto = Object.create(pixDoWorker[0]!) as ProvedorPix;
+    incompleto.consultarCobranca = async () => ({ situacao: "paga" }) as Awaited<ReturnType<ProvedorPix["consultarCobranca"]>>;
+    await conferirPagamentosOnline(workers[0]!, incompleto, TODAS);
+    const daGerencia = async () =>
+      (
+        await sql<{ texto: string; para_cargos: string[]; dados: Record<string, unknown>; resolvido: Date | null }>`
+          SELECT a.texto, a.para_cargos, a.dados, ${RESOLVIDO_PELO_SISTEMA_EM} AS resolvido FROM aviso a
+          WHERE a.tipo = ${TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA} AND a.dados->>'lojaPagamentoId' = ${String(c.id)}`.execute(db)
+      ).rows;
+    // Aos 3 minutos: só o salão.
+    await passar(c.id, 3);
+    expect(await avisarPagoSemConfirmacaoNoTotem(workers[0]!)).toMatchObject({ avisos: 1 });
+    expect(await daGerencia()).toEqual([]);
+    // Passou da meia hora sem confirmar: a gerência também, uma vez só (mesmo com as duas vigias ao mesmo tempo).
+    await passar(c.id, MINUTOS_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA);
+    // A corrida certa: o fato fica preso por outra transação até as DUAS vigias o terem escolhido e estarem esperando a trava.
+    let soltar!: () => void;
+    const solta = new Promise<void>((ok) => (soltar = ok));
+    let pronto!: () => void;
+    const presa = new Promise<void>((ok) => (pronto = ok));
+    const t = db.transaction().execute(async (trx) => {
+      await sql`SELECT 1 FROM totem_pago_visto WHERE loja_pagamento_id = ${c.id} FOR UPDATE`.execute(trx);
+      pronto();
+      await solta;
+    });
+    await presa;
+    const duas = Promise.all([avisarPagoSemConfirmacaoNoTotem(workers[0]!), avisarPagoSemConfirmacaoNoTotem(workers[1]!)]);
+    const esperando = async () =>
+      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database() AND query ILIKE '%totem_pago_visto%FOR UPDATE%'`.execute(db)).rows[0]!.n;
+    for (let i = 0; i < 300 && (await esperando()) < 2; i++) await new Promise((ok) => setTimeout(ok, 20));
+    expect(await esperando()).toBe(2);
+    soltar();
+    await t;
+    await duas;
+    await avisarPagoSemConfirmacaoNoTotem(workers[0]!);
+    const [a, ...outros] = await daGerencia();
+    expect(outros).toEqual([]);
+    expect(a!.para_cargos).toEqual(expect.arrayContaining(["gerente_geral"]));
+    expect(a!.texto).toMatch(/^Pix do totem sem confirmação: no .+, o banco avisou às \d{2}:\d{2} que o Pix de R\$ 25,90 foi pago \(pedido do totem \d+\)/);
+    expect(a!.texto).not.toContain("Zuleica");
+    expect(a!.dados).toMatchObject({ lojaPagamentoId: c.id, pedidoId: c.pedidoId, valorCentavos: 2590 });
+    expect(a!.resolvido).toBeNull();
+    // Confirmado: o aviso da gerência fica resolvido pelo sistema, como o do salão.
+    await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, TODAS);
+    expect(await estado(c.id)).toBe("pago");
+    expect((await daGerencia())[0]!.resolvido).not.toBeNull();
+  });
+
   it("revisão do PR 719, B1: a conferência que dá erro até o limite NÃO desiste do Pix do totem: continua aguardando (sem 'Gerar novo Pix' nem o alerta de pedido não feito)", async () => {
     const c = await cobrancaDoTotem();
     const doTotem = totem;
@@ -264,7 +345,7 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
       await passar(c.id, 3);
       // A vigia (outra conexão, ciclo próprio): espera a confirmação um pouco, ela continua presa, e o aviso sai.
       const r = await avisarPagoSemConfirmacaoNoTotem(workers[1]!);
-      expect(r).toEqual({ avisos: 1, falhas: 0 });
+      expect(r).toEqual({ avisos: 1, falhas: 0, gerencia: 0 });
       const a = await avisosDe(c.id);
       expect(a).toHaveLength(1);
       expect(a[0]!.resolvido).toBeNull();
@@ -331,7 +412,7 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
       vigia = avisarPagoSemConfirmacaoNoTotem(workers[1]!);
       await new Promise((ok) => setTimeout(ok, 500));
     });
-    expect(await vigia!).toEqual({ avisos: 0, falhas: 0 });
+    expect(await vigia!).toEqual({ avisos: 0, falhas: 0, gerencia: 0 });
     expect(await estado(c.id)).toBe("pago");
     expect(await avisosDe(c.id)).toEqual([]);
   });
