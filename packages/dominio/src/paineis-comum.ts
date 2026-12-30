@@ -180,11 +180,11 @@ export function acoesDoAlvo(alvo: AlvoDaOrigem): { todas: readonly Acao[]; umaDe
     case "estoqueConsumo":
     case "estoqueSobra":
       return { todas: [] };
+    // Salão (H37): as ocupações são pedidos de mesa.
     case "cancelamentos":
     case "descontos":
     case "rodadas":
     case "entregas":
-    // Salão (H37): as ocupações são pedidos de mesa.
     case "preparos":
     case "ocupacoes":
       return { todas: [ACAO_DOS_PEDIDOS_DOS_PAINEIS] };
