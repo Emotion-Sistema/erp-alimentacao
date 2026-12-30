@@ -915,3 +915,88 @@ autor no fim da reserva, a conversão pela baixa da mesma rodada e no envio, a c
 menos uma condição repetida (a chave nula, que o EXISTS da rodada já recusava), que saiu do código.
 Na primeira rodada dos testes da loja caiu a fatura inteira com combo (`loja-preco.teste.ts`): a reserva convertida sem baixa
 (nada da rodada com ficha que baixe) era recusada; a regra foi corrigida (convertida sem movimento vale, conferida no fim).
+
+## Adendo S5 (30/12/2026, migração 0211): a baixa e a reserva da loja conferidas pela ficha técnica (RC-01, RC-09)
+
+**O furo (limites L1 e L2 da S4).** Condição: alguém executar SQL como a loja (`erp_loja`). Depois da 0208 a loja só mexe no
+estoque na baixa e na reserva do PRÓPRIO pedido online, mas a quantidade não era conferida contra a ficha técnica:
+- a reserva do "Pagar" podia ser gigante (segura o livre para venda do item por até 1 hora; o balcão para de vender o item, e
+  o supervisor pode liberar a venda sem saldo);
+- a baixa do envio podia ser ZERO (o pedido vai para a cozinha sem baixar o estoque) ou maior ou menor que a ficha.
+
+**A correção.** O banco faz a conta da ficha, como o código faz, e confere no fim da transação (gatilhos de restrição adiados,
+só para `current_user = 'erp_loja'`, funções SECURITY DEFINER com o caminho de busca fixo, sem EXECUTE para ninguém):
+1. `loja_consumo_da_rodada(rodada)`: o que a ficha técnica da rodada pede do estoque, a mesma conta de `montarConsumo`
+   (pedidos.ts), `consumosDasFichas` (fichas.ts) e `analisarFichas` (fichas-comum.ts), item vivo a item vivo:
+   - as partes (no combo, o produto e o tamanho de cada opção escolhida; senão, o produto e o tamanho escolhido), vezes a
+     quantidade do item, na área do tipo de produção do produto da parte; os adicionais escolhidos (a quantidade dele vezes a
+     do item), na área do tipo do produto do item (no combo, nenhuma);
+   - a ficha de cada parte (a do tamanho, se ele tem ficha ativa; senão, a do produto) e a do adicional. Sem ficha, ou com a
+     "ficha pendente" do código (desligada, sem versão, com pendência anotada, sem itens, sem rendimento, item sem quantidade,
+     ingrediente ou preparo desligado, preparo incompleto, circular ou com mais de 8 níveis, ou o que ela descreve fora do
+     cardápio): sem baixa;
+   - o consumo direto da versão atual (cada ingrediente ou preparo somado e dividido pelo rendimento) vezes as vezes do alvo, em
+     fração EXATA; a área, sem a do alvo, é a do ingrediente (ou a do preparo no estoque, ou cozinha);
+   - somado por item do estoque e área em fração exata e arredondado UMA vez em 4 casas, meio para cima (`q4DaFracao`); fica
+     só o positivo. A escolha do item tem de ter preço no cardápio do delivery (`loja_preco_do_item`, 0078), como o código pede.
+2. `loja_reserva_pela_ficha` (na reserva que a loja grava): as linhas são EXATAMENTE a conta (item, área e quantidade; nem a
+   mais, nem a menos, nem zero).
+3. `loja_so_o_proprio_baixa_pela_ficha` (na rodada que a loja manda para a cozinha, o mesmo evento dos outros adiados da rodada,
+   antes da senha do balcão): as linhas de saída da baixa (sem a passagem automática, que fecha em zero pela 0208) são
+   EXATAMENTE a conta; sem nada a baixar, sem baixa (e com algo a baixar, a baixa é obrigatória).
+
+Vale para os caminhos em que a loja grava: o pagar na entrega (reserva e baixa), a fatura inteira do convênio (reserva e
+baixa), o Pix e o cartão (a reserva; a baixa é do worker, outro papel), o combo e a troca de pontos do Clube (os prêmios são
+itens comuns da rodada).
+
+**Hipóteses (explícitas, reversíveis).**
+- **S5-H1.** A conta usa a ficha de AGORA (a do fim da transação). Se a gestão salvar uma versão nova da ficha bem no meio de
+  um "Pagar", o banco pode achar uma conta diferente da do código e recusar: o "Pagar" falha inteiro, sem gravar nem cobrar, e o
+  cliente toca de novo. Raro e visível; nunca baixa errado em silêncio.
+- **S5-H2.** O banco e o código têm de fazer a MESMA conta. Mudar a regra da baixa no código (pedidos.ts, fichas.ts,
+  fichas-comum.ts) sem mudar a função do banco numa migração nova deixa os testes vermelhos (e, no ar, a loja pararia de
+  vender o que muda). Registrado aqui e no cabeçalho da 0211.
+
+**Limites conhecidos.**
+- O totem (`erp_totem`) também reserva pelo código no papel dele; a 0211 vale só para a loja. Fica para a sondagem do totem.
+- O detalhamento do consumo (`pedido_item_consumo`, que o cancelamento usa para devolver ao estoque) continua gravado pela loja
+  sem conferência contra a ficha.
+- "Fora do cardápio" e a escolha sem preço são defesa a mais: o preço do item (0078) já recusa o pedido nesses casos, então
+  não há teste que os deixe vermelhos sozinhos.
+
+**Testes.** `packages/dominio/testes/loja-baixa-e-reserva-pela-ficha.teste.ts` (papéis reais `erp_loja` e `erp_worker`):
+1. **A conta do banco igual à do código.** Em cada caso, a reserva do Pix pela loja, a baixa do worker e a reserva e a baixa do
+   pagar na entrega pela loja são iguais à conta do banco, com o número esperado escrito no teste. Os casos:
+   - produto simples (2 unidades);
+   - rendimentos 3 e 2 somados (1/3 + 1/3 + 1/2 da farinha = 116,6667, com denominadores diferentes);
+   - tamanho com ficha própria e sem (cai na do produto);
+   - adicional com ficha (2 x 3) e sem;
+   - combo (a ficha do tamanho da opção e o suco na área do ingrediente);
+   - preparo na ficha (o molho é o item do estoque); preparo incompleto, ficha com pendência e produto sem ficha (sem baixa);
+   - a área do tipo de produção;
+   - o meio exato (0,0001/3 + 0,0001/6 = 0,00005, que vira 0,0001).
+2. **A loja invadida.** Uma conexão do próprio papel da loja reescreve o que o código lê das fichas, e o "Pagar" de verdade
+   grava, consistente, a reserva ou a baixa errada. São recusados:
+   - reservar x50 (no Pix e no pagar na entrega);
+   - reservar zero;
+   - reservar e baixar o que a ficha pendente não pede (a pendência some da leitura);
+   - baixar zero;
+   - baixar x2 e x0,5 no envio.
+   Sem reescrever, a mesma conexão passa (o controle).
+
+Sabotagens, por cópia de segurança, cada uma desfeita: 16 regras tiradas uma por vez. Ficaram vermelhas:
+- sem a conferência da reserva; sem a da baixa;
+- a conta sem dividir pelo rendimento, arredondando para baixo, ou somando frações sem o denominador comum;
+- sem a ficha do tamanho; o adicional sem a quantidade do item; sem os adicionais; sem as partes do combo;
+- sem a área do tipo; a área padrão sempre cozinha;
+- sem a pendência anotada; sem conferir o preparo de dentro;
+- a baixa obrigatória; a baixa e a reserva conferidas só num sentido.
+
+Três ficaram verdes na primeira vez, e os testes foram reforçados:
+- a soma sem o denominador comum dava certo no caso do meio exato: entrou a torta mais a meia (1/3 + 1/2);
+- a baixa e a reserva conferidas só num sentido: o valor errado já caía no outro sentido, e faltava o item a mais. Entrou a
+  ficha pendente lida como completa.
+
+`packages/banco/testes/migracao-0211.teste.ts`: ida, volta EXATA (todos os gatilhos e funções do esquema) e ida de novo.
+`senha-do-dia.teste.ts`: o inventário dos adiados da rodada com o novo, no mesmo evento, antes da senha. Os caminhos da loja
+(cartão, convênio com combo e tamanhos, Clube, mesa, entregas, totem) passam sem mudança. Permissões dos papéis: nenhuma muda.
