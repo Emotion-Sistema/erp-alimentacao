@@ -610,3 +610,11 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - L4: a gaveta mostra o envio pendente (a conta de um mês ou a mudança) fora do formulário, com Conferir e Descartar.
 - L5: testes de tela: o financeiro não vê o botão da aba Contas; duplo toque; resposta perdida no "Mudar"; e o roteiro do
   revisor (o mês com a resposta perdida, recarregar e lançar o seguinte: o seguinte entra, o primeiro continua uma conta só).
+
+### 2ª rodada da revisão do PR 772 (aprovado com leves; decisões do coordenador)
+- L1: a resposta atrasada da conta do mês também desliga o "enviando" do botão, mas só se não houver um envio mais novo (um
+  número por envio, na gaveta): a resposta velha nunca religa nem desliga o botão de um envio novo.
+- L2: ao trocar o mês, sem pendência no mês novo, o valor digitado fica.
+- L3: fica como está (a mesma regra das contas a pagar).
+- L4: testes: os códigos `chave_outra` e `mes_ja_lancado` no domínio; a resposta atrasada; a troca de mês com dois envios
+  pendentes; o texto do "repetir".

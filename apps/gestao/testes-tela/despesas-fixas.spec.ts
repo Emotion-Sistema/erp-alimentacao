@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { consultar, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura } from "./ajudas";
+import { diaDeGerar } from "../../../packages/dominio/src/financeiro-despesas-fixas-comum";
 
 // Despesas fixas (E30 PR 7b, decisão 0079, H13 com a resposta R5): a lista padrão com gaveta; o administrador lança a despesa
 // fixa com o rateio pelo formulário (a soma tem de dar 100%); o sócio aprova (quem lançou não); o administrador lança a conta
@@ -242,6 +243,95 @@ test("o financeiro vê os meses sem conta, mas não o botão de lançar (L5)", a
   await gaveta.getByRole("tab", { name: "Contas" }).click();
   await expect(gaveta.getByTestId("meses-sem-conta")).toBeVisible();
   await expect(gaveta.locator('[data-testid^="lancar-mes-"]')).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------- 2ª rodada da revisão do PR 772
+
+test("a resposta atrasada não fecha nem trava o formulário do outro mês (L1 e L2)", async ({ page }) => {
+  const descricao = `Gás atrasado ${sufixo}`;
+  const mes = mesDaLoja();
+  const seguinte = somarMes(mes, 1);
+  await entrar(page, loginDoCargo("administrador"), true);
+  const gaveta = await novaDespesa(page, descricao);
+  // O primeiro envio demora a responder (o servidor grava; a resposta chega 4 segundos depois).
+  let soltar: () => void = () => {};
+  const solto = new Promise<void>((r) => (soltar = r));
+  let primeiro = true;
+  await page.route("**/api/financeiro/despesas-fixas/conta-do-mes", async (r) => {
+    if (!primeiro) return r.continue();
+    primeiro = false;
+    const resposta = await r.fetch();
+    await solto;
+    await r.fulfill({ response: resposta });
+  });
+  await gaveta.getByTestId("lancar-conta-do-mes").click();
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect.poll(() => contasNoMes(descricao, mes)).toBe("1");
+  // Volta e abre o formulário de novo, no mês seguinte, antes da resposta chegar.
+  await gaveta.getByRole("button", { name: "Voltar" }).click();
+  await gaveta.getByTestId("lancar-conta-do-mes").click();
+  await gaveta.getByTestId("campo-mes").fill(seguinte);
+  await gaveta.getByTestId("campo-valor-do-mes").fill("210,00");
+  soltar();
+  // A resposta velha chegou: o formulário do mês seguinte continua aberto, com o que foi digitado, e o botão funciona.
+  await expect(gaveta.getByTestId("aviso-conta-lancada")).toHaveCount(0);
+  await expect(gaveta.getByTestId("campo-mes")).toHaveValue(seguinte);
+  await expect(page.getByTestId("confirmar-conta-do-mes")).toBeEnabled();
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("aviso-conta-lancada")).toContainText("R$ 210,00");
+  expect(contasNoMes(descricao, seguinte)).toBe("1");
+  expect(contasNoMes(descricao, mes)).toBe("1");
+});
+
+test("dois meses com envio pendente: cada mês mostra o seu, e cada um entra uma vez só", async ({ page }) => {
+  const descricao = `Luz pendente ${sufixo}`;
+  const mes = mesDaLoja();
+  const seguinte = somarMes(mes, 1);
+  await entrar(page, loginDoCargo("administrador"), true);
+  const gaveta = await novaDespesa(page, descricao);
+  await perderAResposta(page, "/api/financeiro/despesas-fixas/conta-do-mes");
+  await gaveta.getByTestId("lancar-conta-do-mes").click();
+  await gaveta.getByTestId("campo-valor-do-mes").fill("111,00");
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("erro-conta-do-mes")).toBeVisible();
+  await gaveta.getByTestId("campo-mes").fill(seguinte);
+  // O mês seguinte não tem pendência: o valor digitado fica (L2).
+  await expect(gaveta.getByTestId("aviso-mes-pendente")).toHaveCount(0);
+  await expect(gaveta.getByTestId("campo-valor-do-mes")).toHaveValue("111,00");
+  await gaveta.getByTestId("campo-valor-do-mes").fill("222,00");
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("erro-conta-do-mes")).toBeVisible();
+  await page.unroute("**/api/financeiro/despesas-fixas/conta-do-mes");
+  // Cada mês com o seu envio pendente (o valor e o aviso daquele mês).
+  await gaveta.getByTestId("campo-mes").fill(mes);
+  await expect(gaveta.getByTestId("aviso-mes-pendente")).toContainText(mes.split("-").reverse().join("/"));
+  await expect(gaveta.getByTestId("campo-valor-do-mes")).toHaveValue("111,00");
+  await gaveta.getByTestId("campo-mes").fill(seguinte);
+  await expect(gaveta.getByTestId("aviso-mes-pendente")).toContainText(seguinte.split("-").reverse().join("/"));
+  await expect(gaveta.getByTestId("campo-valor-do-mes")).toHaveValue("222,00");
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("aviso-conta-lancada")).toContainText("R$ 222,00");
+  await gaveta.getByTestId("lancar-conta-do-mes").click();
+  await gaveta.getByTestId("campo-mes").fill(mes);
+  await expect(gaveta.getByTestId("aviso-mes-pendente")).toBeVisible();
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("aviso-conta-lancada")).toContainText("R$ 111,00");
+  expect(contasNoMes(descricao, mes)).toBe("1");
+  expect(contasNoMes(descricao, seguinte)).toBe("1");
+});
+
+test("o texto do \"repetir todo mês\": o \"a partir de\" e a próxima data de gerar que ainda não passou (L3)", async ({ page }) => {
+  const descricao = `Aluguel repetido ${sufixo}`;
+  const mes = mesDaLoja();
+  const hoje = consultar("SELECT to_char(clock_timestamp() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') FROM unidade ORDER BY id LIMIT 1");
+  await entrar(page, loginDoCargo("administrador"), true);
+  const gaveta = await novaDespesa(page, descricao, { repetir: true });
+  let proximo = mes;
+  while (diaDeGerar(proximo, 10) < hoje) proximo = somarMes(proximo, 1);
+  const curto = (d: string) => d.split("-").reverse().join("/");
+  await expect(gaveta.getByTestId("repetir-da-despesa")).toHaveText(
+    `Repetir todo mêsLigado, a partir de ${curto(mes)}. A conta de ${curto(proximo)} sai sozinha em ${curto(diaDeGerar(proximo, 10))}.`,
+  );
 });
 
 for (const cargo of ["gerente", "caixa"])

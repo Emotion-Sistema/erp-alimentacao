@@ -74,6 +74,19 @@ export function GavetaDaDespesaFixa({
   const [mesEscolhido, setMesEscolhido] = useState<string | null>(null);
   const [sujo, setSujo] = useState(false);
   const [gravandoMes, setGravandoMes] = useState(false);
+  /**
+   * O número do envio da conta do mês (2ª rodada da revisão do PR 772, L1): só a resposta do envio mais novo desliga o "enviando"
+   * do botão; a resposta velha (que chega depois de fechar o formulário) não religa nem desliga o botão de um envio novo.
+   */
+  const envioDoMes = useRef(0);
+  const comecarEnvioDoMes = () => {
+    envioDoMes.current += 1;
+    setGravandoMes(true);
+    return envioDoMes.current;
+  };
+  const terminarEnvioDoMes = (n: number) => {
+    if (n === envioDoMes.current) setGravandoMes(false);
+  };
   const [aviso, setAviso] = useState("");
   const prefixo = useId();
   const idDoMes = useId();
@@ -177,7 +190,8 @@ export function GavetaDaDespesaFixa({
                   setAcao("mes");
                 }}
                 idDoMes={idDoMes}
-                setGravandoMes={setGravandoMes}
+                comecarEnvio={comecarEnvioDoMes}
+                terminarEnvio={terminarEnvioDoMes}
                 gravou={(d, texto) => {
                   setDespesa(d);
                   setAviso(texto ?? "");
@@ -218,7 +232,8 @@ function AbaDaDespesa({
   mesEscolhido,
   aoConferirMes,
   idDoMes,
-  setGravandoMes,
+  comecarEnvio,
+  terminarEnvio,
   gravou,
   falhou,
   lerDeNovo,
@@ -231,7 +246,8 @@ function AbaDaDespesa({
   /** Abre o formulário da conta do mês com o mês do envio pendente. */
   aoConferirMes: (mes: string) => void;
   idDoMes: string;
-  setGravandoMes: (b: boolean) => void;
+  comecarEnvio: () => number;
+  terminarEnvio: (n: number) => void;
   gravou: (d: DetalheDaDespesaFixa, aviso?: string) => void;
   falhou: () => void;
   lerDeNovo: () => Promise<void>;
@@ -388,7 +404,8 @@ function AbaDaDespesa({
           usuarioId={usuarioId}
           mesInicial={mesEscolhido}
           idDoForm={idDoMes}
-          setGravando={setGravandoMes}
+          comecarEnvio={comecarEnvio}
+          terminarEnvio={terminarEnvio}
           aoLancar={(conta) => {
             void lerDeNovo().then(() => undefined);
             gravou(despesa, `Conta nº ${conta.id} lançada (${reais(conta.atual.valorCentavos)}, ${mesCurto(conta.atual.competencia)}). Ela está em Contas a pagar, esperando a aprovação.`);
@@ -405,7 +422,8 @@ function ContaDoMes({
   usuarioId,
   mesInicial,
   idDoForm,
-  setGravando,
+  comecarEnvio,
+  terminarEnvio,
   aoLancar,
   falhou,
 }: {
@@ -414,7 +432,10 @@ function ContaDoMes({
   /** O mês já escolhido (na lista dos meses sem conta, ou o do envio pendente); sem ele, o primeiro mês livre a partir de hoje. */
   mesInicial: string | null;
   idDoForm: string;
-  setGravando: (b: boolean) => void;
+  /** Liga o "enviando" do botão e devolve o número deste envio. */
+  comecarEnvio: () => number;
+  /** Desliga o "enviando", só se este ainda for o envio mais novo. */
+  terminarEnvio: (n: number) => void;
   aoLancar: (conta: DetalheDaContaAPagar) => void;
   falhou: () => void;
 }) {
@@ -455,7 +476,8 @@ function ContaDoMes({
     const p = lerPendente(m);
     setPendente(p);
     setChave(p?.chave ?? crypto.randomUUID());
-    setValor(p?.campos.valor ?? reaisNoCampo(despesa.atual.valorCentavos));
+    // Sem pendência no mês novo, o valor digitado fica (2ª rodada, L2); com pendência, o que foi enviado naquele mês.
+    if (p) setValor(p.campos.valor);
     setVencimento(p?.campos.vencimento ?? vencimentoNoMes(m, despesa.atual.diaVencimento));
   }
   function descartar() {
@@ -473,7 +495,7 @@ function ContaDoMes({
     if (!/^\d{4}-\d{2}-\d{2}$/.test(vencimento)) return setErro("Escolha o vencimento.");
     setErro("");
     setEnviando(true);
-    setGravando(true);
+    const numero = comecarEnvio();
     const alvo = alvoDoMes(despesa.id, mes);
     const chaveUsada = chave;
     const versao = pendente?.campos.versao ?? despesa.atual.versao;
@@ -488,10 +510,11 @@ function ContaDoMes({
     });
     const codigo = codigoDaResposta(r);
     pendenciasDasContas.responder(usuarioId, alvo, chaveUsada, r.status, codigo);
+    // A resposta deste envio desliga o "enviando" (se não houver um envio mais novo, L1 da 2ª rodada).
+    terminarEnvio(numero);
     // A resposta atrasada (o formulário já fechou ou trocou): só relê; não fecha nem troca outro formulário (L2).
     if (!aberto.current) return falhou();
     setEnviando(false);
-    setGravando(false);
     setPendente(lerPendente(mes));
     if (r.ok && r.dados) {
       setChave(crypto.randomUUID());
