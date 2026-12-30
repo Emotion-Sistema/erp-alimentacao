@@ -6,6 +6,8 @@ import { DespesasFixas } from "./DespesasFixas";
 import "../../cadastros/ingredientes.css";
 import "../../cadastros/cadastros-lista.css";
 import "../financeiro.css";
+// O bloco do detalhe da gaveta (pn-detalhe).
+import "../../painel/painel.css";
 import "../contas-a-pagar/contas-a-pagar.css";
 import "./despesas-fixas.css";
 
