@@ -6,6 +6,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
+import { precoDoCartao } from "../src/cardapio-comum";
+import { cardapioDaUnidade } from "../src/cardapio";
 import {
   atualizarVitrine,
   catalogoDeAlergenicos,
@@ -16,6 +18,7 @@ import {
   salvarAlergenicosDoIngrediente,
   salvarCategoria,
   salvarFicha,
+  salvarGrupoDeAdicionais,
   salvarIngrediente,
   salvarProduto,
   salvarTipoDeProducao,
@@ -166,6 +169,87 @@ describe("preço por página", () => {
     expect((await erroDe(mudarPrecoNoSite(db, null, { pagina: "inicio", ligado: true }))).codigo).toBe("nao_autenticado");
     expect((await erroDe(mudarPrecoNoSite(db, gerente, { pagina: "empresas", ligado: true }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(mudarPrecoNoSite(db, gerente, { pagina: "inicio" }))).codigo).toBe("dados_invalidos");
+  });
+});
+
+describe("preço com a escolha obrigatória: a mesma conta do cartão (`precoDoCartao`; migração 0209)", () => {
+  it("tamanho, combo e grupo obrigatório (cada adicional uma vez): o site mostra o que o cartão da loja mostra", async () => {
+    await mudarPrecoNoSite(db, gerente, { pagina: "produto", ligado: true });
+    const grupo = (minimo: number, itens: [string, number, number?][]) =>
+      salvarGrupoDeAdicionais(db, gerente, { nome: nome("G"), minimo, maximo: Math.max(minimo, 1), itens: itens.map(([n0, precoCentavos, maximoPorItem]) => ({ nome: n0, precoCentavos, maximoPorItem: maximoPorItem ?? 1 })) });
+    const doisMolhos = await grupo(2, [["Arroz", 1100, 2], ["Fritas", 1500], ["Salada", 1800]]);
+    const pontoGratis = await grupo(1, [["Ao ponto", 0], ["Bem passado", 0]]);
+    const opcional = (await salvarGrupoDeAdicionais(db, gerente, { nome: nome("Opcional"), minimo: 0, maximo: 3, itens: [{ nome: "Bacon", precoCentavos: 500 }] })).id;
+    // Mínimo 2 com um adicional só, que no balcão entra até 2 vezes: o cadastro aceita, mas a tela do público não monta.
+    const naoFecha = await grupo(2, [["Só um", 700, 2]]);
+    const lanche = await produto({ precoCentavos: 900 });
+    const refri = await produto({ precoCentavos: 600, tamanhos: [{ nome: "Lata", acrescimoCentavos: 0 }, { nome: "600 ml", acrescimoCentavos: 300 }] });
+    const produtos = {
+      simples: await produto({ precoCentavos: 1500 }),
+      tamanhos: await produto({ precoCentavos: 2000, tamanhos: [{ nome: "P", acrescimoCentavos: 0 }, { nome: "G", acrescimoCentavos: 500 }] }),
+      tamanhoUnico: await produto({ precoCentavos: 2000, tamanhos: [{ nome: "Único", acrescimoCentavos: 250 }] }),
+      doisDiferentes: await produto({ precoCentavos: 1000, gruposAdicionais: [doisMolhos.id] }),
+      obrigatorioGratis: await produto({ precoCentavos: 2500, gruposAdicionais: [pontoGratis.id, opcional] }),
+      soOpcional: await produto({ precoCentavos: 2500, gruposAdicionais: [opcional] }),
+      naoFecha: await produto({ precoCentavos: 3000, gruposAdicionais: [naoFecha.id] }),
+      tamanhoEObrigatorio: await produto({ precoCentavos: 2000, tamanhos: [{ nome: "P", acrescimoCentavos: 0 }, { nome: "G", acrescimoCentavos: 500 }], gruposAdicionais: [doisMolhos.id] }),
+      combo: await produto({
+        precoCentavos: 3200,
+        tipoProducaoId: null,
+        tempoPreparoMin: null,
+        combo: {
+          partes: [
+            { nome: "Lanche", opcoes: [{ produtoId: lanche.id, acrescimoCentavos: 0 }] },
+            { nome: "Bebida", opcoes: [{ produtoId: refri.id, tamanhoId: refri.tamanhos[0]!.id, acrescimoCentavos: 0 }, { produtoId: refri.id, tamanhoId: refri.tamanhos[1]!.id, acrescimoCentavos: 300 }] },
+          ],
+        },
+      }),
+      comboFixo: await produto({ precoCentavos: 2800, tipoProducaoId: null, tempoPreparoMin: null, combo: { partes: [{ nome: "Lanche", opcoes: [{ produtoId: lanche.id, acrescimoCentavos: 150 }] }] } }),
+    };
+    const cardapio = new Map((await cardapioDaUnidade(db, gerente.unidadeId, "loja")).map((i) => [i.id, i]));
+    const doSite = new Map(
+      (await comoSite<{ produto: string; preco_centavos: number; a_partir_de: boolean }>("SELECT produto, preco_centavos, a_partir_de FROM vitrine_preco WHERE pagina = 'produto'")).map((x) => [
+        x.produto,
+        { precoCentavos: Number(x.preco_centavos), aPartirDe: x.a_partir_de },
+      ]),
+    );
+    for (const [caso, p] of Object.entries(produtos)) expect(doSite.get(await slugDe(p.id)), caso).toEqual(precoDoCartao(cardapio.get(p.id)!));
+    // Os valores, para quem lê: 10,00 e 2 adicionais diferentes (11,00 + 15,00), nunca 2x o Arroz; o que não fecha fica no preço do cadastro.
+    expect(doSite.get(await slugDe(produtos.doisDiferentes.id))).toEqual({ precoCentavos: 3600, aPartirDe: true });
+    expect(doSite.get(await slugDe(produtos.naoFecha.id))).toEqual({ precoCentavos: 3000, aPartirDe: true });
+    expect(doSite.get(await slugDe(produtos.soOpcional.id))).toEqual({ precoCentavos: 2500, aPartirDe: false });
+    expect(doSite.get(await slugDe(produtos.combo.id))).toEqual({ precoCentavos: 3200, aPartirDe: true });
+    await mudarPrecoNoSite(db, gerente, { pagina: "produto", ligado: false });
+  });
+
+  it("em produtos sorteados (grupos obrigatórios de mínimo 1 a 3, adicionais até 2 vezes, tamanhos): o site é o cartão", async () => {
+    await mudarPrecoNoSite(db, gerente, { pagina: "produto", ligado: true });
+    let semente = 209;
+    const sorteio = (max: number) => {
+      semente = (semente * 1103515245 + 12345) % 2147483648;
+      return Math.floor(semente / 65536) % max;
+    };
+    const ids: number[] = [];
+    for (let k = 0; k < 15; k++) {
+      const grupos: number[] = [];
+      for (let g = 0; g < sorteio(3); g++) {
+        const itens = Array.from({ length: 1 + sorteio(4) }, (_, i) => ({ nome: `A${i}`, precoCentavos: 100 * (1 + sorteio(15)), maximoPorItem: 1 + sorteio(2) }));
+        // O cadastro recusa mínimo maior que o que os adicionais somam (com as vezes de cada um).
+        const minimo = Math.min(sorteio(4), itens.reduce((x, i) => x + i.maximoPorItem, 0));
+        grupos.push((await salvarGrupoDeAdicionais(db, gerente, { nome: nome("S"), minimo, maximo: Math.max(minimo, 1 + sorteio(3)), itens })).id);
+      }
+      const tamanhos = Array.from({ length: sorteio(3) }, (_, i) => ({ nome: `T${i}`, acrescimoCentavos: 250 * sorteio(3) }));
+      ids.push((await produto({ precoCentavos: 500 + 100 * sorteio(30), ...(tamanhos.length ? { tamanhos } : {}), ...(grupos.length ? { gruposAdicionais: grupos } : {}) })).id);
+    }
+    const cardapio = new Map((await cardapioDaUnidade(db, gerente.unidadeId, "loja")).map((i) => [i.id, i]));
+    const doSite = new Map(
+      (await comoSite<{ produto: string; preco_centavos: number; a_partir_de: boolean }>("SELECT produto, preco_centavos, a_partir_de FROM vitrine_preco WHERE pagina = 'produto'")).map((x) => [
+        x.produto,
+        { precoCentavos: Number(x.preco_centavos), aPartirDe: x.a_partir_de },
+      ]),
+    );
+    for (const id of ids) expect(doSite.get(await slugDe(id)), `produto ${id}`).toEqual(precoDoCartao(cardapio.get(id)!));
+    await mudarPrecoNoSite(db, gerente, { pagina: "produto", ligado: false });
   });
 });
 
