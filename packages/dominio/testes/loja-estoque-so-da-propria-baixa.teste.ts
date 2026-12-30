@@ -131,15 +131,19 @@ async function balcaoAberto(quantidade = 1) {
 /** Um pedido online pelo Pix, esperando o pagamento: a loja reservou a rodada no "Pagar". */
 async function onlineEsperandoPix() {
   const chave = `s4-pix-${randomUUID()}`;
-  await pagarPedidoOnline(loja, { chave, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], cliente: { nome: "Cliente S4 Fictício", telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: 2500 }, { contaId: null }, pix);
-  return (
+  // O segredo do link deste "Pagar": o encerramento pela loja precisa dele (migração 0215, Segurança S7a).
+  const { acompanhar: link } = await pagarPedidoOnline(loja, { chave, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], cliente: { nome: "Cliente S4 Fictício", telefone: telefoneDeTeste() }, forma: "pix", totalVistoCentavos: 2500 }, { contaId: null }, pix);
+  const x = (
     await sql<{ pedidoId: number; rodadaId: number; pagamentoId: number; txid: string; reservaId: number }>`
       SELECT o.pedido_id AS "pedidoId", r.id AS "rodadaId", lp.id AS "pagamentoId", lp.txid, x.id AS "reservaId"
       FROM loja_pedido o JOIN pedido_rodada r ON r.pedido_id = o.pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
         JOIN estoque_reserva x ON x.rodada_id = r.id
       WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
   ).rows[0]!;
+  return { ...x, link };
 }
+/** Encerra sem pagamento pela loja, com o link do cliente (o caminho de verdade do "Pagar"). */
+const encerrarPelaLoja = (o: { pagamentoId: number; link: string }) => encerrarSemPagamento(loja, o.pagamentoId, "falhou", undefined, undefined, undefined, o.link);
 const workerConfere = () => conferirPagamentosOnline(worker, pix, { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, porVolta: TODA_A_FILA } });
 /** O "Pagar na entrega" pela loja, com uma conta fictícia: vai para a cozinha no próprio "Pagar". */
 async function naEntregaPelaLoja(produtoId = burger): Promise<{ pedidoId: number; rodadaId: number }> {
@@ -250,7 +254,7 @@ describe("a chave da baixa de uma rodada que não é da loja (o achado do reviso
       await recusado(ataque.execute(loja), SO_A_BAIXA);
     // E a rodada do balcão também com a origem do próprio pedido online.
     await recusado(plantarBaixa(loja, await chaveDaRodada(b.rodadaId), x, o.pedidoId), SO_A_BAIXA);
-    await encerrarSemPagamento(loja, o.pagamentoId, "falhou");
+    await encerrarPelaLoja(o);
   });
 });
 
@@ -337,7 +341,7 @@ describe("o estoque que a loja inventava (A5 e A6 da sondagem)", () => {
       }),
       PASSAGEM,
     );
-    await encerrarSemPagamento(loja, o.pagamentoId, "falhou");
+    await encerrarPelaLoja(o);
   });
 });
 
@@ -367,7 +371,7 @@ describe("uma linha a mais na baixa (revisão do PR 760, L3)", () => {
     await recusado(ataque({ saldo: true, item: "-1" }), LINHA_COM_O_RESTO);
     await recusado(ataque({ saldo: true, item: "-7" }), LINHA_COM_O_RESTO);
     expect(await carneAgora()).toBe(total);
-    await encerrarSemPagamento(loja, o.pagamentoId, "falhou");
+    await encerrarPelaLoja(o);
   });
 });
 
@@ -391,7 +395,7 @@ describe("a reserva", () => {
     const o = await onlineEsperandoPix();
     await recusado(sql`INSERT INTO estoque_reserva (rodada_id, expira_em, por) VALUES (${o.rodadaId}, clock_timestamp() + interval '59 minutes', ${autor})`.execute(loja), SO_RESERVA);
     await recusado(sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${o.reservaId}, ${itemDaCarne}, 'bebidas_salao', 400000)`.execute(loja), SO_LINHA_DA_RESERVA);
-    await encerrarSemPagamento(loja, o.pagamentoId, "falhou");
+    await encerrarPelaLoja(o);
   });
 
   it("soltar ou converter a reserva do Pix de outro cliente: recusado; o Pix pago dele vai para a cozinha com a reserva convertida", async () => {
@@ -455,7 +459,7 @@ describe("os caminhos verdadeiros da loja continuam", () => {
   it("o Pix: a loja reserva no 'Pagar'; encerrado sem pagamento pela loja, a reserva é solta (pela loja) e nada baixa", async () => {
     const antes = await carneAgora();
     const o = await onlineEsperandoPix();
-    expect(await encerrarSemPagamento(loja, o.pagamentoId, "falhou")).toBe(true);
+    expect(await encerrarPelaLoja(o)).toBe(true);
     expect((await sql<{ situacao: string }>`SELECT situacao FROM estoque_reserva_fim WHERE reserva_id = ${o.reservaId}`.execute(db)).rows).toEqual([{ situacao: "solta" }]);
     expect(await carneAgora()).toBe(antes);
     expect(await baixasDoPedido(o.pedidoId)).toBe(0);
