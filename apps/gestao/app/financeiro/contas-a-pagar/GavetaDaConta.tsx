@@ -423,6 +423,14 @@ function AbaDaConta({
             <dd>Compra recebida (entrada de mercadoria nº {conta.entradaId}): nasceu sozinha da entrada.</dd>
           </div>
         )}
+        {conta.origem === "motoboy" && conta.prestacao && (
+          <div data-testid="origem-da-conta">
+            <dt>Origem</dt>
+            <dd>
+              Prestação de contas nº {conta.prestacao.id} do motoboy {conta.prestacao.motoboy}: nasceu sozinha do fechamento no caixa.
+            </dd>
+          </div>
+        )}
         {conta.origem === "despesa_fixa" && conta.despesaFixa && (
           <>
             <div data-testid="origem-da-conta">
@@ -1180,9 +1188,11 @@ function Historico({ conta }: { conta: DetalheDaContaAPagar }) {
         v.versao === 1
           ? conta.origem === "compra"
             ? `Nasceu da compra recebida (entrada de ${v.por}, ${reais(v.valorCentavos)})`
-            : conta.despesaFixa?.automatica
-              ? `Gerada pela despesa fixa, pelo “repetir todo mês” (${reais(v.valorCentavos)})`
-              : `Lançada por ${v.por} (${reais(v.valorCentavos)})`
+            : conta.origem === "motoboy"
+              ? `Nasceu da prestação do motoboy (fechada por ${v.por}, ${reais(v.valorCentavos)})`
+              : conta.despesaFixa?.automatica
+                ? `Gerada pela despesa fixa, pelo “repetir todo mês” (${reais(v.valorCentavos)})`
+                : `Lançada por ${v.por} (${reais(v.valorCentavos)})`
           : `Mudada por ${v.por} (versão ${v.versao}, ${reais(v.valorCentavos)}): ${v.motivo ?? ""}`,
     })),
     ...conta.aprovacoes.map((a) => ({

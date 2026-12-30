@@ -438,7 +438,7 @@ async function despesaFixaDaConta(db: Banco, contaId: number): Promise<DespesaFi
 
 async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem: Pick<Ator, "usuarioId" | "cargoAtivo">): Promise<DetalheDaContaAPagar> {
   const conta = (
-    await sql<{ id: number; origem: "manual" | "compra" | "despesa_fixa"; socio: string | null; socio_dia: string | null; entrada: string | null; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
+    await sql<{ id: number; origem: "manual" | "compra" | "despesa_fixa" | "motoboy"; socio: string | null; socio_dia: string | null; entrada: string | null; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
       SELECT c.id, c.origem, ${pagaPeloSocioSql} AS socio, ${diaDoSocioSql} AS socio_dia, (SELECT k.movimento_id::text FROM fin_conta_pagar_compra k WHERE k.conta_id = c.id) AS entrada, u.nome AS criado_por, c.criado_por AS criado_por_id, to_char(c.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS criado_em,
         x.motivo, ux.nome AS cancelou, to_char(x.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS cancelado_em
       FROM fin_conta_pagar c JOIN usuario u ON u.id = c.criado_por
@@ -482,6 +482,15 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     despesaFixa: conta.origem === "despesa_fixa" ? await despesaFixaDaConta(db, contaId) : null,
     // Paga com o dinheiro do sócio (aporte em vigor; D58): aguardando o registro na conta.
     pagaPeloSocio: conta.socio && !cancelada ? { socio: conta.socio, dia: conta.socio_dia! } : null,
+    // A prestação do motoboy (origem "motoboy", E30 PR 8).
+    prestacao:
+      conta.origem === "motoboy"
+        ? ((
+            await sql<{ id: number; motoboy: string }>`
+              SELECT p.id, u.nome AS motoboy FROM fin_conta_pagar_motoboy l JOIN entrega_prestacao p ON p.id = l.prestacao_id JOIN usuario u ON u.id = p.motoboy_id
+              WHERE l.conta_id = ${contaId}`.execute(db)
+          ).rows[0] ?? null)
+        : null,
     atual: tirar(atual),
     anteriores: anteriores.map(tirar),
     anexos,

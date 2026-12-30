@@ -619,6 +619,64 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - L4: testes: os códigos `chave_outra` e `mes_ja_lancado` no domínio; a resposta atrasada; a troca de mês com dois envios
   pendentes; o texto do "repetir".
 
+## Adendo do PR 8 (30/12/2026): a prestação do motoboy vira conta a pagar (H35 da 0073)
+### Decisão
+- A prestação de contas fechada no caixa (E29 parte 3) com valor (nenhuma entrega "a definir" e o devido acima de zero: o
+  valor pela regra, as diárias e as diferenças do financeiro) gera, pelo worker (fila `financeiro-motoboys`, de 5 em 5 minutos e
+  ao subir), UMA conta a pagar ao motoboy, origem nova `motoboy` (migração 0219): a prestação é a chave (UNIQUE na ligação
+  `fin_conta_pagar_motoboy`, a chave da versão e uma trava por prestação). A conta nasce "a aprovar"; a baixa é a do PR 4.
+- A diferença registrada depois pelo financeiro (um acerto por diferença, `fin_conta_pagar_motoboy_acerto`): a conta que está
+  como nasceu (só versões do sistema, uma parcela, sem pagamento) ganha a versão nova com o devido de agora (volta a "a
+  aprovar"); zerada, é cancelada; a que alguém mudou ou que já tem pagamento gera o aviso "Confira e acerte esta mesma conta".
+- O que falha tem o mesmo cuidado da compra recebida (revisões dos PRs 768 e 771), em tabelas gerais
+  (`fin_automatico_tentativa` e `fin_automatico_aviso`, por origem e alvo): o erro passageiro não conta; espera de 30 minutos e
+  2 horas; uma falha por volta; depois de 3, sai da fila com o aviso de lançar (ou acertar) à mão, e a trava confere o aviso
+  (nunca lança depois dele); a prestação com valor há mais de 24 horas sem conta avisa "o sistema continua tentando: não lance
+  à mão", e o aviso sai sozinho quando a conta nasce ou quando vem o das 3 falhas. Nenhum aviso leva a lançar em dobro.
+- O worker passa a ler a prestação (só ler; gravar continua só da gestão) para saber o devido.
+- A gaveta da conta a pagar mostra a origem "Prestação de contas nº N do motoboy Fulano".
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D53. Vencimento:** 7 dias depois do fechamento da prestação (o financeiro muda na conta, se o combinado for outro).
+- **D54. "A definir" não vira conta:** a prestação fechada com a regra "a definir" nunca tem valor (a diferença é recusada nela,
+  0105). O financeiro paga por fora ou lança uma conta avulsa; como o sistema nunca gera conta para ela, não há dobro.
+- **D55. Só as prestações fechadas depois da 0219** viram conta (`fin_motoboy_inicio`): as de antes foram pagas por fora (H35).
+- **D56. A conta:** categoria "Motoboys" (`taxas.motoboys`, fixa pela D3), sem fornecedor (o motoboy é da equipe), descrição
+  "Motoboy Fulano: prestação nº N de dd/mm/aaaa", competência no mês do fechamento; "quem lançou" é quem fechou a prestação (o
+  caixa, que não vê o financeiro nem aprova). A diferença que muda a conta tem o autor da diferença (ele não aprova a versão).
+
+### Evidência
+- `packages/banco/testes/migracao-0219.teste.ts` (3 testes) e, em `entregas-prestacao.teste.ts`, 9 testes da conta do motoboy
+  pelo fluxo de verdade (a saída, as entregas e o fechamento no caixa; o worker no papel `erp_worker`): uma conta por
+  prestação (também com 4 voltas ao mesmo tempo); "a definir" e as de antes, nada; a diferença (versão, cancelada, aviso); o
+  valor zero que ganha valor; o passageiro, as 3 falhas e a trava; a falha da diferença; as 24 horas; o catálogo dos avisos.
+- 8 sabotagens, todas vermelhas e desfeitas por cópia.
+
+### Revisão do PR 774 (reprovado no head 04921706; decisões do coordenador)
+- **B1:** a conta cancelada pelo próprio sistema (o devido zerou) e o devido de volta acima de zero: nasce uma conta nova (a
+  ligação ganhou a geração; uma conta não cancelada por prestação, e a geração seguinte só depois do cancelamento pelo
+  sistema; o histórico não muda). A conta cancelada por uma pessoa e depois uma diferença: o sistema não cria conta e avisa
+  "A conta da prestação nº N de <motoboy> foi cancelada por <pessoa>, mas agora o devido é R$ X. Confira se já foi pago por
+  fora. Se não foi, lance uma conta à mão uma vez. O sistema não vai criar outra." Nunca "nada" em silêncio com devido acima de
+  zero.
+- **B2:** a tela "A pagar aos motoboys" diz "O pagamento é feito pela conta em Contas a pagar. Não pague por fora." e mostra,
+  em cada prestação, a conta (o número, com o link que abre a conta em Contas a pagar, e se está a pagar, paga ou cancelada)
+  ou por que ainda não tem conta (valor a definir; de antes do financeiro). Os dois comentários corrigidos.
+- **L1:** o aviso da conta já paga diz "Estorne o pagamento em Contas a pagar, depois acerte o valor desta mesma conta. Não
+  lance outra." **L2:** a diferença que chega depois do aviso das 3 falhas gera um aviso novo com o devido atualizado ("se já
+  lançou à mão, acerte o valor dessa conta"). **L3:** o aviso "Lance à mão" diz o número da prestação e o devido. **L4:** o
+  comentário das permissões da prestação voltou ao lugar.
+
+### 2ª rodada da revisão do PR 774 (aprovado com leves; decisões do coordenador)
+- L1: a diferença depois das 3 falhas usa "sem conta em aberto" (não "nunca teve conta"): a 1ª conta cancelada pelo sistema,
+  3 falhas na 2ª e depois +R$ 6,00 dão o aviso. L2 (0219): o aviso de demora só se resolve pela conta criada depois dele (a
+  de uma geração anterior não conta). L3: a tela mostra "Não virou conta: lance à mão em Contas a pagar (devido R$ X)" depois
+  das 3 falhas. L4: "Valor a definir: defina o valor da entrega para virar conta"; "De antes do financeiro: confira se já foi
+  paga"; o topo: "Pague pela conta em Contas a pagar. As de antes do financeiro e as "a definir" não viram conta sozinhas."
+  L5: o motivo longo quebra em mais de uma linha (1280 e celular sem estouro). L6: com o devido zerado numa conta mudada ou
+  paga, o aviso diz para cancelar a conta (estornando antes, se já foi paga); os comentários de `papeis-regras.ts` e do
+  catálogo dos avisos corrigidos.
+
 ## Adendo do PR 9 (30/12/2026): o movimento dos sócios (H19 ajustada pelas respostas R6 e R9; H26)
 ### Decisão
 - Aporte, retirada e pró-labore, sempre com o nome do sócio (o sócio investidor ou o sócio gerente da loja), o valor em

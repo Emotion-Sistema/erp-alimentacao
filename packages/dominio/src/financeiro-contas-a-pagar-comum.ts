@@ -239,12 +239,14 @@ export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<Record<SituacaoDaContaA
 export type DetalheDaContaAPagar = {
   id: number;
   situacao: SituacaoDaContaAPagar;
-  /** De onde veio: lançada à mão, a compra recebida (a entrada de mercadoria; E30 PR 6) ou a despesa fixa (E30 PR 7). */
-  origem: "manual" | "compra" | "despesa_fixa";
+  /** De onde veio: lançada à mão, a compra recebida (E30 PR 6), a despesa fixa (PR 7) ou a prestação do motoboy (PR 8). */
+  origem: "manual" | "compra" | "despesa_fixa" | "motoboy";
   /** A entrada de mercadoria que gerou a conta (só na origem "compra"). */
   entradaId: number | null;
   /** A despesa fixa e o mês da conta, com o rateio por frente (só na origem "despesa_fixa"). */
   despesaFixa: DespesaFixaDaConta | null;
+  /** A prestação de contas do motoboy que gerou a conta (só na origem "motoboy"; E30 PR 8). */
+  prestacao: { id: number; motoboy: string } | null;
   atual: VersaoDaContaAPagar;
   /** As anteriores, da mais nova para a mais antiga (nada se apaga). */
   anteriores: VersaoDaContaAPagar[];

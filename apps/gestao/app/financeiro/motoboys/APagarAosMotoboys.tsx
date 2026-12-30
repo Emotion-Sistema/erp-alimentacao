@@ -7,7 +7,8 @@
  * o aviso quando corta. "A definir" nunca aparece como R$ 0,00: aparece "A definir" e o motivo.
  * A diferença em dinheiro (a mais ou a menos) é registrada aqui, por quem cuida do financeiro (financeiro.gerenciar), só com
  * justificativa (ao menos 10 letras), nunca pelo próprio motoboy; cada uma é um movimento novo (nada se apaga).
- * Pagar o motoboy ainda é feito fora do sistema. O servidor confere a permissão em cada leitura e gravação.
+ * O pagamento é feito pela conta em Contas a pagar (E30 PR 8): cada prestação mostra se já virou conta e se já foi paga, com
+ * o link para a conta. O servidor confere a permissão em cada leitura e gravação.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
@@ -50,8 +51,8 @@ export function APagarAosMotoboys() {
         <div className="pn__titulo">
           <h1>A pagar aos motoboys</h1>
           <p className="hor-tela__intro">
-            Vem sozinho das prestações de contas fechadas no caixa, pela regra que os sócios cadastraram. A diferença em dinheiro é registrada aqui, com justificativa. O
-            pagamento ao motoboy ainda é feito fora do sistema.
+            Vem sozinho das prestações de contas fechadas no caixa, pela regra que os sócios cadastraram. A diferença em dinheiro é registrada aqui, com justificativa.
+            Pague pela conta em Contas a pagar. As de antes do financeiro e as &quot;a definir&quot; não viram conta sozinhas.
           </p>
         </div>
       </div>
@@ -135,6 +136,7 @@ export function APagarAosMotoboys() {
                     <th scope="col">Pela regra</th>
                     <th scope="col">Diferença</th>
                     <th scope="col">Devido</th>
+                    <th scope="col">Conta a pagar</th>
                     {dados.podeAjustar && (
                       // Sem texto escondido em posição absoluta (fugiria da rolagem da tabela): o nome vai no aria-label.
                       <th scope="col" aria-label="Ação" />
@@ -178,6 +180,31 @@ export function APagarAosMotoboys() {
                             ))}
                       </td>
                       <td data-rotulo="Devido">{valorOuADefinir(p.devidoCentavos)}</td>
+                      <td data-rotulo="Conta a pagar" data-testid={`conta-da-prestacao-${p.prestacaoId}`}>
+                        {p.naoVirouConta ? (
+                          <span className="mb-ajuste">{`Não virou conta: lance à mão em Contas a pagar (devido ${valorOuADefinir(p.devidoCentavos)})`}</span>
+                        ) : p.conta && !p.conta.cancelada ? (
+                          <>
+                            <a href={`/financeiro/contas-a-pagar?conta=${p.conta.id}`}>{`Conta nº ${p.conta.id}`}</a>{" "}
+                            <SeloDeSituacao situacao={p.conta.cancelada ? "inativo" : p.conta.paga ? "ok" : "atencao"}>
+                              {p.conta.cancelada ? "Cancelada" : p.conta.paga ? "Paga" : "A pagar"}
+                            </SeloDeSituacao>
+                          </>
+                        ) : p.pelaRegraCentavos === null ? (
+                          <span className="mb-ajuste lp-suave">Valor a definir: defina o valor da entrega para virar conta</span>
+                        ) : p.antesDoFinanceiro ? (
+                          <span className="mb-ajuste lp-suave">De antes do financeiro: confira se já foi paga</span>
+                        ) : p.conta ? (
+                          <>
+                            <a href={`/financeiro/contas-a-pagar?conta=${p.conta.id}`}>{`Conta nº ${p.conta.id}`}</a>{" "}
+                            <SeloDeSituacao situacao="inativo">Cancelada</SeloDeSituacao>
+                          </>
+                        ) : p.devidoCentavos === 0 ? (
+                          <span className="mb-ajuste lp-suave">Nada a pagar</span>
+                        ) : (
+                          <span className="mb-ajuste lp-suave">A conta entra em alguns minutos</span>
+                        )}
+                      </td>
                       {dados.podeAjustar && (
                         <td data-rotulo="Ação">
                           {p.devidoCentavos !== null && (

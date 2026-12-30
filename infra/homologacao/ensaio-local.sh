@@ -140,7 +140,7 @@ como_loja() { como_papel erp_loja ERP_SENHA_LOJA "$1"; }
 senha_do_papel_conferida erp_loja como_loja
 como_loja "SELECT count(*) FROM produto" >/dev/null || falha "a loja não lê o cardápio"
 como_loja "SELECT count(*) FROM loja_pedido" >/dev/null || falha "a loja não lê os pedidos online"
-for t in auditoria sessao caixa_sessao caixa_config fin_lancamento fin_conta fin_conta_saldo_inicial fin_categoria fin_conta_pagar fin_conta_pagar_versao fin_conta_pagar_parcela fin_conta_pagar_cancelamento fin_conta_pagar_anexo fin_conta_pagar_aprovacao fin_conta_pagar_baixa fin_conta_pagar_baixa_comprovante fin_conta_pagar_baixa_estorno fin_conta_pagar_aviso fin_conta_pagar_compra fin_conta_pagar_compra_acerto fin_compra_inicio estoque_entrada_vencimento estoque_entrada_item_informado fin_compra_tentativa fin_compra_falha_aviso fin_despesa_fixa fin_despesa_fixa_versao fin_despesa_fixa_rateio fin_despesa_fixa_aprovacao fin_conta_pagar_despesa_fixa fin_despesa_fixa_falha fin_compra_demora_aviso fin_socio_movimento fin_socio_movimento_estorno convenio_fatura_quitacao empresa_orcamento loja_estorno aparelho_conhecido aparelho_qr aparelho_portao; do
+for t in auditoria sessao caixa_sessao caixa_config fin_lancamento fin_conta fin_conta_saldo_inicial fin_categoria fin_conta_pagar fin_conta_pagar_versao fin_conta_pagar_parcela fin_conta_pagar_cancelamento fin_conta_pagar_anexo fin_conta_pagar_aprovacao fin_conta_pagar_baixa fin_conta_pagar_baixa_comprovante fin_conta_pagar_baixa_estorno fin_conta_pagar_aviso fin_conta_pagar_compra fin_conta_pagar_compra_acerto fin_compra_inicio estoque_entrada_vencimento estoque_entrada_item_informado fin_compra_tentativa fin_compra_falha_aviso fin_despesa_fixa fin_despesa_fixa_versao fin_despesa_fixa_rateio fin_despesa_fixa_aprovacao fin_conta_pagar_despesa_fixa fin_despesa_fixa_falha fin_compra_demora_aviso fin_motoboy_inicio fin_conta_pagar_motoboy fin_conta_pagar_motoboy_acerto fin_automatico_tentativa fin_automatico_aviso convenio_fatura_quitacao empresa_orcamento loja_estorno aparelho_conhecido aparelho_qr aparelho_porta fin_socio_movimento fin_socio_movimento_estorno; do
   como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja conseguiu ler a tabela interna $t"
 done
 como_loja "SELECT totp_segredo FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o segundo fator"
@@ -599,11 +599,16 @@ como_app "SELECT count(*) FROM entrega_pedido_aberto" >/dev/null || falha "a ges
 sem_permissao como_app "INSERT INTO entrega_pedido_aberto (pedido_id, unidade_id) SELECT 0, 0 WHERE false" "a gestão gravou direto na lista dos pedidos de entrega abertos"
 sem_permissao como_worker "SELECT count(*) FROM entrega_pedido_aberto" "o worker leu a lista dos pedidos de entrega abertos"
 # Prestação de contas do motoboy e a regra de quanto ele recebe (migração 0105, decisão 0073, E29 parte 3): dinheiro. A gestão
-# lê e grava (só inserção, os gatilhos conferem); o worker e a loja não leem nada.
+# lê e grava (só inserção, os gatilhos conferem); a loja não lê nada. O worker não lê a regra e, desde a 0219 (E30 PR 8), só LÊ a
+# prestação (para o devido da conta a pagar do motoboy): não grava nela.
 como_app "SELECT count(*) FROM entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria, entrega_prestacao_ajuste" >/dev/null || falha "a gestão não lê a prestação de contas"
 como_app "INSERT INTO entrega_prestacao_item (entrega_id, prestacao_id, resultado) SELECT 0, 0, 'entregue' WHERE false" >/dev/null || falha "a gestão não grava a prestação de contas"
+for t in entrega_regra_versao entrega_regra_bairro; do
+  sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu a regra do motoboy ($t)"
+done
+como_worker "SELECT count(*) FROM entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria, entrega_prestacao_ajuste" >/dev/null || falha "o worker não lê a prestação de contas (a conta a pagar do motoboy, 0219)"
+sem_permissao como_worker "INSERT INTO entrega_prestacao_ajuste (prestacao_id, diferenca_centavos, justificativa, chave, por) SELECT 0, 1, 'x', gen_random_uuid(), 0 WHERE false" "o worker gravou na prestação de contas"
 for t in entrega_regra_versao entrega_regra_bairro entrega_prestacao entrega_prestacao_item entrega_prestacao_diaria entrega_prestacao_ajuste; do
-  sem_permissao como_worker "SELECT count(*) FROM $t" "o worker leu a prestação de contas ($t)"
   sem_permissao como_loja "SELECT count(*) FROM $t" "a loja leu a prestação de contas ($t)"
 done
 # Migração 0106 (parte 5b da 0072): o Clube na comanda só pelas funções da gestão; a loja pede o código só pela função.
