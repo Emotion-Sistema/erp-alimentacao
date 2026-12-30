@@ -519,9 +519,12 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
       // Procura no que o aviso mostra, sem os dois campos sorteados (`ref` e `etiqueta`, um UUID): um número curto como o do
       // pedido pode aparecer por acaso dentro do UUID (falha intermitente achada na E29). Eles são conferidos acima e aqui.
       expect(r.conteudo.etiqueta).toBe(`${ref}:${r.conteudo.etapa}`);
-      // A senha do dia (3 números, plano da senha PR 10) também sai de lugar: um número curto como o do pedido pode estar nela.
-      expect(semIdsSorteados(r.conteudo).match(/senha \d{3}/g) ?? []).toEqual(r.conteudo.etapa === "pronto_para_retirada" ? [`senha ${await senhaDe(p.pedidoId)}`] : []);
-      const visivel = semIdsSorteados(r.conteudo).replace(/senha \d{3}/, "senha ***");
+      // A senha do dia (pelo menos 3 números, plano da senha PR 10; até 99999, migração 0123) também sai de lugar: um número curto
+      // como o do pedido pode estar nela. Com a suíte inteira, o dia passa de 999 senhas e a senha tem 4 números ("1055"): a
+      // procura pega a senha inteira, não só os 3 primeiros.
+      const SENHA = /senha \d{3,5}(?!\d)/g;
+      expect(semIdsSorteados(r.conteudo).match(SENHA) ?? []).toEqual(r.conteudo.etapa === "pronto_para_retirada" ? [`senha ${await senhaDe(p.pedidoId)}`] : []);
+      const visivel = semIdsSorteados(r.conteudo).replace(SENHA, "senha ***");
       for (const proibido of [tel, tel.slice(-8), "Maria", "Souza", "Burger", "Refri", "R$", String(p.total), String(p.pedidoId), ENDERECO.rua])
         expect(visivel, proibido).not.toContain(proibido);
     }
