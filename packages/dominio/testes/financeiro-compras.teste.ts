@@ -21,6 +21,7 @@ import {
   salvarContaFinanceira,
   salvarFornecedor,
   salvarIngrediente,
+  textoDaConta,
   verContaAPagar,
   type Ator,
 } from "../src/index";
@@ -88,12 +89,57 @@ describe("a compra recebida vira conta a pagar (H11)", () => {
     expect(c.criadoPor).toBe(gerente.nome);
   });
 
-  it("sem vencimento informado: vence no dia da entrada (para o financeiro completar); a competência é o mês da nota", { timeout: 60_000 }, async () => {
+  it("sem vencimento informado: vence 30 dias depois da entrada (D37); a competência é o mês da nota", { timeout: 60_000 }, async () => {
     const e = await compra(5_000, { notaData: "2026-11-20" });
     await lancarComprasRecebidas(worker);
     const c = await verContaAPagar(db, financeiro, { id: (await contaDa(e.movimentoId))[0]! });
-    expect(c.atual.parcelas[0]!.vencimento).toBe(hoje);
+    expect(c.atual.parcelas[0]!.vencimento).toBe(dia(30));
     expect(c.atual.competencia).toBe("2026-11");
+  });
+
+  it("nota com data antes de 2020: a competência é o mês da entrada (B1)", { timeout: 60_000 }, async () => {
+    const e = await compra(5_000, { notaData: "2019-06-10" });
+    await lancarComprasRecebidas(worker);
+    const c = await verContaAPagar(db, financeiro, { id: (await contaDa(e.movimentoId))[0]! });
+    expect(c.atual.competencia).toBe(hoje.slice(0, 7));
+  });
+
+  it("valor só em parte das linhas (L1): a conta nasce com o informado e o financeiro é avisado; o mesmo item em duas linhas leva a linha com valor", { timeout: 60_000 }, async () => {
+    const feijao = (await salvarIngrediente(db, socio, { nome: nome("Feijão"), unidadeBase: "g", area: "cozinha" })).id;
+    const e = await registrarEntrada(app, gerente, {
+      fornecedorId: fornecedor,
+      notaNumero: `NF-${++n}`,
+      itens: [
+        { ingredienteId: carne, quantidade: "1000", local: "guardado", valorCentavos: 3_000 },
+        { ingredienteId: carne, quantidade: "500", local: "guardado" },
+        { ingredienteId: feijao, quantidade: "1000", local: "guardado" },
+      ],
+    });
+    await lancarComprasRecebidas(worker);
+    const [conta] = await contaDa(e.movimentoId);
+    expect((await verContaAPagar(db, financeiro, { id: conta! })).atual.valorCentavos).toBe(3_000);
+    const avisos = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'fin.conta_pagar.compra_incompleta' AND (dados->>'contaId')::int = ${conta!}`.execute(db)).rows;
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.texto).toContain("valor incompleto: 2 de 3 linhas sem custo");
+  });
+
+  it("a compra que a conta recusa (B1): três tentativas, um aviso, e a fila continua com as outras", { timeout: 90_000 }, async () => {
+    // R$ 110 milhões: o estoque aceita (cada linha até R$ 100 milhões), a conta recusa (até R$ 1 bilhão... por linha da conta, R$ 1 bi).
+    const linhas = Array.from({ length: 11 }, () => ({ ingredienteId: carne, quantidade: "1", local: "guardado", valorCentavos: 10_000_000_000 }));
+    const grande = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, itens: linhas });
+    const boa = await compra(1_234);
+    const r1 = await lancarComprasRecebidas(worker);
+    expect(r1.falhas).toBeGreaterThanOrEqual(1);
+    expect(await contaDa(boa.movimentoId)).toHaveLength(1);
+    await lancarComprasRecebidas(worker);
+    await lancarComprasRecebidas(worker);
+    await lancarComprasRecebidas(worker);
+    expect(await contaDa(grande.movimentoId)).toEqual([]);
+    const tentativas = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_tentativa WHERE movimento_id = ${grande.movimentoId}::bigint`.execute(db)).rows[0]!.n;
+    expect(tentativas).toBe(3);
+    const aviso = (await sql<{ tipo: string; texto: string }>`SELECT a.tipo, a.texto FROM fin_compra_falha_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${grande.movimentoId}::bigint`.execute(db)).rows;
+    expect(aviso).toHaveLength(1);
+    expect(aviso[0]!.texto).toContain("não virou conta a pagar");
   });
 
   it("sem fornecedor, ou só com custo estimado: não vira conta; o vencimento só na compra e dentro do permitido", { timeout: 60_000 }, async () => {
@@ -124,17 +170,21 @@ describe("os acertos da conta da compra", () => {
     const [c2] = await contaDa(paga.movimentoId);
     await aprovarContaAPagar(db, socio, { id: c2!, versao: 1 });
     await pagarContaAPagar(db, financeiro, { chave: chave(), id: c2!, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 6_000 });
-    await desfazerMovimento(db, socio, { movimentoId: semPagamento.movimentoId, observacao: "Nota lançada errada" });
+    // O motivo com quebra de linha e tabulação (o estoque aceita; o cancelamento da conta, não): vira espaço (B1).
+    await desfazerMovimento(db, socio, { movimentoId: semPagamento.movimentoId, observacao: "Nota lançada\nerrada\tde novo" });
     await desfazerMovimento(db, socio, { movimentoId: paga.movimentoId, observacao: "Mercadoria devolvida" });
     await Promise.all([1, 2, 3].map(() => lancarComprasRecebidas(worker)));
     const v1 = await verContaAPagar(db, financeiro, { id: c1! });
     expect(v1.situacao).toBe("cancelada");
-    expect(v1.cancelamento!.motivo).toContain("Entrada de mercadoria desfeita");
+    expect(v1.cancelamento!.motivo).toBe("Entrada de mercadoria desfeita: Nota lançada errada de novo");
     expect(await acertos(c1!)).toEqual(["cancelada"]);
     expect((await verContaAPagar(db, financeiro, { id: c2! })).situacao).toBe("paga");
     expect(await acertos(c2!)).toEqual(["avisada"]);
     const aviso = (await sql<{ tipo: string; para: string[] }>`SELECT a.tipo, a.para_cargos AS para FROM fin_conta_pagar_compra_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${c2!}`.execute(db)).rows;
     expect(aviso).toEqual([{ tipo: "fin.conta_pagar.compra_desfeita", para: ["dono", "gerente_geral", "administrador", "financeiro", "programador"] }]);
+    // A auditoria da conta lançada à mão (L5): lançar e cancelar, alvo fin_conta_pagar.
+    const aud = (await sql<{ op: string }>`SELECT detalhes->>'operacao' AS op FROM auditoria WHERE alvo_tipo = 'fin_conta_pagar' AND alvo_id = ${String(c1!)} ORDER BY id`.execute(db)).rows.map((x) => x.op);
+    expect(aud).toEqual(["lancar_conta_a_pagar", "cancelar_conta_a_pagar"]);
   });
 
   it("custo corrigido: a conta como nasceu ganha a versão nova (a aprovar); o mesmo valor não muda nada; a mudada à mão gera aviso", { timeout: 90_000 }, async () => {
@@ -146,6 +196,7 @@ describe("os acertos da conta da compra", () => {
     await aprovarContaAPagar(db, socio, { id: c!, versao: 1 });
     // O financeiro divide a outra em duas parcelas (mudou à mão).
     const atual = (await verContaAPagar(db, financeiro, { id: m! })).atual;
+    // O texto da conta cortado por caractere inteiro (L6) é conferido no teste de unidade abaixo.
     await mudarContaAPagar(db, financeiro, { chave: chave(), id: m!, versao: 1, motivo: "Duas parcelas", categoriaId: atual.categoriaId, descricao: atual.descricao, competencia: atual.competencia, fornecedorId: atual.fornecedorId,
       parcelas: [{ vencimento: dia(10), valorCentavos: 4_000 }, { vencimento: dia(40), valorCentavos: 4_000 }] });
     await corrigirCustoDaEntrada(db, socio, { movimentoId: e.movimentoId, itens: [{ ingredienteId: carne, valorCentavos: 12_500 }] });
@@ -158,7 +209,19 @@ describe("os acertos da conta da compra", () => {
     expect(v.atual.motivo).toContain("Custo da entrada de mercadoria corrigido");
     expect(v.situacao).toBe("a_aprovar");
     expect(await acertos(c!)).toEqual(["versao", "nada"]);
+    // O sócio que corrigiu o custo é o autor da versão: não aprova esta conta (D14; L8).
+    expect((await verContaAPagar(db, socio, { id: c! })).podeAprovar).toBe(false);
+    const aud = (await sql<{ op: string }>`SELECT detalhes->>'operacao' AS op FROM auditoria WHERE alvo_tipo = 'fin_conta_pagar' AND alvo_id = ${String(c!)} ORDER BY id`.execute(db)).rows.map((x) => x.op);
+    expect(aud).toEqual(["lancar_conta_a_pagar", "aprovar_conta_a_pagar", "mudar_conta_a_pagar"]);
     expect((await verContaAPagar(db, financeiro, { id: m! })).atual).toMatchObject({ versao: 2, valorCentavos: 8_000 });
     expect(await acertos(m!)).toEqual(["avisada"]);
+  });
+});
+
+describe("textoDaConta (L6)", () => {
+  it("troca quebras de linha e tabulações por espaço e corta por caractere inteiro (sem quebrar emoji nem acento)", () => {
+    expect(textoDaConta("a\nb\tc\r\nd", 50)).toBe("a b c d");
+    expect(textoDaConta("😀😀😀", 2)).toBe("😀😀");
+    expect(Array.from(textoDaConta("x".repeat(199) + "😀😀", 200))).toHaveLength(200);
   });
 });

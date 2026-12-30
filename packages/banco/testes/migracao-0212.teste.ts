@@ -77,7 +77,7 @@ describe("migração 0212: a compra recebida vira conta a pagar", () => {
     // O vencimento só junto da entrada, pela gestão.
     await comoPapel("erp_app", async (x) => {
       const fora = await b.entrada(x);
-      await expect(x.query("INSERT INTO estoque_entrada_vencimento (movimento_id, vence_em, por) VALUES ($1, '2027-01-10', $2)", [fora, b.pessoa])).rejects.toThrow(/O vencimento entra junto da entrada/);
+      await expect(x.query("INSERT INTO estoque_entrada_vencimento (movimento_id, vence_em, por) VALUES ($1, '2027-01-10', $2)", [fora, b.pessoa])).rejects.toThrow(/O vencimento e o custo informado entram junto da entrada/);
       await x.query("BEGIN");
       const junto = (await x.query<{ id: string }>("INSERT INTO estoque_movimento (tipo, autor_id) VALUES ('entrada', $1) RETURNING id::text AS id", [b.pessoa])).rows[0]!.id;
       await x.query("INSERT INTO estoque_entrada_vencimento (movimento_id, vence_em, por) VALUES ($1, '2027-01-10', $2)", [junto, b.pessoa]);
@@ -105,12 +105,31 @@ describe("migração 0212: a compra recebida vira conta a pagar", () => {
       await expect(x.query("INSERT INTO fin_conta_pagar_compra_acerto (conta_id, movimento_id, acao) VALUES ($1, $2, 'avisada')", [conta, estorno])).rejects.toThrow();
       // O worker não escolhe a hora nem o número.
       await expect(x.query("INSERT INTO fin_conta_pagar_compra (conta_id, movimento_id, em) VALUES ($1, $2, now())", [conta, e2])).rejects.toThrow(/permission denied/);
-      // O worker não grava o vencimento da entrada.
+      // O worker só mexe na conta da compra (revisão do PR 768, L2): nem conta de outra origem, nem versão, parcela ou
+      // cancelamento de uma conta lançada à mão.
+      await expect(x.query("INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES ($1, 'manual', $2)", [b.unidade, b.pessoa])).rejects.toThrow(/O worker só grava a conta da compra/);
+      const manual = await q<{ id: number }>("INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES ($1, $2) RETURNING id", [b.unidade, b.pessoa]).catch(() => null);
+      expect(manual).toBeNull(); // a conta à mão nasce com a versão (gatilho adiado): monta numa transação, como a gestão
+      await c.query("BEGIN");
+      const contaManual = (await c.query<{ id: number }>("INSERT INTO fin_conta_pagar (unidade_id, criado_por) VALUES ($1, $2) RETURNING id", [b.unidade, b.pessoa])).rows[0]!.id;
+      const vm = (await c.query<{ id: string }>("INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, chave, por) VALUES ($1, 1, $2, 'Manual M212', '2026-12-01', 100, 1, 'm212-manual-chave-1', $3) RETURNING id", [contaManual, b.energia, b.pessoa])).rows[0]!.id;
+      await c.query("INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) VALUES ($1, 1, '2026-12-20', 100)", [vm]);
+      await c.query("COMMIT");
+      await expect(x.query("INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por) VALUES ($1, 2, $2, 'Mudada pelo worker', '2026-12-01', 100, 1, 'Teste', 'm212-manual-chave-2', $3)", [contaManual, b.energia, b.pessoa])).rejects.toThrow(/O worker só grava a conta da compra/);
+      await expect(x.query("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES ($1, 'Pelo worker', $2)", [contaManual, b.pessoa])).rejects.toThrow(/O worker só grava a conta da compra/);
+      // O worker não grava o vencimento da entrada nem o custo informado.
+      await expect(x.query("INSERT INTO estoque_entrada_item_informado (movimento_id, item_id, valor_centavos, linhas, linhas_sem_custo) VALUES ($1, 1, 0, 1, 1)", [e2])).rejects.toThrow(/permission denied/);
       await expect(x.query("INSERT INTO estoque_entrada_vencimento (movimento_id, vence_em, por) VALUES ($1, '2027-01-10', $2)", [e2, b.pessoa])).rejects.toThrow(/permission denied/);
     });
     await expect(q("UPDATE fin_conta_pagar_compra SET em = em")).rejects.toThrow(/não pode ser alterado nem apagado/);
     await expect(q("DELETE FROM fin_conta_pagar_compra_acerto")).rejects.toThrow(/não pode ser alterado nem apagado/);
     await expect(q("DELETE FROM fin_compra_inicio")).rejects.toThrow(/não pode ser alterado nem apagado/);
+    // O custo informado só junto da entrada (gravado pela gestão).
+    const item = (await q<{ id: number }>("SELECT id FROM estoque_item ORDER BY id LIMIT 1"))[0];
+    if (item) {
+      const fora = (await q<{ id: string }>("INSERT INTO estoque_movimento (tipo, autor_id) VALUES ('entrada', $1) RETURNING id::text AS id", [b.pessoa]))[0]!.id;
+      await expect(q("INSERT INTO estoque_entrada_item_informado (movimento_id, item_id, valor_centavos, linhas, linhas_sem_custo) VALUES ($1, $2, 0, 1, 1)", [fora, item.id])).rejects.toThrow(/entram junto da entrada/);
+    }
   });
 
   it("com conta de compra, a volta é recusada; sem, volta", { timeout: 120_000 }, async () => {

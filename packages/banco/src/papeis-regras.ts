@@ -295,6 +295,7 @@ export const PERMISSOES_DAS_TABELAS = `
       IF to_regclass('public.fin_conta_pagar_aviso') IS NOT NULL THEN
         REVOKE INSERT, UPDATE ON fin_conta_pagar_aviso FROM erp_app, erp_worker;
         GRANT INSERT (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id) ON fin_conta_pagar_aviso TO erp_worker;
+      END IF;
       -- A compra recebida vira conta a pagar (migração 0212, E30 PR 6): QUEM GRAVA A CONTA DA COMPRA É O WORKER, por coluna (sem
       -- o número nem a hora): a conta, a versão, a parcela, o cancelamento da entrada desfeita, a ligação com a entrada e os
       -- acertos. A gestão só lê a ligação e os acertos; o vencimento informado na entrada é da gestão (junto da entrada), por coluna.
@@ -306,7 +307,10 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por) ON fin_conta_pagar_versao TO erp_worker;
         GRANT INSERT (versao_id, numero, vencimento, valor_centavos, linha_digitavel) ON fin_conta_pagar_parcela TO erp_worker;
         GRANT INSERT (conta_id, motivo, por) ON fin_conta_pagar_cancelamento TO erp_worker;
-        REVOKE INSERT, UPDATE ON fin_conta_pagar_compra, fin_conta_pagar_compra_acerto, fin_compra_inicio, estoque_entrada_vencimento FROM erp_app, erp_worker;
+        REVOKE INSERT, UPDATE ON fin_conta_pagar_compra, fin_conta_pagar_compra_acerto, fin_compra_inicio, estoque_entrada_vencimento, estoque_entrada_item_informado, fin_compra_tentativa, fin_compra_falha_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (movimento_id, item_id, valor_centavos, linhas, linhas_sem_custo) ON estoque_entrada_item_informado TO erp_app;
+        GRANT INSERT (movimento_id, erro) ON fin_compra_tentativa TO erp_worker;
+        GRANT INSERT (movimento_id, aviso_id) ON fin_compra_falha_aviso TO erp_worker;
         GRANT INSERT (conta_id, movimento_id) ON fin_conta_pagar_compra TO erp_worker;
         GRANT INSERT (conta_id, movimento_id, acao, aviso_id) ON fin_conta_pagar_compra_acerto TO erp_worker;
         GRANT INSERT (movimento_id, vence_em, por) ON estoque_entrada_vencimento TO erp_app;

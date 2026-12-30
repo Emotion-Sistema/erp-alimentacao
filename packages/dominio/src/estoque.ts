@@ -768,6 +768,21 @@ async function lancarEntrada(db: Banco, ator: Ator | null, dados: unknown, tipo:
       else l.entrada(item.id, q, l.estimar(item.id, q), { estimado: true });
     }
     await l.fechar();
+    if (tipo === "entrada") {
+      // O custo informado de cada item, para a conta a pagar da compra (E30 PR 6; revisão do PR 768, L1): o valor só das linhas
+      // com custo e quantas vieram sem (o estoque guarda o item já com o estimado; a conta leva só o dinheiro informado).
+      const porItem = new Map<number, { valor: bigint; linhas: number; semCusto: number }>();
+      for (const [k, linha] of d.itens.entries()) {
+        const x = porItem.get(ids[k]!) ?? { valor: 0n, linhas: 0, semCusto: 0 };
+        x.linhas++;
+        if (linha.valorCentavos !== undefined) x.valor += BigInt(linha.valorCentavos);
+        else x.semCusto++;
+        porItem.set(ids[k]!, x);
+      }
+      for (const [itemId, x] of porItem)
+        await sql`INSERT INTO estoque_entrada_item_informado (movimento_id, item_id, valor_centavos, linhas, linhas_sem_custo)
+          VALUES (${mov}::bigint, ${itemId}, ${x.valor.toString()}::bigint, ${x.linhas}, ${x.semCusto})`.execute(trx);
+    }
     const validadeCurta = tipo === "entrada" ? await conferirValidadeCurta(trx, ator!, mov, d.itens, ids, dia, true) : [];
     return { movimentoId: mov, repetido: false, validadeCurta, etiquetas: await etiquetasDoMovimento(trx, mov) };
   });

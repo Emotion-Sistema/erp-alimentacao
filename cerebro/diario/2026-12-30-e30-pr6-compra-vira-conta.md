@@ -11,3 +11,12 @@
   dinheiro, da fatura do cartão e do aporte do sócio (PR 9).
 - Testes: domínio com a gestão e o worker nos papéis de verdade (6), migração (3), tela (entrada com vencimento; origem na
   gaveta). 13 sabotagens, todas vermelhas.
+
+## Revisão do PR 768 (reprovado no head 32fa1ad7; decisões do coordenador)
+- B1: motivo com quebra de linha vira espaço; nota antes de 2020 usa o mês da entrada; a compra que falha vai para o fim da
+  fila e, na 3ª tentativa, sai com um aviso ao financeiro (teste com uma compra de R$ 110 milhões, que o estoque aceita e a
+  conta recusa); as outras seguem.
+- L1: custo informado por item à parte (`estoque_entrada_item_informado`); valor incompleto avisa; o mesmo item em duas linhas
+  leva a linha com valor. D37: sem "Vence em", 30 dias depois da entrada. L2: gatilho recusa o worker em conta que não é da
+  compra. L3 a L6 e L8 feitos; a main juntada (as permissões da 0205 e da 0212; 11 tarefas no worker; a junção tinha perdido um
+  END IF nas permissões, achado pelos testes).
