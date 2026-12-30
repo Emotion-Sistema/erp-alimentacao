@@ -149,7 +149,13 @@ describe("conversor de unidades e embalagens", () => {
     expect(l.embalagens.map((e) => [e.codigo, e.nome, e.quantidadeBase])).toEqual([[`emb:${caixaDoLeite}`, "caixa", "12000"]]);
     expect(o.ingredientes.some((i) => i.id === desativado)).toBe(false);
     expect(Object.keys(l).sort()).toEqual(["base", "embalagens", "id", "nome"]);
-    expect(JSON.stringify(o)).not.toMatch(/custo|centavos|fornecedor/i);
+    // Sem custo nem fornecedor nos CAMPOS: o nome é texto livre do cadastro e, no banco dos testes, outro arquivo pode ter um
+    // ingrediente ativo com "custos" no nome (respostas-1512-api.teste.ts cria "Leite custos ..."). Os nomes saem da procura.
+    for (const i of o.ingredientes) {
+      expect(Object.keys(i).sort(), i.nome).toEqual(["base", "embalagens", "id", "nome"]);
+      for (const e of i.embalagens) expect(Object.keys(e).sort(), e.nome).toEqual(["atualizadoEm", "codigo", "nome", "quantidadeBase"]);
+    }
+    expect(JSON.stringify(o, (chave, valor: unknown) => (chave === "nome" ? "" : valor))).not.toMatch(/custo|centavos|fornecedor/i);
   });
 
   it("2 caixas de leite (12 L cada) = 24 L, com a conta e a fonte do cadastro; não é simulação", async () => {
