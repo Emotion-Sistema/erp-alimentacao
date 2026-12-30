@@ -957,7 +957,7 @@ function rodadasComPrometido(unidadeId: number, de: TrechoSql, ate: TrechoSql, i
  * da cozinha (o maior das rodadas), mais o prazo a mais da casa e o tempo do bairro como estavam no "Pagar", arredondado para
  * cima de 5 em 5 minutos (como a tela do cliente mostra). Pedido sem o prometido da cozinha fica de fora.
  */
-function entregasComPrometido(unidadeId: number, de: TrechoSql, ate: TrechoSql, instante: TrechoSql, filtro: TrechoSql) {
+function entregasComPrometido(unidadeId: number, de: TrechoSql, ate: TrechoSql, instante: TrechoSql, filtro: TrechoSql, semPrevisao = false) {
   return sql`
     WITH ent AS (
       SELECT DISTINCT ON (en.pedido_id) en.pedido_id, ev.em AS entregue_em,
@@ -990,7 +990,8 @@ function entregasComPrometido(unidadeId: number, de: TrechoSql, ate: TrechoSql, 
       -- (previsaoParaOCliente: o pronto estimado mais o prazo a mais da casa e o tempo do bairro).
       SELECT partes.*,
         to_timestamp(ceil(extract(epoch FROM partes.cozinha_para + make_interval(mins => coalesce(partes.extra_min, 0) + coalesce(partes.bairro_min, 0))) / 300) * 300) AS prometido
-      FROM partes WHERE partes.cozinha_para IS NOT NULL
+      -- \`semPrevisao\`: só as que ficaram fora da conta (sem a estimativa do envio gravada; L2 da 2ª revisão do PR 742).
+      FROM partes WHERE partes.cozinha_para IS ${semPrevisao ? sql`NULL` : sql`NOT NULL`}
     ) y`;
 }
 
@@ -1081,7 +1082,15 @@ export async function paineisDeTempos(db: Banco, ator: Ator | null, dados: unkno
           FROM ${series} LEFT JOIN LATERAL (${entregasComPrometido(quem.unidadeId, sql`s.de`, sql`s.ate`, instante, fx)}) r ON true
           GROUP BY s.serie`.execute(trx);
         const a = re.rows.find((x) => x.serie === "atual");
-        entregas = { ...prazo(re.rows), cozinhaMedioS: media(Number(a?.cozinha_s ?? 0), a?.atrasadas ?? 0), ruaMedioS: media(Number(a?.rua_s ?? 0), a?.atrasadas ?? 0) };
+        const semPrevisao = (
+          await sql<{ n: number }>`SELECT count(*)::int AS n FROM (${entregasComPrometido(quem.unidadeId, sql`${i.de}::timestamptz`, sql`${i.ate}::timestamptz`, instante, fx, true)}) r`.execute(trx)
+        ).rows[0]!.n;
+        entregas = {
+          ...prazo(re.rows),
+          cozinhaMedioS: media(Number(a?.cozinha_s ?? 0), a?.atrasadas ?? 0),
+          ruaMedioS: media(Number(a?.rua_s ?? 0), a?.atrasadas ?? 0),
+          semPrevisao,
+        };
       }
 
       const rp = await sql<{ tipo: "total" | "produto" | "estacao" | "turno"; chave: number | null; nome: string | null; amostras: number; soma: string; cadastro_min: number | null }>`

@@ -466,9 +466,10 @@ export type PaineisDeTempos = {
   cozinha: (PrazoDoPainel & { pendentes: number }) | null;
   /**
    * Prometido x realizado da entrega (loja online), por pedido entregue no período; o atraso médio da cozinha e da rua.
-   * Nulo sem os pedidos, para quem só vê o salão, ou com um canal que não é o delivery.
+   * Nulo sem os pedidos, para quem só vê o salão, ou com um canal que não é o delivery. `semPrevisao`: quantas entregas do
+   * período ficaram fora da conta por não ter a estimativa do envio gravada.
    */
-  entregas: (PrazoDoPainel & { cozinhaMedioS: number; ruaMedioS: number }) | null;
+  entregas: (PrazoDoPainel & { cozinhaMedioS: number; ruaMedioS: number; semPrevisao: number }) | null;
   /** O tempo real de preparo (do "Em preparo" ao "Pronto"), por produto, estação e turno (nulo sem os pedidos). */
   preparo: { amostras: number; mediaS: number; porProduto: PreparoDoPainel[]; porEstacao: PreparoDoPainel[]; porTurno: PreparoDoPainel[] } | null;
 };

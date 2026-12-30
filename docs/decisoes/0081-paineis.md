@@ -176,7 +176,9 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
     cima de 5 em 5 minutos no relógio, como a página de acompanhamento mostra ao cliente (`previsaoParaOCliente`). Antes
     partia do prometido da cozinha já arredondado e arredondava de novo (ficava mais folgado do que o cliente viu: envio às
     13:02 com 11 min de cozinha e +30 dava 13:50, e o cliente viu 13:45). A parte da cozinha na lista da entrega usa o mesmo
-    pronto estimado. Pedido sem a estimativa do envio fica fora.
+    pronto estimado. Pedido sem a estimativa do envio fica fora, e o painel diz quantos ("N entregas sem previsão gravada,
+    fora da conta"; L2 da 2ª revisão do PR 742). O prazo da casa e o tempo do bairro são os do "Pagar" (versões até a
+    criação do pedido online); o teste muda os dois depois e o prometido não muda (L1).
   - **H19:** os Tempos são listas de rodadas, entregas e itens de pedidos: pedem `pedidos.ver_todos`. O financeiro não vê; o
     supervisor vê só o salão (sem entregas, que são do delivery). Sem R$ e sem nomes de pessoas.
   - **H20:** o turno é o do cadastro de hoje (a tabela de turnos não guarda versões): mudar um turno muda o passado.

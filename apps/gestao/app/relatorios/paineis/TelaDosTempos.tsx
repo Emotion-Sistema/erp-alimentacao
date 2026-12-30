@@ -167,6 +167,11 @@ export function TelaDosTempos({ p, erro }: { p: PaineisDeTempos; erro?: string }
                 atrasadas, em média: {textoDeSegundos(p.entregas.cozinhaMedioS)} na cozinha e {textoDeSegundos(p.entregas.ruaMedioS)} na rua.
               </p>
               {numerosDoPrazo("entregas")}
+              {p.entregas.semPrevisao > 0 && (
+                <p className="pn__nota" data-testid="entregas-sem-previsao">
+                  {numero(p.entregas.semPrevisao)} {p.entregas.semPrevisao === 1 ? "entrega sem previsão gravada, fora da conta" : "entregas sem previsão gravada, fora da conta"}.
+                </p>
+              )}
             </BlocoDoPainel>
           )}
           {p.preparo && (
