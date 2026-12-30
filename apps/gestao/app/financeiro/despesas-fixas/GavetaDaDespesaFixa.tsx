@@ -68,6 +68,8 @@ export function GavetaDaDespesaFixa({
   const [erro, setErro] = useState("");
   const [aba, setAba] = useState<Aba>("despesa");
   const [acao, setAcao] = useState<"mudar" | "mes" | null>(null);
+  /** O mês escolhido na lista dos meses sem conta (aba Contas): o formulário da conta do mês abre com ele. */
+  const [mesEscolhido, setMesEscolhido] = useState<string | null>(null);
   const [sujo, setSujo] = useState(false);
   const [gravandoMes, setGravandoMes] = useState(false);
   const [aviso, setAviso] = useState("");
@@ -163,13 +165,18 @@ export function GavetaDaDespesaFixa({
                 despesa={despesa}
                 usuarioId={usuarioId}
                 acao={acao}
-                setAcao={setAcao}
+                setAcao={(a) => {
+                  if (a !== "mes") setMesEscolhido(null);
+                  setAcao(a);
+                }}
+                mesEscolhido={mesEscolhido}
                 idDoMes={idDoMes}
                 setGravandoMes={setGravandoMes}
                 gravou={(d, texto) => {
                   setDespesa(d);
                   setAviso(texto ?? "");
                   setAcao(null);
+                  setMesEscolhido(null);
                   setSujo(false);
                   aoMudar();
                 }}
@@ -178,7 +185,14 @@ export function GavetaDaDespesaFixa({
               />
             </PainelDaAba>
             <PainelDaAba id="contas" atual={aba} prefixo={prefixo}>
-              <ContasDaDespesa despesa={despesa} />
+              <ContasDaDespesa
+                despesa={despesa}
+                aoLancarMes={(m) => {
+                  setMesEscolhido(m);
+                  setAcao("mes");
+                  setAba("despesa");
+                }}
+              />
             </PainelDaAba>
             <PainelDaAba id="historico" atual={aba} prefixo={prefixo}>
               <HistoricoDaDespesa despesa={despesa} />
@@ -195,6 +209,7 @@ function AbaDaDespesa({
   usuarioId,
   acao,
   setAcao,
+  mesEscolhido,
   idDoMes,
   setGravandoMes,
   gravou,
@@ -205,6 +220,7 @@ function AbaDaDespesa({
   usuarioId: number;
   acao: "mudar" | "mes" | null;
   setAcao: (a: "mudar" | "mes" | null) => void;
+  mesEscolhido: string | null;
   idDoMes: string;
   setGravandoMes: (b: boolean) => void;
   gravou: (d: DetalheDaDespesaFixa, aviso?: string) => void;
@@ -297,8 +313,10 @@ function AbaDaDespesa({
       )}
       {acao === "mes" && (
         <ContaDoMes
+          key={mesEscolhido ?? "livre"}
           despesa={despesa}
           usuarioId={usuarioId}
+          mesInicial={mesEscolhido}
           idDoForm={idDoMes}
           setGravando={setGravandoMes}
           aoLancar={(conta) => {
@@ -315,6 +333,7 @@ function AbaDaDespesa({
 function ContaDoMes({
   despesa,
   usuarioId,
+  mesInicial,
   idDoForm,
   setGravando,
   aoLancar,
@@ -322,6 +341,8 @@ function ContaDoMes({
 }: {
   despesa: DetalheDaDespesaFixa;
   usuarioId: number;
+  /** O mês já escolhido (na lista dos meses sem conta); sem ele, o primeiro mês livre a partir de hoje. */
+  mesInicial: string | null;
   idDoForm: string;
   setGravando: (b: boolean) => void;
   aoLancar: (conta: DetalheDaContaAPagar) => void;
@@ -330,7 +351,7 @@ function ContaDoMes({
   const alvo = alvoDoMes(despesa.id);
   const [pendente] = useState(() => pendenciasDasContas.ler<MesGuardado>(usuarioId, alvo));
   const ocupados = new Set(despesa.contas.map((c) => c.mes));
-  const primeiroLivre = (() => {
+  const primeiroLivre = mesInicial ?? (() => {
     let m = mesNaLoja();
     for (let i = 0; i < 13 && ocupados.has(m); i++) {
       const [y, mm] = m.split("-").map(Number) as [number, number];
@@ -426,21 +447,48 @@ function ContaDoMes({
   );
 }
 
-function ContasDaDespesa({ despesa }: { despesa: DetalheDaDespesaFixa }) {
-  if (despesa.contas.length === 0)
-    return <p className="hor-vazio">Nenhuma conta lançada ainda. Lance a conta de um mês na aba Despesa, ou ligue o &quot;repetir todo mês&quot;.</p>;
+function ContasDaDespesa({ despesa, aoLancarMes }: { despesa: DetalheDaDespesaFixa; aoLancarMes: (mes: string) => void }) {
   return (
-    <ul className="cp-lista-simples" aria-label="Contas de cada mês" data-testid="contas-da-despesa">
-      {despesa.contas.map((c) => (
-        <li key={c.mes} data-testid={`conta-do-mes-${c.mes}`}>
-          <span>
-            <strong>{mesCurto(c.mes)}</strong>: conta nº {c.contaId}
-            {c.automatica ? (c.herdouAprovacao ? ", lançada sozinha e já aprovada" : ", lançada sozinha") : ", lançada à mão"}
-          </span>
-          {c.cancelada && <SeloDeSituacao situacao="inativo">Cancelada</SeloDeSituacao>}
-        </li>
-      ))}
-    </ul>
+    <div className="cad-form">
+      {despesa.mesesSemConta.length > 0 && (
+        <section aria-label="Meses sem conta" data-testid="meses-sem-conta">
+          <h3>Meses sem conta</h3>
+          <p className="lp-suave">
+            Os meses do &quot;repetir todo mês&quot; que ainda não têm conta. Lance pela própria despesa fixa: cada mês tem uma conta só,
+            nunca em dobro.
+          </p>
+          <ul className="cp-lista-simples">
+            {despesa.mesesSemConta.map((m) => (
+              <li key={m} data-testid={`mes-sem-conta-${m}`}>
+                <span>
+                  <strong>{mesCurto(m)}</strong>: sem conta
+                </span>
+                {despesa.podeLancarMes && (
+                  <Botao variante="secundario" onClick={() => aoLancarMes(m)} data-testid={`lancar-mes-${m}`}>
+                    Lançar a conta deste mês
+                  </Botao>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {despesa.contas.length === 0 ? (
+        <p className="hor-vazio">Nenhuma conta lançada ainda. Lance a conta de um mês na aba Despesa, ou ligue o &quot;repetir todo mês&quot;.</p>
+      ) : (
+        <ul className="cp-lista-simples" aria-label="Contas de cada mês" data-testid="contas-da-despesa">
+          {despesa.contas.map((c) => (
+            <li key={c.mes} data-testid={`conta-do-mes-${c.mes}`}>
+              <span>
+                <strong>{mesCurto(c.mes)}</strong>: conta nº {c.contaId}
+                {c.automatica ? (c.herdouAprovacao ? ", lançada sozinha e já aprovada" : ", lançada sozinha") : ", lançada à mão"}
+              </span>
+              {c.cancelada && <SeloDeSituacao situacao="inativo">Cancelada</SeloDeSituacao>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

@@ -29,6 +29,7 @@ import { CODIGO_JA_GRAVADO, CODIGO_VERSAO_MUDOU, LIMITES_DA_CONTA_A_PAGAR as L, 
 import { verContaAPagar } from "./financeiro-contas-a-pagar";
 import {
   FRENTES,
+  mesesSemContaDoRepetir,
   RATEIO_INTEIRO,
   vencimentoNoMes,
   type ContaDaDespesaFixa,
@@ -688,6 +689,7 @@ async function montarDetalhe(db: Banco, unidadeId: number, despesaId: number, qu
     podeMudar: gerencia,
     podeAprovar: aprovacao === null && pode(quem.cargoAtivo, "financeiro.contas_pagar_aprovar") && quem.usuarioId !== modelo.criado_por_id && !todas.some((v) => v.porId === quem.usuarioId),
     podeLancarMes: gerencia,
+    mesesSemConta: atual.repetir ? mesesSemContaDoRepetir(atual.desde, atual.diaVencimento, await hojeNaLoja(db, unidadeId), new Set(contas.map((c) => c.mes))) : [],
   };
 }
 

@@ -79,6 +79,32 @@ test("o administrador lança a conta de um mês; a gaveta da conta a pagar mostr
   await expect(conta.getByTestId("numero-da-conta")).toContainText(`Nº ${contaId}`);
 });
 
+test("os meses sem conta do \"repetir\": cada um com o botão de lançar a conta deste mês, pela própria despesa fixa (L1)", async ({ page }) => {
+  const repete = `Internet fictícia ${sufixo}`;
+  await entrar(page, loginDoCargo("administrador"), true);
+  await page.goto("/financeiro/despesas-fixas");
+  await page.getByTestId("lancar-despesa-fixa").click();
+  const janela = page.getByTestId("janela-lancar-despesa-fixa");
+  await janela.getByTestId("campo-descricao").fill(repete);
+  await janela.getByTestId("campo-categoria").selectOption({ index: 1 });
+  await janela.getByTestId("campo-valor").fill("150,00");
+  await janela.getByTestId("campo-dia").fill("28");
+  await janela.getByTestId("campo-repetir").check();
+  const desde = await janela.getByTestId("campo-desde").inputValue();
+  await janela.getByTestId("salvar-despesa-fixa").click();
+  const gaveta = page.getByTestId("janela-despesa-fixa");
+  await expect(gaveta.getByTestId("repetir-da-despesa")).toContainText("Ligado");
+  await gaveta.getByRole("tab", { name: "Contas" }).click();
+  await expect(gaveta.getByTestId(`mes-sem-conta-${desde}`)).toBeVisible();
+  await gaveta.getByTestId(`lancar-mes-${desde}`).click();
+  await expect(gaveta.getByTestId("campo-mes")).toHaveValue(desde);
+  await page.getByTestId("confirmar-conta-do-mes").click();
+  await expect(gaveta.getByTestId("aviso-conta-lancada")).toContainText("R$ 150,00");
+  await gaveta.getByRole("tab", { name: "Contas" }).click();
+  await expect(gaveta.getByTestId(`mes-sem-conta-${desde}`)).toHaveCount(0);
+  await expect(gaveta.getByTestId(`conta-do-mes-${desde}`)).toContainText("lançada à mão");
+});
+
 test("o financeiro vê a despesa fixa, mas não lança nem muda", async ({ page }) => {
   await entrar(page, loginDoCargo("financeiro"));
   await page.goto("/financeiro/despesas-fixas");

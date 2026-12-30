@@ -38,6 +38,28 @@ export function diaDeGerar(mes: string, dia: number): string {
 }
 export const DIAS_ANTES_DO_VENCIMENTO = 10;
 
+/** O mês ("AAAA-MM") somado de `n` meses. */
+export function somarMesesAoMes(m: string, n: number): string {
+  const [a, mm] = m.split("-").map(Number) as [number, number];
+  const t = a * 12 + (mm - 1) + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Os meses do "repetir" sem conta: do `desde` (no máximo 12 meses antes do mês de hoje) até o mês de hoje, e o seguinte se
+ * `hoje` já chegou ao dia de gerar dele. `comConta`: os meses que já têm conta.
+ */
+export function mesesSemContaDoRepetir(desde: string | null, dia: number, hoje: string, comConta: ReadonlySet<string>): string[] {
+  if (!desde) return [];
+  const mesDeHoje = hoje.slice(0, 7);
+  const seguinte = somarMesesAoMes(mesDeHoje, 1);
+  const fim = hoje >= diaDeGerar(seguinte, dia) ? seguinte : mesDeHoje;
+  let m = desde > somarMesesAoMes(mesDeHoje, -12) ? desde : somarMesesAoMes(mesDeHoje, -12);
+  const saida: string[] = [];
+  for (; m <= fim; m = somarMesesAoMes(m, 1)) if (!comConta.has(m)) saida.push(m);
+  return saida;
+}
+
 export type VersaoDaDespesaFixa = {
   versao: number;
   fornecedorId: number | null;
@@ -92,6 +114,12 @@ export type DetalheDaDespesaFixa = {
   podeMudar: boolean;
   podeAprovar: boolean;
   podeLancarMes: boolean;
+  /**
+   * Os meses do "repetir" que ficaram sem conta (revisão do PR 7b, L1), do mês do "a partir de" (até 12 meses para trás) até
+   * o mês de hoje, e o seguinte se já passou o dia de gerar; vazio com o "repetir" desligado. Cada um pode ser lançado pela
+   * própria despesa fixa (a chave é o modelo e o mês: nunca em dobro).
+   */
+  mesesSemConta: string[];
 };
 
 /** A ligação da conta a pagar com a despesa fixa (no detalhe da conta). */

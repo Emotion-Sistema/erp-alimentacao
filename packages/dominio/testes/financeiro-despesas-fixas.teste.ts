@@ -344,6 +344,45 @@ describe("o mês que o worker não gerou", () => {
     }
   });
 
+  it("as 24 horas contam da aprovação do modelo: \"repetir\" ligado há 3 dias e aprovado agora não avisa em 0 h nem em 23 h, e avisa em 25 h (PR 771, L3)", { timeout: 60_000 }, async () => {
+    const d = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: mes, diaVencimento: 15 }));
+    // O "repetir" ligado há 3 dias (só no banco de teste).
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE fin_despesa_fixa_versao SET em = em - interval '3 days' WHERE despesa_id = ${d.id}`.execute(trx);
+    });
+    await aprovarDespesaFixa(app, socio, { id: d.id, versao: 1 });
+    const f = `teste_erro_l3c_${sufixo}`;
+    await sql.raw(`CREATE FUNCTION ${f}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.despesa_id = ${d.id} THEN RAISE EXCEPTION 'erro simulado' USING ERRCODE = '40P01'; END IF; RETURN NEW; END $$`).execute(db);
+    await sql.raw(`CREATE TRIGGER ${f} BEFORE INSERT ON fin_conta_pagar_despesa_fixa FOR EACH ROW EXECUTE FUNCTION ${f}()`).execute(db);
+    const avisos = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_despesa_fixa_falha WHERE despesa_id = ${d.id}`.execute(db)).rows[0]!.n;
+    const em = (horas: number) => new Date(Date.now() + horas * 60 * 60_000);
+    try {
+      await gerarContasDasDespesasFixas(worker, { agora: em(0), hoje: `${mes}-15` });
+      expect(await avisos()).toBe(0);
+      await gerarContasDasDespesasFixas(worker, { agora: em(23), hoje: `${mes}-15` });
+      expect(await avisos()).toBe(0);
+      await gerarContasDasDespesasFixas(worker, { agora: em(25), hoje: `${mes}-15` });
+      expect(await avisos()).toBe(1);
+    } finally {
+      await sql.raw(`DROP TRIGGER ${f} ON fin_conta_pagar_despesa_fixa`).execute(db);
+      await sql.raw(`DROP FUNCTION ${f}()`).execute(db);
+    }
+  });
+
+  it("os meses sem conta, do \"a partir de\" até hoje: cada um pode ser lançado pela própria despesa fixa (PR 7b, L1)", { timeout: 60_000 }, async () => {
+    const d = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: mes, diaVencimento: 31 }));
+    const antes = await verDespesaFixa(app, financeiro, { id: d.id });
+    expect(antes.mesesSemConta[0]).toBe(mes);
+    expect(antes.mesesSemConta.every((m) => m >= mes && m <= seguinteMes())).toBe(true);
+    await lancarContaDoMesDaDespesaFixa(app, adm, { chave: chave(), id: d.id, versao: 1, mes });
+    expect((await verDespesaFixa(app, financeiro, { id: d.id })).mesesSemConta).not.toContain(mes);
+    // Com o "repetir" desligado, nenhum.
+    const semRepetir = await lancarDespesaFixa(app, adm, modelo());
+    expect(semRepetir.mesesSemConta).toEqual([]);
+  });
+
   it("o aviso no catálogo: título, ícone e o destino Contas a pagar, que exige financeiro.ver", () => {
     expect(aparenciaDoAviso("fin.despesa_fixa.falhou", "alerta").titulo).toBe("Despesa fixa sem a conta do mês");
     expect(destinoDoAviso("financeiro", "fin.despesa_fixa.falhou", "alerta", {}).destino?.caminho).toBe("/financeiro/contas-a-pagar");
@@ -365,5 +404,11 @@ describe("o que a tela usa (PR 7b)", () => {
     expect(naVisaoDaDespesaFixa(d(false, false), "a_aprovar")).toBe(true);
     expect(naVisaoDaDespesaFixa(d(false, false), "a_mao")).toBe(true);
     expect(naVisaoDaDespesaFixa(d(false, true), "todas")).toBe(true);
+    const { mesesSemContaDoRepetir } = await import("../src/financeiro-despesas-fixas-comum");
+    // Do "a partir de" até hoje; o mês seguinte só depois do dia de gerar dele; no máximo 12 meses para trás.
+    expect(mesesSemContaDoRepetir("2027-01", 20, "2027-03-10", new Set(["2027-02"]))).toEqual(["2027-01", "2027-03"]);
+    expect(mesesSemContaDoRepetir("2027-01", 5, "2027-03-27", new Set())).toEqual(["2027-01", "2027-02", "2027-03", "2027-04"]);
+    expect(mesesSemContaDoRepetir("2025-01", 20, "2027-03-10", new Set())).toHaveLength(13);
+    expect(mesesSemContaDoRepetir(null, 20, "2027-03-10", new Set())).toEqual([]);
   });
 });
