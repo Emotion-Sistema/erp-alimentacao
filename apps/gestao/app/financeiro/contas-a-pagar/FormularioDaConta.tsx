@@ -13,12 +13,16 @@
  * guardado na aba ANTES de ir ao servidor (`pendencias-das-contas.ts`: lançar, um por aba; mudar, um por conta). Sem resposta
  * (ou com 401 ou 5xx), a chave fica a mesma e a pendência fica guardada: fechar a gaveta e abrir de novo volta com o mesmo
  * conteúdo e a mesma chave, e tocar de novo confere sem gravar de novo. Só 2xx (entrou) ou 409 (a chave já entrou com outro
- * conteúdo) apagam a pendência; depois de qualquer falha, a lista é lida de novo.
+ * conteúdo, pelo código) apagam a pendência, e uma recusa clara com um envio só também (L2; "Descartar este envio" tira o
+ * aviso, com confirmação); depois de qualquer falha, a lista é lida de novo. A resposta que chega com a gaveta já fechada só
+ * relê a lista (L4).
  */
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
 import { lerLinhaDigitavel } from "@erp/dominio/boleto";
 import {
+  CODIGO_JA_GRAVADO,
+  CODIGO_VERSAO_MUDOU,
   LIMITES_DA_CONTA_A_PAGAR as L,
   vencimentoDoMesSeguinte,
   type DetalheDaContaAPagar,
@@ -46,6 +50,7 @@ import { JanelaModal, usarPedirFechar } from "../../pecas/JanelaModal";
 import {
   alvoDeLancar,
   alvoDeMudar,
+  codigoDaResposta,
   pendenciasDasContas,
 } from "./pendencias-das-contas";
 
@@ -163,6 +168,15 @@ export function FormularioDaConta({
   const [avisoPendente, setAvisoPendente] = useState(pendente !== null);
   /** O servidor disse que esta chave já entrou com outro conteúdo (409): nada mais a enviar daqui. */
   const [jaEntrou, setJaEntrou] = useState(false);
+  const [descartando, setDescartando] = useState(false);
+  /** A gaveta ainda está aberta (L4): a resposta que chega depois de fechar só relê a lista. */
+  const aberta = useRef(true);
+  useEffect(() => {
+    aberta.current = true;
+    return () => {
+      aberta.current = false;
+    };
+  }, []);
   const [plano, setPlano] = useState<PlanoDeContas | null>(null);
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
   const [erro, setErro] = useState("");
@@ -280,25 +294,33 @@ export function FormularioDaConta({
           "POST",
           campos,
         );
+    const codigo = codigoDaResposta(r);
+    const resultado = pendenciasDasContas.responder(usuarioId, alvo, chaveUsada, r.status, codigo);
+    // A gaveta já fechou durante o envio (revisão do PR 748, L4): a resposta atrasada só relê a lista; não abre nem troca gaveta.
+    if (!aberta.current) return aoFalhar();
     setGravando(false);
-    const resolvida = pendenciasDasContas.responder(
-      usuarioId,
-      alvo,
-      chaveUsada,
-      r.status,
-    );
-    if (resolvida) setAvisoPendente(false);
+    if (resultado) setAvisoPendente(false);
     if (r.ok && r.dados) {
       setChave(novaChave());
       return aoGravar(r.dados.id);
     }
-    if (r.status === 409) {
+    // O 409 decide pelo código, nunca pelo texto (L1): só "ja_gravado" quer dizer que o envio anterior entrou.
+    if (r.status === 409 && codigo === CODIGO_JA_GRAVADO) {
       setJaEntrou(true);
-      setErro(
-        `${r.mensagem} Feche e confira na lista: o envio anterior já entrou.`,
-      );
+      setErro(`${r.mensagem} O envio anterior já entrou: feche e confira na lista.`);
+    } else if (r.status === 409 && codigo === CODIGO_VERSAO_MUDOU) {
+      setJaEntrou(true);
+      setErro(`${r.mensagem} Feche e abra a conta de novo.`);
     } else setErro(r.mensagem);
     aoFalhar();
+  }
+
+  /** Descartar o envio que pode ter entrado (L2), com confirmação: a gaveta fica como está, com uma chave nova. */
+  function descartarEnvio() {
+    pendenciasDasContas.descartar(usuarioId, alvo);
+    setAvisoPendente(false);
+    setDescartando(false);
+    setChave(novaChave());
   }
 
   const total = parcelas.reduce(
@@ -385,7 +407,22 @@ export function FormularioDaConta({
             <Aviso tipo="atencao" data-testid="aviso-pendente">
               O envio anterior (às {horaNaLoja(new Date(pendente.em))}) pode ter
               entrado. Tocar em {conta ? "Salvar a mudança" : "Lançar conta"}{" "}
-              confere sem gravar de novo.
+              confere sem gravar de novo.{" "}
+              {descartando ? (
+                <>
+                  Descartar? Se o envio anterior entrou, a conta já está na lista; descartar só tira este aviso.{" "}
+                  <Botao type="button" variante="perigo" onClick={descartarEnvio} data-testid="confirmar-descartar-envio">
+                    Sim, descartar
+                  </Botao>{" "}
+                  <Botao type="button" variante="secundario" onClick={() => setDescartando(false)}>
+                    Não
+                  </Botao>
+                </>
+              ) : (
+                <Botao type="button" variante="secundario" onClick={() => setDescartando(true)} data-testid="descartar-envio">
+                  Descartar este envio
+                </Botao>
+              )}
             </Aviso>
           )}
           {conta && (

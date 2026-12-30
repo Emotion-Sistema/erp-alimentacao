@@ -6,9 +6,14 @@
  * o MESMO conteúdo e a MESMA chave e avisa: tocar de novo confere sem gravar de novo (o servidor devolve o que já entrou).
  * - Uma pendência por ação e alvo: lançar (uma por aba: o `sessionStorage` já é da aba), mudar (por conta) e pagar (por conta e
  *   parcela). E por pessoa: outra pessoa que entre na mesma aba não vê as de quem saiu.
- * - Some só quando o servidor responde sobre AQUELA chave: 2xx (entrou) ou 409 (a chave já entrou com outro conteúdo). Um 401
- *   (a sessão caiu), um 5xx ou a falta de resposta não apagam. Resposta atrasada de um envio antigo não apaga a pendência nova
- *   (`limpar` confere a chave).
+ * - Some quando o servidor responde sobre AQUELA chave (revisão do PR 748, L1 e L2; a regra do caixa, #754):
+ *   - 2xx: entrou (ou o servidor devolveu o que já tinha entrado);
+ *   - 409 com `codigo: "ja_gravado"`: a chave já entrou com outro conteúdo;
+ *   - uma recusa clara (4xx que não é 401, inclusive o 409 `versao_mudou`) SÓ se aquela chave foi enviada uma vez só: com
+ *     mais de um envio, um anterior pode ter entrado (o caixa conta os envios do mesmo jeito);
+ *   - não apagam: o 409 sem código, o 401 (a sessão caiu), o 5xx e a falta de resposta.
+ *   Resposta atrasada de um envio antigo não apaga a pendência nova (confere a chave). A pessoa também pode descartar o envio
+ *   (botão "Descartar este envio", com confirmação).
  * - Toda leitura e gravação vai ao `sessionStorage` na hora; a memória (`reserva`) é só para quando o navegador não deixa guardar.
  * Limites conhecidos: outra aba e outro aparelho não as veem (o `sessionStorage` é da aba).
  */
@@ -92,17 +97,22 @@ export const pendenciasDasContas = {
         : { chave, campos, em: Date.now(), envios: 1 };
     gravarTexto(nomeDa(usuarioId, alvo), JSON.stringify(p));
   },
-  /** A resposta do servidor sobre `chave`: some só com 2xx ou 409, e só se a pendência guardada é a desta chave. */
-  responder(
-    usuarioId: number,
-    alvo: string,
-    chave: string,
-    status: number,
-  ): boolean {
-    const resolvida = (status >= 200 && status < 300) || status === 409;
-    if (resolvida && this.ler(usuarioId, alvo)?.chave === chave)
-      gravarTexto(nomeDa(usuarioId, alvo), null);
-    return resolvida;
+  /**
+   * A resposta do servidor sobre `chave` (`status` e o `codigo` do 409, se veio). Devolve o que houve: "entrou" (2xx ou o 409
+   * `ja_gravado`), "recusada" (recusa clara com um envio só: a pendência some), ou null (a pendência fica).
+   */
+  responder(usuarioId: number, alvo: string, chave: string, status: number, codigo?: string | null): "entrou" | "recusada" | null {
+    const agora = this.ler(usuarioId, alvo);
+    if (agora?.chave !== chave) return null;
+    const entrou = (status >= 200 && status < 300) || (status === 409 && codigo === "ja_gravado");
+    const clara = status >= 400 && status < 500 && status !== 401 && (status !== 409 || codigo === "versao_mudou");
+    const resultado = entrou ? "entrou" : clara && agora.envios === 1 ? "recusada" : null;
+    if (resultado) gravarTexto(nomeDa(usuarioId, alvo), null);
+    return resultado;
+  },
+  /** A pessoa descartou o envio (com confirmação): some sem perguntar ao servidor. */
+  descartar(usuarioId: number, alvo: string): void {
+    gravarTexto(nomeDa(usuarioId, alvo), null);
   },
   /** O pagamento pendente desta conta (de qualquer parcela), com o alvo dele. */
   doPagamento<T>(
@@ -118,4 +128,10 @@ export const pendenciasDasContas = {
       }
     return null;
   },
+};
+
+/** O código do 409 que o servidor manda em `dados.codigo` (revisão do PR 748, L1). */
+export const codigoDaResposta = (r: { dados: unknown }): string | null => {
+  const d = (r.dados as { dados?: { codigo?: unknown } } | null)?.dados?.codigo;
+  return typeof d === "string" ? d : null;
 };
