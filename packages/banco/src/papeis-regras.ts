@@ -1069,6 +1069,13 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "site_slug(text)",
 ];
 
+/**
+ * As funções do totem de migrações recentes, cujo GRANT vai com a condição (a função existe): os testes das migrações de antes (ex.:
+ * o da 0203) aplicam estas permissões num banco sem elas, como a condição das tabelas da 0185 e da 0195. A implantação aplica
+ * depois de todas as migrações, e o ensaio confere a lista exata.
+ */
+const FUNCOES_DO_TOTEM_COM_CONDICAO = ["totem_cobranca_pago_visto(text, integer)"];
+
 /** O SQL das permissões do papel do totem (o papeis.ts aplica a cada implantação; os testes também). */
 export function permissoesDoTotem(): string {
   const t = TABELAS_DO_TOTEM;
@@ -1092,6 +1099,11 @@ export function permissoesDoTotem(): string {
   }
   // Nenhuma sequência (Segurança S3, migração 0203): a identidade não pede USAGE a quem insere sem o id, e com o USAGE o totem
   // gastava números com nextval() até o fim da sequência (nenhum pedido nascia mais). O REVOKE ALL lá em cima já tira tudo.
-  for (const f of FUNCOES_DO_TOTEM) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_totem;`);
+  for (const f of FUNCOES_DO_TOTEM)
+    partes.push(
+      FUNCOES_DO_TOTEM_COM_CONDICAO.includes(f)
+        ? `DO $grant$ BEGIN IF to_regprocedure('${f}') IS NOT NULL THEN GRANT EXECUTE ON FUNCTION ${f} TO erp_totem; END IF; END $grant$;`
+        : `GRANT EXECUTE ON FUNCTION ${f} TO erp_totem;`,
+    );
   return partes.join("\n");
 }
