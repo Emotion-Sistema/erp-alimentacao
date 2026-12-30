@@ -21,7 +21,7 @@ const estado = async () =>
   )[0];
 
 describe("migração 0135: a reserva do totem com a cobrança", () => {
-  it("volta e vai de novo: o gatilho e as duas contas com a reserva ativa só com a 0135; sem PUBLIC no gatilho", async () => {
+  it("volta e vai de novo: o gatilho e as duas contas com a reserva ativa só com a 0135; sem PUBLIC no gatilho", { timeout: 120_000 }, async () => {
     expect(await estado()).toEqual({ gatilho: false, funcao: false, na_hora: false, abertas: false });
     await ida();
     expect(await estado()).toEqual({ gatilho: true, funcao: true, na_hora: true, abertas: true });

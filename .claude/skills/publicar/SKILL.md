@@ -101,6 +101,15 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    versão nova voltar sozinha (a volta do atualizador troca o código e NÃO desfaz o banco), o erro fica: **desligue a chave
    do pagar na entrega** (sócios, Configurações › Loja online) ou conserte para a frente. O contrário (a loja nova com o banco
    antigo) grava os pontos no pedido e o Pago do caixa não dá nada (sem erro; os pontos daquele pedido não entram).
+   **Implantação que falha depois de migrar a 0203 (Segurança S3; decisão 0059, adendo S3, L2 da revisão do PR 750):** a
+   volta automática do atualizador troca o código e NÃO roda o `migrar` da versão antiga. A loja antiga grava `atualizado_em`
+   na avaliação da reposição (`estoque_reposicao_estado`), que a loja deixou de poder inserir, e o pagar na entrega e a
+   fatura inteira pela loja falham inteiros (nada gravado nem cobrado). Conserto: rodar o `migrar` da versão ANTIGA
+   (`compose <versão antiga> run --rm migrar`); ele reaplica as permissões dos papéis daquela versão e devolve o INSERT da
+   coluna. Não reverta a 0203.
+   **Ordem da 0208 (Segurança S4; decisão 0059, adendo S4):** só gatilhos novos, sem mudar permissão nem código. A loja
+   antiga e a nova gravam o estoque do mesmo jeito: entram em qualquer ordem. A volta manual da 0208 reabre o furo da chave da
+   baixa (a loja plantando a baixa de uma rodada que não é dela): só com a confirmação do responsável.
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 
