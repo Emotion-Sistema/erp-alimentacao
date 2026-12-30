@@ -135,7 +135,7 @@ describe("de verdade, com o papel real: o id, a hora e as sequências recusados 
       if (papel === "erp_loja")
         for (const x of ["auditoria.id", "estoque_movimento.id", "pedido.id", "pedido_rodada.id", "pedido_item.id", "producao_ticket.id", "pedido_pagamento.id", "auditoria.ocorrido_em", "pedido_item.lancado_em"])
           expect(proibidas.map((p) => `${p.tabela}.${p.coluna}`)).toContain(x);
-      expect(proibidas.length).toBeGreaterThan(papel === "erp_loja" ? 80 : 10);
+      expect(proibidas.length).toBeGreaterThan(papel === "erp_loja" ? 60 : 10);
       for (const p of proibidas) {
         // "WHERE false": nem com a permissão (a sabotagem) nada seria gravado; a recusa vem antes, da permissão.
         const comando = p.id

@@ -773,12 +773,16 @@ describe("papéis", () => {
   it("a loja lê as versões e o membro; insere o fim; não insere o membro nem o cadastro (só pela função da entrada); o cadastro e as alergias, só pelas funções da sessão; não apaga a marca", async () => {
     const priv = async (papel: string, tabela: string, acao: string) =>
       (await sql<{ p: boolean }>`SELECT has_table_privilege(${papel}, ${tabela}, ${acao}) AS p`.execute(db)).rows[0]!.p;
+    // A inserção da loja é por coluna (Segurança S3, migração 0203): o fim do membro, só as colunas do código (sem a hora).
+    const insereAlguma = async (papel: string, tabela: string) =>
+      (await sql<{ p: boolean }>`SELECT has_any_column_privilege(${papel}, ${tabela}, 'INSERT') AS p`.execute(db)).rows[0]!.p;
     expect(await priv("erp_loja", "clube_regras_versao", "SELECT")).toBe(true);
     for (const a of ["INSERT", "UPDATE", "DELETE"]) expect(await priv("erp_loja", "clube_regras_versao", a), a).toBe(false);
     // Revisão do PR 396, item 2: o membro e o cadastro nascem só pela função clube_entrada_conferir (a conferência da H44).
     for (const t of ["clube_membro", "clube_membro_fim"]) {
       expect(await priv("erp_loja", t, "SELECT"), t).toBe(true);
-      expect(await priv("erp_loja", t, "INSERT"), t).toBe(t === "clube_membro_fim");
+      expect(await insereAlguma("erp_loja", t), t).toBe(t === "clube_membro_fim");
+      expect(await priv("erp_loja", t, "INSERT"), t).toBe(false);
       expect(await priv("erp_loja", t, "UPDATE"), t).toBe(false);
       expect(await priv("erp_loja", t, "DELETE"), t).toBe(false);
     }

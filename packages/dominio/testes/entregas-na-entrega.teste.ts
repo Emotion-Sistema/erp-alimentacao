@@ -369,8 +369,13 @@ describe("o pedido vai para a cozinha sem Pago, com uma baixa só (RC-01)", () =
     expect(conta0).toMatchObject({ totalCentavos: TOTAL, pagoCentavos: 0, saldoCentavos: TOTAL, quitada: false });
     // A loja (o papel erp_loja) não grava Pago no caminho do caixa, nem a conta quitada.
     const sessao = await sessaoDe(caixa);
+    // Com o recebido (coluna do caixa): a permissão recusa antes (a loja insere só as colunas dela, Segurança S3, migração 0203).
     expect(
       (await erroDoBanco(sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, recebido_centavos, chave, por) VALUES (${r.pedidoId}, ${sessao}, 'dinheiro', ${TOTAL}, ${TOTAL}, ${randomUUID()}, ${caixa.usuarioId})`.execute(loja))).message,
+    ).toMatch(/permission denied|permissão negada/);
+    // Só com as colunas da loja: o gatilho recusa.
+    expect(
+      (await erroDoBanco(sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por) VALUES (${r.pedidoId}, ${sessao}, 'dinheiro', ${TOTAL}, ${randomUUID()}, ${caixa.usuarioId})`.execute(loja))).message,
     ).toMatch(/pedido_pagamento_na_entrega|loja pública/);
     // O caixa, pelo banco, sem o recebimento do motoboy: recusado.
     expect(
