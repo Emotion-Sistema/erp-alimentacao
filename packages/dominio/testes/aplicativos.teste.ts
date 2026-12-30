@@ -85,7 +85,7 @@ describe("aplicativos por cargo", () => {
     financeiro: {
       estoque: ["/estoque/materiais", "/estoque/custos"],
       cadastros: CADASTROS,
-      financeiro: ["/financeiro", "/financeiro/faturas", "/financeiro/motoboys", "/financeiro/faturamento", "/relatorios/vendas", "/relatorios/paineis", "/consumo-funcionarios", "/fechamentos-do-caixa", "/cofre", "/calculadoras", "/financeiro/contabil", "/notas-fiscais", "/devolucoes-online"],
+      financeiro: ["/financeiro", "/financeiro/contas-a-pagar", "/financeiro/faturas", "/financeiro/motoboys", "/financeiro/faturamento", "/relatorios/vendas", "/relatorios/paineis", "/consumo-funcionarios", "/fechamentos-do-caixa", "/cofre", "/calculadoras", "/financeiro/contabil", "/notas-fiscais", "/devolucoes-online"],
     },
     atendente: { atendimento: ["/atendimento", "/atendimento/novo-pedido", "/atendimento/pedidos", "/historico"] },
     caixa: { caixa: ["/caixa", "/caixa/mesas", "/historico", "/caixa/receber", "/caixa/funcionario", "/caixa/motoboys", "/notas-fiscais"] },

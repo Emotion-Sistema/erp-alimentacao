@@ -443,7 +443,12 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
       FROM fin_conta_pagar_aprovacao a JOIN usuario u ON u.id = a.por WHERE a.conta_id = ${contaId} ORDER BY a.versao DESC`.execute(db)
   ).rows;
   const aprovacao = aprovacoes.find((a) => a.versao === atual.versao) ?? null;
-  const baixas = (await baixasDasContas(db, [contaId])).map(({ contaId: _c, ...b }) => b);
+  // Estorna quem registrou aquele pagamento OU os sócios e o programador (D23 com a leitura do coordenador; o banco confere).
+  const estornaQualquer = pode(quem.cargoAtivo, "financeiro.contas_pagar_aprovar");
+  const baixas: BaixaDaConta[] = (await baixasDasContas(db, [contaId])).map(({ contaId: _c, porId, ...b }) => ({
+    ...b,
+    podeEstornar: b.estorno === null && pode(quem.cargoAtivo, "financeiro.gerenciar") && (porId === quem.usuarioId || estornaQualquer),
+  }));
   const pagoPorParcela = pagoDasParcelas(atual, baixas);
   const situacao: SituacaoDaContaAPagar = situacaoDaContaAPagar({ cancelada, aprovada: aprovacao !== null, parcelas: pagoPorParcela });
   const emVigor = baixas.some((b) => b.estorno === null);
@@ -479,6 +484,7 @@ type LinhaDaBaixa = {
   versao: number;
   parcela: number;
   conta_financeira_id: number;
+  por_id: number;
   conta_financeira: string;
   dia: string;
   principal: string;
@@ -495,13 +501,13 @@ type LinhaDaBaixa = {
 };
 
 /** Os pagamentos das contas (com os estornados), do mais novo para o mais antigo. */
-async function baixasDasContas(db: Banco, contas: number[]): Promise<(BaixaDaConta & { contaId: number })[]> {
+async function baixasDasContas(db: Banco, contas: number[]): Promise<(Omit<BaixaDaConta, "podeEstornar"> & { contaId: number; porId: number })[]> {
   if (contas.length === 0) return [];
   const linhas = (
     await sql<LinhaDaBaixa>`
       SELECT b.id, b.conta_id, b.versao, b.parcela, b.conta_financeira_id, f.nome AS conta_financeira, to_char(b.dia, 'YYYY-MM-DD') AS dia,
         b.principal_centavos::text AS principal, b.juros_centavos::text AS juros, b.multa_centavos::text AS multa, b.desconto_centavos::text AS desconto,
-        k.tipo AS comprovante_tipo, k.nome AS comprovante_nome, u.nome AS por, to_char(b.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em,
+        k.tipo AS comprovante_tipo, k.nome AS comprovante_nome, u.nome AS por, b.por AS por_id, to_char(b.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em,
         e.motivo AS estorno_motivo, ue.nome AS estorno_por, to_char(e.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS estorno_em
       FROM fin_conta_pagar_baixa b
       JOIN fin_conta f ON f.id = b.conta_financeira_id
@@ -520,6 +526,7 @@ async function baixasDasContas(db: Banco, contas: number[]): Promise<(BaixaDaCon
     return {
       id: Number(l.id),
       contaId: l.conta_id,
+      porId: l.por_id,
       versao: l.versao,
       parcela: l.parcela,
       contaFinanceiraId: l.conta_financeira_id,

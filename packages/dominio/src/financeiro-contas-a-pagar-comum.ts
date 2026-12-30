@@ -6,6 +6,9 @@
  * A aprovar, aprovada (a versão que vale foi aprovada; mudou depois, volta a "a aprovar"), paga em parte (há pagamento em vigor
  * e falta pagar), paga (todas as parcelas pagas) ou cancelada.
  */
+import { somarDias } from "./empresas-comum";
+export { somarDias };
+
 export type SituacaoDaContaAPagar = "a_aprovar" | "aprovada" | "paga_em_parte" | "paga" | "cancelada";
 
 /**
@@ -62,6 +65,8 @@ export type BaixaDaConta = {
   por: string;
   em: string;
   estorno: { motivo: string; por: string; em: string } | null;
+  /** Quem está vendo pode estornar este pagamento (em vigor; quem registrou, os sócios ou o programador; D23). */
+  podeEstornar: boolean;
 };
 
 export type VersaoDaContaAPagar = {
@@ -124,13 +129,6 @@ export const NOME_DA_VISAO_DAS_CONTAS_A_PAGAR: Readonly<Record<VisaoDasContasAPa
   pagas: "Pagas",
   canceladas: "Canceladas",
 };
-
-/** O dia `dias` depois de `dia` (AAAA-MM-DD), sem fuso (as datas da loja já são do dia dela). */
-export function somarDias(dia: string, dias: number): string {
-  const d = new Date(`${dia}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + dias);
-  return d.toISOString().slice(0, 10);
-}
 
 export function naVisaoDaContaAPagar(c: Pick<ContaAPagarNaLista, "situacao" | "proximoVencimento">, visao: VisaoDasContasAPagar, hoje: string): boolean {
   const falta = c.proximoVencimento !== null && c.situacao !== "paga" && c.situacao !== "cancelada";
