@@ -416,7 +416,7 @@ test.describe("segunda rodada da revisão do PR 748", () => {
     });
     expect(pagou.ok()).toBe(true);
     await gaveta.getByTestId("confirmar-pagamento").click();
-    await expect(form.getByText("passa", { exact: false }).first()).toBeVisible();
+    await expect(form.getByText("O pagamento passa do que falta pagar desta parcela.")).toBeVisible();
     expect(baixasDa(d.pagaPorOutro)).toBe("1:5000");
     await gaveta.getByRole("button", { name: "Voltar" }).click();
     await expect(gaveta.getByTestId("aviso-pagamento-pendente")).toHaveCount(0);
