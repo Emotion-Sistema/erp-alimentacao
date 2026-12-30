@@ -421,5 +421,14 @@ pelo responsável em 26/12/2026 ("Pode aprovar tudo que julgar necessário").
     por cobrança ("Pix do totem sem confirmação há 30 minutos"; hipótese reversível), resolvido sozinho quando o Pix confirma ou
     vai para a devolução, como o do salão (N3). O texto manda conferir em Devoluções online se o sistema já devolveu, e cancelar
     no totem antes de refazer o pedido.
+- **Restos do pago visto (PR seguinte ao 744, decisões do coordenador de 30/12/2026; migração 0207):**
+  - o "Cancelar pedido" do totem com o pago visto encerra **sem confirmação** (o totem mostra "Não conseguimos confirmar o
+    pagamento"), nunca "cancelado" ("nada foi cobrado"). O papel do totem pergunta pela função estreita
+    `totem_cobranca_pago_visto` (só sim ou não, só da cobrança do próprio totem; ele continua sem ler a tabela);
+  - o prazo de 30 minutos vale também na hora de confirmar: o pago visto que confirma depois dele vai para a devolução, sem cozinha
+    e sem baixa, mesmo na primeira consulta do worker; e vale para o Pix de provedor trocado já pago visto (encerra sem confirmação);
+  - o encerramento sem confirmação resolve sozinho o aviso ao salão; o da gerência continua aberto e diz: "O pedido foi cancelado.
+    Confira no banco: se foi pago, veja em Devoluções online se já voltou; se não, devolva pelo banco.";
+  - a página do totem que reabre antes de saber do encerramento marca o pedido "sem confirmação", como o cartão.
 - **Pix desligado:** o alerta "Pix online sem conferência" também se repete uma vez por dia enquanto a situação durar (um Pix que
   nunca se resolve deixava o alerta mudo); um episódio novo continua tendo o seu alerta na hora (R1 e R2).

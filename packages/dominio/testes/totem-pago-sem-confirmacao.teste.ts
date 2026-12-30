@@ -336,7 +336,8 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
     const { c } = await pagoVisto();
     await passar(c.id, PRAZO_DO_PAGO_VISTO_MINUTOS + 1);
     // A primeira consulta depois do prazo já acha "paga" com os dados certos (nenhuma volta encerrou antes).
-    expect(await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, TODAS)).toMatchObject({ pagos: 1 });
+    // (Outras cobranças deste arquivo podem ser confirmadas na mesma volta: a conta é só desta.)
+    await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, TODAS);
     expect(await motivo(c.id)).toEqual({ estado: "estorno_pendente", motivo: "cobrado_apos_conferencia" });
     expect(await efeitosDoPedido(c.pedidoId)).toEqual({ tickets: 0, baixas: 0, cancelado: 1, reservas: 0 });
   });
@@ -430,9 +431,9 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
     expect(a!.texto).not.toContain("Zuleica");
     expect(a!.dados).toMatchObject({ lojaPagamentoId: c.id, pedidoId: c.pedidoId, valorCentavos: 2590 });
     expect(a!.resolvido).toBeNull();
-    // Confirmado: o aviso da gerência fica resolvido pelo sistema, como o do salão.
+    // O banco confirma (depois do prazo: vai para a devolução, L3): o aviso da gerência fica resolvido pelo sistema, como o do salão.
     await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, TODAS);
-    expect(await estado(c.id)).toBe("pago");
+    expect(await estado(c.id)).toBe("estorno_pendente");
     expect((await daGerencia())[0]!.resolvido).not.toBeNull();
   });
 

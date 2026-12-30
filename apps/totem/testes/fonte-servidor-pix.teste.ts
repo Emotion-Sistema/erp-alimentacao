@@ -271,6 +271,8 @@ describe("a cobrança acabou de outro jeito, e o mesmo pedido paga de novo", () 
 
   it("restos do PR 744, L6: a página reabre antes de saber do encerramento sem confirmação: o pedido seguinte fica marcado, como no cartão", async () => {
     const a = await fonte.pagarComPix(novoPedido(), 2500);
+    // O QR apareceu na tela (a tela guarda a cobrança no aparelho, como faz ao mostrar o Pix).
+    fonte.mostrada(a, "aqui");
     // A página reabre (outra fonte, o mesmo aparelho) e só depois o worker encerra o Pix sem confirmação.
     reiniciar();
     await encerrarSemPagamento(db, Number(a.id), "falhou", "sem_confirmacao");
