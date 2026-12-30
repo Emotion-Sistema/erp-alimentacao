@@ -68,6 +68,13 @@ const FORMATO_DO_CODIGO = /^[A-Za-z0-9_-]{32}$/;
 
 const resumo = (texto: string) => createHash("sha256").update(texto, "utf8").digest();
 const segredoNovo = () => randomBytes(24).toString("base64url");
+/**
+ * O segredo do celular nesta transação (Segurança S8c, migração 0223): a loja só grava o evento ("Confirmar com o atendente",
+ * "Chamar o atendente") da sessão cujo segredo ela tem. O banco confere o resumo; o valor vale só até o fim da transação.
+ */
+async function comOSegredoDoCelular(trx: Banco, segredo: string): Promise<void> {
+  await sql`SELECT set_config('erp.loja_mesa', ${segredo}, true)`.execute(trx);
+}
 
 // ---------------------------------------------------------------- gestão: gerar o QR
 
@@ -699,6 +706,7 @@ export async function encerrarPelaMesa(db: Banco, codigo: unknown, segredo: unkn
       SELECT 1 FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
       WHERE r.pedido_id = ${s.pedidoId} AND r.estado <> 'enviada' AND i.sessao_id = ${s.id} AND i.removido_em IS NULL LIMIT 1`.execute(trx);
     if (!meus.rows.length) throw new ErroDeRegra("dados_invalidos", "Marque pelo menos um item antes de pedir para confirmar com o atendente.");
+    await comOSegredoDoCelular(trx, segredo as string);
     await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo) VALUES (${s.id}, 'encerrou')`.execute(trx);
     await criarAviso(trx, {
       unidadeId,
@@ -757,6 +765,7 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
       // (a) Este motivo já tem aviso em aberto: é só a repetição dele, nada novo (nem gravado: o último chamado gravado, se for
       // outro motivo ainda sem aviso, continua sendo o que a volta dos calados avisa).
       if (abertos.some((a) => a.motivo === d.motivo)) return { chamou: true };
+      await comOSegredoDoCelular(trx, segredo as string);
       const chamadoId = (
         await sql<{ id: string }>`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${s.id}, 'chamou', ${d.motivo}) RETURNING id::text`.execute(trx)
       ).rows[0]!.id;

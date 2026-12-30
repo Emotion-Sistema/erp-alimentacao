@@ -1140,3 +1140,39 @@ baixa sem linhas.
 - o totem sem a segunda tentativa;
 - a recusa do totem fora do `fichaNaoConferiu`;
 - o consumo fora do `fichaNaoConferiu`.
+
+## Adendo S8c (30/12/2026, migração 0223): na mesa, a loja só grava o evento do próprio celular
+
+**O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava em
+`mesa_sessao_evento` qualquer evento na sessão do celular de OUTRO cliente na mesa, só pelo número da sessão, sem o segredo dele:
+- 'encerrou': a parte dele travava, como se tivesse pedido para confirmar com o atendente;
+- 'removida' (com um `por` qualquer da equipe): ele saía da comanda e não pedia mais.
+A tabela é só de inserção e não tinha regra para a loja.
+
+**A correção.** O gatilho `mesa_sessao_evento_so_do_celular` (BEFORE INSERT, só para `erp_loja`, função
+`loja_mesa_so_com_o_segredo`, SECURITY DEFINER com o caminho fixo):
+- direto, a loja só grava os eventos que o celular grava: 'encerrou' ("Confirmar com o atendente") e 'chamou' ("Chamar o
+  atendente"), sem `por`;
+- só na sessão cujo segredo ela tem NESTA transação. O código põe o segredo do celular na transação (`comOSegredoDoCelular`,
+  `set_config('erp.loja_mesa', segredo, true)`), e o banco confere pelo resumo (o mesmo sha256 de mesa-qr.ts) que é o daquela
+  sessão.
+- 'removida', 'voltou', 'enviado' e 'atendido' são da equipe, na gestão (outro papel), e não mudam. O chamado sem ter entrado na
+  mesa não grava evento e continua.
+
+**Testes** (`packages/dominio/testes/loja-mesa-so-com-o-segredo.teste.ts`, papel real da loja, a mesa aberta pelo atendente e
+dois celulares):
+- 'encerrou' e 'chamou' na sessão do outro, sem o segredo, com o do outro celular, inventado ou vazio: recusados; a vítima
+  continua pedindo;
+- os eventos da equipe nunca pela loja, nem com o segredo certo; 'encerrou' com um `por` também não;
+- duas sessões num INSERT só (com o segredo de uma): recusado, nenhum evento;
+- os caminhos de verdade: chamar e confirmar com o atendente pelo próprio celular, chamar sem ter entrado, a equipe tira o
+  celular da mesa.
+- Mesa, Clube na mesa e os avisos da loja: verdes.
+- `packages/banco/testes/migracao-0223.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 6, vermelhas: sem a conferência; sem o segredo (só o tipo); o segredo de
+qualquer sessão; qualquer tipo; confirmar sem o segredo; chamar sem o segredo.
+
+**Implantação.** Muda o código da loja junto: com a 0223 no banco, a loja antiga não grava o "Confirmar com o atendente" nem o
+"Chamar o atendente" de quem está na mesa (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a 0215 e
+a 0222); se a loja voltar para a versão antiga, desfaça só a 0223 à mão, com a receita da 0215 na skill `publicar`.
