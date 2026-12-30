@@ -163,6 +163,7 @@ describe("menu agrupado (decisão 0042)", () => {
       ["/devolucoes-online", "Devoluções online", "moeda", "Devoluções"],
       ["/financeiro", "Contas", "grafico", ""],
       ["/financeiro/contas-a-pagar", "Contas a pagar", "dinheiro", "A pagar"],
+      ["/financeiro/despesas-fixas", "Despesas fixas", "relogio", "Fixas"],
       ["/financeiro/faturas", "Faturas das empresas", "calendario", "Faturas"],
       ["/financeiro/motoboys", "A pagar aos motoboys", "moto", "Motoboys"],
       ["/financeiro/faturamento", "Faturamento", "recibo", ""],
@@ -249,6 +250,7 @@ describe("menu agrupado (decisão 0042)", () => {
       financeiro: [
         ["/financeiro", "Contas", "moeda", ""],
         ["/financeiro/contas-a-pagar", "Contas a pagar", "dinheiro", "A pagar"],
+        ["/financeiro/despesas-fixas", "Despesas fixas", "relogio", "Fixas"],
         ["/financeiro/faturas", "Faturas das empresas", "calendario", "Faturas"],
         ["/financeiro/motoboys", "A pagar aos motoboys", "moto", "Motoboys"],
         ["/financeiro/faturamento", "Faturamento", "recibo", ""],

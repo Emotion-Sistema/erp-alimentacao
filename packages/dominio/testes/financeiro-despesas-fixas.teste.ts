@@ -327,3 +327,20 @@ describe("o mês que o worker não gerou", () => {
     expect(destinoDoAviso("gerente", "fin.despesa_fixa.falhou", "alerta", {}).visivel).toBe(false);
   });
 });
+
+describe("o que a tela usa (PR 7b)", () => {
+  it("o percentual digitado vira centésimos de ponto, sem número quebrado; o texto do rateio; as visões", async () => {
+    const { centesimosDoTexto, centesimosNoCampo, textoDoRateio, naVisaoDaDespesaFixa } = await import("../src/financeiro-despesas-fixas-comum");
+    expect(["33,33", "50", "12,5", "100%", "0,01", "", " 7 "].map(centesimosDoTexto)).toEqual([3333, 5000, 1250, 10000, 1, 0, 700]);
+    expect(["abc", "100,01", "1,234", "-5", "1000"].map(centesimosDoTexto)).toEqual([null, null, null, null, null]);
+    expect([3333, 5000, 1250, 1].map(centesimosNoCampo)).toEqual(["33,33", "50", "12,50", "0,01"]);
+    expect(textoDoRateio([{ frente: "cozinha", centesimos: 7000 }, { frente: "delivery", centesimos: 3000 }])).toBe("Cozinha 70% · Delivery 30%");
+    expect(textoDoRateio([])).toBe("Comum (sem rateio)");
+    const d = (aprovada: boolean, repetir: boolean) => ({ aprovada, atual: { repetir } as never });
+    expect(naVisaoDaDespesaFixa(d(true, true), "repetindo")).toBe(true);
+    expect(naVisaoDaDespesaFixa(d(true, true), "a_aprovar")).toBe(false);
+    expect(naVisaoDaDespesaFixa(d(false, false), "a_aprovar")).toBe(true);
+    expect(naVisaoDaDespesaFixa(d(false, false), "a_mao")).toBe(true);
+    expect(naVisaoDaDespesaFixa(d(false, true), "todas")).toBe(true);
+  });
+});
