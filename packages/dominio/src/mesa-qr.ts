@@ -70,7 +70,8 @@ const resumo = (texto: string) => createHash("sha256").update(texto, "utf8").dig
 const segredoNovo = () => randomBytes(24).toString("base64url");
 /**
  * O segredo do celular nesta transação (Segurança S8c, migração 0223): a loja só grava o evento ("Confirmar com o atendente",
- * "Chamar o atendente") da sessão cujo segredo ela tem. O banco confere o resumo; o valor vale só até o fim da transação.
+ * "Chamar o atendente") e só lança, muda ou tira o item da mesa da sessão cujo segredo ela tem. O banco confere o resumo; o valor
+ * vale só até o fim da transação.
  */
 async function comOSegredoDoCelular(trx: Banco, segredo: string): Promise<void> {
   await sql`SELECT set_config('erp.loja_mesa', ${segredo}, true)`.execute(trx);
@@ -606,6 +607,8 @@ async function travarDoCelular(trx: Banco, codigo: unknown, segredo: unknown): P
   const m = await mesaDoCodigo(trx, codigo);
   const s0 = await sessaoDoCelular(trx, m.qrId, segredo);
   if (!s0) throw new ErroDeRegra("nao_autenticado", SAIU_DA_MESA);
+  // Tudo o que o celular grava nesta transação é dele: o banco confere o segredo (Segurança S8c, migração 0223).
+  await comOSegredoDoCelular(trx, segredo as string);
   const p = (await sql<Omit<LinhaDoPedido, "fechado">>`SELECT id, unidade_id, canal FROM pedido WHERE id = ${s0.pedidoId} FOR UPDATE`.execute(trx)).rows[0]!;
   // Conta paga (RC-21): os celulares saem da mesa na hora.
   if ((await pedidoFechado(trx, p.id)) || (await contaQuitada(trx, p.id)) || (await removida(trx, s0.id))) throw new ErroDeRegra("nao_autenticado", SAIU_DA_MESA);
@@ -706,7 +709,6 @@ export async function encerrarPelaMesa(db: Banco, codigo: unknown, segredo: unkn
       SELECT 1 FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
       WHERE r.pedido_id = ${s.pedidoId} AND r.estado <> 'enviada' AND i.sessao_id = ${s.id} AND i.removido_em IS NULL LIMIT 1`.execute(trx);
     if (!meus.rows.length) throw new ErroDeRegra("dados_invalidos", "Marque pelo menos um item antes de pedir para confirmar com o atendente.");
-    await comOSegredoDoCelular(trx, segredo as string);
     await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo) VALUES (${s.id}, 'encerrou')`.execute(trx);
     await criarAviso(trx, {
       unidadeId,

@@ -1159,20 +1159,38 @@ A tabela é só de inserção e não tinha regra para a loja.
 - 'removida', 'voltou', 'enviado' e 'atendido' são da equipe, na gestão (outro papel), e não mudam. O chamado sem ter entrado na
   mesa não grava evento e continua.
 
+**O item da mesa (achado A2 da revisão do PR 777).** A loja também mudava o item do celular de OUTRO cliente na rodada aberta:
+apagava a observação ("alergia a amendoim") antes do envio, mudava a quantidade e a escolha (os adicionais vão nela), tirava o
+item e lançava item em nome dele. A 0182 só conferia que a sessão é daquela mesa. O gatilho `pedido_item_vem_do_proprio_celular`
+(BEFORE INSERT OR UPDATE em `pedido_item`, só para `erp_loja`, função `loja_mesa_item_so_do_dono`): no pedido da mesa, a loja só
+lança, muda ou tira o item da sessão cujo segredo ela tem nesta transação (na mudança, o dono de antes; o item do atendente, sem
+celular, nunca). O código põe o segredo uma vez, em `travarDoCelular` (tudo o que o celular grava passa por ela). A gestão (o
+atendente) grava em outro papel; as funções do Clube na mesa, no papel do dono. O nome vem depois de `pedido_item_trava`: "a
+rodada já foi enviada" continua aparecendo primeiro.
+
 **Testes** (`packages/dominio/testes/loja-mesa-so-com-o-segredo.teste.ts`, papel real da loja, a mesa aberta pelo atendente e
 dois celulares):
 - 'encerrou' e 'chamou' na sessão do outro, sem o segredo, com o do outro celular, inventado ou vazio: recusados; a vítima
   continua pedindo;
 - os eventos da equipe nunca pela loja, nem com o segredo certo; 'encerrou' com um `por` também não;
 - duas sessões num INSERT só (com o segredo de uma): recusado, nenhum evento;
+- o A2, um teste para cada: a observação "alergia a amendoim" apagada, a quantidade, a escolha (com os adicionais) e o item
+  tirado no item do outro celular, sem o segredo e com o do outro: recusados, nada muda; um item lançado em nome do outro:
+  recusado;
 - os caminhos de verdade: chamar e confirmar com o atendente pelo próprio celular, chamar sem ter entrado, a equipe tira o
-  celular da mesa.
+  celular da mesa; o dono muda e tira o próprio item.
+- `loja-so-envia-o-proprio.teste.ts`: os ataques da 0182 na mesa (o preço, a sessão de outra mesa) rodam com o segredo do
+  próprio celular, para continuar medindo a 0182; o item do atendente agora para antes, na 0223.
 - Mesa, Clube na mesa e os avisos da loja: verdes.
 - `packages/banco/testes/migracao-0223.teste.ts`: ida, volta EXATA e ida.
 
-**Sabotagens** (cópia de segurança, cada uma desfeita): 6, vermelhas: sem a conferência; sem o segredo (só o tipo); o segredo de
-qualquer sessão; qualquer tipo; confirmar sem o segredo; chamar sem o segredo.
+**Sabotagens** (cópia de segurança, cada uma desfeita): 15, vermelhas.
+- O evento: sem a conferência; sem o segredo (só o tipo); o segredo de qualquer sessão; qualquer tipo; confirmar sem o
+  segredo; chamar sem o segredo.
+- O item (A2): sem a conferência; só na inserção (a mudança livre); só na mudança (a inserção livre); o segredo de qualquer
+  sessão; a mudança sem conferir a observação, a quantidade, a escolha ou o item tirado (uma de cada vez, cada uma derruba só
+  o teste dela); o celular sem o segredo na transação.
 
 **Implantação.** Muda o código da loja junto: com a 0223 no banco, a loja antiga não grava o "Confirmar com o atendente" nem o
-"Chamar o atendente" de quem está na mesa (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a 0215 e
+"Chamar o atendente" de quem está na mesa, nem lança, muda ou tira item pelo celular (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a 0215 e
 a 0222); se a loja voltar para a versão antiga, desfaça só a 0223 à mão, com a receita da 0215 na skill `publicar`.

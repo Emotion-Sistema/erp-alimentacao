@@ -1,12 +1,14 @@
 /**
  * Segurança S8c do papel da loja pública (`erp_loja`), 30/12/2026 (migração 0223; decisão 0059, adendo S8c; achado da sondagem
  * da revisão do PR 773). Contra PostgreSQL real, com o papel real da loja e só dados fictícios. Regra crítica de PERMISSÃO.
- * Na mesa (QR), a loja só grava o evento do PRÓPRIO celular ("Confirmar com o atendente" e "Chamar o atendente"), com o segredo
- * dele nesta transação:
+ * Na mesa (QR), a loja só grava o evento do PRÓPRIO celular ("Confirmar com o atendente" e "Chamar o atendente") e só lança, muda
+ * ou tira o item dele (achado A2 da revisão do PR 777), com o segredo dele nesta transação:
  *   - o ataque (antes aceito): 'encerrou' e 'removida' na sessão do celular de OUTRO cliente, só pelo número, sem o segredo, com
  *     o segredo de outro celular ou inventado: recusado; vários de uma vez também; os eventos da equipe nunca pela loja;
+ *   - o item do celular de OUTRO cliente na rodada aberta: a observação ("alergia a amendoim") apagada, a quantidade, a escolha
+ *     (os adicionais vão nela), o item tirado e um item lançado em nome dele: recusados;
  *   - os caminhos de verdade continuam: o celular confirma com o atendente e chama o atendente; chamar sem ter entrado; a equipe
- *     tira o celular da mesa (na gestão, outro papel).
+ *     tira o celular da mesa (na gestão, outro papel); o dono lança, muda e tira o próprio item.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,12 +21,14 @@ import {
   entrarNaMesa,
   gerarQrDaMesa,
   lancarPelaMesa,
+  mudarPelaMesa,
   registrarEntrada,
   salvarCategoria,
   salvarFicha,
   salvarIngrediente,
   salvarProduto,
   salvarTipoDeProducao,
+  tirarPelaMesa,
   type Ator,
 } from "../src/index";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
@@ -59,10 +63,15 @@ async function mesaComDoisCelulares() {
   const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: MESA });
   const vitima = await entrarNaMesa(loja, codigo, { nome: "Vítima Fictícia" });
   const atacante = await entrarNaMesa(loja, codigo, { nome: "Outro Fictício" });
-  for (const c of [vitima, atacante]) await lancarPelaMesa(loja, codigo, c.segredo, { chave: `s8c-${randomUUID()}`, produtoId: prato, quantidade: 1 });
+  for (const c of [vitima, atacante])
+    await lancarPelaMesa(loja, codigo, c.segredo, { chave: `s8c-${randomUUID()}`, produtoId: prato, quantidade: 1, observacao: "alergia a amendoim" });
   const sessao = async (segredo: string) =>
     (await sql<{ id: number }>`SELECT id FROM mesa_sessao WHERE resumo = sha256(convert_to(${segredo}, 'UTF8')) AND pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
-  return { codigo, pedidoId, vitima: { ...vitima, sessaoId: await sessao(vitima.segredo) }, atacante: { ...atacante, sessaoId: await sessao(atacante.segredo) } };
+  const item = async (sessaoId: number) =>
+    (await sql<{ id: number; rodada_id: number }>`SELECT id, rodada_id FROM pedido_item WHERE sessao_id = ${sessaoId} ORDER BY id LIMIT 1`.execute(db)).rows[0]!;
+  const sv = await sessao(vitima.segredo);
+  const sa = await sessao(atacante.segredo);
+  return { codigo, pedidoId, vitima: { ...vitima, sessaoId: sv, item: await item(sv) }, atacante: { ...atacante, sessaoId: sa, item: await item(sa) } };
 }
 const comSegredo = (segredo: string | null, q: ReturnType<typeof sql>) =>
   loja.transaction().execute(async (trx) => {
@@ -122,6 +131,56 @@ describe("o evento na sessão do celular de outro cliente (o ataque da sondagem)
       comSegredo(m.atacante.segredo, sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo) VALUES (${m.atacante.sessaoId}, 'encerrou'), (${m.vitima.sessaoId}, 'encerrou')`),
     );
     expect([...(await eventos(m.vitima.sessaoId)), ...(await eventos(m.atacante.sessaoId))]).toEqual([]);
+  });
+});
+
+describe("o item do celular de outro cliente na mesa (achado A2 da revisão do PR 777)", () => {
+  const SO_O_ITEM = /Na mesa, a loja pública só lança, muda ou tira o item do próprio celular \(com o segredo dele, nesta transação\)/;
+  const recusadoItem = async (p: Promise<unknown>) => {
+    let e: { code?: string; message: string } | null = null;
+    try {
+      await p;
+    } catch (x) {
+      e = x as { code?: string; message: string };
+    }
+    expect(e, "o banco aceitou e era para recusar").not.toBeNull();
+    expect(e!.message).toMatch(SO_O_ITEM);
+    expect(e!.code).toBe("42501");
+  };
+  const itemDe = async (id: number) =>
+    (await sql<{ quantidade: number; observacao: string | null; escolha: unknown; removido: boolean }>`
+      SELECT quantidade, observacao, escolha, removido_em IS NOT NULL AS removido FROM pedido_item WHERE id = ${id}`.execute(db)).rows[0]!;
+
+  const mudancas: [string, (id: number) => ReturnType<typeof sql>][] = [
+    ["a observação apagada (\"alergia a amendoim\")", (id) => sql`UPDATE pedido_item SET observacao = NULL WHERE id = ${id}`],
+    ["a quantidade", (id) => sql`UPDATE pedido_item SET quantidade = 9 WHERE id = ${id}`],
+    ["a escolha e os adicionais (vão no escolha)", (id) => sql`UPDATE pedido_item SET escolha = '{"adicionais":[{"id":1,"quantidade":2}]}'::jsonb WHERE id = ${id}`],
+    ["o item tirado", (id) => sql`UPDATE pedido_item SET removido_sessao = sessao_id, removido_em = clock_timestamp() WHERE id = ${id}`],
+  ];
+  for (const [nome, mudar] of mudancas)
+    it(`${nome} no item de outro celular, sem o segredo ou com o do outro: recusado, nada muda`, async () => {
+      const m = await mesaComDoisCelulares();
+      const id = m.vitima.item.id;
+      const antes = await itemDe(id);
+      expect(antes).toMatchObject({ quantidade: 1, observacao: "alergia a amendoim", removido: false });
+      for (const segredo of [null, m.atacante.segredo]) await recusadoItem(comSegredo(segredo, mudar(id)));
+      expect(await itemDe(id)).toEqual(antes);
+    });
+
+  it("um item lançado em nome de outro celular: recusado", async () => {
+    const m = await mesaComDoisCelulares();
+    const lancar = sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, sessao_id, chave)
+      VALUES (${m.vitima.item.rodada_id}, ${prato}, 3, 'cliente', ${m.vitima.sessaoId}, ${`s8c-${randomUUID()}`})`;
+    for (const segredo of [null, m.atacante.segredo]) await recusadoItem(comSegredo(segredo, lancar));
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item WHERE sessao_id = ${m.vitima.sessaoId}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+
+  it("o dono muda e tira o próprio item pelo celular (com o segredo dele)", async () => {
+    const m = await mesaComDoisCelulares();
+    await mudarPelaMesa(loja, m.codigo, m.vitima.segredo, { itemId: m.vitima.item.id, quantidade: 2, observacao: "sem cebola" });
+    expect(await itemDe(m.vitima.item.id)).toMatchObject({ quantidade: 2, observacao: "sem cebola" });
+    await tirarPelaMesa(loja, m.codigo, m.vitima.segredo, { itemId: m.vitima.item.id });
+    expect(await itemDe(m.vitima.item.id)).toMatchObject({ removido: true });
   });
 });
 

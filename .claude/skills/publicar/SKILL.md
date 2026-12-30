@@ -111,8 +111,8 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    antiga e a nova gravam o estoque do mesmo jeito: entram em qualquer ordem. A volta manual da 0208 reabre o furo da chave da
    baixa (a loja plantando a baixa de uma rodada que não é dela): só com a confirmação do responsável.
    **Ordem da 0223 (Segurança S8c; decisão 0059, adendo S8c): a loja NOVA sobe JUNTO com a migração.** Com a 0223 no banco,
-   a loja antiga não grava o "Confirmar com o atendente" nem o "Chamar o atendente" de quem está na mesa (sem o segredo do
-   celular na transação, o banco recusa; nada é gravado). Se a loja voltar para a versão antiga, desfaça só a 0223 à mão, com a
+   a loja antiga não grava o "Confirmar com o atendente" nem o "Chamar o atendente" de quem está na mesa, nem lança, muda ou
+   tira item pelo celular (sem o segredo do celular na transação, o banco recusa; nada é gravado). Se a loja voltar para a versão antiga, desfaça só a 0223 à mão, com a
    mesma receita da 0215 (o `.down.sql` como `erp_dono` e a linha da versão apagada de `migracao_aplicada`, numa transação só),
    trocando o arquivo por `0223_loja_mesa_so_com_o_segredo.down.sql` (do commit do PR da S8c) e a versão por `'0223'`. A volta
    reabre o furo: suba a loja nova de novo assim que der.
