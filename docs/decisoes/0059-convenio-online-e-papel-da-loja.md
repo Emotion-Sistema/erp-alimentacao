@@ -739,3 +739,61 @@ mesa; a conversão sem proteção na subida; a volta sem contar desde a conferê
   `textoDoPrecoDivergente`, `TEXTO_DO_FUSIVEL_DO_CODIGO`). Mudar uma frase no código sem migração nova deixa um teste
   vermelho (e, no ar, o gatilho recusaria o aviso: o "Pagar" da loja falharia inteiro). Sabotagens: as 7 frases trocadas, uma
   por vez, e as 3 regras (a baixa desta transação, a prioridade e os cargos do chamado) tiradas: todas vermelhas; desfeitas.
+
+## Adendo S3 (30/12/2026, migração 0203): os papéis públicos não escolhem o id nem a hora em tabela nenhuma
+
+**O furo.** Condição: alguém executar SQL como a loja (`erp_loja`) ou o totem (`erp_totem`), com o processo invadido. A loja
+tinha INSERT na tabela inteira em 49 tabelas (todas as de `inserir`, `mudar` e `soInserir`; a outbox e os avisos já iam por
+coluna desde a revisão do PR 715). Com isso, `OVERRIDING SYSTEM VALUE` gravava o PRÓXIMO id de uma tabela sem a sequência
+andar, e o INSERT verdadeiro seguinte caía na chave primária (23505). O revisor provou na `auditoria` e no `estoque_movimento`:
+a baixa do balcão e toda ação auditada paravam. O mesmo valia para o pedido, a rodada, o item, o ticket, o pagamento, a reserva
+e as outras. Além disso: a loja gravava a hora que quisesse no histórico (`criado_em`, `em`, `lancado_em`, `ocorrido_em`;
+RC-17); a loja tinha USAGE em TODAS as sequências e o totem nas das tabelas dele, e com `nextval()` em laço uma sequência
+integer (pedido, rodada, item, ticket) chegava ao fim (2.147.483.647) e nada mais nascia. UPDATE nas sequências (`setval`)
+nenhum papel público tinha. O site (`erp_site`, `erp_site_orcamento`) já não inseria em tabela nem usava sequência.
+
+**Como a lista foi feita.** Pelo banco migrado (todas as tabelas em que cada papel público tem INSERT na tabela inteira, ou
+INSERT em coluna de identidade ou de hora preenchida pelo banco, e as permissões nas sequências) e pelo que o código grava de
+verdade: um registro temporário de todos os INSERT dos papéis da loja e do totem nos 187 arquivos de teste que rodam neles
+(separando os que deram certo dos ataques recusados), conferido com uma busca de todo INSERT no código fora dos testes
+(`packages/dominio/src`, `apps/loja`, `apps/totem`, `apps/site`). Duas tabelas que os testes não exercitam no papel da loja
+entraram pelo código: `estoque_item` (o item que falta nasce vazio, como no totem) e `cliente_funcionario_fim` (desligar o
+desconto de funcionário).
+
+**A correção.**
+1. `TABELAS_DA_LOJA.inserirColunas` (papeis-regras.ts) tem TODAS as tabelas em que a loja insere, cada uma só com as colunas que
+   o código grava, sem o id e sem a hora do banco. `permissoesDaLoja` não dá mais INSERT na tabela inteira e recusa (erro) uma
+   tabela de `inserir`, `mudar` ou `soInserir` que não esteja em `inserirColunas`. O `RETURNING id` continua (a leitura não muda).
+2. O totem: a única tabela que ele inseria inteira (`estoque_reserva_linha`, sem id nem hora) passa a ser por coluna;
+   `permissoesDoTotem` recusa a inserção sem as colunas.
+3. Nenhuma permissão em sequência para a loja e o totem (a identidade GENERATED ALWAYS não pede permissão na sequência a quem
+   insere sem o id; nenhuma tabela deles tem `serial`, e nenhuma função que eles alcançam sem SECURITY DEFINER usa sequência).
+4. Uma linha de código: a avaliação da reposição (`estoque-reposicao-estado.ts`, que a baixa do pedido online chama no papel da
+   loja) não grava mais `atualizado_em` na inserção (o padrão da coluna) e põe `clock_timestamp()` na mudança, como antes.
+5. A migração 0203 troca os GRANTs quando o papel existe, com `lock_timeout`; a volta devolve exatamente os de antes (as tabelas
+   inteiras, o USAGE em todas as sequências menos a da matrícula, e o do totem nas das tabelas dele).
+
+**O que ficou com hora escrita pelo código** (não é a hora que o banco preenche; o próprio código calcula): os prazos
+(`expira_em` do código de entrada, da reserva, da cobrança e do Pix simulado), a janela dos contadores de limite (`janela`, que a
+loja também apaga), o dia da avaliação da reposição e do convênio (`dia`, `convenio_dia`), a data da nota no movimento
+(`nota_data`, sempre nula na loja) e o `pago_em` do simulador do cartão (só homologação).
+
+**Limite conhecido (fica para depois).** Nas tabelas de `mudar` (`pedido`, `pedido_item`, `pedido_rodada`, `loja_pagamento`,
+`estoque_saldo`, `estoque_item`, `estoque_reposicao_estado`, `estoque_reserva`, `cliente_codigo`, `limite_publico`,
+`limite_tentativa`, `pix_simulador_cobranca`) a loja ainda tem UPDATE na tabela inteira. O id não muda (identidade GENERATED
+ALWAYS só aceita DEFAULT), mas uma coluna de hora sem gatilho que a proteja poderia ser reescrita. Os gatilhos de várias delas
+recusam a mudança (o pedido, a reserva, o Pix simulado, a cobrança da loja); o UPDATE por coluna, no molde do totem, é o passo
+seguinte.
+
+**Testes.** `packages/dominio/testes/papeis-publicos-sem-id.teste.ts` (papéis reais): pelo catálogo, nenhum dos 4 papéis
+públicos insere em tabela inteira, na identidade ou na hora do banco, nem tem permissão em sequência; as listas do código cobrem
+toda tabela de inserção e não têm id nem hora; em CADA tabela em que a loja e o totem inserem, o id com `OVERRIDING SYSTEM
+VALUE` e a hora informada dão "permission denied", e `nextval`/`setval` de toda sequência também; o ataque do revisor na
+auditoria e no estoque_movimento recusado, a auditoria pela loja e a baixa do balcão continuam; o "Pagar" da loja pelo Pix (pedido,
+rodada, item, cobrança) com as horas do banco. `packages/banco/testes/migracao-0203.teste.ts`: antes como a implantação deixava,
+a ida igual ao que o papeis.ts aplica hoje (nem mais nem menos), o resto das permissões igual, a volta exata e a ida de novo.
+Os testes de ataque que inseriam com uma coluna que a loja não tem mais (o estado e o envio da rodada, o recebido do pagamento,
+o funcionário do desconto, o ponto de venda, a anonimização do contato, o estado da cobrança) agora esperam "permission denied" e,
+onde o gatilho continua alcançável, o mesmo ataque só com as colunas da loja ainda bate no gatilho. `loja-papel.teste.ts` e
+`ensaio-local.sh`: as funções alcançadas contam também a inserção e a mudança por coluna; o ensaio confere os 4 papéis públicos
+(tabela inteira, id, hora e sequências) e a loja tentando o próximo id da auditoria e do movimento e um número de pedido.
