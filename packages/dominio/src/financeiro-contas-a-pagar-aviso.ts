@@ -30,6 +30,9 @@ type Candidata = {
   parcela: number;
   /** O fim do dia da loja (o aviso vale até lá; revisão do PR 765, L5). */
   fim_do_dia: string;
+  /** No aviso da atrasada: a parcela que também vence hoje, se houver (revisão do PR 765, N2). */
+  hoje_parcela: number | null;
+  hoje_falta: string | null;
   vencimento: string;
   falta: string;
   descricao: string;
@@ -64,6 +67,8 @@ function candidatas(db: Banco, opcoes: { contaId?: number; agora?: Date }) {
       CASE WHEN f.vencimento < f.dia THEN 'atrasada' WHEN f.vencimento = f.dia THEN 'vence_hoje' ELSE 'vence_amanha' END AS tipo,
       f.versao, f.parcela, to_char(f.vencimento, 'YYYY-MM-DD') AS vencimento, f.falta::text AS falta, f.descricao,
       to_char(((f.dia + 1)::timestamp AT TIME ZONE f.fuso_horario) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fim_do_dia,
+      (SELECT h.parcela FROM falta h WHERE h.conta_id = f.conta_id AND h.vencimento = f.dia AND h.falta > 0 ORDER BY h.parcela LIMIT 1) AS hoje_parcela,
+      (SELECT h.falta::text FROM falta h WHERE h.conta_id = f.conta_id AND h.vencimento = f.dia AND h.falta > 0 ORDER BY h.parcela LIMIT 1) AS hoje_falta,
       EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = f.conta_id AND ap.versao = f.versao) AS aprovada
     FROM falta f
     WHERE f.falta > 0 AND f.vencimento <= f.dia + 1
@@ -76,8 +81,11 @@ const dataCurta = (dia: string) => dia.slice(8, 10) + "/" + dia.slice(5, 7);
 function texto(c: Candidata): string {
   const falta = reais(Number(c.falta));
   const aprovar = c.aprovada ? "" : " Ainda falta a aprovação de um sócio.";
-  if (c.tipo === "atrasada")
-    return `A conta "${c.descricao}" está atrasada: a parcela ${c.parcela} venceu em ${dataCurta(c.vencimento)} e falta pagar ${falta}.${aprovar} Veja em Contas a pagar.`;
+  if (c.tipo === "atrasada") {
+    // A parcela que também vence hoje entra no mesmo aviso (um por conta por dia; N2).
+    const hoje = c.hoje_parcela !== null ? ` A parcela ${c.hoje_parcela} também vence hoje (falta ${reais(Number(c.hoje_falta))}).` : "";
+    return `A conta "${c.descricao}" está atrasada: a parcela ${c.parcela} venceu em ${dataCurta(c.vencimento)} e falta pagar ${falta}.${hoje}${aprovar} Veja em Contas a pagar.`;
+  }
   const quando = c.tipo === "vence_hoje" ? "vence hoje" : "vence amanhã";
   return `A conta "${c.descricao}" ${quando} (${dataCurta(c.vencimento)}): parcela ${c.parcela}, falta pagar ${falta}.${aprovar} Veja em Contas a pagar.`;
 }

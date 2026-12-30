@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { aparenciaDoAviso, destinoDoAviso } from "../src/central-de-alertas-comum";
 import {
   aprovarContaAPagar,
@@ -22,6 +22,7 @@ import {
   verPlanoDeContas,
   type Ator,
 } from "../src/index";
+import pg from "pg";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -217,5 +218,76 @@ describe("aviso de vencimento (H23)", () => {
     // No dia seguinte, a paga em parte avisa de novo com o que falta.
     await avisarVencimentosDasContasAPagar(db, { agora: daqui(1) });
     expect((await marcas(emParte.id)).map((m) => m.falta)).toEqual(["3000", "2000"]);
+  });
+
+  const resolvidoDa = async (contaId: number) =>
+    (await sql<{ r: string | null }>`SELECT fin_conta_pagar_aviso_resolvido_em(m.aviso_id)::text AS r FROM fin_conta_pagar_aviso m WHERE m.conta_id = ${contaId} ORDER BY m.dia DESC LIMIT 1`.execute(db)).rows[0]!.r;
+
+  it("mudar só o texto não resolve o aviso; mudar o vencimento ou o valor da parcela avisada resolve (N1)", { timeout: 90_000 }, async () => {
+    const c = await conta([{ vencimento: hoje, valorCentavos: 2_200 }]);
+    await avisarVencimentosDasContasAPagar(db);
+    await mudarContaAPagar(db, financeiro, { chave: chave(), id: c.id, versao: 1, motivo: "Só o texto", categoriaId: energia, descricao: `Aviso ${sufixo} texto novo`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: 2_200 }] });
+    expect(await resolvidoDa(c.id)).toBeNull();
+    await mudarContaAPagar(db, financeiro, { chave: chave(), id: c.id, versao: 2, motivo: "Valor certo", categoriaId: energia, descricao: `Aviso ${sufixo} texto novo`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: 2_100 }] });
+    expect(await resolvidoDa(c.id)).not.toBeNull();
+  });
+
+  it("o aviso da atrasada cita também a parcela que vence hoje (N2)", { timeout: 60_000 }, async () => {
+    const c = await conta([
+      { vencimento: dia(-1), valorCentavos: 1_000 },
+      { vencimento: hoje, valorCentavos: 2_500 },
+    ]);
+    await avisarVencimentosDasContasAPagar(db);
+    const [m] = await marcas(c.id);
+    expect(m).toMatchObject({ tipo: "atrasada", parcela: 1 });
+    expect(m!.texto).toContain("A parcela 2 também vence hoje (falta R$ 25,00).");
+  });
+
+  it("o pagamento gravado no mesmo instante do aviso resolve (comparação de valores, não de horários; N3)", { timeout: 90_000 }, async () => {
+    const c = await conta([{ vencimento: hoje, valorCentavos: 3_300 }]);
+    // Uma pausa forçada: o pagamento entra numa transação que fica aberta enquanto o aviso sai (a hora do pagamento é ANTES da
+    // hora do aviso, e o aviso ainda vê a parcela inteira a pagar).
+    const outra = new pg.Client({ connectionString: urlDoBancoDeTeste() });
+    await outra.connect();
+    try {
+      await outra.query("BEGIN");
+      await outra.query(
+        "INSERT INTO fin_conta_pagar_baixa (conta_id, versao, parcela, conta_financeira_id, dia, principal_centavos, chave, por) VALUES ($1, 1, 1, $2, $3, 3300, $4, $5)",
+        [c.id, banco, hoje, chave(), financeiro.usuarioId],
+      );
+      // O aviso sai lendo a parcela inteira a pagar e espera a trava da conta (a chave estrangeira da marca) até o pagamento
+      // terminar: os dois ficam gravados "no mesmo instante".
+      const avisando = avisarVencimentosDasContasAPagar(db);
+      for (let i = 0; i < 200; i++) {
+        const esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(db)).rows[0]!.n;
+        if (esperando > 0) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await outra.query("COMMIT");
+      await avisando;
+      expect(await marcas(c.id)).toMatchObject([{ falta: "3300" }]);
+    } finally {
+      await outra.query("ROLLBACK").catch(() => undefined);
+      await outra.end();
+    }
+    expect(await resolvidoDa(c.id)).not.toBeNull();
+  });
+
+  it("pagar resolve; estornar faz o aviso voltar (N5)", { timeout: 90_000 }, async () => {
+    const c = await conta([{ vencimento: hoje, valorCentavos: 4_400 }]);
+    await avisarVencimentosDasContasAPagar(db);
+    const b = (await pagarContaAPagar(db, financeiro, { chave: chave(), id: c.id, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 4_400 })).baixas[0]!;
+    expect(await resolvidoDa(c.id)).not.toBeNull();
+    await estornarPagamentoDaConta(db, financeiro, { baixaId: b.id, motivo: "Pagou a conta errada" });
+    expect(await resolvidoDa(c.id)).toBeNull();
+    const aberto = (await centralDeAlertas(db, financeiro)).cartoes.filter((x) => x.estado === "aberto" && x.texto.includes(c.atual.descricao));
+    expect(aberto).toHaveLength(1);
+  });
+
+  it("uma marca por aviso (N4)", async () => {
+    const r = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid = 'fin_conta_pagar_aviso'::regclass AND contype = 'u'`.execute(db)).rows[0]!.n;
+    expect(r).toBeGreaterThanOrEqual(1);
+    await expect(sql`INSERT INTO fin_conta_pagar_aviso (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id)
+      SELECT conta_id, dia + 1000, tipo, versao, parcela, vencimento, falta_centavos, aviso_id FROM fin_conta_pagar_aviso LIMIT 1`.execute(db)).rejects.toThrow(/aviso_id/);
   });
 });

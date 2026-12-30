@@ -27,7 +27,7 @@ async function comoPapel<T>(papel: string, fn: (x: pg.Client) => Promise<T>): Pr
 }
 
 /** Uma conta a pagar fictícia (uma parcela) e um aviso. */
-async function base(): Promise<{ conta: number; aviso: number }> {
+async function base(): Promise<{ conta: number; aviso: number; unidade: number }> {
   const empresa = (await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa M205', 'M205') RETURNING id"))[0]!.id;
   const unidade = (await q<{ id: number }>("INSERT INTO unidade (empresa_id, nome) VALUES ($1, 'Loja M205') RETURNING id", [empresa]))[0]!.id;
   const pessoa = (await q<{ id: number }>("INSERT INTO usuario (login, nome, senha_hash) VALUES ('m205.financeiro', 'm205.financeiro', 'x') RETURNING id"))[0]!.id;
@@ -45,17 +45,22 @@ async function base(): Promise<{ conta: number; aviso: number }> {
   await q("INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) VALUES ($1, 1, '2026-12-20', 100)", [v]);
   await q("COMMIT");
   const aviso = (await q<{ id: string }>("INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em) VALUES ($1, '{financeiro}', 'fin.conta_pagar.atrasada', 'M205', 'urgente', 'alerta', now() + interval '1 day') RETURNING id", [unidade]))[0]!.id;
-  return { conta, aviso: Number(aviso) };
+  return { conta, aviso: Number(aviso), unidade };
 }
-const marcar = (x: { query: pg.Client["query"] } | pg.Client, b: { conta: number; aviso: number }, dia: string, extra: { tipo?: string; falta?: number; parcela?: number } = {}) =>
-  x.query("INSERT INTO fin_conta_pagar_aviso (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id) VALUES ($1, $2, $3, 1, $4, '2026-12-20', $5, $6)", [
+/** Uma marca, com um aviso novo (uma marca por aviso: UNIQUE, revisão do PR 765, N4). */
+const marcar = async (x: { query: pg.Client["query"] } | pg.Client, b: { conta: number; aviso: number; unidade: number }, dia: string, extra: { tipo?: string; falta?: number; parcela?: number; aviso?: number } = {}) => {
+  const aviso =
+    extra.aviso ??
+    Number((await q<{ id: string }>("INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em) VALUES ($1, '{financeiro}', 'fin.conta_pagar.atrasada', 'M205', 'urgente', 'alerta', now() + interval '1 day') RETURNING id", [b.unidade]))[0]!.id);
+  return x.query("INSERT INTO fin_conta_pagar_aviso (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id) VALUES ($1, $2, $3, 1, $4, '2026-12-20', $5, $6)", [
     b.conta,
     dia,
     extra.tipo ?? "atrasada",
     extra.parcela ?? 1,
     extra.falta ?? 100,
-    b.aviso,
+    aviso,
   ]);
+};
 
 describe("migração 0205: aviso de vencimento das contas a pagar", () => {
   it("ida e volta sem dados", { timeout: 120_000 }, async () => {
@@ -74,9 +79,11 @@ describe("migração 0205: aviso de vencimento das contas a pagar", () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     await comoPapel("erp_worker", async (x) => {
-      await marcar(x, b, "2026-12-21");
+      await marcar(x, b, "2026-12-21", { aviso: b.aviso });
       await expect(marcar(x, b, "2026-12-21", { tipo: "vence_amanha" })).rejects.toThrow(/fin_conta_pagar_aviso_pkey/);
       await marcar(x, b, "2026-12-22");
+      // Uma marca por aviso (N4): o mesmo aviso em outro dia é recusado.
+      await expect(marcar(x, b, "2026-12-26", { aviso: b.aviso })).rejects.toThrow(/fin_conta_pagar_aviso_aviso_id_key/);
       await marcar(x, b, "2026-12-23", { tipo: "vence_hoje" });
       await expect(marcar(x, b, "2026-12-24", { tipo: "vence_ontem" })).rejects.toThrow(/check/);
       await expect(marcar(x, b, "2026-12-23", { falta: 0 })).rejects.toThrow(/check/);
