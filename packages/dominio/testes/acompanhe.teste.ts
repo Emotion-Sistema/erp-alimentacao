@@ -102,6 +102,13 @@ beforeAll(async () => {
   await salvarFicha(db, gerente, { tipo: "produto", produtoId: burger, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "150" }] } });
   await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true });
   pix = new ProvedorPixSimulado(loja);
+  // Elevador deixado por outro arquivo da rodada (producao-telas): com ele, o "Pronto" da cozinha ainda não abre a retirada
+  // (falta o "Enviado"). Como retiradas-corrida e lgpd-telefone-calote, os elevadores da unidade saem antes (CI do PR 730).
+  for (const e of (
+    await sql<{ id: number }>`SELECT e.id FROM estacao e JOIN LATERAL (SELECT tela FROM estacao_tela x WHERE x.estacao_id = e.id ORDER BY x.id DESC LIMIT 1) t ON true
+      WHERE e.unidade_id = ${unidadeId} AND e.revogada_em IS NULL AND t.tela = 'elevador'`.execute(db)
+  ).rows)
+    await revogarEstacao(db, gerente, e.id);
   const coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
   cozinha = await cadastrarEstacao(db, gerente, { nome: nome("Tablet Acompanhe") });
   await entrarNaEstacao(db, cozinha.token, { usuarioId: coz, codigo: CODIGO_DE_TESTE });
