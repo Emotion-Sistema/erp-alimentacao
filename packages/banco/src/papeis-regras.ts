@@ -311,6 +311,13 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entrada_liberar(bigint, integer, text), clube_entrada_recusar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
+    -- Os presentes do worker, uma conta por transação (migração 0210): só o worker. Com a condição: os testes de migrações de
+    -- antes aplicam estas permissões sem a 0210.
+    DO $clube0210$ BEGIN
+      IF to_regprocedure('clube_presentes_candidatas(integer, integer)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION clube_presentes_candidatas(integer, integer), clube_presente_sentimos_falta_dar(integer, text) FROM erp_app;
+      END IF;
+    END $clube0210$;
     -- Migração 0098: pedir a cortesia de aniversário é da loja (o worker não dá mais o presente de aniversário); refazer a
     -- comparação é só dos gatilhos; "Está certo" e "Tirar do Clube", só da gestão.
     REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;

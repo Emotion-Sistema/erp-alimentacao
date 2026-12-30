@@ -1655,25 +1655,36 @@ describe("entrada liberada na conferência (H44)", () => {
   });
 });
 
-describe("os presentes do worker, um de cada vez (revisão do PR 385, item 9)", () => {
-  it("com a volta de outro worker em andamento, esta pula (0, sem esperar); duas ao mesmo tempo dão o presente uma vez", async () => {
-    // Desde 24/12/2026 o worker não dá mais o aniversário: a trava é conferida com o "sentimos sua falta".
-    const m = await membro();
+describe("os presentes do worker, uma conta por transação (migração 0210; revisão do PR 752, L2)", () => {
+  it("um erro numa conta não para as outras; dois workers ao mesmo tempo dão o presente uma vez", async () => {
+    // Duas contas que já podem receber o "sentimos sua falta" (entraram há 40 dias, sem pedido).
+    const m1 = await membro();
+    const m2 = await membro();
     await db.transaction().execute(async (trx) => {
       await sql`SET LOCAL session_replication_role = replica`.execute(trx);
-      await sql`UPDATE clube_membro SET entrou_em = entrou_em - interval '40 days' WHERE conta_id = ${m.contaId}`.execute(trx);
+      await sql`UPDATE clube_membro SET entrou_em = entrou_em - interval '40 days' WHERE conta_id IN (${m1.contaId}, ${m2.contaId})`.execute(trx);
     });
     await salvarPresente(db, socio, { tipo: "sentimos_falta", ligado: true, beneficio: "pontos", valor: 7, validadeDias: 10, diasSemPedir: 20 });
     try {
-      await db.transaction().execute(async (trx) => {
-        await sql`SELECT pg_advisory_xact_lock(hashtext('clube_presentes_dar'))`.execute(trx);
-        const inicio = Date.now();
-        expect(await darPresentesDoClube(worker)).toBe(0);
-        expect(Date.now() - inicio).toBeLessThan(5000);
-      });
+      // Um erro (não de conferência) só no presente da primeira conta, só neste banco de teste: a segunda recebe mesmo assim.
+      await sql.raw(`CREATE FUNCTION teste_erro_no_presente() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        IF NEW.conta_id = ${m1.contaId} AND NEW.tipo = 'presente' THEN RAISE EXCEPTION 'erro de teste numa conta'; END IF; RETURN NEW; END $$`).execute(db);
+      await sql`CREATE TRIGGER a_teste_erro_no_presente BEFORE INSERT ON clube_ponto_movimento FOR EACH ROW EXECUTE FUNCTION teste_erro_no_presente()`.execute(db);
+      const falhas: number[] = [];
+      try {
+        await darPresentesDoClube(worker, undefined, (f) => falhas.push(f));
+      } finally {
+        await sql`DROP TRIGGER a_teste_erro_no_presente ON clube_ponto_movimento`.execute(db);
+        await sql`DROP FUNCTION teste_erro_no_presente()`.execute(db);
+      }
+      expect(falhas).toEqual([1]);
+      expect((await presentes(m1.contaId)).filter((x) => x[0] === "sentimos_falta")).toEqual([]);
+      expect((await presentes(m2.contaId)).filter((x) => x[0] === "sentimos_falta")).toHaveLength(1);
+      // Dois workers ao mesmo tempo (cada conta na sua transação, uma trava só): a primeira conta recebe uma vez.
       const r = await Promise.all([darPresentesDoClube(worker), darPresentesDoClube(outroWorker)]);
       expect(r.every((x) => x >= 0)).toBe(true);
-      expect((await presentes(m.contaId)).filter((x) => x[0] === "sentimos_falta").length).toBe(1);
+      expect((await presentes(m1.contaId)).filter((x) => x[0] === "sentimos_falta")).toHaveLength(1);
+      expect((await presentes(m2.contaId)).filter((x) => x[0] === "sentimos_falta")).toHaveLength(1);
     } finally {
       await salvarPresente(db, socio, { tipo: "sentimos_falta", ...PRESENTE_DESLIGADO });
     }

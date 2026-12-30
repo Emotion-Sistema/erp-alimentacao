@@ -235,9 +235,32 @@ export async function gravarItensDePremio(
 /** Contas por volta do worker no presente "sentimos sua falta" (o aniversário não é mais do worker desde 24/12/2026). */
 export const CONTAS_POR_VOLTA_DOS_PRESENTES = 500;
 
-/** Os presentes do worker (de hora em hora): o banco escolhe e grava (função conferida). Devolve quantos entraram. */
-export async function darPresentesDoClube(db: Banco, limite = CONTAS_POR_VOLTA_DOS_PRESENTES): Promise<number> {
-  return (await sql<{ n: number }>`SELECT clube_presentes_dar(${limite}) AS n`.execute(db)).rows[0]!.n;
+/**
+ * Os presentes do worker (de hora em hora): o banco escolhe quem pode receber (sem travar nada) e o worker dá o presente UMA
+ * conta por vez, cada uma na sua transação (migração 0210; revisão do PR 752, L2). Assim a conta fica travada só o tempo do
+ * próprio presente, sempre por último na ordem única das travas (a cobrança, o pedido, o estoque, a fatura do convênio e a
+ * conta do Clube): um cancelamento da mesma conta espera no máximo uma conta, não a volta inteira. Um erro numa conta não
+ * para as outras (fica no registro, só com números). Devolve quantos entraram.
+ */
+export async function darPresentesDoClube(
+  db: Banco,
+  limite = CONTAS_POR_VOLTA_DOS_PRESENTES,
+  registrar: (falhas: number) => void = (falhas) => console.error(JSON.stringify({ nivel: "erro", mensagem: "presentes do Clube que falharam nesta volta", falhas })),
+): Promise<number> {
+  const contas = (await sql<{ conta_id: number; ref: string }>`SELECT conta_id, ref FROM clube_presentes_candidatas(${limite})`.execute(db)).rows;
+  let n = 0;
+  let falhas = 0;
+  for (const c of contas) {
+    try {
+      // Um comando só: a sua própria transação (a trava da conta sai no fim dele).
+      const r = (await sql<{ ok: boolean }>`SELECT clube_presente_sentimos_falta_dar(${c.conta_id}, ${c.ref}) AS ok`.execute(db)).rows[0]!;
+      if (r.ok) n++;
+    } catch {
+      falhas++;
+    }
+  }
+  if (falhas) registrar(falhas);
+  return n;
 }
 
 // ---------------------------------------------------------------- gestão
