@@ -1,9 +1,11 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { consultar, entrar, SENHA, sql } from "./ajudas";
 
 /**
  * O caixa quando a resposta se perde DEPOIS de gravar (faxina, defeito 2): abrir, suprimento e fechar repetidos não gravam em
- * dobro, e a tela nunca diz "feito" para o que não foi gravado. Só dados fictícios.
+ * dobro, e a tela nunca diz "feito" para o que não foi gravado. Sangria e suprimento com o valor corrigido depois da
+ * resposta perdida: o servidor recusa (409, a 1ª já entrou), a chave fica a mesma e tocar de novo não lança em dobro.
+ * Só dados fictícios.
  */
 test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -91,7 +93,8 @@ test("a resposta que se perde depois de gravar não lança o suprimento duas vez
     await janela.getByTestId("valor").fill("50,00");
     await janela.getByTestId("motivo").fill("Troco miúdo");
     await janela.getByTestId("login-autoriza").fill("supervisor");
-    // A recusa pela regra (senha errada) foi respondida: a próxima tentativa é outro pedido, com outra chave.
+    // A recusa pela regra (senha errada) foi respondida e não guardou a chave: a próxima tentativa vai com a MESMA chave e
+    // entra normal (a chave só troca quando o servidor grava; revisão do PR 711).
     await janela.getByTestId("senha-autoriza").fill("senha-errada-1234");
     const [recusado] = await Promise.all([page.waitForRequest("**/api/caixa/movimento"), janela.getByRole("button", { name: "Lançar suprimento" }).click()]);
     await expect(janela.getByTestId("senha-autoriza")).toHaveValue("");
@@ -101,7 +104,7 @@ test("a resposta que se perde depois de gravar não lança o suprimento duas vez
     await expect(janela.getByText(como === "erro" ? NAO_CONCLUIU : "Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
     expect(new Set(chaves).size).toBe(1);
     expect(chaves).toHaveLength(como === "erro" ? 1 : 4);
-    expect(chaves[0]).not.toBe((recusado.postDataJSON() as { chave: string }).chave);
+    expect(chaves[0]).toBe((recusado.postDataJSON() as { chave: string }).chave);
     expect(suprimentos()).toBe(`${i + 1}:${(i + 1) * 5000}`);
     await page.unroute("**/api/caixa/movimento");
     await janela.getByTestId("senha-autoriza").fill(SENHA);
@@ -126,7 +129,7 @@ test("a resposta que se perde depois de gravar não lança o suprimento duas vez
   await janela.getByTestId("valor").fill("60,00");
   await janela.getByTestId("senha-autoriza").fill(SENHA);
   await janela.getByRole("button", { name: "Lançar suprimento" }).click();
-  await expect(janela.getByText("O lançamento anterior já tinha entrado, com outro valor ou motivo.")).toBeVisible();
+  await expect(janela.getByText("O lançamento anterior já tinha entrado, com outro valor, motivo ou envelope.")).toBeVisible();
   expect(suprimentos()).toBe("3:15000");
   await page.reload();
   await expect(page.getByTestId("numero-suprimentos")).toContainText("3");
@@ -157,9 +160,15 @@ test("a resposta que se perde depois de gravar não lança o suprimento duas vez
   await lancar("70,00", "Moedas");
   await expect(page.getByText("Suprimento de R$ 70,00 lançada.")).toBeVisible();
   expect(suprimentos()).toBe("5:29000");
-  // Outro lançamento depois de uma resposta perdida: entra, com chave própria.
+  // Outro lançamento depois de uma resposta perdida: a janela volta com a chave pendente; com outro motivo, o servidor diz que
+  // o anterior já entrou (409) e a pendência some. Depois de fechar e conferir, o outro lançamento entra, com chave própria.
   await perderEFechar();
   expect(suprimentos()).toBe("6:36000");
+  await lancar("70,00", "Cédulas miúdas");
+  await expect(janela.getByText("O lançamento anterior já tinha entrado, com outro valor, motivo ou envelope.")).toBeVisible();
+  expect(suprimentos()).toBe("6:36000");
+  await janela.getByTestId("fechar-e-conferir").click();
+  await expect(janela).toBeHidden();
   await lancar("70,00", "Cédulas miúdas");
   await expect(page.getByText("Suprimento de R$ 70,00 lançada.")).toBeVisible();
   expect(suprimentos()).toBe("7:43000");
@@ -219,4 +228,591 @@ test("a resposta que se perde depois de gravar não lança o suprimento duas vez
   await janela.getByRole("button", { name: "Lançar suprimento" }).click();
   await expect(page.getByText("a tentativa anterior já tinha entrado, e nada foi lançado de novo")).toBeVisible();
   expect(suprimentos()).toBe("2:14000");
+});
+
+/** Entra como caixa e abre o caixa com 3 notas de 50 (R$ 150,00). */
+async function abrirComTresNotas(page: Page) {
+  await entrar(page, "caixa");
+  await page.goto("/caixa");
+  await expect(page.getByTestId("abrir-caixa")).toBeVisible();
+  const chips = page.getByTestId("abrir-caixa").getByRole("group", { name: "Terminal" }).getByRole("button");
+  if ((await chips.count()) > 1) await chips.first().click();
+  for (const caixa of await page.getByTestId("checklist").getByRole("checkbox").all()) await caixa.check();
+  await page.getByTestId("fundo-5000").fill("3");
+  await page.getByTestId("abrir").click();
+  const motivo = page.getByTestId("motivo-fundo");
+  await expect(page.getByTestId("caixa-aberto").or(motivo)).toBeVisible();
+  if (await motivo.isVisible()) {
+    await motivo.fill("Teste de tela");
+    await page.getByTestId("abrir").click();
+  }
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+}
+const DO_CAIXA = "(SELECT id FROM caixa_sessao WHERE operador_id = (SELECT id FROM usuario WHERE login = 'caixa') AND fechada_em IS NULL)";
+const JA_ENTROU = "O lançamento anterior já tinha entrado, com outro valor, motivo ou envelope.";
+/** A 1ª chamada chega ao servidor, que grava; a resposta é cortada (a chamada e as 3 repetições automáticas). Depois, de verdade. */
+async function cortarAPrimeira(page: Page) {
+  const chaves: string[] = [];
+  await page.route("**/api/caixa/movimento", async (r) => {
+    chaves.push((r.request().postDataJSON() as { chave: string }).chave);
+    if (chaves.length > 4) return r.continue();
+    if (chaves.length === 1) expect((await r.fetch()).ok()).toBe(true);
+    return r.abort("internetdisconnected");
+  });
+  return chaves;
+}
+
+/**
+ * A 1ª chamada chega ao servidor, que grava, e a resposta fica PRESA (a tela fica em "Lançando...") até `soltar()`; as outras
+ * vão ao servidor de verdade. Guarda a chave de cada chamada.
+ */
+async function prenderAPrimeira(page: Page) {
+  const chaves: string[] = [];
+  let soltar!: () => void;
+  const solta = new Promise<void>((ok) => (soltar = ok));
+  let entregue!: () => void;
+  const foiEntregue = new Promise<void>((ok) => (entregue = ok));
+  await page.route("**/api/caixa/movimento", async (r) => {
+    chaves.push((r.request().postDataJSON() as { chave: string }).chave);
+    if (chaves.length > 1) return r.continue();
+    const resposta = await r.fetch();
+    expect(resposta.ok()).toBe(true);
+    await solta;
+    await r.fulfill({ response: resposta }).catch(() => undefined);
+    entregue();
+  });
+  return { chaves, soltar, foiEntregue };
+}
+/** Preenche a janela de movimento aberta (com a autorização do supervisor). */
+async function preencher(janela: Locator, valor: string, motivo: string, envelope?: string) {
+  await janela.getByTestId("valor").fill(valor);
+  await janela.getByTestId("motivo").fill(motivo);
+  if (envelope) await janela.getByTestId("envelope").fill(envelope);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+}
+const contar = (tipo: "sangria" | "suprimento") =>
+  consultar(`SELECT count(*) || ':' || coalesce(sum(valor_centavos), 0) FROM caixa_movimento WHERE tipo = '${tipo}' AND sessao_id = ${DO_CAIXA}`);
+const AVISO = /^O lançamento anterior \(R\$ 50,00 às \d{2}:\d{2}\) pode ter entrado\. Toque em Lançar para conferir: se já entrou, nada é lançado de novo\.$/;
+
+for (const tipo of ["suprimento", "sangria"] as const) {
+  test(`${tipo}: gravou e a resposta se perdeu; com o valor corrigido vem o 409, a chave fica e tocar de novo não lança em dobro`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const nome = tipo === "sangria" ? "Sangria" : "Suprimento";
+    const doCaixa = "(SELECT id FROM caixa_sessao WHERE operador_id = (SELECT id FROM usuario WHERE login = 'caixa') AND fechada_em IS NULL)";
+    const movimentos = () => consultar(`SELECT count(*) || ':' || coalesce(sum(valor_centavos), 0) FROM caixa_movimento WHERE tipo = '${tipo}' AND sessao_id = ${doCaixa}`);
+    // O dinheiro que deveria estar na gaveta (fundo + suprimentos - sangrias; o teste não recebe nada em dinheiro).
+    const saldo = () =>
+      consultar(`SELECT s.fundo_centavos + coalesce((SELECT sum(CASE m.tipo WHEN 'suprimento' THEN m.valor_centavos ELSE -m.valor_centavos END)
+        FROM caixa_movimento m WHERE m.sessao_id = s.id), 0) FROM caixa_sessao s WHERE s.id = ${doCaixa}`);
+    await abrirComTresNotas(page);
+    expect(saldo()).toBe("15000");
+
+    await page.getByRole("button", { name: nome }).click();
+    const janela = page.getByTestId("janela-movimento");
+    await janela.getByTestId("valor").fill("50,00");
+    await janela.getByTestId("motivo").fill("Teste da chave");
+    if (tipo === "sangria") await janela.getByTestId("envelope").fill(`T${Date.now().toString(36).toUpperCase()}`);
+    await janela.getByTestId("login-autoriza").fill("supervisor");
+    await janela.getByTestId("senha-autoriza").fill(SENHA);
+    // A 1ª chamada chega ao servidor, que grava; a resposta é cortada (a internet cai: a chamada e as 3 repetições automáticas).
+    const chaves: string[] = [];
+    await page.route("**/api/caixa/movimento", async (r) => {
+      chaves.push((r.request().postDataJSON() as { chave: string }).chave);
+      if (chaves.length > 4) return r.continue();
+      if (chaves.length === 1) expect((await r.fetch()).ok()).toBe(true);
+      return r.abort("internetdisconnected");
+    });
+    const lancar = janela.getByRole("button", { name: `Lançar ${tipo}` });
+    await lancar.click();
+    await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+    expect(movimentos()).toBe("1:5000");
+    // A pessoa corrige o valor para 60,00 e toca: a 1ª já entrou, o servidor recusa com a frase e a janela leva a conferir.
+    await janela.getByTestId("valor").fill("60,00");
+    await janela.getByTestId("senha-autoriza").fill(SENHA);
+    await lancar.click();
+    const jaEntrou = janela.getByText("O lançamento anterior já tinha entrado, com outro valor, motivo ou envelope.");
+    await expect(jaEntrou).toBeVisible();
+    await expect(janela.getByTestId("fechar-e-conferir")).toBeVisible();
+    // Tocar de novo em Lançar: a mesma chave, recusado de novo; nada entra em dobro.
+    await janela.getByTestId("senha-autoriza").fill(SENHA);
+    await lancar.click();
+    await expect.poll(() => chaves.length).toBe(6);
+    await expect(jaEntrou).toBeVisible();
+    expect(new Set(chaves).size).toBe(1);
+    expect(movimentos()).toBe("1:5000");
+    expect(saldo()).toBe(tipo === "suprimento" ? "20000" : "10000");
+    await page.unroute("**/api/caixa/movimento");
+    // Fechar e conferir: a janela fecha e a lista mostra o lançamento que entrou (um só).
+    await janela.getByTestId("fechar-e-conferir").click();
+    await expect(janela).toBeHidden();
+    // A lista relida mostra um lançamento só, nos dois tipos.
+    await expect(page.getByTestId(tipo === "suprimento" ? "numero-suprimentos" : "numero-sangrias")).toHaveText("1");
+    expect(movimentos()).toBe("1:5000");
+  });
+}
+
+test("suprimento: resposta perdida, a pessoa cancela e descarta, reabre e lança R$ 60,00: a janela volta com a mesma chave e avisa; um movimento só, de R$ 50,00", async ({ page }) => {
+  test.setTimeout(120_000);
+  const movimentos = () => consultar(`SELECT count(*) || ':' || coalesce(sum(valor_centavos), 0) FROM caixa_movimento WHERE tipo = 'suprimento' AND sessao_id = ${DO_CAIXA}`);
+  await abrirComTresNotas(page);
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  const janela = page.getByTestId("janela-movimento");
+  await janela.getByTestId("valor").fill("50,00");
+  await janela.getByTestId("motivo").fill("Troco da reabertura");
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  const chaves = await cortarAPrimeira(page);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  expect(movimentos()).toBe("1:5000");
+  // Cancela e descarta.
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+  // Reabre: volta com o que ficou sem resposta e o aviso, com o valor e a hora.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  const aviso = janela.getByTestId("aviso-pendente");
+  await expect(aviso).toHaveText(/^O lançamento anterior \(R\$ 50,00 às \d{2}:\d{2}\) pode ter entrado\. Toque em Lançar para conferir: se já entrou, nada é lançado de novo\.$/);
+  await expect(janela.getByTestId("valor")).toHaveValue("50,00");
+  await expect(janela.getByTestId("motivo")).toHaveValue("Troco da reabertura");
+  // Corrige para R$ 60,00 e lança: vai com a MESMA chave, o servidor diz que o anterior já entrou.
+  await janela.getByTestId("valor").fill("60,00");
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText(JA_ENTROU)).toBeVisible();
+  await expect.poll(() => chaves.length).toBe(5);
+  expect(new Set(chaves).size).toBe(1);
+  await expect(aviso).toHaveCount(0);
+  expect(movimentos()).toBe("1:5000");
+  await page.unroute("**/api/caixa/movimento");
+  await janela.getByTestId("fechar-e-conferir").click();
+  await expect(janela).toBeHidden();
+  await expect(page.getByTestId("numero-suprimentos")).toHaveText("1");
+  // A pendência sumiu com a resposta do servidor: a próxima janela abre vazia, sem aviso.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("valor")).toHaveValue("");
+  await expect(janela.getByTestId("aviso-pendente")).toHaveCount(0);
+  expect(movimentos()).toBe("1:5000");
+});
+
+test("sangria: resposta perdida e a pessoa troca o envelope: o servidor diz que o anterior já entrou; um movimento só", async ({ page }) => {
+  test.setTimeout(120_000);
+  const movimentos = () => consultar(`SELECT count(*) || ':' || coalesce(sum(valor_centavos), 0) FROM caixa_movimento WHERE tipo = 'sangria' AND sessao_id = ${DO_CAIXA}`);
+  await abrirComTresNotas(page);
+  await page.getByRole("button", { name: "Sangria" }).click();
+  const janela = page.getByTestId("janela-movimento");
+  const sufixo = Date.now().toString(36).toUpperCase();
+  await janela.getByTestId("valor").fill("50,00");
+  await janela.getByTestId("motivo").fill("Gaveta cheia");
+  await janela.getByTestId("envelope").fill(`A${sufixo}`);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  const chaves = await cortarAPrimeira(page);
+  await janela.getByRole("button", { name: "Lançar sangria" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  expect(movimentos()).toBe("1:5000");
+  // Troca o número do envelope e lança: a mesma chave; antes, só "Chave já usada."; agora a frase do anterior que já entrou.
+  await janela.getByTestId("envelope").fill(`B${sufixo}`);
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar sangria" }).click();
+  await expect(janela.getByText(JA_ENTROU)).toBeVisible();
+  await expect(janela.getByTestId("fechar-e-conferir")).toBeVisible();
+  await expect.poll(() => chaves.length).toBe(5);
+  expect(new Set(chaves).size).toBe(1);
+  expect(movimentos()).toBe("1:5000");
+  await page.unroute("**/api/caixa/movimento");
+  await janela.getByTestId("fechar-e-conferir").click();
+  await expect(janela).toBeHidden();
+  await expect(page.getByTestId("numero-sangrias")).toHaveText("1");
+  expect(movimentos()).toBe("1:5000");
+});
+
+test("B1: fecha a janela durante \"Lançando...\" (o servidor gravou, a resposta presa) e reabre: mesma chave e aviso; R$ 60,00 é recusado; um movimento só", async ({ page }) => {
+  test.setTimeout(120_000);
+  await abrirComTresNotas(page);
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  const janela = page.getByTestId("janela-movimento");
+  await preencher(janela, "50,00", "Troco preso");
+  const presa = await prenderAPrimeira(page);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByRole("button", { name: "Lançando..." })).toBeVisible();
+  await expect.poll(() => contar("suprimento")).toBe("1:5000");
+  // Fecha a janela com o envio no ar.
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+  // Reabre: a pendência foi guardada antes de enviar; volta com o mesmo conteúdo, o aviso e a mesma chave.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await expect(janela.getByTestId("valor")).toHaveValue("50,00");
+  await janela.getByTestId("valor").fill("60,00");
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText(JA_ENTROU)).toBeVisible();
+  expect(presa.chaves).toHaveLength(2);
+  expect(new Set(presa.chaves).size).toBe(1);
+  expect(contar("suprimento")).toBe("1:5000");
+  presa.soltar();
+  await presa.foiEntregue;
+  await page.unroute("**/api/caixa/movimento");
+  await janela.getByTestId("fechar-e-conferir").click();
+  await expect(page.getByTestId("numero-suprimentos")).toHaveText("1");
+  expect(contar("suprimento")).toBe("1:5000");
+});
+
+test("B2: uma pendência por tipo: a sangria sem resposta não apaga a do suprimento sem resposta; nada entra em dobro", async ({ page }) => {
+  test.setTimeout(150_000);
+  await abrirComTresNotas(page);
+  const janela = page.getByTestId("janela-movimento");
+  const fechar = async () => {
+    await janela.getByRole("button", { name: "Cancelar" }).click();
+    await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+    await expect(janela).toBeHidden();
+  };
+  // Suprimento de R$ 50,00: gravou e a resposta se perdeu; fecha.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await preencher(janela, "50,00", "Troco do B2");
+  const chaves = await cortarAPrimeira(page);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  const chaveDoSuprimento = chaves[0];
+  await page.unroute("**/api/caixa/movimento");
+  await fechar();
+  // Sangria de R$ 50,00: também sem resposta; fecha.
+  await page.getByRole("button", { name: "Sangria" }).click();
+  await preencher(janela, "50,00", "Gaveta do B2", `B2${Date.now().toString(36).toUpperCase()}`);
+  await cortarAPrimeira(page);
+  await janela.getByRole("button", { name: "Lançar sangria" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  await page.unroute("**/api/caixa/movimento");
+  await fechar();
+  expect(contar("suprimento")).toBe("1:5000");
+  expect(contar("sangria")).toBe("1:5000");
+  // Reabre o suprimento: a pendência dele continua (a da sangria é outra); com R$ 60,00, o servidor recusa.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("valor").fill("60,00");
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  const [envio] = await Promise.all([page.waitForRequest("**/api/caixa/movimento"), janela.getByRole("button", { name: "Lançar suprimento" }).click()]);
+  expect((envio.postDataJSON() as { chave: string }).chave).toBe(chaveDoSuprimento);
+  await expect(janela.getByText(JA_ENTROU)).toBeVisible();
+  expect(contar("suprimento")).toBe("1:5000");
+  await janela.getByTestId("fechar-e-conferir").click();
+  // E a sangria também continua pendente.
+  await page.getByRole("button", { name: "Sangria" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  expect(contar("sangria")).toBe("1:5000");
+});
+
+test("resposta atrasada: chega com a janela nova aberta; relê a lista sem fechar nem mexer na janela nova; um movimento só", async ({ page }) => {
+  test.setTimeout(120_000);
+  await abrirComTresNotas(page);
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  const janela = page.getByTestId("janela-movimento");
+  await preencher(janela, "50,00", "Troco atrasado");
+  const presa = await prenderAPrimeira(page);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByRole("button", { name: "Lançando..." })).toBeVisible();
+  await expect.poll(() => contar("suprimento")).toBe("1:5000");
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+  // A janela nova (com a pendência), e a pessoa começa a mexer no motivo.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("motivo").fill("Troco atrasado (conferindo)");
+  // A resposta presa (2xx) chega agora: a lista é relida; a janela nova continua aberta, com o que a pessoa escreveu.
+  presa.soltar();
+  await presa.foiEntregue;
+  await expect(page.getByTestId("numero-suprimentos")).toHaveText("1");
+  await expect(janela).toBeVisible();
+  await expect(janela.getByTestId("motivo")).toHaveValue("Troco atrasado (conferindo)");
+  await expect(page.getByText("Suprimento de R$ 50,00 lançada.")).toHaveCount(0);
+  await page.unroute("**/api/caixa/movimento");
+  // Lança da janela nova: a mesma chave; com o motivo mudado, o servidor diz que o anterior já entrou. Um movimento só.
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText(JA_ENTROU)).toBeVisible();
+  expect(contar("suprimento")).toBe("1:5000");
+});
+
+/** Suprimento de R$ 50,00 que grava e perde a resposta (a chamada e as 3 repetições); fecha a janela. Devolve a chave. */
+async function suprimentoSemResposta(page: Page, motivo: string) {
+  const janela = page.getByTestId("janela-movimento");
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await preencher(janela, "50,00", motivo);
+  const chaves = await cortarAPrimeira(page);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  await page.unroute("**/api/caixa/movimento");
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+  expect(contar("suprimento")).toBe("1:5000");
+  return chaves[0]!;
+}
+/** Reabre o suprimento (tem de voltar com o aviso e o conteúdo), lança com `valor` e confere a chave enviada. */
+async function reabrirELancar(page: Page, valor: string, chave: string) {
+  const janela = page.getByTestId("janela-movimento");
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await expect(janela.getByTestId("valor")).toHaveValue("50,00");
+  await janela.getByTestId("valor").fill(valor);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  const [envio] = await Promise.all([page.waitForRequest("**/api/caixa/movimento"), janela.getByRole("button", { name: "Lançar suprimento" }).click()]);
+  expect((envio.postDataJSON() as { chave: string }).chave).toBe(chave);
+  if (valor === "50,00") await expect(page.getByText("Suprimento de R$ 50,00: a tentativa anterior já tinha entrado, e nada foi lançado de novo.")).toBeVisible();
+  else await expect(janela.getByText(JA_ENTROU)).toBeVisible();
+  expect(contar("suprimento")).toBe("1:5000");
+}
+
+for (const valor of ["60,00", "50,00"]) {
+  test(`B3: resposta perdida, vai a "Receber" e volta pelo menu: a pendência continua; com R$ ${valor}, um movimento só`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await abrirComTresNotas(page);
+    const chave = await suprimentoSemResposta(page, `Troco B3 ${valor}`);
+    // Sai pelo menu (navegação dentro do aplicativo: a tela do turno desmonta) e volta.
+    await page.getByRole("link", { name: "Receber", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/caixa\/receber/);
+    await page.getByRole("link", { name: "Início do turno" }).first().click();
+    await expect(page).toHaveURL(/\/caixa$/);
+    await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+    await reabrirELancar(page, valor, chave);
+    // Nada de senha guardada na aba.
+    const guardado = await page.evaluate(() => JSON.stringify(sessionStorage));
+    expect(guardado).not.toContain(SENHA);
+  });
+}
+
+test("F5 com pendência: recarregar a página não perde o suprimento sem resposta; um movimento só", async ({ page }) => {
+  test.setTimeout(120_000);
+  await abrirComTresNotas(page);
+  const chave = await suprimentoSemResposta(page, "Troco do F5");
+  await page.reload();
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+  await reabrirELancar(page, "50,00", chave);
+});
+
+test("B4: o 403 atrasado do 1º envio não apaga a pendência do 2º envio (que gravou e perdeu a resposta); um movimento só", async ({ page }) => {
+  test.setTimeout(150_000);
+  await abrirComTresNotas(page);
+  const janela = page.getByTestId("janela-movimento");
+  // 1º envio: senha errada, o servidor recusa (403) e a resposta fica presa. 2º: grava e a resposta se perde (e as 3
+  // repetições). Depois, de verdade.
+  const chaves: string[] = [];
+  let soltar!: () => void;
+  const solta = new Promise<void>((ok) => (soltar = ok));
+  let entregue!: () => void;
+  const foiEntregue = new Promise<void>((ok) => (entregue = ok));
+  let statusDoPrimeiro = 0;
+  await page.route("**/api/caixa/movimento", async (r) => {
+    chaves.push((r.request().postDataJSON() as { chave: string }).chave);
+    const n = chaves.length;
+    if (n === 1) {
+      const resposta = await r.fetch();
+      statusDoPrimeiro = resposta.status();
+      await solta;
+      await r.fulfill({ response: resposta }).catch(() => undefined);
+      return entregue();
+    }
+    if (n === 2) expect((await r.fetch()).ok()).toBe(true);
+    if (n <= 5) return r.abort("internetdisconnected");
+    return r.continue();
+  });
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await janela.getByTestId("valor").fill("50,00");
+  await janela.getByTestId("motivo").fill("Troco do B4");
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill("senha-errada-1234");
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByRole("button", { name: "Lançando..." })).toBeVisible();
+  await expect.poll(() => statusDoPrimeiro).toBe(403);
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+  // Reabre (a pendência do 1º envio, ainda sem resposta), com a senha certa: grava e perde a resposta.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  expect(contar("suprimento")).toBe("1:5000");
+  // Chega agora o 403 do 1º envio: a chave foi enviada duas vezes, então a recusa não apaga a pendência.
+  soltar();
+  await foiEntregue;
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(page.getByText("Suprimento de R$ 50,00: a tentativa anterior já tinha entrado, e nada foi lançado de novo.")).toBeVisible();
+  expect(new Set(chaves).size).toBe(1);
+  expect(contar("suprimento")).toBe("1:5000");
+  await page.unroute("**/api/caixa/movimento");
+});
+
+/** Vai a "Receber" pelo menu e volta ao turno: a tela do turno desmonta e monta de novo. */
+async function irAReceberEVoltar(page: Page) {
+  await page.getByRole("link", { name: "Receber", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/caixa\/receber/);
+  await page.getByRole("link", { name: "Início do turno" }).first().click();
+  await expect(page).toHaveURL(/\/caixa$/);
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+}
+/** As chamadas de movimento, pela ordem: `presa` (grava e a resposta fica presa até soltar), `perdida` (grava e a resposta
+ * se perde), `cortada` (nem chega), `real` (vai ao servidor). Depois da lista, de verdade. */
+async function roteiroDoMovimento(page: Page, roteiro: ("presa" | "perdida" | "cortada")[]) {
+  const chaves: string[] = [];
+  const status: number[] = [];
+  let soltar!: () => void;
+  const solta = new Promise<void>((ok) => (soltar = ok));
+  let entregue!: () => void;
+  const foiEntregue = new Promise<void>((ok) => (entregue = ok));
+  await page.route("**/api/caixa/movimento", async (r) => {
+    chaves.push((r.request().postDataJSON() as { chave: string }).chave);
+    const passo = roteiro[chaves.length - 1];
+    if (!passo) return r.continue();
+    if (passo === "cortada") return r.abort("internetdisconnected");
+    const resposta = await r.fetch();
+    status.push(resposta.status());
+    if (passo === "perdida") return r.abort("internetdisconnected");
+    await solta;
+    await r.fulfill({ response: resposta }).catch(() => undefined);
+    entregue();
+  });
+  return { chaves, status, soltar, foiEntregue };
+}
+const fecharEDescartar = async (janela: Locator) => {
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+};
+
+test("B5 caso 1: a resposta do suprimento chega (tela antiga) depois de a sangria ficar pendente: a sangria continua pendente; 1 sangria", async ({ page }) => {
+  test.setTimeout(150_000);
+  await abrirComTresNotas(page);
+  const janela = page.getByTestId("janela-movimento");
+  // Suprimento: grava e a resposta fica presa; fecha a janela e troca de tela (a tela antiga continua esperando a resposta).
+  const rota = await roteiroDoMovimento(page, ["presa", "perdida", "cortada", "cortada", "cortada"]);
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await preencher(janela, "50,00", "Troco do B5");
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByRole("button", { name: "Lançando..." })).toBeVisible();
+  await expect.poll(() => contar("suprimento")).toBe("1:5000");
+  await fecharEDescartar(janela);
+  await irAReceberEVoltar(page);
+  // Sangria: grava e perde a resposta (e as 3 repetições); fecha.
+  await page.getByRole("button", { name: "Sangria" }).click();
+  await preencher(janela, "50,00", "Gaveta do B5", `B5${Date.now().toString(36).toUpperCase()}`);
+  await janela.getByRole("button", { name: "Lançar sangria" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  await fecharEDescartar(janela);
+  expect(contar("sangria")).toBe("1:5000");
+  // Chega a resposta presa do suprimento (na tela antiga, já desmontada): limpa só a pendência do suprimento.
+  rota.soltar();
+  await rota.foiEntregue;
+  await page.getByRole("button", { name: "Sangria" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar sangria" }).click();
+  await expect(page.getByText("Sangria de R$ 50,00: a tentativa anterior já tinha entrado, e nada foi lançado de novo.")).toBeVisible();
+  expect(contar("sangria")).toBe("1:5000");
+  expect(contar("suprimento")).toBe("1:5000");
+  await page.unroute("**/api/caixa/movimento");
+});
+
+test("B5 caso 2: o B4 com troca de tela no meio: o 403 atrasado (tela antiga) não apaga a pendência do 2º envio; 1 suprimento", async ({ page }) => {
+  test.setTimeout(150_000);
+  await abrirComTresNotas(page);
+  const janela = page.getByTestId("janela-movimento");
+  const rota = await roteiroDoMovimento(page, ["presa", "perdida", "cortada", "cortada", "cortada"]);
+  // 1º envio, com a senha errada: o servidor recusa (403) e a resposta fica presa.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await janela.getByTestId("valor").fill("50,00");
+  await janela.getByTestId("motivo").fill("Troco do B5 caso 2");
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill("senha-errada-1234");
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect.poll(() => rota.status[0]).toBe(403);
+  await fecharEDescartar(janela);
+  await irAReceberEVoltar(page);
+  // 2º envio (tela nova), com a senha certa: grava e perde a resposta.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  expect(contar("suprimento")).toBe("1:5000");
+  // Chega o 403 do 1º envio, na tela antiga: a chave foi enviada duas vezes; a pendência fica.
+  rota.soltar();
+  await rota.foiEntregue;
+  await fecharEDescartar(janela);
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(page.getByText("Suprimento de R$ 50,00: a tentativa anterior já tinha entrado, e nada foi lançado de novo.")).toBeVisible();
+  expect(new Set(rota.chaves).size).toBe(1);
+  expect(contar("suprimento")).toBe("1:5000");
+  await page.unroute("**/api/caixa/movimento");
+});
+
+test("B6: A tem uma pendência; B entra na mesma aba e abre o caixa dele; A volta e vê o aviso; 1 suprimento", async ({ page }) => {
+  test.setTimeout(150_000);
+  const fecharDoProgramador = () => {
+    sql(`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+      SELECT id, 0, '{}', 0, '{}', 'tela-b6-' || id, operador_id FROM caixa_sessao WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'programador')`);
+    sql(`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'programador')`);
+  };
+  fecharDoProgramador();
+  // Um segundo terminal (fictício) para o caixa de B; no fim ele é desativado (a semente tem um só).
+  const nomeDoTerminal = `Caixa B6 ${Date.now().toString(36)}`;
+  sql(`INSERT INTO caixa_terminal (unidade_id, nome) SELECT unidade_id, '${nomeDoTerminal}' FROM caixa_terminal ORDER BY id LIMIT 1`);
+  const terminalDeB = Number(consultar(`SELECT id FROM caixa_terminal WHERE nome = '${nomeDoTerminal}'`));
+  // O menu de B guarda as telas visitadas; no fim volta ao que era (o teste do programador em caixa.spec.ts conta os links).
+  const DO_PROGRAMADOR = "(SELECT id FROM usuario WHERE login = 'programador')";
+  const visitadosAntes = consultar(`SELECT coalesce((SELECT visitados::text FROM menu_preferencia WHERE usuario_id = ${DO_PROGRAMADOR}), 'nenhum')`);
+  try {
+    await abrirComTresNotas(page);
+    const chave = await suprimentoSemResposta(page, "Troco do B6");
+    // B (o programador) entra na MESMA aba, abre o caixa dele e vê a tela do turno.
+    await page.context().clearCookies();
+    await entrar(page, "programador", true);
+    const sit = await (await page.request.get("/api/caixa")).json();
+    const r = await page.request.post("/api/caixa/abrir", {
+      data: { terminalId: terminalDeB, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-b6-abrir-${Date.now()}` },
+    });
+    expect(r.ok(), await r.text()).toBeTruthy();
+    await page.goto("/caixa");
+    await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+    // A pendência de B é outra: a janela dele abre vazia.
+    await page.getByRole("button", { name: "Suprimento" }).click();
+    await expect(page.getByTestId("janela-movimento").getByTestId("aviso-pendente")).toHaveCount(0);
+    await page.getByTestId("janela-movimento").getByRole("button", { name: "Cancelar" }).click();
+    await expect(page.getByTestId("janela-movimento")).toBeHidden();
+    // A volta: a pendência dele continua.
+    await page.context().clearCookies();
+    await entrar(page, "caixa");
+    await page.goto("/caixa");
+    await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+    await reabrirELancar(page, "50,00", chave);
+  } finally {
+    fecharDoProgramador();
+    sql(`INSERT INTO caixa_terminal_estado (terminal_id, ativo, por) SELECT ${terminalDeB}, false, id FROM usuario WHERE login = 'gerente'`);
+    if (visitadosAntes === "nenhum") sql(`DELETE FROM menu_preferencia WHERE usuario_id = ${DO_PROGRAMADOR}`);
+    else sql(`UPDATE menu_preferencia SET visitados = '${visitadosAntes}'::text[] WHERE usuario_id = ${DO_PROGRAMADOR}`);
+  }
 });
