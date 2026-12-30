@@ -2204,3 +2204,17 @@ aniversário ganharam um pedido pago de teste (`pedidoPagoDeTeste`, em `apoio.ts
   volta recusada com marca, volta letra por letra e ida. Sabotagens: a vez sem a marca (o caso de canto fica vermelho), toda
   anterior paga como adiada (sem retroativo e presente desligado vermelhos), a conferência sem o Pago do caixa e sem o autor,
   a decisão sem a nova tentativa (a janela), o pago com o presente de pé sem a marca e o convênio sem a marca (vermelhos).
+
+## Os presentes do worker, uma conta por transação (revisão do PR 752, L2; migração 0210; decisão do coordenador, 30/12/2026)
+- Antes, `clube_presentes_dar` dava o "sentimos sua falta" a até 500 contas numa transação só, e cada conta ficava travada
+  até o fim da volta: um cancelamento de pedido de uma dessas contas (que trava primeiro o estoque, a ordem única de todos os
+  caminhos: a cobrança, o pedido, o estoque, a fatura do convênio e, por último, a conta do Clube) esperava a volta inteira com
+  o ingrediente preso.
+- Agora o banco lista quem pode receber (`clube_presentes_candidatas`, sem travar nada; a mesma escolha e a mesma ordem) e o
+  worker dá o presente UMA conta por vez (`clube_presente_sentimos_falta_dar`, cada uma na sua transação, travando só a
+  conta e conferindo tudo de novo depois da trava). Um erro numa conta não para as outras (fica no registro, só com números).
+  Com uma trava só por transação, a trava "uma volta por vez" (revisão do PR 385, item 9) deixou de ser necessária; a chave do
+  presente impede o mesmo presente duas vezes. As duas funções são só do worker. A função antiga fica (a volta da migração).
+- Medido (`clube-presentes-travas.teste.ts`, 8 contas, uma pausa forçada de 0,2 s em cada presente): o cancelamento esperava
+  1,68 s com a rotina antiga e 0,25 s com a nova.
+
