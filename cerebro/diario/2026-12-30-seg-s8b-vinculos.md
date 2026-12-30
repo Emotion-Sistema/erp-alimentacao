@@ -11,7 +11,8 @@
   Clube.
 
 ## Testes
-- `loja-vinculo-so-do-proprio.teste.ts` (5) e `migracao-0222.teste.ts`. 5 sabotagens vermelhas.
+- `loja-vinculo-so-do-proprio.teste.ts` (5), o A1 da revisão do PR 777 em `clube-alergias.teste.ts` (o fim de todos os
+  membros num comando só; o alerta de glúten do pedido já na cozinha continua) e `migracao-0222.teste.ts`. 6 sabotagens vermelhas.
 - Clube, cliente, LGPD, convênio, papéis: 23 arquivos, 419 testes, verdes.
 
 ## Pendências
