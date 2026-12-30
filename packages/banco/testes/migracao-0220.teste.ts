@@ -88,9 +88,12 @@ describe("migração 0220: o movimento dos sócios", () => {
       await expect(q("DELETE FROM fin_socio_movimento WHERE id = $1", [id])).rejects.toThrow();
       await expect(q("DELETE FROM fin_socio_movimento_estorno WHERE movimento_id = $1", [id])).rejects.toThrow();
     });
-    // O worker nem lê.
+    // O worker só lê qual conta o sócio pagou (para o aviso de vencimento, D58): nunca o sócio, o valor, o dia nem a descrição.
     await comoPapel("erp_worker", async (x) => {
-      await expect(x.query("SELECT count(*) FROM fin_socio_movimento")).rejects.toThrow(/permission denied/);
+      await x.query("SELECT id, conta_pagar_id FROM fin_socio_movimento");
+      for (const coluna of ["socio_id", "valor_centavos", "dia", "descricao"])
+        await expect(x.query(`SELECT ${coluna} FROM fin_socio_movimento`), coluna).rejects.toThrow(/permission denied/);
+      await expect(x.query("SELECT motivo FROM fin_socio_movimento_estorno")).rejects.toThrow(/permission denied/);
     });
   });
 

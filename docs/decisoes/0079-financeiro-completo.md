@@ -649,3 +649,9 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   estorno e os totais; a auditoria; o aporte que paga uma conta nunca em dobro (de novo, ao mesmo tempo, acima do valor, com
   a conta já paga, e o pagamento recusado na conta paga pelo sócio até o estorno). Rotas em `matriz-api.teste.ts`; a ação nova
   em `matriz.teste.ts` e na 0011. 6 sabotagens, todas vermelhas e desfeitas por cópia.
+- **D58 ajustada pelo coordenador (a conta paga pelo sócio não pode parecer devida):** o aviso de vencimento (0205) não avisa
+  a conta com aporte de sócio em vigor, e o aviso que já estava aberto se resolve sozinho quando o aporte entra
+  (`fin_conta_pagar_aviso_pelo_socio_em`; estornado o aporte, volta a contar). A lista e a gaveta de Contas a pagar mostram
+  "Paga pelo sócio <nome> em <data>. Aguardando o registro na conta." e nunca "Atrasada"; a conta fica fora das visões
+  atrasadas, hoje e semana (e dos números do topo). O worker lê só qual conta o sócio pagou (por coluna: o movimento, a conta
+  e o estorno), nunca o sócio, o valor ou o dia. Testes e 3 sabotagens (o aviso, as visões e o aviso resolvido).

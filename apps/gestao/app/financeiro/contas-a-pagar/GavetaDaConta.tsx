@@ -30,6 +30,7 @@ import {
   CODIGO_JA_GRAVADO,
   CODIGO_VERSAO_MUDOU,
   LIMITES_DA_CONTA_A_PAGAR as L,
+  textoDaPagaPeloSocio,
   type BaixaDaConta,
   type DetalheDaContaAPagar,
 } from "@erp/dominio/contas-a-pagar";
@@ -398,7 +399,9 @@ function AbaDaConta({
   }
   const pagoDe = (n: number) =>
     conta.pagoPorParcela.find((p) => p.numero === n);
+  // A conta paga pelo sócio (D58) não parece devida: nunca "Atrasada".
   const atrasada =
+    !conta.pagaPeloSocio &&
     conta.situacao !== "paga" &&
     conta.situacao !== "cancelada" &&
     conta.pagoPorParcela.some(
@@ -408,6 +411,11 @@ function AbaDaConta({
   return (
     <div className="cad-form">
       <SeloDaConta situacao={conta.situacao} atrasada={atrasada} />
+      {conta.pagaPeloSocio && (
+        <Aviso tipo="info" data-testid="paga-pelo-socio">
+          {textoDaPagaPeloSocio(conta.pagaPeloSocio)}
+        </Aviso>
+      )}
       <dl className="ct-dados">
         {conta.origem === "compra" && (
           <div data-testid="origem-da-conta">

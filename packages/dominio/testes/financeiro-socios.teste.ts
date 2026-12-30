@@ -9,6 +9,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  avisarVencimentosDasContasAPagar,
+  listarContasAPagar,
+  naVisaoDaContaAPagar,
+  verContaAPagar,
   aprovarContaAPagar,
   estornarMovimentoDoSocio,
   pagarContaAPagar,
@@ -20,6 +24,7 @@ import {
   type Ator,
 } from "../src/index";
 import { erroDe } from "./ajudas";
+import { RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
 import { atorDoCargo, bancoDeTeste, bancoDoPapel, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -151,6 +156,52 @@ describe("o aporte que paga uma conta a pagar (resposta R9): nunca em dobro", ()
     expect((await pagar()).situacao).toBe("paga");
     expect((await erroDe(lancarMovimentoDoSocio(app, dono, aporteDa(conta.id)))).message).toContain("já tem pagamento registrado");
     expect(nome).toContain("Banco");
+  });
+});
+
+describe("a conta paga pelo sócio não parece devida (D58)", () => {
+  async function contaQueVence(vencimento: string) {
+    const plano = await verPlanoDeContas(db, adm);
+    const categoria = plano.grupos.flatMap((g) => g.categorias).find((c) => c.tipo === "custo" && c.ativa)!.id;
+    return lancarContaAPagar(db, financeiro, { chave: chave(), categoriaId: categoria, descricao: `Compra vencendo ${++n}`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento, valorCentavos: 9_000 }] });
+  }
+  const aporte = (contaId: number) => movimento({ contaFinanceiraId: null, contaPagarId: contaId, valorCentavos: 9_000, descricao: "Compra paga pelo sócio investidor" });
+
+  it("o aviso de vencimento não avisa a conta paga pelo sócio; o aviso aberto se resolve sozinho quando o aporte entra", { timeout: 60_000 }, async () => {
+    const worker = await bancoDoPapel(db, "erp_worker");
+    try {
+      const paga = await contaQueVence(hoje);
+      await lancarMovimentoDoSocio(app, dono, aporte(paga.id));
+      const aberta = await contaQueVence(hoje);
+      await avisarVencimentosDasContasAPagar(worker);
+      const avisos = async (contaId: number) =>
+        (await sql<{ resolvido: Date | null }>`SELECT ${RESOLVIDO_PELO_SISTEMA_EM} AS resolvido FROM fin_conta_pagar_aviso x JOIN aviso a ON a.id = x.aviso_id WHERE x.conta_id = ${contaId}`.execute(db)).rows;
+      expect(await avisos(paga.id)).toEqual([]);
+      expect(await avisos(aberta.id)).toHaveLength(1);
+      expect((await avisos(aberta.id))[0]!.resolvido).toBeNull();
+      const m = await lancarMovimentoDoSocio(app, dono, aporte(aberta.id));
+      expect((await avisos(aberta.id))[0]!.resolvido).toBeInstanceOf(Date);
+      // Estornado o aporte, a conta volta a ser devida.
+      await estornarMovimentoDoSocio(app, dono, { id: m.id, motivo: "Foi lançado na conta errada" });
+      expect((await avisos(aberta.id))[0]!.resolvido).toBeNull();
+    } finally {
+      await worker.destroy();
+    }
+  });
+
+  it("a lista e a gaveta mostram \"Paga pelo sócio\" e a conta não entra em atrasadas, hoje e semana", { timeout: 60_000 }, async () => {
+    const ontem = new Date(Date.parse(`${hoje}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const conta = await contaQueVence(ontem);
+    await lancarMovimentoDoSocio(app, dono, aporte(conta.id));
+    const lista = await listarContasAPagar(db, financeiro, { situacao: "em_aberto", limite: "500" });
+    const linha = lista.contas.find((c) => c.id === conta.id)!;
+    expect(linha.pagaPeloSocio).toEqual({ socio: dono.nome, dia: hoje });
+    for (const v of ["atrasadas", "hoje", "semana"] as const) expect(naVisaoDaContaAPagar(linha, v, hoje), v).toBe(false);
+    expect(naVisaoDaContaAPagar(linha, "a_pagar", hoje)).toBe(true);
+    const det = await verContaAPagar(db, financeiro, { id: conta.id });
+    expect(det.pagaPeloSocio).toEqual({ socio: dono.nome, dia: hoje });
+    const { textoDaPagaPeloSocio } = await import("../src/financeiro-contas-a-pagar-comum");
+    expect(textoDaPagaPeloSocio(det.pagaPeloSocio!)).toBe(`Paga pelo sócio ${dono.nome} em ${hoje.split("-").reverse().join("/")}. Aguardando o registro na conta.`);
   });
 });
 

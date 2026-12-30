@@ -23,6 +23,7 @@ import {
   faltaNaVisao,
   naVisaoDaContaAPagar,
   somarDias,
+  textoDaPagaPeloSocio,
   type ContaAPagarNaLista,
   type SituacaoDaContaAPagar,
   type VisaoDasContasAPagar,
@@ -188,6 +189,11 @@ export function ContasAPagar({ usuarioId }: { usuarioId: number }) {
             <>
               <span className="lp-suave">Nº {c.id}</span>{" "}
               <SeloDaConta situacao={c.situacao} atrasada={atrasada(c)} />
+              {c.pagaPeloSocio && (
+                <span className="mb-ajuste lp-suave" data-testid={`paga-pelo-socio-${c.id}`}>
+                  {textoDaPagaPeloSocio(c.pagaPeloSocio)}
+                </span>
+              )}
             </>
           }
         />
@@ -468,6 +474,7 @@ export function ContasAPagar({ usuarioId }: { usuarioId: number }) {
                   {c.categoria}
                 </span>
                 <SeloDaConta situacao={c.situacao} atrasada={atrasada(c)} />
+                {c.pagaPeloSocio && <span className="lp-suave">{textoDaPagaPeloSocio(c.pagaPeloSocio)}</span>}
               </CartaoQueAbre>
             )}
           />
