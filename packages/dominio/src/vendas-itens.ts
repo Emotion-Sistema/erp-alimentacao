@@ -5,7 +5,8 @@
  * cancelado não conta. A hora da venda é a do envio.
  *
  * Devolve um pedaço de SQL (para usar num `JOIN LATERAL`) com uma linha por item vendido: o pedido, o canal,
- * o tipo e a origem dele (pedido-origem.ts: o totem separado do balcão), a hora do envio, o produto, a quantidade que ficou e o valor em centavos (bigint).
+ * o tipo e a origem dele (pedido-origem.ts: o totem separado do balcão), a hora do envio, o produto, quem lançou o item (o
+ * atendente dos Painéis, decisão 0081), a quantidade que ficou e o valor em centavos (bigint).
  * `de` e `ate` são expressões SQL de instante (timestamptz); `ate` não entra.
  */
 import { sql } from "@erp/banco";
@@ -19,7 +20,7 @@ export function itensVendidos(unidadeId: number, de: TrechoSql, ate: TrechoSql, 
   // instante: a lista que forma um número, lida depois, mostra o que valia quando o número foi calculado. Sem ele, todos.
   const ate_ = opcoes.cancelamentosAte;
   return sql`
-    SELECT r.pedido_id, p.canal, p.tipo, ${ORIGEM_DO_PEDIDO} AS origem, r.enviada_em, it.produto_id,
+    SELECT r.pedido_id, p.canal, p.tipo, ${ORIGEM_DO_PEDIDO} AS origem, r.enviada_em, it.produto_id, it.lancado_por,
       (it.quantidade - c.cancelado)::int AS quantidade,
       it.unitario_centavos::bigint * (it.quantidade - c.cancelado) AS valor
     FROM pedido_rodada r

@@ -327,6 +327,10 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/financeiro/contas-a-pagar/conta", acao: "financeiro.ver", chamar: (c) => r.verUmaContaAPagar(req(`/api/financeiro/contas-a-pagar/conta?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/mudar", acao: "financeiro.gerenciar", chamar: (c) => r.mudarUmaContaAPagar(req("/api/financeiro/contas-a-pagar/mudar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/aprovar", acao: "financeiro.contas_pagar_aprovar", chamar: (c) => r.aprovarUmaContaAPagar(req("/api/financeiro/contas-a-pagar/aprovar", "POST", c, {})) },
+  // Pagar (E30 PR 4): registrar e estornar o pagamento com financeiro.gerenciar; baixar o comprovante com financeiro.ver.
+  { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/pagar", acao: "financeiro.gerenciar", chamar: (c) => r.pagarUmaContaAPagar(req("/api/financeiro/contas-a-pagar/pagar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/estornar-pagamento", acao: "financeiro.gerenciar", chamar: (c) => r.estornarPagamentoDeUmaConta(req("/api/financeiro/contas-a-pagar/estornar-pagamento", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/financeiro/contas-a-pagar/comprovante", acao: "financeiro.ver", chamar: (c) => r.baixarComprovanteDoPagamento(req(`/api/financeiro/contas-a-pagar/comprovante?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/cancelar", acao: "financeiro.gerenciar", chamar: (c) => r.cancelarUmaContaAPagar(req("/api/financeiro/contas-a-pagar/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/boleto", acao: "financeiro.gerenciar", chamar: (c) => r.conferirUmBoleto(req("/api/financeiro/contas-a-pagar/boleto", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/financeiro/contas-a-pagar/anexo", acao: "financeiro.ver", chamar: (c) => r.baixarAnexoDaContaAPagar(req(`/api/financeiro/contas-a-pagar/anexo?id=${INEXISTENTE}`, "GET", c)) },

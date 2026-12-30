@@ -20,7 +20,7 @@ export default async function PaginaDosPaineis({ searchParams }: { searchParams:
   const app = usaMenuAgrupado(ator.cargoAtivo) ? undefined : "financeiro";
   const sp = await searchParams;
   const pedido = pedidoDoEndereco(
-    new URLSearchParams(Object.entries({ periodo: texto(sp.periodo), de: texto(sp.de), ate: texto(sp.ate), canal: texto(sp.canal) }).filter((x): x is [string, string] => x[1] !== undefined)),
+    new URLSearchParams(Object.entries({ periodo: texto(sp.periodo), de: texto(sp.de), ate: texto(sp.ate), canal: texto(sp.canal), atendente: texto(sp.atendente), categoria: texto(sp.categoria) }).filter((x): x is [string, string] => x[1] !== undefined)),
   );
   const db = banco();
   // Sem a ação da tela, ou quando nem o de hoje pôde ser lido: a Casca mostra a recusa ou o aviso, sem erro 500 (a recusa
@@ -37,7 +37,10 @@ export default async function PaginaDosPaineis({ searchParams }: { searchParams:
   } catch (e) {
     if (!(e instanceof ErroDeRegra)) throw e;
     if (!pode(ator.cargoAtivo, ACAO_DOS_PAINEIS) || Object.keys(pedido).length === 0) return soAviso(e.message);
-    erro = e.codigo === "sem_permissao" ? `${e.message === "Seu cargo vê só os pedidos do salão." ? e.message : "Seu cargo não vê este período."} Mostrando o de hoje.` : `${e.message} Mostrando o de hoje.`;
+    erro =
+      e.codigo === "sem_permissao"
+        ? `${e.message === "Seu cargo vê só os pedidos do salão." ? e.message : pedido.atendenteId !== undefined ? "Seu cargo não vê o desempenho de cada pessoa." : "Seu cargo não vê este período."} Mostrando o de hoje.`
+        : `${e.message} Mostrando o de hoje.`;
     try {
       p = await paineisDeVendas(db, ator, {});
     } catch (e2) {
