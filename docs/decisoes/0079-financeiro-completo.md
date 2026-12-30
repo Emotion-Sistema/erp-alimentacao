@@ -399,3 +399,82 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - Sabotagens: 11, todas vermelhas (sem a marca do dia, sem a trava, cancelada entra, estornado conta como pago, vence hoje
   não avisa, vence hoje marcado como amanhã, amanhã antes de hoje, amanhã antes da atrasada, o banco sem o tipo vence_hoje,
   chave por tipo, a gestão grava).
+
+## Adendo do PR 6 (30/12/2026): a compra recebida vira conta a pagar (critério 1; H11 e H12)
+### Decisão
+- O worker, de 5 em 5 minutos (e ao subir; fila `financeiro-compras-recebidas`), transforma a entrada de mercadoria (E09) com
+  fornecedor e custo informado em UMA conta a pagar de origem "compra" (migração 0212): a entrada é a chave (ligação UNIQUE
+  `fin_conta_pagar_compra`, a chave da versão e uma trava por entrada; dois workers ao mesmo tempo dão uma conta só). A conta
+  nasce "a aprovar", com uma parcela, o valor informado dos itens (ou o da correção de custo mais nova), o fornecedor
+  (se ainda ativo), a competência do mês da nota (ou da entrada) e "quem lançou" = quem deu a entrada.
+- Na entrada, quem dá a entrada (o gerente, que não vê o financeiro: H12) pode informar **"Vence em"** (opcional,
+  `estoque_entrada_vencimento`, gravado junto da entrada pela gestão).
+- **Acertos, um por movimento** (`fin_conta_pagar_compra_acerto`): a entrada desfeita cancela a conta sem pagamento (o motivo diz
+  que a entrada foi desfeita; o autor é quem desfez) e avisa o financeiro se a conta já tem pagamento; o custo corrigido dá a
+  versão nova à conta ou avisa (D39).
+- O worker passa a gravar a conta da compra, por coluna (sem o número nem a hora), e tem o UPDATE em `fin_conta_pagar` só para
+  as travas dos gatilhos (o de "nada muda" recusa qualquer mudança). A gestão só lê a ligação e os acertos.
+- A gaveta da conta mostra a origem ("Compra recebida, entrada de mercadoria nº X").
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
+- **D37. Sem "Vence em"** (decisão do coordenador na revisão do PR 768; a confirmar com o responsável), a conta nasce vencendo
+  **30 dias depois da entrada**: não nasce atrasada nem com aviso urgente, e aparece na agenda a tempo de o financeiro conferir
+  a data certa (Mudar). Sem uma situação nova "a completar".
+- **D38. A categoria** é "Comida e ingredientes" (`custo.comida`); o financeiro muda na conta se for outra (bebidas,
+  embalagens).
+- **D39. Custo corrigido:** a conta que está como nasceu (só versões da compra, uma parcela, sem pagamento) ganha a versão com o
+  valor novo e volta a "a aprovar"; a que alguém mudou à mão (ex.: dividida em parcelas) ou que já tem pagamento fica como está
+  e o financeiro é avisado. O mesmo valor não muda nada. Quem corrige o custo é o autor da versão nova: se for um sócio, ele
+  não aprova aquela conta (D14); outro sócio ou o programador aprova (revisão do PR 768, L8).
+- **D40. Desde quando:** só as entradas dadas depois da 0212 (`fin_compra_inicio`) viram conta (R7: o financeiro começa quando
+  o sistema oficial for lançado); as de antes ficam como estavam.
+- **D41. O que não vira conta, e o valor incompleto (decisão do coordenador na revisão do PR 768, L1):** entrada sem fornecedor
+  (doação, troca) e entrada sem nenhum custo informado não viram conta (se depois o custo for corrigido para um valor, a conta
+  nasce na volta seguinte). Com custo só em parte das linhas, a conta nasce com a soma do que foi informado e o financeiro
+  recebe o aviso "valor incompleto: X de Y linhas sem custo". O mesmo item em duas linhas, com valor numa só, leva o valor
+  dessa linha (nunca zera): o custo informado de cada item fica à parte (`estoque_entrada_item_informado`), porque o estoque
+  guarda o item já com o estimado das linhas sem valor.
+- **D42. "Já pago" na entrada (H11, R9) fica para o PR 6b:** a forma (Pix, cartão da empresa com a fatura, débito, cofre ou o
+  dinheiro do sócio investidor como aporte, que depende do PR 9) precisa da escolha da conta de onde saiu o dinheiro e da
+  aprovação; até lá, o financeiro registra o pagamento na conta.
+- **D43. A conta da compra nasce "a aprovar"** e "quem lançou" é quem deu a entrada: se for um sócio, ele não aprova a própria
+  compra (D14); outro sócio ou o programador aprova.
+- **D44. A loja da conta** é a primeira unidade: o estoque é de uma loja só (como os avisos do estoque).
+- **D45. O aviso** da compra desfeita (com pagamento) e do custo corrigido (em conta mudada ou paga) vai aos sócios, ao
+  administrador, ao financeiro e ao programador (como o D33).
+
+### Revisão do PR 768 (reprovado; decisões do coordenador)
+- B1: o dado que o estoque aceita e a conta recusaria não trava mais a compra: o motivo de desfazer tem as quebras de linha e
+  as tabulações trocadas por espaço; a nota com data antes de 2020 (ou além de 10 anos) usa o mês da entrada; a compra que falha
+  ao virar conta registra a tentativa (`fin_compra_tentativa`), vai para o fim da fila e, na 3ª, sai da fila com um aviso ao
+  financeiro (um por entrada, `fin_compra_falha_aviso`); as outras seguem.
+- L2: um gatilho recusa o worker numa conta que não é da compra (conta, versão, parcela ou cancelamento). L3: `lock_timeout` de
+  5 s na ida da 0212. L4: os quatro tipos de aviso da compra no catálogo da central (destino Contas a pagar, `financeiro.ver`).
+  L5: a conta da compra gera a auditoria da manual (lançar, mudar, cancelar; alvo `fin_conta_pagar`). L6: os textos cortados por
+  caractere inteiro.
+
+### 2ª rodada da revisão do PR 768 (reprovado no head 6795360a; decisões do coordenador)
+- B1: a fila só leva a entrada com algum dinheiro informado (na entrada ou numa correção de custo, pela mesma conta do valor da
+  compra): as compras só com custo estimado não ocupam mais o lugar das outras; a que recebe custo depois entra na fila.
+- L1: o erro passageiro (deadlock 40P01, serialização 40001, trava ocupada ou `lock_timeout` 55P03, o banco parando 57P01 a
+  57P03, a conexão, classe 08 ou caída do lado do Node) não conta como tentativa. No máximo uma falha contada por movimento a
+  cada volta; a 2ª tentativa só 30 minutos depois da 1ª falha, a 3ª só 2 horas depois da 2ª.
+- L2: antes de contar a falha, confere se a conta já existe, se a entrada foi desfeita ou se o acerto já entrou (outro worker
+  chegou antes): aí não conta nem avisa.
+- L3: o aviso diz só "A compra de <fornecedor> em <data> não virou conta a pagar. Lance à mão em Contas a pagar." (a data é a
+  da entrada, no fuso da loja); o erro técnico fica só em `fin_compra_tentativa`.
+- L4: o acerto que falha (a entrada desfeita que não cancelou a conta, o custo corrigido que não mudou a conta) tem a mesma
+  proteção: tentativas, espera e aviso (o texto diz o que houve e "Acerte à mão em Contas a pagar."). As tentativas e o aviso
+  usam as mesmas tabelas, pelo movimento que desfez ou corrigiu.
+- L5: os comentários sobre o vencimento sem "Vence em" (0212, `estoque.ts`, `EntradaDeMercadoria.tsx`) dizem 30 dias (D37).
+- L6: o aviso "valor incompleto" se resolve sozinho quando todo item que tinha linha sem custo recebe a correção de custo (ou
+  quando a conta é cancelada): `fin_compra_incompleta_resolvida_em` na 0212, no `RESOLVIDO_PELO_SISTEMA_EM`.
+
+### Evidência
+- `packages/dominio/testes/financeiro-compras.teste.ts` (a gestão e o worker nos papéis de verdade, `erp_app` e `erp_worker`):
+  uma conta por entrada (de novo e com quatro voltas ao mesmo tempo); o vencimento informado e o dia da entrada; a competência
+  da nota; sem fornecedor e só estimado, nada; o vencimento só na compra e dentro do permitido; o gerente não vê a conta;
+  entrada desfeita cancela (uma vez) ou avisa; custo corrigido dá a versão nova ou avisa; o mesmo valor não muda nada.
+- `packages/banco/testes/migracao-0212.teste.ts`: ida e volta; o vencimento só junto da entrada; a conta da compra nasce com a
+  entrada; uma por entrada; o acerto só de um movimento daquela entrada, um por movimento; quem grava o quê; nada muda nem se
+  apaga; a volta recusada com dados.

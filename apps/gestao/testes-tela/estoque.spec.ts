@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { consultar, entrar, semEstouroDeLargura, sql } from "./ajudas";
 
 // Estoque (E09, decisão 0027), caminho principal no celular: o gerente dá entrada de 2 kg com
 // fornecedor, nota e valor; o item aparece no painel com 2 kg guardados e o lote no detalhe; a
@@ -239,4 +239,23 @@ test("relatórios: diferença da contagem e valor por área; planilha para baixa
   await expect(page.getByTestId("relatorio-valor")).toContainText("Total do estoque: R$");
   await semEstouroDeLargura(page);
   await capturar(page, "relatorios");
+});
+
+// Por último: a entrada de 1 kg não mexe nos saldos que os testes de antes conferem.
+test("a compra com \"Vence em\": o gerente informa o vencimento na entrada (E30 PR 6, H11 e H12)", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto("/estoque/compras");
+  await page.getByRole("tab", { name: "Dar entrada" }).click();
+  const form = page.getByTestId("form-entrada");
+  await form.getByLabel("Fornecedor").selectOption({ label: FORNECEDOR });
+  await form.getByLabel("Número da nota").fill("VENCE-1");
+  await form.getByTestId("vence-em").fill("2027-02-15");
+  const linha = page.getByTestId("linha-da-entrada-1");
+  await linha.getByLabel("Ingrediente").selectOption({ label: TOMATE });
+  await linha.getByLabel("Quantidade").fill("1");
+  await linha.getByLabel("Valor pago (R$)").fill("10,00");
+  await page.getByRole("button", { name: "Dar entrada em 1 item" }).click();
+  await expect(page.getByTestId("entrada-gravada")).toHaveText("Entrada gravada: 1 item.");
+  expect(consultar("SELECT to_char(v.vence_em, 'YYYY-MM-DD') FROM estoque_entrada_vencimento v JOIN estoque_movimento m ON m.id = v.movimento_id WHERE m.nota_numero = 'VENCE-1'")).toBe("2027-02-15");
+  await semEstouroDeLargura(page);
 });

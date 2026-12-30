@@ -229,7 +229,10 @@ export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<Record<SituacaoDaContaA
 export type DetalheDaContaAPagar = {
   id: number;
   situacao: SituacaoDaContaAPagar;
-  origem: "manual";
+  /** De onde veio: lançada à mão ou a compra recebida (a entrada de mercadoria; E30 PR 6). */
+  origem: "manual" | "compra";
+  /** A entrada de mercadoria que gerou a conta (só na origem "compra"). */
+  entradaId: number | null;
   atual: VersaoDaContaAPagar;
   /** As anteriores, da mais nova para a mais antiga (nada se apaga). */
   anteriores: VersaoDaContaAPagar[];

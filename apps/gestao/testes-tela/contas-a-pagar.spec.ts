@@ -43,6 +43,7 @@ type Dados = {
   pagaPorOutro: Conta;
   paraDescartar: Conta;
   direto: Conta;
+  compra: Conta & { entradaId: number };
 };
 let d: Dados;
 
@@ -387,6 +388,18 @@ async function abrirPagamento(page: Page, c: Conta) {
 }
 const baixasDa = (c: Conta) => consultar(`SELECT count(*) || ':' || coalesce(sum(principal_centavos), 0) FROM fin_conta_pagar_baixa WHERE conta_id = ${c.id}`);
 const hojeNaLoja = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+
+test("a compra recebida vira conta a pagar: a gaveta mostra a origem e o vencimento que o gerente informou (E30 PR 6)", async ({ page }) => {
+  await entrar(page, loginDoCargo("financeiro"));
+  await page.goto("/financeiro/contas-a-pagar");
+  await linha(page, d.compra).getByRole("button", { name: `Abrir a conta ${d.compra.descricao}` }).click();
+  const gaveta = page.getByTestId("janela-conta-a-pagar");
+  await expect(gaveta.getByTestId("origem-da-conta")).toContainText(`Compra recebida (entrada de mercadoria nº ${d.compra.entradaId})`);
+  await expect(gaveta).toContainText("A aprovar");
+  await expect(gaveta).toContainText("R$ 77,00");
+  await gaveta.getByRole("tab", { name: "Histórico" }).click();
+  await expect(gaveta.getByTestId("historico")).toContainText("Nasceu da compra recebida");
+});
 
 test.describe("segunda rodada da revisão do PR 748", () => {
   test("L1: a conta mudou enquanto a pessoa olhava (zero pagamentos): manda abrir de novo, nunca diz que o envio entrou", async ({ page }) => {

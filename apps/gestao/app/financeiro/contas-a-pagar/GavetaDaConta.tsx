@@ -408,6 +408,12 @@ function AbaDaConta({
     <div className="cad-form">
       <SeloDaConta situacao={conta.situacao} atrasada={atrasada} />
       <dl className="ct-dados">
+        {conta.origem === "compra" && (
+          <div data-testid="origem-da-conta">
+            <dt>Origem</dt>
+            <dd>Compra recebida (entrada de mercadoria nº {conta.entradaId}): nasceu sozinha da entrada.</dd>
+          </div>
+        )}
         <div>
           <dt>Categoria</dt>
           <dd>
@@ -1143,7 +1149,9 @@ function Historico({ conta }: { conta: DetalheDaContaAPagar }) {
       em: v.em,
       texto:
         v.versao === 1
-          ? `Lançada por ${v.por} (${reais(v.valorCentavos)})`
+          ? conta.origem === "compra"
+            ? `Nasceu da compra recebida (entrada de ${v.por}, ${reais(v.valorCentavos)})`
+            : `Lançada por ${v.por} (${reais(v.valorCentavos)})`
           : `Mudada por ${v.por} (versão ${v.versao}, ${reais(v.valorCentavos)}): ${v.motivo ?? ""}`,
     })),
     ...conta.aprovacoes.map((a) => ({

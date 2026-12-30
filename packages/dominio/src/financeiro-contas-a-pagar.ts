@@ -420,8 +420,8 @@ const camposDaVersao = (v: VersaoDaContaAPagar): Campos => ({
 
 async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem: Pick<Ator, "usuarioId" | "cargoAtivo">): Promise<DetalheDaContaAPagar> {
   const conta = (
-    await sql<{ id: number; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
-      SELECT c.id, u.nome AS criado_por, c.criado_por AS criado_por_id, to_char(c.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS criado_em,
+    await sql<{ id: number; origem: "manual" | "compra"; entrada: string | null; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
+      SELECT c.id, c.origem, (SELECT k.movimento_id::text FROM fin_conta_pagar_compra k WHERE k.conta_id = c.id) AS entrada, u.nome AS criado_por, c.criado_por AS criado_por_id, to_char(c.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS criado_em,
         x.motivo, ux.nome AS cancelou, to_char(x.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS cancelado_em
       FROM fin_conta_pagar c JOIN usuario u ON u.id = c.criado_por
       LEFT JOIN fin_conta_pagar_cancelamento x ON x.conta_id = c.id LEFT JOIN usuario ux ON ux.id = x.por
@@ -457,7 +457,9 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
   return {
     id: conta.id,
     situacao,
-    origem: "manual",
+    origem: conta.origem,
+    // A entrada de mercadoria que gerou a conta (origem "compra", E30 PR 6).
+    entradaId: conta.entrada === null ? null : Number(conta.entrada),
     atual: tirar(atual),
     anteriores: anteriores.map(tirar),
     anexos,
