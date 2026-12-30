@@ -177,7 +177,7 @@ async function conferirTempos(a: Ator, p: PaineisDeTempos, leituraEm: Date = new
   if (p.preparo) {
     const total = await abrir({ alvo: "preparos" });
     expect([total.primeira.soma.eventos, media(total.primeira.soma.segundos!, total.primeira.soma.eventos!)]).toEqual([p.preparo.amostras, p.preparo.mediaS]);
-    expect(total.linhas.reduce((t, l) => t + ("segundos" in l ? l.segundos : 0), 0)).toBe(total.primeira.soma.segundos);
+    expect(total.linhas.reduce((t, l) => t + ("segundos" in l ? (l.segundos ?? 0) : 0), 0)).toBe(total.primeira.soma.segundos);
     for (const [campo, grupos] of [
       ["produtoId", p.preparo.porProduto],
       ["estacaoId", p.preparo.porEstacao],

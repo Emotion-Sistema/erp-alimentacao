@@ -60,6 +60,9 @@ export type NumeroAberto<P = PaineisDeVendas> = {
   area?: AreaDoEstoqueDoPainel;
   itemId?: number;
   acabando?: boolean;
+  /** Salão: o código da mesa; `fechadas`: só as já fechadas (o tempo médio). */
+  mesa?: string;
+  fechadas?: boolean;
   filtroExtra?: Partial<FiltroDosPaineis>;
   /** O painel de onde o número veio (Vendas ou Tempos). */
   esperadoDe(p: P): NumeroEsperado;
@@ -92,6 +95,15 @@ function textoDaSoma(o: ListaDeOrigem): string {
     return atrasadas === ev
       ? `${numero(ev)} ${nome}, atraso médio ${media}`
       : `${numero(ev)} ${nome}, atraso médio ${media} (só ${atrasadas === 1 ? "da 1 atrasada" : `das ${numero(atrasadas)} atrasadas`})`;
+  }
+  if (o.forma === "ocupacoes") {
+    // O tempo médio é só das já fechadas (B1 da revisão do PR 767): com abertas na lista, o texto diz de quantas.
+    const ev = o.soma.eventos ?? 0;
+    const fechadas = o.soma.fechadas ?? 0;
+    const nome = `${numero(ev)} ${ev === 1 ? "ocupação" : "ocupações"}`;
+    if (fechadas === 0) return `${nome}, nenhuma fechada ainda`;
+    const media = textoDeSegundos(Math.round((o.soma.segundos ?? 0) / fechadas));
+    return fechadas === ev ? `${nome}, tempo médio ${media}` : `${nome}, tempo médio ${media} (só ${fechadas === 1 ? "da 1 fechada" : `das ${numero(fechadas)} fechadas`})`;
   }
   if (o.forma === "estoqueItens") return `${numero(o.soma.eventos ?? 0)} ${o.soma.eventos === 1 ? "item" : "itens"}`;
   if (o.forma === "estoqueMovimentos" && o.emContagem) return "Em contagem";
@@ -135,6 +147,7 @@ export function somaNaMedida(o: ListaDeOrigem, medida: NumeroEsperado["medida"])
   if (medida === "q4") return o.soma.q4 ?? null;
   if (medida === "mediaS") {
     if (o.forma === "rodadas" || o.forma === "entregas") return atrasoMedioDaLista(o);
+    if (o.forma === "ocupacoes") return o.soma.fechadas ? Math.round((o.soma.segundos ?? 0) / o.soma.fechadas) : 0;
     return o.soma.eventos === null ? null : o.soma.eventos > 0 ? Math.round((o.soma.segundos ?? 0) / o.soma.eventos) : 0;
   }
   return o.soma.centavos !== null && o.soma.pedidos !== null ? ticketMedio(o.soma.centavos, o.soma.pedidos) : null;
@@ -186,6 +199,8 @@ export function GavetaDaOrigem({
       area: aberto.area,
       itemId: aberto.itemId,
       acabando: aberto.acabando,
+      mesa: aberto.mesa,
+      fechadas: aberto.fechadas,
       pagina,
       instante,
     },
@@ -362,6 +377,14 @@ export function GavetaDaOrigem({
                         <th scope="col">Na cozinha</th>
                         <th scope="col">Na rua</th>
                       </tr>
+                    ) : o.forma === "ocupacoes" ? (
+                      <tr>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Mesa</th>
+                        <th scope="col">Aberta</th>
+                        <th scope="col">Fechada</th>
+                        <th scope="col">Tempo</th>
+                      </tr>
                     ) : o.forma === "estoqueItens" ? (
                       <tr>
                         <th scope="col">Item</th>
@@ -472,6 +495,18 @@ export function GavetaDaOrigem({
                           <td data-rotulo="Atraso">{l.atrasoS > 0 ? textoDeSegundos(l.atrasoS) : "no prazo"}</td>
                           <td data-rotulo="Na cozinha">{l.cozinhaS > 0 ? textoDeSegundos(l.cozinhaS) : "no prazo"}</td>
                           <td data-rotulo="Na rua">{l.ruaS > 0 ? textoDeSegundos(l.ruaS) : "no tempo do bairro"}</td>
+                        </tr>
+                      ) : l.tipo === "ocupacao" ? (
+                        <tr key={`o${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
+                          <th scope="row">
+                            <Link className="pn-origem__pedido" href={`/historico?pedido=${l.pedidoId}`}>
+                              Pedido {l.pedidoId}
+                            </Link>
+                          </th>
+                          <td data-rotulo="Mesa">{l.mesa}</td>
+                          <td data-rotulo="Aberta">{quando(l.abertaEm)}</td>
+                          <td data-rotulo="Fechada">{l.fechadaEm === null ? "ainda aberta" : quando(l.fechadaEm)}</td>
+                          <td data-rotulo="Tempo">{l.segundos === null ? "" : textoDeSegundos(l.segundos)}</td>
                         </tr>
                       ) : l.tipo === "item_do_estoque" ? (
                         <tr key={`i${k}-${l.itemId}-${l.area}`} data-item={l.itemId}>
