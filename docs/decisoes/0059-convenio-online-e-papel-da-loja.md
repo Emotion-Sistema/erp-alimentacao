@@ -1140,3 +1140,75 @@ baixa sem linhas.
 - o totem sem a segunda tentativa;
 - a recusa do totem fora do `fichaNaoConferiu`;
 - o consumo fora do `fichaNaoConferiu`.
+
+## Adendo S7a (30/12/2026, migração 0215): a loja só muda a cobrança do próprio cliente (o limite L3 da S4)
+
+**O furo, reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja encerrava a cobrança online de OUTRO cliente com
+`UPDATE loja_pagamento SET estado = 'falhou'`, no Pix dele ainda esperando o pagamento. O gatilho da 0175 só recusava "pago",
+"a devolver" e "devolvido". Com a cobrança encerrada:
+- a S4 deixava soltar a reserva;
+- o fim 'cancelado' do pedido também passava;
+- quando o cliente pagava, o pedido não ia para a cozinha.
+O worker cria a devolução quando confere a cobrança encerrada (veja abaixo), mas o cliente ficava sem o pedido.
+
+**A correção.** A loja só muda a cobrança de um pedido cujo link ela tem NESTA transação. Isso vale para o estado, o motivo, o
+fim, o txid, o copia e cola e a validade.
+- Todo encerramento que a loja faz acontece dentro do "Pagar": o Pix que o provedor não gerou, o cartão recusado, o cartão
+  incerto e a passagem a "aguardando". Ali o código tem o segredo do link que acabou de criar.
+- O código põe o segredo na transação (`comOLinkDoCliente`, que faz `set_config('erp.loja_link', segredo, true)` e vale só até o
+  fim dela).
+- O gatilho `loja_pagamento_so_do_proprio_link` (BEFORE UPDATE, só para `erp_loja`, SECURITY DEFINER com o caminho fixo) confere
+  que o sha256 de `loja-acompanhar:` mais o segredo, o mesmo `resumoDoSegredo` de loja-acompanhar.ts, é um link daquele pedido.
+- O banco só guarda o resumo. A loja invadida não tem o segredo dos outros clientes; só um processo da loja invadido em memória
+  veria os pedidos que estão sendo feitos naquele instante.
+- O que o worker faz (o vencido, o sem confirmação, a conferência) e o que o totem faz gravam em outro papel e não mudam.
+- O pedido da conferência (`conferir_pedido_em`) continua livre: ele só pede ao worker que consulte o provedor.
+- O nome do gatilho vem depois dos outros da cobrança: as recusas deles (o "pago" pela loja, a transição que não existe, o txid
+  já gravado) continuam aparecendo primeiro.
+
+**O link também só nasce do próprio pedido (achado ao montar os testes).** A loja inseria um link seu (o resumo de um segredo
+que ela escolhia) em QUALQUER pedido online e, com esse link, passava pela regra acima. Agora o gatilho
+`loja_pedido_link_so_para_o_proprio` (BEFORE INSERT, só para `erp_loja`) só aceita o link:
+- do pedido que a loja grava nesta transação (o "Pagar");
+- do pedido da chave do carrinho que a loja tem nesta transação (o "Pagar" repetido, com a mesma chave e o mesmo corpo; o código
+  põe `erp.loja_chave`, e o banco confere por `loja_chave_resumo`);
+- de um pedido da conta da sessão que a loja tem nesta transação (o "Acompanhar" da lista da conta; o código põe
+  `erp.loja_sessao`, e o banco confere por `loja_sessao_da_conta`).
+A chave do carrinho e a sessão ficam só no aparelho do cliente; o banco guarda o resumo.
+
+**O cliente nunca fica sem o pedido e sem a devolução (conferido).** Para a cobrança já encerrada (um caso de antes da 0215, ou
+uma corrida) que o banco disser paga, já havia dois caminhos:
+- o worker confere as encerradas do Pix (a janela de `encerradasMinutos`, e enquanto o banco não responder depois da validade)
+  e leva a cobrança a "a devolver", com a devolução criada;
+- o aviso assinado do banco faz o mesmo.
+Os dois estão testados. Nada novo foi preciso.
+
+**Testes.** `packages/dominio/testes/loja-cobranca-so-do-proprio.teste.ts` (papéis reais `erp_loja` e `erp_worker`):
+- **O ataque:** encerrar o Pix de outro cliente é recusado sem link, com o link de outro pedido, com um segredo inventado, com
+  o segredo vazio e com o link posto numa transação anterior. O vencido, o motivo e o fim também são recusados. A reserva não é
+  solta. O cliente paga e o pedido vai para a cozinha.
+- **O encerramento pela loja sem o link** (o código de antes): recusado.
+- **Os caminhos de verdade:** o Pix gerado (aguardando, com o txid); o pedido da conferência sem link; o Pix que o provedor não
+  gerou (falhou pela loja com o link, a reserva solta e o pedido cancelado); o vencido pelo worker.
+- **A devolução:** a cobrança encerrada que o banco diz paga vira devolução, pelo worker e pelo aviso assinado.
+- **O link:** a loja não cria um link dela no pedido de outro cliente: sem nada, com uma chave de carrinho que não é a do pedido
+  ou com uma sessão que não existe, recusado. Sem o link, não muda a cobrança. Com a chave de verdade, o link nasce.
+- `loja-pago-so-provedor.teste.ts` (a saída sem dinheiro com o link) e `loja-preco-revisao.teste.ts` (o ataque monta o próprio
+  pedido e o link dele, para medir a recusa do "pago") foram ajustados.
+- `loja-estoque-so-da-propria-baixa.teste.ts` e `loja-convenio.teste.ts` passam o link no encerramento pela loja.
+- `packages/banco/testes/migracao-0215.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 9, todas vermelhas:
+- sem a conferência do link;
+- o link de qualquer pedido valendo na cobrança;
+- só o estado conferido;
+- o Pix gerado sem o link;
+- o Pix não gerado sem o link;
+- o link de qualquer pedido aceito na inserção;
+- qualquer chave de carrinho valendo;
+- o "Pagar" repetido sem a chave;
+- o link da conta sem a sessão.
+
+**Limites.** O processo da loja invadido em memória vê os segredos dos pedidos em andamento naquele instante; isso é inerente a
+quem atende o cliente. Os passos seguintes da S7 estão em PRs separados (uma regra crítica por PR): a reposição (S7b, 0216),
+o UPDATE por coluna da loja (S7c, 0217) e o alarme de sequência (S7d).

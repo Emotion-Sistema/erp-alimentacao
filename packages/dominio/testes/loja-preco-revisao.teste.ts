@@ -157,6 +157,11 @@ const enviar = (trx: Banco, r: number, sis: number) => sql`UPDATE pedido_rodada 
 async function cobrancaPagaNaMao(trx: Banco, p: number, lp: number, valor: number) {
   const txid = `REV${randomUUID().replace(/-/g, "").slice(0, 20)}`;
   const id = (await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lp}, 'pix', 'simulador', ${valor}) RETURNING id`.execute(trx)).rows[0]!.id;
+  // O link do próprio pedido, posto pela loja (migração 0215, Segurança S7a: sem ele a loja não muda a cobrança). O ataque é no
+  // pedido que a própria loja montou: o que se mede aqui é a recusa do "pago".
+  const segredo = `rev-link-${randomUUID()}`;
+  await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (sha256(convert_to(${`loja-acompanhar:${segredo}`}, 'UTF8')), ${lp})`.execute(trx);
+  await sql`SELECT set_config('erp.loja_link', ${segredo}, true)`.execute(trx);
   await sql`UPDATE loja_pagamento SET estado = 'aguardando', txid = ${txid}, copia_e_cola = 'copia-e-cola-falso', expira_em = now() + interval '30 min' WHERE id = ${id}`.execute(trx);
   await sql`UPDATE loja_pagamento SET estado = 'pago', id_pagamento = ${`E${txid}`}, valor_pago_centavos = ${valor}, pago_em = now(), encerrado_em = now(), motivo = 'pago' WHERE id = ${id}`.execute(trx);
   await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pagamento_id) VALUES (${p}, NULL, 'pix', ${valor}, ${`rev-pix-${randomUUID()}`}, NULL, ${id})`.execute(trx);

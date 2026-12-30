@@ -510,6 +510,8 @@ export async function pagarPedidoOnline(
       // antes da 0132 recebe 409 sem nenhum dado do pedido e sem link novo.
       if (ja.corpo === null || !iguais(ja.corpo, corpoResumo)) throw new ErroDeRegra("conflito", PAGAR_REPETIDO_DIFERENTE);
       if (ja.links >= LINKS_POR_PEDIDO || ja.recentes >= LINKS_DO_PAGAR_REPETIDO.porJanela) throw new ErroDeRegra("conflito", PEDIDO_JA_FEITO);
+      // A chave do carrinho nesta transação: só com ela a loja cria o link de um pedido que já existia (migração 0215).
+      await sql`SELECT set_config('erp.loja_chave', ${d.chave}, true)`.execute(trx);
       await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${ja.id})`.execute(trx);
       return null;
     }
@@ -774,7 +776,8 @@ export async function pagarPedidoOnline(
   // 8. Fora da transação: o provedor gera a cobrança. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.
   if (criado && "semCobranca" in criado) {
     // Nada foi cobrado online (a empresa paga tudo na fatura, ou o cliente paga na entrega): o pedido já está na cozinha.
-  } else if (criado && forma === "cartao") await cobrarNoCartao(db, cartao!, { ...criado, referencia: criado.referencia! }, d.cartaoToken!, validadeMin, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS, opcoes.conferencia);
+  } else if (criado && forma === "cartao")
+    await cobrarNoCartao(db, cartao!, { ...criado, referencia: criado.referencia! }, d.cartaoToken!, validadeMin, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS, acompanhar, opcoes.conferencia);
   else if (criado && pix) {
     try {
       const c = await comLimite(
@@ -782,10 +785,13 @@ export async function pagarPedidoOnline(
         opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS,
       );
       conferirCobrancaCriada(c);
-      await sql`UPDATE loja_pagamento SET estado = 'aguardando', txid = ${c.txid}, copia_e_cola = ${c.copiaECola}, expira_em = ${c.expiraEm}
-        WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(db);
+      await db.transaction().execute(async (trx) => {
+        await comOLinkDoCliente(trx, acompanhar);
+        await sql`UPDATE loja_pagamento SET estado = 'aguardando', txid = ${c.txid}, copia_e_cola = ${c.copiaECola}, expira_em = ${c.expiraEm}
+          WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(trx);
+      });
     } catch {
-      await encerrarSemPagamento(db, criado.pagamentoId, "falhou");
+      await encerrarSemPagamento(db, criado.pagamentoId, "falhou", undefined, undefined, undefined, acompanhar);
       throw new ErroDeRegra("conflito", PIX_NAO_GERADO);
     }
   }
@@ -817,6 +823,15 @@ export const CONFERENCIA_PEDIDA_VALE_MINUTOS = 10;
  * A loja pede ao worker que consulte o provedor AGORA (Portão 3, M2): a loja só marca o pedido; quem consulta e confirma é
  * o worker. Só da cobrança ainda aberta.
  */
+/**
+ * O link do cliente nesta transação (migração 0215, Segurança S7a): a loja só muda a cobrança (o estado, o motivo, o fim, o txid,
+ * o copia e cola e a validade) do pedido cujo segredo do link ela tem. O banco confere o resumo contra os links daquele pedido; o
+ * valor vale só até o fim da transação. O worker e o totem gravam em outro papel e não precisam dele.
+ */
+export async function comOLinkDoCliente(trx: Banco, link: string | undefined): Promise<void> {
+  if (link) await sql`SELECT set_config('erp.loja_link', ${link}, true)`.execute(trx);
+}
+
 export async function pedirConferencia(db: Banco, pagamentoId: number): Promise<void> {
   await sql`UPDATE loja_pagamento SET conferir_pedido_em = clock_timestamp() WHERE id = ${pagamentoId} AND estado IN ('criando', 'aguardando')`.execute(db);
 }
@@ -851,6 +866,8 @@ async function cobrarNoCartao(
   token: string,
   validadeMin: number,
   espera: number,
+  /** O segredo do link deste "Pagar" (migração 0215): só com ele a loja muda a cobrança. */
+  link: string,
   conferencia?: ConferenciaPedida,
 ): Promise<void> {
   let resposta: "processando" | "recusada" | "sem_resposta";
@@ -866,11 +883,15 @@ async function cobrarNoCartao(
     resposta = "sem_resposta";
   }
   if (resposta === "recusada") {
-    await encerrarSemPagamento(db, criado.pagamentoId, "falhou", "cartao_recusado");
+    await encerrarSemPagamento(db, criado.pagamentoId, "falhou", "cartao_recusado", undefined, undefined, link);
     return;
   }
   // A operadora recebeu: espera a confirmação (o aviso pode até já ter chegado e liberado o pedido).
-  if (resposta === "processando") await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(db);
+  if (resposta === "processando")
+    await db.transaction().execute(async (trx) => {
+      await comOLinkDoCliente(trx, link);
+      await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(trx);
+    });
   // A consulta ao provedor é do worker: a loja pede e espera a resposta (o provedor tem `espera` para responder a ele).
   await pedirConferencia(db, criado.pagamentoId);
   if (conferencia) await conferencia(criado.pagamentoId, espera);
@@ -881,7 +902,8 @@ async function cobrarNoCartao(
   // carrinho leva ao mesmo pedido).
   if (resposta === "sem_resposta") {
     const estado = (await sql<{ estado: string }>`SELECT estado FROM loja_pagamento WHERE id = ${criado.pagamentoId}`.execute(db)).rows[0]?.estado;
-    if (estado === "criando" && (await encerrarSemPagamento(db, criado.pagamentoId, "incerto", "sem_confirmacao"))) throw new ErroDeRegra("conflito", CARTAO_NAO_CONFIRMADO);
+    if (estado === "criando" && (await encerrarSemPagamento(db, criado.pagamentoId, "incerto", "sem_confirmacao", undefined, undefined, link)))
+      throw new ErroDeRegra("conflito", CARTAO_NAO_CONFIRMADO);
   }
 }
 
@@ -1105,8 +1127,11 @@ export async function encerrarSemPagamento(
    * aqui, e um fato gravado no meio do caminho também é visto). Sem ele, vale `motivo`.
    */
   decidirMotivo?: (trx: Banco) => Promise<MotivoDoEncerramento>,
+  /** O segredo do link do cliente, quando quem encerra é a loja (migração 0215): sem ele, o banco recusa a loja. */
+  linkDoCliente?: string,
 ): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
+    await comOLinkDoCliente(trx, linkDoCliente);
     const lp = (
       await sql<{ pedido_id: number; unidade_id: number; ponto: PontoDeVenda }>`
         SELECT o.pedido_id, p.unidade_id, o.ponto_de_venda AS ponto FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id

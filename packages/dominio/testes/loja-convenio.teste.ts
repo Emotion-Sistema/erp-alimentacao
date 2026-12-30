@@ -1253,7 +1253,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     const usado = async () => (await usadoNoPeriodo(db, c.pessoaId, "mes", await hoje(), 0)).centavos;
     const antes = await usado();
     const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
-    await pagar(c, pedir);
+    const { acompanhar: link } = await pagar(c, pedir);
     const x = await doCarrinho(pedir.chave);
     expect(x.estado).toBe("aguardando");
     expect(await usado()).toBe(antes + 2000);
@@ -1264,7 +1264,8 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     expect(await efeitos(x.pedido)).toMatchObject({ fim: null });
     expect(await usado()).toBe(antes + 2000);
     // O caminho de verdade, no papel da loja (venceu sem pagar): o fim e o estorno juntos; aceito, o limite volta.
-    expect(await encerrarSemPagamento(loja, x.pagamento!, "expirado")).toBe(true);
+    // Com o link do cliente nesta transação (migração 0215, Segurança S7a).
+    expect(await encerrarSemPagamento(loja, x.pagamento!, "expirado", undefined, undefined, undefined, link)).toBe(true);
     expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA, por: "sistema.loja_online" }]);
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, fim: "cancelado" });
     expect(await usado()).toBe(antes);
