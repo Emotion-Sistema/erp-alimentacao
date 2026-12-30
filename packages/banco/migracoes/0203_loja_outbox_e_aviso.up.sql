@@ -257,7 +257,10 @@ BEGIN
     -- O movimento da baixa do PRÓPRIO pedido online (o que a loja manda à cozinha), com o item do aviso.
     v_mov := CASE WHEN jsonb_typeof(d -> 'movimentoId') = 'string' AND (d ->> 'movimentoId') ~ '^[1-9][0-9]{0,17}$' THEN (d ->> 'movimentoId')::bigint END;
     SELECT CASE WHEN m.origem_id ~ '^[1-9][0-9]{0,8}$' THEN m.origem_id::integer END INTO v_pedido
-    FROM estoque_movimento m WHERE m.id = v_mov AND m.tipo = 'consumo' AND m.origem_tipo = 'pedido';
+    -- A baixa DESTA transação (revisão do PR 715, 2ª rodada, L1): o aviso de uma baixa antiga, repetido com outra quantidade,
+    -- não passa.
+    FROM estoque_movimento m WHERE m.id = v_mov AND m.tipo = 'consumo' AND m.origem_tipo = 'pedido'
+      AND m.criado_em >= now() AND m.criado_em <= clock_timestamp();
     ok := v_turno AND v_nome IS NOT NULL AND v_lugar IS NOT NULL AND v_pedido IS NOT NULL
       AND NEW.unidade_id = (SELECT u.id FROM unidade u ORDER BY u.id LIMIT 1)
       AND (EXISTS (SELECT 1 FROM estoque_movimento_item mi WHERE mi.movimento_id = v_mov AND mi.item_id = v_item)

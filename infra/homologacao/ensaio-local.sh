@@ -168,12 +168,12 @@ como_loja "INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por
 saida_quitada="$(como_loja "SELECT loja_conta_quitada_na_fatura(2147483647)" 2>&1 || true)"
 grep -q "só marca a conta paga do pedido online pago inteiro" <<<"$saida_quitada" || falha "a função da conta paga da loja aceitou um pedido que não existe"
 
-# Sondagem do papel da loja, B1 a B6 (migração 0198): na outbox, só os 4 eventos do envio do próprio pedido online; nos avisos,
+# Sondagem do papel da loja, B1 a B6 (migração 0203): na outbox, só os 4 eventos do envio do próprio pedido online; nos avisos,
 # só os tipos da loja (o gatilho recusa antes de qualquer outra conferência).
 saida_outbox="$(como_loja "INSERT INTO outbox_evento (tipo, agregado, agregado_id) VALUES ('caixa.fechamento_conferido', 'caixa_sessao', '1')" 2>&1 || true)"
-grep -q "não grava este evento na fila interna" <<<"$saida_outbox" || falha "a loja gravou um evento do caixa na fila interna sem o gatilho da 0198"
+grep -q "não grava este evento na fila interna" <<<"$saida_outbox" || falha "a loja gravou um evento do caixa na fila interna sem o gatilho da 0203"
 saida_aviso="$(como_loja "INSERT INTO aviso (unidade_id, para_cargos, tipo, texto) VALUES (1, '{motoboy}', 'entrega.saida_nova', 'Ensaio')" 2>&1 || true)"
-grep -q "não grava este aviso" <<<"$saida_aviso" || falha "a loja gravou um aviso da entrega sem o gatilho da 0198"
+grep -q "não grava este aviso" <<<"$saida_aviso" || falha "a loja gravou um aviso da entrega sem o gatilho da 0203"
 # Revisão do PR 715 (B1): a loja não escolhe o número nem a hora na outbox e nos avisos (só as colunas do código).
 [ "$(sql "SELECT has_table_privilege('erp_loja', 'aviso', 'INSERT') OR has_table_privilege('erp_loja', 'outbox_evento', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'id', 'INSERT') OR has_column_privilege('erp_loja', 'aviso', 'criado_em', 'INSERT') OR has_column_privilege('erp_loja', 'outbox_evento', 'criado_em', 'INSERT')")" = f ] || falha "a loja escolhe o id ou a hora da outbox ou dos avisos"
 [ "$(sql "SELECT has_column_privilege('erp_loja', 'aviso', 'tipo', 'INSERT') AND has_column_privilege('erp_loja', 'outbox_evento', 'tipo', 'INSERT')")" = t ] || falha "a loja não grava a outbox ou os avisos pelas colunas"

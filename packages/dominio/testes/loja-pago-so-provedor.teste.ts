@@ -58,7 +58,7 @@ let n = 0;
 const nome = (b: string) => `${b} ${sufixo} ${++n}`;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
 const token = () => `SIMTOKA${randomUUID().replace(/-/g, "").slice(0, 24)}`;
-// Desde a 0198 a confirmação inventada para já no envio à cozinha (a outbox não aceita da loja o evento do pedido que espera o
+// Desde a 0203 a confirmação inventada para já no envio à cozinha (a outbox não aceita da loja o evento do pedido que espera o
 // Pix): "só grava na fila interna".
 const RECUSA_DA_LOJA = /A loja pública (não grava o pagamento do provedor|não confirma pagamento online|só cria a cobrança online em "criando"|só grava na fila interna)/;
 const SEM_PERMISSAO = /permission denied|permissão negada/;

@@ -1,5 +1,5 @@
 /**
- * Sondagem de segurança do papel da loja pública, parte (b): a fila interna (outbox) e os avisos (migração 0198; adendo da
+ * Sondagem de segurança do papel da loja pública, parte (b): a fila interna (outbox) e os avisos (migração 0203; adendo da
  * decisão 0059). Condição de todos os ataques: alguém executar SQL como `erp_loja` (o processo da loja invadido). Aqui, com o
  * papel REAL da loja (as permissões da implantação, bancoDaLoja), contra PostgreSQL real e só com dados fictícios:
  *   B1 o evento plantado antes do fato (4 casos: a rodada, o ticket seguinte, o Pago do caixa com a nota ligada e o Pix
@@ -47,11 +47,19 @@ import {
   pode,
   quemCuidaDaArea,
   subirAvisosNaoVistos,
+  chamarPelaMesa,
+  encerrarPelaMesa,
+  entrarNaMesa,
+  gerarQrDaMesa,
+  lancarPelaMesa,
+  TEXTO_DO_FUSIVEL_DO_CODIGO,
+  textoDoClubeDaMesaFuncionario,
+  textoDoPrecoDivergente,
   type Ator,
 } from "../src/index";
 import { TABELAS_DA_LOJA } from "../../banco/src/papeis-regras";
 import { MOTIVOS_DO_CHAMADO, NOME_DO_CHAMADO } from "../src/pedidos-comum";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, comBancoSoDoTeste, comNotaFiscal, prepararDados, recontarEnvelopesDoCaixa, telefoneDeTeste, TODA_A_FILA } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, comBancoSoDoTeste, comNotaFiscal, mesaLivreDeTeste, prepararDados, recontarEnvelopesDoCaixa, telefoneDeTeste, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -68,8 +76,8 @@ const recusado = /A loja pública|permission denied|permissão negada/;
 const SO_O_ENVIO = /A loja pública só grava/;
 const NAO_GRAVA = /A loja pública não grava este evento/;
 const negado = /permission denied|permissão negada/;
-const TEXTO_DO_FUSIVEL =
-  "Muitos códigos de entrada pedidos na loja online: a entrada por código parou por até 10 minutos. Pode ser um ataque à loja. Quem já entrou e o pedido sem conta seguem normais.";
+// O texto do fusível vem do código (revisão do PR 715, 2ª rodada, L4: mudar a frase sem migração nova deixa este arquivo vermelho).
+const TEXTO_DO_FUSIVEL = TEXTO_DO_FUSIVEL_DO_CODIGO;
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -325,7 +333,7 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
     unidade: await unidadeDaLoja(),
     cargos: [...PARA_A_GERENCIA],
     tipo: "loja_online.preco_divergente",
-    texto: `A loja online recusou um pedido porque o preço calculado pelo sistema não conferiu com o banco (produtos ${prato}). Nada foi cobrado. Avise o suporte do sistema.`,
+    texto: textoDoPrecoDivergente([prato, prato]),
     prioridade: "urgente",
     natureza: "alerta",
     dados: { itens: [{ produtoId: prato, unitarioCentavos: 2500 }, { produtoId: prato, unitarioCentavos: 2400 }] },
@@ -361,23 +369,88 @@ describe("B6, B2 e L1 (revisão do PR 715): os avisos que a loja grava, cada tip
     await expect(gravar(loja, { ...p, dados: { itens: [{ produtoId: 2147483000, unitarioCentavos: 1 }] } })).rejects.toThrow(NAO);
   });
 
-  it("L1: o chamado da mesa com texto inventado, urgente, para o motoboy e a gerência é recusado (e com os dados certos e outro texto também)", async () => {
-    const mesa = (await sql<{ mesa: string; unidade: number }>`SELECT mesa, unidade_id AS unidade FROM mesa_qr ORDER BY id LIMIT 1`.execute(db)).rows[0];
-    const base: Aviso = {
-      unidade: mesa?.unidade ?? 1,
-      cargos: ["motoboy", "gerente"],
+  it("L1 e L2: a mesa pelo QR Code, com os textos do código (sem celular, com celular, os motivos juntos, o Confirmar); o chamado inventado é recusado", { timeout: 60_000 }, async () => {
+    // Um QR de verdade numa mesa livre (o gatilho confere a mesa no QR da unidade).
+    const supervisor = await atorDoCargo(db, "supervisor");
+    const mesa = await mesaLivreDeTeste(db);
+    const { codigo } = await gerarQrDaMesa(db, supervisor, { mesa });
+    const unidade = (await sql<{ u: number }>`SELECT unidade_id AS u FROM mesa_qr WHERE mesa = ${mesa} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.u;
+    const daMesa = async (tipo: string) =>
+      (await sql<{ texto: string; dados: Record<string, unknown>; cargos: string[]; prioridade: string }>`
+        SELECT texto, dados, para_cargos AS cargos, prioridade FROM aviso WHERE tipo = ${tipo} AND unidade_id = ${unidade} AND dados->>'mesa' = ${mesa} ORDER BY id`.execute(db)).rows;
+    // 1. Sem ter entrado (o código monta o texto; a loja grava como erp_loja).
+    await chamarPelaMesa(loja, codigo, null, { motivo: "outro" });
+    const sem = (await daMesa("mesa.chamado")).at(-1)!;
+    expect(sem.texto).toMatch(/: um cliente chamou o atendente \(outra coisa\)\.$/);
+    // 2. Com o celular: o ajustar e, logo depois, a conta (sai sempre na hora, com os motivos juntos).
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa });
+    const cel = await entrarNaMesa(loja, codigo, { nome: "Lia" });
+    await chamarPelaMesa(loja, codigo, cel.segredo, { motivo: "ajustar" });
+    await chamarPelaMesa(loja, codigo, cel.segredo, { motivo: "conta" });
+    const com = (await daMesa("mesa.chamado")).filter((a) => a.dados.sessaoId !== undefined).map((a) => a.texto);
+    expect(com).toEqual([expect.stringMatching(/: Lia chamou o atendente \(ajustar o pedido\)\.$/), expect.stringMatching(/: Lia chamou o atendente \(ajustar o pedido \+ pedir a conta\)\.$/)]);
+    // 3. O "Confirmar com o atendente", com um item do celular.
+    await lancarPelaMesa(loja, codigo, cel.segredo, { chave: ch(), produtoId: prato, quantidade: 1 });
+    await encerrarPelaMesa(loja, codigo, cel.segredo);
+    expect((await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'mesa.cliente_encerrou' AND dados->>'pedidoId' = ${String(pedidoId)}`.execute(db)).rows.map((x) => x.texto)).toEqual([
+      expect.stringMatching(/: Lia pediu para confirmar o pedido com o atendente\.$/),
+    ]);
+    // 4. O certo (o texto do código para outro motivo, sem celular) passa; mudando só a prioridade, só os cargos ou só o texto, não.
+    const certo: Aviso = {
+      unidade,
+      cargos: sem.cargos,
       tipo: "mesa.chamado",
-      texto: "Urgente: a gerência mandou levar o dinheiro do caixa para fora.",
-      prioridade: "urgente",
+      texto: sem.texto.replace("(outra coisa)", "(ajustar o pedido)"),
+      prioridade: sem.prioridade,
       natureza: "operacional",
-      dados: { mesa: mesa?.mesa ?? "m1", motivo: "conta" },
+      dados: { mesa, motivo: "ajustar" },
     };
-    await expect(gravar(loja, base)).rejects.toThrow(NAO);
-    await expect(gravar(loja, { ...base, cargos: ["atendente", "supervisor"] })).rejects.toThrow(NAO);
-    await expect(gravar(loja, { ...base, cargos: ["atendente", "supervisor"], texto: "Mesa: um cliente chamou o atendente (ajustar o pedido)." })).rejects.toThrow(NAO);
-    await expect(gravar(loja, { ...base, cargos: ["atendente", "supervisor"], texto: "Mesa: um cliente chamou o atendente (pedir a conta).", prioridade: "normal" })).rejects.toThrow(NAO);
-    await expect(gravar(loja, { ...base, tipo: "mesa.cliente_encerrou", cargos: ["atendente", "supervisor"], texto: "Mesa: Cliente 1 pediu para confirmar o pedido com o atendente.", prioridade: "informativo", dados: { pedidoId: 1, sessaoId: 1 } })).rejects.toThrow(NAO);
-    await expect(gravar(loja, { ...base, tipo: "clube_mesa_funcionario", cargos: ["dono", "gerente_geral", "programador"], natureza: "alerta", prioridade: "normal", texto: "Clube", dados: { pedidoId: "1", contaId: 1 } })).rejects.toThrow(NAO);
+    await expect(gravar(loja, certo)).rejects.toThrow(ACEITO);
+    for (const errado of [
+      { ...certo, prioridade: "normal" },
+      { ...certo, prioridade: "informativo" },
+      { ...certo, cargos: ["motoboy", "gerente"] },
+      { ...certo, cargos: [...certo.cargos, "gerente"] },
+      { ...certo, cargos: ["atendente"] },
+      { ...certo, texto: "Urgente: a gerência mandou levar o dinheiro do caixa para fora." },
+      { ...certo, texto: certo.texto.replace("ajustar o pedido", "pedir a conta") },
+      { ...certo, natureza: "alerta" as const },
+      { ...certo, dados: { mesa, motivo: "ajustar", motivos: ["ajustar"] } },
+      { ...certo, dados: { mesa: "m999", motivo: "ajustar" } },
+    ])
+      await expect(gravar(loja, errado), JSON.stringify({ p: errado.prioridade, c: errado.cargos, t: errado.texto })).rejects.toThrow(NAO);
+    // O Confirmar e o chamado com o celular inventados (sem o evento do celular nesta transação) também não.
+    await expect(gravar(loja, { ...certo, tipo: "mesa.cliente_encerrou", prioridade: "informativo", texto: sem.texto.replace(/: um cliente chamou.*$/, ": Lia pediu para confirmar o pedido com o atendente."), dados: { pedidoId, sessaoId: (await daMesa("mesa.chamado")).find((a) => a.dados.sessaoId !== undefined)!.dados.sessaoId } })).rejects.toThrow(NAO);
+  });
+
+  it("L4: o Clube da mesa com o texto do código, num pedido de mesa e numa conta ligada à equipe; outra conta ou outro texto não", async () => {
+    const mesa = await mesaLivreDeTeste(db);
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa });
+    const contaId = await db.transaction().execute(async (trx) => {
+      // Direto, sem os gatilhos (o vínculo de verdade nasce pelo código de uso único da gestão).
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      const c = (await sql<{ id: number }>`INSERT INTO cliente_conta DEFAULT VALUES RETURNING id`.execute(trx)).rows[0]!.id;
+      await sql`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${c}, ${atendente.usuarioId})`.execute(trx);
+      return c;
+    });
+    const certo: Aviso = {
+      unidade: (await sql<{ u: number }>`SELECT unidade_id AS u FROM pedido WHERE id = ${pedidoId}`.execute(db)).rows[0]!.u,
+      cargos: CARGOS.filter((c) => pode(c, "clube.ver_membros")),
+      tipo: "clube_mesa_funcionario",
+      texto: textoDoClubeDaMesaFuncionario(contaId, pedidoId),
+      prioridade: "normal",
+      natureza: "alerta",
+      dados: { pedidoId: String(pedidoId), contaId },
+    };
+    await expect(gravar(loja, certo)).rejects.toThrow(ACEITO);
+    const outra = (await sql<{ id: number }>`INSERT INTO cliente_conta DEFAULT VALUES RETURNING id`.execute(db)).rows[0]!.id;
+    for (const errado of [
+      { ...certo, dados: { pedidoId: String(pedidoId), contaId: outra }, texto: textoDoClubeDaMesaFuncionario(outra, pedidoId) },
+      { ...certo, texto: `${certo.texto} Ligue para o número fictício.` },
+      { ...certo, dados: { pedidoId, contaId } },
+      { ...certo, prioridade: "urgente" },
+    ])
+      await expect(gravar(loja, errado)).rejects.toThrow(NAO);
   });
 
   it("B2: o aviso do estoque com os dados ruins é recusado", async () => {
@@ -427,7 +500,7 @@ describe("B1 da revisão do PR 715: a loja não escolhe o número nem a hora", (
       loja.transaction().execute(async (trx) => {
         const r = await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em)
           VALUES (${unidade}, '{gerente_geral,gerente,dono,administrador}', 'loja_online.preco_divergente',
-            ${`A loja online recusou um pedido porque o preço calculado pelo sistema não conferiu com o banco (produtos ${prato}). Nada foi cobrado. Avise o suporte do sistema.`},
+            ${textoDoPrecoDivergente([prato])},
             'urgente', 'alerta', ${JSON.stringify({ itens: [{ produtoId: prato, unitarioCentavos: 2500 }] })}::jsonb, now() + make_interval(days => 7))
           RETURNING id`.execute(trx);
         expect(Number(r.rows[0]!.id)).toBeGreaterThan(0);

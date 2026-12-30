@@ -2,7 +2,7 @@
  * Qual evento de fechamento conferido o financeiro ainda tem de lançar: o MESMO filtro na fila do worker (financeiro.ts)
  * e na saúde do banco (operacao.ts). O evento é o `e` da consulta (outbox_evento e).
  *
- * Sondagem do papel da loja, B2 (migração 0198): um evento de um caixa que existe e ainda não foi conferido espera a
+ * Sondagem do papel da loja, B2 (migração 0203): um evento de um caixa que existe e ainda não foi conferido espera a
  * conferência, sem contar tentativa (antes, ele errava 5 vezes, o worker desistia e, quando o fechamento era conferido de
  * verdade, o evento verdadeiro não nascia, porque é um por caixa, e o fechamento nunca entrava no financeiro). Se o worker
  * já desistiu antes de a conferência existir (o número de um caixa que ainda não existia, ou um evento de antes desta

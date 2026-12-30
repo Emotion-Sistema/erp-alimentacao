@@ -1020,6 +1020,10 @@ export async function paraOutraPessoaPelaMesa(db: Banco, codigo: unknown, segred
  * M2 da revisão do PR 419: a conta do Clube ligada a alguém da equipe usou o Clube pelo QR da mesa fora do serviço (de turno,
  * seria recusado). Os sócios recebem um alerta por comanda e conta, só com o número da conta e do pedido.
  */
+/** O texto do alerta (o gatilho da loja, migração 0203, confere este mesmo texto; o teste compara). */
+export const textoDoClubeDaMesaFuncionario = (contaId: number, pedidoId: number) =>
+  `Clube E-MOTION: a conta nº ${contaId}, ligada a alguém da equipe, usou o Clube pelo QR Code da mesa fora do serviço (pedido ${pedidoId}). Veja em "Clube: membros", na visão "Comandas do Clube".`;
+
 async function avisarSociosDaContaDeFuncionarioNaMesa(db: Banco, unidadeId: number, pedidoId: number, contaId: number): Promise<void> {
   const ja = await sql`SELECT 1 FROM aviso WHERE tipo = 'clube_mesa_funcionario' AND dados ->> 'pedidoId' = ${String(pedidoId)}
     AND dados ->> 'contaId' = ${String(contaId)} AND criado_em > now() - interval '1 day'`.execute(db);
@@ -1028,7 +1032,7 @@ async function avisarSociosDaContaDeFuncionarioNaMesa(db: Banco, unidadeId: numb
     unidadeId,
     paraCargos: CARGOS.filter((c) => pode(c, "clube.ver_membros")),
     tipo: "clube_mesa_funcionario",
-    texto: `Clube E-MOTION: a conta nº ${contaId}, ligada a alguém da equipe, usou o Clube pelo QR Code da mesa fora do serviço (pedido ${pedidoId}). Veja em "Clube: membros", na visão "Comandas do Clube".`,
+    texto: textoDoClubeDaMesaFuncionario(contaId, pedidoId),
     prioridade: "normal",
     dados: { pedidoId: String(pedidoId), contaId },
   });

@@ -1,5 +1,5 @@
 /**
- * Migração 0198 (a fila interna e os avisos da loja pública; sondagem do papel da loja, parte b), com o executor de verdade, num
+ * Migração 0203 (a fila interna e os avisos da loja pública; sondagem do papel da loja, parte b), com o executor de verdade, num
  * banco só deste arquivo, apagado no fim: a ida cria os 2 gatilhos (o da outbox e o dos avisos, nenhum adiado), com as
  * funções sem SECURITY DEFINER, com o caminho de busca fixo e sem PUBLIC, e põe o gatilho da nota do Pago (0065) como o
  * dono; a volta deixa tudo EXATAMENTE como antes; ida de novo. As regras (o que a loja grava e o que não grava) estão em
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, idaSoDela: ida } = bancoDaMigracao("0198");
+const { URL, q, idaSoDela: ida } = bancoDaMigracao("0203");
 
 const FUNCOES = ["aviso_confere_loja", "fiscal_pedir_nota_no_pago", "outbox_evento_confere_loja"];
 const retrato = async () => ({
@@ -30,9 +30,9 @@ const retrato = async () => ({
   ),
 });
 
-describe("migração 0198: a fila interna e os avisos da loja pública", () => {
+describe("migração 0203: a fila interna e os avisos da loja pública", () => {
   it("ida: os 2 gatilhos e o gatilho da nota como o dono; a volta é exata; ida de novo", { timeout: 120_000 }, async () => {
-    // Como a implantação deixava (TABELAS_DA_LOJA.soInserir antes da 0198): a loja insere nas duas tabelas inteiras.
+    // Como a implantação deixava (TABELAS_DA_LOJA.soInserir antes da 0203): a loja insere nas duas tabelas inteiras.
     await q(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF; END $$`);
     await q("GRANT INSERT ON aviso, outbox_evento TO erp_loja");
     const antes = await retrato();
@@ -62,7 +62,7 @@ describe("migração 0198: a fila interna e os avisos da loja pública", () => {
     await q("INSERT INTO outbox_evento (tipo, agregado, agregado_id) VALUES ('caixa.fechamento_conferido', 'caixa_sessao', '1')");
     await q("ROLLBACK");
 
-    expect(await reverterUltima(URL, calado)).toBe("0198");
+    expect(await reverterUltima(URL, calado)).toBe("0203");
     expect(await retrato()).toEqual(antes);
 
     await ida();

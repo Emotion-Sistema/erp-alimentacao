@@ -498,7 +498,7 @@ export const TABELAS_DA_LOJA = {
    * loja fica registrada, decisão 0053), os avisos e alertas internos, a outbox e os históricos que a loja só acrescenta.
    */
   soInserir: [
-    // A outbox e os avisos (migração 0198, sondagem do papel da loja, B1 a B6): o banco só aceita da loja os 4 eventos do envio
+    // A outbox e os avisos (migração 0203, sondagem do papel da loja, B1 a B6): o banco só aceita da loja os 4 eventos do envio
     // do próprio pedido online (o ticket, a rodada, o pagar na entrega e a fatura inteira, com o fato existente e os dados
     // dele, só do pedido que a loja manda à cozinha: pagar na entrega ou fatura inteira) e os avisos da mesa, do "Pagar", do
     // código de entrada e da reposição do estoque (gatilhos outbox_evento_a_loja_confere e aviso_a_loja_confere). O pedido de
@@ -558,7 +558,7 @@ export const TABELAS_DA_LOJA = {
     // E28 (decisão 0068): a hora da devolução, para o link do pedido valer até 24 h depois que o dinheiro voltou. Só a hora:
     // nem o valor, nem o identificador do pagamento ou da devolução no provedor.
     loja_estorno: ["loja_pagamento_id", "estado", "estornado_em"],
-    // Desde a 0198 o gatilho da nota roda como o dono (SECURITY DEFINER) e não precisa mais desta coluna; ela fica até a
+    // Desde a 0203 o gatilho da nota roda como o dono (SECURITY DEFINER) e não precisa mais desta coluna; ela fica até a
     // limpeza das permissões da loja (só diz se o pedido tem nota, sem dado dela).
     fiscal_documento: ["pedido_id"],
     // Avisos no celular (decisão 0071): só o que a inscrição precisa para achar a do mesmo aparelho (pelo resumo do

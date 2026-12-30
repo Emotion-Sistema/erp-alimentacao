@@ -138,6 +138,10 @@ async function cardapioMudou(db: Banco, precos: { produtoId: number; escolha: Es
  * Código e banco divergem no preço (revisão da 0060, achado 5): um erro no registro (sem dado pessoal: só os produtos e os
  * preços do código) e um alerta para a gerência, para a divergência não se esconder atrás de "o preço mudou".
  */
+/** O texto do alerta (o gatilho da loja, migração 0203, confere este mesmo texto; o teste compara). */
+export const textoDoPrecoDivergente = (produtoIds: number[]) =>
+  `A loja online recusou um pedido porque o preço calculado pelo sistema não conferiu com o banco (produtos ${[...new Set(produtoIds)].join(", ")}). Nada foi cobrado. Avise o suporte do sistema.`;
+
 async function avisarPrecoDivergente(db: Banco, unidadeId: number, precos: { produtoId: number; unitarioCentavos: number }[]): Promise<void> {
   const itens = precos.map((p) => ({ produtoId: p.produtoId, unitarioCentavos: p.unitarioCentavos }));
   console.error(JSON.stringify({ nivel: "erro", mensagem: "o banco recusou o preço do cardápio calculado pelo código (pedido online)", itens }));
@@ -146,7 +150,7 @@ async function avisarPrecoDivergente(db: Banco, unidadeId: number, precos: { pro
       unidadeId,
       paraCargos: PARA_A_GERENCIA,
       tipo: "loja_online.preco_divergente",
-      texto: `A loja online recusou um pedido porque o preço calculado pelo sistema não conferiu com o banco (produtos ${[...new Set(itens.map((i) => i.produtoId))].join(", ")}). Nada foi cobrado. Avise o suporte do sistema.`,
+      texto: textoDoPrecoDivergente(itens.map((i) => i.produtoId)),
       dados: { itens },
     });
   } catch (x) {
