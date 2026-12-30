@@ -165,6 +165,8 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "sorvete.vencimento": { icone: "relogio", titulo: "Pote perto do vencimento", comoSai: "mao", destinos: [POTES] },
   // Salão, cozinha e pedidos.
   "mesa.chamado": { icone: "mesa", titulo: "Mesa chamou", comoSai: "mao", destinos: [MESAS] },
+  // O reforço do chamado sem resposta (regras 4 e 5 do responsável; migração 0199): também ao gerente da loja.
+  "mesa.chamado_reforco": { icone: "mesa", titulo: "Mesa espera resposta", comoSai: "mao", destinos: [MESAS] },
   "mesa.cliente_encerrou": { icone: "mesa", titulo: "Cliente encerrou na mesa", comoSai: "mao", destinos: [MESAS] },
   "estimativa.piorou": { icone: "relogio", titulo: "Pedido vai atrasar", comoSai: "mao", destinos: [MEUS_PEDIDOS] },
   "estimativa.parte_esperando": { icone: "relogio", titulo: "Parte do pedido esperando", comoSai: "mao", destinos: [MEUS_PEDIDOS] },
