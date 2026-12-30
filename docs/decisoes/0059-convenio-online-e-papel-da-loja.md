@@ -1031,3 +1031,112 @@ Três ficaram verdes na primeira vez, e os testes foram reforçados:
 `packages/banco/testes/migracao-0211.teste.ts`: ida, volta EXATA (todos os gatilhos e funções do esquema) e ida de novo.
 `senha-do-dia.teste.ts`: o inventário dos adiados da rodada com o novo, no mesmo evento, antes da senha. Os caminhos da loja
 (cartão, convênio com combo e tamanhos, Clube, mesa, entregas, totem) passam sem mudança. Permissões dos papéis: nenhuma muda.
+
+## Adendo S6 (30/12/2026, migração 0213): a reserva do totem e o detalhamento do consumo da loja pela ficha técnica
+
+**A sondagem do cancelamento (pedida antes de corrigir).** Pergunta: a loja invadida consegue fazer o cancelamento criar estoque?
+Testado em PostgreSQL real, com o papel `erp_loja`, num pagar na entrega de 2 burgers de 150 g:
+1. Gravar um consumo a mais (150 kg) no item, numa transação depois do envio: já era recusado ("A rodada já foi enviada: nada
+   novo entra nela.", 23514).
+2. A equipe não cancela item a item um pedido online: `cancelarItemEnviado` recusa ("a equipe não muda os itens nem o pagamento
+   dele").
+3. Gravar o detalhamento falso DENTRO do envio passava: exata 150000/1 no primeiro item e 150/1 no segundo. A S5 confere a baixa
+   e a reserva, não o detalhamento. Mesmo assim, cancelando o pedido inteiro (`cancelarPedidoOnlinePago`, com o material
+   servindo), a carne voltou exatamente ao que era antes do pedido (9400 → 9700 g). A devolução nunca passa do que a rodada
+   tirou de cada lote; o detalhamento só reparte isso entre os itens da rodada.
+**Resposta: não cria estoque.** Mas o detalhamento falso tinha dois efeitos:
+- deixava errados a divisão entre os itens e os relatórios que leem `pedido_item_consumo` (custo por produto);
+- uma fração com denominador zero ("x/0") impedia o cancelamento do pedido: a devolução parava em "Divisão por zero" e o pedido
+  não era cancelado (revisão do PR 769).
+A 0213 fecha os dois: o detalhamento só passa se for exatamente o da ficha, e a ficha nunca dá denominador zero (o rendimento é
+maior que zero).
+
+**Os furos fechados aqui.**
+- **Totem:** ele reserva no "Pagar" pelo código, no papel dele (`erp_totem`), e a 0211 só conferia a reserva da loja. Invadido, o
+  totem reservava a mais (o balcão parava de vender o item por até 25 minutos) ou zero.
+- **Detalhamento do consumo:** gravado pela loja no envio sem conferência. O totem não grava o detalhamento (não tem a
+  permissão); o worker e a gestão gravam pelo código, em outro papel.
+
+**A correção.**
+1. `loja_consumo_do_item(item)`: o detalhamento que a ficha pede para UM item, linha por linha, como o código grava
+   (montarConsumo):
+   - cada alvo (a parte, a parte do combo, o adicional) com a ficha e a versão dele;
+   - ou "sem_ficha", quando ele não tem ficha;
+   - ou "ficha_pendente", com a ficha e sem a versão;
+   - cada ingrediente ou preparo do consumo direto, com a área, a fração exata reduzida (`exata`) e a quantidade arredondada.
+2. `loja_consumo_da_rodada` (0211) passa a somar desse detalhamento. É uma conta só para a baixa, a reserva e o detalhamento.
+3. `loja_so_o_proprio_consumo_pela_ficha` (gatilho adiado no `pedido_item_consumo`, só para a loja): as linhas que a loja grava para o
+   item são EXATAMENTE as da ficha, com `EXCEPT ALL` nos dois sentidos (nem linha a menos, nem a mais, nem repetida). O motivo da
+   ficha pendente fica de fora, porque é o texto da pendência.
+4. `totem_reserva_pela_ficha` (gatilho adiado na `estoque_reserva`, só para o totem): a mesma conferência da reserva da loja.
+5. A recusa do detalhamento e a do totem entram no `fichaNaoConferiu`. O "Pagar" da loja e o do totem tentam mais uma vez
+   sozinhos, numa transação nova. Recusados de novo:
+   - o cliente recebe "O cardápio mudou agora. Confira e toque em Pagar de novo." (409);
+   - a loja grava o alerta da gerência; o totem não grava avisos (nem tem a permissão), fica o registro, sem dado do cliente;
+   - nada é gravado.
+
+**Ordem no fim da transação.** O detalhamento é gravado antes da baixa. Por isso, com a ficha lida errada no envio, a primeira
+recusa passa a ser a do consumo. A conferência da baixa (0211) continua testada pelo ataque que grava o detalhamento certo e a
+baixa sem linhas.
+
+**Limites.**
+- A conta continua a do código (S5-H2): mudar `montarConsumo` pede mudar `loja_consumo_do_item` numa migração nova. O teste
+  sorteado compara as duas, agora também linha por linha do detalhamento.
+- **O motivo da "ficha pendente" não é conferido** (revisão do PR 769, L3). É texto livre de até 500 caracteres (a pendência que o
+  código escreve), fica fora da comparação e não afeta o estoque: a linha pendente não baixa, não reserva e não devolve nada.
+
+**Revisão do PR 769 (30/12/2026).** A revisão sorteou 3550 rodadas, sem nenhuma diferença.
+- **L1 (desempenho):** a conferência do detalhamento sai logo quando a linha não é a de maior número do item. Assim ela roda uma vez
+  por item, e uma linha a mais gravada depois na mesma transação vira a de maior número e confere tudo de novo. Na revisão, um
+  carrinho de 30 linhas caiu de 1248 ms para 682 ms.
+- **L2 (alerta do totem):** a função estreita `totem_ficha_divergente_avisar(token, produtos)`, no modelo de
+  `totem_chamado_abrir`:
+  - grava em nome do totem o aviso `totem.ficha_divergente` para a gerência;
+  - recebe só os números dos produtos (de 1 a 100, sem repetir, existindo), nenhum dado do cliente;
+  - grava no máximo um aviso por hora por unidade;
+  - é SECURITY DEFINER, com o caminho fixo, e só `erp_totem` executa (`papeis-regras.ts` e `ensaio-local.sh`).
+  O "Pagar" do totem chama essa função quando a segunda tentativa falha.
+- **L3:** o motivo da ficha pendente (acima).
+- **Conferência do PR 769:**
+  - `totem_ficha_divergente_avisar` só grava em READ COMMITTED; fora dele devolve `false` e não grava. Em REPEATABLE READ, 5
+    transações ao mesmo tempo gravaram 5 avisos, porque cada uma não via o aviso das outras depois da trava.
+  - A saída antecipada da conferência do consumo depende do `FOR SHARE` na rodada em `pedido_so_no_envio` (0031). Quem tirar
+    essa trava abre o furo de duas transações ao mesmo tempo gravarem consumo no mesmo item, cada conferência passando sozinha.
+    Isso está escrito também no comentário da 0213.
+  - Teste: em REPEATABLE READ e em SERIALIZABLE devolve `false` e não grava nada. Sabotagem (sem a condição do isolamento):
+    vermelha.
+- **Testes:**
+  - o alerta do totem no ataque x50;
+  - um por hora (o segundo, também de outro totem da unidade, não grava; passada a hora, grava);
+  - token inválido, produto repetido, inexistente ou nenhum não gravam;
+  - a loja, a gestão e o worker recebem "permission denied";
+  - o "x/0" da loja é recusado e nada é gravado.
+- **Sabotagens, vermelhas:** a conferência do consumo saindo na linha de maior número (o contrário do certo); sem o limite por
+  hora; sem a chamada do alerta no totem.
+
+**Testes.**
+- `packages/dominio/testes/loja-consumo-e-totem-pela-ficha.teste.ts` (papéis reais da loja e do totem):
+  - o detalhamento do pagar na entrega de verdade passa;
+  - o x1000 no primeiro item é recusado nas duas tentativas, com a frase, o alerta e nada gravado;
+  - cada linha gravada duas vezes é recusada;
+  - gravar depois do envio já era recusado;
+  - o consumo inventado numa transação montada à mão é recusado;
+  - o cancelamento do pedido inteiro devolve exatamente a baixa;
+  - a reserva de verdade do totem passa; a x50 é recusada nas duas tentativas, com a frase e nada gravado; errada só na
+    primeira tentativa, passa na segunda.
+- `loja-baixa-e-reserva-pela-ficha.teste.ts`: os ataques que leem a ficha errada no envio agora caem no consumo; entrou o da
+  baixa sem linhas com o detalhamento certo (cai na baixa).
+- `loja-ficha-conta-sorteada.teste.ts`: as 200 rodadas também comparam o detalhamento linha a linha.
+- `packages/banco/testes/migracao-0213.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 10, todas vermelhas:
+- sem a conferência do consumo;
+- o consumo conferido só num sentido;
+- `EXCEPT` sem o `ALL`;
+- sem a reserva do totem;
+- a fração sem reduzir;
+- sem a linha sem ficha;
+- sem a linha da ficha pendente;
+- o totem sem a segunda tentativa;
+- a recusa do totem fora do `fichaNaoConferiu`;
+- o consumo fora do `fichaNaoConferiu`.

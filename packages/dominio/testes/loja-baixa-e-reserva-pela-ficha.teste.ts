@@ -79,6 +79,16 @@ const LER_ITENS = /("i"\."quantidade")(,)/;
 const vezesNaFicha = (fator: number) => (t: string) => (t.includes('from "ficha_item" as "i"') ? t.replace(LER_ITENS, `$1 * ${fator} as "quantidade"$2`) : t);
 /** A pendência anotada da ficha some da leitura: o código acha que a ficha pendente está completa e baixa o que ela não pede. */
 const semPendencia = (t: string) => (t.includes('from "ficha_pendencia"') ? t.replace('from "ficha_pendencia" where', 'from "ficha_pendencia" where false and') : t);
+/**
+ * A baixa sem linhas, com o detalhamento do consumo certo: a linha do movimento não é gravada e o saldo "anda" zero (o resto da
+ * baixa, o item do movimento e o total do item, segue). Só a conferência da baixa pela ficha (0211) recusa.
+ */
+const baixaSemLinhas = (t: string) =>
+  t.includes("INSERT INTO estoque_movimento_linha")
+    ? t.replace("ORDER BY x.ordem", "WHERE false ORDER BY x.ordem")
+    : t.includes("UPDATE estoque_saldo s SET quantidade = s.quantidade + x.q")
+      ? t.replace("SET quantidade = s.quantidade + x.q", "SET quantidade = s.quantidade + 0 * x.q")
+      : t;
 const semItensNaFicha = (t: string) => (t.includes('from "ficha_item" as "i"') ? t.replace('where "i"."versao_id" in', 'where false and "i"."versao_id" in') : t);
 const COMECO = /^\s*begin/i;
 /** Só depois da reserva (no envio), em cada tentativa: o "Pagar" reserva certo e o envio baixa errado. */
@@ -106,7 +116,7 @@ function soNaPrimeiraTentativa(f: (t: string) => string) {
  * O "Pagar" da loja invadida recusado pela conferência da ficha nas DUAS tentativas: a frase ao cliente (409, nunca 500), o
  * motivo no registro (reserva ou baixa), o alerta da gerência com os produtos e nada gravado com a chave.
  */
-async function recusadoPelaFicha(p: Promise<unknown>, motivo: "reserva" | "baixa", produtos: number[]) {
+async function recusadoPelaFicha(p: Promise<unknown>, motivo: "reserva" | "baixa" | "consumo", produtos: number[]) {
   const registro = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'loja_online.ficha_divergente'`.execute(db)).rows[0]!.n;
   const pedidos = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido`.execute(db)).rows[0]!.n;
@@ -429,9 +439,13 @@ describe("a loja invadida (reescreve o que o código lê do banco)", () => {
     expect(await somaDoEstoque()).toBe(antes);
   });
 
-  it("baixar ZERO no envio (a reserva certa, e o envio sem os itens da ficha): recusado, nada vai para a cozinha", async () => {
+  it("baixar ZERO no envio (a reserva certa, e o envio sem os itens da ficha; e o detalhamento certo sem as linhas): recusado, nada vai para a cozinha", async () => {
     const antes = await somaDoEstoque();
     reescrever = depoisDaReserva(semItensNaFicha);
+    // Desde a 0213 (S6), o detalhamento do consumo errado é a primeira recusa do fim da transação (ele é gravado antes da baixa).
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "consumo", [prod.burger!.id]);
+    // Com o detalhamento certo e a baixa sem linhas (o saldo fica igual): a conferência da baixa recusa.
+    reescrever = baixaSemLinhas;
     await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "baixa", [prod.burger!.id]);
     expect(await somaDoEstoque()).toBe(antes);
   });
@@ -439,9 +453,9 @@ describe("a loja invadida (reescreve o que o código lê do banco)", () => {
   it("baixar a mais (x 2) e a menos (x 0,5) no envio: recusado", async () => {
     const antes = await somaDoEstoque();
     reescrever = depoisDaReserva(vezesNaFicha(2));
-    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "baixa", [prod.burger!.id]);
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "consumo", [prod.burger!.id]);
     reescrever = depoisDaReserva(vezesNaFicha(0.5));
-    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "baixa", [prod.burger!.id]);
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.burger!.id, quantidade: 1 }]), "consumo", [prod.burger!.id]);
     expect(await somaDoEstoque()).toBe(antes);
   });
 
@@ -450,7 +464,7 @@ describe("a loja invadida (reescreve o que o código lê do banco)", () => {
     reescrever = semPendencia;
     await recusadoPelaFicha(pixPelaLoja(atacante, [{ produtoId: prod.pendente!.id, quantidade: 1 }]), "reserva", [prod.pendente!.id]);
     reescrever = depoisDaReserva(semPendencia);
-    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.pendente!.id, quantidade: 1 }]), "baixa", [prod.pendente!.id]);
+    await recusadoPelaFicha(naEntregaPelaLoja(atacante, [{ produtoId: prod.pendente!.id, quantidade: 1 }]), "consumo", [prod.pendente!.id]);
     expect(await somaDoEstoque()).toBe(antes);
   });
 
