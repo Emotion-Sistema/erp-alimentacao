@@ -11,19 +11,32 @@ import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL, q, idaSoDela: ida, semGatilhos } = bancoDaMigracao("0201");
 
-const NOVAS = ["clube_boas_vindas_vez(integer, integer, timestamptz)", "clube_boas_vindas_adiada_confere()", "pedido_conta_evento_boas_vindas_na_entrega()"];
+const NOVAS = [
+  "clube_boas_vindas_vez(integer, integer, timestamptz)",
+  "clube_boas_vindas_decidir(integer, integer, timestamptz)",
+  "clube_boas_vindas_adiada_confere()",
+  "clube_pedido_pago_pelo_convenio(integer)",
+  "pedido_conta_evento_boas_vindas_na_entrega()",
+  "pedido_conta_evento_boas_vindas_convenio()",
+];
 const textos = async () =>
   (
     await q<{ f: string; d: string }>(
       `SELECT p.proname AS f, pg_get_functiondef(p.oid) AS d FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-       WHERE n.nspname = 'public' AND p.proname IN ('clube_ponto_movimento_confere', 'loja_pagamento_presente_boas_vindas', 'clube_boas_vindas_vez', 'clube_boas_vindas_adiada_confere', 'pedido_conta_evento_boas_vindas_na_entrega')
+       WHERE n.nspname = 'public' AND p.proname IN ('clube_ponto_movimento_confere', 'loja_pagamento_presente_boas_vindas', 'clube_boas_vindas_vez', 'clube_boas_vindas_decidir', 'clube_boas_vindas_adiada_confere', 'clube_pedido_pago_pelo_convenio', 'pedido_conta_evento_boas_vindas_na_entrega', 'pedido_conta_evento_boas_vindas_convenio')
        ORDER BY 1`,
     )
   ).map((x) => [x.f, x.d]);
 const gatilhos = async () =>
-  (await q<{ g: string }>("SELECT pg_get_triggerdef(oid) AS g FROM pg_trigger WHERE tgname = 'pedido_conta_evento_boas_vindas_na_entrega'")).map((x) => x.g);
-const DO_PRESENTE =
-  "CREATE TRIGGER pedido_conta_evento_boas_vindas_na_entrega AFTER INSERT ON public.pedido_conta_evento FOR EACH ROW WHEN ((new.tipo = 'quitada'::text)) EXECUTE FUNCTION pedido_conta_evento_boas_vindas_na_entrega()";
+  (
+    await q<{ g: string }>(
+      "SELECT pg_get_triggerdef(oid) AS g FROM pg_trigger WHERE tgname IN ('pedido_conta_evento_boas_vindas_na_entrega', 'pedido_conta_evento_boas_vindas_convenio') ORDER BY tgname",
+    )
+  ).map((x) => x.g);
+const DO_PRESENTE = [
+  "CREATE TRIGGER pedido_conta_evento_boas_vindas_convenio AFTER INSERT ON public.pedido_conta_evento FOR EACH ROW WHEN ((new.tipo = 'quitada'::text)) EXECUTE FUNCTION pedido_conta_evento_boas_vindas_convenio()",
+  "CREATE TRIGGER pedido_conta_evento_boas_vindas_na_entrega AFTER INSERT ON public.pedido_conta_evento FOR EACH ROW WHEN ((new.tipo = 'quitada'::text)) EXECUTE FUNCTION pedido_conta_evento_boas_vindas_na_entrega()",
+];
 const pode = async (papel: string, f: string) => (await q<{ ok: boolean }>("SELECT has_function_privilege($1, $2, 'EXECUTE') AS ok", [papel, f]))[0]!.ok;
 const papelExiste = async (papel: string) => (await q("SELECT 1 FROM pg_roles WHERE rolname = $1", [papel])).length > 0;
 
@@ -33,10 +46,10 @@ describe("migração 0201: as boas-vindas do Clube no Pago do caixa do pagar na 
     expect(antes.map((x) => x[0])).toEqual(["clube_ponto_movimento_confere", "loja_pagamento_presente_boas_vindas"]);
     expect(await gatilhos()).toEqual([]);
     await ida();
-    expect(await gatilhos()).toEqual([DO_PRESENTE]);
+    expect(await gatilhos()).toEqual(DO_PRESENTE);
     const t = Object.fromEntries(await textos());
-    expect(Object.keys(t)).toHaveLength(5);
-    expect(t.loja_pagamento_presente_boas_vindas).toMatch(/vez := clube_boas_vindas_vez\(o\.conta_id, o\.id, mb\.entrou_em\)/);
+    expect(Object.keys(t)).toHaveLength(8);
+    expect(t.loja_pagamento_presente_boas_vindas).toMatch(/clube_boas_vindas_decidir\(o\.conta_id, o\.id, mb\.entrou_em\) <> 'ganha'/);
     expect(t.clube_ponto_movimento_confere).toMatch(/clube_boas_vindas_vez\(NEW\.conta_id, o\.id, mb\.entrou_em\) <> 'ganha'/);
     expect(t.clube_ponto_movimento_confere).toMatch(/loja_na_entrega_pago_do_caixa\(o\.id\) IS NOT DISTINCT FROM NEW\.por/);
     for (const f of NOVAS) {
@@ -49,7 +62,7 @@ describe("migração 0201: as boas-vindas do Clube no Pago do caixa do pagar na 
     expect(await tabela()).toBe(true);
     const depois = await textos();
     // Com uma marca de adiado gravada (por fora dos gatilhos, só neste banco), a volta é recusada (histórico, RC-17).
-    await semGatilhos("INSERT INTO clube_boas_vindas_adiada (loja_pedido_id, conta_id) VALUES (999001, 1)");
+    await semGatilhos("INSERT INTO clube_boas_vindas_adiada (loja_pedido_id, conta_id, motivo) VALUES (999001, 1, 'convenio')");
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0201 não volta/);
     await semGatilhos("DELETE FROM clube_boas_vindas_adiada");
     expect(await reverterUltima(URL, calado)).toBe("0201");
@@ -58,6 +71,6 @@ describe("migração 0201: as boas-vindas do Clube no Pago do caixa do pagar na 
     expect(await gatilhos()).toEqual([]);
     await ida();
     expect(await textos()).toEqual(depois);
-    expect(await gatilhos()).toEqual([DO_PRESENTE]);
+    expect(await gatilhos()).toEqual(DO_PRESENTE);
   });
 });

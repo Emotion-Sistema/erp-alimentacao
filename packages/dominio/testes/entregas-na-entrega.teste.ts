@@ -19,6 +19,8 @@ import {
   cadastrarEstacao,
   calcularConta,
   cancelarPedidoOnlinePago,
+  decidirPedidoDeVinculo,
+  ligarContaAoConvenio,
   contaDaSessao,
   copiaDosDadosDaConta,
   entrarComCodigo,
@@ -64,6 +66,8 @@ import {
   revogarEstacao,
   sairComASaida,
   salvarBairroDaLojaOnline,
+  salvarConvenio,
+  salvarPessoaDoConvenio,
   salvarCategoria,
   salvarConfigDaLojaOnline,
   salvarFicha,
@@ -1598,10 +1602,11 @@ describe("boas-vindas do Clube no pagar na entrega: no Pago do caixa, no primeir
     await onlinePago(conta);
     expect(await boasVindas(conta)).toEqual([]);
     // A marca forjada: sem um anterior em aberto, recusada; a gestão (erp_app) nem grava.
-    expect((await erroDoBanco(sql`INSERT INTO clube_boas_vindas_adiada (loja_pedido_id, conta_id) VALUES (${b.id}, ${conta})`.execute(db))).message).toMatch(/sem um pedido anterior em aberto/);
+    for (const motivo of ["anterior_em_aberto", "presente_de_pe", "convenio"])
+      expect((await erroDoBanco(sql`INSERT INTO clube_boas_vindas_adiada (loja_pedido_id, conta_id, motivo) VALUES (${b.id}, ${conta}, ${motivo})`.execute(db))).message, motivo).toMatch(/sem o motivo de verdade/);
     const app = await bancoDoPapel(db, "erp_app");
     try {
-      expect((await erroDoBanco(sql`INSERT INTO clube_boas_vindas_adiada (loja_pedido_id, conta_id) VALUES (${b.id}, ${conta})`.execute(app))).message).toMatch(/permission denied|permissão negada/);
+      expect((await erroDoBanco(sql`INSERT INTO clube_boas_vindas_adiada (loja_pedido_id, conta_id, motivo) VALUES (${b.id}, ${conta}, 'anterior_em_aberto')`.execute(app))).message).toMatch(/permission denied|permissão negada/);
     } finally {
       await app.destroy();
     }
@@ -1620,5 +1625,107 @@ describe("boas-vindas do Clube no pagar na entrega: no Pago do caixa, no primeir
       expect(erros).toEqual([]);
       expect(await boasVindas(conta)).toEqual([{ loja_pedido_id: a.o.id, pontos: BOAS_VINDAS, por: caixa.usuarioId, estornado: false }]);
     }
+  });
+
+  it("revisão 2 do PR 737, L1: o anterior em aberto é cancelado entre a decisão e a marca (pausa forçada no banco): o online decide de novo e ganha", { timeout: 120_000 }, async () => {
+    await ligar();
+    const conta = await membroDoClube();
+    const a = await pedirNaEntrega(conta, { forma: "dinheiro" });
+    const b = await onlineSemConfirmar(conta);
+    // Uma pausa só neste banco, só na marca deste pedido, ANTES da conferência da marca (os gatilhos vão em ordem de nome).
+    await sql.raw(`CREATE FUNCTION teste_pausa_da_marca() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.loja_pedido_id = ${b.id} THEN PERFORM pg_sleep(3); END IF; RETURN NEW; END $$`).execute(db);
+    await sql`CREATE TRIGGER a_teste_pausa_da_marca BEFORE INSERT ON clube_boas_vindas_adiada FOR EACH ROW EXECUTE FUNCTION teste_pausa_da_marca()`.execute(db);
+    try {
+      const confirmacao = confirmarOnline(b.txid);
+      // Espera a confirmação chegar na pausa (a vez já foi calculada como "adiada") e cancela o anterior nesse meio tempo.
+      let pausado = false;
+      for (let i = 0; i < 200 && !pausado; i++) {
+        pausado = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND datname = current_database() AND pid <> pg_backend_pid()`.execute(db)).rows[0]!.n > 0;
+        if (!pausado) await new Promise((r) => setTimeout(r, 25));
+      }
+      expect(pausado).toBe(true);
+      // Sem devolver material ao estoque (a confirmação do online segura as linhas do estoque até o fim; o cancelamento
+      // esperaria por ela e a janela não aconteceria).
+      await cancelarPedidoOnlinePago(db, gerente, { pedidoId: a.pedidoId, motivo: "Teste encerrado", materialServe: false, chave: `cancela-${randomUUID()}`, aPedidoDoCliente: false }, null);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND datname = current_database() AND pid <> pg_backend_pid()`.execute(db)).rows[0]!.n).toBe(1);
+      await confirmacao;
+    } finally {
+      await sql`DROP TRIGGER a_teste_pausa_da_marca ON clube_boas_vindas_adiada`.execute(db);
+      await sql`DROP FUNCTION teste_pausa_da_marca()`.execute(db);
+    }
+    // Sem a nova decisão, o pedido ficaria sem o presente e sem a marca (e seguraria os próximos).
+    expect(await boasVindas(conta)).toEqual([{ loja_pedido_id: b.id, pontos: BOAS_VINDAS, por: (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id, estornado: false }]);
+    expect((await sql`SELECT 1 FROM clube_boas_vindas_adiada WHERE loja_pedido_id = ${b.id}`.execute(db)).rows).toEqual([]);
+  });
+
+  it("revisão 2 do PR 737, L2: o pedido pago com o presente de pé noutro fica adiado; o presente sai com o cancelamento e o próximo pago ganha (nunca dois de pé)", { timeout: 120_000 }, async () => {
+    await ligar();
+    const conta = await membroDoClube();
+    const p1 = await onlinePago(conta);
+    const p2 = await onlinePago(conta);
+    expect((await boasVindas(conta)).map((y) => [y.loja_pedido_id, y.estornado])).toEqual([[p1.id, false]]);
+    expect((await sql<{ m: string }>`SELECT motivo AS m FROM clube_boas_vindas_adiada WHERE loja_pedido_id = ${p2.id}`.execute(db)).rows).toEqual([{ m: "presente_de_pe" }]);
+    // O pedido 1 é cancelado pela gerência (a devolução pelo provedor): o presente sai por estorno (H59).
+    await cancelarPedidoOnlinePago(db, gerente, { pedidoId: p1.pedido_id, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave: `cancela-${randomUUID()}` }, { pix, cartao: null });
+    expect((await boasVindas(conta)).map((y) => [y.loja_pedido_id, y.estornado])).toEqual([[p1.id, true]]);
+    // O pedido 3 ganha (o 2, pago com o presente de pé, não segura); o 4 não (o do 3 está de pé).
+    const p3 = await onlinePago(conta);
+    const p4 = await onlinePago(conta);
+    expect((await boasVindas(conta)).map((y) => [y.loja_pedido_id, y.estornado])).toEqual([
+      [p1.id, true],
+      [p3.id, false],
+    ]);
+    expect((await sql<{ m: string }>`SELECT motivo AS m FROM clube_boas_vindas_adiada WHERE loja_pedido_id = ${p4.id}`.execute(db)).rows).toEqual([{ m: "presente_de_pe" }]);
+    // Nunca dois de pé ao mesmo tempo.
+    expect((await boasVindas(conta)).filter((y) => !y.estornado)).toHaveLength(1);
+  });
+
+  it("revisão 2 do PR 737, L3: o pedido pago inteiro pelo convênio não dá o presente (H54) e não segura: o próximo pago ganha", { timeout: 120_000 }, async () => {
+    await ligar();
+    const conta = await membroDoClube();
+    // O convênio da empresa (paga tudo, 20% de desconto) e a conta ligada a ele (a pessoa com o CPF de teste).
+    const dono = await atorDoCargo(db, "dono");
+    const categoria = (await sql<{ c: number }>`SELECT categoria_id AS c FROM produto WHERE id = ${burger}`.execute(db)).rows[0]!.c;
+    const cpf = cpfFicticio();
+    const regras = {
+      empresa: nome("Empresa Boas-vindas"),
+      cnpj: null,
+      contato: null,
+      ativo: true,
+      vigenciaInicio: "2026-01-01",
+      vigenciaFim: null,
+      desconto: { tipo: "porcento", porcento: 20 },
+      categorias: [categoria],
+      dias: [0, 1, 2, 3, 4, 5, 6],
+      horario: null,
+      identificacao: "cpf",
+      quemPaga: "empresa",
+      limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 },
+      canais: ["salao", "balcao", "delivery"],
+      unidadesOnline: 5,
+    };
+    const convenioId = (
+      await salvarConvenio(db, dono, {
+        regras,
+      })
+    ).id;
+    await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Boas-vindas"), cpf });
+    await ligarContaAoConvenio(loja, segredoDe(conta), { cpf });
+    const vinculo = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${conta} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
+    await decidirPedidoDeVinculo(db, dono, { pedidoId: vinculo.id, aprovar: true, codigo: vinculo.codigo });
+    // O pedido do convênio, para retirar: a empresa paga tudo (resto zero), no próprio "Pagar".
+    const corpo = { chave: `bv-conv-${randomUUID()}`, receber: "retirada" as const, itens: [{ produtoId: burger, quantidade: 1 }] };
+    const rev = await revisarPedidoOnline(loja, corpo, { contaId: conta, pagamentoNoAmbiente: true, simulacao: true });
+    expect(rev).toMatchObject({ aPagarCentavos: 0 });
+    await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos, aPagarVistoCentavos: 0 }, { contaId: conta, segredoDaConta: segredoDe(conta) }, pix);
+    const x = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE chave = loja_chave_resumo(${corpo.chave})`.execute(db)).rows[0]!.id;
+    expect(await boasVindas(conta)).toEqual([]);
+    // O próximo pedido pago pela pessoa (sem convênio: a entrega, que o convênio de teste não cobre inteiro) ganha.
+    // O convênio sai de vigor (uma versão nova, inativo): o próximo pedido é pago pela pessoa, online.
+    await salvarConvenio(db, dono, { id: convenioId, regras: { ...regras, ativo: false }, motivo: "Fim do teste das boas-vindas" });
+    const y = await onlinePago(conta);
+    expect((await boasVindas(conta)).map((z) => z.loja_pedido_id)).toEqual([y.id]);
+    expect((await sql<{ m: string }>`SELECT motivo AS m FROM clube_boas_vindas_adiada WHERE loja_pedido_id = ${x}`.execute(db)).rows).toEqual([{ m: "convenio" }]);
   });
 });

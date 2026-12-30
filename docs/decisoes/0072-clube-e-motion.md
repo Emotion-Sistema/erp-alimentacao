@@ -2160,27 +2160,44 @@ aniversário ganharam um pedido pago de teste (`pedidoPagoDeTeste`, em `apoio.ts
   dela estiver em aberto (enviado à cozinha, sem pagar e sem cancelar), mesmo que outros pedidos tenham ido à cozinha antes.
   Exemplo: (1) um pagar na entrega fica em aberto; (2) um online pago não ganha (há um anterior em aberto); (3) o primeiro é
   cancelado; (4) o próximo pedido pago ganha. Continua: nunca mais de um presente de pé por conta; o cancelado não conta.
-- **Como a H209 fica garantida (a escolha mais simples que é segura):** o pedido pago que não ganhou SÓ porque havia um pedido
-  anterior em aberto ganha uma **marca de adiado** (`clube_boas_vindas_adiada`, só de inserção, gravada pelo próprio gatilho
-  das boas-vindas, com o presente ligado e o membro ativo). A vez de um pedido (`clube_boas_vindas_vez`) é:
-  "não" se algum anterior foi pago sem a marca; "adiada" se há anterior em aberto; "ganha" se nenhum anterior está em aberto e
-  todo anterior pago foi adiado. Como a marca só nasce com a 0201 e só com o presente ligado, todo pedido pago antes (ou com o
-  presente desligado) continua sem a marca e segura o presente: ninguém ganha por pedido antigo. Uma data de corte não bastaria
-  para o presente desligado e ligado de novo depois. A marca forjada é recusada pelo banco (só entra com um anterior em aberto),
-  a gestão e o worker só leem, e a volta da 0201 é recusada com marca gravada (histórico, RC-17).
+- **Como a H209 fica garantida (a escolha mais simples que é segura):** o pedido pago que não ganhou e não deve segurar os
+  próximos ganha uma **marca de adiado** (`clube_boas_vindas_adiada`, só de inserção, com o motivo), gravada pelos gatilhos das
+  boas-vindas com o presente ligado e o membro ativo. A vez de um pedido (`clube_boas_vindas_vez`) é: "não" se algum anterior
+  foi pago sem a marca; "adiada" se há anterior em aberto; "ganha" se nenhum anterior está em aberto e todo anterior pago foi
+  adiado. Como a marca só nasce com a 0201 e só com o presente ligado, todo pedido pago antes (ou com o presente desligado)
+  continua sem a marca e segura o presente: ninguém ganha por pedido antigo. Uma data de corte não bastaria para o presente
+  desligado e ligado de novo depois. A marca forjada é recusada pelo banco (só entra com o motivo de verdade), a gestão e o
+  worker só leem, e a volta da 0201 é recusada com marca gravada (histórico, RC-17).
+- **Os motivos da marca:**
+  - `anterior_em_aberto`: havia um pedido anterior em aberto (o caso de canto, "Ganha no próximo").
+  - `presente_de_pe` (**decisão do coordenador em 29/12/2026, pela recomendação, com a autorização do responsável**; revisão 2
+    do PR 737, L2): o pedido foi pago enquanto o presente de outro pedido estava de pé. Se esse presente sair (o pedido dele
+    cancelado, H59), o próximo pedido pago ganha: o pedido pago no meio tempo não segura. Exemplo: o pedido 1 ganha; o 2 é pago
+    (adiado); o 1 é cancelado e o presente sai; o 3 é pago e ganha. Continua um presente de pé por conta, no máximo (a trava da
+    conta e a conferência do extrato).
+  - `convenio` (**decisão do coordenador em 29/12/2026**; revisão 2 do PR 737, L3): o pedido pago inteiro pela empresa do
+    convênio (o "resto zero", 0175) não dá o presente (H54) e não segura: o próximo pedido pago ganha. A marca é gravada no
+    evento "quitada" desse pedido (`pedido_conta_evento_boas_vindas_convenio`); nada muda no convênio nem na fatura.
+- **A janela entre a decisão e a marca** (revisão 2 do PR 737, L1): se o pedido anterior em aberto for cancelado (ou pago)
+  noutra transação entre o cálculo da vez e a gravação da marca, a marca é recusada; a decisão (`clube_boas_vindas_decidir`)
+  é feita de novo na mesma transação (até três vezes): ganha, se a vez virou "ganha", ou fica marcada. Assim o pedido nunca
+  fica sem o presente e sem a marca por causa dessa janela.
 - **Como:** o gatilho `pedido_conta_evento_boas_vindas_na_entrega` (no "quitada" do pedido para pagar na entrega, com o Pago
   do caixa de pé, `loja_na_entrega_pago_do_caixa`); autor: o caixa que marcou Pago (RC-17); um presente que não confere nunca
   derruba o Pago (como no online). As boas-vindas do online usam a mesma vez (e gravam a mesma marca). A conferência do extrato
   aceita as boas-vindas pelo Pago do caixa só com esse autor (o mesmo do ganho; revisão do PR 737, L1) e só na vez "ganha".
 - **O texto para o cliente** (regras dos prêmios, versão 2026-12-29): "Presente de boas-vindas: {pontos} no seu primeiro pedido
   pelo app depois de entrar no Clube, quando ele for pago (online ou na entrega), válidos por {dias}..." (antes: "no seu
-  primeiro pedido pago pelo app", que não valia para o pagar na entrega). **O dossiê jurídico precisa receber o texto novo**
-  (`docs/juridico/clube-premios/modelo.html`, a linha dos presentes).
+  primeiro pedido pago pelo app", que não valia para o pagar na entrega). O dossiê jurídico recebeu o texto novo
+  (`docs/juridico/clube-premios/modelo.html`, a linha dos presentes; revisão 2 do PR 737, L4).
 - **Testes** (`entregas-na-entrega.teste.ts`, PostgreSQL real): o primeiro pedido é o pagar na entrega (uma vez; toque
   repetido, outro caixa e um "quitada" a mais não dão outra; o online seguinte não ganha); o pagar na entrega em aberto e
   depois o online pago; o cancelado antes do Pago e o próximo pago ganha; o cancelamento depois tira o presente e ele volta no
   próximo pedido pago; dois caixas ao mesmo tempo; sem retroativo e a forjada recusada; o autor conferido pelo banco; o caso
-  de canto ("ganha no próximo"); a marca só com o presente ligado, a marca forjada recusada; a corrida entre o Pago do caixa e
-  a confirmação de um online da mesma conta (um presente só). `migracao-0201.teste.ts`: ida, volta recusada com marca, volta
-  letra por letra e ida. Sabotagens: a vez sem a marca (o caso de canto fica vermelho), toda anterior paga como adiada (sem
-  retroativo e presente desligado vermelhos), a conferência sem o Pago do caixa e sem o autor (vermelhos).
+  de canto ("ganha no próximo"); a marca só com o presente ligado, a marca forjada recusada (os três motivos); a corrida entre
+  o Pago do caixa e a confirmação de um online da mesma conta (um presente só); a janela entre a decisão e a marca, com uma
+  pausa forçada no banco (o anterior cancelado no meio: o pedido ganha); o pago com o presente de pé noutro (o próximo ganha
+  depois do cancelamento; nunca dois de pé); o pedido pago inteiro pelo convênio (não segura). `migracao-0201.teste.ts`: ida,
+  volta recusada com marca, volta letra por letra e ida. Sabotagens: a vez sem a marca (o caso de canto fica vermelho), toda
+  anterior paga como adiada (sem retroativo e presente desligado vermelhos), a conferência sem o Pago do caixa e sem o autor,
+  a decisão sem a nova tentativa (a janela), o pago com o presente de pé sem a marca e o convênio sem a marca (vermelhos).

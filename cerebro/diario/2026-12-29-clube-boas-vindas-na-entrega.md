@@ -29,3 +29,12 @@
 - L4: corrida entre o Pago do caixa e a confirmação de um online da mesma conta: um presente só.
 - Lição: o servidor PostgreSQL "próprio" na porta 5744 era de outro agente (a porta estava ocupada e o initdb não subiu); criei
   um banco lá por engano e apaguei pelo nome. Conferir a porta livre ANTES de subir o servidor.
+
+## Revisão 2 do PR 737 (aprovado; L1 a L4 com decisões do coordenador, autorizado pelo responsável)
+- L1: a janela entre a vez e a marca: `clube_boas_vindas_decidir` decide de novo na mesma transação quando a marca é recusada.
+  Teste com pausa forçada no banco (um gatilho só do teste, antes da conferência) e o anterior cancelado no meio. Lição: o
+  cancelamento com devolução ao estoque esperava a confirmação (as linhas do estoque); no teste, sem devolver material.
+- L2: a marca ganhou o motivo: `presente_de_pe` (pago com o presente de outro de pé; o próximo ganha depois que ele sair).
+- L3: `convenio` (o pago inteiro pela empresa não segura), gravado no "quitada" do resto zero; sem mexer no convênio.
+- L4: o dossiê jurídico com o texto novo.
+- Sabotagens: sem a nova tentativa, sem a marca do presente de pé, sem a marca do convênio (vermelhos).

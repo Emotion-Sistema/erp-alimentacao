@@ -11,6 +11,8 @@ END $$;
 
 DROP TRIGGER pedido_conta_evento_boas_vindas_na_entrega ON pedido_conta_evento;
 DROP FUNCTION pedido_conta_evento_boas_vindas_na_entrega();
+DROP TRIGGER pedido_conta_evento_boas_vindas_convenio ON pedido_conta_evento;
+DROP FUNCTION pedido_conta_evento_boas_vindas_convenio();
 
 CREATE OR REPLACE FUNCTION loja_pagamento_presente_boas_vindas() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -194,6 +196,8 @@ BEGIN
 END $$;
 
 
+DROP FUNCTION clube_boas_vindas_decidir(integer, integer, timestamptz);
 DROP FUNCTION clube_boas_vindas_vez(integer, integer, timestamptz);
 DROP TABLE clube_boas_vindas_adiada;
 DROP FUNCTION clube_boas_vindas_adiada_confere();
+DROP FUNCTION clube_pedido_pago_pelo_convenio(integer);
