@@ -695,7 +695,7 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   pagamento em todas as regras** (revisão do PR 775): a conta paga pelo sócio não recebe pagamento pela empresa, não muda (versão
   nova) e não é cancelada até o aporte ser estornado, pela pessoa ou pelo worker (gatilhos no pagamento, na versão e no
   cancelamento, com a mesma trava). As rotinas automáticas (motoboy e compra) tratam o aporte como "já tem pagamento": não
-  cancelam nem mudam, só avisam: "Esta conta foi paga pelo sócio <nome>. Estorne o aporte em Movimento dos sócios e depois acerte
+  cancelam nem mudam, só avisam: "Esta conta foi paga pelo sócio <nome>. Peça a um sócio para estornar o aporte e depois acerte
   esta mesma conta. Não lance outra." Na gaveta, Pagar e Mudar somem.
 
 ### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
@@ -724,4 +724,9 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   estorno, do roteiro do motoboy (14 → aporte → -14 → +14: a conta fica, um aviso só, nenhuma conta nova) e da compra desfeita
   com aporte (a conta fica, só o aviso); a corrida do aporte com o pagamento da mesma conta, 40 rodadas, um só entra e zero
   impasses. O ensaio da homologação passou a falhar quando a consulta da loja dá erro por outro motivo que não a permissão
-  (o nome errado `aparelho_porta` passava em silêncio). `SET LOCAL lock_timeout` na 0220. Testes e 3 sabotagens (o aviso, as visões e o aviso resolvido).
+  (o nome errado `aparelho_porta` passava em silêncio). `SET LOCAL lock_timeout` na 0220.
+- **2ª rodada da revisão do PR 775:** no aporte, toda conferência do estado da conta (da loja, não cancelada, sem outro aporte,
+  sem pagamento, o valor) acontece DEPOIS da trava da conta; testes de corrida com pausa forçada no meio (o aporte enquanto a
+  conta é cancelada à mão e enquanto o worker cancela a conta do motoboy zerado: o aporte é recusado) e uma sabotagem. Os
+  avisos dizem "Peça a um sócio para estornar o aporte" e, quando a conta deixou de ser devida (o devido zerado, a compra
+  desfeita), "e depois cancele esta mesma conta". **Não publicar sem o PR 9b** (a tela): sem ela, ninguém estorna o aporte. Testes e 3 sabotagens (o aviso, as visões e o aviso resolvido).

@@ -208,6 +208,19 @@ describe("a conta paga pelo sócio não parece devida (D58)", () => {
   });
 });
 
+/** Pausa forçada (só no teste): o cancelamento DESTA conta segura a trava 1,5 s antes de confirmar (2ª rodada do PR 775, B1). */
+async function comPausaNoCancelamento<T>(dbDono: Banco, contaId: number, corpo: () => Promise<T>): Promise<T> {
+  const nome = `teste_pausa_cancelamento_${contaId}`;
+  await sql.raw(`CREATE FUNCTION ${nome}() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.conta_id = ${contaId} THEN PERFORM pg_sleep(1.5); END IF; RETURN NEW; END $f$;
+    CREATE TRIGGER ${nome} AFTER INSERT ON fin_conta_pagar_cancelamento FOR EACH ROW EXECUTE FUNCTION ${nome}();`).execute(dbDono);
+  try {
+    return await corpo();
+  } finally {
+    await sql.raw(`DROP TRIGGER ${nome} ON fin_conta_pagar_cancelamento; DROP FUNCTION ${nome}();`).execute(dbDono);
+  }
+}
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 describe("o aporte em vigor conta como pagamento (revisão do PR 775, B1, L2 e L3)", () => {
   async function contaAprovada(valor = 7_000) {
     const plano = await verPlanoDeContas(db, adm);
@@ -225,12 +238,27 @@ describe("o aporte em vigor conta como pagamento (revisão do PR 775, B1, L2 e L
     const det = await verContaAPagar(db, financeiro, { id: c.id });
     expect(det.podePagar).toBe(false);
     expect(det.podeMudar).toBe(false);
-    expect((await erroDe(cancelarContaAPagar(db, financeiro, { id: c.id, motivo: "Não era desta loja" }))).message).toContain("estorne o aporte");
+    expect((await erroDe(cancelarContaAPagar(db, financeiro, { id: c.id, motivo: "Não era desta loja" }))).message).toContain("peça a um sócio para estornar o aporte");
     const a = det.atual;
     const mudar = () => mudarContaAPagar(db, financeiro, { chave: chave(), id: c.id, versao: 1, motivo: "Valor certo", categoriaId: a.categoriaId, descricao: a.descricao, competencia: a.competencia, fornecedorId: a.fornecedorId, parcelas: [{ vencimento: hoje, valorCentavos: 90_000 }] });
-    expect((await erroDe(mudar())).message).toContain("estorne o aporte");
+    expect((await erroDe(mudar())).message).toContain("peça a um sócio para estornar o aporte");
     await estornarMovimentoDoSocio(app, dono, { id: m.id, motivo: "Lançado na conta errada" });
     expect((await mudar()).atual.valorCentavos).toBe(90_000);
+  });
+
+  it("o aporte enquanto a conta é cancelada à mão (pausa forçada no meio): o aporte vê o cancelamento e é recusado", { timeout: 60_000 }, async () => {
+    const { cancelarContaAPagar } = await import("../src/index");
+    const c = await contaAprovada(7_100);
+    const [cancelou, aportou] = await comPausaNoCancelamento(db, c.id, async () => {
+      const cancelar = cancelarContaAPagar(app, financeiro, { id: c.id, motivo: "Não era desta loja" });
+      await esperar(400);
+      const aporte = lancarMovimentoDoSocio(app, dono, aporteDa(c.id, 7_100));
+      return Promise.allSettled([cancelar, aporte]);
+    });
+    expect(cancelou.status).toBe("fulfilled");
+    expect(aportou.status).toBe("rejected");
+    expect(String((aportou as PromiseRejectedResult).reason.message)).toContain("cancelada");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_socio_movimento WHERE conta_pagar_id = ${c.id}`.execute(db)).rows[0]!.n).toBe(0);
   });
 
   it("o aporte e o pagamento da mesma conta ao mesmo tempo, 40 rodadas: um só entra, sem impasse (40P01)", { timeout: 240_000 }, async () => {

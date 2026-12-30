@@ -448,7 +448,7 @@ describe("a compra paga pelo sócio (revisão do PR 775, B1)", () => {
     expect((await verContaAPagar(db, financeiro, { id: c! })).situacao).not.toBe("cancelada");
     expect(await acertos(c!)).toEqual(["avisada"]);
     const texto = (await sql<{ texto: string }>`SELECT a.texto FROM fin_conta_pagar_compra_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${c!}`.execute(db)).rows[0]!.texto;
-    expect(texto).toContain(`Esta conta foi paga pelo sócio ${socio.nome}. Estorne o aporte em Movimento dos sócios e depois acerte esta mesma conta. Não lance outra.`);
+    expect(texto).toContain(`Esta conta foi paga pelo sócio ${socio.nome}. Peça a um sócio para estornar o aporte e depois cancele esta mesma conta. Não lance outra.`);
   });
 });
 

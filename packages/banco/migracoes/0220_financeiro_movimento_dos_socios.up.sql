@@ -60,19 +60,20 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM fin_conta c WHERE c.id = NEW.conta_financeira_id AND c.unidade_id = NEW.unidade_id AND c.ativa) THEN
     RAISE EXCEPTION 'Escolha uma conta do financeiro ativa da loja.' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.conta_pagar_id IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM fin_conta_pagar c WHERE c.id = NEW.conta_pagar_id AND c.unidade_id = NEW.unidade_id
-      AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = c.id)) THEN
-    RAISE EXCEPTION 'A conta a pagar é de outra loja ou está cancelada.' USING ERRCODE = 'check_violation';
-  END IF;
-  -- A conta paga pelo sócio, uma vez só (o dobro): a conta travada PRIMEIRO, como no pagamento (a mesma ordem: sem impasse;
-  -- revisão do PR 775, L2); nenhum outro aporte em vigor (não estornado) para ela; a conta sem pagamento em vigor (já paga pela
-  -- empresa: não); o aporte IGUAL ao valor da versão que vale (nem menos, nem mais; B2).
+  -- A conta paga pelo sócio, uma vez só (o dobro): a conta travada PRIMEIRO, como no pagamento e no cancelamento (a mesma
+  -- ordem: sem impasse; revisão do PR 775, L2), e TODA conferência do estado da conta DEPOIS da trava (2ª rodada, B1: o
+  -- cancelamento que entra enquanto o aporte espera é visto). A conta da loja e não cancelada; nenhum outro aporte em vigor
+  -- (não estornado) para ela; sem pagamento em vigor (já paga pela empresa: não); o aporte IGUAL ao valor da versão que vale.
   IF NEW.conta_pagar_id IS NOT NULL THEN
     PERFORM 1 FROM fin_conta_pagar WHERE id = NEW.conta_pagar_id FOR UPDATE;
+    IF NOT EXISTS (
+      SELECT 1 FROM fin_conta_pagar c WHERE c.id = NEW.conta_pagar_id AND c.unidade_id = NEW.unidade_id
+        AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = c.id)) THEN
+      RAISE EXCEPTION 'A conta a pagar é de outra loja ou está cancelada.' USING ERRCODE = 'check_violation';
+    END IF;
     IF EXISTS (SELECT 1 FROM fin_socio_movimento m WHERE m.conta_pagar_id = NEW.conta_pagar_id
                AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno x WHERE x.movimento_id = m.id)) THEN
-      RAISE EXCEPTION 'Esta conta a pagar já foi paga por um aporte do sócio (estorne aquele aporte antes).' USING ERRCODE = 'check_violation';
+      RAISE EXCEPTION 'Esta conta a pagar já foi paga por um aporte do sócio: peça a um sócio para estornar aquele aporte antes.' USING ERRCODE = 'check_violation';
     END IF;
     IF EXISTS (SELECT 1 FROM fin_conta_pagar_baixa b WHERE b.conta_id = NEW.conta_pagar_id
                AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)) THEN
@@ -104,8 +105,8 @@ BEGIN
              AND NOT EXISTS (SELECT 1 FROM public.fin_socio_movimento_estorno x WHERE x.movimento_id = m.id)) THEN
     RAISE EXCEPTION '%', CASE TG_TABLE_NAME
       WHEN 'fin_conta_pagar_baixa' THEN 'Esta conta já foi paga com o dinheiro do sócio (aporte): não registre outro pagamento.'
-      WHEN 'fin_conta_pagar_versao' THEN 'Esta conta foi paga pelo sócio (aporte): estorne o aporte em Movimento dos sócios antes de mudar a conta.'
-      ELSE 'Esta conta foi paga pelo sócio (aporte): estorne o aporte em Movimento dos sócios antes de cancelar a conta.' END
+      WHEN 'fin_conta_pagar_versao' THEN 'Esta conta foi paga pelo sócio (aporte): peça a um sócio para estornar o aporte antes de mudar a conta.'
+      ELSE 'Esta conta foi paga pelo sócio (aporte): peça a um sócio para estornar o aporte antes de cancelar a conta.' END
       USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;

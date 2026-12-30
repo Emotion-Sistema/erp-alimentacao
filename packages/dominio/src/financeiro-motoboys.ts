@@ -19,7 +19,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
-import { falhaPassageira, textoDaConta } from "./financeiro-compras";
+import { falhaPassageira, textoDaConta, textoDoPagoPeloSocio } from "./financeiro-compras";
 import { ItensComErro } from "./itens-com-erro";
 
 export const PRESTACOES_POR_VOLTA = 200;
@@ -197,7 +197,7 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"versao" | "cancelad
         trx,
         c.unidade_id,
         "diferenca",
-        `A prestação ${daPrestacao(p)} recebeu uma diferença: o devido agora é ${reais(novo)} e a conta a pagar está com ${reais(antes)}. Esta conta foi paga pelo sócio ${textoDaConta(c.pelo_socio, 80)}. Estorne o aporte em Movimento dos sócios e depois acerte esta mesma conta. Não lance outra.`,
+        `A prestação ${daPrestacao(p)} recebeu uma diferença: o devido agora é ${reais(novo)} e a conta a pagar está com ${reais(antes)}. ${textoDoPagoPeloSocio(c.pelo_socio, novo === 0)}`,
         { contaId: a.conta_id, prestacaoId: a.prestacao_id, ajusteId: a.ajuste_id, devidoCentavos: novo, valorDaContaCentavos: antes },
       ),
     );

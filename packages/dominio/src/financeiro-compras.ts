@@ -74,6 +74,15 @@ export function textoDaConta(texto: string, maximo: number): string {
 }
 
 /**
+ * O aviso das rotinas automáticas (motoboy e compra) quando a conta paga pelo sócio (aporte em vigor) recebe um acerto
+ * (revisão do PR 775): nunca "lance outra"; quem estorna o aporte é um sócio (a tela é do PR 9b). Quando a conta deixou de
+ * ser devida (o devido zerado, a compra desfeita), depois do estorno a conta se cancela; senão, se acerta.
+ */
+export function textoDoPagoPeloSocio(socio: string, cancelar: boolean): string {
+  return `Esta conta foi paga pelo sócio ${textoDaConta(socio, 80)}. Peça a um sócio para estornar o aporte e depois ${cancelar ? "cancele" : "acerte"} esta mesma conta. Não lance outra.`;
+}
+
+/**
  * O valor da compra agora e quantas linhas sem custo ainda faltam: por item da entrada, o valor da correção de custo mais nova
  * (o valor certo daquela linha do item) ou, sem correção, o informado na entrada (só as linhas com custo).
  */
@@ -234,7 +243,7 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"cancelada" | "versa
         trx,
         c.unidade_id,
         a.tipo === "estorno" ? "desfeita" : "corrigida",
-        `${a.tipo === "estorno" ? `A entrada de mercadoria da conta "${c.descricao}" foi desfeita.` : `O custo da entrada de mercadoria da conta "${c.descricao}" foi corrigido: a compra agora é ${reais(novoValor!)}.`} Esta conta foi paga pelo sócio ${textoDaConta(c.pelo_socio, 80)}. Estorne o aporte em Movimento dos sócios e depois acerte esta mesma conta. Não lance outra.`,
+        `${a.tipo === "estorno" ? `A entrada de mercadoria da conta "${c.descricao}" foi desfeita.` : `O custo da entrada de mercadoria da conta "${c.descricao}" foi corrigido: a compra agora é ${reais(novoValor!)}.`} ${textoDoPagoPeloSocio(c.pelo_socio, a.tipo === "estorno" || novoValor === 0)}`,
         { contaId: a.conta_id, entradaId: a.entrada },
       ),
     );

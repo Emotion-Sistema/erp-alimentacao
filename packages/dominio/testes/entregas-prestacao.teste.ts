@@ -243,6 +243,20 @@ const semGatilhos = (texto: ReturnType<typeof sql>) =>
   });
 const versaoAtual = async () => (await verRegraDoMotoboy(db, socio)).vigente.versaoId;
 
+
+/** Pausa forçada (só no teste): o cancelamento DESTA conta segura a trava 1,5 s antes de confirmar (2ª rodada do PR 775, B1). */
+async function comPausaNoCancelamento<T>(dbDono: Banco, contaId: number, corpo: () => Promise<T>): Promise<T> {
+  const nome = `teste_pausa_cancelamento_${contaId}`;
+  await sql.raw(`CREATE FUNCTION ${nome}() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.conta_id = ${contaId} THEN PERFORM pg_sleep(1.5); END IF; RETURN NEW; END $f$;
+    CREATE TRIGGER ${nome} AFTER INSERT ON fin_conta_pagar_cancelamento FOR EACH ROW EXECUTE FUNCTION ${nome}();`).execute(dbDono);
+  try {
+    return await corpo();
+  } finally {
+    await sql.raw(`DROP TRIGGER ${nome} ON fin_conta_pagar_cancelamento; DROP FUNCTION ${nome}();`).execute(dbDono);
+  }
+}
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 describe("a prestação de contas no caixa: as entregas, sem valores (RC-14; RC-12)", () => {
   it("o caixa confere e fecha as entregas sem ver valor nenhum; o sistema grava o valor de cada uma; nada marca Pago", async () => {
     await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 700, contaNaoEntregue: false });
@@ -1195,6 +1209,27 @@ describe("a prestação vira conta a pagar ao motoboy (E30 PR 8; H35 da 0073)", 
     expect(texto).toContain("Cancele esta conta em Contas a pagar, estornando o pagamento antes. Não lance outra.");
   });
 
+  it("o aporte enquanto o worker cancela a conta do motoboy zerado (pausa forçada no meio): o aporte é recusado", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { lancarMovimentoDoSocio } = await import("../src/index");
+    const { prestacaoId } = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    const [c] = await contaDa(prestacaoId);
+    const hoje = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS d FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]!.d;
+    await ajustar(fin, prestacaoId, -1_400, "Entregas pagas em outra prestação");
+    const [cancelou, aportou] = await comPausaNoCancelamento(db, c!, async () => {
+      const worker = lancarPrestacoesDosMotoboys(conferente);
+      await esperar(400);
+      const aporte = lancarMovimentoDoSocio(db, socio, { chave: `aporte-moto-${randomUUID()}`, socioId: socio.usuarioId, tipo: "aporte", valorCentavos: 1_400, dia: hoje, contaPagarId: c!, descricao: "Pago ao motoboy pelo sócio" });
+      return Promise.allSettled([worker, aporte]);
+    });
+    expect(cancelou.status).toBe("fulfilled");
+    expect(aportou.status).toBe("rejected");
+    expect(String((aportou as PromiseRejectedResult).reason.message)).toContain("cancelada");
+    expect((await verContaAPagar(db, fin, { id: c! })).situacao).toBe("cancelada");
+    expect(await acertosDa(c!)).toEqual(["cancelada"]);
+  });
+
   it("14 → aporte do sócio → -14 → +14 (revisão do PR 775, B1): a conta paga pelo sócio não é cancelada nem muda; só avisa", { timeout: 120_000 }, async () => {
     const fin = await atorDoCargo(db, "financeiro");
     const { lancarMovimentoDoSocio } = await import("../src/index");
@@ -1210,7 +1245,8 @@ describe("a prestação vira conta a pagar ao motoboy (E30 PR 8; H35 da 0073)", 
     expect(det.atual.valorCentavos).toBe(1_400);
     const aviso = (await sql<{ texto: string }>`SELECT a.texto FROM fin_conta_pagar_motoboy_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${c!} ORDER BY k.ajuste_id`.execute(db)).rows;
     expect(aviso).toHaveLength(1);
-    expect(aviso[0]!.texto).toContain(`Esta conta foi paga pelo sócio ${socio.nome}. Estorne o aporte em Movimento dos sócios e depois acerte esta mesma conta. Não lance outra.`);
+    // O devido zerado: depois do estorno, cancele (2ª rodada do PR 775, L1).
+    expect(aviso[0]!.texto).toContain(`Esta conta foi paga pelo sócio ${socio.nome}. Peça a um sócio para estornar o aporte e depois cancele esta mesma conta. Não lance outra.`);
     await ajustar(fin, prestacaoId, 1_400, "Era desta prestação, afinal");
     await lancarPrestacoesDosMotoboys(conferente);
     expect(await acertosDa(c!)).toEqual(["avisada", "nada"]);
