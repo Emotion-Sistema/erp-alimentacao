@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EstadoDaMesa, MesaPublica } from "@erp/dominio";
-import { vendavel, type EscolhaNaTela, type ItemDoCardapioNaMesa } from "@erp/dominio/cardapio";
+import { precoDoCartao, vendavel, type EscolhaNaTela, type ItemDoCardapioNaMesa } from "@erp/dominio/cardapio";
 import { NOME_DO_CHAMADO, type MotivoDoChamado } from "@erp/dominio/pedidos";
 import { textoDosPontos } from "@erp/dominio/clube-pontos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
@@ -499,7 +499,8 @@ export function Mesa({ codigo }: { codigo: string }) {
                 <div>
                   <b>{p.nome}</b>
                   <small className="mq-suave">
-                    {p.escolhas ? `a partir de ${textoDosCentavos(p.precoCentavos)}` : textoDosCentavos(p.precoCentavos)}
+                    {/* O menor preço à venda agora (`precoDoCartao`, decisão 0080), como nos cartões da loja online e do totem. */}
+                    {precoDoCartao(p).aPartirDe ? `a partir de ${textoDosCentavos(precoDoCartao(p).precoCentavos)}` : textoDosCentavos(precoDoCartao(p).precoCentavos)}
                     {!pode ? (p.situacao === "fora_do_horario" && p.voltaAs ? ` · volta às ${p.voltaAs}` : " · indisponível agora") : ""}
                   </small>
                 </div>
