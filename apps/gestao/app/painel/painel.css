@@ -174,3 +174,16 @@
 
 /* A lista da origem (Painéis, decisão 0081): "Pedido 123" numa linha só; no celular a tabela vira cartões (pn-tabela--cartoes). */
 .pn-origem__pedido { white-space: nowrap; }
+
+/* Painéis, PR 2 (decisão 0081): o número dentro de uma tabela ou bloco é um botão que abre a lista que o forma. */
+.pn-celula {
+  min-height: var(--alvo-controle); padding: 0 var(--espaco-2); border: 0; border-radius: var(--raio-controle); background: transparent;
+  color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: right; cursor: pointer; white-space: nowrap;
+}
+.pn-celula:hover { background: color-mix(in srgb, var(--cor-texto) 3%, transparent); text-decoration: underline; text-underline-offset: 3px; }
+.pn-celula:focus-visible { outline: none; box-shadow: var(--anel-foco); }
+.pn-celula--total { display: grid; gap: 4px; width: 100%; margin: 0 0 var(--espaco-3); padding: var(--espaco-2); text-align: left; white-space: normal; }
+.pn-celula--total strong { font-size: 1.25rem; }
+.pn-celula--total span { font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.casca .pn-bloco__subtitulo { margin: var(--espaco-4) 0 var(--espaco-2); font-size: 0.9375rem; }
+.casca .pn__nota--bloco { margin: 0 0 var(--espaco-3); }

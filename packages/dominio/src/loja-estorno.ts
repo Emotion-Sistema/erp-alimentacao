@@ -743,7 +743,9 @@ export async function cancelarPedidoOnlinePago(
     if (await contaQuitada(trx, d.pedidoId))
       await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por)
         VALUES (${d.pedidoId}, 'reaberta', (SELECT total_centavos FROM pedido_conta_evento WHERE pedido_id = ${d.pedidoId} ORDER BY id DESC LIMIT 1), ${quem.usuarioId})`.execute(trx);
-    // 5. Cada item enviado, pelo cancelamento de sempre (movimento compensatório quando o material serve).
+    // 5. Cada item enviado, pelo cancelamento de sempre (movimento compensatório quando o material serve). Os Painéis (decisão
+    // 0081, seção 5) reconhecem estes cancelamentos como UM "pedido inteiro cancelado" pela chave `loja-online-<pedido
+    // online>-<item>` (paineis.ts, `linhasCanceladas`): mudar a chave muda lá também.
     const itens = (
       await sql<{ id: number; quantidade: number; rodada_id: number; movimento_id: string | null; produto: string; cancelado: number; devolvido: number }>`
         SELECT i.id, i.quantidade, i.rodada_id, r.movimento_id::text AS movimento_id, pr.nome AS produto,

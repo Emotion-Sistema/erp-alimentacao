@@ -131,7 +131,7 @@ async function origemInteira(a: Ator, pedido: PedidoDaOrigem, quando: { agora: D
   for (let p = 2; p <= primeira.paginas; p++) linhas.push(...(await origemDoNumero(db, a, { ...pedido, pagina: p }, quando)).linhas);
   return { primeira, linhas };
 }
-const somaDosValores = (linhas: ListaDeOrigem["linhas"]) => linhas.reduce((t, l) => t + (l.valorCentavos ?? 0), 0);
+const somaDosValores = (linhas: ListaDeOrigem["linhas"]) => linhas.reduce((t, l) => t + ("valorCentavos" in l ? (l.valorCentavos ?? 0) : 0), 0);
 const quantidadeDasLinhas = (linhas: ListaDeOrigem["linhas"]) => linhas.reduce((t, l) => t + (l.tipo === "pedido" ? l.quantidade : 0), 0);
 
 /**
@@ -328,15 +328,15 @@ describe("quem vê o quê (H1 da decisão 0081)", () => {
     (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${usuarioId} AND acao = ${acao} AND resultado = 'recusado' AND alvo_tipo = 'paineis'`.execute(db)).rows[0]!.n;
 
   it("a vista de cada cargo (a tabela H1, escrita à parte)", () => {
-    const tudo = { dinheiro: true, pedidos: true, soSalao: false, margem: true, periodos: ["hoje", "ontem", "7dias", "mes", "personalizado"], canais: ["mesa", "balcao", "retirada", "totem", "delivery"] };
+    const tudo = { dinheiro: true, pedidos: true, soSalao: false, margem: true, equipe: true, periodos: ["hoje", "ontem", "7dias", "mes", "personalizado"], canais: ["mesa", "balcao", "retirada", "totem", "delivery"] };
     const esperado: Record<string, unknown> = {
       dono: tudo,
       administrador: tudo,
       gerente_geral: tudo,
       programador: tudo,
       gerente: { ...tudo, margem: false, periodos: ["hoje", "ontem", "7dias"] },
-      financeiro: { ...tudo, pedidos: false },
-      supervisor: { dinheiro: false, pedidos: true, soSalao: true, margem: false, periodos: ["hoje", "ontem", "7dias"], canais: ["mesa", "balcao", "retirada", "totem"] },
+      financeiro: { ...tudo, pedidos: false, equipe: false },
+      supervisor: { dinheiro: false, pedidos: true, soSalao: true, margem: false, equipe: false, periodos: ["hoje", "ontem", "7dias"], canais: ["mesa", "balcao", "retirada", "totem"] },
       atendente: null,
       caixa: null,
       cozinheira: null,
@@ -374,7 +374,7 @@ describe("quem vê o quê (H1 da decisão 0081)", () => {
     expect(p.porHoraEm).toBe("centavos");
     const o = await origemDoNumero(db, na(financeiro, u), { periodo: "7dias", alvo: "vendas" }, agora);
     expect(o.forma).toBe("dias");
-    expect(o.soma).toEqual({ centavos: 5180 + 1100 + 2990 + 700, pedidos: null, quantidade: null });
+    expect(o.soma).toEqual({ centavos: 5180 + 1100 + 2990 + 700, pedidos: null, quantidade: null, eventos: null });
     expect(o.linhas).toEqual([
       { tipo: "dia", dia: "2026-11-13", valorCentavos: 700 },
       { tipo: "dia", dia: "2026-11-14", valorCentavos: 5180 + 1100 + 2990 },
@@ -399,7 +399,7 @@ describe("quem vê o quê (H1 da decisão 0081)", () => {
     ]);
     await conferirTodosOsNumeros(na(supervisor, u), p);
     const o = await origemDoNumero(db, na(supervisor, u), { alvo: "pedidos" }, agora);
-    expect(o.soma).toEqual({ centavos: null, pedidos: 2, quantidade: 4 });
+    expect(o.soma).toEqual({ centavos: null, pedidos: 2, quantidade: 4, eventos: null });
     expect(o.linhas.every((l) => l.tipo === "pedido" && l.valorCentavos === null && l.canal !== "delivery")).toBe(true);
     // Nenhum valor em R$ na resposta.
     expect(JSON.stringify([p, o])).not.toMatch(/"valorCentavos":\d|"centavos":\d|"vendasCentavos":\{/);

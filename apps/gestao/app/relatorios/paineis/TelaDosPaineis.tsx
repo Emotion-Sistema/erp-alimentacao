@@ -24,6 +24,7 @@ import { Campo } from "../../Campo";
 import { JanelaModal } from "../../pecas/JanelaModal";
 import { BarrasDoPainel, BlocoDoPainel, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../../painel/Painel";
 import { GavetaDaOrigem, type NumeroAberto, type NumeroEsperado } from "./GavetaDaOrigem";
+import { BlocosDaEquipe } from "./BlocosDaEquipe";
 
 type Metrica = "vendas" | "pedidos" | "ticket";
 const NOME_DA_METRICA: Record<Metrica, string> = { vendas: "Vendas", pedidos: "Pedidos", ticket: "Tíquete médio" };
@@ -40,7 +41,7 @@ function variacao(n: NumeroComparado): Variacao {
  * O número do painel (deste cálculo) que a lista aberta tem de somar: a gaveta compara e, se diferir, atualiza o painel. Depois
  * de atualizar, o número sai do painel novo (a hora ou o produto que sumiu do painel fica sem conferência).
  */
-function esperadoDoNumero(p: PaineisDeVendas, a: NumeroAberto): NumeroEsperado {
+function esperadoDoNumero(p: PaineisDeVendas, a: Pick<NumeroAberto, "alvo" | "hora" | "produtoId">): NumeroEsperado {
   const de = (medida: NumeroEsperado["medida"], n: { atual: number | null; anterior: number } | null | undefined): NumeroEsperado => ({ medida, atual: n?.atual ?? null, anterior: n?.anterior ?? null });
   switch (a.alvo) {
     case "vendas":
@@ -57,6 +58,8 @@ function esperadoDoNumero(p: PaineisDeVendas, a: NumeroAberto): NumeroEsperado {
       const m = p.maisVendidos?.find((x) => x.produtoId === a.produtoId);
       return de("quantidade", m ? { atual: m.quantidade, anterior: m.anterior } : null);
     }
+    default:
+      return { medida: "centavos", atual: null, anterior: null };
   }
 }
 
@@ -76,7 +79,8 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
   const numeroDe = (m: Metrica) => (m === "vendas" ? p.vendasCentavos : m === "pedidos" ? p.pedidos : p.ticketCentavos)!;
   const valorDe = (m: Metrica, v: number) => (m === "pedidos" ? numero(v) : reais(v));
 
-  const abrir = (alvo: AlvoDaOrigem, titulo: string, extra: { hora?: number; produtoId?: number } = {}) => setAberto({ alvo, titulo, ...extra });
+  const abrir = (alvo: AlvoDaOrigem, titulo: string, extra: { hora?: number; produtoId?: number } = {}) =>
+    setAberto({ alvo, titulo, ...extra, esperadoDe: (q) => esperadoDoNumero(q, { alvo, ...extra }) });
 
   const verPersonalizado = () => {
     if (!de || !ate) return setErroDoPeriodo("Escolha a data inicial e a final.");
@@ -85,10 +89,11 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
     if (ate > p.hoje) return setErroDoPeriodo("A data final não pode passar de hoje.");
     setErroDoPeriodo("");
     setPersonalizado(false);
-    router.push(enderecoDosPaineis({ periodo: "personalizado", de, ate, ...(f.canal ? { canal: f.canal } : {}) }));
+    router.push(enderecoDosPaineis({ ...f, periodo: "personalizado", de, ate }));
   };
 
-  const doFiltro = { ...(f.canal ? { canal: f.canal } : {}) };
+  // Trocar o período mantém os outros filtros (canal, atendente, categoria).
+  const doFiltro = { ...(f.canal ? { canal: f.canal } : {}), ...(f.atendenteId ? { atendenteId: f.atendenteId } : {}), ...(f.categoriaId ? { categoriaId: f.categoriaId } : {}) };
   const tituloDaHora = emReais ? "Vendas por hora do dia" : "Pedidos por hora do dia";
 
   return (
@@ -99,9 +104,11 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
           <span className="pn__intervalo" data-testid="intervalo">
             {intervalo}
           </span>
-          {(f.canal || p.vista.soSalao) && (
+          {(f.canal || p.vista.soSalao || f.atendenteId || f.categoriaId) && (
             <span className="pn__selos">
               {f.canal && <SeloDeSituacao situacao="info">{NOME_DO_CANAL_DOS_PAINEIS[f.canal]}</SeloDeSituacao>}
+              {f.atendenteId && <SeloDeSituacao situacao="info">{p.nomesDoFiltro.atendente ?? "Atendente"}</SeloDeSituacao>}
+              {f.categoriaId && <SeloDeSituacao situacao="info">{p.nomesDoFiltro.categoria ?? "Categoria"}</SeloDeSituacao>}
               {p.vista.soSalao && <SeloDeSituacao situacao="info">Só o salão</SeloDeSituacao>}
             </span>
           )}
@@ -135,6 +142,30 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
           ]}
         />
       </div>
+      {p.opcoes.categorias.length > 0 && (
+        <div className="pn__filtros">
+          <PeriodosDoPainel
+            rotulo="Categoria"
+            atual={f.categoriaId ? String(f.categoriaId) : "todas"}
+            opcoes={[
+              { id: "todas", texto: "Todas as categorias", href: enderecoDosPaineis({ ...f, categoriaId: undefined }) },
+              ...p.opcoes.categorias.map((c) => ({ id: String(c.id), texto: c.nome, href: enderecoDosPaineis({ ...f, categoriaId: c.id }) })),
+            ]}
+          />
+        </div>
+      )}
+      {p.opcoes.atendentes && p.opcoes.atendentes.length > 0 && (
+        <div className="pn__filtros">
+          <PeriodosDoPainel
+            rotulo="Atendente"
+            atual={f.atendenteId ? String(f.atendenteId) : "todos"}
+            opcoes={[
+              { id: "todos", texto: "Toda a equipe", href: enderecoDosPaineis({ ...f, atendenteId: undefined }) },
+              ...p.opcoes.atendentes.map((a) => ({ id: String(a.id), texto: a.nome, href: enderecoDosPaineis({ ...f, atendenteId: a.id }) })),
+            ]}
+          />
+        </div>
+      )}
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
 
       <NumerosDoPainel rotulo="Números do período">
@@ -196,11 +227,13 @@ export function TelaDosPaineis({ p, erro }: { p: PaineisDeVendas; erro?: string 
         )}
       </div>
 
+      <BlocosDaEquipe p={p} abrir={setAberto} />
+
       {aberto && (
         <GavetaDaOrigem
           filtro={f}
           numero={aberto}
-          esperado={esperadoDoNumero(p, aberto)}
+          esperado={aberto.esperadoDe(p)}
           instante={p.agora}
           comparacao={p.comparacao}
           fuso={p.fuso}
