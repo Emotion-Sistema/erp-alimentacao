@@ -384,6 +384,10 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - L3: os três tipos estão no catálogo da central de alertas, com título, ícone e o destino `/financeiro/contas-a-pagar`
   (exige `financeiro.ver`). L4: `lock_timeout` de 5 s na ida da 0205. L5: o aviso vale até o fim do dia da loja.
 - L6 (fica como está): um aviso por conta, como pede o H23; o coordenador pergunta ao responsável se ele prefere um resumo.
+- Terceira rodada (N1 a N5): a versão nova só resolve o aviso se a parcela avisada mudou de vencimento ou de valor (mudar só
+  o texto não resolve); o pagamento resolve por comparação de valores (o que falta agora na parcela, na versão avisada, menor
+  que o `falta_centavos` da marca), não por horário: o pagamento gravado no mesmo instante do aviso conta, e o estorno faz o
+  aviso voltar; o aviso da atrasada cita também a parcela que vence hoje; uma marca por aviso (`UNIQUE (aviso_id)`).
 
 ### Evidência
 - `packages/dominio/testes/financeiro-contas-a-pagar-aviso.teste.ts`: atrasada, vence hoje e vence amanhã avisam; depois de

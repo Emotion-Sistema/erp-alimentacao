@@ -12,3 +12,7 @@
   extenso, com o programador (D33); os três tipos no catálogo da central com destino Contas a pagar; `lock_timeout` na ida; o
   aviso vale até o fim do dia da loja. Testes novos: gerente não sócio sem nada na caixa, fuso às 23h59 e 0h01, as quatro
   formas de resolver. 9 sabotagens novas, todas vermelhas.
+- Terceira rodada do 765 (N1 a N5): versão nova só resolve se a parcela avisada mudou; pagamento por comparação de valores
+  (teste com o pagamento numa transação aberta enquanto o aviso sai: o aviso espera a trava da conta pela chave estrangeira
+  da marca e os dois gravam "no mesmo instante"); estorno faz o aviso voltar; a atrasada cita a parcela de hoje; UNIQUE no
+  aviso. 5 sabotagens novas, todas vermelhas.
