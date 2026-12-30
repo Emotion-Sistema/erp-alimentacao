@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FonteDaTela } from "../../fonte";
 import { CartaoSemConfirmacao, EsperandoACobrancaDeAntes, FimDaCobrancaDeAntes } from "../../fonte/retomada";
-import { ErroDoServidor } from "../../fonte/servidor";
+import { ConferindoOCartao, ErroDoServidor } from "../../fonte/servidor";
 import { ehDoCartao, type CobrancaNaTela, type FormaDePagar, type ModoDeComer, type MotivoParaDesconectar, type PedidoDoTotem, type RevisaoDoPedido, type SituacaoDoPagamento } from "../../fonte/tipos";
 import type { ContextoDoTotem, FimDeAntes, FimDoCartao, Janela, Montagem, Pago, PedidoFeito, Tela } from "../contexto";
 import { reais } from "../comum";
@@ -236,6 +236,8 @@ export function useRetomada({
     if ("fim" in r) return concluirCobranca(r.fim);
     setJanela(null);
     guardarCobranca(r.cobranca);
+    // Na tela, ela é do pedido de agora (L14): o "sem confirmação" dela marca este pedido.
+    f.assumida?.(r.cobranca.id);
     // O cartão na maquininha volta para a tela do cartão (T5-2c, H302): o Cancelar dela pergunta à maquininha.
     setTela(ehDoCartao(r.cobranca) ? "cartao" : "pix");
   };
@@ -349,7 +351,7 @@ export function useConsultaDoPix({
 export function acoesDoPix({
   fonte,
   daCobranca: {
-    guardarCobranca, cobrancaRef, setPedidoPago, setFeito, setFimDoCartao, formaRef, semConfirmacao, sincronizarSemConfirmacao, pagarEmCursoRef, mostrarFimDeAntes,
+    guardarCobranca, cobrancaRef, setPedidoPago, setFeito, setFimDoCartao, formaRef, sincronizarSemConfirmacao, pagarEmCursoRef, mostrarFimDeAntes,
     esperandoADeAntes, setEsperandoADeAntes, vezRef, pagandoRef, descarteRef,
   },
   daConta: { contaRef, desconectar },
@@ -392,19 +394,30 @@ export function acoesDoPix({
   /**
    * Antes de dizer "nada foi cobrado" (B2 da revisão do PR 660): o "Pagar" que ficou sem resposta (o cartão pode estar na
    * maquininha) é resolvido pela fonte, que pergunta ao servidor e cancela pela rota da forma (o cartão, perguntando à maquininha).
-   * Pago: a senha. Ainda esperando: volta para a tela dele. Sem resposta: fica, com o aviso. Verdadeiro: nada por resolver.
+   * Pago: a senha. Ainda esperando: volta para a tela dele. Sem resposta: fica, com o aviso. "segue": nada por resolver;
+   * "sem_confirmacao": segue, mas com a frase da H303 (o cartão perdido pode ter cobrado).
    */
-  const resolverOPerdido = async (): Promise<boolean> => {
-    if (!fonte.resolverSemResposta) return true;
+  const resolverOPerdido = async (): Promise<"segue" | "sem_confirmacao" | false> => {
+    if (!fonte.resolverSemResposta) return "segue";
     try {
-      const r = await fonte.resolverSemResposta();
-      if (!r) return true;
-      // O cartão perdido acabou sem confirmação: segue, mas com a frase da H303, nunca "nada foi cobrado" (B2 da re-revisão).
+      // O pedido como está agora: o fim só é do "Pagar" desta tela se a cobrança for deste pedido, com este total (B1 da 5ª revisão).
+      const r = await fonte.resolverSemResposta({ pedido, totalCentavos: revisao?.totalCentavos ?? null, comConta: contaRef.current !== null });
+      if (!r) return "segue";
+      // O cartão perdido acabou sem confirmação: segue, mas com a frase da H303, nunca "nada foi cobrado" (B2 da re-revisão). Vale o
+      // que o Recomeçar descobriu, seja de quem for a cobrança (B1 da revisão do PR 696: depois de a página reabrir ou de o pedido
+      // zerar, a mesma pessoa pode estar aqui).
       if ("semConfirmacao" in r) {
         sincronizarSemConfirmacao();
-        return true;
+        return "sem_confirmacao";
       }
-      // O fim é do "Pagar" desta tela: a senha com o pedido de agora.
+      // O fim de uma cobrança de antes (a guardada no aparelho, ou o "Pagar" perdido de outro pedido; B1 da 4ª revisão do PR 696): a
+      // senha de antes por cima, com o modo DELA, como na porta do Pagar e na retomada. O pedido de agora continua; a revisão e o modo
+      // dele nunca vão para a senha de outra cobrança.
+      if ("fim" in r && r.deAntes) {
+        mostrarFimDeAntes({ modo: r.modo, fim: r.fim, ...(r.antiga ? { antiga: true } : {}) });
+        return false;
+      }
+      // O fim é do "Pagar" desta tela (a fonte diz, pela chave e pelo número do pedido): a senha com o pedido de agora.
       if (revisao) setPedidoPago(revisao);
       setFeito({ modo: pedido.modo, nome: pedido.nome, talheres: pedido.talheres });
       if ("fim" in r) {
@@ -412,11 +425,13 @@ export function acoesDoPix({
         return false;
       }
       guardarCobranca(r.cobranca);
+      fonte.assumida?.(r.cobranca.id);
       setTela(ehDoCartao(r.cobranca) ? "cartao" : "pix");
       return false;
-    } catch {
-      // Em qualquer tela (L6): o Recomeçar fica no topo de todas, e nem todas mostram o erro.
-      const aviso = "Não deu para conferir o pagamento agora. Tente de novo. Se você já pagou, espere a senha aqui.";
+    } catch (e) {
+      // Em qualquer tela (L6): o Recomeçar fica no topo de todas, e nem todas mostram o erro. Na espera da H305 (o "Pagar com
+      // cartão" sem resposta ainda pode chegar à maquininha), a frase diz que está conferindo o cartão e quanto falta (L13).
+      const aviso = e instanceof ConferindoOCartao ? e.message : "Não deu para conferir o pagamento agora. Tente de novo. Se você já pagou, espere a senha aqui.";
       setErro(aviso);
       avisar(aviso);
       return false;
@@ -437,10 +452,12 @@ export function acoesDoPix({
         avisarConferindo(false);
       }
     }
-    if (!(await encerrarCobranca()) || !(await resolverOPerdido())) return;
+    if (!(await encerrarCobranca())) return;
+    const perdido = await resolverOPerdido();
+    if (!perdido) return;
     // Por segurança (B6): uma cobrança que apareceu enquanto isso também é encerrada antes de sair (o cartão, na maquininha).
     if (cobrancaRef.current && !(await encerrarCobranca())) return;
-    const semConfirmacao = sincronizarSemConfirmacao();
+    const semConfirmacao = sincronizarSemConfirmacao() || perdido === "sem_confirmacao";
     desconectar("cancelar");
     zerarPedido();
     if (semConfirmacao && para === "cancelado") {
@@ -449,6 +466,11 @@ export function acoesDoPix({
     }
     setTela(para);
   };
+  /**
+   * Há alguém no totem agora (um pedido em montagem, ou fora do descanso): a resposta do "Pagar com cartão" que chega depois de o
+   * pedido zerar marca o "sem confirmação" (pode ser a mesma pessoa); no descanso vazio, não (B1 e L2 das revisões do PR 696).
+   */
+  const alguemAli = () => !(telaRef.current === "descanso" && pedidoRef.current.itens.length === 0);
   /** Este toque começou um Pagar de verdade (marcado de forma síncrona, logo depois da checagem abaixo). */
   let comecou = false;
   const pagar = async (forma: FormaDePagar) => {
@@ -463,7 +485,9 @@ export function acoesDoPix({
         setEsperandoADeAntes(false);
         // A confirmação já usada (num Pix que não foi pago) sai junto.
         if (pedido.autorizacaoId && !revisao.beneficios?.autorizada) esquecerConfirmacao();
-        setErro(`${visto.comConta && !contaRef.current ? "Sua conta do app saiu deste totem, e o" : "O"} total mudou para ${reais(revisao.totalCentavos)}. Confira o pedido antes de pagar. ${semConfirmacao ? "Nada foi cobrado nesta tentativa." : "Nada foi cobrado."}`);
+        // A marca lida da fonte agora (L1 da 3ª revisão do PR 696): a revisão pode ter achado um cartão sem confirmação.
+        const semConfirmacaoAgora = sincronizarSemConfirmacao();
+        setErro(`${visto.comConta && !contaRef.current ? "Sua conta do app saiu deste totem, e o" : "O"} total mudou para ${reais(revisao.totalCentavos)}. Confira o pedido antes de pagar. ${semConfirmacaoAgora ? "Nada foi cobrado nesta tentativa." : "Nada foi cobrado."}`);
         return setTela("pedido");
       }
       pagandoRef.current = vez;
@@ -475,12 +499,19 @@ export function acoesDoPix({
         await descarteRef.current;
         const comConta = contaRef.current !== null;
         // O mesmo total visto nas duas formas (o servidor recusa se não for o dele).
-        const c = forma === "cartao" ? await fonte.pagarComCartao(pedido, revisao.totalCentavos, comConta) : await fonte.pagarComPix(pedido, revisao.totalCentavos, comConta);
+        const c = forma === "cartao" ? await fonte.pagarComCartao(pedido, revisao.totalCentavos, comConta, { alguemAli }) : await fonte.pagarComPix(pedido, revisao.totalCentavos, comConta);
         // O Pix demorou e o cliente recomeçou, voltou ou mudou o pedido (DF10): não aparece, e a cobrança é cancelada (ninguém
         // viu o QR; no cartão, pergunta à maquininha). A rede caiu nesse meio-tempo: a cobrança fica guardada e a tela volta com ela.
         if (vezRef.current !== vez || pedidoRef.current !== pedido || ![...DE_PAGAR, "semrede"].includes(telaRef.current)) {
           // Cancelada, o ponto da troca volta: revisa de novo, para a tela mostrar o saldo certo.
-          descarteRef.current = (ehDoCartao(c) ? fonte.cancelarCartao(c.id) : fonte.cancelar(c.id)).then(() => undefined, () => undefined).finally(() => setRecusas((n) => n + 1));
+          // No cartão, a fonte decide a marca de "sem confirmação" com quem está ali na hora da resposta (B1 da 2ª revisão do PR 696):
+          // um pedido em montagem marca (pode ser a mesma pessoa); o descanso vazio não (a retomada resolve a cobrança).
+          descarteRef.current = (ehDoCartao(c) ? fonte.cancelarCartao(c.id, { descarte: { alguemAli } }) : fonte.cancelar(c.id))
+            .then(() => undefined, () => undefined)
+            .finally(() => {
+              setRecusas((n) => n + 1);
+              sincronizarSemConfirmacao();
+            });
           return;
         }
         setEsperandoADeAntes(false);
@@ -533,6 +564,9 @@ export function acoesDoPix({
         setErro(e instanceof Error ? e.message : forma === "cartao" ? "Não deu para mandar à maquininha agora. Tente de novo ou pague no caixa." : "Não deu para gerar o Pix agora. Tente de novo ou pague no caixa.");
       } finally {
         if (pagandoRef.current === vez) pagandoRef.current = 0;
+        // A porta do Pagar pode ter achado um cartão sem confirmação guardado no aparelho e seguido (L4 da 2ª revisão do PR 696): a
+        // marca está na fonte, e a tela passa a saber antes de mostrar o fim (o Pix vencido nunca diz só "Nada foi cobrado.").
+        if (vezRef.current === vez) sincronizarSemConfirmacao();
       }
   };
   return {

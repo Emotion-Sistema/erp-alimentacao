@@ -127,9 +127,14 @@ test("a senha de antes chega com o próximo cliente montando o pedido: aparece p
   const s = new ServidorImitado(page);
   await s.abrir();
   await s.irAoPix();
+  // Como no teste "pago, reiniciou e a volta falhou": o relógio só anda no teste. Correndo sozinho, com a máquina lenta, a consulta
+  // do Pix (2 s) achava o pagamento antes do reinício e gastava a falha da volta, e a senha vinha na tela cheia, não por cima do
+  // pedido (falha de 29/12).
+  await pararORelogio(page);
   s.pagarNoBanco();
   s.falhasDaSituacao = 1;
   await s.reiniciar();
+  await expect.poll(async () => (await page.clock.runFor(1), s.falhasDaSituacao)).toBe(0);
   await s.irAoProduto();
   await page.getByRole("button", { name: /^Adicionar · / }).click();
   await s.passar(6_000);
@@ -348,9 +353,15 @@ test("a senha de antes chega com a conta do próximo cliente ligada: aparece por
   const s = new ServidorImitado(page);
   await s.abrir();
   await s.irAoPix();
+  // O relógio para ANTES do pagamento e só anda quando o teste manda (até a senha aparecer). Correndo sozinho, com a máquina lenta:
+  // a consulta do Pix (2 s) podia achar o pagamento antes do reinício e gastar a falha da volta; e a nova tentativa da volta (5 s)
+  // podia chegar antes de a Bia conectar. Nos dois casos a senha não vinha por cima (falhas de 29/12).
+  await pararORelogio(page);
   s.pagarNoBanco();
   s.falhasDaSituacao = 1;
   await s.reiniciar();
+  // A primeira pergunta da volta sai num setTimeout(0) (pix.ts): o relógio anda 1 ms por vez até ela falhar, longe dos 5 s.
+  await expect.poll(async () => (await page.clock.runFor(1), s.falhasDaSituacao)).toBe(0);
   await descanso(page).click();
   await page.getByRole("region", { name: "Tem o app?" }).getByRole("button", { name: "Tenho o app" }).click();
   s.conta = { primeiroNome: "Bia", pontos: 90, confirmada: false };
@@ -359,6 +370,7 @@ test("a senha de antes chega com a conta do próximo cliente ligada: aparece por
   await expect(page.getByRole("region", { name: "Conta do app conectada" })).toBeVisible();
   await s.passar(6_000);
   await expect(deAntes(page)).toContainText("047");
+  await page.clock.resume();
   await page.getByRole("button", { name: "Continuar o pedido" }).click();
   await expect(page.getByRole("region", { name: "Conta do app conectada" })).toContainText("Olá, Bia!");
   await page.getByRole("button", { name: /^Levar/ }).click();
