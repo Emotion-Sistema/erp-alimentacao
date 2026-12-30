@@ -412,7 +412,7 @@ const esquemaEnviar = z
   )
   .strict();
 
-type ItemDaRodada = { id: number; produto_id: number; quantidade: number; escolha: Record<string, unknown>; observacao: string | null; cliente: string | null };
+export type ItemDaRodada = { id: number; produto_id: number; quantidade: number; escolha: Record<string, unknown>; observacao: string | null; cliente: string | null };
 
 /** Uma parte do item que passa pela produção e baixa pela sua ficha (no combo, cada opção). */
 type Parte = { produtoId: number; tamanhoId: number | null; nome: string; tamanho: string | null; quantidade: number };
@@ -820,7 +820,7 @@ async function gravarConsumo(trx: Banco, linhas: LinhaDeConsumo[], areaPadrao: M
  * no item só no envio), partes que vão para a produção e consumo pela ficha em fração exata, somado
  * por item do estoque e área.
  */
-async function montarConsumo(trx: Banco, canal: "loja" | "delivery", itens: ItemDaRodada[], gravarPreco: boolean) {
+export async function montarConsumo(trx: Banco, canal: "loja" | "delivery", itens: ItemDaRodada[], gravarPreco: boolean) {
   // 1. Preço aplicado (relido do banco) e as partes que vão para a produção.
   const partesDoItem = new Map<number, { partes: Parte[]; adicionais: { id: number; nome: string; quantidade: number }[]; produtoNome: string; combo: boolean }>();
   const precos = (await calcularPrecosDosItens(trx, canal, itens.map((i) => ({ produtoId: i.produto_id, escolha: i.escolha })))).map((r) => {

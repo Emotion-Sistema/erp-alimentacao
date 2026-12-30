@@ -19,6 +19,7 @@ import {
   reforcarChamados,
   avisarContasDosFuncionarios,
   lancarComprasRecebidas,
+  avisarVencimentosDasContasAPagar,
   avisarParados,
   avisarPotes,
   avisarValidades,
@@ -153,6 +154,18 @@ await agendarTarefas(boss, fuso, [
     fazer: async () => {
       const r = await avisarContasDosFuncionarios(db);
       if (r.avisados > 0) log("info", "contas de funcionário acima do limite avisadas", r);
+    },
+  },
+  // Vencimento das contas a pagar (E30 PR 5b, H23, decisão 0079): a atrasada, a que vence hoje e a que vence amanhã avisam
+  // os sócios, o administrador, o financeiro e o programador, uma vez por conta por dia (chave primária de
+  // fin_conta_pagar_aviso, sob uma trava). De hora em hora: a conta lançada à tarde que vence amanhã também avisa no mesmo dia.
+  {
+    fila: "financeiro-contas-a-pagar-vencimento",
+    horario: "20 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await avisarVencimentosDasContasAPagar(db);
+      if (r.atrasadas + r.venceHoje + r.venceAmanha > 0) log("info", "avisos de vencimento das contas a pagar enviados", r);
     },
   },
   // A compra recebida vira conta a pagar (E30 PR 6, critério 1 do RC-15, H11): a entrada de mercadoria com fornecedor e custo

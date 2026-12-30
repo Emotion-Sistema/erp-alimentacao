@@ -164,6 +164,35 @@ async function avisarPrecoDivergente(db: Banco, unidadeId: number, precos: { pro
   }
 }
 /**
+ * A conferência da ficha técnica (migração 0211, Segurança S5) recusou a reserva ou a baixa que o código calculou: o banco faz
+ * a mesma conta da ficha, com a ficha do fim da transação. O normal é a ficha ter mudado no meio do "Pagar" (S5-H1): o "Pagar"
+ * tenta mais uma vez sozinho, numa transação nova (revisão do PR 764, L2). Recusado de novo: nada gravado nem cobrado, o cliente
+ * recebe esta frase (409, nunca 500) e a gerência um alerta (sem dado do cliente: só os produtos).
+ */
+export const CARDAPIO_MUDOU_AGORA = "O cardápio mudou agora. Confira e toque em Pagar de novo.";
+/** A recusa da conferência da ficha (0211): "reserva" ou "baixa", ou nulo se não for ela. */
+export function fichaNaoConferiu(e: unknown): "reserva" | "baixa" | null {
+  if (!e || typeof e !== "object" || (e as { code?: unknown }).code !== "42501") return null;
+  const m = String((e as { message?: unknown }).message);
+  if (/^A loja pública só reserva o que a ficha técnica do pedido pede\.$/.test(m)) return "reserva";
+  if (/^A loja pública só manda para a cozinha com a baixa que a ficha técnica do pedido pede\.$/.test(m)) return "baixa";
+  return null;
+}
+/** O texto do alerta (o gatilho da loja, migração 0211, confere este mesmo texto; o teste compara). */
+export const textoDaFichaDivergente = (produtoIds: number[]) =>
+  `A loja online recusou um pedido duas vezes seguidas porque a reserva ou a baixa do estoque calculada pelo sistema não conferiu com a ficha técnica no banco (produtos ${produtoIds.join(", ")}). Nada foi cobrado. Confira se a ficha mudou nesse instante; se não, avise o suporte do sistema.`;
+
+async function avisarFichaDivergente(db: Banco, unidadeId: number, produtoIds: number[], motivo: "reserva" | "baixa"): Promise<void> {
+  const produtos = [...new Set(produtoIds)];
+  console.error(JSON.stringify({ nivel: "erro", mensagem: "a conferência da ficha recusou o pedido online duas vezes seguidas", motivo, produtos }));
+  if (!produtos.length) return;
+  try {
+    await criarAlerta(db, { unidadeId, paraCargos: PARA_A_GERENCIA, tipo: "loja_online.ficha_divergente", texto: textoDaFichaDivergente(produtos), dados: { produtos } });
+  } catch (x) {
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao gravar o alerta da ficha divergente", erro: (x as { code?: string }).code ?? "desconhecido" }));
+  }
+}
+/**
  * O total mudou entre a revisão (dentro do "Pagar") e a gravação do pedido online: o banco recusou o desconto de
  * funcionário (migração 0080, decisão 0062), porque o percentual da casa mudou nesse meio tempo ou a chave da pessoa não
  * vale mais. Nada foi gravado nem cobrado.
@@ -454,7 +483,11 @@ export async function pagarPedidoOnline(
   const corpoResumo = resumoDoCorpoDoPagar(d.chave, opcoes.contaId, d);
   // A espera máxima pela trava do estoque na reserva (plano G3, PR 5; decisão 0027): lida antes de abrir a transação.
   const esperaMaximaMs = esperaDoEstoqueMs();
-  const criado = await transacaoNaFilaDoEnvio(opcoes.filaDoEnvio ?? db, "pagar", async (trx) => {
+  // Os produtos do carrinho (só os números), para o alerta da ficha divergente.
+  const produtosDoCarrinho = d.itens.map((i) => i.produtoId);
+  const umaTentativa = () => transacaoNaFilaDoEnvio(opcoes.filaDoEnvio ?? db, "pagar", async (trx) => {
+    // Cada tentativa recomeça a lista (a segunda, depois da recusa da conferência da ficha, não soma com a primeira).
+    precosDoCodigo.length = 0;
     // 1. A chave do carrinho: a mesma chave com o MESMO corpo devolve o mesmo pedido (nada novo gravado além do link).
     // A trava é pelo RESUMO da chave, a mesma do link novo da conta, do carrinho do Clube e do totem (revisão do PR 468): o
     // "Pagar" e o "Acompanhar" da conta ao mesmo tempo nunca passam juntos do teto de links.
@@ -682,7 +715,16 @@ export async function pagarPedidoOnline(
           ${forma === "cartao" ? sql`clock_timestamp() + make_interval(mins => ${validadeMin})` : null}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.aPagarCentavos, referencia };
-  }).catch(async (e: unknown) => {
+  });
+  // A conferência da ficha recusou (a ficha mudou no meio, S5-H1): mais UMA tentativa, numa transação nova (a primeira voltou
+  // inteira: nada gravado nem cobrado). Qualquer outro erro segue como sempre.
+  const criado = await umaTentativa().catch((e: unknown) => (fichaNaoConferiu(e) ? umaTentativa() : Promise.reject(e))).catch(async (e: unknown) => {
+    // Recusada duas vezes pela conferência da ficha: a gerência é avisada e o cliente confere e tenta de novo.
+    const ficha = fichaNaoConferiu(e);
+    if (ficha) {
+      await avisarFichaDivergente(db, unidadeId, produtosDoCarrinho, ficha);
+      throw new ErroDeRegra("conflito", CARDAPIO_MUDOU_AGORA);
+    }
     // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido,
     // reserva, cobrança nem ponto). Só aqui, fora da transação, vira "Toque em Pagar de novo".
     if (esperaDoEstoqueEstourou(e)) throw traduzirEsperaDoEstoque(e, "pagar");

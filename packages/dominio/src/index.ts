@@ -174,6 +174,7 @@ export * from "./financeiro";
 export * from "./financeiro-contas";
 export * from "./financeiro-contas-a-pagar";
 export * from "./financeiro-compras";
+export * from "./financeiro-contas-a-pagar-aviso";
 export * from "./sorveteria";
 export * from "./pix-comum";
 export * from "./pix-provedor";
