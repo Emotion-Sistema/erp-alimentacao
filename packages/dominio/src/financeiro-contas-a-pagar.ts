@@ -113,7 +113,7 @@ function traduzir(e: unknown): never {
   throw e;
 }
 
-async function daUnidade(db: Banco, ator: Ator | null, acao: "financeiro.ver" | "financeiro.gerenciar", alvo = ALVO, alvoId?: number) {
+async function daUnidade(db: Banco, ator: Ator | null, acao: "financeiro.ver" | "financeiro.gerenciar" | "financeiro.contas_pagar_aprovar", alvo = ALVO, alvoId?: number) {
   const quem = await exigir(db, ator, acao, { tipo: alvo, ...(alvoId ? { id: alvoId } : {}) });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   return { ...quem, unidadeId: quem.unidadeId };
@@ -226,7 +226,7 @@ export async function lancarContaAPagar(db: Banco, ator: Ator | null, dados: unk
   } catch (e) {
     traduzir(e);
   }
-  return montarDetalhe(db, quem.unidadeId, contaId, true);
+  return montarDetalhe(db, quem.unidadeId, contaId, quem);
 }
 
 /**
@@ -268,7 +268,7 @@ export async function mudarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
   } catch (e) {
     traduzir(e);
   }
-  return montarDetalhe(db, quem.unidadeId, d.id, true);
+  return montarDetalhe(db, quem.unidadeId, d.id, quem);
 }
 
 /** Cancela a conta, com motivo. Já cancelada: devolve como está (o cancelamento é um só). */
@@ -295,7 +295,7 @@ export async function cancelarContaAPagar(db: Banco, ator: Ator | null, dados: u
   } catch (e) {
     traduzir(e);
   }
-  return montarDetalhe(db, quem.unidadeId, d.id, true);
+  return montarDetalhe(db, quem.unidadeId, d.id, quem);
 }
 
 /** Confere a linha do boleto sem gravar nada (a tela mostra o valor e o vencimento que ela traz). */
@@ -305,6 +305,48 @@ export async function conferirBoleto(db: Banco, ator: Ator | null, dados: unknow
   const leitura = lerLinhaDigitavel(d.linha, await hojeNaLoja(db, quem.unidadeId));
   if ("erro" in leitura) throw new ErroDeRegra("dados_invalidos", leitura.erro);
   return leitura;
+}
+
+const esquemaAprovar = z.object({ id: id("Conta"), versao: z.number({ error: "Versão inválida." }).int("Versão inválida.").min(1, "Versão inválida.").max(1000, "Versão inválida.") }).strict();
+
+/**
+ * Aprova a conta (H3; resposta R3: "Só Sócios"; P1 respondida em 29/12/2026: "Programador aprova"). `versao` é a que a pessoa estava vendo:
+ * se a conta mudou, recusa (a aprovação vale para uma versão; mudou depois, volta a "a aprovar"). Quem criou a conta ou gravou
+ * qualquer versão dela não a aprova (D14). Aprovar de novo a mesma versão devolve a conta como está. O banco confere tudo de novo.
+ */
+export async function aprovarContaAPagar(db: Banco, ator: Ator | null, dados: unknown): Promise<DetalheDaContaAPagar> {
+  const quem = await daUnidade(db, ator, "financeiro.contas_pagar_aprovar");
+  const d = validar(esquemaAprovar, dados);
+  try {
+    await db.transaction().execute(async (trx) => {
+      const conta = (await sql<{ id: number; criado_por: number }>`SELECT id, criado_por FROM fin_conta_pagar WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
+      if (!conta) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
+      if ((await sql`SELECT 1 FROM fin_conta_pagar_cancelamento WHERE conta_id = ${d.id}`.execute(trx)).rows.length)
+        throw new ErroDeRegra("dados_invalidos", "A conta está cancelada: não se aprova.");
+      const atual = (await versoes(trx, [d.id]))[0];
+      if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
+      if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você olhava. Abra de novo para aprovar a versão que vale agora.");
+      // Quem criou a conta ou gravou QUALQUER versão dela não aprova (revisão do PR 736, L2: o sócio que mudou o valor não aprova
+      // o valor que ele mesmo pôs, mesmo que outra pessoa mexa depois só na descrição).
+      const todas = await versoes(trx, [d.id]);
+      if (quem.usuarioId === conta.criado_por || todas.some((v) => v.porId === quem.usuarioId))
+        throw new ErroDeRegra("sem_permissao", "Quem lançou ou mudou a conta não a aprova: peça a outro sócio.");
+      const r = await sql`INSERT INTO fin_conta_pagar_aprovacao (conta_id, versao, por) VALUES (${d.id}, ${d.versao}, ${quem.usuarioId}) ON CONFLICT (conta_id, versao) DO NOTHING`.execute(trx);
+      if (!r.numAffectedRows) return;
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "financeiro.contas_pagar_aprovar",
+        resultado: "permitido",
+        alvoTipo: ALVO,
+        alvoId: d.id,
+        detalhes: { operacao: "aprovar_conta_a_pagar", versao: d.versao, valorCentavos: atual.valorCentavos },
+        ip: quem.ip,
+      });
+    });
+  } catch (e) {
+    traduzir(e);
+  }
+  return montarDetalhe(db, quem.unidadeId, d.id, quem);
 }
 
 // ---------------------------------------------------------------- ler
@@ -322,17 +364,18 @@ type LinhaDaVersao = {
   valor: string;
   motivo: string | null;
   por: string;
+  por_id: number;
   em: string;
   parcelas: { numero: number; vencimento: string; valor: string; linha: string | null }[];
 };
 
 /** As versões das contas, da mais nova para a mais antiga em cada conta. */
-async function versoes(db: Banco, contas: number[]): Promise<(VersaoDaContaAPagar & { contaId: number })[]> {
+async function versoes(db: Banco, contas: number[]): Promise<(VersaoDaContaAPagar & { contaId: number; porId: number })[]> {
   if (contas.length === 0) return [];
   const linhas = (
     await sql<LinhaDaVersao>`
       SELECT v.conta_id, v.versao, v.fornecedor_id, f.nome AS fornecedor, v.categoria_id, c.nome AS categoria, g.nome AS grupo, v.descricao,
-        to_char(v.competencia, 'YYYY-MM') AS competencia, v.valor_centavos::text AS valor, v.motivo, u.nome AS por,
+        to_char(v.competencia, 'YYYY-MM') AS competencia, v.valor_centavos::text AS valor, v.motivo, u.nome AS por, v.por AS por_id,
         to_char(v.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em,
         (SELECT json_agg(json_build_object('numero', p.numero, 'vencimento', to_char(p.vencimento, 'YYYY-MM-DD'), 'valor', p.valor_centavos::text, 'linha', p.linha_digitavel) ORDER BY p.numero)
          FROM fin_conta_pagar_parcela p WHERE p.versao_id = v.id) AS parcelas
@@ -357,6 +400,7 @@ async function versoes(db: Banco, contas: number[]): Promise<(VersaoDaContaAPaga
     parcelas: (l.parcelas ?? []).map((p) => ({ numero: p.numero, vencimento: p.vencimento, valorCentavos: Number(p.valor), linhaDigitavel: p.linha })),
     motivo: l.motivo,
     por: l.por,
+    porId: l.por_id,
     em: l.em,
   }));
 }
@@ -369,17 +413,18 @@ const camposDaVersao = (v: VersaoDaContaAPagar): Campos => ({
   parcelas: v.parcelas.map((p) => ({ numero: p.numero, vencimento: p.vencimento, valorCentavos: p.valorCentavos, linhaDigitavel: p.linhaDigitavel })),
 });
 
-async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, podeMudar: boolean): Promise<DetalheDaContaAPagar> {
+async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem: Pick<Ator, "usuarioId" | "cargoAtivo">): Promise<DetalheDaContaAPagar> {
   const conta = (
-    await sql<{ id: number; criado_por: string; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
-      SELECT c.id, u.nome AS criado_por, to_char(c.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS criado_em,
+    await sql<{ id: number; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
+      SELECT c.id, u.nome AS criado_por, c.criado_por AS criado_por_id, to_char(c.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS criado_em,
         x.motivo, ux.nome AS cancelou, to_char(x.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS cancelado_em
       FROM fin_conta_pagar c JOIN usuario u ON u.id = c.criado_por
       LEFT JOIN fin_conta_pagar_cancelamento x ON x.conta_id = c.id LEFT JOIN usuario ux ON ux.id = x.por
       WHERE c.id = ${contaId} AND c.unidade_id = ${unidadeId}`.execute(db)
   ).rows[0];
   if (!conta) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
-  const [atual, ...anteriores] = await versoes(db, [contaId]);
+  const todasAsVersoes = await versoes(db, [contaId]);
+  const [atual, ...anteriores] = todasAsVersoes;
   const anexos = (
     await sql<{ id: number; tipo: "image/webp" | "application/pdf"; nome: string | null; bytes: number; por: string; em: string }>`
       SELECT a.id, a.tipo, a.nome, octet_length(a.conteudo) AS bytes, u.nome AS por, to_char(a.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em
@@ -387,11 +432,18 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, pode
   ).rows;
   // Conta sem versão (o banco não deixa nascer assim; revisão do PR 727, L7): como se não existisse.
   if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
-  const tirar = ({ contaId: _c, ...v }: VersaoDaContaAPagar & { contaId: number }): VersaoDaContaAPagar => v;
+  const tirar = ({ contaId: _c, porId: _p, ...v }: VersaoDaContaAPagar & { contaId: number; porId: number }): VersaoDaContaAPagar => v;
   const cancelada = conta.motivo !== null;
+  const aprovacoes = (
+    await sql<{ versao: number; por: string; em: string }>`
+      SELECT a.versao, u.nome AS por, to_char(a.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em
+      FROM fin_conta_pagar_aprovacao a JOIN usuario u ON u.id = a.por WHERE a.conta_id = ${contaId} ORDER BY a.versao DESC`.execute(db)
+  ).rows;
+  const aprovacao = aprovacoes.find((a) => a.versao === atual.versao) ?? null;
+  const situacao: SituacaoDaContaAPagar = cancelada ? "cancelada" : aprovacao ? "aprovada" : "a_aprovar";
   return {
     id: conta.id,
-    situacao: cancelada ? "cancelada" : "aberta",
+    situacao,
     origem: "manual",
     atual: tirar(atual),
     anteriores: anteriores.map(tirar),
@@ -399,7 +451,15 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, pode
     cancelamento: cancelada ? { motivo: conta.motivo!, por: conta.cancelou!, em: conta.cancelado_em! } : null,
     criadoPor: conta.criado_por,
     criadoEm: conta.criado_em,
-    podeMudar: podeMudar && !cancelada,
+    podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar") && !cancelada,
+    aprovacao,
+    aprovacoes,
+    // Aprova quem tem a ação, a conta ainda a aprovar e a pessoa não criou a conta nem gravou nenhuma versão dela (D14).
+    podeAprovar:
+      situacao === "a_aprovar" &&
+      pode(quem.cargoAtivo, "financeiro.contas_pagar_aprovar") &&
+      quem.usuarioId !== conta.criado_por_id &&
+      !todasAsVersoes.some((v) => v.porId === quem.usuarioId),
   };
 }
 
@@ -407,12 +467,12 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, pode
 export async function verContaAPagar(db: Banco, ator: Ator | null, dados: { id: number }): Promise<DetalheDaContaAPagar> {
   const quem = await daUnidade(db, ator, "financeiro.ver", ALVO, dados.id > 0 ? dados.id : undefined);
   if (!Number.isSafeInteger(dados.id) || dados.id <= 0 || dados.id > MAIOR_ID) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
-  return montarDetalhe(db, quem.unidadeId, dados.id, pode(quem.cargoAtivo, "financeiro.gerenciar"));
+  return montarDetalhe(db, quem.unidadeId, dados.id, quem);
 }
 
 const esquemaLista = z
   .object({
-    situacao: z.enum(["aberta", "cancelada"], { error: "Situação inválida." }).optional(),
+    situacao: z.enum(["a_aprovar", "aprovada", "cancelada"], { error: "Situação inválida." }).optional(),
     limite: z
       .string()
       .regex(/^[0-9]{1,3}$/, "Limite inválido.")
@@ -426,10 +486,22 @@ const esquemaLista = z
 export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: unknown = {}): Promise<{ contas: ContaAPagarNaLista[]; podeMudar: boolean }> {
   const quem = await daUnidade(db, ator, "financeiro.ver");
   const d = validar(esquemaLista, dados);
-  const filtro = d.situacao === "cancelada" ? sql`AND x.conta_id IS NOT NULL` : d.situacao === "aberta" ? sql`AND x.conta_id IS NULL` : sql``;
+  // Aprovada = há aprovação da versão que vale (mudou depois, volta a "a aprovar").
+  const aprovadaSql = sql`EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = c.id
+    AND ap.versao = (SELECT max(v.versao) FROM fin_conta_pagar_versao v WHERE v.conta_id = c.id))`;
+  const filtro =
+    d.situacao === "cancelada"
+      ? sql`AND x.conta_id IS NOT NULL`
+      : d.situacao === "aprovada"
+        ? sql`AND x.conta_id IS NULL AND ${aprovadaSql}`
+        : d.situacao === "a_aprovar"
+          ? sql`AND x.conta_id IS NULL AND NOT ${aprovadaSql}`
+          : sql``;
   const contas = (
-    await sql<{ id: number; cancelada: boolean; anexos: number }>`
-      SELECT c.id, x.conta_id IS NOT NULL AS cancelada, (SELECT count(*)::int FROM fin_conta_pagar_anexo a WHERE a.conta_id = c.id) AS anexos
+    await sql<{ id: number; cancelada: boolean; aprovadas: number[]; anexos: number }>`
+      SELECT c.id, x.conta_id IS NOT NULL AS cancelada,
+        ARRAY(SELECT ap.versao FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = c.id) AS aprovadas,
+        (SELECT count(*)::int FROM fin_conta_pagar_anexo a WHERE a.conta_id = c.id) AS anexos
       FROM fin_conta_pagar c LEFT JOIN fin_conta_pagar_cancelamento x ON x.conta_id = c.id
       WHERE c.unidade_id = ${quem.unidadeId} ${filtro}
       ORDER BY c.id DESC LIMIT ${d.limite ?? 200}`.execute(db)
@@ -445,7 +517,12 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
     contas: contas.flatMap((c) => {
       const v = atuais.get(c.id);
       if (!v || v.parcelas.length === 0) return [];
-      const situacao: SituacaoDaContaAPagar = c.cancelada ? "cancelada" : "aberta";
+      // "Aprovada" pela versão MOSTRADA (revisão do PR 736, L1): as versões e as aprovações vêm de duas leituras; se a conta mudou
+      // entre elas, a versão nova (ainda sem aprovação) aparece "a aprovar", nunca "aprovada". Quem paga (PR 4) confere a
+      // aprovação no banco, com a conta travada, nunca pela lista.
+      const situacao: SituacaoDaContaAPagar = c.cancelada ? "cancelada" : c.aprovadas.includes(v.versao) ? "aprovada" : "a_aprovar";
+      // O filtro da situação foi feito na primeira leitura; a conta que mudou entre as duas fica de fora do filtro dela.
+      if (d.situacao && d.situacao !== situacao) return [];
       return [{
         id: c.id,
         situacao,
@@ -513,7 +590,8 @@ export async function anexarNaContaAPagar(db: Banco, ator: Ator | null, dados: u
   // O nome termina sempre com a extensão do que foi guardado (revisão do PR 727, L4): "nota.html" com PDF vira "nota.pdf";
   // "boleto.jpg" refeito vira "boleto.webp". Quem baixa nunca recebe um nome que finge outro tipo.
   const extensao = gravar.tipo === "application/pdf" ? ".pdf" : ".webp";
-  const nomeGravado = d.nome ? `${(d.nome.replace(/\.[^.]*$/, "").trim() || "anexo").slice(0, L.nomeDoArquivoMaximo - extensao.length)}${extensao}` : null;
+  // O corte conta caracteres inteiros (revisão do PR 727, N1): cortar no meio de um emoji deixaria metade dele e daria erro.
+  const nomeGravado = d.nome ? `${[...(d.nome.replace(/\.[^.]*$/, "").trim() || "anexo")].slice(0, L.nomeDoArquivoMaximo - extensao.length).join("")}${extensao}` : null;
   try {
     return await db.transaction().execute(async (trx) => {
       const conta = (await sql<{ id: number }>`SELECT id FROM fin_conta_pagar WHERE id = ${d.contaId} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];

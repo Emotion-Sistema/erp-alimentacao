@@ -2,8 +2,11 @@
  * Contas a pagar, lançar (E30 PR 2; RC-15; decisão 0079; migração 0197): o que a tela e o servidor dividem. Sem banco.
  */
 
-/** Hoje: aberta ou cancelada. A aprovação (PR 3) e o pagamento (PR 4) acrescentam as outras. */
-export type SituacaoDaContaAPagar = "aberta" | "cancelada";
+/**
+ * A aprovar, aprovada (a versão que vale foi aprovada; mudou depois, volta a "a aprovar") ou cancelada. O pagamento (PR 4)
+ * acrescenta as outras.
+ */
+export type SituacaoDaContaAPagar = "a_aprovar" | "aprovada" | "cancelada";
 
 export const LIMITES_DA_CONTA_A_PAGAR = {
   parcelasMaximo: 60,
@@ -74,4 +77,10 @@ export type DetalheDaContaAPagar = {
   criadoPor: string;
   criadoEm: string;
   podeMudar: boolean;
+  /** A aprovação da versão que vale (null = a aprovar ou cancelada). */
+  aprovacao: { versao: number; por: string; em: string } | null;
+  /** Todas, da versão mais nova para a mais antiga (nada se apaga). */
+  aprovacoes: { versao: number; por: string; em: string }[];
+  /** Quem está vendo pode aprovar agora (tem a ação, a conta está a aprovar e não foi a pessoa que a lançou ou mudou). */
+  podeAprovar: boolean;
 };

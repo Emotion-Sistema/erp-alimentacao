@@ -542,6 +542,9 @@ test("o caixa parado bloqueia e só volta com a senha do operador", async ({ pag
   await page.clock.install();
   await entrar(page, "caixa");
   await page.goto("/caixa");
+  // Só adianta o relógio depois de a tela terminar de carregar: o contador do bloqueio nasce quando a tela fica pronta
+  // (hidratação). Adiantado antes disso (máquina cheia), ele começa a contar depois do salto e nunca chega aos 5 minutos.
+  await expect(page.getByTestId("abrir-caixa").or(page.getByTestId("caixa-aberto"))).toBeVisible();
   await page.clock.fastForward("05:10");
   const bloqueio = page.getByTestId("caixa-bloqueado");
   await expect(bloqueio).toBeVisible();

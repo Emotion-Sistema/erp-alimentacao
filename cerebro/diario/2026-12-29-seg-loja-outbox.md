@@ -1,7 +1,7 @@
 # 2026-12-29: a loja pública e a fila interna (sondagem do papel da loja, S2)
 
 - Assunto: fechar B1, B2, B3, B5 e B6 da sondagem do papel `erp_loja` (parte b, a outbox e os avisos). Correção de segurança.
-- Branch / PR: `fix/seg-loja-outbox`. Migração 0198 (era 0183; renumerada porque a main passou da 0185 e os PRs abertos reservaram até a 0197).
+- Branch / PR: `fix/seg-loja-outbox`. Migração 0198 (era 0183; passou pela 0203 e voltou à 0198: o executor aplica fora de ordem, a 0203 é do S3 e a 0199 do PR 735 tem de vir depois desta).
 
 ## O que foi pedido
 Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `erp_loja`), sem mexer em
@@ -56,3 +56,10 @@ Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `
 - O CI pegou o que o meu banco (C.UTF-8) escondia: a ordem das chaves com `ORDER BY` depende do idioma do banco (en_US no CI).
   Agora `COLLATE "C"`; testado num banco ICU en-US. E um teste meu deixava um aviso ruim no banco compartilhado e escalava os
   urgentes dos outros arquivos (quebrou o `estoque-avisos-subir`): foi para um banco só do teste.
+
+## 2ª rodada da revisão (aprovado com leves, 30/12)
+- Migração 0198. L1: a baixa desta transação no aviso da reposição. L2: o QR no teste da mesa e o caso certo. L3: os 5 avisos
+  num pagar na entrega real pela loja. L4: os textos pelo código (caminhos reais e funções exportadas); 7 frases sabotadas, todas
+  vermelhas.
+- Atenção: um texto de aviso mudado no código sem migração faz o gatilho recusar o aviso, e o "Pagar" da loja falha inteiro. Os
+  testes agora pegam isso antes.

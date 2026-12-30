@@ -151,7 +151,7 @@ it("dinheiro: financeiro, Pix, pagamento online, cartão do totem, conferência 
         { nivel: "erro", mensagem: "notas fiscais", pedidos: { criados: 0, semEfeito: 0, falhas: 1, desistidos: 0 } },
         { nivel: "aviso", mensagem: PEDIDA, provedor: "outro_banco" },
         { nivel: "info", mensagem: "conferência do Pix", consultadas: 1, pagas: 0, alertas: 0, expiradas: 1, falhas: 0 },
-        { nivel: "info", mensagem: "conferência dos pagamentos online", pagos: 0, expirados: 1, falhas: 1, semResposta: 0, incertos: 1 },
+        { nivel: "info", mensagem: "conferência dos pagamentos online", pagos: 0, expirados: 1, falhas: 1, semResposta: 0, incertos: 1, desistidos: 0, deOutroProvedor: 0 },
         { nivel: "info", mensagem: "devoluções dos pagamentos online", devolvidas: 0, emProcessamento: 0, falhas: 1, paradas: 0, ocupadas: 0 },
         // 900006: o cartão do totem vencido que a maquininha (simulada) não conhece: incerto, nunca "nada cobrado" (H248).
         { nivel: "info", mensagem: "conferência do cartão do totem", pagos: 0, encerrados: 0, incertos: 1, semResposta: 1, falhas: 0 },

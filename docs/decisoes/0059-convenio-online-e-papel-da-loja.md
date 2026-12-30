@@ -722,3 +722,20 @@ online montado direto; L2 num banco só do teste (um erro passageiro e depois o 
 sem a hora. Sabotagens, uma por regra, todas vermelhas e desfeitas: sem a conferência do movimento; sem as chaves do ticket; sem o
 ponto de venda; sem o canal e o autor; a outbox e os avisos de volta na inserção da tabela inteira; sem as regras do chamado da
 mesa; a conversão sem proteção na subida; a volta sem contar desde a conferência.
+
+### Revisão do PR 715, 2ª rodada (30/12/2026): os leves antes de juntar
+
+- **A migração** fica na 0198 (por um momento passou para a 0203 e voltou): o executor aplica as que faltam pelo conjunto, não
+  só as acima da última (a 0195 entrou depois da 0200); a 0198 não depende de nada acima dela; a 0203 é do S3; e a 0199 do PR 735
+  roda depois desta e recria `aviso_confere_loja` na ordem certa.
+- **L1.** O aviso da reposição pede a baixa DESTA transação (o `criado_em` do movimento entre o começo da transação e agora): o
+  `estoque.emergencia` repetido de uma baixa antiga, com a quantidade inventada ou igual, é recusado.
+- **L2.** O teste do chamado da mesa cria o QR e tem o caso certo que passa (o texto do código); mudar só a prioridade, só os
+  cargos, só o texto, a natureza, os motivos ou a mesa é recusado.
+- **L3.** Os 5 avisos da reposição nascem num pagar na entrega de verdade, gravados pelo `erp_loja` (repor, emergência,
+  esgotado, usando o guardado e abastecer), com a baixa do pedido.
+- **L4.** Os textos saem do código: a mesa e a reposição pelos caminhos de verdade (`chamarPelaMesa`, `encerrarPelaMesa`, o
+  "Pagar"); o Clube da mesa, o preço divergente e o fusível por funções exportadas (`textoDoClubeDaMesaFuncionario`,
+  `textoDoPrecoDivergente`, `TEXTO_DO_FUSIVEL_DO_CODIGO`). Mudar uma frase no código sem migração nova deixa um teste
+  vermelho (e, no ar, o gatilho recusaria o aviso: o "Pagar" da loja falharia inteiro). Sabotagens: as 7 frases trocadas, uma
+  por vez, e as 3 regras (a baixa desta transação, a prioridade e os cargos do chamado) tiradas: todas vermelhas; desfeitas.
