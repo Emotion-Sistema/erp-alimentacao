@@ -281,6 +281,24 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   construção (num PostgreSQL só da medida, com 12 mil movimentos de consumo em 30 dias e 80 itens) tinha dado 0,4 a 0,5 s,
   com a máquina vazia: vale o número da revisão. Sem índice novo.
 
+### 9. PR 7: Salão (tempo médio por mesa, giro por horário, mesas mais usadas)
+- **Onde:** a aba "Salão" na área Painéis (`/relatorios/paineis?painel=salao`). Só o filtro de período (o Personalizado cai
+  para 7 dias, como nas outras abas). Sem migração e sem ação nova.
+- **Ocupação (H34, H35):** cada pedido de mesa, do "abrir" (`pedido.aberto_em`) ao "fechado" do caixa (`pedido_fim`
+  fechado), aberto no período. O pedido de mesa cancelado não conta (a mesa foi aberta por engano ou o cliente foi
+  embora). A mesa ainda aberta no instante fica fora do tempo médio e aparece como "ainda abertas". Tudo no instante do
+  painel: a mesa fechada depois dele ainda estava ocupada. O tempo é calculado uma vez, em segundos inteiros para cima.
+- **Números:** ocupações e tempo médio da mesa (com o período anterior); o giro por hora de abertura (no fuso da loja):
+  as ocupações daquela hora ÷ as mesas do mapa (11) ÷ os dias do período (H36); as mesas mais usadas (ocupações, tempo
+  somado e médio), com o número escolhido da mesa (`mesa_numero`). Cada número abre as ocupações (`ocupacoes`, com `hora`
+  ou `mesa`), e cada uma abre o pedido no Histórico.
+- **Quem vê (H37):** as ocupações são pedidos de mesa: pedem `pedidos.ver_todos`. O financeiro vê a aba vazia, com o porquê.
+  Sem R$ e sem nomes de pessoas.
+- **Desempenho (medido em 30/12/2026):** num PostgreSQL só da medida, com um ano de pedidos (61 mil de mesa entre 146 mil):
+  o painel do Mês em menos de 0,1 s e a lista em 0,04 s, com a máquina vazia. Sem índice novo.
+- **Limite conhecido:** a mesa que muda de lugar no meio (ainda não existe "trocar de mesa") e a bancada (não é mesa do mapa)
+  não entram; as bancadas usam pedidos de balcão.
+
 ## Alternativas descartadas
 - **Usar só ações que já existem para abrir a área:** nenhuma junta exatamente sócios, administrador, gerente, financeiro e
   supervisor (`caixa.fechamentos_ver` deixa o supervisor de fora; `pedidos.ver_todos` deixa o financeiro de fora e entra o
