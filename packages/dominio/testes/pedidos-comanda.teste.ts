@@ -29,6 +29,9 @@ import {
   tirarItem,
   verPedido,
   verTaxaDeServico,
+  criarUsuario,
+  cpfFicticio,
+  SENHA_DE_TESTE,
   type Ator,
 } from "../src/index";
 import { erroDe } from "./ajudas";
@@ -262,14 +265,20 @@ describe("dois aparelhos na mesma comanda (revisão da parte 1)", () => {
   });
 
   it("a lista e o mapa descontam o que foi cancelado depois de enviado", async () => {
+    // Um atendente só deste teste: a lista mostra os 300 abertos mais antigos da unidade que ele vê (os que abriu ou em que
+    // lançou), e a suíte inteira deixa mais de 300 balcões abertos do atendente da semente (dependendo da ordem dos arquivos,
+    // o pedido deste teste ficava de fora e a linha vinha vazia). Com um atendente novo, só os pedidos dele entram na lista.
+    const login = `atendente.lista.${sufixo}`;
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: "Atendente da Lista", login, senha: SENHA_DE_TESTE, cargo: "atendente", unidadeId: gerente.unidadeId });
+    const meu = await atorDoCargo(db, "atendente", login);
     const a = await produto(1000);
-    const pedidoId = await balcao();
-    const { itemId, rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 3 });
-    await enviarRodada(db, atendente, { pedidoId, rodadaId });
-    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, quantidade: 2, materialServe: true, motivoTipo: "outro", motivo: "Lançado a mais", chave: `c-${randomUUID()}` });
-    const linha = (await listarPedidosAbertos(db, atendente)).find((x) => x.id === pedidoId);
+    const pedidoId = await balcao(meu);
+    const { itemId, rodadaId } = await lancarItem(db, meu, { pedidoId, produtoId: a.id, quantidade: 3 });
+    await enviarRodada(db, meu, { pedidoId, rodadaId });
+    await cancelarItemEnviado(db, meu, { pedidoId, pedidoItemId: itemId, quantidade: 2, materialServe: true, motivoTipo: "outro", motivo: "Lançado a mais", chave: `c-${randomUUID()}` });
+    const linha = (await listarPedidosAbertos(db, meu)).find((x) => x.id === pedidoId);
     expect(linha).toMatchObject({ enviados: 1, enviadoCentavos: 1000 });
-    expect((await verPedido(db, atendente, pedidoId)).contas.itens).toBe(1000);
+    expect((await verPedido(db, meu, pedidoId)).contas.itens).toBe(1000);
   });
 });
 

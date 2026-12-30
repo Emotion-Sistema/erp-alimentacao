@@ -187,10 +187,16 @@ describe("M2: a loja pública não confirma pagamento online (só o provedor, pe
       /não confirma pagamento online/,
     );
     expect((await tentar(sql`UPDATE loja_pagamento SET conferida_em = now() WHERE id = ${x.pagamento}`)).message).toMatch(RECUSA_DA_LOJA);
-    // Uma cobrança nova já paga (antes do índice único do pedido, o gatilho recusa).
+    // Uma cobrança nova já paga: desde a Segurança S3 (migração 0203) a loja nem tem as colunas do estado, do pagamento do
+    // provedor e das horas (insere a cobrança só pelas colunas do "Pagar"; o resto é do banco e do worker).
     expect((await tentar(sql`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos, estado, txid, copia_e_cola, expira_em,
       id_pagamento, valor_pago_centavos, pago_em, encerrado_em, motivo) VALUES (${x.loja}, 'pix', 'simulador', 2500, 'pago', 'FORJADOTX', 'copia-forjada',
-      now(), 'FORJADO3', 2500, now(), now(), 'pago')`)).message).toMatch(RECUSA_DA_LOJA);
+      now(), 'FORJADO3', 2500, now(), now(), 'pago')`)).message).toMatch(SEM_PERMISSAO);
+    for (const coluna of ["estado", "id_pagamento", "valor_pago_centavos", "pago_em", "encerrado_em", "motivo", "copia_e_cola", "criado_em", "id"])
+      expect(
+        (await sql<{ p: boolean }>`SELECT has_column_privilege('erp_loja', 'loja_pagamento', ${coluna}, 'INSERT') AS p`.execute(db)).rows[0]!.p,
+        coluna,
+      ).toBe(false);
     // O registro dos avisos (um "já tratado" falso faria o aviso verdadeiro virar "repetido"): sem permissão nenhuma.
     expect((await tentar(sql`INSERT INTO pix_aviso (provedor, origem, autentico, id_pagamento, resultado) VALUES ('simulador', 'aviso', true, 'FORJADO4', 'pago')`)).message).toMatch(
       SEM_PERMISSAO,
