@@ -9,7 +9,11 @@ import { criarBanco, sql } from "@erp/banco";
 import {
   aprovarContaAPagar,
   entrar,
+  lancarComprasRecebidas,
   lancarContaAPagar,
+  registrarEntrada,
+  salvarFornecedor,
+  salvarIngrediente,
   pagarContaAPagar,
   salvarContaFinanceira,
   SENHA_DE_TESTE,
@@ -100,6 +104,19 @@ try {
     paraDescartar: await aprovada("Para descartar", 3_000),
     direto: await aprovada("Direto", 8_000),
   };
+  // A compra recebida que vira conta (E30 PR 6): o gerente dá a entrada com o vencimento; o worker lança a conta.
+  const gerente = await ator("gerente");
+  const fornecedorDaCompra = (await salvarFornecedor(db, socio, { nome: `Hortifruti fictício ${s}` })).id;
+  const tomate = (await salvarIngrediente(db, socio, { nome: `Tomate da compra ${s}`, unidadeBase: "g", area: "cozinha" })).id;
+  const entrada = await registrarEntrada(db, gerente, {
+    fornecedorId: fornecedorDaCompra,
+    notaNumero: `CP-${s}`,
+    venceEm: somar(hoje, 14),
+    itens: [{ ingredienteId: tomate, quantidade: "1000", local: "guardado", valorCentavos: 7_700 }],
+  });
+  await lancarComprasRecebidas(db);
+  const compraId = (await sql<{ id: number }>`SELECT conta_id AS id FROM fin_conta_pagar_compra WHERE movimento_id = ${entrada.movimentoId}::bigint`.execute(db)).rows[0]!.id;
+  const compra = { id: compraId, descricao: `Compra de Hortifruti fictício ${s}, nota CP-${s}`, entradaId: Number(entrada.movimentoId) };
   const atrasada = await lancar(
     `Energia atrasada ${s}`,
     somar(hoje, -1),
@@ -134,6 +151,7 @@ try {
       paga: { id: paga.id, descricao: paga.atual.descricao },
       tres: { id: tres.id, descricao: tres.atual.descricao },
       ...revisao,
+      compra,
       energia,
       bancoId,
     }),
