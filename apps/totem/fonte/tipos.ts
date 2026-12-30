@@ -120,7 +120,11 @@ export type ProdutoDoTotem = {
   categoriaId: string;
   nome: string;
   descricao: string;
+  /** O preço base do cadastro: a conta da tela do produto parte dele (as escolhas somam). */
   precoCentavos: number;
+  /** O preço do CARTÃO (cardápio, atalhos, sugestões): o menor à venda agora, com as escolhas obrigatórias (decisão 0080). */
+  precoNoCartaoCentavos: number;
+  /** O cartão diz "a partir de" (alguma escolha muda o preço ou é obrigatória). */
   aPartirDe: boolean;
   foto: string | null;
   situacao: SituacaoDoProduto;

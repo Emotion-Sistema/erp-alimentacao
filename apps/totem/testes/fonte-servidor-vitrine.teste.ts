@@ -90,3 +90,21 @@ describe("fonte real: a vitrine do servidor", () => {
     expect(await f.descanso("noite")).toEqual({ titulo: "Noite – Conheça nossos hambúrgueres e porções", fotos: [] });
   });
 });
+
+describe("o preço do cartão (decisão 0080; revisão do PR 751)", () => {
+  const comEscolhas = (id: number, escolhas: unknown, cartao?: unknown) => ({ ...item(id, `P${id}`, almoco), precoCentavos: 2000, escolhas, ...(cartao ? { cartao } : {}) });
+  const tamanhos = { tamanhos: [{ id: 1, nome: "P", acrescimoCentavos: 0, esgotado: false }, { id: 2, nome: "G", acrescimoCentavos: 500, esgotado: false }], grupos: [], combo: null };
+  const obrigatorio = { tamanhos: [], grupos: [{ id: 3, nome: "Molho", minimo: 1, maximo: 1, itens: [{ id: 4, nome: "M", precoCentavos: 300, maximoPorItem: 1, esgotado: false }] }], combo: null };
+  it("o servidor manda o `cartao`: a tela mostra ele (e o preço base segue para a conta do produto)", async () => {
+    const c = { ...cardapio(), itens: [comEscolhas(20, obrigatorio, { precoCentavos: 2300, aPartirDe: true })] };
+    const p = (await fonte(c).cardapio("almoco")).produtos[0]!;
+    expect(p).toMatchObject({ precoCentavos: 2000, precoNoCartaoCentavos: 2300, aPartirDe: true });
+  });
+  it("L2: um servidor de antes, sem o `cartao`: o preço base, com 'a partir de' para tamanho e combo, como antes", async () => {
+    const c = { ...cardapio(), itens: [comEscolhas(21, tamanhos), comEscolhas(22, null)] };
+    const [comTamanho, simples] = (await fonte(c).cardapio("almoco")).produtos;
+    expect(comTamanho).toMatchObject({ precoNoCartaoCentavos: 2000, aPartirDe: true });
+    expect(simples).toMatchObject({ precoNoCartaoCentavos: 2000, aPartirDe: false });
+  });
+});
+

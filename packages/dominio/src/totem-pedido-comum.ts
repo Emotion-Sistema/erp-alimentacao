@@ -27,6 +27,12 @@ export type ItemDoCardapioDoTotem = {
   escolhas: EscolhasDoCardapio | null;
   /** H34: os alérgenos da ficha (na dúvida, "em conferência"). */
   alergenicos: AlergenicosNoCardapio;
+  /**
+   * O preço do CARTÃO (decisões 0021 e 0080): o menor preço à venda agora, com o tamanho, o combo e as escolhas obrigatórias
+   * (`precoDoCartao`, a mesma conta da loja online e do vídeo das TVs). O servidor calcula; a tela só mostra. Opcional: um servidor
+   * de antes não manda, e a tela fica com o preço base.
+   */
+  cartao?: { precoCentavos: number; aPartirDe: boolean };
 };
 
 export type CardapioDoTotemNoServidor = {
