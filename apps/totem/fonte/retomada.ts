@@ -3,11 +3,23 @@
  * ainda vê a senha (faxina, defeito 11). Só a referência da cobrança e se é comer aqui ou levar; nada da pessoa nem do pedido.
  * Some quando a cobrança acaba e o cliente já viu o fim dela. É só da fonte real (fora de `tipos.ts`, que é comum às duas).
  */
-import type { CobrancaNaTela, ModoDeComer, SituacaoDoPagamento } from "./tipos";
+import type { CobrancaNaTela, ModoDeComer, PedidoDoTotem, SituacaoDoPagamento } from "./tipos";
 
 export type FimDaCobranca = Extract<SituacaoDoPagamento, { estado: "pago" | "devolvido" }>;
 /** `cobranca`: a que ainda espera, o Pix (com o QR) ou o cartão na maquininha (T5-2c), que volta pelas rotas do cartão. */
 export type Retomada = { modo: ModoDeComer; cobranca: CobrancaNaTela } | { modo: ModoDeComer; fim: FimDaCobranca };
+/**
+ * O fim que o Recomeçar achou (B1 da 4ª revisão do PR 696). `deAntes`: a cobrança NÃO é a do "Pagar" desta tela (a guardada no
+ * aparelho, ou o "Pagar" perdido de outro pedido): a tela mostra a senha de antes por cima, com o modo dela, sem a revisão nem o
+ * modo do pedido de agora, e o pedido de agora continua. `antiga`: só o aviso, sem a senha.
+ */
+export type FimNoRecomecar = { modo: ModoDeComer; fim: FimDaCobranca; deAntes: boolean; antiga?: boolean };
+/**
+ * O pedido como ele está agora na tela, para o Recomeçar saber se o fim é do "Pagar" dele (B1 da 5ª revisão do PR 696): o mesmo
+ * pedido (cada item novo, ou trocado, é outro), o total que a tela mostra agora e se a conta do app está ligada. Sem ele, ou sem o
+ * total, todo fim é de antes.
+ */
+export type PedidoNaTela = { pedido: PedidoDoTotem; totalCentavos: number | null; comConta: boolean };
 
 /** O Pagar achou uma cobrança de antes que já acabou e ninguém viu: em vez de gerar outra, a tela mostra o fim dela. */
 export class FimDaCobrancaDeAntes extends Error {
@@ -54,18 +66,26 @@ export interface RetomaCobranca {
   /** O QR desta cobrança apareceu na tela: guarda a referência no aparelho. */
   mostrada(cobranca: CobrancaNaTela, modo: ModoDeComer): void;
   /**
+   * A tela mostrou a cobrança que a retomada trouxe (L14): ela passa a ser do pedido de agora, e o "sem confirmação" dela marca este
+   * pedido. Sem isto, a cobrança fica com o dono de antes (o pedido que a pagou, ou nenhum, se a página reabriu).
+   */
+  assumida?(cobrancaId: string): void;
+  /**
    * A cobrança que ficou de antes: aberta (volta para a tela do Pix), paga ou devolvida (mostra o fim), ou nenhuma. Antes disso
    * acerta o "Pagar" cuja resposta se perdeu: acha a cobrança pela chave e a cancela (o QR dela nunca apareceu). `soNaTela`: não
-   * mexe nele, porque alguém está com um pedido aberto e pode estar pagando agora. Sem resposta do servidor: erro.
+   * mexe nele, porque alguém está com um pedido aberto e pode estar pagando agora; e o cartão guardado sem confirmação marca este
+   * pedido (só a retomada do descanso, sem `soNaTela`, não marca o de outra pessoa: L12). Sem resposta do servidor: erro.
    */
   retomar(o?: { soNaTela?: boolean }): Promise<Retomada | null>;
   /**
    * Só o "Pagar" desta tela que ficou sem resposta (B2 da revisão do PR 660): acha a cobrança pela chave e a cancela pela rota da
    * forma (o cartão, perguntando à maquininha). Paga ou devolvida: o fim dela, para a tela mostrar. Sem confirmação: `semConfirmacao`
    * (nunca "nada foi cobrado"). Cancelada (ou nenhuma): nulo, e aí "nada foi cobrado" é verdade. Ainda esperando, um "Pagar" no
-   * caminho (espera por ele), não achada logo depois do "Pagar" (H305) ou sem resposta do servidor: erro. Não mexe na de antes.
+   * caminho (espera por ele), não achada logo depois do "Pagar" (H305) ou sem resposta do servidor: erro. Depois, o cartão guardado
+   * no aparelho (B1 da 3ª revisão do PR 696): na maquininha, cancela perguntando a ela (não deixou: erro); sem confirmação, marca e diz;
+   * pago, o fim. O Pix guardado não mexe.
    */
-  resolverSemResposta(): Promise<Retomada | { semConfirmacao: true } | null>;
+  resolverSemResposta(atual?: PedidoNaTela): Promise<FimNoRecomecar | { modo: ModoDeComer; cobranca: CobrancaNaTela } | { semConfirmacao: true } | null>;
   /** Há cobrança guardada (ou um "Pagar" sem resposta) por resolver agora. O fim antigo não: espera calado o próximo Pagar. */
   pendente(): boolean;
   /** A senha ou a devolução já esteve na tela e saiu: esquece. Só a tela sabe disso; saber o fim não basta. */

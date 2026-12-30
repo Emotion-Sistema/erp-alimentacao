@@ -22,10 +22,27 @@ import { ErroDeRegra } from "./erros";
 import { intervalosDoPainel, type IntervalosDoPainel } from "./painel-hoje";
 import { ticketMedio, type NumeroComparado } from "./painel-hoje-comum";
 import { pode } from "./permissoes";
+import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
+import { participacaoEmDecimos } from "./relatorio-vendas-comum";
 import {
+  ACAO_DA_EQUIPE_DOS_PAINEIS,
   ACAO_DOS_PAINEIS,
   ACAO_DOS_PERIODOS_LIVRES,
+  ACOES_DO_MOTIVO_DO_CONVENIO,
   ALVOS_DA_ORIGEM,
+  MOTIVOS_DE_CANCELAMENTO,
+  NOME_DO_DIA_DA_SEMANA,
+  NOME_DO_MOTIVO_DE_CANCELAMENTO,
+  NOME_DO_TIPO_DE_DESCONTO,
+  TIPOS_DE_DESCONTO_DOS_PAINEIS,
+  type AtendenteDoPainel,
+  type CancelamentosDoPainel,
+  type CanalDoPainel,
+  type DescontosDoPainel,
+  type DiaDaSemanaDoPainel,
+  type GrupoDoPainel,
+  type MotivoDeCancelamento,
+  type TipoDeDescontoDoPainel,
   LINHAS_DA_ORIGEM_POR_PAGINA,
   MAIS_VENDIDOS_DOS_PAINEIS,
   NOME_DO_CANAL_DOS_PAINEIS,
@@ -47,6 +64,7 @@ import { intervalosPersonalizados } from "./relatorio-vendas";
 import { CANAIS_DO_RELATORIO, DATA_MINIMA_DO_RELATORIO, DIAS_MAXIMOS_DO_RELATORIO, PERIODOS_DO_RELATORIO, diaLongo, type CanalDoRelatorio } from "./relatorio-vendas-comum";
 import { exigir, type Ator } from "./sessao";
 import { itensVendidos } from "./vendas-itens";
+import { ORIGEM_DO_PEDIDO } from "./pedido-origem";
 
 export * from "./paineis-comum";
 
@@ -65,6 +83,8 @@ const camposDoFiltro = {
   de: data.optional(),
   ate: data.optional(),
   canal: z.enum(CANAIS_DO_RELATORIO, { error: "Canal inválido." }).optional(),
+  atendenteId: z.int({ error: "Atendente inválido." }).positive({ error: "Atendente inválido." }).max(2_147_483_647, { error: "Atendente inválido." }).optional(),
+  categoriaId: z.int({ error: "Categoria inválida." }).positive({ error: "Categoria inválida." }).max(2_147_483_647, { error: "Categoria inválida." }).optional(),
 };
 type DadosDoFiltro = { periodo?: (typeof PERIODOS_DO_RELATORIO)[number]; de?: string; ate?: string };
 function conferirPeriodo(d: DadosDoFiltro, ctx: z.RefinementCtx) {
@@ -88,6 +108,9 @@ const esquemaDaOrigem = z
       hora: z.int({ error: "Hora inválida." }).min(0, { error: "Hora inválida." }).max(23, { error: "Hora inválida." }).optional(),
       produtoId: z.int({ error: "Produto inválido." }).positive({ error: "Produto inválido." }).max(2_147_483_647, { error: "Produto inválido." }).optional(),
       pagina: z.int({ error: "Página inválida." }).min(1, { error: "Página inválida." }).max(100_000, { error: "Página inválida." }).optional(),
+      diaDaSemana: z.int({ error: "Dia da semana inválido." }).min(0, { error: "Dia da semana inválido." }).max(6, { error: "Dia da semana inválido." }).optional(),
+      motivo: z.enum([...MOTIVOS_DE_CANCELAMENTO, ...TIPOS_DE_DESCONTO_DOS_PAINEIS], { error: "Motivo inválido." }).optional(),
+      pessoaId: z.int({ error: "Pessoa inválida." }).positive({ error: "Pessoa inválida." }).max(2_147_483_647, { error: "Pessoa inválida." }).optional(),
       instante: z.iso.datetime({ error: "Instante inválido." }).optional(),
     },
     { error: "Pedido inválido." },
@@ -98,6 +121,13 @@ const esquemaDaOrigem = z
     if (d.alvo !== "hora" && d.hora !== undefined) ctx.addIssue({ code: "custom", message: "Hora só no número da hora." });
     if (d.alvo === "produto" && d.produtoId === undefined) ctx.addIssue({ code: "custom", message: "Escolha o produto." });
     if (d.alvo !== "produto" && d.produtoId !== undefined) ctx.addIssue({ code: "custom", message: "Produto só no número do produto." });
+    if (d.alvo === "diaDaSemana" && d.diaDaSemana === undefined) ctx.addIssue({ code: "custom", message: "Escolha o dia da semana." });
+    if (d.alvo !== "diaDaSemana" && d.diaDaSemana !== undefined) ctx.addIssue({ code: "custom", message: "Dia da semana só no número do dia." });
+    const eventos = d.alvo === "cancelamentos" || d.alvo === "descontos";
+    if (!eventos && (d.motivo !== undefined || d.pessoaId !== undefined)) ctx.addIssue({ code: "custom", message: "Motivo e pessoa só nos cancelamentos e descontos." });
+    if (d.alvo === "cancelamentos" && d.motivo !== undefined && !(MOTIVOS_DE_CANCELAMENTO as readonly string[]).includes(d.motivo)) ctx.addIssue({ code: "custom", message: "Motivo inválido." });
+    if (d.alvo === "descontos" && d.motivo !== undefined && !(TIPOS_DE_DESCONTO_DOS_PAINEIS as readonly string[]).includes(d.motivo)) ctx.addIssue({ code: "custom", message: "Motivo inválido." });
+    if (d.alvo === "descontos" && d.categoriaId !== undefined) ctx.addIssue({ code: "custom", message: "O desconto é do pedido inteiro: sem o filtro de categoria." });
   });
 
 const lerDados = <T>(esquema: z.ZodType<T>, dados: unknown): T => {
@@ -110,9 +140,14 @@ type Quem = Ator & { unidadeId: number };
 
 /**
  * Confere quem pede, antes de ler qualquer número (todas as recusas vão para a auditoria): a área, o período livre (Mês e
- * Personalizado) e o canal (o supervisor só vê o salão).
+ * Personalizado), o canal (o supervisor só vê o salão) e o atendente (o desempenho de uma pessoa da equipe pede
+ * `usuarios.gerenciar`, H2).
  */
-async function conferirFiltro(db: Banco, ator: Ator | null, f: { periodo?: FiltroDosPaineis["periodo"]; canal?: CanalDoRelatorio }): Promise<{ quem: Quem; vista: VistaDosPaineis }> {
+async function conferirFiltro(
+  db: Banco,
+  ator: Ator | null,
+  f: { periodo?: FiltroDosPaineis["periodo"]; canal?: CanalDoRelatorio; atendenteId?: number; pessoaId?: number },
+): Promise<{ quem: Quem; vista: VistaDosPaineis }> {
   const quem = await exigir(db, ator, ACAO_DOS_PAINEIS, { tipo: "paineis" });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   const vista = vistaDosPaineis(quem.cargoAtivo)!;
@@ -127,6 +162,16 @@ async function conferirFiltro(db: Banco, ator: Ator | null, f: { periodo?: Filtr
       ip: quem.ip ?? null,
     });
     throw new ErroDeRegra("sem_permissao", "Seu cargo vê só os pedidos do salão.");
+  }
+  if (f.atendenteId !== undefined || f.pessoaId !== undefined) await exigir(db, quem, ACAO_DA_EQUIPE_DOS_PAINEIS, { tipo: "paineis", id: "equipe" });
+  // O atendente do filtro (vem do endereço): uma pessoa da equipe desta unidade (algum cargo nela, mesmo já tirado), nunca o
+  // autor técnico da loja online ou do totem.
+  if (f.atendenteId !== undefined) {
+    const ok = (
+      await sql<{ ok: boolean }>`SELECT EXISTS (SELECT 1 FROM usuario u JOIN usuario_perfil up ON up.usuario_id = u.id
+        WHERE u.id = ${f.atendenteId} AND up.unidade_id = ${quem.unidadeId} AND ${SEM_TECNICOS}) AS ok`.execute(db)
+    ).rows[0]!.ok;
+    if (!ok) throw new ErroDeRegra("dados_invalidos", "Atendente não encontrado nesta unidade.");
   }
   return { quem: { ...quem, unidadeId: quem.unidadeId }, vista };
 }
@@ -164,12 +209,114 @@ async function relogio(db: Banco, agoraDoTeste: Date | undefined): Promise<Date>
   return agoraDoTeste ?? (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
 }
 
-/** O filtro das linhas vendidas (`x`, de `itensVendidos`): o canal escolhido e o salão do supervisor. */
+/**
+ * O filtro das linhas (`x`, de `itensVendidos` ou de `linhasCanceladas`, com as mesmas colunas): o canal escolhido, o salão
+ * do supervisor, o atendente (quem lançou o item) e a categoria do produto.
+ */
 function filtroDasLinhas(f: FiltroDosPaineis, vista: VistaDosPaineis): TrechoSql {
-  return sql`${f.canal ? sql`x.origem = ${f.canal}` : sql`true`} AND ${vista.soSalao ? sql`x.canal = 'loja'` : sql`true`}`;
+  return sql`${f.canal ? sql`x.origem = ${f.canal}` : sql`true`} AND ${vista.soSalao ? sql`x.canal = 'loja'` : sql`true`}
+    AND ${f.atendenteId ? sql`x.lancado_por = ${f.atendenteId}` : sql`true`}
+    AND ${f.categoriaId ? sql`EXISTS (SELECT 1 FROM produto pr WHERE pr.id = x.produto_id AND pr.categoria_id = ${f.categoriaId})` : sql`true`}`;
 }
 
-type LinhaDoPainel = { tipo: "total" | "hora" | "produto"; serie: SerieDaOrigem; chave: string | null; centavos: string; pedidos: number; quantidade: number };
+/**
+ * O filtro dos pedidos dos descontos (`x`: pedido_id, origem, canal): o canal, o salão e o atendente. O desconto conta para o
+ * atendente se ele tem no pedido um item que valeu no instante: enviado até ele, não tirado e não cancelado por inteiro até ele.
+ */
+function filtroDosPedidos(f: FiltroDosPaineis, vista: VistaDosPaineis, instante: TrechoSql): TrechoSql {
+  return sql`${f.canal ? sql`x.origem = ${f.canal}` : sql`true`} AND ${vista.soSalao ? sql`x.canal = 'loja'` : sql`true`}
+    AND ${
+      f.atendenteId
+        ? sql`EXISTS (SELECT 1 FROM pedido_item it JOIN pedido_rodada r ON r.id = it.rodada_id
+            WHERE r.pedido_id = x.pedido_id AND it.lancado_por = ${f.atendenteId} AND r.estado = 'enviada' AND r.enviada_em <= ${instante} AND it.removido_em IS NULL
+              AND coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = it.id AND c.em <= ${instante}), 0) < it.quantidade)`
+        : sql`true`
+    }`;
+}
+
+/**
+ * Os cancelamentos feitos em [`de`, `ate`) até o `instante`, item por item, com as mesmas colunas das linhas vendidas (para o
+ * mesmo filtro). `evento`: um por cancelamento de item ("i" + id) ou um por pedido inteiro cancelado ("p" + id do pedido).
+ * - Cancelamento de item (o tipo do motivo; registros antigos sem tipo).
+ * - Pedido inteiro cancelado (B2 da revisão do PR 730): o único caminho que hoje cancela um pedido já enviado é o cancelamento
+ *   do pedido online pago (`cancelarPedidoOnlinePago`): ele cancela cada item, na MESMA transação, com a chave
+ *   `loja-online-<pedido online>-<item>`, e depois grava o fim "cancelado". Esses cancelamentos de item formam UM cancelamento
+ *   "Pedido inteiro cancelado", na hora do fim, por quem cancelou, com o motivo escrito no cancelamento online. A chave é o
+ *   que liga os itens ao pedido inteiro (a hora não serve: cada linha grava a do relógio; o número da transação muda num
+ *   restauro de cópia de segurança). Se aquela chave mudar, este trecho muda junto (o teste usa a função real).
+ * - Defesa: um fim "cancelado" com itens enviados que ainda valiam (outro caminho, que hoje não existe) entra no mesmo evento,
+ *   com o que ainda valia de cada item (o que já estava cancelado não conta de novo).
+ */
+function linhasCanceladas(unidadeId: number, de: TrechoSql, ate: TrechoSql, instante: TrechoSql) {
+  const textoDoCancelamentoOnline = sql`(SELECT lc.motivo FROM loja_pedido_cancelamento lc WHERE lc.loja_pedido_id = o.id)`;
+  const doPedidoInteiro = sql`(o.id IS NOT NULL AND k.chave = 'loja-online-' || o.id || '-' || it.id
+    AND EXISTS (SELECT 1 FROM pedido_fim f2 WHERE f2.pedido_id = p.id AND f2.situacao = 'cancelado' AND f2.em <= ${instante}))`;
+  return sql`
+    SELECT 'i' || k.id AS evento, p.id AS pedido_id, k.em, k.por, coalesce(k.motivo_tipo, 'sem_tipo') AS motivo, k.motivo AS texto,
+      it.produto_id, it.lancado_por, p.canal, ${ORIGEM_DO_PEDIDO} AS origem, k.quantidade::int AS quantidade,
+      it.unitario_centavos::bigint * k.quantidade AS valor
+    FROM pedido_item_cancelamento k
+    JOIN pedido_item it ON it.id = k.pedido_item_id
+    JOIN pedido_rodada r ON r.id = it.rodada_id
+    JOIN pedido p ON p.id = r.pedido_id
+    LEFT JOIN loja_pedido o ON o.pedido_id = p.id
+    WHERE p.unidade_id = ${unidadeId} AND k.em >= ${de} AND k.em < ${ate} AND k.em <= ${instante} AND it.unitario_centavos IS NOT NULL
+      AND NOT ${doPedidoInteiro}
+    UNION ALL
+    SELECT 'p' || p.id, p.id, f.em, f.por, 'pedido_cancelado', ${textoDoCancelamentoOnline}, it.produto_id, it.lancado_por, p.canal, ${ORIGEM_DO_PEDIDO},
+      k.quantidade::int, it.unitario_centavos::bigint * k.quantidade
+    FROM pedido_item_cancelamento k
+    JOIN pedido_item it ON it.id = k.pedido_item_id
+    JOIN pedido_rodada r ON r.id = it.rodada_id
+    JOIN pedido p ON p.id = r.pedido_id
+    JOIN loja_pedido o ON o.pedido_id = p.id
+    JOIN pedido_fim f ON f.pedido_id = p.id AND f.situacao = 'cancelado'
+    WHERE p.unidade_id = ${unidadeId} AND f.em >= ${de} AND f.em < ${ate} AND f.em <= ${instante} AND k.em <= ${instante}
+      AND it.unitario_centavos IS NOT NULL AND ${doPedidoInteiro}
+    UNION ALL
+    SELECT 'p' || p.id, p.id, f.em, f.por, 'pedido_cancelado', ${textoDoCancelamentoOnline}, it.produto_id, it.lancado_por, p.canal, ${ORIGEM_DO_PEDIDO},
+      (it.quantidade - c.cancelado)::int, it.unitario_centavos::bigint * (it.quantidade - c.cancelado)
+    FROM pedido_fim f
+    JOIN pedido p ON p.id = f.pedido_id
+    LEFT JOIN loja_pedido o ON o.pedido_id = p.id
+    JOIN pedido_rodada r ON r.pedido_id = p.id AND r.estado = 'enviada'
+    JOIN pedido_item it ON it.rodada_id = r.id
+    CROSS JOIN LATERAL (SELECT coalesce(sum(k.quantidade), 0) AS cancelado FROM pedido_item_cancelamento k WHERE k.pedido_item_id = it.id AND k.em <= f.em) c
+    WHERE f.situacao = 'cancelado' AND p.unidade_id = ${unidadeId} AND f.em >= ${de} AND f.em < ${ate} AND f.em <= ${instante}
+      AND it.unitario_centavos IS NOT NULL AND it.quantidade > c.cancelado`;
+}
+
+/** Os descontos lançados em [`de`, `ate`) até o `instante` (os mesmos tipos que os Fechamentos do caixa contam). */
+function descontosLancados(unidadeId: number, de: TrechoSql, ate: TrechoSql, instante: TrechoSql) {
+  return sql`
+    SELECT d.id, d.pedido_id, d.em, d.tipo, d.motivo, p.canal, ${ORIGEM_DO_PEDIDO} AS origem,
+      -- Quem de fato autorizou (L2 da revisão do PR 730): o desconto de funcionário grava o próprio beneficiado (não é
+      -- autorização de outra pessoa) e o autor técnico da loja online ou do totem não é pessoa.
+      CASE WHEN d.tipo = 'funcionario' OR d.autorizado_por = d.funcionario_id THEN 'sem'
+           WHEN au.login IN (${sql.join(LOGINS_TECNICOS.map((l) => sql`${l}`))}) THEN 'sistema'
+           ELSE d.autorizado_por::text END AS autorizou,
+      CASE WHEN d.tipo = 'funcionario' OR d.autorizado_por = d.funcionario_id OR au.login IN (${sql.join(LOGINS_TECNICOS.map((l) => sql`${l}`))}) THEN NULL
+           ELSE d.autorizado_por END AS autorizou_id
+    FROM pedido_desconto d JOIN pedido p ON p.id = d.pedido_id JOIN usuario au ON au.id = d.autorizado_por
+    WHERE p.unidade_id = ${unidadeId} AND d.tipo IN (${sql.join(TIPOS_DE_DESCONTO_DOS_PAINEIS.map((t) => sql`${t}`))})
+      AND d.em >= ${de} AND d.em < ${ate} AND d.em <= ${instante}`;
+}
+
+/** Quem "autorizou" o desconto de funcionário (o próprio beneficiado) e o do autor técnico (L2 da revisão do PR 730). */
+const SEM_AUTORIZACAO = "Sem autorização de outra pessoa";
+const AUTOR_SISTEMA = "Sistema (loja online ou totem)";
+
+/** Os logins técnicos (totem e loja online) não são atendentes. */
+const SEM_TECNICOS = sql`u.login NOT IN (${sql.join(LOGINS_TECNICOS.map((l) => sql`${l}`))})`;
+
+type LinhaDoPainel = {
+  tipo: "total" | "hora" | "produto" | "canal" | "dia" | "categoria" | "atendente";
+  serie: SerieDaOrigem;
+  chave: string | null;
+  centavos: string;
+  pedidos: number;
+  quantidade: number;
+};
 
 /**
  * Monta os painéis de vendas: os números do período com a comparação (vendas, pedidos, tíquete médio), por hora do dia e os
@@ -180,7 +327,7 @@ export async function paineisDeVendas(db: Banco, ator: Ator | null, dados: unkno
   const quem0 = await exigir(db, ator, ACAO_DOS_PAINEIS, { tipo: "paineis" });
   const d = lerDados(esquemaDoPainel, dados);
   const { quem, vista } = await conferirFiltro(db, quem0, d);
-  const filtro: FiltroDosPaineis = { periodo: d.periodo ?? "hoje", ...(d.de ? { de: d.de } : {}), ...(d.ate ? { ate: d.ate } : {}), ...(d.canal ? { canal: d.canal } : {}) };
+  const filtro = filtroDe(d);
   return soLeitura(db, opcoes.tempoMaximoMs, async (trx) => {
     const { i, hoje, agora } = await intervalos(trx, quem.unidadeId, filtro, await relogio(trx, opcoes.agora));
     // O que o cargo não vê não é somado: zero no lugar (R$ sem o dinheiro; contagem de pedidos sem os pedidos).
@@ -188,8 +335,8 @@ export async function paineisDeVendas(db: Banco, ator: Ator | null, dados: unkno
     const contagem = (t: TrechoSql) => (vista.pedidos ? sql`count(DISTINCT ${t}.pedido_id)::int` : sql`0`);
     const r = await sql<LinhaDoPainel>`
       WITH v AS MATERIALIZED (
-        SELECT s.serie, s.ate, x.pedido_id, x.enviada_em, x.produto_id, x.quantidade, x.valor,
-          extract(hour FROM x.enviada_em AT TIME ZONE ${i.fuso})::int AS hora
+        SELECT s.serie, s.ate, x.pedido_id, x.enviada_em, x.produto_id, x.quantidade, x.valor, x.origem, x.lancado_por,
+          extract(hour FROM x.enviada_em AT TIME ZONE ${i.fuso})::int AS hora, extract(dow FROM x.enviada_em AT TIME ZONE ${i.fuso})::int AS dow
         FROM (VALUES ('atual', ${i.de}::timestamptz, ${i.ate}::timestamptz, ${i.ate}::timestamptz),
                      ('anterior', ${i.antDe}::timestamptz, ${i.antAte}::timestamptz, ${i.antAteGrafico}::timestamptz)) AS s(serie, de, ate, ate_g)
         JOIN LATERAL (${itensVendidos(quem.unidadeId, sql`s.de`, sql`s.ate_g`, { cancelamentosAte: sql`${agora}::timestamptz` })}) x ON true
@@ -202,7 +349,15 @@ export async function paineisDeVendas(db: Banco, ator: Ator | null, dados: unkno
       UNION ALL
       SELECT 'hora', v.serie, v.hora::text, ${valor(sql`v`)}, ${contagem(sql`v`)}, 0 FROM v GROUP BY 2, 3
       ${vista.pedidos ? sql`UNION ALL
-      SELECT 'produto', n.serie, n.produto_id::text, ${valor(sql`n`)}, 0, sum(n.quantidade)::int FROM n GROUP BY 2, 3` : sql``}`.execute(trx);
+      SELECT 'produto', n.serie, n.produto_id::text, ${valor(sql`n`)}, 0, sum(n.quantidade)::int FROM n GROUP BY 2, 3` : sql``}
+      UNION ALL
+      SELECT 'canal', n.serie, n.origem, ${valor(sql`n`)}, ${contagem(sql`n`)}, 0 FROM n WHERE n.serie = 'atual' GROUP BY 2, 3
+      UNION ALL
+      SELECT 'dia', n.serie, n.dow::text, ${valor(sql`n`)}, ${contagem(sql`n`)}, 0 FROM n GROUP BY 2, 3
+
+      ${vista.equipe ? sql`UNION ALL
+      SELECT 'atendente', n.serie, n.lancado_por::text, ${valor(sql`n`)}, ${contagem(sql`n`)}, 0
+      FROM n JOIN usuario u ON u.id = n.lancado_por WHERE n.serie = 'atual' AND ${SEM_TECNICOS} GROUP BY 2, 3` : sql``}`.execute(trx);
     const linhas = r.rows;
     const total = (serie: SerieDaOrigem) => linhas.find((x) => x.tipo === "total" && x.serie === serie)!;
     const a = total("atual");
@@ -244,6 +399,96 @@ export async function paineisDeVendas(db: Banco, ator: Ator | null, dados: unkno
       }));
     }
 
+    // Por canal (só os canais com venda, na ordem do catálogo).
+    const doCanal = new Map(linhas.filter((x) => x.tipo === "canal").map((x) => [x.chave as CanalDoRelatorio, x]));
+    const porCanal: CanalDoPainel[] = CANAIS_DO_RELATORIO.filter((c) => doCanal.has(c)).map((c) => {
+      const x = doCanal.get(c)!;
+      const v = Number(x.centavos);
+      return {
+        canal: c,
+        nome: NOME_DO_CANAL_DOS_PAINEIS[c],
+        valorCentavos: vista.dinheiro ? v : null,
+        pedidos: vista.pedidos ? x.pedidos : null,
+        ticketCentavos: vista.dinheiro && vista.pedidos ? ticketMedio(v, x.pedidos) : null,
+        participacaoDecimos: vista.dinheiro ? participacaoEmDecimos(v, vendas.atual) : null,
+      };
+    });
+
+    // Por dia da semana (na medida do "por hora"), só os dias com venda no período ou no anterior.
+    const daLinha = (x: LinhaDoPainel | undefined) => (x ? (porHoraEm === "centavos" ? Number(x.centavos) : x.pedidos) : 0);
+    const dias = [...new Set(linhas.filter((x) => x.tipo === "dia").map((x) => Number(x.chave)))].sort((p, q) => p - q);
+    const porDiaDaSemana: DiaDaSemanaDoPainel[] = dias.map((dia) => {
+      const de = (serie: SerieDaOrigem) => linhas.find((x) => x.tipo === "dia" && x.serie === serie && Number(x.chave) === dia);
+      return { dia, nome: NOME_DO_DIA_DA_SEMANA[dia]!, atual: daLinha(de("atual")), anterior: daLinha(de("anterior")) };
+    });
+
+    const extras = await cancelamentosEDescontos(trx, quem.unidadeId, filtro, vista, i, agora);
+
+    // Por atendente: quem lançou os itens (sem o totem e a loja online), com o que se cancelou dos itens dele.
+    let porAtendente: AtendenteDoPainel[] | null = null;
+    if (vista.equipe) {
+      const vendasDe = new Map(linhas.filter((x) => x.tipo === "atendente").map((x) => [Number(x.chave), x]));
+      const ids = [...new Set([...vendasDe.keys(), ...extras.canceladoPorAtendente.keys()])];
+      const nomes = await nomesDasPessoas(trx, ids);
+      porAtendente = ids
+        .map((id) => {
+          const v = vendasDe.get(id);
+          const c = extras.canceladoPorAtendente.get(id);
+          const centavos = Number(v?.centavos ?? 0);
+          return {
+            usuarioId: id,
+            nome: nomes.get(id) ?? "Pessoa",
+            valorCentavos: centavos,
+            pedidos: v?.pedidos ?? 0,
+            ticketCentavos: ticketMedio(centavos, v?.pedidos ?? 0),
+            cancelamentos: c?.eventos ?? 0,
+            unidadesCanceladas: c?.unidades ?? 0,
+            canceladoCentavos: c?.centavos ?? 0,
+          };
+        })
+        .sort((p, q) => q.valorCentavos - p.valorCentavos || q.pedidos - p.pedidos || p.nome.localeCompare(q.nome, "pt-BR") || p.usuarioId - q.usuarioId);
+    }
+
+    // As opções dos filtros (L6 da revisão do PR 730): as categorias e os atendentes com venda OU cancelamento no período, com
+    // o canal e o salão, mas SEM os filtros de atendente e de categoria (com um deles ligado, as outras opções continuam).
+    // Consulta leve (sem a conta de cada item): os itens enviados no período e os cancelados nele (desempenho, 0081).
+    const doPedido = sql`${filtro.canal ? sql`${ORIGEM_DO_PEDIDO} = ${filtro.canal}` : sql`true`} AND ${vista.soSalao ? sql`p.canal = 'loja'` : sql`true`}`;
+    const de = sql`${i.de}::timestamptz`;
+    const ate = sql`${i.ate}::timestamptz`;
+    const op = await sql<{ tipo: "categoria" | "atendente"; id: number }>`
+      WITH x AS MATERIALIZED (
+        SELECT it.produto_id, it.lancado_por FROM pedido_rodada r JOIN pedido p ON p.id = r.pedido_id JOIN pedido_item it ON it.rodada_id = r.id
+        WHERE p.unidade_id = ${quem.unidadeId} AND r.estado = 'enviada' AND r.enviada_em >= ${de} AND r.enviada_em < ${ate} AND ${doPedido}
+        UNION
+        SELECT it.produto_id, it.lancado_por FROM pedido_item_cancelamento k JOIN pedido_item it ON it.id = k.pedido_item_id
+        JOIN pedido_rodada r ON r.id = it.rodada_id JOIN pedido p ON p.id = r.pedido_id
+        WHERE p.unidade_id = ${quem.unidadeId} AND k.em >= ${de} AND k.em < ${ate} AND ${doPedido}
+      )
+      SELECT DISTINCT 'categoria' AS tipo, pr.categoria_id AS id FROM x JOIN produto pr ON pr.id = x.produto_id
+      ${vista.equipe ? sql`UNION SELECT DISTINCT 'atendente', x.lancado_por FROM x JOIN usuario u ON u.id = x.lancado_por WHERE ${SEM_TECNICOS}` : sql``}`.execute(trx);
+    const idsDasCategorias = [...new Set([...op.rows.filter((x) => x.tipo === "categoria").map((x) => x.id), ...(filtro.categoriaId ? [filtro.categoriaId] : [])])];
+    const nomesDasCategoriasDe = await nomesDasCategorias(trx, idsDasCategorias);
+    const categorias = idsDasCategorias
+      .filter((id) => nomesDasCategoriasDe.has(id))
+      .map((id) => ({ id, nome: nomesDasCategoriasDe.get(id)! }))
+      .sort((p, q) => p.nome.localeCompare(q.nome, "pt-BR") || p.id - q.id);
+    let atendentes: { id: number; nome: string }[] | null = null;
+    const nomesDoFiltro: PaineisDeVendas["nomesDoFiltro"] = {};
+    if (vista.equipe) {
+      const ids = op.rows.filter((x) => x.tipo === "atendente").map((x) => x.id);
+      const nomesDasOpcoes = await nomesDasPessoas(trx, ids);
+      atendentes = ids.map((id) => ({ id, nome: nomesDasOpcoes.get(id) ?? "Pessoa" }));
+      if (filtro.atendenteId) {
+        const nome = (await nomesDasPessoas(trx, [filtro.atendenteId])).get(filtro.atendenteId);
+        if (nome) {
+          nomesDoFiltro.atendente = nome;
+          if (!atendentes.some((a) => a.id === filtro.atendenteId)) atendentes.push({ id: filtro.atendenteId, nome });
+        }
+      }
+      atendentes.sort((p, q) => p.nome.localeCompare(q.nome, "pt-BR") || p.id - q.id);
+    }
+    if (filtro.categoriaId && nomesDasCategoriasDe.has(filtro.categoriaId)) nomesDoFiltro.categoria = nomesDasCategoriasDe.get(filtro.categoriaId);
+
     const comparacao =
       filtro.periodo === "hoje" || filtro.periodo === "ontem"
         ? diaPassado(i.dowAnterior)
@@ -272,8 +517,130 @@ export async function paineisDeVendas(db: Banco, ator: Ator | null, dados: unkno
       porHoraEm,
       porHora,
       maisVendidos,
+      porCanal,
+      porDiaDaSemana,
+      porAtendente,
+      cancelamentos: extras.cancelamentos,
+      descontos: extras.descontos,
+      opcoes: { categorias, atendentes },
+      nomesDoFiltro,
     };
   });
+}
+
+/** O filtro do pedido validado, sem as chaves vazias. */
+function filtroDe(d: { periodo?: FiltroDosPaineis["periodo"]; de?: string; ate?: string; canal?: CanalDoRelatorio; atendenteId?: number; categoriaId?: number }): FiltroDosPaineis {
+  return {
+    periodo: d.periodo ?? "hoje",
+    ...(d.de ? { de: d.de } : {}),
+    ...(d.ate ? { ate: d.ate } : {}),
+    ...(d.canal ? { canal: d.canal } : {}),
+    ...(d.atendenteId ? { atendenteId: d.atendenteId } : {}),
+    ...(d.categoriaId ? { categoriaId: d.categoriaId } : {}),
+  };
+}
+
+async function nomesDasPessoas(db: Banco, ids: number[]): Promise<Map<number, string>> {
+  if (!ids.length) return new Map();
+  const r = await sql<{ id: number; nome: string }>`SELECT id, nome FROM usuario WHERE id = ANY(${ids}::int[])`.execute(db);
+  return new Map(r.rows.map((x) => [x.id, x.nome]));
+}
+
+async function nomesDasCategorias(db: Banco, ids: number[]): Promise<Map<number, string>> {
+  if (!ids.length) return new Map();
+  const r = await sql<{ id: number; nome: string }>`SELECT id, nome FROM categoria WHERE id = ANY(${ids}::int[])`.execute(db);
+  return new Map(r.rows.map((x) => [x.id, x.nome]));
+}
+
+type LinhaDeEvento = { tipo: "total" | "motivo" | "pessoa" | "atendente"; serie: SerieDaOrigem; chave: string | null; eventos: number; unidades: number; centavos: string };
+
+/**
+ * Cancelamentos e descontos do período e do anterior, no mesmo instante e com o mesmo filtro do painel. Só para quem vê os
+ * pedidos; o R$ só com o dinheiro (zero no lugar, na consulta); a pessoa e o atendente só com a equipe. Os descontos somem
+ * com o filtro de categoria (o desconto é do pedido inteiro).
+ */
+async function cancelamentosEDescontos(
+  db: Banco,
+  unidadeId: number,
+  filtro: FiltroDosPaineis,
+  vista: VistaDosPaineis,
+  i: IntervalosDoPainel,
+  agora: Date,
+): Promise<{ cancelamentos: CancelamentosDoPainel | null; descontos: DescontosDoPainel | null; canceladoPorAtendente: Map<number, { eventos: number; unidades: number; centavos: number }> }> {
+  const canceladoPorAtendente = new Map<number, { eventos: number; unidades: number; centavos: number }>();
+  if (!vista.pedidos) return { cancelamentos: null, descontos: null, canceladoPorAtendente };
+  const instante = sql`${agora}::timestamptz`;
+  const series = sql`(VALUES ('atual', ${i.de}::timestamptz, ${i.ate}::timestamptz), ('anterior', ${i.antDe}::timestamptz, ${i.antAte}::timestamptz)) AS s(serie, de, ate)`;
+  const valor = vista.dinheiro ? sql`coalesce(sum(c.valor), 0)::text` : sql`'0'`;
+
+  const rc = await sql<LinhaDeEvento>`
+    WITH c AS MATERIALIZED (
+      SELECT s.serie, x.* FROM ${series} JOIN LATERAL (${linhasCanceladas(unidadeId, sql`s.de`, sql`s.ate`, instante)}) x ON true
+      WHERE ${filtroDasLinhas(filtro, vista)}
+    )
+    SELECT 'total' AS tipo, t.serie, NULL::text AS chave, count(DISTINCT c.evento)::int AS eventos, coalesce(sum(c.quantidade), 0)::int AS unidades, ${valor} AS centavos
+    FROM (VALUES ('atual'), ('anterior')) AS t(serie) LEFT JOIN c ON c.serie = t.serie GROUP BY t.serie
+    UNION ALL
+    SELECT 'motivo', c.serie, c.motivo, count(DISTINCT c.evento)::int, sum(c.quantidade)::int, ${valor} FROM c WHERE c.serie = 'atual' GROUP BY 2, 3
+    ${vista.equipe ? sql`UNION ALL
+    SELECT 'pessoa', c.serie, coalesce(c.por::text, ''), count(DISTINCT c.evento)::int, sum(c.quantidade)::int, ${valor} FROM c WHERE c.serie = 'atual' GROUP BY 2, 3
+    UNION ALL
+    SELECT 'atendente', c.serie, c.lancado_por::text, count(DISTINCT c.evento)::int, sum(c.quantidade)::int, ${valor}
+    FROM c JOIN usuario u ON u.id = c.lancado_por WHERE c.serie = 'atual' AND ${SEM_TECNICOS} GROUP BY 2, 3` : sql``}`.execute(db);
+  const total = (serie: SerieDaOrigem) => rc.rows.find((x) => x.tipo === "total" && x.serie === serie)!;
+  const ordem = (p: GrupoDoPainel, q: GrupoDoPainel) => (vista.dinheiro ? (q.centavos ?? 0) - (p.centavos ?? 0) : 0) || q.eventos - p.eventos || p.nome.localeCompare(q.nome, "pt-BR");
+  const grupo = (x: LinhaDeEvento, nome: string, pessoaId?: number | null): GrupoDoPainel => ({
+    chave: x.chave ?? "",
+    nome,
+    eventos: x.eventos,
+    unidades: x.unidades,
+    centavos: vista.dinheiro ? Number(x.centavos) : null,
+    ...(pessoaId !== undefined ? { pessoaId } : {}),
+  });
+  const pessoas = rc.rows.filter((x) => x.tipo === "pessoa");
+  const nomes = await nomesDasPessoas(db, pessoas.filter((x) => x.chave).map((x) => Number(x.chave)));
+  for (const x of rc.rows.filter((y) => y.tipo === "atendente")) canceladoPorAtendente.set(Number(x.chave), { eventos: x.eventos, unidades: x.unidades, centavos: Number(x.centavos) });
+  const cancelamentos: CancelamentosDoPainel = {
+    eventos: { atual: total("atual").eventos, anterior: total("anterior").eventos },
+    unidades: { atual: total("atual").unidades, anterior: total("anterior").unidades },
+    centavos: vista.dinheiro ? { atual: Number(total("atual").centavos), anterior: Number(total("anterior").centavos) } : null,
+    porMotivo: rc.rows
+      .filter((x) => x.tipo === "motivo")
+      .map((x) => grupo(x, NOME_DO_MOTIVO_DE_CANCELAMENTO[x.chave as MotivoDeCancelamento] ?? x.chave ?? ""))
+      .sort(ordem),
+    porPessoa: vista.equipe ? pessoas.map((x) => grupo(x, x.chave ? (nomes.get(Number(x.chave)) ?? "Pessoa") : "Sistema (sem pessoa)", x.chave ? Number(x.chave) : null)).sort(ordem) : null,
+  };
+
+  if (filtro.categoriaId) return { cancelamentos, descontos: null, canceladoPorAtendente };
+  const rd = await sql<LinhaDeEvento>`
+    WITH c AS MATERIALIZED (
+      SELECT s.serie, x.* FROM ${series} JOIN LATERAL (${descontosLancados(unidadeId, sql`s.de`, sql`s.ate`, instante)}) x ON true
+      WHERE ${filtroDosPedidos(filtro, vista, instante)}
+    )
+    SELECT 'total' AS tipo, t.serie, NULL::text AS chave, count(c.id)::int AS eventos, 0 AS unidades, '0' AS centavos
+    FROM (VALUES ('atual'), ('anterior')) AS t(serie) LEFT JOIN c ON c.serie = t.serie GROUP BY t.serie
+    UNION ALL
+    SELECT 'motivo', c.serie, c.tipo, count(*)::int, 0, '0' FROM c WHERE c.serie = 'atual' GROUP BY 2, 3
+    ${vista.equipe ? sql`UNION ALL
+    SELECT 'pessoa', c.serie, c.autorizou, count(*)::int, 0, '0' FROM c WHERE c.serie = 'atual' GROUP BY 2, 3` : sql``}`.execute(db);
+  const totalD = (serie: SerieDaOrigem) => rd.rows.find((x) => x.tipo === "total" && x.serie === serie)!;
+  const pessoasD = rd.rows.filter((x) => x.tipo === "pessoa");
+  const nomesD = await nomesDasPessoas(db, pessoasD.filter((x) => /^\d+$/.test(x.chave ?? "")).map((x) => Number(x.chave)));
+  const grupoD = (x: LinhaDeEvento, nome: string, pessoaId?: number | null): GrupoDoPainel => ({ chave: x.chave ?? "", nome, eventos: x.eventos, unidades: null, centavos: null, ...(pessoaId !== undefined ? { pessoaId } : {}) });
+  const ordemD = (p: GrupoDoPainel, q: GrupoDoPainel) => q.eventos - p.eventos || p.nome.localeCompare(q.nome, "pt-BR");
+  const descontos: DescontosDoPainel = {
+    eventos: { atual: totalD("atual").eventos, anterior: totalD("anterior").eventos },
+    porTipo: rd.rows
+      .filter((x) => x.tipo === "motivo")
+      .map((x) => grupoD(x, NOME_DO_TIPO_DE_DESCONTO[x.chave as TipoDeDescontoDoPainel] ?? x.chave ?? ""))
+      .sort(ordemD),
+    porPessoa: vista.equipe
+      ? pessoasD
+          .map((x) => (x.chave === "sem" ? grupoD(x, SEM_AUTORIZACAO, null) : x.chave === "sistema" ? grupoD(x, AUTOR_SISTEMA, null) : grupoD(x, nomesD.get(Number(x.chave)) ?? "Pessoa", Number(x.chave))))
+          .sort(ordemD)
+      : null,
+  };
+  return { cancelamentos, descontos, canceladoPorAtendente };
 }
 
 async function nomesDosProdutos(db: Banco, ids: number[]): Promise<Map<number, { nome: string; categoria: string }>> {
@@ -283,7 +650,7 @@ async function nomesDosProdutos(db: Banco, ids: number[]): Promise<Map<number, {
   return new Map(r.rows.map((x) => [x.id, { nome: x.nome, categoria: x.categoria }]));
 }
 
-const NOME_DO_ALVO: Readonly<Record<Exclude<AlvoDaOrigem, "hora" | "produto">, string>> = { vendas: "Vendas", pedidos: "Pedidos", ticket: "Tíquete médio" };
+const NOME_DO_ALVO: Readonly<Record<"vendas" | "pedidos" | "ticket", string>> = { vendas: "Vendas", pedidos: "Pedidos", ticket: "Tíquete médio" };
 
 /**
  * A lista que forma um número dos painéis (o número "abre a origem"). `dados`: o filtro do painel mais `alvo` (vendas,
@@ -306,10 +673,11 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
   for (const a of acoes.todas) await exigir(db, quem, a, { tipo: "paineis", id: d.alvo });
   if (acoes.umaDelas && !acoes.umaDelas.some((a) => pode(quem.cargoAtivo, a))) await exigir(db, quem, acoes.umaDelas[0]!, { tipo: "paineis", id: d.alvo });
 
-  const filtro: FiltroDosPaineis = { periodo: d.periodo ?? "hoje", ...(d.de ? { de: d.de } : {}), ...(d.ate ? { ate: d.ate } : {}), ...(d.canal ? { canal: d.canal } : {}) };
+  const filtro = filtroDe(d);
   const serie: SerieDaOrigem = d.serie ?? "atual";
   const pagina = d.pagina ?? 1;
-  const forma = vista.pedidos ? "pedidos" : "dias";
+  const eventos = d.alvo === "cancelamentos" || d.alvo === "descontos";
+  const forma: ListaDeOrigem["forma"] = d.alvo === "cancelamentos" ? "cancelamentos" : d.alvo === "descontos" ? "descontos" : vista.pedidos ? "pedidos" : "dias";
 
   return soLeitura(db, opcoes.tempoMaximoMs, async (trx) => {
     const agora = await relogio(trx, opcoes.agora);
@@ -328,12 +696,16 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
     // Os mesmos limites do número: o período (ou o anterior); "por hora" no anterior de Hoje vai até o fim do dia comparado.
     const de = serie === "atual" ? i.de : i.antDe;
     const ate = serie === "atual" ? i.ate : d.alvo === "hora" ? i.antAteGrafico : i.antAte;
+    const base = { alvo: d.alvo, serie, instante: instante.toISOString(), de: serie === "atual" ? i.diaDe : i.antDiaDe, ate: serie === "atual" ? i.diaAte : i.antDiaAte, forma, pagina };
+    if (eventos) return listaDeEventos(trx, quem, vista, filtro, d, { de, ate, instante, fuso: i.fuso }, base);
     const doAlvo =
       d.alvo === "hora"
         ? sql`extract(hour FROM x.enviada_em AT TIME ZONE ${i.fuso})::int = ${d.hora!}`
         : d.alvo === "produto"
           ? sql`x.produto_id = ${d.produtoId!}`
-          : sql`true`;
+          : d.alvo === "diaDaSemana"
+            ? sql`extract(dow FROM x.enviada_em AT TIME ZONE ${i.fuso})::int = ${d.diaDaSemana!}`
+            : sql`true`;
     const linhasVendidas = sql`SELECT x.* FROM (${itensVendidos(quem.unidadeId, sql`${de}::timestamptz`, sql`${ate}::timestamptz`, { cancelamentosAte: sql`${instante}::timestamptz` })}) x
       WHERE ${filtroDasLinhas(filtro, vista)} AND ${doAlvo}`;
     // O que o cargo não vê não é somado nem contado (zero no lugar): o valor sem o dinheiro; a contagem de pedidos e as unidades
@@ -380,7 +752,13 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
     }
 
     const titulo =
-      d.alvo === "hora" ? `Às ${textoDaHora(d.hora!)}` : d.alvo === "produto" ? ((await nomesDosProdutos(trx, [d.produtoId!])).get(d.produtoId!)?.nome ?? "Produto") : NOME_DO_ALVO[d.alvo];
+      d.alvo === "hora"
+        ? `Às ${textoDaHora(d.hora!)}`
+        : d.alvo === "produto"
+          ? ((await nomesDosProdutos(trx, [d.produtoId!])).get(d.produtoId!)?.nome ?? "Produto")
+          : d.alvo === "diaDaSemana"
+            ? NOME_DO_DIA_DA_SEMANA[d.diaDaSemana!]!
+            : NOME_DO_ALVO[d.alvo as keyof typeof NOME_DO_ALVO];
 
     return {
       alvo: d.alvo,
@@ -396,10 +774,102 @@ export async function origemDoNumero(db: Banco, ator: Ator | null, dados: unknow
         centavos: vista.dinheiro ? Number(s.centavos) : null,
         pedidos: vista.pedidos ? s.pedidos : null,
         quantidade: vista.pedidos ? s.quantidade : null,
+        eventos: null,
       },
       pagina,
       paginas,
       linhas,
     };
   });
+}
+
+/**
+ * A lista dos cancelamentos ou dos descontos que formam um número (o total, um motivo ou tipo, uma pessoa), com o mesmo
+ * filtro, o mesmo período e o mesmo instante do painel. Uma linha por cancelamento (de item ou de pedido inteiro) ou por
+ * desconto. Quem cancelou ou autorizou só com a equipe; o R$ só com o dinheiro; o motivo do convênio só para o financeiro
+ * e quem cuida dos convênios (como nos Fechamentos do caixa).
+ */
+async function listaDeEventos(
+  db: Banco,
+  quem: Quem,
+  vista: VistaDosPaineis,
+  filtro: FiltroDosPaineis,
+  d: { alvo: AlvoDaOrigem; motivo?: string; pessoaId?: number },
+  limites: { de: Date; ate: Date; instante: Date; fuso: string },
+  base: Omit<ListaDeOrigem, "titulo" | "ateAs" | "soma" | "paginas" | "linhas">,
+): Promise<ListaDeOrigem> {
+  const de = sql`${limites.de}::timestamptz`;
+  const ate = sql`${limites.ate}::timestamptz`;
+  const instante = sql`${limites.instante}::timestamptz`;
+  const pular = (base.pagina - 1) * LINHAS_DA_ORIGEM_POR_PAGINA;
+  const ateAs = (await sql<{ h: string }>`SELECT to_char(${ate} AT TIME ZONE ${limites.fuso}, 'HH24:MI') AS h`.execute(db)).rows[0]!.h;
+  const nomeDaPessoa = d.pessoaId ? ((await nomesDasPessoas(db, [d.pessoaId])).get(d.pessoaId) ?? "Pessoa") : null;
+
+  if (d.alvo === "cancelamentos") {
+    const recorte = sql`${d.motivo ? sql`x.motivo = ${d.motivo}` : sql`true`} AND ${d.pessoaId ? sql`x.por = ${d.pessoaId}` : sql`true`}`;
+    const c = sql`SELECT x.* FROM (${linhasCanceladas(quem.unidadeId, de, ate, instante)}) x WHERE ${filtroDasLinhas(filtro, vista)} AND ${recorte}`;
+    const valor = vista.dinheiro ? sql`coalesce(sum(c.valor), 0)::text` : sql`'0'`;
+    const s = (await sql<{ eventos: number; unidades: number; centavos: string }>`
+      SELECT count(DISTINCT c.evento)::int AS eventos, coalesce(sum(c.quantidade), 0)::int AS unidades, ${valor} AS centavos FROM (${c}) c`.execute(db)).rows[0]!;
+    // B1 da revisão do PR 730: o texto livre do motivo (pode citar uma pessoa ou um valor) só vai para quem gerencia a equipe;
+    // para os outros, nem sai do banco: vale o motivo padronizado.
+    const texto = vista.equipe ? sql`c.texto` : sql`NULL::text`;
+    const r = await sql<{ pedido_id: number; em: Date; origem: CanalDoRelatorio; motivo: MotivoDeCancelamento; texto: string | null; por: number | null; quantidade: number; centavos: string }>`
+      SELECT c.pedido_id, c.em, c.origem, c.motivo, ${texto} AS texto, c.por, sum(c.quantidade)::int AS quantidade, ${valor} AS centavos
+      FROM (${c}) c GROUP BY c.evento, c.pedido_id, c.em, c.origem, c.motivo, 5, c.por
+      ORDER BY c.em, c.evento LIMIT ${LINHAS_DA_ORIGEM_POR_PAGINA} OFFSET ${pular}`.execute(db);
+    const nomes = vista.equipe ? await nomesDasPessoas(db, r.rows.filter((x) => x.por !== null).map((x) => x.por!)) : new Map<number, string>();
+    const titulo = [d.motivo ? NOME_DO_MOTIVO_DE_CANCELAMENTO[d.motivo as MotivoDeCancelamento] : "Cancelamentos", nomeDaPessoa].filter(Boolean).join(": ");
+    return {
+      ...base,
+      titulo,
+      ateAs: ateAs === "00:00" ? null : ateAs,
+      soma: { centavos: vista.dinheiro ? Number(s.centavos) : null, pedidos: null, quantidade: s.unidades, eventos: s.eventos },
+      paginas: Math.max(1, Math.ceil(s.eventos / LINHAS_DA_ORIGEM_POR_PAGINA)),
+      linhas: r.rows.map((x) => ({
+        tipo: "cancelamento" as const,
+        pedidoId: x.pedido_id,
+        quando: x.em.toISOString(),
+        canal: x.origem,
+        nomeDoCanal: NOME_DO_CANAL_DOS_PAINEIS[x.origem] ?? x.origem,
+        motivo: NOME_DO_MOTIVO_DE_CANCELAMENTO[x.motivo] ?? x.motivo,
+        texto: vista.equipe ? x.texto : null,
+        pessoa: vista.equipe ? (x.por === null ? "Sistema (sem pessoa)" : (nomes.get(x.por) ?? "Pessoa")) : null,
+        quantidade: x.quantidade,
+        valorCentavos: vista.dinheiro ? Number(x.centavos) : null,
+      })),
+    };
+  }
+
+  const recorte = sql`${d.motivo ? sql`x.tipo = ${d.motivo}` : sql`true`} AND ${d.pessoaId ? sql`x.autorizou_id = ${d.pessoaId}` : sql`true`}`;
+  const c = sql`SELECT x.* FROM (${descontosLancados(quem.unidadeId, de, ate, instante)}) x WHERE ${filtroDosPedidos(filtro, vista, instante)} AND ${recorte}`;
+  const s = (await sql<{ eventos: number }>`SELECT count(*)::int AS eventos FROM (${c}) c`.execute(db)).rows[0]!;
+  // B1: o motivo escrito (o de funcionário grava "Funcionário NOME, 15%" e, ao trocar, um valor em R$) só para quem gerencia
+  // a equipe; para os outros, nem sai do banco (vale o tipo do desconto). Quem autorizou, também só para a equipe.
+  const r = await sql<{ id: number; pedido_id: number; em: Date; origem: CanalDoRelatorio; tipo: TipoDeDescontoDoPainel; motivo: string | null; autorizou: string | null; autorizou_id: number | null }>`
+    SELECT c.id, c.pedido_id, c.em, c.origem, c.tipo, ${vista.equipe ? sql`c.motivo` : sql`NULL::text`} AS motivo,
+      ${vista.equipe ? sql`c.autorizou` : sql`NULL::text`} AS autorizou, ${vista.equipe ? sql`c.autorizou_id` : sql`NULL::int`} AS autorizou_id
+    FROM (${c}) c ORDER BY c.em, c.id
+    LIMIT ${LINHAS_DA_ORIGEM_POR_PAGINA} OFFSET ${pular}`.execute(db);
+  const nomes = vista.equipe ? await nomesDasPessoas(db, r.rows.filter((x) => x.autorizou_id !== null).map((x) => x.autorizou_id!)) : new Map<number, string>();
+  // O motivo do convênio (empresa e pessoa) é do financeiro e de quem cuida dos convênios (decisão 0047).
+  const veConvenio = ACOES_DO_MOTIVO_DO_CONVENIO.some((a) => pode(quem.cargoAtivo, a));
+  const titulo = [d.motivo ? NOME_DO_TIPO_DE_DESCONTO[d.motivo as TipoDeDescontoDoPainel] : "Descontos", nomeDaPessoa].filter(Boolean).join(": ");
+  return {
+    ...base,
+    titulo,
+    ateAs: ateAs === "00:00" ? null : ateAs,
+    soma: { centavos: null, pedidos: null, quantidade: null, eventos: s.eventos },
+    paginas: Math.max(1, Math.ceil(s.eventos / LINHAS_DA_ORIGEM_POR_PAGINA)),
+    linhas: r.rows.map((x) => ({
+      tipo: "desconto" as const,
+      pedidoId: x.pedido_id,
+      quando: x.em.toISOString(),
+      canal: x.origem,
+      nomeDoCanal: NOME_DO_CANAL_DOS_PAINEIS[x.origem] ?? x.origem,
+      tipoDoDesconto: NOME_DO_TIPO_DE_DESCONTO[x.tipo] ?? x.tipo,
+      motivo: !vista.equipe || x.motivo === null ? (NOME_DO_TIPO_DE_DESCONTO[x.tipo] ?? x.tipo) : x.tipo === "convenio" && !veConvenio ? "Convênio de empresa" : x.motivo,
+      pessoa: !vista.equipe ? null : x.autorizou === "sem" ? SEM_AUTORIZACAO : x.autorizou === "sistema" ? AUTOR_SISTEMA : (nomes.get(x.autorizou_id!) ?? "Pessoa"),
+    })),
+  };
 }

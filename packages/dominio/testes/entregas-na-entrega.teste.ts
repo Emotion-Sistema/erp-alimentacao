@@ -58,6 +58,7 @@ import {
   receberDoMotoboy,
   registrarFaltaDoMotoboy,
   registrarEntrada,
+  definirLinhas,
   revisarPedidoOnline,
   revogarEstacao,
   sairComASaida,
@@ -1395,5 +1396,74 @@ describe("pontos do Clube no pagar na entrega: o ganho no Pago do caixa, uma vez
     // Na cópia dos dados: o pedido não deu mais nada (o ganho menos o estorno).
     expect(await ganhosNaCopia(c2, r2.pedidoId)).toBe(0);
     expect((await erroDoBanco(sql`DELETE FROM clube_ponto_movimento WHERE loja_pedido_id = ${o2.id}`.execute(db))).message).toMatch(/RC-17/);
+  });
+});
+
+describe("os avisos da reposição que a baixa do pagar na entrega cruza, gravados pela loja (revisão do PR 715, 2ª rodada, L1, L3 e L4)", () => {
+  /** Um produto (R$ 1,00) com um ingrediente só dele: em uso, guardado e as linhas. */
+  async function comLinhas(emUso: string, guardado: string, linhas: { saudavel?: string; emergencia?: string; abastecimento?: string }) {
+    const cat = (await salvarCategoria(db, socio, { nome: nome("Reposição na entrega") })).id;
+    const tipo = (await salvarTipoDeProducao(db, socio, { nome: nome("Chapa reposição"), area: "cozinha" })).id;
+    const ingredienteId = (await salvarIngrediente(db, socio, { nome: nome("Queijo"), unidadeBase: "g", area: "cozinha" })).id;
+    await registrarEntrada(db, socio, { itens: [{ ingredienteId, quantidade: emUso, local: "em_uso", valorCentavos: 100 }] });
+    if (guardado !== "0") await registrarEntrada(db, socio, { itens: [{ ingredienteId, quantidade: guardado, local: "guardado", valorCentavos: 100 }] });
+    await definirLinhas(db, socio, { ingredienteId, saudavel: linhas.saudavel ?? null, emergencia: linhas.emergencia ?? null, abastecimento: linhas.abastecimento ?? null });
+    const produtoId = (await salvarProduto(db, socio, { nome: nome("Lanche reposição"), categoriaId: cat, precoCentavos: 100, tipoProducaoId: tipo, tempoPreparoMin: 5 })).id;
+    await salvarFicha(db, socio, { tipo: "produto", produtoId, receita: { rende: "1", itens: [{ ingredienteId, quantidade: "1" }] } });
+    const itemId = (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${ingredienteId}`.execute(db)).rows[0]!.id;
+    return { produtoId, itemId };
+  }
+  const avisosDo = async (itemId: number) =>
+    (
+      await sql<{ tipo: string; texto: string; dados: Record<string, unknown>; criado_em: Date }>`
+        SELECT tipo, texto, dados, criado_em FROM aviso WHERE tipo LIKE 'estoque.%' AND dados->>'itemId' = ${String(itemId)} ORDER BY id`.execute(db)
+    ).rows;
+
+  it("os 5 avisos nascem pelo código, gravados pelo erp_loja, com a baixa do pedido; o aviso repetido de uma baixa antiga é recusado", { timeout: 120_000 }, async () => {
+    await ligar();
+    await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+    try {
+      // repor: 10 em uso, linha saudável 9 (emergência 2), sai 2 -> 8. Emergência: 10, saudável 9, emergência 5, sai 6 -> 4.
+      // Esgotado: 5, saudável 3, emergência 1, sai 5 -> 0. Usando o guardado e abastecer: 3 em uso, 10 guardados, abastecimento 2,
+      // sai 4 (3 do em uso e 1 do guardado): o em uso fica vazio.
+      const repor = await comLinhas("10", "0", { saudavel: "9", emergencia: "2" });
+      const emergencia = await comLinhas("10", "0", { saudavel: "9", emergencia: "5" });
+      const esgotado = await comLinhas("5", "0", { saudavel: "3", emergencia: "1" });
+      const guardado = await comLinhas("3", "10", { abastecimento: "2" });
+      const antes = new Map(await Promise.all([repor, emergencia, esgotado, guardado].map(async (x) => [x.itemId, (await avisosDo(x.itemId)).length] as const)));
+      const conta = await contaNova();
+      const itens = [
+        { produtoId: repor.produtoId, quantidade: 2 },
+        { produtoId: emergencia.produtoId, quantidade: 6 },
+        { produtoId: esgotado.produtoId, quantidade: 5 },
+        { produtoId: guardado.produtoId, quantidade: 4 },
+      ];
+      const r = await pedirNaEntrega(conta, { forma: "dinheiro" }, { itens });
+      const movimento = (await sql<{ m: string }>`SELECT movimento_id::text AS m FROM pedido_rodada WHERE pedido_id = ${r.pedidoId} AND movimento_id IS NOT NULL`.execute(db)).rows[0]!.m;
+      const novos = async (x: { itemId: number }) => (await avisosDo(x.itemId)).slice(antes.get(x.itemId)!);
+      const tiposDe = async (x: { itemId: number }) => (await novos(x)).map((a) => a.tipo).sort();
+      expect(await tiposDe(repor)).toEqual(["estoque.repor"]);
+      expect(await tiposDe(emergencia)).toEqual(["estoque.emergencia"]);
+      expect(await tiposDe(esgotado)).toEqual(["estoque.esgotado"]);
+      expect(await tiposDe(guardado)).toEqual(["estoque.abastecer", "estoque.usando_guardado"]);
+      // Todos com a baixa deste pedido (a loja gravou: o gatilho da 0198 aceitou os textos do código).
+      for (const x of [repor, emergencia, esgotado, guardado]) for (const a of await novos(x)) expect(a.dados.movimentoId, a.tipo).toBe(movimento);
+
+      // L1: o aviso de emergência repetido pela loja depois (outra transação), com a quantidade inventada ou igual: recusado.
+      const e = (await novos(emergencia))[0]!;
+      const repetir = (dados: Record<string, unknown>, texto: string) =>
+        loja.transaction().execute(async (trx) => {
+          await sql`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, dados, expira_em)
+            SELECT unidade_id, para_cargos, tipo, ${texto}, prioridade, natureza, ${JSON.stringify(dados)}::jsonb, fim_do_aviso(unidade_id, now())
+            FROM (SELECT ${unidadeId}::int AS unidade_id, '{gerente_geral,gerente}'::text[] AS para_cargos, 'estoque.emergencia' AS tipo, 'urgente' AS prioridade,
+                         'operacional' AS natureza) x`.execute(trx);
+          throw new Error("desfeito pelo teste");
+        });
+      await expect(repetir(e.dados, e.texto)).rejects.toThrow(/A loja pública não grava este aviso/);
+      await expect(repetir({ ...e.dados, quantidade: "0" }, e.texto.replace(/há [0-9.,]+ g/, "há 0 g"))).rejects.toThrow(/A loja pública não grava este aviso/);
+    } finally {
+      await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true });
+      await salvarPagarNaEntrega(db, socio, DESLIGADO);
+    }
   });
 });
