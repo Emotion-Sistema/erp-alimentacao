@@ -620,13 +620,20 @@ export type ItemDoGiro = {
   nome: string;
   /** g, ml ou un. */
   unidade: string;
+  /**
+   * Contagem aberta do item nesta área e o cargo conta às cegas (sem `estoque.desfazer`): o médio, o livre, o giro e os dias
+   * vêm nulos, o item fica no fim da lista e não entra em "acabam logo" (B1 da revisão do PR 761).
+   */
+  emContagem: boolean;
   /** Quantidades em décimos de milésimo (q4, como o estoque guarda): o consumo é o número que a lista do item soma. */
   consumoQ4: number;
-  medioQ4: number;
-  hojeQ4: number;
+  /** O estoque médio do período (com tudo: em uso, guardado, bloqueado e vencido). */
+  medioQ4: number | null;
+  /** O livre no instante (em uso e guardado, sem bloqueado e sem vencido); nulo no período anterior (L3). */
+  hojeQ4: number | null;
   /** Consumo ÷ estoque médio, com 2 casas (texto); nulo sem estoque médio. */
   giro: string | null;
-  /** Estoque de agora ÷ consumo médio por dia, com 1 casa (texto); nulo sem consumo. */
+  /** O livre ÷ o consumo por dia dos últimos 28 dias (como a reposição), com 1 casa (texto); nulo sem consumo. */
   dias: string | null;
 };
 /** Sobra de produção x produzido (D6), por preparo da casa numa área. */
@@ -659,6 +666,8 @@ export type PaineisDeEstoque = {
   hoje: string;
   /** As áreas que o cargo vê (vazio: não cuida de nenhuma área do estoque; o painel fica sem números). */
   areas: AreaDoEstoqueDoPainel[];
+  /** Quantos dias de consumo os dias de estoque usam (fixo, como a reposição; L2 da revisão do PR 761). */
+  diasDoConsumo: number;
   /** Quantos itens tiveram consumo e, deles, quantos acabam em até `DIAS_PARA_ACABAR` dias. */
   itensComConsumo: number;
   acabando: number;

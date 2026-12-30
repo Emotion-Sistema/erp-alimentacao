@@ -13,7 +13,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  bloquear,
   cancelarItemEnviado,
+  conferirEstoque as conferirEstoqueDoBanco,
+  consumirNaTransacao,
+  transferir,
   desfazerMovimento,
   enviarRodada,
   lancarItem,
@@ -127,11 +131,10 @@ async function doItem(e: PaineisDeEstoque, itemId: number, ator: Ator = gerente,
 describe("giro e dias de estoque; sobra x produzido: o número abre a lista", () => {
   it("hoje: o consumo (produção, venda menos a devolução; a perda não), o estoque de agora, o giro e a sobra", async () => {
     const e = await paineisDeEstoque(db, gerente, {});
-    expect(await doItem(e, itemA)).toMatchObject({ area: "cozinha", unidade: "g", consumoQ4: 2_000_000, hojeQ4: 7_500_000, medioQ4: 7_500_000, giro: "0,27" });
-    expect(await doItem(e, itemP)).toMatchObject({ area: "cozinha", unidade: "g", consumoQ4: 1_500_000, hojeQ4: 7_500_000, medioQ4: 7_500_000, giro: "0,20" });
-    // Dias de estoque: o de agora ÷ o consumo por dia (o de hoje até agora, na fração do dia que passou).
-    const fracao = (Date.parse(e.agora) - Date.parse(`${e.de}T00:00:00-03:00`)) / 86_400_000;
-    expect(Number((await doItem(e, itemA))!.dias!.replace(",", "."))).toBeCloseTo(750 / (200 / fracao), 0);
+    // Dias de estoque (L2 da revisão do PR 761): o livre ÷ o consumo por dia dos últimos 28 dias (como a reposição): 750 ÷ (200 ÷ 28).
+    expect(await doItem(e, itemA)).toMatchObject({ area: "cozinha", unidade: "g", emContagem: false, consumoQ4: 2_000_000, hojeQ4: 7_500_000, medioQ4: 7_500_000, giro: "0,27", dias: "105,0" });
+    expect(await doItem(e, itemP)).toMatchObject({ area: "cozinha", unidade: "g", consumoQ4: 1_500_000, hojeQ4: 7_500_000, medioQ4: 7_500_000, giro: "0,20", dias: "140,0" });
+    expect(e.diasDoConsumo).toBe(28);
     // D6: 1000 g produzidos, 100 g de sobra (a de 30 g foi desfeita): 10%; o valor, R$ 0,20 (o custo médio da massa).
     expect(e.sobra.find((s) => s.itemId === itemP)).toMatchObject({ produzidoQ4: 10_000_000, sobraQ4: 1_000_000, porcento: "10,0", sobraCentavos: 20 });
     expect(e.sobra.some((s) => s.itemId === itemA)).toBe(false);
@@ -184,5 +187,117 @@ describe("giro e dias de estoque; sobra x produzido: o número abre a lista", ()
     expect((await erroDe(origemDoNumero(db, gerente, { alvo: "estoqueItens", canal: "mesa" }))).message).toBe("O estoque tem só o filtro de período e de área.");
     expect((await erroDe(origemDoNumero(db, gerente, { alvo: "vendas", area: "cozinha" }))).message).toBe("Área e item só no estoque.");
     expect((await erroDe(origemDoNumero(db, gerente, { alvo: "estoqueConsumo" }))).message).toBe("Escolha o item.");
+  });
+});
+
+describe("o que as sabotagens da revisão do PR 761 mostraram", () => {
+  const ingrediente = async (base: string, area: "cozinha" | "cafeteria" = "cozinha") => (await salvarIngrediente(db, gerente, { nome: nome(base), unidadeBase: "g", area })).id;
+  const itemDe = async (ingredienteId: number) => (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${ingredienteId}`.execute(db)).rows[0]!.id;
+  const consumir = (ingredienteId: number, quantidade: string, area: "cozinha" | "cafeteria" = "cozinha") =>
+    db.transaction().execute((trx) => consumirNaTransacao(trx, { autorId: gerente.usuarioId, chave: ch(), itens: [{ ingredienteId, quantidade, area }] }));
+  const hojeNaLoja = async (mais = 0) => (await sql<{ d: string }>`SELECT to_char(hoje_na_loja() + ${mais}::int, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+
+  it("B2: os dias e o alerta usam o livre (sem bloqueado e sem vencido); o estoque médio continua com tudo", async () => {
+    // Bloqueado: 1000 g, 100 g consumidos, 300 g bloqueados: livre 600, tudo 900.
+    const b = await ingrediente("Bloqueado");
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: b, quantidade: "1000", local: "em_uso" }] });
+    await consumir(b, "100");
+    await bloquear(db, gerente, { ingredienteId: b, quantidade: "300", area: "cozinha", local: "em_uso", motivo: "quarentena" });
+    const e = await paineisDeEstoque(db, gerente, {});
+    expect(await doItem(e, await itemDe(b))).toMatchObject({ consumoQ4: 1_000_000, medioQ4: 9_000_000, hojeQ4: 6_000_000, dias: "168,0" });
+    await conferirEstoque(gerente, e);
+    // Vencido: o lote vence hoje; com o painel amanhã, o livre é zero e o item acaba "em 0 dias".
+    const v = await ingrediente("Vencido");
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: v, quantidade: "1000", local: "em_uso", validade: await hojeNaLoja() }] });
+    await consumir(v, "100");
+    const amanha = new Date(Date.now() + 86_400_000);
+    const e2 = await paineisDeEstoque(db, gerente, { periodo: "7dias" }, { agora: amanha });
+    const iv = await itemDe(v);
+    expect(await doItem(e2, iv, gerente, { agora: amanha })).toMatchObject({ consumoQ4: 1_000_000, hojeQ4: 0, dias: "0,0" });
+    const acabando = await origemInteira(gerente, { ...e2.filtro, alvo: "estoqueItens", acabando: true, instante: e2.agora }, { agora: amanha });
+    expect(acabando.linhas.some((l) => l.tipo === "item_do_estoque" && l.itemId === iv)).toBe(true);
+    await conferirEstoque(gerente, e2, { agora: amanha });
+  });
+
+  it("L1: o desfazer DEPOIS do instante não muda a lista do instante", async () => {
+    const x = await ingrediente("Desfeito depois");
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: x, quantidade: "1000", local: "em_uso" }] });
+    const c = await consumir(x, "100");
+    const e = await paineisDeEstoque(db, gerente, {});
+    const ix = await itemDe(x);
+    expect((await doItem(e, ix))!.consumoQ4).toBe(1_000_000);
+    await desfazerMovimento(db, gerente, { movimentoId: c.movimentoId, observacao: "Lançado errado no teste" });
+    // A lista do instante do painel ainda tem o consumo; o painel novo não tem mais o item.
+    expect((await doItem(e, ix))!.consumoQ4).toBe(1_000_000);
+    await conferirEstoque(gerente, e);
+    expect(await doItem(await paineisDeEstoque(db, gerente, {}), ix)).toBeUndefined();
+  });
+
+  it('L1: o "a receber" (transferido de outra área, ainda não confirmado) não entra no saldo', async () => {
+    const r = await ingrediente("A receber");
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: r, quantidade: "500", local: "em_uso" }] });
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: r, quantidade: "200", local: "em_uso", area: "cafeteria" }] });
+    await consumir(r, "100");
+    const cozinheira = await atorDoCargo(db, "cozinheira");
+    await transferir(db, gerente, { ingredienteId: r, quantidade: "200", de: { area: "cafeteria", local: "em_uso" }, para: { area: "cozinha", local: "em_uso" }, recebidoPor: cozinheira.usuarioId });
+    const e = await paineisDeEstoque(db, gerente, { area: "cozinha" });
+    expect(await doItem(e, await itemDe(r))).toMatchObject({ consumoQ4: 1_000_000, medioQ4: 4_000_000, hojeQ4: 4_000_000 });
+  });
+
+  it("L1 e L2: o dia é o da loja (a entrada das 22h30 de sexta conta no saldo de sexta); os dias de estoque usam 28 dias de consumo", async () => {
+    // Gravado sem os gatilhos, nas horas escolhidas, com o estoque consistente (saldo, linhas, totais e movimentos batem, como
+    // conferirEstoque confere): 400 g em 05/11, 280 g consumidos em 10/11, 1000 g na sexta 20/11 às 22h30 (01:30 UTC de
+    // sábado) e 200 g consumidos no sábado 21/11 ao meio-dia.
+    const autor = gerente.usuarioId;
+    const z = await ingrediente("Fuso");
+    const iz = await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      const item = (await sql<{ id: number }>`INSERT INTO estoque_item (ingrediente_id, quantidade, valor_centavos) VALUES (${z}, 920, 920) RETURNING id`.execute(trx)).rows[0]!.id;
+      const mov = async (tipo: string, em: string) => (await sql<{ id: string }>`INSERT INTO estoque_movimento (tipo, autor_id, criado_em) VALUES (${tipo}, ${autor}, ${em}::timestamptz) RETURNING id::text`.execute(trx)).rows[0]!.id;
+      const lote = async (m: string, em: string) => (await sql<{ id: number }>`INSERT INTO estoque_lote (item_id, movimento_id, criado_em) VALUES (${item}, ${m}::bigint, ${em}::timestamptz) RETURNING id`.execute(trx)).rows[0]!.id;
+      const passo = async (m: string, l: number, q: number, depois: number) => {
+        await sql`INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade) VALUES (${m}::bigint, ${item}, ${l}, 'cozinha', 'em_uso', false, ${q})`.execute(trx);
+        await sql`INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois) VALUES (${m}::bigint, ${item}, ${q}, ${q}, ${depois}, ${depois})`.execute(trx);
+      };
+      const e0 = await mov("entrada", "2026-11-05T15:00:00Z");
+      const l0 = await lote(e0, "2026-11-05T15:00:00Z");
+      await passo(e0, l0, 400, 400);
+      await passo(await mov("consumo", "2026-11-10T15:00:00Z"), l0, -280, 120);
+      const e1 = await mov("entrada", "2026-11-21T01:30:00Z");
+      const l1 = await lote(e1, "2026-11-21T01:30:00Z");
+      await passo(e1, l1, 1000, 1120);
+      await passo(await mov("consumo", "2026-11-21T15:00:00Z"), l1, -200, 920);
+      await sql`INSERT INTO estoque_saldo (lote_id, area, local, bloqueado, item_id, quantidade) VALUES (${l0}, 'cozinha', 'em_uso', false, ${item}, 120), (${l1}, 'cozinha', 'em_uso', false, ${item}, 800)`.execute(trx);
+      return item;
+    });
+    expect(await conferirEstoqueDoBanco(db)).toEqual([]);
+    // 7 dias até sábado 21/11, 15h: o saldo no fim de cada dia é 120 (15 a 19), 1120 (sexta) e 920 (sábado, no instante).
+    const agora = new Date("2026-11-21T18:00:00Z");
+    const e = await paineisDeEstoque(db, gerente, { periodo: "7dias" }, { agora });
+    // Os dias de estoque usam os 28 dias de consumo (480 g), qualquer que seja o período: 920 ÷ (480 ÷ 28) = 53,7 (L2).
+    expect(await doItem(e, iz, gerente, { agora })).toMatchObject({ consumoQ4: 2_000_000, medioQ4: Math.round((2640 * 10_000) / 7), hojeQ4: 9_200_000, dias: "53,7" });
+    // A lista do período anterior (8 a 14/11, com o consumo de 10/11) não tem "agora": nem o livre nem os dias (L3).
+    const anterior = await origemInteira(gerente, { ...e.filtro, alvo: "estoqueItens", serie: "anterior", instante: e.agora }, { agora });
+    expect(anterior.linhas.find((l) => l.tipo === "item_do_estoque" && l.itemId === iz)).toMatchObject({ consumoQ4: 2_800_000, hojeQ4: null, dias: null });
+    expect(anterior.linhas.every((l) => l.tipo === "item_do_estoque" && l.hojeQ4 === null && l.dias === null)).toBe(true);
+    const h = await paineisDeEstoque(db, gerente, {}, { agora });
+    expect(await doItem(h, iz, gerente, { agora })).toMatchObject({ consumoQ4: 2_000_000, dias: "53,7" });
+  });
+
+  it("L1 e L4: a recusa da área e a do item de outra área ficam na auditoria; a do item não diz o nome", async () => {
+    const recusas = async (motivo?: string) =>
+      (
+        await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${supervisor.usuarioId} AND resultado = 'recusado'
+          AND ${motivo ? sql`detalhes ->> 'motivo' = ${motivo}` : sql`acao = 'estoque.cozinha'`}`.execute(db)
+      ).rows[0]!.n;
+    const antes = await recusas();
+    expect((await erroDe(paineisDeEstoque(db, supervisor, { area: "cozinha" }))).codigo).toBe("sem_permissao");
+    expect(await recusas()).toBe(antes + 1);
+    const antesDoItem = await recusas("item_de_outra_area");
+    const erro = await erroDe(origemDoNumero(db, supervisor, { alvo: "estoqueConsumo", itemId: itemA }));
+    expect(erro.codigo).toBe("sem_permissao");
+    const nomeDeA = (await sql<{ nome: string }>`SELECT nome FROM ingrediente WHERE id = ${a}`.execute(db)).rows[0]!.nome;
+    expect(erro.message).not.toContain(nomeDeA);
+    expect(await recusas("item_de_outra_area")).toBe(antesDoItem + 1);
   });
 });

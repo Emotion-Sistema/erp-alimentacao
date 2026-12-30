@@ -364,8 +364,9 @@ export function GavetaDaOrigem({
                         <th scope="col">Consumo</th>
                         <th scope="col">Estoque médio</th>
                         <th scope="col">Giro</th>
-                        <th scope="col">Agora</th>
-                        <th scope="col">Dias de estoque</th>
+                        {/* O período anterior não tem "agora" (L3 da revisão do PR 761). */}
+                        {o.serie === "atual" && <th scope="col">Livre agora</th>}
+                        {o.serie === "atual" && <th scope="col">Dias de estoque</th>}
                       </tr>
                     ) : o.forma === "estoqueMovimentos" ? (
                       <tr>
@@ -474,14 +475,10 @@ export function GavetaDaOrigem({
                           <td data-rotulo="Consumo">
                             {textoDeQ4(l.consumoQ4)} {l.unidade}
                           </td>
-                          <td data-rotulo="Estoque médio">
-                            {textoDeQ4(l.medioQ4)} {l.unidade}
-                          </td>
-                          <td data-rotulo="Giro">{l.giro ?? "sem estoque médio"}</td>
-                          <td data-rotulo="Agora">
-                            {textoDeQ4(l.hojeQ4)} {l.unidade}
-                          </td>
-                          <td data-rotulo="Dias de estoque">{l.dias ?? ""}</td>
+                          <td data-rotulo="Estoque médio">{l.emContagem ? "em contagem" : l.medioQ4 === null ? "" : `${textoDeQ4(l.medioQ4)} ${l.unidade}`}</td>
+                          <td data-rotulo="Giro">{l.emContagem ? "em contagem" : (l.giro ?? "sem estoque médio")}</td>
+                          {o.serie === "atual" && <td data-rotulo="Livre agora">{l.emContagem ? "em contagem" : l.hojeQ4 === null ? "" : `${textoDeQ4(l.hojeQ4)} ${l.unidade}`}</td>}
+                          {o.serie === "atual" && <td data-rotulo="Dias de estoque">{l.emContagem ? "em contagem" : (l.dias ?? "")}</td>}
                         </tr>
                       ) : l.tipo === "movimento_do_estoque" ? (
                         <tr key={`m${k}-${l.movimentoId}`} data-movimento={l.movimentoId}>

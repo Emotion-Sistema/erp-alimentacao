@@ -407,7 +407,8 @@ test("aba Venda perdida: o supervisor sem R$", async ({ page }) => {
 
 /**
  * Só no teste: um ingrediente da cozinha com 1000 g que entraram e 200 g consumidos ONTEM ao meio-dia da loja (dia fixo),
- * gravados sem os gatilhos (o estoque de verdade é testado em packages/dominio/testes/paineis-estoque.teste.ts).
+ * gravados sem os gatilhos, com o estoque consistente (saldo, linhas, totais e movimentos batem); o estoque de verdade é
+ * testado em packages/dominio/testes/paineis-estoque.teste.ts.
  */
 function estoqueDoTeste() {
   if (consultar(`SELECT count(*) FROM ingrediente WHERE nome = 'Farinha painéis tela'`) !== "0") return;
@@ -420,7 +421,9 @@ function estoqueDoTeste() {
       m1 AS (INSERT INTO estoque_movimento (tipo, autor_id, criado_em) VALUES ('entrada', ${autor}, ${ontem("11 hours")}) RETURNING id),
       l AS (INSERT INTO estoque_lote (item_id, movimento_id, criado_em) SELECT e.id, m1.id, ${ontem("11 hours")} FROM e, m1 RETURNING id, item_id),
       m2 AS (INSERT INTO estoque_movimento (tipo, autor_id, criado_em) VALUES ('consumo', ${autor}, ${ontem("12 hours")}) RETURNING id),
-      s AS (INSERT INTO estoque_saldo (lote_id, area, local, bloqueado, item_id, quantidade) SELECT l.id, 'cozinha', 'em_uso', false, l.item_id, 800 FROM l)
+      s AS (INSERT INTO estoque_saldo (lote_id, area, local, bloqueado, item_id, quantidade) SELECT l.id, 'cozinha', 'em_uso', false, l.item_id, 800 FROM l),
+      mi AS (INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois)
+        SELECT m1.id, l.item_id, 1000, 1000, 1000, 1000 FROM m1, l UNION ALL SELECT m2.id, l.item_id, -200, -200, 800, 800 FROM m2, l)
     INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade)
       SELECT m1.id, l.item_id, l.id, 'cozinha', 'em_uso', false, 1000 FROM m1, l
       UNION ALL SELECT m2.id, l.item_id, l.id, 'cozinha', 'em_uso', false, -200 FROM m2, l`);
@@ -434,7 +437,8 @@ test("aba Estoque: o giro com a conta à mostra; o consumo abre os movimentos; o
   await expect(page).toHaveURL(/painel=estoque/, { timeout: 30_000 });
   await page.getByRole("navigation", { name: "Período", exact: true }).getByRole("link", { name: "Ontem" }).click();
   await expect(page.getByTestId("paineis-estoque")).toHaveAttribute("data-periodo", "ontem", { timeout: 30_000 });
-  await expect(page.getByTestId("conta-do-giro")).toContainText("consumo ÷ estoque médio");
+  await expect(page.getByTestId("conta-do-giro")).toContainText("consumo do período ÷ estoque médio");
+  await expect(page.getByTestId("conta-do-giro")).toContainText("últimos 28 dias");
   const linha = page.getByTestId("tabela-giro").locator("tr", { hasText: "Farinha painéis tela" });
   await expect(linha).toContainText("200 g");
   await linha.locator("td[data-rotulo='Consumo'] button").click();
