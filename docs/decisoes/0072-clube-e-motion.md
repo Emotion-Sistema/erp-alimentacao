@@ -2217,4 +2217,8 @@ aniversário ganharam um pedido pago de teste (`pedidoPagoDeTeste`, em `apoio.ts
   presente impede o mesmo presente duas vezes. As duas funções são só do worker. A função antiga fica (a volta da migração).
 - Medido (`clube-presentes-travas.teste.ts`, 8 contas, uma pausa forçada de 0,2 s em cada presente): o cancelamento esperava
   1,68 s com a rotina antiga e 0,25 s com a nova.
+- Revisão do PR 762 (na própria 0210): a lista vem em partes e continua a partir da última conta tentada, até acabar (uma
+  conta com erro permanente não fica na frente das outras para sempre); o registro do worker leva só a quantidade e os códigos
+  dos erros (SQLSTATE); com falha e nenhum presente dado, a tarefa termina como falha; a conferência e o valor do presente são
+  lidos depois da trava da conta.
 

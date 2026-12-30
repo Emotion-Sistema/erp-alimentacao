@@ -235,31 +235,68 @@ export async function gravarItensDePremio(
 /** Contas por volta do worker no presente "sentimos sua falta" (o aniversário não é mais do worker desde 24/12/2026). */
 export const CONTAS_POR_VOLTA_DOS_PRESENTES = 500;
 
+/** Uma volta dos presentes que falhou em todas as contas tentadas (nenhum presente entrou): a tarefa do worker termina como falha. */
+export class PresentesDoClubeFalharam extends Error {
+  constructor(
+    readonly falhas: number,
+    readonly codigos: string[],
+  ) {
+    super(`Nenhum presente do Clube entrou nesta volta: ${falhas} conta(s) com erro (códigos ${codigos.join(", ")}).`);
+    this.name = "PresentesDoClubeFalharam";
+  }
+}
+
+/** O código do erro do banco (SQLSTATE), sem a mensagem (que pode ter dado da conta); fora do banco, "desconhecido". */
+function codigoDoErro(erro: unknown): string {
+  const c = (erro as { code?: unknown } | null)?.code;
+  return typeof c === "string" && /^[0-9A-Z]{5}$/.test(c) ? c : "desconhecido";
+}
+
 /**
  * Os presentes do worker (de hora em hora): o banco escolhe quem pode receber (sem travar nada) e o worker dá o presente UMA
  * conta por vez, cada uma na sua transação (migração 0210; revisão do PR 752, L2). Assim a conta fica travada só o tempo do
  * próprio presente, sempre por último na ordem única das travas (a cobrança, o pedido, o estoque, a fatura do convênio e a
- * conta do Clube): um cancelamento da mesma conta espera no máximo uma conta, não a volta inteira. Um erro numa conta não
- * para as outras (fica no registro, só com números). Devolve quantos entraram.
+ * conta do Clube): um cancelamento da mesma conta espera no máximo uma conta, não a volta inteira.
+ * - A lista vem em partes de `limite` contas e continua a partir da última conta tentada, até acabar (revisão do PR 762, L1):
+ *   uma conta que dá erro sempre não fica na frente das outras para sempre.
+ * - Um erro numa conta não para as outras. O registro leva só a quantidade e os códigos dos erros (SQLSTATE), sem dado pessoal
+ *   (L2). Se houve falha e nenhum presente entrou, a volta termina como falha (`PresentesDoClubeFalharam`), para o worker
+ *   registrar a tarefa como falha.
+ * Devolve quantos entraram.
  */
 export async function darPresentesDoClube(
   db: Banco,
   limite = CONTAS_POR_VOLTA_DOS_PRESENTES,
-  registrar: (falhas: number) => void = (falhas) => console.error(JSON.stringify({ nivel: "erro", mensagem: "presentes do Clube que falharam nesta volta", falhas })),
+  registrar: (falhas: number, codigos: string[]) => void = (falhas, codigos) =>
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "presentes do Clube que falharam nesta volta", falhas, codigos })),
 ): Promise<number> {
-  const contas = (await sql<{ conta_id: number; ref: string }>`SELECT conta_id, ref FROM clube_presentes_candidatas(${limite})`.execute(db)).rows;
   let n = 0;
   let falhas = 0;
-  for (const c of contas) {
-    try {
-      // Um comando só: a sua própria transação (a trava da conta sai no fim dele).
-      const r = (await sql<{ ok: boolean }>`SELECT clube_presente_sentimos_falta_dar(${c.conta_id}, ${c.ref}) AS ok`.execute(db)).rows[0]!;
-      if (r.ok) n++;
-    } catch {
-      falhas++;
+  const codigos = new Set<string>();
+  let depoisDe: number | null = null;
+  for (;;) {
+    const contas: { conta_id: number; ref: string }[] = (
+      await sql<{ conta_id: number; ref: string }>`SELECT conta_id, ref FROM clube_presentes_candidatas(${limite}, NULL, ${depoisDe})`.execute(db)
+    ).rows;
+    if (contas.length === 0) break;
+    for (const c of contas) {
+      depoisDe = c.conta_id;
+      try {
+        // Um comando só: a sua própria transação (a trava da conta sai no fim dele).
+        const r = (await sql<{ ok: boolean }>`SELECT clube_presente_sentimos_falta_dar(${c.conta_id}, ${c.ref}) AS ok`.execute(db)).rows[0]!;
+        if (r.ok) n++;
+      } catch (erro) {
+        falhas++;
+        codigos.add(codigoDoErro(erro));
+      }
     }
+    if (contas.length < limite) break;
   }
-  if (falhas) registrar(falhas);
+  if (falhas) {
+    const lista = [...codigos].sort();
+    registrar(falhas, lista);
+    if (n === 0) throw new PresentesDoClubeFalharam(falhas, lista);
+  }
   return n;
 }
 

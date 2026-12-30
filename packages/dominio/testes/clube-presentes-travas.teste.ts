@@ -141,9 +141,10 @@ const presentesDe = async (conta: number) =>
   (await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_ponto_movimento WHERE conta_id = ${conta} AND tipo = 'presente' AND presente = 'sentimos_falta'`.execute(db)).rows[0]!.n;
 
 /**
- * Uma volta medida: a conta do cancelamento (a primeira da ordem das contas) e outras `CONTAS - 1`, todas sem pedido há 40
- * dias; a pausa em cada presente; a volta começa, e quando o primeiro presente (o da conta do cancelamento) está gravado, o
- * cancelamento começa. Devolve quanto tempo o cancelamento levou (com o ingrediente travado desde o começo).
+ * Uma volta medida: a conta do cancelamento (a primeira das contas deste teste, na ordem das contas) e outras `CONTAS - 1`,
+ * todas sem pedido há 40 dias; a pausa só no presente destas contas (as que outros arquivos deixaram esperando o presente, de
+ * número menor, passam antes e sem pausa); a volta começa, e quando o primeiro presente pausado (o da conta do cancelamento)
+ * está gravado, o cancelamento começa. Devolve quanto tempo o cancelamento levou (com o ingrediente travado desde o começo).
  */
 async function voltaMedida(dar: () => Promise<unknown>): Promise<number> {
   const primeira = await membro();
@@ -152,12 +153,13 @@ async function voltaMedida(dar: () => Promise<unknown>): Promise<number> {
   for (let i = 1; i < CONTAS; i++) outras.push((await membro()).contaId);
   await envelhecer([primeira.contaId, ...outras]);
   await sql.raw(`CREATE OR REPLACE FUNCTION teste_pausa_dos_presentes() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-    IF NEW.tipo = 'presente' AND NEW.presente = 'sentimos_falta' THEN PERFORM pg_sleep(${PAUSA_S}); END IF; RETURN NULL; END $$`).execute(db);
+    IF NEW.tipo = 'presente' AND NEW.presente = 'sentimos_falta' AND NEW.conta_id = ANY('{${[primeira.contaId, ...outras].join(",")}}'::int[]) THEN
+      PERFORM pg_sleep(${PAUSA_S}); END IF; RETURN NULL; END $$`).execute(db);
   await sql`CREATE TRIGGER a_teste_pausa_dos_presentes AFTER INSERT ON clube_ponto_movimento FOR EACH ROW EXECUTE FUNCTION teste_pausa_dos_presentes()`.execute(db);
   try {
     const volta = dar();
     volta.catch(() => undefined);
-    // O primeiro presente gravado (o da conta do cancelamento, a de número menor) e a trava dela tomada.
+    // O primeiro presente pausado (o da conta do cancelamento, a de número menor deste teste) e a trava dela tomada.
     for (let i = 0; i < 500; i++) {
       if ((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND datname = current_database() AND pid <> pg_backend_pid()`.execute(db)).rows[0]!.n > 0) break;
       await new Promise((r) => setTimeout(r, 10));

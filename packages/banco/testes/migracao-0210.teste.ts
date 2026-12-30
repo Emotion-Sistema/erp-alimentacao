@@ -10,7 +10,7 @@ import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL, q, idaSoDela: ida } = bancoDaMigracao("0210");
 
-const NOVAS = ["clube_presentes_candidatas(integer, integer)", "clube_presente_sentimos_falta_dar(integer, text)"];
+const NOVAS = ["clube_presentes_candidatas(integer, integer, integer)", "clube_presente_sentimos_falta_dar(integer, text)"];
 const existem = async () =>
   (await q<{ f: string }>("SELECT proname AS f FROM pg_proc WHERE proname IN ('clube_presentes_candidatas', 'clube_presente_sentimos_falta_dar') ORDER BY 1")).map((x) => x.f);
 const antiga = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('clube_presentes_dar(integer)'::regprocedure) AS d"))[0]!.d;
