@@ -85,7 +85,7 @@ import type {
   Turno,
 } from "./tipos";
 import { TITULO_DO_TURNO, turnoDoRelogio } from "./turno";
-import { aPartirDeNoServidor, fotosDoDescansoNaTela, produtoDaLinha, vitrineNaTela } from "./vitrine";
+import { fotosDoDescansoNaTela, produtoDaLinha, vitrineNaTela } from "./vitrine";
 
 /** A situação da conta para a tela (o servidor diz `expiraEm`; a tela, `venceEm`). */
 export function situacaoDaContaNaTela(s: ContaNaResposta): SituacaoDaConta {
@@ -139,6 +139,12 @@ function icone(nome: string): NomeDoIconeDeCategoria {
 const situacaoNaTela = (s: ItemDoCardapioDoTotem["situacao"]): ProdutoDoTotem["situacao"] => (s === "disponivel" || s === "ultimas" ? "a_venda" : s === "fora_do_horario" ? "fora_do_horario" : "esgotado");
 
 /** Os ids das opções nas telas: `t<tamanho>`, `a<grupo>-<adicional>`, `c<parte>-<opção>`. */
+/**
+ * O preço do cartão que o servidor manda (`cartao`, decisão 0080: o menor à venda agora, com as escolhas obrigatórias). Um servidor
+ * de antes, sem ele: o preço base, sem "a partir de".
+ */
+const cartaoDoItem = (i: ItemDoCardapioDoTotem): { precoCentavos: number; aPartirDe: boolean } => i.cartao ?? { precoCentavos: i.precoCentavos, aPartirDe: false };
+
 function gruposDoItem(e: EscolhasDoCardapio | null): GrupoDeOpcoes[] {
   if (!e) return [];
   const g: GrupoDeOpcoes[] = [];
@@ -749,7 +755,8 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       // As fotos do descanso (PR A3, H214): os produtos à venda agora com foto, na ordem do servidor. Sem servidor, sem foto.
       try {
         const c = await cardapioDoServidor();
-        const itens = c.itens.map((i) => ({ id: i.id, nome: i.nome, precoCentavos: i.precoCentavos, aPartirDe: aPartirDeNoServidor(i.escolhas) }));
+        // O preço da foto é o do cartão: o menor à venda agora, com as escolhas obrigatórias (o servidor calcula; decisão 0080).
+        const itens = c.itens.map((i) => ({ id: i.id, nome: i.nome, ...cartaoDoItem(i) }));
         return { titulo: TITULO_DO_TURNO[turno], fotos: fotosDoDescansoNaTela(vitrineNaTela(c), itens) };
       } catch {
         return { titulo: TITULO_DO_TURNO[turno], fotos: [] };
@@ -770,7 +777,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         nome: i.nome,
         descricao: "",
         precoCentavos: i.precoCentavos,
-        aPartirDe: aPartirDeNoServidor(i.escolhas),
+        // O cartão: o menor preço à venda agora, com o tamanho, o combo e as escolhas obrigatórias (o servidor calcula; decisão 0080).
+        precoNoCartaoCentavos: cartaoDoItem(i).precoCentavos,
+        aPartirDe: cartaoDoItem(i).aPartirDe,
         foto: v.fotos.get(i.id) ?? null,
         situacao: situacaoNaTela(i.situacao),
         avisoDeHorario: i.situacao === "fora_do_horario" && i.voltaAs ? `Volta às ${i.voltaAs}` : null,

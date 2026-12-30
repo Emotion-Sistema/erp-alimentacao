@@ -186,7 +186,10 @@ export function TelaProduto() {
                   </div>
                   <div className="txt">
                     {s.nome}
-                    <span className="preco">{reais(s.precoCentavos)}</span>
+                    <span className="preco">
+                      {s.aPartirDe ? "a partir de " : ""}
+                      {reais(s.precoNoCartaoCentavos)}
+                    </span>
                   </div>
                 </button>
               ))}
@@ -231,7 +234,10 @@ function FolhaCombinaCom() {
             <h2>{p.nome}</h2>
             <p>{p.descricao}</p>
             <Alergenos a={p.alergenos} curto />
-            <span className="preco">{reais(p.precoCentavos)}</span>
+            <span className="preco">
+              {p.aPartirDe ? "a partir de " : ""}
+              {reais(p.precoNoCartaoCentavos)}
+            </span>
           </div>
         </div>
         {p.grupos.map((g) => (

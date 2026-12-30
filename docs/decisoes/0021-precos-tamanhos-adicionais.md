@@ -46,6 +46,23 @@ O pedido (E11) vai precisar de uma regra única e testada para o preço de cada 
 - Os adicionais ainda não baixam estoque: a ficha técnica de cada adicional entra na E12, junto
   com a do produto (RC-01). Nada de baixa nesta parte.
 
+## Adendo (30/12/2026): o preço do cartão é o menor preço à venda, com a escolha obrigatória
+- **Uma conta só** para todo cartão de produto: a loja online, a página da mesa, o totem (cardápio, atalhos, "Combina com", fotos
+  do descanso) e o vídeo do pendrive das TVs (decisão 0080). `menorPrecoAVenda` (`packages/dominio/src/cardapio-comum.ts`):
+  - preço base, mais o tamanho mais barato que não esgotou, a opção à venda de menor acréscimo em cada parte do combo e as
+    escolhas OBRIGATÓRIAS mais baratas que não esgotaram (`obrigatoriasMaisBaratas`, a mesma da prévia "Quanto fica");
+  - "a partir de" quando há escolha obrigatória ou quando o tamanho ou a opção do combo muda o preço;
+  - adicional opcional não muda o preço que aparece.
+  - Antes, o cartão da loja online somava nada e dizia "a partir de" só com tamanho; o da mesa dizia "a partir de" com qualquer
+    escolha; o do totem não somava a obrigatória. O vídeo do pendrive já usava esta conta e dá o mesmo resultado (teste).
+- No totem, quem calcula é o servidor: o cardápio do totem manda `cartao` em cada item (a tela do totem não importa o domínio). O
+  cartão do totem guarda o preço base à parte (`precoCentavos`): a conta da tela do produto parte dele, e as escolhas somam.
+- **Hipótese do coordenador (30/12/2026), reversível:** quando nenhuma escolha está à venda agora (a conta não fecha), o cartão
+  mantém o preço base do cadastro, com "a partir de" se o produto tem tamanho, combo ou escolha obrigatória, e o selo de esgotado
+  que o cartão já mostra pela situação (`precoDoCartao`). O vídeo do pendrive continua deixando o produto de fora.
+- Teste: `packages/dominio/testes/menor-preco-a-venda.teste.ts` (a conta e a mesma resposta do vídeo de antes em 2.000 itens),
+  `apps/totem/testes-tela/servidor-preco-do-cartao.spec.ts` e `apps/gestao/testes-tela/loja-preco-do-cartao.spec.ts`.
+
 ## Alternativas descartadas
 - Preço cheio por tamanho: obrigaria o produto a ter dois "preços base" que podem se contradizer.
 - Adicionais soltos por produto (sem grupo): repetir "Bacon extra" em 20 lanches e mudar o preço em

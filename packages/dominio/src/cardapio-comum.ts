@@ -6,6 +6,7 @@
  * que a tela mostra. O preço que vale é o que o servidor grava no envio.
  */
 import { parteEmCentavos } from "./dinheiro-comum";
+import { obrigatoriasMaisBaratas } from "./produtos-comum";
 
 /**
  * Situação de venda do produto agora (E12, decisão 0033), calculada do estoque, do botão "acabou" e do
@@ -120,3 +121,52 @@ export function contasDaComanda(linhas: readonly LinhaDaComanda[], servicoPorcen
   const servico = parteEmCentavos(itens, servicoPorcento);
   return { itens, quantidade, servico, total: itens + servico };
 }
+
+/**
+ * O menor preço que a loja cobra pelo item agora, e se é "a partir de" (decisão 0080; a mesma conta em todos os cartões): o
+ * tamanho mais barato que não esgotou; no combo, a opção à venda de menor acréscimo em cada parte; e as escolhas OBRIGATÓRIAS mais
+ * baratas que não esgotaram (grupo de adicionais com mínimo 1 ou mais; a conta da prévia "Quanto fica", `obrigatoriasMaisBaratas`).
+ * "A partir de" quando há escolha obrigatória ou quando o tamanho ou a opção do combo muda o preço. Adicional opcional não muda o
+ * preço que aparece. Os preços são os do canal que veio no item (loja, delivery ou totem). Nulo: não há escolha que dê para vender
+ * agora. Usada pelo vídeo do pendrive das TVs e pelos cartões da loja online, da mesa e do totem.
+ */
+export function menorPrecoAVenda(i: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">): { precoCentavos: number; aPartirDe: boolean } | null {
+  const e = i.escolhas;
+  if (!e) return { precoCentavos: i.precoCentavos, aPartirDe: false };
+  let preco = i.precoCentavos;
+  let aPartirDe = false;
+  if (e.tamanhos.length) {
+    const valem = e.tamanhos.filter((t) => !t.esgotado).map((t) => t.acrescimoCentavos);
+    if (!valem.length) return null;
+    preco += Math.min(...valem);
+    if (new Set(valem).size > 1) aPartirDe = true;
+  }
+  for (const parte of e.combo ?? []) {
+    const valem = parte.opcoes.filter((o) => o.vendavel).map((o) => o.acrescimoCentavos);
+    if (!valem.length) return null;
+    preco += Math.min(...valem);
+    if (new Set(valem).size > 1) aPartirDe = true;
+  }
+  const obrigatorios = e.grupos.filter((g) => g.minimo > 0);
+  if (obrigatorios.length) {
+    const r = obrigatoriasMaisBaratas(
+      obrigatorios.map((g) => ({ minimo: g.minimo, itens: g.itens.filter((x) => !x.esgotado) })),
+      (x) => x.precoCentavos,
+    );
+    if (!r.completo) return null;
+    preco += r.totalCentavos;
+    aPartirDe = true;
+  }
+  return { precoCentavos: preco, aPartirDe };
+}
+
+/**
+ * O preço do CARTÃO do produto (loja online, mesa e totem): o menor preço à venda (`menorPrecoAVenda`). Sem escolha que dê para
+ * vender agora (hipótese do coordenador, 30/12/2026, decisão 0080): o preço base do cadastro, com "a partir de" se o produto tem
+ * tamanho, combo ou escolha obrigatória; o selo de esgotado, que o cartão já mostra pela situação, diz o resto.
+ */
+export function precoDoCartao(i: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">): { precoCentavos: number; aPartirDe: boolean } {
+  const e = i.escolhas;
+  return menorPrecoAVenda(i) ?? { precoCentavos: i.precoCentavos, aPartirDe: !!e && (e.tamanhos.length > 0 || (e.combo?.length ?? 0) > 0 || e.grupos.some((g) => g.minimo > 0)) };
+}
+
