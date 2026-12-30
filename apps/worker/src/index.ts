@@ -19,6 +19,7 @@ import {
   reforcarChamados,
   avisarContasDosFuncionarios,
   lancarComprasRecebidas,
+  lancarPrestacoesDosMotoboys,
   gerarContasDasDespesasFixas,
   avisarVencimentosDasContasAPagar,
   avisarParados,
@@ -193,6 +194,18 @@ await agendarTarefas(boss, fuso, [
     fazer: async () => {
       const r = await gerarContasDasDespesasFixas(db);
       if (r.criadas + r.falhas + r.passageiras > 0) log("info", "contas das despesas fixas geradas", r);
+    },
+  },
+  // A prestação do motoboy vira conta a pagar (E30 PR 8, H35 da 0073): a prestação fechada com valor gera a conta dela uma vez
+  // só (a prestação é a chave, sob uma trava); a diferença registrada depois dá a versão nova (ou avisa). De 5 em 5 minutos.
+  {
+    fila: "financeiro-motoboys",
+    horario: "*/5 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await lancarPrestacoesDosMotoboys(db);
+      if (r.atrasadas > 0) log("aviso", "prestação do motoboy com valor há mais de 24 horas sem virar conta a pagar: o financeiro foi avisado (ela continua na fila)", r);
+      else if (r.criadas + r.versoes + r.canceladas + r.avisos + r.falhas + r.passageiras > 0) log("info", "prestações dos motoboys lançadas no financeiro", r);
     },
   },
   // Validade por lote (D1 e D7). Só avisa com a loja em turno (o aviso vale até o fim do turno); cada lote avisa uma vez por

@@ -152,7 +152,8 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE INSERT, UPDATE ON entrega_pedido_aberto FROM erp_app;
     REVOKE ALL ON entrega_pedido_aberto FROM erp_worker;
     -- A regra de quanto o motoboy recebe e a prestação de contas (migração 0105, decisão 0073, E29 parte 3): dinheiro. Só a
-    -- gestão grava (o sócio, a regra; o caixa, a prestação), só de inserção (gatilhos); o worker não precisa de nada delas.
+    -- gestão grava (o sócio, a regra; o caixa, a prestação), só de inserção (gatilhos); o worker não grava (a partir da 0219,
+    -- lê a prestação para a conta a pagar do motoboy, abaixo).
     REVOKE ALL ON entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria,
       entrega_prestacao_ajuste FROM erp_worker;
     -- O Clube na comanda (migração 0106, decisão 0072, parte 5b): o código do app (só o resumo), a comanda identificada, o
@@ -331,6 +332,19 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id, valor_enviado, vencimento_enviado) ON fin_conta_pagar_despesa_fixa TO erp_app;
         GRANT INSERT (conta_id, versao, por) ON fin_conta_pagar_aprovacao TO erp_worker;
         GRANT INSERT (despesa_id, mes, erro, aviso_id) ON fin_despesa_fixa_falha TO erp_worker;
+      END IF;
+      -- A prestação do motoboy vira conta a pagar (migração 0219, E30 PR 8): quem grava é o worker (a conta, a versão, a parcela e
+      -- o cancelamento já são dele pela 0212), por coluna, sem o número nem a hora: a ligação, os acertos, as tentativas e os
+      -- avisos. A gestão só lê.
+      IF to_regclass('public.fin_conta_pagar_motoboy') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_motoboy_inicio, fin_conta_pagar_motoboy, fin_conta_pagar_motoboy_acerto, fin_automatico_tentativa, fin_automatico_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (conta_id, prestacao_id) ON fin_conta_pagar_motoboy TO erp_worker;
+        GRANT INSERT (ajuste_id, conta_id, acao, aviso_id) ON fin_conta_pagar_motoboy_acerto TO erp_worker;
+        GRANT INSERT (origem, alvo, erro) ON fin_automatico_tentativa TO erp_worker;
+        GRANT INSERT (origem, alvo, tipo, aviso_id) ON fin_automatico_aviso TO erp_worker;
+        -- Para saber o devido de cada prestação (o valor pela regra, as diárias e as diferenças), o worker passa a ler a
+        -- prestação (só ler; gravar continua só da gestão).
+        GRANT SELECT ON entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria, entrega_prestacao_ajuste TO erp_worker;
       END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
