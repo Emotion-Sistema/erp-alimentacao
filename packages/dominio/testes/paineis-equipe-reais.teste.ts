@@ -114,6 +114,13 @@ describe("B1 e L2: o texto livre do motivo e quem autorizou", () => {
     // valor do anterior em R$.
     await aplicarDesconto(db, caixa, { pedidoId, tipo: "porcento", porcento: 5, motivo: "Casa", autorizacao: sup, chave: ch() });
     await aplicarDescontoFuncionario(db, caixa, { pedidoId, identificacao: ana, chave: ch() });
+    // Outro pedido, com um "Desconto em R$": o nome do tipo tem "R$", mas não é valor (CI do PR 742: outro arquivo da rodada
+    // lançou esse tipo e a conferência antiga, que proibia qualquer "R$", ficou vermelha).
+    const outro = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${atendente.unidadeId}, 'balcao', ${atendente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+    const prato = await salvarProduto(db, socio, { nome: `Prato reais ${s} ${++n}`, categoriaId: cat, precoCentavos: 3000, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+    const r = await lancarItem(db, atendente, { pedidoId: outro, produtoId: prato.id, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId: outro, rodadaId: r.rodadaId });
+    await aplicarDesconto(db, caixa, { pedidoId: outro, tipo: "valor", valorCentavos: 300, motivo: "Demorou", autorizacao: sup, chave: ch() });
   });
 
   it("o motivo gravado pelo desconto de funcionário tem o nome e o valor (a razão do B1)", async () => {
@@ -133,7 +140,10 @@ describe("B1 e L2: o texto livre do motivo e quem autorizou", () => {
       ["Outro motivo", null, null],
     ]);
     const tudo = JSON.stringify([p, d, c]);
-    for (const proibido of [NOME_DA_ANA, NOME_DO_SUP, "Joana", "10 reais", "R$", "maior que o desconto anterior"]) expect(tudo, proibido).not.toContain(proibido);
+    for (const proibido of [NOME_DA_ANA, NOME_DO_SUP, "Joana", "10 reais", "maior que o desconto anterior"]) expect(tudo, proibido).not.toContain(proibido);
+    // Nenhum valor em R$ (o do motivo do desconto de funcionário). O nome do tipo "Desconto em R$" pode aparecer: é o tipo
+    // padronizado, sem valor (outros arquivos da mesma rodada lançam esse tipo).
+    expect(tudo).not.toMatch(/R\$\s*\d/);
   });
 
   it("gerente (equipe): o texto e quem autorizou; o desconto de funcionário fica sem autorização de outra pessoa", async () => {
