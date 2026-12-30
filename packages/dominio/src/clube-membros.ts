@@ -171,13 +171,22 @@ export async function fichaDoMembro(db: Banco, ator: Ator | null, dados: unknown
         usados: number;
         ganhos: number;
         estado: string | null;
+        na_entrega: boolean;
+        pago_na_entrega: boolean;
         cancelado: boolean;
         itens: ItemNaFicha[];
       }>`
         SELECT o.id, o.pedido_id, o.criado_em, o.receber, o.total_centavos AS total, o.desconto_centavos AS desconto, o.desconto_tipo,
           o.resgate_pontos AS usados,
-          coalesce((SELECT sum(g.pontos)::int FROM clube_ponto_movimento g WHERE g.loja_pedido_id = o.id AND g.tipo = 'ganho'), 0) AS ganhos,
+          -- Os pontos que o pedido de fato deu, como no extrato e na cópia dos dados (cliente-copia.ts): o ganho dele menos o
+          -- estorno desse ganho. O pedido cancelado depois do ganho mostra 0 se nada tinha vencido; com parte vencida, mostra o
+          -- que venceu (o estorno tira só o que ainda não tinha vencido, H40).
+          (SELECT coalesce(sum(m.pontos), 0)::int FROM clube_ponto_movimento g JOIN clube_ponto_movimento m ON m.id = g.id OR (m.lote_id = g.id AND m.tipo = 'estorno')
+             WHERE g.loja_pedido_id = o.id AND g.tipo = 'ganho') AS ganhos,
           (SELECT lp.estado FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id ORDER BY lp.id DESC LIMIT 1) AS estado,
+          -- Pagar na entrega (decisão 0073, parte 5): sem cobrança online; pago quando o caixa marca Pago (migração 0190).
+          EXISTS (SELECT 1 FROM loja_pedido_na_entrega n WHERE n.loja_pedido_id = o.id) AS na_entrega,
+          loja_na_entrega_pago_do_caixa(o.id) IS NOT NULL AS pago_na_entrega,
           EXISTS (SELECT 1 FROM pedido_fim pf WHERE pf.pedido_id = o.pedido_id AND pf.situacao = 'cancelado') AS cancelado,
           coalesce((SELECT jsonb_agg(jsonb_build_object('nome', p.nome, 'quantidade', i.quantidade) ORDER BY i.id)
                     FROM pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id JOIN produto p ON p.id = i.produto_id
@@ -229,7 +238,19 @@ export async function fichaDoMembro(db: Banco, ator: Ator | null, dados: unknown
         desconto: c.desconto_tipo ? (NOME_DO_DESCONTO[c.desconto_tipo] ?? c.desconto_tipo) : null,
         pontosUsados: c.usados,
         pontosGanhos: c.ganhos,
-        situacao: c.cancelado ? "Cancelado" : c.estado === null ? "Na fatura do convênio" : c.estado === "pago" ? "Pago" : c.estado === "estorno_pendente" ? "Pagamento a devolver" : "Devolvido",
+        situacao: c.cancelado
+          ? "Cancelado"
+          : c.na_entrega
+            ? c.pago_na_entrega
+              ? "Pago na entrega"
+              : "A pagar na entrega"
+            : c.estado === null
+              ? "Na fatura do convênio"
+              : c.estado === "pago"
+                ? "Pago"
+                : c.estado === "estorno_pendente"
+                  ? "Pagamento a devolver"
+                  : "Devolvido",
         itens: c.itens,
       }),
     );

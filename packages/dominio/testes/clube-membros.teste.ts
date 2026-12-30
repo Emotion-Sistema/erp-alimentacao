@@ -17,6 +17,7 @@ import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
+  cancelarPedidoOnlinePago,
   conferirEstoque,
   conferirPagamentosOnline,
   contaDaSessao,
@@ -355,6 +356,31 @@ describe("os carrinhos que não viraram compra", () => {
       [true, [2]],
     ]);
     expect(p2.pedido_id).not.toBe(p1.pedido_id);
+  });
+
+  it("os pontos ganhos de cada compra são os do extrato: o pedido cancelado depois do ganho mostra 0 (o ganho menos o estorno)", async () => {
+    const m = await membro();
+    const p1 = await pagar(m, chave());
+    await confirmar(p1.txid);
+    const p2 = await pagar(m, chave(), [{ produtoId: prato, quantidade: 2 }]);
+    await confirmar(p2.txid);
+    const extrato = async (lojaPedidoId: number) =>
+      (await sql<{ tipo: string; pontos: number }>`SELECT m.tipo, m.pontos FROM clube_ponto_movimento m WHERE m.loja_pedido_id = ${lojaPedidoId} ORDER BY m.id`.execute(db)).rows;
+    const ganho2 = (await extrato(p2.id)).find((x) => x.tipo === "ganho")!.pontos;
+    expect(ganho2).toBeGreaterThan(0);
+    // A gerência cancela o segundo pedido pago (a devolução pelo provedor): o estorno tira os pontos que ele deu.
+    await cancelarPedidoOnlinePago(db, gerente, { pedidoId: p2.pedido_id, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave: chave() }, { pix, cartao: null });
+    expect(await extrato(p2.id)).toEqual([
+      { tipo: "ganho", pontos: ganho2 },
+      { tipo: "estorno", pontos: -ganho2 },
+    ]);
+    const ficha = await fichaDoMembro(app, socio, { contaId: m.contaId });
+    const doPedido = (pedidoId: number) => ficha.compras.find((c) => c.pedidoId === pedidoId)!;
+    expect(doPedido(p2.pedido_id)).toMatchObject({ situacao: "Cancelado", pontosGanhos: 0 });
+    const ganho1 = (await extrato(p1.id)).find((x) => x.tipo === "ganho")!.pontos;
+    expect(doPedido(p1.pedido_id)).toMatchObject({ situacao: "Pago", pontosGanhos: ganho1 });
+    // A ficha bate com o saldo da conta: a soma dos ganhos das compras (sem presentes nem trocas nesta conta).
+    expect(ficha.compras.reduce((t, c) => t + c.pontosGanhos, 0)).toBe((await naLista(m.contaId))!.saldoDePontos);
   });
 
   it("o carrinho fantasma (revisão do PR 401, item 1): depois do Pagar, a mesma lista numa chave nova não vira carrinho sem compra; outra lista vira", async () => {

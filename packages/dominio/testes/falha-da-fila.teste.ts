@@ -47,7 +47,8 @@ const FILAS = [
     rodar: (banco: Banco) => tratarPedidosDeNota(banco),
     tipo: "fiscal.emissao_pedida",
     agregado: "pedido_conta_evento",
-    id: "1",
+    // O Pago do pedido de mentira (o fiscal confere que o evento é o Pago daquele pedido, sondagem do papel da loja, B3).
+    id: "900001",
     erro: MENSAGEM.replace(TOKEN, "[removido]"),
     aviso: { tipo: "fiscal.falhou", texto: "A nota do pedido 900001 não foi criada (5 tentativas com erro). Chame o suporte." },
     dados: { pedidoId: 900001 },
@@ -63,6 +64,7 @@ async function preparar(banco: Banco, f: (typeof FILAS)[number]): Promise<string
     await sql`INSERT INTO caixa_sessao (id, unidade_id, terminal_id, operador_id, fundo_centavos, fundo_detalhe, checklist, chave) OVERRIDING SYSTEM VALUE
       VALUES (900001, 1, 1, 1, 0, '{}', '[]', 'chave-do-teste-da-falha')`.execute(trx);
     await sql`INSERT INTO caixa_conferencia (sessao_id, automatica) VALUES (900001, true)`.execute(trx);
+    await sql`INSERT INTO pedido_conta_evento (id, pedido_id, tipo, total_centavos, por) OVERRIDING SYSTEM VALUE VALUES (900001, 900001, 'quitada', 1000, 1)`.execute(trx);
   });
   await sql.raw(`CREATE FUNCTION teste_falha() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '${MENSAGEM}'; END $$;
     CREATE TRIGGER zz_teste_falha BEFORE INSERT ON outbox_tratado FOR EACH ROW WHEN (NEW.resultado = 'entregue') EXECUTE FUNCTION teste_falha();

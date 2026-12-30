@@ -57,6 +57,17 @@
   para pagar na entrega continua só com **`pagamento.marcar_pago`** (caixa e programador), na prestação de contas; a falta de
   dinheiro do motoboy é registrada por quem organiza os motoboys (`motoboys.organizar`). Quem entregou nunca marca Pago nem
   registra a falta do pedido que entregou (domínio e banco).
+- Atualizada em 29/12/2026 (decisão 0079, financeiro completo, **D1 decidida pelo responsável em 29/12/2026: "Administrador e
+  sócios"**): ação nova **`financeiro.contas_gerenciar`**: cadastrar e mudar as contas onde o dinheiro fica (bancos, cartão de
+  crédito da empresa e cofre) e lançar o saldo inicial de cada uma. Os sócios, o administrador e, como toda ação, o
+  programador; **o cargo Financeiro não** (vê as contas com `financeiro.ver`). Fica em `ACOES_FINANCEIRAS` (o gerente não
+  sócio nunca tem). O plano de contas continua com `financeiro.gerenciar` (H1 do plano da E30: "editável pelos sócios e pelo
+  financeiro").
+- Atualizada em 29/12/2026 (decisão 0079, contas a pagar, PR 3; resposta R3 do responsável, "Só Sócios", e a pergunta P1,
+  respondida por ele em 29/12/2026: **"Programador aprova"**): ação nova e exclusiva **`financeiro.contas_pagar_aprovar`**:
+  aprovar a conta a pagar antes do pagamento. Só os sócios (investidor e gerente) e o programador; nem o administrador, nem o
+  financeiro, nem o gerente (não sócio). Quem lançou ou mudou a conta não a aprova. O banco confere de novo o cargo
+  (`fin_pode_aprovar_conta`, migração 0200).
 - Atualizada em 29/12/2026 (decisão 0082, pacote contábil; H4 do plano da E31 ajustada pela resposta do responsável de
   29/12/2026: **"quem gera e manda o pacote é o ADMINISTRADOR"**; o contador recebe por fora, sem login): duas ações novas,
   **`contabil.gerar`** (gerar o pacote do mês, marcar "Enviado" e "Recebido") e **`contabil.anexar`** (anexar ao mês a guia e
@@ -164,6 +175,8 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ver os pedidos de orçamento de empresas, com os contatos (E25.3, RC-07 §3.3; `empresas.ver`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Trocar a situação de um pedido de orçamento, com histórico (E25.3; `empresas.gerenciar`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Financeiro e faturamento | ✓ | | ✓ | | | | | | | |
+| Contas do financeiro (bancos, cartão de crédito da empresa e cofre): cadastrar, mudar e lançar o saldo inicial (`financeiro.contas_gerenciar`; decisão 0079, D1 decidida pelo responsável em 29/12/2026: "Administrador e sócios"; o cargo Financeiro só vê) | ✓ | | | | | | | | | |
+| Contas a pagar: aprovar antes do pagamento, nunca a que a própria pessoa lançou ou mudou (`financeiro.contas_pagar_aprovar`; decisão 0079, PR 3; respostas R3 e P1 do responsável: **só os sócios (investidor e gerente) e o programador**) | ✓ (sócios; adm. não) | | | | | | | | | |
 | Calculadoras que usam o faturamento ou o dinheiro da empresa: CMV %, preço de venda, preço por canal, margem de contribuição, simulador de promoção e combo, ponto de equilíbrio, custo de mão de obra e custo da entrega (`calculadoras.negocio`; E32, decisão 0083, H1 confirmada pelo responsável em 29/12/2026). A tela Calculadoras pede `cadastros.ver`; as outras calculadoras usam as ações que já existem (decisão 0083) | ✓ | | ✓ | | | | | | | |
 | Convênios de almoço das empresas: cadastrar e mudar as regras e a lista de pessoas (E21 parte 4, decisão 0047; `convenios.gerenciar`; hipótese) | ✓ | | | | | | | | | |
 | Faturas dos convênios: ver (`financeiro.ver`); fechar o mês e registrar o pagamento da empresa (`financeiro.gerenciar`) (decisão 0047) | ✓ | | ✓ | | | | | | | |
@@ -704,6 +717,38 @@ Ação sensível pede o código de novo. Desligar a pessoa ou a estação tira t
 Quem sobra sozinha na tela vira a ativa. Cadastrar o tablet encerra, na mesma resposta, a
 sessão do gestor que fez o cadastro. A própria pessoa troca o código, mas não se desbloqueia.
 Cada gestor só mexe em gente da própria unidade (criar, dar cargo, desligar, desbloquear, listar).
+
+### 7. Auditoria sem o financeiro (29/12/2026; achado de uma sondagem, regras das decisões 0041, 0044, 0047 e 0073)
+Quem vê a Auditoria e não tem `financeiro.ver` (hoje, só o gerente que não é sócio) lê todo registro (quem, o quê,
+quando, o resultado), mas sem os detalhes quando eles são dinheiro da empresa. Regras (`packages/dominio/src/consultas.ts`):
+- **Pela ação:** registro permitido de uma ação de `ACOES_FINANCEIRAS` (regra de pagamento do motoboy, ajuste da
+  prestação em `financeiro.gerenciar`, financeiro, contábil, convênio, conta do funcionário e as que vierem) sai sem os
+  detalhes para quem não tem `financeiro.ver` **e** a própria ação. Por isso o administrador, que tem o financeiro mas
+  não a regra do motoboy ("só os sócios e o programador", tabela acima), também não lê essa regra na Auditoria. A
+  recusa continua com o cargo e o motivo (quem tentou o quê).
+- **Pelo alvo:** `fin_*` (financeiro completo, 0079); a conta do funcionário (0044, item 10) e o convênio (0047, item 7),
+  agora também pela forma do estorno pedido pelo celular; o valor de referência do ponto do Clube
+  (`clube_ponto_referencia`), pela mesma regra da tela do Clube (`veDinheiroDoClube`: só `clube.gerenciar`, sócios e
+  programador; o gerente e o administrador não).
+- **Guarda** (`packages/dominio/testes/guarda-auditoria.ts`): no fim de cada rodada da suíte (`scripts/testes-preparar.ts`)
+  e no `auditoria-sem-financeiro.teste.ts`, a auditoria inteira é lida como o gerente; um campo em centavos, um campo
+  "valor..." ou um texto com "R$" num par ação e alvo fora da lista aprovada faz a rodada falhar. A lista aprovada é o
+  que a decisão 0041 deixa o gerente ver, cada par com o motivo (o caixa: abertura, fechamento, conferência, contagem
+  surpresa, recontagem dos envelopes, sangria e suprimento, cegos até a recontagem pela 0069; o pedido e a resposta da
+  autorização pelo celular e a senha de quem autoriza; a tolerância e o limite da gaveta; pagamento, estorno e desconto do
+  pedido comum (e o Pix simulado do totem na homologação); preços do cardápio e dos adicionais; o custo do ingrediente
+  (`custos.ver`, 0025); taxas,
+  mínimos e limites da loja online; regras e presentes do Clube; o recebimento e a falta do motoboy; a devolução do
+  pedido online, com a parte da fatura como incoerência conhecida da 0047). A conta do funcionário e a fatura da
+  empresa (pela forma ou pelo resumo) contam como vazamento mesmo num par aprovado. Par novo com dinheiro só entra na
+  lista com a decisão que deixa o gerente ver; senão, a Auditoria esconde. Alvos que chegam ao gerente **sempre** só com a
+  operação e o aviso, seja qual for o nome dos campos (o valor em `{antes, depois}` não tem cara de dinheiro):
+  `clube_ponto_referencia`, `entrega_regra`, `funcionario_conta`, `convenio`, `convenio_fatura` e todo `fin_*`.
+  Limite: a guarda lê só o banco de teste principal de cada rodada; os arquivos com banco só deles (cerca de 36) ficam de fora.
+- **Hipótese do coordenador (29/12/2026, revisão do PR 728):** o histórico do limite do aviso da conta do funcionário
+  (gravado como `caixa.configurar`, alvo `funcionario_conta_aviso`, com `{antes, depois}` em centavos) continua visível
+  ao gerente: ele já lê o limite atual em Configurações (0044 H7), então o histórico não é vazamento novo. O par fica
+  aprovado na guarda. Espera o "ok" do responsável.
 
 ## Respostas do responsável (14/11/2026)
 1. **Atendente altera pedido** (não cancela). Toda alteração feita por atendente **avisa os

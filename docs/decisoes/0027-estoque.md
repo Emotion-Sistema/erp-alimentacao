@@ -370,6 +370,18 @@ A mesma espera máxima do PR 3 (por trava de linha, ERP_ESPERA_ESTOQUE_MS, padr�
 - Evidência: `estoque-contagem.teste.ts` ("chave ao abrir a contagem (0179)": toque duplo, outro conteúdo, quem não é da
   área, duas chamadas presas na mesma trava e cinco ao mesmo tempo abrem uma só). Sabotagens: sem a trava, as duas
   chamadas não esperam; sem devolver a já aberta, o índice único recusa a segunda (23505).
+- Revisão do PR 693 (29/12/2026): a trava da chave usa o prefixo `estoque_contagem_chave:` (padrão `<assunto>_chave:`
+  do projeto, como `pedido_chave:` e `funcionario_desconto_chave:`). O `estoque_contagem:<id>` é só da contagem aberta
+  (contar e fechar): com o mesmo prefixo, uma chave só de algarismos ("12345678") esperaria quem conta a contagem de
+  mesmo número. Sem migração (a trava é só no código). Evidência: `estoque-contagem.teste.ts` ("a trava da chave não é
+  a da contagem aberta").
+- Chave nas telas do estoque (revisão do PR 711, 29/12/2026): a chave troca SÓ quando o servidor grava (2xx); na recusa
+  (4xx), no 5xx e sem conexão ela fica. O 409 "já foi gravado (aberta) com outros dados" quer dizer que a 1ª tentativa
+  GRAVOU e a resposta se perdeu: com chave nova, o toque seguinte (com o campo corrigido) gravaria de novo (perda ou
+  entrada em dobro). A recusa comum desfaz a transação e não guarda a chave: reenviar com ela, corrigido, grava normal.
+  Vale para a contagem (`Contagens.tsx`), o `useEnvio` (`envio.ts`, os outros formulários do estoque), o Dar entrada e o
+  corrigir custo das Compras. Evidência: `apps/gestao/testes-tela/estoque-contagem-chave-e-lancado.spec.ts` (gravou,
+  resposta cortada, campo corrigido, 409 com a frase, novo toque: uma gravação só, na contagem, na perda e na entrada).
 
 ## Alternativas descartadas
 - Saldo calculado só pela soma das linhas: lento e difícil de travar; o saldo materializado com

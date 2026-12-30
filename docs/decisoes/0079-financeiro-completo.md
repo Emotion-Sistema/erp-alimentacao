@@ -3,7 +3,7 @@
 - Data: 29/12/2026
 - Status: aceita em parte. O plano da E30 (`cerebro/frentes/plano-e30-financeiro.md`, hipóteses H1 a H26 do plano) teve o
   "ok para construir" do responsável em 29/12/2026, com as respostas R1 a R9 (seção "Respostas do responsável (29/12)" do
-  plano). As hipóteses D1 a D8 abaixo, deste PR, aguardam o "ok" dele.
+  plano). A D1 foi decidida pelo responsável em 29/12/2026; as hipóteses D2 a D8 abaixo, deste PR, aguardam o "ok" dele.
 - Assunto da sessão: E30, PR 1 (base: contas e plano de contas). Os próximos PRs da E30 acrescentam adendos aqui, cada um
   com o seu cabeçalho.
 
@@ -45,9 +45,10 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   SERIALIZABLE a consulta depois da trava veria a foto do começo da transação, então o gatilho recusa (como as migrações
   0079, 0080 e 0175).
 
-### 3. Permissões (sem ação nova; H26 do plano)
-- Ver as contas, os saldos e o plano: `financeiro.ver`. Cadastrar, mudar e lançar o saldo inicial: `financeiro.gerenciar`
-  (os dois sócios, o administrador, o financeiro e o programador).
+### 3. Permissões (ação nova `financeiro.contas_gerenciar`, pela D1; ajusta a H26 do plano)
+- Ver as contas, os saldos e o plano: `financeiro.ver`. Cadastrar e mudar as contas e lançar o saldo inicial:
+  `financeiro.contas_gerenciar` (os dois sócios, o administrador e o programador; D1). Mexer no plano de contas:
+  `financeiro.gerenciar` (os sócios, o administrador, o financeiro e o programador).
 - Gerente que não é sócio, caixa, supervisor, atendente, cozinha, motoboy e contador: recusados, com a recusa na auditoria
   (RC-12, decisão 0041). Rotas novas: `GET/POST /api/financeiro/contas`, `POST /api/financeiro/contas/saldo-inicial`,
   `GET/POST /api/financeiro/plano-de-contas` (no `matriz-api.teste.ts`).
@@ -62,11 +63,13 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - Fornecedores: os da E07 (`fornecedor`), sem tabela nova; o financeiro já os lê (`cadastros.ver`).
 - Sem tela neste PR: a tela das contas entra no PR 12 do plano (Valores a receber, taxas e contas bancárias).
 
+## Decidido pelo responsável neste PR
+- **D1. Decidida pelo responsável em 29/12/2026: "Administrador e sócios".** Cadastrar e mudar as contas (bancos, cartão e
+  cofre) e lançar o saldo inicial: ação própria `financeiro.contas_gerenciar`, dos sócios, do administrador e do programador
+  (decisão 0011: "Programador pode tudo"). O cargo Financeiro vê as contas e os saldos (`financeiro.ver`), mas não cadastra
+  nem lança. O plano de contas continua com `financeiro.gerenciar` (H1 do plano: "editável pelos sócios e pelo financeiro").
+
 ## Hipóteses deste PR (aguardam o "ok" do responsável)
-- **D1.** Quem lança o saldo inicial e mexe nas contas e no plano: `financeiro.gerenciar` (sócios, administrador,
-  financeiro e programador), como o plano diz para o PR 1. A R7 não diz quem lança; a R5 fala em "sócios e ADM" para as
-  despesas fixas e o rateio. **Pergunta ao responsável:** o cargo Financeiro também lança o saldo inicial? Se não, entra uma
-  ação própria só para isso.
 - **D2.** O cartão de débito não é uma conta própria: o débito sai da conta do banco do cartão. Quando a P3 for respondida,
   o cartão de débito aponta para a conta do banco dele (no PR da compra recebida).
 - **D3.** Categorias "fixas": as que o sistema vai usar sozinho nos próximos PRs não se desativam (o nome muda): Vendas da
@@ -118,3 +121,122 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   com duas conexões, um cofre, dias só no cartão, saldo de amanhã e em conta desativada); o worker só lê; a volta recusada
   com dados e com o plano inicial mudado, e aceita num banco sem dados.
 - `apps/gestao/testes/matriz-api.teste.ts`: as 5 rotas novas, cargo por cargo.
+
+## Adendo do PR 2 (29/12/2026): contas a pagar, lançar
+### Decisão
+- Migração **0197**: `fin_conta_pagar` (a conta, da loja, com a origem: hoje só `manual`), `fin_conta_pagar_versao` (a
+  conta inteira em cada versão: fornecedor do cadastro da E07, opcional; categoria do plano; descrição; mês de competência;
+  valor = soma das parcelas; motivo a partir da 2; a chave do envio), `fin_conta_pagar_parcela` (número, vencimento, valor,
+  linha do boleto), `fin_conta_pagar_cancelamento` (uma vez por conta, com motivo) e `fin_conta_pagar_anexo`. Tudo só por
+  inserção (gatilhos recusam mudar e apagar).
+- **Mudar** grava a versão seguinte, inteira, com motivo; a pessoa diz qual versão estava vendo e, se outra mudou antes, é
+  recusada ("abra de novo"). Conteúdo igual ao atual não grava. **Cancelar** grava o cancelamento, uma vez só; depois a conta
+  não muda nem recebe anexo. A aprovação (PR 3) e o pagamento (PR 4) vêm depois.
+- **Chave por envio** (revisão do PR 700, L5): cada envio leva uma chave sorteada pela tela, única no banco; o mesmo envio
+  repetido (clique duplo, reenvio atrasado) devolve o que já foi gravado. Uma trava pela chave põe envios iguais em fila.
+- **Banco confere:** soma e números das parcelas no fim da transação; parcela só junto da sua versão; versões em ordem;
+  categoria de segundo nível, ativa, de custo, despesa ou investimento; fornecedor ativo; conta cancelada não muda; até 5
+  anexos; PDF pelo começo do arquivo; só READ COMMITTED; a conta travada em cada mudança.
+- **Boleto (H6):** a linha digitável é conferida pelo padrão público (FEBRABAN): boleto de banco (47 números: três campos pelo
+  módulo 10, dígito geral pelo módulo 11, fator de vencimento e valor) e arrecadação (48, começa com 8: blocos pelo módulo
+  10 ou 11). Valor e vencimento que a linha traz têm de bater com a parcela. Grava só os números. Não paga nada.
+- **Anexos (H5):** foto refeita em WebP pelo servidor (sem dados escondidos) ou PDF guardado como veio, até 5 MB; outro
+  arquivo é recusado; só para baixar (`content-disposition: attachment`, sem o navegador adivinhar o tipo); até 5 por conta;
+  o mesmo arquivo não duplica.
+- **Permissões (H3 do plano):** ver, listar e baixar o anexo com `financeiro.ver`; lançar, mudar, cancelar, anexar e conferir
+  o boleto com `financeiro.gerenciar` (sócios, administrador, financeiro e programador). A D1 (contas e saldo inicial só dos
+  sócios e do administrador) não muda as contas a pagar. Auditoria com o alvo `fin_conta_pagar` e `fin_conta_pagar_anexo`
+  (regra `fin_`). O worker só lê as cinco tabelas.
+- Rotas: `GET/POST /api/financeiro/contas-a-pagar`, `GET .../conta`, `POST .../mudar`, `POST .../cancelar`, `POST .../boleto`,
+  `GET/POST .../anexo`. Sem tela (a tela é o PR 5).
+
+### Hipóteses deste PR (aguardam o "ok" do responsável)
+- **D9.** O fornecedor é opcional (conta de energia, guia de imposto, aluguel de pessoa física nem sempre estão no cadastro); a
+  descrição é obrigatória.
+- **D10.** Conta a pagar só em categoria de custo, despesa ou investimento. Receita não é conta a pagar; o pró-labore, as
+  retiradas e os aportes ficam no movimento dos sócios (PR 9), que só os sócios veem (R6).
+- **D11.** Até 60 parcelas, em ordem de vencimento; competência e vencimento de 2020 até 10 anos à frente.
+- **D12.** O fator de vencimento do boleto recomeçou em 1000 em 22/02/2025: vale a data mais perto de hoje entre as duas
+  contagens. A arrecadação (48 números) não tem vencimento em lugar padrão: fica sem leitura.
+- **D13.** Mudar a conta é mandar a conta inteira de novo (a tela manda o formulário todo); mudar depois de aprovada ou paga
+  é regra dos PRs 3 e 4.
+
+### Revisão do PR 727 (aprovado com leves; decisões do coordenador)
+- **H-C1 (hipótese do coordenador, L6):** o mesmo boleto (a linha digitável) não entra numa parcela ainda aberta de outra conta
+  da loja que não esteja cancelada, nem duas vezes na mesma conta: "Este boleto já está lançado na conta X. Confira antes de
+  lançar de novo." O gatilho da parcela confere com uma trava por loja e boleto (dois lançamentos ao mesmo tempo: só um entra).
+  Hoje toda parcela está aberta; quando o pagamento existir (PR 4), "aberta" passa a ser "não paga".
+- **H-C2 (decisão do coordenador, L5):** a mesma chave de envio com outros dados é recusada (409): "Este lançamento já foi
+  gravado com outros dados. Abra a conta de novo." Vale para lançar e mudar. A tela troca a chave só depois de uma resposta 2xx
+  (regra do PR 711).
+- **L9:** mudar a conta aceita a categoria e o fornecedor que já estavam na versão anterior, mesmo desativados depois (adiar o
+  vencimento não obriga a reclassificar); uma escolha nova continua exigindo item ativo.
+- **L1 e L7:** a soma das parcelas é conferida também por um gatilho adiado na parcela (antecipar as conferências com
+  `SET CONSTRAINTS ALL IMMEDIATE` não deixa acrescentar parcela fora da soma); a conta não nasce sem versão (gatilho adiado na
+  conta); a lista e a tela da conta toleram uma conta sem versão (fica de fora).
+- **L4:** o nome do anexo termina sempre com a extensão do que foi guardado (`.pdf` ou `.webp`). **L8:** a gestão grava por
+  coluna, sem o número nem a hora do registro (fecha o `OVERRIDING SYSTEM VALUE`). **L10:** metade de caractere (meio emoji)
+  na descrição, no motivo ou no nome do arquivo vira recusa clara.
+- **Para os PRs 6 a 8 (compra recebida, despesas fixas, motoboys):** uma versão gravada dentro de um SAVEPOINT faz as
+  parcelas serem recusadas (a regra "parcela junto da versão" compara com a transação de agora, e o SAVEPOINT tem outra).
+  Grave a versão e as parcelas no mesmo nível, sem SAVEPOINT entre elas.
+- As duas linhas públicas de arrecadação conferidas na revisão (módulo 10, R$ 143,59; módulo 11, R$ 46.052,46) entraram no
+  teste do boleto.
+
+### Pergunta ao responsável
+- Um boleto de banco e uma conta de consumo de verdade (pode ser antigo, já pago), para conferir a leitura. O boleto de banco
+  foi conferido com o exemplo público da documentação; a conta de consumo, com duas linhas públicas (módulo 10 e 11).
+
+### Evidência
+- `packages/dominio/testes/financeiro-contas-a-pagar.teste.ts` (PostgreSQL real): permissões cargo por cargo, com a recusa na
+  auditoria; lançar com parcelas; recusas (grupo, receita, sócios, categoria e fornecedor desativados, datas, ordem,
+  centavos); boleto batendo e não batendo; o mesmo envio de novo e três ao mesmo tempo (uma conta só); mudar com versão,
+  motivo e reenvio; duas mudanças ao mesmo tempo (uma passa); cancelar; outra loja; anexos; a auditoria sem os detalhes para
+  quem não vê o financeiro.
+- `packages/dominio/testes/boleto.teste.ts`: o exemplo da documentação, cada número trocado recusado, fator de vencimento e
+  arrecadação.
+- `packages/banco/testes/migracao-0197.teste.ts`: ida e volta sem dados; as regras por SQL direto como `erp_app`; o worker só
+  lê; a volta recusada com dados e com uma conta gravada ao mesmo tempo.
+
+## Adendo do PR 3 (29/12/2026): contas a pagar, aprovar
+### Decisão
+- **Quem aprova:** os dois sócios e o programador, numa ação nova e exclusiva, `financeiro.contas_pagar_aprovar`. Respostas do
+  responsável: R3 ("Só Sócios") e **P1, decidida pelo responsável em 29/12/2026: "Programador aprova"**. O administrador, o
+  financeiro e o gerente (não sócio) não aprovam.
+- Migração **0200**: `fin_conta_pagar_aprovacao` (conta, versão aprovada, autor, hora), só por inserção, uma por conta e versão;
+  a função `fin_pode_aprovar_conta` (a mesma lista de cargos do aplicativo; o teste confere as duas); o gatilho confere, com a
+  conta travada e só em READ COMMITTED, que a versão é a que vale, que a conta não está cancelada, que quem aprova tem o cargo
+  e que não criou a conta nem gravou a versão. A gestão grava por coluna; o worker só lê.
+- **Situação** da conta: "a aprovar", "aprovada" ou "cancelada"; a lista filtra por elas. Aprovada = há aprovação da versão
+  que vale.
+- **Índice parcial** `fin_conta_pagar_parcela_boleto` (só as parcelas com boleto) para a busca do boleto repetido (conferência
+  do PR 727, N3), criado com `lock_timeout`.
+- Rota `POST /api/financeiro/contas-a-pagar/aprovar`; auditoria no alvo `fin_conta_pagar` (regra `fin_`).
+- Leves da conferência do PR 727: o corte do nome do anexo conta caracteres inteiros (N1); a ordem das travas dos boletos tem
+  teste (N2).
+
+### Hipóteses deste PR (aprovadas como hipótese pelo coordenador; aguardam o "ok" do responsável)
+- **D14. (decisão do coordenador na revisão do PR 736, L2)** Quem criou a conta ou gravou QUALQUER versão dela não a aprova
+  (o sócio que mudou o valor não aprova o valor que ele mesmo pôs, mesmo que outra pessoa mexa depois só na descrição).
+  Conferido no domínio e no banco.
+- **D15.** A aprovação vale para uma versão: qualquer mudança pede aprovação de novo; cancelar não.
+- **D16.** Sem "desfazer aprovação" neste PR: quem quiser reavaliar muda a conta (com motivo) ou cancela.
+- **D17.** O banco confere de novo o cargo de quem aprova.
+- **D18.** A exceção da despesa fixa cujo modelo um sócio aprovou (H13) fica para o PR 7.
+
+### Revisão do PR 736 (aprovado com leves; escolhas do coordenador)
+- **L1:** a lista e o detalhe mostram "aprovada" só quando a versão MOSTRADA foi aprovada (as versões e as aprovações vêm
+  de leituras separadas; se a conta mudou entre elas, aparece "a aprovar"). **Para o PR 4:** o pagamento confere a aprovação
+  no banco, com a conta travada, nunca pela lista.
+- **L3:** a trava da conta tem teste nos dois caminhos (o domínio e o gatilho), com a mudança aberta noutra conexão.
+- **L5:** na auditoria, a aprovação da conta a pagar aparece inteira para quem tem `financeiro.ver` (o administrador), porque
+  os mesmos dados já estão no detalhe da conta (`ACOES_FINANCEIRAS_A_QUEM_VE` em `consultas.ts`); as outras ações financeiras
+  continuam pedindo a própria ação (a regra do motoboy), e o gerente que não é sócio continua sem ver.
+
+### Evidência
+- `packages/dominio/testes/financeiro-contas-a-pagar-aprovar.teste.ts`: quem aprova e quem é recusado (com a recusa na
+  auditoria); D14, D15; versão vista desatualizada, cancelada, outra conta, repetida; mudar e aprovar ao mesmo tempo; N1; N2
+  (dois lançamentos com os boletos A,B e B,A terminam sem se travar).
+- `packages/banco/testes/migracao-0200.teste.ts`: ida e volta sem dados (com o índice); a lista do banco igual à do
+  aplicativo; as regras por SQL direto como `erp_app`; o worker só lê; a volta recusada com aprovação.
+

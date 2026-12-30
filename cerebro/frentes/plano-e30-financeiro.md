@@ -79,7 +79,7 @@ Legenda: **D** = mexe em dinheiro · **P** = mexe em permissão · **M** = tem m
 |---|---|---|---|---|---|---|---|
 | 1 | **Base: contas e plano de contas** | Decisão nova da E30 (número na hora). Cadastro das contas onde o dinheiro fica (Itaú, Mercado Pago, Unicred, cofre) com saldo inicial numa data; plano de contas gerencial (H1) com categorias que só se desativam; fornecedores reaproveitados do cadastro (E07). Quem cadastra: `financeiro.gerenciar` | | P | M | R | nada |
 | 2 | **Contas a pagar: lançar** | A conta a pagar (fornecedor, categoria, competência, vencimento, valor em centavos, parcelas), anexos (foto ou PDF, H5), linha do boleto conferida (H6), mudar valor só com nova versão e motivo, cancelar com motivo. Nada se apaga | D | | M | R | 1 |
-| 3 | **Contas a pagar: aprovar** | Ação nova de aprovar (H3): só os sócios (programador: pergunta aberta P1); quem lançou não aprova a própria; aprovação gravada com autor e hora; conta mudada depois de aprovada volta a "a aprovar" | | P | M | R | 2 |
+| 3 | **Contas a pagar: aprovar** | Ação nova de aprovar (H3): os sócios e o programador (P1 respondida em 29/12: "Programador aprova"); quem lançou não aprova a própria; aprovação gravada com autor e hora; conta mudada depois de aprovada volta a "a aprovar" | | P | M | R | 2 |
 | 4 | **Contas a pagar: pagar (baixa)** | Baixa com a conta de onde saiu, data, comprovante, pagamento parcial, juros, multa e desconto como linhas próprias (H20); estorno da baixa com motivo (movimento contrário); a mesma baixa repetida não duplica (chave de repetição); só conta aprovada é paga | D | | M | R | 3 |
 | 5 | **Tela: Contas a pagar** | Agenda (hoje, semana, atrasadas, a aprovar), lançar, aprovar, pagar, anexos, gaveta com o histórico; aviso de vencimento (H23) na central de avisos | | | | | 4 |
 | 6 | **Compra recebida vira conta a pagar** (critério 1) | A entrada de mercadoria (E09) cria a conta a pagar uma vez só (chave = a entrada; também com dois workers); vencimento e "já pago" na entrada (H11); entrada desfeita cancela a conta não paga ou avisa se já paga; o gerente (não sócio) informa, mas não vê a conta (H12) | D | | M | R | 4 |
@@ -133,7 +133,7 @@ Todas reversíveis. "Recomendo" é a escolha que o plano segue se vier o "ok".
   (`financeiro.gerenciar`). **Aprovam: só os sócios** (sócio investidor `dono` e sócio gerente `gerente_geral`, decisão
   0041), numa ação nova e exclusiva; o administrador não aprova. Quem lançou não aprova a própria conta. Toda conta precisa
   de aprovação, menos a gerada pelo "repetir todo mês" de uma despesa fixa cujo modelo um sócio já aprovou (H13).
-  Pergunta aberta P1 (abaixo): o Programador também aprova?
+  **P1 respondida pelo responsável em 29/12/2026: "Programador aprova"**: aprovam os sócios e o programador.
 - **H4. Quem dá baixa (registra o pagamento):** quem lança (financeiro, sócios, administrador, programador), sempre depois
   da aprovação. Quem lançou pode registrar o pagamento, desde que outra pessoa tenha aprovado. **Recomendo: sim.**
 - **H5. Anexos:** foto (refeita em WebP, como a foto da nota de compra) ou PDF de até 5 MB (conferido pelo início do
@@ -212,6 +212,10 @@ Todas reversíveis. "Recomendo" é a escolha que o plano segue se vier o "ok".
   `financeiro.gerenciar` (os sócios, o administrador, o financeiro e o programador já têm; gerente, caixa e supervisor
   não). **(ajustada pela resposta R6)** Como só os sócios veem o movimento dos sócios, entra uma ação própria para ele
   (o financeiro e o administrador têm `financeiro.ver` e não podem ver esse movimento). **Recomendo: sim.**
+  **(ajustada pela D1 da decisão 0079; responsável, 29/12/2026: "Administrador e sócios")** Cadastrar e mudar as contas
+  (bancos, cartão de crédito da empresa e cofre) e lançar o saldo inicial ganhou ação própria, `financeiro.contas_gerenciar`:
+  os sócios, o administrador e o programador; o cargo Financeiro só vê as contas (`financeiro.ver`). O plano de contas e o
+  resto continuam com `financeiro.gerenciar`.
 
 ## Respostas do responsável (29/12)
 Nas palavras dele, com o que muda no plano.
@@ -244,7 +248,8 @@ Nas palavras dele, com o que muda no plano.
 
 ### Perguntas abertas depois das respostas
 - **P1. O Programador também aprova contas?** A decisão 0011 diz que "Programador pode fazer tudo", e a resposta R3 diz
-  "Só Sócios". **Recomendação:** entra, só para suporte técnico.
+  "Só Sócios". **Respondida pelo responsável em 29/12/2026: "Programador aprova".** Aprovam os sócios e o programador
+  (decisão 0079, adendo do PR 3).
 - **P2. Quem lança o movimento dos sócios** (aporte, retirada, pró-labore), já que só os sócios veem? Antes a H19 dizia
   "os sócios e o financeiro".
 - **P3. O banco de cada cartão da empresa** (crédito e débito), para cadastrar a conta da fatura.

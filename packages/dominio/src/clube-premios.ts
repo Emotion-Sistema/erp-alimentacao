@@ -32,6 +32,7 @@ import { calcularDisponibilidade, premiosAlemDaRegraDas3 } from "./disponibilida
 import type { FormaDeReceber } from "./loja-online-comum";
 import { ErroDeRegra } from "./erros";
 import { calcularPrecoDoItem } from "./preco-do-item";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./clube-premios-comum";
@@ -260,6 +261,15 @@ export type PontosNaGestao = {
    */
   financeiro: boolean;
 };
+
+/**
+ * Quem vê o dinheiro dos pontos (o valor de referência, o valor em aberto e os preços): só quem muda o Clube
+ * (`clube.gerenciar`: sócios e programador; revisão do PR 385, item 5). A mesma regra vale na tela (verClube) e na
+ * auditoria (a gravação do valor de referência, alvo `clube_ponto_referencia`).
+ */
+export function veDinheiroDoClube(cargoAtivo: string | null | undefined): boolean {
+  return pode(cargoAtivo, "clube.gerenciar");
+}
 
 /** `financeiro`: falso para quem não tem `clube.gerenciar` (nada de dinheiro na resposta). */
 export async function pontosNaGestao(db: Banco, financeiro = true): Promise<PontosNaGestao> {
