@@ -17,6 +17,7 @@ import {
   atualizarVitrine,
   avisarChamadosCalados,
   avisarContasDosFuncionarios,
+  avisarVencimentosDasContasAPagar,
   avisarParados,
   avisarPotes,
   avisarValidades,
@@ -139,6 +140,18 @@ await agendarTarefas(boss, fuso, [
     fazer: async () => {
       const r = await avisarContasDosFuncionarios(db);
       if (r.avisados > 0) log("info", "contas de funcionário acima do limite avisadas", r);
+    },
+  },
+  // Vencimento das contas a pagar (E30 PR 5b, H23, decisão 0079): a que vence amanhã e a atrasada avisam o financeiro e os
+  // sócios, uma vez por conta por dia (chave primária de fin_conta_pagar_aviso, sob uma trava). De hora em hora: a conta
+  // lançada à tarde que vence amanhã também avisa no mesmo dia.
+  {
+    fila: "financeiro-contas-a-pagar-vencimento",
+    horario: "20 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await avisarVencimentosDasContasAPagar(db);
+      if (r.atrasadas + r.venceAmanha > 0) log("info", "avisos de vencimento das contas a pagar enviados", r);
     },
   },
   // Validade por lote (D1 e D7). Só avisa com a loja em turno (o aviso vale até o fim do turno); cada lote avisa uma vez por

@@ -275,6 +275,11 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (baixa_id, tipo, conteudo, largura, altura, sha256, nome) ON fin_conta_pagar_baixa_comprovante TO erp_app;
         GRANT INSERT (baixa_id, motivo, por) ON fin_conta_pagar_baixa_estorno TO erp_app;
       END IF;
+      -- Aviso de vencimento (migração 0205, E30 PR 5b): só o worker grava a marca (por coluna, sem a hora); a gestão só lê.
+      IF to_regclass('public.fin_conta_pagar_aviso') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta_pagar_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (conta_id, dia, tipo, parcela, vencimento, falta_centavos, aviso_id) ON fin_conta_pagar_aviso TO erp_worker;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das
