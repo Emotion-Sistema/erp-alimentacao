@@ -1140,3 +1140,36 @@ baixa sem linhas.
 - o totem sem a segunda tentativa;
 - a recusa do totem fora do `fichaNaoConferiu`;
 - o consumo fora do `fichaNaoConferiu`.
+
+## Adendo S8a (30/12/2026, migração 0221): a loja só marca "para quem" no item do próprio pedido (alergia)
+
+**O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava
+`pedido_item_para_quem` 'outra' no item do pedido online de OUTRO cliente enquanto a rodada dele esperava (o Pix sem pagar).
+- A 0102 só recusava depois do envio à cozinha; a 0112 só conferia que o item é de um pedido da loja online, de qualquer cliente.
+- 'outra' diz à cozinha que o item é para outra pessoa: o alerta de alergia do membro do Clube não vai com ele.
+- O item fica sem a escolha quando a conta não tinha alergia no "Pagar" (ou é convidado) e o membro registra a alergia antes de
+  pagar. Com a escolha "titular" já gravada, a chave única do item segura.
+Mexe com a segurança de quem come: por isso a S8 começa por aqui.
+
+**A correção.** O gatilho `pedido_item_para_quem_so_do_proprio` (BEFORE INSERT, só para `erp_loja`, função
+`loja_para_quem_so_do_proprio`, SECURITY DEFINER com o caminho fixo) só aceita a escolha do item de um pedido online que a loja
+grava NESTA transação (o `loja_pedido` com o `xmin` da transação; a loja não muda `loja_pedido`, então é a linha inserida agora).
+- O "Pagar" grava o `loja_pedido` e logo depois as escolhas, na mesma transação: continua passando.
+- A escolha pela mesa continua pelas funções do banco (`clube_mesa_para_outra`, com o segredo da mesa e o da conta), que gravam
+  no papel do dono e não passam por este gatilho.
+- O nome vem depois dos gatilhos da 0102 e da 0112: as recusas de antes (depois do envio, fora da loja online) continuam
+  aparecendo primeiro.
+
+**Testes** (`packages/dominio/testes/clube-alergias.teste.ts`, papéis reais da loja e da gestão):
+- o ataque: um membro sem alergia no "Pagar" registra a alergia antes de pagar; 'outra' no item dele é recusado; pago, a
+  cozinha mostra "ALERGIA: glúten" no item;
+- vários itens de dois clientes (convidado e conta) num INSERT só: recusado, nenhum marcado; os dois pagam normalmente;
+- os caminhos de verdade (o "para outra pessoa" no "Pagar", o alerta na cozinha, a escolha pela mesa) seguem nos testes que já
+  existiam (clube-alergias, clube-mesa).
+- `packages/banco/testes/migracao-0221.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 2, vermelhas: sem o "desta transação" (a regra da 0112 sozinha: os 2
+testes do ataque caem, era o furo); sem a conferência.
+
+**Implantação.** Só gatilho novo, sem mudar permissão nem código: a loja antiga e a nova gravam a escolha do mesmo jeito,
+entram em qualquer ordem. A volta reabre o furo: só com a confirmação do responsável.
