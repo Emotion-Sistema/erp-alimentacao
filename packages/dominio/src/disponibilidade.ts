@@ -220,7 +220,9 @@ export async function calcularDisponibilidade(
   /**
    * Adicionais dos grupos do produto (cada um pela sua ficha, da área dada; no combo, da área do item):
    * grupo obrigatório limita pela melhor opção. No combo valem só os grupos do próprio combo (os das
-   * opções nunca são cobrados nem baixados).
+   * opções nunca são cobrados nem baixados). Grupo obrigatório com mínimo N e MENOS de N opções à venda
+   * (com estoque ou sem ficha que limite): não dá para montar o produto, ele esgota em todos os canais
+   * (as telas do público só deixam marcar cada adicional uma vez; RC-09, revisão do PR 751).
    */
   const dosGrupos = (gruposIds: number[], area: AreaEstoque | undefined): { limite: number | null; adicionais: number[] } => {
     let limite: number | null = null;
@@ -229,12 +231,14 @@ export async function calcularDisponibilidade(
       const g = grupos.get(gid);
       if (!g || !g.ativo) continue;
       let melhor: number | null = 0;
+      let aVenda = 0;
       for (const ad of g.itens.filter((i) => i.ativo)) {
         const pa = porcoesDe(consumoDa(fichaDe.get(`adicional:${ad.id}`), area));
         if (pa === 0) adicionaisEsgotados.push(ad.id);
+        else aVenda++;
         melhor = max(melhor, pa);
       }
-      if (g.minimo > 0) limite = min(limite, melhor);
+      if (g.minimo > 0) limite = min(limite, aVenda < g.minimo ? 0 : melhor);
     }
     return { limite, adicionais: adicionaisEsgotados };
   };

@@ -143,6 +143,36 @@ describe("disponibilidade calculada do estoque (RC-09 seção 2)", () => {
     expect(await disp(q.id)).toMatchObject({ situacao: "ultimas", porcoes: 3 });
   });
 
+  it("grupo obrigatório com mínimo 2 e só 1 opção à venda: esgota em todos os canais; com 2 à venda, volta (revisão do PR 751)", async () => {
+    const queijo = await ingrediente("Queijo");
+    const molho = await ingrediente("Molho");
+    await entrada(queijo, "100");
+    await entrada(molho, "100");
+    // Três molhos; o de 2 g por porção vai acabar. Mínimo 2: cada adicional entra uma vez (a tela do público só marca uma vez).
+    const g = await salvarGrupoDeAdicionais(db, gerente, {
+      nome: nome("Dois molhos"),
+      minimo: 2,
+      maximo: 2,
+      itens: [
+        { nome: "Molho A", precoCentavos: 200, maximoPorItem: 2 },
+        { nome: "Molho B", precoCentavos: 300 },
+        { nome: "Molho C", precoCentavos: 400 },
+      ],
+    });
+    const [a, b, c] = g.itens;
+    const p = await produto({ gruposAdicionais: [g.id] });
+    await ficha({ tipo: "produto", produtoId: p.id }, [{ ingredienteId: queijo, quantidade: "20" }]);
+    const semEstoque = await ingrediente("Sem estoque");
+    await ficha({ tipo: "adicional", adicionalId: a!.id }, [{ ingredienteId: molho, quantidade: "10" }]);
+    await ficha({ tipo: "adicional", adicionalId: b!.id }, [{ ingredienteId: semEstoque, quantidade: "10" }]);
+    await ficha({ tipo: "adicional", adicionalId: c!.id }, [{ ingredienteId: semEstoque, quantidade: "10" }]);
+    // Só o Molho A tem estoque: o mínimo de 2 não fecha, o produto esgota (na loja e no delivery).
+    for (const canal of ["loja", "delivery"] as const) expect(await disp(p.id, canal)).toMatchObject({ situacao: "esgotado", porcoes: 0, adicionaisEsgotados: [b!.id, c!.id] });
+    // Chega o ingrediente do B: duas opções à venda, o produto volta.
+    await entrada(semEstoque, "1000");
+    expect(await disp(p.id)).toMatchObject({ situacao: "disponivel", porcoes: 5, adicionaisEsgotados: [] });
+  });
+
   it("combo: cada parte precisa de uma opção com estoque (vale a melhor opção)", async () => {
     const pao = await ingrediente("Pão", "un");
     const suco = await ingrediente("Laranja");

@@ -62,8 +62,10 @@ O pedido (E11) vai precisar de uma regra única e testada para o preço de cada 
 - No totem, quem calcula é o servidor: o cardápio do totem manda `cartao` em cada item (a tela do totem não importa o domínio). O
   cartão do totem guarda o preço base à parte (`precoCentavos`): a conta da tela do produto parte dele, e as escolhas somam.
 - **Hipótese do coordenador (30/12/2026), reversível:** quando nenhuma escolha está à venda agora (a conta não fecha), o cartão
-  mantém o preço base do cadastro, com "a partir de" se o produto tem tamanho, combo ou escolha obrigatória, e o selo de esgotado
-  que o cartão já mostra pela situação (`precoDoCartao`). O vídeo do pendrive continua deixando o produto de fora.
+  mantém o preço base do cadastro, com "a partir de" se o produto tem tamanho, combo ou escolha obrigatória (`precoDoCartao`). Nesse
+  caso o produto já sai como esgotado pela disponibilidade (RC-09, decisão 0033): tamanho, parte do combo ou grupo obrigatório sem
+  opções à venda que bastem, e desde o PR seguinte ao 751 também o grupo com mínimo N e menos de N opções à venda. O cartão mostra
+  o "Volta logo" (ou "indisponível") pela situação. O vídeo do pendrive continua deixando o produto de fora.
 - Teste: `packages/dominio/testes/menor-preco-a-venda.teste.ts` (a conta e a mesma resposta do vídeo de antes em 2.000 itens),
   `apps/totem/testes-tela/servidor-preco-do-cartao.spec.ts` e `apps/gestao/testes-tela/loja-preco-do-cartao.spec.ts`.
 

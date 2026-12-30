@@ -125,18 +125,19 @@ describe("o preço com escolha (revisão do PR 708, B1 e L2): o menor que a loja
     expect(l.produtos.find((p) => p.id === soUmaOpcao.id)).toMatchObject({ precoCentavos: 1150, aPartirDe: false });
   });
 
-  it("à venda sem escolha que dê para vender agora: fica de fora e é contado (revisão do PR 708, N2)", async () => {
+  it("escolha obrigatória que não fecha agora: o produto esgota (RC-09) e fica de fora do vídeo, sem contar como 'sem escolha'", async () => {
     const antes = (await produtosParaOPendrive(db, socio)).semEscolha;
     // Escolha obrigatória que não fecha agora: mínimo 2, cada item entra 1 vez, e um dos dois esgotou (a ficha dele pede um
-    // ingrediente sem estoque). O cardápio deixa o produto à venda (o outro item tem estoque), mas não há escolha que a loja
-    // aceite: fica de fora do vídeo, contado.
+    // ingrediente sem estoque). Antes (revisão do PR 708, N2), o cardápio deixava o produto à venda e o vídeo o contava "sem
+    // escolha". Desde a revisão do PR 751, a disponibilidade esgota o produto (mínimo 2 com 1 opção à venda): ele não está à venda,
+    // fica de fora do vídeo, e a conta dos "sem escolha" não muda.
     const semEstoque = (await salvarIngrediente(db, socio, { nome: `Sem estoque ${s}`, unidadeBase: "g", area: "cozinha" })).id;
     const grupoQueNaoFecha = await salvarGrupoDeAdicionais(db, socio, { nome: `Dois ${s}`, minimo: 2, maximo: 2, itens: [{ nome: "A", precoCentavos: 100, maximoPorItem: 1 }, { nome: "B", precoCentavos: 200, maximoPorItem: 1 }] });
     await salvarFicha(db, socio, { tipo: "adicional", adicionalId: grupoQueNaoFecha.itens[0]!.id, receita: { rende: "1", itens: [{ ingredienteId: semEstoque, quantidade: "10" }] } });
     const semEscolha = await produto({ precoCentavos: 3000, precoDeliveryCentavos: 3500, gruposAdicionais: [grupoQueNaoFecha.id] });
     const l = await produtosParaOPendrive(db, socio);
     expect(l.produtos.map((p) => p.id)).not.toContain(semEscolha.id);
-    expect(l.semEscolha).toBe(antes + 1);
+    expect(l.semEscolha).toBe(antes);
   });
 
   // A regra com o que o cardápio da loja diz que esgotou (o cálculo do esgotado pelo estoque já é testado no cardápio).
