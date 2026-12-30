@@ -62,3 +62,10 @@ Branch `fix/totem-cartao-l13-l14`, sem migração, sem hipótese nova (só ajust
   total; com a conta) e tela (aumentou, trocou, nada mudou, antigo pelo Recomeçar). Sabotagem "só pelo número": 8 vermelhos na
   unidade e 2 na tela; desfeita por cópia de segurança.
 
+
+## Depois do 696 (PR só de testes, branch fix/totem-testes-entrada-e-antigo)
+- `apps/totem/testes/fonte-servidor-recomecar.teste.ts` (fetch de mentira, sem banco). L1: a conferência da "entrada" da conta no
+  fim do "Pagar" perdido (A paga com a conta e a resposta se perde; A sai, B liga a conta com o mesmo carrinho e total: fim de antes).
+  L2: o pago há mais de 30 min pelo Recomeçar só avisa (31 min: antigo; 29 min: a senha deste pedido). Sabotagens (tirar a
+  entrada; tirar o antigo) ficaram vermelhas e foram desfeitas. Na tela, a troca de conta já faz outro pedido (os prêmios zeram),
+  por isso o L1 é de unidade.
