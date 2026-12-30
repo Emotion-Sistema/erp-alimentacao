@@ -54,7 +54,7 @@ async function base() {
 type Base = Awaited<ReturnType<typeof base>>;
 
 /** A conta do motoboy, como o worker grava: conta, versão, parcela e a ligação, numa transação. */
-async function contaDoMotoboy(x: pg.Client, b: Base, prestacaoId: number, o: { ligar?: boolean } = {}): Promise<number> {
+async function contaDoMotoboy(x: pg.Client, b: Base, prestacaoId: number, o: { ligar?: boolean; geracao?: number } = {}): Promise<number> {
   await x.query("BEGIN");
   try {
     const conta = (await x.query<{ id: number }>("INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES ($1, 'motoboy', $2) RETURNING id", [b.unidade, b.caixa])).rows[0]!.id;
@@ -65,7 +65,7 @@ async function contaDoMotoboy(x: pg.Client, b: Base, prestacaoId: number, o: { l
       )
     ).rows[0]!.id;
     await x.query("INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) VALUES ($1, 1, (now() + interval '7 days')::date, 1400)", [v]);
-    if (o.ligar !== false) await x.query("INSERT INTO fin_conta_pagar_motoboy (conta_id, prestacao_id) VALUES ($1, $2)", [conta, prestacaoId]);
+    if (o.ligar !== false) await x.query("INSERT INTO fin_conta_pagar_motoboy (conta_id, prestacao_id, geracao) VALUES ($1, $2, $3)", [conta, prestacaoId, o.geracao ?? 1]);
     await x.query("COMMIT");
     return conta;
   } catch (e) {
@@ -98,8 +98,10 @@ describe("migração 0219: a prestação do motoboy vira conta a pagar", () => {
     await comoPapel("erp_worker", async (x) => {
       await expect(contaDoMotoboy(x, b, p1, { ligar: false })).rejects.toThrow(/nasce ligada à prestação/);
       const conta = await contaDoMotoboy(x, b, p1);
-      await expect(contaDoMotoboy(x, b, p1)).rejects.toThrow(/fin_conta_pagar_motoboy_prestacao_id_key/);
-      await expect(x.query("INSERT INTO fin_conta_pagar_motoboy (conta_id, prestacao_id) VALUES ($1, $2)", [conta, p2])).rejects.toThrow(/nasce junto da conta/);
+      // Uma conta em aberto por prestação: a mesma geração, recusada; a seguinte, só depois do cancelamento pelo sistema.
+      await expect(contaDoMotoboy(x, b, p1)).rejects.toThrow(/Geração da conta do motoboy fora de ordem/);
+      await expect(contaDoMotoboy(x, b, p1, { geracao: 2 })).rejects.toThrow(/A prestação já tem conta/);
+      await expect(x.query("INSERT INTO fin_conta_pagar_motoboy (conta_id, prestacao_id, geracao) VALUES ($1, $2, 1)", [conta, p2])).rejects.toThrow(/nasce junto da conta/);
       await expect(x.query("INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES ($1, 'manual', $2)", [b.unidade, b.caixa])).rejects.toThrow(
         /O worker só grava a conta da compra recebida, a da despesa fixa e a do motoboy/,
       );

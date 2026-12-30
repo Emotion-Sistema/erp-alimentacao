@@ -39,7 +39,7 @@ export const TIPO_DO_AVISO_DO_MOTOBOY = {
 export const CARGOS_DO_AVISO_DO_MOTOBOY = ["dono", "gerente_geral", "administrador", "financeiro", "programador"] as const;
 const ALVO = "fin_conta_pagar";
 
-const chaveDaConta = (prestacaoId: number) => `motoboy-prestacao-${String(prestacaoId).padStart(12, "0")}`;
+const chaveDaConta = (prestacaoId: number, geracao: number) => `motoboy-prestacao-${String(prestacaoId).padStart(12, "0")}${geracao > 1 ? `-g${geracao}` : ""}`;
 const chaveDoAcerto = (ajusteId: number) => `motoboy-diferenca-${String(ajusteId).padStart(12, "0")}`;
 
 /** O devido da prestação agora (centavos) e se tem entrega "a definir" (sem valor). */
@@ -54,6 +54,14 @@ const lerDevido = (t: string) => JSON.parse(t) as Devido;
 /** A prestação pronta para virar conta: com valor e sem "a definir". */
 const comValor = (prestacao: unknown) => sql<boolean>`(SELECT (x->>'devido')::bigint > 0 AND NOT (x->>'a_definir')::boolean FROM (SELECT ${devidoSql(prestacao)}::json AS x) q)`;
 
+/**
+ * A prestação sem conta em aberto (revisão do PR 774, B1): nenhuma conta ainda, ou a última cancelada PELO PRÓPRIO SISTEMA (o
+ * devido zerou). A cancelada por uma pessoa nunca ganha outra conta sozinha (um aviso pede a conferência).
+ */
+const semContaAberta = (prestacao: unknown) => sql<boolean>`NOT EXISTS (
+  SELECT 1 FROM fin_conta_pagar_motoboy l WHERE l.prestacao_id = ${prestacao}
+    AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy_acerto k WHERE k.conta_id = l.conta_id AND k.acao = 'cancelada'))`;
+
 /** O alvo pronto para tentar: menos de 3 falhas e, depois de uma falha, a espera já passou. */
 const falhasDo = (origem: string, alvo: unknown, agora: unknown) => sql<{ n: number; pronto: boolean }>`LATERAL (
   SELECT count(*)::int AS n,
@@ -66,8 +74,8 @@ const avisar = (trx: Banco, unidadeId: number, tipo: keyof typeof TIPO_DO_AVISO_
 
 type Prestacao = { id: number; unidade_id: number; motoboy: string; fechada_por: number; dia: string; competencia: string; vencimento: string; devido: string };
 
-/** "do motoboy Fulano de 30/12/2026" (para os avisos e a descrição). */
-const daPrestacao = (p: { motoboy: string; dia: string }) => `do motoboy ${textoDaConta(p.motoboy, 80)} de ${p.dia}`;
+/** "nº 12 do motoboy Fulano de 30/12/2026" (para os avisos). */
+const daPrestacao = (p: { id: number; motoboy: string; dia: string }) => `nº ${p.id} do motoboy ${textoDaConta(p.motoboy, 80)} de ${p.dia}`;
 
 async function lerPrestacao(trx: Banco, prestacaoId: number): Promise<Prestacao | null> {
   return (
@@ -87,11 +95,13 @@ async function lerPrestacao(trx: Banco, prestacaoId: number): Promise<Prestacao 
 /** A conta de uma prestação (dentro da trava da prestação). Devolve se criou. */
 async function criarContaDoMotoboy(trx: Banco, prestacaoId: number): Promise<boolean> {
   await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_motoboy:${prestacaoId}`}))`.execute(trx);
-  // Já tem conta (outro worker), ou já saiu da fila com o aviso das 3 falhas (lance à mão): nada a fazer, nunca depois dele.
+  // Já tem conta em aberto (outro worker), a última foi cancelada por uma pessoa, ou já saiu da fila com o aviso das 3 falhas
+  // (lance à mão): nada a fazer, nunca depois dele.
   const resolvida = await sql`
-    SELECT 1 WHERE EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy l WHERE l.prestacao_id = ${prestacaoId})
+    SELECT 1 WHERE NOT ${semContaAberta(prestacaoId)}
       OR EXISTS (SELECT 1 FROM fin_automatico_aviso f WHERE f.origem = 'motoboy_conta' AND f.alvo = ${prestacaoId} AND f.tipo = 'falha')`.execute(trx);
   if (resolvida.rows.length) return false;
+  const geracao = (await sql<{ g: number }>`SELECT coalesce(max(geracao), 0)::int + 1 AS g FROM fin_conta_pagar_motoboy WHERE prestacao_id = ${prestacaoId}`.execute(trx)).rows[0]!.g;
   const p = await lerPrestacao(trx, prestacaoId);
   if (!p) return false;
   const d = lerDevido(p.devido);
@@ -104,11 +114,11 @@ async function criarContaDoMotoboy(trx: Banco, prestacaoId: number): Promise<boo
   const versaoId = (
     await sql<{ id: string }>`
       INSERT INTO fin_conta_pagar_versao (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por)
-      VALUES (${contaId}, 1, NULL, ${categoria.id}, ${descricao}, ${p.competencia}::date, ${valor}, 1, NULL, ${chaveDaConta(p.id)}, ${p.fechada_por})
+      VALUES (${contaId}, 1, NULL, ${categoria.id}, ${descricao}, ${p.competencia}::date, ${valor}, 1, NULL, ${chaveDaConta(p.id, geracao)}, ${p.fechada_por})
       RETURNING id`.execute(trx)
   ).rows[0]!.id;
   await sql`INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos, linha_digitavel) VALUES (${versaoId}::bigint, 1, ${p.vencimento}::date, ${valor}, NULL)`.execute(trx);
-  await sql`INSERT INTO fin_conta_pagar_motoboy (conta_id, prestacao_id) VALUES (${contaId}, ${p.id})`.execute(trx);
+  await sql`INSERT INTO fin_conta_pagar_motoboy (conta_id, prestacao_id, geracao) VALUES (${contaId}, ${p.id}, ${geracao})`.execute(trx);
   await auditar(trx, {
     usuarioId: p.fechada_por,
     acao: "motoboys.organizar",
@@ -119,6 +129,7 @@ async function criarContaDoMotoboy(trx: Banco, prestacaoId: number): Promise<boo
       operacao: "lancar_conta_a_pagar",
       origem: "motoboy",
       prestacaoId: p.id,
+      geracao,
       versao: 1,
       categoriaId: categoria.id,
       descricao,
@@ -140,9 +151,11 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"versao" | "cancelad
       OR EXISTS (SELECT 1 FROM fin_automatico_aviso f WHERE f.origem = 'motoboy_ajuste' AND f.alvo = ${a.ajuste_id} AND f.tipo = 'falha')`.execute(trx);
   if (feito.rows.length) return null;
   const c = (
-    await sql<{ cancelada: boolean; pago: boolean; versao: number; valor: string; so_do_sistema: boolean; parcelas: number; vencimento: string; descricao: string;
+    await sql<{ cancelada: boolean; cancelada_pelo_sistema: boolean; cancelou: string | null; pago: boolean; versao: number; valor: string; so_do_sistema: boolean; parcelas: number; vencimento: string; descricao: string;
       categoria_id: number; competencia: string; unidade_id: number }>`
       SELECT EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = c.id) AS cancelada,
+        EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy_acerto k WHERE k.conta_id = c.id AND k.acao = 'cancelada') AS cancelada_pelo_sistema,
+        (SELECT u.nome FROM fin_conta_pagar_cancelamento x JOIN usuario u ON u.id = x.por WHERE x.conta_id = c.id) AS cancelou,
         EXISTS (SELECT 1 FROM fin_conta_pagar_baixa b WHERE b.conta_id = c.id AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)) AS pago,
         v.versao, v.valor_centavos::text AS valor, v.parcelas, v.descricao, v.categoria_id, to_char(v.competencia, 'YYYY-MM-DD') AS competencia, c.unidade_id,
         NOT EXISTS (SELECT 1 FROM fin_conta_pagar_versao o WHERE o.conta_id = c.id AND o.chave NOT LIKE 'motoboy-%') AS so_do_sistema,
@@ -154,8 +167,23 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"versao" | "cancelad
     await sql`INSERT INTO fin_conta_pagar_motoboy_acerto (ajuste_id, conta_id, acao, aviso_id) VALUES (${a.ajuste_id}, ${a.conta_id}, ${acao}, ${avisoId}::bigint)`.execute(trx);
     return acao;
   };
-  if (c.cancelada) return marcar("nada");
   const novo = Number(lerDevido((await sql<{ d: string }>`SELECT ${devidoSql(a.prestacao_id)} AS d`.execute(trx)).rows[0]!.d).devido);
+  if (c.cancelada) {
+    // Cancelada pelo próprio sistema (o devido zerou): a fila cria a conta da geração seguinte se o devido voltou acima de zero
+    // (B1). Cancelada por uma pessoa: o sistema não cria outra; com devido acima de zero, avisa (nunca em silêncio).
+    if (c.cancelada_pelo_sistema || novo < 1) return marcar("nada");
+    const p = (await lerPrestacao(trx, a.prestacao_id))!;
+    return marcar(
+      "avisada",
+      await avisar(
+        trx,
+        c.unidade_id,
+        "diferenca",
+        `A conta da prestação nº ${p.id} de ${textoDaConta(p.motoboy, 80)} foi cancelada por ${textoDaConta(c.cancelou ?? "alguém", 80)}, mas agora o devido é ${reais(novo)}. Confira se já foi pago por fora. Se não foi, lance uma conta à mão uma vez. O sistema não vai criar outra.`,
+        { contaId: a.conta_id, prestacaoId: a.prestacao_id, ajusteId: a.ajuste_id, devidoCentavos: novo },
+      ),
+    );
+  }
   const antes = Number(c.valor);
   if (novo === antes) return marcar("nada");
   if (c.pago || !c.so_do_sistema || c.parcelas !== 1) {
@@ -166,7 +194,9 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"versao" | "cancelad
         trx,
         c.unidade_id,
         "diferenca",
-        `A prestação ${daPrestacao(p)} recebeu uma diferença: o devido agora é ${reais(novo)} e a conta a pagar está com ${reais(antes)}. Confira e acerte esta mesma conta${c.pago ? " (ela já tem pagamento)" : ""}.`,
+        `A prestação ${daPrestacao(p)} recebeu uma diferença: o devido agora é ${reais(novo)} e a conta a pagar está com ${reais(antes)}. ${
+          c.pago ? "Estorne o pagamento em Contas a pagar, depois acerte o valor desta mesma conta. Não lance outra." : "Confira e acerte o valor desta mesma conta. Não lance outra."
+        }`,
         { contaId: a.conta_id, prestacaoId: a.prestacao_id, ajusteId: a.ajuste_id, devidoCentavos: novo, valorDaContaCentavos: antes },
       ),
     );
@@ -224,7 +254,7 @@ export async function registrarFalhaDoMotoboy(db: Banco, f: FalhaDoMotoboy, erro
   await db.transaction().execute(async (trx) => {
     if (f.origem === "motoboy_conta") {
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_motoboy:${f.prestacaoId}`}))`.execute(trx);
-      if ((await sql`SELECT 1 FROM fin_conta_pagar_motoboy WHERE prestacao_id = ${f.prestacaoId}`.execute(trx)).rows.length) return;
+      if ((await sql`SELECT 1 WHERE NOT ${semContaAberta(f.prestacaoId)}`.execute(trx)).rows.length) return;
     } else {
       await sql`SELECT id FROM fin_conta_pagar WHERE id = ${f.contaId} FOR UPDATE`.execute(trx);
       if ((await sql`SELECT 1 FROM fin_conta_pagar_motoboy_acerto WHERE ajuste_id = ${f.ajusteId}`.execute(trx)).rows.length) return;
@@ -241,7 +271,7 @@ export async function registrarFalhaDoMotoboy(db: Banco, f: FalhaDoMotoboy, erro
       p.unidade_id,
       f.origem === "motoboy_conta" ? "falhou" : "diferencaFalhou",
       f.origem === "motoboy_conta"
-        ? `A prestação ${daPrestacao(p)} não virou conta a pagar. Lance à mão em Contas a pagar.`
+        ? `A prestação ${daPrestacao(p)} não virou conta a pagar (devido ${reais(Number(lerDevido(p.devido).devido))}). Lance à mão em Contas a pagar.`
         : `A diferença registrada na prestação ${daPrestacao(p)} não chegou à conta a pagar. Acerte o valor desta mesma conta à mão em Contas a pagar.`,
       f.origem === "motoboy_conta" ? { prestacaoId: f.prestacaoId } : { prestacaoId: f.prestacaoId, ajusteId: f.ajusteId, contaId: f.contaId },
     );
@@ -268,7 +298,7 @@ async function avisarPrestacoesDemorando(db: Banco, agora: unknown): Promise<num
     await sql<{ id: number }>`
       SELECT p.id FROM entrega_prestacao p CROSS JOIN fin_motoboy_inicio i
       WHERE p.fechada_em >= i.desde
-        AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy l WHERE l.prestacao_id = p.id)
+        AND ${semContaAberta(sql`p.id`)}
         AND NOT EXISTS (SELECT 1 FROM fin_automatico_aviso f WHERE f.origem = 'motoboy_conta' AND f.alvo = p.id)
         AND ${comValor(sql`p.id`)}
         AND ${comValorDesde(sql`p.id`)} <= ${agora}::timestamptz - make_interval(hours => ${HORAS_PARA_AVISAR_O_MOTOBOY}::int)
@@ -279,7 +309,7 @@ async function avisarPrestacoesDemorando(db: Banco, agora: unknown): Promise<num
     avisadas += await db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_motoboy:${x.id}`}))`.execute(trx);
       const ainda = await sql`
-        SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy l WHERE l.prestacao_id = ${x.id})
+        SELECT 1 WHERE ${semContaAberta(x.id)}
           AND NOT EXISTS (SELECT 1 FROM fin_automatico_aviso f WHERE f.origem = 'motoboy_conta' AND f.alvo = ${x.id})`.execute(trx);
       if (!ainda.rows.length) return 0;
       const p = (await lerPrestacao(trx, x.id))!;
@@ -317,7 +347,8 @@ export async function lancarPrestacoesDosMotoboys(
       SELECT p.id FROM entrega_prestacao p CROSS JOIN fin_motoboy_inicio i
       CROSS JOIN ${falhasDo("motoboy_conta", sql`p.id`, agora)} falhas
       WHERE p.fechada_em >= i.desde AND falhas.pronto
-        AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy l WHERE l.prestacao_id = p.id)
+        AND ${semContaAberta(sql`p.id`)}
+        AND NOT EXISTS (SELECT 1 FROM fin_automatico_aviso f WHERE f.origem = 'motoboy_conta' AND f.alvo = p.id AND f.tipo = 'falha')
         AND ${comValor(sql`p.id`)}
       ORDER BY falhas.n, p.id LIMIT ${PRESTACOES_POR_VOLTA}`.execute(db)
   ).rows;
@@ -330,7 +361,8 @@ export async function lancarPrestacoesDosMotoboys(
   const acertos = (
     await sql<Acerto>`
       SELECT a.id AS ajuste_id, l.conta_id, l.prestacao_id, a.por
-      FROM entrega_prestacao_ajuste a JOIN fin_conta_pagar_motoboy l ON l.prestacao_id = a.prestacao_id
+      FROM entrega_prestacao_ajuste a
+      JOIN LATERAL (SELECT * FROM fin_conta_pagar_motoboy l WHERE l.prestacao_id = a.prestacao_id ORDER BY l.geracao DESC LIMIT 1) l ON true
       CROSS JOIN ${falhasDo("motoboy_ajuste", sql`a.id`, agora)} falhas
       WHERE falhas.pronto AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy_acerto k WHERE k.ajuste_id = a.id)
       ORDER BY falhas.n, a.id LIMIT ${PRESTACOES_POR_VOLTA}`.execute(db)
@@ -344,6 +376,32 @@ export async function lancarPrestacoesDosMotoboys(
     } catch (erro) {
       await falhou({ origem: "motoboy_ajuste", prestacaoId: a.prestacao_id, ajusteId: a.ajuste_id, contaId: a.conta_id }, erro);
     }
+  // A diferença que chega depois do aviso das 3 falhas (L2): um aviso novo, com o devido atualizado, por diferença.
+  await erros.tentar("diferenças depois das 3 falhas", async () => {
+    const depois = (
+      await sql<{ id: number; prestacao_id: number }>`
+        SELECT a.id, a.prestacao_id FROM entrega_prestacao_ajuste a
+        JOIN fin_automatico_aviso f ON f.origem = 'motoboy_conta' AND f.alvo = a.prestacao_id AND f.tipo = 'falha'
+        WHERE a.em > f.em AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy l WHERE l.prestacao_id = a.prestacao_id)
+          AND NOT EXISTS (SELECT 1 FROM fin_automatico_aviso d WHERE d.origem = 'motoboy_ajuste' AND d.alvo = a.id AND d.tipo = 'diferenca')
+        ORDER BY a.id LIMIT ${PRESTACOES_POR_VOLTA}`.execute(db)
+    ).rows;
+    for (const x of depois)
+      await db.transaction().execute(async (trx) => {
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_motoboy:${x.prestacao_id}`}))`.execute(trx);
+        if ((await sql`SELECT 1 FROM fin_automatico_aviso WHERE origem = 'motoboy_ajuste' AND alvo = ${x.id} AND tipo = 'diferenca'`.execute(trx)).rows.length) return;
+        const p = (await lerPrestacao(trx, x.prestacao_id))!;
+        const avisoId = await avisar(
+          trx,
+          p.unidade_id,
+          "diferenca",
+          `A prestação ${daPrestacao(p)}, que não virou conta a pagar, recebeu uma diferença: o devido agora é ${reais(Number(lerDevido(p.devido).devido))}. Se já lançou à mão, acerte o valor dessa conta; se ainda não lançou, lance uma vez com este valor.`,
+          { prestacaoId: x.prestacao_id, ajusteId: x.id },
+        );
+        await sql`INSERT INTO fin_automatico_aviso (origem, alvo, tipo, aviso_id) VALUES ('motoboy_ajuste', ${x.id}, 'diferenca', ${avisoId}::bigint)`.execute(trx);
+        feitos.avisos++;
+      });
+  });
   await erros.tentar("prestações demorando", async () => {
     feitos.atrasadas = await avisarPrestacoesDemorando(db, agora);
   });

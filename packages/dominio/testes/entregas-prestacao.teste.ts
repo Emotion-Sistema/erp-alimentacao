@@ -974,7 +974,7 @@ describe("a prestação vira conta a pagar ao motoboy (E30 PR 8; H35 da 0073)", 
     expect(await acertosDa(cp!)).toEqual(["avisada"]);
     const aviso = (await sql<{ texto: string; tipo: string }>`SELECT a.texto, a.tipo FROM fin_conta_pagar_motoboy_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${cp!}`.execute(db)).rows[0]!;
     expect(aviso.tipo).toBe("fin.conta_pagar.motoboy_diferenca");
-    expect(aviso.texto).toContain("Confira e acerte esta mesma conta");
+    expect(aviso.texto).toContain("Estorne o pagamento em Contas a pagar, depois acerte o valor desta mesma conta. Não lance outra.");
   });
 
   it("a prestação com valor zero não vira conta; a diferença que dá valor depois faz a conta nascer com ele", { timeout: 120_000 }, async () => {
@@ -1013,7 +1013,7 @@ describe("a prestação vira conta a pagar ao motoboy (E30 PR 8; H35 da 0073)", 
     expect(await tentativas("motoboy_conta", outra.prestacaoId)).toBe(3);
     const avisos = (await sql<{ texto: string; tipo: string }>`SELECT a.texto, a.tipo FROM fin_automatico_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.origem = 'motoboy_conta' AND f.alvo = ${outra.prestacaoId} AND f.tipo = 'falha'`.execute(db)).rows;
     expect(avisos).toHaveLength(1);
-    expect(avisos[0]!.texto).toMatch(/^A prestação do motoboy .+ de \d{2}\/\d{2}\/\d{4} não virou conta a pagar\. Lance à mão em Contas a pagar\.$/);
+    expect(avisos[0]!.texto).toMatch(/^A prestação nº \d+ do motoboy .+ de \d{2}\/\d{2}\/\d{4} não virou conta a pagar \(devido R\$ 14,00\)\. Lance à mão em Contas a pagar\.$/);
     // Sem o erro, a prestação saiu da fila (e a trava confere o aviso): nunca nasce a conta depois, nem com dois workers.
     await Promise.all([lancarPrestacoesDosMotoboys(conferente, { agora: minutos(600) }), lancarPrestacoesDosMotoboys(conferente, { agora: minutos(600) })]);
     expect(await contaDa(outra.prestacaoId)).toEqual([]);
@@ -1074,6 +1074,63 @@ describe("a prestação vira conta a pagar ao motoboy (E30 PR 8; H35 da 0073)", 
     expect(await contaDa(prestacaoId)).toHaveLength(1);
     expect((await demora())[0]!.resolvido).toBeInstanceOf(Date);
     expect(await demora()).toHaveLength(1);
+  });
+
+  it("14 → -14 → +14 (revisão do PR 774, B1): a conta cancelada pelo sistema volta como conta nova de R$ 14,00; dois workers, uma só", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { prestacaoId } = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    const [primeira] = await contaDa(prestacaoId);
+    await ajustar(fin, prestacaoId, -1_400, "Entregas pagas em outra prestação");
+    await lancarPrestacoesDosMotoboys(conferente);
+    expect((await verContaAPagar(db, fin, { id: primeira! })).situacao).toBe("cancelada");
+    await ajustar(fin, prestacaoId, 1_400, "Era desta prestação, afinal");
+    await Promise.all([lancarPrestacoesDosMotoboys(conferente), lancarPrestacoesDosMotoboys(conferente)]);
+    await lancarPrestacoesDosMotoboys(conferente);
+    const contas = await contaDa(prestacaoId);
+    expect(contas).toHaveLength(2);
+    const nova = await verContaAPagar(db, fin, { id: contas.find((c) => c !== primeira)! });
+    expect(nova.situacao).toBe("a_aprovar");
+    expect(nova.atual.valorCentavos).toBe(1_400);
+    expect((await verContaAPagar(db, fin, { id: primeira! })).situacao).toBe("cancelada");
+    // A diferença que devolveu o valor é acertada (sem mudar nada) na conta nova, a que vale.
+    expect(await acertosDa(primeira!)).toEqual(["cancelada"]);
+    expect(await acertosDa(nova.id)).toEqual(["nada"]);
+  });
+
+  it("a conta cancelada por uma pessoa e depois uma diferença: o sistema não cria outra e avisa, com o devido", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { prestacaoId, motoboy } = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    const [c] = await contaDa(prestacaoId);
+    const { cancelarContaAPagar } = await import("../src/index");
+    await cancelarContaAPagar(db, fin, { id: c!, motivo: "Paguei por fora, no dinheiro" });
+    await ajustar(fin, prestacaoId, 300, "Gorjeta combinada pelo gerente");
+    await lancarPrestacoesDosMotoboys(conferente);
+    await lancarPrestacoesDosMotoboys(conferente);
+    expect(await contaDa(prestacaoId)).toEqual([c]);
+    expect(await acertosDa(c!)).toEqual(["avisada"]);
+    const texto = (await sql<{ texto: string }>`SELECT a.texto FROM fin_conta_pagar_motoboy_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${c!}`.execute(db)).rows[0]!.texto;
+    expect(texto).toBe(
+      `A conta da prestação nº ${prestacaoId} de ${motoboy.nome} foi cancelada por ${fin.nome}, mas agora o devido é R$ 17,00. Confira se já foi pago por fora. Se não foi, lance uma conta à mão uma vez. O sistema não vai criar outra.`,
+    );
+  });
+
+  it("a diferença que chega depois do aviso das 3 falhas: um aviso novo com o devido atualizado (L2)", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { prestacaoId } = await prestacaoFechada();
+    const { criarAlerta } = await import("../src/avisos");
+    const aviso = await criarAlerta(db, { unidadeId, paraCargos: ["financeiro"], tipo: "fin.conta_pagar.motoboy_falhou", texto: "Teste: a prestação não virou conta." });
+    await sql`INSERT INTO fin_automatico_aviso (origem, alvo, tipo, aviso_id) VALUES ('motoboy_conta', ${prestacaoId}, 'falha', ${aviso}::bigint)`.execute(db);
+    await ajustar(fin, prestacaoId, 600, "Corrida longa combinada");
+    await lancarPrestacoesDosMotoboys(conferente);
+    await lancarPrestacoesDosMotoboys(conferente);
+    const avisos = (await sql<{ texto: string }>`
+      SELECT a.texto FROM fin_automatico_aviso f JOIN aviso a ON a.id = f.aviso_id JOIN entrega_prestacao_ajuste j ON j.id = f.alvo
+      WHERE f.origem = 'motoboy_ajuste' AND f.tipo = 'diferenca' AND j.prestacao_id = ${prestacaoId}`.execute(db)).rows;
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.texto).toContain("o devido agora é R$ 20,00. Se já lançou à mão, acerte o valor dessa conta");
+    expect(await contaDa(prestacaoId)).toEqual([]);
   });
 
   it("os avisos do motoboy no catálogo; a categoria Motoboys existe no plano", async () => {

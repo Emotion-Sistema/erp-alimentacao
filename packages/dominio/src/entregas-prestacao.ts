@@ -656,6 +656,10 @@ const esquemaPeriodo = z
   .strict();
 
 type LinhaDoFinanceiro = LinhaFechada & {
+  conta_id: number | null;
+  conta_paga: boolean | null;
+  conta_cancelada: boolean | null;
+  antes: boolean;
   pela_regra: string | null;
   sem_regra: boolean;
   a_definir: boolean;
@@ -692,6 +696,8 @@ async function noFinanceiro(db: Banco, linhas: LinhaDoFinanceiro[]): Promise<Pre
       ajustes: ajustes.filter((a) => a.prestacao_id === l.id).map((a) => ({ diferencaCentavos: a.diferenca_centavos, justificativa: a.justificativa, por: a.por, em: a.em.toISOString() })),
       ajustesCentavos,
       devidoCentavos: pela === null ? null : pela + ajustesCentavos,
+      conta: l.conta_id === null ? null : { id: l.conta_id, paga: !!l.conta_paga, cancelada: !!l.conta_cancelada },
+      antesDoFinanceiro: l.antes,
     };
   });
 }
@@ -706,13 +712,24 @@ const LER_NO_FINANCEIRO = sql`
     (SELECT coalesce(sum(a.diferenca_centavos), 0)::text FROM entrega_prestacao_ajuste a WHERE a.prestacao_id = f.id) AS ajustes,
     (SELECT coalesce(array_agg(DISTINCT i.regra_versao_id) FILTER (WHERE i.regra_versao_id IS NOT NULL), '{}') FROM entrega_prestacao_item i WHERE i.prestacao_id = f.id) AS versoes,
     (SELECT count(*)::int FROM entrega_prestacao_item i JOIN entrega_prestacao p2 ON p2.id = i.prestacao_id
-      WHERE i.prestacao_id = f.id AND i.regra_versao_id IS DISTINCT FROM entrega_regra_vigente_em(p2.unidade_id, i.fim_em)) AS posteriores
-  FROM (${LER_FECHADAS}) f`;
+      WHERE i.prestacao_id = f.id AND i.regra_versao_id IS DISTINCT FROM entrega_regra_vigente_em(p2.unidade_id, i.fim_em)) AS posteriores,
+    -- A conta a pagar que vale (a geração mais nova; E30 PR 8): paga (os pagamentos em vigor cobrem a versão que vale) e cancelada.
+    cv.conta_id, cv.paga AS conta_paga, cv.cancelada AS conta_cancelada,
+    f.fechada_em < (SELECT desde FROM fin_motoboy_inicio) AS antes
+  FROM (${LER_FECHADAS}) f
+  LEFT JOIN LATERAL (
+    SELECT l.conta_id,
+      EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = l.conta_id) AS cancelada,
+      (SELECT coalesce(sum(b.principal_centavos), 0) FROM fin_conta_pagar_baixa b WHERE b.conta_id = l.conta_id
+         AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id))
+        >= (SELECT v.valor_centavos FROM fin_conta_pagar_versao v WHERE v.conta_id = l.conta_id ORDER BY v.versao DESC LIMIT 1) AS paga
+    FROM fin_conta_pagar_motoboy l WHERE l.prestacao_id = f.id ORDER BY l.geracao DESC LIMIT 1) cv ON true`;
 
 /**
  * O que a casa deve aos motoboys (quem tem financeiro.ver): os totais por motoboy, somados no banco, de TODAS as prestações do
  * período (sem limite; revisão do PR 409, M2), e a lista das mais novas até o limite, com o aviso de corte. As "a definir"
- * aparecem à parte e não entram no total. Pagar o motoboy ainda é fora do sistema (contas a pagar não existe no financeiro).
+ * aparecem à parte e não entram no total. O pagamento é feito pela conta a pagar de cada prestação (E30 PR 8): cada prestação
+ * diz se já virou conta e se já foi paga; só a "a definir" e as de antes do financeiro ficam sem conta.
  */
 export async function aPagarAosMotoboys(db: Banco, ator: Ator | null, dados: unknown = {}): Promise<APagarAosMotoboys> {
   const quem = await daUnidade(db, ator, "financeiro.ver", "entrega_prestacao");

@@ -21,10 +21,14 @@ INSERT INTO fin_motoboy_inicio (desde) VALUES (clock_timestamp());
 CREATE TRIGGER fin_motoboy_inicio_imutavel BEFORE UPDATE OR DELETE ON fin_motoboy_inicio FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_motoboy_inicio_sem_truncate BEFORE TRUNCATE ON fin_motoboy_inicio FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- Uma conta por prestação (a chave).
+-- A conta de cada prestação, por geração (revisão do PR 774, B1): a 1ª conta é a geração 1; uma nova só nasce quando a
+-- anterior foi cancelada PELO PRÓPRIO SISTEMA (o devido zerou) e o devido voltou a ficar acima de zero. Uma conta não
+-- cancelada por prestação, sempre (o histórico não muda, RC-17).
 CREATE TABLE fin_conta_pagar_motoboy (
   conta_id      integer PRIMARY KEY REFERENCES fin_conta_pagar (id),
-  prestacao_id  integer NOT NULL UNIQUE REFERENCES entrega_prestacao (id)
+  prestacao_id  integer NOT NULL REFERENCES entrega_prestacao (id),
+  geracao       smallint NOT NULL CHECK (geracao BETWEEN 1 AND 1000),
+  CONSTRAINT fin_conta_pagar_motoboy_geracao UNIQUE (prestacao_id, geracao)
 );
 CREATE TRIGGER fin_conta_pagar_motoboy_imutavel BEFORE UPDATE OR DELETE ON fin_conta_pagar_motoboy FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_conta_pagar_motoboy_sem_truncate BEFORE TRUNCATE ON fin_conta_pagar_motoboy FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
@@ -42,6 +46,16 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.entrega_prestacao p CROSS JOIN public.fin_motoboy_inicio i
                  WHERE p.id = NEW.prestacao_id AND p.unidade_id = conta.unidade_id AND p.fechada_em >= i.desde) THEN
     RAISE EXCEPTION 'A prestação é de outra loja ou de antes do financeiro.' USING ERRCODE = 'check_violation';
+  END IF;
+  -- A geração seguinte, só depois da anterior cancelada pelo próprio sistema (o acerto "cancelada"); nunca com outra conta
+  -- da prestação em aberto, nem depois do cancelamento por uma pessoa.
+  PERFORM pg_advisory_xact_lock(hashtext('fin_motoboy:' || NEW.prestacao_id));
+  IF NEW.geracao <> coalesce((SELECT max(l.geracao) FROM public.fin_conta_pagar_motoboy l WHERE l.prestacao_id = NEW.prestacao_id), 0) + 1 THEN
+    RAISE EXCEPTION 'Geração da conta do motoboy fora de ordem.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.fin_conta_pagar_motoboy l WHERE l.prestacao_id = NEW.prestacao_id
+             AND NOT EXISTS (SELECT 1 FROM public.fin_conta_pagar_motoboy_acerto k WHERE k.conta_id = l.conta_id AND k.acao = 'cancelada')) THEN
+    RAISE EXCEPTION 'A prestação já tem conta (ou a conta foi cancelada por uma pessoa): o sistema não cria outra.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
@@ -101,11 +115,13 @@ CREATE TRIGGER fin_automatico_tentativa_sem_truncate BEFORE TRUNCATE ON fin_auto
 CREATE TABLE fin_automatico_aviso (
   origem    text NOT NULL CHECK (origem IN ('motoboy_conta', 'motoboy_ajuste')),
   alvo      bigint NOT NULL CHECK (alvo > 0),
-  tipo      text NOT NULL CHECK (tipo IN ('falha', 'demora')),
+  tipo      text NOT NULL CHECK (tipo IN ('falha', 'demora', 'diferenca')),
   aviso_id  bigint NOT NULL UNIQUE REFERENCES aviso (id),
   em        timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (origem, alvo, tipo),
-  CONSTRAINT fin_automatico_aviso_demora CHECK (tipo = 'falha' OR origem = 'motoboy_conta')
+  CONSTRAINT fin_automatico_aviso_demora CHECK (tipo <> 'demora' OR origem = 'motoboy_conta'),
+  -- 'diferenca': a diferença que chegou depois do aviso das 3 falhas (o devido atualizado; revisão do PR 774, L2).
+  CONSTRAINT fin_automatico_aviso_diferenca CHECK (tipo <> 'diferenca' OR origem = 'motoboy_ajuste')
 );
 CREATE TRIGGER fin_automatico_aviso_imutavel BEFORE UPDATE OR DELETE ON fin_automatico_aviso FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_automatico_aviso_sem_truncate BEFORE TRUNCATE ON fin_automatico_aviso FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
@@ -114,7 +130,7 @@ CREATE TRIGGER fin_automatico_aviso_sem_truncate BEFORE TRUNCATE ON fin_automati
 -- à mão).
 CREATE FUNCTION fin_motoboy_demora_resolvida_em(aviso bigint) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT least(
-    (SELECT c.criado_em FROM fin_conta_pagar_motoboy l JOIN fin_conta_pagar c ON c.id = l.conta_id WHERE l.prestacao_id = d.alvo),
+    (SELECT max(c.criado_em) FROM fin_conta_pagar_motoboy l JOIN fin_conta_pagar c ON c.id = l.conta_id WHERE l.prestacao_id = d.alvo),
     (SELECT f.em FROM fin_automatico_aviso f WHERE f.origem = d.origem AND f.alvo = d.alvo AND f.tipo = 'falha'))
   FROM fin_automatico_aviso d WHERE d.aviso_id = aviso AND d.tipo = 'demora'
 $$;

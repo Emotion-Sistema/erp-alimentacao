@@ -651,3 +651,18 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   prestação (também com 4 voltas ao mesmo tempo); "a definir" e as de antes, nada; a diferença (versão, cancelada, aviso); o
   valor zero que ganha valor; o passageiro, as 3 falhas e a trava; a falha da diferença; as 24 horas; o catálogo dos avisos.
 - 8 sabotagens, todas vermelhas e desfeitas por cópia.
+
+### Revisão do PR 774 (reprovado no head 04921706; decisões do coordenador)
+- **B1:** a conta cancelada pelo próprio sistema (o devido zerou) e o devido de volta acima de zero: nasce uma conta nova (a
+  ligação ganhou a geração; uma conta não cancelada por prestação, e a geração seguinte só depois do cancelamento pelo
+  sistema; o histórico não muda). A conta cancelada por uma pessoa e depois uma diferença: o sistema não cria conta e avisa
+  "A conta da prestação nº N de <motoboy> foi cancelada por <pessoa>, mas agora o devido é R$ X. Confira se já foi pago por
+  fora. Se não foi, lance uma conta à mão uma vez. O sistema não vai criar outra." Nunca "nada" em silêncio com devido acima de
+  zero.
+- **B2:** a tela "A pagar aos motoboys" diz "O pagamento é feito pela conta em Contas a pagar. Não pague por fora." e mostra,
+  em cada prestação, a conta (o número, com o link que abre a conta em Contas a pagar, e se está a pagar, paga ou cancelada)
+  ou por que ainda não tem conta (valor a definir; de antes do financeiro). Os dois comentários corrigidos.
+- **L1:** o aviso da conta já paga diz "Estorne o pagamento em Contas a pagar, depois acerte o valor desta mesma conta. Não
+  lance outra." **L2:** a diferença que chega depois do aviso das 3 falhas gera um aviso novo com o devido atualizado ("se já
+  lançou à mão, acerte o valor dessa conta"). **L3:** o aviso "Lance à mão" diz o número da prestação e o devido. **L4:** o
+  comentário das permissões da prestação voltou ao lugar.

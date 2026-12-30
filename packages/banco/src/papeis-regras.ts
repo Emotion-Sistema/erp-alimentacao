@@ -152,8 +152,7 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE INSERT, UPDATE ON entrega_pedido_aberto FROM erp_app;
     REVOKE ALL ON entrega_pedido_aberto FROM erp_worker;
     -- A regra de quanto o motoboy recebe e a prestação de contas (migração 0105, decisão 0073, E29 parte 3): dinheiro. Só a
-    -- gestão grava (o sócio, a regra; o caixa, a prestação), só de inserção (gatilhos); o worker não grava (a partir da 0219,
-    -- lê a prestação para a conta a pagar do motoboy, abaixo).
+    -- gestão grava (o sócio, a regra; o caixa, a prestação), só de inserção (gatilhos); o worker não precisa de nada delas.
     REVOKE ALL ON entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria,
       entrega_prestacao_ajuste FROM erp_worker;
     -- O Clube na comanda (migração 0106, decisão 0072, parte 5b): o código do app (só o resumo), a comanda identificada, o
@@ -338,7 +337,7 @@ export const PERMISSOES_DAS_TABELAS = `
       -- avisos. A gestão só lê.
       IF to_regclass('public.fin_conta_pagar_motoboy') IS NOT NULL THEN
         REVOKE INSERT, UPDATE ON fin_motoboy_inicio, fin_conta_pagar_motoboy, fin_conta_pagar_motoboy_acerto, fin_automatico_tentativa, fin_automatico_aviso FROM erp_app, erp_worker;
-        GRANT INSERT (conta_id, prestacao_id) ON fin_conta_pagar_motoboy TO erp_worker;
+        GRANT INSERT (conta_id, prestacao_id, geracao) ON fin_conta_pagar_motoboy TO erp_worker;
         GRANT INSERT (ajuste_id, conta_id, acao, aviso_id) ON fin_conta_pagar_motoboy_acerto TO erp_worker;
         GRANT INSERT (origem, alvo, erro) ON fin_automatico_tentativa TO erp_worker;
         GRANT INSERT (origem, alvo, tipo, aviso_id) ON fin_automatico_aviso TO erp_worker;

@@ -127,6 +127,9 @@ test("regra a definir: o caixa confere e fecha as entregas sem ver valor; o fina
   await expect(ultima).toContainText("A definir");
   await expect(ultima).toContainText(/não foi cadastrada|a definir/);
   await expect(ultima.getByRole("button", { name: /Registrar diferença/ })).toHaveCount(0);
+  // "A definir" não vira conta a pagar (E30 PR 8): a tela diz que ainda está sem conta, e o pagamento é pela conta.
+  await expect(ultima.getByTestId(/^conta-da-prestacao-/)).toHaveText("Ainda sem conta: valor a definir");
+  await expect(page.getByTestId("a-pagar-aos-motoboys")).toContainText("O pagamento é feito pela conta em Contas a pagar. Não pague por fora.");
 });
 
 test("o sócio cadastra a regra (nada vem preenchido); o caixa não abre a regra nem o financeiro", async ({ page }) => {
@@ -200,3 +203,29 @@ test("o caixa no celular: a prestação cabe na tela", async ({ page }) => {
   await expect(page.getByTestId("prestacao-de-contas")).toBeVisible();
   await semEstouroDeLargura(page);
 });
+
+test("a prestação com valor vira conta a pagar: a tela mostra a conta, se já foi paga, e o link abre a conta (E30 PR 8)", async ({ page, browser }) => {
+  test.setTimeout(150_000);
+  // A regra de R$ 7,00 por entrega (a do teste do sócio acima, ou de novo aqui).
+  rodarDados("motoboys-contas-dados.ts", ["regra", "700"]);
+  await entregaFeita(browser, "Bruna");
+  await caixaNoComputador(page);
+  const gaveta = await abrirFimDoTurno(page);
+  await gaveta.getByRole("button", { name: "Fechar a prestação" }).click();
+  await expect(page.getByTestId("prestacao-de-contas").getByRole("status")).toContainText("Prestação de Teste motoboy fechada:");
+  const prestacaoId = consultar("SELECT max(id) FROM entrega_prestacao");
+  // Uma volta do worker (de 5 em 5 minutos na loja).
+  rodarDados("motoboys-contas-dados.ts");
+  const contaId = consultar(`SELECT conta_id FROM fin_conta_pagar_motoboy WHERE prestacao_id = ${prestacaoId}`);
+  expect(contaId).not.toBe("");
+  await page.context().clearCookies();
+  await entrar(page, "financeiro");
+  await page.goto("/financeiro/motoboys");
+  const celula = page.getByTestId(`conta-da-prestacao-${prestacaoId}`);
+  await expect(celula).toContainText(`Conta nº ${contaId}`);
+  await expect(celula).toContainText("A pagar");
+  await celula.getByRole("link", { name: `Conta nº ${contaId}` }).click();
+  const conta = page.getByTestId("janela-conta-a-pagar");
+  await expect(conta.getByTestId("origem-da-conta")).toContainText(`Prestação de contas nº ${prestacaoId} do motoboy Teste motoboy`);
+});
+

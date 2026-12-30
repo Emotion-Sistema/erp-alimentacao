@@ -203,6 +203,10 @@ export type PrestacaoNoFinanceiro = PrestacaoFechada & {
   ajustesCentavos: number;
   /** Pela regra + ajustes. Nulo: "a definir". */
   devidoCentavos: number | null;
+  /** A conta a pagar desta prestação (a que vale, E30 PR 8): o número, se já foi paga e se foi cancelada. Nula: ainda sem conta. */
+  conta: { id: number; paga: boolean; cancelada: boolean } | null;
+  /** Fechada antes do financeiro (migração 0219): foi paga por fora e não vira conta. */
+  antesDoFinanceiro: boolean;
 };
 
 /** O financeiro (a quem tem financeiro.ver): o que a casa deve aos motoboys pelas prestações fechadas no período. */
