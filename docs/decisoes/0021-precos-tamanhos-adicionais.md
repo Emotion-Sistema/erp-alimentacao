@@ -55,6 +55,10 @@ O pedido (E11) vai precisar de uma regra única e testada para o preço de cada 
   - adicional opcional não muda o preço que aparece.
   - Antes, o cartão da loja online somava nada e dizia "a partir de" só com tamanho; o da mesa dizia "a partir de" com qualquer
     escolha; o do totem não somava a obrigatória. O vídeo do pendrive já usava esta conta e dá o mesmo resultado (teste).
+- **Nas telas do público (loja online, mesa e totem), cada adicional obrigatório conta UMA vez** (decisão do coordenador, revisão
+  do PR 751): cada adicional é uma caixa de marcar, e o cartão mostra o mínimo que a tela deixa montar (ex.: mínimo 2 com Arroz
+  11,00 "até 2 vezes" e Fritas 15,00: o cartão mostra 26,00, o que o servidor cobra pela tela). O vídeo do pendrive mostra o
+  cardápio do balcão, onde o atendente pode repetir: lá vale o `maximoPorItem` do cadastro (22,00 no exemplo), sem mudança.
 - No totem, quem calcula é o servidor: o cardápio do totem manda `cartao` em cada item (a tela do totem não importa o domínio). O
   cartão do totem guarda o preço base à parte (`precoCentavos`): a conta da tela do produto parte dele, e as escolhas somam.
 - **Hipótese do coordenador (30/12/2026), reversível:** quando nenhuma escolha está à venda agora (a conta não fecha), o cartão

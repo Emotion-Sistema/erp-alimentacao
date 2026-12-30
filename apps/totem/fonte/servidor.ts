@@ -138,13 +138,18 @@ function icone(nome: string): NomeDoIconeDeCategoria {
 /** O que a tela mostra de cada situação (RC-09: quem decide é o servidor). */
 const situacaoNaTela = (s: ItemDoCardapioDoTotem["situacao"]): ProdutoDoTotem["situacao"] => (s === "disponivel" || s === "ultimas" ? "a_venda" : s === "fora_do_horario" ? "fora_do_horario" : "esgotado");
 
-/** Os ids das opções nas telas: `t<tamanho>`, `a<grupo>-<adicional>`, `c<parte>-<opção>`. */
 /**
  * O preço do cartão que o servidor manda (`cartao`, decisão 0080: o menor à venda agora, com as escolhas obrigatórias). Um servidor
- * de antes, sem ele: o preço base, sem "a partir de".
+ * de antes, sem ele: o preço base, com "a partir de" quando algum tamanho ou opção do combo soma ao preço (como era antes; L2 da
+ * revisão do PR 751).
  */
-const cartaoDoItem = (i: ItemDoCardapioDoTotem): { precoCentavos: number; aPartirDe: boolean } => i.cartao ?? { precoCentavos: i.precoCentavos, aPartirDe: false };
+const cartaoDoItem = (i: ItemDoCardapioDoTotem): { precoCentavos: number; aPartirDe: boolean } =>
+  i.cartao ?? {
+    precoCentavos: i.precoCentavos,
+    aPartirDe: !!i.escolhas && (i.escolhas.tamanhos.some((t) => t.acrescimoCentavos > 0) || !!i.escolhas.combo?.some((p) => p.opcoes.some((x) => x.acrescimoCentavos > 0))),
+  };
 
+/** Os ids das opções nas telas: `t<tamanho>`, `a<grupo>-<adicional>`, `c<parte>-<opção>`. */
 function gruposDoItem(e: EscolhasDoCardapio | null): GrupoDeOpcoes[] {
   if (!e) return [];
   const g: GrupoDeOpcoes[] = [];

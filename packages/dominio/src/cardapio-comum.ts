@@ -123,14 +123,25 @@ export function contasDaComanda(linhas: readonly LinhaDaComanda[], servicoPorcen
 }
 
 /**
- * O menor preço que a loja cobra pelo item agora, e se é "a partir de" (decisão 0080; a mesma conta em todos os cartões): o
- * tamanho mais barato que não esgotou; no combo, a opção à venda de menor acréscimo em cada parte; e as escolhas OBRIGATÓRIAS mais
- * baratas que não esgotaram (grupo de adicionais com mínimo 1 ou mais; a conta da prévia "Quanto fica", `obrigatoriasMaisBaratas`).
- * "A partir de" quando há escolha obrigatória ou quando o tamanho ou a opção do combo muda o preço. Adicional opcional não muda o
- * preço que aparece. Os preços são os do canal que veio no item (loja, delivery ou totem). Nulo: não há escolha que dê para vender
- * agora. Usada pelo vídeo do pendrive das TVs e pelos cartões da loja online, da mesa e do totem.
+ * O menor preço que a loja cobra pelo item agora, e se é "a partir de" (decisão 0080): o tamanho mais barato que não esgotou; no
+ * combo, a opção à venda de menor acréscimo em cada parte; e as escolhas OBRIGATÓRIAS mais baratas que não esgotaram (grupo de
+ * adicionais com mínimo 1 ou mais; a conta da prévia "Quanto fica", `obrigatoriasMaisBaratas`), cada adicional até o
+ * `maximoPorItem` dele (o balcão deixa repetir). "A partir de" quando há escolha obrigatória ou quando o tamanho ou a opção do
+ * combo muda o preço. Adicional opcional não muda o preço que aparece. Os preços são os do canal que veio no item. Nulo: não há
+ * escolha que dê para vender agora. Usada pelo vídeo do pendrive das TVs (o cardápio do balcão).
  */
 export function menorPrecoAVenda(i: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">): { precoCentavos: number; aPartirDe: boolean } | null {
+  return menorPreco(i, (x) => x.maximoPorItem);
+}
+
+/**
+ * A conta do menor preço, com quantas vezes cada adicional obrigatório pode entrar (`vezes`): no balcão, o `maximoPorItem` do
+ * cadastro; nas telas do público (loja online, mesa e totem), uma vez só (cada adicional é uma caixa de marcar).
+ */
+function menorPreco(
+  i: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">,
+  vezes: (x: EscolhasDoCardapio["grupos"][number]["itens"][number]) => number,
+): { precoCentavos: number; aPartirDe: boolean } | null {
   const e = i.escolhas;
   if (!e) return { precoCentavos: i.precoCentavos, aPartirDe: false };
   let preco = i.precoCentavos;
@@ -150,7 +161,7 @@ export function menorPrecoAVenda(i: Pick<ItemDoCardapio, "precoCentavos" | "esco
   const obrigatorios = e.grupos.filter((g) => g.minimo > 0);
   if (obrigatorios.length) {
     const r = obrigatoriasMaisBaratas(
-      obrigatorios.map((g) => ({ minimo: g.minimo, itens: g.itens.filter((x) => !x.esgotado) })),
+      obrigatorios.map((g) => ({ minimo: g.minimo, itens: g.itens.filter((x) => !x.esgotado).map((x) => ({ ...x, maximoPorItem: vezes(x) })) })),
       (x) => x.precoCentavos,
     );
     if (!r.completo) return null;
@@ -161,12 +172,13 @@ export function menorPrecoAVenda(i: Pick<ItemDoCardapio, "precoCentavos" | "esco
 }
 
 /**
- * O preço do CARTÃO do produto (loja online, mesa e totem): o menor preço à venda (`menorPrecoAVenda`). Sem escolha que dê para
- * vender agora (hipótese do coordenador, 30/12/2026, decisão 0080): o preço base do cadastro, com "a partir de" se o produto tem
- * tamanho, combo ou escolha obrigatória; o selo de esgotado, que o cartão já mostra pela situação, diz o resto.
+ * O preço do CARTÃO do produto nas telas do público (loja online, mesa e totem): o menor preço à venda, com cada adicional
+ * obrigatório uma vez só, porque é o que essas telas deixam montar (cada adicional é uma caixa de marcar; B1 da revisão do PR 751,
+ * decisão do coordenador). Sem escolha que dê para vender agora (hipótese do coordenador, 30/12/2026, decisão 0021): o preço
+ * base do cadastro, com "a partir de" se o produto tem tamanho, combo ou escolha obrigatória; o selo de esgotado, que o cartão já
+ * mostra pela situação, diz o resto.
  */
 export function precoDoCartao(i: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">): { precoCentavos: number; aPartirDe: boolean } {
   const e = i.escolhas;
-  return menorPrecoAVenda(i) ?? { precoCentavos: i.precoCentavos, aPartirDe: !!e && (e.tamanhos.length > 0 || (e.combo?.length ?? 0) > 0 || e.grupos.some((g) => g.minimo > 0)) };
+  return menorPreco(i, (x) => Math.min(1, x.maximoPorItem)) ?? { precoCentavos: i.precoCentavos, aPartirDe: !!e && (e.tamanhos.length > 0 || (e.combo?.length ?? 0) > 0 || e.grupos.some((g) => g.minimo > 0)) };
 }
-

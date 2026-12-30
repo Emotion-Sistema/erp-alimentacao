@@ -115,3 +115,77 @@ describe("precoDoCartao: o preço que o cartão mostra", () => {
     expect(precoDoCartao({ precoCentavos: 3000, escolhas: escolhas({ combo: [{ id: 1, nome: "Bebida", opcoes: [o(0, false, 1)] }] }) })).toEqual({ precoCentavos: 3000, aPartirDe: true });
   });
 });
+
+describe("precoDoCartao nas telas do público: cada adicional é uma caixa de marcar (uma vez só; B1 da revisão do PR 751)", () => {
+  it("mínimo 2 com um adicional que entra até 2 vezes no balcão: o cartão soma os 2 mais baratos diferentes; o pendrive repete", () => {
+    const item = { precoCentavos: 0, escolhas: escolhas({ grupos: [grupo(2, [[1100, false, 2], [1500, false], [1800, false]])] }) };
+    expect(precoDoCartao(item)).toEqual({ precoCentavos: 2600, aPartirDe: true });
+    expect(precoParaOPendrive(item)).toEqual({ precoCentavos: 2200, aPartirDe: true });
+  });
+
+  /**
+   * O menor preço que a tela do público deixa montar, por força bruta: um tamanho à venda, uma opção à venda em cada parte do combo
+   * e, em cada grupo, um conjunto de adicionais à venda (cada um uma vez) entre o mínimo e o máximo. Nulo: não dá para montar.
+   */
+  function minimoPelaTela(i: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">): number | null {
+    const e = i.escolhas;
+    if (!e) return i.precoCentavos;
+    let total = i.precoCentavos;
+    if (e.tamanhos.length) {
+      const v = e.tamanhos.filter((x) => !x.esgotado).map((x) => x.acrescimoCentavos);
+      if (!v.length) return null;
+      total += Math.min(...v);
+    }
+    for (const parte of e.combo ?? []) {
+      const v = parte.opcoes.filter((x) => x.vendavel).map((x) => x.acrescimoCentavos);
+      if (!v.length) return null;
+      total += Math.min(...v);
+    }
+    for (const g of e.grupos) {
+      const itens = g.itens.filter((x) => !x.esgotado);
+      let melhor: number | null = null;
+      for (let mascara = 0; mascara < 1 << itens.length; mascara++) {
+        const escolhidos = itens.filter((_, k) => mascara & (1 << k));
+        if (escolhidos.length < g.minimo || escolhidos.length > g.maximo) continue;
+        const soma = escolhidos.reduce((x, y) => x + y.precoCentavos, 0);
+        if (melhor === null || soma < melhor) melhor = soma;
+      }
+      if (melhor === null) return null;
+      total += melhor;
+    }
+    return total;
+  }
+
+  it("em 4.000 produtos sorteados, o cartão é o mínimo que a tela deixa montar (ou o preço base, quando não dá para montar)", () => {
+    let semente = 751;
+    // Os bits de cima do gerador (os de baixo repetem em ciclos curtos).
+    const sorteio = (max: number) => {
+      semente = (semente * 1103515245 + 12345) % 2147483648;
+      return Math.floor(semente / 65536) % max;
+    };
+    let repeticaoMudaria = 0;
+    let naoDaParaMontar = 0;
+    for (let k = 0; k < 4000; k++) {
+      const tamanhos = Array.from({ length: sorteio(3) }, (_, n) => t(sorteio(4) * 250, sorteio(6) === 0, n + 1));
+      const combo = sorteio(4) === 0 ? [{ id: 1, nome: "P", opcoes: Array.from({ length: 1 + sorteio(3) }, (_, n) => o(sorteio(3) * 150, sorteio(6) !== 0, n + 1)) }] : null;
+      const grupos = Array.from({ length: sorteio(3) }, (_, g) => {
+        const minimo = sorteio(4);
+        const itens = Array.from({ length: 1 + sorteio(5) }, () => [100 * (1 + sorteio(20)), sorteio(7) === 0, 1 + sorteio(3)] as [number, boolean, number]);
+        return { ...grupo(minimo, itens), id: g + 1, maximo: Math.max(minimo, 1 + sorteio(4)) };
+      });
+      const item = { precoCentavos: 500 + sorteio(3000), escolhas: escolhas({ tamanhos, combo, grupos }) };
+      const tela = minimoPelaTela(item);
+      const cartao = precoDoCartao(item);
+      if (tela === null) {
+        naoDaParaMontar++;
+        expect(cartao.precoCentavos, `item ${k}`).toBe(item.precoCentavos);
+        expect(cartao.aPartirDe, `item ${k}`).toBe(true);
+      } else expect(cartao.precoCentavos, `item ${k}`).toBe(tela);
+      if (tela !== null && precoParaOPendrive(item)?.precoCentavos !== tela) repeticaoMudaria++;
+    }
+    // O sorteio pega os casos que importam: repetir no balcão daria outro preço, e às vezes não dá para montar.
+    expect(repeticaoMudaria).toBeGreaterThan(50);
+    expect(naoDaParaMontar).toBeGreaterThan(50);
+  });
+});
+
