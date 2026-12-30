@@ -38,6 +38,7 @@ import {
 import { atorDaLojaOnline, desfazerFaturaDoPedidoOnline } from "./loja-pagamento";
 import { contaQuitada } from "./pedidos";
 import { NA_ENTREGA_NA_RUA, naEntregaNaRua } from "./entregas-na-entrega";
+import { motorDoEstoque } from "./estoque";
 import { cancelarItemNaTrx } from "./pedidos-cancelar";
 import { entreguePeloAtendente } from "./retiradas";
 import { pode } from "./permissoes";
@@ -673,6 +674,31 @@ export type ResultadoDoCancelamentoOnline = {
 };
 
 /**
+ * Trava, de uma vez e em ordem de id, os itens do estoque que a devolução do material do pedido pode mexer: os do consumo
+ * gravado no envio (o que `devolver`, em pedidos-cancelar.ts, trava item por item) e os das linhas da baixa das rodadas
+ * enviadas. Para o cancelamento travar o estoque ANTES da conta do Clube (a ordem de todos os caminhos; ver o comentário
+ * "ORDEM DAS TRAVAS" no cancelamento). Depois, as travas de cada item já são desta transação: não esperam ninguém.
+ */
+async function travarEstoqueDaDevolucao(trx: Banco, pedidoId: number): Promise<void> {
+  const consumo = (
+    await sql<{ ingrediente_id: number | null; preparo_id: number | null }>`
+      SELECT DISTINCT c.ingrediente_id, c.preparo_id FROM pedido_item_consumo c
+      JOIN pedido_item i ON i.id = c.pedido_item_id JOIN pedido_rodada r ON r.id = i.rodada_id
+      WHERE r.pedido_id = ${pedidoId} AND r.estado = 'enviada' AND c.sem_baixa IS NULL AND c.exata IS NOT NULL`.execute(trx)
+  ).rows;
+  const doConsumo = consumo.length
+    ? await motorDoEstoque.garantirItens(trx, consumo.map((c) => (c.ingrediente_id !== null ? { ingredienteId: c.ingrediente_id } : { preparoId: c.preparo_id! })))
+    : [];
+  const daBaixa = (
+    await sql<{ item_id: number }>`
+      SELECT DISTINCT l.item_id FROM estoque_movimento_linha l JOIN pedido_rodada r ON r.movimento_id = l.movimento_id
+      WHERE r.pedido_id = ${pedidoId} AND r.estado = 'enviada'`.execute(trx)
+  ).rows.map((x) => x.item_id);
+  const ids = [...new Set([...doConsumo, ...daBaixa])];
+  if (ids.length) await motorDoEstoque.travarItens(trx, ids);
+}
+
+/**
  * Cancelar o pedido online PAGO (gerência; fim da H10 da 0057), numa transação, com as travas na ordem da confirmação do
  * provedor (a cobrança online, depois o pedido): a confirmação e o cancelamento ao mesmo tempo nunca se cruzam.
  * - O cancelamento fica gravado (quem, por quê, se o material serve, se a cozinha já tinha começado);
@@ -728,6 +754,13 @@ export async function cancelarPedidoOnlinePago(
     if (naEntrega && d.aPedidoDoCliente === undefined) throw new ErroDeRegra("dados_invalidos", "Diga se o cancelamento foi a pedido do cliente ou por motivo da loja.");
     if (naEntrega)
       await sql`INSERT INTO loja_na_entrega_cancelamento (loja_pedido_id, a_pedido_do_cliente, por) VALUES (${o.loja_pedido_id}, ${d.aPedidoDoCliente!}, ${quem.usuarioId})`.execute(trx);
+    // ORDEM DAS TRAVAS (a mesma da confirmação do pagamento, tratarPagamentoOnlineNaTrx; revisão do PR 737): a cobrança online,
+    // o pedido, os itens do estoque e, por último, a conta do Clube. O cancelamento gravado logo abaixo trava a conta (o
+    // gatilho que tira os pontos e o presente do pedido), e a devolução do material (passo 5) trava os itens do estoque: com a
+    // ordem invertida, um cancelamento e a confirmação de outro pedido da mesma conta, com o mesmo ingrediente, se esperavam
+    // (impasse 40P01). Por isso os itens do estoque que a devolução vai mexer são travados AQUI, de uma vez, em ordem de id
+    // (a mesma de todos os caminhos do estoque), antes da conta.
+    if (d.materialServe) await travarEstoqueDaDevolucao(trx, d.pedidoId);
     // 2. O cancelamento gravado (o banco só deixa o pagamento pago ir para a devolução com ele).
     await sql`INSERT INTO loja_pedido_cancelamento (loja_pedido_id, chave, motivo, material_serve, producao, por)
       VALUES (${o.loja_pedido_id}, ${d.chave}, ${d.motivo}, ${d.materialServe}, ${producao}, ${quem.usuarioId})`.execute(trx);
