@@ -215,7 +215,7 @@ async function avisarAGerencia(db: Banco, id: number, minutos: number): Promise<
       paraCargos: PARA_A_GERENCIA,
       tipo: TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA,
       prioridade: "urgente",
-      texto: `Pix do totem sem confirmação: no ${x.totem}, ${quando} (pedido do totem ${x.pedido_id}), e o sistema ainda não confirmou depois de ${minutos} minutos. O salão já foi avisado para não cobrar de novo, e o pedido não foi para a cozinha. Confira em Devoluções online se o sistema já devolveu, e cancele no totem antes de refazer o pedido.`,
+      texto: `Pix do totem sem confirmação: no ${x.totem}, ${quando} (pedido do totem ${x.pedido_id}), e o sistema ainda não confirmou depois de ${minutos} minutos. O salão já foi avisado para não cobrar de novo, e o pedido não foi para a cozinha. O pedido foi cancelado. Confira no banco: se foi pago, veja em Devoluções online se já voltou; se não, devolva pelo banco.`,
       dados: { lojaPagamentoId: id, totemId: x.totem_id, pedidoId: x.pedido_id, valorCentavos: x.valor },
     });
     return true;

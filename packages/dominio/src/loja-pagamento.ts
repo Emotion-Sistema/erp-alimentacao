@@ -1284,11 +1284,17 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   let noPrazo = false;
   // O cartão incerto que o prazo de conferência encerrou (falhou sem confirmação) e que a operadora cobrou depois; ou o Pix online
   // de que a conferência desistiu (o mesmo "falhou sem confirmação"; desistirDaConferencia) e que o banco confirmou depois.
-  const aposConferencia = lp.estado === "falhou" && lp.motivo === "sem_confirmacao";
+  // E o Pix do totem que o banco disse pago (totem_pago_visto) e que só confirma DEPOIS do prazo (revisão do PR 744, L3): mesmo
+  // ainda "aguardando" (a conferência não encerrou a tempo, ou é a primeira consulta dela), não vai para a cozinha: devolução.
+  const foraDoPrazoDoPagoVisto =
+    lp.estado === "aguardando" &&
+    lp.ponto === "totem" &&
+    ((await sql<{ acabou: boolean }>`SELECT visto_em < now() - make_interval(mins => ${PRAZO_DO_PAGO_VISTO_MINUTOS}) AS acabou FROM totem_pago_visto WHERE loja_pagamento_id = ${lp.id}`.execute(trx)).rows[0]?.acabou ?? false);
+  const aposConferencia = (lp.estado === "falhou" && lp.motivo === "sem_confirmacao") || foraDoPrazoDoPagoVisto;
   // Cancelado no totem e pago dentro da validade (o banco ainda não tinha confirmado, ou o QR foi pago depois): não venceu.
   const cancelada = lp.motivo === "cobranca_encerrada" && !!lp.expira_em && pg.pagoEm.getTime() <= lp.expira_em.getTime();
   if (lp.estado === "pago" || lp.estado === "estorno_pendente" || lp.estado === "estornado") desfecho = "conta_ja_paga";
-  else if (lp.estado !== "aguardando" || !lp.expira_em || pg.pagoEm.getTime() > lp.expira_em.getTime()) {
+  else if (foraDoPrazoDoPagoVisto || lp.estado !== "aguardando" || !lp.expira_em || pg.pagoEm.getTime() > lp.expira_em.getTime()) {
     desfecho = "cobranca_expirada";
     // Pago no prazo, mas a confirmação chegou depois de o sistema encerrar por vencimento: o motivo certo no alerta.
     // O cartão incerto cobrado depois: o pedido já não foi feito (o cliente foi avisado); o dinheiro volta.
@@ -1544,7 +1550,7 @@ export async function conferirPagamentosOnline(
         const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
         if (await anotar(x.id, s)) return;
         // O fato "o banco disse pago" do Pix do totem, lido na hora (nulo: não disse; verdadeiro: o prazo depois dele acabou).
-        const visto = s !== "paga" && s !== "recusada" && x.forma === "pix" ? await prazoDoPagoVisto(db, x.id, prazoDoPagoVisto_) : null;
+        const visto = s !== "paga" && s !== "recusada" && x.forma === "pix" ? await lerPrazoDoPagoVisto(db, x.id, prazoDoPagoVisto_) : null;
         if (s === "paga") r.pagos++;
         else if (s === "recusada") r.falhas++;
         // O Pix do totem que o banco JÁ disse pago (totem_pago_visto, mesmo com dados inválidos), sem confirmar: fica aguardando
@@ -1603,7 +1609,7 @@ export async function conferirPagamentosOnline(
           if (x.acabou) await avisarPixNaoConferido(db, x.id);
         }
       });
-  await conferirPixDeOutroProvedor(db, pix, opcoes.provedoresPixConhecidos ?? PROVEDORES_PIX_CONHECIDOS, C, r, cada, opcoes.pixDesligadoRepeteHoras ?? PIX_DESLIGADO_REPETE_HORAS);
+  await conferirPixDeOutroProvedor(db, pix, opcoes.provedoresPixConhecidos ?? PROVEDORES_PIX_CONHECIDOS, C, r, cada, opcoes.pixDesligadoRepeteHoras ?? PIX_DESLIGADO_REPETE_HORAS, prazoDoPagoVisto_);
   return r;
 }
 
@@ -1617,7 +1623,7 @@ export const PRAZO_DO_PAGO_VISTO_MINUTOS = MINUTOS_DO_PAGO_SEM_CONFIRMACAO_PARA_
  * O banco já disse que o Pix do totem foi pago (o fato da H270), lido na hora: nulo se não disse; verdadeiro se o prazo depois do
  * fato já acabou; falso se ainda está no prazo.
  */
-const prazoDoPagoVisto = async (db: Banco, pagamentoId: number, minutos: number) =>
+const lerPrazoDoPagoVisto = async (db: Banco, pagamentoId: number, minutos: number) =>
   (await sql<{ acabou: boolean }>`SELECT visto_em < now() - make_interval(mins => ${minutos}) AS acabou FROM totem_pago_visto WHERE loja_pagamento_id = ${pagamentoId}`.execute(db)).rows[0]?.acabou ?? null;
 
 /** O provedor disse "paga" com dados que o sistema não aceita: vai ao registro (só o número do pagamento) e conta como falha. */
@@ -1708,6 +1714,7 @@ async function conferirPixDeOutroProvedor(
   r: { deOutroProvedor: number },
   cada: (pagamentoId: number, fazer: () => Promise<void>) => Promise<void>,
   repeteHoras: number,
+  prazoDoPagoVisto: number,
 ): Promise<void> {
   if (!pix) {
     await avisarPixDesligado(db, C, repeteHoras);
@@ -1719,7 +1726,8 @@ async function conferirPixDeOutroProvedor(
     ...(
       await sql<{ id: number }>`SELECT lp.id FROM loja_pagamento lp WHERE lp.estado = 'aguardando' AND lp.forma = 'pix' AND lp.provedor = ANY(${outros}::text[])
         AND lp.expira_em < now() - make_interval(secs => ${C.margemDeExpiracaoSegundos})
-        AND NOT EXISTS (SELECT 1 FROM totem_pago_visto v WHERE v.loja_pagamento_id = lp.id)
+        -- O Pix do totem que o banco disse pago: só depois do prazo (revisão do PR 744, L4), como o do provedor ligado.
+        AND NOT EXISTS (SELECT 1 FROM totem_pago_visto v WHERE v.loja_pagamento_id = lp.id AND v.visto_em >= now() - make_interval(mins => ${prazoDoPagoVisto}))
         ORDER BY coalesce(lp.conferida_em, lp.criado_em), lp.id LIMIT ${C.porVolta}`.execute(db)
     ).rows,
     ...(
@@ -1731,7 +1739,9 @@ async function conferirPixDeOutroProvedor(
   for (const x of lista)
     await cada(x.id, async () => {
       await marcarTentativa(db, x.id);
-      if (await encerrarSemPagamento(db, x.id, "expirado")) r.deOutroProvedor++;
+      // O pago visto passado o prazo encerra SEM confirmação (nunca "vencido", "nada foi cobrado"), como o do provedor ligado.
+      const visto = await lerPrazoDoPagoVisto(db, x.id, prazoDoPagoVisto);
+      if (await (visto ? encerrarSemPagamento(db, x.id, "falhou", "sem_confirmacao") : encerrarSemPagamento(db, x.id, "expirado"))) r.deOutroProvedor++;
       await avisarPixNaoConferido(db, x.id);
     });
 }

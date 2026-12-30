@@ -337,6 +337,13 @@ export const PERMISSOES_DAS_TABELAS = `
       painel_acesso_recusado(text, integer, text), painel_fila(text) FROM erp_app, erp_worker;
     -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
     REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
+    -- Migração 0207: o pago visto do cancelar é só do papel do totem (FUNCOES_DO_TOTEM). Com a condição: os testes das migrações de
+    -- antes aplicam estas permissões sem a 0207.
+    DO $tpv0207$ BEGIN
+      IF to_regprocedure('totem_cobranca_pago_visto(text, integer)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION totem_cobranca_pago_visto(text, integer) FROM erp_app, erp_worker;
+      END IF;
+    END $tpv0207$;
     -- Migração 0147 (H130 a H137): ler a senha do pedido pelo link (o "Acompanhe" do app) é só da loja (FUNCOES_DA_LOJA).
     REVOKE EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) FROM erp_app, erp_worker;
     -- Migração 0158 (o "Acompanhe" público sem conta; decisão 0076): ler o pedido pelo link público é só da loja
@@ -956,6 +963,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // do carrinho já usada e os pedidos do totem na última hora (H40).
   "totem_alvo_proprio(text, bigint)",
   "totem_cobranca(text, integer)",
+  // O "Cancelar pedido" (migração 0207; revisão do PR 744, L1): se o banco já disse que o Pix da PRÓPRIA cobrança foi pago (só sim
+  // ou não). O totem continua sem ler totem_pago_visto.
+  "totem_cobranca_pago_visto(text, integer)",
   "totem_chave_usada(text)",
   "totem_pedidos_na_hora(integer)",
   // O cartão presencial (migração 0161, Totem T5-2a): o próprio terminal pelo token, e iniciar, consultar e cancelar no

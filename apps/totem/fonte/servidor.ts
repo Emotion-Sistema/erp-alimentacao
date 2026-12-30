@@ -475,6 +475,9 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         return { situacao, antiga: fimAntigo(g, c), tela, pix: null, cartao: c, g };
       }
       const s = await perguntar(g.cobrancaId, { comQr });
+      // O Pix guardado sem confirmação (revisão do PR 744, L6): marca o pedido, como o cartão acima (a página pode ter reaberto antes
+      // de saber do encerramento). Só a retomada segue a regra do dono.
+      if (s.estado === "sem_confirmacao" && !daRetomada) semConfirmacaoNoPedido = true;
       // O Pix sem confirmação (revisão do PR 744) acabou sem pagamento confirmado: para a porta, como o cartão sem confirmação ("vencido").
       return { situacao: s.estado === "sem_confirmacao" ? "vencido" : s.estado, antiga: fimAntigo(g, s), tela: pagamentoNaTela(s), pix: s, cartao: null, g };
     } catch (e) {
