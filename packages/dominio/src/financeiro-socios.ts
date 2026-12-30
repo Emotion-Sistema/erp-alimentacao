@@ -152,6 +152,8 @@ export async function lancarMovimentoDoSocio(db: Banco, ator: Ator | null, dados
   const conta = d.contaFinanceiraId ?? null;
   const contaPagar = d.contaPagarId ?? null;
   if (d.tipo !== "aporte" && contaPagar !== null) throw new ErroDeRegra("dados_invalidos", "Só o aporte pode ter pago uma conta a pagar.");
+  if (conta !== null && contaPagar !== null)
+    throw new ErroDeRegra("dados_invalidos", "Escolha um caminho só: a conta em que o dinheiro entrou OU a conta a pagar que o sócio pagou (não os dois).");
   if (conta === null && contaPagar === null)
     throw new ErroDeRegra("dados_invalidos", d.tipo === "aporte" ? "Escolha a conta em que o dinheiro entrou (ou a conta a pagar que o sócio pagou)." : "Escolha a conta de onde o dinheiro saiu.");
   let movimentoId: number;

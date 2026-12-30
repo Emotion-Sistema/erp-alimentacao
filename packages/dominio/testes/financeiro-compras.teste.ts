@@ -436,6 +436,22 @@ describe("os acertos da conta da compra", () => {
   });
 });
 
+describe("a compra paga pelo sócio (revisão do PR 775, B1)", () => {
+  it("a entrada desfeita com a conta paga pelo sócio: a conta não é cancelada; só avisa", { timeout: 60_000 }, async () => {
+    const { lancarMovimentoDoSocio } = await import("../src/index");
+    const e = await compra(4_200);
+    await lancarComprasRecebidas(worker);
+    const [c] = await contaDa(e.movimentoId);
+    await lancarMovimentoDoSocio(db, socio, { chave: `aporte-compra-${randomUUID()}`, socioId: socio.usuarioId, tipo: "aporte", valorCentavos: 4_200, dia: hoje, contaPagarId: c!, descricao: "Compra paga pelo sócio" });
+    await desfazerMovimento(db, socio, { movimentoId: e.movimentoId, observacao: "Mercadoria devolvida" });
+    await lancarComprasRecebidas(worker);
+    expect((await verContaAPagar(db, financeiro, { id: c! })).situacao).not.toBe("cancelada");
+    expect(await acertos(c!)).toEqual(["avisada"]);
+    const texto = (await sql<{ texto: string }>`SELECT a.texto FROM fin_conta_pagar_compra_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${c!}`.execute(db)).rows[0]!.texto;
+    expect(texto).toContain(`Esta conta foi paga pelo sócio ${socio.nome}. Estorne o aporte em Movimento dos sócios e depois acerte esta mesma conta. Não lance outra.`);
+  });
+});
+
 describe("textoDaConta (L6)", () => {
   it("troca quebras de linha e tabulações por espaço e corta por caractere inteiro (sem quebrar emoji nem acento)", () => {
     expect(textoDaConta("a\nb\tc\r\nd", 50)).toBe("a b c d");

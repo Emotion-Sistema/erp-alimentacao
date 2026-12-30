@@ -350,9 +350,10 @@ export const PERMISSOES_DAS_TABELAS = `
       -- grava e só lê qual conta o sócio pagou (só os sócios veem o movimento, resposta R6).
       IF to_regclass('public.fin_socio_movimento') IS NOT NULL THEN
         REVOKE ALL ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_worker;
-        -- O aviso de vencimento (o worker) só precisa saber QUAL conta o sócio pagou (D58): a conta e o estorno, por coluna; nunca
-        -- o sócio, o valor nem o dia.
-        GRANT SELECT (id, conta_pagar_id, em) ON fin_socio_movimento TO erp_worker;
+        -- O worker só precisa saber QUAL conta o sócio pagou e quem (o aviso de vencimento, D58, e o aviso das rotinas automáticas
+        -- quando a conta paga pelo sócio recebe um acerto, revisão do PR 775, B1): por coluna, o movimento, a conta, o sócio e a hora
+        -- em que o aporte foi lançado ("em", para o aviso resolvido) e o estorno; nunca o valor, o dia do movimento nem a descrição.
+        GRANT SELECT (id, conta_pagar_id, socio_id, em) ON fin_socio_movimento TO erp_worker;
         GRANT SELECT (movimento_id) ON fin_socio_movimento_estorno TO erp_worker;
         REVOKE INSERT, UPDATE ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_app;
         GRANT INSERT (unidade_id, socio_id, tipo, valor_centavos, dia, conta_financeira_id, conta_pagar_id, descricao, chave, por) ON fin_socio_movimento TO erp_app;

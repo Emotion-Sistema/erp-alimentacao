@@ -9,6 +9,8 @@
 -- R6; P2 pela recomendação: os sócios lançam) e, como toda ação, o programador. Nada muda nem se apaga (RC-17): desfazer é um
 -- estorno, com motivo, uma vez só.
 
+SET LOCAL lock_timeout = '5s';
+
 -- Quem vê e lança o movimento dos sócios, pelo cargo vigente na loja: a mesma lista do aplicativo (`financeiro.socios`); o
 -- teste da migração confere que as duas batem.
 CREATE FUNCTION fin_pode_ver_socios(p_usuario integer, p_unidade integer) RETURNS boolean
@@ -35,7 +37,9 @@ CREATE TABLE fin_socio_movimento (
   por                  integer NOT NULL REFERENCES usuario (id),
   em                   timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT fin_socio_movimento_por_onde CHECK (conta_financeira_id IS NOT NULL OR conta_pagar_id IS NOT NULL),
-  CONSTRAINT fin_socio_movimento_conta_pagar CHECK (conta_pagar_id IS NULL OR tipo = 'aporte')
+  CONSTRAINT fin_socio_movimento_conta_pagar CHECK (conta_pagar_id IS NULL OR tipo = 'aporte'),
+  -- Ou entrou numa conta do financeiro, ou pagou uma conta a pagar direto: nunca os dois (revisão do PR 775, L4).
+  CONSTRAINT fin_socio_movimento_um_caminho CHECK (conta_financeira_id IS NULL OR conta_pagar_id IS NULL)
 );
 CREATE INDEX fin_socio_movimento_unidade ON fin_socio_movimento (unidade_id, dia DESC, id DESC);
 CREATE TRIGGER fin_socio_movimento_imutavel BEFORE UPDATE OR DELETE ON fin_socio_movimento FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
@@ -61,10 +65,11 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = c.id)) THEN
     RAISE EXCEPTION 'A conta a pagar é de outra loja ou está cancelada.' USING ERRCODE = 'check_violation';
   END IF;
-  -- A conta paga pelo sócio, uma vez só (o dobro): uma trava por conta; nenhum outro aporte em vigor (não estornado) para ela;
-  -- a conta sem pagamento em vigor (já paga pela empresa: não); o aporte não passa do valor da versão que vale.
+  -- A conta paga pelo sócio, uma vez só (o dobro): a conta travada PRIMEIRO, como no pagamento (a mesma ordem: sem impasse;
+  -- revisão do PR 775, L2); nenhum outro aporte em vigor (não estornado) para ela; a conta sem pagamento em vigor (já paga pela
+  -- empresa: não); o aporte IGUAL ao valor da versão que vale (nem menos, nem mais; B2).
   IF NEW.conta_pagar_id IS NOT NULL THEN
-    PERFORM pg_advisory_xact_lock(hashtext('fin_conta_pagar_socio:' || NEW.conta_pagar_id));
+    PERFORM 1 FROM fin_conta_pagar WHERE id = NEW.conta_pagar_id FOR UPDATE;
     IF EXISTS (SELECT 1 FROM fin_socio_movimento m WHERE m.conta_pagar_id = NEW.conta_pagar_id
                AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno x WHERE x.movimento_id = m.id)) THEN
       RAISE EXCEPTION 'Esta conta a pagar já foi paga por um aporte do sócio (estorne aquele aporte antes).' USING ERRCODE = 'check_violation';
@@ -73,8 +78,8 @@ BEGIN
                AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)) THEN
       RAISE EXCEPTION 'Esta conta a pagar já tem pagamento registrado: o sócio não paga de novo.' USING ERRCODE = 'check_violation';
     END IF;
-    IF NEW.valor_centavos > (SELECT v.valor_centavos FROM fin_conta_pagar_versao v WHERE v.conta_id = NEW.conta_pagar_id ORDER BY v.versao DESC LIMIT 1) THEN
-      RAISE EXCEPTION 'O aporte passa do valor da conta a pagar.' USING ERRCODE = 'check_violation';
+    IF NEW.valor_centavos IS DISTINCT FROM (SELECT v.valor_centavos FROM fin_conta_pagar_versao v WHERE v.conta_id = NEW.conta_pagar_id ORDER BY v.versao DESC LIMIT 1) THEN
+      RAISE EXCEPTION 'O aporte que paga uma conta a pagar tem de ser igual ao valor da conta.' USING ERRCODE = 'check_violation';
     END IF;
   END IF;
   IF NEW.dia > (SELECT (clock_timestamp() AT TIME ZONE u.fuso_horario)::date FROM unidade u WHERE u.id = NEW.unidade_id) THEN
@@ -84,18 +89,30 @@ BEGIN
 END $$;
 CREATE TRIGGER fin_socio_movimento_regra BEFORE INSERT ON fin_socio_movimento FOR EACH ROW EXECUTE FUNCTION fin_socio_movimento_regra();
 
--- O outro lado do dobro: a conta a pagar que o sócio pagou (aporte em vigor) não recebe pagamento pela empresa (até o PR 6b,
--- que registra o pagamento "pelo sócio" na própria conta). Uma trava por conta, a mesma do aporte.
-CREATE FUNCTION fin_conta_pagar_baixa_sem_aporte() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+-- O aporte em vigor conta como pagamento em todas as regras da conta (revisão do PR 775, B1): a conta paga pelo sócio não
+-- recebe pagamento pela empresa, não muda (versão nova) e não é cancelada até o aporte ser estornado (o registro "pelo sócio"
+-- na própria conta é o PR 6b). Vale para a gestão e para o worker. A conta travada (FOR UPDATE), a mesma trava do aporte.
+CREATE FUNCTION fin_conta_pagar_sem_aporte() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  PERFORM pg_advisory_xact_lock(hashtext('fin_conta_pagar_socio:' || NEW.conta_id));
-  IF EXISTS (SELECT 1 FROM fin_socio_movimento m WHERE m.conta_pagar_id = NEW.conta_id
-             AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno x WHERE x.movimento_id = m.id)) THEN
-    RAISE EXCEPTION 'Esta conta já foi paga com o dinheiro do sócio (aporte): não registre outro pagamento.' USING ERRCODE = 'check_violation';
+  IF TG_TABLE_NAME = 'fin_conta_pagar_versao' THEN
+    IF NEW.versao = 1 THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  PERFORM 1 FROM public.fin_conta_pagar WHERE id = NEW.conta_id FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM public.fin_socio_movimento m WHERE m.conta_pagar_id = NEW.conta_id
+             AND NOT EXISTS (SELECT 1 FROM public.fin_socio_movimento_estorno x WHERE x.movimento_id = m.id)) THEN
+    RAISE EXCEPTION '%', CASE TG_TABLE_NAME
+      WHEN 'fin_conta_pagar_baixa' THEN 'Esta conta já foi paga com o dinheiro do sócio (aporte): não registre outro pagamento.'
+      WHEN 'fin_conta_pagar_versao' THEN 'Esta conta foi paga pelo sócio (aporte): estorne o aporte em Movimento dos sócios antes de mudar a conta.'
+      ELSE 'Esta conta foi paga pelo sócio (aporte): estorne o aporte em Movimento dos sócios antes de cancelar a conta.' END
+      USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER fin_conta_pagar_baixa_sem_aporte BEFORE INSERT ON fin_conta_pagar_baixa FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_baixa_sem_aporte();
+CREATE TRIGGER fin_conta_pagar_baixa_sem_aporte BEFORE INSERT ON fin_conta_pagar_baixa FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_sem_aporte();
+CREATE TRIGGER fin_conta_pagar_versao_sem_aporte BEFORE INSERT ON fin_conta_pagar_versao FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_sem_aporte();
+CREATE TRIGGER fin_conta_pagar_cancelamento_sem_aporte BEFORE INSERT ON fin_conta_pagar_cancelamento FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_sem_aporte();
 
 -- Desfazer: um estorno, com motivo, uma vez só (a chave primária), por quem tem o cargo.
 CREATE TABLE fin_socio_movimento_estorno (

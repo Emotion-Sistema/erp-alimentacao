@@ -138,9 +138,12 @@ describe("o aporte que paga uma conta a pagar (resposta R9): nunca em dobro", ()
     const r = await Promise.allSettled([lancarMovimentoDoSocio(app, dono, aporteDa(outra.id)), lancarMovimentoDoSocio(app, socio, aporteDa(outra.id))]);
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_socio_movimento WHERE conta_pagar_id = ${outra.id}`.execute(db)).rows[0]!.n).toBe(1);
-    // Acima do valor da conta: recusado.
+    // Diferente do valor da conta (acima ou abaixo): recusado (revisão do PR 775, B2).
     const terceira = await contaNova(5_000);
-    expect((await erroDe(lancarMovimentoDoSocio(app, dono, aporteDa(terceira.id, { valorCentavos: 5_001 })))).message).toContain("passa do valor da conta");
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, aporteDa(terceira.id, { valorCentavos: 5_001 })))).message).toContain("igual ao valor da conta");
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, aporteDa(terceira.id, { valorCentavos: 4_999 })))).message).toContain("igual ao valor da conta");
+    // Conta do banco e conta a pagar ao mesmo tempo: recusado (L4).
+    expect((await erroDe(lancarMovimentoDoSocio(app, dono, aporteDa(terceira.id, { valorCentavos: 5_000, contaFinanceiraId: banco })))).message).toContain("um caminho só");
   });
 
   it("a conta já paga pela empresa não recebe aporte; a conta paga pelo sócio não recebe pagamento (até o estorno do aporte)", { timeout: 60_000 }, async () => {
@@ -202,6 +205,46 @@ describe("a conta paga pelo sócio não parece devida (D58)", () => {
     expect(det.pagaPeloSocio).toEqual({ socio: dono.nome, dia: hoje });
     const { textoDaPagaPeloSocio } = await import("../src/financeiro-contas-a-pagar-comum");
     expect(textoDaPagaPeloSocio(det.pagaPeloSocio!)).toBe(`Paga pelo sócio ${dono.nome} em ${hoje.split("-").reverse().join("/")}. Aguardando o registro na conta.`);
+  });
+});
+
+describe("o aporte em vigor conta como pagamento (revisão do PR 775, B1, L2 e L3)", () => {
+  async function contaAprovada(valor = 7_000) {
+    const plano = await verPlanoDeContas(db, adm);
+    const categoria = plano.grupos.flatMap((g) => g.categorias).find((c) => c.tipo === "custo" && c.ativa)!.id;
+    const c = await lancarContaAPagar(db, financeiro, { chave: chave(), categoriaId: categoria, descricao: `Compra aprovada ${++n}`, competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: valor }] });
+    await aprovarContaAPagar(db, socio, { id: c.id, versao: 1 });
+    return c;
+  }
+  const aporteDa = (contaId: number, valor = 7_000) => movimento({ contaFinanceiraId: null, contaPagarId: contaId, valorCentavos: valor, descricao: "Compra paga pelo sócio investidor" });
+
+  it("a conta paga pelo sócio não muda nem é cancelada até o estorno; podePagar e podeMudar ficam falsos", { timeout: 60_000 }, async () => {
+    const { cancelarContaAPagar, mudarContaAPagar } = await import("../src/index");
+    const c = await contaAprovada();
+    const m = await lancarMovimentoDoSocio(app, dono, aporteDa(c.id));
+    const det = await verContaAPagar(db, financeiro, { id: c.id });
+    expect(det.podePagar).toBe(false);
+    expect(det.podeMudar).toBe(false);
+    expect((await erroDe(cancelarContaAPagar(db, financeiro, { id: c.id, motivo: "Não era desta loja" }))).message).toContain("estorne o aporte");
+    const a = det.atual;
+    const mudar = () => mudarContaAPagar(db, financeiro, { chave: chave(), id: c.id, versao: 1, motivo: "Valor certo", categoriaId: a.categoriaId, descricao: a.descricao, competencia: a.competencia, fornecedorId: a.fornecedorId, parcelas: [{ vencimento: hoje, valorCentavos: 90_000 }] });
+    expect((await erroDe(mudar())).message).toContain("estorne o aporte");
+    await estornarMovimentoDoSocio(app, dono, { id: m.id, motivo: "Lançado na conta errada" });
+    expect((await mudar()).atual.valorCentavos).toBe(90_000);
+  });
+
+  it("o aporte e o pagamento da mesma conta ao mesmo tempo, 40 rodadas: um só entra, sem impasse (40P01)", { timeout: 240_000 }, async () => {
+    let impasses = 0;
+    for (let i = 0; i < 40; i++) {
+      const c = await contaAprovada(3_000 + i);
+      const r = await Promise.allSettled([
+        lancarMovimentoDoSocio(app, dono, aporteDa(c.id, 3_000 + i)),
+        pagarContaAPagar(db, financeiro, { chave: chave(), id: c.id, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 3_000 + i }),
+      ]);
+      impasses += r.filter((x) => x.status === "rejected" && /deadlock|40P01|impasse/i.test(String((x.reason as Error).message ?? x.reason))).length;
+      expect(r.filter((x) => x.status === "fulfilled"), `rodada ${i}`).toHaveLength(1);
+    }
+    expect(impasses).toBe(0);
   });
 });
 

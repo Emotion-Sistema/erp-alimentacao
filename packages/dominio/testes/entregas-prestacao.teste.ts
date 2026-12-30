@@ -1195,6 +1195,28 @@ describe("a prestação vira conta a pagar ao motoboy (E30 PR 8; H35 da 0073)", 
     expect(texto).toContain("Cancele esta conta em Contas a pagar, estornando o pagamento antes. Não lance outra.");
   });
 
+  it("14 → aporte do sócio → -14 → +14 (revisão do PR 775, B1): a conta paga pelo sócio não é cancelada nem muda; só avisa", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { lancarMovimentoDoSocio } = await import("../src/index");
+    const { prestacaoId } = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    const [c] = await contaDa(prestacaoId);
+    const hoje = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS d FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]!.d;
+    await lancarMovimentoDoSocio(db, socio, { chave: `aporte-moto-${randomUUID()}`, socioId: socio.usuarioId, tipo: "aporte", valorCentavos: 1_400, dia: hoje, contaPagarId: c!, descricao: "Pago ao motoboy pelo sócio" });
+    await ajustar(fin, prestacaoId, -1_400, "Entregas pagas em outra prestação");
+    await lancarPrestacoesDosMotoboys(conferente);
+    const det = await verContaAPagar(db, fin, { id: c! });
+    expect(det.situacao).not.toBe("cancelada");
+    expect(det.atual.valorCentavos).toBe(1_400);
+    const aviso = (await sql<{ texto: string }>`SELECT a.texto FROM fin_conta_pagar_motoboy_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${c!} ORDER BY k.ajuste_id`.execute(db)).rows;
+    expect(aviso).toHaveLength(1);
+    expect(aviso[0]!.texto).toContain(`Esta conta foi paga pelo sócio ${socio.nome}. Estorne o aporte em Movimento dos sócios e depois acerte esta mesma conta. Não lance outra.`);
+    await ajustar(fin, prestacaoId, 1_400, "Era desta prestação, afinal");
+    await lancarPrestacoesDosMotoboys(conferente);
+    expect(await acertosDa(c!)).toEqual(["avisada", "nada"]);
+    expect(await contaDa(prestacaoId)).toEqual([c]);
+  });
+
   it("os avisos do motoboy no catálogo; a categoria Motoboys existe no plano", async () => {
     const { aparenciaDoAviso, destinoDoAviso } = await import("../src/central-de-alertas-comum");
     for (const tipo of ["fin.conta_pagar.motoboy_falhou", "fin.conta_pagar.motoboy_demorando", "fin.conta_pagar.motoboy_diferenca", "fin.conta_pagar.motoboy_diferenca_falhou"]) {

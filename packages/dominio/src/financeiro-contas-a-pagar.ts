@@ -498,7 +498,8 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     criadoPor: conta.criado_por,
     criadoEm: conta.criado_em,
     // Conta com pagamento em vigor não muda nem é cancelada (D20): estorne o pagamento antes.
-    podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar") && !cancelada && !emVigor,
+    // Paga pelo sócio (aporte em vigor; revisão do PR 775, B1 e L3): nem muda, nem é cancelada, nem recebe pagamento.
+    podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar") && !cancelada && !emVigor && !(conta.socio && !cancelada),
     aprovacao,
     aprovacoes,
     // Aprova quem tem a ação, a conta ainda a aprovar e a pessoa não criou a conta nem gravou nenhuma versão dela (D14).
@@ -509,7 +510,7 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
       !todasAsVersoes.some((v) => v.porId === quem.usuarioId),
     baixas,
     pagoPorParcela,
-    podePagar: pode(quem.cargoAtivo, "financeiro.gerenciar") && (situacao === "aprovada" || situacao === "paga_em_parte"),
+    podePagar: pode(quem.cargoAtivo, "financeiro.gerenciar") && (situacao === "aprovada" || situacao === "paga_em_parte") && !conta.socio,
   };
 }
 

@@ -685,13 +685,18 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   pró-labore, em linha própria abaixo do resultado da operação (H19; o fluxo e o resultado, PRs 17 e 18, leem daqui).
 - **Só os sócios veem e lançam** (resposta R6), numa ação nova e exclusiva, **`financeiro.socios`**: os dois sócios e, como
   toda ação, o programador; nem o administrador nem o financeiro (que têm `financeiro.ver`). O banco confere a mesma lista
-  (`fin_pode_ver_socios`); a auditoria (alvo `fin_socio_movimento`) só mostra os detalhes a quem tem a ação; o worker nem lê.
+  (`fin_pode_ver_socios`); a auditoria (alvo `fin_socio_movimento`) só mostra os detalhes a quem tem a ação; o worker lê só as colunas que os avisos usam (abaixo).
 - Nada muda nem se apaga: desfazer é um estorno, com motivo, uma vez só. O mesmo envio (a chave) de novo devolve o já
   lançado; com outros dados, 409 `ja_gravado`. Os totais por sócio e tipo somam o período inteiro, sem os estornados.
 - **O aporte que pagou uma conta a pagar** (a compra paga com o dinheiro do sócio investidor, resposta R9): leva a conta a
-  pagar e pode não ter conta do financeiro (o dinheiro não passou pela empresa). Nunca em dobro: um aporte em vigor por conta
-  (uma trava por conta; o estorno libera), nunca acima do valor da conta, nunca numa conta que já tem pagamento em vigor; e a
-  conta paga pelo sócio não recebe pagamento pela empresa (gatilho no pagamento, com a mesma trava) até o aporte ser estornado.
+  pagar e nunca conta do financeiro (o dinheiro não passou pela empresa; os dois juntos, recusado com mensagem clara). Nunca em
+  dobro: um aporte em vigor por conta (a conta travada primeiro, como no pagamento; o estorno libera), **igual** ao valor que vale
+  agora para a conta (nem menos, nem mais), nunca numa conta que já tem pagamento em vigor. **O aporte em vigor conta como
+  pagamento em todas as regras** (revisão do PR 775): a conta paga pelo sócio não recebe pagamento pela empresa, não muda (versão
+  nova) e não é cancelada até o aporte ser estornado, pela pessoa ou pelo worker (gatilhos no pagamento, na versão e no
+  cancelamento, com a mesma trava). As rotinas automáticas (motoboy e compra) tratam o aporte como "já tem pagamento": não
+  cancelam nem mudam, só avisam: "Esta conta foi paga pelo sócio <nome>. Estorne o aporte em Movimento dos sócios e depois acerte
+  esta mesma conta. Não lance outra." Na gaveta, Pagar e Mudar somem.
 
 ### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
 - **D57. P2 (quem lança o movimento dos sócios):** os próprios sócios (e o programador), os mesmos que veem (R6).
@@ -711,5 +716,12 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   a conta com aporte de sócio em vigor, e o aviso que já estava aberto se resolve sozinho quando o aporte entra
   (`fin_conta_pagar_aviso_pelo_socio_em`; estornado o aporte, volta a contar). A lista e a gaveta de Contas a pagar mostram
   "Paga pelo sócio <nome> em <data>. Aguardando o registro na conta." e nunca "Atrasada"; a conta fica fora das visões
-  atrasadas, hoje e semana (e dos números do topo). O worker lê só qual conta o sócio pagou (por coluna: o movimento, a conta
-  e o estorno), nunca o sócio, o valor ou o dia. Testes e 3 sabotagens (o aviso, as visões e o aviso resolvido).
+  atrasadas, hoje e semana (e dos números do topo). O worker lê só qual conta o sócio pagou (por coluna: o movimento, a conta,
+  o sócio, para o nome no aviso das rotinas automáticas, a hora em que o aporte foi lançado, `em`, para resolver o aviso de
+  vencimento, e o estorno), nunca o valor, o dia do movimento nem a descrição.
+- **Revisão do PR 775 (B1, B2, L1 a L6):** testes do aporte igual ao valor (menor e maior recusados), dos dois caminhos juntos
+  recusados, da conta paga pelo sócio que não muda nem é cancelada (podePagar e podeMudar falsos) e volta a mudar depois do
+  estorno, do roteiro do motoboy (14 → aporte → -14 → +14: a conta fica, um aviso só, nenhuma conta nova) e da compra desfeita
+  com aporte (a conta fica, só o aviso); a corrida do aporte com o pagamento da mesma conta, 40 rodadas, um só entra e zero
+  impasses. O ensaio da homologação passou a falhar quando a consulta da loja dá erro por outro motivo que não a permissão
+  (o nome errado `aparelho_porta` passava em silêncio). `SET LOCAL lock_timeout` na 0220. Testes e 3 sabotagens (o aviso, as visões e o aviso resolvido).
