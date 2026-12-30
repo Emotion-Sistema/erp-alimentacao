@@ -110,6 +110,9 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    **Ordem da 0208 (Segurança S4; decisão 0059, adendo S4):** só gatilhos novos, sem mudar permissão nem código. A loja
    antiga e a nova gravam o estoque do mesmo jeito: entram em qualquer ordem. A volta manual da 0208 reabre o furo da chave da
    baixa (a loja plantando a baixa de uma rodada que não é dela): só com a confirmação do responsável.
+   **Ordem da 0216 (Segurança S7b; decisão 0059, adendo S7b):** só gatilhos novos, sem mudar permissão nem código. A loja
+   antiga e a nova gravam a reposição do mesmo jeito: entram em qualquer ordem. A volta reabre o furo (a loja apagando o aviso
+   de repor ou inventando um esgotado): só com a confirmação do responsável.
    **Ordem da 0211 e da 0213 (Segurança S5 e S6; decisão 0059, adendos S5 e S6):** só gatilhos e funções novos. A loja e o
    totem antigos gravam a baixa, a reserva e o detalhamento do consumo pela ficha, iguais à conta do banco: entram em qualquer
    ordem (o antigo só não tem a segunda tentativa nem o alerta da ficha divergente).

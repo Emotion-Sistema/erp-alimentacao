@@ -16,8 +16,8 @@
 --     antes para o da conta, com o total e o em uso de agora, um só por tipo; com o aviso quando o código avisa (a situação que
 --     piora, o "usando o guardado" ligado com o aviso ligado na linha, o "abastecer" ligado), do tipo certo, gravado agora, e sem
 --     aviso nos outros casos;
---   - no fim da transação: todo item e área que a baixa da loja tocou foi avaliado (o estado gravado nesta transação), menos o
---     que o código pula (sem linha, fora da área do item e sem estado ainda).
+--   - no fim da transação: todo item e área que a baixa da loja tocou foi avaliado (o estado gravado nesta transação, por uma
+--     baixa da loja desta transação), menos o que o código pula (sem linha, fora da área do item e sem estado ainda).
 -- Funções SECURITY DEFINER com o caminho de busca fixo, sem EXECUTE para ninguém; gatilhos só para current_user = 'erp_loja'.
 -- ATENÇÃO: esta conta é a MESMA do código (avaliarReposicao); mudar uma pede mudar a outra numa migração nova.
 -- Nada se apaga (RC-17); a volta tira exatamente as funções e os gatilhos.
@@ -175,8 +175,9 @@ END $$;
 REVOKE ALL ON FUNCTION loja_reposicao_estado_confere() FROM PUBLIC;
 
 -- 3. No fim da transação, em cada linha da baixa da loja: o item e a área dela foram avaliados nesta transação, por uma baixa da
---    loja desta transação, e o estado ainda bate com a conta (nada mudou o saldo depois da avaliação); menos o que o código pula
---    (sem linha, fora da área do item e sem estado).
+--    loja desta transação (o gatilho 2 já conferiu, na gravação, a baixa, o item, a área e os números; depois da avaliação, a loja
+--    não muda mais o saldo: a baixa é uma só por rodada e a 0208 e a 0211 conferem as linhas); menos o que o código pula (sem
+--    linha, fora da área do item e sem estado).
 CREATE FUNCTION loja_baixa_avaliou_reposicao() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -190,10 +191,8 @@ BEGIN
                        WHERE e.id = NEW.item_id AND coalesce(i.area_estoque, e.area_preparo) = NEW.area) THEN
       RETURN NULL; -- o código não avalia este item nesta área
     END IF;
-  ELSIF x.agora AND loja_reposicao_da_baixa(NEW.item_id, NEW.area, x.movimento_id)
-        AND EXISTS (SELECT 1 FROM loja_reposicao_da_conta(NEW.item_id, NEW.area, x.movimento_id, x.usando_guardado) c
-                    WHERE c.situacao = x.situacao AND c.usando = x.usando_guardado AND c.abastecer = x.abastecer
-                      AND c.quantidade = x.quantidade AND c.em_uso = x.em_uso AND c.guardado = x.guardado AND c.dia = x.dia) THEN
+  ELSIF x.agora THEN
+    -- Gravado nesta transação pela loja: o gatilho 2 já conferiu a baixa, o item, a área e os números na gravação.
     RETURN NULL;
   END IF;
   RAISE EXCEPTION 'A loja pública só grava a baixa junto com a reposição dos itens que ela toca.' USING ERRCODE = 'insufficient_privilege';

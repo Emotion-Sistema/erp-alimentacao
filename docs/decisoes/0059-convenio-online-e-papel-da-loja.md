@@ -1258,3 +1258,63 @@ lista da conta falham). A loja nova sobe junto com a migração; se a loja volta
 totem antigos gravam o mesmo que o banco confere).
 
 **L2:** o limite de entrar na conta da vítima, acima. **L3:** o comentário de `pedirConferencia` voltou para cima dela.
+
+## Adendo S7b (30/12/2026, migração 0216): a reposição da loja pela conta do banco (o limite L4 da S4)
+
+**O furo, reproduzido em PostgreSQL real com o papel `erp_loja`.** Entre os papéis públicos, só a loja grava a reposição
+(`estoque_reposicao_estado` e `estoque_reposicao_evento`, na baixa do pedido online); o totem não tem a permissão, e a gestão e o
+worker gravam pelo código, em outro papel. Nada passava por gatilho, só pelo check da soma:
+- a loja gravou um estado "esgotado" falso numa área e um evento falso;
+- com os números coerentes entre si, mudaria a situação de qualquer item.
+Assim ela apagava um aviso de repor (o item acabava sem ninguém saber) ou inventava um de esgotado.
+
+**A correção (aprovada: refazer a conta no banco).** O banco refaz a conta da avaliação do código (`avaliarReposicao` em
+estoque-reposicao-estado.ts, a mesma de `conferirReposicao`) e só aceita da loja a reposição da baixa da loja DESTA transação
+(`loja_baixa_desta_transacao`, da 0208), de um item e área que essa baixa tocou. Três gatilhos, só para `erp_loja`, com funções
+SECURITY DEFINER de caminho fixo:
+1. **O evento** (`loja_reposicao_evento_confere`, na hora; o código grava os eventos antes do estado):
+   - vai do estado de antes para o da conta, com o total e o em uso de agora; um só por tipo e baixa;
+   - leva o aviso quando o código avisa: a situação que piora, o "usando o guardado" ligado com o aviso ligado na linha, o
+     "abastecer" ligado. O aviso tem de ser gravado agora, do tipo certo, deste item, área e baixa, com a situação e, nos
+     dados da gestão de compras, as quantidades da conta; o do "usando o guardado" com a prioridade da linha. O texto, os
+     cargos e o formato a 0198 já conferia. Nos outros casos, sem aviso.
+2. **O estado** (`loja_reposicao_estado_confere`, na inserção e na mudança do `ON CONFLICT`): igual à conta (o saldo livre em
+   uso e guardado, sem bloqueado e sem vencido no dia da loja; o total; a situação pelas linhas; o "usando o guardado", que
+   liga quando a baixa trouxe do guardado e desliga quando há em uso livre; o "abastecer"; o dia de hoje na loja), com o evento
+   de cada mudança já gravado nesta transação. A área que o código não avalia (sem linha, fora da área do item e sem estado)
+   não ganha estado. O PostgreSQL chama o gatilho da inserção antes, com a linha proposta, mesmo quando o `ON CONFLICT` vira
+   mudança: com o estado já existente, quem confere é o gatilho da mudança, com o estado de antes.
+3. **O fim da transação** (`loja_estoque_no_fim_reposicao`, adiado, em cada linha da baixa da loja): o item e a área da linha
+   foram avaliados nesta transação, menos o que o código pula. Fica na linha (o saldo muda antes dela) e com o nome depois de
+   `loja_estoque_no_fim` (0208): as recusas da 0208 continuam aparecendo primeiro.
+**Atenção:** esta conta é a MESMA do código; mudar uma pede mudar a outra numa migração nova.
+
+**Testes** (`packages/dominio/testes/loja-reposicao-pela-baixa.teste.ts`, papel real da loja; a loja invadida é uma conexão da
+loja que reescreve o texto e os valores do que o código grava):
+- o caminho verdadeiro: o "Pagar na entrega" que leva o item à emergência e começa a usar o guardado grava os três eventos,
+  cada um com o aviso, e o estado da conta; o pedido seguinte, sem mudar de faixa, não grava evento; a conexão do atacante sem
+  reescrever passa;
+- a loja direto no banco: o estado "esgotado" inventado em outra área e o evento inventado; o estado mudado com números que
+  batem entre si (o item fica "saudável"); a baixa antiga da loja; o evento que bate com a conta de agora (o estado
+  desatualizado), mas fora da baixa da loja: recusados;
+- a loja invadida: o estado sem os eventos, sem o evento da situação, sem a avaliação, com outra situação, com o "usando o
+  guardado" e o "abastecer" calados, com o total de antes; o evento sem o aviso, com o "de" trocado, com o total errado,
+  repetido; o estado acrescentado numa área que o código não avalia: recusados, e o pedido inteiro é desfeito (estoque,
+  estado e eventos como antes).
+- `packages/banco/testes/migracao-0216.teste.ts`: ida, volta EXATA e ida.
+- A bateria da loja (os mesmos caminhos da S7a, mais `reposicao`): veja o diário.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 15, vermelhas: sem gatilho nenhum; o evento sem a baixa desta
+transação, sem o de e o para, sem o total e o em uso, sem o repetido, sem conferir o aviso; o estado sem a baixa desta
+transação, sem a situação, o usando e o abastecer da conta, sem os números da conta, sem o evento de cada mudança, sem a área
+que o código não avalia; o fim sem a avaliação, com o estado de antes valendo; a réplica sem o "usou o guardado" e sem a linha
+de emergência (o caminho verdadeiro cai: a conta tem de ser a do código).
+- Três ficaram verdes na primeira rodada e foram tratadas: o evento fora da baixa e a área não avaliada ganharam um teste cada;
+  a conferência dos números no fim da transação saiu (não tinha caminho: a baixa é uma só por rodada, a 0208 e a 0211 conferem
+  as linhas, e os números o gatilho do estado já confere na gravação).
+
+**Implantação.** Só gatilhos novos, sem mudar permissão nem código: a loja antiga e a nova gravam a reposição do mesmo jeito,
+entram em qualquer ordem. A volta reabre o furo: só com a confirmação do responsável.
+
+**Limite.** A conta é refeita no banco, linha a linha da baixa da loja (o saldo do item na área); um pedido com muitos itens
+faz mais leituras no "Pagar". Nos testes, sem diferença perceptível.

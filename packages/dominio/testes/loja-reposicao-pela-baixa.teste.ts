@@ -8,8 +8,10 @@
  *     eventos, cada um com o aviso dele, e o estado da conta; o pedido seguinte, sem mudar de faixa, não grava evento;
  *   - a loja direto no banco é recusada: o estado "esgotado" inventado em outra área, o evento inventado, o estado mudado com
  *     números que batem entre si (o item que precisa de compra fica "saudável"), a baixa antiga da loja;
+ *   - o evento que bate com a conta de agora (o estado desatualizado), mas fora da baixa da loja desta transação: recusado;
  *   - a loja invadida (uma conexão da loja que reescreve o que o código grava) é recusada: o estado sem os eventos, sem a
- *     avaliação, com outra situação ou com o "usando o guardado" calado; o evento sem o aviso, com o "de" trocado ou repetido.
+ *     avaliação, com outra situação ou com o "usando o guardado" calado; o evento sem o aviso, com o "de" trocado ou repetido;
+ *     o estado acrescentado numa área que o código não avalia.
  * Cada recusa desfaz o pedido inteiro: o estoque, o estado e os eventos ficam como estavam.
  */
 import { randomUUID } from "node:crypto";
@@ -240,6 +242,26 @@ describe("a loja direto no banco (a sondagem do L4 da S4)", () => {
   });
 });
 
+describe("o evento que bate com a conta, mas fora da baixa da loja", () => {
+  it("o estado desatualizado (como antes da volta do worker): o evento 'certo' sem a baixa da loja desta transação é recusado", async () => {
+    const l = await lancheNovo();
+    const antes = await eventos(l.itemId);
+    // O estado gravado diz "abastecer" e a conta de agora diz que não (em uso 100 g, acima do nível 50): a avaliação seguinte
+    // gravaria abastecer sim → não. A loja não grava esse evento fora da própria baixa (sujaria o histórico de outro item).
+    await sql`UPDATE estoque_reposicao_estado SET abastecer = true WHERE item_id = ${l.itemId} AND area = 'cozinha'`.execute(db);
+    try {
+      await recusado(
+        sql`INSERT INTO estoque_reposicao_evento (item_id, area, tipo, de, para, quantidade, em_uso, movimento_id, aviso_id)
+          VALUES (${l.itemId}, 'cozinha', 'abastecer', 'sim', 'nao', 1100, 100, NULL, NULL)`.execute(loja),
+        SO_O_EVENTO,
+      );
+    } finally {
+      await sql`UPDATE estoque_reposicao_estado SET abastecer = false WHERE item_id = ${l.itemId} AND area = 'cozinha'`.execute(db);
+    }
+    await nadaMudou(l.itemId, antes);
+  });
+});
+
 describe("a loja invadida no 'Pagar' (o código grava outra reposição): recusada, e o pedido inteiro é desfeito", () => {
   const casos: [string, (c: Consulta) => Consulta, RegExp][] = [
     ["o estado mudado sem os eventos", (c) => (ehEvento(c) ? semOEvento(c) : c), SO_A_REPOSICAO],
@@ -262,4 +284,38 @@ describe("a loja invadida no 'Pagar' (o código grava outra reposição): recusa
       reescrever = (c) => c;
       await nadaMudou(l.itemId, antes);
     });
+});
+
+describe("a área que o código não avalia (sem linha, fora da área do item e sem estado)", () => {
+  it("a loja invadida acrescenta o estado dela na mesma baixa: recusado, e o pedido inteiro é desfeito", async () => {
+    // O bar (cafeteria) usa o açúcar da cafeteria (a área dele) e a farinha da cozinha com saldo na cafeteria: a baixa tira a
+    // farinha da cafeteria, e o código não avalia a farinha lá (sem linha, a área dela é a cozinha, sem estado).
+    const k = ++n;
+    const bar = (await salvarTipoDeProducao(db, socio, { nome: `Bar S7b ${s} ${k}`, area: "cafeteria" })).id;
+    const acucar = (await salvarIngrediente(db, socio, { nome: `Açúcar S7b ${s} ${k}`, unidadeBase: "g", area: "cafeteria" })).id;
+    const farinha = (await salvarIngrediente(db, socio, { nome: `Farinha S7b ${s} ${k}`, unidadeBase: "g", area: "cozinha" })).id;
+    await registrarEntrada(db, socio, { itens: [{ ingredienteId: acucar, quantidade: "1000", local: "em_uso", valorCentavos: 100 }] });
+    await registrarEntrada(db, socio, { itens: [{ ingredienteId: farinha, quantidade: "1000", local: "em_uso", area: "cafeteria", valorCentavos: 100 }] });
+    const itemDa = async (i: number) => (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${i}`.execute(db)).rows[0]!.id;
+    const itemDaFarinha = await itemDa(farinha);
+    const produtoId = (await salvarProduto(db, socio, { nome: `Drink S7b ${s} ${k}`, categoriaId: categoria, precoCentavos: 1000, tipoProducaoId: bar, tempoPreparoMin: 2 })).id;
+    await salvarFicha(db, socio, { tipo: "produto", produtoId, receita: { rende: "1", itens: [{ ingredienteId: acucar, quantidade: "10" }, { ingredienteId: farinha, quantidade: "20" }] } });
+    const estadoNaCafeteria = async () =>
+      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_reposicao_estado WHERE item_id = ${itemDaFarinha} AND area = 'cafeteria'`.execute(db)).rows[0]!.n;
+    expect(await estadoNaCafeteria()).toBe(0);
+    const dia = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+    // O lote do açúcar entra no estado (o código avalia); o atacante acrescenta a farinha na cafeteria, com a conta certa dela
+    // (980 g no em uso, sem linha: saudável, sem usar o guardado, sem abastecer).
+    reescrever = (c) => {
+      if (!ehEstado(c)) return c;
+      const mais: unknown[] = [itemDaFarinha, "cafeteria", "saudavel", false, false, "980", "980", "0", dia];
+      return { ...c, valores: c.valores.map((v, i) => (i >= 1 && i <= 9 ? [...(v as unknown[]), mais[i - 1]] : v)) };
+    };
+    await recusado(naEntregaPelaLoja(atacante, produtoId), SO_A_REPOSICAO);
+    reescrever = (c) => c;
+    expect(await estadoNaCafeteria()).toBe(0);
+    // Sem reescrever, a baixa passa e a farinha na cafeteria continua sem estado (o código não a avalia).
+    await naEntregaPelaLoja(atacante, produtoId);
+    expect(await estadoNaCafeteria()).toBe(0);
+  });
 });
