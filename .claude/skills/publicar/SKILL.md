@@ -110,6 +110,18 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    **Ordem da 0208 (Segurança S4; decisão 0059, adendo S4):** só gatilhos novos, sem mudar permissão nem código. A loja
    antiga e a nova gravam o estoque do mesmo jeito: entram em qualquer ordem. A volta manual da 0208 reabre o furo da chave da
    baixa (a loja plantando a baixa de uma rodada que não é dela): só com a confirmação do responsável.
+   **Ordem da 0211 e da 0213 (Segurança S5 e S6; decisão 0059, adendos S5 e S6):** só gatilhos e funções novos. A loja e o
+   totem antigos gravam a baixa, a reserva e o detalhamento do consumo pela ficha, iguais à conta do banco: entram em qualquer
+   ordem (o antigo só não tem a segunda tentativa nem o alerta da ficha divergente).
+   **Ordem da 0215 (Segurança S7a; decisão 0059, adendo S7a; L1 da revisão do PR 773): a loja NOVA sobe JUNTO com a
+   migração.** Com a 0215 no banco, a loja antiga para de gerar Pix e cartão (ela muda a cobrança sem o link do cliente na
+   transação e o banco recusa; nada é cobrado), o "Pagar" repetido não cria o link e o "Acompanhar" da lista da conta falha. O
+   `atualizar.sh` aplica as migrações antes de trocar os apps: a janela é curta. **Se a loja voltar para a versão antiga** (a
+   volta do atualizador troca o código e NÃO desfaz o banco), rode a volta da 0215 com a imagem da versão NOVA (a antiga não
+   tem o arquivo da volta): `reverter` do `packages/banco/src/cli.ts`, no serviço `migrar`, com `DATABASE_URL` no papel dono
+   (a mesma URL_DONO do compose; o segredo fica no cofre do servidor). O `reverter` desfaz a ÚLTIMA migração: com outras
+   depois da 0215, uma vez por migração, até a 0215. O `migrar` da versão antiga NÃO resolve (ele não desfaz migração). A
+   volta reabre o furo (a loja encerrando a cobrança e o pedido de outro cliente): suba a loja nova de novo assim que der.
    **Ordem da 0221 (Segurança S8a; decisão 0059, adendo S8a):** só gatilho novo, sem mudar permissão nem código. A loja
    antiga e a nova gravam a escolha "para quem" do mesmo jeito: entram em qualquer ordem. A volta reabre o furo (a loja marcando
    "para outra pessoa" no item de outro cliente, sem o alerta de alergia): só com a confirmação do responsável.
