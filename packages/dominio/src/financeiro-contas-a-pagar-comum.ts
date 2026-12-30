@@ -98,6 +98,66 @@ export type ContaAPagarNaLista = {
   anexos: number;
   /** Quanto já está pago (pagamentos em vigor, só o que cobre as parcelas). */
   pagoCentavos: number;
+  /** Quanto falta pagar (0 na paga e na cancelada). */
+  faltaCentavos: number;
+  /** O vencimento da primeira parcela que ainda falta pagar (null na paga e na cancelada). */
+  proximoVencimento: string | null;
+};
+
+/**
+ * As visões da tela Contas a pagar (E30 PR 5; agenda do plano: hoje, semana, atrasadas, a aprovar; hipótese D26 da 0079),
+ * pelo vencimento da próxima parcela que falta pagar e pelo dia da loja (`hoje`, AAAA-MM-DD):
+ * - a pagar: tudo que falta pagar (a aprovar, aprovada e paga em parte);
+ * - atrasadas: falta pagar e o vencimento já passou;
+ * - hoje: falta pagar e vence hoje;
+ * - semana: falta pagar e vence de hoje até daqui a 6 dias;
+ * - a aprovar, pagas e canceladas: pela situação.
+ */
+export const VISOES_DAS_CONTAS_A_PAGAR = ["a_pagar", "atrasadas", "hoje", "semana", "a_aprovar", "pagas", "canceladas"] as const;
+export type VisaoDasContasAPagar = (typeof VISOES_DAS_CONTAS_A_PAGAR)[number];
+export const NOME_DA_VISAO_DAS_CONTAS_A_PAGAR: Readonly<Record<VisaoDasContasAPagar, string>> = {
+  a_pagar: "A pagar",
+  atrasadas: "Atrasadas",
+  hoje: "Vence hoje",
+  semana: "Próximos 7 dias",
+  a_aprovar: "A aprovar",
+  pagas: "Pagas",
+  canceladas: "Canceladas",
+};
+
+/** O dia `dias` depois de `dia` (AAAA-MM-DD), sem fuso (as datas da loja já são do dia dela). */
+export function somarDias(dia: string, dias: number): string {
+  const d = new Date(`${dia}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+export function naVisaoDaContaAPagar(c: Pick<ContaAPagarNaLista, "situacao" | "proximoVencimento">, visao: VisaoDasContasAPagar, hoje: string): boolean {
+  const falta = c.proximoVencimento !== null && c.situacao !== "paga" && c.situacao !== "cancelada";
+  switch (visao) {
+    case "a_pagar":
+      return falta;
+    case "atrasadas":
+      return falta && c.proximoVencimento! < hoje;
+    case "hoje":
+      return falta && c.proximoVencimento === hoje;
+    case "semana":
+      return falta && c.proximoVencimento! >= hoje && c.proximoVencimento! <= somarDias(hoje, 6);
+    case "a_aprovar":
+      return c.situacao === "a_aprovar";
+    case "pagas":
+      return c.situacao === "paga";
+    case "canceladas":
+      return c.situacao === "cancelada";
+  }
+}
+
+export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<Record<SituacaoDaContaAPagar, string>> = {
+  a_aprovar: "A aprovar",
+  aprovada: "Aprovada",
+  paga_em_parte: "Paga em parte",
+  paga: "Paga",
+  cancelada: "Cancelada",
 };
 
 export type DetalheDaContaAPagar = {

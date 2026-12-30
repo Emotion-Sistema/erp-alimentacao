@@ -627,6 +627,8 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
         primeiroVencimento: v.parcelas[0]!.vencimento,
         anexos: c.anexos,
         pagoCentavos: pagos.reduce((soma, x) => soma + x.pagoCentavos, 0),
+        faltaCentavos: situacao === "cancelada" ? 0 : pagos.reduce((soma, x) => soma + x.faltaCentavos, 0),
+        proximoVencimento: situacao === "cancelada" ? null : (v.parcelas.find((p, i) => pagos[i]!.faltaCentavos > 0)?.vencimento ?? null),
       }];
     }),
     podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar"),
