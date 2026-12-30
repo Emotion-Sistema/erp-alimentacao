@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { abrirAdicionar, consultar, entrar, semEstouroDeLargura, SENHA, sql, zerarSegundoFator } from "./ajudas";
+import { lerDados } from "./rodar-dados";
 
 // Padrão do sistema (decisão 0012, 15/11/2026): todo campo de digitar ou escolher tem uma explicação
 // sempre visível e um botão que abre e fecha um exemplo. Este teste FALHA se aparecer campo sem ajuda.
@@ -810,6 +811,30 @@ test.describe("telas do estoque (gerente)", () => {
     await expect(page.getByTestId("janela-entrada").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
     await conferirAjuda(page, "/clube/entradas (liberar)", 1);
     await semEstouroDeLargura(page);
+  });
+
+  test("contas a pagar (E30 PR 5): lançar, registrar pagamento e cancelar", async ({ page }) => {
+    const d = lerDados<{ atrasada: { id: number; descricao: string } }>("contas-a-pagar-dados.ts");
+    await page.context().clearCookies();
+    await entrar(page, "financeiro");
+    await page.goto("/financeiro/contas-a-pagar");
+    // No celular, o botão flutuante (as ações do topo somem).
+    await page.getByRole("button", { name: "Lançar conta" }).filter({ visible: true }).click();
+    const form = page.getByTestId("janela-lancar-conta");
+    await expect(form.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/contas-a-pagar (lançar)", 7);
+    await semEstouroDeLargura(page);
+    await form.getByRole("button", { name: "Cancelar" }).click();
+    await page.getByRole("button", { name: `Abrir a conta ${d.atrasada.descricao}` }).filter({ visible: true }).click();
+    const gaveta = page.getByTestId("janela-conta-a-pagar");
+    await gaveta.getByTestId("registrar-pagamento").click();
+    await expect(gaveta.getByTestId("form-pagar").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/contas-a-pagar (pagar)", 7);
+    await semEstouroDeLargura(page);
+    await gaveta.getByRole("button", { name: "Voltar" }).click();
+    await gaveta.getByTestId("cancelar-conta").click();
+    await expect(gaveta.getByTestId("form-cancelar").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/contas-a-pagar (cancelar)", 1);
   });
 });
 
