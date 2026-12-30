@@ -540,3 +540,123 @@ test("resposta atrasada: chega com a janela nova aberta; relê a lista sem fecha
   await expect(janela.getByText(JA_ENTROU)).toBeVisible();
   expect(contar("suprimento")).toBe("1:5000");
 });
+
+/** Suprimento de R$ 50,00 que grava e perde a resposta (a chamada e as 3 repetições); fecha a janela. Devolve a chave. */
+async function suprimentoSemResposta(page: Page, motivo: string) {
+  const janela = page.getByTestId("janela-movimento");
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await preencher(janela, "50,00", motivo);
+  const chaves = await cortarAPrimeira(page);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  await page.unroute("**/api/caixa/movimento");
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+  expect(contar("suprimento")).toBe("1:5000");
+  return chaves[0]!;
+}
+/** Reabre o suprimento (tem de voltar com o aviso e o conteúdo), lança com `valor` e confere a chave enviada. */
+async function reabrirELancar(page: Page, valor: string, chave: string) {
+  const janela = page.getByTestId("janela-movimento");
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await expect(janela.getByTestId("valor")).toHaveValue("50,00");
+  await janela.getByTestId("valor").fill(valor);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  const [envio] = await Promise.all([page.waitForRequest("**/api/caixa/movimento"), janela.getByRole("button", { name: "Lançar suprimento" }).click()]);
+  expect((envio.postDataJSON() as { chave: string }).chave).toBe(chave);
+  if (valor === "50,00") await expect(page.getByText("Suprimento de R$ 50,00: a tentativa anterior já tinha entrado, e nada foi lançado de novo.")).toBeVisible();
+  else await expect(janela.getByText(JA_ENTROU)).toBeVisible();
+  expect(contar("suprimento")).toBe("1:5000");
+}
+
+for (const valor of ["60,00", "50,00"]) {
+  test(`B3: resposta perdida, vai a "Receber" e volta pelo menu: a pendência continua; com R$ ${valor}, um movimento só`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await abrirComTresNotas(page);
+    const chave = await suprimentoSemResposta(page, `Troco B3 ${valor}`);
+    // Sai pelo menu (navegação dentro do aplicativo: a tela do turno desmonta) e volta.
+    await page.getByRole("link", { name: "Receber", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/caixa\/receber/);
+    await page.getByRole("link", { name: "Início do turno" }).first().click();
+    await expect(page).toHaveURL(/\/caixa$/);
+    await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+    await reabrirELancar(page, valor, chave);
+    // Nada de senha guardada na aba.
+    const guardado = await page.evaluate(() => JSON.stringify(sessionStorage));
+    expect(guardado).not.toContain(SENHA);
+  });
+}
+
+test("F5 com pendência: recarregar a página não perde o suprimento sem resposta; um movimento só", async ({ page }) => {
+  test.setTimeout(120_000);
+  await abrirComTresNotas(page);
+  const chave = await suprimentoSemResposta(page, "Troco do F5");
+  await page.reload();
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+  await reabrirELancar(page, "50,00", chave);
+});
+
+test("B4: o 403 atrasado do 1º envio não apaga a pendência do 2º envio (que gravou e perdeu a resposta); um movimento só", async ({ page }) => {
+  test.setTimeout(150_000);
+  await abrirComTresNotas(page);
+  const janela = page.getByTestId("janela-movimento");
+  // 1º envio: senha errada, o servidor recusa (403) e a resposta fica presa. 2º: grava e a resposta se perde (e as 3
+  // repetições). Depois, de verdade.
+  const chaves: string[] = [];
+  let soltar!: () => void;
+  const solta = new Promise<void>((ok) => (soltar = ok));
+  let entregue!: () => void;
+  const foiEntregue = new Promise<void>((ok) => (entregue = ok));
+  let statusDoPrimeiro = 0;
+  await page.route("**/api/caixa/movimento", async (r) => {
+    chaves.push((r.request().postDataJSON() as { chave: string }).chave);
+    const n = chaves.length;
+    if (n === 1) {
+      const resposta = await r.fetch();
+      statusDoPrimeiro = resposta.status();
+      await solta;
+      await r.fulfill({ response: resposta }).catch(() => undefined);
+      return entregue();
+    }
+    if (n === 2) expect((await r.fetch()).ok()).toBe(true);
+    if (n <= 5) return r.abort("internetdisconnected");
+    return r.continue();
+  });
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await janela.getByTestId("valor").fill("50,00");
+  await janela.getByTestId("motivo").fill("Troco do B4");
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill("senha-errada-1234");
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByRole("button", { name: "Lançando..." })).toBeVisible();
+  await expect.poll(() => statusDoPrimeiro).toBe(403);
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+  // Reabre (a pendência do 1º envio, ainda sem resposta), com a senha certa: grava e perde a resposta.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  expect(contar("suprimento")).toBe("1:5000");
+  // Chega agora o 403 do 1º envio: a chave foi enviada duas vezes, então a recusa não apaga a pendência.
+  soltar();
+  await foiEntregue;
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(page.getByText("Suprimento de R$ 50,00: a tentativa anterior já tinha entrado, e nada foi lançado de novo.")).toBeVisible();
+  expect(new Set(chaves).size).toBe(1);
+  expect(contar("suprimento")).toBe("1:5000");
+  await page.unroute("**/api/caixa/movimento");
+});

@@ -23,8 +23,7 @@ saldo certo (R$ 200,00 no suprimento; R$ 100,00 na sangria). Sabotagem (trocar a
   a MESMA chave e avisa "O lançamento anterior (R$ X às HH:MM) pode ter entrado. Toque em Lançar para conferir: se já
   entrou, nada é lançado de novo." Mesmo conteúdo: devolve o já gravado. Outro valor: 409 e "Fechar e conferir". A
   pendência some quando o servidor responde sobre a chave (2xx ou 409); dado inválido (400) não a apaga.
-- **Limite conhecido:** a pendência fica só na memória da tela. Recarregar a página (F5) a perde; depois do F5, um
-  lançamento com o valor corrigido vai com chave nova e pode entrar em dobro. A lista do caixa relida mostra o que entrou.
+- Limite conhecido nesta rodada (resolvido depois, ver abaixo): a pendência ficava só na memória da tela (o F5 a perdia).
 - L2: "Lance de novo" virou "Feche esta janela e lance de novo." (turno passado, `caixa.ts`).
 - L3: a sangria que troca de envelope com a mesma chave agora recebe a mesma frase do 409 de conteúdo diferente ("O
   lançamento anterior já tinha entrado, com outro valor, motivo ou envelope..."), em vez de "Chave já usada." (que fica
@@ -44,6 +43,18 @@ saldo certo (R$ 200,00 no suprimento; R$ 100,00 na sangria). Sabotagem (trocar a
 - A pendência some com 2xx ou 409; outra recusa (senha errada, dado inválido) só a apaga se a chave nunca ficou sem
   resposta (nada pode ter entrado com ela).
 - Testes de tela novos: B1, B2 e a resposta atrasada com a janela nova aberta, cada um com sabotagem.
+
+**Última rodada do assunto (reprovado em 43fa34c2):**
+- B3: sair pelo menu (ex.: "Receber") e voltar apagava a pendência (a tela desmonta; a limpeza do turno rodava ao montar,
+  com o turno ainda vazio). Agora as pendências (uma por tipo) ficam no `sessionStorage` da aba, com o turno e a chave, e
+  só o conteúdo do lançamento (valor, motivo, envelope), nunca a senha. A limpeza compara o turno guardado com o que o
+  servidor disse (o "vazio" de quando a tela monta não apaga nada); pendência de turno que já fechou é descartada. Isso
+  também resolve o F5.
+- B4: uma recusa atrasada (403) apagava a pendência de um envio mais novo com a mesma chave. A pendência conta os envios
+  da chave; uma recusa que não é 409 só a apaga com um envio só (contado na hora da resposta).
+- **Limite conhecido (atualizado):** outra aba ou outro aparelho não veem a pendência (o F5 deixou de ser limite).
+- Testes de tela: B3 (com R$ 60,00 e com os mesmos R$ 50,00, indo a "Receber" e voltando), F5 com pendência e B4 (403
+  atrasado), todos exigindo 1 movimento no banco, com sabotagem.
 
 **Pendente:** o teste `caixa.spec.ts:541` ("o caixa parado bloqueia...") falha às vezes (falhou aqui sob carga, sem relação
 com esta mudança): corrigido no PR 738 (já na main, juntada aqui). Sem migração.

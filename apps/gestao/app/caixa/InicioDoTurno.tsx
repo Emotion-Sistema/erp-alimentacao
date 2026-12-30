@@ -13,7 +13,7 @@
  * - sangria, suprimento e fechamento abrem na gaveta (no celular, folha de baixo), com o botão forte no rodapé.
  * Só layout: as mesmas rotas, os mesmos corpos e as mesmas conferências de antes (o servidor confere tudo de novo).
  */
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { reais, type RespostaDoMovimento, type SituacaoDoCaixa } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
@@ -32,11 +32,12 @@ import { PedirAoGerente } from "./PedirAoGerente";
 /**
  * Um lançamento de sangria ou de suprimento que pode ter entrado (revisões do PR 732): guardado ANTES de enviar e mantido
  * enquanto o servidor não disser o que houve com a chave (sem resposta, resposta presa, janela fechada durante o envio).
- * Um por tipo (sangria e suprimento separados). A janela do mesmo tipo, aberta de novo, volta com o MESMO conteúdo e a MESMA
- * chave e avisa: com o mesmo conteúdo, o servidor devolve o já gravado; com outro, recusa (409, o anterior já entrou) e a
- * janela leva a fechar e conferir. Some quando o servidor responde sobre a chave (2xx ou 409; ou outra recusa, se esta chave
- * nunca ficou sem resposta). Vale só no mesmo turno e só na memória da tela: recarregar a página (F5) a perde (limite
- * conhecido).
+ * Um por tipo (sangria e suprimento separados), com o turno, no `sessionStorage` da aba: sair pelo menu e voltar, ou
+ * recarregar a página (F5), não o perdem. Só o conteúdo do lançamento (valor, motivo, envelope) e a chave; nunca a senha.
+ * A janela do mesmo tipo, aberta de novo, volta com o MESMO conteúdo e a MESMA chave e avisa: com o mesmo conteúdo, o
+ * servidor devolve o já gravado; com outro, recusa (409, o anterior já entrou) e a janela leva a fechar e conferir. Some
+ * quando o servidor responde sobre a chave (2xx ou 409; outra recusa só se a chave foi enviada uma vez só). Pendência de
+ * outro turno é descartada. Limite conhecido: outra aba ou outro aparelho não a veem.
  */
 type Pendencia = {
   chave: string;
@@ -47,9 +48,52 @@ type Pendencia = {
   centavos: number;
   /** Quando foi enviado (para o aviso "às HH:MM"). */
   em: number;
+  /** Quantas vezes esta chave foi enviada (uma recusa que não é 409 só apaga a pendência com um envio só). */
+  envios: number;
 };
 type TipoDeMovimento = "sangria" | "suprimento";
-type Pendencias = Record<TipoDeMovimento, Pendencia | null>;
+/** As pendências da aba, com o turno delas (`sessaoId`). */
+type Pendencias = { sessaoId: number | null; sangria: Pendencia | null; suprimento: Pendencia | null };
+
+const PENDENCIAS_NA_ABA = "erp-caixa-pendencias";
+const SEM_PENDENCIAS: Pendencias = { sessaoId: null, sangria: null, suprimento: null };
+function lerPendencias(): Pendencias {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(PENDENCIAS_NA_ABA) ?? "null") as Pendencias | null;
+    return p && typeof p === "object" ? { sessaoId: p.sessaoId ?? null, sangria: p.sangria ?? null, suprimento: p.suprimento ?? null } : SEM_PENDENCIAS;
+  } catch {
+    return SEM_PENDENCIAS;
+  }
+}
+function gravarPendencias(p: Pendencias) {
+  try {
+    if (!p.sangria && !p.suprimento) sessionStorage.removeItem(PENDENCIAS_NA_ABA);
+    else sessionStorage.setItem(PENDENCIAS_NA_ABA, JSON.stringify(p));
+  } catch {
+    /* sem armazenamento: vale só enquanto a tela estiver aberta */
+  }
+}
+/** As pendências da aba: lidas e gravadas pelo `sessionStorage` (a memória da tela é só o atalho). */
+function usarPendencias() {
+  const atual = useRef<Pendencias | null>(null);
+  const todas = () => (atual.current ??= lerPendencias());
+  return useRef({
+    ler: (tipo: TipoDeMovimento) => todas()[tipo],
+    gravar: (tipo: TipoDeMovimento, p: Pendencia | null, sessaoId: number | null) => {
+      const antes = todas();
+      atual.current = { ...antes, sessaoId: sessaoId ?? antes.sessaoId, [tipo]: p };
+      gravarPendencias(atual.current);
+    },
+    /** O turno aberto (lido do servidor): pendência de outro turno (ou com o caixa fechado) é descartada. */
+    conferirTurno: (sessaoId: number | null) => {
+      const antes = todas();
+      if (antes.sessaoId === sessaoId || (!antes.sangria && !antes.suprimento && antes.sessaoId === null)) return;
+      atual.current = { ...SEM_PENDENCIAS, sessaoId };
+      gravarPendencias(atual.current);
+    },
+  }).current;
+}
+type CofreDePendencias = ReturnType<typeof usarPendencias>;
 
 type Movimento = NonNullable<SituacaoDoCaixa["sessao"]>["movimentos"][number];
 
@@ -75,7 +119,7 @@ export function InicioDoTurno() {
     };
   }, [recarregar]);
 
-  const pendencias = useRef<Pendencias>({ sangria: null, suprimento: null });
+  const pendencias = usarPendencias();
   // Fechou a janela com algo sem resposta: relê o caixa, para a tela mostrar o que o servidor gravou (o lançamento, o caixa
   // já fechado).
   const fecharJanela = (perdeuResposta: boolean) => {
@@ -84,11 +128,13 @@ export function InicioDoTurno() {
   };
 
   const s = dados?.sessao ?? null;
-  // Outro turno (abriu ou fechou o caixa, com ou sem resposta): o que ficou sem resposta era do anterior.
+  // Outro turno (abriu ou fechou o caixa, com ou sem resposta): o que ficou sem resposta era do anterior. Só depois de o
+  // servidor dizer qual é o turno (ao montar a tela ele ainda não chegou: isso não apaga nada).
   const sessaoId = s?.id ?? null;
+  const carregado = dados !== null;
   useEffect(() => {
-    pendencias.current = { sangria: null, suprimento: null };
-  }, [sessaoId]);
+    if (carregado) pendencias.conferirTurno(sessaoId);
+  }, [carregado, sessaoId, pendencias]);
   const abrirJanela = (j: "sangria" | "suprimento" | "fechar") => (setOk(""), setJanela(j));
   return (
     <div className="cx-tela cx-turno">
@@ -169,6 +215,7 @@ export function InicioDoTurno() {
         <JanelaDoMovimento
           tipo={janela}
           pendencias={pendencias}
+          sessaoId={sessaoId}
           aoFechar={fecharJanela}
           aoSalvo={(d, texto) => {
             setJanela(null);
@@ -397,19 +444,21 @@ function AbrirCaixa({ dados, aoAbrir }: { dados: SituacaoDoCaixa; aoAbrir: (d: S
 function JanelaDoMovimento({
   tipo,
   pendencias,
+  sessaoId,
   aoFechar,
   aoSalvo,
   aoRespostaAtrasada,
 }: {
   tipo: TipoDeMovimento;
-  pendencias: RefObject<Pendencias>;
+  pendencias: CofreDePendencias;
+  sessaoId: number | null;
   aoRespostaAtrasada: () => void;
   aoFechar: (perdeuResposta: boolean) => void;
   aoSalvo: (d: SituacaoDoCaixa, texto: string) => void;
 }) {
   const [sujo, setSujo] = useState(false);
   // Um envio deste tipo ficou sem resposta: a janela abre com o mesmo conteúdo e a mesma chave (pode ter entrado).
-  const [pendente] = useState(() => pendencias.current[tipo]);
+  const [pendente] = useState(() => pendencias.ler(tipo));
   // A resposta que chega depois de a janela fechar não mexe na tela (nem na janela nova que estiver aberta).
   const aberta = useRef(true);
   useEffect(() => {
@@ -445,9 +494,13 @@ function JanelaDoMovimento({
     const chaveUsada = chave;
     // Guarda ANTES de enviar: se a janela fechar com o envio no ar (ou a resposta se perder), a pendência fica. Se esta chave
     // já estava pendente (uma tentativa anterior pode ter entrado), fica a de antes.
-    const antes = pendencias.current[tipo];
+    const antes = pendencias.ler(tipo);
     const jaPendente = antes?.chave === chaveUsada;
-    if (!jaPendente) pendencias.current[tipo] = { chave: chaveUsada, conteudo, valor, motivo, envelope, centavos, em: Date.now() };
+    pendencias.gravar(
+      tipo,
+      jaPendente ? { ...antes, envios: antes.envios + 1 } : { chave: chaveUsada, conteudo, valor, motivo, envelope, centavos, em: Date.now(), envios: 1 },
+      sessaoId,
+    );
     setGravando(true);
     const r = await chamarComRepeticao<RespostaDoMovimento>("/api/caixa/movimento", {
       tipo,
@@ -458,10 +511,12 @@ function JanelaDoMovimento({
       chave: chaveUsada,
     });
     // A resposta só mexe na pendência se ela ainda é a desta chave.
-    const minha = pendencias.current[tipo]?.chave === chaveUsada;
+    const agora = pendencias.ler(tipo);
+    const minha = agora?.chave === chaveUsada;
     // 2xx (gravou ou devolveu o já gravado) e 409 (o anterior já entrou) dizem o que houve com a chave: a pendência some. Outra
-    // recusa (senha errada, dado inválido) só a apaga se esta chave nunca ficou sem resposta (nada pode ter entrado com ela).
-    if (minha && (r.ok || r.status === 409 || (servidorRespondeu(r) && !jaPendente))) pendencias.current[tipo] = null;
+    // recusa (senha errada, dado inválido) só a apaga se a chave foi enviada uma vez só (contado AGORA, não no envio: uma
+    // recusa atrasada não apaga a pendência de um envio mais novo com a mesma chave, que pode ter entrado).
+    if (minha && (r.ok || r.status === 409 || (servidorRespondeu(r) && agora.envios === 1))) pendencias.gravar(tipo, null, sessaoId);
     if (!aberta.current) {
       // A janela fechou durante o envio: só relê a lista, se a resposta resolveu a pendência deste tipo.
       if (minha && servidorRespondeu(r)) aoRespostaAtrasada();
@@ -518,7 +573,7 @@ function JanelaDoMovimento({
       }
       sujo={sujo}
       aoMexer={() => setSujo(true)}
-      aoFechar={() => aoFechar(pendencias.current[tipo] !== null)}
+      aoFechar={() => aoFechar(pendencias.ler(tipo) !== null)}
       data-testid="janela-movimento"
     >
       <AjudaRecolhida>
