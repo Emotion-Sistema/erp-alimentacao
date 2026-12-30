@@ -124,11 +124,14 @@ it("Painéis, aba Estoque: o item em contagem na área não mostra o livre, o m�
     const linhas = lista.linhas.filter((l) => l.tipo === "item_do_estoque");
     const doItem = linhas.find((l) => l.tipo === "item_do_estoque" && l.itemId === itemId);
     const acabando = await origemDoNumero(db, quem, { alvo: "estoqueItens", area: "cafeteria", acabando: true, instante: e.agora });
+    // Os movimentos do item (a gaveta do consumo) também somem para quem conta (L1 da 2ª revisão do PR 761).
+    const movimentos = await origemDoNumero(db, quem, { alvo: "estoqueConsumo", itemId, area: "cafeteria", instante: e.agora });
     return {
       valores: doItem && doItem.tipo === "item_do_estoque" ? [doItem.emContagem, doItem.medioQ4 !== null, doItem.hojeQ4 !== null, doItem.giro !== null, doItem.dias !== null] : null,
       noFim: linhas.at(-1)?.tipo === "item_do_estoque" && linhas.at(-1)!.itemId === itemId,
       acabando: acabando.linhas.some((l) => l.tipo === "item_do_estoque" && l.itemId === itemId),
       noPainel: e.giro.find((g) => g.itemId === itemId)?.emContagem ?? null,
+      movimentos: movimentos.emContagem ? "escondidos" : movimentos.linhas.length,
     };
   };
   const vistas = { antes: [await ver(supervisor), await ver(gerente)] } as Record<string, unknown[]>;
@@ -141,8 +144,8 @@ it("Painéis, aba Estoque: o item em contagem na área não mostra o livre, o m�
   vistas.outraArea = await com("cozinha");
   vistas.aberta = await com("cafeteria");
   vistas.depois = [await ver(supervisor), await ver(gerente)];
-  const ve = { valores: [false, true, true, true, true], noFim: false, acabando: true };
-  const cego = { valores: [true, false, false, false, false], noFim: true, acabando: false };
+  const ve = { valores: [false, true, true, true, true], noFim: false, acabando: true, movimentos: 1 };
+  const cego = { valores: [true, false, false, false, false], noFim: true, acabando: false, movimentos: "escondidos" };
   expect(vistas.antes).toEqual([expect.objectContaining(ve), expect.objectContaining(ve)]);
   expect(vistas.outraArea).toEqual([expect.objectContaining(ve), expect.objectContaining(ve)]);
   expect(vistas.aberta).toEqual([expect.objectContaining(cego), expect.objectContaining(ve)]);
