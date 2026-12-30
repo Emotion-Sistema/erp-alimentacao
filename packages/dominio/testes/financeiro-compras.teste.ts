@@ -226,36 +226,74 @@ describe("a compra recebida vira conta a pagar (H11)", () => {
     expect(await contaDa(e.movimentoId)).toHaveLength(1);
   });
 
-  it("a compra com valor que não vira conta por um erro passageiro que não para (40001) avisa o financeiro depois de 24 horas, uma vez (3ª rodada, L1)", { timeout: 60_000 }, async () => {
+  const avisosDeDemora = async (movimentoId: string) =>
+    (
+      await sql<{ texto: string; resolvido: Date | null }>`
+        SELECT a.texto, ${RESOLVIDO_PELO_SISTEMA_EM} AS resolvido FROM fin_compra_demora_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${movimentoId}::bigint`.execute(db)
+    ).rows;
+  const contasDaEntrada = async (movimentoId: string) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_conta_pagar_compra WHERE movimento_id = ${movimentoId}::bigint`.execute(db)).rows[0]!.n;
+
+  it("24 horas com valor sem virar conta (40001 que não para): um aviso, a compra continua na fila, nunca uma 2ª conta, e o aviso some quando a conta nasce (PR 771, B1)", { timeout: 60_000 }, async () => {
     const e = await compra(1_700);
-    const avisos = async () =>
-      (await sql<{ texto: string }>`SELECT a.texto FROM fin_compra_falha_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows;
     await comErroSimulado("fin_conta_pagar_compra", e.movimentoId, "40001", async () => {
       await lancarComprasRecebidas(worker, { agora: minutos(23 * 60) });
-      expect(await avisos()).toEqual([]);
+      expect(await avisosDeDemora(e.movimentoId)).toEqual([]);
       const r = await lancarComprasRecebidas(worker, { agora: minutos(25 * 60) });
       expect(r.atrasadas).toBeGreaterThanOrEqual(1);
       await lancarComprasRecebidas(worker, { agora: minutos(48 * 60) });
     });
     expect(await tentativas(e.movimentoId)).toBe(0);
-    const lista = await avisos();
-    expect(lista).toHaveLength(1);
-    expect(lista[0]!.texto).toMatch(/^A compra de .+ em \d{2}\/\d{2}\/\d{4} não virou conta a pagar\. Lance à mão em Contas a pagar\.$/);
+    const [aviso] = await avisosDeDemora(e.movimentoId);
+    expect(aviso!.texto).toMatch(
+      /^A compra de .+ em \d{2}\/\d{2}\/\d{4} ainda não virou conta a pagar\. O sistema continua tentando: não lance à mão\. Se o pagamento for urgente, avise o programador\.$/,
+    );
+    expect(aviso!.resolvido).toBeNull();
+    // O aviso das 3 falhas (que tira da fila) não foi dado: a compra continua na fila.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_falha_aviso WHERE movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows[0]!.n).toBe(0);
+    await lancarComprasRecebidas(worker, { agora: minutos(49 * 60) });
+    expect(await contasDaEntrada(e.movimentoId)).toBe(1);
+    expect((await avisosDeDemora(e.movimentoId))[0]!.resolvido).toBeInstanceOf(Date);
+    // Nunca uma 2ª conta, com mais voltas (também ao mesmo tempo).
+    await Promise.all([1, 2, 3].map(() => lancarComprasRecebidas(worker, { agora: minutos(72 * 60) })));
+    expect(await contasDaEntrada(e.movimentoId)).toBe(1);
+    expect(await avisosDeDemora(e.movimentoId)).toHaveLength(1);
   });
 
-  it("24 horas sem virar conta avisam mesmo antes da 3ª falha; a 3ª falha depois não avisa de novo (um aviso por entrada; 3ª rodada, L1)", { timeout: 60_000 }, async () => {
+  it("a entrada antiga que recebe custo hoje não é avisada na hora: as 24 horas contam de quando passou a ter valor (PR 771, B1)", { timeout: 60_000 }, async () => {
+    const e = await compra(undefined);
+    // A entrada (e o começo do financeiro) de 30 horas atrás, só no banco de teste.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE fin_compra_inicio SET desde = least(desde, clock_timestamp() - interval '3 days')`.execute(trx);
+      await sql`UPDATE estoque_movimento SET criado_em = criado_em - interval '30 hours' WHERE id = ${e.movimentoId}::bigint`.execute(trx);
+    });
+    await lancarComprasRecebidas(worker);
+    expect(await avisosDeDemora(e.movimentoId)).toEqual([]);
+    await comErroSimulado("fin_conta_pagar_compra", e.movimentoId, "40001", async () => {
+      await corrigirCustoDaEntrada(db, socio, { movimentoId: e.movimentoId, itens: [{ ingredienteId: carne, valorCentavos: 4_444 }] });
+      await lancarComprasRecebidas(worker, { agora: minutos(60) });
+      expect(await avisosDeDemora(e.movimentoId)).toEqual([]);
+      await lancarComprasRecebidas(worker, { agora: minutos(25 * 60) });
+      expect(await avisosDeDemora(e.movimentoId)).toHaveLength(1);
+    });
+  });
+
+  it("o aviso das 24 horas e o das 3 falhas são separados: depois das 3 falhas, a compra sai da fila com o aviso de lançar à mão (PR 771, B1)", { timeout: 60_000 }, async () => {
     const e = await compra(1_800);
     await comErroSimulado("fin_conta_pagar_compra", e.movimentoId, "P0001", async () => {
       await lancarComprasRecebidas(worker);
       expect(await tentativas(e.movimentoId)).toBe(1);
       await lancarComprasRecebidas(worker, { agora: minutos(25 * 60) });
       expect(await tentativas(e.movimentoId)).toBe(2);
-      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_falha_aviso WHERE movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows[0]!.n).toBe(1);
+      expect(await avisosDeDemora(e.movimentoId)).toHaveLength(1);
       await lancarComprasRecebidas(worker, { agora: minutos(30 * 60) });
     });
     expect(await tentativas(e.movimentoId)).toBe(3);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_compra_falha_aviso WHERE movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows[0]!.n).toBe(1);
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'fin.conta_pagar.compra_falhou' AND dados->>'entradaId' = ${e.movimentoId}`.execute(db)).rows[0]!.n).toBe(1);
+    const tres = (await sql<{ texto: string }>`SELECT a.texto FROM fin_compra_falha_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows;
+    expect(tres).toHaveLength(1);
+    expect(tres[0]!.texto).toContain("Lance à mão em Contas a pagar.");
+    expect(await avisosDeDemora(e.movimentoId)).toHaveLength(1);
   });
 
   it("antes de contar a falha, confere se a conta já existe, se a entrada foi desfeita ou se o acerto já entrou (L2)", { timeout: 60_000 }, async () => {
@@ -390,7 +428,7 @@ describe("textoDaConta (L6)", () => {
 
 describe("os avisos da compra no catálogo (L4)", () => {
   it("título, ícone e o destino Contas a pagar, que exige financeiro.ver", () => {
-    for (const tipo of ["fin.conta_pagar.compra_desfeita", "fin.conta_pagar.compra_corrigida", "fin.conta_pagar.compra_incompleta", "fin.conta_pagar.compra_falhou"]) {
+    for (const tipo of ["fin.conta_pagar.compra_desfeita", "fin.conta_pagar.compra_corrigida", "fin.conta_pagar.compra_incompleta", "fin.conta_pagar.compra_falhou", "fin.conta_pagar.compra_demorando"]) {
       expect(aparenciaDoAviso(tipo, "alerta").titulo, tipo).not.toBe("Aviso");
       expect(destinoDoAviso("financeiro", tipo, "alerta", {}).destino?.caminho, tipo).toBe("/financeiro/contas-a-pagar");
       expect(destinoDoAviso("gerente", tipo, "alerta", {}).visivel, tipo).toBe(false);

@@ -474,9 +474,9 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 
 ### 3ª rodada da revisão do PR 768 (aprovado e juntado; os leves no PR 7, decisões do coordenador)
 - L1: a compra com valor que passa de 24 horas sem virar conta avisa o financeiro, seja qual for o erro (inclusive o
-  passageiro que não para, como um 40001 permanente), uma vez por entrada (a mesma marca `fin_compra_falha_aviso` e o mesmo
-  texto do aviso da 3ª falha; quem avisa primeiro marca, o outro não avisa de novo). No registro do worker, a volta que avisou
-  entra como alerta ("aviso"), não como linha comum.
+  passageiro que não para, como um 40001 permanente), uma vez por entrada. No registro do worker, a volta que avisou entra
+  como alerta ("aviso"), não como linha comum. **Corrigido na revisão do PR 771 (B1), abaixo:** o aviso é outro e a compra
+  continua na fila.
 - L2: **a compra que saiu da fila depois de 3 falhas não volta, mesmo se o custo for corrigido depois:** tem de ser lançada à
   mão em Contas a pagar, como o aviso pede.
 - L3: a regra da compra com fornecedor e sem nenhum custo (nem conta, nem aviso) ficou em destaque na D41, para o coordenador
@@ -531,8 +531,27 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   aprovação herdada só vem da versão que vale aprovada. Se quem aprovou perdeu o cargo, a conta nasce "a aprovar".
 - **D50. Um mês por modelo:** o mês que já tem conta (mesmo cancelada) não ganha outra pela despesa fixa; para uma segunda
   despesa no mesmo mês, uma conta avulsa.
+- **D52. O cargo Financeiro pode mudar e cancelar a conta gerada pela despesa fixa** (como qualquer conta a pagar,
+  `financeiro.gerenciar`; revisão do PR 771, L5). Se ele mudar, a conta volta para "a aprovar" (a aprovação herdada do modelo
+  vale só para a versão que nasceu). O modelo da despesa fixa continua só dos sócios e do administrador.
 - **D51. A tela das despesas fixas fica para o PR 7b** (visual Balcão, dentro do Financeiro): este PR entrega o servidor, as
   rotas (na matriz de permissões) e o rateio no detalhe da conta a pagar.
+
+### Revisão do PR 771 (reprovado no head 23aadcf8; decisões do coordenador)
+- **B1: o aviso das 24 horas não pode fazer a compra entrar em dobro.** A compra com valor há mais de 24 horas sem conta
+  continua na fila; o aviso é outro (`fin.conta_pagar.compra_demorando`, marca própria `fin_compra_demora_aviso` na 0214): "A
+  compra de <fornecedor> em <data> ainda não virou conta a pagar. O sistema continua tentando: não lance à mão. Se o pagamento
+  for urgente, avise o programador." Ele sai sozinho quando a conta nasce (ou a entrada é desfeita;
+  `fin_compra_demora_resolvida_em`). As 24 horas contam de quando a compra passou a ter valor (a entrada com custo, ou a
+  primeira correção de custo com valor), não da entrada. O aviso das 3 falhas ("Lance à mão") fica como estava: a compra sai
+  da fila; depois dele, o das 24 horas não vem.
+- L1: o banco só aceita a conta do "repetir" do mês anterior até o mês seguinte (o mês da loja).
+- L2: o worker só grava a conta da despesa fixa do "repetir"; na lançada à mão, não grava versão, parcela nem cancelamento.
+- L3: o mês que passa 24 horas do dia de gerar sem a conta nascer avisa, seja qual for o erro (o passageiro também); o aviso
+  sai sozinho quando a conta nasce.
+- L4: o reenvio da conta do mês é comparado com o que foi mandado na 1ª vez (o valor e o vencimento enviados, guardados na
+  ligação), nunca com o modelo de agora.
+- L5: D52 acima.
 
 ### Evidência
 - Migração **0214** (reservada pelo coordenador; conferida livre): `fin_despesa_fixa`, `_versao`, `_rateio`, `_aprovacao`,

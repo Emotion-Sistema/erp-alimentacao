@@ -97,8 +97,13 @@ CREATE TABLE fin_conta_pagar_despesa_fixa (
   despesa_versao_id     bigint NOT NULL REFERENCES fin_despesa_fixa_versao (id),
   automatica            boolean NOT NULL,
   despesa_aprovacao_id  bigint REFERENCES fin_despesa_fixa_aprovacao (id),
+  -- O que a pessoa mandou ao lançar à mão (null = o do modelo): o reenvio com a mesma chave é comparado com isto, nunca com o
+  -- modelo de agora (revisão do PR 771, L4).
+  valor_enviado         bigint CHECK (valor_enviado BETWEEN 1 AND 100000000000),
+  vencimento_enviado    date,
   CONSTRAINT fin_conta_pagar_despesa_fixa_mes UNIQUE (despesa_id, mes),
-  CONSTRAINT fin_conta_pagar_despesa_fixa_aprovacao CHECK (automatica OR despesa_aprovacao_id IS NULL)
+  CONSTRAINT fin_conta_pagar_despesa_fixa_aprovacao CHECK (automatica OR despesa_aprovacao_id IS NULL),
+  CONSTRAINT fin_conta_pagar_despesa_fixa_enviado CHECK (NOT automatica OR (valor_enviado IS NULL AND vencimento_enviado IS NULL))
 );
 CREATE TRIGGER fin_conta_pagar_despesa_fixa_imutavel BEFORE UPDATE OR DELETE ON fin_conta_pagar_despesa_fixa FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_conta_pagar_despesa_fixa_sem_truncate BEFORE TRUNCATE ON fin_conta_pagar_despesa_fixa FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
@@ -265,7 +270,15 @@ BEGIN
   IF cv.id IS NULL OR cv.competencia <> NEW.mes OR cv.categoria_id <> dv.categoria_id OR cv.fornecedor_id IS DISTINCT FROM dv.fornecedor_id OR cv.descricao <> dv.descricao THEN
     RAISE EXCEPTION 'A conta do mês tem a categoria, o fornecedor e a descrição da despesa fixa, e o mês como competência.' USING ERRCODE = 'check_violation';
   END IF;
+  -- O worker só grava a conta do "repetir" (revisão do PR 771, L2).
+  IF current_user = 'erp_worker' AND NOT NEW.automatica THEN
+    RAISE EXCEPTION 'O worker só grava a conta da despesa fixa gerada pelo "repetir".' USING ERRCODE = 'insufficient_privilege';
+  END IF;
   IF NEW.automatica THEN
+    -- Só do mês anterior ao seguinte (revisão do PR 771, L1): o "repetir" nunca lança meses distantes.
+    IF NEW.mes < (fin_mes_da_loja(conta.unidade_id) - interval '1 month')::date OR NEW.mes > (fin_mes_da_loja(conta.unidade_id) + interval '1 month')::date THEN
+      RAISE EXCEPTION 'A conta do "repetir" é só do mês anterior até o mês seguinte.' USING ERRCODE = 'check_violation';
+    END IF;
     SELECT * INTO parcela FROM fin_conta_pagar_parcela WHERE versao_id = cv.id AND numero = 1;
     IF NOT dv.repetir OR dv.desde > NEW.mes OR cv.valor_centavos <> dv.valor_centavos OR cv.parcelas <> 1
        OR parcela.vencimento IS DISTINCT FROM fin_vencimento_no_mes(NEW.mes, dv.dia_vencimento) OR parcela.linha_digitavel IS NOT NULL THEN
@@ -298,6 +311,7 @@ CREATE CONSTRAINT TRIGGER fin_conta_pagar_despesa_fixa_tem_ligacao AFTER INSERT 
 CREATE OR REPLACE FUNCTION fin_conta_pagar_worker_so_compra() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   origem text;
+  conta integer;
 BEGIN
   IF current_user <> 'erp_worker' THEN
     RETURN NEW;
@@ -311,6 +325,17 @@ BEGIN
   END IF;
   IF origem IS NULL OR origem NOT IN ('compra', 'despesa_fixa') THEN
     RAISE EXCEPTION 'O worker só grava a conta da compra recebida e a da despesa fixa.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  -- Na conta da despesa fixa lançada à mão, o worker não grava versão, parcela nem cancelamento (revisão do PR 771, L2).
+  IF origem = 'despesa_fixa' AND TG_TABLE_NAME <> 'fin_conta_pagar' THEN
+    IF TG_TABLE_NAME = 'fin_conta_pagar_parcela' THEN
+      SELECT v.conta_id INTO conta FROM fin_conta_pagar_versao v WHERE v.id = NEW.versao_id;
+    ELSE
+      conta := NEW.conta_id;
+    END IF;
+  END IF;
+  IF origem = 'despesa_fixa' AND EXISTS (SELECT 1 FROM fin_conta_pagar_despesa_fixa l WHERE l.conta_id = conta AND NOT l.automatica) THEN
+    RAISE EXCEPTION 'O worker não mexe na conta da despesa fixa lançada à mão.' USING ERRCODE = 'insufficient_privilege';
   END IF;
   RETURN NEW;
 END $$;
@@ -330,6 +355,27 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER fin_conta_pagar_aprovacao_do_worker BEFORE INSERT ON fin_conta_pagar_aprovacao FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_aprovacao_do_worker();
+
+-- ---------------------------------------------------------------- a compra que demora a virar conta (revisão do PR 771, B1)
+
+-- A compra com valor que passa de 24 horas (desde que passou a ter valor) sem virar conta: um aviso por entrada. A compra
+-- continua na fila (o aviso diz para não lançar à mão). Separado do aviso das 3 falhas (`fin_compra_falha_aviso`, 0212), que
+-- tira a compra da fila.
+CREATE TABLE fin_compra_demora_aviso (
+  movimento_id bigint PRIMARY KEY REFERENCES estoque_movimento (id),
+  aviso_id     bigint NOT NULL UNIQUE REFERENCES aviso (id),
+  em           timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TRIGGER fin_compra_demora_aviso_imutavel BEFORE UPDATE OR DELETE ON fin_compra_demora_aviso FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER fin_compra_demora_aviso_sem_truncate BEFORE TRUNCATE ON fin_compra_demora_aviso FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- O aviso da compra que demora sai sozinho quando a conta dela nasce (ou quando a entrada é desfeita).
+CREATE FUNCTION fin_compra_demora_resolvida_em(aviso bigint) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT least(
+    (SELECT c.criado_em FROM fin_conta_pagar_compra k JOIN fin_conta_pagar c ON c.id = k.conta_id WHERE k.movimento_id = d.movimento_id),
+    (SELECT min(x.criado_em) FROM estoque_movimento x WHERE x.estorno_de = d.movimento_id))
+  FROM fin_compra_demora_aviso d WHERE d.aviso_id = aviso
+$$;
 
 -- O aviso de falha se resolve sozinho quando a conta daquele mês nasce (à mão ou pelo worker).
 CREATE FUNCTION fin_despesa_fixa_falha_resolvida_em(aviso bigint) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$

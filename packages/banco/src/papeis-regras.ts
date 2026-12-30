@@ -320,13 +320,15 @@ export const PERMISSOES_DAS_TABELAS = `
       -- do modelo (o gatilho só deixa essa) e o aviso de falha. Tudo por coluna, sem o número nem a hora. O worker trava o
       -- modelo (FOR UPDATE, que pede o UPDATE; o gatilho de "nada muda" recusa qualquer mudança de verdade).
       IF to_regclass('public.fin_despesa_fixa') IS NOT NULL THEN
-        REVOKE INSERT, UPDATE ON fin_despesa_fixa, fin_despesa_fixa_versao, fin_despesa_fixa_rateio, fin_despesa_fixa_aprovacao, fin_conta_pagar_despesa_fixa, fin_despesa_fixa_falha FROM erp_app, erp_worker;
+        REVOKE INSERT, UPDATE ON fin_despesa_fixa, fin_despesa_fixa_versao, fin_despesa_fixa_rateio, fin_despesa_fixa_aprovacao, fin_conta_pagar_despesa_fixa, fin_despesa_fixa_falha, fin_compra_demora_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (movimento_id, aviso_id) ON fin_compra_demora_aviso TO erp_worker;
         GRANT INSERT (unidade_id, criado_por) ON fin_despesa_fixa TO erp_app;
         GRANT UPDATE ON fin_despesa_fixa TO erp_app, erp_worker;
         GRANT INSERT (despesa_id, versao, fornecedor_id, categoria_id, descricao, valor_centavos, dia_vencimento, repetir, desde, motivo, chave, por) ON fin_despesa_fixa_versao TO erp_app;
         GRANT INSERT (versao_id, frente, centesimos) ON fin_despesa_fixa_rateio TO erp_app;
         GRANT INSERT (despesa_id, versao, por) ON fin_despesa_fixa_aprovacao TO erp_app;
-        GRANT INSERT (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id) ON fin_conta_pagar_despesa_fixa TO erp_app, erp_worker;
+        GRANT INSERT (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id) ON fin_conta_pagar_despesa_fixa TO erp_worker;
+        GRANT INSERT (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id, valor_enviado, vencimento_enviado) ON fin_conta_pagar_despesa_fixa TO erp_app;
         GRANT INSERT (conta_id, versao, por) ON fin_conta_pagar_aprovacao TO erp_worker;
         GRANT INSERT (despesa_id, mes, erro, aviso_id) ON fin_despesa_fixa_falha TO erp_worker;
       END IF;
