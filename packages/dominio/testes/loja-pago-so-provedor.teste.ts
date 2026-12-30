@@ -341,13 +341,14 @@ describe("as conferências pedidas: um provedor que o worker não tem não trava
       pedidas.push({ chave: c.chave, id: x.pagamento, pedido: x.pedido, txid: x.txid! });
     }
     const [ruim, boa] = pedidas as [(typeof pedidas)[number], (typeof pedidas)[number]];
-    // Valor 0: tratarPagamentoPix recusa ("dados inválidos") e lança erro. A ruim foi pedida antes: vem primeiro na volta.
+    // Valor 0: "paga" com dados que o sistema não aceita. Desde a revisão do PR 719 (L3) a consulta devolve "invalida" em vez de
+    // lançar erro: conta como respondida (conferida) e como falha, sem efeito nenhum. A ruim foi pedida antes: vem primeiro.
     const pix = pixDe(worker);
     const comErro = Object.assign(comNome(pix, PIX_DESTE), {
       consultarCobranca: async (txid: string) =>
         txid === ruim.txid ? { situacao: "paga" as const, pagamento: { idPagamento: `RUIM${sufixo}`, txid, valorCentavos: 0, pagoEm: new Date() } } : pix.consultarCobranca(txid),
     });
-    expect(await conferirPagamentosPedidos(worker, comErro, { cartao: cartaoDe(worker) })).toMatchObject({ conferidas: 1, pagas: 1, falhas: 1 });
+    expect(await conferirPagamentosPedidos(worker, comErro, { cartao: cartaoDe(worker) })).toMatchObject({ conferidas: 2, pagas: 1, falhas: 1 });
     expect(await doCarrinho(boa.chave)).toMatchObject({ estado: "pago", pedida: false });
     expect(await efeitos(boa.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: 1 });
     // A ruim: respondida (a loja para de esperar), sem nenhum efeito; a conferência seguinte, com a resposta certa, confirma.
