@@ -564,3 +564,79 @@ test("L1 (4ª revisão do PR 696): 'O total mudou' lê a marca da fonte: a retom
   expect(s.cobrancas).toHaveLength(1);
 });
 
+test.describe("B1 (5ª revisão do PR 696): o 'Pagar' perdido foi aprovado e a pessoa mudou o pedido sem zerar", () => {
+  for (const como of ["aumentou para 2×", "trocou o item", "nada mudou"] as const)
+    test(`${como}: o Recomeçar ${como === "nada mudou" ? "mostra a senha deste pedido" : "mostra a senha de antes por cima, sem os itens nem o total de agora"}`, async ({ page }) => {
+      const s = new ServidorImitado(page);
+      s.cartao = true;
+      await s.abrir();
+      // 1× Cheddar para levar; o "Pagar com cartão" chega ao servidor e a resposta se perde.
+      await s.irAoPagamento();
+      s.perderPagar = true;
+      await page.getByRole("button", { name: /^Cartão/ }).click();
+      await expect(page.locator(".totem").getByRole("alert")).toContainText("Sem resposta agora");
+      s.perderPagar = false;
+      if (como !== "nada mudou") {
+        await page.getByRole("button", { name: "‹ Voltar" }).click();
+        await page.getByRole("button", { name: "‹ Voltar ao pedido" }).click();
+        await expect(s.tela("Seu pedido")).toBeVisible();
+        if (como === "aumentou para 2×") await page.getByRole("button", { name: "Mais" }).first().click();
+        else {
+          // Troca o Cheddar pelo Cheddar com bacon (o mesmo total no servidor imitado).
+          await page.getByRole("button", { name: "‹ Pedir mais" }).click();
+          await page.locator(".produto", { hasText: "Cheddar" }).first().click();
+          await page.getByRole("button", { name: /Bacon/ }).click();
+          await page.getByRole("button", { name: /^Adicionar · / }).click();
+          await page.getByRole("button", { name: /Ver pedido/ }).click();
+          await page.getByRole("button", { name: "Tirar Cheddar" }).first().click();
+          await expect(page.locator(".linhas .linha")).toHaveCount(1);
+        }
+        await expect(page.locator(".barra")).toContainText(como === "aumentou para 2×" ? "R$ 60,00" : "R$ 30,00");
+      }
+      // A maquininha aprova os R$ 30,00 do 1× Cheddar; a pessoa toca em Recomeçar.
+      s.cobrancas[0]!.estado = "pago";
+      await page.getByRole("button", { name: "Recomeçar" }).click();
+      if (como === "nada mudou") {
+        await expect(page.locator(".totem")).toHaveAttribute("data-tela", "pronto");
+        await expect(page.locator(".totem")).toContainText("048");
+        return;
+      }
+      const deAntes = page.getByRole("alertdialog", { name: "Senha do pedido anterior" });
+      await expect(deAntes).toContainText("048");
+      await expect(deAntes).toContainText("retire no caixa");
+      await expect(deAntes).not.toContainText("R$");
+      await expect(deAntes).not.toContainText("Cheddar");
+      await expect(page.locator(".totem")).not.toHaveAttribute("data-tela", "pronto");
+      await expect(s.tela("Pedido confirmado!")).toHaveCount(0);
+      await expect(page.locator(".resumo-mini")).toHaveCount(0);
+      // O pedido de agora continua na tela.
+      await page.getByRole("button", { name: "Continuar o pedido" }).click();
+      await expect(page.locator(".barra")).toContainText(como === "aumentou para 2×" ? "R$ 60,00" : "R$ 30,00");
+      expect(s.cobrancas).toHaveLength(1);
+    });
+
+  test("o cartão guardado foi pago há mais de 30 minutos: o Recomeçar só avisa (sem a senha) e o pedido de agora continua", async ({ page }) => {
+    const s = new ServidorImitado(page);
+    s.cartao = true;
+    await s.abrir();
+    await s.irAoPagamento();
+    await page.getByRole("button", { name: /^Cartão/ }).click();
+    await expect(s.tela("Pague no cartão")).toBeVisible();
+    await pararORelogio(page);
+    s.falhasDoCartao = 1;
+    await s.reiniciar();
+    await expect.poll(async () => (await page.clock.runFor(1), s.falhasDoCartao)).toBe(0);
+    await s.irAoProduto();
+    await page.getByRole("button", { name: /^Adicionar · / }).click();
+    s.cobrancas[0]!.estado = "pago";
+    s.agora += 180 * 60_000;
+    await page.getByRole("button", { name: "Recomeçar" }).click();
+    const aviso = page.getByRole("alertdialog", { name: "Alguém pagou e não viu a senha" });
+    await expect(aviso).toContainText("É seu? Procure o caixa");
+    await expect(aviso).not.toContainText("048");
+    await expect(page.locator(".totem")).not.toHaveAttribute("data-tela", "pronto");
+    await page.getByRole("button", { name: "Continuar o pedido" }).click();
+    await expect(page.locator(".barra")).toContainText("1 item");
+  });
+});
+

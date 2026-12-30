@@ -987,17 +987,19 @@ describe("4ª revisão do PR 696: o fim que o Recomeçar acha diz se é do Pagar
     expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: true, modo: "levar", fim: { estado: "pago" } });
   });
 
-  it("o 'Pagar' perdido DESTA tela (o mesmo pedido) foi aprovado: o fim é do Pagar desta tela", async () => {
-    const a = await perderOCartao(paraLevar());
+  it("o 'Pagar' perdido DESTA tela (o mesmo pedido, o mesmo total) foi aprovado: o fim é do Pagar desta tela", async () => {
+    const p = paraLevar();
+    const a = await perderOCartao(p);
     await aprovar(a.txid!);
-    expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: false, modo: "levar", fim: { estado: "pago" } });
+    expect(await fonte.resolverSemResposta({ pedido: p, totalCentavos: 2500, comConta: false })).toMatchObject({ deAntes: false, modo: "levar", fim: { estado: "pago" } });
   });
 
   it("o cartão guardado deste pedido (o Pagar desta página, mostrado) foi aprovado: o fim é do Pagar desta tela", async () => {
-    const a = await fonte.pagarComCartao(paraLevar(), 2500);
+    const p = paraLevar();
+    const a = await fonte.pagarComCartao(p, 2500);
     fonte.mostrada(a, "levar");
     await aprovar(await txidDe(a.id));
-    expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: false, modo: "levar", fim: { estado: "pago" } });
+    expect(await fonte.resolverSemResposta({ pedido: p, totalCentavos: 2500, comConta: false })).toMatchObject({ deAntes: false, modo: "levar", fim: { estado: "pago" } });
   });
 
   it("o 'Pagar' perdido de um pedido que já zerou foi aprovado: o fim é de antes", async () => {
@@ -1005,6 +1007,59 @@ describe("4ª revisão do PR 696: o fim que o Recomeçar acha diz se é do Pagar
     fonte.novoPedido();
     await aprovar(a.txid!);
     expect(await fonte.resolverSemResposta()).toMatchObject({ deAntes: true, fim: { estado: "pago" } });
+  });
+});
+
+describe("5ª revisão do PR 696: o fim só é do Pagar desta tela se a cobrança for do pedido COMO ELE ESTÁ AGORA", () => {
+  const aprovar = async (txid: string) => avisar((await maquininha.aprovar(txid)).aviso);
+  const umCheddar = (): PedidoDoTotem => ({ ...novoPedido(), modo: "levar" });
+  type Mudanca = "aumentou para 2×" | "trocou o item (mesmo total)" | "o total mudou" | "nada mudou";
+  const mudar = (p: PedidoDoTotem, como: Mudanca): { pedido: PedidoDoTotem; total: number } =>
+    como === "aumentou para 2×"
+      ? { pedido: { ...p, itens: [{ ...p.itens[0]!, quantidade: 2 }] }, total: 5000 }
+      : como === "trocou o item (mesmo total)"
+        ? { pedido: { ...p, itens: [{ ...p.itens[0]!, observacao: "sem cebola" }] }, total: 2500 }
+        : como === "o total mudou"
+          ? { pedido: p, total: 2600 }
+          : { pedido: p, total: 2500 };
+
+  for (const como of ["aumentou para 2×", "trocou o item (mesmo total)", "o total mudou", "nada mudou"] as const) {
+    it(`B1: 'Pagar' perdido de 1× aprovado; a pessoa ${como} sem zerar; Recomeçar: ${como === "nada mudou" ? "do Pagar desta tela" : "de antes"}`, async () => {
+      const p = umCheddar();
+      const a = await perderOCartao(p);
+      const agora = mudar(p, como);
+      await aprovar(a.txid!);
+      expect(await fonte.resolverSemResposta({ pedido: agora.pedido, totalCentavos: agora.total, comConta: false })).toMatchObject({
+        deAntes: como !== "nada mudou",
+        modo: "levar",
+        fim: { estado: "pago" },
+      });
+    });
+    it(`B1: cartão deste pedido guardado e aprovado; a pessoa ${como} sem zerar; Recomeçar: ${como === "nada mudou" ? "do Pagar desta tela" : "de antes"}`, async () => {
+      const p = umCheddar();
+      const a = await fonte.pagarComCartao(p, 2500);
+      fonte.mostrada(a, "levar");
+      const agora = mudar(p, como);
+      await aprovar(await txidDe(a.id));
+      expect(await fonte.resolverSemResposta({ pedido: agora.pedido, totalCentavos: agora.total, comConta: false })).toMatchObject({
+        deAntes: como !== "nada mudou",
+        fim: { estado: "pago" },
+      });
+    });
+  }
+
+  it("sem o pedido de agora (ou sem o total dele), todo fim é de antes", async () => {
+    const p = umCheddar();
+    const a = await perderOCartao(p);
+    await aprovar(a.txid!);
+    expect(await fonte.resolverSemResposta({ pedido: p, totalCentavos: null, comConta: false })).toMatchObject({ deAntes: true });
+  });
+
+  it("a conta do app entrou depois do 'Pagar' perdido: o fim é de antes", async () => {
+    const p = umCheddar();
+    const a = await perderOCartao(p);
+    await aprovar(a.txid!);
+    expect(await fonte.resolverSemResposta({ pedido: p, totalCentavos: 2500, comConta: true })).toMatchObject({ deAntes: true });
   });
 });
 

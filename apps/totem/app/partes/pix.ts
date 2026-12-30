@@ -400,7 +400,8 @@ export function acoesDoPix({
   const resolverOPerdido = async (): Promise<"segue" | "sem_confirmacao" | false> => {
     if (!fonte.resolverSemResposta) return "segue";
     try {
-      const r = await fonte.resolverSemResposta();
+      // O pedido como está agora: o fim só é do "Pagar" desta tela se a cobrança for deste pedido, com este total (B1 da 5ª revisão).
+      const r = await fonte.resolverSemResposta({ pedido, totalCentavos: revisao?.totalCentavos ?? null, comConta: contaRef.current !== null });
       if (!r) return "segue";
       // O cartão perdido acabou sem confirmação: segue, mas com a frase da H303, nunca "nada foi cobrado" (B2 da re-revisão). Vale o
       // que o Recomeçar descobriu, seja de quem for a cobrança (B1 da revisão do PR 696: depois de a página reabrir ou de o pedido

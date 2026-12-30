@@ -1777,8 +1777,13 @@ na gestão, no worker e no servidor do totem (o `compose.yml` ainda não define)
     fica como antes. **O fim de uma cobrança que não é a do "Pagar" desta tela** (a guardada de antes, ou o "Pagar" perdido de outro
     pedido; 4ª revisão) vai pelo mesmo caminho da porta do Pagar e da retomada: a janela "Senha do pedido anterior… É seu?" com a
     senha e o modo DELA (devolvida: "O pedido anterior não pôde ser feito"), sem os itens nem o total do pedido de agora, que
-    continua na tela. A fonte diz qual é qual (`deAntes`): o "Pagar" desta tela é a mesma chave e o mesmo número do pedido; a
-    guardada é deste pedido só se o dono dela for o número de agora. Nunca pela ordem dos acontecimentos;
+    continua na tela. A fonte diz qual é qual (`deAntes`), e o fim só é "desta tela" se a cobrança for **do pedido como ele está
+    agora** (5ª revisão): a tela manda o pedido de agora, o total que ela mostra e se a conta está ligada, e a fonte compara com a
+    tentativa do "Pagar" (o mesmo pedido, já que cada item novo ou trocado faz outro; o mesmo número do pedido; o mesmo total; a
+    mesma conta), a regra com que a porta do Pagar reaproveita a chave. Vale para o "Pagar" perdido (a mesma chave) e para o cartão
+    guardado (a cobrança dessa tentativa). A pessoa aumentou ou trocou o pedido depois do "Pagar" perdido, a página reabriu, o pedido
+    zerou ou não há total na tela: o fim é de antes. O antigo (mais de 30 min) só avisa, sem a senha, nos dois caminhos. Nunca pela
+    ordem dos acontecimentos, e a revisão de agora nunca vai para uma cobrança de outra revisão;
   - **a retomada com um pedido em montagem** (`soNaTela`; 3ª revisão) segue a regra de quem está ali: o cartão guardado sem
     confirmação marca este pedido antes de sair do aparelho;
   - **só a retomada do descanso** (ninguém pediu nada ainda; L12) marca apenas a cobrança do número do pedido de agora;

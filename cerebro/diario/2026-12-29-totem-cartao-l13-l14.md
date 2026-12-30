@@ -54,3 +54,11 @@ Branch `fix/totem-cartao-l13-l14`, sem migração, sem hipótese nova (só ajust
 - Testes: unidade (guardado pago e devolvido, Pagar perdido de antes da página, do pedido zerado e desta tela; guardado deste
   pedido) e tela (guardado pago e devolvido; L1). Sabotagens vermelhas e desfeitas por cópia de segurança.
 
+## 5ª revisão do PR 696 (corrigido no mesmo PR; decisão do coordenador)
+- **B1:** o fim só é "desta tela" se a cobrança for do pedido como ele está agora. `resolverSemResposta({ pedido, totalCentavos,
+  comConta })` compara com a tentativa (o mesmo pedido, número, total, conta e entrada), no "Pagar" perdido e no cartão guardado. O
+  pedido aumentado ou trocado depois do "Pagar" perdido vira "senha de antes" por cima; o antigo só avisa nos dois caminhos.
+- Testes: unidade (aumentou, trocou o item com o mesmo total, total mudou, nada mudou; no "Pagar" perdido e no cartão guardado; sem
+  total; com a conta) e tela (aumentou, trocou, nada mudou, antigo pelo Recomeçar). Sabotagem "só pelo número": 8 vermelhos na
+  unidade e 2 na tela; desfeita por cópia de segurança.
+

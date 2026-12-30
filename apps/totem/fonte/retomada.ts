@@ -3,7 +3,7 @@
  * ainda vê a senha (faxina, defeito 11). Só a referência da cobrança e se é comer aqui ou levar; nada da pessoa nem do pedido.
  * Some quando a cobrança acaba e o cliente já viu o fim dela. É só da fonte real (fora de `tipos.ts`, que é comum às duas).
  */
-import type { CobrancaNaTela, ModoDeComer, SituacaoDoPagamento } from "./tipos";
+import type { CobrancaNaTela, ModoDeComer, PedidoDoTotem, SituacaoDoPagamento } from "./tipos";
 
 export type FimDaCobranca = Extract<SituacaoDoPagamento, { estado: "pago" | "devolvido" }>;
 /** `cobranca`: a que ainda espera, o Pix (com o QR) ou o cartão na maquininha (T5-2c), que volta pelas rotas do cartão. */
@@ -14,6 +14,12 @@ export type Retomada = { modo: ModoDeComer; cobranca: CobrancaNaTela } | { modo:
  * modo do pedido de agora, e o pedido de agora continua. `antiga`: só o aviso, sem a senha.
  */
 export type FimNoRecomecar = { modo: ModoDeComer; fim: FimDaCobranca; deAntes: boolean; antiga?: boolean };
+/**
+ * O pedido como ele está agora na tela, para o Recomeçar saber se o fim é do "Pagar" dele (B1 da 5ª revisão do PR 696): o mesmo
+ * pedido (cada item novo, ou trocado, é outro), o total que a tela mostra agora e se a conta do app está ligada. Sem ele, ou sem o
+ * total, todo fim é de antes.
+ */
+export type PedidoNaTela = { pedido: PedidoDoTotem; totalCentavos: number | null; comConta: boolean };
 
 /** O Pagar achou uma cobrança de antes que já acabou e ninguém viu: em vez de gerar outra, a tela mostra o fim dela. */
 export class FimDaCobrancaDeAntes extends Error {
@@ -79,7 +85,7 @@ export interface RetomaCobranca {
    * no aparelho (B1 da 3ª revisão do PR 696): na maquininha, cancela perguntando a ela (não deixou: erro); sem confirmação, marca e diz;
    * pago, o fim. O Pix guardado não mexe.
    */
-  resolverSemResposta(): Promise<FimNoRecomecar | { modo: ModoDeComer; cobranca: CobrancaNaTela } | { semConfirmacao: true } | null>;
+  resolverSemResposta(atual?: PedidoNaTela): Promise<FimNoRecomecar | { modo: ModoDeComer; cobranca: CobrancaNaTela } | { semConfirmacao: true } | null>;
   /** Há cobrança guardada (ou um "Pagar" sem resposta) por resolver agora. O fim antigo não: espera calado o próximo Pagar. */
   pendente(): boolean;
   /** A senha ou a devolução já esteve na tela e saiu: esquece. Só a tela sabe disso; saber o fim não basta. */

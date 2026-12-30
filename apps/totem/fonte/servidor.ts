@@ -23,6 +23,7 @@ import {
   gavetaDoNavegador,
   type FimDaCobranca,
   type FimNoRecomecar,
+  type PedidoNaTela,
   type Gaveta,
   type Guardada,
   type Retomada,
@@ -888,19 +889,28 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
       vezDoPedido += 1;
     },
 
-    async resolverSemResposta(): Promise<FimNoRecomecar | { semConfirmacao: true } | null> {
+    async resolverSemResposta(atual?: PedidoNaTela): Promise<FimNoRecomecar | { semConfirmacao: true } | null> {
       await pagarAcabar();
+      /**
+       * A tentativa é a do pedido COMO ELE ESTÁ AGORA na tela (B1 da 5ª revisão): o mesmo pedido (cada item novo ou trocado faz outro),
+       * o mesmo número, o mesmo total e a mesma conta, a regra com que a porta do Pagar reaproveita a chave. Qualquer diferença (a
+       * pessoa aumentou o pedido depois do "Pagar" perdido, a página reabriu, o pedido zerou): o fim é de antes.
+       */
+      const doPedidoComoEstaAgora = (t: Tentativa | null | undefined) =>
+        !!t && !!atual && atual.totalCentavos !== null && tentativas.get(atual.pedido) === t && t.vez === vezDoPedido && t.total === atual.totalCentavos && t.comConta === atual.comConta && t.entrada === entrada;
       if (naTela.pagando !== null) {
-        // De quem é o "Pagar" perdido (B1 da 4ª revisão): o desta tela é a tentativa dele (a mesma chave) e do número do pedido de
-        // agora. O de outro pedido (a página reabriu, ou o pedido zerou) é cobrança de antes.
+        // De quem é o "Pagar" perdido (B1 da 4ª e da 5ª revisão): o desta tela é a tentativa dele (a mesma chave) e do pedido como
+        // ele está agora.
         const chave = naTela.pagando;
         const dela = semResposta;
-        const doPagarDestaTela = dela?.chave === chave && dela.vez === vezDoPedido;
+        const doPagarDestaTela = dela?.chave === chave && doPedidoComoEstaAgora(dela);
         const fim = await acertarSemResposta();
         if (fim === "sem_confirmacao") return { semConfirmacao: true };
         if (fim === "pago") {
-          const { tela, g } = await verGuardada();
-          return g && tela && (tela.estado === "pago" || tela.estado === "devolvido") ? { modo: g.modo, fim: tela as FimDaCobranca, deAntes: !doPagarDestaTela } : null;
+          const { tela, g, antiga } = await verGuardada();
+          if (!g || !tela || (tela.estado !== "pago" && tela.estado !== "devolvido")) return null;
+          // Antiga (mais de 30 min): só o aviso, como na porta do Pagar e no cartão guardado.
+          return antiga ? { modo: g.modo, fim: tela as FimDaCobranca, deAntes: true, antiga: true } : { modo: g.modo, fim: tela as FimDaCobranca, deAntes: !doPagarDestaTela };
         }
       }
       // O cartão guardado no aparelho (B1 da 3ª revisão do PR 696): o Recomeçar também o resolve, como a porta do Pagar, antes de
@@ -912,10 +922,11 @@ export function criarFonteDoServidor(o: OpcoesDaFonteDoServidor = {}): FonteDoTo
         if (situacao === "sem_resposta") throw NADA_SEI();
         if (!g || !tela) return null;
         if (tela.estado === "sem_confirmacao") return { semConfirmacao: true };
-        // Paga ou devolvida: o fim dela, marcado como de antes se não é do pedido de agora (o dono é o número do Pagar que a criou, ou
-        // da tela que a assumiu; a guardada de antes de a página abrir não tem dono). Antiga: só o aviso, como na porta do Pagar.
+        // Paga ou devolvida: o fim dela, marcado como de antes se não é a cobrança do "Pagar" do pedido como ele está agora (B1 da 5ª
+        // revisão; o número do pedido só não basta: ele só muda ao zerar). Antiga: só o aviso, como na porta do Pagar.
         if (tela.estado === "pago" || tela.estado === "devolvido") {
-          const deAntes = donos.get(g.cobrancaId) !== vezDoPedido;
+          const t = atual ? tentativas.get(atual.pedido) : undefined;
+          const deAntes = !(t?.cobrancaId === g.cobrancaId && doPedidoComoEstaAgora(t));
           return antiga ? { modo: g.modo, fim: tela as FimDaCobranca, deAntes: true, antiga: true } : { modo: g.modo, fim: tela as FimDaCobranca, deAntes };
         }
         if (situacao !== "na_maquininha") return null;
