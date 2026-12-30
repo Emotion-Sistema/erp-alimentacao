@@ -1569,7 +1569,9 @@ function giroDoEstoque(de: TrechoSql, ate: TrechoSql, instante: TrechoSql, areas
       SELECT v.item_id, v.area, sum(${CONSUMO_DO_LIQUIDO}) AS consumo FROM (${liquidosDoEstoque(de, ate, instante, areas)}) v
       GROUP BY v.item_id, v.area HAVING sum(${CONSUMO_DO_LIQUIDO}) > 0
     ), c28 AS (
-      SELECT v.item_id, v.area, sum(${CONSUMO_DO_LIQUIDO}) AS consumo
+      -- O consumo dos últimos 28 dias e o primeiro dia com consumo dentro deles (L2 da 2ª revisão do PR 761).
+      SELECT v.item_id, v.area, sum(${CONSUMO_DO_LIQUIDO}) AS consumo,
+        min((v.criado_em AT TIME ZONE ${fuso})::date) FILTER (WHERE ${CONSUMO_DO_LIQUIDO} > 0) AS primeiro
       FROM (${liquidosDoEstoque(inicio28, sql`${instante} + interval '1 microsecond'`, instante, areas)}) v
       JOIN c ON c.item_id = v.item_id AND c.area = v.area GROUP BY v.item_id, v.area
     ), agora AS (
@@ -1585,6 +1587,13 @@ function giroDoEstoque(de: TrechoSql, ate: TrechoSql, instante: TrechoSql, areas
       JOIN c ON c.item_id = l.item_id AND c.area = l.area WHERE m.criado_em >= ${de} AND l.local IN ('em_uso', 'guardado')
     ), pontas AS (
       SELECT c.item_id, c.area, c.consumo, coalesce(c28.consumo, 0) AS consumo28,
+        -- Os dias de movimento (L2 da 2ª revisão do PR 761): desde o primeiro consumo do item, até no máximo 28. Com consumo
+        -- antes da janela, são 28; a loja recém-aberta divide pelos dias que já teve.
+        CASE WHEN EXISTS (
+            SELECT 1 FROM estoque_movimento_item mi JOIN estoque_movimento m ON m.id = mi.movimento_id
+            WHERE mi.item_id = c.item_id AND m.tipo IN ('consumo', 'producao') AND mi.quantidade < 0 AND m.criado_em < ${inicio28})
+          THEN ${DIAS_DO_CONSUMO_DOS_DIAS}
+          ELSE least(${DIAS_DO_CONSUMO_DOS_DIAS}, greatest(1, ${dia} - coalesce(c28.primeiro, ${dia}) + 1)) END AS dias_de_movimento,
         coalesce(a.livre, 0) - coalesce((SELECT sum(x.quantidade) FROM linhas x WHERE x.item_id = c.item_id AND x.area = c.area AND x.criado_em > ${instante} AND x.livre), 0) AS livre,
         coalesce(a.q, 0) - coalesce((SELECT sum(x.quantidade) FROM linhas x WHERE x.item_id = c.item_id AND x.area = c.area AND x.criado_em > ${fim}), 0) AS no_fim,
         ${o.cego} AND EXISTS (
@@ -1606,7 +1615,8 @@ function giroDoEstoque(de: TrechoSql, ate: TrechoSql, instante: TrechoSql, areas
       CASE WHEN NOT p.em_contagem THEN ${Q4(sql`greatest(md.medio, 0)`)} END AS medio_q4,
       CASE WHEN NOT p.em_contagem AND ${o.comAgora} THEN ${Q4(sql`greatest(p.livre, 0)`)} END AS hoje_q4,
       CASE WHEN NOT p.em_contagem AND md.medio > 0 THEN round(p.consumo / md.medio, 2) END AS giro,
-      CASE WHEN NOT p.em_contagem AND ${o.comAgora} AND p.consumo28 > 0 THEN round(greatest(p.livre, 0) / (p.consumo28 / ${DIAS_DO_CONSUMO_DOS_DIAS}), 1) END AS dias
+      CASE WHEN NOT p.em_contagem AND ${o.comAgora} AND p.consumo28 > 0 THEN round(greatest(p.livre, 0) / (p.consumo28 / p.dias_de_movimento), 1) END AS dias,
+      CASE WHEN ${o.comAgora} THEN p.dias_de_movimento END AS dias_de_movimento
     FROM pontas p JOIN medio md ON md.item_id = p.item_id AND md.area = p.area
     JOIN estoque_item e ON e.id = p.item_id LEFT JOIN ingrediente i ON i.id = e.ingrediente_id LEFT JOIN ficha f ON f.id = e.preparo_id`;
 }
@@ -1622,6 +1632,7 @@ type LinhaDoGiro = {
   hoje_q4: string | null;
   giro: string | null;
   dias: string | null;
+  dias_de_movimento: number | null;
 };
 const itemDoGiro = (x: LinhaDoGiro): ItemDoGiro => ({
   itemId: x.item_id,
@@ -1635,6 +1646,7 @@ const itemDoGiro = (x: LinhaDoGiro): ItemDoGiro => ({
   hojeQ4: x.hoje_q4 === null ? null : Number(x.hoje_q4),
   giro: x.giro === null ? null : Number(x.giro).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
   dias: x.dias === null ? null : Number(x.dias).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+  diasDeMovimento: x.dias_de_movimento,
 });
 /** Os que acabam primeiro antes; depois o maior consumo; os em contagem (cega) no fim, sem influir na ordem. */
 const ORDEM_DO_GIRO = sql`g.em_contagem, g.dias ASC NULLS LAST, g.consumo_q4 DESC, g.item_id, g.area`;
@@ -1758,6 +1770,25 @@ async function listaDoEstoque(
 
   // Os movimentos de um item numa área: o consumo (o que forma o número do giro) ou a produção e a sobra (D6).
   const sobra = d.alvo === "estoqueSobra";
+  // Contagem cega (L1 da 2ª revisão do PR 761): com contagem aberta do item numa das áreas, quem conta não vê os movimentos
+  // nem a sobra (quantos houve e de quanto dão ideia do que tem), como o histórico do estoque. Volta quando a contagem fechar.
+  if (cego) {
+    const emContagem = (
+      await sql<{ ok: boolean }>`
+        SELECT EXISTS (SELECT 1 FROM estoque_contagem ct JOIN estoque_contagem_item ci ON ci.contagem_id = ct.id
+          WHERE ci.item_id = ${d.itemId!} AND ct.area = ANY(${areas}::text[])
+            AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim fim WHERE fim.contagem_id = ct.id)) AS ok`.execute(db)
+    ).rows[0]!.ok;
+    if (emContagem)
+      return {
+        ...comum,
+        titulo: sobra ? "Sobra x produzido: em contagem" : "Consumo: em contagem",
+        emContagem: true,
+        soma: { ...vazia, eventos: null, q4: null, sobraQ4: null },
+        paginas: 1,
+        linhas: [],
+      };
+  }
   const parte = sobra
     ? sql`CASE WHEN v.tipo = 'producao' AND v.net > 0 THEN v.net WHEN v.tipo = 'perda' AND v.motivo = 'sobra_descartada' THEN -v.net ELSE 0 END`
     : CONSUMO_DO_LIQUIDO;

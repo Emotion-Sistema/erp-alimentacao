@@ -379,6 +379,8 @@ export type LinhaDaListaDeOrigem =
 
 export type ListaDeOrigem = {
   alvo: AlvoDaOrigem;
+  /** Estoque: o item está em contagem (cega) e a lista vem vazia, sem a soma (L1 da 2ª revisão do PR 761). */
+  emContagem?: boolean;
   serie: SerieDaOrigem;
   /** "Vendas", "Pedidos", "11h", o nome do produto. */
   titulo: string;
@@ -648,8 +650,13 @@ export type ItemDoGiro = {
   hojeQ4: number | null;
   /** Consumo ÷ estoque médio, com 2 casas (texto); nulo sem estoque médio. */
   giro: string | null;
-  /** O livre ÷ o consumo por dia dos últimos 28 dias (como a reposição), com 1 casa (texto); nulo sem consumo. */
+  /**
+   * O livre ÷ o consumo por dia (como a reposição), com 1 casa (texto); nulo sem consumo. O consumo por dia divide pelos
+   * dias desde o primeiro consumo do item, até no máximo 28 (`diasDeMovimento`; L2 da 2ª revisão do PR 761).
+   */
   dias: string | null;
+  /** Por quantos dias o consumo foi dividido (até 28; menos: o item tem menos de 28 dias de movimento). Nulo no anterior. */
+  diasDeMovimento: number | null;
 };
 /** Sobra de produção x produzido (D6), por preparo da casa numa área. */
 export type SobraDoPreparo = {
