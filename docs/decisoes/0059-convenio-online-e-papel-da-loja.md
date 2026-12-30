@@ -768,10 +768,22 @@ desconto de funcionário).
    `permissoesDoTotem` recusa a inserção sem as colunas.
 3. Nenhuma permissão em sequência para a loja e o totem (a identidade GENERATED ALWAYS não pede permissão na sequência a quem
    insere sem o id; nenhuma tabela deles tem `serial`, e nenhuma função que eles alcançam sem SECURITY DEFINER usa sequência).
+   Isso **dificulta**, mas não impede, gastar a sequência (revisão do PR 750, L1): o INSERT permitido também gasta um número a
+   cada linha, e um INSERT que falha (recusado por um gatilho ou desfeito) gasta o número do mesmo jeito; na revisão, cerca de
+   1 milhão de números em 12 s. Uma sequência integer (pedido, rodada, item, ticket) ainda chega ao fim, só mais devagar.
+   **Pendência (não feita):** passar essas colunas para `bigint` ou criar um alarme de sequência alta (por exemplo, acima de
+   metade do máximo, aviso urgente à gerência).
 4. Uma linha de código: a avaliação da reposição (`estoque-reposicao-estado.ts`, que a baixa do pedido online chama no papel da
    loja) não grava mais `atualizado_em` na inserção (o padrão da coluna) e põe `clock_timestamp()` na mudança, como antes.
 5. A migração 0203 troca os GRANTs quando o papel existe, com `lock_timeout`; a volta devolve exatamente os de antes (as tabelas
    inteiras, o USAGE em todas as sequências menos a da matrícula, e o do totem nas das tabelas dele).
+
+**Se a implantação falhar depois de migrar (revisão do PR 750, L2).** A volta automática do atualizador
+(`infra/homologacao/atualizar.sh`, função `voltar`) troca o código e NÃO desfaz o banco nem roda o `migrar` da versão antiga. A
+loja antiga grava `atualizado_em` na inserção da avaliação da reposição (`estoque_reposicao_estado`), coluna que a loja deixou de
+poder inserir: a baixa do pedido online pela loja (o pagar na entrega e a fatura inteira) falha inteira, sem gravar nada. O
+conserto é rodar o `migrar` da versão ANTIGA (`compose <versão antiga> run --rm migrar`): o `papeis.ts` dela reaplica as
+permissões daquela versão e devolve o INSERT da coluna; a 0203 não precisa ser revertida. Registrado na skill `publicar`.
 
 **O que ficou com hora escrita pelo código** (não é a hora que o banco preenche; o próprio código calcula): os prazos
 (`expira_em` do código de entrada, da reserva, da cobrança e do Pix simulado), a janela dos contadores de limite (`janela`, que a
@@ -797,3 +809,95 @@ o funcionário do desconto, o ponto de venda, a anonimização do contato, o est
 onde o gatilho continua alcançável, o mesmo ataque só com as colunas da loja ainda bate no gatilho. `loja-papel.teste.ts` e
 `ensaio-local.sh`: as funções alcançadas contam também a inserção e a mudança por coluna; o ensaio confere os 4 papéis públicos
 (tabela inteira, id, hora e sequências) e a loja tentando o próximo id da auditoria e do movimento e um número de pedido.
+
+## Adendo S4 (30/12/2026, migração 0208): a loja só mexe no estoque na baixa e na reserva do próprio pedido online (RC-01)
+
+**O furo.** Condição: alguém executar SQL como a loja (`erp_loja`), com o processo invadido. A loja tinha INSERT em
+`estoque_movimento` com as colunas `chave` e `assinatura` (papeis-regras.ts) e lia a rodada aberta do balcão. A chave da baixa
+de uma rodada é `pedido_rodada:<id>:<criada_em em microssegundos>` (pedidos.ts). O revisor provou, e a reprodução em PostgreSQL
+real com o papel da loja confirmou:
+- **Com a assinatura errada:** a loja grava o movimento com a chave da rodada aberta do balcão; quando o atendente toca em
+  enviar, recebe "Este lançamento já foi gravado com outros dados" (duas vezes seguidas, igual). O movimento não se apaga: a
+  rodada fica presa. Dá para repetir em cada rodada aberta.
+- **Com a assinatura CERTA (o cenário que faltava testar):** a assinatura é um resumo da ficha técnica e do número do pedido
+  (estoque.ts, `assinar`), e dá para calcular. O envio do atendente responde normalmente (`repetido: false`), cria o ticket e a
+  rodada vai para a cozinha ENVIADA, ligada ao movimento plantado, que não tem linha nenhuma: o estoque NÃO baixa (na
+  reprodução, a carne ficou em 500000 g antes e depois). Sem erro, sem aviso: o pior dos dois. Fere o RC-01.
+- **O resto do estoque (A5 e A6 da sondagem):** a loja gravava uma entrada inventada inteira (movimento, linha, item do
+  movimento, saldo e total do item batendo entre si: estoque que não existe, invisível para `conferirEstoque`) e mudava o saldo
+  direto.
+- **A reserva ("algo parecido"):** a loja reservava a rodada aberta do balcão (o atendente não lançava nem tirava mais item: "A
+  rodada está reservada aguardando o pagamento", até a reserva vencer, e de novo) e soltava a reserva do Pix de outro cliente
+  ainda esperando o pagamento.
+
+**A correção (no molde da 0182).** Gatilhos só para `current_user = 'erp_loja'` (o WHEN é avaliado na gravação: o que as
+funções do sistema gravam roda como o dono e não entra), funções SECURITY DEFINER com o caminho de busca fixo, só leitura, sem
+EXECUTE para ninguém:
+1. **Na hora** (`loja_estoque_na_hora`, BEFORE):
+   - `estoque_movimento`: só a baixa de consumo (motivo venda, origem o pedido) com a chave EXATA de uma rodada ainda ABERTA de
+     um pedido online da loja (canal delivery, aberto pelo autor técnico), a origem sendo o pedido daquela rodada, o autor
+     técnico da loja, com assinatura e nada mais preenchido (observação, estorno, correção, fornecedor, nota, ficha, previsto,
+     contagem, recebido por).
+   - `estoque_movimento_linha` e `estoque_movimento_item`: só da baixa da loja gravada NESTA transação (`xmin` igual ao
+     `pg_current_xact_id()`: uma baixa de antes, de outro pedido ou do worker, não recebe linha). A linha só sai do em uso, ou
+     é a passagem automática do guardado para o em uso; nunca de lote bloqueado nem de lote de outro item. O item do movimento
+     só sai (quantidade e valor nunca sobem), sem valor informado nem custo estimado.
+   - `estoque_item`: nasce vazio; muda só o total (quantidade e valor), e só pelo item do movimento da baixa desta transação
+     (o antes mais a diferença dá o depois gravado nele); o último custo e o resto não mudam.
+   - `estoque_reserva`: só a rodada ABERTA criada nesta transação (o "Pagar"), de um pedido online da loja, pelo autor técnico.
+     `estoque_reserva_linha`: só da reserva feita nesta transação.
+   - `estoque_reserva_fim`: só a reserva de um pedido online da loja (com o `loja_pedido` online), pelo autor técnico; solta,
+     ou convertida na baixa desta transação da MESMA rodada (ou sem baixa, quando nada da rodada tem ficha que baixe).
+2. **No fim da transação** (`loja_estoque_no_fim`, gatilho de restrição adiado; só lê): a baixa terminou ligada à rodada da
+   chave, ENVIADA (estava aberta na gravação do movimento: o envio foi nesta transação) e com o `loja_pedido` online; cada
+   passagem automática fecha em zero no lote e na área; o pedaço do saldo que a loja mexeu é igual à soma das linhas dele; a
+   reserva só é convertida no envio desta transação (a rodada mudou agora para enviada, com a baixa dela) e só é solta com a
+   cobrança do pedido encerrada (nenhuma "criando" nem "aguardando").
+
+Com isso a loja só consegue BAIXAR estoque, e só dentro do envio do próprio pedido online ("na entrega" ou "fatura inteira";
+as outras condições do envio continuam na 0182). O envio verdadeiro do balcão e o do worker (Pix e cartão) não passam por esses
+gatilhos (outro papel). Os gatilhos adiados são de tabelas do estoque, gravadas antes de a rodada virar enviada: disparam antes
+do da senha do balcão (o inventário de `senha-do-dia.teste.ts` não muda).
+
+**Hipóteses (explícitas, reversíveis).**
+- **S4-H1.** "Nesta transação" pelo `xmin`. A loja não usa SAVEPOINT nesses caminhos; uma linha gravada dentro de um SAVEPOINT
+  teria outro `xmin` e seria recusada (falha alta, nunca silenciosa: um caminho novo assim fica vermelho nos testes).
+- **S4-H2.** A loja só reserva no "Pagar" (a rodada nasce na mesma transação). Reservar de novo uma rodada antiga pela loja
+  precisaria de outro adendo.
+
+**Limites conhecidos (ficam para depois).**
+- **L1.** Dentro do envio do próprio pedido online, a quantidade e o valor da baixa não são conferidos contra a ficha (o mesmo
+  limite L1 da S1): a loja pode baixar a mais, ou com o valor zerado (o custo médio do que sobra sobe). Só baixa; nunca cria
+  estoque.
+- **L2.** A reserva do próprio "Pagar" pode ter linhas maiores do que a ficha pede (segura o livre para venda por até 1 hora,
+  num pedido que aparece na gestão).
+- **L3.** A loja ainda muda o estado da cobrança de outro cliente (UPDATE em `loja_pagamento`; os gatilhos só recusam o "pago"):
+  encerrando a cobrança, a reserva dele pode ser solta. É outra regra (a cobrança), fora daqui.
+- **L4.** `estoque_reposicao_estado` e `estoque_reposicao_evento` (a avaliação da reposição que a baixa chama) continuam sem
+  gatilho para a loja: ela poderia gravar uma situação falsa (um aviso de repor a menos ou a mais). Fica para a limpeza do UPDATE
+  por coluna (limite da S3).
+- O definitivo continua o mesmo da S1: o envio desses dois casos por função estreita (SECURITY DEFINER) ou pelo worker, tirando
+  da loja o INSERT direto no estoque.
+
+**Testes.** `packages/dominio/testes/loja-estoque-so-da-propria-baixa.teste.ts` (papéis reais `erp_loja` e `erp_worker`): os dois
+cenários do revisor recusados e o envio do atendente depois baixa UMA vez pela ficha (repetir não baixa de novo); a chave certa
+no próprio pedido online esperando o Pix recusada no fim e o worker baixa uma vez; a chave com o instante errado, a origem de
+outro pedido, o motivo, o autor, a observação, sem assinatura e sem chave; a entrada inventada, o saldo (mais, menos, pedaço
+novo) e o total do item (quantidade, valor, último custo) mudados direto; linha e item numa baixa já gravada (a do balcão, e a
+do Pix confirmado pelo worker, com o MESMO autor técnico da loja: só o `xmin` recusa); dentro da baixa
+montada à mão pela loja, a linha que entra no em uso, a do guardado positiva, o lote bloqueado, o lote de outro item, o item
+do movimento que sobe e a passagem que não fecha em zero; a reserva do balcão (o atendente continua lançando), a de um pedido
+online de antes, a linha numa reserva alheia; soltar, converter com um movimento qualquer, converter sem baixa e soltar com
+outro autor a reserva do Pix de outro cliente, e a reserva do balcão; e os caminhos verdadeiros: o pagar na entrega pela loja
+(do em uso e usando o guardado, com a passagem automática), a reserva convertida pela loja, o Pix confirmado pelo worker com a
+reserva convertida, o Pix encerrado sem pagamento pela loja com a reserva solta. `packages/banco/testes/migracao-0208.teste.ts`:
+ida (os 12 gatilhos, as 5 funções SECURITY DEFINER com o caminho fixo, sem EXECUTE para ninguém, todos com o WHEN da loja), volta
+EXATA (todos os gatilhos e funções do esquema iguais aos de antes) e ida de novo. `ensaio-local.sh`: a loja tentando a baixa de
+uma rodada que não é dela e soltando uma reserva que não é dela. Permissões dos papéis: nenhuma muda. Sabotagens, por cópia de
+segurança, cada uma desfeita: 21 regras tiradas uma por vez (sem gatilho nenhum, a chave exata, a rodada aberta do pedido da loja,
+o canal e o autor, as colunas a mais, o fim do movimento, o `xmin`, o formato da linha, o lote do mesmo item, o item do movimento,
+o total do item, a passagem em zero, o saldo igual às linhas, a reserva da rodada criada agora, a linha da reserva, o pedido e o
+autor no fim da reserva, a conversão pela baixa da mesma rodada e no envio, a cobrança encerrada para soltar): todas vermelhas,
+menos uma condição repetida (a chave nula, que o EXISTS da rodada já recusava), que saiu do código.
+Na primeira rodada dos testes da loja caiu a fatura inteira com combo (`loja-preco.teste.ts`): a reserva convertida sem baixa
+(nada da rodada com ficha que baixe) era recusada; a regra foi corrigida (convertida sem movimento vale, conferida no fim).

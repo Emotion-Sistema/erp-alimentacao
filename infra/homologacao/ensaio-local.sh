@@ -198,6 +198,12 @@ como_loja "INSERT INTO estoque_movimento (id, tipo, autor_id) OVERRIDING SYSTEM 
   && falha "a loja escolheu o id do movimento de estoque"
 como_loja "SELECT nextval('pedido_id_seq')" 2>/dev/null && falha "a loja gastou um número de pedido"
 como_loja "INSERT INTO auditoria (usuario_id, acao, resultado) SELECT 1, 'ensaio', 'recusado' WHERE false" >/dev/null || falha "a loja não grava a auditoria pelas colunas"
+# Segurança S4 (migração 0208): a loja só grava no estoque a baixa do envio do próprio pedido online, com a chave da rodada
+# dele (a chave de uma rodada que não é dela prendia o envio do balcão ou o mandava à cozinha sem baixar); nem saldo direto.
+saida_baixa="$(como_loja "INSERT INTO estoque_movimento (tipo, motivo, autor_id, chave, assinatura, origem_tipo, origem_id) VALUES ('consumo', 'venda', 1, 'pedido_rodada:1:1', 'x', 'pedido', '1')" 2>&1 || true)"
+grep -q "só grava no estoque a baixa do envio do próprio pedido online" <<<"$saida_baixa" || falha "a loja gravou a baixa de uma rodada que não é dela sem o gatilho da 0208"
+saida_reserva="$(como_loja "INSERT INTO estoque_reserva_fim (reserva_id, situacao, por) VALUES (2147483647, 'solta', 1)" 2>&1 || true)"
+grep -q "só solta ou converte a reserva do próprio pedido online" <<<"$saida_reserva" || falha "a loja soltou uma reserva que não é dela sem o gatilho da 0208"
 # Revisão da 0061: os vínculos só se apagam pela função da exclusão a pedido (nem com o parâmetro da exclusão ligado).
 for t in cliente_funcionario cliente_funcionario_fim cliente_convenio_pedido cliente_convenio_decisao cliente_convenio_fim; do
   como_loja "SET erp.exclusao_lgpd = 'sim'; DELETE FROM $t WHERE false" 2>/dev/null && falha "a loja conseguiu apagar em $t"
