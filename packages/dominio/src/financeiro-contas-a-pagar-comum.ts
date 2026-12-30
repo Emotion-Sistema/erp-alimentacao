@@ -9,28 +9,15 @@
 import { somarDias } from "./empresas-comum";
 export { somarDias };
 
-export type SituacaoDaContaAPagar =
-  | "a_aprovar"
-  | "aprovada"
-  | "paga_em_parte"
-  | "paga"
-  | "cancelada";
+export type SituacaoDaContaAPagar = "a_aprovar" | "aprovada" | "paga_em_parte" | "paga" | "cancelada";
 
 /**
  * A situação da conta pelo que está pago em cada parcela da versão MOSTRADA (só os pagamentos em vigor, sem os estornados).
  * Pagamento só existe em versão aprovada (o banco confere): com pagamento, a conta está paga ou paga em parte.
  */
-export function situacaoDaContaAPagar(c: {
-  cancelada: boolean;
-  aprovada: boolean;
-  parcelas: readonly { valorCentavos: number; pagoCentavos: number }[];
-}): SituacaoDaContaAPagar {
+export function situacaoDaContaAPagar(c: { cancelada: boolean; aprovada: boolean; parcelas: readonly { valorCentavos: number; pagoCentavos: number }[] }): SituacaoDaContaAPagar {
   if (c.cancelada) return "cancelada";
-  if (
-    c.parcelas.length > 0 &&
-    c.parcelas.every((p) => p.pagoCentavos >= p.valorCentavos)
-  )
-    return "paga";
+  if (c.parcelas.length > 0 && c.parcelas.every((p) => p.pagoCentavos >= p.valorCentavos)) return "paga";
   if (c.parcelas.some((p) => p.pagoCentavos > 0)) return "paga_em_parte";
   return c.aprovada ? "aprovada" : "a_aprovar";
 }
@@ -59,12 +46,7 @@ export type ParcelaDaConta = {
 };
 
 /** O que está pago e o que falta de cada parcela da versão que vale (só os pagamentos em vigor). */
-export type PagoDaParcela = {
-  numero: number;
-  valorCentavos: number;
-  pagoCentavos: number;
-  faltaCentavos: number;
-};
+export type PagoDaParcela = { numero: number; valorCentavos: number; pagoCentavos: number; faltaCentavos: number };
 
 /** Um pagamento registrado (a baixa), com o estorno se houver. Total = coberto + juros + multa − desconto. */
 export type BaixaDaConta = {
@@ -104,14 +86,7 @@ export type VersaoDaContaAPagar = {
   em: string;
 };
 
-export type AnexoDaConta = {
-  id: number;
-  tipo: "image/webp" | "application/pdf";
-  nome: string | null;
-  bytes: number;
-  por: string;
-  em: string;
-};
+export type AnexoDaConta = { id: number; tipo: "image/webp" | "application/pdf"; nome: string | null; bytes: number; por: string; em: string };
 
 export type ContaAPagarNaLista = {
   id: number;
@@ -234,9 +209,7 @@ export function vencimentoDoMesSeguinte(dia: string): string {
   return `${ano}-${String(mes).padStart(2, "0")}-${String(Math.min(d, ultimo)).padStart(2, "0")}`;
 }
 
-export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<
-  Record<SituacaoDaContaAPagar, string>
-> = {
+export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<Record<SituacaoDaContaAPagar, string>> = {
   a_aprovar: "A aprovar",
   aprovada: "Aprovada",
   paga_em_parte: "Paga em parte",
