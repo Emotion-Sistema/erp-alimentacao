@@ -660,3 +660,159 @@ test("B4: o 403 atrasado do 1º envio não apaga a pendência do 2º envio (que 
   expect(contar("suprimento")).toBe("1:5000");
   await page.unroute("**/api/caixa/movimento");
 });
+
+/** Vai a "Receber" pelo menu e volta ao turno: a tela do turno desmonta e monta de novo. */
+async function irAReceberEVoltar(page: Page) {
+  await page.getByRole("link", { name: "Receber", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/caixa\/receber/);
+  await page.getByRole("link", { name: "Início do turno" }).first().click();
+  await expect(page).toHaveURL(/\/caixa$/);
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+}
+/** As chamadas de movimento, pela ordem: `presa` (grava e a resposta fica presa até soltar), `perdida` (grava e a resposta
+ * se perde), `cortada` (nem chega), `real` (vai ao servidor). Depois da lista, de verdade. */
+async function roteiroDoMovimento(page: Page, roteiro: ("presa" | "perdida" | "cortada")[]) {
+  const chaves: string[] = [];
+  const status: number[] = [];
+  let soltar!: () => void;
+  const solta = new Promise<void>((ok) => (soltar = ok));
+  let entregue!: () => void;
+  const foiEntregue = new Promise<void>((ok) => (entregue = ok));
+  await page.route("**/api/caixa/movimento", async (r) => {
+    chaves.push((r.request().postDataJSON() as { chave: string }).chave);
+    const passo = roteiro[chaves.length - 1];
+    if (!passo) return r.continue();
+    if (passo === "cortada") return r.abort("internetdisconnected");
+    const resposta = await r.fetch();
+    status.push(resposta.status());
+    if (passo === "perdida") return r.abort("internetdisconnected");
+    await solta;
+    await r.fulfill({ response: resposta }).catch(() => undefined);
+    entregue();
+  });
+  return { chaves, status, soltar, foiEntregue };
+}
+const fecharEDescartar = async (janela: Locator) => {
+  await janela.getByRole("button", { name: "Cancelar" }).click();
+  await janela.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(janela).toBeHidden();
+};
+
+test("B5 caso 1: a resposta do suprimento chega (tela antiga) depois de a sangria ficar pendente: a sangria continua pendente; 1 sangria", async ({ page }) => {
+  test.setTimeout(150_000);
+  await abrirComTresNotas(page);
+  const janela = page.getByTestId("janela-movimento");
+  // Suprimento: grava e a resposta fica presa; fecha a janela e troca de tela (a tela antiga continua esperando a resposta).
+  const rota = await roteiroDoMovimento(page, ["presa", "perdida", "cortada", "cortada", "cortada"]);
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await preencher(janela, "50,00", "Troco do B5");
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByRole("button", { name: "Lançando..." })).toBeVisible();
+  await expect.poll(() => contar("suprimento")).toBe("1:5000");
+  await fecharEDescartar(janela);
+  await irAReceberEVoltar(page);
+  // Sangria: grava e perde a resposta (e as 3 repetições); fecha.
+  await page.getByRole("button", { name: "Sangria" }).click();
+  await preencher(janela, "50,00", "Gaveta do B5", `B5${Date.now().toString(36).toUpperCase()}`);
+  await janela.getByRole("button", { name: "Lançar sangria" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  await fecharEDescartar(janela);
+  expect(contar("sangria")).toBe("1:5000");
+  // Chega a resposta presa do suprimento (na tela antiga, já desmontada): limpa só a pendência do suprimento.
+  rota.soltar();
+  await rota.foiEntregue;
+  await page.getByRole("button", { name: "Sangria" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar sangria" }).click();
+  await expect(page.getByText("Sangria de R$ 50,00: a tentativa anterior já tinha entrado, e nada foi lançado de novo.")).toBeVisible();
+  expect(contar("sangria")).toBe("1:5000");
+  expect(contar("suprimento")).toBe("1:5000");
+  await page.unroute("**/api/caixa/movimento");
+});
+
+test("B5 caso 2: o B4 com troca de tela no meio: o 403 atrasado (tela antiga) não apaga a pendência do 2º envio; 1 suprimento", async ({ page }) => {
+  test.setTimeout(150_000);
+  await abrirComTresNotas(page);
+  const janela = page.getByTestId("janela-movimento");
+  const rota = await roteiroDoMovimento(page, ["presa", "perdida", "cortada", "cortada", "cortada"]);
+  // 1º envio, com a senha errada: o servidor recusa (403) e a resposta fica presa.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await janela.getByTestId("valor").fill("50,00");
+  await janela.getByTestId("motivo").fill("Troco do B5 caso 2");
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill("senha-errada-1234");
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect.poll(() => rota.status[0]).toBe(403);
+  await fecharEDescartar(janela);
+  await irAReceberEVoltar(page);
+  // 2º envio (tela nova), com a senha certa: grava e perde a resposta.
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText("Sem conexão com o servidor.")).toBeVisible({ timeout: 20_000 });
+  expect(contar("suprimento")).toBe("1:5000");
+  // Chega o 403 do 1º envio, na tela antiga: a chave foi enviada duas vezes; a pendência fica.
+  rota.soltar();
+  await rota.foiEntregue;
+  await fecharEDescartar(janela);
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill(SENHA);
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(page.getByText("Suprimento de R$ 50,00: a tentativa anterior já tinha entrado, e nada foi lançado de novo.")).toBeVisible();
+  expect(new Set(rota.chaves).size).toBe(1);
+  expect(contar("suprimento")).toBe("1:5000");
+  await page.unroute("**/api/caixa/movimento");
+});
+
+test("B6: A tem uma pendência; B entra na mesma aba e abre o caixa dele; A volta e vê o aviso; 1 suprimento", async ({ page }) => {
+  test.setTimeout(150_000);
+  const fecharDoProgramador = () => {
+    sql(`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+      SELECT id, 0, '{}', 0, '{}', 'tela-b6-' || id, operador_id FROM caixa_sessao WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'programador')`);
+    sql(`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'programador')`);
+  };
+  fecharDoProgramador();
+  // Um segundo terminal (fictício) para o caixa de B; no fim ele é desativado (a semente tem um só).
+  const nomeDoTerminal = `Caixa B6 ${Date.now().toString(36)}`;
+  sql(`INSERT INTO caixa_terminal (unidade_id, nome) SELECT unidade_id, '${nomeDoTerminal}' FROM caixa_terminal ORDER BY id LIMIT 1`);
+  const terminalDeB = Number(consultar(`SELECT id FROM caixa_terminal WHERE nome = '${nomeDoTerminal}'`));
+  // O menu de B guarda as telas visitadas; no fim volta ao que era (o teste do programador em caixa.spec.ts conta os links).
+  const DO_PROGRAMADOR = "(SELECT id FROM usuario WHERE login = 'programador')";
+  const visitadosAntes = consultar(`SELECT coalesce((SELECT visitados::text FROM menu_preferencia WHERE usuario_id = ${DO_PROGRAMADOR}), 'nenhum')`);
+  try {
+    await abrirComTresNotas(page);
+    const chave = await suprimentoSemResposta(page, "Troco do B6");
+    // B (o programador) entra na MESMA aba, abre o caixa dele e vê a tela do turno.
+    await page.context().clearCookies();
+    await entrar(page, "programador", true);
+    const sit = await (await page.request.get("/api/caixa")).json();
+    const r = await page.request.post("/api/caixa/abrir", {
+      data: { terminalId: terminalDeB, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-b6-abrir-${Date.now()}` },
+    });
+    expect(r.ok(), await r.text()).toBeTruthy();
+    await page.goto("/caixa");
+    await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+    // A pendência de B é outra: a janela dele abre vazia.
+    await page.getByRole("button", { name: "Suprimento" }).click();
+    await expect(page.getByTestId("janela-movimento").getByTestId("aviso-pendente")).toHaveCount(0);
+    await page.getByTestId("janela-movimento").getByRole("button", { name: "Cancelar" }).click();
+    await expect(page.getByTestId("janela-movimento")).toBeHidden();
+    // A volta: a pendência dele continua.
+    await page.context().clearCookies();
+    await entrar(page, "caixa");
+    await page.goto("/caixa");
+    await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+    await reabrirELancar(page, "50,00", chave);
+  } finally {
+    fecharDoProgramador();
+    sql(`INSERT INTO caixa_terminal_estado (terminal_id, ativo, por) SELECT ${terminalDeB}, false, id FROM usuario WHERE login = 'gerente'`);
+    if (visitadosAntes === "nenhum") sql(`DELETE FROM menu_preferencia WHERE usuario_id = ${DO_PROGRAMADOR}`);
+    else sql(`UPDATE menu_preferencia SET visitados = '${visitadosAntes}'::text[] WHERE usuario_id = ${DO_PROGRAMADOR}`);
+  }
+});

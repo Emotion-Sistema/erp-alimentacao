@@ -56,5 +56,17 @@ saldo certo (R$ 200,00 no suprimento; R$ 100,00 na sangria). Sabotagem (trocar a
 - Testes de tela: B3 (com R$ 60,00 e com os mesmos R$ 50,00, indo a "Receber" e voltando), F5 com pendência e B4 (403
   atrasado), todos exigindo 1 movimento no banco, com sabotagem.
 
+**Mais dois casos raros (reprovado em e7c44a63):**
+- B5: a tela antiga (desmontada, esperando uma resposta atrasada) gravava no `sessionStorage` uma cópia velha por cima
+  (apagava a sangria pendente; ou contava 1 envio quando já eram 2). Agora cada leitura e gravação vai ao `sessionStorage`
+  na hora e muda só o tipo em questão; a memória é só reserva quando o navegador não deixa guardar.
+- B6: trocar de operador na mesma aba apagava a pendência do primeiro. Agora é uma chave por turno
+  (`erp-caixa-pendencias:<turno>`), com o operador dele; cada operador lê só a do próprio turno; a do turno que fechou é
+  descartada quando o operador dele volta e o turno aparece fechado (um caixa aberto por operador).
+- 401 (sessão vencida) não apaga a pendência.
+- Testes de tela: B5 caso 1 (resposta do suprimento chega depois da sangria pendente: 1 sangria), B5 caso 2 (B4 com troca
+  de tela: 1 suprimento) e B6 (A, B na mesma aba, A volta: 1 suprimento), cada um com sabotagem. O B6 usa um terminal
+  fictício a mais (desativado no fim) e devolve as telas visitadas do programador ao que eram.
+
 **Pendente:** o teste `caixa.spec.ts:541` ("o caixa parado bloqueia...") falha às vezes (falhou aqui sob carga, sem relação
 com esta mudança): corrigido no PR 738 (já na main, juntada aqui). Sem migração.
