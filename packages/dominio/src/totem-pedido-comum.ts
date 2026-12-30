@@ -140,6 +140,11 @@ export type SituacaoNoTotem =
   | { estado: "pago"; pedidoId: number; senha: string; pagoEm: string; previsao: PrevisaoNoTotem | null }
   | { estado: "vencido" }
   | { estado: "cancelado" }
+  /**
+   * O banco disse que o Pix foi pago, mas a confirmação não chegou no prazo (revisão do PR 744): o pedido não foi feito. NUNCA
+   * "nada foi cobrado" nem "Gerar novo Pix": se o pagamento confirmar depois, o valor volta sozinho (devolução).
+   */
+  | { estado: "sem_confirmacao" }
   /** Pago, mas não deu para fazer (acabou um item, a loja fechou): o valor inteiro volta sozinho pelo provedor. */
   | { estado: "devolvido"; pedidoId: number };
 

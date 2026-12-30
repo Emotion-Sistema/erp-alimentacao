@@ -301,10 +301,11 @@ export type SituacaoDoPagamento =
   /** Só do cartão (T5-2c): a maquininha recusou o cartão. Nada foi cobrado; dá para tentar de novo ou pagar com Pix. */
   | { estado: "recusado" }
   /**
-   * Só do cartão (T5-2c): a maquininha não confirmou nem negou. NUNCA "nada foi cobrado" e nunca a senha: se ela cobrar, o valor
-   * volta sozinho (o worker continua perguntando ao provedor).
+   * O cartão (T5-2c): a maquininha não confirmou nem negou. O Pix (`forma: "pix"`; revisão do PR 744): o banco disse que foi pago,
+   * mas a confirmação não chegou no prazo, e o pedido não foi feito. NUNCA "nada foi cobrado" nem "Gerar novo Pix", e nunca a
+   * senha: se o pagamento confirmar depois, o valor volta sozinho.
    */
-  | { estado: "sem_confirmacao" };
+  | { estado: "sem_confirmacao"; forma?: FormaDePagar };
 
 /**
  * A conta do app no totem (PR T3b; H11 a H16). O QR leva ao celular um código de uso único que vale 2 minutos e só para

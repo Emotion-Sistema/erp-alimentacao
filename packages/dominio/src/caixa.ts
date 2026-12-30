@@ -425,18 +425,25 @@ export async function conferirQuemAutoriza(
   return { id: u.id, nome: u.nome };
 }
 
+/** O 409 da repetição com outro conteúdo: a tentativa anterior (com esta chave) já entrou. */
+const MSG_JA_ENTROU =
+  "O lançamento anterior já tinha entrado, com outro valor, motivo ou envelope. Feche esta janela, atualize a tela e confira a lista antes de lançar de novo.";
+
 type LancadoComAChave = { sessao: number; por: number; tipo: string; valor: number; motivo: string; numero: string | null };
 /**
  * A chave já lançou um movimento: é a repetição do MESMO lançamento (devolve o que está gravado) ou outro pedido (recusa). Com
  * outro valor ou motivo, a tela diria "lançado" para o que não foi gravado: a resposta anterior se perdeu e a pessoa mudou o que ia lançar.
  */
 function conferirRepeticaoDoMovimento(ja: LancadoComAChave, quem: Ator, sessaoId: number, d: z.infer<typeof esquemaMovimento>) {
-  // A mesma chave com outro envelope não é repetição: é outro pedido.
-  if (ja.por !== quem.usuarioId || ja.tipo !== d.tipo || (ja.numero ?? "").toUpperCase() !== (d.envelope ?? "").toUpperCase()) throw new ErroDeRegra("conflito", "Chave já usada.");
+  // Outra pessoa ou outro tipo com a mesma chave: não é repetição deste lançamento.
+  if (ja.por !== quem.usuarioId || ja.tipo !== d.tipo) throw new ErroDeRegra("conflito", "Chave já usada.");
   // De outro turno (ou de outro terminal): a repetição não conta como lançada neste.
-  if (ja.sessao !== sessaoId) throw new ErroDeRegra("conflito", "A tentativa anterior tinha entrado no turno passado deste operador, e nada foi lançado neste. Lance de novo.");
-  if (ja.valor !== d.valorCentavos || ja.motivo !== d.motivo)
-    throw new ErroDeRegra("conflito", "O lançamento anterior já tinha entrado, com outro valor ou motivo. Feche esta janela, atualize a tela e confira a lista antes de lançar de novo.");
+  if (ja.sessao !== sessaoId)
+    throw new ErroDeRegra("conflito", "A tentativa anterior tinha entrado no turno passado deste operador, e nada foi lançado neste. Feche esta janela e lance de novo.");
+  // Outro valor, motivo ou envelope (a sangria que trocou de envelope depois da resposta perdida): o anterior JÁ ENTROU
+  // (revisão do PR 732; antes, o envelope trocado só dizia "Chave já usada.").
+  if (ja.valor !== d.valorCentavos || ja.motivo !== d.motivo || (ja.numero ?? "").toUpperCase() !== (d.envelope ?? "").toUpperCase())
+    throw new ErroDeRegra("conflito", MSG_JA_ENTROU);
 }
 
 /** Sangria (tirar dinheiro) ou suprimento (pôr troco). Repetir com a mesma chave não lança de novo. */

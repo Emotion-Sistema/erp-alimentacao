@@ -51,6 +51,18 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   Às ~03h de 30/12: "se aparecer alguma pergunta, responda o que vc recomendar e amanhã me fala".
 - [x] ✔ 29/12/2026 (assinado pelo responsável; o limite de jobs do Actions ao mesmo tempo passa de 20 para 40, pela documentação do GitHub) 👉 (Opcional) Decidir se assina o GitHub Pro: hoje a conta Free roda 20 jobs ao mesmo tempo e cada PR usa 14; o Pro dá 40. O preço não foi confirmado.
 
+## Decisões da noite de 30/12
+
+- [ ] 👉 Conferir as decisões tomadas por mim durante a noite de 30/12 (você autorizou: "responda o que vc recomendar e amanhã me fala").
+  Para cada uma, responda "ok" ou diga o que mudar (detalhe no diário `diario/2026-12-30-coordenacao-noite.md`, seção "Madrugada de 30/12"):
+  1. Brinde de boas-vindas: pedido pago enquanto o presente está de pé também ganha a marca; cancelado o 1º, o próximo pago ganha.
+  2. Totem: "fim desta tela" só se a cobrança é do pedido exatamente como está; senão pergunta "Senha do pedido anterior… É seu?".
+  3. Estorno do pagamento de conta: quem registrou OU os sócios e o programador.
+  4. Pix do totem "aguardando" 30 min depois do pago visto: a gerência é avisada.
+  5. Pago visto no totem espera no máximo 30 min; depois cancela o pedido, o pagamento tardio vai para devolução e o totem libera.
+  6. Chamado do garçom: aceita normal ou urgente no chamado da loja; um par de reforços por chamado.
+  7. Conta a pagar com desconto de 100%: aceita.
+
 ## Portão 3 (27/12)
 
 - [ ] 👉 Nos primeiros dias de uso real, alguém da equipe acompanha de perto o totem e a cozinha (o ensaio do Portão 3 foi dispensado).

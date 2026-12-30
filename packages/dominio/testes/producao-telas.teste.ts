@@ -68,6 +68,10 @@ afterAll(async () => {
   // Ninguém fica entrado nos tablets deste arquivo (inclusive os de tela "Tudo" e o da unidade B): a previsão dos outros
   // arquivos contaria essas pessoas na capacidade (decisão 0065; revisão do PR 568).
   for (const u of (await sql<{ id: number }>`SELECT id FROM unidade`.execute(db)).rows) await ninguemNosTablets(db, u.id);
+  // E nenhum tablet deste arquivo fica valendo (todos têm o sufixo no nome): um Elevador esquecido muda o Pronto da cozinha dos
+  // outros arquivos (com ele, o pronto só abre a retirada depois do Enviar). CI do PR 740: acompanhe.teste.ts, rodado depois
+  // deste, não achou a retirada.
+  await sql`UPDATE estacao SET revogada_em = now(), revogada_por = ${gerente.usuarioId} WHERE nome LIKE ${`% ${sufixo} %`} AND revogada_em IS NULL`.execute(db);
   await db.destroy();
 });
 

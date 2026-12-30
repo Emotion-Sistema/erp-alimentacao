@@ -19,15 +19,43 @@ import { Aviso, Botao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { ticketMedio } from "@erp/dominio/painel";
 import { diaLongo, textoDoIntervalo } from "@erp/dominio/relatorio-vendas";
-import { enderecoDaOrigem, type AlvoDaOrigem, type FiltroDosPaineis, type ListaDeOrigem, type SerieDaOrigem } from "@erp/dominio/paineis";
+import { enderecoDaOrigem, textoDeSegundos, type AlvoDaOrigem, type FiltroDosPaineis, type ListaDeOrigem, type PaineisDeVendas, type SerieDaOrigem, type SituacaoDoPrazo } from "@erp/dominio/paineis";
 import { chamar } from "../../chamar";
 import { JanelaModal } from "../../pecas/JanelaModal";
 import { LinhaDoDetalhe, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Painel";
 
-export type NumeroAberto = { alvo: AlvoDaOrigem; titulo: string; hora?: number; produtoId?: number };
-
 /** O número do painel que a lista tem de somar, em cada período, e em que medida. Nulo: o painel não tem esse número. */
-export type NumeroEsperado = { medida: "centavos" | "pedidos" | "quantidade" | "ticket"; atual: number | null; anterior: number | null };
+/** `mediaS`: a média em segundos da lista (Tempos: a soma dos segundos ÷ quantos). */
+export type NumeroEsperado = {
+  medida: "centavos" | "pedidos" | "quantidade" | "ticket" | "eventos" | "mediaS";
+  atual: number | null;
+  anterior: number | null;
+  /**
+   * Tempos (B1 da revisão do PR 742): o atraso médio do painel (só das atrasadas), conferido junto com o número. Só nas listas
+   * que trazem todas as atrasadas do número (todas as rodadas ou entregas, ou só as atrasadas).
+   */
+  atrasoMedioS?: { atual: number | null; anterior: number | null };
+};
+
+/**
+ * O número aberto: o alvo da origem, o recorte (hora, produto, dia, motivo, pessoa), o filtro a mais da linha da tabela (canal
+ * ou atendente) e onde o número está no painel (`esperadoDe`, lido do painel atual a cada desenho: depois de atualizar, vale o novo).
+ */
+export type NumeroAberto<P = PaineisDeVendas> = {
+  alvo: AlvoDaOrigem;
+  titulo: string;
+  hora?: number;
+  produtoId?: number;
+  diaDaSemana?: number;
+  motivo?: string;
+  pessoaId?: number;
+  situacao?: SituacaoDoPrazo;
+  estacaoId?: number;
+  turnoId?: number;
+  filtroExtra?: Partial<FiltroDosPaineis>;
+  /** O painel de onde o número veio (Vendas ou Tempos). */
+  esperadoDe(p: P): NumeroEsperado;
+};
 
 export const AVISO_DO_PAINEL_ATUALIZADO = "O painel foi atualizado.";
 export const AVISO_DOS_NUMEROS_MUDARAM = "Os números mudaram enquanto você olhava. Feche e abra de novo.";
@@ -41,8 +69,34 @@ function textoDaSoma(o: ListaDeOrigem): string {
   const partes: string[] = [];
   if (o.soma.centavos !== null) partes.push(reais(o.soma.centavos));
   if (o.alvo === "produto" && o.soma.quantidade !== null) partes.push(`${numero(o.soma.quantidade)} ${o.soma.quantidade === 1 ? "unidade" : "unidades"}`);
+  if (o.forma === "cancelamentos") {
+    const ev = o.soma.eventos ?? 0;
+    return [...partes, `${numero(o.soma.quantidade ?? 0)} ${o.soma.quantidade === 1 ? "unidade" : "unidades"}`].join(" em ") + `, ${numero(ev)} ${ev === 1 ? "cancelamento" : "cancelamentos"}`;
+  }
+  if (o.forma === "descontos") return `${numero(o.soma.eventos ?? 0)} ${o.soma.eventos === 1 ? "desconto" : "descontos"}`;
+  if (o.forma === "rodadas" || o.forma === "entregas") {
+    const ev = o.soma.eventos ?? 0;
+    const atrasadas = o.soma.atrasadas ?? 0;
+    const nome = o.forma === "rodadas" ? (ev === 1 ? "rodada" : "rodadas") : ev === 1 ? "entrega" : "entregas";
+    // O atraso médio é sempre só das atrasadas (B1 da revisão do PR 742): com outras na lista, o texto diz de quantas.
+    if (atrasadas === 0) return `${numero(ev)} ${nome}, nenhuma atrasada`;
+    const media = textoDeSegundos(atrasoMedioDaLista(o) ?? 0);
+    return atrasadas === ev
+      ? `${numero(ev)} ${nome}, atraso médio ${media}`
+      : `${numero(ev)} ${nome}, atraso médio ${media} (só ${atrasadas === 1 ? "da 1 atrasada" : `das ${numero(atrasadas)} atrasadas`})`;
+  }
+  if (o.forma === "preparos") {
+    const ev = o.soma.eventos ?? 0;
+    return `${numero(ev)} ${ev === 1 ? "medida" : "medidas"}, média ${textoDeSegundos(ev ? Math.round((o.soma.segundos ?? 0) / ev) : 0)}`;
+  }
   if (o.soma.pedidos !== null) partes.push(`${numero(o.soma.pedidos)} ${o.soma.pedidos === 1 ? "pedido" : "pedidos"}`);
   return partes.join(" em ");
+}
+
+/** O atraso médio da lista de rodadas ou entregas: a soma dos atrasos ÷ as atrasadas (zero sem atrasada), como o painel. */
+export function atrasoMedioDaLista(o: ListaDeOrigem): number | null {
+  if (o.soma.atrasadas === undefined || o.soma.atrasadas === null) return null;
+  return o.soma.atrasadas > 0 ? Math.round((o.soma.segundos ?? 0) / o.soma.atrasadas) : 0;
 }
 
 /** A soma da lista na medida do número do painel. */
@@ -50,6 +104,11 @@ export function somaNaMedida(o: ListaDeOrigem, medida: NumeroEsperado["medida"])
   if (medida === "centavos") return o.soma.centavos;
   if (medida === "pedidos") return o.soma.pedidos;
   if (medida === "quantidade") return o.soma.quantidade;
+  if (medida === "eventos") return o.soma.eventos;
+  if (medida === "mediaS") {
+    if (o.forma === "rodadas" || o.forma === "entregas") return atrasoMedioDaLista(o);
+    return o.soma.eventos === null ? null : o.soma.eventos > 0 ? Math.round((o.soma.segundos ?? 0) / o.soma.eventos) : 0;
+  }
   return o.soma.centavos !== null && o.soma.pedidos !== null ? ticketMedio(o.soma.centavos, o.soma.pedidos) : null;
 }
 
@@ -66,7 +125,7 @@ export function GavetaDaOrigem({
   aoFechar,
 }: {
   filtro: FiltroDosPaineis;
-  numero: NumeroAberto;
+  numero: NumeroAberto<never>;
   esperado: NumeroEsperado;
   /** O `agora` do painel. */
   instante: string;
@@ -82,7 +141,23 @@ export function GavetaDaOrigem({
   const [parado, setParado] = useState(false);
   const atualizadoPara = useRef<string | null>(null);
   const atualizacoes = useRef(0);
-  const endereco = enderecoDaOrigem(filtro, { alvo: aberto.alvo, serie, hora: aberto.hora, produtoId: aberto.produtoId, pagina, instante });
+  const endereco = enderecoDaOrigem(
+    { ...filtro, ...aberto.filtroExtra },
+    {
+      alvo: aberto.alvo,
+      serie,
+      hora: aberto.hora,
+      produtoId: aberto.produtoId,
+      diaDaSemana: aberto.diaDaSemana,
+      motivo: aberto.motivo,
+      pessoaId: aberto.pessoaId,
+      situacao: aberto.situacao,
+      estacaoId: aberto.estacaoId,
+      turnoId: aberto.turnoId,
+      pagina,
+      instante,
+    },
+  );
   const [estado, setEstado] = useState<Estado>({ erro: "", o: null, chave: "" });
 
   // Atualiza o painel uma vez por instante (o painel novo traz outro instante, e a lista é lida de novo com ele, da página 1),
@@ -117,7 +192,14 @@ export function GavetaDaOrigem({
   const o = atual?.o ?? null;
   const esperadoDaSerie = esperado[serie];
   const somaDaLista = o ? somaNaMedida(o, esperado.medida) : null;
-  const bate = !o || esperadoDaSerie === null || somaDaLista === null || somaDaLista === esperadoDaSerie;
+  // A média do atraso também é conferida (B1 da revisão do PR 742): a lista de todas as rodadas tem de dar o mesmo atraso médio.
+  const mediaEsperada = esperado.atrasoMedioS ? esperado.atrasoMedioS[serie] : null;
+  const mediaDaLista = o && esperado.atrasoMedioS ? atrasoMedioDaLista(o) : null;
+  const mediaBate = mediaEsperada === null || mediaDaLista === null || mediaDaLista === mediaEsperada;
+  const bate = !o || ((esperadoDaSerie === null || somaDaLista === null || somaDaLista === esperadoDaSerie) && mediaBate);
+  // Só afirma que a lista soma o número quando conferiu (L3 da revisão do PR 730): sem o número do painel para comparar (a
+  // comparação de uma linha de tabela, por exemplo), não diz nada sobre a soma.
+  const conferido = !!o && esperadoDaSerie !== null && somaDaLista !== null && somaDaLista === esperadoDaSerie && mediaBate;
   useEffect(() => {
     if (!bate) atualizar.current();
   }, [bate, instante]);
@@ -180,9 +262,9 @@ export function GavetaDaOrigem({
                 ? parado
                   ? "A soma desta lista é diferente do número do painel."
                   : "A soma desta lista é diferente do número do painel: o painel está sendo atualizado."
-                : o.forma === "pedidos"
-                  ? "A lista inteira soma o número do painel. Toque num pedido para ver a linha do tempo dele."
-                  : "A soma por dia (seu cargo vê o valor sem a lista dos pedidos). A lista inteira soma o número do painel."}
+                : `${o.forma === "dias" ? "A soma por dia (seu cargo vê o valor sem a lista dos pedidos)." : "Toque num pedido para ver a linha do tempo dele."}${
+                    conferido ? " A lista inteira soma o número do painel." : ""
+                  }`}
             </p>
             {o.alvo === "ticket" && o.soma.centavos !== null && o.soma.pedidos ? (
               <div className="pn-detalhe__parte">
@@ -204,6 +286,46 @@ export function GavetaDaOrigem({
                         <th scope="col">Unidades</th>
                         {dinheiro && <th scope="col">Valor</th>}
                       </tr>
+                    ) : o.forma === "cancelamentos" ? (
+                      <tr>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Quando</th>
+                        <th scope="col">Motivo</th>
+                        <th scope="col">Unidades</th>
+                        {dinheiro && <th scope="col">Valor</th>}
+                      </tr>
+                    ) : o.forma === "descontos" ? (
+                      <tr>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Quando</th>
+                        <th scope="col">Tipo</th>
+                        <th scope="col">Motivo</th>
+                      </tr>
+                    ) : o.forma === "rodadas" ? (
+                      <tr>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Enviada</th>
+                        <th scope="col">Prometido</th>
+                        <th scope="col">Pronta</th>
+                        <th scope="col">Atraso</th>
+                      </tr>
+                    ) : o.forma === "entregas" ? (
+                      <tr>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Prometido</th>
+                        <th scope="col">Entregue</th>
+                        <th scope="col">Atraso</th>
+                        <th scope="col">Na cozinha</th>
+                        <th scope="col">Na rua</th>
+                      </tr>
+                    ) : o.forma === "preparos" ? (
+                      <tr>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Produto</th>
+                        <th scope="col">Estação</th>
+                        <th scope="col">Pronto</th>
+                        <th scope="col">Tempo</th>
+                      </tr>
                     ) : (
                       <tr>
                         <th scope="col">Dia</th>
@@ -212,7 +334,7 @@ export function GavetaDaOrigem({
                     )}
                   </thead>
                   <tbody>
-                    {o.linhas.map((l) =>
+                    {o.linhas.map((l, k) =>
                       l.tipo === "pedido" ? (
                         <tr key={l.pedidoId} data-pedido={l.pedidoId}>
                           <th scope="row">
@@ -224,6 +346,73 @@ export function GavetaDaOrigem({
                           <td data-rotulo="Canal">{l.nomeDoCanal}</td>
                           <td data-rotulo="Unidades">{numero(l.quantidade)}</td>
                           {dinheiro && <td data-rotulo="Valor">{l.valorCentavos === null ? "" : reais(l.valorCentavos)}</td>}
+                        </tr>
+                      ) : l.tipo === "cancelamento" ? (
+                        <tr key={`c${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
+                          <th scope="row">
+                            <Link className="pn-origem__pedido" href={`/historico?pedido=${l.pedidoId}`}>
+                              Pedido {l.pedidoId}
+                            </Link>
+                          </th>
+                          <td data-rotulo="Quando">{quando(l.quando)}</td>
+                          <td data-rotulo="Motivo">
+                            {l.motivo}
+                            {l.texto ? `: ${l.texto}` : ""}
+                            {l.pessoa ? ` (por ${l.pessoa})` : ""}
+                          </td>
+                          <td data-rotulo="Unidades">{numero(l.quantidade)}</td>
+                          {dinheiro && <td data-rotulo="Valor">{l.valorCentavos === null ? "" : reais(l.valorCentavos)}</td>}
+                        </tr>
+                      ) : l.tipo === "desconto" ? (
+                        <tr key={`d${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
+                          <th scope="row">
+                            <Link className="pn-origem__pedido" href={`/historico?pedido=${l.pedidoId}`}>
+                              Pedido {l.pedidoId}
+                            </Link>
+                          </th>
+                          <td data-rotulo="Quando">{quando(l.quando)}</td>
+                          <td data-rotulo="Tipo">{l.tipoDoDesconto}</td>
+                          <td data-rotulo="Motivo">
+                            {l.motivo}
+                            {l.pessoa ? ` (autorizou ${l.pessoa})` : ""}
+                          </td>
+                        </tr>
+                      ) : l.tipo === "rodada" ? (
+                        <tr key={`r${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
+                          <th scope="row">
+                            <Link className="pn-origem__pedido" href={`/historico?pedido=${l.pedidoId}`}>
+                              Pedido {l.pedidoId}
+                            </Link>
+                          </th>
+                          <td data-rotulo="Enviada">{quando(l.enviadaEm)}</td>
+                          <td data-rotulo="Prometido">{quando(l.prometidoPara)}</td>
+                          <td data-rotulo="Pronta">{l.prontaEm ? quando(l.prontaEm) : "ainda na produção"}</td>
+                          <td data-rotulo="Atraso">{l.atrasoS === null ? "" : l.atrasoS > 0 ? textoDeSegundos(l.atrasoS) : "no prazo"}</td>
+                        </tr>
+                      ) : l.tipo === "entrega" ? (
+                        <tr key={`e${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
+                          <th scope="row">
+                            <Link className="pn-origem__pedido" href={`/historico?pedido=${l.pedidoId}`}>
+                              Pedido {l.pedidoId}
+                            </Link>
+                          </th>
+                          <td data-rotulo="Prometido">{quando(l.prometidoPara)}</td>
+                          <td data-rotulo="Entregue">{quando(l.entregueEm)}</td>
+                          <td data-rotulo="Atraso">{l.atrasoS > 0 ? textoDeSegundos(l.atrasoS) : "no prazo"}</td>
+                          <td data-rotulo="Na cozinha">{l.cozinhaS > 0 ? textoDeSegundos(l.cozinhaS) : "no prazo"}</td>
+                          <td data-rotulo="Na rua">{l.ruaS > 0 ? textoDeSegundos(l.ruaS) : "no tempo do bairro"}</td>
+                        </tr>
+                      ) : l.tipo === "preparo" ? (
+                        <tr key={`p${k}-${l.pedidoId}`} data-pedido={l.pedidoId}>
+                          <th scope="row">
+                            <Link className="pn-origem__pedido" href={`/historico?pedido=${l.pedidoId}`}>
+                              Pedido {l.pedidoId}
+                            </Link>
+                          </th>
+                          <td data-rotulo="Produto">{l.produto}</td>
+                          <td data-rotulo="Estação">{l.estacao}</td>
+                          <td data-rotulo="Pronto">{quando(l.prontoEm)}</td>
+                          <td data-rotulo="Tempo">{textoDeSegundos(l.segundos)}</td>
                         </tr>
                       ) : (
                         <tr key={l.dia} data-dia={l.dia}>

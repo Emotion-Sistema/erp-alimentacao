@@ -17,6 +17,7 @@ import {
   contaDaSessao,
   conectarContaAoTotem,
   conferirPagamentosOnline,
+  encerrarSemPagamento,
   cpfFicticio,
   entrarComCodigo,
   entrarNoClube,
@@ -255,6 +256,19 @@ describe("já paga: não cancela e não cobra de novo (DF3)", () => {
 });
 
 describe("a cobrança acabou de outro jeito, e o mesmo pedido paga de novo", () => {
+  it("revisão do PR 744: o Pix que o banco disse pago e não confirmou no prazo: 'sem confirmação' (nunca 'vencido'); o pedido fica marcado e o totem livre", async () => {
+    const p = novoPedido();
+    const a = await fonte.pagarComPix(p, 2500);
+    // O worker encerrou sem confirmação (o caminho da conferência; aqui, direto).
+    await encerrarSemPagamento(db, Number(a.id), "falhou", "sem_confirmacao");
+    expect(await fonte.situacaoDoPagamento(a.id)).toEqual({ estado: "sem_confirmacao", forma: "pix" });
+    // A tela nunca diz "nada foi cobrado" depois disso (a marca do pedido, a mesma do cartão sem confirmação).
+    expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+    // A vaga do Pix aberto voltou: outro pedido gera o Pix dele.
+    const b = await fonte.pagarComPix(novoPedido(), 2500);
+    expect(await fonte.situacaoDoPagamento(b.id)).toEqual({ estado: "aguardando" });
+  });
+
   it("paga e devolvida (a reserva acabou e a loja fechou): 'Fazer outro pedido' com o mesmo carrinho gera outra", async () => {
     const p = novoPedido();
     const a = await fonte.pagarComPix(p, 2500);
