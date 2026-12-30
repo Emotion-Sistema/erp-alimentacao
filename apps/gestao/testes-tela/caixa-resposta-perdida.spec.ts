@@ -816,3 +816,40 @@ test("B6: A tem uma pendência; B entra na mesma aba e abre o caixa dele; A volt
     else sql(`UPDATE menu_preferencia SET visitados = '${visitadosAntes}'::text[] WHERE usuario_id = ${DO_PROGRAMADOR}`);
   }
 });
+
+test("outra aba: B entra em outra aba do mesmo navegador; a tela de A recebe a situação de B e não apaga a pendência de A; 1 suprimento", async ({ page }) => {
+  test.setTimeout(150_000);
+  const DO_PROGRAMADOR = "(SELECT id FROM usuario WHERE login = 'programador')";
+  sql(`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+    SELECT id, 0, '{}', 0, '{}', 'tela-outra-aba-' || id, operador_id FROM caixa_sessao WHERE fechada_em IS NULL AND operador_id = ${DO_PROGRAMADOR}`);
+  sql(`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = ${DO_PROGRAMADOR}`);
+  // O menu de B guarda as telas visitadas; no fim volta ao que era (o teste do programador em caixa.spec.ts conta os links).
+  const visitadosAntes = consultar(`SELECT coalesce((SELECT visitados::text FROM menu_preferencia WHERE usuario_id = ${DO_PROGRAMADOR}), 'nenhum')`);
+  try {
+    // A (o caixa), na 1ª aba: o suprimento grava e a resposta se perde.
+    await abrirComTresNotas(page);
+    const chave = await suprimentoSemResposta(page, "Troco da outra aba");
+    // B (o programador) entra numa 2ª aba do MESMO navegador: o login de B vale para as duas abas.
+    const outra = await page.context().newPage();
+    await page.context().clearCookies();
+    await entrar(outra, "programador", true);
+    await outra.close();
+    // A tela de A (ainda aberta) relê o caixa: recebe a situação de B (sem caixa aberto). Não pode apagar a pendência de A.
+    const janela = page.getByTestId("janela-movimento");
+    await page.getByRole("button", { name: "Suprimento" }).click();
+    await expect(janela.getByTestId("aviso-pendente")).toHaveText(AVISO);
+    const relida = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/caixa" && r.request().method() === "GET");
+    await janela.getByRole("button", { name: "Cancelar" }).click();
+    expect(((await (await relida).json()) as { sessao: unknown }).sessao).toBeNull();
+    await expect(page.getByTestId("abrir-caixa")).toBeVisible();
+    // A entra de novo na 1ª aba: a pendência dele continua.
+    await page.context().clearCookies();
+    await entrar(page, "caixa");
+    await page.goto("/caixa");
+    await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+    await reabrirELancar(page, "50,00", chave);
+  } finally {
+    if (visitadosAntes === "nenhum") sql(`DELETE FROM menu_preferencia WHERE usuario_id = ${DO_PROGRAMADOR}`);
+    else sql(`UPDATE menu_preferencia SET visitados = '${visitadosAntes}'::text[] WHERE usuario_id = ${DO_PROGRAMADOR}`);
+  }
+});
