@@ -163,6 +163,12 @@ function cancelamentoEDescontoDoTeste() {
        VALUES (${item}, 1, false, 'Cliente trocou no teste', 'cliente_trocou', 'teste-tela-paineis-cancelamento', ${gerente})`);
   sql(`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, chave, por)
        SELECT p.id, 'porcento', 10, 'Desconto no teste', ${gerente}, 'teste-tela-paineis-desconto', ${gerente} FROM pedido p WHERE p.nome = 'Painéis tela' AND p.tipo = 'balcao' LIMIT 1`);
+  // O desconto de funcionário grava o próprio beneficiado como "autorizado por": vai para "Sem autorização de outra pessoa"
+  // (sem pessoa, sem clique; N1 da revisão do PR 730).
+  const atendente = `(SELECT id FROM usuario WHERE login = 'atendente')`;
+  sql(`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, funcionario_id, motivo, autorizado_por, chave, por)
+       SELECT p.id, 'funcionario', 15, ${atendente}, 'Funcionário do teste, 15%', ${atendente}, 'teste-tela-paineis-desconto-funcionario', ${gerente}
+       FROM pedido p WHERE p.nome = 'Painéis tela' AND p.tipo = 'balcao' LIMIT 1`);
 }
 
 test("gerente: por atendente, por canal, cancelamentos e descontos; cada número abre a lista com a mesma soma", async ({ page }) => {
@@ -190,6 +196,18 @@ test("gerente: por atendente, por canal, cancelamentos e descontos; cada número
   await expect(page.getByTestId("bloco-descontos")).toContainText("Por quem autorizou");
   await page.getByTestId("numero-descontos").click();
   await expect(page.getByTestId("origem").getByTestId("origem-lista")).toContainText("Desconto em %");
+  await page.keyboard.press("Escape");
+  // "Sem autorização de outra pessoa" não tem pessoa: a linha aparece, mas sem clique (nada de pedir pessoa nula ao servidor).
+  const porQuem = page.getByRole("list", { name: "Descontos por quem autorizou" });
+  const semOutra = porQuem.locator("li", { hasText: "Sem autorização de outra pessoa" });
+  await expect(semOutra).toHaveCount(1);
+  await expect(semOutra.locator("button")).toHaveCount(0);
+  // Quem autorizou de verdade abre a lista dele, com a mesma contagem.
+  const doGerente = porQuem.locator("li button").first();
+  const quantos = (await doGerente.locator(".pn-barras__valor").textContent())!.trim();
+  await doGerente.click();
+  await expect(page.getByTestId("origem").getByTestId("origem-soma")).toContainText(quantos);
+  await expect(page.getByTestId("origem")).not.toContainText("Pessoa inválida");
   await page.keyboard.press("Escape");
   // Por canal: a linha abre as vendas daquele canal.
   await page.getByTestId("bloco-por-canal").locator("button").first().click();
