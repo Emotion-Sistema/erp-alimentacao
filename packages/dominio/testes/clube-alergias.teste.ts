@@ -209,6 +209,18 @@ const ticketsDoPedido = async (pedidoId: number) =>
       SELECT count(DISTINCT t.id)::int AS n, count(ti.id)::int AS itens FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id
       JOIN producao_ticket_item ti ON ti.ticket_id = t.id WHERE r.pedido_id = ${pedidoId}`.execute(db)
   ).rows[0]!;
+/** Revisa e paga pelo Pix, sem pagar ainda: a rodada espera (o pedido e o txid). */
+async function pedirSemPagar(c: Conta | null, itens: Item[]) {
+  const semPara = itens.map(({ para: _p, ...i }) => i);
+  const rev = await revisarPedidoOnline(loja, { chave: chaveDe(`alergias-${s}`), receber: "retirada", itens: semPara }, { contaId: c?.contaId ?? null, pagamentoNoAmbiente: true });
+  const chave = chaveDe(`alergias-${s}`);
+  const corpo = { chave, receber: "retirada", itens, forma: "pix", totalVistoCentavos: rev.totalCentavos, ...(c ? {} : { cliente: { nome: "Convidado Alergias", telefone: telefoneDeTeste() } }) };
+  await pagarPedidoOnline(loja, corpo, { contaId: c?.contaId ?? null, segredoDaConta: c?.segredo ?? null }, pix, null);
+  return (
+    await sql<{ pedidoId: number; txid: string }>`
+      SELECT o.pedido_id AS "pedidoId", lp.txid FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = loja_chave_resumo(${chave})`.execute(db)
+  ).rows[0]!;
+}
 const baixasDoPedido = async (pedidoId: number) =>
   (await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)}`.execute(db)).rows[0]!.n;
 
@@ -414,6 +426,45 @@ describe("o 'para quem' no pedido (H32, H34) e o alerta na cozinha (H33)", () =>
     const m = await membro({ alergenicos: ["gluten"], outra: false });
     await guardarNaContaDoCliente(loja, m.segredo, { carrinho: [{ produtoId: prato, quantidade: 1, para: "outra" }] });
     expect((await sql<{ c: unknown }>`SELECT carrinho AS c FROM cliente_dados WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!.c).toEqual([{ produtoId: prato, quantidade: 1 }]);
+  });
+});
+
+describe("Segurança S8a (migração 0221): a loja só marca 'para quem' nos itens do pedido que grava agora", () => {
+  const SO_DO_PROPRIO = /só grava "para quem" nos itens do pedido que ela grava agora \(o do próprio cliente\)/;
+  const marcarOutra = (...itens: number[]) =>
+    sql`INSERT INTO pedido_item_para_quem (pedido_item_id, para) SELECT x, 'outra' FROM unnest(${itens}::int[]) x`.execute(loja);
+  const recusado = async (p: Promise<unknown>) => {
+    const e = await erroDe(p);
+    expect(e.message).toMatch(SO_DO_PROPRIO);
+    expect(e.code).toBe("42501");
+  };
+
+  it("o ataque: 'outra' no item de outro cliente esperando o Pix (sem a escolha gravada) é recusado; pago, a cozinha tem o alerta", async () => {
+    // Um membro sem alergia no "Pagar" (os itens ficam sem a escolha) que registra a alergia antes de pagar: a cozinha tem de ver
+    // o alerta no item dele. Antes da 0221 a loja gravava 'outra' nesse item e o alerta não ia.
+    const m = await membro(null);
+    const o = await pedirSemPagar(m, [{ produtoId: prato, quantidade: 1 }]);
+    expect(await paraQuem(o.pedidoId)).toEqual([]);
+    await mudarAlergiasDoClube(loja, m.segredo, { alergias: { alergenicos: ["gluten"], outra: false }, versao: VERSAO_DO_ACEITE_DAS_ALERGIAS });
+    const [item] = await itensDoPedido(o.pedidoId);
+    await recusado(marcarOutra(item!.id));
+    expect(await paraQuem(o.pedidoId)).toEqual([]);
+    const aviso = (await pix.pagar(o.txid)).aviso;
+    expect((await tratarAvisoPix(app, pix, aviso)).resultados).toEqual(["pago"]);
+    expect(await alertas(o.pedidoId)).toEqual({ [prato]: ["ALERGIA: glúten"] });
+  });
+
+  it("vários itens de vários clientes num INSERT só (convidado e conta): recusado, nenhum marcado", async () => {
+    const a = await pedirSemPagar(null, [{ produtoId: prato, quantidade: 1 }, { produtoId: suco, quantidade: 1 }]);
+    const b = await pedirSemPagar(await novaConta(), [{ produtoId: bolo, quantidade: 1 }]);
+    const itens = [...(await itensDoPedido(a.pedidoId)), ...(await itensDoPedido(b.pedidoId))].map((i) => i.id);
+    expect(itens).toHaveLength(3);
+    await recusado(marcarOutra(...itens));
+    expect([...(await paraQuem(a.pedidoId)), ...(await paraQuem(b.pedidoId))]).toEqual([]);
+    for (const o of [a, b]) {
+      const aviso = (await pix.pagar(o.txid)).aviso;
+      expect((await tratarAvisoPix(app, pix, aviso)).resultados).toEqual(["pago"]);
+    }
   });
 });
 

@@ -135,6 +135,9 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    tem de estar na versão nova antes dela. A volta reabre o furo (a loja encerrando a cobrança e o pedido de outro cliente):
    suba a loja nova de novo assim que der. A volta da 0211 e da 0213 não é preciso (a loja e o totem antigos funcionam com
    elas, acima); se um dia for, vale a mesma receita, com o arquivo e a versão delas.
+   **Ordem da 0221 (Segurança S8a; decisão 0059, adendo S8a):** só gatilho novo, sem mudar permissão nem código. A loja
+   antiga e a nova gravam a escolha "para quem" do mesmo jeito: entram em qualquer ordem. A volta reabre o furo (a loja marcando
+   "para outra pessoa" no item de outro cliente, sem o alerta de alergia): só com a confirmação do responsável.
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 
