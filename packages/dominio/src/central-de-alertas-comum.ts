@@ -258,6 +258,12 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fin.conta_pagar.compra_falhou": { icone: "recibo", titulo: "Compra não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   // A compra com valor há mais de 24 horas sem conta (revisão do PR 771, B1): continua na fila; sai sozinho quando a conta nasce.
   "fin.conta_pagar.compra_demorando": { icone: "recibo", titulo: "Compra demorando a virar conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // A prestação do motoboy que vira conta a pagar (E30 PR 8): não virou conta (3 falhas), demorando (sai sozinho quando a
+  // conta nasce), a diferença que pede conferir a mesma conta, e a diferença que não chegou à conta.
+  "fin.conta_pagar.motoboy_falhou": { icone: "recibo", titulo: "Prestação do motoboy não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.motoboy_demorando": { icone: "recibo", titulo: "Prestação do motoboy demorando a virar conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.motoboy_diferenca": { icone: "recibo", titulo: "Diferença na prestação do motoboy", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.motoboy_diferenca_falhou": { icone: "recibo", titulo: "Diferença do motoboy não chegou à conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   // O mês que o "repetir" da despesa fixa não gerou (E30 PR 7): sai sozinho quando a conta daquele mês nasce (migração 0214).
   "fin.despesa_fixa.falhou": { icone: "recibo", titulo: "Despesa fixa sem a conta do mês", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
 };

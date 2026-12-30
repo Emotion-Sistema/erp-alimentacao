@@ -160,6 +160,11 @@ export function ContasAPagar({ usuarioId }: { usuarioId: number }) {
     };
   }, [leitura, carregar]);
   const recarregar = () => void carregar(leitura);
+  // O link de outra tela ("A pagar aos motoboys", E30 PR 8): `?conta=N` abre a gaveta daquela conta.
+  useEffect(() => {
+    const n = Number(new URL(window.location.href).searchParams.get("conta"));
+    if (Number.isInteger(n) && n > 0) setAberta(n);
+  }, []);
 
   const todas = dados?.contas ?? [];
   const abertas = lidas.abertas?.contas ?? [];

@@ -175,7 +175,7 @@ describe("M2: a loja pública não confirma pagamento online (só o provedor, pe
 
   it("direto no banco, no papel da loja: nada de pago, a devolver, pagamento do provedor, hora da consulta nem registro de aviso", async () => {
     const c = retirada();
-    await pagarPedidoOnline(loja, c, { contaId: null }, pixDe(loja));
+    const { acompanhar: link } = await pagarPedidoOnline(loja, c, { contaId: null }, pixDe(loja));
     const x = await doCarrinho(c.chave);
     const tentar = (q: ReturnType<typeof sql>) => erroDe(loja.transaction().execute((trx) => q.execute(trx)));
     expect((await tentar(sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = 'FORJADO1', valor_pago_centavos = valor_centavos,
@@ -202,10 +202,12 @@ describe("M2: a loja pública não confirma pagamento online (só o provedor, pe
       SEM_PERMISSAO,
     );
     expect((await tentar(sql`SELECT count(*) FROM pix_aviso`)).message).toMatch(SEM_PERMISSAO);
-    // O que a loja continua podendo: pedir a conferência e as saídas sem dinheiro (aqui, desfeitas no fim).
+    // O que a loja continua podendo: pedir a conferência e as saídas sem dinheiro (aqui, desfeitas no fim). A saída, só com o link
+    // do próprio cliente nesta transação (migração 0215, Segurança S7a).
     const desfeito = await erroDe(
       loja.transaction().execute(async (trx) => {
         await sql`UPDATE loja_pagamento SET conferir_pedido_em = clock_timestamp() WHERE id = ${x.pagamento}`.execute(trx);
+        await sql`SELECT set_config('erp.loja_link', ${link}, true)`.execute(trx);
         await sql`UPDATE loja_pagamento SET estado = 'expirado', motivo = 'expirado', encerrado_em = now() WHERE id = ${x.pagamento}`.execute(trx);
         throw new Error("desfaz");
       }),

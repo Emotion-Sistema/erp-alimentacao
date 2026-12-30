@@ -57,6 +57,8 @@ import {
   type Ator,
   type PreviaDaPrestacao,
 } from "../src/index";
+import { aprovarContaAPagar, lancarPrestacoesDosMotoboys, pagarContaAPagar, registrarFalhaDoMotoboy, salvarContaFinanceira, verContaAPagar, verPlanoDeContas } from "../src/index";
+import { RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
 import { entrarNaEstacao } from "../src/estacao";
 import { erroDe } from "./ajudas";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, conferenciaDoWorker, bancoDeTeste, passarSegundoFator, prepararDados, telefoneDeTeste } from "./apoio";
@@ -870,6 +872,338 @@ describe("a regra de quanto o motoboy recebe (H19 respondida: os sócios definem
     expect((await erroDoBanco(sql`INSERT INTO entrega_regra_versao (unidade_id, formato, por_entrega_centavos, criada_por) VALUES (${unidadeId}, 'por_entrega', 700, ${quem})`.execute(db))).code).toBe("23514");
     expect((await erroDoBanco(sql`INSERT INTO entrega_regra_versao (unidade_id, formato, conta_nao_entregue, criada_por) VALUES (${unidadeId}, 'por_bairro', false, ${quem})`.execute(db))).message).toMatch(/ao menos um bairro/);
     expect((await sql<{ t: string }>`SELECT data_type AS t FROM information_schema.columns WHERE table_name = 'entrega_regra_versao' AND column_name = 'por_entrega_centavos'`.execute(db)).rows[0]!.t).toBe("integer");
+  });
+});
+
+describe("a prestação vira conta a pagar ao motoboy (E30 PR 8; H35 da 0073)", () => {
+  const contaDa = async (prestacaoId: number) =>
+    (await sql<{ conta_id: number }>`SELECT conta_id FROM fin_conta_pagar_motoboy WHERE prestacao_id = ${prestacaoId}`.execute(db)).rows.map((r) => r.conta_id);
+  const acertosDa = async (contaId: number) =>
+    (await sql<{ acao: string }>`SELECT acao FROM fin_conta_pagar_motoboy_acerto WHERE conta_id = ${contaId} ORDER BY ajuste_id`.execute(db)).rows.map((r) => r.acao);
+  const tentativas = async (origem: string, alvo: number) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_automatico_tentativa WHERE origem = ${origem} AND alvo = ${alvo}`.execute(db)).rows[0]!.n;
+  const minutos = (m: number) => new Date(Date.now() + m * 60_000);
+  /** Uma prestação fechada pelo caixa: duas entregas entregues pela regra de R$ 7,00 por entrega (R$ 14,00). */
+  async function prestacaoFechada(regra: "por_entrega" | "a_definir" = "por_entrega") {
+    if (regra === "por_entrega") await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 700, contaNaoEntregue: false });
+    else await salvarRegraDoMotoboy(db, socio, { formato: "a_definir" });
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m, [bairroId, bairro2Id]);
+    await entregue(m, x.entregas[0]!);
+    await entregue(m, x.entregas[1]!);
+    const r = await fechar(caixa, await porSaida(m, x.saidaId));
+    return { prestacaoId: r.prestacaoId, motoboy: m };
+  }
+  /** Um erro simulado no banco (gatilho só de teste, só para um alvo), desfeito no fim. */
+  async function comErroSimulado(tabela: string, coluna: string, alvo: number, codigo: string, fazer: () => Promise<void>) {
+    const f = `teste_erro_moto_${s}_${++n}`;
+    await sql.raw(`CREATE FUNCTION ${f}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.${coluna} = ${alvo} THEN RAISE EXCEPTION 'erro simulado ${codigo}' USING ERRCODE = '${codigo}'; END IF; RETURN NEW; END $$`).execute(db);
+    await sql.raw(`CREATE TRIGGER ${f} BEFORE INSERT ON ${tabela} FOR EACH ROW EXECUTE FUNCTION ${f}()`).execute(db);
+    try {
+      await fazer();
+    } finally {
+      await sql.raw(`DROP TRIGGER ${f} ON ${tabela}`).execute(db);
+      await sql.raw(`DROP FUNCTION ${f}()`).execute(db);
+    }
+  }
+
+  it("a prestação com valor vira UMA conta (de novo e com quatro voltas ao mesmo tempo): a aprovar, vence em 7 dias, categoria Motoboys, sem fornecedor", { timeout: 120_000 }, async () => {
+    const { prestacaoId, motoboy } = await prestacaoFechada();
+    await Promise.all([1, 2, 3, 4].map(() => lancarPrestacoesDosMotoboys(conferente)));
+    await lancarPrestacoesDosMotoboys(conferente);
+    const contas = await contaDa(prestacaoId);
+    expect(contas).toHaveLength(1);
+    const fin = await atorDoCargo(db, "financeiro");
+    const c = await verContaAPagar(db, fin, { id: contas[0]! });
+    expect(c.origem).toBe("motoboy");
+    expect(c.prestacao).toEqual({ id: prestacaoId, motoboy: motoboy.nome });
+    expect(c.situacao).toBe("a_aprovar");
+    expect(c.atual).toMatchObject({ valorCentavos: 1_400, fornecedorId: null, parcelas: [{ numero: 1, valorCentavos: 1_400, linhaDigitavel: null }] });
+    expect(c.atual.descricao).toBe(`Motoboy ${motoboy.nome}: prestação nº ${prestacaoId} de ${c.atual.descricao.slice(-10)}`);
+    const esperado = (await sql<{ v: string; m: string }>`
+      SELECT to_char((p.fechada_em AT TIME ZONE u.fuso_horario)::date + 7, 'YYYY-MM-DD') AS v, to_char(p.fechada_em AT TIME ZONE u.fuso_horario, 'YYYY-MM') AS m
+      FROM entrega_prestacao p JOIN unidade u ON u.id = p.unidade_id WHERE p.id = ${prestacaoId}`.execute(db)).rows[0]!;
+    expect(c.atual.parcelas[0]!.vencimento).toBe(esperado.v);
+    expect(c.atual.competencia).toBe(esperado.m);
+    const categoria = (await sql<{ chave: string }>`SELECT chave FROM fin_categoria WHERE id = ${c.atual.categoriaId}`.execute(db)).rows[0]!.chave;
+    expect(categoria).toBe("taxas.motoboys");
+    // Quem fechou a prestação (o caixa) é quem "lançou": não aprova; o sócio aprova.
+    const aud = (await sql<{ op: string; usuario: number }>`SELECT detalhes->>'operacao' AS op, usuario_id AS usuario FROM auditoria WHERE alvo_tipo = 'fin_conta_pagar' AND alvo_id = ${String(contas[0]!)} ORDER BY id`.execute(db)).rows;
+    expect(aud).toEqual([{ op: "lancar_conta_a_pagar", usuario: caixa.usuarioId }]);
+    expect((await aprovarContaAPagar(db, socio, { id: contas[0]!, versao: 1 })).situacao).toBe("aprovada");
+  });
+
+  it("\"a definir\" não vira conta (nunca tem valor); a prestação de antes do financeiro também não", { timeout: 120_000 }, async () => {
+    const { prestacaoId } = await prestacaoFechada("a_definir");
+    await lancarPrestacoesDosMotoboys(conferente);
+    expect(await contaDa(prestacaoId)).toEqual([]);
+    const antiga = await prestacaoFechada();
+    await semGatilhos(sql`UPDATE entrega_prestacao SET fechada_em = (SELECT desde FROM fin_motoboy_inicio) - interval '1 day' WHERE id = ${antiga.prestacaoId}`);
+    await lancarPrestacoesDosMotoboys(conferente);
+    expect(await contaDa(antiga.prestacaoId)).toEqual([]);
+  });
+
+  it("a diferença depois: a conta como nasceu ganha a versão nova (a aprovar); zerada, é cancelada; a já paga gera aviso; cada diferença uma vez", { timeout: 180_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const adm = await atorDoCargo(db, "administrador");
+    const nomeBanco = `Banco motoboy ${s}`;
+    const banco = (await salvarContaFinanceira(db, adm, { tipo: "banco", nome: nomeBanco })).contas.find((c) => c.nome === nomeBanco)!.id;
+    const a = await prestacaoFechada();
+    const b = await prestacaoFechada();
+    const pg = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    const [ca] = await contaDa(a.prestacaoId);
+    const [cb] = await contaDa(b.prestacaoId);
+    const [cp] = await contaDa(pg.prestacaoId);
+    await aprovarContaAPagar(db, socio, { id: cp!, versao: 1 });
+    const hoje = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS d FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]!.d;
+    await pagarContaAPagar(db, fin, { chave: `pag-${randomUUID()}`, id: cp!, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 1_400 });
+    await ajustar(fin, a.prestacaoId, 300, "Gorjeta combinada pelo gerente");
+    await ajustar(fin, b.prestacaoId, -1_400, "Entregas pagas em outra prestação");
+    await ajustar(fin, pg.prestacaoId, 200, "Gorjeta combinada pelo gerente");
+    await Promise.all([1, 2, 3].map(() => lancarPrestacoesDosMotoboys(conferente)));
+    const va = await verContaAPagar(db, fin, { id: ca! });
+    expect(va.atual).toMatchObject({ versao: 2, valorCentavos: 1_700 });
+    expect(va.atual.motivo).toContain("Diferença registrada na prestação");
+    expect(va.situacao).toBe("a_aprovar");
+    expect(await acertosDa(ca!)).toEqual(["versao"]);
+    expect((await verContaAPagar(db, fin, { id: cb! })).situacao).toBe("cancelada");
+    expect(await acertosDa(cb!)).toEqual(["cancelada"]);
+    expect((await verContaAPagar(db, fin, { id: cp! })).situacao).toBe("paga");
+    expect(await acertosDa(cp!)).toEqual(["avisada"]);
+    const aviso = (await sql<{ texto: string; tipo: string }>`SELECT a.texto, a.tipo FROM fin_conta_pagar_motoboy_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${cp!}`.execute(db)).rows[0]!;
+    expect(aviso.tipo).toBe("fin.conta_pagar.motoboy_diferenca");
+    expect(aviso.texto).toContain("Estorne o pagamento em Contas a pagar, depois acerte o valor desta mesma conta. Não lance outra.");
+  });
+
+  it("a prestação com valor zero não vira conta; a diferença que dá valor depois faz a conta nascer com ele", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    // A tentativa que não foi entregue não conta nesta regra: a prestação fecha com R$ 0,00 pela regra.
+    await salvarRegraDoMotoboy(db, socio, { formato: "por_entrega", porEntregaCentavos: 700, contaNaoEntregue: false });
+    const m = await pessoa("motoboy");
+    const x = await saidaNaRua(m, [bairroId]);
+    await naoEntregue(m, x.entregas[0]!);
+    const r = await fechar(caixa, await porSaida(m, x.saidaId));
+    expect((await itens(r.prestacaoId)).map((i) => i.valor)).toEqual([0]);
+    await lancarPrestacoesDosMotoboys(conferente);
+    expect(await contaDa(r.prestacaoId)).toEqual([]);
+    await ajustar(fin, r.prestacaoId, 900, "Valor combinado da corrida longa");
+    await lancarPrestacoesDosMotoboys(conferente);
+    const [c] = await contaDa(r.prestacaoId);
+    expect((await verContaAPagar(db, fin, { id: c! })).atual.valorCentavos).toBe(900);
+  });
+
+  it("o erro passageiro não gasta tentativa; o que não passa: 3 tentativas espaçadas, um aviso de lançar à mão, e a conta nunca nasce depois (nem com dois workers)", { timeout: 120_000 }, async () => {
+    const { prestacaoId } = await prestacaoFechada();
+    await comErroSimulado("fin_conta_pagar_motoboy", "prestacao_id", prestacaoId, "40P01", async () => {
+      const r = await lancarPrestacoesDosMotoboys(conferente);
+      expect(r.passageiras).toBeGreaterThanOrEqual(1);
+    });
+    expect(await tentativas("motoboy_conta", prestacaoId)).toBe(0);
+    const outra = await prestacaoFechada();
+    await comErroSimulado("fin_conta_pagar_motoboy", "prestacao_id", outra.prestacaoId, "P0001", async () => {
+      await lancarPrestacoesDosMotoboys(conferente);
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(29) });
+      expect(await tentativas("motoboy_conta", outra.prestacaoId)).toBe(1);
+      await Promise.all([lancarPrestacoesDosMotoboys(conferente, { agora: minutos(31) }), lancarPrestacoesDosMotoboys(conferente, { agora: minutos(31) })]);
+      expect(await tentativas("motoboy_conta", outra.prestacaoId)).toBe(2);
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(125) });
+    });
+    expect(await tentativas("motoboy_conta", outra.prestacaoId)).toBe(3);
+    const avisos = (await sql<{ texto: string; tipo: string }>`SELECT a.texto, a.tipo FROM fin_automatico_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.origem = 'motoboy_conta' AND f.alvo = ${outra.prestacaoId} AND f.tipo = 'falha'`.execute(db)).rows;
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.texto).toMatch(/^A prestação nº \d+ do motoboy .+ de \d{2}\/\d{2}\/\d{4} não virou conta a pagar \(devido R\$ 14,00\)\. Lance à mão em Contas a pagar\.$/);
+    // Sem o erro, a prestação saiu da fila (e a trava confere o aviso): nunca nasce a conta depois, nem com dois workers.
+    await Promise.all([lancarPrestacoesDosMotoboys(conferente, { agora: minutos(600) }), lancarPrestacoesDosMotoboys(conferente, { agora: minutos(600) })]);
+    expect(await contaDa(outra.prestacaoId)).toEqual([]);
+    await lancarPrestacoesDosMotoboys(conferente);
+    expect(await contaDa(prestacaoId)).toHaveLength(1);
+  });
+
+  it("com o aviso das 3 falhas já dado, a conta nunca nasce, nem com dois workers que tinham a prestação na lista (a trava confere)", { timeout: 120_000 }, async () => {
+    const { prestacaoId } = await prestacaoFechada();
+    const { criarAlerta } = await import("../src/avisos");
+    const aviso = await criarAlerta(db, { unidadeId, paraCargos: ["financeiro"], tipo: "fin.conta_pagar.motoboy_falhou", texto: "Teste: a prestação não virou conta." });
+    await sql`INSERT INTO fin_automatico_aviso (origem, alvo, tipo, aviso_id) VALUES ('motoboy_conta', ${prestacaoId}, 'falha', ${aviso}::bigint)`.execute(db);
+    await Promise.all([lancarPrestacoesDosMotoboys(conferente), lancarPrestacoesDosMotoboys(conferente)]);
+    expect(await contaDa(prestacaoId)).toEqual([]);
+    expect(await tentativas("motoboy_conta", prestacaoId)).toBe(0);
+  });
+
+  it("antes de contar a falha, confere se a conta já existe; a falha da diferença também conta e avisa (acerte esta mesma conta)", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { prestacaoId } = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    await registrarFalhaDoMotoboy(conferente, { origem: "motoboy_conta", prestacaoId }, new Error("falhou"));
+    expect(await tentativas("motoboy_conta", prestacaoId)).toBe(0);
+    const [c] = await contaDa(prestacaoId);
+    const aj = await ajustar(fin, prestacaoId, 500, "Gorjeta combinada pelo gerente");
+    const ajusteId = (await sql<{ id: number }>`SELECT id FROM entrega_prestacao_ajuste WHERE prestacao_id = ${prestacaoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    expect(aj.ajustesCentavos).toBe(500);
+    await comErroSimulado("fin_conta_pagar_motoboy_acerto", "ajuste_id", ajusteId, "P0001", async () => {
+      await lancarPrestacoesDosMotoboys(conferente);
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(31) });
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(125) });
+    });
+    expect(await tentativas("motoboy_ajuste", ajusteId)).toBe(3);
+    expect(await acertosDa(c!)).toEqual([]);
+    const aviso = (await sql<{ texto: string }>`SELECT a.texto FROM fin_automatico_aviso f JOIN aviso a ON a.id = f.aviso_id WHERE f.origem = 'motoboy_ajuste' AND f.alvo = ${ajusteId}`.execute(db)).rows;
+    expect(aviso).toHaveLength(1);
+    expect(aviso[0]!.texto).toContain("Acerte o valor desta mesma conta à mão");
+    // Depois do aviso, o acerto não acontece mais sozinho (a pessoa acerta à mão).
+    await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(600) });
+    expect(await acertosDa(c!)).toEqual([]);
+  });
+
+  it("24 horas com valor sem a conta (40001 que não para): um aviso de que o sistema continua tentando; some quando a conta nasce; nunca uma 2ª conta", { timeout: 120_000 }, async () => {
+    const { prestacaoId } = await prestacaoFechada();
+    const demora = async () =>
+      (await sql<{ texto: string; resolvido: Date | null }>`SELECT a.texto, ${RESOLVIDO_PELO_SISTEMA_EM} AS resolvido FROM fin_automatico_aviso f JOIN aviso a ON a.id = f.aviso_id
+        WHERE f.origem = 'motoboy_conta' AND f.alvo = ${prestacaoId} AND f.tipo = 'demora'`.execute(db)).rows;
+    await comErroSimulado("fin_conta_pagar_motoboy", "prestacao_id", prestacaoId, "40001", async () => {
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(23 * 60) });
+      expect(await demora()).toEqual([]);
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(25 * 60) });
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(48 * 60) });
+    });
+    const [aviso] = await demora();
+    expect(aviso!.texto).toMatch(/ainda não virou conta a pagar\. O sistema continua tentando: não lance à mão\. Se o pagamento for urgente, avise o programador\.$/);
+    expect(aviso!.resolvido).toBeNull();
+    await Promise.all([lancarPrestacoesDosMotoboys(conferente, { agora: minutos(49 * 60) }), lancarPrestacoesDosMotoboys(conferente, { agora: minutos(49 * 60) })]);
+    expect(await contaDa(prestacaoId)).toHaveLength(1);
+    expect((await demora())[0]!.resolvido).toBeInstanceOf(Date);
+    expect(await demora()).toHaveLength(1);
+  });
+
+  it("14 → -14 → +14 (revisão do PR 774, B1): a conta cancelada pelo sistema volta como conta nova de R$ 14,00; dois workers, uma só", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { prestacaoId } = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    const [primeira] = await contaDa(prestacaoId);
+    await ajustar(fin, prestacaoId, -1_400, "Entregas pagas em outra prestação");
+    await lancarPrestacoesDosMotoboys(conferente);
+    expect((await verContaAPagar(db, fin, { id: primeira! })).situacao).toBe("cancelada");
+    await ajustar(fin, prestacaoId, 1_400, "Era desta prestação, afinal");
+    await Promise.all([lancarPrestacoesDosMotoboys(conferente), lancarPrestacoesDosMotoboys(conferente)]);
+    await lancarPrestacoesDosMotoboys(conferente);
+    const contas = await contaDa(prestacaoId);
+    expect(contas).toHaveLength(2);
+    const nova = await verContaAPagar(db, fin, { id: contas.find((c) => c !== primeira)! });
+    expect(nova.situacao).toBe("a_aprovar");
+    expect(nova.atual.valorCentavos).toBe(1_400);
+    expect((await verContaAPagar(db, fin, { id: primeira! })).situacao).toBe("cancelada");
+    // A diferença que devolveu o valor é acertada (sem mudar nada) na conta nova, a que vale.
+    expect(await acertosDa(primeira!)).toEqual(["cancelada"]);
+    expect(await acertosDa(nova.id)).toEqual(["nada"]);
+  });
+
+  it("a conta cancelada por uma pessoa e depois uma diferença: o sistema não cria outra e avisa, com o devido", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { prestacaoId, motoboy } = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    const [c] = await contaDa(prestacaoId);
+    const { cancelarContaAPagar } = await import("../src/index");
+    await cancelarContaAPagar(db, fin, { id: c!, motivo: "Paguei por fora, no dinheiro" });
+    await ajustar(fin, prestacaoId, 300, "Gorjeta combinada pelo gerente");
+    await lancarPrestacoesDosMotoboys(conferente);
+    await lancarPrestacoesDosMotoboys(conferente);
+    expect(await contaDa(prestacaoId)).toEqual([c]);
+    expect(await acertosDa(c!)).toEqual(["avisada"]);
+    const texto = (await sql<{ texto: string }>`SELECT a.texto FROM fin_conta_pagar_motoboy_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${c!}`.execute(db)).rows[0]!.texto;
+    expect(texto).toBe(
+      `A conta da prestação nº ${prestacaoId} de ${motoboy.nome} foi cancelada por ${fin.nome}, mas agora o devido é R$ 17,00. Confira se já foi pago por fora. Se não foi, lance uma conta à mão uma vez. O sistema não vai criar outra.`,
+    );
+  });
+
+  it("a diferença que chega depois do aviso das 3 falhas: um aviso novo com o devido atualizado (L2)", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const { prestacaoId } = await prestacaoFechada();
+    const { criarAlerta } = await import("../src/avisos");
+    const aviso = await criarAlerta(db, { unidadeId, paraCargos: ["financeiro"], tipo: "fin.conta_pagar.motoboy_falhou", texto: "Teste: a prestação não virou conta." });
+    await sql`INSERT INTO fin_automatico_aviso (origem, alvo, tipo, aviso_id) VALUES ('motoboy_conta', ${prestacaoId}, 'falha', ${aviso}::bigint)`.execute(db);
+    await ajustar(fin, prestacaoId, 600, "Corrida longa combinada");
+    await lancarPrestacoesDosMotoboys(conferente);
+    await lancarPrestacoesDosMotoboys(conferente);
+    const avisos = (await sql<{ texto: string }>`
+      SELECT a.texto FROM fin_automatico_aviso f JOIN aviso a ON a.id = f.aviso_id JOIN entrega_prestacao_ajuste j ON j.id = f.alvo
+      WHERE f.origem = 'motoboy_ajuste' AND f.tipo = 'diferenca' AND j.prestacao_id = ${prestacaoId}`.execute(db)).rows;
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.texto).toContain("o devido agora é R$ 20,00. Se já lançou à mão, acerte o valor dessa conta");
+    expect(await contaDa(prestacaoId)).toEqual([]);
+  });
+
+  /** A 1ª conta da prestação cancelada pelo sistema (o devido zerou) e o devido de volta: a 2ª geração fica pendente. */
+  async function segundaGeracaoPendente() {
+    const fin = await atorDoCargo(db, "financeiro");
+    const r = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    await ajustar(fin, r.prestacaoId, -1_400, "Entregas pagas em outra prestação");
+    await lancarPrestacoesDosMotoboys(conferente);
+    await ajustar(fin, r.prestacaoId, 1_400, "Era desta prestação, afinal");
+    return { ...r, fin };
+  }
+
+  it("1ª conta cancelada pelo sistema, 3 falhas na 2ª e depois +R$ 6,00: sai o aviso da diferença; a tela pede o lançamento à mão (774, 2ª rodada, L1 e L3)", { timeout: 120_000 }, async () => {
+    const { prestacaoId, fin } = await segundaGeracaoPendente();
+    await comErroSimulado("fin_conta_pagar_motoboy", "prestacao_id", prestacaoId, "P0001", async () => {
+      await lancarPrestacoesDosMotoboys(conferente);
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(31) });
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(125) });
+    });
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_automatico_aviso WHERE origem = 'motoboy_conta' AND alvo = ${prestacaoId} AND tipo = 'falha'`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await noFinanceiro(prestacaoId)).naoVirouConta).toBe(true);
+    await ajustar(fin, prestacaoId, 600, "Corrida longa combinada");
+    await lancarPrestacoesDosMotoboys(conferente);
+    const avisos = (await sql<{ texto: string }>`
+      SELECT a.texto FROM fin_automatico_aviso f JOIN aviso a ON a.id = f.aviso_id JOIN entrega_prestacao_ajuste j ON j.id = f.alvo
+      WHERE f.origem = 'motoboy_ajuste' AND f.tipo = 'diferenca' AND j.prestacao_id = ${prestacaoId}`.execute(db)).rows;
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.texto).toContain("o devido agora é R$ 20,00");
+  });
+
+  it("o aviso de demora na 2ª geração (erro que não passa) não se resolve pela conta da 1ª; resolve quando a 2ª nasce (774, 2ª rodada, L2)", { timeout: 120_000 }, async () => {
+    const { prestacaoId } = await segundaGeracaoPendente();
+    const demora = async () =>
+      (await sql<{ resolvido: Date | null }>`SELECT ${RESOLVIDO_PELO_SISTEMA_EM} AS resolvido FROM fin_automatico_aviso f JOIN aviso a ON a.id = f.aviso_id
+        WHERE f.origem = 'motoboy_conta' AND f.alvo = ${prestacaoId} AND f.tipo = 'demora'`.execute(db)).rows;
+    await comErroSimulado("fin_conta_pagar_motoboy", "prestacao_id", prestacaoId, "40001", async () => {
+      await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(25 * 60) });
+    });
+    expect(await demora()).toHaveLength(1);
+    expect((await demora())[0]!.resolvido).toBeNull();
+    await lancarPrestacoesDosMotoboys(conferente, { agora: minutos(26 * 60) });
+    expect(await contaDa(prestacaoId)).toHaveLength(2);
+    expect((await demora())[0]!.resolvido).toBeInstanceOf(Date);
+  });
+
+  it("o devido zerado numa conta mudada ou paga: o aviso diz para cancelar a conta, estornando antes se já foi paga (774, 2ª rodada, L6)", { timeout: 120_000 }, async () => {
+    const fin = await atorDoCargo(db, "financeiro");
+    const adm = await atorDoCargo(db, "administrador");
+    const nomeBanco = `Banco zerado ${s}-${++n}`;
+    const banco = (await salvarContaFinanceira(db, adm, { tipo: "banco", nome: nomeBanco })).contas.find((c) => c.nome === nomeBanco)!.id;
+    const { prestacaoId } = await prestacaoFechada();
+    await lancarPrestacoesDosMotoboys(conferente);
+    const [c] = await contaDa(prestacaoId);
+    await aprovarContaAPagar(db, socio, { id: c!, versao: 1 });
+    const hoje = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS d FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]!.d;
+    await pagarContaAPagar(db, fin, { chave: `pag-${randomUUID()}`, id: c!, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 1_400 });
+    await ajustar(fin, prestacaoId, -1_400, "Entregas pagas em outra prestação");
+    await lancarPrestacoesDosMotoboys(conferente);
+    const texto = (await sql<{ texto: string }>`SELECT a.texto FROM fin_conta_pagar_motoboy_acerto k JOIN aviso a ON a.id = k.aviso_id WHERE k.conta_id = ${c!}`.execute(db)).rows[0]!.texto;
+    expect(texto).toContain("o devido zerou");
+    expect(texto).toContain("Cancele esta conta em Contas a pagar, estornando o pagamento antes. Não lance outra.");
+  });
+
+  it("os avisos do motoboy no catálogo; a categoria Motoboys existe no plano", async () => {
+    const { aparenciaDoAviso, destinoDoAviso } = await import("../src/central-de-alertas-comum");
+    for (const tipo of ["fin.conta_pagar.motoboy_falhou", "fin.conta_pagar.motoboy_demorando", "fin.conta_pagar.motoboy_diferenca", "fin.conta_pagar.motoboy_diferenca_falhou"]) {
+      expect(aparenciaDoAviso(tipo, "alerta").titulo, tipo).not.toBe("Aviso");
+      expect(destinoDoAviso("financeiro", tipo, "alerta", {}).destino?.caminho, tipo).toBe("/financeiro/contas-a-pagar");
+      expect(destinoDoAviso("gerente", tipo, "alerta", {}).visivel, tipo).toBe(false);
+    }
+    const plano = await verPlanoDeContas(db, socio);
+    expect(plano.grupos.flatMap((g) => g.categorias).some((c) => c.chave === "taxas.motoboys" && c.ativa)).toBe(true);
   });
 });
 
