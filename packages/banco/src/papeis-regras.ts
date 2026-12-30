@@ -516,7 +516,12 @@ export const TABELAS_DA_LOJA = {
    * loja fica registrada, decisão 0053), os avisos e alertas internos, a outbox e os históricos que a loja só acrescenta.
    */
   soInserir: [
-    "auditoria", "aviso", "cliente_evento", "estoque_reposicao_evento", "outbox_evento",
+    // A outbox e os avisos (migração 0198, sondagem do papel da loja, B1 a B6): o banco só aceita da loja os 4 eventos do envio
+    // do próprio pedido online (o ticket, a rodada, o pagar na entrega e a fatura inteira, com o fato existente e os dados
+    // dele, só do pedido que a loja manda à cozinha: pagar na entrega ou fatura inteira) e os avisos da mesa, do "Pagar", do
+    // código de entrada e da reposição do estoque (gatilhos outbox_evento_a_loja_confere e aviso_a_loja_confere). O pedido de
+    // nota do Pago nasce pelo gatilho da 0065, como o dono.
+    "auditoria", "cliente_evento", "estoque_reposicao_evento",
     "pedido_rodada_evento",
     // Avisos no celular (migração 0087, decisão 0071): a loja liga o aparelho ao pedido e encerra (o cliente parou, saiu da
     // conta). Nunca lê o endereço nem as chaves do aparelho, nem os avisos enviados; nunca muda nem apaga (quem limpa é o
@@ -541,6 +546,15 @@ export const TABELAS_DA_LOJA = {
    */
   mudarColunas: { cliente_sessao: ["encerrada_em"] } as Record<string, string[]>,
   /**
+   * Só inserir, POR COLUNA (revisão do PR 715, B1): a outbox e os avisos sem o `id` nem a hora. Com o INSERT na tabela inteira a
+   * loja escolhia o número (OVERRIDING SYSTEM VALUE) dos próximos eventos e avisos, e a sequência não andava: o envio verdadeiro
+   * caía na chave primária (23505). O id e a hora vêm sempre do banco; o RETURNING id lê pela coluna de leitura (`colunas`).
+   */
+  inserirColunas: {
+    aviso: ["unidade_id", "para_cargos", "tipo", "texto", "prioridade", "natureza", "para_usuario_id", "expira_em", "dados"],
+    outbox_evento: ["tipo", "agregado", "agregado_id", "dados"],
+  } as Record<string, string[]>,
+  /**
    * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca a senha, o segundo fator nem os bloqueios; do aviso
    * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min); e
    * as que os gatilhos leem (abaixo).
@@ -562,6 +576,8 @@ export const TABELAS_DA_LOJA = {
     // E28 (decisão 0068): a hora da devolução, para o link do pedido valer até 24 h depois que o dinheiro voltou. Só a hora:
     // nem o valor, nem o identificador do pagamento ou da devolução no provedor.
     loja_estorno: ["loja_pagamento_id", "estado", "estornado_em"],
+    // Desde a 0198 o gatilho da nota roda como o dono (SECURITY DEFINER) e não precisa mais desta coluna; ela fica até a
+    // limpeza das permissões da loja (só diz se o pedido tem nota, sem dado dela).
     fiscal_documento: ["pedido_id"],
     // Avisos no celular (decisão 0071): só o que a inscrição precisa para achar a do mesmo aparelho (pelo resumo do
     // endereço) e saber se terminou. Nem o endereço, nem as chaves.
@@ -760,6 +776,7 @@ export function permissoesDaLoja(): string {
   if (t.apagar.length) partes.push(`GRANT DELETE ON ${lista(t.apagar)} TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.colunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.mudarColunas)) partes.push(`GRANT UPDATE (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
+  for (const [tabela, cols] of Object.entries(t.inserirColunas)) partes.push(`GRANT INSERT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const f of FUNCOES_DA_LOJA) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_loja;`);
   return partes.join("\n");
 }
