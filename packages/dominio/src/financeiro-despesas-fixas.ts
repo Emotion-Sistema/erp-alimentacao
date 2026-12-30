@@ -15,7 +15,8 @@
  *     aprovada (a exceção da H3), pela pessoa que aprovou o modelo, se ela ainda tiver o cargo; senão, segue a aprovação de sempre.
  *   - o mês que o worker não conseguiu gerar (categoria ou fornecedor desativados, por exemplo) avisa os sócios, o administrador,
  *     o financeiro e o programador, uma vez por modelo e mês, sem o erro técnico; o aviso sai sozinho quando a conta daquele mês
- *     nasce. O erro passageiro (deadlock, trava, conexão) não avisa: a volta seguinte tenta de novo.
+ *     nasce. O erro passageiro (deadlock, trava, conexão) não avisa logo: a volta seguinte tenta de novo; passadas 24 horas do
+ *     dia de gerar sem a conta, avisa, seja qual for o erro (revisão do PR 771, L3).
  * - Ver: `financeiro.ver`. A auditoria usa o alvo `fin_despesa_fixa` (quem não tem `financeiro.ver` não vê os detalhes).
  */
 import { z } from "zod";
@@ -348,7 +349,20 @@ async function modeloAgora(trx: Banco, despesaId: number, unidadeId: number): Pr
 /** Grava a conta do mês (dentro das travas do mês e do modelo). Devolve o número da conta. */
 async function gravarContaDoMes(
   trx: Banco,
-  o: { despesaId: number; unidadeId: number; m: string; modelo: ModeloAgora; valorCentavos: number; vencimento: string; chave: string; por: number; automatica: boolean; ip?: string | null },
+  o: {
+    despesaId: number;
+    unidadeId: number;
+    m: string;
+    modelo: ModeloAgora;
+    valorCentavos: number;
+    vencimento: string;
+    chave: string;
+    por: number;
+    automatica: boolean;
+    /** À mão: o que a pessoa mandou (null = o do modelo), para conferir o reenvio (revisão do PR 771, L4). */
+    enviado?: { valorCentavos: number | null; vencimento: string | null };
+    ip?: string | null;
+  },
 ): Promise<number> {
   const herdada = o.automatica && o.modelo.aprovacao_id !== null && o.modelo.aprovador_vale && o.modelo.aprovou !== o.por;
   const contaId = (await sql<{ id: number }>`INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES (${o.unidadeId}, 'despesa_fixa', ${o.por}) RETURNING id`.execute(trx)).rows[0]!.id;
@@ -359,9 +373,14 @@ async function gravarContaDoMes(
       RETURNING id`.execute(trx)
   ).rows[0]!.id;
   await sql`INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos, linha_digitavel) VALUES (${versaoId}::bigint, 1, ${o.vencimento}::date, ${o.valorCentavos}, NULL)`.execute(trx);
-  await sql`
-    INSERT INTO fin_conta_pagar_despesa_fixa (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id)
-    VALUES (${contaId}, ${o.despesaId}, ${`${o.m}-01`}::date, ${o.modelo.versao_id}::bigint, ${o.automatica}, ${herdada ? o.modelo.aprovacao_id : null}::bigint)`.execute(trx);
+  if (o.enviado)
+    await sql`
+      INSERT INTO fin_conta_pagar_despesa_fixa (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id, valor_enviado, vencimento_enviado)
+      VALUES (${contaId}, ${o.despesaId}, ${`${o.m}-01`}::date, ${o.modelo.versao_id}::bigint, false, NULL, ${o.enviado.valorCentavos}, ${o.enviado.vencimento}::date)`.execute(trx);
+  else
+    await sql`
+      INSERT INTO fin_conta_pagar_despesa_fixa (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id)
+      VALUES (${contaId}, ${o.despesaId}, ${`${o.m}-01`}::date, ${o.modelo.versao_id}::bigint, ${o.automatica}, ${herdada ? o.modelo.aprovacao_id : null}::bigint)`.execute(trx);
   await auditar(trx, {
     usuarioId: o.por,
     acao: "financeiro.despesas_fixas",
@@ -424,21 +443,33 @@ export async function lancarContaDoMesDaDespesaFixa(db: Banco, ator: Ator | null
       const valorDoMes = d.valorCentavos ?? Number(agora.valor);
       const vencimento = d.vencimento ?? vencimentoNoMes(d.mes, agora.dia);
       const ja = (
-        await sql<{ conta_id: number; despesa_id: number | null; mes: string | null; valor: string; vencimento: string }>`
-          SELECT v.conta_id, l.despesa_id, to_char(l.mes, 'YYYY-MM') AS mes, v.valor_centavos::text AS valor,
-            (SELECT to_char(p.vencimento, 'YYYY-MM-DD') FROM fin_conta_pagar_parcela p WHERE p.versao_id = v.id AND p.numero = 1) AS vencimento
+        await sql<{ conta_id: number; despesa_id: number | null; mes: string | null; valor: string | null; vencimento: string | null }>`
+          SELECT v.conta_id, l.despesa_id, to_char(l.mes, 'YYYY-MM') AS mes, l.valor_enviado::text AS valor, to_char(l.vencimento_enviado, 'YYYY-MM-DD') AS vencimento
           FROM fin_conta_pagar_versao v LEFT JOIN fin_conta_pagar_despesa_fixa l ON l.conta_id = v.conta_id WHERE v.chave = ${d.chave}`.execute(trx)
       ).rows[0];
       if (ja) {
         if (ja.despesa_id !== d.id || ja.mes !== d.mes) throw new ErroDeRegra("conflito", "Este envio já foi usado em outro lançamento. Recarregue a tela.");
-        if (Number(ja.valor) !== valorDoMes || ja.vencimento !== vencimento)
+        // O reenvio é comparado com o que foi mandado na primeira vez (guardado com a chave), nunca com o modelo de agora (L4).
+        if ((ja.valor === null ? null : Number(ja.valor)) !== (d.valorCentavos ?? null) || ja.vencimento !== (d.vencimento ?? null))
           throw new ErroDeRegra("conflito", "Este lançamento já foi gravado com outros dados. Abra a conta de novo.", { codigo: CODIGO_JA_GRAVADO });
         return ja.conta_id;
       }
       if (agora.versao !== d.versao) throw new ErroDeRegra("conflito", "A despesa fixa mudou enquanto você olhava. Abra de novo.", { codigo: CODIGO_VERSAO_MUDOU });
       const outra = (await sql<{ conta_id: number }>`SELECT conta_id FROM fin_conta_pagar_despesa_fixa WHERE despesa_id = ${d.id} AND mes = ${`${d.mes}-01`}::date`.execute(trx)).rows[0];
       if (outra) throw new ErroDeRegra("conflito", `A conta deste mês já foi lançada (conta ${outra.conta_id}). Para outra despesa no mesmo mês, lance uma conta avulsa.`, { contaId: outra.conta_id });
-      return gravarContaDoMes(trx, { despesaId: d.id, unidadeId: quem.unidadeId, m: d.mes, modelo: agora, valorCentavos: valorDoMes, vencimento, chave: d.chave, por: quem.usuarioId, automatica: false, ip: quem.ip });
+      return gravarContaDoMes(trx, {
+        despesaId: d.id,
+        unidadeId: quem.unidadeId,
+        m: d.mes,
+        modelo: agora,
+        valorCentavos: valorDoMes,
+        vencimento,
+        chave: d.chave,
+        por: quem.usuarioId,
+        automatica: false,
+        enviado: { valorCentavos: d.valorCentavos ?? null, vencimento: d.vencimento ?? null },
+        ip: quem.ip,
+      });
     });
   } catch (e) {
     traduzir(e);
@@ -511,8 +542,9 @@ export async function gerarContasDasDespesasFixas(
 ): Promise<{ criadas: number; aprovadas: number; falhas: number; passageiras: number; avisos: number }> {
   const feitos = { criadas: 0, aprovadas: 0, falhas: 0, passageiras: 0, avisos: 0 };
   const meses = (
-    await sql<{ despesa_id: number; mes: string }>`
-      SELECT d.id AS despesa_id, to_char(g.m, 'YYYY-MM') AS mes
+    await sql<{ despesa_id: number; mes: string; atrasado: boolean }>`
+      SELECT d.id AS despesa_id, to_char(g.m, 'YYYY-MM') AS mes,
+        h.dia >= least(g.m::date, fin_vencimento_no_mes(g.m::date, v.dia_vencimento) - 10) + 1 AS atrasado
       FROM fin_despesa_fixa d JOIN unidade u ON u.id = d.unidade_id
       CROSS JOIN LATERAL (SELECT * FROM fin_despesa_fixa_versao v WHERE v.despesa_id = d.id ORDER BY v.versao DESC LIMIT 1) v
       CROSS JOIN LATERAL (SELECT coalesce(${opcoes.hoje ?? null}::date, (clock_timestamp() AT TIME ZONE u.fuso_horario)::date) AS dia) h
@@ -531,9 +563,9 @@ export async function gerarContasDasDespesasFixas(
     } catch (erro) {
       if (falhaPassageira(erro)) {
         feitos.passageiras++;
-        continue;
-      }
-      feitos.falhas++;
+        // Passou 24 horas do dia de gerar sem a conta nascer: avisa, seja qual for o erro (revisão do PR 771, L3).
+        if (!x.atrasado) continue;
+      } else feitos.falhas++;
       try {
         if (await registrarFalhaDoMes(db, x.despesa_id, x.mes, erro)) feitos.avisos++;
       } catch (e) {

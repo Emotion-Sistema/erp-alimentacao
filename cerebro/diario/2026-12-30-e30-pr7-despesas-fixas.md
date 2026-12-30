@@ -13,3 +13,10 @@
 - L1: compra com valor há mais de 24 horas sem conta avisa o financeiro uma vez, seja qual for o erro; no worker, registro como
   alerta. Testes: 40001 permanente e as 24 horas antes da 3ª falha; sabotagens vermelhas.
 - L2 e L3: escritos na 0079 (a compra fora da fila depois de 3 falhas não volta; D41 em destaque: sem custo, nem conta nem aviso).
+
+## Revisão do PR 771 (reprovado; decisões do coordenador)
+- B1: o aviso das 24 horas da compra virou outro ("continua tentando: não lance à mão"), com marca própria, some quando a conta
+  nasce, e conta de quando a compra passou a ter valor. A compra continua na fila. Testes: nunca uma 2ª conta; o aviso some;
+  a entrada antiga com custo novo não avisa na hora.
+- L1 a L4 na 0214 e no domínio (mês do "repetir" limitado; o worker longe da conta à mão; 24 horas do dia de gerar; o reenvio
+  comparado com o que foi mandado). L5: D52 na 0079. Sabotagens vermelhas.

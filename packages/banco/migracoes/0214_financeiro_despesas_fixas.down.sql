@@ -1,14 +1,16 @@
 -- Reverte a 0214 (só em desenvolvimento): tira as despesas fixas. Com alguma despesa fixa (ou conta dela), a reversão é
 -- RECUSADA: apagaria o histórico (RC-17). As tabelas ficam travadas ANTES de conferir.
 SET LOCAL lock_timeout = '5s';
-LOCK TABLE fin_conta_pagar, fin_conta_pagar_aprovacao, fin_despesa_fixa, fin_despesa_fixa_versao, fin_despesa_fixa_rateio, fin_despesa_fixa_aprovacao, fin_conta_pagar_despesa_fixa, fin_despesa_fixa_falha IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE fin_conta_pagar, fin_conta_pagar_aprovacao, fin_compra_demora_aviso, fin_despesa_fixa, fin_despesa_fixa_versao, fin_despesa_fixa_rateio, fin_despesa_fixa_aprovacao, fin_conta_pagar_despesa_fixa, fin_despesa_fixa_falha IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM fin_despesa_fixa) OR EXISTS (SELECT 1 FROM fin_conta_pagar WHERE origem = 'despesa_fixa') THEN
+  IF EXISTS (SELECT 1 FROM fin_despesa_fixa) OR EXISTS (SELECT 1 FROM fin_conta_pagar WHERE origem = 'despesa_fixa') OR EXISTS (SELECT 1 FROM fin_compra_demora_aviso) THEN
     RAISE EXCEPTION 'A 0214 não volta: há despesa fixa lançada (o histórico não se apaga).';
   END IF;
 END $$;
 DROP FUNCTION fin_despesa_fixa_falha_resolvida_em(bigint);
+DROP FUNCTION fin_compra_demora_resolvida_em(bigint);
+DROP TABLE fin_compra_demora_aviso;
 DROP TRIGGER fin_conta_pagar_aprovacao_do_worker ON fin_conta_pagar_aprovacao;
 DROP FUNCTION fin_conta_pagar_aprovacao_do_worker();
 -- O worker volta a gravar só a conta da compra (como na 0212).

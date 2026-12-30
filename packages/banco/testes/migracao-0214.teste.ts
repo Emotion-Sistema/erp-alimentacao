@@ -76,26 +76,27 @@ async function contaDoMes(
   x: pg.Client,
   b: Base,
   m: { id: number; versao: string },
-  o: { automatica: boolean; valor?: number; vencimento?: string; descricao?: string; ligar?: boolean; aprovacao?: string | null; por?: number },
+  o: { automatica: boolean; valor?: number; vencimento?: string; descricao?: string; ligar?: boolean; aprovacao?: string | null; por?: number; mes?: string },
 ): Promise<number> {
   const por = o.por ?? b.pessoas.administrador!;
   await x.query("BEGIN");
   try {
     const conta = (await x.query<{ id: number }>("INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES ($1, 'despesa_fixa', $2) RETURNING id", [b.unidade, por])).rows[0]!.id;
     const valor = o.valor ?? 300_000;
+    const mes = o.mes ?? b.mes;
     const v = (
       await x.query<{ id: string }>(
         "INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, chave, por) VALUES ($1, 1, $2, $3, $4, $5, 1, $6, $7) RETURNING id",
-        [conta, b.categoria, o.descricao ?? "Aluguel M214", b.mes, valor, `m214-conta-${conta}-${++n}-chave`, por],
+        [conta, b.categoria, o.descricao ?? "Aluguel M214", mes, valor, `m214-conta-${conta}-${++n}-chave`, por],
       )
     ).rows[0]!.id;
-    const venc = o.vencimento ?? (await x.query<{ d: string }>("SELECT to_char(fin_vencimento_no_mes($1::date, 31::smallint), 'YYYY-MM-DD') AS d", [b.mes])).rows[0]!.d;
+    const venc = o.vencimento ?? (await x.query<{ d: string }>("SELECT to_char(fin_vencimento_no_mes($1::date, 31::smallint), 'YYYY-MM-DD') AS d", [mes])).rows[0]!.d;
     await x.query("INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) VALUES ($1, 1, $2, $3)", [v, venc, valor]);
     if (o.ligar !== false)
       await x.query("INSERT INTO fin_conta_pagar_despesa_fixa (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id) VALUES ($1, $2, $3, $4, $5, $6)", [
         conta,
         m.id,
-        b.mes,
+        mes,
         m.versao,
         o.automatica,
         o.aprovacao ?? null,
@@ -198,6 +199,38 @@ describe("migração 0214: despesas fixas e rateio", () => {
       await expect(x.query("INSERT INTO fin_conta_pagar_aprovacao (conta_id, versao, por) VALUES ($1, 1, $2)", [manual, b.pessoas.dono])).rejects.toThrow(/só grava a aprovação herdada/);
       // A conta manual (origem 'manual') continua fora do worker.
       await expect(x.query("INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES ($1, 'manual', $2)", [b.unidade, b.pessoas.administrador])).rejects.toThrow(/O worker só grava a conta da compra recebida e a da despesa fixa/);
+    });
+  });
+
+  it("o worker (PR 771, L1 e L2): a conta do repetir só do mês anterior ao seguinte; nunca a lançada à mão, nem versão ou cancelamento nela", { timeout: 90_000 }, async () => {
+    const b = await base();
+    await c.query(PERMISSOES_DAS_TABELAS);
+    const doisMeses = (await q<{ m: string }>("SELECT to_char($1::date + interval '2 months', 'YYYY-MM-DD') AS m", [b.mes]))[0]!.m;
+    const seguinte = (await q<{ m: string }>("SELECT to_char($1::date + interval '1 month', 'YYYY-MM-DD') AS m", [b.mes]))[0]!.m;
+    const { m, manual } = await comoPapel("erp_app", async (x) => {
+      const m = await modelo(x, b);
+      const manual = await contaDoMes(x, b, m, { automatica: false });
+      return { m, manual };
+    });
+    await comoPapel("erp_worker", async (x) => {
+      await expect(contaDoMes(x, b, m, { automatica: true, mes: doisMeses })).rejects.toThrow(/só do mês anterior até o mês seguinte/);
+      await expect(contaDoMes(x, b, m, { automatica: false, mes: seguinte })).rejects.toThrow(/só grava a conta da despesa fixa gerada pelo "repetir"/);
+      const gerada = await contaDoMes(x, b, m, { automatica: true, mes: seguinte });
+      // Na lançada à mão: nem cancelamento, nem versão, nem parcela.
+      await expect(x.query("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES ($1, 'Teste M214', $2)", [manual, b.pessoas.administrador])).rejects.toThrow(/não mexe na conta da despesa fixa lançada à mão/);
+      await x.query("BEGIN");
+      await expect(
+        x.query("INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por) VALUES ($1, 2, $2, 'Aluguel M214', $3, 1, 1, 'Teste M214', $4, $5)", [
+          manual,
+          b.categoria,
+          b.mes,
+          `m214-v2-${manual}-${++n}-chave`,
+          b.pessoas.administrador,
+        ]),
+      ).rejects.toThrow(/não mexe na conta da despesa fixa lançada à mão/);
+      await x.query("ROLLBACK");
+      // Na gerada pelo repetir, o cancelamento passa.
+      await x.query("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES ($1, 'Teste M214', $2)", [gerada, b.pessoas.administrador]);
     });
   });
 

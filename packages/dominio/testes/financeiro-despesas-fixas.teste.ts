@@ -68,6 +68,7 @@ const camposDe = (d: DetalheDaDespesaFixa) => ({
   desde: d.atual.desde,
   rateio: d.atual.rateio,
 });
+const seguinteMes = () => somarMeses(mes, 1);
 const contaDoMes = async (despesaId: number, m: string) =>
   (await sql<{ conta_id: number }>`SELECT conta_id FROM fin_conta_pagar_despesa_fixa WHERE despesa_id = ${despesaId} AND mes = ${`${m}-01`}::date`.execute(db)).rows.map((r) => r.conta_id);
 
@@ -168,6 +169,19 @@ describe("a conta de cada mês", () => {
     expect((await verDespesaFixa(app, financeiro, { id: d.id })).contas).toEqual([{ mes, contaId: conta.id, automatica: false, herdouAprovacao: false, cancelada: false }]);
   });
 
+  it("o reenvio da conta do mês compara com o que foi mandado na 1ª vez, nunca com o modelo de agora (PR 771, L4)", { timeout: 60_000 }, async () => {
+    const d = await lancarDespesaFixa(app, adm, modelo({ valorCentavos: 50_000 }));
+    const envio = { chave: chave(), id: d.id, versao: 1, mes: seguinteMes() };
+    const conta = await lancarContaDoMesDaDespesaFixa(app, adm, envio);
+    expect(conta.atual.valorCentavos).toBe(50_000);
+    // O modelo muda depois (outro valor e outro dia); o reenvio igual devolve a mesma conta, sem o 409 enganoso.
+    await mudarDespesaFixa(app, adm, { id: d.id, versao: 1, chave: chave(), motivo: "Reajuste", ...camposDe(d), valorCentavos: 60_000, diaVencimento: 20 });
+    expect((await lancarContaDoMesDaDespesaFixa(app, adm, envio)).id).toBe(conta.id);
+    // O reenvio com outro conteúdo (agora com valor): 409 ja_gravado.
+    expect((await erroDe(lancarContaDoMesDaDespesaFixa(app, adm, { ...envio, valorCentavos: 50_000 }))).dados).toMatchObject({ codigo: "ja_gravado" });
+    expect((await erroDe(lancarContaDoMesDaDespesaFixa(app, adm, { ...envio, vencimento: vencimentoNoMes(seguinteMes(), 10) }))).dados).toMatchObject({ codigo: "ja_gravado" });
+  });
+
   it("repetir: no dia certo, uma vez só (quatro voltas ao mesmo tempo); a do modelo aprovado nasce aprovada (H3); a do não aprovado, a aprovar", { timeout: 90_000 }, async () => {
     const aprovado = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: mes, diaVencimento: 5, rateio: [{ frente: "cafeteria", centesimos: 10000 }] }));
     await aprovarDespesaFixa(app, socio, { id: aprovado.id, versao: 1 });
@@ -223,11 +237,14 @@ describe("a conta de cada mês", () => {
     expect(await contaDoMes(d.id, somarMeses(mes, 2))).toEqual([]);
     // Ligar de novo: só deste mês em diante (o mês que passou desligado não volta).
     expect((await erroDe(mudarDespesaFixa(app, adm, { id: d.id, versao: 3, chave: chave(), motivo: "Voltou", ...camposDe(v3), repetir: true, desde: somarMeses(mes, -1) }))).codigo).toBe("dados_invalidos");
-    const v4 = await mudarDespesaFixa(app, adm, { id: d.id, versao: 3, chave: chave(), motivo: "Voltou", ...camposDe(v3), repetir: true, desde: somarMeses(mes, 3) });
-    expect(v4.atual).toMatchObject({ versao: 4, repetir: true, desde: somarMeses(mes, 3) });
-    await gerarContasDasDespesasFixas(worker, { hoje: `${somarMeses(mes, 3)}-01` });
+    const v4 = await mudarDespesaFixa(app, adm, { id: d.id, versao: 3, chave: chave(), motivo: "Voltou", ...camposDe(v3), repetir: true, desde: mes });
+    expect(v4.atual).toMatchObject({ versao: 4, repetir: true, desde: mes });
+    await gerarContasDasDespesasFixas(worker, { hoje: `${seguinte}-01` });
+    expect(await contaDoMes(d.id, mes)).toEqual([mao.id]);
+    expect(await contaDoMes(d.id, seguinte)).toEqual([c2]);
+    // O banco só aceita a conta do "repetir" do mês anterior ao seguinte (PR 771, L1): dois meses à frente, nada.
+    await gerarContasDasDespesasFixas(worker, { hoje: `${somarMeses(mes, 2)}-01` });
     expect(await contaDoMes(d.id, somarMeses(mes, 2))).toEqual([]);
-    expect(await contaDoMes(d.id, somarMeses(mes, 3))).toHaveLength(1);
   });
 });
 
@@ -258,8 +275,8 @@ describe("o mês que o worker não gerou", () => {
     expect(depois).toBeInstanceOf(Date);
   });
 
-  it("o erro passageiro (deadlock, trava, conexão) não avisa: a volta seguinte gera", { timeout: 60_000 }, async () => {
-    const d = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: mes, diaVencimento: 1 }));
+  it("o erro passageiro (deadlock, trava, conexão) não avisa no dia de gerar: a volta seguinte gera", { timeout: 60_000 }, async () => {
+    const d = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: mes, diaVencimento: 15 }));
     for (const codigo of ["40P01", "55P03", "08006"]) {
       const f = `teste_erro_fixa_${sufixo}_${++n}`;
       await sql.raw(`CREATE FUNCTION ${f}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
@@ -276,6 +293,32 @@ describe("o mês que o worker não gerou", () => {
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_despesa_fixa_falha WHERE despesa_id = ${d.id}`.execute(db)).rows[0]!.n).toBe(0);
     await gerarContasDasDespesasFixas(worker, { hoje: `${mes}-01` });
     expect(await contaDoMes(d.id, mes)).toHaveLength(1);
+  });
+
+  it("24 horas depois do dia de gerar sem a conta (erro passageiro que não para): avisa, e o aviso some quando a conta nasce (PR 771, L3)", { timeout: 60_000 }, async () => {
+    const d = await lancarDespesaFixa(app, adm, modelo({ repetir: true, desde: seguinteMes(), diaVencimento: 15 }));
+    const m = seguinteMes();
+    const dia = diaDeGerar(m, 15);
+    const depois = new Date(Date.parse(`${dia}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const f = `teste_erro_l3_${sufixo}`;
+    await sql.raw(`CREATE FUNCTION ${f}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.despesa_id = ${d.id} THEN RAISE EXCEPTION 'erro simulado' USING ERRCODE = '40P01'; END IF; RETURN NEW; END $$`).execute(db);
+    await sql.raw(`CREATE TRIGGER ${f} BEFORE INSERT ON fin_conta_pagar_despesa_fixa FOR EACH ROW EXECUTE FUNCTION ${f}()`).execute(db);
+    const falhas = async () =>
+      (await sql<{ id: string; resolvido: Date | null }>`SELECT a.id::text AS id, ${RESOLVIDO_PELO_SISTEMA_EM} AS resolvido FROM fin_despesa_fixa_falha x JOIN aviso a ON a.id = x.aviso_id WHERE x.despesa_id = ${d.id}`.execute(db)).rows;
+    try {
+      await gerarContasDasDespesasFixas(worker, { hoje: dia });
+      expect(await falhas()).toEqual([]);
+      await gerarContasDasDespesasFixas(worker, { hoje: depois });
+      expect(await falhas()).toHaveLength(1);
+    } finally {
+      await sql.raw(`DROP TRIGGER ${f} ON fin_conta_pagar_despesa_fixa`).execute(db);
+      await sql.raw(`DROP FUNCTION ${f}()`).execute(db);
+    }
+    expect((await falhas())[0]!.resolvido).toBeNull();
+    await gerarContasDasDespesasFixas(worker, { hoje: depois });
+    expect(await contaDoMes(d.id, m)).toHaveLength(1);
+    expect((await falhas())[0]!.resolvido).toBeInstanceOf(Date);
   });
 
   it("o aviso no catálogo: título, ícone e o destino Contas a pagar, que exige financeiro.ver", () => {
