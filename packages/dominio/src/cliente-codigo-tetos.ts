@@ -21,7 +21,7 @@ export const TETOS_DO_ENVIO_DO_CODIGO = { rede: 10, todos: 100 } as const;
 export const AVISO_DO_FUSIVEL_DO_CODIGO = "loja_online.codigo_fusivel";
 export const MUITOS_CODIGOS_DESTA_REDE = "Muitos códigos pedidos desta rede. Espere alguns minutos e tente de novo, ou peça sem conta.";
 export const MUITOS_CODIGOS_AGORA = "Muitos códigos pedidos agora. Espere alguns minutos e tente de novo, ou peça sem conta.";
-/** O texto do alerta do fusível (o gatilho da loja, migração 0203, confere este mesmo texto; o teste compara). */
+/** O texto do alerta do fusível (o gatilho da loja, migração 0198, confere este mesmo texto; o teste compara). */
 export const TEXTO_DO_FUSIVEL_DO_CODIGO =
   "Muitos códigos de entrada pedidos na loja online: a entrada por código parou por até 10 minutos. Pode ser um ataque à loja. Quem já entrou e o pedido sem conta seguem normais.";
 

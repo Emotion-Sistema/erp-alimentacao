@@ -1,7 +1,7 @@
 # 2026-12-29: a loja pública e a fila interna (sondagem do papel da loja, S2)
 
 - Assunto: fechar B1, B2, B3, B5 e B6 da sondagem do papel `erp_loja` (parte b, a outbox e os avisos). Correção de segurança.
-- Branch / PR: `fix/seg-loja-outbox`. Migração 0203 (era 0183, depois 0198; renumerada porque a main chegou à 0200 e os PRs abertos reservaram 0199, 0201 e 0202).
+- Branch / PR: `fix/seg-loja-outbox`. Migração 0198 (era 0183; passou pela 0203 e voltou à 0198: o executor aplica fora de ordem, a 0203 é do S3 e a 0199 do PR 735 tem de vir depois desta).
 
 ## O que foi pedido
 Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `erp_loja`), sem mexer em
@@ -23,7 +23,7 @@ Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `
 ## Testes
 - `loja-outbox-aviso.teste.ts` (novo, papéis reais da loja e do worker): B1 (4 casos), B2, B3, B5, B6 e os caminhos
   verdadeiros (envio do balcão, Pix pago pelo worker, Pago do caixa com a nota ligada, fechamento lançado).
-- `loja-convenio.teste.ts`: a fatura inteira com a nota ligada (a nota sai). `migracao-0203.teste.ts`: ida, volta exata, ida.
+- `loja-convenio.teste.ts`: a fatura inteira com a nota ligada (a nota sai). `migracao-0198.teste.ts`: ida, volta exata, ida.
 - 5 sabotagens (lista aberta, sem a regra do pedido que a loja manda, aviso da saída na lista, nota sem SECURITY DEFINER,
   financeiro sem esperar): todas vermelhas; desfeitas.
 
@@ -58,7 +58,7 @@ Fechar os ataques pela outbox e pelos avisos com a loja comprometida (SQL como `
   urgentes dos outros arquivos (quebrou o `estoque-avisos-subir`): foi para um banco só do teste.
 
 ## 2ª rodada da revisão (aprovado com leves, 30/12)
-- Migração 0203. L1: a baixa desta transação no aviso da reposição. L2: o QR no teste da mesa e o caso certo. L3: os 5 avisos
+- Migração 0198. L1: a baixa desta transação no aviso da reposição. L2: o QR no teste da mesa e o caso certo. L3: os 5 avisos
   num pagar na entrega real pela loja. L4: os textos pelo código (caminhos reais e funções exportadas); 7 frases sabotadas, todas
   vermelhas.
 - Atenção: um texto de aviso mudado no código sem migração faz o gatilho recusar o aviso, e o "Pagar" da loja falha inteiro. Os

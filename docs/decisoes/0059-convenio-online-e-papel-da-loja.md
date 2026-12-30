@@ -626,7 +626,7 @@ desfeita: as 11 do diário de 29/12/2026 (`seg-loja-envio-cozinha`), uma por reg
 outra rodada" é defesa a mais, sem teste que o deixe vermelho sozinho.
 Permissões dos papéis: nenhuma muda (`papeis-regras.ts` e `ensaio-local.sh` iguais).
 
-## Sondagem do papel da loja, parte (b): a fila interna e os avisos (migração 0203, 29/12/2026)
+## Sondagem do papel da loja, parte (b): a fila interna e os avisos (migração 0198, 29/12/2026)
 
 **O furo.** Condição: alguém executar SQL como `erp_loja` (o processo da loja invadido ou uma injeção). A loja tinha INSERT
 livre em `outbox_evento` e em `aviso`. Como a outbox tem um evento por fato (`outbox_evento_um_por_fato`), um evento plantado
@@ -682,7 +682,7 @@ loja não grava; o evento que já estava lá espera e é lançado; o desistido a
 não grava `fiscal.*`; o Pago de outro pedido e o "quitada" como "reaberta" não criam nota); B5 (a loja não grava; o evento de
 outro agregado não reoferece o ticket); B6 (o aviso da saída do motoboy e outros tipos recusados; os 10 da loja passam; o
 worker grava qualquer um). `loja-convenio.teste.ts`: a fatura inteira com a nota ligada pede a nota e a nota sai.
-`falha-da-fila.teste.ts` e `evento-invalido.teste.ts`: o evento fiscal com o Pago de verdade do pedido. `migracao-0203.teste.ts`:
+`falha-da-fila.teste.ts` e `evento-invalido.teste.ts`: o evento fiscal com o Pago de verdade do pedido. `migracao-0198.teste.ts`:
 ida, volta exata e ida. `ensaio-local.sh`: a loja não grava o evento do caixa nem o aviso da saída. Sabotagens (sem a recusa dos
 outros tipos: 4 vermelhos; sem a regra do pedido que a loja manda à cozinha; o aviso da saída na lista; o gatilho da nota sem
 SECURITY DEFINER: a fatura inteira falha no "Pagar"; o financeiro sem a espera da conferência) deixaram os testes vermelhos;
@@ -693,7 +693,7 @@ desfeitas.
 - **B1 (o número escolhido).** Com o INSERT na tabela inteira, a loja escolhia o `id` (`OVERRIDING SYSTEM VALUE`) dos próximos
   avisos e eventos sem a sequência andar: o envio verdadeiro caía na chave primária (`23505 aviso_pkey`). Agora a loja insere em
   `outbox_evento` e `aviso` só pelas colunas do código, sem o `id` e sem a hora (`TABELAS_DA_LOJA.inserirColunas` em
-  `papeis-regras.ts`; a 0203 troca o GRANT quando o papel existe). O `RETURNING id` continua. Nenhum código da loja insere com o
+  `papeis-regras.ts`; a 0198 troca o GRANT quando o papel existe). O `RETURNING id` continua. Nenhum código da loja insere com o
   número. Escolher o número nas outras tabelas em que a loja insere fica para a S3.
 - **B2 (dados ruins num tipo permitido).** O gatilho dos avisos confere, POR TIPO, o que o código grava: os cargos de destino, a
   prioridade, a natureza, a validade (a do turno, `fim_do_aviso`, ou os 7 dias do alerta), a hora (a da transação), sem pessoa de
@@ -718,15 +718,16 @@ preço divergente certos passam e 8 variações de cada são recusadas; o chamad
 estoque com `{"itemId":"abc"}` e validade de 10 anos recusado, e o mesmo aviso gravado antes não derruba a subida; as listas do
 gatilho iguais às do código (cargos por área, PARA_A_GERENCIA, o Clube, os nomes das áreas e dos motivos); L3 e L4 com um pedido
 online montado direto; L2 num banco só do teste (um erro passageiro e depois o lançamento; 5 erros e o alerta de novo).
-`migracao-0203.teste.ts`: as permissões da loja nas duas tabelas, ida, volta exata e ida. `ensaio-local.sh`: a loja sem o id e
+`migracao-0198.teste.ts`: as permissões da loja nas duas tabelas, ida, volta exata e ida. `ensaio-local.sh`: a loja sem o id e
 sem a hora. Sabotagens, uma por regra, todas vermelhas e desfeitas: sem a conferência do movimento; sem as chaves do ticket; sem o
 ponto de venda; sem o canal e o autor; a outbox e os avisos de volta na inserção da tabela inteira; sem as regras do chamado da
 mesa; a conversão sem proteção na subida; a volta sem contar desde a conferência.
 
-### Revisão do PR 715, 2ª rodada (30/12/2026): os leves antes de juntar (migração renumerada para 0203)
+### Revisão do PR 715, 2ª rodada (30/12/2026): os leves antes de juntar
 
-- **A migração** virou 0203: a main chegou à 0200, e os PRs abertos reservaram 0199 (escalonamento do chamado, PR 735), 0201 e
-  0202. O PR 735, que recria `aviso_confere_loja`, precisa de um número acima de 0203 para continuar valendo depois desta.
+- **A migração** fica na 0198 (por um momento passou para a 0203 e voltou): o executor aplica as que faltam pelo conjunto, não
+  só as acima da última (a 0195 entrou depois da 0200); a 0198 não depende de nada acima dela; a 0203 é do S3; e a 0199 do PR 735
+  roda depois desta e recria `aviso_confere_loja` na ordem certa.
 - **L1.** O aviso da reposição pede a baixa DESTA transação (o `criado_em` do movimento entre o começo da transação e agora): o
   `estoque.emergencia` repetido de uma baixa antiga, com a quantidade inventada ou igual, é recusado.
 - **L2.** O teste do chamado da mesa cria o QR e tem o caso certo que passa (o texto do código); mudar só a prioridade, só os

@@ -1446,7 +1446,7 @@ describe("os avisos da reposição que a baixa do pagar na entrega cruza, gravad
       expect(await tiposDe(emergencia)).toEqual(["estoque.emergencia"]);
       expect(await tiposDe(esgotado)).toEqual(["estoque.esgotado"]);
       expect(await tiposDe(guardado)).toEqual(["estoque.abastecer", "estoque.usando_guardado"]);
-      // Todos com a baixa deste pedido (a loja gravou: o gatilho da 0203 aceitou os textos do código).
+      // Todos com a baixa deste pedido (a loja gravou: o gatilho da 0198 aceitou os textos do código).
       for (const x of [repor, emergencia, esgotado, guardado]) for (const a of await novos(x)) expect(a.dados.movimentoId, a.tipo).toBe(movimento);
 
       // L1: o aviso de emergência repetido pela loja depois (outra transação), com a quantidade inventada ou igual: recusado.

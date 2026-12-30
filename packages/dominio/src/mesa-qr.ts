@@ -1020,7 +1020,7 @@ export async function paraOutraPessoaPelaMesa(db: Banco, codigo: unknown, segred
  * M2 da revisão do PR 419: a conta do Clube ligada a alguém da equipe usou o Clube pelo QR da mesa fora do serviço (de turno,
  * seria recusado). Os sócios recebem um alerta por comanda e conta, só com o número da conta e do pedido.
  */
-/** O texto do alerta (o gatilho da loja, migração 0203, confere este mesmo texto; o teste compara). */
+/** O texto do alerta (o gatilho da loja, migração 0198, confere este mesmo texto; o teste compara). */
 export const textoDoClubeDaMesaFuncionario = (contaId: number, pedidoId: number) =>
   `Clube E-MOTION: a conta nº ${contaId}, ligada a alguém da equipe, usou o Clube pelo QR Code da mesa fora do serviço (pedido ${pedidoId}). Veja em "Clube: membros", na visão "Comandas do Clube".`;
 

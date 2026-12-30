@@ -304,7 +304,7 @@ describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)"
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, conta: "quitada:4000" });
   });
 
-  it("resto zero com a nota ligada: o Pago da fatura pede a nota (o evento fiscal nasce pelo dono, migração 0203) e a nota sai", async () => {
+  it("resto zero com a nota ligada: o Pago da fatura pede a nota (o evento fiscal nasce pelo dono, migração 0198) e a nota sai", async () => {
     const b = await cardapio("10");
     const c = await convenioComConta();
     await c.aprovar();
