@@ -237,11 +237,15 @@ test("cria e desativa um prêmio", async ({ page }) => {
   await expect(page.getByTestId("aviso-rapido")).toContainText("Pontos salvos.");
   const v = JSON.parse(consultar("SELECT row_to_json(x) FROM (SELECT pontos_por_real AS p, pontos_validade_meses AS m FROM clube_regras_versao WHERE id = clube_versao_vigente()) x"));
   expect(v).toEqual({ p: 2, m: 12 });
+  // Espera a tela reler as regras gravadas antes de mexer de novo (CI do PR 748: com o "voltar a desligado" digitado antes da
+  // releitura terminar, a tela ficou com "Pontos ligados"; não reproduzido aqui, a releitura é a corrida que sobra).
+  await expect(page.getByTestId("situacao-dos-pontos")).toContainText("2 pontos por real");
   // De volta aos pontos desligados (os outros testes de tela contam com isso).
   await page.getByLabel("Pontos por real pago").fill("0");
   await page.getByLabel("Os pontos valem por (meses)").fill("");
   await page.getByRole("button", { name: "Salvar pontos" }).click();
   await expect(page.getByTestId("situacao-dos-pontos")).toContainText(/desligad/);
+  expect(consultar("SELECT pontos_por_real FROM clube_regras_versao WHERE id = clube_versao_vigente()")).toBe("0");
 });
 
 test("liga um presente em pontos (os outros benefícios não ligam, parte 4) e desliga", async ({ page }) => {

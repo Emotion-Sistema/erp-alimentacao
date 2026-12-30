@@ -6,7 +6,7 @@
  * o MESMO conteúdo e a MESMA chave e avisa: tocar de novo confere sem gravar de novo (o servidor devolve o que já entrou).
  * - Uma pendência por ação e alvo: lançar (uma por aba: o `sessionStorage` já é da aba), mudar (por conta) e pagar (por conta e
  *   parcela). E por pessoa: outra pessoa que entre na mesma aba não vê as de quem saiu.
- * - Some quando o servidor responde sobre AQUELA chave (revisão do PR 748, L1 e L2; a regra do caixa, #754):
+ * - Some quando o servidor responde sobre AQUELA chave (revisão do PR 748, L1 e L2; a regra do caixa, PR 754):
  *   - 2xx: entrou (ou o servidor devolveu o que já tinha entrado);
  *   - 409 com `codigo: "ja_gravado"`: a chave já entrou com outro conteúdo;
  *   - uma recusa clara (4xx que não é 401, inclusive o 409 `versao_mudou`) SÓ se aquela chave foi enviada uma vez só: com
