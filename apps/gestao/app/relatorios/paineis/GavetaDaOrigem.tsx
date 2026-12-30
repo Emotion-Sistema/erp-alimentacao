@@ -94,6 +94,7 @@ function textoDaSoma(o: ListaDeOrigem): string {
       : `${numero(ev)} ${nome}, atraso médio ${media} (só ${atrasadas === 1 ? "da 1 atrasada" : `das ${numero(atrasadas)} atrasadas`})`;
   }
   if (o.forma === "estoqueItens") return `${numero(o.soma.eventos ?? 0)} ${o.soma.eventos === 1 ? "item" : "itens"}`;
+  if (o.forma === "estoqueMovimentos" && o.emContagem) return "Em contagem";
   if (o.forma === "estoqueMovimentos") {
     const ev = o.soma.eventos ?? 0;
     const mov = `${numero(ev)} ${ev === 1 ? "movimento" : "movimentos"}`;
@@ -311,7 +312,11 @@ export function GavetaDaOrigem({
                 <LinhaDoDetalhe nome="Vendas ÷ pedidos" valor={`${reais(o.soma.centavos)} ÷ ${numero(o.soma.pedidos)}`} />
               </div>
             ) : null}
-            {o.linhas.length === 0 ? (
+            {o.emContagem ? (
+              <p className="hor-vazio" data-testid="origem-em-contagem">
+                O item está em contagem: os movimentos voltam quando a contagem fechar.
+              </p>
+            ) : o.linhas.length === 0 ? (
               <p className="hor-vazio">Nada neste período.</p>
             ) : (
               <div className="pn-tabela__rolagem">

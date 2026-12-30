@@ -73,8 +73,8 @@ export function TelaDoEstoque({ p, erro }: { p: PaineisDeEstoque; erro?: string 
           <BlocoDoPainel id="giro" titulo="Giro e dias de estoque">
             <p className="pn__nota pn__nota--bloco" data-testid="conta-do-giro">
               Consumo: a venda, o uso e o que a produção gastou, menos a devolução (a perda não entra). Giro: consumo do período ÷ estoque médio (o saldo no fim de
-              cada dia do período, com tudo). Dias de estoque: o livre de agora (sem bloqueado e sem vencido) ÷ o consumo por dia dos últimos {p.diasDoConsumo} dias,
-              como a reposição, qualquer que seja o período escolhido.
+              cada dia do período, com tudo). Dias de estoque: o livre de agora (sem bloqueado e sem vencido) ÷ o consumo por dia dos últimos {p.diasDoConsumo} dias (ou
+              desde o primeiro consumo do item, se ele tiver menos), como a reposição, qualquer que seja o período escolhido.
             </p>
             <NumerosDoPainel rotulo="Estoque">
               <NumeroDoPainel
@@ -89,7 +89,7 @@ export function TelaDoEstoque({ p, erro }: { p: PaineisDeEstoque; erro?: string 
                 rotulo={`Acabam em até ${DIAS_PARA_ACABAR} dias`}
                 icone="sino"
                 valor={numero(p.acabando)}
-                apoio={`Pelo livre e o consumo dos últimos ${p.diasDoConsumo} dias.`}
+                apoio={`Pelo livre e o consumo dos últimos ${p.diasDoConsumo} dias. O alerta é mais completo em 7 dias ou no Mês.`}
                 aoAbrir={() =>
                   setAberto({ alvo: "estoqueItens", titulo: `Acabam em até ${DIAS_PARA_ACABAR} dias`, acabando: true, esperadoDe: (q) => ({ medida: "eventos", atual: q.acabando, anterior: null }) })
                 }
@@ -137,7 +137,10 @@ export function TelaDoEstoque({ p, erro }: { p: PaineisDeEstoque; erro?: string 
                         <td data-rotulo="Estoque médio">{g.emContagem ? "em contagem" : g.medioQ4 === null ? "" : `${textoDeQ4(g.medioQ4)} ${g.unidade}`}</td>
                         <td data-rotulo="Giro">{g.emContagem ? "em contagem" : (g.giro ?? "sem estoque médio")}</td>
                         <td data-rotulo="Livre agora">{g.emContagem ? "em contagem" : g.hojeQ4 === null ? "" : `${textoDeQ4(g.hojeQ4)} ${g.unidade}`}</td>
-                        <td data-rotulo="Dias de estoque">{g.emContagem ? "em contagem" : g.dias === null ? "" : `${g.dias} ${g.dias === "1,0" ? "dia" : "dias"}`}</td>
+                        <td data-rotulo="Dias de estoque">
+                          {g.emContagem ? "em contagem" : g.dias === null ? "" : `${g.dias} ${g.dias === "1,0" ? "dia" : "dias"}`}
+                          {!g.emContagem && g.dias !== null && g.diasDeMovimento !== null && g.diasDeMovimento < p.diasDoConsumo ? " (menos de 28 dias de movimento)" : ""}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

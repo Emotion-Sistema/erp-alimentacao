@@ -253,7 +253,8 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   761), também na auditoria.
   - **Contagem cega (B1 da revisão do PR 761; decisão do coordenador):** para quem não tem `estoque.desfazer`, o item com
     contagem aberta naquela área não mostra o estoque médio, o livre, o giro nem os dias ("em contagem"), não entra em
-    "acabam logo" e vai para o fim da lista, sem influir na ordem. O consumo (os movimentos) continua.
+    "acabam logo" e vai para o fim da lista, sem influir na ordem. O consumo do item continua no painel, mas a gaveta dos
+    movimentos e a da sobra desse item vêm vazias ("em contagem"), como o histórico do estoque (L1 da 2ª revisão do PR 761).
 - **Giro e dias de estoque (H7 do plano), por item e área:**
   - **Consumo:** o que saiu da área pela venda e pelo uso (`consumo`), menos a devolução do cancelamento (`devolucao`), mais
     o que a produção de preparo gastou (`producao`, o lado dos ingredientes). Perda NÃO é consumo (tem o relatório dela).
@@ -265,7 +266,10 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   - **Dias de estoque e "acabam logo" (B2 e L2 da revisão do PR 761; decisão do coordenador):** como a reposição
     (`sugerirLinhas`): o LIVRE no instante (em uso e guardado, sem bloqueado e sem vencido) ÷ o consumo por dia dos
     últimos 28 dias, qualquer que seja o filtro (1 casa); a tela diz isso. O estoque médio do giro continua com tudo.
-    **Acabam logo (H29):** até 3 dias de estoque.
+    O consumo por dia divide pelos dias desde o primeiro consumo do item, até no máximo 28 (L2 da 2ª revisão do PR 761): a
+    loja recém-aberta já recebe o "acaba logo", e a tela avisa "menos de 28 dias de movimento". Item com consumo antes dos
+    28 dias divide por 28. **Acabam logo (H29):** até 3 dias de estoque. Só aparecem os itens com consumo no período; a tela
+    diz que o alerta é mais completo em 7 dias ou no Mês (L3).
   - **Período anterior (L3):** a lista não mostra o livre nem os dias (não há "agora" no período anterior).
   - Só os itens com consumo no período; o painel mostra os 30 que acabam primeiro e "Itens com consumo" abre a lista
     inteira; o consumo de cada item abre os movimentos que o formam.
@@ -277,7 +281,7 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   e o que foi lançado como perda "Sobra descartada", e a porcentagem. Abre os movimentos (produção e sobra). Só dá número
   útil depois de semanas de operação e se a cozinha lançar a sobra (pergunta 5 do plano, ainda aberta): a tela diz isso.
 - **No instante do painel:** os movimentos e os desfazer depois dele não contam, e o saldo é o do instante.
-- **Desempenho:** na revisão do PR 761, o painel do Mês levou de 3,7 a 4,1 s (abaixo do limite de 15 s). A medida local da
+- **Desempenho:** na 2ª revisão do PR 761, o painel do Mês levou de 4,8 a 5,6 s (abaixo do limite de 15 s; na 1ª, 3,7 a 4,1 s). A medida local da
   construção (num PostgreSQL só da medida, com 12 mil movimentos de consumo em 30 dias e 80 itens) tinha dado 0,4 a 0,5 s,
   com a máquina vazia: vale o número da revisão. Sem índice novo.
 
