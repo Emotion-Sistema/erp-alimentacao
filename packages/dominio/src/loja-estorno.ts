@@ -35,7 +35,7 @@ import {
   type PedidoOnlineParaCancelar,
   type SituacaoDaDevolucao,
 } from "./loja-estorno-comum";
-import { atorDaLojaOnline, desfazerFaturaDoPedidoOnline } from "./loja-pagamento";
+import { atorDaLojaOnline, desfazerFaturaDoPedidoOnline, travarFaturaDoPedidoOnline } from "./loja-pagamento";
 import { contaQuitada } from "./pedidos";
 import { NA_ENTREGA_NA_RUA, naEntregaNaRua } from "./entregas-na-entrega";
 import { motorDoEstoque } from "./estoque";
@@ -754,13 +754,16 @@ export async function cancelarPedidoOnlinePago(
     if (naEntrega && d.aPedidoDoCliente === undefined) throw new ErroDeRegra("dados_invalidos", "Diga se o cancelamento foi a pedido do cliente ou por motivo da loja.");
     if (naEntrega)
       await sql`INSERT INTO loja_na_entrega_cancelamento (loja_pedido_id, a_pedido_do_cliente, por) VALUES (${o.loja_pedido_id}, ${d.aPedidoDoCliente!}, ${quem.usuarioId})`.execute(trx);
-    // ORDEM DAS TRAVAS (a mesma da confirmação do pagamento, tratarPagamentoOnlineNaTrx; revisão do PR 737): a cobrança online,
-    // o pedido, os itens do estoque e, por último, a conta do Clube. O cancelamento gravado logo abaixo trava a conta (o
-    // gatilho que tira os pontos e o presente do pedido), e a devolução do material (passo 5) trava os itens do estoque: com a
-    // ordem invertida, um cancelamento e a confirmação de outro pedido da mesma conta, com o mesmo ingrediente, se esperavam
-    // (impasse 40P01). Por isso os itens do estoque que a devolução vai mexer são travados AQUI, de uma vez, em ordem de id
-    // (a mesma de todos os caminhos do estoque), antes da conta.
+    // ORDEM DAS TRAVAS (a única de todos os caminhos; revisões dos PRs 737 e 752): a cobrança online, o pedido, os itens do
+    // estoque, a fatura do convênio e, por último, a conta do Clube. É a da confirmação do pagamento (tratarPagamentoOnlineNaTrx:
+    // a baixa no envio, os pontos no fim) e a do "Pagar" pelo convênio (a reserva, a fatura, e a conta pelos gatilhos). O
+    // cancelamento gravado logo abaixo trava a conta (o gatilho que tira os pontos e o presente do pedido); a devolução do
+    // material (passo 5) trava os itens do estoque, e a fatura sai depois (passo 7). Com a ordem invertida, este cancelamento e
+    // a confirmação ou o "Pagar" de outro pedido da mesma conta se esperavam (impasse 40P01). Por isso, AQUI, antes da conta:
+    // os itens do estoque que a devolução vai mexer (de uma vez, em ordem de id, a mesma de todos os caminhos do estoque) e a
+    // fatura do convênio (também quando o material não serve).
     if (d.materialServe) await travarEstoqueDaDevolucao(trx, d.pedidoId);
+    await travarFaturaDoPedidoOnline(trx, d.pedidoId);
     // 2. O cancelamento gravado (o banco só deixa o pagamento pago ir para a devolução com ele).
     await sql`INSERT INTO loja_pedido_cancelamento (loja_pedido_id, chave, motivo, material_serve, producao, por)
       VALUES (${o.loja_pedido_id}, ${d.chave}, ${d.motivo}, ${d.materialServe}, ${producao}, ${quem.usuarioId})`.execute(trx);

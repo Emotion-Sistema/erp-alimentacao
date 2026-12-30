@@ -1,8 +1,8 @@
 /**
  * A ordem das travas no cancelamento do pedido online pago (revisão do PR 737: impasse 40P01 medido pelo revisor, 4 em 12
  * rodadas com três operações ao mesmo tempo), contra PostgreSQL real e só com dados fictícios.
- * A ordem de todos os caminhos é: a cobrança online, o pedido, os itens do estoque e, por último, a conta do Clube (os
- * pontos e os presentes). A confirmação do pagamento já faz assim (a baixa no envio, os pontos no fim da transação); o
+ * A ordem de todos os caminhos é: a cobrança online, o pedido, os itens do estoque, a fatura do convênio e, por último, a
+ * conta do Clube (os pontos e os presentes; a fatura tem o próprio teste, loja-convenio-travas.teste.ts). A confirmação do pagamento já faz assim (a baixa no envio, os pontos no fim da transação); o
  * cancelamento travava a conta (o estorno dos pontos, no gatilho do cancelamento gravado) ANTES do estoque (a devolução do
  * material), e as duas se esperavam. Aqui: o cancelamento de um pedido pago de um membro e a confirmação de dois outros
  * pedidos da mesma conta, com o mesmo ingrediente, ao mesmo tempo, 12 rodadas: nenhum 40P01 e tudo uma vez só (o estorno dos
