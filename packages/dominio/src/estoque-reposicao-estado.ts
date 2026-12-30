@@ -279,14 +279,16 @@ export async function avaliarReposicao(trx: Trx, pares: readonly ParParaReavalia
   }
   if (!estados.length) return;
   const coluna = <T>(valor: (e: (typeof estados)[number]) => T) => estados.map(valor);
+  // A hora da avaliação (atualizado_em) é sempre do banco: o padrão da coluna na inserção e clock_timestamp() na mudança. A loja
+  // insere aqui (a baixa do pedido online) só pelas colunas, sem a hora (Segurança S3, migração 0203).
   await sql`
-    INSERT INTO estoque_reposicao_estado (item_id, area, situacao, usando_guardado, abastecer, quantidade, em_uso, guardado, dia, movimento_id, atualizado_em)
-    SELECT x.*, ${movimentoId}::bigint, clock_timestamp()
+    INSERT INTO estoque_reposicao_estado (item_id, area, situacao, usando_guardado, abastecer, quantidade, em_uso, guardado, dia, movimento_id)
+    SELECT x.*, ${movimentoId}::bigint
     FROM unnest(${coluna((e) => e.itemId)}::int[], ${coluna((e) => e.area)}::text[], ${coluna((e) => e.situacao)}::text[], ${coluna((e) => e.usando)}::boolean[], ${coluna((e) => e.abastecer)}::boolean[],
       ${coluna((e) => textoQ4(e.total))}::numeric[], ${coluna((e) => textoQ4(e.emUso))}::numeric[], ${coluna((e) => textoQ4(e.guardado))}::numeric[], ${coluna((e) => e.dia)}::date[]) AS x
     ON CONFLICT (item_id, area) DO UPDATE SET situacao = EXCLUDED.situacao, usando_guardado = EXCLUDED.usando_guardado, abastecer = EXCLUDED.abastecer,
       quantidade = EXCLUDED.quantidade, em_uso = EXCLUDED.em_uso, guardado = EXCLUDED.guardado, dia = EXCLUDED.dia,
-      movimento_id = coalesce(EXCLUDED.movimento_id, estoque_reposicao_estado.movimento_id), atualizado_em = EXCLUDED.atualizado_em`.execute(trx);
+      movimento_id = coalesce(EXCLUDED.movimento_id, estoque_reposicao_estado.movimento_id), atualizado_em = clock_timestamp()`.execute(trx);
 }
 
 /**

@@ -69,7 +69,8 @@ describe("migração 0108: as campanhas por notificação; ida, volta e ida", ()
         has_function_privilege(r.rolname, 'clube_campanha_enviar(integer, integer, integer, text)', 'EXECUTE') AS enviar,
         has_function_privilege(r.rolname, 'clube_avisos_de_vencimento(integer)', 'EXECUTE') AS vencer,
         has_function_privilege(r.rolname, 'clube_ofertas_descadastrar(text)', 'EXECUTE') AS descadastrar,
-        has_table_privilege(r.rolname, 'clube_ofertas_inscricao', 'INSERT') AS inscrever,
+        -- Por coluna desde a Segurança S3 (migração 0203): a loja insere sem o id e sem a hora.
+        has_any_column_privilege(r.rolname, 'clube_ofertas_inscricao', 'INSERT') AS inscrever,
         has_function_privilege(r.rolname, 'clube_campanha_resumo(integer)', 'EXECUTE') AS resumo
        FROM pg_roles r WHERE r.rolname IN ('erp_app', 'erp_worker', 'erp_loja') ORDER BY 1`,
     );
