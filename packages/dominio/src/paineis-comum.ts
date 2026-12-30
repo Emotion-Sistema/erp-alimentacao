@@ -97,7 +97,7 @@ export type FiltroDosPaineis = { periodo: PeriodoDoRelatorio; de?: string; ate?:
  * - `descontos`: os descontos lançados no período, com `motivo` (o tipo do desconto) e `pessoaId` (quem autorizou) opcionais.
  * O atendente e o canal de uma linha das tabelas vão como filtro (`atendenteId`, `canal`), com o mesmo alvo do número.
  */
-export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos", "rodadas", "entregas", "preparos", "semVenda", "estoqueItens", "estoqueConsumo", "estoqueSobra"] as const;
+export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos", "rodadas", "entregas", "preparos", "semVenda", "estoqueItens", "estoqueConsumo", "estoqueSobra", "ocupacoes"] as const;
 /** Os alvos do painel de Tempos (PR 3): só com o filtro de período e de canal. */
 export const ALVOS_DOS_TEMPOS = ["rodadas", "entregas", "preparos"] as const;
 export const ehAlvoDosTempos = (a: AlvoDaOrigem) => (ALVOS_DOS_TEMPOS as readonly string[]).includes(a);
@@ -126,6 +126,10 @@ export type PedidoDaOrigem = FiltroDosPaineis & {
   area?: AreaDoEstoqueDoPainel;
   itemId?: number;
   acabando?: boolean;
+  /** Salão: o código da mesa (a posição no mapa; `mesa_numero.codigo`). */
+  mesa?: string;
+  /** Salão: só as ocupações já fechadas (as do tempo médio; B1 da revisão do PR 767). */
+  fechadas?: boolean;
   pagina?: number;
   instante?: string;
 };
@@ -178,11 +182,13 @@ export function acoesDoAlvo(alvo: AlvoDaOrigem): { todas: readonly Acao[]; umaDe
     case "estoqueConsumo":
     case "estoqueSobra":
       return { todas: [] };
+    // Salão (H37): as ocupações são pedidos de mesa.
     case "cancelamentos":
     case "descontos":
     case "rodadas":
     case "entregas":
     case "preparos":
+    case "ocupacoes":
       return { todas: [ACAO_DOS_PEDIDOS_DOS_PAINEIS] };
   }
 }
@@ -306,6 +312,16 @@ export type LinhaDaListaDeOrigem =
   | { tipo: "preparo"; pedidoId: number; produto: string; estacao: string; inicioEm: string; prontoEm: string; segundos: number }
   | (ItemDoGiro & { tipo: "item_do_estoque" })
   | {
+      tipo: "ocupacao";
+      pedidoId: number;
+      /** "Mesa 9 (Mesão)". */
+      mesa: string;
+      abertaEm: string;
+      /** Nulo: a mesa ainda estava aberta no instante (conta nas ocupações, fora do tempo médio). */
+      fechadaEm: string | null;
+      segundos: number | null;
+    }
+  | {
       tipo: "movimento_do_estoque";
       movimentoId: number;
       quando: string;
@@ -377,7 +393,7 @@ export type ListaDeOrigem = {
   ateAs: string | null;
   de: string;
   ate: string;
-  forma: "pedidos" | "dias" | "cancelamentos" | "descontos" | "rodadas" | "entregas" | "preparos" | "semVenda" | "estoqueItens" | "estoqueMovimentos";
+  forma: "pedidos" | "dias" | "cancelamentos" | "descontos" | "rodadas" | "entregas" | "preparos" | "semVenda" | "estoqueItens" | "estoqueMovimentos" | "ocupacoes";
   /**
    * A soma da lista inteira (todas as páginas): é o número do painel. Nulos quando o cargo não vê. `eventos`: quantos
    * cancelamentos ou descontos (nulo nas vendas).
@@ -393,6 +409,8 @@ export type ListaDeOrigem = {
     eventos: number | null;
     segundos?: number | null;
     atrasadas?: number | null;
+    /** Salão: das ocupações da lista, quantas já fecharam (os `segundos` são só delas; o tempo médio = segundos ÷ fechadas). */
+    fechadas?: number | null;
     decimos?: number | null;
     /** Estoque: a soma em q4 (o consumo do item ou, na sobra, o produzido) e a sobra em q4. */
     q4?: number | null;
@@ -446,6 +464,8 @@ export function enderecoDaOrigem(f: FiltroDosPaineis, alvo: Omit<PedidoDaOrigem,
   if (alvo.area !== undefined) p.set("area", alvo.area);
   if (alvo.itemId !== undefined) p.set("item", String(alvo.itemId));
   if (alvo.acabando) p.set("acabando", "1");
+  if (alvo.mesa !== undefined) p.set("mesa", alvo.mesa);
+  if (alvo.fechadas) p.set("fechadas", "1");
   if (alvo.pagina && alvo.pagina > 1) p.set("pagina", String(alvo.pagina));
   if (alvo.instante) p.set("instante", alvo.instante);
   return `/api/paineis/origem?${p.toString()}`;
@@ -461,6 +481,8 @@ export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
   if (sp.get("data") !== null) o.dia = sp.get("data");
   if (sp.get("area") !== null) o.area = sp.get("area");
   if (sp.get("acabando") !== null) o.acabando = sp.get("acabando") === "1";
+  if (sp.get("mesa") !== null) o.mesa = sp.get("mesa");
+  if (sp.get("fechadas") !== null) o.fechadas = sp.get("fechadas") === "1";
   for (const [k, campo] of [
     ["hora", "hora"],
     ["produto", "produtoId"],
@@ -650,8 +672,10 @@ export type SobraDoPreparo = {
   nomeDaArea: string;
   nome: string;
   unidade: string;
-  produzidoQ4: number;
-  sobraQ4: number;
+  /** Contagem aberta do preparo na área e o cargo conta às cegas: as quantidades vêm nulas ("em contagem"; L2 da revisão do PR 766). */
+  emContagem: boolean;
+  produzidoQ4: number | null;
+  sobraQ4: number | null;
   /** Sobra ÷ produzido, em décimos de por cento (texto "12,5"); nulo sem produção. */
   porcento: string | null;
   /** O valor da sobra descartada (custo médio do lançamento); nulo sem `custos.ver` e todas as áreas. */
@@ -700,5 +724,51 @@ export function enderecoDoEstoque(f: FiltroDosPaineis & { area?: AreaDoEstoqueDo
     p.set("ate", f.ate);
   }
   if (f.area) p.set("area", f.area);
+  return `/relatorios/paineis?${p.toString()}`;
+}
+
+// ---------------------------------------------------------------- Salão (PR 7 da E33)
+
+/** Uma mesa no período: quantas ocupações, o tempo somado e o médio. */
+/** `segundos` e `mediaS`: só das ocupações já fechadas (`mediaS` nulo sem nenhuma fechada). */
+export type MesaDoPainel = { mesa: string; nome: string; ocupacoes: number; fechadas: number; segundos: number; mediaS: number | null };
+/** As ocupações que começaram naquela hora e o giro (ocupações ÷ mesas ÷ dias do período, 2 casas, texto). */
+export type HoraDoSalao = { hora: number; ocupacoes: number; giro: string };
+
+export type PaineisDoSalao = {
+  filtro: FiltroDosPaineis;
+  vista: VistaDosPaineis;
+  de: string;
+  ate: string;
+  anteriorDe: string;
+  anteriorAte: string;
+  comparacao: string;
+  agora: string;
+  fuso: string;
+  hoje: string;
+  /** Quantas mesas a loja tem (o mapa do salão). */
+  mesas: number;
+  /** Nulos sem os pedidos (o financeiro): o salão são listas de pedidos de mesa. */
+  ocupacoes: NumeroComparado | null;
+  /**
+   * Tempo médio da mesa ocupada (segundos), só das já fechadas: hoje, as fechadas até o instante; no anterior, as fechadas até
+   * a mesma hora (B1 da revisão do PR 767).
+   */
+  mediaS: NumeroComparado | null;
+  /** Das ocupações do período, as ainda abertas no instante (contam nas ocupações, fora do tempo médio). */
+  emAndamento: number | null;
+  porHora: HoraDoSalao[] | null;
+  porMesa: MesaDoPainel[] | null;
+};
+
+/** O endereço do painel do salão (só período). */
+export function enderecoDoSalao(f: FiltroDosPaineis): string {
+  const p = new URLSearchParams();
+  p.set("painel", "salao");
+  if (f.periodo !== "hoje") p.set("periodo", f.periodo);
+  if (f.periodo === "personalizado" && f.de && f.ate) {
+    p.set("de", f.de);
+    p.set("ate", f.ate);
+  }
   return `/relatorios/paineis?${p.toString()}`;
 }

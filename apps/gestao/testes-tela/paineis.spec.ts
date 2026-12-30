@@ -465,6 +465,62 @@ test("aba Estoque: o giro com a conta à mostra; o consumo abre os movimentos; o
   await expect(page.getByTestId("paineis-estoque")).toContainText("Seu cargo não cuida desta área do estoque.");
 });
 
+/**
+ * Só no teste: duas mesas ocupadas ONTEM (dia fixo), em horas fixas da loja: a mesa 1 das 12h às 13h e o Mesão das 12h30 às
+ * 13h. Gravadas sem os gatilhos (o salão de verdade é testado em packages/dominio/testes/paineis-salao.teste.ts).
+ */
+function salaoDoTeste() {
+  const fuso = `(SELECT coalesce(fuso_horario, 'America/Sao_Paulo') FROM unidade ORDER BY id LIMIT 1)`;
+  const ontem = (h: string) => `((date_trunc('day', now() AT TIME ZONE ${fuso}) - interval '1 day' + interval '${h}') AT TIME ZONE ${fuso})`;
+  if (consultar(`SELECT count(*) FROM pedido WHERE tipo = 'mesa' AND mesa = 'm9' AND aberto_em = ${ontem("12 hours 30 minutes")}`) !== "0") return;
+  const autor = `(SELECT id FROM usuario WHERE login = 'gerente.geral')`;
+  const loja = `(SELECT id FROM unidade ORDER BY id LIMIT 1)`;
+  for (const [mesa, de, ate] of [
+    ["m1", "12 hours", "13 hours"],
+    ["m9", "12 hours 30 minutes", "13 hours"],
+  ] as const)
+    sql(`SET session_replication_role = replica;
+      WITH p AS (INSERT INTO pedido (unidade_id, tipo, mesa, canal, aberto_por, aberto_em) VALUES (${loja}, 'mesa', '${mesa}', 'loja', ${autor}, ${ontem(de)}) RETURNING id)
+      INSERT INTO pedido_fim (pedido_id, situacao, por, em) SELECT id, 'fechado', ${autor}, ${ontem(ate)} FROM p`);
+}
+
+test("aba Salão: as mesas ocupadas, o tempo médio, o giro por horário e as mais usadas; o número abre as ocupações", async ({ page }) => {
+  salaoDoTeste();
+  await entrar(page, loginDoCargo("gerente"), exigeSegundoFator(["gerente"]));
+  await page.goto(TELA);
+  await page.getByRole("navigation", { name: "Painel" }).getByRole("link", { name: "Salão" }).click();
+  await expect(page).toHaveURL(/painel=salao/, { timeout: 30_000 });
+  await page.getByRole("navigation", { name: "Período", exact: true }).getByRole("link", { name: "Ontem" }).click();
+  await expect(page.getByTestId("paineis-salao")).toHaveAttribute("data-periodo", "ontem", { timeout: 30_000 });
+  await expect(page.getByTestId("conta-do-salao")).toContainText("o pedido cancelado não conta");
+  await expect(page.getByTestId("conta-do-salao")).toContainText("Pago e Entregue");
+  const ocupacoes = (await page.getByTestId("numero-salao-ocupacoes").textContent())!.trim();
+  const gaveta = page.getByTestId("origem");
+  // As ocupações abrem a lista inteira (com as abertas); o tempo médio, só as fechadas.
+  await page.locator('[data-numero="salao-ocupacoes"] button').click();
+  await expect(gaveta.getByTestId("origem-soma")).toContainText(`${ocupacoes} ocupaç`);
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  await page.locator('[data-numero="salao-tempo-medio"] button').click();
+  await expect(gaveta.getByTestId("origem-soma")).toContainText("tempo médio");
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await expect(gaveta.getByTestId("origem-lista")).toContainText("Mesão");
+  await page.keyboard.press("Escape");
+  // A mesa abre as ocupações dela.
+  await page.getByRole("list", { name: "Ocupações por mesa" }).locator("li", { hasText: "Mesão" }).locator("button").click();
+  await expect(gaveta.getByTestId("origem-soma")).toContainText("tempo médio 30 min");
+  await expect(gaveta.getByTestId("origem-confere")).toHaveText(/soma o número do painel/);
+  await page.keyboard.press("Escape");
+  // L3 da revisão do PR 767: em 7 dias, o giro divide por todos os dias, inclusive os de loja fechada.
+  await page.getByRole("navigation", { name: "Período", exact: true }).getByRole("link", { name: "7 dias" }).click();
+  await expect(page.getByTestId("paineis-salao")).toHaveAttribute("data-periodo", "7dias", { timeout: 30_000 });
+  await expect(page.getByTestId("conta-do-salao")).toContainText("inclusive os dias com a loja fechada");
+  // O financeiro não vê os pedidos: a aba fica vazia, com o porquê.
+  await entrar(page, "financeiro");
+  await page.goto(`${TELA}?painel=salao&periodo=ontem`);
+  await expect(page.getByTestId("paineis-salao")).toContainText("seu cargo não vê os pedidos");
+});
+
 test("aba Tempos: o supervisor sem entregas (são do delivery)", async ({ page }) => {
   await entrar(page, "supervisor");
   await page.goto(`${TELA}?painel=tempos`);

@@ -291,6 +291,39 @@ describe("o que as sabotagens da revisão do PR 761 mostraram", () => {
     expect(await doItem(h, iz, gerente, { agora })).toMatchObject({ consumoQ4: 2_000_000, dias: "53,7" });
   });
 
+  /** Leva um movimento (e o desfazer dele) 60 dias para trás, antes da janela de 28 dias. Só a hora muda; o estoque continua igual. */
+  const levarParaTras = (movimentoId: string | number) =>
+    db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE estoque_movimento SET criado_em = criado_em - interval '60 days' WHERE id = ${String(movimentoId)}::bigint OR estorno_de = ${String(movimentoId)}::bigint`.execute(trx);
+    });
+
+  it("L1 da revisão do PR 766: o primeiro consumo de OUTRA área não conta nos dias de movimento", async () => {
+    // 1000 g na cozinha e 1000 g na cafeteria; 100 g consumidos na cafeteria há 60 dias e 100 g na cozinha hoje.
+    const x = await ingrediente("Outra área");
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: x, quantidade: "1000", local: "em_uso" }, { ingredienteId: x, quantidade: "1000", local: "em_uso", area: "cafeteria" }] });
+    await levarParaTras((await consumir(x, "100", "cafeteria")).movimentoId);
+    await consumir(x, "100");
+    // Na cozinha o item tem 1 dia de movimento: 900 ÷ (100 ÷ 1) = 9,0 dias (com os 28 da cafeteria seriam 252,0).
+    const e = await paineisDeEstoque(db, gerente, { area: "cozinha" });
+    expect(await doItem(e, await itemDe(x))).toMatchObject({ consumoQ4: 1_000_000, hojeQ4: 9_000_000, dias: "9,0", diasDeMovimento: 1 });
+    await conferirEstoque(gerente, e);
+  });
+
+  it("L1 da revisão do PR 766: o consumo desfeito não conta nos dias de movimento", async () => {
+    // 1000 g; 100 g consumidos há 60 dias e desfeitos (lançado errado); 50 g consumidos hoje.
+    const y = await ingrediente("Desfeito antes");
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: y, quantidade: "1000", local: "em_uso" }] });
+    const errado = await consumir(y, "100");
+    await desfazerMovimento(db, gerente, { movimentoId: errado.movimentoId, observacao: "Lançado errado no teste" });
+    await levarParaTras(errado.movimentoId);
+    await consumir(y, "50");
+    // 1 dia de movimento: 950 ÷ 50 = 19,0 dias (com o desfeito contando, 28 dias: 532,0).
+    const e = await paineisDeEstoque(db, gerente, {});
+    expect(await doItem(e, await itemDe(y))).toMatchObject({ consumoQ4: 500_000, hojeQ4: 9_500_000, dias: "19,0", diasDeMovimento: 1 });
+    await conferirEstoque(gerente, e);
+  });
+
   it("L1 e L4: a recusa da área e a do item de outra área ficam na auditoria; a do item não diz o nome", async () => {
     const recusas = async (motivo?: string) =>
       (

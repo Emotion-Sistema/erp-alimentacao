@@ -214,7 +214,7 @@ async function conferirVendaPerdida(a: Ator, p: PaineisDeVendaPerdida, leituraEm
       p.centavos ? p.centavos[serie] : null,
     ]);
     expect(o.linhas.length).toBe(p.vezes[serie]);
-    expect(o.linhas.reduce((t, l) => t + ("segundos" in l ? l.segundos : 0), 0)).toBe(o.primeira.soma.segundos);
+    expect(o.linhas.reduce((t, l) => t + ("segundos" in l ? (l.segundos ?? 0) : 0), 0)).toBe(o.primeira.soma.segundos);
     if (p.decimos) expect(o.linhas.reduce((t, l) => t + (l.tipo === "sem_venda" ? (l.decimos ?? 0) : 0), 0)).toBe(o.primeira.soma.decimos);
     if (p.centavos) expect(o.linhas.reduce((t, l) => t + (l.tipo === "sem_venda" ? (l.centavos ?? 0) : 0), 0)).toBe(o.primeira.soma.centavos);
     expect(new Set(o.linhas.map((l) => (l.tipo === "sem_venda" ? l.produtoId : 0))).size).toBe(p.produtos[serie]);
