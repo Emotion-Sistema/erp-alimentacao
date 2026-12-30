@@ -189,6 +189,11 @@ BEGIN
   -- Uma conferência por item (revisão do PR 769, L1): só a linha de maior número do item confere todas as dele. No fim da
   -- transação todas já estão gravadas, e uma linha a mais gravada depois na mesma transação vira a de maior número e confere de
   -- novo. (Carrinho de 30 linhas: de 1248 ms para 682 ms na revisão.)
+  -- ATENÇÃO: esta saída depende do FOR SHARE na rodada em pedido_so_no_envio (0031), o gatilho que todo consumo passa antes de
+  -- gravar. A trava segura a rodada aberta enquanto esta transação grava o consumo: o envio de outra transação espera, e o consumo
+  -- só entra numa rodada que ainda não foi enviada. Quem tirar essa trava abre o furo de duas transações ao mesmo tempo gravarem
+  -- consumo no mesmo item, cada uma vendo só as próprias linhas como as de maior número (cada conferência passa sozinha, e a soma
+  -- das duas não é a da ficha).
   IF NEW.id <> (SELECT max(g.id) FROM pedido_item_consumo g WHERE g.pedido_item_id = NEW.pedido_item_id) THEN
     RETURN NULL;
   END IF;
@@ -247,6 +252,12 @@ DECLARE
   v_unid  integer;
   v_nome  text;
 BEGIN
+  -- O limite por hora (a conferência abaixo, sob a trava da unidade) só vale em READ COMMITTED: cada comando vê o aviso que a
+  -- transação de antes gravou depois da trava. Em REPEATABLE READ, 5 transações ao mesmo tempo gravaram 5 avisos (conferência do
+  -- PR 769, L1): fora do READ COMMITTED, não grava nada (o código do totem nunca muda o isolamento).
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RETURN false;
+  END IF;
   IF p_token_resumo IS NULL OR p_token_resumo !~ '^[0-9a-f]{64}$' OR p_produtos IS NULL OR cardinality(p_produtos) NOT BETWEEN 1 AND 100
      OR array_position(p_produtos, NULL) IS NOT NULL
      OR (SELECT count(DISTINCT x) FROM unnest(p_produtos) x) <> cardinality(p_produtos)

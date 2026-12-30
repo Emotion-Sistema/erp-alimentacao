@@ -1097,6 +1097,14 @@ baixa sem linhas.
   - é SECURITY DEFINER, com o caminho fixo, e só `erp_totem` executa (`papeis-regras.ts` e `ensaio-local.sh`).
   O "Pagar" do totem chama essa função quando a segunda tentativa falha.
 - **L3:** o motivo da ficha pendente (acima).
+- **Conferência do PR 769:**
+  - `totem_ficha_divergente_avisar` só grava em READ COMMITTED; fora dele devolve `false` e não grava. Em REPEATABLE READ, 5
+    transações ao mesmo tempo gravaram 5 avisos, porque cada uma não via o aviso das outras depois da trava.
+  - A saída antecipada da conferência do consumo depende do `FOR SHARE` na rodada em `pedido_so_no_envio` (0031). Quem tirar
+    essa trava abre o furo de duas transações ao mesmo tempo gravarem consumo no mesmo item, cada conferência passando sozinha.
+    Isso está escrito também no comentário da 0213.
+  - Teste: em REPEATABLE READ e em SERIALIZABLE devolve `false` e não grava nada. Sabotagem (sem a condição do isolamento):
+    vermelha.
 - **Testes:**
   - o alerta do totem no ataque x50;
   - um por hora (o segundo, também de outro totem da unidade, não grava; passada a hora, grava);

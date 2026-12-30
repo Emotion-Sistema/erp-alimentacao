@@ -308,7 +308,7 @@ describe("a reserva que o totem grava", () => {
     expect(linhas).toEqual([{ q: "150.0000" }]);
   });
 
-  it("o alerta do totem: um por hora por unidade; só o papel do totem executa; token, produto repetido, inexistente ou nenhum não grava", async () => {
+  it("o alerta do totem: um por hora por unidade; só em READ COMMITTED; só o papel do totem executa; token, produto repetido, inexistente ou nenhum não grava", async () => {
     await semAlertaRecenteDoTotem();
     const antes = (await alertasDoTotem()).length;
     const t = await totemNovo();
@@ -330,6 +330,10 @@ describe("a reserva que o totem grava", () => {
       [t.tokenResumo, []],
     ] as const)
       expect(await avisar(totemDb, token, [...produtos])).toBe(false);
+    // Fora do READ COMMITTED (a conferência do PR 769, L1: em REPEATABLE READ, 5 ao mesmo tempo gravavam 5): não grava nada.
+    for (const nivel of ["repeatable read", "serializable"] as const)
+      expect(await totemDb.transaction().setIsolationLevel(nivel).execute((trx) => avisar(trx, t.tokenResumo, [burger]))).toBe(false);
+    expect((await alertasDoTotem()).length).toBe(antes + 1);
     expect(await avisar(totemDb, t.tokenResumo, [burger])).toBe(true);
     expect((await alertasDoTotem()).length).toBe(antes + 2);
     // A permissão: só o papel do totem executa (a loja, a gestão e o worker não).

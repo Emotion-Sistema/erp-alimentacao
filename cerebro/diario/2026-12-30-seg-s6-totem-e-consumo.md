@@ -46,5 +46,8 @@ Não cria estoque.
 - A suíte grande (174 arquivos) pegou o `migracao-0203`: as permissões de hoje aplicadas num banco sem a 0213 tentavam o GRANT
   da função nova. O GRANT e o REVOKE dela ficaram com a condição (a função existe), como o da 0207.
 
+- **Conferência do PR 769:** o alerta do totem só grava em READ COMMITTED (em REPEATABLE READ, 5 ao mesmo tempo gravavam 5),
+  com teste e sabotagem. A 0213 explica que a saída antecipada do consumo depende do `FOR SHARE` em `pedido_so_no_envio`.
+
 ## Pendências
 - A regra da baixa no código e no banco continua em dois lugares (S5-H2); o teste sorteado vigia.
