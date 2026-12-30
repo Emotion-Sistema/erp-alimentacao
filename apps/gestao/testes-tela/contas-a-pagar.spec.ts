@@ -93,7 +93,7 @@ test("a agenda: a pagar, atrasadas, vence hoje, próximos 7 dias, a aprovar e pa
   await visao(page, "A pagar").click();
   await page
     .getByRole("searchbox", { name: "Buscar conta" })
-    .fill(String(d.tres.id));
+    .fill(`nº ${d.tres.id}`);
   await expect(linha(page, d.tres)).toBeVisible();
   await expect(linha(page, d.atrasada)).toHaveCount(0);
   await page.getByRole("searchbox", { name: "Buscar conta" }).fill("");
@@ -268,7 +268,8 @@ test("lançar com a resposta perdida, fechar a gaveta e lançar de novo: uma con
   // Respondido: o aviso some.
   await page
     .getByTestId("janela-conta-a-pagar")
-    .getByRole("button", { name: "Fechar" })
+    .getByRole("button", { name: "Fechar", exact: true })
+    .last()
     .click();
   await expect(page.getByTestId("aviso-lancamento-pendente")).toHaveCount(0);
 });
@@ -325,7 +326,7 @@ test("pagar com a resposta perdida, tocar em Voltar e pagar de novo: um pagament
   expect(depois).toEqual(chaves);
   expect(baixas()).toBe("1:40000");
   // Fechar e abrir de novo: nada pendente (o servidor respondeu).
-  await gaveta.getByRole("button", { name: "Fechar" }).click();
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).last().click();
   await linha(page, d.semana)
     .getByRole("button", { name: `Abrir a conta ${d.semana.descricao}` })
     .click();
