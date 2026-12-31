@@ -102,7 +102,7 @@ function texto(c: Candidata): string {
   return `A conta "${c.descricao}" ${quando} (${dataCurta(c.vencimento)}): parcela ${c.parcela}, falta pagar ${falta}.${aprovar} Veja em Contas a pagar.`;
 }
 
-type Resumo = { unidade_id: number; dia: string; fim_do_dia: string; atrasadas: number; vencem_hoje: number; falta: string };
+type Resumo = { unidade_id: number; dia: string; hora: string; fim_do_dia: string; atrasadas: number; vencem_hoje: number; falta: string };
 
 /**
  * O resumo de hoje de cada loja (ou só da `unidadeId`), já sem as lojas que tiveram resumo hoje e sem as que não têm nenhuma
@@ -112,10 +112,11 @@ function resumosAMandar(db: Banco, opcoes: { unidadeId?: number; agora?: Date })
   const agora = opcoes.agora ? sql`${opcoes.agora.toISOString()}::timestamptz` : sql`clock_timestamp()`;
   return sql<Resumo>`
     WITH hoje AS (
-      SELECT u.id AS unidade_id, u.fuso_horario, (${agora} AT TIME ZONE u.fuso_horario)::date AS dia FROM unidade u
+      SELECT u.id AS unidade_id, u.fuso_horario, (${agora} AT TIME ZONE u.fuso_horario)::date AS dia,
+        to_char(${agora} AT TIME ZONE u.fuso_horario, 'HH24:MI') AS hora FROM unidade u
       ${opcoes.unidadeId === undefined ? sql`` : sql`WHERE u.id = ${opcoes.unidadeId}`}
     )
-    SELECT h.unidade_id, to_char(h.dia, 'YYYY-MM-DD') AS dia,
+    SELECT h.unidade_id, to_char(h.dia, 'YYYY-MM-DD') AS dia, h.hora,
       to_char(((h.dia + 1)::timestamp AT TIME ZONE h.fuso_horario) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fim_do_dia,
       p.atrasadas, p.vencem_hoje, p.falta_centavos::text AS falta
     FROM hoje h CROSS JOIN LATERAL fin_conta_pagar_pendencias(h.unidade_id, h.dia) p
@@ -133,9 +134,12 @@ function quantas(r: Resumo): string {
   return `${atrasadas} e ${hoje(r.vencem_hoje, false)}`;
 }
 
-/** O texto do resumo: sem fornecedor nem categoria; nada que leve a lançar outra conta (só "veja"). */
+/**
+ * O texto do resumo: a hora em que saiu (no fuso da loja; os números são daquela hora, revisão do PR 786, L1), sem fornecedor
+ * nem categoria; nada que leve a lançar outra conta (só "veja").
+ */
 function textoDoResumo(r: Resumo): string {
-  return `Contas a pagar hoje (${dataCurta(r.dia)}): ${quantas(r)}, falta pagar ${reais(Number(r.falta))}. Cada conta tem o seu aviso; veja em Contas a pagar.`;
+  return `Às ${r.hora}: ${quantas(r)}, falta pagar ${reais(Number(r.falta))}. Cada conta tem o seu aviso. Veja os valores atualizados em Contas a pagar.`;
 }
 
 async function avisarResumos(db: Banco, opcoes: { agora?: Date }, erros: ItensComErro): Promise<number> {

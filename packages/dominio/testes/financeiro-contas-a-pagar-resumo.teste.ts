@@ -94,7 +94,12 @@ async function comCena(rotulo: string, fn: (c: Cena) => Promise<void>) {
     await c.fechar();
   }
 }
-const dataCurta = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+/** O texto sem a hora do começo ("Às 00:20: "), que confere à parte (revisão do PR 786, L1). */
+const semAHora = (texto: string) => {
+  expect(texto).toMatch(/^Às \d{2}:\d{2}: /);
+  return texto.replace(/^Às \d{2}:\d{2}: /, "");
+};
+const FIM = "Cada conta tem o seu aviso. Veja os valores atualizados em Contas a pagar.";
 
 describe("resumo do dia das contas a pagar (0230)", () => {
   it("conta as atrasadas, as de hoje e o que falta; sem nenhuma, não sai; um por loja por dia", { timeout: 180_000 }, async () => {
@@ -139,7 +144,7 @@ describe("resumo do dia das contas a pagar (0230)", () => {
       expect(r.resumos).toBe(1);
       const [s] = await c.resumos();
       expect(s).toMatchObject({ dia: c.hoje, atrasadas: 3, hoje: 1, falta: "10000", prioridade: "urgente", resolvido: null });
-      expect(s!.texto).toBe(`Contas a pagar hoje (${dataCurta(c.hoje)}): 3 contas atrasadas e 1 vence hoje, falta pagar R$ 100,00. Cada conta tem o seu aviso; veja em Contas a pagar.`);
+      expect(semAHora(s!.texto)).toBe(`3 contas atrasadas e 1 vence hoje, falta pagar R$ 100,00. ${FIM}`);
       // Sem fornecedor, categoria ou descrição; nada que mande lançar (o resumo não é uma conta).
       expect(s!.texto).not.toMatch(/Energia|loja de cima|lance|lançar/i);
       expect(s!.dados).toEqual({ dia: c.hoje, atrasadas: 3, vencemHoje: 1, faltaCentavos: 10_000 });
@@ -165,16 +170,16 @@ describe("resumo do dia das contas a pagar (0230)", () => {
     await comCena("resumotexto", async (c) => {
       await c.conta([{ vencimento: c.hoje, valorCentavos: 1_050 }]);
       await avisarVencimentosDasContasAPagar(c.worker);
-      expect((await c.resumos())[0]!.texto).toBe(`Contas a pagar hoje (${dataCurta(c.hoje)}): 1 conta vence hoje, falta pagar R$ 10,50. Cada conta tem o seu aviso; veja em Contas a pagar.`);
+      expect(semAHora((await c.resumos())[0]!.texto)).toBe(`1 conta vence hoje, falta pagar R$ 10,50. ${FIM}`);
       // No dia seguinte (a mesma conta, já atrasada, e mais uma de hoje que ficou para amanhã):
       await c.conta([{ vencimento: c.dia(-1), valorCentavos: 2_000 }]);
       const amanha = new Date(Date.now() + 86_400_000);
       await avisarVencimentosDasContasAPagar(c.worker, { agora: amanha });
-      expect((await c.resumos())[1]!.texto).toBe(`Contas a pagar hoje (${dataCurta(c.dia(1))}): 2 contas atrasadas, falta pagar R$ 30,50. Cada conta tem o seu aviso; veja em Contas a pagar.`);
+      expect(semAHora((await c.resumos())[1]!.texto)).toBe(`2 contas atrasadas, falta pagar R$ 30,50. ${FIM}`);
       await c.conta([{ vencimento: c.dia(2), valorCentavos: 100 }]);
       await c.conta([{ vencimento: c.dia(2), valorCentavos: 200 }]);
       await avisarVencimentosDasContasAPagar(c.worker, { agora: new Date(Date.now() + 2 * 86_400_000) });
-      expect((await c.resumos())[2]!.texto).toBe(`Contas a pagar hoje (${dataCurta(c.dia(2))}): 2 contas atrasadas e 2 vencem hoje, falta pagar R$ 33,50. Cada conta tem o seu aviso; veja em Contas a pagar.`);
+      expect(semAHora((await c.resumos())[2]!.texto)).toBe(`2 contas atrasadas e 2 vencem hoje, falta pagar R$ 33,50. ${FIM}`);
     });
   });
 
@@ -217,6 +222,11 @@ describe("resumo do dia das contas a pagar (0230)", () => {
       expect((await avisarVencimentosDasContasAPagar(c.worker, { agora: await c.instante("2027-03-10 00:01:00") })).resumos).toBe(1);
       expect((await avisarVencimentosDasContasAPagar(c.worker, { agora: await c.instante("2027-03-10 23:59:00") })).resumos).toBe(0);
       expect((await avisarVencimentosDasContasAPagar(c.worker, { agora: await c.instante("2027-03-11 00:01:00") })).resumos).toBe(1);
+      // A hora em que saiu, no fuso da loja (L1).
+      expect((await c.resumos()).map((r) => r.texto)).toEqual([
+        `Às 00:01: 1 conta vence hoje, falta pagar R$ 12,34. ${FIM}`,
+        `Às 00:01: 1 conta atrasada, falta pagar R$ 12,34. ${FIM}`,
+      ]);
       expect((await c.resumos()).map((r) => [r.dia, r.atrasadas, r.hoje, r.expira])).toEqual([
         ["2027-03-10", 0, 1, "2027-03-11 00:00"],
         ["2027-03-11", 1, 0, "2027-03-12 00:00"],

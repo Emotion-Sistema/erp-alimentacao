@@ -52,18 +52,22 @@ CREATE TRIGGER fin_conta_pagar_resumo_imutavel BEFORE UPDATE OR DELETE ON fin_co
 CREATE TRIGGER fin_conta_pagar_resumo_sem_truncate BEFORE TRUNCATE ON fin_conta_pagar_resumo FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- Quando o próprio sistema resolve o resumo (lido por RESOLVIDO_PELO_SISTEMA_EM, avisos.ts):
--- - no fim do dia da loja (a meia-noite seguinte, no fuso dela): amanhã sai outro, se ainda houver o que pagar;
+-- - no fim do dia da loja (a meia-noite seguinte, no fuso dela): amanhã sai outro, se ainda houver o que pagar. O dia que já
+--   terminou devolve o fim do dia SEM recalcular as pendências (revisão do PR 786, L2: com 1.500 contas e 61 resumos na central,
+--   recalcular levava 371 ms), mesmo que as contas tenham acabado antes;
 -- - quando não resta, naquele dia, nenhuma conta atrasada nem vencendo hoje (todas pagas, canceladas, mudadas para depois ou
 --   pagas pelo sócio): na hora do último pagamento, cancelamento, versão nova ou aporte da loja (ou na hora do resumo, se for
 --   depois). É uma comparação do que falta agora, não de horários: o pagamento estornado faz o resumo voltar a ficar em aberto.
 -- Nulo enquanto nada disso aconteceu.
 CREATE FUNCTION fin_conta_pagar_resumo_resolvido_em(aviso bigint) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT least(
-    CASE WHEN now() >= ((r.dia + 1)::timestamp AT TIME ZONE u.fuso_horario) THEN (r.dia + 1)::timestamp AT TIME ZONE u.fuso_horario END,
-    CASE WHEN (SELECT p.atrasadas + p.vencem_hoje FROM fin_conta_pagar_pendencias(r.unidade_id, r.dia) p) = 0 THEN greatest(r.em,
+  -- O CASE só calcula o ramo que vale: o dia que terminou não chega às pendências.
+  SELECT CASE
+    WHEN now() >= r.fim THEN r.fim
+    WHEN (SELECT p.atrasadas + p.vencem_hoje FROM fin_conta_pagar_pendencias(r.unidade_id, r.dia) p) = 0 THEN greatest(r.em,
       (SELECT max(b.em) FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id WHERE c.unidade_id = r.unidade_id),
       (SELECT max(x.em) FROM fin_conta_pagar_cancelamento x JOIN fin_conta_pagar c ON c.id = x.conta_id WHERE c.unidade_id = r.unidade_id),
       (SELECT max(v.em) FROM fin_conta_pagar_versao v JOIN fin_conta_pagar c ON c.id = v.conta_id WHERE c.unidade_id = r.unidade_id),
-      (SELECT max(m.em) FROM fin_socio_movimento m JOIN fin_conta_pagar c ON c.id = m.conta_pagar_id WHERE c.unidade_id = r.unidade_id)) END)
-  FROM fin_conta_pagar_resumo r JOIN unidade u ON u.id = r.unidade_id WHERE r.aviso_id = aviso
+      (SELECT max(m.em) FROM fin_socio_movimento m JOIN fin_conta_pagar c ON c.id = m.conta_pagar_id WHERE c.unidade_id = r.unidade_id)) END
+  FROM (SELECT r.unidade_id, r.dia, r.em, (r.dia + 1)::timestamp AT TIME ZONE u.fuso_horario AS fim
+        FROM fin_conta_pagar_resumo r JOIN unidade u ON u.id = r.unidade_id WHERE r.aviso_id = aviso) r
 $$;

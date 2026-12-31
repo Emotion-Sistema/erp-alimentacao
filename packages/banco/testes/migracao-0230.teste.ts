@@ -143,6 +143,26 @@ describe("migração 0230: o resumo do dia das contas a pagar", () => {
     await marcar(c, b.unidade, "2026-01-02", passado);
     const fim = (await q<{ t: Date }>("SELECT ('2026-01-03'::timestamp AT TIME ZONE $1) AS t", [fuso]))[0]!.t;
     expect((await resolvido(passado))?.toISOString()).toBe(fim.toISOString());
+    // O dia que terminou devolve o fim do dia SEM recalcular as pendências (revisão do PR 786, L2): mesmo com as contas daquele
+    // dia todas canceladas antes do fim, às 9h, a resposta é a meia-noite (recalcular daria as 9h).
+    const b2 = await base();
+    const cancelada = await conta(b2, [{ vencimento: "2026-02-01", valor: 100 }]);
+    await q("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por, em) VALUES ($1, 'Lançada em dobro', $2, ('2026-02-02 09:00'::timestamp AT TIME ZONE $3))", [cancelada, b2.pessoa, fuso]);
+    const doDia = await novoAviso(b2.unidade);
+    await q("INSERT INTO fin_conta_pagar_resumo (unidade_id, dia, atrasadas, vencem_hoje, falta_centavos, aviso_id, em) VALUES ($1, '2026-02-02', 1, 0, 100, $2, ('2026-02-02 08:00'::timestamp AT TIME ZONE $3))", [b2.unidade, doDia, fuso]);
+    const fimDoDia = (await q<{ t: Date }>("SELECT ('2026-02-03'::timestamp AT TIME ZONE $1) AS t", [fuso]))[0]!.t;
+    expect((await resolvido(doDia))?.toISOString()).toBe(fimDoDia.toISOString());
+    // E o dia de hoje, com as contas canceladas: resolvido na hora do cancelamento (antes do fim do dia).
+    const b3 = await base();
+    const hojeDaLoja = (await q<{ d: string }>("SELECT to_char(now() AT TIME ZONE $1, 'YYYY-MM-DD') AS d", [fuso]))[0]!.d;
+    const deHoje = await conta(b3, [{ vencimento: hojeDaLoja, valor: 100 }]);
+    const aviso3 = await novoAviso(b3.unidade);
+    await marcar(c, b3.unidade, hojeDaLoja, aviso3, { atrasadas: 0, hoje: 1 });
+    expect(await resolvido(aviso3)).toBeNull();
+    await q("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES ($1, 'Lançada em dobro', $2)", [deHoje, b3.pessoa]);
+    const r3 = await resolvido(aviso3);
+    expect(r3).toBeInstanceOf(Date);
+    expect(r3!.getTime()).toBeLessThan(Date.now() + 1_000);
     // Um dia que ainda vem (2099): pendente, nulo.
     const futuro = await novoAviso(b.unidade);
     await marcar(c, b.unidade, "2099-01-02", futuro);

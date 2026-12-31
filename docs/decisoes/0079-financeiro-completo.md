@@ -896,8 +896,8 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   grava, por coluna (sem a hora); a gestão só lê.
 - As contas saem de `fin_conta_pagar_pendencias(loja, dia)`, com as mesmas regras do aviso de cada conta: a versão que vale, sem os
   pagamentos estornados; a cancelada e a paga pelo sócio (aporte em vigor, D58) não contam.
-- O texto: "Contas a pagar hoje (31/12): 3 contas atrasadas e 1 vence hoje, falta pagar R$ 100,00. Cada conta tem o seu aviso;
-  veja em Contas a pagar." Não manda lançar nada (o resumo não é uma conta; a frase "Cada conta tem o seu aviso" evita somar o
+- O texto: "Às 00:20: 3 contas atrasadas e 1 vence hoje, falta pagar R$ 100,00. Cada conta tem o seu aviso. Veja os
+  valores atualizados em Contas a pagar." (a hora em que saiu, no fuso da loja: os números são daquela hora; revisão do PR 786, L1) Não manda lançar nada (o resumo não é uma conta; a frase "Cada conta tem o seu aviso" evita somar o
   resumo aos avisos de cada conta).
 - O sistema resolve o resumo sozinho (`fin_conta_pagar_resumo_resolvido_em`, lido por `RESOLVIDO_PELO_SISTEMA_EM`) **no fim do dia
   da loja** (a meia-noite seguinte, no fuso dela) ou **quando não resta, naquele dia, nenhuma conta atrasada nem vencendo hoje**
@@ -918,6 +918,13 @@ As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo t
 - **D89. "Não resta nenhuma"** é conferido na hora em que a central é lida (não é uma foto): uma conta que fica atrasada no mesmo dia
   depois do resumo também o mantém em aberto. A hora mostrada como "resolvido" é a do último pagamento, cancelamento, versão nova
   ou aporte da loja (ou a do resumo, se for depois).
+
+### Revisão do PR 786 (aprovado; os leves antes de juntar, decisões do coordenador)
+- L1: o texto diz a hora em que o resumo saiu (no fuso da loja) e manda ver os valores atualizados: "Às 00:20: 3 contas atrasadas
+  e 1 vence hoje, falta pagar R$ 100,00. Cada conta tem o seu aviso. Veja os valores atualizados em Contas a pagar.".
+- L2: o resumo de um dia que já terminou devolve o fim do dia sem recalcular as pendências (com 1.500 contas e 61 resumos na
+  central, recalcular levava 371 ms). Assim, o resumo cujas contas acabaram antes da meia-noite aparece resolvido à meia-noite
+  depois que o dia termina (antes disso, na hora em que a última saiu).
 
 ### Evidência
 - `packages/dominio/testes/financeiro-contas-a-pagar-resumo.teste.ts` (6 testes, cada caso num banco só dele, o worker e a gestão
