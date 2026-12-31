@@ -324,12 +324,25 @@ describe("o totem reinicia com o Pix aberto (retomar)", () => {
     await conferir();
     const fim = await reiniciar().retomar();
     expect(fim).toMatchObject({ modo: "aqui", fim: { estado: "pago", senha: expect.stringMatching(/\d/) } });
-    // Reiniciou de novo com a senha na tela: continua; o cliente viu: esquece.
-    const semAHora = (r: typeof fim) => JSON.stringify(r).replace(/"agora":"[^"]*"/, "");
-    expect(semAHora(await reiniciar().retomar())).toBe(semAHora(fim));
-    fonte.fimVisto();
-    expect(guardados()).toBe(0);
-    expect(await reiniciar().retomar()).toBeNull();
+    // Reiniciou de novo com a senha na tela: continua; o cliente viu: esquece. A previsão em minutos é contada da hora de cada
+    // resposta do servidor (arredondada): entre duas leituras o relógio pode virar o minuto e ela cair 1 (29 para 28; falha solta
+    // do PR 798, 31/12/2026). Por isso a segunda leitura vem SEMPRE com o servidor 1 minuto à frente (a virada acontece em toda
+    // rodada, nunca por sorte): tudo igual, menos a hora e os minutos, que caem no máximo 1.
+    const semAHora = (r: typeof fim) => JSON.stringify(r).replace(/"agora":"[^"]*"/, "").replace(/"minutos":\d+/, '"minutos":"?"');
+    const minutos = (r: typeof fim) => (r as { fim: { previsao: { minutos: number } } }).fim.previsao.minutos;
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    try {
+      const deNovo = await reiniciar().retomar();
+      expect(semAHora(deNovo)).toBe(semAHora(fim));
+      expect(minutos(fim)).toBeGreaterThan(1);
+      expect(minutos(fim) - minutos(deNovo)).toBeGreaterThanOrEqual(0);
+      expect(minutos(fim) - minutos(deNovo)).toBeLessThanOrEqual(1);
+      fonte.fimVisto();
+      expect(guardados()).toBe(0);
+      expect(await reiniciar().retomar()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(await estados()).toEqual(["pago"]);
   });
 
