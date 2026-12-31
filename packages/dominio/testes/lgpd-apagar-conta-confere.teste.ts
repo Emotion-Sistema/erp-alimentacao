@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { apagarContaDoCliente, contaDaSessao, entrarComCodigo, enviadorSimulado, ErroDeRegra, pedirCodigoDeEntrada, sairDaContaDoCliente, VERSAO_DO_ACEITE } from "../src/index";
+import { apagarContaDoCliente, contaDaSessao, entrarComCodigo, enviadorSimulado, ErroDeRegra, guardarNaContaDoCliente, mudarDadosDoCliente, pedirCodigoDeEntrada, sairDaContaDoCliente, VERSAO_DO_ACEITE } from "../src/index";
 import { bancoDaLoja, bancoDeTeste, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
@@ -43,7 +43,7 @@ async function comCorrida<T>(inicio: string, antes: () => Promise<unknown>, fn: 
   const original = pg.Client.prototype.query;
   let houve = false;
   pg.Client.prototype.query = function (this: pg.Client, ...args: unknown[]) {
-    if (!houve && typeof args[0] === "string" && args[0].startsWith(inicio)) {
+    if (!houve && typeof args[0] === "string" && args[0].trimStart().startsWith(inicio)) {
       houve = true;
       return antes().then(() => (original as (...a: unknown[]) => unknown).apply(this, args));
     }
@@ -106,7 +106,10 @@ describe("o \"Apagar minha conta\" só diz \"apagada\" com a conta apagada no ba
     const resultados: string[] = [];
     for (let i = 0; i < 12; i++) {
       const c = await entrar();
-      const [, apagar] = await Promise.allSettled([sairDaContaDoCliente(loja, c.segredo), apagarContaDoCliente(loja, c.segredo, { confirmar: true })]);
+      // Um atraso variável no "Sair" (0 a 15 ms; revisão do PR 803, L3): ora ele chega antes, ora no meio, ora depois do apagar.
+      const atraso = (i % 6) * 3;
+      const sair = new Promise((ok) => setTimeout(ok, atraso)).then(() => sairDaContaDoCliente(loja, c.segredo));
+      const [, apagar] = await Promise.allSettled([sair, apagarContaDoCliente(loja, c.segredo, { confirmar: true })]);
       const banco = await noBanco(c.contaId);
       if (apagar.status === "fulfilled") {
         expect(apagar.value, `corrida ${i}`).toEqual({ apagada: true });
@@ -121,5 +124,57 @@ describe("o \"Apagar minha conta\" só diz \"apagada\" com a conta apagada no ba
       }
     }
     expect(resultados).toHaveLength(12);
+  }, 60_000);
+});
+
+/** O nome e o carrinho da conta no banco (pelo dono do banco). */
+const nomeECarrinho = async (contaId: number) =>
+  (await sql<{ nome: string; carrinho: unknown }>`SELECT nome, carrinho FROM cliente_dados WHERE conta_id = ${contaId}`.execute(db)).rows[0]!;
+const CARRINHO = [{ produtoId: 1, quantidade: 2 }];
+
+describe("a correção dos dados e o carrinho: nunca \"feito\" sem ter feito (revisão do PR 803)", () => {
+  for (const [onde, inicio] of [
+    ["logo antes de mudar", "SELECT loja_conta_mudar_dados("],
+    ["depois de mudar, antes do evento", "INSERT INTO cliente_evento"],
+    ["depois do evento, antes de ler a conta para a resposta", "SELECT nome, email, telefone, endereco, carrinho FROM loja_conta_dados("],
+  ] as const) {
+    it(`mudar os dados com a sessão terminada ${onde}: pede para entrar de novo, sem erro cru e sem resposta vazia; nada muda`, async () => {
+      const c = await entrar();
+      const r = await comCorrida(inicio, () => outraAbaSai(c.segredo), () => mudarDadosDoCliente(loja, c.segredo, { nome: "Nome Novo", telefone: "32988887777" }));
+      expect(r.houve).toBe(true);
+      expect(r.resultado).toBeUndefined();
+      expect(r.erro).toBeInstanceOf(ErroDeRegra);
+      expect(r.erro).toMatchObject({ codigo: "nao_autenticado" });
+      expect((r.erro as Error).message).toMatch(ENTRE_DE_NOVO);
+      expect((await nomeECarrinho(c.contaId)).nome).toBe(`Cliente Apagar ${s}`);
+    });
+  }
+
+  it("guardar o carrinho com a sessão terminada logo antes: pede para entrar de novo (nunca \"ok\" sem guardar); nada muda", async () => {
+    const c = await entrar();
+    const r = await comCorrida("SELECT loja_conta_guardar_carrinho(", () => outraAbaSai(c.segredo), () => guardarNaContaDoCliente(loja, c.segredo, { carrinho: CARRINHO }));
+    expect(r.houve).toBe(true);
+    expect(r.resultado).toBeUndefined();
+    expect(r.erro).toMatchObject({ codigo: "nao_autenticado" });
+    expect((await nomeECarrinho(c.contaId)).carrinho).toBeNull();
+  });
+
+  it("12 corridas naturais entre \"Sair\" e \"Mudar os dados\" (com atraso variável): ou mudou e responde a conta mudada, ou pede para entrar de novo e nada mudou", async () => {
+    for (let i = 0; i < 12; i++) {
+      const c = await entrar();
+      const novo = `Nome Corrida ${i}`;
+      const sair = new Promise((ok) => setTimeout(ok, (i % 6) * 3)).then(() => sairDaContaDoCliente(loja, c.segredo));
+      const [, mudar] = await Promise.allSettled([sair, mudarDadosDoCliente(loja, c.segredo, { nome: novo, telefone: "32988887777" })]);
+      const nome = (await nomeECarrinho(c.contaId)).nome;
+      if (mudar.status === "fulfilled") {
+        expect(mudar.value, `corrida ${i}: resposta vazia`).toBeTruthy();
+        expect(mudar.value.nome, `corrida ${i}`).toBe(novo);
+        expect(nome, `corrida ${i}: disse que mudou`).toBe(novo);
+      } else {
+        expect(mudar.reason, `corrida ${i}: ${String(mudar.reason)}`).toBeInstanceOf(ErroDeRegra);
+        expect((mudar.reason as Error).message, `corrida ${i}`).toMatch(ENTRE_DE_NOVO);
+        expect(nome, `corrida ${i}: pediu para entrar de novo`).toBe(`Cliente Apagar ${s}`);
+      }
+    }
   }, 60_000);
 });
