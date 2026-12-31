@@ -1605,13 +1605,20 @@ desfaça só a 0237 à mão, com a receita da 0215 na skill `publicar`.
 - o nome não pode ser "Mesa", nem "Cliente N", nem um que já está na comanda (outro celular, um item, a divisão ou um
   pagamento). A comparação é a mesma de `nomeLivreNaComanda` (`loja_mesa_nome_para_comparar`): sem maiúsculas, sem acentos e
   com um espaço só entre as palavras;
-- o nome não pode ter caractere invisível (`loja_mesa_tem_invisivel`, 2ª revisão do PR 810), igual ao `semInvisiveis` do
-  código: controle, formato (direção, largura zero, U+FEFF, hífen invisível), U+2028, U+2029, os preenchimentos do coreano, o
+- o nome não pode ter caractere invisível (`loja_mesa_tem_invisivel`, 2ª revisão do PR 810), quase igual ao `semInvisiveis`
+  do código: controle, formato (direção, largura zero, U+FEFF, hífen invisível), U+2028, U+2029, os preenchimentos do coreano, o
   braile vazio e mais de 4 marcas de acento seguidas. Como no código, o "junta" e o "não junta" passam fora do alfabeto latino,
   do grego e do cirílico (entre emojis e nas escritas que os usam), e as letras-etiqueta, dentro da bandeira de região. Sem
   isto, "Ana Paula" com U+FEFF na ponta passava: o `trim` do JavaScript tira esse caractere, e o `btrim` do PostgreSQL não;
 - a comparação depende do banco em UTF-8, o padrão da imagem `postgres:16`. O ensaio confere o UTF-8 e o `lower` de "Ø".
-  **Limite:** letras de outro alfabeto parecidas com as latinas (o "а" cirílico) passam, como no código;
+  **Limites:** letras de outro alfabeto parecidas com as latinas (o "а" cirílico) passam, como no código. E o código aceita o
+  "junta" só entre emojis e nas escritas árabe e indianas; o banco aceita ao lado de qualquer letra fora do latino, do grego e
+  do cirílico, porque o PostgreSQL não tem as classes Unicode de emoji e de escrita;
+- **os leves da revisão do PR 810 (migração 0244):** o "junta" e o "não junta" ao lado de marca de acento (o junta-grafema
+  U+034F e o bloco U+0300 a U+036F) ou de espaço largo (U+1680, U+2000 a U+200A, U+202F, U+205F, U+3000) contam como
+  invisíveis. A comparação tira os seletores de variação (U+FE00 a U+FE0F, U+180B a U+180D, U+180F, U+E0100 a U+E01EF), como
+  o código, que tira as marcas: "Ana" com U+FE0F é "Ana". Teste, migração (ida, volta exata e ida) e 3 sabotagens, todas
+  vermelhas;
 - a comanda tem de estar aberta (sem fim e sem a conta quitada), e o QR tem de ser da mesma mesa e da mesma loja (L3).
 - **Sem a regra de "um celular por transação"** (B2 da revisão do PR 810): ela falhava com `SAVEPOINT`. Os limites de 12 por
   minuto e de 30 ativos já seguram. Na virada do minuto, a mesa pode encher em cerca de 1 minuto (12 + 12 + 6); o atendente
