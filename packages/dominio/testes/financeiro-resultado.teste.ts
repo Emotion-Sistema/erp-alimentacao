@@ -1195,8 +1195,9 @@ describe("força bruta das somas contra as tabelas de origem (semente fixa)", ()
     await lancarComprasRecebidas(worker);
 
     // Contas a pagar avulsas: categorias sorteadas (custo, despesa, investimento), competência nos meses e no seguinte.
-    const cats = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE pai_id IS NOT NULL AND ativa AND tipo IN ('custo', 'despesa', 'investimento') ORDER BY id`.execute(db)).rows.map((x) => x.id);
-    const despesas = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE pai_id IS NOT NULL AND ativa AND tipo = 'despesa' ORDER BY id`.execute(db)).rows.map((x) => x.id);
+    // A categoria da fatura do cartão fica fora: só a conta que nasce da fatura a usa (revisão do PR 813, B2).
+    const cats = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE pai_id IS NOT NULL AND ativa AND tipo IN ('custo', 'despesa', 'investimento') AND chave IS DISTINCT FROM 'financeiras.fatura_cartao' ORDER BY id`.execute(db)).rows.map((x) => x.id);
+    const despesas = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE pai_id IS NOT NULL AND ativa AND tipo = 'despesa' AND chave IS DISTINCT FROM 'financeiras.fatura_cartao' ORDER BY id`.execute(db)).rows.map((x) => x.id);
     const contas: { id: number; versao: number; valor: number; parcelas: number[] }[] = [];
     for (let k = 0; k < 18; k++) {
       const parcelas = Array.from({ length: s.inteiro(1, 2) }, () => s.inteiro(100, 200_000));
