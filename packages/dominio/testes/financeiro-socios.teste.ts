@@ -21,6 +21,10 @@ import {
   salvarContaFinanceira,
   verMovimentoDosSocios,
   verPlanoDeContas,
+  naVisaoDoMovimento,
+  totaisPorTipo,
+  TIPOS_DE_MOVIMENTO_DO_SOCIO,
+  VISOES_DO_MOVIMENTO_DOS_SOCIOS,
   type Ator,
 } from "../src/index";
 import { erroDe } from "./ajudas";
@@ -107,6 +111,20 @@ describe("o movimento dos sócios (H19; resposta R6: só os sócios)", () => {
     const depois = (await verMovimentoDosSocios(app, dono)).totais.find((t) => t.socioId === socio.usuarioId)!.retiradaCentavos;
     expect(antes - depois).toBe(77_700);
     expect((await erroDe(verMovimentoDosSocios(app, dono, { de: hoje, ate: "2020-01-01" }))).codigo).toBe("dados_invalidos");
+  });
+
+  it("as visões da tela (PR 9b) e os totais por tipo batem com o que o banco somou", { timeout: 60_000 }, async () => {
+    const vivo = await lancarMovimentoDoSocio(app, dono, movimento({ tipo: "pro_labore", valorCentavos: 12_345, descricao: "Pró-labore das visões" }));
+    const morto = await lancarMovimentoDoSocio(app, dono, movimento({ tipo: "pro_labore", valorCentavos: 54_321, descricao: "Pró-labore estornado das visões" }));
+    await estornarMovimentoDoSocio(app, dono, { id: morto.id, motivo: "Lançado errado" });
+    const lido = await verMovimentoDosSocios(app, dono);
+    const v = (m: { id: number }) => lido.movimentos.find((x) => x.id === m.id)!;
+    expect(VISOES_DO_MOVIMENTO_DOS_SOCIOS.filter((visao) => naVisaoDoMovimento(v(vivo), visao))).toEqual(["todos", "pro_labore"]);
+    expect(VISOES_DO_MOVIMENTO_DOS_SOCIOS.filter((visao) => naVisaoDoMovimento(v(morto), visao))).toEqual(["todos", "estornados"]);
+    // A linha "Total" da tela (por tipo) é a soma dos em vigor da lista, a mesma que o banco fez por sócio.
+    const porTipo = totaisPorTipo(lido.totais);
+    for (const tipo of TIPOS_DE_MOVIMENTO_DO_SOCIO)
+      expect(porTipo[tipo], tipo).toBe(lido.movimentos.filter((m) => naVisaoDoMovimento(m, tipo)).reduce((t, m) => t + m.valorCentavos, 0));
   });
 
   it("a auditoria do movimento: com os detalhes só para os sócios", { timeout: 60_000 }, async () => {

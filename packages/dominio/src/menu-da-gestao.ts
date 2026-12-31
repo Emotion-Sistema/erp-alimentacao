@@ -85,6 +85,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/financeiro/contas-a-pagar", texto: "Contas a pagar", curto: "A pagar", acao: "financeiro.ver", icone: "dinheiro" },
       // Despesas fixas (E30 PR 7b, decisão 0079): o aluguel, a energia, a internet; o rateio e o "repetir todo mês".
       { caminho: "/financeiro/despesas-fixas", texto: "Despesas fixas", curto: "Fixas", acao: "financeiro.ver", icone: "relogio" },
+      // Movimento dos sócios (E30 PR 9b, decisão 0079, resposta R6): aporte, retirada e pró-labore; só os sócios e o programador.
+      { caminho: "/financeiro/socios", texto: "Movimento dos sócios", curto: "Sócios", acao: "financeiro.socios", icone: "maleta" },
       { caminho: "/financeiro/faturas", texto: "Faturas das empresas", curto: "Faturas", acao: "financeiro.ver", icone: "calendario" },
       { caminho: "/financeiro/motoboys", texto: "A pagar aos motoboys", curto: "Motoboys", acao: "financeiro.ver", icone: "moto" },
       { caminho: "/financeiro/faturamento", texto: "Faturamento", acao: "faturamento.ver", icone: "recibo" },
