@@ -591,6 +591,8 @@ fin_despesa_fixa_falha:INSERT(aviso_id,despesa_id,erro,mes)
 fin_lancamento:INSERT(evento_id,motivo,natureza,origem_id,origem_tipo,unidade_id,versao)
 fin_lancamento_linha:INSERT(bandeira,canal,competencia,forma,lancamento_id,quantidade,tipo,valor_centavos)
 fin_lancamento_sem_caixa:INSERT(canal,forma,lancamento_id,pagamento_id,tipo,valor_centavos)
+fin_recebivel:INSERT(bandeira,bruto_centavos,dia_da_venda,dia_do_fato,fato,fato_id,forma,lancamento_id,maquininha,unidade_id)
+fin_recebivel_previsto:INSERT(data_prevista,liquido_centavos,motivo,recebivel_id,taxa_centavos,taxa_id,taxa_versao,versao)
 fiscal_config:INSERT UPDATE
 fiscal_documento:INSERT UPDATE
 fiscal_documento_evento:INSERT UPDATE
