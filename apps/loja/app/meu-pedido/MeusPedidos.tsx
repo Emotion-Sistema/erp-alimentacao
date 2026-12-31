@@ -10,6 +10,7 @@
  */
 import { useEffect, useState } from "react";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
+import { LIMITE_DA_LEITURA_MS } from "../entrar/chamar";
 import type { PedidoDaConta, PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { contaSaiuDoAparelho, guardarPedido, levarParaPedirDeNovo, marcarContaNoAparelho, pedidosGuardados, vigiarAparelho, type PedidoGuardado } from "./guardados";
@@ -50,16 +51,24 @@ export function MeusPedidos() {
     void (async () => {
       let lida: ContaDoCliente | null = null;
       try {
-        const r = await fetch("/api/loja/conta", { cache: "no-store" });
-        if (!r.ok) throw new Error("conta");
-        lida = ((await r.json()) as { conta: ContaDoCliente | null }).conta;
+        // Com o tempo limite das leituras (o mesmo de `chamar`): sem resposta, a tela não fica em "Carregando…" para sempre.
+        const parar = new AbortController();
+        const relogio = setTimeout(() => parar.abort(), LIMITE_DA_LEITURA_MS);
+        try {
+          const r = await fetch("/api/loja/conta", { cache: "no-store", signal: parar.signal });
+          if (!r.ok) throw new Error("conta");
+          lida = ((await r.json()) as { conta: ContaDoCliente | null }).conta;
+        } finally {
+          clearTimeout(relogio);
+        }
         // A conta não está mais neste aparelho (saiu de todos em outro aparelho, a sessão venceu, foi apagada): os links
         // que vieram dela ou foram pagos com ela saem daqui também (2ª rodada da revisão do PR 344, item 1).
         // O carrinho dela também, se uma conta esteve aqui (3ª rodada, item 4).
         if (!lida) contaSaiuDoAparelho();
         else marcarContaNoAparelho();
       } catch {
-        // Sem resposta (sem conexão): não dá para saber da conta; os links dela continuam guardados, mas não aparecem.
+        // Sem resposta (sem conexão, ou o tempo limite): não dá para saber da conta; os links dela continuam guardados, mas não
+        // aparecem.
       }
       setDeste(pedidosGuardados());
       setConta(lida);

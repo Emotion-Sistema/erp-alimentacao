@@ -352,8 +352,10 @@ test("conta: a sessão termina por fora (Sair de todos em outro aparelho) e os l
   await entrarNaConta(page, email, false);
   await pedirEPagar(page, { receber: "retirada", nome: "Helena", telefone: telefoneNovo() });
   expect(await guardados(page)).toHaveLength(1);
-  await page.goto(URL_LOJA + "/entrar");
+  // A rota ANTES do goto (revisão do PR 806): ligada depois, ela liga a interceptação do navegador com a leitura da conta
+  // (/api/loja/conta) talvez ainda no ar, e a tela podia ficar em "Carregando…".
   await page.route("**/api/loja/conta/sair", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ erro: "interno", mensagem: "Algo deu errado." }) }));
+  await page.goto(URL_LOJA + "/entrar");
   await page.getByRole("button", { name: "Sair deste aparelho" }).click();
   await expect(page.getByText("Não conseguimos sair da conta. Você continua conectado neste aparelho; tente de novo.")).toBeVisible();
   expect(await guardados(page)).toEqual([]);

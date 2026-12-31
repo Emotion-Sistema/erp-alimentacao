@@ -68,13 +68,29 @@ export function Conta() {
     return r;
   }
 
+  // Sem a conta ainda: "Carregando…" ou, se a leitura falhou (sem resposta no tempo limite, sem conexão, erro), o motivo e o
+  // botão de tentar de novo. Nunca "Carregando…" para sempre.
   if (!situacao)
     return erro ? (
-      <p className="lo-erro" role="alert">
-        {erro}
-      </p>
+      <div className="lo lo-conta" data-testid="conta-sem-carregar">
+        <p className="lo-erro" role="alert">
+          {erro}
+        </p>
+        <button
+          type="button"
+          className="lo-botao"
+          onClick={() => {
+            setErro("");
+            void carregar();
+          }}
+        >
+          Tentar de novo
+        </button>
+      </div>
     ) : (
-      <p className="lo-suave">Carregando…</p>
+      <p className="lo-suave" role="status">
+        Carregando…
+      </p>
     );
 
   return (
