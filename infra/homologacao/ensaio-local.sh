@@ -483,6 +483,7 @@ auditoria:INSERT
 aviso:INSERT
 aviso_destino:UPDATE
 aviso_subida:INSERT
+caixa_sessao:UPDATE(id)
 caixa_vigia_alerta:INSERT
 cartao_presencial_mp_devolucao:INSERT
 cartao_presencial_mp_devolucao_pedida:INSERT
@@ -604,8 +605,9 @@ FIM
 [ "$(escritas_do_worker)" = "$ESCRITAS_DO_WORKER" ] || falha "o worker grava onde não devia (ou perdeu uma escrita): $(diff <(echo "$ESCRITAS_DO_WORKER") <(escritas_do_worker) | head -20 | tr '\n' ' ')"
 # Segurança S11b (migração 0238), com o login do worker: os contadores de tentativa, só os de mais de 2 dias (o gatilho); a
 # devolução online, só a confirmação da tarefa dele, com o autor técnico da loja online (nunca em nome de outra pessoa).
-[ "$(sql "SELECT count(*) FROM pg_trigger WHERE tgname = 'limite_tentativa_worker_so_os_velhos' AND tgenabled = 'O'")" = 1 ] \
-  || falha "falta o gatilho dos contadores de tentativa do worker (0238)"
+[ "$(sql "SELECT count(*) FROM pg_trigger WHERE tgname IN ('limite_tentativa_worker_so_os_velhos', 'caixa_sessao_do_worker_so_trava') AND tgenabled = 'O'")" = 2 ] \
+  || falha "falta o gatilho dos contadores de tentativa ou o do caixa do worker (0238)"
+como_worker "SELECT id FROM caixa_sessao WHERE false FOR SHARE" >/dev/null || falha "o worker não trava o caixa da cobrança Pix (a conferência do Pix do caixa)"
 como_worker "UPDATE limite_tentativa SET contagem = 0 WHERE false" 2>/dev/null && falha "o worker zera contador de tentativa"
 como_worker "INSERT INTO limite_tentativa (chave, janela, contagem) SELECT 'x', now(), 1 WHERE false" 2>/dev/null && falha "o worker cria contador de tentativa"
 if saida="$(como_worker "SELECT loja_estorno_confirmar(-1, 'X1', 100, 1, 'pessoa', (SELECT min(id) FROM usuario))" 2>&1)"; then

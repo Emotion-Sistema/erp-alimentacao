@@ -78,6 +78,10 @@ export const ESCRITAS_DE_IDENTIDADE_DO_WORKER: string[] = [
   "GRANT UPDATE (encerrado_em, encerramento) ON loja_codigo_funcionario TO erp_worker",
   // O pedido da mesa pago pelo Pix que vai à cozinha (enviarRodadaNaTrx): o "enviado" do celular (RC-20).
   "GRANT INSERT (sessao_id, tipo, por) ON mesa_sessao_evento TO erp_worker",
+  // A conferência do Pix do caixa (tratarPagamentoPix e o gatilho caixa_recebimento_na_sessao): SELECT ... FOR SHARE no caixa da
+  // cobrança, que pede UPDATE em ao menos uma coluna. Só a coluna id, e o gatilho da migração 0238 recusa qualquer mudança do
+  // worker: ele trava, nunca muda (Segurança S11b).
+  "GRANT UPDATE (id) ON caixa_sessao TO erp_worker",
 ];
 /**
  * As funções SECURITY DEFINER (fora as de gatilho) que o worker executa (Segurança S11): só as das tarefas dele. A cada
@@ -128,7 +132,7 @@ const listaSql = (x: string[]) => x.map((n) => `'${n}'`).join(", ");
  */
 export const ESCRITAS_DO_WORKER: string[] = [
   "acompanhe_aviso_envio:INSERT UPDATE", "acompanhe_aviso_inscricao:UPDATE", "auditoria:INSERT", "aviso:INSERT",
-  "aviso_destino:UPDATE", "aviso_subida:INSERT", "caixa_vigia_alerta:INSERT", "cartao_presencial_mp_devolucao:INSERT",
+  "aviso_destino:UPDATE", "aviso_subida:INSERT", "caixa_sessao:UPDATE(id)", "caixa_vigia_alerta:INSERT", "cartao_presencial_mp_devolucao:INSERT",
   "cartao_presencial_mp_devolucao_pedida:INSERT", "cartao_presencial_simulador_cobranca:UPDATE",
   "cartao_presencial_simulador_fim:INSERT", "cartao_presencial_simulador_marca:INSERT", "cartao_simulador_cobranca:INSERT",
   "categoria:UPDATE", "cliente_codigo:DELETE", "clube_aviso_envio:UPDATE", "clube_ofertas_inscricao:UPDATE",

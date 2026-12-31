@@ -1,8 +1,11 @@
 -- Volta da 0238 (Segurança S11b): tira exatamente o gatilho e a função dos contadores de tentativa e devolve a confirmação da
 -- devolução online como era (a da 0077), sem tocar em dado. Com a volta, o worker volta a poder zerar qualquer contador e a
--- confirmar a devolução em nome de qualquer pessoa: só para desfazer uma implantação.
+-- confirmar a devolução em nome de qualquer pessoa: só para desfazer uma implantação. O gatilho do caixa sai (o UPDATE do worker na
+-- coluna id, que é só para travar, vem das permissões).
 SET LOCAL lock_timeout = '5s';
 
+DROP TRIGGER caixa_sessao_do_worker_so_trava ON caixa_sessao;
+DROP FUNCTION worker_caixa_sessao_so_trava();
 DROP TRIGGER limite_tentativa_worker_so_os_velhos ON limite_tentativa;
 DROP FUNCTION worker_limite_tentativa_so_os_velhos();
 

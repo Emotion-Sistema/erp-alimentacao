@@ -10,6 +10,12 @@
 --      tarefa do worker (processarUmaDevolucao) confirma só a resposta do provedor ao pedido DELE ("worker"), com o autor técnico
 --      da loja online. Pelo login do worker (session_user, a função roda como o dono), só isso; a gestão ("Tentar de novo",
 --      com a pessoa) e a rota do aviso continuam como antes.
+-- E um furo do S11a (PR 796) que a análise do caminho achou: a conferência do Pix do caixa pelo worker (conferirCobrancasPix ->
+-- tratarPagamentoPix -> o Pago no caixa) trava o caixa da cobrança com SELECT ... FOR SHARE (no código e no gatilho
+-- caixa_recebimento_na_sessao), e o PostgreSQL pede UPDATE em ao menos uma coluna para isso. O S11a tirou do worker toda escrita
+-- em caixa_sessao: o Pix do caixa pago sem o aviso do banco não entrava pela conferência ("permission denied for table
+-- caixa_sessao"; o aviso, que roda na gestão, continuava). 3. O worker volta a ter UPDATE só na coluna id (papeis-regras.ts),
+-- para travar, e este gatilho recusa qualquer mudança ou exclusão por ele: trava, nunca muda.
 -- Funções com o caminho de busca fixo, sem EXECUTE para ninguém novo. Nada se apaga (RC-17); a volta devolve exatamente o que
 -- havia.
 
@@ -79,3 +85,14 @@ BEGIN
   UPDATE loja_pagamento SET estado = 'estornado' WHERE id = e.loja_pagamento_id AND estado = 'estorno_pendente';
   RETURN true;
 END $$;
+
+-- 3. O caixa: o worker trava (FOR SHARE), nunca muda nem apaga.
+CREATE FUNCTION worker_caixa_sessao_so_trava() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  RAISE EXCEPTION 'O worker só trava o caixa (para conferir o Pix), nunca muda.' USING ERRCODE = 'insufficient_privilege';
+END $$;
+REVOKE ALL ON FUNCTION worker_caixa_sessao_so_trava() FROM PUBLIC;
+-- O nome vem antes de caixa_sessao_imutavel (0044) na ordem alfabética: a recusa do worker aparece primeiro.
+CREATE TRIGGER caixa_sessao_do_worker_so_trava BEFORE UPDATE OR DELETE ON caixa_sessao
+  FOR EACH ROW WHEN (current_user = 'erp_worker') EXECUTE FUNCTION worker_caixa_sessao_so_trava();

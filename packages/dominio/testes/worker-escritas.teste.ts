@@ -12,12 +12,29 @@
  *     - confirmar uma devolução em nome de outra pessoa (`loja_estorno_confirmar` com qualquer `p_por`);
  *   - as tarefas de verdade continuam (a limpeza curta da loja).
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { ESCRITAS_DO_WORKER, IDENTIDADE_SEM_ESCRITA_DO_WORKER, PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
-import { limparDadosCurtosDaLoja } from "../src/index";
-import { bancoDeTeste, loginDoWorker, prepararDados } from "./apoio";
+import {
+  abrirCaixa,
+  abrirPedido,
+  conferirCobrancasPix,
+  cpfFicticio,
+  criarTerminal,
+  criarUsuario,
+  enviarRodada,
+  gerarCobrancaPix,
+  lancarItem,
+  limparDadosCurtosDaLoja,
+  ProvedorPixSimulado,
+  salvarCategoria,
+  salvarProduto,
+  salvarTipoDeProducao,
+  SENHA_DE_TESTE,
+  situacaoDoCaixa,
+} from "../src/index";
+import { atorDoCargo, bancoDeTeste, loginDoWorker, prepararDados, TODA_A_FILA } from "./apoio";
 
 let db: Banco;
 let worker: Banco;
@@ -76,6 +93,7 @@ describe("a regra invertida nas tabelas (L3)", () => {
     expect(existem).toBe(lista.length);
     // Identidade e sessão: só as 3 escritas das tarefas dele (S11a).
     expect(lista.filter((e) => IDENTIDADE_SEM_ESCRITA_DO_WORKER.includes(e.split(":")[0]!))).toEqual([
+      "caixa_sessao:UPDATE(id)",
       "cliente_codigo:DELETE",
       "loja_codigo_funcionario:UPDATE(encerrado_em,encerramento)",
       "mesa_sessao_evento:INSERT(por,sessao_id,tipo)",
@@ -185,5 +203,41 @@ describe("o dinheiro: o worker não grava fora das tarefas dele", () => {
       await expect(sql`SELECT loja_estorno_confirmar(-1, 'X1', 100, 1, ${origem}, ${por})`.execute(worker)).rejects.toThrow(SO_A_TAREFA);
     // A da tarefa passa pela trava e cai na regra de sempre (aqui, a devolução que não existe).
     await expect(sql`SELECT loja_estorno_confirmar(-1, 'X1', 100, 1, 'worker', ${tecnico})`.execute(worker)).rejects.toThrow(/Devolução não encontrada/);
+  });
+});
+
+describe("o caminho de verdade do worker no dinheiro, com o login dele", () => {
+  it("a conferência do Pix do caixa (o pago sem aviso do banco) entra na conta: o worker trava o caixa, sem mudar nada nele", async () => {
+    const s = randomUUID().slice(0, 6);
+    const SEGREDO_FICTICIO = "segredo-ficticio-so-para-o-teste-do-worker";
+    const gerente = await atorDoCargo(db, "gerente_geral");
+    const atendente = await atorDoCargo(db, "atendente");
+    const login = `s11b.cx.${s}`;
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa S11b ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    const caixa = await atorDoCargo(db, "caixa", login);
+    const terminalId = (await criarTerminal(db, gerente, { nome: `S11b ${s}` })).id;
+    await abrirCaixa(db, caixa, { terminalId, fundo: {}, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: `s11b-${s}-abrir` });
+    const cat = (await salvarCategoria(db, gerente, { nome: `S11b ${s}` })).id;
+    const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa S11b ${s}`, area: "cozinha" })).id;
+    const prod = (await salvarProduto(db, gerente, { nome: `Prato S11b ${s}`, categoriaId: cat, precoCentavos: 2500, tipoProducaoId: tipo, tempoPreparoMin: 5 })).id;
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: prod, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId });
+    const doDono = new ProvedorPixSimulado(db, { segredo: SEGREDO_FICTICIO, env: { NODE_ENV: "test" } });
+    const c = await gerarCobrancaPix(db, caixa, { pedidoId, chave: `s11b-${s}-pix` }, doDono);
+    const txid = (await sql<{ txid: string }>`SELECT txid FROM pix_cobranca WHERE id = ${c.id}`.execute(db)).rows[0]!.txid;
+    await doDono.pagar(txid);
+    // O worker, com o login dele e o provedor ligado na conexão dele (como no apps/worker), confere sem o aviso do banco.
+    const doWorker = new ProvedorPixSimulado(worker, { segredo: SEGREDO_FICTICIO, env: { NODE_ENV: "test" } });
+    const conf = await conferirCobrancasPix(worker, doWorker, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: TODA_A_FILA });
+    expect(conf.falhas).toBe(0);
+    const pagos = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_pagamento WHERE pedido_id = ${pedidoId} AND forma = 'pix'`.execute(db)).rows[0]!.n;
+    expect(pagos).toBe(1);
+    expect((await sql<{ e: string }>`SELECT estado AS e FROM pix_cobranca WHERE id = ${c.id}`.execute(db)).rows[0]!.e).toBe("paga");
+    // O worker trava o caixa, mas não muda nada nele: nem a coluna que tem (id), nem as outras, nem apaga.
+    const sessaoId = (await sql<{ s: number }>`SELECT sessao_id AS s FROM pix_cobranca WHERE id = ${c.id}`.execute(db)).rows[0]!.s;
+    await expect(sql`UPDATE caixa_sessao SET id = DEFAULT WHERE id = ${sessaoId}`.execute(worker)).rejects.toThrow(/só trava o caixa/);
+    await expect(tentar("caixa_sessao", "UPDATE")).rejects.toThrow(negado);
+    await expect(tentar("caixa_sessao", "DELETE")).rejects.toThrow(negado);
   });
 });
