@@ -30,6 +30,32 @@ export const FUNCOES_DA_SESSAO_DA_LOJA: string[] = [
   "loja_clube_apagar_cadastro(text)",
 ];
 
+/**
+ * As colunas da pessoa da equipe (`usuario`) que o worker lê (Segurança S9). Sem os segredos do login: a senha, o código de
+ * entrada, o segundo fator e as travas ficam só na gestão (erp_app), que faz o login. Coluna nova que o worker precise entra
+ * AQUI (e o teste `papeis-segredos.teste.ts` e o ensaio da homologação conferem coluna por coluna).
+ */
+export const COLUNAS_DE_USUARIO_DO_WORKER = ["id", "nome", "login", "ativo"] as const;
+/**
+ * Os segredos de outras tabelas que o worker não lê (Segurança S9): a tabela e as colunas que ficam fora do SELECT dele.
+ * O resto da tabela continua lido (e gravado, como antes).
+ */
+export const SEGREDOS_FORA_DO_WORKER: Record<string, string[]> = {
+  convenio: ["sal"],
+  convenio_pessoa_versao: ["cpf_resumo", "codigo_resumo", "resumo_parametros"],
+  loja_codigo_funcionario: ["resumo", "sal"],
+  estacao: ["token_hash"],
+  site_previa: ["token_sha256"],
+  caixa_autorizacao_pedido: ["resumo"],
+  cliente_codigo: ["codigo_resumo", "aparelho_resumo", "email_resumo"],
+  cliente_sessao: ["resumo"],
+  loja_pedido_link: ["resumo"],
+  mesa_qr: ["resumo"],
+  mesa_sessao: ["resumo"],
+};
+/** Os segredos do login da equipe: nenhum papel além da gestão lê (Segurança S9). */
+export const SEGREDOS_DE_USUARIO = ["senha_hash", "codigo_hash", "totp_segredo", "totp_pendente", "totp_ultimo_passo"] as const;
+
 export const PERMISSOES_DAS_TABELAS = `
     GRANT USAGE ON SCHEMA public TO erp_app, erp_worker;
     GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO erp_app, erp_worker;
@@ -59,6 +85,26 @@ export const PERMISSOES_DAS_TABELAS = `
     -- CPF do funcionário (migração 0081, decisão 0063): só a gestão (quem cadastra funcionários) lê e grava. O worker não
     -- precisa do CPF para nada: sem nenhuma permissão na tabela (revisão do PR 320).
     REVOKE ALL ON usuario_cpf FROM erp_worker;
+    -- Os segredos da equipe (Segurança S9; revisão do PR 775): o worker não lê a senha (senha_hash), o código de entrada
+    -- (codigo_hash), o segundo fator (totp_segredo, totp_pendente, totp_ultimo_passo) nem os contadores e travas do login. Ele só
+    -- lê da pessoa o que os avisos, os resumos e as tarefas mostram ou conferem (COLUNAS_DE_USUARIO_DO_WORKER) e não grava nela.
+    REVOKE SELECT, INSERT, UPDATE ON usuario FROM erp_worker;
+    GRANT SELECT (${COLUNAS_DE_USUARIO_DO_WORKER.join(", ")}) ON usuario TO erp_worker;
+    -- Os outros segredos que o worker não usa (Segurança S9): o sal e os resumos do CPF e do código do convênio (com o sal, os
+    -- resumos do CPF se desfazem por tentativa), o código do desconto de funcionário, os resumos dos tokens (estação, prévia do
+    -- site, autorização do caixa), os códigos e as sessões da conta do cliente, os links do pedido e os QR da mesa. Cada tabela
+    -- fica com o SELECT em todas as outras colunas (SEGREDOS_FORA_DO_WORKER); a coluna nova entra lida, a não ser que seja segredo.
+    DO $s9$
+    DECLARE t record;
+    BEGIN
+      FOR t IN SELECT * FROM jsonb_each('${JSON.stringify(SEGREDOS_FORA_DO_WORKER)}'::jsonb) LOOP
+        IF to_regclass('public.' || t.key) IS NULL THEN CONTINUE; END IF;
+        EXECUTE format('REVOKE SELECT ON %I FROM erp_worker', t.key);
+        EXECUTE (SELECT format('GRANT SELECT (%s) ON %I TO erp_worker', string_agg(format('%I', a.attname), ', ' ORDER BY a.attnum), t.key)
+                 FROM pg_attribute a WHERE a.attrelid = ('public.' || t.key)::regclass AND a.attnum > 0 AND NOT a.attisdropped
+                   AND NOT a.attname = ANY (ARRAY(SELECT jsonb_array_elements_text(t.value))));
+      END LOOP;
+    END $s9$;
     -- Aparelho conhecido da gestão (migração 0130, decisão 0014): só a gestão lê e grava; o worker não precisa.
     REVOKE ALL ON aparelho_conhecido, aparelho_conhecido_pessoa FROM erp_worker;
     -- Aparelho liberado pelo QR (migração 0152, decisão 0075): o worker não precisa. A gestão grava o QR e o marca usado ou
@@ -403,6 +449,14 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entrada_liberar(bigint, integer, text), clube_entrada_recusar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
+    -- O convênio no delivery (migração 0077): o sal e a busca pelo resumo do CPF são só da loja (Segurança S9, B1 da revisão do PR
+    -- 790): com o sal e a busca, o worker confirmaria CPFs por tentativa. Com a condição: os testes das migrações de antes da 0077
+    -- aplicam estas permissões sem elas.
+    DO $s9conv$ BEGIN
+      IF to_regprocedure('loja_convenio_para_conferir(integer, text)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION loja_convenio_para_conferir(integer, text), loja_convenio_pessoa_do_resumo(integer, text, text, text) FROM erp_worker;
+      END IF;
+    END $s9conv$;
     -- Os presentes do worker, uma conta por transação (migração 0210): só o worker. Com a condição: os testes de migrações de
     -- antes aplicam estas permissões sem a 0210.
     DO $clube0210$ BEGIN
