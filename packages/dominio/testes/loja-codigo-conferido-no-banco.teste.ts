@@ -155,7 +155,9 @@ describe("revisão do PR 815", () => {
     const { codigoDeTeste } = await pedirCodigoDeEntrada(loja, { email: e }, enviadorSimulado);
     const errado = outro(codigoDeTeste!);
     // Na mesma transação: uma tentativa só, e a resposta não sai ("vencido", sem dizer nada).
-    const naMesma = await loja
+    // A transação termina desfeita de propósito: depois da segunda tentativa recusada, o PostgreSQL só a desfaz.
+    let naMesma: { resposta: string; segunda: string } | undefined;
+    await loja
       .transaction()
       .execute(async (trx) => {
         const t = await tentar(e, errado, null, trx);
@@ -164,7 +166,11 @@ describe("revisão do PR 815", () => {
           () => "aceita",
           (x: unknown) => (x as Error).message,
         );
-        return { resposta, segunda };
+        naMesma = { resposta, segunda };
+        throw new Error("desfaz");
+      })
+      .catch((x: unknown) => {
+        if ((x as Error).message !== "desfaz") throw x;
       });
     expect(naMesma).toEqual({ resposta: "codigo_vencido", segunda: expect.stringMatching(/Uma tentativa de entrada por transação/) });
     // Uma tentativa gravada de vez e a resposta numa transação desfeita: o erro continua contado.
@@ -199,7 +205,8 @@ describe("revisão do PR 815", () => {
     await expect(loja.transaction().setIsolationLevel("repeatable read").execute((trx) => tentar(e, errado, null, trx))).rejects.toThrow(/READ COMMITTED/);
     // O nulo recusado antes da tabela, sem os resumos no detalhe do erro (L6).
     const nulo = await sql`SELECT loja_conta_tentar(${e}, NULL, NULL)`.execute(loja).then(() => null, (x: unknown) => x as { message: string; detail?: string });
-    expect(nulo?.message).toMatch(/dados inválidos/);
+    expect(nulo, "o nulo tinha de ser recusado").not.toBeNull();
+    expect(nulo!.message).toMatch(/dados inválidos/);
     expect(nulo?.detail ?? "").not.toMatch(/\\x/);
   });
 

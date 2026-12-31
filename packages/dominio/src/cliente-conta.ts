@@ -345,12 +345,19 @@ const esquemaDados = z.object({ nome: texto("Nome", 2, 80), telefone: esquemaTel
 export async function mudarDadosDoCliente(db: Banco, segredo: unknown, dados: unknown): Promise<ContaDoCliente> {
   const d = validar(esquemaDados, dados);
   const { contaId } = await exigirConta(db, segredo);
-  await db.transaction().execute(async (trx) => {
-    const mudou = (await sql<{ m: boolean | null }>`SELECT loja_conta_mudar_dados(${segredo as string}, ${d.nome}, ${d.telefone}) AS m`.execute(trx)).rows[0]!.m;
-    if (mudou === null) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
-    if (mudou) await evento(trx, contaId, "dados_mudaram", segredo);
-  });
-  return (await verContaDoCliente(db, segredo))!;
+  // A resposta (a conta como ficou) sai DENTRO da transação: se a sessão terminar no meio (o "Sair" de outra aba), nada fica
+  // gravado e a pessoa entra de novo; nunca "mudou" com a resposta vazia, nem o erro cru do banco (revisão do PR 803).
+  return db
+    .transaction()
+    .execute(async (trx) => {
+      const mudou = (await sql<{ m: boolean | null }>`SELECT loja_conta_mudar_dados(${segredo as string}, ${d.nome}, ${d.telefone}) AS m`.execute(trx)).rows[0]!.m;
+      if (mudou === null) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
+      if (mudou) await evento(trx, contaId, "dados_mudaram", segredo);
+      const conta = await verContaDoCliente(trx, segredo);
+      if (!conta) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
+      return conta;
+    })
+    .catch(traduzirSessaoTerminada);
 }
 
 const esquemaGuardar = z
@@ -390,8 +397,11 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
     // "Para quem" (Clube, parte 5 da 0072) não fica guardado no carrinho: diria que a conta tem alergia (e o carrinho guardado
     // aparece para os sócios, parte 7). Vale só no pedido.
     const carrinho = d.carrinho ? d.carrinho.map(({ para: _para, ...i }) => i) : d.carrinho;
-    if (carrinho !== undefined)
-      await sql`SELECT loja_conta_guardar_carrinho(${segredo as string}, ${carrinho === null ? null : JSON.stringify(carrinho)}::jsonb)`.execute(trx);
+    if (carrinho !== undefined) {
+      // Nulo: a sessão terminou no meio (o "Sair" de outra aba) e nada foi guardado; nunca "ok" sem ter guardado (revisão do PR 803).
+      const guardou = (await sql<{ g: boolean | null }>`SELECT loja_conta_guardar_carrinho(${segredo as string}, ${carrinho === null ? null : JSON.stringify(carrinho)}::jsonb) AS g`.execute(trx)).rows[0]!.g;
+      if (guardou === null) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
+    }
     if (d.chave !== undefined && carrinho && carrinho.length > 0) {
       const itens = carrinho.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade }));
       // Com o segredo da sessão nesta transação (Segurança S8g, migração 0237).
@@ -480,7 +490,7 @@ export async function comASessaoDaConta(trx: Banco, segredo: string): Promise<vo
 export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: unknown): Promise<{ apagada: true }> {
   validar(esquemaApagar, dados);
   const { contaId } = await exigirConta(db, segredo);
-  await db.transaction().execute(async (trx) => {
+  const apagouAqui = await db.transaction().execute(async (trx) => {
     // O fim da conta só da sessão desta transação (Segurança S8b, migração 0222).
     await comASessaoDaConta(trx, segredo as string);
     // Os dados pessoais saem pela função do banco (Portão 3, M1), que só apaga os da conta desta sessão e devolve o e-mail,
@@ -488,7 +498,7 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     const email = (await sql<{ email: string | null }>`SELECT loja_conta_apagar_dados(${segredo as string}) AS email`.execute(trx)).rows[0]!.email;
     // Sem e-mail: nada foi apagado aqui. Ou a sessão terminou no meio (o "Sair" de outra aba) e os dados continuam, ou outra aba
     // já apagou. O banco diz qual é, depois da transação (achado da revisão de 31/12/2026: antes, isto respondia "apagada" sem conferir).
-    if (!email) return;
+    if (!email) return false;
     const h = resumoCurtoDoEmail(email);
     await sql`SELECT loja_codigos_da_conta_apagada(${email})`.execute(trx);
     await sql`DELETE FROM limite_tentativa WHERE chave LIKE ${`%${h}%`} OR chave LIKE ${`%:conta:${contaId}`}`.execute(trx);
@@ -508,14 +518,16 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     // (o worker, anonimizarPedidosDaLoja). Pela função do banco, que só age com a conta já apagada.
     await sql`SELECT loja_conta_anonimizar_pedidos(${contaId})`.execute(trx);
     await evento(trx, contaId, "apagada", segredo);
+    return true;
   }).catch((e: unknown) => {
     // A sessão terminou no meio (outra aba saiu): o banco recusa e nada fica gravado. Nunca o erro cru do banco.
     if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", ENTRE_DE_NOVO_PARA_APAGAR);
     throw e;
   });
-  // "Apagada" só com a conta apagada DE VERDADE, conferida no banco depois da transação: o fim gravado e nenhum dado pessoal.
-  // Um pedido de exclusão da LGPD nunca responde que apagou sem ter apagado.
-  if (!(await contaApagadaNoBanco(db, contaId))) throw new ErroDeRegra("nao_autenticado", ENTRE_DE_NOVO_PARA_APAGAR);
+  // A transação de apagar terminou bem: o banco já conferiu tudo dentro dela (as funções do Clube, dos vínculos e dos pedidos
+  // só agem com o fim gravado e sem dados). Sem o e-mail (nada apagado aqui), "apagada" só se outra aba já apagou de verdade,
+  // conferido no banco; a sessão que terminou no meio, com os dados ainda lá, pede para entrar de novo.
+  if (!apagouAqui && !(await contaApagadaNoBanco(db, contaId))) throw new ErroDeRegra("nao_autenticado", ENTRE_DE_NOVO_PARA_APAGAR);
   return { apagada: true };
 }
 
@@ -523,18 +535,12 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
 const ENTRE_DE_NOVO_PARA_APAGAR = "Entre na sua conta de novo para apagar (o código chega no e-mail).";
 
 /**
- * A conta está apagada no banco: o fim gravado e nenhum dado pessoal? A loja não lê essas tabelas (Portão 3, M1); quem confere
- * é a função do banco `loja_conta_apagar_vinculos` (migração 0079), que recusa (23514) se a conta não tem o fim ou ainda tem
- * dados. Com a conta apagada os vínculos já saíram na mesma transação do fim, e chamar de novo não muda nada.
+ * A conta está apagada no banco? O fim gravado e nenhum dado pessoal: nem os da conta, nem o cadastro do Clube, nem as alergias,
+ * nem participação no Clube sem o fim. A loja não lê essas tabelas (Portão 3, M1): pergunta à função do banco
+ * `loja_conta_esta_apagada` (migração 0240), só de leitura, que devolve só sim ou não.
  */
 async function contaApagadaNoBanco(db: Banco, contaId: number): Promise<boolean> {
-  try {
-    await db.transaction().execute((trx) => sql`SELECT loja_conta_apagar_vinculos(${contaId})`.execute(trx));
-    return true;
-  } catch (e) {
-    if ((e as { code?: string }).code === "23514") return false;
-    throw e;
-  }
+  return (await sql<{ apagada: boolean }>`SELECT loja_conta_esta_apagada(${contaId}) AS apagada`.execute(db)).rows[0]!.apagada;
 }
 
 // ---------------------------------------------------------------- vínculo de funcionário

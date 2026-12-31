@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { FUNCOES_DA_LOJA, permissoesDaLoja, TABELAS_DA_LOJA } from "../../banco/src/papeis-regras";
+import { FUNCOES_DA_LOJA, FUNCOES_DA_LOJA_COM_CONDICAO, permissoesDaLoja, TABELAS_DA_LOJA } from "../../banco/src/papeis-regras";
 import {
   abrirCaixa,
   abrirPedido,
@@ -64,7 +64,8 @@ describe("o papel da loja pública (erp_loja)", () => {
     const existem = (await sql<{ nome: string }>`SELECT c.relname AS nome FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v') AND c.relname = ANY(${nomes}::text[])`.execute(db)).rows.map((x) => x.nome);
     expect(nomes.filter((x) => !existem.includes(x))).toEqual([]);
-    for (const f of FUNCOES_DA_LOJA) expect((await sql<{ ok: boolean }>`SELECT to_regprocedure(${f}) IS NOT NULL AS ok`.execute(db)).rows[0]!.ok, f).toBe(true);
+    // As com condição também existem (com todas as migrações, como na implantação).
+    for (const f of [...FUNCOES_DA_LOJA, ...FUNCOES_DA_LOJA_COM_CONDICAO]) expect((await sql<{ ok: boolean }>`SELECT to_regprocedure(${f}) IS NOT NULL AS ok`.execute(db)).rows[0]!.ok, f).toBe(true);
     // Apagar só nos contadores. Os vínculos não (revisão da 0061): só pela função
     // loja_conta_apagar_vinculos, com a conta já apagada. Os dados pessoais da conta, o cadastro do Clube e as alergias
     // (Portão 3, M1, migração 0133): só pelas funções da sessão, ao sair do Clube e na exclusão a pedido.
@@ -244,6 +245,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_conta_apagar_vinculos(integer)",
       "loja_conta_dados(text)",
       "loja_conta_entrar(bigint,text,text,integer,text,text,text)",
+      "loja_conta_esta_apagada(integer)",
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",
@@ -341,6 +343,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_conta_apagar_vinculos(integer)",
       "loja_conta_dados(text)",
       "loja_conta_entrar(bigint,text,text,integer,text,text,text)",
+      "loja_conta_esta_apagada(integer)",
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",
