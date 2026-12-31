@@ -31,6 +31,9 @@ const politicaDeConteudo = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/** A política do download de um arquivo enviado (o extrato): nada carrega, nada roda, não entra em quadro. */
+const POLITICA_DO_DOWNLOAD = "default-src 'none'; sandbox; frame-ancestors 'none'";
+
 /* Cabeçalhos de segurança. Os três primeiros têm o mesmo valor do Caddyfile da homologação (que os repete na frente). */
 const CABECALHOS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -50,7 +53,13 @@ const config: NextConfig = {
   serverExternalPackages: ["@node-rs/argon2", "pg", "sharp", "exceljs"],
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:caminho*", headers: CABECALHOS }];
+    return [
+      { source: "/:caminho*", headers: CABECALHOS },
+      // Os arquivos que a pessoa enviou (o extrato do banco) só se baixam, nunca se abrem como página: a política daqui chega no
+      // download com `sandbox` (L2 da revisão do PR 787). Fica DEPOIS da geral: no Next, a última regra que bate vence para o
+      // mesmo cabeçalho. Mais fechada que a geral (nada carrega, nada roda), só nesta rota.
+      { source: "/api/financeiro/extratos/arquivo", headers: [{ key: "Content-Security-Policy", value: POLITICA_DO_DOWNLOAD }] },
+    ];
   },
 };
 export default config;
