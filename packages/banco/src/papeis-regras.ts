@@ -118,13 +118,11 @@ export const FUNCOES_DO_WORKER: string[] = [
   "totem_autor_tecnico()",
   "totem_sinal_vigiar()",
 ];
-const listaSql = (x: string[]) => x.map((n) => `'${n}'`).join(", ");
-
 /**
  * Onde o worker grava, e só isso (Segurança S11b; a regra invertida também nas tabelas, L3 da revisão do PR 796). A cada
- * implantação o worker perde INSERT, UPDATE e DELETE em TODAS as tabelas e recebe de volta só os desta lista: uma tabela nova
- * nasce sem escrita para ele. Antes ele gravava em todas (SELECT, INSERT, UPDATE ON ALL TABLES), mesmo onde não usa, inclusive
- * no dinheiro. A lista saiu do caminho do código (tudo que apps/worker/src alcança, os métodos das classes dos provedores, as
+ * implantação sai do worker toda escrita (INSERT, UPDATE, DELETE, também por coluna) que não está nesta lista: uma tabela nova
+ * nasce sem escrita para ele. Antes ele gravava em quase todas (SELECT, INSERT, UPDATE ON ALL TABLES), mesmo onde não usa,
+ * inclusive no dinheiro. A lista saiu do caminho do código (tudo que apps/worker/src alcança, os métodos das classes dos provedores, as
  * funções comuns do banco que esse SQL chama e os gatilhos comuns das tabelas em que ele grava; `SELECT ... FOR UPDATE` e
  * `ON CONFLICT DO UPDATE` pedem UPDATE) e de uma bateria-sonda (os arquivos de teste com o papel do worker, com a lista no lugar).
  * Formato (o mesmo do ensaio da homologação): "tabela:OPERAÇÕES", e a operação só em algumas colunas como OPERAÇÃO(col,col).
@@ -181,6 +179,7 @@ export const ESCRITAS_DO_WORKER: string[] = [
   "sorvete_pote_aviso:INSERT", "sorvete_sabor:UPDATE", "sorvete_sabor_mudanca:INSERT", "tipo_producao:UPDATE",
   "totem_pago_visto:INSERT(loja_pagamento_id,origem,pago_em) UPDATE(aviso_id)",
 ];
+const listaSql = (x: string[]) => x.map((n) => `'${n}'`).join(", ");
 
 export const PERMISSOES_DAS_TABELAS = `
     GRANT USAGE ON SCHEMA public TO erp_app, erp_worker;
