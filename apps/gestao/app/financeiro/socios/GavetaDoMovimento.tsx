@@ -40,11 +40,19 @@ function Fechar() {
 
 export function GavetaDoMovimento({ movimento, aoFechar, aoMudar }: { movimento: MovimentoDoSocio; aoFechar: () => void; aoMudar: () => void }) {
   const [m, setM] = useState(movimento);
-  // A lista lida de novo traz o movimento como está agora (ex.: o estorno que entrou com a resposta perdida).
-  useEffect(() => setM(movimento), [movimento]);
   const [estornando, setEstornando] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState("");
+  // A lista lida de novo traz o movimento como está agora (ex.: o estorno que entrou com a resposta perdida). Já estornado, a
+  // gaveta sai do modo de estornar e limpa o erro (revisão do PR 782, L2): não há mais o que estornar.
+  useEffect(() => {
+    setM(movimento);
+    if (movimento.estorno) {
+      setEstornando(false);
+      setMotivo("");
+      setErro("");
+    }
+  }, [movimento]);
   const [aviso, setAviso] = useState("");
   const [enviando, setEnviando] = useState(false);
   const enviandoAgora = useRef(false);

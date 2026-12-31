@@ -18,6 +18,8 @@ type Dados = {
   hoje: string;
   banco: string;
   bancoId: number;
+  cofre: string;
+  cartao: string;
   paraPagar: Conta;
   paraOFinanceiro: Conta;
   dono: { id: number; nome: string };
@@ -145,6 +147,39 @@ test("o aporte que paga uma conta a pagar: o valor vem da conta e não muda; a c
   await expect(form.getByTestId("campo-conta-a-pagar").locator(`option[value="${d.paraOFinanceiro.id}"]`)).toHaveCount(1);
 });
 
+test("o aporte entra só no banco ou no cofre: o cartão de crédito da empresa não aparece no aporte, só na retirada e no pró-labore", async ({ page }) => {
+  await entrar(page, loginDoCargo("gerente_geral"), true);
+  await abrirTela(page);
+  await page.getByTestId("lancar-movimento").click();
+  const form = page.getByTestId("janela-lancar-movimento");
+  const opcoes = () => form.getByTestId("campo-conta").locator("option").allTextContents();
+  // Na retirada, o cartão aparece (o dinheiro pode sair dele); escolhido e depois trocado para aporte, sai da escolha.
+  await form.getByTestId("campo-tipo").selectOption("retirada");
+  await expect.poll(opcoes).toContain(`${d.cartao} (Cartão de crédito da empresa)`);
+  await form.getByTestId("campo-conta").selectOption({ label: `${d.cartao} (Cartão de crédito da empresa)` });
+  await form.getByTestId("campo-tipo").selectOption("aporte");
+  await expect(form.getByTestId("campo-conta")).toHaveValue("");
+  const doAporte = await opcoes();
+  expect(doAporte).toContain(`${d.banco} (Conta no banco)`);
+  expect(doAporte).toContain(`${d.cofre} (Cofre da loja)`);
+  expect(doAporte.some((t) => t.includes("Cartão de crédito"))).toBe(false);
+  // A ajuda do campo no aporte fala em banco ou cofre (L4).
+  expect(await form.textContent()).toContain("A conta do banco ou o cofre da loja");
+  // O pró-labore volta a mostrar o cartão.
+  await form.getByTestId("campo-tipo").selectOption("pro_labore");
+  await expect.poll(opcoes).toContain(`${d.cartao} (Cartão de crédito da empresa)`);
+  // O aporte no cofre entra.
+  const descricao = `Aporte no cofre ${d.sufixo}`;
+  await form.getByTestId("campo-tipo").selectOption("aporte");
+  await form.getByTestId("campo-socio").selectOption({ label: d.dono.nome });
+  await form.getByTestId("campo-conta").selectOption({ label: `${d.cofre} (Cofre da loja)` });
+  await form.getByTestId("campo-valor").fill("15,00");
+  await form.getByTestId("campo-descricao").fill(descricao);
+  await form.getByTestId("salvar-movimento").click();
+  await expect(page.getByTestId("janela-movimento").getByTestId("por-onde")).toContainText(d.cofre);
+  expect(quantos(descricao)).toBe("1");
+});
+
 test("estornar pede o motivo e vale uma vez só; o estornado sai dos totais e a conta paga pelo sócio volta a ficar em aberto", async ({ page }) => {
   await entrar(page, loginDoCargo("gerente_geral"), true);
   await abrirTela(page);
@@ -201,6 +236,83 @@ test("o duplo toque em Lançar movimento grava um só", async ({ page }) => {
   await form.getByTestId("salvar-movimento").dblclick();
   await expect(page.getByTestId("janela-movimento")).toContainText(descricao);
   expect(quantos(descricao)).toBe("1");
+});
+
+test("o envio saindo trava todos os campos (roteiro do revisor, L1): aporte lento, trocar o tipo não dá, resposta perdida", async ({ page }) => {
+  const descricao = `Aporte lento ${d.sufixo}`;
+  await entrar(page, loginDoCargo("gerente_geral"), true);
+  await abrirTela(page);
+  let soltar: () => void = () => {};
+  const solto = new Promise<void>((r) => (soltar = r));
+  await page.route("**/api/financeiro/socios", async (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    expect((await r.fetch()).ok()).toBe(true);
+    await solto;
+    await r.abort("internetdisconnected");
+  });
+  await page.getByTestId("lancar-movimento").click();
+  const form = page.getByTestId("janela-lancar-movimento");
+  await preencher(form, { tipo: "aporte", socio: d.dono.nome, valor: "64,00", descricao });
+  await form.getByTestId("salvar-movimento").click();
+  await expect.poll(() => quantos(descricao)).toBe("1");
+  // Enquanto o envio sai, nada muda: tipo, sócio, caminho, conta, valor, dia e descrição travados.
+  for (const campo of ["campo-tipo", "campo-socio", "caminho-conta", "caminho-pagar", "campo-conta", "campo-valor", "campo-dia", "campo-descricao"])
+    await expect(form.getByTestId(campo), campo).toBeDisabled();
+  await expect(form.getByTestId("salvar-movimento")).toBeDisabled();
+  soltar();
+  // A resposta se perdeu: os campos destravam, o tipo continua o do envio e a pendência aparece no formulário.
+  await expect(form.getByTestId("erro-do-movimento")).toContainText("Sem conexão com o servidor.");
+  await expect(form.getByTestId("campo-tipo")).toBeEnabled();
+  await expect(form.getByTestId("campo-tipo")).toHaveValue("aporte");
+  await expect(form.getByTestId("aviso-pendente")).toBeVisible();
+  await page.unroute("**/api/financeiro/socios");
+  await form.getByTestId("salvar-movimento").click();
+  await expect(page.getByTestId("janela-movimento")).toContainText(descricao);
+  expect(quantos(descricao)).toBe("1");
+});
+
+test("o estorno com a resposta perdida: a releitura mostra o movimento estornado e a gaveta sai do modo de estornar, sem erro (L2)", async ({ page }) => {
+  const descricao = `Aporte do duplo toque ${d.sufixo}`;
+  await entrar(page, loginDoCargo("gerente_geral"), true);
+  await abrirTela(page);
+  await page.getByRole("row").filter({ hasText: descricao }).getByRole("button", { name: /^Abrir o movimento/ }).click();
+  const gaveta = page.getByTestId("janela-movimento");
+  await gaveta.getByTestId("estornar-movimento").click();
+  await gaveta.getByTestId("campo-motivo").fill("Lançado só para o teste");
+  await perderAResposta(page, "/api/financeiro/socios/estornar");
+  await page.getByTestId("confirmar-estorno").click();
+  await expect(gaveta.getByTestId("estorno-do-movimento")).toContainText("Lançado só para o teste");
+  await expect(gaveta.getByTestId("form-estornar-movimento")).toHaveCount(0);
+  await expect(page.getByTestId("confirmar-estorno")).toHaveCount(0);
+  await expect(gaveta.getByText("Sem conexão com o servidor.", { exact: false })).toHaveCount(0);
+  await expect(gaveta).toContainText("Estornado");
+  const id = consultar(`SELECT id FROM fin_socio_movimento WHERE descricao = '${descricao}'`);
+  expect(consultar(`SELECT count(*) FROM fin_socio_movimento_estorno WHERE movimento_id = ${id}`)).toBe("1");
+  await page.unroute("**/api/financeiro/socios/estornar");
+});
+
+test("com mais de 500 contas em aberto, o formulário avisa que mostra as 500 que vencem primeiro (L3)", async ({ page }) => {
+  await entrar(page, loginDoCargo("gerente_geral"), true);
+  await abrirTela(page);
+  await page.getByTestId("lancar-movimento").click();
+  let form = page.getByTestId("janela-lancar-movimento");
+  await form.getByTestId("campo-tipo").selectOption("aporte");
+  await form.getByTestId("caminho-pagar").check();
+  await expect(form.getByTestId("campo-conta-a-pagar").locator("option").nth(1)).toBeAttached();
+  await expect(form.getByTestId("aviso-mais-contas")).toHaveCount(0);
+  await form.getByRole("button", { name: "Cancelar" }).click();
+  await form.getByRole("button", { name: "Descartar", exact: true }).click();
+  // O servidor diz que cortou a lista (maisContas): a tela avisa.
+  await page.route("**/api/financeiro/contas-a-pagar?*", async (r) => {
+    const resposta = await r.fetch();
+    await r.fulfill({ response: resposta, json: { ...(await resposta.json()), maisContas: true } });
+  });
+  await page.getByTestId("lancar-movimento").click();
+  form = page.getByTestId("janela-lancar-movimento");
+  await form.getByTestId("campo-tipo").selectOption("aporte");
+  await form.getByTestId("caminho-pagar").check();
+  await expect(form.getByTestId("aviso-mais-contas")).toHaveText("Mostrando as 500 contas que vencem primeiro.");
+  await page.unroute("**/api/financeiro/contas-a-pagar?*");
 });
 
 test("a resposta perdida: a lista avisa por tipo, Conferir abre o mesmo conteúdo e grava um só; trocar o tipo troca a pendência", async ({ page }) => {

@@ -44,7 +44,11 @@ const novaChave = () => crypto.randomUUID();
 export const contaQueOSocioPodePagar = (c: ContaAPagarNaLista) =>
   (c.situacao === "a_aprovar" || c.situacao === "aprovada") && c.pagoCentavos === 0 && !c.pagaPeloSocio;
 const dataCurta = (d: string) => d.split("-").reverse().join("/");
-type ListaDeContas = { contas: ContaAPagarNaLista[] };
+/** Onde o dinheiro do aporte pode entrar (coordenador, 31/12/2026): só o banco e o cofre; o cartão de crédito da empresa, não. */
+const ENTRADA_DO_APORTE = new Set(["banco", "cofre"]);
+/** A conta serve para este tipo? No aporte, só banco e cofre; na retirada e no pró-labore, todas as ativas. */
+const contaServe = (tipo: TipoDeMovimentoDoSocio | "", conta: { tipo: string }) => tipo !== "aporte" || ENTRADA_DO_APORTE.has(conta.tipo);
+type ListaDeContas = { contas: ContaAPagarNaLista[]; maisContas: boolean };
 
 function Cancelar() {
   const pedirFechar = usarPedirFechar();
@@ -56,13 +60,14 @@ function Cancelar() {
 }
 
 /** Confere antes de enviar (o servidor confere tudo de novo). */
-function conferir(c: CamposDoMovimento, valorDaConta: number | null): string {
+function conferir(c: CamposDoMovimento, valorDaConta: number | null, contaFinanceira: { tipo: string } | null): string {
   if (!c.tipo) return "Escolha o tipo: aporte, retirada ou pró-labore.";
   if (!c.socioId) return "Escolha o sócio.";
   if (c.caminho === "pagar") {
     if (c.tipo !== "aporte") return "Só o aporte pode ter pago uma conta a pagar.";
     if (!c.contaPagarId) return "Escolha a conta a pagar que o sócio pagou.";
   } else if (!c.contaFinanceiraId) return c.tipo === "aporte" ? "Escolha a conta em que o dinheiro entrou." : "Escolha a conta de onde o dinheiro saiu.";
+  else if (contaFinanceira && !contaServe(c.tipo, contaFinanceira)) return "O aporte entra na conta do banco ou no cofre (o cartão de crédito da empresa não recebe aporte).";
   const v = centavosDoTexto(c.valor);
   if (v === null || v < 1) return "Valor inválido. Use o formato 1.250,90.";
   if (c.caminho === "pagar" && valorDaConta !== null && v !== valorDaConta) return `O aporte que paga a conta é do valor da conta (${reais(valorDaConta)}).`;
@@ -107,6 +112,8 @@ export function FormularioDoMovimento({
   const [chave, setChave] = useState(() => pendente?.chave ?? novaChave());
   const [contas, setContas] = useState<ContasFinanceiras | null>(null);
   const [aPagar, setAPagar] = useState<ContaAPagarNaLista[] | null>(null);
+  /** O servidor cortou a lista das contas em aberto (mais de 500). */
+  const [maisContas, setMaisContas] = useState(false);
   const [erro, setErro] = useState("");
   const [erroDaLeitura, setErroDaLeitura] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -128,7 +135,10 @@ export function FormularioDoMovimento({
       if (!aberto.current) return;
       if (c.ok && c.dados) setContas(c.dados);
       else setErroDaLeitura(c.mensagem);
-      if (p.ok && p.dados) setAPagar(p.dados.contas);
+      if (p.ok && p.dados) {
+        setAPagar(p.dados.contas);
+        setMaisContas(!!p.dados.maisContas);
+      }
       else setErroDaLeitura(p.mensagem);
     });
   }, []);
@@ -145,7 +155,10 @@ export function FormularioDoMovimento({
     setPendente(p);
     setChave(p?.chave ?? novaChave());
     if (p) return setCampos(p.campos);
-    setCampos((c) => ({ ...c, tipo: t, ...(t !== "aporte" && c.caminho === "pagar" ? { caminho: "conta" as const, contaPagarId: "", valor: "" } : {}) }));
+    // No aporte, a conta escolhida antes que não recebe aporte (o cartão) sai da escolha.
+    const conta = (contas?.contas ?? []).find((c) => String(c.id) === campos.contaFinanceiraId);
+    const semConta = conta && !contaServe(t, conta) ? { contaFinanceiraId: "" } : {};
+    setCampos((c) => ({ ...c, tipo: t, ...semConta, ...(t !== "aporte" && c.caminho === "pagar" ? { caminho: "conta" as const, contaPagarId: "", valor: "" } : {}) }));
   }
   function escolherContaAPagar(id: string) {
     const conta = (aPagar ?? []).find((c) => String(c.id) === id);
@@ -167,7 +180,8 @@ export function FormularioDoMovimento({
     e.preventDefault();
     // O duplo toque: o segundo toque não envia de novo enquanto o primeiro não volta.
     if (jaEntrou || enviandoAgora.current) return;
-    const problema = conferir(campos, valorDaConta);
+    const contaFinanceira = (contas?.contas ?? []).find((c) => String(c.id) === campos.contaFinanceiraId) ?? null;
+    const problema = conferir(campos, valorDaConta, contaFinanceira);
     if (problema || !campos.tipo) return setErro(problema);
     setErro("");
     enviandoAgora.current = true;
@@ -213,7 +227,7 @@ export function FormularioDoMovimento({
   const opcoesDaConta = [
     { valor: "", texto: contas ? "Escolha a conta" : "Carregando as contas…" },
     ...(contas?.contas ?? [])
-      .filter((c) => c.ativa || String(c.id) === campos.contaFinanceiraId)
+      .filter((c) => (c.ativa || String(c.id) === campos.contaFinanceiraId) && contaServe(campos.tipo, c))
       .map((c) => ({ valor: String(c.id), texto: `${c.nome} (${NOME_DO_TIPO_DE_CONTA[c.tipo]})` })),
   ];
   const podemSerPagas = (aPagar ?? []).filter((c) => contaQueOSocioPodePagar(c) || String(c.id) === campos.contaPagarId);
@@ -289,6 +303,7 @@ export function FormularioDoMovimento({
             opcoes={opcoesDoTipo}
             value={campos.tipo}
             onChange={(e) => escolherTipo(e.target.value as TipoDeMovimentoDoSocio | "")}
+            disabled={enviando}
             data-testid="campo-tipo"
           />
           <Selecao
@@ -298,6 +313,7 @@ export function FormularioDoMovimento({
             opcoes={opcoesDoSocio}
             value={campos.socioId}
             onChange={(e) => mudar("socioId", e.target.value)}
+            disabled={enviando}
             data-testid="campo-socio"
           />
           {campos.tipo === "aporte" && (
@@ -314,6 +330,7 @@ export function FormularioDoMovimento({
                 rotulo="Entrou numa conta do financeiro"
                 checked={campos.caminho === "conta"}
                 onChange={() => setCampos((c) => ({ ...c, caminho: "conta", contaPagarId: "", valor: c.caminho === "pagar" ? "" : c.valor }))}
+                disabled={enviando}
                 data-testid="caminho-conta"
               />
               <OpcaoDoGrupo
@@ -323,11 +340,13 @@ export function FormularioDoMovimento({
                 rotulo="Pagou uma conta a pagar"
                 checked={campos.caminho === "pagar"}
                 onChange={() => setCampos((c) => ({ ...c, caminho: "pagar", contaFinanceiraId: "" }))}
+                disabled={enviando}
                 data-testid="caminho-pagar"
               />
             </Grupo>
           )}
           {campos.caminho === "pagar" && campos.tipo === "aporte" ? (
+            <>
             <Selecao
               rotulo="Conta a pagar que o sócio pagou"
               explicacao="Só as contas em aberto sem nenhum pagamento. O valor do aporte é o valor da conta. A conta fica como paga pelo sócio e não recebe outro pagamento até o aporte ser estornado."
@@ -335,16 +354,24 @@ export function FormularioDoMovimento({
               opcoes={opcoesDaContaAPagar}
               value={campos.contaPagarId}
               onChange={(e) => escolherContaAPagar(e.target.value)}
+              disabled={enviando}
               data-testid="campo-conta-a-pagar"
             />
+            {maisContas && (
+              <p className="lp-suave" data-testid="aviso-mais-contas">
+                Mostrando as 500 contas que vencem primeiro.
+              </p>
+            )}
+            </>
           ) : (
             <Selecao
               rotulo={campos.tipo === "aporte" ? "Conta em que o dinheiro entrou" : "Conta de onde o dinheiro saiu"}
-              explicacao="A conta do financeiro (banco, cofre ou cartão da empresa)."
+              explicacao={campos.tipo === "aporte" ? "A conta do banco ou o cofre da loja, onde o dinheiro do sócio entrou." : "A conta do financeiro (banco, cofre ou cartão da empresa)."}
               exemplo="Conta no banco"
               opcoes={opcoesDaConta}
               value={campos.contaFinanceiraId}
               onChange={(e) => mudar("contaFinanceiraId", e.target.value)}
+              disabled={enviando}
               data-testid="campo-conta"
             />
           )}
@@ -363,6 +390,7 @@ export function FormularioDoMovimento({
             maxLength={16}
             onChange={(e) => mudar("valor", e.target.value)}
             autoComplete="off"
+            disabled={enviando}
             data-testid="campo-valor"
           />
           <Campo
@@ -373,6 +401,7 @@ export function FormularioDoMovimento({
             max={hojeNaLoja()}
             value={campos.dia}
             onChange={(e) => mudar("dia", e.target.value)}
+            disabled={enviando}
             data-testid="campo-dia"
           />
           <Campo
@@ -383,6 +412,7 @@ export function FormularioDoMovimento({
             maxLength={L.descricaoMaxima}
             onChange={(e) => mudar("descricao", e.target.value)}
             autoComplete="off"
+            disabled={enviando}
             data-testid="campo-descricao"
           />
         </form>

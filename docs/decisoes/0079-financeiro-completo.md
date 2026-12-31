@@ -755,18 +755,38 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - As visões: todos, aportes, retiradas, pró-labore (as três só com os em vigor, como os totais) e estornados.
 - A conta a pagar que o sócio pode pagar, na lista do formulário: a aprovar ou aprovada, sem pagamento e sem aporte em vigor
   (o servidor confere de novo, depois da trava). A descrição vem sugerida ("Pagou a conta nº N: ...") e pode ser mudada.
-- As contas do financeiro do formulário: todas as ativas (banco, cofre e cartão da empresa), as mesmas que o servidor aceita.
+- **Decidido pelo coordenador (31/12/2026): o aporte entra só no banco ou no cofre.** No aporte, "Entrou numa conta do
+  financeiro" mostra só as contas ativas de banco e de cofre; o cartão de crédito da empresa fica de fora (se estava escolhido
+  numa retirada e a pessoa troca para aporte, a escolha é limpa) e a ajuda do campo diz "banco ou cofre". Na retirada e no
+  pró-labore o cartão continua, com as outras contas ativas: o sócio pode fazer uma compra pessoal no cartão da empresa.
+  **Hoje a trava está só na tela: o servidor (0220) ainda aceita aporte no cartão.** A recusa no banco fica para uma migração
+  depois.
 - O link da conta a pagar para o movimento vai por `?conta=N&dia=AAAA-MM-DD` (a conta não traz o número do movimento); a tela
   abre o período que tem o dia e a gaveta do aporte em vigor daquela conta.
 - O estorno não guarda pendência: a rota não tem chave e repetir é seguro (o servidor devolve o movimento como está).
 
+### Limite conhecido
+- O formulário lê as contas a pagar em aberto com o limite da lista (`limite=500`, as mais novas cortadas pelo servidor): com
+  mais de 500 contas em aberto, uma conta pode não aparecer para o sócio pagar. Fica assim por enquanto (coordenador,
+  31/12/2026). Quando o servidor devolve `maisContas`, o formulário avisa: "Mostrando as 500 contas que vencem primeiro." (a lista
+  em aberto vem pela parcela mais antiga em aberto).
+
+### Revisão do PR 782 (aprovado com leves; decisões do coordenador)
+- L1: enquanto o envio sai, todos os campos do formulário ficam travados (tipo, sócio, caminho, conta, valor, dia e descrição):
+  trocar o tipo no meio do envio trocaria a pendência e a chave. Teste com o roteiro do revisor (aporte lento, os campos
+  travados, a resposta perdida, a pendência do mesmo tipo, um só lançamento) e uma sabotagem (o tipo sem trava: vermelho).
+- L2: o estorno com a resposta perdida: quando a releitura mostra o movimento já estornado, a gaveta sai do modo de estornar e
+  limpa o erro. Teste.
+- L3: o aviso do corte da lista das contas a pagar (acima). Teste com a resposta do servidor marcada `maisContas`.
+- L4: a ajuda da conta no aporte diz "banco ou cofre". Teste.
+
 ### Evidência
-- `apps/gestao/testes-tela/socios.spec.ts` (13 testes): lançar cada tipo e os totais por sócio e por tipo; o aporte que paga
+- `apps/gestao/testes-tela/socios.spec.ts` (17 testes): lançar cada tipo e os totais por sócio e por tipo; o aporte que paga
   uma conta (o valor travado, os dois links, a conta que some da lista); estornar com motivo, uma vez só, fora dos totais, e a
   conta que volta a ficar em aberto; o duplo toque; a resposta perdida (o aviso por tipo, Conferir, trocar o tipo, o 409
   `ja_gravado`, Descartar com confirmação); a resposta atrasada; o financeiro sem o link; administrador, financeiro e gerente sem
   o item, sem a tela e com 403 na API; o programador vê; o celular (390) sem estouro. As visões e a soma por tipo contra o banco
   em `financeiro-socios.teste.ts`; o item no catálogo em `menu-da-gestao.teste.ts`; os campos com ajuda em
-  `ajuda-nos-campos.spec.ts`. 4 sabotagens, todas vermelhas e desfeitas por cópia: a pendência não guardada antes de enviar; a
+  `ajuda-nos-campos.spec.ts`; o cartão fora do aporte (e de volta na retirada e no pró-labore) em `socios.spec.ts`. 4 sabotagens, todas vermelhas e desfeitas por cópia: a pendência não guardada antes de enviar; a
   resposta atrasada tratada como se o formulário estivesse aberto; o link do aporte para quem não tem `financeiro.socios`; e a
   página pedindo `financeiro.ver` (o teste do menu e o do administrador ficam vermelhos).
