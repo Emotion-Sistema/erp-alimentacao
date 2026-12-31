@@ -91,7 +91,7 @@ import {
   type RetratoDaComanda,
 } from "../src/index";
 import { parteEmCentavos } from "../src/dinheiro-comum";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, comNotaFiscal, complementoDeTeste, dadosPessoaisNaResposta, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, comNotaFiscal, complementoDeTeste, dadosPessoaisNaResposta, descontoDaNotaFecha, loginDoWorker, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -1092,10 +1092,8 @@ describe("revisão do PR 419", () => {
 describe("a nota fiscal: o desconto do Clube e o prêmio no item (contador, 25/12/2026; decisão 0048, H10)", () => {
   // O worker fiscal com o papel do servidor (erp_worker: não lê nada do Clube da mesa, só a função do desconto).
   let worker: Banco;
-  beforeAll(() => {
-    const u = new URL(urlDoBancoDeTeste());
-    u.searchParams.set("options", "-c role=erp_worker");
-    worker = criarBanco(u.href, 2);
+  beforeAll(async () => {
+    worker = await loginDoWorker(db);
   });
   afterAll(async () => {
     await worker.destroy();
