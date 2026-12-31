@@ -216,7 +216,10 @@ guardada na aba, a mesma chave ao reabrir) e 754 (outra aba do mesmo navegador n
     mesma ideia das contas a pagar (`ja_gravado`).
 - O turno da tela (L2 e L3): a tela do caixa manda o número do turno (a sessão do caixa que ela mostrava) na sangria, no
   suprimento, no fechar o caixa, no receber, no gerar Pix (também o "gerar outro"), no estorno, no marcar Pago da conta zerada,
-  na quitação da conta do funcionário e no Pago do dinheiro do motoboy (estes dois na parte 2, L-a). O servidor recusa com `turno_outro` quando o
+  na quitação da conta do funcionário e no Pago do dinheiro do motoboy (estes dois na parte 2, L-a; no Pago do motoboy, como no
+  receber, na quitação e no fechar, o turno é conferido depois da repetição: o mesmo toque cuja resposta se perdeu devolve o que
+  já entrou, mesmo depois de o turno trocar; revisão do PR 795, L2). As telas só leem o caixa para quem tem `caixa.operar` (o
+  gerente em Motoboys não grava recusa na auditoria; L1). O servidor recusa com `turno_outro` quando o
   número não é o do turno aberto de quem está logado agora: outra pessoa entrou em outra aba do mesmo navegador (o pedido sai com
   o login dela) ou o turno mudou. Isso fecha a brecha entre a conferência da tela e o envio, e impede fechar o caixa de B com a
   contagem de A. Com `turno_outro`, a aba fica bloqueada até a página ser atualizada (aviso "O caixa mudou desde que esta tela
@@ -233,7 +236,11 @@ guardada na aba, a mesma chave ao reabrir) e 754 (outra aba do mesmo navegador n
   continuar."). Nada abre no nome de outra pessoa.
 - Ficam FORA do turno da tela, de propósito: o desconto, a cortesia e o convênio, o dividir a conta e o cancelar Pix (não mexem
   no dinheiro da gaveta); o estorno da quitação do funcionário (o servidor só estorna no mesmo caixa em que a quitação foi lançada, então
-  a aba antiga não mexe no caixa de outra pessoa) e o registro de falta do motoboy (não mexe na gaveta); e as ações do gerente (fechamentos, conferência, cofre, contagem surpresa,
+  a aba antiga não mexe no caixa de outra pessoa) e o registro de falta do motoboy (não mexe na gaveta); pedir autorização ao
+  gerente (o pedido não lança nada: quem lança é a sangria, o suprimento ou o estorno que usam a autorização, e esses conferem o
+  turno); desbloquear o caixa (só confere a senha de quem está logado); simular Pix (só na homologação e nos testes, com o
+  provedor de simulação); fechar a prestação do motoboy (fecha o turno do motoboy, não mexe na gaveta: o dinheiro dele entra
+  pelo Pago de cada pedido, que confere o turno); e as ações do gerente (fechamentos, conferência, cofre, contagem surpresa,
   ajustes, terminais), que não são do turno de um operador.
 - Evidência: `packages/dominio/testes/caixa.teste.ts` (os códigos, o turno no movimento e no fechar, o L2),
   `packages/dominio/testes/caixa-conta.teste.ts` (receber, estorno e conta zerada com o turno de outro caixa),

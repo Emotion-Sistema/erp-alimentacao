@@ -18,7 +18,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { BANDEIRAS, reais } from "./caixa-comum";
 import { calcularConta, fecharPedidoNaTransacao, sessaoDoCaixa } from "./caixa-conta";
-import { conferirTurnoDaTela, sessaoAbertaDe, type OpcoesDoTurno } from "./caixa";
+import type { OpcoesDoTurno } from "./caixa";
 import {
   AVISADOS_DA_FALTA,
   FORMAS_DO_CAIXA_NA_ENTREGA,
@@ -265,8 +265,6 @@ export type ResultadoDoReceber = { entregaId: number; pedidoId: number; fechado:
 export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDoTurno = {}): Promise<ResultadoDoReceber> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaReceber, dados);
-  // O turno da tela, antes de tudo (revisão do PR 784, L-a): a aba antiga não marca Pago no caixa de outra pessoa.
-  if (opcoes.exigirTurno || d.turno !== undefined) conferirTurnoDaTela(await sessaoAbertaDe(db, quem.usuarioId), d.turno, opcoes.exigirTurno);
   const dono = (await sql<{ pedido_id: number; saida_id: number; motoboy_id: number; por: number }>`
     SELECT r.pedido_id, e.saida_id, s.motoboy_id, r.por FROM entrega_recebimento r JOIN entrega e ON e.id = r.entrega_id JOIN entrega_saida s ON s.id = e.saida_id
     WHERE r.entrega_id = ${d.entregaId} AND s.unidade_id = ${quem.unidadeId}`.execute(db)).rows[0];
@@ -287,6 +285,9 @@ export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unkn
   };
   const antes = await db.transaction().execute(repetido);
   if (antes) return antes;
+  // O turno da tela DEPOIS da repetição, como no receber, na quitação e no fechar (revisão do PR 795, L2): o mesmo toque cuja
+  // resposta se perdeu, repetido depois de o turno trocar, devolve o que já entrou; um toque novo de uma aba antiga é recusado
+  // (`turno_outro`) e não marca Pago no caixa de outra pessoa.
   const sessaoId = await sessaoDoCaixa(db, quem, d.turno, opcoes.exigirTurno);
   return noBanco(() =>
     db.transaction().execute(async (trx) => {

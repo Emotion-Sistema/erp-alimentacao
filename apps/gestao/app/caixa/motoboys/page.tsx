@@ -1,3 +1,4 @@
+import { pode } from "@erp/dominio";
 import { Casca } from "../../Casca";
 import { carregarAtor } from "../../sessao-servidor";
 import { Expedicao } from "./Expedicao";
@@ -16,7 +17,7 @@ export default async function PaginaMotoboys() {
   return (
     <Casca ator={ator} app="caixa" exige="motoboys.organizar">
       {/* O turno desta aba vai no Pago do dinheiro do motoboy (revisão do PR 784, L-a). */}
-      <TurnoDaTelaProvedor>
+      <TurnoDaTelaProvedor operaCaixa={pode(ator.cargoAtivo, "caixa.operar")}>
         <Expedicao />
         <RetiradasDoIfood />
       </TurnoDaTelaProvedor>

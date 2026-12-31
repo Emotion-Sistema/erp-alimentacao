@@ -1,3 +1,4 @@
+import { pode } from "@erp/dominio";
 import { Casca } from "../../Casca";
 import { carregarAtor } from "../../sessao-servidor";
 import { ContaDoFuncionario } from "./ContaDoFuncionario";
@@ -12,7 +13,7 @@ export default async function PaginaContaDoFuncionario() {
   return (
     <Casca ator={ator} app="caixa" exige="pagamento.marcar_pago">
       {/* O turno desta aba vai na quitação (revisão do PR 784, L-a). */}
-      <TurnoDaTelaProvedor>
+      <TurnoDaTelaProvedor operaCaixa={pode(ator.cargoAtivo, "caixa.operar")}>
         <ContaDoFuncionario />
       </TurnoDaTelaProvedor>
     </Casca>

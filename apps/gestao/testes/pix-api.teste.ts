@@ -252,7 +252,7 @@ describe("o turno da tela é obrigatório pela API (revisão do PR 784)", () => 
     expect(comTurno.dados).toBeUndefined();
   });
 
-  it("L-a: a quitação da conta do funcionário e o Pago do dinheiro do motoboy sem o turno: 409 turno_outro; com o turno, seguem", async () => {
+  it("L-a: a quitação da conta do funcionário sem o turno: 409 turno_outro; com o turno, segue; o Pago do motoboy de entrega que não existe: 404", async () => {
     const turno = await turnoDoCaixa();
     const quitar = { funcionarioId: atendente.usuarioId, forma: "pix", valorCentavos: 100, chave: ch() };
     expect(await codigoDe(await r.quitarFuncionario(req("/api/caixa/funcionario/quitar", "POST", cookieDoCaixa, quitar)))).toEqual(TURNO_OUTRO);
@@ -261,9 +261,10 @@ describe("o turno da tela é obrigatório pela API (revisão do PR 784)", () => 
     const comTurno = await codigoDe(await r.quitarFuncionario(req("/api/caixa/funcionario/quitar", "POST", cookieDoCaixa, { ...quitar, chave: ch(), turno })));
     expect(comTurno.status).toBe(409);
     expect(comTurno.dados).toBeUndefined();
+    // O Pago do motoboy confere o turno depois do recebimento e da repetição (revisão do PR 795, L2): com a entrega que não
+    // existe, 404 com ou sem o turno. O turno_outro com uma entrega de verdade está em entregas-na-entrega.teste.ts.
     const motoboy = { chave: randomUUID(), entregaId: 2_000_000_000, forma: "dinheiro", valorVistoCentavos: 100 };
-    expect(await codigoDe(await r.receberDoMotoboyEMarcarPago(req("/api/caixa/prestacao/receber", "POST", cookieDoCaixa, motoboy)))).toEqual(TURNO_OUTRO);
-    // Com o turno, passa da conferência e a entrega (que não existe) responde 404.
+    expect((await r.receberDoMotoboyEMarcarPago(req("/api/caixa/prestacao/receber", "POST", cookieDoCaixa, motoboy))).status).toBe(404);
     expect((await r.receberDoMotoboyEMarcarPago(req("/api/caixa/prestacao/receber", "POST", cookieDoCaixa, { ...motoboy, turno }))).status).toBe(404);
   });
 
