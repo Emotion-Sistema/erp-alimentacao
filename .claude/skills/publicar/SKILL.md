@@ -164,6 +164,9 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    funcionário nem pede a cortesia (ela não põe o segredo na transação; o banco recusa). Se a loja voltar para a versão antiga,
    desfaça só a 0237 à mão, com a mesma receita da 0215, trocando o arquivo por `0237_loja_pedido_da_propria_conta.down.sql`
    (do commit do PR da S8g) e a versão por `'0237'`. A 0237 vem depois da 0227 (usa a função dela).
+   **Ordem da 0228 (Segurança S8f; decisão 0059, adendo S8f):** só gatilho novo, sem mudar permissão. A loja antiga e a nova
+   gravam o celular da mesa do mesmo jeito (a nova só conta o minuto pelos celulares gravados): entram em qualquer ordem. A volta reabre o furo (a mesa cheia de
+   celulares falsos): só com a confirmação do responsável.
    **Ordem da 0233 (Segurança S10a; decisão 0059, adendo S10a): a loja NOVA sobe JUNTO com a migração.** Com a 0233 no banco,
    a loja antiga não pede código nem entra na conta (ela grava `cliente_codigo` direto e chama o "Entrar" antigo; o banco recusa
    os dois). Se a loja voltar para a versão antiga, desfaça só a 0233 à mão, com a mesma receita da 0215, trocando o arquivo por

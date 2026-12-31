@@ -458,6 +458,26 @@ describe("revisão do PR 787: formatos que se cruzam, estorno da importação, l
     ]);
   });
 
+  it("leves do PR 787 (no PR 14): L1, a divergente entra no aviso mesmo sem o período cruzar; L3, a que não dá para ler de novo também (nada pula em silêncio)", async () => {
+    const conta = await contaNova();
+    const banco = contaNoBanco();
+    // A: a E1 no dia d1. B: a mesma E1 noutro dia (d4, divergente) e a E5; o período de B (d4) não cruza o de A (d1).
+    const a = await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(ofxSgml([{ dia: d1, valor: "10.00", fitid: "V1" }], { conta: banco })) });
+    const b = await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(ofxSgml([{ dia: d4, valor: "10.00", fitid: "V1" }, { dia: d4, valor: "5.00", fitid: "V5" }], { conta: banco })) });
+    expect([b.importacao.inicio, b.importacao.fim, b.importacao.novas, b.importacao.divergentes]).toEqual([d4, d4, 1, 1]);
+    // C: uma importação cujo arquivo o leitor de hoje não lê mais (gravada direto, como se fosse de um leitor antigo), no período de A.
+    const c = (
+      await sql<{ id: number }>`
+        INSERT INTO fin_extrato_importacao (unidade_id, conta_id, formato, arquivo, inicio, fim, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, por)
+        VALUES (${financeiro.unidadeId}, ${conta}, 'ofx', ${Buffer.from("isto não é mais um OFX")}, ${d1}::date, ${d1}::date, 1, 0, 1, 0, 0, ${financeiro.usuarioId}) RETURNING id`.execute(db)
+    ).rows[0]!.id;
+    const e = await estornarImportacaoDoExtrato(app, financeiro, { importacaoId: a.importacao.id, motivo: "Dia errado" });
+    expect([e.incompletas, e.naoConferidas]).toEqual([[b.importacao.id], [c]]);
+    expect(e.aviso).toBe(
+      `A importação ${b.importacao.id} tinha linhas desta. Envie de novo esse arquivo para completar. Não deu para ler de novo o arquivo da importação ${c}: confira se ela ficou incompleta e, se ficou, envie o arquivo de novo.`,
+    );
+  });
+
   it("L7: até 20 importações por dia na loja", { timeout: 60_000 }, async () => {
     const conta = await contaNova();
     const banco = contaNoBanco();

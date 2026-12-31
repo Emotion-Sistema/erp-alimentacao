@@ -194,6 +194,20 @@ export const ESCRITAS_DO_WORKER: string[] = [
 ];
 const listaSql = (x: string[]) => x.map((n) => `'${n}'`).join(", ");
 
+/**
+ * As funções e procedures que as próximas migrações do erp_dono criarem (o papeis.ts aplica a cada implantação): ninguém
+ * executa por ser PUBLIC; a gestão (erp_app) executa na hora; o worker, NÃO (Segurança S11a-2, L1 da revisão do PR 796). Antes
+ * o worker também recebia na hora, e uma SECURITY DEFINER nova ficava com ele até as permissões de baixo rodarem. Agora ele
+ * recebe só na reaplicação das permissões (PERMISSOES_DAS_TABELAS: as comuns, e das SECURITY DEFINER só as de
+ * FUNCOES_DO_WORKER). O REVOKE de baixo tira a regra antiga de um servidor que já a tinha (ALTER DEFAULT PRIVILEGES fica
+ * gravado no banco). "ON FUNCTIONS" vale também para as procedures.
+ */
+export const PADRAO_DAS_FUNCOES_NOVAS = `
+    REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM PUBLIC;
+    ALTER DEFAULT PRIVILEGES FOR ROLE erp_dono REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+    ALTER DEFAULT PRIVILEGES FOR ROLE erp_dono IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO erp_app;
+    ALTER DEFAULT PRIVILEGES FOR ROLE erp_dono IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM erp_worker;`;
+
 export const PERMISSOES_DAS_TABELAS = `
     GRANT USAGE ON SCHEMA public TO erp_app, erp_worker;
     GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO erp_app, erp_worker;
@@ -584,6 +598,17 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (unidade_id, conta_id, formato, modelo_id, arquivo, nome, conta_no_banco, inicio, fim, saldo_centavos, saldo_dia, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, divergencias, por) ON fin_extrato_importacao TO erp_app;
         GRANT INSERT (importacao_id, conta_id, linha_no_arquivo, dia, valor_centavos, descricao, identificador, ordem, tipo_no_banco) ON fin_extrato_linha TO erp_app;
       END IF;
+      -- A conciliação do extrato (migração 0239, E30 PR 14): só a gestão grava (a pessoa confirma cada par; nada roda no worker), por
+      -- coluna (sem o número, a hora, a diferença, o valor de cada item, a versão do previsto nem a geração: o banco põe). O worker não
+      -- lê nem grava nada da conciliação, como do extrato.
+      IF to_regclass('public.fin_conciliacao') IS NOT NULL THEN
+        REVOKE ALL ON fin_conciliacao, fin_conciliacao_linha, fin_conciliacao_item, fin_conciliacao_desfeita, fin_conciliacao_vigente FROM erp_worker;
+        REVOKE INSERT, UPDATE ON fin_conciliacao, fin_conciliacao_linha, fin_conciliacao_item, fin_conciliacao_desfeita, fin_conciliacao_vigente FROM erp_app;
+        GRANT INSERT (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por) ON fin_conciliacao TO erp_app;
+        GRANT INSERT (conciliacao_id, linha_id, papel) ON fin_conciliacao_linha TO erp_app;
+        GRANT INSERT (conciliacao_id, baixa_id, recebivel_id, socio_movimento_id) ON fin_conciliacao_item TO erp_app;
+        GRANT INSERT (conciliacao_id, motivo, por) ON fin_conciliacao_desfeita TO erp_app;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das
@@ -771,14 +796,15 @@ export const PERMISSOES_DAS_TABELAS = `
       FOREACH t IN ARRAY ARRAY[${ESCRITAS_DE_IDENTIDADE_DO_WORKER.map((g) => `'${g.replace(/'/g, "''")}'`).join(", ")}] LOOP
         IF to_regclass('public.' || split_part(split_part(t, ' ON ', 2), ' ', 1)) IS NOT NULL THEN EXECUTE t; END IF;
       END LOOP;
+      -- As funções e também as procedures (S11a-2, L2 da revisão do PR 796: uma procedure SECURITY DEFINER ficava com o worker).
       FOR f IN SELECT p.oid::regprocedure AS r FROM pg_proc p
-               WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosecdef AND p.prorettype <> 'trigger'::regtype
+               WHERE p.pronamespace = 'public'::regnamespace AND p.prokind IN ('f', 'p') AND p.prosecdef AND p.prorettype <> 'trigger'::regtype
                  AND p.oid <> ALL (ARRAY(SELECT to_regprocedure(x) FROM unnest(ARRAY[${listaSql(FUNCOES_DO_WORKER)}]::text[]) x WHERE to_regprocedure(x) IS NOT NULL)::oid[])
       LOOP
-        EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM erp_worker', f.r);
+        EXECUTE format('REVOKE EXECUTE ON ROUTINE %s FROM erp_worker', f.r);
       END LOOP;
       FOREACH t IN ARRAY ARRAY[${listaSql(FUNCOES_DO_WORKER)}] LOOP
-        IF to_regprocedure(t) IS NOT NULL THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO erp_worker', to_regprocedure(t)); END IF;
+        IF to_regprocedure(t) IS NOT NULL THEN EXECUTE format('GRANT EXECUTE ON ROUTINE %s TO erp_worker', to_regprocedure(t)); END IF;
       END LOOP;
     END $s11$;
     -- Segurança S11b (L3): nas tabelas, o worker grava só onde a lista diz (ESCRITAS_DO_WORKER). Fica no FIM: de tudo o que as
