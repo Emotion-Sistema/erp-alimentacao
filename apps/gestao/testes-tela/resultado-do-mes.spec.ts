@@ -75,7 +75,9 @@ test("o financeiro vê o resultado por frente; o valor da despesa fixa rateada a
   // A sorveteria fica à parte.
   await expect(page.getByTestId("sorveteria")).toBeVisible();
   // As compras do estoque ficam fora da soma, com o aviso do item fora de ficha técnica (D114).
-  await expect(page.getByTestId("aviso-fora-de-ficha")).toContainText("só entra no resultado quando a saída dele é registrada no estoque");
+  await expect(page.getByTestId("aviso-fora-de-ficha")).toHaveText(
+    "Item fora de ficha técnica (limpeza, embalagem) só entra no resultado por competência quando é lançado como perda no estoque.",
+  );
 });
 
 test("o sócio vê o pró-labore de cada sócio e abre a origem dele", async ({ page }) => {
