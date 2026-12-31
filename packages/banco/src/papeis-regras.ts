@@ -346,6 +346,19 @@ export const PERMISSOES_DAS_TABELAS = `
         -- prestação (só ler; gravar continua só da gestão).
         GRANT SELECT ON entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria, entrega_prestacao_ajuste TO erp_worker;
       END IF;
+      -- O movimento dos sócios (migração 0220, E30 PR 9): só a gestão grava, por coluna (sem o número nem a hora); o worker não
+      -- grava e só lê qual conta o sócio pagou (só os sócios veem o movimento, resposta R6).
+      IF to_regclass('public.fin_socio_movimento') IS NOT NULL THEN
+        REVOKE ALL ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_worker;
+        -- O worker só precisa saber QUAL conta o sócio pagou e quem (o aviso de vencimento, D58, e o aviso das rotinas automáticas
+        -- quando a conta paga pelo sócio recebe um acerto, revisão do PR 775, B1): por coluna, o movimento, a conta, o sócio e a hora
+        -- em que o aporte foi lançado ("em", para o aviso resolvido) e o estorno; nunca o valor, o dia do movimento nem a descrição.
+        GRANT SELECT (id, conta_pagar_id, socio_id, em) ON fin_socio_movimento TO erp_worker;
+        GRANT SELECT (movimento_id) ON fin_socio_movimento_estorno TO erp_worker;
+        REVOKE INSERT, UPDATE ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_app;
+        GRANT INSERT (unidade_id, socio_id, tipo, valor_centavos, dia, conta_financeira_id, conta_pagar_id, descricao, chave, por) ON fin_socio_movimento TO erp_app;
+        GRANT INSERT (movimento_id, motivo, por) ON fin_socio_movimento_estorno TO erp_app;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das

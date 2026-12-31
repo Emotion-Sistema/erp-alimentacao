@@ -19,7 +19,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
-import { falhaPassageira, textoDaConta } from "./financeiro-compras";
+import { falhaPassageira, textoDaConta, textoDoPagoPeloSocio } from "./financeiro-compras";
 import { ItensComErro } from "./itens-com-erro";
 
 export const PRESTACOES_POR_VOLTA = 200;
@@ -151,11 +151,13 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"versao" | "cancelad
       OR EXISTS (SELECT 1 FROM fin_automatico_aviso f WHERE f.origem = 'motoboy_ajuste' AND f.alvo = ${a.ajuste_id} AND f.tipo = 'falha')`.execute(trx);
   if (feito.rows.length) return null;
   const c = (
-    await sql<{ cancelada: boolean; cancelada_pelo_sistema: boolean; cancelou: string | null; pago: boolean; versao: number; valor: string; so_do_sistema: boolean; parcelas: number; vencimento: string; descricao: string;
+    await sql<{ cancelada: boolean; cancelada_pelo_sistema: boolean; cancelou: string | null; pelo_socio: string | null; pago: boolean; versao: number; valor: string; so_do_sistema: boolean; parcelas: number; vencimento: string; descricao: string;
       categoria_id: number; competencia: string; unidade_id: number }>`
       SELECT EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = c.id) AS cancelada,
         EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy_acerto k WHERE k.conta_id = c.id AND k.acao = 'cancelada') AS cancelada_pelo_sistema,
         (SELECT u.nome FROM fin_conta_pagar_cancelamento x JOIN usuario u ON u.id = x.por WHERE x.conta_id = c.id) AS cancelou,
+        (SELECT s.nome FROM fin_socio_movimento m JOIN usuario s ON s.id = m.socio_id WHERE m.conta_pagar_id = c.id
+           AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id) ORDER BY m.id LIMIT 1) AS pelo_socio,
         EXISTS (SELECT 1 FROM fin_conta_pagar_baixa b WHERE b.conta_id = c.id AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)) AS pago,
         v.versao, v.valor_centavos::text AS valor, v.parcelas, v.descricao, v.categoria_id, to_char(v.competencia, 'YYYY-MM-DD') AS competencia, c.unidade_id,
         NOT EXISTS (SELECT 1 FROM fin_conta_pagar_versao o WHERE o.conta_id = c.id AND o.chave NOT LIKE 'motoboy-%') AS so_do_sistema,
@@ -186,6 +188,20 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"versao" | "cancelad
   }
   const antes = Number(c.valor);
   if (novo === antes) return marcar("nada");
+  // Paga pelo sócio (aporte em vigor; revisão do PR 775, B1): conta como pagamento, não cancela nem muda, só avisa.
+  if (c.pelo_socio) {
+    const p = (await lerPrestacao(trx, a.prestacao_id))!;
+    return marcar(
+      "avisada",
+      await avisar(
+        trx,
+        c.unidade_id,
+        "diferenca",
+        `A prestação ${daPrestacao(p)} recebeu uma diferença: o devido agora é ${reais(novo)} e a conta a pagar está com ${reais(antes)}. ${textoDoPagoPeloSocio(c.pelo_socio, novo === 0)}`,
+        { contaId: a.conta_id, prestacaoId: a.prestacao_id, ajusteId: a.ajuste_id, devidoCentavos: novo, valorDaContaCentavos: antes },
+      ),
+    );
+  }
   if (c.pago || !c.so_do_sistema || c.parcelas !== 1) {
     const p = (await lerPrestacao(trx, a.prestacao_id))!;
     return marcar(

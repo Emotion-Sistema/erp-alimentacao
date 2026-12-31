@@ -419,6 +419,12 @@ const camposDaVersao = (v: VersaoDaContaAPagar): Campos => ({
   parcelas: v.parcelas.map((p) => ({ numero: p.numero, vencimento: p.vencimento, valorCentavos: p.valorCentavos, linhaDigitavel: p.linhaDigitavel })),
 });
 
+/** O aporte do sócio em vigor que pagou a conta `c` (D58): o nome do sócio e o dia (o mais antigo, se houver mais de um). */
+const pagaPeloSocioSql = sql<string | null>`(SELECT s.nome FROM fin_socio_movimento m JOIN usuario s ON s.id = m.socio_id
+  WHERE m.conta_pagar_id = c.id AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id) ORDER BY m.id LIMIT 1)`;
+const diaDoSocioSql = sql<string | null>`(SELECT to_char(m.dia, 'YYYY-MM-DD') FROM fin_socio_movimento m
+  WHERE m.conta_pagar_id = c.id AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id) ORDER BY m.id LIMIT 1)`;
+
 async function despesaFixaDaConta(db: Banco, contaId: number): Promise<DespesaFixaDaConta | null> {
   const l = (
     await sql<{ id: number; descricao: string; mes: string; automatica: boolean; herdou: boolean; rateio: DespesaFixaDaConta["rateio"] | null }>`
@@ -432,8 +438,8 @@ async function despesaFixaDaConta(db: Banco, contaId: number): Promise<DespesaFi
 
 async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem: Pick<Ator, "usuarioId" | "cargoAtivo">): Promise<DetalheDaContaAPagar> {
   const conta = (
-    await sql<{ id: number; origem: "manual" | "compra" | "despesa_fixa" | "motoboy"; entrada: string | null; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
-      SELECT c.id, c.origem, (SELECT k.movimento_id::text FROM fin_conta_pagar_compra k WHERE k.conta_id = c.id) AS entrada, u.nome AS criado_por, c.criado_por AS criado_por_id, to_char(c.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS criado_em,
+    await sql<{ id: number; origem: "manual" | "compra" | "despesa_fixa" | "motoboy"; socio: string | null; socio_dia: string | null; entrada: string | null; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
+      SELECT c.id, c.origem, ${pagaPeloSocioSql} AS socio, ${diaDoSocioSql} AS socio_dia, (SELECT k.movimento_id::text FROM fin_conta_pagar_compra k WHERE k.conta_id = c.id) AS entrada, u.nome AS criado_por, c.criado_por AS criado_por_id, to_char(c.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS criado_em,
         x.motivo, ux.nome AS cancelou, to_char(x.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS cancelado_em
       FROM fin_conta_pagar c JOIN usuario u ON u.id = c.criado_por
       LEFT JOIN fin_conta_pagar_cancelamento x ON x.conta_id = c.id LEFT JOIN usuario ux ON ux.id = x.por
@@ -474,6 +480,8 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     entradaId: conta.entrada === null ? null : Number(conta.entrada),
     // A despesa fixa e o mês, com o rateio da versão do modelo que gerou a conta (origem "despesa_fixa", E30 PR 7).
     despesaFixa: conta.origem === "despesa_fixa" ? await despesaFixaDaConta(db, contaId) : null,
+    // Paga com o dinheiro do sócio (aporte em vigor; D58): aguardando o registro na conta.
+    pagaPeloSocio: conta.socio && !cancelada ? { socio: conta.socio, dia: conta.socio_dia! } : null,
     // A prestação do motoboy (origem "motoboy", E30 PR 8).
     prestacao:
       conta.origem === "motoboy"
@@ -490,7 +498,8 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     criadoPor: conta.criado_por,
     criadoEm: conta.criado_em,
     // Conta com pagamento em vigor não muda nem é cancelada (D20): estorne o pagamento antes.
-    podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar") && !cancelada && !emVigor,
+    // Paga pelo sócio (aporte em vigor; revisão do PR 775, B1 e L3): nem muda, nem é cancelada, nem recebe pagamento.
+    podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar") && !cancelada && !emVigor && !(conta.socio && !cancelada),
     aprovacao,
     aprovacoes,
     // Aprova quem tem a ação, a conta ainda a aprovar e a pessoa não criou a conta nem gravou nenhuma versão dela (D14).
@@ -501,7 +510,7 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
       !todasAsVersoes.some((v) => v.porId === quem.usuarioId),
     baixas,
     pagoPorParcela,
-    podePagar: pode(quem.cargoAtivo, "financeiro.gerenciar") && (situacao === "aprovada" || situacao === "paga_em_parte"),
+    podePagar: pode(quem.cargoAtivo, "financeiro.gerenciar") && (situacao === "aprovada" || situacao === "paga_em_parte") && !conta.socio,
   };
 }
 
@@ -631,9 +640,10 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
   const situacoes =
     d.situacao === undefined ? null : d.situacao === "em_aberto" ? ["a_aprovar", "aprovada", "paga_em_parte"] : [d.situacao];
   const contas = (
-    await sql<{ id: number; cancelada: boolean; aprovadas: number[]; anexos: number }>`
-      SELECT q.id, q.cancelada, q.aprovadas, q.anexos FROM (
+    await sql<{ id: number; cancelada: boolean; aprovadas: number[]; anexos: number; socio: string | null; socio_dia: string | null }>`
+      SELECT q.id, q.cancelada, q.aprovadas, q.anexos, q.socio, q.socio_dia FROM (
         SELECT c.id, x.conta_id IS NOT NULL AS cancelada,
+          ${pagaPeloSocioSql} AS socio, ${diaDoSocioSql} AS socio_dia,
           ARRAY(SELECT ap.versao FROM fin_conta_pagar_aprovacao ap WHERE ap.conta_id = c.id) AS aprovadas,
           (SELECT count(*)::int FROM fin_conta_pagar_anexo a WHERE a.conta_id = c.id) AS anexos,
           ${situacaoSql} AS situacao,
@@ -691,6 +701,7 @@ export async function listarContasAPagar(db: Banco, ator: Ator | null, dados: un
         faltaCentavos: situacao === "cancelada" ? 0 : pagos.reduce((soma, x) => soma + x.faltaCentavos, 0),
         proximoVencimento: situacao === "cancelada" ? null : (v.parcelas.find((p, i) => pagos[i]!.faltaCentavos > 0)?.vencimento ?? null),
         emAberto: situacao === "cancelada" ? [] : v.parcelas.flatMap((p, i) => (pagos[i]!.faltaCentavos > 0 ? [{ numero: p.numero, vencimento: p.vencimento, faltaCentavos: pagos[i]!.faltaCentavos }] : [])),
+        pagaPeloSocio: c.socio && situacao !== "cancelada" ? { socio: c.socio, dia: c.socio_dia! } : null,
       }];
     }),
     podeMudar: pode(quem.cargoAtivo, "financeiro.gerenciar"),
