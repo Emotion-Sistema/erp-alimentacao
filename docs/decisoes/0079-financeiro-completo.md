@@ -1482,8 +1482,12 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   dias úteis, o sem taxa); o depósito do cofre e a transferência; confirmar os exatos; desfazer e a geração; o estorno da importação
   conciliada; as divergências; a virada do dia no fuso da loja (UTC+14 e UTC−12); e as corridas (duas pessoas na mesma linha, a
   conciliação e o estorno da importação nos dois sentidos, desfazer e conciliar, a conciliação e o estorno do pagamento).
-- `packages/banco/testes/migracao-0239.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual; dados gravados antes da
-  ida; as regras por SQL direto como `erp_app` e `erp_worker`; as corridas por SQL direto; a volta recusada com dados e com uma
+- `packages/banco/testes/migracao-0239.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual (e, por fora, nada da
+  0239 sobrando e a regra do estorno da importação igual ao texto da 0232: o "antes" pode vir do molde desfeito pela mesma volta, e
+  a sabotagem da volta ficou verde sem isto); dados gravados antes da ida; as regras por SQL direto como `erp_app` e `erp_worker`; as corridas por SQL direto; a volta recusada com dados e com uma
   conciliação gravada ao mesmo tempo.
 - `packages/dominio/testes/financeiro-extrato.teste.ts`: as leves L1 e L3 do PR 787.
 - `apps/gestao/testes/matriz-api.teste.ts`: as quatro rotas, cargo por cargo.
+- 38 sabotagens (uma por regra: os gatilhos, a trava, os valores, a volta, as permissões por coluna e do worker, o domínio, a
+  sugestão, os dias úteis, as divergências e as leves L1 e L3), num worktree separado, com outro banco, desfeitas por cópia: todas
+  deixaram algum teste vermelho (a da volta, só depois do reforço acima).

@@ -9,6 +9,9 @@
  * nem grava; nada muda nem se apaga; a volta recusada com dados (também com uma conciliação gravada ao mesmo tempo).
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import pg from "pg";
 import { reverterUltima } from "../src/index";
@@ -170,6 +173,13 @@ describe("migração 0239: a conciliação do extrato", () => {
     for (const t of ["fin_conciliacao", "fin_conciliacao_linha", "fin_conciliacao_item", "fin_conciliacao_desfeita", "fin_conciliacao_vigente"]) expect(await existe(t), t).toBe(true);
     expect(await reverterUltima(URL, calado)).toBe("0239");
     expect(await retratoDoBanco(URL)).toEqual(antes);
+    // O "antes" pode vir do molde desfeito por esta mesma volta: confere também, por fora, que nada da 0239 ficou e que a regra do
+    // estorno da importação é exatamente a da 0232 (o texto do arquivo dela).
+    expect(await q("SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND (prosrc ILIKE '%conciliacao%' OR proname ILIKE '%conciliac%' OR proname LIKE 'fin_extrato_estorno_regra_%')")).toEqual([]);
+    expect(await q("SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname ILIKE '%conciliac%'")).toEqual([]);
+    const da0232 = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "migracoes", "0232_financeiro_importar_extrato.up.sql"), "utf8");
+    const corpo = /CREATE FUNCTION fin_extrato_estorno_regra\(\)[^$]*\$\$([\s\S]*?)\$\$;/.exec(da0232)![1];
+    expect((await q<{ s: string }>("SELECT prosrc AS s FROM pg_proc WHERE proname = 'fin_extrato_estorno_regra'"))[0]!.s).toBe(corpo);
   });
 
   it("com o extrato, o pagamento e o valor a receber gravados ANTES da ida: a ida não mexe neles, e eles se conciliam depois", { timeout: 120_000 }, async () => {
