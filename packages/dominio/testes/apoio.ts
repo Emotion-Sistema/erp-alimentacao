@@ -298,6 +298,46 @@ export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app", u
 }
 
 /**
+ * O worker com o LOGIN dele (Segurança S11a-2): `session_user` e `current_user` são `erp_worker`, como na homologação, onde o
+ * worker entra com a senha do servidor. O `bancoDoPapel` entra como o superusuário dos testes e só troca de papel (`role=`):
+ * a conexão pode voltar a ser superusuário (`RESET ROLE`), não precisa do CONNECT no banco e não pega as regras do papel. As
+ * permissões são as mesmas (PERMISSOES_DAS_TABELAS, aplicadas aqui). Só no banco de teste e fora de produção.
+ * A senha: o papel vale para o servidor inteiro, e vários arquivos de teste ligam o mesmo login ao mesmo tempo; por isso ela
+ * sai do endereço do superusuário dos testes (o usuário, a senha e o servidor; não do banco), igual para todos. Quem a calcula
+ * já tem o superusuário: não dá nada a mais.
+ */
+export function urlDoLoginDoWorker(url = urlDoBancoDeTeste()): string {
+  const u = new URL(url);
+  const senha = createHash("sha256").update(`erp_worker-teste:${u.username}:${u.password}@${u.host}`).digest("hex");
+  u.username = "erp_worker";
+  u.password = senha;
+  // O plano genérico sempre, como no bancoDoPapel (a permissão de toda tabela da consulta do gatilho aparece no primeiro teste).
+  u.search = "";
+  u.searchParams.set("options", "-c plan_cache_mode=force_generic_plan");
+  return u.href;
+}
+
+export async function loginDoWorker(db: Banco, url = urlDoBancoDeTeste()): Promise<Banco> {
+  if (process.env.NODE_ENV === "production") throw new Error("O login do worker nos testes é recusado em produção.");
+  if (!/_teste$/.test(nomeDoBancoNaUrl(url))) throw new Error("O login do worker só no banco de teste (terminado em _teste).");
+  await bancoDoPapel(db, "erp_worker", url).then((b) => b.destroy());
+  await sql`DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_worker', current_database()); END $$`.execute(db);
+  const doWorker = urlDoLoginDoWorker(url);
+  const tentar = criarBanco(doWorker, 1);
+  const entra = await sql`SELECT 1`.execute(tentar).then(() => true, () => false);
+  await tentar.destroy();
+  if (!entra) {
+    const senha = decodeURIComponent(new URL(doWorker).password);
+    // O comando com a senha não vai para o registro do PostgreSQL se der erro.
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL log_min_error_statement = panic`.execute(trx);
+      await sql.raw(`ALTER ROLE erp_worker LOGIN PASSWORD '${senha}'`).execute(trx);
+    });
+  }
+  return criarBanco(doWorker, 4);
+}
+
+/**
  * O worker na conferência pedida pela loja (Portão 3, M2): a loja pede a conferência e quem consulta o provedor e confirma
  * é o worker, pela conexão do papel dele. Nos testes, a ConferenciaPedida do "Pagar" e do "Simular pagamento".
  */

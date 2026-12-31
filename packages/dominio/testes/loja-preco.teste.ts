@@ -219,6 +219,9 @@ async function forjar(c: Conta, itens: ItemForjado[], o: { subtotal?: number; en
   const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
   const versao = (await sql<{ id: number }>`SELECT id FROM convenio_versao WHERE convenio_id = ${c.convenioId} ORDER BY versao DESC LIMIT 1`.execute(db)).rows[0]!.id;
   return loja.transaction().execute(async (trx) => {
+    // A sessão da própria conta nesta transação (Segurança S8g, migração 0237): o forjador tem o segredo do cliente, e o teste
+    // mede só as outras conferências (o preço).
+    await sql`SELECT set_config('erp.loja_sessao', ${c.segredo}, true)`.execute(trx);
     const sistema = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(trx)).rows[0]!.id;
     const hoje = (await sql<{ d: string }>`SELECT hoje_na_loja()::text AS d`.execute(trx)).rows[0]!.d;
     const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Forjado', ${sistema}) RETURNING id`.execute(trx)).rows[0]!.id;

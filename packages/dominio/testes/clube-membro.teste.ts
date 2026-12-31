@@ -153,7 +153,9 @@ async function novaConta(banco: Banco = loja) {
   const { codigoDeTeste } = await pedirCodigoDeEntrada(banco, { email }, enviadorSimulado);
   const r = await entrarComCodigo(banco, { email, codigo: codigoDeTeste, cadastro: { nome: `Cliente Clube ${s}`, telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
-  return { email, segredo: r.segredo, contaId: (await contaDaSessao(banco, r.segredo))!.contaId };
+  const contaId = (await contaDaSessao(banco, r.segredo))!.contaId;
+  segredoDe.set(contaId, r.segredo);
+  return { email, segredo: r.segredo, contaId };
 }
 type Conta = Awaited<ReturnType<typeof novaConta>>;
 /** O cadastro do Clube completo e válido (CPF de teste novo, 30 e poucos anos). */
@@ -564,6 +566,8 @@ describe("desconto do app (revisão e Pagar)", () => {
  * Grava direto, como a loja comprometida: um pedido com itens (como o "Pagar": o preço gravado no item) e o pedido online
  * com o desconto dado, numa transação desfeita. Sem `itens`, 10 sucos (R$ 100,00). `antes` roda antes do pedido online.
  */
+/** O segredo da sessão de cada conta do teste (a loja comprometida dos testes do desconto o tem). */
+const segredoDe = new Map<number, string>();
 async function forjar(
   contaId: number | null,
   d: { desconto: number; versao: number | null; tipo?: string; itens?: { produtoId: number; quantidade: number }[]; antes?: (trx: Banco) => Promise<void> },
@@ -573,6 +577,8 @@ async function forjar(
   const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(loja)).rows[0]!.id;
   const itens = d.itens ?? [{ produtoId: suco, quantidade: 10 }];
   return banco.transaction().execute(async (trx) => {
+    // A loja comprometida destes testes tem o segredo do cliente (Segurança S8g, migração 0237): mede só o desconto.
+    if (contaId !== null) await sql`SELECT set_config('erp.loja_sessao', ${segredoDe.get(contaId) ?? ""}, true)`.execute(trx);
     let subtotal = 0;
     const pedido = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Forjado', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
     const p = await travarPedido(trx, { unidadeId: unidade, usuarioId: autor }, pedido);
