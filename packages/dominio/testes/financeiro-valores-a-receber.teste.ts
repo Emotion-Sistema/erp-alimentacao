@@ -340,6 +340,13 @@ describe("o caminho de verdade do caixa: a venda no cartão vira valor a receber
       ["quitacao", 300, 9, maisDias(dia, 28), 3],
     ]);
     expect((await atuais(ids)).find((x) => x.bandeira === "Mastercard" && x.fato === "pagamento")).toMatchObject({ taxa: 80, versao: 2 });
+    // A versão nova da MESMA regra (a de todas as bandeiras do débito, que só tinha a 1): ganha, e só a quitação no débito Visa
+    // (que usava essa regra) é calculada de novo. 700 × 2,05% = 14,35 → 14; cai em 3 dias.
+    const debito = (await verTaxas(app, socio)).taxas.find((x) => x.maquininha === "caixa" && x.forma === "debito" && x.bandeira === null)!;
+    expect(debito.versoes).toHaveLength(1);
+    await mudarTaxa(app, socio, { chave: ch(), id: debito.id, versao: 1, motivo: "Contrato do débito corrigido", empresa: "Maquininha fictícia", taxaMilesimos: 2050, prazoDias: 3, vigenteDesde: "2020-01-01" });
+    expect(await lancarValoresAReceber(worker)).toMatchObject({ recalculados: 1, falhas: 0 });
+    expect((await atuais(ids)).find((x) => x.fato === "quitacao" && x.forma === "debito")).toMatchObject({ taxa: 14, data: maisDias(dia, 3), versao: 3 });
   });
 });
 
