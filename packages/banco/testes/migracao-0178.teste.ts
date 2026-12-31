@@ -32,7 +32,7 @@ const SEM_A_LOJA = { public: false, erp_app: true, erp_worker: true, erp_loja: f
 const COM_A_LOJA = { ...SEM_A_LOJA, erp_loja: true };
 
 describe("migração 0178: a loja executa clube_pontos_algum_vencido", () => {
-  it("antes, ida, volta e ida: só a permissão da loja muda; a função fica igual (sim ou não, sem SECURITY DEFINER, caminho fixo)", { timeout: 120_000 }, async () => {
+  it("antes, ida, volta e ida: só a permissão da loja muda; a função fica igual (sim ou não, sem SECURITY DEFINER, caminho fixo)", async () => {
     const antes = await definicao();
     expect(await forma()).toEqual(FORMA);
     expect(await permissoes()).toEqual(SEM_A_LOJA);

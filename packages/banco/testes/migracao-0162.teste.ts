@@ -25,7 +25,7 @@ const SETE = "TABLE(senha integer, situacao text, pronto_em timestamp with time 
 const CINCO = "TABLE(senha integer, situacao text, pronto_em timestamp with time zone, modo text, origem text)";
 
 describe("migração 0162: a mesa no Pronto da TV", () => {
-  it("ida, volta e ida: sete colunas na ida; na volta, a função da 0157 letra por letra; a mesma segurança", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida: sete colunas na ida; na volta, a função da 0157 letra por letra; a mesma segurança", async () => {
     const da0157 = await definicao();
     expect(await forma()).toEqual({ resultado: CINCO, ...SEGURA });
     await ida();

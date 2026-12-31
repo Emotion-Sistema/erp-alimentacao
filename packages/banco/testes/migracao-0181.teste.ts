@@ -82,7 +82,7 @@ async function comoPapel<T>(papel: string, fn: (x: pg.Client) => Promise<T>): Pr
 }
 
 describe("migração 0181: o pacote contábil do mês", () => {
-  it("ida e volta sem dados; ida de novo", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados; ida de novo", async () => {
     expect(await tabelas()).toEqual([]);
     await ida();
     expect(await tabelas()).toEqual(TABELAS);
@@ -93,7 +93,7 @@ describe("migração 0181: o pacote contábil do mês", () => {
     await ida();
   });
 
-  it("dados da empresa: CNPJ com os dígitos certos, razão social sem espaço sobrando; a hora é a do banco; nada muda nem se apaga", { timeout: 60_000 }, async () => {
+  it("dados da empresa: CNPJ com os dígitos certos, razão social sem espaço sobrando; a hora é a do banco; nada muda nem se apaga", async () => {
     const b = await base();
     await expect(cadastro(b.unidade, b.pessoa, RAZAO, "12345678000100")).rejects.toThrow(/empresa_cadastro_cnpj_check/);
     await expect(cadastro(b.unidade, b.pessoa, RAZAO, "12.345.678/0001-95")).rejects.toThrow(/empresa_cadastro_cnpj_check/);
@@ -112,7 +112,7 @@ describe("migração 0181: o pacote contábil do mês", () => {
     await expect(cadastro(b.unidade, b.pessoa, RAZAO, CNPJ_A, "Casa\u200bFictícia")).rejects.toThrow(/empresa_cadastro_nome_fantasia_check/);
   });
 
-  it("o pacote é de um mês que já acabou na loja, um por loja e mês, no 1º dia do mês; nada muda", { timeout: 60_000 }, async () => {
+  it("o pacote é de um mês que já acabou na loja, um por loja e mês, no 1º dia do mês; nada muda", async () => {
     const b = await base();
     await expect(pacote(b.unidade, b.pessoa, await mesDeHojeNaLoja())).rejects.toThrow(/ainda não terminou na loja/);
     await expect(pacote(b.unidade, b.pessoa, "2026-03-15")).rejects.toThrow(/contabil_pacote_competencia_check/);
@@ -125,7 +125,7 @@ describe("migração 0181: o pacote contábil do mês", () => {
     await expect(q("TRUNCATE contabil_pacote CASCADE")).rejects.toThrow(SEM_TRUNCATE("contabil_pacote"));
   });
 
-  it("versões: a 1, depois só com mudança (a mesma fotografia é a mesma versão), em ordem, com a lista do que mudou; a impressão é o sha256 da fotografia", { timeout: 60_000 }, async () => {
+  it("versões: a 1, depois só com mudança (a mesma fotografia é a mesma versão), em ordem, com a lista do que mudou; a impressão é o sha256 da fotografia", async () => {
     const b = await base();
     const cad = await cadastro(b.unidade, b.pessoa);
     const p = await pacote(b.unidade, b.pessoa, "2026-04-01");
@@ -161,7 +161,7 @@ describe("migração 0181: o pacote contábil do mês", () => {
     expect(v4!.agora).toBe(true);
   });
 
-  it("a fotografia bate com o mês e com os dados da empresa de agora, da mesma loja", { timeout: 60_000 }, async () => {
+  it("a fotografia bate com o mês e com os dados da empresa de agora, da mesma loja", async () => {
     const b = await base();
     const antigo = await cadastro(b.unidade, b.pessoa);
     const daOutra = await cadastro(b.outra, b.pessoa, "OUTRA EMPRESA FICTICIA LTDA", CNPJ_B);
@@ -187,7 +187,7 @@ describe("migração 0181: o pacote contábil do mês", () => {
     await expect(versao(p, 2, novo, fotografia("2026-05", 1, nova), b.pessoa, ["nada"])).rejects.toThrow(/Nada mudou desde a versão 1/);
   });
 
-  it("duas gerações ao mesmo tempo: a segunda espera a primeira e vê a versão dela (não grava duas versões 2)", { timeout: 60_000 }, async () => {
+  it("duas gerações ao mesmo tempo: a segunda espera a primeira e vê a versão dela (não grava duas versões 2)", async () => {
     const b = await base();
     const cad = await cadastro(b.unidade, b.pessoa);
     const p = await pacote(b.unidade, b.pessoa, "2026-06-01");
@@ -217,7 +217,7 @@ describe("migração 0181: o pacote contábil do mês", () => {
     expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM contabil_pacote_versao WHERE pacote_id = $1", [p]))[0]!.n).toBe(2);
   });
 
-  it("entrega: Enviado de hoje para trás (até o dia da versão), por onde foi; Recebido depois do envio, uma vez; nada muda", { timeout: 60_000 }, async () => {
+  it("entrega: Enviado de hoje para trás (até o dia da versão), por onde foi; Recebido depois do envio, uma vez; nada muda", async () => {
     const b = await base();
     const cad = await cadastro(b.unidade, b.pessoa);
     const p = await pacote(b.unidade, b.pessoa, "2026-07-01");
@@ -242,7 +242,7 @@ describe("migração 0181: o pacote contábil do mês", () => {
     expect(hora!.agora).toBe(true);
   });
 
-  it("o mês acabou e o dia são os da LOJA, no fuso dela: virada de setembro para outubro com o relógio fixado, com a sessão em UTC e em outro fuso", { timeout: 60_000 }, async () => {
+  it("o mês acabou e o dia são os da LOJA, no fuso dela: virada de setembro para outubro com o relógio fixado, com a sessão em UTC e em outro fuso", async () => {
     const b = await base();
     await q("UPDATE unidade SET fuso_horario = 'Asia/Tokyo' WHERE id = $1", [b.outra]);
     const acabou = async (unidade: number, em: string) =>
@@ -268,7 +268,7 @@ describe("migração 0181: o pacote contábil do mês", () => {
     expect((await q<{ r: boolean }>("SELECT contabil_mes_acabou(-1, '2026-09-01', now()) AS r"))[0]!.r).toBe(false);
   });
 
-  it("papéis: o worker só lê as quatro tabelas; a gestão grava (e trava a linha com FOR UPDATE nos gatilhos)", { timeout: 60_000 }, async () => {
+  it("papéis: o worker só lê as quatro tabelas; a gestão grava (e trava a linha com FOR UPDATE nos gatilhos)", async () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     for (const t of TABELAS) {
@@ -299,7 +299,7 @@ describe("migração 0181: o pacote contábil do mês", () => {
     });
   });
 
-  it("com dados, a volta é recusada (o histórico não se apaga); num banco novo sem dados, volta", { timeout: 120_000 }, async () => {
+  it("com dados, a volta é recusada (o histórico não se apaga); num banco novo sem dados, volta", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0181 não volta/);
     expect(await tabelas()).toEqual(TABELAS);
     await recomecar();

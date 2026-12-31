@@ -70,7 +70,7 @@ const marcar = (x: Pick<pg.Client, "query">, unidade: number, dia: string, aviso
   ]);
 
 describe("migração 0230: o resumo do dia das contas a pagar", () => {
-  it("ida e volta sem dados: a volta deixa o banco exatamente como antes", { timeout: 180_000 }, async () => {
+  it("ida e volta sem dados: a volta deixa o banco exatamente como antes", async () => {
     expect(await existe("fin_conta_pagar_resumo")).toBe(false);
     const antes = await retratoDoBanco(URL);
     await ida();
@@ -83,7 +83,7 @@ describe("migração 0230: o resumo do dia das contas a pagar", () => {
     await ida();
   });
 
-  it("as pendências do dia: atrasadas, de hoje (a conta com as duas conta uma vez, como atrasada) e o total; o resto não entra", { timeout: 60_000 }, async () => {
+  it("as pendências do dia: atrasadas, de hoje (a conta com as duas conta uma vez, como atrasada) e o total; o resto não entra", async () => {
     const b = await base();
     const pend = async (dia: string) => (await q<{ atrasadas: number; vencem_hoje: number; falta: string }>("SELECT atrasadas, vencem_hoje, falta_centavos::text AS falta FROM fin_conta_pagar_pendencias($1, $2)", [b.unidade, dia]))[0];
     expect(await pend("2026-12-20")).toEqual({ atrasadas: 0, vencem_hoje: 0, falta: "0" });
@@ -104,7 +104,7 @@ describe("migração 0230: o resumo do dia das contas a pagar", () => {
     expect((await q("SELECT * FROM fin_conta_pagar_pendencias($1, '2026-12-20')", [outra.unidade]))[0]).toEqual({ atrasadas: 0, vencem_hoje: 0, falta_centavos: "0" });
   });
 
-  it("um por loja por dia e um por aviso; os CHECK; nada muda nem se apaga; só o worker grava, por coluna, e a gestão só lê", { timeout: 60_000 }, async () => {
+  it("um por loja por dia e um por aviso; os CHECK; nada muda nem se apaga; só o worker grava, por coluna, e a gestão só lê", async () => {
     const b = await base();
     const outra = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
@@ -133,7 +133,7 @@ describe("migração 0230: o resumo do dia das contas a pagar", () => {
     await expect(q("TRUNCATE fin_conta_pagar_resumo")).rejects.toThrow(/não pode ser alterado nem apagado/);
   });
 
-  it("resolvido: no fim do dia da loja; antes, só quando não resta nenhuma", { timeout: 60_000 }, async () => {
+  it("resolvido: no fim do dia da loja; antes, só quando não resta nenhuma", async () => {
     const b = await base();
     const resolvido = async (aviso: number) => (await q<{ r: Date | null }>("SELECT fin_conta_pagar_resumo_resolvido_em($1) AS r", [aviso]))[0]!.r;
     const fuso = (await q<{ f: string }>("SELECT fuso_horario AS f FROM unidade WHERE id = $1", [b.unidade]))[0]!.f;
@@ -169,7 +169,7 @@ describe("migração 0230: o resumo do dia das contas a pagar", () => {
     expect(await resolvido(futuro)).toBeNull();
   });
 
-  it("com resumo registrado, a volta é recusada; sem, volta", { timeout: 120_000 }, async () => {
+  it("com resumo registrado, a volta é recusada; sem, volta", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0230 não volta/);
     expect(await existe("fin_conta_pagar_resumo")).toBe(true);
     await recomecar();
@@ -177,7 +177,7 @@ describe("migração 0230: o resumo do dia das contas a pagar", () => {
     await ida();
   });
 
-  it("num banco sem dados, um resumo gravado ao mesmo tempo faz a volta esperar e ser recusada", { timeout: 120_000 }, async () => {
+  it("num banco sem dados, um resumo gravado ao mesmo tempo faz a volta esperar e ser recusada", async () => {
     await recomecar();
     const b = await base();
     const aviso = await novoAviso(b.unidade);

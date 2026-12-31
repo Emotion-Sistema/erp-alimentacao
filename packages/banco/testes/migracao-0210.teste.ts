@@ -18,7 +18,7 @@ const pode = async (papel: string, f: string) => (await q<{ ok: boolean }>("SELE
 const papelExiste = async (papel: string) => (await q("SELECT 1 FROM pg_roles WHERE rolname = $1", [papel])).length > 0;
 
 describe("migração 0210: os presentes do worker, uma conta por transação", () => {
-  it("ida, volta e ida de novo: as duas funções só do worker, com o caminho de busca fixo; a antiga não muda", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida de novo: as duas funções só do worker, com o caminho de busca fixo; a antiga não muda", async () => {
     const antes = await antiga();
     expect(await existem()).toEqual([]);
     await ida();

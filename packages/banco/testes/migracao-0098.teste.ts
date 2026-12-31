@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { bancoDaMigracao } from "./apoio";
 
-const { q, depois, ida, volta } = bancoDaMigracao("0098");
+const { q, ida, volta } = bancoDaMigracao("0098");
 
 const NOVAS = [
   "cliente_dados_reconferir_clube()",
@@ -44,8 +44,8 @@ const funcoesNovas = async () => (await q<{ f: string }>("SELECT p.oid::regproce
 const gatilhos = async () => (await q<{ t: string }>("SELECT tgname::text AS t FROM pg_trigger WHERE tgname = ANY($1)", [GATILHOS])).map((r) => r.t).sort();
 const motivoDoFim = async () => (await q<{ d: string }>("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'clube_membro_fim_motivo_check'"))[0]!.d;
 const aceite = async () => (await q<{ v: string }>("SELECT clube_versao_do_aceite('clube') AS v"))[0]!.v;
-/** A ida aplica também as migrações depois da 0098: a 0100 (parte 7 do Clube) troca o aceite de novo, para 2026-12-24b. */
-const aceiteDaIda = () => (depois.some((v) => v >= "0100") ? "2026-12-24b" : "2026-12-24");
+/** A ida aplica só a 0098 (a 0100, parte 7 do Clube, que troca o aceite de novo para 2026-12-24b, não entra neste teste). */
+const aceiteDaIda = () => "2026-12-24";
 /** Quem executa o presente de aniversário de uma conta e as funções novas da loja. */
 const execucao = async () =>
   (
@@ -71,7 +71,7 @@ async function voltaRecusada(preparar: string[]) {
 }
 
 describe("migração 0098: troca só na loja, cortesia pedida e a reconferência; ida, volta e ida", () => {
-  it("a ida cria e troca; a volta devolve as funções letra por letra; recusada com alteração, membro tirado ou cortesia pedida", { timeout: 120_000 }, async () => {
+  it("a ida cria e troca; a volta devolve as funções letra por letra; recusada com alteração, membro tirado ou cortesia pedida", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await gatilhos()).toEqual([]);
     // Como a implantação deixava antes (permissoesDaLoja da 0097): a loja executava o presente de aniversário de uma conta.

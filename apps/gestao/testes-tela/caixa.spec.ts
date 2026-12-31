@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { abrirLojaParaOTeste, consultar, entrar, itensDoMenuAgrupado, semEstouroDeLargura, SENHA, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, itensDoMenuAgrupado, operadorDoCaixa, semEstouroDeLargura, SENHA, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 
 // Caixa (E17 parte 1, decisão 0038): o caixa confere a lista, conta o troco, abre, faz uma sangria com a
 // senha do supervisor e fecha às cegas. O gerente muda o limite da gaveta. Só dados fictícios.
@@ -96,7 +96,7 @@ test("o gerente reconta os envelopes, vê o fechamento com diferença e confere 
   const sit = await (await caixa.request.get("/api/caixa")).json();
   if (!sit.sessao) {
     const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
-    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 1, "2000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(caixa.request), terminalId: livre, fundo: { "5000": 1, "2000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
     expect(r.ok()).toBe(true);
   }
   const numero = `T${Date.now() % 1000000000}`;
@@ -293,7 +293,7 @@ test("o atendente pede a conta; o caixa recebe em dinheiro com troco e a conta f
   await entrar(caixa, "caixa");
   const sit = await (await caixa.request.get("/api/caixa")).json();
   if (!sit.sessao) {
-    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(caixa.request), terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
     expect(r.ok()).toBeTruthy();
   }
   await caixa.goto("/caixa/receber");
@@ -339,7 +339,7 @@ test("o programador (19/12/2026: \"Programador pode fazer tudo!!!\") abre o caix
   await lado.getByRole("link", { name: "Caixa: início do turno" }).click();
   await expect(prog).toHaveURL(/\/caixa$/);
   const sit = await (await prog.request.get("/api/caixa")).json();
-  const r = await prog.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-prog-abrir-${Date.now()}` } });
+  const r = await prog.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(prog.request), terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-prog-abrir-${Date.now()}` } });
   expect(r.ok()).toBeTruthy();
   await prog.reload();
   await expect(prog.getByTestId("caixa-aberto")).toBeVisible();
@@ -388,7 +388,7 @@ test("o caixa divide a conta em partes iguais e recebe a parte de cada um", asyn
   await entrar(caixa, "caixa");
   const sit = await (await caixa.request.get("/api/caixa")).json();
   if (!sit.sessao) {
-    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(caixa.request), terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
     expect(r.ok()).toBeTruthy();
   }
   await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);
@@ -423,7 +423,7 @@ test("desconto de funcionário, conta do funcionário e quitação no caixa", as
   await entrar(caixa, "caixa");
   const sit = await (await caixa.request.get("/api/caixa")).json();
   if (!sit.sessao) {
-    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(caixa.request), terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
     expect(r.ok()).toBeTruthy();
   }
   await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);
@@ -464,7 +464,7 @@ test("sem ninguém ao lado: o caixa pede a sangria pelo sistema e o gerente apro
   const sit = await (await page.request.get("/api/caixa")).json();
   if (!sit.sessao) {
     const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
-    expect((await page.request.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } })).ok()).toBe(true);
+    expect((await page.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(page.request), terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } })).ok()).toBe(true);
     await page.reload();
   }
   await page.getByRole("button", { name: "Sangria" }).click();
@@ -508,7 +508,7 @@ test("contagem surpresa do gerente e passagem de caixa", async ({ page, browser 
   const sit = await (await caixa.request.get("/api/caixa")).json();
   if (!sit.sessao) {
     const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
-    expect((await caixa.request.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } })).ok()).toBe(true);
+    expect((await caixa.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(caixa.request), terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } })).ok()).toBe(true);
     await caixa.reload();
   }
 

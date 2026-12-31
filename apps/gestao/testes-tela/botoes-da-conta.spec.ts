@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, fecharPedidosAbertos, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, fecharPedidosAbertos, operadorDoCaixa, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * Receber do caixa: os botões em forma de link ("Tirar" uma pessoa da divisão, "Receber da mesa toda") têm o estilo do
@@ -26,7 +26,7 @@ test("dividir a conta: os botões em forma de link têm o estilo do sistema", as
   await entrar(caixa, "caixa");
   const sit = (await (await caixa.request.get("/api/caixa")).json()) as { sessao: unknown; terminais: { id: number; ocupadoPor: string | null }[]; checklist: string[] };
   if (!sit.sessao) {
-    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t) => !t.ocupadoPor)!.id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-botoes-${Date.now()}` } });
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(caixa.request), terminalId: sit.terminais.find((t) => !t.ocupadoPor)!.id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-botoes-${Date.now()}` } });
     expect(r.ok()).toBeTruthy();
   }
   await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);

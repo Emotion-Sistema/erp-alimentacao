@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { CepIndisponivel, type BuscadorDeCep, type EnderecoDoCep } from "./cep";
-import { contaDaSessao } from "./cliente-conta";
+import { contaDaSessao, sessaoTerminouNoMeio } from "./cliente-conta";
 import { descontoDoClube, textoDoPercentual, type HorarioDoDesconto, type ResultadoDoDesconto } from "./clube-comum";
 import {
   ENTRADA_PARA_CONFERIR,
@@ -192,9 +192,16 @@ export const CLUBE_FECHADO = "O Clube E-MOTION ainda não começou. Você pode p
 export const MENOR_DE_IDADE = `O Clube é para quem tem ${IDADE_MINIMA_DO_CLUBE} anos ou mais. Você pode pedir normalmente, sem o Clube.`;
 
 type TipoDeEvento = "clube_entrou" | "clube_saiu" | "clube_endereco_mudou" | "clube_ofertas_mudaram" | "alergias_mudaram" | "alergias_retiradas" | "clube_recusado";
-const evento = (db: Banco, contaId: number, tipo: TipoDeEvento) => sql`INSERT INTO cliente_evento (conta_id, tipo) VALUES (${contaId}, ${tipo})`.execute(db);
-const aceite = (db: Banco, contaId: number, tipo: "clube" | "alergias" | "ofertas", versao: string) =>
-  sql`INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (${contaId}, ${tipo}, ${versao})`.execute(db);
+/** O segredo da sessão nesta transação (Segurança S8e, migração 0227): a loja só grava o registro e o aceite do cliente dela. */
+const comASessao = (trx: Banco, segredo: unknown) => sql`SELECT set_config('erp.loja_sessao', ${segredo as string}, true)`.execute(trx);
+const evento = async (trx: Banco, contaId: number, tipo: TipoDeEvento, segredo: unknown) => {
+  await comASessao(trx, segredo);
+  await sql`INSERT INTO cliente_evento (conta_id, tipo) VALUES (${contaId}, ${tipo})`.execute(trx);
+};
+const aceite = async (trx: Banco, contaId: number, tipo: "clube" | "alergias" | "ofertas", versao: string, segredo: unknown) => {
+  await comASessao(trx, segredo);
+  await sql`INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (${contaId}, ${tipo}, ${versao})`.execute(trx);
+};
 const travarConta = (trx: Banco, contaId: number) => sql`SELECT pg_advisory_xact_lock(hashtext(${`clube_membro:${contaId}`}))`.execute(trx);
 const membroAtivo = async (db: Banco, contaId: number) =>
   (await sql<{ id: number | null }>`SELECT clube_membro_ativo(${contaId}) AS id`.execute(db)).rows[0]?.id ?? null;
@@ -412,7 +419,9 @@ export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown,
       await travarConta(trx, contaId);
       if (await membroAtivo(trx, contaId)) throw new ErroDeRegra("conflito", "Você já está no Clube.");
       // Tudo pelo banco, numa função só (revisão do PR 396, item 2): os aceites, a conferência e, sem coincidência, o membro,
-      // o cadastro, as alergias e o evento. A loja não insere direto no Clube.
+      // o cadastro, as alergias e o evento. A loja não insere direto no Clube. A função exige o segredo da sessão da conta nesta
+      // transação (Segurança S8e, B1 da revisão do PR 797).
+      await comASessao(trx, segredo);
       return (
         await sql<{ r: "livre" | "conferir" | "em_conferencia" }>`
           SELECT clube_entrada_conferir(${contaId}, ${resumo}, ${cifrado}, ${d.nascimento}::date, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb, ${ofertas},
@@ -421,6 +430,7 @@ export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown,
       ).rows[0]!.r;
     });
   } catch (e) {
+    if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
     // O CPF único do cadastro do Clube (clube_membro_dados_cpf) não chega aqui (revisão do PR 396, item 6): só a função da
     // entrada e a liberação gravam o cadastro, as duas com a trava do CPF e a comparação antes; o mesmo CPF de outra conta
     // vira "para conferir" lá dentro. Se um dia chegar, é erro do sistema (500), não uma resposta ao cliente.
@@ -453,7 +463,7 @@ export async function mudarEnderecoDoClube(db: Banco, segredo: unknown, dados: u
       await sql<{ m: boolean | null }>`SELECT loja_clube_mudar_endereco(${sessao.segredo}, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb) AS m`.execute(trx)
     ).rows[0]!.m;
     if (mudou === null) throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
-    if (mudou) await evento(trx, contaId, "clube_endereco_mudou");
+    if (mudou) await evento(trx, contaId, "clube_endereco_mudou", segredo);
   });
   return clubeDaConta(db, sessao);
 }
@@ -475,8 +485,8 @@ export async function mudarOfertasDoClube(db: Banco, segredo: unknown, dados: un
     const mudou = (await sql<{ m: boolean | null }>`SELECT loja_clube_mudar_ofertas(${sessao.segredo}, ${d.ofertas}) AS m`.execute(trx)).rows[0]!.m;
     if (mudou === null) throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
     if (!mudou) return;
-    if (d.ofertas) await aceite(trx, contaId, "ofertas", d.versao);
-    await evento(trx, contaId, "clube_ofertas_mudaram");
+    if (d.ofertas) await aceite(trx, contaId, "ofertas", d.versao, segredo);
+    await evento(trx, contaId, "clube_ofertas_mudaram", segredo);
   });
   return clubeDaConta(db, sessao);
 }
@@ -505,15 +515,15 @@ export async function mudarAlergiasDoClube(db: Banco, segredo: unknown, dados: u
     if (!d.alergias) {
       const tirou = (await sql<{ m: boolean | null }>`SELECT loja_clube_tirar_alergias(${sessao.segredo}) AS m`.execute(trx)).rows[0]!.m;
       if (tirou === null) throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
-      if (tirou) await evento(trx, contaId, "alergias_retiradas");
+      if (tirou) await evento(trx, contaId, "alergias_retiradas", segredo);
       return;
     }
-    await aceite(trx, contaId, "alergias", d.versao);
+    await aceite(trx, contaId, "alergias", d.versao, segredo);
     const guardou = (
       await sql<{ m: boolean | null }>`SELECT loja_clube_guardar_alergias(${sessao.segredo}, ${d.alergias.alergenicos}::text[], ${d.alergias.outra}) AS m`.execute(trx)
     ).rows[0]!.m;
     if (guardou === null) throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
-    await evento(trx, contaId, "alergias_mudaram");
+    await evento(trx, contaId, "alergias_mudaram", segredo);
   });
   return clubeDaConta(db, sessao);
 }
@@ -547,7 +557,7 @@ export async function sairDoClube(db: Banco, segredo: unknown, dados: unknown): 
   const contaId = sessao.contaId;
   await db.transaction().execute(async (trx) => {
     if (!(await apagarClubeDaConta(trx, sessao, "cliente"))) throw new ErroDeRegra("conflito", "Você não está no Clube.");
-    await evento(trx, contaId, "clube_saiu");
+    await evento(trx, contaId, "clube_saiu", segredo);
   });
   return clubeDaConta(db, sessao);
 }

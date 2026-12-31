@@ -33,7 +33,7 @@ async function comoPapel<T>(papel: string, fn: (x: pg.Client) => Promise<T>): Pr
 }
 
 describe("migração 0195: os erros da conferência dos pagamentos online", () => {
-  it("vai e volta; a regra da anonimização ganha o Pix desistido e volta igual; a contagem; as permissões; com dados, a volta é recusada", { timeout: 120_000 }, async () => {
+  it("vai e volta; a regra da anonimização ganha o Pix desistido e volta igual; a contagem; as permissões; com dados, a volta é recusada", async () => {
     expect(await existe()).toEqual({ tabela: false, funcao: false });
     const daDe177 = await regra();
     expect(daDe177).not.toContain("pagamento_sem_conferir");

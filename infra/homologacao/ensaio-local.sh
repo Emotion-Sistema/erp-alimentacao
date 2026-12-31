@@ -119,7 +119,7 @@ senha_do_papel_conferida erp_site como_site
 como_site "SELECT count(*) FROM vitrine_produto" >/dev/null || falha "site não lê a vitrine"
 como_site "SELECT count(*) FROM vitrine_categoria" >/dev/null || falha "site não lê as categorias da vitrine"
 como_site "SELECT count(*) FROM vitrine_equipe" >/dev/null || falha "site não lê a equipe autorizada (E25.6)"
-for t in produto usuario pedido estoque_saldo site_vitrine_calculo site_produto_publico equipe_autorizacao equipe_foto equipe_no_site equipe_modelo_autorizacao fin_lancamento_sem_caixa fin_sem_caixa_inicio fin_sem_caixa_fato fin_taxa fin_taxa_versao fin_recebivel fin_recebivel_previsto fin_recebivel_inicio fin_recebivel_fato fin_conta_pagar_resumo fin_compra_sem_prazo_aviso fin_compra_sem_valor_aviso; do
+for t in produto usuario pedido estoque_saldo site_vitrine_calculo site_produto_publico equipe_autorizacao equipe_foto equipe_no_site equipe_modelo_autorizacao fin_lancamento_sem_caixa fin_sem_caixa_inicio fin_sem_caixa_fato fin_taxa fin_taxa_versao fin_recebivel fin_recebivel_previsto fin_recebivel_inicio fin_recebivel_fato fin_conta_pagar_resumo fin_compra_sem_prazo_aviso fin_compra_sem_valor_aviso fin_extrato_modelo fin_extrato_importacao fin_extrato_linha fin_extrato_estorno fin_extrato_linha_valida; do
   como_site "SELECT 1 FROM $t LIMIT 1" 2>/dev/null && falha "site conseguiu ler a tabela interna $t"
 done
 como_site "INSERT INTO site_preco_mudanca (pagina, ligado, por) VALUES ('inicio', true, 1)" 2>/dev/null && falha "site conseguiu gravar"
@@ -140,7 +140,7 @@ como_loja() { como_papel erp_loja ERP_SENHA_LOJA "$1"; }
 senha_do_papel_conferida erp_loja como_loja
 como_loja "SELECT count(*) FROM produto" >/dev/null || falha "a loja não lê o cardápio"
 como_loja "SELECT count(*) FROM loja_pedido" >/dev/null || falha "a loja não lê os pedidos online"
-for t in auditoria sessao caixa_sessao caixa_config fin_lancamento fin_conta fin_conta_saldo_inicial fin_categoria fin_conta_pagar fin_conta_pagar_versao fin_conta_pagar_parcela fin_conta_pagar_cancelamento fin_conta_pagar_anexo fin_conta_pagar_aprovacao fin_conta_pagar_baixa fin_conta_pagar_baixa_comprovante fin_conta_pagar_baixa_estorno fin_conta_pagar_aviso fin_conta_pagar_compra fin_conta_pagar_compra_acerto fin_compra_inicio estoque_entrada_vencimento estoque_entrada_item_informado fin_compra_tentativa fin_compra_falha_aviso fin_despesa_fixa fin_despesa_fixa_versao fin_despesa_fixa_rateio fin_despesa_fixa_aprovacao fin_conta_pagar_despesa_fixa fin_despesa_fixa_falha fin_compra_demora_aviso fin_motoboy_inicio fin_conta_pagar_motoboy fin_conta_pagar_motoboy_acerto fin_automatico_tentativa fin_automatico_aviso convenio_fatura_quitacao empresa_orcamento loja_estorno aparelho_conhecido aparelho_qr aparelho_portao fin_socio_movimento fin_socio_movimento_estorno fin_lancamento_sem_caixa fin_sem_caixa_inicio fin_sem_caixa_fato fin_taxa fin_taxa_versao fin_recebivel fin_recebivel_previsto fin_recebivel_inicio fin_recebivel_fato fin_conta_pagar_resumo fin_compra_sem_prazo_aviso fin_compra_sem_valor_aviso; do
+for t in auditoria sessao caixa_sessao caixa_config fin_lancamento fin_conta fin_conta_saldo_inicial fin_categoria fin_conta_pagar fin_conta_pagar_versao fin_conta_pagar_parcela fin_conta_pagar_cancelamento fin_conta_pagar_anexo fin_conta_pagar_aprovacao fin_conta_pagar_baixa fin_conta_pagar_baixa_comprovante fin_conta_pagar_baixa_estorno fin_conta_pagar_aviso fin_conta_pagar_compra fin_conta_pagar_compra_acerto fin_compra_inicio estoque_entrada_vencimento estoque_entrada_item_informado fin_compra_tentativa fin_compra_falha_aviso fin_despesa_fixa fin_despesa_fixa_versao fin_despesa_fixa_rateio fin_despesa_fixa_aprovacao fin_conta_pagar_despesa_fixa fin_despesa_fixa_falha fin_compra_demora_aviso fin_motoboy_inicio fin_conta_pagar_motoboy fin_conta_pagar_motoboy_acerto fin_automatico_tentativa fin_automatico_aviso convenio_fatura_quitacao empresa_orcamento loja_estorno aparelho_conhecido aparelho_qr aparelho_portao fin_socio_movimento fin_socio_movimento_estorno fin_lancamento_sem_caixa fin_sem_caixa_inicio fin_sem_caixa_fato fin_taxa fin_taxa_versao fin_recebivel fin_recebivel_previsto fin_recebivel_inicio fin_recebivel_fato fin_conta_pagar_resumo fin_compra_sem_prazo_aviso fin_compra_sem_valor_aviso fin_extrato_modelo fin_extrato_importacao fin_extrato_linha fin_extrato_estorno fin_extrato_linha_valida; do
   # A consulta tem de ser RECUSADA por falta de permissão: um erro por outro motivo (a tabela com o nome errado, que não existe)
   # passaria em silêncio (revisão do PR 775, L1).
   if saida="$(como_loja "SELECT * FROM $t LIMIT 1" 2>&1)"; then falha "a loja conseguiu ler a tabela interna $t"; fi
@@ -265,7 +265,10 @@ ok "loja pública (erp_loja) lê o cardápio, não escolhe id nem hora nem gasta
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
 [ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
 [ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "acompanhe_aviso_ligar,acompanhe_aviso_parar,acompanhe_do_link,acompanhe_do_link_em,clube_alteracao_reconferir,clube_avisos_de_vencimento,clube_campanha_resumo,clube_carrinho_guardar,clube_carrinhos_vencer,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_codigos_comanda_limpar,clube_comanda_ganha_pontos_hoje,clube_conta_tem_pedido_pago,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entradas_vencer,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_presente_aniversario,clube_presente_sentimos_falta_dar,clube_presentes_candidatas,loja_clube_apagar_cadastro,loja_clube_cadastro,loja_clube_guardar_alergias,loja_clube_mudar_endereco,loja_clube_mudar_ofertas,loja_clube_tem_alergia,loja_clube_tirar_alergias,loja_conta_anonimizar_pedidos,loja_conta_apagar_dados,loja_conta_dados,loja_conta_entrar,loja_conta_guardar_carrinho,loja_conta_guardar_endereco,loja_conta_mudar_dados,loja_conta_quitada_na_fatura,loja_na_entrega_da_conta,loja_na_entrega_resolvido,loja_na_entrega_suspensa,loja_na_entrega_telefone_conferir,loja_na_entrega_telefone_prazo,loja_na_entrega_telefone_venceu,loja_na_entrega_telefones_vencer,loja_pedido_anonimizar,loja_pedido_anonimizavel,loja_pedido_parado_prazo,loja_pedidos_anonimizar,loja_senha_do_pedido,loja_sessao_da_conta,painel_acesso_recusado,painel_do_token,painel_fila,painel_pareamento_tentar,painel_pareamento_usar,pedido_item_para_quem_limpar,pedido_item_tira_observacao,pedido_senha_dar,producao_descricao_sem_observacao,totem_acesso_recusado,totem_acompanhe_link,totem_batimento,totem_cartao_terminal,totem_chamado_abrir,totem_cobranca_pago_visto,totem_combina_com,totem_conta_arrumar,totem_conta_autorizacao_situacao,totem_conta_autorizar,totem_conta_codigo_novo,totem_conta_conectar,totem_conta_conexao_do_totem,totem_conta_conexao_vale,totem_conta_confirmacao_do_celular,totem_conta_confirmar,totem_conta_do_celular,totem_conta_encerrar,totem_conta_entradas,totem_conta_pedir_confirmacao,totem_conta_premios,totem_conta_previa,totem_conta_sair_celular,totem_conta_saldo_para_trocar,totem_conta_sessao,totem_conta_situacao,totem_conta_ultimo_pedido,totem_do_token,totem_ficha_divergente_avisar,totem_pareamento_tentar,totem_pareamento_usar,totem_repetir_itens,totem_senha_do_pedido,totem_sinal_vigiar,totem_sinal_vigiar_em" ] || falha "aplicativo sem EXECUTE em alguma função (ou com uma que é só da loja ou do worker)"
-[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "acompanhe_aviso_ligar,acompanhe_aviso_parar,acompanhe_do_link,acompanhe_do_link_em,clube_alteracao_certo,clube_alteracao_reconferir,clube_alteracao_tirar,clube_campanha_enviar,clube_campanha_previa,clube_campanha_resumo,clube_carrinho_guardar,clube_codigo_comanda_livre,clube_codigo_comanda_novo,clube_comanda_alerta,clube_comanda_cortesia,clube_comanda_cortesia_disponivel,clube_comanda_ganha_pontos_hoje,clube_comanda_identificar,clube_comanda_para_outra,clube_comanda_tirar,clube_comanda_trocar,clube_conta_tem_pedido_pago,clube_cortesia_disponivel,clube_cortesia_pedir,clube_entrada_conferir,clube_entrada_da_sessao,clube_entrada_liberar,clube_entrada_recusar,clube_mesa_da_sessao,clube_mesa_ligar,clube_mesa_membros,clube_mesa_para_outra,clube_mesa_presente,clube_mesa_presente_da_sessao,clube_mesa_previa,clube_mesa_sessao,clube_mesa_trocar,clube_ofertas_descadastrar,clube_pode_enviar_campanhas,clube_presente_aniversario,entrega_codigo_tentar,loja_clube_apagar_cadastro,loja_clube_cadastro,loja_clube_guardar_alergias,loja_clube_mudar_endereco,loja_clube_mudar_ofertas,loja_clube_tem_alergia,loja_clube_tirar_alergias,loja_conta_anonimizar_pedidos,loja_conta_apagar_dados,loja_conta_dados,loja_conta_entrar,loja_conta_guardar_carrinho,loja_conta_guardar_endereco,loja_conta_mudar_dados,loja_conta_quitada_na_fatura,loja_convenio_para_conferir,loja_convenio_pessoa_do_resumo,loja_na_entrega_da_conta,loja_na_entrega_resolvido,loja_na_entrega_suspensa,loja_na_entrega_telefone_conferir,loja_na_entrega_telefone_prazo,loja_na_entrega_telefone_venceu,loja_pedido_anonimizar,loja_pedido_anonimizavel,loja_pedido_parado_prazo,loja_senha_do_pedido,loja_sessao_da_conta,painel_acesso_recusado,painel_do_token,painel_fila,painel_pareamento_tentar,painel_pareamento_usar,pedido_item_tira_observacao,pedido_senha_dar,producao_alertas_de_alergia,producao_descricao_sem_observacao,totem_acesso_recusado,totem_acompanhe_link,totem_batimento,totem_cartao_terminal,totem_chamado_abrir,totem_cobranca_pago_visto,totem_combina_com,totem_conta_arrumar,totem_conta_autorizacao_situacao,totem_conta_autorizar,totem_conta_codigo_novo,totem_conta_conectar,totem_conta_conexao_do_totem,totem_conta_conexao_vale,totem_conta_confirmacao_do_celular,totem_conta_confirmar,totem_conta_do_celular,totem_conta_encerrar,totem_conta_entradas,totem_conta_pedir_confirmacao,totem_conta_premios,totem_conta_previa,totem_conta_sair_celular,totem_conta_saldo_para_trocar,totem_conta_sessao,totem_conta_situacao,totem_conta_ultimo_pedido,totem_do_token,totem_ficha_divergente_avisar,totem_pareamento_tentar,totem_pareamento_usar,totem_repetir_itens,totem_senha_do_pedido,totem_sinal_vigiar_em" ] || falha "worker sem EXECUTE em alguma função (ou com uma que é só da loja ou da gestão)"
+# O worker (Segurança S11, achado da revisão do PR 790): das SECURITY DEFINER (fora as de gatilho), só as da lista dele
+# (FUNCOES_DO_WORKER); das comuns, todas menos as que são só da gestão ou do totem.
+[ "$(funcoes "p.prosecdef AND p.prorettype <> 'trigger'::regtype AND has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,cartao_presencial_mp_linha,cartao_presencial_simulador_cancelar,cartao_presencial_simulador_consultar,clube_avisos_de_vencimento,clube_carrinhos_vencer,clube_codigos_comanda_limpar,clube_entradas_vencer,clube_membro_ativo,clube_mesa_descontos,clube_pontos_vencer,clube_presente_item_do_pedido,clube_presente_sentimos_falta_dar,clube_presentes_candidatas,clube_recebe_ofertas,empresa_orcamento_limpar,loja_autor_tecnico,loja_convenio_pessoa_ativa,loja_estorno_confirmar,loja_fatura_online_confere,loja_funcionario_da_conta,loja_na_entrega_telefones_vencer,loja_pedidos_anonimizar,mesa_chamados_em_aberto,pedido_item_para_quem_limpar,totem_autor_tecnico,totem_sinal_vigiar" ] || falha "o worker executa outra função SECURITY DEFINER (ou perdeu uma das dele)"
+[ "$(funcoes "NOT p.prosecdef AND p.prorettype <> 'trigger'::regtype AND NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "clube_campanha_resumo,clube_codigo_comanda_livre,clube_comanda_ganha_pontos_hoje,clube_pode_enviar_campanhas,producao_descricao_sem_observacao,totem_conta_arrumar,totem_conta_conexao_do_totem,totem_conta_conexao_vale,totem_conta_saldo_para_trocar,totem_conta_sessao,totem_repetir_itens,totem_sinal_vigiar_em" ] || falha "o worker sem EXECUTE numa função comum (ou com uma que é só da gestão ou do totem)"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
@@ -336,7 +339,7 @@ done
 for privilegio in DELETE TRUNCATE; do
   [ "$(tabelas_do_totem $privilegio)" = "" ] || falha "o totem tem $privilegio em alguma tabela"
 done
-for t in totem totem_codigo totem_tentativa pedido_senha pedido_senha_dia pedido_pagamento pedido_pagamento_estorno estoque_movimento outbox_evento producao_ticket_item auditoria sessao cliente_dados loja_pedido_contato loja_pedido_link totem_conta_autorizacao clube_resgate_item clube_premio_versao aparelho_conhecido aparelho_qr aparelho_portao totem_terminal cartao_presencial_simulador_cobranca cartao_presencial_simulador_fim cartao_presencial_simulador_marca fin_lancamento_sem_caixa fin_sem_caixa_inicio fin_sem_caixa_fato fin_taxa fin_taxa_versao fin_recebivel fin_recebivel_previsto fin_recebivel_inicio fin_recebivel_fato fin_conta_pagar_resumo fin_compra_sem_prazo_aviso fin_compra_sem_valor_aviso; do
+for t in totem totem_codigo totem_tentativa pedido_senha pedido_senha_dia pedido_pagamento pedido_pagamento_estorno estoque_movimento outbox_evento producao_ticket_item auditoria sessao cliente_dados loja_pedido_contato loja_pedido_link totem_conta_autorizacao clube_resgate_item clube_premio_versao aparelho_conhecido aparelho_qr aparelho_portao totem_terminal cartao_presencial_simulador_cobranca cartao_presencial_simulador_fim cartao_presencial_simulador_marca fin_lancamento_sem_caixa fin_sem_caixa_inicio fin_sem_caixa_fato fin_taxa fin_taxa_versao fin_recebivel fin_recebivel_previsto fin_recebivel_inicio fin_recebivel_fato fin_conta_pagar_resumo fin_compra_sem_prazo_aviso fin_compra_sem_valor_aviso fin_extrato_modelo fin_extrato_importacao fin_extrato_linha fin_extrato_estorno fin_extrato_linha_valida; do
   [ "$(sql "SELECT has_table_privilege('erp_totem', '$t', 'SELECT') OR has_table_privilege('erp_totem', '$t', 'INSERT')")" = f ] || falha "o totem lê ou grava $t inteira"
 done
 # A foto do totem (PR A3, H215): só pela visão estreita loja_foto (a da loja online); nunca a visão do site, a lista dos produtos do
@@ -468,6 +471,265 @@ for par in convenio:sal convenio_pessoa_versao:cpf_resumo convenio_pessoa_versao
   [ "$(sql "SELECT count(*) FROM pg_attribute a WHERE a.attrelid = 'public.$t'::regclass AND a.attnum > 0 AND NOT a.attisdropped
     AND a.attname <> '$c' AND has_column_privilege('erp_worker', a.attrelid, a.attnum, 'SELECT')")" -gt 0 ] || falha "o worker não lê mais nada de $t"
 done
+# Onde o worker grava (Segurança S11): a lista exata, tabela por tabela (operação, ou as colunas quando é só por coluna). Em
+# identidade, sessão e permissão, só a limpeza dos códigos, o fim do código de funcionário e o "enviado" do celular da mesa.
+escritas_do_worker() { sql "SELECT string_agg(t || ':' || ops, E'\\n' ORDER BY t) FROM (SELECT c.relname AS t, string_agg(CASE WHEN has_table_privilege('erp_worker', c.oid, p) THEN p ELSE p || '(' || (SELECT string_agg(a.attname, ',' ORDER BY a.attname) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('erp_worker', c.oid, a.attnum, p)) || ')' END, ' ' ORDER BY p) AS ops FROM pg_class c CROSS JOIN unnest(ARRAY['DELETE','INSERT','UPDATE']) p WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND (has_table_privilege('erp_worker', c.oid, p) OR (p <> 'DELETE' AND has_any_column_privilege('erp_worker', c.oid, p))) GROUP BY c.relname) x"; }
+ESCRITAS_DO_WORKER="$(cat <<'FIM'
+acompanhe_aviso_envio:INSERT UPDATE
+acompanhe_aviso_inscricao:UPDATE
+adicional:INSERT UPDATE
+alergenico:INSERT UPDATE
+auditoria:INSERT UPDATE
+aviso:INSERT UPDATE
+aviso_ciencia:INSERT UPDATE
+aviso_destino:INSERT UPDATE
+aviso_repeticao:INSERT UPDATE
+aviso_resolucao:INSERT UPDATE
+aviso_subida:INSERT UPDATE
+caixa_apuracao:INSERT UPDATE
+caixa_conferencia:INSERT UPDATE
+caixa_config:INSERT UPDATE
+caixa_contagem_surpresa:INSERT UPDATE
+caixa_contagem_surpresa_inicio:INSERT UPDATE
+caixa_envelope:INSERT UPDATE
+caixa_envelope_recontagem:INSERT UPDATE
+caixa_fechamento:INSERT UPDATE
+caixa_fechamento_pendencia:INSERT UPDATE
+caixa_movimento:INSERT UPDATE
+caixa_terminal:INSERT UPDATE
+caixa_terminal_estado:INSERT UPDATE
+caixa_vigia_alerta:INSERT UPDATE
+cartao_presencial_mp_cobranca:INSERT UPDATE
+cartao_presencial_mp_devolucao:INSERT UPDATE
+cartao_presencial_mp_devolucao_pedida:INSERT UPDATE
+cartao_presencial_mp_envio:INSERT UPDATE
+cartao_presencial_mp_ordem:INSERT UPDATE
+cartao_presencial_simulador_cobranca:INSERT UPDATE
+cartao_presencial_simulador_fim:INSERT UPDATE
+cartao_presencial_simulador_marca:INSERT UPDATE
+cartao_simulador_cobranca:INSERT UPDATE
+categoria:INSERT UPDATE
+cliente_codigo:DELETE
+clube_aviso_envio:UPDATE
+clube_campanha:INSERT UPDATE
+clube_categoria:INSERT UPDATE
+clube_horario_desconto:INSERT UPDATE
+clube_membro_fim:INSERT UPDATE
+clube_ofertas_inscricao:UPDATE
+clube_ofertas_inscricao_fim:INSERT UPDATE
+clube_regras:INSERT UPDATE
+clube_regras_versao:INSERT UPDATE
+clube_regras_versao_cancelada:INSERT UPDATE
+combo_opcao:INSERT UPDATE
+combo_parte:INSERT UPDATE
+convenio:INSERT UPDATE
+convenio_fatura:INSERT UPDATE
+convenio_fatura_quitacao:INSERT UPDATE
+convenio_fatura_quitacao_estorno:INSERT UPDATE
+convenio_pessoa:INSERT UPDATE
+convenio_pessoa_versao:INSERT UPDATE
+convenio_versao:INSERT UPDATE
+embalagem_modelo:INSERT UPDATE
+empresa:INSERT UPDATE
+empresa_consentimento:INSERT UPDATE
+empresa_orcamento:INSERT UPDATE
+empresa_orcamento_situacao:INSERT UPDATE
+empresa_orcamento_teto:INSERT UPDATE
+equipe_aviso_envio:INSERT UPDATE
+equipe_aviso_inscricao:UPDATE
+equipe_foto:INSERT UPDATE
+estimativa_alerta:INSERT UPDATE
+estimativa_config:INSERT UPDATE
+estoque_contagem:INSERT UPDATE
+estoque_contagem_fim:INSERT UPDATE
+estoque_contagem_item:INSERT UPDATE
+estoque_contagem_registro:INSERT UPDATE
+estoque_item:INSERT UPDATE
+estoque_linha:INSERT UPDATE
+estoque_linha_mudanca:INSERT UPDATE
+estoque_lote:INSERT UPDATE
+estoque_lote_aviso:INSERT UPDATE
+estoque_margem_online:INSERT UPDATE
+estoque_movimento:INSERT UPDATE
+estoque_movimento_item:INSERT UPDATE
+estoque_movimento_linha:INSERT UPDATE
+estoque_nota_foto:INSERT UPDATE
+estoque_recebimento:INSERT UPDATE
+estoque_recebimento_fim:INSERT UPDATE
+estoque_reposicao_estado:INSERT UPDATE
+estoque_reposicao_evento:INSERT UPDATE
+estoque_reserva:INSERT UPDATE
+estoque_reserva_fim:INSERT UPDATE
+estoque_reserva_linha:INSERT UPDATE
+estoque_saldo:INSERT UPDATE
+etiqueta_produto:INSERT UPDATE
+etiqueta_sequencia:INSERT UPDATE
+ficha:INSERT UPDATE
+ficha_config:INSERT UPDATE
+ficha_item:INSERT UPDATE
+ficha_pendencia:INSERT UPDATE
+ficha_versao:INSERT UPDATE
+fin_automatico_aviso:INSERT(alvo,aviso_id,origem,tipo)
+fin_automatico_tentativa:INSERT(alvo,erro,origem)
+fin_compra_demora_aviso:INSERT(aviso_id,movimento_id)
+fin_compra_falha_aviso:INSERT(aviso_id,movimento_id)
+fin_compra_sem_prazo_aviso:INSERT(aviso_id,conta_id)
+fin_compra_sem_valor_aviso:INSERT(aviso_id,movimento_id)
+fin_compra_tentativa:INSERT(erro,movimento_id)
+fin_conta_pagar:INSERT(criado_por,origem,unidade_id) UPDATE
+fin_conta_pagar_aprovacao:INSERT(conta_id,por,versao)
+fin_conta_pagar_aviso:INSERT(aviso_id,conta_id,dia,falta_centavos,parcela,tipo,vencimento,versao)
+fin_conta_pagar_cancelamento:INSERT(conta_id,motivo,por)
+fin_conta_pagar_compra:INSERT(conta_id,movimento_id)
+fin_conta_pagar_compra_acerto:INSERT(acao,aviso_id,conta_id,movimento_id)
+fin_conta_pagar_despesa_fixa:INSERT(automatica,conta_id,despesa_aprovacao_id,despesa_id,despesa_versao_id,mes)
+fin_conta_pagar_motoboy:INSERT(conta_id,geracao,prestacao_id)
+fin_conta_pagar_motoboy_acerto:INSERT(acao,ajuste_id,aviso_id,conta_id)
+fin_conta_pagar_parcela:INSERT(linha_digitavel,numero,valor_centavos,vencimento,versao_id)
+fin_conta_pagar_resumo:INSERT(atrasadas,aviso_id,dia,falta_centavos,unidade_id,vencem_hoje)
+fin_conta_pagar_versao:INSERT(categoria_id,chave,competencia,conta_id,descricao,fornecedor_id,motivo,parcelas,por,valor_centavos,versao)
+fin_despesa_fixa:UPDATE
+fin_despesa_fixa_falha:INSERT(aviso_id,despesa_id,erro,mes)
+fin_lancamento:INSERT(evento_id,motivo,natureza,origem_id,origem_tipo,unidade_id,versao)
+fin_lancamento_linha:INSERT(bandeira,canal,competencia,forma,lancamento_id,quantidade,tipo,valor_centavos)
+fin_lancamento_sem_caixa:INSERT(canal,forma,lancamento_id,pagamento_id,tipo,valor_centavos)
+fin_recebivel:INSERT(bandeira,bruto_centavos,dia_da_venda,dia_do_fato,fato,fato_id,forma,lancamento_id,maquininha,unidade_id)
+fin_recebivel_previsto:INSERT(data_prevista,liquido_centavos,motivo,recebivel_id,taxa_centavos,taxa_id,taxa_versao,versao)
+fiscal_config:INSERT UPDATE
+fiscal_documento:INSERT UPDATE
+fiscal_documento_evento:INSERT UPDATE
+fiscal_documento_situacao:INSERT UPDATE
+fiscal_envio:INSERT UPDATE
+fiscal_instalacao:INSERT UPDATE
+fiscal_resposta:INSERT UPDATE
+fiscal_simulador_cancelamento:INSERT UPDATE
+fiscal_simulador_cenario:INSERT UPDATE
+fiscal_simulador_chamada:INSERT UPDATE
+fiscal_simulador_nota:INSERT UPDATE
+fornecedor:INSERT UPDATE
+funcionario_conta_aviso:INSERT UPDATE
+funcionario_conta_aviso_config:INSERT UPDATE
+funcionario_conta_quitacao:INSERT UPDATE
+funcionario_desconto_config:INSERT UPDATE
+funcionario_quitacao_estorno:INSERT UPDATE
+grupo_adicional:INSERT UPDATE
+horario_unidade:INSERT UPDATE
+horario_unidade_data:INSERT UPDATE
+horario_venda:INSERT UPDATE
+horario_venda_data:INSERT UPDATE
+importacao_planilha:INSERT UPDATE
+ingrediente:INSERT UPDATE
+ingrediente_alergenico:INSERT UPDATE
+ingrediente_conversao:INSERT UPDATE
+limite_publico:INSERT UPDATE
+limite_tentativa:DELETE INSERT UPDATE
+loja_aviso_envio:INSERT UPDATE
+loja_aviso_inscricao:INSERT UPDATE
+loja_aviso_inscricao_fim:INSERT UPDATE
+loja_codigo_funcionario:UPDATE(encerrado_em,encerramento)
+loja_estorno:INSERT UPDATE
+loja_estorno_evento:INSERT UPDATE
+loja_online_bairro:INSERT UPDATE
+loja_online_bairro_versao:INSERT UPDATE
+loja_online_config:INSERT UPDATE
+loja_pagamento:INSERT UPDATE
+loja_pagamento_erro:INSERT(loja_pagamento_id) UPDATE(desistiu_em,seguidos,total,ultima_em)
+loja_pedido:INSERT UPDATE
+loja_pedido_cancelamento:INSERT UPDATE
+loja_pedido_contato:INSERT UPDATE
+loja_pedido_link:INSERT UPDATE
+menu_preferencia:INSERT UPDATE
+mesa_chamado_degrau:INSERT
+mesa_numero:INSERT UPDATE
+mesa_sessao_evento:INSERT(por,sessao_id,tipo)
+outbox_evento:INSERT UPDATE
+outbox_falha:INSERT UPDATE
+outbox_tratado:INSERT UPDATE
+pausa_venda:INSERT UPDATE
+pedido:INSERT UPDATE
+pedido_aberto:INSERT UPDATE
+pedido_conta_evento:INSERT UPDATE
+pedido_conta_pedida:INSERT UPDATE
+pedido_desconto:INSERT UPDATE
+pedido_divisao:INSERT UPDATE
+pedido_divisao_regra:INSERT UPDATE
+pedido_fim:INSERT UPDATE
+pedido_item:INSERT UPDATE
+pedido_item_cancelamento:INSERT UPDATE
+pedido_item_consumo:INSERT UPDATE
+pedido_pagamento:INSERT UPDATE
+pedido_pagamento_estorno:INSERT UPDATE
+pedido_prioridade:INSERT UPDATE
+pedido_rodada:INSERT UPDATE
+pedido_rodada_entregue:INSERT UPDATE
+pedido_rodada_evento:INSERT UPDATE
+pedido_rodada_liberacao:INSERT UPDATE
+pedido_rodada_receber:INSERT UPDATE
+pedido_servico_config:INSERT UPDATE
+pix_aviso:INSERT UPDATE
+pix_cobranca:INSERT UPDATE
+pix_simulador_cobranca:INSERT UPDATE
+pix_simulador_pagamento:INSERT UPDATE
+processo_batimento:INSERT UPDATE
+producao_item_evento:INSERT UPDATE
+producao_ticket:INSERT UPDATE
+producao_ticket_alerta:INSERT UPDATE
+producao_ticket_envio:INSERT UPDATE
+producao_ticket_item:INSERT UPDATE
+producao_ticket_parado:INSERT UPDATE
+producao_ticket_recebido:INSERT UPDATE
+produto:INSERT UPDATE
+produto_acabou:INSERT UPDATE
+produto_acabou_fim:INSERT UPDATE
+produto_fiscal:INSERT UPDATE
+produto_foto:INSERT UPDATE
+produto_grupo_adicional:INSERT UPDATE
+produto_sem_venda:INSERT UPDATE
+produto_sem_venda_fim:INSERT UPDATE
+produto_sem_venda_ronda:INSERT UPDATE
+produto_tamanho:INSERT UPDATE
+produto_tempo_calculo:INSERT UPDATE
+produto_tempo_medido:INSERT UPDATE
+retirada:INSERT UPDATE
+retirada_evento:INSERT UPDATE
+rodada_estimativa:INSERT UPDATE
+setor:INSERT UPDATE
+simulador_devolucao:INSERT UPDATE
+site_almoco_dia:INSERT UPDATE
+site_foto:INSERT UPDATE
+site_medicao_dia:INSERT UPDATE
+site_pagina:INSERT UPDATE
+site_pedido_devolvido:INSERT UPDATE
+site_pedido_publicacao:INSERT UPDATE
+site_preco_mudanca:INSERT UPDATE
+site_previa:INSERT UPDATE
+site_publicacao:INSERT UPDATE
+site_publicacao_cancelada:INSERT UPDATE
+site_versao:INSERT UPDATE
+site_versao_foto:INSERT UPDATE
+site_vitrine_calculo:INSERT UPDATE
+sorvete_contagem_linha:INSERT UPDATE
+sorvete_estado:INSERT UPDATE
+sorvete_estado_evento:INSERT UPDATE
+sorvete_movimento:INSERT UPDATE
+sorvete_movimento_pote:INSERT UPDATE
+sorvete_pote:INSERT UPDATE
+sorvete_pote_aviso:INSERT UPDATE
+sorvete_sabor:INSERT UPDATE
+sorvete_sabor_mudanca:INSERT UPDATE
+sorveteria_fechamento:INSERT UPDATE
+tipo_producao:INSERT UPDATE
+tipo_producao_capacidade_turno:INSERT UPDATE
+totem_cartao_cobranca:INSERT UPDATE
+totem_pago_visto:INSERT(loja_pagamento_id,origem,pago_em) UPDATE(aviso_id)
+totem_terminal:INSERT UPDATE
+treino_ambiente:INSERT UPDATE
+treino_registro:INSERT UPDATE
+turno:INSERT UPDATE
+unidade:INSERT UPDATE
+FIM
+)"
+[ "$(escritas_do_worker)" = "$ESCRITAS_DO_WORKER" ] || falha "o worker grava onde não devia (ou perdeu uma escrita): $(diff <(echo "$ESCRITAS_DO_WORKER") <(escritas_do_worker) | head -20 | tr '\n' ' ')"
 # B1 da revisão do PR 790: nem pelas funções. O sal do convênio e a busca pelo resumo do CPF são só da loja.
 for f in "loja_convenio_para_conferir(integer, text)" "loja_convenio_pessoa_do_resumo(integer, text, text, text)"; do
   [ "$(sql "SELECT has_function_privilege('erp_worker', '$f'::regprocedure, 'EXECUTE')")" = f ] || falha "o worker executa $f (o sal do convênio)"

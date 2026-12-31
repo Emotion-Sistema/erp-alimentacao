@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { abrirLojaParaOTeste, consultar, entrar, SENHA, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, operadorDoCaixa, SENHA, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * O caixa quando a resposta se perde DEPOIS de gravar (faxina, defeito 2): abrir, suprimento e fechar repetidos não gravam em
@@ -793,7 +793,7 @@ test("B6: A tem uma pendência; B entra na mesma aba e abre o caixa dele; A volt
     await entrar(page, "programador", true);
     const sit = await (await page.request.get("/api/caixa")).json();
     const r = await page.request.post("/api/caixa/abrir", {
-      data: { terminalId: terminalDeB, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-b6-abrir-${Date.now()}` },
+      data: { operador: await operadorDoCaixa(page.request), terminalId: terminalDeB, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-b6-abrir-${Date.now()}` },
     });
     expect(r.ok(), await r.text()).toBeTruthy();
     await page.goto("/caixa");
@@ -886,7 +886,7 @@ async function bEntraEmOutraAba(page: Page, comCaixa: boolean) {
   await entrar(outra, "programador", true);
   if (comCaixa) {
     const sit = await (await outra.request.get("/api/caixa")).json();
-    const r = await outra.request.post("/api/caixa/abrir", { data: { terminalId: terminal, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-409-abrir-${Date.now()}` } });
+    const r = await outra.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(outra.request), terminalId: terminal, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-409-abrir-${Date.now()}` } });
     expect(r.ok(), await r.text()).toBeTruthy();
   }
   await outra.close();
@@ -986,7 +986,7 @@ test("B1: a resposta se perde no turno 1, o turno troca com a janela aberta; toc
     SELECT id, 0, '{}', 0, '{}', 'tela-b1-' || id, operador_id FROM caixa_sessao WHERE id = ${turno1}`);
   sql(`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE id = ${turno1}`);
   const sit = await (await page.request.get("/api/caixa")).json();
-  const aberto = await page.request.post("/api/caixa/abrir", { data: { terminalId: Number(terminal), fundo: {}, checklist: sit.checklist, chave: `tela-b1-abrir-${Date.now()}` } });
+  const aberto = await page.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(page.request), terminalId: Number(terminal), fundo: {}, checklist: sit.checklist, chave: `tela-b1-abrir-${Date.now()}` } });
   expect(aberto.ok(), await aberto.text()).toBeTruthy();
   const turno2 = consultar(DO_CAIXA);
   expect(turno2).not.toBe(turno1);
@@ -1024,7 +1024,7 @@ test("B1: a resposta se perde no turno 1, o turno troca com a janela aberta; toc
   expect(contar("suprimento")).toBe("1:5000");
 });
 
-test("L1: sangria com envelope já usado: \"Este envelope já foi usado. Use outro.\"; a recusa de um envio só apaga a pendência; com outro envelope, lança", async ({ page }) => {
+test("L1: sangria com envelope já usado: \"Este envelope já foi usado. Confira a lista de sangrias...\"; a recusa de um envio só apaga a pendência; com outro envelope, lança", async ({ page }) => {
   test.setTimeout(120_000);
   await abrirComTresNotas(page);
   const janela = page.getByTestId("janela-movimento");
@@ -1037,7 +1037,7 @@ test("L1: sangria com envelope já usado: \"Este envelope já foi usado. Use out
   await page.getByRole("button", { name: "Sangria" }).click();
   await preencher(janela, "20,00", "Cofre do L1, de novo", usado.toLowerCase());
   await janela.getByRole("button", { name: "Lançar sangria" }).click();
-  await expect(janela.getByText("Este envelope já foi usado. Use outro.")).toBeVisible();
+  await expect(janela.getByText("Este envelope já foi usado. Confira a lista de sangrias; se for outra, use outro envelope.")).toBeVisible();
   await expect(janela.getByTestId("fechar-e-conferir")).toHaveCount(0);
   expect(contar("sangria")).toBe("1:5000");
   // Fecha e reabre: nada pendente (a recusa apagou a pendência do envio único).
@@ -1149,3 +1149,28 @@ test("aba com o JavaScript antigo (não manda o turno): o servidor recusa com tu
   expect(contar("suprimento")).toBe("0:0");
   await page.unroute("**/api/caixa/movimento");
 });
+
+test("L-b: A e B sem caixa; A está em \"Abrir o caixa\", B entra em outra aba e A confirma: recusado (operador_outro), a aba bloqueia e nada abre", async ({ page }) => {
+  test.setTimeout(150_000);
+  await entrar(page, "caixa");
+  await page.goto("/caixa");
+  await expect(page.getByTestId("abrir-caixa")).toBeVisible();
+  const chips = page.getByTestId("abrir-caixa").getByRole("group", { name: "Terminal" }).getByRole("button");
+  if ((await chips.count()) > 1) await chips.first().click();
+  for (const caixa of await page.getByTestId("checklist").getByRole("checkbox").all()) await caixa.check();
+  await page.getByTestId("fundo-5000").fill("3");
+  const operadorDeA = Number(consultar("SELECT id FROM usuario WHERE login = 'caixa'"));
+  const desfazer = await bEntraEmOutraAba(page, false);
+  try {
+    const [envio] = await Promise.all([page.waitForRequest("**/api/caixa/abrir"), page.getByTestId("abrir").click()]);
+    expect((envio.postDataJSON() as { operador: number }).operador).toBe(operadorDeA);
+    await expect(page.getByTestId("outra-pessoa")).toHaveText(OPERADOR_OUTRO);
+    await expect(page.getByTestId("abrir-caixa")).toHaveCount(0);
+    // Nada abriu: nem para A, nem para B.
+    expect(consultar(`SELECT count(*) FROM caixa_sessao WHERE fechada_em IS NULL AND operador_id IN (${operadorDeA}, ${DO_PROGRAMADOR})`)).toBe("0");
+  } finally {
+    desfazer();
+  }
+});
+/** A frase do `operador_outro` (MSG_OPERADOR_OUTRO em caixa-comum.ts). */
+const OPERADOR_OUTRO = "Outra pessoa entrou neste navegador desde que esta tela abriu. Atualize a página para continuar.";

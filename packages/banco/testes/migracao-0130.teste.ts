@@ -6,7 +6,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -16,7 +18,6 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
 beforeAll(async () => {
@@ -32,14 +33,11 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0130"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0130").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0130: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0130"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
-}, 120_000);
+});
 
 afterAll(async () => {
   await c?.end();
@@ -56,8 +54,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0130", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+  expect(await migrarAteDeTeste(URL, "0130", calado)).toEqual(["0130"]);
 };
 
 
@@ -66,7 +63,7 @@ const tabelas = async () => (await q<{ t: string }>("SELECT table_name AS t FROM
 const R = "a".repeat(64);
 
 describe("migração 0130: aparelho conhecido; ida, volta, ida e volta recusada com dados", () => {
-  it("ida, volta sem dados, ida de novo, só marca a revogação, nada se apaga, e a volta é recusada com um aparelho", { timeout: 120_000 }, async () => {
+  it("ida, volta sem dados, ida de novo, só marca a revogação, nada se apaga, e a volta é recusada com um aparelho", async () => {
     expect(await tabelas()).toEqual([]);
     // Como na implantação, a gestão e o worker recebem leitura das tabelas novas: a 0130 tira a do worker.
     await q("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO erp_app, erp_worker");

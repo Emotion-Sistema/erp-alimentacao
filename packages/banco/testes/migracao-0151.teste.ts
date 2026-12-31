@@ -45,9 +45,7 @@ const permissoes = async () =>
   )[0]!;
 
 describe("migração 0151: o desconto e a troca de pontos no totem, com a confirmação no celular", () => {
-  // Ida e volta de todas as migrações de depois (são mais a cada PR): o limite padrão de 20 s estourou com a máquina
-  // carregada (31/12/2026, também na main), como nos outros testes de migração que vão e voltam.
-  it("volta e vai de novo: com a 0151, a autorização, as funções e as regras novas; sem PUBLIC; a volta recusada com pedido com desconto", { timeout: 180_000 }, async () => {
+  it("volta e vai de novo: com a 0151, a autorização, as funções e as regras novas; sem PUBLIC; a volta recusada com pedido com desconto", async () => {
     await q("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN CREATE ROLE erp_totem NOLOGIN; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF; END $$");
     await q("REVOKE INSERT (desconto_tipo, clube_versao_id, resgate_pontos, resgate_centavos) ON loja_pedido FROM erp_totem");
     await q("REVOKE INSERT ON clube_resgate_item FROM erp_totem");
@@ -63,8 +61,12 @@ describe("migração 0151: o desconto e a troca de pontos no totem, com a confir
     expect(com.regra).toMatch(/totem_autorizacao_id/);
     expect(com.corpos[0]).toMatch(/totem_sem_autorizacao/);
     expect(com.corpos[1]).toMatch(/resgate_centavos/);
+    // As duas do item do prêmio: a 0151 refaz com o ramo do pedido do totem e mantém o da comanda e o do app (antes conferido no
+    // teste da 0112, que agora vai só até ela; revisão do PR 794, L2).
     expect(com.corpos[2]).toMatch(/pedido do totem/);
+    expect(com.corpos[2]).toContain("clube_premios_do_dono");
     expect(com.corpos[3]).toMatch(/totem_autor_tecnico/);
+    expect(com.corpos[3]).toContain("clube_dono_app_do_item");
     for (const f of [
       "totem_conta_premios(text)",
       "totem_conta_pedir_confirmacao(text, text, integer, integer, integer[])",

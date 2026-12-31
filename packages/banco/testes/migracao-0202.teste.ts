@@ -89,7 +89,7 @@ describe("migração 0202: pagar a conta a pagar", () => {
     await ida();
   });
 
-  it("regras por SQL direto, como a gestão", { timeout: 60_000 }, async () => {
+  it("regras por SQL direto, como a gestão", async () => {
     const l = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     await comoPapel("erp_app", async (x) => {
@@ -166,7 +166,7 @@ describe("migração 0202: pagar a conta a pagar", () => {
     await expect(q("DELETE FROM fin_conta_pagar_baixa_estorno")).rejects.toThrow(/não pode ser alterado nem apagado/);
   });
 
-  it("dois pagamentos da parcela inteira ao mesmo tempo, por SQL: o segundo espera a trava da conta e é recusado", { timeout: 60_000 }, async () => {
+  it("dois pagamentos da parcela inteira ao mesmo tempo, por SQL: o segundo espera a trava da conta e é recusado", async () => {
     await c.query(PERMISSOES_DAS_TABELAS);
     const u = (await q<{ unidade: number }>("SELECT max(id) AS unidade FROM unidade"))[0]!.unidade;
     const ids = Object.fromEntries((await q<{ login: string; id: number }>("SELECT login, id FROM usuario WHERE login LIKE 'm202.%'")).map((x) => [x.login.slice(5), x.id]));
@@ -196,7 +196,7 @@ describe("migração 0202: pagar a conta a pagar", () => {
     });
   });
 
-  it("com pagamento, a volta é recusada; sem, volta", { timeout: 120_000 }, async () => {
+  it("com pagamento, a volta é recusada; sem, volta", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0202 não volta/);
     expect(await existe("fin_conta_pagar_baixa")).toBe(true);
     await recomecar();
