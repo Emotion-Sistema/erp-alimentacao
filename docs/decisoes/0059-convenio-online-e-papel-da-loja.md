@@ -1568,6 +1568,15 @@ cliente só pelo número da conta. Mexe com pontos e dinheiro:
 entrada; antes, "nula com nula" passava pela regra da loja e só o gatilho do dono recusava. A mesma coisa na inscrição dos avisos
 do pedido de uma conta. A 0237 troca a função da 0227 (`CREATE OR REPLACE`), e a volta devolve a da 0227.
 
+**Revisão do PR 806 (aprovado com ajustes).**
+- **L1:** um teste entra com o login de verdade da loja (`erp_loja` com senha, como no compose da homologação, sem papel posto
+  na conexão) e chama as quatro funções sem o segredo: todas recusadas. Sabotagem: sem o `session_user` em
+  `loja_e_quem_chama`, vermelho.
+- **L2 e L3:** guardar o carrinho e ligar os avisos, com a sessão terminada no meio, dizem "Entre na sua conta de novo". Teste
+  com a corrida e uma sabotagem para cada um.
+- **L4:** comentários corrigidos. O "a gestão chega aqui" fica só na `clube_cortesia_pedir`, e saiu o comentário repetido de
+  `QuemPedeOsAvisos`.
+
 **Fora daqui.**
 - Os códigos de entrada da conta (`cliente_codigo`) são da S10a (0233).
 - Os contadores (`limite_tentativa`, `limite_publico`) ficam para a S8h. A loja grava e apaga qualquer contador e pode zerar

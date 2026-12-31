@@ -72,7 +72,7 @@ DECLARE
   v jsonb;
 BEGIN
   -- Chamada pela loja, só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta
-  -- sozinho não basta. A gestão chega aqui por outras funções (ex.: a cortesia pedida na comanda) e não passa por isto.
+  -- sozinho não basta.
   IF loja_e_quem_chama() AND loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
     RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
@@ -148,7 +148,7 @@ DECLARE
   v_unidade integer;
 BEGIN
   -- Chamada pela loja, só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta
-  -- sozinho não basta. A gestão chega aqui por outras funções (ex.: a cortesia pedida na comanda) e não passa por isto.
+  -- sozinho não basta.
   IF loja_e_quem_chama() AND loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
     RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
@@ -210,7 +210,7 @@ DECLARE
   dada boolean;
 BEGIN
   -- Chamada pela loja, só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta
-  -- sozinho não basta. A gestão chega aqui por outras funções (ex.: a cortesia pedida na comanda) e não passa por isto.
+  -- sozinho não basta. A gestão chega aqui pela cortesia pedida na comanda (clube_comanda_cortesia) e não passa por isto.
   IF loja_e_quem_chama() AND loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
     RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
@@ -251,7 +251,7 @@ DECLARE
   v_vinculo integer;
 BEGIN
   -- Chamada pela loja, só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta
-  -- sozinho não basta. A gestão chega aqui por outras funções (ex.: a cortesia pedida na comanda) e não passa por isto.
+  -- sozinho não basta.
   IF loja_e_quem_chama() AND loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
     RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';

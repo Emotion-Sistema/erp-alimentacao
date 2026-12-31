@@ -7,16 +7,17 @@
  *     funcionário, a cortesia de aniversário), sem o segredo da sessão dele: recusados;
  *   - os caminhos de verdade continuam: o pedido da própria conta, os avisos pelo link (convidado e conta).
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
 import {
   contaDaSessao,
   cpfFicticio,
   entrarComCodigo,
   entrarNoClube,
   enviadorSimulado,
+  guardarNaContaDoCliente,
   inscreverParaAvisos,
   ligarOfertasNoAparelho,
   pagarPedidoOnline,
@@ -387,6 +388,73 @@ describe("L1 da revisão do PR 797: a sessão nula na linha", () => {
           VALUES (${pedido}, NULL, ${a.endpoint}, ${a.keys.p256dh}, ${a.keys.auth}, sha256(convert_to(${`loja-aviso:${a.endpoint}`}, 'UTF8')), 'aguardando')`,
       ),
     );
+  });
+});
+
+describe("L1 da revisão do PR 806: o login de verdade da loja (erp_loja com senha, como na homologação)", () => {
+  it("as quatro funções, chamadas com o login da loja (sem papel posto na conexão) e sem o segredo: recusadas", async () => {
+    const vitima = await membroComOfertas();
+    // O papel da loja com login e senha só durante este teste (no banco de teste; a homologação entra assim, pelo compose).
+    const senha = randomBytes(18).toString("base64url");
+    await sql.raw(`ALTER ROLE erp_loja LOGIN PASSWORD '${senha}'`).execute(db);
+    const u = new URL(urlDoBancoDeTeste());
+    u.username = "erp_loja";
+    u.password = senha;
+    u.searchParams.delete("options");
+    const login = criarBanco(u.href, 1);
+    try {
+      // Quem está na conexão: o próprio erp_loja, sem SET ROLE.
+      expect((await sql<{ s: string; r: string }>`SELECT session_user::text AS s, current_setting('role') AS r`.execute(login)).rows[0]).toEqual({ s: "erp_loja", r: "none" });
+      for (const q of [
+        sql`SELECT clube_carrinho_guardar(${vitima.contaId}, ${`s8g-${randomUUID()}`}, ${JSON.stringify([{ produtoId: burger, quantidade: 1 }])}::jsonb)`,
+        sql`SELECT loja_codigo_tentar(${vitima.contaId}, 'ABCDEFGHJK')`,
+        sql`SELECT clube_cortesia_pedir(${vitima.contaId})`,
+        sql`SELECT * FROM loja_codigo_usar(1, ${vitima.contaId})`,
+      ])
+        await recusado(q.execute(login));
+      expect(await conta(sql`SELECT 1 FROM loja_codigo_tentativa WHERE conta_id = ${vitima.contaId}`)).toBe(0);
+    } finally {
+      await login.destroy();
+      await sql`ALTER ROLE erp_loja NOLOGIN PASSWORD NULL`.execute(db);
+    }
+  });
+});
+
+describe("L2 e L3 da revisão do PR 806: a sessão que termina no meio", () => {
+  /** A sessão termina logo antes da consulta que começa com `inicio` (a outra aba que sai). */
+  async function terminandoAntesDe(inicio: string, segredo: string, fn: () => Promise<unknown>) {
+    const original = pg.Client.prototype.query as (...a: unknown[]) => Promise<unknown>;
+    let corrida = false;
+    pg.Client.prototype.query = function (this: pg.Client, ...args: unknown[]) {
+      if (!corrida && typeof args[0] === "string" && args[0].trimStart().startsWith(inicio)) {
+        corrida = true;
+        return sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE resumo = sha256(convert_to(${segredo}, 'UTF8')) AND encerrada_em IS NULL`
+          .execute(db)
+          .then(() => original.apply(this, args));
+      }
+      return original.apply(this, args);
+    } as typeof pg.Client.prototype.query;
+    try {
+      return { corrida, e: await fn().then(() => null, (x: unknown) => x as { codigo?: string; message: string }) };
+    } finally {
+      pg.Client.prototype.query = original as typeof pg.Client.prototype.query;
+    }
+  }
+  const ENTRE_DE_NOVO = { codigo: "nao_autenticado", message: "Entre na sua conta de novo (o código chega no e-mail)." };
+
+  it("guardar o carrinho do Clube e ligar os avisos do pedido da conta pedem para entrar de novo (nunca o erro cru)", async () => {
+    const m = await membroComOfertas();
+    const carrinho = await terminandoAntesDe("SELECT clube_carrinho_guardar", m.segredo, () =>
+      guardarNaContaDoCliente(loja, m.segredo, { carrinho: [{ produtoId: burger, quantidade: 1 }], chave: `s8g-${randomUUID()}` }),
+    );
+    expect(carrinho.e).toMatchObject(ENTRE_DE_NOVO);
+    const d = await novaConta();
+    const { acompanhar } = await pagarPedidoOnline(loja, corpoDoPedido(), { contaId: d.contaId, segredoDaConta: d.segredo }, pix);
+    const sessaoId = (await contaDaSessao(loja, d.segredo))!.sessaoId;
+    const avisos = await terminandoAntesDe("INSERT INTO loja_aviso_inscricao", d.segredo, () =>
+      inscreverParaAvisos(loja, acompanhar, aparelhoFalso().inscricao, { contaId: d.contaId, sessaoId, segredo: d.segredo }),
+    );
+    expect(avisos.e).toMatchObject(ENTRE_DE_NOVO);
   });
 });
 

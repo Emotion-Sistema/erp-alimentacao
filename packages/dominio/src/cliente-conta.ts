@@ -393,7 +393,10 @@ const esquemaGuardar = z
 export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados: unknown): Promise<{ ok: true }> {
   const d = validar(esquemaGuardar, dados);
   const { contaId } = await exigirConta(db, segredo);
-  await db.transaction().execute(async (trx) => {
+  // A sessão terminou no meio (outra aba saiu): "Entre na sua conta de novo", nunca o erro cru (revisão do PR 806, L2).
+  await db
+    .transaction()
+    .execute(async (trx) => {
     if (d.endereco !== undefined) {
       const mudou = (
         await sql<{ m: boolean | null }>`SELECT loja_conta_guardar_endereco(${segredo as string}, ${d.endereco === null ? null : JSON.stringify(d.endereco)}::jsonb) AS m`.execute(trx)
@@ -412,7 +415,8 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
       await comASessaoDaConta(trx, segredo as string);
       await sql`SELECT clube_carrinho_guardar(${contaId}, ${d.chave}, ${JSON.stringify(itens)}::jsonb)`.execute(trx);
     }
-  });
+    })
+    .catch(traduzirSessaoTerminada);
   return { ok: true };
 }
 

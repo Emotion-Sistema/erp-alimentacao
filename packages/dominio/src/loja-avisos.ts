@@ -27,6 +27,7 @@
 import { createECDH, createHash, ECDH } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
+import { traduzirSessaoTerminada } from "./cliente-conta";
 import { ErroDeRegra } from "./erros";
 import { ItensComErro } from "./itens-com-erro";
 import { FORMATO_DO_SEGREDO, lerEtapaDoPedido, linkVale, resumoDoSegredo, situacaoDoPedidoOnline, type EstadoDoPagamentoOnline } from "./loja-acompanhar";
@@ -252,8 +253,7 @@ async function pedidoDoLink(db: Banco, segredo: unknown): Promise<PedidoDoLink> 
   return o;
 }
 
-/** Quem pede, pelo cookie da conta deste aparelho (nulos: sem conta logada). */
-/** A conta logada do aparelho (pelo cookie) e o segredo da sessão dela (Segurança S8g: o banco confere o segredo). */
+/** Quem pede, pelo cookie da conta deste aparelho (nulos: sem conta logada), e o segredo da sessão dela (Segurança S8g, 0237). */
 export type QuemPedeOsAvisos = { contaId: number | null; sessaoId: string | null; segredo?: string | null };
 
 /**
@@ -275,7 +275,10 @@ export async function inscreverParaAvisos(db: Banco, segredo: unknown, dados: un
   const agora = await passoDoPedido(db, o);
   if (agora.passo === null || agora.terminou) throw new ErroDeRegra("conflito", AVISOS_TERMINADOS);
   const resumo = resumoDoEndpoint(insc.endpoint);
-  return db.transaction().execute(async (trx) => {
+  // A sessão terminou no meio (outra aba saiu): "Entre na sua conta de novo", nunca o erro cru (revisão do PR 806, L3).
+  return db
+    .transaction()
+    .execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_aviso:${o.id}`}))`.execute(trx);
     // O link do pedido e, no pedido da conta, o segredo da sessão dela, nesta transação (Segurança S8g, migração 0237).
     await sql`SELECT set_config('erp.loja_link', ${segredo as string}, true)`.execute(trx);
@@ -293,7 +296,8 @@ export async function inscreverParaAvisos(db: Banco, segredo: unknown, dados: un
       VALUES (${o.id}, ${sessaoId}, ${insc.endpoint}, ${insc.p256dh}, ${insc.auth}, ${resumo}, ${agora.passo})
       RETURNING ref`.execute(trx);
     return { ref: r.rows[0]!.ref };
-  });
+    })
+    .catch(traduzirSessaoTerminada);
 }
 
 const esquemaDoParar = z.object({ endpoint: z.string({ error: INSCRICAO_INVALIDA }).max(1024, INSCRICAO_INVALIDA) }, { error: INSCRICAO_INVALIDA }).strict();
