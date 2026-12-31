@@ -718,7 +718,8 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   "Paga pelo sócio <nome> em <data>. Aguardando o registro na conta." e nunca "Atrasada"; a conta fica fora das visões
   atrasadas, hoje e semana (e dos números do topo). O worker lê só qual conta o sócio pagou (por coluna: o movimento, a conta,
   o sócio, para o nome no aviso das rotinas automáticas, a hora em que o aporte foi lançado, `em`, para resolver o aviso de
-  vencimento, e o estorno), nunca o valor, o dia do movimento nem a descrição.
+  vencimento, e o estorno), nunca o valor, o dia do movimento nem a descrição. Testes e 3 sabotagens (o aviso, as visões e o
+  aviso resolvido).
 - **Revisão do PR 775 (B1, B2, L1 a L6):** testes do aporte igual ao valor (menor e maior recusados), dos dois caminhos juntos
   recusados, da conta paga pelo sócio que não muda nem é cancelada (podePagar e podeMudar falsos) e volta a mudar depois do
   estorno, do roteiro do motoboy (14 → aporte → -14 → +14: a conta fica, um aviso só, nenhuma conta nova) e da compra desfeita
@@ -729,4 +730,4 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   sem pagamento, o valor) acontece DEPOIS da trava da conta; testes de corrida com pausa forçada no meio (o aporte enquanto a
   conta é cancelada à mão e enquanto o worker cancela a conta do motoboy zerado: o aporte é recusado) e uma sabotagem. Os
   avisos dizem "Peça a um sócio para estornar o aporte" e, quando a conta deixou de ser devida (o devido zerado, a compra
-  desfeita), "e depois cancele esta mesma conta". **Não publicar sem o PR 9b** (a tela): sem ela, ninguém estorna o aporte. Testes e 3 sabotagens (o aviso, as visões e o aviso resolvido).
+  desfeita), "e depois cancele esta mesma conta". **Não publicar sem o PR 9b** (a tela): sem ela, ninguém estorna o aporte.
