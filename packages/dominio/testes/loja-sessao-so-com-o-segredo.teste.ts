@@ -10,6 +10,7 @@
  * (O alerta de alergia na mesa, que a sessão encerrada fazia sumir, está em clube-mesa.teste.ts.)
  */
 import { randomUUID } from "node:crypto";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
@@ -168,6 +169,38 @@ describe("os caminhos de verdade continuam", () => {
     await sairDeTodosOsAparelhos(loja, terceiro.segredo);
     expect(await abertas(c.contaId)).toBe(0);
     expect(await contaDaSessao(loja, outroAparelho.segredo)).toBeNull();
+  });
+
+  it("revisão do PR 788, L1: o \"Sair de todos\" com a sessão terminada no meio (outra aba) pede para entrar de novo; nada muda", async () => {
+    const c = await entrar();
+    const outroAparelho = await entrar(c.email);
+    // A outra aba sai entre a conferência da sessão e o fim de todas (o mesmo instante, simulado na consulta do fim).
+    const original = pg.Client.prototype.query;
+    let corrida = true;
+    pg.Client.prototype.query = function (this: pg.Client, ...args: unknown[]) {
+      if (corrida && typeof args[0] === "string" && args[0].startsWith("UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id")) {
+        corrida = false;
+        return sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE resumo = sha256(convert_to(${c.segredo}, 'UTF8'))`
+          .execute(db)
+          .then(() => (original as (...a: unknown[]) => unknown).apply(this, args));
+      }
+      return (original as (...a: unknown[]) => unknown).apply(this, args);
+    } as typeof pg.Client.prototype.query;
+    let e: { codigo?: string; message: string } | null = null;
+    try {
+      await sairDeTodosOsAparelhos(loja, c.segredo);
+    } catch (x) {
+      e = x as { codigo?: string; message: string };
+    } finally {
+      pg.Client.prototype.query = original;
+    }
+    expect(corrida).toBe(false);
+    expect(e).toMatchObject({ codigo: "nao_autenticado", message: "Entre na sua conta de novo (o código chega no e-mail)." });
+    // O outro aparelho continua na conta (nada foi gravado); entrando de novo, sai de todos.
+    expect(await contaDaSessao(loja, outroAparelho.segredo)).toMatchObject({ contaId: c.contaId });
+    const deNovo = await entrar(c.email);
+    await sairDeTodosOsAparelhos(loja, deNovo.segredo);
+    expect(await abertas(c.contaId)).toBe(0);
   });
 
   it("entrar em outra conta no mesmo aparelho: a sessão anterior termina", async () => {
