@@ -1,6 +1,6 @@
 /**
  * Migração 0120 (totem, PR T2a: pagar antes do preparo; decisão 0066), com o executor de verdade, num banco só deste arquivo,
- * apagado no fim: as migrações de depois voltam antes; a ida cria "vende no totem" (ligado por padrão), o ponto de venda e o
+ * apagado no fim: o banco vai só até antes desta migração (as de depois não entram); a ida cria "vende no totem" (ligado por padrão), o ponto de venda e o
  * totem no pedido do motor (o que já existia fica "online"), as regras do totem e as funções (as de gatilho e as estreitas com
  * caminho de busca fixo, nenhuma para PUBLIC); a volta sem dados tira tudo; ida de novo; com um produto desmarcado do totem,
  * a volta é recusada (RC-17). Só dados fictícios.

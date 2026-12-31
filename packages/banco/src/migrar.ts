@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { nomeDoBancoNaUrl } from "./banco-de-teste";
 
 const PASTA = join(dirname(fileURLToPath(import.meta.url)), "..", "migracoes");
 const TRAVA = 4815162342; // trava consultiva: duas execuções ao mesmo tempo esperam uma a outra
@@ -57,7 +58,8 @@ export async function migrar(url: string, log = console.log): Promise<string[]> 
  * comando (cli.ts), pelo servidor nem pelo worker: o `migrar` de produção aplica sempre todas.
  */
 export async function migrarAteDeTeste(url: string, ate: string, log = console.log): Promise<string[]> {
-  if (!/_teste(\?|$)/.test(url)) throw new Error("Por segurança, migrar até uma versão só existe para banco de teste (o nome termina em _teste).");
+  // O NOME do banco (não a URL inteira): `?application_name=x_teste` num banco de produção não passa (revisão do PR 794, L5).
+  if (!/_teste$/.test(nomeDoBancoNaUrl(url))) throw new Error("Por segurança, migrar até uma versão só existe para banco de teste (o nome termina em _teste).");
   const todas = await listarMigracoes();
   if (!todas.some((m) => m.versao === ate)) throw new Error(`Migração ${ate} não existe.`);
   return aplicar(url, todas.filter((m) => m.versao <= ate), log);

@@ -1,6 +1,6 @@
 /**
  * Migração 0161 (Totem T5-2a: o cartão presencial no motor do totem; decisão 0066, H240 a H249), com o executor de verdade, num
- * banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0161 voltam antes; a ida cria as tabelas, as
+ * banco só deste arquivo, apagado no fim: o banco vai só até antes da 0161 (as migrações de depois não entram); a ida cria as tabelas, as
  * funções e as regras; a volta sem dados tira tudo (e as regras da cobrança voltam às da 0076); ida de novo; com uma marca do
  * simulador gravada, a volta é recusada (RC-17). Só dados fictícios.
  */

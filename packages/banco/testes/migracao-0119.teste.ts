@@ -1,6 +1,6 @@
 /**
  * Migração 0119 (a missão, a visão e os valores oficiais no Quem somos do site; documento "Definição da Cultura"), com o
- * executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0119 voltam antes.
+ * executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0119 (as migrações de depois não entram).
  * Ida: uma versão nova no ar, a partir da que estava no ar, com as mesmas fotos e sem o selo só nas três partes; volta:
  * a página volta à versão de antes; ida de novo. Já editado pelo painel (ou com rascunho esperando): a ida NÃO grava
  * versão, deixa o aviso na auditoria. A volta recusa se a página mudou depois da 0119. Só dados fictícios.

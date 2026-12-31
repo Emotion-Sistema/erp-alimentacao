@@ -12,7 +12,7 @@
  *   - ida de novo: o mesmo da primeira ida, e quem viu volta do arquivo para a tabela;
  *   - segunda volta e terceira ida: sem erro, e nada se perde.
  * O comportamento (quem reconta, quando a conferência sai) está em packages/dominio/testes/sangria-cega.teste.ts.
- * As migrações que vieram depois da 0085 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
+ * As migrações que vieram depois da 0085 não entram: o banco vai só até ela (bancoDaMigracao). Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
 import { bancoDaMigracao } from "./apoio";

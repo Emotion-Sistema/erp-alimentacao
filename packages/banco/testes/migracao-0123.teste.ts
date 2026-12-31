@@ -1,6 +1,6 @@
 /**
  * Migração 0123 (Totem T2b: a senha do dia por unidade; decisão 0066, H60 a H64), com o executor de verdade, num banco só
- * deste arquivo, apagado no fim: as migrações de depois e a própria 0123 voltam antes; ida (as duas tabelas, o gatilho
+ * deste arquivo, apagado no fim: o banco vai só até antes da 0123 (as migrações de depois não entram); ida (as duas tabelas, o gatilho
  * adiado no envio, a função SECURITY DEFINER com caminho de busca fixo e sem PUBLIC, a gestão e o worker só lendo); volta
  * sem dados (nada fica); ida de novo; e volta RECUSADA com uma senha dada. Só dados fictícios.
  */

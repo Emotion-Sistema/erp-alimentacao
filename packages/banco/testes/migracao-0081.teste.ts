@@ -7,7 +7,7 @@
  *   - ida de novo: a matrícula é dada outra vez na ordem de cadastro, SEM buracos (quem recebeu um número depois de um
  *     cadastro desfeito pode ganhar outro: a volta não garante o mesmo número);
  *   - volta com CPF gravado: recusada, e a 0081 continua aplicada.
- * As migrações que vieram depois da 0081 (ex.: 0082) são desfeitas antes de cada volta e refeitas junto em cada ida.
+ * As migrações que vieram depois da 0081 (ex.: 0082) não entram: o banco vai só até ela (bancoDaMigracao).
  * Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";

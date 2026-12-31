@@ -1,7 +1,6 @@
 /**
  * Migrações 0131 (caminho de busca das funções do site com pg_temp) e 0134 (formulário Para empresas com teto por hora,
- * chave feita no banco e aviso agrupado), com o executor de verdade, num banco só deste arquivo, apagado no fim: as
- * migrações de depois e as duas voltam antes; a ida põe `pg_temp` nas 8 funções SECURITY DEFINER do site e troca a função
+ * chave feita no banco e aviso agrupado), com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes das duas (as migrações de depois não entram); a ida põe `pg_temp` nas 8 funções SECURITY DEFINER do site e troca a função
  * do orçamento (assinatura e retorno novos, nada para PUBLIC, EXECUTE ao papel do formulário); a volta tira tudo e devolve
  * a função antiga com as mesmas permissões; ida de novo. Revisão de segurança do Portão 3, parte B (B1 e M1).
  */

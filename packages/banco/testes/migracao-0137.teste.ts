@@ -1,6 +1,6 @@
 /**
  * Migração 0137 (LGPD: o contato dos pedidos sai; aniversário só com pedido pago; decisões do responsável de 26/12/2026), com
- * o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0137 voltam antes; a
+ * o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0137 (as migrações de depois não entram); a
  * ida cria a coluna, as regras, os gatilhos e as funções (SECURITY DEFINER, caminho de busca fixo, nenhuma para PUBLIC); a
  * volta sem pedido anonimizado tira tudo e devolve as funções do aniversário letra por letra; ida de novo; com um pedido
  * anonimizado, a volta é recusada. Só dados fictícios.

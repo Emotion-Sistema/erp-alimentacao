@@ -61,8 +61,12 @@ describe("migração 0151: o desconto e a troca de pontos no totem, com a confir
     expect(com.regra).toMatch(/totem_autorizacao_id/);
     expect(com.corpos[0]).toMatch(/totem_sem_autorizacao/);
     expect(com.corpos[1]).toMatch(/resgate_centavos/);
+    // As duas do item do prêmio: a 0151 refaz com o ramo do pedido do totem e mantém o da comanda e o do app (antes conferido no
+    // teste da 0112, que agora vai só até ela; revisão do PR 794, L2).
     expect(com.corpos[2]).toMatch(/pedido do totem/);
+    expect(com.corpos[2]).toContain("clube_premios_do_dono");
     expect(com.corpos[3]).toMatch(/totem_autor_tecnico/);
+    expect(com.corpos[3]).toContain("clube_dono_app_do_item");
     for (const f of [
       "totem_conta_premios(text)",
       "totem_conta_pedir_confirmacao(text, text, integer, integer, integer[])",

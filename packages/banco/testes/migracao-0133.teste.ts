@@ -1,6 +1,6 @@
 /**
  * Migração 0133 (Portão 3, M1: os dados pessoais da conta e do Clube só pela sessão do aparelho), com o executor de verdade,
- * num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0133 voltam antes; a ida cria as funções
+ * num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0133 (as migrações de depois não entram); a ida cria as funções
  * da sessão (SECURITY DEFINER, caminho de busca fixo, nenhuma para PUBLIC, nem para a gestão nem para o worker), o gatilho do
  * fim da sessão, passa clube_membro_ativo a SECURITY DEFINER e tira da loja o acesso direto às tabelas; a volta (que não
  * apaga dado nenhum) tira tudo e devolve à loja EXATAMENTE as permissões de antes; ida de novo. Só dados fictícios.

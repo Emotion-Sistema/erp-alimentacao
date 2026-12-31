@@ -88,7 +88,7 @@ describe("migração 0109: avisos e o dia do motoboy; ida, volta e ida", () => {
     await expect(q("UPDATE equipe_aviso_envio SET situacao = 'desistiu'")).rejects.toThrow(/só anda para a frente/);
 
     // A volta é RECUSADA com histórico (RC-17; revisão do PR 415, M1): problema, retirada do iFood, inscrição da equipe ou aviso
-    // da 2ª saída que já saiu. As migrações de depois da 0109 voltam antes, para a volta chegar à 0109.
+    // da 2ª saída que já saiu. A última aplicada é a 0109 (as de depois não entram no banco).
     const recusada = () => expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0109 recusada/);
     await recusada();
     expect(await tabelas()).toEqual(TABELAS);

@@ -1,6 +1,6 @@
 /**
  * Migração 0124 (totem, PR T3b: a conta do app ligada ao totem; decisão 0066), com o executor de verdade, num banco só deste
- * arquivo, apagado no fim: as migrações de depois e a própria 0124 voltam antes; a ida cria as duas tabelas, o gatilho da
+ * arquivo, apagado no fim: o banco vai só até antes da 0124 (as migrações de depois não entram); a ida cria as duas tabelas, o gatilho da
  * revogação e as funções (as do totem e as do celular SECURITY DEFINER, caminho de busca fixo, nenhuma para PUBLIC, cada uma
  * só para o seu papel); a volta sem dados tira tudo; ida de novo; com um código do QR registrado, a volta é recusada (RC-17).
  * Só dados fictícios.

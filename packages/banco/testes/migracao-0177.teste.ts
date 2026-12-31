@@ -1,7 +1,6 @@
 /**
  * Migração 0177 (LGPD: a observação do item sai na anonimização e o pedido parado também é anonimizado; pendências B4 e B5
- * da decisão 0053), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria
- * 0177 voltam antes; a ida troca as funções da 0137 e os gatilhos do item e do ticket, e cria os ajudantes (caminho de busca
+ * da decisão 0053), com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0177 (as migrações de depois não entram); a ida troca as funções da 0137 e os gatilhos do item e do ticket, e cria os ajudantes (caminho de busca
  * fixo, nenhum para PUBLIC, nem para a gestão nem para o worker); a descrição do ticket perde só o pedaço da observação; a
  * volta devolve as funções da 0137 (e as do item) letra por letra e os gatilhos de antes; ida de novo. Só dados fictícios.
  */

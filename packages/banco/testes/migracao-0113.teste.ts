@@ -48,7 +48,7 @@ describe("migração 0113: os ajustes finais do pagar na entrega; ida, volta rec
     await expect(q("UPDATE loja_na_entrega_decisao SET suspende = false")).rejects.toThrow(/RC-17/);
     await expect(q("DELETE FROM loja_na_entrega_decisao")).rejects.toThrow(/RC-17/);
 
-    // As migrações que vieram depois saem antes: a recusa é da volta da 0113.
+    // A última aplicada é a 0113 (as de depois não entram no banco): a recusa é da volta dela.
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0113 recusada/);
     expect(await tabela()).toEqual(["loja_na_entrega_decisao"]);
     await semGatilhos("DELETE FROM loja_na_entrega_decisao");

@@ -1,7 +1,6 @@
 /**
  * Migração 0117 (a nota fiscal com o desconto do presente e do Clube da loja online no item; decisão 0048, H10, revista em 25/12/2026 com a
- * resposta do contador), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a
- * própria 0117 voltam antes; a ida cria a função (só leitura, SECURITY DEFINER com o caminho de busca fixo, fora do público e
+ * resposta do contador), com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0117 (as migrações de depois não entram); a ida cria a função (só leitura, SECURITY DEFINER com o caminho de busca fixo, fora do público e
  * da loja) e a tabela dos itens do Clube (só de inserção, só pelo gatilho); a volta recusa com registro (RC-17) e, sem, tira
  * tudo; ida de novo. Só dados fictícios.
  */

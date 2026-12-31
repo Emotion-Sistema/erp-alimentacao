@@ -1,6 +1,6 @@
 /**
  * Migração 0112 (Clube E-MOTION, parte 5e: o Clube no QR da mesa; decisão 0072, H170 a H184), com o executor de verdade, num
- * banco só deste arquivo, apagado no fim: as migrações de depois voltam antes; ida (as 2 tabelas só de inserção, o gatilho do
+ * banco só deste arquivo, apagado no fim: o banco vai só até antes desta migração (as de depois não entram); ida (as 2 tabelas só de inserção, o gatilho do
  * envio, as funções novas com o caminho de busca fixo e sem PUBLIC, as 8 funções trocadas, as chaves dos pontos por conta,
  * as permissões mínimas de cada papel); a volta é RECUSADA com celular ligado ao Clube; volta (as funções voltam letra por
  * letra, as chaves de antes, nada da 0112 fica); e ida de novo. Só dados fictícios.

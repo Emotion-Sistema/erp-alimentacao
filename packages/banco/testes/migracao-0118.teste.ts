@@ -1,6 +1,6 @@
 /**
  * Migração 0118 (totem de autoatendimento, PR T1a: o aparelho; decisão 0066), com o executor de verdade, num banco só deste
- * arquivo, apagado no fim: as migrações de depois e a própria 0118 voltam antes; a ida cria o autor técnico do totem (sem
+ * arquivo, apagado no fim: o banco vai só até antes da 0118 (as migrações de depois não entram); a ida cria o autor técnico do totem (sem
  * matrícula, nunca entra, as travas da 0081 valendo para ele), as três tabelas e as três funções estreitas (SECURITY
  * DEFINER, caminho de busca fixo, nenhuma para PUBLIC, só para o erp_totem); a volta sem dados devolve as travas da 0081
  * letra por letra e tira tudo; ida de novo; com um totem cadastrado, a volta é recusada (RC-17). Só dados fictícios.

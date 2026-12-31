@@ -54,6 +54,9 @@ describe("migrar até a versão N (só testes) e o migrar de produção", () => 
   it("recusa banco que não é de teste (sem conectar) e versão que não existe", async () => {
     await expect(migrarAteDeTeste("postgres://erp:erp@127.0.0.1:1/erp", "0010", calado)).rejects.toThrow(/só existe para banco de teste/);
     await expect(migrarAteDeTeste("postgres://erp:erp@127.0.0.1:1/erp_producao", "0010", calado)).rejects.toThrow(/só existe para banco de teste/);
+    // O nome do banco conta, não a URL inteira: um parâmetro terminado em "_teste" não engana (revisão do PR 794, L5).
+    await expect(migrarAteDeTeste("postgres://erp:erp@127.0.0.1:1/erp?application_name=x_teste", "0010", calado)).rejects.toThrow(/só existe para banco de teste/);
+    await expect(migrarAteDeTeste("postgres://erp:erp@127.0.0.1:1/erp?options=-c%20search_path%3Dx_teste", "0010", calado)).rejects.toThrow(/só existe para banco de teste/);
     await expect(migrarAteDeTeste(URL_PROPRIA, "9999", calado)).rejects.toThrow(/Migração 9999 não existe/);
   });
 

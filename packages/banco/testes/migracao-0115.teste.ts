@@ -1,7 +1,6 @@
 /**
  * Migração 0115 (Clube E-MOTION: o presente de desconto em produto também pelo QR Code da mesa; decisão 0072, H198 a H206),
- * com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0115 voltam
- * antes; ida (a escolha só de inserção, o uso da 6a aceitando o celular da mesa, o gatilho do envio, as funções novas com o
+ * com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0115 (as migrações de depois não entram); ida (a escolha só de inserção, o uso da 6a aceitando o celular da mesa, o gatilho do envio, as funções novas com o
  * caminho de busca fixo e sem PUBLIC, as permissões mínimas de cada papel); a volta é RECUSADA com presente escolhido pela
  * mesa; volta (as 2 funções trocadas letra por letra, a coluna e a regra de antes); e ida de novo. Só dados fictícios.
  */

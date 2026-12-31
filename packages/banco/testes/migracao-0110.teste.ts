@@ -83,8 +83,7 @@ describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volt
     await ligar(socio!.id);
     await expect(q("UPDATE loja_online_config SET pagar_na_entrega = false")).rejects.toThrow(/RC-17/);
 
-    // As migrações que vieram depois (ex.: a 0111, do Clube) saem antes: a recusa é da volta da 0110 (o mesmo da 0102 e da 0105;
-    // sem isto, o teste revertia a outra e a recusa nunca era tentada).
+    // A última aplicada é a 0110 (as de depois não entram no banco): a recusa é da volta dela.
     // Com a chave ligada em alguma linha, a volta é recusada (o histórico de dinheiro não se perde em silêncio).
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0110 recusada/);
     expect(await tabelas()).toEqual(TABELAS);

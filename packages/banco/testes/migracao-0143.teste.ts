@@ -1,7 +1,6 @@
 /**
  * Migração 0143 (LGPD: só o resumo do telefone de quem não recebeu o pagar na entrega; decisão do responsável, opção B, de
- * 26/12/2026), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0143
- * voltam antes; os pedidos de antes (um em andamento, um resolvido) entram sem o resumo; a ida cria a tabela, as regras e as
+ * 26/12/2026), com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0143 (as migrações de depois não entram); os pedidos de antes (um em andamento, um resolvido) entram sem o resumo; a ida cria a tabela, as regras e as
  * funções (SECURITY DEFINER, caminho de busca fixo, nenhuma para PUBLIC, nenhuma para a gestão e o worker; a loja só insere);
  * o pedido em andamento de antes ganha a linha sem resumo, o resolvido não; a volta tira tudo e devolve as funções da 0110 e
  * da 0133 letra por letra; ida de novo; com um resumo de pedido anonimizado, a volta é recusada. Só dados fictícios.

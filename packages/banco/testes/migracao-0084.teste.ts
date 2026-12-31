@@ -8,7 +8,7 @@
  *     iguais); as permissões e o search_path fixo continuam;
  *   - volta: as duas funções voltam ao texto da 0080, letra por letra, sem mexer em dado;
  *   - ida de novo: o mesmo da primeira ida.
- * As migrações que vieram depois da 0084 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
+ * As migrações que vieram depois da 0084 não entram: o banco vai só até ela (bancoDaMigracao). Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
 import { bancoDaMigracao } from "./apoio";

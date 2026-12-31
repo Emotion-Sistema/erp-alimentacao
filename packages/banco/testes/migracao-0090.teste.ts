@@ -6,7 +6,7 @@
  *   - volta: tudo o que a 0090 pôs sai (as regras de clube_regras ficam como estavam); e a volta é RECUSADA quando já há
  *     versão das regras salva depois da migração ou membro do Clube gravado (o histórico não se perde em silêncio);
  *   - ida de novo: o mesmo da primeira ida.
- * As migrações que vieram depois da 0090 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
+ * As migrações que vieram depois da 0090 não entram: o banco vai só até ela (bancoDaMigracao). Só dados fictícios.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -81,6 +81,5 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
     await q("INSERT INTO clube_membro (conta_id) VALUES ($1)", [conta]);
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/membro do Clube gravado/);
     expect(await existem()).toEqual(TABELAS);
-    // Deixa o banco com tudo aplicado de novo (as que vieram depois).
   });
 });

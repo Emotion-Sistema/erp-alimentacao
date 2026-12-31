@@ -1,6 +1,6 @@
 /**
  * Migração 0147 (a senha do dia também no pedido do app para retirar; decisão 0066, H130 a H137), com o executor de verdade,
- * num banco só deste arquivo, apagado no fim: as migrações de depois voltam antes; ida (o gatilho dá a senha ao totem e ao app
+ * num banco só deste arquivo, apagado no fim: o banco vai só até antes desta migração (as de depois não entram); ida (o gatilho dá a senha ao totem e ao app
  * para retirar; a função estreita da loja, SECURITY DEFINER com caminho de busca fixo, só para a loja); volta (o gatilho de
  * antes, só do totem; a função da loja sai; as senhas já dadas ficam, RC-17); ida de novo. O comportamento com pedidos de
  * verdade está em packages/dominio/testes/senha-do-app.teste.ts. Só dados fictícios.

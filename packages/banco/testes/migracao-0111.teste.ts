@@ -1,7 +1,7 @@
 /**
  * Migração 0111 (Clube E-MOTION, ajuste 5c: só 2 comandas por dia ganham pontos e o registro dos sócios; decisão 0072, H109
- * com teto 2 e H150 a H155), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois
- * voltam antes; ida (a marca ganha_pontos sem valor padrão, os índices, as 2 funções trocadas com o caminho de busca fixo e
+ * com teto 2 e H150 a H155), com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até ela (as
+ * migrações de depois não entram); ida (a marca ganha_pontos sem valor padrão, os índices, as 2 funções trocadas com o caminho de busca fixo e
  * as mesmas permissões); a volta é RECUSADA com comanda identificada sem pontos; volta (as 2 funções voltam letra por letra,
  * a coluna e os índices saem); e ida de novo. Só dados fictícios.
  */
@@ -52,7 +52,6 @@ describe("migração 0111: o teto de 2 comandas com pontos; ida, volta recusada,
     await semGatilhos("INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por) VALUES (999998, 999998, 999998, 999998)");
 
     expect(await migrarAteDeTeste(URL, "0111", calado)).toEqual(["0111"]);
-    // As de depois voltam de novo: o teste mexe só na 0111.
     // Sem valor padrão: só a função diz se a comanda ganha pontos.
     expect(await coluna()).toEqual({ nulo: "NO", padrao: null });
     expect(await colunaOrigem()).toEqual({ nulo: "NO", padrao: null });
@@ -104,7 +103,7 @@ describe("migração 0111: o teto de 2 comandas com pontos; ida, volta recusada,
     await semGatilhos("DELETE FROM pedido_clube");
 
     expect(await migrarAteDeTeste(URL, "0111", calado)).toEqual(["0111"]);
-    // As de depois voltam de novo para comparar: a 0112 (o Clube no QR da mesa) troca os pontos da comanda.
+    // A ida de novo devolve as funções da 0111 (a 0112, que troca os pontos da comanda, não entra neste teste).
     expect(await definicoes()).toEqual(trocadas);
     expect(await coluna()).toEqual({ nulo: "NO", padrao: null });
   });

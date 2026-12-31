@@ -1,7 +1,6 @@
 /**
  * Migração 0114 (Clube E-MOTION, parte 5e: o limite de unidades do membro segue o item deixado "para depois"; decisão 0072,
- * H197), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0114 voltam
- * antes; a ida troca só a função (a origem pelo veio_de), com o caminho de busca fixo e as mesmas permissões; a volta
+ * H197), com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0114 (as migrações de depois não entram); a ida troca só a função (a origem pelo veio_de), com o caminho de busca fixo e as mesmas permissões; a volta
  * devolve a da 0112 letra por letra; ida de novo. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
