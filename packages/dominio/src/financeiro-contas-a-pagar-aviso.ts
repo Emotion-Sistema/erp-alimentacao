@@ -11,6 +11,13 @@
  * - um por conta por dia, na ordem atrasada, vence hoje, vence amanhã (D35 e D36, decisão do coordenador de 30/12/2026): com
  *   uma parcela atrasada e outra vencendo hoje, o aviso é o da atrasada.
  * O texto não leva o fornecedor nem a categoria (só a descrição, o valor e o dia): quem vê o aviso já vê o financeiro.
+ *
+ * E o RESUMO (resposta do responsável de 31/12/2026: "Um aviso para cada e um aviso com resumo."; migração 0230): na mesma
+ * volta, UM aviso por dia, por loja, aos mesmos cargos, com quantas contas estão atrasadas, quantas vencem hoje e o total que
+ * falta pagar nelas (`fin_conta_pagar_pendencias`, as mesmas regras do aviso de cada conta). Sem fornecedor nem categoria. Sem
+ * nenhuma atrasada nem vencendo hoje, não sai. A marca `fin_conta_pagar_resumo` (chave loja e dia) é gravada na mesma
+ * transação, sob uma trava da loja e do dia. O sistema o resolve sozinho no fim do dia ou quando não resta nenhuma conta
+ * atrasada nem vencendo hoje (`fin_conta_pagar_resumo_resolvido_em`).
  */
 import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
@@ -20,6 +27,8 @@ import { ItensComErro } from "./itens-com-erro";
 /** Os cargos que recebem o aviso de vencimento (D33). */
 export const CARGOS_DO_AVISO_DE_VENCIMENTO = ["dono", "gerente_geral", "administrador", "financeiro", "programador"] as const;
 export const TIPO_DO_AVISO_DE_VENCIMENTO = { atrasada: "fin.conta_pagar.atrasada", vence_hoje: "fin.conta_pagar.vence_hoje", vence_amanha: "fin.conta_pagar.vence_amanha" } as const;
+/** O tipo do resumo do dia (migração 0230). */
+export const TIPO_DO_RESUMO_DAS_CONTAS_A_PAGAR = "fin.conta_pagar.resumo";
 
 type Candidata = {
   conta_id: number;
@@ -93,9 +102,80 @@ function texto(c: Candidata): string {
   return `A conta "${c.descricao}" ${quando} (${dataCurta(c.vencimento)}): parcela ${c.parcela}, falta pagar ${falta}.${aprovar} Veja em Contas a pagar.`;
 }
 
-export async function avisarVencimentosDasContasAPagar(db: Banco, opcoes: { agora?: Date } = {}): Promise<{ atrasadas: number; venceHoje: number; venceAmanha: number }> {
+type Resumo = { unidade_id: number; dia: string; hora: string; fim_do_dia: string; atrasadas: number; vencem_hoje: number; falta: string };
+
+/**
+ * O resumo de hoje de cada loja (ou só da `unidadeId`), já sem as lojas que tiveram resumo hoje e sem as que não têm nenhuma
+ * conta atrasada nem vencendo hoje. A mesma leitura é feita de novo dentro da trava, que é a que vale.
+ */
+function resumosAMandar(db: Banco, opcoes: { unidadeId?: number; agora?: Date }) {
+  const agora = opcoes.agora ? sql`${opcoes.agora.toISOString()}::timestamptz` : sql`clock_timestamp()`;
+  return sql<Resumo>`
+    WITH hoje AS (
+      SELECT u.id AS unidade_id, u.fuso_horario, (${agora} AT TIME ZONE u.fuso_horario)::date AS dia,
+        to_char(${agora} AT TIME ZONE u.fuso_horario, 'HH24:MI') AS hora FROM unidade u
+      ${opcoes.unidadeId === undefined ? sql`` : sql`WHERE u.id = ${opcoes.unidadeId}`}
+    )
+    SELECT h.unidade_id, to_char(h.dia, 'YYYY-MM-DD') AS dia, h.hora,
+      to_char(((h.dia + 1)::timestamp AT TIME ZONE h.fuso_horario) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fim_do_dia,
+      p.atrasadas, p.vencem_hoje, p.falta_centavos::text AS falta
+    FROM hoje h CROSS JOIN LATERAL fin_conta_pagar_pendencias(h.unidade_id, h.dia) p
+    WHERE p.atrasadas + p.vencem_hoje > 0
+      AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_resumo r WHERE r.unidade_id = h.unidade_id AND r.dia = h.dia)
+    ORDER BY h.unidade_id`.execute(db);
+}
+
+/** "3 contas atrasadas e 1 vence hoje" (sem a parte que é zero). */
+function quantas(r: Resumo): string {
+  const atrasadas = r.atrasadas === 1 ? "1 conta atrasada" : `${r.atrasadas} contas atrasadas`;
+  const hoje = (n: number, comConta: boolean) => (n === 1 ? `1 ${comConta ? "conta " : ""}vence hoje` : `${n} ${comConta ? "contas " : ""}vencem hoje`);
+  if (r.vencem_hoje === 0) return atrasadas;
+  if (r.atrasadas === 0) return hoje(r.vencem_hoje, true);
+  return `${atrasadas} e ${hoje(r.vencem_hoje, false)}`;
+}
+
+/**
+ * O texto do resumo: a hora em que saiu (no fuso da loja; os números são daquela hora, revisão do PR 786, L1), sem fornecedor
+ * nem categoria; nada que leve a lançar outra conta (só "veja").
+ */
+function textoDoResumo(r: Resumo): string {
+  return `Às ${r.hora}: ${quantas(r)}, falta pagar ${reais(Number(r.falta))}. Cada conta tem o seu aviso. Veja os valores atualizados em Contas a pagar.`;
+}
+
+async function avisarResumos(db: Banco, opcoes: { agora?: Date }, erros: ItensComErro): Promise<number> {
+  let feitos = 0;
+  for (const primeiro of (await resumosAMandar(db, opcoes)).rows)
+    await erros.tentar(`resumo das contas a pagar da loja ${primeiro.unidade_id}`, async () => {
+      const feito = await db.transaction().execute(async (trx) => {
+        // Uma trava por loja e dia: dois workers ao mesmo tempo dão um resumo só (o segundo relê e acha a marca).
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_conta_pagar_resumo:${primeiro.unidade_id}:${primeiro.dia}`}))`.execute(trx);
+        const r = (await resumosAMandar(trx, { ...opcoes, unidadeId: primeiro.unidade_id })).rows[0];
+        // O dia virou entre a leitura e a trava: fica para a próxima volta (a trava era do outro dia).
+        if (!r || r.dia !== primeiro.dia) return false;
+        const avisoId = await criarAlerta(trx, {
+          unidadeId: r.unidade_id,
+          paraCargos: CARGOS_DO_AVISO_DE_VENCIMENTO,
+          tipo: TIPO_DO_RESUMO_DAS_CONTAS_A_PAGAR,
+          prioridade: "urgente",
+          texto: textoDoResumo(r),
+          expiraEm: r.fim_do_dia,
+          dados: { dia: r.dia, atrasadas: r.atrasadas, vencemHoje: r.vencem_hoje, faltaCentavos: Number(r.falta) },
+        });
+        await sql`INSERT INTO fin_conta_pagar_resumo (unidade_id, dia, atrasadas, vencem_hoje, falta_centavos, aviso_id)
+          VALUES (${r.unidade_id}, ${r.dia}::date, ${r.atrasadas}, ${r.vencem_hoje}, ${Number(r.falta)}, ${avisoId}::bigint)`.execute(trx);
+        return true;
+      });
+      if (feito) feitos++;
+    });
+  return feitos;
+}
+
+export async function avisarVencimentosDasContasAPagar(
+  db: Banco,
+  opcoes: { agora?: Date } = {},
+): Promise<{ atrasadas: number; venceHoje: number; venceAmanha: number; resumos: number }> {
   const lista = (await candidatas(db, opcoes)).rows;
-  const feitos = { atrasadas: 0, venceHoje: 0, venceAmanha: 0 };
+  const feitos = { atrasadas: 0, venceHoje: 0, venceAmanha: 0, resumos: 0 };
   const erros = new ItensComErro();
   for (const primeira of lista)
     await erros.tentar(`conta a pagar ${primeira.conta_id}`, async () => {
@@ -122,6 +202,8 @@ export async function avisarVencimentosDasContasAPagar(db: Banco, opcoes: { agor
       else if (feito === "vence_hoje") feitos.venceHoje++;
       else if (feito === "vence_amanha") feitos.venceAmanha++;
     });
+  // O resumo do dia sai depois dos avisos de cada conta (fica em cima na central), mesmo se algum deles falhou.
+  feitos.resumos = await avisarResumos(db, opcoes, erros);
   erros.conferir();
   return feitos;
 }

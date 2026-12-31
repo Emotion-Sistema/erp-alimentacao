@@ -251,6 +251,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fin.conta_pagar.atrasada": { icone: "dinheiro", titulo: "Conta a pagar atrasada", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   "fin.conta_pagar.vence_hoje": { icone: "dinheiro", titulo: "Conta a pagar vence hoje", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   "fin.conta_pagar.vence_amanha": { icone: "relogio", titulo: "Conta a pagar vence amanhã", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // O resumo do dia (migração 0230; "Um aviso para cada e um aviso com resumo.", 31/12/2026): um por loja por dia; some sozinho
+  // no fim do dia ou quando não resta nenhuma conta atrasada nem vencendo hoje.
+  "fin.conta_pagar.resumo": { icone: "dinheiro", titulo: "Resumo das contas a pagar", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   // A compra recebida que vira conta a pagar (E30 PR 6; revisão do PR 768, L4): a entrada desfeita com a conta já paga, o custo
   // corrigido numa conta mudada ou paga, o valor incompleto e a compra que não virou conta. Saem à mão.
   "fin.conta_pagar.compra_desfeita": { icone: "recibo", titulo: "Compra desfeita com conta paga", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },

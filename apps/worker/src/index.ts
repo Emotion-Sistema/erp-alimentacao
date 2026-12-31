@@ -163,13 +163,14 @@ await agendarTarefas(boss, fuso, [
   // Vencimento das contas a pagar (E30 PR 5b, H23, decisão 0079): a atrasada, a que vence hoje e a que vence amanhã avisam
   // os sócios, o administrador, o financeiro e o programador, uma vez por conta por dia (chave primária de
   // fin_conta_pagar_aviso, sob uma trava). De hora em hora: a conta lançada à tarde que vence amanhã também avisa no mesmo dia.
+  // E o resumo do dia, um por loja (migração 0230): quantas atrasadas, quantas vencem hoje e o total que falta.
   {
     fila: "financeiro-contas-a-pagar-vencimento",
     horario: "20 * * * *",
     aoSubir: true,
     fazer: async () => {
       const r = await avisarVencimentosDasContasAPagar(db);
-      if (r.atrasadas + r.venceHoje + r.venceAmanha > 0) log("info", "avisos de vencimento das contas a pagar enviados", r);
+      if (r.atrasadas + r.venceHoje + r.venceAmanha + r.resumos > 0) log("info", "avisos de vencimento das contas a pagar enviados", r);
     },
   },
   // A compra recebida vira conta a pagar (E30 PR 6, critério 1 do RC-15, H11): a entrada de mercadoria com fornecedor e custo
