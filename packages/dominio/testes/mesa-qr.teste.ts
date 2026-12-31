@@ -874,7 +874,8 @@ describe("limite de requisições", () => {
     expect((await erroDe(entrarNaMesa(db, codigo, {}, null, null, minutoDoFuturo(30)))).message).toMatch(/Muitos celulares/);
     const c = await verPedido(db, atendente, pedidoId);
     await cuidarDoCelular(db, atendente, "removida", { pedidoId, sessaoId: c.clientes[5]!.sessaoId });
-    expect((await entrarNaMesa(db, codigo, {})).numero).toBe(31);
+    // Num minuto sem entradas (desde a 0228, o código conta o minuto pelos celulares gravados; todos acima são deste minuto).
+    expect((await entrarNaMesa(db, codigo, {}, null, null, minutoDoFuturo(31))).numero).toBe(31);
   });
 
   it("B2 (Portão 3, parte A): os celulares tirados não contam no teto da comanda; a foto do QR não fecha a mesa para sempre", async () => {
@@ -894,22 +895,24 @@ describe("limite de requisições", () => {
     expect((await erroDe(entrarNaMesa(db, codigo, {}, null, null, minutoDoFuturo(400)))).message).toMatch(/Muitos celulares/);
   });
 
-  it("B2 (Portão 3, parte A): no máximo ENTRADAS_POR_MINUTO_NA_COMANDA entradas por minuto na comanda; a recusada e a repetida não contam", async () => {
+  it("B2 (Portão 3, parte A): no máximo ENTRADAS_POR_MINUTO_NA_COMANDA entradas por minuto na comanda; a recusada e a repetida não contam", { timeout: 60_000 }, async () => {
     expect(ENTRADAS_POR_MINUTO_NA_COMANDA).toBe(12);
     const codigo = await mesaComQr("m9");
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m9" });
-    const minuto = minutoDoFuturo(500);
-    const primeiro = await entrarNaMesa(db, codigo, { nome: "Primeiro" }, null, null, minuto);
-    for (let i = 1; i < ENTRADAS_POR_MINUTO_NA_COMANDA; i++) await entrarNaMesa(db, codigo, {}, null, null, minuto);
-    const e = await erroDe(entrarNaMesa(db, codigo, {}, null, null, minuto));
+    // O minuto do relógio do banco, pelos celulares gravados (desde a 0228, a mesma conta do banco): longe da virada.
+    const seg = (await sql<{ s: number }>`SELECT extract(second FROM clock_timestamp())::int AS s`.execute(db)).rows[0]!.s;
+    if (seg > 40) await new Promise((ok) => setTimeout(ok, (61 - seg) * 1000));
+    const primeiro = await entrarNaMesa(db, codigo, { nome: "Primeiro" });
+    for (let i = 1; i < ENTRADAS_POR_MINUTO_NA_COMANDA; i++) await entrarNaMesa(db, codigo, {});
+    const e = await erroDe(entrarNaMesa(db, codigo, {}));
     expect(e.codigo).toBe("bloqueado");
     expect(e.message).toBe("Muitas entradas seguidas nesta mesa. Espere um minuto e tente de novo.");
     // Quem já está na mesa continua: entrar de novo com o mesmo cookie não conta nem é barrado.
-    expect(await entrarNaMesa(db, codigo, {}, primeiro.segredo, null, minuto)).toEqual(primeiro);
-    const contagem = await sql<{ contagem: number }>`SELECT contagem FROM limite_publico WHERE chave = ${`mesa:entrou:${pedidoId}`} AND janela = date_trunc('minute', ${minuto}::timestamptz)`.execute(db);
-    expect(contagem.rows).toEqual([{ contagem: ENTRADAS_POR_MINUTO_NA_COMANDA }]);
-    // No minuto seguinte, entra.
-    expect((await entrarNaMesa(db, codigo, {}, null, null, minutoDoFuturo(501))).numero).toBe(ENTRADAS_POR_MINUTO_NA_COMANDA + 1);
+    expect(await entrarNaMesa(db, codigo, {}, primeiro.segredo)).toEqual(primeiro);
+    const noMinuto = await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_sessao WHERE pedido_id = ${pedidoId} AND criada_em >= date_trunc('minute', now())`.execute(db);
+    expect(noMinuto.rows).toEqual([{ n: ENTRADAS_POR_MINUTO_NA_COMANDA }]);
+    // No minuto seguinte (o relógio do código um minuto à frente), entra.
+    expect((await entrarNaMesa(db, codigo, {}, null, null, new Date(Date.now() + 60_000))).numero).toBe(ENTRADAS_POR_MINUTO_NA_COMANDA + 1);
   });
 
   it("chamado sem ter entrado: com o chamado da mesa em aberto, qualquer toque é o mesmo chamado; respondido, a conta sai na hora", async () => {
