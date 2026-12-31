@@ -468,6 +468,29 @@ describe("Segurança S8a (migração 0221): a loja só marca 'para quem' nos ite
   });
 });
 
+describe("Segurança S8b (migração 0222), achado A1 da revisão do PR 777: o fim do Clube de outro cliente", () => {
+  it("o pedido do membro com glúten já na cozinha: o fim de TODOS os membros num comando só é recusado; o alerta continua", async () => {
+    const m = await membro({ alergenicos: ["gluten"], outra: false });
+    const { pedidoId } = await pedirEConfirmar(m, [{ produtoId: prato, quantidade: 1 }]);
+    expect((await ticketsDoPedido(pedidoId)).n).toBeGreaterThan(0);
+    expect(await alertas(pedidoId)).toEqual({ [prato]: ["ALERGIA: glúten"] });
+    const todos = sql`INSERT INTO clube_membro_fim (membro_id, motivo)
+      SELECT x.id, 'cliente' FROM clube_membro x WHERE NOT EXISTS (SELECT 1 FROM clube_membro_fim f WHERE f.membro_id = x.id)`;
+    const outra = await novaConta();
+    for (const segredo of [null, outra.segredo]) {
+      const e = await erroDe(
+        loja.transaction().execute(async (trx) => {
+          if (segredo) await sql`SELECT set_config('erp.loja_sessao', ${segredo}, true)`.execute(trx);
+          await todos.execute(trx);
+        }),
+      );
+      expect(e.message).toMatch(/só encerra vínculo do próprio cliente/);
+      expect(e.code).toBe("42501");
+    }
+    expect(await alertas(pedidoId)).toEqual({ [prato]: ["ALERGIA: glúten"] });
+  });
+});
+
 describe("a escolha só até a cozinha terminar (H96, revisão do PR 404, item 2)", () => {
   const escolhas = async (pedidoId: number) => (await paraQuem(pedidoId)).length;
   const limpezas = async () => (await sql<{ motivo: string; linhas: number }>`SELECT motivo, linhas FROM pedido_item_para_quem_limpeza ORDER BY id`.execute(db)).rows;

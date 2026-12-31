@@ -74,6 +74,15 @@ export function textoDaConta(texto: string, maximo: number): string {
 }
 
 /**
+ * O aviso das rotinas automáticas (motoboy e compra) quando a conta paga pelo sócio (aporte em vigor) recebe um acerto
+ * (revisão do PR 775): nunca "lance outra"; quem estorna o aporte é um sócio (a tela é do PR 9b). Quando a conta deixou de
+ * ser devida (o devido zerado, a compra desfeita), depois do estorno a conta se cancela; senão, se acerta.
+ */
+export function textoDoPagoPeloSocio(socio: string, cancelar: boolean): string {
+  return `Esta conta foi paga pelo sócio ${textoDaConta(socio, 80)}. Peça a um sócio para estornar o aporte e depois ${cancelar ? "cancele" : "acerte"} esta mesma conta. Não lance outra.`;
+}
+
+/**
  * O valor da compra agora e quantas linhas sem custo ainda faltam: por item da entrada, o valor da correção de custo mais nova
  * (o valor certo daquela linha do item) ou, sem correção, o informado na entrada (só as linhas com custo).
  */
@@ -205,9 +214,11 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"cancelada" | "versa
   await sql`SELECT id FROM fin_conta_pagar WHERE id = ${a.conta_id} FOR UPDATE`.execute(trx);
   if ((await sql`SELECT 1 FROM fin_conta_pagar_compra_acerto WHERE movimento_id = ${a.movimento}::bigint`.execute(trx)).rows.length) return null;
   const c = (
-    await sql<{ cancelada: boolean; pago: boolean; versao: number; valor: string; so_da_compra: boolean; parcelas: number; vencimento: string; descricao: string;
+    await sql<{ cancelada: boolean; pelo_socio: string | null; pago: boolean; versao: number; valor: string; so_da_compra: boolean; parcelas: number; vencimento: string; descricao: string;
       fornecedor_id: number | null; categoria_id: number; competencia: string; unidade_id: number }>`
       SELECT EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = c.id) AS cancelada,
+        (SELECT s.nome FROM fin_socio_movimento m JOIN usuario s ON s.id = m.socio_id WHERE m.conta_pagar_id = c.id
+           AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id) ORDER BY m.id LIMIT 1) AS pelo_socio,
         EXISTS (SELECT 1 FROM fin_conta_pagar_baixa b WHERE b.conta_id = c.id AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)) AS pago,
         v.versao, v.valor_centavos::text AS valor, v.parcelas, v.descricao, v.fornecedor_id, v.categoria_id,
         to_char(v.competencia, 'YYYY-MM-DD') AS competencia, c.unidade_id,
@@ -222,6 +233,21 @@ async function acertarConta(trx: Banco, a: Acerto): Promise<"cancelada" | "versa
     return acao;
   };
   if (c.cancelada) return marcar("nada");
+  // Paga pelo sócio (aporte em vigor; revisão do PR 775, B1): conta como pagamento: não cancela nem muda, só avisa.
+  if (c.pelo_socio) {
+    const novoValor = a.tipo === "custo" ? Number(lerCompra((await sql<{ c: string }>`SELECT ${compraSql(a.entrada)} AS c`.execute(trx)).rows[0]!.c).valor) : null;
+    if (novoValor !== null && novoValor === Number(c.valor)) return marcar("nada");
+    return marcar(
+      "avisada",
+      await avisar(
+        trx,
+        c.unidade_id,
+        a.tipo === "estorno" ? "desfeita" : "corrigida",
+        `${a.tipo === "estorno" ? `A entrada de mercadoria da conta "${c.descricao}" foi desfeita.` : `O custo da entrada de mercadoria da conta "${c.descricao}" foi corrigido: a compra agora é ${reais(novoValor!)}.`} ${textoDoPagoPeloSocio(c.pelo_socio, a.tipo === "estorno" || novoValor === 0)}`,
+        { contaId: a.conta_id, entradaId: a.entrada },
+      ),
+    );
+  }
   if (a.tipo === "estorno") {
     if (c.pago)
       return marcar(

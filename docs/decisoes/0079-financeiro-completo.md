@@ -676,3 +676,209 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   L5: o motivo longo quebra em mais de uma linha (1280 e celular sem estouro). L6: com o devido zerado numa conta mudada ou
   paga, o aviso diz para cancelar a conta (estornando antes, se já foi paga); os comentários de `papeis-regras.ts` e do
   catálogo dos avisos corrigidos.
+
+## Adendo do PR 9 (30/12/2026): o movimento dos sócios (H19 ajustada pelas respostas R6 e R9; H26)
+### Decisão
+- Aporte, retirada e pró-labore, sempre com o nome do sócio (o sócio investidor ou o sócio gerente da loja), o valor em
+  centavos, o dia (hoje ou antes), uma descrição e a conta do financeiro por onde o dinheiro entrou (aporte) ou saiu (retirada
+  e pró-labore) (migração 0220, `fin_socio_movimento`). Aporte e retirada ficam fora do resultado (só no fluxo de caixa); o
+  pró-labore, em linha própria abaixo do resultado da operação (H19; o fluxo e o resultado, PRs 17 e 18, leem daqui).
+- **Só os sócios veem e lançam** (resposta R6), numa ação nova e exclusiva, **`financeiro.socios`**: os dois sócios e, como
+  toda ação, o programador; nem o administrador nem o financeiro (que têm `financeiro.ver`). O banco confere a mesma lista
+  (`fin_pode_ver_socios`); a auditoria (alvo `fin_socio_movimento`) só mostra os detalhes a quem tem a ação; o worker lê só as colunas que os avisos usam (abaixo).
+- Nada muda nem se apaga: desfazer é um estorno, com motivo, uma vez só. O mesmo envio (a chave) de novo devolve o já
+  lançado; com outros dados, 409 `ja_gravado`. Os totais por sócio e tipo somam o período inteiro, sem os estornados.
+- **O aporte que pagou uma conta a pagar** (a compra paga com o dinheiro do sócio investidor, resposta R9): leva a conta a
+  pagar e nunca conta do financeiro (o dinheiro não passou pela empresa; os dois juntos, recusado com mensagem clara). Nunca em
+  dobro: um aporte em vigor por conta (a conta travada primeiro, como no pagamento; o estorno libera), **igual** ao valor que vale
+  agora para a conta (nem menos, nem mais), nunca numa conta que já tem pagamento em vigor. **O aporte em vigor conta como
+  pagamento em todas as regras** (revisão do PR 775): a conta paga pelo sócio não recebe pagamento pela empresa, não muda (versão
+  nova) e não é cancelada até o aporte ser estornado, pela pessoa ou pelo worker (gatilhos no pagamento, na versão e no
+  cancelamento, com a mesma trava). As rotinas automáticas (motoboy e compra) tratam o aporte como "já tem pagamento": não
+  cancelam nem mudam, só avisam: "Esta conta foi paga pelo sócio <nome>. Peça a um sócio para estornar o aporte e depois acerte
+  esta mesma conta. Não lance outra." Na gaveta, Pagar e Mudar somem.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D57. P2 (quem lança o movimento dos sócios):** os próprios sócios (e o programador), os mesmos que veem (R6).
+- **D58. O aporte que pagou uma conta a pagar não registra o pagamento da conta:** a conta continua em aberto em Contas a pagar
+  (e não recebe outro pagamento) até o PR 6b, que registra o pagamento "pelo sócio" na própria conta, junto do "já pago" da
+  entrada de mercadoria (D42). Até lá, a pessoa vê a conta em aberto com o motivo na recusa do pagamento.
+- **D59. A tela do movimento dos sócios fica para um PR 9b** (só os sócios abrem): este PR entrega o servidor e as rotas, na
+  matriz de permissões.
+
+### Evidência
+- `packages/banco/testes/migracao-0220.teste.ts` (4 testes) e `packages/dominio/testes/financeiro-socios.teste.ts` (7 testes,
+  com a gestão no papel `erp_app`): quem vê e lança; o mesmo envio; por onde o dinheiro passou; o dia; o sócio é sócio; o
+  estorno e os totais; a auditoria; o aporte que paga uma conta nunca em dobro (de novo, ao mesmo tempo, acima do valor, com
+  a conta já paga, e o pagamento recusado na conta paga pelo sócio até o estorno). Rotas em `matriz-api.teste.ts`; a ação nova
+  em `matriz.teste.ts` e na 0011. 6 sabotagens, todas vermelhas e desfeitas por cópia.
+- **D58 ajustada pelo coordenador (a conta paga pelo sócio não pode parecer devida):** o aviso de vencimento (0205) não avisa
+  a conta com aporte de sócio em vigor, e o aviso que já estava aberto se resolve sozinho quando o aporte entra
+  (`fin_conta_pagar_aviso_pelo_socio_em`; estornado o aporte, volta a contar). A lista e a gaveta de Contas a pagar mostram
+  "Paga pelo sócio <nome> em <data>. Aguardando o registro na conta." e nunca "Atrasada"; a conta fica fora das visões
+  atrasadas, hoje e semana (e dos números do topo). O worker lê só qual conta o sócio pagou (por coluna: o movimento, a conta,
+  o sócio, para o nome no aviso das rotinas automáticas, a hora em que o aporte foi lançado, `em`, para resolver o aviso de
+  vencimento, e o estorno), nunca o valor, o dia do movimento nem a descrição. Testes e 3 sabotagens (o aviso, as visões e o
+  aviso resolvido).
+- **Revisão do PR 775 (B1, B2, L1 a L6):** testes do aporte igual ao valor (menor e maior recusados), dos dois caminhos juntos
+  recusados, da conta paga pelo sócio que não muda nem é cancelada (podePagar e podeMudar falsos) e volta a mudar depois do
+  estorno, do roteiro do motoboy (14 → aporte → -14 → +14: a conta fica, um aviso só, nenhuma conta nova) e da compra desfeita
+  com aporte (a conta fica, só o aviso); a corrida do aporte com o pagamento da mesma conta, 40 rodadas, um só entra e zero
+  impasses. O ensaio da homologação passou a falhar quando a consulta da loja dá erro por outro motivo que não a permissão
+  (o nome errado `aparelho_porta` passava em silêncio). `SET LOCAL lock_timeout` na 0220.
+- **2ª rodada da revisão do PR 775:** no aporte, toda conferência do estado da conta (da loja, não cancelada, sem outro aporte,
+  sem pagamento, o valor) acontece DEPOIS da trava da conta; testes de corrida com pausa forçada no meio (o aporte enquanto a
+  conta é cancelada à mão e enquanto o worker cancela a conta do motoboy zerado: o aporte é recusado) e uma sabotagem. Os
+  avisos dizem "Peça a um sócio para estornar o aporte" e, quando a conta deixou de ser devida (o devido zerado, a compra
+  desfeita), "e depois cancele esta mesma conta". **Não publicar sem o PR 9b** (a tela): sem ela, ninguém estorna o aporte.
+
+## Adendo do PR 9b (31/12/2026): a tela do movimento dos sócios (D59)
+### Decisão
+- A tela `/financeiro/socios` ("Movimento dos sócios", grupo Vendas e caixa do menu agrupado e aplicativo Financeiro), na lista
+  padrão com gaveta (decisão 0042, inventário nº 77). Só quem tem `financeiro.socios` (os dois sócios e o programador) vê o item
+  e a tela; o administrador, o financeiro e o gerente não veem, e a API recusa (403). Sem migração e sem mudança no servidor: as
+  rotas do PR 9. Os nomes, as visões e a soma por tipo ficam em `@erp/dominio/socios` (`financeiro-socios-comum.ts`).
+- Cada movimento mostra o tipo, o sócio, o valor, o dia e por onde o dinheiro passou (a conta do financeiro, ou a conta a pagar
+  que o sócio pagou, com o link para ela). No alto, os totais por sócio e a linha "Total" por tipo, do período, sem os
+  estornados (somados pelo servidor).
+- Lançar: o tipo, o sócio, o valor, o dia (hoje ou antes) e um caminho só. No aporte, "Entrou numa conta do financeiro" OU
+  "Pagou uma conta a pagar"; na conta a pagar, o valor vem da conta e não muda (o servidor recusa outro valor e os dois juntos).
+- Estornar: com motivo, uma vez só. A gaveta aberta antes de outro estornar diz "já tinha sido estornado por X: nada mudou".
+- A proteção do envio é a das contas a pagar e das despesas fixas (`pendencias-das-contas.ts`): a pendência fica salva antes de
+  enviar, por operador e por tipo (`socios:lancar:<tipo>`); a lista avisa cada envio que pode ter entrado, com Conferir; o 409
+  `ja_gravado` e o `chave_outra` como nas outras telas; "Descartar este envio" pede confirmação; a resposta atrasada só relê a
+  lista (não fecha nem troca outro formulário); o duplo toque grava um só.
+- Na gaveta da conta a pagar paga pelo sócio, o link "Ver o aporte do sócio" aparece só para quem tem `financeiro.socios`.
+
+### Escolhas da tela (reversíveis; aguardam o "ok" do responsável)
+- O período em pílulas: este mês (o padrão, como o servidor), mês passado, este ano, últimos 12 meses e tudo (sem datas livres).
+- As visões: todos, aportes, retiradas, pró-labore (as três só com os em vigor, como os totais) e estornados.
+- A conta a pagar que o sócio pode pagar, na lista do formulário: a aprovar ou aprovada, sem pagamento e sem aporte em vigor
+  (o servidor confere de novo, depois da trava). A descrição vem sugerida ("Pagou a conta nº N: ...") e pode ser mudada.
+- **Decidido pelo coordenador (31/12/2026): o aporte entra só no banco ou no cofre.** No aporte, "Entrou numa conta do
+  financeiro" mostra só as contas ativas de banco e de cofre; o cartão de crédito da empresa fica de fora (se estava escolhido
+  numa retirada e a pessoa troca para aporte, a escolha é limpa) e a ajuda do campo diz "banco ou cofre". Na retirada e no
+  pró-labore o cartão continua, com as outras contas ativas: o sócio pode fazer uma compra pessoal no cartão da empresa.
+  **Hoje a trava está só na tela: o servidor (0220) ainda aceita aporte no cartão.** A recusa no banco fica para uma migração
+  depois.
+- O link da conta a pagar para o movimento vai por `?conta=N&dia=AAAA-MM-DD` (a conta não traz o número do movimento); a tela
+  abre o período que tem o dia e a gaveta do aporte em vigor daquela conta.
+- O estorno não guarda pendência: a rota não tem chave e repetir é seguro (o servidor devolve o movimento como está).
+
+### Limite conhecido
+- O formulário lê as contas a pagar em aberto com o limite da lista (`limite=500`, as mais novas cortadas pelo servidor): com
+  mais de 500 contas em aberto, uma conta pode não aparecer para o sócio pagar. Fica assim por enquanto (coordenador,
+  31/12/2026). Quando o servidor devolve `maisContas`, o formulário avisa: "Mostrando as 500 contas que vencem primeiro." (a lista
+  em aberto vem pela parcela mais antiga em aberto).
+
+### Revisão do PR 782 (aprovado com leves; decisões do coordenador)
+- L1: enquanto o envio sai, todos os campos do formulário ficam travados (tipo, sócio, caminho, conta, valor, dia e descrição):
+  trocar o tipo no meio do envio trocaria a pendência e a chave. Teste com o roteiro do revisor (aporte lento, os campos
+  travados, a resposta perdida, a pendência do mesmo tipo, um só lançamento) e uma sabotagem (o tipo sem trava: vermelho).
+- L2: o estorno com a resposta perdida: quando a releitura mostra o movimento já estornado, a gaveta sai do modo de estornar e
+  limpa o erro. Teste.
+- L3: o aviso do corte da lista das contas a pagar (acima). Teste com a resposta do servidor marcada `maisContas`.
+- L4: a ajuda da conta no aporte diz "banco ou cofre". Teste.
+
+### Evidência
+- `apps/gestao/testes-tela/socios.spec.ts` (17 testes): lançar cada tipo e os totais por sócio e por tipo; o aporte que paga
+  uma conta (o valor travado, os dois links, a conta que some da lista); estornar com motivo, uma vez só, fora dos totais, e a
+  conta que volta a ficar em aberto; o duplo toque; a resposta perdida (o aviso por tipo, Conferir, trocar o tipo, o 409
+  `ja_gravado`, Descartar com confirmação); a resposta atrasada; o financeiro sem o link; administrador, financeiro e gerente sem
+  o item, sem a tela e com 403 na API; o programador vê; o celular (390) sem estouro. As visões e a soma por tipo contra o banco
+  em `financeiro-socios.teste.ts`; o item no catálogo em `menu-da-gestao.teste.ts`; os campos com ajuda em
+  `ajuda-nos-campos.spec.ts`; o cartão fora do aporte (e de volta na retirada e no pró-labore) em `socios.spec.ts`. 4 sabotagens, todas vermelhas e desfeitas por cópia: a pendência não guardada antes de enviar; a
+  resposta atrasada tratada como se o formulário estivesse aberto; o link do aporte para quem não tem `financeiro.socios`; e a
+  página pedindo `financeiro.ver` (o teste do menu e o do administrador ficam vermelhos).
+
+## Adendo do PR 10 (30/12/2026): os pagamentos sem caixa no financeiro (T6a; H17)
+### Decisão
+- Migração **0224** (reservada pelo coordenador; conferida livre na main, nos PRs abertos e nas branches): uma origem nova no
+  `fin_lancamento`, o **dia sem caixa** (`sem_caixa_dia`): o que a loja online e o totem receberam pelo provedor, sem passar por
+  nenhum caixa (o Pix online, o cartão online, o cartão presencial do totem e o convênio online na fatura da empresa), e as
+  devoluções desses pagamentos, por **loja, dia da loja (no fuso dela) e canal** (online ou totem). A chave do lançamento é
+  `loja-AAAA-MM-DD-canal`.
+- **A chave no próprio fato:** cada pagamento e cada devolução entra UMA vez (`fin_lancamento_sem_caixa`, chave primária no
+  fato), ligado ao lançamento que o levou, com a forma, o canal e o valor que ele levou. O worker (fila `financeiro-sem-caixa`, de
+  5 em 5 minutos e ao subir) lança o dia **depois que ele termina** (versão 1, com tudo o que havia), sob a trava do dia e do
+  canal (a mesma de `lancarOrigemNa`): dois workers lançam uma vez. O que aparecer depois (o pagamento gravado na virada, a
+  devolução confirmada depois) entra numa **versão nova só com ele** (compensação, com motivo), nunca relançando o dia inteiro.
+- **O banco confere** (gatilhos da 0224): o fato é mesmo sem caixa, da loja, do dia e do canal do lançamento, com o valor dele; o
+  lançamento nasce com os fatos dele e **as linhas batem com os fatos** (por dia, tipo, forma, bandeira e canal, a quantidade e o
+  valor), conferido no fim da transação ao nascer o lançamento, a cada linha e a cada fato (antecipar com SET CONSTRAINTS ALL
+  IMMEDIATE não deixa acrescentar nada fora da soma depois, a lição do PR 727); linhas e fatos só na transação que criou o
+  lançamento; a chave é uma loja, um dia de verdade que não está no futuro e o canal.
+- **Quem grava:** o dia sem caixa só o worker (a gestão é recusada por um gatilho); o worker só o fechamento do caixa (E21) e o
+  dia sem caixa (recusado na sorveteria e em qualquer outro). O lançamento e as linhas por coluna, sem o número nem a hora, para
+  os dois; os fatos, só o worker, por coluna. A gestão lê.
+- **O que falha** usa as tabelas gerais da 0219 (`fin_automatico_tentativa` e `fin_automatico_aviso`, CHECK ampliado com
+  `sem_caixa_dia`; o número do dia é `fin_sem_caixa_alvo`): o erro passageiro (40P01, 40001, 55P03, 57P0x, classe 08, a conexão
+  caída) não conta; espera de 30 minutos e de 2 horas; uma falha contada por volta; na 3ª, o aviso "Os pagamentos do totem de
+  29/12/2026 não entraram no Faturamento (3 tentativas com erro; N pagamentos e devoluções, R$ X). O sistema continua tentando a
+  cada 2 horas e lança o dia uma vez só: não lance nada à mão. Avise o programador."; o dia com algo pendente há mais de 24 horas
+  depois do fim avisa "... ainda não entraram no Faturamento (...). O sistema continua tentando e lança o dia uma vez só: não lance
+  nada à mão. Se precisar do número agora, avise o programador.". Os dois saem sozinhos quando o lançamento daquele dia nasce
+  (`fin_sem_caixa_aviso_resolvido_em`, no `RESOLVIDO_PELO_SISTEMA_EM`); o de demora sai também quando vem o das 3 falhas. Os dois
+  no catálogo da central, com o destino Faturamento (`faturamento.ver`).
+- **No Faturamento:** as linhas do dia sem caixa entram nos totais, por forma, por canal (o **totem vira canal próprio** da linha,
+  o mesmo do Histórico) e por dia. O número "Recebido nos caixas" passa a ser só dos caixas (`nosCaixasCentavos`, grupo
+  `caixas`); dois números novos, "Recebido na loja online" e "Recebido no totem" (só com valor no período); o bloco **"Loja online
+  e totem (sem caixa)"** mostra o "dia do online" e o "dia do totem" como origens próprias, ao lado dos fechamentos (pagamentos,
+  faturamento, devoluções, recebido, correções). O totem não entra no fechamento cego do operador (nunca entrou: ele não paga
+  pelo caixa). Todo número abre a origem: os pagamentos e as devoluções que entraram, com o pedido e o canal ("Totem (sem
+  caixa)"); a soma é a do número. Os avisos da tela dizem quando o de hoje entra ("depois que o dia termina") e quando um dia
+  está entrando ("O sistema lança sozinho, uma vez só: não lance nada à mão").
+- Rotas: nenhuma nova (`GET /api/financeiro/faturamento` e `.../origem`, com `faturamento.ver`, ganharam os grupos `caixas`,
+  `online` e `totem` e o filtro `semCaixa`).
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D60. O dia da devolução (H17):** a devolução do Pix ou do cartão entra no dia em que o provedor confirmou (`estornado_em`); a
+  resolvida à mão pela gerência ("Já devolvido à mão" ou "Resolvido no painel do provedor"), no dia em que foi resolvida; a da
+  fatura do convênio online (sem provedor), no dia do estorno. A devolução pedida e ainda não confirmada não entra: até a
+  confirmação, a venda continua no faturamento daquele dia.
+- **D61. Cobrança paga que não virou pedido** (pagou e não deu para fazer: a loja fechou, faltou estoque, o valor veio diferente)
+  não entra no Faturamento: não houve venda, o dinheiro entra e volta pelo provedor. A conferência com o extrato (PR 16) vê as
+  duas pontas.
+- **D62. O dia é o dia do calendário da loja** (no fuso dela, como o Faturamento da E21), não o turno (que vira às 00:30). O dia
+  entra **10 minutos depois de terminar** (o que estava sendo gravado na virada entra junto); o que chegar depois vira compensação.
+- **D63. O dia sem caixa nunca sai da fila:** não existe lançamento à mão no Faturamento, então, depois das 3 falhas, o worker
+  continua tentando de 2 em 2 horas (no motoboy e na compra, o item sai da fila porque a pessoa lança a conta à mão). Os textos
+  dizem "não lance nada à mão". Limite conhecido: um aviso de cada tipo (falha, demora) por dia e canal; uma compensação que
+  falhe depois de o aviso daquele dia já ter saído não ganha aviso novo (conta a tentativa e continua tentando).
+- **D64. Todos os dias entram**, desde o primeiro pagamento sem caixa (como os fechamentos de caixa: o financeiro não perde nenhum),
+  sem um "desde". As 24 horas do aviso contam do começo do financeiro (`fin_sem_caixa_inicio`, a 0224) para os dias de antes:
+  o primeiro lançamento dos dias velhos não chega como aviso.
+- **D65. As formas:** o Pix como `pix`; o cartão online e o cartão presencial do totem como crédito (H3 da 0058 e H246 da 0066),
+  até a T6b separar crédito, débito e vale pelo relatório da maquininha; o convênio online como `fatura_empresa` (vai para "Na
+  fatura das empresas", não para o recebido).
+- **D66. O canal da linha** é o mesmo do Histórico (`delivery`, `totem`, ou o tipo do pedido); a frente do resultado (PR 18) lê
+  dele (H14: o totem é venda da loja).
+- **D67. Quem grava (ajusta o pedido do coordenador):** o pedido era "o worker só a origem nova"; o worker já lança o fechamento do
+  caixa desde a E21, então ele fica com o fechamento e o dia sem caixa, e o gatilho o recusa em qualquer outro (a sorveteria
+  continua da gestão).
+- **D68. Quem recebe os avisos:** os mesmos das contas automáticas (os sócios, o administrador, o financeiro e o programador), todos
+  com `faturamento.ver`; o gerente que não é sócio não recebe nem abre.
+- **D69. O banco não confere que o dia terminou** (só que não está no futuro): quem espera o fim do dia é o worker; o que entrar
+  depois do lançamento vira compensação, sempre com a soma certa (a conferência das linhas com os fatos é do banco).
+- **D70. O dia do pagamento (decisão do coordenador na revisão do PR 780, L1):** é o dia em que o Pago foi gravado no sistema
+  (`pedido_pagamento.em`, no fuso da loja), como no caixa, e não a hora que o provedor informa (`pago_em`). Exemplo: um Pix pago
+  às 23:58 e confirmado às 00:05 entra no dia seguinte. A conferência com o extrato (T6b, PR 16) vai mostrar essa diferença ao
+  comparar o dia do sistema com o dia do extrato. A 0224 não muda.
+- **Faturamento (revisão do PR 780, L4):** o cartão "Recebido no total" soma os caixas, a loja online e o totem; uma frase na
+  tela diz que "Recebido nos caixas" agora conta só os caixas.
+- **Para depois (L3 da revisão do PR 780):** o limite de um aviso de cada tipo por dia e canal, declarado na D63.
+
+### Evidência
+- `packages/banco/testes/migracao-0224.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual ao de antes; a chave
+  e o número do dia; as regras por SQL direto como `erp_worker` e `erp_app` (sem fatos, linhas que não batem, fato de outro dia,
+  canal ou loja, valor errado, devolução não confirmada, a chave inválida ou no futuro, SET CONSTRAINTS ALL IMMEDIATE com linha e
+  fato depois, o mesmo fato de novo, linha e fato noutra transação, por coluna, quem grava o quê, nada muda nem se apaga); os
+  avisos que saem sozinhos; a volta recusada com dados e com uma tentativa gravada ao mesmo tempo.
+- `packages/dominio/testes/financeiro-sem-caixa.teste.ts` (8 testes, num banco só do arquivo, a gestão e o worker nos papéis de
+  verdade): o critério da T6 pelo caminho de verdade (Pix e cartão online pagos, o cancelamento com a devolução confirmada; a soma
+  do lançado = a soma dos pagamentos e devoluções; o que chega depois só pela diferença); perto da meia-noite no fuso da loja
+  (23:59:59,999, 00:00, a folga de 10 minutos, a devolução no dia da confirmação); o convênio online; dois workers ao mesmo tempo;
+  o passageiro, as 3 falhas, a fila que continua e o aviso que sai sozinho; as 24 horas; o Faturamento e a origem de cada número;
+  quem vê; o catálogo.
+- `apps/gestao/testes-tela/financeiro.spec.ts`: o dia do totem ao lado dos fechamentos, a origem com a mesma soma, o totem como
+  canal, 390 sem estouro; `apps/worker/testes/agendadas.teste.ts`: a tarefa nova.

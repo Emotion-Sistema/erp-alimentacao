@@ -532,6 +532,8 @@ async function apagarClubeDaConta(trx: Banco, sessao: SessaoDaConta, motivo: "cl
   if (!(await sql<{ ok: boolean }>`SELECT loja_clube_apagar_cadastro(${sessao.segredo}) AS ok`.execute(trx)).rows[0]!.ok)
     throw new ErroDeRegra("nao_autenticado", SAIU_DA_CONTA);
   if (!ativo) return false;
+  // O fim só da conta da sessão desta transação (Segurança S8b, migração 0222).
+  await sql`SELECT set_config('erp.loja_sessao', ${sessao.segredo}, true)`.execute(trx);
   await sql`INSERT INTO clube_membro_fim (membro_id, motivo) VALUES (${ativo.id}, ${motivo})`.execute(trx);
   return true;
 }

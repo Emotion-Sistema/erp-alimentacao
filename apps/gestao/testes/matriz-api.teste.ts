@@ -343,6 +343,10 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/financeiro/despesas-fixas/mudar", acao: "financeiro.despesas_fixas", chamar: (c) => r.mudarUmaDespesaFixa(req("/api/financeiro/despesas-fixas/mudar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/despesas-fixas/aprovar", acao: "financeiro.contas_pagar_aprovar", chamar: (c) => r.aprovarUmaDespesaFixa(req("/api/financeiro/despesas-fixas/aprovar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/despesas-fixas/conta-do-mes", acao: "financeiro.despesas_fixas", chamar: (c) => r.lancarContaDoMesDeUmaDespesaFixa(req("/api/financeiro/despesas-fixas/conta-do-mes", "POST", c, {})) },
+  // O movimento dos sócios (E30 PR 9, decisão 0079, H19; resposta R6: "Somente sócios"): tudo com financeiro.socios. Corpo vazio.
+  { metodo: "GET", caminho: "/api/financeiro/socios", acao: "financeiro.socios", chamar: (c) => r.verMovimentoDosSociosRota(req("/api/financeiro/socios", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/socios", acao: "financeiro.socios", chamar: (c) => r.lancarMovimentoDoSocioRota(req("/api/financeiro/socios", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/socios/estornar", acao: "financeiro.socios", chamar: (c) => r.estornarMovimentoDoSocioRota(req("/api/financeiro/socios/estornar", "POST", c, {})) },
   // Núcleo fiscal (E20 parte 1, decisão 0048): ver com fiscal.ver (gerência, financeiro e contador) ou, só as notas de hoje
   // e sem valores, com fiscal.emitir (supervisor e caixa); reenviar e emitir de novo com fiscal.emitir (gerência,
   // supervisor e caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (sócios, administrador e

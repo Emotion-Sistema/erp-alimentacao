@@ -57,7 +57,7 @@ import {
   type TotemNoServidor,
 } from "../src/index";
 import { textoDaSenha } from "../src/pedidos-comum";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, prepararDados, zerarJanelaDoTotem, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoTotem, comBancoSoDoTeste, prepararDados, zerarJanelaDoTotem, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let bancos: Banco[] = [];
@@ -679,16 +679,12 @@ describe("só o banco grava; a loja não lê", () => {
  * o relógio da loja marcar o instante que o teste quer, com o relógio de verdade do banco. Só o banco usa o fuso no caminho do
  * aviso; o fuso de verdade volta antes de qualquer tela (o Intl do Node não conhece fuso POSIX).
  */
-async function fusoParaMarcar(segundosLocais: number, lado: "oeste" | "leste, no dia seguinte ao do UTC"): Promise<string> {
+async function fusoParaMarcar(segundosLocais: number, lado: "oeste"): Promise<string> {
   const s = Number((await sql<{ s: number }>`SELECT extract(epoch FROM clock_timestamp())::float8 AS s`.execute(db)).rows[0]!.s) % 86400;
-  // Quanto somar ao UTC para o relógio da loja marcar `segundosLocais` agora: a oeste (negativo) ou a leste (positivo).
+  // Quanto somar ao UTC para o relógio da loja marcar `segundosLocais` agora, a oeste (negativo). O lado a leste ("o dia seguinte
+  // ao do UTC") era só do teste do teto, que hoje roda numa loja só dele (o teto nunca fica na unidade compartilhada).
   let k = Math.round((((segundosLocais - s) % 86400) + 86400) % 86400);
   if (lado === "oeste") k -= 86400;
-  // A leste, o dia da loja tem de ser o seguinte ao do UTC. Só com o resto acima, entre 00h00 e o horário pedido do UTC (ex.:
-  // 00h10 UTC para marcar 00h30) o fuso ficava a poucos minutos do UTC e o dia era o MESMO: o dia que o teste das 23h59 acabou
-  // de usar (o CI do PR 635 caiu assim logo depois da meia-noite UTC de 27/12/2026, com o dia da senha repetido). Mais 24 h resolve (o
-  // PostgreSQL aceita fuso POSIX acima de 24 h).
-  else if (s + k < 86400) k += 86400;
   const p = Math.abs(k);
   const dois = (x: number) => String(x).padStart(2, "0");
   return `TBB${k > 0 ? "-" : "+"}${dois(Math.floor(p / 3600))}:${dois(Math.floor((p % 3600) / 60))}:${dois(p % 60)}`;
@@ -725,22 +721,49 @@ describe("o caminho inteiro, perto da meia-noite e no teto", () => {
   });
 
   it("passado o teto do dia, o aviso confirma o pagamento (vai à cozinha, sem senha) e a tela do totem mostra o número do pedido", async () => {
-    const x = await pedidoDoTotem();
-    const aviso = await avisoDe(x);
-    // Um dia que ninguém usou nesta unidade (00h30 do dia seguinte ao do UTC), com o contador já no teto.
-    const fuso = await fusoParaMarcar(1800, "leste, no dia seguinte ao do UTC");
-    await comFusoDaUnidade(fuso, async () => {
-      const dia = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE ${fuso}, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
-      await sql`INSERT INTO pedido_senha_dia (unidade_id, dia, ultima) VALUES (${totem.unidadeId}, ${dia}::date, 99999)`.execute(db);
-      expect((await tratarAvisoPix(db, pix, aviso)).resultados).toEqual(["pago"]);
-      expect(await contador(totem.unidadeId, dia)).toBe(99999);
+    // Numa loja só deste teste (um banco só dele, com a semente: a unidade, a equipe, o totem e o cardápio próprios). O contador
+    // no teto NUNCA fica na unidade compartilhada: antes, o teto ia para "o dia seguinte ao do UTC" da unidade de todos e,
+    // virada a meia-noite UTC no meio da rodada, esse dia passava a ser o de hoje dos outros arquivos (o CI do PR 775, às
+    // 00h01 UTC de 31/12/2026: o pedido do balcão das 00h00 ficou sem senha, no teto).
+    await comBancoSoDoTeste(db, "tetodasenha", async (iso, url) => {
+      await sql.raw(PERMISSOES_DAS_TABELAS).execute(iso);
+      const totemIso = await bancoDoTotem(iso, url);
+      try {
+        const g = await atorDoCargo(iso, "gerente_geral");
+        const pixIso = new ProvedorPixSimulado(iso);
+        const pixDoTotemIso = new ProvedorPixSimulado(totemIso);
+        await salvarConfigDaLojaOnline(iso, g, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+        const categoria = (await salvarCategoria(iso, g, { nome: nome("Categoria teto") })).id;
+        const chapaIso = (await salvarTipoDeProducao(iso, g, { nome: nome("Chapa teto"), area: "cozinha" })).id;
+        const carne = (await salvarIngrediente(iso, g, { nome: nome("Carne teto"), unidadeBase: "g", area: "cozinha" })).id;
+        await registrarEntrada(iso, g, { itens: [{ ingredienteId: carne, quantidade: "1000", local: "em_uso", valorCentavos: 1000 }] });
+        const prato = (await salvarProduto(iso, g, { nome: nome("Burger teto"), categoriaId: categoria, precoCentavos: 2500, tipoProducaoId: chapaIso, tempoPreparoMin: 10 })).id;
+        await salvarFicha(iso, g, { tipo: "produto", produtoId: prato, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+        await zerarJanelaDoTotem(iso);
+        const c = await cadastrarTotem(iso, g, { nome: nome("Totem teto") });
+        const r = await parearTotem(totemIso, { codigo: c.codigo }, { ip: ip() });
+        const t: TotemNoServidor = { ...r.totem, tokenResumo: hashToken(r.token) };
+        const cob = await pagarNoTotem(totemIso, t, { chave: `t2b-teto-${randomUUID()}`, modo: "aqui", itens: [{ produtoId: prato, quantidade: 1 }], nome: "Ana", totalVistoCentavos: 2500 }, pixDoTotemIso);
+        const x = (
+          await sql<{ pedido: number; txid: string }>`SELECT o.pedido_id AS pedido, lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE lp.id = ${cob.cobrancaId}`.execute(iso)
+        ).rows[0]!;
+        const aviso = (await pixIso.pagar(x.txid)).aviso;
+        // O dia de hoje da loja (no fuso dela), com o contador já no teto.
+        const dia = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE u.fuso_horario, 'YYYY-MM-DD') AS d FROM unidade u WHERE u.id = ${t.unidadeId}`.execute(iso)).rows[0]!.d;
+        await sql`INSERT INTO pedido_senha_dia (unidade_id, dia, ultima) VALUES (${t.unidadeId}, ${dia}::date, 99999)`.execute(iso);
+        expect((await tratarAvisoPix(iso, pixIso, aviso)).resultados).toEqual(["pago"]);
+        const ultima = (await sql<{ ultima: number }>`SELECT ultima FROM pedido_senha_dia WHERE unidade_id = ${t.unidadeId} AND dia = ${dia}::date`.execute(iso)).rows[0]!.ultima;
+        expect(ultima).toBe(99999);
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_senha WHERE pedido_id = ${x.pedido}`.execute(iso)).rows[0]!.n).toBe(0);
+        const baixa = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${x.pedido} AND estado = 'enviada' AND movimento_id IS NOT NULL`.execute(iso)).rows[0]!.n;
+        expect(baixa).toBe(1);
+        // Pedido pago sem senha (o mesmo dos pagos antes da 0123): o número do pedido no lugar, sem erro.
+        expect(await situacaoNoTotem(totemIso, t, cob.cobrancaId)).toMatchObject({ estado: "pago", pedidoId: x.pedido, senha: String(x.pedido) });
+      } finally {
+        await totemIso.destroy();
+      }
     });
-    expect(await senhas([x.pedidoId])).toEqual([]);
-    const baixa = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${x.pedidoId} AND estado = 'enviada' AND movimento_id IS NOT NULL`.execute(db)).rows[0]!.n;
-    expect(baixa).toBe(1);
-    // Pedido pago sem senha (o mesmo dos pagos antes da 0123): o número do pedido no lugar, sem erro.
-    expect(await situacaoNoTotem(totemDb, totem, x.cobrancaId)).toMatchObject({ estado: "pago", pedidoId: x.pedidoId, senha: String(x.pedidoId) });
-  });
+  }, 60_000);
 });
 
 // ---------------------------------------------------------------- o dia da senha é contado uma vez só

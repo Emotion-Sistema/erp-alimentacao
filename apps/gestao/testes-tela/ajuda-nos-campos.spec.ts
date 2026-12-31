@@ -836,6 +836,33 @@ test.describe("telas do estoque (gerente)", () => {
     await expect(gaveta.getByTestId("form-cancelar").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
     await conferirAjuda(page, "/financeiro/contas-a-pagar (cancelar)", 1);
   });
+
+  test("movimento dos sócios (E30 PR 9b): lançar (pela conta e pela conta a pagar) e estornar", async ({ page }) => {
+    // Uma conta do financeiro e contas a pagar fictícias para o formulário ter o que escolher.
+    lerDados("socios-dados.ts");
+    await page.context().clearCookies();
+    await entrar(page, "gerente.geral", true);
+    await page.goto("/financeiro/socios");
+    await page.getByRole("button", { name: "Lançar movimento" }).filter({ visible: true }).click();
+    const form = page.getByTestId("janela-lancar-movimento");
+    await expect(form.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await form.getByTestId("campo-tipo").selectOption("aporte");
+    await conferirAjuda(page, "/financeiro/socios (lançar pela conta)", 8);
+    await form.getByTestId("caminho-pagar").check();
+    await conferirAjuda(page, "/financeiro/socios (lançar pela conta a pagar)", 8);
+    await semEstouroDeLargura(page);
+    await form.getByTestId("caminho-conta").check();
+    await form.getByTestId("campo-socio").selectOption({ index: 1 });
+    await form.getByTestId("campo-conta").selectOption({ index: 1 });
+    await form.getByTestId("campo-valor").fill("12,34");
+    await form.getByTestId("campo-descricao").fill(`Aporte da ajuda ${SUFIXO}`);
+    await form.getByTestId("salvar-movimento").click();
+    const gaveta = page.getByTestId("janela-movimento");
+    await gaveta.getByTestId("estornar-movimento").click();
+    await expect(gaveta.getByTestId("form-estornar-movimento").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/socios (estornar)", 1);
+    await semEstouroDeLargura(page);
+  });
 });
 
 test("sem armazenamento no aparelho, a ajuda funciona (só não lembra a escolha)", async ({ page }) => {
