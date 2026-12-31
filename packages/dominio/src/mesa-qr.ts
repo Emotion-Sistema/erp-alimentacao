@@ -514,6 +514,7 @@ const nomeParaComparar = (nome: string) =>
     .trim();
 
 /** O nome reservado pela conta do caixa: "Mesa" (o que não tem dono, PAGADOR_DA_MESA) e "Cliente N" (o celular sem nome). */
+const MUITAS_ENTRADAS_NA_MESA = "Muitas entradas seguidas nesta mesa. Espere um minuto e tente de novo.";
 const NOME_RESERVADO_NA_MESA = "Este nome é usado pela conta da mesa. Escolha outro nome.";
 const nomeReservado = (n: string) => n === nomeParaComparar(PAGADOR_DA_MESA) || /^cliente \d+$/.test(n);
 
@@ -585,19 +586,24 @@ async function entrarNaMesaSemClube(db: Banco, codigo: unknown, dados: unknown, 
     ).rows[0]!;
     // Ativos: o atendente libera vaga com "Tirar da mesa" (os tirados não contam, B2). O total só bate no teto do número.
     if (c.ativos >= CELULARES_POR_COMANDA || c.total >= CELULARES_NO_TOTAL) throw new ErroDeRegra("conflito", "Muitos celulares nesta mesa. Peça ao atendente.");
-    // Entradas no minuto do relógio nesta comanda (B2). Conta na MESMA transação: entrada recusada desfaz a conta, então só
-    // as que deram certo contam. A foto do QR espalhada espera um minuto; quem já está na mesa continua.
-    const noMinuto = await sql<{ contagem: number }>`
-      INSERT INTO limite_publico (chave, janela, contagem)
-      VALUES (${`mesa:entrou:${pedidoId}`}, date_trunc('minute', coalesce(${agora ?? null}::timestamptz, now())), 1)
-      ON CONFLICT (chave, janela) DO UPDATE SET contagem = limite_publico.contagem + 1
-      RETURNING contagem`.execute(trx);
-    if (noMinuto.rows[0]!.contagem > ENTRADAS_POR_MINUTO_NA_COMANDA)
-      throw new ErroDeRegra("bloqueado", "Muitas entradas seguidas nesta mesa. Espere um minuto e tente de novo.");
+    // Entradas no minuto do relógio nesta comanda (B2), pela hora da linha de cada celular: a mesma conta do banco (Segurança
+    // S8f, migração 0228; L1 da revisão do PR 810). A foto do QR espalhada espera um minuto; quem já está na mesa continua.
+    const noMinuto = (
+      await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_sessao
+        WHERE pedido_id = ${pedidoId} AND criada_em >= date_trunc('minute', coalesce(${agora ?? null}::timestamptz, now()))`.execute(trx)
+    ).rows[0]!.n;
+    if (noMinuto >= ENTRADAS_POR_MINUTO_NA_COMANDA) throw new ErroDeRegra("bloqueado", MUITAS_ENTRADAS_NA_MESA);
     const nome = d.nome === undefined ? null : await nomeLivreNaComanda(trx, pedidoId, d.nome);
     const r = await sql<{ numero: number }>`
       INSERT INTO mesa_sessao (pedido_id, mesa_qr_id, resumo, numero, nome)
-      VALUES (${pedidoId}, ${m.qrId}, ${resumo(segredo)}, ${c.total + 1}, ${nome}) RETURNING numero`.execute(trx);
+      VALUES (${pedidoId}, ${m.qrId}, ${resumo(segredo)}, ${c.total + 1}, ${nome}) RETURNING numero`
+      .execute(trx)
+      .catch((e: unknown) => {
+        // A recusa dos limites no banco (a virada do minuto entre a conta daqui e a gravação): a mesma resposta (L1 do PR 810).
+        const x = e as { code?: string; message?: string };
+        if (x?.code === "42501" && /dentro dos limites da mesa/.test(String(x.message))) throw new ErroDeRegra("bloqueado", MUITAS_ENTRADAS_NA_MESA);
+        throw e;
+      });
     return { segredo, numero: r.rows[0]!.numero };
   });
 }

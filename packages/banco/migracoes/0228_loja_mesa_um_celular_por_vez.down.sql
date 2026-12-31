@@ -4,3 +4,4 @@ SET LOCAL lock_timeout = '5s';
 
 DROP TRIGGER mesa_sessao_um_celular_por_vez ON mesa_sessao;
 DROP FUNCTION loja_mesa_um_celular_por_vez();
+DROP FUNCTION loja_mesa_nome_para_comparar(text);
