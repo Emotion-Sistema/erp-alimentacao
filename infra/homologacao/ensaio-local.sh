@@ -435,6 +435,37 @@ como_worker() { como_papel erp_worker ERP_SENHA_WORKER "$1"; }
 senha_do_papel_conferida erp_worker como_worker
 como_worker "SELECT count(*) FROM usuario" >/dev/null || falha "worker não lê a equipe"
 como_worker "SELECT count(*) FROM usuario_cpf" 2>/dev/null && falha "o worker leu o CPF da equipe"
+# Segurança S9 (revisão do PR 775): de `usuario`, coluna por coluna, o que cada papel lê. A senha, o código de entrada e o
+# segundo fator só a gestão (erp_app); o worker só id, nome, login e ativo (COLUNAS_DE_USUARIO_DO_WORKER) e não grava; a loja e
+# o totem só id, nome e ativo; os papéis do site, nada.
+colunas_lidas() { # $1 = papel; $2 = tabela
+  sql "SELECT coalesce(string_agg(a.attname, ',' ORDER BY a.attname), '') FROM pg_attribute a WHERE a.attrelid = 'public.$2'::regclass
+    AND a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege('$1', a.attrelid, a.attnum, 'SELECT')"
+}
+[ "$(colunas_lidas erp_worker usuario)" = "ativo,id,login,nome" ] || falha "o worker lê de usuario: $(colunas_lidas erp_worker usuario)"
+[ "$(colunas_lidas erp_loja usuario)" = "ativo,id,nome" ] || falha "a loja lê de usuario: $(colunas_lidas erp_loja usuario)"
+[ "$(colunas_lidas erp_totem usuario)" = "ativo,id,nome" ] || falha "o totem lê de usuario: $(colunas_lidas erp_totem usuario)"
+for papel in erp_site erp_site_orcamento; do
+  [ "$(colunas_lidas "$papel" usuario)" = "" ] || falha "o papel $papel lê de usuario: $(colunas_lidas "$papel" usuario)"
+done
+for c in senha_hash codigo_hash totp_segredo totp_pendente totp_ultimo_passo; do
+  [ "$(sql "SELECT has_column_privilege('erp_app', 'usuario', '$c', 'SELECT')")" = t ] || falha "a gestão não lê usuario.$c (o login precisa)"
+  como_worker "SELECT $c FROM usuario LIMIT 1" 2>/dev/null && falha "o worker leu usuario.$c"
+done
+[ "$(sql "SELECT has_table_privilege('erp_worker', 'usuario', 'INSERT') OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'usuario'::regclass
+  AND a.attnum > 0 AND has_column_privilege('erp_worker', a.attrelid, a.attnum, 'UPDATE'))")" = f ] || falha "o worker grava em usuario"
+como_worker "SELECT id, nome, login, ativo FROM usuario LIMIT 1" >/dev/null || falha "o worker não lê o que os avisos e as tarefas usam da equipe"
+# Os outros segredos que o worker não usa (SEGREDOS_FORA_DO_WORKER): fora do SELECT dele; as outras colunas, lidas.
+for par in convenio:sal convenio_pessoa_versao:cpf_resumo convenio_pessoa_versao:codigo_resumo convenio_pessoa_versao:resumo_parametros \
+  loja_codigo_funcionario:resumo loja_codigo_funcionario:sal estacao:token_hash site_previa:token_sha256 caixa_autorizacao_pedido:resumo \
+  cliente_codigo:codigo_resumo cliente_codigo:aparelho_resumo cliente_codigo:email_resumo cliente_sessao:resumo loja_pedido_link:resumo \
+  mesa_qr:resumo mesa_sessao:resumo; do
+  t="${par%%:*}"; c="${par#*:}"
+  [ "$(sql "SELECT has_column_privilege('erp_worker', '$t', '$c', 'SELECT')")" = f ] || falha "o worker lê o segredo $t.$c"
+  [ "$(sql "SELECT count(*) FROM pg_attribute a WHERE a.attrelid = 'public.$t'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+    AND a.attname <> '$c' AND has_column_privilege('erp_worker', a.attrelid, a.attnum, 'SELECT')")" -gt 0 ] || falha "o worker não lê mais nada de $t"
+done
+ok "segredos da equipe e dos resumos: cada papel lê só as colunas dele (conferido coluna por coluna)"
 for t in aparelho_conhecido aparelho_qr aparelho_portao; do
   como_worker "SELECT count(*) FROM $t" 2>/dev/null && falha "o worker leu $t (aparelho liberado, migração 0152)"
 done

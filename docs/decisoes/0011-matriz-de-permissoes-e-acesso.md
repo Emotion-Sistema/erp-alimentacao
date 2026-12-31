@@ -820,3 +820,46 @@ quando, o resultado), mas sem os detalhes quando eles são dinheiro da empresa. 
 Teste da matriz por cargo no domínio e pela API (cada cargo x cada rota: 403 e registro),
 cobertura de rotas (rota nova sem teste quebra o CI), bloqueios com tentativas simultâneas,
 segundo fator e estação contra PostgreSQL real.
+
+## Adendo S9 (31/12/2026): os segredos da equipe e dos resumos só para quem precisa (revisão do PR 775)
+
+**O achado.** No banco de teste, e também na implantação (o `GRANT SELECT, INSERT, UPDATE ON ALL TABLES` de
+`PERMISSOES_DAS_TABELAS`, reaplicado a cada implantação pelo papeis.ts), o `erp_worker` lia a tabela `usuario` inteira, com a
+senha (`senha_hash`), o código de entrada (`codigo_hash`) e o segundo fator (`totp_segredo`, `totp_pendente`,
+`totp_ultimo_passo`). Com o `totp_segredo`, quem tivesse o worker geraria o código do segundo fator de qualquer pessoa da
+equipe. A loja e o totem já liam só `id`, `nome` e `ativo`; os papéis do site, nada.
+
+**A correção** (só nas regras de permissão, `packages/banco/src/papeis-regras.ts`; sem migração, porque as permissões são
+reaplicadas a cada implantação e os testes aplicam as mesmas):
+- De `usuario`, o worker lê só `COLUNAS_DE_USUARIO_DO_WORKER` (`id`, `nome`, `login`, `ativo`) e não grava. O `login` é preciso
+  porque o worker acha pelo login o usuário técnico da loja e do totem (o autor da confirmação do pagamento). Os 129 arquivos
+  de teste que usam o papel do worker passaram com isso.
+- Os segredos do login (`SEGREDOS_DE_USUARIO`) ficam só na gestão (`erp_app`), que faz o login.
+- Outros segredos que o worker não usa (`SEGREDOS_FORA_DO_WORKER`) também saíram do SELECT dele; o resto de cada tabela
+  continua lido e gravado como antes:
+  - o sal e os resumos do CPF e do código do convênio (com o sal, os resumos do CPF se desfazem por tentativa);
+  - o resumo e o sal do código do desconto de funcionário;
+  - os resumos dos tokens da estação, da prévia do site e da autorização do caixa;
+  - os resumos do código de entrada, do aparelho e do e-mail da conta do cliente, e o da sessão dele;
+  - os resumos do link do pedido, do QR da mesa e da sessão do celular na mesa.
+- O worker continua lendo as chaves de envio dos avisos no celular (`auth`, `p256dh`): é ele quem envia.
+- A loja continua lendo os resumos que ela usa para achar o pedido, a sessão, a mesa e o código (a busca é pelo resumo).
+
+**Testes e ensaio.**
+- `packages/dominio/testes/papeis-segredos.teste.ts` confere coluna por coluna, com as permissões da implantação:
+  - o que cada papel lê de `usuario`;
+  - que só a gestão lê os segredos;
+  - que o worker não grava em `usuario`;
+  - de verdade, no papel do worker, os segredos recusados e o que ele usa lido;
+  - cada segredo da lista fora do worker, com as outras colunas lidas, e a gestão ainda lendo.
+- O ensaio da homologação (`infra/homologacao/ensaio-local.sh`) confere o mesmo no banco montado pelo papeis.ts, coluna por
+  coluna.
+- Os 129 arquivos de teste com o papel do worker: 1504 testes verdes.
+- **Sabotagens** (cópia de segurança, cada uma desfeita): 4, vermelhas:
+  - o worker lendo `usuario` inteira;
+  - a senha na lista do worker;
+  - o worker gravando em `usuario`;
+  - sem tirar os outros segredos.
+
+**Para o futuro.** Uma coluna nova de `usuario` que o worker precise entra em `COLUNAS_DE_USUARIO_DO_WORKER`. Um segredo novo
+numa tabela que o worker lê entra em `SEGREDOS_FORA_DO_WORKER`. O teste e o ensaio conferem os dois.
