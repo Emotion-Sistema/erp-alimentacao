@@ -260,7 +260,11 @@ export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem 
     ).rows[0]!;
     if (e.situacao === "precisa_cadastro") return { precisaCadastro: true as const };
     // O aparelho tinha outra sessão (outra conta ou a mesma): ela acaba aqui.
-    if (anterior) await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${anterior.sessaoId} AND encerrada_em IS NULL`.execute(trx);
+    if (anterior) {
+      // A sessão anterior do aparelho, com o segredo dela nesta transação (Segurança S8d, migração 0226).
+      await comASessaoDaConta(trx, segredoAtual as string);
+      await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${anterior.sessaoId} AND encerrada_em IS NULL`.execute(trx);
+    }
     await evento(trx, e.conta_id!, "entrou");
     return { expiraEm: new Date(e.expira_em!), criada: e.criada };
   });
@@ -403,7 +407,11 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
 export async function sairDaContaDoCliente(db: Banco, segredo: unknown): Promise<{ ok: true }> {
   const c = await contaDaSessao(db, segredo);
   if (c) {
-    await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${c.sessaoId} AND encerrada_em IS NULL`.execute(db);
+    // Com o segredo da sessão nesta transação (Segurança S8d, migração 0226).
+    await db.transaction().execute(async (trx) => {
+      await comASessaoDaConta(trx, segredo as string);
+      await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${c.sessaoId} AND encerrada_em IS NULL`.execute(trx);
+    });
     // Os avisos no celular dos pedidos da conta neste aparelho param na hora (decisão 0071).
     await encerrarAvisosDaConta(db, { sessaoId: c.sessaoId });
     await evento(db, c.contaId, "saiu");
@@ -414,7 +422,11 @@ export async function sairDaContaDoCliente(db: Banco, segredo: unknown): Promise
 /** Sai de todos os aparelhos (inclusive este). */
 export async function sairDeTodosOsAparelhos(db: Banco, segredo: unknown): Promise<{ ok: true }> {
   const { contaId } = await exigirConta(db, segredo);
-  await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(db);
+  // Com o segredo da sessão nesta transação (Segurança S8d, migração 0226).
+  await db.transaction().execute(async (trx) => {
+    await comASessaoDaConta(trx, segredo as string);
+    await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
+  });
   // Os avisos no celular dos pedidos da conta, em todos os aparelhos, param na hora (decisão 0071).
   await encerrarAvisosDaConta(db, { contaId });
   await evento(db, contaId, "saiu_de_todos");

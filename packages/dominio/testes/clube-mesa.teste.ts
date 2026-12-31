@@ -845,6 +845,33 @@ describe("as alergias por item (H32 a H34) na mesa", () => {
   });
 });
 
+describe("Segurança S8d (migração 0226): a sessão da conta de outro cliente não se encerra pela loja", () => {
+  it("o prato da Ana (glúten) já na cozinha: encerrar a sessão dela (com a hora no passado) sem o segredo dela é recusado; o alerta continua", async () => {
+    const { codigo, pedidoId } = await mesaAberta(MESAS[1]!);
+    const ana = await membro({ alergenicos: ["gluten"], outra: false });
+    const a = await celular(codigo, "Ana", ana);
+    const p1 = await marcar(codigo, a, prato);
+    await enviar(pedidoId);
+    const alertaDoPrato = async () =>
+      (await painelDaProducao(app, supervisor)).cartoes.filter((c) => c.pedidoId === pedidoId).flatMap((c) => c.itens).find((i) => i.pedidoItemId === p1.itemId)?.alerta;
+    expect(await alertaDoPrato()).toBe("ALERGIA: glúten");
+    const outra = await membro();
+    const encerrar = sql`UPDATE cliente_sessao SET encerrada_em = now() - interval '1 day' WHERE conta_id = ${ana.contaId} AND encerrada_em IS NULL`;
+    for (const segredo of [null, outra.segredo]) {
+      const e = await erroDe(
+        loja.transaction().execute(async (trx) => {
+          if (segredo) await sql`SELECT set_config('erp.loja_sessao', ${segredo}, true)`.execute(trx);
+          await encerrar.execute(trx);
+        }),
+      );
+      expect(e.message).toMatch(/só encerra a sessão da conta do próprio cliente/);
+      expect(e.code).toBe("42501");
+    }
+    expect(await alertaDoPrato()).toBe("ALERGIA: glúten");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_sessao WHERE conta_id = ${ana.contaId} AND encerrada_em IS NOT NULL`.execute(db)).rows[0]!.n).toBe(0);
+  });
+});
+
 describe("revisão do PR 419", () => {
   it("M1 (H27 na mesa): o convênio pago pela EMPRESA substitui o desconto do Clube mesmo menor (Clube R$ 9,10, convênio R$ 8,00); o pago pela pessoa entra no vale o maior", async () => {
     const dono = await atorDoCargo(db, "dono");
