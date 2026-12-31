@@ -198,3 +198,17 @@ e por terminal também ao mesmo tempo, toque duplo, lista mudada, motivo da dife
 suprimento autorizados (senha errada, atendente, o próprio operador recusados), sangria maior que a
 gaveta, gaveta cheia sem revelar o valor, fechamento às cegas, nada apagado, ajustes só do gerente.
 `apps/gestao/testes-tela/caixa.spec.ts`: abrir, sangria e fechar pela tela; ajustes do gerente.
+
+## Adendo (31/12/2026): sangria e suprimento sem resposta, o 409 com código
+Decisão 12 da noite de 30/12 (registro autorizado pelo responsável em 31/12). Vale junto com o que os PRs 732 (a pendência
+guardada na aba, a mesma chave ao reabrir) e 754 (outra aba do mesmo navegador não apaga a pendência de outro operador) fizeram.
+- Quando a chave já lançou o movimento para este operador, neste turno, com outro valor, motivo ou envelope, o servidor
+  responde 409 com `dados.codigo = "ja_lancado"` (`CODIGO_JA_LANCADO`, `caixa-comum.ts`). Os outros 409 vêm sem código.
+- A tela só diz "o anterior já entrou" (e leva a fechar e conferir a lista) com esse código. A pendência só some com 2xx ou com
+  o `ja_lancado`; o 401 e os outros 409 não a apagam; outra recusa clara, só se a chave foi enviada uma vez só. É a mesma ideia das
+  contas a pagar (`ja_gravado`).
+- Aba antiga: se a situação do caixa passa a vir com outro operador (outra pessoa entrou em outra aba do mesmo navegador), a
+  tela avisa "Outra pessoa entrou neste navegador. Entre de novo para continuar." e não deixa lançar; antes de cada lançamento
+  ela relê a situação e não envia nada se o operador mudou.
+- Evidência: `packages/dominio/testes/caixa.teste.ts` (o código só no 409 certo) e
+  `apps/gestao/testes-tela/caixa-resposta-perdida.spec.ts` ("409 com código", "a aba antiga de A não lança no caixa de B").
