@@ -15,6 +15,7 @@
  * pendência. Enquanto houver uma, a aba Conta avisa e oferece conferir. Depois de qualquer falha, a conta e a lista são lidas de
  * novo. O comprovante (o arquivo) não fica guardado: no reenvio, escolha de novo. Os botões do pagamento ficam no rodapé (L8).
  */
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -183,12 +184,15 @@ export function GavetaDaConta({
   contaId,
   usuarioId,
   podeGerenciar,
+  podeVerSocios = false,
   aoFechar,
   aoMudar,
 }: {
   contaId: number;
   usuarioId: number;
   podeGerenciar: boolean;
+  /** Vê o movimento dos sócios (`financeiro.socios`, E30 PR 9b): só então a conta paga pelo sócio mostra o link do aporte. */
+  podeVerSocios?: boolean;
   aoFechar: () => void;
   aoMudar: () => void;
 }) {
@@ -323,6 +327,7 @@ export function GavetaDaConta({
               <AbaDaConta
                 conta={conta}
                 usuarioId={usuarioId}
+                podeVerSocios={podeVerSocios}
                 idDoPagar={idDoPagar}
                 acao={acao}
                 setAcao={setAcao}
@@ -356,6 +361,7 @@ export function GavetaDaConta({
 function AbaDaConta({
   conta,
   usuarioId,
+  podeVerSocios,
   idDoPagar,
   acao,
   setAcao,
@@ -365,6 +371,7 @@ function AbaDaConta({
 }: {
   conta: DetalheDaContaAPagar;
   usuarioId: number;
+  podeVerSocios: boolean;
   idDoPagar: string;
   acao: "pagar" | "cancelar" | "mudar" | null;
   setAcao: (a: "pagar" | "cancelar" | "mudar" | null) => void;
@@ -414,6 +421,18 @@ function AbaDaConta({
       {conta.pagaPeloSocio && (
         <Aviso tipo="info" data-testid="paga-pelo-socio">
           {textoDaPagaPeloSocio(conta.pagaPeloSocio)}
+          {/* O aporte que pagou a conta (E30 PR 9b): só quem vê o movimento dos sócios (os sócios e o programador). */}
+          {podeVerSocios && (
+            <>
+              {" "}
+              <Link
+                href={`/financeiro/socios?conta=${conta.id}&dia=${conta.pagaPeloSocio.dia}`}
+                data-testid="link-do-movimento-do-socio"
+              >
+                Ver o aporte do sócio
+              </Link>
+            </>
+          )}
         </Aviso>
       )}
       <dl className="ct-dados">
