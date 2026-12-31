@@ -3,3 +3,9 @@
 .vr-sem-taxa {
   border-color: var(--situacao-atencao-texto);
 }
+/* A situação da taxa que já existe, embaixo do "Abrir a taxa" (revisão do PR 792, M1). */
+.vr-situacao {
+  display: block;
+  margin-top: 4px;
+  white-space: normal;
+}

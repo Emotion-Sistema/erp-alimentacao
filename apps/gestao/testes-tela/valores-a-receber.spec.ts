@@ -84,6 +84,9 @@ test("cadastrar a taxa pela linha do que está sem taxa; o \"calculando\" em des
   await expect(page.getByTestId("aviso-calculando")).toContainText(/Calculando \d+ venda/);
   await expect(page.getByTestId("aviso-calculando")).toContainText("cerca de 20 minutos");
   await expect(page.getByTestId("sem-taxa-totem-credito-todas")).toBeVisible();
+  // A taxa vale desde 10 dias antes das vendas, e o worker ainda não passou (revisão do PR 792, M1): a linha diz que já foi
+  // cadastrada e que está calculando, nunca que a versão começa depois das vendas.
+  await expect(page.getByTestId("situacao-totem-credito-todas")).toHaveText("A taxa já foi cadastrada. Calculando: os valores aparecem em alguns minutos.");
   // A volta do worker; "Ler de novo": nada calculando, o totem saiu do "sem taxa" (o online continua).
   worker();
   await page.getByTestId("ler-de-novo").click();
@@ -141,7 +144,8 @@ test("a resposta perdida no cadastro: a lista avisa, Conferir abre o mesmo conte
   await form.getByTestId("campo-empresa").fill("Empresa fictícia da loja online");
   await form.getByTestId("campo-taxa").fill("4,321");
   await form.getByTestId("campo-prazo").fill("12");
-  await form.getByTestId("campo-desde").fill(maisDias(d.dia, -1));
+  // A taxa da loja online começa um dia DEPOIS das vendas dela (M1: a linha do sem taxa diz isso).
+  await form.getByTestId("campo-desde").fill(maisDias(d.dia, 1));
   await perderAResposta(page, "/api/financeiro/taxas");
   await form.getByTestId("salvar-taxa").click();
   await expect(form.getByTestId("erro-da-taxa")).toContainText("Sem conexão com o servidor.");
@@ -174,6 +178,49 @@ test("a resposta perdida no cadastro: a lista avisa, Conferir abre o mesmo conte
   expect(regras("online")).toBe("1");
   await expect(page.getByTestId("aviso-cadastro-pendente")).toHaveCount(0);
   worker();
+  // Depois do worker, as vendas do online continuam sem taxa: a versão começa depois delas (M1).
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Agenda" }).click();
+  await expect(page.getByTestId("situacao-online-credito-todas")).toContainText("a versão cadastrada começa depois dessas vendas");
+});
+
+test("o formulário recusa em vez de cortar (L1), pede vírgula (L2) e não repete o % (L3)", async ({ page }) => {
+  await entrar(page, loginDoCargo("financeiro"));
+  await abrirTela(page, "?aba=taxas");
+  await page.getByTestId("cadastrar-taxa").click();
+  const form = page.getByTestId("janela-formulario-da-taxa");
+  await form.getByTestId("campo-empresa").fill("Empresa fictícia do caixa");
+  await form.getByTestId("campo-prazo").fill("2");
+  await form.getByTestId("campo-taxa").fill("2.5");
+  await form.getByTestId("salvar-taxa").click();
+  await expect(form.getByTestId("erro-da-taxa")).toHaveText("Use vírgula, não ponto (exemplo: 2,5).");
+  await form.getByTestId("campo-taxa").fill("2%");
+  await expect(form).toContainText("2%");
+  expect(await form.textContent()).not.toContain("2%%");
+  // Com espaços na frente, o campo guarda tudo (nada cortado em silêncio) e a taxa vale; o prazo de 4 dígitos é recusado.
+  await form.getByTestId("campo-taxa").fill("   12,345");
+  await expect(form.getByTestId("campo-taxa")).toHaveValue("   12,345");
+  await form.getByTestId("campo-prazo").fill("1000");
+  await expect(form.getByTestId("campo-prazo")).toHaveValue("1000");
+  await form.getByTestId("salvar-taxa").click();
+  await expect(form.getByTestId("erro-da-taxa")).toHaveText("O prazo vai de 0 a 365 dias.");
+  expect(regras("caixa")).toBe("0");
+});
+
+test("a leitura que falha com números na tela: o erro com \"Tentar de novo\" e o aviso de que são da leitura anterior (M2)", async ({ page }) => {
+  await entrar(page, loginDoCargo("financeiro"));
+  await abrirTela(page);
+  await expect(page.getByTestId("agenda")).toBeVisible();
+  await page.route("**/api/financeiro/valores-a-receber?*", (r) => r.abort("internetdisconnected"));
+  await page.getByRole("button", { name: "Últimos 12 meses" }).click();
+  const aviso = page.getByTestId("erro-com-dados-anteriores");
+  await expect(aviso).toContainText("Sem conexão com o servidor.");
+  await expect(aviso).toContainText("Os números abaixo são da leitura anterior");
+  await expect(page.getByTestId("agenda")).toBeVisible();
+  await page.unroute("**/api/financeiro/valores-a-receber?*");
+  await aviso.getByTestId("tentar-de-novo").click();
+  await expect(page.getByTestId("erro-com-dados-anteriores")).toHaveCount(0);
+  await expect(page.getByTestId(`dia-${maisDias(d.dia, 3)}`)).toBeVisible();
 });
 
 test("quem vê e não cadastra: sem o botão de cadastrar, sem o Mudar, e o que está sem taxa diz quem cadastra", async ({ page }) => {

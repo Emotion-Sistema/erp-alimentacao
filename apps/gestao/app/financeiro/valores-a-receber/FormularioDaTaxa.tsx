@@ -68,7 +68,8 @@ function Cancelar() {
 /** Confere antes de enviar (o servidor confere tudo de novo). */
 function conferir(c: CamposDaTaxa, mudando: boolean): string {
   if (c.empresa.trim().length < 2) return "Escreva o nome da empresa da maquininha (pelo menos 2 letras).";
-  if (milesimosDoTexto(c.taxa) === null) return "Taxa inválida: use até 3 casas depois da vírgula, de 0 a 100.";
+  if (milesimosDoTexto(c.taxa) === null)
+    return c.taxa.includes(".") ? "Use vírgula, não ponto (exemplo: 2,5)." : "Taxa inválida: use até 3 casas depois da vírgula, de 0 a 100.";
   if (!/^\d{1,3}$/.test(c.prazo.trim()) || Number(c.prazo) > PRAZO_MAXIMO_DIAS) return `O prazo vai de 0 a ${PRAZO_MAXIMO_DIAS} dias.`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(c.desde)) return "Escolha a partir de que dia a taxa vale.";
   if (mudando && c.motivo.trim().length < 3) return "Escreva o motivo da mudança.";
@@ -213,7 +214,7 @@ export function FormularioDaTaxa({
           <span className="cad-gaveta__olho">{taxa ? "Mudar a taxa (versão nova)" : "Nova taxa do cartão"}</span>
           <span className="cad-gaveta__nome">
             <span className="cad-gaveta__titulo">{nomeDaRegra(regra)}</span>
-            <span className="cad-gaveta__sub">{campos.taxa ? `${campos.taxa}%` : "Taxa a preencher"}</span>
+            <span className="cad-gaveta__sub">{campos.taxa.trim() ? `${campos.taxa.trim().replace(/%$/, "").trim()}%` : "Taxa a preencher"}</span>
           </span>
         </>
       }
@@ -327,7 +328,7 @@ export function FormularioDaTaxa({
             sufixo="%"
             value={campos.taxa}
             inputMode="decimal"
-            maxLength={8}
+            maxLength={20}
             onChange={(e) => mudar("taxa", e.target.value)}
             disabled={enviando}
             autoComplete="off"
@@ -340,7 +341,7 @@ export function FormularioDaTaxa({
             sufixo="dias"
             value={campos.prazo}
             inputMode="numeric"
-            maxLength={3}
+            maxLength={10}
             onChange={(e) => mudar("prazo", e.target.value)}
             disabled={enviando}
             autoComplete="off"

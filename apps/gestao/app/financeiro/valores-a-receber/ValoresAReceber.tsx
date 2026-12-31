@@ -10,10 +10,10 @@
  * das taxas. O servidor confere a permissão em cada leitura e gravação; a tela só esconde o que a pessoa não pode.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Botao, Icone } from "@erp/interface";
+import { Aviso, Botao, Icone } from "@erp/interface";
 import type { CadastroDasTaxas, TaxaCadastrada, ValoresAReceber as Leitura } from "@erp/dominio/valores-a-receber";
 import { chamar } from "../../chamar";
-import { hojeNaLoja } from "../../formatar";
+import { hojeNaLoja, horaNaLoja } from "../../formatar";
 import { EstadoDaLista, TopoDaLista, usarCelular, BotaoFlutuante } from "../../lista-padrao";
 import { Abas } from "../../pecas/Abas";
 import { Agenda, datasDoPeriodo, type Periodo } from "./Agenda";
@@ -34,8 +34,11 @@ export function ValoresAReceber({ usuarioId }: { usuarioId: number }) {
   /** O formulário de cadastrar aberto, com a regra já escolhida (o que está sem taxa) ou não. */
   const [cadastrando, setCadastrando] = useState<{ inicial: RegraInicial | null } | null>(null);
   const celular = usarCelular();
-  /** Só a leitura mais nova vale (trocar de período depressa não deixa a resposta velha por cima). */
+  /** Só a leitura mais nova vale (trocar de período depressa não deixa a resposta velha por cima); o mesmo nas taxas (L4). */
   const leitura = useRef(0);
+  const leituraDasTaxas = useRef(0);
+  /** A hora da última leitura que deu certo (com a falha da seguinte, os números na tela são dela; revisão do PR 792, M2). */
+  const [lidoEm, setLidoEm] = useState<Date | null>(null);
 
   const lerValores = useCallback(async (p: Periodo) => {
     const n = ++leitura.current;
@@ -43,12 +46,17 @@ export function ValoresAReceber({ usuarioId }: { usuarioId: number }) {
     const { de, ate } = datasDoPeriodo(p, hojeNaLoja());
     const r = await chamar<Leitura>(`/api/financeiro/valores-a-receber?de=${de}&ate=${ate}`);
     if (n !== leitura.current) return;
-    if (r.ok && r.dados) setDados(r.dados);
-    else setErro(r.mensagem);
+    if (r.ok && r.dados) {
+      setDados(r.dados);
+      setLidoEm(new Date());
+    } else setErro(r.mensagem);
   }, []);
   const lerTaxas = useCallback(async () => {
+    const n = ++leituraDasTaxas.current;
     setErroDasTaxas("");
     const r = await chamar<CadastroDasTaxas>("/api/financeiro/taxas");
+    // A resposta atrasada de uma leitura anterior não passa por cima da mais nova (revisão do PR 792, L4).
+    if (n !== leituraDasTaxas.current) return;
     if (r.ok && r.dados) setCadastro(r.dados);
     else setErroDasTaxas(r.mensagem);
   }, []);
@@ -111,6 +119,16 @@ export function ValoresAReceber({ usuarioId }: { usuarioId: number }) {
       >
         {aba === "agenda" ? (
           dados && cadastro ? (
+            <>
+            {(erro || erroDasTaxas) && (
+              <Aviso tipo="perigo" data-testid="erro-com-dados-anteriores">
+                Não deu para ler de novo: {erro || erroDasTaxas} Os números abaixo são da leitura anterior
+                {lidoEm ? `, das ${horaNaLoja(lidoEm)}` : ""}, e podem estar desatualizados.{" "}
+                <Botao variante="secundario" onClick={lerTudo} data-testid="tentar-de-novo">
+                  Tentar de novo
+                </Botao>
+              </Aviso>
+            )}
             <Agenda
               dados={dados}
               taxas={taxas}
@@ -121,6 +139,7 @@ export function ValoresAReceber({ usuarioId }: { usuarioId: number }) {
               aoAbrirTaxa={abrirTaxa}
               aoLerDeNovo={lerTudo}
             />
+            </>
           ) : (
             <EstadoDaLista carregando={!erro && !erroDasTaxas} erro={erro || erroDasTaxas} vazio={null} textoCarregando="Carregando os valores a receber…" aoTentarDeNovo={lerTudo}>
               {null}

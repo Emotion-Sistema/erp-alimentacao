@@ -1113,6 +1113,18 @@ As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo t
 - Os períodos da agenda: próximos 7 dias, próximos 45 dias (o padrão, como o servidor), últimos 30 dias e últimos 12 meses.
 - A aba da lista das taxas tem as visões por maquininha (todas, a do caixa, a loja online e o totem).
 
+### Revisão do PR 792 (aprovado com médios e leves; decisões do coordenador)
+- **M1:** na linha do que está sem taxa, quando a regra existe, a tela compara o "vale a partir de" das versões com a última venda
+  da linha: com uma versão que já vale, "A taxa já foi cadastrada. Calculando: os valores aparecem em alguns minutos." (o worker
+  ainda não passou); sem nenhuma, "A taxa existe, mas a versão cadastrada começa depois dessas vendas: mude o "vale a partir
+  de"." Teste de tela com o roteiro do revisor (a taxa valendo desde 10 dias antes, antes do worker) e com a taxa que começa um
+  dia depois das vendas; sabotagem (a situação "calculando" nunca): vermelha, desfeita por cópia.
+- **M2:** a leitura que falha com números já na tela mostra o erro com "Tentar de novo" e diz que os números são da leitura
+  anterior (com a hora dela). Teste de tela com a rede cortada.
+- **L1:** o campo da taxa e o do prazo aceitam mais caracteres (20 e 10): a conferência recusa em vez de cortar em silêncio
+  ("   12,345" vale; "1000" dias é recusado). **L2:** com ponto, "Use vírgula, não ponto (exemplo: 2,5)." **L3:** o "2%" digitado
+  não vira "2%%". **L4:** a leitura das taxas descarta a resposta atrasada, como a dos valores. Teste de tela de L1 a L3.
+
 ### Evidência
 - `apps/gestao/testes-tela/valores-a-receber.spec.ts` (8 testes): o sem taxa à parte, em destaque e nunca como zero; cadastrar
   pela linha do sem taxa (a regra já escolhida, a ajuda sem número de taxa que pareça real), o "calculando" em destaque até o

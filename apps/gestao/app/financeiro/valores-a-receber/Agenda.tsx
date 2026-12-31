@@ -41,13 +41,24 @@ export function datasDoPeriodo(p: Periodo, hoje: string): { de: string; ate: str
 const quantas = (n: number) => (n === 1 ? "1 venda" : `${n.toLocaleString("pt-BR")} vendas`);
 const mesCurto = (m: string) => m.split("-").reverse().join("/");
 
-/** A regra que resolve o que está sem taxa: a taxa de todas as bandeiras da forma (ou a que já existe, para abrir). */
-export function regraDoSemTaxa(s: SemTaxaDaForma, taxas: TaxaCadastrada[]): { existente: TaxaCadastrada | null; inicial: RegraInicial } {
-  const existente =
-    taxas.find((t) => t.maquininha === s.maquininha && t.forma === s.forma && t.bandeira === s.bandeira) ??
-    taxas.find((t) => t.maquininha === s.maquininha && t.forma === s.forma && t.bandeira === null) ??
-    null;
-  return { existente, inicial: { maquininha: s.maquininha, forma: s.forma, bandeira: null } };
+/**
+ * A regra que resolve o que está sem taxa: a da bandeira da linha ou a de todas as bandeiras da forma (para abrir), ou a regra
+ * nova de todas as bandeiras (para cadastrar). Com a regra existente (revisão do PR 792, M1), a situação:
+ * - "calculando": uma versão já vale desde a última venda da linha (o worker ainda não passou: os valores aparecem em minutos);
+ * - "comeca_depois": nenhuma versão vale desde a última venda (a versão cadastrada começa depois dessas vendas).
+ */
+export function regraDoSemTaxa(
+  s: SemTaxaDaForma,
+  taxas: TaxaCadastrada[],
+): { existente: TaxaCadastrada | null; situacao: "sem_regra" | "calculando" | "comeca_depois"; inicial: RegraInicial } {
+  const inicial: RegraInicial = { maquininha: s.maquininha, forma: s.forma, bandeira: null };
+  const candidatas = [
+    taxas.find((t) => t.maquininha === s.maquininha && t.forma === s.forma && t.bandeira === s.bandeira),
+    taxas.find((t) => t.maquininha === s.maquininha && t.forma === s.forma && t.bandeira === null),
+  ].filter((t): t is TaxaCadastrada => !!t);
+  if (candidatas.length === 0) return { existente: null, situacao: "sem_regra", inicial };
+  const valendo = candidatas.find((t) => t.versoes.some((v) => v.vigenteDesde <= s.ultimaVenda));
+  return valendo ? { existente: valendo, situacao: "calculando", inicial } : { existente: candidatas[0]!, situacao: "comeca_depois", inicial };
 }
 
 export function Agenda({
@@ -109,7 +120,7 @@ export function Agenda({
               </thead>
               <tbody>
                 {dados.semTaxa.porForma.map((s) => {
-                  const { existente, inicial } = regraDoSemTaxa(s, taxas);
+                  const { existente, situacao, inicial } = regraDoSemTaxa(s, taxas);
                   const id = `${s.maquininha}-${s.forma}-${s.bandeira ?? "todas"}`;
                   return (
                     <tr key={id} data-testid={`sem-taxa-${id}`}>
@@ -124,9 +135,16 @@ export function Agenda({
                       </td>
                       <td data-rotulo="Ação">
                         {existente ? (
-                          <Botao variante="secundario" onClick={() => aoAbrirTaxa(existente.id)} data-testid={`abrir-taxa-${id}`}>
-                            Abrir a taxa
-                          </Botao>
+                          <>
+                            <Botao variante="secundario" onClick={() => aoAbrirTaxa(existente.id)} data-testid={`abrir-taxa-${id}`}>
+                              Abrir a taxa
+                            </Botao>
+                            <span className="lp-suave vr-situacao" data-testid={`situacao-${id}`}>
+                              {situacao === "calculando"
+                                ? "A taxa já foi cadastrada. Calculando: os valores aparecem em alguns minutos."
+                                : "A taxa existe, mas a versão cadastrada começa depois dessas vendas: mude o \"vale a partir de\"."}
+                            </span>
+                          </>
                         ) : podeGerenciar ? (
                           <Botao variante="secundario" onClick={() => aoCadastrar(inicial)} data-testid={`cadastrar-taxa-${id}`}>
                             Cadastrar a taxa
@@ -141,9 +159,6 @@ export function Agenda({
               </tbody>
             </table>
           </div>
-          {dados.semTaxa.porForma.some((s) => regraDoSemTaxa(s, taxas).existente) && (
-            <p className="lp-suave">&quot;Abrir a taxa&quot;: a taxa existe, mas a versão cadastrada começa depois dessas vendas. Mude o &quot;vale a partir de&quot;.</p>
-          )}
         </BlocoDoPainel>
       )}
       <NumerosDoPainel rotulo={`Valores a receber de ${dataCurta(dados.de)} a ${dataCurta(dados.ate)}`}>
