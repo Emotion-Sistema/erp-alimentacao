@@ -3,6 +3,16 @@
 -- qualquer tipo: só para desfazer uma implantação.
 SET LOCAL lock_timeout = '5s';
 
+DROP TRIGGER worker_estoque_no_fim ON estoque_item;
+DROP TRIGGER worker_estoque_no_fim ON estoque_movimento_linha;
+DROP TRIGGER worker_estoque_no_fim ON estoque_saldo;
+DROP FUNCTION worker_estoque_no_fim();
+DROP TRIGGER estoque_item_a_regra_do_worker ON estoque_item;
+DROP TRIGGER estoque_movimento_item_a_regra_do_worker ON estoque_movimento_item;
+DROP TRIGGER estoque_movimento_linha_a_regra_do_worker ON estoque_movimento_linha;
+DROP FUNCTION worker_estoque_na_hora();
+DROP FUNCTION worker_baixa_desta_transacao(bigint);
+DROP INDEX auditoria_codigo_da_loja;
 DROP TRIGGER estoque_movimento_a_regra_do_worker ON estoque_movimento;
 DROP FUNCTION worker_estoque_so_a_baixa();
 DROP TRIGGER auditoria_a_regra_do_worker ON auditoria;

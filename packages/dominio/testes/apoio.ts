@@ -1,4 +1,4 @@
-import { criarBanco, nomeDoBancoNaUrl, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { criarBanco, ligarLoginDoWorker, nomeDoBancoNaUrl, sql, urlDoBancoDeTeste, urlDoLoginDoWorker as urlDoLoginDoWorkerNoBanco, type Banco } from "@erp/banco";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
@@ -314,35 +314,11 @@ async function aplicarPermissoesDosPapeis(db: Banco): Promise<void> {
  * sai do endereço do superusuário dos testes (o usuário, a senha e o servidor; não do banco), igual para todos. Quem a calcula
  * já tem o superusuário: não dá nada a mais.
  */
-export function urlDoLoginDoWorker(url = urlDoBancoDeTeste(), opcoes = ""): string {
-  const u = new URL(url);
-  const senha = createHash("sha256").update(`erp_worker-teste:${u.username}:${u.password}@${u.host}`).digest("hex");
-  u.username = "erp_worker";
-  u.password = senha;
-  // O plano genérico sempre, como no bancoDoPapel (a permissão de toda tabela da consulta do gatilho aparece no primeiro teste).
-  u.search = "";
-  u.searchParams.set("options", `-c plan_cache_mode=force_generic_plan${opcoes ? ` ${opcoes}` : ""}`);
-  return u.href;
-}
+export const urlDoLoginDoWorker = (url = urlDoBancoDeTeste(), opcoes = ""): string => urlDoLoginDoWorkerNoBanco(url, opcoes);
 
 export async function loginDoWorker(db: Banco, url = urlDoBancoDeTeste()): Promise<Banco> {
-  if (process.env.NODE_ENV === "production") throw new Error("O login do worker nos testes é recusado em produção.");
-  if (!/_teste$/.test(nomeDoBancoNaUrl(url))) throw new Error("O login do worker só no banco de teste (terminado em _teste).");
   await aplicarPermissoesDosPapeis(db);
-  await sql`DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_worker', current_database()); END $$`.execute(db);
-  const doWorker = urlDoLoginDoWorker(url);
-  const tentar = criarBanco(doWorker, 1);
-  const entra = await sql`SELECT 1`.execute(tentar).then(() => true, () => false);
-  await tentar.destroy();
-  if (!entra) {
-    const senha = decodeURIComponent(new URL(doWorker).password);
-    // O comando com a senha não vai para o registro do PostgreSQL se der erro.
-    await db.transaction().execute(async (trx) => {
-      await sql`SET LOCAL log_min_error_statement = panic`.execute(trx);
-      await sql.raw(`ALTER ROLE erp_worker LOGIN PASSWORD '${senha}'`).execute(trx);
-    });
-  }
-  return criarBanco(doWorker, 4);
+  return criarBanco(await ligarLoginDoWorker(url), 4);
 }
 
 /**

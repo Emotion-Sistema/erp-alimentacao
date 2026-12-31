@@ -10,7 +10,7 @@
  *   4. o estoque: só a baixa do pedido (nunca uma entrada falsa);
  *   5. os testes das tarefas do worker entram com o login dele (bancoDoPapel).
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
@@ -20,9 +20,14 @@ import {
   criarTerminal,
   criarUsuario,
   enviarRodada,
+  gerarCobrancaPix,
+  ProvedorPixSimulado,
   lancarContaAPagar,
   lancarItem,
   receberPagamento,
+  registrarEntrada,
+  salvarIngrediente,
+  valorDaCompra,
   salvarCategoria,
   salvarProduto,
   salvarTipoDeProducao,
@@ -169,6 +174,17 @@ describe("3. o fim do pedido e a auditoria: com o autor técnico", () => {
     expect((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pedidoId}`.execute(db)).rows).toEqual([]);
   });
 
+  it("o fechado pelo Pix só com a cobrança paga (L1 da revisão do PR 812): com o pagamento gravado e a cobrança ainda esperando, recusado", async () => {
+    const pedidoId = await pedidoDoCaixa();
+    const provedor = new ProvedorPixSimulado(db, { segredo: "segredo-ficticio-so-para-o-teste-s11c", env: { NODE_ENV: "test" } });
+    const c = await gerarCobrancaPix(db, caixa, { pedidoId, chave: `s11c-${s}-pix` }, provedor);
+    // O pagamento com a cobrança, gravado pelo dono do banco; a cobrança continua "aguardando".
+    await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, pix_cobranca_id)
+      VALUES (${pedidoId}, ${sessaoId}, 'pix', 2500, ${`s11c-${s}-pago`}, NULL, ${c.id})`.execute(db);
+    expect((await sql<{ e: string }>`SELECT estado AS e FROM pix_cobranca WHERE id = ${c.id}`.execute(db)).rows[0]!.e).toBe("aguardando");
+    await recusado(sql`INSERT INTO pedido_fim (pedido_id, situacao, por, pix_cobranca_id) VALUES (${pedidoId}, 'fechado', NULL, ${c.id})`.execute(worker), SO_O_DA_LOJA);
+  });
+
   it("auditoria em nome do gerente (ou de uma conta a pagar que a tarefa não gravou agora): recusada; sem autor e técnica, sim", async () => {
     await recusado(
       sql`INSERT INTO auditoria (usuario_id, acao, resultado, alvo_tipo, alvo_id) VALUES (${gerente.usuarioId}, 'caixa.abrir', 'permitido', 'caixa_sessao', ${String(sessaoId)})`.execute(worker),
@@ -194,6 +210,97 @@ describe("3. o fim do pedido e a auditoria: com o autor técnico", () => {
   });
 });
 
+describe("3b. a auditoria em nome de uma pessoa (revisão do PR 812, M1): quem fez o ato de origem, a ação e a operação da tarefa", () => {
+  const SO_TECNICA = /só grava auditoria sem autor, com o autor técnico ou do que a tarefa dele gravou agora/;
+  /** Tenta, num ponto de volta: recusado com a mensagem, e a transação segue. */
+  async function tentarNoPonto(trx: Banco, q: ReturnType<typeof sql>) {
+    await sql`SAVEPOINT tentativa`.execute(trx);
+    let erro: string | null = null;
+    try {
+      await q.execute(trx);
+    } catch (e) {
+      erro = (e as Error).message;
+    }
+    await sql`ROLLBACK TO SAVEPOINT tentativa`.execute(trx);
+    return erro;
+  }
+  const auditoria = (usuario: number, acao: string, operacao: string, conta: number) =>
+    sql`INSERT INTO auditoria (usuario_id, acao, resultado, alvo_tipo, alvo_id, detalhes)
+      VALUES (${usuario}, ${acao}, 'permitido', 'fin_conta_pagar', ${String(conta)}, ${JSON.stringify({ operacao, origem: "compra" })}::jsonb)`;
+
+  it("a conta da compra que o worker lança agora: só em nome do autor da entrada, com custos.ver e lançar (os ataques do revisor)", async () => {
+    const financeiro = await atorDoCargo(db, "financeiro");
+    const ing = (await salvarIngrediente(db, gerente, { nome: `Carne S11c ${s}`, unidadeBase: "g", area: "cozinha" })).id;
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: ing, quantidade: "1000", local: "guardado", valorCentavos: 4_200 }] });
+    const mov = (
+      await sql<{ id: string }>`SELECT m.id::text AS id FROM estoque_movimento m JOIN estoque_movimento_item i ON i.movimento_id = m.id
+        JOIN estoque_item e ON e.id = i.item_id WHERE m.tipo = 'entrada' AND e.ingrediente_id = ${ing} ORDER BY m.id DESC LIMIT 1`.execute(db)
+    ).rows[0]!.id;
+    const valor = await valorDaCompra(db, mov);
+    const categoria = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE tipo = 'custo' AND ativa AND pai_id IS NOT NULL ORDER BY (chave = 'custo.comida') DESC, ordem, id LIMIT 1`.execute(db)).rows[0]!.id;
+    const resultado = await worker
+      .transaction()
+      .execute(async (trx) => {
+        // O que a tarefa da compra grava (a conta, a versão, a parcela e a ligação com a entrada), em nome do autor da entrada.
+        const conta = (await sql<{ id: number }>`INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES (${gerente.unidadeId}, 'compra', ${gerente.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+        const versao = (
+          await sql<{ id: string }>`INSERT INTO fin_conta_pagar_versao (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por)
+            VALUES (${conta}, 1, NULL, ${categoria}, ${`Compra S11c ${s}`}, date_trunc('month', now())::date, ${valor}, 1, NULL, ${`compra-entrada-${mov.padStart(14, "0")}`}, ${gerente.usuarioId}) RETURNING id::text`.execute(trx)
+        ).rows[0]!.id;
+        await sql`INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos, linha_digitavel) VALUES (${versao}::bigint, 1, (now() + interval '30 days')::date, ${valor}, NULL)`.execute(trx);
+        await sql`INSERT INTO fin_conta_pagar_compra (conta_id, movimento_id) VALUES (${conta}, ${mov}::bigint)`.execute(trx);
+        const r = {
+          // Ataque 1: a conta gravada agora, mas em nome de outra pessoa (o financeiro não deu a entrada).
+          outraPessoa: await tentarNoPonto(trx, auditoria(financeiro.usuarioId, "custos.ver", "lancar_conta_a_pagar", conta)),
+          // Ataque 2: a pessoa certa, com outra ação ou outra operação.
+          outraAcao: await tentarNoPonto(trx, auditoria(gerente.usuarioId, "financeiro.gerenciar", "lancar_conta_a_pagar", conta)),
+          outraOperacao: await tentarNoPonto(trx, auditoria(gerente.usuarioId, "custos.ver", "pagar_conta_a_pagar", conta)),
+          semOperacao: await tentarNoPonto(trx, sql`INSERT INTO auditoria (usuario_id, acao, resultado, alvo_tipo, alvo_id) VALUES (${gerente.usuarioId}, 'custos.ver', 'permitido', 'fin_conta_pagar', ${String(conta)})`),
+          // A da tarefa: o autor da entrada, custos.ver, lançar.
+          certa: await tentarNoPonto(trx, auditoria(gerente.usuarioId, "custos.ver", "lancar_conta_a_pagar", conta)),
+        };
+        // Nada disto fica: a transação volta.
+        throw Object.assign(new Error("volta"), { r });
+      })
+      .catch((e: Error & { r?: Record<string, string | null> }) => {
+        if (!e.r) throw e;
+        return e.r;
+      });
+    expect(resultado.outraPessoa).toMatch(SO_TECNICA);
+    expect(resultado.outraAcao).toMatch(SO_TECNICA);
+    expect(resultado.outraOperacao).toMatch(SO_TECNICA);
+    expect(resultado.semOperacao).toMatch(SO_TECNICA);
+    expect(resultado.certa).toBeNull();
+  });
+
+  it("o código de funcionário vencido agora: em nome do dono, com 'vencido', uma vez só", async () => {
+    const dono = (await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash) VALUES (${`S11c dono ${s}`}, ${`s11c.dono.${s}`}, 'x') RETURNING id`.execute(db)).rows[0]!.id;
+    const codigo = (
+      await sql<{ id: string }>`INSERT INTO loja_codigo_funcionario (usuario_id, sal, resumo, criado_em, expira_em)
+        VALUES (${dono}, ${randomBytes(16)}, ${randomBytes(32)}, now() - interval '1 hour', now() - interval '50 minutes') RETURNING id::text`.execute(db)
+    ).rows[0]!.id;
+    const aud = (usuario: number, operacao: string) =>
+      sql`INSERT INTO auditoria (usuario_id, acao, resultado, alvo_tipo, alvo_id, detalhes)
+        VALUES (${usuario}, 'loja_online.ligar_minha_conta', 'permitido', 'loja_online_codigo', ${codigo}, ${JSON.stringify({ operacao })}::jsonb)`;
+    const r = await worker
+      .transaction()
+      .execute(async (trx) => {
+        await sql`UPDATE loja_codigo_funcionario SET encerrado_em = expira_em, encerramento = 'vencido' WHERE id = ${codigo}::bigint`.execute(trx);
+        const x = {
+          outraOperacao: await tentarNoPonto(trx, aud(dono, "usado")),
+          outraPessoa: await tentarNoPonto(trx, aud(gerente.usuarioId, "vencido")),
+          primeira: await tentarNoPonto(trx, aud(dono, "vencido")),
+        };
+        await aud(dono, "vencido").execute(trx);
+        return { ...x, segunda: await tentarNoPonto(trx, aud(dono, "vencido")) };
+      });
+    expect(r.outraOperacao).toMatch(SO_TECNICA);
+    expect(r.outraPessoa).toMatch(SO_TECNICA);
+    expect(r.primeira).toBeNull();
+    expect(r.segunda).toMatch(SO_TECNICA);
+  });
+});
+
 describe("4. o estoque: só a baixa do pedido", () => {
   it("entrada, perda, ajuste, transferência e a baixa em nome de uma pessoa: recusados", async () => {
     const SO_A_BAIXA = /só grava a baixa do pedido \(consumo\), com o autor técnico/;
@@ -209,6 +316,33 @@ describe("4. o estoque: só a baixa do pedido", () => {
         SO_A_BAIXA,
       );
     await recusado(sql`INSERT INTO estoque_movimento (tipo, autor_id, origem_tipo, origem_id) VALUES ('consumo', ${tecnico}, 'compra', '1')`.execute(worker), SO_A_BAIXA);
+    // A baixa de um pedido que não existe (L2 da revisão do PR 812).
+    await recusado(sql`INSERT INTO estoque_movimento (tipo, autor_id, origem_tipo, origem_id) VALUES ('consumo', ${tecnico}, 'pedido', '-1')`.execute(worker), SO_A_BAIXA);
+    await recusado(sql`INSERT INTO estoque_movimento (tipo, autor_id, origem_tipo, origem_id) VALUES ('consumo', ${tecnico}, 'pedido', '999999999')`.execute(worker), SO_A_BAIXA);
+  });
+
+  it("o saldo e o total do item (revisão do PR 812, M2): só pela baixa desta transação, e no fim o saldo fecha com as linhas", async () => {
+    const SO_PELA_BAIXA = /só mexe no estoque pela baixa do pedido desta transação/;
+    const NO_FIM = /só fecha a transação com o saldo igual às linhas e o total do item igual aos saldos/;
+    const ing = (await salvarIngrediente(db, gerente, { nome: `Queijo S11c ${s}`, unidadeBase: "g", area: "cozinha" })).id;
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: ing, quantidade: "1000", local: "em_uso", valorCentavos: 3_000 }] });
+    const item = (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${ing}`.execute(db)).rows[0]!.id;
+    // O total do item, sem baixa: recusado na hora (nem para mais, nem para menos, nem o custo).
+    await recusado(sql`UPDATE estoque_item SET quantidade = quantidade + 5000 WHERE id = ${item}`.execute(worker), SO_PELA_BAIXA);
+    await recusado(sql`UPDATE estoque_item SET valor_centavos = 0 WHERE id = ${item}`.execute(worker), SO_PELA_BAIXA);
+    // Um item novo já com estoque: recusado.
+    await recusado(sql`INSERT INTO estoque_item (ingrediente_id, quantidade, valor_centavos) VALUES (NULL, 5000, 100)`.execute(worker), SO_PELA_BAIXA);
+    // O saldo mexido sozinho (sem linha): recusado no fim da transação.
+    await expect(sql`UPDATE estoque_saldo SET quantidade = quantidade + 5000 WHERE item_id = ${item}`.execute(worker)).rejects.toThrow(NO_FIM);
+    // Uma linha (entrada de estoque) numa baixa que não é desta transação: recusada na hora.
+    const lote = (await sql<{ id: number; area: string }>`SELECT lote_id AS id, area FROM estoque_saldo WHERE item_id = ${item} LIMIT 1`.execute(db)).rows[0]!;
+    const velho = (await sql<{ id: string }>`SELECT id::text FROM estoque_movimento WHERE tipo = 'entrada' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    await recusado(
+      sql`INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade, automatica)
+        VALUES (${velho}::bigint, ${item}, ${lote.id}, ${lote.area}, 'em_uso', false, 5000, false)`.execute(worker),
+      SO_PELA_BAIXA,
+    );
+    expect((await sql<{ q: string }>`SELECT quantidade::text AS q FROM estoque_item WHERE id = ${item}`.execute(db)).rows[0]!.q).toMatch(/^1000(\.0+)?$/);
   });
 });
 
