@@ -35,7 +35,8 @@
   ("O turno deste caixa mudou...") e o toque seguinte já vai para o turno de agora.
 - L1: envelope repetido (sangria e fechamento) com `envelope_repetido`; recusa clara (o envio único apaga a pendência); a tela diz
   "Este envelope já foi usado. Use outro."
-- L2 e L3: a tela manda o número do turno na sangria, no suprimento, no fechar, no receber e no gerar Pix (também "gerar outro").
+- L2 e L3: a tela manda o número do turno na sangria, no suprimento, no fechar, no receber, no gerar Pix (também "gerar outro"), no
+  estorno e no marcar Pago da conta zerada. Ficaram de fora: desconto, dividir, conta do funcionário e prestação dos motoboys.
   O servidor recusa com `turno_outro` quando não é o turno aberto de quem está logado; a aba fica bloqueada até atualizar a página.
   O campo é opcional no servidor (quem não manda segue como antes). O fechar confere o turno depois da repetição (o toque duplo
   do fechamento devolve o mesmo) e, com outro turno, não pergunta ao banco pelos Pix. A tela de Receber guarda o turno da 1ª
@@ -47,6 +48,11 @@
 - Sabotagens da rodada 2 (desfeitas por cópia), todas vermelhas: servidor sem `ja_lancado`; tela com "já entrou" em qualquer 409;
   aba antiga sem o bloqueio do operador; servidor sem `ja_lancado_outro_turno` (o B1 fica preso no 3º toque); servidor sem
   `envelope_repetido`; servidor sem a conferência do turno (L2 fecha o caixa de B e o Receber paga no caixa de B).
+- Falha vista uma vez, sem causa achada (aberta): `caixa.spec.ts` "fechamentos e cofre no celular" caiu no `entrar(page, "gerente")`
+  com `page.waitForURL: net::ERR_ABORTED` (máquina com carga ~15). Passou nas outras 4 rodadas completas. Experimento (40 logins,
+  JavaScript atrasado de propósito): nenhuma navegação abortada; mas o toque antes da hidratação manda o formulário sem
+  JavaScript (`/entrar?sem-js=1`) e o login não acontece, outro jeito de o `entrar` falhar com a máquina cheia. Não mexi no
+  `entrar` (fora do assunto); fica para um PR de testes.
 - Lição: teste de tela que lança café precisa de `abrirLojaParaOTeste()` (fora do horário a loja está fechada e o cardápio some).
 
 ## O que foi decidido (e por quê)

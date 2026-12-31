@@ -113,8 +113,23 @@ describe("receber com o turno da tela (revisão do PR 784, L2 e L3)", () => {
     // Com o turno certo, recebe no caixa de A; o toque duplo cobra uma vez.
     expect((await receberPagamento(db, a.ator, d)).saldoCentavos).toBe(0);
     expect((await receberPagamento(db, a.ator, d)).saldoCentavos).toBe(0);
-    const pagos = (await sql<{ sessao_id: number }>`SELECT sessao_id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows;
-    expect(pagos).toEqual([{ sessao_id: a.sessaoId }]);
+    const pagos = (await sql<{ id: number; sessao_id: number }>`SELECT id, sessao_id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows;
+    expect(pagos.map((p) => p.sessao_id)).toEqual([a.sessaoId]);
+    // O estorno com o turno de A, saindo com o login de B: recusado, nada estornado.
+    const estorno = { pagamentoId: pagos[0]!.id, motivo: "Cobrado errado", autorizacao: sup, turno: a.sessaoId };
+    expect((await erroDe(estornarPagamento(db, b.ator, estorno))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_pagamento_estorno WHERE pagamento_id = ${pagos[0]!.id}`.execute(db)).rows[0]!.n).toBe("0");
+    expect((await estornarPagamento(db, a.ator, estorno)).saldoCentavos).toBe(1990);
+  });
+
+  it("marcar Pago da conta zerada com o turno de outro caixa: recusado com turno_outro", async () => {
+    const a = await novoCaixaAberto();
+    const b = await novoCaixaAberto();
+    const { pedidoId, itemIds } = await pedidoEnviado([[990, 1]]);
+    await aplicarDesconto(db, caixa, { pedidoId, tipo: "cortesia", itens: [{ itemId: itemIds[0]!, quantidade: 1 }], motivo: "Cortesia da casa", autorizacao: sup, chave: ch() });
+    expect((await erroDe(quitarSemValor(db, b.ator, { pedidoId, turno: a.sessaoId }))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await calcularConta(db, pedidoId)).quitada).toBe(false);
+    expect((await quitarSemValor(db, a.ator, { pedidoId, turno: a.sessaoId })).quitada).toBe(true);
   });
 });
 

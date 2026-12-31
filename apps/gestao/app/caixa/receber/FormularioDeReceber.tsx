@@ -125,7 +125,10 @@ export function FormularioDeReceber({
   const quitarZerada = () =>
     zerada.enviar(async () => {
       setErro("");
-      const r = await chamar<ContaNoCaixa>("/api/caixa/quitar", "POST", { pedidoId: conta.pedidoId });
+      const turno = await turnoDaTela.turnoParaEnviar();
+      if (turno === "antiga") return setErro(MSG_TURNO_OUTRO);
+      const r = await chamar<ContaNoCaixa>("/api/caixa/quitar", "POST", { pedidoId: conta.pedidoId, ...(turno !== null ? { turno } : {}) });
+      turnoDaTela.verResposta(r);
       if (!r.ok || !r.dados) return setErro(r.mensagem);
       aoMudar(r.dados, "Conta fechada sem valor.");
     });

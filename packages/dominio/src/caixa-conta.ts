@@ -1063,8 +1063,9 @@ export async function gravarPagamentoNaConta(
 /** Conta de valor zero (tudo cortesia): o caixa marca Pago sem receber. */
 export async function quitarSemValor(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
-  const d = validar(z.object({ pedidoId: id("Pedido") }).strict(), dados);
-  await sessaoDoCaixa(db, quem);
+  // `turno`: o da tela do caixa (revisão do PR 784): outro turno aberto agora é recusado (`turno_outro`).
+  const d = validar(z.object({ pedidoId: id("Pedido"), turno: id("Turno").optional() }).strict(), dados);
+  await sessaoDoCaixa(db, quem, d.turno);
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery é pago online: o caixa só acompanha.");
@@ -1088,7 +1089,8 @@ export async function quitarSemValor(db: Banco, ator: Ator | null, dados: unknow
 
 // ---------------------------------------------------------------- estorno
 
-const esquemaEstorno = z.object({ pagamentoId: id("Pagamento"), motivo, autorizacao: autorizacaoOuCelular }).strict();
+// `turno`: o da tela do caixa (revisão do PR 784): o dinheiro estornado sai da gaveta do turno certo, ou é recusado.
+const esquemaEstorno = z.object({ pagamentoId: id("Pagamento"), motivo, autorizacao: autorizacaoOuCelular, turno: id("Turno").optional() }).strict();
 
 /**
  * Estorna um pagamento (o registro fica): motivo e senha do supervisor ou gerente. Se a conta estava
@@ -1108,7 +1110,7 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
   // do provedor é da parte 2.
   if (pg.online) throw new ErroDeRegra("conflito", "Pagamento online: a devolução é pelo provedor de pagamento, não pelo caixa.");
   if ((await sql`SELECT 1 FROM pedido_pagamento_estorno WHERE pagamento_id = ${d.pagamentoId}`.execute(db)).rows.length) return calcularConta(db, pg.pedido_id);
-  const sessaoId = await sessaoDoCaixa(db, quem);
+  const sessaoId = await sessaoDoCaixa(db, quem, d.turno);
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: "estorno", pagamentoId: d.pagamentoId }, { tipo: "pedido", id: pg.pedido_id });
   await db.transaction().execute(async (trx) => {
     await travar(trx, quem.unidadeId, pg.pedido_id);

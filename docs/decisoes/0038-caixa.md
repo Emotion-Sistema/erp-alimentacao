@@ -215,7 +215,7 @@ guardada na aba, a mesma chave ao reabrir) e 754 (outra aba do mesmo navegador n
   - Os outros 409 (sem código) e o 401 não apagam a pendência; outra recusa clara (4xx), só se a chave foi enviada uma vez só. É a
     mesma ideia das contas a pagar (`ja_gravado`).
 - O turno da tela (L2 e L3): a tela do caixa manda o número do turno (a sessão do caixa que ela mostrava) na sangria, no
-  suprimento, no fechar o caixa, no receber e no gerar Pix (também o "gerar outro"). O servidor recusa com `turno_outro` quando o
+  suprimento, no fechar o caixa, no receber, no gerar Pix (também o "gerar outro"), no estorno e no marcar Pago da conta zerada. O servidor recusa com `turno_outro` quando o
   número não é o do turno aberto de quem está logado agora: outra pessoa entrou em outra aba do mesmo navegador (o pedido sai com
   o login dela) ou o turno mudou. Isso fecha a brecha entre a conferência da tela e o envio, e impede fechar o caixa de B com a
   contagem de A. Com `turno_outro`, a aba fica bloqueada até a página ser atualizada (aviso "O caixa mudou desde que esta tela
@@ -224,6 +224,6 @@ guardada na aba, a mesma chave ao reabrir) e 754 (outra aba do mesmo navegador n
 - Antes de cada lançamento a tela relê a situação: outro operador bloqueia a aba ("Outra pessoa entrou neste navegador..."); o
   mesmo operador com outro turno não envia nada e pede para tocar de novo, já no turno de agora.
 - Evidência: `packages/dominio/testes/caixa.teste.ts` (os códigos, o turno no movimento e no fechar, o L2),
-  `packages/dominio/testes/caixa-conta.teste.ts` (receber com o turno de outro caixa) e
+  `packages/dominio/testes/caixa-conta.teste.ts` (receber, estorno e conta zerada com o turno de outro caixa) e
   `apps/gestao/testes-tela/caixa-resposta-perdida.spec.ts` (B1 com o 2º toque e o F5, L1, L2 no fechar e no Receber, a brecha do
   L3 e a aba antiga).
