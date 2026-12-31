@@ -133,6 +133,16 @@ describe("migração 0232: importar o extrato do banco", () => {
       // As linhas batem com as novas: a mais (também antecipando a conferência), a menos; fora do período; de outra conta.
       await expect(importar(x, b, { ...certo, novas: 1 })).rejects.toThrow(/não batem com a importação/);
       await expect(importar(x, b, { ...certo, novas: 1, imediato: true })).rejects.toThrow(/não batem com a importação/);
+      // Antecipar a conferência DEPOIS das linhas certas e acrescentar mais uma: recusada pelo comando (não só no fim).
+      await expect(
+        importar(x, b, {
+          ...certo,
+          depois: async (id) => {
+            await x.query("SET CONSTRAINTS ALL IMMEDIATE");
+            await x.query("INSERT INTO fin_extrato_linha (importacao_id, conta_id, linha_no_arquivo, dia, valor_centavos, descricao, identificador) VALUES ($1, $2, 9, $3, 7, 'A MAIS', 'EXTRA')", [id, banco, ontem]);
+          },
+        }),
+      ).rejects.toThrow(/não batem com a importação/);
       await expect(importar(x, b, { ...certo, novas: 3 })).rejects.toThrow(/não batem com a importação/);
       await expect(importar(x, b, { ...certo, inicio: ontem })).rejects.toThrow(/fora do período da importação/);
       const outraConta = await b.conta();
