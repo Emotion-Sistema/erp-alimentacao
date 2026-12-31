@@ -1652,6 +1652,7 @@ desfaça só a 0237 à mão, com a receita da 0215 na skill `publicar`.
 
 **Implantação.** A loja nova sobe junto com a migração ou depois, em qualquer ordem: a loja antiga grava o celular do mesmo
 jeito, só com outra conta do minuto. A volta reabre o furo: só com a confirmação do responsável.
+
 ## Adendo S10a (31/12/2026, migração 0233): o banco confere o código de entrada da conta (M1 da revisão do PR 470)
 
 **O furo, provado em PostgreSQL real com o papel `erp_loja`.** A loja gravava (`INSERT`) e reabria (`UPDATE`) as linhas de
