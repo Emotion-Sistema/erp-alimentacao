@@ -79,6 +79,8 @@ describe("a taxa que mudou depois da conciliação (L3 da revisão do PR 802)", 
     const c = conciliacao({});
     expect(taxaMudouDepois(visao({ recebiveis: [recebivel(1, 980)] }), c)).toBeNull();
     expect(taxaMudouDepois(visao({ recebiveis: [recebivel(2, 980)] }), c)).toBeNull();
+    // A mesma versão do previsto: nada mudou depois (a diferença, se houver, já foi explicada na conciliação).
+    expect(taxaMudouDepois(visao({ recebiveis: [recebivel(1, 970)] }), c)).toBeNull();
     expect(taxaMudouDepois(visao({ recebiveis: [recebivel(2, 970)] }), c)).toBe(970);
     // Sem taxa agora: o bruto.
     expect(taxaMudouDepois(visao({ recebiveis: [recebivel(2, null)] }), c)).toBe(1000);

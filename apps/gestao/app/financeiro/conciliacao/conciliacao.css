@@ -5,9 +5,13 @@
   align-items: end;
   gap: var(--espaco-3);
 }
-.cc-filtros > .erp-campo,
-.cc-filtros > div:first-child {
-  min-width: min(100%, 18rem);
+/* Os filhos podem encolher: as pílulas do período rolam para o lado no celular, sem alargar a página. */
+.cc-filtros > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.cc-filtros > .erp-campo {
+  flex: 0 1 22rem;
 }
 .cc-acoes-celular {
   display: flex;
@@ -184,6 +188,21 @@
   gap: var(--espaco-3);
 }
 @media (max-width: 40rem) {
+  /* As quatro abas (com a contagem) rolam para o lado no celular, como as pílulas do período, sem alargar a página. */
+  .cc-tela .hor-abas__lista {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cc-tela .hor-abas__aba {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 48px;
+  }
+  .cc-filtros {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
   .cc-colunas {
     grid-template-columns: minmax(0, 1fr);
   }
