@@ -109,7 +109,7 @@ describe("a compra recebida vira conta a pagar (H11)", () => {
     expect(c.criadoPor).toBe(gerente.nome);
   });
 
-  it("sem vencimento informado: vence 30 dias depois da entrada (D37); a competência é o mês da nota", { timeout: 60_000 }, async () => {
+  it("sem vencimento informado e sem prazo no fornecedor: vence 30 dias depois da entrada (D37; o prazo do fornecedor e o aviso em financeiro-compras-prazo.teste.ts); a competência é o mês da nota", { timeout: 60_000 }, async () => {
     const e = await compra(5_000, { notaData: "2026-11-20" });
     await lancarComprasRecebidas(worker);
     const c = await verContaAPagar(db, financeiro, { id: (await contaDa(e.movimentoId))[0]! });
@@ -360,7 +360,7 @@ describe("a compra recebida vira conta a pagar (H11)", () => {
     expect(aviso[0]!.texto).toMatch(/^A compra de .+ em \d{2}\/\d{2}\/\d{4} foi desfeita, mas a conta a pagar dela não foi cancelada\. Acerte à mão em Contas a pagar\.$/);
   });
 
-  it("sem fornecedor, ou só com custo estimado: não vira conta; o vencimento só na compra e dentro do permitido", { timeout: 60_000 }, async () => {
+  it("sem fornecedor, ou só com custo estimado: não vira conta (o aviso da compra sem valor em financeiro-compras-prazo.teste.ts); o vencimento só na compra e dentro do permitido", { timeout: 60_000 }, async () => {
     const semFornecedor = await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "1000", local: "guardado", valorCentavos: 1_000 }] });
     const estimado = await compra(undefined);
     await lancarComprasRecebidas(worker);
@@ -462,7 +462,7 @@ describe("textoDaConta (L6)", () => {
 
 describe("os avisos da compra no catálogo (L4)", () => {
   it("título, ícone e o destino Contas a pagar, que exige financeiro.ver", () => {
-    for (const tipo of ["fin.conta_pagar.compra_desfeita", "fin.conta_pagar.compra_corrigida", "fin.conta_pagar.compra_incompleta", "fin.conta_pagar.compra_falhou", "fin.conta_pagar.compra_demorando"]) {
+    for (const tipo of ["fin.conta_pagar.compra_desfeita", "fin.conta_pagar.compra_corrigida", "fin.conta_pagar.compra_incompleta", "fin.conta_pagar.compra_falhou", "fin.conta_pagar.compra_demorando", "fin.conta_pagar.compra_sem_prazo", "fin.conta_pagar.compra_sem_valor"]) {
       expect(aparenciaDoAviso(tipo, "alerta").titulo, tipo).not.toBe("Aviso");
       expect(destinoDoAviso("financeiro", tipo, "alerta", {}).destino?.caminho, tipo).toBe("/financeiro/contas-a-pagar");
       expect(destinoDoAviso("gerente", tipo, "alerta", {}).visivel, tipo).toBe(false);

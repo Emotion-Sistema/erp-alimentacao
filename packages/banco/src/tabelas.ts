@@ -206,6 +206,7 @@ export interface FornecedorTabela {
   telefone: string | null;
   email: string | null;
   prazo_entrega_dias: number | null;
+  prazo_pagamento_dias: number | null;
   observacao: string | null;
   endereco: string | null;
   ativo: Generated<boolean>;
