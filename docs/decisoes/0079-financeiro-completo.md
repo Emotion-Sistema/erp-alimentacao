@@ -1532,6 +1532,13 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   conciliação gravada ao mesmo tempo.
 - `packages/dominio/testes/financeiro-extrato.teste.ts`: as leves L1 e L3 do PR 787.
 - `apps/gestao/testes/matriz-api.teste.ts`: as quatro rotas, cargo por cargo.
+- Revisão do PR 802: 62 sabotagens no head 6c6add4f (as 38 de antes, refeitas sobre o código novo, e 24 das regras novas: o sinal no
+  banco e no domínio, a observação do depósito, o aporte em cada gatilho, na trava e no domínio, os limites e o aviso da sugestão, o
+  ambíguo do "confirmar os exatos", os itens ocultos, a ação da auditoria, a lista dos depósitos), num worktree separado, com outro
+  banco, desfeitas por cópia: todas vermelhas; o mesmo worktree sem sabotagem, verde (83/83).
+- CI do head 6c6add4f: o `auditoria-sem-financeiro.teste.ts` ficou vermelho por acaso: o registro da auditoria tinha o número 731 e o
+  teste procurava "731" (o valor escondido, R$ 7,31) no registro inteiro, número e hora incluídos. Corrigido no teste: a procura é
+  no registro sem os números da própria linha (o mesmo nos dois outros casos do arquivo, 1987 e 777).
 - 38 sabotagens (uma por regra: os gatilhos, a trava, os valores, a volta, as permissões por coluna e do worker, o domínio, a
   sugestão, os dias úteis, as divergências e as leves L1 e L3), num worktree separado, com outro banco, desfeitas por cópia: todas
   deixaram algum teste vermelho (a da volta, só depois do reforço acima).
