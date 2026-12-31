@@ -331,7 +331,10 @@ export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 't
   -- A compra que demora a virar conta (migração 0214; revisão do PR 771, B1): a conta nasceu (ou a entrada foi desfeita).
   WHEN a.tipo = 'fin.conta_pagar.compra_demorando' THEN fin_compra_demora_resolvida_em(a.id)
   -- A prestação do motoboy que demora a virar conta (migração 0219, E30 PR 8): a conta nasceu, ou veio o aviso das 3 falhas.
-  WHEN a.tipo = 'fin.conta_pagar.motoboy_demorando' THEN fin_motoboy_demora_resolvida_em(a.id) END)`;
+  WHEN a.tipo = 'fin.conta_pagar.motoboy_demorando' THEN fin_motoboy_demora_resolvida_em(a.id)
+  -- O dia do online ou do totem que não entrou no Faturamento (migração 0224, E30 PR 10): o lançamento daquele dia nasceu (o de
+  -- demora, também quando vem o das 3 falhas).
+  WHEN a.tipo IN ('fin.sem_caixa.falhou', 'fin.sem_caixa.demorando') THEN fin_sem_caixa_aviso_resolvido_em(a.id) END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins

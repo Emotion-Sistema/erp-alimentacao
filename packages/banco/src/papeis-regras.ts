@@ -346,6 +346,15 @@ export const PERMISSOES_DAS_TABELAS = `
         -- prestação (só ler; gravar continua só da gestão).
         GRANT SELECT ON entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria, entrega_prestacao_ajuste TO erp_worker;
       END IF;
+      -- Os pagamentos sem caixa no financeiro (migração 0224, E30 PR 10, a T6a): o lançamento e as linhas por coluna, sem o
+      -- número nem a hora, para os dois (a gestão lança o dia da sorveteria; o worker, o fechamento do caixa e o dia sem caixa:
+      -- um gatilho recusa cada um fora do que é dele). Os fatos de cada dia sem caixa só o worker grava, por coluna; a gestão lê.
+      IF to_regclass('public.fin_lancamento_sem_caixa') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_lancamento, fin_lancamento_linha, fin_lancamento_sem_caixa, fin_sem_caixa_inicio FROM erp_app, erp_worker;
+        GRANT INSERT (unidade_id, origem_tipo, origem_id, versao, natureza, evento_id, motivo) ON fin_lancamento TO erp_app, erp_worker;
+        GRANT INSERT (lancamento_id, competencia, tipo, forma, bandeira, canal, quantidade, valor_centavos) ON fin_lancamento_linha TO erp_app, erp_worker;
+        GRANT INSERT (tipo, pagamento_id, lancamento_id, forma, canal, valor_centavos) ON fin_lancamento_sem_caixa TO erp_worker;
+      END IF;
       -- O movimento dos sócios (migração 0220, E30 PR 9): só a gestão grava, por coluna (sem o número nem a hora); o worker não
       -- grava e só lê qual conta o sócio pagou (só os sócios veem o movimento, resposta R6).
       IF to_regclass('public.fin_socio_movimento') IS NOT NULL THEN
