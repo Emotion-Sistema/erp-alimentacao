@@ -1338,14 +1338,35 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   importações estornadas. O mesmo vale para o arquivo (conta, resumo, geração): o mesmo arquivo pode entrar de novo depois de
   estornado. A importação estornada não impede outro formato no mesmo período (D107), nem a conta no banco em outra conta (D93).
   Para o PR 14: estornar uma importação com linha conciliada vai precisar de regra (desfazer a conciliação antes).
+  **Reenviar completa (decisão do coordenador na 2ª rodada do PR 787):** o mesmo arquivo (pelo resumo) ou um que se sobrepõe, com
+  linhas cuja chave não tem mais nenhuma linha que vale (a importação dela foi estornada), cria uma importação nova só com essas
+  linhas, na geração seguinte. "Já importado" só quando TODAS as linhas do arquivo já têm uma linha que vale; o banco recusa, no
+  fim da transação, o mesmo arquivo sem nenhuma linha nova. A divergência funciona igual: estornada a importação da linha errada,
+  o arquivo certo reenviado faz a certa entrar. O estorno lê de novo os arquivos das outras importações da conta que se cruzam com
+  ela e tinham linhas "já importadas" ou divergentes, e avisa as que ficaram incompletas: "As importações X e Y tinham linhas
+  desta. Envie de novo esses arquivos para completar."
 - **D107. Um formato por período:** numa conta, as importações que valem e se cruzam no período têm o mesmo formato e, no CSV, o
   mesmo modelo. O período é o da importação (do primeiro ao último lançamento do arquivo). Para trocar o formato de um período,
   estorne as importações dele.
 - **D108. A conta no banco só pelos números:** BANKID, BRANCHID e ACCTID sem nada que não seja número e sem os zeros da frente
-  ("0001/00123-4" = "1/1234"); é assim que fica gravada.
+  ("0001/00123-4" = "1/1234"); é assim que fica gravada. Limite aceito pelo coordenador (2ª rodada do PR 787, L3): só pelos
+  números, duas contas diferentes podem ficar iguais (12345-6 e 1234-56); o erro é para o lado seguro (a segunda é recusada em
+  outra conta do financeiro, nunca entra calada na conta errada).
 - **D109. 20 importações por dia na loja:** contadas no dia da loja, pelo banco, sob a trava da importação.
-- **D110. CSV deslocado:** célula preenchida além do cabeçalho, linha com data com menos colunas que as do modelo e linha com data
+- **D110. CSV deslocado:** linha com mais células que o cabeçalho (contando as vazias; 2ª rodada), célula preenchida além do
+  cabeçalho, linha com data com menos colunas que as do modelo e linha com data
   sem valor recusam o arquivo inteiro, com o número da linha. Nunca grava um valor que pode ser de outra coluna.
+
+### 2ª rodada da revisão do PR 787 (reprovado no head cb4dbe05; decisões do coordenador)
+- **B1 (resto):** a linha com mais células que o cabeçalho, contando as vazias, recusa o arquivo (ex.: `01/12/2026;PIX MARIA;5;-1000,00;`
+  e `;01/12/2026;PIX;-10,00;`). O cabeçalho que termina em ";" continua aceito, e a linha igual a ele também. Entra na D110.
+- **M1 (decisão):** reenviar completa as linhas que faltam, na geração seguinte; o estorno avisa as importações que ficaram
+  incompletas (D106).
+- **L1:** a profundidade das marcas é contada por laço (sem `Math.max(...)` de uma lista): 200 mil marcas dentro de uma não estouram.
+- **L2:** quebra de linha dentro de aspas no CSV recusa o arquivo, com a linha onde as aspas abriram.
+- **L3:** a conta no banco só pelos números fica como está (D108).
+- **L4:** o fechamento de uma marca do banco vai para a última de mesmo nome ainda não fechada, sem valor e sem nada dentro: uma de
+  mesmo nome dentro dela, já fechada, não rouba o fechamento, e nenhum campo escapa para o lançamento.
 
 ### Pergunta ao responsável (continua a R2)
 - Para cada banco (Itaú, Unicred e o relatório do Mercado Pago), **um arquivo de exemplo de verdade**, de um dia, com os valores

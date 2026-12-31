@@ -110,6 +110,11 @@ describe("OFX", () => {
     const ext = lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>x\n<BANCO.EXT>\n<TRNAMT>999.00\n<MEMO>OUTRA\n</BANCO.EXT>")), AMANHA);
     expect(ext.linhas.map((l) => [l.descricao, l.valorCentavos])).toEqual([["x", 100]]);
     expect(erro(() => lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>x</script>")), AMANHA))).toMatch(/<\/SCRIPT> fora de lugar/);
+    // L4 (2ª rodada): uma marca do banco com outra de mesmo nome dentro, já fechada, não deixa o campo de dentro escapar.
+    const mesmoNome = lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>x\n<B.EXT>\n<TRNAMT>999.00\n<B.EXT>\n</B.EXT>\n</B.EXT>")), AMANHA);
+    expect(mesmoNome.linhas.map((l) => [l.descricao, l.valorCentavos])).toEqual([["x", 100]]);
+    const dentroComValor = lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>x\n<B.EXT>\n<B.EXT>y\n<TRNAMT>999.00\n</B.EXT>")), AMANHA);
+    expect(dentroComValor.linhas.map((l) => [l.descricao, l.valorCentavos])).toEqual([["x", 100]]);
     // <MARCA/> vazia (OFX 2) e o valor sem o zero na frente.
     expect(lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO/>").replace("<TRNAMT>1.00", "<TRNAMT>-.5")), AMANHA).linhas.map((l) => [l.descricao, l.valorCentavos])).toEqual([["Sem descrição", -50]]);
     expect(erro(() => lerOfx(b(um.replace("<OFX>", '<!DOCTYPE OFX [<!ENTITY x SYSTEM "file:///etc/passwd">]>\n<OFX>')), AMANHA))).toMatch(/conteúdo não permitido/);
@@ -178,6 +183,13 @@ describe("OFX", () => {
     expect(erro(com("2026-03-02", "1000000001.00"))).toMatch(/grande demais/);
   });
 
+  it("L1: uma marca do banco com 200 mil marcas dentro não estoura a pilha", { timeout: 30_000 }, () => {
+    const um = ofxSgml([{ dia: "2026-03-02", valor: "1.00" }]);
+    const dentro = "<A>1\n".repeat(200_000);
+    const r = lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", `<MEMO>x\n<B.EXT>\n${dentro}</B.EXT>`)), AMANHA);
+    expect(r.linhas.map((l) => [l.descricao, l.valorCentavos])).toEqual([["x", 100]]);
+  });
+
   it("até 20 mil lançamentos por arquivo", () => {
     const muitos = Array.from({ length: EXTRATO_LINHAS_MAXIMO + 1 }, (_, i) => ({ dia: "2026-03-02", valor: "1.00", fitid: `M${i}` }));
     expect(erro(() => lerOfx(b(ofxSgml(muitos)), AMANHA))).toMatch(/20\.001 lançamentos; o máximo é 20\.000/);
@@ -234,11 +246,19 @@ describe("CSV no modelo de colunas (FICTÍCIO: não é o de nenhum banco)", () =
 
   it("B1: coluna a mais preenchida, coluna do valor faltando e linha com data sem valor recusam o arquivo, com o número da linha", () => {
     const ler = (linhas: string[][], modelo = MODELO_FICTICIO) => () => lerCsvDoExtrato(b(csvFicticio(linhas)), modelo, AMANHA);
-    expect(erro(ler([["02/03/2026", "PIX", "10,00", "D1", "99,00"]]))).toBe("Linha 4: tem mais colunas preenchidas que o cabeçalho (linha 3). Confira o arquivo e o modelo escolhido.");
+    expect(erro(ler([["02/03/2026", "PIX", "10,00", "D1", "99,00"]]))).toBe("Linha 4: tem mais colunas que o cabeçalho (linha 3). Confira o arquivo e o modelo escolhido.");
     // Até a linha sem data (que seria ignorada) com célula a mais recusa: o arquivo está deslocado.
-    expect(erro(ler([["02/03/2026", "PIX", "10,00", "D1"], ["", "SALDO", "1,00", "", "x"]]))).toMatch(/^Linha 5: tem mais colunas preenchidas/);
-    // Células vazias a mais no fim (o separador sobrando) não atrapalham.
-    expect(lerCsvDoExtrato(b(csvFicticio([["02/03/2026", "PIX", "10,00", "D1", "", ""]])), MODELO_FICTICIO, AMANHA).linhas).toHaveLength(1);
+    expect(erro(ler([["02/03/2026", "PIX", "10,00", "D1"], ["", "SALDO", "1,00", "", "x"]]))).toMatch(/^Linha 5: tem mais colunas que o cabeçalho/);
+    // Cabeçalho com ";" no fim (uma coluna vazia): a linha que preenche essa coluna está deslocada.
+    const preenche = ["Banco", "Agência", "Data;Histórico;Valor (R$);Documento;", "01/12/2026;PIX;10,00;D1;X"].join("\n");
+    expect(erro(() => lerCsvDoExtrato(b(preenche), MODELO_FICTICIO, AMANHA))).toBe("Linha 4: tem mais colunas preenchidas que o cabeçalho (linha 3). Confira o arquivo e o modelo escolhido.");
+    // Mais células que o cabeçalho, mesmo vazias (2ª rodada): os dois casos do revisor.
+    const comTexto = (...linhas: string[]) => () => lerCsvDoExtrato(b(["Banco", "Agência", "Data;Histórico;Valor (R$);Documento", ...linhas].join("\n") + "\n"), MODELO_FICTICIO, AMANHA);
+    expect(erro(comTexto("01/12/2026;PIX MARIA;5;-1000,00;"))).toBe("Linha 4: tem mais colunas que o cabeçalho (linha 3). Confira o arquivo e o modelo escolhido.");
+    expect(erro(comTexto("01/12/2026;PIX;-10,00;D1", ";01/12/2026;PIX;-10,00;"))).toBe("Linha 5: tem mais colunas que o cabeçalho (linha 3). Confira o arquivo e o modelo escolhido.");
+    // O cabeçalho que termina em ";" continua aceito, com as linhas iguais a ele ou sem o ";" do fim.
+    const fimComPontoEVirgula = ["Banco", "Agência", "Data;Histórico;Valor (R$);Documento;", "01/12/2026;PIX;10,00;D1;", "02/12/2026;PIX;11,00;D2"].join("\n");
+    expect(lerCsvDoExtrato(b(fimComPontoEVirgula), MODELO_FICTICIO, AMANHA).linhas.map((l) => l.valorCentavos)).toEqual([1000, 1100]);
     expect(erro(ler([["02/03/2026", "PIX"]]))).toBe('Linha 4: falta a coluna "Valor (R$)" (a linha tem menos colunas que o cabeçalho). Confira o arquivo e o modelo escolhido.');
     expect(erro(ler([["02/03/2026", "PIX", "10,00"]]))).toMatch(/^Linha 4: falta a coluna "Documento"/);
     expect(erro(ler([["02/03/2026", "PIX", "", "D1"]]))).toBe('Linha 4: tem data e não tem valor na coluna "Valor (R$)". Confira o arquivo e o modelo escolhido.');
@@ -262,7 +282,9 @@ describe("CSV no modelo de colunas (FICTÍCIO: não é o de nenhum banco)", () =
     expect(erro(() => lerCsvDoExtrato(b(csvFicticio([], { cabecalho: ["Data", "Histórico", "Valor (R$)", "Documento", "data"] })), MODELO_FICTICIO, AMANHA))).toMatch(/duas colunas "Data"/);
     expect(erro(() => lerCsvDoExtrato(b(csvFicticio([["2026-03-02", "X", "1,00", ""]])), MODELO_FICTICIO, AMANHA))).toMatch(/Linha 4: data "2026-03-02" fora do formato do modelo \(dd\/mm\/aaaa\)/);
     expect(erro(() => lerCsvDoExtrato(b(csvFicticio([["01/01/2019", "X", "1,00", ""]])), MODELO_FICTICIO, AMANHA))).toMatch(/Linha 4: data fora do permitido/);
-    expect(erro(() => lerCsvDoExtrato(b(csvFicticio([["02/03/2026", '"X', "1,00", ""]])), MODELO_FICTICIO, AMANHA))).toMatch(/Aspas \(".*linha 4/);
+    expect(erro(() => lerCsvDoExtrato(b(csvFicticio([["02/03/2026", '"X', "1,00", ""]])), MODELO_FICTICIO, AMANHA))).toMatch(/^Linha 4: quebra de linha dentro de aspas/);
+    // Quebra de linha dentro de aspas (L2 da 2ª rodada): recusa, com a linha onde as aspas abriram.
+    expect(erro(() => lerCsvDoExtrato(b(csvFicticio([["02/03/2026", '"PIX\nMARIA"', "1,00", ""]])), MODELO_FICTICIO, AMANHA))).toBe("Linha 4: quebra de linha dentro de aspas. Confira essa linha do arquivo.");
     expect(erro(() => lerCsvDoExtrato(b(csvFicticio([["02/03/2026", "PÃO", "1,00", ""]]), "latin1"), MODELO_FICTICIO, AMANHA))).toMatch(/não está em UTF-8, como diz o modelo/);
     expect(erro(() => lerCsvDoExtrato(b(csvFicticio([["02/03/2026", "X", "1.234.5", ""]])), MODELO_FICTICIO, AMANHA))).toMatch(/valor "1\.234\.5" inválido \(o modelo usa "," para os centavos\)/);
     expect(erro(() => lerCsvDoExtrato(b("só uma linha"), MODELO_FICTICIO, AMANHA))).toMatch(/termina antes do cabeçalho/);

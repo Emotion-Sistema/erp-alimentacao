@@ -181,11 +181,8 @@ BEGIN
   IF NEW.modelo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_modelo WHERE id = NEW.modelo_id AND unidade_id = NEW.unidade_id) THEN
     RAISE EXCEPTION 'Modelo de colunas não encontrado.' USING ERRCODE = 'check_violation';
   END IF;
-  -- Daqui em diante, só valem as importações não estornadas.
-  IF EXISTS (SELECT 1 FROM public.fin_extrato_importacao i WHERE i.conta_id = NEW.conta_id AND i.sha256 = encode(sha256(NEW.arquivo), 'hex')
-             AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_estorno e WHERE e.importacao_id = i.id)) THEN
-    RAISE EXCEPTION 'Este arquivo já foi importado nesta conta.' USING ERRCODE = 'check_violation';
-  END IF;
+  -- Daqui em diante, só valem as importações não estornadas. O mesmo arquivo de novo na mesma conta só entra se trouxer linhas
+  -- que faltam (as de uma importação estornada; conferido no fim da transação, D106); a geração é a seguinte.
   NEW.geracao := (SELECT count(*) FROM public.fin_extrato_importacao WHERE conta_id = NEW.conta_id AND sha256 = encode(sha256(NEW.arquivo), 'hex'));
   SELECT c.nome INTO outra FROM public.fin_extrato_importacao i JOIN public.fin_conta c ON c.id = i.conta_id
   WHERE i.unidade_id = NEW.unidade_id AND i.conta_id <> NEW.conta_id AND i.sha256 = encode(sha256(NEW.arquivo), 'hex')
@@ -260,6 +257,12 @@ CREATE FUNCTION fin_extrato_importacao_soma() RETURNS trigger LANGUAGE plpgsql S
 BEGIN
   IF (SELECT count(*) FROM public.fin_extrato_linha WHERE importacao_id = NEW.id) <> NEW.linhas_novas THEN
     RAISE EXCEPTION 'As linhas gravadas não batem com a importação.' USING ERRCODE = 'check_violation';
+  END IF;
+  -- O mesmo arquivo de novo, sem nenhuma linha que falte: é o que já está (a gestão devolve a importação de antes).
+  IF NEW.linhas_novas = 0 AND EXISTS (
+    SELECT 1 FROM public.fin_extrato_importacao i WHERE i.conta_id = NEW.conta_id AND i.id <> NEW.id AND i.sha256 = NEW.sha256
+      AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_estorno e WHERE e.importacao_id = i.id)) THEN
+    RAISE EXCEPTION 'Este arquivo já foi importado nesta conta.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NULL;
 END $$;

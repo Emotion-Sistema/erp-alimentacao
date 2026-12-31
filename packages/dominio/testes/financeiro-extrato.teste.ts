@@ -389,6 +389,7 @@ describe("revisão do PR 787: formatos que se cruzam, estorno da importação, l
     expect((await erroDe(estornarImportacaoDoExtrato(app, financeiro, { importacaoId: a.importacao.id, motivo: "" }))).codigo).toBe("dados_invalidos");
     const e = await estornarImportacaoDoExtrato(app, financeiro, { importacaoId: a.importacao.id, motivo: "Era de outro mês" });
     expect(e.estorno).toMatchObject({ motivo: "Era de outro mês", por: expect.any(String), em: expect.any(String) });
+    expect([e.incompletas, e.aviso]).toEqual([[], null]);
     expect((await erroDe(estornarImportacaoDoExtrato(app, socio, { importacaoId: a.importacao.id, motivo: "De novo" }))).message).toBe("Esta importação já foi estornada.");
     // Nada se apaga: as linhas continuam gravadas, mas não valem.
     expect(await linhasDaConta(conta)).toHaveLength(2);
@@ -412,6 +413,51 @@ describe("revisão do PR 787: formatos que se cruzam, estorno da importação, l
     expect((await verExtratos(app, socio, { contaId: String(conta) })).importacoes.map((i) => i.estorno !== null)).toEqual([false, true]);
   });
 
+  it("M1 (2ª rodada), roteiro da sobreposição: estornar avisa quem ficou incompleto, e reenviar o arquivo completa", async () => {
+    const conta = await contaNova();
+    const banco = contaNoBanco();
+    const arquivoA = b64(ofxSgml([{ dia: d1, valor: "10.00", fitid: "S1" }, { dia: d2, valor: "-2.00", fitid: "S2" }], { conta: banco }));
+    const arquivoB = b64(ofxSgml([{ dia: d2, valor: "-2.00", fitid: "S2" }, { dia: d3, valor: "5.00", fitid: "S3" }], { conta: banco }));
+    const a = await importarExtrato(app, financeiro, { contaId: conta, arquivo: arquivoA });
+    const b = await importarExtrato(app, financeiro, { contaId: conta, arquivo: arquivoB });
+    expect([b.importacao.novas, b.importacao.jaImportadas]).toEqual([1, 1]);
+    const e = await estornarImportacaoDoExtrato(app, financeiro, { importacaoId: a.importacao.id, motivo: "Arquivo da conta errada" });
+    expect([e.incompletas, e.aviso]).toEqual([[b.importacao.id], `A importação ${b.importacao.id} tinha linhas desta. Envie de novo esse arquivo para completar.`]);
+    // O S2 ficou sem linha que vale: o mesmo arquivo B de novo completa (uma importação nova, só com o S2, na geração seguinte).
+    const c = await importarExtrato(app, financeiro, { contaId: conta, arquivo: arquivoB });
+    expect([c.repetida, c.importacao.novas, c.importacao.jaImportadas]).toEqual([false, 1, 1]);
+    expect((await sql<{ g: number }>`SELECT geracao AS g FROM fin_extrato_importacao WHERE id = ${c.importacao.id}`.execute(db)).rows[0]!.g).toBe(1);
+    expect((await verLinhasDoExtrato(app, financeiro, { contaId: String(conta) })).linhas.map((l) => l.identificador)).toEqual(["S2", "S3"]);
+    // Completo, o mesmo arquivo de novo é só o que já está.
+    const d = await importarExtrato(app, financeiro, { contaId: conta, arquivo: arquivoB });
+    expect([d.repetida, d.importacao.id]).toEqual([true, c.importacao.id]);
+    // E o arquivo A (estornado) de novo traz só o S1.
+    expect((await importarExtrato(app, financeiro, { contaId: conta, arquivo: arquivoA })).importacao.novas).toBe(1);
+    expect((await verLinhasDoExtrato(app, financeiro, { contaId: String(conta) })).linhas.map((l) => l.identificador)).toEqual(["S1", "S2", "S3"]);
+  });
+
+  it("M1 (2ª rodada), roteiro da divergência: estornei a linha errada e reenviei o arquivo certo; a certa entra", async () => {
+    const conta = await contaNova();
+    const banco = contaNoBanco();
+    const errado = b64(ofxSgml([{ dia: d1, valor: "10.00", fitid: "E1" }, { dia: d2, valor: "-3.00", fitid: "E2" }], { conta: banco }));
+    const certo = b64(ofxSgml([{ dia: d1, valor: "10.00", fitid: "E1" }, { dia: d2, valor: "-3.50", fitid: "E2" }, { dia: d3, valor: "1.00", fitid: "E3" }], { conta: banco }));
+    const a = await importarExtrato(app, financeiro, { contaId: conta, arquivo: errado });
+    const b = await importarExtrato(app, financeiro, { contaId: conta, arquivo: certo });
+    expect([b.importacao.novas, b.importacao.jaImportadas, b.importacao.divergentes]).toEqual([1, 1, 1]);
+    const outro = await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(ofxSgml([{ dia: d2, valor: "-3.00", fitid: "E2" }, { dia: d4, valor: "7.00", fitid: "E4" }], { conta: banco })) });
+    const e = await estornarImportacaoDoExtrato(app, financeiro, { importacaoId: a.importacao.id, motivo: "O valor da E2 estava errado" });
+    expect(e.incompletas).toEqual([b.importacao.id, outro.importacao.id]);
+    expect(e.aviso).toBe(`As importações ${b.importacao.id} e ${outro.importacao.id} tinham linhas desta. Envie de novo esses arquivos para completar.`);
+    const c = await importarExtrato(app, financeiro, { contaId: conta, arquivo: certo });
+    expect([c.repetida, c.importacao.novas, c.importacao.divergentes]).toEqual([false, 2, 0]);
+    expect((await verLinhasDoExtrato(app, financeiro, { contaId: String(conta) })).linhas.map((l) => [l.identificador, l.valorCentavos])).toEqual([
+      ["E1", 1000],
+      ["E2", -350],
+      ["E3", 100],
+      ["E4", 700],
+    ]);
+  });
+
   it("L7: até 20 importações por dia na loja", { timeout: 60_000 }, async () => {
     const conta = await contaNova();
     const banco = contaNoBanco();
@@ -427,7 +473,7 @@ describe("revisão do PR 787: formatos que se cruzam, estorno da importação, l
     const conta = await contaNova();
     const m = await cadastrarModeloDeExtrato(app, financeiro, { ...MODELO_FICTICIO, nome: nome("Modelo B1") });
     const deslocada = csvFicticio([[br(d1), "PIX FICTICIO", "10,00", "D1", "99,00"]]);
-    expect((await erroDe(importarExtrato(app, financeiro, { contaId: conta, modeloId: m.id, arquivo: b64(deslocada) }))).message).toMatch(/^Linha 4: tem mais colunas preenchidas que o cabeçalho/);
+    expect((await erroDe(importarExtrato(app, financeiro, { contaId: conta, modeloId: m.id, arquivo: b64(deslocada) }))).message).toMatch(/^Linha 4: tem mais colunas que o cabeçalho/);
     const repetida = ofxSgml([{ dia: d1, valor: "1.00", fitid: "R", memo: "UMA" }, { dia: d1, valor: "1.00", fitid: "R", memo: "OUTRA" }]);
     expect((await erroDe(importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(repetida) }))).message).toMatch(/"R" nas linhas \d+ e \d+/);
     expect(await importacoesDaConta(conta)).toBe(0);

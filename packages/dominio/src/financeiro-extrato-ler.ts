@@ -135,7 +135,8 @@ function centavosDe(sinal: string, inteiros: string, casas: string | undefined, 
 
 // ---------------------------------------------------------------- OFX
 
-type No = { tag: string; filhos: No[]; valor: string | null; linha: number };
+/** `fechada`: a marca que já recebeu o seu fechamento (</MARCA>); não fecha de novo (L4 da 2ª rodada do PR 787). */
+type No = { tag: string; filhos: No[]; valor: string | null; linha: number; fechada?: boolean };
 
 /**
  * As marcas do OFX que juntam outras (as "agregadas"). Toda outra marca é um campo: o valor é o texto logo depois dela, e o
@@ -187,15 +188,20 @@ function arvoreDoOfx(texto: string): No {
           if (topo.tag !== tag) return recusar(`Arquivo OFX malformado: </${tag}> fora de ordem na linha ${linha}. Baixe o extrato de novo do banco.`);
           pilha.pop();
           ultimoCampo = null;
-        } else if (ultimoCampo?.tag === tag) ultimoCampo = null;
-        else {
+        } else if (ultimoCampo?.tag === tag) {
+          ultimoCampo.fechada = true;
+          ultimoCampo = null;
+        } else {
           // Fechamento de uma marca que o leitor não conhece como agregada (uma marca própria do banco): ela passa a agregar o
           // que veio depois dela, na profundidade certa (os campos de dentro dela não viram campos do lançamento; L4 da revisão
           // do PR 787). Sem a marca aberta antes (ou aberta com valor), o arquivo é recusado.
-          const k = topo.filhos.findLastIndex((f) => f.tag === tag && f.filhos.length === 0);
+          // A marca aberta é a última com o mesmo nome que ainda não foi fechada, sem valor e sem nada dentro: uma de mesmo nome
+          // dentro dela, já fechada, não rouba o fechamento (senão o que veio entre as duas escaparia para fora).
+          const k = topo.filhos.findLastIndex((f) => f.tag === tag && !f.fechada && f.filhos.length === 0 && !(f.valor ?? "").trim());
           const aberta = k >= 0 ? topo.filhos[k]! : null;
-          if (!aberta || (aberta.valor ?? "").trim()) return recusar(`Arquivo OFX malformado: </${tag}> fora de lugar na linha ${linha}.`);
+          if (!aberta) return recusar(`Arquivo OFX malformado: </${tag}> fora de lugar na linha ${linha}.`);
           aberta.valor = null;
+          aberta.fechada = true;
           aberta.filhos = topo.filhos.splice(k + 1);
           if (pilha.length + profundidade(aberta) > PROFUNDIDADE_MAXIMA) return recusar("Arquivo OFX malformado: marcas demais umas dentro das outras.");
           ultimoCampo = null;
@@ -239,8 +245,16 @@ function arvoreDoOfx(texto: string): No {
   return raiz.filhos[0]!;
 }
 
+/** Quantos níveis há abaixo da marca (com ela), por laço: uma marca com 200 mil marcas dentro não estoura a pilha (L1). */
 function profundidade(n: No): number {
-  return 1 + Math.max(0, ...n.filhos.map(profundidade));
+  let maior = 0;
+  const fila: [No, number][] = [[n, 1]];
+  while (fila.length) {
+    const [no, nivel] = fila.pop()!;
+    if (nivel > maior) maior = nivel;
+    for (const f of no.filhos) fila.push([f, nivel + 1]);
+  }
+  return maior;
 }
 
 const filhos = (n: No | undefined, tag: string) => (n ? n.filhos.filter((f) => f.tag === tag) : []);
@@ -354,10 +368,9 @@ function linhasDoCsv(texto: string, sep: string, maximo: number, primeira: numbe
     if (c === "\n" || c === "\r") {
       if (c === "\r" && texto[i + 1] === "\n") i++;
       numero++;
-      if (aspas) {
-        celula += " ";
-        continue;
-      }
+      // Quebra de linha dentro de aspas (L2 da 2ª rodada do PR 787): um extrato não tem; costuma ser aspas sem fechar que engolem
+      // as linhas seguintes. Recusa, com a linha onde as aspas abriram.
+      if (aspas) recusar(`Linha ${aspasDesde}: quebra de linha dentro de aspas. Confira essa linha do arquivo.`);
       fechar();
       comeco = numero;
       continue;
@@ -451,6 +464,10 @@ export function lerCsvDoExtrato(b: Uint8Array, modelo: ModeloDeColunas, amanha: 
   const nomeDe = (i: number) => cortar(limpar(cabecalho.celulas[i] ?? ""), 60);
   for (const l of linhas) {
     const cel = (i: number | null) => (i === null ? "" : (l.celulas[i] ?? ""));
+    // Mais células que o cabeçalho, contando as vazias (B1 da 2ª rodada): a linha está deslocada. O cabeçalho que termina em ";"
+    // tem uma célula vazia a mais, e a linha igual a ele continua aceita.
+    if (l.celulas.length > cabecalho.celulas.length)
+      return recusar(`Linha ${l.numero}: tem mais colunas que o cabeçalho (linha ${cabecalho.numero}). Confira o arquivo e o modelo escolhido.`);
     if (l.celulas.slice(largura).some((c) => limpar(c)))
       return recusar(`Linha ${l.numero}: tem mais colunas preenchidas que o cabeçalho (linha ${cabecalho.numero}). Confira o arquivo e o modelo escolhido.`);
     if (!limpar(cel(cData))) {

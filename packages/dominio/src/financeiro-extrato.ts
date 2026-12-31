@@ -255,34 +255,18 @@ export async function importarExtrato(db: Banco, ator: Ator | null, dados: unkno
     return await db.transaction().execute(async (trx) => {
       // A mesma trava do gatilho da importação: uma por vez na loja; a segunda espera e vê a primeira.
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_extrato:${quem.unidadeId}`}))`.execute(trx);
-      // O mesmo arquivo já importado (e não estornado) nesta conta: devolve o que já existe.
+      // O mesmo arquivo já importado (e não estornado) nesta conta: devolve o que já existe, SE todas as linhas dele já têm uma
+      // linha que vale. Se a importação de alguma delas foi estornada, o reenvio completa: entra uma importação nova só com as que
+      // faltam, na geração seguinte (decisão do coordenador na 2ª rodada do PR 787; D106).
       const ja = (
         await sql<{ id: number }>`
           SELECT i.id FROM fin_extrato_importacao i WHERE i.conta_id = ${conta.id} AND i.sha256 = encode(sha256(${bytes}::bytea), 'hex')
-            AND NOT EXISTS (SELECT 1 FROM fin_extrato_estorno e WHERE e.importacao_id = i.id)`.execute(trx)
+            AND NOT EXISTS (SELECT 1 FROM fin_extrato_estorno e WHERE e.importacao_id = i.id) ORDER BY i.id DESC LIMIT 1`.execute(trx)
       ).rows[0];
-      if (ja) return { importacao: (await importacoes(trx, quem.unidadeId, { id: ja.id }))[0]!, repetida: true };
-
-      // Quais linhas a conta já tem (pela chave que o banco calcula) e, das que têm identificador, se o dia e o valor batem.
       const L = lido.linhas;
-      const gravadas = (
-        await sql<{ i: number; dia: string; valor: string }>`
-          SELECT x.i::int AS i, to_char(l.dia, 'YYYY-MM-DD') AS dia, l.valor_centavos::text AS valor
-          FROM unnest(${L.map((l) => l.identificador)}::text[], ${L.map((l) => l.dia)}::date[], ${L.map((l) => String(l.valorCentavos))}::bigint[],
-                      ${L.map((l) => l.descricao)}::text[], ${L.map((l) => l.ordem)}::int[]) WITH ORDINALITY AS x(identificador, dia, valor, descricao, ordem, i)
-          JOIN fin_extrato_linha_valida l ON l.conta_id = ${conta.id} AND l.chave = fin_extrato_chave(x.identificador, x.dia, x.valor, x.descricao, x.ordem)`.execute(trx)
-      ).rows;
-      const jaTem = new Map(gravadas.map((g) => [g.i - 1, g]));
-      const divergencias: DivergenciaDoExtrato[] = [];
-      const novas: typeof L = [];
-      let jaImportadas = lido.repetidasNoArquivo;
-      L.forEach((l, i) => {
-        const g = jaTem.get(i);
-        if (!g) novas.push(l);
-        else if (l.identificador !== null && (g.dia !== l.dia || Number(g.valor) !== l.valorCentavos))
-          divergencias.push({ linha: l.linha, identificador: l.identificador, dia: l.dia, valorCentavos: l.valorCentavos, diaGravado: g.dia, valorGravadoCentavos: Number(g.valor) });
-        else jaImportadas++;
-      });
+      const { novas, divergencias, jaImportadas: jaNaConta } = await classificar(trx, conta.id, L);
+      if (ja && !novas.length) return { importacao: (await importacoes(trx, quem.unidadeId, { id: ja.id }))[0]!, repetida: true };
+      const jaImportadas = jaNaConta + lido.repetidasNoArquivo;
       const dias = L.map((l) => l.dia).sort();
       const importacaoId = (
         await sql<{ id: number }>`
@@ -327,6 +311,32 @@ export async function importarExtrato(db: Banco, ator: Ator | null, dados: unkno
   } catch (e) {
     traduzir(e);
   }
+}
+
+/**
+ * Quais linhas do arquivo a conta ainda não tem (nenhuma linha que vale com a mesma chave), quais já tem, e das que têm
+ * identificador, quais divergem (o dia ou o valor da que vale é outro).
+ */
+async function classificar(trx: Banco, contaId: number, L: ExtratoLido["linhas"]) {
+  const gravadas = (
+    await sql<{ i: number; dia: string; valor: string }>`
+      SELECT x.i::int AS i, to_char(l.dia, 'YYYY-MM-DD') AS dia, l.valor_centavos::text AS valor
+      FROM unnest(${L.map((l) => l.identificador)}::text[], ${L.map((l) => l.dia)}::date[], ${L.map((l) => String(l.valorCentavos))}::bigint[],
+                  ${L.map((l) => l.descricao)}::text[], ${L.map((l) => l.ordem)}::int[]) WITH ORDINALITY AS x(identificador, dia, valor, descricao, ordem, i)
+      JOIN fin_extrato_linha_valida l ON l.conta_id = ${contaId} AND l.chave = fin_extrato_chave(x.identificador, x.dia, x.valor, x.descricao, x.ordem)`.execute(trx)
+  ).rows;
+  const jaTem = new Map(gravadas.map((g) => [g.i - 1, g]));
+  const divergencias: DivergenciaDoExtrato[] = [];
+  const novas: typeof L = [];
+  let jaImportadas = 0;
+  L.forEach((l, i) => {
+    const g = jaTem.get(i);
+    if (!g) novas.push(l);
+    else if (l.identificador !== null && (g.dia !== l.dia || Number(g.valor) !== l.valorCentavos))
+      divergencias.push({ linha: l.linha, identificador: l.identificador, dia: l.dia, valorCentavos: l.valorCentavos, diaGravado: g.dia, valorGravadoCentavos: Number(g.valor) });
+    else jaImportadas++;
+  });
+  return { novas, divergencias, jaImportadas };
 }
 
 // ---------------------------------------------------------------- ver
@@ -405,7 +415,11 @@ const esquemaEstornar = z.object({ importacaoId: id("Importação"), motivo: tex
  * quando (M2 da revisão do PR 787; D106). Nada se apaga: as linhas continuam gravadas, mas deixam de valer para tudo (a
  * conciliação do PR 14 inclusive) e não ocupam mais o identificador, para o arquivo certo entrar depois.
  */
-export async function estornarImportacaoDoExtrato(db: Banco, ator: Ator | null, dados: unknown): Promise<ImportacaoDoExtrato> {
+export async function estornarImportacaoDoExtrato(
+  db: Banco,
+  ator: Ator | null,
+  dados: unknown,
+): Promise<ImportacaoDoExtrato & { incompletas: number[]; aviso: string | null }> {
   const quem = await daUnidade(db, ator, "financeiro.gerenciar");
   const d = validar(esquemaEstornar, dados);
   try {
@@ -426,9 +440,47 @@ export async function estornarImportacaoDoExtrato(db: Banco, ator: Ator | null, 
         detalhes: { operacao: "estornar_importacao_do_extrato", motivo: d.motivo },
         ip: quem.ip,
       });
-      return (await importacoes(trx, quem.unidadeId, { id: i.id }))[0]!;
+      // As outras importações da conta que tinham linhas desta (contadas como "já importadas" ou divergentes): o arquivo delas é
+      // lido de novo e, se alguma linha ficou sem uma que vale, a pessoa é avisada para enviar de novo (o reenvio completa).
+      const incompletas = await incompletasDepoisDoEstorno(trx, quem.unidadeId, i.id);
+      const aviso = !incompletas.length
+        ? null
+        : incompletas.length === 1
+          ? `A importação ${incompletas[0]} tinha linhas desta. Envie de novo esse arquivo para completar.`
+          : `As importações ${incompletas.slice(0, -1).join(", ")} e ${incompletas[incompletas.length - 1]} tinham linhas desta. Envie de novo esses arquivos para completar.`;
+      return { ...(await importacoes(trx, quem.unidadeId, { id: i.id }))[0]!, incompletas, aviso };
     });
   } catch (e) {
     traduzir(e);
   }
+}
+
+async function incompletasDepoisDoEstorno(trx: Banco, unidadeId: number, estornadaId: number): Promise<number[]> {
+  const candidatas = (
+    await sql<{ id: number; formato: string; arquivo: Buffer; modelo_id: number | null; conta_id: number }>`
+      SELECT o.id, o.formato, o.arquivo, o.modelo_id, o.conta_id
+      FROM fin_extrato_importacao e JOIN fin_extrato_importacao o ON o.conta_id = e.conta_id AND o.id <> e.id
+      WHERE e.id = ${estornadaId} AND o.inicio <= e.fim AND o.fim >= e.inicio AND o.linhas_ja_importadas + o.linhas_divergentes > 0
+        AND NOT EXISTS (SELECT 1 FROM fin_extrato_estorno x WHERE x.importacao_id = o.id)
+      ORDER BY o.id`.execute(trx)
+  ).rows;
+  if (!candidatas.length) return [];
+  const amanha = await amanhaNaLoja(trx, unidadeId);
+  const saida: number[] = [];
+  for (const c of candidatas) {
+    let lido: ExtratoLido;
+    try {
+      if (c.formato === "ofx") lido = lerOfx(c.arquivo, amanha);
+      else {
+        const modelo = (await modelosDaLoja(trx, unidadeId, c.modelo_id!))[0];
+        if (!modelo) continue;
+        lido = lerCsvDoExtrato(c.arquivo, modelo, amanha);
+      }
+    } catch {
+      // O arquivo foi lido quando entrou; se hoje não lê mais (regra nova do leitor), não dá para dizer: fica de fora do aviso.
+      continue;
+    }
+    if ((await classificar(trx, c.conta_id, lido.linhas)).novas.length) saida.push(c.id);
+  }
+  return saida;
 }

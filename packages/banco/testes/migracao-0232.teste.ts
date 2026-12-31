@@ -161,7 +161,8 @@ describe("migração 0232: importar o extrato do banco", () => {
         numaTransacao(x, () => x.query("INSERT INTO fin_extrato_linha (importacao_id, conta_id, linha_no_arquivo, dia, valor_centavos, descricao, identificador) VALUES ($1, $2, 3, $3, 5, 'DEPOIS', 'Z1')", [i1, banco, ontem])),
       ).rejects.toThrow(/entram junto da importação/);
       // O mesmo arquivo de novo na mesma conta; em outra conta da loja; a outra conta no banco aqui; esta conta no banco em outra.
-      await expect(importar(x, b, { ...certo, arquivo })).rejects.toThrow(/Este arquivo já foi importado nesta conta/);
+      // O mesmo arquivo de novo sem nenhuma linha que falte: recusado no fim da transação (D106).
+      await expect(importar(x, b, { conta: banco, arquivo, linhas: [], inicio: ontem, fim: ontem })).rejects.toThrow(/Este arquivo já foi importado nesta conta/);
       const segunda = await b.conta();
       await expect(importar(x, b, { ...certo, conta: segunda, arquivo })).rejects.toThrow(/já foi importado na conta/);
       await expect(importar(x, b, { ...certo, contaNoBanco: "999/0001/2" })).rejects.toThrow(/é de outra conta no banco/);
