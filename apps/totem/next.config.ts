@@ -29,6 +29,18 @@ const politicaDeConteudo = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/**
+ * A política dos arquivos que alguém enviou (a foto do cardápio): nada carrega, nada roda, não entra em quadro. A regra geral daqui
+ * (`/:caminho*`) punha nelas a política das páginas, por cima da que a rota manda (conferido com next start e curl em
+ * 31/12/2026; revisão do PR 787). Por isso fica aqui, numa regra própria DEPOIS da geral: no Next, a última regra que bate
+ * vence para o mesmo cabeçalho. Rota nova que devolve arquivo enviado entra nesta lista (e no teste
+ * apps/gestao/testes/politica-dos-downloads.teste.ts).
+ */
+const POLITICA_DO_DOWNLOAD = "default-src 'none'; sandbox; frame-ancestors 'none'";
+const ROTAS_DE_ARQUIVO_ENVIADO = [
+  "/api/totem/foto/:produto", // a foto do cardápio do totem
+];
+
 /* Cabeçalhos de segurança. Os três primeiros têm o mesmo valor do Caddyfile da homologação (que os repete na frente). */
 const CABECALHOS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -47,7 +59,10 @@ const config: NextConfig = {
   serverExternalPackages: ["@node-rs/argon2", "pg", "sharp", "exceljs"],
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:caminho*", headers: CABECALHOS }];
+    return [
+      { source: "/:caminho*", headers: CABECALHOS },
+      ...ROTAS_DE_ARQUIVO_ENVIADO.map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: POLITICA_DO_DOWNLOAD }] })),
+    ];
   },
 };
 

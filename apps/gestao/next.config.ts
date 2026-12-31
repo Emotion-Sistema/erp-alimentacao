@@ -31,8 +31,25 @@ const politicaDeConteudo = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-/** A política do download de um arquivo enviado (o extrato): nada carrega, nada roda, não entra em quadro. */
+
+/**
+ * A política dos arquivos que alguém enviou (o extrato do banco, o anexo e o comprovante da conta a pagar, as fotos): nada carrega, nada roda, não entra em quadro. A rota já manda
+ * `sandbox` na resposta, mas a regra geral daqui (`/:caminho*`) a trocava pela política das páginas (conferido com next start
+ * e curl em 31/12/2026; revisão do PR 787). Por isso fica aqui, numa regra própria DEPOIS da geral: no Next, a última regra que
+ * bate vence para o mesmo cabeçalho. Rota nova que devolve arquivo enviado entra nesta lista (e no teste
+ * apps/gestao/testes/politica-dos-downloads.teste.ts).
+ */
 const POLITICA_DO_DOWNLOAD = "default-src 'none'; sandbox; frame-ancestors 'none'";
+const ROTAS_DE_ARQUIVO_ENVIADO = [
+  "/api/financeiro/extratos/arquivo", // o extrato do banco (E30 PR 13; a primeira regra, do PR 787)
+  "/api/financeiro/contas-a-pagar/anexo", // o anexo da conta a pagar (E30 PR 2)
+  "/api/financeiro/contas-a-pagar/comprovante", // o comprovante do pagamento (E30 PR 4)
+  "/api/cadastros/produtos/foto/:id", // a foto do produto
+  "/api/estoque/entradas/foto/:id", // a foto da nota da entrada de mercadoria
+  "/api/tvs/pendrive/foto/:id", // a foto do pendrive das TVs
+  "/api/site/foto", // a foto da biblioteca do site
+  "/api/site/equipe/foto", // a foto da equipe no site
+];
 
 /* Cabeçalhos de segurança. Os três primeiros têm o mesmo valor do Caddyfile da homologação (que os repete na frente). */
 const CABECALHOS = [
@@ -55,10 +72,7 @@ const config: NextConfig = {
   async headers() {
     return [
       { source: "/:caminho*", headers: CABECALHOS },
-      // Os arquivos que a pessoa enviou (o extrato do banco) só se baixam, nunca se abrem como página: a política daqui chega no
-      // download com `sandbox` (L2 da revisão do PR 787). Fica DEPOIS da geral: no Next, a última regra que bate vence para o
-      // mesmo cabeçalho. Mais fechada que a geral (nada carrega, nada roda), só nesta rota.
-      { source: "/api/financeiro/extratos/arquivo", headers: [{ key: "Content-Security-Policy", value: POLITICA_DO_DOWNLOAD }] },
+      ...ROTAS_DE_ARQUIVO_ENVIADO.map((source) => ({ source, headers: [{ key: "Content-Security-Policy", value: POLITICA_DO_DOWNLOAD }] })),
     ];
   },
 };
