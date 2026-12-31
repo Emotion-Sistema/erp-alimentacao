@@ -39,7 +39,7 @@ async function base() {
     const empresa = (await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ($1, 'M243') RETURNING id", [`Empresa M243 ${s}`]))[0]!.id;
     unidade = (await q<{ id: number }>("INSERT INTO unidade (empresa_id, nome) VALUES ($1, $2) RETURNING id", [empresa, `Loja M243 ${s}`]))[0]!.id;
   }
-  const pessoas: Record<string, number> = {};
+  const pessoas = {} as Record<(typeof CARGOS)[number], number>;
   for (const cargo of CARGOS) {
     const id = (await q<{ id: number }>("INSERT INTO usuario (login, nome, senha_hash) VALUES ($1, $1, 'x') RETURNING id", [`m243.${s}.${cargo}`]))[0]!.id;
     await q("INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES ($1, $2, $3)", [id, cargo, unidade]);
