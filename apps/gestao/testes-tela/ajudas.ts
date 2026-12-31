@@ -314,3 +314,11 @@ export async function mostrarColuna(page: Page, titulo: string) {
 export async function turnoDoCaixa(api: { get: (url: string) => Promise<{ json: () => Promise<unknown> }> }): Promise<number | undefined> {
   return ((await (await api.get("/api/caixa")).json()) as { sessao: { id: number } | null }).sessao?.id;
 }
+
+/**
+ * O operador de quem está logado neste contexto: "Abrir o caixa" pela API exige o operador que a tela viu (revisão do PR 784,
+ * L-b; outro, 409 `operador_outro`).
+ */
+export async function operadorDoCaixa(api: { get: (url: string) => Promise<{ json: () => Promise<unknown> }> }): Promise<number> {
+  return ((await (await api.get("/api/caixa")).json()) as { operadorId: number }).operadorId;
+}
