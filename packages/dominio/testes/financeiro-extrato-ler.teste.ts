@@ -103,7 +103,11 @@ describe("OFX", () => {
     // <script> é uma marca que o OFX não conhece: vira um campo qualquer, ignorado (nada é executado nem guardado na linha).
     const script = lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO><script>alert(1)</script>")), AMANHA);
     expect(script.linhas.map((l) => l.descricao)).toEqual(["Sem descrição"]);
-    expect(erro(() => lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>x</script>")), AMANHA))).toMatch(/<\/SCRIPT> fora de lugar/);
+    // O fechamento de uma marca que o leitor não conhece é ignorado (a marca própria de um banco não recusa o arquivo); as
+    // marcas do OFX continuam conferidas (acima: fora de ordem, cortado).
+    expect(lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>x</script><BANCO.EXT><A>1</BANCO.EXT>")), AMANHA).linhas.map((l) => l.descricao)).toEqual(["x"]);
+    // <MARCA/> vazia (OFX 2) e o valor sem o zero na frente.
+    expect(lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO/>").replace("<TRNAMT>1.00", "<TRNAMT>-.5")), AMANHA).linhas.map((l) => [l.descricao, l.valorCentavos])).toEqual([["Sem descrição", -50]]);
     expect(erro(() => lerOfx(b(um.replace("<OFX>", '<!DOCTYPE OFX [<!ENTITY x SYSTEM "file:///etc/passwd">]>\n<OFX>')), AMANHA))).toMatch(/conteúdo não permitido/);
     expect(erro(() => lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO><![CDATA[x]]>")), AMANHA))).toMatch(/conteúdo não permitido/);
     expect(erro(() => lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO><!-- x -->")), AMANHA))).toMatch(/conteúdo não permitido/);
@@ -134,6 +138,8 @@ describe("OFX", () => {
     expect(erro(com("2026-03-02", "1.005"))).toMatch(/mais de 2 casas/);
     expect(lerOfx(b(ofxSgml([{ dia: "2026-03-02", valor: "-1.2500" }])), AMANHA).linhas[0]!.valorCentavos).toBe(-125);
     expect(erro(com("2026-03-02", "1e5"))).toMatch(/valor inválido/);
+    expect(erro(com("2026-03-02", "-"))).toMatch(/valor inválido/);
+    expect(erro(com("2026-03-02", "."))).toMatch(/valor inválido/);
     expect(erro(com("2026-03-02", "1,234.00"))).toMatch(/valor inválido/);
     expect(erro(com("2026-03-02", "1000000001.00"))).toMatch(/grande demais/);
   });

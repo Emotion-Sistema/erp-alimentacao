@@ -172,7 +172,7 @@ function arvoreDoOfx(texto: string): No {
   const pilha: No[] = [raiz];
   let ultimoCampo: No | null = null;
   let linha = linhaDoIndice(texto, inicio);
-  const marca = /<(\/?)([A-Za-z0-9.]{1,40})>/y;
+  const marca = /<(\/?)([A-Za-z0-9.]{1,40})(\/?)>/y;
   let i = inicio;
   while (i < texto.length) {
     const c = texto[i]!;
@@ -187,16 +187,19 @@ function arvoreDoOfx(texto: string): No {
           if (topo.tag !== tag) return recusar(`Arquivo OFX malformado: </${tag}> fora de ordem na linha ${linha}. Baixe o extrato de novo do banco.`);
           pilha.pop();
           ultimoCampo = null;
-        } else if (!ultimoCampo || ultimoCampo.tag !== tag) {
-          // Fechamento de um campo que não é o último aberto: recusa (o OFX 1 não fecha campo; o 2 fecha logo depois do valor).
-          return recusar(`Arquivo OFX malformado: </${tag}> fora de lugar na linha ${linha}.`);
-        } else ultimoCampo = null;
+        } else if (ultimoCampo?.tag === tag) ultimoCampo = null;
+        // O fechamento de uma marca que não é agregada nem o último campo (uma marca agregada própria do banco, que o leitor não
+        // conhece) é ignorado: só os campos conhecidos são lidos, e as marcas agregadas do OFX continuam conferidas.
       } else {
         if (pilha.length === 1 && raiz.filhos.length > 0) return recusar(`Arquivo OFX malformado: conteúdo depois do </OFX>, na linha ${linha}.`);
         if (pilha.length === 1 && tag !== "OFX") return recusar("O arquivo não começa pela marca <OFX>: não é um extrato OFX.");
         const no: No = { tag, filhos: [], valor: null, linha };
         topo.filhos.push(no);
-        if (AGREGADAS.has(tag)) {
+        if (m[3]) {
+          // <MARCA/>: vazia (OFX 2).
+          no.valor = "";
+          ultimoCampo = null;
+        } else if (AGREGADAS.has(tag)) {
           if (pilha.length > PROFUNDIDADE_MAXIMA) return recusar("Arquivo OFX malformado: marcas demais umas dentro das outras.");
           pilha.push(no);
           ultimoCampo = null;
@@ -255,9 +258,10 @@ function diaDoOfx(v: string | null, linha: number, amanha: string): string {
 
 function valorDoOfx(v: string | null, linha: number): number {
   // O OFX usa ponto; alguns bancos mandam vírgula. Sem separador de milhar.
-  const m = /^([+-]?)(\d{1,12})(?:[.,](\d{1,4}))?$/.exec(limpar(v ?? ""));
-  if (!m) return recusar(`Linha ${linha}: valor inválido no OFX.`);
-  return centavosDe(m[1]!, m[2]!, m[3], linha);
+  // Alguns bancos mandam ".50" (sem o zero na frente).
+  const m = /^([+-]?)(\d{0,12})(?:[.,](\d{1,4}))?$/.exec(limpar(v ?? ""));
+  if (!m || (!m[2] && !m[3])) return recusar(`Linha ${linha}: valor inválido no OFX.`);
+  return centavosDe(m[1]!, m[2] || "0", m[3], linha);
 }
 
 /**
