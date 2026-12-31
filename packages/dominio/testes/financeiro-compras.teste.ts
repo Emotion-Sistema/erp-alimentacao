@@ -461,8 +461,10 @@ describe("textoDaConta (L6)", () => {
 });
 
 describe("os avisos da compra no catálogo (L4)", () => {
+  // A compra sem valor também vai ao gerente, com o botão das compras do estoque (revisão do PR 789, L5): o catálogo dela está em
+  // financeiro-compras-prazo.teste.ts.
   it("título, ícone e o destino Contas a pagar, que exige financeiro.ver", () => {
-    for (const tipo of ["fin.conta_pagar.compra_desfeita", "fin.conta_pagar.compra_corrigida", "fin.conta_pagar.compra_incompleta", "fin.conta_pagar.compra_falhou", "fin.conta_pagar.compra_demorando", "fin.conta_pagar.compra_sem_prazo", "fin.conta_pagar.compra_sem_valor"]) {
+    for (const tipo of ["fin.conta_pagar.compra_desfeita", "fin.conta_pagar.compra_corrigida", "fin.conta_pagar.compra_incompleta", "fin.conta_pagar.compra_falhou", "fin.conta_pagar.compra_demorando", "fin.conta_pagar.compra_sem_prazo"]) {
       expect(aparenciaDoAviso(tipo, "alerta").titulo, tipo).not.toBe("Aviso");
       expect(destinoDoAviso("financeiro", tipo, "alerta", {}).destino?.caminho, tipo).toBe("/financeiro/contas-a-pagar");
       expect(destinoDoAviso("gerente", tipo, "alerta", {}).visivel, tipo).toBe(false);
