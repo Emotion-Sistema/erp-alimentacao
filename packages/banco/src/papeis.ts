@@ -4,7 +4,8 @@
  * (2) aplica as migrações como dono do esquema; (3) dá as permissões. Tudo idempotente.
  *   erp_dono:   dono do esquema; só as migrações usam.
  *   erp_app:    telas e API; lê, grava e altera, NÃO apaga (RC-17) nem muda o esquema.
- *   erp_worker: o mesmo, mais o esquema "fila" (pg-boss), que é dele.
+ *   erp_worker: o mesmo, mais o esquema "fila" (pg-boss), que é dele; sem identidade e sessão, e das funções SECURITY DEFINER
+ *               só as dele (Segurança S11a, FUNCOES_DO_WORKER). Uma função nova só chega a ele na reaplicação (S11a-2).
  *   erp_site:   o site público (E25.2, migração 0052): lê SÓ as visões vitrine_*; nenhuma tabela.
  *   erp_site_orcamento: o papel de gravação do site: o formulário Para empresas (E25.3, migração 0053) e a
  *               medição própria (E25.7, migração 0075). Só executa registrar_orcamento e site_contar; não lê nem
@@ -26,7 +27,7 @@
  */
 import pg from "pg";
 import { migrar } from "./migrar";
-import { LIMITE_DE_CONEXOES_DA_LOJA, nomeDoBancoDosPapeis, PERMISSOES_DAS_TABELAS, permissoesDaLoja, permissoesDoTotem } from "./papeis-regras";
+import { LIMITE_DE_CONEXOES_DA_LOJA, nomeDoBancoDosPapeis, PADRAO_DAS_FUNCOES_NOVAS, PERMISSOES_DAS_TABELAS, permissoesDaLoja, permissoesDoTotem } from "./papeis-regras";
 
 const exigir = (nome: string): string => {
   const v = process.env[nome];
@@ -102,12 +103,9 @@ console.log(feitas.length ? `migrações aplicadas: ${feitas.join(", ")}` : "ban
 await comoAdmin(async (c) => {
   await c.query(`
     ${PERMISSOES_DAS_TABELAS}
-    -- Funções (migração 0053): ninguém executa por ser PUBLIC. O aplicativo e o worker executam todas (as
-    -- de hoje, pelo PERMISSOES_DAS_TABELAS acima, e as que as próximas migrações do erp_dono criarem); os papéis do
-    -- site, só as suas, abaixo.
-    REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM PUBLIC;
-    ALTER DEFAULT PRIVILEGES FOR ROLE erp_dono REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
-    ALTER DEFAULT PRIVILEGES FOR ROLE erp_dono IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO erp_app, erp_worker;
+    -- Funções (migração 0053): ninguém executa por ser PUBLIC; o que vale para as que as próximas migrações do erp_dono
+    -- criarem está em PADRAO_DAS_FUNCOES_NOVAS (o worker fora desde a S11a-2). Os papéis do site, só as suas, abaixo.
+    ${PADRAO_DAS_FUNCOES_NOVAS}
     -- O site (migração 0052): nada de tabela; só as visões vitrine_* e a função da situação de venda.
     REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_site;
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_site;
