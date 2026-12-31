@@ -7,7 +7,7 @@
  * acompanhamento, E28), "pedir de novo", o desconto de funcionário, o convênio da empresa, sair (deste ou de todos os
  * aparelhos) e apagar a conta.
  */
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ENDERECO_DA_PRIVACIDADE, telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
 import { PedidosDaConta } from "../meu-pedido/MeusPedidos";
 import { chamar, type Resposta } from "./chamar";
@@ -37,9 +37,19 @@ export function Conta() {
   const [ok, setOk] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [volta, setVolta] = useState<string | null>(null);
+  /**
+   * A ação deu certo, mas a releitura da conta falhou (sem resposta no tempo limite, sem conexão): a tela de antes já não vale
+   * (depois de Entrar, o formulário do código; depois de Apagar, o botão de apagar). Fica só o que deu certo e "Atualizar"
+   * (B1 da revisão do PR 814). Guarda a mensagem do que deu certo (pode ser vazia).
+   */
+  const [desatualizada, setDesatualizada] = useState<string | null>(null);
+  /** Depois de "Tentar de novo" ou "Atualizar": o foco vai para o aviso ou para o título da tela nova (L1 da revisão do PR 814). */
+  const [foco, setFoco] = useState(0);
+  const aviso = useRef<HTMLDivElement>(null);
   useEffect(() => setVolta(voltaDaMesa()), []);
 
-  const carregar = useCallback(async () => {
+  /** Lê a conta. Devolve se leu (falhou: a mensagem fica em `erro`). */
+  const carregar = useCallback(async (): Promise<boolean> => {
     const r = await chamar<Situacao>("/api/loja/conta");
     if (r.ok && r.dados) {
       // Sem conta neste aparelho (a sessão terminou em outro, venceu, ou a pessoa saiu): os links da conta saem daqui.
@@ -47,22 +57,48 @@ export function Conta() {
       if (!r.dados.conta) contaSaiuDoAparelho();
       else marcarContaNoAparelho();
       setSituacao(r.dados);
-    } else setErro(r.mensagem);
+      return true;
+    }
+    setErro(r.mensagem);
+    return false;
   }, []);
+  /** "Tentar de novo" e "Atualizar": lê a conta de novo e leva o foco para o que aparecer. */
+  const recarregar = useCallback(async () => {
+    setErro("");
+    if (await carregar()) setDesatualizada(null);
+    // No mesmo desenho da tela nova (o estado entra junto): o efeito abaixo leva o foco.
+    setFoco((n) => n + 1);
+  }, [carregar]);
+  useEffect(() => {
+    if (!foco) return;
+    const alvo = aviso.current?.querySelector<HTMLElement>("[role=alert]") ?? aviso.current?.parentElement?.querySelector<HTMLElement>("h2");
+    if (!alvo) return;
+    alvo.setAttribute("tabindex", "-1");
+    alvo.focus();
+  }, [foco]);
   useEffect(() => vigiarAparelho(), []);
   useEffect(() => {
     void carregar();
   }, [carregar]);
 
-  /** Faz a ação e recarrega a conta. Devolve a resposta (para quem precisa do corpo). */
-  async function agir<T>(acao: string, corpo: unknown, sucesso = "", erroFixo = ""): Promise<Resposta<T>> {
+  /**
+   * Faz a ação e recarrega a conta. Devolve a resposta (para quem precisa do corpo). `telaContinua`: a ação deu certo sem mudar
+   * a conta na tela (o código enviado; o "Entrar" que ainda pede o cadastro): se a releitura falhar, a tela de agora continua
+   * valendo. Nas outras, ação certa e releitura falha mostram "Deu certo, mas não conseguimos atualizar a tela".
+   */
+  async function agir<T>(acao: string, corpo: unknown, sucesso = "", erroFixo = "", telaContinua?: (r: Resposta<T>) => boolean): Promise<Resposta<T>> {
     setOcupado(true);
     setErro("");
     setOk("");
     const r = await chamar<T>(`/api/loja/conta/${acao}`, corpo);
     setOcupado(false);
     if (r.ok && sucesso) setOk(sucesso);
-    await carregar();
+    const releu = await carregar();
+    if (r.ok && !releu) {
+      // A ação deu certo: o erro da releitura não diz "tente de novo" (a pessoa repetiria o que já foi feito).
+      setErro("");
+      if (!telaContinua?.(r)) setDesatualizada(sucesso);
+    }
     // Depois de recarregar (que também pode falhar e escrever o erro dele): o erro desta ação é o que fica na tela.
     if (!r.ok) setErro(erroFixo || r.mensagem);
     return r;
@@ -72,18 +108,11 @@ export function Conta() {
   // botão de tentar de novo. Nunca "Carregando…" para sempre.
   if (!situacao)
     return erro ? (
-      <div className="lo lo-conta" data-testid="conta-sem-carregar">
+      <div className="lo lo-conta" data-testid="conta-sem-carregar" ref={aviso}>
         <p className="lo-erro" role="alert">
           {erro}
         </p>
-        <button
-          type="button"
-          className="lo-botao"
-          onClick={() => {
-            setErro("");
-            void carregar();
-          }}
-        >
+        <button type="button" className="lo-botao" onClick={() => void recarregar()}>
           Tentar de novo
         </button>
       </div>
@@ -93,9 +122,34 @@ export function Conta() {
       </p>
     );
 
+  if (desatualizada !== null)
+    return (
+      <div className="lo lo-conta">
+        <section className="lo-cartao" aria-labelledby="lo-desatualizada-titulo" data-testid="conta-desatualizada">
+          <div ref={aviso}>
+            {erro && (
+              <p className="lo-erro" role="alert">
+                {erro}
+              </p>
+            )}
+          </div>
+          <h2 id="lo-desatualizada-titulo">Deu certo, mas não conseguimos atualizar a tela</h2>
+          {desatualizada && (
+            <p className="lo-ok" role="status">
+              {desatualizada}
+            </p>
+          )}
+          <p className="lo-suave">Confira a internet e toque em &quot;Atualizar&quot;. Não precisa fazer de novo.</p>
+          <button type="button" className="lo-botao" onClick={() => void recarregar()}>
+            Atualizar
+          </button>
+        </section>
+      </div>
+    );
+
   return (
     <div className="lo lo-conta">
-      <div aria-live="polite">
+      <div aria-live="polite" ref={aviso}>
         {erro && (
           <p className="lo-erro" role="alert">
             {erro}
@@ -135,7 +189,7 @@ export function Conta() {
   );
 }
 
-export type Agir = <T>(acao: string, corpo: unknown, sucesso?: string, erroFixo?: string) => Promise<Resposta<T>>;
+export type Agir = <T>(acao: string, corpo: unknown, sucesso?: string, erroFixo?: string, telaContinua?: (r: Resposta<T>) => boolean) => Promise<Resposta<T>>;
 /** O "Sair" não chegou ao servidor (sem rede, erro): o cookie continua valendo neste aparelho (revisão do PR 353, item 4). */
 export const NAO_SAIU = "Não conseguimos sair da conta. Você continua conectado neste aparelho; tente de novo.";
 
@@ -151,7 +205,7 @@ function Entrar({ simulacao, ocupado, agir }: { simulacao: boolean; ocupado: boo
 
   async function pedirCodigo(e: FormEvent) {
     e.preventDefault();
-    const r = await agir<{ codigoDeTeste?: string }>("codigo", { email });
+    const r = await agir<{ codigoDeTeste?: string }>("codigo", { email }, "", "", () => true);
     if (r.ok) {
       setEnviado(true);
       setCodigoDeTeste(r.dados?.codigoDeTeste ?? "");
@@ -159,11 +213,17 @@ function Entrar({ simulacao, ocupado, agir }: { simulacao: boolean; ocupado: boo
   }
   async function entrar(e: FormEvent) {
     e.preventDefault();
-    const r = await agir<{ entrou: boolean; precisaCadastro?: boolean }>("entrar", {
-      email,
-      codigo: codigo.trim(),
-      ...(cadastro ? { cadastro: { nome, telefone, aceite, versaoDoAceite: VERSAO_DO_ACEITE } } : {}),
-    });
+    const r = await agir<{ entrou: boolean; precisaCadastro?: boolean }>(
+      "entrar",
+      {
+        email,
+        codigo: codigo.trim(),
+        ...(cadastro ? { cadastro: { nome, telefone, aceite, versaoDoAceite: VERSAO_DO_ACEITE } } : {}),
+      },
+      "",
+      "",
+      (x) => x.dados?.precisaCadastro === true,
+    );
     if (r.ok && r.dados?.precisaCadastro) setCadastro(true);
   }
 

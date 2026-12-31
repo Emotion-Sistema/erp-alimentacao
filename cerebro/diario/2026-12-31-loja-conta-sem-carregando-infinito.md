@@ -37,3 +37,40 @@ Pedido do coordenador, depois da revisão do PR 806.
   - Correção: o limite ficou repetido no teste, com um comentário. Se o da loja mudar, o teste fica vermelho dos dois lados.
   - A conferência e o teste novo passaram de novo aqui.
   - Lição: rodar `bash scripts/ci/areas.teste.sh` antes do push quando um teste de tela importar algo novo.
+
+## Rodada 2 (o 814 foi reprovado: B1, B2 e leves)
+- **B1, "Sua conta":** quando a ação deu certo e só a releitura da conta falhou, a tela mostra "Deu certo, mas não conseguimos
+  atualizar a tela", com a mensagem do que deu certo e o botão "Atualizar".
+  - O resto da tela some: depois de Entrar, o formulário do código; depois de Apagar, o botão de apagar.
+  - O erro da releitura não diz "tente de novo", porque a pessoa repetiria o que já foi feito.
+  - Ficam com a tela de antes (`telaContinua` em `agir`): o código enviado e o "Entrar" que ainda pede o cadastro, porque ali
+    a conta na tela não mudou e o formulário ainda é necessário.
+- **B2, "Meu pedido":** se a leitura da conta falhou, aparece "Não conseguimos carregar os pedidos da sua conta. Tente de
+  novo.", com o botão e o aviso "não pague outro antes de conferir aqui". Os pedidos de convidado continuam embaixo.
+  "Nenhum pedido" só aparece com a resposta do servidor.
+- **`/totem`:** ganhou o botão "Tentar de novo" neste PR, a pedido do coordenador.
+- **L1:** depois de "Tentar de novo" ou "Atualizar", o foco vai para o aviso (se falhou de novo) ou para o título da tela
+  nova. Em "Meu pedido", para o aviso, o primeiro título ou o "Nenhum pedido"; no totem, para o aviso ou a primeira seção.
+- **L2:** `role="status"` no "Carregando…" de "Meu pedido" e no do totem.
+- **Testes de tela:** 6 no `loja-conta-sem-resposta.spec.ts`:
+  1. e 2. a conta com a rede travada, no claro e no escuro, com o foco;
+  3. B1 depois de entrar;
+  4. B1 depois de apagar;
+  5. B2 com a pessoa logada e um pedido de convidado (fictício) no aparelho;
+  6. o totem.
+- **Sabotagens** numa só montagem, uma por teste, desfeitas por cópia, todas vermelhas no ponto certo:
+  - sem levar o foco: 1 e 2;
+  - sem "Deu certo, mas…": 3 e 4;
+  - "Nenhum pedido" sem a resposta: 5;
+  - o botão do totem sem ler: 6.
+- **Fica para depois, anotado no PR:**
+  - o `chamar` da mesa (`Mesa.tsx`, função própria) também não tem limite de tempo; vai num PR depois;
+  - no cardápio, quem está logado e passa dos 15 s na leitura da conta é tratado como convidado até recarregar;
+  - do 811 sobraram dois leves para um PR pequeno: `loja_conta_esta_apagada` olhar também `clube_entrada_conferencia_dados`,
+    e a nota sobre a lista "com condição".
+- **Rodadas:** os testes de tela `loja-conta-sem-resposta`, `loja-acompanhar`, `loja-conta`, `botoes-da-conta`,
+  `loja-online`, `loja-aplicativo`, `loja-pagamento` e `publico`, mais o `loja-clube`, passaram.
+  - Na primeira rodada, o `loja-clube` caiu com "Target crashed".
+  - Causa: o registro do sistema mostra o Chrome morto por falta de memória ("Memory cgroup out of memory: Killed process
+    (chrome)"), com a máquina cheia de outros agentes (carga 18). O código não tinha relação.
+  - Sozinho, o `loja-clube` passou inteiro: 10 de 10.
