@@ -117,11 +117,27 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    migração.** Com a 0215 no banco, a loja antiga para de gerar Pix e cartão (ela muda a cobrança sem o link do cliente na
    transação e o banco recusa; nada é cobrado), o "Pagar" repetido não cria o link e o "Acompanhar" da lista da conta falha. O
    `atualizar.sh` aplica as migrações antes de trocar os apps: a janela é curta. **Se a loja voltar para a versão antiga** (a
-   volta do atualizador troca o código e NÃO desfaz o banco), rode a volta da 0215 com a imagem da versão NOVA (a antiga não
-   tem o arquivo da volta): `reverter` do `packages/banco/src/cli.ts`, no serviço `migrar`, com `DATABASE_URL` no papel dono
-   (a mesma URL_DONO do compose; o segredo fica no cofre do servidor). O `reverter` desfaz a ÚLTIMA migração: com outras
-   depois da 0215, uma vez por migração, até a 0215. O `migrar` da versão antiga NÃO resolve (ele não desfaz migração). A
-   volta reabre o furo (a loja encerrando a cobrança e o pedido de outro cliente): suba a loja nova de novo assim que der.
+   volta do atualizador troca o código e NÃO desfaz o banco), desfaça só a 0215, à mão, no servidor (como root). O
+   `pnpm banco:reverter` NÃO serve: ele recusa com `NODE_ENV=production` e desfaz sempre a migração de número mais alto (a 0219
+   já vem depois). O `migrar` da versão antiga também não (ele não desfaz migração). A receita roda o `.down.sql` da 0215 como
+   dono do banco (`erp_dono`) e apaga a linha `0215` de `migracao_aplicada`, numa transação só (com erro no meio, nada muda):
+   ```bash
+   git -C /opt/erp/codigo show 687e5a7f649167ad76ea2b8ee381d263d12c9d87:packages/banco/migracoes/0215_loja_cobranca_so_do_proprio_link.down.sql > /root/0215.down.sql
+   banco="$(docker ps -q -f label=com.docker.compose.project=erp -f label=com.docker.compose.service=banco)"
+   { echo 'BEGIN;'; echo 'SET LOCAL ROLE erp_dono;'; cat /root/0215.down.sql
+     echo "DELETE FROM migracao_aplicada WHERE versao = '0215';"; echo 'COMMIT;'; } \
+     | docker exec -i "$banco" psql -U postgres -d erp -v ON_ERROR_STOP=1
+   ```
+   (`687e5a7f` é o commit do PR 773 na `main`, onde está o arquivo da volta; a saída certa termina em `DELETE 1` e `COMMIT`.)
+   Ensaiado em 30/12/2026 num PostgreSQL de sessão, com a `main` de então (0215 e 0219 aplicadas, como `erp_dono`): os 3
+   gatilhos e as 3 funções saem, a linha `0215` sai e a `0219` fica; com um erro no meio, nada muda; o `migrar` seguinte
+   aplica a 0215 de novo. **Atenção:** por isso a próxima implantação de qualquer versão nova devolve a 0215 sozinha; a loja
+   tem de estar na versão nova antes dela. A volta reabre o furo (a loja encerrando a cobrança e o pedido de outro cliente):
+   suba a loja nova de novo assim que der. A volta da 0211 e da 0213 não é preciso (a loja e o totem antigos funcionam com
+   elas, acima); se um dia for, vale a mesma receita, com o arquivo e a versão delas.
+   **Ordem da 0221 (Segurança S8a; decisão 0059, adendo S8a):** só gatilho novo, sem mudar permissão nem código. A loja
+   antiga e a nova gravam a escolha "para quem" do mesmo jeito: entram em qualquer ordem. A volta reabre o furo (a loja marcando
+   "para outra pessoa" no item de outro cliente, sem o alerta de alergia): só com a confirmação do responsável.
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 
