@@ -76,7 +76,18 @@ type TipoDeEvento =
   | "convenio_desligado"
   | "apagada";
 
-const evento = (db: Banco, contaId: number, tipo: TipoDeEvento) => sql`INSERT INTO cliente_evento (conta_id, tipo) VALUES (${contaId}, ${tipo})`.execute(db);
+/**
+ * O registro da conta, com o segredo da sessão dela nesta transação (Segurança S8e, migração 0227: a loja só grava em nome do
+ * cliente da sessão). Fora de uma transação, abre uma só para isto.
+ */
+async function evento(db: Banco, contaId: number, tipo: TipoDeEvento, segredo: unknown): Promise<void> {
+  const gravar = async (trx: Banco) => {
+    await comASessaoDaConta(trx, segredo as string);
+    await sql`INSERT INTO cliente_evento (conta_id, tipo) VALUES (${contaId}, ${tipo})`.execute(trx);
+  };
+  if (db.isTransaction) await gravar(db);
+  else await db.transaction().execute(gravar);
+}
 
 async function unidadeDaLoja(db: Banco): Promise<number> {
   const u = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0];
@@ -265,7 +276,7 @@ export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem 
       await comASessaoDaConta(trx, segredoAtual as string);
       await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${anterior.sessaoId} AND encerrada_em IS NULL`.execute(trx);
     }
-    await evento(trx, e.conta_id!, "entrou");
+    await evento(trx, e.conta_id!, "entrou", segredo);
     return { expiraEm: new Date(e.expira_em!), criada: e.criada };
   });
   if ("erro" in r) throw r.erro;
@@ -354,7 +365,7 @@ export async function mudarDadosDoCliente(db: Banco, segredo: unknown, dados: un
   await db.transaction().execute(async (trx) => {
     const mudou = (await sql<{ m: boolean | null }>`SELECT loja_conta_mudar_dados(${segredo as string}, ${d.nome}, ${d.telefone}) AS m`.execute(trx)).rows[0]!.m;
     if (mudou === null) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
-    if (mudou) await evento(trx, contaId, "dados_mudaram");
+    if (mudou) await evento(trx, contaId, "dados_mudaram", segredo);
   });
   return (await verContaDoCliente(db, segredo))!;
 }
@@ -388,7 +399,7 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
         await sql<{ m: boolean | null }>`SELECT loja_conta_guardar_endereco(${segredo as string}, ${d.endereco === null ? null : JSON.stringify(d.endereco)}::jsonb) AS m`.execute(trx)
       ).rows[0]!.m;
       if (mudou === null) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
-      if (mudou) await evento(trx, contaId, "endereco_mudou");
+      if (mudou) await evento(trx, contaId, "endereco_mudou", segredo);
     }
     // "Para quem" (Clube, parte 5 da 0072) não fica guardado no carrinho: diria que a conta tem alergia (e o carrinho guardado
     // aparece para os sócios, parte 7). Vale só no pedido.
@@ -414,7 +425,7 @@ export async function sairDaContaDoCliente(db: Banco, segredo: unknown): Promise
     });
     // Os avisos no celular dos pedidos da conta neste aparelho param na hora (decisão 0071).
     await encerrarAvisosDaConta(db, { sessaoId: c.sessaoId });
-    await evento(db, c.contaId, "saiu");
+    await evento(db, c.contaId, "saiu", segredo);
   }
   return { ok: true };
 }
@@ -429,7 +440,7 @@ export async function sairDeTodosOsAparelhos(db: Banco, segredo: unknown): Promi
   });
   // Os avisos no celular dos pedidos da conta, em todos os aparelhos, param na hora (decisão 0071).
   await encerrarAvisosDaConta(db, { contaId });
-  await evento(db, contaId, "saiu_de_todos");
+  await evento(db, contaId, "saiu_de_todos", segredo);
   return { ok: true };
 }
 
@@ -478,7 +489,7 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     // "Cliente", sem telefone e sem endereço; os em andamento (a cozinha e o motoboy precisam do contato), quando concluírem
     // (o worker, anonimizarPedidosDaLoja). Pela função do banco, que só age com a conta já apagada.
     await sql`SELECT loja_conta_anonimizar_pedidos(${contaId})`.execute(trx);
-    await evento(trx, contaId, "apagada");
+    await evento(trx, contaId, "apagada", segredo);
   });
   return { apagada: true };
 }
@@ -519,7 +530,7 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
   const tentativa = (await sql<{ id: string | null }>`SELECT loja_codigo_tentar(${contaId}, ${codigo}) AS id`.execute(db)).rows[0]!.id;
   if (tentativa === null) throw new ErroDeRegra("bloqueado", BLOQUEADO);
   const r = (await sql<{ ligou: boolean }>`SELECT ligou FROM loja_codigo_usar(${tentativa}, ${contaId})`.execute(db)).rows[0]!;
-  await evento(db, contaId, r.ligou ? "funcionario_ligado" : "funcionario_errou");
+  await evento(db, contaId, r.ligou ? "funcionario_ligado" : "funcionario_errou", segredo);
   if (!r.ligou) throw new ErroDeRegra("sem_permissao", FUNCIONARIO_NAO_LIGOU);
   return (await verContaDoCliente(db, segredo))!;
 }
@@ -533,7 +544,7 @@ export async function desligarContaDoFuncionario(db: Banco, segredo: unknown): P
       SELECT f.id, 'cliente' FROM cliente_funcionario f
       WHERE f.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)`.execute(trx);
   });
-  if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "funcionario_desligado");
+  if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "funcionario_desligado", segredo);
   return (await verContaDoCliente(db, segredo))!;
 }
 
@@ -585,7 +596,8 @@ export async function ligarContaAoConvenio(db: Banco, segredo: unknown, dados: u
       for (const a of novas)
         await sql`INSERT INTO cliente_convenio_pedido (conta_id, convenio_id, pessoa_id, codigo) VALUES (${contaId}, ${a.convenioId}, ${a.pessoaId}, ${codigo})`.execute(trx);
     }
-    await evento(trx, contaId, "convenio_pedido");
+    await comASessaoDaConta(trx, segredo as string);
+    await evento(trx, contaId, "convenio_pedido", segredo);
   });
   return { enviado: true, mensagem: PEDIDO_DE_CONVENIO_ENVIADO };
 }
@@ -600,7 +612,7 @@ export async function desligarContaDoConvenio(db: Banco, segredo: unknown): Prom
       WHERE p.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
         AND NOT EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id AND NOT x.aprovado)`.execute(trx);
   });
-  if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "convenio_desligado");
+  if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "convenio_desligado", segredo);
   return (await verContaDoCliente(db, segredo))!;
 }
 

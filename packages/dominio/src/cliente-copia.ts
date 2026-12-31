@@ -230,6 +230,8 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
     }));
 
     // O registro da cópia (sem o dado), na mesma transação: sem registro, sem cópia.
+    // Com o segredo da sessão nesta transação (Segurança S8e, migração 0227).
+    await sql`SELECT set_config('erp.loja_sessao', ${segredo as string}, true)`.execute(trx);
     await sql`INSERT INTO cliente_evento (conta_id, tipo) VALUES (${contaId}, 'copia_baixada')`.execute(trx);
     return {
       formato: { nome: "E-MOTION: cópia dos dados da conta" as const, versao: VERSAO_DA_COPIA },
