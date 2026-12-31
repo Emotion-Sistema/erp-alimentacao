@@ -635,7 +635,8 @@ test.describe("quem pode", () => {
     });
 });
 
-test("a conta paga pelo sócio (D58): a lista e a gaveta dizem \"Paga pelo sócio\" e nunca \"Atrasada\"", async ({ page }) => {
+// D58 fechada pelo PR 6b: o aporte grava o pagamento pelo sócio na conta, e ela aparece em "Pagas" (não mais "aguardando o registro").
+test("a conta paga pelo sócio (D58): a lista e a gaveta dizem \"Paga pelo sócio\", a conta está em Pagas e nunca \"Atrasada\"", async ({ page }) => {
   const descricao = `Paga pelo sócio ${d.sufixo}`;
   // A conta (vencida há 3 dias) e o aporte do sócio investidor que a pagou, pelo banco de teste (só dados fictícios).
   sql(`WITH c AS (
@@ -652,16 +653,22 @@ test("a conta paga pelo sócio (D58): a lista e a gaveta dizem \"Paga pelo sóci
   const contaId = consultar(`SELECT conta_id FROM fin_conta_pagar_versao WHERE descricao = '${descricao}'`);
   await entrar(page, loginDoCargo("financeiro"));
   await page.goto("/financeiro/contas-a-pagar");
-  const linha = page.getByTestId(`conta-a-pagar-${contaId}`);
-  await expect(linha.getByTestId(`paga-pelo-socio-${contaId}`)).toContainText("Paga pelo sócio");
-  await expect(linha.getByTestId(`paga-pelo-socio-${contaId}`)).toContainText("Aguardando o registro na conta.");
-  await expect(linha).not.toContainText("Atrasada");
-  // Fora da visão Atrasadas.
+  // Fora das visões A pagar e Atrasadas.
+  await expect(page.getByTestId(`conta-a-pagar-${contaId}`)).toHaveCount(0);
   await page.getByRole("tab", { name: /Atrasadas/ }).click();
   await expect(page.getByTestId(`conta-a-pagar-${contaId}`)).toHaveCount(0);
-  await page.getByRole("tab", { name: /A pagar/ }).first().click();
+  await page.getByRole("tab", { name: /Pagas/ }).click();
+  const linha = page.getByTestId(`conta-a-pagar-${contaId}`);
+  await expect(linha.getByTestId(`paga-pelo-socio-${contaId}`)).toContainText("Paga pelo sócio");
+  await expect(linha.getByTestId(`paga-pelo-socio-${contaId}`)).toContainText("(aporte do sócio)");
+  await expect(linha).not.toContainText("Atrasada");
   await page.getByRole("button", { name: `Abrir a conta ${descricao}` }).click();
   const gaveta = page.getByTestId("janela-conta-a-pagar");
   await expect(gaveta.getByTestId("paga-pelo-socio")).toContainText("Paga pelo sócio");
   await expect(gaveta).not.toContainText("Atrasada");
+  // O pagamento pelo sócio, na aba Pagamentos: sem "Estornar" (desfaz-se pelo estorno do aporte).
+  await gaveta.getByRole("tab", { name: "Pagamentos" }).click();
+  await expect(gaveta.getByTestId("pagamentos")).toContainText("pago com o dinheiro do sócio");
+  await expect(gaveta.getByTestId("pagamentos")).toContainText("um sócio estorna o aporte em Movimento dos sócios");
+  await expect(gaveta.getByRole("button", { name: "Estornar" })).toHaveCount(0);
 });

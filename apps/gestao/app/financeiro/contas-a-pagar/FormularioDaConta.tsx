@@ -21,6 +21,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Aviso, Botao, Icone } from "@erp/interface";
 import { lerLinhaDigitavel } from "@erp/dominio/boleto";
 import {
+  CATEGORIA_DA_FATURA,
   CODIGO_JA_GRAVADO,
   CODIGO_VERSAO_MUDOU,
   LIMITES_DA_CONTA_A_PAGAR as L,
@@ -334,6 +335,8 @@ export function FormularioDaConta({
         .filter(
           (c) =>
             TIPOS_DA_CONTA_A_PAGAR.has(c.tipo) &&
+            // A categoria da fatura do cartão só na conta da fatura (que já vem com ela; revisão do PR 813, B2).
+            (c.chave !== CATEGORIA_DA_FATURA || String(c.id) === categoriaId) &&
             (c.ativa || String(c.id) === categoriaId),
         )
         .map((c) => ({

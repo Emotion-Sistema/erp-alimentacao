@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
-import { CODIGO_JA_GRAVADO, CODIGO_VERSAO_MUDOU, LIMITES_DA_CONTA_A_PAGAR as L } from "@erp/dominio/contas-a-pagar";
+import { CATEGORIA_DA_FATURA, CODIGO_JA_GRAVADO, CODIGO_VERSAO_MUDOU, LIMITES_DA_CONTA_A_PAGAR as L } from "@erp/dominio/contas-a-pagar";
 import {
   CODIGO_CHAVE_OUTRA,
   FRENTES,
@@ -195,7 +195,8 @@ export function FormularioDaDespesaFixa({
     { valor: "", texto: "Escolha a categoria" },
     ...(plano?.grupos ?? []).flatMap((g) =>
       g.categorias
-        .filter((c) => TIPOS.has(c.tipo) && (c.ativa || String(c.id) === campos.categoriaId))
+        // A categoria da fatura do cartão não é de despesa fixa (revisão do PR 813, B2).
+        .filter((c) => TIPOS.has(c.tipo) && c.chave !== CATEGORIA_DA_FATURA && (c.ativa || String(c.id) === campos.categoriaId))
         .map((c) => ({ valor: String(c.id), texto: `${g.nome}: ${c.nome} (${NOME_DO_TIPO_DE_CATEGORIA[c.tipo]})` })),
     ),
   ];

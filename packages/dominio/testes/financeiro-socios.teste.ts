@@ -210,19 +210,27 @@ describe("a conta paga pelo sócio não parece devida (D58)", () => {
     }
   });
 
-  it("a lista e a gaveta mostram \"Paga pelo sócio\" e a conta não entra em atrasadas, hoje e semana", { timeout: 60_000 }, async () => {
+  // D58 fechada pelo PR 6b: o aporte grava o pagamento pelo sócio na própria conta, e ela aparece PAGA (não mais "aguardando o
+  // registro"): fora de "a pagar", atrasadas, hoje e semana; o pagamento mostra o dinheiro do sócio e não se estorna sozinho.
+  it("a lista e a gaveta mostram \"Paga pelo sócio\": a conta está paga, com o pagamento pelo sócio (D58 fechada pelo PR 6b)", { timeout: 60_000 }, async () => {
     const ontem = new Date(Date.parse(`${hoje}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
     const conta = await contaQueVence(ontem);
     await lancarMovimentoDoSocio(app, dono, aporte(conta.id));
-    const lista = await listarContasAPagar(db, financeiro, { situacao: "em_aberto", limite: "500" });
-    const linha = lista.contas.find((c) => c.id === conta.id)!;
+    expect((await listarContasAPagar(db, financeiro, { situacao: "em_aberto", limite: "500" })).contas.some((c) => c.id === conta.id)).toBe(false);
+    const linha = (await listarContasAPagar(db, financeiro, { situacao: "paga", limite: "500" })).contas.find((c) => c.id === conta.id)!;
+    expect(linha.situacao).toBe("paga");
+    expect(linha.faltaCentavos).toBe(0);
     expect(linha.pagaPeloSocio).toEqual({ socio: dono.nome, dia: hoje });
-    for (const v of ["atrasadas", "hoje", "semana"] as const) expect(naVisaoDaContaAPagar(linha, v, hoje), v).toBe(false);
-    expect(naVisaoDaContaAPagar(linha, "a_pagar", hoje)).toBe(true);
+    for (const v of ["a_pagar", "atrasadas", "hoje", "semana"] as const) expect(naVisaoDaContaAPagar(linha, v, hoje), v).toBe(false);
+    expect(naVisaoDaContaAPagar(linha, "pagas", hoje)).toBe(true);
     const det = await verContaAPagar(db, financeiro, { id: conta.id });
+    expect(det.situacao).toBe("paga");
     expect(det.pagaPeloSocio).toEqual({ socio: dono.nome, dia: hoje });
+    expect(det.baixas).toHaveLength(1);
+    expect(det.baixas[0]).toMatchObject({ contaFinanceiraId: null, socio: dono.nome, naEntrada: false, dia: hoje, podeEstornar: false, estorno: null });
+    expect(det.baixas[0]!.contaFinanceira).toBe(`Dinheiro do sócio ${dono.nome}`);
     const { textoDaPagaPeloSocio } = await import("../src/financeiro-contas-a-pagar-comum");
-    expect(textoDaPagaPeloSocio(det.pagaPeloSocio!)).toBe(`Paga pelo sócio ${dono.nome} em ${hoje.split("-").reverse().join("/")}. Aguardando o registro na conta.`);
+    expect(textoDaPagaPeloSocio(det.pagaPeloSocio!)).toBe(`Paga pelo sócio ${dono.nome} em ${hoje.split("-").reverse().join("/")} (aporte do sócio).`);
   });
 });
 

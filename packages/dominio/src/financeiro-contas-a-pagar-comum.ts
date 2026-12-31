@@ -7,6 +7,7 @@
  * e falta pagar), paga (todas as parcelas pagas) ou cancelada.
  */
 import type { DespesaFixaDaConta } from "./financeiro-despesas-fixas-comum";
+import type { FaturaDoCartao } from "./financeiro-faturas-comum";
 import { somarDias } from "./empresas-comum";
 export { somarDias };
 
@@ -22,6 +23,10 @@ export function situacaoDaContaAPagar(c: { cancelada: boolean; aprovada: boolean
   if (c.parcelas.some((p) => p.pagoCentavos > 0)) return "paga_em_parte";
   return c.aprovada ? "aprovada" : "a_aprovar";
 }
+
+/** A categoria fixa da fatura do cartão (E30 PR 6b): só a conta que nasce da fatura a usa (revisão do PR 813, B2). */
+export const CATEGORIA_DA_FATURA = "financeiras.fatura_cartao";
+export const MENSAGEM_DA_FATURA_SEM_CANCELAR = "A fatura não se cancela; corrija o valor (desconto ou acréscimo) ao pagar";
 
 export const LIMITES_DA_CONTA_A_PAGAR = {
   parcelasMaximo: 60,
@@ -54,8 +59,16 @@ export type BaixaDaConta = {
   id: number;
   versao: number;
   parcela: number;
-  contaFinanceiraId: number;
+  /** De onde saiu o dinheiro (null no pagamento pelo sócio: o dinheiro não passou pela empresa; E30 PR 6b). */
+  contaFinanceiraId: number | null;
+  /** O nome da conta do financeiro, ou "Dinheiro do sócio Fulano" no pagamento pelo sócio. */
   contaFinanceira: string;
+  /** O sócio que pagou (o aporte que pagou a conta; D58 fechada pelo PR 6b). Desfaz-se estornando o aporte. */
+  socio: string | null;
+  /** Informado na entrada de mercadoria ("já pago"; a conta da compra nasceu paga; E30 PR 6b). */
+  naEntrada: boolean;
+  /** A fatura do cartão em que o pagamento entrou (só no cartão de crédito da empresa; E30 PR 6b). */
+  fatura: { id: number; fechamento: string; fechada: boolean } | null;
   dia: string;
   principalCentavos: number;
   jurosCentavos: number;
@@ -110,14 +123,17 @@ export type ContaAPagarNaLista = {
   proximoVencimento: string | null;
   /** As parcelas que ainda faltam pagar (vazio na paga e na cancelada), na ordem: a agenda é por parcela (revisão do PR 748, B2). */
   emAberto: ParcelaEmAberto[];
-  /** Paga com o dinheiro do sócio (aporte em vigor; D58): aguardando o registro na conta. Não entra em atrasadas, hoje e semana. */
+  /** Paga com o dinheiro do sócio (aporte em vigor; D58, com o pagamento gravado na conta pelo PR 6b). Não entra em atrasadas, hoje e semana. */
   pagaPeloSocio: PagaPeloSocio | null;
 };
 
 /** A conta paga com o dinheiro do sócio (E30 PR 9, D58): quem e em que dia. */
 export type PagaPeloSocio = { socio: string; dia: string };
-/** "Paga pelo sócio Fulano em 30/12/2026. Aguardando o registro na conta." */
-export const textoDaPagaPeloSocio = (p: PagaPeloSocio) => `Paga pelo sócio ${p.socio} em ${p.dia.split("-").reverse().join("/")}. Aguardando o registro na conta.`;
+/**
+ * "Paga pelo sócio Fulano em 30/12/2026 (aporte do sócio)." O aporte grava o pagamento na própria conta (D58 fechada pelo PR 6b):
+ * a conta está paga; para desfazer, um sócio estorna o aporte.
+ */
+export const textoDaPagaPeloSocio = (p: PagaPeloSocio) => `Paga pelo sócio ${p.socio} em ${p.dia.split("-").reverse().join("/")} (aporte do sócio).`;
 
 /** Uma parcela que ainda falta pagar (o que falta, sem os pagamentos estornados). */
 export type ParcelaEmAberto = {
@@ -239,8 +255,13 @@ export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<Record<SituacaoDaContaA
 export type DetalheDaContaAPagar = {
   id: number;
   situacao: SituacaoDaContaAPagar;
-  /** De onde veio: lançada à mão, a compra recebida (E30 PR 6), a despesa fixa (PR 7) ou a prestação do motoboy (PR 8). */
-  origem: "manual" | "compra" | "despesa_fixa" | "motoboy";
+  /**
+   * De onde veio: lançada à mão, a compra recebida (E30 PR 6), a despesa fixa (PR 7), a prestação do motoboy (PR 8) ou a fatura
+   * do cartão de crédito da empresa (PR 6b).
+   */
+  origem: "manual" | "compra" | "despesa_fixa" | "motoboy" | "fatura";
+  /** A fatura do cartão que virou esta conta, com o que entrou nela (só na origem "fatura"). */
+  fatura: FaturaDoCartao | null;
   /** A entrada de mercadoria que gerou a conta (só na origem "compra"). */
   entradaId: number | null;
   /** A despesa fixa e o mês da conta, com o rateio por frente (só na origem "despesa_fixa"). */

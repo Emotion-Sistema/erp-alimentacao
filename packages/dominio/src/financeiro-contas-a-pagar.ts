@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
+import { faturaDaConta } from "./financeiro-faturas";
 import { lerLinhaDigitavel, type LeituraDoBoleto } from "./boleto-comum";
 import { reais } from "./dinheiro-comum";
 import { ErroDeRegra } from "./erros";
@@ -38,6 +39,8 @@ import {
   type VersaoDaContaAPagar,
   CODIGO_JA_GRAVADO,
   CODIGO_VERSAO_MUDOU,
+  CATEGORIA_DA_FATURA,
+  MENSAGEM_DA_FATURA_SEM_CANCELAR,
 } from "./financeiro-contas-a-pagar-comum";
 import type { DespesaFixaDaConta } from "./financeiro-despesas-fixas-comum";
 import { formatoPelosBytes, refazerFoto, QUALIDADES } from "./fotos";
@@ -50,6 +53,8 @@ export * from "./financeiro-contas-a-pagar-comum";
 
 const MAIOR_ID = 2_147_483_647;
 const ALVO = "fin_conta_pagar";
+/** Quem lançou a conta da fatura, quando é um sócio, para quem não vê o movimento dos sócios (revisão do PR 813, L2). */
+const RESTRITO_AOS_SOCIOS = "Restrito aos sócios";
 const ALVO_DO_ANEXO = "fin_conta_pagar_anexo";
 
 /** A foto do anexo: como a da nota de compra (comprida, letra miúda). */
@@ -169,6 +174,12 @@ const resumoDosCampos = (c: Campos) => ({
 });
 
 async function gravarVersao(trx: Banco, contaId: number, versao: number, c: Campos, motivoDaMudanca: string | null, chaveDoEnvio: string, por: number, unidadeId: number) {
+  // A categoria da fatura do cartão é só da conta que nasce da fatura (revisão do PR 813, B2; o banco confere de novo).
+  if (
+    (await sql`SELECT 1 FROM fin_categoria g WHERE g.id = ${c.categoriaId} AND g.chave = ${CATEGORIA_DA_FATURA}
+      AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar k WHERE k.id = ${contaId} AND k.origem = 'fatura')`.execute(trx)).rows.length
+  )
+    throw new ErroDeRegra("dados_invalidos", "A categoria \"Fatura do cartão de crédito\" é só da conta que nasce da fatura do cartão: escolha outra categoria.");
   const total = c.parcelas.reduce((s, p) => s + p.valorCentavos, 0);
   // O mesmo boleto não entra duas vezes (o gatilho da parcela confere, com uma trava por loja e boleto). As travas em ordem,
   // antes das parcelas: dois lançamentos com os mesmos boletos em outra ordem não se travam um ao outro.
@@ -283,8 +294,10 @@ export async function cancelarContaAPagar(db: Banco, ator: Ator | null, dados: u
   const d = validar(esquemaCancelar, dados);
   try {
     await db.transaction().execute(async (trx) => {
-      const conta = (await sql<{ id: number }>`SELECT id FROM fin_conta_pagar WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
+      const conta = (await sql<{ id: number; origem: string }>`SELECT id, origem FROM fin_conta_pagar WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
       if (!conta) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
+      // A conta da fatura não se cancela (revisão do PR 813, B2; o banco confere de novo).
+      if (conta.origem === "fatura") throw new ErroDeRegra("conflito", MENSAGEM_DA_FATURA_SEM_CANCELAR);
       const r = await sql`INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES (${d.id}, ${d.motivo}, ${quem.usuarioId}) ON CONFLICT (conta_id) DO NOTHING`.execute(trx);
       if (!r.numAffectedRows) return;
       const atual = (await versoes(trx, [d.id]))[0]!;
@@ -438,7 +451,7 @@ async function despesaFixaDaConta(db: Banco, contaId: number): Promise<DespesaFi
 
 async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem: Pick<Ator, "usuarioId" | "cargoAtivo">): Promise<DetalheDaContaAPagar> {
   const conta = (
-    await sql<{ id: number; origem: "manual" | "compra" | "despesa_fixa" | "motoboy"; socio: string | null; socio_dia: string | null; entrada: string | null; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
+    await sql<{ id: number; origem: DetalheDaContaAPagar["origem"]; socio: string | null; socio_dia: string | null; entrada: string | null; criado_por: string; criado_por_id: number; criado_em: string; motivo: string | null; cancelou: string | null; cancelado_em: string | null }>`
       SELECT c.id, c.origem, ${pagaPeloSocioSql} AS socio, ${diaDoSocioSql} AS socio_dia, (SELECT k.movimento_id::text FROM fin_conta_pagar_compra k WHERE k.conta_id = c.id) AS entrada, u.nome AS criado_por, c.criado_por AS criado_por_id, to_char(c.criado_em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS criado_em,
         x.motivo, ux.nome AS cancelou, to_char(x.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS cancelado_em
       FROM fin_conta_pagar c JOIN usuario u ON u.id = c.criado_por
@@ -455,7 +468,18 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
   ).rows;
   // Conta sem versão (o banco não deixa nascer assim; revisão do PR 727, L7): como se não existisse.
   if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
-  const tirar = ({ contaId: _c, porId: _p, ...v }: VersaoDaContaAPagar & { contaId: number; porId: number }): VersaoDaContaAPagar => v;
+  // A conta da fatura cujo primeiro valor é um movimento de sócio (a retirada no cartão; revisão do PR 813, L2): quem lançou é o
+  // sócio, e quem não vê o movimento dos sócios não vê o nome dele (R6).
+  const escondeQuemLancou =
+    conta.origem === "fatura" &&
+    !pode(quem.cargoAtivo, "financeiro.socios") &&
+    (
+      await sql<{ tipo: string }>`
+        SELECT i.tipo FROM fin_cartao_fatura_item i JOIN fin_cartao_fatura_fechamento x ON x.fatura_id = i.fatura_id
+        WHERE x.conta_pagar_id = ${contaId} AND i.valor_centavos > 0 ORDER BY i.id LIMIT 1`.execute(db)
+    ).rows[0]?.tipo === "socio";
+  const tirar = ({ contaId: _c, porId, ...v }: VersaoDaContaAPagar & { contaId: number; porId: number }): VersaoDaContaAPagar =>
+    escondeQuemLancou && porId === conta.criado_por_id ? { ...v, por: RESTRITO_AOS_SOCIOS } : v;
   const cancelada = conta.motivo !== null;
   const aprovacoes = (
     await sql<{ versao: number; por: string; em: string }>`
@@ -465,9 +489,10 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
   const aprovacao = aprovacoes.find((a) => a.versao === atual.versao) ?? null;
   // Estorna quem registrou aquele pagamento OU os sócios e o programador (D23 com a leitura do coordenador; o banco confere).
   const estornaQualquer = pode(quem.cargoAtivo, "financeiro.contas_pagar_aprovar");
+  // O pagamento pelo sócio não se estorna aqui: um sócio estorna o aporte (o pagamento sai junto; E30 PR 6b).
   const baixas: BaixaDaConta[] = (await baixasDasContas(db, [contaId])).map(({ contaId: _c, porId, ...b }) => ({
     ...b,
-    podeEstornar: b.estorno === null && pode(quem.cargoAtivo, "financeiro.gerenciar") && (porId === quem.usuarioId || estornaQualquer),
+    podeEstornar: b.estorno === null && b.socio === null && pode(quem.cargoAtivo, "financeiro.gerenciar") && (porId === quem.usuarioId || estornaQualquer),
   }));
   const pagoPorParcela = pagoDasParcelas(atual, baixas);
   const situacao: SituacaoDaContaAPagar = situacaoDaContaAPagar({ cancelada, aprovada: aprovacao !== null, parcelas: pagoPorParcela });
@@ -480,8 +505,10 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     entradaId: conta.entrada === null ? null : Number(conta.entrada),
     // A despesa fixa e o mês, com o rateio da versão do modelo que gerou a conta (origem "despesa_fixa", E30 PR 7).
     despesaFixa: conta.origem === "despesa_fixa" ? await despesaFixaDaConta(db, contaId) : null,
-    // Paga com o dinheiro do sócio (aporte em vigor; D58): aguardando o registro na conta.
+    // Paga com o dinheiro do sócio (aporte em vigor; D58, com o pagamento gravado na conta pelo PR 6b).
     pagaPeloSocio: conta.socio && !cancelada ? { socio: conta.socio, dia: conta.socio_dia! } : null,
+    // A fatura do cartão (origem "fatura", E30 PR 6b), com o que entrou nela (o movimento de sócio sem o nome para quem não o vê).
+    fatura: conta.origem === "fatura" ? await faturaDaConta(db, unidadeId, contaId, pode(quem.cargoAtivo, "financeiro.socios")) : null,
     // A prestação do motoboy (origem "motoboy", E30 PR 8).
     prestacao:
       conta.origem === "motoboy"
@@ -495,7 +522,7 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     anteriores: anteriores.map(tirar),
     anexos,
     cancelamento: cancelada ? { motivo: conta.motivo!, por: conta.cancelou!, em: conta.cancelado_em! } : null,
-    criadoPor: conta.criado_por,
+    criadoPor: escondeQuemLancou ? RESTRITO_AOS_SOCIOS : conta.criado_por,
     criadoEm: conta.criado_em,
     // Conta com pagamento em vigor não muda nem é cancelada (D20): estorne o pagamento antes.
     // Paga pelo sócio (aporte em vigor; revisão do PR 775, B1 e L3): nem muda, nem é cancelada, nem recebe pagamento.
@@ -519,9 +546,14 @@ type LinhaDaBaixa = {
   conta_id: number;
   versao: number;
   parcela: number;
-  conta_financeira_id: number;
+  conta_financeira_id: number | null;
   por_id: number;
-  conta_financeira: string;
+  conta_financeira: string | null;
+  socio: string | null;
+  na_entrada: boolean;
+  fatura_id: string | null;
+  fatura_fechamento: string | null;
+  fatura_fechada: boolean | null;
   dia: string;
   principal: string;
   juros: string;
@@ -541,12 +573,18 @@ async function baixasDasContas(db: Banco, contas: number[]): Promise<(Omit<Baixa
   if (contas.length === 0) return [];
   const linhas = (
     await sql<LinhaDaBaixa>`
-      SELECT b.id, b.conta_id, b.versao, b.parcela, b.conta_financeira_id, f.nome AS conta_financeira, to_char(b.dia, 'YYYY-MM-DD') AS dia,
+      SELECT b.id, b.conta_id, b.versao, b.parcela, b.conta_financeira_id, f.nome AS conta_financeira, s.nome AS socio, b.entrada_id IS NOT NULL AS na_entrada,
+        fi.fatura_id::text AS fatura_id, to_char(fa.fechamento, 'YYYY-MM-DD') AS fatura_fechamento,
+        CASE WHEN fi.fatura_id IS NOT NULL THEN EXISTS (SELECT 1 FROM fin_cartao_fatura_fechamento fx WHERE fx.fatura_id = fi.fatura_id) END AS fatura_fechada,
+        to_char(b.dia, 'YYYY-MM-DD') AS dia,
         b.principal_centavos::text AS principal, b.juros_centavos::text AS juros, b.multa_centavos::text AS multa, b.desconto_centavos::text AS desconto,
         k.tipo AS comprovante_tipo, k.nome AS comprovante_nome, u.nome AS por, b.por AS por_id, to_char(b.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em,
         e.motivo AS estorno_motivo, ue.nome AS estorno_por, to_char(e.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS estorno_em
       FROM fin_conta_pagar_baixa b
-      JOIN fin_conta f ON f.id = b.conta_financeira_id
+      -- O pagamento pelo sócio não tem conta do financeiro (E30 PR 6b): o nome do sócio do aporte.
+      LEFT JOIN fin_conta f ON f.id = b.conta_financeira_id
+      LEFT JOIN fin_socio_movimento sm ON sm.id = b.socio_movimento_id LEFT JOIN usuario s ON s.id = sm.socio_id
+      LEFT JOIN fin_cartao_fatura_item fi ON fi.tipo = 'pagamento' AND fi.baixa_id = b.id LEFT JOIN fin_cartao_fatura fa ON fa.id = fi.fatura_id
       JOIN usuario u ON u.id = b.por
       LEFT JOIN fin_conta_pagar_baixa_comprovante k ON k.baixa_id = b.id
       LEFT JOIN fin_conta_pagar_baixa_estorno e ON e.baixa_id = b.id
@@ -566,7 +604,10 @@ async function baixasDasContas(db: Banco, contas: number[]): Promise<(Omit<Baixa
       versao: l.versao,
       parcela: l.parcela,
       contaFinanceiraId: l.conta_financeira_id,
-      contaFinanceira: l.conta_financeira,
+      contaFinanceira: l.conta_financeira ?? `Dinheiro do sócio ${l.socio ?? ""}`.trim(),
+      socio: l.conta_financeira_id === null ? (l.socio ?? "") : null,
+      naEntrada: l.na_entrada,
+      fatura: l.fatura_id ? { id: Number(l.fatura_id), fechamento: l.fatura_fechamento!, fechada: l.fatura_fechada === true } : null,
       dia: l.dia,
       principalCentavos: principal,
       jurosCentavos: juros,
@@ -896,6 +937,10 @@ export async function pagarContaAPagar(db: Banco, ator: Ator | null, dados: unkn
       }
       const conta = (await sql<{ id: number }>`SELECT id FROM fin_conta_pagar WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
       if (!conta) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
+      // Paga pelo sócio (aporte em vigor, com o pagamento pelo sócio na conta; E30 PR 6b): conferido com a conta travada, antes da
+      // soma das parcelas (a mensagem diz o que houve; o banco confere de novo).
+      if ((await sql`SELECT 1 FROM fin_socio_movimento m WHERE m.conta_pagar_id = ${d.id} AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id)`.execute(trx)).rows.length)
+        throw new ErroDeRegra("conflito", "Esta conta já foi paga com o dinheiro do sócio (aporte): não registre outro pagamento.");
       const atual = (await versoes(trx, [d.id]))[0];
       if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
       if (atual.versao !== d.versao) throw new ErroDeRegra("conflito", "A conta mudou enquanto você olhava. Abra de novo antes de pagar.", { codigo: CODIGO_VERSAO_MUDOU });
@@ -951,13 +996,16 @@ export async function estornarPagamentoDaConta(db: Banco, ator: Ator | null, dad
   const quem = await daUnidade(db, ator, "financeiro.gerenciar", ALVO_DA_BAIXA);
   const d = validar(esquemaEstornar, dados);
   const baixa = (
-    await sql<{ conta_id: number; por: number; por_nome: string; parcela: number; versao: number; principal: string; juros: string; multa: string; desconto: string }>`
-      SELECT b.conta_id, b.por, u.nome AS por_nome, b.parcela, b.versao, b.principal_centavos::text AS principal, b.juros_centavos::text AS juros,
+    await sql<{ conta_id: number; por: number; por_nome: string; parcela: number; versao: number; principal: string; juros: string; multa: string; desconto: string; pelo_socio: boolean }>`
+      SELECT b.conta_id, b.por, b.socio_movimento_id IS NOT NULL AS pelo_socio, u.nome AS por_nome, b.parcela, b.versao, b.principal_centavos::text AS principal, b.juros_centavos::text AS juros,
         b.multa_centavos::text AS multa, b.desconto_centavos::text AS desconto
       FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id JOIN usuario u ON u.id = b.por
       WHERE b.id = ${d.baixaId} AND c.unidade_id = ${quem.unidadeId}`.execute(db)
   ).rows[0];
   if (!baixa) throw new ErroDeRegra("nao_encontrado", "Pagamento não encontrado.");
+  // O pagamento pelo sócio sai junto do aporte (E30 PR 6b; o banco confere de novo).
+  if (baixa.pelo_socio)
+    throw new ErroDeRegra("conflito", "Este pagamento foi feito com o dinheiro do sócio: um sócio estorna o aporte em Movimento dos sócios (o pagamento sai junto).");
   if (baixa.por !== quem.usuarioId && !pode(quem.cargoAtivo, "financeiro.contas_pagar_aprovar")) {
     await auditar(db, {
       usuarioId: quem.usuarioId,

@@ -106,6 +106,7 @@ const DEVOLUCOES: DestinoDoAlerta = { texto: "Ver", caminho: "/devolucoes-online
 const CONTAS_A_PAGAR: DestinoDoAlerta = { texto: "Ver contas", caminho: "/financeiro/contas-a-pagar", exige: ["financeiro.ver"] };
 const FATURAMENTO: DestinoDoAlerta = { texto: "Ver o faturamento", caminho: "/financeiro/faturamento", exige: ["faturamento.ver"] };
 const VALORES_A_RECEBER: DestinoDoAlerta = { texto: "Ver os valores a receber", caminho: "/financeiro/valores-a-receber", exige: ["financeiro.ver"] };
+const MOVIMENTO_DOS_SOCIOS: DestinoDoAlerta = { texto: "Ver o movimento dos sócios", caminho: "/financeiro/socios", exige: ["financeiro.socios"] };
 
 /** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
 const DA_AREA = "da_area" as const;
@@ -270,6 +271,14 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // conta; vai também ao gerente (o botão dele leva às compras do estoque); sai sozinho quando a conta nasce.
   "fin.conta_pagar.compra_sem_prazo": { icone: "relogio", titulo: "Confira o vencimento da compra", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   "fin.conta_pagar.compra_sem_valor": { icone: "recibo", titulo: "Compra sem valor", comoSai: "mao", destinos: [CONTAS_A_PAGAR, CUSTO_DA_ENTRADA] },
+  // O "já pago" na entrada (E30 PR 6b, migração 0243): o pagamento que não pôde ser registrado na conta da compra (registre nesta
+  // mesma conta; não pague de novo) e o aporte do sócio informado na entrada (só aos sócios; se não foi assim, estorne o aporte).
+  // A fatura do cartão que fechou (a conta nova) e a que fechou com crédito (sem conta). Saem à mão.
+  "fin.conta_pagar.compra_pago_nao_registrado": { icone: "recibo", titulo: "Compra paga sem o registro do pagamento", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_pago_desfeita": { icone: "recibo", titulo: "Compra paga e desfeita", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.socio.aporte_na_entrada": { icone: "dinheiro", titulo: "Aporte informado na entrada", comoSai: "mao", destinos: [MOVIMENTO_DOS_SOCIOS] },
+  "fin.cartao.fatura_fechou": { icone: "recibo", titulo: "Fatura do cartão fechou", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.cartao.fatura_credito": { icone: "recibo", titulo: "Fatura do cartão com crédito", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   // A prestação do motoboy que vira conta a pagar (E30 PR 8): não virou conta (3 falhas), demorando (sai sozinho quando a
   // conta nasce), a diferença que pede conferir a mesma conta, e a diferença que não chegou à conta.
   "fin.conta_pagar.motoboy_falhou": { icone: "recibo", titulo: "Prestação do motoboy não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },

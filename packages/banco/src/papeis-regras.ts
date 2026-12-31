@@ -106,6 +106,8 @@ export const FUNCOES_DO_WORKER: string[] = [
   "clube_presentes_candidatas(integer, integer, integer)",
   "clube_recebe_ofertas(integer)",
   "empresa_orcamento_limpar()",
+  "fin_cartao_fatura_fechar(bigint)", // a fatura do cartão que fechou vira conta a pagar (E30 PR 6b, migração 0243)
+  "fin_compra_pagar_na_entrada(integer)", // o "já pago" da entrada, junto da conta da compra (E30 PR 6b, migração 0243)
   "loja_autor_tecnico()",
   "loja_convenio_pessoa_ativa(integer, integer)",
   "loja_estorno_confirmar(integer, text, integer, integer, text, integer)", // a devolução online
@@ -143,7 +145,7 @@ export const ESCRITAS_DO_WORKER: string[] = [
   "estoque_reserva_fim:INSERT", "estoque_saldo:INSERT UPDATE", "etiqueta_produto:UPDATE", "etiqueta_sequencia:INSERT UPDATE",
   "fin_automatico_aviso:INSERT(alvo,aviso_id,origem,tipo)", "fin_automatico_tentativa:INSERT(alvo,erro,origem)",
   "fin_compra_demora_aviso:INSERT(aviso_id,movimento_id)", "fin_compra_falha_aviso:INSERT(aviso_id,movimento_id)",
-  "fin_compra_sem_prazo_aviso:INSERT(aviso_id,conta_id)", "fin_compra_sem_valor_aviso:INSERT(aviso_id,movimento_id)",
+  "fin_compra_pago_desfeita_aviso:INSERT(aviso_id,movimento_id)", "fin_compra_sem_prazo_aviso:INSERT(aviso_id,conta_id)", "fin_compra_sem_valor_aviso:INSERT(aviso_id,movimento_id)",
   "fin_compra_tentativa:INSERT(erro,movimento_id)", "fin_conta_pagar:INSERT(criado_por,origem,unidade_id) UPDATE",
   "fin_conta_pagar_aprovacao:INSERT(conta_id,por,versao)",
   "fin_conta_pagar_aviso:INSERT(aviso_id,conta_id,dia,falta_centavos,parcela,tipo,vencimento,versao)",
@@ -598,6 +600,19 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (conciliacao_id, baixa_id, recebivel_id, socio_movimento_id) ON fin_conciliacao_item TO erp_app;
         GRANT INSERT (conciliacao_id, motivo, por) ON fin_conciliacao_desfeita TO erp_app;
       END IF;
+      -- O "já pago" na entrada e a fatura do cartão (migração 0243, E30 PR 6b): o "já pago" é da gestão, junto da entrada, por
+      -- coluna (sem a hora). A fatura, os itens e o fechamento ninguém grava direto: só os gatilhos e as funções da 0243
+      -- (SECURITY DEFINER), com a trava do cartão. O worker fecha a fatura e grava o pagamento da entrada só pelas duas funções
+      -- dele (FUNCOES_DO_WORKER), e não lê os itens da fatura (a retirada do sócio no cartão está neles; só o total sai da
+      -- função). A gestão não chama nenhuma das três funções.
+      IF to_regclass('public.fin_cartao_fatura') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON estoque_entrada_pago, fin_cartao_fatura, fin_cartao_fatura_item, fin_cartao_fatura_fechamento FROM erp_app, erp_worker;
+        GRANT INSERT (movimento_id, forma, conta_financeira_id, socio_id, por) ON estoque_entrada_pago TO erp_app;
+        REVOKE ALL ON fin_cartao_fatura_item FROM erp_worker;
+        -- A entrada com "já pago" desfeita antes de a conta nascer (revisão do PR 813): só o worker grava a marca do aviso.
+        REVOKE INSERT, UPDATE ON fin_compra_pago_desfeita_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (movimento_id, aviso_id) ON fin_compra_pago_desfeita_aviso TO erp_worker;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das
@@ -770,6 +785,15 @@ export const PERMISSOES_DAS_TABELAS = `
         REVOKE INSERT, UPDATE ON produto_sem_venda_ronda, produto_sem_venda, produto_sem_venda_fim FROM erp_app;
       END IF;
     END $vp0204$;
+    -- As funções da fatura do cartão e do "já pago" na entrada (migração 0243, E30 PR 6b): pôr um valor na fatura é só dos
+    -- gatilhos; fechar a fatura e gravar o pagamento da entrada, só do worker (a lista dele, abaixo). Depois do GRANT de todas as
+    -- rotinas (acima), que as daria à gestão.
+    DO $fin0243$ BEGIN
+      IF to_regprocedure('fin_cartao_fatura_fechar(bigint)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION fin_cartao_fatura_incluir(integer, date, bigint, text, bigint, integer, integer, bigint) FROM erp_app, erp_worker;
+        REVOKE EXECUTE ON FUNCTION fin_cartao_fatura_fechar(bigint), fin_compra_pagar_na_entrada(integer) FROM erp_app;
+      END IF;
+    END $fin0243$;
     -- Segurança S11 (achado da revisão do PR 790): o worker não grava em identidade, sessão nem permissão (só o que as tarefas
     -- dele fazem, ESCRITAS_DE_IDENTIDADE_DO_WORKER) e só executa as funções SECURITY DEFINER da lista dele (FUNCOES_DO_WORKER).
     -- Fica no FIM, depois de todas as permissões de cima: tira o que elas deram. Com a condição (a tabela ou a função existe),

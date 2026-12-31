@@ -468,11 +468,14 @@ async function esperado(mes: string, regime: RegimeDoResultado): Promise<Esperad
     await sql<{ origem: string; cat: number; p: string; j: string; m: string; d: string; rateio: { frente: FrenteDoResultado; centesimos: number }[] | null }>`
       SELECT c.origem, v.categoria_id AS cat, b.principal_centavos::text AS p, b.juros_centavos::text AS j, b.multa_centavos::text AS m, b.desconto_centavos::text AS d, ${rateio} AS rateio
       FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id JOIN fin_conta_pagar_versao v ON v.conta_id = b.conta_id AND v.versao = b.versao
-      WHERE c.unidade_id = ${unidade} AND b.dia BETWEEN ${de}::date AND ${ate}::date AND b.id NOT IN (SELECT baixa_id FROM fin_conta_pagar_baixa_estorno)`.execute(db)
+      WHERE c.unidade_id = ${unidade} AND b.dia BETWEEN ${de}::date AND ${ate}::date AND b.id NOT IN (SELECT baixa_id FROM fin_conta_pagar_baixa_estorno)
+        -- O pagamento pelo sócio (E30 PR 6b) é contado à parte, pelo aporte (abaixo): a conta à parte prova que entra uma vez só.
+        AND b.socio_movimento_id IS NULL`.execute(db)
   ).rows;
   for (const x of baixas) {
     const ps = comoReparte(x.origem, x.rateio);
-    if (regime === "caixa") somar(`cat.${x.cat}`, -Number(x.p), ps);
+    // A fatura do cartão não soma (as compras dela já entraram); só os juros, a multa e o desconto (E30 PR 6b).
+    if (regime === "caixa" && x.origem !== "fatura") somar(`cat.${x.cat}`, -Number(x.p), ps);
     somar(`cat.${juros.j}`, -Number(x.j), ps);
     somar(`cat.${juros.m}`, -Number(x.m), ps);
     somar(`cat.${juros.d}`, Number(x.d), ps);
@@ -1192,8 +1195,9 @@ describe("força bruta das somas contra as tabelas de origem (semente fixa)", ()
     await lancarComprasRecebidas(worker);
 
     // Contas a pagar avulsas: categorias sorteadas (custo, despesa, investimento), competência nos meses e no seguinte.
-    const cats = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE pai_id IS NOT NULL AND ativa AND tipo IN ('custo', 'despesa', 'investimento') ORDER BY id`.execute(db)).rows.map((x) => x.id);
-    const despesas = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE pai_id IS NOT NULL AND ativa AND tipo = 'despesa' ORDER BY id`.execute(db)).rows.map((x) => x.id);
+    // A categoria da fatura do cartão fica fora: só a conta que nasce da fatura a usa (revisão do PR 813, B2).
+    const cats = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE pai_id IS NOT NULL AND ativa AND tipo IN ('custo', 'despesa', 'investimento') AND chave IS DISTINCT FROM 'financeiras.fatura_cartao' ORDER BY id`.execute(db)).rows.map((x) => x.id);
+    const despesas = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE pai_id IS NOT NULL AND ativa AND tipo = 'despesa' AND chave IS DISTINCT FROM 'financeiras.fatura_cartao' ORDER BY id`.execute(db)).rows.map((x) => x.id);
     const contas: { id: number; versao: number; valor: number; parcelas: number[] }[] = [];
     for (let k = 0; k < 18; k++) {
       const parcelas = Array.from({ length: s.inteiro(1, 2) }, () => s.inteiro(100, 200_000));

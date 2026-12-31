@@ -442,6 +442,23 @@ function AbaDaConta({
             <dd>Compra recebida (entrada de mercadoria nº {conta.entradaId}): nasceu sozinha da entrada.</dd>
           </div>
         )}
+        {conta.origem === "fatura" && conta.fatura && (
+          <div data-testid="origem-da-conta">
+            <dt>Origem</dt>
+            <dd>
+              Fatura do cartão {conta.fatura.cartao}, fechou em {dataCurta(conta.fatura.fechamento)}: nasceu sozinha do fechamento. As compras
+              dela já estão pagas no cartão; pague só esta conta.
+              <ul className="cp-lista-simples" aria-label="O que entrou na fatura" data-testid="itens-da-fatura">
+                {conta.fatura.itens.map((i) => (
+                  <li key={i.id}>
+                    {dataCurta(i.dia)}: {i.descricao}
+                    {i.contaPagarId ? ` (conta nº ${i.contaPagarId})` : ""}, {reais(i.valorCentavos)}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        )}
         {conta.origem === "motoboy" && conta.prestacao && (
           <div data-testid="origem-da-conta">
             <dt>Origem</dt>
@@ -573,7 +590,8 @@ function AbaDaConta({
               Mudar
             </Botao>
           )}
-          {conta.podeMudar && (
+          {/* A fatura do cartão não se cancela (revisão do PR 813, B2): o valor se corrige ao pagar. */}
+          {conta.podeMudar && conta.origem !== "fatura" && (
             <Botao
               variante="secundario"
               onClick={() => setAcao("cancelar")}
@@ -678,8 +696,13 @@ function Pagar({
       montado.current = false;
     };
   }, []);
+  // O cartão só com os dias da fatura cadastrados, e nunca para pagar a própria fatura de um cartão (E30 PR 6b; o banco confere).
   const origens = (contas?.contas ?? []).filter(
-    (c) => (c.ativa && PODE_SAIR_DE.has(c.tipo)) || String(c.id) === origem,
+    (c) =>
+      (c.ativa &&
+        PODE_SAIR_DE.has(c.tipo) &&
+        (c.tipo !== "cartao_credito" || (conta.origem !== "fatura" && c.diaFechamento !== null && c.diaVencimento !== null))) ||
+      String(c.id) === origem,
   );
   const opcional = (t: string) => (t.trim() === "" ? 0 : centavosDoTexto(t));
 
@@ -1041,7 +1064,19 @@ function Pagamentos({
               <strong>
                 Parcela {b.parcela}: {reais(b.totalCentavos)}
               </strong>{" "}
-              em {dataCurta(b.dia)}, de {b.contaFinanceira}
+              em {dataCurta(b.dia)}, {b.socio !== null ? `pago com o dinheiro do sócio ${b.socio} (aporte)` : `de ${b.contaFinanceira}`}
+              {b.naEntrada && " (informado na entrada de mercadoria)"}
+              {b.fatura && (
+                <span data-testid={`fatura-do-pagamento-${b.id}`}>
+                  {b.fatura.fechada ? `; entrou na fatura que fechou em ${dataCurta(b.fatura.fechamento)}` : `; entra na fatura que fecha em ${dataCurta(b.fatura.fechamento)}`}
+                </span>
+              )}
+              {b.socio !== null && b.estorno === null && (
+                <>
+                  <br />
+                  <span className="lp-suave">Para desfazer, um sócio estorna o aporte em Movimento dos sócios.</span>
+                </>
+              )}
               <br />
               <span className="lp-suave">
                 Registrado por {b.por}, {formatarDataHora(b.em)}
@@ -1209,6 +1244,8 @@ function Historico({ conta }: { conta: DetalheDaContaAPagar }) {
             ? `Nasceu da compra recebida (entrada de ${v.por}, ${reais(v.valorCentavos)})`
             : conta.origem === "motoboy"
               ? `Nasceu da prestação do motoboy (fechada por ${v.por}, ${reais(v.valorCentavos)})`
+              : conta.origem === "fatura"
+                ? `Nasceu do fechamento da fatura do cartão (${reais(v.valorCentavos)})`
               : conta.despesaFixa?.automatica
                 ? `Gerada pela despesa fixa, pelo “repetir todo mês” (${reais(v.valorCentavos)})`
                 : `Lançada por ${v.por} (${reais(v.valorCentavos)})`
