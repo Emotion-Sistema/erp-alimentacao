@@ -140,6 +140,37 @@ compose() { # compose <versao> <args...>
   ERP_VERSAO="$v" ERP_BACKUP_ENV="$BACKUP_ENV" docker compose -p erp --env-file "$SEGREDOS" "${arquivos[@]}" "$@"
 }
 
+# Sobe os aplicativos (com o Caddy) da versão: subir <versao> <serviços...>. Na troca do Caddy, o compose tira o antigo e
+# sobe o novo nas mesmas portas; às vezes a porta ainda está presa por um instante (o Docker recusa com "port is already
+# allocated" ou "address already in use"; CI do PR 814, 31/12/2026), e a implantação, ou a volta, parava no meio, com o
+# site fora do ar. Só nesse erro: espera 2 s e sobe de novo, até ERP_TENTATIVAS_DA_PORTA vezes (padrão 10, uns 20 s), com
+# registro. Qualquer outro erro falha na hora, como antes.
+subir() {
+  local v="$1" erros n=1 maximo="${ERP_TENTATIVAS_DA_PORTA:-10}"
+  shift
+  erros="$(mktemp)"
+  while :; do
+    if compose "$v" up -d --remove-orphans "$@" 2> "$erros"; then
+      cat "$erros" >&2
+      rm -f "$erros"
+      return 0
+    fi
+    cat "$erros" >&2
+    if ! grep -qE 'port is already allocated|address already in use' "$erros"; then
+      rm -f "$erros"
+      return 1
+    fi
+    if [ "$n" -ge "$maximo" ]; then
+      log "a porta do Caddy continuou presa depois de $maximo tentativas"
+      rm -f "$erros"
+      return 1
+    fi
+    log "a porta do Caddy ainda está presa (tentativa $n de $maximo); espero 2 s e subo de novo"
+    sleep 2
+    n=$((n + 1))
+  done
+}
+
 # SSH só por chave (ssh-so-chave.sh); um problema nele não para a atualização.
 # Fora do servidor (ensaio com ERP_RAIZ) não mexe no SSH da máquina.
 if [ -z "${ERP_RAIZ:-}" ]; then
@@ -214,7 +245,7 @@ else
     if [ "$resultado" != 0 ] && [ -n "$atual" ] && [ "$(cat "$ESTADO/atual" 2>/dev/null || true)" = "$atual" ]; then
       log "o atualizador da versão $novo saiu com erro ($resultado) e a versão no ar continua $atual: confiro a volta"
       git -C "$CODIGO" checkout --quiet --force --detach "$atual" || log "não consegui voltar o código para $atual"
-      compose "$atual" up -d --remove-orphans gestao loja site worker caddy || log "não consegui voltar; veja erp registros"
+      subir "$atual" gestao loja site worker caddy || log "não consegui voltar; veja erp registros"
     fi
     exit "$resultado"
   fi
@@ -231,7 +262,7 @@ voltar() {
   if [ -n "$atual" ]; then
     log "voltando para $atual"
     git -C "$CODIGO" checkout --quiet --force --detach "$atual"
-    compose "$atual" up -d --remove-orphans gestao loja site worker caddy || log "não consegui voltar; veja erp registros"
+    subir "$atual" gestao loja site worker caddy || log "não consegui voltar; veja erp registros"
   fi
   exit 1
 }
@@ -277,7 +308,7 @@ if ! grep -q "^ERP_TOTEM_UNIDADE=" "$SEGREDOS" 2>/dev/null; then
 fi
 # O totem (decisão 0066) só aqui, na versão nova (o compose dela é o deste atualizador). Na volta (acima), a lista fica sem
 # ele: o Caddy o traz junto (depends_on) quando a versão anterior o tem.
-compose "$novo" up -d --remove-orphans gestao loja site totem worker caddy || voltar "subir os aplicativos"
+subir "$novo" gestao loja site totem worker caddy || voltar "subir os aplicativos"
 
 # Saúde: a gestão responde com a versão nova e conversa com o banco; loja, site e totem respondem.
 ok=0
