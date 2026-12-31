@@ -422,6 +422,15 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "relogio",
       },
       {
+        // Movimento dos sócios (E30 PR 9b, decisão 0079, resposta R6): aporte, retirada e pró-labore. Só os sócios e o
+        // programador (`financeiro.socios`): o cargo financeiro não vê o item nem a tela.
+        caminho: "/financeiro/socios",
+        texto: "Movimento dos sócios",
+        curto: "Sócios",
+        acao: "financeiro.socios",
+        icone: "maleta",
+      },
+      {
         // Faturas mensais das empresas conveniadas (E21 parte 4, decisão 0047): conta a receber, fechamento do mês e quitação.
         caminho: "/financeiro/faturas",
         texto: "Faturas das empresas",
