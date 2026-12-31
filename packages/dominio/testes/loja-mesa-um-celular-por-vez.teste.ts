@@ -186,6 +186,23 @@ describe("os celulares falsos na mesa (L3 da revisão do PR 781)", () => {
   });
 });
 
+describe("os leves da revisão do PR 810 (migração 0236)", () => {
+  it("L1: o \"junta\" ao lado de marca ou de espaço largo é invisível; o seletor de variação some na comparação", async () => {
+    const m = await mesaAberta();
+    await entrarNaMesa(loja, m.codigo, { nome: "Ana Paula" });
+    // O "junta" encostado no junta-grafema (U+034F), numa marca de acento ou num espaço largo: recusado como invisível.
+    // (os dois vizinhos fora do latino, como entre emojis: antes, ali o "junta" passava).
+    for (const nome of ["Ana 👨\u034F\u200D👩", "Ana 👨\u0301\u200D👩", "Ana 👨\u200D\u3000", "Ana 👨\u2003\u200C👩", "Ana \u200A\u200D👩"])
+      await recusado(falso(m, 2, nome).execute(loja), INVISIVEL);
+    // Com o seletor de variação (U+FE0F, U+180B, U+E0100), o nome é o mesmo da vítima: recusado como nome de outro cliente.
+    for (const nome of ["Ana\uFE0F Paula", "Ana Paula\u180B", "Ana\u{E0100} Paula"]) await recusado(falso(m, 2, nome).execute(loja), NOME);
+    // O emoji de família e o acento continuam.
+    await falso(m, 2, "José 👨\u200D👩\u200D👧").execute(loja);
+    expect(await total(m.pedidoId)).toBe(2);
+    expect((await sql<{ n: string }>`SELECT loja_mesa_nome_para_comparar(${"Ána\uFE0F  Paula\u{E0100}"}) AS n`.execute(db)).rows[0]!.n).toBe("ana paula");
+  });
+});
+
 describe("os caminhos de verdade continuam", () => {
   it(`L2 da revisão do PR 810: ${CELULARES_POR_COMANDA} celulares, 1 tirado da mesa pelo atendente: a loja entra em seguida`, async () => {
     const m = await mesaAberta();
