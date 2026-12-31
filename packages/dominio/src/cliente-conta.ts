@@ -15,7 +15,7 @@
  *   é sempre a mesma, ache ou não a pessoa; toda tentativa conta (teto por 10 minutos e por dia, por conta e por IP).
  * - Não acumulam: vale o maior.
  */
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
@@ -23,7 +23,6 @@ import { clubeDaConta } from "./clube-membro";
 import type { PresenteNoPedido } from "./clube-presentes";
 import {
   CODIGO_VALE_MINUTOS,
-  CODIGOS_ACEITOS,
   CODIGOS_POR_DIA,
   CODIGOS_POR_HORA,
   ENTRADAS_NO_APARELHO_DIA,
@@ -53,8 +52,6 @@ export * from "./cliente-conta-comum";
 export * from "./cliente-codigo-envio";
 
 const sha = (t: string) => createHash("sha256").update(t, "utf8").digest();
-const resumoDoEmail = (email: string) => sha(`email:${email}`);
-const resumoDoCodigo = (email: string, codigo: string) => sha(`codigo:${email}:${codigo}`);
 /** O resumo curto do e-mail usado nas chaves dos limites (aqui e na rota HTTP): a exclusão apaga as chaves com ele. */
 export const resumoCurtoDoEmail = (email: string) => resumoCurto("email", email.trim().toLowerCase());
 const FORMATO_DO_SEGREDO = /^[A-Za-z0-9_-]{43}$/;
@@ -91,11 +88,12 @@ async function exigirTentativa(db: Banco, chaves: ChaveDaTentativa[], mensagem =
 
 // ---------------------------------------------------------------- código de entrada
 
-/**
+/*
  * O código cujo e-mail saiu (revisão do PR 486): o que não saiu vence 1 ms depois de criado (o prazo normal é de minutos) e
- * fica fora das CODIGOS_ACEITOS vagas, para dois pedidos barrados não tirarem da lista o código que a pessoa recebeu.
+ * fica fora das CODIGOS_ACEITOS vagas, para dois pedidos barrados não tirarem da lista o código que a pessoa recebeu. Desde a
+ * 0233 (Segurança S10a) quem escolhe os códigos que valem e confere é o banco (loja_conta_entrar, com o mesmo "saiu" e as mesmas
+ * 2 vagas); a loja só grava pelas funções.
  */
-const CODIGO_QUE_SAIU = sql`expira_em > criado_em + interval '1 second'`;
 
 const esquemaPedirCodigo = z.object({ email: esquemaEmail }, { error: "E-mail inválido." }).strict();
 
@@ -123,18 +121,16 @@ export async function pedirCodigoDeEntrada(
   const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
   // O aparelho que pede: o mesmo segredo curto se já tinha (pedir dois códigos no mesmo aparelho), ou um novo.
   const aparelho = typeof aparelhoAtual === "string" && FORMATO_DO_SEGREDO.test(aparelhoAtual) ? aparelhoAtual : randomBytes(32).toString("base64url");
-  // Limpeza certa também aqui (o worker garante a mesma limpeza sem movimento): código com mais de um dia não serve.
-  await sql`DELETE FROM cliente_codigo WHERE criado_em < now() - interval '1 day'`.execute(db);
-  const gravado = await sql<{ id: string }>`INSERT INTO cliente_codigo (email_resumo, codigo_resumo, aparelho_resumo, expira_em)
-    VALUES (${resumoDoEmail(d.email)}, ${resumoDoCodigo(d.email, codigo)}, ${sha(`aparelho:${aparelho}`)}, now() + make_interval(mins => ${CODIGO_VALE_MINUTOS}))
-    RETURNING id`.execute(db);
+  // Pela função do banco (Segurança S10a, migração 0233): ele calcula os resumos e apaga os códigos de mais de um dia; a loja não
+  // grava nem lê cliente_codigo.
+  const gravado = await sql<{ id: string }>`SELECT loja_codigo_gravar(${d.email}, ${codigo}, ${aparelho}, ${CODIGO_VALE_MINUTOS}) AS id`.execute(db);
   try {
     await enviador.enviar(d.email, codigo);
   } catch (e) {
     // O e-mail não saiu (Portão 3, B5, revisão do PR 486): o código vence na hora (UPDATE, sem apagar) e não ocupa uma das
     // CODIGOS_ACEITOS vagas (ver CODIGO_QUE_NAO_SAIU); os tetos do e-mail voltam. Assim o código de verdade que a pessoa
     // recebeu antes continua valendo.
-    await sql`UPDATE cliente_codigo SET expira_em = criado_em + interval '1 millisecond' WHERE id = ${gravado.rows[0]!.id}`.execute(db);
+    await sql`SELECT loja_codigo_nao_saiu(${gravado.rows[0]!.id}::bigint)`.execute(db);
     await doEmail.devolver();
     throw e;
   }
@@ -204,16 +200,11 @@ export type EntradaDoCliente = { entrou: true; segredo: string; expiraEm: Date; 
 export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem & { aparelho?: unknown } = { ip: null }, segredoAtual: unknown = null): Promise<EntradaDoCliente> {
   const d = validar(esquemaEntrar, dados);
   const h = resumoCurtoDoEmail(d.email);
-  const er = resumoDoEmail(d.email);
-  const aparelho = typeof origem.aparelho === "string" && FORMATO_DO_SEGREDO.test(origem.aparelho) ? sha(`aparelho:${origem.aparelho}`) : null;
-  // O aparelho pediu um código que ainda vale? Então a tentativa conta só no limite dele.
+  const aparelhoTexto = typeof origem.aparelho === "string" && FORMATO_DO_SEGREDO.test(origem.aparelho) ? origem.aparelho : null;
+  const aparelho = aparelhoTexto ? sha(`aparelho:${aparelhoTexto}`) : null;
+  // O aparelho pediu um código que ainda vale? Então a tentativa conta só no limite dele (pela função do banco, Segurança S10a).
   const doAparelho =
-    aparelho !== null &&
-    (
-      await sql`SELECT 1 FROM cliente_codigo WHERE email_resumo = ${er} AND aparelho_resumo = ${aparelho} AND usado_em IS NULL AND expira_em > now() LIMIT 1`.execute(
-        db,
-      )
-    ).rows.length > 0;
+    aparelhoTexto !== null && (await sql<{ sim: boolean }>`SELECT loja_codigo_do_aparelho(${d.email}, ${aparelhoTexto}) AS sim`.execute(db)).rows[0]!.sim === true;
   const ap = aparelho ? resumoCurto("aparelho", aparelho.toString("hex")) : "";
   await exigirTentativa(
     db,
@@ -232,32 +223,16 @@ export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem 
   const segredo = randomBytes(32).toString("base64url");
   const anterior = await contaDaSessao(db, segredoAtual);
   const r = await db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_codigo:${er.toString("hex")}`}))`.execute(trx);
-    const validos = (
-      doAparelho
-        ? await sql<{ id: string; codigo_resumo: Buffer }>`
-            SELECT id, codigo_resumo FROM (
-              SELECT id, codigo_resumo, usado_em, expira_em FROM cliente_codigo
-              WHERE email_resumo = ${er} AND aparelho_resumo = ${aparelho} AND ${CODIGO_QUE_SAIU} ORDER BY id DESC LIMIT ${CODIGOS_ACEITOS}) c
-            WHERE usado_em IS NULL AND expira_em > now()`.execute(trx)
-        : await sql<{ id: string; codigo_resumo: Buffer }>`
-            SELECT id, codigo_resumo FROM (
-              SELECT id, codigo_resumo, usado_em, expira_em FROM cliente_codigo
-              WHERE email_resumo = ${er} AND ${CODIGO_QUE_SAIU} ORDER BY id DESC LIMIT ${CODIGOS_ACEITOS}) c
-            WHERE usado_em IS NULL AND expira_em > now()`.execute(trx)
-    ).rows;
-    const esperado = resumoDoCodigo(d.email, d.codigo);
-    const c = validos.find((x) => timingSafeEqual(Buffer.from(x.codigo_resumo), esperado));
-    if (!c) return { erro: new ErroDeRegra("nao_autenticado", validos.length ? "Código errado. Confira e tente de novo." : "Código vencido ou não pedido. Peça um código novo.") };
-    // A conta (achada pelo e-mail ou criada, com o cadastro e o aceite), o uso do código e a sessão nascem só pela função do
-    // banco (Portão 3, M1): a loja não lê os dados das contas nem insere sessão. O banco também confere que o código é deste
-    // e-mail, vale e não foi usado: isso pega erro de programação, não uma loja comprometida (ela grava cliente_codigo; ver a
-    // decisão 0059, M1 da revisão do PR 470).
+    // O banco confere o código em texto (Segurança S10a, migração 0233): calcula o resumo, compara com os 2 últimos que saíram
+    // para o e-mail (os do aparelho, se ele pediu um que vale), conta o erro no próprio código (5 erros e ele não vale mais) e,
+    // certo, cria a conta (com o cadastro e o aceite), marca o código como usado e cria a sessão. A loja não lê os códigos.
     const e = (
-      await sql<{ situacao: "entrou" | "precisa_cadastro"; conta_id: number | null; expira_em: Date | null; criada: boolean }>`
-        SELECT situacao, conta_id, expira_em, criada FROM loja_conta_entrar(${d.email}, ${c.id}, ${segredo}, ${SESSAO_DIAS},
+      await sql<{ situacao: "entrou" | "precisa_cadastro" | "codigo_errado" | "codigo_vencido"; conta_id: number | null; expira_em: Date | null; criada: boolean }>`
+        SELECT situacao, conta_id, expira_em, criada FROM loja_conta_entrar(${d.email}, ${d.codigo}, ${aparelhoTexto}::text, ${segredo}, ${SESSAO_DIAS},
           ${d.cadastro?.nome ?? null}::text, ${d.cadastro?.telefone ?? null}::text, ${d.cadastro ? VERSAO_DO_ACEITE : null}::text)`.execute(trx)
     ).rows[0]!;
+    if (e.situacao === "codigo_errado") return { erro: new ErroDeRegra("nao_autenticado", "Código errado. Confira e tente de novo.") };
+    if (e.situacao === "codigo_vencido") return { erro: new ErroDeRegra("nao_autenticado", "Código vencido ou não pedido. Peça um código novo.") };
     if (e.situacao === "precisa_cadastro") return { precisaCadastro: true as const };
     // O aparelho tinha outra sessão (outra conta ou a mesma): ela acaba aqui.
     if (anterior) {
@@ -461,7 +436,7 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     const email = (await sql<{ email: string | null }>`SELECT loja_conta_apagar_dados(${segredo as string}) AS email`.execute(trx)).rows[0]!.email;
     if (!email) return;
     const h = resumoCurtoDoEmail(email);
-    await sql`DELETE FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(email)}`.execute(trx);
+    await sql`SELECT loja_codigos_da_conta_apagada(${email})`.execute(trx);
     await sql`DELETE FROM limite_tentativa WHERE chave LIKE ${`%${h}%`} OR chave LIKE ${`%:conta:${contaId}`}`.execute(trx);
     await sql`DELETE FROM limite_publico WHERE chave LIKE ${`%${h}%`}`.execute(trx);
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);

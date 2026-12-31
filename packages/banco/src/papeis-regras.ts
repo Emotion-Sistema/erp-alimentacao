@@ -13,7 +13,6 @@
  */
 export const FUNCOES_DA_SESSAO_DA_LOJA: string[] = [
   "loja_sessao_da_conta(text)",
-  "loja_conta_entrar(text, bigint, text, integer, text, text, text)",
   "loja_conta_dados(text)",
   "loja_conta_mudar_dados(text, text, text)",
   "loja_conta_guardar_endereco(text, jsonb)",
@@ -29,6 +28,21 @@ export const FUNCOES_DA_SESSAO_DA_LOJA: string[] = [
   "loja_clube_tirar_alergias(text)",
   "loja_clube_apagar_cadastro(text)",
 ];
+
+/**
+ * O código de entrada da conta do cliente conferido no banco (Segurança S10a, migração 0233): o "Entrar" pelo código em texto e
+ * as funções estreitas do código (gravar, o que não saiu, o do aparelho, os da conta apagada). Só da loja. Com a condição (a
+ * função existe), porque os testes das migrações de antes aplicam estas permissões num banco sem elas; a antiga, pelo número da
+ * linha do código, sai na 0233 (nos bancos de antes, ela só deixa de ser dada à loja).
+ */
+export const FUNCOES_DO_CODIGO_DA_LOJA: string[] = [
+  "loja_conta_entrar(text, text, text, text, integer, text, text, text)",
+  "loja_codigo_gravar(text, text, text, integer)",
+  "loja_codigo_nao_saiu(bigint)",
+  "loja_codigo_do_aparelho(text, text)",
+  "loja_codigos_da_conta_apagada(text)",
+];
+const comCondicao = (f: string, sqlDoGrant: string) => `DO $cond$ BEGIN IF to_regprocedure('${f}') IS NOT NULL THEN ${sqlDoGrant}; END IF; END $cond$;`;
 
 export const PERMISSOES_DAS_TABELAS = `
     GRANT USAGE ON SCHEMA public TO erp_app, erp_worker;
@@ -511,6 +525,8 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
     -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
     REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;
+    -- Migração 0233 (Segurança S10a): o código conferido no banco é só da loja; a antiga, pelo número da linha, de ninguém.
+    ${[...FUNCOES_DO_CODIGO_DA_LOJA, "loja_conta_entrar(text, bigint, text, integer, text, text, text)"].map((f) => comCondicao(f, `REVOKE EXECUTE ON FUNCTION ${f} FROM erp_app, erp_worker`)).join("\n    ")}
     -- Migração 0137 (LGPD e aniversário, decisões do responsável de 26/12/2026): tirar o contato dos pedidos de uma conta apagada
     -- é da loja (na exclusão); a volta de hora em hora, do worker; os ajudantes (pode anonimizar? tem pedido pago?), de ninguém
     -- (só as funções do banco).
@@ -629,7 +645,7 @@ export const TABELAS_DA_LOJA = {
    * UPDATE"): `pedido`, `estoque_reserva` e `pix_simulador_cobranca` têm gatilho que recusa qualquer mudança.
    */
   mudar: [
-    "cliente_codigo", "estoque_item", "estoque_reposicao_estado",
+    "estoque_item", "estoque_reposicao_estado",
     "estoque_reserva", "estoque_saldo", "limite_publico", "limite_tentativa", "loja_pagamento", "pedido",
     "pedido_item", "pedido_rodada", "pix_simulador_cobranca",
   ],
@@ -667,7 +683,9 @@ export const TABELAS_DA_LOJA = {
    * sair do Clube, só pelas funções da sessão (0133, Portão 3, M1). Os vínculos (funcionário e convênio) só pela função
    * loja_conta_apagar_vinculos, com a conta já apagada (revisão da decisão 0061).
    */
-  apagar: ["cliente_codigo", "limite_publico", "limite_tentativa"],
+  // O código de entrada (cliente_codigo) a loja não lê, não grava e não apaga desde a 0233 (Segurança S10a): só pelas funções
+  // do código (FUNCOES_DO_CODIGO_DA_LOJA).
+  apagar: ["limite_publico", "limite_tentativa"],
   /**
    * Colunas que a loja lê e só MUDA (0133, Portão 3, M1): a sessão da conta, só o fim ("Sair", "Sair de todos", a exclusão).
    * Nascer, trocar de conta ou de resumo, nunca (a sessão nasce só pela função de entrar; um gatilho recusa o resto).
@@ -687,7 +705,6 @@ export const TABELAS_DA_LOJA = {
     aviso: ["unidade_id", "para_cargos", "tipo", "texto", "prioridade", "natureza", "para_usuario_id", "expira_em", "dados"],
     cartao_simulador_cobranca: ["referencia", "valor_centavos", "resultado", "id_pagamento", "pago_em"],
     cliente_aceite: ["conta_id", "tipo", "versao"],
-    cliente_codigo: ["email_resumo", "codigo_resumo", "aparelho_resumo", "expira_em"],
     cliente_conta_fim: ["conta_id"],
     cliente_convenio_fim: ["pedido_id", "motivo"],
     cliente_convenio_pedido: ["conta_id", "convenio_id", "pessoa_id", "codigo"],
@@ -964,6 +981,7 @@ export function permissoesDaLoja(): string {
   for (const [tabela, cols] of Object.entries(t.mudarColunas)) partes.push(`GRANT UPDATE (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.inserirColunas)) if (cols.length) partes.push(`GRANT INSERT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const f of FUNCOES_DA_LOJA) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_loja;`);
+  for (const f of FUNCOES_DO_CODIGO_DA_LOJA) partes.push(comCondicao(f, `GRANT EXECUTE ON FUNCTION ${f} TO erp_loja`));
   return partes.join("\n");
 }
 

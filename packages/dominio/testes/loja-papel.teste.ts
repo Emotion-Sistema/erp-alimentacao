@@ -65,10 +65,11 @@ describe("o papel da loja pública (erp_loja)", () => {
       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'v') AND c.relname = ANY(${nomes}::text[])`.execute(db)).rows.map((x) => x.nome);
     expect(nomes.filter((x) => !existem.includes(x))).toEqual([]);
     for (const f of FUNCOES_DA_LOJA) expect((await sql<{ ok: boolean }>`SELECT to_regprocedure(${f}) IS NOT NULL AS ok`.execute(db)).rows[0]!.ok, f).toBe(true);
-    // Apagar só nos códigos de entrada e nos contadores. Os vínculos não (revisão da 0061): só pela função
+    // Apagar só nos contadores. Os vínculos não (revisão da 0061): só pela função
     // loja_conta_apagar_vinculos, com a conta já apagada. Os dados pessoais da conta, o cadastro do Clube e as alergias
     // (Portão 3, M1, migração 0133): só pelas funções da sessão, ao sair do Clube e na exclusão a pedido.
-    expect([...t.apagar].sort()).toEqual(["cliente_codigo", "limite_publico", "limite_tentativa"].sort());
+    // O código de entrada (cliente_codigo), desde a 0233 (Segurança S10a), só pelas funções do código.
+    expect([...t.apagar].sort()).toEqual(["limite_publico", "limite_tentativa"].sort());
     // Os dados pessoais (Portão 3, M1): em nenhuma lista da loja; a sessão, só o fim.
     const todasAsListas = [...t.ler, ...t.inserir, ...t.mudar, ...t.soMudar, ...t.soInserir, ...t.apagar, ...Object.keys(t.colunas)];
     for (const tabela of ["cliente_dados", "clube_membro_dados", "clube_membro_alergia", "usuario_cpf"]) expect(todasAsListas, tabela).not.toContain(tabela);
@@ -230,14 +231,19 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_clube_mudar_ofertas(text,boolean)",
       "loja_clube_tem_alergia(text)",
       "loja_clube_tirar_alergias(text)",
+      // Migração 0233 (Segurança S10a): o código de entrada só pelas funções (o banco calcula o resumo e confere).
+      "loja_codigo_do_aparelho(text,text)",
+      "loja_codigo_gravar(text,text,text,integer)",
+      "loja_codigo_nao_saiu(bigint)",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
+      "loja_codigos_da_conta_apagada(text)",
       "loja_conta_anonimizar_pedidos(integer)",
       "loja_conta_apagar_clube(integer)",
       "loja_conta_apagar_dados(text)",
       "loja_conta_apagar_vinculos(integer)",
       "loja_conta_dados(text)",
-      "loja_conta_entrar(text,bigint,text,integer,text,text,text)",
+      "loja_conta_entrar(text,text,text,text,integer,text,text,text)",
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",
@@ -321,14 +327,19 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_clube_mudar_ofertas(text,boolean)",
       "loja_clube_tem_alergia(text)",
       "loja_clube_tirar_alergias(text)",
+      // Migração 0233 (Segurança S10a): o código de entrada só pelas funções (o banco calcula o resumo e confere).
+      "loja_codigo_do_aparelho(text,text)",
+      "loja_codigo_gravar(text,text,text,integer)",
+      "loja_codigo_nao_saiu(bigint)",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
+      "loja_codigos_da_conta_apagada(text)",
       "loja_conta_anonimizar_pedidos(integer)",
       "loja_conta_apagar_clube(integer)",
       "loja_conta_apagar_dados(text)",
       "loja_conta_apagar_vinculos(integer)",
       "loja_conta_dados(text)",
-      "loja_conta_entrar(text,bigint,text,integer,text,text,text)",
+      "loja_conta_entrar(text,text,text,text,integer,text,text,text)",
       "loja_conta_guardar_carrinho(text,jsonb)",
       "loja_conta_guardar_endereco(text,jsonb)",
       "loja_conta_mudar_dados(text,text,text)",

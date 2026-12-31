@@ -1441,3 +1441,55 @@ função `loja_sessao_so_com_o_segredo`, SECURITY DEFINER com o caminho fixo; o 
 **Implantação.** Muda o código da loja junto: com a 0226 no banco, a loja antiga não consegue sair da conta nem entrar em outra
 conta no mesmo aparelho (o banco recusa; nada é gravado). A loja nova sobe junto com a migração; se a loja voltar para a versão
 antiga, desfaça só a 0226 à mão, com a receita da 0215 na skill `publicar`.
+
+## Adendo S10a (31/12/2026, migração 0233): o banco confere o código de entrada da conta (M1 da revisão do PR 470)
+
+**O furo, provado em PostgreSQL real com o papel `erp_loja`.** A loja gravava (`INSERT`) e reabria (`UPDATE`) as linhas de
+`cliente_codigo` e conferia o código em TypeScript. O banco (`loja_conta_entrar`) recebia só o número da linha do código. A loja
+invadida gravava um código para o e-mail de qualquer cliente e entrava na conta dele sem código nenhum. Por essa conta chegaria
+também ao Clube e às alergias.
+
+**A correção, primeira parte** (opção 1 aprovada pelo coordenador, em 2 PRs; a S10b tira o sorteio e o envio da loja):
+- `loja_conta_entrar(email, codigo, aparelho, segredo, dias, nome, telefone, versao)` recebe o código em TEXTO. O banco:
+  - calcula o resumo;
+  - compara com os 2 últimos códigos que saíram para o e-mail (só os do aparelho, se ele pediu um que ainda vale);
+  - conta cada erro no próprio código (coluna `erros`; 5 erros e o código não vale mais, nem o certo);
+  - certo, cria a conta, marca o código como usado e cria a sessão.
+
+  Responde `entrou`, `precisa_cadastro`, `codigo_errado` ou `codigo_vencido`. A função antiga, pelo número da linha, saiu.
+- A loja não lê, não grava e não apaga mais `cliente_codigo`. Ela usa só as funções estreitas (SECURITY DEFINER, caminho fixo,
+  só da loja), e o resumo é calculado no banco:
+  - `loja_codigo_gravar`: o código novo, apagando os de mais de um dia;
+  - `loja_codigo_nao_saiu`: o código cujo e-mail não saiu vence na hora;
+  - `loja_codigo_do_aparelho`: só sim ou não, para o limite de tentativas;
+  - `loja_codigos_da_conta_apagada`: só quando o e-mail já não tem conta.
+- Os limites de tentativa por e-mail e por aparelho continuam no código da loja, como antes.
+
+**Limite conhecido (decisão do coordenador, opção b).** Com um código válido, o "Entrar" ainda diz se o e-mail precisa de
+cadastro. Enquanto a loja sorteia o código, ela sabe o código que acabou de gravar. Fecha na S10b, quando o worker sorteia e
+envia e a loja deixa de ver qualquer código. A S10b traz um teste que prova que a loja não consegue mais perguntar. **O e-mail
+real não pode ser ligado antes da S10b.**
+
+**Testes.**
+- `packages/dominio/testes/loja-codigo-conferido-no-banco.teste.ts` (6):
+  - o ataque de antes recusado (gravar, reabrir, ler e apagar códigos; o número da linha);
+  - os 5 erros no próprio código;
+  - as 2 vagas e o código que não saiu;
+  - o limite da opção b;
+  - a exclusão da conta;
+  - os números do banco iguais aos do código.
+- `loja-dados-pessoais.teste.ts`: o teste do "Entrar" agora usa o código em texto.
+- `loja-papel.teste.ts`, `migracao-0133` e `migracao-0203`: as listas e o retrato de antes, com a 0233.
+- `packages/banco/testes/migracao-0233.teste.ts`: ida, volta EXATA (o código gravado fica) e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 6, todas vermelhas:
+- os erros não contam;
+- sem o limite de 5 erros;
+- qualquer texto entra;
+- a loja volta a inserir códigos;
+- 3 vagas;
+- apagar os códigos de quem ainda tem conta.
+
+**Implantação.** A loja nova sobe junto com a migração. Com a 0233 no banco, a loja antiga não pede código nem entra: ela grava
+`cliente_codigo` direto e chama a função antiga, e o banco recusa as duas. Se a loja voltar para a versão antiga, desfaça só a
+0233 à mão, com a receita da 0215 na skill `publicar`.

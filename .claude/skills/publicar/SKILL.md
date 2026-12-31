@@ -154,6 +154,11 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    a loja antiga não sai da conta nem entra em outra conta no mesmo aparelho (ela encerra a sessão sem o segredo na transação
    e o banco recusa; nada é gravado). Se a loja voltar para a versão antiga, desfaça só a 0226 à mão, com a mesma receita da
    0215, trocando o arquivo por `0226_loja_sessao_so_com_o_segredo.down.sql` (do commit do PR da S8d) e a versão por `'0226'`.
+   **Ordem da 0233 (Segurança S10a; decisão 0059, adendo S10a): a loja NOVA sobe JUNTO com a migração.** Com a 0233 no banco,
+   a loja antiga não pede código nem entra na conta (ela grava `cliente_codigo` direto e chama o "Entrar" antigo; o banco recusa
+   os dois). Se a loja voltar para a versão antiga, desfaça só a 0233 à mão, com a mesma receita da 0215, trocando o arquivo por
+   `0233_loja_codigo_conferido_no_banco.down.sql` (do commit do PR da S10a) e a versão por `'0233'`. **O e-mail real do código
+   não pode ser ligado antes da S10b (0234).**
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 

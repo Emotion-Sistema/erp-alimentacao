@@ -11,8 +11,14 @@ import { FUNCOES_DA_SESSAO_DA_LOJA } from "../src/papeis-regras";
 import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL, q, idaSoDela: ida } = bancoDaMigracao("0133");
-/** As funções da sessão da loja como eram na 0133 (a 0143 trocou loja_na_entrega_da_conta pela que recebe o resumo do telefone). */
-const DA_SESSAO_NA_0133 = FUNCOES_DA_SESSAO_DA_LOJA.map((f) => (f === "loja_na_entrega_da_conta(integer, bytea)" ? "loja_na_entrega_da_conta(integer)" : f));
+/**
+ * As funções da sessão da loja como eram na 0133 (a 0143 trocou loja_na_entrega_da_conta pela que recebe o resumo do telefone;
+ * a 0233, Segurança S10a, trocou o "Entrar" pelo número da linha do código pelo que confere o código em texto e o tirou da lista).
+ */
+const DA_SESSAO_NA_0133 = [
+  ...FUNCOES_DA_SESSAO_DA_LOJA.map((f) => (f === "loja_na_entrega_da_conta(integer, bytea)" ? "loja_na_entrega_da_conta(integer)" : f)),
+  "loja_conta_entrar(text, bigint, text, integer, text, text, text)",
+];
 
 const TABELAS = ["cliente_conta", "cliente_dados", "cliente_sessao", "clube_membro_alergia", "clube_membro_dados"];
 /** O que a loja pode em cada tabela (e na coluna do fim da sessão). */
