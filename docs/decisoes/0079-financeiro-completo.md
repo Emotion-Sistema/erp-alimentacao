@@ -648,6 +648,21 @@ Os números até a D148 já estão usados (na main, pelo PR 14, a conciliação)
   desfeita; ela tinha pagamento informado (forma). Confira se o dinheiro saiu." (marca `fin_compra_pago_desfeita_aviso`, que só o
   worker grava).
 
+### 2ª rodada da revisão do PR 813 (reprovado; decisões do coordenador; o PR 812, S11c, 0242, entrou antes)
+- **B3:** a fatura que fechava negativa nunca fechava pelo worker (ele lia os itens da fatura, que não lê). A função
+  `fin_cartao_fatura_fechar` devolve a fatura seguinte que recebeu o crédito (o número e o dia do fechamento); teste do
+  `fecharFaturasDoCartao` com o login real do worker, com uma fatura negativa, e uma sabotagem.
+- **L1:** a compra já paga com o custo corrigido para zero antes de a conta nascer dá o mesmo aviso da entrada desfeita ("teve o custo
+  corrigido para zero; ela tinha pagamento informado (...). Confira se o dinheiro saiu."), uma vez só.
+- **L2:** o item de crédito é do sistema, sem autor (não leva o autor de um item da fatura anterior).
+- **A regra de auditoria do worker da 0242** (`worker_auditoria_tecnica`) foi refeita na 0243 com os três casos do 6b, com o mesmo
+  rigor (a linha gravada nesta transação e a pessoa certa na origem): o pagamento informado na entrada (`custos.ver`, no pagamento),
+  o aporte informado na entrada (`financeiro.socios`, no movimento) e a conta da fatura (`financeiro.gerenciar`, lançar, em nome de
+  quem registrou o primeiro valor positivo). A volta da 0243 devolve a versão da 0242. Os gatilhos de estoque da 0242 não alcançam o
+  6b: o worker não grava em `estoque_*` (o "já pago" é gravado pela gestão, junto da entrada; o pagamento e a fatura, pelas funções
+  do banco). Teste da correção de custo falsa de R$ 999.999,00 gravada pelo worker: recusada pela 0242, e a conta nasce com o valor
+  da entrada.
+
 ## Adendo do PR 7 (30/12/2026): despesas fixas e rateio (H13 ajustada pela resposta R5; a exceção da H3)
 ### Decisão
 - **A despesa fixa é um modelo** (aluguel, energia, internet...): descrição, categoria do plano de contas, fornecedor
