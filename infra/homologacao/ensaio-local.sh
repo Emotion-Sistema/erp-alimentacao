@@ -620,6 +620,22 @@ for f in "loja_convenio_para_conferir(integer, text)" "loja_convenio_pessoa_do_r
   [ "$(sql "SELECT has_function_privilege('erp_worker', '$f'::regprocedure, 'EXECUTE')")" = f ] || falha "o worker executa $f (o sal do convênio)"
 done
 ok "segredos da equipe e dos resumos: cada papel lê só as colunas dele (conferido coluna por coluna)"
+# Segurança S11a-2 (migração 0235): as 3 escritas de identidade do worker olham a linha (um gatilho só para ele em cada uma); as
+# limpezas do Clube recusam prazo menor que 30 dias, com o login dele; uma função nova do dono não chega ao worker antes da
+# reaplicação das permissões (o padrão gravado no banco, ALTER DEFAULT PRIVILEGES, não tem o worker).
+[ "$(sql "SELECT string_agg(c.relname || ':' || t.tgname, ',' ORDER BY c.relname) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+  WHERE NOT t.tgisinternal AND t.tgenabled = 'O' AND pg_get_triggerdef(t.oid) LIKE '%WHEN ((CURRENT_USER = ''erp_worker''::name))%'")" = \
+  "caixa_sessao:caixa_sessao_do_worker_so_trava,cliente_codigo:cliente_codigo_worker_so_os_velhos,limite_tentativa:limite_tentativa_worker_so_os_velhos,loja_codigo_funcionario:loja_codigo_funcionario_worker_so_vencido,mesa_sessao_evento:mesa_sessao_evento_worker_so_enviado" ] \
+  || falha "os gatilhos do worker não são exatamente os do caixa, do código de entrada, dos contadores, do código de funcionário e do celular da mesa (0235 e 0238)"
+for f in "clube_entradas_vencer(29)" "pedido_item_para_quem_limpar(29)"; do
+  if saida="$(como_worker "SELECT $f" 2>&1)"; then falha "o worker adiantou a limpeza: $f"; fi
+  grep -q "Prazo" <<<"$saida" || falha "o worker em $f recusado por outro motivo ($saida)"
+done
+[ "$(sql "SELECT count(*) FROM pg_default_acl d CROSS JOIN aclexplode(d.defaclacl) a WHERE d.defaclrole = 'erp_dono'::regrole AND a.grantee = 'erp_worker'::regrole")" = 0 ] \
+  || falha "o padrão das funções novas do dono ainda dá EXECUTE ao worker"
+[ "$(sql "SELECT count(*) FROM pg_default_acl d CROSS JOIN aclexplode(d.defaclacl) a WHERE d.defaclrole = 'erp_dono'::regrole AND d.defaclobjtype = 'f' AND a.grantee = 'erp_app'::regrole")" = 1 ] \
+  || falha "o padrão das funções novas do dono não dá EXECUTE à gestão"
+ok "worker: as escritas de identidade olham a linha, as limpezas do Clube têm o prazo mínimo e as funções novas nascem sem ele (S11a-2)"
 for t in aparelho_conhecido aparelho_qr aparelho_portao; do
   como_worker "SELECT count(*) FROM $t" 2>/dev/null && falha "o worker leu $t (aparelho liberado, migração 0152)"
 done
