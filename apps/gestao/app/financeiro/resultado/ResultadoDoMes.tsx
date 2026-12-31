@@ -177,8 +177,7 @@ export function ResultadoDoMes() {
                   pagamento delas.
                 </p>
                 <p className="res-apoio__texto" data-testid="aviso-fora-de-ficha">
-                  Item fora de ficha técnica (limpeza, embalagem) só entra no resultado quando a saída dele é registrada no estoque (perda ou
-                  consumo).
+                  Item fora de ficha técnica (limpeza, embalagem) só entra no resultado por competência quando é lançado como perda no estoque.
                 </p>
               </BlocoDoPainel>
             )}
