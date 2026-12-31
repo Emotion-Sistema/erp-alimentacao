@@ -85,6 +85,8 @@ const CONFERIR: DestinoDoAlerta = { texto: "Conferir", caminho: "/fechamentos-do
 const RECONTAR: DestinoDoAlerta = { texto: "Recontar", caminho: "/cofre", exige: ["caixa.fechamentos_ver", "caixa.conferir"] };
 const COFRE: DestinoDoAlerta = { texto: "Ver", caminho: "/cofre", exige: ["caixa.fechamentos_ver"] };
 const REPOR: DestinoDoAlerta = { texto: "Repor", caminho: "/estoque/compras", exige: ["compras.gerenciar"] };
+// A compra sem valor (migração 0231; revisão do PR 789, L5): o gerente, que não vê o financeiro, informa o custo nas compras.
+const CUSTO_DA_ENTRADA: DestinoDoAlerta = { texto: "Ver as compras", caminho: "/estoque/compras", exige: ["compras.gerenciar", "custos.ver"] };
 const ESTOQUE_COZINHA: DestinoDoAlerta = { texto: "Ver", caminho: "/estoque", exige: ["estoque.cozinha"] };
 const ESTOQUE_SALAO: DestinoDoAlerta = { texto: "Ver", caminho: "/estoque/salao", exige: ["estoque.salao"] };
 // Potes de sorvete (E21 parte 2, decisão 0045): o pedido à franquia é de quem compra; a aba, de quem cuida dos potes.
@@ -262,6 +264,11 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fin.conta_pagar.compra_falhou": { icone: "recibo", titulo: "Compra não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   // A compra com valor há mais de 24 horas sem conta (revisão do PR 771, B1): continua na fila; sai sozinho quando a conta nasce.
   "fin.conta_pagar.compra_demorando": { icone: "recibo", titulo: "Compra demorando a virar conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // O fornecedor sem prazo de pagamento (migração 0231; D37 atualizada): a conta nasceu com 30 dias; sai sozinho quando o
+  // financeiro muda a conta à mão, a cancela ou ela é paga inteira (ou pelo sócio). A compra sem valor (D41 atualizada): não virou
+  // conta; vai também ao gerente (o botão dele leva às compras do estoque); sai sozinho quando a conta nasce.
+  "fin.conta_pagar.compra_sem_prazo": { icone: "relogio", titulo: "Confira o vencimento da compra", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_sem_valor": { icone: "recibo", titulo: "Compra sem valor", comoSai: "mao", destinos: [CONTAS_A_PAGAR, CUSTO_DA_ENTRADA] },
   // A prestação do motoboy que vira conta a pagar (E30 PR 8): não virou conta (3 falhas), demorando (sai sozinho quando a
   // conta nasce), a diferença que pede conferir a mesma conta, e a diferença que não chegou à conta.
   "fin.conta_pagar.motoboy_falhou": { icone: "recibo", titulo: "Prestação do motoboy não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },

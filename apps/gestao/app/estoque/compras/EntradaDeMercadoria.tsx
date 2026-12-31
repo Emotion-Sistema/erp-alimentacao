@@ -40,7 +40,8 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
   const [numero, setNumero] = useState("");
   const [data, setData] = useState("");
   // Quando a compra vence (E30 PR 6, H11 e H12): opcional; a conta a pagar da compra nasce com ele (quem dá a entrada não vê a
-  // conta). Sem ele, a conta vence 30 dias depois da entrada (D37) e o financeiro confere.
+  // conta). Sem ele, a conta vence no prazo de pagamento cadastrado no fornecedor; sem prazo cadastrado, em 30 dias, e o
+  // financeiro é avisado para conferir (D37, atualizada em 31/12/2026).
   const [venceEm, setVenceEm] = useState("");
   const [linhas, setLinhas] = useState<Linha[]>(() => [linhaVazia()]);
   const [chave, setChave] = useState(novaChave);
@@ -235,7 +236,7 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
               <div className="est-entrada__campo est-entrada__campo--data">
                 <Campo
                   rotulo="Vence em (opcional)"
-                  explicacao="Quando a compra precisa ser paga (o boleto ou o prazo do fornecedor). Vai para o financeiro, que paga."
+                  explicacao="Quando a compra precisa ser paga (a data do boleto). Vai para o financeiro, que paga. Em branco, vale o prazo de pagamento cadastrado no fornecedor."
                   exemplo="Boleto para daqui a 28 dias"
                   type="date"
                   value={venceEm}

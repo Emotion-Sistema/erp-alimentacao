@@ -45,7 +45,9 @@ const permissoes = async () =>
   )[0]!;
 
 describe("migração 0151: o desconto e a troca de pontos no totem, com a confirmação no celular", () => {
-  it("volta e vai de novo: com a 0151, a autorização, as funções e as regras novas; sem PUBLIC; a volta recusada com pedido com desconto", async () => {
+  // Ida e volta de todas as migrações de depois (são mais a cada PR): o limite padrão de 20 s estourou com a máquina
+  // carregada (31/12/2026, também na main), como nos outros testes de migração que vão e voltam.
+  it("volta e vai de novo: com a 0151, a autorização, as funções e as regras novas; sem PUBLIC; a volta recusada com pedido com desconto", { timeout: 180_000 }, async () => {
     await q("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_totem') THEN CREATE ROLE erp_totem NOLOGIN; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF; END $$");
     await q("REVOKE INSERT (desconto_tipo, clube_versao_id, resgate_pontos, resgate_centavos) ON loja_pedido FROM erp_totem");
     await q("REVOKE INSERT ON clube_resgate_item FROM erp_totem");
