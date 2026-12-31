@@ -100,8 +100,8 @@ afterAll(async () => {
 const naLoja = async (dia: string, hora: string) => (await sql<{ t: Date }>`SELECT (${dia}::date + ${hora}::time) AT TIME ZONE ${fuso} AS t`.execute(db)).rows[0]!.t;
 const hoje = async () => (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE ${fuso})::date, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
 const maisDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-/** O que entra no dia seguinte do `dia`, depois da folga (o worker com a hora fixa). */
-const depoisDoFim = async (dia: string, minutos = MINUTOS_DEPOIS_DO_FIM_DO_DIA) => new Date((await naLoja(maisDias(dia, 1), "00:00")).getTime() + minutos * 60_000);
+/** O instante `minutos` depois do fim do `dia` (a meia-noite do seguinte), no fuso da loja: o worker com a hora fixa. A folga é de 10 minutos (D62). */
+const depoisDoFim = async (dia: string, minutos = 10) => new Date((await naLoja(maisDias(dia, 1), "00:00")).getTime() + minutos * 60_000);
 
 // ---------------------------------------------------------------- o caminho de verdade da loja online
 
@@ -222,7 +222,8 @@ describe("o critério da T6: a soma do lançado é a soma dos pagamentos e devol
     expect(cancelado.devolucao?.situacao).toBe("estornado");
     // Com o dia aberto, nada entra (nem com o relógio 1 minuto antes da folga depois da meia-noite).
     expect(await lancarPagamentosSemCaixa(worker)).toMatchObject({ lancados: 0, compensacoes: 0 });
-    expect(await lancarPagamentosSemCaixa(worker, { agora: await depoisDoFim(dia, MINUTOS_DEPOIS_DO_FIM_DO_DIA - 1) })).toMatchObject({ lancados: 0 });
+    expect(MINUTOS_DEPOIS_DO_FIM_DO_DIA).toBe(10);
+    expect(await lancarPagamentosSemCaixa(worker, { agora: await depoisDoFim(dia, 9) })).toMatchObject({ lancados: 0 });
     expect((await somasDoDia(dia, "online")).versoes).toBe(0);
     // Depois da folga, o dia entra uma vez: as vendas por forma e a devolução (negativa), no canal da loja online.
     expect(await lancarPagamentosSemCaixa(worker, { agora: await depoisDoFim(dia) })).toMatchObject({ lancados: 1, compensacoes: 0, falhas: 0 });
@@ -313,6 +314,7 @@ describe("o critério da T6: a soma do lançado é a soma dos pagamentos e devol
     const dia = maisDias(await hoje(), -5);
     const p = await fatoFicticio({ em: await naLoja(dia, "12:00"), valor: 3200, ponto: "online", fatura: true });
     const c = await fatoFicticio({ em: await naLoja(dia, "12:05"), valor: 1500, ponto: "online" });
+    await fatoFicticio({ em: await naLoja(dia, "12:10"), valor: 2100, ponto: "online", fatura: true });
     await db.transaction().execute(async (trx) => {
       await sql`SET LOCAL session_replication_role = replica`.execute(trx);
       await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por, em) VALUES (${p}, NULL, 'Pedido cancelado no teste', ${socio.usuarioId}, ${socio.usuarioId}, ${await naLoja(dia, "18:00")})`.execute(trx);
@@ -322,12 +324,12 @@ describe("o critério da T6: a soma do lançado é a soma dos pagamentos e devol
     expect(await linhasDaVersao(dia, "online", 1)).toEqual([
       { tipo: "estorno_venda", forma: "fatura_empresa", canal: "delivery", quantidade: 1, valor: -3200 },
       { tipo: "venda", forma: "credito", canal: "delivery", quantidade: 1, valor: 1500 },
-      { tipo: "venda", forma: "fatura_empresa", canal: "delivery", quantidade: 1, valor: 3200 },
+      { tipo: "venda", forma: "fatura_empresa", canal: "delivery", quantidade: 2, valor: 5300 },
     ]);
     const f = await faturamentoDoPeriodo(app, financeiro, { de: dia, ate: dia });
-    expect(f.diasSemCaixa).toEqual([{ dia, canal: "online", faturamentoCentavos: 1500, devolucoesCentavos: -3200, naFaturaCentavos: 0, recebidoCentavos: 1500, pagamentos: 2, devolucoes: 1, compensacoes: 0 }]);
-    expect(f.totais).toMatchObject({ onlineCentavos: 1500, naFaturaCentavos: 0 });
-    expect((await origemDoFaturamento(app, financeiro, { de: dia, ate: dia, grupo: "fatura" })).totalCentavos).toBe(0);
+    expect(f.diasSemCaixa).toEqual([{ dia, canal: "online", faturamentoCentavos: 3600, devolucoesCentavos: -3200, naFaturaCentavos: 2100, recebidoCentavos: 1500, pagamentos: 3, devolucoes: 1, compensacoes: 0 }]);
+    expect(f.totais).toMatchObject({ onlineCentavos: 1500, naFaturaCentavos: 2100 });
+    expect((await origemDoFaturamento(app, financeiro, { de: dia, ate: dia, grupo: "fatura" })).totalCentavos).toBe(2100);
     expect((await origemDoFaturamento(app, financeiro, { de: dia, ate: dia, grupo: "online" })).totalCentavos).toBe(1500);
   });
 });
