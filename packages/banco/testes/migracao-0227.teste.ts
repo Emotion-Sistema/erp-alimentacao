@@ -54,6 +54,13 @@ describe("migração 0227: a loja só grava em nome do próprio cliente", () => 
           `CREATE TRIGGER loja_em_nome_do_proprio_cliente BEFORE INSERT ON public.${t} FOR EACH ROW WHEN ((CURRENT_USER = 'erp_loja'::name)) EXECUTE FUNCTION loja_em_nome_do_proprio_cliente()`,
       ),
     );
+    // A inscrição das ofertas (B1 da revisão do PR 797), antes do gatilho do dono (ordem alfabética).
+    expect((await q<{ g: string }>("SELECT pg_get_triggerdef(oid) AS g FROM pg_trigger WHERE tgname = 'clube_ofertas_inscricao_a_loja_em_nome'")).map((x) => x.g)).toEqual([
+      "CREATE TRIGGER clube_ofertas_inscricao_a_loja_em_nome BEFORE INSERT ON public.clube_ofertas_inscricao FOR EACH ROW WHEN ((CURRENT_USER = 'erp_loja'::name)) EXECUTE FUNCTION loja_em_nome_do_proprio_cliente()",
+    ]);
+    // A entrada no Clube exige a sessão da conta (B1 da revisão do PR 797); a sessão desta transação, numa função do dono.
+    expect((await q<{ s: string }>("SELECT prosrc AS s FROM pg_proc WHERE proname = 'clube_entrada_conferir'"))[0]!.s).toContain("loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL");
+    expect(await q("SELECT prosecdef AS d, has_function_privilege('public', oid, 'EXECUTE') AS p FROM pg_proc WHERE proname = 'loja_sessao_da_conta_nesta_transacao'")).toEqual([{ d: false, p: false }]);
     expect(await funcao()).toEqual([
       {
         f: "loja_em_nome_do_proprio_cliente",

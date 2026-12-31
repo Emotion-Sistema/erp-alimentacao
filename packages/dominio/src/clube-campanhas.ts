@@ -17,7 +17,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { contaDaSessao } from "./cliente-conta";
+import { contaDaSessao, sessaoTerminouNoMeio, traduzirSessaoTerminada } from "./cliente-conta";
 import {
   AVISO_DE_VENCIMENTO_ESPERA_O_JURIDICO,
   CAMPANHAS_DESLIGADAS,
@@ -217,6 +217,8 @@ export async function ligarOfertasNoAparelho(db: Banco, segredo: unknown, dados:
   try {
     return await db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`clube_ofertas:${c.contaId}`}))`.execute(trx);
+      // A inscrição só em nome do cliente desta sessão, com o resumo do próprio endereço (Segurança S8e, B1 da revisão do PR 797).
+      await sql`SELECT set_config('erp.loja_sessao', ${segredo as string}, true)`.execute(trx);
       const mesma = (
         await sql<{ ref: string }>`
           SELECT i.ref FROM clube_ofertas_inscricao i
@@ -230,6 +232,7 @@ export async function ligarOfertasNoAparelho(db: Banco, segredo: unknown, dados:
       return { ref: r.rows[0]!.ref };
     });
   } catch (e) {
+    if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
     const x = e as { code?: string; hint?: string };
     if (x && x.code === "23514" && x.hint === "aparelhos_demais") throw new ErroDeRegra("conflito", OFERTAS_APARELHOS_DEMAIS);
     if (x && x.code === "23514") throw new ErroDeRegra("conflito", OFERTAS_SO_PARA_QUEM_ACEITOU);
@@ -243,8 +246,8 @@ const esquemaDoAparelho = z.object({ endpoint: z.string({ error: "Inscrição in
 export async function pararOfertasNoAparelho(db: Banco, segredo: unknown, dados: unknown): Promise<{ ok: true }> {
   const c = await contaDoAparelho(db, segredo);
   const d = validar(esquemaDoAparelho, dados);
-  // Com o segredo da sessão nesta transação (Segurança S8e, migração 0227).
-  await db.transaction().execute(async (trx) => {
+  // Com o segredo da sessão nesta transação (Segurança S8e, migração 0227); sessão terminada no meio: "Entre de novo" (L1).
+  const parar = async (trx: Banco) => {
     await sql`SELECT set_config('erp.loja_sessao', ${segredo as string}, true)`.execute(trx);
     await sql`
       INSERT INTO clube_ofertas_inscricao_fim (inscricao_id, motivo)
@@ -252,7 +255,8 @@ export async function pararOfertasNoAparelho(db: Banco, segredo: unknown, dados:
       WHERE i.conta_id = ${c.contaId} AND i.endpoint_resumo = ${resumoDoEndpoint(d.endpoint)}
         AND NOT EXISTS (SELECT 1 FROM clube_ofertas_inscricao_fim f WHERE f.inscricao_id = i.id)
       ON CONFLICT DO NOTHING`.execute(trx);
-  });
+  };
+  await db.transaction().execute(parar).catch(traduzirSessaoTerminada);
   return { ok: true };
 }
 

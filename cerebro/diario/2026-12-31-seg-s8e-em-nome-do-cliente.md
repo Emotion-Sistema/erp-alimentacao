@@ -19,5 +19,12 @@
 - "Sair de todos" com a sessão terminada no meio por outra aba: "Entre na sua conta de novo" (antes, erro genérico). Teste com a
   corrida e sabotagem.
 
+## Revisão do PR 797 (reprovado; corrigido na própria 0227)
+- B1: a entrada no Clube direto pela função e a inscrição das ofertas com o resumo de outro aparelho: agora exigem a sessão da
+  conta (e, nas ofertas, o resumo do próprio endereço).
+- B2: dois "Sair" ao mesmo tempo respondem os dois que saiu; o registro fica um só.
+- L1 a L4: "Entre de novo" com a sessão terminada no meio; fim e registro na mesma transação; testes da sessão encerrada em outra
+  hora, vencida e de várias linhas; o comentário repetido saiu. 8 sabotagens vermelhas.
+
 ## Pendências
 - Bateria ampla e PR na vez dele (fila: S8d, S9, S8e, S8f, S7b, S7c, S7d). Nota na skill `publicar` quando o PR for aberto.

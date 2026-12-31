@@ -248,9 +248,14 @@ describe("entrar no Clube", () => {
     // O banco confere sozinho (uma loja que pule a conferência do domínio e chame a função da entrada, a única porta desde a
     // revisão do PR 396, item 2): o gatilho do cadastro recusa, e nada fica gravado.
     const outra = await novaConta();
+    // Com a sessão da própria conta nesta transação (Segurança S8e, migração 0227).
+    const nascimento = await haAnos(18, 1);
     const e = await erroDoBanco(
-      sql`SELECT clube_entrada_conferir(${outra.contaId}, ${"a".repeat(64)}, 'v1.AA.AA.AA', ${await haAnos(18, 1)}::date, '36010010',
-        ${JSON.stringify({ ...ENDERECO, complemento: complementoDeTeste() })}::jsonb, false, null, null, ${VERSAO_DO_ACEITE_DO_CLUBE}, null, null)`.execute(loja),
+      loja.transaction().execute(async (trx) => {
+        await sql`SELECT set_config('erp.loja_sessao', ${outra.segredo}, true)`.execute(trx);
+        return sql`SELECT clube_entrada_conferir(${outra.contaId}, ${"a".repeat(64)}, 'v1.AA.AA.AA', ${nascimento}::date, '36010010',
+          ${JSON.stringify({ ...ENDERECO, complemento: complementoDeTeste() })}::jsonb, false, null, null, ${VERSAO_DO_ACEITE_DO_CLUBE}, null, null)`.execute(trx);
+      }),
     );
     expect(e.message).toMatch(/18 anos/);
     expect((await clubeDaConta(db, outra)).membro).toBeNull();

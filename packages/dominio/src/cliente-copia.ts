@@ -12,7 +12,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { contaDaSessao } from "./cliente-conta";
+import { contaDaSessao, traduzirSessaoTerminada } from "./cliente-conta";
 import { chaveDoClube } from "./clube-membro";
 import { saldoDePontos } from "./clube-pontos";
 import { ErroDeRegra } from "./erros";
@@ -97,7 +97,10 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
   )
     throw new ErroDeRegra("bloqueado", COPIA_BLOQUEADA);
 
-  return db.transaction().execute(async (trx) => {
+  // Sessão terminada no meio: "Entre na sua conta de novo" (revisão do PR 797, L1).
+  return db
+    .transaction()
+    .execute(async (trx) => {
     // Tudo num retrato só (a mesma transação, só leitura até o registro no fim).
     // Os dados da conta e o cadastro do Clube vêm só pelas funções do banco que recebem o segredo da sessão (Portão 3, M1):
     // a loja não lê as tabelas dos dados pessoais.
@@ -249,5 +252,6 @@ export async function copiaDosDadosDaConta(db: Banco, segredo: unknown, dados: u
       },
       pedidos,
     };
-  });
+  })
+    .catch(traduzirSessaoTerminada);
 }

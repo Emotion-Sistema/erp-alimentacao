@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { CepIndisponivel, type BuscadorDeCep, type EnderecoDoCep } from "./cep";
-import { contaDaSessao } from "./cliente-conta";
+import { contaDaSessao, sessaoTerminouNoMeio } from "./cliente-conta";
 import { descontoDoClube, textoDoPercentual, type HorarioDoDesconto, type ResultadoDoDesconto } from "./clube-comum";
 import {
   ENTRADA_PARA_CONFERIR,
@@ -419,7 +419,9 @@ export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown,
       await travarConta(trx, contaId);
       if (await membroAtivo(trx, contaId)) throw new ErroDeRegra("conflito", "Você já está no Clube.");
       // Tudo pelo banco, numa função só (revisão do PR 396, item 2): os aceites, a conferência e, sem coincidência, o membro,
-      // o cadastro, as alergias e o evento. A loja não insere direto no Clube.
+      // o cadastro, as alergias e o evento. A loja não insere direto no Clube. A função exige o segredo da sessão da conta nesta
+      // transação (Segurança S8e, B1 da revisão do PR 797).
+      await comASessao(trx, segredo);
       return (
         await sql<{ r: "livre" | "conferir" | "em_conferencia" }>`
           SELECT clube_entrada_conferir(${contaId}, ${resumo}, ${cifrado}, ${d.nascimento}::date, ${d.cep}, ${JSON.stringify(d.endereco)}::jsonb, ${ofertas},
@@ -428,6 +430,7 @@ export async function entrarNoClube(db: Banco, segredo: unknown, dados: unknown,
       ).rows[0]!.r;
     });
   } catch (e) {
+    if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
     // O CPF único do cadastro do Clube (clube_membro_dados_cpf) não chega aqui (revisão do PR 396, item 6): só a função da
     // entrada e a liberação gravam o cadastro, as duas com a trava do CPF e a comparação antes; o mesmo CPF de outra conta
     // vira "para conferir" lá dentro. Se um dia chegar, é erro do sistema (500), não uma resposta ao cliente.
