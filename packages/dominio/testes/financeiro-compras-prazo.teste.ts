@@ -226,6 +226,17 @@ describe("a compra sem valor (D41 atualizada)", () => {
   });
 });
 
+describe("a fila dos avisos da compra sem valor", () => {
+  it("não entope: com 200 já avisadas, a nova é avisada na volta seguinte", { timeout: 240_000 }, async () => {
+    const f = await fornecedorCom(null);
+    for (let lote = 0; lote < 20; lote++) await Promise.all(Array.from({ length: 10 }, () => compra(f, undefined)));
+    await lancarComprasRecebidas(worker);
+    const nova = await compra(f, undefined);
+    await lancarComprasRecebidas(worker);
+    expect(await avisosSemValor(nova.movimentoId)).toHaveLength(1);
+  });
+});
+
 describe("concorrência e o dia da loja", () => {
   it("dois workers ao mesmo tempo: um aviso por entrada sem valor e uma conta (e um aviso) por compra sem prazo", { timeout: 120_000 }, async () => {
     const semPrazo = await fornecedorCom(null);

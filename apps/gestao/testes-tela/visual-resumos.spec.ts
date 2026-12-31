@@ -110,7 +110,8 @@ test.describe("resumos organizados", () => {
     await expect(vista).not.toContainText("Carlos");
     // Nem pelo "Colunas" aparecem os dados de contato.
     await page.getByRole("button", { name: "Colunas" }).click();
-    await expect(page.getByRole("menuitemcheckbox")).toHaveText([/Fornecedor/, /Prazo de entrega/, /Situação/]);
+    // O prazo de pagamento (migração 0231, D99) não é dado pessoal: aparece no "Colunas" também para quem só vê (começa escondido).
+    await expect(page.getByRole("menuitemcheckbox")).toHaveText([/Fornecedor/, /Prazo de entrega/, /Prazo de pagamento/, /Situação/]);
     await page.keyboard.press("Escape");
     // O servidor nem manda o contato para a cozinheira.
     const lista = (await (await page.request.get("/api/cadastros/fornecedores")).json()) as { nome: string; documento: unknown; telefone: unknown; contato: unknown }[];
