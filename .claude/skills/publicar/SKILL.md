@@ -154,6 +154,9 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    a loja antiga não sai da conta nem entra em outra conta no mesmo aparelho (ela encerra a sessão sem o segredo na transação
    e o banco recusa; nada é gravado). Se a loja voltar para a versão antiga, desfaça só a 0226 à mão, com a mesma receita da
    0215, trocando o arquivo por `0226_loja_sessao_so_com_o_segredo.down.sql` (do commit do PR da S8d) e a versão por `'0226'`.
+   **Ordem da 0228 (Segurança S8f; decisão 0059, adendo S8f):** só gatilho novo, sem mudar permissão nem código. A loja
+   antiga e a nova gravam o celular da mesa do mesmo jeito: entram em qualquer ordem. A volta reabre o furo (a mesa cheia de
+   celulares falsos): só com a confirmação do responsável.
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 

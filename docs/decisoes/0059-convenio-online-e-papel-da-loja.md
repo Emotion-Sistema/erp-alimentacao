@@ -1441,3 +1441,34 @@ função `loja_sessao_so_com_o_segredo`, SECURITY DEFINER com o caminho fixo; o 
 **Implantação.** Muda o código da loja junto: com a 0226 no banco, a loja antiga não consegue sair da conta nem entrar em outra
 conta no mesmo aparelho (o banco recusa; nada é gravado). A loja nova sobe junto com a migração; se a loja voltar para a versão
 antiga, desfaça só a 0226 à mão, com a receita da 0215 na skill `publicar`.
+
+## Adendo S8f (31/12/2026, migração 0228): a loja grava um celular novo na mesa por vez (L3 da revisão do PR 781)
+
+**O furo, reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava direto em `mesa_sessao` quantos celulares
+quisesse numa comanda, de uma vez (um `INSERT ... SELECT` de 25), sem passar pelos limites do código (30 ativos, 12 entradas por
+minuto). Esses limites ficam em `limite_publico`, que a própria loja grava. Com a mesa cheia de celulares falsos, quem chega de
+verdade não entra ("Muitos celulares nesta mesa") e os números "Cliente N" andam.
+
+**A correção, no banco** (gatilho `mesa_sessao_um_celular_por_vez`, BEFORE INSERT, só para `erp_loja`, função
+`loja_mesa_um_celular_por_vez`, SECURITY DEFINER com o caminho fixo):
+- um celular novo por transação (o "Entrar" do código grava um só; um `INSERT` de vários também é recusado);
+- por comanda, no máximo 12 entradas no minuto do relógio e 30 celulares ativos (sem os tirados pela equipe), os mesmos números
+  de mesa-qr.ts (`ENTRADAS_POR_MINUTO_NA_COMANDA` e `CELULARES_POR_COMANDA`; o teste compara);
+- o número é sempre o próximo da comanda (o código usa o total + 1).
+- A trava da mesa que o código já pega deixa as entradas ao mesmo tempo em fila. O código não muda.
+
+**Testes** (`packages/dominio/testes/loja-mesa-um-celular-por-vez.teste.ts`, papel real da loja):
+- dois celulares numa transação e 25 num `INSERT` só: recusados, nenhum fica;
+- o número fora da ordem: recusado;
+- o 13º celular no mesmo minuto (um por transação): recusado;
+- o 31º ativo (os de antes, de outros minutos): recusado;
+- os caminhos de verdade: entrar pela mesa (um por vez, o próximo número), o mesmo celular de novo;
+- os limites do banco são os do código.
+- Mesa, Clube na mesa, a loja na mesa e os papéis: 8 arquivos, 174 testes, verdes.
+- `packages/banco/testes/migracao-0228.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 5, vermelhas: sem a conferência; vários por transação; sem o limite
+por minuto; sem o limite de ativos; qualquer número.
+
+**Implantação.** Só gatilho novo, sem mudar permissão nem código: a loja antiga e a nova gravam o celular do mesmo jeito,
+entram em qualquer ordem. A volta reabre o furo: só com a confirmação do responsável.
