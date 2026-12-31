@@ -275,6 +275,7 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // mesma conta; não pague de novo) e o aporte do sócio informado na entrada (só aos sócios; se não foi assim, estorne o aporte).
   // A fatura do cartão que fechou (a conta nova) e a que fechou com crédito (sem conta). Saem à mão.
   "fin.conta_pagar.compra_pago_nao_registrado": { icone: "recibo", titulo: "Compra paga sem o registro do pagamento", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_pago_desfeita": { icone: "recibo", titulo: "Compra paga e desfeita", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   "fin.socio.aporte_na_entrada": { icone: "dinheiro", titulo: "Aporte informado na entrada", comoSai: "mao", destinos: [MOVIMENTO_DOS_SOCIOS] },
   "fin.cartao.fatura_fechou": { icone: "recibo", titulo: "Fatura do cartão fechou", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   "fin.cartao.fatura_credito": { icone: "recibo", titulo: "Fatura do cartão com crédito", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },

@@ -25,7 +25,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { ErroDeRegra } from "./erros";
 import { falhaPassageira, textoDaConta } from "./financeiro-compras";
-import { CODIGO_JA_GRAVADO, CODIGO_VERSAO_MUDOU, LIMITES_DA_CONTA_A_PAGAR as L, type DetalheDaContaAPagar } from "./financeiro-contas-a-pagar-comum";
+import { CATEGORIA_DA_FATURA, CODIGO_JA_GRAVADO, CODIGO_VERSAO_MUDOU, LIMITES_DA_CONTA_A_PAGAR as L, type DetalheDaContaAPagar } from "./financeiro-contas-a-pagar-comum";
 import { verContaAPagar } from "./financeiro-contas-a-pagar";
 import {
   CODIGO_CHAVE_OUTRA,
@@ -186,6 +186,9 @@ const camposDaVersao = (v: VersaoDaDespesaFixa): Campos => ({
 });
 
 async function gravarVersao(trx: Banco, despesaId: number, n: number, c: Campos, motivo: string | null, chaveDoEnvio: string, por: number) {
+  // A categoria da fatura do cartão não é de despesa fixa (revisão do PR 813, B2; o banco confere de novo).
+  if ((await sql`SELECT 1 FROM fin_categoria WHERE id = ${c.categoriaId} AND chave = ${CATEGORIA_DA_FATURA}`.execute(trx)).rows.length)
+    throw new ErroDeRegra("dados_invalidos", "A categoria \"Fatura do cartão de crédito\" é só da conta que nasce da fatura do cartão: escolha outra categoria.");
   const v = (
     await sql<{ id: string }>`
       INSERT INTO fin_despesa_fixa_versao (despesa_id, versao, fornecedor_id, categoria_id, descricao, valor_centavos, dia_vencimento, repetir, desde, motivo, chave, por)

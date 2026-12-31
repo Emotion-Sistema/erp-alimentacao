@@ -39,6 +39,8 @@ import {
   type VersaoDaContaAPagar,
   CODIGO_JA_GRAVADO,
   CODIGO_VERSAO_MUDOU,
+  CATEGORIA_DA_FATURA,
+  MENSAGEM_DA_FATURA_SEM_CANCELAR,
 } from "./financeiro-contas-a-pagar-comum";
 import type { DespesaFixaDaConta } from "./financeiro-despesas-fixas-comum";
 import { formatoPelosBytes, refazerFoto, QUALIDADES } from "./fotos";
@@ -51,6 +53,8 @@ export * from "./financeiro-contas-a-pagar-comum";
 
 const MAIOR_ID = 2_147_483_647;
 const ALVO = "fin_conta_pagar";
+/** Quem lançou a conta da fatura, quando é um sócio, para quem não vê o movimento dos sócios (revisão do PR 813, L2). */
+const RESTRITO_AOS_SOCIOS = "Restrito aos sócios";
 const ALVO_DO_ANEXO = "fin_conta_pagar_anexo";
 
 /** A foto do anexo: como a da nota de compra (comprida, letra miúda). */
@@ -170,6 +174,12 @@ const resumoDosCampos = (c: Campos) => ({
 });
 
 async function gravarVersao(trx: Banco, contaId: number, versao: number, c: Campos, motivoDaMudanca: string | null, chaveDoEnvio: string, por: number, unidadeId: number) {
+  // A categoria da fatura do cartão é só da conta que nasce da fatura (revisão do PR 813, B2; o banco confere de novo).
+  if (
+    (await sql`SELECT 1 FROM fin_categoria g WHERE g.id = ${c.categoriaId} AND g.chave = ${CATEGORIA_DA_FATURA}
+      AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar k WHERE k.id = ${contaId} AND k.origem = 'fatura')`.execute(trx)).rows.length
+  )
+    throw new ErroDeRegra("dados_invalidos", "A categoria \"Fatura do cartão de crédito\" é só da conta que nasce da fatura do cartão: escolha outra categoria.");
   const total = c.parcelas.reduce((s, p) => s + p.valorCentavos, 0);
   // O mesmo boleto não entra duas vezes (o gatilho da parcela confere, com uma trava por loja e boleto). As travas em ordem,
   // antes das parcelas: dois lançamentos com os mesmos boletos em outra ordem não se travam um ao outro.
@@ -284,8 +294,10 @@ export async function cancelarContaAPagar(db: Banco, ator: Ator | null, dados: u
   const d = validar(esquemaCancelar, dados);
   try {
     await db.transaction().execute(async (trx) => {
-      const conta = (await sql<{ id: number }>`SELECT id FROM fin_conta_pagar WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
+      const conta = (await sql<{ id: number; origem: string }>`SELECT id, origem FROM fin_conta_pagar WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
       if (!conta) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
+      // A conta da fatura não se cancela (revisão do PR 813, B2; o banco confere de novo).
+      if (conta.origem === "fatura") throw new ErroDeRegra("conflito", MENSAGEM_DA_FATURA_SEM_CANCELAR);
       const r = await sql`INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES (${d.id}, ${d.motivo}, ${quem.usuarioId}) ON CONFLICT (conta_id) DO NOTHING`.execute(trx);
       if (!r.numAffectedRows) return;
       const atual = (await versoes(trx, [d.id]))[0]!;
@@ -456,7 +468,18 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
   ).rows;
   // Conta sem versão (o banco não deixa nascer assim; revisão do PR 727, L7): como se não existisse.
   if (!atual) throw new ErroDeRegra("nao_encontrado", "Conta não encontrada.");
-  const tirar = ({ contaId: _c, porId: _p, ...v }: VersaoDaContaAPagar & { contaId: number; porId: number }): VersaoDaContaAPagar => v;
+  // A conta da fatura cujo primeiro valor é um movimento de sócio (a retirada no cartão; revisão do PR 813, L2): quem lançou é o
+  // sócio, e quem não vê o movimento dos sócios não vê o nome dele (R6).
+  const escondeQuemLancou =
+    conta.origem === "fatura" &&
+    !pode(quem.cargoAtivo, "financeiro.socios") &&
+    (
+      await sql<{ tipo: string }>`
+        SELECT i.tipo FROM fin_cartao_fatura_item i JOIN fin_cartao_fatura_fechamento x ON x.fatura_id = i.fatura_id
+        WHERE x.conta_pagar_id = ${contaId} AND i.valor_centavos > 0 ORDER BY i.id LIMIT 1`.execute(db)
+    ).rows[0]?.tipo === "socio";
+  const tirar = ({ contaId: _c, porId, ...v }: VersaoDaContaAPagar & { contaId: number; porId: number }): VersaoDaContaAPagar =>
+    escondeQuemLancou && porId === conta.criado_por_id ? { ...v, por: RESTRITO_AOS_SOCIOS } : v;
   const cancelada = conta.motivo !== null;
   const aprovacoes = (
     await sql<{ versao: number; por: string; em: string }>`
@@ -499,7 +522,7 @@ async function montarDetalhe(db: Banco, unidadeId: number, contaId: number, quem
     anteriores: anteriores.map(tirar),
     anexos,
     cancelamento: cancelada ? { motivo: conta.motivo!, por: conta.cancelou!, em: conta.cancelado_em! } : null,
-    criadoPor: conta.criado_por,
+    criadoPor: escondeQuemLancou ? RESTRITO_AOS_SOCIOS : conta.criado_por,
     criadoEm: conta.criado_em,
     // Conta com pagamento em vigor não muda nem é cancelada (D20): estorne o pagamento antes.
     // Paga pelo sócio (aporte em vigor; revisão do PR 775, B1 e L3): nem muda, nem é cancelada, nem recebe pagamento.

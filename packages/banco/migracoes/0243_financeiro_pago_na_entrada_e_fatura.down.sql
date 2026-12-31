@@ -3,11 +3,11 @@
 -- sócio ou informado na entrada, ou alguma conta na categoria da fatura, a reversão é RECUSADA (apagaria o histórico: RC-17).
 -- As tabelas ficam travadas ANTES de conferir: um registro gravado ao mesmo tempo faz a volta esperar e ser recusada.
 SET LOCAL lock_timeout = '5s';
-LOCK TABLE estoque_entrada_pago, fin_cartao_fatura, fin_cartao_fatura_item, fin_cartao_fatura_fechamento, fin_conta_pagar_baixa,
+LOCK TABLE estoque_entrada_pago, fin_compra_pago_desfeita_aviso, fin_cartao_fatura, fin_cartao_fatura_item, fin_cartao_fatura_fechamento, fin_conta_pagar_baixa,
   fin_conta_pagar, fin_conta_pagar_versao, fin_socio_movimento IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM estoque_entrada_pago) THEN
+  IF EXISTS (SELECT 1 FROM estoque_entrada_pago) OR EXISTS (SELECT 1 FROM fin_compra_pago_desfeita_aviso) THEN
     RAISE EXCEPTION 'A 0243 não volta: há compra informada como já paga na entrada (o histórico não se apaga).';
   END IF;
   IF EXISTS (SELECT 1 FROM fin_cartao_fatura) OR EXISTS (SELECT 1 FROM fin_conta_pagar WHERE origem = 'fatura') THEN
@@ -21,6 +21,12 @@ BEGIN
   END IF;
 END $$;
 
+DROP TABLE fin_compra_pago_desfeita_aviso;
+DROP TRIGGER fin_conta_pagar_fatura_sem_cancelar ON fin_conta_pagar_cancelamento;
+DROP TRIGGER fin_despesa_fixa_versao_categoria_da_fatura ON fin_despesa_fixa_versao;
+DROP TRIGGER fin_conta_pagar_versao_categoria_da_fatura ON fin_conta_pagar_versao;
+DROP FUNCTION fin_conta_pagar_fatura_sem_cancelar();
+DROP FUNCTION fin_categoria_da_fatura_so_na_fatura();
 DROP TRIGGER fin_socio_movimento_estorno_depois ON fin_socio_movimento_estorno;
 DROP TRIGGER fin_socio_movimento_depois ON fin_socio_movimento;
 DROP TRIGGER fin_cartao_da_baixa_estorno ON fin_conta_pagar_baixa_estorno;
@@ -162,6 +168,7 @@ ALTER TABLE fin_conta_pagar_baixa DROP COLUMN socio_movimento_id;
 ALTER TABLE fin_conta_pagar_baixa ALTER COLUMN conta_financeira_id SET NOT NULL;
 
 DROP TABLE estoque_entrada_pago;
+DROP FUNCTION fin_compra_valor_da_entrada(bigint);
 DROP FUNCTION estoque_entrada_pago_regra();
 
 -- A categoria da fatura (nenhuma conta a usa: conferido acima) sai, e o contador das categorias volta ao que era.

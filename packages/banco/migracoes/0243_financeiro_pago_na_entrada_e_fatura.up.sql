@@ -34,6 +34,36 @@ SELECT g.id, g.tipo, 'Fatura do cartão de crédito', 'financeiras.fatura_cartao
   (SELECT coalesce(max(c.ordem), 0) + 1 FROM fin_categoria c WHERE c.pai_id = g.id), now(), now()
 FROM fin_categoria g WHERE g.chave = 'financeiras' AND g.pai_id IS NULL;
 
+-- A categoria da fatura só na conta da fatura (revisão do PR 813, B2): ninguém lança à mão uma "fatura" (nem na despesa fixa), que
+-- ficaria fora do resultado do mês sem ser fatura. E a conta da fatura não se cancela: o valor se corrige ao pagar (desconto ou
+-- acréscimo).
+CREATE FUNCTION fin_categoria_da_fatura_so_na_fatura() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM fin_categoria WHERE id = NEW.categoria_id AND chave = 'financeiras.fatura_cartao') THEN
+    RETURN NEW;
+  END IF;
+  IF TG_TABLE_NAME = 'fin_conta_pagar_versao' THEN
+    IF EXISTS (SELECT 1 FROM fin_conta_pagar WHERE id = NEW.conta_id AND origem = 'fatura') THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  IF true THEN
+    RAISE EXCEPTION 'A categoria "Fatura do cartão de crédito" é só da conta que nasce da fatura do cartão: escolha outra categoria.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER fin_conta_pagar_versao_categoria_da_fatura BEFORE INSERT ON fin_conta_pagar_versao FOR EACH ROW EXECUTE FUNCTION fin_categoria_da_fatura_so_na_fatura();
+CREATE TRIGGER fin_despesa_fixa_versao_categoria_da_fatura BEFORE INSERT ON fin_despesa_fixa_versao FOR EACH ROW EXECUTE FUNCTION fin_categoria_da_fatura_so_na_fatura();
+
+CREATE FUNCTION fin_conta_pagar_fatura_sem_cancelar() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM fin_conta_pagar WHERE id = NEW.conta_id AND origem = 'fatura') THEN
+    RAISE EXCEPTION 'A fatura não se cancela; corrija o valor (desconto ou acréscimo) ao pagar' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER fin_conta_pagar_fatura_sem_cancelar BEFORE INSERT ON fin_conta_pagar_cancelamento FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_fatura_sem_cancelar();
+
 -- ---------------------------------------------------------------- o "já pago" informado na entrada
 
 CREATE TABLE estoque_entrada_pago (
@@ -84,6 +114,18 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER estoque_entrada_pago_regra BEFORE INSERT ON estoque_entrada_pago FOR EACH ROW EXECUTE FUNCTION estoque_entrada_pago_regra();
+
+-- O valor da compra pela entrada (revisão do PR 813, B1): por item, o valor da correção de custo mais nova ou, sem correção, o
+-- informado na entrada (a mesma conta do worker, `compraSql` em financeiro-compras.ts). O pagamento sem aprovação só entra quando
+-- a conta da compra tem EXATAMENTE este valor (nunca o que alguém gravou na conta).
+CREATE FUNCTION fin_compra_valor_da_entrada(p_movimento bigint) RETURNS bigint LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce(sum(coalesce(cor.valor, ii.valor_centavos)), 0)::bigint
+  FROM estoque_entrada_item_informado ii
+  LEFT JOIN LATERAL (
+    SELECT ci.valor_informado AS valor FROM estoque_movimento_item ci JOIN estoque_movimento cm ON cm.id = ci.movimento_id
+    WHERE cm.tipo = 'custo' AND cm.corrige_custo_de = ii.movimento_id AND ci.item_id = ii.item_id ORDER BY ci.movimento_id DESC LIMIT 1) cor ON true
+  WHERE ii.movimento_id = p_movimento
+$$;
 
 -- ---------------------------------------------------------------- a baixa: pelo sócio e informada na entrada
 
@@ -145,7 +187,7 @@ BEGIN
       JOIN unidade u ON u.id = k.unidade_id
       WHERE k.id = NEW.conta_id AND k.xmin = pg_current_xact_id()::xid AND l.movimento_id = NEW.entrada_id
         AND p.forma IN ('conta', 'cartao') AND p.conta_financeira_id = NEW.conta_financeira_id AND p.por = NEW.por
-        AND NEW.dia = (m.criado_em AT TIME ZONE u.fuso_horario)::date) THEN
+        AND NEW.dia = (m.criado_em AT TIME ZONE u.fuso_horario)::date AND NEW.principal_centavos = fin_compra_valor_da_entrada(m.id)) THEN
       RAISE EXCEPTION 'O pagamento informado na entrada só entra junto da conta da compra, como foi informado.' USING ERRCODE = 'check_violation';
     END IF;
     sem_aprovacao := true;
@@ -254,7 +296,7 @@ BEGIN
       JOIN unidade u ON u.id = k.unidade_id
       WHERE k.id = NEW.conta_pagar_id AND k.unidade_id = NEW.unidade_id AND k.xmin = pg_current_xact_id()::xid
         AND p.forma = 'socio' AND p.socio_id = NEW.socio_id AND p.por = NEW.por
-        AND NEW.dia = (m.criado_em AT TIME ZONE u.fuso_horario)::date)) THEN
+        AND NEW.dia = (m.criado_em AT TIME ZONE u.fuso_horario)::date AND NEW.valor_centavos = fin_compra_valor_da_entrada(m.id))) THEN
     RAISE EXCEPTION 'Só os sócios lançam o movimento dos sócios.' USING ERRCODE = 'check_violation';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM usuario_perfil up WHERE up.usuario_id = NEW.socio_id AND up.unidade_id = NEW.unidade_id
@@ -335,15 +377,18 @@ CREATE TRIGGER fin_cartao_fatura_sem_truncate BEFORE TRUNCATE ON fin_cartao_fatu
 CREATE TABLE fin_cartao_fatura_item (
   id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   fatura_id      bigint NOT NULL REFERENCES fin_cartao_fatura (id),
-  tipo           text NOT NULL CHECK (tipo IN ('pagamento', 'pagamento_estorno', 'socio', 'socio_estorno')),
+  -- credito: o crédito da fatura anterior que fechou negativa (revisão do PR 813, L1).
+  tipo           text NOT NULL CHECK (tipo IN ('pagamento', 'pagamento_estorno', 'socio', 'socio_estorno', 'credito')),
   baixa_id       bigint REFERENCES fin_conta_pagar_baixa (id),
   movimento_id   integer REFERENCES fin_socio_movimento (id),
+  credito_de     bigint UNIQUE REFERENCES fin_cartao_fatura (id),
   valor_centavos bigint NOT NULL CHECK (valor_centavos <> 0 AND abs(valor_centavos) <= 300000000000),
   -- O dia em que entrou (o do pagamento ou do movimento; no estorno, o dia do estorno na loja).
   dia            date NOT NULL,
   por            integer NOT NULL REFERENCES usuario (id),
   em             timestamptz NOT NULL DEFAULT clock_timestamp(),
-  CONSTRAINT fin_cartao_fatura_item_origem CHECK ((tipo IN ('pagamento', 'pagamento_estorno')) = (baixa_id IS NOT NULL) AND (tipo IN ('socio', 'socio_estorno')) = (movimento_id IS NOT NULL)),
+  CONSTRAINT fin_cartao_fatura_item_origem CHECK ((tipo IN ('pagamento', 'pagamento_estorno')) = (baixa_id IS NOT NULL) AND (tipo IN ('socio', 'socio_estorno')) = (movimento_id IS NOT NULL)
+    AND (tipo = 'credito') = (credito_de IS NOT NULL)),
   CONSTRAINT fin_cartao_fatura_item_sinal CHECK ((tipo IN ('pagamento', 'socio')) = (valor_centavos > 0))
 );
 CREATE UNIQUE INDEX fin_cartao_fatura_item_da_baixa ON fin_cartao_fatura_item (tipo, baixa_id) WHERE baixa_id IS NOT NULL;
@@ -352,7 +397,8 @@ CREATE INDEX fin_cartao_fatura_item_fatura ON fin_cartao_fatura_item (fatura_id,
 CREATE TRIGGER fin_cartao_fatura_item_imutavel BEFORE UPDATE OR DELETE ON fin_cartao_fatura_item FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_cartao_fatura_item_sem_truncate BEFORE TRUNCATE ON fin_cartao_fatura_item FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- A fatura fechada: o total e a conta a pagar dela (sem conta quando o total é zero ou negativo, um crédito). Uma vez só.
+-- A fatura fechada: o total e a conta a pagar dela (sem conta quando o total é zero ou negativo; o negativo passa como crédito para
+-- a fatura seguinte). Uma vez só.
 CREATE TABLE fin_cartao_fatura_fechamento (
   fatura_id      bigint PRIMARY KEY REFERENCES fin_cartao_fatura (id),
   conta_pagar_id integer UNIQUE REFERENCES fin_conta_pagar (id),
@@ -522,6 +568,8 @@ DECLARE
   categoria integer;
   autor integer;
   versao_id bigint;
+  proxima date;
+  fat bigint;
 BEGIN
   SELECT * INTO f FROM fin_cartao_fatura WHERE id = p_fatura;
   IF f.id IS NULL THEN
@@ -540,6 +588,22 @@ BEGIN
   END IF;
   SELECT coalesce(sum(i.valor_centavos), 0) INTO total_centavos FROM fin_cartao_fatura_item i WHERE i.fatura_id = f.id;
   conta_id := NULL;
+  -- Fechou negativa (os estornos passaram das compras; revisão do PR 813, L1): o crédito passa para a fatura seguinte do cartão
+  -- (a primeira que ainda não fechou depois desta), como um item, e a conta dela já sai com o desconto.
+  IF total_centavos < 0 THEN
+    proxima := fin_cartao_proximo_dia(f.fechamento, c.dia_fechamento);
+    LOOP
+      SELECT x.id INTO fat FROM fin_cartao_fatura x WHERE x.cartao_id = f.cartao_id AND x.fechamento = proxima;
+      EXIT WHEN fat IS NULL OR NOT EXISTS (SELECT 1 FROM fin_cartao_fatura_fechamento y WHERE y.fatura_id = fat);
+      proxima := fin_cartao_proximo_dia(proxima, c.dia_fechamento);
+      fat := NULL;
+    END LOOP;
+    IF fat IS NULL THEN
+      INSERT INTO fin_cartao_fatura (cartao_id, fechamento, vencimento) VALUES (f.cartao_id, proxima, fin_cartao_proximo_dia(proxima, c.dia_vencimento)) RETURNING id INTO fat;
+    END IF;
+    INSERT INTO fin_cartao_fatura_item (fatura_id, tipo, credito_de, valor_centavos, dia, por)
+    VALUES (fat, 'credito', f.id, total_centavos, f.fechamento, (SELECT i.por FROM fin_cartao_fatura_item i WHERE i.fatura_id = f.id ORDER BY i.id DESC LIMIT 1));
+  END IF;
   IF total_centavos > 0 THEN
     SELECT id INTO categoria FROM fin_categoria WHERE chave = 'financeiras.fatura_cartao';
     SELECT i.por INTO autor FROM fin_cartao_fatura_item i WHERE i.fatura_id = f.id AND i.valor_centavos > 0 ORDER BY i.id LIMIT 1;
@@ -585,6 +649,11 @@ BEGIN
   IF parcelas <> 1 THEN
     RETURN 'a conta da compra não nasceu com uma parcela só';
   END IF;
+  -- O valor é o da compra na entrada, nunca o que alguém gravou na conta (revisão do PR 813, B1): diferente, recusa.
+  IF valor IS DISTINCT FROM fin_compra_valor_da_entrada(k.movimento_id) THEN
+    RAISE EXCEPTION 'O valor da conta (% centavos) não é o da compra na entrada (% centavos): o pagamento informado não é registrado.', valor, fin_compra_valor_da_entrada(k.movimento_id)
+      USING ERRCODE = 'check_violation';
+  END IF;
   IF p.forma = 'socio' THEN
     IF NOT EXISTS (SELECT 1 FROM usuario_perfil up WHERE up.usuario_id = p.socio_id AND up.unidade_id = k.unidade_id
                    AND up.removido_em IS NULL AND up.perfil_codigo IN ('dono', 'gerente_geral')) THEN
@@ -608,6 +677,16 @@ BEGIN
   RETURN 'pago';
 END $$;
 REVOKE ALL ON FUNCTION fin_compra_pagar_na_entrada(integer) FROM PUBLIC;
+
+-- A entrada com "já pago" desfeita antes de a conta nascer (revisão do PR 813): o financeiro é avisado uma vez (confira se o
+-- dinheiro saiu). Só o worker grava a marca, junto do aviso.
+CREATE TABLE fin_compra_pago_desfeita_aviso (
+  movimento_id bigint PRIMARY KEY REFERENCES estoque_movimento (id),
+  aviso_id     bigint NOT NULL UNIQUE REFERENCES aviso (id),
+  em           timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TRIGGER fin_compra_pago_desfeita_aviso_imutavel BEFORE UPDATE OR DELETE ON fin_compra_pago_desfeita_aviso FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER fin_compra_pago_desfeita_aviso_sem_truncate BEFORE TRUNCATE ON fin_compra_pago_desfeita_aviso FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- ---------------------------------------------------------------- o que já existe: os aportes que pagaram uma conta
 

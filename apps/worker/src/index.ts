@@ -185,7 +185,7 @@ await agendarTarefas(boss, fuso, [
       const r = await lancarComprasRecebidas(db);
       // A compra com valor há mais de 24 horas sem virar conta é alerta no registro, não linha comum (3ª rodada do PR 768, L1).
       if (r.atrasadas > 0) log("aviso", "compra com valor há mais de 24 horas sem virar conta a pagar: o financeiro foi avisado (ela continua na fila)", r);
-      else if (r.criadas + r.canceladas + r.versoes + r.avisos + r.falhas + r.passageiras + r.semValor > 0) log("info", "compras recebidas lançadas no financeiro", r);
+      else if (r.criadas + r.canceladas + r.versoes + r.avisos + r.falhas + r.passageiras + r.semValor + r.pagasDesfeitas > 0) log("info", "compras recebidas lançadas no financeiro", r);
     },
   },
   // A fatura do cartão de crédito da empresa (E30 PR 6b, D25 e R9): no dia do fechamento (no dia da loja), a fatura vira UMA conta

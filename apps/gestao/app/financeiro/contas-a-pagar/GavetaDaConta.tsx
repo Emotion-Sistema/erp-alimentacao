@@ -590,7 +590,8 @@ function AbaDaConta({
               Mudar
             </Botao>
           )}
-          {conta.podeMudar && (
+          {/* A fatura do cartão não se cancela (revisão do PR 813, B2): o valor se corrige ao pagar. */}
+          {conta.podeMudar && conta.origem !== "fatura" && (
             <Botao
               variante="secundario"
               onClick={() => setAcao("cancelar")}

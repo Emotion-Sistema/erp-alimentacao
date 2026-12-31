@@ -143,7 +143,7 @@ export const ESCRITAS_DO_WORKER: string[] = [
   "estoque_reserva_fim:INSERT", "estoque_saldo:INSERT UPDATE", "etiqueta_produto:UPDATE", "etiqueta_sequencia:INSERT UPDATE",
   "fin_automatico_aviso:INSERT(alvo,aviso_id,origem,tipo)", "fin_automatico_tentativa:INSERT(alvo,erro,origem)",
   "fin_compra_demora_aviso:INSERT(aviso_id,movimento_id)", "fin_compra_falha_aviso:INSERT(aviso_id,movimento_id)",
-  "fin_compra_sem_prazo_aviso:INSERT(aviso_id,conta_id)", "fin_compra_sem_valor_aviso:INSERT(aviso_id,movimento_id)",
+  "fin_compra_pago_desfeita_aviso:INSERT(aviso_id,movimento_id)", "fin_compra_sem_prazo_aviso:INSERT(aviso_id,conta_id)", "fin_compra_sem_valor_aviso:INSERT(aviso_id,movimento_id)",
   "fin_compra_tentativa:INSERT(erro,movimento_id)", "fin_conta_pagar:INSERT(criado_por,origem,unidade_id) UPDATE",
   "fin_conta_pagar_aprovacao:INSERT(conta_id,por,versao)",
   "fin_conta_pagar_aviso:INSERT(aviso_id,conta_id,dia,falta_centavos,parcela,tipo,vencimento,versao)",
@@ -607,6 +607,9 @@ export const PERMISSOES_DAS_TABELAS = `
         REVOKE INSERT, UPDATE ON estoque_entrada_pago, fin_cartao_fatura, fin_cartao_fatura_item, fin_cartao_fatura_fechamento FROM erp_app, erp_worker;
         GRANT INSERT (movimento_id, forma, conta_financeira_id, socio_id, por) ON estoque_entrada_pago TO erp_app;
         REVOKE ALL ON fin_cartao_fatura_item FROM erp_worker;
+        -- A entrada com "já pago" desfeita antes de a conta nascer (revisão do PR 813): só o worker grava a marca do aviso.
+        REVOKE INSERT, UPDATE ON fin_compra_pago_desfeita_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (movimento_id, aviso_id) ON fin_compra_pago_desfeita_aviso TO erp_worker;
       END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,

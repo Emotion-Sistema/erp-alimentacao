@@ -42,8 +42,10 @@ const dma = (dia: string) => dia.split("-").reverse().join("/");
  */
 export const textoDaFaturaQueFechou = (cartao: string, fechamento: string, contaId: number, totalCentavos: number, vencimento: string) =>
   `A fatura do cartão ${textoDaConta(cartao, 60)} fechou em ${dma(fechamento)}: ${reais(totalCentavos)}, conta a pagar nº ${contaId}, vence em ${dma(vencimento)}. As compras dela já estão pagas no cartão: confira com a fatura do banco e pague só esta conta.`;
-export const textoDaFaturaComCredito = (cartao: string, fechamento: string, totalCentavos: number) =>
-  `A fatura do cartão ${textoDaConta(cartao, 60)} fechou em ${dma(fechamento)} com crédito de ${reais(-totalCentavos)} (os estornos passaram das compras): nenhuma conta foi criada. Confira com a fatura do banco.`;
+export const textoDaFaturaComCredito = (cartao: string, fechamento: string, totalCentavos: number, proxima: string) =>
+  `A fatura do cartão ${textoDaConta(cartao, 60)} fechou em ${dma(fechamento)} com crédito de ${reais(-totalCentavos)} (os estornos passaram das compras): nenhuma conta foi criada, e o crédito passa para a fatura que fecha em ${dma(proxima)} (a conta dela já sai com o desconto). Confira com a fatura do banco.`;
+/** O item do movimento de sócio para quem não tem `financeiro.socios` (revisão do PR 813, L2; R6): sem autor e sem descrição. */
+export const ITEM_RESTRITO_AOS_SOCIOS = "Item restrito aos sócios";
 
 /**
  * Uma volta do worker: fecha as faturas cujo dia de fechamento já chegou (no dia da loja), uma transação por fatura (uma falha
@@ -96,13 +98,19 @@ export async function fecharFaturasDoCartao(db: Banco): Promise<{ fechadas: numb
           });
         } else if (total < 0) {
           feitos.creditos++;
+          // O crédito passou para a fatura seguinte (a 0243 pôs o item nela; revisão do PR 813, L1).
+          const proxima = (
+            await sql<{ id: string; fechamento: string }>`
+              SELECT x.id::text, to_char(x.fechamento, 'YYYY-MM-DD') AS fechamento FROM fin_cartao_fatura_item i JOIN fin_cartao_fatura x ON x.id = i.fatura_id
+              WHERE i.credito_de = ${p.id}::bigint`.execute(trx)
+          ).rows[0]!;
           await criarAlerta(trx, {
             unidadeId: f.unidade_id,
             paraCargos: CARGOS_DO_AVISO_DA_COMPRA,
             tipo: TIPO_DO_AVISO_DA_FATURA.credito,
             prioridade: "normal",
-            texto: textoDaFaturaComCredito(f.cartao, f.fechamento, total),
-            dados: { faturaId: Number(p.id) },
+            texto: textoDaFaturaComCredito(f.cartao, f.fechamento, total, proxima.fechamento),
+            dados: { faturaId: Number(p.id), faturaSeguinteId: Number(proxima.id) },
           });
         }
       });
@@ -129,6 +137,7 @@ type ItemSql = {
   valor: string;
   dia: string;
   por: string;
+  credito_de: string | null;
 };
 
 /** Os itens das faturas (a descrição e o sócio do movimento de sócio só para quem tem `financeiro.socios`). */
@@ -138,7 +147,8 @@ async function itensDasFaturas(db: Banco, faturas: string[], veSocios: boolean):
   const r = (
     await sql<ItemSql>`
       SELECT i.id::text, i.fatura_id::text, i.tipo, b.conta_id, coalesce(v.descricao, sm.descricao) AS descricao, s.nome AS socio,
-        i.valor_centavos::text AS valor, to_char(i.dia, 'YYYY-MM-DD') AS dia, u.nome AS por
+        i.valor_centavos::text AS valor, to_char(i.dia, 'YYYY-MM-DD') AS dia, u.nome AS por,
+        (SELECT to_char(a.fechamento, 'DD/MM/YYYY') FROM fin_cartao_fatura a WHERE a.id = i.credito_de) AS credito_de
       FROM fin_cartao_fatura_item i JOIN usuario u ON u.id = i.por
       LEFT JOIN fin_conta_pagar_baixa b ON b.id = i.baixa_id
       LEFT JOIN fin_conta_pagar_versao v ON v.conta_id = b.conta_id AND v.versao = b.versao
@@ -151,8 +161,14 @@ async function itensDasFaturas(db: Banco, faturas: string[], veSocios: boolean):
       id: Number(x.id),
       tipo: x.tipo,
       contaPagarId: x.conta_id,
-      // R6: o movimento do sócio sem o nome e sem a descrição para quem não vê o movimento dos sócios.
-      descricao: doSocio && !veSocios ? "Movimento de sócio" : `${x.descricao ?? ""}${doSocio && x.socio ? ` (sócio ${x.socio})` : ""}`,
+      // R6 (revisão do PR 813, L2): o movimento do sócio sem o nome, sem a descrição e sem o autor para quem não vê o movimento
+      // dos sócios; o valor fica (o total da fatura já o revela, e o financeiro precisa pagar a fatura).
+      descricao:
+        x.tipo === "credito"
+          ? `Crédito da fatura que fechou em ${x.credito_de}`
+          : doSocio && !veSocios
+            ? ITEM_RESTRITO_AOS_SOCIOS
+            : `${x.descricao ?? ""}${doSocio && x.socio ? ` (sócio ${x.socio})` : ""}`,
       valorCentavos: Number(x.valor),
       dia: x.dia,
       por: doSocio && !veSocios ? null : x.por,

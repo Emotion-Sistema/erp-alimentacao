@@ -540,7 +540,7 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   `fin_cartao_fatura_fechar` e `fin_compra_pagar_na_entrada` (FUNCOES_DO_WORKER) e não lê os itens da fatura.
 
 ### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
-Os números até a D150 já estão usados (na main, pelo PR 14, a conciliação): este adendo segue da D151.
+Os números até a D148 já estão usados (na main, pelo PR 14, a conciliação): este adendo segue da D149.
 - **D149. A compra paga na entrada nasce paga SEM aprovação:** o dinheiro já saiu (a aprovação autoriza um pagamento; aqui não há
   o que autorizar). O pagamento fica registrado por quem deu a entrada, no dia da entrada (no fuso da loja), e a conta vence nesse
   dia. O banco só aceita esse pagamento sem aprovação quando ele é exatamente o informado, na conta que nasceu agora. O que passa
@@ -569,7 +569,8 @@ Os números até a D150 já estão usados (na main, pelo PR 14, a conciliação)
   hora em hora).
 - **D156. O estorno no cartão:** o estorno de um pagamento no cartão (ou de uma retirada no cartão) entra como crédito na mesma
   fatura, se ela ainda não fechou; senão, na fatura aberta do dia do estorno (como o banco faz). A fatura que fecha com total zero
-  ou negativo não vira conta (o crédito avisa o financeiro e não passa para a fatura seguinte).
+  ou negativo não vira conta. **Corrigida na revisão do PR 813 (L1):** o crédito da fatura que fecha negativa passa para a fatura
+  seguinte, como um item, e a conta dela já sai com o desconto.
 - **D157. O pagamento registrado com data antiga:** entra na fatura do dia dele; se ela já fechou, ou se nem existe e o vencimento
   dela já passou, vai para a próxima fatura aberta (não nasce uma fatura já vencida).
 - **D158. O cartão sem os dois dias cadastrados não é usado** (o pagamento de uma conta, o "já pago" e a retirada do sócio): o
@@ -579,11 +580,13 @@ Os números até a D150 já estão usados (na main, pelo PR 14, a conciliação)
 - **D160. A conta da fatura:** "quem lançou" é quem registrou o primeiro valor dela (pela D14, essa pessoa não aprova; outro sócio
   ou o programador aprova); a categoria é a nova categoria fixa "Fatura do cartão de crédito" (grupo Financeiras), fora do
   resultado; a competência é o mês do fechamento; a descrição, "Fatura do cartão X (fechou em dd/mm/aaaa)". O financeiro pode mudar
-  a conta da fatura (com motivo) para o valor da fatura do banco.
+  a conta da fatura (com motivo) para o valor da fatura do banco. **Revisão do PR 813 (B2):** a categoria só na conta da fatura, e
+  a fatura não se cancela.
 - **D161. O aporte não entra no cartão de crédito** (só no banco ou no cofre): a decisão do coordenador no PR 9b, que estava só na
   tela, agora também no banco.
 - **D162. A retirada e o pró-labore do sócio no cartão** entram na fatura; quem não tem `financeiro.socios` vê o item como
-  "Movimento de sócio", com o valor (o total da fatura precisa dele), sem o nome, a descrição nem quem registrou (R6).
+  "Item restrito aos sócios", com o valor (o total da fatura precisa dele), sem o nome, a descrição nem quem registrou (R6;
+  ajustada pela revisão do PR 813, L2, abaixo).
 - **D163. A tela das faturas** (a lista das faturas abertas e fechadas de cada cartão) fica para um PR seguinte: este entrega a rota,
   a fatura na gaveta da conta a pagar (com o que entrou nela), o aviso e, na gaveta de cada pagamento no cartão, em que fatura ele
   entra. O campo "Já pago" na entrada de mercadoria entra neste PR.
@@ -597,6 +600,8 @@ Os números até a D150 já estão usados (na main, pelo PR 14, a conciliação)
   sem o aviso das 3 falhas da compra (o fechamento só grava a conta e a marca; um erro aí é defeito, não dado).
 - **Até o código novo entrar no ar junto da migração**, o código antigo lê o resultado pelo aporte e pela baixa (contaria duas vezes
   a conta paga pelo sócio): a 0243 e o código vão juntos na mesma implantação.
+- **A compra parcelada no cartão entra inteira na primeira fatura** (revisão do PR 813, L3): o sistema não divide a compra pelas
+  parcelas do cartão. O coordenador vai perguntar ao responsável se eles parcelam no cartão.
 - **A conciliação (PR 14, 0239) e o pagamento pelo sócio:** a baixa pelo sócio não tem conta do financeiro (`conta_financeira_id`
   nulo), e a comparação `b.conta_financeira_id <> l.conta_id` da 0239 deixaria passar o nulo. O domínio já recusava (a conta do
   pagamento tem de ser a da linha); a 0243 acrescenta a recusa no banco (`fin_conciliacao_item_sem_socio`): o pagamento pelo
@@ -615,10 +620,33 @@ Os números até a D150 já estão usados (na main, pelo PR 14, a conciliação)
   pôde ser registrado; os textos dos avisos; a fatura que fecha no dia do fechamento no fuso da loja (não antes; três workers, uma
   conta); pagar a fatura não paga de novo as compras e o resultado não a soma; a virada do dia (23:59:59,999 e 00:00 no fuso da loja)
   e a do mês; a retirada no cartão; o sócio; a corrida (cartão, banco e aporte ao mesmo tempo, 15 rodadas).
+- Depois da revisão do PR 813: `migracao-0243.teste.ts` passou a 9 testes (B2 e L1) e `financeiro-compras-pago.teste.ts` a 12
+  (B1 nas três formas com o login do worker, B2, L2 e a entrada desfeita), com uma sabotagem para cada bloqueante.
 - Testes ajustados: `financeiro-socios.teste.ts` (a conta paga pelo sócio aparece paga), `financeiro-resultado.teste.ts` (a conta à
   parte lê o pagamento pelo sócio pelo aporte e prova que entra uma vez só), `financeiro-contas-a-pagar-pagar.teste.ts` (o cartão
   com os dias), `financeiro-contas.teste.ts` (a categoria fixa nova), `agendadas.teste.ts` (a fila nova) e `matriz-api.teste.ts`
   (as 2 rotas novas).
+
+### Revisão do PR 813 (reprovado; nenhum pagamento em dobro; decisões do coordenador)
+- **B1: o valor do pagamento sem aprovação é o da compra na entrada.** `fin_compra_pagar_na_entrada` (e as exceções da baixa e do
+  aporte) comparam o valor da conta com o da compra calculado pela entrada, com as correções de custo (`fin_compra_valor_da_entrada`,
+  a mesma conta do worker); diferente, recusa. Antes, o worker invadido gravava uma conta de R$ 999.999,00 para uma entrada de
+  R$ 10,00 e o pagamento entrava sem aprovação. Teste com o login do worker nas três formas (banco, cartão e sócio).
+- **B2: a fatura lançada à mão ou cancelada.** A categoria "Fatura do cartão de crédito" é recusada em toda conta que não seja de
+  origem "fatura": ao lançar, na despesa fixa e ao mudar a conta, no domínio e no banco; ela saiu das listas de lançamento à mão
+  (contas a pagar e despesas fixas). A conta da fatura não se cancela: "A fatura não se cancela; corrija o valor (desconto ou
+  acréscimo) ao pagar" (o botão Cancelar some na gaveta dela).
+- **L1: o crédito da fatura** que fecha negativa passa para a fatura seguinte do cartão (a primeira que ainda não fechou), como um
+  item "Crédito da fatura que fechou em dd/mm/aaaa"; a conta dela já sai com o desconto (R$ 50 de crédito numa fatura de R$ 100: a
+  conta sai com R$ 50). O aviso diz em que fatura o crédito entrou.
+- **L2 (hipótese, aguarda o "ok" do responsável): a retirada do sócio no cartão.** Para quem não tem `financeiro.socios`, o item
+  aparece como "Item restrito aos sócios", sem autor e sem descrição; quando o primeiro valor da conta da fatura é de um sócio,
+  "quem lançou" (e o autor da versão 1) aparece como "Restrito aos sócios". **O valor continua à vista:** o total da fatura já o
+  revela, e o financeiro precisa pagar a fatura.
+- **L3:** o limite da compra parcelada no cartão (acima).
+- **A entrada com "já pago" desfeita antes de a conta nascer:** o financeiro recebe, uma vez por entrada, "A entrada nº X foi
+  desfeita; ela tinha pagamento informado (forma). Confira se o dinheiro saiu." (marca `fin_compra_pago_desfeita_aviso`, que só o
+  worker grava).
 
 ## Adendo do PR 7 (30/12/2026): despesas fixas e rateio (H13 ajustada pela resposta R5; a exceção da H3)
 ### Decisão
@@ -1592,7 +1620,7 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   valor e por dia (nunca todas contra todas). Medido: um mês com 110 vendas por dia e uma linha por venda, com só 5 preços (o pior
   caso: 3.410 linhas x 3.410 valores a receber, 491.260 pares possíveis) leva de 0,6 a 0,9 s na função; com valores todos diferentes,
   18 ms. Hipótese D142.
-- **D130 ajustada:** o depósito do cofre pede **observação** (no domínio e no banco, `fin_conciliacao_deposito_explica`); a leitura
+- **D130 (ajustada pela D143):** o depósito do cofre pede **observação** (no domínio e no banco, `fin_conciliacao_deposito_explica`); a leitura
   traz a lista e o total dos depósitos do cofre do período, em todas as contas de banco da loja. O coordenador pergunta ao
   responsável se o depósito deve ser lançado antes (então ele vira item e ganha a sugestão). Hipótese D143.
 - **L1, o buraco no extrato:** "sem par no extrato" só vale num dia coberto pela união dos períodos das importações que valem da

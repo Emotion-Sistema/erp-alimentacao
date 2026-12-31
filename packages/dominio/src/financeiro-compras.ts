@@ -70,6 +70,7 @@ export const TIPO_DO_AVISO_DA_COMPRA = {
   sem_valor: "fin.conta_pagar.compra_sem_valor",
   pago_nao_registrado: "fin.conta_pagar.compra_pago_nao_registrado",
   aporte_na_entrada: "fin.socio.aporte_na_entrada",
+  pago_desfeita: "fin.conta_pagar.compra_pago_desfeita",
 } as const;
 /**
  * Quem recebe os avisos da compra (D45): os sócios, o administrador, o financeiro e o programador, os mesmos do aviso de
@@ -627,13 +628,50 @@ async function avisarComprasSemValor(db: Banco): Promise<number> {
 }
 
 /**
+ * A entrada com "já pago" desfeita antes de a conta da compra nascer (revisão do PR 813): não há conta para acertar, e o dinheiro
+ * pode ter saído. O financeiro é avisado UMA vez por entrada (a marca `fin_compra_pago_desfeita_aviso`, sob a trava da entrada).
+ * Devolve quantas avisou.
+ */
+export const textoDaEntradaPagaDesfeita = (movimentoId: string, como: string) =>
+  `A entrada nº ${movimentoId} foi desfeita; ela tinha pagamento informado (${como}). Confira se o dinheiro saiu.`;
+async function avisarPagasDesfeitas(db: Banco): Promise<number> {
+  const lista = (
+    await sql<{ id: string }>`
+      SELECT m.id::text AS id FROM estoque_movimento m JOIN estoque_entrada_pago p ON p.movimento_id = m.id CROSS JOIN fin_compra_inicio i
+      WHERE m.tipo = 'entrada' AND m.criado_em >= i.desde
+        AND EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)
+        AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM fin_compra_pago_desfeita_aviso a WHERE a.movimento_id = m.id)
+      ORDER BY m.id LIMIT ${COMPRAS_POR_VOLTA}`.execute(db)
+  ).rows;
+  let n = 0;
+  for (const a of lista)
+    n += await db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_compra:${a.id}`}))`.execute(trx);
+      const e = (
+        await sql<{ unidade_id: number } & PagoDaEntrada>`
+          SELECT u.id AS unidade_id, ${PAGO_DA_ENTRADA}
+          FROM estoque_movimento m CROSS JOIN LATERAL (SELECT id FROM unidade ORDER BY id LIMIT 1) u
+          WHERE m.id = ${a.id}::bigint
+            AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = m.id)
+            AND NOT EXISTS (SELECT 1 FROM fin_compra_pago_desfeita_aviso x WHERE x.movimento_id = m.id)`.execute(trx)
+      ).rows[0];
+      if (!e?.pago_forma) return 0;
+      const avisoId = await avisar(trx, e.unidade_id, "pago_desfeita", textoDaEntradaPagaDesfeita(a.id, comoFoiPago(e.pago_forma, e.pago_conta, e.pago_socio)), { entradaId: a.id });
+      await sql`INSERT INTO fin_compra_pago_desfeita_aviso (movimento_id, aviso_id) VALUES (${a.id}::bigint, ${avisoId}::bigint)`.execute(trx);
+      return 1;
+    });
+  return n;
+}
+
+/**
  * Uma volta. `agora` (só para os testes) é o instante da volta para a espera entre as tentativas; sem ele, o relógio do banco.
  */
 export async function lancarComprasRecebidas(
   db: Banco,
   opcoes: { agora?: Date } = {},
-): Promise<{ criadas: number; canceladas: number; versoes: number; avisos: number; falhas: number; passageiras: number; atrasadas: number; semValor: number }> {
-  const feitos = { criadas: 0, canceladas: 0, versoes: 0, avisos: 0, falhas: 0, passageiras: 0, atrasadas: 0, semValor: 0 };
+): Promise<{ criadas: number; canceladas: number; versoes: number; avisos: number; falhas: number; passageiras: number; atrasadas: number; semValor: number; pagasDesfeitas: number }> {
+  const feitos = { criadas: 0, canceladas: 0, versoes: 0, avisos: 0, falhas: 0, passageiras: 0, atrasadas: 0, semValor: 0, pagasDesfeitas: 0 };
   const erros = new ItensComErro();
   const agora = sql`coalesce(${opcoes.agora ? opcoes.agora.toISOString() : null}::timestamptz, clock_timestamp())`;
   /** A falha passageira não conta (L1); a outra é registrada. */
@@ -689,6 +727,10 @@ export async function lancarComprasRecebidas(
   // A compra com fornecedor e sem nenhum custo: um aviso por entrada (D41 atualizada).
   await erros.tentar("compras sem valor", async () => {
     feitos.semValor = await avisarComprasSemValor(db);
+  });
+  // A entrada com "já pago" desfeita antes de a conta nascer: o financeiro confere se o dinheiro saiu (revisão do PR 813).
+  await erros.tentar("compras pagas desfeitas", async () => {
+    feitos.pagasDesfeitas = await avisarPagasDesfeitas(db);
   });
   erros.conferir();
   return feitos;

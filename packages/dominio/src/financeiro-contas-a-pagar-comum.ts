@@ -24,6 +24,10 @@ export function situacaoDaContaAPagar(c: { cancelada: boolean; aprovada: boolean
   return c.aprovada ? "aprovada" : "a_aprovar";
 }
 
+/** A categoria fixa da fatura do cartão (E30 PR 6b): só a conta que nasce da fatura a usa (revisão do PR 813, B2). */
+export const CATEGORIA_DA_FATURA = "financeiras.fatura_cartao";
+export const MENSAGEM_DA_FATURA_SEM_CANCELAR = "A fatura não se cancela; corrija o valor (desconto ou acréscimo) ao pagar";
+
 export const LIMITES_DA_CONTA_A_PAGAR = {
   parcelasMaximo: 60,
   descricaoMinima: 3,

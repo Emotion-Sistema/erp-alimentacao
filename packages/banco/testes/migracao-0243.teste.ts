@@ -62,14 +62,14 @@ async function base() {
 type Base = Awaited<ReturnType<typeof base>>;
 
 /** Uma conta a pagar à mão (lançada pelo financeiro, aprovada por um sócio se `aprovada`), com uma parcela. */
-async function contaAPagar(b: Base, valor: number, aprovada = true): Promise<number> {
+async function contaAPagar(b: Base, valor: number, aprovada = true, categoria = b.categoria): Promise<number> {
   await c.query("BEGIN");
   try {
     const id = (await q<{ id: number }>("INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES ($1, 'manual', $2) RETURNING id", [b.unidade, b.pessoas.financeiro]))[0]!.id;
     const v = (
       await q<{ id: string }>(
         "INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, chave, por) VALUES ($1, 1, $2, 'Conta M243', date_trunc('month', current_date), $3, 1, $4, $5) RETURNING id",
-        [id, b.categoria, valor, `m243-conta-${++n}-${id}-chave`, b.pessoas.financeiro],
+        [id, categoria, valor, `m243-conta-${++n}-${id}-chave`, b.pessoas.financeiro],
       )
     )[0]!.id;
     await q("INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) VALUES ($1, 1, current_date + 10, $2)", [v, valor]);
@@ -310,6 +310,79 @@ describe("migração 0243: o já pago na entrada, o pagamento pelo sócio e a fa
       // O aporte em nome de quem não é sócio, fora do caminho da entrada: recusado como sempre.
       await expect(aporte(x, b, { conta: b.banco, por: b.pessoas.gerente })).rejects.toThrow(/Só os sócios lançam/);
     });
+  });
+
+  it("a categoria da fatura só na conta da fatura (nem à mão, nem na despesa fixa); a fatura não se cancela (revisão do PR 813, B2)", { timeout: 120_000 }, async () => {
+    const b = await base();
+    await c.query(PERMISSOES_DAS_TABELAS);
+    const daFatura = (await q<{ id: number }>("SELECT id FROM fin_categoria WHERE chave = 'financeiras.fatura_cartao'"))[0]!.id;
+    // À mão, na categoria da fatura: recusado (o lançamento e a versão nova de uma conta à mão).
+    await expect(contaAPagar(b, 1_000, false, daFatura)).rejects.toThrow(/só da conta que nasce da fatura/);
+    const manual = await contaAPagar(b, 1_000, false);
+    await comoPapel("erp_app", async (x) => {
+      await expect(
+        x.query("INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por) VALUES ($1, 2, $2, 'Conta M243', date_trunc('month', current_date), 1000, 1, 'Mudei', $3, $4)", [manual, daFatura, `m243-mudar-${++n}-chave-envio`, b.pessoas.financeiro]),
+      ).rejects.toThrow(/só da conta que nasce da fatura/);
+      // Na despesa fixa: recusado.
+      await x.query("BEGIN");
+      try {
+        const d = (await x.query<{ id: number }>("INSERT INTO fin_despesa_fixa (unidade_id, criado_por) VALUES ($1, $2) RETURNING id", [b.unidade, b.pessoas.administrador])).rows[0]!.id;
+        await expect(
+          x.query("INSERT INTO fin_despesa_fixa_versao (despesa_id, versao, categoria_id, descricao, valor_centavos, dia_vencimento, repetir, desde, chave, por) VALUES ($1, 1, $2, 'Despesa M243', 1000, 10, false, NULL, $3, $4)", [d, daFatura, `m243-despesa-${++n}-chave`, b.pessoas.administrador]),
+        ).rejects.toThrow(/só da conta que nasce da fatura/);
+      } finally {
+        await x.query("ROLLBACK");
+      }
+    });
+    // A conta da fatura (com a categoria dela) nasce pelo fechamento; não se cancela.
+    const hoje = (await q<{ d: number; ontem: string }>("SELECT extract(day FROM (clock_timestamp() AT TIME ZONE u.fuso_horario)::date)::int AS d, to_char((clock_timestamp() AT TIME ZONE u.fuso_horario)::date - 1, 'YYYY-MM-DD') AS ontem FROM unidade u WHERE u.id = $1", [b.unidade]))[0]!;
+    const cartao = (await q<{ id: number }>("INSERT INTO fin_conta (unidade_id, tipo, nome, dia_fechamento, dia_vencimento, criado_por, atualizado_por) VALUES ($1, 'cartao_credito', $2, $3, 28, $4, $4) RETURNING id", [b.unidade, `Cartão B2 M243 ${++n}`, hoje.d, b.pessoas.dono]))[0]!.id;
+    const paga = await contaAPagar(b, 2_000);
+    let fatura = "";
+    await comoPapel("erp_app", async (x) => {
+      const baixa = (await pagar(x, paga, cartao, b.pessoas.financeiro, { valor: 2_000, dia: hoje.ontem })).rows[0]!.id as string;
+      fatura = (await q<{ f: string }>("SELECT fatura_id::text AS f FROM fin_cartao_fatura_item WHERE baixa_id = $1", [baixa]))[0]!.f;
+    });
+    const contaDaFatura = (await q<{ conta_id: number }>("SELECT conta_id FROM fin_cartao_fatura_fechar($1::bigint)", [fatura]))[0]!.conta_id;
+    await comoPapel("erp_app", async (x) => {
+      await expect(x.query("INSERT INTO fin_conta_pagar_cancelamento (conta_id, motivo, por) VALUES ($1, 'Não quero', $2)", [contaDaFatura, b.pessoas.financeiro])).rejects.toThrow(
+        "A fatura não se cancela; corrija o valor (desconto ou acréscimo) ao pagar",
+      );
+      // A conta da fatura muda (o valor da fatura do banco), com a categoria dela.
+      await x.query("INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por) VALUES ($1, 2, $2, 'Fatura M243', date_trunc('month', current_date), 2100, 1, 'Anuidade', $3, $4)", [contaDaFatura, daFatura, `m243-fatura-${++n}-chave-envio`, b.pessoas.financeiro]).then(
+        () => undefined,
+        (e: Error) => expect(e.message).not.toMatch(/só da conta que nasce da fatura/),
+      );
+    });
+  });
+
+  it("a fatura que fecha negativa passa o crédito para a seguinte, e a conta dela já sai com o desconto (revisão do PR 813, L1)", { timeout: 120_000 }, async () => {
+    const b = await base();
+    await c.query(PERMISSOES_DAS_TABELAS);
+    // Duas faturas seguidas que já fecharam no calendário: o fechamento de 40 dias atrás e o seguinte (antes de hoje).
+    const dias = (await q<{ a: string; dia: number }>("SELECT to_char((clock_timestamp() AT TIME ZONE u.fuso_horario)::date - 40, 'YYYY-MM-DD') AS a, extract(day FROM (clock_timestamp() AT TIME ZONE u.fuso_horario)::date - 40)::int AS dia FROM unidade u WHERE u.id = $1", [b.unidade]))[0]!;
+    const cartao = (await q<{ id: number }>("INSERT INTO fin_conta (unidade_id, tipo, nome, dia_fechamento, dia_vencimento, criado_por, atualizado_por) VALUES ($1, 'cartao_credito', $2, $3, $3, $4, $4) RETURNING id", [b.unidade, `Cartão crédito M243 ${++n}`, dias.dia, b.pessoas.dono]))[0]!.id;
+    const fa = (await q<{ id: string }>("INSERT INTO fin_cartao_fatura (cartao_id, fechamento, vencimento) VALUES ($1, $2::date, fin_cartao_proximo_dia($2::date, $3)) RETURNING id::text", [cartao, dias.a, dias.dia]))[0]!.id;
+    const fb = (await q<{ id: string; fech: string }>("INSERT INTO fin_cartao_fatura (cartao_id, fechamento, vencimento) VALUES ($1, fin_cartao_proximo_dia($2::date, $3), fin_cartao_proximo_dia(fin_cartao_proximo_dia($2::date, $3), $3)) RETURNING id::text, to_char(fechamento, 'YYYY-MM-DD') AS fech", [cartao, dias.a, dias.dia]))[0]!;
+    // Os valores entram pela função (o dono do banco chama; nos testes, como os gatilhos fariam): A com -R$ 50, B com R$ 100.
+    const c1 = await contaAPagar(b, 5_000);
+    const c2 = await contaAPagar(b, 10_000);
+    const baixas: string[] = [];
+    await comoPapel("erp_app", async (x) => {
+      for (const [k, v] of [[c1, 5_000], [c2, 10_000]] as const) baixas.push((await pagar(x, k, b.banco, b.pessoas.financeiro, { valor: v })).rows[0]!.id as string);
+    });
+    await q("SELECT fin_cartao_fatura_incluir($1, $2::date - 1, -5000, 'pagamento_estorno', $3, NULL, $4, $5)", [cartao, dias.a, baixas[0], b.pessoas.financeiro, fa]);
+    await q("SELECT fin_cartao_fatura_incluir($1, $2::date - 1, 10000, 'pagamento', $3, NULL, $4, $5)", [cartao, fb.fech, baixas[1], b.pessoas.financeiro, fb.id]);
+    // A fecha negativa: sem conta; o crédito vai para B.
+    expect((await q<{ conta_id: number | null; total_centavos: string }>("SELECT conta_id, total_centavos::text FROM fin_cartao_fatura_fechar($1::bigint)", [fa]))[0]).toMatchObject({ conta_id: null, total_centavos: "-5000" });
+    expect(await q("SELECT fatura_id::text AS f, tipo, valor_centavos::text AS v, credito_de::text AS de FROM fin_cartao_fatura_item WHERE credito_de = $1", [fa])).toEqual([{ f: fb.id, tipo: "credito", v: "-5000", de: fa }]);
+    // B fecha com R$ 100 - R$ 50: a conta sai com R$ 50.
+    const r = (await q<{ conta_id: number; total_centavos: string }>("SELECT conta_id, total_centavos::text FROM fin_cartao_fatura_fechar($1::bigint)", [fb.id]))[0]!;
+    expect(r.total_centavos).toBe("5000");
+    expect(await q("SELECT valor_centavos::text AS v FROM fin_conta_pagar_versao WHERE conta_id = $1", [r.conta_id])).toEqual([{ v: "5000" }]);
+    // O crédito entra uma vez só (fechar de novo não muda nada).
+    await q("SELECT * FROM fin_cartao_fatura_fechar($1::bigint)", [fa]);
+    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM fin_cartao_fatura_item WHERE credito_de = $1", [fa]))[0]!.n).toBe(1);
   });
 
   it("a volta é recusada com fatura, pagamento pelo sócio ou já pago registrados", async () => {

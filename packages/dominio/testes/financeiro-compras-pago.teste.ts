@@ -17,6 +17,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   aprovarContaAPagar,
+  cancelarContaAPagar,
+  desfazerMovimento,
+  lancarContaAPagar,
+  lancarDespesaFixa,
+  mudarContaAPagar,
   estornarMovimentoDoSocio,
   estornarPagamentoDaConta,
   fecharFaturasDoCartao,
@@ -178,12 +183,72 @@ describe("a compra já paga na entrada nasce paga (H11; D42)", () => {
   });
 });
 
+describe("o valor do pagamento é o da compra na entrada (revisão do PR 813, B1)", () => {
+  it("o worker grava uma conta de R$ 999.999,00 para uma entrada de R$ 10,00: o pagamento é recusado nas três formas (banco, cartão e sócio)", { timeout: 90_000 }, async () => {
+    const cartao = await novoCartao(diaDoMes(somar(await hojeNaLoja(), 2)), 28);
+    const comida = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'custo.comida'`.execute(db)).rows[0]!.id;
+    for (const pago of [{ forma: "conta", contaId: banco }, { forma: "cartao", contaId: cartao }, { forma: "socio", socioId: dono.usuarioId }]) {
+      const e = await compra(1_000, { pago });
+      // Como o worker (o login dele): a conta da compra com outro valor e o pedido do pagamento informado na entrada.
+      const forjar = worker.transaction().execute(async (trx) => {
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_compra:${e.movimentoId}`}))`.execute(trx);
+        const conta = (await sql<{ id: number }>`INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES ((SELECT id FROM unidade ORDER BY id LIMIT 1), 'compra', ${gerente.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+        const v = (
+          await sql<{ id: string }>`INSERT INTO fin_conta_pagar_versao (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por)
+            VALUES (${conta}, 1, ${fornecedor}, ${comida}, 'Compra forjada', date_trunc('month', current_date)::date, 99999900, 1, NULL, ${`compra-entrada-${e.movimentoId.padStart(14, "0")}`}, ${gerente.usuarioId}) RETURNING id::text`.execute(trx)
+        ).rows[0]!.id;
+        await sql`INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos, linha_digitavel) VALUES (${v}::bigint, 1, current_date, 99999900, NULL)`.execute(trx);
+        await sql`INSERT INTO fin_conta_pagar_compra (conta_id, movimento_id) VALUES (${conta}, ${e.movimentoId}::bigint)`.execute(trx);
+        await sql`SELECT fin_compra_pagar_na_entrada(${conta})`.execute(trx);
+      });
+      await expect(forjar, pago.forma).rejects.toThrow(/não é o da compra na entrada/);
+      expect(await contaDa(e.movimentoId), pago.forma).toEqual([]);
+      // Pelo caminho de verdade, a conta nasce com o valor da entrada, paga.
+      await lancarComprasRecebidas(worker);
+      const [id] = await contaDa(e.movimentoId);
+      const c = await verContaAPagar(db, financeiro, { id: id! });
+      expect([c.situacao, c.atual.valorCentavos], pago.forma).toEqual(["paga", 1_000]);
+    }
+  });
+});
+
+describe("a entrada com \"já pago\" desfeita antes de a conta nascer (revisão do PR 813)", () => {
+  it("o financeiro é avisado uma vez para conferir se o dinheiro saiu; nenhuma conta nasce", { timeout: 60_000 }, async () => {
+    const e = await compra(2_500, { pago: { forma: "conta", contaId: banco } });
+    await desfazerMovimento(db, socio, { movimentoId: e.movimentoId, observacao: "Nota errada" });
+    await lancarComprasRecebidas(worker);
+    await lancarComprasRecebidas(worker);
+    expect(await contaDa(e.movimentoId)).toEqual([]);
+    const avisos = (await sql<{ texto: string; para: string[] }>`SELECT texto, para_cargos AS para FROM aviso WHERE tipo = 'fin.conta_pagar.compra_pago_desfeita' AND dados->>'entradaId' = ${e.movimentoId}`.execute(db)).rows;
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.texto).toBe(`A entrada nº ${e.movimentoId} foi desfeita; ela tinha pagamento informado (no débito ou Pix da conta ${(await sql<{ nome: string }>`SELECT nome FROM fin_conta WHERE id = ${banco}`.execute(db)).rows[0]!.nome}). Confira se o dinheiro saiu.`);
+    expect(avisos[0]!.para).toContain("financeiro");
+  });
+});
+
+describe("a categoria da fatura só na conta da fatura (revisão do PR 813, B2)", () => {
+  it("lançar e mudar uma conta e lançar a despesa fixa na categoria da fatura: recusado", { timeout: 60_000 }, async () => {
+    const hoje = await hojeNaLoja();
+    const daFatura = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'financeiras.fatura_cartao'`.execute(db)).rows[0]!.id;
+    const comida = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'custo.comida'`.execute(db)).rows[0]!.id;
+    const conta = (categoriaId: number) => ({ chave: chave(), categoriaId, descricao: nome("Conta à mão"), competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: 1_000 }] });
+    const msg = /só da conta que nasce da fatura do cartão/;
+    expect((await erroDe(lancarContaAPagar(app, financeiro, conta(daFatura)))).message).toMatch(msg);
+    const c = await lancarContaAPagar(app, financeiro, conta(comida));
+    const a = c.atual;
+    expect((await erroDe(mudarContaAPagar(app, financeiro, { chave: chave(), id: c.id, versao: 1, motivo: "Era fatura", categoriaId: daFatura, descricao: a.descricao, competencia: a.competencia, fornecedorId: null, parcelas: [{ vencimento: hoje, valorCentavos: 1_000 }] }))).message).toMatch(msg);
+    expect((await erroDe(lancarDespesaFixa(app, adm, { chave: chave(), categoriaId: daFatura, fornecedorId: null, descricao: nome("Fatura todo mês"), valorCentavos: 1_000, diaVencimento: 10, repetir: false, rateio: [] }))).message).toMatch(msg);
+  });
+});
+
 describe("o cartão de crédito da empresa: paga no dia, a fatura vira conta a pagar (D25; R9)", () => {
   it("a fatura do dia; o estorno como crédito; fecha no dia do fechamento no fuso da loja (não antes), uma conta só; pagar a fatura não paga as compras de novo; o resultado não a soma", { timeout: 180_000 }, async () => {
     // A loja 12 horas atrás de Greenwich: a fatura fecha "amanhã" no dia da loja.
     await mudarFuso("Etc/GMT+12");
     const hoje = await hojeNaLoja();
     const cartao = await novoCartao(diaDoMes(somar(hoje, 1)), 28);
+    // O primeiro valor da fatura é uma retirada do sócio no cartão (revisão do PR 813, L2).
+    await lancarMovimentoDoSocio(app, dono, { chave: chave(), socioId: dono.usuarioId, tipo: "retirada", valorCentavos: 2_000, dia: hoje, contaFinanceiraId: cartao, descricao: "Compra pessoal no cartão" });
     const a = await compra(10_000, { pago: { forma: "cartao", contaId: cartao } });
     const b = await compra(5_000, { pago: { forma: "cartao", contaId: cartao } });
     await lancarComprasRecebidas(worker);
@@ -198,8 +263,10 @@ describe("o cartão de crédito da empresa: paga no dia, a fatura vira conta a p
     await estornarPagamentoDaConta(app, socio, { baixaId: db0.baixas[0]!.id, motivo: "Não foi no cartão" });
     expect((await verContaAPagar(db, financeiro, { id: cb! })).situacao).toBe("a_aprovar");
     let f = (await listarFaturasDoCartao(app, financeiro)).faturas.find((x) => x.id === faturaId)!;
-    expect(f).toMatchObject({ cartaoId: cartao, fechamento: somar(hoje, 1), fechada: false, contaPagarId: null, totalCentavos: 10_000 });
-    expect(f.itens.map((i) => [i.tipo, i.valorCentavos, i.contaPagarId])).toEqual([["pagamento", 10_000, ca], ["pagamento", 5_000, cb], ["pagamento_estorno", -5_000, cb]]);
+    expect(f).toMatchObject({ cartaoId: cartao, fechamento: somar(hoje, 1), fechada: false, contaPagarId: null, totalCentavos: 12_000 });
+    expect(f.itens.map((i) => [i.tipo, i.valorCentavos, i.contaPagarId])).toEqual([["socio", 2_000, null], ["pagamento", 10_000, ca], ["pagamento", 5_000, cb], ["pagamento_estorno", -5_000, cb]]);
+    // A retirada, para quem não é sócio: "Item restrito aos sócios", sem autor e sem descrição; o valor fica (o total o revela).
+    expect(f.itens[0]).toMatchObject({ descricao: "Item restrito aos sócios", por: null, valorCentavos: 2_000 });
     // O gerente não vê as faturas (H12).
     expect((await erroDe(listarFaturasDoCartao(app, gerente))).codigo).toBe("sem_permissao");
     // No dia da loja de hoje, a fatura não fecha.
@@ -217,16 +284,22 @@ describe("o cartão de crédito da empresa: paga no dia, a fatura vira conta a p
     expect(f.fechada).toBe(true);
     const contaDaFatura = f.contaPagarId!;
     const cf = await verContaAPagar(db, financeiro, { id: contaDaFatura });
-    expect(cf).toMatchObject({ origem: "fatura", situacao: "a_aprovar", criadoPor: gerente.nome });
-    expect(cf.atual.valorCentavos).toBe(10_000);
+    // Quem lançou é o sócio da retirada: escondido para quem não vê o movimento dos sócios (L2); o sócio vê.
+    expect(cf).toMatchObject({ origem: "fatura", situacao: "a_aprovar", criadoPor: "Restrito aos sócios" });
+    expect(cf.atual.por).toBe("Restrito aos sócios");
+    expect((await verContaAPagar(db, socio, { id: contaDaFatura })).criadoPor).toBe(dono.nome);
+    expect(cf.atual.valorCentavos).toBe(12_000);
+    // A fatura não se cancela (B2).
+    expect((await erroDe(cancelarContaAPagar(app, financeiro, { id: contaDaFatura, motivo: "Não quero" }))).message).toBe("A fatura não se cancela; corrija o valor (desconto ou acréscimo) ao pagar");
     expect(cf.atual.parcelas[0]!.vencimento).toBe(f.vencimento);
-    expect(cf.fatura!.itens).toHaveLength(3);
+    expect(cf.fatura!.itens).toHaveLength(4);
     const [aviso] = await avisos("fin.cartao.fatura_fechou", contaDaFatura);
     expect((await avisos("fin.cartao.fatura_fechou", contaDaFatura)).length).toBe(1);
     expect(aviso!.texto).toContain("As compras dela já estão pagas no cartão: confira com a fatura do banco e pague só esta conta.");
-    // A conta da fatura: a aprovação de sempre (quem lançou não aprova), e não se paga com cartão.
-    await aprovarContaAPagar(db, dono, { id: contaDaFatura, versao: 1 });
-    const pagarFatura = (de: number) => pagarContaAPagar(app, financeiro, { chave: chave(), id: contaDaFatura, versao: 1, parcela: 1, contaFinanceiraId: de, dia: hojeAgora, valorCentavos: 10_000 });
+    // A conta da fatura: a aprovação de sempre (quem lançou, o sócio da retirada, não aprova), e não se paga com cartão.
+    expect((await erroDe(aprovarContaAPagar(db, dono, { id: contaDaFatura, versao: 1 }))).message).toContain("não a aprova");
+    await aprovarContaAPagar(db, socio, { id: contaDaFatura, versao: 1 });
+    const pagarFatura = (de: number) => pagarContaAPagar(app, financeiro, { chave: chave(), id: contaDaFatura, versao: 1, parcela: 1, contaFinanceiraId: de, dia: hojeAgora, valorCentavos: 12_000 });
     expect((await erroDe(pagarFatura(cartao))).message).toContain("não com um cartão");
     expect((await pagarFatura(banco)).situacao).toBe("paga");
     // Pagar a fatura não paga de novo as compras dela.
@@ -292,7 +365,7 @@ describe("o cartão de crédito da empresa: paga no dia, a fatura vira conta a p
     const r = await lancarMovimentoDoSocio(app, dono, { chave: chave(), socioId: dono.usuarioId, tipo: "retirada", valorCentavos: 3_300, dia: hoje, contaFinanceiraId: cartao, descricao: "Compra pessoal no cartão" });
     expect((await erroDe(lancarMovimentoDoSocio(app, dono, { chave: chave(), socioId: dono.usuarioId, tipo: "aporte", valorCentavos: 100, dia: hoje, contaFinanceiraId: cartao, descricao: "Aporte no cartão" }))).message).toContain("não no cartão de crédito");
     const doFinanceiro = (await listarFaturasDoCartao(app, financeiro)).faturas.find((x) => x.cartaoId === cartao)!;
-    expect(doFinanceiro.itens).toEqual([expect.objectContaining({ tipo: "socio", valorCentavos: 3_300, descricao: "Movimento de sócio", por: null })]);
+    expect(doFinanceiro.itens).toEqual([expect.objectContaining({ tipo: "socio", valorCentavos: 3_300, descricao: "Item restrito aos sócios", por: null })]);
     expect(doFinanceiro.totalCentavos).toBe(3_300);
     const doSocio = (await listarFaturasDoCartao(app, dono)).faturas.find((x) => x.cartaoId === cartao)!;
     expect(doSocio.itens[0]!.descricao).toContain(dono.nome);
