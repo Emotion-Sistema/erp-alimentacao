@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, fecharPedidosAbertos, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, fecharPedidosAbertos, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * Receber do caixa: os botões em forma de link ("Tirar" uma pessoa da divisão, "Receber da mesa toda") têm o estilo do
@@ -43,6 +43,6 @@ test("dividir a conta: os botões em forma de link têm o estilo do sistema", as
   await janela.getByRole("button", { name: "Receber de Pessoa 1" }).click();
   await comoLink("Receber da mesa toda");
 
-  await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-botoes-fechar-${Date.now()}` } });
+  await caixa.request.post("/api/caixa/fechar", { data: { turno: await turnoDoCaixa(caixa.request), contado: {}, deixado: {}, chave: `tela-botoes-fechar-${Date.now()}` } });
   await contexto.close();
 });

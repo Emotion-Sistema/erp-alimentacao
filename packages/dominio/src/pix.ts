@@ -158,7 +158,8 @@ export async function pixNoCaixa(db: Banco, ator: Ator | null, provedor: Provedo
   return { disponivel: provedor !== null, simulacao: provedor?.simulacao ?? false };
 }
 
-const esquemaGerar = z.object({ pedidoId: id("Pedido"), pagador: pagador.optional(), chave }).strict();
+// `turno`: o que a tela do caixa mostrava (revisão do PR 784): outro turno aberto agora é recusado (`turno_outro`).
+const esquemaGerar = z.object({ pedidoId: id("Pedido"), pagador: pagador.optional(), chave, turno: id("Turno").optional() }).strict();
 
 /**
  * Gera a cobrança Pix do que falta (da conta ou da parte). Uma aguardando por conta ou parte: a anterior é
@@ -170,7 +171,7 @@ export async function gerarCobrancaPix(
   ator: Ator | null,
   dados: unknown,
   provedor: ProvedorPix | null,
-  opcoes: { validadeMinutos?: number; esperaDoProvedorMs?: number } = {},
+  opcoes: { validadeMinutos?: number; esperaDoProvedorMs?: number; exigirTurno?: boolean } = {},
 ): Promise<CobrancaPix> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaGerar, dados);
@@ -182,7 +183,7 @@ export async function gerarCobrancaPix(
   };
   const ja = await repetida(db);
   if (ja !== null) return paraTela((await lerCobranca(db, ja))!);
-  const sessaoId = await sessaoDoCaixa(db, quem);
+  const sessaoId = await sessaoDoCaixa(db, quem, d.turno, opcoes.exigirTurno);
   const validadeMinutos = opcoes.validadeMinutos ?? validadeDoPixEmMinutos();
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   // "Gerar outro": a anterior (da mesma conta ou parte) pode ter sido paga agora. Pergunta ao banco antes de trocar;
@@ -320,11 +321,13 @@ export async function conferirPixAntesDeFechar(
   db: Banco,
   ator: Ator | null,
   provedor: ProvedorPix | null,
-  opcoes: { esperaDoProvedorMs?: number } = {},
+  opcoes: { esperaDoProvedorMs?: number; turnoDaTela?: unknown } = {},
 ): Promise<{ pagos: number; esperando: number; semResposta: number }> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const s = await sessaoAbertaDe(db, quem.usuarioId);
   if (!s || s.unidade_id !== quem.unidadeId) return { pagos: 0, esperando: 0, semResposta: 0 };
+  // A tela do fechamento mandou outro turno (aba antiga): não pergunta nada ao banco; o fechamento recusa (`turno_outro`).
+  if (opcoes.turnoDaTela !== undefined && opcoes.turnoDaTela !== s.id) return { pagos: 0, esperando: 0, semResposta: 0 };
   const lista = (await sql<{ id: number; txid: string; provedor: string }>`SELECT id, txid, provedor FROM pix_cobranca WHERE sessao_id = ${s.id} AND estado = 'aguardando' ORDER BY id`.execute(db)).rows;
   const doProvedor = provedor ? lista.filter((c) => c.provedor === provedor.nome) : [];
   const r = provedor ? await pagasNoProvedor(db, provedor, doProvedor, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS) : { pagas: [], semResposta: 0 };

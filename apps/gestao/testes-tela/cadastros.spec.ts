@@ -117,9 +117,17 @@ test("gerente cria um fornecedor e o servidor recusa CNPJ inválido", async ({ p
   await expect(page.getByText("CPF ou CNPJ inválido (confira os números).")).toBeVisible();
   await page.getByLabel("CPF ou CNPJ").fill("");
   await page.getByLabel("Prazo de entrega (dias)").fill("3");
+  // O prazo de pagamento combinado (migração 0231): fora do limite, o servidor recusa; 28 dias, salva.
+  await page.getByLabel("Prazo de pagamento (dias)").fill("181");
+  await page.getByRole("button", { name: "Criar fornecedor" }).click();
+  await expect(page.getByText("Prazo de pagamento de 0 a 180 dias.")).toBeVisible();
+  await page.getByLabel("Prazo de pagamento (dias)").fill("28");
   await page.getByRole("button", { name: "Criar fornecedor" }).click();
   await expect(page.getByText("Fornecedor criado.")).toBeVisible();
   await expect(page.getByTestId("fornecedor-Hortifruti da tela (fictício)")).toContainText(/Prazo de entrega:?\s*3 dias/);
+  await page.getByRole("button", { name: "Editar Hortifruti da tela (fictício)" }).first().click();
+  await expect(page.getByLabel("Prazo de pagamento (dias)")).toHaveValue("28");
+  await page.getByRole("button", { name: "Cancelar" }).click();
   await semEstouroDeLargura(page);
 });
 
