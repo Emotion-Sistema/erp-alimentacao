@@ -1126,3 +1126,26 @@ test("L2 no Receber: A com a conta aberta, B entra em outra aba com o caixa dele
       AND NOT EXISTS (SELECT 1 FROM pedido_fim WHERE pedido_id = ${pedidoId})`);
   }
 });
+
+test("aba com o JavaScript antigo (não manda o turno): o servidor recusa com turno_outro, a aba bloqueia e nada entra", async ({ page }) => {
+  test.setTimeout(120_000);
+  await abrirComTresNotas(page);
+  // A tela de antes desta regra: o mesmo pedido, sem o campo `turno`.
+  const semTurno: unknown[] = [];
+  await page.route("**/api/caixa/movimento", async (r) => {
+    const corpo = r.request().postDataJSON() as Record<string, unknown>;
+    delete corpo.turno;
+    semTurno.push(corpo);
+    await r.continue({ postData: JSON.stringify(corpo) });
+  });
+  const janela = page.getByTestId("janela-movimento");
+  await page.getByRole("button", { name: "Suprimento" }).click();
+  await preencher(janela, "50,00", "Troco da aba antiga");
+  await janela.getByRole("button", { name: "Lançar suprimento" }).click();
+  await expect(janela.getByText(TELA_ANTIGA)).toBeVisible();
+  await expect(janela.getByRole("button", { name: "Lançar suprimento" })).toBeDisabled();
+  await expect(page.getByTestId("outra-pessoa")).toHaveText(TELA_ANTIGA);
+  expect(semTurno).toHaveLength(1);
+  expect(contar("suprimento")).toBe("0:0");
+  await page.unroute("**/api/caixa/movimento");
+});

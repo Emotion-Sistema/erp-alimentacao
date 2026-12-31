@@ -58,17 +58,22 @@ const contagem = z
   })
   .refine((c) => Object.keys(c).every((k) => (DINHEIRO as readonly number[]).some((v) => String(v) === k)), "Use só cédulas e moedas do real.");
 /**
- * O turno (a sessão do caixa) que a tela mostrava quando a pessoa agiu (revisão do PR 784, L2 e L3). Opcional: quem não
- * manda (outras telas, testes antigos) segue como antes; a tela do caixa manda sempre.
+ * O turno (a sessão do caixa) que a tela mostrava quando a pessoa agiu (revisão do PR 784, L2 e L3). Pela API (as rotas da
+ * gestão) é obrigatório (`exigirTurno`): uma aba antiga, com o JavaScript de antes em cache, não manda e é recusada. Dentro do
+ * servidor (testes de domínio, semente, treino) a função aceita sem ele.
  */
 const turno = z.number({ error: "Turno inválido." }).int("Turno inválido.").positive("Turno inválido.").max(MAIOR_ID, "Turno inválido.").optional();
 /**
  * A tela mandou o turno e ele não é o turno aberto de quem está logado agora: outra pessoa entrou em outra aba do mesmo
- * navegador (o pedido sai com o login dela), ou o turno fechou. Recusa com `turno_outro`: nada mexe no caixa errado.
+ * navegador (o pedido sai com o login dela), ou o turno fechou. Recusa com `turno_outro`: nada mexe no caixa errado. Com
+ * `exigir` (a API), sem o turno também é `turno_outro` quando há caixa aberto: é a aba antiga, de antes desta regra.
  */
-export function conferirTurnoDaTela(aberta: { id: number } | null, turnoDaTela: number | undefined): void {
-  if (turnoDaTela !== undefined && aberta?.id !== turnoDaTela) throw new ErroDeRegra("conflito", MSG_TURNO_OUTRO, { codigo: CODIGO_TURNO_OUTRO });
+export function conferirTurnoDaTela(aberta: { id: number } | null, turnoDaTela: number | undefined, exigir = false): void {
+  // Sem turno e sem caixa aberto, segue para a recusa de sempre ("Abra o caixa antes."): nada mexeria em caixa nenhum.
+  if (turnoDaTela === undefined ? exigir && aberta !== null : aberta?.id !== turnoDaTela) throw new ErroDeRegra("conflito", MSG_TURNO_OUTRO, { codigo: CODIGO_TURNO_OUTRO });
 }
+/** `exigirTurno`: pela API, o turno da tela é obrigatório (revisão do PR 784). */
+export type OpcoesDoTurno = { exigirTurno?: boolean };
 
 const envelope = z
   .string({ error: "Número do envelope inválido." })
@@ -463,11 +468,11 @@ function conferirRepeticaoDoMovimento(ja: LancadoComAChave, quem: Ator, sessaoId
 }
 
 /** Sangria (tirar dinheiro) ou suprimento (pôr troco). Repetir com a mesma chave não lança de novo. */
-export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<RespostaDoMovimento> {
+export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDoTurno = {}): Promise<RespostaDoMovimento> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaMovimento, dados);
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
-  conferirTurnoDaTela(aberta, d.turno);
+  conferirTurnoDaTela(aberta, d.turno, opcoes.exigirTurno);
   if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes.");
   const repetido = (
     await sql<LancadoComAChave>`SELECT m.sessao_id AS sessao, m.por, m.tipo, m.valor_centavos AS valor, m.motivo, e.numero FROM caixa_movimento m LEFT JOIN caixa_envelope e ON e.movimento_id = m.id
@@ -751,7 +756,7 @@ function conferirRepeticaoDoFechamento(ja: FechadoComAChave, quem: Ator, d: z.in
     );
 }
 
-export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<{ sessaoId: number; pixCancelados: number }> {
+export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDoTurno = {}): Promise<{ sessaoId: number; pixCancelados: number }> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaFechar, dados);
   for (const [k, q] of Object.entries(d.deixado))
@@ -769,7 +774,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
   }
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
   // Depois da repetição (o toque duplo do fechamento que já entrou devolve o mesmo, com o turno já fechado).
-  conferirTurnoDaTela(aberta, d.turno);
+  conferirTurnoDaTela(aberta, d.turno, opcoes.exigirTurno);
   if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Não há caixa aberto para fechar.");
   // Não fecha com conta pela metade sem tratamento (RC-13 §5): receber o resto, estornar ou registrar a pendência.
   const metade = await contasPelaMetade(db, aberta.id);

@@ -298,3 +298,11 @@ export async function mostrarColuna(page: Page, titulo: string) {
   await page.keyboard.press("Escape");
   await expect(page.getByRole("columnheader", { name: new RegExp(`^${titulo}`) })).toBeVisible();
 }
+
+/**
+ * O turno aberto (a sessão do caixa) de quem está logado neste contexto: a API do caixa exige o turno da tela na sangria, no
+ * suprimento, no fechar, no receber, no Pix, no estorno e no Pago da conta zerada (revisão do PR 784).
+ */
+export async function turnoDoCaixa(api: { get: (url: string) => Promise<{ json: () => Promise<unknown> }> }): Promise<number | undefined> {
+  return ((await (await api.get("/api/caixa")).json()) as { sessao: { id: number } | null }).sessao?.id;
+}

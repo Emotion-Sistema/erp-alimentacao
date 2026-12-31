@@ -171,7 +171,7 @@ export async function gerarCobrancaPix(
   ator: Ator | null,
   dados: unknown,
   provedor: ProvedorPix | null,
-  opcoes: { validadeMinutos?: number; esperaDoProvedorMs?: number } = {},
+  opcoes: { validadeMinutos?: number; esperaDoProvedorMs?: number; exigirTurno?: boolean } = {},
 ): Promise<CobrancaPix> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaGerar, dados);
@@ -183,7 +183,7 @@ export async function gerarCobrancaPix(
   };
   const ja = await repetida(db);
   if (ja !== null) return paraTela((await lerCobranca(db, ja))!);
-  const sessaoId = await sessaoDoCaixa(db, quem, d.turno);
+  const sessaoId = await sessaoDoCaixa(db, quem, d.turno, opcoes.exigirTurno);
   const validadeMinutos = opcoes.validadeMinutos ?? validadeDoPixEmMinutos();
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   // "Gerar outro": a anterior (da mesma conta ou parte) pode ter sido paga agora. Pergunta ao banco antes de trocar;

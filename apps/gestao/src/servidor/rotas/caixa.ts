@@ -68,7 +68,13 @@ import { type Parametros, obterBanco, ator, seguro, idDaUrl } from "./base";
 // ---------- caixa: sessão (E17 parte 1, decisão 0038) ----------
 export const verCaixa = seguro(async (req) => json(await situacaoDoCaixa(obterBanco(), await ator(req))));
 export const abrirOCaixa = seguro(async (req) => json(await abrirCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
-export const lancarNoCaixa = seguro(async (req) => json(await lancarMovimentoDoCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+/**
+ * Pela API, as ações do caixa que mexem no dinheiro do turno exigem o turno da tela (revisão do PR 784): a aba antiga, com o
+ * JavaScript de antes em cache, não o manda e recebe o 409 `turno_outro` (fica bloqueada). A permissão e os dados são
+ * conferidos antes.
+ */
+const COM_TURNO = { exigirTurno: true } as const;
+export const lancarNoCaixa = seguro(async (req) => json(await lancarMovimentoDoCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), COM_TURNO)));
 /**
  * Fechar: antes, pergunta ao banco pelos Pix deste caixa ainda esperando (pago entra agora, neste caixa); o fechamento
  * cancela o resto (decisão 0043). A resposta diz quantos entraram e quantos foram cancelados.
@@ -77,9 +83,10 @@ export const fecharOCaixa = seguro(async (req) => {
   const a = await ator(req);
   const corpo = await corpoJsonLimitado(req, 4096, "Dados inválidos.");
   // O turno da tela (aba antiga, revisão do PR 784): com outro turno, não pergunta ao banco pelos Pix; o fechamento recusa.
-  const turnoDaTela = corpo && typeof corpo === "object" && "turno" in corpo ? (corpo as { turno: unknown }).turno : undefined;
+  // Sem o turno (aba antiga), também não pergunta: o fechamento recusa com `turno_outro`.
+  const turnoDaTela = corpo && typeof corpo === "object" && "turno" in corpo ? (corpo as { turno: unknown }).turno : null;
   const pix = await conferirPixAntesDeFechar(obterBanco(), a, obterProvedorPix(), { turnoDaTela });
-  const fim = await fecharCaixa(obterBanco(), a, corpo);
+  const fim = await fecharCaixa(obterBanco(), a, corpo, COM_TURNO);
   // O banco não respondeu sobre algum Pix cancelado agora: a tela pede para perguntar ao cliente.
   return json({ ...fim, pixPagos: pix.pagos, ...(pix.semResposta > 0 && fim.pixCancelados > 0 ? { pixAviso: AVISO_SEM_RESPOSTA_DO_BANCO } : {}) });
 });
@@ -91,9 +98,9 @@ export const ativarTerminalDoCaixa = seguro(async (req) => json(await ativarTerm
 // ---------- caixa: conta e recebimento (E17 parte 2, decisão 0038) ----------
 export const verContasDoCaixa = seguro(async (req) => json(await painelDeContas(obterBanco(), await ator(req))));
 export const verContaDoPedido = seguro(async (req) => json(await verConta(obterBanco(), await ator(req), { pedidoId: idDaUrl(req, "id") })));
-export const receberNoCaixa = seguro(async (req) => json(await receberPagamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
-export const quitarContaZerada = seguro(async (req) => json(await quitarSemValor(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
-export const estornarNoCaixa = seguro(async (req) => json(await estornarPagamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const receberNoCaixa = seguro(async (req) => json(await receberPagamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), COM_TURNO)));
+export const quitarContaZerada = seguro(async (req) => json(await quitarSemValor(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), COM_TURNO)));
+export const estornarNoCaixa = seguro(async (req) => json(await estornarPagamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), COM_TURNO)));
 export const descontoNoCaixa = seguro(async (req) => json(await aplicarDesconto(obterBanco(), await ator(req), await corpoJsonLimitado(req, 16384, "Dados inválidos."))));
 
 // ---------- caixa: Pix integrado (E19 parte 1, decisão 0043) ----------
@@ -113,7 +120,7 @@ export const verPixDoCaixa = seguro(async (req) => {
   return json(await comQr(await verCobrancaPix(obterBanco(), await ator(req), { id: idDaUrl(req, "id") })));
 });
 export const gerarPixNoCaixa = seguro(async (req) =>
-  json(await comQr(await gerarCobrancaPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix()))),
+  json(await comQr(await gerarCobrancaPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix(), COM_TURNO))),
 );
 export const cancelarPixNoCaixa = seguro(async (req) =>
   json(await cancelarCobrancaPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix())),

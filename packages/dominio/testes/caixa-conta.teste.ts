@@ -122,6 +122,24 @@ describe("receber com o turno da tela (revisão do PR 784, L2 e L3)", () => {
     expect((await estornarPagamento(db, a.ator, estorno)).saldoCentavos).toBe(1990);
   });
 
+  it("pela API o turno é obrigatório no receber, no estorno e no Pago da conta zerada: sem ele, turno_outro", async () => {
+    const API = { exigirTurno: true };
+    const a = await novoCaixaAberto();
+    const { pedidoId, itemIds } = await pedidoEnviado([[1500, 1], [500, 1]]);
+    const recebe = { pedidoId, forma: "pix", valorCentavos: 1500, chave: ch() };
+    expect((await erroDe(receberPagamento(db, a.ator, recebe, API))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await calcularConta(db, pedidoId)).saldoCentavos).toBe(2000);
+    await receberPagamento(db, a.ator, { ...recebe, turno: a.sessaoId }, API);
+    const pagamentoId = (await sql<{ id: number }>`SELECT id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+    const estorno = { pagamentoId, motivo: "Cobrado errado", autorizacao: sup };
+    expect((await erroDe(estornarPagamento(db, a.ator, estorno, API))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await estornarPagamento(db, a.ator, { ...estorno, turno: a.sessaoId }, API)).saldoCentavos).toBe(2000);
+    // Tudo em cortesia: o Pago da conta zerada também pede o turno.
+    await aplicarDesconto(db, caixa, { pedidoId, tipo: "cortesia", itens: itemIds.map((itemId) => ({ itemId, quantidade: 1 })), motivo: "Cortesia da casa", autorizacao: sup, chave: ch() });
+    expect((await erroDe(quitarSemValor(db, a.ator, { pedidoId }, API))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await quitarSemValor(db, a.ator, { pedidoId, turno: a.sessaoId }, API)).quitada).toBe(true);
+  });
+
   it("marcar Pago da conta zerada com o turno de outro caixa: recusado com turno_outro", async () => {
     const a = await novoCaixaAberto();
     const b = await novoCaixaAberto();

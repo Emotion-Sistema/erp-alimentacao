@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import QRCode from "qrcode";
-import { abrirLojaParaOTeste, consultar, entrar, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 import { URL_LOJA } from "./playwright.config";
 import { lerDados } from "./rodar-dados";
 
@@ -123,7 +123,7 @@ test("caixa: a senha e o botão continuam na conta depois de dividir (a conta qu
   await expect(janela.getByRole("button", { name: "Receber de Pessoa 1" })).toBeVisible();
   await expect(janela.getByTestId("senha-da-conta")).toContainText(`Senha ${p!.senha}`);
   await expect(janela.getByTestId("imprimir-senha")).toBeVisible();
-  if (!sit.sessao) await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-senha-fechar-${Date.now()}` } });
+  if (!sit.sessao) await caixa.request.post("/api/caixa/fechar", { data: { turno: await turnoDoCaixa(caixa.request), contado: {}, deixado: {}, chave: `tela-senha-fechar-${Date.now()}` } });
   await contexto.close();
 });
 

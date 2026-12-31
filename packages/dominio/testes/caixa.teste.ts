@@ -445,6 +445,26 @@ describe("o turno da tela (revisão do PR 784, L1 a L3)", () => {
     expect((await erroDe(fecharCaixa(db, a, { ...contagemDeA, chave: ch() }))).dados).toEqual({ codigo: "turno_outro" });
   });
 
+  it("pela API o turno é obrigatório: a aba antiga (JavaScript de antes, sem o turno) recebe turno_outro; sem caixa aberto, a recusa de sempre", async () => {
+    const API = { exigirTurno: true };
+    const caixa = await novoCaixa();
+    // Sem caixa aberto e sem turno: "Abra o caixa antes." (nada mexeria em caixa nenhum).
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 1, motivo: "Moeda", autorizacao: sup, chave: ch() }, API))).message).toMatch(/Abra o caixa/);
+    const turno = (await abrir(caixa, await novoTerminal(), { "1000": 3 })).sessao!.id;
+    const sup1 = { tipo: "suprimento", valorCentavos: 100, motivo: "Moeda", autorizacao: sup, chave: ch() };
+    for (const e of [
+      await erroDe(lancarMovimentoDoCaixa(db, caixa, sup1, API)),
+      await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 100, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() }, API)),
+      await erroDe(fecharCaixa(db, caixa, { contado: { "1000": 3 }, deixado: { "1000": 3 }, chave: ch() }, API)),
+    ])
+      expect(e.dados).toEqual({ codigo: "turno_outro" });
+    expect((await situacaoDoCaixa(db, caixa)).sessao!.movimentos).toHaveLength(0);
+    // Com o turno, entra; e dentro do servidor (sem a API) segue aceitando sem ele.
+    expect((await lancarMovimentoDoCaixa(db, caixa, { ...sup1, turno }, API)).sessao!.movimentos).toHaveLength(1);
+    expect((await lancarMovimentoDoCaixa(db, caixa, { ...sup1, chave: ch() })).sessao!.movimentos).toHaveLength(2);
+    expect((await fecharCaixa(db, caixa, { contado: { "1000": 3 }, deixado: { "1000": 3 }, chave: ch(), turno }, API)).sessaoId).toBe(turno);
+  });
+
   it("L1: o envelope já usado no fechamento também vem com envelope_repetido", async () => {
     const caixa = await novoCaixa();
     await abrir(caixa, await novoTerminal(), { "5000": 1 });

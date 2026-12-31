@@ -220,7 +220,10 @@ guardada na aba, a mesma chave ao reabrir) e 754 (outra aba do mesmo navegador n
   o login dela) ou o turno mudou. Isso fecha a brecha entre a conferência da tela e o envio, e impede fechar o caixa de B com a
   contagem de A. Com `turno_outro`, a aba fica bloqueada até a página ser atualizada (aviso "O caixa mudou desde que esta tela
   abriu..."). O fechar confere o turno depois da repetição: o toque duplo do fechamento que já entrou devolve o mesmo. Com outro
-  turno, o fechar também não pergunta ao banco pelos Pix. O campo é opcional no servidor: quem não manda segue como antes.
+  turno, o fechar também não pergunta ao banco pelos Pix. Pela API o turno é obrigatório (decisão do coordenador, 31/12): a
+  aba antiga, com o JavaScript de antes em cache, não o manda e recebe o mesmo `turno_outro` (sem caixa aberto, a recusa de
+  sempre, "Abra o caixa antes."). A permissão e os dados são conferidos antes. Dentro do servidor (testes de domínio, semente,
+  treino) as funções aceitam sem ele (`exigirTurno` só nas rotas).
 - Antes de cada lançamento a tela relê a situação: outro operador bloqueia a aba ("Outra pessoa entrou neste navegador..."); o
   mesmo operador com outro turno não envia nada e pede para tocar de novo, já no turno de agora.
 - Evidência: `packages/dominio/testes/caixa.teste.ts` (os códigos, o turno no movimento e no fechar, o L2),

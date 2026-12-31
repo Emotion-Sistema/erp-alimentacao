@@ -53,6 +53,10 @@
   JavaScript atrasado de propósito): nenhuma navegação abortada; mas o toque antes da hidratação manda o formulário sem
   JavaScript (`/entrar?sem-js=1`) e o login não acontece, outro jeito de o `entrar` falhar com a máquina cheia. Não mexi no
   `entrar` (fora do assunto); fica para um PR de testes.
+- Rodada 3 (decisão do coordenador): o turno é obrigatório pela API (as rotas passam `exigirTurno`); sem ele, `turno_outro` (sem
+  caixa aberto, "Abra o caixa antes."). Os testes que chamam a API direto mandam o turno (`turnoDoCaixa` em
+  `testes-tela/ajudas.ts`), e o teste de carga também. Testes: domínio (as 7 ações), rota (`pix-api.teste.ts`) e tela (aba com o
+  JavaScript antigo, o `turno` tirado do pedido). Sabotagem (o `exigir` ignorado): vermelho nos três. Merge da `main` (786 e 788).
 - Lição: teste de tela que lança café precisa de `abrirLojaParaOTeste()` (fora do horário a loja está fechada e o cardápio some).
 
 ## O que foi decidido (e por quê)
