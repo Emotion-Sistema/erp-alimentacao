@@ -213,6 +213,22 @@ describe("o valor do pagamento é o da compra na entrada (revisão do PR 813, B1
   });
 });
 
+describe("o valor do pagamento é o da compra na entrada: a correção de custo falsa do worker (revisão do PR 813, 2ª rodada; S11c, 0242)", () => {
+  it("o worker grava uma correção de custo de R$ 999.999,00: recusada; a conta nasce com o valor da entrada, paga", { timeout: 60_000 }, async () => {
+    const e = await compra(1_000, { pago: { forma: "conta", contaId: banco } });
+    const forjar = worker.transaction().execute(async (trx) => {
+      const m = (await sql<{ id: string }>`INSERT INTO estoque_movimento (tipo, autor_id, corrige_custo_de) VALUES ('custo', ${gerente.usuarioId}, ${e.movimentoId}::bigint) RETURNING id::text`.execute(trx)).rows[0]!.id;
+      await sql`INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, valor_informado)
+        SELECT ${m}::bigint, i.id, 0, 99999900, 99999900 FROM estoque_item i WHERE i.ingrediente_id = ${carne}`.execute(trx);
+    });
+    await expect(forjar).rejects.toThrow(/O worker só grava a baixa do pedido/);
+    await lancarComprasRecebidas(worker);
+    const [id] = await contaDa(e.movimentoId);
+    const c = await verContaAPagar(db, financeiro, { id: id! });
+    expect([c.situacao, c.atual.valorCentavos, c.baixas.map((b) => b.principalCentavos)]).toEqual(["paga", 1_000, [1_000]]);
+  });
+});
+
 describe("a entrada com \"já pago\" desfeita antes de a conta nascer (revisão do PR 813)", () => {
   it("o financeiro é avisado uma vez para conferir se o dinheiro saiu; nenhuma conta nasce", { timeout: 60_000 }, async () => {
     const e = await compra(2_500, { pago: { forma: "conta", contaId: banco } });

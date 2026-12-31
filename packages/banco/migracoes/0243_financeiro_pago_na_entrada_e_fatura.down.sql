@@ -50,6 +50,72 @@ DROP TABLE fin_cartao_fatura;
 DROP FUNCTION fin_cartao_proximo_dia(date, integer);
 DROP FUNCTION fin_dia_no_mes(date, integer);
 
+-- A regra da auditoria do worker como era (0242).
+CREATE OR REPLACE FUNCTION worker_auditoria_tecnica() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  conta bigint;
+  operacao text := NEW.detalhes ->> 'operacao';
+  quem integer := NEW.usuario_id;
+  gravada boolean;
+  origem boolean;
+BEGIN
+  IF quem IS NULL OR worker_autor_e_tecnico(quem) THEN
+    RETURN NEW;
+  END IF;
+  -- A conta a pagar automática (as tarefas da compra, do motoboy e da despesa fixa; as ações e operações do código delas).
+  IF NEW.alvo_tipo = 'fin_conta_pagar' AND NEW.alvo_id ~ '^[0-9]{1,18}$' AND NEW.resultado = 'permitido'
+     AND (NEW.acao, operacao) IN (('custos.ver', 'lancar_conta_a_pagar'), ('custos.ver', 'mudar_conta_a_pagar'),
+                                  ('estoque.desfazer', 'cancelar_conta_a_pagar'), ('motoboys.organizar', 'lancar_conta_a_pagar'),
+                                  ('financeiro.gerenciar', 'mudar_conta_a_pagar'), ('financeiro.gerenciar', 'cancelar_conta_a_pagar'),
+                                  ('financeiro.despesas_fixas', 'lancar_conta_a_pagar'),
+                                  ('financeiro.contas_pagar_aprovar', 'aprovar_conta_a_pagar')) THEN
+    conta := NEW.alvo_id::bigint;
+    -- A linha da conta que a tarefa gravou agora, com esta pessoa como autor.
+    gravada := CASE operacao
+      WHEN 'lancar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar c WHERE c.id = conta AND c.criado_por = quem AND worker_desta_transacao(c.xmin))
+      WHEN 'mudar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_versao v WHERE v.conta_id = conta AND v.por = quem AND worker_desta_transacao(v.xmin))
+      WHEN 'cancelar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = conta AND x.por = quem AND worker_desta_transacao(x.xmin))
+      WHEN 'aprovar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao a WHERE a.conta_id = conta AND a.por = quem AND worker_desta_transacao(a.xmin))
+    END;
+    -- E a pessoa é quem fez o ato de origem da conta.
+    origem := CASE NEW.acao
+      -- A compra: o autor da entrada (lançar), da correção do custo (mudar) ou de quem a desfez (cancelar).
+      WHEN 'custos.ver' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_compra cc JOIN estoque_movimento m
+                                       ON (operacao = 'lancar_conta_a_pagar' AND m.id = cc.movimento_id)
+                                       OR (operacao = 'mudar_conta_a_pagar' AND m.corrige_custo_de = cc.movimento_id)
+                                     WHERE cc.conta_id = conta AND m.autor_id = quem)
+      WHEN 'estoque.desfazer' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_compra cc JOIN estoque_movimento m ON m.estorno_de = cc.movimento_id
+                                           WHERE cc.conta_id = conta AND m.autor_id = quem)
+      -- O motoboy: quem fechou a prestação (lançar) ou quem registrou a diferença nela (mudar, cancelar).
+      WHEN 'motoboys.organizar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy cm JOIN entrega_prestacao p ON p.id = cm.prestacao_id
+                                             WHERE cm.conta_id = conta AND p.fechada_por = quem)
+      WHEN 'financeiro.gerenciar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_motoboy cm JOIN entrega_prestacao_ajuste aj ON aj.prestacao_id = cm.prestacao_id
+                                               WHERE cm.conta_id = conta AND aj.por = quem)
+      -- A despesa fixa: o autor da versão do modelo (lançar) ou quem aprovou o modelo (aprovar).
+      WHEN 'financeiro.despesas_fixas' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_despesa_fixa df JOIN fin_despesa_fixa_versao v ON v.id = df.despesa_versao_id
+                                                    WHERE df.conta_id = conta AND v.por = quem)
+      WHEN 'financeiro.contas_pagar_aprovar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_despesa_fixa df JOIN fin_despesa_fixa_aprovacao a ON a.id = df.despesa_aprovacao_id
+                                                          WHERE df.conta_id = conta AND a.por = quem)
+    END;
+    IF gravada AND origem THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  -- O código de funcionário da loja que venceu agora: em nome do dono do código, uma vez só.
+  IF NEW.acao = 'loja_online.ligar_minha_conta' AND NEW.alvo_tipo = 'loja_online_codigo' AND NEW.alvo_id ~ '^[0-9]{1,18}$'
+     AND NEW.resultado = 'permitido' AND operacao = 'vencido'
+     AND EXISTS (SELECT 1 FROM loja_codigo_funcionario k WHERE k.id = NEW.alvo_id::bigint AND k.usuario_id = quem
+                   AND k.encerramento = 'vencido' AND worker_desta_transacao(k.xmin))
+     AND NOT EXISTS (SELECT 1 FROM auditoria a WHERE a.alvo_tipo = 'loja_online_codigo' AND a.alvo_id = NEW.alvo_id
+                       AND a.detalhes ->> 'operacao' = 'vencido') THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'O worker só grava auditoria sem autor, com o autor técnico ou do que a tarefa dele gravou agora.'
+    USING ERRCODE = 'insufficient_privilege';
+END $$;
+
+
 -- As regras como eram (0202 e 0220).
 CREATE OR REPLACE FUNCTION fin_conta_pagar_baixa_regra() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
