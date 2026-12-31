@@ -932,3 +932,53 @@ método: a sonda, o caminho do código e a lista exata no ensaio.
 
 **Para o futuro.** Uma tarefa nova do worker que chame uma função SECURITY DEFINER entra em `FUNCOES_DO_WORKER`. Uma escrita
 nova em identidade entra em `ESCRITAS_DE_IDENTIDADE_DO_WORKER`, só com as colunas. O teste e o ensaio conferem as duas listas.
+
+## Adendo S11a-2 (31/12/2026): as escritas que sobraram ao worker olham a linha (pontos da revisão do PR 796; migração 0235)
+
+**O achado.** O S11a deixou ao worker 3 escritas em identidade, na operação e nas colunas certas. Mas a permissão do PostgreSQL
+não olha a linha. Com o worker invadido, dava para:
+- apagar o código de entrada de qualquer cliente, até o que acabou de chegar no e-mail;
+- marcar como "vencido" (ou "trocado") o código de funcionário que ainda vale;
+- gravar no celular da mesa "removida", "encerrou", "voltou" e "atendido" em nome de qualquer pessoa, o gerente inclusive.
+
+Havia mais três pontos:
+- **L1:** o padrão das funções novas (`ALTER DEFAULT PRIVILEGES` do papeis.ts) dava ao worker o EXECUTE de toda função nova do
+  dono, até as permissões rodarem;
+- **L2:** a regra das funções olhava só as funções, e não as procedures;
+- as duas limpezas do Clube que só o worker executa aceitavam prazo de 1 dia.
+
+**A correção.**
+- **Migração 0235.** Um gatilho em cada tabela, só para `current_user = 'erp_worker'`:
+  - `cliente_codigo`: apaga só o código de mais de um dia (a regra de `limparDadosCurtosDaLoja`);
+  - `loja_codigo_funcionario`: só "vencido", e só do código que já venceu;
+  - `mesa_sessao_evento`: só "enviado", com o autor técnico (`sistema.loja_online` ou `sistema.totem`) e um item daquela sessão
+    numa rodada que esse autor mandou à cozinha nesta transação (hora do envio não anterior ao começo dela).
+- **O prazo mínimo das limpezas** (30 dias, o da regra) fica dentro de `clube_entradas_vencer` e de
+  `pedido_item_para_quem_limpar`.
+- **L1:** o padrão (`PADRAO_DAS_FUNCOES_NOVAS` em `papeis-regras.ts`) dá o EXECUTE só à gestão e TIRA o worker de um servidor que
+  já tinha a regra antiga (o padrão fica gravado no banco). O worker recebe as funções comuns na reaplicação das permissões.
+- **L2:** a regra invertida das funções vale também para as procedures (`prokind IN ('f', 'p')`, `REVOKE ... ON ROUTINE`).
+
+**Observação.** No caminho de verdade, o worker manda à cozinha só o pedido online e o do totem, que não têm celular de mesa.
+O INSERT do "enviado" (`enviarRodadaNaTrx`) roda sem linha: o worker precisa da permissão, e o gatilho só é chamado num ataque.
+
+**Testes e ensaio.**
+- `packages/dominio/testes/worker-escritas-exatas.teste.ts` (9). Roda com o LOGIN do worker (`loginDoWorker` em `apoio.ts`):
+  `session_user` é o `erp_worker`, e `RESET ROLE` não volta a ser superusuário. O `bancoDoPapel` só troca de papel. Testa:
+  - os 3 ataques recusados e as tarefas de verdade passando;
+  - o prazo mínimo das limpezas;
+  - L1: num banco à parte, com a regra antiga e o padrão de hoje, uma função comum, uma SECURITY DEFINER e uma procedure novas
+    do dono não executam pelo worker antes da reaplicação;
+  - L2: uma procedure SECURITY DEFINER sai do worker na reaplicação.
+- `packages/banco/testes/migracao-0235.teste.ts`: ida, volta exata e ida de novo.
+- O ensaio da homologação confere os 3 gatilhos e as limpezas com prazo menor recusadas (com o login do worker). Confere também
+  que o padrão gravado no banco não tem o worker e tem a gestão.
+- **Sabotagens** (cópia de segurança, cada uma desfeita): 9, todas vermelhas:
+  - os gatilhos do código de entrada e do código de funcionário sem a condição;
+  - no celular da mesa, sem conferir o tipo, a hora do envio ou o autor;
+  - o prazo de volta a 1 dia;
+  - o padrão como antes (o worker nele);
+  - o padrão sem o REVOKE do servidor antigo;
+  - a regra das funções sem as procedures.
+
+**Para o futuro.** Uma escrita nova do worker em identidade ganha também o gatilho que olha a linha, não só a coluna.
