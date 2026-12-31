@@ -20,6 +20,7 @@ import {
   avisarContasDosFuncionarios,
   lancarComprasRecebidas,
   lancarPrestacoesDosMotoboys,
+  lancarPagamentosSemCaixa,
   gerarContasDasDespesasFixas,
   avisarVencimentosDasContasAPagar,
   avisarParados,
@@ -206,6 +207,19 @@ await agendarTarefas(boss, fuso, [
       const r = await lancarPrestacoesDosMotoboys(db);
       if (r.atrasadas > 0) log("aviso", "prestação do motoboy com valor há mais de 24 horas sem virar conta a pagar: o financeiro foi avisado (ela continua na fila)", r);
       else if (r.criadas + r.versoes + r.canceladas + r.avisos + r.falhas + r.passageiras > 0) log("info", "prestações dos motoboys lançadas no financeiro", r);
+    },
+  },
+  // Os pagamentos sem caixa no financeiro (E30 PR 10, a T6a; H17): o que a loja online e o totem receberam pelo provedor entra no
+  // Faturamento por dia da loja e canal, depois que o dia termina, uma vez só (a chave é o próprio pagamento ou devolução, sob a
+  // trava do dia); o que aparece depois entra só pela diferença (compensação). De 5 em 5 minutos e ao subir.
+  {
+    fila: "financeiro-sem-caixa",
+    horario: "*/5 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await lancarPagamentosSemCaixa(db);
+      if (r.atrasados > 0) log("aviso", "dia do online ou do totem há mais de 24 horas sem entrar no Faturamento: o financeiro foi avisado (o sistema continua tentando)", r);
+      else if (r.lancados + r.compensacoes + r.falhas + r.passageiras > 0) log("info", "pagamentos sem caixa lançados no financeiro", r);
     },
   },
   // Validade por lote (D1 e D7). Só avisa com a loja em turno (o aviso vale até o fim do turno); cada lote avisa uma vez por

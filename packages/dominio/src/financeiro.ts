@@ -35,7 +35,10 @@ export { FALHAS_DO_FINANCEIRO_NO_MAXIMO };
 import { anotarFalhaDoEvento, textoDoErro } from "./outbox-falha";
 import { ItensComErro } from "./itens-com-erro";
 import {
+  CANAIS_DO_LANCAMENTO,
+  CANAIS_SEM_CAIXA,
   DATA_MINIMA_DO_FATURAMENTO,
+  NOME_DO_CANAL_SEM_CAIXA,
   DIAS_MAXIMOS_DO_FATURAMENTO,
   LIMITE_DO_AVISO_PADRAO,
   ORIGEM_NO_MAXIMO,
@@ -46,6 +49,9 @@ import {
   type ContasAReceber,
   type DiaDoFaturamento,
   type Faturamento,
+  type CanalSemCaixa,
+  type DiaSemCaixaEsperando,
+  type DiaSemCaixaLancado,
   type FechamentoEsperando,
   type FechamentoLancado,
   type FormaDoFaturamento,
@@ -313,14 +319,23 @@ type LinhaDoPeriodo = LinhaSql & { origem_tipo: OrigemDoLancamento; origem_id: s
 const ehFaturamento = (t: TipoDeLinha) => t === "venda" || t === "estorno_venda";
 const ehQuitacao = (t: TipoDeLinha) => t === "quitacao_funcionario" || t === "estorno_quitacao";
 
-/** Soma as linhas lançadas em totais (a mesma conta para o período inteiro, um dia ou um fechamento). */
-export function totaisDasLinhas(linhas: readonly Pick<LinhaDoLancamento, "tipo" | "forma" | "valorCentavos">[]): TotaisDoFaturamento {
+/** O canal do dia sem caixa de uma origem ("1-2026-12-30-totem" é do totem); nulo nas outras origens. */
+const canalSemCaixaDa = (origemTipo: OrigemDoLancamento, origemId: string): CanalSemCaixa | null =>
+  origemTipo === "sem_caixa_dia" ? (origemId.endsWith("-totem") ? "totem" : "online") : null;
+
+/**
+ * Soma as linhas lançadas em totais (a mesma conta para o período inteiro, um dia, um fechamento ou um dia sem caixa). Com
+ * `semCaixa` (o canal do dia sem caixa da linha), o recebido se divide entre os caixas, a loja online e o totem.
+ */
+export function totaisDasLinhas(linhas: readonly (Pick<LinhaDoLancamento, "tipo" | "forma" | "valorCentavos"> & { semCaixa?: CanalSemCaixa | null })[]): TotaisDoFaturamento {
   let vendas = 0;
   let estornos = 0;
   let naConta = 0;
   let naFatura = 0;
   let quitacoes = 0;
   let diferenca = 0;
+  let online = 0;
+  let totem = 0;
   for (const l of linhas) {
     if (l.tipo === "venda") vendas += l.valorCentavos;
     if (l.tipo === "estorno_venda") estornos += l.valorCentavos;
@@ -329,8 +344,14 @@ export function totaisDasLinhas(linhas: readonly Pick<LinhaDoLancamento, "tipo" 
     if (ehFaturamento(l.tipo) && l.forma === "fatura_empresa") naFatura += l.valorCentavos;
     if (ehQuitacao(l.tipo)) quitacoes += l.valorCentavos;
     if (l.tipo === "diferenca_caixa") diferenca += l.valorCentavos;
+    // Sem caixa (E30 PR 10): o que o provedor recebeu (Pix e cartão), menos as devoluções; a fatura do convênio online, não.
+    if (l.semCaixa && ehFaturamento(l.tipo) && l.forma !== "fatura_empresa" && l.forma !== "conta_funcionario") {
+      if (l.semCaixa === "online") online += l.valorCentavos;
+      else totem += l.valorCentavos;
+    }
   }
   const faturamento = vendas + estornos;
+  const recebido = faturamento - naConta - naFatura + quitacoes + diferenca;
   return {
     faturamentoCentavos: faturamento,
     vendasCentavos: vendas,
@@ -339,7 +360,10 @@ export function totaisDasLinhas(linhas: readonly Pick<LinhaDoLancamento, "tipo" 
     naFaturaCentavos: naFatura,
     quitacoesCentavos: quitacoes,
     diferencaCentavos: diferenca,
-    recebidoCentavos: faturamento - naConta - naFatura + quitacoes + diferenca,
+    recebidoCentavos: recebido,
+    nosCaixasCentavos: recebido - online - totem,
+    onlineCentavos: online,
+    totemCentavos: totem,
   };
 }
 
@@ -360,7 +384,7 @@ export async function faturamentoDoPeriodo(db: Banco, ator: Ator | null, dados: 
         AND f.origem_tipo <> 'sorveteria_dia'
       GROUP BY 1, 2, 3, 4, 5, 6, 7
       ORDER BY 1, 2, 3, 4, 5`.execute(db)
-  ).rows.map((x) => ({ ...daLinhaSql(x), origemTipo: x.origem_tipo, origemId: x.origem_id }));
+  ).rows.map((x) => ({ ...daLinhaSql(x), origemTipo: x.origem_tipo, origemId: x.origem_id, semCaixa: canalSemCaixaDa(x.origem_tipo, x.origem_id) }));
   const totais = totaisDasLinhas(linhas);
 
   const formas = new Map<string, FormaDoFaturamento>();
@@ -380,7 +404,7 @@ export async function faturamentoDoPeriodo(db: Banco, ator: Ator | null, dados: 
     dias.set(l.competencia, [...(dias.get(l.competencia) ?? []), l]);
   }
   const ORDEM_FORMA = ["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario", "fatura_empresa"];
-  const ORDEM_CANAL = ["mesa", "balcao", "retirada", "delivery", "sorveteria"];
+  const ORDEM_CANAL: readonly string[] = CANAIS_DO_LANCAMENTO;
   const porForma = [...formas.values()]
     .filter((f) => f.centavos !== 0 || f.quantidade !== 0)
     .sort((a, b) => ORDEM_FORMA.indexOf(a.forma) - ORDEM_FORMA.indexOf(b.forma) || (a.bandeira ?? "").localeCompare(b.bandeira ?? "", "pt-BR"));
@@ -439,14 +463,59 @@ export async function faturamentoDoPeriodo(db: Banco, ator: Ator | null, dados: 
   ).rows.map((s) => ({ sessaoId: s.id, terminal: s.terminal, operador: s.operador, fechadaEm: s.fechada_em.toISOString(), situacao: s.conferido ? "lancando" : "para_conferir" }));
   const caixasAbertos = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM caixa_sessao WHERE unidade_id = ${quem.unidadeId} AND fechada_em IS NULL`.execute(db)).rows[0]!.n;
 
+  // Os dias do online e do totem (E30 PR 10): cada um como origem própria, ao lado dos fechamentos.
+  const porDiaSemCaixa = new Map<string, typeof linhas>();
+  for (const l of linhas) if (l.origemTipo === "sem_caixa_dia") porDiaSemCaixa.set(l.origemId, [...(porDiaSemCaixa.get(l.origemId) ?? []), l]);
+  const versoesSemCaixa = porDiaSemCaixa.size
+    ? new Map(
+        (
+          await sql<{ origem_id: string; versoes: number }>`
+            SELECT origem_id, max(versao) AS versoes FROM fin_lancamento
+            WHERE unidade_id = ${quem.unidadeId} AND origem_tipo = 'sem_caixa_dia' AND origem_id = ANY(${[...porDiaSemCaixa.keys()]}::text[])
+            GROUP BY 1`.execute(db)
+        ).rows.map((x) => [x.origem_id, x.versoes]),
+      )
+    : new Map<string, number>();
+  const diasSemCaixa: DiaSemCaixaLancado[] = [...porDiaSemCaixa.entries()]
+    .map(([origemId, ls]) => {
+      const t = totaisDasLinhas(ls);
+      const canal = canalSemCaixaDa("sem_caixa_dia", origemId)!;
+      return {
+        dia: ls[0]!.competencia,
+        canal,
+        faturamentoCentavos: t.faturamentoCentavos,
+        devolucoesCentavos: t.estornosCentavos,
+        naFaturaCentavos: t.naFaturaCentavos,
+        recebidoCentavos: canal === "online" ? t.onlineCentavos : t.totemCentavos,
+        pagamentos: ls.filter((l) => l.tipo === "venda").reduce((a, l) => a + l.quantidade, 0),
+        devolucoes: ls.filter((l) => l.tipo === "estorno_venda").reduce((a, l) => a + l.quantidade, 0),
+        compensacoes: Math.max(0, (versoesSemCaixa.get(origemId) ?? 1) - 1),
+      };
+    })
+    .sort((a, b) => a.dia.localeCompare(b.dia) || CANAIS_SEM_CAIXA.indexOf(a.canal) - CANAIS_SEM_CAIXA.indexOf(b.canal));
+  // O que ainda não entrou: o dia de hoje (entra depois que termina) ou um dia que já terminou e está entrando.
+  const semCaixaEsperando: DiaSemCaixaEsperando[] = (
+    await sql<{ dia: string; canal: CanalSemCaixa; quantidade: number; aberto: boolean }>`
+      SELECT to_char(f.dia, 'YYYY-MM-DD') AS dia, f.canal_do_dia AS canal, count(*)::int AS quantidade,
+        f.dia >= (clock_timestamp() AT TIME ZONE u.fuso_horario)::date AS aberto
+      FROM fin_sem_caixa_fato f JOIN unidade u ON u.id = f.unidade_id
+      WHERE f.unidade_id = ${quem.unidadeId} AND f.dia BETWEEN ${p.de}::date AND ${p.ate}::date
+        AND NOT EXISTS (SELECT 1 FROM fin_lancamento_sem_caixa k WHERE k.tipo = f.tipo AND k.pagamento_id = f.pagamento_id)
+      GROUP BY 1, 2, 4 ORDER BY 1, 2`.execute(db)
+  ).rows.map((x) => ({ dia: x.dia, canal: x.canal, quantidade: x.quantidade, situacao: x.aberto ? "dia_aberto" : "lancando" }));
+
   // A sorveteria 60 Sabores à parte, com a origem e a data de cada dia (decisão 0046).
   const sorveteria = await resultadoDaSorveteria(db, quem, { de: p.de, ate: p.ate });
 
-  return { de: p.de, ate: p.ate, totais, porForma, porCanal, porDia, fechamentos, esperando, caixasAbertos, sorveteria };
+  return { de: p.de, ate: p.ate, totais, porForma, porCanal, porDia, fechamentos, esperando, diasSemCaixa, semCaixaEsperando, caixasAbertos, sorveteria };
 }
 
-/** Qual número abrir: o grupo (como os totais) e, se quiser, o dia, a forma, a bandeira, o canal ou o fechamento. */
-export const GRUPOS_DA_ORIGEM = ["faturamento", "conta", "fatura", "quitacoes", "diferenca", "recebido"] as const;
+/**
+ * Qual número abrir: o grupo (como os totais) e, se quiser, o dia, a forma, a bandeira, o canal, o fechamento ou o dia sem caixa
+ * (online ou totem). "recebido" é tudo o que entrou; "caixas", só nos caixas; "online" e "totem", só o que o provedor recebeu
+ * naquele canal (sem a fatura das empresas).
+ */
+export const GRUPOS_DA_ORIGEM = ["faturamento", "conta", "fatura", "quitacoes", "diferenca", "recebido", "caixas", "online", "totem"] as const;
 export type GrupoDaOrigem = (typeof GRUPOS_DA_ORIGEM)[number];
 
 const esquemaOrigemDoNumero = z
@@ -458,15 +527,18 @@ const esquemaOrigemDoNumero = z
     forma: z.enum(["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario", "fatura_empresa"], { error: "Forma inválida." }).optional(),
     // "" = sem bandeira (dinheiro, Pix, conta).
     bandeira: z.string().max(30).optional(),
-    canal: z.enum(["mesa", "balcao", "retirada", "delivery", "sorveteria"], { error: "Canal inválido." }).optional(),
+    canal: z.enum(CANAIS_DO_LANCAMENTO, { error: "Canal inválido." }).optional(),
     sessaoId: z.number().int().positive().max(MAIOR_ID).optional(),
+    semCaixa: z.enum(CANAIS_SEM_CAIXA, { error: "Canal inválido." }).optional(),
   })
-  .strict();
+  .strict()
+  .refine((d) => d.sessaoId === undefined || d.semCaixa === undefined, { message: "Escolha um fechamento ou um dia sem caixa, não os dois." });
 
 /**
  * A origem de um número do faturamento (RC-15: "todo número abre a origem"): os pagamentos, estornos, quitações e
- * diferenças dos fechamentos JÁ LANÇADOS que compõem aquele número, com o pedido e o fechamento de cada um. A soma é a
- * mesma do número (o teste confere). Traz até 500 itens; o total vem sempre inteiro.
+ * diferenças dos fechamentos JÁ LANÇADOS e os pagamentos e devoluções sem caixa (online e totem) JÁ LANÇADOS que compõem aquele
+ * número, com o pedido e o fechamento (ou o canal) de cada um. A soma é a mesma do número (o teste confere). Traz até 500
+ * itens; o total vem sempre inteiro.
  */
 export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: unknown): Promise<OrigemDoFaturamento> {
   const quem = await daUnidade(db, ator, "faturamento.ver", "financeiro_faturamento");
@@ -481,14 +553,21 @@ export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: u
     quitacoes: ["quitacao_funcionario", "estorno_quitacao"],
     diferenca: ["diferenca_caixa"],
     recebido: [...TIPOS_DE_LINHA],
+    caixas: [...TIPOS_DE_LINHA],
+    online: ["venda", "estorno_venda"],
+    totem: ["venda", "estorno_venda"],
   };
   const forma = d.grupo === "conta" ? "conta_funcionario" : d.grupo === "fatura" ? "fatura_empresa" : (d.forma ?? null);
-  const semConta = d.grupo === "recebido";
+  const semConta = d.grupo === "recebido" || d.grupo === "caixas" || d.grupo === "online" || d.grupo === "totem";
+  // De onde: só os caixas (o grupo "caixas" ou um fechamento), ou só um canal sem caixa (o grupo dele ou o dia dele).
+  const soCaixas = d.grupo === "caixas" || d.sessaoId !== undefined;
+  const soSemCaixa: CanalSemCaixa | null = d.grupo === "online" || d.grupo === "totem" ? d.grupo : (d.semCaixa ?? null);
   const r = await sql<{
     tipo: TipoDeLinha;
     em: Date;
     competencia: string;
-    sessao_id: number;
+    sessao_id: number | null;
+    sem_caixa: CanalSemCaixa | null;
     terminal: string;
     pedido_id: number | null;
     funcionario: string | null;
@@ -508,23 +587,36 @@ export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: u
         AND EXISTS (SELECT 1 FROM fin_lancamento l JOIN fin_lancamento_linha li ON li.lancamento_id = l.id
                     WHERE l.origem_tipo = 'caixa_fechamento' AND l.origem_id = cs.id::text AND li.competencia BETWEEN ${de}::date AND ${ate}::date)
         ${d.sessaoId ? sql`AND cs.id = ${d.sessaoId}` : sql``}
+        ${soSemCaixa ? sql`AND false` : sql``}
     ), itens AS (
-      SELECT 'venda' AS tipo, p.em, s.id AS sessao_id, s.terminal, s.fuso, p.pedido_id, NULL::text AS funcionario, p.forma, p.bandeira,
+      SELECT 'venda' AS tipo, p.em, s.id AS sessao_id, NULL::text AS sem_caixa, s.terminal, s.fuso, p.pedido_id, NULL::text AS funcionario, p.forma, p.bandeira,
         CASE WHEN x.canal = 'delivery' THEN 'delivery' ELSE x.tipo END AS canal, p.valor_centavos::bigint AS valor
       FROM s JOIN pedido_pagamento p ON p.sessao_id = s.id JOIN pedido x ON x.id = p.pedido_id
       UNION ALL
-      SELECT 'estorno_venda', e.em, s.id, s.terminal, s.fuso, p.pedido_id, NULL, p.forma, p.bandeira,
+      SELECT 'estorno_venda', e.em, s.id, NULL, s.terminal, s.fuso, p.pedido_id, NULL, p.forma, p.bandeira,
         CASE WHEN x.canal = 'delivery' THEN 'delivery' ELSE x.tipo END, -p.valor_centavos::bigint
       FROM s JOIN pedido_pagamento_estorno e ON e.sessao_id = s.id JOIN pedido_pagamento p ON p.id = e.pagamento_id JOIN pedido x ON x.id = p.pedido_id
       UNION ALL
-      SELECT 'quitacao_funcionario', q.em, s.id, s.terminal, s.fuso, NULL, u.nome, q.forma, q.bandeira, NULL, q.valor_centavos::bigint
+      SELECT 'quitacao_funcionario', q.em, s.id, NULL, s.terminal, s.fuso, NULL, u.nome, q.forma, q.bandeira, NULL, q.valor_centavos::bigint
       FROM s JOIN funcionario_conta_quitacao q ON q.sessao_id = s.id JOIN usuario u ON u.id = q.funcionario_id
       UNION ALL
-      SELECT 'estorno_quitacao', e.em, s.id, s.terminal, s.fuso, NULL, u.nome, q.forma, q.bandeira, NULL, -q.valor_centavos::bigint
+      SELECT 'estorno_quitacao', e.em, s.id, NULL, s.terminal, s.fuso, NULL, u.nome, q.forma, q.bandeira, NULL, -q.valor_centavos::bigint
       FROM s JOIN funcionario_quitacao_estorno e ON e.sessao_id = s.id JOIN funcionario_conta_quitacao q ON q.id = e.quitacao_id JOIN usuario u ON u.id = q.funcionario_id
       UNION ALL
-      SELECT 'diferenca_caixa', s.fechada_em, s.id, s.terminal, s.fuso, NULL, NULL, 'dinheiro', NULL, NULL, a.diferenca_centavos::bigint
+      SELECT 'diferenca_caixa', s.fechada_em, s.id, NULL, s.terminal, s.fuso, NULL, NULL, 'dinheiro', NULL, NULL, a.diferenca_centavos::bigint
       FROM s JOIN caixa_apuracao a ON a.sessao_id = s.id WHERE a.diferenca_centavos <> 0
+      UNION ALL
+      -- Sem caixa (E30 PR 10): os pagamentos e as devoluções que entraram, com o que cada um levou ao lançamento (a soma é a do
+      -- lançado), só dos dias sem caixa com linha no período.
+      SELECT CASE k.tipo WHEN 'pagamento' THEN 'venda' ELSE 'estorno_venda' END, f.em, NULL, f.canal_do_dia,
+        CASE f.canal_do_dia WHEN 'totem' THEN ${NOME_DO_CANAL_SEM_CAIXA.totem} ELSE ${NOME_DO_CANAL_SEM_CAIXA.online} END, un.fuso_horario, f.pedido_id, NULL, k.forma, NULL, k.canal, k.valor_centavos
+      FROM fin_lancamento l JOIN fin_lancamento_sem_caixa k ON k.lancamento_id = l.id
+      JOIN fin_sem_caixa_fato f ON f.tipo = k.tipo AND f.pagamento_id = k.pagamento_id
+      JOIN unidade un ON un.id = l.unidade_id
+      WHERE l.unidade_id = ${quem.unidadeId} AND l.origem_tipo = 'sem_caixa_dia'
+        AND l.id IN (SELECT li.lancamento_id FROM fin_lancamento_linha li WHERE li.competencia BETWEEN ${de}::date AND ${ate}::date)
+        ${soCaixas ? sql`AND false` : sql``}
+        ${soSemCaixa ? sql`AND f.canal_do_dia = ${soSemCaixa}` : sql``}
     ), f AS (
       SELECT i.*, to_char((i.em AT TIME ZONE i.fuso)::date, 'YYYY-MM-DD') AS competencia FROM itens i
       WHERE (i.em AT TIME ZONE i.fuso)::date BETWEEN ${de}::date AND ${ate}::date
@@ -534,9 +626,9 @@ export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: u
         ${d.bandeira !== undefined ? (d.bandeira === "" ? sql`AND i.bandeira IS NULL` : sql`AND i.bandeira = ${d.bandeira}`) : sql``}
         ${d.canal ? sql`AND i.canal = ${d.canal}` : sql``}
     )
-    SELECT f.tipo, f.em, f.competencia, f.sessao_id, f.terminal, f.pedido_id, f.funcionario, f.forma, f.bandeira, f.canal, f.valor::text AS valor,
+    SELECT f.tipo, f.em, f.competencia, f.sessao_id, f.sem_caixa, f.terminal, f.pedido_id, f.funcionario, f.forma, f.bandeira, f.canal, f.valor::text AS valor,
       (sum(f.valor) OVER ())::text AS total, (count(*) OVER ())::int AS n
-    FROM f ORDER BY f.em, f.sessao_id LIMIT ${ORIGEM_NO_MAXIMO}`.execute(db);
+    FROM f ORDER BY f.em, f.sessao_id NULLS LAST, f.pedido_id LIMIT ${ORIGEM_NO_MAXIMO}`.execute(db);
   const primeira = r.rows[0];
   return {
     itens: r.rows.map((x) => ({
@@ -544,6 +636,7 @@ export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: u
       em: x.em.toISOString(),
       competencia: x.competencia,
       sessaoId: x.sessao_id,
+      semCaixa: x.sem_caixa,
       terminal: x.terminal,
       pedidoId: x.pedido_id,
       funcionario: x.funcionario,
