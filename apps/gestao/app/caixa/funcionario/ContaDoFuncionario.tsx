@@ -10,7 +10,8 @@
  */
 import { useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
-import { BANDEIRAS, reais, type ExtratoDoFuncionario } from "@erp/dominio/caixa";
+import { BANDEIRAS, MSG_TURNO_OUTRO, reais, type ExtratoDoFuncionario } from "@erp/dominio/caixa";
+import { usarTurnoDaTela } from "../turno-da-tela";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { reaisNoCampo } from "../../formatar";
@@ -28,6 +29,7 @@ const FORMAS: [Forma, string][] = [
 ];
 
 export function ContaDoFuncionario() {
+  const turnoDaTela = usarTurnoDaTela();
   const [versaoQuitacoes, setVersaoQuitacoes] = useState(0);
   const [login, setLogin] = useState("");
   const [extrato, setExtrato] = useState<ExtratoDoFuncionario | null>(null);
@@ -61,6 +63,9 @@ export function ContaDoFuncionario() {
     if (forma === "dinheiro" && (rec === null || rec < v)) return setErro("Digite quanto foi entregue (igual ou maior do que o valor).");
     const cartao = forma === "debito" || forma === "credito";
     if (cartao && (!bandeira || !comprovante.trim())) return setErro("Escolha a bandeira e digite o número do comprovante.");
+    // O turno desta aba (revisão do PR 784, L-a): a quitação não entra no caixa de outra pessoa que entrou em outra aba.
+    const turno = await turnoDaTela.turnoParaEnviar();
+    if (turno === "antiga") return setErro(MSG_TURNO_OUTRO);
     const r = await chamar<ExtratoDoFuncionario>("/api/caixa/funcionario/quitar", "POST", {
       funcionarioId: extrato.funcionarioId,
       forma,
@@ -68,7 +73,9 @@ export function ContaDoFuncionario() {
       ...(forma === "dinheiro" ? { recebidoCentavos: rec } : {}),
       ...(cartao ? { bandeira, comprovante: comprovante.trim() } : {}),
       chave,
+      ...(turno !== null ? { turno } : {}),
     });
+    turnoDaTela.verResposta(r);
     if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-conta-funcionario"));
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     setExtrato(r.dados);

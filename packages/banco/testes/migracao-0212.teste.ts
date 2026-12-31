@@ -60,7 +60,7 @@ async function contaDaCompra(x: pg.Client, b: Base, entradaId: string, ligar = t
 }
 
 describe("migração 0212: a compra recebida vira conta a pagar", () => {
-  it("ida e volta sem dados; a origem 'compra' vai e volta", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados; a origem 'compra' vai e volta", async () => {
     expect(await existe("fin_conta_pagar_compra")).toBe(false);
     await ida();
     for (const t of ["fin_conta_pagar_compra", "fin_conta_pagar_compra_acerto", "estoque_entrada_vencimento", "fin_compra_inicio"]) expect(await existe(t), t).toBe(true);
@@ -71,7 +71,7 @@ describe("migração 0212: a compra recebida vira conta a pagar", () => {
     await ida();
   });
 
-  it("regras por SQL direto e quem grava o quê", { timeout: 90_000 }, async () => {
+  it("regras por SQL direto e quem grava o quê", async () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     // O vencimento só junto da entrada, pela gestão.
@@ -132,7 +132,7 @@ describe("migração 0212: a compra recebida vira conta a pagar", () => {
     }
   });
 
-  it("com conta de compra, a volta é recusada; sem, volta", { timeout: 120_000 }, async () => {
+  it("com conta de compra, a volta é recusada; sem, volta", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0212 não volta/);
     expect(await existe("fin_conta_pagar_compra")).toBe(true);
     await recomecar();

@@ -63,7 +63,7 @@ const marcar = async (x: { query: pg.Client["query"] } | pg.Client, b: { conta: 
 };
 
 describe("migração 0205: aviso de vencimento das contas a pagar", () => {
-  it("ida e volta sem dados", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados", async () => {
     expect(await existe("fin_conta_pagar_aviso")).toBe(false);
     await ida();
     expect(await existe("fin_conta_pagar_aviso")).toBe(true);
@@ -75,7 +75,7 @@ describe("migração 0205: aviso de vencimento das contas a pagar", () => {
     await ida();
   });
 
-  it("um por conta por dia; tipo, parcela e falta conferidos; nada muda nem se apaga; só o worker grava", { timeout: 60_000 }, async () => {
+  it("um por conta por dia; tipo, parcela e falta conferidos; nada muda nem se apaga; só o worker grava", async () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     await comoPapel("erp_worker", async (x) => {
@@ -101,7 +101,7 @@ describe("migração 0205: aviso de vencimento das contas a pagar", () => {
     await expect(q("DELETE FROM fin_conta_pagar_aviso")).rejects.toThrow(/não pode ser alterado nem apagado/);
   });
 
-  it("com aviso registrado, a volta é recusada; sem, volta", { timeout: 120_000 }, async () => {
+  it("com aviso registrado, a volta é recusada; sem, volta", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0205 não volta/);
     expect(await existe("fin_conta_pagar_aviso")).toBe(true);
     await recomecar();

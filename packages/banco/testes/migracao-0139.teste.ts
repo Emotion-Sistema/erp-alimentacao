@@ -5,7 +5,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -15,17 +17,13 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 
 beforeAll(async () => {
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0139"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0139").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0139: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0139"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
-}, 120_000);
+});
 
 afterAll(async () => {
   await c?.end();
@@ -53,7 +51,7 @@ describe("migração 0139: as colunas e os índices das cobranças online encerr
   it("volta e vai de novo, e a busca da conferência usa os índices", async () => {
     const antes = await estado();
     expect(antes).toMatchObject({ indices: 0, colunas: 0, funcao: expect.not.stringContaining("respondida_em") });
-    expect(await migrar(URL, calado)).toEqual(["0139", ...[...depois].reverse()]);
+    expect(await migrarAteDeTeste(URL, "0139", calado)).toEqual(["0139"]);
     expect(await estado()).toMatchObject({ indices: 2, colunas: 2, funcao: expect.stringContaining("respondida_em") });
     await c.query("BEGIN");
     // Com a tabela vazia o banco preferiria ler tudo: sem essa opção, o plano mostra se o índice serve para a busca.
@@ -73,7 +71,6 @@ describe("migração 0139: as colunas e os índices das cobranças online encerr
       expect(JSON.stringify(plano)).toContain(indice);
     }
     await c.query("ROLLBACK");
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
     expect(await reverterUltima(URL, calado)).toBe("0139");
     expect(await estado()).toEqual(antes);
   });

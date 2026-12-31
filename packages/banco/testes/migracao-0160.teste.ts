@@ -16,7 +16,7 @@ const pode = async (papel: string) =>
   (await q<{ ok: boolean }>("SELECT has_function_privilege($1, 'totem_conta_ultimo_pedido(text)', 'EXECUTE') AS ok", [papel]))[0]!.ok;
 
 describe("migração 0160: repetir o último pedido no totem", () => {
-  it("ida e volta: a função nasce só para o papel do totem e sai na volta; ida de novo", { timeout: 120_000 }, async () => {
+  it("ida e volta: a função nasce só para o papel do totem e sai na volta; ida de novo", async () => {
     expect(await naoExiste()).toBe(true);
     await ida();
     expect(await existe()).toBe(true);

@@ -13,7 +13,8 @@
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
-import { BANDEIRAS, reais } from "@erp/dominio/caixa";
+import { BANDEIRAS, MSG_TURNO_OUTRO, reais } from "@erp/dominio/caixa";
+import { usarTurnoDaTela } from "../turno-da-tela";
 import {
   FORMA_DO_CAIXA_SUGERIDA,
   FORMAS_DO_CAIXA_NA_ENTREGA,
@@ -33,6 +34,8 @@ const SITUACAO = { a_receber: "atencao", pago: "ok", falta: "urgente" } as const
 
 /** Um recebimento, com o "Receber e marcar Pago" e o "Registrar falta". `aoMudar`: depois de gravar (a tela lê de novo). */
 export function LinhaDoRecebimento({ r, aoMudar }: { r: RecebimentoNoCaixa; aoMudar: (texto: string) => void }) {
+  // O turno desta aba (revisão do PR 784, L-a): o Pago do dinheiro do motoboy não entra no caixa de outra pessoa.
+  const turnoDaTela = usarTurnoDaTela();
   const [aberto, setAberto] = useState<"receber" | "falta" | null>(null);
   const [forma, setForma] = useState<FormaDoCaixaNaEntrega>(FORMA_DO_CAIXA_SUGERIDA[r.forma]);
   const [bandeira, setBandeira] = useState("");
@@ -52,6 +55,11 @@ export function LinhaDoRecebimento({ r, aoMudar }: { r: RecebimentoNoCaixa; aoMu
     e.preventDefault();
     setErro("");
     setGravando(true);
+    const turno = await turnoDaTela.turnoParaEnviar();
+    if (turno === "antiga") {
+      setGravando(false);
+      return setErro(MSG_TURNO_OUTRO);
+    }
     const resp = await chamar<{ fechado: boolean }>("/api/caixa/prestacao/receber", "POST", {
       chave,
       entregaId: r.entregaId,
@@ -60,7 +68,9 @@ export function LinhaDoRecebimento({ r, aoMudar }: { r: RecebimentoNoCaixa; aoMu
       ...(maquininha ? { comprovante: comprovante.trim() } : {}),
       ...(diferente ? { justificativa: porque.trim() } : {}),
       valorVistoCentavos: r.valorCentavos,
+      ...(turno !== null ? { turno } : {}),
     });
+    turnoDaTela.verResposta(resp);
     setGravando(false);
     if (!resp.ok) return setErro(resp.mensagem);
     setAberto(null);

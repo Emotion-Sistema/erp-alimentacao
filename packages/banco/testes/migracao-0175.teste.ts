@@ -27,7 +27,7 @@ const retrato = async () =>
   );
 
 describe("migração 0175: a loja pública não marca a conta paga sozinha", () => {
-  it("ida: a loja só lê a conta paga e só a função estreita grava a do resto zero; a volta é exata; ida de novo", { timeout: 120_000 }, async () => {
+  it("ida: a loja só lê a conta paga e só a função estreita grava a do resto zero; a volta é exata; ida de novo", async () => {
     // 0. Antes: como a implantação deixava (permissoesDaLoja da 0077 até a 0174): a loja lê e insere.
     expect(await existe()).toBe(false);
     await q("GRANT SELECT, INSERT ON pedido_conta_evento TO erp_loja");

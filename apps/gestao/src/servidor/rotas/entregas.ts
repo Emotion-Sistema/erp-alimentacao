@@ -60,7 +60,7 @@ export const previaDaPrestacaoDeContas = seguro(async (req) => json(await previa
 export const fecharAPrestacao = seguro(async (req) => json(await fecharPrestacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8 * 1024, "Prestação inválida."))));
 // Pagar na entrega (E29 parte 5, decisão 0073): o dinheiro dos clientes com os motoboys, o Pago do caixa e a falta.
 export const verDinheiroDosClientes = seguro(async (req) => json(await dinheiroDosClientes(obterBanco(), await ator(req))));
-export const receberDoMotoboyEMarcarPago = seguro(async (req) => json(await receberDoMotoboy(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Recebimento inválido."))));
+export const receberDoMotoboyEMarcarPago = seguro(async (req) => json(await receberDoMotoboy(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Recebimento inválido."), { exigirTurno: true })));
 export const registrarFaltaNoRecebimento = seguro(async (req) => json(await registrarFaltaDoMotoboy(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Falta inválida."))));
 export const verARegraDoMotoboy = seguro(async (req) => json(await verRegraDoMotoboy(obterBanco(), await ator(req))));
 export const salvarARegraDoMotoboy = seguro(async (req) => json(await salvarRegraDoMotoboy(obterBanco(), await ator(req), await corpoJsonLimitado(req, 16 * 1024, "Regra inválida."))));

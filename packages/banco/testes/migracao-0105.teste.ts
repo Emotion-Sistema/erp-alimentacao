@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0105");
+const { URL, q, ida, semGatilhos } = bancoDaMigracao("0105");
 
 const TABELAS = ["entrega_prestacao", "entrega_prestacao_ajuste", "entrega_prestacao_diaria", "entrega_prestacao_item", "entrega_regra_bairro", "entrega_regra_versao"];
 const FUNCOES = [
@@ -32,7 +32,7 @@ const gatilhos = async () =>
   (await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid::regclass::text = ANY($1::text[]) ORDER BY 1", [TABELAS])).map((r) => r.g);
 
 describe("migração 0105: regra do motoboy, prestação de contas e ajustes; ida, volta recusada com dados, volta e ida", () => {
-  it("a ida cria as tabelas, só de inserção, com o dinheiro em inteiros; nada nasce cadastrado; a volta é recusada com linhas; sem linhas tira tudo", { timeout: 120_000 }, async () => {
+  it("a ida cria as tabelas, só de inserção, com o dinheiro em inteiros; nada nasce cadastrado; a volta é recusada com linhas; sem linhas tira tudo", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     const colunasDasEntregas = await q("SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_name IN ('entrega', 'entrega_saida', 'entrega_evento') ORDER BY table_name, column_name");
@@ -66,8 +66,7 @@ describe("migração 0105: regra do motoboy, prestação de contas e ajustes; id
     await expect(q("INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, chave, fechada_por) VALUES ($1, $2, 'turno', gen_random_uuid(), $3)", [uni!.id, moto!.id, socio!.id])).rejects.toThrow(/sem nenhuma entrega/);
     await expect(q("INSERT INTO entrega_prestacao (unidade_id, motoboy_id, modo, chave, fechada_por) VALUES ($1, $2, 'turno', gen_random_uuid(), $2)", [uni!.id, moto!.id])).rejects.toThrow(/entrega_prestacao_nao_a_propria/);
 
-    // As migrações que vieram depois (ex.: a 0106, o Clube na comanda) saem antes: a recusa é da volta da 0105.
-    for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
+    // A última aplicada é a 0105 (as de depois não entram no banco): a recusa é da volta dela.
     // B6: com uma versão da regra gravada, a volta é recusada (o histórico de dinheiro não se perde em silêncio).
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0105 recusada/);
     expect(await tabelas()).toEqual(TABELAS);

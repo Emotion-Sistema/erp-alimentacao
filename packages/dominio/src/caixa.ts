@@ -24,7 +24,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { conferirAutorizacaoDoCelular, consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDiferenca } from "./caixa-vigia";
-import { CARGOS_AVISADOS_DA_TOLERANCIA, CHECKLIST_PADRAO, CODIGO_ENVELOPE_REPETIDO, CODIGO_JA_LANCADO, CODIGO_JA_LANCADO_OUTRO_TURNO, CODIGO_TURNO_OUTRO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, MSG_TURNO_OUTRO, reais, somarContagem, type AjustesDoCaixa, type Contagem, type RespostaDoMovimento, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
+import { CARGOS_AVISADOS_DA_TOLERANCIA, CHECKLIST_PADRAO, CODIGO_ENVELOPE_REPETIDO, CODIGO_OPERADOR_OUTRO, CODIGO_JA_LANCADO, CODIGO_JA_LANCADO_OUTRO_TURNO, CODIGO_TURNO_OUTRO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, MSG_OPERADOR_OUTRO, MSG_TURNO_OUTRO, reais, somarContagem, type AjustesDoCaixa, type Contagem, type RespostaDoMovimento, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
@@ -74,6 +74,8 @@ export function conferirTurnoDaTela(aberta: { id: number } | null, turnoDaTela: 
 }
 /** `exigirTurno`: pela API, o turno da tela é obrigatório (revisão do PR 784). */
 export type OpcoesDoTurno = { exigirTurno?: boolean };
+/** `exigirOperador`: pela API, "Abrir o caixa" manda o operador que a tela viu ao abrir a página (revisão do PR 784, L-b). */
+export type OpcoesDoOperador = { exigirOperador?: boolean };
 
 const envelope = z
   .string({ error: "Número do envelope inválido." })
@@ -316,6 +318,8 @@ const esquemaAbrir = z
     checklist: z.array(z.string(), { error: "Confira a lista do início do turno." }).max(30),
     justificativa: texto("Motivo", 3, 300).optional(),
     chave,
+    // O operador que a tela viu ao abrir a página (revisão do PR 784, L-b): pela API é obrigatório; outro, `operador_outro`.
+    operador: z.number({ error: "Operador inválido." }).int().positive().max(MAIOR_ID).optional(),
   })
   .strict();
 
@@ -323,9 +327,13 @@ const esquemaAbrir = z
  * Abre o caixa. Repetir com a mesma chave devolve a mesma sessão. A lista que vem da tela tem de ser
  * a lista de agora, toda conferida (mudou no meio: confira de novo).
  */
-export async function abrirCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<SituacaoDoCaixa> {
+export async function abrirCaixa(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDoOperador = {}): Promise<SituacaoDoCaixa> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaAbrir, dados);
+  // A aba antiga: o operador que a tela viu não é quem está logado agora (outra pessoa entrou em outra aba); sem o operador
+  // (o JavaScript de antes), também. Nada abre no nome de outra pessoa.
+  if (d.operador === undefined ? opcoes.exigirOperador : d.operador !== quem.usuarioId)
+    throw new ErroDeRegra("conflito", MSG_OPERADOR_OUTRO, { codigo: CODIGO_OPERADOR_OUTRO });
   const fundo = somarContagem(d.fundo);
   if (fundo > MAX_CENTAVOS) throw new ErroDeRegra("dados_invalidos", "Fundo de troco grande demais.");
   const config = await configDaUnidade(db, quem.unidadeId);

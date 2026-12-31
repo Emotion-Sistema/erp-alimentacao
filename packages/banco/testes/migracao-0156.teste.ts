@@ -39,7 +39,7 @@ beforeAll(async () => {
 });
 
 describe("migração 0156: nome na TV só por escolha", () => {
-  it("ida, volta e ida sem nenhum sim: o pedido de antes fica 'não'; a volta tira a coluna, a regra e a trava", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida sem nenhum sim: o pedido de antes fica 'não'; a volta tira a coluna, a regra e a trava", async () => {
     expect(await coluna()).toBeNull();
     const antes = await abrir("Ana Maria Souza");
     await ida();
@@ -91,7 +91,7 @@ describe("migração 0156: nome na TV só por escolha", () => {
     expect([await naTv(sim), await naTv(nao)]).toEqual([true, false]);
   });
 
-  it("com um sim gravado, a volta é recusada (a escolha registrada não se apaga); sem ele, volta", { timeout: 120_000 }, async () => {
+  it("com um sim gravado, a volta é recusada (a escolha registrada não se apaga); sem ele, volta", async () => {
     await abrir("Elisa Prado", true);
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0156 não volta/);
     expect(await coluna()).not.toBeNull();

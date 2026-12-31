@@ -42,7 +42,7 @@ const funcoes = async () =>
   );
 
 describe("migração 0208: a loja só mexe no estoque na baixa e na reserva do próprio pedido online", () => {
-  it("ida, volta exata e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida, volta exata e ida de novo", async () => {
     const antes = await catalogo();
     expect(await daS4()).toEqual([]);
     await ida();

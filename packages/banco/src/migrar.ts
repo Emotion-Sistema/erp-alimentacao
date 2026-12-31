@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { nomeDoBancoNaUrl } from "./banco-de-teste";
 
 const PASTA = join(dirname(fileURLToPath(import.meta.url)), "..", "migracoes");
 const TRAVA = 4815162342; // trava consultiva: duas execuções ao mesmo tempo esperam uma a outra
@@ -47,7 +48,24 @@ async function comTrava<T>(url: string, fn: (c: pg.Client) => Promise<T>): Promi
 
 /** Aplica, em ordem, as migrações ainda não aplicadas. Cada uma em sua transação. */
 export async function migrar(url: string, log = console.log): Promise<string[]> {
+  return aplicar(url, await listarMigracoes(), log);
+}
+
+/**
+ * SÓ PARA TESTES: aplica, em ordem, as migrações ainda não aplicadas até a versão `ate` (inclusive), e para. É o `migrar` de
+ * sempre com a lista cortada: cada teste de migração vai até a sua e volta só a sua, sem aplicar e desfazer todas as que vieram
+ * depois (que são mais a cada PR). Recusa banco que não termina em "_teste" e versão que não existe. Não é usado pela linha de
+ * comando (cli.ts), pelo servidor nem pelo worker: o `migrar` de produção aplica sempre todas.
+ */
+export async function migrarAteDeTeste(url: string, ate: string, log = console.log): Promise<string[]> {
+  // O NOME do banco (não a URL inteira): `?application_name=x_teste` num banco de produção não passa (revisão do PR 794, L5).
+  if (!/_teste$/.test(nomeDoBancoNaUrl(url))) throw new Error("Por segurança, migrar até uma versão só existe para banco de teste (o nome termina em _teste).");
   const todas = await listarMigracoes();
+  if (!todas.some((m) => m.versao === ate)) throw new Error(`Migração ${ate} não existe.`);
+  return aplicar(url, todas.filter((m) => m.versao <= ate), log);
+}
+
+async function aplicar(url: string, todas: Migracao[], log: (texto: string) => void): Promise<string[]> {
   return comTrava(url, async (c) => {
     const feitas = new Set((await c.query("SELECT versao FROM migracao_aplicada")).rows.map((r) => r.versao));
     const aplicadas: string[] = [];
@@ -115,7 +133,8 @@ async function criarBancoSeFaltar(url: string): Promise<void> {
   }
 }
 
-export async function recriarBancoDeTeste(url: string): Promise<void> {
+/** `ate` (só testes de migração): aplica só até essa versão (`migrarAteDeTeste`); sem ela, todas, com o `migrar` de sempre. */
+export async function recriarBancoDeTeste(url: string, ate?: string): Promise<void> {
   if (!/_teste(\?|$)/.test(url)) throw new Error("Por segurança, o banco de teste precisa terminar em _teste.");
   await criarBancoSeFaltar(url);
   // Apagar o esquema trava cada objeto dele numa transação só (perto de 2 mil travas). A tabela de travas do PostgreSQL é
@@ -136,7 +155,8 @@ export async function recriarBancoDeTeste(url: string): Promise<void> {
       await c.end();
     }
   }
-  await migrar(url, () => undefined);
+  if (ate === undefined) await migrar(url, () => undefined);
+  else await migrarAteDeTeste(url, ate, () => undefined);
 }
 
 /** Nome de banco de treino (E24, decisão 0050): termina em "treino" (erp_treino) ou, nos testes, em "treino_teste". */

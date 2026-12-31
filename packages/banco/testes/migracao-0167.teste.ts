@@ -15,7 +15,7 @@ const nomeDoTotemPeloWorker = async () =>
   (await q<{ ok: boolean }>("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') AND has_column_privilege('erp_worker', 'totem', 'nome', 'SELECT') AS ok"))[0]!.ok;
 
 describe("migração 0167: o Pix do totem pago e sem confirmação", () => {
-  it("ida e volta sem dados; ida de novo", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados; ida de novo", async () => {
     expect(await existe()).toBeNull();
     await ida();
     expect(await existe()).toBe("totem_pago_visto");

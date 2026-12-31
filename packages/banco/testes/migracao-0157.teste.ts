@@ -20,7 +20,7 @@ const doTotem = async () =>
   (await q<{ d: string }>("SELECT string_agg(pg_get_functiondef(p.oid), E'\\n' ORDER BY p.proname, p.oid) AS d FROM pg_proc p WHERE p.proname LIKE 'totem\\_%'"))[0]!.d;
 
 describe("migração 0157: a porta da TV", () => {
-  it("ida e volta sem dados: tudo some, as funções do totem não mudam; ida de novo", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados: tudo some, as funções do totem não mudam; ida de novo", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     const antes = await doTotem();

@@ -1,3 +1,4 @@
+import { pode } from "@erp/dominio";
 import { Casca } from "../../Casca";
 import { carregarAtor } from "../../sessao-servidor";
 import { Receber } from "./Receber";
@@ -13,7 +14,7 @@ export default async function PaginaReceber({ searchParams }: { searchParams: Pr
   return (
     <Casca ator={ator} app="caixa" exige="pagamento.marcar_pago">
       {/* O turno desta aba vai em cada recebimento: a aba antiga não recebe no caixa de outra pessoa (revisão do PR 784). */}
-      <TurnoDaTelaProvedor>
+      <TurnoDaTelaProvedor operaCaixa={pode(ator.cargoAtivo, "caixa.operar")}>
         <Receber pedidoInicial={pedido && /^[0-9]{1,9}$/.test(pedido) ? Number(pedido) : null} />
       </TurnoDaTelaProvedor>
     </Casca>

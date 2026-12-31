@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, nomesDoMenu, semEstouroDeLargura, SENHA, sql, turnoDoCaixa } from "./ajudas";
+import { entrar, nomesDoMenu, operadorDoCaixa, semEstouroDeLargura, SENHA, sql, turnoDoCaixa } from "./ajudas";
 
 /**
  * Conferência final do layout novo (decisão 0042, seção "Conferência final"): o que a conferência achou e foi corrigido,
@@ -226,7 +226,7 @@ test.describe("Menus e recusa (conferência A e B)", () => {
     if (!sit.sessao) {
       const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
       const r = await api.post("/api/caixa/abrir", {
-        data: { terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste da conferência", chave: `cf-abrir-${numero}` },
+        data: { operador: await operadorDoCaixa(api), terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste da conferência", chave: `cf-abrir-${numero}` },
       });
       expect(r.ok(), await r.text()).toBe(true);
     }
