@@ -106,8 +106,9 @@ export const pendenciasDasContas = {
     if (agora?.chave !== chave) return null;
     const entrou = (status >= 200 && status < 300) || (status === 409 && codigo === "ja_gravado");
     // O 409 é recusa clara só com um código que diz que nada entrou: a versão mudou, o mês da despesa fixa já tem conta
-    // (`mes_ja_lancado`) ou a chave é de outro lançamento (`chave_outra`; revisão do PR 772).
-    const clara = status >= 400 && status < 500 && status !== 401 && (status !== 409 || ["versao_mudou", "mes_ja_lancado", "chave_outra"].includes(codigo ?? ""));
+    // (`mes_ja_lancado`), a chave é de outro lançamento (`chave_outra`; revisão do PR 772) ou a taxa do cartão já está
+    // cadastrada (`ja_cadastrada`; E30 PR 12).
+    const clara = status >= 400 && status < 500 && status !== 401 && (status !== 409 || ["versao_mudou", "mes_ja_lancado", "chave_outra", "ja_cadastrada"].includes(codigo ?? ""));
     const resultado = entrou ? "entrou" : clara && agora.envios === 1 ? "recusada" : null;
     if (resultado) gravarTexto(nomeDa(usuarioId, alvo), null);
     return resultado;

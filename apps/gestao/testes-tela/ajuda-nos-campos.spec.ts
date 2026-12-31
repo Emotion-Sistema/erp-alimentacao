@@ -837,6 +837,17 @@ test.describe("telas do estoque (gerente)", () => {
     await conferirAjuda(page, "/financeiro/contas-a-pagar (cancelar)", 1);
   });
 
+  test("valores a receber (E30 PR 12): cadastrar e mudar a taxa do cartão", async ({ page }) => {
+    await page.context().clearCookies();
+    await entrar(page, "financeiro");
+    await page.goto("/financeiro/valores-a-receber?aba=taxas");
+    await page.getByRole("button", { name: "Cadastrar taxa" }).filter({ visible: true }).click();
+    const form = page.getByTestId("janela-formulario-da-taxa");
+    await expect(form.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/valores-a-receber (cadastrar a taxa)", 7);
+    await semEstouroDeLargura(page);
+  });
+
   test("movimento dos sócios (E30 PR 9b): lançar (pela conta e pela conta a pagar) e estornar", async ({ page }) => {
     // Uma conta do financeiro e contas a pagar fictícias para o formulário ter o que escolher.
     lerDados("socios-dados.ts");
