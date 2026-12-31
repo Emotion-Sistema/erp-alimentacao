@@ -97,6 +97,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "financeiro.gerenciar": { grupo: "Financeiro", frase: "Lançar, mudar e cancelar contas a pagar, mudar o plano de contas, fechar as faturas dos convênios e registrar o pagamento delas, e registrar a diferença em dinheiro da prestação do motoboy" },
   "financeiro.contas_gerenciar": { grupo: "Financeiro", frase: "Cadastrar os bancos, o cartão da empresa e o cofre, e lançar o saldo inicial de cada um" },
   "financeiro.despesas_fixas": { grupo: "Financeiro", frase: "Lançar e mudar as despesas fixas (com o rateio entre cozinha, cafeteria e delivery) e lançar a conta do mês" },
+  "financeiro.socios": { grupo: "Financeiro", frase: "Ver e lançar o movimento dos sócios: aporte, retirada e pró-labore (só os sócios)" },
   "financeiro.contas_pagar_aprovar": { grupo: "Financeiro", frase: "Aprovar as contas a pagar antes do pagamento (nunca a que a própria pessoa lançou ou mudou)" },
   "faturamento.ver": { grupo: "Financeiro", frase: "Ver o faturamento do mês" },
   "calculadoras.negocio": { grupo: "Financeiro", frase: "Usar as calculadoras que mostram o faturamento ou o dinheiro da empresa (CMV %, preço, margem, promoção, ponto de equilíbrio, mão de obra e custo da entrega)" },
