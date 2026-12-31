@@ -28,3 +28,19 @@
   - o servidor sem conferir o operador (L-b, rota e tela);
   - a frase antiga do envelope (L-c);
   - o `COM_TURNO` tirado do estorno e do Pago da conta zerada (L-d).
+
+## Revisão do PR 795 (aprovado, com L1 a L3 antes de juntar)
+- **L1:** as telas com o turno da aba (Motoboys, Receber, Conta do funcionário) só leem `/api/caixa` para quem tem
+  `caixa.operar`; a página confere no servidor (`operaCaixa`). Sem isso, o gerente em Motoboys gravava uma recusa falsa na
+  auditoria.
+  - Teste novo: `caixa-sem-recusa-falsa.spec.ts`. O gerente abre Motoboys sem leitura e sem recusa; o caixa abre e a tela lê.
+  - Sabotagem (lê para todos): vermelho, e a recusa apareceu na auditoria.
+- **L2:** o Pago do motoboy confere o turno depois da repetição, como o receber, a quitação e o fechar; saiu a conferência do
+  começo.
+  - Teste novo em `entregas-na-entrega.teste.ts`: resposta perdida, o turno troca, e o mesmo toque devolve "já entrou".
+  - O teste de rota da entrega que não existe agora espera 404.
+  - Sabotagem (o turno antes da repetição): vermelho.
+- **L3:** a 0038 cita também como fora do turno: pedir autorização ao gerente, desbloquear o caixa, simular Pix e fechar a
+  prestação do motoboy.
+- Merge da `main` (#792).
+- Testes: domínio e gestão, 999 passaram e 1 foi pulado de propósito; telas, 51 passaram.

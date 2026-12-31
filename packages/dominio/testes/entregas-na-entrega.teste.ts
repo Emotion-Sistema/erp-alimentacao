@@ -508,7 +508,7 @@ describe("o turno da tela no Pago do motoboy (revisão do PR 795, L-a e L2)", ()
     expect(await receber(cx, x.entregas[0]!, { turno: turno1 }, chave, API)).toMatchObject({ repetido: false, fechado: true });
     // O turno troca: o caixa fecha e abre outro.
     await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
-      VALUES (${turno1}, 0, '{}', 0, '{}', ${`l2-${turno1}`}, ${cx.usuarioId})`.execute(db);
+      VALUES (${turno1}, 0, '{}', 0, '{}', ${`teste-l2-fechar-${turno1}`}, ${cx.usuarioId})`.execute(db);
     await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE id = ${turno1}`.execute(db);
     await caixaAberto(cx);
     expect(await sessaoDe(cx)).not.toBe(turno1);
