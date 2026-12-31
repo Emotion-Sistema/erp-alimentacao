@@ -575,6 +575,8 @@ describe("loja online: a mesma chave", () => {
     /** Grava direto, como uma loja comprometida, e desfaz no fim (o que interessa é se o banco aceita). */
     const gravar = (desconto: number) =>
       loja.transaction().execute(async (trx) => {
+        // Com o segredo do cliente (Segurança S8g, migração 0237): o teste mede só a regra da chave do desconto.
+        await sql`SELECT set_config('erp.loja_sessao', ${f.segredo}, true)`.execute(trx);
         const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Invasor', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
         await sql`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos)
           VALUES (${p}, ${`invasor-${randomUUID()}`}, ${f.contaId}, 'retirada', 5000, 0, ${desconto}, 'funcionario', ${5000 - desconto})`.execute(trx);
