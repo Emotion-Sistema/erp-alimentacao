@@ -970,6 +970,28 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   por erro passageiro sem fim não avisa (o de 3 falhas cobre o erro de verdade); (3) um aviso de cada tipo por lançamento (como a
   D63).
 
+### Revisão do PR 785 (reprovado só por desempenho no head 10f1ecb2; o dinheiro conferido em 55.213 registros sem erro)
+- **B1: a conta cara só para o que o cadastro mudou.** O PostgreSQL rodava `fin_recebivel_calculo` para cada venda guardada a
+  cada volta e a cada leitura (12,5 s com um ano de vendas). Agora a conferência barata vem antes e um `CASE` obriga a ordem (o
+  PostgreSQL não garante a ordem de um AND): uma versão do cadastro que GANHA da taxa usada (vale no dia da venda e o previsto
+  está sem taxa, ou é de uma regra da bandeira e a usada é a de todas, ou é da mesma regra com o "vale a partir de" mais recente
+  ou, no mesmo dia, mais nova). Como as versões só se acrescentam, isso pega exatamente o que mudou (sem depender da hora do
+  cálculo); a conta cara só confirma. O mesmo no worker e na leitura (`desatualizado`) e em `fin_recebivel_pendentes` (0229).
+  Duas coisas que a medição achou: (1) a busca do previsto mais novo linha por linha fazia a estimativa passar do limite do JIT
+  do PostgreSQL (1,2 s só para compilar a consulta): a leitura de todos passou a ser por junção, e `fin_taxa_do_dia` e
+  `fin_recebivel_calculo` dizem ao banco que devolvem uma linha (`ROWS 1`); (2) o filtro era conferido também nas versões antigas
+  de cada previsto (a nova sempre ganha delas) antes de descartá-las: a escolha da versão mais nova ficou separada (`OFFSET 0`).
+  O índice da hora das versões (`fin_taxa_versao_em`) saiu: não é mais usado.
+- **Medido com um ano de vendas** (54.750 vendas no cartão fictícias, 365 dias, a taxa cadastrada; PostgreSQL 16 com JIT ligado):
+  volta do worker sem nada a fazer, de 10,3 a 11,1 s antes, 0,24 a 0,25 s depois; leitura dos valores a receber (45 dias), de
+  9,5 a 11,4 s antes, 0,21 a 0,31 s depois (1 ano: 8,9 s antes, 0,29 s depois); uma taxa que muda a última semana (900 vendas):
+  0,9 s numa volta.
+- **L1:** as 9 consultas da leitura rodam uma depois da outra (não ocupam várias conexões da gestão ao mesmo tempo).
+- **L2 (para a tela do PR 12):** a tela tem de DESTACAR o número `calculando` ("o sistema está calculando N vendas com a taxa
+  nova"): mudar a taxa do ano inteiro refaz cerca de 15 mil vendas por volta do worker (de 6 a 19 s cada, medido), e as voltas
+  são de 5 em 5 minutos: o ano inteiro leva cerca de 20 minutos para ficar todo com a taxa nova. Até lá, a leitura mostra o
+  previsto de antes para as que faltam.
+
 ### Evidência
 - `packages/banco/testes/migracao-0229.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual ao de antes (e nenhuma
   taxa na migração); a conta da taxa no banco; as regras por SQL direto como `erp_app` e `erp_worker` (a taxa em versões, em
@@ -977,7 +999,8 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   de outra loja não, uma vez só, com o previsto também com SET CONSTRAINTS ALL IMMEDIATE; o previsto errado, fora de ordem, repetido;
   a trava da regra entre duas conexões; a bandeira antes da de todas; por coluna; quem grava o quê; nada muda nem se apaga); os
   avisos que saem sozinhos; a volta recusada com dados e com uma taxa gravada ao mesmo tempo.
-- `packages/dominio/testes/financeiro-valores-a-receber.teste.ts` (12 testes, num banco só do arquivo, a gestão e o worker nos papéis
+- `packages/dominio/testes/financeiro-valores-a-receber.teste.ts` (13 testes, num banco só do arquivo; o 13º conta quantas vezes a
+  conta cara roda: zero na volta sem nada a fazer, na leitura e no que falta de cada lançamento; no máximo 3 por venda mudada, a gestão e o worker nos papéis
   de verdade): o caminho de verdade do caixa (crédito, débito, vale, a devolução, a quitação no cartão e o estorno dela; antes do
   fechamento conferido, nada; depois, uma vez, com a soma igual à do lançamento); sem taxa, nulos; a taxa cadastrada depois
   calcula de novo, com motivo, e a regra da bandeira; o arredondamento (TypeScript e banco); a vigência perto da meia-noite no

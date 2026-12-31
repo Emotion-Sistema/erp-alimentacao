@@ -55,7 +55,6 @@ CREATE TABLE fin_taxa_versao (
   PRIMARY KEY (taxa_id, versao),
   CONSTRAINT fin_taxa_versao_motivo CHECK ((versao = 1) = (motivo IS NULL))
 );
-CREATE INDEX fin_taxa_versao_em ON fin_taxa_versao (em);
 CREATE TRIGGER fin_taxa_versao_imutavel BEFORE UPDATE OR DELETE ON fin_taxa_versao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_taxa_versao_sem_truncate BEFORE TRUNCATE ON fin_taxa_versao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
@@ -106,7 +105,7 @@ CREATE CONSTRAINT TRIGGER fin_taxa_com_versao AFTER INSERT ON fin_taxa DEFERRABL
 -- regra de todas as bandeiras da forma. Dentro da regra, a versão com o "vale a partir de" mais recente que não passa do dia
 -- da venda; no mesmo dia, a versão mais nova (a correção vale no lugar da anterior). Sem nenhuma: nada (taxa não cadastrada).
 CREATE FUNCTION fin_taxa_do_dia(unidade integer, maquininha text, forma text, bandeira text, dia date) RETURNS TABLE (taxa_id integer, versao integer)
-LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE sql STABLE ROWS 1 SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT t.id, v.versao FROM public.fin_taxa t JOIN public.fin_taxa_versao v ON v.taxa_id = t.id
   WHERE t.unidade_id = unidade AND t.maquininha = fin_taxa_do_dia.maquininha AND t.forma = fin_taxa_do_dia.forma
     AND (t.bandeira = fin_taxa_do_dia.bandeira OR t.bandeira IS NULL) AND v.vigente_desde <= dia
@@ -258,7 +257,7 @@ CREATE TRIGGER fin_recebivel_previsto_sem_truncate BEFORE TRUNCATE ON fin_recebi
 -- O previsto que vale AGORA para um valor a receber, pelo cadastro: a versão da taxa do dia da venda, a taxa em centavos, o
 -- líquido e a data em que cai (o dia da venda + o prazo, em dias corridos). Sem taxa: tudo nulo. Uma linha sempre.
 CREATE FUNCTION fin_recebivel_calculo(recebivel bigint) RETURNS TABLE (taxa_id integer, taxa_versao integer, taxa_centavos bigint, liquido_centavos bigint, data_prevista date)
-LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE sql STABLE ROWS 1 SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT t.taxa_id, t.versao, public.fin_taxa_centavos(r.bruto_centavos, v.taxa_milesimos),
     r.bruto_centavos - public.fin_taxa_centavos(r.bruto_centavos, v.taxa_milesimos), r.dia_da_venda + v.prazo_dias
   FROM public.fin_recebivel r
@@ -327,14 +326,24 @@ CREATE TRIGGER fin_recebivel_inicio_imutavel BEFORE UPDATE OR DELETE ON fin_rece
 CREATE TRIGGER fin_recebivel_inicio_sem_truncate BEFORE TRUNCATE ON fin_recebivel_inicio FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- O que falta de um lançamento: as vendas no cartão dele sem valor a receber, e os valores a receber dele com o previsto que
--- não é mais o que vale pelo cadastro.
+-- não é mais o que vale pelo cadastro. A conta cara (o cálculo de novo) só roda para o valor a receber em que uma versão do
+-- cadastro GANHA da taxa usada (a mesma escolha de fin_taxa_do_dia: vale no dia da venda e o previsto está sem taxa, ou é de uma
+-- regra da bandeira e a usada é a de todas, ou é da mesma regra com o "vale a partir de" mais recente ou, no mesmo dia, mais
+-- nova); o CASE obriga a ordem (revisão do PR 785, B1). A mesma conta do worker (`desatualizado`, financeiro-valores-a-receber.ts).
 CREATE FUNCTION fin_recebivel_pendentes(lancamento bigint) RETURNS integer LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT (SELECT count(*) FROM public.fin_recebivel_fato f WHERE f.lancamento_id = lancamento
             AND NOT EXISTS (SELECT 1 FROM public.fin_recebivel r WHERE r.fato = f.fato AND r.fato_id = f.fato_id))::integer
     + (SELECT count(*) FROM public.fin_recebivel r
          CROSS JOIN LATERAL (SELECT x.taxa_id, x.taxa_versao FROM public.fin_recebivel_previsto x WHERE x.recebivel_id = r.id ORDER BY x.versao DESC LIMIT 1) a
-         CROSS JOIN LATERAL public.fin_recebivel_calculo(r.id) c
-       WHERE r.lancamento_id = lancamento AND (a.taxa_id, a.taxa_versao) IS DISTINCT FROM (c.taxa_id, c.taxa_versao))::integer
+       WHERE r.lancamento_id = lancamento
+         AND CASE WHEN EXISTS (SELECT 1 FROM public.fin_taxa t JOIN public.fin_taxa_versao v ON v.taxa_id = t.id
+                WHERE t.unidade_id = r.unidade_id AND t.maquininha = r.maquininha AND t.forma = r.forma
+                  AND (t.bandeira IS NULL OR t.bandeira = r.bandeira) AND v.vigente_desde <= r.dia_da_venda
+                  AND (a.taxa_id IS NULL
+                    OR (t.bandeira IS NOT NULL AND (SELECT u.bandeira FROM public.fin_taxa u WHERE u.id = a.taxa_id) IS NULL)
+                    OR (t.id = a.taxa_id AND (v.vigente_desde, v.versao) > (SELECT w.vigente_desde, w.versao FROM public.fin_taxa_versao w WHERE w.taxa_id = a.taxa_id AND w.versao = a.taxa_versao))))
+           THEN NOT EXISTS (SELECT 1 FROM public.fin_recebivel_calculo(r.id) c WHERE (c.taxa_id, c.taxa_versao) IS NOT DISTINCT FROM (a.taxa_id, a.taxa_versao))
+           ELSE false END)::integer
 $$;
 
 ALTER TABLE fin_automatico_tentativa DROP CONSTRAINT fin_automatico_tentativa_origem_check;

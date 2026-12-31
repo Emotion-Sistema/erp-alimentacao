@@ -318,16 +318,39 @@ const travaDoLancamento = (lancamentoId: string) => `fin_recebivel:${lancamentoI
 
 /** Cada venda no cartão que entrou no financeiro e ainda não virou valor a receber. Pedaço de SQL sobre a vista com o apelido `f`. */
 const semRecebivel = sql`NOT EXISTS (SELECT 1 FROM fin_recebivel r WHERE r.fato = f.fato AND r.fato_id = f.fato_id)`;
-/** O previsto que vale para o valor a receber `r` (o da versão mais nova). */
+/**
+ * Cada valor a receber `r` com o previsto que vale `a` (o da versão mais nova), para ler todos de uma vez: por junção (e não por
+ * uma busca por linha), para o plano ficar barato com um ano de vendas (revisão do PR 785, B1: com a busca por linha, a estimativa
+ * passava do limite do JIT do PostgreSQL, e só compilar a consulta levava 1,2 s). O `OFFSET 0` separa a escolha da versão mais
+ * nova do filtro de fora: sem ele, o PostgreSQL conferia `desatualizado` também nas versões antigas (que a versão nova supera
+ * sempre) e rodava a conta cara para cada uma delas antes de descartá-las.
+ */
+const comPrevistoQueVale = sql`(SELECT x.recebivel_id, x.versao, x.taxa_id, x.taxa_versao FROM fin_recebivel_previsto x
+    WHERE NOT EXISTS (SELECT 1 FROM fin_recebivel_previsto b WHERE b.recebivel_id = x.recebivel_id AND b.versao > x.versao) OFFSET 0) a
+  JOIN fin_recebivel r ON r.id = a.recebivel_id`;
+/** O previsto que vale para o valor a receber `r` (o da versão mais nova), para um valor a receber de cada vez. */
 const ultimoPrevisto = sql`LATERAL (SELECT x.versao, x.taxa_id, x.taxa_versao, x.em FROM fin_recebivel_previsto x WHERE x.recebivel_id = r.id ORDER BY x.versao DESC LIMIT 1)`;
 /**
- * O valor a receber `r`, com o último previsto `a`, que o cadastro mudou depois: uma versão da regra dele gravada depois do
- * cálculo (a trava da regra garante a ordem) que muda a taxa do dia da venda.
+ * Uma versão do cadastro que GANHA da taxa usada no previsto `a` do valor a receber `r` (pela mesma escolha de
+ * `fin_taxa_do_dia`, 0229): ela vale no dia da venda e (a) o previsto está sem taxa, ou (b) ela é de uma regra da bandeira e a
+ * usada é a de todas as bandeiras, ou (c) é da mesma regra, com o "vale a partir de" mais recente ou, no mesmo dia, mais nova.
+ * Como as versões só se acrescentam, o previsto mudou se e só se uma versão assim existe. Só lê as tabelas pequenas do
+ * cadastro, por índice (a mesma conta de `fin_recebivel_pendentes`, 0229).
  */
-const desatualizado = sql`EXISTS (SELECT 1 FROM fin_taxa t JOIN fin_taxa_versao v ON v.taxa_id = t.id
-    WHERE v.em > a.em AND t.unidade_id = r.unidade_id AND t.maquininha = r.maquininha AND t.forma = r.forma
-      AND (t.bandeira IS NULL OR t.bandeira = r.bandeira) AND v.vigente_desde <= r.dia_da_venda)
-  AND NOT EXISTS (SELECT 1 FROM fin_recebivel_calculo(r.id) c WHERE (c.taxa_id, c.taxa_versao) IS NOT DISTINCT FROM (a.taxa_id, a.taxa_versao))`;
+const taxaNovaGanha = sql`EXISTS (SELECT 1 FROM fin_taxa t JOIN fin_taxa_versao v ON v.taxa_id = t.id
+    WHERE t.unidade_id = r.unidade_id AND t.maquininha = r.maquininha AND t.forma = r.forma
+      AND (t.bandeira IS NULL OR t.bandeira = r.bandeira) AND v.vigente_desde <= r.dia_da_venda
+      AND (a.taxa_id IS NULL
+        OR (t.bandeira IS NOT NULL AND (SELECT u.bandeira FROM fin_taxa u WHERE u.id = a.taxa_id) IS NULL)
+        OR (t.id = a.taxa_id AND (v.vigente_desde, v.versao) > (SELECT w.vigente_desde, w.versao FROM fin_taxa_versao w WHERE w.taxa_id = a.taxa_id AND w.versao = a.taxa_versao))))`;
+/**
+ * O valor a receber `r`, com o último previsto `a`, que o cadastro mudou depois. A conferência cara (o cálculo de novo,
+ * `fin_recebivel_calculo`) só roda depois da barata, e só para quem ela pega: o CASE obriga a ordem (o PostgreSQL não garante a
+ * ordem de um AND; revisão do PR 785, B1: sem ela, o cálculo rodava para cada venda guardada, 12,5 s com um ano de vendas).
+ */
+const desatualizado = sql`(CASE WHEN ${taxaNovaGanha}
+  THEN NOT EXISTS (SELECT 1 FROM fin_recebivel_calculo(r.id) c WHERE (c.taxa_id, c.taxa_versao) IS NOT DISTINCT FROM (a.taxa_id, a.taxa_versao))
+  ELSE false END)`;
 
 /** O lançamento pronto para tentar: sem falha, ou a espera depois da última já passou (30 minutos depois da 1ª, 2 horas depois das outras). */
 const falhasDo = (alvo: unknown, agora: unknown) => sql<{ n: number; pronto: boolean }>`LATERAL (
@@ -505,7 +528,7 @@ export async function lancarValoresAReceber(
         FROM fin_recebivel_fato f WHERE ${semRecebivel}),
       mudaram AS (
         SELECT r.lancamento_id, r.unidade_id || ':' || r.maquininha || ':' || r.forma AS regra, NULL::text AS fato, r.id::text AS recebivel
-        FROM fin_recebivel r CROSS JOIN ${ultimoPrevisto} a WHERE ${desatualizado}),
+        FROM ${comPrevistoQueVale} WHERE ${desatualizado}),
       p AS (
         SELECT lancamento_id, string_agg(DISTINCT regra, ',') AS regras, string_agg(fato, ',') AS fatos, string_agg(recebivel, ',') AS recebiveis
         FROM (SELECT * FROM faltam UNION ALL SELECT * FROM mudaram) z GROUP BY lancamento_id)
@@ -536,6 +559,13 @@ export async function lancarValoresAReceber(
 }
 
 // ---------------------------------------------------------------- a leitura
+
+/** Roda as consultas uma depois da outra, na ordem, e devolve os resultados na mesma ordem. */
+async function emSequencia<T extends (() => Promise<unknown>)[]>(consultas: [...T]): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
+  const r: unknown[] = [];
+  for (const c of consultas) r.push(await c());
+  return r as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
+}
 
 type LinhaDoValor = {
   id: string;
@@ -612,23 +642,33 @@ export async function valoresAReceber(db: Banco, ator: Ator | null, dados: unkno
   const u = quem.unidadeId;
   const noPeriodo = sql`a.data_prevista BETWEEN ${de}::date AND ${ate}::date`;
   const semTaxa = sql`a.taxa_id IS NULL`;
-  const [totais, porDia, porForma, itens, semTaxaTotal, semTaxaPorForma, semTaxaItens, calculando, faturas] = await Promise.all([
-    sql<Soma>`SELECT ${somas} FROM (${atuais(u, noPeriodo)}) z`.execute(db),
-    sql<Soma & { dia: string }>`SELECT z.data_prevista AS dia, ${somas} FROM (${atuais(u, noPeriodo)}) z GROUP BY 1 ORDER BY 1`.execute(db),
-    sql<Soma & { maquininha: Maquininha; forma: FormaComTaxa; bandeira: string | null }>`
+  // Uma consulta de cada vez (revisão do PR 785, L1): a leitura não ocupa várias conexões da gestão ao mesmo tempo.
+  const [totais, porDia, porForma, itens, semTaxaTotal, semTaxaPorForma, semTaxaItens, calculando, faturas] = await emSequencia([
+    () =>
+      sql<Soma>`SELECT ${somas} FROM (${atuais(u, noPeriodo)}) z`.execute(db),
+    () =>
+      sql<Soma & { dia: string }>`SELECT z.data_prevista AS dia, ${somas} FROM (${atuais(u, noPeriodo)}) z GROUP BY 1 ORDER BY 1`.execute(db),
+    () =>
+      sql<Soma & { maquininha: Maquininha; forma: FormaComTaxa; bandeira: string | null }>`
       SELECT z.maquininha, z.forma, z.bandeira, ${somas} FROM (${atuais(u, noPeriodo)}) z GROUP BY 1, 2, 3
       ORDER BY array_position(ARRAY['caixa', 'online', 'totem'], z.maquininha), array_position(ARRAY['debito', 'credito', 'vale_refeicao', 'vale_alimentacao'], z.forma), z.bandeira NULLS FIRST`.execute(db),
-    sql<LinhaDoValor>`SELECT * FROM (${atuais(u, noPeriodo)}) z ORDER BY z.data_prevista, z.id::bigint LIMIT ${VALORES_NO_MAXIMO + 1}`.execute(db),
-    sql<{ quantidade: number; bruto: string }>`SELECT count(*)::int AS quantidade, coalesce(sum(z.bruto::bigint), 0)::text AS bruto FROM (${atuais(u, semTaxa)}) z`.execute(db),
-    sql<{ maquininha: Maquininha; forma: FormaComTaxa; bandeira: string | null; quantidade: number; bruto: string; primeira: string; ultima: string }>`
+    () =>
+      sql<LinhaDoValor>`SELECT * FROM (${atuais(u, noPeriodo)}) z ORDER BY z.data_prevista, z.id::bigint LIMIT ${VALORES_NO_MAXIMO + 1}`.execute(db),
+    () =>
+      sql<{ quantidade: number; bruto: string }>`SELECT count(*)::int AS quantidade, coalesce(sum(z.bruto::bigint), 0)::text AS bruto FROM (${atuais(u, semTaxa)}) z`.execute(db),
+    () =>
+      sql<{ maquininha: Maquininha; forma: FormaComTaxa; bandeira: string | null; quantidade: number; bruto: string; primeira: string; ultima: string }>`
       SELECT z.maquininha, z.forma, z.bandeira, count(*)::int AS quantidade, sum(z.bruto::bigint)::text AS bruto, min(z.dia_da_venda) AS primeira, max(z.dia_da_venda) AS ultima
       FROM (${atuais(u, semTaxa)}) z GROUP BY 1, 2, 3
       ORDER BY array_position(ARRAY['caixa', 'online', 'totem'], z.maquininha), array_position(ARRAY['debito', 'credito', 'vale_refeicao', 'vale_alimentacao'], z.forma), z.bandeira NULLS FIRST`.execute(db),
-    sql<LinhaDoValor>`SELECT * FROM (${atuais(u, semTaxa)}) z ORDER BY z.dia_da_venda, z.id::bigint LIMIT ${VALORES_NO_MAXIMO + 1}`.execute(db),
-    sql<{ n: number }>`
+    () =>
+      sql<LinhaDoValor>`SELECT * FROM (${atuais(u, semTaxa)}) z ORDER BY z.dia_da_venda, z.id::bigint LIMIT ${VALORES_NO_MAXIMO + 1}`.execute(db),
+    () =>
+      sql<{ n: number }>`
       SELECT (SELECT count(*)::int FROM fin_recebivel_fato f WHERE f.unidade_id = ${u} AND ${semRecebivel})
-        + (SELECT count(*)::int FROM fin_recebivel r CROSS JOIN ${ultimoPrevisto} a WHERE r.unidade_id = ${u} AND ${desatualizado}) AS n`.execute(db),
-    sql<{ convenio_id: number; empresa: string; mes: string; total: string; quitado: string }>`
+        + (SELECT count(*)::int FROM ${comPrevistoQueVale} WHERE r.unidade_id = ${u} AND ${desatualizado}) AS n`.execute(db),
+    () =>
+      sql<{ convenio_id: number; empresa: string; mes: string; total: string; quitado: string }>`
       SELECT x.* FROM (
         SELECT f.convenio_id, (SELECT v.empresa FROM convenio_versao v WHERE v.convenio_id = c.id ORDER BY v.versao DESC LIMIT 1) AS empresa, f.mes, f.total_centavos::text AS total,
           (SELECT coalesce(sum(q.valor_centavos), 0) FROM convenio_fatura_quitacao q

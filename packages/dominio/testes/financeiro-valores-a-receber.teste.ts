@@ -328,6 +328,18 @@ describe("o caminho de verdade do caixa: a venda no cartão vira valor a receber
     expect(item.taxa).toMatchObject({ empresa: "Maquininha fictícia", taxaMilesimos: 1375, prazoDias: 2, vigenteDesde: "2020-01-01", versao: 1 });
     // Fora do período (antes do dia em que cai): nada.
     expect((await valoresAReceber(app, financeiro, { de: maisDias(dia, 3), ate: maisDias(dia, 29) })).totais.quantidade).toBe(0);
+
+    // A regra da bandeira cadastrada DEPOIS (o previsto já usava a de todas as bandeiras): ganha, e o worker calcula de novo só
+    // as do Visa no crédito (a venda, a quitação e o estorno dela). 4000 × 2,9% = 116; 300 × 2,9% = 8,7 → 9.
+    await taxa({ maquininha: "caixa", forma: "credito", bandeira: "Visa", taxaMilesimos: 2900, prazoDias: 28, vigenteDesde: "2020-01-01" });
+    expect(await lancarValoresAReceber(worker)).toMatchObject({ recalculados: 3, falhas: 0 });
+    const visa2 = (await atuais(ids)).filter((x) => x.bandeira === "Visa" && x.forma === "credito");
+    expect(visa2.map((x) => [x.fato, x.bruto, x.taxa, x.data, x.versao])).toEqual([
+      ["estorno_quitacao", -300, -9, maisDias(dia, 28), 3],
+      ["pagamento", 4000, 116, maisDias(dia, 28), 3],
+      ["quitacao", 300, 9, maisDias(dia, 28), 3],
+    ]);
+    expect((await atuais(ids)).find((x) => x.bandeira === "Mastercard" && x.fato === "pagamento")).toMatchObject({ taxa: 80, versao: 2 });
   });
 });
 
@@ -607,6 +619,61 @@ describe("dois workers, o cadastro ao mesmo tempo e o que falha", () => {
     }
     expect(await lancarValoresAReceber(worker, { agora: horas(31) })).toMatchObject({ criados: 1 });
     expect((await avisosDo(lancamento)).map((a) => a.resolvido !== null)).toEqual([true, true]);
+  });
+});
+
+describe("o desempenho: a conta cara só para o que o cadastro mudou (revisão do PR 785, B1)", () => {
+  /**
+   * Quantas vezes `fin_recebivel_calculo` rodou no banco enquanto `fazer` usou uma conexão própria (no papel `papel`, com a
+   * contagem das funções ligada). A conexão termina no fim (o PostgreSQL grava a contagem ao fechar); uma chamada de controle
+   * conhecida mostra que a contagem já chegou.
+   */
+  async function chamadasDoCalculo(papel: "erp_worker" | "erp_app", fazer: (b: Banco) => Promise<unknown>): Promise<number> {
+    const contar = async () =>
+      Number((await sql<{ n: string }>`SELECT coalesce(sum(calls), 0)::text AS n FROM pg_stat_user_functions WHERE funcname = 'fin_recebivel_calculo'`.execute(db)).rows[0]!.n);
+    const antes = await contar();
+    const u = new URL(iso.url);
+    u.searchParams.set("options", `-c track_functions=all -c role=${papel}`);
+    const b = criarBanco(u.href, 1);
+    try {
+      await fazer(b);
+      // O controle: exatamente uma chamada.
+      await sql`SELECT * FROM fin_recebivel_calculo((SELECT min(id) FROM fin_recebivel))`.execute(b);
+    } finally {
+      await b.destroy();
+    }
+    for (let i = 0; i < 50 && (await contar()) === antes; i++) await new Promise((r) => setTimeout(r, 100));
+    return (await contar()) - antes - 1;
+  }
+
+  it("a volta sem nada a fazer, a leitura e o que falta de cada lançamento não calculam de novo venda por venda", { timeout: 60_000 }, async () => {
+    // Tudo em dia antes de medir (a volta normal), e com vendas guardadas o bastante para a conta por venda aparecer.
+    await lancarValoresAReceber(worker);
+    expect(await pendentes()).toBe(0);
+    const guardados = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_recebivel`.execute(db)).rows[0]!.n;
+    expect(guardados).toBeGreaterThanOrEqual(30);
+    expect(await chamadasDoCalculo("erp_worker", (b) => lancarValoresAReceber(b))).toBe(0);
+    expect(await chamadasDoCalculo("erp_app", (b) => valoresAReceber(b, financeiro, { de: "2026-01-01", ate: "2026-12-31" }))).toBe(0);
+    expect(await chamadasDoCalculo("erp_worker", (b) => sql`SELECT fin_recebivel_pendentes(id) FROM fin_lancamento`.execute(b))).toBe(0);
+    // Uma taxa nova que muda poucas vendas: a conta cara só para elas (a volta, o cálculo de cada uma e o gatilho), não para todas.
+    const d = maisDias(await hoje(), -80);
+    const ids = [];
+    for (let i = 0; i < 3; i++) ids.push(await semCaixaFicticio({ em: await naLoja(d, `1${i}:00`), valor: 700 + i, ponto: "totem" }));
+    await lancarPagamentosSemCaixa(worker, { agora: await depoisDoFim(d) });
+    await lancarValoresAReceber(worker);
+    const t = (await verTaxas(app, socio)).taxas.find((x) => x.maquininha === "totem") ?? (await taxa({ maquininha: "totem", forma: "credito", taxaMilesimos: 2000, prazoDias: 1, vigenteDesde: maisDias(d, 10) }));
+    await mudarTaxa(app, socio, { chave: ch(), id: t.id, versao: t.ultima.versao, motivo: "Só o dia d", empresa: "Maquininha do totem fictícia", taxaMilesimos: 1111, prazoDias: 4, vigenteDesde: d });
+    let volta = { recalculados: 0 };
+    const chamadas = await chamadasDoCalculo("erp_worker", async (b) => {
+      volta = await lancarValoresAReceber(b);
+    });
+    // As 3 vendas do dia d e as de depois que usavam uma versão mais antiga (a nova ganha delas): cada uma passa pela conta cara
+    // no máximo 3 vezes (a volta que acha, o cálculo gravado e o gatilho que confere); as outras guardadas, nenhuma.
+    expect(volta.recalculados).toBeGreaterThanOrEqual(3);
+    expect(chamadas).toBeLessThanOrEqual(3 * volta.recalculados);
+    expect(chamadas).toBeLessThan(guardados);
+    expect((await atuais(ids)).map((x) => [x.taxa, x.data])).toEqual(ids.map((_, i) => [taxaDoValor(700 + i, 1111), maisDias(d, 4)]));
+    expect(await pendentes()).toBe(0);
   });
 });
 
