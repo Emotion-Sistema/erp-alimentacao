@@ -481,21 +481,27 @@ describe("os carrinhos que não viraram compra", () => {
   it("o banco: formato conferido; produto que não existe fica de fora; os papéis só fazem o que é deles", async () => {
     const m = await membro();
     const k = chave();
+    // Como a loja, com o segredo da sessão da conta nesta transação (Segurança S8g, migração 0237).
+    const comoALoja = (c: { segredo: string }, q: { execute: (b: Banco) => Promise<unknown> }) =>
+      loja.transaction().execute(async (trx) => {
+        await sql`SELECT set_config('erp.loja_sessao', ${c.segredo}, true)`.execute(trx);
+        return q.execute(trx) as Promise<{ rows: { r: boolean }[] }>;
+      });
     for (const ruim of [sql`SELECT clube_carrinho_guardar(${m.contaId}, 'x', '[]'::jsonb)`, sql`SELECT clube_carrinho_guardar(${m.contaId}, ${k}, '{}'::jsonb)`])
-      expect((await erroDoBanco(ruim.execute(loja))).code).toBe("23514");
+      expect((await erroDoBanco(comoALoja(m, ruim))).code).toBe("23514");
     const itensRuins = [
       { produtoId: 2_000_000_000, quantidade: 1 },
       { produtoId: prato, quantidade: 1.5 },
       { produtoId: String(prato), quantidade: 1 },
       { produtoId: suco, quantidade: 2, observacao: "x" },
     ];
-    const r = await sql<{ r: boolean }>`SELECT clube_carrinho_guardar(${m.contaId}, ${k}, ${JSON.stringify(itensRuins)}::jsonb) AS r`.execute(loja);
+    const r = await comoALoja(m, sql<{ r: boolean }>`SELECT clube_carrinho_guardar(${m.contaId}, ${k}, ${JSON.stringify(itensRuins)}::jsonb) AS r`);
     expect(r.rows[0]!.r).toBe(true);
     expect((await carrinhosNoBanco(m.contaId))[0]!.itens).toEqual([{ produtoId: suco, quantidade: 2 }]);
-    // Outra conta: a loja pode chamar com o número de outra conta, mas só grava se ELA for membro ativo (a função não devolve
-    // nada da outra conta); a conta sem Clube volta "não".
+    // Outra conta: desde a S8g (migração 0237), só com a sessão dela nesta transação; a conta sem Clube volta "não".
     const fora = await novaConta();
-    expect((await sql<{ r: boolean }>`SELECT clube_carrinho_guardar(${fora.contaId}, ${chave()}, ${JSON.stringify([{ produtoId: suco, quantidade: 1 }])}::jsonb) AS r`.execute(loja)).rows[0]!.r).toBe(false);
+    await expect(sql`SELECT clube_carrinho_guardar(${fora.contaId}, ${chave()}, '[]'::jsonb)`.execute(loja)).rejects.toThrow(/só grava em nome do próprio cliente/);
+    expect((await comoALoja(fora, sql<{ r: boolean }>`SELECT clube_carrinho_guardar(${fora.contaId}, ${chave()}, ${JSON.stringify([{ produtoId: suco, quantidade: 1 }])}::jsonb) AS r`)).rows[0]!.r).toBe(false);
     // A loja não lê nem grava a tabela; a gestão só lê; o worker nada (só a função do prazo).
     await expect(sql`SELECT count(*) FROM clube_carrinho`.execute(loja)).rejects.toThrow(negado);
     await expect(sql`DELETE FROM clube_carrinho WHERE false`.execute(loja)).rejects.toThrow(negado);

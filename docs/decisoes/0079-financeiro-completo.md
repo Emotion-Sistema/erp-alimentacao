@@ -1602,7 +1602,7 @@ segue da D111.
   coordenador na 2ª revisão do PR 798, que desfez a exceção da 1ª): o que entrou no estoque só entra no resultado **pela saída
   dele**, a baixa por ficha técnica ou a perda (H15); somar a conta também seria contar duas vezes (o detergente lançado como perda
   dava -R$ 60,00 em vez de -R$ 30,00). A tela mostra o total delas à parte ("fora da soma"), com o aviso de que o item fora de ficha
-  técnica só entra quando a saída dele é registrada no estoque. No caixa entra o pagamento delas, na categoria. As outras contas do
+  técnica só entra no resultado por competência quando é lançado como perda no estoque. No caixa entra o pagamento delas, na categoria. As outras contas do
   grupo Custo das vendas (lançadas à mão, sem entrada no estoque) entram nos dois.
 - **D115. As perdas do estoque** em linha própria (H15), no dia da perda, sem as desfeitas; a frente é a área do estoque quando
   o movimento é todo da cozinha ou da cafeteria; senão, comum. O consumo sem pedido não existe hoje (só o pedido baixa por
@@ -1676,12 +1676,14 @@ segue da D111.
   pedidos fictícios (um ano, 300 por dia, 2 itens e 2 tickets cada, 10% com item cancelado, um terço no crédito com o previsto, a
   baixa de cada pedido), um mês de 9.000 vendas: por competência 0,45 a 0,51 s, por caixa 0,35 a 0,41 s, a origem das vendas 0,30 a
   0,34 s. A medição achou um erro da 1ª correção: a área pelo ticket era buscada item por item, e o item do ticket não tem índice
-  (mais de 10 minutos); a consulta passou a ir pelas rodadas e pelos tickets, que têm índice.
+  (mais de 10 minutos); a consulta passou a ir pelas rodadas e pelos tickets, que têm índice. **Medido pelo revisor** (L3 da 3ª
+  revisão do PR 798), com o mesmo volume: de 0,42 a 0,86 s com as estatísticas do banco atualizadas e até 1,35 s sem elas; 2,2 s
+  com 5 aberturas ao mesmo tempo.
 - **A área do tipo de produção** (cozinha ou cafeteria) pode ser mudada no cadastro do tipo, e o sistema não guarda a área de antes:
   a frente usa o tipo da época (o ticket), com a área de hoje desse tipo (L2 da revisão do PR 798).
 - **As diferenças de contagem do estoque** (o CMV real) ficam para a E32; aqui só a baixa por ficha técnica e as perdas.
-- **Item fora de ficha técnica, como limpeza e embalagem, só entra no resultado quando a saída dele é registrada no estoque (perda
-  ou consumo)** (D114): a conta da compra nunca soma na competência.
+- **Item fora de ficha técnica (limpeza, embalagem) só entra no resultado por competência quando é lançado como perda no estoque**
+  (D114; L1 da 3ª revisão do PR 798: o consumo sem pedido não existe hoje, D115): a conta da compra nunca soma na competência.
 - **Um mês que já passou pode mudar** (D126): o estorno de um pagamento, a perda desfeita ou a conta cancelada depois tiram o registro
   do mês em que ele estava. Também a **frente** usa a situação de hoje do pedido (L1 da 2ª revisão do PR 798): um item cancelado
   depois muda a divisão da venda de um mês passado (o total não muda). Usar só os cancelamentos até o fim do mês faria a devolução

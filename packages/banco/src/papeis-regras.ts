@@ -78,6 +78,10 @@ export const ESCRITAS_DE_IDENTIDADE_DO_WORKER: string[] = [
   "GRANT UPDATE (encerrado_em, encerramento) ON loja_codigo_funcionario TO erp_worker",
   // O pedido da mesa pago pelo Pix que vai à cozinha (enviarRodadaNaTrx): o "enviado" do celular (RC-20).
   "GRANT INSERT (sessao_id, tipo, por) ON mesa_sessao_evento TO erp_worker",
+  // A conferência do Pix do caixa (tratarPagamentoPix e o gatilho caixa_recebimento_na_sessao): SELECT ... FOR SHARE no caixa da
+  // cobrança, que pede UPDATE em ao menos uma coluna. Só a coluna id, e o gatilho da migração 0238 recusa qualquer mudança do
+  // worker: ele trava, nunca muda (Segurança S11b).
+  "GRANT UPDATE (id) ON caixa_sessao TO erp_worker",
 ];
 /**
  * As funções SECURITY DEFINER (fora as de gatilho) que o worker executa (Segurança S11): só as das tarefas dele. A cada
@@ -113,6 +117,67 @@ export const FUNCOES_DO_WORKER: string[] = [
   "pedido_item_para_quem_limpar(integer)",
   "totem_autor_tecnico()",
   "totem_sinal_vigiar()",
+];
+/**
+ * Onde o worker grava, e só isso (Segurança S11b; a regra invertida também nas tabelas, L3 da revisão do PR 796). A cada
+ * implantação sai do worker toda escrita (INSERT, UPDATE, DELETE, também por coluna) que não está nesta lista: uma tabela nova
+ * nasce sem escrita para ele. Antes ele gravava em quase todas (SELECT, INSERT, UPDATE ON ALL TABLES), mesmo onde não usa,
+ * inclusive no dinheiro. A lista saiu do caminho do código (tudo que apps/worker/src alcança, os métodos das classes dos provedores, as
+ * funções comuns do banco que esse SQL chama e os gatilhos comuns das tabelas em que ele grava; `SELECT ... FOR UPDATE` e
+ * `ON CONFLICT DO UPDATE` pedem UPDATE) e de uma bateria-sonda (os arquivos de teste com o papel do worker, com a lista no lugar).
+ * Formato (o mesmo do ensaio da homologação): "tabela:OPERAÇÕES", e a operação só em algumas colunas como OPERAÇÃO(col,col).
+ * Uma tarefa nova do worker que grave numa tabela entra AQUI (e no ensaio); o teste worker-escritas.teste.ts confere.
+ */
+export const ESCRITAS_DO_WORKER: string[] = [
+  "acompanhe_aviso_envio:INSERT UPDATE", "acompanhe_aviso_inscricao:UPDATE", "auditoria:INSERT", "aviso:INSERT",
+  "aviso_destino:UPDATE", "aviso_subida:INSERT", "caixa_sessao:UPDATE(id)", "caixa_vigia_alerta:INSERT", "cartao_presencial_mp_devolucao:INSERT",
+  "cartao_presencial_mp_devolucao_pedida:INSERT", "cartao_presencial_simulador_cobranca:UPDATE",
+  "cartao_presencial_simulador_fim:INSERT", "cartao_presencial_simulador_marca:INSERT", "cartao_simulador_cobranca:INSERT",
+  "categoria:UPDATE", "cliente_codigo:DELETE", "clube_aviso_envio:UPDATE", "clube_ofertas_inscricao:UPDATE",
+  "clube_ofertas_inscricao_fim:INSERT", "equipe_aviso_envio:INSERT UPDATE", "equipe_aviso_inscricao:UPDATE",
+  "estimativa_alerta:INSERT", "estoque_item:INSERT UPDATE", "estoque_lote:INSERT", "estoque_lote_aviso:INSERT",
+  "estoque_movimento:INSERT", "estoque_movimento_item:INSERT", "estoque_movimento_linha:INSERT",
+  "estoque_reposicao_estado:INSERT UPDATE", "estoque_reposicao_evento:INSERT", "estoque_reserva:UPDATE",
+  "estoque_reserva_fim:INSERT", "estoque_saldo:INSERT UPDATE", "etiqueta_produto:UPDATE", "etiqueta_sequencia:INSERT UPDATE",
+  "fin_automatico_aviso:INSERT(alvo,aviso_id,origem,tipo)", "fin_automatico_tentativa:INSERT(alvo,erro,origem)",
+  "fin_compra_demora_aviso:INSERT(aviso_id,movimento_id)", "fin_compra_falha_aviso:INSERT(aviso_id,movimento_id)",
+  "fin_compra_sem_prazo_aviso:INSERT(aviso_id,conta_id)", "fin_compra_sem_valor_aviso:INSERT(aviso_id,movimento_id)",
+  "fin_compra_tentativa:INSERT(erro,movimento_id)", "fin_conta_pagar:INSERT(criado_por,origem,unidade_id) UPDATE",
+  "fin_conta_pagar_aprovacao:INSERT(conta_id,por,versao)",
+  "fin_conta_pagar_aviso:INSERT(aviso_id,conta_id,dia,falta_centavos,parcela,tipo,vencimento,versao)",
+  "fin_conta_pagar_cancelamento:INSERT(conta_id,motivo,por)", "fin_conta_pagar_compra:INSERT(conta_id,movimento_id)",
+  "fin_conta_pagar_compra_acerto:INSERT(acao,aviso_id,conta_id,movimento_id)",
+  "fin_conta_pagar_despesa_fixa:INSERT(automatica,conta_id,despesa_aprovacao_id,despesa_id,despesa_versao_id,mes)",
+  "fin_conta_pagar_motoboy:INSERT(conta_id,geracao,prestacao_id)",
+  "fin_conta_pagar_motoboy_acerto:INSERT(acao,ajuste_id,aviso_id,conta_id)",
+  "fin_conta_pagar_parcela:INSERT(linha_digitavel,numero,valor_centavos,vencimento,versao_id)",
+  "fin_conta_pagar_resumo:INSERT(atrasadas,aviso_id,dia,falta_centavos,unidade_id,vencem_hoje)",
+  "fin_conta_pagar_versao:INSERT(categoria_id,chave,competencia,conta_id,descricao,fornecedor_id,motivo,parcelas,por,valor_centavos,versao)",
+  "fin_despesa_fixa:UPDATE", "fin_despesa_fixa_falha:INSERT(aviso_id,despesa_id,erro,mes)",
+  "fin_lancamento:INSERT(evento_id,motivo,natureza,origem_id,origem_tipo,unidade_id,versao)",
+  "fin_lancamento_linha:INSERT(bandeira,canal,competencia,forma,lancamento_id,quantidade,tipo,valor_centavos)",
+  "fin_lancamento_sem_caixa:INSERT(canal,forma,lancamento_id,pagamento_id,tipo,valor_centavos)",
+  "fin_recebivel:INSERT(bandeira,bruto_centavos,dia_da_venda,dia_do_fato,fato,fato_id,forma,lancamento_id,maquininha,unidade_id)",
+  "fin_recebivel_previsto:INSERT(data_prevista,liquido_centavos,motivo,recebivel_id,taxa_centavos,taxa_id,taxa_versao,versao)",
+  "fiscal_documento:INSERT UPDATE", "fiscal_documento_evento:INSERT", "fiscal_documento_situacao:INSERT UPDATE",
+  "fiscal_envio:INSERT", "fiscal_resposta:INSERT", "fiscal_simulador_cancelamento:INSERT UPDATE",
+  "fiscal_simulador_cenario:INSERT UPDATE", "fiscal_simulador_chamada:INSERT", "fiscal_simulador_nota:INSERT",
+  "funcionario_conta_aviso:INSERT", "limite_tentativa:DELETE", "loja_aviso_envio:INSERT UPDATE", "loja_aviso_inscricao:UPDATE",
+  "loja_aviso_inscricao_fim:INSERT", "loja_codigo_funcionario:UPDATE(encerrado_em,encerramento)", "loja_estorno:UPDATE",
+  "loja_estorno_evento:INSERT", "loja_pagamento:UPDATE",
+  "loja_pagamento_erro:INSERT(loja_pagamento_id) UPDATE(desistiu_em,seguidos,total,ultima_em)", "mesa_chamado_degrau:INSERT",
+  "mesa_sessao_evento:INSERT(por,sessao_id,tipo)", "outbox_evento:INSERT UPDATE", "outbox_falha:INSERT", "outbox_tratado:INSERT",
+  "pedido:UPDATE", "pedido_conta_evento:INSERT", "pedido_fim:INSERT", "pedido_item:INSERT UPDATE", "pedido_item_consumo:INSERT",
+  "pedido_pagamento:INSERT", "pedido_pagamento_estorno:INSERT", "pedido_rodada:INSERT UPDATE", "pedido_rodada_evento:INSERT",
+  "pedido_rodada_liberacao:INSERT", "pix_aviso:INSERT", "pix_cobranca:UPDATE", "pix_simulador_cobranca:INSERT UPDATE",
+  "pix_simulador_pagamento:INSERT", "processo_batimento:INSERT UPDATE", "producao_ticket:INSERT",
+  "producao_ticket_alerta:INSERT", "producao_ticket_envio:INSERT", "producao_ticket_item:INSERT",
+  "producao_ticket_parado:INSERT", "produto:UPDATE", "produto_sem_venda:INSERT", "produto_sem_venda_fim:INSERT",
+  "produto_sem_venda_ronda:INSERT UPDATE", "produto_tempo_calculo:INSERT", "produto_tempo_medido:INSERT",
+  "retirada:INSERT UPDATE", "retirada_evento:INSERT", "rodada_estimativa:INSERT", "simulador_devolucao:INSERT",
+  "site_vitrine_calculo:INSERT UPDATE", "sorvete_estado:INSERT UPDATE", "sorvete_estado_evento:INSERT",
+  "sorvete_pote_aviso:INSERT", "sorvete_sabor:UPDATE", "sorvete_sabor_mudanca:INSERT", "tipo_producao:UPDATE",
+  "totem_pago_visto:INSERT(loja_pagamento_id,origem,pago_em) UPDATE(aviso_id)",
 ];
 const listaSql = (x: string[]) => x.map((n) => `'${n}'`).join(", ");
 
@@ -712,6 +777,39 @@ export const PERMISSOES_DAS_TABELAS = `
         IF to_regprocedure(t) IS NOT NULL THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO erp_worker', to_regprocedure(t)); END IF;
       END LOOP;
     END $s11$;
+    -- Segurança S11b (L3): nas tabelas, o worker grava só onde a lista diz (ESCRITAS_DO_WORKER). Fica no FIM: de tudo o que as
+    -- permissões de cima deram ao worker em INSERT, UPDATE e DELETE (também por coluna), sai o que a lista não tem; uma tabela
+    -- nova, que não está na lista, fica sem escrita. O que fica é o que as de cima deram E a lista tem: num banco de antes (os
+    -- testes das migrações de antes) vale a condição de cada permissão de cima.
+    DO $s11b$
+    DECLARE
+      lista jsonb := '${JSON.stringify(Object.fromEntries(ESCRITAS_DO_WORKER.map((e) => [e.split(":")[0], e.split(":")[1]])))}'::jsonb;
+      t record; op text; dada text; cols text[]; a record;
+    BEGIN
+      FOR t IN SELECT c.oid, c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') LOOP
+        FOREACH op IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE'] LOOP
+          -- O que a lista dá: a operação inteira, só algumas colunas, ou nada.
+          SELECT x INTO dada FROM unnest(regexp_split_to_array(coalesce(lista ->> t.relname, ''), ' ')) x WHERE x = op OR x LIKE op || '(%' LIMIT 1;
+          IF dada = op THEN CONTINUE; END IF;
+          IF dada IS NULL THEN
+            EXECUTE format('REVOKE %s ON %I FROM erp_worker', op, t.relname);
+            CONTINUE;
+          END IF;
+          cols := string_to_array(rtrim(split_part(dada, '(', 2), ')'), ',');
+          IF has_table_privilege('erp_worker', t.oid, op) THEN
+            EXECUTE format('REVOKE %s ON %I FROM erp_worker', op, t.relname);
+            FOR a IN SELECT attname FROM pg_attribute WHERE attrelid = t.oid AND attnum > 0 AND NOT attisdropped AND attname = ANY(cols) LOOP
+              EXECUTE format('GRANT %s (%I) ON %I TO erp_worker', op, a.attname, t.relname);
+            END LOOP;
+          ELSE
+            FOR a IN SELECT attname FROM pg_attribute WHERE attrelid = t.oid AND attnum > 0 AND NOT attisdropped AND attname <> ALL(cols)
+                       AND has_column_privilege('erp_worker', t.oid, attnum, op) LOOP
+              EXECUTE format('REVOKE %s (%I) ON %I FROM erp_worker', op, a.attname, t.relname);
+            END LOOP;
+          END IF;
+        END LOOP;
+      END LOOP;
+    END $s11b$;
 `;
 
 /**
