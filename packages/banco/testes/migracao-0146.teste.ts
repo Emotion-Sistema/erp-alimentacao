@@ -100,5 +100,5 @@ describe("migração 0146: a linha da troca exige a saída dos pontos", () => {
     expect(await estado()).toEqual(sem);
     await ida();
     expect(await estado()).toEqual(com);
-  }, 60_000);
+  });
 });

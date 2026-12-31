@@ -1,22 +1,23 @@
 /**
  * Migrações 0131 (caminho de busca das funções do site com pg_temp) e 0134 (formulário Para empresas com teto por hora,
- * chave feita no banco e aviso agrupado), com o executor de verdade, num banco só deste arquivo, apagado no fim: as
- * migrações de depois e as duas voltam antes; a ida põe `pg_temp` nas 8 funções SECURITY DEFINER do site e troca a função
+ * chave feita no banco e aviso agrupado), com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes das duas (as migrações de depois não entram); a ida põe `pg_temp` nas 8 funções SECURITY DEFINER do site e troca a função
  * do orçamento (assinatura e retorno novos, nada para PUBLIC, EXECUTE ao papel do formulário); a volta tira tudo e devolve
  * a função antiga com as mesmas permissões; ida de novo. Revisão de segurança do Portão 3, parte B (B1 e M1).
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
+import { listarMigracoes, migrarAteDeTeste } from "../src/migrar";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois } = bancoDaMigracao("0131");
+const { URL, q } = bancoDaMigracao("0131");
 
-/** As migrações da 0131 em diante (as duas deste teste e as de outros PRs no meio ou depois), em ordem. */
+/** As migrações da 0131 até a 0134 (as duas deste teste e as de outros PRs no meio), em ordem: a ida vai só até a 0134. */
 const daqui: string[] = [];
 
-beforeAll(() => {
-  daqui.push("0131", ...[...depois].reverse());
-  expect(daqui).toContain("0134");
+beforeAll(async () => {
+  daqui.push(...(await listarMigracoes()).map((m) => m.versao).filter((v) => v >= "0131" && v <= "0134"));
+  expect(daqui[0]).toBe("0131");
+  expect(daqui.at(-1)).toBe("0134");
 });
 
 const DO_SITE = [
@@ -59,7 +60,7 @@ async function voltarAte(versao: string) {
 }
 
 describe("migrações 0131 e 0134: ida, volta e ida", () => {
-  it("antes: as 8 funções sem pg_temp e a função antiga; ida, volta e ida de novo", { timeout: 120_000 }, async () => {
+  it("antes: as 8 funções sem pg_temp e a função antiga; ida, volta e ida de novo", async () => {
     // Antes das duas.
     const antes = await caminhos();
     expect(Object.keys(antes)).toEqual(DO_SITE);
@@ -68,8 +69,7 @@ describe("migrações 0131 e 0134: ida, volta e ida", () => {
     expect(await tabelas()).toEqual([]);
 
     // Ida das duas.
-    expect(await migrar(URL, calado)).toEqual(daqui);
-    await voltarAte("0134");
+    expect(await migrarAteDeTeste(URL, "0134", calado)).toEqual(daqui);
     const ida = await caminhos();
     for (const f of DO_SITE) expect(ida[f], f).toBe("search_path=pg_catalog, public, pg_temp");
     const [nova] = await doOrcamento();
@@ -106,7 +106,7 @@ describe("migrações 0131 e 0134: ida, volta e ida", () => {
     for (const f of DO_SITE) expect(volta[f], f).toBe("search_path=pg_catalog, public");
 
     // Ida de novo.
-    expect(await migrar(URL, calado)).toEqual(daqui);
+    expect(await migrarAteDeTeste(URL, "0134", calado)).toEqual(daqui);
     expect((await doOrcamento()).map((x) => x.assinatura)).toEqual([NOVA]);
   });
 });

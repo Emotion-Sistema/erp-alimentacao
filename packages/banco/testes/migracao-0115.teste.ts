@@ -1,15 +1,15 @@
 /**
  * Migração 0115 (Clube E-MOTION: o presente de desconto em produto também pelo QR Code da mesa; decisão 0072, H198 a H206),
- * com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0115 voltam
- * antes; ida (a escolha só de inserção, o uso da 6a aceitando o celular da mesa, o gatilho do envio, as funções novas com o
+ * com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0115 (as migrações de depois não entram); ida (a escolha só de inserção, o uso da 6a aceitando o celular da mesa, o gatilho do envio, as funções novas com o
  * caminho de busca fixo e sem PUBLIC, as permissões mínimas de cada papel); a volta é RECUSADA com presente escolhido pela
  * mesa; volta (as 2 funções trocadas letra por letra, a coluna e a regra de antes); e ida de novo. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, semGatilhos } = bancoDaMigracao("0115");
+const { URL, q, semGatilhos } = bancoDaMigracao("0115");
 
 const TROCADAS = ["clube_mesa_descontos_por_conta(integer)", "clube_presente_uso_so_desfaz()"];
 const NOVAS = [
@@ -46,14 +46,13 @@ const privilegios = async () =>
   )[0]!;
 
 describe("migração 0115: o presente do Clube pelo QR da mesa; ida, volta recusada, volta letra por letra e ida", () => {
-  it("a ida cria a escolha, o uso pela mesa e o gatilho; a volta é recusada com presente escolhido; a volta devolve tudo; a ida de novo", { timeout: 120_000 }, async () => {
+  it("a ida cria a escolha, o uso pela mesa e o gatilho; a volta é recusada com presente escolhido; a volta devolve tudo; a ida de novo", async () => {
     expect(await tabela()).toBeNull();
     expect(await novas()).toEqual([]);
     const antes = { defs: await definicoes(), colunas: await colunas() };
     expect(antes.colunas).toEqual(["loja_pedido_id:NO"]);
 
-    expect(await migrar(URL, calado)).toEqual(["0115", ...[...depois].reverse()]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0115", calado)).toEqual(["0115"]);
     expect(await tabela()).toBe("mesa_sessao_clube_presente");
     expect((await novas()).length).toBe(NOVAS.length);
     expect(await colunas()).toEqual(["loja_pedido_id:YES", "mesa_link_id:YES"]);
@@ -108,9 +107,7 @@ describe("migração 0115: o presente do Clube pelo QR da mesa; ida, volta recus
     expect(await colunas()).toEqual(antes.colunas);
     expect((await q("SELECT 1 FROM pg_trigger WHERE tgname IN ('pedido_rodada_clube_presente', 'pedido_rodada_clube_a_travas')")).length).toBe(0);
 
-    expect(await migrar(URL, calado)).toEqual(["0115", ...[...depois].reverse()]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0115", calado)).toEqual(["0115"]);
     expect(await definicoes()).toEqual(trocadas);
-    expect(await migrar(URL, calado)).toEqual([...depois].reverse());
   });
 });

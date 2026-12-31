@@ -16,7 +16,7 @@ const gatilho = async () =>
   (await q<{ g: string }>("SELECT pg_get_triggerdef(oid) AS g FROM pg_trigger WHERE tgname = 'pedido_conta_evento_boas_vindas_convenio'")).map((x) => x.g);
 
 describe("migração 0206: a marca de convênio das boas-vindas confere o Clube ligado", () => {
-  it("ida, volta e ida de novo: só a função muda; a volta devolve a da 0201 letra por letra", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida de novo: só a função muda; a volta devolve a da 0201 letra por letra", async () => {
     const antes = await funcao();
     const gatilhoAntes = await gatilho();
     expect(antes).not.toMatch(/clube_versao_vigente/);

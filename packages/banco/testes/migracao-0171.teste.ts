@@ -27,7 +27,7 @@ const permissoes = async () => Object.fromEntries(await Promise.all(PAPEIS.map(a
 const SO_O_TOTEM = { erp_totem: true, public: false, erp_app: false, erp_worker: false, erp_loja: false };
 
 describe("migração 0171: os leves da mesa no Pronto da TV", () => {
-  it("ida, volta e ida: o limite das 12 horas e a rodada só de bebida na ida; na volta, a função da 0162 letra por letra; a mesma segurança e as mesmas permissões", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida: o limite das 12 horas e a rodada só de bebida na ida; na volta, a função da 0162 letra por letra; a mesma segurança e as mesmas permissões", async () => {
     const da0162 = await definicao();
     expect(da0162).not.toMatch(/interval '12 hours'/);
     expect(await forma()).toEqual({ resultado: SETE, ...SEGURA });
@@ -47,7 +47,7 @@ describe("migração 0171: os leves da mesa no Pronto da TV", () => {
     expect(await permissoes()).toEqual(SO_O_TOTEM);
   });
 
-  it("com muito histórico (20 mil comandas encerradas), a busca da mesa vai pelo índice das rodadas enviadas: não lê o pedido nem o pedido_fim inteiros", { timeout: 60_000 }, async () => {
+  it("com muito histórico (20 mil comandas encerradas), a busca da mesa vai pelo índice das rodadas enviadas: não lê o pedido nem o pedido_fim inteiros", async () => {
     // Dados fictícios, como dono e sem os gatilhos (só neste banco de teste): 20 mil comandas de mesa encerradas, de até 100 dias
     // atrás, com duas rodadas enviadas cada, e 3 abertas de agora.
     await semGatilhos(`

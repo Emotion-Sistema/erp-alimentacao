@@ -347,6 +347,14 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/financeiro/socios", acao: "financeiro.socios", chamar: (c) => r.verMovimentoDosSociosRota(req("/api/financeiro/socios", "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/socios", acao: "financeiro.socios", chamar: (c) => r.lancarMovimentoDoSocioRota(req("/api/financeiro/socios", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/socios/estornar", acao: "financeiro.socios", chamar: (c) => r.estornarMovimentoDoSocioRota(req("/api/financeiro/socios/estornar", "POST", c, {})) },
+  // O extrato do banco (E30 PR 13, decisão 0079, H7): ver, as linhas e o arquivo com financeiro.ver; importar, estornar e cadastrar o modelo
+  // de colunas com financeiro.gerenciar. Corpo vazio ou alvo inexistente (não grava nada).
+  { metodo: "GET", caminho: "/api/financeiro/extratos", acao: "financeiro.ver", chamar: (c) => r.verExtratosRota(req("/api/financeiro/extratos", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/extratos", acao: "financeiro.gerenciar", chamar: (c) => r.importarExtratoRota(req("/api/financeiro/extratos", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/financeiro/extratos/linhas", acao: "financeiro.ver", chamar: (c) => r.verLinhasDoExtratoRota(req(`/api/financeiro/extratos/linhas?contaId=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "GET", caminho: "/api/financeiro/extratos/arquivo", acao: "financeiro.ver", chamar: (c) => r.baixarArquivoDoExtrato(req(`/api/financeiro/extratos/arquivo?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/extratos/modelos", acao: "financeiro.gerenciar", chamar: (c) => r.cadastrarModeloDeExtratoRota(req("/api/financeiro/extratos/modelos", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/extratos/estornar", acao: "financeiro.gerenciar", chamar: (c) => r.estornarImportacaoDoExtratoRota(req("/api/financeiro/extratos/estornar", "POST", c, {})) },
   // As taxas do cartão e os valores a receber (E30 PR 11, H16 com a resposta R4): ver com financeiro.ver; cadastrar e mudar a taxa
   // com financeiro.gerenciar (os sócios, o administrador, o financeiro e o programador). Corpo vazio: nada muda.
   { metodo: "GET", caminho: "/api/financeiro/valores-a-receber", acao: "financeiro.ver", chamar: (c) => r.verValoresAReceberRota(req("/api/financeiro/valores-a-receber", "GET", c)) },

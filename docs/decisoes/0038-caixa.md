@@ -209,13 +209,17 @@ guardada na aba, a mesma chave ao reabrir) e 754 (outra aba do mesmo navegador n
   - `ja_lancado_outro_turno` (B1): a chave lançou num turno passado deste operador, e nada entrou no de agora. A tela apaga a
     pendência, troca a chave e diz "A tentativa anterior entrou no turno passado. Confira o valor e lance de novo, se precisar."
     Antes, a mesma chave voltava a cada toque e o operador ficava preso.
-  - `envelope_repetido` (L1, sangria e fechamento): recusa clara, nada entrou. A tela diz "Este envelope já foi usado. Use outro."
-    e, se a chave foi enviada uma vez só, apaga a pendência.
+  - `envelope_repetido` (L1, sangria e fechamento): recusa clara, nada entrou. A tela diz "Este envelope já foi usado. Confira a
+    lista de sangrias; se for outra, use outro envelope." (L-c, parte 2) e, se a chave foi enviada uma vez só, apaga a pendência.
   - `turno_outro` (L2 e L3): veja abaixo.
   - Os outros 409 (sem código) e o 401 não apagam a pendência; outra recusa clara (4xx), só se a chave foi enviada uma vez só. É a
     mesma ideia das contas a pagar (`ja_gravado`).
 - O turno da tela (L2 e L3): a tela do caixa manda o número do turno (a sessão do caixa que ela mostrava) na sangria, no
-  suprimento, no fechar o caixa, no receber, no gerar Pix (também o "gerar outro"), no estorno e no marcar Pago da conta zerada. O servidor recusa com `turno_outro` quando o
+  suprimento, no fechar o caixa, no receber, no gerar Pix (também o "gerar outro"), no estorno, no marcar Pago da conta zerada,
+  na quitação da conta do funcionário e no Pago do dinheiro do motoboy (estes dois na parte 2, L-a; no Pago do motoboy, como no
+  receber, na quitação e no fechar, o turno é conferido depois da repetição: o mesmo toque cuja resposta se perdeu devolve o que
+  já entrou, mesmo depois de o turno trocar; revisão do PR 795, L2). As telas só leem o caixa para quem tem `caixa.operar` (o
+  gerente em Motoboys não grava recusa na auditoria; L1). O servidor recusa com `turno_outro` quando o
   número não é o do turno aberto de quem está logado agora: outra pessoa entrou em outra aba do mesmo navegador (o pedido sai com
   o login dela) ou o turno mudou. Isso fecha a brecha entre a conferência da tela e o envio, e impede fechar o caixa de B com a
   contagem de A. Com `turno_outro`, a aba fica bloqueada até a página ser atualizada (aviso "O caixa mudou desde que esta tela
@@ -226,7 +230,22 @@ guardada na aba, a mesma chave ao reabrir) e 754 (outra aba do mesmo navegador n
   treino) as funções aceitam sem ele (`exigirTurno` só nas rotas).
 - Antes de cada lançamento a tela relê a situação: outro operador bloqueia a aba ("Outra pessoa entrou neste navegador..."); o
   mesmo operador com outro turno não envia nada e pede para tocar de novo, já no turno de agora.
+- "Abrir o caixa" (parte 2, L-b): ainda não há turno, então a tela manda o operador que viu ao abrir a página. O servidor recusa
+  com `operador_outro` (409) quando quem está logado é outro (ou, pela API, quando o operador não vem: a aba com o JavaScript de
+  antes). A tela bloqueia como aba antiga ("Outra pessoa entrou neste navegador desde que esta tela abriu. Atualize a página para
+  continuar."). Nada abre no nome de outra pessoa.
+- Ficam FORA do turno da tela, de propósito: o desconto, a cortesia e o convênio, o dividir a conta e o cancelar Pix (não mexem
+  no dinheiro da gaveta); o estorno da quitação do funcionário (o servidor só estorna no mesmo caixa em que a quitação foi lançada, então
+  a aba antiga não mexe no caixa de outra pessoa) e o registro de falta do motoboy (não mexe na gaveta); pedir autorização ao
+  gerente (o pedido não lança nada: quem lança é a sangria, o suprimento ou o estorno que usam a autorização, e esses conferem o
+  turno); desbloquear o caixa (só confere a senha de quem está logado); simular Pix (só na homologação e nos testes, com o
+  provedor de simulação); fechar a prestação do motoboy (fecha o turno do motoboy, não mexe na gaveta: o dinheiro dele entra
+  pelo Pago de cada pedido, que confere o turno); e as ações do gerente (fechamentos, conferência, cofre, contagem surpresa,
+  ajustes, terminais), que não são do turno de um operador.
 - Evidência: `packages/dominio/testes/caixa.teste.ts` (os códigos, o turno no movimento e no fechar, o L2),
-  `packages/dominio/testes/caixa-conta.teste.ts` (receber, estorno e conta zerada com o turno de outro caixa) e
+  `packages/dominio/testes/caixa-conta.teste.ts` (receber, estorno e conta zerada com o turno de outro caixa),
+  `apps/gestao/testes/pix-api.teste.ts` (as rotas sem o turno ou o operador: Pix, receber, fechar, estorno, conta zerada,
+  quitação do funcionário, Pago do motoboy e abrir o caixa), `apps-caixa-12a.spec.ts` e `entregas-na-entrega.spec.ts` (a aba
+  com o JavaScript antigo na quitação e no Pago do motoboy) e
   `apps/gestao/testes-tela/caixa-resposta-perdida.spec.ts` (B1 com o 2º toque e o F5, L1, L2 no fechar e no Receber, a brecha do
-  L3 e a aba antiga).
+  L3, a aba antiga e o L-b no "Abrir o caixa").

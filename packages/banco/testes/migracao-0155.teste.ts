@@ -8,7 +8,8 @@
  */
 import { describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
 import { bancoDaMigracao, calado } from "./apoio";
 
 const { URL, q, idaSoDela: ida } = bancoDaMigracao("0155");
@@ -121,7 +122,7 @@ describe("migração 0155: a senha do dia no pedido do balcão", () => {
       expect(await reverterUltima(URL, calado)).toBe("0155");
       // 2. A ida: o mesmo, e nada fica pela metade (nem o miolo novo).
       await pararUmaVenda();
-      const ms2 = await tempo(() => expect(migrar(URL, calado)).rejects.toThrow(/0155.*lock timeout/));
+      const ms2 = await tempo(() => expect(migrarAteDeTeste(URL, "0155", calado)).rejects.toThrow(/0155.*lock timeout/));
       expect(ms2).toBeGreaterThanOrEqual(4500);
       expect(ms2).toBeLessThan(20_000);
       expect(await gatilho()).toBeUndefined();

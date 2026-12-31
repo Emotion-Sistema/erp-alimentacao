@@ -154,6 +154,11 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    a loja antiga não sai da conta nem entra em outra conta no mesmo aparelho (ela encerra a sessão sem o segredo na transação
    e o banco recusa; nada é gravado). Se a loja voltar para a versão antiga, desfaça só a 0226 à mão, com a mesma receita da
    0215, trocando o arquivo por `0226_loja_sessao_so_com_o_segredo.down.sql` (do commit do PR da S8d) e a versão por `'0226'`.
+   **Ordem da 0227 (Segurança S8e; decisão 0059, adendo S8e): a loja NOVA sobe JUNTO com a migração.** Com a 0227 no banco,
+   a loja antiga não grava o aceite, os eventos da conta, o pedido de vínculo ao convênio, a entrada no Clube, a inscrição das
+   ofertas nem o fim das inscrições de aviso e de ofertas (ela grava sem a sessão ou o link na transação, e o banco recusa; nada é gravado). Se a loja voltar para a versão
+   antiga, desfaça só a 0227 à mão, com a mesma receita da 0215, trocando o arquivo por
+   `0227_loja_em_nome_do_proprio_cliente.down.sql` (do commit do PR da S8e) e a versão por `'0227'`.
    **Ordem da 0233 (Segurança S10a; decisão 0059, adendo S10a): a loja NOVA sobe JUNTO com a migração.** Com a 0233 no banco,
    a loja antiga não pede código nem entra na conta (ela grava `cliente_codigo` direto e chama o "Entrar" antigo; o banco recusa
    os dois). Se a loja voltar para a versão antiga, desfaça só a 0233 à mão, com a mesma receita da 0215, trocando o arquivo por

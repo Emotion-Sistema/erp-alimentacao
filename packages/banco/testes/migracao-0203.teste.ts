@@ -63,7 +63,7 @@ async function comoAntes() {
 }
 
 describe("migração 0203: os papéis públicos não escolhem o id nem a hora", () => {
-  it("ida: só as colunas e nenhuma sequência, igual ao papeis.ts; a volta é exata; ida de novo", { timeout: 180_000 }, async () => {
+  it("ida: só as colunas e nenhuma sequência, igual ao papeis.ts; a volta é exata; ida de novo", async () => {
     const seqsDoTotem = await comoAntes();
     const antes = await retrato();
     const seqs = await ehSequencia();

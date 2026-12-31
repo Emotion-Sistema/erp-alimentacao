@@ -1,15 +1,15 @@
 /**
  * Migração 0117 (a nota fiscal com o desconto do presente e do Clube da loja online no item; decisão 0048, H10, revista em 25/12/2026 com a
- * resposta do contador), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a
- * própria 0117 voltam antes; a ida cria a função (só leitura, SECURITY DEFINER com o caminho de busca fixo, fora do público e
+ * resposta do contador), com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0117 (as migrações de depois não entram); a ida cria a função (só leitura, SECURITY DEFINER com o caminho de busca fixo, fora do público e
  * da loja) e a tabela dos itens do Clube (só de inserção, só pelo gatilho); a volta recusa com registro (RC-17) e, sem, tira
  * tudo; ida de novo. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, c, q, depois } = bancoDaMigracao("0117");
+const { URL, c, q } = bancoDaMigracao("0117");
 
 const F = "clube_presente_item_do_pedido(integer)";
 const existe = async () =>
@@ -46,11 +46,10 @@ const comLinha = async (sim: boolean) => {
 };
 
 describe("migração 0117: a função do presente e os itens do Clube do pedido online na nota; ida, volta (recusada com registro) e ida", () => {
-  it("a ida cria a função (leitura, definer, caminho fixo, sem público nem loja) e a tabela só de inserção; a volta recusa com registro e, sem, tira tudo", { timeout: 120_000 }, async () => {
+  it("a ida cria a função (leitura, definer, caminho fixo, sem público nem loja) e a tabela só de inserção; a volta recusa com registro e, sem, tira tudo", async () => {
     expect(await existe()).toBe(0);
     const antes = await tabelas();
-    expect(await migrar(URL, calado)).toEqual(["0117", ...[...depois].reverse()]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0117", calado)).toEqual(["0117"]);
     expect(await existe()).toBe(5);
     expect(await estado()).toEqual({ config: ["search_path=pg_catalog, public, pg_temp"], definer: true, volatil: "s", publico: false, loja: false, app: true, worker: true });
     expect(await tabela()).toEqual({ app_le: true, app_grava: false, worker_le: true, worker_grava: false, loja_le: false, gatilho_definer: true });
@@ -68,8 +67,7 @@ describe("migração 0117: a função do presente e os itens do Clube do pedido 
     expect(await reverterUltima(URL, calado)).toBe("0117");
     expect(await existe()).toBe(0);
     expect(await tabelas()).toBe(antes);
-    expect(await migrar(URL, calado)).toEqual(["0117", ...[...depois].reverse()]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0117", calado)).toEqual(["0117"]);
     expect(await existe()).toBe(5);
   });
 });

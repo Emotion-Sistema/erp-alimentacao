@@ -34,7 +34,7 @@ const funcao = async () =>
   );
 
 describe("migração 0215: a loja só muda a cobrança do próprio cliente", () => {
-  it("ida, volta exata e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida, volta exata e ida de novo", async () => {
     const antes = await catalogo();
     expect(await doS7a()).toEqual([]);
     await ida();

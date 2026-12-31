@@ -56,7 +56,7 @@ async function voltaRecusada(preparar: string[]) {
 }
 
 describe("migração 0095: prêmios, troca e presentes do Clube; ida, volta e ida", () => {
-  it("a ida cria as tabelas, as colunas e os gatilhos; a volta devolve as funções letra por letra; recusada com dados", { timeout: 120_000 }, async () => {
+  it("a ida cria as tabelas, as colunas e os gatilhos; a volta devolve as funções letra por letra; recusada com dados", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await colunas()).toEqual([]);
     // Um prêmio de antes da 0095 vira a versão 1 (sem autor: é da migração).

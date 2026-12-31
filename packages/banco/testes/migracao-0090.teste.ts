@@ -6,15 +6,15 @@
  *   - volta: tudo o que a 0090 pôs sai (as regras de clube_regras ficam como estavam); e a volta é RECUSADA quando já há
  *     versão das regras salva depois da migração ou membro do Clube gravado (o histórico não se perde em silêncio);
  *   - ida de novo: o mesmo da primeira ida.
- * As migrações que vieram depois da 0090 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
+ * As migrações que vieram depois da 0090 não entram: o banco vai só até ela (bancoDaMigracao). Só dados fictícios.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, ida, volta } = bancoDaMigracao("0090");
+const { URL, q, ida, volta } = bancoDaMigracao("0090");
 
 const TABELAS = ["clube_membro", "clube_membro_alergia", "clube_membro_dados", "clube_membro_fim", "clube_regras_versao"];
 const existem = async () => (await q<{ t: string }>("SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1) ORDER BY 1", [TABELAS])).map((r) => r.t);
@@ -25,7 +25,7 @@ const antes = async () => ({
 });
 
 describe("migração 0090: membro do Clube e versões das regras, ida, volta e ida", () => {
-  it("a versão 1 retrata as regras de antes; a volta tira tudo e é recusada com membro gravado", { timeout: 120_000 }, async () => {
+  it("a versão 1 retrata as regras de antes; a volta tira tudo e é recusada com membro gravado", async () => {
     // Antes da 0090: as regras que a gestão já tinha salvo (ligado, 7,5%, só uma categoria, teto, terça só à tarde).
     await q("UPDATE clube_regras SET ligado = true, desconto_pb = 750, todas_as_categorias = false, teto_desconto_centavos = 900, pontos_por_real = 2");
     const cat = (await q<{ id: number }>("INSERT INTO categoria (nome) VALUES ('Categoria M90') RETURNING id"))[0]!.id;
@@ -79,10 +79,7 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
     const conta = (await q<{ id: number }>("INSERT INTO cliente_conta DEFAULT VALUES RETURNING id"))[0]!.id;
     await q("INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES ($1, 'Cliente M90', 'm90@exemplo.com', '32999990090')", [conta]);
     await q("INSERT INTO clube_membro (conta_id) VALUES ($1)", [conta]);
-    for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/membro do Clube gravado/);
     expect(await existem()).toEqual(TABELAS);
-    // Deixa o banco com tudo aplicado de novo (as que vieram depois).
-    if (depois.length) expect(await migrar(URL, calado)).toEqual([...depois].reverse());
   });
 });

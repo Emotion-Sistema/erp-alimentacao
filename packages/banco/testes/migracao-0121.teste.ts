@@ -1,6 +1,6 @@
 /**
  * Migração 0121 (totem de autoatendimento, PR T1b: o batimento e o "sem sinal"; decisão 0066), com o executor de verdade,
- * num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0121 voltam antes; a ida cria as duas
+ * num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0121 (as migrações de depois não entram); a ida cria as duas
  * tabelas (só andam: nada se apaga) e as duas funções estreitas (SECURITY DEFINER, caminho de busca fixo, nenhuma para
  * PUBLIC: a batida só para o erp_totem, a vigia só para o erp_worker; a gestão só lê a última conexão); a volta sem dados tira
  * tudo; ida de novo; com uma batida gravada, a volta é recusada (RC-17). Só dados fictícios.

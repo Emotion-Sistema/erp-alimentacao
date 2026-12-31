@@ -1,15 +1,16 @@
 /**
  * Migração 0112 (Clube E-MOTION, parte 5e: o Clube no QR da mesa; decisão 0072, H170 a H184), com o executor de verdade, num
- * banco só deste arquivo, apagado no fim: as migrações de depois voltam antes; ida (as 2 tabelas só de inserção, o gatilho do
+ * banco só deste arquivo, apagado no fim: o banco vai só até antes desta migração (as de depois não entram); ida (as 2 tabelas só de inserção, o gatilho do
  * envio, as funções novas com o caminho de busca fixo e sem PUBLIC, as 8 funções trocadas, as chaves dos pontos por conta,
  * as permissões mínimas de cada papel); a volta é RECUSADA com celular ligado ao Clube; volta (as funções voltam letra por
  * letra, as chaves de antes, nada da 0112 fica); e ida de novo. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, semGatilhos } = bancoDaMigracao("0112");
+const { URL, q, semGatilhos } = bancoDaMigracao("0112");
 
 const TROCADAS = [
   "clube_comanda_ganha_pontos_hoje(integer, integer)",
@@ -90,16 +91,15 @@ const privilegios = async () =>
   )[0]!;
 
 describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta letra por letra e ida", () => {
-  it("a ida cria as tabelas, o gatilho e as funções; a volta é recusada com celular ligado; a volta devolve as funções; a ida de novo", { timeout: 120_000 }, async () => {
-    // As de depois (a 0113 do pagar na entrega, PR 421, e as que vierem) voltaram antes da 0112.
-    expect(depois).toContain("0113");
+  it("a ida cria as tabelas, o gatilho e as funções; a volta é recusada com celular ligado; a volta devolve as funções; a ida de novo", async () => {
+    // As de depois (a 0113 do pagar na entrega, PR 421, e as que vierem) não estão no banco: ele vai só até antes da 0112.
+    expect(await q("SELECT versao FROM migracao_aplicada WHERE versao >= '0112'")).toEqual([]);
     expect(await tabelas()).toEqual([]);
     expect(await novas()).toEqual([]);
     const antes = { defs: await definicoes(), chaves: await chaves() };
     expect(antes.chaves).toEqual(["(conta_evento_id) WHERE (tipo = 'estorno'::text)", "(conta_evento_id) WHERE (tipo = 'ganho'::text)"]);
 
-    expect(await migrar(URL, calado)).toEqual(["0112", ...[...depois].reverse()]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0112", calado)).toEqual(["0112"]);
     expect(await tabelas()).toEqual(TABELAS);
     expect((await novas()).length).toBe(NOVAS.length);
     const trocadas = await definicoes();
@@ -170,16 +170,9 @@ describe("migração 0112: o Clube no QR da mesa; ida, volta recusada, volta let
     expect(await chaves()).toEqual(antes.chaves);
     expect((await q("SELECT 1 FROM pg_trigger WHERE tgname IN ('pedido_rodada_clube_da_mesa', 'pedido_clube_ganha_pontos', 'pedido_item_para_quem_da_mesa', 'pedido_item_limite_do_clube')")).length).toBe(0);
 
-    expect(await migrar(URL, calado)).toEqual(["0112", ...[...depois].reverse()]);
-    // Com as de depois: as duas do item do prêmio a 0151 (PR T3b parte 2b) refaz com o ramo do pedido do totem, mantendo o da
-    // comanda e o do app (a volta da 0151 as devolve letra por letra, no teste dela); as outras, iguais às da 0112.
-    const comAsDeDepois = await definicoes();
-    const DA_0151 = [TROCADAS.indexOf("clube_resgate_item_confere()"), TROCADAS.indexOf("clube_resgate_item_comanda_pelo_app()")];
-    expect(comAsDeDepois.filter((_, i) => !DA_0151.includes(i))).toEqual(trocadas.filter((_, i) => !DA_0151.includes(i)));
-    expect(comAsDeDepois[DA_0151[0]!]).toContain("clube_premios_do_dono");
-    expect(comAsDeDepois[DA_0151[0]!]).toContain("pedido do totem");
-    expect(comAsDeDepois[DA_0151[1]!]).toContain("clube_dono_app_do_item");
-    expect(comAsDeDepois[DA_0151[1]!]).toContain("totem_autor_tecnico");
+    expect(await migrarAteDeTeste(URL, "0112", calado)).toEqual(["0112"]);
+    // A ida de novo devolve as funções da 0112 letra por letra (as de depois, como a 0151, não entram neste teste).
+    expect(await definicoes()).toEqual(trocadas);
     expect(await tabelas()).toEqual(TABELAS);
   });
 });

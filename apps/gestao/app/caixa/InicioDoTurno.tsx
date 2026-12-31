@@ -17,10 +17,12 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import {
   CODIGO_ENVELOPE_REPETIDO,
+  CODIGO_OPERADOR_OUTRO,
   CODIGO_JA_LANCADO,
   CODIGO_JA_LANCADO_OUTRO_TURNO,
   CODIGO_TURNO_OUTRO,
   MSG_ENVELOPE_REPETIDO,
+  MSG_OPERADOR_OUTRO,
   MSG_TURNO_OUTRO,
   reais,
   type RespostaDoMovimento,
@@ -92,8 +94,9 @@ export function InicioDoTurno() {
   );
   // O servidor recusou com `turno_outro` (outra pessoa entrou em outra aba, ou o turno mudou): esta aba fica bloqueada até a
   // página ser atualizada (revisão do PR 784, L2).
-  const [telaAntiga, setTelaAntiga] = useState(false);
-  const marcarTelaAntiga = useCallback(() => setTelaAntiga(true), []);
+  // A frase do bloqueio: a do `turno_outro` ou a do `operador_outro` ("Abrir o caixa"; revisão do PR 784, L-b).
+  const [telaAntiga, setTelaAntiga] = useState<string | null>(null);
+  const marcarTelaAntiga = useCallback((frase: string = MSG_TURNO_OUTRO) => setTelaAntiga(frase), []);
   useEffect(() => {
     let vivo = true;
     void recarregar(() => vivo);
@@ -120,7 +123,7 @@ export function InicioDoTurno() {
   useEffect(() => {
     if (carregado && usuarioId !== null) pendencias.descartarFechados(usuarioId, sessaoId);
   }, [carregado, sessaoId, usuarioId]);
-  const outraPessoa = (dados !== null && operadorVisto !== null && dados.operadorId !== operadorVisto) || telaAntiga;
+  const outraPessoa = (dados !== null && operadorVisto !== null && dados.operadorId !== operadorVisto) || telaAntiga !== null;
   const abrirJanela = (j: "sangria" | "suprimento" | "fechar") => (setOk(""), setJanela(j));
   return (
     <div className="cx-tela cx-turno">
@@ -150,7 +153,7 @@ export function InicioDoTurno() {
       </header>
       {outraPessoa && (
         <Aviso tipo="perigo" data-testid="outra-pessoa">
-          {telaAntiga ? MSG_TURNO_OUTRO : OUTRA_PESSOA}
+          {telaAntiga ?? OUTRA_PESSOA}
         </Aviso>
       )}
       {/* A releitura que falha com o caixa já na tela: o aviso com "Tentar de novo", sem tirar o que está à vista. */}
@@ -171,6 +174,8 @@ export function InicioDoTurno() {
         {dados && !s && !outraPessoa && (
           <AbrirCaixa
             dados={dados}
+            operador={operadorVisto}
+            aoTelaAntiga={() => marcarTelaAntiga(MSG_OPERADOR_OUTRO)}
             aoAbrir={(d) => {
               setDados(d);
               setOk("Caixa aberto. Bom turno!");
@@ -209,7 +214,7 @@ export function InicioDoTurno() {
           usuarioId={usuarioId}
           outraPessoa={outraPessoa}
           conferirTela={conferirTela}
-          aoTelaAntiga={marcarTelaAntiga}
+          aoTelaAntiga={() => marcarTelaAntiga()}
           aoFechar={fecharJanela}
           aoSalvo={(d, texto) => {
             setJanela(null);
@@ -224,7 +229,7 @@ export function InicioDoTurno() {
         <JanelaDeFechar
           turno={sessaoId}
           bloqueada={outraPessoa}
-          aoTelaAntiga={marcarTelaAntiga}
+          aoTelaAntiga={() => marcarTelaAntiga()}
           pixAguardando={s?.pixAguardando ?? 0}
           aoFechar={fecharJanela}
           aoFechado={(r) => {
@@ -291,7 +296,18 @@ function Movimentos({ movimentos }: { movimentos: Movimento[] }) {
  */
 const servidorRespondeu = (r: { ok: boolean; status: number }) => r.ok || (r.status >= 400 && r.status < 500);
 
-function AbrirCaixa({ dados, aoAbrir }: { dados: SituacaoDoCaixa; aoAbrir: (d: SituacaoDoCaixa) => void }) {
+function AbrirCaixa({
+  dados,
+  operador,
+  aoTelaAntiga,
+  aoAbrir,
+}: {
+  dados: SituacaoDoCaixa;
+  /** O operador que a tela viu ao abrir a página (vai junto: outro logado agora, o servidor recusa; revisão do PR 784, L-b). */
+  operador: number | null;
+  aoTelaAntiga: () => void;
+  aoAbrir: (d: SituacaoDoCaixa) => void;
+}) {
   const livres = dados.terminais.filter((t) => !t.ocupadoPor);
   const [terminal, setTerminal] = useState<number | null>(livres.length === 1 ? livres[0]!.id : null);
   const [marcados, setMarcados] = useState<boolean[]>(() => dados.checklist.map(() => false));
@@ -316,8 +332,10 @@ function AbrirCaixa({ dados, aoAbrir }: { dados: SituacaoDoCaixa; aoAbrir: (d: S
       checklist: dados.checklist,
       ...(pedeMotivo && motivo.trim() ? { justificativa: motivo } : {}),
       chave,
+      ...(operador !== null ? { operador } : {}),
     });
     setGravando(false);
+    if (codigoDo409(r) === CODIGO_OPERADOR_OUTRO) aoTelaAntiga();
     if (servidorRespondeu(r)) setChave(novaChave("caixa-abrir"));
     if (!r.ok || !r.dados) {
       if (/Escreva o motivo/.test(r.mensagem)) setPedeMotivo(true);

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, operadorDoCaixa, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Pix integrado, parte 1 (E19, decisão 0043): no Receber, a forma Pix gera o QR com o provedor de SIMULAÇÃO (o servidor
 // de teste roda como a homologação). A tela espera o aviso do banco consultando o servidor e vira Pago sozinha; a conta
@@ -41,7 +41,7 @@ async function caixaAberto(browser: Browser, largura = 1280): Promise<Page> {
   const sit = await (await caixa.request.get("/api/caixa")).json();
   if (!sit.sessao) {
     const r = await caixa.request.post("/api/caixa/abrir", {
-      data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-pix-abrir-${Date.now()}` },
+      data: { operador: await operadorDoCaixa(caixa.request), terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-pix-abrir-${Date.now()}` },
     });
     expect(r.ok()).toBeTruthy();
   }

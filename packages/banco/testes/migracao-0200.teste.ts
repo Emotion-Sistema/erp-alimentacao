@@ -64,7 +64,7 @@ async function versao(x: pg.Client, b: Awaited<ReturnType<typeof base>>, conta: 
 const aprovar = (x: pg.Client, conta: number, v: number, por: number) => x.query("INSERT INTO fin_conta_pagar_aprovacao (conta_id, versao, por) VALUES ($1, $2, $3)", [conta, v, por]);
 
 describe("migração 0200: aprovar a conta a pagar", () => {
-  it("ida e volta sem dados (a tabela, as regras e o índice do boleto); ida de novo", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados (a tabela, as regras e o índice do boleto); ida de novo", async () => {
     expect(await existe("fin_conta_pagar_aprovacao")).toBe(false);
     await ida();
     expect(await existe("fin_conta_pagar_aprovacao")).toBe(true);
@@ -79,7 +79,7 @@ describe("migração 0200: aprovar a conta a pagar", () => {
     expect(await existe("fin_conta_pagar_parcela_boleto")).toBe(true);
   });
 
-  it("a lista de cargos do banco é a mesma do aplicativo (financeiro.contas_pagar_aprovar)", { timeout: 60_000 }, async () => {
+  it("a lista de cargos do banco é a mesma do aplicativo (financeiro.contas_pagar_aprovar)", async () => {
     const b = await base();
     const noBanco = [];
     for (const cargo of CARGOS) if ((await q<{ ok: boolean }>("SELECT fin_pode_aprovar_conta($1, $2) AS ok", [b.pessoas[cargo], b.unidade]))[0]!.ok) noBanco.push(cargo);
@@ -94,7 +94,7 @@ describe("migração 0200: aprovar a conta a pagar", () => {
     expect((await q<{ ok: boolean }>("SELECT fin_pode_aprovar_conta($1, $2) AS ok", [b.pessoas.gerente_geral, b.unidade + 1000]))[0]!.ok).toBe(false);
   });
 
-  it("regras por SQL direto, como a gestão: cargo, quem lançou ou mudou, versão que vale, cancelada, uma por versão, isolamento, nada se apaga", { timeout: 60_000 }, async () => {
+  it("regras por SQL direto, como a gestão: cargo, quem lançou ou mudou, versão que vale, cancelada, uma por versão, isolamento, nada se apaga", async () => {
     await c.query(PERMISSOES_DAS_TABELAS);
     const b = (await q<{ unidade: number }>("SELECT max(id) AS unidade FROM unidade"))[0]!;
     const p = Object.fromEntries((await q<{ login: string; id: number }>("SELECT login, id FROM usuario WHERE login LIKE 'm200.%' AND login <> 'm200.ex'")).map((x) => [x.login.slice(5), x.id]));
@@ -150,7 +150,7 @@ describe("migração 0200: aprovar a conta a pagar", () => {
     await expect(q("DELETE FROM fin_conta_pagar_aprovacao")).rejects.toThrow(/não pode ser alterado nem apagado/);
   });
 
-  it("L3 (caminho do banco): a aprovação por SQL espera a mudança aberta noutra conexão (a conta travada) e é recusada", { timeout: 60_000 }, async () => {
+  it("L3 (caminho do banco): a aprovação por SQL espera a mudança aberta noutra conexão (a conta travada) e é recusada", async () => {
     await c.query(PERMISSOES_DAS_TABELAS);
     const b = (await q<{ unidade: number }>("SELECT max(id) AS unidade FROM unidade"))[0]!;
     const p = Object.fromEntries((await q<{ login: string; id: number }>("SELECT login, id FROM usuario WHERE login LIKE 'm200.%' AND login <> 'm200.ex'")).map((x) => [x.login.slice(5), x.id]));
@@ -179,7 +179,7 @@ describe("migração 0200: aprovar a conta a pagar", () => {
     });
   });
 
-  it("com aprovação, a volta é recusada; sem, volta (o índice sai junto)", { timeout: 120_000 }, async () => {
+  it("com aprovação, a volta é recusada; sem, volta (o índice sai junto)", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0200 não volta/);
     expect(await existe("fin_conta_pagar_aprovacao")).toBe(true);
     await recomecar();

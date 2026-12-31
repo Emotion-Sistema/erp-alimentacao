@@ -18,6 +18,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { BANDEIRAS, reais } from "./caixa-comum";
 import { calcularConta, fecharPedidoNaTransacao, sessaoDoCaixa } from "./caixa-conta";
+import type { OpcoesDoTurno } from "./caixa";
 import {
   AVISADOS_DA_FALTA,
   FORMAS_DO_CAIXA_NA_ENTREGA,
@@ -238,6 +239,8 @@ const esquemaReceber = z
         .transform((v) => (v ? v : undefined)),
       /** O valor que o caixa viu na tela (nunca usado para cobrar: diferente do que o motoboy registrou, recusa). */
       valorVistoCentavos: z.number({ error: "Valor inválido." }).int("Valor inválido.").min(1, "Valor inválido.").max(100_000, "Valor inválido."),
+      /** O turno que a tela do caixa mostrava (revisão do PR 784, L-a): pela API é obrigatório; outro turno, `turno_outro`. */
+      turno: z.number({ error: "Turno inválido." }).int().positive().max(MAIOR_ID).optional(),
     },
     { error: "Recebimento em formato inválido." },
   )
@@ -259,7 +262,7 @@ export type ResultadoDoReceber = { entregaId: number; pedidoId: number; fechado:
  * mesmo toque (a chave) devolve o mesmo resultado; outro toque no mesmo pedido já pago: "já foi marcado Pago por Fulano".
  * Travas: o pedido, a saída e a entrega (a ordem de sempre), depois a sessão do caixa (pelo gatilho do recebimento).
  */
-export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoReceber> {
+export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDoTurno = {}): Promise<ResultadoDoReceber> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaReceber, dados);
   const dono = (await sql<{ pedido_id: number; saida_id: number; motoboy_id: number; por: number }>`
@@ -282,7 +285,10 @@ export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unkn
   };
   const antes = await db.transaction().execute(repetido);
   if (antes) return antes;
-  const sessaoId = await sessaoDoCaixa(db, quem);
+  // O turno da tela DEPOIS da repetição, como no receber, na quitação e no fechar (revisão do PR 795, L2): o mesmo toque cuja
+  // resposta se perdeu, repetido depois de o turno trocar, devolve o que já entrou; um toque novo de uma aba antiga é recusado
+  // (`turno_outro`) e não marca Pago no caixa de outra pessoa.
+  const sessaoId = await sessaoDoCaixa(db, quem, d.turno, opcoes.exigirTurno);
   return noBanco(() =>
     db.transaction().execute(async (trx) => {
       await sql`SELECT id FROM pedido WHERE id = ${dono.pedido_id} FOR UPDATE`.execute(trx);
