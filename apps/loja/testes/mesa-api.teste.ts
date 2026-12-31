@@ -439,18 +439,26 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     // O IP só conta atrás do nosso proxy (x-forwarded-for).
     process.env.CONFIAR_PROXY = "1";
     api.usarRelogioDoLimite(() => janela);
-    // Uma mesa com comanda aberta para os testes que precisam de celulares com sessão.
-    codigoDaMesa = (await gerarQrDaMesa(db, supervisor, { mesa: "m6" })).codigo;
-    await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m6" });
   });
-  beforeEach(() => {
+  beforeEach(async () => {
     janela = new Date(Date.UTC(2099, 0, 1, 0, ++minutoDoTeste, 30));
+    // Uma mesa com comanda aberta para os testes que precisam de celulares com sessão, numa loja só deste teste: o banco conta
+    // as entradas da comanda no minuto do relógio DE VERDADE (Segurança S8f, migração 0228: 12 por minuto), e os testes deste
+    // bloco rodam todos no mesmo minuto (o relógio falso do limite só vale para o código).
+    codigoDaMesa = await mesaSoDesteTeste(`G1 ${minutoDoTeste}`);
   });
   afterAll(() => {
     api.usarRelogioDoLimite(() => undefined);
     if (proxyAntes === undefined) delete process.env.CONFIAR_PROXY;
     else process.env.CONFIAR_PROXY = proxyAntes;
   });
+  async function mesaSoDesteTeste(nome: string) {
+    const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Loja ${nome} da API da mesa`} FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00')`.execute(db);
+    const { codigo } = await gerarQrDaMesa(db, { ...supervisor, unidadeId: u }, { mesa: "m1" });
+    await abrirPedido(db, { ...atendente, unidadeId: u }, { tipo: "mesa", mesa: "m1" });
+    return codigo;
+  }
   const cookieDe = (r: Response) => {
     expect(r.status, "entrar").toBe(200);
     return r.headers.get("set-cookie")!.split(";")[0]!;
@@ -693,18 +701,19 @@ describe("limite da mesa por grupo de rota (G1)", () => {
     expect(await contagemDe(chaveDoLimite("mesa:ler:ip", wifi))).toBe(0);
   });
 
-  it("B2 (Portão 3, parte A): a comanda aceita no máximo ENTRADAS_POR_MINUTO_NA_COMANDA entradas por minuto, de redes diferentes; no minuto seguinte entra", async () => {
-    // Uma loja só deste teste: uma comanda nova, sem as entradas dos outros testes.
-    const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja B2 da API da mesa' FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
-    await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00')`.execute(db);
-    const { codigo } = await gerarQrDaMesa(db, { ...supervisor, unidadeId: u }, { mesa: "m1" });
-    await abrirPedido(db, { ...atendente, unidadeId: u }, { tipo: "mesa", mesa: "m1" });
+  it("B2 (Portão 3, parte A): a comanda aceita no máximo ENTRADAS_POR_MINUTO_NA_COMANDA entradas por minuto, de redes diferentes; no minuto seguinte entra", { timeout: 90_000 }, async () => {
+    // A comanda deste teste (a do beforeEach, numa loja só dele), sem as entradas dos outros testes.
+    const codigo = codigoDaMesa;
     const entrar = (i: number) => chamar(api.entrar, codigo, { ip: novoIp(), corpo: JSON.stringify({ nome: `Entra ${i}` }) });
     const st = await vezes(ENTRADAS_POR_MINUTO_NA_COMANDA + 1, entrar);
     expect(st.slice(0, -1).every((x) => x === 200)).toBe(true);
     expect(st.at(-1)).toBe(429);
-    // O minuto seguinte (um ano à frente: não cruza com o minuto de outro teste).
+    // O minuto seguinte (um ano à frente: não cruza com o minuto de outro teste). O banco conta pelo relógio de verdade (S8f,
+    // 0228): espera o minuto do relógio do banco virar depois da 12ª entrada.
     janela = new Date(janela.getTime() + 365 * 24 * 60 * 60 * 1000);
+    const minutoDaUltima = (await sql<{ m: Date }>`SELECT date_trunc('minute', max(criada_em)) AS m FROM mesa_sessao`.execute(db)).rows[0]!.m;
+    while ((await sql<{ virou: boolean }>`SELECT date_trunc('minute', now()) > ${minutoDaUltima}::timestamptz AS virou`.execute(db)).rows[0]!.virou !== true)
+      await new Promise((r) => setTimeout(r, 1000));
     expect((await entrar(99)).status).toBe(200);
   });
 

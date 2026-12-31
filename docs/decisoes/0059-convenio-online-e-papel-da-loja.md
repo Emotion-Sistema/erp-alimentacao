@@ -1586,3 +1586,69 @@ do pedido de uma conta. A 0237 troca a função da 0227 (`CREATE OR REPLACE`), e
 **Implantação.** A loja nova sobe junto com a migração. Com a 0237 no banco, a loja antiga não grava o pedido da conta, não liga
 os avisos e não usa as quatro funções, porque ela não põe o segredo e o banco recusa. Se a loja voltar para a versão antiga,
 desfaça só a 0237 à mão, com a receita da 0215 na skill `publicar`.
+
+## Adendo S8f (31/12/2026, migração 0228): os celulares novos na mesa, dentro dos limites e com nome próprio (L3 da revisão do PR 781; revisão do PR 810)
+
+**O furo, reproduzido em PostgreSQL real com o papel `erp_loja`.**
+- A loja gravava direto em `mesa_sessao` quantos celulares quisesse numa comanda, de uma vez (um `INSERT ... SELECT` de 25),
+  sem passar pelos limites do código (30 ativos, 12 entradas por minuto). Esses limites ficavam em `limite_publico`, que a
+  própria loja grava. Com a mesa cheia de celulares falsos, quem chega de verdade não entra ("Muitos celulares nesta mesa") e
+  os números "Cliente N" andam.
+- **B1 da revisão do PR 810 (dinheiro):** um celular falso com o nome de outro cliente da mesa punha pratos na conta dele, porque
+  o caixa junta pelo nome de quem paga cada item.
+
+**A correção, no banco** (gatilho `mesa_sessao_um_celular_por_vez`, BEFORE INSERT, só para `erp_loja`, função
+`loja_mesa_um_celular_por_vez`, SECURITY DEFINER com o caminho fixo):
+- por comanda, no máximo 12 entradas no minuto do relógio e 30 celulares ativos (sem os tirados pela equipe), os mesmos números
+  de mesa-qr.ts (`ENTRADAS_POR_MINUTO_NA_COMANDA` e `CELULARES_POR_COMANDA`; o teste compara);
+- o número é sempre o próximo da comanda (o código usa o total + 1);
+- o nome não pode ser "Mesa", nem "Cliente N", nem um que já está na comanda (outro celular, um item, a divisão ou um
+  pagamento). A comparação é a mesma de `nomeLivreNaComanda` (`loja_mesa_nome_para_comparar`): sem maiúsculas, sem acentos e
+  com um espaço só entre as palavras;
+- o nome não pode ter caractere invisível (`loja_mesa_tem_invisivel`, 2ª revisão do PR 810), igual ao `semInvisiveis` do
+  código: controle, formato (direção, largura zero, U+FEFF, hífen invisível), U+2028, U+2029, os preenchimentos do coreano, o
+  braile vazio e mais de 4 marcas de acento seguidas. Como no código, o "junta" e o "não junta" passam fora do alfabeto latino,
+  do grego e do cirílico (entre emojis e nas escritas que os usam), e as letras-etiqueta, dentro da bandeira de região. Sem
+  isto, "Ana Paula" com U+FEFF na ponta passava: o `trim` do JavaScript tira esse caractere, e o `btrim` do PostgreSQL não;
+- a comparação depende do banco em UTF-8, o padrão da imagem `postgres:16`. O ensaio confere o UTF-8 e o `lower` de "Ø".
+  **Limite:** letras de outro alfabeto parecidas com as latinas (o "а" cirílico) passam, como no código;
+- a comanda tem de estar aberta (sem fim e sem a conta quitada), e o QR tem de ser da mesma mesa e da mesma loja (L3).
+- **Sem a regra de "um celular por transação"** (B2 da revisão do PR 810): ela falhava com `SAVEPOINT`. Os limites de 12 por
+  minuto e de 30 ativos já seguram. Na virada do minuto, a mesa pode encher em cerca de 1 minuto (12 + 12 + 6); o atendente
+  libera vaga com "Tirar da mesa".
+- **O minuto, pela hora da linha** (L1): o código conta as entradas do minuto pelos próprios celulares gravados
+  (`criada_em`), como o banco, e não mais por um contador em `limite_publico`. Se o banco recusar (a virada do minuto entre a
+  conta e a gravação), a pessoa vê "Espere um minuto e tente de novo", nunca o erro cru.
+- A trava da mesa que o código já pega deixa as entradas ao mesmo tempo em fila.
+
+**Testes** (`packages/dominio/testes/loja-mesa-um-celular-por-vez.teste.ts`, papel real da loja):
+- 25 num `INSERT` só: o 13º do minuto recusa o comando inteiro, e nenhum fica. Dois numa transação, dentro dos limites,
+  entram.
+- o número fora da ordem, o 13º celular no mesmo minuto e o 31º ativo: recusados;
+- B1, o roteiro do revisor: a vítima entra com o nome dela, e o celular falso com o mesmo nome (com maiúsculas, acentos ou
+  espaços diferentes) é recusado. Com U+FEFF no começo, no fim, em "Mesa", em "Cliente 1" ou só U+FEFF, e com largura zero, o
+  "junta" entre letras, o hífen invisível ou a direção invertida, também; a conta no caixa continua só com a vítima. Acento e
+  o emoji de família entram. "Mesa" e "Cliente N" também são recusados, e um nome novo entra. Pelo caminho de verdade, o
+  mesmo nome vira "Ana Paula 2";
+- L3: o QR de outra mesa e a comanda fechada: recusados;
+- L2: 30 celulares, 1 tirado da mesa pelo atendente: a loja entra em seguida;
+- L1: com os 12 do minuto, o código recusa antes de gravar, com a mensagem dele. Com o código contando outro minuto (o relógio
+  dos testes), o banco recusa e a resposta é a mesma;
+- os limites do banco são os do código.
+- `apps/loja/testes/mesa-api.teste.ts`: cada teste usa uma comanda só dele, e o B2 espera o minuto do banco virar (o banco conta
+  pelo relógio de verdade).
+- `packages/banco/testes/migracao-0228.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita, rodadas de novo depois da revisão): 10, todas vermelhas:
+- da primeira rodada: sem a conferência, sem o limite por minuto, sem o limite de ativos, qualquer número (a de "vários por
+  transação" saiu com a regra);
+- da revisão do PR 810:
+  - sem conferir o nome;
+  - o nome sem tirar os acentos;
+  - sem conferir a comanda e o QR;
+  - a recusa do banco crua;
+  - o código contando outro minuto.
+- da 2ª revisão do PR 810: sem conferir os caracteres invisíveis.
+
+**Implantação.** A loja nova sobe junto com a migração ou depois, em qualquer ordem: a loja antiga grava o celular do mesmo
+jeito, só com outra conta do minuto. A volta reabre o furo: só com a confirmação do responsável.
