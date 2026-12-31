@@ -499,6 +499,8 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     // Os dados pessoais saem pela função do banco (Portão 3, M1), que só apaga os da conta desta sessão e devolve o e-mail,
     // para limpar os códigos e os contadores dele. Já apagada (outra aba): nada.
     const email = (await sql<{ email: string | null }>`SELECT loja_conta_apagar_dados(${segredo as string}) AS email`.execute(trx)).rows[0]!.email;
+    // Sem e-mail: nada foi apagado aqui. Ou a sessão terminou no meio (o "Sair" de outra aba) e os dados continuam, ou outra aba
+    // já apagou. O banco diz qual é, depois da transação (achado da revisão de 31/12/2026: antes, isto respondia "apagada" sem conferir).
     if (!email) return;
     const h = resumoCurtoDoEmail(email);
     await sql`DELETE FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(email)}`.execute(trx);
@@ -519,8 +521,33 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     // (o worker, anonimizarPedidosDaLoja). Pela função do banco, que só age com a conta já apagada.
     await sql`SELECT loja_conta_anonimizar_pedidos(${contaId})`.execute(trx);
     await evento(trx, contaId, "apagada", segredo);
+  }).catch((e: unknown) => {
+    // A sessão terminou no meio (outra aba saiu): o banco recusa e nada fica gravado. Nunca o erro cru do banco.
+    if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", ENTRE_DE_NOVO_PARA_APAGAR);
+    throw e;
   });
+  // "Apagada" só com a conta apagada DE VERDADE, conferida no banco depois da transação: o fim gravado e nenhum dado pessoal.
+  // Um pedido de exclusão da LGPD nunca responde que apagou sem ter apagado.
+  if (!(await contaApagadaNoBanco(db, contaId))) throw new ErroDeRegra("nao_autenticado", ENTRE_DE_NOVO_PARA_APAGAR);
   return { apagada: true };
+}
+
+/** A resposta do "Apagar minha conta" quando nada foi apagado (a sessão terminou no meio, em outra aba). */
+const ENTRE_DE_NOVO_PARA_APAGAR = "Entre na sua conta de novo para apagar (o código chega no e-mail).";
+
+/**
+ * A conta está apagada no banco: o fim gravado e nenhum dado pessoal? A loja não lê essas tabelas (Portão 3, M1); quem confere
+ * é a função do banco `loja_conta_apagar_vinculos` (migração 0079), que recusa (23514) se a conta não tem o fim ou ainda tem
+ * dados. Com a conta apagada os vínculos já saíram na mesma transação do fim, e chamar de novo não muda nada.
+ */
+async function contaApagadaNoBanco(db: Banco, contaId: number): Promise<boolean> {
+  try {
+    await db.transaction().execute((trx) => sql`SELECT loja_conta_apagar_vinculos(${contaId})`.execute(trx));
+    return true;
+  } catch (e) {
+    if ((e as { code?: string }).code === "23514") return false;
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------- vínculo de funcionário

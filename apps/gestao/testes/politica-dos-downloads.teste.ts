@@ -2,7 +2,8 @@
  * A política dos arquivos que alguém enviou (anexos, comprovantes, fotos), nos quatro aplicativos: uma regra própria no
  * next.config.ts, DEPOIS da geral, com `default-src 'none'; sandbox; frame-ancestors 'none'` (revisão do PR 787: a regra geral
  * `/:caminho*` trocava a política que a rota manda pela das páginas; conferido com next start e curl em 31/12/2026). O teste de
- * tela downloads-sandbox.spec.ts confere a resposta de verdade. Este trava a configuração e acha rota de arquivo esquecida.
+ * tela downloads-sandbox.spec.ts confere a resposta de verdade. Este trava a configuração e acha rota de arquivo esquecida: toda
+ * resposta binária (no servidor e nas rotas de cada aplicativo) precisa estar na lista ou numa exceção curta (revisão do PR 801).
  * Sem banco.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -42,6 +43,49 @@ function rotasDe(pasta: string): string[] {
   return saida;
 }
 
+/** Os arquivos .ts de uma pasta (sem os testes). */
+function fontes(pasta: string): string[] {
+  if (!existsSync(pasta)) return [];
+  const saida: string[] = [];
+  for (const n of readdirSync(pasta)) {
+    const p = join(pasta, n);
+    if (statSync(p).isDirectory()) {
+      if (!/^testes/.test(n)) saida.push(...fontes(p));
+    } else if (/\.tsx?$/.test(n)) saida.push(p);
+  }
+  return saida;
+}
+/** O corpo que não é arquivo: JSON, texto fixo ou nenhum. Qualquer outro (bytes, Buffer, texto montado) conta como arquivo. */
+const CORPO_QUE_NAO_E_ARQUIVO = /^(JSON\.stringify\(|null\b|["'`])/;
+/** As declarações de primeiro nível do arquivo (o nome e o trecho de cada uma). */
+function declaracoes(texto: string): { nome: string; trecho: string }[] {
+  const inicio = /^(?:export )?(?:const|let|(?:async )?function) ([A-Za-z0-9_]+)/gm;
+  const marcas = [...texto.matchAll(inicio)].map((m) => ({ nome: m[1]!, em: m.index! }));
+  return marcas.map((m, i) => ({ nome: m.nome, trecho: texto.slice(m.em, marcas[i + 1]?.em ?? texto.length) }));
+}
+const temRespostaBinaria = (trecho: string) =>
+  [...trecho.matchAll(/new Response\(\s*/g)].some((m) => !CORPO_QUE_NAO_E_ARQUIVO.test(trecho.slice(m.index! + m[0].length)));
+/**
+ * As rotas (route.ts) de um aplicativo que devolvem um arquivo: as que montam a resposta binária direto, e as que importam uma
+ * função do servidor que a monta (ou que chama outra que monta, até não achar mais nenhuma).
+ */
+function rotasComRespostaBinaria(app: string, servidor: readonly string[]): string[] {
+  const doServidor = servidor.flatMap((p) => fontes(join(APPS, app, p))).flatMap((f) => declaracoes(readFileSync(f, "utf8")));
+  const produtoras = new Set(doServidor.filter((d) => temRespostaBinaria(d.trecho)).map((d) => d.nome));
+  for (let antes = -1; antes !== produtoras.size; ) {
+    antes = produtoras.size;
+    for (const d of doServidor) if ([...produtoras].some((p) => new RegExp(`\\b${p}\\(`).test(d.trecho))) produtoras.add(d.nome);
+  }
+  return rotasDe(join(APPS, app, "app"))
+    .filter((f) => {
+      const texto = readFileSync(f, "utf8");
+      const importadas = [...texto.matchAll(/import\s*\{([^}]*)\}\s*from/g)].flatMap((m) => m[1]!.split(",").map((x) => x.trim().split(/\s+as\s+/)[0]!));
+      return temRespostaBinaria(texto) || importadas.some((n) => produtoras.has(n));
+    })
+    .map((f) => caminhoDoArquivo(app, f))
+    .sort();
+}
+
 describe("a política dos arquivos enviados, no next.config.ts de cada aplicativo", () => {
   for (const [app, config, esperadas] of [
     ["gestao", gestao, 8],
@@ -64,32 +108,21 @@ describe("a política dos arquivos enviados, no next.config.ts de cada aplicativ
     });
   }
 
-  it("gestão: toda rota que devolve um arquivo (respostaDeFoto, respostaDeArquivo ou o sandbox à mão) está na lista", async () => {
-    const rotas = join(APPS, "gestao", "src", "servidor", "rotas");
-    // As funções das rotas que devolvem arquivo: o bloco de cada `export const X =` que chama uma das duas respostas.
-    const deArquivo = new Set<string>();
-    for (const n of readdirSync(rotas)) {
-      const texto = readFileSync(join(rotas, n), "utf8");
-      for (const bloco of texto.split(/\nexport const /).slice(1)) {
-        const nome = /^([A-Za-z0-9_]+)\s*=/.exec(bloco)?.[1];
-        // As duas respostas de arquivo, ou uma resposta montada à mão com o sandbox (como a do extrato do banco).
-        if (nome && (/respostaDe(Foto|Arquivo)\(/.test(bloco) || /"content-security-policy": "default-src 'none'; sandbox"/.test(bloco))) deArquivo.add(nome);
-      }
-    }
-    expect(deArquivo.size).toBeGreaterThanOrEqual(8);
-    const achadas = rotasDe(join(APPS, "gestao", "app", "api"))
-      .filter((f) => [...deArquivo].some((nome) => new RegExp(`\\b${nome}\\b`).test(readFileSync(f, "utf8"))))
-      .map((f) => caminhoDoArquivo("gestao", f))
-      .sort();
-    const listadas = (await regras(gestao)).downloads.map((r) => r.source).sort();
-    expect(achadas).toEqual(listadas);
-  });
-
-  it("site: toda rota que devolve uma foto (image/webp) está na lista", async () => {
-    const achadas = rotasDe(join(APPS, "site", "app"))
-      .filter((f) => /image\/webp/.test(readFileSync(f, "utf8")))
-      .map((f) => caminhoDoArquivo("site", f))
-      .sort();
-    expect(achadas).toEqual((await regras(site)).downloads.map((r) => r.source).sort());
-  });
+  for (const [app, config, servidor, excecoes] of [
+    // As exceções, curtas: o que o próprio sistema gera (nunca um arquivo que alguém enviou) e por isso fica com a política geral.
+    ["gestao", gestao, ["src"], { "/api/cadastros/importar/modelo": "o modelo de planilha, gerado pelo sistema", "/aplicativo/:codigo/icone.svg": "o ícone do aplicativo, gerado pelo sistema" }],
+    ["loja", loja, ["src/servidor"], { "/sw.js": "o script do service worker do próprio aplicativo" }],
+    ["totem", totem, ["servidor"], {}],
+    ["site", site, [], { "/para-empresas/kit.pdf": "o kit para empresas, gerado pelo sistema" }],
+  ] as const) {
+    it(`${app}: toda rota com resposta binária está na lista (ou numa exceção curta, com o motivo)`, async () => {
+      const achadas = rotasComRespostaBinaria(app, servidor);
+      const listadas = (await regras(config)).downloads.map((r) => r.source);
+      const semPolitica = achadas.filter((r) => !listadas.includes(r) && !(r in excecoes));
+      expect(semPolitica, "rota que devolve arquivo sem a política do download (ou ponha nas exceções, com o motivo)").toEqual([]);
+      // Nada sobra: cada rota da lista e cada exceção devolve mesmo um arquivo.
+      expect(listadas.filter((r) => !achadas.includes(r)), "rota da lista que não devolve arquivo").toEqual([]);
+      expect(Object.keys(excecoes).filter((r) => !achadas.includes(r)), "exceção que não devolve arquivo").toEqual([]);
+    });
+  }
 });
