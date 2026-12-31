@@ -1400,3 +1400,44 @@ dois celulares):
 **Implantação.** Muda o código da loja junto: com a 0223 no banco, a loja antiga não grava o "Confirmar com o atendente" nem o
 "Chamar o atendente" de quem está na mesa, nem lança, muda ou tira item pelo celular (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a 0215 e
 a 0222); se a loja voltar para a versão antiga, desfaça só a 0223 à mão, com a receita da 0215 na skill `publicar`.
+
+## Adendo S8d (31/12/2026, migração 0226): a loja só encerra a sessão da conta do próprio cliente
+
+**O furo, achado na revisão do PR 778 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja encerrava a sessão da
+conta de OUTRO cliente (`UPDATE cliente_sessao SET encerrada_em = ...`, só pelo número) e escolhia a hora, até no passado; a
+0133 só deixava gravar o fim uma vez. Com a sessão encerrada, o Clube do celular dele na mesa deixa de valer, e o alerta de
+alergia daquele cliente some do item da mesa, mesmo já na cozinha (provado: com a regra desligada, o "ALERGIA: glúten" do
+cartão some).
+
+**A correção.** O gatilho `cliente_sessao_so_encerra_com_o_segredo` (BEFORE UPDATE em `cliente_sessao`, só para `erp_loja`,
+função `loja_sessao_so_com_o_segredo`, SECURITY DEFINER com o caminho fixo; o nome vem depois do `cliente_sessao_so_encerra` da
+0133, cuja recusa continua a primeira):
+- a loja só muda a sessão de uma conta cuja sessão ela tem NESTA transação: o código põe o segredo da sessão do aparelho
+  (`comASessaoDaConta`, `erp.loja_sessao`, o mesmo da 0215 e da 0222), e o banco confere pelo resumo que é da mesma conta e
+  ainda vale, ou terminou nesta transação (`encerrada_em = now()`);
+- a hora do fim é a do banco (`now()`, a da transação), nunca a que a loja mandou.
+- Os caminhos de verdade põem o segredo: sair deste aparelho e sair de todos (agora numa transação), a sessão anterior do
+  aparelho ao entrar de novo, e a exclusão da conta (já pela S8b).
+
+**Testes.**
+- `packages/dominio/testes/loja-sessao-so-com-o-segredo.teste.ts` (papel real da loja):
+  - encerrar a sessão de outro cliente sem segredo, com o de outra conta, inventado ou vazio: recusado;
+  - várias contas num comando só: recusado;
+  - a hora no passado, com o segredo certo: grava a hora da transação;
+  - os caminhos de verdade: sair deste aparelho, sair de todos, entrar em outra conta no mesmo aparelho, apagar a conta.
+- `clube-mesa.teste.ts`: o prato da Ana (glúten) já na cozinha; encerrar a sessão dela com a hora no passado, sem o segredo
+  dela e com o de outra conta, é recusado, e o alerta continua.
+- `packages/banco/testes/migracao-0226.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 7, vermelhas:
+- sem a conferência (o alerta da mesa some);
+- o segredo de qualquer conta;
+- a hora que a loja mandar;
+- sair deste aparelho sem o segredo;
+- sair de todos sem o segredo;
+- entrar de novo sem o segredo da sessão anterior;
+- a mesma sem a conferência, no teste da mesa.
+
+**Implantação.** Muda o código da loja junto: com a 0226 no banco, a loja antiga não consegue sair da conta nem entrar em outra
+conta no mesmo aparelho (o banco recusa; nada é gravado). A loja nova sobe junto com a migração; se a loja voltar para a versão
+antiga, desfaça só a 0226 à mão, com a receita da 0215 na skill `publicar`.
