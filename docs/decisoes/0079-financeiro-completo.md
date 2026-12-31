@@ -1603,24 +1603,24 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   comum do PR 14, sem banco), para a tela usar os tipos e os textos do servidor.
 
 ### Escolhas da tela (reversíveis; aguardam o "ok" do coordenador e do responsável)
-- **D162. O 409 apaga a pendência nesta tela.** As rotas do extrato e da conciliação não levam chave de repetição nem código no 409
+- **D164. O 409 apaga a pendência nesta tela.** As rotas do extrato e da conciliação não levam chave de repetição nem código no 409
   (o PR 14 e o PR 13 não pediram). O mesmo par ou o mesmo arquivo de novo voltam 200 sem gravar outra vez; desfazer, estornar e
   cadastrar o modelo repetidos voltam 409 ("já foi desfeita", "já foi estornada", "já existe um modelo com este nome"), isto é, o
   anterior entrou; os outros 409 daqui ("a linha já tem outro par", "a importação tem linha conciliada") são recusas que não mudam
   com outro envio. Em todos, não há o que reenviar: a pendência sai. A falta de resposta, o 401 e o 5xx continuam guardando, e a
   recusa clara (4xx) com mais de um envio também (a regra comum). Se o coordenador preferir o código no 409, é um PR do servidor.
-- **D163. O envio do extrato guarda a conta, o modelo e o nome do arquivo, nunca o arquivo** (até 5 MB não cabe na aba). Para
+- **D165. O envio do extrato guarda a conta, o modelo e o nome do arquivo, nunca o arquivo** (até 5 MB não cabe na aba). Para
   conferir, a pessoa envia o mesmo arquivo de novo: o servidor devolve a importação que já existe ("nada novo entrou").
-- **D164. A leitura confirma o envio:** a pendência do par sai quando a tela lida de novo mostra aquele par em vigor; a do desfazer,
+- **D166. A leitura confirma o envio:** a pendência do par sai quando a tela lida de novo mostra aquele par em vigor; a do desfazer,
   quando mostra a conciliação desfeita; a do estorno, quando mostra a importação estornada.
-- **D165. "Aguardando o próximo extrato"** só quando a janela começa depois de hoje (no dia da loja), como pedido no L7; o aviso geral
+- **D167. "Aguardando o próximo extrato"** só quando a janela começa depois de hoje (no dia da loja), como pedido no L7; o aviso geral
   "importe o extrato" só aparece se alguma janela precisa de importação, e o botão "Importar extrato" do bloco também.
-- **D166. A taxa que mudou depois (L3):** o aviso aparece quando algum valor a receber da conciliação tem o previsto em versão nova e
+- **D168. A taxa que mudou depois (L3):** o aviso aparece quando algum valor a receber da conciliação tem o previsto em versão nova e
   o valor previsto de agora é diferente do que a conciliação usou. A tela não desfaz nada sozinha. Limite: só para o valor a receber
   que a leitura traz (data prevista no período, com a folga de 7 dias).
-- **D167. Escolher à mão:** os itens livres do mesmo sinal da linha (D141), os 60 de valor mais perto (depois o dia mais perto). Na
+- **D169. Escolher à mão:** os itens livres do mesmo sinal da linha (D141), os 60 de valor mais perto (depois o dia mais perto). Na
   transferência, só as outras pontas que a leitura traz.
-- **D168. O saldo** é o da importação em vigor da conta com o saldo do dia mais recente, como veio no arquivo.
+- **D170. O saldo** é o da importação em vigor da conta com o saldo do dia mais recente, como veio no arquivo.
 
 ### Limites conhecidos
 - **A transferência à mão** só oferece a outra ponta que a leitura do PR 14 manda (`outrasLinhas` traz só as linhas que alguma
