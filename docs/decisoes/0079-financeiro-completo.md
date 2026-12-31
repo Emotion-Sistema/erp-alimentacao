@@ -801,6 +801,13 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   com `faturamento.ver`; o gerente que não é sócio não recebe nem abre.
 - **D69. O banco não confere que o dia terminou** (só que não está no futuro): quem espera o fim do dia é o worker; o que entrar
   depois do lançamento vira compensação, sempre com a soma certa (a conferência das linhas com os fatos é do banco).
+- **D70. O dia do pagamento (decisão do coordenador na revisão do PR 780, L1):** é o dia em que o Pago foi gravado no sistema
+  (`pedido_pagamento.em`, no fuso da loja), como no caixa, e não a hora que o provedor informa (`pago_em`). Exemplo: um Pix pago
+  às 23:58 e confirmado às 00:05 entra no dia seguinte. A conferência com o extrato (T6b, PR 16) vai mostrar essa diferença ao
+  comparar o dia do sistema com o dia do extrato. A 0224 não muda.
+- **Faturamento (revisão do PR 780, L4):** o cartão "Recebido no total" soma os caixas, a loja online e o totem; uma frase na
+  tela diz que "Recebido nos caixas" agora conta só os caixas.
+- **Para depois (L3 da revisão do PR 780):** o limite de um aviso de cada tipo por dia e canal, declarado na D63.
 
 ### Evidência
 - `packages/banco/testes/migracao-0224.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual ao de antes; a chave

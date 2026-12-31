@@ -66,6 +66,14 @@ const NUMEROS: { id: Grupo; rotulo: string; icone: "recibo" | "dinheiro" | "pess
     valor: (d) => d.totais.faturamentoCentavos,
   },
   {
+    // Revisão do PR 780 (L4): o total do que entrou, com os caixas, a loja online e o totem.
+    id: "recebido",
+    rotulo: "Recebido no total",
+    icone: "dinheiro",
+    explicacao: "Tudo o que entrou de fato no período: o recebido nos caixas, o recebido na loja online e o recebido no totem.",
+    valor: (d) => d.totais.recebidoCentavos,
+  },
+  {
     id: "caixas",
     rotulo: "Recebido nos caixas",
     icone: "dinheiro",
@@ -241,6 +249,13 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
             />
           ))}
         </NumerosDoPainel>
+      )}
+
+      {dados && (
+        <p className="pn__nota fat-nota" data-testid="nota-recebido">
+          &ldquo;Recebido nos caixas&rdquo; agora conta só os caixas. O que a loja online e o totem receberam aparece à parte, e o &ldquo;Recebido no total&rdquo; soma
+          os três.
+        </p>
       )}
 
       {vazio && (

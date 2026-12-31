@@ -52,7 +52,7 @@ test.describe("Faturamento", () => {
     await expect(page.getByTestId("fechamentos")).not.toContainText(d.terminalParaConferir);
 
     // Cada número abre a origem e a soma da origem é o número.
-    for (const id of ["faturamento", "caixas", "totem", "conta", "quitacoes"]) {
+    for (const id of ["faturamento", "recebido", "caixas", "totem", "conta", "quitacoes"]) {
       const valor = (await numero(page, id).textContent())!.trim();
       await page.locator(`.pn-numero[data-numero="${id}"] button`).click();
       const gaveta = page.getByTestId("origem");
@@ -99,6 +99,18 @@ test.describe("Faturamento", () => {
     await expect(origem.getByTestId("itens-da-origem")).toContainText("Totem (sem caixa)");
     await expect(origem.getByRole("link", { name: "Abrir o relatório deste fechamento" })).toHaveCount(0);
     await page.keyboard.press("Escape");
+    // O recebido no total (revisão do PR 780, L4) é a soma dos caixas, da loja online e do totem; a frase diz que os caixas são só os caixas.
+    const centavos = async (id: string) => {
+      const n = numero(page, id);
+      if ((await n.count()) === 0) return 0;
+      const t = (await n.textContent())!.replace(/[^\d,-]/g, "");
+      return Math.round(Number(t.replace(",", ".")) * 100);
+    };
+    await expect(numero(page, "recebido")).toBeVisible();
+    expect(await centavos("recebido")).toBe((await centavos("caixas")) + (await centavos("online")) + (await centavos("totem")));
+    expect(await centavos("totem")).toBeGreaterThanOrEqual(d.totemCentavos);
+    await expect(page.getByTestId("nota-recebido")).toContainText("“Recebido nos caixas” agora conta só os caixas");
+    await expect(page.locator('.pn-numero[data-numero="recebido"]')).toContainText("Recebido no total");
     // O totem também como canal.
     await expect(page.getByTestId("por-canal")).toContainText("Totem");
     await page.setViewportSize({ width: 390, height: 844 });
