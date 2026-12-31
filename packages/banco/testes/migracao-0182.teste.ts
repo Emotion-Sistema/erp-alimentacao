@@ -27,7 +27,7 @@ const funcoes = async () =>
   );
 
 describe("migração 0182: a loja só manda para a cozinha o próprio pedido online", () => {
-  it("ida, volta e ida de novo: os gatilhos (sem SECURITY DEFINER, ninguém executa direto); a volta tira só eles", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida de novo: os gatilhos (sem SECURITY DEFINER, ninguém executa direto); a volta tira só eles", async () => {
     expect(await gatilhos()).toEqual([]);
     await ida();
     expect(await gatilhos()).toEqual([

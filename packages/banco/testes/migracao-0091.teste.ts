@@ -5,10 +5,10 @@
  * RECUSADA com um cancelamento gravado; e ida de novo. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, ida, volta } = bancoDaMigracao("0091");
+const { URL, q, ida, volta } = bancoDaMigracao("0091");
 
 const FUNCOES = ["clube_versao_vigente()", "loja_pedido_confere_desconto_clube()"];
 const funcoes = async () => q<{ f: string; def: string }>("SELECT f::text AS f, pg_get_functiondef(f) AS def FROM unnest($1::regprocedure[]) AS f ORDER BY 1", [FUNCOES]);
@@ -19,7 +19,7 @@ const versoes = async () => (await q<{ n: number }>("SELECT count(*)::int AS n F
 const existe = async () => (await q<{ t: string | null }>("SELECT to_regclass('clube_regras_versao_cancelada')::text AS t"))[0]!.t;
 
 describe("migração 0091: agendar, cancelar, horário no gatilho e pontos desligados; ida, volta e ida", () => {
-  it("a volta devolve o texto da 0090; recusada com cancelamento gravado", { timeout: 120_000 }, async () => {
+  it("a volta devolve o texto da 0090; recusada com cancelamento gravado", async () => {
     const da0090 = await funcoes();
     expect(await padrao()).toEqual({ d: "1", p: 1 });
     const v1 = await vigente();
@@ -55,9 +55,7 @@ describe("migração 0091: agendar, cancelar, horário no gatilho e pontos desli
     // (o mesmo sócio de cima)
     const v = (await q<{ id: number }>("INSERT INTO clube_regras_versao (vale_desde, ligado, desconto_pb, todas_as_categorias, pontos_por_real, horarios) SELECT clock_timestamp() + interval '1 day', ligado, 900, true, 0, horarios FROM clube_regras_versao LIMIT 1 RETURNING id"))[0]!.id;
     await q("INSERT INTO clube_regras_versao_cancelada (versao_id, por, motivo) VALUES ($1, $2, 'teste m91')", [v, u]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/troca do Clube cancelada/);
     expect(await existe()).toBe("clube_regras_versao_cancelada");
-    if (depois.length) expect(await migrar(URL, calado)).toEqual([...depois].reverse());
   });
 });

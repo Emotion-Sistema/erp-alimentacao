@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import QRCode from "qrcode";
-import { abrirLojaParaOTeste, consultar, entrar, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, operadorDoCaixa, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 import { URL_LOJA } from "./playwright.config";
 import { lerDados } from "./rodar-dados";
 
@@ -112,7 +112,7 @@ test("caixa: a senha e o botão continuam na conta depois de dividir (a conta qu
   await entrar(caixa, "caixa");
   const sit = (await (await caixa.request.get("/api/caixa")).json()) as { sessao: unknown; terminais: { id: number; ocupadoPor: string | null }[]; checklist: string[] };
   if (!sit.sessao) {
-    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t) => !t.ocupadoPor)!.id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-senha-${Date.now()}` } });
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(caixa.request), terminalId: sit.terminais.find((t) => !t.ocupadoPor)!.id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-senha-${Date.now()}` } });
     expect(r.ok()).toBeTruthy();
   }
   await caixa.goto(`/caixa/receber?pedido=${p!.pedidoId}`);

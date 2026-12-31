@@ -243,8 +243,8 @@ const codigoDe = async (entregaId: number) => {
 };
 const entregue = async (m: Ator, entregaId: number, recebimento?: Record<string, unknown>, chave: string = randomUUID()) =>
   passoNaEntrega(db, m, { entregaId, passo: "entregue", codigo: await codigoDe(entregaId), chave, ...(recebimento ? { recebimento } : {}) });
-const receber = (quem: Ator, entregaId: number, extra: Record<string, unknown> = {}, chave: string = randomUUID()) =>
-  receberDoMotoboy(db, quem, { chave, entregaId, forma: "dinheiro", valorVistoCentavos: TOTAL, ...extra });
+const receber = (quem: Ator, entregaId: number, extra: Record<string, unknown> = {}, chave: string = randomUUID(), opcoes: { exigirTurno?: boolean } = {}) =>
+  receberDoMotoboy(db, quem, { chave, entregaId, forma: "dinheiro", valorVistoCentavos: TOTAL, ...extra }, opcoes);
 const fechar = (quem: Ator, p: PreviaDaPrestacao, chave: string = randomUUID()) =>
   fecharPrestacao(db, quem, { chave, motoboyId: p.motoboyId, modo: p.modo, saidaId: p.saidaId, entregaIds: p.entregas.map((e) => e.entregaId) });
 const estado = async (pedidoId: number) =>
@@ -485,6 +485,36 @@ describe("o motoboy registra o que recebeu (não é Pago) e o caixa marca Pago",
       comprovante: "987654",
       recebido: null,
     });
+  });
+});
+
+describe("o turno da tela no Pago do motoboy (revisão do PR 795, L-a e L2)", () => {
+  it("pela API: sem o turno ou com outro, turno_outro e nada é Pago; resposta perdida, o turno troca e o mesmo toque devolve o que já entrou", async () => {
+    await ligar();
+    const API = { exigirTurno: true };
+    const m = await pessoa("motoboy");
+    const cx = await caixaAberto();
+    const conta = await contaNova();
+    const r = await pedirNaEntrega(conta, { forma: "dinheiro" });
+    const x = await naRua(m, [r.pedidoId]);
+    await entregue(m, x.entregas[0]!, { forma: "dinheiro", recebidoCentavos: TOTAL });
+    const turno1 = await sessaoDe(cx);
+    // Sem o turno (a aba com o JavaScript antigo) e com o turno de outro caixa: recusado, nada é Pago.
+    expect((await erroDe(receber(cx, x.entregas[0]!, {}, randomUUID(), API))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await erroDe(receber(cx, x.entregas[0]!, { turno: turno1 + 1000 }, randomUUID(), API))).dados).toEqual({ codigo: "turno_outro" });
+    expect(await estado(r.pedidoId)).toMatchObject({ pagamentos: 0 });
+    // O Pago entra no turno 1 (e a resposta se perde).
+    const chave = randomUUID();
+    expect(await receber(cx, x.entregas[0]!, { turno: turno1 }, chave, API)).toMatchObject({ repetido: false, fechado: true });
+    // O turno troca: o caixa fecha e abre outro.
+    await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+      VALUES (${turno1}, 0, '{}', 0, '{}', ${`teste-l2-fechar-${turno1}`}, ${cx.usuarioId})`.execute(db);
+    await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE id = ${turno1}`.execute(db);
+    await caixaAberto(cx);
+    expect(await sessaoDe(cx)).not.toBe(turno1);
+    // O novo toque da tela antiga (o mesmo, com o turno 1): "já entrou", e não turno_outro; nada entra de novo.
+    expect(await receber(cx, x.entregas[0]!, { turno: turno1 }, chave, API)).toMatchObject({ repetido: true, fechado: true });
+    expect(await estado(r.pedidoId)).toMatchObject({ pagamentos: 1 });
   });
 });
 

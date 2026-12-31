@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, operadorDoCaixa, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * O Clube E-MOTION na comanda (decisão 0072, parte 5b; decisão do responsável de 25/12/2026: o pedido com o atendente serve
@@ -121,7 +121,7 @@ test("o caixa vê o bloco do Clube na conta (nome, alerta e o aviso, sem troca n
   await entrar(caixa, "caixa");
   const sit = await (await caixa.request.get("/api/caixa")).json();
   if (!sit.sessao) {
-    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-clube-abrir-${Date.now()}` } });
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(caixa.request), terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-clube-abrir-${Date.now()}` } });
     expect(r.ok()).toBeTruthy();
   }
   await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);

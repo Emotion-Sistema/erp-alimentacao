@@ -77,7 +77,7 @@ const ajuste = async (b: Base, prestacaoId: number) =>
   (await q<{ id: number }>("INSERT INTO entrega_prestacao_ajuste (prestacao_id, diferenca_centavos, justificativa, chave, por) VALUES ($1, 300, 'Gorjeta combinada pelo gerente', $2, $3) RETURNING id", [prestacaoId, randomUUID(), b.financeiro]))[0]!.id;
 
 describe("migração 0219: a prestação do motoboy vira conta a pagar", () => {
-  it("ida e volta sem dados; a origem 'motoboy' vai e volta", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados; a origem 'motoboy' vai e volta", async () => {
     expect(await existe("fin_conta_pagar_motoboy")).toBe(false);
     await ida();
     for (const t of ["fin_conta_pagar_motoboy", "fin_conta_pagar_motoboy_acerto", "fin_automatico_tentativa", "fin_automatico_aviso", "fin_motoboy_inicio"]) expect(await existe(t), t).toBe(true);
@@ -88,7 +88,7 @@ describe("migração 0219: a prestação do motoboy vira conta a pagar", () => {
     await ida();
   });
 
-  it("regras por SQL direto e quem grava o quê", { timeout: 90_000 }, async () => {
+  it("regras por SQL direto e quem grava o quê", async () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     const p1 = await b.prestacao();
@@ -129,7 +129,7 @@ describe("migração 0219: a prestação do motoboy vira conta a pagar", () => {
     });
   });
 
-  it("a volta é recusada com conta do motoboy", { timeout: 60_000 }, async () => {
+  it("a volta é recusada com conta do motoboy", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0219 não volta/);
     expect(await existe("fin_conta_pagar_motoboy")).toBe(true);
   });

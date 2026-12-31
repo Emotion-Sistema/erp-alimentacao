@@ -42,7 +42,7 @@ const funcoes = async () =>
   );
 
 describe("migração 0211: a baixa e a reserva da loja conferidas pela ficha técnica", () => {
-  it("ida, volta exata e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida, volta exata e ida de novo", async () => {
     const antes = await catalogo();
     expect(await daS5()).toEqual([]);
     await ida();

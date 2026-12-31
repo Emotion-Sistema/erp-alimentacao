@@ -19,7 +19,7 @@ const noAr = async () =>
   )[0]!;
 
 describe("migração 0174: os avisos no celular na Privacidade", () => {
-  it("ida, volta e ida de novo: a versão nova no ar com a seção, provisória; a volta devolve a de antes", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida de novo: a versão nova no ar com a seção, provisória; a volta devolve a de antes", async () => {
     const antes = await noAr();
     expect(antes.secoes).not.toContain("Avisos no celular");
     await ida();

@@ -38,7 +38,7 @@ const funcao = async () =>
   );
 
 describe("migração 0226: a loja só encerra a sessão do próprio cliente", () => {
-  it("ida, volta exata e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida, volta exata e ida de novo", async () => {
     const antes = await catalogo();
     expect(await doS8d()).toEqual([]);
     await ida();
