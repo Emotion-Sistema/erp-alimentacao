@@ -22,6 +22,7 @@ export * from "./rotas/financeiro-contas";
 export * from "./rotas/financeiro-contas-a-pagar";
 export * from "./rotas/financeiro-despesas-fixas";
 export * from "./rotas/financeiro-socios";
+export * from "./rotas/financeiro-valores-a-receber";
 export * from "./rotas/fiscal";
 export * from "./rotas/importar";
 export * from "./rotas/loja-e-site";

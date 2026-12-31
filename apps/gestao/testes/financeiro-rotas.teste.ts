@@ -7,7 +7,17 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const RAIZ = join(import.meta.dirname, "..");
-const PROIBIDAS = ["lancarOrigem", "lancarOrigemNa", "lancarFechamento", "lancarFechamentosConferidos", "linhasDoFechamento", "avisarContasDosFuncionarios"];
+const PROIBIDAS = [
+  "lancarOrigem",
+  "lancarOrigemNa",
+  "lancarFechamento",
+  "lancarFechamentosConferidos",
+  "linhasDoFechamento",
+  "avisarContasDosFuncionarios",
+  // Os valores a receber do cartão (E30 PR 11): só o worker calcula (sem permissão).
+  "lancarValoresAReceber",
+  "registrarFalhaDoRecebivel",
+];
 
 function arquivos(pasta: string): string[] {
   const lista: string[] = [];

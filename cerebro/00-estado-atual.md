@@ -1,6 +1,31 @@
 # Estado atual do projeto
 
-Atualizado em: 30/12/2026
+Atualizado em: 31/12/2026
+
+**30/12 tarde a 31/12 manhã (vale sobre os itens abaixo)**: diário `diario/2026-12-31-coordenacao-manha.md`. Nada publicado em produção.
+- ENTROU (conferido no GitHub): E30 748 (PR 5, tela), 765 (PR 5b; 0205), 768 (PR 6; 0212), 771 (PR 7; 0214), 772 (PR 7b), 774 (PR 8;
+  0219), 775 (PR 9, sócios; 0220; **não publicar sem o 9b**), 782 (PR 9b), 780 (PR 10 / T6a; 0224), 785 (PR 11; 0229), 786 (resumo das
+  atrasadas; 0230); hipóteses D33 a D99 na 0079 (D100 a D104 no 789). E33 761 (PR 6), 766, 767 (PR 7), 770; falta só o PR 5 (margem,
+  depende da E32 em pausa). 758 (mínimo do grupo), 753 (Pix; 0207). Segurança: 764 (S5; 0211), 769 (S6; 0213), 773 (S7a; 0215), 776,
+  777 (S8a; 0221), 778 (S8b; 0222), 781 (S8c; 0223), 788 (S8d; 0226), 790 (S9). Testes: 779, 783, 791.
+- EM ANDAMENTO: 784 (caixa: 409 com código, aba antiga bloqueada, turno obrigatório no servidor em 7 ações; 3ª rodada do revisor);
+  787 (E30 PR 13, extrato OFX/CSV; 0232; reprovado, em correção); 789 (prazo do fornecedor e compra sem custo; 0231; aprovado com leves);
+  792 (E30 PR 12, tela de valores a receber e taxas; em revisão). Fila da segurança: S11 (o worker sem escrita em identidade e sessão;
+  0235 se precisar), S8e (0227), S8f (0228), S10a (0233), S10b (0234; **o e-mail real não pode ser ligado antes do S10b**), S7b (0216),
+  S7c (0217), S7d (0218). Teste: `migrar` até a versão N.
+- DECISÕES do responsável (31/12): contas atrasadas, "um aviso para cada e um aviso com resumo" (786); compra sem data, prazo manual por
+  fornecedor (789; sem prazo, 30 dias e aviso); compra sem custo "pode gerar aviso" (789); correção do caixa "Pode sim!" (784, commit
+  bbc3cf81). Do maestro (reversíveis): aporte só no banco ou cofre, retirada e pró-labore no cartão (aberto); D70; D37; aporte em vigor
+  conta como pagamento, trava a conta e é igual ao valor; S10 opção 1. No 787: recusar CSV com coluna a mais ou a menos, outro formato
+  em período que se cruza e FITID igual com descrição diferente; estorno da importação. No 789: aviso também ao gerente ("não lance à
+  mão"); custo zero = bonificação, sem aviso.
+- MIGRAÇÕES na `main`: até a 0230 (acima da 0204: 0205 a 0215, 0219 a 0224, 0226, 0229, 0230). Reservadas: 0216 S7b, 0217 S7c, 0218 S7d,
+  0225 (sem uso), 0227 S8e, 0228 S8f, 0231 (789), 0232 (787), 0233 S10a, 0234 S10b, 0235 S11. As 0215, 0221, 0222, 0223 e 0226 exigem
+  que a loja nova suba junto; a volta é manual (receita na skill `publicar`).
+- VIGIAR: `caixa.spec` "fechamentos e cofre no celular" (ERR_ABORTED uma vez, sem causa); `clube.spec` (falhou uma vez no 748, hipótese
+  corrida); `producao-telas` "histórico grande" (60 s); `migracao-0120` e `migracao-0151` (180 s, até o `migrar` até N).
+- Achados graves fechados: a loja invadida encerrava o Pix de outro cliente (773) e escondia a alergia (777, 778, 781, 788); o worker
+  conseguia criar sessão de sócio (S11, em construção).
 
 **29-30/12, noite, madrugada e manhã (vale sobre os itens abaixo)**: diário `diario/2026-12-30-coordenacao-noite.md`. Nada publicado em produção.
 - ENTROU (conferido no GitHub): 710 (mesa QR; 0196), 711, 714 (Clube no pagar na entrega; 0190), 716, 718 (E32 PR 2), 723 (E30, contas
@@ -20,6 +45,8 @@ Atualizado em: 30/12/2026
   baixa; fechado no PR 760, que ainda não entrou. **Bloqueio:** a correção do caixa (409 com código e aba antiga bloqueada) está pronta
   em `/home/user/wt-cx409`, sem commit; o modo automático barrou o registro e espera a autorização do responsável. Detalhe no diário,
   seção "Manhã de 30/12".
+  **RESOLVIDO (31/12, conferido no GitHub):** 753, 748, 760, 762, 758, 759 e 761 entraram; E30 PR 5b = 765 e S5 = 764 entraram. O
+  bloqueio do caixa foi autorizado pelo responsável em 31/12 ("Pode sim!") e virou o PR 784 (commit bbc3cf81; em revisão).
 - DECISÕES do responsável: Programador aprova contas a pagar; brinde no caso raro "Ganha no próximo"; cartão da empresa = paga no dia;
   estorno do pagamento por quem registrou, com motivo; chamado "Normal no começo" (urgente aos 6 min); registrar a correção do caixa
   (732). Ao dormir: "responda o que vc recomendar e amanhã me fala". As 14 decisões da noite estão no diário (seções "Madrugada de
@@ -1020,6 +1047,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 30/12 tarde a 31/12/2026 manhã | Coordenação: E30 PR 5 a 11, E33 PR 6 e 7, segurança S5 a S9, testes; 4 decisões do responsável | 29 PRs juntados (748 a 791); 784, 787, 789 e 792 abertos; fila S7b a S11 | `diario/2026-12-31-coordenacao-manha.md` |
 | 29-30/12/2026 (noite e madrugada) | Coordenação: E30 PR 2 e 3, auditoria, Clube, mesa, testes; decisões da E30 e do chamado | 18 PRs juntados (710 a 739); 10 abertos; responsável deixou o coordenador decidir pela recomendação | `diario/2026-12-30-coordenacao-noite.md` |
 | 30/12/2026 (manhã) | Coordenação: S4 (grave, no 760), E33 PR 4, travas do cancelamento, caixa, preço do cartão; decisões 12 a 14 | 7 PRs juntados (749 a 757); caixa 409 barrado pelo modo automático | `diario/2026-12-30-coordenacao-noite.md` |
 | 30/12/2026 (madrugada, depois do 743) | Coordenação: totem, G2, S2, E30 PR 4, E33, caixa, chamado | 741, 743, 719, 715, 696 e 745 juntados; 5 aprovados à espera do CI; 7 decisões da noite para o responsável conferir | `diario/2026-12-30-coordenacao-noite.md` |

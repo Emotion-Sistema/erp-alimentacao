@@ -1,0 +1,50 @@
+# 2026-12-31: coordenação, de 30/12 à tarde a 31/12 de manhã
+
+- Assunto da sessão: coordenação (E30 Financeiro, E33 Painéis, segurança da loja online, caixa, testes).
+- Branch / PR: vários (lista abaixo). Nada publicado em produção.
+
+## O que foi pedido
+Seguir a fila da E30 e da E33, fechar a segurança da loja online (S5 a S9) e responder as perguntas do financeiro.
+
+## O que foi feito
+- **E30 Financeiro** (na `main`): 748 (PR 5, tela de contas a pagar), 765 (PR 5b, aviso de vencimento; 0205), 768 (PR 6, compra
+  vira conta; 0212), 771 (PR 7, despesas fixas e rateio; 0214), 772 (PR 7b, tela), 774 (PR 8, motoboy vira conta; 0219), 775 (PR 9,
+  sócios; 0220; não publicar sem o 9b), 782 (PR 9b, tela dos sócios), 780 (PR 10 / T6a, pagamentos sem caixa no Faturamento; 0224;
+  cartão "Recebido no total"), 785 (PR 11, taxas e valores a receber; 0229), 786 (resumo do dia das contas atrasadas; 0230).
+  Hipóteses na 0079: D33 a D99; D100 a D104 vêm no PR 789.
+- **E33 Painéis**: 761 (PR 6, estoque), 766 (leves), 767 (PR 7, salão), 770 (textos). Falta só o PR 5 (margem), que depende da E32 (em pausa).
+- **Disponibilidade**: 758 (mínimo do grupo; combo vende até zerar, H162). **Pix**: 753 (restos do pago visto; 0207).
+- **Segurança da loja online**: 764 (S5; 0211), 769 (S6; 0213), 773 (S7a; 0215), 776 (volta manual da 0215 na skill `publicar`),
+  777 (S8a; 0221), 778 (S8b; 0222), 781 (S8c; 0223), 788 (S8d; 0226), 790 (S9, sem migração).
+- **Testes**: 779 (teto da senha numa loja só dele, virada UTC), 783 (contagem cega isolada), 791 (entrar espera o JavaScript).
+- Achados graves fechados: a loja invadida encerrava o Pix de outro cliente (773); escondia a alergia (777, 778, 781, 788).
+
+## O que foi decidido (e por quê)
+- Responsável (31/12): contas atrasadas, "um aviso para cada e um aviso com resumo" (786); vencimento da compra sem data, "manual,
+  combina com cada fornecedor" (prazo por fornecedor no 789; sem prazo, 30 dias e aviso); compra sem custo "pode gerar aviso" (789);
+  correção do caixa "Pode sim!" (784, commit bbc3cf81 do maestro).
+- Maestro (reversíveis, nas decisões): aporte do sócio só no banco ou cofre, retirada e pró-labore podem ser no cartão da empresa
+  (aberto ao responsável); dia do pagamento sem caixa = dia da gravação do Pago (D70); sem "Vence em" nem prazo: 30 dias (D37);
+  aporte em vigor conta como pagamento, trava a conta e tem de ser igual ao valor; S10 opção 1 (o worker sorteia e envia, o banco confere).
+- 787 (extrato OFX/CSV): recusar CSV com coluna a mais ou a menos; recusar outro formato em período que se cruza; estorno da importação;
+  recusar FITID igual com descrição diferente.
+- 789: aviso da compra sem valor também ao gerente, prioridade normal, texto "não lance à mão"; custo zero = bonificação, sem aviso.
+
+## O que ficou pendente
+- Em andamento: 784 (caixa, 3ª rodada do revisor), 787 (reprovado, em correção; 0232), 789 (aprovado com leves; 0231), 792 (E30 PR 12, em revisão).
+- Fila da segurança: S11 (0235 se precisar; o worker conseguia criar sessão de sócio), S8e (0227), S8f (0228), S10a (0233),
+  S10b (0234; o e-mail real não pode ser ligado antes dele), S7b (0216), S7c (0217), S7d (0218). Teste: `migrar` até a versão N.
+- A loja nova precisa subir junto com as migrações 0215, 0221, 0222, 0223 e 0226; a volta é manual (receita na skill `publicar`).
+
+## O que deu errado ou surpreendeu
+- Vigiar: `caixa.spec` "fechamentos e cofre no celular" (ERR_ABORTED uma vez, sem causa); `clube.spec` (uma falha no 748, hipótese
+  corrida); `producao-telas` "histórico grande" (limite de 60 s); `migracao-0120` e `migracao-0151` (180 s, até o `migrar` até N).
+- 787 reprovado: CSV com coluna a mais ou a menos gravava valor errado.
+
+## 👉 Ficou para o responsável
+Banco de cada cartão de crédito (P3); mais de uma maquininha com taxas diferentes (D71); maquininha devolve a taxa na devolução (D79);
+cabeçalho do CSV do extrato (Itaú, Mercado Pago, Unicred; R2); confirmar aporte e retirada; vídeos TESTE1 a TESTE6 na TV; gerente
+receber o aviso da compra sem custo. Detalhe em `para-voce-fazer.md`.
+
+## Skills usadas / skill que valeria criar
+`encerrar-sessao` (modo compactar).

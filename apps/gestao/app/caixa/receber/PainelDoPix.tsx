@@ -9,7 +9,8 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
-import { reais } from "@erp/dominio/caixa";
+import { MSG_TURNO_OUTRO, reais } from "@erp/dominio/caixa";
+import { usarTurnoDaTela } from "../turno-da-tela";
 import { textoDoFimPix, type CobrancaPix } from "@erp/dominio/pix";
 import { chamar } from "../../chamar";
 import { novaChave } from "../../atendimento/acoes-do-pedido";
@@ -71,10 +72,20 @@ export function PainelDoPix({ inicial, aoPago, aoVoltar }: { inicial: CobrancaPi
   const esperando = c.estado === "aguardando";
   const venceu = esperando && restante <= 0;
 
+  const turnoDaTela = usarTurnoDaTela();
   const gerarOutro = () =>
     envio.enviar(async () => {
       setErro("");
-      const r = await chamar<CobrancaPix>("/api/caixa/pix", "POST", { pedidoId: c.pedidoId, ...(c.pagador ? { pagador: c.pagador } : {}), chave: novaChave("caixa-pix") });
+      // O turno desta aba, como no receber (revisão do PR 784).
+      const turno = await turnoDaTela.turnoParaEnviar();
+      if (turno === "antiga") return setErro(MSG_TURNO_OUTRO);
+      const r = await chamar<CobrancaPix>("/api/caixa/pix", "POST", {
+        pedidoId: c.pedidoId,
+        ...(c.pagador ? { pagador: c.pagador } : {}),
+        chave: novaChave("caixa-pix"),
+        ...(turno !== null ? { turno } : {}),
+      });
+      turnoDaTela.verResposta(r);
       if (!r.ok || !r.dados) return setErro(r.mensagem);
       desvio.current = Date.parse(r.dados.agora) - Date.now();
       setCopiado(false);

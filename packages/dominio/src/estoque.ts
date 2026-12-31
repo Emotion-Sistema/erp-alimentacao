@@ -644,7 +644,7 @@ const esquemaEntrada = z.object(
     notaData: data.optional(),
     /**
      * Quando a compra vence (E30 PR 6, H11 e H12): opcional, informado por quem dá a entrada (o gerente informa e não vê a
-     * conta). A conta a pagar da compra nasce com ele (pelo worker); sem ele, vence 30 dias depois da entrada (D37), para o financeiro conferir.
+     * conta). A conta a pagar da compra nasce com ele (pelo worker); sem ele, vence no prazo de pagamento do fornecedor (0231) ou, sem prazo cadastrado, 30 dias depois da entrada, com um aviso ao financeiro para conferir (D37).
      */
     venceEm: data.optional(),
     observacao: textoLivre("Observação", 500).optional(),
