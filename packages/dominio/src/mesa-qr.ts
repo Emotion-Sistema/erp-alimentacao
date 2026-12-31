@@ -513,8 +513,9 @@ const nomeParaComparar = (nome: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** O nome reservado pela conta do caixa: "Mesa" (o que não tem dono, PAGADOR_DA_MESA) e "Cliente N" (o celular sem nome). */
+/** A resposta quando a comanda já teve ENTRADAS_POR_MINUTO_NA_COMANDA entradas neste minuto (no código ou no banco, 0228). */
 const MUITAS_ENTRADAS_NA_MESA = "Muitas entradas seguidas nesta mesa. Espere um minuto e tente de novo.";
+/** O nome reservado pela conta do caixa: "Mesa" (o que não tem dono, PAGADOR_DA_MESA) e "Cliente N" (o celular sem nome). */
 const NOME_RESERVADO_NA_MESA = "Este nome é usado pela conta da mesa. Escolha outro nome.";
 const nomeReservado = (n: string) => n === nomeParaComparar(PAGADOR_DA_MESA) || /^cliente \d+$/.test(n);
 

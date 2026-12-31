@@ -31,6 +31,7 @@ const MESA = "m10";
 const LIMITES = /só grava o celular novo dentro dos limites da mesa/;
 const NOME = /com um nome que não é de outro cliente da mesa/;
 const ABERTA = /na comanda aberta da mesa do QR/;
+const INVISIVEL = /com um nome sem caracteres invisíveis/;
 
 async function recusado(p: Promise<unknown>, motivo: RegExp) {
   let e: { code?: string; message: string } | null = null;
@@ -127,11 +128,20 @@ describe("os celulares falsos na mesa (L3 da revisão do PR 781)", () => {
     for (const nome of ["Ana Paula", "ana paula", "Ána  Paula", " ANA PAULA "]) await recusado(falso(m, 2, nome).execute(loja), NOME);
     // O nome da conta da mesa e o "Cliente N" do celular sem nome.
     for (const nome of ["Mesa", "MESA", "Cliente 1", "cliente  7"]) await recusado(falso(m, 2, nome).execute(loja), NOME);
+    // 2ª revisão do PR 810 (B1): com caractere invisível (U+FEFF no começo ou no fim, em "Mesa", só U+FEFF; e os outros que o
+    // código recusa: largura zero, o "junta" entre letras latinas, o hífen invisível, a direção), recusado antes da comparação.
+    const FEFF = "\uFEFF";
+    for (const nome of [`${FEFF}Ana Paula`, `Ana Paula${FEFF}`, `${FEFF}Mesa`, `Cliente 1${FEFF}`, FEFF, "Ana\u200BPaula", "A\u200Dna Paula", "Ana\u00ADPaula", "\u202EaluaP anA"])
+      await recusado(falso(m, 2, nome).execute(loja), INVISIVEL);
+    // A conta no caixa continua só com a vítima (nenhum celular a mais para juntar os pratos).
+    expect(await total(m.pedidoId)).toBe(1);
+    // O que o código aceita, o banco também: acento e o emoji de família (o "junta" entre emojis).
+    await falso(m, 2, "José 👨\u200D👩\u200D👧").execute(loja);
     // Um nome novo: entra.
-    await falso(m, 2, "Carla").execute(loja);
-    expect(await total(m.pedidoId)).toBe(2);
+    await falso(m, 3, "Carla").execute(loja);
+    expect(await total(m.pedidoId)).toBe(3);
     // Pelo caminho de verdade, o mesmo nome vira "Ana Paula 2" (nomeLivreNaComanda) e entra.
-    expect((await entrarNaMesa(loja, m.codigo, { nome: "ana paula" })).numero).toBe(3);
+    expect((await entrarNaMesa(loja, m.codigo, { nome: "ana paula" })).numero).toBe(4);
   });
 
   it("L3 da revisão do PR 810: a comanda fechada e o QR de outra mesa: recusados", async () => {

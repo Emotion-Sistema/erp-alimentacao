@@ -1605,6 +1605,13 @@ desfaça só a 0237 à mão, com a receita da 0215 na skill `publicar`.
 - o nome não pode ser "Mesa", nem "Cliente N", nem um que já está na comanda (outro celular, um item, a divisão ou um
   pagamento). A comparação é a mesma de `nomeLivreNaComanda` (`loja_mesa_nome_para_comparar`): sem maiúsculas, sem acentos e
   com um espaço só entre as palavras;
+- o nome não pode ter caractere invisível (`loja_mesa_tem_invisivel`, 2ª revisão do PR 810), igual ao `semInvisiveis` do
+  código: controle, formato (direção, largura zero, U+FEFF, hífen invisível), U+2028, U+2029, os preenchimentos do coreano, o
+  braile vazio e mais de 4 marcas de acento seguidas. Como no código, o "junta" e o "não junta" passam fora do alfabeto latino,
+  do grego e do cirílico (entre emojis e nas escritas que os usam), e as letras-etiqueta, dentro da bandeira de região. Sem
+  isto, "Ana Paula" com U+FEFF na ponta passava: o `trim` do JavaScript tira esse caractere, e o `btrim` do PostgreSQL não;
+- a comparação depende do banco em UTF-8, o padrão da imagem `postgres:16`. O ensaio confere o UTF-8 e o `lower` de "Ø".
+  **Limite:** letras de outro alfabeto parecidas com as latinas (o "а" cirílico) passam, como no código;
 - a comanda tem de estar aberta (sem fim e sem a conta quitada), e o QR tem de ser da mesma mesa e da mesma loja (L3).
 - **Sem a regra de "um celular por transação"** (B2 da revisão do PR 810): ela falhava com `SAVEPOINT`. Os limites de 12 por
   minuto e de 30 ativos já seguram. Na virada do minuto, a mesa pode encher em cerca de 1 minuto (12 + 12 + 6); o atendente
@@ -1619,7 +1626,9 @@ desfaça só a 0237 à mão, com a receita da 0215 na skill `publicar`.
   entram.
 - o número fora da ordem, o 13º celular no mesmo minuto e o 31º ativo: recusados;
 - B1, o roteiro do revisor: a vítima entra com o nome dela, e o celular falso com o mesmo nome (com maiúsculas, acentos ou
-  espaços diferentes) é recusado. "Mesa" e "Cliente N" também são recusados, e um nome novo entra. Pelo caminho de verdade, o
+  espaços diferentes) é recusado. Com U+FEFF no começo, no fim, em "Mesa", em "Cliente 1" ou só U+FEFF, e com largura zero, o
+  "junta" entre letras, o hífen invisível ou a direção invertida, também; a conta no caixa continua só com a vítima. Acento e
+  o emoji de família entram. "Mesa" e "Cliente N" também são recusados, e um nome novo entra. Pelo caminho de verdade, o
   mesmo nome vira "Ana Paula 2";
 - L3: o QR de outra mesa e a comanda fechada: recusados;
 - L2: 30 celulares, 1 tirado da mesa pelo atendente: a loja entra em seguida;
@@ -1630,7 +1639,7 @@ desfaça só a 0237 à mão, com a receita da 0215 na skill `publicar`.
   pelo relógio de verdade).
 - `packages/banco/testes/migracao-0228.teste.ts`: ida, volta EXATA e ida.
 
-**Sabotagens** (cópia de segurança, cada uma desfeita, rodadas de novo depois da revisão): 9, todas vermelhas:
+**Sabotagens** (cópia de segurança, cada uma desfeita, rodadas de novo depois da revisão): 10, todas vermelhas:
 - da primeira rodada: sem a conferência, sem o limite por minuto, sem o limite de ativos, qualquer número (a de "vários por
   transação" saiu com a regra);
 - da revisão do PR 810:
@@ -1639,6 +1648,7 @@ desfaça só a 0237 à mão, com a receita da 0215 na skill `publicar`.
   - sem conferir a comanda e o QR;
   - a recusa do banco crua;
   - o código contando outro minuto.
+- da 2ª revisão do PR 810: sem conferir os caracteres invisíveis.
 
 **Implantação.** A loja nova sobe junto com a migração ou depois, em qualquer ordem: a loja antiga grava o celular do mesmo
 jeito, só com outra conta do minuto. A volta reabre o furo: só com a confirmação do responsável.

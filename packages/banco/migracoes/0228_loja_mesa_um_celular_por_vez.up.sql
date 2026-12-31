@@ -15,6 +15,9 @@
 --   - o número é sempre o próximo da comanda (o código usa o total + 1);
 --   - o nome não pode ser "Mesa", nem "Cliente N", nem um que já está na comanda (outro celular, um item, a divisão ou um
 --     pagamento), com a mesma comparação de nomeLivreNaComanda: sem maiúsculas, sem acentos, um espaço só entre as palavras;
+--   - o nome não pode ter caractere invisível (o mesmo que o código recusa; 2ª revisão do PR 810). A comparação depende do banco
+--     em UTF-8 (o padrão da imagem postgres:16; o ensaio confere, com o lower de "Ø"). Limite: letras de outro alfabeto
+--     parecidas com as latinas (o "а" cirílico) passam, como no código;
 --   - a comanda tem de estar aberta (sem fim e sem a conta quitada), e o QR tem de ser da mesma mesa e da mesma loja.
 -- Função SECURITY DEFINER com o caminho de busca fixo, sem EXECUTE para ninguém; gatilho só para current_user = 'erp_loja'.
 -- Nada se apaga (RC-17); a volta tira exatamente as funções e o gatilho.
@@ -28,6 +31,22 @@ CREATE FUNCTION loja_mesa_nome_para_comparar(p_nome text) RETURNS text LANGUAGE 
                               '\s+', ' ', 'g'))
 $$;
 REVOKE ALL ON FUNCTION loja_mesa_nome_para_comparar(text) FROM PUBLIC;
+
+-- O nome com caractere que não aparece na tela (B1 da 2ª revisão do PR 810), como o semInvisiveis de texto-invisivel.ts:
+-- controle (Cc), formato (Cf: direção, largura zero, U+FEFF, hífen invisível e os demais), U+2028, U+2029, os preenchimentos
+-- do coreano, o braile vazio e mais de 4 marcas de acento seguidas. Como no código, passam o "junta" e o "não junta"
+-- (U+200D, U+200C) fora do alfabeto latino, do grego e do cirílico (entre emojis e nas escritas que os usam) e as
+-- letras-etiqueta dentro da bandeira de região. Sem isto, "Ana" com U+FEFF na ponta passava pela comparação (o btrim do
+-- PostgreSQL não tira o U+FEFF; o trim do JavaScript tira).
+CREATE FUNCTION loja_mesa_tem_invisivel(p_nome text) RETURNS boolean LANGUAGE sql IMMUTABLE
+  SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT p_nome ~ '[\u2028\u2029\u115F\u1160\u3164\uFFA0\u2800]'
+      OR p_nome ~ '[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]{5,}'
+      OR regexp_replace(regexp_replace(p_nome, '\U0001F3F4[\U000E0020-\U000E007E]+\U000E007F', '', 'g'),
+                        '(?<=[^\x01-\u024F\u0370-\u04FF])[\u200C\u200D](?=[^\x01-\u024F\u0370-\u04FF])', '', 'g')
+         ~ '[\x01-\x1f\x7f-\x9f\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]'
+$$;
+REVOKE ALL ON FUNCTION loja_mesa_tem_invisivel(text) FROM PUBLIC;
 
 CREATE FUNCTION loja_mesa_um_celular_por_vez() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp AS $$
@@ -52,6 +71,9 @@ BEGIN
   END IF;
   -- O nome (B1): nem o da conta da mesa, nem "Cliente N", nem um que já está na comanda.
   IF NEW.nome IS NOT NULL THEN
+    IF loja_mesa_tem_invisivel(NEW.nome) THEN
+      RAISE EXCEPTION 'A loja pública só grava o celular novo com um nome sem caracteres invisíveis.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
     v_nome := loja_mesa_nome_para_comparar(NEW.nome);
     IF v_nome = 'mesa' OR v_nome ~ '^cliente [0-9]+$' OR EXISTS (
          SELECT 1 FROM (

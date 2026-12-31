@@ -620,6 +620,11 @@ for f in "loja_convenio_para_conferir(integer, text)" "loja_convenio_pessoa_do_r
   [ "$(sql "SELECT has_function_privilege('erp_worker', '$f'::regprocedure, 'EXECUTE')")" = f ] || falha "o worker executa $f (o sal do convênio)"
 done
 ok "segredos da equipe e dos resumos: cada papel lê só as colunas dele (conferido coluna por coluna)"
+# O nome do celular da mesa (Segurança S8f, migração 0228; 2ª revisão do PR 810): a comparação do banco depende de UTF-8 e
+# do lower certo fora do ASCII (o padrão da imagem postgres:16).
+[ "$(sql "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()")" = "UTF8" ] || falha "o banco não está em UTF-8"
+[ "$(sql "SELECT lower('Ø') = 'ø' AND loja_mesa_nome_para_comparar('  ÁNA  Ø ') = 'ana ø' AND loja_mesa_tem_invisivel(chr(65279) || 'Ana')")" = "t" ] || falha "o banco não compara os nomes da mesa como o código (lower, acentos, invisíveis)"
+ok "o banco em UTF-8 compara os nomes da mesa como o código"
 # Segurança S11a-2 (migração 0235): as 3 escritas de identidade do worker olham a linha (um gatilho só para ele em cada uma); as
 # limpezas do Clube recusam prazo menor que 30 dias, com o login dele; uma função nova do dono não chega ao worker antes da
 # reaplicação das permissões (o padrão gravado no banco, ALTER DEFAULT PRIVILEGES, não tem o worker).
