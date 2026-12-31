@@ -1513,6 +1513,8 @@ segue da D111.
   compra que entrou no estoque entra só pela saída dele, qualquer que seja a categoria (limite registrado). Testes dos dois roteiros
   do revisor (o detergente lançado como perda: -R$ 30,00, uma vez só; o queijo vendido no misto: só o custo da baixa) e sabotagens
   que voltam a somar a conta. Na tela, o aviso perto de "fora da soma".
+- Teste e sabotagem novos para a regra do combo (o item com tickets de áreas diferentes segue o resto do pedido, D113), que não
+  tinha teste.
 - **L1:** a frente com a situação de hoje do pedido, registrada nos limites com a D126 (o corte no fim do mês não foi feito: quebraria
   a devolução com os mesmos pesos da venda). **L2:** desempenho medido de novo com a consulta nova (limites).
 
@@ -1535,7 +1537,7 @@ segue da D111.
   (gerencial) até existir o fechamento do mês (PR 19).
 
 ### Evidência
-- `packages/dominio/testes/financeiro-resultado.teste.ts` (19 testes, com os das duas rodadas da revisão do PR 798, num banco só do arquivo, a gestão e o worker nos papéis de
+- `packages/dominio/testes/financeiro-resultado.teste.ts` (20 testes, com os das duas rodadas da revisão do PR 798, num banco só do arquivo, a gestão e o worker nos papéis de
   verdade): a regra do arredondamento (exemplos e 20.000 sorteios com semente fixa contra uma conta escrita à parte); quem vê,
   cargo por cargo, com a recusa na auditoria; o pró-labore com e sem nome, o estornado fora, a origem recusada para o
   administrador e o financeiro; aportes e retiradas fora; o mês sem dados; a virada do mês no fuso da loja (23:59:59,999 e 00:00,

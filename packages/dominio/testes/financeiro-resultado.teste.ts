@@ -957,6 +957,27 @@ describe("revisão do PR 798", () => {
     expect(await vendas()).toEqual(["venda", 2000, { cozinha: 2000, cafeteria: 0, delivery: 0, comum: 0 }]);
   });
 
+  it("D113: o item com tickets de áreas diferentes (o combo) segue o resto do pedido", { timeout: 90_000 }, async () => {
+    const cx = await caixaAberto();
+    const p = await pedidoEnviado([[prato, 1]]);
+    // O combo (gravado por fora, só neste banco): um item de R$ 20,00 que foi para a chapa e para a cafeteria.
+    await porFora(async (trx) => {
+      const r = (await sql<{ rodada: number; chapa: number; barista: number }>`
+        SELECT i.rodada_id AS rodada, (SELECT tipo_producao_id FROM produto WHERE id = ${prato}) AS chapa, (SELECT tipo_producao_id FROM produto WHERE id = ${cafe}) AS barista
+        FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${p.pedidoId} LIMIT 1`.execute(trx)).rows[0]!;
+      const combo = (await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, lancado_por, unitario_centavos, total_centavos, preco)
+        VALUES (${r.rodada}, ${refri}, 1, 'atendente', ${atendente.usuarioId}, 2000, 2000, '{}'::jsonb) RETURNING id`.execute(trx)).rows[0]!.id;
+      const chapa = (await sql<{ id: number }>`SELECT id FROM producao_ticket WHERE rodada_id = ${r.rodada} AND tipo_producao_id = ${r.chapa}`.execute(trx)).rows[0]!.id;
+      const barista = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${r.rodada}, ${r.barista}) RETURNING id`.execute(trx)).rows[0]!.id;
+      await sql`INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao) VALUES (${chapa}, ${combo}, ${refri}, 1, 'Combo'), (${barista}, ${combo}, ${refri}, 1, 'Combo')`.execute(trx);
+    });
+    await pagar(cx, p.pedidoId, "pix", 5000);
+    await tudoEm(p.pedidoId, await naLoja("2025-10-15", "12:00"));
+    await fecharELancar(cx, { fechadaEm: await naLoja("2025-10-15", "18:00") });
+    // O combo não tem uma área só: segue o prato (cozinha), e a venda inteira é da cozinha.
+    expect(await doPedido("2025-10", "competencia", "vendas", p.pedidoId)).toEqual([["venda", 5000, { cozinha: 5000, cafeteria: 0, delivery: 0, comum: 0 }]]);
+  });
+
   it("B1: a venda paga e cancelada depois, com a devolução no mês seguinte: a devolução desfaz exatamente a venda, frente por frente, nos dois regimes", { timeout: 120_000 }, async () => {
     const cx = await caixaAberto();
     const p = await pedidoEnviado([
