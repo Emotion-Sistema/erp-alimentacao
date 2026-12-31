@@ -419,13 +419,15 @@ export async function sairDaContaDoCliente(db: Banco, segredo: unknown): Promise
   const c = await contaDaSessao(db, segredo);
   if (c) {
     // Com o segredo da sessão nesta transação (Segurança S8d, migração 0226).
+    // Numa transação só, com o segredo da sessão (Segurança S8d e S8e, migrações 0226 e 0227): o fim da sessão, o dos avisos e o
+    // registro.
     await db.transaction().execute(async (trx) => {
       await comASessaoDaConta(trx, segredo as string);
       await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${c.sessaoId} AND encerrada_em IS NULL`.execute(trx);
+      // Os avisos no celular dos pedidos da conta neste aparelho param na hora (decisão 0071).
+      await encerrarAvisosDaConta(trx, { sessaoId: c.sessaoId });
+      await evento(trx, c.contaId, "saiu", segredo);
     });
-    // Os avisos no celular dos pedidos da conta neste aparelho param na hora (decisão 0071).
-    await encerrarAvisosDaConta(db, { sessaoId: c.sessaoId });
-    await evento(db, c.contaId, "saiu", segredo);
   }
   return { ok: true };
 }
@@ -437,10 +439,10 @@ export async function sairDeTodosOsAparelhos(db: Banco, segredo: unknown): Promi
   await db.transaction().execute(async (trx) => {
     await comASessaoDaConta(trx, segredo as string);
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
+    // Os avisos no celular dos pedidos da conta, em todos os aparelhos, param na hora (decisão 0071).
+    await encerrarAvisosDaConta(trx, { contaId });
+    await evento(trx, contaId, "saiu_de_todos", segredo);
   });
-  // Os avisos no celular dos pedidos da conta, em todos os aparelhos, param na hora (decisão 0071).
-  await encerrarAvisosDaConta(db, { contaId });
-  await evento(db, contaId, "saiu_de_todos", segredo);
   return { ok: true };
 }
 
@@ -578,6 +580,8 @@ export async function ligarContaAoConvenio(db: Banco, segredo: unknown, dados: u
   const achadas = await pessoasDoConvenioNoDelivery(db, unidadeId, d);
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_convenio:${contaId}`}))`.execute(trx);
+    // O pedido de vínculo só em nome do cliente desta sessão (Segurança S8e, migração 0227).
+    await comASessaoDaConta(trx, segredo as string);
     // Só contam no teto os pedidos que acharam uma pessoa: erros de digitação não tiram a vez do pedido certo.
     const abertos = (
       await sql<{ pessoa_id: number }>`
@@ -596,7 +600,6 @@ export async function ligarContaAoConvenio(db: Banco, segredo: unknown, dados: u
       for (const a of novas)
         await sql`INSERT INTO cliente_convenio_pedido (conta_id, convenio_id, pessoa_id, codigo) VALUES (${contaId}, ${a.convenioId}, ${a.pessoaId}, ${codigo})`.execute(trx);
     }
-    await comASessaoDaConta(trx, segredo as string);
     await evento(trx, contaId, "convenio_pedido", segredo);
   });
   return { enviado: true, mensagem: PEDIDO_DE_CONVENIO_ENVIADO };

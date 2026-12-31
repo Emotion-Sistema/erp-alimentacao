@@ -302,12 +302,16 @@ export async function pararAvisos(db: Banco, segredo: unknown, dados: unknown): 
   const o = await pedidoDoLink(db, segredo);
   const v = esquemaDoParar.safeParse(dados);
   if (!v.success) throw new ErroDeRegra("dados_invalidos", INSCRICAO_INVALIDA);
-  await sql`
-    INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo)
-    SELECT i.id, 'cliente' FROM loja_aviso_inscricao i
-    WHERE i.loja_pedido_id = ${o.id} AND i.endpoint_resumo = ${resumoDoEndpoint(v.data.endpoint)}
-      AND NOT EXISTS (SELECT 1 FROM loja_aviso_inscricao_fim f WHERE f.inscricao_id = i.id)
-    ON CONFLICT DO NOTHING`.execute(db);
+  // Com o segredo do link do pedido nesta transação (Segurança S8e, migração 0227).
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT set_config('erp.loja_link', ${segredo as string}, true)`.execute(trx);
+    await sql`
+      INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo)
+      SELECT i.id, 'cliente' FROM loja_aviso_inscricao i
+      WHERE i.loja_pedido_id = ${o.id} AND i.endpoint_resumo = ${resumoDoEndpoint(v.data.endpoint)}
+        AND NOT EXISTS (SELECT 1 FROM loja_aviso_inscricao_fim f WHERE f.inscricao_id = i.id)
+      ON CONFLICT DO NOTHING`.execute(trx);
+  });
   return { ok: true };
 }
 

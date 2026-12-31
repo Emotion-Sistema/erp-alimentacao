@@ -375,7 +375,8 @@ describe("alergias (dado sensível)", () => {
     const m = await membro();
     expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${m.contaId}, ARRAY['ovos'])`.execute(db))).message).toMatch(/aceite próprio/);
     const c = await novaConta();
-    await sql`INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (${c.contaId}, 'alergias', ${VERSAO_DO_ACEITE_DAS_ALERGIAS})`.execute(loja);
+    // O aceite gravado como dado de teste (desde a 0227, a loja só grava o aceite com a sessão da conta na transação).
+    await sql`INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (${c.contaId}, 'alergias', ${VERSAO_DO_ACEITE_DAS_ALERGIAS})`.execute(db);
     expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${c.contaId}, ARRAY['ovos'])`.execute(db))).message).toMatch(/membro ativo/);
     // Pela função da loja, quem não é membro ativo: nada (nulo), sem gravar.
     expect((await sql<{ m: boolean | null }>`SELECT loja_clube_guardar_alergias(${c.segredo}, ARRAY['ovos'], false) AS m`.execute(loja)).rows[0]!.m).toBeNull();

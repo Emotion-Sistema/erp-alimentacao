@@ -243,12 +243,16 @@ const esquemaDoAparelho = z.object({ endpoint: z.string({ error: "Inscrição in
 export async function pararOfertasNoAparelho(db: Banco, segredo: unknown, dados: unknown): Promise<{ ok: true }> {
   const c = await contaDoAparelho(db, segredo);
   const d = validar(esquemaDoAparelho, dados);
-  await sql`
-    INSERT INTO clube_ofertas_inscricao_fim (inscricao_id, motivo)
-    SELECT i.id, 'cliente' FROM clube_ofertas_inscricao i
-    WHERE i.conta_id = ${c.contaId} AND i.endpoint_resumo = ${resumoDoEndpoint(d.endpoint)}
-      AND NOT EXISTS (SELECT 1 FROM clube_ofertas_inscricao_fim f WHERE f.inscricao_id = i.id)
-    ON CONFLICT DO NOTHING`.execute(db);
+  // Com o segredo da sessão nesta transação (Segurança S8e, migração 0227).
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT set_config('erp.loja_sessao', ${segredo as string}, true)`.execute(trx);
+    await sql`
+      INSERT INTO clube_ofertas_inscricao_fim (inscricao_id, motivo)
+      SELECT i.id, 'cliente' FROM clube_ofertas_inscricao i
+      WHERE i.conta_id = ${c.contaId} AND i.endpoint_resumo = ${resumoDoEndpoint(d.endpoint)}
+        AND NOT EXISTS (SELECT 1 FROM clube_ofertas_inscricao_fim f WHERE f.inscricao_id = i.id)
+      ON CONFLICT DO NOTHING`.execute(trx);
+  });
   return { ok: true };
 }
 
