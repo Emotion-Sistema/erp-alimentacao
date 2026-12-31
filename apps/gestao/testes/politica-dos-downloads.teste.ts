@@ -44,7 +44,7 @@ function rotasDe(pasta: string): string[] {
 
 describe("a política dos arquivos enviados, no next.config.ts de cada aplicativo", () => {
   for (const [app, config, esperadas] of [
-    ["gestao", gestao, 7],
+    ["gestao", gestao, 8],
     ["loja", loja, 1],
     ["totem", totem, 1],
     ["site", site, 4],
@@ -64,7 +64,7 @@ describe("a política dos arquivos enviados, no next.config.ts de cada aplicativ
     });
   }
 
-  it("gestão: toda rota que devolve um arquivo (respostaDeFoto, respostaDeArquivo) está na lista", async () => {
+  it("gestão: toda rota que devolve um arquivo (respostaDeFoto, respostaDeArquivo ou o sandbox à mão) está na lista", async () => {
     const rotas = join(APPS, "gestao", "src", "servidor", "rotas");
     // As funções das rotas que devolvem arquivo: o bloco de cada `export const X =` que chama uma das duas respostas.
     const deArquivo = new Set<string>();
@@ -72,10 +72,11 @@ describe("a política dos arquivos enviados, no next.config.ts de cada aplicativ
       const texto = readFileSync(join(rotas, n), "utf8");
       for (const bloco of texto.split(/\nexport const /).slice(1)) {
         const nome = /^([A-Za-z0-9_]+)\s*=/.exec(bloco)?.[1];
-        if (nome && /respostaDe(Foto|Arquivo)\(/.test(bloco)) deArquivo.add(nome);
+        // As duas respostas de arquivo, ou uma resposta montada à mão com o sandbox (como a do extrato do banco).
+        if (nome && (/respostaDe(Foto|Arquivo)\(/.test(bloco) || /"content-security-policy": "default-src 'none'; sandbox"/.test(bloco))) deArquivo.add(nome);
       }
     }
-    expect(deArquivo.size).toBeGreaterThanOrEqual(7);
+    expect(deArquivo.size).toBeGreaterThanOrEqual(8);
     const achadas = rotasDe(join(APPS, "gestao", "app", "api"))
       .filter((f) => [...deArquivo].some((nome) => new RegExp(`\\b${nome}\\b`).test(readFileSync(f, "utf8"))))
       .map((f) => caminhoDoArquivo("gestao", f))

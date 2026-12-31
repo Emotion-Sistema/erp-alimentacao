@@ -33,7 +33,7 @@ const politicaDeConteudo = [
 
 
 /**
- * A política dos arquivos que alguém enviou (anexo e comprovante da conta a pagar, fotos): nada carrega, nada roda, não entra em quadro. A rota já manda
+ * A política dos arquivos que alguém enviou (o extrato do banco, o anexo e o comprovante da conta a pagar, as fotos): nada carrega, nada roda, não entra em quadro. A rota já manda
  * `sandbox` na resposta, mas a regra geral daqui (`/:caminho*`) a trocava pela política das páginas (conferido com next start
  * e curl em 31/12/2026; revisão do PR 787). Por isso fica aqui, numa regra própria DEPOIS da geral: no Next, a última regra que
  * bate vence para o mesmo cabeçalho. Rota nova que devolve arquivo enviado entra nesta lista (e no teste
@@ -41,6 +41,7 @@ const politicaDeConteudo = [
  */
 const POLITICA_DO_DOWNLOAD = "default-src 'none'; sandbox; frame-ancestors 'none'";
 const ROTAS_DE_ARQUIVO_ENVIADO = [
+  "/api/financeiro/extratos/arquivo", // o extrato do banco (E30 PR 13; a primeira regra, do PR 787)
   "/api/financeiro/contas-a-pagar/anexo", // o anexo da conta a pagar (E30 PR 2)
   "/api/financeiro/contas-a-pagar/comprovante", // o comprovante do pagamento (E30 PR 4)
   "/api/cadastros/produtos/foto/:id", // a foto do produto
