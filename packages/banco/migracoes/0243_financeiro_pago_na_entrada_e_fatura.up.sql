@@ -385,8 +385,10 @@ CREATE TABLE fin_cartao_fatura_item (
   valor_centavos bigint NOT NULL CHECK (valor_centavos <> 0 AND abs(valor_centavos) <= 300000000000),
   -- O dia em que entrou (o do pagamento ou do movimento; no estorno, o dia do estorno na loja).
   dia            date NOT NULL,
-  por            integer NOT NULL REFERENCES usuario (id),
+  -- Quem registrou o pagamento ou o movimento (e o estorno); o crédito da fatura anterior é do sistema (sem pessoa).
+  por            integer REFERENCES usuario (id),
   em             timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT fin_cartao_fatura_item_autor CHECK ((por IS NULL) = (tipo = 'credito')),
   CONSTRAINT fin_cartao_fatura_item_origem CHECK ((tipo IN ('pagamento', 'pagamento_estorno')) = (baixa_id IS NOT NULL) AND (tipo IN ('socio', 'socio_estorno')) = (movimento_id IS NOT NULL)
     AND (tipo = 'credito') = (credito_de IS NOT NULL)),
   CONSTRAINT fin_cartao_fatura_item_sinal CHECK ((tipo IN ('pagamento', 'socio')) = (valor_centavos > 0))
@@ -559,7 +561,10 @@ CREATE TRIGGER fin_socio_movimento_estorno_depois AFTER INSERT ON fin_socio_movi
 -- de zero: cria a conta a pagar de origem "fatura" (a categoria fixa da fatura, uma parcela no vencimento da fatura, quem lançou
 -- = quem registrou o primeiro valor dela; nasce "a aprovar"). Zero ou crédito: fecha sem conta. Devolve a conta (ou nada), o
 -- total e se fechou agora (para o aviso sair uma vez).
-CREATE FUNCTION fin_cartao_fatura_fechar(p_fatura bigint, OUT conta_id integer, OUT total_centavos bigint, OUT fechou_agora boolean)
+-- Na fatura que fechou negativa, devolve também a fatura seguinte que recebeu o crédito (o número e o dia do fechamento): o worker
+-- não lê os itens da fatura (revisão do PR 813, 2ª rodada, B3).
+CREATE FUNCTION fin_cartao_fatura_fechar(p_fatura bigint, OUT conta_id integer, OUT total_centavos bigint, OUT fechou_agora boolean,
+  OUT fatura_seguinte bigint, OUT fechamento_seguinte date)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   f fin_cartao_fatura;
@@ -579,6 +584,8 @@ BEGIN
   SELECT x.conta_pagar_id, x.total_centavos INTO conta_id, total_centavos FROM fin_cartao_fatura_fechamento x WHERE x.fatura_id = f.id;
   IF FOUND THEN
     fechou_agora := false;
+    SELECT x.id, x.fechamento INTO fatura_seguinte, fechamento_seguinte
+    FROM fin_cartao_fatura_item i JOIN fin_cartao_fatura x ON x.id = i.fatura_id WHERE i.credito_de = f.id;
     RETURN;
   END IF;
   SELECT * INTO c FROM fin_conta WHERE id = f.cartao_id;
@@ -601,8 +608,11 @@ BEGIN
     IF fat IS NULL THEN
       INSERT INTO fin_cartao_fatura (cartao_id, fechamento, vencimento) VALUES (f.cartao_id, proxima, fin_cartao_proximo_dia(proxima, c.dia_vencimento)) RETURNING id INTO fat;
     END IF;
+    -- O crédito é do sistema (o fechamento): sem o autor de um item da fatura anterior (revisão do PR 813, 2ª rodada, L2).
     INSERT INTO fin_cartao_fatura_item (fatura_id, tipo, credito_de, valor_centavos, dia, por)
-    VALUES (fat, 'credito', f.id, total_centavos, f.fechamento, (SELECT i.por FROM fin_cartao_fatura_item i WHERE i.fatura_id = f.id ORDER BY i.id DESC LIMIT 1));
+    VALUES (fat, 'credito', f.id, total_centavos, f.fechamento, NULL);
+    fatura_seguinte := fat;
+    fechamento_seguinte := proxima;
   END IF;
   IF total_centavos > 0 THEN
     SELECT id INTO categoria FROM fin_categoria WHERE chave = 'financeiras.fatura_cartao';

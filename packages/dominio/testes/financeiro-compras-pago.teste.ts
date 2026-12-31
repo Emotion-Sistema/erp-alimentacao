@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  corrigirCustoDaEntrada,
   aprovarContaAPagar,
   cancelarContaAPagar,
   desfazerMovimento,
@@ -223,6 +224,57 @@ describe("a entrada com \"já pago\" desfeita antes de a conta nascer (revisão 
     expect(avisos).toHaveLength(1);
     expect(avisos[0]!.texto).toBe(`A entrada nº ${e.movimentoId} foi desfeita; ela tinha pagamento informado (no débito ou Pix da conta ${(await sql<{ nome: string }>`SELECT nome FROM fin_conta WHERE id = ${banco}`.execute(db)).rows[0]!.nome}). Confira se o dinheiro saiu.`);
     expect(avisos[0]!.para).toContain("financeiro");
+  });
+});
+
+describe("a compra já paga com o custo corrigido para zero antes de a conta nascer (revisão do PR 813, 2ª rodada, L1)", () => {
+  it("o mesmo aviso da entrada desfeita, uma vez só; nenhuma conta nasce", { timeout: 60_000 }, async () => {
+    const e = await compra(3_000, { pago: { forma: "conta", contaId: banco } });
+    await corrigirCustoDaEntrada(db, socio, { movimentoId: e.movimentoId, itens: [{ ingredienteId: carne, valorCentavos: 0 }] });
+    await lancarComprasRecebidas(worker);
+    await lancarComprasRecebidas(worker);
+    expect(await contaDa(e.movimentoId)).toEqual([]);
+    const avisos = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'fin.conta_pagar.compra_pago_desfeita' AND dados->>'entradaId' = ${e.movimentoId}`.execute(db)).rows;
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.texto).toMatch(new RegExp(`^A entrada nº ${e.movimentoId} teve o custo corrigido para zero; ela tinha pagamento informado \\(no débito ou Pix da conta .+\\)\\. Confira se o dinheiro saiu\\.$`));
+  });
+});
+
+describe("a fatura que fecha negativa, pelo worker com o login dele (revisão do PR 813, 2ª rodada, B3)", () => {
+  it("o crédito passa para a fatura seguinte, o aviso diz qual, e a seguinte vira a conta com o desconto; o crédito sem autor", { timeout: 90_000 }, async () => {
+    const hoje = await hojeNaLoja();
+    const antes = somar(hoje, -40);
+    const cartao = await novoCartao(diaDoMes(antes), diaDoMes(antes));
+    // Duas faturas que já fecharam no calendário (a de 40 dias atrás e a seguinte); os valores entram pela função do banco,
+    // como os gatilhos fariam: -R$ 50 na primeira (um estorno) e R$ 100 na segunda.
+    const fa = (await sql<{ id: string }>`INSERT INTO fin_cartao_fatura (cartao_id, fechamento, vencimento) VALUES (${cartao}, ${antes}::date, fin_cartao_proximo_dia(${antes}::date, ${diaDoMes(antes)})) RETURNING id::text`.execute(db)).rows[0]!.id;
+    const fb = (
+      await sql<{ id: string; fech: string }>`INSERT INTO fin_cartao_fatura (cartao_id, fechamento, vencimento) VALUES (${cartao}, fin_cartao_proximo_dia(${antes}::date, ${diaDoMes(antes)}), fin_cartao_proximo_dia(fin_cartao_proximo_dia(${antes}::date, ${diaDoMes(antes)}), ${diaDoMes(antes)}))
+        RETURNING id::text, to_char(fechamento, 'YYYY-MM-DD') AS fech`.execute(db)
+    ).rows[0]!;
+    expect(fb.fech <= hoje).toBe(true);
+    const comida = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'custo.comida'`.execute(db)).rows[0]!.id;
+    const baixas: number[] = [];
+    for (const v of [5_000, 10_000]) {
+      const c = await lancarContaAPagar(app, financeiro, { chave: chave(), categoriaId: comida, descricao: nome("Conta paga no banco"), competencia: hoje.slice(0, 7), parcelas: [{ vencimento: hoje, valorCentavos: v }] });
+      await aprovarContaAPagar(db, dono, { id: c.id, versao: 1 });
+      baixas.push((await pagarContaAPagar(app, financeiro, { chave: chave(), id: c.id, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: v })).baixas[0]!.id);
+    }
+    await sql`SELECT fin_cartao_fatura_incluir(${cartao}, ${antes}::date - 1, -5000, 'pagamento_estorno', ${baixas[0]}, NULL, ${financeiro.usuarioId}, ${fa}::bigint)`.execute(db);
+    await sql`SELECT fin_cartao_fatura_incluir(${cartao}, ${fb.fech}::date - 1, 10000, 'pagamento', ${baixas[1]}, NULL, ${dono.usuarioId}, ${fb.id}::bigint)`.execute(db);
+    const r = await fecharFaturasDoCartao(worker);
+    expect(r.falhas).toBe(0);
+    expect(r.creditos).toBeGreaterThanOrEqual(1);
+    const fs = (await listarFaturasDoCartao(app, financeiro)).faturas.filter((x) => x.cartaoId === cartao);
+    const a = fs.find((x) => x.id === Number(fa))!;
+    const b = fs.find((x) => x.id === Number(fb.id))!;
+    expect(a).toMatchObject({ fechada: true, contaPagarId: null, totalCentavos: -5_000 });
+    expect(b).toMatchObject({ fechada: true, totalCentavos: 5_000 });
+    expect(b.itens.find((i) => i.tipo === "credito")).toMatchObject({ valorCentavos: -5_000, por: null, contaPagarId: null });
+    expect((await verContaAPagar(db, financeiro, { id: b.contaPagarId! })).atual.valorCentavos).toBe(5_000);
+    const aviso = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'fin.cartao.fatura_credito' AND (dados->>'faturaId')::bigint = ${fa}::bigint`.execute(db)).rows;
+    expect(aviso).toHaveLength(1);
+    expect(aviso[0]!.texto).toContain(`o crédito passa para a fatura que fecha em ${fb.fech.split("-").reverse().join("/")}`);
   });
 });
 

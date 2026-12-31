@@ -66,7 +66,9 @@ export async function fecharFaturasDoCartao(db: Banco): Promise<{ fechadas: numb
     try {
       await db.transaction().execute(async (trx) => {
         const r = (
-          await sql<{ conta_id: number | null; total_centavos: string; fechou_agora: boolean }>`SELECT conta_id, total_centavos::text, fechou_agora FROM fin_cartao_fatura_fechar(${p.id}::bigint)`.execute(trx)
+          await sql<{ conta_id: number | null; total_centavos: string; fechou_agora: boolean; fatura_seguinte: string | null; fechamento_seguinte: string | null }>`
+            SELECT conta_id, total_centavos::text, fechou_agora, fatura_seguinte::text, to_char(fechamento_seguinte, 'YYYY-MM-DD') AS fechamento_seguinte
+            FROM fin_cartao_fatura_fechar(${p.id}::bigint)`.execute(trx)
         ).rows[0]!;
         if (!r.fechou_agora) return;
         feitos.fechadas++;
@@ -98,12 +100,9 @@ export async function fecharFaturasDoCartao(db: Banco): Promise<{ fechadas: numb
           });
         } else if (total < 0) {
           feitos.creditos++;
-          // O crédito passou para a fatura seguinte (a 0243 pôs o item nela; revisão do PR 813, L1).
-          const proxima = (
-            await sql<{ id: string; fechamento: string }>`
-              SELECT x.id::text, to_char(x.fechamento, 'YYYY-MM-DD') AS fechamento FROM fin_cartao_fatura_item i JOIN fin_cartao_fatura x ON x.id = i.fatura_id
-              WHERE i.credito_de = ${p.id}::bigint`.execute(trx)
-          ).rows[0]!;
+          // O crédito passou para a fatura seguinte (a 0243 pôs o item nela; revisão do PR 813, L1). A função devolve qual: o worker
+          // não lê os itens da fatura (2ª rodada, B3).
+          const proxima = { id: r.fatura_seguinte!, fechamento: r.fechamento_seguinte! };
           await criarAlerta(trx, {
             unidadeId: f.unidade_id,
             paraCargos: CARGOS_DO_AVISO_DA_COMPRA,
@@ -136,7 +135,7 @@ type ItemSql = {
   socio: string | null;
   valor: string;
   dia: string;
-  por: string;
+  por: string | null;
   credito_de: string | null;
 };
 
@@ -149,7 +148,7 @@ async function itensDasFaturas(db: Banco, faturas: string[], veSocios: boolean):
       SELECT i.id::text, i.fatura_id::text, i.tipo, b.conta_id, coalesce(v.descricao, sm.descricao) AS descricao, s.nome AS socio,
         i.valor_centavos::text AS valor, to_char(i.dia, 'YYYY-MM-DD') AS dia, u.nome AS por,
         (SELECT to_char(a.fechamento, 'DD/MM/YYYY') FROM fin_cartao_fatura a WHERE a.id = i.credito_de) AS credito_de
-      FROM fin_cartao_fatura_item i JOIN usuario u ON u.id = i.por
+      FROM fin_cartao_fatura_item i LEFT JOIN usuario u ON u.id = i.por
       LEFT JOIN fin_conta_pagar_baixa b ON b.id = i.baixa_id
       LEFT JOIN fin_conta_pagar_versao v ON v.conta_id = b.conta_id AND v.versao = b.versao
       LEFT JOIN fin_socio_movimento sm ON sm.id = i.movimento_id LEFT JOIN usuario s ON s.id = sm.socio_id
