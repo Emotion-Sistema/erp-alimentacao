@@ -74,6 +74,7 @@ const SO_ENVIA = /só manda para a cozinha o próprio pedido online para pagar n
 const SO_MUDA_PARA_ENVIAR = /só muda a rodada para mandar o próprio pedido online/;
 const SO_PROPRIO = /só grava rodada e item no próprio pedido online ou na rodada aberta da mesa/;
 const SO_CELULAR = /só grava o item do próprio celular, sem preço/;
+const SO_ITEM_DO_CELULAR = /Na mesa, a loja pública só lança, muda ou tira o item do próprio celular/;
 const SEM_BAIXA = /sem a rodada enviada com a baixa do estoque/;
 const SEM_ITEM = /Rodada sem item: a loja pública não manda para a cozinha/;
 /** A recusa do pedido online fora do delivery (PR 694, migração 0177), que vem antes quando estiver na main. */
@@ -324,10 +325,17 @@ describe("A3: a loja não mexe em item de pedido que não é online dela (na mes
     const meu = await lancarPelaMesa(loja, m.codigo, segredo, { produtoId: burger, quantidade: 1, chave: `sondagem-mesa-${randomUUID()}` });
     expect((await mudarPelaMesa(loja, m.codigo, segredo, { itemId: meu.itemId, quantidade: 2 })).quantidade).toBe(2);
     const doAtendente = await lancarItem(db, atendente, { pedidoId: m.pedidoId, produtoId: burger, quantidade: 1 });
-    // Item do atendente (sem celular): recusado.
-    await recusado(sql`UPDATE pedido_item SET quantidade = 7 WHERE id = ${doAtendente.itemId}`.execute(loja), SO_CELULAR);
-    // Preço no item do celular: recusado (o preço é do envio, pelo atendente).
-    await recusado(sql`UPDATE pedido_item SET unitario_centavos = 1, total_centavos = 2, preco = '{"canal":"loja"}'::jsonb WHERE id = ${meu.itemId}`.execute(loja), SO_CELULAR);
+    // Desde a 0223 (Segurança S8c), a loja só mexe no item da mesa com o segredo do celular dono nesta transação; com ele, as
+    // regras desta 0182 continuam valendo (o preço, a sessão de outra mesa).
+    const comOSegredo = (q: ReturnType<typeof sql>) =>
+      loja.transaction().execute(async (trx) => {
+        await sql`SELECT set_config('erp.loja_mesa', ${segredo}, true)`.execute(trx);
+        await q.execute(trx);
+      });
+    // Item do atendente (sem celular): recusado (sem dono celular, já pela 0223).
+    await recusado(comOSegredo(sql`UPDATE pedido_item SET quantidade = 7 WHERE id = ${doAtendente.itemId}`), SO_ITEM_DO_CELULAR);
+    // Preço no item do celular, com o segredo dele: recusado (o preço é do envio, pelo atendente).
+    await recusado(comOSegredo(sql`UPDATE pedido_item SET unitario_centavos = 1, total_centavos = 2, preco = '{"canal":"loja"}'::jsonb WHERE id = ${meu.itemId}`), SO_CELULAR);
     // Item novo com a sessão de OUTRO pedido (um celular de outra mesa ou um pedido de balcão): recusado.
     const sessao = (await sql<{ id: number }>`SELECT sessao_id AS id FROM pedido_item WHERE id = ${meu.itemId}`.execute(db)).rows[0]!.id;
     const b = await balcaoAberto();
@@ -354,8 +362,12 @@ describe("A3: a loja não mexe em item de pedido que não é online dela (na mes
     const meu = await lancarPelaMesa(loja, a.codigo, segredo, { produtoId: burger, quantidade: 1, chave: `sondagem-mesa-a-${randomUUID()}` });
     const sessaoDeA = (await sql<{ id: number }>`SELECT sessao_id AS id FROM pedido_item WHERE id = ${meu.itemId}`.execute(db)).rows[0]!.id;
     const { rodadaId: rodadaDeB } = await lancarItem(db, atendente, { pedidoId: b.pedidoId, produtoId: burger, quantidade: 1 });
+    // Com o segredo do celular da mesa A nesta transação (0223), a regra desta 0182 recusa a mesa errada.
     await recusado(
-      sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, cliente, sessao_id) VALUES (${rodadaDeB}, ${burger}, 3, 'cliente', 'Caio', ${sessaoDeA})`.execute(loja),
+      loja.transaction().execute(async (trx) => {
+        await sql`SELECT set_config('erp.loja_mesa', ${segredo}, true)`.execute(trx);
+        await sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, cliente, sessao_id) VALUES (${rodadaDeB}, ${burger}, 3, 'cliente', 'Caio', ${sessaoDeA})`.execute(trx);
+      }),
       SO_CELULAR,
     );
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item WHERE rodada_id = ${rodadaDeB}`.execute(db)).rows[0]!.n).toBe(1);

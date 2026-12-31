@@ -1339,6 +1339,68 @@ válida); a sessão encerrada a qualquer hora; a sessão encerrada "nesta transa
 convênio, sair do Clube nem apagar a conta (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a
 0215). Se a loja voltar para a versão antiga, rode a volta da 0222.
 
+## Adendo S8c (30/12/2026, migração 0223): na mesa, a loja só grava o evento do próprio celular
+
+**O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava em
+`mesa_sessao_evento` qualquer evento na sessão do celular de OUTRO cliente na mesa, só pelo número da sessão, sem o segredo dele:
+- 'encerrou': a parte dele travava, como se tivesse pedido para confirmar com o atendente;
+- 'removida' (com um `por` qualquer da equipe): ele saía da comanda e não pedia mais.
+A tabela é só de inserção e não tinha regra para a loja.
+
+**A correção.** O gatilho `mesa_sessao_evento_so_do_celular` (BEFORE INSERT, só para `erp_loja`, função
+`loja_mesa_so_com_o_segredo`, SECURITY DEFINER com o caminho fixo):
+- direto, a loja só grava os eventos que o celular grava: 'encerrou' ("Confirmar com o atendente") e 'chamou' ("Chamar o
+  atendente"), sem `por`;
+- só na sessão cujo segredo ela tem NESTA transação. O código põe o segredo do celular na transação (`comOSegredoDoCelular`,
+  `set_config('erp.loja_mesa', segredo, true)`), e o banco confere pelo resumo (o mesmo sha256 de mesa-qr.ts) que é o daquela
+  sessão.
+- 'removida', 'voltou', 'enviado' e 'atendido' são da equipe, na gestão (outro papel), e não mudam. O chamado sem ter entrado na
+  mesa não grava evento e continua.
+
+**O item da mesa (achado A2 da revisão do PR 777).** A loja também mudava o item do celular de OUTRO cliente na rodada aberta:
+apagava a observação ("alergia a amendoim") antes do envio, mudava a quantidade e a escolha (os adicionais vão nela), tirava o
+item e lançava item em nome dele. A 0182 só conferia que a sessão é daquela mesa. O gatilho `pedido_item_vem_do_proprio_celular`
+(BEFORE INSERT OR UPDATE em `pedido_item`, só para `erp_loja`, função `loja_mesa_item_so_do_dono`): no pedido da mesa, a loja só
+lança, muda ou tira o item da sessão cujo segredo ela tem nesta transação (na mudança, o dono de antes; o item do atendente, sem
+celular, nunca). O código põe o segredo uma vez, em `travarDoCelular` (tudo o que o celular grava passa por ela). A gestão (o
+atendente) grava em outro papel; as funções do Clube na mesa, no papel do dono. O nome vem depois de `pedido_item_trava`: "a
+rodada já foi enviada" continua aparecendo primeiro.
+
+**Testes** (`packages/dominio/testes/loja-mesa-so-com-o-segredo.teste.ts`, papel real da loja, a mesa aberta pelo atendente e
+dois celulares):
+- 'encerrou' e 'chamou' na sessão do outro, sem o segredo, com o do outro celular, inventado ou vazio: recusados; a vítima
+  continua pedindo;
+- os eventos da equipe nunca pela loja, nem com o segredo certo; 'encerrou' com um `por` também não;
+- duas sessões num INSERT só (com o segredo de uma): recusado, nenhum evento;
+- o A2, um teste para cada: a observação "alergia a amendoim" apagada, a quantidade, a escolha (com os adicionais) e o item
+  tirado no item do outro celular, sem o segredo e com o do outro: recusados, nada muda; um item lançado em nome do outro:
+  recusado;
+- os caminhos de verdade: chamar e confirmar com o atendente pelo próprio celular, chamar sem ter entrado, a equipe tira o
+  celular da mesa; o dono muda e tira o próprio item.
+- `loja-so-envia-o-proprio.teste.ts`: os ataques da 0182 na mesa (o preço, a sessão de outra mesa) rodam com o segredo do
+  próprio celular, para continuar medindo a 0182; o item do atendente agora para antes, na 0223.
+- Mesa, Clube na mesa e os avisos da loja: verdes.
+- `packages/banco/testes/migracao-0223.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 15, vermelhas.
+- O evento: sem a conferência; sem o segredo (só o tipo); o segredo de qualquer sessão; qualquer tipo; confirmar sem o
+  segredo; chamar sem o segredo.
+- O item (A2): sem a conferência; só na inserção (a mudança livre); só na mudança (a inserção livre); o segredo de qualquer
+  sessão; a mudança sem conferir a observação, a quantidade, a escolha ou o item tirado (uma de cada vez, cada uma derruba só
+  o teste dela); o celular sem o segredo na transação.
+
+**Revisão do PR 781 (aprovado; L1 e L2 antes de juntar, na própria 0223).**
+- **L1:** o nome do item (`cliente`) tem de ser o do próprio celular (o nome dele ou "Cliente N", como o código grava). Antes,
+  com o próprio segredo, a loja lançava 5 pratos em nome de "Vítima Fictícia". Teste e sabotagem (qualquer nome: vermelho).
+- **L2:** o celular tirado da mesa (evento 'removida') e a mesa fechada (o fim do pedido) não lançam nem mudam item, nem o
+  próprio. Teste e sabotagens (sem a conferência do 'removida', sem a da mesa fechada: vermelhas).
+- O comentário da volta diz agora os dois gatilhos e as duas funções.
+- O L3 (celulares falsos em `mesa_sessao`, que enchem a mesa até o limite) vira a S8f (migração 0228).
+
+**Implantação.** Muda o código da loja junto: com a 0223 no banco, a loja antiga não grava o "Confirmar com o atendente" nem o
+"Chamar o atendente" de quem está na mesa, nem lança, muda ou tira item pelo celular (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a 0215 e
+a 0222); se a loja voltar para a versão antiga, desfaça só a 0223 à mão, com a receita da 0215 na skill `publicar`.
+
 ## Adendo S8d (31/12/2026, migração 0226): a loja só encerra a sessão da conta do próprio cliente
 
 **O furo, achado na revisão do PR 778 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja encerrava a sessão da
