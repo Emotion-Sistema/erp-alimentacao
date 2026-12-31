@@ -1068,3 +1068,108 @@ ele não usa, inclusive dinheiro. O revisor do PR 796 classificou por risco:
 **Para o futuro.** Uma tarefa nova do worker que grave numa tabela entra em `ESCRITAS_DO_WORKER` (e na lista do ensaio), só
 com a operação e, quando der, só com as colunas. Uma tabela nova que o worker precise gravar também. Sem isso o teste da tarefa
 com o papel do worker fica vermelho ("permission denied"). O teste e o ensaio conferem a lista.
+
+## Adendo S11c (31/12/2026): o worker grava só a linha que a tarefa dele grava (migração 0242; sonda da revisão do PR 807)
+
+**O achado.** Depois da S11b, o worker grava só nas tabelas das tarefas dele, mas a permissão não olha a linha. Com o login
+dele, a sonda do revisor ainda conseguia:
+- um Pago em dinheiro no caixa em nome do operador, e um estorno de caixa em nome do gerente. Isso fura "só o caixa marca
+  Pago";
+- mudar produto, categoria, tipo de produção e sabor de sorvete;
+- encerrar qualquer pedido e gravar auditoria em nome de qualquer pessoa;
+- uma entrada de estoque falsa, que mexe no livre para venda (RC-09).
+
+**Como as regras foram achadas.** Primeiro, os testes das tarefas do worker passaram a entrar com o login dele (item 5,
+abaixo): 82 arquivos verdes. Depois, uma sonda temporária, que não entrou no Git, registrou no log do servidor cada linha que
+o worker gravou nessas tabelas:
+- pedido_pagamento: só com o pagamento online (558) ou com a cobrança Pix do caixa (1), sempre sem autor;
+- pedido_pagamento_estorno: só sem caixa, com o autor técnico (3);
+- estoque_movimento: só "consumo" do pedido, com o autor técnico (555);
+- pedido_fim: só "cancelado", com o autor técnico (196);
+- cardápio: nenhuma mudança (o worker só trava as linhas);
+- auditoria: sem autor, ou em nome de uma pessoa em duas tarefas:
+  - a conta a pagar automática, em nome de quem fez o ato de origem (a compra recebida, a prestação do motoboy, a
+    despesa fixa aprovada);
+  - o código de funcionário vencido, em nome do dono.
+
+O caminho do código mostrou mais uma: o fechado do pedido pago pelo Pix do caixa (`fecharPedidoNaTransacao`, sem autor,
+com a cobrança).
+
+**A correção (migração 0242).** Um gatilho em cada tabela, só para `current_user = 'erp_worker'`, que aceita só isso:
+1. `pedido_pagamento`: só com `pix_cobranca_id` (forma Pix) ou `loja_pagamento_id`, sem autor. `pedido_pagamento_estorno`:
+   só sem caixa, com o autor técnico.
+2. `produto`, `categoria`, `tipo_producao`, `sorvete_sabor`: o UPDATE dele fica só na coluna `id` (sempre gerada; só para
+   travar), e o gatilho recusa qualquer mudança. É o molde do caixa (0238).
+3. `pedido_fim`:
+   - "cancelado", só de pedido da loja online ou do totem, com o autor técnico;
+   - "fechado", só sem autor, pela cobrança Pix daquele pedido já marcada "paga" (L1; a tarefa marca a cobrança antes de
+     fechar) e com o pagamento dela.
+   `auditoria`: aceita sem autor ou com o autor técnico. Em nome de uma pessoa, só nas duas tarefas acima (revisão do PR
+   812, M1):
+   - a conta a pagar automática. A ação e a operação têm de ser as que as tarefas usam (conferidas no código):
+     - `custos.ver` com lançar ou mudar;
+     - `estoque.desfazer` com cancelar;
+     - `motoboys.organizar` com lançar;
+     - `financeiro.gerenciar` com mudar ou cancelar;
+     - `financeiro.despesas_fixas` com lançar;
+     - `financeiro.contas_pagar_aprovar` com aprovar. Esta faltava na lista do revisor: é a aprovação herdada da despesa fixa.
+
+     A pessoa tem de ser quem fez o ato de origem: o autor da entrada, da correção do custo ou do estorno da entrada; quem
+     fechou a prestação ou registrou a diferença; quem fez a versão ou aprovou o modelo da despesa fixa. E a linha da conta
+     (a conta, a versão, o cancelamento ou a aprovação) tem de ter sido gravada NESTA transação (`xmin`) por essa pessoa.
+   - o código de funcionário vencido nesta transação, em nome do dono, com `operacao = 'vencido'` e uma vez só (um índice
+     parcial ajuda a procurar).
+4. `estoque_movimento`: só "consumo" de um pedido que existe (L2), com o autor técnico. Nunca entrada, perda, ajuste ou
+   transferência. A `estoque_entrada_*` já não tinha escrita do worker desde a S11b. O resto do estoque segue o molde da loja
+   (0208, revisão do PR 812, M2):
+   - a linha, o item do movimento e o total do item só pela baixa desta transação. Só a saída do em uso e a passagem
+     automática do guardado para o em uso; o item novo nasce vazio;
+   - no fim da transação (gatilhos de restrição adiados), o pedaço do saldo é a soma das linhas dele, o item do movimento é
+     a soma das linhas do item, o total do item é a soma dos saldos e a passagem automática fecha em zero.
+   Coube neste PR; não precisou da S11d (0244).
+
+   "Nesta transação" é conferido por `worker_desta_transacao(xmin)`, e não por `xmin = pg_current_xact_id()`. O worker manda
+   o pedido online à cozinha dentro de um ponto de volta (SAVEPOINT), e a linha gravada ali tem o xmin do ponto de volta. A
+   primeira versão das regras do estoque recusou a baixa de verdade de 14 arquivos de teste por causa disso. Como a linha de
+   outra transação ainda aberta nem aparece, um xmin "em andamento" numa linha que se vê só pode ser desta transação.
+5. **Testes:** `bancoDoPapel(db, "erp_worker")` passou a entrar com o login do worker (`loginDoWorker`). Os testes que
+   montavam o papel à mão (`-c role=erp_worker`) também passaram a usar o login (`urlDoLoginDoWorker`). Assim nenhum teste
+   esconde mais o que só o login recusa, como aconteceu com o Pix do caixa e com o cancelamento da nota. O conferente dos
+   testes de tela (`testes-tela/conferente.ts`) também entra com o login (L3), pelo `ligarLoginDoWorker` de `@erp/banco`,
+   que os testes também usam.
+
+**Testes e ensaio.**
+- `packages/dominio/testes/worker-linhas.teste.ts` (11 testes), com o login do worker: cada ataque recusado, a trava do
+  cardápio funcionando e o `bancoDoPapel` com o login. `migracao-0242.teste.ts`: ida, volta exata e ida de novo.
+- Os 84 arquivos com o papel do worker (mais a migração 0242), todos com o login dele: verdes na main mais recente. O `loja-convenio-travas` caiu uma vez numa
+  trava de estoque ocupada, com a máquina sobrecarregada (carga perto de 10 em 4 processadores). Rodado de novo 3 vezes,
+  passou nas 3.
+- O ensaio confere a lista exata dos gatilhos do worker (14) e, com o login dele, que não grava Pago de caixa, entrada de
+  estoque nem auditoria em nome de uma pessoa, e que trava o produto.
+- **Revisão do PR 812:** os ataques do revisor (a conta montada pelo worker em nome de quem não deu a entrada; a pessoa certa
+  com outra ação ou operação; a conta de outra transação; o código vencido em nome de outro, com outra operação ou duas vezes),
+  o fechado com a cobrança ainda esperando, a baixa de pedido que não existe e o estoque mexido fora da baixa, todos recusados
+  com o login do worker. A bateria toda (84 arquivos com o worker, mais a 0242): 86 arquivos e 1797 testes, verdes.
+  Sabotagens desta rodada, 9, vermelhas:
+  - sem o ato de origem;
+  - sem "a linha gravada agora";
+  - o código vencido sem "uma vez só";
+  - o código vencido sem `operacao = 'vencido'`;
+  - o total do item mudando fora da baixa;
+  - o saldo sem fechar no fim;
+  - a linha fora da baixa desta transação;
+  - o fechado sem a cobrança paga;
+  - a baixa de pedido que não existe.
+- **Sabotagens** (cópia de segurança, cada uma desfeita), primeira rodada: 8, todas vermelhas:
+  - o Pago sem a regra;
+  - o estorno sem a regra;
+  - o cardápio deixando mudar;
+  - o fim do pedido sem a regra;
+  - a auditoria aceitando qualquer autor;
+  - a auditoria da conta a pagar sem conferir "nesta transação";
+  - o estoque sem a regra;
+  - o `bancoDoPapel` de volta à troca de papel.
+
+**Para o futuro.** Uma tarefa nova do worker que grave pagamento, fim de pedido, auditoria em nome de uma pessoa ou
+movimento de estoque de outro tipo precisa da linha dela no gatilho da 0242. Sem isso, o teste dela (com o login do worker)
+fica vermelho.

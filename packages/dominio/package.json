@@ -34,6 +34,7 @@
     "./despesas-fixas": "./src/financeiro-despesas-fixas-comum.ts",
     "./socios": "./src/financeiro-socios-comum.ts",
     "./extrato": "./src/financeiro-extrato-comum.ts",
+    "./conciliacao": "./src/financeiro-conciliacao-comum.ts",
     "./valores-a-receber": "./src/financeiro-valores-a-receber-comum.ts",
     "./boleto": "./src/boleto-comum.ts",
     "./financeiro-contas": "./src/financeiro-contas-comum.ts",

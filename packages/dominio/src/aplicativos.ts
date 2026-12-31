@@ -422,6 +422,15 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "livro",
       },
       {
+        // Conciliação do extrato (E30 PR 15, decisão 0079): importar o extrato do banco (OFX ou CSV) e conferir com os
+        // pagamentos, os valores a receber, os depósitos do cofre e as transferências.
+        caminho: "/financeiro/conciliacao",
+        texto: "Conciliação do extrato",
+        curto: "Conciliação",
+        acao: "financeiro.ver",
+        icone: "escudo",
+      },
+      {
         // Despesas fixas (E30 PR 7b, decisão 0079): o modelo de cada despesa de todo mês, o rateio e o "repetir todo mês".
         caminho: "/financeiro/despesas-fixas",
         texto: "Despesas fixas",

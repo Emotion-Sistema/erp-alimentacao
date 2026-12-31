@@ -129,13 +129,15 @@ export const FUNCOES_DO_WORKER: string[] = [
  * `ON CONFLICT DO UPDATE` pedem UPDATE) e de uma bateria-sonda (os arquivos de teste com o papel do worker, com a lista no lugar).
  * Formato (o mesmo do ensaio da homologação): "tabela:OPERAÇÕES", e a operação só em algumas colunas como OPERAÇÃO(col,col).
  * Uma tarefa nova do worker que grave numa tabela entra AQUI (e no ensaio); o teste worker-escritas.teste.ts confere.
+ * UPDATE(id) é só para travar a linha (SELECT ... FOR UPDATE ou FOR SHARE pede UPDATE em alguma coluna; o id é sempre gerado):
+ * um gatilho só para o worker recusa qualquer mudança (caixa_sessao, migração 0238; o cardápio, migração 0242).
  */
 export const ESCRITAS_DO_WORKER: string[] = [
   "acompanhe_aviso_envio:INSERT UPDATE", "acompanhe_aviso_inscricao:UPDATE", "auditoria:INSERT", "aviso:INSERT",
   "aviso_destino:UPDATE", "aviso_subida:INSERT", "caixa_sessao:UPDATE(id)", "caixa_vigia_alerta:INSERT", "cartao_presencial_mp_devolucao:INSERT",
   "cartao_presencial_mp_devolucao_pedida:INSERT", "cartao_presencial_simulador_cobranca:UPDATE",
   "cartao_presencial_simulador_fim:INSERT", "cartao_presencial_simulador_marca:INSERT", "cartao_simulador_cobranca:INSERT",
-  "categoria:UPDATE", "cliente_codigo:DELETE", "clube_aviso_envio:UPDATE", "clube_ofertas_inscricao:UPDATE",
+  "categoria:UPDATE(id)", "cliente_codigo:DELETE", "clube_aviso_envio:UPDATE", "clube_ofertas_inscricao:UPDATE",
   "clube_ofertas_inscricao_fim:INSERT", "equipe_aviso_envio:INSERT UPDATE", "equipe_aviso_inscricao:UPDATE",
   "estimativa_alerta:INSERT", "estoque_item:INSERT UPDATE", "estoque_lote:INSERT", "estoque_lote_aviso:INSERT",
   "estoque_movimento:INSERT", "estoque_movimento_item:INSERT", "estoque_movimento_linha:INSERT",
@@ -174,11 +176,11 @@ export const ESCRITAS_DO_WORKER: string[] = [
   "pedido_rodada_liberacao:INSERT", "pix_aviso:INSERT", "pix_cobranca:UPDATE", "pix_simulador_cobranca:INSERT UPDATE",
   "pix_simulador_pagamento:INSERT", "processo_batimento:INSERT UPDATE", "producao_ticket:INSERT",
   "producao_ticket_alerta:INSERT", "producao_ticket_envio:INSERT", "producao_ticket_item:INSERT",
-  "producao_ticket_parado:INSERT", "produto:UPDATE", "produto_sem_venda:INSERT", "produto_sem_venda_fim:INSERT",
+  "producao_ticket_parado:INSERT", "produto:UPDATE(id)", "produto_sem_venda:INSERT", "produto_sem_venda_fim:INSERT",
   "produto_sem_venda_ronda:INSERT UPDATE", "produto_tempo_calculo:INSERT", "produto_tempo_medido:INSERT",
   "retirada:INSERT UPDATE", "retirada_evento:INSERT", "rodada_estimativa:INSERT", "simulador_devolucao:INSERT",
   "site_vitrine_calculo:INSERT UPDATE", "sorvete_estado:INSERT UPDATE", "sorvete_estado_evento:INSERT",
-  "sorvete_pote_aviso:INSERT", "sorvete_sabor:UPDATE", "sorvete_sabor_mudanca:INSERT", "tipo_producao:UPDATE",
+  "sorvete_pote_aviso:INSERT", "sorvete_sabor:UPDATE(id)", "sorvete_sabor_mudanca:INSERT", "tipo_producao:UPDATE(id)",
   "totem_pago_visto:INSERT(loja_pagamento_id,origem,pago_em) UPDATE(aviso_id)",
 ];
 const listaSql = (x: string[]) => x.map((n) => `'${n}'`).join(", ");

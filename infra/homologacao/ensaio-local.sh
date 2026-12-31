@@ -493,7 +493,7 @@ cartao_presencial_simulador_cobranca:UPDATE
 cartao_presencial_simulador_fim:INSERT
 cartao_presencial_simulador_marca:INSERT
 cartao_simulador_cobranca:INSERT
-categoria:UPDATE
+categoria:UPDATE(id)
 cliente_codigo:DELETE
 clube_aviso_envio:UPDATE
 clube_ofertas_inscricao:UPDATE
@@ -585,7 +585,7 @@ producao_ticket_alerta:INSERT
 producao_ticket_envio:INSERT
 producao_ticket_item:INSERT
 producao_ticket_parado:INSERT
-produto:UPDATE
+produto:UPDATE(id)
 produto_sem_venda:INSERT
 produto_sem_venda_fim:INSERT
 produto_sem_venda_ronda:INSERT UPDATE
@@ -599,9 +599,9 @@ site_vitrine_calculo:INSERT UPDATE
 sorvete_estado:INSERT UPDATE
 sorvete_estado_evento:INSERT
 sorvete_pote_aviso:INSERT
-sorvete_sabor:UPDATE
+sorvete_sabor:UPDATE(id)
 sorvete_sabor_mudanca:INSERT
-tipo_producao:UPDATE
+tipo_producao:UPDATE(id)
 totem_pago_visto:INSERT(loja_pagamento_id,origem,pago_em) UPDATE(aviso_id)
 FIM
 )"
@@ -618,6 +618,16 @@ if saida="$(como_worker "SELECT loja_estorno_confirmar(-1, 'X1', 100, 1, 'pessoa
 fi
 grep -q "só confirma a devolução da tarefa dele" <<<"$saida" || falha "a devolução pelo worker recusada por outro motivo ($saida)"
 ok "worker: grava só onde a lista diz; contadores de tentativa e devolução online só pela tarefa dele (S11b)"
+# Segurança S11c (migração 0242), com o login do worker: nem um Pago de caixa, nem uma entrada de estoque, nem auditoria em
+# nome de uma pessoa (o gatilho recusa antes de qualquer outra regra; o pedido -1 não existe e nada é gravado).
+for cmd in "INSERT INTO pedido_pagamento (pedido_id, forma, valor_centavos, chave, por) VALUES (-1, 'dinheiro', 100, 'ensaio-s11c-pago', (SELECT min(id) FROM usuario))" \
+  "INSERT INTO estoque_movimento (tipo, autor_id, origem_tipo, origem_id) VALUES ('entrada', (SELECT id FROM usuario WHERE login = 'sistema.loja_online'), 'pedido', '1')" \
+  "INSERT INTO auditoria (usuario_id, acao, resultado) VALUES ((SELECT min(id) FROM usuario WHERE login NOT LIKE 'sistema.%'), 'caixa.abrir', 'permitido')"; do
+  if saida="$(como_worker "$cmd" 2>&1)"; then falha "o worker gravou: $cmd"; fi
+  grep -q "O worker só" <<<"$saida" || falha "o worker recusado por outro motivo ($saida): $cmd"
+done
+como_worker "SELECT id FROM produto WHERE false FOR UPDATE" >/dev/null || falha "o worker não trava o produto"
+ok "worker: Pago, estorno, fim do pedido, auditoria, estoque e cardápio só como as tarefas dele (S11c)"
 # B1 da revisão do PR 790: nem pelas funções. O sal do convênio e a busca pelo resumo do CPF são só da loja.
 for f in "loja_convenio_para_conferir(integer, text)" "loja_convenio_pessoa_do_resumo(integer, text, text, text)"; do
   [ "$(sql "SELECT has_function_privilege('erp_worker', '$f'::regprocedure, 'EXECUTE')")" = f ] || falha "o worker executa $f (o sal do convênio)"
@@ -631,10 +641,10 @@ ok "o banco em UTF-8 compara os nomes da mesa como o código"
 # Segurança S11a-2 (migração 0235): as 3 escritas de identidade do worker olham a linha (um gatilho só para ele em cada uma); as
 # limpezas do Clube recusam prazo menor que 30 dias, com o login dele; uma função nova do dono não chega ao worker antes da
 # reaplicação das permissões (o padrão gravado no banco, ALTER DEFAULT PRIVILEGES, não tem o worker).
-[ "$(sql "SELECT string_agg(c.relname || ':' || t.tgname, ',' ORDER BY c.relname) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+[ "$(sql "SELECT string_agg(c.relname || ':' || t.tgname, ',' ORDER BY c.relname, t.tgname) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
   WHERE NOT t.tgisinternal AND t.tgenabled = 'O' AND pg_get_triggerdef(t.oid) LIKE '%WHEN ((CURRENT_USER = ''erp_worker''::name))%'")" = \
-  "caixa_sessao:caixa_sessao_do_worker_so_trava,cliente_codigo:cliente_codigo_worker_so_os_velhos,limite_tentativa:limite_tentativa_worker_so_os_velhos,loja_codigo_funcionario:loja_codigo_funcionario_worker_so_vencido,mesa_sessao_evento:mesa_sessao_evento_worker_so_enviado" ] \
-  || falha "os gatilhos do worker não são exatamente os do caixa, do código de entrada, dos contadores, do código de funcionário e do celular da mesa (0235 e 0238)"
+  "auditoria:auditoria_a_regra_do_worker,caixa_sessao:caixa_sessao_do_worker_so_trava,categoria:categoria_a_regra_do_worker,cliente_codigo:cliente_codigo_worker_so_os_velhos,estoque_item:estoque_item_a_regra_do_worker,estoque_item:worker_estoque_no_fim,estoque_movimento:estoque_movimento_a_regra_do_worker,estoque_movimento_item:estoque_movimento_item_a_regra_do_worker,estoque_movimento_linha:estoque_movimento_linha_a_regra_do_worker,estoque_movimento_linha:worker_estoque_no_fim,estoque_saldo:worker_estoque_no_fim,limite_tentativa:limite_tentativa_worker_so_os_velhos,loja_codigo_funcionario:loja_codigo_funcionario_worker_so_vencido,mesa_sessao_evento:mesa_sessao_evento_worker_so_enviado,pedido_fim:pedido_fim_a_regra_do_worker,pedido_pagamento:pedido_pagamento_a_regra_do_worker,pedido_pagamento_estorno:pedido_pagamento_estorno_a_regra_do_worker,produto:produto_a_regra_do_worker,sorvete_sabor:sorvete_sabor_a_regra_do_worker,tipo_producao:tipo_producao_a_regra_do_worker" ] \
+  || falha "os gatilhos do worker não são exatamente os da 0235, da 0238 e da 0242 (caixa, código de entrada, contadores, código de funcionário, celular da mesa, Pago, estorno, fim do pedido, auditoria, estoque com o saldo no fim da transação e cardápio)"
 for f in "clube_entradas_vencer(29)" "pedido_item_para_quem_limpar(29)"; do
   if saida="$(como_worker "SELECT $f" 2>&1)"; then falha "o worker adiantou a limpeza: $f"; fi
   grep -q "Prazo" <<<"$saida" || falha "o worker em $f recusado por outro motivo ($saida)"

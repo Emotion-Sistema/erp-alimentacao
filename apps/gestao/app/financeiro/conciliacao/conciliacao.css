@@ -1,0 +1,212 @@
+/* Conciliação do extrato (E30 PR 15): só o que é desta tela, com as variáveis do tema (decisão 0028). */
+.cc-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--espaco-3);
+}
+/* Os filhos podem encolher: as pílulas do período rolam para o lado no celular, sem alargar a página. */
+.cc-filtros > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.cc-filtros > .erp-campo {
+  flex: 0 1 22rem;
+}
+.cc-acoes-celular {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espaco-2);
+}
+.cc-colunas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--espaco-3);
+  align-items: start;
+}
+.cc-lista {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-lista > li + li {
+  border-top: 1px solid var(--cor-linha);
+}
+.cc-linha {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--espaco-2) var(--espaco-3);
+  width: 100%;
+  min-height: var(--alvo-controle);
+  padding: var(--espaco-2) var(--espaco-1);
+  border: 0;
+  border-radius: var(--raio-pequeno);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cc-linha:hover {
+  background: var(--cor-superficie);
+}
+.cc-linha:focus-visible {
+  outline: none;
+  box-shadow: var(--anel-foco);
+}
+.cc-linha--fixa {
+  cursor: default;
+}
+.cc-linha--fixa:hover {
+  background: none;
+}
+.cc-linha__texto {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.cc-linha__nome {
+  overflow-wrap: anywhere;
+  font-size: 0.9375rem;
+}
+.cc-linha__apoio {
+  font-size: 0.75rem;
+  color: var(--cor-texto-suave);
+}
+.cc-linha__lado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--espaco-2);
+}
+.cc-grupo {
+  display: grid;
+  gap: var(--espaco-2);
+}
+.cc-grupo + .cc-grupo {
+  margin-top: var(--espaco-3);
+  padding-top: var(--espaco-3);
+  border-top: 1px solid var(--cor-linha);
+}
+.casca .cc-titulo,
+.cc-titulo {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: var(--peso-forte);
+}
+.casca .cc-total,
+.cc-total {
+  margin: 0;
+  font-size: 0.875rem;
+}
+.cc-parte {
+  display: grid;
+  gap: var(--espaco-3);
+  padding-top: var(--espaco-3);
+  border-top: 1px solid var(--cor-linha);
+}
+.cc-campos {
+  display: grid;
+  gap: var(--espaco-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cc-sugestoes,
+.cc-itens-escolha,
+.cc-itens {
+  display: grid;
+  gap: var(--espaco-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cc-sugestao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espaco-2);
+  padding: var(--espaco-2) var(--espaco-3);
+  border: 1px solid var(--cor-linha);
+  border-radius: var(--raio-pequeno);
+}
+.cc-sugestao--escolhida {
+  border-color: var(--cor-borda);
+  background: var(--menu-ativo-fundo);
+}
+.cc-sugestao__texto {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+.cc-sugestao__lado {
+  display: flex;
+  align-items: center;
+  gap: var(--espaco-2);
+}
+.cc-itens-escolha > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--espaco-2);
+  padding: var(--espaco-1) 0;
+  border-bottom: 1px solid var(--cor-linha);
+}
+.cc-item__texto {
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+.cc-soma {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espaco-2);
+  font-size: 0.875rem;
+}
+.cc-arquivo,
+.cc-baixar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espaco-2);
+}
+.cc-baixar {
+  flex-basis: 100%;
+}
+.cc-quebra {
+  overflow-wrap: anywhere;
+}
+.cc-resultado {
+  display: grid;
+  gap: var(--espaco-3);
+}
+@media (max-width: 40rem) {
+  /* As quatro abas (com a contagem) rolam para o lado no celular, como as pílulas do período, sem alargar a página. */
+  .cc-tela .hor-abas__lista {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cc-tela .hor-abas__aba {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 48px;
+  }
+  .cc-filtros {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cc-colunas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cc-linha {
+    min-height: 48px;
+  }
+}

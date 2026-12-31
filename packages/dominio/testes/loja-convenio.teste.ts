@@ -64,7 +64,7 @@ import {
 import { cpfFicticio } from "../src/matricula-comum";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { erroDe } from "./ajudas";
-import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDoPapel, comNotaFiscal, conferenciaDoWorker, bancoDeTeste, mesaLivreDeTeste, notaEnviadaDoPedido, prepararDados, TODA_A_FILA, telefoneDeTeste } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, bancoDoPapel, comNotaFiscal, conferenciaDoWorker, loginDoWorker, mesaLivreDeTeste, notaEnviadaDoPedido, prepararDados, telefoneDeTeste, TODA_A_FILA } from "./apoio";
 import { anotarConvenios } from "./apoio-convenios";
 
 /** Desliga os convênios que o teste criou (apoio-convenios). */
@@ -980,10 +980,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     u.searchParams.set("options", "-c role=erp_app");
     app = criarBanco(u.href, 2);
     // O worker (encerra o pedido que venceu sem pagar, com o autor técnico da loja): no papel dele.
-    await sql`GRANT erp_worker TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
-    const w = new globalThis.URL(URL);
-    w.searchParams.set("options", "-c role=erp_worker");
-    worker = criarBanco(w.href, 2);
+    worker = await loginDoWorker(db, URL);
   });
   afterAll(async () => {
     await app.destroy();

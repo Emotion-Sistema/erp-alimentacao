@@ -58,7 +58,7 @@ import { RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
 import { aparenciaDoAviso, comoSaiDoAviso, destinoDoAviso } from "../src/central-de-alertas-comum";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import { erroDe } from "./ajudas";
-import { abrirBancoSoDoTeste, abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, recontarEnvelopesDoCaixa } from "./apoio";
+import { abrirBancoSoDoTeste, abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, recontarEnvelopesDoCaixa, urlDoLoginDoWorker } from "./apoio";
 
 let compartilhado: Banco;
 let iso: Awaited<ReturnType<typeof abrirBancoSoDoTeste>>;
@@ -525,9 +525,7 @@ describe("dois workers, o cadastro ao mesmo tempo e o que falha", () => {
     await lancarPagamentosSemCaixa(worker, { agora: await depoisDoFim(d) });
     const lancamento = (await doSemCaixa(d, "online"))!;
     // Passageiro: a trava do lançamento ocupada por outra conexão e o worker com lock_timeout curto (55P03): não conta.
-    const u = new URL(iso.url);
-    u.searchParams.set("options", "-c role=erp_worker -c lock_timeout=300");
-    const apressado = criarBanco(u.href, 2);
+    const apressado = criarBanco(urlDoLoginDoWorker(iso.url, "-c lock_timeout=300"), 2);
     try {
       await db.transaction().execute(async (trx) => {
         await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_recebivel:${lancamento}`}))`.execute(trx);

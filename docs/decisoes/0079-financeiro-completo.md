@@ -1713,6 +1713,90 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   sugestão, os dias úteis, as divergências e as leves L1 e L3), num worktree separado, com outro banco, desfeitas por cópia: todas
   deixaram algum teste vermelho (a da volta, só depois do reforço acima).
 
+## Adendo do PR 15 (31/12/2026): a tela da conciliação (sem migração, sem regra nova no servidor)
+### Decisão
+- Tela **Conciliação do extrato** em `/financeiro/conciliacao` (inventário da decisão 0042, nº 80: painel com gavetas), no menu
+  agrupado (grupo Vendas e caixa, depois de Valores a receber) e no aplicativo Financeiro, com o curto "Conciliação" e o ícone do
+  escudo. Vê com `financeiro.ver`; concilia, confirma os exatos, desfaz, importa, cadastra o modelo e estorna com
+  `financeiro.gerenciar` (o servidor diz em `podeConciliar` e `podeImportar`; a tela só esconde). Caixa, gerente que não é sócio e
+  supervisor não veem o item nem a tela (decisão 0041). Uma conta de banco por vez, com os períodos "Últimos 30 dias" (o padrão),
+  "Este mês", "Mês passado" e "Últimos 90 dias" (o servidor aceita até 93, D139).
+- **Os números** (linhas sem par, exatos para confirmar, divergências, conciliadas) levam à aba. **Aba Conciliar:** as duas colunas,
+  o extrato (as linhas que valem) e o sistema (os pagamentos, os valores a receber, os aportes só para quem tem `financeiro.socios`,
+  as outras pontas das transferências e os depósitos do cofre do período, com o total, `depositosDoCofre`), e o **saldo que o
+  banco informou** no arquivo (a comparação com o saldo calculado entra com o fluxo de caixa, PR 17; a tela diz isso). A linha abre
+  a gaveta: as sugestões (até 5), "Escolher à mão" (N para 1), a soma e a diferença, a observação obrigatória quando o valor é
+  diferente ou é o depósito do cofre (D134, D143) e "Conciliar". Conciliada: o par, o aviso da taxa que mudou depois (L3 da revisão
+  do PR 802) e "Desfazer" com motivo. **"Confirmar os exatos (N)"** é o botão forte da tela: a gaveta mostra os pares antes, e o
+  resultado diz os conciliados, os que já estavam e os que ficaram de fora (`ambiguas` e `puladas`, com "Abrir a linha").
+- **Aba Divergências:** sem par no sistema, sem par no extrato, valor diferente (com a observação e o "Desfazer") e **sem extrato
+  para conferir**, por janela, com o `avisoDeExtrato`; a janela que começa depois de hoje diz "Aguardando o próximo extrato" e não
+  "importe" (L7 da revisão do PR 802). **Aba Conciliadas:** as do período, as desfeitas também, com "Desfazer" à mão (D136).
+- **Conciliação restrita** (o aporte do sócio, para quem não é sócio; D147): só "Conciliada; só os sócios veem.", sem o aporte, sem
+  quem conciliou e sem "Desfazer".
+- **Aba Extratos importados** (D99): importar o OFX ou o CSV (com o modelo), cadastrar o modelo de colunas do CSV, e a gaveta da
+  importação com o resumo, as divergências, "Baixar o original" com o aviso do L3 da revisão do PR 787 ao lado ("O CSV original pode
+  ter fórmulas: abra com cuidado numa planilha") e "Estornar esta importação" com motivo. Com linha conciliada, o servidor recusa e a
+  tela mostra a mensagem dele; depois do estorno, o aviso das importações que ficaram incompletas (`aviso`).
+- **Proteção do envio:** a das outras telas do financeiro (`pendencias-das-contas.ts`): a pendência fica salva antes de enviar, por
+  operador e por alvo (a linha, a conciliação a desfazer, os exatos da conta, o envio do extrato da conta, o modelo, a importação a
+  estornar); "Descartar este envio" com confirmação; a resposta que chega depois de a gaveta fechar só relê a tela; os campos ficam
+  travados durante o envio (o duplo toque não envia duas vezes).
+- Sem migração e sem regra nova no servidor. Só uma entrada nova no `package.json` do domínio (`@erp/dominio/conciliacao`, o arquivo
+  comum do PR 14, sem banco), para a tela usar os tipos e os textos do servidor.
+
+### Escolhas da tela (reversíveis; aguardam o "ok" do coordenador e do responsável)
+- **D164. O 409 apaga a pendência nesta tela.** As rotas do extrato e da conciliação não levam chave de repetição nem código no 409
+  (o PR 14 e o PR 13 não pediram). O mesmo par ou o mesmo arquivo de novo voltam 200 sem gravar outra vez; desfazer, estornar e
+  cadastrar o modelo repetidos voltam 409 ("já foi desfeita", "já foi estornada", "já existe um modelo com este nome"), isto é, o
+  anterior entrou; os outros 409 daqui ("a linha já tem outro par", "a importação tem linha conciliada") são recusas que não mudam
+  com outro envio. Em todos, não há o que reenviar: a pendência sai. A falta de resposta, o 401 e o 5xx continuam guardando, e a
+  recusa clara (4xx) com mais de um envio também (a regra comum). Se o coordenador preferir o código no 409, é um PR do servidor.
+- **D165. O envio do extrato guarda a conta, o modelo e o nome do arquivo, nunca o arquivo** (até 5 MB não cabe na aba). Para
+  conferir, a pessoa envia o mesmo arquivo de novo: o servidor devolve a importação que já existe ("nada novo entrou").
+- **D166. A leitura confirma o envio:** a pendência do par sai quando a tela lida de novo mostra aquele par em vigor; a do desfazer,
+  quando mostra a conciliação desfeita; a do estorno, quando mostra a importação estornada.
+- **D167. "Aguardando o próximo extrato"** só quando a janela começa depois de hoje (no dia da loja), como pedido no L7; o aviso geral
+  "importe o extrato" só aparece se alguma janela precisa de importação, e o botão "Importar extrato" do bloco também.
+- **D168. A taxa que mudou depois (L3):** o aviso aparece quando algum valor a receber da conciliação tem o previsto em versão nova e
+  o valor previsto de agora é diferente do que a conciliação usou. A tela não desfaz nada sozinha. Limite: só para o valor a receber
+  que a leitura traz (data prevista no período, com a folga de 7 dias).
+- **D169. Escolher à mão:** os itens livres do mesmo sinal da linha (D141), os 60 de valor mais perto (depois o dia mais perto). Na
+  transferência, só as outras pontas que a leitura traz.
+- **D170. O saldo** é o da importação em vigor da conta com o saldo do dia mais recente, como veio no arquivo.
+
+### Revisão do PR 818 (aprovado com leves; decisões do coordenador)
+- **L1, o aviso da taxa:** "desfaça e concilie de novo" só quando o valor previsto de agora bate com o extrato; nos outros casos, "O
+  valor previsto mudou depois da conciliação; confira a taxa cadastrada." (D168 ajustada).
+- **L2:** para quem não é sócio, a ajuda do tipo de uma entrada não fala do aporte: "Se não reconhecer esta entrada, peça a um sócio
+  para conferir."
+- **L3 (num PR à parte, no arquivo comum das pendências):** ao entrar, apagam-se as pendências de outro operador na aba.
+- **L4:** o aviso do "confirmar os exatos" que pode ter entrado sai quando a leitura não mostra mais nenhum par daquele lote livre e
+  exato (os que entraram ficam em vigor; os que o servidor pulou deixam de ser confirmáveis).
+- **L5:** os itens que só aguardam o próximo extrato ficam fora do número de Divergências (o do topo e o da aba); continuam
+  listados no bloco "Sem extrato para conferir".
+- **L6:** quando a tela foi lida depois do envio e o par não está em vigor, o aviso diz que o envio não entrou ("toque em Conciliar
+  para enviar de novo"), e não mais "confere sem gravar de novo".
+
+### Limites conhecidos
+- **A transferência à mão** só oferece a outra ponta que a leitura do PR 14 manda (`outrasLinhas` traz só as linhas que alguma
+  sugestão usa: o mesmo valor trocado, até 3 dias úteis). Uma transferência com a outra ponta mais longe que isso não dá para
+  conciliar pela tela até a leitura mandar as outras linhas sem par (um ajuste pequeno no servidor, para outro PR).
+- O modelo de colunas de cada banco continua dependendo do arquivo de exemplo de verdade (pergunta R2).
+
+### Evidência
+- `apps/gestao/testes-tela/conciliacao.spec.ts` (Playwright, dados fictícios de `conciliacao-dados.ts` pelo caminho de verdade):
+  as duas colunas e o saldo; a restrita para o financeiro e o aporte para o sócio; confirmar os exatos com o par que ficou ambíguo
+  depois da leitura (um pagamento igual gravado no meio); a sugestão N para 1; à mão com valor diferente (a observação obrigatória),
+  a divergência "valor diferente" e desfazer com motivo; o depósito do cofre com observação, o duplo toque (um envio só) e o total; a
+  resposta perdida (o aviso fica sem leitura; tocar de novo volta "já estava conciliado"); as divergências, com o "importe" e o
+  "aguardando"; importar o OFX com a resposta perdida, o mesmo arquivo de novo sem duplicar e o "Descartar"; o original com o aviso e
+  o download como anexo; o estorno recusado com linha conciliada e o estorno com o aviso das incompletas; o modelo do CSV e o CSV
+  recusado no período do OFX; caixa e gerente sem o item, sem a tela e com a API recusando; a leitura que falha; o celular.
+- `apps/gestao/testes/conciliacao-tela.teste.ts` (sem banco): a janela "aguardando", a taxa que mudou depois, o par em vigor, o corpo
+  do envio e a resposta que apaga ou guarda a pendência.
+- `ajuda-nos-campos.spec.ts`: os campos da conta, do importar, do modelo, do conciliar à mão, do desfazer e do estorno.
+
 ## Adendo do PR 18 (31/12/2026): o Resultado do mês (H2, H14, H15 e H19 do plano)
 ### Decisão
 - **Só leitura, sem migração** (nenhuma tabela, vista ou índice novo; a 0236 não foi usada). Um resultado **gerencial**: não é
