@@ -100,6 +100,57 @@ afterAll(async () => {
   await db.destroy();
 });
 
+describe("receber com o turno da tela (revisão do PR 784, L2 e L3)", () => {
+  it("o recebimento que sai com o login de B e o turno da tela de A é recusado com turno_outro; nada é pago", async () => {
+    const a = await novoCaixaAberto();
+    const b = await novoCaixaAberto();
+    const { pedidoId } = await pedidoEnviado([[1990, 1]]);
+    const d = { pedidoId, forma: "pix", valorCentavos: 1990, chave: ch(), turno: a.sessaoId };
+    const e = await erroDe(receberPagamento(db, b.ator, d));
+    expect(e.dados).toEqual({ codigo: "turno_outro" });
+    expect((await calcularConta(db, pedidoId)).saldoCentavos).toBe(1990);
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe("0");
+    // Com o turno certo, recebe no caixa de A; o toque duplo cobra uma vez.
+    expect((await receberPagamento(db, a.ator, d)).saldoCentavos).toBe(0);
+    expect((await receberPagamento(db, a.ator, d)).saldoCentavos).toBe(0);
+    const pagos = (await sql<{ id: number; sessao_id: number }>`SELECT id, sessao_id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows;
+    expect(pagos.map((p) => p.sessao_id)).toEqual([a.sessaoId]);
+    // O estorno com o turno de A, saindo com o login de B: recusado, nada estornado.
+    const estorno = { pagamentoId: pagos[0]!.id, motivo: "Cobrado errado", autorizacao: sup, turno: a.sessaoId };
+    expect((await erroDe(estornarPagamento(db, b.ator, estorno))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_pagamento_estorno WHERE pagamento_id = ${pagos[0]!.id}`.execute(db)).rows[0]!.n).toBe("0");
+    expect((await estornarPagamento(db, a.ator, estorno)).saldoCentavos).toBe(1990);
+  });
+
+  it("pela API o turno é obrigatório no receber, no estorno e no Pago da conta zerada: sem ele, turno_outro", async () => {
+    const API = { exigirTurno: true };
+    const a = await novoCaixaAberto();
+    const { pedidoId, itemIds } = await pedidoEnviado([[1500, 1], [500, 1]]);
+    const recebe = { pedidoId, forma: "pix", valorCentavos: 1500, chave: ch() };
+    expect((await erroDe(receberPagamento(db, a.ator, recebe, API))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await calcularConta(db, pedidoId)).saldoCentavos).toBe(2000);
+    await receberPagamento(db, a.ator, { ...recebe, turno: a.sessaoId }, API);
+    const pagamentoId = (await sql<{ id: number }>`SELECT id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+    const estorno = { pagamentoId, motivo: "Cobrado errado", autorizacao: sup };
+    expect((await erroDe(estornarPagamento(db, a.ator, estorno, API))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await estornarPagamento(db, a.ator, { ...estorno, turno: a.sessaoId }, API)).saldoCentavos).toBe(2000);
+    // Tudo em cortesia: o Pago da conta zerada também pede o turno.
+    await aplicarDesconto(db, caixa, { pedidoId, tipo: "cortesia", itens: itemIds.map((itemId) => ({ itemId, quantidade: 1 })), motivo: "Cortesia da casa", autorizacao: sup, chave: ch() });
+    expect((await erroDe(quitarSemValor(db, a.ator, { pedidoId }, API))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await quitarSemValor(db, a.ator, { pedidoId, turno: a.sessaoId }, API)).quitada).toBe(true);
+  });
+
+  it("marcar Pago da conta zerada com o turno de outro caixa: recusado com turno_outro", async () => {
+    const a = await novoCaixaAberto();
+    const b = await novoCaixaAberto();
+    const { pedidoId, itemIds } = await pedidoEnviado([[990, 1]]);
+    await aplicarDesconto(db, caixa, { pedidoId, tipo: "cortesia", itens: [{ itemId: itemIds[0]!, quantidade: 1 }], motivo: "Cortesia da casa", autorizacao: sup, chave: ch() });
+    expect((await erroDe(quitarSemValor(db, b.ator, { pedidoId, turno: a.sessaoId }))).dados).toEqual({ codigo: "turno_outro" });
+    expect((await calcularConta(db, pedidoId)).quitada).toBe(false);
+    expect((await quitarSemValor(db, a.ator, { pedidoId, turno: a.sessaoId })).quitada).toBe(true);
+  });
+});
+
 describe("receber e marcar Pago", () => {
   it("pagamento misto fecha no centavo, com troco; Pago + Entregue fecha o pedido", async () => {
     const { pedidoId, rodadaId } = await pedidoEnviado([[2990, 1], [1500, 2]]);

@@ -366,10 +366,10 @@ test.describe("telas internas do administrador", () => {
   test("cadastros: fornecedores", async ({ page }) => {
     await page.goto("/cadastros/fornecedores");
     await page.getByRole("button", { name: "Novo fornecedor" }).click();
-    await conferirAjuda(page, "novo fornecedor", 8);
+    await conferirAjuda(page, "novo fornecedor", 9);
     await page.getByRole("button", { name: "Cancelar" }).click();
     await page.getByRole("button", { name: /^Editar / }).first().click();
-    await conferirAjuda(page, "editar fornecedor", 8);
+    await conferirAjuda(page, "editar fornecedor", 9);
     await semEstouroDeLargura(page);
   });
 

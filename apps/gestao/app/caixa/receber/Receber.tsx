@@ -18,7 +18,8 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
-import { reais, textoDaEspera, type ContaNoPainel, type SituacaoNoPainel } from "@erp/dominio/caixa";
+import { MSG_TURNO_OUTRO, reais, textoDaEspera, type ContaNoPainel, type SituacaoNoPainel } from "@erp/dominio/caixa";
+import { usarTurnoDaTela } from "../turno-da-tela";
 import { chamar } from "../../chamar";
 import {
   AbasDeVisoes,
@@ -82,6 +83,7 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
   const [pagina, setPagina] = useState(1);
   const [agora, setAgora] = useState(() => Date.now());
   const celular = usarCelular();
+  const { antiga } = usarTurnoDaTela();
 
   const novaLeitura = usarOrdemDasLeituras();
   const recarregar = useCallback(async () => {
@@ -146,6 +148,11 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
           <p className="hor-tela__intro">As contas que esperam pagamento há mais tempo ficam no topo. Toque em Receber para abrir a conta.</p>
         </div>
       </header>
+      {antiga && (
+        <Aviso tipo="perigo" data-testid="tela-antiga">
+          {MSG_TURNO_OUTRO}
+        </Aviso>
+      )}
       {ok && (
         <Aviso tipo="sucesso">
           <span role="status">{ok}</span>

@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 import { lerDados } from "./rodar-dados";
 
 /**
@@ -94,7 +94,7 @@ test("caixa, Receber: a senha na lista de contas (coluna e cartão) e a busca pe
     await expect(conta).toBeVisible();
     await semEstouroDeLargura(page);
     await foto(page, `caixa-contas-${t.nome}`, info);
-    if (abriu && t.nome === "computador") await page.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-senha-lista-fechar-${Date.now()}` } });
+    if (abriu && t.nome === "computador") await page.request.post("/api/caixa/fechar", { data: { turno: await turnoDoCaixa(page.request), contado: {}, deixado: {}, chave: `tela-senha-lista-fechar-${Date.now()}` } });
     await contexto.close();
   }
 });

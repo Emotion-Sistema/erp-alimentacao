@@ -82,6 +82,28 @@ export type SituacaoDoCaixa = {
    */
   operadorId: number;
 };
+/**
+ * O código explícito do 409 em que a chave JÁ LANÇOU um movimento para este operador, neste turno (vai em `dados.codigo`): a
+ * tela do caixa só apaga a pendência com 2xx ou com este código. Os outros 409 ("Abra o caixa antes.", "Chave já usada." de
+ * outro operador) não dizem o que houve com a chave (revisão do PR 754).
+ */
+export const CODIGO_JA_LANCADO = "ja_lancado";
+/**
+ * O 409 em que a chave lançou o movimento num turno PASSADO deste operador, e nada entrou no de agora: a tela apaga a
+ * pendência, troca a chave e pede para conferir e lançar de novo, se precisar (senão o operador ficaria preso na mesma chave).
+ */
+export const CODIGO_JA_LANCADO_OUTRO_TURNO = "ja_lancado_outro_turno";
+/** O 409 do número de envelope já usado: recusa clara (nada entrou); a tela diz para usar outro envelope. */
+export const CODIGO_ENVELOPE_REPETIDO = "envelope_repetido";
+/**
+ * O 409 do turno que a tela mandou e que não é o turno aberto de quem está logado agora (outra pessoa entrou em outra aba do
+ * mesmo navegador, ou o turno fechou): a tela trata como aba antiga e não lança nada.
+ */
+export const CODIGO_TURNO_OUTRO = "turno_outro";
+/** A frase do `turno_outro` (o servidor e a tela usam a mesma). */
+export const MSG_TURNO_OUTRO = "O caixa mudou desde que esta tela abriu (outra pessoa entrou neste navegador, ou o turno mudou). Atualize a página para continuar.";
+/** O que a tela mostra no `envelope_repetido`. */
+export const MSG_ENVELOPE_REPETIDO = "Este envelope já foi usado. Use outro.";
 /** `repetido`: a chave já tinha lançado este mesmo movimento; nada entrou de novo (a resposta de antes se perdeu). */
 export type RespostaDoMovimento = SituacaoDoCaixa & { repetido?: true };
 

@@ -6,12 +6,15 @@ import { BotaoExemplos, Campo } from "../Campo";
 import { chamar } from "../chamar";
 import { ConfirmarCodigoDoAplicativo } from "../CampoCodigo6";
 import { CodigoDeLiberacao } from "../liberar-aparelho/CodigoDeLiberacao";
+import { usarJsPronto } from "../usar-js-pronto";
 
 type RespostaEntrada = { segundoFator?: string; segundoFatorConfigurado?: boolean; erro?: string; dados?: { aparelhoNaoLiberado?: boolean } };
 
 export function FormularioEntrada() {
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  // A marca de que o JavaScript carregou (`data-js="pronto"`; os testes de tela esperam por ela antes de tocar em Entrar).
+  const jsPronto = usarJsPronto();
   const [pedirCodigo, setPedirCodigo] = useState(false);
   // Senha provisória ("Definir nova senha", decisão 0011): o servidor não abre a sessão e pede a senha nova; o usuário e a
   // provisória ficam só na memória da página, para o segundo envio.
@@ -118,7 +121,7 @@ export function FormularioEntrada() {
   // padrão do navegador, um GET com o usuário e a SENHA no endereço (que fica no histórico do aparelho). Assim vão no corpo,
   // e a página só avisa para tentar de novo; quem entra é sempre o `enviar` (a API de sessão, com o limite de tentativas).
   return (
-    <form method="post" action="/entrar?sem-js=1" onSubmit={enviar} noValidate>
+    <form method="post" action="/entrar?sem-js=1" onSubmit={enviar} noValidate data-js={jsPronto ? "pronto" : undefined}>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       {liberado && (
         <Aviso tipo="sucesso" data-testid="aparelho-liberado">
