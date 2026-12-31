@@ -419,7 +419,7 @@ export async function estornarImportacaoDoExtrato(
   db: Banco,
   ator: Ator | null,
   dados: unknown,
-): Promise<ImportacaoDoExtrato & { incompletas: number[]; aviso: string | null }> {
+): Promise<ImportacaoDoExtrato & { incompletas: number[]; naoConferidas: number[]; aviso: string | null }> {
   const quem = await daUnidade(db, ator, "financeiro.gerenciar");
   const d = validar(esquemaEstornar, dados);
   try {
@@ -430,6 +430,23 @@ export async function estornarImportacaoDoExtrato(
         FROM fin_extrato_importacao i WHERE i.id = ${d.importacaoId} AND i.unidade_id = ${quem.unidadeId}`.execute(trx)).rows[0];
       if (!i) throw new ErroDeRegra("nao_encontrado", "Importação não encontrada.");
       if (i.estornada) throw new ErroDeRegra("conflito", "Esta importação já foi estornada.");
+      // Linha conciliada em vigor (PR 14, migração 0239): desfaça a conciliação antes. Sob a mesma trava da conciliação; o banco
+      // confere de novo no gatilho do estorno.
+      const conc = (
+        await sql<{ n: number; aportes: number }>`
+          SELECT count(*)::int AS n, count(*) FILTER (WHERE v.tipo = 'aporte_socio')::int AS aportes
+          FROM fin_extrato_linha l JOIN fin_conciliacao_linha cl ON cl.linha_id = l.id JOIN fin_conciliacao_vigente v ON v.id = cl.conciliacao_id
+          WHERE l.importacao_id = ${i.id}`.execute(trx)
+      ).rows[0]!;
+      const conciliadas = conc.n;
+      if (conciliadas) {
+        const quantas = conciliadas === 1 ? "1 linha conciliada" : `${conciliadas} linhas conciliadas`;
+        // A conciliação do aporte do sócio só um sócio desfaz; para quem não vê o movimento dos sócios, sem dizer o que é (L4 da
+        // revisão do PR 802).
+        if (conc.aportes && !pode(quem.cargoAtivo, "financeiro.socios"))
+          throw new ErroDeRegra("conflito", `A importação tem ${quantas}: um sócio precisa desfazer a conciliação antes de estornar.`);
+        throw new ErroDeRegra("conflito", `A importação tem ${quantas}: desfaça ${conciliadas === 1 ? "a conciliação" : "as conciliações"} antes de estornar.`);
+      }
       await sql`INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES (${i.id}, ${d.motivo}, ${quem.usuarioId})`.execute(trx);
       await auditar(trx, {
         usuarioId: quem.usuarioId,
@@ -441,46 +458,66 @@ export async function estornarImportacaoDoExtrato(
         ip: quem.ip,
       });
       // As outras importações da conta que tinham linhas desta (contadas como "já importadas" ou divergentes): o arquivo delas é
-      // lido de novo e, se alguma linha ficou sem uma que vale, a pessoa é avisada para enviar de novo (o reenvio completa).
-      const incompletas = await incompletasDepoisDoEstorno(trx, quem.unidadeId, i.id);
-      const aviso = !incompletas.length
-        ? null
-        : incompletas.length === 1
-          ? `A importação ${incompletas[0]} tinha linhas desta. Envie de novo esse arquivo para completar.`
-          : `As importações ${incompletas.slice(0, -1).join(", ")} e ${incompletas[incompletas.length - 1]} tinham linhas desta. Envie de novo esses arquivos para completar.`;
-      return { ...(await importacoes(trx, quem.unidadeId, { id: i.id }))[0]!, incompletas, aviso };
+      // lido de novo e, se alguma linha ficou sem uma que vale, a pessoa é avisada para enviar de novo (o reenvio completa). A que
+      // não deu para ler de novo também entra no aviso (L3 da revisão do PR 787: nada pula em silêncio).
+      const { incompletas, naoConferidas } = await incompletasDepoisDoEstorno(trx, quem.unidadeId, i.id);
+      const lista = (x: number[]) => (x.length === 1 ? `${x[0]}` : `${x.slice(0, -1).join(", ")} e ${x[x.length - 1]}`);
+      const partes = [
+        incompletas.length === 0
+          ? null
+          : incompletas.length === 1
+            ? `A importação ${incompletas[0]} tinha linhas desta. Envie de novo esse arquivo para completar.`
+            : `As importações ${lista(incompletas)} tinham linhas desta. Envie de novo esses arquivos para completar.`,
+        naoConferidas.length === 0
+          ? null
+          : naoConferidas.length === 1
+            ? `Não deu para ler de novo o arquivo da importação ${naoConferidas[0]}: confira se ela ficou incompleta e, se ficou, envie o arquivo de novo.`
+            : `Não deu para ler de novo os arquivos das importações ${lista(naoConferidas)}: confira se elas ficaram incompletas e, se ficaram, envie os arquivos de novo.`,
+      ].filter((x): x is string => x !== null);
+      const aviso = partes.length ? partes.join(" ") : null;
+      return { ...(await importacoes(trx, quem.unidadeId, { id: i.id }))[0]!, incompletas, naoConferidas, aviso };
     });
   } catch (e) {
     traduzir(e);
   }
 }
 
-async function incompletasDepoisDoEstorno(trx: Banco, unidadeId: number, estornadaId: number): Promise<number[]> {
+/**
+ * As outras importações da conta que tinham linhas da estornada e ficaram incompletas (o arquivo delas tem linha que não tem mais
+ * uma linha que vale). Leves da revisão do PR 787: L1, a que tinha divergência entra mesmo sem o período cruzar (a linha divergente
+ * tem outro dia); L2, o arquivo de cada uma é trazido à parte, uma de cada vez (até 5 MB cada, nunca todos juntos na memória); L3,
+ * a que não dá para ler de novo (o modelo de colunas sumiu, o leitor mudou) não pula em silêncio: vai em `naoConferidas`.
+ */
+async function incompletasDepoisDoEstorno(trx: Banco, unidadeId: number, estornadaId: number): Promise<{ incompletas: number[]; naoConferidas: number[] }> {
   const candidatas = (
-    await sql<{ id: number; formato: string; arquivo: Buffer; modelo_id: number | null; conta_id: number }>`
-      SELECT o.id, o.formato, o.arquivo, o.modelo_id, o.conta_id
+    await sql<{ id: number; formato: string; modelo_id: number | null; conta_id: number }>`
+      SELECT o.id, o.formato, o.modelo_id, o.conta_id
       FROM fin_extrato_importacao e JOIN fin_extrato_importacao o ON o.conta_id = e.conta_id AND o.id <> e.id
-      WHERE e.id = ${estornadaId} AND o.inicio <= e.fim AND o.fim >= e.inicio AND o.linhas_ja_importadas + o.linhas_divergentes > 0
+      WHERE e.id = ${estornadaId}
+        AND ((o.inicio <= e.fim AND o.fim >= e.inicio AND o.linhas_ja_importadas > 0) OR o.linhas_divergentes > 0)
         AND NOT EXISTS (SELECT 1 FROM fin_extrato_estorno x WHERE x.importacao_id = o.id)
       ORDER BY o.id`.execute(trx)
   ).rows;
-  if (!candidatas.length) return [];
+  const saida = { incompletas: [] as number[], naoConferidas: [] as number[] };
+  if (!candidatas.length) return saida;
   const amanha = await amanhaNaLoja(trx, unidadeId);
-  const saida: number[] = [];
   for (const c of candidatas) {
     let lido: ExtratoLido;
     try {
-      if (c.formato === "ofx") lido = lerOfx(c.arquivo, amanha);
+      const arquivo = (await sql<{ arquivo: Buffer }>`SELECT arquivo FROM fin_extrato_importacao WHERE id = ${c.id}`.execute(trx)).rows[0]!.arquivo;
+      if (c.formato === "ofx") lido = lerOfx(arquivo, amanha);
       else {
         const modelo = (await modelosDaLoja(trx, unidadeId, c.modelo_id!))[0];
-        if (!modelo) continue;
-        lido = lerCsvDoExtrato(c.arquivo, modelo, amanha);
+        if (!modelo) throw new Error("modelo de colunas não encontrado");
+        lido = lerCsvDoExtrato(arquivo, modelo, amanha);
       }
-    } catch {
-      // O arquivo foi lido quando entrou; se hoje não lê mais (regra nova do leitor), não dá para dizer: fica de fora do aviso.
+    } catch (e) {
+      // Um erro do banco (a conexão, a trava) sobe; o arquivo que não lê mais (regra nova do leitor, o modelo sumiu) vai no aviso.
+      if ((e as { code?: string }).code) throw e;
+      saida.naoConferidas.push(c.id);
       continue;
     }
-    if ((await classificar(trx, c.conta_id, lido.linhas)).novas.length) saida.push(c.id);
+    if ((await classificar(trx, c.conta_id, lido.linhas)).novas.length) saida.incompletas.push(c.id);
   }
   return saida;
 }

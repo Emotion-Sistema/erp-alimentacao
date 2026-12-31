@@ -226,6 +226,17 @@ BEGIN
 END $$;
 CREATE TRIGGER fin_conta_pagar_baixa_estorno_do_socio BEFORE INSERT ON fin_conta_pagar_baixa_estorno FOR EACH ROW EXECUTE FUNCTION fin_conta_pagar_baixa_estorno_do_socio();
 
+-- O pagamento pelo sócio não passou por conta nenhuma da empresa: não se concilia com o extrato (a conciliação da 0239 compara a
+-- conta do pagamento com a da linha, e a conta nula passaria).
+CREATE FUNCTION fin_conciliacao_item_sem_socio() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF NEW.baixa_id IS NOT NULL AND EXISTS (SELECT 1 FROM fin_conta_pagar_baixa b WHERE b.id = NEW.baixa_id AND b.conta_financeira_id IS NULL) THEN
+    RAISE EXCEPTION 'O pagamento feito com o dinheiro do sócio não passou pelo banco: não se concilia com o extrato.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER fin_conciliacao_item_sem_socio BEFORE INSERT ON fin_conciliacao_item FOR EACH ROW EXECUTE FUNCTION fin_conciliacao_item_sem_socio();
+
 -- ---------------------------------------------------------------- o movimento dos sócios
 
 -- A regra da 0220, com o que o 6b acrescenta: o aporte informado na entrada é lançado em nome de quem deu a entrada (que não é

@@ -180,6 +180,14 @@ describe("migração 0243: o já pago na entrada, o pagamento pelo sócio e a fa
       expect(await q("SELECT socio_movimento_id, conta_financeira_id, principal_centavos::text AS p FROM fin_conta_pagar_baixa WHERE conta_id = $1", [outra])).toEqual([{ socio_movimento_id: m, conta_financeira_id: null, p: "1000" }]);
       // Esse pagamento não se estorna sozinho; o estorno do aporte o estorna junto.
       const doSocio = (await q<{ id: string }>("SELECT id::text FROM fin_conta_pagar_baixa WHERE socio_movimento_id = $1", [m]))[0]!.id;
+      // E não se concilia com o extrato (não passou pelo banco).
+      await x.query("BEGIN");
+      try {
+        const conc = (await x.query("INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES ($1, 'baixa', 1, -1000, -1000, 'uma', $2) RETURNING id", [b.unidade, b.pessoas.financeiro])).rows[0]!.id as string;
+        await expect(x.query("INSERT INTO fin_conciliacao_item (conciliacao_id, baixa_id) VALUES ($1, $2)", [conc, doSocio])).rejects.toThrow(/não passou pelo banco: não se concilia com o extrato/);
+      } finally {
+        await x.query("ROLLBACK");
+      }
       await expect(x.query("INSERT INTO fin_conta_pagar_baixa_estorno (baixa_id, motivo, por) VALUES ($1, 'Errado', $2)", [doSocio, b.pessoas.dono])).rejects.toThrow(/estorna o aporte/);
       await x.query("INSERT INTO fin_socio_movimento_estorno (movimento_id, motivo, por) VALUES ($1, 'Foi a empresa', $2)", [m, b.pessoas.dono]);
       expect((await q<{ motivo: string }>("SELECT motivo FROM fin_conta_pagar_baixa_estorno WHERE baixa_id = $1", [doSocio]))[0]!.motivo).toBe("Aporte do sócio estornado: Foi a empresa");

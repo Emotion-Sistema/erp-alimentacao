@@ -357,6 +357,12 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/financeiro/extratos/arquivo", acao: "financeiro.ver", chamar: (c) => r.baixarArquivoDoExtrato(req(`/api/financeiro/extratos/arquivo?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/extratos/modelos", acao: "financeiro.gerenciar", chamar: (c) => r.cadastrarModeloDeExtratoRota(req("/api/financeiro/extratos/modelos", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/extratos/estornar", acao: "financeiro.gerenciar", chamar: (c) => r.estornarImportacaoDoExtratoRota(req("/api/financeiro/extratos/estornar", "POST", c, {})) },
+  // A conciliação do extrato (E30 PR 14, decisão 0079, H8): ver com financeiro.ver; conciliar, confirmar os exatos e desfazer com
+  // financeiro.gerenciar.
+  { metodo: "GET", caminho: "/api/financeiro/conciliacao", acao: "financeiro.ver", chamar: (c) => r.verConciliacaoRota(req(`/api/financeiro/conciliacao?contaId=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/conciliacao", acao: "financeiro.gerenciar", chamar: (c) => r.conciliarExtratoRota(req("/api/financeiro/conciliacao", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/conciliacao/exatos", acao: "financeiro.gerenciar", chamar: (c) => r.confirmarExatosDoExtratoRota(req("/api/financeiro/conciliacao/exatos", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/conciliacao/desfazer", acao: "financeiro.gerenciar", chamar: (c) => r.desfazerConciliacaoDoExtratoRota(req("/api/financeiro/conciliacao/desfazer", "POST", c, {})) },
   // As taxas do cartão e os valores a receber (E30 PR 11, H16 com a resposta R4): ver com financeiro.ver; cadastrar e mudar a taxa
   // com financeiro.gerenciar (os sócios, o administrador, o financeiro e o programador). Corpo vazio: nada muda.
   { metodo: "GET", caminho: "/api/financeiro/valores-a-receber", acao: "financeiro.ver", chamar: (c) => r.verValoresAReceberRota(req("/api/financeiro/valores-a-receber", "GET", c)) },

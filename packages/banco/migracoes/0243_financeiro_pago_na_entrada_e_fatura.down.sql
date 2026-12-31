@@ -28,6 +28,7 @@ DROP TRIGGER fin_cartao_da_baixa ON fin_conta_pagar_baixa;
 DROP TRIGGER fin_conta_pagar_fatura_tem_fechamento ON fin_conta_pagar;
 DROP TRIGGER fin_conta_cartao_com_fatura ON fin_conta;
 DROP TRIGGER fin_conta_pagar_baixa_estorno_do_socio ON fin_conta_pagar_baixa_estorno;
+DROP TRIGGER fin_conciliacao_item_sem_socio ON fin_conciliacao_item;
 DROP FUNCTION fin_compra_pagar_na_entrada(integer);
 DROP FUNCTION fin_cartao_fatura_fechar(bigint);
 DROP FUNCTION fin_socio_movimento_depois();
@@ -36,6 +37,7 @@ DROP FUNCTION fin_cartao_fatura_incluir(integer, date, bigint, text, bigint, int
 DROP FUNCTION fin_conta_pagar_fatura_tem_fechamento();
 DROP FUNCTION fin_conta_cartao_com_fatura();
 DROP FUNCTION fin_conta_pagar_baixa_estorno_do_socio();
+DROP FUNCTION fin_conciliacao_item_sem_socio();
 DROP TABLE fin_cartao_fatura_fechamento;
 DROP TABLE fin_cartao_fatura_item;
 DROP TABLE fin_cartao_fatura;
