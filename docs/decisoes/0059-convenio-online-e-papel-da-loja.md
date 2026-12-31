@@ -1141,6 +1141,204 @@ baixa sem linhas.
 - a recusa do totem fora do `fichaNaoConferiu`;
 - o consumo fora do `fichaNaoConferiu`.
 
+## Adendo S7a (30/12/2026, migração 0215): a loja só muda a cobrança do próprio cliente (o limite L3 da S4)
+
+**O furo, reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja encerrava a cobrança online de OUTRO cliente com
+`UPDATE loja_pagamento SET estado = 'falhou'`, no Pix dele ainda esperando o pagamento. O gatilho da 0175 só recusava "pago",
+"a devolver" e "devolvido". Com a cobrança encerrada:
+- a S4 deixava soltar a reserva;
+- o fim 'cancelado' do pedido também passava;
+- quando o cliente pagava, o pedido não ia para a cozinha.
+O worker cria a devolução quando confere a cobrança encerrada (veja abaixo), mas o cliente ficava sem o pedido.
+
+**A correção.** A loja só muda a cobrança de um pedido cujo link ela tem NESTA transação. Isso vale para o estado, o motivo, o
+fim, o txid, o copia e cola e a validade.
+- Todo encerramento que a loja faz acontece dentro do "Pagar": o Pix que o provedor não gerou, o cartão recusado, o cartão
+  incerto e a passagem a "aguardando". Ali o código tem o segredo do link que acabou de criar.
+- O código põe o segredo na transação (`comOLinkDoCliente`, que faz `set_config('erp.loja_link', segredo, true)` e vale só até o
+  fim dela).
+- O gatilho `loja_pagamento_so_do_proprio_link` (BEFORE UPDATE, só para `erp_loja`, SECURITY DEFINER com o caminho fixo) confere
+  que o sha256 de `loja-acompanhar:` mais o segredo, o mesmo `resumoDoSegredo` de loja-acompanhar.ts, é um link daquele pedido.
+- O banco só guarda o resumo. A loja invadida não tem o segredo dos outros clientes; só um processo da loja invadido em memória
+  veria os pedidos que estão sendo feitos naquele instante.
+- O que o worker faz (o vencido, o sem confirmação, a conferência) e o que o totem faz gravam em outro papel e não mudam.
+- O pedido da conferência (`conferir_pedido_em`) continua livre: ele só pede ao worker que consulte o provedor.
+- O nome do gatilho vem depois dos outros da cobrança: as recusas deles (o "pago" pela loja, a transição que não existe, o txid
+  já gravado) continuam aparecendo primeiro.
+
+**O link também só nasce do próprio pedido (achado ao montar os testes).** A loja inseria um link seu (o resumo de um segredo
+que ela escolhia) em QUALQUER pedido online e, com esse link, passava pela regra acima. Agora o gatilho
+`loja_pedido_link_so_para_o_proprio` (BEFORE INSERT, só para `erp_loja`) só aceita o link:
+- do pedido que a loja grava nesta transação (o "Pagar");
+- do pedido da chave do carrinho que a loja tem nesta transação (o "Pagar" repetido, com a mesma chave e o mesmo corpo; o código
+  põe `erp.loja_chave`, e o banco confere por `loja_chave_resumo`);
+- de um pedido da conta da sessão que a loja tem nesta transação (o "Acompanhar" da lista da conta; o código põe
+  `erp.loja_sessao`, e o banco confere por `loja_sessao_da_conta`).
+A chave do carrinho e a sessão ficam só no aparelho do cliente; o banco guarda o resumo.
+
+**O cliente nunca fica sem o pedido e sem a devolução (conferido).** Para a cobrança já encerrada (um caso de antes da 0215, ou
+uma corrida) que o banco disser paga, já havia dois caminhos:
+- o worker confere as encerradas do Pix (a janela de `encerradasMinutos`, e enquanto o banco não responder depois da validade)
+  e leva a cobrança a "a devolver", com a devolução criada;
+- o aviso assinado do banco faz o mesmo.
+Os dois estão testados. Nada novo foi preciso.
+
+**Testes.** `packages/dominio/testes/loja-cobranca-so-do-proprio.teste.ts` (papéis reais `erp_loja` e `erp_worker`):
+- **O ataque:** encerrar o Pix de outro cliente é recusado sem link, com o link de outro pedido, com um segredo inventado, com
+  o segredo vazio e com o link posto numa transação anterior. O vencido, o motivo e o fim também são recusados. A reserva não é
+  solta. O cliente paga e o pedido vai para a cozinha.
+- **O encerramento pela loja sem o link** (o código de antes): recusado.
+- **Os caminhos de verdade:** o Pix gerado (aguardando, com o txid); o pedido da conferência sem link; o Pix que o provedor não
+  gerou (falhou pela loja com o link, a reserva solta e o pedido cancelado); o vencido pelo worker.
+- **A devolução:** a cobrança encerrada que o banco diz paga vira devolução, pelo worker e pelo aviso assinado.
+- **O link:** a loja não cria um link dela no pedido de outro cliente: sem nada, com uma chave de carrinho que não é a do pedido
+  ou com uma sessão que não existe, recusado. Sem o link, não muda a cobrança. Com a chave de verdade, o link nasce.
+- `loja-pago-so-provedor.teste.ts` (a saída sem dinheiro com o link) e `loja-preco-revisao.teste.ts` (o ataque monta o próprio
+  pedido e o link dele, para medir a recusa do "pago") foram ajustados.
+- `loja-estoque-so-da-propria-baixa.teste.ts` e `loja-convenio.teste.ts` passam o link no encerramento pela loja.
+- `packages/banco/testes/migracao-0215.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 9, todas vermelhas:
+- sem a conferência do link;
+- o link de qualquer pedido valendo na cobrança;
+- só o estado conferido;
+- o Pix gerado sem o link;
+- o Pix não gerado sem o link;
+- o link de qualquer pedido aceito na inserção;
+- qualquer chave de carrinho valendo;
+- o "Pagar" repetido sem a chave;
+- o link da conta sem a sessão.
+
+**Limites.**
+- O processo da loja invadido em memória vê os segredos dos pedidos em andamento naquele instante; isso é inerente a quem
+  atende o cliente.
+- **Entrar na conta da vítima** (revisão do PR 773, L2; corrigido na revisão da 2ª rodada): a própria loja invadida, sabendo
+  só o e-mail do cliente, gera o código de entrada (ela sorteia e grava o código em `cliente_codigo`), entra na conta dele e
+  ganha uma sessão de verdade. Com ela, pela regra do "Acompanhar" da lista da conta, cria um link dos pedidos daquela conta e,
+  com o link, encerra a cobrança deles. Para o banco, quem entrou é o próprio cliente. É um limite do papel da loja, AINDA
+  ABERTO: o M1 da revisão do PR 470 (acima, "entrar com um e-mail conhecido"), cuja solução é o worker sortear e enviar o
+  código. Vale só para quem tem conta (o convidado não tem sessão) e só com o e-mail dele. A 0215 não muda isso.
+- Os passos seguintes da S7 estão em PRs separados (uma regra crítica por PR): a reposição (S7b, 0216), o UPDATE por coluna
+  da loja (S7c, 0217) e o alarme de sequência (S7d).
+
+### Revisão do PR 773 (30/12/2026): o fim do pedido, a implantação e o limite da conta
+
+**B1, a outra porta: o fim do pedido.** Com a cobrança travada, o mesmo ataque ainda passava por `pedido_fim`: como `erp_loja`,
+`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (<pedido de outro cliente>, 'cancelado', <autor da loja>)` era aceito
+com a cobrança ainda "aguardando" (um INSERT só cancelava vários pedidos). O cliente pagava e não recebia o pedido.
+- **Correção (na própria 0215):** o gatilho `loja_pedido_fim_sem_cobranca_aberta` (BEFORE INSERT em `pedido_fim`, só para
+  `erp_loja`, SECURITY DEFINER com o caminho fixo) recusa o fim de um pedido com cobrança em "criando" ou "aguardando", linha
+  por linha. O encerramento de verdade muda a cobrança antes (com o link) e continua passando.
+- **Testes** (em `loja-cobranca-so-do-proprio.teste.ts`): o Pix esperando (recusado; o cliente paga e o pedido vai para a
+  cozinha); o cartão esperando a operadora (recusado); dois Pix e um cartão num INSERT só (recusado, nenhum termina, e de novo
+  depois de encerrar um deles de verdade); o encerramento de verdade continua cancelando.
+- **Sabotagens, vermelhas:** sem a conferência (os 3 testes do ataque caem: era o furo); só "criando" conferido (idem).
+
+**A procura de outros caminhos parecidos** (sondagem com o papel `erp_loja`, cada ataque numa transação com
+`SET CONSTRAINTS ALL IMMEDIATE`, desfeita no fim; um Pix de outro cliente esperando, um Pix pago e um cartão esperando):
+- **Já recusados:** soltar a reserva; o pagar na entrega no Pix de outro; o Pago (Pix ou fatura) no pedido de outro; o estorno
+  do Pago de outro; o ticket, a rodada enviada ou cancelada e o item zerado; o pedido mudado; um contato ou uma cobrança nova no
+  pedido de outro (a chave única); o valor, o provedor, a consulta e o pagamento da cobrança; o pedido online mudado.
+- **Aceito e sem efeito no destino:** o pedido da conferência (`conferir_pedido_em`) do pedido de outro: só pede ao worker que
+  consulte o provedor agora.
+- **Aceitos, para decidir (fora deste PR, uma regra por PR):**
+  - `pedido_item_para_quem`: a loja grava "outra" (para outra pessoa) no item do pedido de outro cliente. É a marcação de
+    para quem é o item quando a conta tem alergia: muda o que a cozinha lê sobre aquele item.
+  - `cliente_conta_fim`: a loja encerra (apaga) a conta de outro cliente; os gatilhos da exclusão rodam (os carrinhos do
+    Clube e os códigos).
+  - `cliente_funcionario_fim`: a loja desliga o vínculo de funcionário de outro cliente (ele perde o desconto).
+  - `mesa_sessao_evento`: a loja grava "encerrou" e "removida" na sessão da mesa de outro cliente (ele sai da comanda), sem o
+    segredo daquela sessão.
+  - `clube_membro_fim` e `cliente_convenio_fim`: o mesmo formato (só inserção, sem gatilho da loja); não deu para provar na
+    sondagem (sem membro nem pedido de convênio de teste), mas nada no banco segura.
+
+**L1, implantação.** Com a 0215 no banco, a loja antiga para de gerar Pix e cartão (e o "Pagar" repetido e o "Acompanhar" da
+lista da conta falham). A loja nova sobe junto com a migração; se a loja voltar para a versão antiga, rode a volta da 0215 (o
+`migrar` antigo não desfaz migração). Escrito na skill `publicar`, com a 0211 e a 0213, que não têm esse efeito (a loja e o
+totem antigos gravam o mesmo que o banco confere).
+
+**L2:** o limite de entrar na conta da vítima, acima. **L3:** o comentário de `pedirConferencia` voltou para cima dela.
+## Adendo S8a (30/12/2026, migração 0221): a loja só marca "para quem" no item do próprio pedido (alergia)
+
+**O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava
+`pedido_item_para_quem` 'outra' no item do pedido online de OUTRO cliente enquanto a rodada dele esperava (o Pix sem pagar).
+- A 0102 só recusava depois do envio à cozinha; a 0112 só conferia que o item é de um pedido da loja online, de qualquer cliente.
+- 'outra' diz à cozinha que o item é para outra pessoa: o alerta de alergia do membro do Clube não vai com ele.
+- O item fica sem a escolha quando a conta não tinha alergia no "Pagar" (ou é convidado) e o membro registra a alergia antes de
+  pagar. Com a escolha "titular" já gravada, a chave única do item segura.
+Mexe com a segurança de quem come: por isso a S8 começa por aqui.
+
+**A correção.** O gatilho `pedido_item_para_quem_so_do_proprio` (BEFORE INSERT, só para `erp_loja`, função
+`loja_para_quem_so_do_proprio`, SECURITY DEFINER com o caminho fixo) só aceita a escolha do item de um pedido online que a loja
+grava NESTA transação (o `loja_pedido` com o `xmin` da transação; a loja não muda `loja_pedido`, então é a linha inserida agora).
+- O "Pagar" grava o `loja_pedido` e logo depois as escolhas, na mesma transação: continua passando.
+- A escolha pela mesa continua pelas funções do banco (`clube_mesa_para_outra`, com o segredo da mesa e o da conta), que gravam
+  no papel do dono e não passam por este gatilho.
+- O nome vem depois dos gatilhos da 0102 e da 0112: as recusas de antes (depois do envio, fora da loja online) continuam
+  aparecendo primeiro.
+
+**Testes** (`packages/dominio/testes/clube-alergias.teste.ts`, papéis reais da loja e da gestão):
+- o ataque: um membro sem alergia no "Pagar" registra a alergia antes de pagar; 'outra' no item dele é recusado; pago, a
+  cozinha mostra "ALERGIA: glúten" no item;
+- vários itens de dois clientes (convidado e conta) num INSERT só: recusado, nenhum marcado; os dois pagam normalmente;
+- os caminhos de verdade (o "para outra pessoa" no "Pagar", o alerta na cozinha, a escolha pela mesa) seguem nos testes que já
+  existiam (clube-alergias, clube-mesa).
+- `packages/banco/testes/migracao-0221.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 2, vermelhas: sem o "desta transação" (a regra da 0112 sozinha: os 2
+testes do ataque caem, era o furo); sem a conferência.
+
+**Implantação.** Só gatilho novo, sem mudar permissão nem código: a loja antiga e a nova gravam a escolha do mesmo jeito,
+entram em qualquer ordem. A volta reabre o furo: só com a confirmação do responsável.
+
+## Adendo S8b (30/12/2026, migração 0222): a loja só encerra vínculo do próprio cliente
+
+**O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava o
+fim de um vínculo de QUALQUER cliente, só pelo número. As quatro tabelas são só de inserção e não tinham regra para a loja:
+- `cliente_conta_fim`: a conta de outro cliente encerrada (os gatilhos da exclusão rodam: os carrinhos do Clube e os códigos);
+- `cliente_funcionario_fim`: o desconto de funcionário de outro desligado;
+- `clube_membro_fim`: outro cliente fora do Clube. **Afeta a alergia** (achado A1 da revisão do PR 777, provado): o alerta de
+  alergia da cozinha é lido na hora, do membro ativo; com o fim gravado, o alerta daquele cliente some na hora, até no pedido
+  que já está na cozinha. Um comando só (`INSERT ... SELECT` de todos os membros com motivo 'cliente') tirava o alerta de
+  todos;
+- `cliente_convenio_fim`: o convênio de outro desligado.
+
+**A correção, uma regra só para as quatro** (função `loja_vinculo_so_do_proprio`, SECURITY DEFINER com o caminho fixo; um
+gatilho BEFORE INSERT em cada tabela, só para `erp_loja`): a loja só encerra vínculo do cliente da sessão da conta que ela tem
+NESTA transação.
+- O código põe o segredo da sessão na transação (`comASessaoDaConta`, `set_config('erp.loja_sessao', segredo, true)`, o mesmo
+  nome da 0215), e o banco confere pelo resumo (sha256, como `loja_sessao_da_conta`) que a sessão é da conta dona do vínculo e
+  ainda vale.
+- Na exclusão da conta (LGPD), o código apaga os dados e encerra as sessões antes de gravar o fim: por isso vale também a sessão
+  encerrada NESTA transação, conferida pela hora (`encerrada_em = now()`, a hora da transação, que a exclusão grava). A
+  encerrada em outra transação não vale. Não pelo `xmin` (revisão do PR 778, L1): um `UPDATE cliente_sessao SET encerrada_em =
+  encerrada_em` renovava o `xmin` de uma sessão encerrada antes e a fazia valer de novo.
+- Os caminhos que passaram a pôr a sessão: a exclusão da conta, desligar o funcionário, desligar o convênio (os dois agora numa
+  transação) e sair do Clube.
+- As funções do banco que encerram vínculo (o código de funcionário usado em outra conta, a troca do Clube, a exclusão dos
+  vínculos e do Clube na conta apagada) gravam no papel do dono e não passam por esta regra. A gestão (`erp_app`) também não.
+
+**Testes** (`packages/dominio/testes/loja-vinculo-so-do-proprio.teste.ts`, papel real da loja; a conta com os quatro vínculos:
+o Clube e o pedido de convênio pelos caminhos de verdade, o funcionário como dado de teste):
+- os quatro fins de outro cliente: recusados sem sessão, com a sessão de OUTRA conta, com um segredo inventado e com o vazio;
+- duas contas num INSERT só (com a sessão de uma delas): recusado, nenhuma termina;
+- a sessão da vítima encerrada em outra transação: recusada; e "renovada" nesta transação com `SET encerrada_em = encerrada_em`
+  (o ataque da revisão do PR 778): recusada;
+- o A1 (em `clube-alergias.teste.ts`): com um pedido de um membro com glúten já na cozinha, o fim de TODOS os membros num
+  comando só, sem sessão e com a sessão de outra conta, é recusado, e o cartão da cozinha continua com "ALERGIA: glúten";
+- o próprio cliente desliga o funcionário e o convênio e sai do Clube: os três fins gravados;
+- a exclusão da conta pelo próprio cliente (LGPD) continua: a conta termina, o Clube sai junto e os vínculos são apagados.
+- Clube, cliente, LGPD, convênio e papéis da loja: verdes.
+- `packages/banco/testes/migracao-0222.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 7, vermelhas: sem a conferência; sem a conta dona (qualquer sessão
+válida); a sessão encerrada a qualquer hora; a sessão encerrada "nesta transação" pelo `xmin` (o L1); a exclusão sem a sessão na transação; sair do Clube sem a sessão; sem o gatilho no
+`clube_membro_fim` (o A1: o alerta de glúten some do pedido na cozinha).
+
+**Implantação.** Muda o código da loja junto: com a 0222 no banco, a loja antiga não consegue desligar o funcionário, o
+convênio, sair do Clube nem apagar a conta (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a
+0215). Se a loja voltar para a versão antiga, rode a volta da 0222.
+
 ## Adendo S8c (30/12/2026, migração 0223): na mesa, a loja só grava o evento do próprio celular
 
 **O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava em

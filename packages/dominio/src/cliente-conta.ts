@@ -338,7 +338,7 @@ export async function verContaDoCliente(db: Banco, segredo: unknown, opcoes: { b
  */
 export async function linkDoPedidoDaConta(db: Banco, segredo: unknown, dados: unknown): Promise<{ acompanhar: string }> {
   const { contaId } = await exigirConta(db, segredo);
-  return novoLinkDoPedidoDaConta(db, contaId, dados);
+  return novoLinkDoPedidoDaConta(db, contaId, dados, segredo as string);
 }
 
 const esquemaDados = z.object({ nome: texto("Nome", 2, 80), telefone: esquemaTelefone }, { error: "Dados em formato inválido." }).strict();
@@ -424,6 +424,14 @@ export async function sairDeTodosOsAparelhos(db: Banco, segredo: unknown): Promi
 const esquemaApagar = z.object({ confirmar: z.literal(true, { error: "Confirme que quer apagar a conta." }) }, { error: "Confirme que quer apagar a conta." }).strict();
 
 /**
+ * A sessão da conta nesta transação (Segurança S8b, migração 0222): a loja só encerra vínculo (a conta, o funcionário, o Clube,
+ * o convênio) do cliente da sessão cujo segredo ela tem. O banco confere o resumo; o valor vale só até o fim da transação.
+ */
+export async function comASessaoDaConta(trx: Banco, segredo: string): Promise<void> {
+  await sql`SELECT set_config('erp.loja_sessao', ${segredo}, true)`.execute(trx);
+}
+
+/**
  * Apaga a conta a pedido da própria pessoa (LGPD; RC-21 §5a): APAGA nome, e-mail, telefone, endereço, carrinho, os
  * vínculos (funcionário e convênio, com as decisões e os fins), os códigos de entrada e os contadores de tentativas da
  * conta e do e-mail; encerra todos os aparelhos. Ficam só a identidade da conta (número e data), a hora da exclusão, os
@@ -434,6 +442,8 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
   validar(esquemaApagar, dados);
   const { contaId } = await exigirConta(db, segredo);
   await db.transaction().execute(async (trx) => {
+    // O fim da conta só da sessão desta transação (Segurança S8b, migração 0222).
+    await comASessaoDaConta(trx, segredo as string);
     // Os dados pessoais saem pela função do banco (Portão 3, M1), que só apaga os da conta desta sessão e devolve o e-mail,
     // para limpar os códigos e os contadores dele. Já apagada (outra aba): nada.
     const email = (await sql<{ email: string | null }>`SELECT loja_conta_apagar_dados(${segredo as string}) AS email`.execute(trx)).rows[0]!.email;
@@ -505,9 +515,12 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
 /** Desliga o desconto de funcionário: o vínculo ganha o fim (quem e quando); nada se apaga. */
 export async function desligarContaDoFuncionario(db: Banco, segredo: unknown): Promise<ContaDoCliente> {
   const { contaId } = await exigirConta(db, segredo);
-  const r = await sql`INSERT INTO cliente_funcionario_fim (vinculo_id, motivo)
-    SELECT f.id, 'cliente' FROM cliente_funcionario f
-    WHERE f.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)`.execute(db);
+  const r = await db.transaction().execute(async (trx) => {
+    await comASessaoDaConta(trx, segredo as string);
+    return sql`INSERT INTO cliente_funcionario_fim (vinculo_id, motivo)
+      SELECT f.id, 'cliente' FROM cliente_funcionario f
+      WHERE f.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)`.execute(trx);
+  });
   if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "funcionario_desligado");
   return (await verContaDoCliente(db, segredo))!;
 }
@@ -568,10 +581,13 @@ export async function ligarContaAoConvenio(db: Banco, segredo: unknown, dados: u
 /** O cliente desiste dos pedidos e desliga os convênios da conta: cada um ganha o fim (quem e quando); nada se apaga. */
 export async function desligarContaDoConvenio(db: Banco, segredo: unknown): Promise<ContaDoCliente> {
   const { contaId } = await exigirConta(db, segredo);
-  const r = await sql`INSERT INTO cliente_convenio_fim (pedido_id, motivo)
-    SELECT p.id, 'cliente' FROM cliente_convenio_pedido p
-    WHERE p.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
-      AND NOT EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id AND NOT x.aprovado)`.execute(db);
+  const r = await db.transaction().execute(async (trx) => {
+    await comASessaoDaConta(trx, segredo as string);
+    return sql`INSERT INTO cliente_convenio_fim (pedido_id, motivo)
+      SELECT p.id, 'cliente' FROM cliente_convenio_pedido p
+      WHERE p.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id AND NOT x.aprovado)`.execute(trx);
+  });
   if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "convenio_desligado");
   return (await verContaDoCliente(db, segredo))!;
 }
