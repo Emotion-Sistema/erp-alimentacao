@@ -6,7 +6,9 @@
 -- do financeiro (tipo banco). O sistema guarda o arquivo como veio (só para baixar, nunca executado) e as linhas: o dia, o valor
 -- em centavos (negativo = saída), a descrição e o identificador que o banco manda (FITID no OFX). Reimportar o mesmo arquivo, ou
 -- um que se sobrepõe a outro, não duplica linha: a chave é o identificador do banco; sem ele, o dia, o valor, a descrição e a
--- ordem entre as linhas iguais daquele dia (hipótese D90). Este PR não concilia nada (a conciliação é o PR 14).
+-- ordem entre as linhas iguais daquele dia (hipótese D90). Uma importação errada se desfaz com um ESTORNO (registro novo, com
+-- motivo): as linhas dela deixam de valer e não ocupam mais a chave, para o arquivo certo entrar depois (a "geração" na chave,
+-- D106). Este PR não concilia nada (a conciliação é o PR 14, que lê só as linhas que valem: `fin_extrato_linha_valida`).
 -- Nada muda nem se apaga (RC-17).
 
 SET LOCAL lock_timeout = '5s';
@@ -75,7 +77,9 @@ CREATE TABLE fin_extrato_importacao (
   divergencias          jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(divergencias) = 'array' AND jsonb_array_length(divergencias) <= 50),
   por                   integer NOT NULL REFERENCES usuario (id),
   em                    timestamptz NOT NULL DEFAULT clock_timestamp(),
-  CONSTRAINT fin_extrato_importacao_repetida UNIQUE (conta_id, sha256),
+  -- Quantas vezes o mesmo arquivo já entrou nesta conta antes desta (todas estornadas): o banco põe (D106).
+  geracao               integer NOT NULL DEFAULT 0 CHECK (geracao >= 0),
+  CONSTRAINT fin_extrato_importacao_repetida UNIQUE (conta_id, sha256, geracao),
   CONSTRAINT fin_extrato_importacao_modelo CHECK ((formato = 'csv') = (modelo_id IS NOT NULL)),
   CONSTRAINT fin_extrato_importacao_periodo CHECK (inicio <= fim),
   CONSTRAINT fin_extrato_importacao_saldo CHECK ((saldo_centavos IS NULL) = (saldo_dia IS NULL)),
@@ -86,6 +90,18 @@ CREATE INDEX fin_extrato_importacao_conta ON fin_extrato_importacao (conta_id, i
 CREATE INDEX fin_extrato_importacao_unidade ON fin_extrato_importacao (unidade_id, id);
 CREATE TRIGGER fin_extrato_importacao_imutavel BEFORE UPDATE OR DELETE ON fin_extrato_importacao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_extrato_importacao_sem_truncate BEFORE TRUNCATE ON fin_extrato_importacao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- Desfazer uma importação errada (o arquivo da conta errada, o período errado): um registro novo, uma vez por importação, com
+-- motivo, quem e quando. As linhas dela continuam gravadas (RC-17), mas deixam de valer para tudo (a conciliação do PR 14 inclusive)
+-- e não ocupam mais a chave.
+CREATE TABLE fin_extrato_estorno (
+  importacao_id  integer PRIMARY KEY REFERENCES fin_extrato_importacao (id),
+  motivo         text NOT NULL CHECK (length(btrim(motivo)) BETWEEN 3 AND 300 AND motivo !~ '[[:cntrl:]]'),
+  por            integer NOT NULL REFERENCES usuario (id),
+  em             timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TRIGGER fin_extrato_estorno_imutavel BEFORE UPDATE OR DELETE ON fin_extrato_estorno FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER fin_extrato_estorno_sem_truncate BEFORE TRUNCATE ON fin_extrato_estorno FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- ---------------------------------------------------------------- as linhas
 
@@ -114,13 +130,21 @@ CREATE TABLE fin_extrato_linha (
   -- O tipo que o banco escreve no OFX (CREDIT, DEBIT, XFER, ...), só para mostrar.
   tipo_no_banco     text CHECK (tipo_no_banco ~ '^[A-Z]{1,20}$'),
   chave             text GENERATED ALWAYS AS (fin_extrato_chave(identificador, dia, valor_centavos, descricao, ordem)) STORED,
-  CONSTRAINT fin_extrato_linha_uma UNIQUE (conta_id, chave),
+  -- A geração da chave (D106): quantas linhas com a mesma chave a conta já tinha, todas de importações estornadas. O banco põe.
+  -- A chave única não depende de outra tabela: (conta, chave, geração). Quem confere que as de antes estão estornadas é o
+  -- gatilho, sob a trava da loja.
+  geracao           integer NOT NULL DEFAULT 0 CHECK (geracao >= 0),
+  CONSTRAINT fin_extrato_linha_uma UNIQUE (conta_id, chave, geracao),
   CONSTRAINT fin_extrato_linha_ordem CHECK ((identificador IS NULL) = (ordem IS NOT NULL))
 );
 CREATE INDEX fin_extrato_linha_dia ON fin_extrato_linha (conta_id, dia, id);
 CREATE INDEX fin_extrato_linha_importacao ON fin_extrato_linha (importacao_id);
 CREATE TRIGGER fin_extrato_linha_imutavel BEFORE UPDATE OR DELETE ON fin_extrato_linha FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_extrato_linha_sem_truncate BEFORE TRUNCATE ON fin_extrato_linha FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- As linhas que valem: as de importação não estornada. A conciliação (PR 14) e as telas leem daqui.
+CREATE VIEW fin_extrato_linha_valida AS
+  SELECT l.* FROM fin_extrato_linha l WHERE NOT EXISTS (SELECT 1 FROM fin_extrato_estorno e WHERE e.importacao_id = l.importacao_id);
 
 -- ---------------------------------------------------------------- regras no banco
 
@@ -132,11 +156,18 @@ DECLARE
   conta public.fin_conta;
   outra text;
   hoje date;
+  cruza record;
 BEGIN
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'O extrato só é importado em READ COMMITTED.' USING ERRCODE = 'check_violation';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('fin_extrato:' || NEW.unidade_id));
+  SELECT (clock_timestamp() AT TIME ZONE fuso_horario)::date INTO hoje FROM public.unidade WHERE id = NEW.unidade_id;
+  -- Até 20 importações por dia na loja (L7 da revisão do PR 787; as estornadas contam).
+  IF (SELECT count(*) FROM public.fin_extrato_importacao i JOIN public.unidade u ON u.id = i.unidade_id
+      WHERE i.unidade_id = NEW.unidade_id AND (i.em AT TIME ZONE u.fuso_horario)::date = hoje) >= 20 THEN
+    RAISE EXCEPTION 'Limite de 20 importações de extrato por dia nesta loja. Tente de novo amanhã.' USING ERRCODE = 'check_violation';
+  END IF;
   SELECT * INTO conta FROM public.fin_conta WHERE id = NEW.conta_id;
   IF conta.id IS NULL OR conta.unidade_id <> NEW.unidade_id THEN
     RAISE EXCEPTION 'Conta não encontrada.' USING ERRCODE = 'check_violation';
@@ -150,35 +181,57 @@ BEGIN
   IF NEW.modelo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_modelo WHERE id = NEW.modelo_id AND unidade_id = NEW.unidade_id) THEN
     RAISE EXCEPTION 'Modelo de colunas não encontrado.' USING ERRCODE = 'check_violation';
   END IF;
+  -- Daqui em diante, só valem as importações não estornadas.
+  IF EXISTS (SELECT 1 FROM public.fin_extrato_importacao i WHERE i.conta_id = NEW.conta_id AND i.sha256 = encode(sha256(NEW.arquivo), 'hex')
+             AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_estorno e WHERE e.importacao_id = i.id)) THEN
+    RAISE EXCEPTION 'Este arquivo já foi importado nesta conta.' USING ERRCODE = 'check_violation';
+  END IF;
+  NEW.geracao := (SELECT count(*) FROM public.fin_extrato_importacao WHERE conta_id = NEW.conta_id AND sha256 = encode(sha256(NEW.arquivo), 'hex'));
   SELECT c.nome INTO outra FROM public.fin_extrato_importacao i JOIN public.fin_conta c ON c.id = i.conta_id
-  WHERE i.unidade_id = NEW.unidade_id AND i.conta_id <> NEW.conta_id AND i.sha256 = encode(sha256(NEW.arquivo), 'hex') LIMIT 1;
+  WHERE i.unidade_id = NEW.unidade_id AND i.conta_id <> NEW.conta_id AND i.sha256 = encode(sha256(NEW.arquivo), 'hex')
+    AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_estorno e WHERE e.importacao_id = i.id) LIMIT 1;
   IF outra IS NOT NULL THEN
     RAISE EXCEPTION 'Este arquivo já foi importado na conta "%". Confira a conta escolhida.', outra USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.conta_no_banco IS NOT NULL THEN
-    IF EXISTS (SELECT 1 FROM public.fin_extrato_importacao WHERE conta_id = NEW.conta_id AND conta_no_banco IS NOT NULL AND conta_no_banco <> NEW.conta_no_banco) THEN
+    IF EXISTS (SELECT 1 FROM public.fin_extrato_importacao i WHERE i.conta_id = NEW.conta_id AND i.conta_no_banco IS NOT NULL AND i.conta_no_banco <> NEW.conta_no_banco
+               AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_estorno e WHERE e.importacao_id = i.id)) THEN
       RAISE EXCEPTION 'Este extrato é de outra conta no banco (%), diferente dos extratos já importados nesta conta. Confira a conta escolhida.', NEW.conta_no_banco USING ERRCODE = 'check_violation';
     END IF;
     SELECT c.nome INTO outra FROM public.fin_extrato_importacao i JOIN public.fin_conta c ON c.id = i.conta_id
-    WHERE i.unidade_id = NEW.unidade_id AND i.conta_id <> NEW.conta_id AND i.conta_no_banco = NEW.conta_no_banco LIMIT 1;
+    WHERE i.unidade_id = NEW.unidade_id AND i.conta_id <> NEW.conta_id AND i.conta_no_banco = NEW.conta_no_banco
+      AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_estorno e WHERE e.importacao_id = i.id) LIMIT 1;
     IF outra IS NOT NULL THEN
       RAISE EXCEPTION 'Este extrato é da conta no banco que já entra na conta "%". Confira a conta escolhida.', outra USING ERRCODE = 'check_violation';
     END IF;
   END IF;
   -- Datas absurdas (D92): de 2020 até amanhã, no dia da loja.
-  SELECT (clock_timestamp() AT TIME ZONE fuso_horario)::date INTO hoje FROM public.unidade WHERE id = NEW.unidade_id;
   IF NEW.inicio < date '2020-01-01' OR NEW.fim > hoje + 1 OR (NEW.saldo_dia IS NOT NULL AND (NEW.saldo_dia < date '2020-01-01' OR NEW.saldo_dia > hoje + 1)) THEN
     RAISE EXCEPTION 'Data do extrato fora do permitido (de 2020 até hoje).' USING ERRCODE = 'check_violation';
+  END IF;
+  -- OFX e CSV (ou dois modelos de CSV) do mesmo período entrariam em dobro: as chaves são diferentes (M1 da revisão do PR 787).
+  SELECT i.inicio, i.fim, CASE WHEN i.formato = 'ofx' THEN 'OFX' ELSE 'CSV (modelo "' || m.nome || '")' END AS formato INTO cruza
+  FROM public.fin_extrato_importacao i LEFT JOIN public.fin_extrato_modelo m ON m.id = i.modelo_id
+  WHERE i.conta_id = NEW.conta_id AND (i.formato <> NEW.formato OR i.modelo_id IS DISTINCT FROM NEW.modelo_id)
+    AND i.inicio <= NEW.fim AND i.fim >= NEW.inicio
+    AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_estorno e WHERE e.importacao_id = i.id)
+  ORDER BY i.id LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'Esta conta já tem extrato de % a % em %. Importe no mesmo formato.', to_char(cruza.inicio, 'DD/MM'), to_char(cruza.fim, 'DD/MM'), cruza.formato
+      USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER fin_extrato_importacao_regra BEFORE INSERT ON fin_extrato_importacao FOR EACH ROW EXECUTE FUNCTION fin_extrato_importacao_regra();
 
 -- A linha só entra junto da sua importação (na mesma transação): ninguém acrescenta linha numa importação já gravada. A conta é
--- a da importação; o dia está dentro do período dela.
+-- a da importação; o dia está dentro do período dela. A mesma chave não entra se a conta já tem uma linha que vale com ela; se
+-- todas as de antes são de importações estornadas, entra com a geração seguinte (D106). A trava da loja já foi pega pela
+-- importação (mesma transação): o estorno espera a mesma trava.
 CREATE FUNCTION fin_extrato_linha_regra() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   i public.fin_extrato_importacao;
+  ch text;
 BEGIN
   SELECT * INTO i FROM public.fin_extrato_importacao WHERE id = NEW.importacao_id AND xmin = pg_current_xact_id()::xid;
   IF i.id IS NULL THEN
@@ -190,6 +243,12 @@ BEGIN
   IF NEW.dia < i.inicio OR NEW.dia > i.fim THEN
     RAISE EXCEPTION 'O dia da linha está fora do período da importação.' USING ERRCODE = 'check_violation';
   END IF;
+  ch := public.fin_extrato_chave(NEW.identificador, NEW.dia, NEW.valor_centavos, NEW.descricao, NEW.ordem);
+  IF EXISTS (SELECT 1 FROM public.fin_extrato_linha l WHERE l.conta_id = NEW.conta_id AND l.chave = ch
+             AND NOT EXISTS (SELECT 1 FROM public.fin_extrato_estorno e WHERE e.importacao_id = l.importacao_id)) THEN
+    RAISE EXCEPTION 'A linha % do arquivo já está nesta conta.', NEW.linha_no_arquivo USING ERRCODE = 'check_violation';
+  END IF;
+  NEW.geracao := (SELECT count(*) FROM public.fin_extrato_linha l WHERE l.conta_id = NEW.conta_id AND l.chave = ch);
   RETURN NEW;
 END $$;
 CREATE TRIGGER fin_extrato_linha_regra BEFORE INSERT ON fin_extrato_linha FOR EACH ROW EXECUTE FUNCTION fin_extrato_linha_regra();
@@ -217,3 +276,21 @@ BEGIN
 END $$;
 CREATE TRIGGER fin_extrato_linha_soma AFTER INSERT ON fin_extrato_linha REFERENCING NEW TABLE AS novas
   FOR EACH STATEMENT EXECUTE FUNCTION fin_extrato_linha_soma();
+
+-- O estorno: a importação da loja, uma vez (a chave primária), sob a mesma trava da importação (um estorno e uma importação ao
+-- mesmo tempo entram um depois do outro). Só READ COMMITTED.
+CREATE FUNCTION fin_extrato_estorno_regra() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  loja integer;
+BEGIN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'O extrato só é estornado em READ COMMITTED.' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT unidade_id INTO loja FROM public.fin_extrato_importacao WHERE id = NEW.importacao_id;
+  IF loja IS NULL THEN
+    RAISE EXCEPTION 'Importação não encontrada.' USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('fin_extrato:' || loja));
+  RETURN NEW;
+END $$;
+CREATE TRIGGER fin_extrato_estorno_regra BEFORE INSERT ON fin_extrato_estorno FOR EACH ROW EXECUTE FUNCTION fin_extrato_estorno_regra();

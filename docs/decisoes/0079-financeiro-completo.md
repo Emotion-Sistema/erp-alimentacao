@@ -1090,7 +1090,8 @@ As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo t
   (vírgula ou ponto; aceita "R$", o sinal e o milhar) e o NOME de cada coluna no cabeçalho: data, descrição, valor (uma coluna,
   negativo = saída) OU entrada e saída, e o identificador (opcional). Os testes usam um modelo **fictício**, declarado como tal.
 - **Segurança do arquivo:** até 5 MB (o corpo do envio é limitado antes de ler) e 20 mil lançamentos; lido como texto, nunca
-  executado nem aberto dentro da gestão (baixar só como anexo, sem o navegador adivinhar o tipo, com `sandbox`); recusados: PDF,
+  executado nem aberto dentro da gestão (baixar só como anexo, sem o navegador adivinhar o tipo, com `sandbox` na política de
+  conteúdo, que chega de verdade ao download pela regra própria do `next.config.ts`, L2 da revisão do PR 787); recusados: PDF,
   imagem, zip/planilha, outra extensão (só .ofx, .qfx, .csv e .txt), a extensão que não bate com o conteúdo, UTF-16, byte zero,
   caractere de controle, byte que o Windows-1252 não define, datas absurdas e valor inválido (com o número da linha). As mensagens
   são para a pessoa e não mostram caminho interno, tabela nem código. O nome do arquivo termina com a extensão do que foi lido
@@ -1105,10 +1106,12 @@ As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo t
   cadastrar o modelo com `financeiro.gerenciar` (sócios, administrador, financeiro e programador). Caixa, gerente que não é sócio,
   supervisor e os outros não veem nada (decisão 0041), com a recusa na auditoria. Auditoria com os alvos `fin_extrato_importacao`
   e `fin_extrato_modelo` (regra `fin_`). A gestão grava por coluna (sem o número, a hora, o resumo do arquivo nem a chave da
-  linha); o worker só lê; a loja, o totem e o site não leem (as três listas do `ensaio-local.sh`).
+  linha); o worker não lê nem grava (L6 da revisão do PR 787); a loja, o totem e o site não leem (as três listas do
+  `ensaio-local.sh`).
 - **Não concilia nada:** a conciliação é o PR 14; a tela de importar entra com a da conciliação (PR 15).
-- Rotas: `GET/POST /api/financeiro/extratos` (ver; importar), `GET .../linhas` (por conta, período ou importação, até 500 por
-  vez), `GET .../arquivo` (o original) e `POST .../modelos` (cadastrar o modelo de colunas). Sem tela.
+- Rotas: `GET/POST /api/financeiro/extratos` (ver; importar), `GET .../linhas` (as que valem, por conta, período ou importação,
+  até 500 por vez), `GET .../arquivo` (o original), `POST .../modelos` (cadastrar o modelo de colunas) e `POST .../estornar`
+  (desfazer uma importação, revisão do PR 787). Sem tela.
 
 ### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
 - **D90. A chave sem identificador do banco:** conta + dia + valor + descrição + a **ordem entre as linhas iguais daquele dia no
@@ -1142,18 +1145,70 @@ As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo t
 - **D99. Sem tela neste PR:** o plano não tem tela própria para o PR 13; a tela de importar entra na tela da conciliação (PR 15),
   que é onde o extrato é usado.
 
+### Revisão do PR 787 (reprovado no head d60f3a7a; decisões do coordenador)
+- **B1 (bloqueante):** coluna a mais ou a menos no CSV gravava o valor errado ou perdia o lançamento sem avisar. Agora recusa o
+  arquivo inteiro, com o número da linha: célula preenchida além do cabeçalho (em qualquer linha; células vazias sobrando no fim
+  não contam), a linha com data sem a coluna do valor (menos colunas que o cabeçalho) e a linha com data e sem valor (no modelo de
+  duas colunas, entrada e saída vazias). Valor zero escrito continua ignorado (D96). Hipótese D105.
+- **M1:** OFX e CSV (ou dois modelos de CSV) do mesmo período entravam em dobro (as chaves são diferentes). O banco recusa a
+  importação quando a conta já tem uma importação que vale, de outro formato ou de outro modelo, num período que se cruza: "Esta
+  conta já tem extrato de dd/mm a dd/mm em OFX. Importe no mesmo formato." (ou `em CSV (modelo "X")`). Hipótese D107.
+- **M2:** desfazer uma importação errada: o **estorno** (`fin_extrato_estorno`, uma vez por importação, com motivo, quem e quando,
+  `financeiro.gerenciar`, rota `POST /api/financeiro/extratos/estornar`, na matriz). Nada se apaga. Hipótese D106.
+- **M3:** o mesmo identificador com o mesmo dia e valor e outra descrição dentro do arquivo recusa o arquivo, listando as linhas
+  em conflito (até 10, e quantas mais). Hipótese D110 (ajusta a D95).
+- **L1:** a main juntada com cuidado (as três listas do `ensaio-local.sh` com as tabelas do PR 11, do resumo e do extrato);
+  `bash -n` e o script rodados.
+- **L2:** a política do `next.config.ts` (que vale para tudo) cobria a do download: agora a rota `/api/financeiro/extratos/arquivo`
+  tem regra própria, depois da geral, com `default-src 'none'; sandbox; frame-ancestors 'none'`; as outras rotas não mudam.
+  Conferido com o `next start`: o cabeçalho chega. Limite conhecido: o anexo e o comprovante das contas a pagar (PR 2 e 4) têm o
+  mesmo caso e continuam com a política geral (fica para um PR próprio).
+- **L3 (para a tela, PR 15):** o arquivo CSV original é guardado como veio e pode ter fórmula de planilha (`=CMD...`); só as linhas
+  gravadas são neutralizadas (D94). A tela tem de avisar, perto do botão de baixar o original, que ele não deve ser aberto numa
+  planilha sem cuidado (abrir como texto ou importar sem fórmulas).
+- **L4:** no OFX, os campos são lidos só dentro de cada `STMTTRN`, na profundidade certa: o caminho tem de ser OFX >
+  BANKMSGSRSV1 > STMTTRNRS > STMTRS > BANKTRANLIST > STMTTRN; uma segunda `BANKTRANLIST`, um lançamento fora da lista, o mesmo
+  campo duas vezes no lançamento ou o extrato fora do lugar recusam o arquivo. Uma marca própria do banco que se fecha passa a
+  agregar o que veio depois dela (os campos de dentro dela não viram campos do lançamento); o fechamento sem a marca aberta antes
+  recusa o arquivo.
+- **L5:** a conta no banco do OFX é comparada só pelos números, sem os zeros da frente. Hipótese D108.
+- **L6:** o worker não lê nem grava as tabelas do extrato (`REVOKE ALL`); a conciliação (PR 14) decide se ele precisa.
+- **L7:** até 20 importações de extrato por dia na loja (as estornadas contam; o mesmo arquivo de novo, que devolve a importação
+  que já existe, não conta). Hipótese D109.
+
+### Hipóteses da revisão do PR 787 (decisões do coordenador; aguardam o "ok" do responsável)
+- **D105. CSV deslocado:** célula preenchida além do cabeçalho, linha com data com menos colunas que as do modelo e linha com data
+  sem valor recusam o arquivo inteiro, com o número da linha. Nunca grava um valor que pode ser de outra coluna.
+- **D106. O estorno da importação e a geração na chave:** o estorno é um registro novo (motivo, quem, quando), uma vez por
+  importação. As linhas da importação estornada continuam gravadas (RC-17), mas deixam de valer para tudo: a vista
+  `fin_extrato_linha_valida` (que a tela e a conciliação do PR 14 leem) não as mostra, e elas não contam como "já importadas" nem
+  como divergência. Para não ocuparem mais o identificador sem depender de outra tabela na chave única, cada linha tem uma
+  **geração**: a chave única é (conta, chave, geração), e o banco põe a geração = quantas linhas com a mesma chave a conta já
+  tinha. O gatilho (sob a trava da loja, que o estorno também pega) só deixa entrar a chave se todas as de antes são de
+  importações estornadas. O mesmo vale para o arquivo (conta, resumo, geração): o mesmo arquivo pode entrar de novo depois de
+  estornado. A importação estornada não impede outro formato no mesmo período (D107), nem a conta no banco em outra conta (D93).
+  Para o PR 14: estornar uma importação com linha conciliada vai precisar de regra (desfazer a conciliação antes).
+- **D107. Um formato por período:** numa conta, as importações que valem e se cruzam no período têm o mesmo formato e, no CSV, o
+  mesmo modelo. O período é o da importação (do primeiro ao último lançamento do arquivo). Para trocar o formato de um período,
+  estorne as importações dele.
+- **D108. A conta no banco só pelos números:** BANKID, BRANCHID e ACCTID sem nada que não seja número e sem os zeros da frente
+  ("0001/00123-4" = "1/1234"); é assim que fica gravada.
+- **D109. 20 importações por dia na loja:** contadas no dia da loja, pelo banco, sob a trava da importação.
+- **D110. Identificador repetido no arquivo:** só conta uma vez se o dia, o valor e a descrição são iguais; com qualquer diferença,
+  o arquivo é recusado com as linhas em conflito.
+
 ### Pergunta ao responsável (continua a R2)
 - Para cada banco (Itaú, Unicred e o relatório do Mercado Pago), **um arquivo de exemplo de verdade**, de um dia, com os valores
   trocados se preferir: só para conferir o OFX e cadastrar o modelo de colunas do CSV. Nenhum arquivo real entra no repositório.
 
 ### Evidência
-- `packages/dominio/testes/financeiro-extrato-ler.teste.ts` (14 testes, sem banco): OFX 1 e 2 com crédito e débito, centavos por
+- `packages/dominio/testes/financeiro-extrato-ler.teste.ts` (17 testes, sem banco): OFX 1 e 2 com crédito e débito, centavos por
   texto, Windows-1252 pelo cabeçalho, a ordem das iguais, o mesmo identificador no arquivo; recusas (cartão, duas contas, moeda,
   cortado, fora de ordem, texto solto, conteúdo depois do fim); malicioso (marca estranha, script, DOCTYPE/ENTITY, CDATA, comentário,
   profundidade, fórmula); codificação (UTF-16, controle, byte indefinido, byte zero); datas absurdas e valores inválidos; 20 mil
   lançamentos; o CSV no modelo fictício (milhar, aspas, linhas antes do cabeçalho, sem data, zero, entrada e saída, ponto, hora
   na data, fórmula, colunas que faltam ou se repetem, aspas abertas, UTF-8 que não é).
-- `packages/dominio/testes/financeiro-extrato.teste.ts` (15 testes, PostgreSQL real, a gestão no papel `erp_app`): permissões cargo
+- `packages/dominio/testes/financeiro-extrato.teste.ts` (19 testes, PostgreSQL real, cada teste numa loja nova, a gestão no papel `erp_app`): permissões cargo
   por cargo com a recusa na auditoria; OFX importado, baixado igual; o mesmo arquivo de novo; o sobreposto com a divergência; sem
   identificador; CSV no modelo fictício; o modelo; 20 mil lançamentos de uma vez (e o mesmo período de novo, nada novo); grande
   demais e malicioso sem gravar nada e sem caminho interno; a conta (cartão,

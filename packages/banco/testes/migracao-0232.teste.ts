@@ -153,22 +153,25 @@ describe("migração 0232: importar o extrato do banco", () => {
       await expect(importar(x, b, { ...certo, inicioDaTransacao: "BEGIN ISOLATION LEVEL SERIALIZABLE" })).rejects.toThrow(/só é importado em READ COMMITTED/);
       // O certo entra; o resumo e a chave são do banco.
       const arquivo = `OFX fictício ${randomUUID()}`;
-      const i1 = await importar(x, b, { ...certo, arquivo, contaNoBanco: "999/0001/1" });
+      const doI1 = [{ dia: ontem, valor: 1500, identificador: "I1A" }, { dia: anteontem, valor: -320, identificador: "I1B" }];
+      const i1 = await importar(x, b, { ...certo, linhas: doI1, arquivo, contaNoBanco: "999/0001/1" });
       expect((await x.query("SELECT sha256 FROM fin_extrato_importacao WHERE id = $1", [i1])).rows[0]).toEqual({ sha256: createHash("sha256").update(arquivo).digest("hex") });
       // A linha depois, noutra transação: recusada.
       await expect(
         numaTransacao(x, () => x.query("INSERT INTO fin_extrato_linha (importacao_id, conta_id, linha_no_arquivo, dia, valor_centavos, descricao, identificador) VALUES ($1, $2, 3, $3, 5, 'DEPOIS', 'Z1')", [i1, banco, ontem])),
       ).rejects.toThrow(/entram junto da importação/);
       // O mesmo arquivo de novo na mesma conta; em outra conta da loja; a outra conta no banco aqui; esta conta no banco em outra.
-      await expect(importar(x, b, { ...certo, arquivo })).rejects.toThrow(/fin_extrato_importacao_repetida/);
+      await expect(importar(x, b, { ...certo, arquivo })).rejects.toThrow(/Este arquivo já foi importado nesta conta/);
       const segunda = await b.conta();
       await expect(importar(x, b, { ...certo, conta: segunda, arquivo })).rejects.toThrow(/já foi importado na conta/);
       await expect(importar(x, b, { ...certo, contaNoBanco: "999/0001/2" })).rejects.toThrow(/é de outra conta no banco/);
       await expect(importar(x, b, { ...certo, conta: segunda, contaNoBanco: "999/0001/1" })).rejects.toThrow(/já entra na conta/);
       // A mesma linha (o mesmo identificador; sem ele, o mesmo dia, valor, ordem e descrição) não entra duas vezes.
       await importar(x, b, { conta: banco, linhas: [{ dia: ontem, valor: -10, identificador: "DUP" }, { dia: ontem, valor: -10, identificador: null, descricao: "TARIFA" }] });
-      await expect(importar(x, b, { conta: banco, linhas: [{ dia: anteontem, valor: 99, identificador: "DUP" }] })).rejects.toThrow(/fin_extrato_linha_uma/);
-      await expect(importar(x, b, { conta: banco, linhas: [{ dia: ontem, valor: -10, identificador: null, descricao: "TARIFA" }] })).rejects.toThrow(/fin_extrato_linha_uma/);
+      await expect(importar(x, b, { conta: banco, linhas: [{ dia: anteontem, valor: 99, identificador: "DUP" }] })).rejects.toThrow(/A linha 1 do arquivo já está nesta conta/);
+      await expect(importar(x, b, { conta: banco, linhas: [{ dia: ontem, valor: -10, identificador: null, descricao: "TARIFA" }] })).rejects.toThrow(/já está nesta conta/);
+      // Duas vezes no mesmo comando: a segunda vê a primeira.
+      await expect(importar(x, b, { conta: banco, linhas: [{ dia: ontem, valor: 5, identificador: "DOIS" }, { dia: ontem, valor: 5, identificador: "DOIS" }] })).rejects.toThrow(/A linha 2 do arquivo já está nesta conta/);
       await importar(x, b, { conta: banco, linhas: [{ dia: ontem, valor: -10, identificador: null, descricao: "TARIFA", ordem: 2 }] });
       // A descrição sem espaço sobrando e sem caractere de controle (a chave usa o texto como está); a ordem só sem identificador.
       for (const descricao of [" X", "X ", "A  B", "A\tB"]) await expect(importar(x, b, { conta: banco, linhas: [{ dia: ontem, valor: 1, descricao }] }), JSON.stringify(descricao)).rejects.toThrow(/fin_extrato_linha_descricao_check/);
@@ -184,21 +187,56 @@ describe("migração 0232: importar o extrato do banco", () => {
       await expect(x.query("INSERT INTO fin_extrato_linha (importacao_id, conta_id, linha_no_arquivo, dia, valor_centavos, descricao, chave) VALUES (1, 1, 1, now(), 1, 'x', 'x')")).rejects.toThrow(/permission denied|non-DEFAULT value into column "chave"/);
       await expect(x.query("INSERT INTO fin_extrato_linha (id, importacao_id, conta_id, linha_no_arquivo, dia, valor_centavos, descricao) OVERRIDING SYSTEM VALUE VALUES (99999, 1, 1, 1, now(), 1, 'x')")).rejects.toThrow(/permission denied/);
       await expect(x.query("INSERT INTO fin_extrato_modelo (unidade_id, nome, separador, codificacao, linhas_antes, formato_data, decimal, coluna_data, coluna_descricao, coluna_valor, por, em) VALUES ($1, 'M', ';', 'utf-8', 0, 'dd/mm/aaaa', ',', 'D', 'H', 'V', $2, now())", [b.unidade, b.pessoa])).rejects.toThrow(/permission denied/);
-      // O modelo: valor numa coluna OU entrada e saída; o CSV precisa dele; o de outra loja, não.
+      // O modelo: valor numa coluna OU entrada e saída; o CSV precisa dele; o de outra loja, não (numa conta sem OFX no período).
+      const contaCsv = await b.conta();
       await expect(x.query("INSERT INTO fin_extrato_modelo (unidade_id, nome, separador, codificacao, linhas_antes, formato_data, decimal, coluna_data, coluna_descricao, coluna_valor, coluna_entrada, por) VALUES ($1, 'M1', ';', 'utf-8', 0, 'dd/mm/aaaa', ',', 'D', 'H', 'V', 'E', $2)", [b.unidade, b.pessoa])).rejects.toThrow(/fin_extrato_modelo_valor/);
       const modeloDeFora = (await x.query<{ id: number }>("INSERT INTO fin_extrato_modelo (unidade_id, nome, separador, codificacao, linhas_antes, formato_data, decimal, coluna_data, coluna_descricao, coluna_valor, por) VALUES ($1, 'Fora', ';', 'utf-8', 0, 'dd/mm/aaaa', ',', 'D', 'H', 'V', $2) RETURNING id", [outra.unidade, outra.pessoa])).rows[0]!.id;
-      await expect(x.query("INSERT INTO fin_extrato_importacao (unidade_id, conta_id, formato, arquivo, inicio, fim, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, por) VALUES ($1, $2, 'csv', 'x', $3, $3, 1, 0, 0, 0, 0, $4)", [b.unidade, banco, ontem, b.pessoa])).rejects.toThrow(/fin_extrato_importacao_modelo/);
-      await expect(x.query("INSERT INTO fin_extrato_importacao (unidade_id, conta_id, formato, modelo_id, arquivo, inicio, fim, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, por) VALUES ($1, $2, 'csv', $5, 'y', $3, $3, 1, 0, 0, 0, 0, $4)", [b.unidade, banco, ontem, b.pessoa, modeloDeFora])).rejects.toThrow(/Modelo de colunas não encontrado/);
+      await expect(x.query("INSERT INTO fin_extrato_importacao (unidade_id, conta_id, formato, arquivo, inicio, fim, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, por) VALUES ($1, $2, 'csv', 'x', $3, $3, 1, 0, 0, 0, 0, $4)", [b.unidade, contaCsv, ontem, b.pessoa])).rejects.toThrow(/fin_extrato_importacao_modelo/);
+      await expect(x.query("INSERT INTO fin_extrato_importacao (unidade_id, conta_id, formato, modelo_id, arquivo, inicio, fim, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, por) VALUES ($1, $2, 'csv', $5, 'y', $3, $3, 1, 0, 0, 0, 0, $4)", [b.unidade, contaCsv, ontem, b.pessoa, modeloDeFora])).rejects.toThrow(/Modelo de colunas não encontrado/);
+      // OFX e CSV do mesmo período na mesma conta (M1): recusado, com o período e o formato do que já está.
+      const modelo = (await x.query<{ id: number }>("INSERT INTO fin_extrato_modelo (unidade_id, nome, separador, codificacao, linhas_antes, formato_data, decimal, coluna_data, coluna_descricao, coluna_valor, por) VALUES ($1, 'Daqui', ';', 'utf-8', 0, 'dd/mm/aaaa', ',', 'D', 'H', 'V', $2) RETURNING id", [b.unidade, b.pessoa])).rows[0]!.id;
+      const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+      await expect(x.query("INSERT INTO fin_extrato_importacao (unidade_id, conta_id, formato, modelo_id, arquivo, inicio, fim, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, por) VALUES ($1, $2, 'csv', $5, 'z', $3, $3, 1, 0, 1, 0, 0, $4)", [b.unidade, banco, ontem, b.pessoa, modelo])).rejects.toThrow(
+        `Esta conta já tem extrato de ${ddmm(anteontem)} a ${ddmm(ontem)} em OFX. Importe no mesmo formato.`,
+      );
+      // O estorno: por coluna, uma vez, com motivo; a importação estornada solta o arquivo e as chaves (a geração seguinte).
+      await expect(x.query("INSERT INTO fin_extrato_estorno (importacao_id, motivo, por, em) VALUES ($1, 'Errado', $2, now())", [i1, b.pessoa])).rejects.toThrow(/permission denied/);
+      await expect(x.query("INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES ($1, '', $2)", [i1, b.pessoa])).rejects.toThrow(/fin_extrato_estorno_motivo_check/);
+      await numaTransacao(x, () => x.query("INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES ($1, 'Arquivo errado', $2)", [i1, b.pessoa]));
+      await expect(x.query("INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES ($1, 'De novo', $2)", [i1, b.pessoa])).rejects.toThrow(/fin_extrato_estorno_pkey/);
+      await expect(numaTransacao(x, () => x.query("INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES (999999, 'Nada', $1)", [b.pessoa]), "BEGIN ISOLATION LEVEL SERIALIZABLE")).rejects.toThrow(/READ COMMITTED/);
+      const i2 = await importar(x, b, { ...certo, linhas: doI1, arquivo, contaNoBanco: "999/0001/1" });
+      expect((await x.query("SELECT geracao FROM fin_extrato_importacao WHERE id = $1", [i2])).rows[0]).toEqual({ geracao: 1 });
+      expect((await x.query("SELECT identificador, geracao FROM fin_extrato_linha WHERE identificador IN ('I1A', 'I1B') ORDER BY id")).rows).toEqual([
+        { identificador: "I1A", geracao: 0 },
+        { identificador: "I1B", geracao: 0 },
+        { identificador: "I1A", geracao: 1 },
+        { identificador: "I1B", geracao: 1 },
+      ]);
+      // Com a de agora valendo, a mesma chave não entra de novo.
+      await expect(importar(x, b, { conta: banco, linhas: [{ dia: ontem, valor: 1500, identificador: "I1A" }] })).rejects.toThrow(/já está nesta conta/);
+      await expect(x.query("INSERT INTO fin_extrato_importacao (unidade_id, conta_id, formato, arquivo, inicio, fim, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, por, geracao) VALUES ($1, $2, 'ofx', 'g', $3, $3, 1, 0, 1, 0, 0, $4, 5)", [b.unidade, banco, ontem, b.pessoa])).rejects.toThrow(/permission denied/);
     });
-    // O worker lê e não grava.
+    // As linhas que valem: sem as da importação estornada (as duas do i1 continuam gravadas).
+    expect(await q("SELECT (SELECT count(*)::int FROM fin_extrato_linha WHERE conta_id = $1) AS todas, (SELECT count(*)::int FROM fin_extrato_linha_valida WHERE conta_id = $1) AS valem", [banco])).toEqual([{ todas: 7, valem: 5 }]);
+    // O worker não lê nem grava nada do extrato (L6).
     await comoPapel("erp_worker", async (x) => {
-      expect((await x.query("SELECT count(*)::int AS n FROM fin_extrato_linha WHERE conta_id = $1", [banco])).rows[0]).toEqual({ n: 5 });
+      for (const t of ["fin_extrato_modelo", "fin_extrato_importacao", "fin_extrato_estorno", "fin_extrato_linha", "fin_extrato_linha_valida"])
+        await expect(x.query(`SELECT 1 FROM ${t} LIMIT 1`), t).rejects.toThrow(/permission denied/);
       await expect(importar(x, b, { ...certo, arquivo: "do worker" })).rejects.toThrow(/permission denied/);
+    });
+    // Até 20 importações por dia na loja (L7): a loja nova recebe 20; a 21ª é recusada.
+    const l7 = await base();
+    const contaL7 = await l7.conta();
+    await comoPapel("erp_app", async (x) => {
+      for (let k = 0; k < 20; k++) await importar(x, l7, { conta: contaL7, linhas: [{ dia: ontem, valor: k + 1 }] });
+      await expect(importar(x, l7, { conta: contaL7, linhas: [{ dia: ontem, valor: 99 }] })).rejects.toThrow(/Limite de 20 importações de extrato por dia/);
     });
     // Nada muda nem se apaga.
     for (const [t, set] of [
       ["fin_extrato_modelo", "nome = 'Outro'"],
       ["fin_extrato_importacao", "linhas_novas = 0"],
+      ["fin_extrato_estorno", "motivo = 'Outro'"],
       ["fin_extrato_linha", "descricao = 'Outra'"],
     ] as const) {
       await expect(q(`UPDATE ${t} SET ${set}`), t).rejects.toThrow(/não pode ser alterado nem apagado/);

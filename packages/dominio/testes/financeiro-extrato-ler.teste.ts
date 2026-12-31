@@ -38,7 +38,8 @@ describe("OFX", () => {
       AMANHA,
     );
     expect(r.formato).toBe("ofx");
-    expect(r.contaNoBanco).toBe("999/0001/12345-6");
+    // A conta no banco só pelos números, sem os zeros da frente (D108).
+    expect(r.contaNoBanco).toBe("999/1/123456");
     expect(r.saldo).toEqual({ centavos: -141_009, dia: "2026-03-03" });
     expect(r.linhas.map((l) => [l.dia, l.valorCentavos, l.identificador, l.descricao, l.tipoNoBanco, l.ordem])).toEqual([
       ["2026-03-02", 150_000, "A1", "PIX RECEBIDO - CLIENTE FICTICIO", "CREDIT", null],
@@ -53,7 +54,8 @@ describe("OFX", () => {
   it("2.x (XML), vírgula no valor, entidades e Windows-1252 quando o cabeçalho diz", () => {
     const x = lerOfx(b(ofxXml([{ dia: "2026-03-05", valor: "12,34", fitid: "X1", memo: "P&amp;G &#233; &lt;b&gt;" }])), AMANHA);
     expect(x.linhas.map((l) => [l.valorCentavos, l.descricao, l.identificador])).toEqual([[1234, "P&G é <b>", "X1"]]);
-    expect(x.contaNoBanco).toBe("999/0002/7777-1");
+    expect(x.contaNoBanco).toBe("999/2/77771");
+    expect(lerOfx(b(ofxSgml([{ dia: "2026-03-05", valor: "1.00" }], { conta: "00123-4" })), AMANHA).contaNoBanco).toBe(lerOfx(b(ofxSgml([{ dia: "2026-03-05", valor: "2.00" }], { conta: "1234" })), AMANHA).contaNoBanco);
     const latin = lerOfx(b(ofxSgml([{ dia: "2026-03-05", valor: "-5.00", memo: "PADARIA SÃO JOÃO" }]), "latin1"), AMANHA);
     expect(latin.linhas[0]!.descricao).toBe("PADARIA SÃO JOÃO");
     // Sem CHARSET de Windows no cabeçalho, o que não é UTF-8 é recusado.
@@ -82,7 +84,7 @@ describe("OFX", () => {
       ["2026-03-04", "LANCAMENTO FICTICIO", null, "R1"],
     ]);
     expect([r.noArquivo, r.repetidasNoArquivo]).toEqual([6, 1]);
-    expect(erro(() => lerOfx(b(ofxSgml([{ dia: "2026-03-04", valor: "7.00", fitid: "R1" }, { dia: "2026-03-04", valor: "8.00", fitid: "R1" }])), AMANHA))).toMatch(/"R1" aparece nas linhas \d+ e \d+ com dados diferentes/);
+    expect(erro(() => lerOfx(b(ofxSgml([{ dia: "2026-03-04", valor: "7.00", fitid: "R1" }, { dia: "2026-03-04", valor: "8.00", fitid: "R1" }])), AMANHA))).toMatch(/dados diferentes: "R1" nas linhas \d+ e \d+/);
   });
 
   it("recusa: cartão de crédito, duas contas, outra moeda, arquivo cortado, marca fora de ordem, texto solto", () => {
@@ -103,9 +105,11 @@ describe("OFX", () => {
     // <script> é uma marca que o OFX não conhece: vira um campo qualquer, ignorado (nada é executado nem guardado na linha).
     const script = lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO><script>alert(1)</script>")), AMANHA);
     expect(script.linhas.map((l) => l.descricao)).toEqual(["Sem descrição"]);
-    // O fechamento de uma marca que o leitor não conhece é ignorado (a marca própria de um banco não recusa o arquivo); as
-    // marcas do OFX continuam conferidas (acima: fora de ordem, cortado).
-    expect(lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>x</script><BANCO.EXT><A>1</BANCO.EXT>")), AMANHA).linhas.map((l) => l.descricao)).toEqual(["x"]);
+    // O fechamento de uma marca que o leitor não conhece: ela agrega o que veio depois dela (os campos de dentro não viram campos
+    // do lançamento, L4); sem a marca aberta antes, o arquivo é recusado.
+    const ext = lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>x\n<BANCO.EXT>\n<TRNAMT>999.00\n<MEMO>OUTRA\n</BANCO.EXT>")), AMANHA);
+    expect(ext.linhas.map((l) => [l.descricao, l.valorCentavos])).toEqual([["x", 100]]);
+    expect(erro(() => lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>x</script>")), AMANHA))).toMatch(/<\/SCRIPT> fora de lugar/);
     // <MARCA/> vazia (OFX 2) e o valor sem o zero na frente.
     expect(lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO/>").replace("<TRNAMT>1.00", "<TRNAMT>-.5")), AMANHA).linhas.map((l) => [l.descricao, l.valorCentavos])).toEqual([["Sem descrição", -50]]);
     expect(erro(() => lerOfx(b(um.replace("<OFX>", '<!DOCTYPE OFX [<!ENTITY x SYSTEM "file:///etc/passwd">]>\n<OFX>')), AMANHA))).toMatch(/conteúdo não permitido/);
@@ -119,6 +123,36 @@ describe("OFX", () => {
     // A fórmula de planilha na descrição e no identificador vira texto.
     const formula = lerOfx(b(ofxSgml([{ dia: "2026-03-02", valor: "1.00", fitid: "=1+1", memo: "=CMD|' /C calc'!A0" }])), AMANHA);
     expect([formula.linhas[0]!.descricao, formula.linhas[0]!.identificador]).toEqual(["'=CMD|' /C calc'!A0", "'=1+1"]);
+  });
+
+  it("L4: cada campo na profundidade certa; segunda lista de lançamentos, campo repetido e extrato fora do lugar recusam", () => {
+    const um = ofxSgml([{ dia: "2026-03-02", valor: "1.00" }]);
+    const lista = /<BANKTRANLIST>[\s\S]*<\/BANKTRANLIST>/.exec(um)![0];
+    expect(erro(() => lerOfx(b(um.replace(lista, lista + "\n" + lista)), AMANHA))).toMatch(/mais de uma lista de lançamentos/);
+    expect(erro(() => lerOfx(b(um.replace("<TRNAMT>1.00", "<TRNAMT>1.00\n<TRNAMT>900.00")), AMANHA))).toMatch(/o lançamento tem o campo TRNAMT duas vezes/);
+    expect(erro(() => lerOfx(b(um.replace("<MEMO>LANCAMENTO FICTICIO", "<MEMO>A\n<MEMO>B")), AMANHA))).toMatch(/campo MEMO duas vezes/);
+    // O extrato (STMTRS) fora do caminho OFX > BANKMSGSRSV1 > STMTTRNRS.
+    const st = /<STMTRS>[\s\S]*<\/STMTRS>/.exec(um)![0];
+    expect(erro(() => lerOfx(b(um.replace(st, "").replace("</SONRS>", `</SONRS>\n${st}`)), AMANHA))).toMatch(/STMTRS\) está fora do lugar/);
+    // Lançamento fora da lista (dentro de uma marca própria do banco que agrega).
+    expect(erro(() => lerOfx(b(um.replace("</BANKTRANLIST>", "<X.EXT>\n<STMTTRN>\n<TRNAMT>5.00\n</STMTTRN>\n</X.EXT>\n</BANKTRANLIST>")), AMANHA))).toMatch(/fora da lista de lançamentos/);
+  });
+
+  it("M3: o mesmo identificador com o mesmo dia e valor e outra descrição recusa o arquivo, com as linhas em conflito", () => {
+    const e = erro(() =>
+      lerOfx(
+        b(
+          ofxSgml([
+            { dia: "2026-03-02", valor: "1.00", fitid: "M", memo: "UMA" },
+            { dia: "2026-03-02", valor: "1.00", fitid: "M", memo: "OUTRA" },
+            { dia: "2026-03-03", valor: "2.00", fitid: "N" },
+            { dia: "2026-03-04", valor: "2.00", fitid: "N" },
+          ]),
+        ),
+        AMANHA,
+      ),
+    );
+    expect(e).toMatch(/^O mesmo identificador do banco aparece com dados diferentes: "M" nas linhas \d+ e \d+; "N" nas linhas \d+ e \d+\. /);
   });
 
   it("recusa codificação estranha e caractere de controle", () => {
@@ -196,6 +230,22 @@ describe("CSV no modelo de colunas (FICTÍCIO: não é o de nenhum banco)", () =
       [-2_550, "PÃO", 2],
     ]);
     expect(erro(() => lerCsvDoExtrato(b("Data,Histórico,Entrada,Saída\n2026-03-02,X,1.00,2.00\n"), modelo, AMANHA))).toMatch(/Linha 2: entrada e saída na mesma linha/);
+  });
+
+  it("B1: coluna a mais preenchida, coluna do valor faltando e linha com data sem valor recusam o arquivo, com o número da linha", () => {
+    const ler = (linhas: string[][], modelo = MODELO_FICTICIO) => () => lerCsvDoExtrato(b(csvFicticio(linhas)), modelo, AMANHA);
+    expect(erro(ler([["02/03/2026", "PIX", "10,00", "D1", "99,00"]]))).toBe("Linha 4: tem mais colunas preenchidas que o cabeçalho (linha 3). Confira o arquivo e o modelo escolhido.");
+    // Até a linha sem data (que seria ignorada) com célula a mais recusa: o arquivo está deslocado.
+    expect(erro(ler([["02/03/2026", "PIX", "10,00", "D1"], ["", "SALDO", "1,00", "", "x"]]))).toMatch(/^Linha 5: tem mais colunas preenchidas/);
+    // Células vazias a mais no fim (o separador sobrando) não atrapalham.
+    expect(lerCsvDoExtrato(b(csvFicticio([["02/03/2026", "PIX", "10,00", "D1", "", ""]])), MODELO_FICTICIO, AMANHA).linhas).toHaveLength(1);
+    expect(erro(ler([["02/03/2026", "PIX"]]))).toBe('Linha 4: falta a coluna "Valor (R$)" (a linha tem menos colunas que o cabeçalho). Confira o arquivo e o modelo escolhido.');
+    expect(erro(ler([["02/03/2026", "PIX", "10,00"]]))).toMatch(/^Linha 4: falta a coluna "Documento"/);
+    expect(erro(ler([["02/03/2026", "PIX", "", "D1"]]))).toBe('Linha 4: tem data e não tem valor na coluna "Valor (R$)". Confira o arquivo e o modelo escolhido.');
+    const duas = { ...MODELO_FICTICIO, colunaValor: null, colunaEntrada: "Entrada", colunaSaida: "Saída", colunaIdentificador: null };
+    const csvDuas = (l: string[]) => b(csvFicticio([l], { cabecalho: ["Data", "Histórico", "Entrada", "Saída"] }));
+    expect(erro(() => lerCsvDoExtrato(csvDuas(["02/03/2026", "PIX", "", ""]), duas, AMANHA))).toMatch(/^Linha 4: tem data e não tem valor nem na entrada nem na saída/);
+    expect(lerCsvDoExtrato(csvDuas(["02/03/2026", "PIX", "", "5,00"]), duas, AMANHA).linhas.map((l) => l.valorCentavos)).toEqual([-500]);
   });
 
   it("fórmula de planilha (=CMD) vira texto; no valor, recusa", () => {

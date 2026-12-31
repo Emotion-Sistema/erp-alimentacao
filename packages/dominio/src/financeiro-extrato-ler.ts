@@ -188,8 +188,18 @@ function arvoreDoOfx(texto: string): No {
           pilha.pop();
           ultimoCampo = null;
         } else if (ultimoCampo?.tag === tag) ultimoCampo = null;
-        // O fechamento de uma marca que não é agregada nem o último campo (uma marca agregada própria do banco, que o leitor não
-        // conhece) é ignorado: só os campos conhecidos são lidos, e as marcas agregadas do OFX continuam conferidas.
+        else {
+          // Fechamento de uma marca que o leitor não conhece como agregada (uma marca própria do banco): ela passa a agregar o
+          // que veio depois dela, na profundidade certa (os campos de dentro dela não viram campos do lançamento; L4 da revisão
+          // do PR 787). Sem a marca aberta antes (ou aberta com valor), o arquivo é recusado.
+          const k = topo.filhos.findLastIndex((f) => f.tag === tag && f.filhos.length === 0);
+          const aberta = k >= 0 ? topo.filhos[k]! : null;
+          if (!aberta || (aberta.valor ?? "").trim()) return recusar(`Arquivo OFX malformado: </${tag}> fora de lugar na linha ${linha}.`);
+          aberta.valor = null;
+          aberta.filhos = topo.filhos.splice(k + 1);
+          if (pilha.length + profundidade(aberta) > PROFUNDIDADE_MAXIMA) return recusar("Arquivo OFX malformado: marcas demais umas dentro das outras.");
+          ultimoCampo = null;
+        }
       } else {
         if (pilha.length === 1 && raiz.filhos.length > 0) return recusar(`Arquivo OFX malformado: conteúdo depois do </OFX>, na linha ${linha}.`);
         if (pilha.length === 1 && tag !== "OFX") return recusar("O arquivo não começa pela marca <OFX>: não é um extrato OFX.");
@@ -227,6 +237,10 @@ function arvoreDoOfx(texto: string): No {
   if (pilha.length > 1) return recusar(`Arquivo OFX incompleto: falta fechar <${pilha[pilha.length - 1]!.tag}> (o arquivo foi cortado?). Baixe o extrato de novo do banco.`);
   if (!raiz.filhos.length) return recusar("O arquivo não tem a marca <OFX>: não é um extrato OFX.");
   return raiz.filhos[0]!;
+}
+
+function profundidade(n: No): number {
+  return 1 + Math.max(0, ...n.filhos.map(profundidade));
 }
 
 const filhos = (n: No | undefined, tag: string) => (n ? n.filhos.filter((f) => f.tag === tag) : []);
@@ -276,16 +290,24 @@ export function lerOfx(b: Uint8Array, amanha: string): ExtratoLido {
   const extratos = todos(ofx, "STMTRS");
   if (!extratos.length) return recusar("O arquivo OFX não tem o extrato de nenhuma conta.");
   if (extratos.length > 1) return recusar("O arquivo tem o extrato de mais de uma conta. Baixe uma conta por vez.");
-  const st = extratos[0]!;
+  // Cada coisa no seu lugar (L4 da revisão do PR 787): OFX > BANKMSGSRSV1 > STMTTRNRS > STMTRS > BANKTRANLIST > STMTTRN.
+  const st = filhos(ofx, "BANKMSGSRSV1").flatMap((m) => filhos(m, "STMTTRNRS")).flatMap((r) => filhos(r, "STMTRS"))[0];
+  if (!st || st !== extratos[0]) return recusar("Arquivo OFX malformado: o extrato da conta (STMTRS) está fora do lugar.");
   const moeda = limpar(campo(st, "CURDEF") ?? "BRL").toUpperCase();
   if (moeda !== "BRL") return recusar(`O extrato está em outra moeda (${moeda.slice(0, 3)}). Só extrato em real.`);
+  // A conta no banco só pelos números, sem os zeros da frente (D108): "0001/00123-4" e "1/1234" são a mesma conta.
   const de = filho(st, "BANKACCTFROM");
-  const partes = ["BANKID", "BRANCHID", "ACCTID"].map((t) => limpar(campo(de, t) ?? "")).filter(Boolean);
-  const contaNoBanco = partes.length ? cortar(partes.join("/").replace(/[\\]/g, "/"), 120) : null;
-  const lista = filho(st, "BANKTRANLIST");
+  const partes = ["BANKID", "BRANCHID", "ACCTID"].map((t) => (campo(de, t) ?? "").replace(/\D/g, "").replace(/^0+(?=\d)/, "")).filter(Boolean);
+  const contaNoBanco = partes.length ? cortar(partes.join("/"), 120) : null;
+  const listas = filhos(st, "BANKTRANLIST");
+  if (listas.length > 1 || todos(st, "BANKTRANLIST").length !== listas.length) return recusar("Arquivo OFX malformado: mais de uma lista de lançamentos (BANKTRANLIST). Baixe o extrato de novo do banco.");
+  const lista = listas[0];
   const lancamentos = filhos(lista, "STMTTRN");
+  if (todos(st, "STMTTRN").length !== lancamentos.length) return recusar("Arquivo OFX malformado: lançamento (STMTTRN) fora da lista de lançamentos.");
   if (lancamentos.length > EXTRATO_LINHAS_MAXIMO) return recusar(`O extrato tem ${lancamentos.length.toLocaleString("pt-BR")} lançamentos; o máximo é ${EXTRATO_LINHAS_MAXIMO.toLocaleString("pt-BR")} por arquivo. Baixe um período menor.`);
   const brutas = lancamentos.map((t) => {
+    for (const nome of ["TRNTYPE", "DTPOSTED", "TRNAMT", "FITID", "NAME", "MEMO"])
+      if (filhos(t, nome).length > 1) recusar(`Linha ${t.linha}: o lançamento tem o campo ${nome} duas vezes. Baixe o extrato de novo do banco.`);
     const tipo = limpar(campo(t, "TRNTYPE") ?? "").toUpperCase();
     return {
       linha: t.linha,
@@ -421,20 +443,37 @@ export function lerCsvDoExtrato(b: Uint8Array, modelo: ModeloDeColunas, amanha: 
   const cId = coluna(modelo.colunaIdentificador);
   let ignoradasSemData = 0;
   const brutas: Omit<LinhaLidaDoExtrato, "ordem">[] = [];
+  // Coluna a mais ou a menos desloca o valor (B1 da revisão do PR 787): célula preenchida além do cabeçalho, ou a linha com data
+  // sem a coluna do valor (ou sem valor), recusa o arquivo inteiro, com o número da linha (D105).
+  const largura = cabecalho.celulas.reduce((ultima, c, i) => (limpar(c) ? i + 1 : ultima), 0);
+  const usadas = [cData, cDescricao, cValor, cEntrada, cSaida, cId].filter((c): c is number => c !== null);
+  const precisa = Math.max(...usadas) + 1;
+  const nomeDe = (i: number) => cortar(limpar(cabecalho.celulas[i] ?? ""), 60);
   for (const l of linhas) {
     const cel = (i: number | null) => (i === null ? "" : (l.celulas[i] ?? ""));
+    if (l.celulas.slice(largura).some((c) => limpar(c)))
+      return recusar(`Linha ${l.numero}: tem mais colunas preenchidas que o cabeçalho (linha ${cabecalho.numero}). Confira o arquivo e o modelo escolhido.`);
     if (!limpar(cel(cData))) {
       ignoradasSemData++;
       continue;
     }
+    if (l.celulas.length < precisa) {
+      const falta = usadas.find((c) => c >= l.celulas.length)!;
+      return recusar(`Linha ${l.numero}: falta a coluna "${nomeDe(falta)}" (a linha tem menos colunas que o cabeçalho). Confira o arquivo e o modelo escolhido.`);
+    }
     const dia = diaDoCsv(cel(cData), modelo.formatoData, l.numero, amanha);
     let valor: number;
-    if (cValor !== null) valor = valorDoCsv(cel(cValor), modelo.decimal, l.numero) ?? 0;
-    else {
-      const entrada = valorDoCsv(cel(cEntrada), modelo.decimal, l.numero) ?? 0;
-      const saida = valorDoCsv(cel(cSaida), modelo.decimal, l.numero) ?? 0;
-      if (entrada !== 0 && saida !== 0) return recusar(`Linha ${l.numero}: entrada e saída na mesma linha.`);
-      valor = entrada !== 0 ? Math.abs(entrada) : -Math.abs(saida);
+    if (cValor !== null) {
+      const v = valorDoCsv(cel(cValor), modelo.decimal, l.numero);
+      if (v === null) return recusar(`Linha ${l.numero}: tem data e não tem valor na coluna "${nomeDe(cValor)}". Confira o arquivo e o modelo escolhido.`);
+      valor = v;
+    } else {
+      const entrada = valorDoCsv(cel(cEntrada), modelo.decimal, l.numero);
+      const saida = valorDoCsv(cel(cSaida), modelo.decimal, l.numero);
+      if (entrada === null && saida === null)
+        return recusar(`Linha ${l.numero}: tem data e não tem valor nem na entrada nem na saída. Confira o arquivo e o modelo escolhido.`);
+      if ((entrada ?? 0) !== 0 && (saida ?? 0) !== 0) return recusar(`Linha ${l.numero}: entrada e saída na mesma linha.`);
+      valor = (entrada ?? 0) !== 0 ? Math.abs(entrada!) : -Math.abs(saida ?? 0);
     }
     brutas.push({ linha: l.numero, dia, valorCentavos: valor, descricao: descricaoDe(cel(cDescricao)), identificador: identificadorDe(cel(cId), l.numero), tipoNoBanco: null });
   }
@@ -445,14 +484,15 @@ export function lerCsvDoExtrato(b: Uint8Array, modelo: ModeloDeColunas, amanha: 
 // ---------------------------------------------------------------- o que vale para os dois
 
 /**
- * Tira os lançamentos de valor zero (ignorados) e o mesmo identificador repetido no arquivo com o mesmo dia e valor (repetido);
- * o mesmo identificador com outro dia ou valor recusa o arquivo. Dá a ordem entre as linhas iguais de cada dia, sem
+ * Tira os lançamentos de valor zero (ignorados) e o mesmo identificador repetido no arquivo com o mesmo dia, valor e descrição
+ * (repetido); o mesmo identificador com qualquer um diferente recusa o arquivo, com as linhas em conflito. Dá a ordem entre as linhas iguais de cada dia, sem
  * identificador (D90).
  */
 function arrumar(brutas: Omit<LinhaLidaDoExtrato, "ordem">[]): Pick<ExtratoLido, "linhas" | "noArquivo" | "ignoradas" | "repetidasNoArquivo"> {
   let ignoradas = 0;
   let repetidasNoArquivo = 0;
   const porId = new Map<string, Omit<LinhaLidaDoExtrato, "ordem">>();
+  const conflitos: string[] = [];
   const iguais = new Map<string, number>();
   const linhas: LinhaLidaDoExtrato[] = [];
   for (const b of brutas) {
@@ -463,9 +503,10 @@ function arrumar(brutas: Omit<LinhaLidaDoExtrato, "ordem">[]): Pick<ExtratoLido,
     if (b.identificador !== null) {
       const antes = porId.get(b.identificador);
       if (antes) {
-        if (antes.dia !== b.dia || antes.valorCentavos !== b.valorCentavos)
-          return recusar(`O identificador "${cortar(b.identificador, 40)}" aparece nas linhas ${antes.linha} e ${b.linha} com dados diferentes. Baixe o extrato de novo do banco.`);
-        repetidasNoArquivo++;
+        // Repetido com o mesmo dia, valor e descrição: conta uma vez. Com qualquer um diferente (a descrição também, M3 da revisão
+        // do PR 787): o arquivo é recusado, com as linhas em conflito.
+        if (antes.dia !== b.dia || antes.valorCentavos !== b.valorCentavos || antes.descricao !== b.descricao) conflitos.push(`"${cortar(b.identificador, 40)}" nas linhas ${antes.linha} e ${b.linha}`);
+        else repetidasNoArquivo++;
         continue;
       }
       porId.set(b.identificador, b);
@@ -477,5 +518,9 @@ function arrumar(brutas: Omit<LinhaLidaDoExtrato, "ordem">[]): Pick<ExtratoLido,
       linhas.push({ ...b, ordem });
     }
   }
+  if (conflitos.length)
+    return recusar(
+      `O mesmo identificador do banco aparece com dados diferentes: ${conflitos.slice(0, 10).join("; ")}${conflitos.length > 10 ? ` e mais ${conflitos.length - 10}` : ""}. Baixe o extrato de novo do banco.`,
+    );
   return { linhas, noArquivo: brutas.length, ignoradas, repetidasNoArquivo };
 }

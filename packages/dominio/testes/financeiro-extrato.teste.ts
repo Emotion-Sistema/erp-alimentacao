@@ -9,13 +9,14 @@
  * detalhes para quem não vê o financeiro. Só dados inventados.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   CARGOS,
   arquivoDoExtrato,
   cadastrarModeloDeExtrato,
   consultarAuditoria,
+  estornarImportacaoDoExtrato,
   importarExtrato,
   pode,
   salvarContaFinanceira,
@@ -52,24 +53,40 @@ const linhasDaConta = async (conta: number) =>
       FROM fin_extrato_linha WHERE conta_id = ${conta} ORDER BY dia, id`.execute(db)
   ).rows;
 const importacoesDaConta = async (conta: number) => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_extrato_importacao WHERE conta_id = ${conta}`.execute(db)).rows[0]!.n;
-/** Uma conta no banco inventada e única (o extrato de uma conta no banco só entra numa conta do financeiro). */
-const contaNoBanco = () => `${sufixo}-${++n}`;
+/** Uma conta no banco inventada e única, só números (o extrato de uma conta no banco só entra numa conta do financeiro; D108). */
+const contaNoBanco = () => `${++n}${Math.floor(Math.random() * 1_000_000)}`;
 
 let d1: string;
 let d2: string;
 let d3: string;
 let d4: string;
 
+let daSemente: Record<"socio" | "adm" | "financeiro" | "programador" | "dono", Ator>;
+/** Cada teste numa loja nova (o limite é de 20 importações por dia na loja, L7): os mesmos usuários, trabalhando nela. */
+let dono: Ator;
+const naLoja = (a: Ator, unidadeId: number): Ator => ({ ...a, unidadeId });
+
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
   app = await bancoDoPapel(db, "erp_app");
-  socio = await atorDoCargo(db, "gerente_geral");
-  adm = await atorDoCargo(db, "administrador");
-  financeiro = await atorDoCargo(db, "financeiro");
-  programador = await atorDoCargo(db, "programador");
-  hoje = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS d FROM unidade WHERE id = ${socio.unidadeId}`.execute(db)).rows[0]!.d;
+  daSemente = {
+    socio: await atorDoCargo(db, "gerente_geral"),
+    adm: await atorDoCargo(db, "administrador"),
+    financeiro: await atorDoCargo(db, "financeiro"),
+    programador: await atorDoCargo(db, "programador"),
+    dono: await atorDoCargo(db, "dono"),
+  };
+  hoje = (await sql<{ d: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS d FROM unidade WHERE id = ${daSemente.socio.unidadeId}`.execute(db)).rows[0]!.d;
   [d1, d2, d3, d4] = [await diaAtras(10), await diaAtras(9), await diaAtras(8), await diaAtras(7)];
+});
+beforeEach(async () => {
+  const loja = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja do extrato")} FROM unidade WHERE id = ${daSemente.socio.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+  socio = naLoja(daSemente.socio, loja);
+  adm = naLoja(daSemente.adm, loja);
+  financeiro = naLoja(daSemente.financeiro, loja);
+  programador = naLoja(daSemente.programador, loja);
+  dono = naLoja(daSemente.dono, loja);
 });
 afterAll(async () => {
   await app.destroy();
@@ -88,13 +105,14 @@ describe("permissões (RC-12, decisão 0041): caixa e gerente que não é sócio
       expect((await erroDe(arquivoDoExtrato(app, a, "1"))).codigo, cargo).toBe("sem_permissao");
       expect((await erroDe(importarExtrato(app, a, { contaId: conta, arquivo: b64(ofxSgml([{ dia: d1, valor: "1.00" }])) }))).codigo, cargo).toBe("sem_permissao");
       expect((await erroDe(cadastrarModeloDeExtrato(app, a, { ...MODELO_FICTICIO, nome: nome("Intruso") }))).codigo, cargo).toBe("sem_permissao");
-      expect(await contar(), cargo).toBe(antes + 5);
+      expect((await erroDe(estornarImportacaoDoExtrato(app, a, { importacaoId: 1, motivo: "Intruso" }))).codigo, cargo).toBe("sem_permissao");
+      expect(await contar(), cargo).toBe(antes + 6);
     }
     expect(await importacoesDaConta(conta)).toBe(0);
   });
 
   it("os sócios, o administrador, o financeiro e o programador importam e veem", { timeout: 90_000 }, async () => {
-    for (const a of [socio, await atorDoCargo(db, "dono"), adm, financeiro, programador]) {
+    for (const a of [socio, dono, adm, financeiro, programador]) {
       const conta = await contaNova();
       const r = await importarExtrato(app, a, { contaId: conta, arquivo: b64(ofxSgml([{ dia: d1, valor: "1.00", fitid: `P${n}` }], { conta: contaNoBanco() })) });
       expect(r.repetida).toBe(false);
@@ -127,7 +145,7 @@ describe("importar OFX", () => {
       modelo: null,
       nome: "extrato marco.ofx",
       bytes: Buffer.byteLength(texto),
-      contaNoBanco: `999/0001/${banco}`,
+      contaNoBanco: `999/1/${banco}`,
       inicio: d1,
       fim: d2,
       saldoCentavos: 15_975,
@@ -339,6 +357,80 @@ describe("segurança do arquivo", () => {
     // O arquivo de outra loja não se baixa daqui.
     expect((await erroDe(arquivoDoExtrato(app, financeiro, "999999"))).codigo).toBe("nao_encontrado");
     expect((await erroDe(arquivoDoExtrato(app, financeiro, "abc"))).codigo).toBe("nao_encontrado");
+  });
+});
+
+describe("revisão do PR 787: formatos que se cruzam, estorno da importação, limite por dia", () => {
+  const br = (d: string) => d.split("-").reverse().join("/");
+  const ddmm = (d: string) => br(d).slice(0, 5);
+
+  it("M1: OFX e CSV (ou dois modelos) do mesmo período não entram em dobro; período que não se cruza entra", async () => {
+    const conta = await contaNova();
+    const m1 = await cadastrarModeloDeExtrato(app, financeiro, { ...MODELO_FICTICIO, nome: nome("Modelo A") });
+    const m2 = await cadastrarModeloDeExtrato(app, financeiro, { ...MODELO_FICTICIO, nome: nome("Modelo B") });
+    await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(ofxSgml([{ dia: d1, valor: "10.00", fitid: "X1" }, { dia: d2, valor: "-2.00", fitid: "X2" }], { conta: contaNoBanco() })) });
+    const csv = (dia: string, doc: string) => b64(csvFicticio([[br(dia), "PIX FICTICIO", "10,00", doc]]));
+    const cruza = await erroDe(importarExtrato(app, financeiro, { contaId: conta, modeloId: m1.id, arquivo: csv(d2, "C1") }));
+    expect(cruza.message).toBe(`Esta conta já tem extrato de ${ddmm(d1)} a ${ddmm(d2)} em OFX. Importe no mesmo formato.`);
+    // Fora do período do OFX, o CSV entra; outro modelo de CSV no mesmo dia, não.
+    await importarExtrato(app, financeiro, { contaId: conta, modeloId: m1.id, arquivo: csv(d4, "C2") });
+    expect((await erroDe(importarExtrato(app, financeiro, { contaId: conta, modeloId: m2.id, arquivo: csv(d4, "C3") }))).message).toBe(
+      `Esta conta já tem extrato de ${ddmm(d4)} a ${ddmm(d4)} em CSV (modelo "${m1.nome}"). Importe no mesmo formato.`,
+    );
+    expect((await linhasDaConta(conta)).length).toBe(3);
+  });
+
+  it("M2: estornar a importação errada: as linhas deixam de valer e não ocupam o identificador; o arquivo entra de novo", async () => {
+    const conta = await contaNova();
+    const banco = contaNoBanco();
+    const errado = ofxSgml([{ dia: d1, valor: "10.00", fitid: "E1" }, { dia: d2, valor: "-3.00", fitid: "E2" }], { conta: banco });
+    const a = await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(errado) });
+    expect((await verLinhasDoExtrato(app, financeiro, { contaId: String(conta) })).linhas).toHaveLength(2);
+    expect((await erroDe(estornarImportacaoDoExtrato(app, financeiro, { importacaoId: a.importacao.id, motivo: "" }))).codigo).toBe("dados_invalidos");
+    const e = await estornarImportacaoDoExtrato(app, financeiro, { importacaoId: a.importacao.id, motivo: "Era de outro mês" });
+    expect(e.estorno).toMatchObject({ motivo: "Era de outro mês", por: expect.any(String), em: expect.any(String) });
+    expect((await erroDe(estornarImportacaoDoExtrato(app, socio, { importacaoId: a.importacao.id, motivo: "De novo" }))).message).toBe("Esta importação já foi estornada.");
+    // Nada se apaga: as linhas continuam gravadas, mas não valem.
+    expect(await linhasDaConta(conta)).toHaveLength(2);
+    expect((await verLinhasDoExtrato(app, financeiro, { contaId: String(conta) })).linhas).toEqual([]);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fin_extrato_linha_valida WHERE conta_id = ${conta}`.execute(db)).rows[0]!.n).toBe(0);
+    // O arquivo certo (com os mesmos identificadores) entra inteiro; o mesmo arquivo errado também entraria de novo.
+    const certo = ofxSgml([{ dia: d1, valor: "10.00", fitid: "E1" }, { dia: d2, valor: "-3.50", fitid: "E2" }, { dia: d3, valor: "1.00", fitid: "E3" }], { conta: banco });
+    const b = await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(certo) });
+    expect([b.repetida, b.importacao.novas, b.importacao.jaImportadas, b.importacao.divergentes]).toEqual([false, 3, 0, 0]);
+    expect((await verLinhasDoExtrato(app, financeiro, { contaId: String(conta) })).linhas.map((l) => [l.identificador, l.valorCentavos])).toEqual([
+      ["E1", 1000],
+      ["E2", -350],
+      ["E3", 100],
+    ]);
+    expect((await sql<{ g: number[] }>`SELECT array_agg(geracao ORDER BY id) AS g FROM fin_extrato_linha WHERE conta_id = ${conta} AND identificador = 'E1'`.execute(db)).rows[0]!.g).toEqual([0, 1]);
+    // O estorno da importação de outra loja não se faz daqui; a auditoria registra o estorno.
+    expect((await erroDe(estornarImportacaoDoExtrato(app, naLoja(financeiro, daSemente.financeiro.unidadeId!), { importacaoId: b.importacao.id, motivo: "De fora" }))).codigo).toBe("nao_encontrado");
+    const aud = (await sql<{ d: { operacao: string } }>`SELECT detalhes AS d FROM auditoria WHERE alvo_tipo = 'fin_extrato_importacao' AND alvo_id = ${String(a.importacao.id)} ORDER BY id`.execute(db)).rows;
+    expect(aud.map((x) => x.d.operacao)).toEqual(["importar_extrato", "estornar_importacao_do_extrato"]);
+    // A lista mostra as duas, a estornada com o estorno.
+    expect((await verExtratos(app, socio, { contaId: String(conta) })).importacoes.map((i) => i.estorno !== null)).toEqual([false, true]);
+  });
+
+  it("L7: até 20 importações por dia na loja", { timeout: 60_000 }, async () => {
+    const conta = await contaNova();
+    const banco = contaNoBanco();
+    for (let i = 0; i < 20; i++) await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(ofxSgml([{ dia: d1, valor: `${i + 1}.00`, fitid: `L${i}` }], { conta: banco })) });
+    const e = await erroDe(importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(ofxSgml([{ dia: d1, valor: "99.00", fitid: "L99" }], { conta: banco })) }));
+    expect(e.message).toBe("Limite de 20 importações de extrato por dia nesta loja. Tente de novo amanhã.");
+    // O mesmo arquivo de novo não conta (devolve o que já existe).
+    expect((await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(ofxSgml([{ dia: d1, valor: "1.00", fitid: "L0" }], { conta: banco })) })).repetida).toBe(true);
+    expect(await importacoesDaConta(conta)).toBe(20);
+  });
+
+  it("B1 e M3 pelo caminho de verdade: nada é gravado", async () => {
+    const conta = await contaNova();
+    const m = await cadastrarModeloDeExtrato(app, financeiro, { ...MODELO_FICTICIO, nome: nome("Modelo B1") });
+    const deslocada = csvFicticio([[br(d1), "PIX FICTICIO", "10,00", "D1", "99,00"]]);
+    expect((await erroDe(importarExtrato(app, financeiro, { contaId: conta, modeloId: m.id, arquivo: b64(deslocada) }))).message).toMatch(/^Linha 4: tem mais colunas preenchidas que o cabeçalho/);
+    const repetida = ofxSgml([{ dia: d1, valor: "1.00", fitid: "R", memo: "UMA" }, { dia: d1, valor: "1.00", fitid: "R", memo: "OUTRA" }]);
+    expect((await erroDe(importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(repetida) }))).message).toMatch(/"R" nas linhas \d+ e \d+/);
+    expect(await importacoesDaConta(conta)).toBe(0);
   });
 });
 

@@ -1,9 +1,9 @@
 /**
  * Rotas do extrato do banco (E30 PR 13, decisão 0079): ver as importações, as linhas e baixar o arquivo com `financeiro.ver`;
- * importar e cadastrar o modelo de colunas do CSV com `financeiro.gerenciar`. A permissão é conferida no domínio antes de
+ * importar, estornar uma importação e cadastrar o modelo de colunas do CSV com `financeiro.gerenciar`. A permissão é conferida no domínio antes de
  * qualquer outra coisa; o arquivo (até 5 MB, em base64) só é lido depois de conferir quem pede.
  */
-import { EXTRATO_BYTES_MAXIMO, arquivoDoExtrato, cadastrarModeloDeExtrato, exigir, importarExtrato, verExtratos, verLinhasDoExtrato } from "@erp/dominio";
+import { EXTRATO_BYTES_MAXIMO, arquivoDoExtrato, cadastrarModeloDeExtrato, estornarImportacaoDoExtrato, exigir, importarExtrato, verExtratos, verLinhasDoExtrato } from "@erp/dominio";
 import { corpoJsonLimitado, json } from "../http";
 import { obterBanco, ator, seguro } from "./base";
 
@@ -32,6 +32,8 @@ export const importarExtratoRota = seguro(async (req) => {
   const r = await importarExtrato(db, a, corpo);
   return json(r, r.repetida ? 200 : 201);
 });
+/** Desfazer uma importação errada (M2 da revisão do PR 787): um registro novo, com motivo; nada se apaga. */
+export const estornarImportacaoDoExtratoRota = seguro(async (req) => json(await estornarImportacaoDoExtrato(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const cadastrarModeloDeExtratoRota = seguro(async (req) => json(await cadastrarModeloDeExtrato(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4096, "Dados inválidos.")), 201));
 /** O arquivo original, só para baixar (nunca aberto dentro da gestão): sem o navegador adivinhar o tipo nem executar nada. */
 export const baixarArquivoDoExtrato = seguro(async (req) => {

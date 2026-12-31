@@ -101,6 +101,8 @@ export type ImportacaoDoExtrato = {
   divergencias: DivergenciaDoExtrato[];
   por: string;
   em: string;
+  /** O estorno (a importação desfeita), quando houver: as linhas dela não valem mais. */
+  estorno: { motivo: string; por: string; em: string } | null;
 };
 
 export type LinhaDoExtrato = {

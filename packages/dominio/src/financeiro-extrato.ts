@@ -73,6 +73,7 @@ function traduzir(e: unknown): never {
   if (e instanceof ErroDeRegra) throw e;
   if (erro.code === "23505" && erro.constraint === "fin_extrato_modelo_nome") throw new ErroDeRegra("conflito", "Já existe um modelo de colunas com este nome.");
   if (erro.code === "23505" && erro.constraint === "fin_extrato_importacao_repetida") throw new ErroDeRegra("conflito", "Este arquivo já foi importado nesta conta.");
+  if (erro.code === "23505" && erro.constraint === "fin_extrato_estorno_pkey") throw new ErroDeRegra("conflito", "Esta importação já foi estornada.");
   if (erro.code === "23514" && erro.message && !erro.constraint) throw new ErroDeRegra("dados_invalidos", erro.message);
   if (erro.code === "23514") throw new ErroDeRegra("dados_invalidos", "Algum valor está fora do permitido. Confira o arquivo.");
   if (erro.code === "23503") throw new ErroDeRegra("dados_invalidos", "Conta ou modelo de colunas não encontrados.");
@@ -220,7 +221,9 @@ const COLUNAS_DA_IMPORTACAO = `i.id, i.conta_id AS "contaId", c.nome AS conta, i
   i.conta_no_banco AS "contaNoBanco", to_char(i.inicio, 'YYYY-MM-DD') AS inicio, to_char(i.fim, 'YYYY-MM-DD') AS fim,
   i.saldo_centavos::text AS "saldoCentavos", to_char(i.saldo_dia, 'YYYY-MM-DD') AS "saldoDia", i.linhas_no_arquivo AS "linhasNoArquivo",
   i.linhas_novas AS novas, i.linhas_ja_importadas AS "jaImportadas", i.linhas_ignoradas AS ignoradas, i.linhas_divergentes AS divergentes,
-  i.divergencias, u.nome AS por, to_char(i.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em`;
+  i.divergencias, u.nome AS por, to_char(i.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS em,
+  (SELECT json_build_object('motivo', e.motivo, 'por', ue.nome, 'em', to_char(e.em AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
+     FROM fin_extrato_estorno e JOIN usuario ue ON ue.id = e.por WHERE e.importacao_id = i.id) AS estorno`;
 
 async function importacoes(db: Banco, unidadeId: number, filtro: { id?: number; contaId?: number }): Promise<ImportacaoDoExtrato[]> {
   // O valor vem do banco como texto (bigint) e vira número aqui: até 1 bilhão de reais em centavos cabe exato.
@@ -252,7 +255,12 @@ export async function importarExtrato(db: Banco, ator: Ator | null, dados: unkno
     return await db.transaction().execute(async (trx) => {
       // A mesma trava do gatilho da importação: uma por vez na loja; a segunda espera e vê a primeira.
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_extrato:${quem.unidadeId}`}))`.execute(trx);
-      const ja = (await sql<{ id: number }>`SELECT id FROM fin_extrato_importacao WHERE conta_id = ${conta.id} AND sha256 = encode(sha256(${bytes}::bytea), 'hex')`.execute(trx)).rows[0];
+      // O mesmo arquivo já importado (e não estornado) nesta conta: devolve o que já existe.
+      const ja = (
+        await sql<{ id: number }>`
+          SELECT i.id FROM fin_extrato_importacao i WHERE i.conta_id = ${conta.id} AND i.sha256 = encode(sha256(${bytes}::bytea), 'hex')
+            AND NOT EXISTS (SELECT 1 FROM fin_extrato_estorno e WHERE e.importacao_id = i.id)`.execute(trx)
+      ).rows[0];
       if (ja) return { importacao: (await importacoes(trx, quem.unidadeId, { id: ja.id }))[0]!, repetida: true };
 
       // Quais linhas a conta já tem (pela chave que o banco calcula) e, das que têm identificador, se o dia e o valor batem.
@@ -262,7 +270,7 @@ export async function importarExtrato(db: Banco, ator: Ator | null, dados: unkno
           SELECT x.i::int AS i, to_char(l.dia, 'YYYY-MM-DD') AS dia, l.valor_centavos::text AS valor
           FROM unnest(${L.map((l) => l.identificador)}::text[], ${L.map((l) => l.dia)}::date[], ${L.map((l) => String(l.valorCentavos))}::bigint[],
                       ${L.map((l) => l.descricao)}::text[], ${L.map((l) => l.ordem)}::int[]) WITH ORDINALITY AS x(identificador, dia, valor, descricao, ordem, i)
-          JOIN fin_extrato_linha l ON l.conta_id = ${conta.id} AND l.chave = fin_extrato_chave(x.identificador, x.dia, x.valor, x.descricao, x.ordem)`.execute(trx)
+          JOIN fin_extrato_linha_valida l ON l.conta_id = ${conta.id} AND l.chave = fin_extrato_chave(x.identificador, x.dia, x.valor, x.descricao, x.ordem)`.execute(trx)
       ).rows;
       const jaTem = new Map(gravadas.map((g) => [g.i - 1, g]));
       const divergencias: DivergenciaDoExtrato[] = [];
@@ -369,7 +377,7 @@ export async function verLinhasDoExtrato(
     await sql<Omit<LinhaDoExtrato, "valorCentavos"> & { valorCentavos: string }>`
       SELECT l.id::int AS id, l.importacao_id AS "importacaoId", l.linha_no_arquivo AS "linhaNoArquivo", to_char(l.dia, 'YYYY-MM-DD') AS dia,
         l.valor_centavos::text AS "valorCentavos", l.descricao, l.identificador, l.tipo_no_banco AS "tipoNoBanco"
-      FROM fin_extrato_linha l JOIN fin_conta c ON c.id = l.conta_id
+      FROM fin_extrato_linha_valida l JOIN fin_conta c ON c.id = l.conta_id
       WHERE l.conta_id = ${contaId} AND c.unidade_id = ${quem.unidadeId}
         ${de ? sql`AND l.dia >= ${de}::date` : sql``} ${ate ? sql`AND l.dia <= ${ate}::date` : sql``} ${importacaoId ? sql`AND l.importacao_id = ${importacaoId}` : sql``}
       ORDER BY l.dia, l.id LIMIT ${EXTRATO_LINHAS_POR_CONSULTA + 1}`.execute(db)
@@ -386,4 +394,41 @@ export async function arquivoDoExtrato(db: Banco, ator: Ator | null, texto: stri
     : undefined;
   if (!a) throw new ErroDeRegra("nao_encontrado", "Extrato não encontrado.");
   return { conteudo: a.arquivo, tipo: a.formato === "ofx" ? "application/x-ofx" : "text/csv", nome: a.nome ?? `extrato-${importacaoId}.${a.formato}` };
+}
+
+// ---------------------------------------------------------------- estornar (desfazer uma importação errada)
+
+const esquemaEstornar = z.object({ importacaoId: id("Importação"), motivo: texto("Motivo", 3, 300) }).strict();
+
+/**
+ * Desfaz uma importação errada (o arquivo da conta errada, o período errado): um registro novo, uma vez, com motivo, quem e
+ * quando (M2 da revisão do PR 787; D106). Nada se apaga: as linhas continuam gravadas, mas deixam de valer para tudo (a
+ * conciliação do PR 14 inclusive) e não ocupam mais o identificador, para o arquivo certo entrar depois.
+ */
+export async function estornarImportacaoDoExtrato(db: Banco, ator: Ator | null, dados: unknown): Promise<ImportacaoDoExtrato> {
+  const quem = await daUnidade(db, ator, "financeiro.gerenciar");
+  const d = validar(esquemaEstornar, dados);
+  try {
+    return await db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_extrato:${quem.unidadeId}`}))`.execute(trx);
+      const i = (await sql<{ id: number; estornada: boolean }>`
+        SELECT i.id, EXISTS (SELECT 1 FROM fin_extrato_estorno e WHERE e.importacao_id = i.id) AS estornada
+        FROM fin_extrato_importacao i WHERE i.id = ${d.importacaoId} AND i.unidade_id = ${quem.unidadeId}`.execute(trx)).rows[0];
+      if (!i) throw new ErroDeRegra("nao_encontrado", "Importação não encontrada.");
+      if (i.estornada) throw new ErroDeRegra("conflito", "Esta importação já foi estornada.");
+      await sql`INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES (${i.id}, ${d.motivo}, ${quem.usuarioId})`.execute(trx);
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "financeiro.gerenciar",
+        resultado: "permitido",
+        alvoTipo: ALVO,
+        alvoId: i.id,
+        detalhes: { operacao: "estornar_importacao_do_extrato", motivo: d.motivo },
+        ip: quem.ip,
+      });
+      return (await importacoes(trx, quem.unidadeId, { id: i.id }))[0]!;
+    });
+  } catch (e) {
+    traduzir(e);
+  }
 }
