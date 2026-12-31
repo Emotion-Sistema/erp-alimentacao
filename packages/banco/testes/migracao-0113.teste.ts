@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0113");
+const { URL, q, ida, semGatilhos } = bancoDaMigracao("0113");
 
 const FUNCOES = ["loja_na_entrega_cancelamento_confere", "loja_na_entrega_decisao_confere", "loja_na_entrega_para_decidir"];
 const tabela = async () => (await q<{ t: string }>("SELECT tablename::text AS t FROM pg_tables WHERE schemaname = 'public' AND tablename = 'loja_na_entrega_decisao'")).map((r) => r.t);
@@ -19,7 +19,7 @@ const gatilhosDoCancelamento = async () =>
   (await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid = 'loja_na_entrega_cancelamento'::regclass ORDER BY 1")).map((r) => r.g);
 
 describe("migração 0113: os ajustes finais do pagar na entrega; ida, volta recusada com dados, volta e ida", () => {
-  it("a ida cria a decisão só de inserção e confere quem pediu o cancelamento; a volta é recusada com decisão; sem ela devolve a 0110", { timeout: 120_000 }, async () => {
+  it("a ida cria a decisão só de inserção e confere quem pediu o cancelamento; a volta é recusada com decisão; sem ela devolve a 0110", async () => {
     expect(await tabela()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     const antes = await doIncidente();
@@ -32,8 +32,8 @@ describe("migração 0113: os ajustes finais do pagar na entrega; ida, volta rec
     expect(await funcoes()).toEqual(FUNCOES);
     expect(await doIncidente()).toMatch(/loja_na_entrega_decisao d WHERE d\.loja_pedido_id = o\.id AND d\.suspende/);
     const g = (await q<{ g: string }>("SELECT tgname::text AS g FROM pg_trigger WHERE NOT tgisinternal AND tgrelid = 'loja_na_entrega_decisao'::regclass ORDER BY 1")).map((r) => r.g);
-    // A ida aplica também as de depois: a 0143 acrescenta a conferência do resumo do telefone (loja_na_entrega_decisao_telefone).
-    expect(g).toEqual(["loja_na_entrega_decisao_confere", "loja_na_entrega_decisao_imutavel", "loja_na_entrega_decisao_sem_truncate", "loja_na_entrega_decisao_telefone"]);
+    // Só os da 0113 (a 0143, que acrescenta a conferência do resumo do telefone, não entra neste teste).
+    expect(g).toEqual(["loja_na_entrega_decisao_confere", "loja_na_entrega_decisao_imutavel", "loja_na_entrega_decisao_sem_truncate"]);
     // O gatilho de quem pediu o cancelamento é adiado (no fim da transação, junto do fim "cancelado").
     expect(await q("SELECT tgdeferrable AS a, tginitdeferred AS b FROM pg_trigger WHERE tgname = 'loja_na_entrega_cancelamento_confere'")).toEqual([{ a: true, b: true }]);
     // Todas as funções com o caminho de busca fixo e sem EXECUTE para PUBLIC (o incidente também, trocado).
@@ -49,7 +49,6 @@ describe("migração 0113: os ajustes finais do pagar na entrega; ida, volta rec
     await expect(q("DELETE FROM loja_na_entrega_decisao")).rejects.toThrow(/RC-17/);
 
     // As migrações que vieram depois saem antes: a recusa é da volta da 0113.
-    for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0113 recusada/);
     expect(await tabela()).toEqual(["loja_na_entrega_decisao"]);
     await semGatilhos("DELETE FROM loja_na_entrega_decisao");

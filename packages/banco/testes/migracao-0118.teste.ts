@@ -51,7 +51,7 @@ beforeAll(async () => {
     await ref.end();
     await comoAdmin((a) => a.query(`DROP DATABASE IF EXISTS "${nomeRef}" WITH (FORCE)`).then(() => undefined));
   }
-}, 120_000);
+});
 
 const TRAVAS = ["usuario_matricula_guardar()", "usuario_tecnico_guardar()", "usuario_tecnico_sem_pessoa()"];
 const FUNCOES = ["totem_pareamento_tentar(text, text, text)", "totem_pareamento_usar(bigint, text)", "totem_do_token(text)", "totem_acesso_recusado(text, integer, text)"];
@@ -75,7 +75,7 @@ const funcoes = async () => (await q<{ f: string }>("SELECT p.proname AS f FROM 
 const tecnico = async () => (await q<{ ativo: boolean; senha_hash: string | null; matricula: number | null }>("SELECT ativo, senha_hash, matricula FROM usuario WHERE login = 'sistema.totem'"))[0];
 
 describe("migração 0118: o aparelho do totem; ida, volta letra por letra, ida e volta recusada com dados", () => {
-  it("ida, volta sem dados, ida de novo e volta recusada com um totem", { timeout: 120_000 }, async () => {
+  it("ida, volta sem dados, ida de novo e volta recusada com um totem", async () => {
     // Antes (a 0118 voltou no começo): as travas da 0081, sem nada do totem.
     // O banco que recebeu a 0118 e a volta dela tem as mesmas travas do banco que nunca a recebeu.
     const antes = await travas();

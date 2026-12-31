@@ -39,7 +39,7 @@ const apagarPedidos = async () => {
 };
 
 describe("migração 0132: o pago só pelo provedor e a chave do carrinho só como resumo", () => {
-  it("o pedido de antes passa ao resumo; ida, volta recusada com pedido de depois, volta só com os de antes e ida de novo", { timeout: 120_000 }, async () => {
+  it("o pedido de antes passa ao resumo; ida, volta recusada com pedido de depois, volta só com os de antes e ida de novo", async () => {
     // 0. Antes: nada da 0132; um pedido online com a chave em texto.
     expect(await coluna("loja_pagamento", "conferir_pedido_em")).toBe(false);
     expect(await coluna("loja_pedido", "corpo_resumo")).toBe(false);

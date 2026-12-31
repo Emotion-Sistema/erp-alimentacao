@@ -42,7 +42,7 @@ const INDICES = ["caixa_sessao_terminal_abertura", "caixa_envelope_sessao"];
 const existe = async (nome: string) => (await q<{ t: string | null }>("SELECT to_regclass($1)::text AS t", [nome]))[0]!.t !== null;
 
 describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", () => {
-  it("cria o que é novo, a volta devolve as regras de antes letra por letra e guarda quem viu, a ida de novo refaz", { timeout: 120_000 }, async () => {
+  it("cria o que é novo, a volta devolve as regras de antes letra por letra e guarda quem viu, a ida de novo refaz", async () => {
     expect((await q<{ v: string }>("SELECT max(versao) AS v FROM migracao_aplicada"))[0]!.v).toBe("0084");
     const antes = await regras();
     expect(await existe("caixa_autorizacao_visto")).toBe(false);

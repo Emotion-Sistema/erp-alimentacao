@@ -20,7 +20,7 @@ const gatilhoDaRevogacao = async () => (await q<{ n: number }>("SELECT count(*):
 const temRef = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'totem' AND column_name = 'ref'"))[0]!.n === 1;
 
 describe("migração 0124: a conta do app no totem; ida, volta, ida e volta recusada com dados", () => {
-  it("ida, volta sem dados, ida de novo e volta recusada com um código do QR", { timeout: 120_000 }, async () => {
+  it("ida, volta sem dados, ida de novo e volta recusada com um código do QR", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     expect(await gatilhoDaRevogacao()).toBe(0);

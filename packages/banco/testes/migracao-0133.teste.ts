@@ -30,7 +30,7 @@ const funcoes = async () =>
 const membroAtivoDefinidor = async () => (await q<{ d: boolean }>("SELECT prosecdef AS d FROM pg_proc WHERE oid = 'clube_membro_ativo(integer)'::regprocedure"))[0]!.d;
 
 describe("migração 0133: os dados pessoais só pela sessão; ida, volta (devolve as permissões de antes) e ida", () => {
-  it("ida, volta sem apagar nada, ida de novo", { timeout: 120_000 }, async () => {
+  it("ida, volta sem apagar nada, ida de novo", async () => {
     // Antes: as permissões de tabela da loja como a implantação aplicava (papeis-regras.ts antes da 0133).
     await q(`GRANT SELECT, INSERT, UPDATE, DELETE ON cliente_dados, clube_membro_alergia TO erp_loja;
       GRANT SELECT, UPDATE, DELETE ON clube_membro_dados TO erp_loja;

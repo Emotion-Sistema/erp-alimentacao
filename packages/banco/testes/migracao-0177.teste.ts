@@ -7,7 +7,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -17,7 +19,6 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
 beforeAll(async () => {
@@ -31,14 +32,11 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0177"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0177").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0177: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0177"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
-}, 120_000);
+});
 
 afterAll(async () => {
   await c?.end();
@@ -55,8 +53,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0177", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+  expect(await migrarAteDeTeste(URL, "0177", calado)).toEqual(["0177"]);
 };
 const NOVAS = ["loja_pedido_parado_prazo()", "loja_pedido_so_em_pedido_online()", "pedido_item_tira_observacao(pedido_item,pedido_item)", "producao_descricao_sem_observacao(text,text)", "producao_ticket_item_so_anonimiza()"];
 const AJUDANTES = NOVAS.filter((f) => !f.endsWith("_so_anonimiza()") && f !== "loja_pedido_so_em_pedido_online()");
@@ -68,7 +65,7 @@ const gatilhos = async () =>
   (await q<{ t: string }>("SELECT tgrelid::regclass::text || '.' || tgname || ':' || tgfoid::regproc::text || ':' || tgtype AS t FROM pg_trigger WHERE tgrelid = 'producao_ticket_item'::regclass AND NOT tgisinternal ORDER BY 1")).map((x) => x.t);
 
 describe("migração 0177: a observação do item e o pedido parado (LGPD); ida, volta letra por letra e ida", () => {
-  it("ida (ajudantes fechados, descrição sem a observação), volta com as funções da 0137 iguais e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida (ajudantes fechados, descrição sem a observação), volta com as funções da 0137 iguais e ida de novo", async () => {
     const antes = await definicoes();
     expect(Object.keys(antes).sort()).toEqual([...TROCADAS].sort());
     for (const f of ["loja_pedido_anonimizar(integer)", "loja_pedidos_anonimizar(integer)", "loja_pedido_anonimizavel(integer)"]) expect(antes[f], f).not.toContain("observacao");

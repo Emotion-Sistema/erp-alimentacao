@@ -7,7 +7,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -17,7 +19,6 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
 beforeAll(async () => {
@@ -35,14 +36,11 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0142"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0142").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0142: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0142"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
-}, 120_000);
+});
 
 afterAll(async () => {
   await c?.end();
@@ -59,8 +57,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0142", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+  expect(await migrarAteDeTeste(URL, "0142", calado)).toEqual(["0142"]);
 };
 type Estado = { visao: string; donoDaVisao: string; gatilho: string; donoDoGatilho: string; aclDoGatilho: string | null; site: boolean[] };
 const estado = async (): Promise<Estado> => {
@@ -93,5 +90,5 @@ describe("migração 0142", () => {
     expect(await estado()).toEqual(antes);
     await ida();
     expect(await estado()).toEqual(depoisDaIda);
-  }, 60_000);
+  });
 });

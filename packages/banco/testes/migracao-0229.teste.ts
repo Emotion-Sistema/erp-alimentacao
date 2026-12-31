@@ -148,7 +148,7 @@ const recalcular = (x: Pick<pg.Client, "query">, recebivel: string, versao: numb
   );
 
 describe("migração 0229: as taxas do cartão e os valores a receber", () => {
-  it("ida e volta sem dados: a volta deixa o banco exatamente como antes; nenhum número de taxa vem na migração", { timeout: 180_000 }, async () => {
+  it("ida e volta sem dados: a volta deixa o banco exatamente como antes; nenhum número de taxa vem na migração", async () => {
     expect(await existe("fin_recebivel")).toBe(false);
     const antes = await retratoDoBanco(URL);
     await ida();
@@ -167,7 +167,7 @@ describe("migração 0229: as taxas do cartão e os valores a receber", () => {
     ]);
   });
 
-  it("regras por SQL direto, nos papéis de verdade", { timeout: 120_000 }, async () => {
+  it("regras por SQL direto, nos papéis de verdade", async () => {
     const b = await base();
     const outra = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
@@ -305,7 +305,7 @@ describe("migração 0229: as taxas do cartão e os valores a receber", () => {
     }
   });
 
-  it("os avisos saem sozinhos quando nada mais falta do lançamento", { timeout: 60_000 }, async () => {
+  it("os avisos saem sozinhos quando nada mais falta do lançamento", async () => {
     const b = await base();
     const f = await cartaoNoFinanceiro(b, { em: await ontemAs("09:00"), valor: 4100 });
     const aviso = async (tipo: string) => {
@@ -324,12 +324,12 @@ describe("migração 0229: as taxas do cartão e os valores a receber", () => {
     expect(await resolvido(falha)).not.toBeNull();
   });
 
-  it("a volta é recusada com dados", { timeout: 60_000 }, async () => {
+  it("a volta é recusada com dados", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0229 não volta/);
     expect(await existe("fin_recebivel")).toBe(true);
   });
 
-  it("num banco sem dados, uma taxa gravada ao mesmo tempo faz a volta esperar e ser recusada", { timeout: 120_000 }, async () => {
+  it("num banco sem dados, uma taxa gravada ao mesmo tempo faz a volta esperar e ser recusada", async () => {
     await recomecar();
     const b = await base();
     const outra = new pg.Client({ connectionString: URL });

@@ -6,10 +6,11 @@
  * tudo; ida de novo. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, c, q, depois } = bancoDaMigracao("0117");
+const { URL, c, q } = bancoDaMigracao("0117");
 
 const F = "clube_presente_item_do_pedido(integer)";
 const existe = async () =>
@@ -46,11 +47,10 @@ const comLinha = async (sim: boolean) => {
 };
 
 describe("migração 0117: a função do presente e os itens do Clube do pedido online na nota; ida, volta (recusada com registro) e ida", () => {
-  it("a ida cria a função (leitura, definer, caminho fixo, sem público nem loja) e a tabela só de inserção; a volta recusa com registro e, sem, tira tudo", { timeout: 120_000 }, async () => {
+  it("a ida cria a função (leitura, definer, caminho fixo, sem público nem loja) e a tabela só de inserção; a volta recusa com registro e, sem, tira tudo", async () => {
     expect(await existe()).toBe(0);
     const antes = await tabelas();
-    expect(await migrar(URL, calado)).toEqual(["0117", ...[...depois].reverse()]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0117", calado)).toEqual(["0117"]);
     expect(await existe()).toBe(5);
     expect(await estado()).toEqual({ config: ["search_path=pg_catalog, public, pg_temp"], definer: true, volatil: "s", publico: false, loja: false, app: true, worker: true });
     expect(await tabela()).toEqual({ app_le: true, app_grava: false, worker_le: true, worker_grava: false, loja_le: false, gatilho_definer: true });
@@ -68,8 +68,7 @@ describe("migração 0117: a função do presente e os itens do Clube do pedido 
     expect(await reverterUltima(URL, calado)).toBe("0117");
     expect(await existe()).toBe(0);
     expect(await tabelas()).toBe(antes);
-    expect(await migrar(URL, calado)).toEqual(["0117", ...[...depois].reverse()]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0117", calado)).toEqual(["0117"]);
     expect(await existe()).toBe(5);
   });
 });

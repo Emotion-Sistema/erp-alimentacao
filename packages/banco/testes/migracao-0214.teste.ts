@@ -110,7 +110,7 @@ async function contaDoMes(
 }
 
 describe("migração 0214: despesas fixas e rateio", () => {
-  it("ida e volta sem dados; a origem 'despesa_fixa' vai e volta", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados; a origem 'despesa_fixa' vai e volta", async () => {
     expect(await existe("fin_despesa_fixa")).toBe(false);
     await ida();
     for (const t of ["fin_despesa_fixa", "fin_despesa_fixa_versao", "fin_despesa_fixa_rateio", "fin_despesa_fixa_aprovacao", "fin_conta_pagar_despesa_fixa", "fin_despesa_fixa_falha"])
@@ -121,7 +121,7 @@ describe("migração 0214: despesas fixas e rateio", () => {
     await ida();
   });
 
-  it("a lista de quem lança no banco é a do aplicativo (financeiro.despesas_fixas); o vencimento no mês curto é o último dia", { timeout: 60_000 }, async () => {
+  it("a lista de quem lança no banco é a do aplicativo (financeiro.despesas_fixas); o vencimento no mês curto é o último dia", async () => {
     const b = await base();
     const noBanco = [];
     for (const cargo of CARGOS) if ((await q<{ ok: boolean }>("SELECT fin_pode_lancar_despesa_fixa($1, $2) AS ok", [b.pessoas[cargo], b.unidade]))[0]!.ok) noBanco.push(cargo);
@@ -132,7 +132,7 @@ describe("migração 0214: despesas fixas e rateio", () => {
     ]);
   });
 
-  it("regras do modelo por SQL direto: quem grava, o rateio de 100%, o começo do repetir, a aprovação; nada muda nem se apaga", { timeout: 90_000 }, async () => {
+  it("regras do modelo por SQL direto: quem grava, o rateio de 100%, o começo do repetir, a aprovação; nada muda nem se apaga", async () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     await comoPapel("erp_app", async (x) => {
@@ -164,7 +164,7 @@ describe("migração 0214: despesas fixas e rateio", () => {
     });
   });
 
-  it("a conta do mês: ligada ao modelo e igual a ele; a do repetir igual também no valor e no vencimento; uma por mês; o worker só grava a aprovação herdada", { timeout: 90_000 }, async () => {
+  it("a conta do mês: ligada ao modelo e igual a ele; a do repetir igual também no valor e no vencimento; uma por mês; o worker só grava a aprovação herdada", async () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     const m = await comoPapel("erp_app", async (x) => {
@@ -202,7 +202,7 @@ describe("migração 0214: despesas fixas e rateio", () => {
     });
   });
 
-  it("o worker (PR 771, L1 e L2): a conta do repetir só do mês anterior ao seguinte; nunca a lançada à mão, nem versão ou cancelamento nela", { timeout: 90_000 }, async () => {
+  it("o worker (PR 771, L1 e L2): a conta do repetir só do mês anterior ao seguinte; nunca a lançada à mão, nem versão ou cancelamento nela", async () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     const doisMeses = (await q<{ m: string }>("SELECT to_char($1::date + interval '2 months', 'YYYY-MM-DD') AS m", [b.mes]))[0]!.m;
@@ -234,7 +234,7 @@ describe("migração 0214: despesas fixas e rateio", () => {
     });
   });
 
-  it("a volta é recusada com despesa fixa lançada", { timeout: 60_000 }, async () => {
+  it("a volta é recusada com despesa fixa lançada", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0214 não volta/);
     expect(await existe("fin_despesa_fixa")).toBe(true);
   });

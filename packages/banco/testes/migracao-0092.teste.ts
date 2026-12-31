@@ -22,7 +22,7 @@ const permissoes = async () =>
   );
 
 describe("migração 0092: o Programador vê tudo no caixa", () => {
-  it("ida, volta e ida de novo: a regra do banco aceita o programador só com a 0092; os sócios sempre; os outros nunca; as permissões ficam", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida de novo: a regra do banco aceita o programador só com a 0092; os sócios sempre; os outros nunca; as permissões ficam", async () => {
     // O banco está sem a 0092 (ela e as de depois foram desfeitas no começo). Uma loja e uma pessoa por cargo.
     const empresa = (await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa M92', 'M92') RETURNING id"))[0]!.id;
     const unidade = (await q<{ id: number }>("INSERT INTO unidade (empresa_id, nome) VALUES ($1, 'Loja M92') RETURNING id", [empresa]))[0]!.id;

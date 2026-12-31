@@ -41,7 +41,7 @@ const pode = async (papel: string, f: string) => (await q<{ ok: boolean }>("SELE
 const papelExiste = async (papel: string) => (await q("SELECT 1 FROM pg_roles WHERE rolname = $1", [papel])).length > 0;
 
 describe("migração 0201: as boas-vindas do Clube no Pago do caixa do pagar na entrega", () => {
-  it("ida, volta e ida de novo: a marca, a vez e o gatilho entram; a volta é recusada com marca gravada e, sem ela, devolve as funções da 0141 e da 0190 letra por letra", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida de novo: a marca, a vez e o gatilho entram; a volta é recusada com marca gravada e, sem ela, devolve as funções da 0141 e da 0190 letra por letra", async () => {
     const antes = await textos();
     expect(antes.map((x) => x[0])).toEqual(["clube_ponto_movimento_confere", "loja_pagamento_presente_boas_vindas"]);
     expect(await gatilhos()).toEqual([]);

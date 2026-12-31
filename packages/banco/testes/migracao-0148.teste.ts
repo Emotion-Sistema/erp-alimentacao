@@ -48,7 +48,7 @@ describe("migração 0148", () => {
     }
   });
 
-  it("ida, volta e ida: só os quatro saem, e voltam iguais", { timeout: 60_000 }, async () => {
+  it("ida, volta e ida: só os quatro saem, e voltam iguais", async () => {
     const antes = await indices();
     expect(Object.fromEntries([...antes].filter(([nome]) => nome in SAEM))).toEqual(COMO_ERAM);
     const sem = new Map([...antes].filter(([nome]) => !(nome in SAEM)));

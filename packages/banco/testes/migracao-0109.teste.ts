@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0109");
+const { URL, q, ida, semGatilhos } = bancoDaMigracao("0109");
 
 const TABELAS = ["entrega_ifood_retirada", "entrega_ifood_retirada_anulada", "entrega_problema", "equipe_aviso_envio", "equipe_aviso_inscricao"];
 const tabelas = async () =>
@@ -18,7 +18,7 @@ const tabelas = async () =>
 const temSaida = async () => (await q("SELECT 1 FROM information_schema.columns WHERE table_name = 'loja_aviso_envio' AND column_name = 'saida'")).length > 0;
 
 describe("migração 0109: avisos e o dia do motoboy; ida, volta e ida", () => {
-  it("a ida cria as tabelas e a saída no aviso do cliente; nada muda nem se apaga; a volta tira tudo; a ida de novo devolve", { timeout: 120_000 }, async () => {
+  it("a ida cria as tabelas e a saída no aviso do cliente; nada muda nem se apaga; a volta tira tudo; a ida de novo devolve", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await temSaida()).toBe(false);
     // Dados fictícios de antes: uma entrega na rua (parte 1 e 2) e um aviso "saiu para entrega" já enviado ao cliente.
@@ -89,7 +89,6 @@ describe("migração 0109: avisos e o dia do motoboy; ida, volta e ida", () => {
 
     // A volta é RECUSADA com histórico (RC-17; revisão do PR 415, M1): problema, retirada do iFood, inscrição da equipe ou aviso
     // da 2ª saída que já saiu. As migrações de depois da 0109 voltam antes, para a volta chegar à 0109.
-    for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
     const recusada = () => expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0109 recusada/);
     await recusada();
     expect(await tabelas()).toEqual(TABELAS);

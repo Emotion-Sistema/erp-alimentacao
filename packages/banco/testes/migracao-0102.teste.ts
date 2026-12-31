@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0102");
+const { URL, q, ida, semGatilhos } = bancoDaMigracao("0102");
 
 const existe = async () =>
   (
@@ -19,7 +19,7 @@ const tipoDoEvento = async () => (await q<{ d: string }>("SELECT pg_get_constrai
 const lojaLeAceites = async () => (await q<{ ok: boolean }>("SELECT has_table_privilege('erp_loja', 'cliente_aceite', 'SELECT') AS ok"))[0]!.ok;
 
 describe("migração 0102: o 'para quem', o alerta e a cópia; ida, volta recusada, volta e ida", () => {
-  it("a ida cria tudo com as permissões; a volta é recusada com escolha ou cópia; a volta tira tudo; a ida de novo devolve", { timeout: 120_000 }, async () => {
+  it("a ida cria tudo com as permissões; a volta é recusada com escolha ou cópia; a volta tira tudo; a ida de novo devolve", async () => {
     expect(await existe()).toEqual({ t: false, f: false, g: false });
     const antes = await tipoDoEvento();
     expect(antes).not.toContain("copia_baixada");
@@ -60,7 +60,6 @@ describe("migração 0102: o 'para quem', o alerta e a cópia; ida, volta recusa
 
     // As migrações que vieram depois (ex.: a 0104, código da entrega) saem antes: a recusa é da volta da 0102 (antes, com outra
     // migração depois, o teste revertia a outra e a recusa nunca era tentada).
-    for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
     // A volta é recusada com uma escolha gravada...
     await semGatilhos("INSERT INTO pedido_item_para_quem (pedido_item_id, para) VALUES (999999, 'outra')");
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/escolha "para quem"/);

@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0110");
+const { URL, q, ida, semGatilhos } = bancoDaMigracao("0110");
 
 const TABELAS = ["entrega_recebimento", "entrega_recebimento_falta", "entrega_recebimento_forma_diferente", "loja_na_entrega_cancelamento", "loja_na_entrega_liberacao", "loja_pedido_na_entrega"];
 const FUNCOES = [
@@ -42,7 +42,7 @@ const colunas = async () =>
 const daCozinha = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('loja_rodada_so_com_pagamento'::regproc) AS d"))[0]!.d;
 
 describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volta e ida", () => {
-  it("a ida tira a trava da 0068 e cria tudo só de inserção, em centavos inteiros; a volta é recusada com dados; sem dados devolve a 0095", { timeout: 120_000 }, async () => {
+  it("a ida tira a trava da 0068 e cria tudo só de inserção, em centavos inteiros; a volta é recusada com dados; sem dados devolve a 0095", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     const antesDaCozinha = await daCozinha();
@@ -74,8 +74,8 @@ describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volt
       { c: "pagar_na_entrega", d: "false" },
     ]);
     expect(await daCozinha()).toMatch(/loja_pedido_na_entrega/);
-    // O "0 aceito" da 0110 (H75) saiu na 0190 (os pontos do Clube no Pago do caixa): a ida aplica as de depois também.
-    expect(await dosPontos()).not.toMatch(/loja_pedido_na_entrega/);
+    // O "0 aceito" da 0110 (H75): os pontos do Clube olham o pagar na entrega (saiu depois, na 0190, que não entra neste teste).
+    expect(await dosPontos()).toMatch(/loja_pedido_na_entrega/);
     // Só um sócio (ou o programador) liga: o gerente não; o sócio sim.
     await expect(ligar(u!.id)).rejects.toThrow(/loja_online_config_na_entrega_socio/);
     const [socio] = await q<{ id: number }>("INSERT INTO usuario (login, nome, senha_hash) VALUES ('m110.socio', 'Sócio M110', 'x') RETURNING id");
@@ -85,7 +85,6 @@ describe("migração 0110: pagar na entrega; ida, volta recusada com dados, volt
 
     // As migrações que vieram depois (ex.: a 0111, do Clube) saem antes: a recusa é da volta da 0110 (o mesmo da 0102 e da 0105;
     // sem isto, o teste revertia a outra e a recusa nunca era tentada).
-    for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
     // Com a chave ligada em alguma linha, a volta é recusada (o histórico de dinheiro não se perde em silêncio).
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/Volta da 0110 recusada/);
     expect(await tabelas()).toEqual(TABELAS);

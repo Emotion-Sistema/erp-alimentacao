@@ -31,7 +31,7 @@ const retrato = async () => ({
 });
 
 describe("migração 0198: a fila interna e os avisos da loja pública", () => {
-  it("ida: os 2 gatilhos e o gatilho da nota como o dono; a volta é exata; ida de novo", { timeout: 120_000 }, async () => {
+  it("ida: os 2 gatilhos e o gatilho da nota como o dono; a volta é exata; ida de novo", async () => {
     // Como a implantação deixava (TABELAS_DA_LOJA.soInserir antes da 0198): a loja insere nas duas tabelas inteiras.
     await q(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF; END $$`);
     await q("GRANT INSERT ON aviso, outbox_evento TO erp_loja");

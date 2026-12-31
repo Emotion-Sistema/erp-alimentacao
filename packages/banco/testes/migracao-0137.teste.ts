@@ -7,7 +7,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -17,7 +19,6 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
 beforeAll(async () => {
@@ -32,14 +33,11 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0137"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0137").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0137: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0137"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
-}, 120_000);
+});
 
 afterAll(async () => {
   await c?.end();
@@ -56,8 +54,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0137", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+  expect(await migrarAteDeTeste(URL, "0137", calado)).toEqual(["0137"]);
 };
 const NOVAS = ["clube_conta_tem_pedido_pago(integer)", "loja_conta_anonimizar_pedidos(integer)", "loja_pedido_anonimizar(integer)", "loja_pedido_anonimizavel(integer)",
   "loja_pedido_contato_so_anonimiza()", "loja_pedidos_anonimizar(integer)", "pedido_so_anonimiza()"];
@@ -70,7 +67,7 @@ const telefoneObrigatorio = async () => (await q<{ n: string }>("SELECT is_nulla
 const gatilhos = async () => (await q<{ t: string }>("SELECT tgrelid::regclass::text || '.' || tgname || ':' || tgfoid::regproc::text AS t FROM pg_trigger WHERE tgname IN ('pedido_imutavel', 'loja_pedido_contato_imutavel', 'loja_pedido_contato_so_anonimiza', 'loja_pedido_contato_nasce_inteiro') ORDER BY 1")).map((x) => x.t);
 
 describe("migração 0137: o contato dos pedidos sai (LGPD) e o aniversário pede 1 pedido pago; ida, volta, ida e volta recusada", () => {
-  it("ida, volta sem anonimizado (as funções voltam letra por letra), ida de novo e volta recusada com um pedido anonimizado", { timeout: 120_000 }, async () => {
+  it("ida, volta sem anonimizado (as funções voltam letra por letra), ida de novo e volta recusada com um pedido anonimizado", async () => {
     const antes = await definicoes();
     expect(Object.keys(antes).sort()).toEqual([...TROCADAS].sort());
     const gatilhosAntes = await gatilhos();

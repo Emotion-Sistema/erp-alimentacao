@@ -35,7 +35,7 @@ const regrasDoTotem = async () =>
   )[0]!;
 
 describe("migração 0161: o cartão presencial do totem; ida, volta, ida e volta recusada com dados", () => {
-  it("ida, volta sem dados (tudo sai e as regras da cobrança voltam às da 0076), ida de novo e volta recusada com uma marca do simulador", { timeout: 120_000 }, async () => {
+  it("ida, volta sem dados (tudo sai e as regras da cobrança voltam às da 0076), ida de novo e volta recusada com uma marca do simulador", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await forma()).not.toMatch(/cartao_presencial/);
     // A regra do papel do totem na cobrança (0120) e o gatilho que solta a reserva (0135), como estavam antes da 0161.

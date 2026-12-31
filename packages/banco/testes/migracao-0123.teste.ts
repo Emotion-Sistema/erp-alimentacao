@@ -7,6 +7,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { migrar, recriarBancoDeTeste, reverterUltima } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 import { PERMISSOES_DAS_TABELAS } from "../src/papeis-regras";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
@@ -17,7 +19,6 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
@@ -34,11 +35,8 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0123"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0123").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0123: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0123"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
 }, 120_000);
@@ -58,8 +56,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0123", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+  expect(await migrarAteDeTeste(URL, "0123", calado)).toEqual(["0123"]);
 };
 const tabelas = async () =>
   (await q<{ t: string }>("SELECT table_name AS t FROM information_schema.tables WHERE table_name IN ('pedido_senha', 'pedido_senha_dia') ORDER BY 1")).map((x) => x.t);
@@ -89,7 +86,7 @@ describe("migração 0123: a senha do dia; ida, volta, ida e volta recusada com 
     expect(f).toHaveLength(3);
     // A gestão e o worker só leem (as permissões que a implantação aplica, papeis-regras.ts): quem grava é o gatilho. As
     // permissões citam tabelas das migrações de depois: com todas aplicadas, e depois elas voltam de novo.
-    await migrar(URL, calado);
+    const deDepois = await migrar(URL, calado);
     await c.query(PERMISSOES_DAS_TABELAS);
     for (const papel of ["erp_app", "erp_worker"])
       for (const tabela of ["pedido_senha", "pedido_senha_dia"]) {
@@ -101,7 +98,7 @@ describe("migração 0123: a senha do dia; ida, volta, ida e volta recusada com 
         )[0];
         expect(p, `${papel} ${tabela}`).toEqual({ ler: true, inserir: false, mudar: false });
       }
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    for (const x of [...deDepois].reverse()) expect(await reverterUltima(URL, calado)).toBe(x);
 
     // 2. Volta sem dados: nada fica.
     expect(await reverterUltima(URL, calado)).toBe("0123");

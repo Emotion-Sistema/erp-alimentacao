@@ -8,7 +8,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -18,7 +20,6 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
 beforeAll(async () => {
@@ -33,14 +34,11 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0143"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0143").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0143: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0143"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
-}, 120_000);
+});
 
 afterAll(async () => {
   await c?.end();
@@ -57,8 +55,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0143", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+  expect(await migrarAteDeTeste(URL, "0143", calado)).toEqual(["0143"]);
 };
 const NOVAS = [
   "loja_na_entrega_da_conta(integer,bytea)",
@@ -115,7 +112,7 @@ async function pedidosDeAntes(): Promise<{ andando: number; pago: number }> {
 }
 
 describe("migração 0143: só o resumo do telefone do problema do pagar na entrega; ida, volta, ida e volta recusada", () => {
-  it("ida (os pedidos de antes sem resumo), as permissões, volta letra por letra, ida de novo e volta recusada com resumo de pedido anonimizado", { timeout: 120_000 }, async () => {
+  it("ida (os pedidos de antes sem resumo), as permissões, volta letra por letra, ida de novo e volta recusada com resumo de pedido anonimizado", async () => {
     const antes = await definicoes();
     expect(Object.keys(antes).sort()).toEqual([...TROCADAS].sort());
     expect(await existentes(NOVAS)).toEqual([]);

@@ -7,7 +7,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -17,7 +19,6 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
 beforeAll(async () => {
@@ -35,14 +36,11 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0147"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0147").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0147: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0147"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
-}, 120_000);
+});
 
 afterAll(async () => {
   await c?.end();
@@ -59,8 +57,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0147", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+  expect(await migrarAteDeTeste(URL, "0147", calado)).toEqual(["0147"]);
 };
 /** O corpo do gatilho da senha, sem espaços repetidos. */
 const corpoDoGatilho = async () =>
@@ -86,7 +83,7 @@ const gatilho = async () =>
   (await q<{ adiado: boolean; deferivel: boolean }>("SELECT tginitdeferred AS adiado, tgdeferrable AS deferivel FROM pg_trigger WHERE tgname = 'loja_pagamento_senha_do_dia' AND tgrelid = 'loja_pagamento'::regclass"))[0];
 
 describe("migração 0147: a senha do dia no pedido do app", () => {
-  it("ida, volta (as senhas dadas ficam) e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida, volta (as senhas dadas ficam) e ida de novo", async () => {
     // Antes: só o totem ganha; a loja não tem função de senha.
     expect(await corpoDoGatilho()).toContain("o.ponto_de_venda = 'totem';");
     expect(await corpoDoGatilho()).not.toContain("receber");

@@ -6,10 +6,11 @@
  * a volta é recusada (RC-17). Só dados fictícios.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, idaSoDela } = bancoDaMigracao("0120");
+const { URL, q, idaSoDela } = bancoDaMigracao("0120");
 
 const FUNCOES = [
   "totem_autor_tecnico()",
@@ -55,7 +56,7 @@ const colunas = async () =>
   ).map((r) => r.c);
 
 // Uma ida a mais só para começar: o teste desfaz e refaz.
-beforeAll(idaSoDela, 120_000);
+beforeAll(idaSoDela);
 
 describe("migração 0120 (totem: pagar antes do preparo)", () => {
   it("ida, volta sem dados, ida de novo; com produto desmarcado do totem a volta é recusada", async () => {
@@ -90,8 +91,7 @@ describe("migração 0120 (totem: pagar antes do preparo)", () => {
     ).toBe(0);
 
     // 3. Ida de novo; com um produto desmarcado do totem, a volta é recusada e a 0120 continua aplicada.
-    expect(await migrar(URL, calado)).toEqual(["0120", ...[...depois].reverse()]);
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0120", calado)).toEqual(["0120"]);
     const categoria = (await q<{ id: number }>("INSERT INTO categoria (nome) VALUES ('Categoria 0120') RETURNING id"))[0]!.id;
     await q("INSERT INTO produto (nome, categoria_id, preco_centavos, vende_no_totem) VALUES ('Produto 0120', $1, 1000, false)", [categoria]);
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0120 não volta/);

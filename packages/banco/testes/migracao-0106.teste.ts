@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, q, depois, ida, semGatilhos } = bancoDaMigracao("0106");
+const { URL, q, ida, semGatilhos } = bancoDaMigracao("0106");
 
 const TROCADAS = ["clube_pontos_lotes(integer)", "clube_ponto_movimento_confere()", "clube_resgate_item_confere()", "producao_alertas_de_alergia(bigint[])", "clube_membro_alergia_limpa_para_quem()"];
 const definicoes = async () => Promise.all(TROCADAS.map(async (f) => (await q<{ d: string }>("SELECT pg_get_functiondef($1::regprocedure) AS d", [f]))[0]!.d));
@@ -23,7 +23,7 @@ const existe = async () =>
   )[0]!;
 
 describe("migração 0106: o Clube na comanda; ida, volta recusada, volta letra por letra e ida", () => {
-  it("a ida cria tudo; a volta é recusada com dado da comanda; a volta devolve as funções e a regra de antes; a ida de novo", { timeout: 120_000 }, async () => {
+  it("a ida cria tudo; a volta é recusada com dado da comanda; a volta devolve as funções e a regra de antes; a ida de novo", async () => {
     expect(await existe()).toEqual({ t: false, f: false });
     const antes = { defs: await definicoes(), regra: await regraDoExtrato(), colunas: await colunas() };
     const entradaPorConta = async () => (await q<{ d: string | null }>("SELECT pg_get_functiondef(to_regprocedure('clube_entrada_da_conta(integer)')) AS d"))[0]!.d;
@@ -77,7 +77,6 @@ describe("migração 0106: o Clube na comanda; ida, volta recusada, volta letra 
     ).toEqual([]);
 
     // As migrações de depois desta voltam primeiro (a volta desta é a próxima).
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
     // A volta é recusada com um código, com uma comanda identificada e com um movimento da comanda.
     await semGatilhos("INSERT INTO clube_codigo_comanda (conta_id, resumo, expira_em) VALUES (999999, repeat('a', 64), now())");
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/código do Clube ou comanda identificada/);

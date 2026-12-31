@@ -39,7 +39,7 @@ const definicaoDoAceite = async () => (await q<{ d: string }>("SELECT pg_get_fun
 const gatilhosDaCampanha = async () => (await q<{ t: string }>("SELECT tgname::text AS t FROM pg_trigger WHERE tgrelid = 'clube_campanha'::regclass AND NOT tgisinternal ORDER BY 1")).map((r) => r.t);
 
 describe("migração 0108: as campanhas por notificação; ida, volta e ida", () => {
-  it("a ida cria; a volta tira tudo e devolve o aceite letra por letra; recusada com uma chave mudada", { timeout: 120_000 }, async () => {
+  it("a ida cria; a volta tira tudo e devolve o aceite letra por letra; recusada com uma chave mudada", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoesNovas()).toEqual([]);
     expect(await aceite()).toBe("2026-12-19");

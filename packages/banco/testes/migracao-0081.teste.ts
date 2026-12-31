@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { reverterUltima } from "../src/index";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, c, q, depois, ida } = bancoDaMigracao("0081");
+const { URL, c, q, ida } = bancoDaMigracao("0081");
 
 const aplicadas = async () => (await q<{ versao: string }>("SELECT versao FROM migracao_aplicada ORDER BY versao DESC LIMIT 1"))[0]?.versao;
 const temColuna = async () => (await q("SELECT 1 FROM information_schema.columns WHERE table_name = 'usuario' AND column_name = 'matricula'")).length === 1;
@@ -24,9 +24,8 @@ const pessoas = async () =>
     `SELECT nome, login, ${(await temColuna()) ? "matricula" : "NULL::int AS matricula"} FROM usuario WHERE login NOT IN ('sistema.loja_online', 'sistema.totem') ORDER BY criado_em, id`,
   );
 
-/** Desfaz as que vieram depois da 0081 (ficam pendentes) e tenta desfazer a 0081. */
+/** Tenta desfazer a 0081 (as de depois não estão no banco: a ida vai só até ela). */
 const volta = async () => {
-  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
   return reverterUltima(URL, calado);
 };
 
@@ -106,5 +105,5 @@ describe("migração 0081: ida, volta e ida", () => {
     expect(await aplicadas()).toBe("0081");
     expect(await temColuna()).toBe(true);
     expect((await pessoas()).map((p) => p.login)).toContain("antigo.2");
-  }, 120_000);
+  });
 });
