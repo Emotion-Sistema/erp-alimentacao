@@ -1312,7 +1312,13 @@ describe("aniversário (decisão do responsável, 26/12/2026; Portão 3, M4): o 
       // Sem pedido nenhum: nem aparece, nem entra (a loja recebe a resposta certa; o banco recusa por qualquer caminho).
       expect((await clubeDaConta(loja, sessao)).cortesia).toBeNull();
       expect((await erroDe(pedirCortesiaDeAniversario(loja, m.segredo, {}))).message).toBe(CORTESIA_SEM_PEDIDO_PAGO);
-      expect((await sql<{ r: string }>`SELECT clube_cortesia_pedir(${m.contaId}) AS r`.execute(loja)).rows[0]!.r).toBe("sem_pedido_pago");
+      // Direto na função, com o segredo da sessão nesta transação (Segurança S8g, migração 0237).
+      const cortesiaDireta = () =>
+        loja.transaction().execute(async (trx) => {
+          await sql`SELECT set_config('erp.loja_sessao', ${m.segredo}, true)`.execute(trx);
+          return (await sql<{ r: string }>`SELECT clube_cortesia_pedir(${m.contaId}) AS r`.execute(trx)).rows[0]!.r;
+        });
+      expect(await cortesiaDireta()).toBe("sem_pedido_pago");
       // A função que grava o presente confere sozinha também (o mesmo caminho da cortesia pedida, com a marca dela ligada).
       const direto = await db.transaction().execute(async (trx) => {
         await sql`SELECT set_config('erp.clube_cortesia_pedida', ${String(m.contaId)}, true)`.execute(trx);

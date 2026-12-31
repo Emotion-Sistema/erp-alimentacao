@@ -393,7 +393,10 @@ const esquemaGuardar = z
 export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados: unknown): Promise<{ ok: true }> {
   const d = validar(esquemaGuardar, dados);
   const { contaId } = await exigirConta(db, segredo);
-  await db.transaction().execute(async (trx) => {
+  // A sessão terminou no meio (outra aba saiu): "Entre na sua conta de novo", nunca o erro cru (revisão do PR 806, L2).
+  await db
+    .transaction()
+    .execute(async (trx) => {
     if (d.endereco !== undefined) {
       const mudou = (
         await sql<{ m: boolean | null }>`SELECT loja_conta_guardar_endereco(${segredo as string}, ${d.endereco === null ? null : JSON.stringify(d.endereco)}::jsonb) AS m`.execute(trx)
@@ -408,9 +411,12 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
       await sql`SELECT loja_conta_guardar_carrinho(${segredo as string}, ${carrinho === null ? null : JSON.stringify(carrinho)}::jsonb)`.execute(trx);
     if (d.chave !== undefined && carrinho && carrinho.length > 0) {
       const itens = carrinho.map((i) => ({ produtoId: i.produtoId, quantidade: i.quantidade }));
+      // Com o segredo da sessão nesta transação (Segurança S8g, migração 0237).
+      await comASessaoDaConta(trx, segredo as string);
       await sql`SELECT clube_carrinho_guardar(${contaId}, ${d.chave}, ${JSON.stringify(itens)}::jsonb)`.execute(trx);
     }
-  });
+    })
+    .catch(traduzirSessaoTerminada);
   return { ok: true };
 }
 
@@ -581,10 +587,16 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
     { chave: `func:10min:conta:${contaId}`, maximo: L.conta10min, janela: "10min" },
     { chave: `func:dia:conta:${contaId}`, maximo: L.contaDia, janela: "dia" },
   ]);
-  const tentativa = (await sql<{ id: string | null }>`SELECT loja_codigo_tentar(${contaId}, ${codigo}) AS id`.execute(db)).rows[0]!.id;
+  // Cada etapa na transação dela, com o segredo da sessão (Segurança S8g, migração 0237: o número da conta sozinho não basta).
+  const tentar = async (trx: Banco) => {
+    await comASessaoDaConta(trx, segredo as string);
+    return (await sql<{ id: string | null }>`SELECT loja_codigo_tentar(${contaId}, ${codigo}) AS id`.execute(trx)).rows[0]!.id;
+  };
+  const tentativa = await db.transaction().execute(tentar).catch(traduzirSessaoTerminada);
   if (tentativa === null) throw new ErroDeRegra("bloqueado", BLOQUEADO);
   // O uso do código e o registro na mesma transação (revisão do PR 797, L2); a tentativa, antes, na dela.
   const usar = async (trx: Banco) => {
+    await comASessaoDaConta(trx, segredo as string);
     const u = (await sql<{ ligou: boolean }>`SELECT ligou FROM loja_codigo_usar(${tentativa}, ${contaId})`.execute(trx)).rows[0]!;
     await evento(trx, contaId, u.ligou ? "funcionario_ligado" : "funcionario_errou", segredo);
     return u;

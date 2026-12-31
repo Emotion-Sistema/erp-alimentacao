@@ -578,10 +578,17 @@ export async function pedirCortesiaDeAniversario(db: Banco, segredo: unknown, da
   validar(esquemaCortesia, dados ?? {});
   const sessao = await exigirConta(db, segredo);
   const contaId = sessao.contaId;
-  const r = await db.transaction().execute(
-    async (trx) =>
-      (await sql<{ r: "dada" | "fora_da_semana" | "sem_pedido_pago" | "ja_pediu" | "indisponivel" }>`SELECT clube_cortesia_pedir(${contaId}) AS r`.execute(trx)).rows[0]!.r,
-  );
+  // Com o segredo da sessão nesta transação (Segurança S8g, migração 0237).
+  const r = await db
+    .transaction()
+    .execute(async (trx) => {
+      await comASessao(trx, segredo);
+      return (await sql<{ r: "dada" | "fora_da_semana" | "sem_pedido_pago" | "ja_pediu" | "indisponivel" }>`SELECT clube_cortesia_pedir(${contaId}) AS r`.execute(trx)).rows[0]!.r;
+    })
+    .catch((e: unknown) => {
+      if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
+      throw e;
+    });
   if (r === "fora_da_semana") throw new ErroDeRegra("conflito", CORTESIA_FORA_DA_SEMANA);
   if (r === "sem_pedido_pago") throw new ErroDeRegra("conflito", CORTESIA_SEM_PEDIDO_PAGO);
   if (r === "ja_pediu") throw new ErroDeRegra("conflito", CORTESIA_JA_PEDIDA);
