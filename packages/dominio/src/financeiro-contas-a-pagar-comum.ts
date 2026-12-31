@@ -6,6 +6,10 @@
  * A aprovar, aprovada (a versão que vale foi aprovada; mudou depois, volta a "a aprovar"), paga em parte (há pagamento em vigor
  * e falta pagar), paga (todas as parcelas pagas) ou cancelada.
  */
+import type { DespesaFixaDaConta } from "./financeiro-despesas-fixas-comum";
+import { somarDias } from "./empresas-comum";
+export { somarDias };
+
 export type SituacaoDaContaAPagar = "a_aprovar" | "aprovada" | "paga_em_parte" | "paga" | "cancelada";
 
 /**
@@ -62,6 +66,8 @@ export type BaixaDaConta = {
   por: string;
   em: string;
   estorno: { motivo: string; por: string; em: string } | null;
+  /** Quem está vendo pode estornar este pagamento (em vigor; quem registrou, os sócios ou o programador; D23). */
+  podeEstornar: boolean;
 };
 
 export type VersaoDaContaAPagar = {
@@ -98,12 +104,149 @@ export type ContaAPagarNaLista = {
   anexos: number;
   /** Quanto já está pago (pagamentos em vigor, só o que cobre as parcelas). */
   pagoCentavos: number;
+  /** Quanto falta pagar (0 na paga e na cancelada). */
+  faltaCentavos: number;
+  /** O vencimento da primeira parcela que ainda falta pagar (null na paga e na cancelada). */
+  proximoVencimento: string | null;
+  /** As parcelas que ainda faltam pagar (vazio na paga e na cancelada), na ordem: a agenda é por parcela (revisão do PR 748, B2). */
+  emAberto: ParcelaEmAberto[];
+  /** Paga com o dinheiro do sócio (aporte em vigor; D58): aguardando o registro na conta. Não entra em atrasadas, hoje e semana. */
+  pagaPeloSocio: PagaPeloSocio | null;
+};
+
+/** A conta paga com o dinheiro do sócio (E30 PR 9, D58): quem e em que dia. */
+export type PagaPeloSocio = { socio: string; dia: string };
+/** "Paga pelo sócio Fulano em 30/12/2026. Aguardando o registro na conta." */
+export const textoDaPagaPeloSocio = (p: PagaPeloSocio) => `Paga pelo sócio ${p.socio} em ${p.dia.split("-").reverse().join("/")}. Aguardando o registro na conta.`;
+
+/** Uma parcela que ainda falta pagar (o que falta, sem os pagamentos estornados). */
+export type ParcelaEmAberto = {
+  numero: number;
+  vencimento: string;
+  faltaCentavos: number;
+};
+
+/**
+ * As visões da tela Contas a pagar (E30 PR 5; agenda do plano: hoje, semana, atrasadas, a aprovar; D27 corrigida na revisão do
+ * PR 748, B2). A classificação é POR PARCELA EM ABERTO, pelo dia da loja (`hoje`, AAAA-MM-DD): a conta aparece em toda visão em
+ * que tiver alguma parcela, e o número de cada visão soma só as parcelas daquela visão (`parcelasDaVisao`).
+ * - a pagar: toda parcela que falta pagar (a aprovar, aprovada e paga em parte);
+ * - atrasadas: as que venceram antes de hoje; vence hoje: as de hoje; próximos 7 dias: de hoje até daqui a 6 dias;
+ * - a aprovar: as que faltam pagar da conta a aprovar; pagas e canceladas: pela situação (sem parcela em aberto).
+ */
+export const VISOES_DAS_CONTAS_A_PAGAR = [
+  "a_pagar",
+  "atrasadas",
+  "hoje",
+  "semana",
+  "a_aprovar",
+  "pagas",
+  "canceladas",
+] as const;
+export type VisaoDasContasAPagar = (typeof VISOES_DAS_CONTAS_A_PAGAR)[number];
+export const NOME_DA_VISAO_DAS_CONTAS_A_PAGAR: Readonly<
+  Record<VisaoDasContasAPagar, string>
+> = {
+  a_pagar: "A pagar",
+  atrasadas: "Atrasadas",
+  hoje: "Vence hoje",
+  semana: "Próximos 7 dias",
+  a_aprovar: "A aprovar",
+  pagas: "Pagas",
+  canceladas: "Canceladas",
+};
+
+type ContaDaVisao = Pick<ContaAPagarNaLista, "situacao" | "emAberto"> & { pagaPeloSocio?: PagaPeloSocio | null };
+
+/** As parcelas em aberto da conta que entram na visão (vazio nas pagas e nas canceladas). */
+export function parcelasDaVisao(
+  c: ContaDaVisao,
+  visao: VisaoDasContasAPagar,
+  hoje: string,
+): ParcelaEmAberto[] {
+  const abertas =
+    c.situacao === "paga" || c.situacao === "cancelada"
+      ? []
+      : c.emAberto.filter((p) => p.faltaCentavos > 0);
+  // A conta paga pelo sócio (D58) não parece devida: fica fora de atrasadas, hoje e semana.
+  if (c.pagaPeloSocio && (visao === "atrasadas" || visao === "hoje" || visao === "semana")) return [];
+  switch (visao) {
+    case "a_pagar":
+      return abertas;
+    case "atrasadas":
+      return abertas.filter((p) => p.vencimento < hoje);
+    case "hoje":
+      return abertas.filter((p) => p.vencimento === hoje);
+    case "semana": {
+      const fim = somarDias(hoje, 6);
+      return abertas.filter((p) => p.vencimento >= hoje && p.vencimento <= fim);
+    }
+    case "a_aprovar":
+      return c.situacao === "a_aprovar" ? abertas : [];
+    case "pagas":
+    case "canceladas":
+      return [];
+  }
+}
+
+export function naVisaoDaContaAPagar(
+  c: ContaDaVisao,
+  visao: VisaoDasContasAPagar,
+  hoje: string,
+): boolean {
+  if (visao === "pagas") return c.situacao === "paga";
+  if (visao === "canceladas") return c.situacao === "cancelada";
+  return parcelasDaVisao(c, visao, hoje).length > 0;
+}
+
+/** O que falta pagar nas parcelas da visão (o número do topo de cada visão soma só elas). */
+export const faltaNaVisao = (
+  c: ContaDaVisao,
+  visao: VisaoDasContasAPagar,
+  hoje: string,
+): number =>
+  parcelasDaVisao(c, visao, hoje).reduce((t, p) => t + p.faltaCentavos, 0);
+
+/**
+ * O vencimento da parcela seguinte ("Mais uma parcela", D30): o mesmo dia no mês seguinte; quando o dia não existe nele, o
+ * último dia do mês (31/01 vira 28/02, ou 29/02 no ano bissexto; revisão do PR 748, L1).
+ */
+export function vencimentoDoMesSeguinte(dia: string): string {
+  const [a, m, d] = dia.split("-").map(Number) as [number, number, number];
+  const ano = m === 12 ? a + 1 : a;
+  const mes = m === 12 ? 1 : m + 1;
+  const ultimo = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  return `${ano}-${String(mes).padStart(2, "0")}-${String(Math.min(d, ultimo)).padStart(2, "0")}`;
+}
+
+/**
+ * Os códigos do 409 das contas a pagar (revisão do PR 748, L1), em `dados.codigo` da resposta: a tela decide por eles, nunca
+ * pelo texto. `ja_gravado`: a chave do envio já entrou (com outros dados); `versao_mudou`: a conta mudou enquanto a pessoa
+ * olhava (nada foi gravado; abra a conta de novo). O 409 sem código ("este envio já foi usado em outra conta") não diz o que
+ * houve com a chave.
+ */
+export const CODIGO_JA_GRAVADO = "ja_gravado";
+export const CODIGO_VERSAO_MUDOU = "versao_mudou";
+
+export const NOME_DA_SITUACAO_DA_CONTA_A_PAGAR: Readonly<Record<SituacaoDaContaAPagar, string>> = {
+  a_aprovar: "A aprovar",
+  aprovada: "Aprovada",
+  paga_em_parte: "Paga em parte",
+  paga: "Paga",
+  cancelada: "Cancelada",
 };
 
 export type DetalheDaContaAPagar = {
   id: number;
   situacao: SituacaoDaContaAPagar;
-  origem: "manual";
+  /** De onde veio: lançada à mão, a compra recebida (E30 PR 6), a despesa fixa (PR 7) ou a prestação do motoboy (PR 8). */
+  origem: "manual" | "compra" | "despesa_fixa" | "motoboy";
+  /** A entrada de mercadoria que gerou a conta (só na origem "compra"). */
+  entradaId: number | null;
+  /** A despesa fixa e o mês da conta, com o rateio por frente (só na origem "despesa_fixa"). */
+  despesaFixa: DespesaFixaDaConta | null;
+  /** A prestação de contas do motoboy que gerou a conta (só na origem "motoboy"; E30 PR 8). */
+  prestacao: { id: number; motoboy: string } | null;
   atual: VersaoDaContaAPagar;
   /** As anteriores, da mais nova para a mais antiga (nada se apaga). */
   anteriores: VersaoDaContaAPagar[];
@@ -124,6 +267,8 @@ export type DetalheDaContaAPagar = {
   pagoPorParcela: PagoDaParcela[];
   /** Quem está vendo pode registrar um pagamento agora (tem a ação, a conta está aprovada e falta pagar). */
   podePagar: boolean;
+  /** Paga com o dinheiro do sócio (aporte em vigor; D58). */
+  pagaPeloSocio: PagaPeloSocio | null;
   /** Aviso do servidor sobre o envio (ex.: o reenvio de um pagamento que já foi estornado). A tela mostra a situação de agora. */
   aviso?: string;
 };

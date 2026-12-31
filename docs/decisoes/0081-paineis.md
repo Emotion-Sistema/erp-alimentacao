@@ -176,7 +176,9 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
     cima de 5 em 5 minutos no relógio, como a página de acompanhamento mostra ao cliente (`previsaoParaOCliente`). Antes
     partia do prometido da cozinha já arredondado e arredondava de novo (ficava mais folgado do que o cliente viu: envio às
     13:02 com 11 min de cozinha e +30 dava 13:50, e o cliente viu 13:45). A parte da cozinha na lista da entrega usa o mesmo
-    pronto estimado. Pedido sem a estimativa do envio fica fora.
+    pronto estimado. Pedido sem a estimativa do envio fica fora, e o painel diz quantos ("N entregas sem previsão gravada,
+    fora da conta"; L2 da 2ª revisão do PR 742). O prazo da casa e o tempo do bairro são os do "Pagar" (versões até a
+    criação do pedido online); o teste muda os dois depois e o prometido não muda (L1).
   - **H19:** os Tempos são listas de rodadas, entregas e itens de pedidos: pedem `pedidos.ver_todos`. O financeiro não vê; o
     supervisor vê só o salão (sem entregas, que são do delivery). Sem R$ e sem nomes de pessoas.
   - **H20:** o turno é o do cadastro de hoje (a tabela de turnos não guarda versões): mudar um turno muda o passado.
@@ -185,6 +187,132 @@ outros (o supervisor), pelo produto. O supervisor vê "por hora" em pedidos; o f
   a estimativa do envio, o "Em preparo" e o "Pronto"): o painel de 7 dias em 1,8 a 2,3 s e o do Mês em 3,1 a 3,6 s; a lista
   das rodadas do Mês em 1,2 s; a dos preparos do Mês em 2,4 s (era 4,3 s com a medida lida duas vezes; agora uma vez só). Sem
   índice novo: os que a cozinha e a estimativa já têm (por situação e hora, por rodada) servem.
+
+### 7. PR 4: Venda perdida (tempo sem venda e estimativa; migração 0204)
+- **Onde:** a aba "Venda perdida" na área Painéis (`/relatorios/paineis?painel=venda-perdida`), ao lado de "Vendas" e
+  "Tempos". Só os filtros de período e de canal; o Personalizado cai para 7 dias, como na aba Tempos.
+- **O registro (H3 do plano; migração 0204):** uma ronda do worker, de 5 em 5 minutos (`paineis-sem-venda`), olha a
+  disponibilidade de todos os produtos (RC-09, `calcularDisponibilidade`) nos dois canais dela, a loja (balcão, mesa,
+  retirada e totem) e o delivery, e grava só o começo e o fim de cada período "sem venda" (`produto_sem_venda` e
+  `produto_sem_venda_fim`), com a ronda (`produto_sem_venda_ronda`) que viu cada ponta. Fica fora da transação do pedido: não
+  mexe no RC-01 nem na baixa. Erro máximo de 5 minutos em cada ponta. O banco confere: o começo e o fim são a hora de uma
+  ronda da mesma unidade, um período aberto por produto, canal e unidade, e nada muda nem se apaga (RC-17). Só o worker
+  grava; a gestão só lê. A volta da migração é recusada com algum período gravado.
+- **Hipóteses novas:**
+  - **H22:** "sem venda" é esgotado pelo estoque ou "acabou" pela produção, SÓ no horário de venda: fora do horário o produto
+    não está à venda de propósito. O "acabou" também vem da ronda (não do registro do toque), pela mesma razão: o "acabou"
+    marcado à noite não conta as horas com a loja fechada. Troca de motivo (de esgotado para "acabou") fecha um período e
+    abre outro.
+  - **H23:** a conta da disponibilidade é a interna (a mesma da lista de produtos da gestão): as últimas porções que a "regra
+    das 3" guarda para o balcão não são venda perdida no delivery, são escolha da casa.
+  - **H24:** a venda perdida não lista pedidos nem pessoas: abre para quem abre os Painéis (`paineis.ver`); o R$ da
+    estimativa só com o dinheiro (`caixa.fechamentos_ver`); as unidades da estimativa só com os pedidos
+    (`pedidos.ver_todos`), como as quantidades no resto dos Painéis: o financeiro vê o tempo e o R$, sem unidades (L2 da
+    revisão do PR 749, decisão do coordenador); o supervisor vê só a loja (sem o delivery) e sem R$.
+  - **H25:** a estimativa (H4 do plano) é hora a hora, no fuso da loja: a média do que o produto vendeu (os itens enviados,
+    sem os cancelados) nas 4 semanas anteriores, no mesmo dia da semana e na mesma hora, no mesmo canal (e na mesma origem,
+    com o filtro de canal), vezes a parte da hora que ficou sem venda, pelo preço BASE de HOJE do cardápio no canal (o do
+    produto: sem tamanhos nem adicionais, que a estimativa não inclui; L3 da revisão do PR 749). Arredondada
+    por período (décimos de unidade e centavos), para o painel e a lista somarem igual. "Sem base": produto cadastrado há
+    menos de 4 semanas antes do começo do período (fica fora da estimativa, mas o tempo sem venda conta). Limite conhecido:
+    se o produto também ficou sem venda numa semana da base, a média sai menor.
+  - **H26:** um buraco do worker (mais de 15 minutos entre duas rondas) fecha os períodos abertos na última ronda antes do
+    buraco: o tempo sem conferir não conta como "sem venda". Se ainda estiver sem venda, a ronda seguinte abre outro. O
+    painel faz o mesmo enquanto o worker está parado (B2 da revisão do PR 749, decisão do coordenador): se a última ronda
+    até o instante tem mais de 15 minutos, o período aberto termina nela (e não no instante). Assim a lista do mesmo
+    instante não muda depois que o worker volta e grava o fim. Limite conhecido (L3 da 2ª revisão do PR 749): se o worker
+    parou logo depois de uma ronda e o painel foi lido antes de completar 15 minutos sem ronda, o aberto foi até o instante;
+    quando o worker volta, o fim fica na última ronda, e a lista do mesmo instante encolhe até 15 minutos. A gaveta percebe
+    (a soma difere do número), atualiza o painel e avisa.
+  - **H27:** "Itens esgotados por dia" conta os produtos e os períodos pelo dia do começo (dentro do período do painel); o
+    período que passa da meia-noite conta inteiro no dia em que começou.
+- **Tempo e vezes por produto, com os canais juntos (B1 da revisão do PR 749; decisão do coordenador):** sem o filtro de
+  canal, os períodos do mesmo produto que se sobrepõem (ou se encostam) entre a loja e o delivery viram um só, com a união
+  dos horários: sem venda na loja e no delivery na mesma hora conta uma vez (o produto X sem venda na loja das 13h30 às
+  14h30 e no delivery das 13h às 15h ficou 2 h sem venda, uma vez). A estimativa desse período junto é a SOMA das dos
+  canais (as vendas de cada canal são diferentes). A lista mostra os períodos juntos (escolhido por ser o mais claro: cada
+  linha soma no número, sem contar a mesma hora duas vezes), com os canais na linha ("Loja e Delivery"). Com o filtro de
+  canal, cada linha junta os períodos encostados daquele canal: na troca de motivo (de esgotado para "acabou"), os dois
+  períodos do mesmo canal se encostam e viram uma linha só, com os dois motivos (L2 da 2ª revisão do PR 749). Períodos
+  encostados (loja 10h-11h e delivery 11h-12h: 2 h, 1 vez) e encaixados (loja 10h-14h, delivery 11h-12h e 13h-15h: 5 h,
+  1 vez) contam como um só.
+- **Números:** tempo sem venda, vezes, produtos, a estimativa em unidades e (com o dinheiro) em R$, com o período anterior;
+  por produto (os 20 com mais tempo sem venda) e por dia. Cada número abre `semVenda` (com `produtoId` ou `dia`), a lista dos
+  períodos cortados no período e no instante do painel (o aberto vai até o instante e aparece "ainda sem venda").
+- **Desempenho (medido em 30/12/2026):** num PostgreSQL só da medida, com um ano de vendas (146.400 pedidos, 2 itens cada) e
+  30 dias de períodos sem venda (até 20 por dia, de 40 min a 3 h): o painel de 7 dias em 1,8 a 2,0 s e o do Mês em 2,6 a
+  3,7 s; a lista do Mês em 1,2 a 1,7 s. Sem índice novo nas vendas (a base usa o índice da hora do envio).
+
+### 8. PR 6: Estoque (giro e dias de estoque; sobra de produção x produzido, D6)
+- **Onde:** a aba "Estoque" na área Painéis (`/relatorios/paineis?painel=estoque`). Só os filtros de período (o
+  Personalizado cai para 7 dias, como nas abas Tempos e Venda perdida) e de área do estoque. Sem migração e sem ação nova.
+- **Quem vê (H30):** quem abre os Painéis vê as áreas do estoque que cuida (`estoque.cozinha`, `estoque.salao`), ou todas com
+  `custos.ver_estoque` (o financeiro, decisão 0064); pedir uma área que não cuida é recusado (na auditoria). Sem nenhuma
+  área, a aba fica vazia com o porquê. O R$ da sobra só com `custos.ver` e todas as áreas, como o relatório de perdas. Sem
+  pedido nem pessoa. Pedir os movimentos de um item de outra área é recusado sem dizer o nome do item (L4 da revisão do PR
+  761), também na auditoria.
+  - **Contagem cega (B1 da revisão do PR 761; decisão do coordenador):** para quem não tem `estoque.desfazer`, o item com
+    contagem aberta naquela área não mostra o estoque médio, o livre, o giro nem os dias ("em contagem"), não entra em
+    "acabam logo" e vai para o fim da lista, sem influir na ordem. O consumo do item continua no painel, mas a gaveta dos
+    movimentos e a da sobra desse item vêm vazias ("em contagem"), como o histórico do estoque (L1 da 2ª revisão do PR 761).
+    O bloco "Sobra de produção x produzido" também mostra só "em contagem" para esse preparo, sem as quantidades nem o R$
+    (L2 da revisão do PR 766).
+- **Giro e dias de estoque (H7 do plano), por item e área:**
+  - **Consumo:** o que saiu da área pela venda e pelo uso (`consumo`), menos a devolução do cancelamento (`devolucao`), mais
+    o que a produção de preparo gastou (`producao`, o lado dos ingredientes). Perda NÃO é consumo (tem o relatório dela).
+    Movimento desfeito até o instante não conta. A passagem automática do guardado para o em uso se anula na soma.
+  - **Estoque médio (H31):** a média do saldo da área no fim de cada dia do período (o de hoje, no instante do painel),
+    refeito do saldo de agora menos os movimentos depois de cada dia. Em uso, guardado, bloqueado e vencido entram; o "a
+    receber" ainda não chegou e fica fora.
+  - **Giro:** consumo do período ÷ estoque médio (2 casas); segue o filtro de período.
+  - **Dias de estoque e "acabam logo" (B2 e L2 da revisão do PR 761; decisão do coordenador):** como a reposição
+    (`sugerirLinhas`): o LIVRE no instante (em uso e guardado, sem bloqueado e sem vencido) ÷ o consumo por dia dos
+    últimos 28 dias, qualquer que seja o filtro (1 casa); a tela diz isso. O estoque médio do giro continua com tudo.
+    O consumo por dia divide pelos dias desde o primeiro consumo do item NA ÁREA (sem o que foi desfeito; L1 da revisão do
+    PR 766), até no máximo 28 (L2 da 2ª revisão do PR 761): a
+    loja recém-aberta já recebe o "acaba logo", e a tela avisa "menos de 28 dias de movimento". Item com consumo antes dos
+    28 dias divide por 28. **Acabam logo (H29):** até 3 dias de estoque. Só aparecem os itens com consumo no período; a tela
+    diz que o alerta é mais completo em 7 dias ou no Mês (L3).
+  - **Período anterior (L3):** a lista não mostra o livre nem os dias (não há "agora" no período anterior).
+  - Só os itens com consumo no período; o painel mostra os 30 que acabam primeiro e "Itens com consumo" abre a lista
+    inteira; o consumo de cada item abre os movimentos que o formam.
+  - **H32:** sem o R$ no giro por enquanto: o valor do movimento é do item inteiro, não da área, e repartir por área seria
+    inventar conta. As quantidades são as do estoque (g, ml ou un.), em décimos de milésimo como o estoque guarda.
+  - **H33:** o painel do estoque não tem o número do período anterior (o giro é por item); a gaveta mostra a lista do
+    período anterior para comparar.
+- **Sobra de produção x produzido (D6), por preparo da casa e área:** o que a produção rendeu (`producao`, o lado do preparo)
+  e o que foi lançado como perda "Sobra descartada", e a porcentagem. Abre os movimentos (produção e sobra). Só dá número
+  útil depois de semanas de operação e se a cozinha lançar a sobra (pergunta 5 do plano, ainda aberta): a tela diz isso.
+- **No instante do painel:** os movimentos e os desfazer depois dele não contam, e o saldo é o do instante.
+- **Desempenho:** na 2ª revisão do PR 761, o painel do Mês levou de 4,8 a 5,6 s (abaixo do limite de 15 s; na 1ª, 3,7 a 4,1 s). A medida local da
+  construção (num PostgreSQL só da medida, com 12 mil movimentos de consumo em 30 dias e 80 itens) tinha dado 0,4 a 0,5 s,
+  com a máquina vazia: vale o número da revisão. Sem índice novo.
+
+### 9. PR 7: Salão (tempo médio por mesa, giro por horário, mesas mais usadas)
+- **Onde:** a aba "Salão" na área Painéis (`/relatorios/paineis?painel=salao`). Só o filtro de período (o Personalizado cai
+  para 7 dias, como nas outras abas). Sem migração e sem ação nova.
+- **Ocupação (H34, H35):** cada pedido de mesa aberto no período, do "abrir" (`pedido.aberto_em`) até fechar (`pedido_fim`
+  fechado: o pedido fecha quando está Pago e Entregue). O pedido de mesa cancelado não conta (a mesa foi aberta por engano
+  ou o cliente foi embora). O tempo é calculado uma vez, em segundos inteiros para cima.
+- **Contagem justa (B1 da revisão do PR 767, decisão do coordenador):** as ocupações e o giro contam pela abertura, com as
+  mesas ainda abertas, e tiram só as canceladas. O tempo médio usa só as mesas já fechadas. Hoje, tudo até o instante do
+  painel; o período anterior, até a mesma hora (o corte: o fim do anterior mais o que falta do instante ao fim do atual;
+  Hoje às 15h compara com o sábado passado às 15h). A mesa fechada ou cancelada depois do corte ainda estava aberta. A
+  lista segue a mesma regra; o tempo médio abre só as fechadas (`fechadas`). A tela diz quantas ainda estão sem fechar,
+  "abertas neste período". Sem nenhuma mesa fechada, o tempo médio (e o da comparação) diz "Ainda sem fechar", não "0 s"; na
+  lista da comparação, a mesa que fechou depois do corte aparece como "aberta até essa hora" (L1 e L2 da 2ª revisão do PR 767).
+- **Números:** ocupações e tempo médio da mesa (com o período anterior); o giro por hora de abertura (no fuso da loja):
+  as ocupações daquela hora ÷ as mesas do mapa (11) ÷ os dias do período (H36). Em 7 dias e no Mês, divide por todos os
+  dias, inclusive os de loja fechada, e a tela avisa (L3). **Mapa das mesas:** o número de mesas vem do mapa atual; se o
+  mapa mudar, o giro dos meses antigos passa a usar o número novo de mesas. As mesas mais usadas (ocupações, tempo
+  somado e médio), com o número escolhido da mesa (`mesa_numero`). Cada número abre as ocupações (`ocupacoes`, com `hora`
+  ou `mesa`), e cada uma abre o pedido no Histórico.
+- **Quem vê (H37):** as ocupações são pedidos de mesa: pedem `pedidos.ver_todos`. O financeiro vê a aba vazia, com o porquê.
+  Sem R$ e sem nomes de pessoas. Cada loja vê só as suas mesas, com os seus números (teste com duas lojas; L4).
+- **Desempenho (medido em 30/12/2026):** num PostgreSQL só da medida, com um ano de pedidos (61 mil de mesa entre 146 mil):
+  o painel do Mês em menos de 0,1 s e a lista em 0,04 s, com a máquina vazia. Sem índice novo.
+- **Limite conhecido:** a mesa que muda de lugar no meio (ainda não existe "trocar de mesa") e a bancada (não é mesa do mapa)
+  não entram; as bancadas usam pedidos de balcão.
 
 ## Alternativas descartadas
 - **Usar só ações que já existem para abrir a área:** nenhuma junta exatamente sócios, administrador, gerente, financeiro e

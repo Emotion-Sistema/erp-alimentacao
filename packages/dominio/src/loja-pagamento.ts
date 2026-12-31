@@ -164,6 +164,36 @@ async function avisarPrecoDivergente(db: Banco, unidadeId: number, precos: { pro
   }
 }
 /**
+ * A conferência da ficha técnica (migração 0211, Segurança S5) recusou a reserva ou a baixa que o código calculou: o banco faz
+ * a mesma conta da ficha, com a ficha do fim da transação. O normal é a ficha ter mudado no meio do "Pagar" (S5-H1): o "Pagar"
+ * tenta mais uma vez sozinho, numa transação nova (revisão do PR 764, L2). Recusado de novo: nada gravado nem cobrado, o cliente
+ * recebe esta frase (409, nunca 500) e a gerência um alerta (sem dado do cliente: só os produtos).
+ */
+export const CARDAPIO_MUDOU_AGORA = "O cardápio mudou agora. Confira e toque em Pagar de novo.";
+/** A recusa da conferência da ficha (0211 e 0213): "reserva", "baixa" ou "consumo" (o detalhamento), ou nulo se não for ela. */
+export function fichaNaoConferiu(e: unknown): "reserva" | "baixa" | "consumo" | null {
+  if (!e || typeof e !== "object" || (e as { code?: unknown }).code !== "42501") return null;
+  const m = String((e as { message?: unknown }).message);
+  if (/^(A loja pública|O totem) só reserva o que a ficha técnica do pedido pede\.$/.test(m)) return "reserva";
+  if (/^A loja pública só grava o consumo que a ficha técnica do pedido pede\.$/.test(m)) return "consumo";
+  if (/^A loja pública só manda para a cozinha com a baixa que a ficha técnica do pedido pede\.$/.test(m)) return "baixa";
+  return null;
+}
+/** O texto do alerta (o gatilho da loja, migração 0211, confere este mesmo texto; o teste compara). */
+export const textoDaFichaDivergente = (produtoIds: number[]) =>
+  `A loja online recusou um pedido duas vezes seguidas porque a reserva ou a baixa do estoque calculada pelo sistema não conferiu com a ficha técnica no banco (produtos ${produtoIds.join(", ")}). Nada foi cobrado. Confira se a ficha mudou nesse instante; se não, avise o suporte do sistema.`;
+
+async function avisarFichaDivergente(db: Banco, unidadeId: number, produtoIds: number[], motivo: "reserva" | "baixa" | "consumo"): Promise<void> {
+  const produtos = [...new Set(produtoIds)];
+  console.error(JSON.stringify({ nivel: "erro", mensagem: "a conferência da ficha recusou o pedido online duas vezes seguidas", motivo, produtos }));
+  if (!produtos.length) return;
+  try {
+    await criarAlerta(db, { unidadeId, paraCargos: PARA_A_GERENCIA, tipo: "loja_online.ficha_divergente", texto: textoDaFichaDivergente(produtos), dados: { produtos } });
+  } catch (x) {
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao gravar o alerta da ficha divergente", erro: (x as { code?: string }).code ?? "desconhecido" }));
+  }
+}
+/**
  * O total mudou entre a revisão (dentro do "Pagar") e a gravação do pedido online: o banco recusou o desconto de
  * funcionário (migração 0080, decisão 0062), porque o percentual da casa mudou nesse meio tempo ou a chave da pessoa não
  * vale mais. Nada foi gravado nem cobrado.
@@ -454,7 +484,11 @@ export async function pagarPedidoOnline(
   const corpoResumo = resumoDoCorpoDoPagar(d.chave, opcoes.contaId, d);
   // A espera máxima pela trava do estoque na reserva (plano G3, PR 5; decisão 0027): lida antes de abrir a transação.
   const esperaMaximaMs = esperaDoEstoqueMs();
-  const criado = await transacaoNaFilaDoEnvio(opcoes.filaDoEnvio ?? db, "pagar", async (trx) => {
+  // Os produtos do carrinho (só os números), para o alerta da ficha divergente.
+  const produtosDoCarrinho = d.itens.map((i) => i.produtoId);
+  const umaTentativa = () => transacaoNaFilaDoEnvio(opcoes.filaDoEnvio ?? db, "pagar", async (trx) => {
+    // Cada tentativa recomeça a lista (a segunda, depois da recusa da conferência da ficha, não soma com a primeira).
+    precosDoCodigo.length = 0;
     // 1. A chave do carrinho: a mesma chave com o MESMO corpo devolve o mesmo pedido (nada novo gravado além do link).
     // A trava é pelo RESUMO da chave, a mesma do link novo da conta, do carrinho do Clube e do totem (revisão do PR 468): o
     // "Pagar" e o "Acompanhar" da conta ao mesmo tempo nunca passam juntos do teto de links.
@@ -476,6 +510,8 @@ export async function pagarPedidoOnline(
       // antes da 0132 recebe 409 sem nenhum dado do pedido e sem link novo.
       if (ja.corpo === null || !iguais(ja.corpo, corpoResumo)) throw new ErroDeRegra("conflito", PAGAR_REPETIDO_DIFERENTE);
       if (ja.links >= LINKS_POR_PEDIDO || ja.recentes >= LINKS_DO_PAGAR_REPETIDO.porJanela) throw new ErroDeRegra("conflito", PEDIDO_JA_FEITO);
+      // A chave do carrinho nesta transação: só com ela a loja cria o link de um pedido que já existia (migração 0215).
+      await sql`SELECT set_config('erp.loja_chave', ${d.chave}, true)`.execute(trx);
       await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${ja.id})`.execute(trx);
       return null;
     }
@@ -581,6 +617,11 @@ export async function pagarPedidoOnline(
       esperaMaximaMs,
     });
     if ("faltam" in reserva) throw new ErroDeRegra("conflito", SEM_ESTOQUE_PARA_O_CARRINHO);
+    // ORDEM DAS TRAVAS (a única de todos os caminhos; revisão do PR 752, B1): a cobrança, o pedido, o estoque (a reserva,
+    // acima), a fatura do convênio e, por último, a conta do Clube. O pedido online gravado abaixo trava a conta quando tem
+    // troca de pontos (o gatilho que tira os pontos), e a quitação do resto zero também (as boas-vindas): a fatura da empresa
+    // é travada ANTES, aqui (a mesma trava do caixa e do fechamento do mês; o mês de agora nunca está fechado).
+    if (rev.faturaEmpresaCentavos > 0) await travarMesDoConvenio(trx, convenio!.convenioId);
     // 7. O pedido online, o contato e a cobrança em "criando". Os pontos do Clube são os da revisão também no pagar na entrega
     // (entram no Pago do caixa; migração 0190, H71 da decisão 0073).
     const lojaPedidoId = (
@@ -619,9 +660,8 @@ export async function pagarPedidoOnline(
           ${ator.usuarioId}, ${`loja-convenio-${lojaPedidoId}`}, ${ator.usuarioId}, ${convenio.versaoId}, ${convenio.pessoaId}, ${convenio.noConvenioCentavos}, ${convenio.dia}::date)`.execute(trx);
     }
     if (rev.faturaEmpresaCentavos > 0) {
-      // A trava da fatura do convênio (a mesma do caixa e do fechamento do mês): o lançamento e o fechamento nunca se
-      // cruzam. O mês de agora nunca está fechado (só fecha depois do último dia); se estiver, recusa como no caixa.
-      await travarMesDoConvenio(trx, convenio!.convenioId);
+      // A trava da fatura do convênio já foi tomada antes do pedido online (a ordem das travas, acima): o lançamento e o
+      // fechamento do mês nunca se cruzam.
       await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
         VALUES (${pedidoId}, NULL, 'fatura_empresa', ${rev.faturaEmpresaCentavos}, ${`loja-fatura-${lojaPedidoId}`}, NULL, ${lojaPedidoId},
           ${convenio!.convenioId}, ${convenio!.pessoaId})`.execute(trx);
@@ -678,7 +718,16 @@ export async function pagarPedidoOnline(
           ${forma === "cartao" ? sql`clock_timestamp() + make_interval(mins => ${validadeMin})` : null}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.aPagarCentavos, referencia };
-  }).catch(async (e: unknown) => {
+  });
+  // A conferência da ficha recusou (a ficha mudou no meio, S5-H1): mais UMA tentativa, numa transação nova (a primeira voltou
+  // inteira: nada gravado nem cobrado). Qualquer outro erro segue como sempre.
+  const criado = await umaTentativa().catch((e: unknown) => (fichaNaoConferiu(e) ? umaTentativa() : Promise.reject(e))).catch(async (e: unknown) => {
+    // Recusada duas vezes pela conferência da ficha: a gerência é avisada e o cliente confere e tenta de novo.
+    const ficha = fichaNaoConferiu(e);
+    if (ficha) {
+      await avisarFichaDivergente(db, unidadeId, produtosDoCarrinho, ficha);
+      throw new ErroDeRegra("conflito", CARDAPIO_MUDOU_AGORA);
+    }
     // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido,
     // reserva, cobrança nem ponto). Só aqui, fora da transação, vira "Toque em Pagar de novo".
     if (esperaDoEstoqueEstourou(e)) throw traduzirEsperaDoEstoque(e, "pagar");
@@ -727,7 +776,8 @@ export async function pagarPedidoOnline(
   // 8. Fora da transação: o provedor gera a cobrança. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.
   if (criado && "semCobranca" in criado) {
     // Nada foi cobrado online (a empresa paga tudo na fatura, ou o cliente paga na entrega): o pedido já está na cozinha.
-  } else if (criado && forma === "cartao") await cobrarNoCartao(db, cartao!, { ...criado, referencia: criado.referencia! }, d.cartaoToken!, validadeMin, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS, opcoes.conferencia);
+  } else if (criado && forma === "cartao")
+    await cobrarNoCartao(db, cartao!, { ...criado, referencia: criado.referencia! }, d.cartaoToken!, validadeMin, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS, acompanhar, opcoes.conferencia);
   else if (criado && pix) {
     try {
       const c = await comLimite(
@@ -735,10 +785,13 @@ export async function pagarPedidoOnline(
         opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS,
       );
       conferirCobrancaCriada(c);
-      await sql`UPDATE loja_pagamento SET estado = 'aguardando', txid = ${c.txid}, copia_e_cola = ${c.copiaECola}, expira_em = ${c.expiraEm}
-        WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(db);
+      await db.transaction().execute(async (trx) => {
+        await comOLinkDoCliente(trx, acompanhar);
+        await sql`UPDATE loja_pagamento SET estado = 'aguardando', txid = ${c.txid}, copia_e_cola = ${c.copiaECola}, expira_em = ${c.expiraEm}
+          WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(trx);
+      });
     } catch {
-      await encerrarSemPagamento(db, criado.pagamentoId, "falhou");
+      await encerrarSemPagamento(db, criado.pagamentoId, "falhou", undefined, undefined, undefined, acompanhar);
       throw new ErroDeRegra("conflito", PIX_NAO_GERADO);
     }
   }
@@ -765,6 +818,15 @@ export type ConferenciaPedida = (pagamentoId: number, esperaDoProvedorMs: number
 export const FOLGA_DA_CONFERENCIA_MS = 3_000;
 /** A conferência pedida pela loja vale por este tempo; depois, fica para a conferência normal do worker (a cada 30 s). */
 export const CONFERENCIA_PEDIDA_VALE_MINUTOS = 10;
+
+/**
+ * O link do cliente nesta transação (migração 0215, Segurança S7a): a loja só muda a cobrança (o estado, o motivo, o fim, o txid,
+ * o copia e cola e a validade) do pedido cujo segredo do link ela tem. O banco confere o resumo contra os links daquele pedido; o
+ * valor vale só até o fim da transação. O worker e o totem gravam em outro papel e não precisam dele.
+ */
+export async function comOLinkDoCliente(trx: Banco, link: string | undefined): Promise<void> {
+  if (link) await sql`SELECT set_config('erp.loja_link', ${link}, true)`.execute(trx);
+}
 
 /**
  * A loja pede ao worker que consulte o provedor AGORA (Portão 3, M2): a loja só marca o pedido; quem consulta e confirma é
@@ -804,6 +866,8 @@ async function cobrarNoCartao(
   token: string,
   validadeMin: number,
   espera: number,
+  /** O segredo do link deste "Pagar" (migração 0215): só com ele a loja muda a cobrança. */
+  link: string,
   conferencia?: ConferenciaPedida,
 ): Promise<void> {
   let resposta: "processando" | "recusada" | "sem_resposta";
@@ -819,11 +883,15 @@ async function cobrarNoCartao(
     resposta = "sem_resposta";
   }
   if (resposta === "recusada") {
-    await encerrarSemPagamento(db, criado.pagamentoId, "falhou", "cartao_recusado");
+    await encerrarSemPagamento(db, criado.pagamentoId, "falhou", "cartao_recusado", undefined, undefined, link);
     return;
   }
   // A operadora recebeu: espera a confirmação (o aviso pode até já ter chegado e liberado o pedido).
-  if (resposta === "processando") await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(db);
+  if (resposta === "processando")
+    await db.transaction().execute(async (trx) => {
+      await comOLinkDoCliente(trx, link);
+      await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(trx);
+    });
   // A consulta ao provedor é do worker: a loja pede e espera a resposta (o provedor tem `espera` para responder a ele).
   await pedirConferencia(db, criado.pagamentoId);
   if (conferencia) await conferencia(criado.pagamentoId, espera);
@@ -834,7 +902,8 @@ async function cobrarNoCartao(
   // carrinho leva ao mesmo pedido).
   if (resposta === "sem_resposta") {
     const estado = (await sql<{ estado: string }>`SELECT estado FROM loja_pagamento WHERE id = ${criado.pagamentoId}`.execute(db)).rows[0]?.estado;
-    if (estado === "criando" && (await encerrarSemPagamento(db, criado.pagamentoId, "incerto", "sem_confirmacao"))) throw new ErroDeRegra("conflito", CARTAO_NAO_CONFIRMADO);
+    if (estado === "criando" && (await encerrarSemPagamento(db, criado.pagamentoId, "incerto", "sem_confirmacao", undefined, undefined, link)))
+      throw new ErroDeRegra("conflito", CARTAO_NAO_CONFIRMADO);
   }
 }
 
@@ -1010,6 +1079,8 @@ async function desistirDaConferencia(db: Banco, pagamentoId: number): Promise<"c
     ).rows[0];
     if (!marca) return "contou";
     const ator = await atorDoMotor(trx, lp.ponto, lp.unidade_id);
+    // A fatura antes da conta (a troca desfeita pelo gatilho da cobrança trava a conta; revisão do PR 752, B1).
+    await travarFaturaDoPedidoOnline(trx, lp.pedido_id);
     if (lp.forma === "cartao") {
       await sql`UPDATE loja_pagamento SET estado = 'incerto', motivo = 'sem_confirmacao', encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(trx);
       await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId, lp.ponto);
@@ -1036,6 +1107,9 @@ function conferirCodigoDeTeste(codigo: unknown, env: AmbienteDoSimulador = proce
   if (certo.length < 12 || typeof codigo !== "string" || codigo.length > 200 || !iguais(codigo, certo)) throw new ErroDeRegra("sem_permissao", "Código de teste da homologação errado.");
 }
 
+/** Os motivos de um encerramento sem pagamento. */
+export type MotivoDoEncerramento = "falhou" | "expirado" | "cartao_recusado" | "sem_confirmacao" | "cobranca_encerrada";
+
 /**
  * Encerra sem pagamento (o provedor não gerou, ou venceu sem pagar): a cobrança, a reserva e o pedido, numa transação.
  * Só se ainda estiver aberta (repetir não faz nada).
@@ -1045,11 +1119,19 @@ export async function encerrarSemPagamento(
   pagamentoId: number,
   estado: "falhou" | "expirado" | "incerto",
   /** `cobranca_encerrada`: o cliente cancelou no totem antes de pagar (decisão 0066, H42). */
-  motivo: "falhou" | "expirado" | "cartao_recusado" | "sem_confirmacao" | "cobranca_encerrada" = estado === "incerto" ? "sem_confirmacao" : estado,
+  motivo: MotivoDoEncerramento = estado === "incerto" ? "sem_confirmacao" : estado,
   /** Só a cobrança deste totem (o cancelamento pelo próprio aparelho). */
   doTotem?: number,
+  /**
+   * O motivo decidido DENTRO da transação, com a cobrança já travada (revisão do PR 753, L2: o cancelar do totem lê o pago visto
+   * aqui, e um fato gravado no meio do caminho também é visto). Sem ele, vale `motivo`.
+   */
+  decidirMotivo?: (trx: Banco) => Promise<MotivoDoEncerramento>,
+  /** O segredo do link do cliente, quando quem encerra é a loja (migração 0215): sem ele, o banco recusa a loja. */
+  linkDoCliente?: string,
 ): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
+    await comOLinkDoCliente(trx, linkDoCliente);
     const lp = (
       await sql<{ pedido_id: number; unidade_id: number; ponto: PontoDeVenda }>`
         SELECT o.pedido_id, p.unidade_id, o.ponto_de_venda AS ponto FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
@@ -1058,7 +1140,12 @@ export async function encerrarSemPagamento(
     ).rows[0];
     if (!lp) return false;
     const ator = await atorDoMotor(trx, lp.ponto, lp.unidade_id);
-    await sql`UPDATE loja_pagamento SET estado = ${estado}, motivo = ${motivo}, encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(trx);
+    // O motivo decidido com a cobrança já travada (o pago visto do cancelar do totem; revisão do PR 753, L2): só uma leitura, sem
+    // trava nova, então a ordem das travas do PR 752 (a cobrança, o pedido, o estoque, a fatura e a conta) não muda.
+    const motivoFinal = decidirMotivo ? await decidirMotivo(trx) : motivo;
+    // A fatura antes da conta (a troca desfeita pelo gatilho da cobrança trava a conta; revisão do PR 752, B1).
+    if (lp.ponto === "online") await travarFaturaDoPedidoOnline(trx, lp.pedido_id);
+    await sql`UPDATE loja_pagamento SET estado = ${estado}, motivo = ${motivoFinal}, encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(trx);
     await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId, lp.ponto);
     return true;
   });
@@ -1083,6 +1170,22 @@ async function soltarEEncerrarPedido(trx: Banco, pedidoId: number, por: number, 
 
 /** O motivo gravado no estorno da fatura quando o pedido online não foi feito (venceu, falhou ou ficou para devolver). */
 export const FATURA_DESFEITA = "Pedido online não foi feito: a parte da empresa sai da fatura.";
+
+/**
+ * Trava a fatura do convênio do pedido online (a mesma trava consultiva de `travarMesDoConvenio`, sem conferir o mês: quem
+ * desfaz a fatura depois confere), se o pedido tem a parte da empresa na fatura. Para os caminhos que mexem na conta do Clube
+ * e depois na fatura travarem a fatura ANTES (a ordem única de todos os caminhos: a cobrança, o pedido, o estoque, a fatura do
+ * convênio e, por último, a conta do Clube; revisão do PR 752, B1).
+ */
+export async function travarFaturaDoPedidoOnline(trx: Banco, pedidoId: number): Promise<void> {
+  const conv = (
+    await sql<{ convenio_id: number }>`
+      SELECT p.convenio_id FROM pedido_pagamento p JOIN loja_pedido o ON o.id = p.loja_pedido_id
+      WHERE o.pedido_id = ${pedidoId} AND p.convenio_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)
+      ORDER BY p.convenio_id LIMIT 1`.execute(trx)
+  ).rows[0];
+  if (conv) await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_fatura:${conv.convenio_id}`}))`.execute(trx);
+}
 
 /**
  * A parte da empresa do pedido online sai da fatura do mês: um estorno sem caixa do Pago "fatura da empresa" (o banco só
@@ -1284,11 +1387,17 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   let noPrazo = false;
   // O cartão incerto que o prazo de conferência encerrou (falhou sem confirmação) e que a operadora cobrou depois; ou o Pix online
   // de que a conferência desistiu (o mesmo "falhou sem confirmação"; desistirDaConferencia) e que o banco confirmou depois.
-  const aposConferencia = lp.estado === "falhou" && lp.motivo === "sem_confirmacao";
+  // E o Pix do totem que o banco disse pago (totem_pago_visto) e que só confirma DEPOIS do prazo (revisão do PR 744, L3): mesmo
+  // ainda "aguardando" (a conferência não encerrou a tempo, ou é a primeira consulta dela), não vai para a cozinha: devolução.
+  const foraDoPrazoDoPagoVisto =
+    lp.estado === "aguardando" &&
+    lp.ponto === "totem" &&
+    ((await sql<{ acabou: boolean }>`SELECT visto_em < now() - make_interval(mins => ${PRAZO_DO_PAGO_VISTO_MINUTOS}) AS acabou FROM totem_pago_visto WHERE loja_pagamento_id = ${lp.id}`.execute(trx)).rows[0]?.acabou ?? false);
+  const aposConferencia = (lp.estado === "falhou" && lp.motivo === "sem_confirmacao") || foraDoPrazoDoPagoVisto;
   // Cancelado no totem e pago dentro da validade (o banco ainda não tinha confirmado, ou o QR foi pago depois): não venceu.
   const cancelada = lp.motivo === "cobranca_encerrada" && !!lp.expira_em && pg.pagoEm.getTime() <= lp.expira_em.getTime();
   if (lp.estado === "pago" || lp.estado === "estorno_pendente" || lp.estado === "estornado") desfecho = "conta_ja_paga";
-  else if (lp.estado !== "aguardando" || !lp.expira_em || pg.pagoEm.getTime() > lp.expira_em.getTime()) {
+  else if (foraDoPrazoDoPagoVisto || lp.estado !== "aguardando" || !lp.expira_em || pg.pagoEm.getTime() > lp.expira_em.getTime()) {
     desfecho = "cobranca_expirada";
     // Pago no prazo, mas a confirmação chegou depois de o sistema encerrar por vencimento: o motivo certo no alerta.
     // O cartão incerto cobrado depois: o pedido já não foi feito (o cliente foi avisado); o dinheiro volta.
@@ -1342,6 +1451,8 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   // Pagou e não dá para fazer: o dinheiro precisa voltar. O banco cria a devolução, e o worker devolve pela porta do
   // provedor (parte 2, decisão 0058). Um segundo pagamento da mesma cobrança não mexe no primeiro.
   if (desfecho !== "conta_ja_paga") {
+    // A fatura antes da conta (a troca desfeita pelo gatilho da cobrança trava a conta; revisão do PR 752, B1).
+    if (lp.ponto === "online") await travarFaturaDoPedidoOnline(trx, lp.pedido_id);
     await sql`UPDATE loja_pagamento SET estado = 'estorno_pendente',
       motivo = ${aposConferencia ? "cobrado_apos_conferencia" : noPrazo ? "confirmado_apos_encerrar" : cancelada ? "cobranca_encerrada" : MOTIVO_DO_DESFECHO[desfecho]}, id_pagamento = ${pg.idPagamento},
       valor_pago_centavos = ${pg.valorCentavos}, pago_em = ${pg.pagoEm}, encerrado_em = coalesce(encerrado_em, clock_timestamp()) WHERE id = ${lp.id}`.execute(trx);
@@ -1544,7 +1655,7 @@ export async function conferirPagamentosOnline(
         const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
         if (await anotar(x.id, s)) return;
         // O fato "o banco disse pago" do Pix do totem, lido na hora (nulo: não disse; verdadeiro: o prazo depois dele acabou).
-        const visto = s !== "paga" && s !== "recusada" && x.forma === "pix" ? await prazoDoPagoVisto(db, x.id, prazoDoPagoVisto_) : null;
+        const visto = s !== "paga" && s !== "recusada" && x.forma === "pix" ? await lerPrazoDoPagoVisto(db, x.id, prazoDoPagoVisto_) : null;
         if (s === "paga") r.pagos++;
         else if (s === "recusada") r.falhas++;
         // O Pix do totem que o banco JÁ disse pago (totem_pago_visto, mesmo com dados inválidos), sem confirmar: fica aguardando
@@ -1603,7 +1714,7 @@ export async function conferirPagamentosOnline(
           if (x.acabou) await avisarPixNaoConferido(db, x.id);
         }
       });
-  await conferirPixDeOutroProvedor(db, pix, opcoes.provedoresPixConhecidos ?? PROVEDORES_PIX_CONHECIDOS, C, r, cada, opcoes.pixDesligadoRepeteHoras ?? PIX_DESLIGADO_REPETE_HORAS);
+  await conferirPixDeOutroProvedor(db, pix, opcoes.provedoresPixConhecidos ?? PROVEDORES_PIX_CONHECIDOS, C, r, cada, opcoes.pixDesligadoRepeteHoras ?? PIX_DESLIGADO_REPETE_HORAS, prazoDoPagoVisto_);
   return r;
 }
 
@@ -1617,7 +1728,7 @@ export const PRAZO_DO_PAGO_VISTO_MINUTOS = MINUTOS_DO_PAGO_SEM_CONFIRMACAO_PARA_
  * O banco já disse que o Pix do totem foi pago (o fato da H270), lido na hora: nulo se não disse; verdadeiro se o prazo depois do
  * fato já acabou; falso se ainda está no prazo.
  */
-const prazoDoPagoVisto = async (db: Banco, pagamentoId: number, minutos: number) =>
+const lerPrazoDoPagoVisto = async (db: Banco, pagamentoId: number, minutos: number) =>
   (await sql<{ acabou: boolean }>`SELECT visto_em < now() - make_interval(mins => ${minutos}) AS acabou FROM totem_pago_visto WHERE loja_pagamento_id = ${pagamentoId}`.execute(db)).rows[0]?.acabou ?? null;
 
 /** O provedor disse "paga" com dados que o sistema não aceita: vai ao registro (só o número do pagamento) e conta como falha. */
@@ -1708,6 +1819,7 @@ async function conferirPixDeOutroProvedor(
   r: { deOutroProvedor: number },
   cada: (pagamentoId: number, fazer: () => Promise<void>) => Promise<void>,
   repeteHoras: number,
+  prazoDoPagoVisto: number,
 ): Promise<void> {
   if (!pix) {
     await avisarPixDesligado(db, C, repeteHoras);
@@ -1719,7 +1831,8 @@ async function conferirPixDeOutroProvedor(
     ...(
       await sql<{ id: number }>`SELECT lp.id FROM loja_pagamento lp WHERE lp.estado = 'aguardando' AND lp.forma = 'pix' AND lp.provedor = ANY(${outros}::text[])
         AND lp.expira_em < now() - make_interval(secs => ${C.margemDeExpiracaoSegundos})
-        AND NOT EXISTS (SELECT 1 FROM totem_pago_visto v WHERE v.loja_pagamento_id = lp.id)
+        -- O Pix do totem que o banco disse pago: só depois do prazo (revisão do PR 744, L4), como o do provedor ligado.
+        AND NOT EXISTS (SELECT 1 FROM totem_pago_visto v WHERE v.loja_pagamento_id = lp.id AND v.visto_em >= now() - make_interval(mins => ${prazoDoPagoVisto}))
         ORDER BY coalesce(lp.conferida_em, lp.criado_em), lp.id LIMIT ${C.porVolta}`.execute(db)
     ).rows,
     ...(
@@ -1731,7 +1844,12 @@ async function conferirPixDeOutroProvedor(
   for (const x of lista)
     await cada(x.id, async () => {
       await marcarTentativa(db, x.id);
-      if (await encerrarSemPagamento(db, x.id, "expirado")) r.deOutroProvedor++;
+      // Os três casos do pago visto, lidos agora (revisão do PR 753, L1): sem ele, encerra como vencido; passado o prazo, SEM
+      // confirmação (nunca "vencido", "nada foi cobrado"), como o do provedor ligado; ainda no prazo (o fato chegou depois da busca),
+      // não mexe: fica aguardando, como na H270.
+      const visto = await lerPrazoDoPagoVisto(db, x.id, prazoDoPagoVisto);
+      if (visto === false) return;
+      if (await (visto === true ? encerrarSemPagamento(db, x.id, "falhou", "sem_confirmacao") : encerrarSemPagamento(db, x.id, "expirado"))) r.deOutroProvedor++;
       await avisarPixNaoConferido(db, x.id);
     });
 }

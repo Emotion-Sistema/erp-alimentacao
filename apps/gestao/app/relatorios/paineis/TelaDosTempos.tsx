@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { Aviso, SeloDeSituacao } from "@erp/interface";
 import { NOME_DO_PERIODO_DO_RELATORIO, textoDoIntervalo } from "@erp/dominio/relatorio-vendas";
-import { NOME_DO_CANAL_DOS_PAINEIS, enderecoDosPaineis, enderecoDosTempos, textoDeSegundos, type FiltroDosPaineis, type PaineisDeTempos, type PreparoDoPainel, type SituacaoDoPrazo } from "@erp/dominio/paineis";
+import { NOME_DO_CANAL_DOS_PAINEIS, enderecoDaVendaPerdida, enderecoDoEstoque, enderecoDoSalao, enderecoDosPaineis, enderecoDosTempos, textoDeSegundos, type FiltroDosPaineis, type PaineisDeTempos, type PreparoDoPainel, type SituacaoDoPrazo } from "@erp/dominio/paineis";
 import type { NumeroComparado } from "@erp/dominio/painel";
 import { BarrasDoPainel, BlocoDoPainel, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel } from "../../painel/Painel";
 import { GavetaDaOrigem, type NumeroAberto } from "./GavetaDaOrigem";
@@ -17,7 +17,7 @@ const numero = (n: number) => n.toLocaleString("pt-BR");
 const maiuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** As abas da área Painéis; o período e o canal vão junto (os outros filtros são só da aba Vendas). */
-export function AbasDosPaineis({ atual, filtro }: { atual: "vendas" | "tempos"; filtro: FiltroDosPaineis }) {
+export function AbasDosPaineis({ atual, filtro }: { atual: "vendas" | "tempos" | "venda-perdida" | "estoque" | "salao"; filtro: FiltroDosPaineis }) {
   const base: FiltroDosPaineis = { periodo: filtro.periodo, ...(filtro.de ? { de: filtro.de } : {}), ...(filtro.ate ? { ate: filtro.ate } : {}), ...(filtro.canal ? { canal: filtro.canal } : {}) };
   return (
     <div className="pn__filtros">
@@ -27,6 +27,9 @@ export function AbasDosPaineis({ atual, filtro }: { atual: "vendas" | "tempos"; 
         opcoes={[
           { id: "vendas", texto: "Vendas", icone: "grafico", href: enderecoDosPaineis(base) },
           { id: "tempos", texto: "Tempos", icone: "relogio", href: enderecoDosTempos(base) },
+          { id: "venda-perdida", texto: "Venda perdida", icone: "pacote", href: enderecoDaVendaPerdida(base) },
+          { id: "salao", texto: "Salão", icone: "mesa", href: enderecoDoSalao({ periodo: base.periodo, ...(base.de ? { de: base.de } : {}), ...(base.ate ? { ate: base.ate } : {}) }) },
+          { id: "estoque", texto: "Estoque", icone: "caixa", href: enderecoDoEstoque({ periodo: base.periodo, ...(base.de ? { de: base.de } : {}), ...(base.ate ? { ate: base.ate } : {}) }) },
         ]}
       />
     </div>
@@ -166,6 +169,11 @@ export function TelaDosTempos({ p, erro }: { p: PaineisDeTempos; erro?: string }
                 atrasadas, em média: {textoDeSegundos(p.entregas.cozinhaMedioS)} na cozinha e {textoDeSegundos(p.entregas.ruaMedioS)} na rua.
               </p>
               {numerosDoPrazo("entregas")}
+              {p.entregas.semPrevisao > 0 && (
+                <p className="pn__nota" data-testid="entregas-sem-previsao">
+                  {numero(p.entregas.semPrevisao)} {p.entregas.semPrevisao === 1 ? "entrega sem previsão gravada, fora da conta" : "entregas sem previsão gravada, fora da conta"}.
+                </p>
+              )}
             </BlocoDoPainel>
           )}
           {p.preparo && (

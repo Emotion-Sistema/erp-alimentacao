@@ -278,9 +278,10 @@ export async function bancoDaLoja(db: Banco): Promise<Banco> {
 
 /**
  * Uma conexão no papel do worker (`erp_worker`) ou do aplicativo da gestão (`erp_app`), com as MESMAS permissões que a
- * implantação aplica (PERMISSOES_DAS_TABELAS), como `bancoDaLoja`.
+ * implantação aplica (PERMISSOES_DAS_TABELAS), como `bancoDaLoja`. Com `url`, no banco dessa url (o banco só do teste de
+ * `abrirBancoSoDoTeste`, com `db` sendo ele mesmo), como `bancoDoTotem`; sem, no banco de teste da suíte.
  */
-export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app"): Promise<Banco> {
+export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app", url = urlDoBancoDeTeste()): Promise<Banco> {
   const { PERMISSOES_DAS_TABELAS } = await import("../../banco/src/papeis-regras");
   await sql`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
@@ -291,7 +292,7 @@ export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app"): 
   // PUBLIC`, fica só o CONNECT de cada papel). O PostgreSQL dá TEMP ao PUBLIC em todo banco novo; sem isto o papel do
   // teste poderia criar uma temporária que o de verdade não pode (o mesmo que permissoesDaLoja faz para a loja).
   await sql`DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, erp_app, erp_worker', current_database()); END $$`.execute(db);
-  const u = new URL(urlDoBancoDeTeste());
+  const u = new URL(url);
   u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
   return criarBanco(u.href, 4);
 }

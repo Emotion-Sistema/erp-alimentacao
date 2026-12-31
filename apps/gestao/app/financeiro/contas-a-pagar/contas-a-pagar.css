@@ -1,0 +1,39 @@
+/* Contas a pagar (E30 PR 5): só o que é desta tela, com as variáveis do tema (decisão 0028). */
+.cp-parcelas {
+  display: grid;
+  gap: 12px;
+}
+.cp-parcela {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+}
+.cp-parcela__topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cp-lista-simples {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-lista-simples > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--cor-borda);
+}
+.cp-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

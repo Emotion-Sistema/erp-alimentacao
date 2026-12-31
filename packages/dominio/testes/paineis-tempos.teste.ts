@@ -81,7 +81,7 @@ async function lojaDoTeste() {
 /** Um pedido com uma rodada enviada, o prometido do envio e os toques da cozinha. Devolve o pedido. */
 async function rodada(
   loja: { u: number; estacao: number },
-  o: { tipo?: "mesa" | "balcao" | "delivery"; enviadaEm: string; previstoPara: string; itens: ItemDoTeste[]; prontoS?: number },
+  o: { tipo?: "mesa" | "balcao" | "delivery"; enviadaEm: string; previstoPara: string; itens: ItemDoTeste[]; prontoS?: number; semEstimativa?: boolean },
 ): Promise<number> {
   return semGatilhos(async (trx) => {
     const t = o.tipo ?? "balcao";
@@ -96,8 +96,9 @@ async function rodada(
     ).rows[0]!.id;
     // Os segundos da estimativa: os dados, ou o intervalo até o prometido (o prometido da cozinha é o horário já arredondado).
     const prontoS = o.prontoS ?? Math.round((Date.parse(o.previstoPara) - Date.parse(o.enviadaEm)) / 1000);
-    await sql`INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate, em)
-      VALUES (${r}, 'envio', ${prontoS}, ${o.previstoPara}::timestamptz, 10, 15, ${o.enviadaEm}::timestamptz)`.execute(trx);
+    if (!o.semEstimativa)
+      await sql`INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate, em)
+        VALUES (${r}, 'envio', ${prontoS}, ${o.previstoPara}::timestamptz, 10, 15, ${o.enviadaEm}::timestamptz)`.execute(trx);
     const ticket = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id, criado_em) VALUES (${r}, ${tipo}, ${o.enviadaEm}::timestamptz) RETURNING id`.execute(trx)).rows[0]!.id;
     for (const i of o.itens) {
       const q = i.qtd ?? 1;
@@ -176,7 +177,7 @@ async function conferirTempos(a: Ator, p: PaineisDeTempos, leituraEm: Date = new
   if (p.preparo) {
     const total = await abrir({ alvo: "preparos" });
     expect([total.primeira.soma.eventos, media(total.primeira.soma.segundos!, total.primeira.soma.eventos!)]).toEqual([p.preparo.amostras, p.preparo.mediaS]);
-    expect(total.linhas.reduce((t, l) => t + ("segundos" in l ? l.segundos : 0), 0)).toBe(total.primeira.soma.segundos);
+    expect(total.linhas.reduce((t, l) => t + ("segundos" in l ? (l.segundos ?? 0) : 0), 0)).toBe(total.primeira.soma.segundos);
     for (const [campo, grupos] of [
       ["produtoId", p.preparo.porProduto],
       ["estacaoId", p.preparo.porEstacao],
@@ -248,6 +249,7 @@ describe("prometido x realizado e tempo de preparo: o número abre a lista", () 
       atrasoMedioS: { atual: 600, anterior: 0 },
       cozinhaMedioS: 300,
       ruaMedioS: 600,
+      semPrevisao: 0,
     });
     // Preparo (só itens de 1 unidade): burger 600, 900, 1740, 900, 720; fritas 420.
     expect([p.preparo!.amostras, p.preparo!.mediaS]).toEqual([6, media(600 + 900 + 1740 + 900 + 720 + 420, 6)]);
@@ -330,11 +332,12 @@ describe("o que as sabotagens da revisão do PR 742 mostraram", () => {
   const T2 = new Date("2026-11-21T18:00:00Z");
   let loja: Awaited<ReturnType<typeof lojaDoTeste>>;
   let bairro: number;
+  let nomeDoBairro: string;
   const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30 };
   beforeAll(async () => {
     loja = await lojaDoTeste();
     await salvarConfigDaLojaOnline(db, na(socio, loja.u), { ...REGRAS, prazoExtraMin: 10 });
-    const nomeDoBairro = nome("Bairro revisão");
+    nomeDoBairro = nome("Bairro revisão");
     bairro = (await salvarBairroDaLojaOnline(db, na(socio, loja.u), { nome: nomeDoBairro, taxaCentavos: 500, minutosEntrega: 20 })).bairros.find((b) => b.nome === nomeDoBairro)!.id;
   });
   const prometidoDa = async (pedido: number, quando = T2) => {
@@ -363,7 +366,7 @@ describe("o que as sabotagens da revisão do PR 742 mostraram", () => {
     await conferirTempos(na(socio, loja.u), p);
   });
 
-  it('H18: vale o prazo da casa do "Pagar", não o de hoje', async () => {
+  it('H18: vale o prazo da casa e o tempo do bairro do "Pagar", não os de hoje', async () => {
     const pedido = await rodada(loja, {
       tipo: "delivery",
       enviadaEm: "2026-11-21T15:00:00Z",
@@ -371,14 +374,28 @@ describe("o que as sabotagens da revisão do PR 742 mostraram", () => {
       itens: [{ produto: burger, toques: [{ situacao: "preparo", em: "2026-11-21T15:01:00Z" }, { situacao: "pronto", em: "2026-11-21T15:09:00Z" }] }],
     });
     await entregar(loja, pedido, bairro, "2026-11-21T15:12:00Z", "2026-11-21T15:35:00Z");
-    // Depois do "Pagar", a casa passa a pedir 40 min a mais: o prometido deste pedido continua com os 10 de antes (15:40).
+    // Depois do "Pagar", a casa passa a pedir 40 min a mais e o bairro a levar 50 min (L1 da 2ª revisão do PR 742): o
+    // prometido deste pedido continua com os 10 e os 20 de antes (15:40).
     await salvarConfigDaLojaOnline(db, na(socio, loja.u), { ...REGRAS, prazoExtraMin: 40 });
+    await salvarBairroDaLojaOnline(db, na(socio, loja.u), { id: bairro, nome: nomeDoBairro, taxaCentavos: 500, minutosEntrega: 50 });
     try {
       const { linha } = await prometidoDa(pedido);
       expect(linha).toMatchObject({ prometidoPara: "2026-11-21T15:40:00.000Z", atrasoS: 0 });
     } finally {
       await salvarConfigDaLojaOnline(db, na(socio, loja.u), { ...REGRAS, prazoExtraMin: 10 });
+      await salvarBairroDaLojaOnline(db, na(socio, loja.u), { id: bairro, nome: nomeDoBairro, taxaCentavos: 500, minutosEntrega: 20 });
     }
+  });
+
+  it("entrega sem a estimativa do envio gravada: fora da conta, e o painel diz quantas (L2 da 2ª revisão do PR 742)", async () => {
+    const antes = (await paineisDeTempos(db, na(socio, loja.u), {}, { agora: T2 })).entregas!;
+    const pedido = await rodada(loja, { tipo: "delivery", enviadaEm: "2026-11-21T14:00:00Z", previstoPara: "2026-11-21T14:15:00Z", semEstimativa: true, itens: [{ produto: burger }] });
+    await entregar(loja, pedido, bairro, "2026-11-21T14:20:00Z", "2026-11-21T14:50:00Z");
+    const p = await paineisDeTempos(db, na(socio, loja.u), {}, { agora: T2 });
+    expect([p.entregas!.total.atual - antes.total.atual, p.entregas!.semPrevisao - antes.semPrevisao]).toEqual([0, 1]);
+    const { linha } = await prometidoDa(pedido);
+    expect(linha).toBeUndefined();
+    await conferirTempos(na(socio, loja.u), p);
   });
 
   it('"Pronto" desfeito DEPOIS do instante: no instante ele ainda vale', async () => {

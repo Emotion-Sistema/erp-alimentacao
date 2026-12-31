@@ -41,6 +41,7 @@ import {
   MINUTOS_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA,
   PRAZO_DO_PAGO_VISTO_MINUTOS,
   TOTEM_COM_PIX_ABERTO,
+  cancelarNoTotem,
   TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA,
   type Ator,
   type ProvedorPix,
@@ -290,6 +291,167 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
     expect((await outro()).cobrancaId).toBeGreaterThan(c.id);
   });
 
+  /** O banco mudo para o papel do totem (o cancelar pergunta ao provedor antes; sem resposta, cancela). */
+  function mudoNoTotem(): ProvedorPix {
+    const p = Object.create(pixDoTotem) as ProvedorPix;
+    p.consultarCobranca = async () => {
+      throw new Error("o banco não respondeu (teste)");
+    };
+    return p;
+  }
+
+  it("restos do PR 744, L1: o 'Cancelar pedido' com o pago visto encerra sem confirmação ('Não conseguimos confirmar'); sem ele, cancelado", async () => {
+    const { c, doTotem } = await pagoVisto();
+    expect(await cancelarNoTotem(totemDb, doTotem, c.id, mudoNoTotem())).toEqual({ estado: "sem_confirmacao" });
+    expect(await motivo(c.id)).toEqual({ estado: "falhou", motivo: "sem_confirmacao" });
+    expect((await efeitosDoPedido(c.pedidoId)).cancelado).toBe(1);
+    // Sem o pago visto: o cancelado de sempre ("nada foi cobrado").
+    const d = await cobrancaDoTotem();
+    expect(await cancelarNoTotem(totemDb, totem, d.id, mudoNoTotem())).toEqual({ estado: "cancelado" });
+    expect(await motivo(d.id)).toEqual({ estado: "falhou", motivo: "cobranca_encerrada" });
+  });
+
+  it("restos do PR 744, L1: a função do pago visto responde só sim ou não, só da cobrança do próprio totem, e só o papel do totem a executa", async () => {
+    const { c, doTotem } = await pagoVisto();
+    const d = await cobrancaDoTotem();
+    const pergunta = async (token: string, id: number) => (await sql<{ v: boolean }>`SELECT totem_cobranca_pago_visto(${token}, ${id}) AS v`.execute(totemDb)).rows[0]!.v;
+    expect(await pergunta(doTotem.tokenResumo, c.id)).toBe(true);
+    expect(await pergunta(totem.tokenResumo, d.id)).toBe(false);
+    // A cobrança de OUTRO totem: não diz nada.
+    expect(await pergunta(totem.tokenResumo, c.id)).toBe(false);
+    expect(await pergunta(hashToken("inventado"), c.id)).toBe(false);
+    const p = (
+      await sql<Record<string, boolean>>`SELECT
+        has_function_privilege('erp_totem', 'totem_cobranca_pago_visto(text, integer)', 'EXECUTE') AS totem,
+        has_function_privilege('erp_app', 'totem_cobranca_pago_visto(text, integer)', 'EXECUTE') AS app,
+        has_function_privilege('erp_worker', 'totem_cobranca_pago_visto(text, integer)', 'EXECUTE') AS worker,
+        has_function_privilege('erp_loja', 'totem_cobranca_pago_visto(text, integer)', 'EXECUTE') AS loja,
+        has_table_privilege('erp_totem', 'totem_pago_visto', 'SELECT') AS totem_le_a_tabela,
+        (SELECT prosecdef AND proconfig = ARRAY['search_path=pg_catalog, public, pg_temp'] FROM pg_proc WHERE proname = 'totem_cobranca_pago_visto') AS estreita`.execute(db)
+    ).rows[0]!;
+    expect(p).toEqual({ totem: true, app: false, worker: false, loja: false, totem_le_a_tabela: false, estreita: true });
+  });
+
+  it("restos do PR 744, L3: o pago visto que confirma DEPOIS do prazo, na primeira consulta, vai para a devolução, sem cozinha e sem baixa", async () => {
+    const { c } = await pagoVisto();
+    await passar(c.id, PRAZO_DO_PAGO_VISTO_MINUTOS + 1);
+    // A primeira consulta depois do prazo já acha "paga" com os dados certos (nenhuma volta encerrou antes).
+    // (Outras cobranças deste arquivo podem ser confirmadas na mesma volta: a conta é só desta.)
+    await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, TODAS);
+    expect(await motivo(c.id)).toEqual({ estado: "estorno_pendente", motivo: "cobrado_apos_conferencia" });
+    expect(await efeitosDoPedido(c.pedidoId)).toEqual({ tickets: 0, baixas: 0, cancelado: 1, reservas: 0 });
+  });
+
+  it("restos do PR 744, L4: o Pix pago visto de um provedor trocado também tem o prazo: aguarda; depois encerra sem confirmação", async () => {
+    const { c, doTotem } = await pagoVisto();
+    // O worker com OUTRO provedor ligado; o do Pix do totem ("simulador") é conhecido.
+    const outro = Object.create(pixDoWorker[0]!) as ProvedorPix;
+    Object.defineProperty(outro, "nome", { value: "outro_banco" });
+    const opcoes = { ...VENCIDO, provedoresPixConhecidos: [pixDoWorker[0]!.nome, "outro_banco"] };
+    await conferirPagamentosOnline(workers[0]!, outro, opcoes);
+    expect(await estado(c.id)).toBe("aguardando");
+    await passar(c.id, PRAZO_DO_PAGO_VISTO_MINUTOS + 1);
+    await conferirPagamentosOnline(workers[0]!, outro, opcoes);
+    expect(await motivo(c.id)).toEqual({ estado: "falhou", motivo: "sem_confirmacao" });
+    expect(await situacaoNoTotem(totemDb, doTotem, c.id)).toEqual({ estado: "sem_confirmacao" });
+  });
+
+  it("restos do PR 744: o encerramento pelo prazo resolve sozinho o aviso ao salão; o da gerência continua aberto", async () => {
+    const { c } = await pagoVisto();
+    await passar(c.id, 3);
+    await avisarPagoSemConfirmacaoNoTotem(workers[0]!);
+    await passar(c.id, PRAZO_DO_PAGO_VISTO_MINUTOS);
+    await avisarPagoSemConfirmacaoNoTotem(workers[0]!);
+    const doTipo = async (tipo: string) =>
+      (await sql<{ resolvido: Date | null; texto: string }>`SELECT ${RESOLVIDO_PELO_SISTEMA_EM} AS resolvido, a.texto FROM aviso a WHERE a.tipo = ${tipo} AND a.dados->>'lojaPagamentoId' = ${String(c.id)}`.execute(db)).rows;
+    expect((await doTipo(TIPO_DO_PAGO_SEM_CONFIRMACAO))[0]!.resolvido).toBeNull();
+    const [g] = await doTipo(TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA);
+    // O pedido ainda estava aguardando quando a gerência foi avisada (revisão do PR 753, L3): nada de "foi cancelado".
+    expect(g!.texto).toMatch(/O pedido não vai mais para a cozinha; se o banco confirmar, o valor volta ao cliente\. Confira no banco: se foi pago, veja em Devoluções online se já voltou; se não, devolva pelo banco\.$/);
+    expect(g!.texto).not.toMatch(/foi cancelado/);
+    await conferirPagamentosOnline(workers[0]!, comResposta(new Error("o banco não respondeu (teste)")), VENCIDO);
+    expect(await motivo(c.id)).toEqual({ estado: "falhou", motivo: "sem_confirmacao" });
+    expect((await doTipo(TIPO_DO_PAGO_SEM_CONFIRMACAO))[0]!.resolvido).not.toBeNull();
+    expect((await doTipo(TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA))[0]!.resolvido).toBeNull();
+  });
+
+  it("revisão do PR 753, L3: o pedido já cancelado quando a gerência é avisada: 'O pedido foi cancelado.'", async () => {
+    const { c } = await pagoVisto();
+    await passar(c.id, 3);
+    await avisarPagoSemConfirmacaoNoTotem(workers[0]!);
+    await passar(c.id, PRAZO_DO_PAGO_VISTO_MINUTOS);
+    // A conferência encerra primeiro (sem confirmação: o pedido é cancelado); a vigia avisa a gerência depois.
+    await conferirPagamentosOnline(workers[0]!, comResposta(new Error("o banco não respondeu (teste)")), VENCIDO);
+    expect((await efeitosDoPedido(c.pedidoId)).cancelado).toBe(1);
+    await avisarPagoSemConfirmacaoNoTotem(workers[0]!);
+    const [g] = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = ${TIPO_DO_PAGO_SEM_CONFIRMACAO_PARA_A_GERENCIA} AND dados->>'lojaPagamentoId' = ${String(c.id)}`.execute(db)).rows;
+    expect(g!.texto).toMatch(/O pedido foi cancelado\. Confira no banco: se foi pago, veja em Devoluções online se já voltou; se não, devolva pelo banco\.$/);
+    expect(g!.texto).not.toMatch(/não vai mais para a cozinha/);
+  });
+
+  it("revisão do PR 753, L2: o cancelar do totem lê o pago visto dentro da transação: o fato gravado no meio do caminho também é visto", async () => {
+    const c = await cobrancaDoTotem();
+    const doTotem = totem;
+    await pixDoBanco.pagarNoBanco(c.txid);
+    // Outra transação segura a cobrança (modo de chave, como uma confirmação em andamento): o cancelar espera a trava para encerrar.
+    let soltar!: () => void;
+    const solta = new Promise<void>((ok) => (soltar = ok));
+    let pronto!: () => void;
+    const presa = new Promise<void>((ok) => (pronto = ok));
+    const t = db.transaction().execute(async (trx) => {
+      await sql`SELECT id FROM loja_pagamento WHERE id = ${c.id} FOR NO KEY UPDATE`.execute(trx);
+      pronto();
+      await solta;
+    });
+    await presa;
+    const cancelando = cancelarNoTotem(totemDb, doTotem, c.id, mudoNoTotem());
+    const esperando = async () =>
+      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database() AND query ILIKE '%FOR UPDATE OF lp%'`.execute(db)).rows[0]!.n;
+    for (let i = 0; i < 300 && (await esperando()) < 1; i++) await new Promise((ok) => setTimeout(ok, 20));
+    expect(await esperando()).toBe(1);
+    // No meio do caminho, o banco diz "paga" (a conferência grava o fato; a trava de modo de chave deixa).
+    await marcarPagoVistoNoTotem(workers[0]!, pixDoWorker[0]!.nome, c.txid, "conferencia");
+    expect((await visto(c.id))?.origem).toBe("conferencia");
+    soltar();
+    await t;
+    expect(await cancelando).toEqual({ estado: "sem_confirmacao" });
+    expect(await motivo(c.id)).toEqual({ estado: "falhou", motivo: "sem_confirmacao" });
+  });
+
+  it("revisão do PR 753, L1: na janela (o fato chega depois da busca do provedor trocado), o Pix fica aguardando: nem vencido, nem sem confirmação", async () => {
+    // A (primeiro na busca) e B, os dois de um provedor trocado ("simulador"; o ligado é outro), vencidos e sem o fato.
+    const a = await cobrancaDoTotem();
+    const b = await cobrancaDoTotem();
+    const doB = totem;
+    const outro = Object.create(pixDoWorker[0]!) as ProvedorPix;
+    Object.defineProperty(outro, "nome", { value: "outro_banco" });
+    const opcoes = { ...VENCIDO, provedoresPixConhecidos: [pixDoWorker[0]!.nome, "outro_banco"] };
+    // A fica preso na trava (o encerramento dele espera) enquanto o banco diz "paga" para B: B já estava na busca, sem o fato.
+    let soltar!: () => void;
+    const solta = new Promise<void>((ok) => (soltar = ok));
+    let pronto!: () => void;
+    const presa = new Promise<void>((ok) => (pronto = ok));
+    const t = db.transaction().execute(async (trx) => {
+      await sql`SELECT id FROM loja_pagamento WHERE id = ${a.id} FOR NO KEY UPDATE`.execute(trx);
+      pronto();
+      await solta;
+    });
+    await presa;
+    const volta = conferirPagamentosOnline(workers[1]!, outro, opcoes);
+    const esperando = async () =>
+      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database() AND query ILIKE '%FOR UPDATE OF lp%'`.execute(db)).rows[0]!.n;
+    for (let i = 0; i < 500 && (await esperando()) < 1; i++) await new Promise((ok) => setTimeout(ok, 20));
+    expect(await esperando()).toBe(1);
+    await marcarPagoVistoNoTotem(workers[0]!, pixDoWorker[0]!.nome, b.txid, "conferencia");
+    soltar();
+    await t;
+    await volta;
+    expect(await estado(a.id)).toBe("expirado");
+    // B: o fato está no prazo: continua aguardando (H270), nada de "vencido" nem de "sem confirmação".
+    expect(await motivo(b.id)).toEqual({ estado: "aguardando", motivo: null });
+    expect((await situacaoNoTotem(totemDb, doB, b.id)).estado).toBe("aguardando");
+  });
+
   it("revisão do PR 744: 'paga' com dados inválidos para sempre: aguarda no prazo; depois encerra sem confirmação", async () => {
     const { c } = await pagoVisto();
     const incompleto = comResposta({ situacao: "paga" });
@@ -348,9 +510,9 @@ describe("Pix do totem pago e sem confirmação (H270 a H274)", () => {
     expect(a!.texto).not.toContain("Zuleica");
     expect(a!.dados).toMatchObject({ lojaPagamentoId: c.id, pedidoId: c.pedidoId, valorCentavos: 2590 });
     expect(a!.resolvido).toBeNull();
-    // Confirmado: o aviso da gerência fica resolvido pelo sistema, como o do salão.
+    // O banco confirma (depois do prazo: vai para a devolução, L3): o aviso da gerência fica resolvido pelo sistema, como o do salão.
     await conferirPagamentosOnline(workers[0]!, pixDoWorker[0]!, TODAS);
-    expect(await estado(c.id)).toBe("pago");
+    expect(await estado(c.id)).toBe("estorno_pendente");
     expect((await daGerencia())[0]!.resolvido).not.toBeNull();
   });
 

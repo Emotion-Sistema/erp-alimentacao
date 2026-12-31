@@ -51,7 +51,9 @@ try {
   const cores = [
     { nome: "Hambúrguer da casa", preco: 3290, cor: { r: 190, g: 70, b: 30 }, w: 1200, h: 900 },
     { nome: "Suco de laranja", preco: 990, cor: { r: 240, g: 160, b: 20 }, w: 800, h: 1200 },
-    { nome: "Porção de batata frita com cheddar e bacon", preco: 4590, cor: { r: 120, g: 150, b: 60 }, w: 1000, h: 1000 },
+    // Sem palavra que outro arquivo busca no cardápio (o site.spec procura "bacon" e espera só o X-Bacon da semente; CI do PR 748,
+    // com os dois arquivos no mesmo pedaço da rodada).
+    { nome: "Porção de batata frita com cheddar e cebola", preco: 4590, cor: { r: 120, g: 150, b: 60 }, w: 1000, h: 1000 },
   ];
   for (const c of cores) {
     const nome = `${c.nome} ${sufixo}`;

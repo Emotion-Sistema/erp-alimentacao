@@ -34,7 +34,7 @@ import { previsaoParaOCliente } from "./loja-acompanhar-comum";
 import { alergenicosNoCardapio } from "./loja-online";
 import { CONFIG_PADRAO_DA_LOJA_ONLINE, LINHAS_NO_CARRINHO } from "./loja-online-comum";
 import { esquemaItem, textoOpcional } from "./loja-online-esquemas";
-import { atorDoTotemTecnico, encerrarSemPagamento, FOLGA_DA_RESERVA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
+import { atorDoTotemTecnico, CARDAPIO_MUDOU_AGORA, encerrarSemPagamento, fichaNaoConferiu, FOLGA_DA_RESERVA_MINUTOS, resumoDaChaveDoCarrinho } from "./loja-pagamento";
 import { PIX_NAO_GERADO } from "./loja-pagamento-comum";
 import { inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { textoDaSenha } from "./pedidos-comum";
@@ -213,7 +213,8 @@ async function vendemNoTotem(db: Banco, ids: number[]): Promise<Set<number>> {
  * também não sugere o que ela tirou.
  */
 export async function itensDoTotem(db: Banco, unidadeId: number, opcoes: { publico?: boolean } = { publico: true }): Promise<ItemDoCardapio[]> {
-  const todos = await cardapioDaUnidade(db, unidadeId, "loja", { publico: opcoes.publico !== false });
+  // A tela do totem marca cada adicional uma vez (revisão do PR 758).
+  const todos = await cardapioDaUnidade(db, unidadeId, "loja", { publico: opcoes.publico !== false, cadaAdicionalUmaVez: true });
   const marcados = await vendemNoTotem(db, todos.map((i) => i.id));
   return todos.filter((i) => marcados.has(i.id));
 }
@@ -272,7 +273,7 @@ async function premiosDaContaNoTotem(db: Banco, tokenResumo: string, unidadeId: 
   const noTotem = new Set(
     (await sql<{ id: number }>`SELECT p.id FROM produto p JOIN categoria c ON c.id = p.categoria_id WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo AND p.vende_no_totem`.execute(db)).rows.map((x) => x.id),
   );
-  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem], publico: true }) : new Map();
+  const disp = noTotem.size ? await calcularDisponibilidade(db, { unidadeId, canal: "loja", produtoIds: [...noTotem], publico: true, cadaAdicionalUmaVez: true }) : new Map();
   for (const x of r) {
     if (!noTotem.has(x.produto_id)) continue;
     let valor: number | null = null;
@@ -623,7 +624,7 @@ export async function pagarNoTotemPelo<T>(
   // A espera máxima pela trava do estoque na reserva (plano G3, PR 5; decisão 0027): lida antes de abrir a transação.
   const esperaMaximaMs = esperaDoEstoqueMs();
   type Criado = { repetido: number } | { pagamentoId: number; pedidoId: number; valorCentavos: number };
-  const criado = await db.transaction().execute(async (trx): Promise<Criado> => {
+  const umaTentativa = () => db.transaction().execute(async (trx): Promise<Criado> => {
     // 1. A chave do carrinho: a mesma chave, no mesmo totem, devolve a mesma cobrança. No banco fica só o RESUMO da chave
     // (Portão 3, M5, migração 0132), como no pedido online; a trava também é pelo resumo (a mesma do "Pagar" da loja).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${chaveNoBanco}`}))`.execute(trx);
@@ -730,11 +731,27 @@ export async function pagarNoTotemPelo<T>(
           await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix!.nome}, ${rev.totalCentavos}) RETURNING id`.execute(trx)
         ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.totalCentavos };
-  }).catch((e: unknown) => {
-    // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido, reserva,
-    // cobrança, ponto do Clube nem confirmação do celular gasta). Só aqui, fora da transação, vira "Toque em Pagar de novo".
-    throw traduzirEsperaDoEstoque(e, "totem");
   });
+  // A conferência da ficha recusou a reserva (0213, Segurança S6; a ficha mudou no meio, S5-H1): mais UMA tentativa, numa
+  // transação nova (a primeira voltou inteira). Recusada de novo: nada gravado nem cobrado; o cliente confere e toca de novo e a
+  // gerência é avisada (revisão do PR 769, L2).
+  const criado = await umaTentativa()
+    .catch((e: unknown) => (fichaNaoConferiu(e) ? umaTentativa() : Promise.reject(e)))
+    .catch(async (e: unknown) => {
+      const ficha = fichaNaoConferiu(e);
+      if (ficha) {
+        const produtos = [...new Set(d.itens.map((i) => i.produtoId))];
+        console.error(JSON.stringify({ nivel: "erro", mensagem: "a conferência da ficha recusou o pedido do totem duas vezes seguidas", motivo: ficha, produtos }));
+        // A gerência é avisada pela função estreita do banco (0213; um aviso por hora por unidade, só os produtos).
+        await sql`SELECT totem_ficha_divergente_avisar(${totem.tokenResumo}, ${produtos}::int[])`.execute(db).catch((x: unknown) => {
+          console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao gravar o alerta da ficha divergente do totem", erro: (x as { code?: string }).code ?? "desconhecido" }));
+        });
+        throw new ErroDeRegra("conflito", CARDAPIO_MUDOU_AGORA);
+      }
+      // A trava do estoque passou da espera máxima (55P03, plano G3, PR 5): a transação inteira voltou (nenhum pedido, reserva,
+      // cobrança, ponto do Clube nem confirmação do celular gasta). Só aqui, fora da transação, vira "Toque em Pagar de novo".
+      throw traduzirEsperaDoEstoque(e, "totem");
+    });
 
   if (cartao) return "repetido" in criado ? cartao.repetido(db, criado.repetido) : cartao.depois(db, criado);
   if (!pix) throw new ErroDeRegra("conflito", PIX_DO_TOTEM_INDISPONIVEL);
@@ -852,7 +869,13 @@ export async function cancelarNoTotem(
     }
     if (paga) throw new ErroDeRegra("conflito", PIX_JA_PAGO);
   }
-  await encerrarSemPagamento(db, id, "falhou", "cobranca_encerrada", totem.id);
+  // O banco já disse que este Pix foi pago (o fato da H270), sem confirmar (revisão do PR 744, L1): o cancelar encerra "sem
+  // confirmação" (o totem mostra "Não conseguimos confirmar o pagamento"; se confirmar depois, vai para a devolução), nunca
+  // "cancelado" ("nada foi cobrado"). O papel do totem pergunta pela função estreita (só sim ou não; migração 0207), DENTRO da
+  // transação que encerra, com a cobrança travada (revisão do PR 753, L2): o fato gravado no meio do caminho também é visto.
+  await encerrarSemPagamento(db, id, "falhou", "cobranca_encerrada", totem.id, async (trx) =>
+    (await sql<{ v: boolean }>`SELECT totem_cobranca_pago_visto(${totem.tokenResumo}, ${id}) AS v`.execute(trx)).rows[0]!.v ? "sem_confirmacao" : "cobranca_encerrada",
+  );
   const depois = await situacaoDaCobrancaNoTotem(db, totem, id);
   if (depois.estado === "pago") throw new ErroDeRegra("conflito", PIX_JA_PAGO);
   return depois;

@@ -269,6 +269,20 @@ describe("a cobrança acabou de outro jeito, e o mesmo pedido paga de novo", () 
     expect(await fonte.situacaoDoPagamento(b.id)).toEqual({ estado: "aguardando" });
   });
 
+  it("restos do PR 744, L6: a página reabre antes de saber do encerramento sem confirmação: o pedido seguinte fica marcado, como no cartão", async () => {
+    const a = await fonte.pagarComPix(novoPedido(), 2500);
+    // O QR apareceu na tela (a tela guarda a cobrança no aparelho, como faz ao mostrar o Pix).
+    fonte.mostrada(a, "aqui");
+    // A página reabre (outra fonte, o mesmo aparelho) e só depois o worker encerra o Pix sem confirmação.
+    reiniciar();
+    await encerrarSemPagamento(db, Number(a.id), "falhou", "sem_confirmacao");
+    expect(fonte.semConfirmacaoNoPedido()).toBe(false);
+    // O "Pagar" seguinte passa pela porta, acha o Pix guardado sem confirmação e marca o pedido (nunca "nada foi cobrado").
+    const b = await fonte.pagarComPix(novoPedido(), 2500);
+    expect(b.id).not.toBe(a.id);
+    expect(fonte.semConfirmacaoNoPedido()).toBe(true);
+  });
+
   it("paga e devolvida (a reserva acabou e a loja fechou): 'Fazer outro pedido' com o mesmo carrinho gera outra", async () => {
     const p = novoPedido();
     const a = await fonte.pagarComPix(p, 2500);

@@ -79,6 +79,8 @@ export async function criarAlerta(
     prioridade?: Prioridade;
     dados?: Record<string, unknown>;
     validadeMinutos?: number;
+    /** Até quando vale, num instante certo (ex.: o fim do dia da loja; tem prioridade sobre `validadeMinutos`). */
+    expiraEm?: string;
     /** Só para esta pessoa (alertas da operação, E22: um por pessoa, mesmo para quem vê várias unidades). */
     paraUsuarioId?: number;
   },
@@ -94,7 +96,11 @@ export async function criarAlerta(
       prioridade: a.prioridade ?? "urgente",
       natureza: "alerta",
       para_usuario_id: a.paraUsuarioId ?? null,
-      expira_em: a.validadeMinutos ? sql<Date>`now() + make_interval(mins => ${a.validadeMinutos})` : sql<Date>`now() + make_interval(days => ${DIAS_DO_ALERTA})`,
+      expira_em: a.expiraEm
+        ? sql<Date>`${a.expiraEm}::timestamptz`
+        : a.validadeMinutos
+          ? sql<Date>`now() + make_interval(mins => ${a.validadeMinutos})`
+          : sql<Date>`now() + make_interval(days => ${DIAS_DO_ALERTA})`,
       dados: JSON.stringify(a.dados ?? {}),
     })
     .returning("id")
@@ -298,15 +304,37 @@ export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 't
   THEN (SELECT e.fim_em FROM totem_sem_sinal e WHERE e.id::text = a.dados->>'episodio')
   -- O Pix do totem pago e ainda sem confirmação (decisão 0066, H273): resolvido quando a cobrança fica paga ou vai para devolver,
   -- na hora em que ela foi encerrada. Cancelar ou vencer NÃO resolve: o dinheiro pode estar pago e sem confirmação.
-  -- O aviso à gerência da mesma cobrança (revisão do PR 719, N3) segue a mesma regra.
-  WHEN a.tipo IN ('totem.pago_sem_confirmacao', 'totem.pago_sem_confirmacao_gerencia')
+  -- O aviso ao SALÃO também se resolve quando a cobrança é encerrada sem confirmação (o prazo do pago visto acabou, ou o cancelar
+  -- do totem com o pago visto; revisão do PR 744): o cliente já viu "Não conseguimos confirmar". O da gerência continua aberto.
+  WHEN a.tipo = 'totem.pago_sem_confirmacao'
+  THEN (SELECT coalesce(lp.encerrado_em, a.criado_em) FROM loja_pagamento lp
+        WHERE lp.id = (a.dados->>'lojaPagamentoId')::int
+          AND (lp.estado IN ('pago', 'estorno_pendente', 'estornado') OR (lp.estado = 'falhou' AND lp.motivo = 'sem_confirmacao')))
+  -- O aviso à gerência da mesma cobrança (revisão do PR 719, N3): só quando fica paga ou vai para devolver.
+  WHEN a.tipo = 'totem.pago_sem_confirmacao_gerencia'
   THEN (SELECT coalesce(lp.encerrado_em, a.criado_em) FROM loja_pagamento lp
         WHERE lp.id = (a.dados->>'lojaPagamentoId')::int AND lp.estado IN ('pago', 'estorno_pendente', 'estornado'))
   WHEN a.tipo = 'totem.chamado'
   THEN (SELECT c.fim_em FROM totem_chamado c WHERE c.id = (a.dados->>'chamado')::bigint AND c.unidade_id = a.unidade_id)
   -- O chamado da mesa e os reforços dele (migração 0199): respondido por qualquer aviso da cadeia ("Li e entendi" de alguém) ou
   -- pelo "Atendi" na comanda, o cartão sai para todos que o receberam.
-  WHEN a.tipo IN ('mesa.chamado', 'mesa.chamado_reforco') THEN mesa_chamado_respondido_em(a.id) END)`;
+  WHEN a.tipo IN ('mesa.chamado', 'mesa.chamado_reforco') THEN mesa_chamado_respondido_em(a.id)
+  -- O vencimento da conta a pagar (migração 0205; revisão do PR 765, L1): a parcela avisada recebeu pagamento (inteiro ou em
+  -- parte: o aviso do dia seguinte vem com o valor novo), a conta foi cancelada ou mudada (versão nova).
+  -- E a conta paga pelo sócio (aporte em vigor; migração 0220, D58): não parece devida.
+  WHEN a.tipo IN ('fin.conta_pagar.atrasada', 'fin.conta_pagar.vence_hoje', 'fin.conta_pagar.vence_amanha')
+  THEN least(fin_conta_pagar_aviso_resolvido_em(a.id), fin_conta_pagar_aviso_pelo_socio_em(a.id))
+  -- A compra com valor incompleto (migração 0212; 2ª rodada da revisão do PR 768, L6): o custo ficou completo ou a conta foi cancelada.
+  WHEN a.tipo = 'fin.conta_pagar.compra_incompleta' THEN fin_compra_incompleta_resolvida_em(a.id)
+  -- O mês que o "repetir" da despesa fixa não gerou (migração 0214, E30 PR 7): a conta daquele mês nasceu (à mão ou pelo worker).
+  WHEN a.tipo = 'fin.despesa_fixa.falhou' THEN fin_despesa_fixa_falha_resolvida_em(a.id)
+  -- A compra que demora a virar conta (migração 0214; revisão do PR 771, B1): a conta nasceu (ou a entrada foi desfeita).
+  WHEN a.tipo = 'fin.conta_pagar.compra_demorando' THEN fin_compra_demora_resolvida_em(a.id)
+  -- A prestação do motoboy que demora a virar conta (migração 0219, E30 PR 8): a conta nasceu, ou veio o aviso das 3 falhas.
+  WHEN a.tipo = 'fin.conta_pagar.motoboy_demorando' THEN fin_motoboy_demora_resolvida_em(a.id)
+  -- O dia do online ou do totem que não entrou no Faturamento (migração 0224, E30 PR 10): o lançamento daquele dia nasceu (o de
+  -- demora, também quando vem o das 3 falhas).
+  WHEN a.tipo IN ('fin.sem_caixa.falhou', 'fin.sem_caixa.demorando') THEN fin_sem_caixa_aviso_resolvido_em(a.id) END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins

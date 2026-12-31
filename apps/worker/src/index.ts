@@ -18,6 +18,11 @@ import {
   avisarChamadosCalados,
   reforcarChamados,
   avisarContasDosFuncionarios,
+  lancarComprasRecebidas,
+  lancarPrestacoesDosMotoboys,
+  lancarPagamentosSemCaixa,
+  gerarContasDasDespesasFixas,
+  avisarVencimentosDasContasAPagar,
   avisarParados,
   avisarPotes,
   avisarValidades,
@@ -46,6 +51,7 @@ import {
   provedorCartaoPresencialDoAmbiente,
   provedorPixDoAmbiente,
   reavaliarReposicao,
+  registrarSemVenda,
   repetirEAlertar,
   revisarRetiradas,
   rodarCadaTarefa,
@@ -102,6 +108,17 @@ await agendarTarefas(boss, fuso, [
       if (r.subiram > 0) log("info", "avisos urgentes subiram para o superior", r);
     },
   },
+  // Venda perdida (E33 PR 4, decisão 0081): de 5 em 5 minutos, o que está sem venda em cada canal (esgotado ou "acabou", no
+  // horário de venda); grava só o começo e o fim de cada período. Duas rondas juntas não abrem o mesmo período (trava da unidade).
+  {
+    fila: "paineis-sem-venda",
+    horario: "*/5 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await registrarSemVenda(db);
+      if (r.abertos + r.fechados + r.semRonda > 0) log("info", "venda perdida: produtos sem venda atualizados", r);
+    },
+  },
   // Tempos reais medidos (E16): de hora em hora tenta; o próprio cálculo só refaz a cada 6 horas.
   {
     fila: "estimativa-tempos-medidos",
@@ -140,6 +157,69 @@ await agendarTarefas(boss, fuso, [
     fazer: async () => {
       const r = await avisarContasDosFuncionarios(db);
       if (r.avisados > 0) log("info", "contas de funcionário acima do limite avisadas", r);
+    },
+  },
+  // Vencimento das contas a pagar (E30 PR 5b, H23, decisão 0079): a atrasada, a que vence hoje e a que vence amanhã avisam
+  // os sócios, o administrador, o financeiro e o programador, uma vez por conta por dia (chave primária de
+  // fin_conta_pagar_aviso, sob uma trava). De hora em hora: a conta lançada à tarde que vence amanhã também avisa no mesmo dia.
+  {
+    fila: "financeiro-contas-a-pagar-vencimento",
+    horario: "20 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await avisarVencimentosDasContasAPagar(db);
+      if (r.atrasadas + r.venceHoje + r.venceAmanha > 0) log("info", "avisos de vencimento das contas a pagar enviados", r);
+    },
+  },
+  // A compra recebida vira conta a pagar (E30 PR 6, critério 1 do RC-15, H11): a entrada de mercadoria com fornecedor e custo
+  // gera a conta dela uma vez só (a entrada é a chave, sob uma trava); a entrada desfeita cancela a conta sem pagamento e o custo
+  // corrigido dá a versão nova (ou avisa o financeiro). De 5 em 5 minutos e ao subir.
+  {
+    fila: "financeiro-compras-recebidas",
+    horario: "*/5 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await lancarComprasRecebidas(db);
+      // A compra com valor há mais de 24 horas sem virar conta é alerta no registro, não linha comum (3ª rodada do PR 768, L1).
+      if (r.atrasadas > 0) log("aviso", "compra com valor há mais de 24 horas sem virar conta a pagar: o financeiro foi avisado (ela continua na fila)", r);
+      else if (r.criadas + r.canceladas + r.versoes + r.avisos + r.falhas + r.passageiras > 0) log("info", "compras recebidas lançadas no financeiro", r);
+    },
+  },
+  // Despesas fixas, "repetir todo mês" (E30 PR 7, H13 com a resposta R5): a conta de cada mês de cada modelo com o "repetir"
+  // ligado, no dia 1 ou 10 dias antes do vencimento (o que vier primeiro), uma vez só (o modelo e o mês são a chave, sob uma
+  // trava); a do modelo aprovado já nasce aprovada (H3). De hora em hora e ao subir.
+  {
+    fila: "financeiro-despesas-fixas",
+    horario: "40 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await gerarContasDasDespesasFixas(db);
+      if (r.criadas + r.falhas + r.passageiras > 0) log("info", "contas das despesas fixas geradas", r);
+    },
+  },
+  // A prestação do motoboy vira conta a pagar (E30 PR 8, H35 da 0073): a prestação fechada com valor gera a conta dela uma vez
+  // só (a prestação é a chave, sob uma trava); a diferença registrada depois dá a versão nova (ou avisa). De 5 em 5 minutos.
+  {
+    fila: "financeiro-motoboys",
+    horario: "*/5 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await lancarPrestacoesDosMotoboys(db);
+      if (r.atrasadas > 0) log("aviso", "prestação do motoboy com valor há mais de 24 horas sem virar conta a pagar: o financeiro foi avisado (ela continua na fila)", r);
+      else if (r.criadas + r.versoes + r.canceladas + r.avisos + r.falhas + r.passageiras > 0) log("info", "prestações dos motoboys lançadas no financeiro", r);
+    },
+  },
+  // Os pagamentos sem caixa no financeiro (E30 PR 10, a T6a; H17): o que a loja online e o totem receberam pelo provedor entra no
+  // Faturamento por dia da loja e canal, depois que o dia termina, uma vez só (a chave é o próprio pagamento ou devolução, sob a
+  // trava do dia); o que aparece depois entra só pela diferença (compensação). De 5 em 5 minutos e ao subir.
+  {
+    fila: "financeiro-sem-caixa",
+    horario: "*/5 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await lancarPagamentosSemCaixa(db);
+      if (r.atrasados > 0) log("aviso", "dia do online ou do totem há mais de 24 horas sem entrar no Faturamento: o financeiro foi avisado (o sistema continua tentando)", r);
+      else if (r.lancados + r.compensacoes + r.falhas + r.passageiras > 0) log("info", "pagamentos sem caixa lançados no financeiro", r);
     },
   },
   // Validade por lote (D1 e D7). Só avisa com a loja em turno (o aviso vale até o fim do turno); cada lote avisa uma vez por

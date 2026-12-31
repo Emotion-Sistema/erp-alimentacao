@@ -82,6 +82,9 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       // Devoluções online (E27 parte 2, decisão 0058): o dinheiro da loja online que volta ao cliente pelo provedor.
       { caminho: "/devolucoes-online", texto: "Devoluções online", curto: "Devoluções", acao: "pagamento_online.ver_devolucoes", icone: "moeda" },
       { caminho: "/financeiro", texto: "Contas", acao: "financeiro.ver", icone: "grafico" },
+      { caminho: "/financeiro/contas-a-pagar", texto: "Contas a pagar", curto: "A pagar", acao: "financeiro.ver", icone: "dinheiro" },
+      // Despesas fixas (E30 PR 7b, decisão 0079): o aluguel, a energia, a internet; o rateio e o "repetir todo mês".
+      { caminho: "/financeiro/despesas-fixas", texto: "Despesas fixas", curto: "Fixas", acao: "financeiro.ver", icone: "relogio" },
       { caminho: "/financeiro/faturas", texto: "Faturas das empresas", curto: "Faturas", acao: "financeiro.ver", icone: "calendario" },
       { caminho: "/financeiro/motoboys", texto: "A pagar aos motoboys", curto: "Motoboys", acao: "financeiro.ver", icone: "moto" },
       { caminho: "/financeiro/faturamento", texto: "Faturamento", acao: "faturamento.ver", icone: "recibo" },

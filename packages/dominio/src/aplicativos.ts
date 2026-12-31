@@ -406,6 +406,22 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "moeda",
       },
       {
+        // Contas a pagar (E30 PR 5, decisão 0079): a agenda, lançar, aprovar, pagar, anexos e histórico.
+        caminho: "/financeiro/contas-a-pagar",
+        texto: "Contas a pagar",
+        curto: "A pagar",
+        acao: "financeiro.ver",
+        icone: "dinheiro",
+      },
+      {
+        // Despesas fixas (E30 PR 7b, decisão 0079): o modelo de cada despesa de todo mês, o rateio e o "repetir todo mês".
+        caminho: "/financeiro/despesas-fixas",
+        texto: "Despesas fixas",
+        curto: "Fixas",
+        acao: "financeiro.ver",
+        icone: "relogio",
+      },
+      {
         // Faturas mensais das empresas conveniadas (E21 parte 4, decisão 0047): conta a receber, fechamento do mês e quitação.
         caminho: "/financeiro/faturas",
         texto: "Faturas das empresas",

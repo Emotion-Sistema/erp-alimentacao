@@ -300,3 +300,526 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   a chave do envio; dois pagamentos ao mesmo tempo (só um entra); D20 e o estorno (D23); cancelada; comprovante; auditoria.
 - `packages/banco/testes/migracao-0202.teste.ts`: ida e volta (com a frase da aprovação); as regras por SQL direto como
   `erp_app`; dois pagamentos ao mesmo tempo pelo gatilho; o worker só lê; a volta recusada com pagamento.
+
+## Adendo do PR 5 (30/12/2026): tela das contas a pagar
+### Decisão
+- Tela `/financeiro/contas-a-pagar` ("Contas a pagar", menu do Financeiro e menu agrupado, `financeiro.ver`), na lista padrão
+  com gaveta (decisão 0042; linha 75 do inventário). Lista, formulário de lançar e mudar, aprovar, registrar e estornar o
+  pagamento, anexos e histórico, todos pelas rotas dos PRs 2 a 4 (nenhuma regra nova de dinheiro na tela; o servidor confere).
+- A tela lê, ao abrir, tudo que falta pagar (`situacao=em_aberto`, até 500, a situação separada antes do limite: L1 do PR 740);
+  com mais de 500, o corte fica com as MAIS ANTIGAS (as mais atrasadas) e a tela avisa (revisão do PR 748, L2). Pagas e
+  Canceladas fazem a própria leitura (as 200 mais novas) quando a pessoa abre a visão. 50 linhas por página (L7).
+- A lista ganhou `faltaCentavos`, `proximoVencimento` (a primeira parcela que ainda falta pagar) e `emAberto` (as parcelas que
+  faltam pagar, com o que falta de cada uma); o detalhe ganhou `podeEstornar` em cada pagamento (a mesma regra da D23: quem
+  registrou, os sócios e o programador).
+- **O envio que pode ter entrado (revisão do PR 748, B1; a regra do caixa, PR 732):** lançar, mudar e pagar são guardados na
+  aba (`sessionStorage`) ANTES de ir ao servidor, com a chave e o que foi preenchido (nada sensível; o arquivo do comprovante
+  não). Uma pendência por ação e alvo: lançar (por aba), mudar (por conta), pagar (por conta e parcela), e por pessoa. Se a
+  resposta se perde e a pessoa fecha a gaveta ou toca em Voltar, a tela avisa ("pode ter entrado") e, ao abrir de novo, volta
+  com o mesmo conteúdo e a mesma chave: tocar de novo confere sem gravar de novo. Só 2xx ou 409 apagam a pendência (um 401, um
+  5xx ou a falta de resposta, não); depois de qualquer falha, a conta e a lista são lidas de novo. Limite conhecido: outra aba e
+  outro aparelho não veem a pendência.
+- **Segunda rodada da revisão do PR 748 (aprovado; decisões do coordenador, padrão do caixa):**
+  - L1: o 409 traz o código em `dados.codigo` (`ja_gravado`: a chave já entrou com outros dados; `versao_mudou`: a conta mudou
+    enquanto a pessoa olhava). A tela só diz "o envio anterior já entrou" com `ja_gravado`; com `versao_mudou`, manda abrir a
+    conta de novo.
+  - L2: uma recusa clara (4xx que não é 401, inclusive o 409 `versao_mudou`) apaga a pendência quando a chave foi enviada uma
+    vez só (a contagem do caixa, #754). Não contam: o 409 sem código, o 401, o 5xx e a falta de resposta. "Descartar este
+    envio", com confirmação, tira o aviso.
+  - L3: com a chave da gaveta já enviada, o reenvio vai direto ao servidor (sem a conferência "passa do que falta").
+  - L4: a resposta que chega com a gaveta de lançar já fechada (ou o pagamento depois de Voltar) só relê a lista e a conta;
+    não abre nem troca a gaveta.
+- **Para depois (L5 da segunda rodada):** a busca de Pagas e Canceladas é feita na tela, nas 200 mais novas lidas; buscar no
+  servidor (para achar uma conta paga mais antiga) fica para um próximo PR.
+- O formulário só oferece as categorias de custo, despesa e investimento (D10; L3). A gaveta mostra o número da conta e a
+  busca aceita o número (L5). Com uma gaveta aberta, "Lançar conta" vira o botão secundário (L6). Os botões do pagamento ficam
+  no rodapé da gaveta (L8).
+- O alerta de vencimento (H23, um por conta por dia, pelo worker) fica para o PR 5b: precisa de uma tabela para não repetir
+  o aviso, ou seja, de uma migração (número a pedir ao coordenador).
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
+- **D27. As visões da agenda (corrigida na revisão do PR 748, B2, decisão do coordenador).** A pagar (padrão), Atrasadas, Vence
+  hoje, Próximos 7 dias (de hoje até daqui a 6 dias), A aprovar, Pagas e Canceladas, pelo dia da loja. A classificação é POR
+  PARCELA EM ABERTO: a conta aparece em toda visão em que tiver alguma parcela (uma conta com parcelas de ontem, de hoje e de
+  daqui a 20 dias está em Atrasadas, Vence hoje e Próximos 7 dias), e o número de cada visão soma só as parcelas daquela visão
+  (`parcelasDaVisao` e `faltaNaVisao`). Os números do topo: atrasado, vence hoje, próximos 7 dias (em reais) e quantas esperam
+  a aprovação; cada um abre a visão dele.
+- **D28. A ordem.** Sem ordem escolhida, a agenda vai pelo vencimento (o mais antigo primeiro); Pagas e Canceladas, a mais
+  nova primeiro.
+- **D29. A linha do boleto preenche e trava (texto corrigido na revisão do PR 748, L4).** Ao colar a linha digitável na
+  parcela, o vencimento e o valor que ela traz entram sozinhos e não podem ser diferentes dela (o servidor recusa): na tela os
+  dois ficam travados, com o aviso; para mudar, apague a linha. A conferência é a mesma do servidor (`lerLinhaDigitavel`).
+- **D30. Mais uma parcela.** O botão copia o valor da última e põe o vencimento um mês depois; quando o dia não existe no mês
+  seguinte, o último dia dele (31/01 vira 28/02; L1; `vencimentoDoMesSeguinte`).
+- **D31. Registrar pagamento** sugere a primeira parcela em aberto, o que falta dela e o dia de hoje; a origem é escolhida
+  (sem padrão), só entre as contas ativas de banco, cofre e cartão da empresa (D25).
+- **D32. Anexos.** A conta cancelada não recebe anexo pela tela; a conta paga ainda recebe (a nota que chega depois).
+
+## Adendo do PR 5b (30/12/2026): aviso de vencimento das contas a pagar (H23)
+### Decisão
+- O worker, de hora em hora (fila `financeiro-contas-a-pagar-vencimento`, minuto 20, também ao subir), avisa a conta
+  **atrasada**, a que **vence hoje** e a que **vence amanhã**, no dia da loja (fuso da unidade), **uma vez por conta por dia** (H23). A marca é a
+  tabela `fin_conta_pagar_aviso` (migração 0205; chave conta e dia), gravada na mesma transação do aviso, sob uma trava da conta
+  e do dia: dois workers ao mesmo tempo dão um aviso só. Só se acrescenta (RC-17); só o worker grava, por coluna; a gestão lê.
+- "Falta pagar" é o da versão que vale, sem os pagamentos estornados (a mesma conta da lista). A cancelada e a paga não avisam;
+  o pagamento estornado volta a avisar.
+- O aviso traz a descrição, a parcela, o vencimento e o que falta (sem fornecedor nem categoria), com a prioridade urgente na
+  atrasada e na de hoje e normal na de amanhã, e vale 24 horas (no dia seguinte sai outro, se ainda faltar pagar).
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
+- **D33. Quem recebe (com a decisão do coordenador na revisão do PR 765):** os sócios (dono e gerente geral), o
+  administrador, o financeiro e o programador (que também aprova as contas), escritos por extenso em
+  `CARGOS_DO_AVISO_DE_VENCIMENTO`. O H23 fala em "financeiro e sócios"; o administrador entrou porque também cuida das contas
+  (D1). O gerente que não é sócio não recebe (teste).
+- **D34. A conta a aprovar também avisa**, com "Ainda falta a aprovação de um sócio." no texto.
+- **D35. A ordem é atrasada, vence hoje, vence amanhã:** com uma parcela atrasada e outra vencendo hoje ou amanhã, sai o aviso
+  da atrasada; com uma vencendo hoje e outra amanhã, o de hoje (um por conta por dia).
+- **D36. "Vence hoje" também avisa** (decisão do coordenador de 30/12/2026, pela autorização do responsável para a noite: é o
+  aviso mais útil para quem paga), uma vez por conta no dia, urgente. A hipótese inicial (não avisar no dia) foi trocada.
+
+### Revisão do PR 765 (aprovado; decisões do coordenador)
+- L1: o sistema resolve o aviso sozinho (`fin_conta_pagar_aviso_resolvido_em`, lido por `RESOLVIDO_PELO_SISTEMA_EM`) quando a
+  parcela avisada recebe pagamento (inteiro ou em parte: o aviso do dia seguinte vem com o valor novo), a conta é cancelada
+  ou mudada (versão nova). A marca guarda a versão da conta.
+- L3: os três tipos estão no catálogo da central de alertas, com título, ícone e o destino `/financeiro/contas-a-pagar`
+  (exige `financeiro.ver`). L4: `lock_timeout` de 5 s na ida da 0205. L5: o aviso vale até o fim do dia da loja.
+- L6 (fica como está): um aviso por conta, como pede o H23; o coordenador pergunta ao responsável se ele prefere um resumo.
+- Terceira rodada (N1 a N5): a versão nova só resolve o aviso se a parcela avisada mudou de vencimento ou de valor (mudar só
+  o texto não resolve); o pagamento resolve por comparação de valores (o que falta agora na parcela, na versão avisada, menor
+  que o `falta_centavos` da marca), não por horário: o pagamento gravado no mesmo instante do aviso conta, e o estorno faz o
+  aviso voltar; o aviso da atrasada cita também a parcela que vence hoje; uma marca por aviso (`UNIQUE (aviso_id)`).
+
+### Evidência
+- `packages/dominio/testes/financeiro-contas-a-pagar-aviso.teste.ts`: atrasada, vence hoje e vence amanhã avisam; depois de
+  amanhã, paga e cancelada, não; um por dia (de novo no mesmo dia: nada; no dia seguinte: de novo); a ordem atrasada, hoje,
+  amanhã; o que falta sem o pago; estornado volta a avisar; quatro voltas ao mesmo tempo dão um aviso por conta; a marca não muda.
+- `packages/banco/testes/migracao-0205.teste.ts`: ida e volta; um por conta por dia; os CHECK; só o worker grava (por coluna,
+  sem a hora); a gestão só lê; nada muda nem se apaga; a volta recusada com aviso.
+- `apps/worker/testes/agendadas.teste.ts`: a tarefa nova agendada no fuso da loja e rodando ao subir.
+- Sabotagens: 11, todas vermelhas (sem a marca do dia, sem a trava, cancelada entra, estornado conta como pago, vence hoje
+  não avisa, vence hoje marcado como amanhã, amanhã antes de hoje, amanhã antes da atrasada, o banco sem o tipo vence_hoje,
+  chave por tipo, a gestão grava).
+
+## Adendo do PR 6 (30/12/2026): a compra recebida vira conta a pagar (critério 1; H11 e H12)
+### Decisão
+- O worker, de 5 em 5 minutos (e ao subir; fila `financeiro-compras-recebidas`), transforma a entrada de mercadoria (E09) com
+  fornecedor e custo informado em UMA conta a pagar de origem "compra" (migração 0212): a entrada é a chave (ligação UNIQUE
+  `fin_conta_pagar_compra`, a chave da versão e uma trava por entrada; dois workers ao mesmo tempo dão uma conta só). A conta
+  nasce "a aprovar", com uma parcela, o valor informado dos itens (ou o da correção de custo mais nova), o fornecedor
+  (se ainda ativo), a competência do mês da nota (ou da entrada) e "quem lançou" = quem deu a entrada.
+- Na entrada, quem dá a entrada (o gerente, que não vê o financeiro: H12) pode informar **"Vence em"** (opcional,
+  `estoque_entrada_vencimento`, gravado junto da entrada pela gestão).
+- **Acertos, um por movimento** (`fin_conta_pagar_compra_acerto`): a entrada desfeita cancela a conta sem pagamento (o motivo diz
+  que a entrada foi desfeita; o autor é quem desfez) e avisa o financeiro se a conta já tem pagamento; o custo corrigido dá a
+  versão nova à conta ou avisa (D39).
+- O worker passa a gravar a conta da compra, por coluna (sem o número nem a hora), e tem o UPDATE em `fin_conta_pagar` só para
+  as travas dos gatilhos (o de "nada muda" recusa qualquer mudança). A gestão só lê a ligação e os acertos.
+- A gaveta da conta mostra a origem ("Compra recebida, entrada de mercadoria nº X").
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas para a noite; aguardam o "ok" do responsável)
+- **D37. Sem "Vence em"** (decisão do coordenador na revisão do PR 768; a confirmar com o responsável), a conta nasce vencendo
+  **30 dias depois da entrada**: não nasce atrasada nem com aviso urgente, e aparece na agenda a tempo de o financeiro conferir
+  a data certa (Mudar). Sem uma situação nova "a completar".
+- **D38. A categoria** é "Comida e ingredientes" (`custo.comida`); o financeiro muda na conta se for outra (bebidas,
+  embalagens).
+- **D39. Custo corrigido:** a conta que está como nasceu (só versões da compra, uma parcela, sem pagamento) ganha a versão com o
+  valor novo e volta a "a aprovar"; a que alguém mudou à mão (ex.: dividida em parcelas) ou que já tem pagamento fica como está
+  e o financeiro é avisado. O mesmo valor não muda nada. Quem corrige o custo é o autor da versão nova: se for um sócio, ele
+  não aprova aquela conta (D14); outro sócio ou o programador aprova (revisão do PR 768, L8).
+- **D40. Desde quando:** só as entradas dadas depois da 0212 (`fin_compra_inicio`) viram conta (R7: o financeiro começa quando
+  o sistema oficial for lançado); as de antes ficam como estavam.
+- **D41. O que não vira conta, e o valor incompleto (decisão do coordenador na revisão do PR 768, L1):** entrada sem fornecedor
+  (doação, troca) e entrada sem nenhum custo informado não viram conta (se depois o custo for corrigido para um valor, a conta
+  nasce na volta seguinte). Com custo só em parte das linhas, a conta nasce com a soma do que foi informado e o financeiro
+  recebe o aviso "valor incompleto: X de Y linhas sem custo". O mesmo item em duas linhas, com valor numa só, leva o valor
+  dessa linha (nunca zera): o custo informado de cada item fica à parte (`estoque_entrada_item_informado`), porque o estoque
+  guarda o item já com o estimado das linhas sem valor.
+  **⚠ A confirmar com o responsável (3ª rodada da revisão do PR 768, L3): a compra COM fornecedor e SEM nenhum custo informado
+  (só o custo estimado) NÃO gera conta a pagar NEM aviso ao financeiro.** Ela só vira conta se o custo for corrigido depois.
+- **D42. "Já pago" na entrada (H11, R9) fica para o PR 6b:** a forma (Pix, cartão da empresa com a fatura, débito, cofre ou o
+  dinheiro do sócio investidor como aporte, que depende do PR 9) precisa da escolha da conta de onde saiu o dinheiro e da
+  aprovação; até lá, o financeiro registra o pagamento na conta.
+- **D43. A conta da compra nasce "a aprovar"** e "quem lançou" é quem deu a entrada: se for um sócio, ele não aprova a própria
+  compra (D14); outro sócio ou o programador aprova.
+- **D44. A loja da conta** é a primeira unidade: o estoque é de uma loja só (como os avisos do estoque).
+- **D45. O aviso** da compra desfeita (com pagamento) e do custo corrigido (em conta mudada ou paga) vai aos sócios, ao
+  administrador, ao financeiro e ao programador (como o D33).
+
+### Revisão do PR 768 (reprovado; decisões do coordenador)
+- B1: o dado que o estoque aceita e a conta recusaria não trava mais a compra: o motivo de desfazer tem as quebras de linha e
+  as tabulações trocadas por espaço; a nota com data antes de 2020 (ou além de 10 anos) usa o mês da entrada; a compra que falha
+  ao virar conta registra a tentativa (`fin_compra_tentativa`), vai para o fim da fila e, na 3ª, sai da fila com um aviso ao
+  financeiro (um por entrada, `fin_compra_falha_aviso`); as outras seguem.
+- L2: um gatilho recusa o worker numa conta que não é da compra (conta, versão, parcela ou cancelamento). L3: `lock_timeout` de
+  5 s na ida da 0212. L4: os quatro tipos de aviso da compra no catálogo da central (destino Contas a pagar, `financeiro.ver`).
+  L5: a conta da compra gera a auditoria da manual (lançar, mudar, cancelar; alvo `fin_conta_pagar`). L6: os textos cortados por
+  caractere inteiro.
+
+### 2ª rodada da revisão do PR 768 (reprovado no head 6795360a; decisões do coordenador)
+- B1: a fila só leva a entrada com algum dinheiro informado (na entrada ou numa correção de custo, pela mesma conta do valor da
+  compra): as compras só com custo estimado não ocupam mais o lugar das outras; a que recebe custo depois entra na fila.
+- L1: o erro passageiro (deadlock 40P01, serialização 40001, trava ocupada ou `lock_timeout` 55P03, o banco parando 57P01 a
+  57P03, a conexão, classe 08 ou caída do lado do Node) não conta como tentativa. No máximo uma falha contada por movimento a
+  cada volta; a 2ª tentativa só 30 minutos depois da 1ª falha, a 3ª só 2 horas depois da 2ª.
+- L2: antes de contar a falha, confere se a conta já existe, se a entrada foi desfeita ou se o acerto já entrou (outro worker
+  chegou antes): aí não conta nem avisa.
+- L3: o aviso diz só "A compra de <fornecedor> em <data> não virou conta a pagar. Lance à mão em Contas a pagar." (a data é a
+  da entrada, no fuso da loja); o erro técnico fica só em `fin_compra_tentativa`.
+- L4: o acerto que falha (a entrada desfeita que não cancelou a conta, o custo corrigido que não mudou a conta) tem a mesma
+  proteção: tentativas, espera e aviso (o texto diz o que houve e "Acerte à mão em Contas a pagar."). As tentativas e o aviso
+  usam as mesmas tabelas, pelo movimento que desfez ou corrigiu.
+- L5: os comentários sobre o vencimento sem "Vence em" (0212, `estoque.ts`, `EntradaDeMercadoria.tsx`) dizem 30 dias (D37).
+- L6: o aviso "valor incompleto" se resolve sozinho quando todo item que tinha linha sem custo recebe a correção de custo (ou
+  quando a conta é cancelada): `fin_compra_incompleta_resolvida_em` na 0212, no `RESOLVIDO_PELO_SISTEMA_EM`.
+
+### 3ª rodada da revisão do PR 768 (aprovado e juntado; os leves no PR 7, decisões do coordenador)
+- L1: a compra com valor que passa de 24 horas sem virar conta avisa o financeiro, seja qual for o erro (inclusive o
+  passageiro que não para, como um 40001 permanente), uma vez por entrada. No registro do worker, a volta que avisou entra
+  como alerta ("aviso"), não como linha comum. **Corrigido na revisão do PR 771 (B1), abaixo:** o aviso é outro e a compra
+  continua na fila.
+- L2: **a compra que saiu da fila depois de 3 falhas não volta, mesmo se o custo for corrigido depois:** tem de ser lançada à
+  mão em Contas a pagar, como o aviso pede.
+- L3: a regra da compra com fornecedor e sem nenhum custo (nem conta, nem aviso) ficou em destaque na D41, para o coordenador
+  levar ao responsável.
+
+### Evidência
+- `packages/dominio/testes/financeiro-compras.teste.ts` (a gestão e o worker nos papéis de verdade, `erp_app` e `erp_worker`):
+  uma conta por entrada (de novo e com quatro voltas ao mesmo tempo); o vencimento informado e o dia da entrada; a competência
+  da nota; sem fornecedor e só estimado, nada; o vencimento só na compra e dentro do permitido; o gerente não vê a conta;
+  entrada desfeita cancela (uma vez) ou avisa; custo corrigido dá a versão nova ou avisa; o mesmo valor não muda nada.
+- `packages/banco/testes/migracao-0212.teste.ts`: ida e volta; o vencimento só junto da entrada; a conta da compra nasce com a
+  entrada; uma por entrada; o acerto só de um movimento daquela entrada, um por movimento; quem grava o quê; nada muda nem se
+  apaga; a volta recusada com dados.
+
+## Adendo do PR 7 (30/12/2026): despesas fixas e rateio (H13 ajustada pela resposta R5; a exceção da H3)
+### Decisão
+- **A despesa fixa é um modelo** (aluguel, energia, internet...): descrição, categoria do plano de contas, fornecedor
+  (opcional), valor de cada mês, dia do vencimento, o rateio por frente e o "repetir todo mês". Lançado e mudado à mão pelos
+  sócios, pelo administrador e pelo programador, numa ação nova, **`financeiro.despesas_fixas`** (resposta R5: "deixe de forma
+  manual para os sócios e ADM colocarem"); o cargo Financeiro vê e não lança; o gerente (não sócio) nem vê. Mudar é uma versão
+  nova, inteira, com motivo (nada se apaga, RC-17); quem muda diz a versão que estava vendo (mudou antes: 409 `versao_mudou`).
+- **Rateio (H13):** o percentual de cozinha, cafeteria e delivery, digitado pela pessoa, em centésimos de ponto (100% = 10000;
+  33,33% = 3333; inteiro, nunca número quebrado), somando 100% (conferido no domínio e no banco, no fim da transação). Sem
+  rateio, a despesa é "comum" no resultado. O rateio fica na versão do modelo; a conta do mês aponta para a versão que a gerou
+  (o Resultado do mês, PR 18, lê dali).
+- **Aprovar o modelo (H3):** os sócios e o programador (`financeiro.contas_pagar_aprovar`), nunca quem criou o modelo ou gravou
+  versão dele. Mudou depois, volta a "a aprovar".
+- **A conta de cada mês, uma vez só (a chave é o modelo e o mês):** origem nova `despesa_fixa` na conta a pagar, com a
+  ligação `fin_conta_pagar_despesa_fixa` (UNIQUE modelo e mês, uma trava por modelo e mês). A conta tem a categoria, o
+  fornecedor e a descrição do modelo e o mês como competência (o banco confere).
+  - **À mão** ("lançar a conta do mês"; `financeiro.despesas_fixas`): com o valor e o vencimento do mês (a energia muda todo
+    mês), até 12 meses para trás ou para a frente; segue a aprovação de sempre.
+  - **Pelo "repetir"** (o worker, de hora em hora e ao subir, fila `financeiro-despesas-fixas`): no dia 1 ou 10 dias antes do
+    vencimento, o que vier primeiro (H13), com o valor e o vencimento do modelo (o banco confere que é igual). Olha o mês
+    anterior (a volta perdida na virada), o de hoje e o seguinte, nunca antes do "desde".
+  - **A exceção da H3:** a conta gerada pelo "repetir" de um modelo cuja versão que vale está aprovada já nasce aprovada, pela
+    pessoa que aprovou o modelo (com a auditoria `aprovar_conta_a_pagar` marcada `pelaDespesaFixa`). O worker só grava essa
+    aprovação (gatilho `fin_conta_pagar_aprovacao_do_worker`); a conta lançada à mão nunca herda.
+- **O mês que o worker não gerou** (categoria ou fornecedor desativados, por exemplo): um aviso por modelo e mês aos sócios, ao
+  administrador, ao financeiro e ao programador ("Despesa fixa sem a conta do mês", destino Contas a pagar), sem o erro técnico
+  (que fica em `fin_despesa_fixa_falha`); o aviso sai sozinho quando a conta daquele mês nasce. O erro passageiro (deadlock,
+  serialização, trava, conexão) não avisa: a volta seguinte, uma hora depois, tenta de novo.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D46. Rateio só na despesa fixa.** A conta avulsa (lançada à mão em Contas a pagar) fica "comum" no resultado; ratear uma
+  conta avulsa fica para quando o responsável pedir.
+- **D47. "Repetir todo mês" começa num mês escolhido** ("a partir de"), deste mês até 2 anos à frente. Ligar de novo (ou mudar o
+  começo) pede um começo deste mês em diante: os meses que passaram desligados nunca são gerados (evita pagar em dobro a conta
+  que já foi lançada à mão).
+- **D48. Dia do vencimento de 1 a 31;** no mês sem esse dia (31 em abril, 30 em fevereiro), o último dia do mês.
+- **D49. O modelo mudado sem aprovação ainda gera a conta do mês** (para não faltar a conta), que nasce "a aprovar"; a
+  aprovação herdada só vem da versão que vale aprovada. Se quem aprovou perdeu o cargo, a conta nasce "a aprovar".
+- **D50. Um mês por modelo:** o mês que já tem conta (mesmo cancelada) não ganha outra pela despesa fixa; para uma segunda
+  despesa no mesmo mês, uma conta avulsa.
+- **D52. O cargo Financeiro pode mudar e cancelar a conta gerada pela despesa fixa** (como qualquer conta a pagar,
+  `financeiro.gerenciar`; revisão do PR 771, L5). Se ele mudar, a conta volta para "a aprovar" (a aprovação herdada do modelo
+  vale só para a versão que nasceu). O modelo da despesa fixa continua só dos sócios e do administrador.
+- **D51. A tela das despesas fixas fica para o PR 7b** (visual Balcão, dentro do Financeiro): este PR entrega o servidor, as
+  rotas (na matriz de permissões) e o rateio no detalhe da conta a pagar.
+
+### Revisão do PR 771 (reprovado no head 23aadcf8; decisões do coordenador)
+- **B1: o aviso das 24 horas não pode fazer a compra entrar em dobro.** A compra com valor há mais de 24 horas sem conta
+  continua na fila; o aviso é outro (`fin.conta_pagar.compra_demorando`, marca própria `fin_compra_demora_aviso` na 0214): "A
+  compra de <fornecedor> em <data> ainda não virou conta a pagar. O sistema continua tentando: não lance à mão. Se o pagamento
+  for urgente, avise o programador." Ele sai sozinho quando a conta nasce (ou a entrada é desfeita;
+  `fin_compra_demora_resolvida_em`). As 24 horas contam de quando a compra passou a ter valor (a entrada com custo, ou a
+  primeira correção de custo com valor), não da entrada. O aviso das 3 falhas ("Lance à mão") fica como estava: a compra sai
+  da fila; depois dele, o das 24 horas não vem.
+- L1: o banco só aceita a conta do "repetir" do mês anterior até o mês seguinte (o mês da loja).
+- L2: o worker só grava a conta da despesa fixa do "repetir"; na lançada à mão, não grava versão, parcela nem cancelamento.
+- L3: o mês que passa 24 horas do dia de gerar sem a conta nascer avisa, seja qual for o erro (o passageiro também); o aviso
+  sai sozinho quando a conta nasce.
+- L4: o reenvio da conta do mês é comparado com o que foi mandado na 1ª vez (o valor e o vencimento enviados, guardados na
+  ligação), nunca com o modelo de agora.
+- L5: D52 acima.
+
+### 2ª rodada da revisão do PR 771 (reprovado no head fe92e582; decisões do coordenador)
+- B1: o aviso do mês da despesa fixa que não foi gerado não pede mais lançamento à mão: "A despesa fixa "<nome>" ainda não
+  gerou a conta de <mês>. O sistema continua tentando: não lance conta avulsa. Confira a categoria e o fornecedor da despesa
+  fixa ou avise um sócio ou o administrador." (o nome da despesa vai na frente para a pessoa saber qual é).
+- L1: o aviso de demora da compra também se resolve sozinho quando vem o aviso das 3 falhas daquela entrada.
+- L2: dentro da trava, a conta da compra não nasce se já houver o aviso das 3 falhas daquela entrada (também com dois workers).
+- L3: as 24 horas do mês da despesa fixa contam do mais tarde entre o dia de gerar, o momento em que o "repetir" foi ligado e
+  a aprovação da versão que vale.
+- Conferência dos textos dos avisos novos (nenhum leva a lançar em dobro): "valor incompleto" (corrigir o custo ou mudar a
+  conta), entrada desfeita com pagamento (estornar e cancelar a mesma conta), custo corrigido (conferir a conta), compra
+  demorando (não lançar à mão), 3 falhas (lançar à mão: a compra saiu da fila e a conta não nasce mais, L2), acerto que falhou
+  (acertar a mesma conta à mão; o cancelamento e a versão automáticos não repetem o que a pessoa fez) e o mês da despesa fixa
+  (não lançar avulsa; a conta do mês à mão pela despesa fixa é a mesma chave, nunca em dobro).
+
+### Evidência
+- Migração **0214** (reservada pelo coordenador; conferida livre): `fin_despesa_fixa`, `_versao`, `_rateio`, `_aprovacao`,
+  `fin_conta_pagar_despesa_fixa`, `fin_despesa_fixa_falha`; a origem `despesa_fixa`; o worker passa a gravar também a conta
+  da despesa fixa (e só ela, além da compra). Volta recusada com dados.
+- `packages/banco/testes/migracao-0214.teste.ts` (5 testes) e `packages/dominio/testes/financeiro-despesas-fixas.teste.ts`
+  (8 testes, com a gestão e o worker nos papéis de verdade); rotas em `matriz-api.teste.ts`; a ação nova em `matriz.teste.ts`
+  e na 0011.
+
+## Adendo do PR 7b (30/12/2026): tela das despesas fixas
+- Tela nova `/financeiro/despesas-fixas` (Financeiro, no menu agrupado e no aplicativo do financeiro), na lista padrão com
+  gaveta (decisão 0042, protótipo A): visões Todas, Repetem todo mês, A aprovar e Lançadas à mão; colunas despesa (com a
+  situação em palavra), categoria, fornecedor (escondida), rateio, dia do vencimento, valor por mês e o último mês lançado.
+- A gaveta da despesa: abas Despesa (os dados, o rateio, o "repetir todo mês" com o dia em que a conta do mês seguinte sai,
+  a aprovação; Aprovar, Lançar a conta de um mês e Mudar, cada uma só quando o servidor diz que pode), Contas (a conta de cada
+  mês) e Histórico (versões e aprovações). O formulário: descrição, categoria, fornecedor, valor, dia, o rateio em % nas três
+  frentes (com a soma à vista; tudo vazio é "comum") e o "repetir todo mês" com o mês de começo; mudar pede o motivo.
+- O envio que pode ter entrado (lançar, mudar e a conta do mês) usa o mesmo cuidado das contas a pagar (a pendência guardada
+  antes de enviar e a mesma chave no reenvio; revisão do PR 748, B1). Nenhum texto da tela leva a lançar em dobro: a conta do
+  mês é lançada pela própria despesa fixa (uma por mês).
+- A gaveta da conta a pagar mostra a origem "despesa fixa" (o modelo, o mês, se foi lançada à mão ou pelo "repetir", e se
+  já nasceu aprovada) e o rateio; o histórico diz "Gerada pela despesa fixa" na conta do "repetir".
+- Evidência: `testes-tela/despesas-fixas.spec.ts` (7 testes: lançar com a soma do rateio conferida, o sócio aprova e quem
+  lançou não, a conta do mês com a origem e o rateio na gaveta da conta, o financeiro só vê, gerente e caixa recusados na tela
+  e na API, celular sem estouro); `contas-a-pagar.spec.ts`, `menu-agrupado.spec.ts` e `cascas.spec.ts` passando; os testes do
+  menu e do inventário (linha 76 na 0042) e os de unidade do percentual e das visões.
+- **Meses sem conta (pedido do coordenador ao abrir o PR 7b, L1):** a aba Contas mostra os meses do "repetir" que ficaram sem
+  conta, do mês do "a partir de" (até 12 meses para trás) até o mês de hoje, e o seguinte se já passou o dia de gerar dele, e
+  não só os 3 meses que o worker olha (`mesesSemConta` no detalhe, `mesesSemContaDoRepetir`). Cada um tem "Lançar a conta deste
+  mês", que abre o lançamento da própria despesa fixa com o mês escolhido (um mês, uma conta; nunca em dobro).
+- O teste do prazo de 24 horas pela aprovação (L3 do PR 771) entrou: "repetir" ligado há 3 dias e o modelo aprovado agora não
+  avisa em 0 h nem em 23 h, e avisa em 25 h.
+
+### Revisão do PR 772 (reprovado no head 0749f259; decisões do coordenador)
+- B1: a pendência da conta do mês é guardada por despesa E mês: o botão de janeiro sempre abre janeiro, e a pendência de outro
+  mês não aparece nele. O 409 "este envio já foi usado em outro lançamento" vem com o código `chave_outra` (a tela gera uma
+  chave nova). "Descartar este envio" com confirmação, como nas contas a pagar (no formulário e na gaveta).
+- L1: o 409 do mês que já tem conta vem com o código `mes_ja_lancado`: a tela apaga a pendência (a mesma regra de "recusa
+  clara" das contas a pagar) e diz "A conta deste mês já foi lançada".
+- L2: a resposta atrasada não fecha nem troca outro formulário (a regra do L4 do PR 748).
+- L3: o texto do "Repetir todo mês" usa o "a partir de" e a data de gerar que ainda não passou.
+- L4: a gaveta mostra o envio pendente (a conta de um mês ou a mudança) fora do formulário, com Conferir e Descartar.
+- L5: testes de tela: o financeiro não vê o botão da aba Contas; duplo toque; resposta perdida no "Mudar"; e o roteiro do
+  revisor (o mês com a resposta perdida, recarregar e lançar o seguinte: o seguinte entra, o primeiro continua uma conta só).
+
+### 2ª rodada da revisão do PR 772 (aprovado com leves; decisões do coordenador)
+- L1: a resposta atrasada da conta do mês também desliga o "enviando" do botão, mas só se não houver um envio mais novo (um
+  número por envio, na gaveta): a resposta velha nunca religa nem desliga o botão de um envio novo.
+- L2: ao trocar o mês, sem pendência no mês novo, o valor digitado fica.
+- L3: fica como está (a mesma regra das contas a pagar).
+- L4: testes: os códigos `chave_outra` e `mes_ja_lancado` no domínio; a resposta atrasada; a troca de mês com dois envios
+  pendentes; o texto do "repetir".
+
+## Adendo do PR 8 (30/12/2026): a prestação do motoboy vira conta a pagar (H35 da 0073)
+### Decisão
+- A prestação de contas fechada no caixa (E29 parte 3) com valor (nenhuma entrega "a definir" e o devido acima de zero: o
+  valor pela regra, as diárias e as diferenças do financeiro) gera, pelo worker (fila `financeiro-motoboys`, de 5 em 5 minutos e
+  ao subir), UMA conta a pagar ao motoboy, origem nova `motoboy` (migração 0219): a prestação é a chave (UNIQUE na ligação
+  `fin_conta_pagar_motoboy`, a chave da versão e uma trava por prestação). A conta nasce "a aprovar"; a baixa é a do PR 4.
+- A diferença registrada depois pelo financeiro (um acerto por diferença, `fin_conta_pagar_motoboy_acerto`): a conta que está
+  como nasceu (só versões do sistema, uma parcela, sem pagamento) ganha a versão nova com o devido de agora (volta a "a
+  aprovar"); zerada, é cancelada; a que alguém mudou ou que já tem pagamento gera o aviso "Confira e acerte esta mesma conta".
+- O que falha tem o mesmo cuidado da compra recebida (revisões dos PRs 768 e 771), em tabelas gerais
+  (`fin_automatico_tentativa` e `fin_automatico_aviso`, por origem e alvo): o erro passageiro não conta; espera de 30 minutos e
+  2 horas; uma falha por volta; depois de 3, sai da fila com o aviso de lançar (ou acertar) à mão, e a trava confere o aviso
+  (nunca lança depois dele); a prestação com valor há mais de 24 horas sem conta avisa "o sistema continua tentando: não lance
+  à mão", e o aviso sai sozinho quando a conta nasce ou quando vem o das 3 falhas. Nenhum aviso leva a lançar em dobro.
+- O worker passa a ler a prestação (só ler; gravar continua só da gestão) para saber o devido.
+- A gaveta da conta a pagar mostra a origem "Prestação de contas nº N do motoboy Fulano".
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D53. Vencimento:** 7 dias depois do fechamento da prestação (o financeiro muda na conta, se o combinado for outro).
+- **D54. "A definir" não vira conta:** a prestação fechada com a regra "a definir" nunca tem valor (a diferença é recusada nela,
+  0105). O financeiro paga por fora ou lança uma conta avulsa; como o sistema nunca gera conta para ela, não há dobro.
+- **D55. Só as prestações fechadas depois da 0219** viram conta (`fin_motoboy_inicio`): as de antes foram pagas por fora (H35).
+- **D56. A conta:** categoria "Motoboys" (`taxas.motoboys`, fixa pela D3), sem fornecedor (o motoboy é da equipe), descrição
+  "Motoboy Fulano: prestação nº N de dd/mm/aaaa", competência no mês do fechamento; "quem lançou" é quem fechou a prestação (o
+  caixa, que não vê o financeiro nem aprova). A diferença que muda a conta tem o autor da diferença (ele não aprova a versão).
+
+### Evidência
+- `packages/banco/testes/migracao-0219.teste.ts` (3 testes) e, em `entregas-prestacao.teste.ts`, 9 testes da conta do motoboy
+  pelo fluxo de verdade (a saída, as entregas e o fechamento no caixa; o worker no papel `erp_worker`): uma conta por
+  prestação (também com 4 voltas ao mesmo tempo); "a definir" e as de antes, nada; a diferença (versão, cancelada, aviso); o
+  valor zero que ganha valor; o passageiro, as 3 falhas e a trava; a falha da diferença; as 24 horas; o catálogo dos avisos.
+- 8 sabotagens, todas vermelhas e desfeitas por cópia.
+
+### Revisão do PR 774 (reprovado no head 04921706; decisões do coordenador)
+- **B1:** a conta cancelada pelo próprio sistema (o devido zerou) e o devido de volta acima de zero: nasce uma conta nova (a
+  ligação ganhou a geração; uma conta não cancelada por prestação, e a geração seguinte só depois do cancelamento pelo
+  sistema; o histórico não muda). A conta cancelada por uma pessoa e depois uma diferença: o sistema não cria conta e avisa
+  "A conta da prestação nº N de <motoboy> foi cancelada por <pessoa>, mas agora o devido é R$ X. Confira se já foi pago por
+  fora. Se não foi, lance uma conta à mão uma vez. O sistema não vai criar outra." Nunca "nada" em silêncio com devido acima de
+  zero.
+- **B2:** a tela "A pagar aos motoboys" diz "O pagamento é feito pela conta em Contas a pagar. Não pague por fora." e mostra,
+  em cada prestação, a conta (o número, com o link que abre a conta em Contas a pagar, e se está a pagar, paga ou cancelada)
+  ou por que ainda não tem conta (valor a definir; de antes do financeiro). Os dois comentários corrigidos.
+- **L1:** o aviso da conta já paga diz "Estorne o pagamento em Contas a pagar, depois acerte o valor desta mesma conta. Não
+  lance outra." **L2:** a diferença que chega depois do aviso das 3 falhas gera um aviso novo com o devido atualizado ("se já
+  lançou à mão, acerte o valor dessa conta"). **L3:** o aviso "Lance à mão" diz o número da prestação e o devido. **L4:** o
+  comentário das permissões da prestação voltou ao lugar.
+
+### 2ª rodada da revisão do PR 774 (aprovado com leves; decisões do coordenador)
+- L1: a diferença depois das 3 falhas usa "sem conta em aberto" (não "nunca teve conta"): a 1ª conta cancelada pelo sistema,
+  3 falhas na 2ª e depois +R$ 6,00 dão o aviso. L2 (0219): o aviso de demora só se resolve pela conta criada depois dele (a
+  de uma geração anterior não conta). L3: a tela mostra "Não virou conta: lance à mão em Contas a pagar (devido R$ X)" depois
+  das 3 falhas. L4: "Valor a definir: defina o valor da entrega para virar conta"; "De antes do financeiro: confira se já foi
+  paga"; o topo: "Pague pela conta em Contas a pagar. As de antes do financeiro e as "a definir" não viram conta sozinhas."
+  L5: o motivo longo quebra em mais de uma linha (1280 e celular sem estouro). L6: com o devido zerado numa conta mudada ou
+  paga, o aviso diz para cancelar a conta (estornando antes, se já foi paga); os comentários de `papeis-regras.ts` e do
+  catálogo dos avisos corrigidos.
+
+## Adendo do PR 9 (30/12/2026): o movimento dos sócios (H19 ajustada pelas respostas R6 e R9; H26)
+### Decisão
+- Aporte, retirada e pró-labore, sempre com o nome do sócio (o sócio investidor ou o sócio gerente da loja), o valor em
+  centavos, o dia (hoje ou antes), uma descrição e a conta do financeiro por onde o dinheiro entrou (aporte) ou saiu (retirada
+  e pró-labore) (migração 0220, `fin_socio_movimento`). Aporte e retirada ficam fora do resultado (só no fluxo de caixa); o
+  pró-labore, em linha própria abaixo do resultado da operação (H19; o fluxo e o resultado, PRs 17 e 18, leem daqui).
+- **Só os sócios veem e lançam** (resposta R6), numa ação nova e exclusiva, **`financeiro.socios`**: os dois sócios e, como
+  toda ação, o programador; nem o administrador nem o financeiro (que têm `financeiro.ver`). O banco confere a mesma lista
+  (`fin_pode_ver_socios`); a auditoria (alvo `fin_socio_movimento`) só mostra os detalhes a quem tem a ação; o worker lê só as colunas que os avisos usam (abaixo).
+- Nada muda nem se apaga: desfazer é um estorno, com motivo, uma vez só. O mesmo envio (a chave) de novo devolve o já
+  lançado; com outros dados, 409 `ja_gravado`. Os totais por sócio e tipo somam o período inteiro, sem os estornados.
+- **O aporte que pagou uma conta a pagar** (a compra paga com o dinheiro do sócio investidor, resposta R9): leva a conta a
+  pagar e nunca conta do financeiro (o dinheiro não passou pela empresa; os dois juntos, recusado com mensagem clara). Nunca em
+  dobro: um aporte em vigor por conta (a conta travada primeiro, como no pagamento; o estorno libera), **igual** ao valor que vale
+  agora para a conta (nem menos, nem mais), nunca numa conta que já tem pagamento em vigor. **O aporte em vigor conta como
+  pagamento em todas as regras** (revisão do PR 775): a conta paga pelo sócio não recebe pagamento pela empresa, não muda (versão
+  nova) e não é cancelada até o aporte ser estornado, pela pessoa ou pelo worker (gatilhos no pagamento, na versão e no
+  cancelamento, com a mesma trava). As rotinas automáticas (motoboy e compra) tratam o aporte como "já tem pagamento": não
+  cancelam nem mudam, só avisam: "Esta conta foi paga pelo sócio <nome>. Peça a um sócio para estornar o aporte e depois acerte
+  esta mesma conta. Não lance outra." Na gaveta, Pagar e Mudar somem.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D57. P2 (quem lança o movimento dos sócios):** os próprios sócios (e o programador), os mesmos que veem (R6).
+- **D58. O aporte que pagou uma conta a pagar não registra o pagamento da conta:** a conta continua em aberto em Contas a pagar
+  (e não recebe outro pagamento) até o PR 6b, que registra o pagamento "pelo sócio" na própria conta, junto do "já pago" da
+  entrada de mercadoria (D42). Até lá, a pessoa vê a conta em aberto com o motivo na recusa do pagamento.
+- **D59. A tela do movimento dos sócios fica para um PR 9b** (só os sócios abrem): este PR entrega o servidor e as rotas, na
+  matriz de permissões.
+
+### Evidência
+- `packages/banco/testes/migracao-0220.teste.ts` (4 testes) e `packages/dominio/testes/financeiro-socios.teste.ts` (7 testes,
+  com a gestão no papel `erp_app`): quem vê e lança; o mesmo envio; por onde o dinheiro passou; o dia; o sócio é sócio; o
+  estorno e os totais; a auditoria; o aporte que paga uma conta nunca em dobro (de novo, ao mesmo tempo, acima do valor, com
+  a conta já paga, e o pagamento recusado na conta paga pelo sócio até o estorno). Rotas em `matriz-api.teste.ts`; a ação nova
+  em `matriz.teste.ts` e na 0011. 6 sabotagens, todas vermelhas e desfeitas por cópia.
+- **D58 ajustada pelo coordenador (a conta paga pelo sócio não pode parecer devida):** o aviso de vencimento (0205) não avisa
+  a conta com aporte de sócio em vigor, e o aviso que já estava aberto se resolve sozinho quando o aporte entra
+  (`fin_conta_pagar_aviso_pelo_socio_em`; estornado o aporte, volta a contar). A lista e a gaveta de Contas a pagar mostram
+  "Paga pelo sócio <nome> em <data>. Aguardando o registro na conta." e nunca "Atrasada"; a conta fica fora das visões
+  atrasadas, hoje e semana (e dos números do topo). O worker lê só qual conta o sócio pagou (por coluna: o movimento, a conta,
+  o sócio, para o nome no aviso das rotinas automáticas, a hora em que o aporte foi lançado, `em`, para resolver o aviso de
+  vencimento, e o estorno), nunca o valor, o dia do movimento nem a descrição. Testes e 3 sabotagens (o aviso, as visões e o
+  aviso resolvido).
+- **Revisão do PR 775 (B1, B2, L1 a L6):** testes do aporte igual ao valor (menor e maior recusados), dos dois caminhos juntos
+  recusados, da conta paga pelo sócio que não muda nem é cancelada (podePagar e podeMudar falsos) e volta a mudar depois do
+  estorno, do roteiro do motoboy (14 → aporte → -14 → +14: a conta fica, um aviso só, nenhuma conta nova) e da compra desfeita
+  com aporte (a conta fica, só o aviso); a corrida do aporte com o pagamento da mesma conta, 40 rodadas, um só entra e zero
+  impasses. O ensaio da homologação passou a falhar quando a consulta da loja dá erro por outro motivo que não a permissão
+  (o nome errado `aparelho_porta` passava em silêncio). `SET LOCAL lock_timeout` na 0220.
+- **2ª rodada da revisão do PR 775:** no aporte, toda conferência do estado da conta (da loja, não cancelada, sem outro aporte,
+  sem pagamento, o valor) acontece DEPOIS da trava da conta; testes de corrida com pausa forçada no meio (o aporte enquanto a
+  conta é cancelada à mão e enquanto o worker cancela a conta do motoboy zerado: o aporte é recusado) e uma sabotagem. Os
+  avisos dizem "Peça a um sócio para estornar o aporte" e, quando a conta deixou de ser devida (o devido zerado, a compra
+  desfeita), "e depois cancele esta mesma conta". **Não publicar sem o PR 9b** (a tela): sem ela, ninguém estorna o aporte.
+
+## Adendo do PR 10 (30/12/2026): os pagamentos sem caixa no financeiro (T6a; H17)
+### Decisão
+- Migração **0224** (reservada pelo coordenador; conferida livre na main, nos PRs abertos e nas branches): uma origem nova no
+  `fin_lancamento`, o **dia sem caixa** (`sem_caixa_dia`): o que a loja online e o totem receberam pelo provedor, sem passar por
+  nenhum caixa (o Pix online, o cartão online, o cartão presencial do totem e o convênio online na fatura da empresa), e as
+  devoluções desses pagamentos, por **loja, dia da loja (no fuso dela) e canal** (online ou totem). A chave do lançamento é
+  `loja-AAAA-MM-DD-canal`.
+- **A chave no próprio fato:** cada pagamento e cada devolução entra UMA vez (`fin_lancamento_sem_caixa`, chave primária no
+  fato), ligado ao lançamento que o levou, com a forma, o canal e o valor que ele levou. O worker (fila `financeiro-sem-caixa`, de
+  5 em 5 minutos e ao subir) lança o dia **depois que ele termina** (versão 1, com tudo o que havia), sob a trava do dia e do
+  canal (a mesma de `lancarOrigemNa`): dois workers lançam uma vez. O que aparecer depois (o pagamento gravado na virada, a
+  devolução confirmada depois) entra numa **versão nova só com ele** (compensação, com motivo), nunca relançando o dia inteiro.
+- **O banco confere** (gatilhos da 0224): o fato é mesmo sem caixa, da loja, do dia e do canal do lançamento, com o valor dele; o
+  lançamento nasce com os fatos dele e **as linhas batem com os fatos** (por dia, tipo, forma, bandeira e canal, a quantidade e o
+  valor), conferido no fim da transação ao nascer o lançamento, a cada linha e a cada fato (antecipar com SET CONSTRAINTS ALL
+  IMMEDIATE não deixa acrescentar nada fora da soma depois, a lição do PR 727); linhas e fatos só na transação que criou o
+  lançamento; a chave é uma loja, um dia de verdade que não está no futuro e o canal.
+- **Quem grava:** o dia sem caixa só o worker (a gestão é recusada por um gatilho); o worker só o fechamento do caixa (E21) e o
+  dia sem caixa (recusado na sorveteria e em qualquer outro). O lançamento e as linhas por coluna, sem o número nem a hora, para
+  os dois; os fatos, só o worker, por coluna. A gestão lê.
+- **O que falha** usa as tabelas gerais da 0219 (`fin_automatico_tentativa` e `fin_automatico_aviso`, CHECK ampliado com
+  `sem_caixa_dia`; o número do dia é `fin_sem_caixa_alvo`): o erro passageiro (40P01, 40001, 55P03, 57P0x, classe 08, a conexão
+  caída) não conta; espera de 30 minutos e de 2 horas; uma falha contada por volta; na 3ª, o aviso "Os pagamentos do totem de
+  29/12/2026 não entraram no Faturamento (3 tentativas com erro; N pagamentos e devoluções, R$ X). O sistema continua tentando a
+  cada 2 horas e lança o dia uma vez só: não lance nada à mão. Avise o programador."; o dia com algo pendente há mais de 24 horas
+  depois do fim avisa "... ainda não entraram no Faturamento (...). O sistema continua tentando e lança o dia uma vez só: não lance
+  nada à mão. Se precisar do número agora, avise o programador.". Os dois saem sozinhos quando o lançamento daquele dia nasce
+  (`fin_sem_caixa_aviso_resolvido_em`, no `RESOLVIDO_PELO_SISTEMA_EM`); o de demora sai também quando vem o das 3 falhas. Os dois
+  no catálogo da central, com o destino Faturamento (`faturamento.ver`).
+- **No Faturamento:** as linhas do dia sem caixa entram nos totais, por forma, por canal (o **totem vira canal próprio** da linha,
+  o mesmo do Histórico) e por dia. O número "Recebido nos caixas" passa a ser só dos caixas (`nosCaixasCentavos`, grupo
+  `caixas`); dois números novos, "Recebido na loja online" e "Recebido no totem" (só com valor no período); o bloco **"Loja online
+  e totem (sem caixa)"** mostra o "dia do online" e o "dia do totem" como origens próprias, ao lado dos fechamentos (pagamentos,
+  faturamento, devoluções, recebido, correções). O totem não entra no fechamento cego do operador (nunca entrou: ele não paga
+  pelo caixa). Todo número abre a origem: os pagamentos e as devoluções que entraram, com o pedido e o canal ("Totem (sem
+  caixa)"); a soma é a do número. Os avisos da tela dizem quando o de hoje entra ("depois que o dia termina") e quando um dia
+  está entrando ("O sistema lança sozinho, uma vez só: não lance nada à mão").
+- Rotas: nenhuma nova (`GET /api/financeiro/faturamento` e `.../origem`, com `faturamento.ver`, ganharam os grupos `caixas`,
+  `online` e `totem` e o filtro `semCaixa`).
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D60. O dia da devolução (H17):** a devolução do Pix ou do cartão entra no dia em que o provedor confirmou (`estornado_em`); a
+  resolvida à mão pela gerência ("Já devolvido à mão" ou "Resolvido no painel do provedor"), no dia em que foi resolvida; a da
+  fatura do convênio online (sem provedor), no dia do estorno. A devolução pedida e ainda não confirmada não entra: até a
+  confirmação, a venda continua no faturamento daquele dia.
+- **D61. Cobrança paga que não virou pedido** (pagou e não deu para fazer: a loja fechou, faltou estoque, o valor veio diferente)
+  não entra no Faturamento: não houve venda, o dinheiro entra e volta pelo provedor. A conferência com o extrato (PR 16) vê as
+  duas pontas.
+- **D62. O dia é o dia do calendário da loja** (no fuso dela, como o Faturamento da E21), não o turno (que vira às 00:30). O dia
+  entra **10 minutos depois de terminar** (o que estava sendo gravado na virada entra junto); o que chegar depois vira compensação.
+- **D63. O dia sem caixa nunca sai da fila:** não existe lançamento à mão no Faturamento, então, depois das 3 falhas, o worker
+  continua tentando de 2 em 2 horas (no motoboy e na compra, o item sai da fila porque a pessoa lança a conta à mão). Os textos
+  dizem "não lance nada à mão". Limite conhecido: um aviso de cada tipo (falha, demora) por dia e canal; uma compensação que
+  falhe depois de o aviso daquele dia já ter saído não ganha aviso novo (conta a tentativa e continua tentando).
+- **D64. Todos os dias entram**, desde o primeiro pagamento sem caixa (como os fechamentos de caixa: o financeiro não perde nenhum),
+  sem um "desde". As 24 horas do aviso contam do começo do financeiro (`fin_sem_caixa_inicio`, a 0224) para os dias de antes:
+  o primeiro lançamento dos dias velhos não chega como aviso.
+- **D65. As formas:** o Pix como `pix`; o cartão online e o cartão presencial do totem como crédito (H3 da 0058 e H246 da 0066),
+  até a T6b separar crédito, débito e vale pelo relatório da maquininha; o convênio online como `fatura_empresa` (vai para "Na
+  fatura das empresas", não para o recebido).
+- **D66. O canal da linha** é o mesmo do Histórico (`delivery`, `totem`, ou o tipo do pedido); a frente do resultado (PR 18) lê
+  dele (H14: o totem é venda da loja).
+- **D67. Quem grava (ajusta o pedido do coordenador):** o pedido era "o worker só a origem nova"; o worker já lança o fechamento do
+  caixa desde a E21, então ele fica com o fechamento e o dia sem caixa, e o gatilho o recusa em qualquer outro (a sorveteria
+  continua da gestão).
+- **D68. Quem recebe os avisos:** os mesmos das contas automáticas (os sócios, o administrador, o financeiro e o programador), todos
+  com `faturamento.ver`; o gerente que não é sócio não recebe nem abre.
+- **D69. O banco não confere que o dia terminou** (só que não está no futuro): quem espera o fim do dia é o worker; o que entrar
+  depois do lançamento vira compensação, sempre com a soma certa (a conferência das linhas com os fatos é do banco).
+- **D70. O dia do pagamento (decisão do coordenador na revisão do PR 780, L1):** é o dia em que o Pago foi gravado no sistema
+  (`pedido_pagamento.em`, no fuso da loja), como no caixa, e não a hora que o provedor informa (`pago_em`). Exemplo: um Pix pago
+  às 23:58 e confirmado às 00:05 entra no dia seguinte. A conferência com o extrato (T6b, PR 16) vai mostrar essa diferença ao
+  comparar o dia do sistema com o dia do extrato. A 0224 não muda.
+- **Faturamento (revisão do PR 780, L4):** o cartão "Recebido no total" soma os caixas, a loja online e o totem; uma frase na
+  tela diz que "Recebido nos caixas" agora conta só os caixas.
+- **Para depois (L3 da revisão do PR 780):** o limite de um aviso de cada tipo por dia e canal, declarado na D63.
+
+### Evidência
+- `packages/banco/testes/migracao-0224.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual ao de antes; a chave
+  e o número do dia; as regras por SQL direto como `erp_worker` e `erp_app` (sem fatos, linhas que não batem, fato de outro dia,
+  canal ou loja, valor errado, devolução não confirmada, a chave inválida ou no futuro, SET CONSTRAINTS ALL IMMEDIATE com linha e
+  fato depois, o mesmo fato de novo, linha e fato noutra transação, por coluna, quem grava o quê, nada muda nem se apaga); os
+  avisos que saem sozinhos; a volta recusada com dados e com uma tentativa gravada ao mesmo tempo.
+- `packages/dominio/testes/financeiro-sem-caixa.teste.ts` (8 testes, num banco só do arquivo, a gestão e o worker nos papéis de
+  verdade): o critério da T6 pelo caminho de verdade (Pix e cartão online pagos, o cancelamento com a devolução confirmada; a soma
+  do lançado = a soma dos pagamentos e devoluções; o que chega depois só pela diferença); perto da meia-noite no fuso da loja
+  (23:59:59,999, 00:00, a folga de 10 minutos, a devolução no dia da confirmação); o convênio online; dois workers ao mesmo tempo;
+  o passageiro, as 3 falhas, a fila que continua e o aviso que sai sozinho; as 24 horas; o Faturamento e a origem de cada número;
+  quem vê; o catálogo.
+- `apps/gestao/testes-tela/financeiro.spec.ts`: o dia do totem ao lado dos fechamentos, a origem com a mesma soma, o totem como
+  canal, 390 sem estouro; `apps/worker/testes/agendadas.teste.ts`: a tarefa nova.

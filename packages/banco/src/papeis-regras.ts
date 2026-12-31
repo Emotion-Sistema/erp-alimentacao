@@ -152,7 +152,8 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE INSERT, UPDATE ON entrega_pedido_aberto FROM erp_app;
     REVOKE ALL ON entrega_pedido_aberto FROM erp_worker;
     -- A regra de quanto o motoboy recebe e a prestação de contas (migração 0105, decisão 0073, E29 parte 3): dinheiro. Só a
-    -- gestão grava (o sócio, a regra; o caixa, a prestação), só de inserção (gatilhos); o worker não precisa de nada delas.
+    -- gestão grava (o sócio, a regra; o caixa, a prestação), só de inserção (gatilhos). O worker não grava em nenhuma delas; desde
+    -- a 0219 ele lê a prestação (o devido da conta a pagar do motoboy, no bloco da 0219), nunca a regra.
     REVOKE ALL ON entrega_regra_versao, entrega_regra_bairro, entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria,
       entrega_prestacao_ajuste FROM erp_worker;
     -- O Clube na comanda (migração 0106, decisão 0072, parte 5b): o código do app (só o resumo), a comanda identificada, o
@@ -291,6 +292,82 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (baixa_id, tipo, conteudo, largura, altura, sha256, nome) ON fin_conta_pagar_baixa_comprovante TO erp_app;
         GRANT INSERT (baixa_id, motivo, por) ON fin_conta_pagar_baixa_estorno TO erp_app;
       END IF;
+      -- Aviso de vencimento (migração 0205, E30 PR 5b): só o worker grava a marca (por coluna, sem a hora); a gestão só lê.
+      IF to_regclass('public.fin_conta_pagar_aviso') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta_pagar_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id) ON fin_conta_pagar_aviso TO erp_worker;
+      END IF;
+      -- A compra recebida vira conta a pagar (migração 0212, E30 PR 6): QUEM GRAVA A CONTA DA COMPRA É O WORKER, por coluna (sem
+      -- o número nem a hora): a conta, a versão, a parcela, o cancelamento da entrada desfeita, a ligação com a entrada e os
+      -- acertos. A gestão só lê a ligação e os acertos; o vencimento informado na entrada é da gestão (junto da entrada), por coluna.
+      IF to_regclass('public.fin_conta_pagar_compra') IS NOT NULL THEN
+        GRANT INSERT (unidade_id, origem, criado_por) ON fin_conta_pagar TO erp_worker;
+        -- Os gatilhos das contas travam a linha da conta (FOR UPDATE), que pede o UPDATE; o gatilho de "nada muda" recusa
+        -- qualquer mudança de verdade (como na gestão).
+        GRANT UPDATE ON fin_conta_pagar TO erp_worker;
+        GRANT INSERT (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por) ON fin_conta_pagar_versao TO erp_worker;
+        GRANT INSERT (versao_id, numero, vencimento, valor_centavos, linha_digitavel) ON fin_conta_pagar_parcela TO erp_worker;
+        GRANT INSERT (conta_id, motivo, por) ON fin_conta_pagar_cancelamento TO erp_worker;
+        REVOKE INSERT, UPDATE ON fin_conta_pagar_compra, fin_conta_pagar_compra_acerto, fin_compra_inicio, estoque_entrada_vencimento, estoque_entrada_item_informado, fin_compra_tentativa, fin_compra_falha_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (movimento_id, item_id, valor_centavos, linhas, linhas_sem_custo) ON estoque_entrada_item_informado TO erp_app;
+        GRANT INSERT (movimento_id, erro) ON fin_compra_tentativa TO erp_worker;
+        GRANT INSERT (movimento_id, aviso_id) ON fin_compra_falha_aviso TO erp_worker;
+        GRANT INSERT (conta_id, movimento_id) ON fin_conta_pagar_compra TO erp_worker;
+        GRANT INSERT (conta_id, movimento_id, acao, aviso_id) ON fin_conta_pagar_compra_acerto TO erp_worker;
+        GRANT INSERT (movimento_id, vence_em, por) ON estoque_entrada_vencimento TO erp_app;
+      END IF;
+      -- Despesas fixas (migração 0214, E30 PR 7): a gestão lança e muda o modelo, aprova e lança a conta do mês à mão; o worker
+      -- gera a conta do mês pelo "repetir" (a conta, a versão e a parcela já são dele pela 0212), a ligação, a aprovação herdada
+      -- do modelo (o gatilho só deixa essa) e o aviso de falha. Tudo por coluna, sem o número nem a hora. O worker trava o
+      -- modelo (FOR UPDATE, que pede o UPDATE; o gatilho de "nada muda" recusa qualquer mudança de verdade).
+      IF to_regclass('public.fin_despesa_fixa') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_despesa_fixa, fin_despesa_fixa_versao, fin_despesa_fixa_rateio, fin_despesa_fixa_aprovacao, fin_conta_pagar_despesa_fixa, fin_despesa_fixa_falha, fin_compra_demora_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (movimento_id, aviso_id) ON fin_compra_demora_aviso TO erp_worker;
+        GRANT INSERT (unidade_id, criado_por) ON fin_despesa_fixa TO erp_app;
+        GRANT UPDATE ON fin_despesa_fixa TO erp_app, erp_worker;
+        GRANT INSERT (despesa_id, versao, fornecedor_id, categoria_id, descricao, valor_centavos, dia_vencimento, repetir, desde, motivo, chave, por) ON fin_despesa_fixa_versao TO erp_app;
+        GRANT INSERT (versao_id, frente, centesimos) ON fin_despesa_fixa_rateio TO erp_app;
+        GRANT INSERT (despesa_id, versao, por) ON fin_despesa_fixa_aprovacao TO erp_app;
+        GRANT INSERT (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id) ON fin_conta_pagar_despesa_fixa TO erp_worker;
+        GRANT INSERT (conta_id, despesa_id, mes, despesa_versao_id, automatica, despesa_aprovacao_id, valor_enviado, vencimento_enviado) ON fin_conta_pagar_despesa_fixa TO erp_app;
+        GRANT INSERT (conta_id, versao, por) ON fin_conta_pagar_aprovacao TO erp_worker;
+        GRANT INSERT (despesa_id, mes, erro, aviso_id) ON fin_despesa_fixa_falha TO erp_worker;
+      END IF;
+      -- A prestação do motoboy vira conta a pagar (migração 0219, E30 PR 8): quem grava é o worker (a conta, a versão, a parcela e
+      -- o cancelamento já são dele pela 0212), por coluna, sem o número nem a hora: a ligação, os acertos, as tentativas e os
+      -- avisos. A gestão só lê.
+      IF to_regclass('public.fin_conta_pagar_motoboy') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_motoboy_inicio, fin_conta_pagar_motoboy, fin_conta_pagar_motoboy_acerto, fin_automatico_tentativa, fin_automatico_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (conta_id, prestacao_id, geracao) ON fin_conta_pagar_motoboy TO erp_worker;
+        GRANT INSERT (ajuste_id, conta_id, acao, aviso_id) ON fin_conta_pagar_motoboy_acerto TO erp_worker;
+        GRANT INSERT (origem, alvo, erro) ON fin_automatico_tentativa TO erp_worker;
+        GRANT INSERT (origem, alvo, tipo, aviso_id) ON fin_automatico_aviso TO erp_worker;
+        -- Para saber o devido de cada prestação (o valor pela regra, as diárias e as diferenças), o worker passa a ler a
+        -- prestação (só ler; gravar continua só da gestão).
+        GRANT SELECT ON entrega_prestacao, entrega_prestacao_item, entrega_prestacao_diaria, entrega_prestacao_ajuste TO erp_worker;
+      END IF;
+      -- Os pagamentos sem caixa no financeiro (migração 0224, E30 PR 10, a T6a): o lançamento e as linhas por coluna, sem o
+      -- número nem a hora, para os dois (a gestão lança o dia da sorveteria; o worker, o fechamento do caixa e o dia sem caixa:
+      -- um gatilho recusa cada um fora do que é dele). Os fatos de cada dia sem caixa só o worker grava, por coluna; a gestão lê.
+      IF to_regclass('public.fin_lancamento_sem_caixa') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_lancamento, fin_lancamento_linha, fin_lancamento_sem_caixa, fin_sem_caixa_inicio FROM erp_app, erp_worker;
+        GRANT INSERT (unidade_id, origem_tipo, origem_id, versao, natureza, evento_id, motivo) ON fin_lancamento TO erp_app, erp_worker;
+        GRANT INSERT (lancamento_id, competencia, tipo, forma, bandeira, canal, quantidade, valor_centavos) ON fin_lancamento_linha TO erp_app, erp_worker;
+        GRANT INSERT (tipo, pagamento_id, lancamento_id, forma, canal, valor_centavos) ON fin_lancamento_sem_caixa TO erp_worker;
+      END IF;
+      -- O movimento dos sócios (migração 0220, E30 PR 9): só a gestão grava, por coluna (sem o número nem a hora); o worker não
+      -- grava e só lê qual conta o sócio pagou (só os sócios veem o movimento, resposta R6).
+      IF to_regclass('public.fin_socio_movimento') IS NOT NULL THEN
+        REVOKE ALL ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_worker;
+        -- O worker só precisa saber QUAL conta o sócio pagou e quem (o aviso de vencimento, D58, e o aviso das rotinas automáticas
+        -- quando a conta paga pelo sócio recebe um acerto, revisão do PR 775, B1): por coluna, o movimento, a conta, o sócio e a hora
+        -- em que o aporte foi lançado ("em", para o aviso resolvido) e o estorno; nunca o valor, o dia do movimento nem a descrição.
+        GRANT SELECT (id, conta_pagar_id, socio_id, em) ON fin_socio_movimento TO erp_worker;
+        GRANT SELECT (movimento_id) ON fin_socio_movimento_estorno TO erp_worker;
+        REVOKE INSERT, UPDATE ON fin_socio_movimento, fin_socio_movimento_estorno FROM erp_app;
+        GRANT INSERT (unidade_id, socio_id, tipo, valor_centavos, dia, conta_financeira_id, conta_pagar_id, descricao, chave, por) ON fin_socio_movimento TO erp_app;
+        GRANT INSERT (movimento_id, motivo, por) ON fin_socio_movimento_estorno TO erp_app;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das
@@ -311,6 +388,13 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entrada_liberar(bigint, integer, text), clube_entrada_recusar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
+    -- Os presentes do worker, uma conta por transação (migração 0210): só o worker. Com a condição: os testes de migrações de
+    -- antes aplicam estas permissões sem a 0210.
+    DO $clube0210$ BEGIN
+      IF to_regprocedure('clube_presentes_candidatas(integer, integer, integer)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION clube_presentes_candidatas(integer, integer, integer), clube_presente_sentimos_falta_dar(integer, text) FROM erp_app;
+      END IF;
+    END $clube0210$;
     -- Migração 0098: pedir a cortesia de aniversário é da loja (o worker não dá mais o presente de aniversário); refazer a
     -- comparação é só dos gatilhos; "Está certo" e "Tirar do Clube", só da gestão.
     REVOKE EXECUTE ON FUNCTION clube_cortesia_pedir(integer), clube_cortesia_disponivel(integer), clube_alteracao_reconferir(integer, text) FROM erp_app, erp_worker;
@@ -353,6 +437,13 @@ export const PERMISSOES_DAS_TABELAS = `
       painel_acesso_recusado(text, integer, text), painel_fila(text) FROM erp_app, erp_worker;
     -- Migração 0123: dar a senha do dia é só do gatilho (ninguém chama); ler a senha do próprio pedido é só do totem.
     REVOKE EXECUTE ON FUNCTION pedido_senha_dar(integer, timestamptz), totem_senha_do_pedido(text, integer) FROM erp_app, erp_worker;
+    -- Migração 0207: o pago visto do cancelar é só do papel do totem (FUNCOES_DO_TOTEM). Com a condição: os testes das migrações de
+    -- antes aplicam estas permissões sem a 0207.
+    DO $tpv0207$ BEGIN
+      IF to_regprocedure('totem_cobranca_pago_visto(text, integer)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION totem_cobranca_pago_visto(text, integer) FROM erp_app, erp_worker;
+      END IF;
+    END $tpv0207$;
     -- Migração 0147 (H130 a H137): ler a senha do pedido pelo link (o "Acompanhe" do app) é só da loja (FUNCOES_DA_LOJA).
     REVOKE EXECUTE ON FUNCTION loja_senha_do_pedido(bytea) FROM erp_app, erp_worker;
     -- Migração 0158 (o "Acompanhe" público sem conta; decisão 0076): ler o pedido pelo link público é só da loja
@@ -397,6 +488,13 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE ALL ON totem_chamado FROM erp_app, erp_worker;
     GRANT SELECT, UPDATE (fim, atendido_por) ON totem_chamado TO erp_app;
     REVOKE EXECUTE ON FUNCTION totem_chamado_abrir(text, text) FROM erp_app, erp_worker;
+    -- Migração 0213 (Segurança S6, revisão do PR 769, L2): o alerta da ficha divergente do "Pagar" do totem é só do papel do totem.
+    -- Com a condição: os testes das migrações de antes aplicam estas permissões sem a 0213.
+    DO $tfd0213$ BEGIN
+      IF to_regprocedure('totem_ficha_divergente_avisar(text, integer[])') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION totem_ficha_divergente_avisar(text, integer[]) FROM erp_app, erp_worker;
+      END IF;
+    END $tfd0213$;
     -- Migração 0160 (PR T3b parte 2c): o último pedido pago da conta conectada e confirmada é só do papel do totem
     -- (FUNCOES_DO_TOTEM). A gestão e o worker não executam.
     REVOKE EXECUTE ON FUNCTION totem_conta_ultimo_pedido(text), totem_repetir_itens(integer) FROM erp_app, erp_worker;
@@ -426,6 +524,14 @@ export const PERMISSOES_DAS_TABELAS = `
     -- pedido parado, a descrição do ticket sem a observação, "a mudança é só tirar a observação?") são só das funções do banco.
     REVOKE EXECUTE ON FUNCTION loja_pedido_parado_prazo(), producao_descricao_sem_observacao(text, text),
       pedido_item_tira_observacao(pedido_item, pedido_item) FROM erp_app, erp_worker;
+    -- Migração 0204 (venda perdida, E33 PR 4, decisão 0081): o "sem venda" só o worker grava (a ronda de 5 em 5 minutos); a
+    -- gestão (os Painéis) só lê. Com a condição, como a da 0185: os testes das migrações de antes aplicam estas permissões
+    -- sem a 0204.
+    DO $vp0204$ BEGIN
+      IF to_regclass('public.produto_sem_venda') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON produto_sem_venda_ronda, produto_sem_venda, produto_sem_venda_fim FROM erp_app;
+      END IF;
+    END $vp0204$;
 `;
 
 /**
@@ -1003,6 +1109,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // "Chamar atendente" (migração 0163, H25): um chamado aberto por totem, um novo por minuto; o aviso vai aos cargos de
   // atendimento da unidade do totem. O papel não lê os chamados nem os avisos.
   "totem_chamado_abrir(text, text)",
+  // O alerta da ficha divergente (migração 0213, Segurança S6): o "Pagar" recusado duas vezes pela conferência da ficha avisa a
+  // gerência; só os números dos produtos, um aviso por hora por unidade. O papel não lê nem grava os avisos.
+  "totem_ficha_divergente_avisar(text, integer[])",
   // A conta do app no totem (migração 0124, PR T3b): o QR de uso único, a situação (só o primeiro nome e os pontos, H15) e
   // desconectar (H16). Pelo resumo do token do aparelho, como as de cima.
   "totem_conta_codigo_novo(text, bytea)",
@@ -1032,6 +1141,9 @@ export const FUNCOES_DO_TOTEM: string[] = [
   // do carrinho já usada e os pedidos do totem na última hora (H40).
   "totem_alvo_proprio(text, bigint)",
   "totem_cobranca(text, integer)",
+  // O "Cancelar pedido" (migração 0207; revisão do PR 744, L1): se o banco já disse que o Pix da PRÓPRIA cobrança foi pago (só sim
+  // ou não). O totem continua sem ler totem_pago_visto.
+  "totem_cobranca_pago_visto(text, integer)",
   "totem_chave_usada(text)",
   "totem_pedidos_na_hora(integer)",
   // O cartão presencial (migração 0161, Totem T5-2a): o próprio terminal pelo token, e iniciar, consultar e cancelar no
@@ -1059,6 +1171,13 @@ export const FUNCOES_DO_TOTEM: string[] = [
   "site_slug(text)",
 ];
 
+/**
+ * As funções do totem de migrações recentes, cujo GRANT vai com a condição (a função existe): os testes das migrações de antes (ex.:
+ * o da 0203) aplicam estas permissões num banco sem elas, como a condição das tabelas da 0185 e da 0195. A implantação aplica
+ * depois de todas as migrações, e o ensaio confere a lista exata.
+ */
+const FUNCOES_DO_TOTEM_COM_CONDICAO = ["totem_cobranca_pago_visto(text, integer)", "totem_ficha_divergente_avisar(text, integer[])"];
+
 /** O SQL das permissões do papel do totem (o papeis.ts aplica a cada implantação; os testes também). */
 export function permissoesDoTotem(): string {
   const t = TABELAS_DO_TOTEM;
@@ -1082,6 +1201,11 @@ export function permissoesDoTotem(): string {
   }
   // Nenhuma sequência (Segurança S3, migração 0203): a identidade não pede USAGE a quem insere sem o id, e com o USAGE o totem
   // gastava números com nextval() até o fim da sequência (nenhum pedido nascia mais). O REVOKE ALL lá em cima já tira tudo.
-  for (const f of FUNCOES_DO_TOTEM) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_totem;`);
+  for (const f of FUNCOES_DO_TOTEM)
+    partes.push(
+      FUNCOES_DO_TOTEM_COM_CONDICAO.includes(f)
+        ? `DO $grant$ BEGIN IF to_regprocedure('${f}') IS NOT NULL THEN GRANT EXECUTE ON FUNCTION ${f} TO erp_totem; END IF; END $grant$;`
+        : `GRANT EXECUTE ON FUNCTION ${f} TO erp_totem;`,
+    );
   return partes.join("\n");
 }

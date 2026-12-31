@@ -100,6 +100,9 @@ const NOTAS: DestinoDoAlerta = { texto: "Ver", caminho: "/notas-fiscais", exige:
 // Clube E-MOTION na comanda (decisão 0072, ajuste 5c; revisão do PR 416): a visão "Comandas do Clube" da aba dos sócios.
 const COMANDAS_DO_CLUBE: DestinoDoAlerta = { texto: "Ver comandas", caminho: "/clube/membros?visao=comandas", exige: ["clube.ver_membros"] };
 const DEVOLUCOES: DestinoDoAlerta = { texto: "Ver", caminho: "/devolucoes-online", exige: ["pagamento_online.ver_devolucoes"] };
+// Contas a pagar (E30 PR 5b, H23; revisão do PR 765, L3): o aviso de vencimento leva à agenda das contas.
+const CONTAS_A_PAGAR: DestinoDoAlerta = { texto: "Ver contas", caminho: "/financeiro/contas-a-pagar", exige: ["financeiro.ver"] };
+const FATURAMENTO: DestinoDoAlerta = { texto: "Ver o faturamento", caminho: "/financeiro/faturamento", exige: ["faturamento.ver"] };
 
 /** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
 const DA_AREA = "da_area" as const;
@@ -138,6 +141,7 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "loja_online.codigo_limite_total": { icone: "escudo", titulo: "Muitos códigos errados na loja online", comoSai: "mao", destinos: [] },
   // O banco recusou o preço do cardápio que o código calculou, com o cardápio parado (decisão 0060): código e banco divergem.
   "loja_online.preco_divergente": { icone: "dinheiro", titulo: "Preço da loja online não conferiu", comoSai: "mao", destinos: [] },
+  "loja_online.ficha_divergente": { icone: "dinheiro", titulo: "Ficha técnica da loja online não conferiu", comoSai: "mao", destinos: [] },
   // Avisos do caixa que só informam.
   "caixa.pendencia": { icone: "recibo", titulo: "Caixa fechado com conta pela metade", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.sem_caixa_aberto": { icone: "dinheiro", titulo: "Loja sem caixa aberto", comoSai: "mao", destinos: [FECHAMENTOS] },
@@ -238,9 +242,35 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // "Chamar atendente" do totem (migração 0163, H25): vai aos cargos de atendimento da unidade (atendente e supervisor). Sem tela
   // de destino: a pessoa vai até o totem; "Resolver" marca o chamado como atendido (quem e quando).
   "totem.chamado": { icone: "pessoa", titulo: "Totem chamou", comoSai: "mao", destinos: [] },
+  "totem.ficha_divergente": { icone: "dinheiro", titulo: "Ficha técnica do totem não conferiu", comoSai: "mao", destinos: [] },
   // O Pix do totem que o banco disse pago e o sistema ainda não confirmou (decisão 0066, H270 a H274): vai ao atendente e ao
   // supervisor da unidade. Some sozinho (o sistema resolve) quando a cobrança é confirmada ou vai para devolver.
   "totem.pago_sem_confirmacao": { icone: "dinheiro", titulo: "Pix do totem sem confirmação", comoSai: "mao", destinos: [] },
+  // Vencimento das contas a pagar (E30 PR 5b, H23): um por conta por dia; some sozinho (o sistema resolve) quando a parcela
+  // avisada recebe pagamento, a conta é cancelada ou mudada (revisão do PR 765, L1), e vale até o fim do dia da loja (L5).
+  "fin.conta_pagar.atrasada": { icone: "dinheiro", titulo: "Conta a pagar atrasada", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.vence_hoje": { icone: "dinheiro", titulo: "Conta a pagar vence hoje", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.vence_amanha": { icone: "relogio", titulo: "Conta a pagar vence amanhã", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // A compra recebida que vira conta a pagar (E30 PR 6; revisão do PR 768, L4): a entrada desfeita com a conta já paga, o custo
+  // corrigido numa conta mudada ou paga, o valor incompleto e a compra que não virou conta. Saem à mão.
+  "fin.conta_pagar.compra_desfeita": { icone: "recibo", titulo: "Compra desfeita com conta paga", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_corrigida": { icone: "recibo", titulo: "Custo da compra corrigido", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_incompleta": { icone: "recibo", titulo: "Compra com valor incompleto", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_falhou": { icone: "recibo", titulo: "Compra não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // A compra com valor há mais de 24 horas sem conta (revisão do PR 771, B1): continua na fila; sai sozinho quando a conta nasce.
+  "fin.conta_pagar.compra_demorando": { icone: "recibo", titulo: "Compra demorando a virar conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // A prestação do motoboy que vira conta a pagar (E30 PR 8): não virou conta (3 falhas), demorando (sai sozinho quando a
+  // conta nasce), a diferença que pede conferir a mesma conta, e a diferença que não chegou à conta.
+  "fin.conta_pagar.motoboy_falhou": { icone: "recibo", titulo: "Prestação do motoboy não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.motoboy_demorando": { icone: "recibo", titulo: "Prestação do motoboy demorando a virar conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.motoboy_diferenca": { icone: "recibo", titulo: "Diferença na prestação do motoboy", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.motoboy_diferenca_falhou": { icone: "recibo", titulo: "Diferença do motoboy não chegou à conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // O mês que o "repetir" da despesa fixa não gerou (E30 PR 7): sai sozinho quando a conta daquele mês nasce (migração 0214).
+  "fin.despesa_fixa.falhou": { icone: "recibo", titulo: "Despesa fixa sem a conta do mês", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // O dia do online ou do totem que não entrou no Faturamento (E30 PR 10, migração 0224): 3 tentativas com erro, ou 24 horas
+  // sem entrar. O sistema continua tentando (não há lançamento à mão); saem sozinhos quando o dia entra.
+  "fin.sem_caixa.falhou": { icone: "recibo", titulo: "Online ou totem fora do Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
+  "fin.sem_caixa.demorando": { icone: "recibo", titulo: "Online ou totem demorando a entrar no Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */

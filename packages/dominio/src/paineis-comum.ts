@@ -97,7 +97,7 @@ export type FiltroDosPaineis = { periodo: PeriodoDoRelatorio; de?: string; ate?:
  * - `descontos`: os descontos lançados no período, com `motivo` (o tipo do desconto) e `pessoaId` (quem autorizou) opcionais.
  * O atendente e o canal de uma linha das tabelas vão como filtro (`atendenteId`, `canal`), com o mesmo alvo do número.
  */
-export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos", "rodadas", "entregas", "preparos"] as const;
+export const ALVOS_DA_ORIGEM = ["vendas", "pedidos", "ticket", "hora", "produto", "diaDaSemana", "cancelamentos", "descontos", "rodadas", "entregas", "preparos", "semVenda", "estoqueItens", "estoqueConsumo", "estoqueSobra", "ocupacoes"] as const;
 /** Os alvos do painel de Tempos (PR 3): só com o filtro de período e de canal. */
 export const ALVOS_DOS_TEMPOS = ["rodadas", "entregas", "preparos"] as const;
 export const ehAlvoDosTempos = (a: AlvoDaOrigem) => (ALVOS_DOS_TEMPOS as readonly string[]).includes(a);
@@ -120,6 +120,16 @@ export type PedidoDaOrigem = FiltroDosPaineis & {
   situacao?: SituacaoDoPrazo;
   estacaoId?: number;
   turnoId?: number;
+  /** Venda perdida: os períodos que começaram neste dia da loja (AAAA-MM-DD). */
+  dia?: string;
+  /** Estoque: a área, o item e (na lista dos itens) só os que acabam logo. */
+  area?: AreaDoEstoqueDoPainel;
+  itemId?: number;
+  acabando?: boolean;
+  /** Salão: o código da mesa (a posição no mapa; `mesa_numero.codigo`). */
+  mesa?: string;
+  /** Salão: só as ocupações já fechadas (as do tempo médio; B1 da revisão do PR 767). */
+  fechadas?: boolean;
   pagina?: number;
   instante?: string;
 };
@@ -164,11 +174,21 @@ export function acoesDoAlvo(alvo: AlvoDaOrigem): { todas: readonly Acao[]; umaDe
       return { todas: [], umaDelas: [ACAO_DO_DINHEIRO_DOS_PAINEIS, ACAO_DOS_PEDIDOS_DOS_PAINEIS] };
     // Cancelamentos e descontos: listas de pedidos (o R$ só com o dinheiro; a pessoa só com a equipe, conferida à parte).
     // Tempos (H19): listas de rodadas, entregas e itens de pedidos, sem R$.
+    // Venda perdida (H24): períodos de produto sem venda, sem pedido nem pessoa; o R$ da estimativa só com o dinheiro.
+    case "semVenda":
+      return { todas: [] };
+    // Estoque (H30): itens e movimentos do estoque, sem pedido nem pessoa; a área é conferida à parte (a do cargo).
+    case "estoqueItens":
+    case "estoqueConsumo":
+    case "estoqueSobra":
+      return { todas: [] };
+    // Salão (H37): as ocupações são pedidos de mesa.
     case "cancelamentos":
     case "descontos":
     case "rodadas":
     case "entregas":
     case "preparos":
+    case "ocupacoes":
       return { todas: [ACAO_DOS_PEDIDOS_DOS_PAINEIS] };
   }
 }
@@ -290,6 +310,48 @@ export type LinhaDaListaDeOrigem =
       ruaS: number;
     }
   | { tipo: "preparo"; pedidoId: number; produto: string; estacao: string; inicioEm: string; prontoEm: string; segundos: number }
+  | (ItemDoGiro & { tipo: "item_do_estoque" })
+  | {
+      tipo: "ocupacao";
+      pedidoId: number;
+      /** "Mesa 9 (Mesão)". */
+      mesa: string;
+      abertaEm: string;
+      /** Nulo: a mesa ainda estava aberta no instante (conta nas ocupações, fora do tempo médio). */
+      fechadaEm: string | null;
+      segundos: number | null;
+    }
+  | {
+      tipo: "movimento_do_estoque";
+      movimentoId: number;
+      quando: string;
+      /** "Venda e uso", "Produção de preparo", "Devolução", "Sobra descartada". */
+      oQue: string;
+      /** Quanto conta no número (o consumo, ou o produzido e a sobra na lista da sobra), em q4. */
+      q4: number;
+    }
+  | {
+      tipo: "sem_venda";
+      produtoId: number;
+      produto: string;
+      /**
+       * Os canais que ficaram sem venda nesse horário (B1 da revisão do PR 749): sem o filtro de canal, os períodos do produto
+       * que se sobrepõem entre a loja e o delivery vêm juntos numa linha só ("Loja e Delivery"), com a união dos horários.
+       */
+      canais: CanalDoSemVenda[];
+      nomeDoCanal: string;
+      motivo: string;
+      /** Sem base (produto com menos de 4 semanas de cadastro): fora da estimativa. */
+      semBase: boolean;
+      /** O começo e o fim dentro do período do painel (o período sem venda pode ter começado antes); fim nulo: ainda sem venda. */
+      inicio: string;
+      fim: string | null;
+      segundos: number;
+      /** A estimativa em décimos de unidade (a soma dos canais); nulo sem base ou sem os pedidos (o financeiro, L2). */
+      decimos: number | null;
+      /** A estimativa em R$ (nulo sem o dinheiro ou sem base). */
+      centavos: number | null;
+    }
   | { tipo: "pedido"; pedidoId: number; quando: string; canal: CanalDoRelatorio; nomeDoCanal: string; quantidade: number; valorCentavos: number | null }
   | { tipo: "dia"; dia: string; valorCentavos: number }
   | {
@@ -320,6 +382,8 @@ export type LinhaDaListaDeOrigem =
 
 export type ListaDeOrigem = {
   alvo: AlvoDaOrigem;
+  /** Estoque: o item está em contagem (cega) e a lista vem vazia, sem a soma (L1 da 2ª revisão do PR 761). */
+  emContagem?: boolean;
   serie: SerieDaOrigem;
   /** "Vendas", "Pedidos", "11h", o nome do produto. */
   titulo: string;
@@ -329,16 +393,29 @@ export type ListaDeOrigem = {
   ateAs: string | null;
   de: string;
   ate: string;
-  forma: "pedidos" | "dias" | "cancelamentos" | "descontos" | "rodadas" | "entregas" | "preparos";
+  forma: "pedidos" | "dias" | "cancelamentos" | "descontos" | "rodadas" | "entregas" | "preparos" | "semVenda" | "estoqueItens" | "estoqueMovimentos" | "ocupacoes";
   /**
    * A soma da lista inteira (todas as páginas): é o número do painel. Nulos quando o cargo não vê. `eventos`: quantos
    * cancelamentos ou descontos (nulo nas vendas).
    */
   /**
    * Tempos: `segundos` é a soma dos atrasos (rodadas, entregas) ou dos preparos; `atrasadas`, quantas da lista atrasaram (o
-   * atraso médio é sempre só delas: B1 da revisão do PR 742).
+   * atraso médio é sempre só delas: B1 da revisão do PR 742). Venda perdida: `segundos` sem venda e `decimos` da estimativa.
    */
-  soma: { centavos: number | null; pedidos: number | null; quantidade: number | null; eventos: number | null; segundos?: number | null; atrasadas?: number | null };
+  soma: {
+    centavos: number | null;
+    pedidos: number | null;
+    quantidade: number | null;
+    eventos: number | null;
+    segundos?: number | null;
+    atrasadas?: number | null;
+    /** Salão: das ocupações da lista, quantas já fecharam (os `segundos` são só delas; o tempo médio = segundos ÷ fechadas). */
+    fechadas?: number | null;
+    decimos?: number | null;
+    /** Estoque: a soma em q4 (o consumo do item ou, na sobra, o produzido) e a sobra em q4. */
+    q4?: number | null;
+    sobraQ4?: number | null;
+  };
   pagina: number;
   paginas: number;
   linhas: LinhaDaListaDeOrigem[];
@@ -383,6 +460,12 @@ export function enderecoDaOrigem(f: FiltroDosPaineis, alvo: Omit<PedidoDaOrigem,
   if (alvo.situacao !== undefined) p.set("situacao", alvo.situacao);
   if (alvo.estacaoId !== undefined) p.set("estacao", String(alvo.estacaoId));
   if (alvo.turnoId !== undefined) p.set("turno", String(alvo.turnoId));
+  if (alvo.dia !== undefined) p.set("data", alvo.dia);
+  if (alvo.area !== undefined) p.set("area", alvo.area);
+  if (alvo.itemId !== undefined) p.set("item", String(alvo.itemId));
+  if (alvo.acabando) p.set("acabando", "1");
+  if (alvo.mesa !== undefined) p.set("mesa", alvo.mesa);
+  if (alvo.fechadas) p.set("fechadas", "1");
   if (alvo.pagina && alvo.pagina > 1) p.set("pagina", String(alvo.pagina));
   if (alvo.instante) p.set("instante", alvo.instante);
   return `/api/paineis/origem?${p.toString()}`;
@@ -395,6 +478,11 @@ export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
     const v = sp.get(k);
     if (v !== null) o[k] = v;
   }
+  if (sp.get("data") !== null) o.dia = sp.get("data");
+  if (sp.get("area") !== null) o.area = sp.get("area");
+  if (sp.get("acabando") !== null) o.acabando = sp.get("acabando") === "1";
+  if (sp.get("mesa") !== null) o.mesa = sp.get("mesa");
+  if (sp.get("fechadas") !== null) o.fechadas = sp.get("fechadas") === "1";
   for (const [k, campo] of [
     ["hora", "hora"],
     ["produto", "produtoId"],
@@ -405,6 +493,7 @@ export function pedidoDoEndereco(sp: URLSearchParams): Record<string, unknown> {
     ["pessoa", "pessoaId"],
     ["estacao", "estacaoId"],
     ["turno", "turnoId"],
+    ["item", "itemId"],
   ] as const) {
     const v = sp.get(k);
     if (v !== null) o[campo] = /^[0-9]{1,10}$/.test(v) ? Number(v) : v;
@@ -443,9 +532,10 @@ export type PaineisDeTempos = {
   cozinha: (PrazoDoPainel & { pendentes: number }) | null;
   /**
    * Prometido x realizado da entrega (loja online), por pedido entregue no período; o atraso médio da cozinha e da rua.
-   * Nulo sem os pedidos, para quem só vê o salão, ou com um canal que não é o delivery.
+   * Nulo sem os pedidos, para quem só vê o salão, ou com um canal que não é o delivery. `semPrevisao`: quantas entregas do
+   * período ficaram fora da conta por não ter a estimativa do envio gravada.
    */
-  entregas: (PrazoDoPainel & { cozinhaMedioS: number; ruaMedioS: number }) | null;
+  entregas: (PrazoDoPainel & { cozinhaMedioS: number; ruaMedioS: number; semPrevisao: number }) | null;
   /** O tempo real de preparo (do "Em preparo" ao "Pronto"), por produto, estação e turno (nulo sem os pedidos). */
   preparo: { amostras: number; mediaS: number; porProduto: PreparoDoPainel[]; porEstacao: PreparoDoPainel[]; porTurno: PreparoDoPainel[] } | null;
 };
@@ -474,5 +564,213 @@ export function enderecoDosTempos(f: FiltroDosPaineis): string {
     p.set("ate", f.ate);
   }
   if (f.canal) p.set("canal", f.canal);
+  return `/relatorios/paineis?${p.toString()}`;
+}
+
+// ---------------------------------------------------------------- Venda perdida (PR 4 da E33)
+
+/** Os canais do "sem venda" (os da disponibilidade, RC-09): a loja (balcão, mesa, retirada, totem) e o delivery. */
+export type CanalDoSemVenda = "loja" | "delivery";
+export const NOME_DO_CANAL_DO_SEM_VENDA: Readonly<Record<CanalDoSemVenda, string>> = { loja: "Loja", delivery: "Delivery" };
+export const NOME_DO_MOTIVO_DO_SEM_VENDA: Readonly<Record<"esgotado" | "acabou", string>> = { esgotado: "Esgotado (estoque)", acabou: "Acabou (produção)" };
+/** Quantas semanas a estimativa olha para trás (H4: as 4 últimas, no mesmo dia da semana e na mesma hora). */
+export const SEMANAS_DA_ESTIMATIVA = 4;
+
+/** Um produto que ficou sem venda no período: quanto tempo, quantas vezes e a estimativa (com base). */
+export type ProdutoSemVenda = {
+  produtoId: number;
+  nome: string;
+  segundos: number;
+  vezes: number;
+  /** Quantas das vezes ficaram sem base (fora da estimativa). */
+  semBase: number;
+  /** Nulo sem os pedidos (o financeiro vê o tempo e o R$, sem unidades; L2 da revisão do PR 749). */
+  decimos: number | null;
+  centavos: number | null;
+};
+export type DiaSemVenda = { dia: string; produtos: number; vezes: number; segundos: number };
+
+export type PaineisDeVendaPerdida = {
+  filtro: FiltroDosPaineis;
+  vista: VistaDosPaineis;
+  de: string;
+  ate: string;
+  anteriorDe: string;
+  anteriorAte: string;
+  comparacao: string;
+  agora: string;
+  fuso: string;
+  hoje: string;
+  /**
+   * O tempo sem venda (segundos) e quantas vezes, por produto, juntando os canais (a união dos horários; B1 da revisão do PR
+   * 749); quantos produtos; e a estimativa, que soma os canais (décimos de unidade, nulo sem os pedidos; e R$), sem as vezes
+   * sem base.
+   */
+  segundos: NumeroComparado;
+  vezes: NumeroComparado;
+  produtos: NumeroComparado;
+  decimos: NumeroComparado | null;
+  /** Nulo sem o dinheiro. */
+  centavos: NumeroComparado | null;
+  /** Quantas vezes do período atual ficaram sem base. */
+  semBase: number;
+  porProduto: ProdutoSemVenda[];
+  porDia: DiaSemVenda[];
+};
+
+/** "12,5" a partir de 125 décimos. */
+export const textoDeDecimos = (d: number) => (d / 10).toLocaleString("pt-BR", { minimumFractionDigits: d % 10 === 0 ? 0 : 1, maximumFractionDigits: 1 });
+
+/** O endereço do painel da venda perdida (só período e canal). */
+export function enderecoDaVendaPerdida(f: FiltroDosPaineis): string {
+  const p = new URLSearchParams();
+  p.set("painel", "venda-perdida");
+  if (f.periodo !== "hoje") p.set("periodo", f.periodo);
+  if (f.periodo === "personalizado" && f.de && f.ate) {
+    p.set("de", f.de);
+    p.set("ate", f.ate);
+  }
+  if (f.canal) p.set("canal", f.canal);
+  return `/relatorios/paineis?${p.toString()}`;
+}
+
+// ---------------------------------------------------------------- Estoque (PR 6 da E33)
+
+/** Um item do estoque numa área: o consumo do período, o estoque médio, o giro, o de agora e para quantos dias dá. */
+export type ItemDoGiro = {
+  itemId: number;
+  area: AreaDoEstoqueDoPainel;
+  nomeDaArea: string;
+  nome: string;
+  /** g, ml ou un. */
+  unidade: string;
+  /**
+   * Contagem aberta do item nesta área e o cargo conta às cegas (sem `estoque.desfazer`): o médio, o livre, o giro e os dias
+   * vêm nulos, o item fica no fim da lista e não entra em "acabam logo" (B1 da revisão do PR 761).
+   */
+  emContagem: boolean;
+  /** Quantidades em décimos de milésimo (q4, como o estoque guarda): o consumo é o número que a lista do item soma. */
+  consumoQ4: number;
+  /** O estoque médio do período (com tudo: em uso, guardado, bloqueado e vencido). */
+  medioQ4: number | null;
+  /** O livre no instante (em uso e guardado, sem bloqueado e sem vencido); nulo no período anterior (L3). */
+  hojeQ4: number | null;
+  /** Consumo ÷ estoque médio, com 2 casas (texto); nulo sem estoque médio. */
+  giro: string | null;
+  /**
+   * O livre ÷ o consumo por dia (como a reposição), com 1 casa (texto); nulo sem consumo. O consumo por dia divide pelos
+   * dias desde o primeiro consumo do item, até no máximo 28 (`diasDeMovimento`; L2 da 2ª revisão do PR 761).
+   */
+  dias: string | null;
+  /** Por quantos dias o consumo foi dividido (até 28; menos: o item tem menos de 28 dias de movimento). Nulo no anterior. */
+  diasDeMovimento: number | null;
+};
+/** Sobra de produção x produzido (D6), por preparo da casa numa área. */
+export type SobraDoPreparo = {
+  itemId: number;
+  area: AreaDoEstoqueDoPainel;
+  nomeDaArea: string;
+  nome: string;
+  unidade: string;
+  /** Contagem aberta do preparo na área e o cargo conta às cegas: as quantidades vêm nulas ("em contagem"; L2 da revisão do PR 766). */
+  emContagem: boolean;
+  produzidoQ4: number | null;
+  sobraQ4: number | null;
+  /** Sobra ÷ produzido, em décimos de por cento (texto "12,5"); nulo sem produção. */
+  porcento: string | null;
+  /** O valor da sobra descartada (custo médio do lançamento); nulo sem `custos.ver` e todas as áreas. */
+  sobraCentavos: number | null;
+};
+export type AreaDoEstoqueDoPainel = "cozinha" | "bebidas_salao" | "cafeteria" | "sorvete";
+/** Até quantos dias de estoque o item "acaba logo" (H29). */
+export const DIAS_PARA_ACABAR = 3;
+
+export type PaineisDeEstoque = {
+  filtro: FiltroDosPaineis & { area?: AreaDoEstoqueDoPainel };
+  vista: VistaDosPaineis;
+  de: string;
+  ate: string;
+  /** Com que a lista da gaveta compara (a lista do período anterior; o painel do estoque não tem o número anterior). */
+  comparacao: string;
+  agora: string;
+  fuso: string;
+  hoje: string;
+  /** As áreas que o cargo vê (vazio: não cuida de nenhuma área do estoque; o painel fica sem números). */
+  areas: AreaDoEstoqueDoPainel[];
+  /** Quantos dias de consumo os dias de estoque usam (fixo, como a reposição; L2 da revisão do PR 761). */
+  diasDoConsumo: number;
+  /** Quantos itens tiveram consumo e, deles, quantos acabam em até `DIAS_PARA_ACABAR` dias. */
+  itensComConsumo: number;
+  acabando: number;
+  /** Os itens com consumo (os que acabam primeiro antes). */
+  giro: ItemDoGiro[];
+  sobra: SobraDoPreparo[];
+  /** A soma da sobra de todos os preparos, em R$ (nulo sem o valor). */
+  sobraCentavos: number | null;
+};
+
+/** "1.234,5" a partir de q4 (décimos de milésimo), até 4 casas, sem zeros à direita. */
+export function textoDeQ4(q4: number): string {
+  return (q4 / 10_000).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
+}
+
+/** O endereço do painel do estoque (só período e área). */
+export function enderecoDoEstoque(f: FiltroDosPaineis & { area?: AreaDoEstoqueDoPainel }): string {
+  const p = new URLSearchParams();
+  p.set("painel", "estoque");
+  if (f.periodo !== "hoje") p.set("periodo", f.periodo);
+  if (f.periodo === "personalizado" && f.de && f.ate) {
+    p.set("de", f.de);
+    p.set("ate", f.ate);
+  }
+  if (f.area) p.set("area", f.area);
+  return `/relatorios/paineis?${p.toString()}`;
+}
+
+// ---------------------------------------------------------------- Salão (PR 7 da E33)
+
+/** Uma mesa no período: quantas ocupações, o tempo somado e o médio. */
+/** `segundos` e `mediaS`: só das ocupações já fechadas (`mediaS` nulo sem nenhuma fechada). */
+export type MesaDoPainel = { mesa: string; nome: string; ocupacoes: number; fechadas: number; segundos: number; mediaS: number | null };
+/** As ocupações que começaram naquela hora e o giro (ocupações ÷ mesas ÷ dias do período, 2 casas, texto). */
+export type HoraDoSalao = { hora: number; ocupacoes: number; giro: string };
+
+export type PaineisDoSalao = {
+  filtro: FiltroDosPaineis;
+  vista: VistaDosPaineis;
+  de: string;
+  ate: string;
+  anteriorDe: string;
+  anteriorAte: string;
+  comparacao: string;
+  agora: string;
+  fuso: string;
+  hoje: string;
+  /** Quantas mesas a loja tem (o mapa do salão). */
+  mesas: number;
+  /** Nulos sem os pedidos (o financeiro): o salão são listas de pedidos de mesa. */
+  ocupacoes: NumeroComparado | null;
+  /**
+   * Tempo médio da mesa ocupada (segundos), só das já fechadas: hoje, as fechadas até o instante; no anterior, as fechadas até
+   * a mesma hora (B1 da revisão do PR 767).
+   */
+  mediaS: NumeroComparado | null;
+  /** Quantas ocupações já fecharam (as do tempo médio); zero: a tela diz "Ainda sem fechar", não "0 s" (L1 da 2ª revisão do PR 767). */
+  fechadas: NumeroComparado | null;
+  /** Das ocupações do período, as ainda abertas no instante (contam nas ocupações, fora do tempo médio). */
+  emAndamento: number | null;
+  porHora: HoraDoSalao[] | null;
+  porMesa: MesaDoPainel[] | null;
+};
+
+/** O endereço do painel do salão (só período). */
+export function enderecoDoSalao(f: FiltroDosPaineis): string {
+  const p = new URLSearchParams();
+  p.set("painel", "salao");
+  if (f.periodo !== "hoje") p.set("periodo", f.periodo);
+  if (f.periodo === "personalizado" && f.de && f.ate) {
+    p.set("de", f.de);
+    p.set("ate", f.ate);
+  }
   return `/relatorios/paineis?${p.toString()}`;
 }

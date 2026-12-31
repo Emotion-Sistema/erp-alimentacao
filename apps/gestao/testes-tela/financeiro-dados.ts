@@ -2,7 +2,9 @@
  * Dados fictícios dos testes de tela do financeiro (E21 parte 1, decisão 0044), feitos pelo caminho de verdade (o domínio,
  * como o caixa faria): um caixa que recebe em dinheiro, crédito Visa e na conta de dois funcionários, com uma quitação, e
  * fecha certo (conferido pelo sistema); outro que fecha com falta (espera o gerente); um dos funcionários desligado com
- * saldo. Depois, a volta do worker lança no financeiro (sem digitação). Escreve o resultado em JSON na saída.
+ * saldo. Depois, a volta do worker lança no financeiro (sem digitação). E um pagamento do totem pelo provedor (sem caixa; E30 PR
+ * 10), gravado direto no banco de teste com os gatilhos desligados (o caminho do totem está nos testes do domínio), que a
+ * volta do worker lança como o "dia do totem" de hoje. Escreve o resultado em JSON na saída.
  * Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/financeiro-dados.ts
  */
 import { randomUUID } from "node:crypto";
@@ -18,6 +20,7 @@ import {
   enviarRodada,
   fecharCaixa,
   lancarFechamentosConferidos,
+  lancarPagamentosSemCaixa,
   lancarItem,
   quitarContaDoFuncionario,
   receberPagamento,
@@ -101,6 +104,28 @@ try {
   // A volta do worker (nos testes de tela não há worker rodando).
   await lancarFechamentosConferidos(db);
 
+  // Sem caixa (E30 PR 10): um cartão presencial do totem, pago pelo provedor há um minuto (só no banco de teste, com os gatilhos
+  // desligados). A volta do worker com o relógio na madrugada de amanhã lança o dia de hoje do totem.
+  const unidade = gerente.unidadeId!;
+  const totemCentavos = 4290;
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${unidade}, 'retirada', 'loja', ${gerente.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+    const o = (
+      await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
+        VALUES (${p}, ${`tela-fin-totem-${s}`}, 'retirada', ${totemCentavos}, 0, 0, ${totemCentavos}, 'totem', 1) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    const lp = (
+      await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos, estado, txid, id_pagamento, valor_pago_centavos, pago_em, encerrado_em, motivo)
+        VALUES (${o}, 'cartao_presencial', 'simulador', ${totemCentavos}, 'pago', ${`TELAFIN${o}${s}`.replace(/[^A-Za-z0-9]/g, "")}, ${`TELAFINP${o}${s}`.replace(/[^A-Za-z0-9]/g, "")}, ${totemCentavos},
+          now() - interval '1 minute', now() - interval '1 minute', 'pago') RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pagamento_id, em)
+      VALUES (${p}, NULL, 'credito', ${totemCentavos}, ${`loja-pagamento-tela-${lp}`}, NULL, ${lp}, now() - interval '1 minute')`.execute(trx);
+  });
+  const amanha = (await sql<{ t: Date }>`SELECT (((now() AT TIME ZONE u.fuso_horario)::date + 1)::timestamp + interval '10 minutes') AT TIME ZONE u.fuso_horario AS t FROM unidade u WHERE u.id = ${unidade}`.execute(db)).rows[0]!.t;
+  await lancarPagamentosSemCaixa(db, { agora: amanha });
+
   console.log(
     JSON.stringify({
       sessaoId: um.sessaoId,
@@ -112,6 +137,7 @@ try {
       recebidoCentavos: 8250,
       fernanda: { id: fernandaId, nome: fernanda.nome, saldoCentavos: 1300 },
       gustavo: { id: gustavoId, nome: gustavo.nome, saldoCentavos: 1200 },
+      totemCentavos,
     }),
   );
 } finally {

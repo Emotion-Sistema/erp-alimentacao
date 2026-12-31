@@ -768,10 +768,22 @@ desconto de funcionário).
    `permissoesDoTotem` recusa a inserção sem as colunas.
 3. Nenhuma permissão em sequência para a loja e o totem (a identidade GENERATED ALWAYS não pede permissão na sequência a quem
    insere sem o id; nenhuma tabela deles tem `serial`, e nenhuma função que eles alcançam sem SECURITY DEFINER usa sequência).
+   Isso **dificulta**, mas não impede, gastar a sequência (revisão do PR 750, L1): o INSERT permitido também gasta um número a
+   cada linha, e um INSERT que falha (recusado por um gatilho ou desfeito) gasta o número do mesmo jeito; na revisão, cerca de
+   1 milhão de números em 12 s. Uma sequência integer (pedido, rodada, item, ticket) ainda chega ao fim, só mais devagar.
+   **Pendência (não feita):** passar essas colunas para `bigint` ou criar um alarme de sequência alta (por exemplo, acima de
+   metade do máximo, aviso urgente à gerência).
 4. Uma linha de código: a avaliação da reposição (`estoque-reposicao-estado.ts`, que a baixa do pedido online chama no papel da
    loja) não grava mais `atualizado_em` na inserção (o padrão da coluna) e põe `clock_timestamp()` na mudança, como antes.
 5. A migração 0203 troca os GRANTs quando o papel existe, com `lock_timeout`; a volta devolve exatamente os de antes (as tabelas
    inteiras, o USAGE em todas as sequências menos a da matrícula, e o do totem nas das tabelas dele).
+
+**Se a implantação falhar depois de migrar (revisão do PR 750, L2).** A volta automática do atualizador
+(`infra/homologacao/atualizar.sh`, função `voltar`) troca o código e NÃO desfaz o banco nem roda o `migrar` da versão antiga. A
+loja antiga grava `atualizado_em` na inserção da avaliação da reposição (`estoque_reposicao_estado`), coluna que a loja deixou de
+poder inserir: a baixa do pedido online pela loja (o pagar na entrega e a fatura inteira) falha inteira, sem gravar nada. O
+conserto é rodar o `migrar` da versão ANTIGA (`compose <versão antiga> run --rm migrar`): o `papeis.ts` dela reaplica as
+permissões daquela versão e devolve o INSERT da coluna; a 0203 não precisa ser revertida. Registrado na skill `publicar`.
 
 **O que ficou com hora escrita pelo código** (não é a hora que o banco preenche; o próprio código calcula): os prazos
 (`expira_em` do código de entrada, da reserva, da cobrança e do Pix simulado), a janela dos contadores de limite (`janela`, que a
@@ -797,3 +809,532 @@ o funcionário do desconto, o ponto de venda, a anonimização do contato, o est
 onde o gatilho continua alcançável, o mesmo ataque só com as colunas da loja ainda bate no gatilho. `loja-papel.teste.ts` e
 `ensaio-local.sh`: as funções alcançadas contam também a inserção e a mudança por coluna; o ensaio confere os 4 papéis públicos
 (tabela inteira, id, hora e sequências) e a loja tentando o próximo id da auditoria e do movimento e um número de pedido.
+
+## Adendo S4 (30/12/2026, migração 0208): a loja só mexe no estoque na baixa e na reserva do próprio pedido online (RC-01)
+
+**O furo.** Condição: alguém executar SQL como a loja (`erp_loja`), com o processo invadido. A loja tinha INSERT em
+`estoque_movimento` com as colunas `chave` e `assinatura` (papeis-regras.ts) e lia a rodada aberta do balcão. A chave da baixa
+de uma rodada é `pedido_rodada:<id>:<criada_em em microssegundos>` (pedidos.ts). O revisor provou, e a reprodução em PostgreSQL
+real com o papel da loja confirmou:
+- **Com a assinatura errada:** a loja grava o movimento com a chave da rodada aberta do balcão; quando o atendente toca em
+  enviar, recebe "Este lançamento já foi gravado com outros dados" (duas vezes seguidas, igual). O movimento não se apaga: a
+  rodada fica presa. Dá para repetir em cada rodada aberta.
+- **Com a assinatura CERTA (o cenário que faltava testar):** a assinatura é um resumo da ficha técnica e do número do pedido
+  (estoque.ts, `assinar`), e dá para calcular. O envio do atendente responde normalmente (`repetido: false`), cria o ticket e a
+  rodada vai para a cozinha ENVIADA, ligada ao movimento plantado, que não tem linha nenhuma: o estoque NÃO baixa (na
+  reprodução, a carne ficou em 500000 g antes e depois). Sem erro, sem aviso: o pior dos dois. Fere o RC-01.
+- **O resto do estoque (A5 e A6 da sondagem):** a loja gravava uma entrada inventada inteira (movimento, linha, item do
+  movimento, saldo e total do item batendo entre si: estoque que não existe, invisível para `conferirEstoque`) e mudava o saldo
+  direto.
+- **A reserva ("algo parecido"):** a loja reservava a rodada aberta do balcão (o atendente não lançava nem tirava mais item: "A
+  rodada está reservada aguardando o pagamento", até a reserva vencer, e de novo) e soltava a reserva do Pix de outro cliente
+  ainda esperando o pagamento.
+
+**A correção (no molde da 0182).** Gatilhos só para `current_user = 'erp_loja'` (o WHEN é avaliado na gravação: o que as
+funções do sistema gravam roda como o dono e não entra), funções SECURITY DEFINER com o caminho de busca fixo, só leitura, sem
+EXECUTE para ninguém:
+1. **Na hora** (`loja_estoque_na_hora`, BEFORE):
+   - `estoque_movimento`: só a baixa de consumo (motivo venda, origem o pedido) com a chave EXATA de uma rodada ainda ABERTA de
+     um pedido online da loja (canal delivery, aberto pelo autor técnico), a origem sendo o pedido daquela rodada, o autor
+     técnico da loja, com assinatura e nada mais preenchido (observação, estorno, correção, fornecedor, nota, ficha, previsto,
+     contagem, recebido por).
+   - `estoque_movimento_linha` e `estoque_movimento_item`: só da baixa da loja gravada NESTA transação (`xmin` igual ao
+     `pg_current_xact_id()`: uma baixa de antes, de outro pedido ou do worker, não recebe linha). A linha só sai do em uso, ou
+     é a passagem automática do guardado para o em uso; nunca de lote bloqueado nem de lote de outro item. O item do movimento
+     só sai (quantidade e valor nunca sobem), sem valor informado nem custo estimado.
+   - `estoque_item`: nasce vazio; muda só o total (quantidade e valor), e só pelo item do movimento da baixa desta transação
+     (o antes mais a diferença dá o depois gravado nele); o último custo e o resto não mudam.
+   - `estoque_reserva`: só a rodada ABERTA criada nesta transação (o "Pagar"), de um pedido online da loja, pelo autor técnico.
+     `estoque_reserva_linha`: só da reserva feita nesta transação.
+   - `estoque_reserva_fim`: só a reserva de um pedido online da loja (com o `loja_pedido` online), pelo autor técnico; solta,
+     ou convertida na baixa desta transação da MESMA rodada (ou sem baixa, quando nada da rodada tem ficha que baixe).
+2. **No fim da transação** (`loja_estoque_no_fim`, gatilho de restrição adiado; só lê): a baixa terminou ligada à rodada da
+   chave, ENVIADA (estava aberta na gravação do movimento: o envio foi nesta transação) e com o `loja_pedido` online; cada
+   passagem automática fecha em zero no lote e na área; o pedaço do saldo que a loja mexeu é igual à soma das linhas dele; a
+   reserva só é convertida no envio desta transação (a rodada mudou agora para enviada, com a baixa dela) e só é solta com a
+   cobrança do pedido encerrada (nenhuma "criando" nem "aguardando").
+
+Com isso a loja só consegue BAIXAR estoque, e só dentro do envio do próprio pedido online ("na entrega" ou "fatura inteira";
+as outras condições do envio continuam na 0182). O envio verdadeiro do balcão e o do worker (Pix e cartão) não passam por esses
+gatilhos (outro papel). Os gatilhos adiados são de tabelas do estoque, gravadas antes de a rodada virar enviada: disparam antes
+do da senha do balcão (o inventário de `senha-do-dia.teste.ts` não muda).
+
+**Hipóteses (explícitas, reversíveis).**
+- **S4-H1.** "Nesta transação" pelo `xmin`. A loja não usa SAVEPOINT nesses caminhos; uma linha gravada dentro de um SAVEPOINT
+  teria outro `xmin` e seria recusada (falha alta, nunca silenciosa: um caminho novo assim fica vermelho nos testes).
+- **S4-H2.** A loja só reserva no "Pagar" (a rodada nasce na mesma transação). Reservar de novo uma rodada antiga pela loja
+  precisaria de outro adendo.
+
+**Limites conhecidos (ficam para depois).**
+- **L1.** Dentro do envio do próprio pedido online, a quantidade e o valor da baixa não são conferidos contra a ficha (o mesmo
+  limite L1 da S1): a loja pode baixar a mais, ou com o valor zerado (o custo médio do que sobra sobe). E a baixa pode ser
+  ZERO (revisão do PR 760, L2): a loja grava a baixa sem nenhuma linha (ou não baixa o item) e o pedido dela vai para a cozinha
+  sem baixar o estoque. Nunca cria estoque. Fecha na S5 (a baixa e a reserva conferidas pela ficha).
+- **L2.** A reserva do próprio "Pagar" pode ter linhas maiores do que a ficha pede (revisão do PR 760, L1): uma reserva gigante
+  segura o livre para venda daquele item por até 1 hora (o teto da reserva), e o balcão para de vender o item nesse tempo (o
+  supervisor pode liberar a venda sem saldo, como em qualquer falta). O pedido aparece na gestão. Fecha na S5.
+- **L3.** A loja ainda muda o estado da cobrança de outro cliente (UPDATE em `loja_pagamento`; os gatilhos só recusam o "pago"):
+  encerrando a cobrança, a reserva dele pode ser solta. É outra regra (a cobrança), fora daqui.
+- **L4.** `estoque_reposicao_estado` e `estoque_reposicao_evento` (a avaliação da reposição que a baixa chama) continuam sem
+  gatilho para a loja: ela poderia gravar uma situação falsa (um aviso de repor a menos ou a mais). Fica para a limpeza do UPDATE
+  por coluna (limite da S3).
+- O definitivo continua o mesmo da S1: o envio desses dois casos por função estreita (SECURITY DEFINER) ou pelo worker, tirando
+  da loja o INSERT direto no estoque.
+- **Risco (revisão do PR 760, L4).** O saldo de cada pedaço que a baixa da loja toca tem de ser igual à soma das linhas dele, e o
+  total do item igual à soma dos saldos. Se um lote ficar diferente da soma por OUTRO motivo (um erro antigo, um conserto à mão
+  no banco), toda baixa da loja que tocar aquele pedaço é recusada: a loja para de vender aquele item (o "Pagar" falha inteiro,
+  sem gravar nem cobrar) até o estoque ser acertado. `conferirEstoque` mostra o pedaço diferente; o balcão continua vendendo.
+
+**Revisão do PR 760 (30/12/2026), L3: a linha a mais.** O revisor provou que uma linha a mais de carne (-7 g) na baixa da
+própria loja passava: o saldo só era conferido quando a loja o mudava. Agora, no fim da transação, para CADA linha gravada pela
+loja: o pedaço do saldo dela é a soma das linhas dele, o item do movimento existe e é a soma das linhas do item no movimento, e o
+total do item é a soma dos saldos dele. Teste: a linha de -7 g sozinha, só com o item do movimento, com o saldo e o item errado,
+e com o saldo e o item certos mas sem o total, todas recusadas. Sabotagens: sem o saldo da linha e sem o total do item ficam
+vermelhas; as duas do item do movimento (existir e ser a soma) ficam verdes sozinhas, porque o total do item só muda pelo item
+do movimento (o gatilho da hora) e tem de bater com os saldos: são defesa a mais, sem teste que as deixe vermelhas sozinhas.
+
+**Testes.** `packages/dominio/testes/loja-estoque-so-da-propria-baixa.teste.ts` (papéis reais `erp_loja` e `erp_worker`): os dois
+cenários do revisor recusados e o envio do atendente depois baixa UMA vez pela ficha (repetir não baixa de novo); a chave certa
+no próprio pedido online esperando o Pix recusada no fim e o worker baixa uma vez; a chave com o instante errado, a origem de
+outro pedido, o motivo, o autor, a observação, sem assinatura e sem chave; a entrada inventada, o saldo (mais, menos, pedaço
+novo) e o total do item (quantidade, valor, último custo) mudados direto; linha e item numa baixa já gravada (a do balcão, e a
+do Pix confirmado pelo worker, com o MESMO autor técnico da loja: só o `xmin` recusa); dentro da baixa
+montada à mão pela loja, a linha que entra no em uso, a do guardado positiva, o lote bloqueado, o lote de outro item, o item
+do movimento que sobe e a passagem que não fecha em zero; a reserva do balcão (o atendente continua lançando), a de um pedido
+online de antes, a linha numa reserva alheia; soltar, converter com um movimento qualquer, converter sem baixa e soltar com
+outro autor a reserva do Pix de outro cliente, e a reserva do balcão; e os caminhos verdadeiros: o pagar na entrega pela loja
+(do em uso e usando o guardado, com a passagem automática), a reserva convertida pela loja, o Pix confirmado pelo worker com a
+reserva convertida, o Pix encerrado sem pagamento pela loja com a reserva solta. `packages/banco/testes/migracao-0208.teste.ts`:
+ida (os 12 gatilhos, as 5 funções SECURITY DEFINER com o caminho fixo, sem EXECUTE para ninguém, todos com o WHEN da loja), volta
+EXATA (todos os gatilhos e funções do esquema iguais aos de antes) e ida de novo. `ensaio-local.sh`: a loja tentando a baixa de
+uma rodada que não é dela e soltando uma reserva que não é dela. Permissões dos papéis: nenhuma muda. Sabotagens, por cópia de
+segurança, cada uma desfeita: 21 regras tiradas uma por vez (sem gatilho nenhum, a chave exata, a rodada aberta do pedido da loja,
+o canal e o autor, as colunas a mais, o fim do movimento, o `xmin`, o formato da linha, o lote do mesmo item, o item do movimento,
+o total do item, a passagem em zero, o saldo igual às linhas, a reserva da rodada criada agora, a linha da reserva, o pedido e o
+autor no fim da reserva, a conversão pela baixa da mesma rodada e no envio, a cobrança encerrada para soltar): todas vermelhas,
+menos uma condição repetida (a chave nula, que o EXISTS da rodada já recusava), que saiu do código.
+Na primeira rodada dos testes da loja caiu a fatura inteira com combo (`loja-preco.teste.ts`): a reserva convertida sem baixa
+(nada da rodada com ficha que baixe) era recusada; a regra foi corrigida (convertida sem movimento vale, conferida no fim).
+
+## Adendo S5 (30/12/2026, migração 0211): a baixa e a reserva da loja conferidas pela ficha técnica (RC-01, RC-09)
+
+**O furo (limites L1 e L2 da S4).** Condição: alguém executar SQL como a loja (`erp_loja`). Depois da 0208 a loja só mexe no
+estoque na baixa e na reserva do PRÓPRIO pedido online, mas a quantidade não era conferida contra a ficha técnica:
+- a reserva do "Pagar" podia ser gigante (segura o livre para venda do item por até 1 hora; o balcão para de vender o item, e
+  o supervisor pode liberar a venda sem saldo);
+- a baixa do envio podia ser ZERO (o pedido vai para a cozinha sem baixar o estoque) ou maior ou menor que a ficha.
+
+**A correção.** O banco faz a conta da ficha, como o código faz, e confere no fim da transação (gatilhos de restrição adiados,
+só para `current_user = 'erp_loja'`, funções SECURITY DEFINER com o caminho de busca fixo, sem EXECUTE para ninguém):
+1. `loja_consumo_da_rodada(rodada)`: o que a ficha técnica da rodada pede do estoque, a mesma conta de `montarConsumo`
+   (pedidos.ts), `consumosDasFichas` (fichas.ts) e `analisarFichas` (fichas-comum.ts), item vivo a item vivo:
+   - as partes (no combo, o produto e o tamanho de cada opção escolhida; senão, o produto e o tamanho escolhido), vezes a
+     quantidade do item, na área do tipo de produção do produto da parte; os adicionais escolhidos (a quantidade dele vezes a
+     do item), na área do tipo do produto do item (no combo, nenhuma);
+   - a ficha de cada parte (a do tamanho, se ele tem ficha ativa; senão, a do produto) e a do adicional. Sem ficha, ou com a
+     "ficha pendente" do código (desligada, sem versão, com pendência anotada, sem itens, sem rendimento, item sem quantidade,
+     ingrediente ou preparo desligado, preparo incompleto, circular ou com mais de 8 níveis, ou o que ela descreve fora do
+     cardápio): sem baixa;
+   - o consumo direto da versão atual (cada ingrediente ou preparo somado e dividido pelo rendimento) vezes as vezes do alvo, em
+     fração EXATA; a área, sem a do alvo, é a do ingrediente (ou a do preparo no estoque, ou cozinha);
+   - somado por item do estoque e área em fração exata e arredondado UMA vez em 4 casas, meio para cima (`q4DaFracao`); fica
+     só o positivo. A escolha do item tem de ter preço no cardápio do delivery (`loja_preco_do_item`, 0078), como o código pede.
+2. `loja_reserva_pela_ficha` (na reserva que a loja grava): as linhas são EXATAMENTE a conta (item, área e quantidade; nem a
+   mais, nem a menos, nem zero).
+3. `loja_so_o_proprio_baixa_pela_ficha` (na rodada que a loja manda para a cozinha, o mesmo evento dos outros adiados da rodada,
+   antes da senha do balcão): as linhas de saída da baixa (sem a passagem automática, que fecha em zero pela 0208) são
+   EXATAMENTE a conta; sem nada a baixar, sem baixa (e com algo a baixar, a baixa é obrigatória).
+
+Vale para os caminhos em que a loja grava: o pagar na entrega (reserva e baixa), a fatura inteira do convênio (reserva e
+baixa), o Pix e o cartão (a reserva; a baixa é do worker, outro papel), o combo e a troca de pontos do Clube (os prêmios são
+itens comuns da rodada).
+
+**Hipóteses (explícitas, reversíveis).**
+- **S5-H1.** A conta usa a ficha de AGORA (a do fim da transação). Se a gestão salvar uma versão nova da ficha bem no meio de
+  um "Pagar", o banco pode achar uma conta diferente da do código e recusar. Desde a revisão do PR 764 (L2), o "Pagar" tenta
+  mais uma vez sozinho, numa transação nova, e a segunda tentativa já lê a ficha nova. Recusado de novo, nada é gravado nem
+  cobrado, o cliente recebe "O cardápio mudou agora. Confira e toque em Pagar de novo." (409, nunca 500) e a gerência recebe o
+  alerta `loja_online.ficha_divergente`, como o do preço divergente, só com os números dos produtos (nenhum dado do cliente).
+  Nunca baixa errado em silêncio.
+- **S5-H2.** O banco e o código têm de fazer a MESMA conta. Mudar a regra da baixa no código (pedidos.ts, fichas.ts,
+  fichas-comum.ts) sem mudar a função do banco numa migração nova deixa os testes vermelhos (e, no ar, a loja pararia de
+  vender o que muda). Registrado aqui e no cabeçalho da 0211.
+
+**Limites conhecidos.**
+- O totem (`erp_totem`) também reserva pelo código no papel dele; a 0211 vale só para a loja. Fica para a sondagem do totem.
+- O detalhamento do consumo (`pedido_item_consumo`, que o cancelamento usa para devolver ao estoque) continua gravado pela loja
+  sem conferência contra a ficha.
+- "Fora do cardápio" e a escolha sem preço são defesa a mais: o preço do item (0078) já recusa o pedido nesses casos, então
+  não há teste que os deixe vermelhos sozinhos.
+
+**Testes.** `packages/dominio/testes/loja-baixa-e-reserva-pela-ficha.teste.ts` (papéis reais `erp_loja` e `erp_worker`):
+1. **A conta do banco igual à do código.** Em cada caso, a reserva do Pix pela loja, a baixa do worker e a reserva e a baixa do
+   pagar na entrega pela loja são iguais à conta do banco, com o número esperado escrito no teste. Os casos:
+   - produto simples (2 unidades);
+   - rendimentos 3 e 2 somados (1/3 + 1/3 + 1/2 da farinha = 116,6667, com denominadores diferentes);
+   - tamanho com ficha própria e sem (cai na do produto);
+   - adicional com ficha (2 x 3) e sem;
+   - combo (a ficha do tamanho da opção e o suco na área do ingrediente);
+   - preparo na ficha (o molho é o item do estoque); preparo incompleto, ficha com pendência e produto sem ficha (sem baixa);
+   - a área do tipo de produção;
+   - o meio exato (0,0001/3 + 0,0001/6 = 0,00005, que vira 0,0001).
+2. **A loja invadida.** Uma conexão do próprio papel da loja reescreve o que o código lê das fichas, e o "Pagar" de verdade
+   grava, consistente, a reserva ou a baixa errada. São recusados:
+   - reservar x50 (no Pix e no pagar na entrega);
+   - reservar zero;
+   - reservar e baixar o que a ficha pendente não pede (a pendência some da leitura);
+   - baixar zero;
+   - baixar x2 e x0,5 no envio.
+   Sem reescrever, a mesma conexão passa (o controle).
+
+Sabotagens, por cópia de segurança, cada uma desfeita: 16 regras tiradas uma por vez. Ficaram vermelhas:
+- sem a conferência da reserva; sem a da baixa;
+- a conta sem dividir pelo rendimento, arredondando para baixo, ou somando frações sem o denominador comum;
+- sem a ficha do tamanho; o adicional sem a quantidade do item; sem os adicionais; sem as partes do combo;
+- sem a área do tipo; a área padrão sempre cozinha;
+- sem a pendência anotada; sem conferir o preparo de dentro;
+- a baixa obrigatória; a baixa e a reserva conferidas só num sentido.
+
+Três ficaram verdes na primeira vez, e os testes foram reforçados:
+- a soma sem o denominador comum dava certo no caso do meio exato: entrou a torta mais a meia (1/3 + 1/2);
+- a baixa e a reserva conferidas só num sentido: o valor errado já caía no outro sentido, e faltava o item a mais. Entrou a
+  ficha pendente lida como completa.
+
+**Revisão do PR 764 (30/12/2026).**
+- **L3:** o arredondamento ficou numa função só, `loja_fracao_em_q4`, com divisão INTEIRA (`div`) e vezes 0,0001. Antes era
+  `floor(x / y)` e `/ 10000`: com denominador enorme (a soma de muitas frações), a divisão do numeric arredonda o quociente
+  antes do floor e erra. Num caso logo abaixo do meio, `floor` dava 0,0004 e o certo é 0,0003. E com um quociente grande o
+  `/ 10000` cortava as casas.
+- **L1:** `montarConsumo` (pedidos.ts) foi exportada. `loja-ficha-conta-sorteada.teste.ts` compara a conta do código com a do
+  banco em 200 rodadas sorteadas (semente fixa 20261230). O cardápio tem de tudo: rendimentos que não dividem exato, item
+  opcional na ficha, preparo completo e incompleto, tamanho com e sem ficha, adicionais com e sem ficha, adicional de
+  ingrediente de outra área, combo com adicionais, produto sem tipo, ficha pendente e produto sem ficha. Também compara o
+  arredondamento com o do código em 500 frações sorteadas, de pequenas a enormes, positivas e negativas.
+- **L2 e S5-H1:** a segunda tentativa do "Pagar", a frase ao cliente e o alerta da gerência (acima). O alerta é um tipo novo de
+  aviso da loja: a conferência dos avisos da loja (`aviso_confere_loja`, 0198 e 0199) passa a aceitá-lo com o texto do código
+  (`textoDaFichaDivergente`), os cargos da gerência, os produtos sem repetir e existindo. O resto da função fica letra por letra;
+  a volta devolve a da 0199.
+- **Testes:** a ficha errada só na primeira tentativa passa na segunda (o pagar na entrega com UMA reserva e UMA baixa, e o Pix),
+  sem alerta. Os ataques da loja invadida, recusados nas duas tentativas, levam a frase, o motivo no registro (reserva ou
+  baixa), o alerta com os produtos e nada gravado. O gatilho dos avisos recusa outro texto, produto repetido, inexistente ou
+  nenhum.
+- **Sabotagens, todas vermelhas:**
+  - sem a segunda tentativa;
+  - sem o alerta;
+  - sem a frase (o erro do banco sobe);
+  - o gatilho dos avisos sem o tipo novo;
+  - o arredondamento com `floor(x / y)`, ou dividindo por 10000;
+  - o ingrediente opcional que deixa de baixar;
+  - o adicional sempre pela área do ingrediente;
+  - no combo, o adicional pela área da parte (o item), e não pela do ingrediente.
+
+`packages/banco/testes/migracao-0211.teste.ts`: ida, volta EXATA (todos os gatilhos e funções do esquema) e ida de novo.
+`senha-do-dia.teste.ts`: o inventário dos adiados da rodada com o novo, no mesmo evento, antes da senha. Os caminhos da loja
+(cartão, convênio com combo e tamanhos, Clube, mesa, entregas, totem) passam sem mudança. Permissões dos papéis: nenhuma muda.
+
+## Adendo S6 (30/12/2026, migração 0213): a reserva do totem e o detalhamento do consumo da loja pela ficha técnica
+
+**A sondagem do cancelamento (pedida antes de corrigir).** Pergunta: a loja invadida consegue fazer o cancelamento criar estoque?
+Testado em PostgreSQL real, com o papel `erp_loja`, num pagar na entrega de 2 burgers de 150 g:
+1. Gravar um consumo a mais (150 kg) no item, numa transação depois do envio: já era recusado ("A rodada já foi enviada: nada
+   novo entra nela.", 23514).
+2. A equipe não cancela item a item um pedido online: `cancelarItemEnviado` recusa ("a equipe não muda os itens nem o pagamento
+   dele").
+3. Gravar o detalhamento falso DENTRO do envio passava: exata 150000/1 no primeiro item e 150/1 no segundo. A S5 confere a baixa
+   e a reserva, não o detalhamento. Mesmo assim, cancelando o pedido inteiro (`cancelarPedidoOnlinePago`, com o material
+   servindo), a carne voltou exatamente ao que era antes do pedido (9400 → 9700 g). A devolução nunca passa do que a rodada
+   tirou de cada lote; o detalhamento só reparte isso entre os itens da rodada.
+**Resposta: não cria estoque.** Mas o detalhamento falso tinha dois efeitos:
+- deixava errados a divisão entre os itens e os relatórios que leem `pedido_item_consumo` (custo por produto);
+- uma fração com denominador zero ("x/0") impedia o cancelamento do pedido: a devolução parava em "Divisão por zero" e o pedido
+  não era cancelado (revisão do PR 769).
+A 0213 fecha os dois: o detalhamento só passa se for exatamente o da ficha, e a ficha nunca dá denominador zero (o rendimento é
+maior que zero).
+
+**Os furos fechados aqui.**
+- **Totem:** ele reserva no "Pagar" pelo código, no papel dele (`erp_totem`), e a 0211 só conferia a reserva da loja. Invadido, o
+  totem reservava a mais (o balcão parava de vender o item por até 25 minutos) ou zero.
+- **Detalhamento do consumo:** gravado pela loja no envio sem conferência. O totem não grava o detalhamento (não tem a
+  permissão); o worker e a gestão gravam pelo código, em outro papel.
+
+**A correção.**
+1. `loja_consumo_do_item(item)`: o detalhamento que a ficha pede para UM item, linha por linha, como o código grava
+   (montarConsumo):
+   - cada alvo (a parte, a parte do combo, o adicional) com a ficha e a versão dele;
+   - ou "sem_ficha", quando ele não tem ficha;
+   - ou "ficha_pendente", com a ficha e sem a versão;
+   - cada ingrediente ou preparo do consumo direto, com a área, a fração exata reduzida (`exata`) e a quantidade arredondada.
+2. `loja_consumo_da_rodada` (0211) passa a somar desse detalhamento. É uma conta só para a baixa, a reserva e o detalhamento.
+3. `loja_so_o_proprio_consumo_pela_ficha` (gatilho adiado no `pedido_item_consumo`, só para a loja): as linhas que a loja grava para o
+   item são EXATAMENTE as da ficha, com `EXCEPT ALL` nos dois sentidos (nem linha a menos, nem a mais, nem repetida). O motivo da
+   ficha pendente fica de fora, porque é o texto da pendência.
+4. `totem_reserva_pela_ficha` (gatilho adiado na `estoque_reserva`, só para o totem): a mesma conferência da reserva da loja.
+5. A recusa do detalhamento e a do totem entram no `fichaNaoConferiu`. O "Pagar" da loja e o do totem tentam mais uma vez
+   sozinhos, numa transação nova. Recusados de novo:
+   - o cliente recebe "O cardápio mudou agora. Confira e toque em Pagar de novo." (409);
+   - a loja grava o alerta da gerência; o totem não grava avisos (nem tem a permissão), fica o registro, sem dado do cliente;
+   - nada é gravado.
+
+**Ordem no fim da transação.** O detalhamento é gravado antes da baixa. Por isso, com a ficha lida errada no envio, a primeira
+recusa passa a ser a do consumo. A conferência da baixa (0211) continua testada pelo ataque que grava o detalhamento certo e a
+baixa sem linhas.
+
+**Limites.**
+- A conta continua a do código (S5-H2): mudar `montarConsumo` pede mudar `loja_consumo_do_item` numa migração nova. O teste
+  sorteado compara as duas, agora também linha por linha do detalhamento.
+- **O motivo da "ficha pendente" não é conferido** (revisão do PR 769, L3). É texto livre de até 500 caracteres (a pendência que o
+  código escreve), fica fora da comparação e não afeta o estoque: a linha pendente não baixa, não reserva e não devolve nada.
+
+**Revisão do PR 769 (30/12/2026).** A revisão sorteou 3550 rodadas, sem nenhuma diferença.
+- **L1 (desempenho):** a conferência do detalhamento sai logo quando a linha não é a de maior número do item. Assim ela roda uma vez
+  por item, e uma linha a mais gravada depois na mesma transação vira a de maior número e confere tudo de novo. Na revisão, um
+  carrinho de 30 linhas caiu de 1248 ms para 682 ms.
+- **L2 (alerta do totem):** a função estreita `totem_ficha_divergente_avisar(token, produtos)`, no modelo de
+  `totem_chamado_abrir`:
+  - grava em nome do totem o aviso `totem.ficha_divergente` para a gerência;
+  - recebe só os números dos produtos (de 1 a 100, sem repetir, existindo), nenhum dado do cliente;
+  - grava no máximo um aviso por hora por unidade;
+  - é SECURITY DEFINER, com o caminho fixo, e só `erp_totem` executa (`papeis-regras.ts` e `ensaio-local.sh`).
+  O "Pagar" do totem chama essa função quando a segunda tentativa falha.
+- **L3:** o motivo da ficha pendente (acima).
+- **Conferência do PR 769:**
+  - `totem_ficha_divergente_avisar` só grava em READ COMMITTED; fora dele devolve `false` e não grava. Em REPEATABLE READ, 5
+    transações ao mesmo tempo gravaram 5 avisos, porque cada uma não via o aviso das outras depois da trava.
+  - A saída antecipada da conferência do consumo depende do `FOR SHARE` na rodada em `pedido_so_no_envio` (0031). Quem tirar
+    essa trava abre o furo de duas transações ao mesmo tempo gravarem consumo no mesmo item, cada conferência passando sozinha.
+    Isso está escrito também no comentário da 0213.
+  - Teste: em REPEATABLE READ e em SERIALIZABLE devolve `false` e não grava nada. Sabotagem (sem a condição do isolamento):
+    vermelha.
+- **Testes:**
+  - o alerta do totem no ataque x50;
+  - um por hora (o segundo, também de outro totem da unidade, não grava; passada a hora, grava);
+  - token inválido, produto repetido, inexistente ou nenhum não gravam;
+  - a loja, a gestão e o worker recebem "permission denied";
+  - o "x/0" da loja é recusado e nada é gravado.
+- **Sabotagens, vermelhas:** a conferência do consumo saindo na linha de maior número (o contrário do certo); sem o limite por
+  hora; sem a chamada do alerta no totem.
+
+**Testes.**
+- `packages/dominio/testes/loja-consumo-e-totem-pela-ficha.teste.ts` (papéis reais da loja e do totem):
+  - o detalhamento do pagar na entrega de verdade passa;
+  - o x1000 no primeiro item é recusado nas duas tentativas, com a frase, o alerta e nada gravado;
+  - cada linha gravada duas vezes é recusada;
+  - gravar depois do envio já era recusado;
+  - o consumo inventado numa transação montada à mão é recusado;
+  - o cancelamento do pedido inteiro devolve exatamente a baixa;
+  - a reserva de verdade do totem passa; a x50 é recusada nas duas tentativas, com a frase e nada gravado; errada só na
+    primeira tentativa, passa na segunda.
+- `loja-baixa-e-reserva-pela-ficha.teste.ts`: os ataques que leem a ficha errada no envio agora caem no consumo; entrou o da
+  baixa sem linhas com o detalhamento certo (cai na baixa).
+- `loja-ficha-conta-sorteada.teste.ts`: as 200 rodadas também comparam o detalhamento linha a linha.
+- `packages/banco/testes/migracao-0213.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 10, todas vermelhas:
+- sem a conferência do consumo;
+- o consumo conferido só num sentido;
+- `EXCEPT` sem o `ALL`;
+- sem a reserva do totem;
+- a fração sem reduzir;
+- sem a linha sem ficha;
+- sem a linha da ficha pendente;
+- o totem sem a segunda tentativa;
+- a recusa do totem fora do `fichaNaoConferiu`;
+- o consumo fora do `fichaNaoConferiu`.
+
+## Adendo S7a (30/12/2026, migração 0215): a loja só muda a cobrança do próprio cliente (o limite L3 da S4)
+
+**O furo, reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja encerrava a cobrança online de OUTRO cliente com
+`UPDATE loja_pagamento SET estado = 'falhou'`, no Pix dele ainda esperando o pagamento. O gatilho da 0175 só recusava "pago",
+"a devolver" e "devolvido". Com a cobrança encerrada:
+- a S4 deixava soltar a reserva;
+- o fim 'cancelado' do pedido também passava;
+- quando o cliente pagava, o pedido não ia para a cozinha.
+O worker cria a devolução quando confere a cobrança encerrada (veja abaixo), mas o cliente ficava sem o pedido.
+
+**A correção.** A loja só muda a cobrança de um pedido cujo link ela tem NESTA transação. Isso vale para o estado, o motivo, o
+fim, o txid, o copia e cola e a validade.
+- Todo encerramento que a loja faz acontece dentro do "Pagar": o Pix que o provedor não gerou, o cartão recusado, o cartão
+  incerto e a passagem a "aguardando". Ali o código tem o segredo do link que acabou de criar.
+- O código põe o segredo na transação (`comOLinkDoCliente`, que faz `set_config('erp.loja_link', segredo, true)` e vale só até o
+  fim dela).
+- O gatilho `loja_pagamento_so_do_proprio_link` (BEFORE UPDATE, só para `erp_loja`, SECURITY DEFINER com o caminho fixo) confere
+  que o sha256 de `loja-acompanhar:` mais o segredo, o mesmo `resumoDoSegredo` de loja-acompanhar.ts, é um link daquele pedido.
+- O banco só guarda o resumo. A loja invadida não tem o segredo dos outros clientes; só um processo da loja invadido em memória
+  veria os pedidos que estão sendo feitos naquele instante.
+- O que o worker faz (o vencido, o sem confirmação, a conferência) e o que o totem faz gravam em outro papel e não mudam.
+- O pedido da conferência (`conferir_pedido_em`) continua livre: ele só pede ao worker que consulte o provedor.
+- O nome do gatilho vem depois dos outros da cobrança: as recusas deles (o "pago" pela loja, a transição que não existe, o txid
+  já gravado) continuam aparecendo primeiro.
+
+**O link também só nasce do próprio pedido (achado ao montar os testes).** A loja inseria um link seu (o resumo de um segredo
+que ela escolhia) em QUALQUER pedido online e, com esse link, passava pela regra acima. Agora o gatilho
+`loja_pedido_link_so_para_o_proprio` (BEFORE INSERT, só para `erp_loja`) só aceita o link:
+- do pedido que a loja grava nesta transação (o "Pagar");
+- do pedido da chave do carrinho que a loja tem nesta transação (o "Pagar" repetido, com a mesma chave e o mesmo corpo; o código
+  põe `erp.loja_chave`, e o banco confere por `loja_chave_resumo`);
+- de um pedido da conta da sessão que a loja tem nesta transação (o "Acompanhar" da lista da conta; o código põe
+  `erp.loja_sessao`, e o banco confere por `loja_sessao_da_conta`).
+A chave do carrinho e a sessão ficam só no aparelho do cliente; o banco guarda o resumo.
+
+**O cliente nunca fica sem o pedido e sem a devolução (conferido).** Para a cobrança já encerrada (um caso de antes da 0215, ou
+uma corrida) que o banco disser paga, já havia dois caminhos:
+- o worker confere as encerradas do Pix (a janela de `encerradasMinutos`, e enquanto o banco não responder depois da validade)
+  e leva a cobrança a "a devolver", com a devolução criada;
+- o aviso assinado do banco faz o mesmo.
+Os dois estão testados. Nada novo foi preciso.
+
+**Testes.** `packages/dominio/testes/loja-cobranca-so-do-proprio.teste.ts` (papéis reais `erp_loja` e `erp_worker`):
+- **O ataque:** encerrar o Pix de outro cliente é recusado sem link, com o link de outro pedido, com um segredo inventado, com
+  o segredo vazio e com o link posto numa transação anterior. O vencido, o motivo e o fim também são recusados. A reserva não é
+  solta. O cliente paga e o pedido vai para a cozinha.
+- **O encerramento pela loja sem o link** (o código de antes): recusado.
+- **Os caminhos de verdade:** o Pix gerado (aguardando, com o txid); o pedido da conferência sem link; o Pix que o provedor não
+  gerou (falhou pela loja com o link, a reserva solta e o pedido cancelado); o vencido pelo worker.
+- **A devolução:** a cobrança encerrada que o banco diz paga vira devolução, pelo worker e pelo aviso assinado.
+- **O link:** a loja não cria um link dela no pedido de outro cliente: sem nada, com uma chave de carrinho que não é a do pedido
+  ou com uma sessão que não existe, recusado. Sem o link, não muda a cobrança. Com a chave de verdade, o link nasce.
+- `loja-pago-so-provedor.teste.ts` (a saída sem dinheiro com o link) e `loja-preco-revisao.teste.ts` (o ataque monta o próprio
+  pedido e o link dele, para medir a recusa do "pago") foram ajustados.
+- `loja-estoque-so-da-propria-baixa.teste.ts` e `loja-convenio.teste.ts` passam o link no encerramento pela loja.
+- `packages/banco/testes/migracao-0215.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 9, todas vermelhas:
+- sem a conferência do link;
+- o link de qualquer pedido valendo na cobrança;
+- só o estado conferido;
+- o Pix gerado sem o link;
+- o Pix não gerado sem o link;
+- o link de qualquer pedido aceito na inserção;
+- qualquer chave de carrinho valendo;
+- o "Pagar" repetido sem a chave;
+- o link da conta sem a sessão.
+
+**Limites.**
+- O processo da loja invadido em memória vê os segredos dos pedidos em andamento naquele instante; isso é inerente a quem
+  atende o cliente.
+- **Entrar na conta da vítima** (revisão do PR 773, L2; corrigido na revisão da 2ª rodada): a própria loja invadida, sabendo
+  só o e-mail do cliente, gera o código de entrada (ela sorteia e grava o código em `cliente_codigo`), entra na conta dele e
+  ganha uma sessão de verdade. Com ela, pela regra do "Acompanhar" da lista da conta, cria um link dos pedidos daquela conta e,
+  com o link, encerra a cobrança deles. Para o banco, quem entrou é o próprio cliente. É um limite do papel da loja, AINDA
+  ABERTO: o M1 da revisão do PR 470 (acima, "entrar com um e-mail conhecido"), cuja solução é o worker sortear e enviar o
+  código. Vale só para quem tem conta (o convidado não tem sessão) e só com o e-mail dele. A 0215 não muda isso.
+- Os passos seguintes da S7 estão em PRs separados (uma regra crítica por PR): a reposição (S7b, 0216), o UPDATE por coluna
+  da loja (S7c, 0217) e o alarme de sequência (S7d).
+
+### Revisão do PR 773 (30/12/2026): o fim do pedido, a implantação e o limite da conta
+
+**B1, a outra porta: o fim do pedido.** Com a cobrança travada, o mesmo ataque ainda passava por `pedido_fim`: como `erp_loja`,
+`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (<pedido de outro cliente>, 'cancelado', <autor da loja>)` era aceito
+com a cobrança ainda "aguardando" (um INSERT só cancelava vários pedidos). O cliente pagava e não recebia o pedido.
+- **Correção (na própria 0215):** o gatilho `loja_pedido_fim_sem_cobranca_aberta` (BEFORE INSERT em `pedido_fim`, só para
+  `erp_loja`, SECURITY DEFINER com o caminho fixo) recusa o fim de um pedido com cobrança em "criando" ou "aguardando", linha
+  por linha. O encerramento de verdade muda a cobrança antes (com o link) e continua passando.
+- **Testes** (em `loja-cobranca-so-do-proprio.teste.ts`): o Pix esperando (recusado; o cliente paga e o pedido vai para a
+  cozinha); o cartão esperando a operadora (recusado); dois Pix e um cartão num INSERT só (recusado, nenhum termina, e de novo
+  depois de encerrar um deles de verdade); o encerramento de verdade continua cancelando.
+- **Sabotagens, vermelhas:** sem a conferência (os 3 testes do ataque caem: era o furo); só "criando" conferido (idem).
+
+**A procura de outros caminhos parecidos** (sondagem com o papel `erp_loja`, cada ataque numa transação com
+`SET CONSTRAINTS ALL IMMEDIATE`, desfeita no fim; um Pix de outro cliente esperando, um Pix pago e um cartão esperando):
+- **Já recusados:** soltar a reserva; o pagar na entrega no Pix de outro; o Pago (Pix ou fatura) no pedido de outro; o estorno
+  do Pago de outro; o ticket, a rodada enviada ou cancelada e o item zerado; o pedido mudado; um contato ou uma cobrança nova no
+  pedido de outro (a chave única); o valor, o provedor, a consulta e o pagamento da cobrança; o pedido online mudado.
+- **Aceito e sem efeito no destino:** o pedido da conferência (`conferir_pedido_em`) do pedido de outro: só pede ao worker que
+  consulte o provedor agora.
+- **Aceitos, para decidir (fora deste PR, uma regra por PR):**
+  - `pedido_item_para_quem`: a loja grava "outra" (para outra pessoa) no item do pedido de outro cliente. É a marcação de
+    para quem é o item quando a conta tem alergia: muda o que a cozinha lê sobre aquele item.
+  - `cliente_conta_fim`: a loja encerra (apaga) a conta de outro cliente; os gatilhos da exclusão rodam (os carrinhos do
+    Clube e os códigos).
+  - `cliente_funcionario_fim`: a loja desliga o vínculo de funcionário de outro cliente (ele perde o desconto).
+  - `mesa_sessao_evento`: a loja grava "encerrou" e "removida" na sessão da mesa de outro cliente (ele sai da comanda), sem o
+    segredo daquela sessão.
+  - `clube_membro_fim` e `cliente_convenio_fim`: o mesmo formato (só inserção, sem gatilho da loja); não deu para provar na
+    sondagem (sem membro nem pedido de convênio de teste), mas nada no banco segura.
+
+**L1, implantação.** Com a 0215 no banco, a loja antiga para de gerar Pix e cartão (e o "Pagar" repetido e o "Acompanhar" da
+lista da conta falham). A loja nova sobe junto com a migração; se a loja voltar para a versão antiga, rode a volta da 0215 (o
+`migrar` antigo não desfaz migração). Escrito na skill `publicar`, com a 0211 e a 0213, que não têm esse efeito (a loja e o
+totem antigos gravam o mesmo que o banco confere).
+
+**L2:** o limite de entrar na conta da vítima, acima. **L3:** o comentário de `pedirConferencia` voltou para cima dela.
+## Adendo S8a (30/12/2026, migração 0221): a loja só marca "para quem" no item do próprio pedido (alergia)
+
+**O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava
+`pedido_item_para_quem` 'outra' no item do pedido online de OUTRO cliente enquanto a rodada dele esperava (o Pix sem pagar).
+- A 0102 só recusava depois do envio à cozinha; a 0112 só conferia que o item é de um pedido da loja online, de qualquer cliente.
+- 'outra' diz à cozinha que o item é para outra pessoa: o alerta de alergia do membro do Clube não vai com ele.
+- O item fica sem a escolha quando a conta não tinha alergia no "Pagar" (ou é convidado) e o membro registra a alergia antes de
+  pagar. Com a escolha "titular" já gravada, a chave única do item segura.
+Mexe com a segurança de quem come: por isso a S8 começa por aqui.
+
+**A correção.** O gatilho `pedido_item_para_quem_so_do_proprio` (BEFORE INSERT, só para `erp_loja`, função
+`loja_para_quem_so_do_proprio`, SECURITY DEFINER com o caminho fixo) só aceita a escolha do item de um pedido online que a loja
+grava NESTA transação (o `loja_pedido` com o `xmin` da transação; a loja não muda `loja_pedido`, então é a linha inserida agora).
+- O "Pagar" grava o `loja_pedido` e logo depois as escolhas, na mesma transação: continua passando.
+- A escolha pela mesa continua pelas funções do banco (`clube_mesa_para_outra`, com o segredo da mesa e o da conta), que gravam
+  no papel do dono e não passam por este gatilho.
+- O nome vem depois dos gatilhos da 0102 e da 0112: as recusas de antes (depois do envio, fora da loja online) continuam
+  aparecendo primeiro.
+
+**Testes** (`packages/dominio/testes/clube-alergias.teste.ts`, papéis reais da loja e da gestão):
+- o ataque: um membro sem alergia no "Pagar" registra a alergia antes de pagar; 'outra' no item dele é recusado; pago, a
+  cozinha mostra "ALERGIA: glúten" no item;
+- vários itens de dois clientes (convidado e conta) num INSERT só: recusado, nenhum marcado; os dois pagam normalmente;
+- os caminhos de verdade (o "para outra pessoa" no "Pagar", o alerta na cozinha, a escolha pela mesa) seguem nos testes que já
+  existiam (clube-alergias, clube-mesa).
+- `packages/banco/testes/migracao-0221.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 2, vermelhas: sem o "desta transação" (a regra da 0112 sozinha: os 2
+testes do ataque caem, era o furo); sem a conferência.
+
+**Implantação.** Só gatilho novo, sem mudar permissão nem código: a loja antiga e a nova gravam a escolha do mesmo jeito,
+entram em qualquer ordem. A volta reabre o furo: só com a confirmação do responsável.
+
+## Adendo S8b (30/12/2026, migração 0222): a loja só encerra vínculo do próprio cliente
+
+**O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava o
+fim de um vínculo de QUALQUER cliente, só pelo número. As quatro tabelas são só de inserção e não tinham regra para a loja:
+- `cliente_conta_fim`: a conta de outro cliente encerrada (os gatilhos da exclusão rodam: os carrinhos do Clube e os códigos);
+- `cliente_funcionario_fim`: o desconto de funcionário de outro desligado;
+- `clube_membro_fim`: outro cliente fora do Clube. **Afeta a alergia** (achado A1 da revisão do PR 777, provado): o alerta de
+  alergia da cozinha é lido na hora, do membro ativo; com o fim gravado, o alerta daquele cliente some na hora, até no pedido
+  que já está na cozinha. Um comando só (`INSERT ... SELECT` de todos os membros com motivo 'cliente') tirava o alerta de
+  todos;
+- `cliente_convenio_fim`: o convênio de outro desligado.
+
+**A correção, uma regra só para as quatro** (função `loja_vinculo_so_do_proprio`, SECURITY DEFINER com o caminho fixo; um
+gatilho BEFORE INSERT em cada tabela, só para `erp_loja`): a loja só encerra vínculo do cliente da sessão da conta que ela tem
+NESTA transação.
+- O código põe o segredo da sessão na transação (`comASessaoDaConta`, `set_config('erp.loja_sessao', segredo, true)`, o mesmo
+  nome da 0215), e o banco confere pelo resumo (sha256, como `loja_sessao_da_conta`) que a sessão é da conta dona do vínculo e
+  ainda vale.
+- Na exclusão da conta (LGPD), o código apaga os dados e encerra as sessões antes de gravar o fim: por isso vale também a sessão
+  encerrada NESTA transação, conferida pela hora (`encerrada_em = now()`, a hora da transação, que a exclusão grava). A
+  encerrada em outra transação não vale. Não pelo `xmin` (revisão do PR 778, L1): um `UPDATE cliente_sessao SET encerrada_em =
+  encerrada_em` renovava o `xmin` de uma sessão encerrada antes e a fazia valer de novo.
+- Os caminhos que passaram a pôr a sessão: a exclusão da conta, desligar o funcionário, desligar o convênio (os dois agora numa
+  transação) e sair do Clube.
+- As funções do banco que encerram vínculo (o código de funcionário usado em outra conta, a troca do Clube, a exclusão dos
+  vínculos e do Clube na conta apagada) gravam no papel do dono e não passam por esta regra. A gestão (`erp_app`) também não.
+
+**Testes** (`packages/dominio/testes/loja-vinculo-so-do-proprio.teste.ts`, papel real da loja; a conta com os quatro vínculos:
+o Clube e o pedido de convênio pelos caminhos de verdade, o funcionário como dado de teste):
+- os quatro fins de outro cliente: recusados sem sessão, com a sessão de OUTRA conta, com um segredo inventado e com o vazio;
+- duas contas num INSERT só (com a sessão de uma delas): recusado, nenhuma termina;
+- a sessão da vítima encerrada em outra transação: recusada; e "renovada" nesta transação com `SET encerrada_em = encerrada_em`
+  (o ataque da revisão do PR 778): recusada;
+- o A1 (em `clube-alergias.teste.ts`): com um pedido de um membro com glúten já na cozinha, o fim de TODOS os membros num
+  comando só, sem sessão e com a sessão de outra conta, é recusado, e o cartão da cozinha continua com "ALERGIA: glúten";
+- o próprio cliente desliga o funcionário e o convênio e sai do Clube: os três fins gravados;
+- a exclusão da conta pelo próprio cliente (LGPD) continua: a conta termina, o Clube sai junto e os vínculos são apagados.
+- Clube, cliente, LGPD, convênio e papéis da loja: verdes.
+- `packages/banco/testes/migracao-0222.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 7, vermelhas: sem a conferência; sem a conta dona (qualquer sessão
+válida); a sessão encerrada a qualquer hora; a sessão encerrada "nesta transação" pelo `xmin` (o L1); a exclusão sem a sessão na transação; sair do Clube sem a sessão; sem o gatilho no
+`clube_membro_fim` (o A1: o alerta de glúten some do pedido na cozinha).
+
+**Implantação.** Muda o código da loja junto: com a 0222 no banco, a loja antiga não consegue desligar o funcionário, o
+convênio, sair do Clube nem apagar a conta (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a
+0215). Se a loja voltar para a versão antiga, rode a volta da 0222.
