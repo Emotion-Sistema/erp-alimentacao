@@ -432,16 +432,21 @@ export async function estornarImportacaoDoExtrato(
       if (i.estornada) throw new ErroDeRegra("conflito", "Esta importação já foi estornada.");
       // Linha conciliada em vigor (PR 14, migração 0239): desfaça a conciliação antes. Sob a mesma trava da conciliação; o banco
       // confere de novo no gatilho do estorno.
-      const conciliadas = (
-        await sql<{ n: number }>`
-          SELECT count(*)::int AS n FROM fin_extrato_linha l JOIN fin_conciliacao_linha cl ON cl.linha_id = l.id JOIN fin_conciliacao_vigente v ON v.id = cl.conciliacao_id
+      const conc = (
+        await sql<{ n: number; aportes: number }>`
+          SELECT count(*)::int AS n, count(*) FILTER (WHERE v.tipo = 'aporte_socio')::int AS aportes
+          FROM fin_extrato_linha l JOIN fin_conciliacao_linha cl ON cl.linha_id = l.id JOIN fin_conciliacao_vigente v ON v.id = cl.conciliacao_id
           WHERE l.importacao_id = ${i.id}`.execute(trx)
-      ).rows[0]!.n;
-      if (conciliadas)
-        throw new ErroDeRegra(
-          "conflito",
-          `A importação tem ${conciliadas === 1 ? "1 linha conciliada" : `${conciliadas} linhas conciliadas`}: desfaça ${conciliadas === 1 ? "a conciliação" : "as conciliações"} antes de estornar.`,
-        );
+      ).rows[0]!;
+      const conciliadas = conc.n;
+      if (conciliadas) {
+        const quantas = conciliadas === 1 ? "1 linha conciliada" : `${conciliadas} linhas conciliadas`;
+        // A conciliação do aporte do sócio só um sócio desfaz; para quem não vê o movimento dos sócios, sem dizer o que é (L4 da
+        // revisão do PR 802).
+        if (conc.aportes && !pode(quem.cargoAtivo, "financeiro.socios"))
+          throw new ErroDeRegra("conflito", `A importação tem ${quantas}: um sócio precisa desfazer a conciliação antes de estornar.`);
+        throw new ErroDeRegra("conflito", `A importação tem ${quantas}: desfaça ${conciliadas === 1 ? "a conciliação" : "as conciliações"} antes de estornar.`);
+      }
       await sql`INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES (${i.id}, ${d.motivo}, ${quem.usuarioId})`.execute(trx);
       await auditar(trx, {
         usuarioId: quem.usuarioId,

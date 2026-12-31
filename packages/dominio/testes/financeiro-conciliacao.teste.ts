@@ -31,7 +31,9 @@ import {
   lancarValoresAReceber,
   pagarContaAPagar,
   salvarContaFinanceira,
+  juntarPeriodos,
   LIMITES_DA_CONCILIACAO,
+  ondeFicaNaCobertura,
   sugerirPares,
   verConciliacao,
   verPlanoDeContas,
@@ -862,9 +864,9 @@ describe("revisão do PR 802", () => {
     expect(c.itens.map((i) => [i.socioMovimentoId, i.valorCentavos])).toEqual([[ap, 200_000]]);
     const { linhas: outraLinha } = await extrato(loja, conta, [{ dia: d, centavos: 200_000, memo: "OUTRA TED" }]);
     expect((await erroDe(conciliarExtrato(app, loja.dono, { linhaId: outraLinha[0], tipo: "aporte_socio", aporteIds: [ap] }))).message).toBe("O aporte já está conciliado: desfaça a conciliação dele antes.");
-    // Para o financeiro, a conciliação aparece sem os itens (oculto) e ele não a desfaz; a auditoria é da ação dos sócios.
+    // Para o financeiro, a conciliação aparece com o tipo neutro (B3) e ele não a desfaz; a auditoria é da ação dos sócios.
     const vf = await verConciliacao(app, loja.financeiro, { contaId: String(conta), de: d, ate: d });
-    expect(vf.conciliacoes.find((x) => x.id === c.id)).toMatchObject({ tipo: "aporte_socio", itens: [], oculto: true });
+    expect(vf.conciliacoes.find((x) => x.id === c.id)).toMatchObject({ tipo: "restrita", aviso: "Conciliada; só os sócios veem.", itens: [], por: null, observacao: null });
     expect((await erroDe(desfazerConciliacaoDoExtrato(app, loja.financeiro, { conciliacaoId: c.id, motivo: "Não é meu" }))).codigo).toBe("sem_permissao");
     expect((await sql<{ a: string }>`SELECT acao AS a FROM auditoria WHERE alvo_tipo = 'fin_conciliacao' AND alvo_id = ${String(c.id)} AND resultado = 'permitido'`.execute(db)).rows).toEqual([{ a: "financeiro.socios" }]);
     // O estorno do aporte conciliado: recusado (o domínio e o banco); desfeita a conciliação, estorna.
@@ -916,8 +918,8 @@ describe("revisão do PR 802", () => {
     const conta = await contaNova(loja);
     // 2026: 07/01 quarta, 28/01 quarta, 30/01 sexta, 10/02 terça.
     const cedo = await pagamento(loja, conta, "2026-01-07", 1_111);
-    await pagamento(loja, conta, "2026-01-28", 2_222);
-    await pagamento(loja, conta, "2026-02-10", 3_333);
+    const fimDeJaneiro = await pagamento(loja, conta, "2026-01-28", 2_222);
+    const deFevereiro = await pagamento(loja, conta, "2026-02-10", 3_333);
     const deMarco = await pagamento(loja, conta, "2026-03-04", 4_444);
     await extrato(loja, conta, [{ dia: "2026-01-05", centavos: 10 }, { dia: "2026-01-30", centavos: 20 }]);
     await extrato(loja, conta, [{ dia: "2026-03-02", centavos: 30 }, { dia: "2026-03-31", centavos: 40 }]);
@@ -929,6 +931,9 @@ describe("revisão do PR 802", () => {
       [cedo, "2026-01-07"],
       [deMarco, "2026-03-04"],
     ]);
+    // B4: o que não dá para conferir não some: vai para "sem extrato para conferir", com a janela de dias sem extrato (31/01 a 01/03).
+    expect(v.divergencias.semExtratoParaConferir.map((j) => [j.de, j.ate, j.itens.map((x) => x.id)])).toEqual([["2026-01-31", "2026-03-01", [fimDeJaneiro, deFevereiro]]]);
+    expect(v.avisoDeExtrato).toBe("Há itens sem extrato importado para conferir: importe o extrato dos dias indicados.");
   });
 
   it("L2: 'confirmar os exatos' confere de novo; com outro candidato igual que apareceu depois, o par volta como ambíguo", { timeout: 120_000 }, async () => {
@@ -956,5 +961,132 @@ describe("revisão do PR 802", () => {
     ]);
     // Um a um, a pessoa escolhe e entra.
     expect((await conciliarExtrato(app, loja.financeiro, pares[0]!)).repetida).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------- 2ª rodada da revisão do PR 802
+
+describe("2ª rodada da revisão do PR 802", () => {
+  it("B3: para quem não vê o movimento dos sócios, a conciliação do aporte é 'restrita': sem observação, motivo, autor nem o aporte", { timeout: 180_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    const d = quartaPassada(loja);
+    const ap = await aporte(loja, conta, d, 123_400);
+    const { linhas } = await extrato(loja, conta, [{ dia: d, centavos: 123_400, memo: "TED RECEBIDA" }]);
+    const c1 = (await conciliarExtrato(app, loja.socio, { linhaId: linhas[0], tipo: "aporte_socio", aporteIds: [ap], observacao: "Segredo do sócio XYZ" })).conciliacao;
+    await desfazerConciliacaoDoExtrato(app, loja.socio, { conciliacaoId: c1.id, motivo: "Motivo secreto ABC" });
+    const c2 = (await conciliarExtrato(app, loja.socio, { linhaId: linhas[0], tipo: "aporte_socio", aporteIds: [ap], observacao: "Outro segredo QWE" })).conciliacao;
+    const nomes = (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE id IN (${loja.socio.usuarioId}, ${loja.dono.usuarioId})`.execute(db)).rows.map((x) => x.nome);
+    for (const a of [loja.financeiro, loja.adm]) {
+      const v = await verConciliacao(app, a, { contaId: String(conta), de: d, ate: d });
+      const tudo = JSON.stringify(v);
+      for (const segredo of ["Segredo do sócio XYZ", "Motivo secreto ABC", "Outro segredo QWE", "Aporte fictício", ...nomes]) expect(tudo, `${a.cargoAtivo}: ${segredo}`).not.toContain(segredo);
+      expect(tudo).not.toContain("aporte_socio");
+      expect(v.conciliacoes.map((x) => [x.id, x.tipo, x.aviso, x.por, x.observacao, x.desfeita])).toEqual([
+        [c1.id, "restrita", "Conciliada; só os sócios veem.", null, null, { motivo: null, por: null, em: expect.any(String) }],
+        [c2.id, "restrita", "Conciliada; só os sócios veem.", null, null, null],
+      ]);
+      // O valor e a descrição da linha do extrato continuam (a linha é do extrato).
+      expect(v.conciliacoes[1]!.linhas.map((l) => [l.valorCentavos, l.descricao])).toEqual([[123_400, "TED RECEBIDA"]]);
+    }
+    // O sócio vê tudo.
+    const vs = JSON.stringify(await verConciliacao(app, loja.socio, { contaId: String(conta), de: d, ate: d }));
+    for (const visto of ["Segredo do sócio XYZ", "Motivo secreto ABC", "Outro segredo QWE"]) expect(vs).toContain(visto);
+  });
+
+  it("B4: a virada do mês com fim de semana fica coberta (30/10 sexta e 02/11 segunda; o pagamento de 29/10 sem par é divergência)", { timeout: 120_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    const semPar = await pagamento(loja, conta, "2026-10-29", 5_555);
+    await extrato(loja, conta, [{ dia: "2026-10-05", centavos: 10 }, { dia: "2026-10-30", centavos: 20 }]);
+    await extrato(loja, conta, [{ dia: "2026-11-02", centavos: 30 }, { dia: "2026-11-27", centavos: 40 }]);
+    const v = await verConciliacao(app, loja.financeiro, { contaId: String(conta), de: "2026-10-01", ate: "2026-11-30" });
+    expect(v.divergencias.semParNoExtrato.map((x) => [x.id, x.dia])).toEqual([[semPar, "2026-10-29"]]);
+    expect(v.divergencias.semExtratoParaConferir).toEqual([]);
+    expect(v.avisoDeExtrato).toBeNull();
+  });
+
+  it("B4: conta de poucos lançamentos: o que está no fim de um trecho sem continuação, no buraco ou depois do último extrato não some", { timeout: 120_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    // 2026: 01/09 terça; 02/09 quarta; 03/09 quinta; 15/09 terça; 25/09 sexta; 28/09 segunda.
+    const noFim = await pagamento(loja, conta, "2026-09-02", 1_001);
+    const noBuraco = await pagamento(loja, conta, "2026-09-15", 1_002);
+    const depois = await pagamento(loja, conta, "2026-09-28", 1_003);
+    await extrato(loja, conta, [{ dia: "2026-09-01", centavos: 50 }, { dia: "2026-09-03", centavos: 60 }]);
+    await extrato(loja, conta, [{ dia: "2026-09-25", centavos: 70 }]);
+    const v = await verConciliacao(app, loja.financeiro, { contaId: String(conta), de: "2026-09-01", ate: "2026-09-30" });
+    expect(v.divergencias.semParNoExtrato).toEqual([]);
+    expect(v.divergencias.semExtratoParaConferir.map((j) => [j.de, j.ate, j.itens.map((x) => x.id)])).toEqual([
+      ["2026-09-04", "2026-09-24", [noFim, noBuraco]],
+      ["2026-09-26", null, [depois]],
+    ]);
+    expect(v.avisoDeExtrato).not.toBeNull();
+    // Nenhum extrato importado: tudo sem extrato para conferir, numa janela sem limites.
+    const outra = await contaNova(loja);
+    const sozinho = await pagamento(loja, outra, "2026-09-10", 1_004);
+    const w = await verConciliacao(app, loja.financeiro, { contaId: String(outra), de: "2026-09-01", ate: "2026-09-30" });
+    expect(w.divergencias.semExtratoParaConferir).toEqual([{ de: null, ate: null, itens: [{ tipo: "baixa", id: sozinho, dia: "2026-09-10", valorCentavos: -1_004 }] }]);
+  });
+
+  it("B4 (sem banco): os trechos a até 5 dias úteis se juntam; a 6, não", () => {
+    // 2026-12-04 sexta. Até a sexta seguinte (11/12): 5 dias úteis; até a segunda 14/12: 6.
+    expect(juntarPeriodos([{ inicio: "2026-11-30", fim: "2026-12-04" }, { inicio: "2026-12-11", fim: "2026-12-18" }])).toEqual([{ inicio: "2026-11-30", fim: "2026-12-18" }]);
+    expect(juntarPeriodos([{ inicio: "2026-11-30", fim: "2026-12-04" }, { inicio: "2026-12-14", fim: "2026-12-18" }])).toEqual([
+      { inicio: "2026-11-30", fim: "2026-12-04" },
+      { inicio: "2026-12-14", fim: "2026-12-18" },
+    ]);
+    const trechos = juntarPeriodos([{ inicio: "2026-11-02", fim: "2026-11-27" }]);
+    expect(ondeFicaNaCobertura(trechos, "2026-11-10")).toEqual({ divergente: true, diasUteis: 13 });
+    expect(ondeFicaNaCobertura(trechos, "2026-11-25")).toEqual({ divergente: false, de: "2026-11-28", ate: null });
+    expect(ondeFicaNaCobertura(trechos, "2026-10-20")).toEqual({ divergente: false, de: null, ate: "2026-11-01" });
+  });
+
+  it("L4: o financeiro estorna a importação com aporte conciliado: 'um sócio precisa desfazer', sem dizer o que é", { timeout: 120_000 }, async () => {
+    const loja = await lojaNova();
+    const conta = await contaNova(loja);
+    const d = quartaPassada(loja);
+    const ap = await aporte(loja, conta, d, 8_800);
+    const { importacaoId, linhas } = await extrato(loja, conta, [{ dia: d, centavos: 8_800 }]);
+    await conciliarExtrato(app, loja.socio, { linhaId: linhas[0], tipo: "aporte_socio", aporteIds: [ap] });
+    const e = await erroDe(estornarImportacaoDoExtrato(app, loja.financeiro, { importacaoId, motivo: "Conta errada" }));
+    expect([e.codigo, e.message]).toEqual(["conflito", "A importação tem 1 linha conciliada: um sócio precisa desfazer a conciliação antes de estornar."]);
+    expect((await erroDe(estornarImportacaoDoExtrato(app, loja.socio, { importacaoId, motivo: "Conta errada" }))).message).toBe(
+      "A importação tem 1 linha conciliada: desfaça a conciliação antes de estornar.",
+    );
+  });
+
+  it("L5: 'confirmar os exatos' reconfere os candidatos de todos os tipos; com um aporte, para o financeiro, só 'peça a um sócio'", { timeout: 180_000 }, async () => {
+    const loja = await lojaNova();
+    const a = await contaNova(loja, "Itaú fictício");
+    const b = await contaNova(loja, "Mercado Pago fictício");
+    const d = quartaPassada(loja);
+    // A transferência exata (entra 7.000 em A, sai de B no mesmo dia) e o pagamento exato (sai 4.400 de A).
+    const { linhas: la } = await extrato(loja, a, [{ dia: d, centavos: 7_000 }, { dia: d, centavos: -4_400 }]);
+    const { linhas: lb } = await extrato(loja, b, [{ dia: d, centavos: -7_000 }]);
+    const pg = await pagamento(loja, a, d, 4_400);
+    const v = await verConciliacao(app, loja.financeiro, { contaId: String(a), de: d, ate: d });
+    const pares = v.sugestoes.filter((x) => x.confirmavel).map((x) => ({ linhaId: x.linhaId, tipo: x.tipo, baixaIds: x.baixaIds, parLinhaId: x.parLinhaId }));
+    expect(pares.map((x) => [x.linhaId, x.tipo])).toEqual([
+      [la[0], "transferencia"],
+      [la[1], "baixa"],
+    ]);
+    expect(pares[1]!.baixaIds).toEqual([pg]);
+    expect(pares[0]!.parLinhaId).toBe(lb[0]);
+    // Depois da leitura: um aporte de 7.000 em A no mesmo dia (outro tipo de candidato para a entrada) e, noutra conta, uma entrada
+    // de 4.400 no mesmo dia (a outra ponta possível de uma transferência para a saída do pagamento).
+    await aporte(loja, a, d, 7_000);
+    const c = await contaNova(loja, "Unicred fictícia");
+    await extrato(loja, c, [{ dia: d, centavos: 4_400 }]);
+    const r = await confirmarExatosDoExtrato(app, loja.financeiro, { pares });
+    expect(r.conciliadas).toEqual([]);
+    expect(r.ambiguas).toEqual([la[0], la[1]]);
+    expect(r.puladas).toEqual([
+      { linhaId: la[0], motivo: "Par ambíguo: peça a um sócio para conferir." },
+      { linhaId: la[1], motivo: "Apareceu outro par igual (o mesmo valor e o mesmo dia): confirme este par sozinho." },
+    ]);
+    // O sócio recebe o motivo de sempre.
+    const rs = await confirmarExatosDoExtrato(app, loja.socio, { pares: [pares[0]!] });
+    expect(rs.puladas).toEqual([{ linhaId: la[0], motivo: "Apareceu outro par igual (o mesmo valor e o mesmo dia): confirme este par sozinho." }]);
   });
 });

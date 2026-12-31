@@ -21,7 +21,12 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import {
+  AVISO_DA_CONCILIACAO_RESTRITA,
+  AVISO_DE_EXTRATO_QUE_FALTA,
+  juntarPeriodos,
+  ondeFicaNaCobertura,
   AVISO_DE_SUGESTOES_CORTADAS,
+  TIPO_RESTRITO,
   LIMITES_DA_CONCILIACAO,
   TIPOS_DE_CONCILIACAO,
   diasCorridosEntre,
@@ -116,7 +121,11 @@ type Par = z.infer<typeof esquemaPar> & { observacao?: string | null };
 
 // ---------------------------------------------------------------- ler as conciliações
 
-/** As conciliações (com as desfeitas). O aporte do sócio, para quem não vê o movimento dos sócios (R6): sem os itens (`oculto`). */
+/**
+ * As conciliações (com as desfeitas). O aporte do sócio, para quem não vê o movimento dos sócios (R6; revisão do PR 802, B3; D147):
+ * o tipo neutro ("restrita", "Conciliada; só os sócios veem."), sem a observação, os itens, quem conciliou, nem o motivo e quem
+ * desfez. O valor e a descrição da linha do extrato continuam (a linha é do extrato, que o financeiro já vê).
+ */
 async function lerConciliacoes(db: Banco, unidadeId: number, idsDelas: number[], veSocios = true): Promise<ConciliacaoResumida[]> {
   if (!idsDelas.length) return [];
   const linhas = (
@@ -135,7 +144,9 @@ async function lerConciliacoes(db: Banco, unidadeId: number, idsDelas: number[],
   ).rows;
   return linhas.map(({ ve, vs, dif, ...c }) => ({
     ...c,
-    ...(c.tipo === "aporte_socio" && !veSocios ? { itens: [], oculto: true } : {}),
+    ...(c.tipo === "aporte_socio" && !veSocios
+      ? { tipo: TIPO_RESTRITO, aviso: AVISO_DA_CONCILIACAO_RESTRITA, observacao: null, itens: [], por: null, desfeita: c.desfeita ? { motivo: null, por: null, em: c.desfeita.em } : null }
+      : {}),
     valorExtratoCentavos: Number(ve),
     valorSistemaCentavos: Number(vs),
     diferencaCentavos: Number(dif),
@@ -395,9 +406,10 @@ export async function confirmarExatosDoExtrato(
           puladas.push({ linhaId: par.linhaId, motivo: "Não é exato (valor e dia iguais): confirme este par sozinho." });
           continue;
         }
-        if (await temOutroIgual(trx, quem.unidadeId, p)) {
+        const outro = await temOutroIgual(trx, quem.unidadeId, p);
+        if (outro !== "nao") {
           ambiguas.push(par.linhaId);
-          puladas.push({ linhaId: par.linhaId, motivo: AMBIGUO });
+          puladas.push({ linhaId: par.linhaId, motivo: outro === "aporte" && !veSocios ? AMBIGUO_COM_APORTE : AMBIGUO });
           continue;
         }
         novas.push(await gravarPar(trx, quem, p, "exatos"));
@@ -410,51 +422,44 @@ export async function confirmarExatosDoExtrato(
 }
 
 const AMBIGUO = "Apareceu outro par igual (o mesmo valor e o mesmo dia): confirme este par sozinho.";
+/** Para quem não vê o movimento dos sócios: o outro candidato é um aporte; sem dizer o que é (L5 da revisão do PR 802). */
+const AMBIGUO_COM_APORTE = "Par ambíguo: peça a um sócio para conferir.";
 
 /**
- * O par exato ganhou outro candidato igual (sob a trava, conferido de novo no "confirmar os exatos", D146): outra linha sem par
- * da conta com o mesmo dia e valor, ou outro item livre do mesmo tipo com o mesmo dia e valor (o pagamento que saiu desta conta, o
- * valor a receber com essa data prevista, o aporte que entrou nesta conta, a outra ponta noutra conta).
+ * O par exato ganhou outro candidato igual (sob a trava, conferido de novo no "confirmar os exatos"; D146, com os candidatos de
+ * TODOS os tipos pela L5 da revisão do PR 802): outra linha sem par da conta com o mesmo dia e valor; ou outro item livre, de
+ * qualquer tipo, com o mesmo dia e valor (um pagamento que saiu desta conta, um valor a receber com essa data prevista, um aporte
+ * que entrou nesta conta, a outra ponta de uma transferência noutra conta). Devolve se há, e se o único que há é um aporte.
  */
-async function temOutroIgual(trx: Banco, unidadeId: number, p: Extract<Preparado, { repetida: null }>): Promise<boolean> {
+async function temOutroIgual(trx: Banco, unidadeId: number, p: Extract<Preparado, { repetida: null }>): Promise<"nao" | "sim" | "aporte"> {
   const { linha, par } = p;
-  const livre = (coluna: "linha_id" | "baixa_id" | "recebivel_id" | "socio_movimento_id", ref: string) =>
-    sql.raw(
-      coluna === "linha_id"
-        ? `NOT EXISTS (SELECT 1 FROM fin_conciliacao_linha cl JOIN fin_conciliacao_vigente v ON v.id = cl.conciliacao_id WHERE cl.linha_id = ${ref})`
-        : `NOT EXISTS (SELECT 1 FROM fin_conciliacao_item i JOIN fin_conciliacao_vigente v ON v.id = i.conciliacao_id WHERE i.${coluna} = ${ref})`,
-    );
-  const outraLinha = (
-    await sql<{ n: number }>`
-      SELECT count(*)::int AS n FROM fin_extrato_linha_valida l
-      WHERE l.conta_id = ${linha.contaId} AND l.id <> ${linha.id} AND l.dia = ${linha.dia}::date AND l.valor_centavos = ${String(linha.valorCentavos)}::bigint AND ${livre("linha_id", "l.id")}`.execute(trx)
-  ).rows[0]!.n;
-  if (outraLinha) return true;
+  const valor = String(linha.valorCentavos);
   const fora = (x: number[] | undefined) => (x?.length ? x : [0]);
-  const n =
-    par.tipo === "baixa"
-      ? sql<{ n: number }>`
-          SELECT count(*)::int AS n FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id
-          WHERE c.unidade_id = ${unidadeId} AND b.conta_financeira_id = ${linha.contaId} AND b.dia = ${linha.dia}::date AND b.id <> ALL(${fora(par.baixaIds)}::bigint[])
-            AND -(b.principal_centavos + b.juros_centavos + b.multa_centavos - b.desconto_centavos) = ${String(linha.valorCentavos)}::bigint
-            AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id) AND ${livre("baixa_id", "b.id")}`
-      : par.tipo === "recebivel"
-        ? sql<{ n: number }>`
-            SELECT count(*)::int AS n FROM fin_recebivel r
-            CROSS JOIN LATERAL (SELECT x.liquido_centavos, x.data_prevista FROM fin_recebivel_previsto x WHERE x.recebivel_id = r.id ORDER BY x.versao DESC LIMIT 1) a
-            WHERE r.unidade_id = ${unidadeId} AND a.data_prevista = ${linha.dia}::date AND a.liquido_centavos = ${String(linha.valorCentavos)}::bigint
-              AND r.id <> ALL(${fora(par.recebivelIds)}::bigint[]) AND ${livre("recebivel_id", "r.id")}`
-        : par.tipo === "aporte_socio"
-          ? sql<{ n: number }>`
-              SELECT count(*)::int AS n FROM fin_socio_movimento m
-              WHERE m.unidade_id = ${unidadeId} AND m.tipo = 'aporte' AND m.conta_financeira_id = ${linha.contaId} AND m.dia = ${linha.dia}::date
-                AND m.valor_centavos = ${String(linha.valorCentavos)}::bigint AND m.id <> ALL(${fora(par.aporteIds)}::int[])
-                AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id) AND ${livre("socio_movimento_id", "m.id")}`
-          : sql<{ n: number }>`
-              SELECT count(*)::int AS n FROM fin_extrato_linha_valida l JOIN fin_conta k ON k.id = l.conta_id
-              WHERE k.unidade_id = ${unidadeId} AND l.conta_id <> ${linha.contaId} AND l.id <> ${par.parLinhaId ?? 0} AND l.dia = ${linha.dia}::date
-                AND l.valor_centavos = ${String(-linha.valorCentavos)}::bigint AND ${livre("linha_id", "l.id")}`;
-  return (await n.execute(trx)).rows[0]!.n > 0;
+  const linhaLivre = sql.raw(`NOT EXISTS (SELECT 1 FROM fin_conciliacao_linha cl JOIN fin_conciliacao_vigente v ON v.id = cl.conciliacao_id WHERE cl.linha_id = l.id)`);
+  const itemLivre = (coluna: string, ref: string) =>
+    sql.raw(`NOT EXISTS (SELECT 1 FROM fin_conciliacao_item i JOIN fin_conciliacao_vigente v ON v.id = i.conciliacao_id WHERE i.${coluna} = ${ref})`);
+  const r = (
+    await sql<{ visivel: boolean; aporte: boolean }>`
+      SELECT
+        EXISTS (SELECT 1 FROM fin_extrato_linha_valida l
+                WHERE l.conta_id = ${linha.contaId} AND l.id <> ${linha.id} AND l.dia = ${linha.dia}::date AND l.valor_centavos = ${valor}::bigint AND ${linhaLivre})
+        OR EXISTS (SELECT 1 FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar c ON c.id = b.conta_id
+                   WHERE c.unidade_id = ${unidadeId} AND b.conta_financeira_id = ${linha.contaId} AND b.dia = ${linha.dia}::date AND b.id <> ALL(${fora(par.baixaIds)}::bigint[])
+                     AND -(b.principal_centavos + b.juros_centavos + b.multa_centavos - b.desconto_centavos) = ${valor}::bigint
+                     AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id) AND ${itemLivre("baixa_id", "b.id")})
+        OR EXISTS (SELECT 1 FROM fin_recebivel r
+                   CROSS JOIN LATERAL (SELECT x.liquido_centavos, x.data_prevista FROM fin_recebivel_previsto x WHERE x.recebivel_id = r.id ORDER BY x.versao DESC LIMIT 1) a
+                   WHERE r.unidade_id = ${unidadeId} AND a.data_prevista = ${linha.dia}::date AND a.liquido_centavos = ${valor}::bigint
+                     AND r.id <> ALL(${fora(par.recebivelIds)}::bigint[]) AND ${itemLivre("recebivel_id", "r.id")})
+        OR EXISTS (SELECT 1 FROM fin_extrato_linha_valida l JOIN fin_conta k ON k.id = l.conta_id
+                   WHERE k.unidade_id = ${unidadeId} AND l.conta_id <> ${linha.contaId} AND l.id <> ${par.parLinhaId ?? 0} AND l.dia = ${linha.dia}::date
+                     AND l.valor_centavos = ${String(-linha.valorCentavos)}::bigint AND ${linhaLivre}) AS visivel,
+        EXISTS (SELECT 1 FROM fin_socio_movimento m
+                WHERE m.unidade_id = ${unidadeId} AND m.tipo = 'aporte' AND m.conta_financeira_id = ${linha.contaId} AND m.dia = ${linha.dia}::date
+                  AND m.valor_centavos = ${valor}::bigint AND m.id <> ALL(${fora(par.aporteIds)}::int[])
+                  AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id) AND ${itemLivre("socio_movimento_id", "m.id")}) AS aporte`.execute(trx)
+  ).rows[0]!;
+  return r.visivel ? "sim" : r.aporte ? "aporte" : "nao";
 }
 
 /** Desfaz uma conciliação (um registro novo, com motivo; H21). A linha e os itens ficam livres para outra. */
@@ -599,8 +604,6 @@ export async function verConciliacao(db: Banco, ator: Ator | null, filtro: { con
   ).rows;
   const trechos = juntarPeriodos(periodos);
   const extratoAte = trechos.length ? trechos[trechos.length - 1]!.fim : null;
-  /** O fim do trecho coberto que contém o dia (nulo: o dia não tem extrato importado). */
-  const fimDoTrecho = (dia: string) => trechos.find((t) => t.inicio <= dia && dia <= t.fim)?.fim ?? null;
 
   // O lado do sistema no período (e o que alguma sugestão usa, mesmo um pouco fora dele).
   const usados = {
@@ -621,13 +624,23 @@ export async function verConciliacao(db: Banco, ator: Ator | null, filtro: { con
   ).rows.map((x) => x.id);
   const conciliacoes = await lerConciliacoes(db, quem.unidadeId, idsDasConciliacoes, veSocios);
 
-  // Sem par no extrato: só num dia COBERTO pelo extrato importado, com mais de 5 dias úteis de extrato importado depois dele, sem
-  // buraco no meio (o dia de um mês que não foi importado não é divergência: não dá para saber; L1 da revisão do PR 802, D144).
+  // Sem par no extrato: num dia COBERTO pelo extrato importado, com mais de 5 dias úteis cobertos depois dele (os trechos a até 5 dias
+  // úteis um do outro contam como um só). O resto não some: vai para "sem extrato para conferir", com a janela de dias sem extrato
+  // onde a linha dele cairia (L1 e B4 da revisão do PR 802; D144 e D148).
   const D = L.diasUteisParaDivergir;
   const semParNoExtrato: DivergenciasDaConciliacao["semParNoExtrato"] = [];
+  const janelas = new Map<string, DivergenciasDaConciliacao["semExtratoParaConferir"][number]>();
   const semPar = (tipo: "baixa" | "recebivel" | "aporte_socio", id: number, dia: string, valorCentavos: number) => {
-    const fim = fimDoTrecho(dia);
-    if (fim && noPeriodo(dia) && diasUteisEntre(dia, fim) > D) semParNoExtrato.push({ tipo, id, dia, valorCentavos, diasUteis: diasUteisEntre(dia, fim) });
+    if (!noPeriodo(dia)) return;
+    const onde = ondeFicaNaCobertura(trechos, dia);
+    if (onde.divergente) {
+      semParNoExtrato.push({ tipo, id, dia, valorCentavos, diasUteis: onde.diasUteis });
+      return;
+    }
+    const chave = `${onde.de ?? ""}|${onde.ate ?? ""}`;
+    const j = janelas.get(chave) ?? { de: onde.de, ate: onde.ate, itens: [] };
+    janelas.set(chave, j);
+    j.itens.push({ tipo, id, dia, valorCentavos });
   };
   for (const p of pagamentosDaVisao) if (p.conciliacaoId === null) semPar("baixa", p.baixaId, p.dia, p.valorCentavos);
   for (const r of recebiveisDaVisao) if (r.conciliacaoId === null) semPar("recebivel", r.recebivelId, r.dataPrevista ?? r.diaDaVenda, r.liquidoCentavos ?? r.brutoCentavos);
@@ -642,8 +655,10 @@ export async function verConciliacao(db: Banco, ator: Ator | null, filtro: { con
       WHERE c.unidade_id = ${quem.unidadeId} AND c.tipo = 'deposito_cofre' AND l.dia BETWEEN ${de}::date AND ${ate}::date
       ORDER BY l.dia, l.id`.execute(db)
   ).rows.map((x) => ({ ...x, valorCentavos: Number(x.valorCentavos) }));
+  const semExtratoParaConferir = [...janelas.values()].sort((a, b) => (a.de ?? "").localeCompare(b.de ?? ""));
   const divergencias: DivergenciasDaConciliacao = {
     semParNoExtrato,
+    semExtratoParaConferir,
     semParNoSistema: ls
       .filter((l) => l.conciliacaoId === null && diasUteisEntre(l.dia, hoje) > D)
       .map((l) => ({ linhaId: l.id, dia: l.dia, valorCentavos: l.valorCentavos, diasUteis: diasUteisEntre(l.dia, hoje) })),
@@ -671,6 +686,7 @@ export async function verConciliacao(db: Banco, ator: Ator | null, filtro: { con
     outrasLinhas: os.filter((o) => usados.l.has(o.id)),
     sugestoes,
     avisoDeSugestoes: cortadas ? AVISO_DE_SUGESTOES_CORTADAS : null,
+    avisoDeExtrato: semExtratoParaConferir.length ? AVISO_DE_EXTRATO_QUE_FALTA : null,
     divergencias,
     depositosDoCofre: { lista: depositos, totalCentavos: depositos.reduce((a, x) => a + x.valorCentavos, 0) },
     conciliacoes,
@@ -679,16 +695,3 @@ export async function verConciliacao(db: Banco, ator: Ator | null, filtro: { con
     veSocios,
   };
 }
-
-/** Junta os períodos das importações em trechos sem buraco (dois que se tocam, ou dias seguidos, viram um). */
-function juntarPeriodos(periodos: { inicio: string; fim: string }[]): { inicio: string; fim: string }[] {
-  const trechos: { inicio: string; fim: string }[] = [];
-  for (const p of [...periodos].sort((a, b) => a.inicio.localeCompare(b.inicio))) {
-    const ultimo = trechos[trechos.length - 1];
-    if (ultimo && p.inicio <= maisDias(ultimo.fim, 1)) {
-      if (p.fim > ultimo.fim) ultimo.fim = p.fim;
-    } else trechos.push({ ...p });
-  }
-  return trechos;
-}
-

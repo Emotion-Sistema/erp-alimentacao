@@ -1509,6 +1509,29 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   mesmo tipo com o mesmo dia e valor (o pagamento desta conta, o valor a receber com essa data prevista, o aporte desta conta, a outra
   ponta noutra conta). O par volta com o motivo "Apareceu outro par igual"; a pessoa confirma um a um.
 
+### 2ª rodada da revisão do PR 802 (reprovado no head 11062dc1; decisões do coordenador)
+- **B3 (bloqueante), o aporte vazava:** para quem não tem `financeiro.socios`, a conciliação do aporte voltava com o tipo, a
+  observação, quem conciliou e o motivo e quem desfez. Agora volta com o tipo neutro **"restrita"** ("Conciliada; só os sócios
+  veem."), sem a observação, os itens, o autor, o motivo nem quem desfez; o valor e a descrição da linha do extrato continuam.
+  Hipótese D147.
+- **B4 (bloqueante), o buraco escondia divergência:** os trechos de extrato importado a até 5 dias úteis um do outro contam como
+  um só (a virada do mês com fim de semana); num buraco maior, ou no fim de um trecho sem continuação, ou sem nenhum extrato, o item
+  sem par não some: vai para **"sem extrato para conferir"**, com a janela de dias sem extrato (`de`, `ate`; nulo = sem limite) e o
+  aviso "Há itens sem extrato importado para conferir: importe o extrato dos dias indicados.". Hipótese D148 (ajusta a D144).
+- **L4:** o financeiro que estorna uma importação com aporte conciliado lê "um sócio precisa desfazer a conciliação antes de
+  estornar", sem dizer o que é.
+- **L5:** o "confirmar os exatos" reconfere os candidatos de **todos** os tipos (D146 ajustada). Para quem não vê o movimento dos
+  sócios, quando o único outro candidato é um aporte, o motivo é só "Par ambíguo: peça a um sócio para conferir.".
+- A falha do teste de tela da loja (`loja-acompanhar`) foi para outro construtor (é da loja).
+
+### Hipóteses da 2ª rodada (decisões do coordenador; aguardam o "ok" do responsável)
+- **D147. A conciliação restrita:** o tipo `restrita`, o aviso, a linha do extrato (dia, valor, descrição e conta), a hora e se
+  foi desfeita (com a hora); nada do aporte, nem quem conciliou ou desfez, nem a observação ou o motivo.
+- **D148. A cobertura do extrato:** dois trechos se juntam quando a distância entre o fim de um e o começo do outro é de até 5
+  dias úteis (contados como na D133). O item é divergência quando o dia dele está num trecho e o trecho continua por mais de 5
+  dias úteis depois; senão, fica em "sem extrato para conferir", na janela onde a linha dele cairia (o buraco em que o dia está, ou
+  o que vem depois do fim do trecho), agrupado por janela.
+
 ### Limites conhecidos
 - O **saldo do extrato x o saldo calculado** (o PR 15 fala nele) não está neste PR: o saldo calculado depende de todos os movimentos
   da conta, que é o fluxo de caixa (PR 17).
@@ -1516,7 +1539,8 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   não aparece como sugestão (a pessoa escolhe os itens e confirma).
 
 ### Evidência
-- `packages/dominio/testes/financeiro-conciliacao.teste.ts` (24 testes; 8 da revisão do PR 802: o sinal e a devolução, os limites da
+- `packages/dominio/testes/financeiro-conciliacao.teste.ts` (30 testes; 6 da 2ª rodada: a restrita procurada no texto inteiro como
+  financeiro e como administrador, a virada do mês, a conta de poucos lançamentos, os trechos sem banco, o L4 e o L5; 8 da revisão do PR 802: o sinal e a devolução, os limites da
   sugestão com a medida de 110 vendas por dia, o aviso no servidor, o depósito com observação e a lista, o aporte do sócio e a corrida
   dele com o estorno, o buraco no extrato, o ambíguo no "confirmar os exatos"; PostgreSQL real, banco só do arquivo, a gestão e o worker nos
   papéis de verdade, as pessoas pelo login): os dias úteis e a sugestão (a ambígua não é confirmável); permissões cargo por cargo com

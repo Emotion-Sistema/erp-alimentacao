@@ -31,6 +31,8 @@ export const LIMITES_DA_CONCILIACAO = {
   diasUteisDoCartao: 2,
   /** Sem par por mais que isto, vira divergência (H8). */
   diasUteisParaDivergir: 5,
+  /** Dois trechos de extrato importado separados por até isto (dias úteis) contam como um só (a virada do mês com fim de semana; D148). */
+  diasUteisDeFolgaNaCobertura: 5,
   /** O período que a leitura mostra de uma vez (dias corridos). */
   periodoMaximoDias: 93,
   /** Quantos pagamentos ou valores a receber numa conciliação (o repasse de um dia cabe com folga). */
@@ -78,9 +80,14 @@ export function diasUteisEntre(a: string, b: string): number {
 
 // ---------------------------------------------------------------- o que a leitura traz
 
+/** O tipo neutro da conciliação do aporte do sócio, para quem não vê o movimento dos sócios (R6; revisão do PR 802, B3; D147). */
+export const TIPO_RESTRITO = "restrita" as const;
+export const AVISO_DA_CONCILIACAO_RESTRITA = "Conciliada; só os sócios veem.";
+
 export type ConciliacaoResumida = {
   id: number;
-  tipo: TipoDeConciliacao;
+  /** "restrita": a conciliação do aporte do sócio, para quem não vê o movimento dos sócios (sem observação, autor nem itens). */
+  tipo: TipoDeConciliacao | typeof TIPO_RESTRITO;
   origem: "uma" | "exatos";
   valorExtratoCentavos: number;
   valorSistemaCentavos: number;
@@ -88,12 +95,14 @@ export type ConciliacaoResumida = {
   observacao: string | null;
   /** As linhas do extrato dela: a conciliada e, na transferência, a da outra conta. */
   linhas: { id: number; contaId: number; conta: string; dia: string; valorCentavos: number; descricao: string; papel: "extrato" | "par" }[];
-  /** No aporte do sócio, para quem não vê o movimento dos sócios: os itens não vêm (`oculto`). */
   itens: { baixaId: number | null; recebivelId: number | null; socioMovimentoId: number | null; previstoVersao: number | null; valorCentavos: number }[];
-  oculto?: boolean;
-  por: string;
+  /** Na restrita: o aviso "Conciliada; só os sócios veem." */
+  aviso?: string;
+  /** Quem conciliou (nulo na restrita). */
+  por: string | null;
   em: string;
-  desfeita: { motivo: string; por: string; em: string } | null;
+  /** Desfeita: o motivo e quem (nulos na restrita). */
+  desfeita: { motivo: string | null; por: string | null; em: string } | null;
 };
 
 export type LinhaParaConciliar = {
@@ -171,6 +180,12 @@ export type DivergenciasDaConciliacao = {
    * extrato importado depois dele, sem buraco (L1 da revisão do PR 802).
    */
   semParNoExtrato: { tipo: "baixa" | "recebivel" | "aporte_socio"; id: number; dia: string; valorCentavos: number; diasUteis: number }[];
+  /**
+   * O que está sem par e não dá para conferir: não há extrato importado onde a linha dele cairia (um buraco entre as importações, o
+   * fim de um trecho sem continuação, ou antes da primeira importação). Por janela de dias sem extrato (`de`/`ate`; nulo = sem
+   * limite), para a pessoa importar o extrato que falta (revisão do PR 802, B4; D148).
+   */
+  semExtratoParaConferir: { de: string | null; ate: string | null; itens: { tipo: "baixa" | "recebivel" | "aporte_socio"; id: number; dia: string; valorCentavos: number }[] }[];
   /** Linhas do extrato sem par há mais de 5 dias úteis (até hoje). */
   semParNoSistema: { linhaId: number; dia: string; valorCentavos: number; diasUteis: number }[];
   /** Conciliações em vigor com o valor do extrato diferente do valor do sistema. */
@@ -192,6 +207,8 @@ export type VisaoDaConciliacao = {
   /** As linhas de outras contas que alguma sugestão de transferência usa. */
   outrasLinhas: LinhaDeOutraConta[];
   sugestoes: SugestaoDePar[];
+  /** Há item sem extrato para conferir: nulo, ou o aviso para importar o extrato dos dias indicados (D148). */
+  avisoDeExtrato: string | null;
   /** Passou do limite de sugestões: nulo, ou o aviso para filtrar o período ou a conta (D142). */
   avisoDeSugestoes: string | null;
   divergencias: DivergenciasDaConciliacao;
@@ -341,3 +358,47 @@ export function sugerirPares(d: ParaSugerir): SugestoesDePar {
       : escolhidas;
   return { sugestoes: ficam.sort(ordem), total, cortadas };
 }
+
+// ---------------------------------------------------------------- a cobertura do extrato (L1 e B4 da revisão do PR 802)
+
+export type TrechoDeExtrato = { inicio: string; fim: string };
+
+const umDia = (dia: string, k: number) => new Date(Date.parse(`${dia}T00:00:00Z`) + k * DIA_MS).toISOString().slice(0, 10);
+
+/**
+ * Os trechos de dias cobertos pelo extrato importado de uma conta: os períodos das importações que valem, juntados quando se
+ * cruzam, se tocam ou ficam a até 5 dias úteis um do outro (o extrato de outubro termina na sexta 30 e o de novembro começa na
+ * segunda 2: os dias sem lançamento no meio estão cobertos; D148).
+ */
+export function juntarPeriodos(periodos: TrechoDeExtrato[]): TrechoDeExtrato[] {
+  const trechos: TrechoDeExtrato[] = [];
+  for (const p of [...periodos].sort((a, b) => a.inicio.localeCompare(b.inicio) || a.fim.localeCompare(b.fim))) {
+    const ultimo = trechos[trechos.length - 1];
+    if (ultimo && (p.inicio <= umDia(ultimo.fim, 1) || diasUteisEntre(ultimo.fim, p.inicio) <= LIMITES_DA_CONCILIACAO.diasUteisDeFolgaNaCobertura)) {
+      if (p.fim > ultimo.fim) ultimo.fim = p.fim;
+    } else trechos.push({ ...p });
+  }
+  return trechos;
+}
+
+/**
+ * Onde fica um item sem par em relação ao extrato importado: divergente (o dia está coberto e há mais de 5 dias úteis cobertos
+ * depois dele, sem buraco) ou sem extrato para conferir, com a janela de dias sem extrato onde a linha dele cairia (o buraco em que
+ * o dia está, ou o que vem depois do trecho cujo fim está a até 5 dias úteis do item). Nada some (D148).
+ */
+export function ondeFicaNaCobertura(trechos: TrechoDeExtrato[], dia: string): { divergente: true; diasUteis: number } | { divergente: false; de: string | null; ate: string | null } {
+  const D = LIMITES_DA_CONCILIACAO.diasUteisParaDivergir;
+  const i = trechos.findIndex((t) => t.inicio <= dia && dia <= t.fim);
+  if (i >= 0) {
+    const t = trechos[i]!;
+    const uteis = diasUteisEntre(dia, t.fim);
+    if (uteis > D) return { divergente: true, diasUteis: uteis };
+    const seguinte = trechos[i + 1];
+    return { divergente: false, de: umDia(t.fim, 1), ate: seguinte ? umDia(seguinte.inicio, -1) : null };
+  }
+  const antes = [...trechos].reverse().find((t) => t.fim < dia);
+  const depois = trechos.find((t) => t.inicio > dia);
+  return { divergente: false, de: antes ? umDia(antes.fim, 1) : null, ate: depois ? umDia(depois.inicio, -1) : null };
+}
+
+export const AVISO_DE_EXTRATO_QUE_FALTA = "Há itens sem extrato importado para conferir: importe o extrato dos dias indicados.";
