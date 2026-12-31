@@ -597,8 +597,10 @@ Os números até a D146 já estão usados (na main e no PR 14, a conciliação, 
   sem o aviso das 3 falhas da compra (o fechamento só grava a conta e a marca; um erro aí é defeito, não dado).
 - **Até o código novo entrar no ar junto da migração**, o código antigo lê o resultado pelo aporte e pela baixa (contaria duas vezes
   a conta paga pelo sócio): a 0243 e o código vão juntos na mesma implantação.
-- **Para o PR 14 (conciliação):** a baixa pelo sócio não tem conta do financeiro (`conta_financeira_id` nulo); a comparação
-  `b.conta_financeira_id <> l.conta_id` da 0239 deixa passar o nulo: usar `IS DISTINCT FROM`.
+- **A conciliação (PR 14, 0239) e o pagamento pelo sócio:** a baixa pelo sócio não tem conta do financeiro (`conta_financeira_id`
+  nulo), e a comparação `b.conta_financeira_id <> l.conta_id` da 0239 deixaria passar o nulo. O domínio já recusava (a conta do
+  pagamento tem de ser a da linha); a 0243 acrescenta a recusa no banco (`fin_conciliacao_item_sem_socio`): o pagamento pelo
+  sócio não passou pelo banco e não se concilia com o extrato.
 
 ### Evidência
 - `packages/banco/testes/migracao-0243.teste.ts` (7 testes): ida e volta sem dados com a volta exata (o retrato do banco); o aporte
