@@ -347,6 +347,13 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/financeiro/socios", acao: "financeiro.socios", chamar: (c) => r.verMovimentoDosSociosRota(req("/api/financeiro/socios", "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/socios", acao: "financeiro.socios", chamar: (c) => r.lancarMovimentoDoSocioRota(req("/api/financeiro/socios", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/socios/estornar", acao: "financeiro.socios", chamar: (c) => r.estornarMovimentoDoSocioRota(req("/api/financeiro/socios/estornar", "POST", c, {})) },
+  // O extrato do banco (E30 PR 13, decisão 0079, H7): ver, as linhas e o arquivo com financeiro.ver; importar e cadastrar o modelo
+  // de colunas com financeiro.gerenciar. Corpo vazio ou alvo inexistente (não grava nada).
+  { metodo: "GET", caminho: "/api/financeiro/extratos", acao: "financeiro.ver", chamar: (c) => r.verExtratosRota(req("/api/financeiro/extratos", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/extratos", acao: "financeiro.gerenciar", chamar: (c) => r.importarExtratoRota(req("/api/financeiro/extratos", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/financeiro/extratos/linhas", acao: "financeiro.ver", chamar: (c) => r.verLinhasDoExtratoRota(req(`/api/financeiro/extratos/linhas?contaId=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "GET", caminho: "/api/financeiro/extratos/arquivo", acao: "financeiro.ver", chamar: (c) => r.baixarArquivoDoExtrato(req(`/api/financeiro/extratos/arquivo?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/extratos/modelos", acao: "financeiro.gerenciar", chamar: (c) => r.cadastrarModeloDeExtratoRota(req("/api/financeiro/extratos/modelos", "POST", c, {})) },
   // Núcleo fiscal (E20 parte 1, decisão 0048): ver com fiscal.ver (gerência, financeiro e contador) ou, só as notas de hoje
   // e sem valores, com fiscal.emitir (supervisor e caixa); reenviar e emitir de novo com fiscal.emitir (gerência,
   // supervisor e caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (sócios, administrador e

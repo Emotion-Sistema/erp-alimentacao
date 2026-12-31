@@ -33,6 +33,7 @@
     "./contas-a-pagar": "./src/financeiro-contas-a-pagar-comum.ts",
     "./despesas-fixas": "./src/financeiro-despesas-fixas-comum.ts",
     "./socios": "./src/financeiro-socios-comum.ts",
+    "./extrato": "./src/financeiro-extrato-comum.ts",
     "./boleto": "./src/boleto-comum.ts",
     "./financeiro-contas": "./src/financeiro-contas-comum.ts",
     "./convenios": "./src/convenios-comum.ts",

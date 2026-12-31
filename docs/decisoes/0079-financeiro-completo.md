@@ -882,3 +882,97 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   quem vê; o catálogo.
 - `apps/gestao/testes-tela/financeiro.spec.ts`: o dia do totem ao lado dos fechamentos, a origem com a mesma soma, o totem como
   canal, 390 sem estouro; `apps/worker/testes/agendadas.teste.ts`: a tarefa nova.
+
+## Adendo do PR 13 (31/12/2026): importar o extrato do banco (OFX e CSV; H7 ajustada pela resposta R2)
+### Decisão
+- Migração **0232** (reservada pelo coordenador; conferida livre na main, nos PRs abertos e nas branches): `fin_extrato_modelo`
+  (o modelo de colunas do CSV), `fin_extrato_importacao` (o arquivo como veio, até 5 MB, com o resumo SHA-256 calculado pelo
+  banco, a conta no banco que o OFX diz, o período, o saldo que o banco informa e os contadores) e `fin_extrato_linha` (dia,
+  valor em centavos, negativo = saída, descrição, identificador do banco, ordem, tipo do OFX e a chave calculada pelo banco).
+  Tudo só por inserção (gatilhos recusam mudar, apagar e truncar). A volta é exata e recusada com qualquer dado.
+- **Envio:** o financeiro escolhe a conta (de banco) e envia o arquivo; OFX é reconhecido pelo conteúdo; CSV só com o modelo de
+  colunas escolhido. **O mesmo arquivo de novo** devolve a importação que já existe (nada novo, resposta 200). **Um arquivo que se
+  sobrepõe** grava só as linhas novas: a chave é o identificador do banco (FITID); sem ele, a D86. O mesmo identificador já
+  gravado com outro dia ou valor **não entra** (nada se troca, RC-17): fica listado na importação como divergência (D91).
+- **OFX:** leitor próprio, pequeno, sem biblioteca nova (OFX 1.x em SGML e 2.x em XML): só entende as marcas do OFX; a marca
+  desconhecida é um campo ignorado; DOCTYPE, ENTITY, CDATA e comentário recusam o arquivo (nada de XML externo nem entidade);
+  marca agregada fora de ordem ou não fechada recusa (arquivo cortado); mais de 32 níveis, recusa. Lê o extrato de UMA conta
+  corrente (`STMTRS`): conta no banco (BANKID/BRANCHID/ACCTID), lançamentos (DTPOSTED, TRNAMT, FITID, TRNTYPE, NAME, MEMO) e o
+  saldo (LEDGERBAL). O de cartão de crédito, o de investimentos, o de duas contas e o de outra moeda são recusados.
+- **CSV:** nenhum modelo de banco está escrito no código (pergunta R2: o de cada banco só depois de ver um exemplo de verdade).
+  O modelo diz o separador (; , tabulação ou |), a codificação (UTF-8 ou Windows-1252), quantas linhas pular antes do
+  cabeçalho, o formato da data (dd/mm/aaaa, aaaa-mm-dd, dd-mm-aaaa; a hora depois da data não conta), o separador dos centavos
+  (vírgula ou ponto; aceita "R$", o sinal e o milhar) e o NOME de cada coluna no cabeçalho: data, descrição, valor (uma coluna,
+  negativo = saída) OU entrada e saída, e o identificador (opcional). Os testes usam um modelo **fictício**, declarado como tal.
+- **Segurança do arquivo:** até 5 MB (o corpo do envio é limitado antes de ler) e 20 mil lançamentos; lido como texto, nunca
+  executado nem aberto dentro da gestão (baixar só como anexo, sem o navegador adivinhar o tipo, com `sandbox`); recusados: PDF,
+  imagem, zip/planilha, outra extensão (só .ofx, .qfx, .csv e .txt), a extensão que não bate com o conteúdo, UTF-16, byte zero,
+  caractere de controle, byte que o Windows-1252 não define, datas absurdas e valor inválido (com o número da linha). As mensagens
+  são para a pessoa e não mostram caminho interno, tabela nem código. O nome do arquivo termina com a extensão do que foi lido
+  (como nos anexos, L4 da revisão do PR 727).
+- **O banco confere:** a conta é de banco, ativa e da loja; o modelo é da loja e só no CSV; o mesmo arquivo não entra em outra
+  conta da loja; a mesma conta no banco não entra em duas contas (D89); as datas (D88); a linha só junto da importação (na mesma
+  transação), da conta dela e dentro do período dela; as linhas gravadas são exatamente as "novas" (no fim da transação e a cada
+  comando, também com SET CONSTRAINTS ALL IMMEDIATE, a lição do PR 727); a mesma chave não entra duas vezes na conta; só READ
+  COMMITTED; **uma importação por vez na loja** (trava no gatilho e no domínio: duas ao mesmo tempo entram uma depois da outra, e a
+  segunda vê a primeira).
+- **Permissões (H26 do plano, sem ação nova):** ver as importações, as linhas e baixar o arquivo com `financeiro.ver`; importar e
+  cadastrar o modelo com `financeiro.gerenciar` (sócios, administrador, financeiro e programador). Caixa, gerente que não é sócio,
+  supervisor e os outros não veem nada (decisão 0041), com a recusa na auditoria. Auditoria com os alvos `fin_extrato_importacao`
+  e `fin_extrato_modelo` (regra `fin_`). A gestão grava por coluna (sem o número, a hora, o resumo do arquivo nem a chave da
+  linha); o worker só lê; a loja, o totem e o site não leem (as três listas do `ensaio-local.sh`).
+- **Não concilia nada:** a conciliação é o PR 14; a tela de importar entra com a da conciliação (PR 15).
+- Rotas: `GET/POST /api/financeiro/extratos` (ver; importar), `GET .../linhas` (por conta, período ou importação, até 500 por
+  vez), `GET .../arquivo` (o original) e `POST .../modelos` (cadastrar o modelo de colunas). Sem tela.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D86. A chave sem identificador do banco:** conta + dia + valor + descrição + a **ordem entre as linhas iguais daquele dia no
+  arquivo** (a 1ª, a 2ª tarifa igual do mesmo dia). Assim, baixar de novo um dia que já estava completo não duplica, e a terceira
+  tarifa igual que só apareceu no segundo download entra. Limite: se o banco mudar a descrição da mesma linha entre dois
+  downloads, ela entra duas vezes (a conciliação, PR 14, mostra a sobra). Com identificador, vale só ele (o FITID é único por
+  conta, pelo padrão OFX).
+- **D87. Só conta de banco, ativa:** o cofre não tem extrato; o extrato do cartão de crédito da empresa fica para quando a
+  conciliação do cartão existir (hoje a fatura é uma conta a pagar); a conta desativada é reativada antes de importar.
+- **D88. Os limites:** 5 MB e 20 mil lançamentos por arquivo (um mês de uma conta movimentada fica bem abaixo; o relatório do
+  Mercado Pago, que lista cada venda, é o maior que se espera); dia de 01/01/2020 até amanhã no dia da loja; valor até 2 casas (mais
+  casas só se forem zeros) e até R$ 1 bilhão.
+- **D89. A conta no banco do OFX** (banco/agência/conta) fica gravada: um extrato de outra conta no banco não entra numa conta que
+  já recebeu outro, e a mesma conta no banco não entra em duas contas do financeiro. O mesmo arquivo não entra em duas contas.
+  Protege contra escolher a conta errada na hora de enviar.
+- **D90. Fórmula de planilha:** descrição e identificador que começam com = + - @ são guardados com um apóstrofo na frente (o
+  padrão contra fórmula em planilha), para que o pacote do contador (E31) ou uma planilha aberta depois não rode nada. No valor,
+  a fórmula é recusada (não é número).
+- **D91. O mesmo identificador:** já gravado com outro dia ou valor, a linha nova não entra e aparece como divergência (até 50
+  listadas, o total no contador); repetido DENTRO do arquivo com os mesmos dia e valor, conta uma vez; com dados diferentes, o
+  arquivo inteiro é recusado ("baixe de novo do banco"). Se o exemplo real (R2) mostrar um banco que repete o FITID, revemos.
+- **D92. O que não é lançamento:** valor zero e linha do CSV sem data (o "saldo do dia", um rodapé) são ignorados e contados. O
+  arquivo sem nenhum lançamento é recusado. Limite: um CSV que traga o saldo numa linha COM data e na coluna do valor seria lido
+  como lançamento; o modelo de cada banco, quando o exemplo chegar, diz se precisa de mais uma regra.
+- **D93. O sinal e a descrição do OFX:** vale o sinal do TRNAMT como veio (negativo = saída, o padrão), sem olhar o TRNTYPE; a
+  descrição é NAME e MEMO juntos ("NAME - MEMO", sem repetir), até 300 letras. Ponto ou vírgula nos centavos (alguns bancos mandam
+  vírgula). O dia é a data escrita no DTPOSTED (sem converter fuso). A codificação Windows-1252 só quando o cabeçalho diz (CHARSET
+  1252 ou ISO-8859-1); sem dizer, só UTF-8.
+- **D94. O modelo de colunas** é da loja, não muda (quem errou cadastra outro, com outro nome) e acha as colunas pelo NOME do
+  cabeçalho (sem diferença de maiúscula e de espaço), não pela posição. Cadastra quem tem `financeiro.gerenciar`.
+- **D95. Sem tela neste PR:** o plano não tem tela própria para o PR 13; a tela de importar entra na tela da conciliação (PR 15),
+  que é onde o extrato é usado.
+
+### Pergunta ao responsável (continua a R2)
+- Para cada banco (Itaú, Unicred e o relatório do Mercado Pago), **um arquivo de exemplo de verdade**, de um dia, com os valores
+  trocados se preferir: só para conferir o OFX e cadastrar o modelo de colunas do CSV. Nenhum arquivo real entra no repositório.
+
+### Evidência
+- `packages/dominio/testes/financeiro-extrato-ler.teste.ts` (14 testes, sem banco): OFX 1 e 2 com crédito e débito, centavos por
+  texto, Windows-1252 pelo cabeçalho, a ordem das iguais, o mesmo identificador no arquivo; recusas (cartão, duas contas, moeda,
+  cortado, fora de ordem, texto solto, conteúdo depois do fim); malicioso (marca estranha, script, DOCTYPE/ENTITY, CDATA, comentário,
+  profundidade, fórmula); codificação (UTF-16, controle, byte indefinido, byte zero); datas absurdas e valores inválidos; 20 mil
+  lançamentos; o CSV no modelo fictício (milhar, aspas, linhas antes do cabeçalho, sem data, zero, entrada e saída, ponto, hora
+  na data, fórmula, colunas que faltam ou se repetem, aspas abertas, UTF-8 que não é).
+- `packages/dominio/testes/financeiro-extrato.teste.ts` (14 testes, PostgreSQL real, a gestão no papel `erp_app`): permissões cargo
+  por cargo com a recusa na auditoria; OFX importado, baixado igual; o mesmo arquivo de novo; o sobreposto com a divergência; sem
+  identificador; CSV no modelo fictício; o modelo; grande demais e malicioso sem gravar nada e sem caminho interno; a conta (cartão,
+  desativada, outra loja, o mesmo arquivo e a mesma conta no banco em outra conta); duas importações ao mesmo tempo (o mesmo
+  arquivo; dois que se sobrepõem); a auditoria sem os detalhes para quem não vê o financeiro.
+- `packages/banco/testes/migracao-0232.teste.ts` (5 testes): ida e volta com o retrato do banco inteiro igual; a chave; as regras
+  por SQL direto como `erp_app` e `erp_worker`; a volta recusada com dados e com uma importação gravada ao mesmo tempo.
+- `apps/gestao/testes/matriz-api.teste.ts`: as cinco rotas, cargo por cargo.

@@ -368,6 +368,14 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (unidade_id, socio_id, tipo, valor_centavos, dia, conta_financeira_id, conta_pagar_id, descricao, chave, por) ON fin_socio_movimento TO erp_app;
         GRANT INSERT (movimento_id, motivo, por) ON fin_socio_movimento_estorno TO erp_app;
       END IF;
+      -- Importar o extrato (migração 0232, E30 PR 13): só a gestão grava, por coluna (sem o número, a hora, o resumo do arquivo
+      -- nem a chave da linha: o banco põe). O worker não grava; lê (a conciliação do PR 14 decide se ele precisa).
+      IF to_regclass('public.fin_extrato_importacao') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_extrato_modelo, fin_extrato_importacao, fin_extrato_linha FROM erp_app, erp_worker;
+        GRANT INSERT (unidade_id, nome, separador, codificacao, linhas_antes, formato_data, decimal, coluna_data, coluna_descricao, coluna_valor, coluna_entrada, coluna_saida, coluna_identificador, por) ON fin_extrato_modelo TO erp_app;
+        GRANT INSERT (unidade_id, conta_id, formato, modelo_id, arquivo, nome, conta_no_banco, inicio, fim, saldo_centavos, saldo_dia, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, divergencias, por) ON fin_extrato_importacao TO erp_app;
+        GRANT INSERT (importacao_id, conta_id, linha_no_arquivo, dia, valor_centavos, descricao, identificador, ordem, tipo_no_banco) ON fin_extrato_linha TO erp_app;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das
