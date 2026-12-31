@@ -76,7 +76,18 @@ type TipoDeEvento =
   | "convenio_desligado"
   | "apagada";
 
-const evento = (db: Banco, contaId: number, tipo: TipoDeEvento) => sql`INSERT INTO cliente_evento (conta_id, tipo) VALUES (${contaId}, ${tipo})`.execute(db);
+/**
+ * O registro da conta, com o segredo da sessão dela nesta transação (Segurança S8e, migração 0227: a loja só grava em nome do
+ * cliente da sessão). Fora de uma transação, abre uma só para isto.
+ */
+async function evento(db: Banco, contaId: number, tipo: TipoDeEvento, segredo: unknown): Promise<void> {
+  const gravar = async (trx: Banco) => {
+    await comASessaoDaConta(trx, segredo as string);
+    await sql`INSERT INTO cliente_evento (conta_id, tipo) VALUES (${contaId}, ${tipo})`.execute(trx);
+  };
+  if (db.isTransaction) await gravar(db);
+  else await db.transaction().execute(gravar);
+}
 
 async function unidadeDaLoja(db: Banco): Promise<number> {
   const u = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0];
@@ -265,7 +276,7 @@ export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem 
       await comASessaoDaConta(trx, segredoAtual as string);
       await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${anterior.sessaoId} AND encerrada_em IS NULL`.execute(trx);
     }
-    await evento(trx, e.conta_id!, "entrou");
+    await evento(trx, e.conta_id!, "entrou", segredo);
     return { expiraEm: new Date(e.expira_em!), criada: e.criada };
   });
   if ("erro" in r) throw r.erro;
@@ -354,7 +365,7 @@ export async function mudarDadosDoCliente(db: Banco, segredo: unknown, dados: un
   await db.transaction().execute(async (trx) => {
     const mudou = (await sql<{ m: boolean | null }>`SELECT loja_conta_mudar_dados(${segredo as string}, ${d.nome}, ${d.telefone}) AS m`.execute(trx)).rows[0]!.m;
     if (mudou === null) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
-    if (mudou) await evento(trx, contaId, "dados_mudaram");
+    if (mudou) await evento(trx, contaId, "dados_mudaram", segredo);
   });
   return (await verContaDoCliente(db, segredo))!;
 }
@@ -388,7 +399,7 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
         await sql<{ m: boolean | null }>`SELECT loja_conta_guardar_endereco(${segredo as string}, ${d.endereco === null ? null : JSON.stringify(d.endereco)}::jsonb) AS m`.execute(trx)
       ).rows[0]!.m;
       if (mudou === null) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
-      if (mudou) await evento(trx, contaId, "endereco_mudou");
+      if (mudou) await evento(trx, contaId, "endereco_mudou", segredo);
     }
     // "Para quem" (Clube, parte 5 da 0072) não fica guardado no carrinho: diria que a conta tem alergia (e o carrinho guardado
     // aparece para os sócios, parte 7). Vale só no pedido.
@@ -407,14 +418,17 @@ export async function guardarNaContaDoCliente(db: Banco, segredo: unknown, dados
 export async function sairDaContaDoCliente(db: Banco, segredo: unknown): Promise<{ ok: true }> {
   const c = await contaDaSessao(db, segredo);
   if (c) {
-    // Com o segredo da sessão nesta transação (Segurança S8d, migração 0226).
+    // Numa transação só, com o segredo da sessão (Segurança S8d e S8e, migrações 0226 e 0227): o fim da sessão, o dos avisos e o
+    // registro. Dois "Sair" ao mesmo tempo (revisão do PR 797, B2): o segundo acha a sessão já terminada e sai sem gravar nada
+    // (a resposta é a mesma: o cookie sai e os dados da conta somem do aparelho).
     await db.transaction().execute(async (trx) => {
       await comASessaoDaConta(trx, segredo as string);
-      await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${c.sessaoId} AND encerrada_em IS NULL`.execute(trx);
+      const fim = await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${c.sessaoId} AND encerrada_em IS NULL`.execute(trx);
+      if (Number(fim.numAffectedRows ?? 0) === 0) return;
+      // Os avisos no celular dos pedidos da conta neste aparelho param na hora (decisão 0071).
+      await encerrarAvisosDaConta(trx, { sessaoId: c.sessaoId });
+      await evento(trx, c.contaId, "saiu", segredo);
     });
-    // Os avisos no celular dos pedidos da conta neste aparelho param na hora (decisão 0071).
-    await encerrarAvisosDaConta(db, { sessaoId: c.sessaoId });
-    await evento(db, c.contaId, "saiu");
   }
   return { ok: true };
 }
@@ -423,14 +437,38 @@ export async function sairDaContaDoCliente(db: Banco, segredo: unknown): Promise
 export async function sairDeTodosOsAparelhos(db: Banco, segredo: unknown): Promise<{ ok: true }> {
   const { contaId } = await exigirConta(db, segredo);
   // Com o segredo da sessão nesta transação (Segurança S8d, migração 0226).
-  await db.transaction().execute(async (trx) => {
-    await comASessaoDaConta(trx, segredo as string);
-    await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
-  });
-  // Os avisos no celular dos pedidos da conta, em todos os aparelhos, param na hora (decisão 0071).
-  await encerrarAvisosDaConta(db, { contaId });
-  await evento(db, contaId, "saiu_de_todos");
+  await db
+    .transaction()
+    .execute(async (trx) => {
+      await comASessaoDaConta(trx, segredo as string);
+      await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
+      // Os avisos no celular dos pedidos da conta, em todos os aparelhos, param na hora (decisão 0071).
+      await encerrarAvisosDaConta(trx, { contaId });
+      await evento(trx, contaId, "saiu_de_todos", segredo);
+    })
+    .catch((e: unknown) => {
+      // Esta sessão terminou no meio (o "Sair" de outra aba): o banco recusa sem ela. A pessoa entra de novo para sair de todos
+      // (revisão do PR 788, L1); nada foi gravado.
+      if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
+      throw e;
+    });
   return { ok: true };
+}
+
+/** A recusa do banco quando a sessão desta transação terminou no meio do caminho (migrações 0226 e 0227). */
+export function sessaoTerminouNoMeio(e: unknown): boolean {
+  const x = e as { code?: string; message?: string };
+  return (
+    !!x &&
+    x.code === "42501" &&
+    /^A loja pública só (encerra (a sessão da conta|vínculo) do próprio cliente|grava em nome do próprio cliente)/.test(String(x.message))
+  );
+}
+
+/** A sessão terminou no meio (outra aba saiu): "Entre na sua conta de novo", nunca o erro cru do banco (revisão do PR 797, L1). */
+export function traduzirSessaoTerminada(e: unknown): never {
+  if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
+  throw e;
 }
 
 const esquemaApagar = z.object({ confirmar: z.literal(true, { error: "Confirme que quer apagar a conta." }) }, { error: "Confirme que quer apagar a conta." }).strict();
@@ -478,7 +516,7 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     // "Cliente", sem telefone e sem endereço; os em andamento (a cozinha e o motoboy precisam do contato), quando concluírem
     // (o worker, anonimizarPedidosDaLoja). Pela função do banco, que só age com a conta já apagada.
     await sql`SELECT loja_conta_anonimizar_pedidos(${contaId})`.execute(trx);
-    await evento(trx, contaId, "apagada");
+    await evento(trx, contaId, "apagada", segredo);
   });
   return { apagada: true };
 }
@@ -518,8 +556,13 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
   ]);
   const tentativa = (await sql<{ id: string | null }>`SELECT loja_codigo_tentar(${contaId}, ${codigo}) AS id`.execute(db)).rows[0]!.id;
   if (tentativa === null) throw new ErroDeRegra("bloqueado", BLOQUEADO);
-  const r = (await sql<{ ligou: boolean }>`SELECT ligou FROM loja_codigo_usar(${tentativa}, ${contaId})`.execute(db)).rows[0]!;
-  await evento(db, contaId, r.ligou ? "funcionario_ligado" : "funcionario_errou");
+  // O uso do código e o registro na mesma transação (revisão do PR 797, L2); a tentativa, antes, na dela.
+  const usar = async (trx: Banco) => {
+    const u = (await sql<{ ligou: boolean }>`SELECT ligou FROM loja_codigo_usar(${tentativa}, ${contaId})`.execute(trx)).rows[0]!;
+    await evento(trx, contaId, u.ligou ? "funcionario_ligado" : "funcionario_errou", segredo);
+    return u;
+  };
+  const r = await db.transaction().execute(usar).catch(traduzirSessaoTerminada);
   if (!r.ligou) throw new ErroDeRegra("sem_permissao", FUNCIONARIO_NAO_LIGOU);
   return (await verContaDoCliente(db, segredo))!;
 }
@@ -527,13 +570,15 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
 /** Desliga o desconto de funcionário: o vínculo ganha o fim (quem e quando); nada se apaga. */
 export async function desligarContaDoFuncionario(db: Banco, segredo: unknown): Promise<ContaDoCliente> {
   const { contaId } = await exigirConta(db, segredo);
-  const r = await db.transaction().execute(async (trx) => {
+  // O fim e o registro na mesma transação (revisão do PR 797, L2): nunca um sem o outro.
+  const desligar = async (trx: Banco) => {
     await comASessaoDaConta(trx, segredo as string);
-    return sql`INSERT INTO cliente_funcionario_fim (vinculo_id, motivo)
+    const r = await sql`INSERT INTO cliente_funcionario_fim (vinculo_id, motivo)
       SELECT f.id, 'cliente' FROM cliente_funcionario f
       WHERE f.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)`.execute(trx);
-  });
-  if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "funcionario_desligado");
+    if (Number(r.numAffectedRows ?? 0) > 0) await evento(trx, contaId, "funcionario_desligado", segredo);
+  };
+  await db.transaction().execute(desligar).catch(traduzirSessaoTerminada);
   return (await verContaDoCliente(db, segredo))!;
 }
 
@@ -565,8 +610,10 @@ export async function ligarContaAoConvenio(db: Banco, segredo: unknown, dados: u
   ]);
   const unidadeId = await unidadeDaLoja(db);
   const achadas = await pessoasDoConvenioNoDelivery(db, unidadeId, d);
-  await db.transaction().execute(async (trx) => {
+  const pedir = async (trx: Banco) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_convenio:${contaId}`}))`.execute(trx);
+    // O pedido de vínculo só em nome do cliente desta sessão (Segurança S8e, migração 0227).
+    await comASessaoDaConta(trx, segredo as string);
     // Só contam no teto os pedidos que acharam uma pessoa: erros de digitação não tiram a vez do pedido certo.
     const abertos = (
       await sql<{ pessoa_id: number }>`
@@ -585,22 +632,26 @@ export async function ligarContaAoConvenio(db: Banco, segredo: unknown, dados: u
       for (const a of novas)
         await sql`INSERT INTO cliente_convenio_pedido (conta_id, convenio_id, pessoa_id, codigo) VALUES (${contaId}, ${a.convenioId}, ${a.pessoaId}, ${codigo})`.execute(trx);
     }
-    await evento(trx, contaId, "convenio_pedido");
-  });
+    await evento(trx, contaId, "convenio_pedido", segredo);
+  };
+  // Sessão terminada no meio: "Entre na sua conta de novo" (revisão do PR 797, L1).
+  await db.transaction().execute(pedir).catch(traduzirSessaoTerminada);
   return { enviado: true, mensagem: PEDIDO_DE_CONVENIO_ENVIADO };
 }
 
 /** O cliente desiste dos pedidos e desliga os convênios da conta: cada um ganha o fim (quem e quando); nada se apaga. */
 export async function desligarContaDoConvenio(db: Banco, segredo: unknown): Promise<ContaDoCliente> {
   const { contaId } = await exigirConta(db, segredo);
-  const r = await db.transaction().execute(async (trx) => {
+  // O fim e o registro na mesma transação (revisão do PR 797, L2): nunca um sem o outro.
+  const desligar = async (trx: Banco) => {
     await comASessaoDaConta(trx, segredo as string);
-    return sql`INSERT INTO cliente_convenio_fim (pedido_id, motivo)
+    const r = await sql`INSERT INTO cliente_convenio_fim (pedido_id, motivo)
       SELECT p.id, 'cliente' FROM cliente_convenio_pedido p
       WHERE p.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
         AND NOT EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id AND NOT x.aprovado)`.execute(trx);
-  });
-  if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "convenio_desligado");
+    if (Number(r.numAffectedRows ?? 0) > 0) await evento(trx, contaId, "convenio_desligado", segredo);
+  };
+  await db.transaction().execute(desligar).catch(traduzirSessaoTerminada);
   return (await verContaDoCliente(db, segredo))!;
 }
 

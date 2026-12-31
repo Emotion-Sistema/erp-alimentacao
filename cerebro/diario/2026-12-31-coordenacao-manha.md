@@ -48,3 +48,28 @@ receber o aviso da compra sem custo. Detalhe em `para-voce-fazer.md`.
 
 ## Skills usadas / skill que valeria criar
 `encerrar-sessao` (modo compactar).
+
+## Complemento (31/12)
+Depois do PR 793. Nada publicado em produção.
+- **Entrou na `main`** (conferido no GitHub): 784 (caixa: 409 com código, aba antiga bloqueada, turno obrigatório no servidor;
+  autorizado pelo responsável), 795 (caixa parte 2: turno e operador também no abrir, na quitação do funcionário e no Pago do
+  motoboy; sem recusa falsa na auditoria), 794 (testes de migração até a versão N, cerca de 7x mais rápidos), 785 (E30 PR 11; 0229),
+  792 (E30 PR 12, tela de valores a receber e taxas), 786 (resumo das atrasadas; 0230), 789 (prazo do fornecedor e aviso da compra
+  sem valor; 0231; aviso também ao gerente, prioridade normal; custo zero = bonificação, sem aviso nem conta), 788 (S8d; 0226),
+  790 (S9, worker sem senhas), 796 (S11a: worker sem escrita em identidade e sessão; funções SECURITY DEFINER negadas por padrão;
+  fecha o A4, em que o worker conseguia criar sessão de sócio), 791 (entrar espera o JavaScript), 783 (contagem cega isolada).
+- **787** (E30 PR 13, importar extrato; 0232): **ainda não entrou** (conferido em 31/12: aberto, auto-merge ligado depois da 3ª aprovação).
+- **Em andamento**: 797 (S8e; 0227) reprovado: B1 `clube_entrada_conferir` e o gatilho de ofertas rodam como dono; B2 regressão no
+  "Sair". S8g novo (0237), logo depois do S8e: `loja_pedido` com a conta da vítima (gasta os pontos dela), inscrição de aviso e funções
+  que recebem só o número da conta. Fila da loja: S8e, S8g, S8f (0228), S10a (0233), S10b (0234), S7b (0216), S7c (0217), S7d.
+  Worker (outro construtor): S11a-2 (0235; gatilhos em `cliente_codigo`, `loja_codigo_funcionario` e `mesa_sessao_evento`, privilégio
+  padrão e procedure) e S11b (0238; `limite_tentativa` primeiro, depois as tabelas de dinheiro). E30 PR 14, conciliação (0239), depois
+  do 787, leva os leves do 787. 798 (E30 PR 18, resultado do mês, só leitura, D111 a D128; sem migração) em revisão. Em construção:
+  download de anexos e comprovantes sem `sandbox`; teste instável do totem (previsão em minutos).
+- **Decisões do maestro** (reversíveis): S10 opção (b) para o `precisa_cadastro`, que fecha no S10b. Extrato: CSV com coluna a mais ou
+  a menos é recusado; formato diferente em período que se cruza é recusado; estorno da importação por geração; reenviar o arquivo
+  completa as linhas que faltam. Caixa: turno e operador obrigatórios nas rotas.
+- **Perguntas abertas ao responsável**: as mesmas de antes (P3, D71 e D79, R2, aporte e retirada no cartão, gerente no aviso da compra
+  sem custo). D71 e D79 ainda sem resposta.
+- **Migrações**: na `main` até a 0231 (a 0232 entra com o 787). Reservas: 0216, 0217, 0218, 0227, 0228, 0232, 0233, 0234, 0235, 0237,
+  0238, 0239. Livre: 0236 (o PR 18 não usou).
