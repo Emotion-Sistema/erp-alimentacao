@@ -425,9 +425,10 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   **Atualizada pela resposta do responsável de 31/12/2026 ("É possível isso ser manual? Daí combina direto com cada
   fornecedor."), com a decisão do coordenador (migração 0231; adendo do prazo do fornecedor, abaixo):** o cadastro de cada
   fornecedor ganha o campo manual "Prazo de pagamento (dias)". Sem "Vence em", a conta vence esse prazo depois da entrada. O
-  fornecedor sem prazo cadastrado continua com os 30 dias, e a conta nasce com o aviso ao financeiro "Confira o vencimento: o
-  fornecedor <nome> não tem prazo cadastrado. Combine o prazo e cadastre no fornecedor.". O "Vence em" digitado na entrada
-  continua valendo acima de tudo.
+  fornecedor sem prazo cadastrado continua com os 30 dias, e a conta nasce com o aviso ao financeiro "Confira o vencimento da
+  conta nº N (compra de <fornecedor> em <data>): o fornecedor não tem prazo cadastrado. Mude o vencimento desta conta, se
+  precisar, e cadastre o prazo no fornecedor para as próximas." (texto da revisão do PR 789, L3). O "Vence em" digitado na
+  entrada continua valendo acima de tudo.
 - **D38. A categoria** é "Comida e ingredientes" (`custo.comida`); o financeiro muda na conta se for outra (bebidas,
   embalagens).
 - **D39. Custo corrigido:** a conta que está como nasceu (só versões da compra, uma parcela, sem pagamento) ganha a versão com o
@@ -445,10 +446,11 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   **⚠ A confirmar com o responsável (3ª rodada da revisão do PR 768, L3): a compra COM fornecedor e SEM nenhum custo informado
   (só o custo estimado) NÃO gera conta a pagar NEM aviso ao financeiro.** Ela só vira conta se o custo for corrigido depois.
   **Respondido pelo responsável em 31/12/2026: "Pode gerar aviso."** (migração 0231; adendo do prazo do fornecedor, abaixo): a
-  compra com fornecedor e sem nenhum custo continua sem virar conta, e passa a gerar um aviso ao financeiro, um por entrada: "A
-  compra de <fornecedor> em <data> entrou sem valor e não virou conta a pagar. Informe o custo na entrada para ela virar conta."
-  O aviso some sozinho quando o custo é informado e a conta nasce. Ele não diz "lance à mão": a conta entraria em dobro quando o
-  custo chegasse.
+  compra com fornecedor e sem nenhum custo continua sem virar conta, e passa a gerar um aviso ao financeiro e ao gerente, um por
+  entrada: "A compra de <fornecedor> em <data> entrou sem valor e não virou conta a pagar. Peça ao gerente ou ao administrador
+  para informar o custo na entrada. Não lance a conta à mão: ela nasce sozinha quando o custo for informado." (texto da revisão
+  do PR 789, L1). O aviso some sozinho quando o custo é informado e a conta nasce. O custo informado como R$ 0,00 não avisa nem
+  vira conta (D105).
 - **D42. "Já pago" na entrada (H11, R9) fica para o PR 6b:** a forma (Pix, cartão da empresa com a fatura, débito, cofre ou o
   dinheiro do sócio investidor como aporte, que depende do PR 9) precisa da escolha da conta de onde saiu o dinheiro e da
   aprovação; até lá, o financeiro registra o pagamento na conta.
@@ -1087,15 +1089,18 @@ As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo t
     (`fornecedor.prazo_pagamento_dias`, migração 0231, de 0 a 180, opcional), na gaveta do fornecedor, no visual Balcão, com
     explicação e exemplo. A entrada sem "Vence em" vira conta vencendo esse prazo depois da entrada (o dia da loja). O "Vence
     em" digitado vale acima de tudo. O fornecedor sem prazo continua com 30 dias, e a conta nasce com o aviso ao financeiro
-    "Confira o vencimento: o fornecedor <nome> não tem prazo cadastrado. Combine o prazo e cadastre no fornecedor.", um por
-    conta (`fin_compra_sem_prazo_aviso`);
-  - **a compra sem valor:** a entrada com fornecedor e sem nenhum custo continua sem virar conta e gera o aviso ao financeiro,
-    um por entrada (`fin_compra_sem_valor_aviso`): "A compra de <fornecedor> em <data> entrou sem valor e não virou conta a
-    pagar. Informe o custo na entrada para ela virar conta." Some sozinho quando o custo é informado e a conta nasce.
+    "Confira o vencimento da conta nº N (compra de <fornecedor> em <data>): o fornecedor não tem prazo cadastrado. Mude o
+    vencimento desta conta, se precisar, e cadastre o prazo no fornecedor para as próximas.", um por conta
+    (`fin_compra_sem_prazo_aviso`);
+  - **a compra sem valor:** a entrada com fornecedor e sem nenhum custo continua sem virar conta e gera o aviso ao financeiro e
+    ao gerente, um por entrada (`fin_compra_sem_valor_aviso`): "A compra de <fornecedor> em <data> entrou sem valor e não virou
+    conta a pagar. Peça ao gerente ou ao administrador para informar o custo na entrada. Não lance a conta à mão: ela nasce
+    sozinha quando o custo for informado." Some sozinho quando o custo é informado e a conta nasce.
 - As duas marcas só se acrescentam (RC-17), são gravadas pelo worker na mesma transação do aviso (a do sem prazo, na mesma da
   conta), por coluna e sem a hora; a gestão só lê. O aviso da compra sem valor sai sob a mesma trava da entrada que a conta usa.
 - Os dois tipos estão no catálogo da central ("Confira o vencimento da compra" e "Compra sem valor"), com o destino Contas a
-  pagar (`financeiro.ver`), para os mesmos cargos dos outros avisos da compra (D45).
+  pagar (`financeiro.ver`), para os mesmos cargos dos outros avisos da compra (D45); o da compra sem valor vai também ao
+  gerente, com o botão para as compras do estoque (`compras.gerenciar` e `custos.ver`), onde ele informa o custo.
 - A auditoria da conta da compra guarda de onde veio o vencimento (`vencimentoDe`: entrada, fornecedor ou padrão) e o prazo do
   fornecedor usado.
 
@@ -1106,15 +1111,30 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   o prazo cadastrado quando a conta nasce (o worker passa de 5 em 5 minutos): mudar o prazo depois não muda as contas que já
   nasceram. O fornecedor desativado continua com o prazo dele.
 - **D101. O aviso "confira o vencimento"** é de prioridade normal (a conta vence em 30 dias; o resumo e os avisos de vencimento
-  cuidam do resto) e some sozinho quando o financeiro muda a conta à mão (uma versão nova que não é a da compra) ou a cancela. A
-  correção de custo, que dá uma versão nova pela compra, não o resolve.
-- **D102. O aviso da compra sem valor** é urgente (a compra está fora das contas a pagar), um por entrada, só para as entradas
+  cuidam do resto) e some sozinho quando o financeiro muda a conta à mão (uma versão nova que não é a da compra), a cancela, ou
+  quando a conta é paga inteira ou paga pelo sócio (revisão do PR 789, L2; o estorno faz voltar). A correção de custo, que dá
+  uma versão nova pela compra, não o resolve.
+- **D102. O aviso da compra sem valor** é de prioridade normal (decisão do coordenador na revisão do PR 789, L1), vai também ao
+  gerente (L5), um por entrada, só para as entradas
   dadas desde que o financeiro começou (`fin_compra_inicio`, D40), e some sozinho também quando a entrada é desfeita (ou quando
   vem o aviso das 3 falhas daquela entrada). A entrada sem fornecedor (doação, troca) continua sem conta e sem aviso.
 - **D103. Quem cadastra o prazo** é quem já cuida dos fornecedores (`cadastros.gerenciar`, o gerente também); quem só vê os
   cadastros vê o prazo (não é dado pessoal). Quem salva o fornecedor sem mandar o campo deixa o prazo como estava.
 - **D104. Na lista dos fornecedores**, a coluna "Prazo de pagamento" começa escondida (o botão Colunas mostra); o cartão do
   celular mostra o prazo quando há.
+
+- **D105. O custo informado como R$ 0,00 (decisão do coordenador na revisão do PR 789, L4):** é bonificação ou brinde: não vira
+  conta e não gera o aviso da compra sem valor (o aviso é só da entrada sem NENHUMA linha com custo informado, nem na entrada
+  nem numa correção de custo). Com uma linha a zero e outra sem custo, também não avisa.
+
+### Revisão do PR 789 (aprovado; os leves antes de juntar, decisões do coordenador)
+- L1 e L5: o aviso da compra sem valor vai também ao gerente da loja (que informa o custo; o botão dele leva às compras do
+  estoque), com prioridade normal e o texto "... Peça ao gerente ou ao administrador para informar o custo na entrada. Não lance
+  a conta à mão: ela nasce sozinha quando o custo for informado." Sem valor nenhum no texto.
+- L2: o aviso "confira o vencimento" se resolve sozinho também quando a conta é paga inteira ou paga pelo sócio.
+- L3: o texto do "confira o vencimento" cita a conta e a compra ("Confira o vencimento da conta nº N (compra de <fornecedor> em
+  <data>): ...").
+- L4: o custo informado como R$ 0,00 não gera o aviso (D105).
 
 ### Evidência
 - `packages/dominio/testes/financeiro-compras-prazo.teste.ts` (8 testes, num banco só do arquivo, a gestão e o worker nos papéis

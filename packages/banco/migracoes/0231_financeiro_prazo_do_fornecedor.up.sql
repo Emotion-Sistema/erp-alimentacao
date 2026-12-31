@@ -29,11 +29,24 @@ CREATE TRIGGER fin_compra_sem_valor_aviso_imutavel BEFORE UPDATE OR DELETE ON fi
 CREATE TRIGGER fin_compra_sem_valor_aviso_sem_truncate BEFORE TRUNCATE ON fin_compra_sem_valor_aviso FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- O aviso "confira o vencimento" sai sozinho quando o financeiro mexe na conta (uma versão nova lançada à mão, que não é a da
--- correção de custo da compra) ou quando a conta é cancelada. Lido por RESOLVIDO_PELO_SISTEMA_EM (avisos.ts).
+-- correção de custo da compra), quando a conta é cancelada, quando é paga inteira (a versão que vale, sem os pagamentos estornados:
+-- na hora do último pagamento) ou quando é paga pelo sócio (aporte em vigor, D58; revisão do PR 789, L2). O pagamento ou o aporte
+-- estornado faz o aviso voltar. Lido por RESOLVIDO_PELO_SISTEMA_EM (avisos.ts).
 CREATE FUNCTION fin_compra_sem_prazo_resolvido_em(aviso bigint) RETURNS timestamptz LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT least(
     (SELECT x.em FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = s.conta_id),
-    (SELECT min(v.em) FROM fin_conta_pagar_versao v WHERE v.conta_id = s.conta_id AND v.chave NOT LIKE 'compra-%'))
+    (SELECT min(v.em) FROM fin_conta_pagar_versao v WHERE v.conta_id = s.conta_id AND v.chave NOT LIKE 'compra-%'),
+    (SELECT min(m.em) FROM fin_socio_movimento m WHERE m.conta_pagar_id = s.conta_id
+       AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id)),
+    (SELECT max(b.em) FROM fin_conta_pagar_baixa b
+       JOIN LATERAL (SELECT v.id, v.versao FROM fin_conta_pagar_versao v WHERE v.conta_id = s.conta_id ORDER BY v.versao DESC LIMIT 1) atual ON b.versao = atual.versao
+     WHERE b.conta_id = s.conta_id AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)
+     HAVING NOT EXISTS (
+       SELECT 1 FROM fin_conta_pagar_parcela p
+       WHERE p.versao_id = (SELECT v.id FROM fin_conta_pagar_versao v WHERE v.conta_id = s.conta_id ORDER BY v.versao DESC LIMIT 1)
+         AND p.valor_centavos > coalesce((SELECT sum(b2.principal_centavos) FROM fin_conta_pagar_baixa b2
+           WHERE b2.conta_id = s.conta_id AND b2.parcela = p.numero AND b2.versao = (SELECT max(v.versao) FROM fin_conta_pagar_versao v WHERE v.conta_id = s.conta_id)
+             AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b2.id)), 0))))
   FROM fin_compra_sem_prazo_aviso s WHERE s.aviso_id = aviso
 $$;
 

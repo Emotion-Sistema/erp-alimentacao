@@ -15,8 +15,15 @@ import { sql, type Banco } from "@erp/banco";
 import { aparenciaDoAviso, destinoDoAviso } from "../src/central-de-alertas-comum";
 import { RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
 import {
+  aprovarContaAPagar,
   cancelarContaAPagar,
   CARGOS_DO_AVISO_DA_COMPRA,
+  CARGOS_DO_AVISO_SEM_VALOR,
+  estornarMovimentoDoSocio,
+  estornarPagamentoDaConta,
+  lancarMovimentoDoSocio,
+  pagarContaAPagar,
+  salvarContaFinanceira,
   centralDeAlertas,
   corrigirCustoDaEntrada,
   desfazerMovimento,
@@ -43,6 +50,8 @@ let gerente: Ator;
 let socio: Ator;
 let financeiro: Ator;
 let cozinheira: Ator;
+let adm: Ator;
+let dono: Ator;
 let hoje: string;
 let fuso: string;
 let carne: number;
@@ -89,6 +98,8 @@ beforeAll(async () => {
   socio = await atorDoCargo(db, "gerente_geral");
   financeiro = await atorDoCargo(db, "financeiro");
   cozinheira = await atorDoCargo(db, "cozinheira");
+  adm = await atorDoCargo(db, "administrador");
+  dono = await atorDoCargo(db, "dono");
   const u = (await sql<{ d: string; f: string }>`SELECT to_char(clock_timestamp() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS d, fuso_horario AS f FROM unidade ORDER BY id LIMIT 1`.execute(db)).rows[0]!;
   hoje = u.d;
   fuso = u.f;
@@ -121,7 +132,10 @@ describe("o prazo de pagamento do fornecedor (D37 atualizada)", () => {
     const contaPadrao = (await contaDa(padrao.movimentoId))[0]!;
     const [a] = await avisosSemPrazo(contaPadrao);
     const nomeDoFornecedor = (await listarFornecedores(app, socio)).find((f) => f.id === semPrazo)!.nome;
-    expect(a!.texto).toBe(`Confira o vencimento: o fornecedor ${nomeDoFornecedor} não tem prazo cadastrado. Combine o prazo e cadastre no fornecedor.`);
+    // Cita a conta (o número da lista) e a compra (revisão do PR 789, L3); não manda lançar nada.
+    expect(a!.texto).toBe(
+      `Confira o vencimento da conta nº ${contaPadrao} (compra de ${nomeDoFornecedor} em ${dataLonga(hoje)}): o fornecedor não tem prazo cadastrado. Mude o vencimento desta conta, se precisar, e cadastre o prazo no fornecedor para as próximas.`,
+    );
     expect(a!.texto).not.toMatch(/lance|lançar|à mão/i);
     expect(a).toMatchObject({ prioridade: "normal", resolvido: null, dados: { contaId: contaPadrao, entradaId: padrao.movimentoId, vencimento: dia(30) } });
     expect([...a!.para].sort()).toEqual([...CARGOS_DO_AVISO_DA_COMPRA].sort());
@@ -132,6 +146,41 @@ describe("o prazo de pagamento do fornecedor (D37 atualizada)", () => {
     const auditado = (await sql<{ de: string; prazo: number | null }>`SELECT detalhes->>'vencimentoDe' AS de, (detalhes->>'prazoDoFornecedorDias')::int AS prazo FROM auditoria
       WHERE alvo_tipo = 'fin_conta_pagar' AND alvo_id = ${String((await contaDa(pelo28.movimentoId))[0]!)} AND detalhes->>'operacao' = 'lancar_conta_a_pagar'`.execute(db)).rows;
     expect(auditado).toEqual([{ de: "fornecedor", prazo: 28 }]);
+  });
+
+  it('o aviso "confira o vencimento" sai sozinho quando a conta é paga inteira ou pelo sócio; pagar em parte não; o estorno faz voltar (L2)', { timeout: 120_000 }, async () => {
+    const semPrazo = await fornecedorCom(null);
+    const paga = await compra(semPrazo, 2_000);
+    const doSocio = await compra(semPrazo, 3_000);
+    await lancarComprasRecebidas(worker);
+    const contaPaga = (await contaDa(paga.movimentoId))[0]!;
+    const contaDoSocio = (await contaDa(doSocio.movimentoId))[0]!;
+    const resolvido = async (contaId: number) => (await avisosSemPrazo(contaId))[0]!.resolvido;
+    // A conta da compra nasce a aprovar; o gerente lançou (D43): outro sócio aprova.
+    await aprovarContaAPagar(app, socio, { id: contaPaga, versao: 1 });
+    const nomeDoBanco = nome("Banco do prazo");
+    const banco = (await salvarContaFinanceira(app, adm, { tipo: "banco", nome: nomeDoBanco })).contas.find((x) => x.nome === nomeDoBanco)!.id;
+    const pagar = (valorCentavos: number) => pagarContaAPagar(app, financeiro, { chave: chave(), id: contaPaga, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos });
+    await pagar(1_500);
+    expect(await resolvido(contaPaga)).toBeNull();
+    const resto = (await pagar(500)).baixas.find((b) => b.principalCentavos === 500)!;
+    expect(await resolvido(contaPaga)).toBeInstanceOf(Date);
+    await estornarPagamentoDaConta(app, financeiro, { baixaId: resto.id, motivo: "Pagou a conta errada" });
+    expect(await resolvido(contaPaga)).toBeNull();
+    // Paga pelo sócio (aporte em vigor, D58): resolve; o aporte estornado faz voltar.
+    const m = await lancarMovimentoDoSocio(app, dono, {
+      chave: chave(),
+      socioId: dono.usuarioId,
+      tipo: "aporte",
+      valorCentavos: 3_000,
+      dia: hoje,
+      contaFinanceiraId: null,
+      contaPagarId: contaDoSocio,
+      descricao: "Compra paga pelo sócio investidor",
+    });
+    expect(await resolvido(contaDoSocio)).toBeInstanceOf(Date);
+    await estornarMovimentoDoSocio(app, dono, { id: m.id, motivo: "Foi lançado na conta errada" });
+    expect(await resolvido(contaDoSocio)).toBeNull();
   });
 
   it('o aviso "confira o vencimento" sai sozinho quando o financeiro muda a conta à mão ou a cancela; a correção de custo não o resolve', { timeout: 120_000 }, async () => {
@@ -191,19 +240,24 @@ describe("a compra sem valor (D41 atualizada)", () => {
     expect(await contaDa(semValor.movimentoId)).toEqual([]);
     const [a] = await avisosSemValor(semValor.movimentoId);
     const nomeDoFornecedor = (await listarFornecedores(app, socio)).find((x) => x.id === f)!.nome;
-    expect(a!.texto).toBe(`A compra de ${nomeDoFornecedor} em ${dataLonga(hoje)} entrou sem valor e não virou conta a pagar. Informe o custo na entrada para ela virar conta.`);
-    // Nunca "lance à mão": a conta entraria em dobro quando o custo chegasse.
-    expect(a!.texto).not.toMatch(/lance|lançar|à mão|Contas a pagar\./i);
-    expect(a).toMatchObject({ prioridade: "urgente", resolvido: null, dados: { entradaId: semValor.movimentoId } });
-    expect([...a!.para].sort()).toEqual([...CARGOS_DO_AVISO_DA_COMPRA].sort());
+    // Revisão do PR 789, L1: pede o custo ao gerente ou ao administrador e diz para NÃO lançar à mão (a conta entraria em dobro);
+    // sem valor nenhum no texto. Prioridade normal; o gerente também recebe (L5).
+    expect(a!.texto).toBe(
+      `A compra de ${nomeDoFornecedor} em ${dataLonga(hoje)} entrou sem valor e não virou conta a pagar. Peça ao gerente ou ao administrador para informar o custo na entrada. Não lance a conta à mão: ela nasce sozinha quando o custo for informado.`,
+    );
+    expect(a!.texto.replace("Não lance a conta à mão", "")).not.toMatch(/lance|lançar|à mão|R\$/i);
+    expect(a).toMatchObject({ prioridade: "normal", resolvido: null, dados: { entradaId: semValor.movimentoId } });
+    expect([...a!.para].sort()).toEqual([...CARGOS_DO_AVISO_DA_COMPRA, "gerente"].sort());
+    expect([...CARGOS_DO_AVISO_SEM_VALOR].sort()).toEqual(["administrador", "dono", "financeiro", "gerente", "gerente_geral", "programador"]);
     expect(await avisosSemValor(semFornecedor.movimentoId)).toEqual([]);
     expect(await avisosSemValor(comValor.movimentoId)).toEqual([]);
     // De novo: nada novo (um por entrada).
     expect((await lancarComprasRecebidas(worker)).semValor).toBe(0);
     expect(await avisosSemValor(semValor.movimentoId)).toHaveLength(1);
-    // O financeiro vê, com o botão para Contas a pagar; o gerente (não sócio), não.
+    // O financeiro vê, com o botão para Contas a pagar; o gerente (não sócio) também vê, com o botão para as compras do estoque,
+    // onde informa o custo (L5).
     const doAviso = async (quem: Ator) => (await centralDeAlertas(app, quem)).cartoes.filter((c) => c.chave === `aviso-${a!.id}`);
-    expect(await doAviso(gerente)).toEqual([]);
+    expect(await doAviso(gerente)).toMatchObject([{ titulo: "Compra sem valor", estado: "aberto", acao: { caminho: "/estoque/compras" } }]);
     expect(await doAviso(financeiro)).toMatchObject([{ titulo: "Compra sem valor", estado: "aberto", acao: { caminho: "/financeiro/contas-a-pagar" } }]);
     // O custo informado na entrada: a conta nasce e o aviso sai sozinho.
     await corrigirCustoDaEntrada(app, socio, { movimentoId: semValor.movimentoId, itens: [{ ingredienteId: carne, valorCentavos: 4_200 }] });
@@ -211,6 +265,28 @@ describe("a compra sem valor (D41 atualizada)", () => {
     expect(await contaDa(semValor.movimentoId)).toHaveLength(1);
     expect((await avisosSemValor(semValor.movimentoId))[0]!.resolvido).toBeInstanceOf(Date);
     expect(await doAviso(financeiro)).toMatchObject([{ estado: "resolvido" }]);
+    expect(await doAviso(gerente)).toMatchObject([{ estado: "resolvido" }]);
+  });
+
+  it("o custo informado como R$ 0,00 (bonificação, brinde) não avisa nem vira conta; com uma linha a zero e outra sem custo, também não (L4)", { timeout: 90_000 }, async () => {
+    const f = await fornecedorCom(10);
+    const zero = await compra(f, 0);
+    const misto = await registrarEntrada(app, gerente, {
+      fornecedorId: f,
+      notaNumero: `NF-${++n}`,
+      itens: [
+        { ingredienteId: carne, quantidade: "500", local: "guardado", valorCentavos: 0 },
+        { ingredienteId: carne, quantidade: "500", local: "guardado" },
+      ],
+    });
+    const semNada = await compra(f, undefined);
+    await lancarComprasRecebidas(worker);
+    for (const e of [zero, misto]) {
+      expect(await contaDa(e.movimentoId), e.movimentoId).toEqual([]);
+      expect(await avisosSemValor(e.movimentoId), e.movimentoId).toEqual([]);
+    }
+    // A sem nenhum custo, ao lado, avisa.
+    expect(await avisosSemValor(semNada.movimentoId)).toHaveLength(1);
   });
 
   it("a entrada sem valor desfeita: o aviso sai sozinho; a desfeita antes da volta nem avisa", { timeout: 90_000 }, async () => {
@@ -272,11 +348,13 @@ describe("concorrência e o dia da loja", () => {
     expect((await avisosSemValor(semValor.movimentoId))[0]!.texto).toContain(" em 10/12/2026 entrou sem valor");
   });
 
-  it("os dois tipos no catálogo: título, ícone e o destino que exige financeiro.ver", () => {
+  it("os dois tipos no catálogo: título, ícone e os destinos (Contas a pagar; o gerente, nas compras do estoque)", () => {
     for (const tipo of [TIPO_DO_AVISO_DA_COMPRA.sem_prazo, TIPO_DO_AVISO_DA_COMPRA.sem_valor]) {
       expect(aparenciaDoAviso(tipo, "alerta").titulo, tipo).not.toBe("Aviso");
       expect(destinoDoAviso("financeiro", tipo, "alerta", {}).destino?.caminho, tipo).toBe("/financeiro/contas-a-pagar");
-      expect(destinoDoAviso("gerente", tipo, "alerta", {}).visivel, tipo).toBe(false);
     }
+    // O "confira o vencimento" é só de quem vê o financeiro; o da compra sem valor leva o gerente às compras do estoque (L5).
+    expect(destinoDoAviso("gerente", TIPO_DO_AVISO_DA_COMPRA.sem_prazo, "alerta", {}).visivel).toBe(false);
+    expect(destinoDoAviso("gerente", TIPO_DO_AVISO_DA_COMPRA.sem_valor, "alerta", {}).destino?.caminho).toBe("/estoque/compras");
   });
 });
