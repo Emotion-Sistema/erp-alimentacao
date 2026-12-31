@@ -152,16 +152,18 @@ describe("M1: a loja não chega direto aos dados pessoais de nenhuma conta", () 
   it("entrar: o banco confere o código em texto (Segurança S10a, migração 0233); a loja não grava, não reabre e não lê os códigos", async () => {
     const a = await novaConta();
     const b = await novaConta();
-    // O ataque de antes (M1 da revisão do PR 470): gravar um código para o e-mail de outra pessoa, reabrir um usado ou ler os
-    // resumos. A loja não tem mais nenhuma permissão na tabela.
+    // Gravar direto um código para o e-mail de outra pessoa, reabrir um usado ou ler os resumos: a loja não tem mais nenhuma
+    // permissão na tabela (o M1 da revisão do PR 470 só fecha na S10b: até lá, a loja ainda sorteia o código pela função).
     await expect(
       sql`INSERT INTO cliente_codigo (email_resumo, codigo_resumo, aparelho_resumo, expira_em) VALUES (decode('00', 'hex'), decode('00', 'hex'), decode('00', 'hex'), now() + interval '1 hour')`.execute(loja),
     ).rejects.toThrow(negado);
     await expect(sql`UPDATE cliente_codigo SET usado_em = NULL WHERE false`.execute(loja)).rejects.toThrow(negado);
     await expect(sql`SELECT codigo_resumo FROM cliente_codigo LIMIT 1`.execute(loja)).rejects.toThrow(negado);
     await expect(sql`DELETE FROM cliente_codigo WHERE false`.execute(loja)).rejects.toThrow(negado);
-    const entrar = (email: string, codigo: string, segredo = segredoInventado()) =>
-      sql<{ situacao: string; conta_id: number | null }>`SELECT situacao, conta_id FROM loja_conta_entrar(${email}, ${codigo}, NULL, ${segredo}, 90, NULL, NULL, NULL)`.execute(loja).then((r) => r.rows[0]!);
+    // As duas etapas (a tentativa numa transação, a resposta em outra; revisão do PR 815, B2).
+    const tentar = async (email: string, codigo: string) => (await sql<{ id: string }>`SELECT loja_conta_tentar(${email}, ${codigo}, NULL) AS id`.execute(loja)).rows[0]!.id;
+    const entrar = async (email: string, codigo: string, segredo = segredoInventado()) =>
+      (await sql<{ situacao: string; conta_id: number | null }>`SELECT situacao, conta_id FROM loja_conta_entrar(${await tentar(email, codigo)}::bigint, ${email}, ${segredo}, 90, NULL, NULL, NULL)`.execute(loja)).rows[0]!;
     // Um código novo pedido para o e-mail de B não abre a conta de A.
     const { codigoDeTeste: codigoDeB } = await pedirCodigoDeEntrada(loja, { email: b.email }, enviadorSimulado);
     expect(await entrar(a.email, codigoDeB!)).toEqual({ situacao: "codigo_vencido", conta_id: null });
@@ -177,8 +179,9 @@ describe("M1: a loja não chega direto aos dados pessoais de nenhuma conta", () 
     expect(await entrar(b.email, vencido!)).toEqual({ situacao: "codigo_vencido", conta_id: null });
     // Prazo da sessão fora do teto e segredo fora do formato: recusados.
     const { codigoDeTeste: certo } = await pedirCodigoDeEntrada(loja, { email: b.email }, enviadorSimulado);
-    await expect(sql`SELECT * FROM loja_conta_entrar(${b.email}, ${certo!}, NULL, ${segredoInventado()}, 3650, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
-    await expect(sql`SELECT * FROM loja_conta_entrar(${b.email}, ${certo!}, NULL, 'curto', 90, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
+    const t = await tentar(b.email, certo!);
+    await expect(sql`SELECT * FROM loja_conta_entrar(${t}::bigint, ${b.email}, ${segredoInventado()}, 3650, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
+    await expect(sql`SELECT * FROM loja_conta_entrar(${t}::bigint, ${b.email}, 'curto', 90, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
     // O certo: o código de B com o e-mail de B abre só a conta de B; usado, não serve de novo.
     expect(await entrar(b.email, certo!)).toEqual({ situacao: "entrou", conta_id: b.contaId });
     expect(await entrar(b.email, certo!)).toEqual({ situacao: "codigo_vencido", conta_id: null });

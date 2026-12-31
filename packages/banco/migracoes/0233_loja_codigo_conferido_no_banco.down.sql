@@ -1,14 +1,16 @@
--- Volta da 0233 (Segurança S10a): tira as funções novas, devolve a função antiga do "Entrar" exatamente como a 0133 a criou e tira
--- a coluna dos erros (os erros contados se perdem; nenhum outro dado muda). Com a volta, a loja volta a entrar na conta pelo
+-- Volta da 0233 (Segurança S10a): tira as funções novas e as tentativas, devolve a função antiga do "Entrar" exatamente como a
+-- 0133 a criou e tira as colunas dos erros (os erros contados e as tentativas se perdem; nenhum outro dado muda). Com a volta, a loja volta a entrar na conta pelo
 -- número da linha do código: só para desfazer uma implantação (as permissões da loja voltam com o migrar da versão de antes).
 SET LOCAL lock_timeout = '5s';
 
-DROP FUNCTION loja_conta_entrar(text, text, text, text, integer, text, text, text);
+DROP FUNCTION loja_conta_entrar(bigint, text, text, integer, text, text, text);
+DROP FUNCTION loja_conta_tentar(text, text, text);
 DROP FUNCTION loja_codigos_da_conta_apagada(text);
 DROP FUNCTION loja_codigo_do_aparelho(text, text);
 DROP FUNCTION loja_codigo_nao_saiu(bigint);
 DROP FUNCTION loja_codigo_gravar(text, text, text, integer);
-ALTER TABLE cliente_codigo DROP COLUMN erros;
+DROP TABLE cliente_codigo_tentativa;
+ALTER TABLE cliente_codigo DROP COLUMN erros_de_fora, DROP COLUMN erros_do_aparelho;
 
 CREATE FUNCTION loja_conta_entrar(p_email text, p_codigo_id bigint, p_segredo text, p_dias integer, p_nome text, p_telefone text, p_versao_aceite text)
 RETURNS TABLE (situacao text, conta_id integer, expira_em timestamptz, criada boolean)

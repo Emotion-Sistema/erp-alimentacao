@@ -36,7 +36,8 @@ export const FUNCOES_DA_SESSAO_DA_LOJA: string[] = [
  * linha do código, sai na 0233 (nos bancos de antes, ela só deixa de ser dada à loja).
  */
 export const FUNCOES_DO_CODIGO_DA_LOJA: string[] = [
-  "loja_conta_entrar(text, text, text, text, integer, text, text, text)",
+  "loja_conta_tentar(text, text, text)",
+  "loja_conta_entrar(bigint, text, text, integer, text, text, text)",
   "loja_codigo_gravar(text, text, text, integer)",
   "loja_codigo_nao_saiu(bigint)",
   "loja_codigo_do_aparelho(text, text)",
@@ -755,6 +756,12 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Migração 0133 (Portão 3, M1): os dados pessoais da conta e do Clube pela sessão do aparelho são só da loja
     -- (FUNCOES_DA_LOJA). A gestão e o worker continuam lendo e gravando como antes, sem estas funções.
     REVOKE EXECUTE ON FUNCTION ${FUNCOES_DA_SESSAO_DA_LOJA.join(", ")} FROM erp_app, erp_worker;
+    -- As tentativas do "Entrar" (migração 0233): ninguém lê nem grava direto. Com a condição (os testes das migrações de antes).
+    DO $s10a$ BEGIN
+      IF to_regclass('public.cliente_codigo_tentativa') IS NOT NULL THEN
+        REVOKE ALL ON cliente_codigo_tentativa FROM erp_app, erp_worker;
+      END IF;
+    END $s10a$;
     -- Migração 0233 (Segurança S10a): o código conferido no banco é só da loja; a antiga, pelo número da linha, de ninguém.
     ${[...FUNCOES_DO_CODIGO_DA_LOJA, "loja_conta_entrar(text, bigint, text, integer, text, text, text)"].map((f) => comCondicao(f, `REVOKE EXECUTE ON FUNCTION ${f} FROM erp_app, erp_worker`)).join("\n    ")}
     -- Migração 0137 (LGPD e aniversário, decisões do responsável de 26/12/2026): tirar o contato dos pedidos de uma conta apagada

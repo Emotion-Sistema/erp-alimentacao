@@ -209,6 +209,9 @@ export type EntradaDoCliente = { entrou: true; segredo: string; expiraEm: Date; 
  * sessão que o aparelho já tinha (`segredoAtual`).
  */
 export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem & { aparelho?: unknown } = { ip: null }, segredoAtual: unknown = null): Promise<EntradaDoCliente> {
+  // As duas etapas precisam de transações próprias (Segurança S10a, revisão do PR 815, B2): dentro de uma só, a resposta seria
+  // sempre "vencido" (a tentativa ainda não estaria gravada de vez).
+  if (db.isTransaction) throw new Error("entrarComCodigo não roda dentro de transação: as duas etapas do código precisam de transações próprias.");
   const d = validar(esquemaEntrar, dados);
   const h = resumoCurtoDoEmail(d.email);
   const aparelhoTexto = typeof origem.aparelho === "string" && FORMATO_DO_SEGREDO.test(origem.aparelho) ? origem.aparelho : null;
@@ -233,13 +236,18 @@ export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem 
   );
   const segredo = randomBytes(32).toString("base64url");
   const anterior = await contaDaSessao(db, segredoAtual);
+  // 1. A tentativa, numa transação só dela (Segurança S10a, migração 0233; o desenho da 0079): o banco calcula o resumo, compara
+  //    com os 2 últimos códigos que saíram para o e-mail (os do aparelho, se ele pediu um que vale) e conta o erro no próprio
+  //    código, do lado de quem tentou (do aparelho que pediu, ou de fora; 5 de cada). Não diz o resultado.
+  const tentativa = (
+    await sql<{ id: string }>`SELECT loja_conta_tentar(${d.email}, ${d.codigo}, ${aparelhoTexto}::text) AS id`.execute(db)
+  ).rows[0]!.id;
   const r = await db.transaction().execute(async (trx) => {
-    // O banco confere o código em texto (Segurança S10a, migração 0233): calcula o resumo, compara com os 2 últimos que saíram
-    // para o e-mail (os do aparelho, se ele pediu um que vale), conta o erro no próprio código (5 erros e ele não vale mais) e,
-    // certo, cria a conta (com o cadastro e o aceite), marca o código como usado e cria a sessão. A loja não lê os códigos.
+    // 2. Em outra transação, a resposta pela tentativa já gravada de vez: certo, cria a conta (com o cadastro e o aceite), marca
+    //    o código como usado e cria a sessão. A loja não lê os códigos.
     const e = (
       await sql<{ situacao: "entrou" | "precisa_cadastro" | "codigo_errado" | "codigo_vencido"; conta_id: number | null; expira_em: Date | null; criada: boolean }>`
-        SELECT situacao, conta_id, expira_em, criada FROM loja_conta_entrar(${d.email}, ${d.codigo}, ${aparelhoTexto}::text, ${segredo}, ${SESSAO_DIAS},
+        SELECT situacao, conta_id, expira_em, criada FROM loja_conta_entrar(${tentativa}::bigint, ${d.email}, ${segredo}, ${SESSAO_DIAS},
           ${d.cadastro?.nome ?? null}::text, ${d.cadastro?.telefone ?? null}::text, ${d.cadastro ? VERSAO_DO_ACEITE : null}::text)`.execute(trx)
     ).rows[0]!;
     if (e.situacao === "codigo_errado") return { erro: new ErroDeRegra("nao_autenticado", "Código errado. Confira e tente de novo.") };
