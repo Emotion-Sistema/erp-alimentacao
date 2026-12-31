@@ -1389,6 +1389,14 @@ dois celulares):
   sessão; a mudança sem conferir a observação, a quantidade, a escolha ou o item tirado (uma de cada vez, cada uma derruba só
   o teste dela); o celular sem o segredo na transação.
 
+**Revisão do PR 781 (aprovado; L1 e L2 antes de juntar, na própria 0223).**
+- **L1:** o nome do item (`cliente`) tem de ser o do próprio celular (o nome dele ou "Cliente N", como o código grava). Antes,
+  com o próprio segredo, a loja lançava 5 pratos em nome de "Vítima Fictícia". Teste e sabotagem (qualquer nome: vermelho).
+- **L2:** o celular tirado da mesa (evento 'removida') e a mesa fechada (o fim do pedido) não lançam nem mudam item, nem o
+  próprio. Teste e sabotagens (sem a conferência do 'removida', sem a da mesa fechada: vermelhas).
+- O comentário da volta diz agora os dois gatilhos e as duas funções.
+- O L3 (celulares falsos em `mesa_sessao`, que enchem a mesa até o limite) vira a S8f (migração 0228).
+
 **Implantação.** Muda o código da loja junto: com a 0223 no banco, a loja antiga não grava o "Confirmar com o atendente" nem o
 "Chamar o atendente" de quem está na mesa, nem lança, muda ou tira item pelo celular (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a 0215 e
 a 0222); se a loja voltar para a versão antiga, desfaça só a 0223 à mão, com a receita da 0215 na skill `publicar`.

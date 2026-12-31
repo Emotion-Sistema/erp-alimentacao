@@ -38,7 +38,8 @@ REVOKE ALL ON FUNCTION loja_mesa_so_com_o_segredo() FROM PUBLIC;
 CREATE TRIGGER mesa_sessao_evento_so_do_celular BEFORE INSERT ON mesa_sessao_evento
   FOR EACH ROW WHEN (current_user = 'erp_loja') EXECUTE FUNCTION loja_mesa_so_com_o_segredo();
 
--- O item da mesa: só o do celular cujo segredo a loja tem nesta transação (o dono do item; na mudança, o dono de antes).
+-- O item da mesa: só o do celular cujo segredo a loja tem nesta transação (o dono do item; na mudança, o dono de antes), com o
+-- nome dele, ainda na mesa e com a mesa aberta.
 CREATE FUNCTION loja_mesa_item_so_do_dono() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -48,8 +49,14 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pedido_rodada r JOIN pedido p ON p.id = r.pedido_id WHERE r.id = NEW.rodada_id AND p.tipo = 'mesa') THEN
     RETURN NEW; -- o pedido online e o do totem têm as regras deles (0182, 0208 e seguintes)
   END IF;
+  -- O dono: o celular do segredo desta transação, com o nome dele no item (revisão do PR 781, L1: "Ana" ou "Cliente 2", nunca
+  -- outro nome), ainda na mesa (sem 'removida') e com a mesa aberta (sem o fim do pedido; L2).
   IF sid IS NULL OR v IS NULL OR v !~ '^[A-Za-z0-9_-]{32}$'
-     OR NOT EXISTS (SELECT 1 FROM mesa_sessao s WHERE s.id = sid AND s.resumo = sha256(convert_to(v, 'UTF8'))) THEN
+     OR NOT EXISTS (SELECT 1 FROM mesa_sessao s
+                    WHERE s.id = sid AND s.resumo = sha256(convert_to(v, 'UTF8'))
+                      AND NEW.cliente IS NOT DISTINCT FROM coalesce(s.nome, 'Cliente ' || s.numero)
+                      AND NOT EXISTS (SELECT 1 FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo = 'removida')
+                      AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = s.pedido_id)) THEN
     RAISE EXCEPTION 'Na mesa, a loja pública só lança, muda ou tira o item do próprio celular (com o segredo dele, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
   END IF;

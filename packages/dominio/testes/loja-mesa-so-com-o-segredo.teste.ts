@@ -175,6 +175,46 @@ describe("o item do celular de outro cliente na mesa (achado A2 da revisão do P
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item WHERE sessao_id = ${m.vitima.sessaoId}`.execute(db)).rows[0]!.n).toBe(1);
   });
 
+  it("revisão do PR 781, L1: com o próprio segredo, 5 pratos em nome de \"Vítima Fictícia\" são recusados (o nome é o do celular)", async () => {
+    const m = await mesaComDoisCelulares();
+    const lancar = (cliente: string) =>
+      comSegredo(
+        m.atacante.segredo,
+        sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, cliente, sessao_id, chave)
+          VALUES (${m.atacante.item.rodada_id}, ${prato}, 5, 'cliente', ${cliente}, ${m.atacante.sessaoId}, ${`s8c-${randomUUID()}`})`,
+      );
+    await recusadoItem(lancar("Vítima Fictícia"));
+    await recusadoItem(lancar("Cliente 1"));
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item WHERE sessao_id = ${m.atacante.sessaoId}`.execute(db)).rows[0]!.n).toBe(1);
+    // Com o nome do próprio celular, passa (desfeito no fim).
+    await expect(
+      loja.transaction().execute(async (trx) => {
+        await sql`SELECT set_config('erp.loja_mesa', ${m.atacante.segredo}, true)`.execute(trx);
+        await sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, cliente, sessao_id, chave)
+          VALUES (${m.atacante.item.rodada_id}, ${prato}, 1, 'cliente', 'Outro Fictício', ${m.atacante.sessaoId}, ${`s8c-${randomUUID()}`})`.execute(trx);
+        throw new Error("desfeito pelo teste");
+      }),
+    ).rejects.toThrow("desfeito pelo teste");
+  });
+
+  it("revisão do PR 781, L2: o celular tirado da mesa e a mesa fechada não mudam nem o próprio item", async () => {
+    const m = await mesaComDoisCelulares();
+    const mudar = (c: { segredo: string; item: { id: number } }) => comSegredo(c.segredo, sql`UPDATE pedido_item SET quantidade = 4 WHERE id = ${c.item.id}`);
+    // Tirado da mesa pela equipe (os itens dele saem junto): não lança mais item, nem com o próprio segredo e o próprio nome.
+    await cuidarDoCelular(db, atendente, "removida", { pedidoId: m.pedidoId, sessaoId: m.atacante.sessaoId });
+    await recusadoItem(
+      comSegredo(
+        m.atacante.segredo,
+        sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, cliente, sessao_id, chave)
+          VALUES (${m.atacante.item.rodada_id}, ${prato}, 1, 'cliente', 'Outro Fictício', ${m.atacante.sessaoId}, ${`s8c-${randomUUID()}`})`,
+      ),
+    );
+    // A mesa fechada: nenhum celular dela muda o item.
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${m.pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+    await recusadoItem(mudar(m.vitima));
+    expect((await itemDe(m.vitima.item.id)).quantidade).toBe(1);
+  });
+
   it("o dono muda e tira o próprio item pelo celular (com o segredo dele)", async () => {
     const m = await mesaComDoisCelulares();
     await mudarPelaMesa(loja, m.codigo, m.vitima.segredo, { itemId: m.vitima.item.id, quantidade: 2, observacao: "sem cebola" });
