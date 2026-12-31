@@ -248,9 +248,14 @@ describe("entrar no Clube", () => {
     // O banco confere sozinho (uma loja que pule a conferência do domínio e chame a função da entrada, a única porta desde a
     // revisão do PR 396, item 2): o gatilho do cadastro recusa, e nada fica gravado.
     const outra = await novaConta();
+    // Com a sessão da própria conta nesta transação (Segurança S8e, migração 0227).
+    const nascimento = await haAnos(18, 1);
     const e = await erroDoBanco(
-      sql`SELECT clube_entrada_conferir(${outra.contaId}, ${"a".repeat(64)}, 'v1.AA.AA.AA', ${await haAnos(18, 1)}::date, '36010010',
-        ${JSON.stringify({ ...ENDERECO, complemento: complementoDeTeste() })}::jsonb, false, null, null, ${VERSAO_DO_ACEITE_DO_CLUBE}, null, null)`.execute(loja),
+      loja.transaction().execute(async (trx) => {
+        await sql`SELECT set_config('erp.loja_sessao', ${outra.segredo}, true)`.execute(trx);
+        return sql`SELECT clube_entrada_conferir(${outra.contaId}, ${"a".repeat(64)}, 'v1.AA.AA.AA', ${nascimento}::date, '36010010',
+          ${JSON.stringify({ ...ENDERECO, complemento: complementoDeTeste() })}::jsonb, false, null, null, ${VERSAO_DO_ACEITE_DO_CLUBE}, null, null)`.execute(trx);
+      }),
     );
     expect(e.message).toMatch(/18 anos/);
     expect((await clubeDaConta(db, outra)).membro).toBeNull();
@@ -375,7 +380,8 @@ describe("alergias (dado sensível)", () => {
     const m = await membro();
     expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${m.contaId}, ARRAY['ovos'])`.execute(db))).message).toMatch(/aceite próprio/);
     const c = await novaConta();
-    await sql`INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (${c.contaId}, 'alergias', ${VERSAO_DO_ACEITE_DAS_ALERGIAS})`.execute(loja);
+    // O aceite gravado como dado de teste (desde a 0227, a loja só grava o aceite com a sessão da conta na transação).
+    await sql`INSERT INTO cliente_aceite (conta_id, tipo, versao) VALUES (${c.contaId}, 'alergias', ${VERSAO_DO_ACEITE_DAS_ALERGIAS})`.execute(db);
     expect((await erroDoBanco(sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${c.contaId}, ARRAY['ovos'])`.execute(db))).message).toMatch(/membro ativo/);
     // Pela função da loja, quem não é membro ativo: nada (nulo), sem gravar.
     expect((await sql<{ m: boolean | null }>`SELECT loja_clube_guardar_alergias(${c.segredo}, ARRAY['ovos'], false) AS m`.execute(loja)).rows[0]!.m).toBeNull();

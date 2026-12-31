@@ -76,6 +76,12 @@ function bancoDoPapel(papel: "erp_app" | "erp_worker"): Banco {
   u.searchParams.set("options", `-c role=${papel}`);
   return criarBanco(u.href, 3);
 }
+/** A consulta como a loja, com o segredo da sessão da conta nesta transação (Segurança S8e, migração 0227). */
+const comASessaoDe = (conta: { segredo: string }, q: { execute: (b: Banco) => Promise<unknown> }) =>
+  loja.transaction().execute(async (trx) => {
+    await sql`SELECT set_config('erp.loja_sessao', ${conta.segredo}, true)`.execute(trx);
+    return q.execute(trx) as Promise<{ rows: Record<string, unknown>[] }>;
+  });
 async function erroDoBanco(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
   try {
     await p;
@@ -603,9 +609,11 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
     // Pela função, sem o aceite do Clube (ou com alergias sem o aceite delas): recusada, nada gravado.
     const semAceite = (aceiteClube: string | null, alergias: string[] | null) =>
       sql`SELECT clube_entrada_conferir(${b.contaId}, ${resumoDoCpfDoClube(cpfFicticio())}, 'v1.QQ==.QQ==.QQ==', ${nascimentoUnico()}::date, '36010010',
-        ${JSON.stringify(enderecoUnico())}::jsonb, false, ${alergias}::text[], ${alergias ? false : null}::boolean, ${aceiteClube}::text, null, null)`.execute(loja);
-    expect((await erroDoBanco(semAceite(null, null))).message).toMatch(/sem o aceite/);
-    expect((await erroDoBanco(semAceite(VERSAO_DO_ACEITE_DO_CLUBE, ["ovos"]))).message).toMatch(/sem o aceite/);
+        ${JSON.stringify(enderecoUnico())}::jsonb, false, ${alergias}::text[], ${alergias ? false : null}::boolean, ${aceiteClube}::text, null, null)`;
+    // Sem o segredo da sessão da conta nesta transação (Segurança S8e, B1 da revisão do PR 797): recusada antes de tudo.
+    expect((await erroDoBanco(semAceite(VERSAO_DO_ACEITE_DO_CLUBE, null).execute(loja))).message).toMatch(/só grava em nome do próprio cliente/);
+    expect((await erroDoBanco(comASessaoDe(b, semAceite(null, null)))).message).toMatch(/sem o aceite/);
+    expect((await erroDoBanco(comASessaoDe(b, semAceite(VERSAO_DO_ACEITE_DO_CLUBE, ["ovos"])))).message).toMatch(/sem o aceite/);
     expect(await ehMembro(b.contaId)).toBe(false);
     // Revisão 2 do PR 396, item 2: o aceite na versão que vale agora (as versões do banco são as mesmas do código).
     const versoes = (await sql<{ c: string; a: string; o: string }>`SELECT clube_versao_do_aceite('clube') AS c, clube_versao_do_aceite('alergias') AS a, clube_versao_do_aceite('ofertas') AS o`.execute(db)).rows[0]!;
@@ -613,22 +621,22 @@ describe("o prazo, a conta apagada e os papéis (H44)", () => {
     const comAceites = (clube: string, alergias: string | null, ofertas: string | null) =>
       sql`SELECT clube_entrada_conferir(${b.contaId}, ${resumoDoCpfDoClube(cpfFicticio())}, 'v1.QQ==.QQ==.QQ==', ${nascimentoUnico()}::date, '36010010',
         ${JSON.stringify(enderecoUnico())}::jsonb, ${ofertas !== null}, ${alergias ? ["ovos"] : null}::text[], ${alergias ? false : null}::boolean,
-        ${clube}::text, ${ofertas}::text, ${alergias}::text)`.execute(loja);
-    expect((await erroDoBanco(comAceites("1999-01-01", null, null))).message).toMatch(/aceite de outra versão/);
-    expect((await erroDoBanco(comAceites(VERSAO_DO_ACEITE_DO_CLUBE, "1999-01-01", null))).message).toMatch(/aceite de outra versão/);
-    expect((await erroDoBanco(comAceites(VERSAO_DO_ACEITE_DO_CLUBE, null, "1999-01-01"))).message).toMatch(/aceite de outra versão/);
+        ${clube}::text, ${ofertas}::text, ${alergias}::text)`;
+    expect((await erroDoBanco(comASessaoDe(b, comAceites("1999-01-01", null, null)))).message).toMatch(/aceite de outra versão/);
+    expect((await erroDoBanco(comASessaoDe(b, comAceites(VERSAO_DO_ACEITE_DO_CLUBE, "1999-01-01", null)))).message).toMatch(/aceite de outra versão/);
+    expect((await erroDoBanco(comASessaoDe(b, comAceites(VERSAO_DO_ACEITE_DO_CLUBE, null, "1999-01-01")))).message).toMatch(/aceite de outra versão/);
     expect(await ehMembro(b.contaId)).toBe(false);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_aceite WHERE conta_id = ${b.contaId} AND tipo <> 'conta'`.execute(db)).rows[0]!.n).toBe(0);
     // Com as versões de agora, entra (as três).
-    expect((await comAceites(VERSAO_DO_ACEITE_DO_CLUBE, VERSAO_DO_ACEITE_DAS_ALERGIAS, VERSAO_DO_ACEITE_DAS_OFERTAS)).rows[0]).toEqual({ clube_entrada_conferir: "livre" });
+    expect((await comASessaoDe(b, comAceites(VERSAO_DO_ACEITE_DO_CLUBE, VERSAO_DO_ACEITE_DAS_ALERGIAS, VERSAO_DO_ACEITE_DAS_OFERTAS))).rows[0]).toEqual({ clube_entrada_conferir: "livre" });
     expect(await ehMembro(b.contaId)).toBe(true);
     // Revisão 2 do PR 396, item 1: com o Clube desligado, nem chamando a função direto (como a loja).
     const c = await novaConta();
     await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, ligado: false });
     try {
       const direto = sql`SELECT clube_entrada_conferir(${c.contaId}, ${resumoDoCpfDoClube(cpfFicticio())}, 'v1.QQ==.QQ==.QQ==', ${nascimentoUnico()}::date, '36010010',
-        ${JSON.stringify(enderecoUnico())}::jsonb, false, null, null, ${VERSAO_DO_ACEITE_DO_CLUBE}::text, null, null)`.execute(loja);
-      expect((await erroDoBanco(direto)).message).toMatch(/Clube está desligado/);
+        ${JSON.stringify(enderecoUnico())}::jsonb, false, null, null, ${VERSAO_DO_ACEITE_DO_CLUBE}::text, null, null)`;
+      expect((await erroDoBanco(comASessaoDe(c, direto))).message).toMatch(/Clube está desligado/);
       expect(await ehMembro(c.contaId)).toBe(false);
       expect(await conferenciasDe(c.contaId)).toEqual([]);
     } finally {
