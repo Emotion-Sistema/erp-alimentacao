@@ -25,6 +25,7 @@ export * from "./rotas/financeiro-socios";
 export * from "./rotas/financeiro-extrato";
 export * from "./rotas/financeiro-conciliacao";
 export * from "./rotas/financeiro-valores-a-receber";
+export * from "./rotas/financeiro-resultado";
 export * from "./rotas/fiscal";
 export * from "./rotas/importar";
 export * from "./rotas/loja-e-site";

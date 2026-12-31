@@ -462,6 +462,14 @@ const ESCRITOS: readonly Aplicativo[] = [
         icone: "recibo",
       },
       {
+        // Resultado do mês (E30 PR 18, decisão 0079): por competência e por caixa, por frente; todo número abre a origem.
+        caminho: "/financeiro/resultado",
+        texto: "Resultado do mês",
+        curto: "Resultado",
+        acao: "financeiro.ver",
+        icone: "folha",
+      },
+      {
         // Relatório de vendas (decisão 0042, parte 10). No aplicativo Financeiro o item segue o faturamento (o
         // gerente, que tem a ação da tela, não pode ganhar o aplicativo Financeiro; ele vê pelo menu agrupado).
         // A página confere caixa.fechamentos_ver, e Mês e Personalizado, faturamento.ver.
