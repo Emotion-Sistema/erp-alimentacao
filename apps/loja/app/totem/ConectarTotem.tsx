@@ -9,7 +9,7 @@
  * o que vai ser usado (o tipo de verdade do desconto, o valor, o total e os prêmios) e pede os 2 números que aparecem na tela do
  * totem. Sem os 2 números, nada é usado. A página pergunta ao servidor a cada 3 segundos enquanto está conectada.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { chamar } from "../entrar/chamar";
 
 const GUARDADO = "erp_totem_codigo";
@@ -88,10 +88,9 @@ export function ConectarTotem() {
     return () => window.clearInterval(id);
   }, [conexao, verConexao]);
 
-  useEffect(() => {
-    const c = lerCodigo();
-    setCodigo(c);
-    void (async () => {
+  /** A conta deste aparelho e, logada com o código do totem, a prévia. Sem resposta: o aviso com "Tentar de novo". */
+  const carregar = useCallback(
+    async (c: string | null) => {
       const s = await chamar<Situacao>("/api/loja/conta");
       if (!s.ok || !s.dados) return setErro(s.mensagem);
       setSituacao(s.dados);
@@ -104,8 +103,25 @@ export function ConectarTotem() {
         setCodigo(null);
         setErro(p.mensagem);
       }
-    })();
-  }, [verConexao]);
+    },
+    [verConexao],
+  );
+  useEffect(() => {
+    const c = lerCodigo();
+    setCodigo(c);
+    void carregar(c);
+  }, [carregar]);
+  // Depois de "Tentar de novo": o foco vai para o aviso (se falhou de novo) ou para o título do que apareceu (L1 da revisão do
+  // PR 814).
+  const [foco, setFoco] = useState(0);
+  const topo = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!foco) return;
+    const alvo = topo.current?.querySelector<HTMLElement>("[role=alert], section, p");
+    if (!alvo) return;
+    alvo.setAttribute("tabindex", "-1");
+    alvo.focus();
+  }, [foco]);
 
   async function conectar() {
     if (!codigo || !previa) return;
@@ -148,15 +164,29 @@ export function ConectarTotem() {
 
   if (!situacao)
     return erro ? (
-      <p className="lo-erro" role="alert">
-        {erro}
-      </p>
+      <div className="lo lo-conta" data-testid="totem-sem-carregar" ref={topo}>
+        <p className="lo-erro" role="alert">
+          {erro}
+        </p>
+        <button
+          type="button"
+          className="lo-botao"
+          onClick={() => {
+            setErro("");
+            void carregar(codigo).then(() => setFoco((n) => n + 1));
+          }}
+        >
+          Tentar de novo
+        </button>
+      </div>
     ) : (
-      <p className="lo-suave">Carregando…</p>
+      <p className="lo-suave" role="status">
+        Carregando…
+      </p>
     );
 
   return (
-    <div className="lo lo-conta">
+    <div className="lo lo-conta" ref={topo}>
       <div aria-live="polite">
         {erro && (
           <p className="lo-erro" role="alert">

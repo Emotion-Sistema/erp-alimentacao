@@ -8,8 +8,9 @@
  * "Pedir de novo" (E28 parte 2, decisão 0070), nos dois: o servidor devolve os itens do pedido conferidos AGORA (o que
  * acabou não entra; o que mudou de preço entra com o preço de agora, avisado) e o cardápio monta o carrinho com eles.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
+import { LIMITE_DA_LEITURA_MS } from "../entrar/chamar";
 import type { PedidoDaConta, PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { contaSaiuDoAparelho, guardarPedido, levarParaPedirDeNovo, marcarContaNoAparelho, pedidosGuardados, vigiarAparelho, type PedidoGuardado } from "./guardados";
@@ -45,33 +46,95 @@ export function MeusPedidos() {
   const [erro, setErro] = useState("");
   const [pedindo, setPedindo] = useState<string | null>(null);
   const [conta, setConta] = useState<ContaDoCliente | null | undefined>(undefined);
+  /**
+   * A leitura da conta falhou (sem resposta no tempo limite, sem conexão, erro do servidor): não dá para saber dos pedidos da
+   * conta. Nunca "Nenhum pedido" nesse caso: quem está logado acharia que o pedido não entrou e pagaria outro (B2 da revisão
+   * do PR 814). Fica o aviso com "Tentar de novo" e, embaixo, os pedidos de convidado deste aparelho.
+   */
+  const [semLeitura, setSemLeitura] = useState(false);
+  /** A nova tentativa no ar: o botão desligado e "Carregando…" (L2 da 2ª revisão do PR 814). */
+  const [tentando, setTentando] = useState(false);
+  const [foco, setFoco] = useState(0);
+  const topo = useRef<HTMLDivElement>(null);
   useEffect(() => vigiarAparelho(), []);
-  useEffect(() => {
-    void (async () => {
-      let lida: ContaDoCliente | null = null;
+  const carregar = useCallback(async () => {
+    let lida: ContaDoCliente | null = null;
+    let leu = false;
+    try {
+      // Com o tempo limite das leituras (o mesmo de `chamar`): sem resposta, a tela não fica em "Carregando…" para sempre.
+      const parar = new AbortController();
+      const relogio = setTimeout(() => parar.abort(), LIMITE_DA_LEITURA_MS);
       try {
-        const r = await fetch("/api/loja/conta", { cache: "no-store" });
+        const r = await fetch("/api/loja/conta", { cache: "no-store", signal: parar.signal });
         if (!r.ok) throw new Error("conta");
         lida = ((await r.json()) as { conta: ContaDoCliente | null }).conta;
-        // A conta não está mais neste aparelho (saiu de todos em outro aparelho, a sessão venceu, foi apagada): os links
-        // que vieram dela ou foram pagos com ela saem daqui também (2ª rodada da revisão do PR 344, item 1).
-        // O carrinho dela também, se uma conta esteve aqui (3ª rodada, item 4).
-        if (!lida) contaSaiuDoAparelho();
-        else marcarContaNoAparelho();
-      } catch {
-        // Sem resposta (sem conexão): não dá para saber da conta; os links dela continuam guardados, mas não aparecem.
+      } finally {
+        clearTimeout(relogio);
       }
-      setDeste(pedidosGuardados());
-      setConta(lida);
-    })();
+      leu = true;
+      // A conta não está mais neste aparelho (saiu de todos em outro aparelho, a sessão venceu, foi apagada): os links
+      // que vieram dela ou foram pagos com ela saem daqui também (2ª rodada da revisão do PR 344, item 1).
+      // O carrinho dela também, se uma conta esteve aqui (3ª rodada, item 4).
+      if (!lida) contaSaiuDoAparelho();
+      else marcarContaNoAparelho();
+    } catch {
+      // Sem resposta: não dá para saber da conta; os links dela continuam guardados, mas não aparecem.
+    }
+    setDeste(pedidosGuardados());
+    setConta(lida);
+    setSemLeitura(!leu);
   }, []);
-  if (deste === null || conta === undefined) return <p className="lo-suave">Carregando…</p>;
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+  // Depois de "Tentar de novo": o foco vai para o aviso (se falhou de novo) ou para o título do que apareceu (L1).
+  useEffect(() => {
+    if (!foco) return;
+    const alvo = topo.current?.querySelector<HTMLElement>("[role=alert], h2, [data-testid=sem-pedidos]");
+    if (!alvo) return;
+    alvo.setAttribute("tabindex", "-1");
+    alvo.focus();
+  }, [foco]);
+  if (deste === null || conta === undefined)
+    return (
+      <p className="lo-suave" role="status">
+        Carregando…
+      </p>
+    );
   // Aqui, só os pedidos de convidado deste aparelho. Os da conta (vindos da lista dela ou pagos com ela logada) ficam em
   // "Seus pedidos"; sem a conta, já saíram do aparelho; sem resposta do servidor, não aparecem.
   const soDeste = deste.filter((p) => p.ref === undefined && !p.daConta);
-  const nada = soDeste.length === 0 && (conta?.pedidos.length ?? 0) === 0;
+  // "Nenhum pedido" só com a resposta do servidor.
+  const nada = !semLeitura && soDeste.length === 0 && (conta?.pedidos.length ?? 0) === 0;
   return (
-    <div className="lo lo-conta" data-testid="meus-pedidos">
+    <div className="lo lo-conta" data-testid="meus-pedidos" ref={topo}>
+      {semLeitura && (
+        <section className="lo-cartao" data-testid="pedidos-sem-leitura">
+          <p className="lo-erro" role="alert">
+            Não conseguimos carregar os seus pedidos. Tente de novo.
+          </p>
+          <p className="lo-suave">Se você já pagou um pedido, não pague outro antes de conferir aqui.</p>
+          {tentando && (
+            <p className="lo-suave" role="status">
+              Carregando…
+            </p>
+          )}
+          <button
+            type="button"
+            className="lo-botao"
+            disabled={tentando}
+            onClick={() => {
+              setTentando(true);
+              void carregar().then(() => {
+                setTentando(false);
+                setFoco((n) => n + 1);
+              });
+            }}
+          >
+            Tentar de novo
+          </button>
+        </section>
+      )}
       {conta && conta.pedidos.length > 0 && <PedidosDaConta pedidos={conta.pedidos} />}
       {soDeste.length > 0 && (
         <section className="lo-cartao" aria-labelledby="lo-deste-titulo">
