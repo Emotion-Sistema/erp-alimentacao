@@ -43,7 +43,7 @@ const funcoes = async () =>
   );
 
 describe("migração 0213: a reserva do totem e o detalhamento do consumo da loja conferidos pela ficha técnica", () => {
-  it("ida, volta exata e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida, volta exata e ida de novo", async () => {
     const antes = await catalogo();
     expect(await daS6()).toEqual([]);
     await ida();

@@ -31,7 +31,7 @@ async function voltaRecusada(preparar: string[]) {
 }
 
 describe("migração 0094: pontos do Clube; ida, volta e ida", () => {
-  it("a ida cria o extrato e os gatilhos; a volta devolve a exclusão letra por letra; recusada com pontos gravados", { timeout: 120_000 }, async () => {
+  it("a ida cria o extrato e os gatilhos; a volta devolve a exclusão letra por letra; recusada com pontos gravados", async () => {
     expect(await existe()).toBeNull();
     expect(await colunas()).toEqual([]);
     const antes = await funcaoDaExclusao();

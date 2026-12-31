@@ -50,7 +50,7 @@ const lancar = (x: pg.Client, b: Base, o: Record<string, unknown> = {}) => {
 };
 
 describe("migração 0220: o movimento dos sócios", () => {
-  it("ida e volta sem dados", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados", async () => {
     expect(await existe("fin_socio_movimento")).toBe(false);
     await ida();
     expect(await existe("fin_socio_movimento")).toBe(true);
@@ -60,7 +60,7 @@ describe("migração 0220: o movimento dos sócios", () => {
     await ida();
   });
 
-  it("a lista de quem vê no banco é a do aplicativo (financeiro.socios)", { timeout: 60_000 }, async () => {
+  it("a lista de quem vê no banco é a do aplicativo (financeiro.socios)", async () => {
     const b = await base();
     const noBanco = [];
     for (const cargo of CARGOS) if ((await q<{ ok: boolean }>("SELECT fin_pode_ver_socios($1, $2) AS ok", [b.pessoas[cargo], b.unidade]))[0]!.ok) noBanco.push(cargo);
@@ -68,7 +68,7 @@ describe("migração 0220: o movimento dos sócios", () => {
     expect(new Set(noBanco)).toEqual(new Set(["dono", "gerente_geral", "programador"]));
   });
 
-  it("regras por SQL direto e quem grava o quê", { timeout: 90_000 }, async () => {
+  it("regras por SQL direto e quem grava o quê", async () => {
     const b = await base();
     await c.query(PERMISSOES_DAS_TABELAS);
     await comoPapel("erp_app", async (x) => {
@@ -97,7 +97,7 @@ describe("migração 0220: o movimento dos sócios", () => {
     });
   });
 
-  it("a volta é recusada com movimento lançado", { timeout: 60_000 }, async () => {
+  it("a volta é recusada com movimento lançado", async () => {
     await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0220 não volta/);
     expect(await existe("fin_socio_movimento")).toBe(true);
   });

@@ -39,7 +39,7 @@ const regraDoTipo = async () => (await q<{ d: string }>("SELECT pg_get_constrain
 const coluna = async () => (await q<{ n: number }>("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'loja_pedido' AND column_name = 'clube_presente_id'"))[0]!.n;
 
 describe("migração 0107: o presente de desconto em produto; ida, volta e ida", () => {
-  it("a ida cria; a volta tira tudo e devolve a regra do tipo de desconto letra por letra; recusada com presente criado", { timeout: 120_000 }, async () => {
+  it("a ida cria; a volta tira tudo e devolve a regra do tipo de desconto letra por letra; recusada com presente criado", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoesNovas()).toEqual([]);
     expect(await coluna()).toBe(0);

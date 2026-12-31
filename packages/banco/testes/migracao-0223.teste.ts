@@ -38,7 +38,7 @@ const funcao = async () =>
   );
 
 describe("migração 0223: a loja só grava o evento do próprio celular na mesa", () => {
-  it("ida, volta exata e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida, volta exata e ida de novo", async () => {
     const antes = await catalogo();
     expect(await doS8c()).toEqual([]);
     await ida();

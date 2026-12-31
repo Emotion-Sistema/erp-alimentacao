@@ -21,7 +21,7 @@ const emAberto = async () => (await q<{ d: string }>("SELECT pg_get_functiondef(
 const confereLoja = async () => (await q<{ d: string }>("SELECT pg_get_functiondef('aviso_confere_loja()'::regprocedure) AS d"))[0]!.d;
 
 describe("migração 0199: o escalonamento do chamado", () => {
-  it("ida e volta sem dados: tudo some e a mesa_chamados_em_aberto volta a ser a da 0196; ida de novo", { timeout: 120_000 }, async () => {
+  it("ida e volta sem dados: tudo some e a mesa_chamados_em_aberto volta a ser a da 0196; ida de novo", async () => {
     expect(await objetos()).toEqual({ tabela: 0, indice: 0, funcoes: [] });
     const da0196 = await emAberto();
     const da0198 = await confereLoja();

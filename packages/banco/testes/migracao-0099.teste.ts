@@ -29,7 +29,7 @@ const listaDosAbertos = async () => ({
 });
 
 describe("migração 0099: saídas, entregas e passos do motoboy; ida, volta e ida", () => {
-  it("a ida cria as tabelas e os gatilhos; nada muda nem se apaga; a volta tira tudo; a ida de novo devolve", { timeout: 120_000 }, async () => {
+  it("a ida cria as tabelas e os gatilhos; nada muda nem se apaga; a volta tira tudo; a ida de novo devolve", async () => {
     // Antes da 0099 não há nada; o pedido do resto do sistema não é tocado.
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);

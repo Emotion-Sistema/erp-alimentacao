@@ -62,7 +62,7 @@ async function voltaRecusada(preparar: string[]) {
 }
 
 describe("migração 0097: entradas no Clube para conferir e o aniversário na semana; ida, volta e ida", () => {
-  it("a ida cria as tabelas, as funções e o gatilho; a volta devolve as funções letra por letra; recusada com entrada para conferir", { timeout: 120_000 }, async () => {
+  it("a ida cria as tabelas, as funções e o gatilho; a volta devolve as funções letra por letra; recusada com entrada para conferir", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await gatilhoSemReais()).toBe(0);
     // As permissões de antes, como a implantação deixava (PERMISSOES_DAS_TABELAS e permissoesDaLoja): a loja inseria o membro e
@@ -77,9 +77,9 @@ describe("migração 0097: entradas no Clube para conferir e o aniversário na s
     expect(await tabelas()).toEqual([...TABELAS].sort());
     expect(await funcoesNovas()).toEqual([...NOVAS].sort());
     expect(await gatilhoSemReais()).toBe(1);
-    // Depois da ida, ninguém insere o membro nem o cadastro direto (só a função da entrada). A ida passa também pela 0133
-    // (Portão 3, M1): a loja nem corrige o cadastro direto (só pelas funções da sessão).
-    expect((await permissoes()).filter((p) => p.endsWith("=true"))).toEqual([]);
+    // Depois da ida, ninguém insere o membro nem o cadastro direto (só a função da entrada). A loja ainda corrige o cadastro
+    // direto: quem tira isso é a 0133 (Portão 3, M1), que não entra neste teste.
+    expect((await permissoes()).filter((p) => p.endsWith("=true"))).toEqual(["erp_loja:clube_membro_dados:UPDATE=true"]);
     const ida1 = await definicoes();
     for (const f of TROCADAS) expect(ida1[f]).not.toBe(antes[f]);
     expect(await eventos()).toContain("clube_conferencia");

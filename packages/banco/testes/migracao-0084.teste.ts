@@ -8,7 +8,7 @@
  *     iguais); as permissões e o search_path fixo continuam;
  *   - volta: as duas funções voltam ao texto da 0080, letra por letra, sem mexer em dado;
  *   - ida de novo: o mesmo da primeira ida.
- * As migrações que vieram depois da 0084 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
+ * As migrações que vieram depois da 0084 não entram: o banco vai só até ela (bancoDaMigracao). Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
 import { bancoDaMigracao } from "./apoio";
@@ -34,7 +34,7 @@ const funcoes = async () =>
   );
 
 describe("migração 0084: o contador externo sem desconto, ida, volta e ida", () => {
-  it("fecha o furo sem mexer em dado; a volta devolve o texto da 0080; a ida de novo fecha outra vez", { timeout: 120_000 }, async () => {
+  it("fecha o furo sem mexer em dado; a volta devolve o texto da 0080; a ida de novo fecha outra vez", async () => {
     expect((await q<{ v: string }>("SELECT max(versao) AS v FROM migracao_aplicada"))[0]!.v).toBe("0083");
     // Gente de antes da 0084 (só SQL). O gatilho do primeiro cargo dá a chave do cadastro ("sim", menos o contador).
     const empresa = (await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa M84', 'M84') RETURNING id"))[0]!.id;

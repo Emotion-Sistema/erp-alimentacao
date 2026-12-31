@@ -5,7 +5,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -15,7 +17,6 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
 beforeAll(async () => {
@@ -33,14 +34,11 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0138"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0138").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0138: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0138"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
-}, 120_000);
+});
 
 afterAll(async () => {
   await c?.end();
@@ -57,8 +55,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0138", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+  expect(await migrarAteDeTeste(URL, "0138", calado)).toEqual(["0138"]);
 };
 const indices = async () =>
   (await q<{ nome: string }>(`SELECT indexname AS nome FROM pg_indexes WHERE schemaname = 'public' AND tablename IN ('pedido_desconto', 'pedido_pagamento_estorno') ORDER BY 1`)).map((x) => x.nome);
@@ -74,7 +71,7 @@ describe("migração 0138", () => {
     expect(await indices()).toEqual(antes);
     await ida();
     expect(await indices()).toEqual([...antes, ...NOVOS].sort());
-  }, 60_000);
+  });
 
   it("com histórico, a contagem de hoje do operador lê pelo índice (a janela de 2 dias da vigia)", async () => {
     await q("SET session_replication_role = replica");
