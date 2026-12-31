@@ -853,7 +853,8 @@ reaplicadas a cada implantação e os testes aplicam as mesmas):
   - de verdade, no papel do worker, os segredos recusados e o que ele usa lido;
   - cada segredo da lista fora do worker, com as outras colunas lidas, e a gestão ainda lendo.
 - O ensaio da homologação (`infra/homologacao/ensaio-local.sh`) confere o mesmo no banco montado pelo papeis.ts, coluna por
-  coluna.
+  coluna. Rodado nesta sessão, no Docker, com o worker e os aplicativos de pé: "tudo certo", com a linha nova "segredos da
+  equipe e dos resumos: cada papel lê só as colunas dele".
 - Os 129 arquivos de teste com o papel do worker: 1504 testes verdes.
 - **Sabotagens** (cópia de segurança, cada uma desfeita): 4, vermelhas:
   - o worker lendo `usuario` inteira;
