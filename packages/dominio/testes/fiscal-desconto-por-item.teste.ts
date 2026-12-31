@@ -12,7 +12,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   EmissorFiscalSimulado,
@@ -49,7 +49,7 @@ import {
   type Ator,
   type NotaParaEmitir,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, comNotaFiscal, descontoDaNotaFecha, notaEnviadaDoPedido, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, comNotaFiscal, descontoDaNotaFecha, loginDoWorker, notaEnviadaDoPedido, prepararDados } from "./apoio";
 
 let db: Banco;
 let worker: Banco;
@@ -66,11 +66,8 @@ const sup = { login: `notadesc.sup.${s}`, senha: SENHA_DE_TESTE };
 const ana = { login: `notadesc.ana.${s}`, senha: SENHA_DE_TESTE };
 const criados: number[] = [];
 
-function bancoDoWorker(): Banco {
-  const u = new URL(urlDoBancoDeTeste());
-  u.searchParams.set("options", "-c role=erp_worker");
-  return criarBanco(u.href, 3);
-}
+/** O worker com o login dele (Segurança S11c). */
+const bancoDoWorker = (db: Banco): Promise<Banco> => loginDoWorker(db);
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -78,7 +75,7 @@ beforeAll(async () => {
   await sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF; END $$`.execute(db);
   await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
-  worker = bancoDoWorker();
+  worker = await bancoDoWorker(db);
   socio = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
   await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Sup nota ${s}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });

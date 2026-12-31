@@ -1,4 +1,4 @@
-import { criarBanco, nomeDoBancoNaUrl, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { criarBanco, ligarLoginDoWorker, nomeDoBancoNaUrl, sql, urlDoBancoDeTeste, urlDoLoginDoWorker as urlDoLoginDoWorkerNoBanco, type Banco } from "@erp/banco";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import {
@@ -282,6 +282,17 @@ export async function bancoDaLoja(db: Banco): Promise<Banco> {
  * `abrirBancoSoDoTeste`, com `db` sendo ele mesmo), como `bancoDoTotem`; sem, no banco de teste da suíte.
  */
 export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app", url = urlDoBancoDeTeste()): Promise<Banco> {
+  // O worker entra com o LOGIN dele (Segurança S11c): com a troca de papel (`role=`), o teste escondia o que só o login de
+  // verdade recusa (as regressões do Pix do caixa e do cancelamento da nota, revisões dos PRs 796 e 807).
+  if (papel === "erp_worker") return loginDoWorker(db, url);
+  await aplicarPermissoesDosPapeis(db);
+  const u = new URL(url);
+  u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
+  return criarBanco(u.href, 4);
+}
+
+/** As permissões da implantação (PERMISSOES_DAS_TABELAS) neste banco, com os papéis criados se faltarem. */
+async function aplicarPermissoesDosPapeis(db: Banco): Promise<void> {
   const { PERMISSOES_DAS_TABELAS } = await import("../../banco/src/papeis-regras");
   await sql`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
@@ -292,9 +303,6 @@ export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app", u
   // PUBLIC`, fica só o CONNECT de cada papel). O PostgreSQL dá TEMP ao PUBLIC em todo banco novo; sem isto o papel do
   // teste poderia criar uma temporária que o de verdade não pode (o mesmo que permissoesDaLoja faz para a loja).
   await sql`DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, erp_app, erp_worker', current_database()); END $$`.execute(db);
-  const u = new URL(url);
-  u.searchParams.set("options", `-c role=${papel} -c plan_cache_mode=force_generic_plan`);
-  return criarBanco(u.href, 4);
 }
 
 /**
@@ -306,35 +314,11 @@ export async function bancoDoPapel(db: Banco, papel: "erp_worker" | "erp_app", u
  * sai do endereço do superusuário dos testes (o usuário, a senha e o servidor; não do banco), igual para todos. Quem a calcula
  * já tem o superusuário: não dá nada a mais.
  */
-export function urlDoLoginDoWorker(url = urlDoBancoDeTeste()): string {
-  const u = new URL(url);
-  const senha = createHash("sha256").update(`erp_worker-teste:${u.username}:${u.password}@${u.host}`).digest("hex");
-  u.username = "erp_worker";
-  u.password = senha;
-  // O plano genérico sempre, como no bancoDoPapel (a permissão de toda tabela da consulta do gatilho aparece no primeiro teste).
-  u.search = "";
-  u.searchParams.set("options", "-c plan_cache_mode=force_generic_plan");
-  return u.href;
-}
+export const urlDoLoginDoWorker = (url = urlDoBancoDeTeste(), opcoes = ""): string => urlDoLoginDoWorkerNoBanco(url, opcoes);
 
 export async function loginDoWorker(db: Banco, url = urlDoBancoDeTeste()): Promise<Banco> {
-  if (process.env.NODE_ENV === "production") throw new Error("O login do worker nos testes é recusado em produção.");
-  if (!/_teste$/.test(nomeDoBancoNaUrl(url))) throw new Error("O login do worker só no banco de teste (terminado em _teste).");
-  await bancoDoPapel(db, "erp_worker", url).then((b) => b.destroy());
-  await sql`DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_worker', current_database()); END $$`.execute(db);
-  const doWorker = urlDoLoginDoWorker(url);
-  const tentar = criarBanco(doWorker, 1);
-  const entra = await sql`SELECT 1`.execute(tentar).then(() => true, () => false);
-  await tentar.destroy();
-  if (!entra) {
-    const senha = decodeURIComponent(new URL(doWorker).password);
-    // O comando com a senha não vai para o registro do PostgreSQL se der erro.
-    await db.transaction().execute(async (trx) => {
-      await sql`SET LOCAL log_min_error_statement = panic`.execute(trx);
-      await sql.raw(`ALTER ROLE erp_worker LOGIN PASSWORD '${senha}'`).execute(trx);
-    });
-  }
-  return criarBanco(doWorker, 4);
+  await aplicarPermissoesDosPapeis(db);
+  return criarBanco(await ligarLoginDoWorker(url), 4);
 }
 
 /**

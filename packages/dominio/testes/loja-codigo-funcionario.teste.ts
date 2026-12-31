@@ -6,7 +6,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
+import { sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
@@ -38,7 +38,7 @@ import {
   type Cargo,
 } from "../src/index";
 import { erroDe } from "./ajudas";
-import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, loginDoWorker, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
 
 let db: Banco;
 /** Duas conexões no papel da loja pública: duas lojas ao mesmo tempo. */
@@ -575,9 +575,7 @@ describe("revisão: o worker e a exclusão a pedido", () => {
     await sql`GRANT erp_worker TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
     await sql`REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM erp_worker`.execute(db);
     await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
-    const u = new URL(urlDoBancoDeTeste());
-    u.searchParams.set("options", "-c role=erp_worker");
-    const worker = criarBanco(u.href, 2);
+    const worker = await loginDoWorker(db);
     try {
       const a = await funcionario();
       const sal = randomBytes(16);
