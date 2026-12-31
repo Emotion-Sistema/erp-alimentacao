@@ -225,6 +225,13 @@ describe("migração 0232: importar o extrato do banco", () => {
         await expect(x.query(`SELECT 1 FROM ${t} LIMIT 1`), t).rejects.toThrow(/permission denied/);
       await expect(importar(x, b, { ...certo, arquivo: "do worker" })).rejects.toThrow(/permission denied/);
     });
+    // E nenhum privilégio de gravar, em nenhuma coluna (a recusa acima viria também da leitura que o gatilho faz).
+    expect(
+      await q(
+        "SELECT t, has_any_column_privilege('erp_worker', t, 'INSERT') AS insere, has_any_column_privilege('erp_worker', t, 'UPDATE') AS muda, has_any_column_privilege('erp_worker', t, 'SELECT') AS le FROM unnest($1::text[]) AS t",
+        [["fin_extrato_modelo", "fin_extrato_importacao", "fin_extrato_estorno", "fin_extrato_linha", "fin_extrato_linha_valida"]],
+      ),
+    ).toEqual(["fin_extrato_modelo", "fin_extrato_importacao", "fin_extrato_estorno", "fin_extrato_linha", "fin_extrato_linha_valida"].map((t) => ({ t, insere: false, muda: false, le: false })));
     // Até 20 importações por dia na loja (L7): a loja nova recebe 20; a 21ª é recusada.
     const l7 = await base();
     const contaL7 = await l7.conta();
