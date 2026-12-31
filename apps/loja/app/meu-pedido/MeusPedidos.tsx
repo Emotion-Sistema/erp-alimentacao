@@ -52,6 +52,8 @@ export function MeusPedidos() {
    * do PR 814). Fica o aviso com "Tentar de novo" e, embaixo, os pedidos de convidado deste aparelho.
    */
   const [semLeitura, setSemLeitura] = useState(false);
+  /** A nova tentativa no ar: o botão desligado e "Carregando…" (L2 da 2ª revisão do PR 814). */
+  const [tentando, setTentando] = useState(false);
   const [foco, setFoco] = useState(0);
   const topo = useRef<HTMLDivElement>(null);
   useEffect(() => vigiarAparelho(), []);
@@ -109,10 +111,26 @@ export function MeusPedidos() {
       {semLeitura && (
         <section className="lo-cartao" data-testid="pedidos-sem-leitura">
           <p className="lo-erro" role="alert">
-            Não conseguimos carregar os pedidos da sua conta. Tente de novo.
+            Não conseguimos carregar os seus pedidos. Tente de novo.
           </p>
           <p className="lo-suave">Se você já pagou um pedido, não pague outro antes de conferir aqui.</p>
-          <button type="button" className="lo-botao" onClick={() => void carregar().then(() => setFoco((n) => n + 1))}>
+          {tentando && (
+            <p className="lo-suave" role="status">
+              Carregando…
+            </p>
+          )}
+          <button
+            type="button"
+            className="lo-botao"
+            disabled={tentando}
+            onClick={() => {
+              setTentando(true);
+              void carregar().then(() => {
+                setTentando(false);
+                setFoco((n) => n + 1);
+              });
+            }}
+          >
             Tentar de novo
           </button>
         </section>

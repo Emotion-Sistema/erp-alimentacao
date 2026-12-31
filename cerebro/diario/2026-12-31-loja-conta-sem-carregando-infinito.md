@@ -74,3 +74,26 @@ Pedido do coordenador, depois da revisão do PR 806.
   - Causa: o registro do sistema mostra o Chrome morto por falta de memória ("Memory cgroup out of memory: Killed process
     (chrome)"), com a máquina cheia de outros agentes (carga 18). O código não tinha relação.
   - Sozinho, o `loja-clube` passou inteiro: 10 de 10.
+
+## Rodada 3 (o 814 foi reprovado na 2ª rodada)
+- **B1:** em `agir`, o "ocupado" agora dura até a releitura terminar, com "Carregando…" na tela durante a espera.
+  - Uma marca (`emAcao`) deixa uma só ação por vez. Ela cobre também o toque duplo rápido, antes de a tela se redesenhar.
+  - O cartão "Deu certo" mostra só o erro do próprio "Atualizar", nunca o de outra ação.
+  - Sem o segundo toque, não há mais "Código vencido" depois de "Criar", nem "Entre de novo" depois de "Apagar", nem um
+    "Receber o código" repetido gastando o limite.
+- **B2:** "Mostrar meu código do Clube" ficou em `telaContinua`, porque o código não muda a conta.
+- **L1:** o pedido de convênio também ficou em `telaContinua`, e a cópia dos dados também, porque não muda a conta.
+- **L2:** em "Meu pedido", o botão fica desligado durante a nova tentativa, com "Carregando…".
+- **L3:** o texto agora é "Não conseguimos carregar os seus pedidos. Tente de novo."
+- **L4, testes novos:**
+  - segundo toque no "Criar a conta" durante a releitura: o botão desligado, "Carregando…", um segundo envio do
+    formulário (`requestSubmit`) não sai e o cartão aparece sem erro;
+  - segundo toque no "Apagar a minha conta": o botão desligado e um só envio;
+  - o código do Clube com a releitura travada (em `loja-clube.spec.ts`): o código fica na tela e não aparece o cartão.
+- **Sabotagens**, todas vermelhas no ponto certo:
+  - o "ocupado" solto antes da releitura: os dois do segundo toque;
+  - a marca de uma ação por vez desligada: o do "Criar";
+  - o código do Clube sem `telaContinua`: o do Clube;
+  - o botão de "Meu pedido" sempre ligado: o do B2.
+- **Rodadas:** os testes de tela `loja-conta-sem-resposta`, `loja-acompanhar`, `loja-conta`, `botoes-da-conta`, `loja-clube`,
+  `loja-online`, `loja-aplicativo`, `loja-pagamento`, `publico` e `ligar-conta-da-loja` deram 102 de 102.

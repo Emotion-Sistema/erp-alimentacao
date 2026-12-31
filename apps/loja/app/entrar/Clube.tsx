@@ -406,7 +406,8 @@ function Membro({ clube, membro, ocupado, agir }: { clube: ClubeDaConta; membro:
           type="button"
           className="lo-botao lo-botao--secundario"
           disabled={ocupado}
-          onClick={() => void agir<{ codigo: string; minutos: number }>("clube-codigo", {}).then((r) => r.ok && r.dados && setCodigo(r.dados))}
+          // O código não muda a conta: sem a releitura, ele continua na tela (B2 da 2ª revisão do PR 814).
+          onClick={() => void agir<{ codigo: string; minutos: number }>("clube-codigo", {}, "", "", () => true).then((r) => r.ok && r.dados && setCodigo(r.dados))}
         >
           {codigo ? "Mostrar outro código" : "Mostrar meu código do Clube"}
         </button>

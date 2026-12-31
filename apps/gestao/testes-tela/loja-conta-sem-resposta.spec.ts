@@ -153,7 +153,7 @@ test(`B2, "Meu pedido" logado com a rede travada: o aviso com "Tentar de novo" e
   await expect.poll(() => trava.estado.leituras).toBe(1);
   await page.clock.runFor(LIMITE_DA_LEITURA_MS + 1_000);
   const aviso = page.getByTestId("pedidos-sem-leitura");
-  await expect(aviso.getByRole("alert")).toHaveText("Não conseguimos carregar os pedidos da sua conta. Tente de novo.");
+  await expect(aviso.getByRole("alert")).toHaveText("Não conseguimos carregar os seus pedidos. Tente de novo.");
   await expect(page.getByTestId("pedidos-deste-aparelho").getByRole("listitem")).toHaveCount(1);
   await expect(page.getByTestId("sem-pedidos")).toHaveCount(0);
   await expect(page.getByText("Carregando…")).toHaveCount(0);
@@ -163,7 +163,11 @@ test(`B2, "Meu pedido" logado com a rede travada: o aviso com "Tentar de novo" e
   await page.evaluate(() => localStorage.removeItem("emotion-loja-pedidos-v1"));
   await aviso.getByRole("button", { name: "Tentar de novo" }).click();
   await expect.poll(() => trava.estado.leituras).toBe(2);
+  // Durante a nova tentativa: o botão desligado e "Carregando…" (L2 da 2ª revisão).
+  await expect(aviso.getByRole("button", { name: "Tentar de novo" })).toBeDisabled();
+  await expect(aviso.getByRole("status")).toHaveText("Carregando…");
   await page.clock.runFor(LIMITE_DA_LEITURA_MS + 1_000);
+  await expect(aviso.getByRole("button", { name: "Tentar de novo" })).toBeEnabled();
   await expect(aviso.getByRole("alert")).toBeFocused();
   await expect(page.getByTestId("sem-pedidos")).toHaveCount(0);
 
@@ -189,4 +193,62 @@ test(`/totem com a rede travada: o aviso com "Tentar de novo", que carrega`, asy
   await aviso.getByRole("button", { name: "Tentar de novo" }).click();
   await expect(page.getByRole("region", { name: "Entrar para conectar" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Entrar para conectar" })).toBeFocused();
+});
+
+/** Os toques nas ações da conta (POST a /api/loja/conta/ACAO), para contar quantos chegaram ao servidor. */
+function contarAcoes(page: Page, acao: string) {
+  const n = { toques: 0 };
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === `/api/loja/conta/${acao}`) n.toques++;
+  });
+  return n;
+}
+
+test(`B1, segundo toque no "Criar a conta" durante a releitura: o botão espera ocupado com "Carregando…"; um só envio; o cartão sem erro`, async ({ page }) => {
+  await noCelular(page);
+  const envios = contarAcoes(page, "entrar");
+  let trava: Awaited<ReturnType<typeof travarALeitura>> | null = null;
+  await criarConta(page, async () => {
+    trava = await travarALeitura(page);
+  });
+  await expect.poll(() => trava!.estado.leituras).toBe(1);
+  // A releitura no ar: o botão continua ocupado e a tela diz "Carregando…".
+  await expect(page.getByRole("button", { name: "Criar a conta" })).toBeDisabled();
+  await expect(page.getByRole("status").getByText("Carregando…")).toBeVisible();
+  // O segundo envio do formulário (o toque duplo rápido, antes de a tela se redesenhar) não sai daqui.
+  const enviosAntes = envios.toques;
+  await page.locator("form").filter({ has: page.getByLabel("Código") }).evaluate((f) => (f as HTMLFormElement).requestSubmit());
+  await page.waitForTimeout(300);
+  expect(envios.toques).toBe(enviosAntes);
+  await page.clock.runFor(LIMITE_DA_LEITURA_MS + 1_000);
+  const cartao = page.getByTestId("conta-desatualizada");
+  await expect(cartao.getByRole("heading", { name: "Deu certo, mas não conseguimos atualizar a tela" })).toBeVisible();
+  await expect(cartao.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText(/vencid|Entre na sua conta de novo/)).toHaveCount(0);
+  expect(envios.toques).toBe(enviosAntes);
+  await trava!.soltar();
+});
+
+test(`B1, segundo toque no "Apagar a minha conta" durante a releitura: o botão espera ocupado; um só envio; o cartão sem "entre de novo"`, async ({ page }) => {
+  await noCelular(page);
+  await criarConta(page);
+  await expect(page.getByTestId("conta-dados")).toBeVisible();
+  await page.getByTestId("confirmar-apagar").check();
+  const envios = contarAcoes(page, "apagar");
+  const trava = await travarALeitura(page);
+  const apagar = page.getByRole("button", { name: "Apagar a minha conta" });
+  await apagar.click();
+  await expect.poll(() => trava.estado.leituras).toBe(1);
+  await expect(apagar).toBeDisabled();
+  await expect(page.getByRole("status").getByText("Carregando…")).toBeVisible();
+  await apagar.click({ force: true });
+  await page.waitForTimeout(300);
+  expect(envios.toques).toBe(1);
+  await page.clock.runFor(LIMITE_DA_LEITURA_MS + 1_000);
+  const cartao = page.getByTestId("conta-desatualizada");
+  await expect(cartao.getByRole("status")).toHaveText("Sua conta foi apagada.");
+  await expect(cartao.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText(/Entre na sua conta de novo/)).toHaveCount(0);
+  expect(envios.toques).toBe(1);
+  await trava.soltar();
 });

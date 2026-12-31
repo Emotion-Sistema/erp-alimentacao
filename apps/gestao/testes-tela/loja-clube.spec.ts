@@ -557,3 +557,43 @@ test("a página do descadastro (iPhone sem botões na notificação, revisão do
   await expect(page.getByTestId("descadastro-nao-deu")).toHaveText(OFERTAS_PARAR_NAO_DEU);
   await expect(page.getByRole("button", { name: "Não quero mais ofertas" })).toHaveCount(0);
 });
+
+/**
+ * "Mostrar meu código do Clube" com a releitura da conta travada (B2 da 2ª revisão do PR 814): o código não muda a conta, e
+ * fica na tela; nunca "Deu certo, mas não conseguimos atualizar a tela" no lugar dele. O relógio é o do Playwright (avança os
+ * 15 segundos do tempo limite da leitura na hora; o valor está em apps/loja/app/entrar/chamar.ts).
+ */
+test("o código do Clube com a releitura travada: o código fica na tela, sem o cartão de atualizar", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.clock.install();
+  await criarConta(page, `tela.clube.codigo.${Date.now()}@exemplo.com`, telefoneSoDoTeste());
+  const clube = page.getByTestId("conta-clube");
+  await clube.getByLabel("CPF", { exact: true }).fill(cpfFicticio());
+  await clube.getByLabel("Data de nascimento", { exact: true }).fill("1990-05-10");
+  await clube.getByLabel("CEP", { exact: true }).fill("36010-123");
+  await clube.getByRole("button", { name: "Buscar endereço" }).click();
+  await expect(clube.getByLabel("Rua", { exact: true })).toHaveValue("Rua do Teste");
+  await clube.getByLabel("Número", { exact: true }).fill("45");
+  await clube.getByTestId("aceite-clube").check();
+  await clube.getByRole("button", { name: "Entrar no Clube" }).click();
+  await expect(page.getByText("Pronto: você está no Clube E-MOTION.")).toBeVisible();
+
+  // A leitura da conta (só o GET de /api/loja/conta) trava; o código (/api/loja/conta/clube-codigo) responde.
+  let leituras = 0;
+  let soltar = () => {};
+  const travada = new Promise<void>((ok) => (soltar = ok));
+  await page.route("**/api/loja/conta", async (r) => {
+    leituras++;
+    await travada;
+    await r.abort().catch(() => {});
+  });
+  await clube.getByRole("button", { name: "Mostrar meu código do Clube" }).click();
+  await expect.poll(() => leituras).toBe(1);
+  await page.clock.runFor(16_000);
+  await expect(page.getByRole("status").getByText("Carregando…")).toHaveCount(0);
+  await expect(clube.getByTestId("codigo-do-clube-numero")).toHaveText(/^\d{3} \d{3}$/);
+  await expect(page.getByTestId("conta-desatualizada")).toHaveCount(0);
+  await expect(page.getByText("Não precisa fazer de novo")).toHaveCount(0);
+  await page.unroute("**/api/loja/conta");
+  soltar();
+});
