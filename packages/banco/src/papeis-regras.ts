@@ -343,6 +343,11 @@ export const PERMISSOES_DAS_TABELAS = `
         REVOKE INSERT, UPDATE ON fin_conta_pagar_aviso FROM erp_app, erp_worker;
         GRANT INSERT (conta_id, dia, tipo, versao, parcela, vencimento, falta_centavos, aviso_id) ON fin_conta_pagar_aviso TO erp_worker;
       END IF;
+      -- O resumo das contas a pagar (migração 0230): só o worker grava a marca (por coluna, sem a hora); a gestão só lê.
+      IF to_regclass('public.fin_conta_pagar_resumo') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_conta_pagar_resumo FROM erp_app, erp_worker;
+        GRANT INSERT (unidade_id, dia, atrasadas, vencem_hoje, falta_centavos, aviso_id) ON fin_conta_pagar_resumo TO erp_worker;
+      END IF;
       -- A compra recebida vira conta a pagar (migração 0212, E30 PR 6): QUEM GRAVA A CONTA DA COMPRA É O WORKER, por coluna (sem
       -- o número nem a hora): a conta, a versão, a parcela, o cancelamento da entrada desfeita, a ligação com a entrada e os
       -- acertos. A gestão só lê a ligação e os acertos; o vencimento informado na entrada é da gestão (junto da entrada), por coluna.
