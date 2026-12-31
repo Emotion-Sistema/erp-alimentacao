@@ -177,6 +177,7 @@ export * from "./financeiro-compras";
 export * from "./financeiro-contas-a-pagar-aviso";
 export * from "./financeiro-despesas-fixas";
 export * from "./financeiro-motoboys";
+export * from "./financeiro-socios";
 export * from "./sorveteria";
 export * from "./pix-comum";
 export * from "./pix-provedor";

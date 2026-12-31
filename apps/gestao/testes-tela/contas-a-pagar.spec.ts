@@ -634,3 +634,34 @@ test.describe("quem pode", () => {
       ).toHaveCount(ve ? 1 : 0);
     });
 });
+
+test("a conta paga pelo sócio (D58): a lista e a gaveta dizem \"Paga pelo sócio\" e nunca \"Atrasada\"", async ({ page }) => {
+  const descricao = `Paga pelo sócio ${d.sufixo}`;
+  // A conta (vencida há 3 dias) e o aporte do sócio investidor que a pagou, pelo banco de teste (só dados fictícios).
+  sql(`WITH c AS (
+      INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por)
+      SELECT u.id, 'manual', (SELECT x.id FROM usuario x WHERE x.login = 'financeiro') FROM unidade u ORDER BY u.id LIMIT 1 RETURNING id, unidade_id),
+    v AS (
+      INSERT INTO fin_conta_pagar_versao (conta_id, versao, categoria_id, descricao, competencia, valor_centavos, parcelas, chave, por)
+      SELECT c.id, 1, ${d.energia}, '${descricao}', date_trunc('month', now())::date, 5000, 1, 'tela-socio-${d.sufixo}-conta', (SELECT id FROM usuario WHERE login = 'financeiro') FROM c RETURNING id)
+    INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos) SELECT id, 1, (now() AT TIME ZONE 'America/Sao_Paulo')::date - 3, 5000 FROM v`);
+  sql(`INSERT INTO fin_socio_movimento (unidade_id, socio_id, tipo, valor_centavos, dia, conta_pagar_id, descricao, chave, por)
+    SELECT c.unidade_id, (SELECT id FROM usuario WHERE login = 'dono'), 'aporte', 5000, (now() AT TIME ZONE 'America/Sao_Paulo')::date, c.id,
+      'Compra paga pelo sócio investidor', 'tela-socio-${d.sufixo}-aporte', (SELECT id FROM usuario WHERE login = 'gerente.geral')
+    FROM fin_conta_pagar c JOIN fin_conta_pagar_versao v ON v.conta_id = c.id WHERE v.descricao = '${descricao}'`);
+  const contaId = consultar(`SELECT conta_id FROM fin_conta_pagar_versao WHERE descricao = '${descricao}'`);
+  await entrar(page, loginDoCargo("financeiro"));
+  await page.goto("/financeiro/contas-a-pagar");
+  const linha = page.getByTestId(`conta-a-pagar-${contaId}`);
+  await expect(linha.getByTestId(`paga-pelo-socio-${contaId}`)).toContainText("Paga pelo sócio");
+  await expect(linha.getByTestId(`paga-pelo-socio-${contaId}`)).toContainText("Aguardando o registro na conta.");
+  await expect(linha).not.toContainText("Atrasada");
+  // Fora da visão Atrasadas.
+  await page.getByRole("tab", { name: /Atrasadas/ }).click();
+  await expect(page.getByTestId(`conta-a-pagar-${contaId}`)).toHaveCount(0);
+  await page.getByRole("tab", { name: /A pagar/ }).first().click();
+  await page.getByRole("button", { name: `Abrir a conta ${descricao}` }).click();
+  const gaveta = page.getByTestId("janela-conta-a-pagar");
+  await expect(gaveta.getByTestId("paga-pelo-socio")).toContainText("Paga pelo sócio");
+  await expect(gaveta).not.toContainText("Atrasada");
+});

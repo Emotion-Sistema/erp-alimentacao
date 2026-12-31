@@ -321,7 +321,9 @@ export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 't
   WHEN a.tipo IN ('mesa.chamado', 'mesa.chamado_reforco') THEN mesa_chamado_respondido_em(a.id)
   -- O vencimento da conta a pagar (migração 0205; revisão do PR 765, L1): a parcela avisada recebeu pagamento (inteiro ou em
   -- parte: o aviso do dia seguinte vem com o valor novo), a conta foi cancelada ou mudada (versão nova).
-  WHEN a.tipo IN ('fin.conta_pagar.atrasada', 'fin.conta_pagar.vence_hoje', 'fin.conta_pagar.vence_amanha') THEN fin_conta_pagar_aviso_resolvido_em(a.id)
+  -- E a conta paga pelo sócio (aporte em vigor; migração 0220, D58): não parece devida.
+  WHEN a.tipo IN ('fin.conta_pagar.atrasada', 'fin.conta_pagar.vence_hoje', 'fin.conta_pagar.vence_amanha')
+  THEN least(fin_conta_pagar_aviso_resolvido_em(a.id), fin_conta_pagar_aviso_pelo_socio_em(a.id))
   -- A compra com valor incompleto (migração 0212; 2ª rodada da revisão do PR 768, L6): o custo ficou completo ou a conta foi cancelada.
   WHEN a.tipo = 'fin.conta_pagar.compra_incompleta' THEN fin_compra_incompleta_resolvida_em(a.id)
   -- O mês que o "repetir" da despesa fixa não gerou (migração 0214, E30 PR 7): a conta daquele mês nasceu (à mão ou pelo worker).

@@ -676,3 +676,58 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   L5: o motivo longo quebra em mais de uma linha (1280 e celular sem estouro). L6: com o devido zerado numa conta mudada ou
   paga, o aviso diz para cancelar a conta (estornando antes, se já foi paga); os comentários de `papeis-regras.ts` e do
   catálogo dos avisos corrigidos.
+
+## Adendo do PR 9 (30/12/2026): o movimento dos sócios (H19 ajustada pelas respostas R6 e R9; H26)
+### Decisão
+- Aporte, retirada e pró-labore, sempre com o nome do sócio (o sócio investidor ou o sócio gerente da loja), o valor em
+  centavos, o dia (hoje ou antes), uma descrição e a conta do financeiro por onde o dinheiro entrou (aporte) ou saiu (retirada
+  e pró-labore) (migração 0220, `fin_socio_movimento`). Aporte e retirada ficam fora do resultado (só no fluxo de caixa); o
+  pró-labore, em linha própria abaixo do resultado da operação (H19; o fluxo e o resultado, PRs 17 e 18, leem daqui).
+- **Só os sócios veem e lançam** (resposta R6), numa ação nova e exclusiva, **`financeiro.socios`**: os dois sócios e, como
+  toda ação, o programador; nem o administrador nem o financeiro (que têm `financeiro.ver`). O banco confere a mesma lista
+  (`fin_pode_ver_socios`); a auditoria (alvo `fin_socio_movimento`) só mostra os detalhes a quem tem a ação; o worker lê só as colunas que os avisos usam (abaixo).
+- Nada muda nem se apaga: desfazer é um estorno, com motivo, uma vez só. O mesmo envio (a chave) de novo devolve o já
+  lançado; com outros dados, 409 `ja_gravado`. Os totais por sócio e tipo somam o período inteiro, sem os estornados.
+- **O aporte que pagou uma conta a pagar** (a compra paga com o dinheiro do sócio investidor, resposta R9): leva a conta a
+  pagar e nunca conta do financeiro (o dinheiro não passou pela empresa; os dois juntos, recusado com mensagem clara). Nunca em
+  dobro: um aporte em vigor por conta (a conta travada primeiro, como no pagamento; o estorno libera), **igual** ao valor que vale
+  agora para a conta (nem menos, nem mais), nunca numa conta que já tem pagamento em vigor. **O aporte em vigor conta como
+  pagamento em todas as regras** (revisão do PR 775): a conta paga pelo sócio não recebe pagamento pela empresa, não muda (versão
+  nova) e não é cancelada até o aporte ser estornado, pela pessoa ou pelo worker (gatilhos no pagamento, na versão e no
+  cancelamento, com a mesma trava). As rotinas automáticas (motoboy e compra) tratam o aporte como "já tem pagamento": não
+  cancelam nem mudam, só avisam: "Esta conta foi paga pelo sócio <nome>. Peça a um sócio para estornar o aporte e depois acerte
+  esta mesma conta. Não lance outra." Na gaveta, Pagar e Mudar somem.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D57. P2 (quem lança o movimento dos sócios):** os próprios sócios (e o programador), os mesmos que veem (R6).
+- **D58. O aporte que pagou uma conta a pagar não registra o pagamento da conta:** a conta continua em aberto em Contas a pagar
+  (e não recebe outro pagamento) até o PR 6b, que registra o pagamento "pelo sócio" na própria conta, junto do "já pago" da
+  entrada de mercadoria (D42). Até lá, a pessoa vê a conta em aberto com o motivo na recusa do pagamento.
+- **D59. A tela do movimento dos sócios fica para um PR 9b** (só os sócios abrem): este PR entrega o servidor e as rotas, na
+  matriz de permissões.
+
+### Evidência
+- `packages/banco/testes/migracao-0220.teste.ts` (4 testes) e `packages/dominio/testes/financeiro-socios.teste.ts` (7 testes,
+  com a gestão no papel `erp_app`): quem vê e lança; o mesmo envio; por onde o dinheiro passou; o dia; o sócio é sócio; o
+  estorno e os totais; a auditoria; o aporte que paga uma conta nunca em dobro (de novo, ao mesmo tempo, acima do valor, com
+  a conta já paga, e o pagamento recusado na conta paga pelo sócio até o estorno). Rotas em `matriz-api.teste.ts`; a ação nova
+  em `matriz.teste.ts` e na 0011. 6 sabotagens, todas vermelhas e desfeitas por cópia.
+- **D58 ajustada pelo coordenador (a conta paga pelo sócio não pode parecer devida):** o aviso de vencimento (0205) não avisa
+  a conta com aporte de sócio em vigor, e o aviso que já estava aberto se resolve sozinho quando o aporte entra
+  (`fin_conta_pagar_aviso_pelo_socio_em`; estornado o aporte, volta a contar). A lista e a gaveta de Contas a pagar mostram
+  "Paga pelo sócio <nome> em <data>. Aguardando o registro na conta." e nunca "Atrasada"; a conta fica fora das visões
+  atrasadas, hoje e semana (e dos números do topo). O worker lê só qual conta o sócio pagou (por coluna: o movimento, a conta,
+  o sócio, para o nome no aviso das rotinas automáticas, a hora em que o aporte foi lançado, `em`, para resolver o aviso de
+  vencimento, e o estorno), nunca o valor, o dia do movimento nem a descrição. Testes e 3 sabotagens (o aviso, as visões e o
+  aviso resolvido).
+- **Revisão do PR 775 (B1, B2, L1 a L6):** testes do aporte igual ao valor (menor e maior recusados), dos dois caminhos juntos
+  recusados, da conta paga pelo sócio que não muda nem é cancelada (podePagar e podeMudar falsos) e volta a mudar depois do
+  estorno, do roteiro do motoboy (14 → aporte → -14 → +14: a conta fica, um aviso só, nenhuma conta nova) e da compra desfeita
+  com aporte (a conta fica, só o aviso); a corrida do aporte com o pagamento da mesma conta, 40 rodadas, um só entra e zero
+  impasses. O ensaio da homologação passou a falhar quando a consulta da loja dá erro por outro motivo que não a permissão
+  (o nome errado `aparelho_porta` passava em silêncio). `SET LOCAL lock_timeout` na 0220.
+- **2ª rodada da revisão do PR 775:** no aporte, toda conferência do estado da conta (da loja, não cancelada, sem outro aporte,
+  sem pagamento, o valor) acontece DEPOIS da trava da conta; testes de corrida com pausa forçada no meio (o aporte enquanto a
+  conta é cancelada à mão e enquanto o worker cancela a conta do motoboy zerado: o aporte é recusado) e uma sabotagem. Os
+  avisos dizem "Peça a um sócio para estornar o aporte" e, quando a conta deixou de ser devida (o devido zerado, a compra
+  desfeita), "e depois cancele esta mesma conta". **Não publicar sem o PR 9b** (a tela): sem ela, ninguém estorna o aporte.
