@@ -1178,7 +1178,9 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     await volta();
     await expect(sql`UPDATE loja_aviso_envio SET situacao = 'pendente', terminado_em = NULL FROM loja_aviso_inscricao x WHERE x.id = loja_aviso_envio.inscricao_id AND x.ref = ${ref}`.execute(worker)).rejects.toThrow(/só anda para a frente/);
     await pararAvisos(loja, p.segredo, { endpoint: (await inscricao(ref)).endpoint! });
-    await expect(sql`UPDATE loja_aviso_inscricao_fim SET motivo = 'link_vencido' WHERE inscricao_id = ${i.id}`.execute(worker)).rejects.toThrow(/não muda/);
+    // O fim nem o worker muda (Segurança S11b: ele só grava o fim, não muda).
+    await expect(sql`UPDATE loja_aviso_inscricao_fim SET motivo = 'link_vencido' WHERE inscricao_id = ${i.id}`.execute(worker)).rejects.toThrow(/permission denied|permissão negada/);
+    await expect(sql`UPDATE loja_aviso_inscricao_fim SET motivo = 'link_vencido' WHERE inscricao_id = ${i.id}`.execute(db)).rejects.toThrow(/não muda/);
     await volta();
     expect((await inscricao(ref)).endpoint).toBeNull();
     await expect(sql`UPDATE loja_aviso_inscricao SET limpa_em = now() WHERE id = ${i.id}`.execute(worker)).rejects.toThrow(/não muda/);
