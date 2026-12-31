@@ -124,6 +124,8 @@ const naCozinha = async (pedidoId: number) =>
  * online, o desconto de convênio do prato (20%) e a fatura dele. Devolve o que o resto do ataque precisa.
  */
 async function comecar(trx: Banco, c: Conta, itens: { produtoId: number; q: number; u: number }[], o: { subtotal: number; total: number }) {
+  // A sessão da própria conta nesta transação (Segurança S8g, migração 0237): o teste mede as outras conferências.
+  await sql`SELECT set_config('erp.loja_sessao', ${c.segredo}, true)`.execute(trx);
   const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(trx)).rows[0]!.id;
   const versao = (await sql<{ id: number }>`SELECT id FROM convenio_versao WHERE convenio_id = ${c.convenioId} ORDER BY versao DESC LIMIT 1`.execute(db)).rows[0]!.id;
   const sis = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(trx)).rows[0]!.id;

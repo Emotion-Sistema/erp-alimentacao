@@ -982,3 +982,89 @@ O INSERT do "enviado" (`enviarRodadaNaTrx`) roda sem linha: o worker precisa da 
   - a regra das funções sem as procedures.
 
 **Para o futuro.** Uma escrita nova do worker em identidade ganha também o gatilho que olha a linha, não só a coluna.
+
+## Adendo S11b (31/12/2026): o worker grava só onde as tarefas dele gravam; tabela nova nasce sem ele (migração 0238)
+
+**O achado (o limite do S11a).** O worker gravava em 252 tabelas (INSERT e UPDATE de `ALL TABLES`, e mais algumas). A maioria
+ele não usa, inclusive dinheiro. O revisor do PR 796 classificou por risco:
+- `limite_tentativa`: o worker apagava e mudava qualquer contador de tentativa (o login da equipe, o código de entrada);
+- `loja_pedido_link`: criava um link com segredo próprio para qualquer pedido;
+- `convenio_pessoa` e `convenio_pessoa_versao`: incluía ou reativava alguém num convênio;
+- `site_previa`: criava uma prévia do site;
+- dinheiro: `caixa_*`, `fin_*`, `pedido_pagamento`, `convenio_fatura*`, `loja_estorno`, e a função `loja_estorno_confirmar`,
+  que aceitava qualquer `p_por`.
+
+**A correção.**
+- **A regra invertida nas tabelas (L3), em `papeis-regras.ts`.** `ESCRITAS_DO_WORKER` é a lista exata de onde o worker grava:
+  123 tabelas, operação por operação, e por coluna quando já era por coluna. No fim de `PERMISSOES_DAS_TABELAS`, a cada
+  implantação, sai do worker toda escrita (INSERT, UPDATE, DELETE, também por coluna) que a lista não tem. Fica o que as
+  permissões de cima deram E a lista tem: num banco de antes (os testes das migrações de antes) vale a condição de cada uma.
+  Uma tabela nova, fora da lista, nasce sem escrita para ele, mesmo depois da reaplicação. Ele continua lendo como antes.
+- **Como a lista foi achada.**
+  - O caminho do código: tudo o que `apps/worker/src` alcança, pelos símbolos do TypeScript, com os métodos de todas as
+    classes que implementam a mesma interface (os provedores: maquininha, Pix, emissor fiscal). Depois, o SQL desses trechos e
+    das funções comuns do banco que esse SQL chama, e os gatilhos comuns das tabelas em que ele grava. `SELECT ... FOR UPDATE`
+    (ou `FOR SHARE`), `LOCK` e `ON CONFLICT DO UPDATE` contam como UPDATE.
+  - Uma bateria-sonda: os 142 arquivos de teste com o papel do worker, com a lista no lugar. Ela achou o `FOR UPDATE OF e` da
+    fila das notas na outbox (`outbox_evento` UPDATE), que a primeira leitura deixou passar.
+  - Conferido à mão: o worker não usa os tetos do envio do código da loja nem o limite da entrada; só tem o mesmo nome de
+    método.
+  - A revisão do PR 807 (B1) achou uma que a leitura deixou passar: o cancelamento do emissor fiscal simulado grava com
+    `ON CONFLICT DO UPDATE` (o texto do SQL tinha outra crase dentro, e a leitura parou nela). Sem o UPDATE em
+    `fiscal_simulador_cancelamento`, a nota ficava presa em "cancelamento pedido". Entrou na lista, com um teste do
+    cancelamento pelo login do worker em `fiscal.teste.ts`. Uma nova procura por `ON CONFLICT DO UPDATE` e `FOR UPDATE` em
+    todo o código, sem parar nas crases, não achou outra no caminho do worker.
+- **Saíram 328 escritas sem uso** (uma tabela e uma operação), de 197 tabelas; 130 ficam sem escrita nenhuma. Entre elas:
+  - em `limite_tentativa`, o INSERT e o UPDATE (fica só o DELETE);
+  - `loja_pedido_link`, `convenio_pessoa`, `convenio_pessoa_versao` e `site_previa`, inteiras;
+  - dinheiro: todo o `caixa_*` (fica só o alerta da vigia), o UPDATE de `pedido_pagamento`, toda a `convenio_fatura*`, o
+    INSERT de `loja_estorno` e `funcionario_conta_quitacao`;
+  - no financeiro, fica só o que as tarefas do worker lançam, já por coluna (as contas da compra, do motoboy e da despesa
+    fixa, os lançamentos sem caixa, os valores a receber e os avisos).
+- **Um furo do S11a (PR 796) que a análise achou, e que já está na main.** A conferência do Pix do caixa pelo worker
+  (`conferirCobrancasPix` -> `tratarPagamentoPix` -> o Pago no caixa) trava o caixa da cobrança com `SELECT ... FOR SHARE`, no
+  código e no gatilho `caixa_recebimento_na_sessao`. O PostgreSQL pede UPDATE em ao menos uma coluna para isso, e o S11a tirou
+  do worker toda escrita em `caixa_sessao`. Resultado: o Pix do caixa pago sem o aviso do banco não entrava pela conferência
+  ("permission denied for table caixa_sessao"); o aviso, que roda na gestão, continuava. Os testes do Pix rodam a conferência
+  pelo dono do banco, por isso não pegaram. A correção: o worker tem UPDATE só na coluna `id` de `caixa_sessao` (identidade
+  sempre gerada: só iria para DEFAULT), para travar, e um gatilho da 0238 recusa qualquer mudança ou exclusão por ele. Ele trava,
+  nunca muda. Entrou em `ESCRITAS_DE_IDENTIDADE_DO_WORKER` com o motivo.
+- **Migração 0238, as escritas que ficam e olham a linha:**
+  - `limite_tentativa`, apagar: um gatilho só para o worker aceita só o contador de mais de 2 dias (a regra de
+    `limparDadosCurtosDaLoja`);
+  - `caixa_sessao`, mudar ou apagar: o gatilho só para o worker recusa sempre (ele só trava);
+  - `loja_estorno_confirmar`: pelo login do worker (`session_user`, porque a função roda como o dono), só a origem "worker"
+    e só com o autor técnico da loja online (`sistema.loja_online`). A gestão (o "Tentar de novo", com a pessoa) e a rota do
+    aviso do provedor (que roda na gestão) continuam como antes.
+
+**Testes e ensaio.**
+- `packages/dominio/testes/worker-escritas.teste.ts` (8), com o LOGIN do worker (`loginDoWorker`):
+  - o worker grava exatamente onde a lista diz;
+  - toda escrita fora da lista é recusada, em todas as tabelas e cada operação (mais de 900 tentativas, sem mexer em linha);
+  - uma tabela nova nasce sem escrita, antes e depois da reaplicação;
+  - os ataques do revisor recusados (contador zerado ou criado; o contador recente apagado; link, convênio e prévia; o
+    dinheiro), e a limpeza de verdade continua;
+  - `loja_estorno_confirmar` pelo worker só com a origem dele e o autor técnico;
+  - o caminho de verdade: a conferência do Pix do caixa pelo worker entra na conta (vermelho sem o UPDATE da coluna `id`, como
+    na main de hoje), e ele não muda nem apaga o caixa.
+- `packages/banco/testes/migracao-0238.teste.ts`: ida, volta exata e ida de novo.
+- `loja-avisos.teste.ts`: o fim da inscrição, que o worker só grava, agora nem ele muda (a recusa é de permissão; o gatilho
+  continua conferido pelo dono).
+- Os 144 arquivos com o papel do worker: verdes.
+- O ensaio da homologação confere a lista exata nova (tabela por tabela), o gatilho dos contadores e, com o login do worker,
+  o contador que ele não zera nem cria, o caixa que ele trava e a devolução que ele não confirma em nome de uma pessoa.
+- **Sabotagens** (cópia de segurança, cada uma desfeita): 10, todas vermelhas:
+  - sem a regra invertida;
+  - uma tabela nova sem o REVOKE;
+  - o link do pedido de volta à lista;
+  - os contadores com INSERT e UPDATE;
+  - o gatilho dos contadores sem a condição;
+  - a devolução com qualquer `p_por`;
+  - o UPDATE do pagamento de volta;
+  - sem o UPDATE da coluna `id` do caixa (o furo da main);
+  - o gatilho do caixa deixando mudar;
+  - o cancelamento do emissor simulado sem o UPDATE (revisão do PR 807).
+
+**Para o futuro.** Uma tarefa nova do worker que grave numa tabela entra em `ESCRITAS_DO_WORKER` (e na lista do ensaio), só
+com a operação e, quando der, só com as colunas. Uma tabela nova que o worker precise gravar também. Sem isso o teste da tarefa
+com o papel do worker fica vermelho ("permission denied"). O teste e o ensaio conferem a lista.

@@ -247,7 +247,8 @@ const volta = (banco: Banco = worker) => rodarAvisosDaLoja(banco, chaves, { envi
 /** Liga os avisos de um aparelho novo para o pedido do link (pela loja). */
 async function inscrever(segredo: string, quem: { contaId: number | null; sessaoId: string | null } = { contaId: null, sessaoId: null }, a: AparelhoFalso = aparelhoFalso()) {
   push.conhecer(a);
-  const r = await inscreverParaAvisos(loja, segredo, a.inscricao, quem);
+  // O segredo da sessão de quem pede (o cookie): o banco confere no pedido da conta (Segurança S8g, migração 0237).
+  const r = await inscreverParaAvisos(loja, segredo, a.inscricao, { ...quem, segredo: quem.sessaoId ? (segredoDaSessao.get(String(quem.sessaoId)) ?? null) : null });
   return { ...r, aparelho: a };
 }
 const inscricao = async (ref: string) =>
@@ -282,8 +283,11 @@ async function novaConta() {
   const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: "Bruna Cliente Sobrenome", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   const c = (await contaDaSessao(db, r.segredo))!;
+  segredoDaSessao.set(String(c.sessaoId), r.segredo);
   return { segredo: r.segredo, contaId: c.contaId, sessaoId: c.sessaoId };
 }
+/** O segredo de cada sessão do teste (o cookie do aparelho). */
+const segredoDaSessao = new Map<string, string>();
 
 describe("as chaves do Web Push e para onde o worker pode mandar", () => {
   it("a pública sai da privada; par trocado, privada inválida ou sem contato no servidor: desligado (o motivo nunca traz a chave)", () => {
@@ -439,9 +443,12 @@ describe("a inscrição (só com o toque e o link certo; a loja no papel restrit
     const gravar = (lojaPedidoId: number, sessaoId: string | null) =>
       sql`INSERT INTO loja_aviso_inscricao (loja_pedido_id, sessao_id, endpoint, p256dh, auth, endpoint_resumo, etapa_inicial)
         VALUES (${lojaPedidoId}, ${sessaoId}, ${a.endpoint}, ${a.keys.p256dh}, ${a.keys.auth}, sha256('x'), 'aguardando')`.execute(loja);
-    await expect(gravar(p.lojaPedidoId, outra.sessaoId)).rejects.toThrow(/conta dona/);
-    await expect(gravar(p.lojaPedidoId, null)).rejects.toThrow(/conta dona/);
-    await expect(gravar(g.lojaPedidoId, dona.sessaoId)).rejects.toThrow(/convidado/);
+    // Desde a S8g (migração 0237) a regra da loja recusa antes do gatilho do dono (sem o link nem o segredo da sessão nesta
+    // transação); o gatilho do dono continua para os outros papéis.
+    const SO_DO_PROPRIO = /só grava em nome do próprio cliente/;
+    await expect(gravar(p.lojaPedidoId, outra.sessaoId)).rejects.toThrow(SO_DO_PROPRIO);
+    await expect(gravar(p.lojaPedidoId, null)).rejects.toThrow(SO_DO_PROPRIO);
+    await expect(gravar(g.lojaPedidoId, dona.sessaoId)).rejects.toThrow(SO_DO_PROPRIO);
     const r = await inscrever(g.segredo);
     for (const coluna of ["endpoint", "p256dh", "auth", "etapa_inicial", "limpa_em"])
       await expect(sql.raw(`SELECT ${coluna} FROM loja_aviso_inscricao LIMIT 1`).execute(loja), coluna).rejects.toThrow(/permission denied|permissão negada/);
@@ -1171,7 +1178,9 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     await volta();
     await expect(sql`UPDATE loja_aviso_envio SET situacao = 'pendente', terminado_em = NULL FROM loja_aviso_inscricao x WHERE x.id = loja_aviso_envio.inscricao_id AND x.ref = ${ref}`.execute(worker)).rejects.toThrow(/só anda para a frente/);
     await pararAvisos(loja, p.segredo, { endpoint: (await inscricao(ref)).endpoint! });
-    await expect(sql`UPDATE loja_aviso_inscricao_fim SET motivo = 'link_vencido' WHERE inscricao_id = ${i.id}`.execute(worker)).rejects.toThrow(/não muda/);
+    // O fim nem o worker muda (Segurança S11b: ele só grava o fim, não muda).
+    await expect(sql`UPDATE loja_aviso_inscricao_fim SET motivo = 'link_vencido' WHERE inscricao_id = ${i.id}`.execute(worker)).rejects.toThrow(/permission denied|permissão negada/);
+    await expect(sql`UPDATE loja_aviso_inscricao_fim SET motivo = 'link_vencido' WHERE inscricao_id = ${i.id}`.execute(db)).rejects.toThrow(/não muda/);
     await volta();
     expect((await inscricao(ref)).endpoint).toBeNull();
     await expect(sql`UPDATE loja_aviso_inscricao SET limpa_em = now() WHERE id = ${i.id}`.execute(worker)).rejects.toThrow(/não muda/);

@@ -82,9 +82,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
      fornecedor (PR 789). Sem prazo cadastrado, vale 30 dias e sai um aviso.
   3. Compra sem custo: **"Pode gerar aviso."** (PR 789).
   4. Correção do caixa: **"Pode sim!"** (PR 784).
-- [ ] 👉 Dizer de qual banco é cada cartão de crédito da empresa (pergunta P3 do financeiro):
-  1. Pegue os cartões de crédito da empresa.
-  2. Para cada um, diga só o nome do banco (por exemplo, "cartão 1: banco X"). Não mande número do cartão nem senha.
+- [x] ✔ 31/12/2026 (respondido: um cartão de crédito de cada banco, Itaú, Mercado Pago e Unicred; destrava o PR 6b) Dizer de qual
+  banco é cada cartão de crédito da empresa (pergunta P3 do financeiro).
 - [ ] 👉 Responder sobre as maquininhas de cartão do caixa (D71 e D79):
   1. O caixa usa mais de uma maquininha, com taxas diferentes? Responda "sim" ou "não"; se sim, quantas.
   2. Quando uma venda no cartão é devolvida, a maquininha devolve a taxa? Responda "sim", "não" ou "não sei".
@@ -92,8 +91,13 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   1. No site ou aplicativo de cada banco, baixe o extrato em CSV (qualquer período curto).
   2. Abra o arquivo e copie só a primeira linha, a dos nomes das colunas.
   3. Mande essa linha ao Claude. Não mande as outras linhas: elas têm valores e nomes reais.
-- [ ] 👉 Confirmar (ou mudar) a regra do aporte e da retirada dos sócios: o aporte do sócio entra só pelo banco ou pelo cofre; a
-  retirada e o pró-labore podem ser pagos no cartão da empresa. Responda "ok" ou diga o que mudar.
+- [x] ✔ 31/12/2026 (respondido: o sócio põe dinheiro normalmente, para o fluxo de caixa e para pagar gastos, porque a empresa
+  ainda não dá lucro; a regra do aporte fica como está) Confirmar (ou mudar) a regra do aporte e da retirada dos sócios.
+- [ ] 👉 Dizer como fica o depósito do dinheiro do cofre no banco, na conferência do extrato (conciliação, PR 802):
+  1. Pense no dia em que alguém leva o dinheiro do cofre para depositar no banco.
+  2. Escolha uma das duas formas: **"antes"** (o depósito é lançado no sistema antes, e depois só é conferido com o extrato) ou
+     **"na hora"** (o depósito é marcado na hora em que aparece no extrato do banco).
+  3. Responda ao Claude "antes" ou "na hora". Se não souber, diga "não sei".
 - [ ] 👉 Confirmar se o gerente pode receber o aviso da compra sem custo (o aviso mostra só o fornecedor e a data, sem valor).
   Se não quiser que o gerente receba, avise; se estiver bom, não precisa fazer nada.
 - Teste dos vídeos do pendrive na TV (TESTE1 a TESTE6): continua aberto, no item da seção "Testes e decisões de 29/12".

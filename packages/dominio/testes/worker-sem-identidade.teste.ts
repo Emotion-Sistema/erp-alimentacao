@@ -64,6 +64,8 @@ describe("identidade, sessão e permissão", () => {
         AND has_column_privilege('erp_worker', c.oid, a.attnum, p) AND NOT has_table_privilege('erp_worker', c.oid, p)
       ORDER BY 1, 2, 3`.execute(db);
     expect(r.rows.map((x) => `${x.t} ${x.op}${x.coluna ? ` ${x.coluna}` : ""}`)).toEqual([
+      // Só para travar o caixa da cobrança Pix (FOR SHARE); o gatilho da 0238 recusa a mudança (Segurança S11b).
+      "caixa_sessao UPDATE id",
       "cliente_codigo DELETE",
       "loja_codigo_funcionario UPDATE encerrado_em",
       "loja_codigo_funcionario UPDATE encerramento",

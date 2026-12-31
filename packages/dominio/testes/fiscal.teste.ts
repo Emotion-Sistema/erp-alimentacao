@@ -65,7 +65,7 @@ import {
   type Ator,
 } from "../src/index";
 import { erroDe } from "./ajudas";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, loginDoWorker, prepararDados } from "./apoio";
 import { desligarGatilhoDoAviso, religarGatilhoDoAviso } from "./aviso-trava";
 
 let db: Banco;
@@ -782,6 +782,29 @@ describe("cancelamento", () => {
     expect((await verConta(db, caixa, { pedidoId: p.pedidoId })).notaFiscal?.situacao).toBe("cancelada");
     // De novo: nada.
     expect((await cancelarNotasPedidas(db, emissor, RAPIDO)).canceladas).toBe(0);
+  });
+
+  it("com o LOGIN do worker (Segurança S11b; revisão do PR 807, B1): a nota sai e o cancelamento pedido vira cancelada", async () => {
+    // O emissor simulado ligado na conexão do worker, como no apps/worker: o cancelamento dele usa ON CONFLICT DO UPDATE, que
+    // pede UPDATE (sem ele, a nota ficava presa em "cancelamento pedido").
+    const worker = await loginDoWorker(db);
+    try {
+      const doWorker = new EmissorFiscalSimulado(worker, { env: { NODE_ENV: "test" } });
+      const p = await pagoCom();
+      await tratarPedidosDeNota(worker);
+      await enviarNotasPendentes(worker, doWorker, RAPIDO);
+      expect(await situacao(p.pedidoId)).toBe("autorizada");
+      const id = await docId(p.pedidoId);
+      await pedirCancelamentoDaNota(db, gerente, { id, motivo: "Cliente desistiu" }, emissor);
+      expect(await situacao(p.pedidoId)).toBe("cancelamento_pedido");
+      expect((await cancelarNotasPedidas(worker, doWorker, RAPIDO)).canceladas).toBe(1);
+      expect(await situacao(p.pedidoId)).toBe("cancelada");
+      // Cancelar de novo no emissor devolve o mesmo protocolo (o ON CONFLICT DO UPDATE, pelo worker).
+      const de = await sql<{ protocolo: string }>`SELECT protocolo FROM fiscal_simulador_cancelamento WHERE referencia = ${p.referencia}`.execute(db);
+      expect(await doWorker.cancelar({ referencia: p.referencia, motivo: "De novo" })).toEqual({ situacao: "cancelada", protocolo: de.rows[0]!.protocolo });
+    } finally {
+      await worker.destroy();
+    }
   });
 
   it("fora do prazo: recusado, com o prazo na mensagem; sem prazo definido: o sistema não cancela", async () => {
