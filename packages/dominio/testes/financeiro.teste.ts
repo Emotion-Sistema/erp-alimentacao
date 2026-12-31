@@ -438,7 +438,7 @@ describe("o faturamento soma certo e cada número abre a origem", () => {
     for (const x of f.fechamentos) expect((await origemDoFaturamento(db, financeiro, { de: hoje, ate: hoje, grupo: "recebido", sessaoId: x.sessaoId })).totalCentavos).toBe(x.totalCentavos);
     // A origem traz o pedido e o fechamento de cada item.
     const visa = await origemDoFaturamento(db, financeiro, { de: hoje, ate: hoje, grupo: "faturamento", forma: "credito", bandeira: "Visa" });
-    expect(visa.itens.every((i) => i.pedidoId !== null && i.sessaoId > 0 && i.terminal.length > 0)).toBe(true);
+    expect(visa.itens.every((i) => i.pedidoId !== null && i.sessaoId !== null && i.sessaoId > 0 && i.terminal.length > 0)).toBe(true);
   });
 
   it("período inválido é recusado", async () => {

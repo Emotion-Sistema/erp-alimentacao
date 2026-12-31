@@ -19,6 +19,7 @@ type Dados = {
   recebidoCentavos: number;
   fernanda: { id: number; nome: string; saldoCentavos: number };
   gustavo: { id: number; nome: string; saldoCentavos: number };
+  totemCentavos: number;
 };
 let d: Dados;
 
@@ -51,7 +52,7 @@ test.describe("Faturamento", () => {
     await expect(page.getByTestId("fechamentos")).not.toContainText(d.terminalParaConferir);
 
     // Cada número abre a origem e a soma da origem é o número.
-    for (const id of ["faturamento", "recebido", "conta", "quitacoes"]) {
+    for (const id of ["faturamento", "recebido", "caixas", "totem", "conta", "quitacoes"]) {
       const valor = (await numero(page, id).textContent())!.trim();
       await page.locator(`.pn-numero[data-numero="${id}"] button`).click();
       const gaveta = page.getByTestId("origem");
@@ -82,6 +83,41 @@ test.describe("Faturamento", () => {
     await semEstouroDeLargura(page);
   });
 
+  test("o dia do totem (sem caixa) aparece ao lado dos fechamentos e abre a origem com a mesma soma", async ({ page }) => {
+    await entrar(page, loginDoCargo("financeiro"));
+    await page.goto("/financeiro/faturamento");
+    const dias = page.getByTestId("dias-sem-caixa");
+    const linha = dias.locator("tr", { hasText: /^Totem/ }).first();
+    await expect(linha).toBeVisible();
+    const valor = (await linha.locator('td[data-rotulo="Faturamento"]').textContent())!.trim();
+    await linha.getByRole("button", { name: /^Totem, / }).click();
+    const origem = page.getByTestId("origem");
+    await janelaEmGaveta(page, origem);
+    await expect(origem.getByTestId("valor-da-origem")).toHaveText(valor);
+    await expect(origem.locator(".pn-detalhe__linha--forte")).toContainText(valor);
+    await expect(origem.getByTestId("itens-da-origem")).toContainText(`${reais(d.totemCentavos)}`);
+    await expect(origem.getByTestId("itens-da-origem")).toContainText("Totem (sem caixa)");
+    await expect(origem.getByRole("link", { name: "Abrir o relatório deste fechamento" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    // O recebido no total (revisão do PR 780, L4) é a soma dos caixas, da loja online e do totem; a frase diz que os caixas são só os caixas.
+    const centavos = async (id: string) => {
+      const n = numero(page, id);
+      if ((await n.count()) === 0) return 0;
+      const t = (await n.textContent())!.replace(/[^\d,-]/g, "");
+      return Math.round(Number(t.replace(",", ".")) * 100);
+    };
+    await expect(numero(page, "recebido")).toBeVisible();
+    expect(await centavos("recebido")).toBe((await centavos("caixas")) + (await centavos("online")) + (await centavos("totem")));
+    expect(await centavos("totem")).toBeGreaterThanOrEqual(d.totemCentavos);
+    await expect(page.getByTestId("nota-recebido")).toContainText("“Recebido nos caixas” agora conta só os caixas");
+    await expect(page.locator('.pn-numero[data-numero="recebido"]')).toContainText("Recebido no total");
+    // O totem também como canal.
+    await expect(page.getByTestId("por-canal")).toContainText("Totem");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(dias).toBeVisible();
+    await semEstouroDeLargura(page);
+  });
+
   test("carregando, erro com \"Tentar de novo\" e período sem fechamento", async ({ page }) => {
     let falhar = true;
     await page.route("**/api/financeiro/faturamento?*", async (rota) => {
@@ -104,7 +140,7 @@ test.describe("Faturamento", () => {
     await janela.getByLabel("Até").fill("2020-01-31");
     await janela.getByRole("button", { name: "Ver o período" }).click();
     await expect(page.getByTestId("intervalo")).toHaveText("01/01 a 31/01/2020");
-    await expect(page.getByTestId("vazio")).toContainText("Nenhum fechamento conferido neste período");
+    await expect(page.getByTestId("vazio")).toContainText("Nada entrou no faturamento neste período");
     await expect(numero(page, "faturamento")).toHaveText("R$ 0,00");
   });
 });

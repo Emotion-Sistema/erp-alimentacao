@@ -102,6 +102,7 @@ const COMANDAS_DO_CLUBE: DestinoDoAlerta = { texto: "Ver comandas", caminho: "/c
 const DEVOLUCOES: DestinoDoAlerta = { texto: "Ver", caminho: "/devolucoes-online", exige: ["pagamento_online.ver_devolucoes"] };
 // Contas a pagar (E30 PR 5b, H23; revisão do PR 765, L3): o aviso de vencimento leva à agenda das contas.
 const CONTAS_A_PAGAR: DestinoDoAlerta = { texto: "Ver contas", caminho: "/financeiro/contas-a-pagar", exige: ["financeiro.ver"] };
+const FATURAMENTO: DestinoDoAlerta = { texto: "Ver o faturamento", caminho: "/financeiro/faturamento", exige: ["faturamento.ver"] };
 
 /** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
 const DA_AREA = "da_area" as const;
@@ -266,6 +267,10 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fin.conta_pagar.motoboy_diferenca_falhou": { icone: "recibo", titulo: "Diferença do motoboy não chegou à conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   // O mês que o "repetir" da despesa fixa não gerou (E30 PR 7): sai sozinho quando a conta daquele mês nasce (migração 0214).
   "fin.despesa_fixa.falhou": { icone: "recibo", titulo: "Despesa fixa sem a conta do mês", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // O dia do online ou do totem que não entrou no Faturamento (E30 PR 10, migração 0224): 3 tentativas com erro, ou 24 horas
+  // sem entrar. O sistema continua tentando (não há lançamento à mão); saem sozinhos quando o dia entra.
+  "fin.sem_caixa.falhou": { icone: "recibo", titulo: "Online ou totem fora do Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
+  "fin.sem_caixa.demorando": { icone: "recibo", titulo: "Online ou totem demorando a entrar no Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */
