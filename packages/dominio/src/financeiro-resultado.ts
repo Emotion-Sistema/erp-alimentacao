@@ -369,9 +369,10 @@ const RATEIO = sql`(SELECT json_agg(json_build_object('frente', r.frente, 'cente
 
 /**
  * As contas a pagar com a competência no mês (a versão que vale, sem as canceladas), pelo plano de contas: só competência. As
- * contas das compras recebidas no estoque ficam fora (D114): o custo delas entra pela baixa, quando a mercadoria é vendida.
+ * contas das compras recebidas no estoque numa categoria de CUSTO ficam fora (D114): o custo delas entra pela baixa, quando a
+ * mercadoria é vendida. A compra cuja categoria foi mudada para uma que não é de custo (ex.: Limpeza) entra como as outras contas.
  */
-async function contasDoMes(c: Contexto): Promise<{ fatos: Fato[]; compras: { totalCentavos: number; contas: number } }> {
+async function contasDoMes(c: Contexto, cats: Map<number, Categoria>): Promise<{ fatos: Fato[]; compras: { totalCentavos: number; contas: number } }> {
   const r = await sql<{ id: number; origem: string; categoria_id: number; descricao: string; fornecedor: string | null; dia: string; valor: string; rateio: RateioSql }>`
     SELECT cp.id, cp.origem, v.categoria_id, v.descricao, fo.nome AS fornecedor, to_char(v.competencia, 'YYYY-MM-DD') AS dia, v.valor_centavos::text AS valor,
       ${RATEIO} AS rateio
@@ -385,7 +386,7 @@ async function contasDoMes(c: Contexto): Promise<{ fatos: Fato[]; compras: { tot
   let compras = 0;
   let contas = 0;
   for (const x of r.rows) {
-    if (x.origem === "compra") {
+    if (x.origem === "compra" && cats.get(x.categoria_id)?.tipo === "custo") {
       compras += Number(x.valor);
       contas++;
       continue;
@@ -503,26 +504,38 @@ const fatoDoProLabore = (p: ProLaboreSql): Fato => ({
 // ---------------------------------------------------------------- a frente de cada pedido
 
 /**
- * Os pesos de cada pedido (D113): o pedido do canal delivery vai inteiro para o delivery; o da loja (mesa, balcão, retirada,
- * totem), pelo valor dos itens de cada área (a área do tipo de produção do produto: cozinha ou cafeteria). O item sem tipo de
- * produção (a bebida da geladeira, o combo) segue o resto do pedido; o pedido sem nenhum item com área, cozinha.
+ * Os pesos de cada pedido (D113; revisão do PR 798, B1 e L2): o pedido do canal delivery vai inteiro para o delivery; o da loja
+ * (mesa, balcão, retirada, totem), pelo valor dos itens de cada área, como a conta do caixa: os itens enviados, com o preço
+ * gravado no envio, vezes a quantidade que NÃO foi cancelada (`pedido_item_cancelamento`, como em caixa-conta.ts). O pedido todo
+ * cancelado usa todos os itens (a venda e a devolução dele se desfazem com os mesmos pesos, em qualquer mês e regime).
+ * A área de cada item é a do tipo de produção do TICKET em que ele foi para a produção (o tipo da época da venda, mesmo que o
+ * produto mude de tipo depois); o item sem ticket (a bebida da geladeira, que não vai para a produção) ou com tickets de áreas
+ * diferentes (o combo) segue o resto do pedido; o pedido sem nenhum item com área vai para a cozinha.
  */
 async function pesosDosPedidos(db: Banco, ids: number[]): Promise<Map<number, RepartePronto>> {
   const m = new Map<number, RepartePronto>();
   if (!ids.length) return m;
-  const r = await sql<{ id: number; canal: string; cozinha: string; cafeteria: string }>`
-    SELECT x.id, x.canal,
-      coalesce(sum(i.total_centavos) FILTER (WHERE t.area = 'cozinha'), 0)::text AS cozinha,
-      coalesce(sum(i.total_centavos) FILTER (WHERE t.area = 'cafeteria'), 0)::text AS cafeteria
-    FROM pedido x
-    LEFT JOIN pedido_rodada r ON r.pedido_id = x.id
-    LEFT JOIN pedido_item i ON i.rodada_id = r.id AND i.total_centavos IS NOT NULL AND i.removido_em IS NULL
-    LEFT JOIN produto p ON p.id = i.produto_id LEFT JOIN tipo_producao t ON t.id = p.tipo_producao_id
-    WHERE x.id = ANY(${ids}::int[])
-    GROUP BY x.id, x.canal`.execute(db);
+  const r = await sql<{ id: number; canal: string; coz_vivo: string; caf_vivo: string; vivos: number; coz_todos: string; caf_todos: string }>`
+    WITH it AS (
+      SELECT x.id AS pedido, x.canal, i.id AS item, i.unitario_centavos::bigint AS unitario, i.quantidade AS q,
+        coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0) AS cancelado,
+        (SELECT CASE WHEN count(DISTINCT t.area) = 1 THEN min(t.area) END
+         FROM producao_ticket_item ti JOIN producao_ticket pt ON pt.id = ti.ticket_id JOIN tipo_producao t ON t.id = pt.tipo_producao_id
+         WHERE ti.pedido_item_id = i.id) AS area
+      FROM pedido x
+      LEFT JOIN pedido_rodada r ON r.pedido_id = x.id AND r.estado = 'enviada'
+      LEFT JOIN pedido_item i ON i.rodada_id = r.id AND i.unitario_centavos IS NOT NULL
+      WHERE x.id = ANY(${ids}::int[])
+    )
+    SELECT pedido AS id, canal,
+      coalesce(sum(unitario * (q - cancelado)) FILTER (WHERE area = 'cozinha' AND q > cancelado), 0)::text AS coz_vivo,
+      coalesce(sum(unitario * (q - cancelado)) FILTER (WHERE area = 'cafeteria' AND q > cancelado), 0)::text AS caf_vivo,
+      (count(*) FILTER (WHERE item IS NOT NULL AND q > cancelado))::int AS vivos,
+      coalesce(sum(unitario * q) FILTER (WHERE area = 'cozinha'), 0)::text AS coz_todos,
+      coalesce(sum(unitario * q) FILTER (WHERE area = 'cafeteria'), 0)::text AS caf_todos
+    FROM it GROUP BY pedido, canal`.execute(db);
   for (const x of r.rows) {
-    const coz = Number(x.cozinha);
-    const caf = Number(x.cafeteria);
+    const [coz, caf] = x.vivos > 0 ? [Number(x.coz_vivo), Number(x.caf_vivo)] : [Number(x.coz_todos), Number(x.caf_todos)];
     if (x.canal === "delivery") m.set(x.id, { como: "frente", frente: "delivery", texto: "delivery" });
     else if (coz + caf > 0) m.set(x.id, { como: "rateio", pesos: { cozinha: coz, cafeteria: caf } });
     else m.set(x.id, { como: "frente", frente: "cozinha", texto: "pedido" });
@@ -615,7 +628,7 @@ async function fatosDoMes(c: Contexto, linha: string | null, cats: Map<number, C
   if (c.regime === "competencia" && (quer("custo_baixa") || quer("perdas"))) fatos.push(...(await custoDoEstoque(c, linha === null ? doRegime : [linha as LinhaFixa])));
   if (ehCat) {
     if (c.regime === "competencia") {
-      const r = await contasDoMes(c);
+      const r = await contasDoMes(c, cats);
       fatos.push(...r.fatos);
       compras = r.compras;
     }
@@ -656,7 +669,12 @@ const total = (linhas: readonly { porFrente: PorFrente; totalCentavos: number }[
 export async function resultadoDoMes(db: Banco, ator: Ator | null, dados: unknown = {}): Promise<ResultadoDoMes> {
   const quem = await quemVe(db, ator);
   const d = validar(esquemaMes, dados ?? {});
-  const c = await contexto(db, quem, d.mes, d.regime ?? "competencia");
+  // Todas as leituras numa foto só do banco (revisão do PR 798, L6): os números conversam entre si mesmo com a loja gravando.
+  return db.transaction().setIsolationLevel("repeatable read").setAccessMode("read only").execute((trx) => montarOResultado(trx, quem, d.mes, d.regime ?? "competencia"));
+}
+
+async function montarOResultado(db: Banco, quem: Ator & { unidadeId: number }, mes: string | undefined, regime: RegimeDoResultado): Promise<ResultadoDoMes> {
+  const c = await contexto(db, quem, mes, regime);
   const cats = await categorias(db);
   const { fatos, vendas, recebiveisDoMes, compras, proLabores: pls } = await fatosDoMes(c, null, cats);
   const repartidos = await repartirOsFatos(db, fatos);
@@ -672,6 +690,12 @@ export async function resultadoDoMes(db: Banco, ator: Ator | null, dados: unknow
   const secoes = Object.fromEntries(SECOES_DO_RESULTADO.map((s) => [s, total(linhas.filter((l) => l.secao === s))])) as Record<SecaoDoResultado, TotalDoResultado>;
   const operacao = total([secoes.receitas, secoes.custo, secoes.despesas]);
   const resultado = total([operacao, secoes.abaixo]);
+  // Quem não tem financeiro.socios (R6, decisão 0011; revisão do PR 798, B2) recebe só até o resultado da operação: as linhas de
+  // baixo (o pró-labore e os investimentos), o total delas e o resultado do mês nem vêm (nenhum número dá para calcular o pró-labore).
+  const visiveis = c.veSocios ? linhas : linhas.filter((l) => l.secao !== "abaixo");
+  // A conta lançada à mão na categoria "Taxas de cartão" pode somar com a taxa calculada nas vendas (L7).
+  const taxaDeCartao = [...cats.values()].find((x) => x.chave === "taxas.cartao");
+  const contaNaTaxaDeCartao = !!taxaDeCartao && (porLinha.get(linhaDaCategoria(taxaDeCartao.id))?.registros ?? 0) > 0;
 
   // O pró-labore de cada sócio, só para quem tem financeiro.socios (R6).
   let proLaborePorSocio: ProLaboreDoSocio[] | null = null;
@@ -699,10 +723,11 @@ export async function resultadoDoMes(db: Banco, ator: Ator | null, dados: unknow
     de: c.de,
     ate: c.ate,
     mesAberto: c.mesAberto,
-    linhas: linhas.map(({ ordem: _o, ...l }) => l),
-    secoes,
+    linhas: visiveis.map(({ ordem: _o, ...l }) => l),
+    secoes: { ...secoes, abaixo: c.veSocios ? secoes.abaixo : null },
     operacao,
-    resultado,
+    resultado: c.veSocios ? resultado : null,
+    contaNaTaxaDeCartao,
     proLaborePorSocio,
     sorveteria: { totalCentavos: Number(sorveteria.total), dias: sorveteria.dias },
     comprasDoEstoque: c.regime === "competencia" ? (compras ?? { totalCentavos: 0, contas: 0 }) : null,
@@ -731,13 +756,20 @@ async function pendenciasDoMes(c: Contexto, vendas: VendaSql[], recebiveisDoMes:
 /**
  * A origem de um número do resultado (todo número abre a origem): os registros que formam a linha (ou só a parte de uma frente),
  * com o dia, o que é, o pedido ou a conta, o valor e a parte de cada frente. O total vem sempre inteiro (até 500 itens na lista).
- * O pró-labore só abre com `financeiro.socios` (R6); a sorveteria abre os dias dela (à parte, fora do resultado).
+ * O pró-labore e os investimentos só abrem com `financeiro.socios` (R6); a sorveteria abre os dias dela (à parte, fora do resultado).
  */
 export async function origemDoResultado(db: Banco, ator: Ator | null, dados: unknown): Promise<OrigemDoResultado> {
   const quem = await quemVe(db, ator);
   const d = validar(esquemaOrigem, dados);
+  // As linhas abaixo do resultado da operação (o pró-labore e os investimentos) só abrem com financeiro.socios (R6; B2 da revisão
+  // do PR 798), com a recusa na auditoria, antes da leitura.
+  const doPlano = d.linha.startsWith("cat.") ? (await categorias(db)).get(Number(d.linha.slice(4))) : undefined;
+  if (d.linha === "pro_labore" || doPlano?.tipo === "investimento") await exigir(db, quem, "financeiro.socios", { tipo: "fin_socio_movimento" });
+  return db.transaction().setIsolationLevel("repeatable read").setAccessMode("read only").execute((trx) => montarAOrigem(trx, quem, d));
+}
+
+async function montarAOrigem(db: Banco, quem: Ator & { unidadeId: number }, d: z.infer<typeof esquemaOrigem>): Promise<OrigemDoResultado> {
   const c = await contexto(db, quem, d.mes, d.regime);
-  if (d.linha === "pro_labore") await exigir(db, c.quem, "financeiro.socios", { tipo: "fin_socio_movimento" });
   const cats = await categorias(db);
   let fatos: Fato[];
   let nome: string;

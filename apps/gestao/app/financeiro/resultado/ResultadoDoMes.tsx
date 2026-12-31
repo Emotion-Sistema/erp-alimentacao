@@ -107,7 +107,7 @@ export function ResultadoDoMes() {
             <NumeroDoPainel id="custo" rotulo="Custo das vendas" icone="caixa" valor={reais(dados.secoes.custo.totalCentavos)} />
             <NumeroDoPainel id="despesas" rotulo="Despesas da operação" icone="dinheiro" valor={reais(dados.secoes.despesas.totalCentavos)} />
             <NumeroDoPainel id="operacao" rotulo="Resultado da operação" icone="grafico" valor={reais(dados.operacao.totalCentavos)} />
-            <NumeroDoPainel id="resultado" rotulo="Resultado do mês" icone="moeda" valor={reais(dados.resultado.totalCentavos)} apoio="Depois do pró-labore e dos investimentos" />
+            {dados.resultado && <NumeroDoPainel id="resultado" rotulo="Resultado do mês" icone="moeda" valor={reais(dados.resultado.totalCentavos)} apoio="Depois do pró-labore e dos investimentos" />}
           </NumerosDoPainel>
           <Pendencias dados={dados} />
           <p className="pn__nota res-nota" data-testid="como-conta">
@@ -141,8 +141,18 @@ export function ResultadoDoMes() {
                     <Secao key={s} secao={s} dados={dados} abrir={abrir} />
                   ))}
                   <Total nome="Resultado da operação" valores={dados.operacao.porFrente} total={dados.operacao.totalCentavos} forte testid="total-operacao" />
-                  <Secao secao="abaixo" dados={dados} abrir={abrir} />
-                  <Total nome="Resultado do mês" valores={dados.resultado.porFrente} total={dados.resultado.totalCentavos} forte testid="total-resultado" />
+                  {dados.resultado ? (
+                    <>
+                      <Secao secao="abaixo" dados={dados} abrir={abrir} />
+                      <Total nome="Resultado do mês" valores={dados.resultado.porFrente} total={dados.resultado.totalCentavos} forte testid="total-resultado" />
+                    </>
+                  ) : (
+                    <tr className="res-secao" data-testid="so-para-os-socios">
+                      <th scope="row" colSpan={FRENTES_DO_RESULTADO.length + 2}>
+                        As linhas dos sócios aparecem só para os sócios.
+                      </th>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -180,7 +190,19 @@ function Pendencias({ dados }: { dados: Dados }) {
   const p = dados.pendencias;
   return (
     <div className="res-avisos" data-testid="pendencias">
-      {dados.mesAberto && <Aviso tipo="info">O mês ainda não terminou: os números são até agora.</Aviso>}
+      {dados.mesAberto && (
+        <Aviso tipo="info">
+          {dados.regime === "caixa"
+            ? "O mês ainda não terminou: os números são até agora, e incluem o que ainda vai cair dos cartões até o fim do mês."
+            : "O mês ainda não terminou: os números são até agora."}
+        </Aviso>
+      )}
+      {dados.contaNaTaxaDeCartao && (
+        <Aviso tipo="atencao">
+          Há conta lançada à mão na categoria Taxas de cartão neste mês: ela pode somar com a taxa calculada nas vendas. Confira se não é a mesma
+          taxa contada duas vezes.
+        </Aviso>
+      )}
       {p.fechamentosEsperando > 0 && (
         <Aviso tipo="atencao">
           {p.fechamentosEsperando === 1 ? "1 fechamento de caixa deste mês ainda não entrou" : `${p.fechamentosEsperando} fechamentos de caixa deste mês ainda não entraram`} no financeiro (esperam a conferência). As vendas
@@ -217,7 +239,8 @@ function ValorQueAbre({ valor, registros, rotulo, aoAbrir, testid }: { valor: nu
 
 function Secao({ secao, dados, abrir }: { secao: SecaoDoResultado; dados: Dados; abrir: (linha: string, nome: string, frente: FrenteDoResultado | null, esperado: number) => void }) {
   const linhas = dados.linhas.filter((l) => l.secao === secao);
-  if (secao === "abaixo" && linhas.length === 0) return null;
+  const totalDaSecao = dados.secoes[secao];
+  if (!totalDaSecao || (secao === "abaixo" && linhas.length === 0)) return null;
   return (
     <>
       <tr className="res-secao">
@@ -228,7 +251,7 @@ function Secao({ secao, dados, abrir }: { secao: SecaoDoResultado; dados: Dados;
       {linhas.map((l) => (
         <Linha key={l.chave} linha={l} dados={dados} abrir={abrir} />
       ))}
-      <Total nome={secao === "abaixo" ? "Total do pró-labore e dos investimentos" : `Total de ${NOME_DA_SECAO[secao].toLocaleLowerCase("pt-BR")}`} valores={dados.secoes[secao].porFrente} total={dados.secoes[secao].totalCentavos} testid={`total-${secao}`} />
+      <Total nome={secao === "abaixo" ? "Total do pró-labore e dos investimentos" : `Total de ${NOME_DA_SECAO[secao].toLocaleLowerCase("pt-BR")}`} valores={totalDaSecao.porFrente} total={totalDaSecao.totalCentavos} testid={`total-${secao}`} />
     </>
   );
 }

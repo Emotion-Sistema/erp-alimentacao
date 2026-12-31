@@ -20,6 +20,7 @@ import {
   abrirCaixa,
   abrirPedido,
   aprovarContaAPagar,
+  cancelarItemEnviado,
   aprovarDespesaFixa,
   cadastrarTaxa,
   cancelarContaAPagar,
@@ -63,6 +64,7 @@ import {
   SENHA_DE_TESTE,
   situacaoDoCaixa,
   totalDasFrentes,
+  verContaAPagar,
   type Ator,
   type FrenteDoResultado,
   type RegimeDoResultado,
@@ -183,6 +185,39 @@ function sorteio(semente: number) {
   return { proximo, inteiro, um: <T>(xs: readonly T[]) => xs[inteiro(0, xs.length - 1)]!, chance: (p: number) => proximo() < p };
 }
 
+// ---------------------------------------------------------------- o que cada pedido levou (o registro À PARTE do teste)
+
+/**
+ * O que o teste pôs em cada pedido, anotado na hora em que fez (não lido do banco): o canal e, item por item, a área do produto
+ * (o prato é da cozinha, o café da cafeteria, o refri não vai para a produção), o preço, a quantidade e o que foi cancelado. É a
+ * conta independente da frente (B1 da revisão do PR 798): nada aqui repete a consulta do sistema.
+ */
+type ItemAnotado = { area: "cozinha" | "cafeteria" | null; unitario: number; quantidade: number; cancelado: number };
+const anotados = new Map<number, { canal: "loja" | "delivery"; itens: ItemAnotado[] }>();
+const AREA_E_PRECO = () =>
+  new Map<number, { area: ItemAnotado["area"]; unitario: number }>([
+    [prato, { area: "cozinha", unitario: 3000 }],
+    [cafe, { area: "cafeteria", unitario: 700 }],
+    [refri, { area: null, unitario: 600 }],
+  ]);
+const anotar = (pedidoId: number, canal: "loja" | "delivery", itens: readonly (readonly [number, number])[]) =>
+  anotados.set(pedidoId, { canal, itens: itens.map(([produto, quantidade]) => ({ ...(AREA_E_PRECO().get(produto) ?? { area: null, unitario: 0 }), quantidade, cancelado: 0 })) });
+/** A regra da frente, escrita de novo: delivery inteiro; na loja, o que não foi cancelado (todo cancelado: tudo), por área. */
+function pesosAnotados(pedidoId: number): [FrenteDoResultado, number][] {
+  const a = anotados.get(pedidoId);
+  if (!a) throw new Error(`O pedido ${pedidoId} não foi anotado pelo teste.`);
+  if (a.canal === "delivery") return [["delivery", 1]];
+  const vivos = a.itens.filter((i) => i.quantidade > i.cancelado);
+  const conta = (i: ItemAnotado) => i.unitario * (vivos.length ? i.quantidade - i.cancelado : i.quantidade);
+  let coz = 0;
+  let caf = 0;
+  for (const i of vivos.length ? vivos : a.itens) {
+    if (i.area === "cozinha") coz += conta(i);
+    if (i.area === "cafeteria") caf += conta(i);
+  }
+  return coz + caf > 0 ? [["cozinha", coz], ["cafeteria", caf]] : [["cozinha", 1]];
+}
+
 // ---------------------------------------------------------------- o caminho de verdade do caixa
 
 type Caixa = { ator: Ator; sessaoId: number; dinheiro: number };
@@ -195,11 +230,16 @@ async function caixaAberto(): Promise<Caixa> {
   return { ator, sessaoId: s.sessao!.id, dinheiro: 0 };
 }
 /** Um pedido de balcão com os itens, enviado à produção (a baixa por ficha técnica, com o custo gravado). Devolve o total. */
-async function pedidoEnviado(itens: readonly (readonly [number, number])[]): Promise<{ pedidoId: number; total: number }> {
+async function pedidoEnviado(lista: readonly (readonly [number, number])[]): Promise<{ pedidoId: number; total: number }> {
+  // O mesmo produto duas vezes vira um item só (a quantidade somada): um item por produto, na ordem.
+  const juntos = new Map<number, number>();
+  for (const [produto, q] of lista) juntos.set(produto, (juntos.get(produto) ?? 0) + q);
+  const itens = [...juntos.entries()];
   const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
   let rodadaId = 0;
   for (const [produtoId, quantidade] of itens) rodadaId = (await lancarItem(db, atendente, { pedidoId, produtoId, quantidade })).rodadaId;
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
+  anotar(pedidoId, "loja", itens);
   const total = (
     await sql<{ t: string }>`SELECT coalesce(sum(i.total_centavos), 0)::text AS t FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} AND i.total_centavos IS NOT NULL`.execute(db)
   ).rows[0]!.t;
@@ -269,10 +309,16 @@ async function semCaixa(o: { em: Date; ponto: "online" | "totem"; forma: "pix" |
       for (const [produto, q] of o.itens) {
         const p = precos.get(produto)!;
         valor += p * q;
-        await sql`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, lancado_por, unitario_centavos, total_centavos, preco)
-          VALUES (${rodada}, ${produto}, ${q}, 'atendente', ${socio.usuarioId}, ${p}, ${p * q}, '{}'::jsonb)`.execute(trx);
+        const item = (
+          await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, origem, lancado_por, unitario_centavos, total_centavos, preco)
+            VALUES (${rodada}, ${produto}, ${q}, 'atendente', ${socio.usuarioId}, ${p}, ${p * q}, '{}'::jsonb) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        // O ticket da produção, com o tipo do produto (como o envio faz); o refri não vai para a produção.
+        await sql`WITH t AS (INSERT INTO producao_ticket (rodada_id, tipo_producao_id) SELECT ${rodada}, tipo_producao_id FROM produto WHERE id = ${produto} AND tipo_producao_id IS NOT NULL RETURNING id)
+          INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao) SELECT t.id, ${item}, ${produto}, ${q}, 'Item' FROM t`.execute(trx);
       }
     } else valor = 2500;
+    anotar(pedido, o.ponto === "online" ? "delivery" : "loja", o.itens);
     const lojaPedido = (
       await sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos, ponto_de_venda, totem_id)
@@ -320,40 +366,10 @@ function partesAParte(valor: number, pesos: readonly (readonly [FrenteDoResultad
   return r;
 }
 
-/** Os pesos de cada pedido, lidos à parte: delivery inteiro; na loja, o valor dos itens por área; sem área, cozinha. */
-async function pesosAParte(): Promise<Map<number, [FrenteDoResultado, number][]>> {
-  const r = await sql<{ id: number; canal: string; area: string | null; v: string | null }>`
-    SELECT x.id, x.canal, t.area, sum(i.total_centavos)::text AS v FROM pedido x
-    LEFT JOIN pedido_rodada r ON r.pedido_id = x.id LEFT JOIN pedido_item i ON i.rodada_id = r.id AND i.total_centavos IS NOT NULL
-    LEFT JOIN produto p ON p.id = i.produto_id LEFT JOIN tipo_producao t ON t.id = p.tipo_producao_id
-    WHERE x.unidade_id = ${unidade} GROUP BY 1, 2, 3`.execute(db);
-  const m = new Map<number, { canal: string; coz: number; caf: number }>();
-  for (const x of r.rows) {
-    const a = m.get(x.id) ?? { canal: x.canal, coz: 0, caf: 0 };
-    if (x.area === "cozinha") a.coz += Number(x.v);
-    if (x.area === "cafeteria") a.caf += Number(x.v);
-    m.set(x.id, a);
-  }
-  return new Map(
-    [...m.entries()].map(([id, a]) => [
-      id,
-      a.canal === "delivery"
-        ? ([["delivery", 1]] as [FrenteDoResultado, number][])
-        : a.coz + a.caf > 0
-          ? ([
-              ["cozinha", a.coz],
-              ["cafeteria", a.caf],
-            ] as [FrenteDoResultado, number][])
-          : ([["cozinha", 1]] as [FrenteDoResultado, number][]),
-    ]),
-  );
-}
-
 /** O resultado esperado de um mês, somado À PARTE das tabelas de origem (SQL e conta próprios do teste). */
 async function esperado(mes: string, regime: RegimeDoResultado): Promise<Esperado> {
   const de = `${mes}-01`;
   const ate = (await sql<{ d: string }>`SELECT to_char((${de}::date + interval '1 month' - interval '1 day')::date, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
-  const pesos = await pesosAParte();
   const r: Esperado = new Map();
   const somar = (linha: string, valor: number, ps: readonly (readonly [FrenteDoResultado, number])[]) => {
     if (valor === 0) return;
@@ -363,7 +379,7 @@ async function esperado(mes: string, regime: RegimeDoResultado): Promise<Esperad
     for (const f of ORDEM) a.porFrente[f] += p[f];
     r.set(linha, a);
   };
-  const doPedido = (id: number | null) => (id !== null ? (pesos.get(id) ?? [["cozinha", 1]]) : [["comum", 1]]) as [FrenteDoResultado, number][];
+  const doPedido = (id: number | null): [FrenteDoResultado, number][] => (id !== null ? pesosAnotados(id) : [["comum", 1]]);
   const COMUM: [FrenteDoResultado, number][] = [["comum", 1]];
   const lancadas = sql`(SELECT origem_id::int FROM fin_lancamento WHERE origem_tipo = 'caixa_fechamento' AND unidade_id = ${unidade})`;
   const dia = (col: string) => sql`(${sql.ref(col)} AT TIME ZONE ${fuso})::date BETWEEN ${de}::date AND ${ate}::date`;
@@ -493,24 +509,39 @@ const comoLista = (e: Esperado) =>
     .map(([k, v]) => [k, v.total, ...ORDEM.map((f) => v.porFrente[f])] as const)
     .sort((a, b) => a[0].localeCompare(b[0]));
 
-/** As contas de soma que valem para todo resultado: frentes = total; seções, operação e resultado = soma das linhas. */
+/**
+ * As contas de soma que valem para todo resultado: frentes = total; seções, operação e resultado = soma das linhas. Sem
+ * `financeiro.socios`, nada abaixo da operação vem (nem linha, nem total, nem o resultado do mês; B2 da revisão do PR 798).
+ */
 function conferirAsSomas(res: ResultadoDoMes) {
   for (const l of res.linhas) expect(totalDasFrentes(l.porFrente), l.chave).toBe(l.totalCentavos);
   for (const s of ["receitas", "custo", "despesas", "abaixo"] as const) {
     const ls = res.linhas.filter((l) => l.secao === s);
-    expect(res.secoes[s].totalCentavos, s).toBe(ls.reduce((a, l) => a + l.totalCentavos, 0));
-    for (const f of ORDEM) expect(res.secoes[s].porFrente[f], `${s} ${f}`).toBe(ls.reduce((a, l) => a + l.porFrente[f], 0));
+    const t = res.secoes[s];
+    if (!t) {
+      expect(res.veSocios).toBe(false);
+      expect(ls).toEqual([]);
+      continue;
+    }
+    expect(t.totalCentavos, s).toBe(ls.reduce((a, l) => a + l.totalCentavos, 0));
+    for (const f of ORDEM) expect(t.porFrente[f], `${s} ${f}`).toBe(ls.reduce((a, l) => a + l.porFrente[f], 0));
   }
   expect(res.operacao.totalCentavos).toBe(res.secoes.receitas.totalCentavos + res.secoes.custo.totalCentavos + res.secoes.despesas.totalCentavos);
-  expect(res.resultado.totalCentavos).toBe(res.operacao.totalCentavos + res.secoes.abaixo.totalCentavos);
-  for (const f of ORDEM) expect(res.resultado.porFrente[f]).toBe(res.operacao.porFrente[f] + res.secoes.abaixo.porFrente[f]);
-  expect(totalDasFrentes(res.resultado.porFrente)).toBe(res.resultado.totalCentavos);
+  if (!res.veSocios) {
+    expect(res.resultado).toBeNull();
+    expect(res.secoes.abaixo).toBeNull();
+    return;
+  }
+  const r = res.resultado!;
+  const abaixo = res.secoes.abaixo!;
+  expect(r.totalCentavos).toBe(res.operacao.totalCentavos + abaixo.totalCentavos);
+  for (const f of ORDEM) expect(r.porFrente[f]).toBe(res.operacao.porFrente[f] + abaixo.porFrente[f]);
+  expect(totalDasFrentes(r.porFrente)).toBe(r.totalCentavos);
 }
 
 /** Todo número abre a origem: a lista soma o número (a linha inteira e cada frente). */
 async function conferirAOrigem(res: ResultadoDoMes, quem: Ator) {
   for (const l of res.linhas) {
-    if (l.chave === "pro_labore" && !res.veSocios) continue;
     const o = await origemDoResultado(app, quem, { mes: res.mes, regime: res.regime, linha: l.chave });
     expect(o.cortado, l.chave).toBe(false);
     expect(o.totalCentavos, l.chave).toBe(l.totalCentavos);
@@ -603,7 +634,7 @@ describe("quem vê (decisão 0041; R6)", () => {
     expect((await erroDe(origemDoResultado(app, financeiro, { mes: mesAtual, regime: "caixa", linha: "custo_baixa" }))).message).toContain("caixa");
   });
 
-  it("o pró-labore: os sócios veem o nome de cada um e abrem a origem; o administrador e o financeiro veem só a linha somada e não abrem (recusa na auditoria)", { timeout: 60_000 }, async () => {
+  it("o pró-labore: os sócios veem o nome de cada um e abrem a origem; o estornado não conta; aportes e retiradas ficam fora", { timeout: 60_000 }, async () => {
     const d = `${mesAtual}-01`;
     await lancarMovimentoDoSocio(app, socio, { chave: ch(), socioId: dono.usuarioId, tipo: "pro_labore", valorCentavos: 300_000, dia: d, contaFinanceiraId: banco, descricao: "Pró-labore do mês" });
     await lancarMovimentoDoSocio(app, socio, { chave: ch(), socioId: socio.usuarioId, tipo: "pro_labore", valorCentavos: 250_000, dia: d, contaFinanceiraId: banco, descricao: "Pró-labore do mês" });
@@ -612,23 +643,13 @@ describe("quem vê (decisão 0041; R6)", () => {
     await estornarMovimentoDoSocio(app, socio, { id: errado.id, motivo: "Lançado errado" });
     const deSocio = await resultadoDoMes(app, socio, { mes: mesAtual });
     expect(deSocio.proLaborePorSocio!.find((p) => p.socioId === dono.usuarioId)!.totalCentavos).toBe(-300_000);
-    const doAdm = await resultadoDoMes(app, adm, { mes: mesAtual });
-    const linha = (r: ResultadoDoMes) => r.linhas.find((l) => l.chave === "pro_labore")!;
-    expect(linha(deSocio).totalCentavos).toBe(linha(doAdm).totalCentavos);
-    expect(linha(doAdm).secao).toBe("abaixo");
-    expect(linha(doAdm).porFrente.comum).toBe(linha(doAdm).totalCentavos);
+    const linha = deSocio.linhas.find((l) => l.chave === "pro_labore")!;
+    expect(linha.secao).toBe("abaixo");
+    expect(linha.porFrente.comum).toBe(linha.totalCentavos);
     expect(deSocio.proLaborePorSocio!.map((p) => p.socioId).sort()).toEqual([dono.usuarioId, socio.usuarioId].sort());
-    expect(deSocio.proLaborePorSocio!.reduce((a, p) => a + p.totalCentavos, 0)).toBe(linha(deSocio).totalCentavos);
-    expect(doAdm.proLaborePorSocio).toBeNull();
-    // Nada com o nome dos sócios na resposta de quem não tem financeiro.socios.
-    expect(JSON.stringify(doAdm)).not.toContain(dono.nome);
-    expect(JSON.stringify(doAdm)).not.toContain(socio.nome);
+    expect(deSocio.proLaborePorSocio!.reduce((a, p) => a + p.totalCentavos, 0)).toBe(linha.totalCentavos);
     const o = await origemDoResultado(app, socio, { mes: mesAtual, regime: "competencia", linha: "pro_labore" });
     expect(o.itens.some((i) => i.descricao.includes(dono.nome))).toBe(true);
-    for (const quem of [adm, financeiro]) {
-      expect((await erroDe(origemDoResultado(app, quem, { mes: mesAtual, regime: "competencia", linha: "pro_labore" }))).codigo).toBe("sem_permissao");
-      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${quem.usuarioId} AND resultado = 'recusado' AND acao = 'financeiro.socios'`.execute(db)).rows[0]!.n).toBeGreaterThan(0);
-    }
     // Os aportes e as retiradas ficam fora do resultado (H19).
     const antes = await resultadoDoMes(app, socio, { mes: mesAtual });
     await lancarMovimentoDoSocio(app, socio, { chave: ch(), socioId: dono.usuarioId, tipo: "aporte", valorCentavos: 1_000_000, dia: d, contaFinanceiraId: banco, descricao: "Aporte de giro" });
@@ -638,6 +659,41 @@ describe("quem vê (decisão 0041; R6)", () => {
       await lancarMovimentoDoSocio(app, socio, { chave: ch(), socioId: socio.usuarioId, tipo: "aporte", valorCentavos: 5, dia: d, contaFinanceiraId: banco, descricao: "Aporte" });
       const b = await resultadoDoMes(app, socio, { mes: mesAtual, regime });
       expect(b.resultado).toEqual(a.resultado);
+    }
+  });
+
+  it("R6 (B2 da revisão do PR 798): para o financeiro e o administrador, a resposta para no resultado da operação; nenhum número permite calcular o pró-labore (nem os investimentos)", { timeout: 90_000 }, async () => {
+    const equipamentos = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'investimentos.equipamentos'`.execute(db)).rows[0]!.id;
+    for (const regime of ["competencia", "caixa"] as const) {
+      const antes = { fin: await resultadoDoMes(app, financeiro, { mes: mesAtual, regime }), adm: await resultadoDoMes(app, adm, { mes: mesAtual, regime }) };
+      // Um pró-labore e um investimento novos no mês: o que o financeiro e o administrador recebem NÃO muda em nada.
+      await lancarMovimentoDoSocio(app, socio, { chave: ch(), socioId: dono.usuarioId, tipo: "pro_labore", valorCentavos: 123_457, dia: hoje, contaFinanceiraId: banco, descricao: "Pró-labore a mais" });
+      const forno = await lancarContaAPagar(app, financeiro, { chave: ch(), categoriaId: equipamentos, descricao: `Forno ${regime} ${sufixo}`, competencia: mesAtual, parcelas: [{ vencimento: hoje, valorCentavos: 88_888 }] });
+      await aprovarContaAPagar(app, socio, { id: forno.id, versao: 1 });
+      await pagarContaAPagar(app, financeiro, { chave: ch(), id: forno.id, versao: 1, parcela: 1, contaFinanceiraId: banco, dia: hoje, valorCentavos: 88_888 });
+      for (const [quem, a] of [
+        [financeiro, antes.fin],
+        [adm, antes.adm],
+      ] as const) {
+        const depois = await resultadoDoMes(app, quem, { mes: mesAtual, regime });
+        expect(depois, `${quem.cargoAtivo} ${regime}`).toEqual(a);
+        expect(depois.resultado).toBeNull();
+        expect(depois.secoes.abaixo).toBeNull();
+        expect(depois.proLaborePorSocio).toBeNull();
+        expect(depois.linhas.some((l) => l.secao === "abaixo" || l.chave === "pro_labore" || l.chave === `cat.${equipamentos}`)).toBe(false);
+        // Nenhum valor do pró-labore nem o nome dos sócios em lugar nenhum da resposta.
+        const json = JSON.stringify(depois);
+        for (const v of ["123457", "88888", dono.nome, socio.nome]) expect(json).not.toContain(v);
+        // A origem das linhas de baixo é recusada (com a recusa na auditoria).
+        for (const linha of ["pro_labore", `cat.${equipamentos}`]) expect((await erroDe(origemDoResultado(app, quem, { mes: mesAtual, regime, linha }))).codigo).toBe("sem_permissao");
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${quem.usuarioId} AND resultado = 'recusado' AND acao = 'financeiro.socios'`.execute(db)).rows[0]!.n).toBeGreaterThan(0);
+        conferirAsSomas(depois);
+      }
+      // O sócio vê as duas linhas e o resultado do mês com elas.
+      const doSocio = await resultadoDoMes(app, socio, { mes: mesAtual, regime });
+      expect(doSocio.resultado!.totalCentavos).toBe(doSocio.operacao.totalCentavos + doSocio.secoes.abaixo!.totalCentavos);
+      expect(doSocio.linhas.find((l) => l.chave === `cat.${equipamentos}`)!.totalCentavos).toBeLessThanOrEqual(-88_888);
+      conferirAsSomas(doSocio);
     }
   });
 });
@@ -650,8 +706,12 @@ describe("os casos de borda", () => {
       expect(r.ate).toBe("2021-03-31");
       expect(r.mesAberto).toBe(false);
       expect(r.linhas.every((l) => l.totalCentavos === 0 && l.registros === 0 && !l.chave.startsWith("cat."))).toBe(true);
-      expect(r.linhas.map((l) => l.chave)).toEqual(regime === "competencia" ? ["vendas", "diferenca_caixa", "custo_baixa", "perdas", "taxas_cartao", "pro_labore"] : ["vendas", "conta_funcionarios", "faturas_empresas", "diferenca_caixa", "taxas_cartao", "pro_labore"]);
-      expect(r.resultado).toEqual({ porFrente: { cozinha: 0, cafeteria: 0, delivery: 0, comum: 0 }, totalCentavos: 0 });
+      expect(r.linhas.map((l) => l.chave)).toEqual(regime === "competencia" ? ["vendas", "diferenca_caixa", "custo_baixa", "perdas", "taxas_cartao"] : ["vendas", "conta_funcionarios", "faturas_empresas", "diferenca_caixa", "taxas_cartao"]);
+      expect(r.operacao).toEqual({ porFrente: { cozinha: 0, cafeteria: 0, delivery: 0, comum: 0 }, totalCentavos: 0 });
+      expect(r.resultado).toBeNull();
+      const s = await resultadoDoMes(app, socio, { mes: "2021-03", regime });
+      expect(s.linhas.at(-1)!.chave).toBe("pro_labore");
+      expect(s.resultado).toEqual({ porFrente: { cozinha: 0, cafeteria: 0, delivery: 0, comum: 0 }, totalCentavos: 0 });
       expect(r.sorveteria).toEqual({ totalCentavos: 0, dias: 0 });
       expect(r.pendencias).toEqual({ fechamentosEsperando: 0, cartaoSemTaxa: { quantidade: 0, brutoCentavos: 0 }, cartaoCalculando: 0 });
       expect(r.comprasDoEstoque).toEqual(regime === "competencia" ? { totalCentavos: 0, contas: 0 } : null);
@@ -787,10 +847,10 @@ describe("os casos de borda", () => {
     // O equipamento (investimento): abaixo do resultado da operação (D123).
     const equipamentos = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'investimentos.equipamentos'`.execute(db)).rows[0]!.id;
     await lancarContaAPagar(app, financeiro, { chave: ch(), categoriaId: equipamentos, descricao: `Forno ${sufixo}`, competencia: mes, parcelas: [{ vencimento: `${mes}-25`, valorCentavos: 50_000 }] });
-    const r = await resultadoDoMes(app, financeiro, { mes });
+    const r = await resultadoDoMes(app, socio, { mes });
     const da = (cat: number) => r.linhas.find((l) => l.chave === `cat.${cat}`)!;
     expect(da(equipamentos)).toMatchObject({ secao: "abaixo", totalCentavos: -50_000, porFrente: { cozinha: 0, cafeteria: 0, delivery: 0, comum: -50_000 } });
-    expect(r.resultado.totalCentavos).toBe(r.operacao.totalCentavos - 50_000);
+    expect(r.resultado!.totalCentavos).toBe(r.operacao.totalCentavos - 50_000);
     // 1.000.001 × 33,33% = 333.300,3333 → 333.300 (resto 0,3333); × 33,34% = 333.400,3334 → 333.400 (resto 0,3334); sobra 1
     // centavo, que vai para o maior resto: o delivery.
     expect(da(aluguel)).toMatchObject({ totalCentavos: -1_000_001, porFrente: { cozinha: -333_300, cafeteria: -333_300, delivery: -333_401, comum: 0 }, secao: "despesas", grupo: "Ocupação" });
@@ -799,7 +859,7 @@ describe("os casos de borda", () => {
     const o = await origemDoResultado(app, financeiro, { mes, regime: "competencia", linha: `cat.${aluguel}` });
     expect(o.itens.map((i) => i.reparte)).toEqual(["rateio"]);
     conferirAsSomas(r);
-    await conferirAOrigem(r, financeiro);
+    await conferirAOrigem(r, socio);
 
     // Pagamento com juros, multa e desconto, no caixa: o coberto na categoria da conta; juros, multa e desconto nas fixas.
     const aprovada = await aprovarContaAPagar(app, socio, { id: avulsa.id, versao: 1 });
@@ -820,7 +880,7 @@ describe("os casos de borda", () => {
     const e = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, notaData: `${mes}-12`, itens: [{ ingredienteId: carne, quantidade: "1000", local: "guardado", valorCentavos: 12_000 }] });
     await lancarComprasRecebidas(worker);
     const contaDaCompra = (await sql<{ id: number }>`SELECT conta_id AS id FROM fin_conta_pagar_compra WHERE movimento_id = ${e.movimentoId}::bigint`.execute(db)).rows[0]!.id;
-    const setembro = await resultadoDoMes(app, financeiro, { mes });
+    const setembro = await resultadoDoMes(app, socio, { mes });
     expect(setembro.comprasDoEstoque).toEqual({ totalCentavos: 12_000, contas: 1 });
     expect(setembro.resultado).toEqual(r.resultado);
     await aprovarContaAPagar(app, socio, { id: contaDaCompra, versao: 1 });
@@ -846,6 +906,151 @@ describe("os casos de borda", () => {
   });
 });
 
+describe("revisão do PR 798", () => {
+  /** A venda num instante do passado, com a baixa E a volta ao estoque do cancelamento. */
+  const tudoEm = async (pedidoId: number, em: Date) => {
+    await venderEm(pedidoId, em);
+    await porFora(async (trx) => void (await sql`UPDATE estoque_movimento SET criado_em = ${em.toISOString()}::timestamptz WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)}`.execute(trx)));
+  };
+  const itemDo = async (pedidoId: number, produto: number) =>
+    (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId} AND i.produto_id = ${produto}`.execute(db)).rows[0]!.id;
+  const cancelarTudo = async (pedidoId: number, produto: number, quantidade?: number) =>
+    cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: await itemDo(pedidoId, produto), ...(quantidade ? { quantidade } : {}), materialServe: true, motivoTipo: "cliente_trocou", motivo: "Trocou no teste", chave: ch() });
+  const doPedido = async (mes: string, regime: RegimeDoResultado, linha: string, pedidoId: number) =>
+    (await origemDoResultado(app, socio, { mes, regime, linha })).itens.filter((i) => i.pedidoId === pedidoId).map((i) => [i.tipo, i.valorCentavos, i.porFrente]);
+
+  it("B1: o item cancelado não pesa na frente (1 prato e 4 cafés cancelados: tudo da cozinha, a venda e o custo)", { timeout: 120_000 }, async () => {
+    const cx = await caixaAberto();
+    const p = await pedidoEnviado([
+      [prato, 1],
+      [cafe, 4],
+    ]);
+    await cancelarTudo(p.pedidoId, cafe, 4);
+    await pagar(cx, p.pedidoId, "pix", 3000);
+    await tudoEm(p.pedidoId, await naLoja("2025-01-15", "12:00"));
+    await fecharELancar(cx, { fechadaEm: await naLoja("2025-01-15", "18:00") });
+    const r = await resultadoDoMes(app, socio, { mes: "2025-01" });
+    const l = (k: string) => r.linhas.find((x) => x.chave === k)!;
+    expect(l("vendas")).toMatchObject({ totalCentavos: 3000, porFrente: { cozinha: 3000, cafeteria: 0, delivery: 0, comum: 0 } });
+    // A baixa (o prato e os 4 cafés) e a volta dos 4 cafés ao estoque: o que sobra é o custo do prato, todo na cozinha.
+    const custo = l("custo_baixa");
+    expect(custo.totalCentavos).toBeLessThan(0);
+    expect(custo.porFrente).toEqual({ cozinha: custo.totalCentavos, cafeteria: 0, delivery: 0, comum: 0 });
+    for (const regime of ["competencia", "caixa"] as const) conferirAsSomas(await resultadoDoMes(app, socio, { mes: "2025-01", regime }));
+  });
+
+  it("L2: a frente é a do tipo de produção da época da venda (o ticket), mesmo que o produto mude de tipo depois", { timeout: 90_000 }, async () => {
+    const t = (await sql<{ cat: number; chapa: number; barista: number }>`
+      SELECT (SELECT categoria_id FROM produto WHERE id = ${prato}) AS cat, (SELECT tipo_producao_id FROM produto WHERE id = ${prato}) AS chapa,
+        (SELECT tipo_producao_id FROM produto WHERE id = ${cafe}) AS barista`.execute(db)).rows[0]!;
+    const lanche = (await salvarProduto(db, socio, { nome: `Lanche L2 ${sufixo}`, categoriaId: t.cat, precoCentavos: 2000, tipoProducaoId: t.chapa, tempoPreparoMin: 5 })).id;
+    await salvarFicha(db, socio, { tipo: "produto", produtoId: lanche, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "10" }] } });
+    const cx = await caixaAberto();
+    const p = await pedidoEnviado([[lanche, 1]]);
+    await pagar(cx, p.pedidoId, "pix", 2000);
+    await tudoEm(p.pedidoId, await naLoja("2025-02-10", "12:00"));
+    await fecharELancar(cx, { fechadaEm: await naLoja("2025-02-10", "18:00") });
+    const vendas = async () => (await doPedido("2025-02", "competencia", "vendas", p.pedidoId))[0];
+    expect(await vendas()).toEqual(["venda", 2000, { cozinha: 2000, cafeteria: 0, delivery: 0, comum: 0 }]);
+    // Depois, o produto passa para o tipo da cafeteria: a venda de fevereiro continua da cozinha.
+    await porFora(async (trx) => void (await sql`UPDATE produto SET tipo_producao_id = ${t.barista} WHERE id = ${lanche}`.execute(trx)));
+    expect(await vendas()).toEqual(["venda", 2000, { cozinha: 2000, cafeteria: 0, delivery: 0, comum: 0 }]);
+  });
+
+  it("B1: a venda paga e cancelada depois, com a devolução no mês seguinte: a devolução desfaz exatamente a venda, frente por frente, nos dois regimes", { timeout: 120_000 }, async () => {
+    const cx = await caixaAberto();
+    const p = await pedidoEnviado([
+      [prato, 1],
+      [cafe, 1],
+    ]);
+    const pago = await pagar(cx, p.pedidoId, "dinheiro", 3700);
+    await estornar(cx, pago);
+    await cancelarTudo(p.pedidoId, prato);
+    await cancelarTudo(p.pedidoId, cafe);
+    await tudoEm(p.pedidoId, await naLoja("2025-08-20", "12:00"));
+    await devolverEm(pago.id, await naLoja("2025-09-05", "12:00"));
+    await fecharELancar(cx, { fechadaEm: await naLoja("2025-09-05", "18:00") });
+    for (const regime of ["competencia", "caixa"] as const) {
+      const venda = await doPedido("2025-08", regime, "vendas", p.pedidoId);
+      const devolucao = await doPedido("2025-09", regime, "vendas", p.pedidoId);
+      // Todo cancelado: os pesos de todos os itens (3000 e 700).
+      expect(venda).toEqual([["venda", 3700, { cozinha: 3000, cafeteria: 700, delivery: 0, comum: 0 }]]);
+      expect(devolucao).toEqual([["devolucao", -3700, { cozinha: -3000, cafeteria: -700, delivery: 0, comum: 0 }]]);
+    }
+  });
+
+  it("B3: a conta paga pelo sócio: o nome só para os sócios na origem; o aporte estornado sai do caixa", { timeout: 90_000 }, async () => {
+    const energia = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'ocupacao.energia'`.execute(db)).rows[0]!.id;
+    const c = await lancarContaAPagar(app, financeiro, { chave: ch(), categoriaId: energia, descricao: `Energia paga pelo sócio ${sufixo}`, competencia: "2025-12", parcelas: [{ vencimento: "2025-12-10", valorCentavos: 7_777 }] });
+    await aprovarContaAPagar(app, socio, { id: c.id, versao: 1 });
+    const aporte = await lancarMovimentoDoSocio(app, dono, { chave: ch(), socioId: dono.usuarioId, tipo: "aporte", contaFinanceiraId: null, contaPagarId: c.id, valorCentavos: 7_777, dia: "2025-12-10", descricao: "Paguei a energia" });
+    const linha = `cat.${energia}`;
+    const daConta = async (quem: Ator) => (await origemDoResultado(app, quem, { mes: "2025-12", regime: "caixa", linha })).itens.filter((i) => i.contaPagarId === c.id);
+    expect((await daConta(socio)).map((i) => [i.tipo, i.valorCentavos, i.descricao.includes(`paga pelo sócio ${dono.nome}`)])).toEqual([["pago_pelo_socio", -7_777, true]]);
+    for (const quem of [financeiro, adm]) {
+      const itens = await daConta(quem);
+      expect(itens.map((i) => [i.tipo, i.valorCentavos])).toEqual([["pago_pelo_socio", -7_777]]);
+      expect(itens[0]!.descricao).toContain("paga com o dinheiro de um sócio");
+      expect(itens[0]!.descricao).not.toContain(dono.nome);
+    }
+    await estornarMovimentoDoSocio(app, dono, { id: aporte.id, motivo: "Lançado errado" });
+    expect(await daConta(socio)).toEqual([]);
+  });
+
+  it("B3: o estorno do pagamento da fatura da empresa sai no caixa, com o valor, no dia do estorno", { timeout: 60_000 }, async () => {
+    let quitacao = 0;
+    await porFora(async (trx) => {
+      const cv = (await sql<{ id: number }>`INSERT INTO convenio (unidade_id, sal, por) VALUES (${unidade}, ${randomUUID().replace(/-/g, "")}, ${adm.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+      const f = (await sql<{ id: number }>`INSERT INTO convenio_fatura (convenio_id, mes, total_centavos, pedidos, por) VALUES (${cv}, '2025-09', 50000, 3, ${adm.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+      quitacao = (await sql<{ id: number }>`INSERT INTO convenio_fatura_quitacao (fatura_id, forma, valor_centavos, recebido_em, chave, por) VALUES (${f}, 'pix', 50000, '2025-10-10', ${ch()}, ${financeiro.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+    });
+    await porFora(async (trx) => {
+      await sql`INSERT INTO convenio_fatura_quitacao_estorno (quitacao_id, motivo, por, em) VALUES (${quitacao}, 'Pix devolvido', ${financeiro.usuarioId}, ${(await naLoja("2025-11-03", "23:30")).toISOString()}::timestamptz)`.execute(trx);
+    });
+    const linha = async (mes: string) => (await resultadoDoMes(app, financeiro, { mes, regime: "caixa" })).linhas.find((l) => l.chave === "faturas_empresas")!;
+    expect(await linha("2025-10")).toMatchObject({ totalCentavos: 50_000, porFrente: { cozinha: 0, cafeteria: 0, delivery: 0, comum: 50_000 }, registros: 1 });
+    // 23:30 de 03/11 no fuso da loja: o estorno fica em novembro.
+    expect(await linha("2025-11")).toMatchObject({ totalCentavos: -50_000, porFrente: { cozinha: 0, cafeteria: 0, delivery: 0, comum: -50_000 }, registros: 1 });
+    const o = await origemDoResultado(app, financeiro, { mes: "2025-11", regime: "caixa", linha: "faturas_empresas" });
+    expect(o.itens.map((i) => [i.tipo, i.dia, i.valorCentavos])).toEqual([["estorno_fatura", "2025-11-03", -50_000]]);
+  });
+
+  it("D114: a compra do estoque com a categoria mudada para uma que não é de custo entra na competência como despesa; L7: a conta à mão em Taxas de cartão avisa", { timeout: 90_000 }, async () => {
+    const mes = "2025-05";
+    const limpeza = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'manutencao.limpeza'`.execute(db)).rows[0]!.id;
+    const taxasCartao = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE chave = 'taxas.cartao'`.execute(db)).rows[0]!.id;
+    const e1 = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, notaData: `${mes}-12`, itens: [{ ingredienteId: carne, quantidade: "100", local: "guardado", valorCentavos: 4_000 }] });
+    const e2 = await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, notaData: `${mes}-13`, itens: [{ ingredienteId: carne, quantidade: "100", local: "guardado", valorCentavos: 6_000 }] });
+    await lancarComprasRecebidas(worker);
+    const contaDe = async (m: string) => (await sql<{ id: number }>`SELECT conta_id AS id FROM fin_conta_pagar_compra WHERE movimento_id = ${m}::bigint`.execute(db)).rows[0]!.id;
+    const antes = await resultadoDoMes(app, socio, { mes });
+    expect(antes.comprasDoEstoque).toEqual({ totalCentavos: 10_000, contas: 2 });
+    expect(antes.contaNaTaxaDeCartao).toBe(false);
+    // A segunda compra era de produtos de limpeza: a pessoa muda a categoria da conta.
+    const c2 = await verContaAPagar(app, financeiro, { id: await contaDe(e2.movimentoId) });
+    await mudarContaAPagar(app, financeiro, {
+      chave: ch(),
+      id: c2.id,
+      versao: c2.atual.versao,
+      motivo: "Era material de limpeza",
+      fornecedorId: c2.atual.fornecedorId,
+      categoriaId: limpeza,
+      descricao: c2.atual.descricao,
+      competencia: c2.atual.competencia,
+      parcelas: c2.atual.parcelas.map((x) => ({ vencimento: x.vencimento, valorCentavos: x.valorCentavos })),
+    });
+    const depois = await resultadoDoMes(app, socio, { mes });
+    expect(depois.comprasDoEstoque).toEqual({ totalCentavos: 4_000, contas: 1 });
+    expect(depois.linhas.find((l) => l.chave === `cat.${limpeza}`)).toMatchObject({ secao: "despesas", totalCentavos: -6_000, porFrente: { cozinha: 0, cafeteria: 0, delivery: 0, comum: -6_000 } });
+    expect(depois.operacao.totalCentavos).toBe(antes.operacao.totalCentavos - 6_000);
+    expect(await contaDe(e1.movimentoId)).toBeGreaterThan(0);
+    // A conta lançada à mão em "Taxas de cartão" acende o aviso de que pode somar com a taxa calculada.
+    await lancarContaAPagar(app, financeiro, { chave: ch(), categoriaId: taxasCartao, descricao: `Aluguel da maquininha ${sufixo}`, competencia: mes, parcelas: [{ vencimento: `${mes}-20`, valorCentavos: 9_900 }] });
+    expect((await resultadoDoMes(app, financeiro, { mes })).contaNaTaxaDeCartao).toBe(true);
+    expect((await resultadoDoMes(app, financeiro, { mes: "2025-02" })).contaNaTaxaDeCartao).toBe(false);
+  });
+});
+
 describe("força bruta das somas contra as tabelas de origem (semente fixa)", () => {
   it("três meses de dados sorteados: cada linha, por competência e por caixa, é a soma à parte das tabelas de origem; a origem soma o número", { timeout: 900_000 }, async () => {
     const s = sorteio(SEMENTE);
@@ -857,6 +1062,7 @@ describe("força bruta das somas contra as tabelas de origem (semente fixa)", ()
     const instante = (ate = agora) => new Date(inicio + Math.floor(s.proximo() * (ate - inicio)));
     const diaSorteado = async (ate = agora) => diaDaLoja(instante(ate));
     const ITENS = [prato, cafe, refri];
+    let cancelamentos = 0;
 
     // As vendas no caixa: 4 caixas de 9 pedidos, pelo caminho de verdade, cada venda num instante sorteado dos três meses.
     for (let c = 0; c < 4; c++) {
@@ -865,6 +1071,18 @@ describe("força bruta das somas contra as tabelas de origem (semente fixa)", ()
         const itens = Array.from({ length: s.inteiro(1, 3) }, () => [s.um(ITENS), s.inteiro(1, 3)] as const);
         const p = await pedidoEnviado(itens);
         const delivery = s.chance(0.2);
+        // Às vezes uma unidade de um item é cancelada antes de pagar (B1): a conta e a frente contam só o que ficou.
+        const nItens = anotados.get(p.pedidoId)!.itens.length;
+        const k2 = s.inteiro(0, nItens - 1);
+        if (s.chance(0.3) && p.total > anotados.get(p.pedidoId)!.itens[k2]!.unitario) {
+          const itemId = (await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${p.pedidoId} ORDER BY i.id`.execute(db)).rows[k2]!.id;
+          await cancelarItemEnviado(db, atendente, { pedidoId: p.pedidoId, pedidoItemId: itemId, quantidade: 1, materialServe: true, motivoTipo: "cliente_trocou", motivo: "Trocou no teste", chave: ch() });
+          const a = anotados.get(p.pedidoId)!.itens[k2]!;
+          a.cancelado += 1;
+          p.total -= a.unitario;
+          cancelamentos++;
+        }
+        if (delivery) anotados.get(p.pedidoId)!.canal = "delivery";
         const formas: Forma[] = ["dinheiro", "pix", "debito", "credito", "vale_refeicao", "conta_funcionario"];
         const primeira = s.um(formas);
         const partes = s.chance(0.3) && p.total > 200 ? [Math.floor(p.total / 2), p.total - Math.floor(p.total / 2)] : [p.total];
@@ -912,8 +1130,9 @@ describe("força bruta das somas contra as tabelas de origem (semente fixa)", ()
       if (k === 0) await desfazerMovimento(db, socio, { movimentoId: r.movimentoId, observacao: "Lançada errado" });
     }
     // Compras recebidas no estoque (a conta nasce sozinha) e uma paga.
+    const entradas: string[] = [];
     for (let k = 0; k < 2; k++) {
-      await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, notaData: await diaSorteado(), itens: [{ ingredienteId: carne, quantidade: "500", local: "guardado", valorCentavos: s.inteiro(1000, 9000) }] });
+      entradas.push((await registrarEntrada(app, gerente, { fornecedorId: fornecedor, notaNumero: `NF-${++n}`, notaData: await diaSorteado(), itens: [{ ingredienteId: carne, quantidade: "500", local: "guardado", valorCentavos: s.inteiro(1000, 9000) }] })).movimentoId);
     }
     await lancarComprasRecebidas(worker);
 
@@ -965,9 +1184,9 @@ describe("força bruta das somas contra as tabelas de origem (semente fixa)", ()
         fixas.push({ id: conta.id, versao: 1, valor: conta.atual.valorCentavos, parcelas: conta.atual.parcelas.map((p) => p.valorCentavos) });
       }
     }
-    // As compras recebidas aqui (as de outro teste já foram aprovadas) também entram para aprovar e pagar.
-    const compras = (await sql<{ id: number; v: string }>`SELECT c.id, v.valor_centavos::text AS v FROM fin_conta_pagar c JOIN fin_conta_pagar_versao v ON v.conta_id = c.id AND v.versao = 1 WHERE c.origem = 'compra'
-      AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao a WHERE a.conta_id = c.id)`.execute(db)).rows.map((x) => ({ id: x.id, versao: 1, valor: Number(x.v), parcelas: [Number(x.v)] }));
+    // As compras recebidas aqui também entram para aprovar e pagar.
+    const compras = (await sql<{ id: number; v: string }>`SELECT c.id, v.valor_centavos::text AS v FROM fin_conta_pagar c JOIN fin_conta_pagar_versao v ON v.conta_id = c.id AND v.versao = 1
+      JOIN fin_conta_pagar_compra pc ON pc.conta_id = c.id WHERE pc.movimento_id = ANY(${entradas}::bigint[])`.execute(db)).rows.map((x) => ({ id: x.id, versao: 1, valor: Number(x.v), parcelas: [Number(x.v)] }));
     // Aprovar (o sócio), pagar em partes com juros, multa e desconto, estornar e cancelar.
     for (const c of [...contas, ...fixas, ...compras]) {
       if (s.chance(0.15)) {
@@ -1045,6 +1264,7 @@ describe("força bruta das somas contra as tabelas de origem (semente fixa)", ()
       }
     // A força bruta conferiu de fato muitas linhas (não passou por ter tudo vazio).
     expect(linhasConferidas).toBeGreaterThan(40);
+    expect(cancelamentos).toBeGreaterThan(3);
     // E um ano no passado, de antes de tudo, continua vazio.
     expect(obtido(await resultadoDoMes(app, socio, { mes: "2022-05" }))).toEqual([]);
     expect(FRENTES_DO_RESULTADO).toEqual(ORDEM);

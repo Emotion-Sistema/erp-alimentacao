@@ -1413,13 +1413,13 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   só como informação, fora da soma (D114).
 - **Permissões:** `financeiro.ver` para o resultado e a origem (os sócios, o administrador, o financeiro e o programador); o
   gerente que não é sócio, o caixa, o supervisor, o atendente, a cozinha, o motoboy e o contador são recusados, com a recusa na
-  auditoria (decisão 0041), antes de qualquer leitura (o pedido inválido também é 403). O pró-labore de cada sócio, com o nome,
-  só para quem tem `financeiro.socios` (R6); para os outros, a linha somada e sem nome, e a origem dela é recusada (403 na
-  auditoria). Sem ação nova (H26). Rotas: `GET /api/financeiro/resultado` e `GET /api/financeiro/resultado/origem` (no
+  auditoria (decisão 0041), antes de qualquer leitura (o pedido inválido também é 403). As linhas abaixo da operação (o
+  pró-labore, com o nome de cada sócio, e os investimentos) e o resultado do mês só para quem tem `financeiro.socios` (R6, D119);
+  para os outros a resposta para no resultado da operação, e a origem dessas linhas é recusada (403 na auditoria). Sem ação nova (H26). Rotas: `GET /api/financeiro/resultado` e `GET /api/financeiro/resultado/origem` (no
   `matriz-api.teste.ts`).
 - **Tela** `/financeiro/resultado` (modelo Painel, decisão 0042, inventário 79; no menu agrupado e no aplicativo Financeiro):
   competência ou caixa, o mês anterior e o seguinte (até o de hoje), os números do mês, as pendências, a tabela por frente
-  (cozinha, cafeteria, delivery, comum e total) com o total de cada seção, o resultado da operação e o do mês; cada valor abre a
+  (cozinha, cafeteria, delivery, comum e total) com o total de cada seção, o resultado da operação e (só para os sócios) o do mês; cada valor abre a
   gaveta da origem (a linha inteira ou só a parte de uma frente).
 
 ### Hipóteses deste PR (escolhas pela recomendação; aguardam o "ok" do coordenador e do responsável)
@@ -1438,14 +1438,19 @@ segue da D111.
   empate no resto, na ordem cozinha, cafeteria, delivery, comum; valor negativo é o espelho do positivo (a devolução desfaz
   exatamente a venda). Conta em inteiros grandes (sem perder precisão). O rateio da despesa fixa usa os centésimos de ponto
   como peso (somam 10000); a venda usa o valor dos itens. A soma das frentes é sempre o total, sem sobrar nem faltar centavo.
-- **D113. A frente da venda (H14):** o pedido do canal delivery vai inteiro para o delivery; o da loja (mesa, balcão, retirada,
-  totem), pelo valor dos itens de cada área (a área do tipo de produção: cozinha ou cafeteria). O item sem tipo de produção (a
-  bebida da geladeira, o combo) segue o resto do pedido; o pedido sem nenhum item com área vai para a cozinha. A taxa do cartão
-  e o custo da baixa do pedido vão na mesma proporção da venda dele (H14: "descontos e taxas repartidos pelo valor dos itens").
-- **D114. As compras recebidas no estoque (PR 6) ficam fora da competência:** o custo delas entra pela baixa, quando a mercadoria
-  é vendida (H15); contar a conta também seria contar duas vezes. A tela mostra o total delas à parte ("fora da soma"). No caixa
-  entra o pagamento delas, na categoria (grupo Custo das vendas). As outras contas do grupo Custo das vendas (lançadas à mão,
-  sem entrada no estoque) entram nos dois.
+- **D113. A frente da venda (H14; ajustada pela revisão do PR 798, B1 e L2):** o pedido do canal delivery vai inteiro para o
+  delivery; o da loja (mesa, balcão, retirada, totem), pelo valor dos itens de cada área, como a conta do caixa: os itens enviados,
+  com o preço gravado no envio, vezes a quantidade que **não foi cancelada** (`pedido_item_cancelamento`). O pedido todo cancelado
+  usa todos os itens, e a devolução dele desfaz exatamente a venda, com os mesmos pesos, em qualquer mês e regime. A área do item é
+  a do tipo de produção do **ticket** em que ele foi para a produção (o tipo da época da venda, mesmo que o produto mude de tipo
+  depois). O item sem ticket (a bebida da geladeira) ou com tickets de áreas diferentes (o combo) segue o resto do pedido; o pedido
+  sem nenhum item com área vai para a cozinha. A taxa do cartão e o custo da baixa do pedido vão na mesma proporção da venda dele
+  (H14: "descontos e taxas repartidos pelo valor dos itens").
+- **D114. As compras recebidas no estoque (PR 6) numa categoria de custo ficam fora da competência:** o custo delas entra pela
+  baixa, quando a mercadoria é vendida (H15); contar a conta também seria contar duas vezes. A tela mostra o total delas à parte
+  ("fora da soma"). **A compra cuja categoria foi mudada para uma que não é de custo** (ex.: Limpeza; decisão do coordenador na
+  revisão do PR 798) entra na competência como despesa, no mês da competência dela. No caixa entra o pagamento de todas, na
+  categoria. As outras contas do grupo Custo das vendas (lançadas à mão, sem entrada no estoque) entram nos dois.
 - **D115. As perdas do estoque** em linha própria (H15), no dia da perda, sem as desfeitas; a frente é a área do estoque quando
   o movimento é todo da cozinha ou da cafeteria; senão, comum. O consumo sem pedido não existe hoje (só o pedido baixa por
   ficha); se um dia existir, entra no PR que o criar.
@@ -1456,8 +1461,12 @@ segue da D111.
 - **D118. A conta paga com o dinheiro do sócio** (o aporte em vigor que pagou a conta, R9, D58): no caixa, sai no dia do aporte, na
   categoria da conta; o aporte em si fica fora (H19). Quem não tem `financeiro.socios` lê "paga com o dinheiro de um sócio", sem o
   nome. Quando o PR 6b gravar o pagamento "pelo sócio" na própria conta, o resultado passa a ler dali (para não contar duas vezes).
-- **D119. O pró-labore** fica comum, em linha própria abaixo do resultado da operação (H19); o nome de cada sócio e a origem, só
-  com `financeiro.socios`.
+- **D119. As linhas dos sócios (corrigida pela revisão do PR 798, B2; R6 "Somente sócios" e decisão 0011):** o pró-labore fica
+  comum, em linha própria abaixo do resultado da operação (H19), com os investimentos. **Só quem tem `financeiro.socios`** (os
+  sócios e o programador) recebe essas linhas, o total delas, o **Resultado do mês** e o nome de cada sócio. Para os outros (o
+  administrador e o financeiro), a resposta para no **Resultado da operação**: as linhas de baixo, os valores delas e o resultado
+  do mês nem vêm (nem como total, nem na origem, que é recusada com a recusa na auditoria), e a tela diz "As linhas dos sócios
+  aparecem só para os sócios." Nenhum número da resposta deles permite calcular o pró-labore (teste).
 - **D120. A sobra ou a falta dos caixas** entra em Receitas, comum, no dia do fechamento (a linha "Diferença do caixa" do
   Faturamento).
 - **D121. A venda no cartão sem taxa cadastrada (R4):** a taxa dela não entra (nunca vira zero) e, no caixa, a venda também não
@@ -1480,12 +1489,35 @@ segue da D111.
 - **D128. As linhas fixas do regime aparecem sempre** (mesmo zeradas); as do plano de contas, só com algum registro. A origem traz
   até 500 registros; o total vem sempre inteiro.
 
+### Revisão do PR 798 (reprovado; os totais certos, a divisão por frente e o sigilo não; decisões do coordenador)
+- **B1:** o peso de cada frente conta só os itens não cancelados; o pedido todo cancelado usa todos os itens; a devolução desfaz
+  exatamente a venda (D113). Testes: 1 prato e 4 cafés cancelados (tudo da cozinha, a venda e o custo) e a venda paga e cancelada
+  depois, com a devolução no mês seguinte (frente por frente, nos dois regimes). A força bruta passou a cancelar itens e a conferir
+  a frente por uma conta independente: o teste anota o que pôs em cada pedido (produto, área, preço, quantidade e cancelamentos), em
+  vez de ler o banco com a mesma regra.
+- **B2:** as linhas abaixo da operação e o resultado do mês só para quem tem `financeiro.socios` (D119). Teste: o financeiro e o
+  administrador recebem a mesma resposta antes e depois de um pró-labore e de um investimento novos, sem nenhum valor deles nem o
+  nome dos sócios, e a origem dessas linhas recusada.
+- **B3:** testes do aporte estornado que pagou uma conta (sai do caixa), do nome do sócio na origem da conta paga por ele (só para os
+  sócios) e do estorno do pagamento da fatura da empresa (com o valor, no dia do estorno no fuso da loja).
+- **L1:** a main juntada (o adendo do PR 13 antes deste). **L2:** a frente fixada pelo ticket da produção (D113; limite acima).
+  **L3:** fica (D113; o coordenador avisa o responsável). **L4 e D126:** ficam, como gerencial (limite acima). **L5:** no mês de hoje,
+  por caixa, a tela avisa que inclui o que ainda vai cair dos cartões até o fim do mês. **L6:** todas as leituras numa transação só,
+  `REPEATABLE READ READ ONLY` (a permissão e a recusa na auditoria antes dela). **L7:** com conta lançada à mão na categoria Taxas de
+  cartão no mês, a tela avisa que ela pode somar com a taxa calculada (`contaNaTaxaDeCartao`).
+- **D114:** a compra com a categoria mudada para uma que não é de custo entra como despesa na competência (teste).
+
 ### Limites conhecidos
 - O estoque não tem loja (um só estoque; várias lojas ficam fora da E30): as perdas são as do estoque inteiro.
 - A leitura soma o mês inteiro a cada abertura (sem índice novo); não foi medida com o volume de um ano de vendas.
+- **A área do tipo de produção** (cozinha ou cafeteria) pode ser mudada no cadastro do tipo, e o sistema não guarda a área de antes:
+  a frente usa o tipo da época (o ticket), com a área de hoje desse tipo (L2 da revisão do PR 798).
+- **As diferenças de contagem do estoque** (o CMV real) ficam para a E32; aqui só a baixa por ficha técnica e as perdas.
+- **Um mês que já passou pode mudar** (D126): o estorno de um pagamento, a perda desfeita ou a conta cancelada depois tiram o registro
+  do mês em que ele estava. Fica assim (gerencial) até existir o fechamento do mês (PR 19).
 
 ### Evidência
-- `packages/dominio/testes/financeiro-resultado.teste.ts` (10 testes, num banco só do arquivo, a gestão e o worker nos papéis de
+- `packages/dominio/testes/financeiro-resultado.teste.ts` (17 testes, com os da revisão do PR 798, num banco só do arquivo, a gestão e o worker nos papéis de
   verdade): a regra do arredondamento (exemplos e 20.000 sorteios com semente fixa contra uma conta escrita à parte); quem vê,
   cargo por cargo, com a recusa na auditoria; o pró-labore com e sem nome, o estornado fora, a origem recusada para o
   administrador e o financeiro; aportes e retiradas fora; o mês sem dados; a virada do mês no fuso da loja (23:59:59,999 e 00:00,

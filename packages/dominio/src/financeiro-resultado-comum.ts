@@ -145,11 +145,17 @@ export type ResultadoDoMes = {
   /** O mês ainda não terminou: os números são até agora. */
   mesAberto: boolean;
   linhas: LinhaDoResultadoDoMes[];
-  secoes: Readonly<Record<SecaoDoResultado, TotalDoResultado>>;
+  /**
+   * O total de cada seção. `abaixo` (o pró-labore e os investimentos) é nulo para quem não tem `financeiro.socios` (R6; revisão do
+   * PR 798, B2): as linhas de baixo nem vêm em `linhas`.
+   */
+  secoes: Readonly<Record<"receitas" | "custo" | "despesas", TotalDoResultado> & { abaixo: TotalDoResultado | null }>;
   /** Receitas + custo das vendas + despesas da operação. */
   operacao: TotalDoResultado;
-  /** O resultado da operação menos o pró-labore e os investimentos (H19). Aportes e retiradas ficam fora. */
-  resultado: TotalDoResultado;
+  /** O resultado da operação menos o pró-labore e os investimentos (H19). Aportes e retiradas ficam fora. Nulo sem `financeiro.socios`. */
+  resultado: TotalDoResultado | null;
+  /** Há conta lançada à mão na categoria "Taxas de cartão" no mês: ela pode somar com a taxa calculada nas vendas (L7). */
+  contaNaTaxaDeCartao: boolean;
   /** Nulo para quem não tem `financeiro.socios`. */
   proLaborePorSocio: ProLaboreDoSocio[] | null;
   /** A sorveteria 60 Sabores À PARTE (RC-11, decisão 0046): fora de todos os números acima. */
@@ -157,7 +163,7 @@ export type ResultadoDoMes = {
   /** Só na competência: as contas das compras recebidas no estoque (PR 6), fora da soma (entram no custo pela baixa, D114). */
   comprasDoEstoque: { totalCentavos: number; contas: number } | null;
   pendencias: PendenciasDoResultado;
-  /** Quem está vendo tem `financeiro.socios` (vê o nome dos sócios e abre a origem do pró-labore). */
+  /** Quem está vendo tem `financeiro.socios` (vê as linhas de baixo da operação, o resultado do mês e o nome dos sócios). */
   veSocios: boolean;
 };
 

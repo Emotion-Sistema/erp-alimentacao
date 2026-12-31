@@ -41,8 +41,11 @@ test("o financeiro vê o resultado por frente; o valor da despesa fixa rateada a
   await expect(l.locator('td[data-rotulo="Comum"]')).toHaveText("R$ 0,00");
   await expect(l.locator('td[data-rotulo="Total"]')).toHaveText("-R$ 1.000,00");
   // A tela mostra o que o servidor somou (não soma nada).
-  const api = (await (await page.request.get(`/api/financeiro/resultado?mes=${d.mes}&regime=competencia`)).json()) as { resultado: { totalCentavos: number } };
-  await expect(page.getByTestId("numero-resultado")).toHaveText(reais(api.resultado.totalCentavos));
+  const api = (await (await page.request.get(`/api/financeiro/resultado?mes=${d.mes}&regime=competencia`)).json()) as { operacao: { totalCentavos: number }; resultado: unknown };
+  await expect(page.getByTestId("numero-operacao")).toHaveText(reais(api.operacao.totalCentavos));
+  // R6: o financeiro não tem as linhas dos sócios nem o resultado do mês (B2 da revisão do PR 798).
+  expect(api.resultado).toBeNull();
+  await expect(page.getByTestId("numero-resultado")).toHaveCount(0);
 
   const total = l.locator('td[data-rotulo="Total"]').getByRole("button");
   await total.click();
@@ -63,10 +66,10 @@ test("o financeiro vê o resultado por frente; o valor da despesa fixa rateada a
   await expect(gaveta.getByTestId("origem-lista").locator('td[data-rotulo="Valor"]')).toHaveText("-R$ 1.000,00");
   await page.keyboard.press("Escape");
 
-  // O pró-labore: a linha somada, que não abre, e nenhum nome de sócio na tela.
-  const pl = linha(page, "pro_labore");
-  await expect(pl).toBeVisible();
-  await expect(pl.getByRole("button")).toHaveCount(0);
+  // As linhas dos sócios aparecem só para os sócios: nem o pró-labore, nem o resultado do mês, nem o nome de um sócio.
+  await expect(linha(page, "pro_labore")).toHaveCount(0);
+  await expect(page.getByTestId("total-resultado")).toHaveCount(0);
+  await expect(page.getByTestId("so-para-os-socios")).toHaveText("As linhas dos sócios aparecem só para os sócios.");
   await expect(page.getByTestId("pro-labore-do-socio")).toHaveCount(0);
   await expect(page.getByTestId("resultado-do-mes")).not.toContainText(d.gerenteGeral.nome);
   // A sorveteria fica à parte.
@@ -77,6 +80,9 @@ test("o sócio vê o pró-labore de cada sócio e abre a origem dele", async ({ 
   await entrar(page, loginDoCargo("gerente_geral"), true);
   await abrirTela(page);
   await expect(page.getByTestId("pro-labore-do-socio").filter({ hasText: d.gerenteGeral.nome })).toBeVisible();
+  await expect(page.getByTestId("numero-resultado")).toBeVisible();
+  await expect(page.getByTestId("total-resultado")).toBeVisible();
+  await expect(page.getByTestId("so-para-os-socios")).toHaveCount(0);
   await linha(page, "pro_labore").locator('td[data-rotulo="Total"]').getByRole("button").click();
   const gaveta = page.getByTestId("origem");
   await expect(gaveta.getByTestId("origem-lista")).toContainText(d.gerenteGeral.nome);
@@ -88,6 +94,8 @@ test("por caixa: a conta que não foi paga não entra; o mês anterior e o segui
   await abrirTela(page);
   await page.locator('[data-periodo="caixa"]').click();
   await expect(page.getByTestId("como-conta")).toContainText("Por caixa");
+  // O mês de hoje, por caixa, inclui o que ainda vai cair dos cartões até o fim do mês (L5).
+  await expect(page.getByTestId("pendencias")).toContainText("incluem o que ainda vai cair dos cartões até o fim do mês");
   await expect(linha(page, "conta_funcionarios")).toBeVisible();
   await expect(linha(page, `cat.${d.categoria}`)).toHaveCount(0);
   await expect(page.getByTestId("mes-seguinte")).toBeDisabled();
@@ -117,9 +125,11 @@ for (const [cargo, doisFatores] of [
     expect((await page.request.get(`/api/financeiro/resultado/origem?mes=${d.mes}&regime=competencia&linha=vendas`)).status()).toBe(403);
   });
 
-test("o administrador vê a tela; a origem do pró-labore é recusada pela API (só os sócios)", async ({ page }) => {
+test("o administrador vê a tela até o resultado da operação; a origem do pró-labore é recusada pela API (só os sócios)", async ({ page }) => {
   await entrar(page, loginDoCargo("administrador"), true);
   await abrirTela(page);
+  await expect(page.getByTestId("so-para-os-socios")).toBeVisible();
+  await expect(linha(page, "pro_labore")).toHaveCount(0);
   expect((await page.request.get(`/api/financeiro/resultado/origem?mes=${d.mes}&regime=competencia&linha=pro_labore`)).status()).toBe(403);
 });
 
