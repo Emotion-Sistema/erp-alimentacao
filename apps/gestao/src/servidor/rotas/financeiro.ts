@@ -43,7 +43,7 @@ function parametros(req: Request, nomes: readonly string[]): Record<string, stri
 }
 export const verFaturamento = seguro(async (req) => json(await faturamentoDoPeriodo(obterBanco(), await ator(req), parametros(req, ["de", "ate"]))));
 export const verOrigemDoFaturamento = seguro(async (req) => {
-  const { sessao, ...resto } = parametros(req, ["de", "ate", "grupo", "dia", "forma", "bandeira", "canal", "sessao"]);
+  const { sessao, ...resto } = parametros(req, ["de", "ate", "grupo", "dia", "forma", "bandeira", "canal", "sessao", "semCaixa"]);
   return json(await origemDoFaturamento(obterBanco(), await ator(req), { ...resto, ...(sessao !== undefined ? { sessaoId: idDaUrl(req, "sessao") } : {}) }));
 });
 /** A pagar aos motoboys (E29 parte 3, decisão 0073): as prestações fechadas e o devido de cada motoboy, só para o financeiro. */

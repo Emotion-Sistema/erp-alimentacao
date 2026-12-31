@@ -2,9 +2,11 @@
 
 /**
  * Faturamento (E21 parte 1; RC-15; decisão 0044), no modelo Painel (decisão 0042): tudo vem SOZINHO dos fechamentos de
- * caixa conferidos (nada é digitado aqui). Números do período (faturamento, recebido nos caixas, conta dos funcionários,
- * contas pagas e diferença), por forma de pagamento e bandeira, por canal, por dia e por fechamento. Todo número abre a
- * origem na gaveta: os pagamentos, com o pedido e o fechamento de cada um (RC-15: "todo número abre a origem").
+ * caixa conferidos e, sem caixa, do que a loja online e o totem receberam pelo provedor (o dia do online e o dia do totem;
+ * E30 PR 10, a T6a): nada é digitado aqui. Números do período (faturamento, recebido nos caixas, online e no totem, conta dos
+ * funcionários, contas pagas e diferença), por forma de pagamento e bandeira, por canal, por dia, por fechamento e por dia
+ * sem caixa. Todo número abre a origem na gaveta: os pagamentos, com o pedido e o fechamento (ou o canal) de cada um (RC-15:
+ * "todo número abre a origem").
  * Os fechamentos do período que ainda esperam a conferência do gerente aparecem à parte, com o caminho para conferir.
  * O servidor confere faturamento.ver em cada leitura.
  */
@@ -12,7 +14,16 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DA_FORMA, reais } from "@erp/dominio/caixa";
-import { NOME_DO_CANAL_DO_LANCAMENTO, NOME_DO_TIPO_DE_LINHA, type Faturamento as DadosDoFaturamento, type FormaDoFaturamento, type OrigemDoFaturamento } from "@erp/dominio/financeiro";
+import {
+  NOME_DO_CANAL_DO_LANCAMENTO,
+  NOME_DO_CANAL_SEM_CAIXA,
+  NOME_DO_TIPO_DE_LINHA,
+  type CanalSemCaixa,
+  type DiaSemCaixaEsperando,
+  type Faturamento as DadosDoFaturamento,
+  type FormaDoFaturamento,
+  type OrigemDoFaturamento,
+} from "@erp/dominio/financeiro";
 import { diaCurto, diaLongo } from "@erp/dominio/relatorio-vendas";
 import { DIAS_PARA_LANCAR, textoDoPeso, type DiaDaSorveteria, type ResultadoDaSorveteria } from "@erp/dominio/sorveteria";
 import { chamar } from "../../chamar";
@@ -22,9 +33,16 @@ import { JanelaModal } from "../../pecas/JanelaModal";
 import { EstadoDaLista } from "../../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Painel";
 
-type Grupo = "faturamento" | "conta" | "fatura" | "quitacoes" | "diferenca" | "recebido";
-/** O que a gaveta abre: um número (grupo) e, se for o caso, só um dia, uma forma, um canal ou um fechamento. */
-type Detalhe = { titulo: string; grupo: Grupo; dia?: string; forma?: string; bandeira?: string; canal?: string; sessaoId?: number; valor: number };
+type Grupo = "faturamento" | "conta" | "fatura" | "quitacoes" | "diferenca" | "recebido" | "caixas" | "online" | "totem";
+/** O que a gaveta abre: um número (grupo) e, se for o caso, só um dia, uma forma, um canal, um fechamento ou um dia sem caixa. */
+type Detalhe = { titulo: string; grupo: Grupo; dia?: string; forma?: string; bandeira?: string; canal?: string; sessaoId?: number; semCaixa?: CanalSemCaixa; valor: number };
+/** Os números que só aparecem quando há valor no período. */
+const SO_COM_VALOR: readonly Grupo[] = ["fatura", "online", "totem"];
+/** "1 dia do totem" / "2 dias da loja online e do totem". */
+const diasEsperando = (xs: readonly DiaSemCaixaEsperando[]) => {
+  const canais = [...new Set(xs.map((x) => x.canal))].map((c) => (c === "totem" ? "do totem" : "da loja online")).join(" e ");
+  return `${xs.length === 1 ? "1 dia" : `${xs.length} dias`} ${canais}`;
+};
 
 const somarDias = (dia: string, n: number) => {
   const d = new Date(`${dia}T12:00:00Z`);
@@ -43,15 +61,40 @@ const NUMEROS: { id: Grupo; rotulo: string; icone: "recibo" | "dinheiro" | "pess
     id: "faturamento",
     rotulo: "Faturamento",
     icone: "recibo",
-    explicacao: "Tudo o que foi vendido e recebido nos caixas, menos os estornos, em todas as formas de pagamento (inclusive a conta do funcionário).",
+    explicacao:
+      "Tudo o que foi vendido e recebido nos caixas, na loja online e no totem, menos os estornos e as devoluções, em todas as formas de pagamento (inclusive a conta do funcionário).",
     valor: (d) => d.totais.faturamentoCentavos,
   },
   {
+    // Revisão do PR 780 (L4): o total do que entrou, com os caixas, a loja online e o totem.
     id: "recebido",
+    rotulo: "Recebido no total",
+    icone: "dinheiro",
+    explicacao: "Tudo o que entrou de fato no período: o recebido nos caixas, o recebido na loja online e o recebido no totem.",
+    valor: (d) => d.totais.recebidoCentavos,
+  },
+  {
+    id: "caixas",
     rotulo: "Recebido nos caixas",
     icone: "dinheiro",
-    explicacao: "O que entrou de fato: o faturamento sem a conta do funcionário (e sem a fatura das empresas), mais o que os funcionários pagaram da conta e a diferença do dinheiro contado.",
-    valor: (d) => d.totais.recebidoCentavos,
+    explicacao:
+      "O que entrou de fato nos caixas: o que eles venderam sem a conta do funcionário (e sem a fatura das empresas), mais o que os funcionários pagaram da conta e a diferença do dinheiro contado.",
+    valor: (d) => d.totais.nosCaixasCentavos,
+  },
+  {
+    // Sem caixa (E30 PR 10): só aparece quando a loja online recebeu algo no período.
+    id: "online",
+    rotulo: "Recebido na loja online",
+    icone: "moeda",
+    explicacao: "O que a loja online recebeu pelo provedor (Pix e cartão), sem passar por nenhum caixa, menos as devoluções confirmadas. A parte do convênio vai na fatura das empresas.",
+    valor: (d) => d.totais.onlineCentavos,
+  },
+  {
+    id: "totem",
+    rotulo: "Recebido no totem",
+    icone: "moeda",
+    explicacao: "O que o totem recebeu pelo provedor (Pix e cartão na maquininha), sem passar por nenhum caixa, menos as devoluções confirmadas. Não entra no fechamento do operador.",
+    valor: (d) => d.totais.totemCentavos,
   },
   {
     id: "conta",
@@ -115,9 +158,11 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
     setDe(d);
     setAte(a);
   };
-  const vazio = dados && dados.fechamentos.length === 0;
+  const vazio = dados && dados.fechamentos.length === 0 && dados.diasSemCaixa.length === 0;
   const paraConferir = dados?.esperando.filter((x) => x.situacao === "para_conferir") ?? [];
   const lancando = dados?.esperando.filter((x) => x.situacao === "lancando") ?? [];
+  const semCaixaHoje = dados?.semCaixaEsperando.filter((x) => x.situacao === "dia_aberto") ?? [];
+  const semCaixaEntrando = dados?.semCaixaEsperando.filter((x) => x.situacao === "lancando") ?? [];
 
   return (
     <div className="hor-tela pn fat" data-testid="faturamento">
@@ -128,8 +173,8 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
             {intervalo(de, ate)}
           </span>
           <p className="hor-tela__intro">
-            Vem sozinho dos fechamentos de caixa conferidos: nada é digitado aqui. Toque num número para ver de onde ele vem. A sorveteria 60 Sabores aparece à
-            parte, copiada do sistema da franquia.
+            Vem sozinho dos fechamentos de caixa conferidos e do que a loja online e o totem receberam: nada é digitado aqui. Toque num número para ver de onde
+            ele vem. A sorveteria 60 Sabores aparece à parte, copiada do sistema da franquia.
           </p>
         </div>
       </div>
@@ -151,7 +196,7 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
         </EstadoDaLista>
       )}
 
-      {dados && (paraConferir.length > 0 || lancando.length > 0 || dados.caixasAbertos > 0) && (
+      {dados && (paraConferir.length > 0 || lancando.length > 0 || dados.caixasAbertos > 0 || dados.semCaixaEsperando.length > 0) && (
         <div className="fat-avisos" data-testid="esperando">
           {paraConferir.length > 0 && (
             <Aviso tipo="atencao">
@@ -172,12 +217,28 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
               {dados.caixasAbertos === 1 ? "1 caixa está aberto" : `${dados.caixasAbertos} caixas estão abertos`} agora: o movimento entra depois do fechamento conferido.
             </Aviso>
           )}
+          {semCaixaHoje.length > 0 && (
+            <Aviso tipo="info">
+              <span data-testid="sem-caixa-hoje">
+                O que {[...new Set(semCaixaHoje.map((x) => (x.canal === "totem" ? "o totem" : "a loja online")))].join(" e ")}{" "}
+                {new Set(semCaixaHoje.map((x) => x.canal)).size > 1 ? "receberam" : "recebeu"} hoje entra no faturamento sozinho, depois que o dia termina.
+              </span>
+            </Aviso>
+          )}
+          {semCaixaEntrando.length > 0 && (
+            <Aviso tipo="info">
+              <span data-testid="sem-caixa-entrando">
+                {diasEsperando(semCaixaEntrando)} {semCaixaEntrando.length === 1 ? "está entrando" : "estão entrando"} no faturamento. O sistema lança sozinho, uma vez só: não
+                lance nada à mão.
+              </span>
+            </Aviso>
+          )}
         </div>
       )}
 
       {dados && (
         <NumerosDoPainel rotulo="Números do período">
-          {NUMEROS.filter((x) => x.id !== "fatura" || x.valor(dados) !== 0).map((x) => (
+          {NUMEROS.filter((x) => !SO_COM_VALOR.includes(x.id) || x.valor(dados) !== 0).map((x) => (
             <NumeroDoPainel
               key={x.id}
               id={x.id}
@@ -190,9 +251,17 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
         </NumerosDoPainel>
       )}
 
+      {dados && (
+        <p className="pn__nota fat-nota" data-testid="nota-recebido">
+          &ldquo;Recebido nos caixas&rdquo; agora conta só os caixas. O que a loja online e o totem receberam aparece à parte, e o &ldquo;Recebido no total&rdquo; soma
+          os três.
+        </p>
+      )}
+
       {vazio && (
         <p className="hor-vazio" data-testid="vazio">
-          Nenhum fechamento conferido neste período. O faturamento aparece aqui sozinho quando um caixa fecha e o fechamento fica conferido.
+          Nada entrou no faturamento neste período. Ele aparece aqui sozinho quando um caixa fecha e o fechamento fica conferido, e quando termina um dia com vendas
+          na loja online ou no totem.
         </p>
       )}
 
@@ -313,6 +382,54 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
               </table>
             </div>
           </BlocoDoPainel>
+
+          {dados.diasSemCaixa.length > 0 && (
+            <BlocoDoPainel id="sem-caixa" titulo="Loja online e totem (sem caixa)">
+              <p className="fat-apoio fat-sem-caixa__intro">
+                O que a loja online e o totem receberam pelo provedor, por dia, sem passar por nenhum caixa (o totem não entra no fechamento do operador). Cada dia entra
+                sozinho depois que termina; o que chega depois entra como correção.
+              </p>
+              <div className="pn-tabela__rolagem">
+                <table className="pn-tabela pn-tabela--cartoes" data-testid="dias-sem-caixa">
+                  <thead>
+                    <tr>
+                      <th scope="col">Dia</th>
+                      <th scope="col">Pagamentos</th>
+                      <th scope="col">Faturamento</th>
+                      <th scope="col">Devoluções</th>
+                      <th scope="col">Recebido</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dados.diasSemCaixa.map((x) => (
+                      <tr key={`${x.dia}|${x.canal}`}>
+                        <th scope="row">
+                          <button
+                            type="button"
+                            className="fat-abrir"
+                            onClick={() =>
+                              setDetalhe({ titulo: `${NOME_DO_CANAL_SEM_CAIXA[x.canal]}, ${diaLongo(x.dia)}`, grupo: "faturamento", dia: x.dia, semCaixa: x.canal, valor: x.faturamentoCentavos })
+                            }
+                          >
+                            {NOME_DO_CANAL_SEM_CAIXA[x.canal]}, {diaLongo(x.dia)}
+                          </button>
+                          {x.naFaturaCentavos !== 0 && <span className="fat-apoio">Na fatura das empresas: {reais(x.naFaturaCentavos)}</span>}
+                        </th>
+                        <td data-rotulo="Pagamentos">
+                          {x.pagamentos}
+                          {x.devolucoes > 0 && <span className="fat-apoio">{x.devolucoes === 1 ? "1 devolução" : `${x.devolucoes} devoluções`}</span>}
+                          {x.compensacoes > 0 && <span className="fat-apoio">{x.compensacoes === 1 ? "1 correção" : `${x.compensacoes} correções`}</span>}
+                        </td>
+                        <td data-rotulo="Faturamento">{reais(x.faturamentoCentavos)}</td>
+                        <td data-rotulo="Devoluções">{reais(x.devolucoesCentavos)}</td>
+                        <td data-rotulo="Recebido">{reais(x.recebidoCentavos)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </BlocoDoPainel>
+          )}
         </>
       )}
 
@@ -353,6 +470,7 @@ function GavetaDaOrigem({ de, ate, detalhe, podeVerPedidos, aoFechar }: { de: st
     if (detalhe.bandeira !== undefined) q.set("bandeira", detalhe.bandeira);
     if (detalhe.canal) q.set("canal", detalhe.canal);
     if (detalhe.sessaoId) q.set("sessao", String(detalhe.sessaoId));
+    if (detalhe.semCaixa) q.set("semCaixa", detalhe.semCaixa);
     const r = await chamar<OrigemDoFaturamento>(`/api/financeiro/faturamento/origem?${q.toString()}`);
     if (r.ok && r.dados) setO(r.dados);
     else setErro(r.mensagem);
@@ -360,7 +478,7 @@ function GavetaDaOrigem({ de, ate, detalhe, podeVerPedidos, aoFechar }: { de: st
   useEffect(() => {
     void ler();
   }, [ler]);
-  const explicacao = NUMEROS.find((n) => n.id === detalhe.grupo && !detalhe.dia && !detalhe.forma && !detalhe.canal && !detalhe.sessaoId)?.explicacao;
+  const explicacao = NUMEROS.find((n) => n.id === detalhe.grupo && !detalhe.dia && !detalhe.forma && !detalhe.canal && !detalhe.sessaoId && !detalhe.semCaixa)?.explicacao;
 
   return (
     <JanelaModal
@@ -414,7 +532,8 @@ function GavetaDaOrigem({ de, ate, detalhe, podeVerPedidos, aoFechar }: { de: st
                         <span className="fat-apoio">
                           {diaEHoraNaLoja(i.em)}. {NOME_DA_FORMA[i.forma]}
                           {i.bandeira ? ` ${i.bandeira}` : ""}
-                          {i.canal ? `. ${NOME_DO_CANAL_DO_LANCAMENTO[i.canal]}` : ""}. <Link href={`/fechamentos-do-caixa?sessao=${i.sessaoId}`}>{i.terminal}</Link>
+                          {i.canal ? `. ${NOME_DO_CANAL_DO_LANCAMENTO[i.canal]}` : ""}.{" "}
+                          {i.sessaoId !== null ? <Link href={`/fechamentos-do-caixa?sessao=${i.sessaoId}`}>{i.terminal}</Link> : `${i.terminal} (sem caixa)`}
                         </span>
                       </span>
                     }
