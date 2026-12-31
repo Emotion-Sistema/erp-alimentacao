@@ -68,6 +68,12 @@ const CPF_DO_CONVENIO = "529.982.247-25";
 
 type Linha = Awaited<ReturnType<typeof consultarAuditoria>>[number];
 const auditoria = async (quem: Ator, filtro: (l: Linha) => boolean) => (await consultarAuditoria(db, quem, { limite: 200 })).filter(filtro);
+/**
+ * O registro sem o que é número da própria linha (o número do registro, a hora, quem, a matrícula e o número do alvo), para conferir
+ * que o VALOR escondido não aparece: um número de registro igual ao valor (o registro 731 e a regra de R$ 7,31) não é vazamento e
+ * deixava o teste vermelho por acaso, conforme a ordem dos arquivos (CI do PR 802).
+ */
+const semNumerosDoRegistro = (linhas: Linha[]) => JSON.stringify(linhas.map(({ id: _id, ocorridoEm: _em, usuarioId: _u, usuarioMatricula: _m, alvoId: _a, ...resto }) => resto));
 const ocultos = (linhas: Linha[]) => linhas.every((l) => Object.keys(l.detalhes as object).sort().join() === "oculto,operacao");
 
 async function pedidoEnviado(preco: number): Promise<{ pedidoId: number; itemId: number }> {
@@ -124,7 +130,7 @@ describe("ações do dinheiro da empresa (ACOES_FINANCEIRAS)", () => {
       // O administrador tem o financeiro, mas a regra do motoboy é só dos sócios e do programador (0011): a frase diz isso.
       const frase = quem === administrador ? "Financeiro: só os sócios e o programador veem os detalhes." : "Financeiro: só os sócios e o financeiro veem os detalhes.";
       for (const l of vistos) expect((l.detalhes as { oculto: string }).oculto, quem.cargoAtivo!).toBe(frase);
-      expect(JSON.stringify(vistos)).not.toMatch(/R\$|7,31|731/);
+      expect(semNumerosDoRegistro(vistos)).not.toMatch(/R\$|7,31|731/);
       // Quem, o quê e quando continuam.
       expect(vistos[0]).toMatchObject({ usuarioId: socio.usuarioId, acao: "motoboys.regra_pagamento", resultado: "permitido" });
     }
@@ -197,7 +203,7 @@ describe("estorno na conta do funcionário e na fatura da empresa (pedido de aut
     const doGerente = await auditoria(gerente, doPedido);
     expect(doGerente.length).toBeGreaterThanOrEqual(2);
     expect(ocultos(doGerente)).toBe(true);
-    expect(JSON.stringify(doGerente)).not.toMatch(/19,87|1987/);
+    expect(semNumerosDoRegistro(doGerente)).not.toMatch(/19,87|1987/);
     const doSocio = await auditoria(socio, doPedido);
     expect(doSocio.find((l) => l.acao === "caixa.autorizar")!.detalhes).toMatchObject({ aprovado: true, forma: "conta_funcionario", resumo: expect.stringMatching(comValor) });
     expect(doSocio.find((l) => l.acao === "caixa.operar")!.detalhes).toMatchObject({ forma: "conta_funcionario" });
@@ -292,7 +298,7 @@ describe("valor de referência do ponto do Clube", () => {
       const vistos = await auditoria(quem, daReferencia);
       expect(vistos.length).toBeGreaterThan(0);
       expect(ocultos(vistos), quem.cargoAtivo!).toBe(true);
-      expect(JSON.stringify(vistos)).not.toMatch(/777/);
+      expect(semNumerosDoRegistro(vistos)).not.toMatch(/777/);
     }
   });
 });
