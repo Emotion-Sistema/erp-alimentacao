@@ -15,5 +15,9 @@
 - Cliente, Clube, LGPD, avisos, acompanhar, convênio: verdes depois de dois ajustes (o pedido de convênio com a sessão antes
   da linha; o aceite de teste gravado pelo dono).
 
+## O leve L1 do PR 788 (entrou aqui)
+- "Sair de todos" com a sessão terminada no meio por outra aba: "Entre na sua conta de novo" (antes, erro genérico). Teste com a
+  corrida e sabotagem.
+
 ## Pendências
 - Bateria ampla e PR na vez dele (fila: S8d, S9, S8e, S8f, S7b, S7c, S7d). Nota na skill `publicar` quando o PR for aberto.

@@ -1474,6 +1474,11 @@ BEFORE INSERT em cada tabela, só para `erp_loja`):
 - `clube-membro.teste.ts`: o aceite de quem não é membro, gravado como dado de teste (o dono), não mais pela loja.
 - `packages/banco/testes/migracao-0227.teste.ts`: ida, volta EXATA e ida.
 
+**O leve L1 da revisão do PR 788 (aqui, porque mexe no mesmo caminho):** no "Sair de todos", se o "Sair" de outra aba
+terminasse esta sessão no meio, a recusa do banco virava um erro genérico (e os outros aparelhos continuavam na conta). Agora ela
+vira "Entre na sua conta de novo"; nada é gravado, e entrando de novo a pessoa sai de todos. Teste com a corrida (a outra aba sai
+entre a conferência da sessão e o fim de todas) e sabotagem (sem a tradução: vermelho).
+
 **Sabotagens** (cópia de segurança, cada uma desfeita): 9, vermelhas: sem a conferência; a sessão de qualquer conta; o link de
 qualquer pedido; o registro sem a sessão; o aceite do Clube sem a sessão; parar os avisos sem o link; parar as ofertas sem a
 sessão; o pedido de convênio sem a sessão; a cópia sem a sessão.

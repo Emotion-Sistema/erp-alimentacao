@@ -436,14 +436,32 @@ export async function sairDaContaDoCliente(db: Banco, segredo: unknown): Promise
 export async function sairDeTodosOsAparelhos(db: Banco, segredo: unknown): Promise<{ ok: true }> {
   const { contaId } = await exigirConta(db, segredo);
   // Com o segredo da sessão nesta transação (Segurança S8d, migração 0226).
-  await db.transaction().execute(async (trx) => {
-    await comASessaoDaConta(trx, segredo as string);
-    await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
-    // Os avisos no celular dos pedidos da conta, em todos os aparelhos, param na hora (decisão 0071).
-    await encerrarAvisosDaConta(trx, { contaId });
-    await evento(trx, contaId, "saiu_de_todos", segredo);
-  });
+  await db
+    .transaction()
+    .execute(async (trx) => {
+      await comASessaoDaConta(trx, segredo as string);
+      await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
+      // Os avisos no celular dos pedidos da conta, em todos os aparelhos, param na hora (decisão 0071).
+      await encerrarAvisosDaConta(trx, { contaId });
+      await evento(trx, contaId, "saiu_de_todos", segredo);
+    })
+    .catch((e: unknown) => {
+      // Esta sessão terminou no meio (o "Sair" de outra aba): o banco recusa sem ela. A pessoa entra de novo para sair de todos
+      // (revisão do PR 788, L1); nada foi gravado.
+      if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", "Entre na sua conta de novo (o código chega no e-mail).");
+      throw e;
+    });
   return { ok: true };
+}
+
+/** A recusa do banco quando a sessão desta transação terminou no meio do caminho (migrações 0226 e 0227). */
+function sessaoTerminouNoMeio(e: unknown): boolean {
+  const x = e as { code?: string; message?: string };
+  return (
+    !!x &&
+    x.code === "42501" &&
+    /^A loja pública só (encerra a sessão da conta do próprio cliente|grava em nome do próprio cliente)/.test(String(x.message))
+  );
 }
 
 const esquemaApagar = z.object({ confirmar: z.literal(true, { error: "Confirme que quer apagar a conta." }) }, { error: "Confirme que quer apagar a conta." }).strict();
