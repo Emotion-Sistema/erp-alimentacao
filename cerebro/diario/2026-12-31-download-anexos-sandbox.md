@@ -32,3 +32,14 @@
 ## O que ficou pendente
 - O modelo de planilha para baixar (`/api/importar/...`) não é arquivo enviado pela pessoa (o sistema gera): ficou com a geral.
 - O extrato só foi conferido com 404 (a regra do next.config vale para qualquer resposta da rota); o 200 dele não foi conferido aqui.
+
+## Leves da revisão do PR 801 (aprovado e juntado)
+- **L1 e L2:** o teste que acha rota esquecida agora procura respostas binárias em geral, e não mais 3 padrões de texto. Conta
+  como binária qualquer `new Response(...)` cujo corpo não é JSON, texto fixo ou vazio.
+  - Onde procura: no servidor de cada aplicativo (`apps/gestao/src`, `apps/loja/src/servidor`, `apps/totem/servidor`) e nas
+    rotas. Segue as funções que chamam outras que montam a resposta e as rotas que importam qualquer uma delas.
+  - Cada rota achada precisa estar na lista do `next.config.ts` ou numa exceção curta, com o motivo: o modelo de planilha e o
+    ícone do aplicativo (gestão), o service worker (loja) e o kit para empresas (site), todos gerados pelo sistema.
+  - Nada sobra: rota da lista ou exceção que não devolve arquivo também acusa.
+  - Sabotagens (uma rota binária nova na gestão, e a foto da loja e a do totem fora da lista): vermelho.
+- **L3:** saiu a linha em branco que sobrava no `next.config.ts` da gestão e no da loja.
