@@ -176,12 +176,21 @@ async function convenioComConta(mudar: Record<string, unknown> = {}) {
   const r = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: "Cliente Convênio", telefone: telefoneDeTeste(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   const contaId = (await contaDaSessao(db, r.segredo))!.contaId;
+  segredoDe.set(contaId, r.segredo);
   await ligarContaAoConvenio(db, r.segredo, { cpf });
   const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
   return { convenioId, regras, cpf, pessoaId, contaId, segredo: r.segredo, aprovar: () => decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo }) };
 }
 
 type Conta = Awaited<ReturnType<typeof convenioComConta>>;
+/**
+ * O segredo da sessão de cada conta do teste. A loja comprometida destes testes tem o segredo do cliente (Segurança S8g,
+ * migração 0237: o pedido da conta só nasce com a sessão dela nesta transação); eles medem as outras conferências.
+ */
+const segredoDe = new Map<number, string>();
+const comASessaoDe = async (trx: Banco, contaId: number | null) => {
+  if (contaId !== null) await sql`SELECT set_config('erp.loja_sessao', ${segredoDe.get(contaId) ?? ""}, true)`.execute(trx);
+};
 const corpo = (itens: { produtoId: number; quantidade: number }[], total: number, aPagar: number, extra: Record<string, unknown> = {}) => ({
   chave: `conv-${randomUUID()}`,
   receber: "retirada",
@@ -1028,6 +1037,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     // convênio, sem itens, sem conta e sem desconto.
     const invasor = (pessoa: number, conta: number | null) =>
       loja.transaction().execute(async (trx) => {
+        await comASessaoDe(trx, conta);
         const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Invasor', ${sistema}) RETURNING id`.execute(trx)).rows[0]!.id;
         const o = (
           await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos,
@@ -1052,6 +1062,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     // A prova do revisor: o papel da loja grava o pedido, o desconto de convênio "de R$ 49.999,99" e a fatura, sem itens.
     const forjar = (itemId: number | null) =>
       loja.transaction().execute(async (trx) => {
+        await comASessaoDe(trx, c.contaId);
         const sistema = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(trx)).rows[0]!.id;
         const hoje = (await sql<{ d: string }>`SELECT hoje_na_loja()::text AS d`.execute(trx)).rows[0]!.d;
         const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Forjado', ${sistema}) RETURNING id`.execute(trx)).rows[0]!.id;
@@ -1424,6 +1435,7 @@ describe("segunda revisão da 0062: a loja não repete nem forja a linha do conv
    * com o convênio (20%: desconto de 5,00; 20,00 no limite e na fatura). Devolve a linha certa do convênio para ele.
    */
   async function semDesconto(trx: Banco, c: Conta, pratoId: number): Promise<Linha & { lojaPedido: number }> {
+    await comASessaoDe(trx, c.contaId);
     const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(trx)).rows[0]!.id;
     const sis = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(trx)).rows[0]!.id;
     const pedido = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Repetição', ${sis}) RETURNING id`.execute(trx)).rows[0]!.id;

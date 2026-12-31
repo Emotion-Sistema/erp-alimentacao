@@ -11,7 +11,11 @@
 - Adendo S8g na decisão 0059 e a ordem da 0237 na skill `publicar`.
 
 ## Testes
-- `loja-pedido-da-propria-conta.teste.ts` (3) e `migracao-0237.teste.ts`. 7 sabotagens vermelhas.
+- `loja-pedido-da-propria-conta.teste.ts` (4) e `migracao-0237.teste.ts`. 9 sabotagens vermelhas.
+- Na revisão do 797 entraram aqui o L1 (sessão nula recusada na entrada) e o L2 (texto do adendo). Os contadores
+  (`limite_tentativa`, `limite_publico`) ficaram para a S8h (mexem no "Apagar a conta", que é de outro PR); as funções só de
+  leitura sobre qualquer conta, para a S8i.
+- 10 arquivos de teste das outras conferências passaram a pôr o segredo da conta (a loja comprometida deles o tem).
 
 ## Pendências
 - PR depois da S8e (fila: S8e, S8g, S8f, S10a, S10b, S7b, S7c, S7d).

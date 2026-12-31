@@ -14,11 +14,20 @@
 --   - o pedido com conta só nasce com a sessão dessa conta nesta transação (o de convidado continua sem conta);
 --   - a inscrição dos avisos só com o link do pedido nesta transação (`erp.loja_link`, o da 0215) e, no pedido de uma conta, com
 --     a sessão da conta nesta transação, a mesma da linha;
---   - as quatro funções exigem a sessão da conta nesta transação.
+--   - as quatro funções, chamadas pela loja, exigem a sessão da conta nesta transação (a gestão chama a da cortesia por
+--     dentro da cortesia da comanda; ela não passa por isto).
 -- Gatilhos só para current_user = 'erp_loja' (o totem grava o pedido dele por outro caminho); funções SECURITY DEFINER com o
--- caminho fixo. Nada se apaga (RC-17); a volta devolve exatamente as funções de antes e tira a função e os dois gatilhos novos.
+-- caminho fixo. Também (L1 da revisão do PR 797): a inscrição das ofertas da 0227 recusa a sessão nula logo na entrada.
+-- Nada se apaga (RC-17); a volta devolve exatamente as funções de antes e tira a função e os dois gatilhos novos.
 
 SET LOCAL lock_timeout = '5s';
+
+-- Quem chama é a loja pública? Por dentro de uma função SECURITY DEFINER o current_user é o dono; o papel da conexão é o
+-- session_user (a loja entra como erp_loja) ou, nos testes, o papel posto na conexão (SET ROLE erp_loja).
+CREATE FUNCTION loja_e_quem_chama() RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT session_user = 'erp_loja' OR current_setting('role', true) = 'erp_loja'
+$$;
+REVOKE ALL ON FUNCTION loja_e_quem_chama() FROM PUBLIC;
 
 CREATE FUNCTION loja_pedido_e_aviso_do_proprio_cliente() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp AS $$
@@ -38,7 +47,7 @@ BEGIN
   IF v_link IS NULL OR v_link = '' OR length(v_link) > 200
      OR NOT EXISTS (SELECT 1 FROM loja_pedido_link l WHERE l.loja_pedido_id = NEW.loja_pedido_id
                       AND l.resumo = sha256(convert_to('loja-acompanhar:' || v_link, 'UTF8')))
-     OR (v_conta IS NOT NULL AND NEW.sessao_id IS DISTINCT FROM loja_sessao_da_conta_nesta_transacao(v_conta)) THEN
+     OR (v_conta IS NOT NULL AND (NEW.sessao_id IS NULL OR NEW.sessao_id IS DISTINCT FROM loja_sessao_da_conta_nesta_transacao(v_conta))) THEN
     RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -48,7 +57,8 @@ REVOKE ALL ON FUNCTION loja_pedido_e_aviso_do_proprio_cliente() FROM PUBLIC;
 
 CREATE TRIGGER loja_pedido_do_proprio_cliente BEFORE INSERT ON loja_pedido
   FOR EACH ROW WHEN (current_user = 'erp_loja') EXECUTE FUNCTION loja_pedido_e_aviso_do_proprio_cliente();
-CREATE TRIGGER loja_aviso_inscricao_do_proprio_cliente BEFORE INSERT ON loja_aviso_inscricao
+-- Antes do gatilho do dono (loja_aviso_inscricao_confere): os gatilhos BEFORE disparam em ordem alfabética.
+CREATE TRIGGER loja_aviso_inscricao_a_loja_do_proprio_cliente BEFORE INSERT ON loja_aviso_inscricao
   FOR EACH ROW WHEN (current_user = 'erp_loja') EXECUTE FUNCTION loja_pedido_e_aviso_do_proprio_cliente();
 
 -- clube_carrinho_guardar: a mesma função, com a sessão da conta exigida logo no começo.
@@ -61,8 +71,9 @@ AS $function$
 DECLARE
   v jsonb;
 BEGIN
-  -- Só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta sozinho não basta.
-  IF loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
+  -- Chamada pela loja, só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta
+  -- sozinho não basta. A gestão chega aqui por outras funções (ex.: a cortesia pedida na comanda) e não passa por isto.
+  IF loja_e_quem_chama() AND loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
     RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -136,8 +147,9 @@ DECLARE
   v_total integer;
   v_unidade integer;
 BEGIN
-  -- Só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta sozinho não basta.
-  IF loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
+  -- Chamada pela loja, só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta
+  -- sozinho não basta. A gestão chega aqui por outras funções (ex.: a cortesia pedida na comanda) e não passa por isto.
+  IF loja_e_quem_chama() AND loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
     RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -197,8 +209,9 @@ DECLARE
   ini date;
   dada boolean;
 BEGIN
-  -- Só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta sozinho não basta.
-  IF loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
+  -- Chamada pela loja, só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta
+  -- sozinho não basta. A gestão chega aqui por outras funções (ex.: a cortesia pedida na comanda) e não passa por isto.
+  IF loja_e_quem_chama() AND loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
     RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -237,8 +250,9 @@ DECLARE
   v_resultado text;
   v_vinculo integer;
 BEGIN
-  -- Só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta sozinho não basta.
-  IF loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
+  -- Chamada pela loja, só com a sessão da conta nesta transação (Segurança S8g, revisão do PR 797): o número da conta
+  -- sozinho não basta. A gestão chega aqui por outras funções (ex.: a cortesia pedida na comanda) e não passa por isto.
+  IF loja_e_quem_chama() AND loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL THEN
     RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -304,3 +318,45 @@ BEGIN
           jsonb_build_object('tentativa', t.id, 'resultado', v_resultado));
   RETURN QUERY SELECT v_resultado = 'ligou', CASE WHEN v_resultado = 'ligou' THEN v_vinculo END;
 END $function$;
+
+-- A regra da 0227 (L1 da revisão do PR 797): a inscrição das ofertas sem a sessão na linha, recusada logo na entrada.
+CREATE OR REPLACE FUNCTION loja_em_nome_do_proprio_cliente() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  d jsonb := to_jsonb(NEW);
+  v_conta integer;
+  v_pedido integer;
+  v_link text := current_setting('erp.loja_link', true);
+BEGIN
+  IF TG_TABLE_NAME IN ('cliente_aceite', 'cliente_evento', 'cliente_convenio_pedido') THEN
+    v_conta := (d ->> 'conta_id')::integer;
+  ELSIF TG_TABLE_NAME = 'clube_ofertas_inscricao' THEN
+    -- A inscrição nova (B1 da revisão do PR 797): a sessão da linha é a desta transação, e o resumo é o do endereço enviado
+    -- (com o resumo de outro aparelho, o gatilho do dono encerraria a inscrição de outra conta).
+    -- Sem a sessão na linha, recusada logo na entrada (L1 da revisão do PR 797; antes, nula com nula passava aqui e só o gatilho
+    -- do dono recusava).
+    IF (d ->> 'sessao_id') IS NULL
+       OR (d ->> 'sessao_id')::bigint IS DISTINCT FROM loja_sessao_da_conta_nesta_transacao((d ->> 'conta_id')::integer)
+       OR NEW.endpoint IS NULL OR NEW.endpoint_resumo IS DISTINCT FROM sha256(convert_to('loja-aviso:' || NEW.endpoint, 'UTF8')) THEN
+      RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+  ELSIF TG_TABLE_NAME = 'clube_ofertas_inscricao_fim' THEN
+    SELECT i.conta_id INTO v_conta FROM clube_ofertas_inscricao i WHERE i.id = (d ->> 'inscricao_id')::bigint;
+  ELSE
+    SELECT s.conta_id, i.loja_pedido_id INTO v_conta, v_pedido
+    FROM loja_aviso_inscricao i LEFT JOIN cliente_sessao s ON s.id = i.sessao_id WHERE i.id = (d ->> 'inscricao_id')::bigint;
+    -- O link do pedido desta transação (o "Parar os avisos" da página do pedido).
+    IF v_link IS NOT NULL AND v_link <> '' AND length(v_link) <= 200
+       AND EXISTS (SELECT 1 FROM loja_pedido_link l WHERE l.loja_pedido_id = v_pedido
+                     AND l.resumo = sha256(convert_to('loja-acompanhar:' || v_link, 'UTF8'))) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  IF v_conta IS NULL OR loja_sessao_da_conta_nesta_transacao(v_conta) IS NULL THEN
+    RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;

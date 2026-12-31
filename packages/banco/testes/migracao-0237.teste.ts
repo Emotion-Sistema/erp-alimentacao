@@ -27,7 +27,7 @@ const catalogo = async () => ({
 });
 const QUATRO = ["clube_carrinho_guardar", "clube_cortesia_pedir", "loja_codigo_tentar", "loja_codigo_usar"];
 const comAConferencia = async () =>
-  (await q<{ f: string }>("SELECT proname AS f FROM pg_proc WHERE proname = ANY($1::text[]) AND prosrc LIKE '%loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL%' ORDER BY 1", [QUATRO])).map((x) => x.f);
+  (await q<{ f: string }>("SELECT proname AS f FROM pg_proc WHERE proname = ANY($1::text[]) AND prosrc LIKE '%loja_e_quem_chama() AND loja_sessao_da_conta_nesta_transacao(p_conta) IS NULL%' ORDER BY 1", [QUATRO])).map((x) => x.f);
 
 describe("migração 0237: o pedido, os avisos e o Clube só da própria conta", () => {
   it("ida, volta exata e ida de novo", { timeout: 120_000 }, async () => {
@@ -35,9 +35,9 @@ describe("migração 0237: o pedido, os avisos e o Clube só da própria conta",
     expect(await comAConferencia()).toEqual([]);
     await ida();
     expect(
-      (await q<{ g: string }>("SELECT pg_get_triggerdef(oid) AS g FROM pg_trigger WHERE tgname IN ('loja_pedido_do_proprio_cliente', 'loja_aviso_inscricao_do_proprio_cliente') ORDER BY 1")).map((x) => x.g),
+      (await q<{ g: string }>("SELECT pg_get_triggerdef(oid) AS g FROM pg_trigger WHERE tgname IN ('loja_pedido_do_proprio_cliente', 'loja_aviso_inscricao_a_loja_do_proprio_cliente') ORDER BY 1")).map((x) => x.g),
     ).toEqual([
-      "CREATE TRIGGER loja_aviso_inscricao_do_proprio_cliente BEFORE INSERT ON public.loja_aviso_inscricao FOR EACH ROW WHEN ((CURRENT_USER = 'erp_loja'::name)) EXECUTE FUNCTION loja_pedido_e_aviso_do_proprio_cliente()",
+      "CREATE TRIGGER loja_aviso_inscricao_a_loja_do_proprio_cliente BEFORE INSERT ON public.loja_aviso_inscricao FOR EACH ROW WHEN ((CURRENT_USER = 'erp_loja'::name)) EXECUTE FUNCTION loja_pedido_e_aviso_do_proprio_cliente()",
       "CREATE TRIGGER loja_pedido_do_proprio_cliente BEFORE INSERT ON public.loja_pedido FOR EACH ROW WHEN ((CURRENT_USER = 'erp_loja'::name)) EXECUTE FUNCTION loja_pedido_e_aviso_do_proprio_cliente()",
     ]);
     expect(

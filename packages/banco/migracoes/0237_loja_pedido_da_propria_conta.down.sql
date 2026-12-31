@@ -3,7 +3,46 @@
 -- implantação.
 SET LOCAL lock_timeout = '5s';
 
-DROP TRIGGER loja_aviso_inscricao_do_proprio_cliente ON loja_aviso_inscricao;
+-- A regra da 0227 como ela era.
+CREATE OR REPLACE FUNCTION loja_em_nome_do_proprio_cliente() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  d jsonb := to_jsonb(NEW);
+  v_conta integer;
+  v_pedido integer;
+  v_link text := current_setting('erp.loja_link', true);
+BEGIN
+  IF TG_TABLE_NAME IN ('cliente_aceite', 'cliente_evento', 'cliente_convenio_pedido') THEN
+    v_conta := (d ->> 'conta_id')::integer;
+  ELSIF TG_TABLE_NAME = 'clube_ofertas_inscricao' THEN
+    -- A inscrição nova (B1 da revisão do PR 797): a sessão da linha é a desta transação, e o resumo é o do endereço enviado
+    -- (com o resumo de outro aparelho, o gatilho do dono encerraria a inscrição de outra conta).
+    IF (d ->> 'sessao_id')::bigint IS DISTINCT FROM loja_sessao_da_conta_nesta_transacao((d ->> 'conta_id')::integer)
+       OR NEW.endpoint IS NULL OR NEW.endpoint_resumo IS DISTINCT FROM sha256(convert_to('loja-aviso:' || NEW.endpoint, 'UTF8')) THEN
+      RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+  ELSIF TG_TABLE_NAME = 'clube_ofertas_inscricao_fim' THEN
+    SELECT i.conta_id INTO v_conta FROM clube_ofertas_inscricao i WHERE i.id = (d ->> 'inscricao_id')::bigint;
+  ELSE
+    SELECT s.conta_id, i.loja_pedido_id INTO v_conta, v_pedido
+    FROM loja_aviso_inscricao i LEFT JOIN cliente_sessao s ON s.id = i.sessao_id WHERE i.id = (d ->> 'inscricao_id')::bigint;
+    -- O link do pedido desta transação (o "Parar os avisos" da página do pedido).
+    IF v_link IS NOT NULL AND v_link <> '' AND length(v_link) <= 200
+       AND EXISTS (SELECT 1 FROM loja_pedido_link l WHERE l.loja_pedido_id = v_pedido
+                     AND l.resumo = sha256(convert_to('loja-acompanhar:' || v_link, 'UTF8'))) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  IF v_conta IS NULL OR loja_sessao_da_conta_nesta_transacao(v_conta) IS NULL THEN
+    RAISE EXCEPTION 'A loja pública só grava em nome do próprio cliente (o da sessão da conta ou o do link do pedido, nesta transação).'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER loja_aviso_inscricao_a_loja_do_proprio_cliente ON loja_aviso_inscricao;
 DROP TRIGGER loja_pedido_do_proprio_cliente ON loja_pedido;
 DROP FUNCTION loja_pedido_e_aviso_do_proprio_cliente();
 
@@ -236,3 +275,5 @@ BEGIN
           jsonb_build_object('tentativa', t.id, 'resultado', v_resultado));
   RETURN QUERY SELECT v_resultado = 'ligou', CASE WHEN v_resultado = 'ligou' THEN v_vinculo END;
 END $function$;
+
+DROP FUNCTION loja_e_quem_chama();

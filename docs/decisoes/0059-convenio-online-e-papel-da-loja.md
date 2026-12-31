@@ -1459,9 +1459,10 @@ BEFORE INSERT em cada tabela, só para `erp_loja`):
 - o aviso do pedido tem dono pelo pedido: também vale o segredo do link dele nesta transação (`erp.loja_link`, da 0215). É assim
   que o "Parar os avisos" da página do pedido funciona, também para o convidado.
 - As funções do banco que gravam essas linhas rodam no papel do dono, e o gatilho não as vê. Por isso cada uma confere o segredo
-  por conta própria: o entrar e o descadastro das ofertas recebem o segredo da sessão, e a entrada no Clube
-  (`clube_entrada_conferir`) exige a sessão da conta nesta transação (revisão do PR 797, B1). O worker e a gestão gravam em
-  outro papel.
+  por conta própria: o entrar recebe o segredo da sessão; o descadastro das ofertas (`clube_ofertas_descadastrar`) recebe o
+  código do aviso (o do link "não quero mais", não a sessão); e a entrada no Clube (`clube_entrada_conferir`) exige a sessão da
+  conta nesta transação (revisão do PR 797, B1). O worker e a gestão gravam em outro papel. (Corrigido na revisão do PR 797,
+  L2: o comentário da 0227, que já entrou, ainda diz que o descadastro recebe a sessão.)
 - **Código:** o registro da conta (`evento`) e o aceite do Clube põem a sessão; sair deste aparelho e sair de todos fazem o fim
   da sessão, o dos avisos e o registro numa transação só; o pedido de convênio, a cópia dos dados e parar as ofertas põem a
   sessão; o "Parar os avisos" põe o link.
@@ -1535,7 +1536,9 @@ cliente só pelo número da conta. Mexe com pontos e dinheiro:
 - O pedido com conta só nasce com a sessão dessa conta nesta transação. O de convidado continua sem conta.
 - A inscrição dos avisos só nasce com o link do pedido nesta transação (`erp.loja_link`). No pedido de uma conta, também com a
   sessão da conta nesta transação, que tem de ser a mesma da linha.
-- As quatro funções exigem a sessão da conta nesta transação.
+- As quatro funções, quando quem chama é a loja (`loja_e_quem_chama`: o `session_user` da loja, ou o papel posto na conexão
+  nos testes), exigem a sessão da conta nesta transação. A gestão chama a da cortesia por dentro da cortesia da comanda e não
+  passa por isto.
 - **Código:** o "Pagar" põe o segredo da conta antes do pedido. "Avisar no celular" põe o link e, no pedido da conta, o segredo
   da sessão; a rota passa o cookie. Guardar o carrinho, o código de funcionário (as duas etapas, cada uma na transação dela) e
   a cortesia põem o segredo da sessão.
@@ -1547,9 +1550,13 @@ cliente só pelo número da conta. Mexe com pontos e dinheiro:
   segredo de outra conta. Todos recusados. A dona, com o link e o segredo dela, liga.
 - as quatro funções: recusadas sem segredo e com o de outra conta. Nada gravado, nem a tentativa do código. Com o segredo da
   própria conta, a função responde.
+- o L1 da revisão do PR 797: sem sessão nesta transação e sem a sessão na linha, nas ofertas e nos avisos da conta.
+- os testes das outras conferências (o preço, o convênio, o desconto do Clube, o código de funcionário, os avisos) passaram a
+  pôr o segredo da conta do teste: a loja comprometida deles tem o segredo do cliente e mede só a outra regra.
 - `packages/banco/testes/migracao-0237.teste.ts`: ida, volta EXATA e ida.
 
-**Sabotagens** (cópia de segurança, cada uma desfeita): 7, todas vermelhas:
+**Sabotagens** (cópia de segurança, cada uma desfeita): 9, todas vermelhas:
+- o L1 da revisão do PR 797, nas ofertas e nos avisos da conta (a sessão nula de novo aceita pela regra da loja);
 - o pedido sem a sessão;
 - os avisos sem o link;
 - os avisos da conta sem a sessão;
@@ -1557,7 +1564,15 @@ cliente só pelo número da conta. Mexe com pontos e dinheiro:
 - o código sem a sessão, na tentativa e no uso;
 - a cortesia sem a sessão.
 
-**Fora daqui.** Os códigos de entrada da conta (`cliente_codigo`) são assunto da S10a (0233).
+**L1 da revisão do PR 797 (na 0237).** Na inscrição das ofertas (regra da 0227), a sessão nula na linha é recusada logo na
+entrada; antes, "nula com nula" passava pela regra da loja e só o gatilho do dono recusava. A mesma coisa na inscrição dos avisos
+do pedido de uma conta. A 0237 troca a função da 0227 (`CREATE OR REPLACE`), e a volta devolve a da 0227.
+
+**Fora daqui.**
+- Os códigos de entrada da conta (`cliente_codigo`) são da S10a (0233).
+- Os contadores (`limite_tentativa`, `limite_publico`) ficam para a S8h. A loja grava e apaga qualquer contador e pode zerar
+  os limites ou travar a entrada de um cliente.
+- As funções que só leem, mas respondem sobre qualquer conta, ficam para a S8i (privacidade).
 
 **Implantação.** A loja nova sobe junto com a migração. Com a 0237 no banco, a loja antiga não grava o pedido da conta, não liga
 os avisos e não usa as quatro funções, porque ela não põe o segredo e o banco recusa. Se a loja voltar para a versão antiga,

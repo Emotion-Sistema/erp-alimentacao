@@ -56,7 +56,9 @@ async function novaConta(banco: Banco = loja) {
   const { codigoDeTeste } = await pedirCodigoDeEntrada(banco, { email }, enviadorSimulado);
   const r = await entrarComCodigo(banco, { email, codigo: codigoDeTeste, cadastro: { nome: `Cliente código ${s}`, telefone: `3299${String(1_000_000 + n).padStart(7, "0")}`, aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
-  return { segredo: r.segredo, contaId: (await contaDaSessao(banco, r.segredo))!.contaId };
+  const contaId = (await contaDaSessao(banco, r.segredo))!.contaId;
+  segredoDe.set(contaId, r.segredo);
+  return { segredo: r.segredo, contaId };
 }
 
 /** Um funcionário novo deste arquivo (não mexe nos logins da semente, que outros arquivos usam), já logado. */
@@ -73,10 +75,19 @@ const vinculosAtivos = async (contaId: number) =>
   ).rows.map((r) => r.usuario_id);
 
 /** As duas etapas do banco, chamadas direto, como uma loja comprometida faria (sem os limites da rota). */
-const tentar = async (banco: Banco, contaId: number, codigo: string) =>
-  (await sql<{ id: string | null }>`SELECT loja_codigo_tentar(${contaId}, ${codigo}) AS id`.execute(banco)).rows[0]!.id;
-const usar = async (banco: Banco, tentativa: string, contaId: number) =>
-  (await sql<{ ligou: boolean; vinculo_id: number | null }>`SELECT ligou, vinculo_id FROM loja_codigo_usar(${tentativa}, ${contaId})`.execute(banco)).rows[0]!;
+/** O segredo da sessão de cada conta do teste: as funções do código exigem a sessão da conta nesta transação (S8g, 0237). */
+const segredoDe = new Map<number, string>();
+const comASessao = async <T,>(banco: Banco, contaId: number, fn: (trx: Banco) => Promise<T>, naTransacao = banco.isTransaction): Promise<T> => {
+  const fazer = async (trx: Banco) => {
+    await sql`SELECT set_config('erp.loja_sessao', ${segredoDe.get(contaId) ?? ""}, true)`.execute(trx);
+    return fn(trx);
+  };
+  return naTransacao ? fazer(banco) : banco.transaction().execute(fazer);
+};
+const tentar = async (banco: Banco, contaId: number, codigo: string, naTransacao?: boolean) =>
+  comASessao(banco, contaId, async (trx) => (await sql<{ id: string | null }>`SELECT loja_codigo_tentar(${contaId}, ${codigo}) AS id`.execute(trx)).rows[0]!.id, naTransacao);
+const usar = async (banco: Banco, tentativa: string, contaId: number, naTransacao?: boolean) =>
+  comASessao(banco, contaId, async (trx) => (await sql<{ ligou: boolean; vinculo_id: number | null }>`SELECT ligou, vinculo_id FROM loja_codigo_usar(${tentativa}, ${contaId})`.execute(trx)).rows[0]!, naTransacao);
 
 /** Um código errado que nunca bate com um de verdade (o último caractere trocado). */
 const errado = (codigo: string) => codigo.slice(0, 9) + (codigo[9] === "Z" ? "Y" : "Z");
@@ -350,7 +361,7 @@ describe("limite de tentativas no banco (vale contra a loja comprometida)", () =
       await noTotal(trx, 12, 4);
       await noTotal(trx, 1, 2);
       // 50 no total: bloqueada, e o alerta vai para a gerência e os sócios.
-      expect((await sql<{ id: string | null }>`SELECT loja_codigo_tentar(${c.contaId}, ${g.codigo}) AS id`.execute(trx)).rows[0]!.id).toBeNull();
+      expect(await tentar(trx, c.contaId, g.codigo)).toBeNull();
       const alertas = (await sql<{ para_cargos: string[]; natureza: string }>`SELECT para_cargos, natureza FROM aviso WHERE tipo = 'loja_online.codigo_limite_total' AND criado_em > now() - interval '15 minutes'`.execute(trx)).rows;
       expect(alertas).toEqual([{ para_cargos: ["dono", "administrador", "gerente_geral", "gerente"], natureza: "alerta" }]);
     });
@@ -455,11 +466,11 @@ describe("limite de tentativas no banco (vale contra a loja comprometida)", () =
     await loja.connection().execute(async (cx) => {
       await sql`BEGIN`.execute(cx);
       try {
-        const t = await tentar(cx, c.contaId, g.codigo);
+        const t = await tentar(cx, c.contaId, g.codigo, true);
         // Na mesma transação, com o código certo: "não" (a tentativa ainda pode ser desfeita).
-        expect(await usar(cx, t!, c.contaId)).toEqual({ ligou: false, vinculo_id: null });
+        expect(await usar(cx, t!, c.contaId, true)).toEqual({ ligou: false, vinculo_id: null });
         // E não dá para tentar de novo na mesma transação (medir o limite e desfazer).
-        await expect(tentar(cx, c.contaId, errado(g.codigo))).rejects.toThrow(/Uma tentativa de código por transação/);
+        await expect(tentar(cx, c.contaId, errado(g.codigo), true)).rejects.toThrow(/Uma tentativa de código por transação/);
       } finally {
         await sql`ROLLBACK`.execute(cx);
       }

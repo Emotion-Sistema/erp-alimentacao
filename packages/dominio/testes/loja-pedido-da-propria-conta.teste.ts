@@ -281,18 +281,28 @@ const corpoDoPedido = () => ({
  * A loja invadida: o mesmo INSERT do pedido online, mas trocando o segredo da sessão desta transação logo antes (o código
  * da loja confere a sessão antes; quem tem o SQL da loja pula essa conferência e grava direto).
  */
-async function comOSegredoTrocadoNoPedido<T>(segredo: string, fn: () => Promise<T>): Promise<T> {
+async function comOSegredoTrocadoNoPedido(segredo: string, fn: () => Promise<unknown>): Promise<void> {
   const original = pg.Client.prototype.query as (...a: unknown[]) => Promise<unknown>;
+  let doBanco: unknown = null;
   pg.Client.prototype.query = function (this: pg.Client, ...args: unknown[]) {
     if (typeof args[0] === "string" && args[0].trimStart().startsWith("INSERT INTO loja_pedido ("))
-      return original.apply(this, ["SELECT set_config('erp.loja_sessao', $1, true)", [segredo]]).then(() => original.apply(this, args));
+      return original
+        .apply(this, ["SELECT set_config('erp.loja_sessao', $1, true)", [segredo]])
+        .then(() => original.apply(this, args))
+        .catch((e: unknown) => {
+          doBanco = e;
+          throw e;
+        });
     return original.apply(this, args);
   } as typeof pg.Client.prototype.query;
   try {
-    return await fn();
+    // O código da loja traduz a recusa ("Entre de novo"); o que vale aqui é a recusa do próprio banco, guardada acima.
+    await fn().catch(() => undefined);
   } finally {
     pg.Client.prototype.query = original as typeof pg.Client.prototype.query;
   }
+  if (doBanco === null) throw new Error("o banco aceitou o pedido");
+  throw doBanco;
 }
 const pedidosDa = (contaId: number) => conta(sql`SELECT 1 FROM loja_pedido WHERE conta_id = ${contaId}`);
 
@@ -355,3 +365,28 @@ describe("em nome de outro cliente (o ataque da revisão do PR 797)", () => {
     expect(await conta(sql`SELECT 1 FROM loja_codigo_tentativa WHERE conta_id = ${vitima.contaId}`)).toBe(1);
   });
 });
+
+describe("L1 da revisão do PR 797: a sessão nula na linha", () => {
+  it("a inscrição das ofertas e a dos avisos do pedido da conta, sem a sessão na linha: recusadas logo na regra da loja", async () => {
+    const m = await membroComOfertas();
+    const a = aparelhoFalso().inscricao;
+    // Sem sessão nenhuma nesta transação e sem a sessão na linha ("nula com nula", que antes passava pela regra da loja).
+    await recusado(
+      comSegredos(
+        {},
+        sql`INSERT INTO clube_ofertas_inscricao (conta_id, sessao_id, endpoint, p256dh, auth, endpoint_resumo)
+          VALUES (${m.contaId}, NULL, ${a.endpoint}, ${a.keys.p256dh}, ${a.keys.auth}, sha256(convert_to(${`loja-aviso:${a.endpoint}`}, 'UTF8')))`,
+      ),
+    );
+    const { acompanhar } = await pagarPedidoOnline(loja, corpoDoPedido(), { contaId: m.contaId, segredoDaConta: m.segredo }, pix);
+    const pedido = (await sql<{ id: number }>`SELECT loja_pedido_id AS id FROM loja_pedido_link WHERE resumo = sha256(convert_to(${`loja-acompanhar:${acompanhar}`}, 'UTF8'))`.execute(db)).rows[0]!.id;
+    await recusado(
+      comSegredos(
+        { link: acompanhar },
+        sql`INSERT INTO loja_aviso_inscricao (loja_pedido_id, sessao_id, endpoint, p256dh, auth, endpoint_resumo, etapa_inicial)
+          VALUES (${pedido}, NULL, ${a.endpoint}, ${a.keys.p256dh}, ${a.keys.auth}, sha256(convert_to(${`loja-aviso:${a.endpoint}`}, 'UTF8')), 'aguardando')`,
+      ),
+    );
+  });
+});
+

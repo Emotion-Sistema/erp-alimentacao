@@ -43,7 +43,7 @@ import {
   type MotivoInternoDoNaEntrega,
 } from "./loja-online";
 import { FORMAS_NA_ENTREGA, trocoDe, TROCO_MAXIMO_CENTAVOS, type PagarNaEntregaDoPedido } from "./entregas-na-entrega-comum";
-import { travarConveniosDaConta } from "./cliente-conta";
+import { sessaoTerminouNoMeio, travarConveniosDaConta } from "./cliente-conta";
 import { gravarItensDePremio, premioNaEntregaRecusado, PREMIOS_SO_NA_LOJA, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
 import { PRESENTE_MUDOU_AGORA, PRESENTE_SO_NA_LOJA, presenteNaEntregaRecusado, presenteRecusado } from "./clube-presentes";
 import { textoDosPontos } from "./clube-pontos-comum";
@@ -639,6 +639,11 @@ export async function pagarPedidoOnline(
           ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}, ${troca.pontos}, ${troca.centavos},
           ${rev.desconto?.tipo === "presente" ? (presente?.presenteId ?? null) : null}, ${corpoResumo})
         RETURNING id`.execute(trx)
+        // A sessão terminou no meio do "Pagar" (outra aba saiu): a mesma resposta da sessão terminada (S8g, 0237).
+        .catch((e: unknown) => {
+          if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", SESSAO_TERMINOU);
+          throw e;
+        })
     ).rows[0]!.id;
     await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${lojaPedidoId})`.execute(trx);
     // 7a. Para quem é cada item (Clube, parte 5 da 0072, H32 e H34): só quando a conta é membro ativo com alergia registrada.
