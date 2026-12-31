@@ -376,6 +376,109 @@ describe("4. o estoque: só a baixa do pedido", () => {
   });
 });
 
+describe("4b. o estoque pela diferença desta transação (Segurança S11d, migração 0244)", () => {
+  const NO_FIM = /só fecha a transação com o saldo igual às linhas e o total do item igual aos saldos/;
+  async function itemComSaldo(nome: string) {
+    const ing = (await salvarIngrediente(db, gerente, { nome: `${nome} S11d ${s}`, unidadeBase: "g", area: "cozinha" })).id;
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: ing, quantidade: "1000", local: "em_uso", valorCentavos: 3_000 }] });
+    const e = (await sql<{ id: number; q: string; v: string }>`SELECT id, quantidade::text AS q, valor_centavos::text AS v FROM estoque_item WHERE ingrediente_id = ${ing}`.execute(db)).rows[0]!;
+    const lote = (await sql<{ id: number; area: string }>`SELECT lote_id AS id, area FROM estoque_saldo WHERE item_id = ${e.id} LIMIT 1`.execute(db)).rows[0]!;
+    return { item: e.id, q: e.q, v: e.v, lote: lote.id, area: lote.area };
+  }
+  const movimento = async (trx: Banco, pedidoId: number) =>
+    (await sql<{ id: string }>`INSERT INTO estoque_movimento (tipo, autor_id, motivo, origem_tipo, origem_id) VALUES ('consumo', ${tecnico}, 'venda', 'pedido', ${String(pedidoId)}) RETURNING id::text`.execute(trx)).rows[0]!.id;
+
+  it("a baixa certa (saldo, linha, item do movimento e total) passa a conferência do fim; o worker não lê as anotações", async () => {
+    const x = await itemComSaldo("Certa");
+    const pedidoId = await pedidoDoCaixa();
+    // A conferência do fim roda já (SET CONSTRAINTS ALL IMMEDIATE) e a transação volta: o estoque dos outros arquivos fica igual
+    // (a baixa de verdade também acerta a reposição, que este teste não faz).
+    const sobra = await worker
+      .transaction()
+      .execute(async (trx) => {
+      const mov = await movimento(trx, pedidoId);
+      await sql`UPDATE estoque_saldo SET quantidade = quantidade - 10 WHERE lote_id = ${x.lote} AND area = ${x.area} AND local = 'em_uso' AND NOT bloqueado`.execute(trx);
+      await sql`INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade, automatica)
+        VALUES (${mov}::bigint, ${x.item}, ${x.lote}, ${x.area}, 'em_uso', false, -10, false)`.execute(trx);
+      await sql`INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois)
+        VALUES (${mov}::bigint, ${x.item}, -10, 0, ${x.q}::numeric - 10, ${x.v}::bigint)`.execute(trx);
+      await sql`UPDATE estoque_item SET quantidade = quantidade - 10 WHERE id = ${x.item}`.execute(trx);
+        // Se alguma conta não fechasse, o erro sairia aqui (e não o "volta").
+        await sql`SET CONSTRAINTS ALL IMMEDIATE`.execute(trx);
+        throw Object.assign(new Error("volta"), { passou: true });
+      })
+      .catch((e: Error & { passou?: boolean }) => {
+        if (!e.passou) throw e;
+        return e.passou;
+      });
+    expect(sobra).toBe(true);
+    // O worker nem lê as anotações (só os gatilhos gravam e leem).
+    await expect(sql`SELECT count(*) FROM estoque_diferenca`.execute(worker)).rejects.toThrow(/permission denied/);
+  });
+
+  it("L1: o movimento e o item do movimento com -10, sem linha e sem mudar o total: recusado no fim", async () => {
+    const x = await itemComSaldo("Sem linha");
+    const pedidoId = await pedidoDoCaixa();
+    await expect(
+      worker.transaction().execute(async (trx) => {
+        const mov = await movimento(trx, pedidoId);
+        await sql`INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois)
+          VALUES (${mov}::bigint, ${x.item}, -10, 0, ${x.q}::numeric - 10, ${x.v}::bigint)`.execute(trx);
+      }),
+    ).rejects.toThrow(/estoque_movimento_item recusado/);
+    // E com o total do item mudado junto, sem saldo nem linha: o total não fecha com os saldos.
+    await expect(
+      worker.transaction().execute(async (trx) => {
+        const mov = await movimento(trx, pedidoId);
+        await sql`INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois)
+          VALUES (${mov}::bigint, ${x.item}, -10, 0, ${x.q}::numeric - 10, ${x.v}::bigint)`.execute(trx);
+        await sql`UPDATE estoque_item SET quantidade = quantidade - 10 WHERE id = ${x.item}`.execute(trx);
+      }),
+    ).rejects.toThrow(NO_FIM);
+    // O total do item mudado em outra quantia que a do item do movimento desta transação: recusado na hora (pela anotação do
+    // item do movimento, sem procurar no histórico do item).
+    await expect(
+      worker.transaction().execute(async (trx) => {
+        const mov = await movimento(trx, pedidoId);
+        await sql`INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois)
+          VALUES (${mov}::bigint, ${x.item}, -10, 0, ${x.q}::numeric - 10, ${x.v}::bigint)`.execute(trx);
+        await sql`UPDATE estoque_item SET quantidade = quantidade - 500 WHERE id = ${x.item}`.execute(trx);
+      }),
+    ).rejects.toThrow(/só mexe no estoque pela baixa do pedido desta transação \(estoque_item recusado\)/);
+    expect((await sql<{ q: string }>`SELECT quantidade::text AS q FROM estoque_item WHERE id = ${x.item}`.execute(db)).rows[0]!.q).toBe(x.q);
+  });
+
+  it("o saldo mexido além da linha (a linha certa e o saldo a mais): recusado no fim", async () => {
+    const x = await itemComSaldo("A mais");
+    const pedidoId = await pedidoDoCaixa();
+    await expect(
+      worker.transaction().execute(async (trx) => {
+        const mov = await movimento(trx, pedidoId);
+        await sql`UPDATE estoque_saldo SET quantidade = quantidade + 500 WHERE lote_id = ${x.lote} AND area = ${x.area} AND local = 'em_uso' AND NOT bloqueado`.execute(trx);
+        await sql`INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade, automatica)
+          VALUES (${mov}::bigint, ${x.item}, ${x.lote}, ${x.area}, 'em_uso', false, -10, false)`.execute(trx);
+        await sql`INSERT INTO estoque_movimento_item (movimento_id, item_id, quantidade, valor_centavos, quantidade_depois, valor_depois)
+          VALUES (${mov}::bigint, ${x.item}, -10, 0, ${x.q}::numeric + 490, ${x.v}::bigint)`.execute(trx);
+      }),
+    ).rejects.toThrow(NO_FIM);
+  });
+
+  it("L2: o xid8 do xmin na volta do contador (2^32): a mesma volta, a anterior, o ponto de volta e antes da primeira", async () => {
+    const V = 4294967296n;
+    const conta = async (xmin: bigint, atual: bigint) =>
+      (await sql<{ r: string | null }>`SELECT worker_xid8_do_xmin(${String(xmin)}::xid, ${String(atual)}::xid8)::text AS r`.execute(db)).rows[0]!.r;
+    expect(await conta(5n, 3n * V + 10n)).toBe(String(3n * V + 5n));
+    expect(await conta(10n, 3n * V + 10n)).toBe(String(3n * V + 10n));
+    // Logo depois da volta: o xmin grande é da volta anterior (antes, dava um número maior que o atual).
+    expect(await conta(V - 5n, 3n * V + 10n)).toBe(String(2n * V + V - 5n));
+    // O ponto de volta (SAVEPOINT) da própria transação: um pouco maior que o atual, na mesma volta.
+    expect(await conta(12n, 3n * V + 10n)).toBe(String(3n * V + 12n));
+    expect(await conta(3n, 3n * V + V - 2n)).toBe(String(4n * V + 3n));
+    // Na primeira volta, um xmin da "volta anterior" não é de transação nenhuma.
+    expect(await conta(V - 5n, 100n)).toBeNull();
+  });
+});
+
 describe("5. os testes das tarefas do worker entram com o login dele", () => {
   it("bancoDoPapel(db, \"erp_worker\") é o login de verdade: session_user é o worker, e RESET ROLE não vira superusuário", async () => {
     const w = await bancoDoPapel(db, "erp_worker");

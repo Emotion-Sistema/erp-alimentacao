@@ -794,6 +794,12 @@ export const PERMISSOES_DAS_TABELAS = `
         IF to_regprocedure(t) IS NOT NULL THEN EXECUTE format('GRANT EXECUTE ON ROUTINE %s TO erp_worker', to_regprocedure(t)); END IF;
       END LOOP;
     END $s11$;
+    -- As anotações da diferença do estoque (migração 0244): só os gatilhos (SECURITY DEFINER) gravam; nenhum papel grava nem lê.
+    DO $s11d0244$ BEGIN
+      IF to_regclass('public.estoque_diferenca') IS NOT NULL THEN
+        REVOKE ALL ON estoque_diferenca FROM erp_app, erp_worker;
+      END IF;
+    END $s11d0244$;
     -- Segurança S11b (L3): nas tabelas, o worker grava só onde a lista diz (ESCRITAS_DO_WORKER). Fica no FIM: de tudo o que as
     -- permissões de cima deram ao worker em INSERT, UPDATE e DELETE (também por coluna), sai o que a lista não tem; uma tabela
     -- nova, que não está na lista, fica sem escrita. O que fica é o que as de cima deram E a lista tem: num banco de antes (os

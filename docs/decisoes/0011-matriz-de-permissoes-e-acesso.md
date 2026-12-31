@@ -1173,3 +1173,52 @@ com a cobrança).
 **Para o futuro.** Uma tarefa nova do worker que grave pagamento, fim de pedido, auditoria em nome de uma pessoa ou
 movimento de estoque de outro tipo precisa da linha dela no gatilho da 0242. Sem isso, o teste dela (com o login do worker)
 fica vermelho.
+
+## Adendo S11d (31/12/2026): o estoque conferido pela diferença desta transação, sem somar o histórico (migração 0244)
+
+**O achado (3ª rodada da revisão do PR 812).**
+- **M1, desempenho.** No fim da transação, as regras do estoque do worker (0242) e da loja (0208) somavam todas as linhas do
+  pedaço do saldo e todos os saldos do item. Na hora, procuravam o item do movimento em todo o histórico do item. O custo
+  crescia com o histórico de cada ingrediente.
+- **L1.** O worker gravava o movimento e o item do movimento com -10, sem linha e sem mudar o total.
+- **L2.** `worker_desta_transacao` não tratava a volta do contador de xid (2^32).
+
+**A correção.**
+- **As anotações da transação** (`estoque_diferenca`). Gatilhos SECURITY DEFINER, um para o worker e um para a loja, anotam
+  cada mudança de saldo, linha, total do item e item do movimento:
+  - no pedaço do saldo: a mudança do saldo menos as linhas desta transação nele;
+  - no item: a mudança do total menos a dos saldos dele.
+
+  No fim da transação (gatilho adiado), cada anotação tem de fechar em zero e então sai. O item do movimento do worker tem de
+  ser a soma das linhas dele no movimento (L1). Nenhum papel grava nem lê a tabela.
+- **Sem histórico.** O total do item é conferido na hora pelo item do movimento desta transação, achado pela anotação e não
+  pelo histórico do item. As somas que ficaram são só as das linhas do próprio movimento.
+- **A loja.** A regra da 0208 tinha as mesmas somas e passou a usar as anotações. O comportamento ficou o mesmo, com as
+  mesmas mensagens, inclusive a conferência da ficha (0213) recusando primeiro o item do movimento sem linha.
+- **L2.** O xid8 do xmin agora sai da diferença com sinal, nos 32 bits, até o xid8 atual (`worker_xid8_do_xmin`, testável
+  sozinho). O xmin da volta anterior tira uma volta (2^32). O xid de um ponto de volta (SAVEPOINT), um pouco maior que o da
+  transação, fica na mesma volta. A primeira tentativa, que só tirava a volta quando passava do atual, recusava a baixa de
+  verdade do worker, feita dentro de um ponto de volta.
+
+**Medidas** (o cenário do revisor: 40 ingredientes com 30 mil movimentos anteriores cada; a baixa do worker, com o login dele,
+como a do `Lancamento`; mediana de 5 a 7 rodadas, numa máquina com outras sessões):
+
+| | 30 mil movimentos por ingrediente | 60 mil | 90 mil |
+|---|---|---|---|
+| sem os gatilhos (o dono) | 6 ms | 6 a 10 ms | |
+| antes (0242) | 752 ms | 1468 ms (1954 ms com a máquina mais carregada) | |
+| depois (0244) | 44 ms | 42 a 60 ms | 61 a 63 ms |
+
+A segunda linha do "depois" é da versão final, com a máquina carregada (carga de 15 a 27 em 4 processadores).
+O tempo não depende mais do histórico.
+
+**Testes.** `worker-linhas.teste.ts` ganhou:
+- a baixa certa passando pela conferência do fim (e voltando, para não mexer no estoque dos outros arquivos);
+- L1, nas duas formas: o item do movimento sem linha; e com o total mudado sem saldo;
+- o saldo mexido além da linha;
+- L2, com o cálculo sozinho: a mesma volta, a anterior, o ponto de volta e antes da primeira.
+
+`migracao-0244.teste.ts`: ida, volta exata e ida de novo. O ensaio confere a lista exata dos 22 gatilhos do worker.
+
+**Para o futuro.** Uma regra nova que confira o estoque no fim da transação usa as anotações (`estoque_diferenca`), nunca
+uma soma do histórico.
