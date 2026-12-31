@@ -334,7 +334,10 @@ export const RESOLVIDO_PELO_SISTEMA_EM = sql<Date | null>`(CASE WHEN a.tipo = 't
   WHEN a.tipo = 'fin.conta_pagar.motoboy_demorando' THEN fin_motoboy_demora_resolvida_em(a.id)
   -- O dia do online ou do totem que não entrou no Faturamento (migração 0224, E30 PR 10): o lançamento daquele dia nasceu (o de
   -- demora, também quando vem o das 3 falhas).
-  WHEN a.tipo IN ('fin.sem_caixa.falhou', 'fin.sem_caixa.demorando') THEN fin_sem_caixa_aviso_resolvido_em(a.id) END)`;
+  WHEN a.tipo IN ('fin.sem_caixa.falhou', 'fin.sem_caixa.demorando') THEN fin_sem_caixa_aviso_resolvido_em(a.id)
+  -- As vendas no cartão de um lançamento que não viraram valor a receber (migração 0229, E30 PR 11): nada mais falta daquele
+  -- lançamento (o de demora, também quando vem o das 3 falhas).
+  WHEN a.tipo IN ('fin.recebivel.falhou', 'fin.recebivel.demorando') THEN fin_recebivel_aviso_resolvido_em(a.id) END)`;
 
 /**
  * O contador de um aviso que agrupou vezes repetidas (migração 0088: as recusas contra um sócio investidor e os logins

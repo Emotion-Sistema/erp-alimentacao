@@ -21,6 +21,7 @@ import {
   lancarComprasRecebidas,
   lancarPrestacoesDosMotoboys,
   lancarPagamentosSemCaixa,
+  lancarValoresAReceber,
   gerarContasDasDespesasFixas,
   avisarVencimentosDasContasAPagar,
   avisarParados,
@@ -220,6 +221,20 @@ await agendarTarefas(boss, fuso, [
       const r = await lancarPagamentosSemCaixa(db);
       if (r.atrasados > 0) log("aviso", "dia do online ou do totem há mais de 24 horas sem entrar no Faturamento: o financeiro foi avisado (o sistema continua tentando)", r);
       else if (r.lancados + r.compensacoes + r.falhas + r.passageiras > 0) log("info", "pagamentos sem caixa lançados no financeiro", r);
+    },
+  },
+  // Os valores a receber do cartão (E30 PR 11, H16 com a resposta R4): cada venda no cartão (débito, crédito e vales, no caixa e
+  // sem caixa) que entrou no financeiro vira um valor a receber uma vez só (a chave é o próprio fato, sob a trava do lançamento),
+  // com o previsto pela taxa cadastrada (sem cadastro: "taxa não cadastrada"); quando o cadastro muda, o previsto é calculado
+  // de novo. De 5 em 5 minutos e ao subir.
+  {
+    fila: "financeiro-valores-a-receber",
+    horario: "*/5 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await lancarValoresAReceber(db);
+      if (r.atrasados > 0) log("aviso", "venda no cartão há mais de 24 horas sem virar valor a receber: o financeiro foi avisado (o sistema continua tentando)", r);
+      else if (r.criados + r.recalculados + r.falhas + r.passageiras > 0) log("info", "valores a receber do cartão calculados", r);
     },
   },
   // Validade por lote (D1 e D7). Só avisa com a loja em turno (o aviso vale até o fim do turno); cada lote avisa uma vez por
