@@ -25,7 +25,8 @@ export default async function Pagina() {
       app={pode(ator.cargoAtivo, "auditoria.ver") ? "gestao" : "financeiro"}
       exige="financeiro.ver"
     >
-      <ContasAPagar usuarioId={ator.usuarioId} />
+      {/* O link para o movimento do sócio (E30 PR 9b) só para quem vê o movimento dos sócios (os sócios e o programador). */}
+      <ContasAPagar usuarioId={ator.usuarioId} podeVerSocios={pode(ator.cargoAtivo, "financeiro.socios")} />
     </Casca>
   );
 }

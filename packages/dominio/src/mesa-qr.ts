@@ -68,6 +68,14 @@ const FORMATO_DO_CODIGO = /^[A-Za-z0-9_-]{32}$/;
 
 const resumo = (texto: string) => createHash("sha256").update(texto, "utf8").digest();
 const segredoNovo = () => randomBytes(24).toString("base64url");
+/**
+ * O segredo do celular nesta transação (Segurança S8c, migração 0223): a loja só grava o evento ("Confirmar com o atendente",
+ * "Chamar o atendente") e só lança, muda ou tira o item da mesa da sessão cujo segredo ela tem. O banco confere o resumo; o valor
+ * vale só até o fim da transação.
+ */
+async function comOSegredoDoCelular(trx: Banco, segredo: string): Promise<void> {
+  await sql`SELECT set_config('erp.loja_mesa', ${segredo}, true)`.execute(trx);
+}
 
 // ---------------------------------------------------------------- gestão: gerar o QR
 
@@ -599,6 +607,8 @@ async function travarDoCelular(trx: Banco, codigo: unknown, segredo: unknown): P
   const m = await mesaDoCodigo(trx, codigo);
   const s0 = await sessaoDoCelular(trx, m.qrId, segredo);
   if (!s0) throw new ErroDeRegra("nao_autenticado", SAIU_DA_MESA);
+  // Tudo o que o celular grava nesta transação é dele: o banco confere o segredo (Segurança S8c, migração 0223).
+  await comOSegredoDoCelular(trx, segredo as string);
   const p = (await sql<Omit<LinhaDoPedido, "fechado">>`SELECT id, unidade_id, canal FROM pedido WHERE id = ${s0.pedidoId} FOR UPDATE`.execute(trx)).rows[0]!;
   // Conta paga (RC-21): os celulares saem da mesa na hora.
   if ((await pedidoFechado(trx, p.id)) || (await contaQuitada(trx, p.id)) || (await removida(trx, s0.id))) throw new ErroDeRegra("nao_autenticado", SAIU_DA_MESA);
@@ -757,6 +767,7 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
       // (a) Este motivo já tem aviso em aberto: é só a repetição dele, nada novo (nem gravado: o último chamado gravado, se for
       // outro motivo ainda sem aviso, continua sendo o que a volta dos calados avisa).
       if (abertos.some((a) => a.motivo === d.motivo)) return { chamou: true };
+      await comOSegredoDoCelular(trx, segredo as string);
       const chamadoId = (
         await sql<{ id: string }>`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${s.id}, 'chamou', ${d.motivo}) RETURNING id::text`.execute(trx)
       ).rows[0]!.id;

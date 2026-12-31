@@ -1,0 +1,21 @@
+/* Movimento dos sócios (E30 PR 9b): só o que é desta tela, com as variáveis do tema (decisão 0028). */
+.sc-caminho {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio);
+  min-width: 0;
+}
+.sc-opcao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+@media (max-width: 40rem) {
+  .sc-opcao {
+    min-height: 48px;
+  }
+}

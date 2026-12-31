@@ -21,32 +21,14 @@ import { ErroDeRegra } from "./erros";
 import { CODIGO_JA_GRAVADO, LIMITES_DA_CONTA_A_PAGAR as L } from "./financeiro-contas-a-pagar-comum";
 import { exigir, type Ator } from "./sessao";
 import { validar } from "./validar";
+import { TIPOS_DE_MOVIMENTO_DO_SOCIO, type MovimentoDoSocio, type MovimentoDosSocios, type TipoDeMovimentoDoSocio } from "./financeiro-socios-comum";
+
+export * from "./financeiro-socios-comum";
 
 const MAIOR_ID = 2_147_483_647;
 const ALVO = "fin_socio_movimento";
-export const TIPOS_DE_MOVIMENTO_DO_SOCIO = ["aporte", "retirada", "pro_labore"] as const;
-export type TipoDeMovimentoDoSocio = (typeof TIPOS_DE_MOVIMENTO_DO_SOCIO)[number];
-export const NOME_DO_MOVIMENTO_DO_SOCIO: Readonly<Record<TipoDeMovimentoDoSocio, string>> = { aporte: "Aporte", retirada: "Retirada", pro_labore: "Pró-labore" };
 /** Quantos movimentos a lista mostra (os totais somam todos do período). */
 export const MOVIMENTOS_POR_LISTA = 500;
-
-export type MovimentoDoSocio = {
-  id: number;
-  socioId: number;
-  socio: string;
-  tipo: TipoDeMovimentoDoSocio;
-  valorCentavos: number;
-  dia: string;
-  contaFinanceiraId: number | null;
-  contaFinanceira: string | null;
-  contaPagarId: number | null;
-  descricao: string;
-  por: string;
-  em: string;
-  estorno: { motivo: string; por: string; em: string } | null;
-};
-export type TotaisDoSocio = { socioId: number; socio: string; aporteCentavos: number; retiradaCentavos: number; proLaboreCentavos: number };
-export type MovimentoDosSocios = { de: string; ate: string; movimentos: MovimentoDoSocio[]; totais: TotaisDoSocio[]; socios: { id: number; nome: string }[]; cortada: boolean };
 
 const bemFormado = (v: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(v);
 const texto = (oQue: string, min: number, max: number) =>
