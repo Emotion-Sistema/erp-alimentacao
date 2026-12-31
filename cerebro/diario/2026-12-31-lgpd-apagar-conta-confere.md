@@ -30,3 +30,31 @@
   - depois de gravar, `verContaDoCliente(...)!` pode devolver nulo, se a sessão terminou logo depois. A resposta seria vazia,
     mas a mudança ficou.
   - Nenhuma das duas diz que fez o que não fez; ficam para um PR depois do S8g.
+
+## Parte 2: a correção, o carrinho e os leves do PR 803 (`fix/lgpd-mudar-dados-corrida`, migração 0240)
+- **Correção dos dados** (`mudarDadosDoCliente`): traduz a sessão terminada (nunca o erro cru) e monta a resposta, a conta
+  como ficou, DENTRO da transação. Se a sessão terminar no meio, nada fica gravado e a pessoa entra de novo; nunca "mudou" com
+  a resposta vazia.
+- **Carrinho** (`guardarNaContaDoCliente`): o S8g já traduzia a sessão terminada. Faltava conferir o carrinho guardado: o
+  `loja_conta_guardar_carrinho` nulo (sem sessão) agora pede para entrar de novo, em vez de "ok".
+- **L1:** o "Apagar" confere no banco só quando a função volta sem o e-mail. Se a transação terminou bem, responde "apagada"
+  direto: as funções do Clube, dos vínculos e dos pedidos só agem com o fim gravado e sem dados.
+- **L2:** o comentário de `contaApagadaNoBanco` está certo agora.
+- **L3:** atraso variável (0 a 15 ms) no "Sair" das corridas naturais.
+- **Migração 0240:** `loja_conta_esta_apagada(conta)`, só de leitura, no lugar de `loja_conta_apagar_vinculos` como
+  conferência. Ela olha o fim, `cliente_dados`, o cadastro do Clube, as alergias e a participação sem o fim.
+  - É SECURITY DEFINER com o caminho de busca fixo; nada para PUBLIC; a loja executa.
+  - Entra numa lista nova, `FUNCOES_DA_LOJA_COM_CONDICAO`, com `to_regprocedure`, para o teste da 0203 (que aplica as
+    permissões de hoje num banco que vai só até a 0203) não quebrar. Também está no ensaio da homologação e no
+    `loja-papel.teste.ts`.
+- **Testes:**
+  - `migracao-0240.teste.ts`, com os dados gravados antes da ida: 7 casos de conta, nada muda, a volta exata e a ida de novo;
+  - em `lgpd-apagar-conta-confere.teste.ts`: 3 corridas forçadas na correção (antes de mudar, antes do evento, antes de ler a
+    resposta), 1 no carrinho e 12 corridas naturais "Sair" x "Mudar".
+- **Sabotagens**, desfeitas por cópia, todas vermelhas:
+  1. a função sem as alergias;
+  2. a conferência sempre "sim";
+  3. a correção como antes;
+  4. o carrinho sem conferir.
+- **Rodadas:** a pasta `packages/banco/testes`, mais `lgpd`, `loja*`, `clube*` e `papel*` do domínio, mais `apps/loja/testes`:
+  1287 passaram. Depois do merge com o 805 e o 807, os testes da 0235, da 0238, do worker e dos papéis: 76 passaram.
