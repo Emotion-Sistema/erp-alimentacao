@@ -1390,3 +1390,100 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   recusada com dados e com uma importação gravada ao mesmo tempo.
 - 24 sabotagens (uma por regra, num worktree separado, desfeitas por cópia): todas deixaram algum teste vermelho.
 - `apps/gestao/testes/matriz-api.teste.ts`: as cinco rotas, cargo por cargo.
+
+## Adendo do PR 14 (31/12/2026): a conciliação do extrato (H8 e H21 do plano)
+### Decisão
+- Migração **0239** (conferida livre na main, nos PRs abertos, nas branches e nos worktrees): `fin_conciliacao` (o par: o tipo,
+  quantos itens, o valor do extrato, o valor do sistema, a diferença calculada pelo banco, a observação, a origem, quem e quando),
+  `fin_conciliacao_linha` (as linhas do extrato do par, **pelo ID da linha**, não pela chave), `fin_conciliacao_item` (os pagamentos
+  ou os valores a receber; o valor de cada um e a versão do previsto usada são do banco), `fin_conciliacao_desfeita` (desfazer, com
+  motivo) e a vista `fin_conciliacao_vigente`. Tudo só por inserção (gatilhos recusam mudar, apagar e truncar). A volta é exata (as
+  regras de antes voltam como estavam) e recusada com qualquer conciliação gravada.
+- **Os pares:** `baixa` (a saída da conta e um ou mais pagamentos de contas a pagar que saíram DESTA conta; o valor do sistema é o
+  total pago, principal + juros + multa − desconto, com o sinal de saída); `recebivel` (a entrada e um ou mais valores a receber do
+  cartão e do vale; o líquido previsto que vale na hora, ou o bruto quando a taxa não está cadastrada); `deposito_cofre` (a entrada
+  que é o dinheiro do cofre depositado, D130); `transferencia` (a saída de uma conta e a entrada noutra conta da loja: o repasse do
+  Mercado Pago para o banco, D131).
+- **A sugestão (H8):** valor exato e dia perto: até 3 dias úteis no pagamento e na transferência, até 2 dias úteis da data
+  prevista no cartão (D133). Os grupos (D129): os pagamentos do mesmo dia da conta; os valores a receber da mesma data prevista
+  (todos do dia, os da mesma maquininha e forma, e os da mesma bandeira). **Nada concilia sozinho:** a pessoa confirma um par, ou
+  "confirmar os exatos" (valor e dia iguais, a única sugestão da linha, e nenhum item disputado por outra sugestão; D137).
+- **As divergências (D135):** sem par no sistema (a linha sem conciliação há mais de 5 dias úteis, até hoje no dia da loja); sem
+  par no extrato (o pagamento ou o valor a receber sem conciliação com mais de 5 dias úteis antes do último dia de extrato
+  importado da conta); valor diferente (a conciliação em vigor com diferença, D134).
+- **Desfazer (H21):** um registro novo, com motivo, uma vez por conciliação; a linha e os itens ficam livres para outra (na
+  "geração" seguinte, como a chave da 0232). Nada se apaga.
+- **O banco confere:** a linha é uma que vale (`fin_extrato_linha_valida`) e da loja; o cabeçalho, as linhas e os itens entram na
+  mesma transação; a linha `par` só na transferência, de outra conta; o pagamento é da loja, não estornado, e saiu da conta da
+  linha; o valor a receber é da loja; os valores e a quantidade de itens batem (no fim da transação, e a cada comando para os itens,
+  também com SET CONSTRAINTS ALL IMMEDIATE); a diferença só no pagamento e no valor a receber, com observação, e nunca no "exatos";
+  **uma linha, um pagamento ou um valor a receber em uma só conciliação em vigor**; só READ COMMITTED.
+- **A trava:** conciliar, desfazer, importar e estornar uma importação pegam a MESMA trava `pg_advisory_xact_lock(hashtext('fin_extrato:'
+  || unidade))` (no domínio e nos gatilhos) e entram um depois do outro; o segundo vê o primeiro. **Estornar a importação com linha
+  conciliada em vigor é recusado** ("desfaça as conciliações antes"), dentro da mesma trava. **Estornar o pagamento conciliado também
+  é recusado** (D136), com a conta a pagar travada (a conciliação do pagamento trava a conta a pagar para ler, o estorno para mudar).
+- **Permissões (H26 do plano, sem ação nova):** ver com `financeiro.ver`; conciliar, confirmar os exatos e desfazer com
+  `financeiro.gerenciar` (sócios, administrador, financeiro e programador). Caixa, gerente que não é sócio, supervisor e os outros não
+  veem nada (decisão 0041), com a recusa na auditoria. Auditoria com o alvo `fin_conciliacao` (regra `fin_`). A gestão grava por
+  coluna (sem o número, a hora, a diferença, o valor do item, a versão do previsto nem a geração); **nada roda no worker**, que não lê
+  nem grava a conciliação; a loja, o totem e o site não leem (as três listas do `ensaio-local.sh`).
+- Rotas: `GET /api/financeiro/conciliacao` (a visão de uma conta num período), `POST /api/financeiro/conciliacao` (conciliar um par;
+  201, ou 200 no clique repetido), `POST .../exatos` (confirmar os exatos) e `POST .../desfazer`. **Sem tela** (a tela é o PR 15).
+- **Leves do PR 787** (em `incompletasDepoisDoEstorno`): L1, a importação com divergência entra no aviso mesmo sem o período cruzar
+  (a linha divergente tem outro dia); L2, o arquivo de cada candidata vem à parte, uma de cada vez (nunca todos juntos na memória);
+  L3, a que não dá para ler de novo não pula em silêncio: vem em `naoConferidas` e no aviso ("confira se ela ficou incompleta").
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D129. N para 1:** uma linha do extrato com vários itens do mesmo tipo (o repasse que junta as vendas de um dia; um débito que
+  pagou várias contas), até 500. Nunca o contrário (um item em várias linhas): o pagamento em partes já são pagamentos separados
+  (PR 4). Pagamento e valor a receber misturados na mesma linha, não.
+- **D130. O depósito do cofre:** o sistema ainda não registra o depósito antes do extrato (a H10 fala de uma transferência lançada
+  pelo financeiro, que ainda não existe). Aqui a própria conciliação é o registro: a linha de entrada é marcada como o dinheiro do
+  cofre (o fluxo de caixa, PR 17, lê). Por isso não há sugestão automática (não há valor do sistema para comparar) e nunca entra no
+  "confirmar os exatos". Só entrada; o saque do banco para o cofre fica de fora. Quando o depósito for lançado antes (PR próprio),
+  ele vira um item e ganha a sugestão.
+- **D131. O repasse do Mercado Pago e as transferências entre contas:** um par de duas linhas de extrato (a saída numa conta e a
+  entrada noutra da loja), com o mesmo valor e o sinal trocado, até 3 dias úteis; as duas linhas ficam ocupadas. Precisa do extrato
+  das duas contas importado. As vendas no cartão que caem na conta do Mercado Pago são valores a receber (o par `recebivel`), não
+  transferência.
+- **D132. O valor a receber não tem conta de destino** (a taxa diz só a empresa, PR 11): concilia com a linha de qualquer conta de
+  banco da loja; o "sem par no extrato" dele aparece na visão de cada conta que tem extrato importado depois da data prevista.
+- **D133. Dia útil** é de segunda a sexta, sem feriado (não inventamos calendário, como a D77); a folga cobre o feriado. "Exata" é
+  valor e dia iguais; um dia útil de distância já não é exata (a pessoa confirma o par sozinho).
+- **D134. Valor diferente:** só no pagamento e no valor a receber, sempre com observação (3 a 300 letras), e fica na divergência
+  "valor diferente" enquanto a conciliação valer. Na transferência e no depósito do cofre, nunca. Sem taxa cadastrada, o valor do
+  sistema é o bruto (a diferença aparece e pede observação).
+- **D135. Quando vira divergência:** a linha, depois de 5 dias úteis até hoje (no dia da loja); o pagamento e o valor a receber,
+  depois de 5 dias úteis antes do último dia de extrato que vale da conta (sem extrato importado, nada do sistema é divergência
+  ainda: não dá para saber).
+- **D136. O pagamento conciliado não se estorna** (desfaça a conciliação antes), como a importação; o estornado não se concilia.
+- **D137. "Confirmar os exatos"** recebe os pares que a tela mostrou (até 200) e confere cada um de novo sob a trava: o que outra
+  pessoa conciliou, o que a importação estornou e o que não é mais exato é pulado, com o motivo; o mesmo par já conciliado volta
+  em `jaConciliadas`; o resto entra junto, com a origem "exatos".
+- **D138. O clique repetido:** o mesmo par (a mesma linha, o mesmo tipo, os mesmos itens) já conciliado devolve a conciliação que
+  existe (200, `repetida`); outro par na mesma linha é recusado (409).
+- **D139. A leitura:** uma conta de banco por vez, um período de até 93 dias (sem período: os últimos 30 dias, no dia da loja), até
+  5.000 linhas e 20.000 itens (passando disso, `cortada`: escolha um período menor). A sugestão procura o par até 7 dias corridos
+  antes e depois do período.
+- **D140. Quem desfaz:** quem tem `financeiro.gerenciar`, não só quem conciliou (o pedido do coordenador; diferente do estorno do
+  pagamento, D23). Se o responsável quiser como a D23, é uma linha a mais no domínio.
+
+### Limites conhecidos
+- O **saldo do extrato x o saldo calculado** (o PR 15 fala nele) não está neste PR: o saldo calculado depende de todos os movimentos
+  da conta, que é o fluxo de caixa (PR 17).
+- A sugestão por grupo junta os itens do mesmo dia (ou da mesma maquininha, forma e bandeira); um repasse que junte dias diferentes
+  não aparece como sugestão (a pessoa escolhe os itens e confirma).
+
+### Evidência
+- `packages/dominio/testes/financeiro-conciliacao.teste.ts` (16 testes, PostgreSQL real, banco só do arquivo, a gestão e o worker nos
+  papéis de verdade, as pessoas pelo login): os dias úteis e a sugestão (a ambígua não é confirmável); permissões cargo por cargo com
+  a recusa na auditoria; o pagamento (exato, o clique repetido, uma conciliação por linha e por pagamento, o de outra conta, N para 1,
+  valor diferente só com observação); o estorno do pagamento conciliado; os valores a receber (um a um, o repasse do dia, a folga de 2
+  dias úteis, o sem taxa); o depósito do cofre e a transferência; confirmar os exatos; desfazer e a geração; o estorno da importação
+  conciliada; as divergências; a virada do dia no fuso da loja (UTC+14 e UTC−12); e as corridas (duas pessoas na mesma linha, a
+  conciliação e o estorno da importação nos dois sentidos, desfazer e conciliar, a conciliação e o estorno do pagamento).
+- `packages/banco/testes/migracao-0239.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual; dados gravados antes da
+  ida; as regras por SQL direto como `erp_app` e `erp_worker`; as corridas por SQL direto; a volta recusada com dados e com uma
+  conciliação gravada ao mesmo tempo.
+- `packages/dominio/testes/financeiro-extrato.teste.ts`: as leves L1 e L3 do PR 787.
+- `apps/gestao/testes/matriz-api.teste.ts`: as quatro rotas, cargo por cargo.
