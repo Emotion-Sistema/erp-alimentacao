@@ -180,6 +180,7 @@ export * from "./financeiro-motoboys";
 export * from "./financeiro-socios";
 export * from "./financeiro-sem-caixa";
 export * from "./financeiro-extrato";
+export * from "./financeiro-valores-a-receber";
 export * from "./sorveteria";
 export * from "./pix-comum";
 export * from "./pix-provedor";

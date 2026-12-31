@@ -885,6 +885,133 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
 - `apps/gestao/testes-tela/financeiro.spec.ts`: o dia do totem ao lado dos fechamentos, a origem com a mesma soma, o totem como
   canal, 390 sem estouro; `apps/worker/testes/agendadas.teste.ts`: a tarefa nova.
 
+## Adendo do PR 11 (31/12/2026): taxas do cartão e valores a receber (H16 ajustada pela resposta R4; H25)
+### Decisão
+- Migração **0229** (reservada pelo coordenador; conferida livre na main, nos PRs abertos e nas branches). Depende da 0224 (o dia
+  sem caixa e as tabelas gerais de tentativas e avisos).
+- **As taxas, só por cadastro manual, em versões (H16; R4: "Ainda não sei"):** `fin_taxa` (uma regra por loja, maquininha, forma e
+  bandeira; sem bandeira = todas as bandeiras da forma) e `fin_taxa_versao` (a empresa, a taxa em milésimos de ponto percentual,
+  o prazo em dias corridos e o dia em que passa a valer; da 2 em diante, com motivo). **Nenhum número de taxa no código nem na
+  migração.** Sem cadastro, o valor a receber fica **"taxa não cadastrada"**: a taxa, o líquido e a data ficam nulos, nunca zero.
+  Mudar é uma versão nova, inteira, com a versão vista (409 `versao_mudou`) e a chave do envio (o mesmo envio devolve o gravado;
+  com outros dados, 409 `ja_gravado`); a mesma regra de novo, 409 `ja_cadastrada`. Nada se apaga.
+- **O valor a receber de cada venda no cartão, uma vez só, com a chave no próprio fato** (`fin_recebivel`, UNIQUE fato e número):
+  a venda, a devolução dela, o funcionário pagando a conta no cartão e o estorno disso, no caixa e sem caixa, quando entram no
+  financeiro (o fechamento conferido, a versão 1, ou o dia sem caixa da 0224). Uma definição só para o banco e o worker
+  (`fin_recebivel_fato`). A soma do bruto de um lançamento é a soma das linhas de cartão dele (teste).
+- **O previsto** (`fin_recebivel_previsto`): a versão da taxa que vale no dia da venda, a taxa em centavos, o líquido (bruto −
+  taxa) e a data em que cai (o dia da venda + o prazo). Quando o cadastro muda o que vale para uma venda (a taxa que chega depois,
+  a correção), o worker grava o previsto seguinte, inteiro, com o motivo "A taxa cadastrada mudou: o valor a receber foi
+  calculado de novo."; o anterior fica (o ajuste vira uma versão nova, nunca uma mudança).
+- **O banco confere** (0229): o valor a receber é o do fato; nasce com o previsto (no fim da transação; com SET CONSTRAINTS ALL
+  IMMEDIATE, a recusa só vem antes); o previsto é o que vale AGORA pelo cadastro, em ordem e sem repetir a mesma taxa; a taxa em
+  versões, em ordem, até um ano à frente; só em READ COMMITTED. **A trava da regra** (loja, maquininha e forma) fica entre o
+  cadastro de uma versão e o cálculo: o worker trava as regras antes de calcular (em ordem, para não se travarem dois workers), o
+  gatilho trava de novo; quem calculou antes de uma versão nova tem a hora do cálculo antes da dela e é calculado de novo.
+- **O worker** (fila `financeiro-valores-a-receber`, de 5 em 5 minutos e ao subir), por lançamento, sob a trava dele: dois
+  workers gravam uma vez. **O que falha** usa as tabelas gerais (`fin_automatico_tentativa` e `fin_automatico_aviso`, CHECK com
+  `recebivel`; o alvo é o lançamento): o erro passageiro não conta; espera de 30 minutos e 2 horas; uma falha por volta; na 3ª, o
+  aviso "As vendas no cartão do fechamento do caixa nº N (ou da loja online / do totem de dd/mm/aaaa) não entraram em Valores a
+  receber (3 tentativas com erro; N vendas e devoluções, R$ X). O sistema continua tentando a cada 2 horas e calcula cada venda
+  uma vez só: não lance nada à mão. Avise o programador." (ou, quando só falta calcular de novo, "... ainda não foram calculadas
+  com a taxa cadastrada por último ...: não lance nada à mão nem cadastre a taxa de novo."); a venda que passa 24 horas no
+  financeiro sem virar valor a receber avisa "... ainda não entraram em Valores a receber (...). O sistema continua tentando e
+  calcula cada venda uma vez só: não lance nada à mão. Se precisar do número agora, avise o programador.". Os dois saem
+  sozinhos quando nada mais falta daquele lançamento (`fin_recebivel_aviso_resolvido_em`); o de demora também quando vem o das 3
+  falhas. Não há valor a receber lançado à mão: o lançamento nunca sai da fila.
+- **A leitura** (`valoresAReceber`, `financeiro.ver`): pela data em que cai, o bruto, a taxa e o líquido por dia e por maquininha,
+  forma e bandeira, e cada valor a receber com a taxa usada; à parte, o que está sem taxa cadastrada (de qualquer dia), por
+  maquininha, forma e bandeira, com a primeira e a última venda (o que cadastrar); quantas vendas o sistema ainda está
+  calculando; e, lidos da fonte (H25), as faturas fechadas das empresas ainda em aberto e o que os funcionários devem hoje.
+- **Permissões:** ver com `financeiro.ver`; cadastrar e mudar a taxa com `financeiro.gerenciar` (os sócios, o administrador, o
+  financeiro e o programador). Sem ação nova (H26). O gerente que não é sócio, o caixa, o supervisor e o contador são recusados,
+  com a recusa na auditoria (alvo `fin_taxa`, regra `fin_`). Por coluna, sem o número nem a hora: as taxas só a gestão grava; o
+  valor a receber e o previsto só o worker. Rotas: `GET /api/financeiro/valores-a-receber`, `GET/POST /api/financeiro/taxas`,
+  `POST /api/financeiro/taxas/mudar` (no `matriz-api.teste.ts`). Sem tela: a tela é o PR 12.
+
+### Hipóteses deste PR (escolhas pela recomendação, autorizadas pelo coordenador; aguardam o "ok" do responsável)
+- **D71. A maquininha da regra é onde o cartão passou:** a do caixa, a loja online (pelo provedor) e o totem. O caixa não grava
+  qual maquininha usou (é avulsa, sem integração), então a empresa é só o nome escrito no cadastro. O pagamento na entrega (o
+  motoboy com a maquininha, registrado pelo caixa) usa a regra da maquininha do caixa. **Pergunta ao responsável:** há mais de uma
+  maquininha no caixa, com taxas diferentes? Se houver, o caixa precisa passar a dizer qual (um PR próprio).
+- **D72. Na loja online e no totem, só "crédito sem bandeira"** (D65): a taxa do crédito vale para todos os cartões dali até a
+  T6b separar crédito, débito e vale pelo relatório da maquininha (o banco recusa outra regra ali).
+- **D73. A regra da bandeira vale antes da de todas as bandeiras,** quando tem uma versão que já valia no dia da venda; senão,
+  vale a de todas.
+- **D74. A vigência:** cada versão vale a partir de um dia da loja (pode ser no passado, porque as taxas chegam depois, R4, e até
+  um ano à frente). Para uma venda vale a versão com o "vale a partir de" mais recente que não passa do dia da venda (no fuso da
+  loja); no mesmo dia, a mais nova (a correção). A versão que muda o passado faz o worker calcular de novo as vendas atingidas.
+- **D75. A taxa em milésimos de ponto percentual** (1,375% = 1375), de 0 a 100%; 0% é taxa cadastrada (zero de verdade, diferente
+  de "não cadastrada"). Só o percentual (H16): tarifa fixa por venda, se o contrato tiver, fica para quando aparecer.
+- **D76. O arredondamento é por venda,** ao centavo mais próximo, com o meio centavo para longe do zero (o mesmo no TypeScript,
+  `taxaDoValor`, e no banco, `fin_taxa_centavos`, conferidos lado a lado); o líquido é o bruto menos a taxa. A soma das taxas por
+  venda pode diferir em centavos da taxa sobre o total do dia; a conciliação (PR 14) mostra.
+- **D77. O prazo é em dias corridos** depois do dia da venda (0 = no mesmo dia), até 365. Dia útil e feriado não entram (não
+  inventamos calendário); a conciliação tem a folga de 2 dias no cartão (H8).
+- **D78. Crédito parcelado e antecipação ficam de fora:** o caixa não registra parcelas e a H16 deixa a antecipação de fora; a venda
+  parcelada aparece como se fosse à vista.
+- **D79. A devolução tira a venda inteira:** um valor a receber negativo igual ao da venda (bruto, taxa e líquido com o sinal
+  trocado), calculado pelo dia da venda devolvida, na mesma data em que ela ia cair; o dia da devolução fica à parte. **Pergunta ao
+  responsável:** a empresa da maquininha devolve a taxa na devolução? Se não, a conciliação mostra a diferença.
+- **D80. O que vira valor a receber:** débito, crédito, vale-refeição e vale-alimentação que entraram no financeiro, a devolução
+  deles e o funcionário pagando a conta no cartão (e o estorno). Fora: o Pix (também o do provedor), o dinheiro, a conta do
+  funcionário, a fatura das empresas e a quitação da fatura do convênio no "cartão" (registrada pelo financeiro, fora da
+  maquininha do caixa). Todas as vendas desde a primeira entram (como a D64); as 24 horas contam da 0229 para as de antes.
+- **D81. Quem cadastra:** `financeiro.gerenciar` (H16: "cadastrada pelos sócios e pelo financeiro"; o administrador e o programador
+  já têm a ação). Sem ação nova.
+- **D82. A leitura sem período:** de hoje até daqui a 45 dias (cobre o crédito em 30); no máximo 366 dias. O que está sem taxa vem
+  à parte, de qualquer dia (sem taxa não há data).
+- **D83. Os avisos** (3 falhas e 24 horas) vão aos mesmos das rotinas automáticas (D68) e levam ao Faturamento até a tela de Valores
+  a receber existir (PR 12 troca o destino). Não há aviso de "taxa não cadastrada": a leitura mostra o que falta cadastrar (a
+  tela do PR 12).
+- **D84. As faturas das empresas:** só as fechadas com valor em aberto (o mês aberto continua na tela das faturas); a conta dos
+  funcionários: o que devem hoje (o mesmo número da E17). Nenhuma das duas tem vencimento no cadastro: vêm sem data.
+- **D85. A regra não se apaga nem se desativa:** para mudar o que vale, uma versão nova.
+- **Limites conhecidos:** (1) o aviso resolvido volta a aparecer aberto se o mesmo lançamento ficar pendente de novo (uma taxa
+  nova) enquanto o aviso ainda vale; (2) o aviso das 24 horas cobre só a venda sem valor a receber: o cálculo de novo que demora
+  por erro passageiro sem fim não avisa (o de 3 falhas cobre o erro de verdade); (3) um aviso de cada tipo por lançamento (como a
+  D63).
+
+### Revisão do PR 785 (reprovado só por desempenho no head 10f1ecb2; o dinheiro conferido em 55.213 registros sem erro)
+- **B1: a conta cara só para o que o cadastro mudou.** O PostgreSQL rodava `fin_recebivel_calculo` para cada venda guardada a
+  cada volta e a cada leitura (12,5 s com um ano de vendas). Agora a conferência barata vem antes e um `CASE` obriga a ordem (o
+  PostgreSQL não garante a ordem de um AND): uma versão do cadastro que GANHA da taxa usada (vale no dia da venda e o previsto
+  está sem taxa, ou é de uma regra da bandeira e a usada é a de todas, ou é da mesma regra com o "vale a partir de" mais recente
+  ou, no mesmo dia, mais nova). Como as versões só se acrescentam, isso pega exatamente o que mudou (sem depender da hora do
+  cálculo); a conta cara só confirma. O mesmo no worker e na leitura (`desatualizado`) e em `fin_recebivel_pendentes` (0229).
+  Duas coisas que a medição achou: (1) a busca do previsto mais novo linha por linha fazia a estimativa passar do limite do JIT
+  do PostgreSQL (1,2 s só para compilar a consulta): a leitura de todos passou a ser por junção, e `fin_taxa_do_dia` e
+  `fin_recebivel_calculo` dizem ao banco que devolvem uma linha (`ROWS 1`); (2) o filtro era conferido também nas versões antigas
+  de cada previsto (a nova sempre ganha delas) antes de descartá-las: a escolha da versão mais nova ficou separada (`OFFSET 0`).
+  O índice da hora das versões (`fin_taxa_versao_em`) saiu: não é mais usado.
+- **Medido com um ano de vendas** (54.750 vendas no cartão fictícias, 365 dias, a taxa cadastrada; PostgreSQL 16 com JIT ligado):
+  volta do worker sem nada a fazer, de 10,3 a 11,1 s antes, 0,24 a 0,25 s depois; leitura dos valores a receber (45 dias), de
+  9,5 a 11,4 s antes, 0,21 a 0,31 s depois (1 ano: 8,9 s antes, 0,29 s depois); uma taxa que muda a última semana (900 vendas):
+  0,9 s numa volta.
+- **L1:** as 9 consultas da leitura rodam uma depois da outra (não ocupam várias conexões da gestão ao mesmo tempo).
+- **L2 (para a tela do PR 12):** a tela tem de DESTACAR o número `calculando` ("o sistema está calculando N vendas com a taxa
+  nova"): mudar a taxa do ano inteiro refaz cerca de 15 mil vendas por volta do worker (de 6 a 19 s cada, medido), e as voltas
+  são de 5 em 5 minutos: o ano inteiro leva cerca de 20 minutos para ficar todo com a taxa nova. Até lá, a leitura mostra o
+  previsto de antes para as que faltam.
+
+### Evidência
+- `packages/banco/testes/migracao-0229.teste.ts` (6 testes): ida e volta com o retrato do banco inteiro igual ao de antes (e nenhuma
+  taxa na migração); a conta da taxa no banco; as regras por SQL direto como `erp_app` e `erp_worker` (a taxa em versões, em
+  ordem, com motivo, uma por chave, online e totem só no crédito, um ano à frente, READ COMMITTED; o valor a receber igual ao fato,
+  de outra loja não, uma vez só, com o previsto também com SET CONSTRAINTS ALL IMMEDIATE; o previsto errado, fora de ordem, repetido;
+  a trava da regra entre duas conexões; a bandeira antes da de todas; por coluna; quem grava o quê; nada muda nem se apaga); os
+  avisos que saem sozinhos; a volta recusada com dados e com uma taxa gravada ao mesmo tempo.
+- `packages/dominio/testes/financeiro-valores-a-receber.teste.ts` (13 testes, num banco só do arquivo; o 13º conta quantas vezes a
+  conta cara roda: zero na volta sem nada a fazer, na leitura e no que falta de cada lançamento; no máximo 3 por venda mudada, a gestão e o worker nos papéis
+  de verdade): o caminho de verdade do caixa (crédito, débito, vale, a devolução, a quitação no cartão e o estorno dela; antes do
+  fechamento conferido, nada; depois, uma vez, com a soma igual à do lançamento); sem taxa, nulos; a taxa cadastrada depois
+  calcula de novo, com motivo, e a regra da bandeira; o arredondamento (TypeScript e banco); a vigência perto da meia-noite no
+  fuso da loja, a correção no mesmo dia e a devolução; dois workers e o cadastro ao mesmo tempo; a taxa numa transação aberta; o
+  passageiro, as 3 falhas (o lançamento continua na fila), o recálculo que falha, as 24 horas e os textos (nenhum leva a lançar à
+  mão); o cadastro; as faturas e a conta dos funcionários; quem vê e quem cadastra; o catálogo.
+- `apps/gestao/testes/matriz-api.teste.ts` (as 4 rotas), `financeiro-rotas.teste.ts` (o worker sem rota),
+  `apps/worker/testes/agendadas.teste.ts` (a tarefa nova).
+
 ## Adendo do resumo das contas a pagar (31/12/2026; resposta do responsável à L6 da revisão do PR 765)
 ### Decisão
 - O responsável respondeu em 31/12/2026: **"Um aviso para cada e um aviso com resumo."** O aviso de cada conta (adendo do PR 5b)

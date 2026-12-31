@@ -354,6 +354,12 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/financeiro/extratos/linhas", acao: "financeiro.ver", chamar: (c) => r.verLinhasDoExtratoRota(req(`/api/financeiro/extratos/linhas?contaId=${INEXISTENTE}`, "GET", c)) },
   { metodo: "GET", caminho: "/api/financeiro/extratos/arquivo", acao: "financeiro.ver", chamar: (c) => r.baixarArquivoDoExtrato(req(`/api/financeiro/extratos/arquivo?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/extratos/modelos", acao: "financeiro.gerenciar", chamar: (c) => r.cadastrarModeloDeExtratoRota(req("/api/financeiro/extratos/modelos", "POST", c, {})) },
+  // As taxas do cartão e os valores a receber (E30 PR 11, H16 com a resposta R4): ver com financeiro.ver; cadastrar e mudar a taxa
+  // com financeiro.gerenciar (os sócios, o administrador, o financeiro e o programador). Corpo vazio: nada muda.
+  { metodo: "GET", caminho: "/api/financeiro/valores-a-receber", acao: "financeiro.ver", chamar: (c) => r.verValoresAReceberRota(req("/api/financeiro/valores-a-receber", "GET", c)) },
+  { metodo: "GET", caminho: "/api/financeiro/taxas", acao: "financeiro.ver", chamar: (c) => r.verTaxasRota(req("/api/financeiro/taxas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/financeiro/taxas", acao: "financeiro.gerenciar", chamar: (c) => r.cadastrarTaxaRota(req("/api/financeiro/taxas", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/financeiro/taxas/mudar", acao: "financeiro.gerenciar", chamar: (c) => r.mudarTaxaRota(req("/api/financeiro/taxas/mudar", "POST", c, {})) },
   // Núcleo fiscal (E20 parte 1, decisão 0048): ver com fiscal.ver (gerência, financeiro e contador) ou, só as notas de hoje
   // e sem valores, com fiscal.emitir (supervisor e caixa); reenviar e emitir de novo com fiscal.emitir (gerência,
   // supervisor e caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (sócios, administrador e
