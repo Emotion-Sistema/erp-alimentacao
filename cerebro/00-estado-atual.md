@@ -8,7 +8,20 @@ Atualizado em: 31/12/2026
   atrasadas; 0230); hipóteses D33 a D99 na 0079 (D100 a D104 no 789). E33 761 (PR 6), 766, 767 (PR 7), 770; falta só o PR 5 (margem,
   depende da E32 em pausa). 758 (mínimo do grupo), 753 (Pix; 0207). Segurança: 764 (S5; 0211), 769 (S6; 0213), 773 (S7a; 0215), 776,
   777 (S8a; 0221), 778 (S8b; 0222), 781 (S8c; 0223), 788 (S8d; 0226), 790 (S9). Testes: 779, 783, 791.
-- EM ANDAMENTO: 784 (caixa: 409 com código, aba antiga bloqueada, turno obrigatório no servidor em 7 ações; 3ª rodada do revisor);
+- ENTROU DEPOIS DO 793 (conferido no GitHub; complemento no diário): 784 (caixa: 409 com código, aba antiga bloqueada, turno obrigatório
+  no servidor; autorizado pelo responsável), 795 (caixa parte 2: turno e operador também no abrir, na quitação do funcionário e no Pago
+  do motoboy), 794 (testes de migração até a versão N, ~7x mais rápidos), 792 (E30 PR 12, tela de valores a receber e taxas), 789 (prazo
+  do fornecedor e aviso da compra sem valor; 0231), 796 (S11a: worker sem escrita em identidade e sessão; funções SECURITY DEFINER
+  negadas por padrão; fecha o A4). **787 (E30 PR 13, extrato; 0232) ainda NÃO entrou** (31/12: aberto, auto-merge ligado).
+- EM ANDAMENTO (vale sobre a linha seguinte): 787 (auto-merge ligado); 797 (S8e; 0227; reprovado: B1 `clube_entrada_conferir` e o
+  gatilho de ofertas rodam como dono, B2 regressão no "Sair"); S8g (0237; `loja_pedido` com a conta da vítima, inscrição de aviso,
+  funções que recebem só o número da conta), logo depois do S8e. Fila da loja: S8e, S8g, S8f (0228), S10a (0233), S10b (0234; **o
+  e-mail real não pode ser ligado antes do S10b**), S7b (0216), S7c (0217), S7d (0218). Worker: S11a-2 (0235) e S11b (0238;
+  `limite_tentativa` primeiro, depois as tabelas de dinheiro). E30 PR 14, conciliação (0239), depois do 787. 798 (E30 PR 18, resultado
+  do mês, só leitura, D111 a D128; sem migração) em revisão. Em construção: download de anexos e comprovantes sem `sandbox`; teste
+  instável do totem (previsão em minutos). Decisões do maestro: S10 opção (b) para o `precisa_cadastro` (fecha no S10b); extrato com
+  estorno por geração e reenvio que completa as linhas que faltam; caixa com turno e operador obrigatórios nas rotas.
+- EM ANDAMENTO (antes do complemento; 784, 789, 792 e S11a já entraram): 784 (caixa: 409 com código, aba antiga bloqueada, turno obrigatório no servidor em 7 ações; 3ª rodada do revisor);
   787 (E30 PR 13, extrato OFX/CSV; 0232; reprovado, em correção); 789 (prazo do fornecedor e compra sem custo; 0231; aprovado com leves);
   792 (E30 PR 12, tela de valores a receber e taxas; em revisão). Fila da segurança: S11 (o worker sem escrita em identidade e sessão;
   0235 se precisar), S8e (0227), S8f (0228), S10a (0233), S10b (0234; **o e-mail real não pode ser ligado antes do S10b**), S7b (0216),
@@ -19,13 +32,14 @@ Atualizado em: 31/12/2026
   conta como pagamento, trava a conta e é igual ao valor; S10 opção 1. No 787: recusar CSV com coluna a mais ou a menos, outro formato
   em período que se cruza e FITID igual com descrição diferente; estorno da importação. No 789: aviso também ao gerente ("não lance à
   mão"); custo zero = bonificação, sem aviso.
-- MIGRAÇÕES na `main`: até a 0230 (acima da 0204: 0205 a 0215, 0219 a 0224, 0226, 0229, 0230). Reservadas: 0216 S7b, 0217 S7c, 0218 S7d,
-  0225 (sem uso), 0227 S8e, 0228 S8f, 0231 (789), 0232 (787), 0233 S10a, 0234 S10b, 0235 S11. As 0215, 0221, 0222, 0223 e 0226 exigem
+- MIGRAÇÕES na `main`: até a 0231 (acima da 0204: 0205 a 0215, 0219 a 0224, 0226, 0229, 0230, 0231); a 0232 entra com o 787.
+  Reservadas: 0216 S7b, 0217 S7c, 0218 S7d, 0225 (sem uso), 0227 S8e, 0228 S8f, 0232 (787), 0233 S10a, 0234 S10b, 0235 S11a-2, 0237 S8g,
+  0238 S11b, 0239 E30 PR 14. Livre: 0236 (o PR 18 não usou). As 0215, 0221, 0222, 0223 e 0226 exigem
   que a loja nova suba junto; a volta é manual (receita na skill `publicar`).
 - VIGIAR: `caixa.spec` "fechamentos e cofre no celular" (ERR_ABORTED uma vez, sem causa); `clube.spec` (falhou uma vez no 748, hipótese
-  corrida); `producao-telas` "histórico grande" (60 s); `migracao-0120` e `migracao-0151` (180 s, até o `migrar` até N).
+  corrida); `producao-telas` "histórico grande" (60 s); `migracao-0120` e `migracao-0151` (180 s; o `migrar` até N entrou no 794); teste do totem (previsão em minutos), em correção.
 - Achados graves fechados: a loja invadida encerrava o Pix de outro cliente (773) e escondia a alergia (777, 778, 781, 788); o worker
-  conseguia criar sessão de sócio (S11, em construção).
+  conseguia criar sessão de sócio (A4, fechado no 796). Aberto: a loja pode pedir com a conta da vítima e gastar os pontos dela (S8g).
 
 **29-30/12, noite, madrugada e manhã (vale sobre os itens abaixo)**: diário `diario/2026-12-30-coordenacao-noite.md`. Nada publicado em produção.
 - ENTROU (conferido no GitHub): 710 (mesa QR; 0196), 711, 714 (Clube no pagar na entrega; 0190), 716, 718 (E32 PR 2), 723 (E30, contas
