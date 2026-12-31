@@ -968,11 +968,14 @@ aporte; a fatura do cartão de crédito da empresa vira conta a pagar (R9).
   profundidade, fórmula); codificação (UTF-16, controle, byte indefinido, byte zero); datas absurdas e valores inválidos; 20 mil
   lançamentos; o CSV no modelo fictício (milhar, aspas, linhas antes do cabeçalho, sem data, zero, entrada e saída, ponto, hora
   na data, fórmula, colunas que faltam ou se repetem, aspas abertas, UTF-8 que não é).
-- `packages/dominio/testes/financeiro-extrato.teste.ts` (14 testes, PostgreSQL real, a gestão no papel `erp_app`): permissões cargo
+- `packages/dominio/testes/financeiro-extrato.teste.ts` (15 testes, PostgreSQL real, a gestão no papel `erp_app`): permissões cargo
   por cargo com a recusa na auditoria; OFX importado, baixado igual; o mesmo arquivo de novo; o sobreposto com a divergência; sem
-  identificador; CSV no modelo fictício; o modelo; grande demais e malicioso sem gravar nada e sem caminho interno; a conta (cartão,
+  identificador; CSV no modelo fictício; o modelo; 20 mil lançamentos de uma vez (e o mesmo período de novo, nada novo); grande
+  demais e malicioso sem gravar nada e sem caminho interno; a conta (cartão,
   desativada, outra loja, o mesmo arquivo e a mesma conta no banco em outra conta); duas importações ao mesmo tempo (o mesmo
   arquivo; dois que se sobrepõem); a auditoria sem os detalhes para quem não vê o financeiro.
 - `packages/banco/testes/migracao-0232.teste.ts` (5 testes): ida e volta com o retrato do banco inteiro igual; a chave; as regras
-  por SQL direto como `erp_app` e `erp_worker`; a volta recusada com dados e com uma importação gravada ao mesmo tempo.
+  por SQL direto como `erp_app` e `erp_worker` (também antecipar a conferência depois das linhas certas e pôr mais uma); a volta
+  recusada com dados e com uma importação gravada ao mesmo tempo.
+- 24 sabotagens (uma por regra, num worktree separado, desfeitas por cópia): todas deixaram algum teste vermelho.
 - `apps/gestao/testes/matriz-api.teste.ts`: as cinco rotas, cargo por cargo.
