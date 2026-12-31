@@ -85,6 +85,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/financeiro/contas-a-pagar", texto: "Contas a pagar", curto: "A pagar", acao: "financeiro.ver", icone: "dinheiro" },
       // Valores a receber (E30 PR 12, decisão 0079): o que cai de cada venda no cartão e o cadastro das taxas, em versões.
       { caminho: "/financeiro/valores-a-receber", texto: "Valores a receber", curto: "A receber", acao: "financeiro.ver", icone: "livro" },
+      // Conciliação do extrato (E30 PR 15, decisão 0079): importar o extrato do banco e conferir com o sistema.
+      { caminho: "/financeiro/conciliacao", texto: "Conciliação do extrato", curto: "Conciliação", acao: "financeiro.ver", icone: "escudo" },
       // Despesas fixas (E30 PR 7b, decisão 0079): o aluguel, a energia, a internet; o rateio e o "repetir todo mês".
       { caminho: "/financeiro/despesas-fixas", texto: "Despesas fixas", curto: "Fixas", acao: "financeiro.ver", icone: "relogio" },
       // Movimento dos sócios (E30 PR 9b, decisão 0079, resposta R6): aporte, retirada e pró-labore; só os sócios e o programador.

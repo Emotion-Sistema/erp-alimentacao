@@ -48,7 +48,7 @@ import {
   type TotemNoServidor,
 } from "../src/index";
 import { RESOLVIDO_PELO_SISTEMA_EM } from "../src/avisos";
-import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, zerarJanelaDoTotem } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, bancoDoPapel, bancoDoTotem, prepararDados, urlDoLoginDoWorker, zerarJanelaDoTotem } from "./apoio";
 
 let db: Banco;
 let totemDb: Banco;
@@ -74,9 +74,7 @@ const TODAS = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1,
 
 /** O worker com a trava curta: a confirmação que esbarra na cobrança segura desiste e falha, como num erro de verdade. */
 function workerComTravaCurta(): Banco {
-  const u = new URL(urlDoBancoDeTeste());
-  u.searchParams.set("options", "-c role=erp_worker -c plan_cache_mode=force_generic_plan -c lock_timeout=300");
-  return criarBanco(u.href, 3);
+  return criarBanco(urlDoLoginDoWorker(urlDoBancoDeTeste(), "-c lock_timeout=300"), 3);
 }
 
 beforeAll(async () => {
@@ -88,9 +86,7 @@ beforeAll(async () => {
   for (let i = 0; i < 2; i++) workers.push(await bancoDoPapel(db, "erp_worker"));
   curto = workerComTravaCurta();
   for (let i = 0; i < 2; i++) {
-    const u = new URL(urlDoBancoDeTeste());
-    u.searchParams.set("options", "-c role=erp_worker -c plan_cache_mode=force_generic_plan -c application_name=pvisto_vigia");
-    vigias.push(criarBanco(u.href, 1));
+    vigias.push(criarBanco(urlDoLoginDoWorker(urlDoBancoDeTeste(), "-c application_name=pvisto_vigia"), 1));
   }
   gerente = await atorDoCargo(db, "gerente_geral");
   cat = (await salvarCategoria(db, gerente, { nome: nome("Categoria pago visto") })).id;
