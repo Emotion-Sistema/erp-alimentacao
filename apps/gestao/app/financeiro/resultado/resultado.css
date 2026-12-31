@@ -1,0 +1,43 @@
+/* ==========================================================================================
+ * Resultado do mês (E30 PR 18, decisão 0079): só o que é desta tela. As peças são as do modelo Painel (`painel/painel.css`);
+ * aqui só variáveis do tema, sem cor escrita.
+ * ========================================================================================== */
+.res-mes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.res-mes__nome { min-width: 10ch; text-align: center; font-variant-numeric: tabular-nums; }
+.res-avisos { display: grid; gap: var(--espaco-2); }
+.res-avisos:empty { display: none; }
+.res-nota { margin: 0; }
+
+.res-tabela__legenda { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.res-secao th { padding-top: var(--espaco-4); font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); text-align: left; }
+.res-linha th { font-weight: 400; }
+.res-linha__nome { display: block; }
+.res-linha__grupo { display: block; font-size: 0.75rem; color: var(--cor-texto-suave); }
+.res-linha--socio th { padding-left: var(--espaco-5); }
+.res-linha__total { font-weight: var(--peso-forte); }
+.res-total th, .res-total td { font-weight: var(--peso-forte); background: var(--cor-superficie); }
+.res-total--forte th, .res-total--forte td { border-top: 1px solid var(--cor-borda-suave); }
+
+/* O valor que abre a origem: um botão com cara de número sublinhado (alvo de 44 px; 48 no celular). */
+.res-valor {
+  display: inline-flex; align-items: center; justify-content: flex-end; min-height: var(--alvo-controle); padding: 0 var(--espaco-1);
+  border: 0; border-radius: var(--raio-controle); background: transparent; color: var(--cor-texto); font: inherit;
+  font-variant-numeric: tabular-nums; text-decoration: underline; text-decoration-color: var(--cor-borda-suave); text-underline-offset: 3px; cursor: pointer;
+}
+.res-valor:hover { text-decoration-color: currentColor; background: var(--cor-superficie); }
+.res-valor:focus-visible { outline: none; box-shadow: var(--anel-foco); }
+.res-valor--puro { text-decoration: none; cursor: default; }
+.res-valor--puro:hover { background: transparent; }
+.res-valor--zero { color: var(--cor-texto-suave); }
+
+.res-apoio { align-items: start; }
+.res-apoio__texto { margin: 0; color: var(--cor-texto-suave); font-size: 0.875rem; line-height: 1.5; }
+
+@media (max-width: 40rem) {
+  .res-valor { min-height: 48px; }
+  /* No celular, cada linha vira um cartão: só as frentes com valor e o total (o zero não diz nada e alonga a tela). */
+  .res-tabela .res-celula--zero { display: none; }
+  .res-tabela td, .res-tabela th { align-items: center; }
+  .res-secao th { padding-top: var(--espaco-3); }
+  .res-linha--socio th { padding-left: 0; }
+}
