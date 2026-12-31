@@ -33,9 +33,13 @@ const PAGINAS_INICIAIS = new Set([
   ...APLICATIVOS.flatMap((a) => a.itens.map((i) => i.caminho)),
 ]);
 
-/** Espera a pessoa chegar ao início: o lançador, ou a tela do aplicativo se o cargo tem só um. */
+/**
+ * Espera a pessoa chegar ao início: o lançador, ou a tela do aplicativo se o cargo tem só um. Confere o endereço até ele
+ * chegar (`toHaveURL`), e não pela navegação (`waitForURL`): uma navegação do meio do caminho interrompida pelo navegador
+ * (net::ERR_ABORTED, visto uma vez com a máquina cheia; PR 784) não derruba o teste se a pessoa chegou ao início.
+ */
 export async function aguardarInicio(page: Page) {
-  await page.waitForURL((u) => PAGINAS_INICIAIS.has(u.pathname));
+  await expect(page).toHaveURL((u) => PAGINAS_INICIAIS.has(u.pathname));
   await expect(page.getByTestId("cargo-ativo")).toBeVisible();
 }
 
@@ -117,6 +121,9 @@ export async function entrar(
 ) {
   if (comSegundoFator) zerarSegundoFator(login);
   await page.goto("/entrar");
+  // Só toca em Entrar com o JavaScript carregado: antes, o navegador manda o formulário pelo jeito dele (`/entrar?sem-js=1`),
+  // nada entra e a página pede para entrar de novo (o teste ficaria esperando o início).
+  await expect(page.locator('form[data-js="pronto"]')).toBeAttached();
   await page.getByLabel("Usuário").fill(login);
   await page.getByLabel("Senha").fill(SENHA);
   await page.getByRole("button", { name: "Entrar" }).click();
@@ -127,6 +134,7 @@ export async function entrar(
       .textContent())!.trim();
     await expect(page.locator(".qr svg")).toBeVisible();
     const codigo = TOTP.generate({ secret: Secret.fromBase32(segredo) });
+    await expect(page.locator('form[data-js="pronto"]')).toBeAttached();
     await page.getByLabel("Código do aplicativo autenticador").fill(codigo);
     await page.getByRole("button", { name: "Confirmar" }).click();
   }
