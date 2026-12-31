@@ -959,6 +959,11 @@ ele não usa, inclusive dinheiro. O revisor do PR 796 classificou por risco:
     fila das notas na outbox (`outbox_evento` UPDATE), que a primeira leitura deixou passar.
   - Conferido à mão: o worker não usa os tetos do envio do código da loja nem o limite da entrada; só tem o mesmo nome de
     método.
+  - A revisão do PR 807 (B1) achou uma que a leitura deixou passar: o cancelamento do emissor fiscal simulado grava com
+    `ON CONFLICT DO UPDATE` (o texto do SQL tinha outra crase dentro, e a leitura parou nela). Sem o UPDATE em
+    `fiscal_simulador_cancelamento`, a nota ficava presa em "cancelamento pedido". Entrou na lista, com um teste do
+    cancelamento pelo login do worker em `fiscal.teste.ts`. Uma nova procura por `ON CONFLICT DO UPDATE` e `FOR UPDATE` em
+    todo o código, sem parar nas crases, não achou outra no caminho do worker.
 - **Saíram 328 escritas sem uso** (uma tabela e uma operação), de 197 tabelas; 130 ficam sem escrita nenhuma. Entre elas:
   - em `limite_tentativa`, o INSERT e o UPDATE (fica só o DELETE);
   - `loja_pedido_link`, `convenio_pessoa`, `convenio_pessoa_versao` e `site_previa`, inteiras;
@@ -998,7 +1003,7 @@ ele não usa, inclusive dinheiro. O revisor do PR 796 classificou por risco:
 - Os 144 arquivos com o papel do worker: verdes.
 - O ensaio da homologação confere a lista exata nova (tabela por tabela), o gatilho dos contadores e, com o login do worker,
   o contador que ele não zera nem cria, o caixa que ele trava e a devolução que ele não confirma em nome de uma pessoa.
-- **Sabotagens** (cópia de segurança, cada uma desfeita): 9, todas vermelhas:
+- **Sabotagens** (cópia de segurança, cada uma desfeita): 10, todas vermelhas:
   - sem a regra invertida;
   - uma tabela nova sem o REVOKE;
   - o link do pedido de volta à lista;
@@ -1007,7 +1012,8 @@ ele não usa, inclusive dinheiro. O revisor do PR 796 classificou por risco:
   - a devolução com qualquer `p_por`;
   - o UPDATE do pagamento de volta;
   - sem o UPDATE da coluna `id` do caixa (o furo da main);
-  - o gatilho do caixa deixando mudar.
+  - o gatilho do caixa deixando mudar;
+  - o cancelamento do emissor simulado sem o UPDATE (revisão do PR 807).
 
 **Para o futuro.** Uma tarefa nova do worker que grave numa tabela entra em `ESCRITAS_DO_WORKER` (e na lista do ensaio), só
 com a operação e, quando der, só com as colunas. Uma tabela nova que o worker precise gravar também. Sem isso o teste da tarefa

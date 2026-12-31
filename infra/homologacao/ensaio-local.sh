@@ -543,7 +543,7 @@ fiscal_documento_evento:INSERT
 fiscal_documento_situacao:INSERT UPDATE
 fiscal_envio:INSERT
 fiscal_resposta:INSERT
-fiscal_simulador_cancelamento:INSERT
+fiscal_simulador_cancelamento:INSERT UPDATE
 fiscal_simulador_cenario:INSERT UPDATE
 fiscal_simulador_chamada:INSERT
 fiscal_simulador_nota:INSERT

@@ -160,7 +160,7 @@ export const ESCRITAS_DO_WORKER: string[] = [
   "fin_recebivel:INSERT(bandeira,bruto_centavos,dia_da_venda,dia_do_fato,fato,fato_id,forma,lancamento_id,maquininha,unidade_id)",
   "fin_recebivel_previsto:INSERT(data_prevista,liquido_centavos,motivo,recebivel_id,taxa_centavos,taxa_id,taxa_versao,versao)",
   "fiscal_documento:INSERT UPDATE", "fiscal_documento_evento:INSERT", "fiscal_documento_situacao:INSERT UPDATE",
-  "fiscal_envio:INSERT", "fiscal_resposta:INSERT", "fiscal_simulador_cancelamento:INSERT",
+  "fiscal_envio:INSERT", "fiscal_resposta:INSERT", "fiscal_simulador_cancelamento:INSERT UPDATE",
   "fiscal_simulador_cenario:INSERT UPDATE", "fiscal_simulador_chamada:INSERT", "fiscal_simulador_nota:INSERT",
   "funcionario_conta_aviso:INSERT", "limite_tentativa:DELETE", "loja_aviso_envio:INSERT UPDATE", "loja_aviso_inscricao:UPDATE",
   "loja_aviso_inscricao_fim:INSERT", "loja_codigo_funcionario:UPDATE(encerrado_em,encerramento)", "loja_estorno:UPDATE",
