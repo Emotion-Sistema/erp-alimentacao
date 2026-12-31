@@ -121,17 +121,30 @@ it("Painéis, aba Estoque: o item em contagem na área não mostra o livre, o m�
   const outro = await item();
   await db.transaction().execute((trx) => consumirNaTransacao(trx, { autorId: gerente.usuarioId, chave: `cega-${randomUUID()}`, itens: [{ ingredienteId: outro.ingredienteId, quantidade: "10", area: "cafeteria" }] }));
   const supervisor = await atorDoCargo(db, "supervisor");
+  /**
+   * A lista inteira (todas as páginas). O estoque é um só para todas as lojas: outros arquivos da suíte deixam itens da
+   * cafeteria com consumo hoje, alguns em contagem aberta (o estoque-contagem deixa uma contagem rápida com "Leite em pó").
+   * Por isso nada aqui depende de quantos itens há nem de ser o último (falha de ordem vista na suíte inteira, 31/12/2026).
+   */
+  const listaInteira = async (quem: Ator, pedido: Record<string, unknown>) => {
+    const primeira = await origemDoNumero(db, quem, pedido);
+    const linhas = [...primeira.linhas];
+    for (let k = 2; k <= primeira.paginas; k++) linhas.push(...(await origemDoNumero(db, quem, { ...pedido, pagina: k })).linhas);
+    return linhas.flatMap((l) => (l.tipo === "item_do_estoque" ? [l] : []));
+  };
   const ver = async (quem: Ator) => {
     const e = await paineisDeEstoque(db, quem, { area: "cafeteria" });
-    const lista = await origemDoNumero(db, quem, { alvo: "estoqueItens", area: "cafeteria", instante: e.agora });
-    const linhas = lista.linhas.filter((l) => l.tipo === "item_do_estoque");
-    const doItem = linhas.find((l) => l.tipo === "item_do_estoque" && l.itemId === itemId);
-    const acabando = await origemDoNumero(db, quem, { alvo: "estoqueItens", area: "cafeteria", acabando: true, instante: e.agora });
+    const linhas = await listaInteira(quem, { alvo: "estoqueItens", area: "cafeteria", instante: e.agora });
+    const k = linhas.findIndex((l) => l.itemId === itemId);
+    const doItem = linhas[k];
+    const acabando = { linhas: await listaInteira(quem, { alvo: "estoqueItens", area: "cafeteria", acabando: true, instante: e.agora }) };
     // Os movimentos do item (a gaveta do consumo) também somem para quem conta (L1 da 2ª revisão do PR 761).
     const movimentos = await origemDoNumero(db, quem, { alvo: "estoqueConsumo", itemId, area: "cafeteria", instante: e.agora });
     return {
       valores: doItem && doItem.tipo === "item_do_estoque" ? [doItem.emContagem, doItem.medioQ4 !== null, doItem.hojeQ4 !== null, doItem.giro !== null, doItem.dias !== null] : null,
-      noFim: linhas.at(-1)?.tipo === "item_do_estoque" && linhas.at(-1)!.itemId === itemId,
+      // "No fim": no bloco dos itens em contagem, depois de todos os que não estão (com outros itens em contagem de outros
+      // arquivos, o nosso não precisa ser o último; a ordem entre eles segue o consumo).
+      noFim: k >= 0 && linhas.slice(k).every((l) => l.emContagem) && linhas.slice(0, k).some((l) => l.itemId === outro.itemId),
       acabando: acabando.linhas.some((l) => l.tipo === "item_do_estoque" && l.itemId === itemId),
       noPainel: e.giro.find((g) => g.itemId === itemId)?.emContagem ?? null,
       movimentos: movimentos.emContagem ? "escondidos" : movimentos.linhas.length,
