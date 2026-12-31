@@ -622,6 +622,9 @@ export async function pagarPedidoOnline(
     // troca de pontos (o gatilho que tira os pontos), e a quitação do resto zero também (as boas-vindas): a fatura da empresa
     // é travada ANTES, aqui (a mesma trava do caixa e do fechamento do mês; o mês de agora nunca está fechado).
     if (rev.faturaEmpresaCentavos > 0) await travarMesDoConvenio(trx, convenio!.convenioId);
+    // O pedido da conta só em nome do cliente da sessão desta transação (Segurança S8g, migração 0237): os pontos, a troca e o
+    // presente do Clube são da conta da linha.
+    if (opcoes.contaId) await sql`SELECT set_config('erp.loja_sessao', ${opcoes.segredoDaConta ?? ""}, true)`.execute(trx);
     // 7. O pedido online, o contato e a cobrança em "criando". Os pontos do Clube são os da revisão também no pagar na entrega
     // (entram no Pago do caixa; migração 0190, H71 da decisão 0073).
     const lojaPedidoId = (

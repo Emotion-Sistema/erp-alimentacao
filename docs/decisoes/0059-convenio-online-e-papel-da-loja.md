@@ -1516,3 +1516,49 @@ sessão; o pedido de convênio sem a sessão; a cópia sem a sessão.
 **Implantação.** Muda o código da loja junto: com a 0227 no banco, a loja antiga não grava o registro da conta, os aceites do
 Clube, a entrada no Clube, a inscrição das ofertas nem o fim dos avisos e das ofertas (o banco recusa). A loja nova sobe junto com a migração; se a loja voltar para a
 versão antiga, desfaça só a 0227 à mão, com a receita da 0215 na skill `publicar`.
+
+## Adendo S8g (31/12/2026, migração 0237): o pedido, os avisos e o Clube só da própria conta (revisão do PR 797)
+
+**O furo, achado na revisão do PR 797 e provado em PostgreSQL real com o papel `erp_loja`.** A loja agia em nome de OUTRO
+cliente só pelo número da conta. Mexe com pontos e dinheiro:
+- `loja_pedido` com o `conta_id` da vítima, sem o segredo dela. Os pontos, a troca por prêmio e o presente do Clube só conferem
+  a conta da linha, então o pedido gastava os pontos e o presente da vítima.
+- `loja_aviso_inscricao`: no pedido de uma conta, o gatilho pedia só o NÚMERO de uma sessão da conta. No pedido de convidado,
+  nada: a loja ligava os avisos do pedido de qualquer pessoa num aparelho dela.
+- As funções que recebem só o número da conta:
+  - `clube_carrinho_guardar` (o carrinho do Clube);
+  - `loja_codigo_tentar` e `loja_codigo_usar` (o desconto de funcionário, gastando as tentativas da vítima);
+  - `clube_cortesia_pedir` (a cortesia de aniversário).
+
+**A correção.** É a mesma regra da S8e: a sessão da conta cujo segredo a loja pôs NESTA transação (`erp.loja_sessao`, pela
+`loja_sessao_da_conta_nesta_transacao` da 0227).
+- O pedido com conta só nasce com a sessão dessa conta nesta transação. O de convidado continua sem conta.
+- A inscrição dos avisos só nasce com o link do pedido nesta transação (`erp.loja_link`). No pedido de uma conta, também com a
+  sessão da conta nesta transação, que tem de ser a mesma da linha.
+- As quatro funções exigem a sessão da conta nesta transação.
+- **Código:** o "Pagar" põe o segredo da conta antes do pedido. "Avisar no celular" põe o link e, no pedido da conta, o segredo
+  da sessão; a rota passa o cookie. Guardar o carrinho, o código de funcionário (as duas etapas, cada uma na transação dela) e
+  a cortesia põem o segredo da sessão.
+
+**Testes** (`packages/dominio/testes/loja-pedido-da-propria-conta.teste.ts`, papel real da loja):
+- o pedido com a conta de outro: a loja invadida grava o mesmo pedido sem o segredo dela (nenhum, ou o do atacante), e o banco
+  recusa. O da própria conta é gravado.
+- os avisos: no convidado, sem o link ou com o link de outro pedido; no pedido da conta, só com o número da sessão ou com o
+  segredo de outra conta. Todos recusados. A dona, com o link e o segredo dela, liga.
+- as quatro funções: recusadas sem segredo e com o de outra conta. Nada gravado, nem a tentativa do código. Com o segredo da
+  própria conta, a função responde.
+- `packages/banco/testes/migracao-0237.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 7, todas vermelhas:
+- o pedido sem a sessão;
+- os avisos sem o link;
+- os avisos da conta sem a sessão;
+- o carrinho sem a sessão;
+- o código sem a sessão, na tentativa e no uso;
+- a cortesia sem a sessão.
+
+**Fora daqui.** Os códigos de entrada da conta (`cliente_codigo`) são assunto da S10a (0233).
+
+**Implantação.** A loja nova sobe junto com a migração. Com a 0237 no banco, a loja antiga não grava o pedido da conta, não liga
+os avisos e não usa as quatro funções, porque ela não põe o segredo e o banco recusa. Se a loja voltar para a versão antiga,
+desfaça só a 0237 à mão, com a receita da 0215 na skill `publicar`.

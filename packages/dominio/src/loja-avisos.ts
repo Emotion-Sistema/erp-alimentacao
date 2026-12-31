@@ -253,7 +253,8 @@ async function pedidoDoLink(db: Banco, segredo: unknown): Promise<PedidoDoLink> 
 }
 
 /** Quem pede, pelo cookie da conta deste aparelho (nulos: sem conta logada). */
-export type QuemPedeOsAvisos = { contaId: number | null; sessaoId: string | null };
+/** A conta logada do aparelho (pelo cookie) e o segredo da sessão dela (Segurança S8g: o banco confere o segredo). */
+export type QuemPedeOsAvisos = { contaId: number | null; sessaoId: string | null; segredo?: string | null };
 
 /**
  * "Avisar no celular": liga este aparelho aos avisos do pedido do link. Devolve a `ref` da inscrição (o aparelho guarda,
@@ -276,6 +277,9 @@ export async function inscreverParaAvisos(db: Banco, segredo: unknown, dados: un
   const resumo = resumoDoEndpoint(insc.endpoint);
   return db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_aviso:${o.id}`}))`.execute(trx);
+    // O link do pedido e, no pedido da conta, o segredo da sessão dela, nesta transação (Segurança S8g, migração 0237).
+    await sql`SELECT set_config('erp.loja_link', ${segredo as string}, true)`.execute(trx);
+    if (sessaoId !== null) await sql`SELECT set_config('erp.loja_sessao', ${quem.segredo ?? ""}, true)`.execute(trx);
     const ativas = (
       await sql<{ ref: string; resumo: Buffer; sessao_id: string | null }>`
         SELECT i.ref, i.endpoint_resumo AS resumo, i.sessao_id FROM loja_aviso_inscricao i
