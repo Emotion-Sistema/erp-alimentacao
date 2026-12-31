@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { URL_LOJA } from "./playwright.config";
 import { semEstouroDeLargura } from "./ajudas";
-import { LIMITE_DA_LEITURA_MS } from "../../loja/app/entrar/chamar";
 
 /**
  * "Sua conta" com a rede travada (revisão do PR 806): a leitura da conta não responde. Antes a tela ficava em "Carregando…"
@@ -9,6 +8,13 @@ import { LIMITE_DA_LEITURA_MS } from "../../loja/app/entrar/chamar";
  * O relógio da página é o do Playwright (avança na hora, sem esperar os 15 segundos de verdade). No celular (360 de largura),
  * no claro e no escuro.
  */
+
+/**
+ * O tempo limite da leitura da loja (`LIMITE_DA_LEITURA_MS`, apps/loja/app/entrar/chamar.ts), repetido aqui: as suítes de tela
+ * não importam do código da loja (scripts/ci/areas.teste.sh). Se o da loja mudar, este teste fica vermelho dos dois lados: com
+ * um limite menor, a tela sai do "Carregando…" antes; com um maior, não sai depois.
+ */
+const LIMITE_DA_LEITURA_MS = 15_000;
 for (const esquema of ["light", "dark"] as const) {
   test(`conta com a rede travada: sem "Carregando…" para sempre; "Tentar de novo" carrega (${esquema})`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });

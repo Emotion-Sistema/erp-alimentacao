@@ -31,3 +31,9 @@ Pedido do coordenador, depois da revisão do PR 806.
   - lint verde;
   - tipos verdes. A primeira rodada morreu com 137 (falta de memória: a máquina estava cheia de outros agentes); sozinha, com
     10 GB livres, passou.
+- **Uma falha de CI, já corrigida.** A primeira rodada caiu na conferência das áreas (`scripts/ci/areas.teste.sh`, "destinos
+  dos imports das suítes de tela").
+  - Causa: o teste novo importava o limite do código da loja, e as suítes de tela não importam de `apps/loja`.
+  - Correção: o limite ficou repetido no teste, com um comentário. Se o da loja mudar, o teste fica vermelho dos dois lados.
+  - A conferência e o teste novo passaram de novo aqui.
+  - Lição: rodar `bash scripts/ci/areas.teste.sh` antes do push quando um teste de tela importar algo novo.
