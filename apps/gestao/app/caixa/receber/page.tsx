@@ -1,6 +1,7 @@
 import { Casca } from "../../Casca";
 import { carregarAtor } from "../../sessao-servidor";
 import { Receber } from "./Receber";
+import { TurnoDaTelaProvedor } from "../turno-da-tela";
 import "../caixa.css";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,10 @@ export default async function PaginaReceber({ searchParams }: { searchParams: Pr
   const { pedido } = await searchParams;
   return (
     <Casca ator={ator} app="caixa" exige="pagamento.marcar_pago">
-      <Receber pedidoInicial={pedido && /^[0-9]{1,9}$/.test(pedido) ? Number(pedido) : null} />
+      {/* O turno desta aba vai em cada recebimento: a aba antiga não recebe no caixa de outra pessoa (revisão do PR 784). */}
+      <TurnoDaTelaProvedor>
+        <Receber pedidoInicial={pedido && /^[0-9]{1,9}$/.test(pedido) ? Number(pedido) : null} />
+      </TurnoDaTelaProvedor>
     </Casca>
   );
 }

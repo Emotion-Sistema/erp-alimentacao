@@ -3,7 +3,8 @@
 /** Estornar um pagamento da conta. Passo da gaveta da conta (JanelaDaConta). */
 import { useId, useState, type FormEvent } from "react";
 import { Botao } from "@erp/interface";
-import { NOME_DA_FORMA, reais, type ContaNoCaixa, type PagamentoDaConta } from "@erp/dominio/caixa";
+import { MSG_TURNO_OUTRO, NOME_DA_FORMA, reais, type ContaNoCaixa, type PagamentoDaConta } from "@erp/dominio/caixa";
+import { usarTurnoDaTela } from "../turno-da-tela";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
 import { PedirAoGerente } from "../PedirAoGerente";
@@ -17,6 +18,8 @@ export function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagament
   const [erro, setErro] = useState("");
   const idDoForm = useId();
   const envio = usarEnvioUnico();
+  // O turno desta aba (revisão do PR 784): o estorno não sai da gaveta de outra pessoa que entrou em outra aba.
+  const turnoDaTela = usarTurnoDaTela();
 
   async function estornar(e: FormEvent) {
     e.preventDefault();
@@ -27,7 +30,10 @@ export function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagament
   const enviar = (autorizacao: { login: string; senha: string } | { autorizacaoId: number }) =>
     envio.enviar(async () => {
       setErro("");
-      const r = await chamar<ContaNoCaixa>("/api/caixa/estorno", "POST", { pagamentoId: pagamento.id, motivo, autorizacao });
+      const turno = await turnoDaTela.turnoParaEnviar();
+      if (turno === "antiga") return setErro(MSG_TURNO_OUTRO);
+      const r = await chamar<ContaNoCaixa>("/api/caixa/estorno", "POST", { pagamentoId: pagamento.id, motivo, autorizacao, ...(turno !== null ? { turno } : {}) });
+      turnoDaTela.verResposta(r);
       setSenha("");
       if (!r.ok || !r.dados) return setErro(r.mensagem);
       aoMudar(r.dados, `${NOME_DA_FORMA[pagamento.forma]} de ${reais(pagamento.valorCentavos)} estornado.`);

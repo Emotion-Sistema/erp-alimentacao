@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, nomesDoMenu, SENHA, semEstouroDeLargura, sql } from "./ajudas";
+import { entrar, nomesDoMenu, semEstouroDeLargura, SENHA, sql, turnoDoCaixa } from "./ajudas";
 
 /**
  * Conferência final do layout novo (decisão 0042, seção "Conferência final"): o que a conferência achou e foi corrigido,
@@ -231,10 +231,10 @@ test.describe("Menus e recusa (conferência A e B)", () => {
       expect(r.ok(), await r.text()).toBe(true);
     }
     const s = await api.post("/api/caixa/movimento", {
-      data: { tipo: "sangria", valorCentavos: 4000, motivo: "Gaveta cheia, levado ao cofre", envelope: numero, autorizacao: { login: "supervisor", senha: SENHA }, chave: `cf-sangria-${numero}` },
+      data: { turno: await turnoDoCaixa(api), tipo: "sangria", valorCentavos: 4000, motivo: "Gaveta cheia, levado ao cofre", envelope: numero, autorizacao: { login: "supervisor", senha: SENHA }, chave: `cf-sangria-${numero}` },
     });
     expect(s.ok(), await s.text()).toBe(true);
-    const f = await api.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `cf-fechar-${numero}` } });
+    const f = await api.post("/api/caixa/fechar", { data: { turno: await turnoDoCaixa(api), contado: {}, deixado: {}, chave: `cf-fechar-${numero}` } });
     expect(f.ok(), await f.text()).toBe(true);
     await ctx.close();
 

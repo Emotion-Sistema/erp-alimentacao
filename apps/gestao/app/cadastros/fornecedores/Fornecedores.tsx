@@ -49,6 +49,7 @@ type Fornecedor = {
   telefone: string | null;
   email: string | null;
   prazoEntregaDias: number | null;
+  prazoPagamentoDias: number | null;
   observacao: string | null;
   endereco: string | null;
   ativo: boolean;
@@ -59,7 +60,7 @@ const ID_DA_LISTA = "lista-fornecedores";
 const VISOES = ["todos", "ativos", "desativados"] as const;
 type VisaoDeFornecedores = (typeof VISOES)[number];
 const NOME_DA_VISAO: Record<VisaoDeFornecedores, string> = { todos: "Todos", ativos: "Ativos", desativados: "Desativados" };
-const PADRAO: PreferenciasDaLista<VisaoDeFornecedores> = { visao: "todos", escondidas: ["email", "observacao"], ordem: null };
+const PADRAO: PreferenciasDaLista<VisaoDeFornecedores> = { visao: "todos", escondidas: ["email", "observacao", "pagamento"], ordem: null };
 const validar = validadorDePreferencias(VISOES, PADRAO);
 const naVisao = (f: Fornecedor, v: VisaoDeFornecedores) => v === "todos" || (v === "ativos" ? f.ativo : !f.ativo);
 const PRAZOS = [
@@ -127,6 +128,8 @@ export function Fornecedores({ podeGerenciar, usuarioId }: { podeGerenciar: bool
         ] satisfies ColunaDaLista<Fornecedor>[])
       : []),
     { id: "prazo", titulo: "Prazo de entrega", celula: (f) => <span className="lp-numero">{textoDoPrazo(f.prazoEntregaDias) ?? "—"}</span>, ordenar: (f) => f.prazoEntregaDias },
+    // O prazo de pagamento combinado (migração 0231): a compra sem "Vence em" vence esse prazo depois da entrada.
+    { id: "pagamento", titulo: "Prazo de pagamento", celula: (f) => <span className="lp-numero">{textoDoPrazo(f.prazoPagamentoDias) ?? "—"}</span>, ordenar: (f) => f.prazoPagamentoDias },
     ...(podeGerenciar ? ([{ id: "endereco", titulo: "Endereço", celula: (f) => (f.endereco ? <span className="cad-texto-curto">{f.endereco}</span> : naoInformado), ordenar: (f) => f.endereco }] satisfies ColunaDaLista<Fornecedor>[]) : []),
     // A observação também é só de quem gerencia: o servidor já apaga para os outros.
     ...(podeGerenciar
@@ -229,6 +232,7 @@ export function Fornecedores({ podeGerenciar, usuarioId }: { podeGerenciar: bool
                 {podeGerenciar && f.documento && <span>{mascararDocumento(f.documento)}</span>}
                 {podeGerenciar && f.contato && <span>{f.contato}</span>}
                 {f.prazoEntregaDias !== null && <span>Prazo de entrega: {textoDoPrazo(f.prazoEntregaDias)}</span>}
+                {f.prazoPagamentoDias !== null && <span>Prazo de pagamento: {textoDoPrazo(f.prazoPagamentoDias)}</span>}
                 {podeGerenciar && f.endereco && <span>{f.endereco}</span>}
               </CartaoQueAbre>
             )}
@@ -310,6 +314,7 @@ function FormularioFornecedor({
   const [email, setEmail] = useState(fornecedor?.email ?? "");
   const [endereco, setEndereco] = useState(fornecedor?.endereco ?? "");
   const [prazo, setPrazo] = useState(fornecedor?.prazoEntregaDias !== null && fornecedor ? String(fornecedor.prazoEntregaDias) : "");
+  const [pagamento, setPagamento] = useState(fornecedor && fornecedor.prazoPagamentoDias !== null ? String(fornecedor.prazoPagamentoDias) : "");
   const [observacao, setObservacao] = useState(fornecedor?.observacao ?? "");
   const [ativo, setAtivo] = useState(fornecedor?.ativo ?? true);
   const [erro, setErro] = useState("");
@@ -374,6 +379,7 @@ function FormularioFornecedor({
     e.preventDefault();
     setErro("");
     if (prazo.trim() !== "" && !/^\d+$/.test(prazo.trim())) return setErro("O prazo de entrega é um número de dias (0 a 90).");
+    if (pagamento.trim() !== "" && !/^\d+$/.test(pagamento.trim())) return setErro("O prazo de pagamento é um número de dias (0 a 180).");
     setEnviando(true);
     const r = await chamar("/api/cadastros/fornecedores", "POST", {
       id: fornecedor?.id,
@@ -385,6 +391,7 @@ function FormularioFornecedor({
       email,
       endereco,
       prazoEntregaDias: prazo.trim() === "" ? null : Number(prazo),
+      prazoPagamentoDias: pagamento.trim() === "" ? null : Number(pagamento),
       observacao,
       ativo,
     });
@@ -480,6 +487,11 @@ function FormularioFornecedor({
             explicacao="Opcional. Quantos dias, em média, entre o pedido e a chegada. De 0 a 90."
             exemplo="2 = entrega em 2 dias. 0 = entrega no mesmo dia."
             value={prazo} onChange={(e) => setPrazo(e.target.value)} inputMode="numeric" autoComplete="off" />
+          <Campo
+            rotulo="Prazo de pagamento (dias)"
+            explicacao="Opcional. O prazo para pagar que você combinou com este fornecedor, contado do dia em que a mercadoria chega. A compra lançada sem a data de vencimento vai para Contas a pagar vencendo nesse prazo. Sem prazo, ela vence em 30 dias e o financeiro é avisado para conferir. De 0 a 180."
+            exemplo="28 = paga 28 dias depois da entrega. 0 = paga no dia da entrega."
+            value={pagamento} onChange={(e) => setPagamento(e.target.value)} inputMode="numeric" autoComplete="off" data-testid="prazo-de-pagamento" />
         </div>
         {(consulta || erroCnpj) && (
           <div aria-live="polite" data-testid="resultado-cnpj">

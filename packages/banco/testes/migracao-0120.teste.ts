@@ -59,7 +59,9 @@ const colunas = async () =>
 beforeAll(idaSoDela);
 
 describe("migração 0120 (totem: pagar antes do preparo)", () => {
-  it("ida, volta sem dados, ida de novo; com produto desmarcado do totem a volta é recusada", async () => {
+  // Ida e volta de todas as migrações de depois (são mais a cada PR): o limite padrão de 20 s estourou com a máquina
+  // carregada (31/12/2026, também na main), como nos outros testes de migração que vão e voltam.
+  it("ida, volta sem dados, ida de novo; com produto desmarcado do totem a volta é recusada", { timeout: 180_000 }, async () => {
     // 1. Ida (aplicada no preparo): colunas, padrões e funções.
     expect(await colunas()).toEqual(["loja_pedido.ponto_de_venda", "loja_pedido.totem_id", "produto.vende_no_totem"]);
     expect((await q<{ d: string }>("SELECT column_default AS d FROM information_schema.columns WHERE table_name = 'produto' AND column_name = 'vende_no_totem'"))[0]!.d).toBe("true");

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { abrirLojaParaOTeste, consultar, entrar, itensDoMenuAgrupado, SENHA, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, itensDoMenuAgrupado, semEstouroDeLargura, SENHA, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 
 // Caixa (E17 parte 1, decisão 0038): o caixa confere a lista, conta o troco, abre, faz uma sangria com a
 // senha do supervisor e fecha às cegas. O gerente muda o limite da gaveta. Só dados fictícios.
@@ -102,10 +102,10 @@ test("o gerente reconta os envelopes, vê o fechamento com diferença e confere 
   const numero = `T${Date.now() % 1000000000}`;
   const daSangria = `G${Date.now() % 1000000000}`;
   const sangria = await caixa.request.post("/api/caixa/movimento", {
-    data: { tipo: "sangria", valorCentavos: 2000, motivo: "Teste de tela", envelope: daSangria, autorizacao: { login: "supervisor", senha: SENHA }, chave: `tela-sangria-${Date.now()}` },
+    data: { turno: await turnoDoCaixa(caixa.request), tipo: "sangria", valorCentavos: 2000, motivo: "Teste de tela", envelope: daSangria, autorizacao: { login: "supervisor", senha: SENHA }, chave: `tela-sangria-${Date.now()}` },
   });
   expect(sangria.ok()).toBe(true);
-  const fim = await caixa.request.post("/api/caixa/fechar", { data: { contado: { "1000": 3 }, deixado: {}, envelope: numero, chave: `tela-fechar-${Date.now()}` } });
+  const fim = await caixa.request.post("/api/caixa/fechar", { data: { turno: await turnoDoCaixa(caixa.request), contado: { "1000": 3 }, deixado: {}, envelope: numero, chave: `tela-fechar-${Date.now()}` } });
   expect(fim.ok()).toBe(true);
   const { sessaoId } = (await fim.json()) as { sessaoId: number };
   await ctx.close();
@@ -311,7 +311,7 @@ test("o atendente pede a conta; o caixa recebe em dinheiro com troco e a conta f
   await expect(caixa.getByText(/conta paga/)).toBeVisible();
   await semEstouroDeLargura(caixa);
   // Fecha o caixa do teste (às cegas).
-  await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
+  await caixa.request.post("/api/caixa/fechar", { data: { turno: await turnoDoCaixa(caixa.request), contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
   await caixa.context().close();
 });
 
@@ -407,7 +407,7 @@ test("o caixa divide a conta em partes iguais e recebe a parte de cada um", asyn
     if (p === "Pessoa 1") await expect(quem).toContainText("Parte paga.");
   }
   await expect(caixa.getByText(/conta paga/)).toBeVisible();
-  await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
+  await caixa.request.post("/api/caixa/fechar", { data: { turno: await turnoDoCaixa(caixa.request), contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
   await caixa.context().close();
 });
 
@@ -454,7 +454,7 @@ test("desconto de funcionário, conta do funcionário e quitação no caixa", as
   await conta.getByTestId("confirmar-quitar").click();
   await expect(conta).toContainText("deve R$ 0,00");
   await semEstouroDeLargura(caixa);
-  await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
+  await caixa.request.post("/api/caixa/fechar", { data: { turno: await turnoDoCaixa(caixa.request), contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
   await caixa.context().close();
 });
 

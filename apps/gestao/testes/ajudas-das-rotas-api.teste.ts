@@ -88,7 +88,8 @@ beforeAll(async () => {
   await abrirCaixa(db, caixa, { terminalId, fundo: {}, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: `ajudas-abrir-${S}` });
   sessaoId = (await sql<{ id: number }>`SELECT id FROM caixa_sessao WHERE operador_id = ${caixa.usuarioId}`.execute(db)).rows[0]!.id;
   autorizacaoId = (await pedirAutorizacao(db, caixa, { contexto: { operacao: "suprimento", valorCentavos: 500 }, chave: `ajudas-aut-${S}` })).id;
-  const pix = await r.gerarPixNoCaixa(req("caixa/pix", "caixa", { pedidoId, chave: `ajudas-pix-${S}` }));
+  // O turno da tela: a API exige nas ações do caixa (revisão do PR 784).
+  const pix = await r.gerarPixNoCaixa(req("caixa/pix", "caixa", { pedidoId, chave: `ajudas-pix-${S}`, turno: sessaoId }));
   expect(pix.status).toBe(200);
   pixId = ((await pix.json()) as { id: number }).id;
 

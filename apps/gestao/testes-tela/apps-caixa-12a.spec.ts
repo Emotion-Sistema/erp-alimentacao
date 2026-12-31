@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, janelaEmGaveta, nomesDoMenu, SENHA, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, janelaEmGaveta, nomesDoMenu, semEstouroDeLargura, SENHA, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * Parte 12a do layout novo (decisão 0042): os aplicativos de função do caixa e do motoboy no visual novo, com o menu
@@ -271,7 +271,7 @@ test("conta do funcionário: o forte muda com a conta à vista e o estorno da qu
   const pedidoId = await contaPedida(browser);
   const c = await (await page.request.get(`/api/caixa/conta?id=${pedidoId}`)).json();
   const r = await page.request.post("/api/caixa/receber", {
-    data: { pedidoId, forma: "conta_funcionario", valorCentavos: c.saldoCentavos, funcionario: { login: "atendente", senha: SENHA }, chave: `tela12a-func-${Date.now()}` },
+    data: { turno: await turnoDoCaixa(page.request), pedidoId, forma: "conta_funcionario", valorCentavos: c.saldoCentavos, funcionario: { login: "atendente", senha: SENHA }, chave: `tela12a-func-${Date.now()}` },
   });
   expect(r.ok(), await r.text()).toBe(true);
 
@@ -312,7 +312,7 @@ test("clique duplo com o servidor demorando: um só estorno do pagamento e um s�
 
   // Um pagamento de R$ 1,00 no Pix numa conta pedida; o estorno sai pela tela, com o servidor segurando a resposta.
   const pedidoId = await contaPedida(browser);
-  const pix = await page.request.post("/api/caixa/receber", { data: { pedidoId, forma: "pix", valorCentavos: 100, chave: `tela12a-pix-${Date.now()}` } });
+  const pix = await page.request.post("/api/caixa/receber", { data: { turno: await turnoDoCaixa(page.request), pedidoId, forma: "pix", valorCentavos: 100, chave: `tela12a-pix-${Date.now()}` } });
   expect(pix.ok(), await pix.text()).toBe(true);
   let estornos = 0;
   await page.route("**/api/caixa/estorno", async (rota) => {
@@ -338,7 +338,7 @@ test("clique duplo com o servidor demorando: um só estorno do pagamento e um s�
   const outro = await contaPedida(browser);
   const c = await (await page.request.get(`/api/caixa/conta?id=${outro}`)).json();
   const fiado = await page.request.post("/api/caixa/receber", {
-    data: { pedidoId: outro, forma: "conta_funcionario", valorCentavos: c.saldoCentavos, funcionario: { login: "atendente", senha: SENHA }, chave: `tela12a-fiado-${Date.now()}` },
+    data: { turno: await turnoDoCaixa(page.request), pedidoId: outro, forma: "conta_funcionario", valorCentavos: c.saldoCentavos, funcionario: { login: "atendente", senha: SENHA }, chave: `tela12a-fiado-${Date.now()}` },
   });
   expect(fiado.ok(), await fiado.text()).toBe(true);
   await page.goto("/caixa/funcionario");
@@ -374,7 +374,7 @@ test("contagem surpresa e recontagem do Cofre continuam cegas com o acabamento n
   await abrirPelaApi(caixa.request);
   const envelope = `K${Date.now() % 1000000000}`;
   const s = await caixa.request.post("/api/caixa/movimento", {
-    data: { tipo: "sangria", valorCentavos: 4000, motivo: "Teste 12a", envelope, autorizacao: { login: "supervisor", senha: SENHA }, chave: `tela12a-sangria-${Date.now()}` },
+    data: { turno: await turnoDoCaixa(caixa.request), tipo: "sangria", valorCentavos: 4000, motivo: "Teste 12a", envelope, autorizacao: { login: "supervisor", senha: SENHA }, chave: `tela12a-sangria-${Date.now()}` },
   });
   expect(s.ok(), await s.text()).toBe(true);
   await ctx.close();
