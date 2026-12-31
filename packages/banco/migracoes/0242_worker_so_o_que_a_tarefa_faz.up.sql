@@ -33,6 +33,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 REVOKE ALL ON FUNCTION worker_autor_e_tecnico(integer) FROM PUBLIC;
 
+-- A linha foi gravada por ESTA transação (ou por um ponto de volta dela, SAVEPOINT, que o worker usa no envio do pedido
+-- online)? O xmin de um ponto de volta não é o da transação, mas a linha de outra transação ainda aberta nem aparece: se o
+-- xmin de uma linha que se vê está "em andamento", ele é desta transação.
+CREATE FUNCTION worker_desta_transacao(p_xmin xid) RETURNS boolean
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT pg_xact_status((((pg_current_xact_id()::text::bigint >> 32) << 32) | p_xmin::text::bigint)::text::xid8) = 'in progress'
+$$;
+REVOKE ALL ON FUNCTION worker_desta_transacao(xid) FROM PUBLIC;
+
 -- 1. O Pago e o estorno.
 CREATE FUNCTION worker_pagamento_so_do_provedor() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp AS $$
@@ -98,7 +107,6 @@ CREATE TRIGGER pedido_fim_a_regra_do_worker BEFORE INSERT ON pedido_fim
 CREATE FUNCTION worker_auditoria_tecnica() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-  agora xid := pg_current_xact_id()::xid;
   conta bigint;
   operacao text := NEW.detalhes ->> 'operacao';
   quem integer := NEW.usuario_id;
@@ -118,10 +126,10 @@ BEGIN
     conta := NEW.alvo_id::bigint;
     -- A linha da conta que a tarefa gravou agora, com esta pessoa como autor.
     gravada := CASE operacao
-      WHEN 'lancar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar c WHERE c.id = conta AND c.criado_por = quem AND c.xmin = agora)
-      WHEN 'mudar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_versao v WHERE v.conta_id = conta AND v.por = quem AND v.xmin = agora)
-      WHEN 'cancelar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = conta AND x.por = quem AND x.xmin = agora)
-      WHEN 'aprovar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao a WHERE a.conta_id = conta AND a.por = quem AND a.xmin = agora)
+      WHEN 'lancar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar c WHERE c.id = conta AND c.criado_por = quem AND worker_desta_transacao(c.xmin))
+      WHEN 'mudar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_versao v WHERE v.conta_id = conta AND v.por = quem AND worker_desta_transacao(v.xmin))
+      WHEN 'cancelar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_cancelamento x WHERE x.conta_id = conta AND x.por = quem AND worker_desta_transacao(x.xmin))
+      WHEN 'aprovar_conta_a_pagar' THEN EXISTS (SELECT 1 FROM fin_conta_pagar_aprovacao a WHERE a.conta_id = conta AND a.por = quem AND worker_desta_transacao(a.xmin))
     END;
     -- E a pessoa é quem fez o ato de origem da conta.
     origem := CASE NEW.acao
@@ -151,7 +159,7 @@ BEGIN
   IF NEW.acao = 'loja_online.ligar_minha_conta' AND NEW.alvo_tipo = 'loja_online_codigo' AND NEW.alvo_id ~ '^[0-9]{1,18}$'
      AND NEW.resultado = 'permitido' AND operacao = 'vencido'
      AND EXISTS (SELECT 1 FROM loja_codigo_funcionario k WHERE k.id = NEW.alvo_id::bigint AND k.usuario_id = quem
-                   AND k.encerramento = 'vencido' AND k.xmin = agora)
+                   AND k.encerramento = 'vencido' AND worker_desta_transacao(k.xmin))
      AND NOT EXISTS (SELECT 1 FROM auditoria a WHERE a.alvo_tipo = 'loja_online_codigo' AND a.alvo_id = NEW.alvo_id
                        AND a.detalhes ->> 'operacao' = 'vencido') THEN
     RETURN NEW;
@@ -183,7 +191,7 @@ CREATE TRIGGER estoque_movimento_a_regra_do_worker BEFORE INSERT ON estoque_movi
 --     transação: o movimento de consumo que o worker acabou de gravar.
 CREATE FUNCTION worker_baixa_desta_transacao(p_movimento bigint) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM estoque_movimento m WHERE m.id = p_movimento AND m.xmin = pg_current_xact_id()::xid
+  SELECT EXISTS (SELECT 1 FROM estoque_movimento m WHERE m.id = p_movimento AND worker_desta_transacao(m.xmin)
                    AND m.tipo = 'consumo' AND m.origem_tipo = 'pedido' AND worker_autor_e_tecnico(m.autor_id))
 $$;
 REVOKE ALL ON FUNCTION worker_baixa_desta_transacao(bigint) FROM PUBLIC;
@@ -219,7 +227,7 @@ BEGIN
         AND NEW.ultimo_custo_centavos IS NOT DISTINCT FROM OLD.ultimo_custo_centavos
         AND NEW.ultimo_custo_quantidade IS NOT DISTINCT FROM OLD.ultimo_custo_quantidade
         AND EXISTS (SELECT 1 FROM estoque_movimento_item mi
-                    WHERE mi.item_id = NEW.id AND mi.xmin = pg_current_xact_id()::xid AND worker_baixa_desta_transacao(mi.movimento_id)
+                    WHERE mi.item_id = NEW.id AND worker_desta_transacao(mi.xmin) AND worker_baixa_desta_transacao(mi.movimento_id)
                       AND OLD.quantidade + mi.quantidade = NEW.quantidade AND mi.quantidade_depois = NEW.quantidade
                       AND OLD.valor_centavos + mi.valor_centavos = NEW.valor_centavos AND mi.valor_depois = NEW.valor_centavos);
     ELSE

@@ -29,3 +29,4 @@ DROP FUNCTION worker_estorno_so_sem_caixa();
 DROP TRIGGER pedido_pagamento_a_regra_do_worker ON pedido_pagamento;
 DROP FUNCTION worker_pagamento_so_do_provedor();
 DROP FUNCTION worker_autor_e_tecnico(integer);
+DROP FUNCTION worker_desta_transacao(xid);

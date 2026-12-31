@@ -236,19 +236,48 @@ describe("3b. a auditoria em nome de uma pessoa (revisão do PR 812, M1): quem f
       await sql<{ id: string }>`SELECT m.id::text AS id FROM estoque_movimento m JOIN estoque_movimento_item i ON i.movimento_id = m.id
         JOIN estoque_item e ON e.id = i.item_id WHERE m.tipo = 'entrada' AND e.ingrediente_id = ${ing} ORDER BY m.id DESC LIMIT 1`.execute(db)
     ).rows[0]!.id;
-    const valor = await valorDaCompra(db, mov);
     const categoria = (await sql<{ id: number }>`SELECT id FROM fin_categoria WHERE tipo = 'custo' AND ativa AND pai_id IS NOT NULL ORDER BY (chave = 'custo.comida') DESC, ordem, id LIMIT 1`.execute(db)).rows[0]!.id;
+    // Uma segunda entrada (do mesmo gerente), para a conta forjada numa transação à parte.
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: ing, quantidade: "500", local: "guardado", valorCentavos: 2_100 }] });
+    const mov2 = (
+      await sql<{ id: string }>`SELECT m.id::text AS id FROM estoque_movimento m JOIN estoque_movimento_item i ON i.movimento_id = m.id
+        JOIN estoque_item e ON e.id = i.item_id WHERE m.tipo = 'entrada' AND e.ingrediente_id = ${ing} ORDER BY m.id DESC LIMIT 1`.execute(db)
+    ).rows[0]!.id;
+    const montarConta = async (trx: Banco, autor: number, movimento = mov): Promise<number> => {
+      const conta = (await sql<{ id: number }>`INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES (${gerente.unidadeId}, 'compra', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+      const versao = (
+        await sql<{ id: string }>`INSERT INTO fin_conta_pagar_versao (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por)
+          VALUES (${conta}, 1, NULL, ${categoria}, ${`Compra S11c ${s}`}, date_trunc('month', now())::date, ${await valorDaCompra(db, movimento)}, 1, NULL, ${`compra-entrada-${movimento.padStart(14, "0")}`}, ${autor}) RETURNING id::text`.execute(trx)
+      ).rows[0]!.id;
+      await sql`INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos, linha_digitavel) VALUES (${versao}::bigint, 1, (now() + interval '30 days')::date, ${await valorDaCompra(db, movimento)}, NULL)`.execute(trx);
+      await sql`INSERT INTO fin_conta_pagar_compra (conta_id, movimento_id) VALUES (${conta}, ${movimento}::bigint)`.execute(trx);
+      return conta;
+    };
+    /** Roda no worker e volta tudo no fim (nada fica gravado); devolve o que a função devolveu. */
+    const eVolta = <T,>(fn: (trx: Banco) => Promise<T>): Promise<T> =>
+      worker
+        .transaction()
+        .execute(async (trx) => {
+          throw Object.assign(new Error("volta"), { r: await fn(trx) });
+        })
+        .catch((e: Error & { r?: T }) => {
+          if (!("r" in e)) throw e;
+          return e.r as T;
+        });
+    // Ataque 0: o worker monta a conta da compra em nome do financeiro (que não deu a entrada) e audita em nome dele: a linha da
+    // conta é desta transação e é dele, mas ele não fez o ato de origem.
+    const forjada = await eVolta(async (trx) =>
+      tentarNoPonto(trx, auditoria(financeiro.usuarioId, "custos.ver", "lancar_conta_a_pagar", await montarConta(trx, financeiro.usuarioId, mov2))),
+    );
+    expect(forjada).toMatch(SO_TECNICA);
+    // Ataque 3: a conta da compra de antes (gravada e confirmada noutra transação), em nome do autor certo: a linha não é desta.
+    const deAntes = await worker.transaction().execute((trx) => montarConta(trx, gerente.usuarioId, mov2));
+    expect(await eVolta((trx) => tentarNoPonto(trx, auditoria(gerente.usuarioId, "custos.ver", "lancar_conta_a_pagar", deAntes)))).toMatch(SO_TECNICA);
     const resultado = await worker
       .transaction()
       .execute(async (trx) => {
         // O que a tarefa da compra grava (a conta, a versão, a parcela e a ligação com a entrada), em nome do autor da entrada.
-        const conta = (await sql<{ id: number }>`INSERT INTO fin_conta_pagar (unidade_id, origem, criado_por) VALUES (${gerente.unidadeId}, 'compra', ${gerente.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
-        const versao = (
-          await sql<{ id: string }>`INSERT INTO fin_conta_pagar_versao (conta_id, versao, fornecedor_id, categoria_id, descricao, competencia, valor_centavos, parcelas, motivo, chave, por)
-            VALUES (${conta}, 1, NULL, ${categoria}, ${`Compra S11c ${s}`}, date_trunc('month', now())::date, ${valor}, 1, NULL, ${`compra-entrada-${mov.padStart(14, "0")}`}, ${gerente.usuarioId}) RETURNING id::text`.execute(trx)
-        ).rows[0]!.id;
-        await sql`INSERT INTO fin_conta_pagar_parcela (versao_id, numero, vencimento, valor_centavos, linha_digitavel) VALUES (${versao}::bigint, 1, (now() + interval '30 days')::date, ${valor}, NULL)`.execute(trx);
-        await sql`INSERT INTO fin_conta_pagar_compra (conta_id, movimento_id) VALUES (${conta}, ${mov}::bigint)`.execute(trx);
+        const conta = await montarConta(trx, gerente.usuarioId);
         const r = {
           // Ataque 1: a conta gravada agora, mas em nome de outra pessoa (o financeiro não deu a entrada).
           outraPessoa: await tentarNoPonto(trx, auditoria(financeiro.usuarioId, "custos.ver", "lancar_conta_a_pagar", conta)),
@@ -337,11 +366,12 @@ describe("4. o estoque: só a baixa do pedido", () => {
     // Uma linha (entrada de estoque) numa baixa que não é desta transação: recusada na hora.
     const lote = (await sql<{ id: number; area: string }>`SELECT lote_id AS id, area FROM estoque_saldo WHERE item_id = ${item} LIMIT 1`.execute(db)).rows[0]!;
     const velho = (await sql<{ id: string }>`SELECT id::text FROM estoque_movimento WHERE tipo = 'entrada' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
-    await recusado(
-      sql`INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade, automatica)
-        VALUES (${velho}::bigint, ${item}, ${lote.id}, ${lote.area}, 'em_uso', false, 5000, false)`.execute(worker),
-      SO_PELA_BAIXA,
-    );
+    for (const q of [5000, -1])
+      await recusado(
+        sql`INSERT INTO estoque_movimento_linha (movimento_id, item_id, lote_id, area, local, bloqueado, quantidade, automatica)
+          VALUES (${velho}::bigint, ${item}, ${lote.id}, ${lote.area}, 'em_uso', false, ${q}, false)`.execute(worker),
+        SO_PELA_BAIXA,
+      );
     expect((await sql<{ q: string }>`SELECT quantidade::text AS q FROM estoque_item WHERE id = ${item}`.execute(db)).rows[0]!.q).toMatch(/^1000(\.0+)?$/);
   });
 });

@@ -15,5 +15,8 @@
 - `worker-linhas.teste.ts` (7) e `migracao-0242.teste.ts`. 8 sabotagens vermelhas.
 - A sonda (log do servidor, fora do Git) mostrou o que cada tarefa grava hoje.
 
-## Pendências
-- `apps/gestao/testes-tela/conferente.ts` ainda troca de papel (testes de tela).
+## Revisão do PR 812
+- M1: a auditoria em nome de uma pessoa confere a ação e a operação, quem fez o ato de origem e a linha gravada agora por ela;
+  o código vencido, uma vez só.
+- M2: o estoque do worker segue o molde da loja (0208): só pela baixa desta transação, e o saldo fecha com as linhas no fim.
+- L1: o fechado só com a cobrança paga. L2: a baixa só de pedido que existe. L3: o conferente dos testes de tela com o login.
