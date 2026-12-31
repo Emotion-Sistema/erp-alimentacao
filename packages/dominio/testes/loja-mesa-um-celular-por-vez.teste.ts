@@ -100,7 +100,7 @@ afterAll(async () => {
 });
 
 describe("os celulares falsos na mesa (L3 da revisão do PR 781)", () => {
-  it("vários num INSERT só: o 13º do minuto recusa o comando inteiro, nenhum fica (B2 do PR 810: sem a regra de um por transação)", async () => {
+  it("vários num INSERT só: o 13º do minuto recusa o comando inteiro, nenhum fica (B2 do PR 810: sem a regra de um por transação)", { timeout: 60_000 }, async () => {
     await longeDaVirada();
     const m = await mesaAberta();
     await recusado(
@@ -153,7 +153,7 @@ describe("os celulares falsos na mesa (L3 da revisão do PR 781)", () => {
     expect(await total(m.pedidoId)).toBe(1);
   });
 
-  it(`mais de ${ENTRADAS_POR_MINUTO_NA_COMANDA} celulares no mesmo minuto, um por transação: o seguinte é recusado`, async () => {
+  it(`mais de ${ENTRADAS_POR_MINUTO_NA_COMANDA} celulares no mesmo minuto, um por transação: o seguinte é recusado`, { timeout: 60_000 }, async () => {
     await longeDaVirada();
     const m = await mesaAberta();
     for (let i = 1; i <= ENTRADAS_POR_MINUTO_NA_COMANDA; i++)
@@ -186,7 +186,7 @@ describe("os caminhos de verdade continuam", () => {
     expect((await entrarNaMesa(loja, m.codigo, { nome: "Depois" })).numero).toBe(CELULARES_POR_COMANDA + 1);
   });
 
-  it("L1 da revisão do PR 810: o minuto contado pela hora da linha, no código e no banco; a recusa do banco vira \"Espere um minuto\"", async () => {
+  it("L1 da revisão do PR 810: o minuto contado pela hora da linha, no código e no banco; a recusa do banco vira \"Espere um minuto\"", { timeout: 60_000 }, async () => {
     await longeDaVirada();
     const m = await mesaAberta();
     await sql`INSERT INTO mesa_sessao (pedido_id, mesa_qr_id, resumo, numero, nome)
