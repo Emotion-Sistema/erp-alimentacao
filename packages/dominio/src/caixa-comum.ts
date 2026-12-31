@@ -102,8 +102,15 @@ export const CODIGO_ENVELOPE_REPETIDO = "envelope_repetido";
 export const CODIGO_TURNO_OUTRO = "turno_outro";
 /** A frase do `turno_outro` (o servidor e a tela usam a mesma). */
 export const MSG_TURNO_OUTRO = "O caixa mudou desde que esta tela abriu (outra pessoa entrou neste navegador, ou o turno mudou). Atualize a página para continuar.";
-/** O que a tela mostra no `envelope_repetido`. */
-export const MSG_ENVELOPE_REPETIDO = "Este envelope já foi usado. Use outro.";
+/** O que a tela mostra no `envelope_repetido` (revisão do PR 784, L-c). */
+export const MSG_ENVELOPE_REPETIDO = "Este envelope já foi usado. Confira a lista de sangrias; se for outra, use outro envelope.";
+/**
+ * O 409 de "Abrir o caixa" quando o operador que a tela viu ao abrir a página não é quem está logado agora (outra pessoa
+ * entrou em outra aba do mesmo navegador; revisão do PR 784, L-b): a tela trata como aba antiga e não abre nada.
+ */
+export const CODIGO_OPERADOR_OUTRO = "operador_outro";
+/** A frase do `operador_outro` (o servidor e a tela usam a mesma). */
+export const MSG_OPERADOR_OUTRO = "Outra pessoa entrou neste navegador desde que esta tela abriu. Atualize a página para continuar.";
 /** `repetido`: a chave já tinha lançado este mesmo movimento; nada entrou de novo (a resposta de antes se perdeu). */
 export type RespostaDoMovimento = SituacaoDoCaixa & { repetido?: true };
 

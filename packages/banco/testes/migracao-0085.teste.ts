@@ -12,7 +12,7 @@
  *   - ida de novo: o mesmo da primeira ida, e quem viu volta do arquivo para a tabela;
  *   - segunda volta e terceira ida: sem erro, e nada se perde.
  * O comportamento (quem reconta, quando a conferência sai) está em packages/dominio/testes/sangria-cega.teste.ts.
- * As migrações que vieram depois da 0085 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
+ * As migrações que vieram depois da 0085 não entram: o banco vai só até ela (bancoDaMigracao). Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
 import { bancoDaMigracao } from "./apoio";
@@ -42,7 +42,7 @@ const INDICES = ["caixa_sessao_terminal_abertura", "caixa_envelope_sessao"];
 const existe = async (nome: string) => (await q<{ t: string | null }>("SELECT to_regclass($1)::text AS t", [nome]))[0]!.t !== null;
 
 describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", () => {
-  it("cria o que é novo, a volta devolve as regras de antes letra por letra e guarda quem viu, a ida de novo refaz", { timeout: 120_000 }, async () => {
+  it("cria o que é novo, a volta devolve as regras de antes letra por letra e guarda quem viu, a ida de novo refaz", async () => {
     expect((await q<{ v: string }>("SELECT max(versao) AS v FROM migracao_aplicada"))[0]!.v).toBe("0084");
     const antes = await regras();
     expect(await existe("caixa_autorizacao_visto")).toBe(false);

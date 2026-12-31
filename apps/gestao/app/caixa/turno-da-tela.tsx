@@ -31,7 +31,12 @@ export const codigoDaResposta = (r: { status: number; dados: unknown }): string 
   return typeof c === "string" ? c : null;
 };
 
-export function TurnoDaTelaProvedor({ children }: { children: ReactNode }) {
+/**
+ * `operaCaixa`: quem está na tela tem `caixa.operar` (a página confere no servidor). Sem ele (ex.: o gerente em Motoboys), a
+ * tela não lê o caixa: a leitura seria recusada e a recusa ficaria gravada na auditoria, que nunca se apaga (revisão do PR
+ * 795, L1). Ele também não marca Pago no caixa: não há turno para mandar.
+ */
+export function TurnoDaTelaProvedor({ children, operaCaixa = true }: { children: ReactNode; operaCaixa?: boolean }) {
   const operador = useRef<number | null>(null);
   const turno = useRef<number | null>(null);
   const [antiga, setAntiga] = useState(false);
@@ -41,12 +46,13 @@ export function TurnoDaTelaProvedor({ children }: { children: ReactNode }) {
     setAntiga(true);
   }, []);
   const ler = useCallback(async () => {
+    if (!operaCaixa) return;
     const r = await chamar<SituacaoDoCaixa>("/api/caixa");
     if (!r.ok || !r.dados) return;
     operador.current ??= r.dados.operadorId;
     if (r.dados.operadorId !== operador.current) return marcar();
     turno.current ??= r.dados.sessao?.id ?? null;
-  }, [marcar]);
+  }, [marcar, operaCaixa]);
   useEffect(() => {
     void ler();
   }, [ler]);

@@ -1,7 +1,7 @@
 /**
  * Migração 0135 (totem, depois do PR T2a: a reserva do pedido do totem sai junto com a cobrança encerrada pelo papel do totem, e
  * o pedido com reserva ativa conta nos 2 esperando o Pix; decisão 0066, H40 e H56), com o executor de verdade, num banco só
- * deste arquivo, apagado no fim: as migrações de depois e a própria 0135 voltam antes; a ida cria o gatilho e troca as duas
+ * deste arquivo, apagado no fim: o banco vai só até antes da 0135 (as migrações de depois não entram); a ida cria o gatilho e troca as duas
  * contas; a volta tira o gatilho e devolve as contas da 0120; ida de novo. As regras em si têm teste no papel do totem
  * (packages/dominio/testes/totem-pedido.teste.ts). Só dados fictícios.
  */
@@ -21,7 +21,7 @@ const estado = async () =>
   )[0];
 
 describe("migração 0135: a reserva do totem com a cobrança", () => {
-  it("volta e vai de novo: o gatilho e as duas contas com a reserva ativa só com a 0135; sem PUBLIC no gatilho", { timeout: 120_000 }, async () => {
+  it("volta e vai de novo: o gatilho e as duas contas com a reserva ativa só com a 0135; sem PUBLIC no gatilho", async () => {
     expect(await estado()).toEqual({ gatilho: false, funcao: false, na_hora: false, abertas: false });
     await ida();
     expect(await estado()).toEqual({ gatilho: true, funcao: true, na_hora: true, abertas: true });

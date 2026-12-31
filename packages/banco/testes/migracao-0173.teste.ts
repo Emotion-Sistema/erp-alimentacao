@@ -18,7 +18,7 @@ const tabela = async (papel: string, t: string, p: string) => (await q<{ ok: boo
 const papelExiste = async (papel: string) => (await q("SELECT 1 FROM pg_roles WHERE rolname = $1", [papel])).length > 0;
 
 describe("migração 0173: o aviso da senha pelo Acompanhe", () => {
-  it("ida e volta: as tabelas e as funções nascem só para a loja; a volta é recusada com inscrição gravada; ida de novo", { timeout: 120_000 }, async () => {
+  it("ida e volta: as tabelas e as funções nascem só para a loja; a volta é recusada com inscrição gravada; ida de novo", async () => {
     expect(await existe()).toBe(false);
     await ida();
     expect(await existe()).toBe(true);

@@ -18,7 +18,7 @@ const slug = async () => (await q<{ s: string }>("SELECT site_slug('Pão de Quei
 const linhas = async () => q<{ produto_id: number; versao: string }>("SELECT produto_id, versao FROM loja_foto ORDER BY produto_id");
 
 describe("migração 0096: a visão das fotos da loja; ida, volta e ida", () => {
-  it("a ida cria a visão com a regra do site; a volta tira só ela; a ida de novo a devolve", { timeout: 120_000 }, async () => {
+  it("a ida cria a visão com a regra do site; a volta tira só ela; a ida de novo a devolve", async () => {
     expect(await existe()).toBe(false);
     expect(await caminhoDoSlug()).toBeNull();
     expect(await slug()).toBe("pao-de-queijo-c-2");
@@ -56,10 +56,10 @@ describe("migração 0096: a visão das fotos da loja; ida, volta e ida", () => 
 
     await ida();
     expect(await existe()).toBe(true);
-    // Os dois tinham o mesmo endereço no site até a 0172 (que a ida também aplica: o mais novo ganhou "--2"); a loja liga pelo
-    // id e não dependia disso (migracao-0172.teste.ts confere a colisão de antes).
+    // Os dois têm o mesmo endereço no site até a 0172 (que dá "--2" ao mais novo e não entra neste teste); a loja liga pelo id
+    // e não depende disso (migracao-0172.teste.ts confere a colisão).
     const enderecos = await q<{ slug: string }>("SELECT slug FROM site_produto_publico WHERE id = ANY($1) ORDER BY id", [[xasAcento, xas2]]);
-    expect(enderecos.map((e) => e.slug)).toEqual(["xas-m96-2", "xas-m96-2--2"]);
+    expect(enderecos.map((e) => e.slug)).toEqual(["xas-m96-2", "xas-m96-2"]);
     // Só o necessário: nada de quem enviou, de quando, do id da foto ou do sha256 inteiro.
     expect(await colunas()).toEqual(["produto_id", "versao", "largura", "altura", "conteudo"]);
     expect(await linhas()).toEqual(esperado);

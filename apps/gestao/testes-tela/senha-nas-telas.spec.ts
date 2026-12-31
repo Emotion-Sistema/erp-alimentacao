@@ -1,7 +1,7 @@
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, operadorDoCaixa, semEstouroDeLargura, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 import { lerDados } from "./rodar-dados";
 
 /**
@@ -76,7 +76,7 @@ test("caixa, Receber: a senha na lista de contas (coluna e cartão) e a busca pe
     if (!abriu) {
       const sit = (await (await page.request.get("/api/caixa")).json()) as { sessao: unknown; terminais: { id: number; ocupadoPor: string | null }[]; checklist: string[] };
       if (!sit.sessao) {
-        const r = await page.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((x) => !x.ocupadoPor)!.id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-senha-lista-${Date.now()}` } });
+        const r = await page.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(page.request), terminalId: sit.terminais.find((x) => !x.ocupadoPor)!.id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-senha-lista-${Date.now()}` } });
         expect(r.ok()).toBeTruthy();
         abriu = true;
       }

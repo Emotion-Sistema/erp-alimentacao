@@ -19,7 +19,7 @@ const funcao = async () =>
   )[0] ?? null;
 
 describe("migração 0169: Combina com do totem", () => {
-  it("ida, volta e ida: só a função estreita, que devolve pares de ids; a volta a tira", { timeout: 120_000 }, async () => {
+  it("ida, volta e ida: só a função estreita, que devolve pares de ids; a volta a tira", async () => {
     expect(await funcao()).toBeNull();
     await ida();
     expect(await funcao()).toEqual({ definidora: true, caminho: true, resultado: "TABLE(produto_id integer, sugestao_id integer, posicao integer)" });

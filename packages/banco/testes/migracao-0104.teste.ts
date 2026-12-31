@@ -24,7 +24,7 @@ const gatilhos = async () =>
   ).map((r) => r.g);
 
 describe("migração 0104: o código de confirmação da entrega; ida, volta e ida", () => {
-  it("a ida cria as tabelas, as funções e a trava do Entregue; nada muda nem se apaga; a volta tira tudo; a ida de novo devolve", { timeout: 120_000 }, async () => {
+  it("a ida cria as tabelas, as funções e a trava do Entregue; nada muda nem se apaga; a volta tira tudo; a ida de novo devolve", async () => {
     expect(await tabelas()).toEqual([]);
     expect(await funcoes()).toEqual([]);
     const antes = await gatilhos();

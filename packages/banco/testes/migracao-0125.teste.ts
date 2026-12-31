@@ -1,7 +1,6 @@
 /**
  * Migração 0125 (Totem T5, primeira parte: o "banco" do provedor de cartão presencial de simulação; decisão 0066, H80 a H87),
- * com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0125 voltam
- * antes; a ida cria as duas tabelas, só de inserção, um fim por cobrança, nenhuma permissão para a loja, o totem ou o site;
+ * com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0125 (as migrações de depois não entram); a ida cria as duas tabelas, só de inserção, um fim por cobrança, nenhuma permissão para a loja, o totem ou o site;
  * a volta sem dados tira tudo; ida de novo; com uma cobrança simulada, ou só uma devolução simulada do cartão presencial,
  * a volta é recusada (RC-17). Só dados fictícios.
  */
@@ -38,7 +37,7 @@ const recusa = async (texto: string, valores: unknown[] = []) => {
 };
 
 describe("migração 0125: o simulador do cartão presencial; ida, volta, ida e volta recusada com dados", () => {
-  it("ida, volta sem dados, ida de novo e volta recusada com cobrança ou devolução simulada", { timeout: 120_000 }, async () => {
+  it("ida, volta sem dados, ida de novo e volta recusada com cobrança ou devolução simulada", async () => {
     expect(await tabelas()).toEqual([]);
 
     // 1. Ida.

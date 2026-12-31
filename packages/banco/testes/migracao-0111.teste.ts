@@ -1,15 +1,16 @@
 /**
  * Migração 0111 (Clube E-MOTION, ajuste 5c: só 2 comandas por dia ganham pontos e o registro dos sócios; decisão 0072, H109
- * com teto 2 e H150 a H155), com o executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois
- * voltam antes; ida (a marca ganha_pontos sem valor padrão, os índices, as 2 funções trocadas com o caminho de busca fixo e
+ * com teto 2 e H150 a H155), com o executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até ela (as
+ * migrações de depois não entram); ida (a marca ganha_pontos sem valor padrão, os índices, as 2 funções trocadas com o caminho de busca fixo e
  * as mesmas permissões); a volta é RECUSADA com comanda identificada sem pontos; volta (as 2 funções voltam letra por letra,
  * a coluna e os índices saem); e ida de novo. Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
-import { migrar, reverterUltima } from "../src/index";
+import { reverterUltima } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL, c, q, depois, semGatilhos } = bancoDaMigracao("0111");
+const { URL, c, q, semGatilhos } = bancoDaMigracao("0111");
 
 const TROCADAS = ["clube_comanda_identificar(integer, text, integer)", "clube_pontos_da_comanda(integer)", "clube_comanda_trocar(integer, integer, integer)"];
 const definicoes = async () => Promise.all(TROCADAS.map(async (f) => (await q<{ d: string }>("SELECT pg_get_functiondef($1::regprocedure) AS d", [f]))[0]!.d));
@@ -42,7 +43,7 @@ const privilegios = async () =>
   )[0]!;
 
 describe("migração 0111: o teto de 2 comandas com pontos; ida, volta recusada, volta letra por letra e ida", () => {
-  it("a ida marca cada identificação; a volta é recusada com comanda sem pontos; a volta devolve as funções da 0106; a ida de novo", { timeout: 120_000 }, async () => {
+  it("a ida marca cada identificação; a volta é recusada com comanda sem pontos; a volta devolve as funções da 0106; a ida de novo", async () => {
     expect(await coluna()).toBeNull();
     const antes = { defs: await definicoes(), priv: await privilegios() };
     expect(antes.defs[0]).toContain(">= 5 THEN");
@@ -50,9 +51,7 @@ describe("migração 0111: o teto de 2 comandas com pontos; ida, volta recusada,
     // Uma comanda identificada antes da 0111 (fictícia, sem gatilhos): o histórico não se reescreve.
     await semGatilhos("INSERT INTO pedido_clube (pedido_id, conta_id, codigo_id, por) VALUES (999998, 999998, 999998, 999998)");
 
-    expect(await migrar(URL, calado)).toEqual(["0111", ...[...depois].reverse()]);
-    // As de depois voltam de novo: o teste mexe só na 0111.
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0111", calado)).toEqual(["0111"]);
     // Sem valor padrão: só a função diz se a comanda ganha pontos.
     expect(await coluna()).toEqual({ nulo: "NO", padrao: null });
     expect(await colunaOrigem()).toEqual({ nulo: "NO", padrao: null });
@@ -103,9 +102,8 @@ describe("migração 0111: o teto de 2 comandas com pontos; ida, volta recusada,
     expect(await privilegios()).toEqual(antes.priv);
     await semGatilhos("DELETE FROM pedido_clube");
 
-    expect(await migrar(URL, calado)).toEqual(["0111", ...[...depois].reverse()]);
-    // As de depois voltam de novo para comparar: a 0112 (o Clube no QR da mesa) troca os pontos da comanda.
-    for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+    expect(await migrarAteDeTeste(URL, "0111", calado)).toEqual(["0111"]);
+    // A ida de novo devolve as funções da 0111 (a 0112, que troca os pontos da comanda, não entra neste teste).
     expect(await definicoes()).toEqual(trocadas);
     expect(await coluna()).toEqual({ nulo: "NO", padrao: null });
   });

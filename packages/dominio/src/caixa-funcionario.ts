@@ -12,7 +12,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
+import { autorizacaoDoCaixa, conferirQuemAutoriza, conferirTurnoDaTela, dinheiroEsperado, sessaoAbertaDe, type OpcoesDoTurno } from "./caixa";
 import { consumirAutorizacao } from "./caixa-autorizacao";
 import { reais, type ConsumoDoFuncionario, type ExtratoDoFuncionario, type LancamentoDaContaDoFuncionario } from "./caixa-comum";
 import { chaveRepetida } from "./caixa-conferencias";
@@ -126,6 +126,8 @@ export async function extratoDoFuncionario(db: Banco, ator: Ator | null, dados: 
 const esquemaQuitar = z
   .object({
     funcionarioId: z.number({ error: "Funcionário inválido." }).int().positive().max(MAIOR_ID),
+    // O turno que a tela do caixa mostrava (revisão do PR 784, L-a): pela API é obrigatório; outro turno, `turno_outro`.
+    turno: z.number({ error: "Turno inválido." }).int().positive().max(MAIOR_ID).optional(),
     forma: z.enum(["dinheiro", "pix", "debito", "credito"], { error: "Escolha a forma de pagamento." }),
     valorCentavos: z.number({ error: "Valor inválido." }).int().min(1, "Informe o valor.").max(100_000_000),
     recebidoCentavos: z.number().int().min(1).max(100_000_000).optional(),
@@ -146,13 +148,14 @@ const esquemaQuitar = z
   });
 
 /** Quita a conta do funcionário (inteira ou parte), no caixa aberto. Nunca mais do que ele deve. */
-export async function quitarContaDoFuncionario(db: Banco, ator: Ator | null, dados: unknown): Promise<ExtratoDoFuncionario> {
+export async function quitarContaDoFuncionario(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDoTurno = {}): Promise<ExtratoDoFuncionario> {
   const quem = await exigir(db, ator, "pagamento.marcar_pago", { tipo: "funcionario_conta" });
   const d = validar(esquemaQuitar, dados);
   const dono = { por: quem.usuarioId, alvo: d.funcionarioId };
   if (await chaveRepetida(db, "funcionario_conta_quitacao", d.chave, dono)) return montarExtrato(db, d.funcionarioId);
   if (d.funcionarioId === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "A própria conta é quitada com outro caixa.");
   const sessao = await sessaoAbertaDe(db, quem.usuarioId);
+  conferirTurnoDaTela(sessao, d.turno, opcoes.exigirTurno);
   if (!sessao || sessao.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes de receber (Início do turno).");
   await db.transaction().execute(async (trx) => {
     // Uma quitação por vez para o mesmo funcionário (trava consultiva pelo id dele).
