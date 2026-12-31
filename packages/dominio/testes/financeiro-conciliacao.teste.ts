@@ -601,7 +601,7 @@ describe("ao mesmo tempo (concorrência)", () => {
     const d = quartaPassada(loja);
     // A conciliação gravada numa transação aberta: o estorno espera a trava e, depois, é recusado.
     const a = await extrato(loja, itau, [{ dia: d, centavos: 1_000 }]);
-    let estorno: Promise<unknown> | null = null;
+    let estorno: Promise<unknown> = Promise.resolve(null);
     await app.transaction().execute(async (trx) => {
       const id = (
         await sql<{ id: number }>`INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES (${loja.id}, 'deposito_cofre', 0, 1000, 1000, 'uma', ${loja.financeiro.usuarioId}) RETURNING id`.execute(trx)
@@ -615,7 +615,7 @@ describe("ao mesmo tempo (concorrência)", () => {
     expect(await vigentes(a.linhas[0]!)).toBe(1);
     // O estorno gravado numa transação aberta: a conciliação espera e, depois, não acha a linha.
     const b = await extrato(loja, itau, [{ dia: d, centavos: 2_000 }]);
-    let conciliacao: Promise<unknown> | null = null;
+    let conciliacao: Promise<unknown> = Promise.resolve(null);
     await app.transaction().execute(async (trx) => {
       await sql`INSERT INTO fin_extrato_estorno (importacao_id, motivo, por) VALUES (${b.importacaoId}, 'Ao mesmo tempo', ${loja.financeiro.usuarioId})`.execute(trx);
       conciliacao = conciliarExtrato(app, loja.socio, { linhaId: b.linhas[0], tipo: "deposito_cofre" }).catch((e) => e);
@@ -649,7 +649,7 @@ describe("ao mesmo tempo (concorrência)", () => {
     const dep = await extrato(loja, itau, [{ dia: d, centavos: 4_200 }]);
     const c = (await conciliarExtrato(app, loja.financeiro, { linhaId: dep.linhas[0], tipo: "deposito_cofre" })).conciliacao;
     // O desfazer numa transação aberta: conciliar a mesma linha espera e, depois, entra (a linha ficou livre).
-    let nova: Promise<unknown> | null = null;
+    let nova: Promise<unknown> = Promise.resolve(null);
     await app.transaction().execute(async (trx) => {
       await sql`INSERT INTO fin_conciliacao_desfeita (conciliacao_id, motivo, por) VALUES (${c.id}, 'Ao mesmo tempo', ${loja.adm.usuarioId})`.execute(trx);
       nova = conciliarExtrato(app, loja.socio, { linhaId: dep.linhas[0], tipo: "deposito_cofre" });
@@ -661,7 +661,7 @@ describe("ao mesmo tempo (concorrência)", () => {
     // Ao contrário: conciliar numa transação aberta e desfazer a conciliação antiga (já desfeita) ao mesmo tempo: recusado.
     expect((await erroDe(desfazerConciliacaoDoExtrato(app, loja.adm, { conciliacaoId: c.id, motivo: "De novo" }))).codigo).toBe("conflito");
     // A conciliação do pagamento numa transação aberta: o estorno do pagamento espera e, depois, é recusado.
-    let estorno: Promise<unknown> | null = null;
+    let estorno: Promise<unknown> = Promise.resolve(null);
     await app.transaction().execute(async (trx) => {
       const id = (
         await sql<{ id: number }>`INSERT INTO fin_conciliacao (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, origem, por) VALUES (${loja.id}, 'baixa', 1, -4200, -4200, 'uma', ${loja.financeiro.usuarioId}) RETURNING id`.execute(trx)
@@ -676,7 +676,7 @@ describe("ao mesmo tempo (concorrência)", () => {
     // O estorno do pagamento numa transação aberta: a conciliação dele espera e, depois, é recusada.
     const b2 = await pagamento(loja, itau, d, 4_300);
     const { linhas: l2 } = await extrato(loja, itau, [{ dia: d, centavos: -4_300 }]);
-    let conc: Promise<unknown> | null = null;
+    let conc: Promise<unknown> = Promise.resolve(null);
     await app.transaction().execute(async (trx) => {
       await sql`SELECT id FROM fin_conta_pagar WHERE id = (SELECT conta_id FROM fin_conta_pagar_baixa WHERE id = ${b2}) FOR UPDATE`.execute(trx);
       await sql`INSERT INTO fin_conta_pagar_baixa_estorno (baixa_id, motivo, por) VALUES (${b2}, 'Ao mesmo tempo', ${loja.financeiro.usuarioId})`.execute(trx);
