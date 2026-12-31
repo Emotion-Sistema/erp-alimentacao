@@ -366,10 +366,10 @@ test.describe("telas internas do administrador", () => {
   test("cadastros: fornecedores", async ({ page }) => {
     await page.goto("/cadastros/fornecedores");
     await page.getByRole("button", { name: "Novo fornecedor" }).click();
-    await conferirAjuda(page, "novo fornecedor", 8);
+    await conferirAjuda(page, "novo fornecedor", 9);
     await page.getByRole("button", { name: "Cancelar" }).click();
     await page.getByRole("button", { name: /^Editar / }).first().click();
-    await conferirAjuda(page, "editar fornecedor", 8);
+    await conferirAjuda(page, "editar fornecedor", 9);
     await semEstouroDeLargura(page);
   });
 
@@ -835,6 +835,17 @@ test.describe("telas do estoque (gerente)", () => {
     await gaveta.getByTestId("cancelar-conta").click();
     await expect(gaveta.getByTestId("form-cancelar").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
     await conferirAjuda(page, "/financeiro/contas-a-pagar (cancelar)", 1);
+  });
+
+  test("valores a receber (E30 PR 12): cadastrar e mudar a taxa do cartão", async ({ page }) => {
+    await page.context().clearCookies();
+    await entrar(page, "financeiro");
+    await page.goto("/financeiro/valores-a-receber?aba=taxas");
+    await page.getByRole("button", { name: "Cadastrar taxa" }).filter({ visible: true }).click();
+    const form = page.getByTestId("janela-formulario-da-taxa");
+    await expect(form.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/financeiro/valores-a-receber (cadastrar a taxa)", 7);
+    await semEstouroDeLargura(page);
   });
 
   test("movimento dos sócios (E30 PR 9b): lançar (pela conta e pela conta a pagar) e estornar", async ({ page }) => {

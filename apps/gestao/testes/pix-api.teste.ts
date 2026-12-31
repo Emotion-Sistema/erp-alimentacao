@@ -58,8 +58,10 @@ async function pedidoEnviado(preco: number): Promise<number> {
   return pedidoId;
 }
 
+/** O turno aberto do caixa (a API exige o da tela nas ações do caixa; revisão do PR 784). */
+const turnoDoCaixa = async () => ((await (await r.verCaixa(req("/api/caixa", "GET", cookieDoCaixa))).json()) as { sessao: { id: number } }).sessao.id;
 async function gerarPelaApi(pedidoId: number): Promise<CobrancaPix> {
-  const resp = await r.gerarPixNoCaixa(req("/api/caixa/pix", "POST", cookieDoCaixa, { pedidoId, chave: ch() }));
+  const resp = await r.gerarPixNoCaixa(req("/api/caixa/pix", "POST", cookieDoCaixa, { pedidoId, chave: ch(), turno: await turnoDoCaixa() }));
   expect(resp.status).toBe(200);
   return (await resp.json()) as CobrancaPix;
 }
@@ -117,7 +119,7 @@ describe("rotas do caixa", () => {
     try {
       expect(await (await r.verPixDoCaixa(req("/api/caixa/pix", "GET", cookieDoCaixa))).json()).toEqual({ disponivel: false, simulacao: false });
       expect((await r.simularPixNoCaixa(req("/api/caixa/pix/simular", "POST", cookieDoCaixa, { id: c.id }))).status).toBe(404);
-      expect((await r.gerarPixNoCaixa(req("/api/caixa/pix", "POST", cookieDoCaixa, { pedidoId: await pedidoEnviado(100), chave: ch() }))).status).toBe(409);
+      expect((await r.gerarPixNoCaixa(req("/api/caixa/pix", "POST", cookieDoCaixa, { pedidoId: await pedidoEnviado(100), chave: ch(), turno: await turnoDoCaixa() }))).status).toBe(409);
     } finally {
       r.usarProvedorPix(() => provedor);
     }
@@ -213,6 +215,25 @@ describe("rota pública do aviso", () => {
   });
 });
 
+describe("o turno da tela é obrigatório pela API (revisão do PR 784)", () => {
+  it("gerar Pix, receber e fechar sem o turno (a aba com o JavaScript antigo): 409 turno_outro, nada muda", async () => {
+    const pedidoId = await pedidoEnviado(1200);
+    const semTurno = async (resp: Response) => {
+      expect(resp.status).toBe(409);
+      expect(((await resp.json()) as { dados?: unknown }).dados).toEqual({ codigo: "turno_outro" });
+    };
+    await semTurno(await r.gerarPixNoCaixa(req("/api/caixa/pix", "POST", cookieDoCaixa, { pedidoId, chave: ch() })));
+    await semTurno(await r.receberNoCaixa(req("/api/caixa/receber", "POST", cookieDoCaixa, { pedidoId, forma: "pix", valorCentavos: 1200, chave: ch() })));
+    await semTurno(await r.fecharOCaixa(req("/api/caixa/fechar", "POST", cookieDoCaixa, { contado: {}, deixado: {}, chave: ch() })));
+    expect(await recebimentos(pedidoId)).toBe(0);
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pix_cobranca WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe("0");
+    // O caixa continua aberto; com o turno, recebe.
+    const turno = await turnoDoCaixa();
+    expect((await r.receberNoCaixa(req("/api/caixa/receber", "POST", cookieDoCaixa, { pedidoId, forma: "pix", valorCentavos: 1200, chave: ch(), turno }))).status).toBe(200);
+    expect(await recebimentos(pedidoId)).toBe(1);
+  });
+});
+
 describe("fechar o caixa com Pix esperando", () => {
   it("a rota de fechar pergunta ao banco antes: o pago entra, o resto é cancelado, e a resposta diz quantos", async () => {
     const pago = await pedidoEnviado(2500);
@@ -222,7 +243,7 @@ describe("fechar o caixa com Pix esperando", () => {
     await provedor.pagar(await txidDe(cp.id)); // pago no banco, aviso perdido
     const sit = (await (await r.verCaixa(req("/api/caixa", "GET", cookieDoCaixa))).json()) as { sessao: { pixAguardando: number } };
     expect(sit.sessao.pixAguardando).toBeGreaterThanOrEqual(2);
-    const resp = await r.fecharOCaixa(req("/api/caixa/fechar", "POST", cookieDoCaixa, { contado: {}, deixado: {}, chave: ch() }));
+    const resp = await r.fecharOCaixa(req("/api/caixa/fechar", "POST", cookieDoCaixa, { contado: {}, deixado: {}, chave: ch(), turno: await turnoDoCaixa() }));
     expect(resp.status).toBe(200);
     const corpo = (await resp.json()) as { pixPagos: number; pixCancelados: number };
     // Pelo menos este (um teste anterior deixou outro Pix pago no banco só com avisos inválidos: ele também entra).

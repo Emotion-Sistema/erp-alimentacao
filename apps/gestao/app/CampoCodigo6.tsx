@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Aviso, Botao } from "@erp/interface";
 import { Campo } from "./Campo";
 import { chamar } from "./chamar";
+import { usarJsPronto } from "./usar-js-pronto";
 
 /**
  * Pede os 6 números do aplicativo autenticador e confirma no servidor. `semJs`: para onde o navegador manda o formulário se
@@ -12,6 +13,7 @@ import { chamar } from "./chamar";
 export function ConfirmarCodigoDoAplicativo({ aoConfirmar, semJs = "/segundo-fator?sem-js=1" }: { aoConfirmar: () => void; semJs?: string }) {
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const jsPronto = usarJsPronto();
 
   async function enviar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -25,7 +27,7 @@ export function ConfirmarCodigoDoAplicativo({ aoConfirmar, semJs = "/segundo-fat
   }
 
   return (
-    <form method="post" action={semJs} onSubmit={enviar} noValidate>
+    <form method="post" action={semJs} onSubmit={enviar} noValidate data-js={jsPronto ? "pronto" : undefined}>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       <Campo
         rotulo="Código do aplicativo autenticador"

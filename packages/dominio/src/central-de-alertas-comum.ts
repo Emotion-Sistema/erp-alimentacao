@@ -85,6 +85,8 @@ const CONFERIR: DestinoDoAlerta = { texto: "Conferir", caminho: "/fechamentos-do
 const RECONTAR: DestinoDoAlerta = { texto: "Recontar", caminho: "/cofre", exige: ["caixa.fechamentos_ver", "caixa.conferir"] };
 const COFRE: DestinoDoAlerta = { texto: "Ver", caminho: "/cofre", exige: ["caixa.fechamentos_ver"] };
 const REPOR: DestinoDoAlerta = { texto: "Repor", caminho: "/estoque/compras", exige: ["compras.gerenciar"] };
+// A compra sem valor (migração 0231; revisão do PR 789, L5): o gerente, que não vê o financeiro, informa o custo nas compras.
+const CUSTO_DA_ENTRADA: DestinoDoAlerta = { texto: "Ver as compras", caminho: "/estoque/compras", exige: ["compras.gerenciar", "custos.ver"] };
 const ESTOQUE_COZINHA: DestinoDoAlerta = { texto: "Ver", caminho: "/estoque", exige: ["estoque.cozinha"] };
 const ESTOQUE_SALAO: DestinoDoAlerta = { texto: "Ver", caminho: "/estoque/salao", exige: ["estoque.salao"] };
 // Potes de sorvete (E21 parte 2, decisão 0045): o pedido à franquia é de quem compra; a aba, de quem cuida dos potes.
@@ -103,6 +105,7 @@ const DEVOLUCOES: DestinoDoAlerta = { texto: "Ver", caminho: "/devolucoes-online
 // Contas a pagar (E30 PR 5b, H23; revisão do PR 765, L3): o aviso de vencimento leva à agenda das contas.
 const CONTAS_A_PAGAR: DestinoDoAlerta = { texto: "Ver contas", caminho: "/financeiro/contas-a-pagar", exige: ["financeiro.ver"] };
 const FATURAMENTO: DestinoDoAlerta = { texto: "Ver o faturamento", caminho: "/financeiro/faturamento", exige: ["faturamento.ver"] };
+const VALORES_A_RECEBER: DestinoDoAlerta = { texto: "Ver os valores a receber", caminho: "/financeiro/valores-a-receber", exige: ["financeiro.ver"] };
 
 /** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
 const DA_AREA = "da_area" as const;
@@ -262,6 +265,11 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fin.conta_pagar.compra_falhou": { icone: "recibo", titulo: "Compra não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
   // A compra com valor há mais de 24 horas sem conta (revisão do PR 771, B1): continua na fila; sai sozinho quando a conta nasce.
   "fin.conta_pagar.compra_demorando": { icone: "recibo", titulo: "Compra demorando a virar conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  // O fornecedor sem prazo de pagamento (migração 0231; D37 atualizada): a conta nasceu com 30 dias; sai sozinho quando o
+  // financeiro muda a conta à mão, a cancela ou ela é paga inteira (ou pelo sócio). A compra sem valor (D41 atualizada): não virou
+  // conta; vai também ao gerente (o botão dele leva às compras do estoque); sai sozinho quando a conta nasce.
+  "fin.conta_pagar.compra_sem_prazo": { icone: "relogio", titulo: "Confira o vencimento da compra", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
+  "fin.conta_pagar.compra_sem_valor": { icone: "recibo", titulo: "Compra sem valor", comoSai: "mao", destinos: [CONTAS_A_PAGAR, CUSTO_DA_ENTRADA] },
   // A prestação do motoboy que vira conta a pagar (E30 PR 8): não virou conta (3 falhas), demorando (sai sozinho quando a
   // conta nasce), a diferença que pede conferir a mesma conta, e a diferença que não chegou à conta.
   "fin.conta_pagar.motoboy_falhou": { icone: "recibo", titulo: "Prestação do motoboy não virou conta", comoSai: "mao", destinos: [CONTAS_A_PAGAR] },
@@ -275,10 +283,10 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fin.sem_caixa.falhou": { icone: "recibo", titulo: "Online ou totem fora do Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
   "fin.sem_caixa.demorando": { icone: "recibo", titulo: "Online ou totem demorando a entrar no Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
   // As vendas no cartão que não viraram valor a receber (E30 PR 11, migração 0229): 3 tentativas com erro, ou 24 horas sem
-  // entrar. O sistema continua tentando (não há valor a receber lançado à mão); saem sozinhos quando nada mais falta. Levam ao
-  // Faturamento, onde as vendas estão, até a tela de Valores a receber (PR 12).
-  "fin.recebivel.falhou": { icone: "recibo", titulo: "Cartão fora dos Valores a receber", comoSai: "mao", destinos: [FATURAMENTO] },
-  "fin.recebivel.demorando": { icone: "recibo", titulo: "Cartão demorando a entrar nos Valores a receber", comoSai: "mao", destinos: [FATURAMENTO] },
+  // entrar. O sistema continua tentando (não há valor a receber lançado à mão); saem sozinhos quando nada mais falta. Levam à
+  // tela de Valores a receber (E30 PR 12, D83).
+  "fin.recebivel.falhou": { icone: "recibo", titulo: "Cartão fora dos Valores a receber", comoSai: "mao", destinos: [VALORES_A_RECEBER] },
+  "fin.recebivel.demorando": { icone: "recibo", titulo: "Cartão demorando a entrar nos Valores a receber", comoSai: "mao", destinos: [VALORES_A_RECEBER] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */

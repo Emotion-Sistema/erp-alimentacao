@@ -71,8 +71,32 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
       soma os canais; período aberto termina na última ronda se ela tiver mais de 15 min; o financeiro vê só o tempo e o valor em R$.
   14. Mínimo do grupo obrigatório: conta "vezes por item" no balcão e no pendrive; 1 vez na loja, delivery, mesa e totem; nas porções
       vale a N-ésima melhor opção. O site recusa opção de combo inválida como o cardápio; o site sem estoque é aceito.
-- [ ] 👉 Autorizar registrar a correção do caixa (409 com código e aba antiga bloqueada): o modo automático barrou o registro.
+- [x] ✔ 31/12/2026 ("Pode sim!"; virou o PR 784) Autorizar registrar a correção do caixa (409 com código e aba antiga bloqueada): o modo automático barrou o registro.
 - [ ] 👉 E33 pergunta 5: a casa lança a sobra de produção como perda "Sobra descartada"?
+
+## Decisões e perguntas de 31/12
+
+- [x] ✔ 31/12/2026 (respondidas pelo responsável) 4 decisões:
+  1. Contas atrasadas: **"Um aviso para cada e um aviso com resumo."** Feito no PR 786.
+  2. Vencimento da compra sem data: **"É possível isso ser manual? Daí combina direto com cada fornecedor."** Vira o prazo por
+     fornecedor (PR 789). Sem prazo cadastrado, vale 30 dias e sai um aviso.
+  3. Compra sem custo: **"Pode gerar aviso."** (PR 789).
+  4. Correção do caixa: **"Pode sim!"** (PR 784).
+- [ ] 👉 Dizer de qual banco é cada cartão de crédito da empresa (pergunta P3 do financeiro):
+  1. Pegue os cartões de crédito da empresa.
+  2. Para cada um, diga só o nome do banco (por exemplo, "cartão 1: banco X"). Não mande número do cartão nem senha.
+- [ ] 👉 Responder sobre as maquininhas de cartão do caixa (D71 e D79):
+  1. O caixa usa mais de uma maquininha, com taxas diferentes? Responda "sim" ou "não"; se sim, quantas.
+  2. Quando uma venda no cartão é devolvida, a maquininha devolve a taxa? Responda "sim", "não" ou "não sei".
+- [ ] 👉 Mandar a primeira linha (o cabeçalho) do arquivo CSV do extrato de cada banco: Itaú, Mercado Pago e Unicred (R2):
+  1. No site ou aplicativo de cada banco, baixe o extrato em CSV (qualquer período curto).
+  2. Abra o arquivo e copie só a primeira linha, a dos nomes das colunas.
+  3. Mande essa linha ao Claude. Não mande as outras linhas: elas têm valores e nomes reais.
+- [ ] 👉 Confirmar (ou mudar) a regra do aporte e da retirada dos sócios: o aporte do sócio entra só pelo banco ou pelo cofre; a
+  retirada e o pró-labore podem ser pagos no cartão da empresa. Responda "ok" ou diga o que mudar.
+- [ ] 👉 Confirmar se o gerente pode receber o aviso da compra sem custo (o aviso mostra só o fornecedor e a data, sem valor).
+  Se não quiser que o gerente receba, avise; se estiver bom, não precisa fazer nada.
+- Teste dos vídeos do pendrive na TV (TESTE1 a TESTE6): continua aberto, no item da seção "Testes e decisões de 29/12".
 
 ## Portão 3 (27/12)
 

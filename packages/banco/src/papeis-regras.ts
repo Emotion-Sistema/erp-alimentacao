@@ -427,6 +427,12 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (conta_id, movimento_id, acao, aviso_id) ON fin_conta_pagar_compra_acerto TO erp_worker;
         GRANT INSERT (movimento_id, vence_em, por) ON estoque_entrada_vencimento TO erp_app;
       END IF;
+      -- Os avisos da compra sem prazo e sem valor (migração 0231): só o worker grava a marca (por coluna, sem a hora); a gestão só lê.
+      IF to_regclass('public.fin_compra_sem_valor_aviso') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE ON fin_compra_sem_prazo_aviso, fin_compra_sem_valor_aviso FROM erp_app, erp_worker;
+        GRANT INSERT (conta_id, aviso_id) ON fin_compra_sem_prazo_aviso TO erp_worker;
+        GRANT INSERT (movimento_id, aviso_id) ON fin_compra_sem_valor_aviso TO erp_worker;
+      END IF;
       -- Despesas fixas (migração 0214, E30 PR 7): a gestão lança e muda o modelo, aprova e lança a conta do mês à mão; o worker
       -- gera a conta do mês pelo "repetir" (a conta, a versão e a parcela já são dele pela 0212), a ligação, a aprovação herdada
       -- do modelo (o gatilho só deixa essa) e o aviso de falha. Tudo por coluna, sem o número nem a hora. O worker trava o

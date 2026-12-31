@@ -33,9 +33,13 @@ const PAGINAS_INICIAIS = new Set([
   ...APLICATIVOS.flatMap((a) => a.itens.map((i) => i.caminho)),
 ]);
 
-/** Espera a pessoa chegar ao início: o lançador, ou a tela do aplicativo se o cargo tem só um. */
+/**
+ * Espera a pessoa chegar ao início: o lançador, ou a tela do aplicativo se o cargo tem só um. Confere o endereço até ele
+ * chegar (`toHaveURL`), e não pela navegação (`waitForURL`): uma navegação do meio do caminho interrompida pelo navegador
+ * (net::ERR_ABORTED, visto uma vez com a máquina cheia; PR 784) não derruba o teste se a pessoa chegou ao início.
+ */
 export async function aguardarInicio(page: Page) {
-  await page.waitForURL((u) => PAGINAS_INICIAIS.has(u.pathname));
+  await expect(page).toHaveURL((u) => PAGINAS_INICIAIS.has(u.pathname));
   await expect(page.getByTestId("cargo-ativo")).toBeVisible();
 }
 
@@ -117,6 +121,9 @@ export async function entrar(
 ) {
   if (comSegundoFator) zerarSegundoFator(login);
   await page.goto("/entrar");
+  // Só toca em Entrar com o JavaScript carregado: antes, o navegador manda o formulário pelo jeito dele (`/entrar?sem-js=1`),
+  // nada entra e a página pede para entrar de novo (o teste ficaria esperando o início).
+  await expect(page.locator('form[data-js="pronto"]')).toBeAttached();
   await page.getByLabel("Usuário").fill(login);
   await page.getByLabel("Senha").fill(SENHA);
   await page.getByRole("button", { name: "Entrar" }).click();
@@ -127,6 +134,7 @@ export async function entrar(
       .textContent())!.trim();
     await expect(page.locator(".qr svg")).toBeVisible();
     const codigo = TOTP.generate({ secret: Secret.fromBase32(segredo) });
+    await expect(page.locator('form[data-js="pronto"]')).toBeAttached();
     await page.getByLabel("Código do aplicativo autenticador").fill(codigo);
     await page.getByRole("button", { name: "Confirmar" }).click();
   }
@@ -297,4 +305,12 @@ export async function mostrarColuna(page: Page, titulo: string) {
   await page.getByRole("menuitemcheckbox", { name: titulo, exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("columnheader", { name: new RegExp(`^${titulo}`) })).toBeVisible();
+}
+
+/**
+ * O turno aberto (a sessão do caixa) de quem está logado neste contexto: a API do caixa exige o turno da tela na sangria, no
+ * suprimento, no fechar, no receber, no Pix, no estorno e no Pago da conta zerada (revisão do PR 784).
+ */
+export async function turnoDoCaixa(api: { get: (url: string) => Promise<{ json: () => Promise<unknown> }> }): Promise<number | undefined> {
+  return ((await (await api.get("/api/caixa")).json()) as { sessao: { id: number } | null }).sessao?.id;
 }

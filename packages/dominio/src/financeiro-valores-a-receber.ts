@@ -335,9 +335,10 @@ const ultimoPrevisto = sql`LATERAL (SELECT x.versao, x.taxa_id, x.taxa_versao, x
  * `fin_taxa_do_dia`, 0229): ela vale no dia da venda e (a) o previsto está sem taxa, ou (b) ela é de uma regra da bandeira e a
  * usada é a de todas as bandeiras, ou (c) é da mesma regra, com o "vale a partir de" mais recente ou, no mesmo dia, mais nova.
  * Como as versões só se acrescentam, o previsto mudou se e só se uma versão assim existe. Só lê as tabelas pequenas do
- * cadastro, por índice (a mesma conta de `fin_recebivel_pendentes`, 0229).
+ * cadastro, por índice (a mesma conta de `fin_recebivel_pendentes`, 0229). Exportada só para o teste por força bruta (revisão do PR 785,
+ * L1: `financeiro-taxas-forca-bruta.teste.ts` compara esta conferência, a do banco e a conta completa).
  */
-const taxaNovaGanha = sql`EXISTS (SELECT 1 FROM fin_taxa t JOIN fin_taxa_versao v ON v.taxa_id = t.id
+export const taxaNovaGanha = sql`EXISTS (SELECT 1 FROM fin_taxa t JOIN fin_taxa_versao v ON v.taxa_id = t.id
     WHERE t.unidade_id = r.unidade_id AND t.maquininha = r.maquininha AND t.forma = r.forma
       AND (t.bandeira IS NULL OR t.bandeira = r.bandeira) AND v.vigente_desde <= r.dia_da_venda
       AND (a.taxa_id IS NULL
@@ -643,15 +644,15 @@ export async function valoresAReceber(db: Banco, ator: Ator | null, dados: unkno
   const noPeriodo = sql`a.data_prevista BETWEEN ${de}::date AND ${ate}::date`;
   const semTaxa = sql`a.taxa_id IS NULL`;
   // Uma consulta de cada vez (revisão do PR 785, L1): a leitura não ocupa várias conexões da gestão ao mesmo tempo.
-  const [totais, porDia, porForma, itens, semTaxaTotal, semTaxaPorForma, semTaxaItens, calculando, faturas] = await emSequencia([
+  // O período somado UMA vez (revisão do PR 785, L2 do PR 12): o total, por dia e por forma numa consulta só (GROUPING SETS).
+  const [somasDoPeriodo, itens, semTaxaTotal, semTaxaPorForma, semTaxaItens, calculando, faturas] = await emSequencia([
     () =>
-      sql<Soma>`SELECT ${somas} FROM (${atuais(u, noPeriodo)}) z`.execute(db),
-    () =>
-      sql<Soma & { dia: string }>`SELECT z.data_prevista AS dia, ${somas} FROM (${atuais(u, noPeriodo)}) z GROUP BY 1 ORDER BY 1`.execute(db),
-    () =>
-      sql<Soma & { maquininha: Maquininha; forma: FormaComTaxa; bandeira: string | null }>`
-      SELECT z.maquininha, z.forma, z.bandeira, ${somas} FROM (${atuais(u, noPeriodo)}) z GROUP BY 1, 2, 3
-      ORDER BY array_position(ARRAY['caixa', 'online', 'totem'], z.maquininha), array_position(ARRAY['debito', 'credito', 'vale_refeicao', 'vale_alimentacao'], z.forma), z.bandeira NULLS FIRST`.execute(db),
+      sql<Soma & { conjunto: number; dia: string | null; maquininha: Maquininha | null; forma: FormaComTaxa | null; bandeira: string | null }>`
+      SELECT GROUPING(z.data_prevista, z.maquininha, z.forma, z.bandeira)::int AS conjunto, z.data_prevista AS dia, z.maquininha, z.forma, z.bandeira, ${somas}
+      FROM (${atuais(u, noPeriodo)}) z
+      GROUP BY GROUPING SETS ((), (z.data_prevista), (z.maquininha, z.forma, z.bandeira))
+      ORDER BY conjunto, z.data_prevista, array_position(ARRAY['caixa', 'online', 'totem'], z.maquininha),
+        array_position(ARRAY['debito', 'credito', 'vale_refeicao', 'vale_alimentacao'], z.forma), z.bandeira NULLS FIRST`.execute(db),
     () =>
       sql<LinhaDoValor>`SELECT * FROM (${atuais(u, noPeriodo)}) z ORDER BY z.data_prevista, z.id::bigint LIMIT ${VALORES_NO_MAXIMO + 1}`.execute(db),
     () =>
@@ -676,14 +677,19 @@ export async function valoresAReceber(db: Banco, ator: Ator | null, dados: unkno
         FROM convenio_fatura f JOIN convenio c ON c.id = f.convenio_id WHERE c.unidade_id = ${u}) x
       WHERE x.total::bigint > x.quitado::bigint ORDER BY x.mes, x.empresa, x.convenio_id`.execute(db),
   ]);
+  // GROUPING: 15 = o total (nada agrupado); 7 = por dia (só o dia agrupado); 8 = por forma (maquininha, forma e bandeira).
+  const linhas = somasDoPeriodo.rows;
+  const total = linhas.find((x) => x.conjunto === 15) ?? { quantidade: 0, bruto: "0", taxa: "0", liquido: "0" };
+  const porDia = linhas.filter((x) => x.conjunto === 7);
+  const porForma = linhas.filter((x) => x.conjunto === 8);
   const funcionarios = await contasAReceberDosFuncionarios(db, ator, {});
   const devendo = funcionarios.contas.filter((c) => c.saldoCentavos > 0);
   return {
     de,
     ate,
-    totais: daSoma(totais.rows[0]!),
-    porDia: porDia.rows.map((x): DiaDoPrevisto => ({ dia: x.dia, ...daSoma(x) })),
-    porForma: porForma.rows.map((x): FormaDoPrevisto => ({ maquininha: x.maquininha, forma: x.forma, bandeira: x.bandeira, ...daSoma(x) })),
+    totais: daSoma(total),
+    porDia: porDia.map((x): DiaDoPrevisto => ({ dia: x.dia!, ...daSoma(x) })),
+    porForma: porForma.map((x): FormaDoPrevisto => ({ maquininha: x.maquininha!, forma: x.forma!, bandeira: x.bandeira, ...daSoma(x) })),
     itens: itens.rows.slice(0, VALORES_NO_MAXIMO).map(doValor),
     cortado: itens.rows.length > VALORES_NO_MAXIMO,
     semTaxa: {

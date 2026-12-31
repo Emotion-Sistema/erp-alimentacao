@@ -75,7 +75,10 @@ type ContaNoPainel = { pedidoId: number; situacao: string; saldoCentavos: number
  */
 export function caixa(a: Aparelho, i: number, n: number, ate: () => number, parar: () => boolean, pagos: Map<number, number>, paraPagar: Set<number>): Promise<void> {
   const emAndamento = new Set<number>();
+  // O turno do caixa, como a tela manda (a API exige; revisão do PR 784). Lido uma vez, quando ainda não se sabe.
+  let turno: number | null = null;
   return emLaco(ate, 5_000, async () => {
+    if (turno === null) turno = (await a.pedir<{ sessao: { id: number } | null }>("gestao GET /api/caixa", "/api/caixa")).dados?.sessao?.id ?? null;
     const r = await a.pedir<ContaNoPainel[]>("gestao GET /api/caixa/contas", "/api/caixa/contas");
     for (const c of r.dados ?? []) {
       if (c.pedidoId % n !== i || emAndamento.has(c.pedidoId)) continue;
@@ -86,7 +89,7 @@ export function caixa(a: Aparelho, i: number, n: number, ate: () => number, para
       try {
         const conta = await a.pedir<{ saldoCentavos: number; naoEnviados: number }>("gestao GET /api/caixa/conta", `/api/caixa/conta?id=${c.pedidoId}`);
         if (!conta.dados || conta.dados.saldoCentavos <= 0 || conta.dados.naoEnviados > 0) continue;
-        const corpo = { pedidoId: c.pedidoId, forma: "pix", valorCentavos: conta.dados.saldoCentavos, chave: chave("carga-pago") };
+        const corpo = { pedidoId: c.pedidoId, forma: "pix", valorCentavos: conta.dados.saldoCentavos, chave: chave("carga-pago"), ...(turno !== null ? { turno } : {}) };
         const p = await a.pedir("gestao POST /api/caixa/receber", "/api/caixa/receber", { corpo });
         if (p.status === 200) {
           pagos.set(c.pedidoId, (pagos.get(c.pedidoId) ?? 0) + 1);

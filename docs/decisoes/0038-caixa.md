@@ -198,3 +198,35 @@ e por terminal também ao mesmo tempo, toque duplo, lista mudada, motivo da dife
 suprimento autorizados (senha errada, atendente, o próprio operador recusados), sangria maior que a
 gaveta, gaveta cheia sem revelar o valor, fechamento às cegas, nada apagado, ajustes só do gerente.
 `apps/gestao/testes-tela/caixa.spec.ts`: abrir, sangria e fechar pela tela; ajustes do gerente.
+
+## Adendo (31/12/2026): sangria e suprimento sem resposta, os 409 com código e o turno da tela
+Decisão 12 da noite de 30/12 (registro autorizado pelo responsável em 31/12) e decisões do coordenador na revisão do PR 784
+(B1, L1, L2 e L3), todas pela mesma regra: a aba antiga não mexe no caixa errado. Vale junto com o que os PRs 732 (a pendência
+guardada na aba, a mesma chave ao reabrir) e 754 (outra aba do mesmo navegador não apaga a pendência de outro operador) fizeram.
+- Os 409 do movimento com código em `dados.codigo` (`caixa-comum.ts`):
+  - `ja_lancado`: a chave já lançou o movimento para este operador, neste turno, com outro valor, motivo ou envelope. A tela diz
+    "o anterior já entrou", leva a fechar e conferir a lista e apaga a pendência; a chave fica.
+  - `ja_lancado_outro_turno` (B1): a chave lançou num turno passado deste operador, e nada entrou no de agora. A tela apaga a
+    pendência, troca a chave e diz "A tentativa anterior entrou no turno passado. Confira o valor e lance de novo, se precisar."
+    Antes, a mesma chave voltava a cada toque e o operador ficava preso.
+  - `envelope_repetido` (L1, sangria e fechamento): recusa clara, nada entrou. A tela diz "Este envelope já foi usado. Use outro."
+    e, se a chave foi enviada uma vez só, apaga a pendência.
+  - `turno_outro` (L2 e L3): veja abaixo.
+  - Os outros 409 (sem código) e o 401 não apagam a pendência; outra recusa clara (4xx), só se a chave foi enviada uma vez só. É a
+    mesma ideia das contas a pagar (`ja_gravado`).
+- O turno da tela (L2 e L3): a tela do caixa manda o número do turno (a sessão do caixa que ela mostrava) na sangria, no
+  suprimento, no fechar o caixa, no receber, no gerar Pix (também o "gerar outro"), no estorno e no marcar Pago da conta zerada. O servidor recusa com `turno_outro` quando o
+  número não é o do turno aberto de quem está logado agora: outra pessoa entrou em outra aba do mesmo navegador (o pedido sai com
+  o login dela) ou o turno mudou. Isso fecha a brecha entre a conferência da tela e o envio, e impede fechar o caixa de B com a
+  contagem de A. Com `turno_outro`, a aba fica bloqueada até a página ser atualizada (aviso "O caixa mudou desde que esta tela
+  abriu..."). O fechar confere o turno depois da repetição: o toque duplo do fechamento que já entrou devolve o mesmo. Com outro
+  turno, o fechar também não pergunta ao banco pelos Pix. Pela API o turno é obrigatório (decisão do coordenador, 31/12): a
+  aba antiga, com o JavaScript de antes em cache, não o manda e recebe o mesmo `turno_outro` (sem caixa aberto, a recusa de
+  sempre, "Abra o caixa antes."). A permissão e os dados são conferidos antes. Dentro do servidor (testes de domínio, semente,
+  treino) as funções aceitam sem ele (`exigirTurno` só nas rotas).
+- Antes de cada lançamento a tela relê a situação: outro operador bloqueia a aba ("Outra pessoa entrou neste navegador..."); o
+  mesmo operador com outro turno não envia nada e pede para tocar de novo, já no turno de agora.
+- Evidência: `packages/dominio/testes/caixa.teste.ts` (os códigos, o turno no movimento e no fechar, o L2),
+  `packages/dominio/testes/caixa-conta.teste.ts` (receber, estorno e conta zerada com o turno de outro caixa) e
+  `apps/gestao/testes-tela/caixa-resposta-perdida.spec.ts` (B1 com o 2º toque e o F5, L1, L2 no fechar e no Receber, a brecha do
+  L3 e a aba antiga).
