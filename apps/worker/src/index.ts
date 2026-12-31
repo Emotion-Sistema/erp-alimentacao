@@ -19,6 +19,7 @@ import {
   reforcarChamados,
   avisarContasDosFuncionarios,
   lancarComprasRecebidas,
+  fecharFaturasDoCartao,
   lancarPrestacoesDosMotoboys,
   lancarPagamentosSemCaixa,
   lancarValoresAReceber,
@@ -185,6 +186,18 @@ await agendarTarefas(boss, fuso, [
       // A compra com valor há mais de 24 horas sem virar conta é alerta no registro, não linha comum (3ª rodada do PR 768, L1).
       if (r.atrasadas > 0) log("aviso", "compra com valor há mais de 24 horas sem virar conta a pagar: o financeiro foi avisado (ela continua na fila)", r);
       else if (r.criadas + r.canceladas + r.versoes + r.avisos + r.falhas + r.passageiras + r.semValor > 0) log("info", "compras recebidas lançadas no financeiro", r);
+    },
+  },
+  // A fatura do cartão de crédito da empresa (E30 PR 6b, D25 e R9): no dia do fechamento (no dia da loja), a fatura vira UMA conta
+  // a pagar com o total (a trava do cartão e o fechamento gravado uma vez só; dois workers dão uma conta). De hora em hora e ao
+  // subir.
+  {
+    fila: "financeiro-faturas-do-cartao",
+    horario: "20 * * * *",
+    aoSubir: true,
+    fazer: async () => {
+      const r = await fecharFaturasDoCartao(db);
+      if (r.fechadas + r.falhas + r.passageiras > 0) log("info", "faturas do cartão fechadas", r);
     },
   },
   // Despesas fixas, "repetir todo mês" (E30 PR 7, H13 com a resposta R5): a conta de cada mês de cada modelo com o "repetir"

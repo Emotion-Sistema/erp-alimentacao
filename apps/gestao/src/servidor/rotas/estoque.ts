@@ -20,6 +20,7 @@ import {
   desfazerMovimento,
   listarEntradas,
   corrigirCustoDaEntrada,
+  opcoesDoJaPago,
   anexarFotoDaNota,
   arquivoDaFotoDaNota,
   importarSaldoInicial,
@@ -147,6 +148,8 @@ export const verEntradas = seguro(async (req) => {
   return json(await listarEntradas(db, a, filtroDaUrl(req, ["fornecedorId", "limite"], ["soEstimadas"])));
 });
 /** `custos.ver` primeiro (o domínio confere antes de ler o pedido). */
+/** As escolhas do "já pago" na entrada (E30 PR 6b): `custos.ver`, conferido no domínio (só o número e o nome das contas). */
+export const verOpcoesDoJaPago = seguro(async (req) => json(await opcoesDoJaPago(obterBanco(), await ator(req))));
 export const corrigirCusto = seguro(async (req) => json(await corrigirCustoDaEntrada(obterBanco(), await ator(req), await corpoJson(req))));
 /** A foto vem em base64: a área é conferida ANTES de ler o arquivo. */
 export const enviarFotoDaNota = seguro(async (req) => {

@@ -647,6 +647,23 @@ const esquemaEntrada = z.object(
      * conta). A conta a pagar da compra nasce com ele (pelo worker); sem ele, vence no prazo de pagamento do fornecedor (0231) ou, sem prazo cadastrado, 30 dias depois da entrada, com um aviso ao financeiro para conferir (D37).
      */
     venceEm: data.optional(),
+    /**
+     * A compra JÁ PAGA (E30 PR 6b, H11 e H12; migração 0243): quem dá a entrada (o gerente informa e não vê a conta) diz como foi
+     * paga: débito ou Pix de uma conta do banco (`conta`), um cartão de crédito da empresa (`cartao`) ou o dinheiro de um sócio
+     * (`socio`). A conta a pagar da compra nasce paga (pelo worker, na mesma transação em que nasce). Sem "Vence em"; com o
+     * fornecedor e o valor de todas as linhas (o pagamento cobre a compra inteira).
+     */
+    pago: z
+      .discriminatedUnion(
+        "forma",
+        [
+          z.object({ forma: z.literal("conta"), contaId: id("Conta do banco não encontrada.") }).strict(),
+          z.object({ forma: z.literal("cartao"), contaId: id("Cartão não encontrado.") }).strict(),
+          z.object({ forma: z.literal("socio"), socioId: id("Sócio não encontrado.") }).strict(),
+        ],
+        { error: "Escolha como a compra foi paga: conta do banco, cartão da empresa ou sócio." },
+      )
+      .optional(),
     observacao: textoLivre("Observação", 500).optional(),
     itens: z
       .array(
@@ -719,6 +736,15 @@ async function lancarEntrada(db: Banco, ator: Ator | null, dados: unknown, tipo:
   if (tipo === "entrada" && d.itens.some((i) => i.preparoId !== undefined))
     throw new ErroDeRegra("dados_invalidos", "Preparo da casa não entra por compra: registre a produção dele.");
   if (d.venceEm !== undefined && tipo !== "entrada") throw new ErroDeRegra("dados_invalidos", "O vencimento é só da compra (entrada de mercadoria).");
+  if (d.pago !== undefined) {
+    // O "já pago" (E30 PR 6b): só na compra, com o fornecedor (vira conta a pagar), sem "Vence em" (já foi paga) e com o valor de
+    // todas as linhas (o pagamento cobre a compra inteira; o banco confere de novo a conta, o cartão e o sócio).
+    if (tipo !== "entrada") throw new ErroDeRegra("dados_invalidos", "O \"já pago\" é só da compra (entrada de mercadoria).");
+    if (d.fornecedorId === undefined) throw new ErroDeRegra("dados_invalidos", "Para marcar \"já pago\", escolha o fornecedor.");
+    if (d.venceEm !== undefined) throw new ErroDeRegra("dados_invalidos", "A compra já paga não tem \"Vence em\": escolha um dos dois.");
+    if (d.itens.some((i) => i.valorCentavos === undefined)) throw new ErroDeRegra("dados_invalidos", "Para marcar \"já pago\", informe o valor de todas as linhas.");
+    if (d.itens.reduce((t, i) => t + (i.valorCentavos ?? 0), 0) < 1) throw new ErroDeRegra("dados_invalidos", "Para marcar \"já pago\", a compra precisa ter valor.");
+  }
   return db.transaction().execute(async (trx) => {
     const assinatura = assinar(tipo, d);
     const ja = await jaLancado(trx, d.chave, assinatura);
@@ -752,6 +778,17 @@ async function lancarEntrada(db: Banco, ator: Ator | null, dados: unknown, tipo:
       if (d.venceEm < "2020-01-01" || d.venceEm > ate) throw new ErroDeRegra("dados_invalidos", "Vencimento da compra fora do permitido (até 10 anos à frente).");
       await sql`INSERT INTO estoque_entrada_vencimento (movimento_id, vence_em, por) VALUES (${mov}::bigint, ${d.venceEm}::date, ${ator!.usuarioId})`.execute(trx);
     }
+    if (d.pago !== undefined)
+      // O "já pago" (E30 PR 6b, migração 0243): junto da entrada; o banco confere a conta do banco, o cartão (ativo, com os dias da
+      // fatura) e o sócio da loja. A recusa dele vira mensagem (a entrada inteira volta).
+      await sql`INSERT INTO estoque_entrada_pago (movimento_id, forma, conta_financeira_id, socio_id, por)
+        VALUES (${mov}::bigint, ${d.pago.forma}, ${d.pago.forma === "socio" ? null : d.pago.contaId}, ${d.pago.forma === "socio" ? d.pago.socioId : null}, ${ator!.usuarioId})`
+        .execute(trx)
+        .catch((e: { code?: string; message?: string; constraint?: string }) => {
+          if (e.code === "23514" && e.message && !e.constraint) throw new ErroDeRegra("dados_invalidos", e.message);
+          if (e.code === "23503") throw new ErroDeRegra("dados_invalidos", "A conta, o cartão ou o sócio informados não foram encontrados.");
+          throw e;
+        });
     const l = new Lancamento(trx, mov, itens);
     for (const [k, linha] of d.itens.entries()) {
       const item = l.item(ids[k]!);

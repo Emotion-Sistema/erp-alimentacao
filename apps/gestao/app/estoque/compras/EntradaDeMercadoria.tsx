@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao } from "@erp/interface";
-import type { EtiquetaDoLote, Fornecedor, Ingrediente, ValidadeCurta } from "@erp/dominio";
+import type { EtiquetaDoLote, Fornecedor, Ingrediente, OpcoesDoJaPago, ValidadeCurta } from "@erp/dominio";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
@@ -43,6 +43,12 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
   // conta). Sem ele, a conta vence no prazo de pagamento cadastrado no fornecedor; sem prazo cadastrado, em 30 dias, e o
   // financeiro é avisado para conferir (D37, atualizada em 31/12/2026).
   const [venceEm, setVenceEm] = useState("");
+  // A compra JÁ PAGA (E30 PR 6b, H11 e H12): como foi paga (débito ou Pix de uma conta do banco, cartão de crédito da empresa ou
+  // dinheiro de um sócio) e qual. A conta a pagar nasce paga (quem dá a entrada não vê a conta). Só para quem vê custos (o "já
+  // pago" pede o valor das linhas); as escolhas vêm do servidor (só o nome das contas, dos cartões e dos sócios).
+  const [formaPaga, setFormaPaga] = useState<"" | "conta" | "cartao" | "socio">("");
+  const [pagoCom, setPagoCom] = useState("");
+  const [opcoesPago, setOpcoesPago] = useState<OpcoesDoJaPago | null>(null);
   const [linhas, setLinhas] = useState<Linha[]>(() => [linhaVazia()]);
   const [chave, setChave] = useState(novaChave);
   const [ocupado, setOcupado] = useState(false);
@@ -68,6 +74,13 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
     void carregarFornecedores();
     void carregarIngredientes();
   }, [carregarFornecedores, carregarIngredientes]);
+  useEffect(() => {
+    if (!contexto.podeVerCusto) return;
+    void chamar<OpcoesDoJaPago>("/api/estoque/entradas/pago").then((r) => {
+      if (r.ok && r.dados) setOpcoesPago(r.dados);
+    });
+  }, [contexto.podeVerCusto]);
+  const escolhasDoPago = formaPaga === "conta" ? (opcoesPago?.contas ?? []) : formaPaga === "cartao" ? (opcoesPago?.cartoes ?? []) : formaPaga === "socio" ? (opcoesPago?.socios ?? []) : [];
 
   const mudar = (id: number, campo: keyof Linha, valor: string) =>
     setLinhas((ls) =>
@@ -101,6 +114,8 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
         ...(valorCentavos !== undefined ? { valorCentavos } : {}),
       });
     }
+    if (formaPaga && !pagoCom) return setErro(formaPaga === "socio" ? "Escolha o sócio que pagou a compra." : formaPaga === "cartao" ? "Escolha o cartão em que a compra foi paga." : "Escolha a conta do banco de onde saiu o dinheiro.");
+    const pago = formaPaga === "socio" ? { forma: "socio", socioId: Number(pagoCom) } : formaPaga ? { forma: formaPaga, contaId: Number(pagoCom) } : null;
     travado.current = true;
     setOcupado(true);
     const r = await chamar<{ movimentoId: string; repetido: boolean; validadeCurta?: ValidadeCurta[]; etiquetas?: EtiquetaDoLote[] }>("/api/estoque/entradas", "POST", {
@@ -108,7 +123,8 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
       ...(fornecedorId ? { fornecedorId: Number(fornecedorId) } : {}),
       ...(numero.trim() ? { notaNumero: numero } : {}),
       ...(data ? { notaData: data } : {}),
-      ...(venceEm ? { venceEm } : {}),
+      ...(venceEm && !pago ? { venceEm } : {}),
+      ...(pago ? { pago } : {}),
       itens,
     });
     travado.current = false;
@@ -128,6 +144,8 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
     setNumero("");
     setData("");
     setVenceEm("");
+    setFormaPaga("");
+    setPagoCom("");
     setLinhas([linhaVazia()]);
     setChave(novaChave());
     setErro("");
@@ -233,6 +251,7 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
               <div className="est-entrada__campo est-entrada__campo--data">
                 <Campo rotulo={T.data} explicacao={T.dataAjuda} exemplo={T.dataExemplo} type="date" value={data} onChange={(e) => setData(e.target.value)} />
               </div>
+              {!formaPaga && (
               <div className="est-entrada__campo est-entrada__campo--data">
                 <Campo
                   rotulo="Vence em (opcional)"
@@ -244,7 +263,50 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
                   data-testid="vence-em"
                 />
               </div>
+              )}
             </div>
+            {contexto.podeVerCusto && opcoesPago && (
+              <div className="est-entrada__linha">
+                <div className="est-entrada__campo est-entrada__campo--largo">
+                  <Selecao
+                    rotulo="Já pago? (opcional)"
+                    explicacao="Se a compra já foi paga, diga como. A conta a pagar nasce paga e ninguém paga de novo. Precisa do fornecedor e do valor de todas as linhas."
+                    exemplo="Paguei no mercado com o cartão da empresa"
+                    value={formaPaga}
+                    onChange={(e) => {
+                      setFormaPaga(e.target.value as typeof formaPaga);
+                      setPagoCom("");
+                    }}
+                    data-testid="ja-pago"
+                    opcoes={[
+                      { valor: "", texto: "Não: vai ser paga depois" },
+                      { valor: "conta", texto: "Débito ou Pix de uma conta do banco" },
+                      { valor: "cartao", texto: "Cartão de crédito da empresa" },
+                      { valor: "socio", texto: "Dinheiro de um sócio" },
+                    ]}
+                  />
+                </div>
+                {formaPaga && (
+                  <div className="est-entrada__campo est-entrada__campo--largo">
+                    <Selecao
+                      rotulo={formaPaga === "socio" ? "Sócio que pagou" : formaPaga === "cartao" ? "Cartão" : "Conta do banco"}
+                      explicacao={
+                        formaPaga === "socio"
+                          ? "O dinheiro saiu do bolso do sócio: entra como aporte dele, e a conta fica paga."
+                          : formaPaga === "cartao"
+                            ? "A compra fica paga hoje e entra na fatura deste cartão (o financeiro paga a fatura)."
+                            : "A conta do banco de onde saiu o débito ou o Pix."
+                      }
+                      exemplo={formaPaga === "socio" ? "O sócio investidor" : formaPaga === "cartao" ? "Cartão Itaú" : "Itaú"}
+                      value={pagoCom}
+                      onChange={(e) => setPagoCom(e.target.value)}
+                      data-testid="ja-pago-com"
+                      opcoes={[{ valor: "", texto: escolhasDoPago.length ? "Escolha" : "Nenhum cadastrado: peça ao financeiro" }, ...escolhasDoPago.map((x) => ({ valor: String(x.id), texto: x.nome }))]}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
           </section>
           <section className="hor-secao est-entrada__bloco" aria-labelledby="est-itens-da-nota">
             <h2 id="est-itens-da-nota">{T.itens}</h2>
@@ -336,6 +398,14 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
               {data ? `, ${dia(data)}` : ""}
             </dd>
           </div>
+          {formaPaga && (
+            <div>
+              <dt>Pagamento</dt>
+              <dd data-testid="resumo-pago">
+                {`Já pago ${formaPaga === "socio" ? "pelo sócio" : formaPaga === "cartao" ? "no cartão" : "na conta"}${pagoCom ? ` ${escolhasDoPago.find((x) => String(x.id) === pagoCom)?.nome ?? ""}` : ""}`}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>{T.resumoItens}</dt>
             <dd>{T.itensNaNota(linhas.length)}</dd>

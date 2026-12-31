@@ -273,6 +273,7 @@ describe("plano de contas gerencial (H1): dois níveis, só se desativa", () => 
       [
         "custo.comida",
         "financeiras.descontos",
+        "financeiras.fatura_cartao",
         "financeiras.juros",
         "financeiras.multas",
         "impostos.guias",

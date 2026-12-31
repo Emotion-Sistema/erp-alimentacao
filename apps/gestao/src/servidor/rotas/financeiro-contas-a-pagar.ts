@@ -15,6 +15,7 @@ import {
   exigir,
   lancarContaAPagar,
   listarContasAPagar,
+  listarFaturasDoCartao,
   mudarContaAPagar,
   verContaAPagar,
 } from "@erp/dominio";
@@ -33,6 +34,8 @@ function parametros(req: Request, nomes: readonly string[]): Record<string, stri
 }
 
 export const verContasAPagar = seguro(async (req) => json(await listarContasAPagar(obterBanco(), await ator(req), parametros(req, ["situacao", "limite"]))));
+/** As faturas do cartão de crédito da empresa (E30 PR 6b): `financeiro.ver`, conferido no domínio. */
+export const verFaturasDoCartao = seguro(async (req) => json(await listarFaturasDoCartao(obterBanco(), await ator(req))));
 export const verUmaContaAPagar = seguro(async (req) => json(await verContaAPagar(obterBanco(), await ator(req), { id: idDaUrl(req, "id") })));
 export const lancarUmaContaAPagar = seguro(async (req) => json(await lancarContaAPagar(obterBanco(), await ator(req), await corpoJsonLimitado(req, 65536, "Dados inválidos.")), 201));
 export const mudarUmaContaAPagar = seguro(async (req) => json(await mudarContaAPagar(obterBanco(), await ator(req), await corpoJsonLimitado(req, 65536, "Dados inválidos."))));

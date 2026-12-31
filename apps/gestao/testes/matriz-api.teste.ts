@@ -323,6 +323,8 @@ const ROTAS: Rota[] = [
   // Contas a pagar (E30 PR 2, decisão 0079): ver, listar e baixar o anexo com financeiro.ver; lançar, mudar, cancelar, anexar e
   // conferir o boleto com financeiro.gerenciar. Corpo vazio ou alvo inexistente: a permissão vem antes e nada é gravado.
   { metodo: "GET", caminho: "/api/financeiro/contas-a-pagar", acao: "financeiro.ver", chamar: (c) => r.verContasAPagar(req("/api/financeiro/contas-a-pagar", "GET", c)) },
+  // As faturas do cartão de crédito da empresa (E30 PR 6b): quem vê o financeiro.
+  { metodo: "GET", caminho: "/api/financeiro/faturas-do-cartao", acao: "financeiro.ver", chamar: (c) => r.verFaturasDoCartao(req("/api/financeiro/faturas-do-cartao", "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar", acao: "financeiro.gerenciar", chamar: (c) => r.lancarUmaContaAPagar(req("/api/financeiro/contas-a-pagar", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/financeiro/contas-a-pagar/conta", acao: "financeiro.ver", chamar: (c) => r.verUmaContaAPagar(req(`/api/financeiro/contas-a-pagar/conta?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/financeiro/contas-a-pagar/mudar", acao: "financeiro.gerenciar", chamar: (c) => r.mudarUmaContaAPagar(req("/api/financeiro/contas-a-pagar/mudar", "POST", c, {})) },
@@ -531,6 +533,8 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/estoque/entradas", ...AREA, chamar: (c) => r.verEntradas(req("/api/estoque/entradas?limite=1&desde=2000-01-01&ate=2000-01-01", "GET", c)) },
   { metodo: "POST", caminho: "/api/estoque/entradas", ...AREA, chamar: (c) => r.darEntrada(req("/api/estoque/entradas", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/estoque/entradas/custo", acao: "custos.ver", chamar: (c) => r.corrigirCusto(req("/api/estoque/entradas/custo", "POST", c, {})) },
+  // As escolhas do "já pago" na entrada (E30 PR 6b, H12): quem vê os custos (o gerente informa e não vê a conta).
+  { metodo: "GET", caminho: "/api/estoque/entradas/pago", acao: "custos.ver", chamar: (c) => r.verOpcoesDoJaPago(req("/api/estoque/entradas/pago", "GET", c)) },
   { metodo: "POST", caminho: "/api/estoque/entradas/foto", ...AREA, chamar: (c) => r.enviarFotoDaNota(req("/api/estoque/entradas/foto", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/estoque/entradas/foto/[id]", ...AREA, chamar: (c) => r.verFotoDaNota(req(`/api/estoque/entradas/foto/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/estoque/transferir", ...AREA, chamar: (c) => r.transferirNoEstoque(req("/api/estoque/transferir", "POST", c, {})) },

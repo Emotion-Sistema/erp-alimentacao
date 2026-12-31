@@ -79,7 +79,8 @@ beforeAll(async () => {
   energia = (await verPlanoDeContas(db, socio)).grupos.flatMap((g) => g.categorias).find((c) => c.chave === "ocupacao.energia")!.id;
   const nova = async (campos: Record<string, unknown>) => (await salvarContaFinanceira(db, adm, campos)).contas.find((c) => c.nome === campos.nome)!.id;
   itau = await nova({ tipo: "banco", nome: nome("Itaú fictício"), instituicao: "Itaú" });
-  cartao = await nova({ tipo: "cartao_credito", nome: nome("Cartão da empresa fictício") });
+  // O cartão com os dias da fatura (E30 PR 6b: sem os dois dias, o cartão não é usado).
+  cartao = await nova({ tipo: "cartao_credito", nome: nome("Cartão da empresa fictício"), diaFechamento: 5, diaVencimento: 12 });
 });
 afterAll(async () => {
   await db.destroy();

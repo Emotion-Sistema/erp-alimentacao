@@ -391,6 +391,9 @@ async function contasDoMes(c: Contexto): Promise<{ fatos: Fato[]; compras: { tot
       contas++;
       continue;
     }
+    // A fatura do cartão (E30 PR 6b) não soma: as compras dela já entraram, cada uma na sua conta e categoria (contar a fatura
+    // também seria contar duas vezes). Só os juros, a multa e o desconto do pagamento dela (em pagamentosDoMes).
+    if (x.origem === "fatura") continue;
     fatos.push({
       linha: linhaDaCategoria(x.categoria_id),
       tipo: "conta",
@@ -413,14 +416,15 @@ async function contasDoMes(c: Contexto): Promise<{ fatos: Fato[]; compras: { tot
  * obtidos (H20, D117), na frente da conta.
  */
 async function pagamentosDoMes(c: Contexto, cats: Map<number, Categoria>): Promise<Fato[]> {
-  const r = await sql<{ id: string; conta_id: number; origem: string; categoria_id: number; descricao: string; fornecedor: string | null; dia: string; principal: string; juros: string; multa: string; desconto: string; rateio: RateioSql }>`
-    SELECT b.id::text AS id, b.conta_id, cp.origem, v.categoria_id, v.descricao, fo.nome AS fornecedor, to_char(b.dia, 'YYYY-MM-DD') AS dia,
+  const r = await sql<{ id: string; conta_id: number; origem: string; categoria_id: number; descricao: string; fornecedor: string | null; socio: string | null; dia: string; principal: string; juros: string; multa: string; desconto: string; rateio: RateioSql }>`
+    SELECT b.id::text AS id, b.conta_id, cp.origem, v.categoria_id, v.descricao, fo.nome AS fornecedor, s.nome AS socio, to_char(b.dia, 'YYYY-MM-DD') AS dia,
       b.principal_centavos::text AS principal, b.juros_centavos::text AS juros, b.multa_centavos::text AS multa, b.desconto_centavos::text AS desconto,
       ${RATEIO} AS rateio
     FROM fin_conta_pagar_baixa b JOIN fin_conta_pagar cp ON cp.id = b.conta_id
     JOIN fin_conta_pagar_versao v ON v.conta_id = b.conta_id AND v.versao = b.versao
     LEFT JOIN fornecedor fo ON fo.id = v.fornecedor_id
     LEFT JOIN fin_conta_pagar_despesa_fixa d ON d.conta_id = cp.id
+    LEFT JOIN fin_socio_movimento sm ON sm.id = b.socio_movimento_id LEFT JOIN usuario s ON s.id = sm.socio_id
     WHERE cp.unidade_id = ${c.unidadeId} AND b.dia BETWEEN ${c.de}::date AND ${c.ate}::date
       AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = b.id)`.execute(c.db);
   const porChave = new Map([...cats.values()].filter((x) => x.chave).map((x) => [x.chave!, x.id]));
@@ -431,48 +435,27 @@ async function pagamentosDoMes(c: Contexto, cats: Map<number, Categoria>): Promi
   };
   const fatos: Fato[] = [];
   for (const x of r.rows) {
+    // O pagamento pelo sócio (o aporte que pagou a conta, gravado na conta pelo PR 6b; D118): no caixa, sai no dia do aporte, na
+    // categoria da conta, uma vez só (o aporte em si fica fora, H19). Quem não tem financeiro.socios não vê o nome.
+    const peloSocio = x.socio !== null;
     const base = {
       dia: x.dia,
-      descricao: `${x.descricao}${x.fornecedor ? `, ${x.fornecedor}` : ""}, conta nº ${x.conta_id}`,
+      descricao: `${x.descricao}${x.fornecedor ? `, ${x.fornecedor}` : ""}, conta nº ${x.conta_id}${peloSocio ? `, ${c.veSocios ? `paga pelo sócio ${x.socio}` : "paga com o dinheiro de um sócio"}` : ""}`,
       pedidoId: null,
       contaPagarId: x.conta_id,
       sessaoId: null,
       ref: Number(x.id),
       reparte: reparteDaConta(x.origem, x.rateio),
     };
-    if (c.regime === "caixa" && Number(x.principal) !== 0) fatos.push({ ...base, linha: linhaDaCategoria(x.categoria_id), tipo: "pagamento_conta", valor: -Number(x.principal) });
+    // A fatura do cartão (E30 PR 6b): o pagamento dela não soma no caixa (as compras dela já saíram no dia, no cartão: D25); os
+    // juros, a multa e o desconto, sim.
+    if (c.regime === "caixa" && Number(x.principal) !== 0 && x.origem !== "fatura")
+      fatos.push({ ...base, linha: linhaDaCategoria(x.categoria_id), tipo: peloSocio ? "pago_pelo_socio" : "pagamento_conta", valor: -Number(x.principal) });
     if (Number(x.juros) !== 0) fatos.push({ ...base, linha: linhaDaCategoria(fixa("financeiras.juros")), tipo: "juros", valor: -Number(x.juros) });
     if (Number(x.multa) !== 0) fatos.push({ ...base, linha: linhaDaCategoria(fixa("financeiras.multas")), tipo: "multa", valor: -Number(x.multa) });
     if (Number(x.desconto) !== 0) fatos.push({ ...base, linha: linhaDaCategoria(fixa("financeiras.descontos")), tipo: "desconto", valor: Number(x.desconto) });
   }
   return fatos;
-}
-
-/**
- * Caixa: a conta paga com o dinheiro do sócio (o aporte em vigor que pagou a conta, PR 9, D58) sai no dia do aporte, na
- * categoria da conta (D118). O aporte em si fica fora do resultado (H19). Quem não tem `financeiro.socios` não vê o nome.
- */
-async function pagasPeloSocio(c: Contexto): Promise<Fato[]> {
-  const r = await sql<{ id: number; conta_id: number; origem: string; categoria_id: number; descricao: string; socio: string; dia: string; valor: string; rateio: RateioSql }>`
-    SELECT m.id, m.conta_pagar_id AS conta_id, cp.origem, v.categoria_id, v.descricao, s.nome AS socio, to_char(m.dia, 'YYYY-MM-DD') AS dia, m.valor_centavos::text AS valor,
-      ${RATEIO} AS rateio
-    FROM fin_socio_movimento m JOIN fin_conta_pagar cp ON cp.id = m.conta_pagar_id JOIN usuario s ON s.id = m.socio_id
-    CROSS JOIN LATERAL (SELECT * FROM fin_conta_pagar_versao x WHERE x.conta_id = cp.id ORDER BY x.versao DESC LIMIT 1) v
-    LEFT JOIN fin_conta_pagar_despesa_fixa d ON d.conta_id = cp.id
-    WHERE m.unidade_id = ${c.unidadeId} AND m.tipo = 'aporte' AND m.dia BETWEEN ${c.de}::date AND ${c.ate}::date
-      AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = m.id)`.execute(c.db);
-  return r.rows.map((x) => ({
-    linha: linhaDaCategoria(x.categoria_id),
-    tipo: "pago_pelo_socio",
-    dia: x.dia,
-    valor: -Number(x.valor),
-    descricao: `${x.descricao}, conta nº ${x.conta_id}, ${c.veSocios ? `paga pelo sócio ${x.socio}` : "paga com o dinheiro de um sócio"}`,
-    pedidoId: null,
-    contaPagarId: x.conta_id,
-    sessaoId: null,
-    ref: x.id,
-    reparte: reparteDaConta(x.origem, x.rateio),
-  }));
 }
 
 type ProLaboreSql = { id: number; socio_id: number; socio: string; dia: string; valor: string; descricao: string };
@@ -642,8 +625,8 @@ async function fatosDoMes(c: Contexto, linha: string | null, cats: Map<number, C
       fatos.push(...r.fatos);
       compras = r.compras;
     }
+    // O pagamento pelo sócio já é uma baixa da conta (E30 PR 6b; D118): entra aqui, uma vez só.
     fatos.push(...(await pagamentosDoMes(c, cats)));
-    if (c.regime === "caixa") fatos.push(...(await pagasPeloSocio(c)));
   }
   if (quer("pro_labore")) {
     pls = await proLabores(c);

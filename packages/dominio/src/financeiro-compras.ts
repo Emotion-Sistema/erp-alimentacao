@@ -42,6 +42,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
 import { ItensComErro } from "./itens-com-erro";
+import { exigir, type Ator } from "./sessao";
 
 /** Quantas entradas (e acertos) por volta: o resto fica para a volta seguinte. */
 export const COMPRAS_POR_VOLTA = 200;
@@ -67,6 +68,8 @@ export const TIPO_DO_AVISO_DA_COMPRA = {
   demorando: "fin.conta_pagar.compra_demorando",
   sem_prazo: "fin.conta_pagar.compra_sem_prazo",
   sem_valor: "fin.conta_pagar.compra_sem_valor",
+  pago_nao_registrado: "fin.conta_pagar.compra_pago_nao_registrado",
+  aporte_na_entrada: "fin.socio.aporte_na_entrada",
 } as const;
 /**
  * Quem recebe os avisos da compra (D45): os sócios, o administrador, o financeiro e o programador, os mesmos do aviso de
@@ -149,8 +152,16 @@ type Entrada = {
   nota_numero: string | null;
   competencia: string;
   vencimento: string;
-  /** De onde veio o vencimento: o "Vence em" da entrada, o prazo do fornecedor ou os 30 dias (sem prazo cadastrado). */
-  vencimento_de: "entrada" | "fornecedor" | "padrao";
+  /**
+   * De onde veio o vencimento: o "Vence em" da entrada, o prazo do fornecedor, os 30 dias (sem prazo cadastrado) ou o dia da
+   * entrada (a compra já paga, E30 PR 6b).
+   */
+  vencimento_de: "entrada" | "fornecedor" | "padrao" | "pago";
+  /** Como a compra foi paga, se a entrada disse "já pago" (E30 PR 6b). */
+  pago_forma: FormaDoPagoNaEntrada | null;
+  pago_conta: string | null;
+  pago_socio: string | null;
+  pago_por: string | null;
   prazo_dias: number | null;
   /** O dia da entrada, no fuso da loja (DD/MM/AAAA). */
   dia: string;
@@ -186,6 +197,69 @@ const avisar = (
   paraCargos: readonly (typeof CARGOS_DO_AVISO_SEM_VALOR)[number][] = CARGOS_DO_AVISO_DA_COMPRA,
 ) => criarAlerta(trx, { unidadeId, paraCargos, tipo: TIPO_DO_AVISO_DA_COMPRA[tipo], prioridade, texto, dados });
 
+/** Como a compra foi paga, quando a entrada diz "já pago" (E30 PR 6b, migração 0243). */
+export type FormaDoPagoNaEntrada = "conta" | "cartao" | "socio";
+/** "no débito ou Pix da conta Itaú", "no cartão Unicred", "pelo sócio Fulano". */
+export const comoFoiPago = (forma: FormaDoPagoNaEntrada, conta: string | null, socio: string | null) =>
+  forma === "socio" ? `pelo sócio ${textoDaConta(socio ?? "", 80)}` : forma === "cartao" ? `no cartão ${textoDaConta(conta ?? "", 60)}` : `no débito ou Pix da conta ${textoDaConta(conta ?? "", 60)}`;
+/** Quem recebe o aviso do aporte informado na entrada: só quem vê o movimento dos sócios (R6). */
+export const CARGOS_DO_AVISO_DO_SOCIO = ["dono", "gerente_geral", "programador"] as const;
+/**
+ * O aviso do "já pago" que não pôde ser registrado (a conta, o cartão ou o sócio mudaram entre a entrada e a conta): a conta já
+ * existe e está a aprovar; o texto pede o registro NESTA conta, como foi feito, e diz para não pagar o fornecedor de novo nem
+ * lançar outra conta (nenhum texto leva a pagar em dobro).
+ */
+export const textoDoPagoNaoRegistrado = (contaId: number, fornecedor: string, dia: string, como: string, motivo: string) =>
+  `A compra de ${textoDaConta(fornecedor, 120)} em ${dia} foi informada na entrada como já paga ${como}, mas o pagamento não pôde ser registrado (${motivo}). A conta nº ${contaId} está a aprovar: registre nela o pagamento como foi feito. Não pague o fornecedor de novo e não lance outra conta.`;
+
+/** O "já pago" da entrada `m`, para os textos dos avisos (a forma, a conta ou o cartão e o sócio). */
+type PagoDaEntrada = { pago_forma: FormaDoPagoNaEntrada | null; pago_conta: string | null; pago_socio: string | null };
+const PAGO_DA_ENTRADA = sql`(SELECT p.forma FROM estoque_entrada_pago p WHERE p.movimento_id = m.id) AS pago_forma,
+  (SELECT c.nome FROM estoque_entrada_pago p JOIN fin_conta c ON c.id = p.conta_financeira_id WHERE p.movimento_id = m.id) AS pago_conta,
+  (SELECT s.nome FROM estoque_entrada_pago p JOIN usuario s ON s.id = p.socio_id WHERE p.movimento_id = m.id) AS pago_socio`;
+
+/** O pagamento informado na entrada, junto da conta que acabou de nascer (dentro da trava da entrada). */
+async function pagarNaEntrada(trx: Banco, contaId: number, movimentoId: string, valor: number, e: Entrada, descricao: string): Promise<void> {
+  const r = (await sql<{ r: string | null }>`SELECT fin_compra_pagar_na_entrada(${contaId}) AS r`.execute(trx)).rows[0]!.r;
+  const como = comoFoiPago(e.pago_forma!, e.pago_conta, e.pago_socio);
+  if (r === "pago" || r === "socio") {
+    // A auditoria do pagamento registrado à mão (alvo `fin_conta_pagar_baixa`), com quem informou na entrada; o aporte, no alvo do
+    // movimento dos sócios (só quem tem financeiro.socios vê os detalhes).
+    const baixa = (await sql<{ id: string }>`SELECT id::text FROM fin_conta_pagar_baixa WHERE conta_id = ${contaId} ORDER BY id LIMIT 1`.execute(trx)).rows[0]!.id;
+    const aporte = r === "socio" ? (await sql<{ id: number }>`SELECT id FROM fin_socio_movimento WHERE conta_pagar_id = ${contaId} ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0]!.id : null;
+    await auditar(trx, {
+      usuarioId: e.autor_id,
+      acao: "custos.ver",
+      resultado: "permitido",
+      alvoTipo: "fin_conta_pagar_baixa",
+      alvoId: baixa,
+      detalhes: { operacao: "pagar_conta_a_pagar", origem: "pago_na_entrada", contaId, entradaId: movimentoId, forma: e.pago_forma, principalCentavos: valor, totalCentavos: valor, aporteId: aporte },
+    });
+    if (aporte !== null) {
+      await auditar(trx, {
+        usuarioId: e.autor_id,
+        acao: "financeiro.socios",
+        resultado: "permitido",
+        alvoTipo: "fin_socio_movimento",
+        alvoId: aporte,
+        detalhes: { operacao: "lancar_movimento_do_socio", origem: "pago_na_entrada", tipo: "aporte", valorCentavos: valor, contaPagarId: contaId, entradaId: movimentoId },
+      });
+      // Os sócios ficam sabendo (só eles veem o movimento dos sócios): se não foi assim, um sócio estorna o aporte.
+      await criarAlerta(trx, {
+        unidadeId: e.unidade_id,
+        paraCargos: CARGOS_DO_AVISO_DO_SOCIO,
+        tipo: TIPO_DO_AVISO_DA_COMPRA.aporte_na_entrada,
+        prioridade: "normal",
+        texto: `${textoDaConta(e.pago_por ?? "Quem deu a entrada", 80)} informou na entrada de mercadoria nº ${movimentoId} que a compra "${descricao}" (${reais(valor)}) foi paga pelo sócio ${textoDaConta(e.pago_socio ?? "", 80)}. O aporte entrou no Movimento dos sócios e a conta nº ${contaId} está paga. Se não foi assim, estorne o aporte em Movimento dos sócios.`,
+        dados: { contaId, entradaId: movimentoId, movimentoId: aporte },
+      });
+    }
+    return;
+  }
+  if (r === null) return;
+  await avisar(trx, e.unidade_id, "pago_nao_registrado", textoDoPagoNaoRegistrado(contaId, e.fornecedor ?? "fornecedor", e.dia, como, r), { contaId, entradaId: movimentoId });
+}
+
 /** A conta de uma entrada (dentro da trava da entrada). Devolve se criou. */
 async function criarContaDaCompra(trx: Banco, movimentoId: string): Promise<boolean> {
   await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_compra:${movimentoId}`}))`.execute(trx);
@@ -195,15 +269,22 @@ async function criarContaDaCompra(trx: Banco, movimentoId: string): Promise<bool
         to_char(CASE
           WHEN m.nota_data >= date '2020-01-01' AND m.nota_data <= ((m.criado_em AT TIME ZONE u.fuso_horario)::date + interval '10 years')
           THEN date_trunc('month', m.nota_data) ELSE date_trunc('month', (m.criado_em AT TIME ZONE u.fuso_horario)::date) END, 'YYYY-MM-DD') AS competencia,
-        -- O "Vence em" da entrada vale acima de tudo; depois, o prazo combinado com o fornecedor; sem ele, 30 dias (D37).
-        to_char(coalesce(v.vence_em, (m.criado_em AT TIME ZONE u.fuso_horario)::date + coalesce(f.prazo_pagamento_dias, ${DIAS_PARA_VENCER_SEM_DATA}::int)), 'YYYY-MM-DD') AS vencimento,
-        CASE WHEN v.vence_em IS NOT NULL THEN 'entrada' WHEN f.prazo_pagamento_dias IS NOT NULL THEN 'fornecedor' ELSE 'padrao' END AS vencimento_de,
+        -- A compra já paga (E30 PR 6b) vence no dia da entrada (foi paga nele). Senão, o "Vence em" da entrada vale acima de tudo;
+        -- depois, o prazo combinado com o fornecedor; sem ele, 30 dias (D37).
+        to_char(CASE WHEN pg.movimento_id IS NOT NULL THEN (m.criado_em AT TIME ZONE u.fuso_horario)::date
+          ELSE coalesce(v.vence_em, (m.criado_em AT TIME ZONE u.fuso_horario)::date + coalesce(f.prazo_pagamento_dias, ${DIAS_PARA_VENCER_SEM_DATA}::int)) END, 'YYYY-MM-DD') AS vencimento,
+        CASE WHEN pg.movimento_id IS NOT NULL THEN 'pago' WHEN v.vence_em IS NOT NULL THEN 'entrada' WHEN f.prazo_pagamento_dias IS NOT NULL THEN 'fornecedor' ELSE 'padrao' END AS vencimento_de,
+        pg.forma AS pago_forma, pc.nome AS pago_conta, ps.nome AS pago_socio, pp.nome AS pago_por,
         f.prazo_pagamento_dias AS prazo_dias, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia,
         ${compraSql(movimentoId)} AS compra
       FROM estoque_movimento m
       JOIN fornecedor f ON f.id = m.fornecedor_id
       CROSS JOIN LATERAL (SELECT id, fuso_horario FROM unidade ORDER BY id LIMIT 1) u
       LEFT JOIN estoque_entrada_vencimento v ON v.movimento_id = m.id
+      LEFT JOIN estoque_entrada_pago pg ON pg.movimento_id = m.id
+      LEFT JOIN fin_conta pc ON pc.id = pg.conta_financeira_id
+      LEFT JOIN usuario ps ON ps.id = pg.socio_id
+      LEFT JOIN usuario pp ON pp.id = pg.por
       WHERE m.id = ${movimentoId}::bigint AND m.tipo = 'entrada'
         AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_compra c WHERE c.movimento_id = m.id)
         AND NOT EXISTS (SELECT 1 FROM estoque_movimento x WHERE x.estorno_de = m.id)
@@ -254,6 +335,9 @@ async function criarContaDaCompra(trx: Banco, movimentoId: string): Promise<bool
       prazoDoFornecedorDias: e.prazo_dias,
     },
   });
+  // A compra já paga na entrada (E30 PR 6b): o pagamento entra AQUI, na mesma transação em que a conta nasce (a conta nasce
+  // paga; ninguém a vê em aberto). Pela função do banco, que só aceita exatamente o que a entrada informou.
+  if (e.pago_forma) await pagarNaEntrada(trx, contaId, movimentoId, valor, e, descricao);
   // Sem "Vence em" e sem prazo cadastrado no fornecedor (D37): a conta nasce com os 30 dias e o financeiro confere o vencimento.
   if (e.vencimento_de === "padrao") {
     const avisoId = await avisar(trx, e.unidade_id, "sem_prazo", textoDaCompraSemPrazo(contaId, e.fornecedor ?? "fornecedor", e.dia), {
@@ -409,19 +493,22 @@ export async function registrarFalhaDaCompra(db: Banco, f: FalhaDaCompra, erro: 
     if (antes.n + 1 < TENTATIVAS_DA_COMPRA) return;
     if ((await sql`SELECT 1 FROM fin_compra_falha_aviso WHERE movimento_id = ${movimento}::bigint`.execute(trx)).rows.length) return;
     const e = (
-      await sql<{ unidade_id: number; fornecedor: string | null; dia: string }>`
-        SELECT u.id AS unidade_id, fo.nome AS fornecedor, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia
+      await sql<{ unidade_id: number; fornecedor: string | null; dia: string } & PagoDaEntrada>`
+        SELECT u.id AS unidade_id, fo.nome AS fornecedor, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia, ${PAGO_DA_ENTRADA}
         FROM estoque_movimento m CROSS JOIN LATERAL (SELECT id, fuso_horario FROM unidade ORDER BY id LIMIT 1) u
         LEFT JOIN fornecedor fo ON fo.id = m.fornecedor_id WHERE m.id = ${f.entrada}::bigint`.execute(trx)
     ).rows[0]!;
-    // O aviso diz só o que fazer (L3); o erro técnico fica na tentativa.
+    // O aviso diz só o que fazer (L3); o erro técnico fica na tentativa. A compra já paga na entrada (E30 PR 6b): a conta lançada à
+    // mão recebe o registro do pagamento que já foi feito; ninguém paga o fornecedor de novo.
     const de = `${textoDaConta(e.fornecedor ?? "fornecedor", 120)} em ${e.dia}`;
     const avisoId = await avisar(
       trx,
       e.unidade_id,
       "falhou",
       f.tipo === "conta"
-        ? `A compra de ${de} não virou conta a pagar. Lance à mão em Contas a pagar.`
+        ? e.pago_forma
+          ? `A compra de ${de} não virou conta a pagar. Ela foi informada na entrada como já paga ${comoFoiPago(e.pago_forma, e.pago_conta, e.pago_socio)}: lance a conta à mão em Contas a pagar e registre nela esse pagamento${e.pago_forma === "socio" ? " (um sócio lança o aporte que pagou a conta)" : ""}. Não pague o fornecedor de novo.`
+          : `A compra de ${de} não virou conta a pagar. Lance à mão em Contas a pagar.`
         : f.tipo === "estorno"
           ? `A compra de ${de} foi desfeita, mas a conta a pagar dela não foi cancelada. Acerte à mão em Contas a pagar.`
           : `O custo da compra de ${de} foi corrigido, mas a conta a pagar dela não mudou. Acerte à mão em Contas a pagar.`,
@@ -470,8 +557,8 @@ async function avisarComprasDemorando(db: Banco, agora: unknown): Promise<number
           AND NOT EXISTS (SELECT 1 FROM fin_compra_demora_aviso f WHERE f.movimento_id = ${a.id}::bigint)`.execute(trx);
       if (!ainda.rows.length) return 0;
       const e = (
-        await sql<{ unidade_id: number; fornecedor: string | null; dia: string }>`
-          SELECT u.id AS unidade_id, fo.nome AS fornecedor, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia
+        await sql<{ unidade_id: number; fornecedor: string | null; dia: string } & PagoDaEntrada>`
+          SELECT u.id AS unidade_id, fo.nome AS fornecedor, to_char((m.criado_em AT TIME ZONE u.fuso_horario)::date, 'DD/MM/YYYY') AS dia, ${PAGO_DA_ENTRADA}
           FROM estoque_movimento m CROSS JOIN LATERAL (SELECT id, fuso_horario FROM unidade ORDER BY id LIMIT 1) u
           LEFT JOIN fornecedor fo ON fo.id = m.fornecedor_id WHERE m.id = ${a.id}::bigint`.execute(trx)
       ).rows[0]!;
@@ -479,7 +566,10 @@ async function avisarComprasDemorando(db: Banco, agora: unknown): Promise<number
         trx,
         e.unidade_id,
         "demorando",
-        `A compra de ${textoDaConta(e.fornecedor ?? "fornecedor", 120)} em ${e.dia} ainda não virou conta a pagar. O sistema continua tentando: não lance à mão. Se o pagamento for urgente, avise o programador.`,
+        // A compra já paga na entrada (E30 PR 6b): nada de "pagamento urgente"; ela já foi paga.
+        e.pago_forma
+          ? `A compra de ${textoDaConta(e.fornecedor ?? "fornecedor", 120)} em ${e.dia} ainda não virou conta a pagar. Ela já foi paga ${comoFoiPago(e.pago_forma, e.pago_conta, e.pago_socio)} (informado na entrada): não pague o fornecedor de novo. O sistema continua tentando: não lance à mão.`
+          : `A compra de ${textoDaConta(e.fornecedor ?? "fornecedor", 120)} em ${e.dia} ainda não virou conta a pagar. O sistema continua tentando: não lance à mão. Se o pagamento for urgente, avise o programador.`,
         { entradaId: a.id },
       );
       await sql`INSERT INTO fin_compra_demora_aviso (movimento_id, aviso_id) VALUES (${a.id}::bigint, ${avisoId}::bigint)`.execute(trx);
@@ -603,3 +693,31 @@ export async function lancarComprasRecebidas(
   erros.conferir();
   return feitos;
 }
+
+/**
+ * As escolhas do "já pago" na entrada de mercadoria (E30 PR 6b, H12): as contas do banco ativas (débito ou Pix), os cartões de
+ * crédito da empresa ativos com os dias da fatura cadastrados, e os sócios da loja. Só o número e o nome: quem dá a entrada (o
+ * gerente, que não vê o financeiro) não vê saldo, conta a pagar nem fatura. Com `custos.ver` (o "já pago" pede o valor das
+ * linhas). A loja é a do estoque (a primeira unidade, D44), a mesma que o banco confere.
+ */
+export async function opcoesDoJaPago(db: Banco, ator: Ator | null): Promise<OpcoesDoJaPago> {
+  await exigir(db, ator, "custos.ver", { tipo: "estoque_entrada" });
+  const contas = (
+    await sql<{ id: number; nome: string; tipo: "banco" | "cartao_credito" }>`
+      SELECT c.id, c.nome, c.tipo FROM fin_conta c WHERE c.unidade_id = (SELECT id FROM unidade ORDER BY id LIMIT 1) AND c.ativa
+        AND (c.tipo = 'banco' OR (c.tipo = 'cartao_credito' AND c.dia_fechamento IS NOT NULL AND c.dia_vencimento IS NOT NULL))
+      ORDER BY c.nome, c.id`.execute(db)
+  ).rows;
+  const socios = (
+    await sql<{ id: number; nome: string }>`
+      SELECT DISTINCT u.id, u.nome FROM usuario_perfil up JOIN usuario u ON u.id = up.usuario_id
+      WHERE up.unidade_id = (SELECT id FROM unidade ORDER BY id LIMIT 1) AND up.removido_em IS NULL AND up.perfil_codigo IN ('dono', 'gerente_geral')
+      ORDER BY u.nome, u.id`.execute(db)
+  ).rows;
+  return {
+    contas: contas.filter((c) => c.tipo === "banco").map(({ id, nome }) => ({ id, nome })),
+    cartoes: contas.filter((c) => c.tipo === "cartao_credito").map(({ id, nome }) => ({ id, nome })),
+    socios,
+  };
+}
+export type OpcoesDoJaPago = { contas: { id: number; nome: string }[]; cartoes: { id: number; nome: string }[]; socios: { id: number; nome: string }[] };
