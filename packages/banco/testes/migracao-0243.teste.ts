@@ -247,6 +247,12 @@ describe("migração 0243: o já pago na entrada, o pagamento pelo sócio e a fa
       ).rejects.toThrow();
       await c.query("ROLLBACK").catch(() => undefined);
     });
+    // O cartão com fatura: os dias mudam, mas não ficam em branco.
+    await comoPapel("erp_app", async (x) => {
+      await x.query("UPDATE fin_conta SET dia_fechamento = 3, dia_vencimento = 9 WHERE id = $1", [cartao]);
+      await expect(x.query("UPDATE fin_conta SET dia_fechamento = NULL WHERE id = $1", [cartao])).rejects.toThrow(/já tem fatura/);
+      await x.query("UPDATE fin_conta SET dia_fechamento = NULL, dia_vencimento = NULL WHERE id = $1", [b.semDias]);
+    });
     // Nada muda nem se apaga.
     await expect(q("UPDATE fin_cartao_fatura SET vencimento = vencimento + 1 WHERE id = $1", [fatura])).rejects.toThrow();
     await expect(q("DELETE FROM fin_cartao_fatura_item WHERE fatura_id = $1", [fatura])).rejects.toThrow();

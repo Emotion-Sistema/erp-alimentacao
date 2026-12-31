@@ -352,6 +352,19 @@ CREATE TABLE fin_cartao_fatura_fechamento (
 CREATE TRIGGER fin_cartao_fatura_fechamento_imutavel BEFORE UPDATE OR DELETE ON fin_cartao_fatura_fechamento FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fin_cartao_fatura_fechamento_sem_truncate BEFORE TRUNCATE ON fin_cartao_fatura_fechamento FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
+-- O cartão que já tem fatura não fica sem os dias (o estorno de um pagamento dele precisa achar a fatura seguinte): os dias
+-- mudam (valem para o que entrar depois), mas não ficam em branco.
+CREATE FUNCTION fin_conta_cartao_com_fatura() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF (NEW.dia_fechamento IS NULL OR NEW.dia_vencimento IS NULL) AND EXISTS (SELECT 1 FROM fin_cartao_fatura f WHERE f.cartao_id = NEW.id) THEN
+    RAISE EXCEPTION 'O cartão "%" já tem fatura: o dia de fechamento e o de vencimento podem mudar, mas não ficar em branco.', NEW.nome
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER fin_conta_cartao_com_fatura BEFORE UPDATE OF dia_fechamento, dia_vencimento ON fin_conta FOR EACH ROW
+  WHEN (OLD.tipo = 'cartao_credito') EXECUTE FUNCTION fin_conta_cartao_com_fatura();
+
 -- A conta de origem "fatura" só nasce com o fechamento dela (adiado: o fechamento vem depois da conta, na mesma transação).
 CREATE FUNCTION fin_conta_pagar_fatura_tem_fechamento() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
