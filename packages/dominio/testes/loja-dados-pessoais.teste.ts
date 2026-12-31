@@ -149,32 +149,42 @@ describe("M1: a loja não chega direto aos dados pessoais de nenhuma conta", () 
     await expect(sql`UPDATE cliente_sessao SET encerrada_em = NULL WHERE id = ${minha.sessaoId}`.execute(db)).rejects.toThrow(/só recebe o fim/);
   });
 
-  it("entrar: só com um código do MESMO e-mail, que vale e não foi usado (a função também confere; pega erro de programação)", async () => {
+  it("entrar: o banco confere o código em texto (Segurança S10a, migração 0233); a loja não grava, não reabre e não lê os códigos", async () => {
     const a = await novaConta();
     const b = await novaConta();
+    // Gravar direto um código para o e-mail de outra pessoa, reabrir um usado ou ler os resumos: a loja não tem mais nenhuma
+    // permissão na tabela (o M1 da revisão do PR 470 só fecha na S10b: até lá, a loja ainda sorteia o código pela função).
+    await expect(
+      sql`INSERT INTO cliente_codigo (email_resumo, codigo_resumo, aparelho_resumo, expira_em) VALUES (decode('00', 'hex'), decode('00', 'hex'), decode('00', 'hex'), now() + interval '1 hour')`.execute(loja),
+    ).rejects.toThrow(negado);
+    await expect(sql`UPDATE cliente_codigo SET usado_em = NULL WHERE false`.execute(loja)).rejects.toThrow(negado);
+    await expect(sql`SELECT codigo_resumo FROM cliente_codigo LIMIT 1`.execute(loja)).rejects.toThrow(negado);
+    await expect(sql`DELETE FROM cliente_codigo WHERE false`.execute(loja)).rejects.toThrow(negado);
+    // As duas etapas (a tentativa numa transação, a resposta em outra; revisão do PR 815, B2).
+    const tentar = async (email: string, codigo: string) => (await sql<{ id: string }>`SELECT loja_conta_tentar(${email}, ${codigo}, NULL) AS id`.execute(loja)).rows[0]!.id;
+    const entrar = async (email: string, codigo: string, segredo = segredoInventado()) =>
+      (await sql<{ situacao: string; conta_id: number | null }>`SELECT situacao, conta_id FROM loja_conta_entrar(${await tentar(email, codigo)}::bigint, ${email}, ${segredo}, 90, NULL, NULL, NULL)`.execute(loja)).rows[0]!;
     // Um código novo pedido para o e-mail de B não abre a conta de A.
-    await pedirCodigoDeEntrada(loja, { email: b.email }, enviadorSimulado);
-    const resumoDoEmail = (email: string) => createHash("sha256").update(`email:${email}`, "utf8").digest();
-    const codigoDeB = (await sql<{ id: string }>`SELECT id FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(b.email)} AND usado_em IS NULL ORDER BY id DESC LIMIT 1`.execute(loja)).rows[0]!.id;
-    const tentar = (email: string, codigoId: string) =>
-      sql`SELECT * FROM loja_conta_entrar(${email}, ${codigoId}::bigint, ${segredoInventado()}, 90, NULL, NULL, NULL)`.execute(loja);
-    await expect(tentar(a.email, codigoDeB)).rejects.toThrow(/outro e-mail/);
-    // Um código já usado (o da criação da conta de A): recusado.
-    const usado = (await sql<{ id: string }>`SELECT id FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(a.email)} AND usado_em IS NOT NULL ORDER BY id DESC LIMIT 1`.execute(loja)).rows[0]!.id;
-    await expect(tentar(a.email, usado)).rejects.toThrow(/outro e-mail/);
-    // Um código VENCIDO do mesmo e-mail, não usado (revisão do PR 470, BAIXO 1): recusado pelo banco. O prazo recua só no
-    // banco de teste (o código nasce com 10 minutos; a regra do prazo pede o fim depois do começo).
-    await pedirCodigoDeEntrada(loja, { email: b.email }, enviadorSimulado);
-    const vencido = (await sql<{ id: string }>`SELECT id FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(b.email)} AND usado_em IS NULL ORDER BY id DESC LIMIT 1`.execute(loja)).rows[0]!.id;
-    await sql`UPDATE cliente_codigo SET criado_em = now() - interval '20 minutes', expira_em = now() - interval '1 second' WHERE id = ${vencido}`.execute(db);
-    await expect(tentar(b.email, vencido)).rejects.toThrow(/vencido/);
-    expect((await sql<{ usado: Date | null }>`SELECT usado_em AS usado FROM cliente_codigo WHERE id = ${vencido}`.execute(db)).rows[0]!.usado).toBeNull();
+    const { codigoDeTeste: codigoDeB } = await pedirCodigoDeEntrada(loja, { email: b.email }, enviadorSimulado);
+    expect(await entrar(a.email, codigoDeB!)).toEqual({ situacao: "codigo_vencido", conta_id: null });
+    // O número da linha do código não serve mais (a função antiga saiu).
+    await expect(sql`SELECT * FROM loja_conta_entrar(${b.email}, 1::bigint, ${segredoInventado()}, 90, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/does not exist|não existe/);
+    // Errado: conta o erro; 5 erros e o código não vale mais (nem o certo depois).
+    for (let i = 0; i < 5; i++) expect(await entrar(b.email, "000000" === codigoDeB ? "111111" : "000000")).toEqual({ situacao: "codigo_errado", conta_id: null });
+    expect(await entrar(b.email, codigoDeB!)).toEqual({ situacao: "codigo_vencido", conta_id: null });
+    // Um código VENCIDO (revisão do PR 470, BAIXO 1): recusado pelo banco e não usado. O prazo recua só no banco de teste.
+    const { codigoDeTeste: vencido } = await pedirCodigoDeEntrada(loja, { email: b.email }, enviadorSimulado);
+    await sql`UPDATE cliente_codigo SET criado_em = now() - interval '20 minutes', expira_em = now() - interval '1 second'
+      WHERE id = (SELECT max(id) FROM cliente_codigo)`.execute(db);
+    expect(await entrar(b.email, vencido!)).toEqual({ situacao: "codigo_vencido", conta_id: null });
     // Prazo da sessão fora do teto e segredo fora do formato: recusados.
-    await expect(sql`SELECT * FROM loja_conta_entrar(${b.email}, ${codigoDeB}::bigint, ${segredoInventado()}, 3650, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
-    await expect(sql`SELECT * FROM loja_conta_entrar(${b.email}, ${codigoDeB}::bigint, 'curto', 90, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
-    // O certo: o código de B com o e-mail de B abre só a conta de B.
-    const r = (await sql<{ situacao: string; conta_id: number }>`SELECT situacao, conta_id FROM loja_conta_entrar(${b.email}, ${codigoDeB}::bigint, ${segredoInventado()}, 90, NULL, NULL, NULL)`.execute(loja)).rows[0]!;
-    expect(r).toEqual({ situacao: "entrou", conta_id: b.contaId });
+    const { codigoDeTeste: certo } = await pedirCodigoDeEntrada(loja, { email: b.email }, enviadorSimulado);
+    const t = await tentar(b.email, certo!);
+    await expect(sql`SELECT * FROM loja_conta_entrar(${t}::bigint, ${b.email}, ${segredoInventado()}, 3650, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
+    await expect(sql`SELECT * FROM loja_conta_entrar(${t}::bigint, ${b.email}, 'curto', 90, NULL, NULL, NULL)`.execute(loja)).rejects.toThrow(/inválidos/);
+    // O certo: o código de B com o e-mail de B abre só a conta de B; usado, não serve de novo.
+    expect(await entrar(b.email, certo!)).toEqual({ situacao: "entrou", conta_id: b.contaId });
+    expect(await entrar(b.email, certo!)).toEqual({ situacao: "codigo_vencido", conta_id: null });
   });
 });
 

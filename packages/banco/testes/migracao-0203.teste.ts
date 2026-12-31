@@ -42,7 +42,8 @@ async function comoAntes() {
   const lista = (x: string[]) => x.map((n) => `"${n}"`).join(", ");
   // A loja: INSERT nas tabelas inteiras (inserir, mudar e soInserir) e USAGE em todas as sequências, menos a da matrícula.
   // (O REVOKE na tabela tira também as colunas: antes não havia INSERT por coluna nelas.)
-  const inteiras = lista([...new Set([...t.inserir, ...t.mudar, ...t.soInserir])]);
+  // O código de entrada (cliente_codigo) estava nas listas da loja na 0203; saiu delas na 0233 (Segurança S10a).
+  const inteiras = lista([...new Set([...t.inserir, ...t.mudar, ...t.soInserir, "cliente_codigo"])]);
   await q(`REVOKE INSERT ON ${inteiras} FROM erp_loja`);
   await q(`GRANT INSERT ON ${inteiras} TO erp_loja`);
   await q("GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO erp_loja");
@@ -95,7 +96,10 @@ describe("migração 0203: os papéis públicos não escolhem o id nem a hora", 
     // A migração deixa o que o papeis.ts aplica a cada implantação (as listas de papeis-regras.ts), nem mais nem menos.
     await q(permissoesDaLoja());
     await q(permissoesDoTotem());
-    expect(await retrato()).toEqual(depois);
+    // Menos o código de entrada (cliente_codigo): desde a 0233 (Segurança S10a) a loja não tem mais nada nele (as listas de hoje
+    // já não o têm; a 0203 ainda dava a inserção pelas colunas).
+    const semOCodigo = (ps: Permissao[]) => ps.filter((p) => p.objeto !== "cliente_codigo");
+    expect(semOCodigo(await retrato())).toEqual(semOCodigo(depois));
 
     // Volta: exatamente como antes.
     expect(await reverterUltima(URL, calado)).toBe("0203");

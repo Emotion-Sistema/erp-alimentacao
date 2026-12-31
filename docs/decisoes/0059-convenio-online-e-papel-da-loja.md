@@ -1659,3 +1659,83 @@ desfaça só a 0237 à mão, com a receita da 0215 na skill `publicar`.
 
 **Implantação.** A loja nova sobe junto com a migração ou depois, em qualquer ordem: a loja antiga grava o celular do mesmo
 jeito, só com outra conta do minuto. A volta reabre o furo: só com a confirmação do responsável.
+
+## Adendo S10a (31/12/2026, migração 0233): o banco confere o código de entrada da conta (M1 da revisão do PR 470)
+
+**O furo, provado em PostgreSQL real com o papel `erp_loja`.** A loja gravava (`INSERT`) e reabria (`UPDATE`) as linhas de
+`cliente_codigo` e conferia o código em TypeScript. O banco (`loja_conta_entrar`) recebia só o número da linha do código. A loja
+invadida gravava um código para o e-mail de qualquer cliente e entrava na conta dele sem código nenhum. Por essa conta chegaria
+também ao Clube e às alergias.
+
+**A correção, primeira parte** (opção 1 aprovada pelo coordenador, em 2 PRs; a S10b tira o sorteio e o envio da loja).
+**Atenção:** enquanto a loja sorteia o código (`loja_codigo_gravar`), a loja invadida ainda entra em qualquer conta. O M1
+continua aberto até o S10b.
+- O "Entrar" tem duas etapas, no desenho da 0079 (decisão 0061; revisão do PR 815, B2):
+  1. `loja_conta_tentar(email, codigo, aparelho)` recebe o código em TEXTO, grava a tentativa (`cliente_codigo_tentativa`) e
+     conta o erro, sem dizer o resultado. Só em READ COMMITTED e uma tentativa por transação;
+  2. `loja_conta_entrar(tentativa, email, segredo, dias, nome, telefone, versao)`, em OUTRA transação, só responde pela
+     tentativa já gravada de vez por uma transação anterior (`criada_xid` e `pg_xact_status`). Desfazer a transação não apaga
+     a tentativa nem o erro. Antes, o revisor achou o código em 54 mil tentativas, em 18 s, sem nenhum erro gravado.
+- O banco:
+  - calcula o resumo;
+  - compara com os 2 últimos códigos que saíram para o e-mail (só os do aparelho, se ele pediu um que ainda vale);
+  - conta cada erro no próprio código, separado por lado (revisão do PR 815, B1; decisão 0053, item 12 e H22):
+    `erros_de_fora` (de outro aparelho ou sem aparelho) e `erros_do_aparelho` (do aparelho que pediu), cada um com teto de 5.
+    Com 5 erros de fora, o código não vale mais para quem está fora, mas continua valendo no aparelho em que foi pedido: um
+    estranho que só erra não impede a dona de entrar;
+  - certo, cria a conta, marca o código como usado e cria a sessão.
+
+  Responde `entrou`, `precisa_cadastro`, `codigo_errado` ou `codigo_vencido`. A função antiga, pelo número da linha, saiu. O
+  nulo e o formato errado são recusados antes da tabela, sem os resumos no detalhe do erro (L6).
+- A loja não lê, não grava e não apaga mais `cliente_codigo`. Ela usa só as funções estreitas (SECURITY DEFINER, caminho fixo,
+  só da loja), e o resumo é calculado no banco:
+  - `loja_codigo_gravar`: o código novo, apagando os de mais de um dia;
+  - `loja_codigo_nao_saiu`: o código cujo e-mail não saiu vence na hora;
+  - `loja_codigo_do_aparelho`: só sim ou não, para o limite de tentativas;
+  - `loja_codigos_da_conta_apagada`: só quando o e-mail já não tem conta.
+- Os limites de tentativa por e-mail e por aparelho continuam no código da loja, como antes.
+
+**Limite conhecido (decisão do coordenador, opção b).** Com um código válido, o "Entrar" ainda diz se o e-mail precisa de
+cadastro. Enquanto a loja sorteia o código, ela sabe o código que acabou de gravar. Fecha na S10b, quando o worker sorteia e
+envia e a loja deixa de ver qualquer código. A S10b traz um teste que prova que a loja não consegue mais perguntar. **O e-mail
+real não pode ser ligado antes da S10b.**
+
+**Exigências da S10b** (revisão do PR 815):
+- **L2:** a loja consegue descobrir quem tem conta (pela exclusão da conta e pelo "precisa cadastro"). A S10b traz a prova
+  da exclusão feita naquela transação (a loja só apaga os códigos do e-mail da conta que ela mesma apagou ali), sem zerar o
+  teto de quem não tem conta;
+- **L3:** `loja_codigo_nao_saiu` sai na S10b (quem envia é o worker), com o teste de que a função não existe mais.
+
+**Testes.**
+- `packages/dominio/testes/loja-codigo-conferido-no-banco.teste.ts` (9):
+  - o que a loja não faz mais direto (gravar, reabrir, ler e apagar códigos; o número da linha);
+  - B1: o roteiro do revisor (5 erros do IP 203.0.113.9, sem aparelho e sem pedir código; depois a dona entra pelo aparelho
+    dela) e o teto dos erros do próprio aparelho;
+  - B2: na mesma transação, a resposta não sai e a segunda tentativa é recusada; a resposta desfeita não apaga o erro; o bloco
+    DO do revisor não acha o código e os chutes param no 5º erro; fora de READ COMMITTED, recusado; o nulo (L6);
+  - L5: com o login de verdade `erp_loja`, 20 chutes em paralelo dão exatamente 5 erros;
+  - os 5 erros no próprio código;
+  - as 2 vagas e o código que não saiu;
+  - o limite da opção b;
+  - a exclusão da conta;
+  - os números do banco iguais aos do código.
+- `loja-dados-pessoais.teste.ts`: o teste do "Entrar" agora usa o código em texto.
+- `loja-papel.teste.ts`, `migracao-0133` e `migracao-0203`: as listas e o retrato de antes, com a 0233.
+- `packages/banco/testes/migracao-0233.teste.ts`: com o retrato do banco inteiro, a ida desistindo em 5 s com a tabela presa
+  (`lock_timeout`), ninguém (nem a loja) executa as funções nem toca nas tentativas pela migração, volta EXATA (o código
+  gravado fica) e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 6, todas vermelhas:
+- os erros não contam;
+- sem o limite de 5 erros;
+- qualquer texto entra;
+- a loja volta a inserir códigos;
+- 3 vagas;
+- apagar os códigos de quem ainda tem conta.
+
+Na revisão do PR 815, mais 6, todas vermelhas: um teto só para os dois lados; o erro do aparelho que não conta; a resposta na
+mesma transação; várias tentativas por transação; fora de READ COMMITTED; o nulo que passa.
+
+**Implantação.** A loja nova sobe junto com a migração. Com a 0233 no banco, a loja antiga não pede código nem entra: ela grava
+`cliente_codigo` direto e chama a função antiga, e o banco recusa as duas. Se a loja voltar para a versão antiga, desfaça só a
+0233 à mão, com a receita da 0215 na skill `publicar`.

@@ -169,6 +169,11 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    reabre o furo (a mesa cheia de celulares falsos): só com a confirmação do responsável.
    **Ordem da 0236 (os leves da revisão do PR 810):** só troca as duas funções do nome da mesa da 0228; em qualquer ordem. A volta
    traz de volta os nomes de aparência igual (o "junta" ao lado de marca ou de espaço largo e os seletores de variação).
+   **Ordem da 0233 (Segurança S10a; decisão 0059, adendo S10a): a loja NOVA sobe JUNTO com a migração.** Com a 0233 no banco,
+   a loja antiga não pede código nem entra na conta (ela grava `cliente_codigo` direto e chama o "Entrar" antigo; o banco recusa
+   os dois). Se a loja voltar para a versão antiga, desfaça só a 0233 à mão, com a mesma receita da 0215, trocando o arquivo por
+   `0233_loja_codigo_conferido_no_banco.down.sql` (do commit do PR da S10a) e a versão por `'0233'`. **O e-mail real do código
+   não pode ser ligado antes da S10b (0234).**
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 
