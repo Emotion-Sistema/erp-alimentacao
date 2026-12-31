@@ -974,6 +974,13 @@ export async function estornarPagamentoDaConta(db: Banco, ator: Ator | null, dad
   try {
     await db.transaction().execute(async (trx) => {
       await sql`SELECT id FROM fin_conta_pagar WHERE id = ${baixa.conta_id} FOR UPDATE`.execute(trx);
+      // Conciliado com o extrato (PR 14, migração 0239): desfaça a conciliação antes. Com a conta travada; o banco confere de novo.
+      const conciliado = (
+        await sql<{ c: boolean }>`
+          SELECT EXISTS (SELECT 1 FROM fin_conciliacao_item i JOIN fin_conciliacao_vigente v ON v.id = i.conciliacao_id WHERE i.baixa_id = ${d.baixaId})
+            AND NOT EXISTS (SELECT 1 FROM fin_conta_pagar_baixa_estorno e WHERE e.baixa_id = ${d.baixaId}) AS c`.execute(trx)
+      ).rows[0]!.c;
+      if (conciliado) throw new ErroDeRegra("conflito", "O pagamento está conciliado com o extrato: desfaça a conciliação antes de estornar.");
       const r = await sql`INSERT INTO fin_conta_pagar_baixa_estorno (baixa_id, motivo, por) VALUES (${d.baixaId}, ${d.motivo}, ${quem.usuarioId}) ON CONFLICT (baixa_id) DO NOTHING`.execute(trx);
       if (!r.numAffectedRows) return;
       await auditar(trx, {

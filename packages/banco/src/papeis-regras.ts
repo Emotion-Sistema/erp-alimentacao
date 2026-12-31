@@ -587,6 +587,17 @@ export const PERMISSOES_DAS_TABELAS = `
         GRANT INSERT (unidade_id, conta_id, formato, modelo_id, arquivo, nome, conta_no_banco, inicio, fim, saldo_centavos, saldo_dia, linhas_no_arquivo, linhas_novas, linhas_ja_importadas, linhas_ignoradas, linhas_divergentes, divergencias, por) ON fin_extrato_importacao TO erp_app;
         GRANT INSERT (importacao_id, conta_id, linha_no_arquivo, dia, valor_centavos, descricao, identificador, ordem, tipo_no_banco) ON fin_extrato_linha TO erp_app;
       END IF;
+      -- A conciliação do extrato (migração 0239, E30 PR 14): só a gestão grava (a pessoa confirma cada par; nada roda no worker), por
+      -- coluna (sem o número, a hora, a diferença, o valor de cada item, a versão do previsto nem a geração: o banco põe). O worker não
+      -- lê nem grava nada da conciliação, como do extrato.
+      IF to_regclass('public.fin_conciliacao') IS NOT NULL THEN
+        REVOKE ALL ON fin_conciliacao, fin_conciliacao_linha, fin_conciliacao_item, fin_conciliacao_desfeita, fin_conciliacao_vigente FROM erp_worker;
+        REVOKE INSERT, UPDATE ON fin_conciliacao, fin_conciliacao_linha, fin_conciliacao_item, fin_conciliacao_desfeita, fin_conciliacao_vigente FROM erp_app;
+        GRANT INSERT (unidade_id, tipo, itens, valor_extrato_centavos, valor_sistema_centavos, observacao, origem, por) ON fin_conciliacao TO erp_app;
+        GRANT INSERT (conciliacao_id, linha_id, papel) ON fin_conciliacao_linha TO erp_app;
+        GRANT INSERT (conciliacao_id, baixa_id, recebivel_id, socio_movimento_id) ON fin_conciliacao_item TO erp_app;
+        GRANT INSERT (conciliacao_id, motivo, por) ON fin_conciliacao_desfeita TO erp_app;
+      END IF;
     END $fin0185$;
     -- Os erros da conferência dos pagamentos online (migração 0195; revisão do PR 719, L7): só o worker conta, zera e desiste,
     -- e só nas colunas que usa (como totem_pago_visto); a gestão não tem nada. Com a condição, como a da 0185: os testes das

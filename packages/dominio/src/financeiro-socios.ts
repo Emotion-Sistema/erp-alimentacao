@@ -184,6 +184,15 @@ export async function estornarMovimentoDoSocio(db: Banco, ator: Ator | null, dad
     await db.transaction().execute(async (trx) => {
       const m = (await sql<{ id: number; valor: string }>`SELECT id, valor_centavos::text AS valor FROM fin_socio_movimento WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId}`.execute(trx)).rows[0];
       if (!m) throw new ErroDeRegra("nao_encontrado", "Movimento não encontrado.");
+      // O aporte conciliado com o extrato (PR 14, migração 0239): desfaça a conciliação antes. Sob a mesma trava do extrato da
+      // loja que a conciliação pega; o banco confere de novo.
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`fin_extrato:${quem.unidadeId}`}))`.execute(trx);
+      const conciliado = (
+        await sql<{ c: boolean }>`
+          SELECT EXISTS (SELECT 1 FROM fin_conciliacao_item i JOIN fin_conciliacao_vigente v ON v.id = i.conciliacao_id WHERE i.socio_movimento_id = ${d.id})
+            AND NOT EXISTS (SELECT 1 FROM fin_socio_movimento_estorno e WHERE e.movimento_id = ${d.id}) AS c`.execute(trx)
+      ).rows[0]!.c;
+      if (conciliado) throw new ErroDeRegra("conflito", "O aporte está conciliado com o extrato: desfaça a conciliação antes de estornar.");
       const r = await sql`INSERT INTO fin_socio_movimento_estorno (movimento_id, motivo, por) VALUES (${d.id}, ${d.motivo}, ${quem.usuarioId}) ON CONFLICT (movimento_id) DO NOTHING`.execute(trx);
       if (!r.numAffectedRows) return;
       await auditar(trx, {
