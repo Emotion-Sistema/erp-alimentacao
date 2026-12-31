@@ -73,3 +73,27 @@ Depois do PR 793. Nada publicado em produção.
   sem custo). D71 e D79 ainda sem resposta.
 - **Migrações**: na `main` até a 0231 (a 0232 entra com o 787). Reservas: 0216, 0217, 0218, 0227, 0228, 0232, 0233, 0234, 0235, 0237,
   0238, 0239. Livre: 0236 (o PR 18 não usou).
+
+## Complemento 2 (31/12 tarde)
+Depois do PR 799. Nada publicado em produção.
+- **Entrou na `main`** (conferido no GitHub): 787 (E30 PR 13, importar extrato; 0232), 797 (S8e: a loja grava só em nome do próprio
+  cliente; 0227), 800 (teste do totem), 801 (CSP sandbox nos arquivos enviados), 803 (LGPD: "Apagar a conta" só responde "apagada"
+  depois de conferir no banco), 804 (teste dos downloads). 794 e 795 já estavam no complemento anterior.
+- **Respostas do responsável**: P3, um cartão de crédito de cada banco (Itaú, Mercado Pago, Unicred). Aporte: o sócio põe dinheiro
+  normalmente, para o fluxo de caixa e para pagar gastos, porque a empresa ainda não dá lucro; a regra do aporte fica como está.
+- **Em andamento**: 798 (E30 PR 18, resultado do mês) reprovado na 2ª rodada pela D114 pedida pelo maestro, que contava em dobro;
+  a D114 volta ao original (a compra do estoque só conta pela saída do estoque), com limite e aviso. 802 (E30 PR 14, conciliação;
+  0239) reprovado: B1 sinal do par, B2 limite das sugestões. 805 (S11a-2; 0235), 807 (S11b; 0238) e 806 (S8g; 0237; ponto delicado
+  `loja_e_quem_chama`) em revisão. **Regressão na `main` vinda do 796**: a conferência do Pix do caixa pelo worker falha (FOR SHARE em
+  `caixa_sessao`); o 807 corrige. Fila da loja: S8f (0228), S10a (0233), S10b (0234), S8h (0241, contadores), S8i (leituras de
+  qualquer conta), S7b (0216), S7c (0217), S7d. Depois do S8g: PR da LGPD `fix/lgpd-mudar-dados-corrida` (0240, função
+  `loja_conta_esta_apagada`). PR 15 (tela da conciliação) depois do 802: mostra só o saldo informado pelo banco; a comparação com o
+  saldo calculado fica para o PR 17. PR 6b (compras no cartão e fatura dos 3 cartões): destravado pela P3, ainda não começou.
+- **Decisões do maestro** (reversíveis): D114 original (DECISÃO 34). Conciliação (DECISÃO 35): observação obrigatória no depósito do
+  cofre, lista dos depósitos, novo par "aporte de sócio", L1 de cobertura, L2 de conferir de novo. Pró-labore: quem não tem
+  `financeiro.socios` vê só até o resultado da operação (R6).
+- **Perguntas abertas ao responsável**: D71 e D79 (maquininhas); R2 (primeira linha do CSV de cada banco); depósito do cofre (lançar
+  antes ou marcar na hora); teste do vídeo na TV.
+- **Migrações**: na `main` até a 0232. Reservas: 0216, 0217, 0218, 0225 (sem uso), 0228, 0233, 0234, 0235, 0237, 0238, 0239, 0240,
+  0241. Livre: 0236.
+- **O que deu errado**: o disco chegou a encher; o maestro removeu 26 worktrees antigos e o disco ficou em 36%.

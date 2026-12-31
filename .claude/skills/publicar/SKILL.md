@@ -159,6 +159,11 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    ofertas nem o fim das inscrições de aviso e de ofertas (ela grava sem a sessão ou o link na transação, e o banco recusa; nada é gravado). Se a loja voltar para a versão
    antiga, desfaça só a 0227 à mão, com a mesma receita da 0215, trocando o arquivo por
    `0227_loja_em_nome_do_proprio_cliente.down.sql` (do commit do PR da S8e) e a versão por `'0227'`.
+   **Ordem da 0237 (Segurança S8g; decisão 0059, adendo S8g): a loja NOVA sobe JUNTO com a migração.** Com a 0237 no banco,
+   a loja antiga não grava o pedido da conta, não liga os avisos do pedido e não guarda o carrinho do Clube, não usa o código de
+   funcionário nem pede a cortesia (ela não põe o segredo na transação; o banco recusa). Se a loja voltar para a versão antiga,
+   desfaça só a 0237 à mão, com a mesma receita da 0215, trocando o arquivo por `0237_loja_pedido_da_propria_conta.down.sql`
+   (do commit do PR da S8g) e a versão por `'0237'`. A 0237 vem depois da 0227 (usa a função dela).
    **Ordem da 0233 (Segurança S10a; decisão 0059, adendo S10a): a loja NOVA sobe JUNTO com a migração.** Com a 0233 no banco,
    a loja antiga não pede código nem entra na conta (ela grava `cliente_codigo` direto e chama o "Entrar" antigo; o banco recusa
    os dois). Se a loja voltar para a versão antiga, desfaça só a 0233 à mão, com a mesma receita da 0215, trocando o arquivo por
