@@ -9,7 +9,9 @@
 -- NESTA transação. O código põe o segredo da sessão na transação (`set_config('erp.loja_sessao', segredo, true)`, que vale só
 -- até o fim dela; o mesmo nome da 0215), e o banco confere pelo resumo (sha256, como loja_sessao_da_conta) que a sessão é da
 -- conta dona do vínculo e ainda vale. Na exclusão da conta (LGPD), o código apaga os dados e encerra as sessões antes de gravar
--- o fim: por isso vale também a sessão encerrada NESTA transação (sem o segredo, ninguém encerra a sessão dos outros e a usa).
+-- o fim: por isso vale também a sessão encerrada NESTA transação, com a hora dela (`encerrada_em = now()`, a hora da
+-- transação, que a exclusão grava). Não pelo `xmin`: um `UPDATE cliente_sessao SET encerrada_em = encerrada_em` renova o `xmin`
+-- de uma sessão encerrada antes e a faria valer de novo (revisão do PR 778, L1).
 -- As funções do banco que encerram vínculo (o código de funcionário usado em outra conta, a troca do Clube, a exclusão dos
 -- vínculos) gravam no papel do dono e não passam por esta regra. A gestão (erp_app) também não.
 -- Função SECURITY DEFINER com o caminho de busca fixo, sem EXECUTE para ninguém; gatilhos só para current_user = 'erp_loja'.
@@ -33,7 +35,7 @@ BEGIN
   IF v_conta IS NULL OR v IS NULL OR v !~ '^[A-Za-z0-9_-]{43}$'
      OR NOT EXISTS (SELECT 1 FROM cliente_sessao s
                     WHERE s.resumo = sha256(convert_to(v, 'UTF8')) AND s.conta_id = v_conta AND s.expira_em > now()
-                      AND (s.encerrada_em IS NULL OR s.xmin = pg_current_xact_id()::xid)) THEN
+                      AND (s.encerrada_em IS NULL OR s.encerrada_em = now())) THEN
     RAISE EXCEPTION 'A loja pública só encerra vínculo do próprio cliente (o da conta da sessão, nesta transação).'
       USING ERRCODE = 'insufficient_privilege';
   END IF;

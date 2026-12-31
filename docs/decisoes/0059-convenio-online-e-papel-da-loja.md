@@ -1310,7 +1310,9 @@ NESTA transação.
   nome da 0215), e o banco confere pelo resumo (sha256, como `loja_sessao_da_conta`) que a sessão é da conta dona do vínculo e
   ainda vale.
 - Na exclusão da conta (LGPD), o código apaga os dados e encerra as sessões antes de gravar o fim: por isso vale também a sessão
-  encerrada NESTA transação. A encerrada em outra transação não vale (sem o segredo, ninguém encerra a sessão de outro e a usa).
+  encerrada NESTA transação, conferida pela hora (`encerrada_em = now()`, a hora da transação, que a exclusão grava). A
+  encerrada em outra transação não vale. Não pelo `xmin` (revisão do PR 778, L1): um `UPDATE cliente_sessao SET encerrada_em =
+  encerrada_em` renovava o `xmin` de uma sessão encerrada antes e a fazia valer de novo.
 - Os caminhos que passaram a pôr a sessão: a exclusão da conta, desligar o funcionário, desligar o convênio (os dois agora numa
   transação) e sair do Clube.
 - As funções do banco que encerram vínculo (o código de funcionário usado em outra conta, a troca do Clube, a exclusão dos
@@ -1320,7 +1322,8 @@ NESTA transação.
 o Clube e o pedido de convênio pelos caminhos de verdade, o funcionário como dado de teste):
 - os quatro fins de outro cliente: recusados sem sessão, com a sessão de OUTRA conta, com um segredo inventado e com o vazio;
 - duas contas num INSERT só (com a sessão de uma delas): recusado, nenhuma termina;
-- a sessão da vítima encerrada em outra transação: recusada;
+- a sessão da vítima encerrada em outra transação: recusada; e "renovada" nesta transação com `SET encerrada_em = encerrada_em`
+  (o ataque da revisão do PR 778): recusada;
 - o A1 (em `clube-alergias.teste.ts`): com um pedido de um membro com glúten já na cozinha, o fim de TODOS os membros num
   comando só, sem sessão e com a sessão de outra conta, é recusado, e o cartão da cozinha continua com "ALERGIA: glúten";
 - o próprio cliente desliga o funcionário e o convênio e sai do Clube: os três fins gravados;
@@ -1328,8 +1331,8 @@ o Clube e o pedido de convênio pelos caminhos de verdade, o funcionário como d
 - Clube, cliente, LGPD, convênio e papéis da loja: verdes.
 - `packages/banco/testes/migracao-0222.teste.ts`: ida, volta EXATA e ida.
 
-**Sabotagens** (cópia de segurança, cada uma desfeita): 6, vermelhas: sem a conferência; sem a conta dona (qualquer sessão
-válida); a sessão encerrada a qualquer hora; a exclusão sem a sessão na transação; sair do Clube sem a sessão; sem o gatilho no
+**Sabotagens** (cópia de segurança, cada uma desfeita): 7, vermelhas: sem a conferência; sem a conta dona (qualquer sessão
+válida); a sessão encerrada a qualquer hora; a sessão encerrada "nesta transação" pelo `xmin` (o L1); a exclusão sem a sessão na transação; sair do Clube sem a sessão; sem o gatilho no
 `clube_membro_fim` (o A1: o alerta de glúten some do pedido na cozinha).
 
 **Implantação.** Muda o código da loja junto: com a 0222 no banco, a loja antiga não consegue desligar o funcionário, o

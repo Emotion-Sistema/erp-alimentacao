@@ -149,6 +149,20 @@ describe("o fim do vínculo de outro cliente (o ataque da sondagem)", () => {
     for (const q of fins(c)) await recusado(comSessao(c.segredo, q));
     expect(await finsDa(c)).toEqual(NENHUM);
   });
+
+  it("a sessão encerrada antes, \"renovada\" nesta transação (UPDATE ... SET encerrada_em = encerrada_em): não vale (revisão do PR 778, L1)", async () => {
+    const c = await contaComVinculos();
+    await sairDaContaDoCliente(loja, c.segredo);
+    for (const q of fins(c))
+      await recusado(
+        loja.transaction().execute(async (trx) => {
+          await sql`UPDATE cliente_sessao SET encerrada_em = encerrada_em WHERE resumo = sha256(convert_to(${c.segredo}, 'UTF8'))`.execute(trx);
+          await sql`SELECT set_config('erp.loja_sessao', ${c.segredo}, true)`.execute(trx);
+          await q.execute(trx);
+        }),
+      );
+    expect(await finsDa(c)).toEqual(NENHUM);
+  });
 });
 
 describe("os caminhos de verdade do próprio cliente continuam", () => {
