@@ -471,7 +471,7 @@ export async function desfazerConciliacaoDoExtrato(db: Banco, ator: Ator | null,
       await travar(trx, quem.unidadeId);
       const [c] = await lerConciliacoes(trx, quem.unidadeId, [d.conciliacaoId]);
       if (!c) throw new ErroDeRegra("nao_encontrado", "Conciliação não encontrada.");
-      if (c.tipo === "aporte_socio" && !pode(quem.cargoAtivo, "financeiro.socios")) throw new ErroDeRegra("sem_permissao", "Só os sócios desfazem a conciliação do aporte do sócio.");
+      if (c.tipo === "aporte_socio" && !pode(quem.cargoAtivo, "financeiro.socios")) throw new ErroDeRegra("sem_permissao", "Só os sócios desfazem esta conciliação.");
       if (c.desfeita) throw new ErroDeRegra("conflito", "Esta conciliação já foi desfeita.");
       await sql`INSERT INTO fin_conciliacao_desfeita (conciliacao_id, motivo, por) VALUES (${c.id}, ${d.motivo}, ${quem.usuarioId})`.execute(trx);
       await auditar(trx, {

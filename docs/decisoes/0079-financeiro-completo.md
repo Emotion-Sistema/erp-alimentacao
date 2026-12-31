@@ -1533,6 +1533,9 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   o que vem depois do fim do trecho), agrupado por janela.
 
 ### Limites conhecidos
+- **A auditoria mostra ao administrador quem conciliou o aporte do sócio** (L8 da 3ª rodada da revisão do PR 802): é a regra geral da
+  auditoria (quem fez, o quê e quando ficam à vista de quem vê a auditoria); os detalhes (o aporte, os valores, a observação, o
+  motivo) ficam escondidos pela ação `financeiro.socios`. A tela da conciliação não mostra o autor da conciliação restrita (D147).
 - O **saldo do extrato x o saldo calculado** (o PR 15 fala nele) não está neste PR: o saldo calculado depende de todos os movimentos
   da conta, que é o fluxo de caixa (PR 17).
 - A sugestão por grupo junta os itens do mesmo dia (ou da mesma maquininha, forma e bandeira); um repasse que junte dias diferentes
