@@ -31,7 +31,6 @@ const politicaDeConteudo = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-
 /**
  * A política dos arquivos que alguém enviou (o extrato do banco, o anexo e o comprovante da conta a pagar, as fotos): nada carrega, nada roda, não entra em quadro. A rota já manda
  * `sandbox` na resposta, mas a regra geral daqui (`/:caminho*`) a trocava pela política das páginas (conferido com next start

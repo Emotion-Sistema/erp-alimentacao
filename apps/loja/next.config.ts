@@ -31,7 +31,6 @@ const politicaDeConteudo = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-
 /**
  * A política dos arquivos que alguém enviou (a foto do cardápio): nada carrega, nada roda, não entra em quadro. A rota já manda
  * `sandbox` na resposta, mas a regra geral daqui (`/:caminho*`) a trocava pela política das páginas (conferido com next start
