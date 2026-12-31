@@ -625,8 +625,8 @@ ok "segredos da equipe e dos resumos: cada papel lê só as colunas dele (confer
 # reaplicação das permissões (o padrão gravado no banco, ALTER DEFAULT PRIVILEGES, não tem o worker).
 [ "$(sql "SELECT string_agg(c.relname || ':' || t.tgname, ',' ORDER BY c.relname) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
   WHERE NOT t.tgisinternal AND t.tgenabled = 'O' AND pg_get_triggerdef(t.oid) LIKE '%WHEN ((CURRENT_USER = ''erp_worker''::name))%'")" = \
-  "cliente_codigo:cliente_codigo_worker_so_os_velhos,loja_codigo_funcionario:loja_codigo_funcionario_worker_so_vencido,mesa_sessao_evento:mesa_sessao_evento_worker_so_enviado" ] \
-  || falha "faltam os gatilhos do worker no código de entrada, no código de funcionário ou no celular da mesa (0235)"
+  "caixa_sessao:caixa_sessao_do_worker_so_trava,cliente_codigo:cliente_codigo_worker_so_os_velhos,limite_tentativa:limite_tentativa_worker_so_os_velhos,loja_codigo_funcionario:loja_codigo_funcionario_worker_so_vencido,mesa_sessao_evento:mesa_sessao_evento_worker_so_enviado" ] \
+  || falha "os gatilhos do worker não são exatamente os do caixa, do código de entrada, dos contadores, do código de funcionário e do celular da mesa (0235 e 0238)"
 for f in "clube_entradas_vencer(29)" "pedido_item_para_quem_limpar(29)"; do
   if saida="$(como_worker "SELECT $f" 2>&1)"; then falha "o worker adiantou a limpeza: $f"; fi
   grep -q "Prazo" <<<"$saida" || falha "o worker em $f recusado por outro motivo ($saida)"
