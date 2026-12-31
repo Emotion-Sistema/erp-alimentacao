@@ -12,6 +12,8 @@
 #   3. Chega uma versão de mentira com o atualizar.sh quebrado: o atualizador atual implanta sozinho e não o instala.
 #   4. Chega uma versão de mentira cujo atualizar.sh quebra no meio (erro de lógica logo depois de subir os aplicativos
 #      novos, antes da conferência de saúde): quem passou a vez volta a versão anterior (código, aplicativos e saúde).
+#   5. A porta do Caddy presa na troca (CI do PR 814, 31/12/2026): logo depois de o Caddy antigo sair, outra coisa segura a
+#      porta por alguns segundos. O atualizador espera, tenta de novo (com registro) e a versão sobe.
 # Usa a imagem já montada (a do ensaio-local.sh) para todas as versões: o assunto aqui é atualizador, compose e
 # segredos. Um "docker" de mentira (só neste ensaio) troca a montagem da imagem por uma etiqueta, troca o nome do
 # projeto "erp" pelo deste ensaio e não apaga imagens.
@@ -41,6 +43,7 @@ touch "$ERP_ENSAIO_ETIQUETAS"
 
 limpar() {
   local f
+  "$DOCKER" ps -aq --filter "label=com.docker.compose.project=$PROJETO-porta" 2>/dev/null | xargs -r "$DOCKER" rm -f >/dev/null 2>&1 || true
   for f in container volume network; do
     "$DOCKER" "$f" ls -q --filter "label=com.docker.compose.project=$PROJETO" 2>/dev/null > "$TEMP/lixo" || true
     if [ -s "$TEMP/lixo" ]; then
@@ -122,14 +125,28 @@ case "${1:-}" in
     fi ;;
   compose)
     shift
-    args=(); achou=0
+    args=(); achou=0; segredos=""; sobe_caddy=0
     while [ $# -gt 0 ]; do
       case "$1" in
         -p|--project-name) args+=(-p "$ERP_ENSAIO_PROJETO"); achou=1; shift 2 ;;
-        *) args+=("$1"); shift ;;
+        --env-file) segredos="$2"; args+=("$1" "$2"); shift 2 ;;
+        *) [ "$1" = caddy ] && sobe_caddy=1; args+=("$1"); shift ;;
       esac
     done
     [ "$achou" = 1 ] || args=(-p "$ERP_ENSAIO_PROJETO" "${args[@]}")
+    # A porta presa (passo 5, só com o arquivo ERP_ENSAIO_PRENDER_PORTA, uma vez): na troca do Caddy, o antigo sai, e um
+    # contêiner à parte segura a porta HTTPS dele por ERP_ENSAIO_PRESA_POR segundos, antes de o compose subir o novo. É a
+    # mesma recusa do Docker do CI ("port is already allocated").
+    if [ "$sobe_caddy" = 1 ] && [ -n "${ERP_ENSAIO_PRENDER_PORTA:-}" ] && [ -e "$ERP_ENSAIO_PRENDER_PORTA" ]; then
+      antigo="$("$real" ps -q --filter "label=com.docker.compose.project=$ERP_ENSAIO_PROJETO" --filter "label=com.docker.compose.service=caddy")"
+      if [ -n "$antigo" ]; then
+        rm -f "$ERP_ENSAIO_PRENDER_PORTA"
+        porta="$(sed -n 's/^ERP_PORTA_HTTPS=//p' "$segredos")"
+        "$real" rm -f "$antigo" >/dev/null
+        "$real" run -d --rm --label "com.docker.compose.project=$ERP_ENSAIO_PROJETO-porta" --entrypoint sleep \
+          -p "$porta:443" "$ERP_ENSAIO_IMAGEM" "${ERP_ENSAIO_PRESA_POR:-6}" > "$ERP_ENSAIO_PRENDER_PORTA.presa"
+      fi
+    fi
     exec "$real" compose "${args[@]}" ;;
   image) [ "${2:-}" = rm ] && exit 0 ;;
   rmi|builder) exit 0 ;;
@@ -164,7 +181,34 @@ git -C "$RAIZ/codigo" checkout -q --detach "$ANTERIOR"
 git -C "$RAIZ/codigo" show "$ANTERIOR:infra/homologacao/atualizar.sh" > "$RAIZ/bin/atualizar.sh"
 chmod 755 "$RAIZ/bin/atualizar.sh"
 echo "$ANTERIOR" > "$RAIZ/estado/atual"
-porta_livre() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+# Uma porta livre ABAIXO da faixa de saída do sistema (/proc/sys/net/ipv4/ip_local_port_range; CI do PR 814, 31/12/2026).
+# A porta que o sistema sorteia (bind na porta 0) vem dessa faixa, a mesma das conexões de saída e das portas que o Docker
+# sorteia: entre o sorteio e o Caddy subir, outra coisa podia pegá-la. Livre em TCP e UDP (o Caddy usa as duas no HTTPS),
+# em todos os endereços. Os números passados não servem (a HTTPS nunca é a HTTP).
+porta_livre() {
+  python3 - "$@" <<'PY'
+import random, socket, sys
+inicio = int(open("/proc/sys/net/ipv4/ip_local_port_range").read().split()[0])
+if inicio <= 10001:
+    sys.exit(f"a faixa de saída do sistema começa em {inicio}: não há porta abaixo dela para o ensaio")
+evitar = {int(x) for x in sys.argv[1:]}
+for _ in range(500):
+    p = random.randint(10000, inicio - 1)
+    if p in evitar:
+        continue
+    try:
+        for tipo in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+            with socket.socket(socket.AF_INET, tipo) as s:
+                s.bind(("0.0.0.0", p))
+    except OSError:
+        continue
+    print(p)
+    sys.exit(0)
+sys.exit("nenhuma porta livre abaixo da faixa de saída do sistema")
+PY
+}
+PORTA_HTTP="$(porta_livre)"
+PORTA_HTTPS="$(porta_livre "$PORTA_HTTP")"
 cat > "$RAIZ/segredos/erp.env" <<FIM
 ERP_DOMINIO=localhost
 ERP_SENHA_POSTGRES=$(openssl rand -hex 24)
@@ -175,8 +219,8 @@ ERP_SENHA_SITE=$(openssl rand -hex 24)
 ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$RAIZ/caddy
-ERP_PORTA_HTTP=$(porta_livre)
-ERP_PORTA_HTTPS=$(porta_livre)
+ERP_PORTA_HTTP=$PORTA_HTTP
+ERP_PORTA_HTTPS=$PORTA_HTTPS
 FIM
 # A imagem da anterior também (só para a volta, se algo falhar).
 "$TEMP/ferramentas/docker" build -q -t "erp-app:$ANTERIOR" .
@@ -373,4 +417,28 @@ done
 mostrar
 ok "atualizar.sh novo com erro de lógica depois de subir os aplicativos: quem passou a vez voltou a versão no ar (código, aplicativos e saúde), tentativa contada uma vez"
 
-echo "ENSAIO DO ATUALIZADOR: tudo certo (${ANTERIOR:0:12} -> volta da nova -> ${NOVO:0:12} -> variável nova -> atualizador quebrado -> erro de lógica com volta)."
+# 5. A porta do Caddy presa na troca: uma versão de mentira com o atualizador instalado (o mesmo: ele mesmo implanta) e uma
+#    mudança à toa. Logo depois de o Caddy antigo sair, a porta HTTPS fica presa por alguns segundos (o docker de mentira).
+#    O atualizador espera e tenta de novo, com registro, e a versão sobe inteira, com o Caddy novo de pé.
+ANTES="$(no_ar)"
+cp "$RAIZ/bin/atualizar.sh" "$TEMP/instalado"
+versao_de_mentira "$ANTES" '
+  cp "$TEMP/instalado" infra/homologacao/atualizar.sh
+  printf "\n# Ensaio do atualizador: a porta do Caddy presa na troca.\n" >> infra/homologacao/compose.yml' "a porta do Caddy presa na troca"
+touch "$TEMP/prender-porta"
+rc=0; ERP_ENSAIO_PRENDER_PORTA="$TEMP/prender-porta" atualizar || rc=$?
+if [ -e "$TEMP/prender-porta" ] || [ ! -s "$TEMP/prender-porta.presa" ]; then falha "o ensaio não prendeu a porta do Caddy na troca"; fi
+[ "$rc" = 0 ] || falha "com a porta do Caddy presa por alguns segundos na troca, a versão não subiu (no ar: $(no_ar))"
+tem "a porta do Caddy ainda está presa" "$REGISTRO" || falha "a porta ficou presa, mas o atualizador não registrou a espera"
+[ "$(no_ar)" = "$SEGUINTE" ] || falha "com a porta presa, a versão nova não ficou no ar (no ar: $(no_ar))"
+for servico in gestao loja site totem worker caddy; do
+  v="$(versao_em "$servico")"
+  case "$servico" in
+    caddy) [ "${v##* }" = running ] || falha "depois da porta presa, o Caddy está em \"$v\"; devia estar rodando" ;;
+    *) [ "$v" = "erp-app:$SEGUINTE running" ] || falha "depois da porta presa, o $servico está em \"$v\"; devia estar em erp-app:$SEGUINTE, rodando" ;;
+  esac
+done
+mostrar
+ok "a porta do Caddy presa na troca: o atualizador esperou, tentou de novo (com registro) e a versão subiu com o Caddy novo de pé"
+
+echo "ENSAIO DO ATUALIZADOR: tudo certo (${ANTERIOR:0:12} -> volta da nova -> ${NOVO:0:12} -> variável nova -> atualizador quebrado -> erro de lógica com volta -> porta do Caddy presa)."
