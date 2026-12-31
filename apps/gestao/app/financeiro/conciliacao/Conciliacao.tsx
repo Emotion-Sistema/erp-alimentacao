@@ -29,8 +29,8 @@ import { BlocoDoPainel, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel } from
 import { Abas } from "../../pecas/Abas";
 import { pendenciasDasContas } from "../contas-a-pagar/pendencias-das-contas";
 import { ColunaDoExtrato, ColunaDoSistema } from "./Colunas";
-import { alvoDoDesfazer, alvoDoPar, alvoDosExatos, dataCurta, maisDias, nomeDoTipo, parEstaConciliado, taxaMudouDepois, valorComSinal } from "./comum";
-import { Divergencias, totalDeDivergencias } from "./Divergencias";
+import { alvoDoDesfazer, alvoDoPar, alvoDosExatos, avisoDaTaxaQueMudou, dataCurta, exatosAindaPendentes, maisDias, nomeDoTipo, parEstaConciliado, parNaoEntrou, totalDeDivergencias, valorComSinal } from "./comum";
+import { Divergencias } from "./Divergencias";
 import { FormularioDeImportar, type ContaDoExtrato } from "./FormularioDeImportar";
 import { FormularioDoModelo } from "./FormularioDoModelo";
 import { BaixarOriginal, GavetaDaImportacao, SeloDaImportacao } from "./GavetaDaImportacao";
@@ -103,6 +103,9 @@ export function Conciliacao({ usuarioId }: { usuarioId: number }) {
         if (p && parEstaConciliado(nova, p.campos.par)) pendenciasDasContas.descartar(usuarioId, alvoDoPar(l.id));
       }
       for (const c of nova.conciliacoes) if (c.desfeita) pendenciasDasContas.descartar(usuarioId, alvoDoDesfazer(c.id));
+      // O "confirmar os exatos" que pode ter entrado: sai quando nenhum par dele continua livre e exato (L4 da revisão do PR 818).
+      const exatos = pendenciasDasContas.ler<{ pares: Record<string, unknown>[] }>(usuarioId, alvoDosExatos(conta));
+      if (exatos && !exatosAindaPendentes(nova, exatos.campos.pares ?? [])) pendenciasDasContas.descartar(usuarioId, alvoDosExatos(conta));
       setVersaoDasPendencias((x) => x + 1);
       setV(nova);
       setLidoEm(new Date());
@@ -173,7 +176,7 @@ export function Conciliacao({ usuarioId }: { usuarioId: number }) {
   const importacao = importacaoAberta === null ? null : (importacoes.find((i) => i.id === importacaoAberta) ?? null);
   const pendentes = v && !algumaGavetaAberta ? v.linhas.flatMap((l) => {
     const p = pendenciasDasContas.ler<ParGuardado>(usuarioId, alvoDoPar(l.id));
-    return p ? [{ linha: l, em: p.em }] : [];
+    return p ? [{ linha: l, em: p.em, naoEntrou: parNaoEntrou(v, p.campos.par, lidoEm?.getTime() ?? 0, p.em) }] : [];
   }) : [];
   const exatosPendente = v && !algumaGavetaAberta ? pendenciasDasContas.ler(usuarioId, alvoDosExatos(v.conta.id)) : null;
   const conciliacoes = v ? [...v.conciliacoes].sort((a, b) => Number(!!a.desfeita) - Number(!!b.desfeita) || b.id - a.id) : [];
@@ -267,7 +270,8 @@ export function Conciliacao({ usuarioId }: { usuarioId: number }) {
               {!v.conta.ativa && <Aviso tipo="info">Esta conta está desativada: dá para conferir o que já foi importado, mas não importar extrato novo.</Aviso>}
               {pendentes.map((p) => (
                 <Aviso key={p.linha.id} tipo="atencao" data-testid={`aviso-pendente-linha-${p.linha.id}`}>
-                  A conciliação da linha de {dataCurta(p.linha.dia)} ({valorComSinal(p.linha.valorCentavos)}) enviada às {horaNaLoja(new Date(p.em))} pode ter entrado.{" "}
+                  A conciliação da linha de {dataCurta(p.linha.dia)} ({valorComSinal(p.linha.valorCentavos)}) enviada às {horaNaLoja(new Date(p.em))}{" "}
+                  {p.naoEntrou ? "não entrou: a tela lida depois dela não a mostra." : "pode ter entrado."}{" "}
                   <Botao variante="secundario" onClick={() => abrirLinha(p.linha.id)} data-testid={`conferir-pendente-${p.linha.id}`}>
                     Conferir
                   </Botao>
@@ -336,7 +340,7 @@ export function Conciliacao({ usuarioId }: { usuarioId: number }) {
                       <ul className="cp-lista-simples">
                         {conciliacoes.map((c) => {
                           const ext = c.linhas.find((l) => l.contaId === v.conta.id) ?? c.linhas[0]!;
-                          const taxa = taxaMudouDepois(v, c);
+                          const taxa = avisoDaTaxaQueMudou(v, c);
                           return (
                             <li key={c.id} data-testid={`conciliada-${c.id}`}>
                               <span>
@@ -348,7 +352,7 @@ export function Conciliacao({ usuarioId }: { usuarioId: number }) {
                                 </span>
                                 {taxa !== null && (
                                   <span className="fat-apoio" data-testid={`taxa-mudou-${c.id}`}>
-                                    A taxa do cartão mudou depois: o previsto agora é {valorComSinal(taxa)}. Desfaça e concilie de novo.
+                                    {taxa.texto}
                                   </span>
                                 )}
                               </span>
@@ -430,6 +434,7 @@ export function Conciliacao({ usuarioId }: { usuarioId: number }) {
           linha={linha}
           usuarioId={usuarioId}
           desfazerPrimeiro={linhaAberta?.desfazer}
+          lidoEm={lidoEm?.getTime() ?? 0}
           aoFechar={() => setLinhaAberta(null)}
           aoMudar={lerTudo}
         />

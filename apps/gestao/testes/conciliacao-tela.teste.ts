@@ -2,12 +2,25 @@
  * As contas de TELA da Conciliação do extrato (E30 PR 15; `apps/gestao/app/financeiro/conciliacao/comum.ts`), sem banco e só com
  * dados fictícios: a janela "aguardando o próximo extrato" (L7 da revisão do PR 802), o aviso da taxa que mudou depois da
  * conciliação (L3), o par que a leitura mostra em vigor (a pendência que sai), o corpo do envio só com os campos do tipo e a
- * resposta que apaga ou guarda a pendência (o 409 daqui apaga; a falta de resposta e o 5xx guardam).
+ * resposta que apaga ou guarda a pendência (o 409 daqui apaga; a falta de resposta e o 5xx guardam); e os leves da revisão do PR
+ * 818: o texto do aviso da taxa (L1), o "confirmar os exatos" pendente (L4), as divergências sem o "aguardando" (L5) e o par que
+ * não entrou (L6).
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ConciliacaoResumida, VisaoDaConciliacao } from "@erp/dominio/conciliacao";
 import { pendenciasDasContas as p } from "../app/financeiro/contas-a-pagar/pendencias-das-contas";
-import { aguardandoExtrato, corpoDoPar, parEstaConciliado, responderAqui, taxaMudouDepois, textoDaJanela } from "../app/financeiro/conciliacao/comum";
+import {
+  aguardandoExtrato,
+  avisoDaTaxaQueMudou,
+  corpoDoPar,
+  exatosAindaPendentes,
+  parEstaConciliado,
+  parNaoEntrou,
+  responderAqui,
+  taxaMudouDepois,
+  textoDaJanela,
+  totalDeDivergencias,
+} from "../app/financeiro/conciliacao/comum";
 
 class Armazenamento {
   dados = new Map<string, string>();
@@ -140,5 +153,56 @@ describe("a resposta e a pendência (responderAqui)", () => {
     expect(p.ler(1, alvo)?.chave).toBe("nova");
     // De outra pessoa: não vê.
     expect(p.ler(2, alvo)).toBeNull();
+  });
+});
+
+describe("leves da revisão do PR 818", () => {
+  it("L1: 'desfaça e concilie de novo' só quando o valor novo bate com o extrato; senão, confira a taxa", () => {
+    // O extrato trouxe 970; a conciliação usou 980 (com a diferença explicada); a taxa nova dá 970: bate.
+    const c = conciliacao({ valorExtratoCentavos: 970, diferencaCentavos: -10 });
+    const bate = avisoDaTaxaQueMudou(visao({ recebiveis: [recebivel(2, 970)] }), c);
+    expect(bate?.refazer).toBe(true);
+    expect(bate?.texto).toMatch(/bate com o extrato.*Desfaça e concilie de novo\.$/);
+    // A taxa nova dá 960: não bate com o extrato; conciliar de novo não resolve.
+    const naoBate = avisoDaTaxaQueMudou(visao({ recebiveis: [recebivel(2, 960)] }), c);
+    expect(naoBate).toEqual({ refazer: false, texto: "O valor previsto mudou depois da conciliação; confira a taxa cadastrada." });
+    expect(avisoDaTaxaQueMudou(visao({ recebiveis: [recebivel(1, 960)] }), c)).toBeNull();
+  });
+
+  it("L5: os itens que só aguardam o próximo extrato ficam fora do número de divergências", () => {
+    const item = (id: number) => ({ tipo: "baixa" as const, id, dia: "2026-12-30", valorCentavos: -100 });
+    const v = visao({
+      hoje: "2026-12-31",
+      divergencias: {
+        semParNoSistema: [{ linhaId: 1, dia: "2026-12-01", valorCentavos: -1, diasUteis: 9 }],
+        semParNoExtrato: [],
+        valorDiferente: [],
+        semExtratoParaConferir: [
+          { de: "2027-01-01", ate: null, itens: [item(1), item(2)] },
+          { de: "2026-12-18", ate: null, itens: [item(3)] },
+        ],
+      },
+    });
+    expect(totalDeDivergencias(v)).toBe(2);
+  });
+
+  it("L4: o 'confirmar os exatos' pendente sai quando nenhum par dele continua livre e exato", () => {
+    const sug = { linhaId: 10, tipo: "baixa" as const, baixaIds: [3], recebivelIds: [], aporteIds: [], parLinhaId: null, valorSistemaCentavos: -1, distanciaDiasUteis: 0, exata: true, confirmavel: true };
+    const linhaLivre = { id: 10, importacaoId: 1, linhaNoArquivo: 1, dia: "2026-12-07", valorCentavos: -1, descricao: "X", identificador: null, conciliacaoId: null };
+    const pares = [{ linhaId: 10, tipo: "baixa", baixaIds: [3] }];
+    expect(exatosAindaPendentes(visao({ sugestoes: [sug], linhas: [linhaLivre] }), pares)).toBe(true);
+    // Entrou: o par em vigor.
+    const c = conciliacao({ tipo: "baixa", itens: [{ baixaId: 3, recebivelId: null, socioMovimentoId: null, previstoVersao: null, valorCentavos: -1 }] });
+    expect(exatosAindaPendentes(visao({ conciliacoes: [c], linhas: [{ ...linhaLivre, conciliacaoId: 1 }] }), pares)).toBe(false);
+    // Pulado pelo servidor (ficou ambíguo): não é mais confirmável.
+    expect(exatosAindaPendentes(visao({ sugestoes: [{ ...sug, confirmavel: false }], linhas: [linhaLivre] }), pares)).toBe(false);
+  });
+
+  it("L6: o par não entrou só quando a tela foi lida depois do envio e ele não está em vigor", () => {
+    const par = { linhaId: 10, tipo: "baixa" as const, baixaIds: [3], recebivelIds: [], aporteIds: [], parLinhaId: null };
+    const c = conciliacao({ tipo: "baixa", itens: [{ baixaId: 3, recebivelId: null, socioMovimentoId: null, previstoVersao: null, valorCentavos: -1 }] });
+    expect(parNaoEntrou(visao({}), par, 2000, 1000)).toBe(true);
+    expect(parNaoEntrou(visao({}), par, 500, 1000)).toBe(false);
+    expect(parNaoEntrou(visao({ conciliacoes: [c] }), par, 2000, 1000)).toBe(false);
   });
 });

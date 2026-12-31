@@ -203,6 +203,10 @@ test("o depósito do cofre pede observação; o duplo toque não envia duas veze
   await abrirTela(page, d.contas.A);
   const g = await abrirLinha(page, d.linhas.L4);
   await g.getByTestId("escolher-a-mao").click();
+  // Para quem não é sócio, a ajuda do tipo não fala do aporte: pede para um sócio conferir o que não reconhecer (L2 da revisão do PR 818).
+  const ajudaDoTipo = await g.getByTestId("campo-tipo-do-par").evaluate((e) => document.getElementById((e.getAttribute("aria-describedby") ?? "").split(" ")[0]!)?.textContent ?? "");
+  expect(ajudaDoTipo).toContain("Se não reconhecer esta entrada, peça a um sócio para conferir.");
+  expect(ajudaDoTipo).not.toContain("aporte");
   await g.getByTestId("campo-tipo-do-par").selectOption("deposito_cofre");
   await g.getByTestId("conciliar").click();
   await expect(g.getByTestId("erro-da-linha")).toHaveText("Escreva de onde veio o dinheiro do cofre (a observação).");

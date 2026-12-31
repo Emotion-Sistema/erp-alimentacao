@@ -43,7 +43,8 @@ import {
   novaChave,
   parDaSugestao,
   responderAqui,
-  taxaMudouDepois,
+  avisoDaTaxaQueMudou,
+  parNaoEntrou,
   textoDaSugestao,
   textoDoItem,
   valorComSinal,
@@ -178,12 +179,15 @@ export function GavetaDaLinha({
   linha,
   usuarioId,
   desfazerPrimeiro,
+  lidoEm = 0,
   aoFechar,
   aoMudar,
 }: {
   v: VisaoDaConciliacao;
   linha: LinhaParaConciliar;
   usuarioId: number;
+  /** A hora (ms) da última leitura que deu certo: depois do envio, ela diz se o par entrou (L6 da revisão do PR 818). */
+  lidoEm?: number;
   /** Abre já no "Desfazer" (o botão da lista das conciliadas e das divergências). */
   desfazerPrimeiro?: boolean;
   aoFechar: () => void;
@@ -319,7 +323,7 @@ export function GavetaDaLinha({
     aoMudar();
   }
 
-  const taxaAgora = conciliacao ? taxaMudouDepois(v, conciliacao) : null;
+  const taxa = conciliacao ? avisoDaTaxaQueMudou(v, conciliacao) : null;
   const livre = linha.conciliacaoId === null;
   const conciliando = livre && v.podeConciliar && escolha !== null;
   const rodape = desfazendo ? (
@@ -420,10 +424,9 @@ export function GavetaDaLinha({
         {conciliacao && (
           <section className="cc-parte" aria-label="A conciliação desta linha">
             <DetalheDaConciliacao v={v} c={conciliacao} />
-            {taxaAgora !== null && (
+            {taxa && (
               <Aviso tipo="atencao" data-testid="aviso-taxa-mudou">
-                A taxa do cartão mudou depois desta conciliação: o valor previsto agora é {valorComSinal(taxaAgora)} (a conciliação usou{" "}
-                {valorComSinal(conciliacao.valorSistemaCentavos)}). Para usar o valor novo, desfaça e concilie de novo.
+                {taxa.texto}
               </Aviso>
             )}
             {pendenteDesfazer && (
@@ -476,13 +479,16 @@ export function GavetaDaLinha({
             {pendentePar && (
               <AvisoDoEnvio
                 em={pendentePar.em}
+                naoEntrou={parNaoEntrou(v, pendentePar.campos.par, lidoEm, pendentePar.em)}
                 aoDescartar={() => {
                   pendenciasDasContas.descartar(usuarioId, alvoPar);
                   setPendentePar(null);
                   setChave(novaChave());
                 }}
               >
-                Tocar em Conciliar com o mesmo par confere sem gravar de novo.
+                {parNaoEntrou(v, pendentePar.campos.par, lidoEm, pendentePar.em)
+                  ? "Confira o par e toque em Conciliar para enviar de novo."
+                  : "Tocar em Conciliar com o mesmo par confere sem gravar de novo."}
               </AvisoDoEnvio>
             )}
             <form id={idDoForm} onSubmit={(e) => void conciliar(e)} noValidate>
@@ -535,7 +541,9 @@ export function GavetaDaLinha({
                         explicacao={
                           linha.valorCentavos < 0
                             ? "Uma saída da conta: um pagamento de conta a pagar, a devolução de uma venda no cartão ou uma transferência para outra conta da loja."
-                            : "Uma entrada na conta: um valor a receber do cartão, o dinheiro do cofre depositado, uma transferência de outra conta da loja ou um aporte de sócio."
+                            : v.veSocios
+                              ? "Uma entrada na conta: um valor a receber do cartão, o dinheiro do cofre depositado, uma transferência de outra conta da loja ou um aporte de sócio."
+                              : "Uma entrada na conta: um valor a receber do cartão, o dinheiro do cofre depositado ou uma transferência de outra conta da loja. Se não reconhecer esta entrada, peça a um sócio para conferir."
                         }
                         exemplo={linha.valorCentavos < 0 ? "Pagamento de conta a pagar" : "Valor a receber do cartão ou do vale"}
                         opcoes={tipos.map((t) => ({ valor: t, texto: NOME_DO_TIPO_DE_CONCILIACAO[t] }))}

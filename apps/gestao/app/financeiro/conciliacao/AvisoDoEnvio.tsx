@@ -9,11 +9,25 @@ import { useState, type ReactNode } from "react";
 import { Aviso, Botao } from "@erp/interface";
 import { horaNaLoja } from "../../formatar";
 
-export function AvisoDoEnvio({ em, children, aoDescartar, testid = "aviso-pendente" }: { em: number; children: ReactNode; aoDescartar: () => void; testid?: string }) {
+export function AvisoDoEnvio({
+  em,
+  children,
+  aoDescartar,
+  testid = "aviso-pendente",
+  naoEntrou = false,
+}: {
+  em: number;
+  children: ReactNode;
+  aoDescartar: () => void;
+  testid?: string;
+  /** A tela lida depois do envio mostra que ele não entrou (L6 da revisão do PR 818): o aviso diz isso. */
+  naoEntrou?: boolean;
+}) {
   const [confirmando, setConfirmando] = useState(false);
   return (
     <Aviso tipo="atencao" data-testid={testid}>
-      O envio anterior (às {horaNaLoja(new Date(em))}) pode ter entrado. {children}{" "}
+      {naoEntrou ? `O envio anterior (às ${horaNaLoja(new Date(em))}) não entrou: a tela lida depois dele não o mostra.` : `O envio anterior (às ${horaNaLoja(new Date(em))}) pode ter entrado.`}{" "}
+      {children}{" "}
       {confirmando ? (
         <>
           Descartar? Se o envio anterior entrou, ele já aparece na tela depois de ler de novo; descartar só tira este aviso.{" "}

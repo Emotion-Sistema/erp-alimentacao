@@ -11,12 +11,11 @@
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import type { VisaoDaConciliacao } from "@erp/dominio/conciliacao";
 import { BlocoDoPainel } from "../../painel/Painel";
-import { aguardandoExtrato, dataCurta, textoDaJanela, textoDoItem, valorComSinal } from "./comum";
+import { aguardandoExtrato, dataCurta, textoDaJanela, textoDoItem, totalDeDivergencias, valorComSinal } from "./comum";
 
 const NOME_DO_ITEM = { baixa: "Pagamento", recebivel: "Valor a receber", aporte_socio: "Aporte de sócio" } as const;
 
-export const totalDeDivergencias = (v: VisaoDaConciliacao) =>
-  v.divergencias.semParNoSistema.length + v.divergencias.semParNoExtrato.length + v.divergencias.valorDiferente.length + v.divergencias.semExtratoParaConferir.reduce((t, j) => t + j.itens.length, 0);
+export { totalDeDivergencias };
 
 export function Divergencias({
   v,
@@ -37,6 +36,7 @@ export function Divergencias({
       {totalDeDivergencias(v) === 0 && (
         <p className="hor-vazio" data-testid="sem-divergencias">
           Nenhuma divergência de {dataCurta(v.de)} a {dataCurta(v.ate)}.
+          {d.semExtratoParaConferir.length > 0 ? " Os itens abaixo só aguardam o próximo extrato." : ""}
         </p>
       )}
 

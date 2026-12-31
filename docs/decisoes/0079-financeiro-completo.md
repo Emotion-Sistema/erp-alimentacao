@@ -1622,6 +1622,19 @@ extrato, PR 787, aberto ao mesmo tempo); este adendo segue da D100.
   transferência, só as outras pontas que a leitura traz.
 - **D170. O saldo** é o da importação em vigor da conta com o saldo do dia mais recente, como veio no arquivo.
 
+### Revisão do PR 818 (aprovado com leves; decisões do coordenador)
+- **L1, o aviso da taxa:** "desfaça e concilie de novo" só quando o valor previsto de agora bate com o extrato; nos outros casos, "O
+  valor previsto mudou depois da conciliação; confira a taxa cadastrada." (D168 ajustada).
+- **L2:** para quem não é sócio, a ajuda do tipo de uma entrada não fala do aporte: "Se não reconhecer esta entrada, peça a um sócio
+  para conferir."
+- **L3 (num PR à parte, no arquivo comum das pendências):** ao entrar, apagam-se as pendências de outro operador na aba.
+- **L4:** o aviso do "confirmar os exatos" que pode ter entrado sai quando a leitura não mostra mais nenhum par daquele lote livre e
+  exato (os que entraram ficam em vigor; os que o servidor pulou deixam de ser confirmáveis).
+- **L5:** os itens que só aguardam o próximo extrato ficam fora do número de Divergências (o do topo e o da aba); continuam
+  listados no bloco "Sem extrato para conferir".
+- **L6:** quando a tela foi lida depois do envio e o par não está em vigor, o aviso diz que o envio não entrou ("toque em Conciliar
+  para enviar de novo"), e não mais "confere sem gravar de novo".
+
 ### Limites conhecidos
 - **A transferência à mão** só oferece a outra ponta que a leitura do PR 14 manda (`outrasLinhas` traz só as linhas que alguma
   sugestão usa: o mesmo valor trocado, até 3 dias úteis). Uma transferência com a outra ponta mais longe que isso não dá para

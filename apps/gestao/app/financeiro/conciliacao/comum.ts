@@ -117,6 +117,21 @@ export function taxaMudouDepois(v: VisaoDaConciliacao, c: ConciliacaoResumida): 
 }
 
 /**
+ * O aviso da taxa que mudou depois (L3 da revisão do PR 802; L1 da revisão do PR 818): só manda "desfaça e concilie de novo" quando
+ * o valor previsto de agora bate com o extrato (conciliar de novo resolve); senão, pede para conferir a taxa cadastrada.
+ */
+export function avisoDaTaxaQueMudou(v: VisaoDaConciliacao, c: ConciliacaoResumida): { texto: string; refazer: boolean } | null {
+  const agora = taxaMudouDepois(v, c);
+  if (agora === null) return null;
+  return agora === c.valorExtratoCentavos
+    ? {
+        refazer: true,
+        texto: `A taxa do cartão mudou depois desta conciliação: o valor previsto agora é ${valorComSinal(agora)} e bate com o extrato (a conciliação usou ${valorComSinal(c.valorSistemaCentavos)}). Desfaça e concilie de novo.`,
+      }
+    : { refazer: false, texto: "O valor previsto mudou depois da conciliação; confira a taxa cadastrada." };
+}
+
+/**
  * A janela de "sem extrato para conferir" que começa depois de hoje (L7 da revisão do PR 802): o extrato ainda não pode ter
  * chegado; a tela diz "aguardando o próximo extrato", e não "importe".
  */
@@ -131,6 +146,45 @@ export function textoDaJanela(j: { de: string | null; ate: string | null }, hoje
 }
 
 export const valorComSinal = (centavos: number) => (centavos < 0 ? `- ${reais(-centavos)}` : reais(centavos));
+
+/**
+ * O número de divergências (o da aba e o do topo): sem par no sistema, sem par no extrato, valor diferente e os itens sem extrato
+ * para conferir, menos os que só aguardam o próximo extrato (a janela começa depois de hoje; L5 da revisão do PR 818).
+ */
+export const totalDeDivergencias = (v: VisaoDaConciliacao) =>
+  v.divergencias.semParNoSistema.length +
+  v.divergencias.semParNoExtrato.length +
+  v.divergencias.valorDiferente.length +
+  v.divergencias.semExtratoParaConferir.filter((j) => !aguardandoExtrato(j, v.hoje)).reduce((t, j) => t + j.itens.length, 0);
+
+/** O par guardado em `corpoDoPar` (só os campos do tipo), de volta inteiro. */
+export const parDoCorpo = (c: Record<string, unknown>): ParEscolhido => ({
+  linhaId: Number(c.linhaId),
+  tipo: c.tipo as TipoDeConciliacao,
+  baixaIds: (c.baixaIds as number[] | undefined) ?? [],
+  recebivelIds: (c.recebivelIds as number[] | undefined) ?? [],
+  aporteIds: (c.aporteIds as number[] | undefined) ?? [],
+  parLinhaId: (c.parLinhaId as number | null | undefined) ?? null,
+});
+
+/**
+ * O "confirmar os exatos" que pode ter entrado ainda tem o que conferir (L4 da revisão do PR 818)? Sim enquanto algum par do lote
+ * continua livre e exato na leitura (confirmável). Os que entraram ficam em vigor; os que o servidor pulou (ambíguos, não exatos
+ * mais, já conciliados por outra pessoa) deixam de ser confirmáveis. Nenhum confirmável: a pendência sai.
+ */
+export function exatosAindaPendentes(v: VisaoDaConciliacao, pares: Record<string, unknown>[]): boolean {
+  return pares.some((corpo) => {
+    const p = parDoCorpo(corpo);
+    if (parEstaConciliado(v, p)) return false;
+    return v.sugestoes.some((s) => s.confirmavel && JSON.stringify(corpoDoPar(parDaSugestao(s))) === JSON.stringify(corpoDoPar(p)) && v.linhas.some((l) => l.id === p.linhaId && l.conciliacaoId === null));
+  });
+}
+
+/**
+ * O par guardado não entrou (L6 da revisão do PR 818): a tela foi lida DEPOIS do envio e o par não está em vigor (a leitura que
+ * mostra o par em vigor já tirou a pendência). Aí o aviso não diz mais "confere sem gravar de novo".
+ */
+export const parNaoEntrou = (v: VisaoDaConciliacao, par: ParEscolhido, lidoEm: number, enviadoEm: number) => lidoEm > enviadoEm && !parEstaConciliado(v, par);
 
 // ---------------------------------------------------------------- as pendências (a proteção do envio)
 
