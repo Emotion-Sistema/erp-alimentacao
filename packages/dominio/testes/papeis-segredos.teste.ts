@@ -85,3 +85,23 @@ describe("os outros segredos que o worker não usa", () => {
     for (const [tabela, segredos] of Object.entries(SEGREDOS_FORA_DO_WORKER)) expect(await lidas("erp_app", tabela), tabela).toEqual(expect.arrayContaining(segredos));
   });
 });
+
+describe("as funções que devolvem segredo (B1 da revisão do PR 790)", () => {
+  it("o worker não executa o sal do convênio nem a busca pelo resumo do CPF; a loja continua", async () => {
+    for (const f of ["loja_convenio_para_conferir(integer, text)", "loja_convenio_pessoa_do_resumo(integer, text, text, text)"]) {
+      const r = (await sql<{ w: boolean; l: boolean }>`SELECT has_function_privilege('erp_worker', ${f}::regprocedure, 'EXECUTE') AS w,
+        has_function_privilege('erp_loja', ${f}::regprocedure, 'EXECUTE') AS l`.execute(db)).rows[0]!;
+      expect(r, f).toEqual({ w: false, l: true });
+    }
+    await expect(sql`SELECT * FROM loja_convenio_para_conferir(1, 'cpf')`.execute(worker)).rejects.toThrow(negado);
+    await expect(sql`SELECT loja_convenio_pessoa_do_resumo(1, 'cpf', '', '')`.execute(worker)).rejects.toThrow(negado);
+  });
+
+  it("nenhuma função SECURITY DEFINER que o worker executa devolve um sal, um resumo, um token ou um segredo", async () => {
+    const r = await sql<{ f: string; tipo: string }>`SELECT p.oid::regprocedure::text AS f, pg_get_function_result(p.oid) AS tipo FROM pg_proc p
+      WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosecdef AND has_function_privilege('erp_worker', p.oid, 'EXECUTE')
+        AND pg_get_function_result(p.oid) ~* '(sal|resumo|token|segredo|hash|cpf)[a-z_]* ' ORDER BY 1`.execute(db);
+    expect(r.rows).toEqual([]);
+  });
+});
+

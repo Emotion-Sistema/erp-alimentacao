@@ -863,5 +863,12 @@ reaplicadas a cada implantação e os testes aplicam as mesmas):
   - o worker gravando em `usuario`;
   - sem tirar os outros segredos.
 
+**Revisão do PR 790, B1: nem pelas funções.** O worker ainda lia o sal do convênio pela função `loja_convenio_para_conferir`
+(SECURITY DEFINER) e, com a `loja_convenio_pessoa_do_resumo`, confirmaria CPFs por tentativa. As duas são só da loja: REVOKE
+EXECUTE para o worker (com a condição de existirem, para os testes das migrações de antes). O teste também procura qualquer
+função SECURITY DEFINER que o worker executa e que devolva um sal, um resumo, um token ou um segredo (nenhuma); o ensaio
+confere as duas. Sabotagem (sem o REVOKE): vermelha. As outras funções que o worker executa e não usa (por exemplo as do código
+de funcionário da loja) saem na S11, quando a regra das funções se inverte (só as que ele usa).
+
 **Para o futuro.** Uma coluna nova de `usuario` que o worker precise entra em `COLUNAS_DE_USUARIO_DO_WORKER`. Um segredo novo
 numa tabela que o worker lê entra em `SEGREDOS_FORA_DO_WORKER`. O teste e o ensaio conferem os dois.

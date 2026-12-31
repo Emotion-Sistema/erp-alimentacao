@@ -439,6 +439,14 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE EXECUTE ON FUNCTION clube_entrada_conferir(integer, text, text, date, text, jsonb, boolean, text[], boolean, text, text, text), clube_presente_aniversario(integer) FROM erp_app, erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entrada_liberar(bigint, integer, text), clube_entrada_recusar(bigint, integer, text) FROM erp_worker;
     REVOKE EXECUTE ON FUNCTION clube_entradas_vencer(integer) FROM erp_app;
+    -- O convênio no delivery (migração 0077): o sal e a busca pelo resumo do CPF são só da loja (Segurança S9, B1 da revisão do PR
+    -- 790): com o sal e a busca, o worker confirmaria CPFs por tentativa. Com a condição: os testes das migrações de antes da 0077
+    -- aplicam estas permissões sem elas.
+    DO $s9conv$ BEGIN
+      IF to_regprocedure('loja_convenio_para_conferir(integer, text)') IS NOT NULL THEN
+        REVOKE EXECUTE ON FUNCTION loja_convenio_para_conferir(integer, text), loja_convenio_pessoa_do_resumo(integer, text, text, text) FROM erp_worker;
+      END IF;
+    END $s9conv$;
     -- Os presentes do worker, uma conta por transação (migração 0210): só o worker. Com a condição: os testes de migrações de
     -- antes aplicam estas permissões sem a 0210.
     DO $clube0210$ BEGIN
