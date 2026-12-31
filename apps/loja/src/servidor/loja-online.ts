@@ -475,8 +475,15 @@ export async function inscreverAvisos(req: Request, segredo: string): Promise<Re
     if (!obterChavePublica()) return json({ erro: "conflito", mensagem: "Os avisos no celular não estão disponíveis agora." }, 409);
     const corpo = await corpoJson(req, CORPO_DOS_AVISOS);
     // A conta logada deste aparelho (pelo cookie): no pedido da conta, só a dona liga os avisos, e eles saem com a sessão.
-    const sessao = await contaDaSessao(db, lerCookieDoCliente(req));
-    return json(await inscreverParaAvisos(db, segredo, corpo, { contaId: sessao?.contaId ?? null, sessaoId: sessao?.sessaoId ?? null }));
+    const cookie = lerCookieDoCliente(req);
+    const sessao = await contaDaSessao(db, cookie);
+    return json(
+      await inscreverParaAvisos(db, segredo, corpo, {
+        contaId: sessao?.contaId ?? null,
+        sessaoId: sessao?.sessaoId ?? null,
+        segredo: sessao && typeof cookie === "string" ? cookie : null,
+      }),
+    );
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

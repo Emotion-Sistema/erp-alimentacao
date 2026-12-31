@@ -1,6 +1,29 @@
 # Estado atual do projeto
 
-Atualizado em: 31/12/2026
+Atualizado em: 31/12/2026 (tarde)
+
+**31/12 tarde, complemento 2 (vale sobre os itens abaixo)**: diário `diario/2026-12-31-coordenacao-manha.md`, seção "Complemento 2". Nada publicado em produção.
+- ENTROU DEPOIS DO 799 (conferido no GitHub): 787 (E30 PR 13, importar extrato; 0232), 797 (S8e: a loja grava só em nome do próprio
+  cliente; 0227), 800 (teste do totem), 801 (CSP sandbox nos arquivos enviados), 803 (LGPD: "Apagar a conta" só responde "apagada"
+  depois de conferir no banco), 804 (teste dos downloads).
+- EM ANDAMENTO (vale sobre os blocos abaixo): 798 (E30 PR 18, resultado do mês) reprovado na 2ª rodada pela D114 do maestro, que
+  contava em dobro; a D114 volta ao original (compra do estoque só pela saída do estoque), com limite e aviso. 802 (E30 PR 14,
+  conciliação; 0239) reprovado: B1 sinal do par, B2 limite das sugestões. Em revisão: 805 (S11a-2; 0235), 807 (S11b; 0238), 806 (S8g;
+  0237; ponto delicado `loja_e_quem_chama`). **Regressão na `main` vinda do 796:** a conferência do Pix do caixa pelo worker falha
+  (FOR SHARE em `caixa_sessao`); o 807 corrige. Fila da loja: S8f (0228), S10a (0233), S10b (0234; **o e-mail real não pode ser
+  ligado antes do S10b**), S8h (0241, contadores), S8i (leituras de qualquer conta), S7b (0216), S7c (0217), S7d. Depois do S8g: PR
+  da LGPD `fix/lgpd-mudar-dados-corrida` (0240). PR 15 (tela da conciliação) depois do 802: só o saldo informado pelo banco; a
+  comparação com o saldo calculado fica no PR 17. PR 6b (compras no cartão e fatura dos 3 cartões): destravado pela P3, não começou.
+- RESPOSTAS do responsável (31/12): P3, um cartão de crédito de cada banco (Itaú, Mercado Pago, Unicred). Aporte: o sócio põe dinheiro
+  normalmente, para o fluxo de caixa e para pagar gastos, porque a empresa ainda não dá lucro; a regra do aporte fica como está.
+- DECISÕES do maestro (reversíveis): D114 original (DECISÃO 34). Conciliação (DECISÃO 35): observação obrigatória no depósito do
+  cofre, lista dos depósitos, novo par "aporte de sócio", L1 de cobertura, L2 de conferir de novo. Pró-labore: quem não tem
+  `financeiro.socios` vê só até o resultado da operação (R6).
+- PERGUNTAS abertas ao responsável: D71 e D79 (maquininhas), R2 (primeira linha do CSV de cada banco), depósito do cofre (lançar antes
+  ou marcar na hora), teste do vídeo na TV. Detalhe em `para-voce-fazer.md`.
+- MIGRAÇÕES na `main`: até a 0232. Reservadas: 0216 S7b, 0217 S7c, 0218 S7d, 0225 (sem uso), 0228 S8f, 0233 S10a, 0234 S10b, 0235
+  S11a-2, 0237 S8g, 0238 S11b, 0239 E30 PR 14, 0240 LGPD, 0241 S8h. Livre: 0236.
+- LIMPEZA: o disco chegou a encher; o maestro removeu 26 worktrees antigos e o disco ficou em 36%.
 
 **30/12 tarde a 31/12 manhã (vale sobre os itens abaixo)**: diário `diario/2026-12-31-coordenacao-manha.md`. Nada publicado em produção.
 - ENTROU (conferido no GitHub): E30 748 (PR 5, tela), 765 (PR 5b; 0205), 768 (PR 6; 0212), 771 (PR 7; 0214), 772 (PR 7b), 774 (PR 8;
@@ -1061,6 +1084,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 31/12/2026 (tarde, complemento 2) | Coordenação: extrato, S8e, LGPD, CSP sandbox, testes; P3 e aporte respondidos | 787, 797, 800, 801, 803 e 804 juntados; 798 e 802 reprovados; 805, 806 e 807 em revisão | `diario/2026-12-31-coordenacao-manha.md` |
 | 30/12 tarde a 31/12/2026 manhã | Coordenação: E30 PR 5 a 11, E33 PR 6 e 7, segurança S5 a S9, testes; 4 decisões do responsável | 29 PRs juntados (748 a 791); 784, 787, 789 e 792 abertos; fila S7b a S11 | `diario/2026-12-31-coordenacao-manha.md` |
 | 29-30/12/2026 (noite e madrugada) | Coordenação: E30 PR 2 e 3, auditoria, Clube, mesa, testes; decisões da E30 e do chamado | 18 PRs juntados (710 a 739); 10 abertos; responsável deixou o coordenador decidir pela recomendação | `diario/2026-12-30-coordenacao-noite.md` |
 | 30/12/2026 (manhã) | Coordenação: S4 (grave, no 760), E33 PR 4, travas do cancelamento, caixa, preço do cartão; decisões 12 a 14 | 7 PRs juntados (749 a 757); caixa 409 barrado pelo modo automático | `diario/2026-12-30-coordenacao-noite.md` |

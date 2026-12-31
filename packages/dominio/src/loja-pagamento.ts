@@ -43,7 +43,7 @@ import {
   type MotivoInternoDoNaEntrega,
 } from "./loja-online";
 import { FORMAS_NA_ENTREGA, trocoDe, TROCO_MAXIMO_CENTAVOS, type PagarNaEntregaDoPedido } from "./entregas-na-entrega-comum";
-import { travarConveniosDaConta } from "./cliente-conta";
+import { sessaoTerminouNoMeio, travarConveniosDaConta } from "./cliente-conta";
 import { gravarItensDePremio, premioNaEntregaRecusado, PREMIOS_SO_NA_LOJA, TROCA_MUDOU_AGORA, trocaRecusada } from "./clube-premios";
 import { PRESENTE_MUDOU_AGORA, PRESENTE_SO_NA_LOJA, presenteNaEntregaRecusado, presenteRecusado } from "./clube-presentes";
 import { textoDosPontos } from "./clube-pontos-comum";
@@ -622,6 +622,9 @@ export async function pagarPedidoOnline(
     // troca de pontos (o gatilho que tira os pontos), e a quitação do resto zero também (as boas-vindas): a fatura da empresa
     // é travada ANTES, aqui (a mesma trava do caixa e do fechamento do mês; o mês de agora nunca está fechado).
     if (rev.faturaEmpresaCentavos > 0) await travarMesDoConvenio(trx, convenio!.convenioId);
+    // O pedido da conta só em nome do cliente da sessão desta transação (Segurança S8g, migração 0237): os pontos, a troca e o
+    // presente do Clube são da conta da linha.
+    if (opcoes.contaId) await sql`SELECT set_config('erp.loja_sessao', ${opcoes.segredoDaConta ?? ""}, true)`.execute(trx);
     // 7. O pedido online, o contato e a cobrança em "criando". Os pontos do Clube são os da revisão também no pagar na entrega
     // (entram no Pago do caixa; migração 0190, H71 da decisão 0073).
     const lojaPedidoId = (
@@ -636,6 +639,11 @@ export async function pagarPedidoOnline(
           ${pontos?.pontos ?? 0}, ${pontos?.versaoId ?? null}, ${troca.pontos}, ${troca.centavos},
           ${rev.desconto?.tipo === "presente" ? (presente?.presenteId ?? null) : null}, ${corpoResumo})
         RETURNING id`.execute(trx)
+        // A sessão terminou no meio do "Pagar" (outra aba saiu): a mesma resposta da sessão terminada (S8g, 0237).
+        .catch((e: unknown) => {
+          if (sessaoTerminouNoMeio(e)) throw new ErroDeRegra("nao_autenticado", SESSAO_TERMINOU);
+          throw e;
+        })
     ).rows[0]!.id;
     await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${lojaPedidoId})`.execute(trx);
     // 7a. Para quem é cada item (Clube, parte 5 da 0072, H32 e H34): só quando a conta é membro ativo com alergia registrada.
