@@ -153,14 +153,23 @@ describe("o fim do vínculo de outro cliente (o ataque da sondagem)", () => {
   it("a sessão encerrada antes, \"renovada\" nesta transação (UPDATE ... SET encerrada_em = encerrada_em): não vale (revisão do PR 778, L1)", async () => {
     const c = await contaComVinculos();
     await sairDaContaDoCliente(loja, c.segredo);
-    for (const q of fins(c))
-      await recusado(
-        loja.transaction().execute(async (trx) => {
-          await sql`UPDATE cliente_sessao SET encerrada_em = encerrada_em WHERE resumo = sha256(convert_to(${c.segredo}, 'UTF8'))`.execute(trx);
+    // Desde a 0226 (Segurança S8d), a própria "renovação" pela loja já é recusada (a sessão terminou em outra transação); a
+    // regra da 0222 (`encerrada_em = now()`, não o `xmin`) fica como a segunda barreira.
+    for (const q of fins(c)) {
+      let e: { code?: string; message: string } | null = null;
+      try {
+        await loja.transaction().execute(async (trx) => {
           await sql`SELECT set_config('erp.loja_sessao', ${c.segredo}, true)`.execute(trx);
+          await sql`UPDATE cliente_sessao SET encerrada_em = encerrada_em WHERE resumo = sha256(convert_to(${c.segredo}, 'UTF8'))`.execute(trx);
           await q.execute(trx);
-        }),
-      );
+        });
+      } catch (x) {
+        e = x as { code?: string; message: string };
+      }
+      expect(e, "o banco aceitou e era para recusar").not.toBeNull();
+      expect(e!.message).toMatch(/só encerra a sessão da conta do próprio cliente|só encerra vínculo do próprio cliente/);
+      expect(e!.code).toBe("42501");
+    }
     expect(await finsDa(c)).toEqual(NENHUM);
   });
 });
