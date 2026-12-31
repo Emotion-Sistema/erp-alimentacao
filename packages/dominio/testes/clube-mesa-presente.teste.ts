@@ -73,20 +73,7 @@ import {
   VERSAO_DO_ACEITE_DO_CLUBE,
   type Ator,
 } from "../src/index";
-import {
-  abrirSempre,
-  atorDoCargo,
-  bancoDaLoja,
-  bancoDeTeste,
-  comNotaFiscal,
-  complementoDeTeste,
-  descontoDaNotaFecha,
-  encerrarOsAbertos,
-  notaEnviadaDoPedido,
-  prepararDados,
-  telefoneDeTeste,
-  chaveDe,
-} from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, chaveDe, comNotaFiscal, complementoDeTeste, descontoDaNotaFecha, encerrarOsAbertos, loginDoWorker, notaEnviadaDoPedido, prepararDados, telefoneDeTeste } from "./apoio";
 
 let db: Banco;
 let loja: Banco;
@@ -686,9 +673,7 @@ describe("o presente do Clube pelo celular da mesa (H198 a H208)", () => {
 
 describe("a nota fiscal: o presente da mesa no produto do presente (contador, 25/12/2026; decisão 0048, H10)", () => {
   it("o presente usado pela mesa vai no item do presente (o prato da Ana); nada no café dela nem no suco da Bia", async () => {
-    const u = new URL(urlDoBancoDeTeste());
-    u.searchParams.set("options", "-c role=erp_worker");
-    const worker = criarBanco(u.href, 2);
+    const worker = await loginDoWorker(db);
     try {
       await comNotaFiscal(db, socio.usuarioId, async () => {
         const p = await presente(3000); // 30% em 1 prato: 1365 (no lugar dos 455 do Clube)
