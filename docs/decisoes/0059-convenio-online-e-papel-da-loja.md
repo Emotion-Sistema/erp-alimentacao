@@ -1290,3 +1290,51 @@ testes do ataque caem, era o furo); sem a conferência.
 
 **Implantação.** Só gatilho novo, sem mudar permissão nem código: a loja antiga e a nova gravam a escolha do mesmo jeito,
 entram em qualquer ordem. A volta reabre o furo: só com a confirmação do responsável.
+
+## Adendo S8b (30/12/2026, migração 0222): a loja só encerra vínculo do próprio cliente
+
+**O furo, achado na sondagem da revisão do PR 773 e reproduzido em PostgreSQL real com o papel `erp_loja`.** A loja gravava o
+fim de um vínculo de QUALQUER cliente, só pelo número. As quatro tabelas são só de inserção e não tinham regra para a loja:
+- `cliente_conta_fim`: a conta de outro cliente encerrada (os gatilhos da exclusão rodam: os carrinhos do Clube e os códigos);
+- `cliente_funcionario_fim`: o desconto de funcionário de outro desligado;
+- `clube_membro_fim`: outro cliente fora do Clube. **Afeta a alergia** (achado A1 da revisão do PR 777, provado): o alerta de
+  alergia da cozinha é lido na hora, do membro ativo; com o fim gravado, o alerta daquele cliente some na hora, até no pedido
+  que já está na cozinha. Um comando só (`INSERT ... SELECT` de todos os membros com motivo 'cliente') tirava o alerta de
+  todos;
+- `cliente_convenio_fim`: o convênio de outro desligado.
+
+**A correção, uma regra só para as quatro** (função `loja_vinculo_so_do_proprio`, SECURITY DEFINER com o caminho fixo; um
+gatilho BEFORE INSERT em cada tabela, só para `erp_loja`): a loja só encerra vínculo do cliente da sessão da conta que ela tem
+NESTA transação.
+- O código põe o segredo da sessão na transação (`comASessaoDaConta`, `set_config('erp.loja_sessao', segredo, true)`, o mesmo
+  nome da 0215), e o banco confere pelo resumo (sha256, como `loja_sessao_da_conta`) que a sessão é da conta dona do vínculo e
+  ainda vale.
+- Na exclusão da conta (LGPD), o código apaga os dados e encerra as sessões antes de gravar o fim: por isso vale também a sessão
+  encerrada NESTA transação, conferida pela hora (`encerrada_em = now()`, a hora da transação, que a exclusão grava). A
+  encerrada em outra transação não vale. Não pelo `xmin` (revisão do PR 778, L1): um `UPDATE cliente_sessao SET encerrada_em =
+  encerrada_em` renovava o `xmin` de uma sessão encerrada antes e a fazia valer de novo.
+- Os caminhos que passaram a pôr a sessão: a exclusão da conta, desligar o funcionário, desligar o convênio (os dois agora numa
+  transação) e sair do Clube.
+- As funções do banco que encerram vínculo (o código de funcionário usado em outra conta, a troca do Clube, a exclusão dos
+  vínculos e do Clube na conta apagada) gravam no papel do dono e não passam por esta regra. A gestão (`erp_app`) também não.
+
+**Testes** (`packages/dominio/testes/loja-vinculo-so-do-proprio.teste.ts`, papel real da loja; a conta com os quatro vínculos:
+o Clube e o pedido de convênio pelos caminhos de verdade, o funcionário como dado de teste):
+- os quatro fins de outro cliente: recusados sem sessão, com a sessão de OUTRA conta, com um segredo inventado e com o vazio;
+- duas contas num INSERT só (com a sessão de uma delas): recusado, nenhuma termina;
+- a sessão da vítima encerrada em outra transação: recusada; e "renovada" nesta transação com `SET encerrada_em = encerrada_em`
+  (o ataque da revisão do PR 778): recusada;
+- o A1 (em `clube-alergias.teste.ts`): com um pedido de um membro com glúten já na cozinha, o fim de TODOS os membros num
+  comando só, sem sessão e com a sessão de outra conta, é recusado, e o cartão da cozinha continua com "ALERGIA: glúten";
+- o próprio cliente desliga o funcionário e o convênio e sai do Clube: os três fins gravados;
+- a exclusão da conta pelo próprio cliente (LGPD) continua: a conta termina, o Clube sai junto e os vínculos são apagados.
+- Clube, cliente, LGPD, convênio e papéis da loja: verdes.
+- `packages/banco/testes/migracao-0222.teste.ts`: ida, volta EXATA e ida.
+
+**Sabotagens** (cópia de segurança, cada uma desfeita): 7, vermelhas: sem a conferência; sem a conta dona (qualquer sessão
+válida); a sessão encerrada a qualquer hora; a sessão encerrada "nesta transação" pelo `xmin` (o L1); a exclusão sem a sessão na transação; sair do Clube sem a sessão; sem o gatilho no
+`clube_membro_fim` (o A1: o alerta de glúten some do pedido na cozinha).
+
+**Implantação.** Muda o código da loja junto: com a 0222 no banco, a loja antiga não consegue desligar o funcionário, o
+convênio, sair do Clube nem apagar a conta (o banco recusa; nada é gravado). A loja nova sobe junto com a migração (como a
+0215). Se a loja voltar para a versão antiga, rode a volta da 0222.
