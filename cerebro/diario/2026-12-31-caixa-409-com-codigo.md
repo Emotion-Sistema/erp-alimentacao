@@ -28,6 +28,27 @@
      vermelhos;
   3. aba antiga sem o bloqueio do operador: "outra aba" e "a aba antiga de A não lança no caixa de B" vermelhos.
 
+## Rodada 2 (PR 784 reprovado no head 5cd6a1d1; decisões do coordenador, mesma regra: a aba antiga não mexe no caixa errado)
+- B1, o operador ficava preso: a chave do turno passado voltava a cada toque com o mesmo 409 sem código. Agora o 409 vem com
+  `ja_lancado_outro_turno`; a tela apaga a pendência, troca a chave e diz "A tentativa anterior entrou no turno passado. Confira o
+  valor e lance de novo, se precisar". Antes de lançar, a tela relê a situação: o mesmo operador com outro turno não envia nada
+  ("O turno deste caixa mudou...") e o toque seguinte já vai para o turno de agora.
+- L1: envelope repetido (sangria e fechamento) com `envelope_repetido`; recusa clara (o envio único apaga a pendência); a tela diz
+  "Este envelope já foi usado. Use outro."
+- L2 e L3: a tela manda o número do turno na sangria, no suprimento, no fechar, no receber e no gerar Pix (também "gerar outro").
+  O servidor recusa com `turno_outro` quando não é o turno aberto de quem está logado; a aba fica bloqueada até atualizar a página.
+  O campo é opcional no servidor (quem não manda segue como antes). O fechar confere o turno depois da repetição (o toque duplo
+  do fechamento devolve o mesmo) e, com outro turno, não pergunta ao banco pelos Pix. A tela de Receber guarda o turno da 1ª
+  leitura (`apps/gestao/app/caixa/turno-da-tela.tsx`).
+- Merge da `main` (781 e 782) sem conflito.
+- Testes novos: domínio (turno no movimento e no fechar, L2, envelope no fechamento, B1 com o código, receber com o turno de outro
+  caixa) e telas (B1 com o 2º toque e o F5, L1, L2 no fechar e no Receber; a brecha do L3, que antes esperava "Chave já usada." e
+  "Abra o caixa antes.", agora espera o `turno_outro`).
+- Sabotagens da rodada 2 (desfeitas por cópia), todas vermelhas: servidor sem `ja_lancado`; tela com "já entrou" em qualquer 409;
+  aba antiga sem o bloqueio do operador; servidor sem `ja_lancado_outro_turno` (o B1 fica preso no 3º toque); servidor sem
+  `envelope_repetido`; servidor sem a conferência do turno (L2 fecha o caixa de B e o Receber paga no caixa de B).
+- Lição: teste de tela que lança café precisa de `abrirLojaParaOTeste()` (fora do horário a loja está fechada e o cardápio some).
+
 ## O que foi decidido (e por quê)
 - Nada novo: segue a decisão 12. Adendo curto em `docs/decisoes/0038-caixa.md`.
 
