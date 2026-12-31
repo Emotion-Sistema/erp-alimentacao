@@ -264,6 +264,21 @@ describe("segurança do arquivo", () => {
   /** A mensagem não mostra caminho interno, nome de tabela, de arquivo do sistema nem do banco. */
   const semCaminho = (m: string) => expect(m).not.toMatch(/\/home|\/tmp|\/etc|packages\/|node_modules|\.ts\b|fin_extrato|pg_|sql/i);
 
+  it("no limite: 20 mil lançamentos entram de uma vez, e o mesmo período de novo não grava nada", { timeout: 120_000 }, async () => {
+    const conta = await contaNova();
+    const banco = contaNoBanco();
+    const muitos = Array.from({ length: 20_000 }, (_, i) => ({ dia: [d1, d2, d3, d4][i % 4]!, valor: `${i % 2 ? "-" : ""}${(i % 997) + 1}.${String(i % 100).padStart(2, "0")}`, fitid: i % 5 ? `G${i}` : null, memo: `LANCAMENTO ${i % 50}` }));
+    const texto = ofxSgml(muitos, { conta: banco });
+    expect(Buffer.byteLength(texto)).toBeLessThan(5 * 1024 * 1024);
+    const a = await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(texto) });
+    expect([a.importacao.linhasNoArquivo, a.importacao.novas]).toEqual([20_000, 20_000]);
+    const b = await importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(texto.replace("<TRNUID>1001", "<TRNUID>1002")) });
+    expect([b.repetida, b.importacao.novas, b.importacao.jaImportadas]).toEqual([false, 0, 20_000]);
+    expect((await linhasDaConta(conta)).length).toBe(20_000);
+    const v = await verLinhasDoExtrato(app, socio, { contaId: String(conta), importacaoId: String(a.importacao.id) });
+    expect([v.linhas.length, v.maisLinhas]).toEqual([500, true]);
+  });
+
   it("grande demais (mais de 5 MB) e vazio", async () => {
     const conta = await contaNova();
     const grande = await erroDe(importarExtrato(app, financeiro, { contaId: conta, arquivo: b64(Buffer.alloc(5 * 1024 * 1024 + 1, 0x41)) }));
