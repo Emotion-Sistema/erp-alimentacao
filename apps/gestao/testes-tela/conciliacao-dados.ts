@@ -23,12 +23,16 @@
  * não vira outra ponta possível dela.
  * Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/conciliacao-dados.ts
  *      ... conciliacao-dados.ts ambiguo <contaId> <dia> <centavos>: mais um pagamento igual (o par exato fica ambíguo; D146)
+ *      ... conciliacao-dados.ts limpar <contaId> [<contaId>...]: desfaz (pelo sócio, com motivo) toda conciliação em vigor que
+ *      tem linha destas contas. Os outros testes de tela que estornam os pagamentos em aberto (a limpeza das contas a pagar) não
+ *      podem achar um pagamento conciliado: o estorno dele é recusado (D136).
  */
 import { randomUUID } from "node:crypto";
 import { criarBanco, sql } from "@erp/banco";
 import {
   aprovarContaAPagar,
   conciliarExtrato,
+  desfazerConciliacaoDoExtrato,
   entrar,
   importarExtrato,
   lancarContaAPagar,
@@ -64,6 +68,18 @@ try {
     await aprovarContaAPagar(db, socio, { id: c.id, versao: 1 });
     await pagarContaAPagar(db, financeiro, { chave: ch(), id: c.id, versao: 1, parcela: 1, contaFinanceiraId: contaId, dia: d, valorCentavos: centavos });
     console.log(JSON.stringify({ ok: true }));
+    process.exit(0);
+  }
+  if (process.argv[2] === "limpar") {
+    const socio = await ator("gerente.geral");
+    const contas = process.argv.slice(3).map(Number);
+    const ids = (
+      await sql<{ id: number }>`
+        SELECT DISTINCT v.id::int AS id FROM fin_conciliacao_vigente v JOIN fin_conciliacao_linha cl ON cl.conciliacao_id = v.id
+        JOIN fin_extrato_linha l ON l.id = cl.linha_id WHERE l.conta_id = ANY(${contas}::int[]) ORDER BY 1`.execute(db)
+    ).rows.map((x) => x.id);
+    for (const id of ids) await desfazerConciliacaoDoExtrato(db, socio, { conciliacaoId: id, motivo: "Limpeza do teste de tela" });
+    console.log(JSON.stringify({ desfeitas: ids.length }));
     process.exit(0);
   }
   const financeiro = await ator("financeiro");

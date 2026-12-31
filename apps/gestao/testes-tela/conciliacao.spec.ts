@@ -32,6 +32,11 @@ let d: Dados;
 test.beforeAll(() => {
   d = lerDados<Dados>("conciliacao-dados.ts");
 });
+// As conciliações deste arquivo são desfeitas no fim: a limpeza das contas a pagar (outro arquivo) estorna os pagamentos em
+// aberto, e o pagamento conciliado não se estorna (D136).
+test.afterAll(() => {
+  if (d) rodarDados("conciliacao-dados.ts", ["limpar", ...Object.values(d.contas).map((c) => String(c.id))]);
+});
 const maisDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const curta = (dia: string) => dia.split("-").reverse().join("/");
 const vigentes = (linhaId: number) =>

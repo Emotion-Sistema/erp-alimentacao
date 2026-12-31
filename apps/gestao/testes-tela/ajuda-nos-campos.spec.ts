@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { abrirAdicionar, consultar, entrar, semEstouroDeLargura, SENHA, sql, zerarSegundoFator } from "./ajudas";
-import { lerDados } from "./rodar-dados";
+import { lerDados, rodarDados } from "./rodar-dados";
 
 // Padrão do sistema (decisão 0012, 15/11/2026): todo campo de digitar ou escolher tem uma explicação
 // sempre visível e um botão que abre e fecha um exemplo. Este teste FALHA se aparecer campo sem ajuda.
@@ -877,7 +877,7 @@ test.describe("telas do estoque (gerente)", () => {
 
   test("conciliação do extrato (E30 PR 15): a conta, importar, o modelo do CSV, conciliar à mão, desfazer e estornar a importação", async ({ page }) => {
     // Contas de banco, extratos e pagamentos fictícios (conciliacao-dados.ts).
-    const c = lerDados<{ contas: Record<"A" | "B", { id: number }>; linhas: { L4: number }; importacoes: { B: number } }>("conciliacao-dados.ts");
+    const c = lerDados<{ contas: Record<"A" | "B" | "C" | "D", { id: number }>; linhas: { L4: number }; importacoes: { B: number } }>("conciliacao-dados.ts");
     await page.context().clearCookies();
     await entrar(page, "financeiro");
     await page.goto(`/financeiro/conciliacao?conta=${c.contas.A.id}`);
@@ -918,6 +918,8 @@ test.describe("telas do estoque (gerente)", () => {
     await expect(imp.getByTestId("form-estornar-importacao").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
     await conferirAjuda(page, "/financeiro/conciliacao (estornar a importação)", 1);
     await semEstouroDeLargura(page);
+    // As conciliações destes dados saem do caminho (a limpeza das contas a pagar estorna os pagamentos em aberto; D136).
+    rodarDados("conciliacao-dados.ts", ["limpar", ...Object.values(c.contas).map((x) => String(x.id))]);
   });
 });
 
