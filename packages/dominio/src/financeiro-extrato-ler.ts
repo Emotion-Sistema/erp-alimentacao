@@ -444,7 +444,7 @@ export function lerCsvDoExtrato(b: Uint8Array, modelo: ModeloDeColunas, amanha: 
   let ignoradasSemData = 0;
   const brutas: Omit<LinhaLidaDoExtrato, "ordem">[] = [];
   // Coluna a mais ou a menos desloca o valor (B1 da revisão do PR 787): célula preenchida além do cabeçalho, ou a linha com data
-  // sem a coluna do valor (ou sem valor), recusa o arquivo inteiro, com o número da linha (D105).
+  // sem a coluna do valor (ou sem valor), recusa o arquivo inteiro, com o número da linha (D110).
   const largura = cabecalho.celulas.reduce((ultima, c, i) => (limpar(c) ? i + 1 : ultima), 0);
   const usadas = [cData, cDescricao, cValor, cEntrada, cSaida, cId].filter((c): c is number => c !== null);
   const precisa = Math.max(...usadas) + 1;

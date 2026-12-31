@@ -15,7 +15,17 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
-import { reais, type RespostaDoMovimento, type SituacaoDoCaixa } from "@erp/dominio/caixa";
+import {
+  CODIGO_ENVELOPE_REPETIDO,
+  CODIGO_JA_LANCADO,
+  CODIGO_JA_LANCADO_OUTRO_TURNO,
+  CODIGO_TURNO_OUTRO,
+  MSG_ENVELOPE_REPETIDO,
+  MSG_TURNO_OUTRO,
+  reais,
+  type RespostaDoMovimento,
+  type SituacaoDoCaixa,
+} from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Marcador } from "../Campo";
@@ -30,6 +40,18 @@ import { PedirAoGerente } from "./PedirAoGerente";
 import { pendencias, type TipoDeMovimento } from "./pendencias-do-caixa";
 
 
+const OUTRA_PESSOA = "Outra pessoa entrou neste navegador. Entre de novo para continuar.";
+/** O turno mudou entre abrir a janela e tocar (o mesmo operador): nada foi enviado; o toque seguinte vai para o turno de agora. */
+const TURNO_MUDOU = "O turno deste caixa mudou. Nada foi lançado: confira o valor e toque de novo para lançar no turno de agora.";
+/** O código do 409 que o servidor manda em `dados.codigo` (o mesmo jeito das contas a pagar). */
+const codigoDo409 = (r: { status: number; dados: unknown }): string | null => {
+  if (r.status !== 409) return null;
+  const c = (r.dados as { dados?: { codigo?: unknown } } | null)?.dados?.codigo;
+  return typeof c === "string" ? c : null;
+};
+/** O que a conferência de antes de lançar achou: o mesmo operador e o mesmo turno, outra pessoa, ou outro turno. */
+type ConferenciaDaTela = "ok" | "outra_pessoa" | "outro_turno";
+
 type Movimento = NonNullable<SituacaoDoCaixa["sessao"]>["movimentos"][number];
 
 export function InicioDoTurno() {
@@ -38,14 +60,40 @@ export function InicioDoTurno() {
   const [ok, setOk] = useState("");
   const [janela, setJanela] = useState<null | "sangria" | "suprimento" | "fechar">(null);
 
-  const recarregar = useCallback(async (vivo: () => boolean = () => true) => {
+  // O operador desta tela: o da 1ª situação que o servidor mandou. Se outra pessoa entrar neste navegador (outra aba), a
+  // situação passa a vir com o operador dela: a tela avisa e não deixa lançar nada (revisão do PR 754).
+  const operadorDaTela = useRef<number | null>(null);
+  const [operadorVisto, setOperadorVisto] = useState<number | null>(null);
+  const recarregar = useCallback(async (vivo: () => boolean = () => true): Promise<SituacaoDoCaixa | null> => {
     const r = await chamar<SituacaoDoCaixa>("/api/caixa");
-    if (!vivo()) return;
+    if (!vivo()) return null;
     if (r.ok && r.dados) {
+      operadorDaTela.current ??= r.dados.operadorId;
+      setOperadorVisto(operadorDaTela.current);
       setDados(r.dados);
       setErro("");
-    } else setErro(r.mensagem);
+      return r.dados;
+    }
+    setErro(r.mensagem);
+    return null;
   }, []);
+  /**
+   * Antes de lançar: a situação de agora ainda é do operador desta tela, e do turno que a janela mostrava? Sem resposta, deixa
+   * seguir: a pendência protege, e o servidor confere o turno que a tela manda (`turno_outro`; revisão do PR 784, L3).
+   */
+  const conferirTela = useCallback(
+    async (turnoDaJanela: number | null): Promise<ConferenciaDaTela> => {
+      const d = await recarregar();
+      if (d === null) return "ok";
+      if (d.operadorId !== operadorDaTela.current) return "outra_pessoa";
+      return (d.sessao?.id ?? null) === turnoDaJanela ? "ok" : "outro_turno";
+    },
+    [recarregar],
+  );
+  // O servidor recusou com `turno_outro` (outra pessoa entrou em outra aba, ou o turno mudou): esta aba fica bloqueada até a
+  // página ser atualizada (revisão do PR 784, L2).
+  const [telaAntiga, setTelaAntiga] = useState(false);
+  const marcarTelaAntiga = useCallback(() => setTelaAntiga(true), []);
   useEffect(() => {
     let vivo = true;
     void recarregar(() => vivo);
@@ -72,6 +120,7 @@ export function InicioDoTurno() {
   useEffect(() => {
     if (carregado && usuarioId !== null) pendencias.descartarFechados(usuarioId, sessaoId);
   }, [carregado, sessaoId, usuarioId]);
+  const outraPessoa = (dados !== null && operadorVisto !== null && dados.operadorId !== operadorVisto) || telaAntiga;
   const abrirJanela = (j: "sangria" | "suprimento" | "fechar") => (setOk(""), setJanela(j));
   return (
     <div className="cx-tela cx-turno">
@@ -82,7 +131,7 @@ export function InicioDoTurno() {
             {s ? "Seu caixa está aberto. Sangria e suprimento pedem a senha do supervisor ou do gerente." : "Confira a lista, conte o troco da gaveta e abra o caixa."}
           </p>
         </div>
-        {dados && s && (
+        {dados && s && !outraPessoa && (
           <div className="cx-acoes" role="group" aria-label="Ações do caixa">
             <Botao variante="secundario" onClick={() => abrirJanela("suprimento")}>
               <Icone nome="mais" />
@@ -99,6 +148,11 @@ export function InicioDoTurno() {
           </div>
         )}
       </header>
+      {outraPessoa && (
+        <Aviso tipo="perigo" data-testid="outra-pessoa">
+          {telaAntiga ? MSG_TURNO_OUTRO : OUTRA_PESSOA}
+        </Aviso>
+      )}
       {/* A releitura que falha com o caixa já na tela: o aviso com "Tentar de novo", sem tirar o que está à vista. */}
       {erro && dados && (
         <div className="lp-estado">
@@ -114,7 +168,7 @@ export function InicioDoTurno() {
         </Aviso>
       )}
       <EstadoDaLista carregando={!dados && !erro} erro={dados ? "" : erro} vazio={null} textoCarregando="Carregando o seu caixa..." aoTentarDeNovo={() => void recarregar()}>
-        {dados && !s && (
+        {dados && !s && !outraPessoa && (
           <AbrirCaixa
             dados={dados}
             aoAbrir={(d) => {
@@ -123,7 +177,7 @@ export function InicioDoTurno() {
             }}
           />
         )}
-        {dados && s && (
+        {dados && s && !outraPessoa && (
           <>
             {s.gavetaCheia && (
               <Aviso tipo="atencao">
@@ -153,6 +207,9 @@ export function InicioDoTurno() {
           tipo={janela}
           sessaoId={sessaoId}
           usuarioId={usuarioId}
+          outraPessoa={outraPessoa}
+          conferirTela={conferirTela}
+          aoTelaAntiga={marcarTelaAntiga}
           aoFechar={fecharJanela}
           aoSalvo={(d, texto) => {
             setJanela(null);
@@ -165,6 +222,9 @@ export function InicioDoTurno() {
       )}
       {janela === "fechar" && (
         <JanelaDeFechar
+          turno={sessaoId}
+          bloqueada={outraPessoa}
+          aoTelaAntiga={marcarTelaAntiga}
           pixAguardando={s?.pixAguardando ?? 0}
           aoFechar={fecharJanela}
           aoFechado={(r) => {
@@ -382,6 +442,9 @@ function JanelaDoMovimento({
   tipo,
   sessaoId,
   usuarioId,
+  outraPessoa,
+  conferirTela,
+  aoTelaAntiga,
   aoFechar,
   aoSalvo,
   aoRespostaAtrasada,
@@ -389,6 +452,9 @@ function JanelaDoMovimento({
   tipo: TipoDeMovimento;
   sessaoId: number | null;
   usuarioId: number | null;
+  outraPessoa: boolean;
+  conferirTela: (turnoDaJanela: number | null) => Promise<ConferenciaDaTela>;
+  aoTelaAntiga: () => void;
   aoRespostaAtrasada: () => void;
   aoFechar: (perdeuResposta: boolean) => void;
   aoSalvo: (d: SituacaoDoCaixa, texto: string) => void;
@@ -429,6 +495,15 @@ function JanelaDoMovimento({
     if (!centavos) return setErro("Digite o valor em reais, como 50,00.");
     const conteudo = JSON.stringify([tipo, centavos, motivo.trim(), tipo === "sangria" ? envelope.trim().toUpperCase() : ""]);
     const chaveUsada = chave;
+    // Outra pessoa entrou neste navegador (outra aba): o login agora é o dela; nada é lançado no caixa dela por esta tela.
+    if (outraPessoa) return setErro(OUTRA_PESSOA);
+    setGravando(true);
+    const conferida = await conferirTela(sessaoId);
+    if (!aberta.current) return;
+    if (conferida !== "ok") {
+      setGravando(false);
+      return setErro(conferida === "outra_pessoa" ? OUTRA_PESSOA : TURNO_MUDOU);
+    }
     // Guarda ANTES de enviar: se a janela fechar com o envio no ar (ou a resposta se perder), a pendência fica. Se esta chave
     // já estava pendente (uma tentativa anterior pode ter entrado), fica a de antes.
     const antes = pendencias.ler(tipo, sessaoId);
@@ -439,7 +514,6 @@ function JanelaDoMovimento({
       sessaoId,
       usuarioId,
     );
-    setGravando(true);
     const r = await chamarComRepeticao<RespostaDoMovimento>("/api/caixa/movimento", {
       tipo,
       valorCentavos: centavos,
@@ -447,32 +521,46 @@ function JanelaDoMovimento({
       ...(tipo === "sangria" ? { envelope } : {}),
       autorizacao,
       chave: chaveUsada,
+      // O turno que esta janela mostrava: com outro turno aberto agora (outra pessoa entrou em outra aba), o servidor recusa.
+      ...(sessaoId !== null ? { turno: sessaoId } : {}),
     });
     // A resposta só mexe na pendência se ela ainda é a desta chave.
     const agora = pendencias.ler(tipo, sessaoId);
     const minha = agora?.chave === chaveUsada;
-    // 2xx (gravou ou devolveu o já gravado) e 409 (o anterior já entrou) dizem o que houve com a chave: a pendência some. Outra
-    // recusa (senha errada, dado inválido) só a apaga se a chave foi enviada uma vez só (contado AGORA, não no envio: uma
-    // recusa atrasada não apaga a pendência de um envio mais novo com a mesma chave, que pode ter entrado). O 401 (sessão
-    // vencida) não diz nada sobre a chave: não apaga.
-    if (minha && (r.ok || r.status === 409 || (servidorRespondeu(r) && r.status !== 401 && agora.envios === 1)))
-      pendencias.gravar(tipo, null, sessaoId, usuarioId);
+    // O 409 com o código "ja_lancado": a chave JÁ LANÇOU para este operador (revisão do PR 754). Os outros 409 ("Abra o caixa
+    // antes.", "Chave já usada." de outro operador) não dizem o que houve com a chave.
+    const codigo = codigoDo409(r);
+    const jaLancado = codigo === CODIGO_JA_LANCADO;
+    // A chave entrou num turno PASSADO deste operador e nada entrou no de agora (revisão do PR 784, B1): a pendência some e a
+    // chave troca, senão cada toque repetiria a mesma recusa (o operador ficaria preso).
+    const outroTurno = codigo === CODIGO_JA_LANCADO_OUTRO_TURNO;
+    // O envelope já usado é recusa clara: nada entrou (revisão do PR 784, L1).
+    const envelopeUsado = codigo === CODIGO_ENVELOPE_REPETIDO;
+    // 2xx (gravou ou devolveu o já gravado), o "ja_lancado" e o "ja_lancado_outro_turno" dizem o que houve com a chave: a
+    // pendência some. Outra recusa clara (senha errada, dado inválido, envelope já usado) só a apaga se a chave foi enviada uma
+    // vez só (contado AGORA, não no envio: uma recusa atrasada não apaga a pendência de um envio mais novo com a mesma chave,
+    // que pode ter entrado). O 401 (sessão vencida) e os outros 409 (o `turno_outro` inclusive) não apagam.
+    const recusaClara = servidorRespondeu(r) && r.status !== 401 && (r.status !== 409 || envelopeUsado);
+    if (minha && (r.ok || jaLancado || outroTurno || (recusaClara && agora.envios === 1))) pendencias.gravar(tipo, null, sessaoId, usuarioId);
+    // Outra pessoa entrou em outra aba (o pedido saiu com o login dela) ou o turno fechou: a aba fica bloqueada.
+    if (codigo === CODIGO_TURNO_OUTRO) aoTelaAntiga();
     if (!aberta.current) {
       // A janela fechou durante o envio: só relê a lista, se a resposta resolveu a pendência deste tipo.
       if (minha && servidorRespondeu(r)) aoRespostaAtrasada();
       return;
     }
     setGravando(false);
-    if (minha && (r.ok || r.status === 409)) setAvisoPendente(false);
+    if (minha && (r.ok || jaLancado || outroTurno || (recusaClara && agora.envios === 1))) setAvisoPendente(false);
     // A chave troca SÓ quando o servidor grava (2xx). Na recusa (4xx) e sem resposta ela fica: o 409 "O lançamento anterior
     // já tinha entrado..." quer dizer que uma tentativa com ela GRAVOU; com chave nova, o toque seguinte, com o valor
     // corrigido, lançaria outro movimento (mesma regra do estoque, revisão do PR 711).
-    if (r.ok) setChave(novaChave(`caixa-${tipo}`));
+    // O "ja_lancado_outro_turno" também troca: a chave é do turno passado, e no de agora nada entrou com ela.
+    if (r.ok || outroTurno) setChave(novaChave(`caixa-${tipo}`));
     if (!r.ok || !r.dados) {
       setSenha("");
       // O 409 de uma chave que podia ter entrado: leva a pessoa a fechar e conferir a lista (fica até a janela fechar).
-      if (r.status === 409 && (jaPendente || chaveUsada === pendente?.chave)) setConferir(true);
-      return setErro(r.mensagem);
+      if (jaLancado && (jaPendente || chaveUsada === pendente?.chave)) setConferir(true);
+      return setErro(envelopeUsado ? MSG_ENVELOPE_REPETIDO : r.mensagem);
     }
     aoSalvo(
       r.dados,
@@ -506,7 +594,7 @@ function JanelaDoMovimento({
           ) : (
             <Cancelar />
           )}
-          <Botao type="submit" form={idDoForm} variante={conferir ? "secundario" : "primario"} disabled={gravando}>
+          <Botao type="submit" form={idDoForm} variante={conferir ? "secundario" : "primario"} disabled={gravando || outraPessoa}>
             {gravando ? "Lançando..." : `Lançar ${nome.toLowerCase()}`}
           </Botao>
         </>
@@ -580,7 +668,24 @@ function Cancelar() {
 
 type FechamentoFeito = { sessaoId: number; pixCancelados: number; pixPagos: number; pixAviso?: string };
 
-function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando: number; aoFechar: (perdeuResposta: boolean) => void; aoFechado: (r: FechamentoFeito) => void }) {
+function JanelaDeFechar({
+  turno: turnoAoAbrir,
+  bloqueada,
+  aoTelaAntiga,
+  pixAguardando,
+  aoFechar,
+  aoFechado,
+}: {
+  turno: number | null;
+  bloqueada: boolean;
+  aoTelaAntiga: () => void;
+  pixAguardando: number;
+  aoFechar: (perdeuResposta: boolean) => void;
+  aoFechado: (r: FechamentoFeito) => void;
+}) {
+  // O turno que a janela mostrava ao abrir: a contagem é dele. Se outra pessoa entrar em outra aba (ou o turno mudar), o
+  // servidor recusa (`turno_outro`) e nada fecha o caixa errado com esta contagem (revisão do PR 784, L2).
+  const [turno] = useState(turnoAoAbrir);
   const [sujo, setSujo] = useState(false);
   const [contado, setContado] = useState<Quantidades>({});
   const [deixado, setDeixado] = useState<Quantidades>({});
@@ -601,6 +706,7 @@ function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando:
     // Passagem de caixa: todo o dinheiro contado fica para o próximo operador.
     const d = passagem ? c : contagemParaEnviar(deixado);
     if (!c || !d) return setErro("Digite só números inteiros na contagem (de 0 a 9999).");
+    if (bloqueada) return setErro(MSG_TURNO_OUTRO);
     setGravando(true);
     const r = await chamarComRepeticao<FechamentoFeito>("/api/caixa/fechar", {
       contado: c,
@@ -609,8 +715,10 @@ function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando:
       ...(passagem ? { passagem: true } : {}),
       ...(pendencia.trim() ? { pendencia } : {}),
       chave,
+      ...(turno !== null ? { turno } : {}),
     });
     setGravando(false);
+    if (codigoDo409(r) === CODIGO_TURNO_OUTRO) aoTelaAntiga();
     if (servidorRespondeu(r)) setChave(novaChave("caixa-fechar"));
     // Falhou depois de talvez gravar: ao fechar a janela, a tela relê o caixa (que pode já estar fechado).
     if (!r.ok) setMostrarOGravado(true);
@@ -638,7 +746,7 @@ function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando:
             {erro && <Aviso tipo="perigo">{erro}</Aviso>}
           </div>
           <Cancelar />
-          <Botao type="submit" form={idDoForm} variante="primario" disabled={gravando} data-testid="confirmar-fechar">
+          <Botao type="submit" form={idDoForm} variante="primario" disabled={gravando || bloqueada} data-testid="confirmar-fechar">
             {gravando ? "Fechando..." : "Fechar o caixa"}
           </Botao>
         </>
