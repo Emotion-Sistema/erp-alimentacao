@@ -105,6 +105,7 @@ const DEVOLUCOES: DestinoDoAlerta = { texto: "Ver", caminho: "/devolucoes-online
 // Contas a pagar (E30 PR 5b, H23; revisão do PR 765, L3): o aviso de vencimento leva à agenda das contas.
 const CONTAS_A_PAGAR: DestinoDoAlerta = { texto: "Ver contas", caminho: "/financeiro/contas-a-pagar", exige: ["financeiro.ver"] };
 const FATURAMENTO: DestinoDoAlerta = { texto: "Ver o faturamento", caminho: "/financeiro/faturamento", exige: ["faturamento.ver"] };
+const VALORES_A_RECEBER: DestinoDoAlerta = { texto: "Ver os valores a receber", caminho: "/financeiro/valores-a-receber", exige: ["financeiro.ver"] };
 
 /** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
 const DA_AREA = "da_area" as const;
@@ -282,10 +283,10 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fin.sem_caixa.falhou": { icone: "recibo", titulo: "Online ou totem fora do Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
   "fin.sem_caixa.demorando": { icone: "recibo", titulo: "Online ou totem demorando a entrar no Faturamento", comoSai: "mao", destinos: [FATURAMENTO] },
   // As vendas no cartão que não viraram valor a receber (E30 PR 11, migração 0229): 3 tentativas com erro, ou 24 horas sem
-  // entrar. O sistema continua tentando (não há valor a receber lançado à mão); saem sozinhos quando nada mais falta. Levam ao
-  // Faturamento, onde as vendas estão, até a tela de Valores a receber (PR 12).
-  "fin.recebivel.falhou": { icone: "recibo", titulo: "Cartão fora dos Valores a receber", comoSai: "mao", destinos: [FATURAMENTO] },
-  "fin.recebivel.demorando": { icone: "recibo", titulo: "Cartão demorando a entrar nos Valores a receber", comoSai: "mao", destinos: [FATURAMENTO] },
+  // entrar. O sistema continua tentando (não há valor a receber lançado à mão); saem sozinhos quando nada mais falta. Levam à
+  // tela de Valores a receber (E30 PR 12, D83).
+  "fin.recebivel.falhou": { icone: "recibo", titulo: "Cartão fora dos Valores a receber", comoSai: "mao", destinos: [VALORES_A_RECEBER] },
+  "fin.recebivel.demorando": { icone: "recibo", titulo: "Cartão demorando a entrar nos Valores a receber", comoSai: "mao", destinos: [VALORES_A_RECEBER] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */

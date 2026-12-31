@@ -147,3 +147,30 @@ export const VALORES_NO_MAXIMO = 500;
 export const DIAS_MAXIMOS_DOS_VALORES = 366;
 /** Sem período escolhido: de hoje até daqui a tantos dias. */
 export const DIAS_PADRAO_DOS_VALORES = 45;
+
+/** "1,375" (o campo da tela, sem o "%") a partir dos milésimos: 1375 → "1,375"; 2000 → "2"; 0 → "0". */
+export const taxaNoCampo = (milesimos: number) => percentualDaTaxa(milesimos).replace("%", "");
+
+/**
+ * A taxa digitada ("2", "2,5", "2,505"; até 3 casas depois da vírgula) em milésimos de ponto percentual, sem passar por número
+ * quebrado (nunca float). Fora do formato, ou acima de 100%: null.
+ */
+export function milesimosDoTexto(texto: string): number | null {
+  const t = texto.trim().replace(/%$/, "").trim();
+  const m = /^(\d{1,3})(?:,(\d{1,3}))?$/.exec(t);
+  if (!m) return null;
+  const milesimos = Number(m[1]) * 1000 + Number((m[2] ?? "").padEnd(3, "0") || "0");
+  return milesimos > TAXA_INTEIRA ? null : milesimos;
+}
+
+/** As visões da lista das taxas na tela (E30 PR 12): todas ou uma maquininha. */
+export const VISOES_DAS_TAXAS = ["todas", ...MAQUININHAS] as const;
+export type VisaoDasTaxas = (typeof VISOES_DAS_TAXAS)[number];
+export const NOME_DA_VISAO_DAS_TAXAS: Readonly<Record<VisaoDasTaxas, string>> = { todas: "Todas", ...NOME_DA_MAQUININHA };
+export const naVisaoDaTaxa = (t: Pick<TaxaCadastrada, "maquininha">, visao: VisaoDasTaxas) => visao === "todas" || t.maquininha === visao;
+
+/** O nome da forma com taxa, como a tela mostra. */
+export const NOME_DA_FORMA_COM_TAXA: Readonly<Record<FormaComTaxa, string>> = { debito: "Débito", credito: "Crédito", vale_refeicao: "Vale-refeição", vale_alimentacao: "Vale-alimentação" };
+/** "Maquininha do caixa, crédito, Visa" (sem bandeira: "todas as bandeiras"). Sem o ponto do meio (decisão 0012). */
+export const nomeDaRegra = (r: { maquininha: Maquininha; forma: FormaComTaxa; bandeira: string | null }) =>
+  `${NOME_DA_MAQUININHA[r.maquininha]}, ${NOME_DA_FORMA_COM_TAXA[r.forma].toLowerCase()}, ${r.bandeira ?? "todas as bandeiras"}`;

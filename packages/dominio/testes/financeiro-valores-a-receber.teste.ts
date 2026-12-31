@@ -744,7 +744,8 @@ describe("a leitura, quem vê, quem cadastra e o catálogo", () => {
       expect(aparenciaDoAviso(tipo, "alerta").titulo).toMatch(/Valores a receber/);
       for (const cargo of CARGOS_DO_AVISO_DO_RECEBIVEL) {
         expect(pode(cargo, "financeiro.ver"), cargo).toBe(true);
-        expect(destinoDoAviso(cargo, tipo, "alerta", {}), `${tipo} ${cargo}`).toMatchObject({ visivel: true });
+        // Levam à tela de Valores a receber (E30 PR 12, D83).
+        expect(destinoDoAviso(cargo, tipo, "alerta", {}), `${tipo} ${cargo}`).toMatchObject({ visivel: true, destino: { caminho: "/financeiro/valores-a-receber" } });
       }
       expect(destinoDoAviso("gerente", tipo, "alerta", {}).visivel).toBe(false);
     }

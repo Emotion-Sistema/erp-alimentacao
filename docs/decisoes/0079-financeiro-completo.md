@@ -1081,6 +1081,75 @@ As D71 a D85 são do PR 11 (taxas e valores a receber, PR 785, aberto ao mesmo t
   pago, a conta com atrasada e hoje conta duas vezes, a parcela futura no total, sai sem nenhuma, o dia em UTC e não no fuso da
   loja, sem o fim do dia, resolve com uma sobrando, a gestão grava, a volta sem recusa, fora do catálogo, a central não resolve).
 
+## Adendo do PR 12 (31/12/2026): a tela dos Valores a receber e o cadastro das taxas (sem migração)
+### Decisão
+- A tela `/financeiro/valores-a-receber` ("Valores a receber", grupo Vendas e caixa do menu agrupado e aplicativo Financeiro;
+  inventário nº 78 da 0042), com duas abas no visual Balcão:
+  - **Agenda** (painel): pela data em que o dinheiro cai, o bruto, a taxa e o líquido do período, por dia (o dia abre a gaveta
+    com cada valor a receber e a taxa usada) e por maquininha, forma e bandeira. O que está **sem taxa** fica à parte e em
+    destaque, com o selo "Taxa não cadastrada" e o botão "Cadastrar a taxa" (ou "Abrir a taxa", quando a regra existe mas a
+    versão começa depois das vendas): nunca como zero e fora dos totais. O número **calculando** em destaque ("Calculando N
+    vendas no cartão (vendas novas ou a taxa que mudou). Os totais podem mudar nos próximos minutos: mudar a taxa de um ano
+    inteiro leva cerca de 20 minutos.", com "Ler de novo"; L2 da revisão do PR 785). Também as faturas fechadas das empresas em
+    aberto e o que os funcionários devem hoje (sem data, D84).
+  - **Taxas do cartão** (lista padrão com gaveta): as regras com a taxa que vale hoje, o prazo e a situação ("Vale hoje" ou
+    "Começa em dd/mm"); a gaveta com a aba Versões (o histórico inteiro, da mais nova à mais antiga, com quem e o motivo; D85) e
+    "Mudar a taxa" (uma versão nova, com motivo). O formulário: maquininha, forma, bandeira (ou todas), empresa, taxa em %
+    (até 3 casas, em milésimos sem número quebrado: `milesimosDoTexto`), prazo em dias e "vale a partir de". Na loja online e no
+    totem, a forma e a bandeira ficam travadas em crédito e todas (D72). A ajuda dos campos não traz nenhum número de taxa que
+    pareça de verdade (o exemplo é "9,999 (número só de exemplo, não é uma taxa de verdade)"; o teste de tela confere).
+- A proteção do envio é a das contas a pagar, das despesas fixas e do movimento dos sócios (`pendencias-das-contas.ts`): a
+  pendência salva antes de enviar, por operador e por alvo (`taxas:cadastrar` e `taxas:mudar:<id>`); o aviso na lista e na
+  gaveta, com "Conferir"; o 409 `ja_gravado`, `versao_mudou` e `ja_cadastrada` (este, com o botão "Abrir a taxa que já existe";
+  a pendência sai, porque nada entrou); "Descartar este envio" com confirmação; a resposta atrasada só relê a tela; os campos
+  travados enquanto o envio sai; o duplo toque grava um só.
+- **Permissões:** a tela e o item com `financeiro.ver` (os sócios, o administrador, o financeiro e o programador); cadastrar e
+  mudar com `financeiro.gerenciar` (`podeGerenciar` do servidor; sem ele, sem os botões). O caixa e o gerente que não é sócio
+  não veem o item nem a tela, e a API recusa (403).
+- **D83 trocado:** os avisos das 3 falhas e das 24 horas (`fin.recebivel.*`) levam a esta tela ("Ver os valores a receber",
+  `financeiro.ver`), não mais ao Faturamento.
+
+### Ajustes do servidor (leves da revisão do PR 785)
+- **L1:** o teste por força bruta `packages/dominio/testes/financeiro-taxas-forca-bruta.teste.ts`: com a semente fixa, sorteia
+  30 mudanças no cadastro (regra, "vale a partir de", taxa e prazo; cadastrar ou mudar) sobre vendas do caixa (crédito e débito
+  em várias bandeiras) e do totem e da loja online em vários dias, e a cada uma compara venda por venda a conferência barata
+  do worker e da leitura (`taxaNovaGanha`, exportada só para isto) com a conta completa (`fin_taxa_do_dia`), e os pendentes do
+  banco (`fin_recebivel_pendentes`) com o número que a conta completa dá. O teste exige os três caminhos da regra (o previsto
+  sem taxa, a regra da bandeira que ganha da de todas e outra versão da mesma regra). Sabotagem: sem o ramo da bandeira em
+  `taxaNovaGanha`, o teste ficou vermelho na 1ª rodada; desfeita por cópia.
+- **L2:** a leitura soma o período uma vez só (o total, por dia e por forma numa consulta com `GROUPING SETS`), e não três; o
+  teste por força bruta confere que o total, a soma por dia e a soma por forma batem.
+
+### Escolhas da tela (reversíveis; aguardam o "ok" do responsável)
+- O "Cadastrar a taxa" do que está sem taxa já vem com a maquininha e a forma, e **todas as bandeiras** (uma regra só resolve
+  todas as bandeiras da forma; a pessoa pode trocar para uma bandeira).
+- Os períodos da agenda: próximos 7 dias, próximos 45 dias (o padrão, como o servidor), últimos 30 dias e últimos 12 meses.
+- A aba da lista das taxas tem as visões por maquininha (todas, a do caixa, a loja online e o totem).
+
+### Revisão do PR 792 (aprovado com médios e leves; decisões do coordenador)
+- **M1:** na linha do que está sem taxa, quando a regra existe, a tela compara o "vale a partir de" das versões com a última venda
+  da linha: com uma versão que já vale, "A taxa já foi cadastrada. Calculando: os valores aparecem em alguns minutos." (o worker
+  ainda não passou); sem nenhuma, "A taxa existe, mas a versão cadastrada começa depois dessas vendas: mude o "vale a partir
+  de"." Teste de tela com o roteiro do revisor (a taxa valendo desde 10 dias antes, antes do worker) e com a taxa que começa um
+  dia depois das vendas; sabotagem (a situação "calculando" nunca): vermelha, desfeita por cópia.
+- **M2:** a leitura que falha com números já na tela mostra o erro com "Tentar de novo" e diz que os números são da leitura
+  anterior (com a hora dela). Teste de tela com a rede cortada.
+- **L1:** o campo da taxa e o do prazo aceitam mais caracteres (20 e 10): a conferência recusa em vez de cortar em silêncio
+  ("   12,345" vale; "1000" dias é recusado). **L2:** com ponto, "Use vírgula, não ponto (exemplo: 2,5)." **L3:** o "2%" digitado
+  não vira "2%%". **L4:** a leitura das taxas descarta a resposta atrasada, como a dos valores. Teste de tela de L1 a L3.
+
+### Evidência
+- `apps/gestao/testes-tela/valores-a-receber.spec.ts` (8 testes): o sem taxa à parte, em destaque e nunca como zero; cadastrar
+  pela linha do sem taxa (a regra já escolhida, a ajuda sem número de taxa que pareça real), o "calculando" em destaque até o
+  worker e depois o dia com bruto, taxa e líquido (a taxa por venda) e a gaveta do dia; mudar a taxa (o motivo, a versão 2 e o
+  histórico das duas); a resposta perdida no cadastro (a pendência, Conferir, o duplo toque, uma regra só) e a regra já
+  cadastrada; quem vê e não cadastra; o caixa e o gerente sem o item, sem a tela e com 403 na API; o celular (390) sem estouro.
+  A tela também em `ajuda-nos-campos.spec.ts`. Fotos conferidas a 1280 e a 390, no claro e no escuro.
+- Sabotagens de tela, vermelhas e desfeitas por cópia: o "calculando" escondido; o sem taxa mostrado como R$ 0,00.
+- `packages/dominio/testes/financeiro-taxas-forca-bruta.teste.ts` (L1 e L2, acima); o destino dos avisos em
+  `financeiro-valores-a-receber.teste.ts`; a recusa `ja_cadastrada` em `contas-a-pagar-pendencias.teste.ts`; o item no catálogo em
+  `menu-da-gestao.teste.ts` e `aplicativos.teste.ts`.
+
 ## Adendo do prazo do fornecedor e da compra sem valor (31/12/2026; D37 e D41 atualizadas pelas respostas do responsável)
 ### Decisão
 - O responsável respondeu em 31/12/2026: sobre o vencimento da compra sem "Vence em", **"É possível isso ser manual? Daí combina
