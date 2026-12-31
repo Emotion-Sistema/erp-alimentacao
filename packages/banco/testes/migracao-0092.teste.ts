@@ -7,7 +7,7 @@
  *   - volta: a regra volta ao texto da 0085, letra por letra (só os sócios), com as mesmas permissões;
  *   - ida de novo: o programador volta a ver tudo.
  * O comportamento (o que o Programador lê) está em packages/dominio/testes/sangria-cega.teste.ts. As migrações que vieram
- * depois da 0092 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
+ * depois da 0092 não entram: o banco vai só até ela (bancoDaMigracao). Só dados fictícios.
  */
 import { describe, expect, it } from "vitest";
 import { bancoDaMigracao } from "./apoio";
@@ -22,8 +22,8 @@ const permissoes = async () =>
   );
 
 describe("migração 0092: o Programador vê tudo no caixa", () => {
-  it("ida, volta e ida de novo: a regra do banco aceita o programador só com a 0092; os sócios sempre; os outros nunca; as permissões ficam", { timeout: 120_000 }, async () => {
-    // O banco está sem a 0092 (ela e as de depois foram desfeitas no começo). Uma loja e uma pessoa por cargo.
+  it("ida, volta e ida de novo: a regra do banco aceita o programador só com a 0092; os sócios sempre; os outros nunca; as permissões ficam", async () => {
+    // O banco está sem a 0092 (o banco vai só até antes dela). Uma loja e uma pessoa por cargo.
     const empresa = (await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa M92', 'M92') RETURNING id"))[0]!.id;
     const unidade = (await q<{ id: number }>("INSERT INTO unidade (empresa_id, nome) VALUES ($1, 'Loja M92') RETURNING id", [empresa]))[0]!.id;
     const pessoa: Record<string, number> = {};

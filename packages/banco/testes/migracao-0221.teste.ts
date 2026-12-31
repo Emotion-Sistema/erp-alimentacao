@@ -33,7 +33,7 @@ const funcao = async () =>
   );
 
 describe("migração 0221: a loja só marca 'para quem' no próprio pedido", () => {
-  it("ida, volta exata e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida, volta exata e ida de novo", async () => {
     const antes = await catalogo();
     expect(await doS8a()).toEqual([]);
     await ida();

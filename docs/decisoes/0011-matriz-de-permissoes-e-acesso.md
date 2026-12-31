@@ -872,3 +872,63 @@ de funcionário da loja) saem na S11, quando a regra das funções se inverte (s
 
 **Para o futuro.** Uma coluna nova de `usuario` que o worker precise entra em `COLUNAS_DE_USUARIO_DO_WORKER`. Um segredo novo
 numa tabela que o worker lê entra em `SEGREDOS_FORA_DO_WORKER`. O teste e o ensaio conferem os dois.
+
+## Adendo S11a (31/12/2026): o worker sem identidade, sessão e permissão, e só com as funções dele (achado da revisão do PR 790)
+
+**O achado (grave).** Como `erp_worker`, o revisor inseriu em `sessao` uma sessão para o gerente geral, com token próprio e
+`segundo_fator_ok = true`, e a gestão a aceitou como sessão de sócio. Com o worker invadido, dava para entrar como qualquer
+pessoa da equipe, sem senha. A causa: `PERMISSOES_DAS_TABELAS` dá ao worker `SELECT, INSERT, UPDATE ON ALL TABLES`. Ele gravava
+em 277 das 387 tabelas, e 32 delas são de identidade, sessão ou permissão. Nas funções valia o mesmo: o worker executava todas,
+menos as tiradas uma a uma. Eram 176 SECURITY DEFINER, 70 delas fora de gatilho. Entre elas estavam as que ligam a conta do
+cliente a um funcionário (`loja_codigo_tentar`, `loja_codigo_usar`), as da prévia do site e o registro de orçamento.
+
+**A correção** (só nas regras de permissão, `packages/banco/src/papeis-regras.ts`, aplicadas no fim de `PERMISSOES_DAS_TABELAS`
+a cada implantação; sem migração, e a 0235 ficou livre):
+- **Tabelas (`IDENTIDADE_SEM_ESCRITA_DO_WORKER`, 32).** O worker não grava nelas: a sessão da equipe, os cargos (`perfil`,
+  `usuario_perfil`), a estação, a conta, a sessão e os dados do cliente, a mesa (QR e sessão), as autorizações do caixa e da
+  equipe, a sessão do caixa e os códigos. Ficam só as 3 escritas que as tarefas dele fazem (`ESCRITAS_DE_IDENTIDADE_DO_WORKER`),
+  cada uma na operação e nas colunas que usa:
+  - `DELETE` em `cliente_codigo` (a limpeza dos códigos de mais de um dia);
+  - `UPDATE (encerrado_em, encerramento)` em `loja_codigo_funcionario` (o código que venceu);
+  - `INSERT (sessao_id, tipo, por)` em `mesa_sessao_evento` (o "enviado" do celular quando o pedido da mesa pago pelo Pix vai
+    à cozinha; `enviarRodadaNaTrx`, RC-20).
+- **Funções (a regra invertida, `FUNCOES_DO_WORKER`, 27).** A cada implantação o worker perde o EXECUTE em toda função
+  SECURITY DEFINER que não é de gatilho, menos as da lista dele, e recebe o das que estão nela. Uma função nova nasce sem ele.
+  As comuns (sem SECURITY DEFINER) continuam: rodam com as permissões do próprio worker e não dão nada a mais. As de gatilho não
+  se chamam direto. Saíram 43 que ele executava e não usa.
+- **Como a lista foi achada.** Primeiro uma bateria-sonda: tiradas a escrita nas 32 tabelas e todas as 70 funções, os 143
+  arquivos com o papel do worker rodaram e o PostgreSQL registrou cada recusa. Depois, o caminho do código: tudo que o worker
+  chama, de `apps/worker/src` para dentro do domínio, e as funções chamadas pelos gatilhos comuns das tabelas em que ele grava
+  (ex.: `loja_fatura_online_confere`, no gatilho do pagamento online). As da maquininha que só o totem e a gestão usam (pedir,
+  enviar, gravar a ordem) ficaram fora.
+
+**Testes e ensaio.**
+- `packages/dominio/testes/worker-sem-identidade.teste.ts` (5):
+  - o ataque: a sessão inventada abriria a gestão (gravada pelo dono, no banco de teste), e o worker não grava, não estica e
+    não confere o segundo fator de sessão nenhuma, nem mexe em cargos;
+  - a lista exata do que o worker grava nas 32 (só as 3 escritas, coluna por coluna);
+  - as tarefas de verdade continuam;
+  - o worker executa exatamente as funções da lista;
+  - uma função SECURITY DEFINER nova nasce sem ele.
+- `clube-presentes-travas.teste.ts`: a medida "antes" da rotina antiga (`clube_presentes_dar`, trocada na 0210) passou a rodar
+  pelo dono do banco. O worker não a executa mais; a trava que ela segura é a mesma.
+- O ensaio da homologação confere:
+  - a lista exata das funções SECURITY DEFINER do worker;
+  - as comuns que ele não executa;
+  - a lista exata de onde ele grava, tabela por tabela (operação, ou as colunas quando é só por coluna).
+- **Sabotagens** (cópia de segurança, cada uma desfeita): 6, todas vermelhas:
+  - sem tirar a escrita das tabelas;
+  - `sessao` fora da lista;
+  - o código de funcionário inteiro;
+  - inserir códigos de entrada;
+  - sem inverter as funções;
+  - uma função a mais na lista.
+
+**Limite (S11b).** Nas outras 245 tabelas em que o worker grava, ele ainda tem a escrita que `ALL TABLES` dá, mesmo onde não
+usa. Inclui dinheiro: `caixa_*`, `fin_*`, `pedido_pagamento`, `convenio_fatura*`, `funcionario_conta_quitacao`. A análise
+desta sessão achou 240 tabelas com alguma operação sem uso no caminho do código. Ela ainda não enxerga os métodos das classes
+dos provedores (maquininha, Pix, emissor fiscal), que gravam nas tabelas deles. Por isso isso fica para a S11b, com o mesmo
+método: a sonda, o caminho do código e a lista exata no ensaio.
+
+**Para o futuro.** Uma tarefa nova do worker que chame uma função SECURITY DEFINER entra em `FUNCOES_DO_WORKER`. Uma escrita
+nova em identidade entra em `ESCRITAS_DE_IDENTIDADE_DO_WORKER`, só com as colunas. O teste e o ensaio conferem as duas listas.

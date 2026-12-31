@@ -181,8 +181,9 @@ async function voltaMedida(dar: () => Promise<unknown>): Promise<number> {
 
 describe("os presentes do worker e um cancelamento da mesma conta ao mesmo tempo (revisão do PR 752, L2)", () => {
   it("sem impasse e tudo uma vez só; o cancelamento (com o ingrediente travado) espera um presente só, não a volta inteira", { timeout: 300_000 }, async () => {
-    // Antes: a rotina antiga, todas as contas numa transação só.
-    const antes = await voltaMedida(() => sql`SELECT clube_presentes_dar(500)`.execute(worker));
+    // Antes: a rotina antiga, todas as contas numa transação só. Pelo dono do banco: desde a Segurança S11 o worker não executa
+    // mais a função antiga (ele só usa a de uma conta por vez); a trava que ela segura é a mesma.
+    const antes = await voltaMedida(() => sql`SELECT clube_presentes_dar(500)`.execute(db));
     // Depois: o worker, uma conta por transação.
     const depois = await voltaMedida(() => darPresentesDoClube(worker));
     if (process.env.ERP_MEDIR_PRESENTES_ARQUIVO)

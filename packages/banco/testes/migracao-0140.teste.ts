@@ -5,7 +5,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { recriarBancoDeTeste, reverterUltima, urlDoBancoDeTeste } from "../src/index";
+import { migrarAteDeTeste } from "../src/migrar";
+import { versaoAntes } from "./apoio";
 
 const URL_TESTE = urlDoBancoDeTeste();
 const URL = (() => {
@@ -15,7 +17,6 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
-const depois: string[] = [];
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 
 beforeAll(async () => {
@@ -33,14 +34,11 @@ beforeAll(async () => {
   } finally {
     await base.end();
   }
-  await recriarBancoDeTeste(URL);
-  for (let v = await reverterUltima(URL, calado); v !== "0140"; v = await reverterUltima(URL, calado)) {
-    expect(v !== null && v > "0140").toBe(true);
-    depois.push(v!);
-  }
+  // Só até antes da 0140: a ida aplica só ela, e as de depois não entram no teste.
+  await recriarBancoDeTeste(URL, await versaoAntes("0140"));
   c = new pg.Client({ connectionString: URL });
   await c.connect();
-}, 120_000);
+});
 
 afterAll(async () => {
   await c?.end();
@@ -57,8 +55,7 @@ afterAll(async () => {
 });
 
 const ida = async () => {
-  expect(await migrar(URL, calado)).toEqual(["0140", ...[...depois].reverse()]);
-  for (const x of depois) expect(await reverterUltima(URL, calado)).toBe(x);
+  expect(await migrarAteDeTeste(URL, "0140", calado)).toEqual(["0140"]);
 };
 const funcao = async () =>
   (
@@ -77,7 +74,7 @@ describe("migração 0140", () => {
     expect(await funcao()).toEqual(antes);
     await ida();
     expect((await funcao()).linhas).toBe(1);
-  }, 60_000);
+  });
 
   it("a resposta tem uma linha só, em todos os caminhos", async () => {
     const empresa = (await q<{ id: number }>("INSERT INTO empresa (razao_social, nome_fantasia) VALUES ('Empresa fictícia 0140', 'Fictícia 0140') RETURNING id"))[0]!.id;

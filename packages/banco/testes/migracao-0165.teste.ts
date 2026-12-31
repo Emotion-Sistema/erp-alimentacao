@@ -36,7 +36,7 @@ const recusa = async (texto: string, valores: unknown[] = []) => {
 };
 
 describe("migração 0165: a Mercado Pago Point; ida, volta, ida e volta recusada com dados", () => {
-  it("ida, volta sem dados, ida de novo e volta recusada com cobrança gravada", { timeout: 120_000 }, async () => {
+  it("ida, volta sem dados, ida de novo e volta recusada com cobrança gravada", async () => {
     expect(await tabelas()).toEqual([]);
 
     // 1. Ida.

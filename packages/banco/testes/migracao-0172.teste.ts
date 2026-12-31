@@ -20,7 +20,7 @@ const repetidos = async (visao: string) =>
 const fotos = async () => q<{ produto: string; v: string }>(`SELECT produto, left(sha256, 16) AS v FROM vitrine_foto ORDER BY produto COLLATE "C", v`);
 
 describe("migração 0172: endereço único no cardápio do site; ida, volta e ida", () => {
-  it("só o mais novo de cada colisão muda de endereço; os outros ficam iguais; cada endereço com a foto do seu produto", { timeout: 120_000 }, async () => {
+  it("só o mais novo de cada colisão muda de endereço; os outros ficam iguais; cada endereço com a foto do seu produto", async () => {
     const [u] = await q<{ id: number }>("INSERT INTO usuario (login, nome, senha_hash) VALUES ('m172', 'Pessoa M172', 'x') RETURNING id");
     const categoria = async (nome: string) => (await q<{ id: number }>("INSERT INTO categoria (nome) VALUES ($1) RETURNING id", [nome]))[0]!.id;
     const produto = async (nome: string, cat: number) =>

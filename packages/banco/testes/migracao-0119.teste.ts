@@ -1,6 +1,6 @@
 /**
  * Migração 0119 (a missão, a visão e os valores oficiais no Quem somos do site; documento "Definição da Cultura"), com o
- * executor de verdade, num banco só deste arquivo, apagado no fim: as migrações de depois e a própria 0119 voltam antes.
+ * executor de verdade, num banco só deste arquivo, apagado no fim: o banco vai só até antes da 0119 (as migrações de depois não entram).
  * Ida: uma versão nova no ar, a partir da que estava no ar, com as mesmas fotos e sem o selo só nas três partes; volta:
  * a página volta à versão de antes; ida de novo. Já editado pelo painel (ou com rascunho esperando): a ida NÃO grava
  * versão, deixa o aviso na auditoria. A volta recusa se a página mudou depois da 0119. Só dados fictícios.
@@ -56,7 +56,7 @@ async function peloPainel(mudar: (conteudo: NoAr["conteudo"]) => NoAr["conteudo"
 }
 
 describe("migração 0119: a cultura oficial no Quem somos; ida, volta e ida; o já editado pelo painel não é sobrescrito", () => {
-  it("ida: versão nova no ar com a missão, a visão e os valores oficiais, sem o selo só neles; volta e ida de novo", { timeout: 120_000 }, async () => {
+  it("ida: versão nova no ar com a missão, a visão e os valores oficiais, sem o selo só neles; volta e ida de novo", async () => {
     // Antes (a 0119 voltou no começo): a versão 1 da 0071, provisória.
     const antes = await noAr();
     expect(antes.numero).toBe(1);
@@ -99,7 +99,7 @@ describe("migração 0119: a cultura oficial no Quem somos; ida, volta e ida; o 
     expect(await reverterUltima(URL, calado)).toBe("0119");
   });
 
-  it("já editado pelo painel: a ida não grava versão nem tira o selo; deixa o aviso na auditoria; a volta não tem o que desfazer", { timeout: 120_000 }, async () => {
+  it("já editado pelo painel: a ida não grava versão nem tira o selo; deixa o aviso na auditoria; a volta não tem o que desfazer", async () => {
     const editada = await peloPainel((x) => ({ ...x, visao: "Visão fictícia escrita pela sócia no painel." }), true);
     const antes = await noAr();
     expect(antes.numero).toBe(editada);
@@ -112,7 +112,7 @@ describe("migração 0119: a cultura oficial no Quem somos; ida, volta e ida; o 
     expect(await noAr()).toEqual(antes);
   });
 
-  it("rascunho esperando: não grava; com o texto provisório no ar e nada esperando, grava a partir da versão da pessoa", { timeout: 120_000 }, async () => {
+  it("rascunho esperando: não grava; com o texto provisório no ar e nada esperando, grava a partir da versão da pessoa", async () => {
     // A pessoa volta a visão ao texto da 0071 e mexe na história (publicado); depois deixa um rascunho.
     await peloPainel((x) => ({ ...x, visao: VISAO_PROVISORIA, historia: { ...x.historia, resumo: "História fictícia da sócia." } }), true);
     const rascunho = await peloPainel((x) => ({ ...x, historia: { ...x.historia, resumo: "Rascunho fictício da sócia." } }), false);

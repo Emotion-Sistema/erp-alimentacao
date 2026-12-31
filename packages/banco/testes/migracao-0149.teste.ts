@@ -5,12 +5,13 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { migrar, nomeDoBancoNaUrl, reverterUltima } from "../src/index";
+import { nomeDoBancoNaUrl, reverterUltima } from "../src/index";
+import { migrar, migrarAteDeTeste } from "../src/migrar";
 import { PERMISSOES_DAS_TABELAS } from "../src/papeis-regras";
 import { bancoDaMigracao, calado } from "./apoio";
 
-const { URL: url, q, depois, ida, idaSoDela, volta } = bancoDaMigracao("0149");
-/** Depois de `idaSoDela` (as migrações de depois já voltaram). */
+const { URL: url, q, ida, idaSoDela, volta } = bancoDaMigracao("0149");
+/** Depois de `idaSoDela` (só a 0149 aplicada, sem as migrações de depois). */
 const voltaSoDela = async () => expect(await reverterUltima(url, calado)).toBe("0149");
 type Consulta = (texto: string, valores?: unknown[]) => Promise<{ id: number }[]>;
 const daConexao = (texto: string, valores: unknown[] = []) => q<{ id: number }>(texto, valores);
@@ -90,13 +91,11 @@ describe("migração 0149", () => {
       const nova = await abrir();
       await ida();
       expect(await lista()).toEqual(expect.arrayContaining([parado, nova]));
-      // O limite é só da migração: a conexão que migrou volta ao normal (SET LOCAL), e a volta também o tem. As de depois
-      // voltam antes, sem venda parada (cada uma tem o seu teste; a volta de uma delas pode nem esbarrar na venda, como a da
-      // 0155, que só mexe na rodada): a venda parada fica na frente da volta da própria 0149.
-      for (const v of depois) expect(await reverterUltima(url, calado)).toBe(v);
+      // O limite é só da migração: a conexão que migrou volta ao normal (SET LOCAL), e a volta também o tem. As de depois não
+      // estão no banco (cada uma tem o seu teste): a venda parada fica na frente da volta da própria 0149.
       await outra.query("BEGIN");
       await abrir(async (texto, valores = []) => (await outra.query<{ id: number }>(texto, valores)).rows);
-      // A volta é a da 0149 (a última aplicada: as de depois já voltaram), e é ela que desiste pela trava. O executor da volta não
+      // A volta é a da 0149 (a última aplicada: as de depois não estão no banco), e é ela que desiste pela trava. O executor da volta não
       // põe a versão na mensagem (o da ida põe): a versão é conferida pela lista das aplicadas, antes e depois.
       const ultima = async () => (await q<{ v: string }>("SELECT max(versao) AS v FROM migracao_aplicada"))[0]!.v;
       expect(await ultima()).toBe("0149");
@@ -141,6 +140,7 @@ describe("migração 0149", () => {
         await x.query(`CREATE DATABASE "${nome}" OWNER "${dono}"`);
       });
       const comoDono = trocar(nome, dono);
+      // Aqui todas (como no servidor): as permissões da implantação (PERMISSOES_DAS_TABELAS) citam tabelas das de depois.
       await migrar(comoDono, calado);
       await com(comoDono, async (x) => {
         expect((await x.query("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")).rows).toEqual([{ rolsuper: false }]);
@@ -164,7 +164,8 @@ describe("migração 0149", () => {
         expect(v >= "0149").toBe(true);
       }
       expect((await com(comoDono, (x) => x.query("SELECT to_regclass('public.pedido_aberto') AS t"))).rows).toEqual([{ t: null }]);
-      expect((await migrar(comoDono, calado))[0]).toBe("0149");
+      // A ida de novo, só a 0149 (as de depois já foram conferidas acima).
+      expect(await migrarAteDeTeste(comoDono, "0149", calado)).toEqual(["0149"]);
     } finally {
       await limpar();
     }

@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { criarBanco, sql, urlDoBancoDeTeste, type Banco } from "@erp/banco";
-import { migrar, recriarBancoDeTeste, reverterUltima } from "../../banco/src/migrar";
+import { migrarAteDeTeste, recriarBancoDeTeste, reverterUltima } from "../../banco/src/migrar";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirCaixa,
@@ -1156,12 +1156,13 @@ describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem
 });
 
 describe("migração 0080: o valor inicial, a ida, a volta e a ida", () => {
-  it("\"sim\" para os ativos com cargo, menos quem só é contador; sem cargo, desligado e o autor técnico ficam \"não\" (sem linha, e seguem o padrão de quem entra novo se ganharem cargo); a volta recusa com tentativa \"sem_desconto\" ou mudança gravada", { timeout: 180_000 }, async () => {
+  it("\"sim\" para os ativos com cargo, menos quem só é contador; sem cargo, desligado e o autor técnico ficam \"não\" (sem linha, e seguem o padrão de quem entra novo se ganharem cargo); a volta recusa com tentativa \"sem_desconto\" ou mudança gravada", async () => {
     const base = new URL(urlDoBancoDeTeste());
     const proprio = new URL(base.href);
     proprio.pathname = `/${decodeURIComponent(base.pathname.slice(1)).replace(/_teste$/, "")}_m0080_teste`;
     const url = proprio.href;
-    await recriarBancoDeTeste(url);
+    // Só até a 0079 (a de antes): a ida aplica só a 0080, e as de depois não entram no teste (antes, todas iam e voltavam).
+    await recriarBancoDeTeste(url, "0079");
     const ultima = async (c: Banco) => (await sql<{ v: string }>`SELECT max(versao) AS v FROM migracao_aplicada`.execute(c)).rows[0]!.v;
     const voltarAte0079 = async (c: Banco) => {
       while ((await ultima(c)) >= "0080") await reverterUltima(url, () => undefined);
@@ -1208,13 +1209,13 @@ describe("migração 0080: o valor inicial, a ida, a volta e a ida", () => {
         expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM funcionario_desconto_chave_mudanca`.execute(m)).rows[0]!.n).toBe(0);
       };
       // Ida.
-      await migrar(url, () => undefined);
+      expect(await migrarAteDeTeste(url, "0080", () => undefined)).toEqual(["0080"]);
       await conferir();
       // Volta (sem mudança gravada) e ida de novo: o mesmo valor inicial.
       await voltarAte0079(m);
       expect((await sql<{ x: string | null }>`SELECT to_regclass('funcionario_desconto_chave')::text AS x`.execute(m)).rows[0]!.x).toBeNull();
       expect((await sql<{ c: string }>`SELECT pg_get_constraintdef(oid) AS c FROM pg_constraint WHERE conname = 'loja_codigo_tentativa_resultado_check'`.execute(m)).rows[0]!.c).not.toMatch(/sem_desconto/);
-      await migrar(url, () => undefined);
+      expect(await migrarAteDeTeste(url, "0080", () => undefined)).toEqual(["0080"]);
       await conferir();
       // Quem estava sem cargo na migração e ganha cargo depois segue o padrão de quem entra novo ("sim", com o autor).
       await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${ids.semCargo}, 'atendente', ${unidade}, ${ids.dono})`.execute(m);

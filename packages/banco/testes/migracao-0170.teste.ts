@@ -16,7 +16,7 @@ const pode = async (papel: string) => (await q<{ ok: boolean }>("SELECT has_func
 const papelExiste = async (papel: string) => (await q("SELECT 1 FROM pg_roles WHERE rolname = $1", [papel])).length > 0;
 
 describe("migração 0170: o QR do Acompanhe no totem", () => {
-  it("ida e volta: a função nasce só para o papel do totem e sai na volta; ida de novo", { timeout: 120_000 }, async () => {
+  it("ida e volta: a função nasce só para o papel do totem e sai na volta; ida de novo", async () => {
     expect(await existe()).toBe(false);
     await ida();
     expect(await existe()).toBe(true);
