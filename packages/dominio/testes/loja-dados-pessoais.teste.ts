@@ -27,6 +27,7 @@ import {
   mudarDadosDoCliente,
   mudarEnderecoDoClube,
   pedirCodigoDeEntrada,
+  sairDaContaDoCliente,
   sairDoClube,
   salvarRegrasDoClube,
   verContaDoCliente,
@@ -139,8 +140,11 @@ describe("M1: a loja não chega direto aos dados pessoais de nenhuma conta", () 
     // Nem o dono das tabelas troca a conta de uma sessão (o gatilho vale para todos), nem reabre uma encerrada.
     await expect(sql`UPDATE cliente_sessao SET conta_id = ${a.contaId} WHERE id = ${minha.sessaoId}`.execute(db)).rejects.toThrow(/só recebe o fim/);
     expect((await contaDaSessao(loja, b.segredo))!.contaId).toBe(b.contaId);
-    // O fim, sim (o "Sair").
-    await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${minha.sessaoId} AND encerrada_em IS NULL`.execute(loja);
+    // O fim, sim (o "Sair"), com o segredo da própria sessão nesta transação (Segurança S8d, migração 0226).
+    await loja.transaction().execute(async (trx) => {
+      await sql`SELECT set_config('erp.loja_sessao', ${b.segredo}, true)`.execute(trx);
+      await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${minha.sessaoId} AND encerrada_em IS NULL`.execute(trx);
+    });
     expect(await contaDaSessao(loja, b.segredo)).toBeNull();
     await expect(sql`UPDATE cliente_sessao SET encerrada_em = NULL WHERE id = ${minha.sessaoId}`.execute(db)).rejects.toThrow(/só recebe o fim/);
   });
@@ -201,7 +205,7 @@ describe("M1: pelas funções, cada sessão só alcança a própria conta", () =
       expect(r, String(forjado)).toEqual({ conta: [], clube: [], alergia: null, sessao: [] });
     }
     // A sessão encerrada ("Sair") não vê mais nada.
-    await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${b.contaId} AND encerrada_em IS NULL`.execute(loja);
+    await sairDaContaDoCliente(loja, b.segredo);
     expect(await daSessao(b.segredo)).toEqual({ conta: [], clube: [], alergia: null, sessao: [] });
   });
 
