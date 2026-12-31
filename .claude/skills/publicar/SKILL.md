@@ -165,9 +165,10 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    desfaça só a 0237 à mão, com a mesma receita da 0215, trocando o arquivo por `0237_loja_pedido_da_propria_conta.down.sql`
    (do commit do PR da S8g) e a versão por `'0237'`. A 0237 vem depois da 0227 (usa a função dela).
    **Ordem da 0228 (Segurança S8f; decisão 0059, adendo S8f):** só gatilho novo, sem mudar permissão. A loja antiga e a nova
-   gravam o celular da mesa do mesmo jeito (a nova só conta o minuto pelos celulares gravados): entram em qualquer ordem.
-   **Ordem da 0236 (os leves da revisão do PR 810):** só troca as duas funções do nome da mesa da 0228; em qualquer ordem. A volta reabre o furo (a mesa cheia de
-   celulares falsos): só com a confirmação do responsável.
+   gravam o celular da mesa do mesmo jeito (a nova só conta o minuto pelos celulares gravados): entram em qualquer ordem. A volta
+   reabre o furo (a mesa cheia de celulares falsos): só com a confirmação do responsável.
+   **Ordem da 0236 (os leves da revisão do PR 810):** só troca as duas funções do nome da mesa da 0228; em qualquer ordem. A volta
+   traz de volta os nomes de aparência igual (o "junta" ao lado de marca ou de espaço largo e os seletores de variação).
 6. **Registrar:** versão publicada, data, o que entrou e o resultado em
    `cerebro/00-estado-atual.md` e no diário.
 
