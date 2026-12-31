@@ -186,7 +186,7 @@ describe("os celulares falsos na mesa (L3 da revisão do PR 781)", () => {
   });
 });
 
-describe("os leves da revisão do PR 810 (migração 0244)", () => {
+describe("os leves da revisão do PR 810 (migração 0236)", () => {
   it("L1: o \"junta\" ao lado de marca ou de espaço largo é invisível; o seletor de variação some na comparação", async () => {
     const m = await mesaAberta();
     await entrarNaMesa(loja, m.codigo, { nome: "Ana Paula" });

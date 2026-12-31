@@ -1,4 +1,4 @@
--- Volta da 0244: as duas funções do nome da mesa como a 0228 as criou.
+-- Volta da 0236: as duas funções do nome da mesa como a 0228 as criou.
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION loja_mesa_nome_para_comparar(p_nome text) RETURNS text LANGUAGE sql IMMUTABLE
