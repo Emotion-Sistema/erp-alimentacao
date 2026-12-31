@@ -1225,6 +1225,15 @@ export const FUNCOES_DA_LOJA: string[] = [
  */
 export const LIMITE_DE_CONEXOES_DA_LOJA = 20;
 
+/**
+ * As funções da loja das migrações novas, dadas só quando já existem (`to_regprocedure`): os testes de uma migração mais antiga
+ * aplicam as permissões de hoje num banco que vai só até ela (bancoDaMigracao, PR 794). Na implantação todas existem.
+ */
+export const FUNCOES_DA_LOJA_COM_CONDICAO: string[] = [
+  // A exclusão a pedido (LGPD, migração 0240): a conferência, só de leitura, de que a conta está apagada de verdade (sim ou não).
+  "loja_conta_esta_apagada(integer)",
+];
+
 export function permissoesDaLoja(): string {
   const t = TABELAS_DA_LOJA;
   const lista = (x: string[]) => x.map((n) => `"${n}"`).join(", ");
@@ -1254,6 +1263,8 @@ export function permissoesDaLoja(): string {
   for (const [tabela, cols] of Object.entries(t.mudarColunas)) partes.push(`GRANT UPDATE (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const [tabela, cols] of Object.entries(t.inserirColunas)) if (cols.length) partes.push(`GRANT INSERT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
   for (const f of FUNCOES_DA_LOJA) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_loja;`);
+  for (const f of FUNCOES_DA_LOJA_COM_CONDICAO)
+    partes.push(`DO $$ BEGIN IF to_regprocedure('${f}') IS NOT NULL THEN GRANT EXECUTE ON FUNCTION ${f} TO erp_loja; END IF; END $$;`);
   return partes.join("\n");
 }
 

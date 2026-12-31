@@ -2,6 +2,28 @@
 
 Atualizado em: 31/12/2026 (tarde)
 
+**31/12, tarde (vale sobre os itens abaixo)**: diário `diario/2026-12-31-coordenacao-tarde.md`. Nada publicado em produção.
+- ENTROU (conferido no GitHub): 809 (textos do Resultado do mês), 806 (S8g: pedido, pontos e presentes só com a sessão da conta;
+  0237), 807 (S11b: o worker grava só onde usa; conserta a conferência do Pix do caixa, que o 796 tinha quebrado; 0238), 805
+  (S11a-2: gatilhos do worker e funções novas sem acesso por padrão; 0235), 802 (E30 PR 14, conciliação do extrato com o sistema;
+  0239; hipóteses D129 a D148), 810 (S8f: celulares da mesa com limite de 12 por minuto e 30 ativos; recusa nome que já está na
+  comanda e nome com caractere invisível; 0228).
+- EM ANDAMENTO (vale sobre os blocos abaixo): 812 (S11c; 0242) aprovado; falta o M1 (a exceção da auditoria podia ser forjada; a
+  correção vai na própria 0242); o M2 (saldo de estoque que o worker consegue mexer direto) vai junto ou no S11d (0244). Em revisão:
+  811 (LGPD, corrida em mudar dados; 0240) e 814 (loja sem "Carregando…" infinito: o GET desiste em 15 s). Em construção: E30 PR 6b
+  (já pago na entrada, fatura dos 3 cartões Itaú/MP/Unicred, fechar a D58/D118; 0243), E30 PR 15 (tela da conciliação), S10a e S10b
+  (o worker sorteia e envia o código de login). Depois: os leves do 810, S8h (0241), S8i, S7b/c/d e o botão "Tentar de novo" do totem.
+  E30 com 15 de 19 partes; faltam a 15, a 16, a 17, a 19 e a 6b.
+- DECISÕES do maestro (reversíveis): a conciliação de aporte aparece como "restrita" para quem não é sócio; trechos de extrato a até
+  5 dias úteis um do outro contam como um só, e o que não dá para conferir vai para "sem extrato para conferir" (nada some); o POST
+  da loja continua sem tempo limite.
+- VIGIAR: `loja-acompanhar.spec.ts:332` falhou uma vez e não se reproduziu (20 + 40 rodadas); causa provável, o `chamar` sem tempo
+  limite, já tratado no 814.
+- PERGUNTAS abertas ao responsável (sem mudança): depósito do cofre (antes ou na hora), D71, D79, R2 (cabeçalho do CSV de cada banco),
+  teste do vídeo do pendrive na TV. Detalhe em `para-voce-fazer.md`.
+- MIGRAÇÕES na `main`: até a 0239, mais a 0228, a 0235, a 0237 e a 0238. Reservadas: 0216, 0217, 0218, 0233, 0234, 0240, 0241, 0242,
+  0243 e 0244. Livre: 0236.
+
 **31/12 tarde, complemento 2 (vale sobre os itens abaixo)**: diário `diario/2026-12-31-coordenacao-manha.md`, seção "Complemento 2". Nada publicado em produção.
 - ENTROU DEPOIS DO 799 (conferido no GitHub): 787 (E30 PR 13, importar extrato; 0232), 797 (S8e: a loja grava só em nome do próprio
   cliente; 0227), 800 (teste do totem), 801 (CSP sandbox nos arquivos enviados), 803 (LGPD: "Apagar a conta" só responde "apagada"
@@ -1084,6 +1106,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 31/12/2026 (tarde) | Coordenação: segurança da loja e do worker, conciliação, LGPD | 802, 805, 806, 807, 809 e 810 juntados; 812 aprovado (falta o M1); 811 e 814 em revisão | `diario/2026-12-31-coordenacao-tarde.md` |
 | 31/12/2026 (tarde, complemento 2) | Coordenação: extrato, S8e, LGPD, CSP sandbox, testes; P3 e aporte respondidos | 787, 797, 800, 801, 803 e 804 juntados; 798 e 802 reprovados; 805, 806 e 807 em revisão | `diario/2026-12-31-coordenacao-manha.md` |
 | 30/12 tarde a 31/12/2026 manhã | Coordenação: E30 PR 5 a 11, E33 PR 6 e 7, segurança S5 a S9, testes; 4 decisões do responsável | 29 PRs juntados (748 a 791); 784, 787, 789 e 792 abertos; fila S7b a S11 | `diario/2026-12-31-coordenacao-manha.md` |
 | 29-30/12/2026 (noite e madrugada) | Coordenação: E30 PR 2 e 3, auditoria, Clube, mesa, testes; decisões da E30 e do chamado | 18 PRs juntados (710 a 739); 10 abertos; responsável deixou o coordenador decidir pela recomendação | `diario/2026-12-30-coordenacao-noite.md` |
