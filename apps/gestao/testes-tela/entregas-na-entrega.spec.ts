@@ -194,6 +194,21 @@ test("o cliente pede para pagar na entrega; o motoboy registra o que recebeu (n�
   await expect(linha).toContainText("o cliente deu R$ 100,00");
   await expect(linha).toContainText("A receber do motoboy");
   await semEstouroDeLargura(page);
+  // A aba com o JavaScript antigo (sem o turno; revisão do PR 784, L-a): o servidor recusa e nada é marcado Pago.
+  await page.route("**/api/caixa/prestacao/receber", async (rota) => {
+    const corpo = rota.request().postDataJSON() as Record<string, unknown>;
+    expect(typeof corpo.turno).toBe("number");
+    delete corpo.turno;
+    await rota.continue({ postData: JSON.stringify(corpo) });
+  });
+  await linha.getByRole("button", { name: "Receber e marcar Pago: Entrega: Bruna" }).click();
+  await linha.getByRole("button", { name: `Recebi ${emReais(total)}: marcar Pago` }).click();
+  await expect(page.getByText("O caixa mudou desde que esta tela abriu (outra pessoa entrou neste navegador, ou o turno mudou). Atualize a página para continuar.")).toBeVisible();
+  expect(consultar(`SELECT count(*) FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`)).toBe("0");
+  await page.unroute("**/api/caixa/prestacao/receber");
+  // A página atualizada: com o turno, marca Pago.
+  await page.reload();
+  await expect(linha).toContainText("A receber do motoboy", { timeout: 20_000 });
   await linha.getByRole("button", { name: "Receber e marcar Pago: Entrega: Bruna" }).click();
   await linha.getByRole("button", { name: `Recebi ${emReais(total)}: marcar Pago` }).click();
   await expect(dinheiro.getByRole("status")).toContainText("marcado Pago. Pedido fechado.");

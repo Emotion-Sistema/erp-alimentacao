@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, janelaEmGaveta, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, janelaEmGaveta, operadorDoCaixa, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * As telas que faltavam no layout novo (decisão 0042, "Telas faltantes"), só layout e navegação:
@@ -52,7 +52,7 @@ async function pedirAutorizacoes(browser: Browser, pedidos: { operacao: "sangria
   const sit = await (await caixa.request.get("/api/caixa")).json();
   if (!sit.sessao) {
     const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
-    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste das telas faltantes", chave: `tf-abrir-${MARCA}-${Date.now()}` } });
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(caixa.request), terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste das telas faltantes", chave: `tf-abrir-${MARCA}-${Date.now()}` } });
     expect(r.ok(), await r.text()).toBe(true);
   }
   const ids: number[] = [];

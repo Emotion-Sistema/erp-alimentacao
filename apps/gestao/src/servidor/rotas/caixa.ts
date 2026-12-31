@@ -67,7 +67,8 @@ import { type Parametros, obterBanco, ator, seguro, idDaUrl } from "./base";
 
 // ---------- caixa: sessão (E17 parte 1, decisão 0038) ----------
 export const verCaixa = seguro(async (req) => json(await situacaoDoCaixa(obterBanco(), await ator(req))));
-export const abrirOCaixa = seguro(async (req) => json(await abrirCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
+// "Abrir o caixa" manda o operador que a tela viu (revisão do PR 784, L-b): sem ele ou com outro, 409 `operador_outro`.
+export const abrirOCaixa = seguro(async (req) => json(await abrirCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."), { exigirOperador: true })));
 /**
  * Pela API, as ações do caixa que mexem no dinheiro do turno exigem o turno da tela (revisão do PR 784): a aba antiga, com o
  * JavaScript de antes em cache, não o manda e recebe o 409 `turno_outro` (fica bloqueada). A permissão e os dados são
@@ -198,7 +199,7 @@ export const descontoDeFuncionario = seguro(async (req) => json(await aplicarDes
 export const verPorcentoDoFuncionario = seguro(async (req) => json(await verDescontoDoFuncionario(obterBanco(), await ator(req))));
 export const gravarPorcentoDoFuncionario = seguro(async (req) => json(await mudarDescontoDoFuncionario(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const verContaDoFuncionario = seguro(async (req) => json(await extratoDoFuncionario(obterBanco(), await ator(req), { login: new URL(req.url).searchParams.get("login") ?? "" })));
-export const quitarFuncionario = seguro(async (req) => json(await quitarContaDoFuncionario(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const quitarFuncionario = seguro(async (req) => json(await quitarContaDoFuncionario(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), COM_TURNO)));
 export const verMeuExtrato = seguro(async (req) => json(await meuExtrato(obterBanco(), await ator(req))));
 // ---------- caixa: fechamentos para o gerente (E18 parte 1, decisão 0039) ----------
 export const verFechamentosDoCaixa = seguro(async (req) => {

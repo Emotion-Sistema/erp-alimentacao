@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, janelaEmGaveta, nomesDoMenu, semEstouroDeLargura, SENHA, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, janelaEmGaveta, nomesDoMenu, operadorDoCaixa, semEstouroDeLargura, SENHA, sql, turnoDoCaixa, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * Parte 12a do layout novo (decisão 0042): os aplicativos de função do caixa e do motoboy no visual novo, com o menu
@@ -28,7 +28,7 @@ async function abrirPelaApi(api: APIRequestContext) {
   const sit = await (await api.get("/api/caixa")).json();
   if (sit.sessao) return;
   const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
-  const r = await api.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste de tela 12a", chave: `tela12a-abrir-${Date.now()}` } });
+  const r = await api.post("/api/caixa/abrir", { data: { operador: await operadorDoCaixa(api), terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste de tela 12a", chave: `tela12a-abrir-${Date.now()}` } });
   expect(r.ok(), await r.text()).toBe(true);
 }
 
@@ -284,6 +284,22 @@ test("conta do funcionário: o forte muda com a conta à vista e o estorno da qu
   await expect(conta.locator(".erp-situacao")).toHaveText("Deve");
   await expect(fortes(page)).toHaveCount(1);
   await expect(fortes(page)).toHaveText("Receber");
+  await conta.getByRole("button", { name: "Pix", exact: true }).click();
+  // A aba com o JavaScript antigo (sem o turno; revisão do PR 784, L-a): o servidor recusa e nada é quitado.
+  await page.route("**/api/caixa/funcionario/quitar", async (rota) => {
+    const corpo = rota.request().postDataJSON() as Record<string, unknown>;
+    expect(typeof corpo.turno).toBe("number");
+    delete corpo.turno;
+    await rota.continue({ postData: JSON.stringify(corpo) });
+  });
+  await conta.getByTestId("confirmar-quitar").click();
+  await expect(page.getByText("O caixa mudou desde que esta tela abriu (outra pessoa entrou neste navegador, ou o turno mudou). Atualize a página para continuar.")).toBeVisible();
+  await expect(conta).toContainText(/deve R\$ [1-9]/);
+  await page.unroute("**/api/caixa/funcionario/quitar");
+  // A página atualizada: com o turno, quita.
+  await page.reload();
+  await page.getByTestId("login-funcionario").fill("atendente");
+  await page.getByRole("button", { name: "Ver a conta" }).click();
   await conta.getByRole("button", { name: "Pix", exact: true }).click();
   await conta.getByTestId("confirmar-quitar").click();
   await expect(conta).toContainText("deve R$ 0,00");

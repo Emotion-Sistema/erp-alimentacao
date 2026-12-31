@@ -18,6 +18,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { BANDEIRAS, reais } from "./caixa-comum";
 import { calcularConta, fecharPedidoNaTransacao, sessaoDoCaixa } from "./caixa-conta";
+import { conferirTurnoDaTela, sessaoAbertaDe, type OpcoesDoTurno } from "./caixa";
 import {
   AVISADOS_DA_FALTA,
   FORMAS_DO_CAIXA_NA_ENTREGA,
@@ -238,6 +239,8 @@ const esquemaReceber = z
         .transform((v) => (v ? v : undefined)),
       /** O valor que o caixa viu na tela (nunca usado para cobrar: diferente do que o motoboy registrou, recusa). */
       valorVistoCentavos: z.number({ error: "Valor inválido." }).int("Valor inválido.").min(1, "Valor inválido.").max(100_000, "Valor inválido."),
+      /** O turno que a tela do caixa mostrava (revisão do PR 784, L-a): pela API é obrigatório; outro turno, `turno_outro`. */
+      turno: z.number({ error: "Turno inválido." }).int().positive().max(MAIOR_ID).optional(),
     },
     { error: "Recebimento em formato inválido." },
   )
@@ -259,9 +262,11 @@ export type ResultadoDoReceber = { entregaId: number; pedidoId: number; fechado:
  * mesmo toque (a chave) devolve o mesmo resultado; outro toque no mesmo pedido já pago: "já foi marcado Pago por Fulano".
  * Travas: o pedido, a saída e a entrega (a ordem de sempre), depois a sessão do caixa (pelo gatilho do recebimento).
  */
-export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoReceber> {
+export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDoTurno = {}): Promise<ResultadoDoReceber> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaReceber, dados);
+  // O turno da tela, antes de tudo (revisão do PR 784, L-a): a aba antiga não marca Pago no caixa de outra pessoa.
+  if (opcoes.exigirTurno || d.turno !== undefined) conferirTurnoDaTela(await sessaoAbertaDe(db, quem.usuarioId), d.turno, opcoes.exigirTurno);
   const dono = (await sql<{ pedido_id: number; saida_id: number; motoboy_id: number; por: number }>`
     SELECT r.pedido_id, e.saida_id, s.motoboy_id, r.por FROM entrega_recebimento r JOIN entrega e ON e.id = r.entrega_id JOIN entrega_saida s ON s.id = e.saida_id
     WHERE r.entrega_id = ${d.entregaId} AND s.unidade_id = ${quem.unidadeId}`.execute(db)).rows[0];
@@ -282,7 +287,7 @@ export async function receberDoMotoboy(db: Banco, ator: Ator | null, dados: unkn
   };
   const antes = await db.transaction().execute(repetido);
   if (antes) return antes;
-  const sessaoId = await sessaoDoCaixa(db, quem);
+  const sessaoId = await sessaoDoCaixa(db, quem, d.turno, opcoes.exigirTurno);
   return noBanco(() =>
     db.transaction().execute(async (trx) => {
       await sql`SELECT id FROM pedido WHERE id = ${dono.pedido_id} FOR UPDATE`.execute(trx);

@@ -232,6 +232,53 @@ describe("o turno da tela é obrigatório pela API (revisão do PR 784)", () => 
     expect((await r.receberNoCaixa(req("/api/caixa/receber", "POST", cookieDoCaixa, { pedidoId, forma: "pix", valorCentavos: 1200, chave: ch(), turno }))).status).toBe(200);
     expect(await recebimentos(pedidoId)).toBe(1);
   });
+
+  const codigoDe = async (resp: Response) => ({ status: resp.status, dados: ((await resp.json()) as { dados?: unknown }).dados });
+  const TURNO_OUTRO = { status: 409, dados: { codigo: "turno_outro" } };
+
+  it("L-d: o estorno e o Pago da conta zerada sem o turno: 409 turno_outro; com o turno, seguem", async () => {
+    const turno = await turnoDoCaixa();
+    const pedidoId = await pedidoEnviado(1300);
+    expect((await r.receberNoCaixa(req("/api/caixa/receber", "POST", cookieDoCaixa, { pedidoId, forma: "pix", valorCentavos: 1300, chave: ch(), turno }))).status).toBe(200);
+    const pagamentoId = (await sql<{ id: number }>`SELECT id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+    const estorno = { pagamentoId, motivo: "Cobrado errado", autorizacao: { login: "supervisor", senha: SENHA_DE_TESTE } };
+    expect(await codigoDe(await r.estornarNoCaixa(req("/api/caixa/estorno", "POST", cookieDoCaixa, estorno)))).toEqual(TURNO_OUTRO);
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_pagamento_estorno WHERE pagamento_id = ${pagamentoId}`.execute(db)).rows[0]!.n).toBe("0");
+    expect((await r.estornarNoCaixa(req("/api/caixa/estorno", "POST", cookieDoCaixa, { ...estorno, turno }))).status).toBe(200);
+    // O Pago da conta zerada: sem o turno, recusado antes de olhar a conta; com ele, a conta (ainda com saldo) responde.
+    expect(await codigoDe(await r.quitarContaZerada(req("/api/caixa/quitar", "POST", cookieDoCaixa, { pedidoId })))).toEqual(TURNO_OUTRO);
+    const comTurno = await codigoDe(await r.quitarContaZerada(req("/api/caixa/quitar", "POST", cookieDoCaixa, { pedidoId, turno })));
+    expect(comTurno.status).toBe(409);
+    expect(comTurno.dados).toBeUndefined();
+  });
+
+  it("L-a: a quitação da conta do funcionário e o Pago do dinheiro do motoboy sem o turno: 409 turno_outro; com o turno, seguem", async () => {
+    const turno = await turnoDoCaixa();
+    const quitar = { funcionarioId: atendente.usuarioId, forma: "pix", valorCentavos: 100, chave: ch() };
+    expect(await codigoDe(await r.quitarFuncionario(req("/api/caixa/funcionario/quitar", "POST", cookieDoCaixa, quitar)))).toEqual(TURNO_OUTRO);
+    expect(await codigoDe(await r.quitarFuncionario(req("/api/caixa/funcionario/quitar", "POST", cookieDoCaixa, { ...quitar, turno: turno + 1000 })))).toEqual(TURNO_OUTRO);
+    // Com o turno, a regra de sempre responde (o atendente não deve nada aqui): 409 sem código.
+    const comTurno = await codigoDe(await r.quitarFuncionario(req("/api/caixa/funcionario/quitar", "POST", cookieDoCaixa, { ...quitar, chave: ch(), turno })));
+    expect(comTurno.status).toBe(409);
+    expect(comTurno.dados).toBeUndefined();
+    const motoboy = { chave: randomUUID(), entregaId: 2_000_000_000, forma: "dinheiro", valorVistoCentavos: 100 };
+    expect(await codigoDe(await r.receberDoMotoboyEMarcarPago(req("/api/caixa/prestacao/receber", "POST", cookieDoCaixa, motoboy)))).toEqual(TURNO_OUTRO);
+    // Com o turno, passa da conferência e a entrega (que não existe) responde 404.
+    expect((await r.receberDoMotoboyEMarcarPago(req("/api/caixa/prestacao/receber", "POST", cookieDoCaixa, { ...motoboy, turno }))).status).toBe(404);
+  });
+
+  it("L-b: abrir o caixa sem o operador ou com outro operador: 409 operador_outro, nada abre", async () => {
+    const sit = (await (await r.verCaixa(req("/api/caixa", "GET", cookieDoCaixa))).json()) as { operadorId: number; checklist: string[]; sessao: { id: number } };
+    const abrir = { terminalId: 2_000_000_000, fundo: {}, checklist: sit.checklist, chave: ch() };
+    for (const corpo of [abrir, { ...abrir, operador: atendente.usuarioId }]) {
+      const resp = await r.abrirOCaixa(req("/api/caixa/abrir", "POST", cookieDoCaixa, corpo));
+      expect(resp.status).toBe(409);
+      expect(((await resp.json()) as { dados?: unknown }).dados).toEqual({ codigo: "operador_outro" });
+    }
+    // Com o operador certo, a regra de sempre responde (o terminal não existe).
+    expect((await r.abrirOCaixa(req("/api/caixa/abrir", "POST", cookieDoCaixa, { ...abrir, operador: sit.operadorId }))).status).toBe(404);
+    expect((await situacaoDoCaixa(db, caixa)).sessao!.id).toBe(sit.sessao.id);
+  });
 });
 
 describe("fechar o caixa com Pix esperando", () => {
